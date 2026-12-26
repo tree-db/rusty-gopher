@@ -111,9 +111,12 @@ func main(){
         var whole,zeroView *ast.SliceExpr
         var capCall,clearCall *ast.CallExpr
         var ret *ast.ReturnStmt
+        var guard *ast.IfStmt
         var wholeObj *types.Var
         ast.Inspect(f.Body,func(n ast.Node)bool{
             switch x:=n.(type){
+            case *ast.IfStmt:
+                if guard!=nil{t.Fatal("actual unique retained guard")};guard=x
             case *ast.AssignStmt:
                 if x.Tok!=token.DEFINE||len(x.Lhs)!=1||len(x.Rhs)!=1{return true}
                 id,ok:=x.Lhs[0].(*ast.Ident)
@@ -183,9 +186,66 @@ func main(){
         if term.Kind!=IRReturn||term.Span!=p.SpanNode(ret)||len(term.Inputs)!=1||term.Inputs[0]!=final.op.Results[0]{
             t.Fatal("actual successful returned zero view")
         }
+        // The exact source capacity gate must be a strict >, not
+        // >=, and the false edge must reach this selected full backing
+        // path. Both authored callers are exactly at the limit.
+        if guard==nil||guard.Init!=nil||guard.Else!=nil||len(guard.Body.List)!=1{t.Fatal("actual original retained capacity guard")}
+        condition,ok:=guard.Cond.(*ast.BinaryExpr)
+        if !ok||condition.Op!=token.GTR{t.Fatal("actual strict source upper limit")}
+        guardCap,ok:=condition.X.(*ast.CallExpr)
+        guardLimit,ok2:=condition.Y.(*ast.Ident)
+        if !ok||!ok2||len(guardCap.Args)!=1||guardCap.Ellipsis.IsValid(){t.Fatal("actual source guard operands")}
+        guardFun,ok:=guardCap.Fun.(*ast.Ident)
+        guardArg,ok2:=guardCap.Args[0].(*ast.Ident)
+        if !ok||!ok2||info.Uses[guardFun]!=types.Universe.Lookup("cap")||
+            info.Uses[guardArg]!=info.Uses[original]||info.Uses[guardLimit]!=p.Symbols[f.Params[1]].Object{
+            t.Fatal("actual source capacity and checked limit formal")
+        }
+        guardLoad:=find(f,IRLoad,guardCap.Args[0])
+        guardCapacity:=find(f,IRCap,guardCap)
+        limitLoad:=find(f,IRLoad,guardLimit)
+        gt:=find(f,IRBinary,condition)
+        if !local(guardLoad,f.Params[0])||!local(limitLoad,f.Params[1])||
+            len(guardLoad.op.Results)!=1||len(limitLoad.op.Results)!=1||len(guardCapacity.op.Inputs)!=1||
+            len(guardCapacity.op.Results)!=1||guardCapacity.op.Symbol==0||p.Symbols[guardCapacity.op.Symbol].Object!=types.Universe.Lookup("cap")||
+            guardCapacity.op.Inputs[0]!=guardLoad.op.Results[0]||gt.op.Token!=token.GTR||
+            len(gt.op.Inputs)!=2||len(gt.op.Results)!=1||gt.op.Inputs[0]!=guardCapacity.op.Results[0]||gt.op.Inputs[1]!=limitLoad.op.Results[0]||
+            guardLoad.block!=gt.block||guardCapacity.block!=gt.block||limitLoad.block!=gt.block||
+            !(guardLoad.index<guardCapacity.index&&guardCapacity.index<limitLoad.index&&limitLoad.index<gt.index){
+            t.Fatal("actual selected strict capacity guard source/IR dataflow")
+        }
+        branch:=f.Blocks[gt.block].Term
+        if branch.Kind!=IRBranch||branch.Span!=p.SpanNode(guard)||len(branch.Inputs)!=1||branch.Inputs[0]!=gt.op.Results[0]||
+            len(branch.Targets)!=2||branch.Targets[0]==0||branch.Targets[1]==0||branch.Targets[0]==branch.Targets[1]{
+            t.Fatal("actual selected strict capacity guard branch")
+        }
+        trueBlock,falseBlock:=f.Blocks[branch.Targets[0]],f.Blocks[branch.Targets[1]]
+        yes,ok:=guard.Body.List[0].(*ast.ReturnStmt)
+        if !ok||len(yes.Results)!=1||trueBlock.Term.Kind!=IRReturn||trueBlock.Term.Span!=p.SpanNode(yes)||len(trueBlock.Term.Inputs)!=1||
+            falseBlock.Term.Kind!=IRJump||falseBlock.Term.Span!=p.SpanNode(guard)||len(falseBlock.Term.Targets)!=1||falseBlock.Term.Targets[0]!=final.block||
+            len(falseBlock.Instrs)!=0{
+            t.Fatal("actual over-limit return and false edge to selected full-cap body")
+        }
+        nilIdent,ok:=yes.Results[0].(*ast.Ident)
+        if !ok||info.Uses[nilIdent]!=types.Universe.Lookup("nil"){t.Fatal("actual checked guard returns nil")}
+        nilCount:=0
+        for _,i:=range trueBlock.Instrs{if i.Op==IRZero&&len(i.Results)==1&&i.Results[0]==trueBlock.Term.Inputs[0]{nilCount++}}
+        if nilCount!=1{t.Fatal("actual selected nil return value")}
         param:=originalSlot(f,f.Params[0],"s")
+        limitSlot:=originalSlot(f,f.Params[1],"limit")
         saved:=originalSlot(f,wholeSlot,"whole")
         expectedPhysical[f]=[]string{
+            fmt.Sprintf("\n%d => {\n",gt.block),
+            slotLoadLine(guardLoad.op.Results[0],param),
+            fmt.Sprintf("t_%d = (t_%d).cap();",guardCapacity.op.Results[0],guardCapacity.op.Inputs[0]),
+            slotLoadLine(limitLoad.op.Results[0],limitSlot),
+            fmt.Sprintf("t_%d = (t_%d > t_%d);",gt.op.Results[0],gt.op.Inputs[0],gt.op.Inputs[1]),
+            fmt.Sprintf("pc = if t_%d { %d } else { %d };",gt.op.Results[0],trueBlock.ID,falseBlock.ID),
+            fmt.Sprintf("\n%d => {\n",trueBlock.ID),
+            returnLine(trueBlock.Term.Inputs[0]),
+            fmt.Sprintf("\n%d => {\n",falseBlock.ID),
+            fmt.Sprintf("pc = %d;",final.block),
+            fmt.Sprintf("\n%d => {\n",final.block),
             slotLoadLine(originalLoad.op.Results[0],param),
             slotLoadLine(capLoad.op.Results[0],param),
             fmt.Sprintf("t_%d = (t_%d).cap();",capIR.op.Results[0],capIR.op.Inputs[0]),
@@ -204,7 +264,7 @@ func main(){
     }
     // Authenticate the selected actual source field + concrete IR
     // ordinal and root. No same-typed unrelated field is evidence.
-    field:=func(f *IRFunction,info *types.Info,sel *ast.SelectorExpr,plID IRPlaceID,owner IRSymbolID,indirect bool,ordinal int,anchor point){
+    field:=func(f *IRFunction,info *types.Info,sel *ast.SelectorExpr,plID IRPlaceID,owner IRSymbolID,indirect bool,ordinal int,anchor point)point{
         selection:=info.Selections[sel]
         if selection==nil||selection.Kind()!=types.FieldVal||len(selection.Index())!=1||
             selection.Index()[0]!=ordinal||selection.Indirect()!=indirect||
@@ -219,7 +279,7 @@ func main(){
         base:=f.Places[pl.Parent]
         if !indirect{
             if base.Kind!=IRPlaceSymbol||base.Symbol!=owner||base.Parent!=0||base.Base!=0{t.Fatal("actual value record formal field")}
-            return
+            return point{}
         }
         if base.Kind!=IRPlaceDeref||base.Base==0{t.Fatal("actual sampled pointer record field")}
         load:=find(f,IRLoad,sel.X)
@@ -229,6 +289,7 @@ func main(){
         if load.op.Places[0]==0||int(load.op.Places[0])>=len(f.Places){t.Fatal("actual sampled pointer slot")}
         slot:=f.Places[load.op.Places[0]]
         if slot.Kind!=IRPlaceSymbol||slot.Symbol!=owner||slot.Parent!=0||slot.Base!=0{t.Fatal("actual original pointer record formal")}
+        return load
     }
     transfer:=funcs["transfer"]
     sourceInst:=b.Graph.Instance(transfer.Instance)
@@ -262,10 +323,18 @@ func main(){
             sampled.block!=op.block||op.block!=composite.block||!(previous<sampled.index&&sampled.index<op.index&&op.index<composite.index){
             t.Fatal("actual evaluation order, typed local call and selected record field transfer")
         }
-        field(transfer,info,selector,sampled.op.Places[0],transfer.Params[0],true,ordinal,sampled)
+        srcSample:=field(transfer,info,selector,sampled.op.Places[0],transfer.Params[0],true,ordinal,sampled)
+        if srcSample.block!=sampled.block||srcSample.index>=sampled.index||srcSample.index<=previous{
+            t.Fatal("actual per-field original src pointer sampled before the matching field load")
+        }
+        fieldRust:=fmt.Sprintf("f_%d_%s",ordinal,name(selector.Sel.Name))
+        srcSlot:=originalSlot(transfer,transfer.Params[0],"src")
         renderer:=irRustEmitter{p:p,interfaces:q,fn:transfer}
         if op.op.Symbol!=retained[op.op.Instance].Symbol{t.Fatal("actual selected emitted concrete call target")}
         expectedPhysical[transfer]=append(expectedPhysical[transfer],
+            slotLoadLine(srcSample.op.Results[0],srcSlot),
+            fmt.Sprintf("t_%d = (((t_%d).deref_place()).field(%d, |v| &v.%s, |v| &mut v.%s)).load();",
+                sampled.op.Results[0],srcSample.op.Results[0],ordinal,fieldRust,fieldRust),
             fmt.Sprintf("t_%d = %s(t_%d.clone(), t_%d.clone());",op.op.Results[0],
                 renderer.symbol(op.op.Symbol),op.op.Inputs[0],op.op.Inputs[1]))
         previous=op.index
@@ -312,14 +381,19 @@ func main(){
             t.Fatal("actual sampled field view to exact installed header store")
         }
         field(install,info,source,load.op.Places[0],install.Params[1],false,ordinal,load)
-        field(install,info,dst,store.op.Places[0],install.Params[0],true,ordinal,store)
+        dstSample:=field(install,info,dst,store.op.Places[0],install.Params[0],true,ordinal,store)
+        if dstSample.block!=load.block||dstSample.index>=load.index{
+            t.Fatal("actual original destination pointer sampled before the matching RHS header")
+        }
         fieldName:=[]string{"keys","refs"}[ordinal]
         if source.Sel.Name!=fieldName||dst.Sel.Name!=fieldName{t.Fatal("actual original matching field name",ordinal)}
         fieldRust:=fmt.Sprintf("f_%d_%s",ordinal,name(fieldName))
         sourceSlot:=originalSlot(install,install.Params[1],"b")
         destField:=install.Places[store.op.Places[0]]
         destPointer:=install.Places[destField.Parent].Base
+        if dstSample.op.Results[0]!=destPointer{t.Fatal("actual sampled destination pointer used by the store")}
         expectedPhysical[install]=append(expectedPhysical[install],
+            slotLoadLine(dstSample.op.Results[0],originalSlot(install,install.Params[0],"dst")),
             fmt.Sprintf("t_%d = ((%s).field(%d, |v| &v.%s, |v| &mut v.%s)).load();",load.op.Results[0],sourceSlot,ordinal,fieldRust,fieldRust),
             fmt.Sprintf("t_%d = (0i64);",zero.op.Results[0]),
             viewLine(v.op),
