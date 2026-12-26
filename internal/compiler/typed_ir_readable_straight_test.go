@@ -1,0 +1,140 @@
+package compiler
+
+import(
+ "bytes"
+ "os"
+ "path/filepath"
+ "strings"
+ "testing"
+)
+
+const readableStraightSource=`package main
+var global int64
+func affine(left,right int64)int64{
+ total:=left+right
+ adjusted:=total*left
+ return adjusted-right
+}
+func less(a,b uint64)bool{return a<b}
+func invert(a int64)int64{return ^a}
+func choose(n int64)int64{if n>0{return n};return -n}
+func quotient(a,b int64)int64{return a/b}
+func callOther(a,b int64)int64{return affine(a,b)}
+func named(a int64)(result int64){result=a;return}
+func fromGlobal(n int64)int64{return n+global}
+func dereference(p *int64)int64{return *p}
+func main(){
+ value:=int64(4)
+ println(affine(3,4),less(1,2),invert(8),choose(-2),quotient(8,2),callOther(1,2),named(5),fromGlobal(3),dereference(&value))
+}
+`
+
+func readableStraightActualSource(t *testing.T,source string)*IRProgram{
+ t.Helper()
+ dir:=t.TempDir()
+ for name,raw:=range map[string]string{"go.mod":"module example.test/readable_straight\n\ngo 1.26.0\n","main.go":source}{
+  if err:=os.WriteFile(filepath.Join(dir,name),[]byte(raw),0600);err!=nil{t.Fatal(err)}
+ }
+ p,err:=loadTypedIR(dir,".","omit")
+ if err!=nil||p==nil||p.Compiler==nil||p.archiveSource!=nil||p.Entry==0{t.Fatal("actual ordinary straight source",err)}
+ return p
+}
+
+func readableStraightActualOutput(t *testing.T,source string,locals,modules bool)*IRProgram{
+ t.Helper()
+ p:=readableStraightActualSource(t,source)
+ _,planner:=typedIRLocalReusablePrepare(t,p)
+ p.Compiler.typedIRReadableLocals=locals
+ p.Compiler.typedIRReadableModules=modules
+ if err:=emitTypedIR(p,planner);err!=nil{t.Fatal("actual ordinary source emission",err)}
+ if p.readableModulePlan!=nil{t.Fatal("temporary readable module plan leaked")}
+ return p
+}
+
+func readableStraightActualFunction(t *testing.T,p *IRProgram,name string)*IRFunction{
+ t.Helper()
+ for _,fn:=range p.Functions{
+  if fn!=nil&&fn.Decl!=nil&&fn.Decl.Name!=nil&&fn.Decl.Name.Name==name&&fn.Closure==0&&!fn.InitOwner{return fn}
+ }
+ t.Fatalf("missing actual checked ordinary function %s",name)
+ return nil
+}
+
+func readableStraightFunctionText(t *testing.T,p *IRProgram,fn *IRFunction)string{
+ t.Helper()
+ if fn==nil||fn.File==0||int(fn.File)>=len(p.Files){t.Fatal("missing actual function source file")}
+ file:=p.Files[fn.File]
+ path:="src/go/"+strings.TrimSuffix(file.Path,".go")+".rs"
+ raw:=string(p.Compiler.files[path])
+ emitter:=irRustEmitter{p:p}
+ marker:="pub fn "+emitter.unqualified(fn.Symbol)+"("
+ if strings.Count(raw,marker)!=1{t.Fatalf("different actual emitted function marker %s in %s",marker,path)}
+ start:=strings.Index(raw,marker)
+ body:=raw[start:]
+ // Each ordinary counterpart emits its public function declarations
+ // consecutively. These scalar fixtures contain no nested pub fn item.
+ if next:=strings.Index(body[len(marker):],"\npub fn ");next>=0{body=body[:len(marker)+next]}
+ return body
+}
+
+func TestTypedIRReadableStraightSingleBlockActualSource(t *testing.T){
+ profiles:=[]struct{locals,modules bool}{
+  {false,false},{true,false},{false,true},{true,true},
+ }
+ var emitted []*IRProgram
+ for _,profile:=range profiles{emitted=append(emitted,readableStraightActualOutput(t,readableStraightSource,profile.locals,profile.modules))}
+ defaultManifest:=emitted[0].Compiler.files["go2rust-manifest.json"]
+ for _,p:=range emitted[1:]{if !bytes.Equal(defaultManifest,p.Compiler.files["go2rust-manifest.json"]){t.Fatal("straight presentation changed checked source manifest")}}
+ const header="let mut pc: u32 = 1;\nloop {\nmatch pc {\n1 => {\n"
+ const footer="}\n_ => unreachable!(\"invalid Go IR program counter\"),\n}\n}\n"
+ for _,name:=range []string{"affine","less","invert"}{
+  fn:=readableStraightActualFunction(t,emitted[3],name)
+  if !typedIRReadableStraightBlock(emitted[3],fn){t.Fatalf("actual straight primitive source not admitted: %s blocks=%+v",name,fn.Blocks)}
+  combined:=readableStraightFunctionText(t,emitted[3],fn)
+  if strings.Contains(combined,"match pc {")||strings.Contains(combined,"invalid Go IR program counter")||readableLocalRawControl(combined){
+   t.Fatalf("eligible combined source retained dispatch: %s",combined)
+  }
+  for _,p:=range emitted[:3]{
+   ordinary:=readableStraightFunctionText(t,p,readableStraightActualFunction(t,p,name))
+   if !strings.Contains(ordinary,header)||!strings.Contains(ordinary,footer){
+    t.Fatalf("separate/default layout unexpectedly changed dispatch: %s",ordinary)
+   }
+  }
+  // For these scalar operations the module qualified names are not used
+  // inside the body. The two actual local-readable emissions must be
+  // byte-identical except the single dispatch shell and invalid arm.
+  local:=readableStraightFunctionText(t,emitted[1],readableStraightActualFunction(t,emitted[1],name))
+  if strings.Count(local,header)!=1||strings.Count(local,footer)!=1{t.Fatal("different actual baseline dispatch shell")}
+  want:=strings.Replace(strings.Replace(local,header,"",1),footer,"",1)
+  if combined!=want{t.Fatalf("actual straight body/return differs beyond dispatch shell: %s\nwant: %s",combined,want)}
+ }
+ for _,name:=range []string{"choose","quotient","callOther","named","fromGlobal","dereference","main"}{
+  fn:=readableStraightActualFunction(t,emitted[3],name)
+  if typedIRReadableStraightBlock(emitted[3],fn){t.Fatalf("unsupported-to-straight actual source admitted: %s",name)}
+  if text:=readableStraightFunctionText(t,emitted[3],fn);!strings.Contains(text,"match pc {"){
+   t.Fatalf("ineligible actual combined source lost ordinary dispatch: %s",name)
+  }
+ }
+ // Verify the proof does not drop an extra physical block, even when
+ // that block is not reachable from this actual entry and return.
+ p:=emitted[3]
+ fn:=readableStraightActualFunction(t,p,"affine")
+ original:=fn.Blocks
+ fn.Blocks=append(append([]IRBlock(nil),original...),IRBlock{ID:2,Term:IRTerminator{Kind:IRUnreachable}})
+ if typedIRReadableStraightBlock(p,fn){t.Fatal("extra physical tail block admitted")}
+ fn.Blocks=original
+ if !typedIRReadableStraightBlock(p,fn){t.Fatal("restored actual source proof refused")}
+}
+
+func TestTypedIRReadableStraightRejectsActualDeferredBody(t *testing.T){
+ p:=readableStraightActualSource(t,`package main
+func cleanup(){}
+func deferred(n int64)int64{defer cleanup();return n}
+func main(){println(deferred(3))}
+`)
+ _,_ = typedIRLocalReusablePrepare(t,p)
+ fn:=readableStraightActualFunction(t,p,"deferred")
+ found:=false
+ for _,block:=range fn.Blocks{for _,op:=range block.Instrs{if op.Op==IRDefer{found=true}}}
+ if !found||typedIRReadableStraightBlock(p,fn){t.Fatal("exact actual deferred source was not refused by straight admission")}
+}
