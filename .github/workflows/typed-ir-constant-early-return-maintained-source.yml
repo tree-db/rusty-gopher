@@ -15,7 +15,7 @@ concurrency:
 jobs:
   maintained-constant-early-return-source:
     name: Current ordinary constant-return source-only equality
-    if: ${{ github.event.pull_request.head.repo.full_name == github.repository && github.head_ref == 'integration/typed-ir-thirtyeighth-constant-early-return-proof' && github.base_ref == 'main' }}
+    if: ${{ github.event.pull_request.head.repo.full_name == github.repository && github.head_ref == 'integration/typed-ir-thirtyeighth-constant-early-return-proof-reanchor-56611892' && github.base_ref == 'main' }}
     runs-on: ubuntu-24.04
     timeout-minutes: 55
     steps:
@@ -69,7 +69,7 @@ jobs:
           base=os.environ["EVENT_BASE"];merge=os.environ["GITHUB_SHA"]
           pr_number=int(os.environ["EVENT_PR"]);assert pr_number>0
           if (not re.fullmatch(r"[0-9a-f]{40}",head) or not re.fullmatch(r"[0-9a-f]{40}",merge)
-                  or branch!="integration/typed-ir-thirtyeighth-constant-early-return-proof" or base!="56611892cf3bc97f406170ff78b3045f83bc105d"):
+                  or branch!="integration/typed-ir-thirtyeighth-constant-early-return-proof-reanchor-56611892" or base!="56611892cf3bc97f406170ff78b3045f83bc105d"):
               raise SystemExit("different exact preflight branch/head")
           class NoRedirect(urllib.request.HTTPRedirectHandler):
               def redirect_request(self,*args,**kwargs):
