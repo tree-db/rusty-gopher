@@ -24,6 +24,7 @@ type irRustEmitter struct {
 	fn *IRFunction
 	interfaces *typedIRInterfacePlanner
 	sharedPointers *typedIRSharedPointerPlan // exact ordinary whole-entered typed pointer carrier
+	parentHeader bool // exact SSA temporary, slot, or instruction has ordinary Go interface representation
 	complexScalars bool // checked ordinary scalar/finite complex profile
 	frozenArrays *typedIRFrozenArrayPlan // exact same-command by-value worker snapshots
 	recursiveSlices *typedIRRecursiveSlicePlan // exact checked nominal recursive slice SCC
@@ -574,15 +575,17 @@ func(e irRustEmitter) functionWithCapsuleEmissions(fn *IRFunction,capture *typed
 		if seen[id]{continue};seen[id]=true
 		s,err:=e.symbolRow(id);if err!=nil{return "",err}
 		if s.Global{return "",irUnsupported(s.Span,"global in local declaration table")}
-		rt,err:=e.rustType(s.Type);if err!=nil{return "",irUnsupported(s.Span,"%s",err)}
-		z,err:=e.zero(s.Type);if err!=nil{return "",irUnsupported(s.Span,"%s",err)}
-		init,handled,err:=e.memorySlotInit(id,z);if err!=nil{return "",err}
-		if handled{fmt.Fprintf(&b,"let mut %s: %s<%s> = %s;\n",e.local(id),e.placeCarrier(),rt,init)}else{fmt.Fprintf(&b,"let mut %s: %s = %s;\n",e.local(id),rt,z)}
+		local:=e;local.parentHeader=e.sharedPointers.headers().slot(id)
+		rt,err:=local.rustType(s.Type);if err!=nil{return "",irUnsupported(s.Span,"%s",err)}
+		z,err:=local.zero(s.Type);if err!=nil{return "",irUnsupported(s.Span,"%s",err)}
+		init,handled,err:=local.memorySlotInit(id,z);if err!=nil{return "",err}
+		if handled{fmt.Fprintf(&b,"let mut %s: %s<%s> = %s;\n",e.local(id),e.slotCarrier(id),rt,init)}else{fmt.Fprintf(&b,"let mut %s: %s = %s;\n",e.local(id),rt,z)}
 	}
 	for _,v:=range fn.Values[1:]{
 		if e.recoverPlan.literalValue(fn,v.ID){fmt.Fprintf(&b,"let mut %s: crate::go_recover::RecoveryLiteral = crate::go_recover::RecoveryLiteral::default();\n",e.value(v.ID));continue}
-		rt,err:=e.rustType(v.Type);if err!=nil{return "",irUnsupported(v.Span,"%s",err)}
-		z,err:=e.zero(v.Type);if err!=nil{return "",irUnsupported(v.Span,"%s",err)}
+		local:=e;local.parentHeader=e.sharedPointers.headers().value(fn,v.ID)
+		rt,err:=local.rustType(v.Type);if err!=nil{return "",irUnsupported(v.Span,"%s",err)}
+		z,err:=local.zero(v.Type);if err!=nil{return "",irUnsupported(v.Span,"%s",err)}
 		fmt.Fprintf(&b,"let mut %s: %s = %s;\n",e.value(v.ID),rt,z)
 	}
 	if fn.Entry==0||int(fn.Entry)>=len(fn.Blocks){return "",fmt.Errorf("invalid IR entry")}
@@ -606,7 +609,7 @@ func(e irRustEmitter) functionWithCapsuleEmissions(fn *IRFunction,capture *typed
 		for index,i:=range block.Instrs{
 			start:=b.Len()
 			e.block,e.instructionIndex=block.ID,index
-			local:=e
+			local:=e;local.parentHeader=e.sharedPointers.headers().site(fn,block.ID,index,i.Op)
 			if e.p.boundedSpreadAppend!=nil{local.boundedAppendBlock,local.boundedAppendIndex,local.boundedAppendSite=block.ID,index,true}
 			x,err:=local.instruction(i);if err!=nil{
                 if e.archiveLibrary!=nil{
@@ -811,13 +814,17 @@ func emitTypedIRWithInitializedLibrary(p *IRProgram,interfaces *typedIRInterface
 			code.WriteString("// Typed Go source counterpart: "+file.Path+"\n")
 			for _,id:=range pkg.Globals{
 				s:=p.Symbols[id];if s.Name=="_"||s.Span.File!=fid{continue}
-				rt,err:=e.rustType(s.Type);if err!=nil{return irUnsupported(s.Span,"%s",err)}
-				z,err:=e.zero(s.Type);if err!=nil{return irUnsupported(s.Span,"%s",err)}
+				globalEmitter:=e
+                if e.sharedPointers!=nil&&e.sharedPointers.parentCalls.ordinaryGlobal(id){globalEmitter.sharedPointers=nil;globalEmitter.frozenArrays=nil}
+                rt,err:=globalEmitter.rustType(s.Type);if err!=nil{return irUnsupported(s.Span,"%s",err)}
+				z,err:=globalEmitter.zero(s.Type);if err!=nil{return irUnsupported(s.Span,"%s",err)}
 				rootStart:=code.Len()
 				if _,shared:=typedIRProveSharedChannelGlobal(p,id);shared{
 					fmt.Fprintf(&code,"pub static %s: std::sync::OnceLock<%s> = std::sync::OnceLock::new();\n",e.unqualified(id),rt)
 				}else{
-					fmt.Fprintf(&code,"thread_local! { pub static %s: crate::go_memory::Place<%s> = crate::go_memory::Place::new(%s); }\n",e.unqualified(id),rt,z)
+                    carrier:="crate::go_memory::Place"
+                    if e.sharedPointers!=nil&&e.sharedPointers.workerGlobals.allows(id){carrier=e.placeCarrier()}
+                    fmt.Fprintf(&code,"thread_local! { pub static %s: %s<%s> = %s::new(%s); }\n",e.unqualified(id),carrier,rt,carrier,z)
 				}
 				if ordinaryResource!=nil{if err:=ordinaryResource.recordRoot(id,rustPath,rootStart,code.String()[rootStart:]);err!=nil{return err}}
 				fmt.Fprintf(&module,"pub use self::%s::%s;\n",moduleName,e.unqualified(id))
@@ -836,6 +843,7 @@ func emitTypedIRWithInitializedLibrary(p *IRProgram,interfaces *typedIRInterface
 				capsule,err:=p.dependencyCapsuleCapture(fn,fid,code.Len(),e.unqualified(fn.Symbol))
 				if err!=nil{return err}
 				bodyEmitter:=e
+				if e.sharedPointers!=nil&&e.sharedPointers.parentCalls.owns(fn){bodyEmitter.sharedPointers=nil;bodyEmitter.frozenArrays=nil} // ordinary code generation, proven by-value entry boundary
 				if privateAppend!=nil||privateAppendPhases!=nil{bodyEmitter.privateAppendFile,bodyEmitter.privateAppendStart=rustPath,code.Len()}
 				if ordinaryResource!=nil{bodyEmitter.ordinaryResourceFile,bodyEmitter.ordinaryResourceStart=rustPath,code.Len()}
 				x,err:=bodyEmitter.functionWithCapsuleEmissions(fn,capture,external,capsule)

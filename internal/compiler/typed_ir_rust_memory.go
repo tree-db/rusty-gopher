@@ -984,7 +984,7 @@ func (e irRustEmitter) memorySlotInit(id IRSymbolID, value string) (string, bool
 			value = "<" + ty + ">::default()"
 		}
 	}
-	return e.placeCarrier()+"::new(" + value + ")", true, nil
+	return e.slotCarrier(id)+"::new(" + value + ")", true, nil
 }
 
 func (e irRustEmitter) memoryInstruction(i IRInstr) (string, bool, error) {

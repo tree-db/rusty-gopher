@@ -110,7 +110,8 @@ func(s *typedIRSharedPointerPlan) interfaceBinding(f *IRFunction,i IRInstr)(type
 }
 
 func (e irRustEmitter) sharedInterfaceInstruction(i IRInstr)(string,bool,error){
-    if e.sharedPointers==nil||!e.sharedPointers.emptyInterface{return "",false,nil}
+    if e.parentHeader||e.sharedPointers==nil||!e.sharedPointers.emptyInterface{return "",false,nil}
+    if code,handled,err:=e.sharedEqualInstruction(i);handled||err!=nil{return code,handled,err}
     if i.Op!=IRBox&&i.Op!=IRTypeAssert{return "",false,nil}
     b,ok:=e.sharedPointers.interfaceBinding(e.fn,i)
     if !ok{return "",true,fmt.Errorf("different actual finite shared interface site")}
