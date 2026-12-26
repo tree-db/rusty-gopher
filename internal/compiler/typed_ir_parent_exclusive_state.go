@@ -7,14 +7,16 @@ import ("go/ast";"go/types")
 // compartment: if even one package global reaches a worker, fall back to
 // the existing per-spawn worker/global proof. In particular this cannot
 // treat a mixed synthetic init function wholesale as an ordinary function.
-func typedIRExclusiveParentState(p *IRProgram,b *typedIRInstanceBindings,entry *IRFunction,edges map[typedIRParentCallSite]*IRFunction,parent,worker,startup map[*IRFunction]bool)*typedIRParentCalls{
+func typedIRExclusiveParentState(p *IRProgram,b *typedIRInstanceBindings,entry *IRFunction,edges map[typedIRParentCallSite]*IRFunction,parent,worker,startup map[*IRFunction]bool)*typedIRParentCalls{return typedIRExclusiveParentStateMembership(p,b,entry,edges,parent,worker,startup,false)}
+func typedIRExclusiveParentStateMembership(p *IRProgram,b *typedIRInstanceBindings,entry *IRFunction,edges map[typedIRParentCallSite]*IRFunction,parent,worker,startup map[*IRFunction]bool,membership bool)*typedIRParentCalls{
  if p==nil||b==nil||b.Program!=p||entry==nil||entry.Package!=1||len(p.Packages)!=2||startup[entry]||worker[entry]{return nil}
  pkg:=&p.Packages[1];src:=p.SourcePackage(1)
  if src==nil||src!=pkg.Source||src.Type==nil||!src.Type.Complete()||src.Info==nil||len(src.Type.Imports())!=0||!typedIRSharedChannelStartupNoWorkers(p){return nil}
  // In the first version, declarations themselves contain only numeric
  // configuration values, numeric slices/fixed arrays or numeric-key maps.
- // A pointer/unsafe/channel/interface global introduces a separate alias
- // or transport analysis and cannot be silently assigned to this group.
+ // A pointer/unsafe/channel global introduces a separate alias or
+ // transport analysis. A runtime interface is eligible only when no
+ // callable dynamic method body is demanded by the actual graph.
  scalar:=func(t types.Type)bool{_,arr,ok:=typedIRWorkerPlainGlobal(p,t);return ok&&!arr}
  isCollection:=false
  group:=map[IRSymbolID]bool{};objects:=map[*types.Var]IRSymbolID{}
@@ -27,6 +29,7 @@ func typedIRExclusiveParentState(p *IRProgram,b *typedIRInstanceBindings,entry *
   case *types.Slice:if !scalar(t.Elem()){return nil};isCollection=true
   case *types.Map:if !scalar(t.Key())||!scalar(t.Elem()){return nil};isCollection=true
   case *types.Array:if _,a,ok:=typedIRWorkerPlainGlobal(p,v.Type());!ok||!a{return nil}
+  case *types.Interface:if !membership||!t.IsMethodSet(){return nil};isCollection=true
   default:if !scalar(v.Type()){return nil}
   }
   group[id]=true;objects[v]=id
@@ -47,7 +50,7 @@ func typedIRExclusiveParentState(p *IRProgram,b *typedIRInstanceBindings,entry *
   if f==nil||p.Function(f.Symbol)!=f||f.Package!=1{return nil}
   if f.Body!=nil{if byBody[f.Body]!=nil{return nil};byBody[f.Body]=f}
   if f==entry||worker[f]||!parent[f]&&!startup[f]{continue}
-  if !typedIRParentBodyEffectsWithGlobals(p,b,f,group){return nil}
+  if !typedIRParentBodyEffectsMembership(p,b,f,group,membership){return nil}
   if !f.InitOwner&&parent[f]{foundHelper=true}
   h.helper[f]=true
  }

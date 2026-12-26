@@ -1,0 +1,61 @@
+{
+  "cases": [
+    {
+      "id": "parent-nonempty-membership-rebox",
+      "source": "package main\ntype Badge interface{Mark()}\ntype Red uint32\ntype Blue uint32\nfunc (Red) Mark(){}\nfunc (Blue) Mark(){}\nfunc check(n uint32)uint32{\n var tagged Badge=Red(n)\n var erased any=tagged\n restored,ok:=erased.(Badge)\n if !ok{return 1}\n r,isRed:=restored.(Red)\n if !isRed{return 2}\n if tagged==Blue(n){return 3}\n if tagged!=Red(n){return 4}\n if erased!=r{return 5}\n return uint32(r)\n}\nfunc worker(c chan any){c<-uint16(9)}\nfunc main(){c:=make(chan any,1);go worker(c);println(check(71),(<-c).(uint16))}\n",
+      "expected": "71 9\n",
+      "markers": [
+        "crate::go_interface::InterfaceValue",
+        "crate::go_shared_empty_interface::SharedInterface",
+        "std::thread::spawn(move ||"
+      ],
+      "linked_runtime": [
+        "go_interface.rs",
+        "go_shared_empty_interface.rs"
+      ]
+    },
+    {
+      "id": "parent-only-methodful-global-header",
+      "source": "package main\ntype Tagged interface{mark()}\ntype Item uint16\nfunc (Item) mark(){}\nvar token=Item(13)\nvar tagged Tagged=token\nfunc check(n uint16)uint16{\n v,ok:=tagged.(Item);if !ok{return 1}\n var e any=tagged\n z,yes:=e.(Tagged);if !yes{return 2}\n if z==Item(n){return uint16(v)}\n return 3\n}\nfunc worker(c chan any){c<-int16(-7)}\nfunc main(){c:=make(chan any,1);go worker(c);println(check(13),(<-c).(int16))}\n",
+      "expected": "13 -7\n",
+      "markers": [
+        "crate::go_interface::InterfaceValue",
+        "crate::go_shared_empty_interface::SharedInterface",
+        "std::thread::spawn(move ||"
+      ],
+      "linked_runtime": [
+        "go_interface.rs",
+        "go_shared_empty_interface.rs"
+      ]
+    },
+    {
+      "id": "parent-local-typed-nil-methodful-pointer",
+      "source": "package main\ntype Marker interface{Mark()}\ntype Token int\nfunc (*Token) Mark(){}\nfunc check(n int)int{\n var p *Token\n var m Marker=p\n if m==nil{return 1}\n q,ok:=m.(*Token);if !ok{return 2};if q!=nil{return 3}\n v:=Token(n);m=&v\n q,ok=m.(*Token);if !ok{return 4};if q!=&v{return 5}\n *q+=2\n return int(v)\n}\nfunc worker(c chan any){c<-uint16(6)}\nfunc main(){c:=make(chan any,1);go worker(c);println(check(19),(<-c).(uint16))}\n",
+      "expected": "21 6\n",
+      "markers": [
+        "crate::go_interface::InterfaceValue",
+        "crate::go_shared_empty_interface::SharedInterface",
+        "std::thread::spawn(move ||"
+      ],
+      "linked_runtime": [
+        "go_interface.rs",
+        "go_shared_empty_interface.rs"
+      ]
+    },
+    {
+      "id": "actual-dynamic-method-invocation-stays-separate",
+      "source": "package main\ntype Badge interface{Code()int}\ntype Red int\nfunc(r Red) Code()int{return int(r)+1}\nfunc check(n int)int{var v Badge=Red(n);return v.Code()}\nfunc worker(c chan any){c<-uint16(3)}\nfunc main(){c:=make(chan any,1);go worker(c);println(check(8),(<-c).(uint16))}\n",
+      "refuse": true
+    },
+    {
+      "id": "worker-methodful-assertion-stays-separate",
+      "source": "package main\ntype Badge interface{Mark()}\ntype Red uint16\nfunc(Red) Mark(){}\nfunc worker(c chan any,done chan bool){x:=<-c;_,ok:=x.(Badge);done<-ok}\nfunc main(){c:=make(chan any,1);done:=make(chan bool,1);go worker(c,done);c<-Red(8);println(<-done)}\n",
+      "refuse": true
+    },
+    {
+      "id": "methodful-reference-boundary-stays-separate",
+      "source": "package main\ntype Badge interface{Mark()}\ntype Red uint16\nfunc(Red) Mark(){}\nfunc choose(n uint16)Badge{return Red(n)}\nfunc worker(c chan any){c<-uint16(3)}\nfunc main(){c:=make(chan any,1);go worker(c);item:=choose(8);_,ok:=item.(Red);println(ok,(<-c).(uint16))}\n",
+      "refuse": true
+    }
+  ]
+}
