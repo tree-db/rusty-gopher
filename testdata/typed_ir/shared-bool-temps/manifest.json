@@ -1,0 +1,51 @@
+{
+  "cases": [
+    {
+      "id": "worker-short-circuit-observed-evaluation",
+      "source": "package main\ntype Marker int16\ntype Other int16\nfunc probe(n int)int{println(n);return n}\nfunc inspect(c chan any,done chan bool){\n c<-Marker(5);x:=<-c\n if x==Marker(5)&&x!=Other(5){println(10)}\n if x==Other(5)&&probe(20)==20{println(99)}\n if x==Marker(5)||probe(30)==30{println(11)}\n if x==Other(5)||probe(40)==40{println(12)}\n done<-true\n}\nfunc main(){c:=make(chan any,1);done:=make(chan bool,1);go inspect(c,done);<-done}\n",
+      "expected": "10\n11\n40\n12\n",
+      "markers": [
+        ".equal_concrete::<",
+        "std::thread::spawn(move ||"
+      ],
+      "linked_runtime": [
+        "go_shared_empty_interface.rs",
+        "go_shared_memory.rs"
+      ]
+    },
+    {
+      "id": "shared-pointer-entry-short-circuit",
+      "source": "package main\nfunc set(p *int,done chan bool){*p=3;done<-true}\nfunc record(n int)int{println(n);return n}\nfunc main(){\n x:=0;done:=make(chan bool,1);go set(&x,done);<-done\n if x==3&&x<5{println(13)}\n if x==0||record(20)==20{println(14)}\n if x==3||record(99)==99{println(15)}\n}\n",
+      "expected": "13\n20\n14\n15\n",
+      "markers": [
+        "std::thread::spawn(move ||"
+      ],
+      "linked_runtime": [
+        "go_shared_memory.rs"
+      ]
+    },
+    {
+      "id": "nested-worker-boolean-joins",
+      "source": "package main\ntype Value uint16\ntype Different uint16\nfunc inspect(c chan any,done chan bool){\n c<-Value(6);x:=<-c\n if (x==Value(6)&&x!=Different(6))||(x==Different(6)&&x==Value(7)){println(61)}\n if (x==Value(8)||x==Different(6))&&(x==Value(6)||x!=Value(6)){println(99)}else{println(62)}\n done<-true\n}\nfunc main(){c:=make(chan any,1);done:=make(chan bool,1);go inspect(c,done);<-done}\n",
+      "expected": "61\n62\n",
+      "markers": [
+        ".equal_concrete::<",
+        "std::thread::spawn(move ||"
+      ],
+      "linked_runtime": [
+        "go_shared_empty_interface.rs",
+        "go_shared_memory.rs"
+      ]
+    },
+    {
+      "id": "synthetic-bool-does-not-grant-dynamic-pointer-equality",
+      "source": "package main\nfunc feed(c chan any){var p *int;c<-p}\nfunc main(){c:=make(chan any,1);go feed(c);x:=<-c;if x==nil||x==x{println(8)}}\n",
+      "refuse": true
+    },
+    {
+      "id": "synthetic-bool-does-not-grant-worker-global",
+      "source": "package main\nvar value=9\nfunc worker(p *int,ready chan bool){if value==9&&*p==0{*p=3};ready<-true}\nfunc main(){x:=0;done:=make(chan bool,1);go worker(&x,done);<-done;println(x)}\n",
+      "refuse": true
+    }
+  ]
+}

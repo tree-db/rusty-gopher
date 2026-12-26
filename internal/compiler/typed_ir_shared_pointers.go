@@ -150,6 +150,7 @@ func prepareTypedIRSharedPointers(p *IRProgram, q *typedIRInterfacePlanner) (*ty
     }
     plan:=&typedIRSharedPointerPlan{program:p,values:map[IRTypeID]bool{},emptyInterface:empty,workerGlobals:workerGlobals,parentMaps:parentMaps,spawned:map[IRSymbolID]*IRFunction{},interfaceSites:map[typedIRSharedInterfaceSite]typedIRSharedInterfaceBinding{},selectSites:map[typedIRSharedInterfaceSite]typedIRSharedSelectBinding{}}
     plan.equal=prepareTypedIRSharedEqual(plan,q)
+    boolTemps:=prepareTypedIRSharedBoolTemps(p,q)
     outer:=map[*IRFunction]map[IRSymbolID]bool{}
     if empty {
         if q==nil||q.program!=p||q.stock==nil||q.stock.program!=p||q.stock.bindings==nil||q.inventoryPending{return fail("missing complete checked dynamic/closure owner")}
@@ -173,10 +174,11 @@ func prepareTypedIRSharedPointers(p *IRProgram, q *typedIRInterfacePlanner) (*ty
             !plan.permits(p.Types[id].Go,storage) { return false }
         plan.values[id]=true;return true
     }
-    slot:=func(id IRSymbolID)bool{
+    slot:=func(f *IRFunction,id IRSymbolID)bool{
         if id==0 || int(id)>=len(p.Symbols) { return false }
         s:=p.Symbols[id]
         if parentMaps.slot(id){return true}
+        if boolTemps.slots[f][id]{return checked(s.Type,false)}
         return s.ID==id && s.Kind==IRSymbolVar && !s.External && (!s.Global||workerGlobals.allows(id)) && checked(s.Type,true)
     }
     for _,f:=range p.Functions {
@@ -191,16 +193,16 @@ func prepareTypedIRSharedPointers(p *IRProgram, q *typedIRInterfacePlanner) (*ty
             (literal&&(f.Decl!=nil||f.InitOwner||f.Closure==0))||
             (!literal&&!f.InitOwner&&(f.Decl==nil||f.Decl.Recv!=nil||f.Closure!=0||len(f.Captures)!=0)) {return fail("different actual generated function owner")}
         captured:=map[IRSymbolID]bool{}
-        for _,id:=range f.CapturedCells{if captured[id]||!outer[f][id]||!slot(id){return fail("different actual immutable captured root")};captured[id]=true}
+        for _,id:=range f.CapturedCells{if captured[id]||!outer[f][id]||!slot(f,id){return fail("different actual immutable captured root")};captured[id]=true}
         if len(captured)!=len(outer[f]){return fail("incomplete actual immutable captured root census")}
-        for _,id:=range f.Captures{if !literal||!slot(id){return fail("unproved spawned lexical capture carrier")}}
-        for _,ids:=range [][]IRSymbolID{f.Params,f.Results,f.Locals} { for _,id:=range ids { if !slot(id) { return fail("unproved local storage carrier") } } }
+        for _,id:=range f.Captures{if !literal||!slot(f,id){return fail("unproved spawned lexical capture carrier")}}
+        for _,ids:=range [][]IRSymbolID{f.Params,f.Results,f.Locals} { for _,id:=range ids { if !slot(f,id) { return fail("unproved local storage carrier") } } }
         for _,v:=range f.Values[1:] { if v.ID==0 || (!parentMaps.value(f,v.ID)&&!checked(v.Type,false)) { return fail("unproved evaluated value carrier") } }
         for _,place:=range f.Places[1:] {
             if place.Kind==IRPlaceBlank { continue }
-            if !parentMaps.place(f,place.ID)&&!checked(place.Type,true) { return fail("unproved addressable root/projection carrier") }
+            if !parentMaps.place(f,place.ID)&&!boolTemps.places[f][place.ID]&&!checked(place.Type,true) { return fail("unproved addressable root/projection carrier") }
             switch place.Kind {
-            case IRPlaceSymbol: if !slot(place.Symbol) { return fail("global or unproved slot") }
+            case IRPlaceSymbol: if !slot(f,place.Symbol) { return fail("global or unproved slot") }
             case IRPlaceIndex,IRPlaceField,IRPlaceDeref:
             default:return fail("unproved place operation")
             }
@@ -211,7 +213,7 @@ func prepareTypedIRSharedPointers(p *IRProgram, q *typedIRInterfacePlanner) (*ty
                 if i.Symbol!=0 {
                     if int(i.Symbol)>=len(p.Symbols){return fail("unproved instruction symbol")}
                     ref:=p.Symbols[i.Symbol]
-                    if ref.Kind==IRSymbolVar && !slot(i.Symbol){return fail("unproved instruction variable storage")}
+                    if ref.Kind==IRSymbolVar && !slot(f,i.Symbol){return fail("unproved instruction variable storage")}
                 }
                 if empty { for _,v:=range i.Inputs { if v==0||int(v)>=len(f.Values){return fail("unproved actual interface operand")};t:=p.Types[f.Values[v].Type].Go;if t!=nil&&types.Identical(t,types.Typ[types.UntypedNil])&&i.Op!=IRBox&&i.Op!=IRConvert{return fail("unproved untyped nil consumer")} } }
                 switch i.Op {
