@@ -51,7 +51,7 @@ jobs:
           printf '%s  %s\n' \
             '43650dd111674b0be7f2a7e78c58ead4956df01d1249c775e11aa5f0205d5b5b' docs/typed-ir-original-observer-reader.md \
             '0b01bdcaa1723ae1e2e861559b93137b9ad39c2a038078b04dd9de8cbeb02f82' scripts/verify/qualify-treedb-original-observer-maintained.py \
-            '28ab6f3be71095b615ee1983e3c25992b7d8cea93edeb537d07cd8ff29d0098f' scripts/verify/qualify-treedb-original-projected-has.py \
+            'b9ab79787e531c2bdf0641dcd67a43469442dac90722cf99a84598dac42d9364' scripts/verify/qualify-treedb-original-projected-has.py \
             '357bb4404c10ad2b35b4b65dab414e578a06c4ecd64e40fa93e2bae78a03b8e2' testdata/typed_ir/treedb_readonly_original_projected_methods/reader.rs \
             'c4f07dbb744e19a9bf066ab3dd03cdcc27209bd9bea8082ed8c2097604659251' testdata/typed_ir/treedb_readonly_original_projected_methods/hand_operations.rs \
             '13a1d1f459ec2acd72325988ac11be45acae6c4944fc51d5e623992dd64da379' testdata/typed_ir/treedb_readonly_original_projected_methods/projection-source-pins.json \
@@ -185,7 +185,8 @@ jobs:
           fetch_exact 17879033524 9976996 '564d95455444677f3baf58ecbf09828facfe9b6027f8932281ca1c4d24826efb' "$tmp/retained-actual-revised-observer-runtime.zip"
           fetch_exact 17880338643 46992023 'f356a97baea2e08ecea7795e753e50122a9736ed710b84c49b341b742856c8dd' "$tmp/retained-actual-integrated-observer-source.zip"
           fetch_exact 17879934810 9985617 'c483f64495bf31f19b6f7768b5b82934bdee7c58e7c768711de178f1fb523e95' "$tmp/retained-actual-integrated-observer-runtime.zip"
-      - name: Actual new projected original source emission
+          fetch_exact 17885103626 56006849 '3e589c96167d7239907fd3a2815034904ccb66c7532e6c1d1d161f0d6610dc0a' "$tmp/retained-first-actual-projected-source-stop.zip"
+      - name: Actual measured projected input chain correction and current source emission
         id: observer
         shell: bash
         run: |
@@ -201,7 +202,8 @@ jobs:
             --revised-source-artifact "$tmp/retained-actual-revised-observer-source.zip" \
             --revised-runtime-artifact "$tmp/retained-actual-revised-observer-runtime.zip" \
             --integrated-source-artifact "$tmp/retained-actual-integrated-observer-source.zip" \
-            --integrated-runtime-artifact "$tmp/retained-actual-integrated-observer-runtime.zip"
+            --integrated-runtime-artifact "$tmp/retained-actual-integrated-observer-runtime.zip" \
+            --prior-projected-attempt "$tmp/retained-first-actual-projected-source-stop.zip"
           test -f "$proof/RESULT.json"
           test ! -e "$proof/STOP.json"
           test ! -e "$proof/combined-output"
@@ -212,6 +214,7 @@ jobs:
           row=json.load(open(sys.argv[1]))
           assert row["schema"]=="treedb-original-projected-methods-source-qualification/v1"
           assert row["native_reexecution"] is False and row["prior_rust_reexecution"] is False and row["host_go_list_reexecution"] is False
+          assert row["actual_prior_projected_compiler_reused"] is True and row["prior_compiler_build_reexecution"] is False
           assert row["source_startup_execution_authority"] is False and row["original_unentered_startup_executed"] is False
           assert row["universal_original_startup_equivalence"] is False and row["original_runtime_parity"] is False
           with open(sys.argv[2],"a") as out:

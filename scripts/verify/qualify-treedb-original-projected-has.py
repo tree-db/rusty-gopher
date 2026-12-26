@@ -87,7 +87,7 @@ OLD_HAND_PINS={
     "hand_operations":("hand_operations.rs","729bd6142e1ecec4cc9585ea4e91781746cb0507735678facc14bed060e7e7ac"),
     "reader":("reader.rs","34927b9670b71e191c08cae96063860dba4e9d13ce9b55dc7dc7f73bb488b8a9"),
 }
-def explicit_projected_inputs(shared,ctx,projection_pins):
+def explicit_projected_inputs(shared,ctx,projection_pins,prior_files):
     import copy
     nd=ctx.nd;old=ctx.actual_inputs;repo=ctx.repo
     req=shared.req;sha=shared.sha
@@ -194,7 +194,96 @@ def explicit_projected_inputs(shared,ctx,projection_pins):
     outer["observer_manifest_file"]="projected-observer-adapters.json"
     outer["observer_manifest_sha256"]=sha(files["projected-observer-adapters.json"])
     files["projected-methods-adapters.json"]=encoded(outer)
+    req(files==prior_files,"different actual first attempted explicit projection inputs; no reauthor or silent replacement")
+    files=dict(prior_files)
+    # Correct only the measured physical resource-manifest join. All
+    # underlying startup/registration source and ABI rows remain identical.
+    old_v12=parse("startup-adapters.json",("schema","source_policy","source_manifest_file","source_manifest_sha256","startup_adapters"))
+    old_v13=parse("startup-registrations.json",("schema","source_policy","startup_manifest_file","startup_manifest_sha256","opaque_callable_registrations"))
+    req(old_v12["schema"]=="go2rust-manual-adapters/v12" and old_v12["source_policy"]=="ordinary-archived-owned-cut-with-startup-v1"
+        and len(old_v12["startup_adapters"])==4 and sha(old["startup-adapters.json"])=="af2b86558cee0c2bb15ce7d2a487eaeb82032b28c0680302ad2ebe78ce32a9aa"
+        and old_v13["schema"]=="go2rust-manual-adapters/v13" and old_v13["source_policy"]=="ordinary-archived-owned-cut-with-startup-registrations-v1"
+        and len(old_v13["opaque_callable_registrations"])==1 and sha(old["startup-registrations.json"])=="da9c5f7ba4fac5d3879c464898a7820cd8aa944a89bc84f0a177ac57c76b57b3",
+        "different exact retained original V12 and V13 input rows")
+    reference(old_v12,"source_manifest_file","source_manifest_sha256","adapters.json")
+    reference(old_v13,"startup_manifest_file","startup_manifest_sha256","startup-adapters.json")
+    v12=copy.deepcopy(old_v12);repin(v12,"source_manifest_file","source_manifest_sha256","projected-v11-adapters.json",files["projected-v11-adapters.json"])
+    files["projected-startup-adapters.json"]=encoded(v12)
+    v13=copy.deepcopy(old_v13);repin(v13,"startup_manifest_file","startup_manifest_sha256","projected-startup-adapters.json",files["projected-startup-adapters.json"])
+    files["projected-startup-registrations.json"]=encoded(v13)
+    material_fixed=nd.object_json(prior_files["projected-material-startup-adapters.json"])
+    repin(material_fixed,"registration_manifest_file","registration_manifest_sha256","projected-startup-registrations.json",files["projected-startup-registrations.json"])
+    files["projected-material-startup-adapters.json"]=encoded(material_fixed)
+    disposition_fixed=nd.object_json(prior_files["projected-startup-disposition.json"])
+    disposition_fixed["combined_input_sha256"]=sha(files["projected-material-startup-adapters.json"])
+    files["projected-startup-disposition.json"]=encoded(disposition_fixed)
+    observer_fixed=nd.object_json(prior_files["projected-observer-adapters.json"])
+    repin(observer_fixed,"material_manifest_file","material_manifest_sha256","projected-material-startup-adapters.json",files["projected-material-startup-adapters.json"])
+    repin(observer_fixed,"startup_disposition_file","startup_disposition_sha256","projected-startup-disposition.json",files["projected-startup-disposition.json"])
+    files["projected-observer-adapters.json"]=encoded(observer_fixed)
+    outer_fixed=nd.object_json(prior_files["projected-methods-adapters.json"])
+    repin(outer_fixed,"observer_manifest_file","observer_manifest_sha256","projected-observer-adapters.json",files["projected-observer-adapters.json"])
+    files["projected-methods-adapters.json"]=encoded(outer_fixed)
+    expected_changes={
+        "projected-material-startup-adapters.json":{"registration_manifest_file","registration_manifest_sha256"},
+        "projected-startup-disposition.json":{"combined_input_sha256"},
+        "projected-observer-adapters.json":{"material_manifest_sha256","startup_disposition_sha256"},
+        "projected-methods-adapters.json":{"observer_manifest_sha256"},
+    }
+    req(set(files)-set(prior_files)=={"projected-startup-adapters.json","projected-startup-registrations.json"}
+        and {name for name,raw in prior_files.items() if files[name]!=raw}==set(expected_changes)
+        and v12["startup_adapters"]==old_v12["startup_adapters"] and v13["opaque_callable_registrations"]==old_v13["opaque_callable_registrations"],
+        "different exact minimal measured metadata chain changes")
+    for name,want in expected_changes.items():
+        was=nd.object_json(prior_files[name]);now=nd.object_json(files[name])
+        req(set(was)==set(now) and {key for key in was if was[key]!=now[key]}==want,
+            "different exact permitted measured input fields "+name)
     shared.stage_additional_explicit_inputs(ctx,files)
+    # Independent physical re-read of all manifest/asset/lock joins before
+    # the first actual checked source acquisition.
+    staged={**old,**files}
+    def physical(name):
+        req(name in staged and Path(name).name==name,"different exact nested manifest leaf path")
+        path=ctx.stage/name;req(path.resolve(strict=True)==path and stat.S_ISREG(path.lstat().st_mode)
+            and nd.raw(path)==staged[name],"different exact staged nested physical bytes "+name)
+        return staged[name]
+    def joined(obj,file_key,sha_key):
+        name=obj[file_key];data=physical(name)
+        req(sha(data)==obj[sha_key],"different exact joined nested file digest "+name)
+        return name,nd.object_json(data)
+    outer_checked=nd.object_json(physical("projected-methods-adapters.json"))
+    obs_name,obs=joined(outer_checked,"observer_manifest_file","observer_manifest_sha256")
+    mat_name,mat=joined(obs,"material_manifest_file","material_manifest_sha256")
+    disp_name,disp=joined(obs,"startup_disposition_file","startup_disposition_sha256")
+    lib_name,lib=joined(mat,"library_manifest_file","library_manifest_sha256")
+    reg_name,reg=joined(mat,"registration_manifest_file","registration_manifest_sha256")
+    start_name,start=joined(reg,"startup_manifest_file","startup_manifest_sha256")
+    library_resource,resource=joined(lib,"resource_manifest_file","resource_manifest_sha256")
+    startup_resource,start_resource=joined(start,"source_manifest_file","source_manifest_sha256")
+    req(library_resource==startup_resource=="projected-v11-adapters.json" and resource==start_resource
+        and len({obs_name,mat_name,disp_name,lib_name,reg_name,start_name,library_resource})==7
+        and disp["combined_input_sha256"]==sha(physical(mat_name))
+        and disp["stock_source_snapshot_sha256"]==mat["opaque_source_snapshot_sha256"]
+        and sha(physical(mat["opaque_source_snapshot_file"]))==mat["opaque_source_snapshot_sha256"]
+        and sha(physical(lib["cargo_library_manifest_file"]))==lib["cargo_library_manifest_sha256"],
+        "different exact common V11 physical path/bytes or downstream material/startup digest joins")
+    for asset in resource["hand_assets"]+obs["startup_hand_modules"]+[row["hand"] for row in start["startup_adapters"]]:
+        req(sha(physical(asset["rust_file"]))==asset["rust_sha256"],"different exact explicit joined hand asset")
+    cargo=resource["cargo"];profile=disp["language_runtime_bootstrap_profile"]
+    req(sha(physical(cargo["manifest_file"]))==cargo["manifest_sha256"] and sha(physical(cargo["lock_file"]))==cargo["lock_sha256"]
+        and sha(physical(profile["native_reference_result_file"]))==profile["native_reference_result_sha256"]
+        and sha(physical(profile["native_reference_process_receipt_file"]))==profile["native_reference_process_receipt_sha256"]
+        and len({mat_name,lib_name,reg_name,start_name,library_resource,lib["cargo_library_manifest_file"],cargo["manifest_file"],cargo["lock_file"],mat["opaque_source_snapshot_file"]})==9,
+        "different exact joined Cargo, native historical profile data or distinct compiler input paths")
+    req(sha(physical(resource["resource"]["rust_file"]))==resource["resource"]["rust_sha256"]
+        and sha(physical(outer_checked["hand_provider"]["rust_file"]))==outer_checked["hand_provider"]["rust_sha256"],
+        "different exact shared owner/lower hand source")
+    nd.emit_json(ctx.proof/"EXACT-MEASURED-PROJECTED-METADATA-CHAIN-CORRECTION.json",{
+        "prior_actual_attempt_inputs":{name:shared.pin(raw) for name,raw in sorted(prior_files.items())},
+        "exact_changed_fields":{name:sorted(keys) for name,keys in expected_changes.items()},
+        "exact_new_manifest_leaves":["projected-startup-adapters.json","projected-startup-registrations.json"],
+        "unchanged_startup_adapter_rows":4,"unchanged_opaque_registration_rows":1,"same_actual_v11_resource_path":library_resource,
+        "independent_physical_nested_manifest_and_asset_joins":True,"prior_author_reexecution":False})
     nd.emit_json(ctx.proof/"EXACT-PROJECTED-METHODS-INPUT-METADATA-PINS.json",{
         "historical_actual_source_manifest_unchanged":True,"no_prior_author_reexecution":True,
         "new_physical_hand_assets_only":["hand_operations","reader"],
@@ -244,6 +333,87 @@ def qualify_projected_entry_provider_tests(nd,proof,cargo,binname,crate,source,c
     return result
 
 
+FIRST_PROJECTED_STOP=(56006849,"3e589c96167d7239907fd3a2815034904ccb66c7532e6c1d1d161f0d6610dc0a",714,
+    "485d3ae4dea80cfe81dd3e01d269c774c033f0148288d4ed70d87cd7db7c94ed",206053307)
+FIRST_PROJECTED_COMPILER=(50322368,"2b5f8c47fa4c4f0c234ceefdef893e5c38ad7a1e6a4522582708559935052f83")
+FIRST_PROJECTED_COMPILER_TREE="05e3a0e45d63cb2631cd2844f39f74f549c3e308"
+
+def retain_first_actual_projected_attempt(shared,ctx,archive):
+    shared.PHASE="retain_exact_previous_actual_input_refusal_and_compiler"
+    nd=ctx.nd;proof=ctx.proof;compiler=proof/"go2rust";work=ctx.work
+    retained=proof/"RETAINED-FIRST-ACTUAL-PROJECTED-ATTEMPT";retained.mkdir()
+    with shared.exact_known_archive(archive,FIRST_PROJECTED_STOP) as z:
+        index,rows=shared.archive_index(z,FIRST_PROJECTED_STOP)
+        req(not any(n.startswith("generated-projected-methods/") for n in index) and "RESULT.json" not in index,
+            "different prior first input-only projected refusal/output custody")
+        def get(name,digest=None):
+            return shared.member(z,index,rows,name,digest)
+        def keep(name,digest=None):
+            data=get(name,digest);nd.emit(retained/name,data);return data
+        stop=nd.object_json(keep("STOP.json","8cd69bdfeb60c25d3eb1e1d916118912a2c73d11031be80a16c32691e9e1b3fa"))
+        req(stop=={"phase":"actual_new_original_projected_methods_translation",
+            "reason":"actual new projected methods translation refused; exact raw status and stderr retained","translation_launched":True},
+            "different prior exact input-stage refusal")
+        metadata=nd.object_json(keep("EXACT-PROJECTED-METHODS-INPUT-METADATA-PINS.json","eb29fe0e9ae9e5f671625639c4213850a0349e38d5e85bf0c385747feb20293e"))
+        req(metadata["historical_actual_source_manifest_unchanged"] is True and metadata["no_prior_author_reexecution"] is True
+            and metadata["original_root_identity_rows_unchanged"]==392 and metadata["original_opaque_owner_identity_rows_unchanged"]==114
+            and len(metadata["actual_new_inputs"])==8,
+            "different exact prior actual attempted explicit metadata identity receipt")
+        prefix="ACTUAL-NEW-EXPLICIT-PROJECTION-INPUTS/"
+        req({name[len(prefix):] for name in index if name.startswith(prefix)}==set(metadata["actual_new_inputs"]),
+            "different exact prior actual attempted input member scope")
+        prior_files={}
+        for name,pinrow in metadata["actual_new_inputs"].items():
+            data=keep(prefix+name);req(shared.pin(data)==pinrow,"different prior actual attempted input bytes")
+            prior_files[name]=data
+        for name in ("adapters.json","library-adapters.json","startup-adapters.json","startup-registrations.json",
+            "material-startup-adapters.json","startup-disposition.json","observer-only-adapters.json","opaque-stock-source-snapshot.json"):
+            old="ACTUAL-RETAINED-REVISION-INPUTS/"+name
+            data=keep(old);req(data==ctx.actual_inputs[name],"different prior actual retained base input bytes")
+        for name,digest in (("ACTUAL-FULL-READONLY-SOURCE-ANCHORS.json","da8e4546c3079c456c5f03e875d2a9679d636833534c050d0530e757fdd1478f"),
+            ("ACTUAL-RESTORED-CURRENT-SELECTED-EXPORTS.json","c5e576f0bcdc86ea3824f2d6b5b591b4248ab62ab1d89483823597475a1350dd"),
+            ("go-env-before.stdout","f31ff352757fcdbd5d593a65529ba52faf7d25193cde74a855600a5cedcb9acc")):
+            data=keep(name,digest);req(data==nd.raw(proof/name),"different exact current restored SDK/source/export custody")
+        req(nd.object_json(nd.raw(proof/"go-env-before.stdout"))==ctx.profile,"different actual restored SDK effective environment")
+        req(subprocess.check_output(["/usr/bin/git","rev-parse","HEAD:internal/compiler"],cwd=ctx.repo,text=True).strip()==FIRST_PROJECTED_COMPILER_TREE,
+            "different exact current compiler subtree from previous actual built binary")
+        build_env=dict(ctx.env,GOCACHE=str(work/"compiler-cache"),GOPATH=str(work/"compiler-gopath"),GOMODCACHE=str(work/"compiler-modcache"))
+        build_req=nd.object_json(keep("compiler-build.request.json","aa252e3be24ecff45f2a2b5c3a7b696e510845392256c9cf09c857072391fec1"))
+        req(build_req=={"argv":[str(x) for x in (ctx.go,"build","-p=2","-trimpath","-buildvcs=false","-mod=readonly","-o",compiler,".")],
+            "cwd":str(ctx.repo),"environment":build_env},"different actual prior compiler build request/frozen SDK profile")
+        build_status=nd.object_json(keep("compiler-build.status.json","cb233e98d61327609367ce482aebd9efa1c657721f56d86f54038563404a6895"))
+        req(build_status=={"exit":0,"stdout_sha256":sha(b""),"stderr_sha256":sha(b"")}
+            and keep("compiler-build.stdout")==keep("compiler-build.stderr")==b"","different prior actual compiler successful build streams/status")
+        cli_req=nd.object_json(keep("translation.request.json","23d23977ff6676dea8c42d5b5ec836c6357eb584912dcd75358d3f5798e08e76"))
+        actual_cli={"argv":[str(x) for x in (compiler,"translate","--backend","typed-ir","--source",ctx.root,"--package",ctx.nd_full.SELECTOR,
+            "--tests","omit","--postprocess","none","--manual-adapters",ctx.stage/"projected-methods-adapters.json","--out",proof/"generated-projected-methods")],
+            "cwd":str(ctx.root),"environment":ctx.env}
+        req(cli_req==actual_cli,"different prior actual input-only projected CLI request")
+        cli_status=nd.object_json(keep("translation.status.json","4216894bf795e9f3ff69d50264f84e29c12d76acf1045a5e117722f2c7c86869"))
+        cli_stderr=keep("translation.stderr","7da76de2b2793d5b46639788de82ef9214c86419ecae906332d0d6234d54afca")
+        req(cli_status=={"exit":2,"elapsed_ns":8120796,"stdout_sha256":sha(b""),"stderr_sha256":sha(cli_stderr)}
+            and keep("translation.stdout")==b"" and nd.object_json(cli_stderr)=={"code":"typed-ir-owned-runnable","path":"","line":0,"column":0,
+                "detail":"unproved exact combined archive source input: same actual original V11 resource manifest in both explicit inputs"},
+            "different exact prior actual metadata-only refusal")
+        binary=get("go2rust",FIRST_PROJECTED_COMPILER[1])
+        req(len(binary)==FIRST_PROJECTED_COMPILER[0] and binary[:4]==b"\x7fELF" and not os.path.lexists(compiler),"different exact actual prior qualified compiler ELF")
+        nd.emit(compiler,binary);compiler.chmod(0o500);compiler_pin=nd.record(compiler)
+        nd.emit_json(proof/"RETAINED-FIRST-ACTUAL-PROJECTED-RAW-MEMBER-PINS.json",rows)
+    archive_raw=nd.raw(archive,digest=FIRST_PROJECTED_STOP[1])
+    req(len(archive_raw)==FIRST_PROJECTED_STOP[0],"different exact prior actual archive extent")
+    archive_copy=proof/"RETAINED-FIRST-ACTUAL-PROJECTED-SOURCE-STOP.zip";nd.emit(archive_copy,archive_raw);archive_copy.chmod(0o444)
+    retained_census=nd.census(retained);old_immutable=ctx.immutable_prior
+    def immutable_attempt():
+        old_immutable()
+        req(nd.census(retained)==retained_census and nd.record(compiler)==compiler_pin
+            and nd.record(archive_copy)["sha256"]==FIRST_PROJECTED_STOP[1],"different immutable prior exact input refusal/actual compiler custody")
+    ctx.immutable_prior=immutable_attempt;immutable_attempt();ctx.check_source()
+    nd.emit_json(proof/"REUSED-ACTUAL-PROJECTED-COMPILER-CUSTODY.json",{
+        "actual_prior_compiler":compiler_pin,"actual_compiler_source_tree":FIRST_PROJECTED_COMPILER_TREE,
+        "prior_actual_build_exit":0,"previous_cli_input_refusal_before_source_acquisition":True,
+        "prior_compiler_build_reexecution":False,"prior_native_reexecution":False,"prior_source_discovery_reexecution":False})
+    return prior_files,compiler,compiler_pin
+
 def qualify_source(a,shared,runtime):
     ctx=shared.prepare_retained_observer_inputs(a)
     nd=ctx.nd;proof=ctx.proof
@@ -251,8 +421,9 @@ def qualify_source(a,shared,runtime):
     pins_raw=nd.raw(ctx.repo/(PROJECTED_FIXTURE+"projection-source-pins.json"))
     req(sha(pins_raw)==PIN_SOURCE_SHA,"different exact projected original source declaration pins")
     pins=nd.object_json(pins_raw)
-    outer,files=explicit_projected_inputs(shared,ctx,pins)
-    compiler,compiler_pin=shared.build_fresh_integrated_compiler(ctx)
+    prior_files,compiler,compiler_pin=retain_first_actual_projected_attempt(shared,ctx,a.prior_projected_attempt)
+    shared.PHASE="correct_only_measured_nested_startup_resource_manifest_custody"
+    outer,files=explicit_projected_inputs(shared,ctx,pins,prior_files)
     output=proof/"generated-projected-methods"
     result=shared.run_fresh_integrated_translation(ctx,compiler,outer,output,"actual_new_original_projected_methods_translation")
     if result.returncode!=0:
@@ -317,7 +488,7 @@ def qualify_source(a,shared,runtime):
         "actual_prior_source_and_runtime_immutable":True,"runnable_entrypoint":True,"rust_emitted":True,
         "source_startup_execution_authority":False,"original_unentered_startup_executed":False,"universal_original_startup_equivalence":False,
         "original_runtime_parity":False,"rust_runtime_executed":False,"native_reexecution":False,"prior_rust_reexecution":False,
-        "prior_compiler_build_reexecution":False,"host_go_list_reexecution":False,"manifest_author_reexecution":False})
+        "prior_compiler_build_reexecution":False,"actual_prior_projected_compiler_reused":True,"host_go_list_reexecution":False,"manifest_author_reexecution":False})
 
 def main():
     bootstrap=argparse.ArgumentParser(add_help=False)
@@ -332,6 +503,7 @@ def main():
         shared.add_retained_observer_source_arguments(parser)
         parser.add_argument("--integrated-source-artifact",type=Path,required=True)
         parser.add_argument("--integrated-runtime-artifact",type=Path,required=True)
+        parser.add_argument("--prior-projected-attempt",type=Path,required=True)
     else:runtime.add_frozen_runtime_arguments(parser)
     a=parser.parse_args()
     try:
