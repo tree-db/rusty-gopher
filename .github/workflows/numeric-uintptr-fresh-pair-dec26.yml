@@ -1,0 +1,147 @@
+name: Fresh numeric uintptr independent native and Rust pair
+on:
+  push:
+    branches: ['dot/numeric-uintptr-fresh-pair-dec26']
+    paths:
+      - .github/workflows/numeric-uintptr-fresh-pair-dec26.yml
+      - fixtures/numeric-uintptr-fresh-pair-dec26/**
+permissions:
+  contents: read
+jobs:
+  numeric:
+    name: Numeric uintptr plain named generic runtime comparison
+    if: ${{ github.run_attempt == 1 && github.ref == 'refs/heads/dot/numeric-uintptr-fresh-pair-dec26' }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    env:
+      GOTOOLCHAIN: local
+      GOENV: 'off'
+      GOWORK: 'off'
+      GOFLAGS: ''
+      GOOS: linux
+      GOARCH: amd64
+      GOAMD64: v1
+      CGO_ENABLED: '0'
+      GOEXPERIMENT: ''
+      GODEBUG: ''
+      GOCOMPILEDEBUG: ''
+      GOFIPS140: 'off'
+      GOCACHEPROG: ''
+      GOMAXPROCS: '2'
+      GOTELEMETRY: 'off'
+      GOPROXY: 'off'
+      GOSUMDB: 'off'
+      RUSTUP_TOOLCHAIN: '1.93.1'
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          persist-credentials: false
+          fetch-depth: 2
+      - uses: ./.github/actions/toolchain
+      - name: One independently new native and Go-free Rust pair
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$GITHUB_RUN_ATTEMPT" = 1
+          test "$GITHUB_REF" = 'refs/heads/dot/numeric-uintptr-fresh-pair-dec26'
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          test "$(git rev-parse HEAD^1)" = 9e5321a17ea36f1ef2f1d02582dba43bc1de995f
+          test "$(git diff --name-only HEAD^1 HEAD | LC_ALL=C sort)" = "$(printf '%s\n' '.github/workflows/numeric-uintptr-fresh-pair-dec26.yml' 'fixtures/numeric-uintptr-fresh-pair-dec26/go.mod' 'fixtures/numeric-uintptr-fresh-pair-dec26/main.go' | LC_ALL=C sort)"
+          test -z "$(git status --porcelain --untracked-files=all)"
+          test "$(go env GOVERSION)" = go1.26.3
+          test "$(go env GOOS)/$(go env GOARCH)" = linux/amd64
+          test "$(go env GOAMD64)" = v1
+          rustc --version
+          test "$(rustc --version | cut -d ' ' -f 2)" = 1.93.1
+          fixture="$(realpath fixtures/numeric-uintptr-fresh-pair-dec26)"
+          tmp="$(mktemp -d "$RUNNER_TEMP/numeric-uintptr-fresh-pair.XXXXXXXX")"
+          cargo="$(rustup which cargo)"
+          rustc="$(rustup which rustc)"
+          mkdir "$tmp/linkers" "$tmp/empty-runtime-path"
+          for tool in cc gcc ld as ar ranlib strip objcopy; do
+            resolved="$(command -v "$tool")"
+            test -x "$resolved"
+            ln -s "$resolved" "$tmp/linkers/$tool"
+          done
+          build_path="$(dirname "$cargo"):$tmp/linkers"
+          runtime_path="$tmp/empty-runtime-path"
+          for isolated in "$build_path" "$runtime_path"; do
+            if PATH="$isolated" command -v go >/dev/null; then
+              echo "Go visible in isolated PATH before native measurement"; exit 1
+            fi
+          done
+          test "$(PATH="$build_path" command -v cc)" = "$tmp/linkers/cc"
+          fixture_hashes="$(sha256sum "$fixture/go.mod" "$fixture/main.go")"
+          printf '%s\n' "$fixture_hashes"
+          (
+            cd "$fixture"
+            test "$(go env GOMOD)" = "$fixture/go.mod"
+            go build -p=2 -mod=readonly -trimpath -buildvcs=false -o "$tmp/native" .
+          )
+          set +e
+          "$tmp/native" >"$tmp/native.stdout" 2>"$tmp/native.stderr"
+          native_status=$?
+          set -e
+          printf 'native exit=%s\n' "$native_status"
+          cat "$tmp/native.stdout" "$tmp/native.stderr"
+          test "$native_status" = 0
+          test ! -s "$tmp/native.stdout"
+          test "$(wc -l < "$tmp/native.stderr")" = 6
+          sha256sum "$tmp/native" "$tmp/native.stdout" "$tmp/native.stderr"
+          go build -p=2 -mod=readonly -trimpath -buildvcs=false -o "$tmp/go2rust" .
+          sha256sum "$tmp/go2rust"
+          "$tmp/go2rust" translate --backend typed-ir --source "$fixture" --package . --tests omit --postprocess none --out "$tmp/generated"
+          test -f "$tmp/generated/Cargo.toml"
+          test -f "$tmp/generated/src/go/main.rs"
+          sha256sum "$tmp/generated/Cargo.toml" "$tmp/generated/Cargo.lock" "$tmp/generated/src/go/main.rs"
+          for mode in debug release; do
+            args=()
+            if [[ "$mode" == release ]]; then args=(--release); fi
+            PATH="$build_path" RUSTC="$rustc" "$cargo" build --manifest-path "$tmp/generated/Cargo.toml" --target-dir "$tmp/target-$mode" --locked --offline --message-format=json "${args[@]}" >"$tmp/$mode-build.json"
+            exe="$(python3 -IB - "$tmp/$mode-build.json" "$tmp/generated" "$tmp/target-$mode/$mode" <<'PY'
+          import json, sys
+          from pathlib import Path
+          generated = Path(sys.argv[2]).resolve(strict=True)
+          manifest = (generated / "Cargo.toml").resolve(strict=True)
+          expected_dir = Path(sys.argv[3]).resolve(strict=True)
+          candidates = set()
+          for line in open(sys.argv[1], encoding="utf-8"):
+              row = json.loads(line)
+              if row.get("reason") == "compiler-artifact" and "bin" in row.get("target", {}).get("kind", []) and row.get("executable"):
+                  assert Path(row["manifest_path"]).resolve(strict=True) == manifest, row
+                  exe = Path(row["executable"])
+                  assert exe.is_absolute() and exe.resolve(strict=True) == exe and exe.parent == expected_dir, exe
+                  candidates.add(exe)
+          assert len(candidates) == 1, candidates
+          exe = candidates.pop()
+          dep = Path(str(exe) + ".d")
+          assert dep.is_file() and not dep.is_symlink(), dep
+          actual_main = (generated / "src/go/main.rs").resolve(strict=True)
+          words = dep.read_text(encoding="utf-8").replace("\\\n", " ").split()
+          sources = set()
+          for word in words:
+              if word.endswith(":"):
+                  continue
+              candidate = Path(word)
+              if not candidate.is_absolute():
+                  candidate = generated / candidate
+              sources.add(candidate.resolve())
+          assert actual_main in sources, (dep, actual_main)
+          print(exe)
+          PY
+            )"
+            test -x "$exe"
+            set +e
+            PATH="$runtime_path" "$exe" >"$tmp/$mode.stdout" 2>"$tmp/$mode.stderr"
+            rust_status=$?
+            set -e
+            printf '%s Rust exit=%s\n' "$mode" "$rust_status"
+            cat "$tmp/$mode.stdout" "$tmp/$mode.stderr"
+            test "$rust_status" = "$native_status"
+            cmp "$tmp/native.stdout" "$tmp/$mode.stdout"
+            cmp "$tmp/native.stderr" "$tmp/$mode.stderr"
+            sha256sum "$exe" "$tmp/$mode.stdout" "$tmp/$mode.stderr"
+          done
+          test "$(sha256sum "$fixture/go.mod" "$fixture/main.go")" = "$fixture_hashes"
+          test -z "$(git status --porcelain --untracked-files=all)"
+          echo "PASS all six fresh numeric rows, native and Go-free Rust debug/release exact streams and exit"
