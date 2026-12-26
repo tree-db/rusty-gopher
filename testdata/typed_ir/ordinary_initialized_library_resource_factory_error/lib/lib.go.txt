@@ -1,0 +1,25 @@
+package library
+
+import "errors"
+var Missing=errors.New("same")
+var Other=errors.New("same")
+var Epoch=2
+func init(){Epoch=Epoch*3+1}
+type Reader struct{ value int; closed bool }
+func Open(mode int)(*Reader,error){
+    if mode==0{return nil,Missing}
+    if mode==1{return &Reader{value:Epoch+1},Other}
+    if mode==3{return nil,nil}
+    return &Reader{value:Epoch},nil
+}
+func(r *Reader) Read()int{return r.value}
+func(r *Reader) Set(value int)bool{if r.closed{return false};r.value=value;return true}
+func(r *Reader) Divide(divisor int)int{return r.value/divisor}
+func(r *Reader) Close()bool{if r.closed{return false};r.closed=true;return true}
+func Wrong(mode int)(int,error){return mode,nil}
+func Named(mode int)(reader *Reader,err error){return nil,Missing}
+func Dynamic(mode int)(*Reader,error){return nil,errors.New("dynamic")}
+var Unknown error
+func UnknownFactory(mode int)(*Reader,error){return nil,Unknown}
+func Mutated(mode int)(*Reader,error){Missing=Other;return nil,Missing}
+func ByteFactory(key []byte)(*Reader,error){return nil,Missing}

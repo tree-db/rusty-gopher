@@ -1,0 +1,24 @@
+package library
+
+import "errors"
+var Missing=errors.New("same")
+var Other=errors.New("same")
+func Direct() ([]byte,error) { return []byte{1},Missing }
+func choose(flag bool) error { if flag{return Other};return nil }
+func Via(flag bool) ([]byte,error) {
+    err:=choose(flag)
+    return []byte{2},err
+}
+// Direct proof does not return Other. Only the selected Via flow
+// proof owns Other when it is selected in the same source graph.
+func DirectWriter(flag bool) ([]byte,error) {
+    if flag { Other=Missing }
+    return nil,nil
+}
+// Flow proof does not return Missing. Only the selected Direct proof
+// owns Missing when it is selected in the same source graph.
+func FlowWriter(flag bool) ([]byte,error) {
+    if flag { Missing=Other }
+    err:=choose(flag)
+    return nil,err
+}
