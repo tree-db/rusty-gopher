@@ -75,7 +75,9 @@ func prepareTypedIRReachableFunctions(p *IRProgram,extraRoots ...typedIRRoot)(*t
 	var selectedSource *IRProgram
 	if p.selectedSourceDispositions!=nil||p.privateInitializerPartition!=nil||p.manualOrdinaryResources!=nil||
 		p.manualLocalResourcePlan!=nil||p.manualLocalResourceSource!=nil||p.archiveSource!=nil&&p.archiveSource.graph!=nil&&p.archiveSource.graph.ownedSource!=nil{selectedSource=p}
-	q,err:=buildTypedIRInstanceGraphWithSourcePolicies(order,roots,p.manualPlan,selectedSource)
+	var ordinaryConstantReturn *IRProgram
+	if selectedSource==nil&&typedIRCheckedConstantEarlyReturnOrdinaryProgram(p){ordinaryConstantReturn=p}
+	q,err:=buildTypedIRInstanceGraphWithOrdinaryProgram(order,roots,p.manualPlan,selectedSource,nil,ordinaryConstantReturn)
 	if err!=nil {return nil,err}
 
 	// Only concrete reachable declarations become Rust symbols. A

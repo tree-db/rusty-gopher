@@ -144,6 +144,16 @@ func lowerIRFunction(p *IRProgram,b *typedIRInstanceBindings,f *IRFunction)error
     l:=&irASTLower{p:source,program:p,binding:b,fn:f,sig:sig,cur:f.Entry,local:make(map[IRSymbolID]bool),
         valueTypes:make(map[IRValueID]types.Type),placeTypes:make(map[IRPlaceID]types.Type),
         labels:make(map[*types.Label]IRBlockID)}
+    proof,_,e:=typedIRCheckedConstantEarlyReturnForLowering(p,b,f)
+    if e!=nil{return e}
+    if proof!=nil{
+        // The exact original pure constant-true guard has no evaluated
+        // effect; its only consequence is the actual checked return.
+        // Retain the source interval receipt and omit no reachable tail.
+        l.ret(proof.returned)
+        if _,e:=typedIRCheckedConstantEarlyReturnIRFor(p,b,f);e!=nil{return e}
+        return nil
+    }
     if f.InitOwner{l.packageInitializer()
     }else if callback!=nil{l.rangeBody(callback)
     }else{l.body(origin,body)}

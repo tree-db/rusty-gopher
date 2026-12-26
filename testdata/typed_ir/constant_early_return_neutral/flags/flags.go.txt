@@ -1,0 +1,7 @@
+package flags
+
+const Enabled = false
+
+func init() {
+    println("flags-init")
+}
