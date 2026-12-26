@@ -14,33 +14,43 @@ import (
 )
 
 func typedIRInitializedLibraryDiagnosticWriteReport(parent,destination string,raw []byte)error{
-    root,stable,err:=typedIRInitializedLibraryDiagnosticReportRoot(parent)
+    dir,stable,err:=typedIRInitializedLibraryDiagnosticReportRoot(parent)
     if err!=nil{return err}
-    defer root.Close()
-    return typedIRInitializedLibraryDiagnosticPublish(root,stable,destination,raw)
+    defer dir.Close()
+    return typedIRInitializedLibraryDiagnosticPublish(dir,stable,destination,raw)
 }
 
 // Bind all report publication and cleanup to the same actual validated
 // directory. Rechecking the pathname is not used as a substitute for
 // directory-relative operations.
-func typedIRInitializedLibraryDiagnosticReportRoot(parent string)(*os.Root,func()bool,error){
+func typedIRInitializedLibraryDiagnosticReportRoot(parent string)(*os.File,func()bool,error){
     if !filepath.IsAbs(parent)||filepath.Clean(parent)!=parent{return nil,nil,fmt.Errorf("diagnostic report parent is not canonical")}
     physical,err:=filepath.EvalSymlinks(parent)
     if err!=nil||physical!=parent{return nil,nil,fmt.Errorf("diagnostic report parent changed")}
     expected,err:=os.Lstat(parent)
     if err!=nil||!expected.IsDir(){return nil,nil,fmt.Errorf("diagnostic report parent is not a directory")}
-    root,err:=os.OpenRoot(parent)
-    if err!=nil{return nil,nil,err}
+    // A path-only descriptor needs no directory read permission. The
+    // kernel still enforces search/write permissions on the actual
+    // relative anonymous creation and exclusive link.
+    fd,err:=syscall.Open(parent,typedIRDiagnosticLinuxPathOnly|syscall.O_DIRECTORY|syscall.O_NOFOLLOW|syscall.O_CLOEXEC,0)
+    if err!=nil{
+        if errors.Is(err,syscall.EOPNOTSUPP)||errors.Is(err,syscall.EINVAL)||errors.Is(err,syscall.ENOSYS){
+            return nil,nil,fmt.Errorf("%w: path-only report directory: %v",errTypedIRInitializedLibraryDiagnosticReportCapability,err)
+        }
+        return nil,nil,err
+    }
+    dir:=os.NewFile(uintptr(fd),"initialized-library-report-directory")
+    if dir==nil{_ = syscall.Close(fd);return nil,nil,fmt.Errorf("missing opened diagnostic report directory")}
     stable:=func()bool{
-        opened,e:=root.Stat(".")
+        opened,e:=dir.Stat()
         if e!=nil||!opened.IsDir()||!os.SameFile(expected,opened){return false}
         resolved,e:=filepath.EvalSymlinks(parent)
         if e!=nil||resolved!=parent{return false}
         current,e:=os.Lstat(parent)
         return e==nil&&current.IsDir()&&os.SameFile(expected,current)
     }
-    if !stable(){root.Close();return nil,nil,fmt.Errorf("diagnostic report parent identity changed")}
-    return root,stable,nil
+    if !stable(){dir.Close();return nil,nil,fmt.Errorf("diagnostic report parent identity changed")}
+    return dir,stable,nil
 }
 
 // Linux amd64's documented unnamed inode flags and self-descriptor link
@@ -48,6 +58,7 @@ func typedIRInitializedLibraryDiagnosticReportRoot(parent string)(*os.Root,func(
 // entry is ever created, resolved or removed. Other hosts and filesystems
 // must fail closed rather than falling back to named-temp publication.
 const (
+    typedIRDiagnosticLinuxPathOnly = 0x200000
     typedIRDiagnosticLinuxUnnamedFile = 0x400000 | syscall.O_DIRECTORY
     typedIRDiagnosticLinuxProcFSMagic = 0x9fa0
     typedIRDiagnosticLinuxATFollow = 0x400
@@ -132,18 +143,27 @@ func typedIRInitializedLibraryDiagnosticLinkReport(dir,file *os.File,destination
     return nil
 }
 
-func typedIRInitializedLibraryDiagnosticPublish(root *os.Root,stable func()bool,destination string,raw []byte)error{
-    if root==nil||stable==nil||destination=="."||destination==".."||destination==""||filepath.Base(destination)!=destination||!stable(){
+// Observe only the known final leaf in the same held directory, without
+// following a replaced symlink or requiring directory read permission.
+func typedIRInitializedLibraryDiagnosticPublishedIdentity(dir *os.File,destination string)(os.FileInfo,error){
+    if dir==nil||destination==""||destination=="."||destination==".."||filepath.Base(destination)!=destination{
+        return nil,fmt.Errorf("unproved diagnostic report destination")
+    }
+    fd,err:=syscall.Openat(int(dir.Fd()),destination,typedIRDiagnosticLinuxPathOnly|syscall.O_NOFOLLOW|syscall.O_CLOEXEC,0)
+    runtime.KeepAlive(dir)
+    if err!=nil{return nil,err}
+    file:=os.NewFile(uintptr(fd),"published-initialized-library-diagnostic")
+    if file==nil{_ = syscall.Close(fd);return nil,fmt.Errorf("missing opened published diagnostic report")}
+    defer file.Close()
+    return file.Stat()
+}
+
+func typedIRInitializedLibraryDiagnosticPublish(dir *os.File,stable func()bool,destination string,raw []byte)error{
+    if dir==nil||stable==nil||destination=="."||destination==".."||destination==""||filepath.Base(destination)!=destination||!stable(){
         return fmt.Errorf("diagnostic report parent identity changed")
     }
-    dir,err:=root.Open(".")
-    if err!=nil{return err}
-    defer dir.Close()
     directory,err:=dir.Stat()
-    rootInfo,e:=root.Stat(".")
-    if err!=nil||e!=nil||!directory.IsDir()||!os.SameFile(directory,rootInfo)||!stable(){
-        return fmt.Errorf("different opened diagnostic report directory")
-    }
+    if err!=nil||!directory.IsDir(){return fmt.Errorf("different opened diagnostic report directory")}
     tmp,err:=typedIRInitializedLibraryDiagnosticAnonymousReport(dir)
     if err!=nil{return err}
     defer tmp.Close() // Closing the anonymous inode needs no path cleanup.
@@ -156,9 +176,11 @@ func typedIRInitializedLibraryDiagnosticPublish(root *os.Root,stable func()bool,
         return fmt.Errorf("diagnostic report directory or anonymous inode identity changed")
     }
     if err=typedIRInitializedLibraryDiagnosticLinkReport(dir,tmp,destination);err!=nil{return err}
-    published,err:=root.Lstat(destination)
+    published,err:=typedIRInitializedLibraryDiagnosticPublishedIdentity(dir,destination)
     if err!=nil||!published.Mode().IsRegular()||!os.SameFile(current,published)||published.Size()!=int64(len(raw))||!stable(){
-        return fmt.Errorf("different published initialized library diagnostic report identity")
+        // The exclusive link already succeeded. Report that distinction,
+        // never claim a prepublication failure or delete by pathname.
+        return errTypedIRInitializedLibraryDiagnosticReportCommittedUnverified
     }
     // Do not remove a destination if the pathname changed after
     // publication; the successful exclusive link was the only write.
