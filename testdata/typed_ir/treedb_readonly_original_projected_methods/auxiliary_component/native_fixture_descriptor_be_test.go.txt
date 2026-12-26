@@ -1,0 +1,225 @@
+package db
+
+// A distinct original backend auxiliary-root fixture, not the public
+// readonly.Open user-root fixture. This test is staged only in a fresh pinned
+// original Go source checkout. It may create one new empty-directory database
+// with an actual published ordered collection root; it never edits a prior DB.
+
+import (
+    "crypto/sha256"
+    "encoding/binary"
+    "encoding/hex"
+    "encoding/json"
+    "fmt"
+    "os"
+    "path/filepath"
+    "testing"
+
+    "treedb.dev/engine/batch"
+    "treedb.dev/engine/page"
+    "treedb.dev/internal/node"
+    "treedb.dev/internal/tree"
+)
+
+func TestProjectedHasAuthenticAuxiliaryRoot(t *testing.T) {
+    dir := os.Getenv("RG_HAS_AUX_FIXTURE_DIR")
+    if dir == "" || !filepath.IsAbs(dir) || filepath.Clean(dir) != dir {
+        t.Fatal("exact new absolute fixture directory required")
+    }
+    canonical, err := filepath.EvalSymlinks(dir)
+    if err != nil || canonical != dir {
+        t.Fatal("fixture directory must be canonical", err)
+    }
+    st, err := os.Lstat(dir)
+    if err != nil || !st.IsDir() || st.Mode()&os.ModeSymlink != 0 {
+        t.Fatal("fixture directory must be a real directory", err)
+    }
+    entries, err := os.ReadDir(dir)
+    if err != nil || len(entries) != 0 {
+        t.Fatal("fixture directory must be new and empty", err)
+    }
+    receipt := projectedHasAuxiliaryRootFixture(t, dir)
+    if t.Failed() {
+        return
+    }
+    raw, err := json.Marshal(receipt)
+    if err != nil {
+        t.Fatal(err)
+    }
+    fmt.Printf("AUX_HAS_FIXTURE_RECEIPT %s\n", raw)
+}
+
+func projectedHasAuxiliaryRootFixture(t *testing.T, dir string) map[string]any {
+    opts := Options{
+        Dir: dir,
+        ResolvedProfile: ProfileNoWALFast,
+        Durability: DurabilityWALOffRelaxed,
+        DisableBackgroundPrune: true,
+        CommandWAL: false,
+        IndexOuterLeavesInValueLog: true,
+        LeafPrefixCompression: true,
+        IndexColumnarLeaves: true,
+        IndexPackedValuePtr: true,
+        IndexInternalPrefixCompression: true,
+        IndexInternalCompactChildRefs: true,
+        IndexShortestSeparators: true,
+        IndexInternalBaseDelta: false,
+        ValueLog: ValueLogOptions{PointerThreshold: 64, ReadIntegrity: IntegrityVerify},
+    }
+    d, err := Open(opts)
+    if err != nil {
+        t.Fatal(err)
+    }
+    // Close the original DB before closing its explicitly supplied standalone
+    // leaf log, so the final DB lifecycle may still sync that owned log.
+    leafLog, err := NewStandaloneLeafPageLog(dir, StandaloneLeafPageLogOptions{
+        Compression: ValueLogCompressionBlock, BlockCodec: ValueLogBlockMinLZ,
+    })
+    if err != nil {
+        _ = d.Close()
+        t.Fatal(err)
+    }
+    defer func() {
+        if err := d.Close(); err != nil { t.Error("close DB", err) }
+        if err := leafLog.Close(); err != nil { t.Error("close standalone leaf log", err) }
+    }()
+    d.SetLeafPageLog(leafLog)
+    keyFor := func(i int) []byte { return []byte(fmt.Sprintf("aux-has/key/%04d", i)) }
+    const tombIndex = 75
+    const tombRevision = page.EntryRevision(41)
+    var root uint64
+    descriptorKey := []byte(collectionRootDescriptorPrefix+"projected-has-aux")
+    // Release the real publication group and all temporary batches before the
+    // original checkpoint/snapshot. No source or page bytes are hand-patched.
+    func() {
+        group, err := d.BeginRootPublicationBuildGroup()
+        if err != nil { t.Fatal(err) }
+        defer func(){if err:=group.Close();err!=nil{t.Error("close group",err)}}()
+        delta := batch.New(nil, orderedRootDeltaBatchInlineThreshold)
+        defer func(){if err:=delta.Close();err!=nil{t.Error("close delta",err)}}()
+        for i:=0;i<192;i++ {
+            if i==tombIndex {
+                if err:=delta.DeleteWithRevision(keyFor(i),tombRevision);err!=nil{t.Fatal(err)}
+                continue
+            }
+            value:=make([]byte,48)
+            if i==1 { value=[]byte{} } else {
+                for j:=range value { value[j]=byte((i*13+j*17)&255) }
+            }
+            if err:=delta.SetWithRevision(keyFor(i),value,page.EntryRevision(1000+i));err!=nil{t.Fatal(err)}
+        }
+        root,err=group.BuildNativeOrderedRoot(OrderedRootDeltaBatchPublishInput{
+            Delta:delta,StoragePolicy:OrderedRootStorageValueLogLeaves,IncludeDeletedOnColdBuild:true,
+        })
+        if err!=nil || root==0 {t.Fatal("actual ordered auxiliary root",root,err)}
+        meta:=batch.New(nil,orderedRootDeltaBatchInlineThreshold)
+        defer func(){if err:=meta.Close();err!=nil{t.Error("close descriptor batch",err)}}()
+        // Use the actual production collection descriptor ABI. The prior
+        // distinct failed fixture used a little-endian ID at this boundary.
+        encoded:=encodeCollectionRootDescriptorRootID(root)
+        if err:=meta.Set(descriptorKey,encoded);err!=nil{t.Fatal(err)}
+        if err:=group.BuildNativeSystemDelta(meta);err!=nil{t.Fatal(err)}
+        final:=d.NewPhysicalBatch().(*Batch)
+        defer func(){if err:=final.Close();err!=nil{t.Error("close physical batch",err)}}()
+        if err:=final.SetRootPublicationBuildGroup(group,true);err!=nil{t.Fatal(err)}
+        if err:=final.Write();err!=nil{t.Fatal(err)}
+    }()
+    if t.Failed(){t.FailNow()}
+    if err:=d.Checkpoint();err!=nil{t.Fatal("original checkpoint",err)}
+    s:=d.AcquireSnapshot()
+    defer func(){if err:=s.Close();err!=nil{t.Error("close snapshot",err)}}()
+    if s.state==nil || s.idx==nil || root==s.state.RootPageID || root==s.state.SystemRootPageID ||
+        d.meta.CommitSeq!=s.state.CommitSeq || d.meta.UserRootPageID!=s.state.RootPageID ||
+        d.meta.SystemRootPageID!=s.state.SystemRootPageID || root>=d.meta.TotalPages {
+        t.Fatal("auxiliary root must be distinct and inside original checkpoint extent")
+    }
+    // Read actual published descriptor through the original captured system
+    // tree, rather than trusting the writer's returned root ID alone.
+    descriptorReader,err:=s.NativeReaderAtRoot(s.state.SystemRootPageID)
+    if err!=nil{t.Fatal(err)}
+    var descriptor []byte
+    func(){
+        stripe,err:=descriptorReader.beginRead()
+        if err!=nil{t.Fatal(err)}
+        defer descriptorReader.owner.endRead(stripe)
+        value,err:=descriptorReader.tree.Get(descriptorKey)
+        if err!=nil{t.Fatal(err)}
+        descriptor=append([]byte(nil),value...)
+    }()
+    descriptorRoots,err:=decodeCollectionRootDescriptorRootIDs(descriptorKey,descriptor,false)
+    if err!=nil || len(descriptorRoots)!=1 || descriptorRoots[0]!=root ||
+        string(descriptor)!=string(encodeCollectionRootDescriptorRootID(root)){
+        t.Fatal("actual published auxiliary descriptor differs from original production ABI",err)
+    }
+    reader,err:=s.NativeReaderAtRoot(root)
+    if err!=nil{t.Fatal(err)}
+    stripe,err:=reader.beginRead()
+    if err!=nil{t.Fatal(err)}
+    defer reader.owner.endRead(stripe)
+    rootBytes,err:=s.idx.pager.Get(root)
+    if err!=nil||len(rootBytes)!=page.PageSize||!page.VerifyChecksumNonMutating(rootBytes){t.Fatal("actual root page",err)}
+    rootView:=node.NewNodeView(rootBytes)
+    rootFlags:=binary.LittleEndian.Uint16(rootBytes[12:14])
+    if rootView.PageID()!=root || rootFlags!=0x9083 || rootView.Count()<2{
+        t.Fatal("actual auxiliary root outside compact multi-child leaf-log profile",rootFlags,rootView.Count())
+    }
+    children:=make([]map[string]any,0,rootView.Count())
+    tombCount:=0
+    totalRows:=0
+    for i:=uint16(0);i<rootView.Count();i++{
+        sep,ref,err:=rootView.GetInternalEntryRefView(i)
+        if err!=nil||!ref.IsLeafLog()||(i==0&&len(sep)!=0){t.Fatal("actual compact child/separator",i,err)}
+        vp:=ref.Log.ValuePtr()
+        leaf,_,err:=s.reader.ReadLeafLogPageUnsafeTo(ref.Log,make([]byte,0,page.PageSize))
+        if err!=nil||len(leaf)!=page.PageSize||!page.VerifyChecksumNonMutating(leaf){t.Fatal("actual leaf-log page",i,err)}
+        lv:=node.NewNodeView(leaf)
+        flags:=binary.LittleEndian.Uint16(leaf[12:14])
+        if flags!=0xf044 || lv.Count()==0{t.Fatal("actual auxiliary leaf outside admitted profile",flags,lv.Count())}
+        rows:=make([]map[string]any,0,lv.Count())
+        for row:=uint16(0);row<lv.Count();row++{
+            key,value,ptr,rawFlags,revision,err:=lv.GetLeafEntryViewWithRevision(row)
+            if err!=nil{t.Fatal("actual original leaf row",i,row,err)}
+            if rawFlags&node.FlagTombstone!=0{
+                if string(key)!=string(keyFor(tombIndex))||revision!=tombRevision{t.Fatal("different actual physical tombstone",key,revision)}
+                tombCount++
+            }
+            rows=append(rows,map[string]any{"row":row,"key_hex":hex.EncodeToString(key),"flags":rawFlags,
+                "revision":revision,"inline_bytes":len(value),"value_ptr_offset":ptr.Offset,
+                "value_ptr_length":ptr.Length,"value_ptr_file_id":ptr.FileID})
+            totalRows++
+        }
+        children=append(children,map[string]any{"child_index":i,"separator_hex":hex.EncodeToString(sep),
+            "raw_leaf_log_file_id":ref.Log.FileID,"raw_leaf_log_offset":ref.Log.Offset,
+            "raw_record_length_hint":ref.Log.RecordLengthHint,"raw_sub_index":ref.Log.SubIndex,
+            "value_ptr_file_id":vp.FileID,"value_ptr_offset":vp.Offset,"value_ptr_length":vp.Length,
+            "page_id":lv.PageID(),"page_flags":flags,"page_count":lv.Count(),"page_checksum":lv.Checksum(),
+            "page_sha256":fmt.Sprintf("%x",sha256.Sum256(leaf)),"rows":rows})
+    }
+    if tombCount!=1||totalRows!=192{t.Fatal("actual stored tombstone/row census",tombCount,totalRows)}
+    probes:=make([]map[string]any,0,5)
+    for _,p:=range []struct{key []byte;found,has bool;revision page.EntryRevision}{
+        {keyFor(0),true,true,1000},{keyFor(1),true,true,1001},
+        {keyFor(tombIndex),true,false,tombRevision},{[]byte("aux-has/key/0075x"),false,false,0},
+        {[]byte("aux-has/key/9999"),false,false,0},
+    }{
+        entry,entryErr:=reader.tree.GetEntry(p.key)
+        has,hasErr:=reader.tree.Has(p.key)
+        if hasErr!=nil||has!=p.has{t.Fatal("actual original Tree.Has",p.key,has,hasErr)}
+        if p.found{
+            if entryErr!=nil||entry.Revision!=p.revision||(entry.Flags&node.FlagTombstone==0)!=p.has{t.Fatal("actual original Tree.GetEntry",p.key,entry,entryErr)}
+        }else if entryErr!=tree.ErrKeyNotFound{t.Fatal("actual original missing singleton",p.key,entryErr)}
+        probes=append(probes,map[string]any{"key_hex":hex.EncodeToString(p.key),"actual_has":has,
+            "actual_get_entry_found":entryErr==nil,"actual_err_key_not_found_identity":entryErr==tree.ErrKeyNotFound,
+            "actual_has_error_nil":hasErr==nil,"flags":entry.Flags,"revision":entry.Revision})
+    }
+    return map[string]any{
+        "schema":"treedb-original-auxiliary-root-projected-has-fixture/v1","public_readonly_user_root_claim":false,
+        "actual_original_auxiliary_root_page_id":root,"original_user_root_page_id":s.state.RootPageID,
+        "original_system_root_page_id":s.state.SystemRootPageID,"original_commit_seq":s.state.CommitSeq,
+        "original_checkpoint_total_pages":d.meta.TotalPages,"descriptor_key_hex":hex.EncodeToString(descriptorKey),
+        "descriptor_value_hex":hex.EncodeToString(descriptor),"root_page_flags":rootFlags,
+        "root_page_count":rootView.Count(),"root_page_checksum":rootView.Checksum(),
+        "root_page_sha256":fmt.Sprintf("%x",sha256.Sum256(rootBytes)),"children":children,
+        "actual_stored_tombstone_count":tombCount,"actual_leaf_row_count":totalRows,"actual_original_tree_probes":probes,
+    }
+}
