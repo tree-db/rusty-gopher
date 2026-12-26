@@ -136,7 +136,7 @@ func typedIRArchivedGuardedOwnerBytesTailIRFor(source,p *IRProgram,b *typedIRIns
  len(rootLoad.op.Places)!=1||len(rootLoad.op.Results)!=1||len(rootLoad.op.Inputs)!=0||
  !reflect.DeepEqual(call.op.Inputs,[]IRValueID{checkLoad.op.Results[0],rootLoad.op.Results[0]})||
  !typedIRArchivedOwnerProjectionOneUse(f,checkLoad.op.Results[0],typedIRArchivedOwnerProjectionUse{call.b,call.i,"input",0})||
- !typedIRArchivedOwnerProjectionOneUse(f,rootLoad.op.Results[0],typedIRArchivedOwnerProjectionUse{call.b,call.i,"input",1})||!add(rootLoad)||!add(call){return fail("actual exact error and original global operands at canonical call")}
+ !typedIRArchivedOwnerProjectionOneUse(f,rootLoad.op.Results[0],typedIRArchivedOwnerProjectionUse{call.b,call.i,"input",0})||!add(rootLoad)||!add(call){return fail("actual exact error and original global operands at canonical call")}
  missingSymbol:=placeSlot(rootLoad.op.Places[0])
  if missingSymbol==0||!p.Symbols[missingSymbol].Global||p.Symbols[missingSymbol].External||p.Symbols[missingSymbol].Object!=shape.spec.missing||
  !typedIRArchivedOwnerProjectionSame(typedIRArchivedOwnerProjectionValueType(p,f,rootLoad.op.Results[0]),errorType){return fail("exact original selected missing global slot")}

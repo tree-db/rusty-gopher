@@ -85,10 +85,13 @@ func(c *typedIRArchivedNilAppendGetCensus)place(id IRPlaceID,symbol IRSymbolID,n
     return true
 }
 func(c *typedIRArchivedNilAppendGetCensus)load(v IRValueID,n ast.Expr,symbol IRSymbolID,block IRBlockID)bool{
+    return c.loadAt(v,n,n,symbol,block)
+}
+func(c *typedIRArchivedNilAppendGetCensus)loadAt(v IRValueID,loadNode,placeNode ast.Expr,symbol IRSymbolID,block IRBlockID)bool{
     if symbol==0||int(symbol)>=len(c.p.Symbols)||c.p.Symbols[symbol].Object==nil{return false}
-    a,ok:=c.producer(v,n,IRLoad,c.p.Symbols[symbol].Object.Type())
+    a,ok:=c.producer(v,loadNode,IRLoad,c.p.Symbols[symbol].Object.Type())
     return ok&&a.point.Block==block&&len(a.op.Inputs)==0&&len(a.op.Places)==1&&a.op.Symbol==0&&a.op.Callee==0&&a.op.Instance==0&&
-        c.place(a.op.Places[0],symbol,n)&&c.mark(a)
+        c.place(a.op.Places[0],symbol,placeNode)&&c.mark(a)
 }
 func(c *typedIRArchivedNilAppendGetCensus)zero(v IRValueID,n ast.Expr,t types.Type,block IRBlockID)bool{
     a,ok:=c.producer(v,n,IRZero,t)
@@ -268,7 +271,7 @@ func typedIRArchivedNilAppendGetIRFor(source,p *IRProgram,b *typedIRInstanceBind
         mb.op.Op!=IRMethodRef||mb.op.Symbol!=targetSymbol||mb.op.Instance!=ref.Instance||mb.op.Span!=source.SpanNode(checked.appendCall.Fun)||
         mb.op.Receiver!=irCallableReceiverMode(ref.ReceiverMode)||len(mb.op.Inputs)!=1||len(mb.op.Results)!=1||mb.op.Results[0]!=call.op.Callee||
         len(mb.op.Places)!=0||mb.op.Callee!=0||!c.mark(mb)||
-        !c.load(mb.op.Inputs[0],methodExpr.X,f.Receiver,call.point.Block)||!c.load(call.op.Inputs[0],checked.appendCall.Args[0],f.Params[0],call.point.Block)||
+        !c.loadAt(mb.op.Inputs[0],checked.appendCall.Fun,methodExpr.X,f.Receiver,call.point.Block)||!c.load(call.op.Inputs[0],checked.appendCall.Args[0],f.Params[0],call.point.Block)||
         !c.zero(call.op.Inputs[1],checked.appendCall.Args[1],checked.appendLocal.Type(),call.point.Block){return fail("exact actual receiver, key, literal typed nil and sole method reference")}
     rb,re:=call.op.Results[0],call.op.Results[1]
     if !types.Identical(c.typeOf(rb),checked.appendLocal.Type())||!types.Identical(c.typeOf(re),checked.errorLocal.Type())||
