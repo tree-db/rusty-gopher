@@ -80,6 +80,11 @@
       "id": "ordinary-region-unproved-dynamic-equality",
       "source": "package main\nfunc cost(xs []int)int{var x any=xs;if len(xs)<0{if x==x{return 9}};return len(xs)}\nfunc worker(c chan any,n int){c<-n}\nfunc main(){a:=[]int{4,7};n:=cost(a);c:=make(chan any,1);go worker(c,n);println((<-c).(int))}\n",
       "refuse": true
+    },
+    {
+      "id": "ordinary-region-retains-shared-projection-fence",
+      "source": "package main\ntype Holder struct{ Value int; Link *int }\nfunc sum(values []int)int{return values[0]+values[1]}\nfunc worker(c chan int,p *int){*p+=2;c<-*p}\nfunc main(){values:=[]int{4,7};n:=sum(values);root:=Holder{Value:n};c:=make(chan int,1);go worker(c,&root.Value);println(<-c)}\n",
+      "refuse": true
     }
   ]
 }

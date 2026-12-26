@@ -72,6 +72,12 @@ func cost(xs []int)int{var x any=xs;if len(xs)<0{if x==x{return 9}};return len(x
 func worker(c chan any,n int){c<-n}
 func main(){a:=[]int{4,7};n:=cost(a);c:=make(chan any,1);go worker(c,n);println((<-c).(int))}
 `,true,false,false,false,0},
+  {"ordinary-region-retains-shared-projection-fence",`package main
+type Holder struct{ Value int; Link *int }
+func sum(values []int)int{return values[0]+values[1]}
+func worker(c chan int,p *int){*p+=2;c<-*p}
+func main(){values:=[]int{4,7};n:=sum(values);root:=Holder{Value:n};c:=make(chan int,1);go worker(c,&root.Value);println(<-c)}
+`,true,false,false,false,0},
  }
  for _,row:=range rows{t.Run(row.name,func(t *testing.T){
   p:=frozenArrayCheckedPhysicalCommand(t,row.source)
@@ -91,9 +97,17 @@ func main(){a:=[]int{4,7};n:=cost(a);c:=make(chan any,1);go worker(c,n);println(
   if err=q.bindDynamicMethods(b);err!=nil{t.Fatal(err)}
   if err=verifyTypedIR(p);err!=nil{t.Fatal(err)}
   plan,err:=prepareTypedIRSharedPointers(p,q)
+  if row.name=="ordinary-region-retains-shared-projection-fence"{
+   r:=prepareTypedIRParentRegion(p,q,false)
+   if r==nil||len(r.functions)!=1{t.Fatal("ordinary region must be present before shared retained-root check")}
+   if typedIRSharedTransientProjectionSafeWithRegion(p,r.entry,r){t.Fatal("shared projected retaining root escaped through ordinary region")}
+  }
   if row.refuse{if err==nil||plan!=nil{t.Fatal("ordinary reference crossing incorrectly admitted")};return}
   if err!=nil||plan==nil||plan.region==nil||plan.emptyInterface!=row.empty{t.Fatalf("missing checked ordinary pre-launch region: %v",err)}
   r:=plan.region
+  if row.name=="ordinary-slice-map-variadic-before-launch"{
+   if typedIRSharedTransientProjectionSafe(p,r.entry)||!typedIRSharedTransientProjectionSafeWithRegion(p,r.entry,r){t.Fatal("ordinary slice projection did not receive its separate exact retained-root disposition")}
+  }
   if len(r.functions)!=row.helpers||len(r.slots)==0||len(r.values)==0{t.Fatal("fixture did not exercise full ordinary frame/ref ABI")}
   if (len(r.ordinaryRecords)>0)!=row.record{t.Fatal("different actual ordinary record representation ownership")}
   before,ok:=typedIRRegionBeforeLaunch(r.entry);if !ok{t.Fatal("missing actual worker CFG")}

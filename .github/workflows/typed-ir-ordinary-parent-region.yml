@@ -53,7 +53,7 @@ jobs:
           test "$(git rev-parse HEAD^{tree})" = "$(git rev-parse "$EVENT_HEAD^{tree}")"
           test -z "$(git status --porcelain --untracked-files=all)"
           test "$(git rev-parse HEAD^1^{tree})" = ab5cb4f6fa822cc7fe262efc3b7f34f9a686a42e
-          test "$(git diff --name-only HEAD^1 HEAD)" = "$(printf '%s\n' '.github/workflows/typed-ir-ordinary-parent-region.yml' 'internal/compiler/typed_ir_parent_region.go' 'internal/compiler/typed_ir_parent_region_test.go' 'internal/compiler/typed_ir_rust.go' 'internal/compiler/typed_ir_rust_memory.go' 'internal/compiler/typed_ir_shared_pointers.go' 'testdata/typed_ir/ordinary-parent-region/manifest.json')"
+          test "$(git diff --name-only HEAD^1 HEAD)" = "$(printf '%s\n' '.github/workflows/typed-ir-ordinary-parent-region.yml' 'internal/compiler/typed_ir_parent_region.go' 'internal/compiler/typed_ir_parent_region_test.go' 'internal/compiler/typed_ir_rust.go' 'internal/compiler/typed_ir_rust_memory.go' 'internal/compiler/typed_ir_shared_pointers.go' 'internal/compiler/typed_ir_shared_retained_root.go' 'testdata/typed_ir/ordinary-parent-region/manifest.json')"
           tmp="$(realpath "$RUNNER_TEMP")"
           go test -count=1 -run '^TestTypedIRParentRegionOwnership$' ./internal/compiler
           go build -p=2 -mod=readonly -trimpath -buildvcs=false -o "$tmp/ordinary-parent-region-compiler" .
