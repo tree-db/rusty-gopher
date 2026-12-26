@@ -230,7 +230,14 @@ func TestTypedIRLocalGenericRecordCheckedLayoutObservationSource(t *testing.T){
         {"other-origin-only","type Other[B any] struct{ value B }; x:=Other[int]{value:3}; println(x.value);","unsafe.Sizeof(Cell[int]{})",true},
         {"align-query-only","","unsafe.Alignof(Cell[int]{})",true},
         {"offset-query-only","","unsafe.Offsetof(Cell[int]{}.value)",true},
+        {"nested-array-bound-query-only","","unsafe.Sizeof([unsafe.Sizeof(Cell[int]{})]byte{})",true},
+        {"nested-array-element-bound","","unsafe.Sizeof([2][unsafe.Sizeof(Cell[int]{})]byte{})",true},
+        {"explicit-function-result-bound","","unsafe.Sizeof(func() [unsafe.Sizeof(Cell[int]{})]byte { return [unsafe.Sizeof(Cell[int]{})]byte{} }())",true},
+        {"offset-containing-field-bound","","unsafe.Offsetof(struct{padding [unsafe.Sizeof(Cell[int]{})]byte; value int}{}.value)",true},
+        {"offset-typed-pointer-containing-field-bound","","unsafe.Offsetof((*struct{padding [unsafe.Sizeof(Cell[int]{})]byte; value int})(nil).value)",true},
+        {"unrelated-typed-pointer-layout","","unsafe.Sizeof((*[unsafe.Sizeof(Cell[int]{})]byte)(nil))",false},
         {"unrelated-scalar-unevaluated-body","x:=Cell[int]{value:3}; println(x.value);","unsafe.Sizeof(func() int { return len([]Cell[int]{}) }())",false},
+        {"unrelated-scalar-array-argument","x:=Cell[int]{value:3}; println(x.value);","unsafe.Sizeof(func(_ [unsafe.Sizeof(Cell[int]{})]byte) int { return 3 }([unsafe.Sizeof(Cell[int]{})]byte{}))",false},
     }
     for _,row:=range rows{t.Run(row.name,func(t *testing.T){
         src:="package main\nimport \"unsafe\"\nfunc f[A any](a A) uintptr { type Cell[B any] struct{ value B }; "+row.prior+" return "+row.query+" }\nfunc main(){println(f(2))}\n"

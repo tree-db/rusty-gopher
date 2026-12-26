@@ -8,6 +8,7 @@ package compiler
 import (
     "fmt"
     "go/ast"
+    "go/constant"
     "go/types"
 )
 
@@ -320,22 +321,102 @@ func validateTypedIRLocalGenericStorage(p *IRProgram,b *typedIRInstanceBindings)
         }
         if len(rawOrigins)==0{continue}
         observes:=func(t types.Type)bool{return typedIRLocalGenericContains(t,rawOrigins,map[types.Type]bool{})}
+        info:=inst.Package.Info
         var failure error
-        ast.Inspect(inst.Decl.Body,func(n ast.Node)bool{
-            if failure!=nil{return false}
-            call,ok:=n.(*ast.CallExpr)
-            if !ok{return true}
-            kind,layout:=typedIRGoLayoutCall(inst.Package,call)
-            if !layout{return true}
-            if len(call.Args)!=1{return false}
-            info:=inst.Package.Info
+        var checkQuery func(*ast.CallExpr,typedIRGoLayoutOp)
+        var scanCheckedBounds func(ast.Node)
+        scanCheckedBounds=func(root ast.Node){
+            if root==nil||failure!=nil{return}
+            ast.Inspect(root,func(node ast.Node)bool{
+                if failure!=nil{return false}
+                if literal,ok:=node.(*ast.FuncLit);ok{
+                    // A function body's values do not determine its
+                    // result layout. Only the declared result types
+                    // can contribute a checked type expression here.
+                    if literal.Type!=nil&&literal.Type.Results!=nil{scanCheckedBounds(literal.Type.Results)}
+                    return false
+                }
+                array,ok:=node.(*ast.ArrayType)
+                if !ok{return true}
+                // A constant nested layout observation can disappear
+                // into a checked array's numeric length. Authenticate
+                // the type syntax and the exact checker constant.
+                if array.Len!=nil{
+                    tv,exists:=info.Types[array]
+                    bound:=info.Types[array.Len]
+                    checked:=false
+                    if exists&&tv.IsType()&&tv.Type!=nil&&bound.Value!=nil{
+                        if actual,ok:=types.Unalias(tv.Type).Underlying().(*types.Array);ok{
+                            value,exact:=constant.Int64Val(constant.ToInt(bound.Value))
+                            checked=exact&&value==actual.Len()
+                        }
+                    }
+                    ast.Inspect(array.Len,func(raw ast.Node)bool{
+                        if failure!=nil{return false}
+                        if _,ok:=raw.(*ast.FuncLit);ok{return false}
+                        call,ok:=raw.(*ast.CallExpr)
+                        if !ok{return true}
+                        kind,layout:=typedIRGoLayoutCall(inst.Package,call)
+                        if !layout{return true}
+                        if !checked{
+                            failure=irUnsupported(p.SpanNode(call),"unproved checked compile-time layout bound")
+                        }else{checkQuery(call,kind)}
+                        return false
+                    })
+                }
+                scanCheckedBounds(array.Elt)
+                return false
+            })
+        }
+        scanOperandBounds:=func(expr ast.Expr,layoutType types.Type){
+            if expr==nil||layoutType==nil||failure!=nil{return}
+            // A scalar result has no array-bound provenance. In
+            // particular, unrelated call arguments and unevaluated
+            // function bodies cannot turn its layout into a local
+            // generic record observation.
+            switch types.Unalias(layoutType).Underlying().(type){
+            case *types.Array,*types.Struct:
+            default:return
+            }
+            actual:=info.TypeOf(expr)
+            exact:=func(root ast.Expr)bool{
+                if root==nil||actual==nil{return false}
+                tv,ok:=info.Types[root]
+                return ok&&tv.IsType()&&tv.Type!=nil&&types.Identical(tv.Type,actual)
+            }
+            switch operand:=ast.Unparen(expr).(type){
+            case *ast.CompositeLit:
+                if exact(operand.Type){scanCheckedBounds(operand.Type);return}
+            case *ast.CallExpr:
+                // A type conversion's target expression is the
+                // actual result type. An immediately written
+                // function's result type is similarly explicit.
+                if exact(operand.Fun){scanCheckedBounds(operand.Fun);return}
+                if literal,ok:=ast.Unparen(operand.Fun).(*ast.FuncLit);ok&&literal.Type!=nil&&literal.Type.Results!=nil{
+                    if sig,ok:=info.TypeOf(literal).(*types.Signature);ok&&sig.Results().Len()==1&&
+                        types.Identical(sig.Results().At(0).Type(),actual)&&len(literal.Type.Results.List)==1{
+                        result:=literal.Type.Results.List[0].Type
+                        if exact(result){scanCheckedBounds(result);return}
+                    }
+                }
+            }
+            // No unique explicit result-type expression was proved.
+            // Conservatively inspect checked type-level bound queries
+            // in the aggregate operand rather than grant an
+            // unproved provenance path. Unevaluated bodies stay out.
+            scanCheckedBounds(expr)
+        }
+        checkQuery=func(call *ast.CallExpr,kind typedIRGoLayoutOp){
+            if failure!=nil||len(call.Args)!=1{return}
             observed:=false
             switch kind{
             case typedIRGoSizeof,typedIRGoAlignof:
                 // The operand's checked result type, not arbitrary
-                // types inside its unevaluated expression, determines
+                // values inside its unevaluated expression, determines
                 // these layout observations.
-                observed=observes(info.TypeOf(call.Args[0]))
+                operandType:=info.TypeOf(call.Args[0])
+                observed=observes(operandType)
+                if !observed{scanOperandBounds(call.Args[0],operandType)}
             case typedIRGoOffsetof:
                 // Authenticate the checked field selection. The
                 // enclosing type and selected field path determine
@@ -343,6 +424,7 @@ func validateTypedIRLocalGenericStorage(p *IRProgram,b *typedIRInstanceBindings)
                 if sel,ok:=ast.Unparen(call.Args[0]).(*ast.SelectorExpr);ok{
                     if selection:=info.Selections[sel];selection!=nil&&selection.Kind()==types.FieldVal{
                         current:=selection.Recv()
+                        receiver:=current
                         observed=observes(current)
                         for _,ordinal:=range selection.Index(){
                             if current==nil{break}
@@ -352,12 +434,29 @@ func validateTypedIRLocalGenericStorage(p *IRProgram,b *typedIRInstanceBindings)
                             current=record.Field(ordinal).Type()
                             observed=observed||observes(current)
                         }
+                        if !observed&&receiver!=nil{
+                            // Offsetof measures the checked containing
+                            // record even when its source expression has
+                            // an ordinary typed pointer. This is only a
+                            // type projection, not a memory load.
+                            layoutReceiver:=receiver
+                            if ptr,ok:=types.Unalias(receiver).Underlying().(*types.Pointer);ok{layoutReceiver=ptr.Elem()}
+                            scanOperandBounds(sel.X,layoutReceiver)
+                        }
                     }
                 }
             }
-            if observed{failure=irUnsupported(p.SpanNode(call),typedIRLocalGenericStorageRefusal)}
-            // Go layout operands do not execute, so do not inspect
-            // nested expressions or bodies as independent queries.
+            if observed&&failure==nil{failure=irUnsupported(p.SpanNode(call),typedIRLocalGenericStorageRefusal)}
+        }
+        ast.Inspect(inst.Decl.Body,func(n ast.Node)bool{
+            if failure!=nil{return false}
+            call,ok:=n.(*ast.CallExpr)
+            if !ok{return true}
+            kind,layout:=typedIRGoLayoutCall(inst.Package,call)
+            if !layout{return true}
+            checkQuery(call,kind)
+            // No runtime expression or function body is evaluated by
+            // an observed Go layout query.
             return false
         })
         if failure!=nil{return failure}
