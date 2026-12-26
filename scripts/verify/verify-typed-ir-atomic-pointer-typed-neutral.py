@@ -146,6 +146,11 @@ type Item struct{ value int }
 type Holder struct{ slot atomic.Pointer[Item] }
 func main(){var h Holder;h.slot.Store(&Item{value:1});copy:=h;println(copy.slot.Load()==nil)}
 """,{"stock Pointer refuses an unsafe or by-value owner SSA value"}),
+      ("reset-owner-after-use",b"""package main
+import "sync/atomic"
+type Item struct{ value int }
+func main(){var p atomic.Pointer[Item];p.Store(&Item{value:1});p=atomic.Pointer[Item]{};println(p.Load()==nil)}
+""",{"stock Pointer refuses an unsafe or by-value owner SSA value"}),
       ("owner-element-slice",b"""package main
 import "sync/atomic"
 type Item struct{ value int }
@@ -232,9 +237,9 @@ def source_stage(repo, proof, work):
 def runtime_stage(repo, proof, work):
     require((proof/"SOURCE-RESULT.json").is_file() and not (proof/"STOP.json").exists(),"actual source emission is mandatory")
     result=json.loads((proof/"SOURCE-RESULT.json").read_bytes())
-    require(result.get("schema")==SCHEMA and result.get("status")=="ACTUAL_ORDINARY_SOURCE_EMITTED" and result.get("adverse_checked")==3,"different actual positive/adverse source result")
+    require(result.get("schema")==SCHEMA and result.get("status")=="ACTUAL_ORDINARY_SOURCE_EMITTED" and result.get("adverse_checked")==4,"different actual positive/adverse source result")
     adverse=json.loads((proof/"ADVERSE-SOURCE-RESULTS.json").read_bytes())
-    require(set(adverse)=={"copied-owner","copied-containing-record","owner-element-slice"} and all(r["no_emitted_output"] and not r["native_started"] and not r["rust_started"] for r in adverse.values()),"actual three source-only adverse refusals required")
+    require(set(adverse)=={"copied-owner","copied-containing-record","reset-owner-after-use","owner-element-slice"} and all(r["no_emitted_output"] and not r["native_started"] and not r["rust_started"] for r in adverse.values()),"actual four source-only adverse refusals required")
     src=work/"source"; out=proof/"emitted"
     source_before=result["source"]; emitted=result["emitted"]
     require(census(src)==source_before and census(out)==emitted,"different actual source or emitted bytes")
@@ -343,7 +348,7 @@ def runtime_stage(repo, proof, work):
     require(census(src)==source_before and census(out)==emitted,"actual immutable source and emitted crate changed")
     emit(proof/"RESULT.json",{"schema":SCHEMA,"status":"PASS_ACTUAL_ORDINARY_SEQUENTIAL_STOCK_ATOMIC_POINTER_TYPED","source":source_before,
                               "emitted":emitted,"raw_stdout":digest(native_out),"raw_stderr":digest(native_err),"observations":len(expected),
-                              "fresh_native_runs":1,"fresh_rust_debug_release_runs":2,"adverse_source_only_refusals":3,"concurrency_claim":False,"storage_claim":False})
+                              "fresh_native_runs":1,"fresh_rust_debug_release_runs":2,"adverse_source_only_refusals":4,"concurrency_claim":False,"storage_claim":False})
 
 def main():
     parser=argparse.ArgumentParser()

@@ -3,6 +3,7 @@ package compiler
 import (
     "fmt"
     "go/ast"
+    "go/token"
     "go/types"
     "strings"
 )
@@ -161,6 +162,85 @@ func(q *typedIRAtomicUint64Provider) pointerAllowedType(raw types.Type,allowOwne
     }
 }
 
+// The ordinary lowerer gives a source var declaration its own fresh
+// local slot by emitting Declare, Zero, Store in order. This one actual
+// zero value is not an observable by-value owner transfer: its only
+// use initializes the exact declared slot. Every other owner-bearing
+// SSA producer and value place use remains outside the admitted domain.
+func(q *typedIRAtomicUint64Provider) pointerInitialOwnerZeros(f *IRFunction)map[IRValueID]IRPlaceID{
+    result:=map[IRValueID]IRPlaceID{}
+    if q==nil||q.program==nil||q.bindings==nil||q.bindings.Graph==nil||f==nil||f.Decl==nil||
+        f.Body!=f.Decl.Body||f.InitOwner||f.Closure!=0||f.Entry==0||int(f.Entry)>=len(f.Blocks){return result}
+    p,b:=q.program,q.bindings
+    caller:=b.Graph.Instance(f.Instance)
+    if caller==nil||caller.Decl!=f.Decl||caller.Package==nil||caller.Package.Info==nil||
+        b.functions[f.Instance]!=f.Symbol||p.Function(f.Symbol)!=f{return result}
+    info:=caller.Package.Info
+    block:=f.Blocks[f.Entry]
+    if block.ID!=f.Entry{return result}
+    for j:=1;j+1<len(block.Instrs);j++{
+        d,z,w:=block.Instrs[j-1],block.Instrs[j],block.Instrs[j+1]
+        if z.Op!=IRZero||z.Type==0||int(z.Type)>=len(p.Types)||!q.pointerBearingValue(p.Types[z.Type].Go)||
+            len(z.Results)!=1||len(z.Inputs)!=0||len(z.Places)!=0||z.Symbol!=0||z.Callee!=0||z.Instance!=0||z.Closure!=0||
+            d.Op!=IRDeclare||d.Type!=z.Type||d.Symbol==0||int(d.Symbol)>=len(p.Symbols)||d.Span!=z.Span||
+            len(d.Results)!=0||len(d.Inputs)!=0||len(d.Places)!=0||d.Callee!=0||d.Instance!=0||d.Closure!=0||
+            w.Op!=IRStore||w.Span!=z.Span||len(w.Inputs)!=1||w.Inputs[0]!=z.Results[0]||len(w.Places)!=1||
+            len(w.Results)!=0||w.Symbol!=0||w.Callee!=0||w.Instance!=0||w.Closure!=0{continue}
+        value,placeID:=z.Results[0],w.Places[0]
+        if value==0||int(value)>=len(f.Values)||f.Values[value].ID!=value||f.Values[value].Type!=z.Type||
+            f.Values[value].Span!=z.Span||placeID==0||int(placeID)>=len(f.Places){continue}
+        place:=f.Places[placeID]
+        symbol:=p.Symbols[d.Symbol]
+        obj,ok:=symbol.Object.(*types.Var)
+        if !ok||obj==nil||symbol.Global||symbol.External||symbol.Type!=z.Type||
+            !types.Identical(obj.Type(),p.Types[z.Type].Go)||b.locals[f.Instance][obj]!=d.Symbol||
+            place.ID!=placeID||place.Kind!=IRPlaceSymbol||place.Symbol!=d.Symbol||place.Type!=z.Type||
+            place.Span!=z.Span||place.Parent!=0||place.Base!=0||place.Index!=0{continue}
+        locals:=0
+        for _,s:=range f.Locals{if s==d.Symbol{locals++}}
+        if locals!=1||f.Receiver==d.Symbol{continue}
+        forbidden:=false
+        for _,group:=range [][]IRSymbolID{f.Params,f.Results,f.Captures,f.CapturedCells}{
+            for _,s:=range group{if s==d.Symbol{forbidden=true}}
+        }
+        if forbidden{continue}
+        // Rejoin the exact checked explicit no-initializer var spec
+        // rather than accepting arbitrary zero-typed IR at this span.
+        sourceCount:=0
+        ast.Inspect(f.Body,func(n ast.Node)bool{
+            decl,ok:=n.(*ast.DeclStmt)
+            if !ok{return true}
+            group,ok:=decl.Decl.(*ast.GenDecl)
+            if !ok||group.Tok!=token.VAR{return true}
+            for _,raw:=range group.Specs{
+                s,ok:=raw.(*ast.ValueSpec)
+                if !ok||s.Type==nil||len(s.Values)!=0||len(s.Names)!=1||p.SpanNode(s)!=z.Span{continue}
+                if info.Defs[s.Names[0]]==obj&&types.Identical(info.TypeOf(s.Type),obj.Type()){sourceCount++}
+            }
+            return true
+        })
+        if sourceCount!=1{continue}
+        // Single actual declaration/producer/use census, including
+        // evaluated place operands and terminators. No later reset or
+        // by-value owner movement can borrow this initialization token.
+        decls,producers,uses:=0,0,0
+        for _,bb:=range f.Blocks[1:]{
+            for _,i:=range bb.Instrs{
+                if i.Op==IRDeclare&&i.Symbol==d.Symbol{decls++}
+                for _,v:=range i.Results{if v==value{producers++}}
+                for _,v:=range i.Inputs{if v==value{uses++}}
+                if i.Callee==value{uses++}
+                if len(i.SelectCases)!=0{forbidden=true}
+            }
+            for _,v:=range bb.Term.Inputs{if v==value{uses++}}
+        }
+        for _,pl:=range f.Places[1:]{if pl.Base==value||pl.Index==value{forbidden=true}}
+        if forbidden||decls!=1||producers!=1||uses!=1||result[value]!=0{continue}
+        result[value]=placeID
+    }
+    return result
+}
+
 // Check actual runtime type/operation use, not merely the existence of
 // a named stock type in the source type table. A canonical owner or a
 // by-value record containing it may be initialized in an ordinary local
@@ -240,9 +320,10 @@ func(q *typedIRAtomicUint64Provider) checkPointerOwnerProgram()error{
         for _,id:=range f.Locals{
             if !good(symbolType(id)){return fmt.Errorf("stock Pointer refuses unsupported ordinary local storage")}
         }
+        initialZeros:=q.pointerInitialOwnerZeros(f)
         for _,v:=range f.Values[1:]{
             t:=goType(v.Type)
-            if !good(t)||q.pointerBearingValue(t){
+            if !good(t)||q.pointerBearingValue(t)&&initialZeros[v.ID]==0{
                 return irUnsupported(v.Span,"stock Pointer refuses an unsafe or by-value owner SSA value")
             }
         }
@@ -272,7 +353,8 @@ func(q *typedIRAtomicUint64Provider) checkPointerOwnerProgram()error{
             }
             for _,id:=range i.Places{
                 if id==0||int(id)>=len(f.Places){return irUnsupported(i.Span,"invalid checked ordinary place operand")}
-                if q.pointerBearingValue(goType(f.Places[id].Type))&&i.Op!=IRAddress{
+                initialStore:=i.Op==IRStore&&len(i.Inputs)==1&&len(i.Places)==1&&initialZeros[i.Inputs[0]]==id
+                if q.pointerBearingValue(goType(f.Places[id].Type))&&i.Op!=IRAddress&&!initialStore{
                     return irUnsupported(i.Span,"stock Pointer owner or containing record is address-only, not a value transfer")
                 }
             }
