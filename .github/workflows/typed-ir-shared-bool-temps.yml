@@ -1,0 +1,61 @@
+name: Private compiler boolean storage in shared workers
+on:
+  pull_request:
+    paths:
+      - '.github/workflows/typed-ir-shared-bool-temps.yml'
+      - 'internal/compiler/**'
+      - 'testdata/typed_ir/shared-bool-temps/**'
+permissions:
+  contents: read
+concurrency:
+  group: typed-ir-shared-bool-temps-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+jobs:
+  shared-bool-temps:
+    name: Optional / private shared compiler boolean temps
+    if: ${{ github.event.pull_request.head.repo.full_name == github.repository && github.head_ref == 'generic/shared-private-bool-temporaries' && github.base_ref == 'qualification/shared-bool-temps-bb3cafb8' }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    env:
+      GOTOOLCHAIN: local
+      GOENV: 'off'
+      GOWORK: 'off'
+      GOFLAGS: ''
+      GOOS: linux
+      GOARCH: amd64
+      GOAMD64: v1
+      CGO_ENABLED: '0'
+      GOEXPERIMENT: ''
+      GODEBUG: ''
+      GOFIPS140: 'off'
+      GOCACHEPROG: ''
+      GOMAXPROCS: '2'
+      GOTELEMETRY: 'off'
+      GOPROXY: 'off'
+      GOSUMDB: 'off'
+      RUSTUP_TOOLCHAIN: '1.93.1'
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          persist-credentials: false
+          fetch-depth: 2
+      - uses: ./.github/actions/toolchain
+      - name: Qualify actual short-circuit control flow with shared worker storage
+        shell: bash
+        env:
+          EVENT_HEAD: ${{ github.event.pull_request.head.sha }}
+          EXPECTED_BASE: bb3cafb8be2dffae6f898c8ecb103ffbfa9014cb
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          test "$(git rev-parse HEAD^1)" = "$EXPECTED_BASE"
+          test "$(git rev-parse HEAD^2)" = "$EVENT_HEAD"
+          test "$(git rev-parse HEAD^{tree})" = "$(git rev-parse "$EVENT_HEAD^{tree}")"
+          test -z "$(git status --porcelain --untracked-files=all)"
+          test "$(git rev-parse HEAD^1^{tree})" = ba2bed322de640aa99293c53fb02c02d97af0e21
+          test "$(git diff --name-only HEAD^1 HEAD)" = "$(printf '%s\n' '.github/workflows/typed-ir-shared-bool-temps.yml' 'internal/compiler/typed_ir_shared_bool_temps.go' 'internal/compiler/typed_ir_shared_bool_temps_test.go' 'internal/compiler/typed_ir_shared_pointers.go' 'scripts/verify/compare-fresh-typed-commands.py' 'testdata/typed_ir/shared-bool-temps/manifest.json')"
+          tmp="$(realpath "$RUNNER_TEMP")"
+          go test -count=1 -run '^TestTypedIRSharedCompilerBooleanTemps$' ./internal/compiler
+          go build -p=2 -mod=readonly -trimpath -buildvcs=false -o "$tmp/shared-bool-temps-compiler" .
+          python3 -IB scripts/verify/compare-fresh-typed-commands.py "$tmp/shared-bool-temps-compiler" "$(command -v go)" "$(rustup which cargo)" "$(rustup which rustc)" "$tmp/shared-bool-temps-proof" testdata/typed_ir/shared-bool-temps/manifest.json
+          cat "$tmp/shared-bool-temps-proof/summary.json"
