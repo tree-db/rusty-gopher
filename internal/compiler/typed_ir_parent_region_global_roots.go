@@ -22,7 +22,7 @@ func typedIRRegionGlobalRoots(p *IRProgram,src *Package)(*typedIRRegionGlobalCen
  if p==nil||src==nil||src.Info==nil||src.Type==nil||len(p.Packages)!=2||p.Packages[1].Source!=src{return nil,false}
  pkg:=&p.Packages[1]
  c:=&typedIRRegionGlobalCensus{roots:map[IRSymbolID]*types.Var{},blank:map[IRSymbolID]bool{},initRHS:map[ast.Node]bool{},explicit:map[*IRFunction]bool{},uses:map[*IRFunction]map[IRSymbolID]bool{},startupRoot:map[IRSymbolID]bool{}}
- if len(pkg.InitOrder)!=len(src.Info.InitOrder)||!typedIRSharedChannelStartupNoWorkers(p){return nil,false}
+ if len(pkg.InitOrder)!=len(src.Info.InitOrder)||!typedIRRegionStartupNoWorkers(p){return nil,false}
  c.init=p.Function(pkg.InitFunction)
  if pkg.InitFunction!=0&&(c.init==nil||!c.init.InitOwner||c.init.Package!=pkg.ID||c.init.Symbol!=pkg.InitFunction||p.Function(c.init.Symbol)!=c.init){return nil,false}
  if len(pkg.InitOrder)!=0&&c.init==nil{return nil,false}

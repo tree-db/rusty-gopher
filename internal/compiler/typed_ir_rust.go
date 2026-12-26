@@ -26,6 +26,8 @@ type irRustEmitter struct {
 	sharedPointers *typedIRSharedPointerPlan // exact ordinary whole-entered typed pointer carrier
 	parentHeader bool // exact SSA temporary, slot, or instruction has ordinary Go interface representation
 	ordinaryRegion bool // exact entry site uses ordinary Place storage, within a mixed shared frame
+	regionProof *typedIRParentRegion // exact independently ordinary component/frame retained for aggregate boxes
+	compoundChannelBox bool // current proved ordinary aggregate channel BoxBuilder only
 	complexScalars bool // checked ordinary scalar/finite complex profile
 	frozenArrays *typedIRFrozenArrayPlan // exact same-command by-value worker snapshots
 	recursiveSlices *typedIRRecursiveSlicePlan // exact checked nominal recursive slice SCC
@@ -947,7 +949,10 @@ func emitTypedIRWithInitializedLibrary(p *IRProgram,interfaces *typedIRInterface
 				capsule,err:=p.dependencyCapsuleCapture(fn,fid,code.Len(),e.unqualified(fn.Symbol))
 				if err!=nil{return err}
 				bodyEmitter:=e
-				if e.sharedPointers!=nil&&(e.sharedPointers.parentCalls.owns(fn)||e.sharedPointers.region.owns(fn)){bodyEmitter.sharedPointers=nil;bodyEmitter.frozenArrays=nil} // ordinary code generation, proven by-value entry boundary
+				if e.sharedPointers!=nil&&(e.sharedPointers.parentCalls.owns(fn)||e.sharedPointers.region.owns(fn)){
+                    if e.sharedPointers.region.owns(fn){bodyEmitter.regionProof=e.sharedPointers.region}
+                    bodyEmitter.sharedPointers=nil;bodyEmitter.frozenArrays=nil
+                } // ordinary code generation, proven by-value entry boundary
 				if privateAppend!=nil||privateAppendPhases!=nil{bodyEmitter.privateAppendFile,bodyEmitter.privateAppendStart=rustPath,code.Len()}
 				if ordinaryResource!=nil{bodyEmitter.ordinaryResourceFile,bodyEmitter.ordinaryResourceStart=rustPath,code.Len()}
 				x,err:=bodyEmitter.functionWithCapsuleEmissions(fn,capture,external,capsule)

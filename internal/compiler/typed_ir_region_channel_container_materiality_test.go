@@ -45,8 +45,16 @@ func main(){wire:=make(chan any,1);go worker(wire);s:=make([]chan []int,1);s[0]=
   entry:=p.Function(p.Entry)
   r:=prepareTypedIRParentRegion(p,q,true)
   actualOrdinary:=func(f *IRFunction,block IRBlockID,j int,i IRInstr)bool{return r.owns(f)||r.at(f,block,j,i)}
-  counter,eq:=0,0
+  counter,eq,mixedFormation:=0,0,0
   for _,block:=range entry.Blocks[1:]{for j,i:=range block.Instrs{
+   if row.name=="compound-nonsend-channel-array-dynamic-box-held"&&i.Op==IRComposite&&len(i.Results)==1{
+    t0:=p.Types[entry.Values[i.Results[0]].Type].Go
+    if hit,valid:=typedIRRegionChannelShape(t0);hit&&!valid{
+     for _,input:=range i.Inputs{ty:=p.Types[entry.Values[input].Type].Go;if _,direct:=types.Unalias(ty).Underlying().(*types.Chan);direct{
+      mixedFormation++;if typedIRRegionOrdinaryEffect(p,entry,i)||actualOrdinary(entry,block.ID,j,i){t.Fatal("direct/compound channel formation incorrectly ordinary")}
+     }}
+    }
+   }
    switch row.name{
    case "ordinary-parent-local-channel-slice-header-operations":
     if i.Op!=IRMake&&i.Op!=IRLen&&i.Op!=IRCap{continue}
@@ -76,7 +84,7 @@ func main(){wire:=make(chan any,1);go worker(wire);s:=make([]chan []int,1);s[0]=
     typ:=p.Types[entry.Values[i.Inputs[0]].Type].Go
     if hit,valid:=typedIRRegionChannelShape(typ);!hit||valid{continue}
     counter++
-    if typedIRRegionOrdinaryEffect(p,entry,i)||actualOrdinary(entry,block.ID,j,i){t.Fatal("compound dynamic box incorrectly ordinary")}
+    if !typedIRRegionOrdinaryEffect(p,entry,i)||actualOrdinary(entry,block.ID,j,i){t.Fatal("compound-only box eligibility bypassed actual shared component")}
    case "direct-channel-projection-from-nonsend-container-held":
     if i.Op!=IRLoad||len(i.Results)!=1||len(i.Places)!=1{continue}
     pl:=entry.Places[i.Places[0]]
@@ -89,7 +97,7 @@ func main(){wire:=make(chan any,1);go worker(wire);s:=make([]chan []int,1);s[0]=
     if typedIRRegionOrdinaryEffect(p,entry,i)||actualOrdinary(entry,block.ID,j,i){t.Fatal("direct nested channel identity projection incorrectly ordinary")}
    }
   }}
-  if counter==0{t.Fatal("actual source control did not exercise the intended operation")}
+  if counter==0||row.name=="compound-nonsend-channel-array-dynamic-box-held"&&mixedFormation==0{t.Fatal("actual source control did not exercise intended operation and mixed formation")}
   if row.name=="ordinary-local-boxed-send-compatible-channel-requires-identity-region"&&(eq==0||r==nil||r.globalScope()&&len(r.globals)!=0){t.Fatal("fixture did not require ordinary local identity alone")}
   plan,err:=prepareTypedIRSharedPointers(p,q)
   if row.refuse{

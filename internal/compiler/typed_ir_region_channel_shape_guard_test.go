@@ -31,17 +31,24 @@ func main(){wire:=make(chan any,1);go worker(wire);b:=Bag{make(chan []int,2)};va
   src:=p.SourcePackage(1)
   bag:=src.Type.Scope().Lookup("Bag").Type()
   r:=prepareTypedIRParentRegion(p,q,true)
-  found:=0
+  found,mixedFormation:=0,0
   for _,f:=range p.Functions{for _,block:=range f.Blocks[1:]{for j,i:=range block.Instrs{
+   if i.Op==IRComposite&&len(i.Results)==1{
+    t0,e:=irInterfaceValueType(p,f,i.Results[0]);if e==nil&&types.Identical(t0,bag){
+     for _,input:=range i.Inputs{ty,e:=irInterfaceValueType(p,f,input);if e!=nil{t.Fatal(e)};if _,direct:=types.Unalias(ty).Underlying().(*types.Chan);direct{
+      mixedFormation++;if typedIRRegionOrdinaryEffect(p,f,i)||r.owns(f)||r.at(f,block.ID,j,i){t.Fatal("direct/compound channel formation acquired ordinary grant")}
+     }}
+    }
+   }
    if i.Op!=IRBox||len(i.Inputs)!=1{continue}
    t0,e:=irInterfaceValueType(p,f,i.Inputs[0]);if e!=nil{t.Fatal(e)}
    if !types.Identical(t0,bag){continue}
    found++
    if hit,valid:=typedIRRegionChannelShape(t0);!hit||valid{t.Fatal("compound-only channel shape was not identified")}
    if _,direct:=types.Unalias(t0).Underlying().(*types.Chan);direct{t.Fatal("fixture must have no direct channel operand")}
-   if typedIRRegionOrdinaryEffect(p,f,i)||r.owns(f)||r.at(f,block.ID,j,i){t.Fatal("actual compound-only channel box acquired ordinary grant")}
+   if !typedIRRegionOrdinaryEffect(p,f,i)||r.owns(f)||r.at(f,block.ID,j,i){t.Fatal("compound-only box eligibility bypassed the actual tainted component proof")}
   }}}
-  if found!=1{t.Fatal("missing actual compound-only channel box")}
+  if found!=1||mixedFormation==0{t.Fatal("missing actual compound-only channel box or direct/compound formation")}
   if plan,err:=prepareTypedIRSharedPointers(p,q);err==nil||plan!=nil{t.Fatal("unsupported compound payload escaped independent shared validation")}
  })
  t.Run("bounded-shared-type-graph-and-recursive-ancestry",func(t *testing.T){
