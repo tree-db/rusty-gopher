@@ -115,6 +115,13 @@ func calc(n int)int{a:=map[int]int{1:n};return a[1]}
 func worker(c chan any){c<-int(7)}
 func main(){c:=make(chan any);go worker(c);f:=calc;println(f(m[1]),(<-c).(int))}
 `,[]string{}},
+  {"indirect-returned-callable-target-stays-unowned",`package main
+var m=map[int]int{1:2}
+func calc(n int)int{a:=map[int]int{1:n};return a[1]}
+func choose()func(int)int{return calc}
+func worker(c chan any){c<-int(7)}
+func main(){c:=make(chan any);go worker(c);f:=choose();println(f(m[1]),(<-c).(int))}
+`,[]string{}},
   {"explicit-init-reenters-main",`package main
 func init(){main()}
 func cost(n int)int{m:=map[int]int{1:n};return m[1]+2}
@@ -185,6 +192,58 @@ func main(){c:=make(chan any);go worker(c);println(calc(1),initN,m[1],(<-c).(int
        w.op(w.fn("bump"),IRStore,func(i IRInstr)bool{return len(i.Places)==1&&w.fn("bump").Places[i.Places[0]].Symbol==w.globals["got"]})
        w.emit("crate::go_map::Map<")
        return
+     case "indirect-helper-target":
+       // This original source retains one checked named function in a
+       // wholly private immutable local. Legacy direct-call ownership
+       // still refuses it; the new complete retained callable receipt
+       // independently proves this exact ordinary helper/global case.
+       w:=requireTypedIRGlobalRegionRegression(t,p,q,shared,err,"m")
+       entry,target:=p.Function(p.Entry),w.fn("calc")
+       edges,targets,ok:=typedIRRegionImmediateMethods(b)
+       if !ok||len(edges)!=2||len(targets)!=1||!targets[target]||target.Receiver!=0||
+          !w.r.owns(target)||w.r.owns(w.fn("worker")){t.Fatal("actual retained named calc target/worker partition differs")}
+       index:=newTypedIRStaticCallableIndex(b,entry,newTypedIRRecursiveMethodFileIndex(p))
+       frame:=newTypedIRRetainedMethodFrame(index,newTypedIRRetainedMethodCensus(p))
+       if index==nil||frame==nil{t.Fatal("actual checked retained source frame missing")}
+       formations,calls:=0,0
+       for _,block:=range entry.Blocks[1:]{for j,i:=range block.Instrs{
+        if i.Op!=IRFuncRef{continue}
+        formations++;site:=typedIRParentRegionSite{entry,block.ID,j}
+        actual,sites,yes:=frame.prove(i,typedIRStaticCallablePosition{block.ID,j})
+        if !yes||actual!=target||len(sites)!=2||edges[site]!=target||!w.r.at(entry,block.ID,j,i)||
+           w.r.staticFunctionTarget(entry,block.ID,j,i)!=target||!w.r.value(entry,i.Results[0]){
+         t.Fatal("actual named helper formation not independently ordinary")
+        }
+        uses:=frame.inputUses[i.Results[0]]
+        if len(uses)!=1{t.Fatal("actual sole private named initializer missing")}
+        store,yes:=frame.instruction(uses[0])
+        if !yes||store.Op!=IRStore||len(store.Places)!=1{t.Fatal("actual named helper not stored to a whole local")}
+        slot:=entry.Places[store.Places[0]].Symbol
+        if slot==0||p.Symbols[slot].Object==nil||p.Symbols[slot].Object.Name()!="f"||!w.r.slot(entry,slot){t.Fatal("actual checked immutable named local not ordinary")}
+        callSite:=sites[1];call:=entry.Blocks[callSite.b].Instrs[callSite.j]
+        callee,yes:=index.producer(call.Callee)
+        if !yes||call.Op!=IRCall||callee.Op!=IRLoad||len(callee.Places)!=1||entry.Places[callee.Places[0]].Symbol!=slot||
+           edges[callSite]!=target||w.r.staticFunctionTarget(entry,callSite.b,callSite.j,call)!=target||
+           w.r.immediateMethodTarget(entry,callSite.b,callSite.j,call)!=nil||!w.r.value(entry,call.Callee)||len(call.Inputs)!=1{
+         t.Fatal("actual named helper invocation did not retain exact local origin")
+        }
+        arg,yes:=index.producer(call.Inputs[0])
+        if !yes||arg.Op!=IRMapLookup||len(arg.Places)!=1||!w.r.place(entry,arg.Places[0]){t.Fatal("actual ordinary global map argument lookup missing")}
+        place:=entry.Places[arg.Places[0]]
+        base,yes:=index.producer(place.Base)
+        if place.Kind!=IRPlaceIndex||!yes||base.Op!=IRLoad||len(base.Places)!=1||entry.Places[base.Places[0]].Symbol!=w.globals["m"]{
+         t.Fatal("actual named helper argument did not read exact ordinary global m")
+        }
+        calls++
+       }}
+       if formations!=1||calls!=1{t.Fatal("actual one retained named helper formation/call missing")}
+       w.op(target,IRMapLookup,nil)
+       w.emit("crate::go_callable::Func<","crate::go_map::Map<")
+       return
+     case "indirect-returned-callable-target-stays-unowned":
+       // A helper returning a named function has an unproved callable
+       // result flow; it is not the exact direct sampled local store.
+       if edges,targets,ok:=typedIRRegionImmediateMethods(b);ok||edges!=nil||targets!=nil{t.Fatal("unproved returned callable gained a closed local receipt")}
      case "startup-helper-global-effect":
        w:=requireTypedIRGlobalRegionRegression(t,p,q,shared,err,"m","initN")
        w.call(p.Function(p.Entry),w.fn("calc"),false)
