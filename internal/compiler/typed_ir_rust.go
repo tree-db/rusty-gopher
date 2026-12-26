@@ -317,6 +317,38 @@ func(e irRustEmitter) convert(from,to IRTypeID,x string)(string,error){
 	// Do not silently use Rust's saturating cast.
 	return "",fmt.Errorf("typed-ir conversion %s -> %s not yet lowered",a,b)
 }
+// A checked nil-able value's sole actual IRZero producer proves the
+// canonical Go zero reference, not a runtime object's address. In the
+// pinned Go runtime, builtin print maps chan/map/func to printpointer;
+// for nil that is exactly 0x0. Loaded values and nonzero producers
+// remain unsupported until a physical diagnostic identity is proved.
+func(e irRustEmitter) knownNilReferencePrint(id IRValueID,ty IRTypeID)bool{
+	if e.p==nil||e.fn==nil||e.p.archiveSource!=nil||e.p.manualPlan!=nil||
+		e.archiveLibrary!=nil||e.archiveRunnable!=nil||e.ordinaryResource!=nil||
+		e.sharedPointers!=nil||e.recoverPlan!=nil||e.p.StockProfile==nil||
+		e.p.StockProfile.GoVersion!="go1.26.3"||e.p.StockProfile.GoOS!="linux"||
+		e.p.StockProfile.GoArch!="amd64"||e.p.StockProfile.GoAMD64!="v1"{return false}
+	actual,err:=e.valueType(id);if err!=nil||actual!=ty{return false}
+	row,err:=e.typ(ty);if err!=nil||row.Go==nil||!types.AssignableTo(types.Typ[types.UntypedNil],row.Go){return false}
+	base,err:=e.base(ty);if err!=nil||
+		(base.Kind!=IRTypeChan&&base.Kind!=IRTypeMap&&base.Kind!=IRTypeSignature){return false}
+	found:=false
+	for _,block:=range e.fn.Blocks[1:]{
+		for _,i:=range block.Instrs{
+			for _,result:=range i.Results{
+				if result!=id{continue}
+				if found||i.Op!=IRZero||i.Type!=ty||len(i.Results)!=1||
+					len(i.Inputs)!=0||len(i.Places)!=0||i.Symbol!=0||i.Callee!=0||
+					i.Instance!=0||i.Closure!=0||i.Receiver!=IRReceiverNone||i.DeclaringReceiver!=0||
+					len(i.FieldPath)!=0||i.Spread||i.Ellipsis||i.BoundMask!=0||
+					len(i.CompositeKeys)!=0||len(i.SelectCases)!=0||i.SelectDefault||
+					i.Token!=token.ILLEGAL||i.Constant!=nil||i.Index!=0{return false}
+				found=true
+			}
+		}
+	}
+	return found
+}
 func(e irRustEmitter) printOperand(id IRValueID)(string,error){
 	ty,err:=e.valueType(id);if err!=nil{return "",err}
 	v:=e.value(id)
@@ -339,6 +371,11 @@ func(e irRustEmitter) printOperand(id IRValueID)(string,error){
 		actual,err:=e.rustType(ty)
 		if err!=nil||actual!=want{return "",fmt.Errorf("builtin float print has unsupported checked scalar representation")}
 		return "crate::go_fmt_scalar::"+helper+"(&"+v+").as_slice()",nil
+	}
+	if (base.Kind==IRTypeChan||base.Kind==IRTypeMap||base.Kind==IRTypeSignature)&&e.knownNilReferencePrint(id,ty){
+		// Reference the actual already sampled argument even though the
+		// output is statically known. Deferred print uses its cloned value.
+		return "{ let _ = &"+v+"; b\"0x0\" }",nil
 	}
 	if base.Kind==IRTypeSlice && base.Elem!=0 && int(base.Elem)<len(e.p.Types) {
 		// Go's pinned runtime.printslice prints [len/cap] and the

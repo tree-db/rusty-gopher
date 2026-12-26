@@ -1,0 +1,113 @@
+name: Ordinary typed-IR exact typed-zero reference diagnostics
+on:
+  pull_request:
+    paths:
+      - '.github/workflows/typed-ir-builtin-nil-reference-diagnostic.yml'
+      - 'internal/compiler/**'
+      - 'scripts/verify/verify-typed-ir-nil-reference-print.py'
+      - 'testdata/typed_ir/builtin-nil-reference-print/**'
+permissions:
+  contents: read
+concurrency:
+  group: typed-ir-builtin-nil-reference-diagnostic-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+jobs:
+  typed-nil-print:
+    name: Optional / actual ordinary typed nil reference capture diagnostics
+    if: ${{ github.event.pull_request.head.repo.full_name == github.repository && github.head_ref == 'generic/typed-ir-builtin-nil-reference-diagnostic' }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    env:
+      GOTOOLCHAIN: local
+      GOENV: 'off'
+      GOWORK: 'off'
+      GOFLAGS: ''
+      GOOS: linux
+      GOARCH: amd64
+      GOAMD64: v1
+      CGO_ENABLED: '0'
+      GOEXPERIMENT: ''
+      GODEBUG: ''
+      GOFIPS140: 'off'
+      GOCACHEPROG: ''
+      GOMAXPROCS: '2'
+      GOTELEMETRY: 'off'
+      GOPROXY: 'off'
+      GOSUMDB: 'off'
+      RUSTUP_TOOLCHAIN: '1.93.1'
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          persist-credentials: false
+          fetch-depth: 2
+      - uses: ./.github/actions/toolchain
+      - name: Fresh checked typed nil direct/deferred builtin diagnostic proof
+        shell: bash
+        env:
+          EVENT_HEAD: ${{ github.event.pull_request.head.sha }}
+          EXPECTED_BASE: 35f39d8ecf4c123c340f967cac1fbdd6c0f73b7c
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          test "$(git rev-parse HEAD^1)" = "$EXPECTED_BASE"
+          test "$(git rev-parse HEAD^1^{tree})" = 325bd5702d54d8ea1864ff261ad6e29b1b285660
+          test "$(git rev-parse HEAD^2)" = "$EVENT_HEAD"
+          test "$(git rev-parse HEAD^{tree})" = "$(git rev-parse "$EVENT_HEAD^{tree}")"
+          test -z "$(git status --porcelain --untracked-files=all)"
+          test "$(git diff --name-only HEAD^1 HEAD)" = "$(printf '%s\n' \
+            '.github/workflows/typed-ir-builtin-nil-reference-diagnostic.yml' \
+            'internal/compiler/typed_ir_builtin_nil_reference_print_test.go' \
+            'internal/compiler/typed_ir_rust.go' \
+            'scripts/verify/verify-typed-ir-nil-reference-print.py' \
+            'testdata/typed_ir/builtin-nil-reference-print/manifest.json')"
+          test "$(git rev-parse HEAD:internal/compiler/typed_ir_rust.go)" = 818abffcbdffdf40bad873761dd3acb407812dbb
+          test "$(git rev-parse HEAD:internal/compiler/typed_ir_builtin_nil_reference_print_test.go)" = 84fabfbf9e37d2d9883976a6ee0c7db554eea974
+          test "$(git rev-parse HEAD:scripts/verify/verify-typed-ir-nil-reference-print.py)" = 3d056a1817daddb6637ffb669a1fd986db970094
+          test "$(git rev-parse HEAD:testdata/typed_ir/builtin-nil-reference-print/manifest.json)" = 749c1ee8dc7727b83bb4f4f2f87c285f191adb74
+          test "$(git rev-parse HEAD:internal/compiler/runtime/go_memory.rs)" = 937f50004789961a3aad7fcc9004964f083d8340
+          test "$(go version)" = 'go version go1.26.3 linux/amd64'
+          test "$(go env GOOS GOARCH GOAMD64)" = "$(printf '%s\n' linux amd64 v1)"
+          go test -p=2 -mod=readonly -buildvcs=false ./internal/compiler -run '^TestTypedIRBuiltinTypedNilReferenceDiagnosticScope$' -count=1
+          tmp="$(realpath "$RUNNER_TEMP")"
+          go build -p=2 -mod=readonly -trimpath -buildvcs=false -o "$tmp/typed-nil-print-compiler" .
+          printf 'run=%s\nattempt=%s\ncheckout=%s\ntree=%s\nactual_base=%s\nhead=%s\n' "$GITHUB_RUN_ID" "$GITHUB_RUN_ATTEMPT" "$GITHUB_SHA" "$(git rev-parse HEAD^{tree})" "$EXPECTED_BASE" "$EVENT_HEAD" > "$tmp/typed-nil-print-provenance.txt"
+          python3 -IB scripts/verify/verify-typed-ir-nil-reference-print.py --compiler "$tmp/typed-nil-print-compiler" --manifest testdata/typed_ir/builtin-nil-reference-print/manifest.json --go "$(command -v go)" --cargo "$(rustup which cargo)" --rustc "$(rustup which rustc)" --out "$tmp/typed-nil-print-proof"
+          python3 -IB - "$tmp/typed-nil-print-proof" <<'PY'
+          import json,sys
+          from pathlib import Path
+          root=Path(sys.argv[1])
+          r=json.loads((root/"receipt.json").read_bytes())
+          assert all(r[k] is False for k in ("native_reexecution","historical_receipt_dependency","nonnil_address_parity"))
+          cases={x["id"]:x for x in r["cases"]}
+          positive={"deferred-nil-reference-sampling","named-nil-reference-and-slice-capture"}
+          negative={"nonnil-channel-print-refused","nonnil-map-deferred-print-refused","nonnil-function-print-refused","loaded-nil-reference-print-refused"}
+          assert len(cases)==6 and set(cases)==positive|negative
+          assert all(x["new_native_executed"] and x["native_reexecution"] is False and x["native"]["exit"]==0 for x in cases.values())
+          for key in positive:
+              x=cases[key];assert x["status"]=="pass" and x["translation"]["exit"]==0 and set(x["profiles"])=={"debug","release"}
+              assert all(p["build"]["exit"]==0 and p["run"]==x["native"] for p in x["profiles"].values())
+          for key in negative:
+              x=cases[key];assert x["status"]=="structured-refusal" and x["translation"]["exit"]==2 and not x["profiles"] and not (root/key/"generated").exists()
+          PY
+      - name: Retain only newly authored typed nil diagnostic proof
+        if: always()
+        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f
+        with:
+          name: typed-ir-builtin-nil-reference-diagnostic-${{ github.run_id }}-${{ github.run_attempt }}-${{ github.sha }}
+          retention-days: 14
+          if-no-files-found: warn
+          path: |
+            ${{ runner.temp }}/typed-nil-print-provenance.txt
+            ${{ runner.temp }}/typed-nil-print-proof/*.json
+            ${{ runner.temp }}/typed-nil-print-proof/*/*.json
+            ${{ runner.temp }}/typed-nil-print-proof/*/*.stdout
+            ${{ runner.temp }}/typed-nil-print-proof/*/*.stderr
+            ${{ runner.temp }}/typed-nil-print-proof/*/*.status
+            ${{ runner.temp }}/typed-nil-print-proof/*/*.d
+            ${{ runner.temp }}/typed-nil-print-proof/*/source/*
+            ${{ runner.temp }}/typed-nil-print-proof/*/generated/src/**/*.rs
+            ${{ runner.temp }}/typed-nil-print-proof/*/generated/go2rust-*.json
+            ${{ runner.temp }}/typed-nil-print-proof/*/generated/Cargo.*
+            ${{ runner.temp }}/typed-nil-print-proof/*/generated/LICENSE*
+            ${{ runner.temp }}/typed-nil-print-proof/*/generated/PATENTS-Go
+            ${{ runner.temp }}/typed-nil-print-proof/*/generated/rustfmt.toml
