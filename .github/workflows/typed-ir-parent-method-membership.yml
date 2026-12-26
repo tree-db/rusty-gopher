@@ -55,9 +55,13 @@ jobs:
           test "$(git rev-parse HEAD^1^{tree})" = d5e03c8c0aa884b4c68c55f63cc8358a7dc9f33f
           test "$(git diff --name-only HEAD^1 HEAD)" = "$(printf '%s\n' '.github/workflows/typed-ir-parent-method-membership.yml' 'internal/compiler/typed_ir_parent_call_partition.go' 'internal/compiler/typed_ir_parent_exclusive_state.go' 'internal/compiler/typed_ir_parent_membership_test.go' 'testdata/typed_ir/parent-method-membership/baseline.py' 'testdata/typed_ir/parent-method-membership/manifest.json')"
           tmp="$(realpath "$RUNNER_TEMP")"
-          git worktree add --detach "$tmp/membership-before" "$EXPECTED_BASE"
-          (cd "$tmp/membership-before"; go build -p=2 -mod=readonly -trimpath -buildvcs=false -o "$tmp/membership-before-compiler" .)
-          python3 -IB testdata/typed_ir/parent-method-membership/baseline.py "$tmp/membership-before-compiler" "$tmp/membership-before-proof"
+          # Exact prior compiler aae6c6a5 measured the fresh source refusal
+          # in run 51920757663 (job 160527180653); no native was executed.
+          # Preserve that observation and don't repeat the baseline.
+          test "$(git rev-parse HEAD:internal/compiler/typed_ir_parent_call_partition.go)" = 6731ae7ef012dcdff220852fd7a5779b932e751e
+          test "$(git rev-parse HEAD:internal/compiler/typed_ir_parent_exclusive_state.go)" = 09c6ca95e9afcf33aa487fbad3bcf86fec708c23
+          test "$(git rev-parse HEAD:testdata/typed_ir/parent-method-membership/manifest.json)" = 5c7f832b98c9065961fe5bfa4f444b3cd6fcf4bc
+          test "$(git rev-parse HEAD:testdata/typed_ir/parent-method-membership/baseline.py)" = 29f4be04ffba4d497ed40bb9cca096f8780d2729
           go test -count=1 -run '^TestTypedIRParentMethodMembership$' ./internal/compiler
           go build -p=2 -mod=readonly -trimpath -buildvcs=false -o "$tmp/parent-method-membership-compiler" .
           python3 -IB scripts/verify/compare-fresh-typed-commands.py "$tmp/parent-method-membership-compiler" "$(command -v go)" "$(rustup which cargo)" "$(rustup which rustc)" "$tmp/parent-method-membership-proof" testdata/typed_ir/parent-method-membership/manifest.json

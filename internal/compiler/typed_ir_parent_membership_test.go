@@ -96,6 +96,9 @@ func main(){c:=make(chan any,1);go worker(c);item:=choose(8);_,ok:=item.(Red);pr
    if len(roots)!=0&&!row.refuse{t.Fatal("ordinary membership is not dynamic invocation")}
    if err=b.Graph.AddRoots(roots);err!=nil{t.Fatal(err)}
    if err=b.AddConcreteBodies();err!=nil{t.Fatal(err)}
+   // The actual invocation adverse demands new concrete method shells.
+   // Lower these real bodies before the common checked IR verifier.
+   if err=lowerTypedIRInstances(p,b);err!=nil{t.Fatal(err)}
    if err=q.bindDynamicMethods(b);err!=nil{t.Fatal(err)}
    if err=verifyTypedIR(p);err!=nil{t.Fatal(err)}
    shared,err:=prepareTypedIRSharedPointers(p,q)
