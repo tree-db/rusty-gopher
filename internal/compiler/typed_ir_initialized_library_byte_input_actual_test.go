@@ -35,17 +35,17 @@ func TestTypedIRInitializedLibraryByteInputSelectionActualSource(t *testing.T){
     for _,row:=range []struct{scalar,snapshot,input []string}{
         {[]string{"Inspect"},nil,nil},
         {nil,nil,[]string{"NoBytes"}},
-        {nil,nil,[]string{"TwoBytes"}},
         {nil,nil,[]string{"BadOutput"}},
         {nil,nil,[]string{"Mixed"}},
         {nil,nil,[]string{"Keep","Keep"}},
     }{
         if _,_,e=typedIRInitializedLibraryNames(p,row.scalar,row.snapshot,row.input);e==nil{t.Fatal("unsupported explicit byte input copy accepted",row)}
     }
+    if _,roots,err:=typedIRInitializedLibraryNames(p,nil,nil,[]string{"TwoBytes"});err!=nil||len(roots)!=1{t.Fatal("multiple checked byte input parameters",err)}
     plan,e:=prepareTypedIRInitializedLibrary(p,[]string{"MutateRetained"},[]string{"Current"},[]string{"Inspect","Keep"})
     if e!=nil||plan==nil||len(plan.roots)!=4||plan.roots[0].ByteInputCopy||!plan.roots[1].ByteSnapshot||
-        !plan.roots[2].ByteInputCopy||plan.roots[2].ByteSnapshot||plan.roots[2].byteInputParameter!=0||
-        !plan.roots[3].ByteInputCopy||!plan.roots[3].ByteSnapshot||plan.roots[3].byteInputParameter!=1{
+        !plan.roots[2].ByteInputCopy||plan.roots[2].ByteSnapshot||len(plan.roots[2].byteInputParameters)!=1||plan.roots[2].byteInputParameters[0]!=0||
+        !plan.roots[3].ByteInputCopy||!plan.roots[3].ByteSnapshot||len(plan.roots[3].byteInputParameters)!=1||plan.roots[3].byteInputParameters[0]!=1{
         t.Fatal("actual scalar and byte input/output checked root scopes",e)
     }
     if e=emitTypedIRInitializedLibrary(p,plan.planner,plan);e!=nil{t.Fatal("actual common library byte input copy emission",e)}

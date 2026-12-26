@@ -1,0 +1,39 @@
+package main
+
+import (
+    "fmt"
+    "os"
+    "example.test/librarymulticopy/lib"
+)
+func own(v []byte) []byte {
+    if v==nil{return nil}
+    out:=make([]byte,len(v));copy(out,v);return out
+}
+func put(label string,key []byte, marker byte,value []byte) {
+    kn,vn,kl,vl:=lib.Put(own(key),marker,own(value))
+    fmt.Fprintf(os.Stderr,"%s %t %t %d %d\n",label,kn,vn,kl,vl)
+}
+func observe(label string,v []byte) {
+    fmt.Fprintf(os.Stderr,"%s nil=%t len=%d bytes=%x\n",label,v==nil,len(v),v)
+}
+func main() {
+    put("nil-empty",nil,9,[]byte{})
+    observe("nil-key",own(lib.Key()))
+    observe("empty-value",own(lib.Value()))
+    put("empty-nil",[]byte{},10,nil)
+    observe("empty-key",own(lib.Key()))
+    observe("nil-value",own(lib.Value()))
+    key:=[]byte{0,255,9}
+    put("same-slice",key,41,key)
+    held:=own(lib.Key())
+    observe("held-key",held)
+    observe("separate-value",own(lib.Value()))
+    observe("caller-source",key)
+    key[1]=7
+    put("reuse",key,17,[]byte{0,1})
+    observe("retained-key",own(lib.Key()))
+    observe("retained-value",own(lib.Value()))
+    observe("old-snapshot",held)
+    fmt.Fprintf(os.Stderr,"match %t %t %t %t\n",lib.Match(9,own(key),own(key)),lib.Match(8,own(key),own(key)),lib.Match(9,own(nil),own([]byte{})),lib.Match(9,own([]byte{}),own([]byte{})))
+    fmt.Fprintf(os.Stderr,"inspect %t %t\n",lib.Inspect(own(nil)),lib.Inspect(own([]byte{})))
+}

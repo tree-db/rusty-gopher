@@ -939,7 +939,7 @@ func Run() (exit int) {
 		initializedLibraryByteSnapshots=append(initializedLibraryByteSnapshots,name)
 		return nil
 	})
-	f.Func("initialized-library-byte-input-export", "select one explicit copied []byte input with scalar parameters and scalar or owned byte snapshot result (repeat as needed)", func(name string) error {
+	f.Func("initialized-library-byte-input-export", "select one or more independently copied []byte inputs with scalar parameters and scalar or owned byte snapshot result (repeat as needed)", func(name string) error {
 		if name==""{return fmt.Errorf("empty initialized library byte input export")}
 		initializedLibraryByteInputs=append(initializedLibraryByteInputs,name)
 		return nil
