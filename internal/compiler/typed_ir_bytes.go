@@ -105,6 +105,28 @@ type typedIRBytesSearchSourceProfile struct {
 // Pin the complete actual selected source inventory: an additional
 // compiled Go or assembly file could otherwise add startup effects.
 // This is source custody only, not general bytealg or CPU authority.
+// SDK headers included by the pinned bytealg/CPU assembly are part of
+// that exact source selection. go_asm.h is separately generated from
+// the selected package by the Go compiler; it is not an installed SDK
+// include. The pinned static headers have no additional includes.
+func authenticateTypedIRBytesSearchSDKHeaders(root string)error{
+    dir:=filepath.Join(root,"pkg","include")
+    actual,err:=filepath.EvalSymlinks(dir)
+    if err!=nil||actual!=dir{return fmt.Errorf("noncanonical byte search SDK include directory")}
+    info,err:=os.Stat(dir)
+    if err!=nil||!info.IsDir(){return fmt.Errorf("missing byte search SDK include directory")}
+    for _,pin:=range []struct{name,digest string}{
+        {"textflag.h","a9d761d03aecdcc117691b6a55eacd43eb7d47d9ad9ca7510b8669ac403b380e"},
+        {"asm_amd64.h","85fc2d5bb80e6db36cef4da5e5c02278d0dcaa6103e5660629b4b713cff15d54"},
+    }{
+        filename:=filepath.Join(dir,pin.name)
+        resolved,err:=filepath.EvalSymlinks(filename)
+        if err!=nil||resolved!=filename{return fmt.Errorf("noncanonical byte search SDK header: %s",pin.name)}
+        if err:=typedIRBytesPinnedFile(dir,pin.name,pin.digest);err!=nil{return fmt.Errorf("byte search SDK header: %w",err)}
+    }
+    return nil
+}
+
 func authenticateTypedIRBytesSearchSelection(profile *typedIRStockProfile,source *typedIRBytesSourceProfile)error{
     if profile==nil||source==nil||profile.GoVersion!="go1.26.3"||profile.GoOS!="linux"||
         profile.GoArch!="amd64"||profile.GoAMD64!="v1"||profile.GoFlags!=""||profile.GoExperiment!=""||
@@ -113,6 +135,7 @@ func authenticateTypedIRBytesSearchSelection(profile *typedIRStockProfile,source
     }
     root,err:=filepath.EvalSymlinks(profile.GoRoot)
     if err!=nil||root!=source.root{return fmt.Errorf("byte search source root differs")}
+    if err:=authenticateTypedIRBytesSearchSDKHeaders(root);err!=nil{return err}
     pins:=map[string]string{
         "bytealg.go":"d13371f1998de1505505052cfdf98f27e7bd8840ce5aa4736235ec3f629a9ba1",
         "compare_native.go":"a5de9fede104ba03d3c627fbb837ff870896d8a730359056c5e870147ea47023",
