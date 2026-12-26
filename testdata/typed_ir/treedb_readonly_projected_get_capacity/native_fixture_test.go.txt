@@ -1,0 +1,50 @@
+package readonly
+
+// Fresh read-only capacity observation on the immutable existing database.
+// The actual original Tree.GetAppend, Tree.Get and DB.Get bodies execute;
+// no synthetic tree, root, value pointer, capacity or expected data is input.
+import (
+    "fmt"
+    "os"
+    "path/filepath"
+    "testing"
+
+    "treedb.dev/internal/tree"
+)
+
+func TestExactFrozenReadOnlyGetCapacityObservation(t *testing.T) {
+    dir := os.Getenv("RG_GET_CAPACITY_FROZEN_DB")
+    canonical,err := filepath.EvalSymlinks(dir)
+    if dir=="" || !filepath.IsAbs(dir) || filepath.Clean(dir)!=dir || err!=nil || canonical!=dir {
+        t.Fatalf("exact canonical existing frozen read-only database: %v",err)
+    }
+    info,err := os.Stat(dir)
+    if err!=nil || !info.IsDir() {
+        t.Fatalf("actual existing frozen database directory: %v",err)
+    }
+    keys := []string{"alpha/0000","alpha/0001","alpha/0002","alpha/0003","alpha/0005"}
+    for _,checksum := range []bool{false,true} {
+        func() {
+            db,openErr := Open(Options{Dir:dir,VerifyChecksums:checksum})
+            if openErr!=nil || db==nil || db.tree==nil {
+                t.Fatalf("actual original read-only open/tree: %v",openErr)
+            }
+            defer func(){if closeErr:=db.Close();closeErr!=nil{t.Fatalf("actual original read-only close: %v",closeErr)}}()
+            observe := func(key []byte,op string,val []byte,e error){
+                if _,writeErr:=fmt.Fprintf(os.Stderr,"cap checksum=%t key=%x op=%s nil=%t len=%d cap=%d err_nil=%t missing=%t closed=%t value_hex=%x\n",
+                    checksum,key,op,val==nil,len(val),cap(val),e==nil,e==tree.ErrKeyNotFound,e==ErrClosed,val);writeErr!=nil {
+                    t.Fatalf("write actual capacity observation: %v",writeErr)
+                }
+            }
+            for _,text := range keys {
+                key := []byte(text)
+                val,e := db.tree.GetAppend(key,nil)
+                observe(key,"lower",val,e)
+                val,e = db.tree.Get(key)
+                observe(key,"tree",val,e)
+                val,e = db.Get(key)
+                observe(key,"owner",val,e)
+            }
+        }()
+    }
+}
