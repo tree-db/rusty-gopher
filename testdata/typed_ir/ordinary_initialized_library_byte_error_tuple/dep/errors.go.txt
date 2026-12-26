@@ -1,0 +1,8 @@
+package dep
+
+import "errors"
+
+var Missing=errors.New("same")
+var Other=errors.New("same")
+
+func NewError() error { return errors.New("same") }

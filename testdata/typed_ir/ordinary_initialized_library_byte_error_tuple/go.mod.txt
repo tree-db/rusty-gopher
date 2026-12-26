@@ -1,0 +1,3 @@
+module example.test/librarybyteerror
+
+go 1.23
