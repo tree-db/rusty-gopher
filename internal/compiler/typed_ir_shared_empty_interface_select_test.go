@@ -86,7 +86,7 @@ func main(){d:=make(chan bool,1);go worker(d);<-d;var c chan R;select{case <-c:d
   {"dynamicEquality",`package main
 func worker(c chan any,done chan bool){select{case c<-3:default:};x:=<-c;var y any=3;println(x==y);done<-true}
 func main(){c:=make(chan any,1);done:=make(chan bool,1);go worker(c,done);<-done}
-`,0,"unproved dynamic interface comparison"},
+`,1,""},
   {"globalWorker",`package main
 var x=3
 func worker(c chan any){select{case c<-x:default:}}
@@ -139,6 +139,10 @@ func main(){c:=make(chan any,1);go worker(c);println((<-c).(int))}
    if count!=row.sites{t.Fatalf("different checked broker census: %d",count)}
    if err=emitTypedIR(p,q);err!=nil{t.Fatal(err)}
    mapped:=string(p.Compiler.files["src/go/program.rs"])
+   if row.name=="dynamicEquality"{
+    if plan.equal==nil||len(plan.equal.sites)!=1||!strings.Contains(mapped,".equal_concrete::<")||!strings.Contains(mapped,".tag()"){t.Fatal("missing checked worker dynamic equality")}
+    for k,site:=range plan.equal.sites{if k.f==p.Function(p.Entry)||len(site.common)!=1{t.Fatal("comparison is not a non-entry received int-tag site")}}
+   }
    if strings.Count(mapped,"crate::go_channel::select_ready_case(")!=row.sites{t.Fatal("actual emitted shared select broker missing")}
    for _,path:=range []string{"src/go_shared_memory.rs","src/go_shared_memory_compat.rs","src/go_shared_memory_channel_compat.rs","src/go_shared_empty_interface.rs","src/go_channel.rs"}{
     if _,exists:=p.Compiler.files[path];!exists{t.Fatalf("missing actual shared channel asset %s",path)}

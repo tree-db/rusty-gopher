@@ -34,6 +34,11 @@
       "id": "captured-receiver-header",
       "source": "package main\nfunc feed(c chan any){c<-uint16(8)}\nfunc main(){\n c:=make(chan any);go feed(c);first:=<-c;second:=make(chan any)\n go func(){second<-first}();again:=<-second;println(again==first)\n}\n",
       "refuse": true
+    },
+    {
+      "id": "worker-self-receive-nominal-result",
+      "source": "package main\ntype Warm int16;type Cold int16\nfunc evaluate(c chan any,ready chan int){\n select{case c<-Warm(12):default:};v:=<-c\n if v==Warm(12)&&v!=Cold(12){ready<-31}else{ready<-0}\n}\nfunc main(){c:=make(chan any,1);done:=make(chan int,1);go evaluate(c,done);println(<-done)}\n",
+      "expected": "31\n"
     }
   ]
 }

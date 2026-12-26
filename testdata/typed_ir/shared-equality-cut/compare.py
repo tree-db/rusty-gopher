@@ -12,7 +12,10 @@ def main():
     temp=Path(sys.argv[5]);temp.mkdir()
     manifest=Path(__file__).with_name("manifest.json")
     cases=json.loads(manifest.read_text())["cases"]
-    if len(cases)!=7 or len({x["id"] for x in cases})!=7:raise ValueError("unexpected case inventory")
+    if len(cases)!=8 or len({x["id"] for x in cases})!=8:raise ValueError("unexpected case inventory")
+    if len(sys.argv)>6:
+        selected=set(sys.argv[6:]);cases=[x for x in cases if x["id"] in selected]
+        if len(cases)!=len(selected):raise ValueError("unknown fresh case")
     controls=temp/"link-tools";controls.mkdir()
     for name in ("cc","gcc","ld","as","ar","strip","ranlib","nm","objcopy","sh"):
         target=shutil.which(name,path="/usr/bin:/bin")
