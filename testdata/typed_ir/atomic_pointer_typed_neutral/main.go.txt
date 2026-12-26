@@ -1,0 +1,68 @@
+package main
+
+import "sync/atomic"
+
+// Independent ordinary sequential stock pointer ownership control. It
+// never copies an atomic.Pointer after use, performs concurrency or
+// unsafe caller operations, or represents storage/page/file authority.
+type Item struct { mark int }
+type Meta struct { mark int }
+type Route struct { slot atomic.Pointer[Item] }
+
+func(r *Route) Current()*Item{
+ if r==nil{return nil}
+ return r.slot.Load()
+}
+func(r *Route) Link(next *Item)bool{
+ if r==nil||next==nil{return false}
+ return r.slot.CompareAndSwap(nil,next)
+}
+func(r *Route) Unlink(expected *Item)bool{
+ if r==nil||expected==nil{return false}
+ return r.slot.CompareAndSwap(expected,nil)
+}
+func main(){
+ // Left and twin deliberately have equal field values but different
+ // allocations. Atomic pointer equality must be pointer identity.
+ left:=&Item{mark:7}
+ twin:=&Item{mark:7}
+ var absent *Route
+ println("nil-owner",absent.Link(left),absent.Current()==nil)
+ first:=&Route{}
+ second:=&Route{}
+ println("zero",first.Current()==nil)
+ println("link-first",first.Link(left),first.Current()==left,first.Current()==twin)
+ println("link-twin",first.Link(twin),first.Current()==left,first.Current()==twin)
+ println("same-value-fail",first.slot.CompareAndSwap(twin,nil),first.Current()==left)
+ via:=first.Current()
+ via.mark=17
+ println("loaded-alias",via==left,left.mark,twin.mark)
+ old:=first.slot.Swap(twin)
+ println("swap-twin",old==left,first.Current()==twin,old.mark)
+ println("unlink-wrong",first.Unlink(left),first.Current()==twin)
+ println("unlink-right",first.Unlink(twin),first.Current()==nil)
+ println("swap-nil",first.slot.Swap(nil)==nil,first.Current()==nil)
+ first.slot.Store(twin)
+ println("store-twin",first.Current()==twin)
+ second.slot.Store(left)
+ slot:=&first.slot
+ captured:=slot.CompareAndSwap
+ slot=&second.slot
+ println("captured-first",captured(twin,nil),first.Current()==nil,second.Current()==left)
+ println("alias-second",slot.CompareAndSwap(left,twin),second.Current()==twin,first.Current()==nil)
+ println("nil-cas",first.slot.CompareAndSwap(nil,nil),first.Current()==nil)
+
+ // Independent instantiated nominal owner: same field shape does not
+ // make the concrete Meta pointer interchangeable with Item pointers.
+ var metas atomic.Pointer[Meta]
+ m1:=&Meta{mark:29}
+ m2:=&Meta{mark:29}
+ println("meta-zero",metas.Load()==nil,metas.CompareAndSwap(nil,m1),metas.Load()==m1)
+ println("meta-twin-fail",metas.CompareAndSwap(m2,nil),metas.Load()==m1)
+ println("meta-swap",metas.Swap(m2)==m1,metas.Load()==m2)
+ ma:=metas.Load()
+ ma.mark=41
+ println("meta-alias",ma==m2,m1.mark,m2.mark)
+ metas.Store(nil)
+ println("meta-clear",metas.Load()==nil)
+}
