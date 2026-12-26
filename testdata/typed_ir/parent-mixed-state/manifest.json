@@ -1,0 +1,49 @@
+{
+  "cases": [
+    {
+      "id": "startup-value-dependency-with-worker-snapshot",
+      "source": "package main\nvar code uint16=8\nvar weights=[]uint16{code,3}\nvar cache=map[int]uint16{0:code}\nfunc score(i int)uint16{cache[i]+=weights[i];weights[i]++;return cache[i]}\nfunc deliver(c chan any){c<-code}\nfunc main(){c:=make(chan any,1);go deliver(c);println(score(0),score(0),(<-c).(uint16))}\n",
+      "expected": "16 25 8\n",
+      "markers": [
+        "std::thread::spawn(move ||",
+        "crate::go_shared_memory::SharedPlace<",
+        "crate::go_memory::Place<"
+      ],
+      "linked_runtime": [
+        "go_shared_empty_interface.rs",
+        "go_shared_memory.rs",
+        "go_memory.rs"
+      ]
+    },
+    {
+      "id": "mixed-two-disjoint-snapshots",
+      "source": "package main\ntype Pair [2]int16\nvar token uint16=11\nvar pair=Pair{-4,9}\nvar values=[]int{2,7}\nvar memo=map[int]int{}\nfunc revise(i int)int{memo[i]+=values[i];values[i]++;return memo[i]}\nfunc left(c chan any){c<-token}\nfunc right(c chan any){c<-pair}\nfunc main(){\n a:=make(chan any,1);b:=make(chan any,1)\n token=13;pair=Pair{-6,10}\n go left(a);go right(b)\n x:=revise(1);y:=revise(1)\n k:=(<-a).(uint16);p:=(<-b).(Pair)\n println(k,p[0],p[1],x,y)\n}\n",
+      "expected": "13 -6 10 7 15\n",
+      "markers": [
+        "std::thread::spawn(move ||",
+        "crate::go_shared_memory::SharedPlace<",
+        "crate::go_memory::Place<"
+      ],
+      "linked_runtime": [
+        "go_shared_empty_interface.rs",
+        "go_shared_memory.rs",
+        "go_memory.rs"
+      ]
+    },
+    {
+      "id": "helper-touches-worker-root-before-launch",
+      "source": "package main\nvar code int16=4\nvar values=[]int{1,7}\nvar memo=map[int]int{}\nfunc revise(i int)int{memo[i]+=values[i];code++;return memo[i]}\nfunc deliver(c chan any){c<-code}\nfunc main(){v:=revise(1);c:=make(chan any,1);go deliver(c);println(v,(<-c).(int16))}\n",
+      "refuse": true
+    },
+    {
+      "id": "later-synchronized-write-is-not-a-frozen-snapshot",
+      "source": "package main\nvar code int16=4\nvar values=[]int{1,7}\nvar memo=map[int]int{}\nfunc revise(i int)int{memo[i]+=values[i];return memo[i]}\nfunc deliver(c chan any,g chan bool){<-g;c<-code}\nfunc main(){c:=make(chan any,1);gate:=make(chan bool,1);go deliver(c,gate);v:=revise(1);code=9;gate<-true;println(v,(<-c).(int16))}\n",
+      "refuse": true
+    },
+    {
+      "id": "startup-worker-global-address-is-not-a-value",
+      "source": "package main\nvar code int16=4\nvar link=&code\nvar values=[]int{1,7}\nvar memo=map[int]int{}\nfunc revise(i int)int{memo[i]+=values[i];return memo[i]+int(*link)}\nfunc deliver(c chan any){c<-code}\nfunc main(){v:=revise(1);c:=make(chan any,1);go deliver(c);println(v,(<-c).(int16))}\n",
+      "refuse": true
+    }
+  ]
+}

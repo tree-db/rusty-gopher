@@ -2,37 +2,27 @@ package compiler
 
 import ("go/ast";"go/types")
 
-// Detect a closed parent-only state compartment without making Go globals
-// shared or replacing any generated worker snapshot. Start with a whole
-// compartment: if even one package global reaches a worker, fall back to
-// the existing per-spawn worker/global proof. In particular this cannot
-// treat a mixed synthetic init function wholesale as an ordinary function.
+// Partition actual package state by checked lexical/IR ownership rather than
+// requiring a whole uniformly represented package. The shared set remains
+// solely plain by-value roots under the existing per-launch frozen proof;
+// an ordinary helper cannot access it. Only the synthetic startup frame
+// may initialize such roots or read them by value in an actual InitOrder
+// dependency. Its emitted whole-root loads/stores have the same scalar or
+// fixed-array value representation with either local Place carrier.
 func typedIRExclusiveParentState(p *IRProgram,b *typedIRInstanceBindings,entry *IRFunction,edges map[typedIRParentCallSite]*IRFunction,parent,worker,startup map[*IRFunction]bool)*typedIRParentCalls{
  if p==nil||b==nil||b.Program!=p||entry==nil||entry.Package!=1||len(p.Packages)!=2||startup[entry]||worker[entry]{return nil}
  pkg:=&p.Packages[1];src:=p.SourcePackage(1)
  if src==nil||src!=pkg.Source||src.Type==nil||!src.Type.Complete()||src.Info==nil||len(src.Type.Imports())!=0||!typedIRSharedChannelStartupNoWorkers(p){return nil}
- // In the first version, declarations themselves contain only numeric
- // configuration values, numeric slices/fixed arrays or numeric-key maps.
- // A pointer/unsafe/channel/interface global introduces a separate alias
- // or transport analysis and cannot be silently assigned to this group.
  scalar:=func(t types.Type)bool{_,arr,ok:=typedIRWorkerPlainGlobal(p,t);return ok&&!arr}
- isCollection:=false
- group:=map[IRSymbolID]bool{};objects:=map[*types.Var]IRSymbolID{}
+ all:=map[IRSymbolID]bool{};objects:=map[*types.Var]IRSymbolID{}
  for _,id:=range pkg.Globals{
-  if id==0||int(id)>=len(p.Symbols)||group[id]{return nil}
+  if id==0||int(id)>=len(p.Symbols)||all[id]{return nil}
   g:=p.Symbols[id];v,ok:=g.Object.(*types.Var)
   if !ok||g.ID!=id||g.Kind!=IRSymbolVar||!g.Global||g.External||g.Package!=1||g.Type==0||int(g.Type)>=len(p.Types)||
      v.Pkg()!=src.Type||v.Parent()!=src.Type.Scope()||src.Type.Scope().Lookup(v.Name())!=v||!types.Identical(v.Type(),p.Types[g.Type].Go)||objects[v]!=0{return nil}
-  switch t:=v.Type().Underlying().(type){
-  case *types.Slice:if !scalar(t.Elem()){return nil};isCollection=true
-  case *types.Map:if !scalar(t.Key())||!scalar(t.Elem()){return nil};isCollection=true
-  case *types.Array:if _,a,ok:=typedIRWorkerPlainGlobal(p,v.Type());!ok||!a{return nil}
-  default:if !scalar(v.Type()){return nil}
-  }
-  group[id]=true;objects[v]=id
+  all[id]=true;objects[v]=id
  }
- if !isCollection{return nil}
- for _,g:=range p.Symbols[1:]{if g.Kind==IRSymbolVar&&(g.Global||g.External)&&!group[g.ID]{return nil}}
+ for _,g:=range p.Symbols[1:]{if g.Kind==IRSymbolVar&&(g.Global||g.External)&&!all[g.ID]{return nil}}
  if len(pkg.InitOrder)!=len(src.Info.InitOrder){return nil}
  initExpr:=map[ast.Node]bool{}
  for i,row:=range pkg.InitOrder{
@@ -41,39 +31,96 @@ func typedIRExclusiveParentState(p *IRProgram,b *typedIRInstanceBindings,entry *
  }
  parents,ok:=typedIRFrozenArraySourceParents(p,1,nil);if !ok{return nil}
  byBody:=map[*ast.BlockStmt]*IRFunction{}
- h:=&typedIRParentCalls{p:p,helper:map[*IRFunction]bool{},locals:map[IRSymbolID]bool{},edges:edges,exclusive:group}
- foundHelper:=false
  for _,f:=range p.Functions{
   if f==nil||p.Function(f.Symbol)!=f||f.Package!=1{return nil}
   if f.Body!=nil{if byBody[f.Body]!=nil{return nil};byBody[f.Body]=f}
+ }
+ // Actual worker/entry-reachable roots retain the older carrier. Synthetic
+ // initialization reads are not themselves an ordinary helper escape.
+ shared:=map[IRSymbolID]bool{};ordinaryUses:=map[IRSymbolID]bool{}
+ for node,obj:=range src.Info.Uses{
+  v,ok:=obj.(*types.Var);if !ok||objects[v]==0{continue}
+  id:=objects[v];found:=false
+  for n:=ast.Node(node);n!=nil;n=parents[n]{
+   if body,yes:=n.(*ast.BlockStmt);yes&&byBody[body]!=nil{
+    f:=byBody[body];found=true
+    if f==entry||worker[f]{shared[id]=true}else if parent[f]||startup[f]{ordinaryUses[id]=true}else{return nil}
+    break
+   }
+   if initExpr[n]{found=true;break}
+  }
+  if !found{return nil}
+ }
+ group:=map[IRSymbolID]bool{};isCollection:=false
+ for id:=range all{
+  t:=p.Types[p.Symbols[id].Type].Go
+  if shared[id]{
+   if ordinaryUses[id]{return nil}
+   if _,_,ok:=typedIRWorkerPlainGlobal(p,t);!ok{return nil}
+   continue
+  }
+  switch u:=t.Underlying().(type){
+  case *types.Slice:if !scalar(u.Elem()){return nil};isCollection=true
+  case *types.Map:if !scalar(u.Key())||!scalar(u.Elem()){return nil};isCollection=true
+  case *types.Array:if _,a,ok:=typedIRWorkerPlainGlobal(p,t);!ok||!a{return nil}
+  default:if !scalar(t){return nil}
+  }
+  group[id]=true
+ }
+ if !isCollection{return nil}
+ h:=&typedIRParentCalls{p:p,helper:map[*IRFunction]bool{},locals:map[IRSymbolID]bool{},edges:edges,exclusive:group,mixedStartup:shared}
+ foundHelper:=false
+ for _,f:=range p.Functions{
   if f==entry||worker[f]||!parent[f]&&!startup[f]{continue}
-  if !typedIRParentBodyEffectsWithGlobals(p,b,f,group){return nil}
+  globals:=group
+  if f.InitOwner{
+   if f.Symbol!=pkg.InitFunction{return nil}
+   globals=all
+   // Even in the ordinary initializer, a worker-root operation is an
+   // actual unprojected whole-value load/store, never a persisted address.
+   roots:=map[IRPlaceID]bool{}
+   for _,pl:=range f.Places[1:]{
+    if !shared[pl.Symbol]{continue}
+    if pl.ID==0||pl.Kind!=IRPlaceSymbol||pl.Type!=p.Symbols[pl.Symbol].Type||pl.Parent!=0||pl.Base!=0||pl.Index!=0||len(pl.Field)!=0{return nil}
+    roots[pl.ID]=true
+   }
+   for _,pl:=range f.Places[1:]{if roots[pl.Parent]{return nil}}
+   for _,block:=range f.Blocks[1:]{for _,i:=range block.Instrs{
+    if shared[i.Symbol]{return nil}
+    for _,pid:=range i.Places{
+     if !roots[pid]{continue}
+     if len(i.Places)!=1{return nil}
+     switch {
+      case i.Op==IRLoad&&len(i.Inputs)==0&&len(i.Results)==1:
+      case i.Op==IRStore&&len(i.Inputs)==1&&len(i.Results)==0:
+      default:return nil
+     }
+    }
+   }}
+  }
+  if !typedIRParentBodyEffectsWithGlobals(p,b,f,globals){return nil}
   if !f.InitOwner&&parent[f]{foundHelper=true}
   h.helper[f]=true
  }
  if !foundHelper{return nil}
- // Only parent entry -> proven by-value helper or a wholly internal call
+ // Only parent entry -> proven by-value helper or wholly internal call
  // may cross the boundary. No pointer, slice, map or interface on the cut.
  for site,target:=range edges{
   if h.helper[site.f]&&!h.helper[target]{return nil}
   if !h.helper[site.f]&&h.helper[target]&&(site.f!=entry||!typedIRParentValueABI(p,target)){return nil}
  }
- // Confirm every checked package reference is either an exact Go checked
- // initializer RHS or is lexically owned by an ordinary certified frame.
- for node,obj:=range src.Info.Uses{
-  v,ok:=obj.(*types.Var);if !ok||objects[v]==0{continue}
-  valid:=false
-  for n:=ast.Node(node);n!=nil;n=parents[n]{
-   if body,yes:=n.(*ast.BlockStmt);yes&&byBody[body]!=nil{valid=h.helper[byBody[body]];break}
-   if initExpr[n]{valid=true;break}
-  }
-  if !valid{return nil}
- }
- // Independently reject any remaining physical storage use in the worker,
- // main, external/manual frames or unevaluated lexical captures. An
- // ordinary map/slice slot must never be lowered as a shared carrier.
+ // Complete physical package-root census, independent from checked lexical
+ // use ownership. Ordinary frames may not use a worker root outside the
+ // exact synthetic initializer, and other frames never use ordinary roots.
  for _,f:=range p.Functions{
-  if h.helper[f]{for _,ids:=range [][]IRSymbolID{f.Params,f.Results,f.Locals}{for _,id:=range ids{h.locals[id]=true}};continue}
+  if h.helper[f]{
+   for _,ids:=range [][]IRSymbolID{f.Params,f.Results,f.Locals}{for _,id:=range ids{h.locals[id]=true}}
+   if f.InitOwner{continue}
+   for _,ids:=range [][]IRSymbolID{f.Params,f.Results,f.Locals,f.Captures,f.CapturedCells}{for _,id:=range ids{if shared[id]{return nil}}}
+   for _,pl:=range f.Places[1:]{if shared[pl.Symbol]{return nil}}
+   for _,block:=range f.Blocks[1:]{for _,i:=range block.Instrs{if shared[i.Symbol]{return nil}}}
+   continue
+  }
   for _,ids:=range [][]IRSymbolID{f.Params,f.Results,f.Locals,f.Captures,f.CapturedCells}{for _,id:=range ids{if group[id]{return nil}}}
   for _,pl:=range f.Places[1:]{if group[pl.Symbol]{return nil}}
   for _,block:=range f.Blocks[1:]{for _,i:=range block.Instrs{if group[i.Symbol]{return nil}}}

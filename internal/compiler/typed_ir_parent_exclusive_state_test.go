@@ -40,7 +40,7 @@ func score(i int)int{cache[i]+=weights[i];weights[i]++;return cache[i]}
 var workerCode int16=7
 func worker(c chan any){c<-workerCode}
 func main(){c:=make(chan any);go worker(c);a:=score(1);b:=score(1);println(a,b,(<-c).(int16))}
-`,false},
+`,true},
   {"explicit-init-reenters",`package main
 var weights=[]int{6,4,8}
 var cache=map[int]int{}
@@ -73,15 +73,24 @@ func main(){c:=make(chan any);go worker(c);a:=score(1);b:=score(1);println(a,b,(
    return
   }
   if h==nil||len(h.exclusive)!=2||p.Packages[1].InitFunction==0||!h.owns(p.Function(p.Packages[1].InitFunction)){t.Fatal("actual original initializer and both package state roots required")}
+  mixed:=row.name=="mixed-parent-and-frozen-worker"
+  if mixed&&len(h.mixedStartup)!=1||!mixed&&len(h.mixedStartup)!=0{t.Fatal("different mixed startup root census")}
   for _,id:=range p.Packages[1].Globals{
-   obj,ok:=p.Symbols[id].Object.(*types.Var);if !ok||p.SourcePackage(1).Type.Scope().Lookup(obj.Name())!=obj||!h.ordinaryGlobal(id){t.Fatal("different physical Go object")}
+   obj,ok:=p.Symbols[id].Object.(*types.Var);if !ok||p.SourcePackage(1).Type.Scope().Lookup(obj.Name())!=obj{t.Fatal("different physical Go object")}
+   if mixed&&obj.Name()=="workerCode"{if h.ordinaryGlobal(id)||!h.startupShared(id){t.Fatal("worker root must keep its independent carrier")};continue}
+   if !h.ordinaryGlobal(id){t.Fatal("ordinary root missing")}
   }
   plan,err:=prepareTypedIRSharedPointers(p,q);if err!=nil||plan==nil||plan.parentCalls==nil||len(plan.parentCalls.exclusive)!=2{t.Fatalf("selected shared/parent plan: %v",err)}
   if err=emitTypedIR(p,q);err!=nil{t.Fatal(err)}
   rs:=string(p.Compiler.files["src/go/program.rs"])
   if !strings.Contains(rs,"std::thread::spawn(move ||")||!strings.Contains(rs,"crate::go_shared_empty_interface::SharedInterface"){t.Fatal("worker lost its actual shared transport")}
   for _,id:=range p.Packages[1].Globals{
-    e:=irRustEmitter{p:p};if !strings.Contains(rs,"pub static "+e.unqualified(id)+": crate::go_memory::Place<"){t.Fatal("state storage did not retain the ordinary Go carrier")}
+    e:=irRustEmitter{p:p};carrier:="crate::go_memory::Place<"
+    if h.startupShared(id){
+     if !mixed||!plan.workerGlobals.allows(id){t.Fatal("missing independently proven worker snapshot")}
+     carrier="crate::go_shared_memory::SharedPlace<"
+    }
+    if !strings.Contains(rs,"pub static "+e.unqualified(id)+": "+carrier){t.Fatal("incorrect physical root carrier")}
   }
  })}
 }
