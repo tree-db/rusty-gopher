@@ -1,0 +1,3 @@
+module example.test/atomicuint64typed
+
+go 1.26.0

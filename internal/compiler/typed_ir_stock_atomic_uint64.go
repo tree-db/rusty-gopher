@@ -1,10 +1,11 @@
 package compiler
 
-// Sequential typed semantics for five actual canonical sync/atomic
-// uint64 primitive functions and three canonical methods each on Int64 and Bool. The current generic backend has no Go
-// goroutines or concurrent shared-storage execution. These are not
-// cross-thread atomics, synchronization, atomic.Value, or a separate
-// native atomic-object carrier. They operate on the same original Go Place.
+// Sequential typed semantics for actual canonical sync/atomic uint64
+// primitive functions and checked typed Int64, Bool and Uint64 owners.
+// This provider's checked sequential route has no concurrent shared-storage
+// observers. These are not cross-thread atomics, synchronization,
+// atomic.Value, or a separate native atomic-object carrier. They operate
+// on the same original Go Place.
 
 import (
 	"crypto/sha256"
@@ -113,6 +114,7 @@ type typedIRAtomicUint64Provider struct {
 	stock *types.Package
 	int64Owner *typedIRAtomicInt64Owner
 	boolOwner *typedIRAtomicBoolOwner
+	typedUint64Owner *typedIRAtomicTypedUint64Owner
 	source *typedIRAtomicUint64Source
 	owners map[*types.Package]bool
 	startupOnlyOwners map[*types.Package]bool
@@ -201,7 +203,7 @@ func (q *typedIRAtomicUint64Provider) checkCall(f *IRFunction, i IRInstr) (*type
 }
 
 func (q *typedIRAtomicUint64Provider) rejectsStockType(t types.Type) bool {
-	if q.int64Owner.ownsRecordType(t) || q.boolOwner.ownsRecordType(t) {
+	if q.int64Owner.ownsRecordType(t) || q.boolOwner.ownsRecordType(t) || q.typedUint64Owner.ownsRecordType(t) {
 		return false
 	}
 	switch n := t.(type) {
@@ -251,6 +253,17 @@ func prepareTypedIRAtomicUint64Provider(p *IRProgram, profile *typedIRStockProfi
 	if ownerErr != nil {
 		return nil, ownerErr
 	}
+	// Only a genuinely demanded selected canonical Uint64 type creates
+	// the new typed owner. Programs using the old primitive or Int64/Bool
+	// paths keep the previous storage and startup checks unchanged.
+	if obj,ok:=q.stock.Scope().Lookup("Uint64").(*types.TypeName);ok&&obj!=nil{
+		for _,t:=range p.Types[1:]{
+			if t.Go==nil||!types.Identical(types.Unalias(t.Go),types.Unalias(obj.Type())){continue}
+			q.typedUint64Owner,ownerErr=typedIRAtomicTypedUint64CheckedOwner(q.stock,q.int64Owner)
+			if ownerErr!=nil{return nil,ownerErr}
+			break
+		}
+	}
 	for _, t := range p.Types[1:] {
 		if q.rejectsStockType(t.Go) {
 			return nil, fmt.Errorf("typed sequential atomic adapter does not own this stock named storage")
@@ -280,6 +293,8 @@ func prepareTypedIRAtomicUint64Provider(p *IRProgram, profile *typedIRStockProfi
 						if _, err := q.checkBoolRef(f, i); err != nil {
 							return nil, err
 						}
+					} else if q.typedUint64Owner.methodCandidate(obj) {
+						if _,err:=q.checkTypedUint64Ref(f,i);err!=nil{return nil,err}
 					} else if _, err := q.checkInt64Ref(f, i); err != nil {
 						return nil, err
 					}
@@ -444,6 +459,7 @@ func (q *typedIRAtomicUint64Provider) instruction(e irRustEmitter, i IRInstr) (s
 		if q.boolOwner.methodCandidate(obj) {
 			return q.boolInstruction(e, i)
 		}
+		if q.typedUint64Owner.methodCandidate(obj){return q.typedUint64Instruction(e,i)}
 		return q.int64Instruction(e, i)
 	}
 	p, err := q.checkCall(e.fn, i)
