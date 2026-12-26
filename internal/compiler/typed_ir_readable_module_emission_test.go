@@ -194,6 +194,19 @@ func TestTypedIRReadableModuleProductRejectsFinalInventoryDrift(t *testing.T){
 			t.Fatalf("root no longer loads its intact planned wrapper but was accepted: %q: %v",replacement,err)
 		}
 	}
+	// Macro token groups can contain the full item spelling but
+	// expansion need not declare it. Neither group can own the alias.
+	const discard="macro_rules! discard { ($($tt:tt)*) => {} }\n"
+	for _,macroCall:=range []string{"discard!(pub mod "+alias+";);","discard![pub mod "+alias+";];"}{
+		missing:=strings.Replace(root,declaration,discard+macroCall,1)
+		out["src/main.rs"]=[]byte(missing)
+		if err:=m.finish("src/main.rs",missing,out);err==nil||!strings.Contains(err.Error(),"root declaration count"){
+			t.Fatalf("macro token input substituted for actual planned root: %s: %v",macroCall,err)
+		}
+		present:=strings.Replace(root,declaration,discard+macroCall+"\n"+declaration,1)
+		out["src/main.rs"]=[]byte(present)
+		if err:=m.finish("src/main.rs",present,out);err!=nil{t.Fatalf("actual root plus ignored macro input refused: %s: %v",macroCall,err)}
+	}
 	for _,replacement:=range []string{"pub /* visibility trivia */ mod "+alias+";","// previous line comment\n"+declaration}{
 		trivia:=strings.Replace(root,declaration,replacement,1)
 		out["src/main.rs"]=[]byte(trivia)
@@ -224,7 +237,7 @@ fn main(){
 		"type":{count:1,outOfLine:true},
 	}
 	if err!=nil||!reflect.DeepEqual(got,want){t.Fatalf("actual root declaration roster: %v %v",got,err)}
-	for _,bad:=range []string{"mod \"unknown\";","mod x","fn main(){"}{
+	for _,bad:=range []string{"mod \"unknown\";","mod x","fn main(){","discard!([);","mod x; )","#[cfg_attr(any(], path = \"wrong.rs\")] mod x;"}{
 		if _,err:=readableModuleRootRoster(bad);err==nil{t.Fatalf("unknown generated root boundary accepted: %q",bad)}
 	}
 }

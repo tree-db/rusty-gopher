@@ -78,6 +78,22 @@ func readableModuleRootNonCode(root string,i int)(int,bool,error){
  return readableLocalNonCodeToken(root,i)
 }
 
+// Root declarations are items only outside every Rust token group.
+// Parenthesized and bracketed macro inputs do not declare modules.
+func readableModuleRootGroup(groups []byte,b byte)([]byte,bool,error){
+ switch b{
+ case '{','(','[':
+  return append(groups,b),true,nil
+ case '}',')',']':
+  want:=byte('{')
+  if b==')'{want='('}
+  if b==']'{want='['}
+  if len(groups)==0||groups[len(groups)-1]!=want{return nil,false,fmt.Errorf("unbalanced generated root module delimiters")}
+  return groups[:len(groups)-1],true,nil
+ }
+ return groups,false,nil
+}
+
 // Read a Rust attribute as one lexical boundary. Planned modules do not
 // use outer attributes at all, including cfg_attr that could introduce a
 // path override. Crate-inner attributes do not attach to the next item.
@@ -92,7 +108,7 @@ func readableModuleRootAttribute(root string,i int)(int,bool,bool,error){
   if err!=nil{return 0,false,false,err}
  }
  if j>=len(root)||root[j]!='['{return i,false,false,nil}
- brackets:=1
+ groups:=[]byte{'['}
  for k:=j+1;k<len(root);{
   end,handled,err:=readableModuleRootNonCode(root,k)
   if err!=nil{return 0,false,false,err}
@@ -100,10 +116,9 @@ func readableModuleRootAttribute(root string,i int)(int,bool,bool,error){
    if end<=k{return 0,false,false,fmt.Errorf("invalid root attribute lexical boundary")}
    k=end;continue
   }
-  switch root[k]{
-  case '[':brackets++
-  case ']':brackets--;if brackets==0{return k+1,outer,true,nil}
-  }
+  groups,_,err=readableModuleRootGroup(groups,root[k])
+  if err!=nil{return 0,false,false,err}
+  if len(groups)==0{return k+1,outer,true,nil}
   k++
  }
  return 0,false,false,fmt.Errorf("unterminated generated root module attribute")
@@ -115,10 +130,10 @@ func readableModuleRootAttribute(root string,i int)(int,bool,bool,error){
 // pending attribute; restricted pub(...) cannot be a planned plain pub.
 func readableModuleRootRoster(root string)(map[string]readableModuleRootDeclaration,error){
  names:=make(map[string]readableModuleRootDeclaration)
- depth:=0
+ var groups []byte
  pendingAttribute,plainPub:=false,false
  for i:=0;i<len(root);{
-  if depth==0&&root[i]=='#'{
+  if len(groups)==0&&root[i]=='#'{
    end,outer,handled,err:=readableModuleRootAttribute(root,i)
    if err!=nil{return nil,err}
    if handled{if outer{pendingAttribute=true};plainPub=false;i=end;continue}
@@ -127,22 +142,28 @@ func readableModuleRootRoster(root string)(map[string]readableModuleRootDeclarat
   if err!=nil{return nil,err}
   if handled{
    if end<=i{return nil,fmt.Errorf("invalid root module lexical boundary")}
-   if depth==0&&!strings.HasPrefix(root[i:],"//")&&!strings.HasPrefix(root[i:],"/*"){pendingAttribute=false;plainPub=false}
+   if len(groups)==0&&!strings.HasPrefix(root[i:],"//")&&!strings.HasPrefix(root[i:],"/*"){pendingAttribute=false;plainPub=false}
    i=end;continue
   }
   switch root[i]{
   case ' ','\t','\n','\r':i++;continue
-  case '{':if depth==0{pendingAttribute=false;plainPub=false};depth++;i++;continue
-  case '}':depth--;if depth<0{return nil,fmt.Errorf("unbalanced generated root module braces")};if depth==0{pendingAttribute=false;plainPub=false};i++;continue
+  }
+  priorTop:=len(groups)==0
+  nextGroups,group,err:=readableModuleRootGroup(groups,root[i])
+  if err!=nil{return nil,err}
+  if group{
+   groups=nextGroups
+   if priorTop||len(groups)==0{pendingAttribute=false;plainPub=false}
+   i++;continue
   }
   if !readableLocalIdentifierStart(root[i]){
-   if depth==0{pendingAttribute=false;plainPub=false}
+   if len(groups)==0{pendingAttribute=false;plainPub=false}
    i++;continue
   }
   start:=i
   i++
   for i<len(root)&&readableLocalIdentifierByte(root[i]){i++}
-  if depth!=0{continue}
+  if len(groups)!=0{continue}
   token:=root[start:i]
   if token!="mod"||start>0&&root[start-1]=='\''||start>=2&&root[start-2:start]=="r#"{
    // Outer attributes can precede an ordinary pub item. Its next
@@ -173,7 +194,7 @@ func readableModuleRootRoster(root string)(map[string]readableModuleRootDeclarat
   pendingAttribute=false;plainPub=false
   i=nameEnd
  }
- if depth!=0{return nil,fmt.Errorf("unbalanced generated root module braces")}
+ if len(groups)!=0{return nil,fmt.Errorf("unbalanced generated root module delimiters")}
  return names,nil
 }
 
