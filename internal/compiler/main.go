@@ -1039,12 +1039,22 @@ func Run() (exit int) {
 		if *backend!="typed-ir"||*tests!="omit"||*mode!="none"||*selector==""{
 			fail("typed-ir-initialized-library","explicit library exports require typed-ir, --package, --tests omit and --postprocess none")
 		}
+		libraryDiagnostic,libraryDiagnosticScope:=false,false
 		f.Visit(func(option *flag.Flag){
 			switch option.Name{
 			case "source","out","backend","package","tests","postprocess","initialized-library-export","initialized-library-byte-snapshot-export","initialized-library-byte-input-export","initialized-library-byte-error-export":
+			case "diagnostics":libraryDiagnostic=true
+			case "diagnostic-scope":libraryDiagnosticScope=true
 			default: fail("typed-ir-initialized-library","incompatible explicit option --"+option.Name)
 			}
 		})
+		if libraryDiagnostic||libraryDiagnosticScope{
+			if !libraryDiagnostic||*diagnosticReport==""||libraryDiagnosticScope&&*diagnosticScope!="selected"||
+				len(initializedLibraryExports)==0||len(initializedLibraryByteSnapshots)+len(initializedLibraryByteInputs)+len(initializedLibraryByteErrors)!=0{
+				fail("typed-ir-initialized-library","diagnostics require explicit receiverless scalar initialized-library exports, a fresh JSON report and selected scope")
+			}
+			return runTypedIRInitializedLibraryDiagnostics(*src,*selector,*out,*diagnosticReport,initializedLibraryExports)
+		}
 		return runTypedIRInitializedLibrary(*src,*selector,*out,initializedLibraryExports,initializedLibraryByteSnapshots,initializedLibraryByteInputs,initializedLibraryByteErrors)
 	}
 	manualSpecified,externalManualSpecified := false,false
