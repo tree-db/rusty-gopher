@@ -1,0 +1,93 @@
+{
+  "cases": [
+    {
+      "comparison": "exact-raw-streams-and-status",
+      "id": "ken-cplx5",
+      "mapped": {
+        "path": "src/go/cplx5.rs",
+        "sha256": "deed9c99fc8604e9fa6fadbc66486109f654beeb08371fae9170fa50928e98e8"
+      },
+      "native": {
+        "exit": 0,
+        "stderr": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+        "stdout": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+      },
+      "native_reexecution": false,
+      "neutral": false,
+      "neutral_native_executed": false,
+      "prior_primary": {
+        "code": "typed-ir-unsupported",
+        "column": 0,
+        "detail": "typed complex scalars require the checked ordinary scalar-only ownership profile",
+        "line": 0,
+        "path": ""
+      },
+      "profiles": {
+        "debug": {
+          "binary_sha256": "60e8cbff00dc13d174d1010d3ca8f5c8a65c681aca0d2d99255b387a1e685542",
+          "build": {
+            "exit": 0,
+            "stderr": "d6c6905316b1102e530835ed27b9f9f8fc3c39960e37be0523afda8b4c3a6c60",
+            "stdout": "b3c904737c160c06e6db2e6e8b570d0fa280807df1aed942e0985f2b8d8710c0"
+          },
+          "dep_info_sha256": "e73ef056a1dd8cc7f55d6aa7c59a7e69280c87b44b5ae8e5e33ae2508bffd0f0",
+          "run": {
+            "exit": 0,
+            "stderr": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+            "stdout": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+          },
+          "status": "pass"
+        },
+        "release": {
+          "binary_sha256": "f3db1f90dc4d9511a9207b47ed0969ba6d5cbf7daba5cc06d7f6d3a788688380",
+          "build": {
+            "exit": 0,
+            "stderr": "96f6f3e48e42be37d111cf0ec53ea8c5383fc5313c657e8c9b72161896e15b36",
+            "stdout": "48bf82b9281d8ba6fee26b309f3bf755ac10d841dafc735c22463577a8d119fa"
+          },
+          "dep_info_sha256": "9b0e506f093648c8865dad0d26ea293351874a63c536e8ba8448867fe2c4bb69",
+          "run": {
+            "exit": 0,
+            "stderr": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+            "stdout": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+          },
+          "status": "pass"
+        }
+      },
+      "retained_neutral_oracle": false,
+      "source_sha256": "98549fb9acc3ea1bb52f8a4a0f8ee5ec1c6fb94d035729a80ca6b22a6e3fdde1",
+      "status": "pass",
+      "translation": {
+        "exit": 0,
+        "stderr": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+        "stdout": "015b104d274d16e1da471698a31feb54b7063333a9f7f4715a936a5062550868"
+      }
+    }
+  ],
+  "compiler_sha256": "31489a0f9c7572f59d68b925ad413329f2d5bec4c33d1125df91081ef7c5568a",
+  "go": "go version go1.26.3 linux/amd64",
+  "go_compiler_source_pins": [],
+  "native_reexecution": false,
+  "prior_candidate": {
+    "diagnostic": {
+      "code": "typed-ir-unsupported",
+      "column": 0,
+      "detail": "typed complex scalars require the checked ordinary scalar-only ownership profile",
+      "line": 0,
+      "path": ""
+    },
+    "path": "testdata/typed_ir/complex-storage/retained-1057.json",
+    "sha256": "b3b97148cb67fc542cfae2db478b91acd505bf917b3ae5bd04b91831571d8ae7"
+  },
+  "prior_native": {
+    "artifact": 17868891581,
+    "artifact_sha256": "c1863046594fdb4778ef6c6909bd9c737732284e3720c3f0d4a90dc99fd7bc51",
+    "pr": 1057,
+    "receipt_path": "testdata/typed_ir/complex-storage/retained-1057.json",
+    "receipt_sha256": "b3b97148cb67fc542cfae2db478b91acd505bf917b3ae5bd04b91831571d8ae7",
+    "run": 51837271854
+  },
+  "rust": "rustc 1.93.1 (01f6ddf75 2026-02-11)\nbinary: rustc\ncommit-hash: 01f6ddf7588f42ae2d7eb0a2f21d44e8e96674cf\ncommit-date: 2026-02-11\nhost: x86_64-unknown-linux-gnu\nrelease: 1.93.1\nLLVM version: 21.1.8\n",
+  "schema": "rusty-gopher-ordinary-measured-feature-retry/v1",
+  "selection_sha256": "4e42be513bb5c70a6e06c538d94a2ca8c53fd35c6396efa9858fb8f0d8953649"
+}
