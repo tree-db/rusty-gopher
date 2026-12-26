@@ -468,17 +468,29 @@ func(s *preparedTypedIRStock) appendAssets(p *IRProgram,q *typedIRInterfacePlann
             return fmt.Errorf("different prepared bytes/bytealg source owner")
         }
         used,err:=s.bytesProvider.subsliceSearchUsed();if err!=nil{return err}
-        if used{
-            // Only the final checked ordinary subslice call census may
-            // materialize this separate module. Reauthenticate the
-            // exact selected source before emitting that asset.
-            prepared:=s.bytesProvider.searchSource
-            if !typedIRMathPureOrdinaryCommand(p,s.profile)||prepared==nil||prepared.stock!=s.profile||prepared.bytes!=previous{
-                return fmt.Errorf("different prepared ordinary byte subslice source receipt")
+        // Every prepared search direction retains complete final
+        // source custody, including byte-only calls. The actual
+        // subslice census controls only the need for the asset.
+        forward,reverse:=s.bytesProvider.searchSource,s.bytesProvider.reverseSource
+        if used&&forward==nil&&reverse==nil{return fmt.Errorf("missing prepared ordinary byte subslice source receipt")}
+        if forward!=nil||reverse!=nil{
+            if !typedIRMathPureOrdinaryCommand(p,s.profile){
+                return fmt.Errorf("different prepared ordinary byte search source receipt")
             }
-            now,err:=authenticateTypedIRBytesSearchSource(s.profile,current)
-            if err!=nil{return err}
-            if now.stock!=s.profile||now.bytes!=current{return fmt.Errorf("different final ordinary byte subslice source receipt")}
+            if forward!=nil{
+                if forward.stock!=s.profile||forward.bytes!=previous{return fmt.Errorf("different prepared forward byte subslice source receipt")}
+                now,err:=authenticateTypedIRBytesSearchSource(s.profile,current)
+                if err!=nil{return err}
+                if now.stock!=s.profile||now.bytes!=current{return fmt.Errorf("different final forward byte subslice source receipt")}
+            }
+            if reverse!=nil{
+                if reverse.stock!=s.profile||reverse.bytes!=previous{return fmt.Errorf("different prepared reverse byte subslice source receipt")}
+                now,err:=authenticateTypedIRBytesReverseSearchSource(s.profile,current)
+                if err!=nil{return err}
+                if now.stock!=s.profile||now.bytes!=current{return fmt.Errorf("different final reverse byte subslice source receipt")}
+            }
+        }
+        if used{
             if err=add("go_byte_search",[]byte(ordinaryByteSearchRuntime));err!=nil{return err}
         }
     }

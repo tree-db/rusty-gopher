@@ -481,3 +481,76 @@ func typedIRReadableNamingCurrentCLIParity(t *testing.T,fixture typedIRReadableN
  if entries,err:=os.ReadDir(empty);err!=nil||len(entries)!=0{t.Fatal("runtime cwd changed after qualification")}
  if entries,err:=os.ReadDir(runtimePath);err!=nil||len(entries)!=0{t.Fatal("runtime executable path changed after qualification")}
 }
+
+
+// Independent checked straight-block command. The old module-only and
+// combined naming fixtures remain unchanged; this one exercises direct
+// scalar emission at integer boundaries plus the ordinary fallback.
+func TestTypedIRReadableStraightCurrentCLIParity(t *testing.T){
+ const module="example.test/straight_live"
+ source:=map[string]string{
+  "go.mod":"module "+module+"\n\ngo 1.26.0\n",
+  "main.go":`package main
+import "example.test/straight_live/ops"
+func main(){
+ println(ops.Affine(9223372036854775807,2),ops.Less(0,18446744073709551615),ops.Invert(0),ops.Choose(-3),ops.Quotient(9,2))
+}
+`,
+  "ops/straight.go":`package ops
+func Affine(a,b int64)int64{
+ sum:=a+b
+ return sum*b
+}
+func Less(a,b uint64)bool{return a<b}
+func Invert(a int64)int64{return ^a}
+`,
+  "ops/fallback.go":`package ops
+func Choose(n int64)int64{if n>0{return n};return -n}
+func Quotient(a,b int64)int64{return a/b}
+`,
+ }
+ aliases:=map[string]string{module:"straight_live",module+"/ops":"ops"}
+ packages:=map[string]string{"main.go":module,"ops/straight.go":module+"/ops","ops/fallback.go":module+"/ops"}
+ typedIRReadableNamingCurrentCLIParity(t,typedIRReadableNamingParityFixture{
+  layout:"readable",source:source,aliases:aliases,packages:packages,expectedStderr:"2 true -1 3 4\n",
+  verifySources:func(t *testing.T,readFile func(string,string)[]byte,plain,readable string){
+   t.Helper()
+   function:=func(raw []byte,name string)string{
+    t.Helper()
+    marker:=regexp.MustCompile("(?m)^pub fn s_[0-9]+_g_"+regexp.QuoteMeta(name)+"\\(")
+    matches:=marker.FindAllIndex(raw,-1)
+    if len(matches)!=1{t.Fatalf("different actual generated function %s",name)}
+    body:=string(raw[matches[0][0]:])
+    if next:=strings.Index(body,"\npub fn ");next>=0{body=body[:next]}
+    return body
+   }
+   old:=readFile(plain,"src/go/ops/straight.rs")
+   now:=readFile(readable,"src/go/ops/straight.rs")
+   for _,name:=range []string{"Affine","Less","Invert"}{
+    before,after:=function(old,name),function(now,name)
+    if !strings.Contains(before,"match pc {")||strings.Contains(after,"match pc {")||
+     strings.Contains(after,"invalid Go IR program counter")||readableLocalRawControl(after){
+     t.Fatalf("different actual default/direct scalar body %s: %s",name,after)
+    }
+   }
+   affine:=function(now,"Affine")
+   if !strings.Contains(affine,"wrapping_add(")||!strings.Contains(affine,"wrapping_mul(")||
+    !strings.Contains(affine,"let mut sum: i64"){
+    t.Fatal("actual direct integer overflow operations or local name changed")
+   }
+   oldFallback:=readFile(plain,"src/go/ops/fallback.rs")
+   nowFallback:=readFile(readable,"src/go/ops/fallback.rs")
+   for _,name:=range []string{"Choose","Quotient"}{
+    if !strings.Contains(function(oldFallback,name),"match pc {")||!strings.Contains(function(nowFallback,name),"match pc {"){
+     t.Fatal("ordinary actual fallback dispatcher removed",name)
+    }
+   }
+   main:=readFile(readable,"src/go/main.rs")
+   for _,name:=range []string{"Affine","Less","Invert","Choose","Quotient"}{
+    if !regexp.MustCompile("crate::ops::s_[0-9]+_g_"+regexp.QuoteMeta(name)+"\\b").Match(main){
+     t.Fatal("actual combined package call marker missing",name)
+    }
+   }
+  },
+ })
+}

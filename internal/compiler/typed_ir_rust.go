@@ -706,6 +706,12 @@ func(e irRustEmitter) functionWithCapsuleEmissions(fn *IRFunction,capture *typed
 		fmt.Fprintf(&b,"let mut %s: %s = %s;\n",e.value(v.ID),rt,z)
 	}
 	if fn.Entry==0||int(fn.Entry)>=len(fn.Blocks){return "",fmt.Errorf("invalid IR entry")}
+	// The checked straight-block admission changes presentation only.
+	// It shares the actual ordinary body and return renderer below, and
+	// remains exclusive to the combined readable layout.
+	straight:=e.readableLocals&&e.p.readableModulePlan!=nil&&!e.memoryUsesPlaces()&&e.sharedPointers==nil&&e.recoverPlan==nil&&
+		e.negativeShift==nil&&!e.functionHasDefer()&&capture==nil&&external==nil&&capsule==nil&&e.archiveLibrary==nil&&
+		e.archiveRunnable==nil&&e.privateAppend==nil&&e.privateAppendPhases==nil&&e.ordinaryResource==nil&&typedIRReadableStraightBlock(e.p,fn)
 	if e.functionHasDefer(){
 		if !e.functionNamedResults(){b.WriteString("return ")}
 		if e.recoverPlan!=nil{
@@ -716,9 +722,9 @@ func(e irRustEmitter) functionWithCapsuleEmissions(fn *IRFunction,capture *typed
 			b.WriteString("crate::typed_ir_goexit::with_defers(|go_deferred| {\n")
 		}
 	}
-	fmt.Fprintf(&b,"let mut pc: u32 = %d;\nloop {\nmatch pc {\n",fn.Entry)
+	if !straight{fmt.Fprintf(&b,"let mut pc: u32 = %d;\nloop {\nmatch pc {\n",fn.Entry)}
 	for _,block:=range fn.Blocks[1:]{
-		fmt.Fprintf(&b,"%d => {\n",block.ID)
+		if !straight{fmt.Fprintf(&b,"%d => {\n",block.ID)}
 		if capture!=nil{
 			if block.ID!=fn.Entry||len(capture.boundaries)!=0{return "",fmt.Errorf("different actual initializer emitted entry block")}
 			capture.boundaries=append(capture.boundaries,capture.functionStart+b.Len())
@@ -758,9 +764,9 @@ func(e irRustEmitter) functionWithCapsuleEmissions(fn *IRFunction,capture *typed
 		if capsule!=nil&&capsule.program.carrierPhysical!=nil{
 			if err:=capsule.program.carrierPhysical.record(capsule,e,block.ID,len(block.Instrs),block.Term.Span,true,termStart,x);err!=nil{return "",err}
 		}
-		b.WriteString("}\n")
+		if !straight{b.WriteString("}\n")}
 	}
-	b.WriteString("_ => unreachable!(\"invalid Go IR program counter\"),\n}\n}\n")
+	if !straight{b.WriteString("_ => unreachable!(\"invalid Go IR program counter\"),\n}\n}\n")}
 	if e.functionHasDefer(){
 		b.WriteString("});\n")
 		if e.functionNamedResults(){b.WriteString("return "+e.namedResultExpression()+";\n")}
