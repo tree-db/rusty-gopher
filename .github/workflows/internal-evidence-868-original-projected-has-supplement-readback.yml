@@ -1,0 +1,89 @@
+name: Internal evidence 868 exact original projected Has supplement independent readback
+on:
+  push:
+    branches:
+      - generic/evidence-868-draft-retention
+    paths:
+      - '.github/workflows/internal-evidence-868-original-projected-has-supplement-readback.yml'
+permissions:
+  contents: read
+concurrency:
+  group: internal-evidence-868-private-draft
+  cancel-in-progress: false
+jobs:
+  independent-readback:
+    if: ${{ github.repository == 'tree-db/rusty-gopher' && github.event_name == 'push' && github.ref_name == 'generic/evidence-868-draft-retention' }}
+    name: Exact existing original projected Has supplement independent authenticated GET only
+    runs-on: ubuntu-24.04
+    timeout-minutes: 90
+    permissions:
+      # GitHub draft access requires repository writer privileges.
+      # This invocation only performs authenticated GET; no uploads or publication.
+      contents: write
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          persist-credentials: false
+          fetch-depth: 2
+      - name: Authenticate exact existing supplement source and receipt
+        shell: bash
+        env:
+          EVIDENCE_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          test "$(git rev-parse HEAD^)" = 'c4f300ae211cfc7086c12e5d35f715aea4e36523'
+          test "$(git rev-parse HEAD^1^{tree})" = 'abaa3ba24ed47b118cc48159b25aeb06146d8757'
+          test "$(git diff --name-only HEAD^ HEAD)" = '.github/workflows/internal-evidence-868-original-projected-has-supplement-readback.yml'
+          printf '%s  %s\n' '795f7cfd1b20bb4b231507e87e0b32e7516fb0327d47eef883fb74ee768c0826' scripts/verify/retain-internal-evidence-868.py 'b905a01afc6deeb9df03d8bdcba85985e05a2ce2532947616ddb9e2c7a64fc86' scripts/verify/retain-internal-evidence-868-original-projected-has-supplement.py 'ddc3762f618b6643d434c441297c3d1ee7daa972c70bbbef8f84112c00c51f7c' scripts/verify/retention-intents/original-projected-has-supplement-868.json | sha256sum --strict --check
+          test -z "$(git status --porcelain=v1 --untracked-files=all)"
+          python3 -B - <<'PY'
+          import hashlib, importlib.util, os, pathlib, re, sys
+          spec=importlib.util.spec_from_file_location("projected_has_supplement",pathlib.Path("scripts/verify/retain-internal-evidence-868-original-projected-has-supplement.py"))
+          m=importlib.util.module_from_spec(spec);spec.loader.exec_module(m)
+          # The only selected entry point is verify, not archive. Keep all
+          # anonymous-denial/authenticated byte/member checks unchanged.
+          m.need(os.environ.get("GITHUB_REPOSITORY")==m.base.REPO and os.environ.get("GITHUB_REF_NAME")==m.base.BRANCH and os.environ.get("GITHUB_EVENT_NAME")=="push" and len(m.base.TOKEN)>10,"different exact isolated repository/branch")
+          work=pathlib.Path(os.environ["RUNNER_TEMP"])/"internal-evidence-868-original-projected-has-readback-only"
+          m.need(work.is_absolute() and work.parent.resolve(strict=True)==work.parent and not work.exists(),"different fresh work directory")
+          work.mkdir(mode=0o700)
+          intent=m.read_intent(pathlib.Path("scripts/verify/retention-intents/original-projected-has-supplement-868.json"))
+          pin={"id":944215672,"name":m.RECEIPT_NAME,"bytes":6016,"sha256":"17110c597ae87fc17a7a9d292f005c01f676d5f45d5aa055d8730cf85f3a08e3"}
+          try:
+              m.verify(intent,work,pin)
+          except m.base.Stop as exc:
+              # Only known source-authored static diagnostics and numeric
+              # HTTP statuses may be printed. Never a member name, value,
+              # path, signed URL, credential, raw body or unknown diagnostic.
+              reason=str(exc)
+              static={
+                  "different supplementary receipt",
+                  "different supplement receipt scope",
+                  "different blocked supplement scope",
+                  "different exact supplement asset roster",
+                  "different exact existing draft asset identity",
+                  "different authenticated draft asset identity",
+                  "unexpected exact existing draft asset roster",
+                  "different harmless supplement status",
+                  "different supplement member manifest",
+                  "different scan roster",
+                  "different original pin",
+                  "different independent exact member scan",
+                  "different exact authorized existing draft identity",
+                  "not exact authorized unpublished evidence draft",
+                  "a real Git tag exists or could not be ruled out",
+                  "different draft asset browser scope",
+                  "downloaded exact pinned byte/SHA mismatch",
+                  "authenticated draft read-back mismatch",
+                  "different authenticated draft asset metadata",
+              }
+              numeric=re.fullmatch(r"(?:restricted draft check did not independently deny direct access \([0-9]{3}\)|unexpected exact archive/asset download status [0-9]{3}|unexpected repository API status [0-9]{3})",reason)
+              if reason in static or numeric:
+                  print("STOP exact supplemental GET-only",m.PHASE,reason,file=sys.stderr)
+              else:
+                  print("STOP exact supplemental GET-only",m.PHASE,"unclassified refusal digest",hashlib.sha256(reason.encode()).hexdigest(),file=sys.stderr)
+              sys.exit(1)
+          except Exception as exc:
+              print("STOP exact supplemental GET-only",m.PHASE,type(exc).__module__+"."+type(exc).__name__,file=sys.stderr);sys.exit(1)
+          PY
+          test -z "$(git status --porcelain=v1 --untracked-files=all)"
