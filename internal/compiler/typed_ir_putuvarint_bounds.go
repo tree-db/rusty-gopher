@@ -133,6 +133,22 @@ func typedIRPutUvarintConst(p *IRProgram,f *IRFunction,point typedIRPutUvarintPo
         i.Constant!=nil&&i.Constant.Kind()==constant.Int&&source!=nil&&i.Span==p.Span(f.File,source)
 }
 
+// An index may be a checked typed integer constant, not just int.
+// Require exact normalized source/IR Go type identity and the same
+// actual integer memory shape used by memoryIndex's checked i64
+// conversion. The caller still proves a nonnegative exact Int64 value.
+func typedIRPutUvarintIntegerBound(p *IRProgram,id IRTypeID,source types.Type)bool{
+    if p==nil||id==0||int(id)>=len(p.Types)||source==nil{return false}
+    lowered:=p.Types[id].Go
+    if lowered==nil||!types.Identical(types.Default(source),types.Default(lowered)){return false}
+    checked,ok:=types.Default(source).Underlying().(*types.Basic)
+    if !ok||checked.Info()&types.IsInteger==0{return false}
+    shape,ok:=(irRustEmitter{p:p}).memoryShape(id)
+    return ok&&shape.Kind==IRTypeBasic&&shape.Basic>types.Invalid&&int(shape.Basic)<len(types.Typ)&&
+        types.Typ[shape.Basic]!=nil&&types.Typ[shape.Basic].Info()&types.IsInteger!=0&&
+        types.Identical(types.Default(types.Typ[shape.Basic]),checked)
+}
+
 func(q *typedIRVarintProvider) putSufficientView(f *IRFunction,block IRBlockID,instruction int,call IRInstr,fn *types.Func)bool{
     if q==nil||q.program==nil||f==nil||fn==nil||f.Decl==nil||f.Body==nil||f.Body!=f.Decl.Body||len(f.Blocks)<2||
         f.Receiver!=0||f.Closure!=0||f.InitOwner||f.ManualAdapter!=0||len(call.Inputs)!=2{
@@ -182,11 +198,9 @@ func(q *typedIRVarintProvider) putSufficientView(f *IRFunction,block IRBlockID,i
         point,ok:=frame.producer(value)
         info:=owner.Info.Types[expr]
         if !ok||point.block!=at.block||point.index<=previous||point.index>=vp.index||
-            info.Value==nil||info.Value.Kind()!=constant.Int||info.Type==nil||
-            !types.Identical(types.Default(info.Type),types.Typ[types.Int])||
+            info.Value==nil||info.Value.Kind()!=constant.Int||
             !typedIRPutUvarintConst(p,f,point,value,expr)||
-            p.Types[point.op.Type].Go==nil||
-            !types.Identical(types.Default(p.Types[point.op.Type].Go),types.Typ[types.Int]){
+            !typedIRPutUvarintIntegerBound(p,point.op.Type,info.Type){
             return 0,0,false
         }
         n,ok:=constant.Int64Val(point.op.Constant)

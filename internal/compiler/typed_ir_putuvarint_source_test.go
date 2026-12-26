@@ -115,6 +115,25 @@ func main(){buf:=make([]byte,14);println(base(buf,1),low(buf,2),high(buf,3),scal
         strings.Count(generated,"__rg_put_buf.set(__rg_put_i,")!=10{
         t.Fatal("actual five independently parenthesized direct source operations differ")
     }
+    // Go slice bounds may be representable checked typed integer
+    // constants, including distinct signed/unsigned and nominal types.
+    // The actual ordinary emitter must accept these same exact bounds.
+    const typedBounds=`package main
+import "encoding/binary"
+type offset uint16
+const low offset=1
+func unsigned(dst []byte,v uint64)int{return binary.PutUvarint(dst[uint8(1):uint8(11)],v)}
+func mixed(dst []byte,v uint64)int{return binary.PutUvarint(dst[(low):int32(11)],v)}
+func main(){buf:=make([]byte,14);println(unsigned(buf,1),mixed(buf,2))}
+`
+    out,code,stdout,stderr=run(t,"typed-bounds",typedBounds)
+    if code!=0||len(stderr)!=0{t.Fatalf("ordinary typed integer PutUvarint bounds refused: %d %s %s",code,stdout,stderr)}
+    generated=rust(out)
+    if strings.Count(generated,"let mut __rg_put_x =")!=2||
+        strings.Count(generated,"__rg_put_buf.set(__rg_put_i,")!=4||
+        strings.Count(generated,"i64::try_from(")<4{
+        t.Fatal("actual two typed-bound indexed source operations differ")
+    }
     // Existing read path remains independently selected and doesn't
     // acquire the mutating rendering merely through its package import.
     const read=`package main
@@ -130,6 +149,16 @@ func main(){v,n:=binary.Uvarint([]byte{0xb1,0x01});println(v,n)}
 
     const need="canonical binary PutUvarint requires a proved sufficient explicit constant-bounds byte slice view"
     cases:=[]struct{name,body,detail string}{
+        {"short-typed-dynamic",`package main
+import "encoding/binary"
+func write(dst []byte,v uint64)int{return binary.PutUvarint(dst[uint8(1):uint8(10)],v)}
+func main(){println(write(make([]byte,12),1))}
+`,need},
+        {"dynamic-typed-upper",`package main
+import "encoding/binary"
+func write(dst []byte,n uint16,v uint64)int{return binary.PutUvarint(dst[uint8(1):n],v)}
+func main(){println(write(make([]byte,12),11,1))}
+`,need},
         {"short-dynamic",`package main
 import "encoding/binary"
 func write(dst []byte,v uint64)int{return binary.PutUvarint(dst[1:10],v)}
