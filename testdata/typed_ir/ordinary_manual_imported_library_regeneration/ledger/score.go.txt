@@ -1,0 +1,5 @@
+package ledger
+
+func Score(value int64) int64 {
+    return Normalize(value) + 5
+}

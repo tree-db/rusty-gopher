@@ -1,0 +1,3 @@
+module example.test/manualregeneration
+
+go 1.23
