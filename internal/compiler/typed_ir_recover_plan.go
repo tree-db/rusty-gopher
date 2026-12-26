@@ -403,6 +403,7 @@ func prepareTypedIRRecover(p *IRProgram,q *typedIRInterfacePlanner)*typedIRRecov
        for _,target:=range append(append([]*IRFunction(nil),a.calls...),a.literals...){if may[target]{return nil}}
     }
  }
+ if !typedIRRecoverNilSignalSafe(p,q,s,frames){return nil}
  return s
 }
 

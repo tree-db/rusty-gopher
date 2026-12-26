@@ -154,10 +154,12 @@ jobs:
             '.github/workflows/typed-ir-bare-parenthesized-recover.yml' \
             '.github/workflows/typed-ir-bounded-void-recover.yml' \
             '.github/workflows/typed-ir-recover-fatal-history.yml' \
+            '.github/workflows/typed-ir-recover-nil-signal.yml' \
             '.github/workflows/typed-ir-retained-defernil-bounded-recover.yml' \
             'internal/compiler/runtime/typed_ir_recover.rs' \
             'internal/compiler/runtime/typed_ir_recover_test.rs' \
             'internal/compiler/typed_ir_diagnostic_emission.go' \
+            'internal/compiler/typed_ir_recover_nil_signal_proof.go' \
             'internal/compiler/typed_ir_recover_plan.go' \
             'internal/compiler/typed_ir_recover_runtime_test.go' \
             'internal/compiler/typed_ir_recover_test.go' \
@@ -169,10 +171,11 @@ jobs:
             'testdata/typed_ir/bounded-void-recover/manifest.json' \
             'testdata/typed_ir/bounded-void-recover/retained-1119-actual.json' \
             'testdata/typed_ir/recover-fatal-history/manifest.json' \
+            'testdata/typed_ir/recover-nil-signal/escaping.go' \
             'testdata/typed_ir/retained-defernil-bounded-recover/manifest.json' \
             'testdata/typed_ir/retained-defernil-bounded-recover/retained-1122-actual.json')"
           test "$(git rev-parse HEAD:scripts/verify/replay-measured-ordinary.py)" = 97e6eca546c549f134cb9e017b3690cab7f60b57
-          test "$(git rev-parse HEAD:internal/compiler)" = c09d0d2f0f1e122ea67cfed4a36939816d18ce69
+          test "$(git rev-parse HEAD:internal/compiler)" = 51e7a5fe2a74271de0fdc55cadd510206fe8fe78
           test "$(git rev-parse HEAD:testdata/typed_ir/complex-storage/retained-1057.json)" = ed1d471d0738cdcd70a06ebf9b8732c8d8472206
           test "$(git rev-parse HEAD:scripts/verify/test-measured-ordinary-defernil-required-pass.py)" = 740f4dd0d3cf053df64d6bbfa0e07a6174f5fbac
           test "$(git rev-parse HEAD:testdata/typed_ir/bare-parenthesized-recover/manifest.json)" = 763af8ae1d8e11812cd9be8da7d7f280ecea481d

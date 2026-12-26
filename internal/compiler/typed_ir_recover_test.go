@@ -1,6 +1,8 @@
 package compiler
 
 import(
+ "crypto/sha256"
+ "fmt"
  "runtime"
  "strings"
  "testing"
@@ -158,6 +160,21 @@ func main(){defer func(){recover();panic("same")}();panic("same")}
   {"reentered-replacement-registration",`package main
 func main(){for n:=0;n<2;n++{defer func(){recover();panic("second")}()};panic("first")}
 `,false,false},
+  {"nil-defer-recovery-too-early",`package main
+func main(){var f func();defer f();defer func(){println(recover()==nil)}()}
+`,false,false},
+  {"nil-defer-recovered-replacement-escapes",`package main
+func invoke(){var f func();defer f()}
+func main(){defer func(){recover();panic("replacement")}();invoke()}
+`,false,false},
+  {"nil-defer-earlier-recovery",`package main
+func main(){defer func(){println(recover()!=nil)}();var f func();defer f()}
+`,true,false},
+  {"nil-defer-replacement-recovered-outer",`package main
+func invoke(){var f func();defer f()}
+func replace(){defer func(){recover();panic("later replacement")}();invoke()}
+func main(){defer func(){println(recover()!=nil)}();replace()}
+`,true,false},
   {"ordinary-no-recover",`package main
 func note(){println(1)}
 func main(){defer note()}
@@ -224,4 +241,61 @@ func main(){defer note()}
    }
   })
  }
+}
+
+// Check the exact retained original's source/IR admission without
+// invoking the emitter, building a crate, or running a native oracle.
+// Original Go 1.26.3 source commit 2dc996f71b0ebafb77e64433e58333e049488a3c,
+// test/defernil.go, Git blob 5be3abd2f508e64d2af4d159e73cb9982a4167c2.
+func TestTypedIRRetainedDefernilPlannerSourceOnly(t *testing.T){
+ const source=`// run
+
+// Copyright 2019 The Go Authors. All rights reserved.
+// Use of this source code is governed by a BSD-style
+// license that can be found in the LICENSE file.
+
+// Check that deferring a nil function causes a proper
+// panic when the deferred function is invoked (not
+// when the function is deferred).
+// See Issue #8047 and #34926.
+
+package main
+
+var x = 0
+
+func main() {
+	defer func() {
+		err := recover()
+		if err == nil {
+			panic("did not panic")
+		}
+		if x != 1 {
+			panic("FAIL")
+		}
+	}()
+	f()
+}
+
+func f() {
+	var nilf func()
+	defer nilf()
+	x = 1
+}
+`
+ if fmt.Sprintf("%x",sha256.Sum256([]byte(source)))!="c71c2f98e6c7882c599d102b2dbd201aa29e413256f5ac38fcdf0abb8d2b3519"{t.Fatal("different retained defernil original source")}
+ p:=diagnosticCheckedCommand(t,source)
+ p.StockProfile=&typedIRStockProfile{GoRoot:runtime.GOROOT(),GoVersion:"go1.26.3",GoOS:"linux",GoArch:"amd64",GoAMD64:"v1"}
+ b,err:=prepareTypedIRReachableFunctions(p);if err!=nil{t.Fatal(err)}
+ if err=lowerTypedIRInstances(p,b);err!=nil{t.Fatal(err)}
+ inventory,err:=collectTypedIRInterfaceInventory(p,b);if err!=nil{t.Fatal(err)}
+ roots,err:=inventory.localRoots();if err!=nil||len(roots)!=0{t.Fatalf("unexpected local dynamic roots: %v",err)}
+ q,err:=inventory.finish();if err!=nil{t.Fatal(err)}
+ if _,err=prepareTypedIRStock(q,b);err!=nil{t.Fatal(err)}
+ roots,err=q.dynamicMethodRoots();if err!=nil||len(roots)!=0{t.Fatalf("unexpected dynamic method roots: %v",err)}
+ if err=b.Graph.AddRoots(roots);err!=nil{t.Fatal(err)}
+ if err=b.AddConcreteBodies();err!=nil{t.Fatal(err)}
+ if err=q.bindDynamicMethods(b);err!=nil{t.Fatal(err)}
+ if err=verifyTypedIR(p);err!=nil{t.Fatal(err)}
+ if prepareTypedIRRecover(p,q)==nil{t.Fatal("retained defernil original no longer passes checked bounded recovery proof")}
+ if _,emitted:=p.Compiler.files["src/main.rs"];emitted{t.Fatal("source-only retained proof unexpectedly emitted a command")}
 }

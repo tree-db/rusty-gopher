@@ -1,0 +1,160 @@
+name: Ordinary typed-IR nil deferred dispatch signal refusal
+on:
+  pull_request:
+    paths:
+      - '.github/workflows/typed-ir-recover-nil-signal.yml'
+      - 'internal/compiler/**'
+      - 'testdata/typed_ir/recover-nil-signal/**'
+permissions:
+  contents: read
+concurrency:
+  group: typed-ir-recover-nil-signal-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+jobs:
+  nil-signal-witness:
+    name: Optional / fresh nil deferred dispatch fatal signal refusal
+    if: ${{ github.event.pull_request.head.repo.full_name == github.repository && github.head_ref == 'integration/typed-ir-thirtyseventh-bounded-recover-proof' }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    env:
+      GOTOOLCHAIN: local
+      GOENV: 'off'
+      GOWORK: 'off'
+      GOFLAGS: ''
+      GOOS: linux
+      GOARCH: amd64
+      GOAMD64: v1
+      CGO_ENABLED: '0'
+      GOEXPERIMENT: ''
+      GODEBUG: ''
+      GOFIPS140: 'off'
+      GOCACHEPROG: ''
+      GOMAXPROCS: '2'
+      GOTELEMETRY: 'off'
+      GOPROXY: 'off'
+      GOSUMDB: 'off'
+      RUSTUP_TOOLCHAIN: '1.93.1'
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          persist-credentials: false
+          fetch-depth: 2
+      - uses: ./.github/actions/toolchain
+      - name: Verify current bounded planner and one new native signal witness only
+        shell: bash
+        env:
+          EVENT_HEAD: ${{ github.event.pull_request.head.sha }}
+          EXPECTED_BASE: b0b88a46711c902e2db39f8b80b18452bf1afedd
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          test "$(git rev-parse HEAD^1)" = "$EXPECTED_BASE"
+          test "$(git rev-parse HEAD^1^{tree})" = 7c1aca75628aebb630d26574e887b8232fe0ae70
+          test "$(git rev-parse HEAD^2)" = "$EVENT_HEAD"
+          test "$(git rev-parse HEAD^{tree})" = "$(git rev-parse "$EVENT_HEAD^{tree}")"
+          test -z "$(git status --porcelain --untracked-files=all)"
+          test "$(git diff --name-only HEAD^1 HEAD)" = "$(printf '%s\n' \
+            '.github/workflows/typed-ir-bare-parenthesized-recover.yml' \
+            '.github/workflows/typed-ir-bounded-void-recover.yml' \
+            '.github/workflows/typed-ir-recover-fatal-history.yml' \
+            '.github/workflows/typed-ir-recover-nil-signal.yml' \
+            '.github/workflows/typed-ir-retained-defernil-bounded-recover.yml' \
+            'internal/compiler/runtime/typed_ir_recover.rs' \
+            'internal/compiler/runtime/typed_ir_recover_test.rs' \
+            'internal/compiler/typed_ir_diagnostic_emission.go' \
+            'internal/compiler/typed_ir_recover_nil_signal_proof.go' \
+            'internal/compiler/typed_ir_recover_plan.go' \
+            'internal/compiler/typed_ir_recover_runtime_test.go' \
+            'internal/compiler/typed_ir_recover_test.go' \
+            'internal/compiler/typed_ir_rust.go' \
+            'internal/compiler/typed_ir_rust_normal_defer.go' \
+            'scripts/verify/test-measured-ordinary-defernil-required-pass.py' \
+            'scripts/verify/verify-typed-ir-recover-fatal-history.py' \
+            'testdata/typed_ir/bare-parenthesized-recover/manifest.json' \
+            'testdata/typed_ir/bounded-void-recover/manifest.json' \
+            'testdata/typed_ir/bounded-void-recover/retained-1119-actual.json' \
+            'testdata/typed_ir/recover-fatal-history/manifest.json' \
+            'testdata/typed_ir/recover-nil-signal/escaping.go' \
+            'testdata/typed_ir/retained-defernil-bounded-recover/manifest.json' \
+            'testdata/typed_ir/retained-defernil-bounded-recover/retained-1122-actual.json')"
+          test "$(git rev-parse HEAD:internal/compiler)" = 51e7a5fe2a74271de0fdc55cadd510206fe8fe78
+          test "$(git rev-parse HEAD:internal/compiler/typed_ir_recover_nil_signal_proof.go)" = 28488c360ab2311ec1f13f4cbec319e570c2ae3e
+          test "$(git rev-parse HEAD:internal/compiler/typed_ir_recover_plan.go)" = bc6f1d89967ad834dbe375195a9a9b3abdd3ebbd
+          test "$(git rev-parse HEAD:internal/compiler/typed_ir_recover_test.go)" = 5f6a2542984aaeaeaacd01e1162b3ba2b503b95d
+          test "$(git rev-parse HEAD:testdata/typed_ir/recover-nil-signal/escaping.go)" = 1363a9f44f35d38662b4d71ece51d7f9f571d97b
+          tmp="$(realpath "$RUNNER_TEMP")"
+          go test -p=2 -mod=readonly ./internal/compiler -run '^TestTypedIRBoundedVoidRecovery/(sampled-nil-and-nonnil|nil-defer-recovery-too-early|nil-defer-recovered-replacement-escapes|nil-defer-earlier-recovery|nil-defer-replacement-recovered-outer)$' -count=1
+          go test -p=2 -mod=readonly ./internal/compiler -run '^TestTypedIRRetainedDefernilPlannerSourceOnly$' -count=1
+          go build -p=2 -mod=readonly -trimpath -buildvcs=false -o "$tmp/nil-signal-compiler" .
+          printf 'run=%s\nattempt=%s\ncheckout=%s\ntree=%s\nactual_base=%s\nhead=%s\n' "$GITHUB_RUN_ID" "$GITHUB_RUN_ATTEMPT" "$GITHUB_SHA" "$(git rev-parse HEAD^{tree})" "$EXPECTED_BASE" "$EVENT_HEAD" > "$tmp/nil-signal-provenance.txt"
+          python3 -IB - "$tmp/nil-signal-proof" "$tmp/nil-signal-compiler" "$(command -v go)" <<'PY'
+          import hashlib,json,os,re,subprocess,sys
+          from pathlib import Path
+          root=Path(sys.argv[1]).resolve();root.mkdir()
+          compiler,go=(Path(v).resolve(strict=True) for v in sys.argv[2:])
+          src=root/"source";src.mkdir()
+          source=Path("testdata/typed_ir/recover-nil-signal/escaping.go").read_bytes()
+          def pin(raw):return {"bytes":len(raw),"sha256":hashlib.sha256(raw).hexdigest()}
+          assert pin(source)=={"bytes":119,"sha256":"0ace5c11b3726ce78986d9e3e428310b6ef008092f2156dc4c5b031d1d5fd1ea"}
+          module=b"module example.invalid/nil-deferred-signal\n\ngo 1.26.3\n"
+          (src/"main.go").write_bytes(source);(src/"go.mod").write_bytes(module)
+          env=os.environ.copy()
+          def run(label,cmd,expected,cwd=root,e=env):
+              q=subprocess.run(cmd,cwd=cwd,env=e,capture_output=True,timeout=120)
+              for kind,raw in (("stdout",q.stdout),("stderr",q.stderr),("status",f"{q.returncode}\n".encode())):
+                  (root/(label+"."+kind)).write_bytes(raw)
+              assert q.returncode==expected,(label,q.returncode,expected)
+              return q
+          def record(q):return {"exit":q.returncode,"stdout":pin(q.stdout),"stderr":pin(q.stderr)}
+          version=run("go-version",[go,"version"],0).stdout
+          assert version==b"go version go1.26.3 linux/amd64\n"
+          goroot=Path(run("goroot",[go,"env","GOROOT"],0).stdout.decode().strip()).resolve(strict=True)
+          sdk_pins={
+              "src/runtime/panic.go":(49636,"4951c11983710ee957881d230290aa8cb130a873d83c55c86a0e4c7ecd35d190","d467e9305d12e6c71dd32055f34601e0d0419432"),
+              "src/runtime/signal_unix.go":(46872,"bea6344606adbcc50bfbdb6989bd3f1743ff8a7a8cd4fd66a35b9ae065f9dc53","f352cb3c0244710edda64ebf7f7f2717f6fa65b7"),
+              "src/runtime/error.go":(10023,"138957e6d2a126af0d6b2d032466fbe2bc3c95bb57b058a00987e814b2385e1f","f95b14d7808189ef79ad6bd5747023f689a2b636")}
+          for path,want in sdk_pins.items():
+              f=goroot/path;assert f.resolve(strict=True)==f and f.is_file()
+              raw=f.read_bytes()
+              assert (len(raw),pin(raw)["sha256"],hashlib.sha1((f"blob {len(raw)}\0").encode()+raw).hexdigest())==want
+          crate=root/"generated";batch_crate=root/"batch-generated";report=root/"batch.json"
+          def command(out):return [compiler,"translate","--backend","typed-ir","--source",src,"--package",".","--out",out,"--tests","omit","--postprocess","none"]
+          normal=run("translate",command(crate),2)
+          diagnostic=json.loads(normal.stderr)
+          assert diagnostic["code"]=="typed-ir-unsupported" and diagnostic.get("detail")
+          assert not crate.exists()
+          batch=run("batch",command(batch_crate)+["--diagnostics",report,"--diagnostic-scope","reachable"],2)
+          assert batch.stderr==normal.stderr and not batch_crate.exists()
+          assert report.is_file() and not report.is_symlink()
+          report_raw=report.read_bytes();payload=json.loads(report_raw)
+          assert payload["schema"]=="go2rust-typed-ir-diagnostics/v1" and payload["normal_failure"]==diagnostic
+          binary=root/"native"
+          build=run("native-build",[go,"build","-p=2","-mod=readonly","-o",binary,"."],0,cwd=src)
+          assert binary.is_file() and not binary.is_symlink()
+          native=run("native",[binary],2,e={"PATH":"","HOME":str(root),"GOTRACEBACK":"none","LC_ALL":"C","TZ":"UTC"})
+          prefix=b"true 41\npanic: runtime error: invalid memory address or nil pointer dereference\n"
+          assert not native.stdout and native.stderr.startswith(prefix)
+          assert re.fullmatch(rb"\[signal SIGSEGV:[^\n]+ code=0x[0-9a-f]+ addr=0x[0-9a-f]+ pc=0x[0-9a-f]+\]\n",native.stderr[len(prefix):])
+          assert (src/"main.go").read_bytes()==source and (src/"go.mod").read_bytes()==module
+          (root/"receipt.json").write_text(json.dumps({
+              "schema":"rusty-gopher-fresh-nil-dispatch-signal-witness/v1","source":pin(source),"module":pin(module),
+              "compiler":pin(compiler.read_bytes()),"go":version.decode().strip(),"runtime_source_pins":sdk_pins,
+              "translation":record(normal),"diagnostic":diagnostic,"batch":record(batch),"report":pin(report_raw),
+              "native_build":record(build),"native_binary":pin(binary.read_bytes()),"native":record(native),
+              "GOTRACEBACK":"none","native_reexecution":False,"new_native_executed":True,"rust_executed":False,
+              "signal_record_present":True,"signal_fatal_parity_claimed":False},sort_keys=True,indent=2)+"\n")
+          PY
+      - name: Retain current fresh native-only signal witness and refusal
+        if: always()
+        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f
+        with:
+          name: typed-ir-recover-nil-signal-${{ github.run_id }}-${{ github.run_attempt }}-${{ github.sha }}
+          retention-days: 14
+          if-no-files-found: warn
+          path: |
+            ${{ runner.temp }}/nil-signal-provenance.txt
+            ${{ runner.temp }}/nil-signal-proof/*.json
+            ${{ runner.temp }}/nil-signal-proof/*.stdout
+            ${{ runner.temp }}/nil-signal-proof/*.stderr
+            ${{ runner.temp }}/nil-signal-proof/*.status
+            ${{ runner.temp }}/nil-signal-proof/source/*
