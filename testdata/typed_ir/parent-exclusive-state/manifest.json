@@ -1,0 +1,49 @@
+{
+  "cases": [
+    {
+      "id": "parent-local-cache-and-slice",
+      "source": "package main\nvar weights=[]int{6,4,8}\nvar cache=map[int]int{}\nfunc score(i int)int{cache[i]+=weights[i];weights[i]++;return cache[i]}\nfunc worker(c chan any){c<-int16(7)}\nfunc main(){c:=make(chan any);go worker(c);a:=score(1);b:=score(1);println(a,b,(<-c).(int16))}\n",
+      "expected": "4 9 7\n",
+      "markers": [
+        "std::thread::spawn(move ||",
+        "crate::go_shared_empty_interface::SharedInterface",
+        "crate::go_memory::Place"
+      ],
+      "linked_runtime": [
+        "go_shared_empty_interface.rs",
+        "go_map.rs",
+        "go_memory.rs"
+      ]
+    },
+    {
+      "id": "transitive-parent-config",
+      "source": "package main\nvar stages=[]uint32{3,7,11}\nvar marks=map[int]uint32{1:2}\nfunc pulled(i int)uint32 {v:=stages[i]+marks[i];marks[i]=v;return v}\nfunc project(i int)uint32{return pulled(i)+pulled(i)}\nfunc send(c chan any){c<-uint8(15)}\nfunc main(){c:=make(chan any);go send(c);println(project(1),(<-c).(uint8))}\n",
+      "expected": "25 15\n",
+      "markers": [
+        "std::thread::spawn(move ||",
+        "crate::go_shared_empty_interface::SharedInterface",
+        "crate::go_memory::Place"
+      ],
+      "linked_runtime": [
+        "go_shared_empty_interface.rs",
+        "go_map.rs",
+        "go_memory.rs"
+      ]
+    },
+    {
+      "id": "global-visible-from-worker",
+      "source": "package main\nvar weights=[]int{6,4,8}\nvar cache=map[int]int{}\nfunc score(i int)int{cache[i]+=weights[i];weights[i]++;return cache[i]}\nfunc worker(c chan any){c<-int16(weights[1])}\nfunc main(){c:=make(chan any);go worker(c);w:=(<-c).(int16);a:=score(1);b:=score(1);println(a,b,w)}\n",
+      "refuse": true
+    },
+    {
+      "id": "pointer-bearing-return-boundary",
+      "source": "package main\nvar weights=[]int{6,4,8}\nvar cache=map[int]int{}\nfunc score(i int)int{cache[i]+=weights[i];weights[i]++;return cache[i]}\nfunc leak()[]int{return weights}\nfunc worker(c chan any){c<-int16(7)}\nfunc main(){c:=make(chan any);go worker(c);a:=score(1);b:=score(1);println(a,b,leak()[1],(<-c).(int16))}\n",
+      "refuse": true
+    },
+    {
+      "id": "mixed-parent-and-frozen-worker",
+      "source": "package main\nvar weights=[]int{6,4,8}\nvar cache=map[int]int{}\nfunc score(i int)int{cache[i]+=weights[i];weights[i]++;return cache[i]}\nvar workerCode int16=7\nfunc worker(c chan any){c<-workerCode}\nfunc main(){c:=make(chan any);go worker(c);a:=score(1);b:=score(1);println(a,b,(<-c).(int16))}\n",
+      "refuse": true
+    }
+  ]
+}

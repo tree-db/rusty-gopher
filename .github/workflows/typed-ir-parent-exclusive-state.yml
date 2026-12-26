@@ -1,0 +1,69 @@
+name: Ordinary parent-owned package state alongside a goroutine
+on:
+  pull_request:
+    paths:
+      - '.github/workflows/typed-ir-parent-exclusive-state.yml'
+      - 'internal/compiler/**'
+      - 'scripts/verify/compare-fresh-typed-commands.py'
+      - 'testdata/typed_ir/parent-exclusive-state/**'
+permissions:
+  contents: read
+concurrency:
+  group: typed-ir-parent-exclusive-state-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+jobs:
+  parent-exclusive-state:
+    name: Optional / parent-owned package state
+    if: ${{ github.event.pull_request.head.repo.full_name == github.repository && github.head_ref == 'generic/parent-exclusive-package-state' && github.base_ref == 'qualification/parent-state-9faff8c6' }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    env:
+      GOTOOLCHAIN: local
+      GOENV: 'off'
+      GOWORK: 'off'
+      GOFLAGS: ''
+      GOOS: linux
+      GOARCH: amd64
+      GOAMD64: v1
+      CGO_ENABLED: '0'
+      GOEXPERIMENT: ''
+      GODEBUG: ''
+      GOFIPS140: 'off'
+      GOCACHEPROG: ''
+      GOMAXPROCS: '2'
+      GOTELEMETRY: 'off'
+      GOPROXY: 'off'
+      GOSUMDB: 'off'
+      RUSTUP_TOOLCHAIN: '1.93.1'
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          persist-credentials: false
+          fetch-depth: 2
+      - uses: ./.github/actions/toolchain
+      - name: Check startup/configuration ownership and fresh program behavior
+        shell: bash
+        env:
+          EVENT_HEAD: ${{ github.event.pull_request.head.sha }}
+          EXPECTED_BASE: 9faff8c6d4fda2f367fc3f1e8191cb1e859a2436
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          test "$(git rev-parse HEAD^1)" = "$EXPECTED_BASE"
+          test "$(git rev-parse HEAD^2)" = "$EVENT_HEAD"
+          test "$(git rev-parse HEAD^{tree})" = "$(git rev-parse "$EVENT_HEAD^{tree}")"
+          test -z "$(git status --porcelain --untracked-files=all)"
+          test "$(git rev-parse HEAD^1^{tree})" = 503fc14eedd71f275f9184613362b40f390fd62e
+          test "$(git diff --name-only HEAD^1 HEAD)" = "$(printf '%s\n' '.github/workflows/typed-ir-parent-exclusive-state.yml' 'internal/compiler/typed_ir_parent_call_partition.go' 'internal/compiler/typed_ir_parent_exclusive_state.go' 'internal/compiler/typed_ir_parent_exclusive_state_test.go' 'internal/compiler/typed_ir_rust.go' 'internal/compiler/typed_ir_shared_worker_globals.go' 'scripts/verify/compare-fresh-typed-commands.py' 'testdata/typed_ir/parent-exclusive-state/manifest.json')"
+          test "$(git rev-parse HEAD:internal/compiler/typed_ir_parent_call_partition.go)" = 676e23cade86de492f7c6314530a3cba4c7a4e69
+          test "$(git rev-parse HEAD:internal/compiler/typed_ir_parent_exclusive_state.go)" = 4bea80760a084ae13bcea6b0e22758eee6a2fb52
+          test "$(git rev-parse HEAD:internal/compiler/typed_ir_shared_worker_globals.go)" = 5dd36bc557731aec60187cf851ae3ae10a604024
+          test "$(git rev-parse HEAD:internal/compiler/typed_ir_rust.go)" = c0e5c22f30846ff49b3da091126a553a0d7fadd4
+          test "$(git rev-parse HEAD:internal/compiler/typed_ir_parent_exclusive_state_test.go)" = 9f7ccf90ebaeeb704dd0a2eb9bfb7085531c2774
+          test "$(git rev-parse HEAD:scripts/verify/compare-fresh-typed-commands.py)" = 01e779da8aa794c7fe9e312a905187b5f07801ea
+          test "$(git rev-parse HEAD:testdata/typed_ir/parent-exclusive-state/manifest.json)" = c08b0d5cd0798066f5edae0a5d7f11bc7cdec263
+          tmp="$(realpath "$RUNNER_TEMP")"
+          go test -count=1 -run '^TestTypedIRExclusiveParentState$' ./internal/compiler
+          go build -p=2 -mod=readonly -trimpath -buildvcs=false -o "$tmp/parent-state-compiler" .
+          python3 -IB scripts/verify/compare-fresh-typed-commands.py "$tmp/parent-state-compiler" "$(command -v go)" "$(rustup which cargo)" "$(rustup which rustc)" "$tmp/parent-state-proof" testdata/typed_ir/parent-exclusive-state/manifest.json
+          cat "$tmp/parent-state-proof/summary.json"
