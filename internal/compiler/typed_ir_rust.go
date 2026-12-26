@@ -827,6 +827,7 @@ func emitTypedIRWithDiagnostics(p *IRProgram,interfaces *typedIRInterfacePlanner
 				capsule,err:=p.dependencyCapsuleCapture(fn,fid,code.Len(),e.unqualified(fn.Symbol))
 				if err!=nil{return err}
 				bodyEmitter:=e
+				if e.sharedPointers!=nil&&e.sharedPointers.parentCalls.owns(fn){bodyEmitter.sharedPointers=nil;bodyEmitter.frozenArrays=nil} // ordinary code generation, proven by-value entry boundary
 				if privateAppend!=nil||privateAppendPhases!=nil{bodyEmitter.privateAppendFile,bodyEmitter.privateAppendStart=rustPath,code.Len()}
 				if ordinaryResource!=nil{bodyEmitter.ordinaryResourceFile,bodyEmitter.ordinaryResourceStart=rustPath,code.Len()}
 				x,err:=bodyEmitter.functionWithCapsuleEmissions(fn,capture,external,capsule)

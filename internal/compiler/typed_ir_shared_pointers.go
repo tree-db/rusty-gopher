@@ -28,6 +28,7 @@ type typedIRSharedPointerPlan struct {
     emptyInterface bool
     workerGlobals *typedIRWorkerGlobals
     parentMaps *typedIRParentMaps
+    parentCalls *typedIRParentCalls
     spawned map[IRSymbolID]*IRFunction
     interfaceSites map[typedIRSharedInterfaceSite]typedIRSharedInterfaceBinding
     selectSites map[typedIRSharedInterfaceSite]typedIRSharedSelectBinding
@@ -139,15 +140,17 @@ func prepareTypedIRSharedPointers(p *IRProgram, q *typedIRInterfacePlanner) (*ty
     // to the ordinary shared carrier's exclusion of global slots.
     var workerGlobals *typedIRWorkerGlobals
     var parentMaps *typedIRParentMaps
+    var parentCalls *typedIRParentCalls
     if empty {
         var ok bool
-        parentMaps=prepareTypedIRParentMaps(p,q)
-        workerGlobals,ok=prepareTypedIRWorkerGlobals(p,q,parentMaps)
+        parentCalls=prepareTypedIRParentCalls(p,q)
+        parentMaps=prepareTypedIRParentMapsWithCalls(p,q,parentCalls)
+        workerGlobals,ok=prepareTypedIRWorkerGlobalsWithCalls(p,q,parentMaps,parentCalls)
         if !ok{return fail("global or external variable storage")}
     }else{
         for _,sym:=range p.Symbols[1:] { if sym.Kind==IRSymbolVar && (sym.Global||sym.External) { return fail("global or external variable storage") } }
     }
-    plan:=&typedIRSharedPointerPlan{program:p,values:map[IRTypeID]bool{},emptyInterface:empty,workerGlobals:workerGlobals,parentMaps:parentMaps,spawned:map[IRSymbolID]*IRFunction{},interfaceSites:map[typedIRSharedInterfaceSite]typedIRSharedInterfaceBinding{},selectSites:map[typedIRSharedInterfaceSite]typedIRSharedSelectBinding{}}
+    plan:=&typedIRSharedPointerPlan{program:p,values:map[IRTypeID]bool{},emptyInterface:empty,workerGlobals:workerGlobals,parentMaps:parentMaps,parentCalls:parentCalls,spawned:map[IRSymbolID]*IRFunction{},interfaceSites:map[typedIRSharedInterfaceSite]typedIRSharedInterfaceBinding{},selectSites:map[typedIRSharedInterfaceSite]typedIRSharedSelectBinding{}}
     outer:=map[*IRFunction]map[IRSymbolID]bool{}
     if empty {
         if q==nil||q.program!=p||q.stock==nil||q.stock.program!=p||q.stock.bindings==nil||q.inventoryPending{return fail("missing complete checked dynamic/closure owner")}
@@ -178,6 +181,7 @@ func prepareTypedIRSharedPointers(p *IRProgram, q *typedIRInterfacePlanner) (*ty
         return s.ID==id && s.Kind==IRSymbolVar && !s.External && (!s.Global||workerGlobals.allows(id)) && checked(s.Type,true)
     }
     for _,f:=range p.Functions {
+        if parentCalls.owns(f){continue} // independently verified ordinary-renderer frame and boundary
         if f==nil || f.Symbol==0 || p.Function(f.Symbol)!=f || len(f.Blocks)<2 || f.Entry==0 || len(f.Values)==0 || len(f.Places)==0 ||
             f.ManualAdapter!=0 || f.localResource!=nil || f.RangeDeferOwner!=0 || f.Receiver!=0 ||
             (!empty&&(f.Closure!=0||len(f.Captures)!=0||len(f.CapturedCells)!=0)) || f.Body==nil&&!f.InitOwner {

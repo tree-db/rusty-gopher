@@ -37,10 +37,11 @@ func typedIRLocalNumericMap(p *IRProgram,id IRTypeID)bool{
     }
     return basic(m.Key())&&basic(m.Elem())
 }
-func prepareTypedIRParentMaps(p *IRProgram,q *typedIRInterfacePlanner)*typedIRParentMaps{
+func prepareTypedIRParentMaps(p *IRProgram,q *typedIRInterfacePlanner)*typedIRParentMaps{return prepareTypedIRParentMapsWithCalls(p,q,nil)}
+func prepareTypedIRParentMapsWithCalls(p *IRProgram,q *typedIRInterfacePlanner,calls *typedIRParentCalls)*typedIRParentMaps{
     if p==nil||q==nil||q.program!=p||q.stock==nil||!q.stock.matches(p,q)||q.inventoryPending||q.familyBindings==nil||q.familyBindings.Program!=p||q.familyBindings.Graph==nil||len(p.Packages)!=2||p.Entry==0{return nil}
     has:=false
-    for _,s:=range p.Symbols[1:]{if s.Kind==IRSymbolVar&&typedIRLocalNumericMap(p,s.Type){has=true;break}}
+    for _,s:=range p.Symbols[1:]{if s.Kind==IRSymbolVar&&!calls.slot(s.ID)&&typedIRLocalNumericMap(p,s.Type){has=true;break}}
     if !has||p.checkSourceSnapshot()!=nil||!typedIRSharedChannelStartupNoWorkers(p){return nil}
     entry:=p.Function(p.Entry);if entry==nil||entry.Body==nil||entry.Decl==nil{return nil}
     pkg:=p.SourcePackage(1);if pkg==nil||pkg.Info==nil||pkg.Type==nil||!pkg.Type.Complete()||len(pkg.Type.Imports())!=0{return nil}
@@ -52,6 +53,7 @@ func prepareTypedIRParentMaps(p *IRProgram,q *typedIRInterfacePlanner)*typedIRPa
     nils:=typedIRParentDirectNilHeaders(p,pkg)
     channels:=0
     for _,f:=range p.Functions{
+        if calls.owns(f){continue}
         if f==nil||f.Symbol==0||p.Function(f.Symbol)!=f||f.Package!=1||f.ManualAdapter!=0||f.localResource!=nil||f.RangeDeferOwner!=0||f.Receiver!=0{return nil}
         if !f.InitOwner{if f.Body==nil||byBody[f.Body]!=nil{return nil};byBody[f.Body]=f}
         for _,b:=range f.Blocks{for j,i:=range b.Instrs{
@@ -72,6 +74,7 @@ func prepareTypedIRParentMaps(p *IRProgram,q *typedIRInterfacePlanner)*typedIRPa
                 if workerChans==0{return nil};channels+=workerChans;workers[w]=true
             case IRGoMethod,IRGoIndirect,IRMakeClosure,IRDefer,IRFuncRef,IRMethodRef:return nil
             case IRCall:
+                if calls.call(f,b.ID,j,i){continue}
                 if i.Callee!=0||i.Symbol==0||int(i.Symbol)>=len(p.Symbols)||p.Symbols[i.Symbol].Kind!=IRSymbolBuiltin{return nil}
             case IRBox:
                 if plan.headers.site(f,b.ID,j,IRBox)||(len(i.Results)==1&&nils[typedIRSharedInterfaceSite{f,i.Results[0]}]){continue}
@@ -88,6 +91,7 @@ func prepareTypedIRParentMaps(p *IRProgram,q *typedIRInterfacePlanner)*typedIRPa
     // construction elsewhere in main. The first scope handles direct boxing;
     // an opaque header/load or merged producer requires a later dataflow proof.
     for _,f:=range p.Functions{
+        if calls.owns(f){continue}
         boxes:=map[IRValueID]IRTypeID{}
         for _,b:=range f.Blocks{for j,i:=range b.Instrs{
             if plan.headers.site(f,b.ID,j,IRBox){continue} // strictly local, never a channel producer
@@ -118,7 +122,7 @@ func prepareTypedIRParentMaps(p *IRProgram,q *typedIRInterfacePlanner)*typedIRPa
     globals:=map[IRSymbolID]bool{}
     for _,id:=range p.Packages[1].Globals{if globals[id]{return nil};globals[id]=true}
     for _,s:=range p.Symbols[1:]{
-        if s.Kind!=IRSymbolVar||!typedIRLocalNumericMap(p,s.Type){continue}
+        if s.Kind!=IRSymbolVar||calls.slot(s.ID)||!typedIRLocalNumericMap(p,s.Type){continue}
         obj,ok:=s.Object.(*types.Var);if !ok||s.External||obj.Pkg()!=pkg.Type||!types.Identical(obj.Type(),p.Types[s.Type].Go){return nil}
         if s.Global{
             if !globals[s.ID]||pkg.Type.Scope().Lookup(obj.Name())!=obj{return nil}
@@ -132,6 +136,7 @@ func prepareTypedIRParentMaps(p *IRProgram,q *typedIRInterfacePlanner)*typedIRPa
         plan.slots[s.ID]=true
     }
     for _,f:=range p.Functions{
+        if calls.owns(f){continue}
         if !allowedFrame(f)&&!workers[f]{return nil}
         for _,group:=range [][]IRSymbolID{f.Params,f.Results,f.Captures,f.CapturedCells}{for _,id:=range group{if plan.slot(id){return nil}}}
         vs:=map[IRValueID]bool{};ps:=map[IRPlaceID]bool{};lookup:=map[IRPlaceID]bool{}

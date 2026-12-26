@@ -31,7 +31,8 @@ func typedIRWorkerPlainGlobal(p *IRProgram,t types.Type)(size int64, array bool,
     size=p.GoSizes.Sizeof(t);ok=size>0&&size<=16384;return
 }
 
-func prepareTypedIRWorkerGlobals(p *IRProgram,q *typedIRInterfacePlanner,m *typedIRParentMaps)(*typedIRWorkerGlobals,bool){
+func prepareTypedIRWorkerGlobals(p *IRProgram,q *typedIRInterfacePlanner,m *typedIRParentMaps)(*typedIRWorkerGlobals,bool){return prepareTypedIRWorkerGlobalsWithCalls(p,q,m,nil)}
+func prepareTypedIRWorkerGlobalsWithCalls(p *IRProgram,q *typedIRInterfacePlanner,m *typedIRParentMaps,calls *typedIRParentCalls)(*typedIRWorkerGlobals,bool){
     // Do not widen programs with no globals or workers that solely use pointers.
     has:=false
     for _,s:=range p.Symbols[1:]{if s.Kind==IRSymbolVar&&(s.Global||s.External)&&!m.slot(s.ID){has=true;break}}
@@ -57,6 +58,7 @@ func prepareTypedIRWorkerGlobals(p *IRProgram,q *typedIRInterfacePlanner,m *type
     }
     workerSpans:=map[IRSpan]*IRFunction{}
     for _,f:=range p.Functions {
+        if calls.owns(f){continue}
         if f==nil||f.Body==nil&&!f.InitOwner||f.Receiver!=0||f.ManualAdapter!=0||f.RangeDeferOwner!=0||f.Package!=1{return nil,false}
         for _,b:=range f.Blocks {for at,i:=range b.Instrs{
             switch i.Op{
@@ -75,6 +77,7 @@ func prepareTypedIRWorkerGlobals(p *IRProgram,q *typedIRInterfacePlanner,m *type
             case IRGoMethod,IRGoIndirect,IRDefer,IRFuncRef,IRMethodRef,IRMakeClosure:
                 return nil,false
             case IRCall:
+                if calls.call(f,b.ID,at,i){continue}
                 // No transitive worker/global/callable effects. Stock scalar
                 // conversions are already lowered to IRConvert.
                 if i.Callee!=0||i.Symbol==0||int(i.Symbol)>=len(p.Symbols)||p.Symbols[i.Symbol].Kind!=IRSymbolBuiltin{return nil,false}
@@ -82,7 +85,7 @@ func prepareTypedIRWorkerGlobals(p *IRProgram,q *typedIRInterfacePlanner,m *type
         }}
     }
     if len(fr.spawns)==0{return nil,false}
-    for _,f:=range p.Functions {if f!=entry&&!f.InitOwner&&!fr.worker(f){return nil,false}}
+    for _,f:=range p.Functions {if f!=entry&&!f.InitOwner&&!fr.worker(f)&&!calls.owns(f){return nil,false}}
     byBody:=map[*ast.BlockStmt]*IRFunction{}
     for _,f:=range p.Functions{if !f.InitOwner{if byBody[f.Body]!=nil{return nil,false};byBody[f.Body]=f}}
     for id,obj:=range origins{
