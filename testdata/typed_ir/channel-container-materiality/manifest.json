@@ -1,0 +1,46 @@
+{
+  "cases": [
+    {
+      "id": "ordinary-parent-local-channel-slice-header-operations",
+      "source": "package main\nfunc worker(c chan any){c<-int16(8)}\nfunc main(){wire:=make(chan any,1);go worker(wire);s:=make([]chan int,2,4);t:=s;println(len(t),cap(t),len(s),cap(s),(<-wire).(int16))}\n",
+      "expected": "2 4 2 4 8\n",
+      "markers": [
+        "crate::go_memory::Slice<crate::go_channel::Chan<",
+        "crate::go_shared_empty_interface::SharedInterface",
+        "std::thread::spawn(move ||"
+      ],
+      "linked_runtime": [
+        "go_memory.rs",
+        "go_channel.rs",
+        "go_shared_empty_interface.rs"
+      ]
+    },
+    {
+      "id": "ordinary-local-boxed-send-compatible-channel-requires-identity-region",
+      "source": "package main\nfunc worker(c chan any){c<-uint16(9)}\nfunc main(){wire:=make(chan any,1);go worker(wire);local:=make(chan int,1);var a any=local;var b any=local;var other any=make(chan int,1);var nilCh chan int;var n any=nilCh;v,ok:=a.(chan int);println(a==b,a==other,n==nil,n==any(nilCh),ok,v==local,(<-wire).(uint16))}\n",
+      "expected": "true false false true true true 9\n",
+      "markers": [
+        "crate::go_interface::InterfaceValue",
+        ".go_equal(",
+        "crate::go_channel::Chan<",
+        "crate::go_shared_empty_interface::SharedInterface",
+        "std::thread::spawn(move ||"
+      ],
+      "linked_runtime": [
+        "go_interface.rs",
+        "go_channel.rs",
+        "go_shared_empty_interface.rs"
+      ]
+    },
+    {
+      "id": "compound-nonsend-channel-array-dynamic-box-held",
+      "source": "package main\ntype Bag [1]chan []int\nfunc worker(c chan any){c<-uint16(5)}\nfunc main(){wire:=make(chan any,1);go worker(wire);b:=Bag{make(chan []int,1)};var a any=b;println(a==a,(<-wire).(uint16))}\n",
+      "refuse": true
+    },
+    {
+      "id": "direct-channel-projection-from-nonsend-container-held",
+      "source": "package main\nfunc worker(c chan any){c<-int16(6)}\nfunc main(){wire:=make(chan any,1);go worker(wire);s:=make([]chan []int,1);s[0]=make(chan []int,1);v:=s[0];var a any=v;println(a==any(v),(<-wire).(int16))}\n",
+      "refuse": true
+    }
+  ]
+}

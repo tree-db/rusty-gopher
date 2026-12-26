@@ -165,6 +165,30 @@ func typedIRRegionChannelShape(t types.Type)(found,valid bool){
  }
  return found,true
 }
+// A fully ordinary channel box can require the ordinary interface
+// representation even when its concrete channel and static interface
+// types could individually be carried by the shared runtime. This
+// decision only preserves a previously proved region; it never creates
+// new ordinary sites or changes shared-carrier eligibility.
+func typedIRRegionChannelBoxMaterial(p *IRProgram,q *typedIRInterfacePlanner,f *IRFunction,i IRInstr)bool{
+ if p==nil||q==nil||q.program!=p||q.inventoryPending||f==nil||p.Function(f.Symbol)!=f||i.Op!=IRBox||
+    len(i.Inputs)!=1||len(i.Results)!=1||len(i.Places)!=0||i.Symbol!=0||i.Callee!=0||i.Type==0||int(i.Type)>=len(p.Types)||p.Types[i.Type].ID!=i.Type{return false}
+ src,e:=irInterfaceValueType(p,f,i.Inputs[0]);dst,e2:=irInterfaceValueType(p,f,i.Results[0])
+ if e!=nil||e2!=nil||src==nil||dst==nil||!types.Identical(dst,p.Types[i.Type].Go)||!types.AssignableTo(src,dst){return false}
+ if _,ok:=types.Unalias(src).Underlying().(*types.Chan);!ok{return false}
+ if _,ok:=typedIRRuntimeInterface(dst);!ok{return false}
+ var id IRTypeID
+ for j,row:=range p.Types[1:]{if row.Go==nil||!types.Identical(row.Go,src){continue};if id!=0||row.ID!=IRTypeID(j+1){return false};id=row.ID}
+ if id==0||!q.boxed[id]{return false}
+ count:=0
+ for _,d:=range q.dynamic{
+  if d==nil{return false}
+  if d.ID==id||types.Identical(d.Go,src){
+   if d.ID!=id||!types.Identical(d.Go,src)||!d.Comparable{return false};count++
+  }
+ }
+ return count==1
+}
 func typedIRRegionOrdinaryEffect(p *IRProgram,f *IRFunction,i IRInstr)bool{
  channel,compound:=false,false
  observe:=func(id IRTypeID)bool{
@@ -187,7 +211,11 @@ func typedIRRegionOrdinaryEffect(p *IRProgram,f *IRFunction,i IRInstr)bool{
   }
  }
  if i.Symbol!=0&&int(i.Symbol)<len(p.Symbols)&&p.Symbols[i.Symbol].Kind==IRSymbolVar&&!observe(p.Symbols[i.Symbol].Type){return false}
- if compound{return false}
+ // Compound-only values may still use the original ordinary memory
+ // carrier (for example a parent-owned slice of channel headers). The
+ // new direct identity path does not authorize a mixed direct/compound
+ // operation or a dynamic box/assertion of an aggregate channel shape.
+ if compound&&(channel||i.Op==IRBox||i.Op==IRTypeAssert){return false}
  if channel{
   switch i.Op{
   case IRDeclare,IRZero,IRLoad,IRStore,IRTuple,IRExtract,IRConvert,IRMake,IRBox,IRTypeAssert,IRIsNil,IRLen,IRCap:
@@ -466,8 +494,14 @@ func prepareTypedIRParentRegion(p *IRProgram,q *typedIRInterfacePlanner,empty bo
    if globals.startupRoot[id]{r.sharedStartup[id]=true}
   }
  }
- for site:=range ordinarySites{r.sites[site]=typedIRRegionCloneInstruction(ins[site])}
- for f:=range ordinary{for _,ids:=range [][]IRSymbolID{f.Params,f.Results}{for _,id:=range ids{if !sameValue(p.Symbols[id].Type){material=true}}}}
+ for site:=range ordinarySites{
+  i:=ins[site];r.sites[site]=typedIRRegionCloneInstruction(i)
+  if typedIRRegionChannelBoxMaterial(p,q,site.f,i){material=true}
+ }
+ for f:=range ordinary{
+  for _,ids:=range [][]IRSymbolID{f.Params,f.Results}{for _,id:=range ids{if !sameValue(p.Symbols[id].Type){material=true}}}
+  for _,block:=range f.Blocks[1:]{for _,i:=range block.Instrs{if typedIRRegionChannelBoxMaterial(p,q,f,i){material=true}}}
+ }
  if !material{return nil}
  // Record declarations are shared compiler artifacts. Follow the actual
  // reached type closure on each side. An ordinary-only record can use the
