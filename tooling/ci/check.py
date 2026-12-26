@@ -164,6 +164,7 @@ def parity(cli):
               "public guide symlink work-root regression not exercised")
         initialized_library_public_guide_smoke(cli, env, native, tools/"cargo", guide_alias)
         native_join_tls_smoke(cli, env, native, tools/"rustc", w)
+        generated_carrier_compile_only(cli, env, native, tools/"cargo", w)
 
 
 def initialized_library_public_guide_smoke(cli, go_env, rust_env, cargo, work):
@@ -352,6 +353,82 @@ def initialized_library_public_guide_smoke(cli, go_env, rust_env, cargo, work):
     check(census(source) == pins and census(original) == pins and census(library) == emitted and
           census(consumer) == frozen_consumer, "public guide smoke changed sources or generated crate")
     print("Initialized library production CLI: documented public Mailbox external consumer passed", flush=True)
+
+
+def generated_carrier_compile_only(cli, go_env, rust_env, cargo, work):
+    """Type-check the two tracked ordinary carrier witnesses; never run an application."""
+    work = work.resolve(strict=True)
+    check(work.is_dir(), "different compile-only physical work root")
+    fixtures = ROOT / "testdata/typed_ir"
+    def census(root):
+        paths = list(root.rglob("*"))
+        check(all(not p.is_symlink() for p in paths), "symlink in compile-only witness")
+        return {p.relative_to(root).as_posix(): hashlib.sha256(p.read_bytes()).hexdigest()
+                for p in paths if p.is_file()}
+
+    for fixture in ("record-demotion-fresh-check", "local-channel-address-compile"):
+        original = fixtures / fixture
+        check(original.is_dir() and not original.is_symlink(), "missing compile-only fixture")
+        before = census(original)
+        check(set(before) == {"go.mod.txt", "main.go.txt"}, "unexpected compile-only fixture roster")
+        where = work / ("carrier-compile-only-" + fixture)
+        where.mkdir()
+        source, generated = where / "source", where / "generated"
+        source.mkdir()
+        for name in ("go.mod", "main.go"):
+            shutil.copyfile(original / (name + ".txt"), source / name)
+        copied = {name.removesuffix(".txt"): digest for name, digest in before.items()}
+        check(census(source) == copied, "compile-only Go source copy changed")
+        run(cli, "translate", "--backend", "typed-ir", "--source", source, "--package", ".",
+            "--out", generated, "--tests", "omit", "--postprocess", "none", cwd=source, env=go_env)
+        check(generated.is_dir() and not generated.is_symlink() and generated.resolve() == generated,
+              "different actual generated compile-only crate root")
+        emitted_before = census(generated)
+        check({"Cargo.toml", "Cargo.lock", "src/go/main.rs"} <= set(emitted_before),
+              "missing complete generated compile-only crate")
+        check(all(p.name not in {"build.rs", ".cargo"} for p in generated.rglob("*")),
+              "unexpected generated build script or Cargo config")
+        program = (generated / "src/go/main.rs").read_text(encoding="utf-8")
+        check("// Typed Go source counterpart: main.go" in program,
+              "different actual compile-only counterpart")
+        check("std::thread::spawn(move ||" in program, "independent worker emission missing")
+        if fixture == "record-demotion-fresh-check":
+            check("crate::go_memory::Slice<i64>" in program, "independent ordinary slice missing")
+        else:
+            check(program.count(".address()") >= 2 and "crate::go_memory::Ptr<" in program,
+                  "ordinary nested/whole local address emission missing")
+
+        # Cargo reads config files from its invocation cwd and ancestors,
+        # not just the manifest directory. Keep this exact fresh cwd and
+        # isolate HOME/CARGO_HOME/TMPDIR/target from checked-in inputs.
+        for parent in (generated, *generated.parents):
+            for config in (parent / ".cargo/config", parent / ".cargo/config.toml"):
+                check(not config.exists() and not config.is_symlink(), "unexpected ancestor Cargo config")
+        home, cargo_home, scratch, target = (where / name for name in ("home", "cargo-home", "scratch", "target"))
+        for d in (home, cargo_home, scratch, target):
+            d.mkdir()
+        e = dict(HOME=str(home), CARGO_HOME=str(cargo_home), TMPDIR=str(scratch),
+                 CARGO_TARGET_DIR=str(target), PATH=rust_env["PATH"], RUSTC=rust_env["RUSTC"],
+                 CARGO_NET_OFFLINE="true", CARGO_INCREMENTAL="0", CARGO_TERM_COLOR="never", LC_ALL="C")
+        check(not shutil.which("go", path=e["PATH"]), "Go visible in compile-only Rust check")
+        manifest = generated / "Cargo.toml"
+        metadata = json.loads(run(cargo, "metadata", "--format-version=1", "--no-deps", "--locked", "--offline",
+                                  "--manifest-path", manifest, cwd=generated, env=e, capture=True))
+        packages = metadata["packages"]
+        check(len(packages) == 1 and Path(metadata["workspace_root"]).resolve() == generated,
+              "unexpected generated compile-only workspace")
+        package = packages[0]
+        check(not package["dependencies"] and package["source"] is None and
+              Path(package["manifest_path"]).resolve() == manifest and metadata["workspace_members"] == [package["id"]],
+              "unexpected generated compile-only dependency or manifest")
+        check(all("custom-build" not in row["kind"] for row in package["targets"]),
+              "unexpected generated compile-only build target")
+        run(cargo, "check", "--locked", "--offline", "--jobs", "1", "--manifest-path", manifest,
+            cwd=generated, env=e)
+        check(census(original) == before and census(source) == copied and census(generated) == emitted_before,
+              "compile-only check changed original/copied source or complete generated crate")
+        print(f"{fixture}: complete crate checked; source SHA256 {before['main.go.txt']}; "
+              f"Rust counterpart SHA256 {emitted_before['src/go/main.rs']}; no application executed", flush=True)
 
 
 def native_join_tls_smoke(cli, go_env, rust_env, rustc, work):

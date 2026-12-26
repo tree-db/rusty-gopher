@@ -1,0 +1,40 @@
+package main
+
+type Parcel struct {
+ Ready chan int
+ Rank uint16
+}
+type Envelope struct {
+ Nested Parcel
+ Serial int
+}
+
+func producer(out chan any) {
+ var p Parcel
+ copied:=p
+ _=copied
+ out<-uint16(8)
+}
+func recordScore() int {
+ var p Parcel
+ copied:=p
+ _=copied
+ return 17
+}
+func scratch(seed int) int {
+ x:=[]int{seed,seed+3}
+ return x[1]
+}
+func main() {
+ out:=make(chan any,1)
+ go producer(out)
+ var direct Parcel
+ copied:=direct
+ _=copied
+ var outer Envelope
+ nested:=outer
+ _=nested
+ n:=recordScore()
+ local:=[]int{n,5}
+ println(scratch(local[0]),(<-out).(uint16))
+}

@@ -167,6 +167,31 @@ func main(){c:=make(chan any);go worker(c);println(calc(1),initN,m[1],(<-c).(int
    shared,err:=prepareTypedIRSharedPointers(p,q)
    if len(row.helpers)==0{
      if h:=prepareTypedIRParentCalls(p,q);h!=nil{t.Fatalf("held call frontier claimed parent-owned helpers: %d",len(h.helper))}
+     switch row.name{
+     case "parent-boundary-slice":
+       w:=requireTypedIRGlobalRegionRegression(t,p,q,shared,err,"m")
+       w.call(p.Function(p.Entry),w.fn("calc"),true)
+       w.emit("crate::go_memory::Slice<","crate::go_map::Map<")
+       return
+     case "parent-return-alias":
+       w:=requireTypedIRGlobalRegionRegression(t,p,q,shared,err,"m")
+       w.call(p.Function(p.Entry),w.fn("old"),true)
+       w.emit("crate::go_memory::Ptr<","crate::go_map::Map<")
+       return
+     case "transitive-global-side-effect":
+       w:=requireTypedIRGlobalRegionRegression(t,p,q,shared,err,"m","got")
+       w.call(p.Function(p.Entry),w.fn("outer"),false)
+       w.call(w.fn("outer"),w.fn("bump"),false)
+       w.op(w.fn("bump"),IRStore,func(i IRInstr)bool{return len(i.Places)==1&&w.fn("bump").Places[i.Places[0]].Symbol==w.globals["got"]})
+       w.emit("crate::go_map::Map<")
+       return
+     case "startup-helper-global-effect":
+       w:=requireTypedIRGlobalRegionRegression(t,p,q,shared,err,"m","initN")
+       w.call(p.Function(p.Entry),w.fn("calc"),false)
+       w.call(w.r.census.init,w.fn("calc"),false)
+       w.emit("crate::go_map::Map<")
+       return
+     }
      if err==nil||shared!=nil{t.Fatal("unowned worker/alias/indirect frontier unexpectedly admitted")}
      return
    }

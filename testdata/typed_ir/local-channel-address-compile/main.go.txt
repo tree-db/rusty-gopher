@@ -1,0 +1,21 @@
+package main
+
+type Header struct {
+ C chan []int
+}
+type Holder struct {
+ Inner Header
+ Stamp uint16
+}
+
+func worker(out chan any) { out <- uint16(13) }
+
+func main() {
+ out := make(chan any, 1)
+ go worker(out)
+ var h Holder
+ field := &h.Inner.C
+ var local chan []int
+ whole := &local
+ println(field != nil, whole != nil, (<-out).(uint16))
+}

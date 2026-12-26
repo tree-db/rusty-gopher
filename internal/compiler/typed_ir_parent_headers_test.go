@@ -1,6 +1,6 @@
 package compiler
 
-import ("runtime";"strings";"testing")
+import ("go/token";"go/types";"runtime";"strings";"testing")
 
 func TestTypedIRParentInterfaceComponents(t *testing.T){
  rows:=[]struct{name,source string;ok bool}{
@@ -128,6 +128,51 @@ func main(){c:=make(chan Message);go signal(c);println((<-c)==nil,weight[3])}
    if !row.ok{
      if row.name=="local-map-box-sent"||row.name=="local-array-select-send"||row.name=="mixed-local-and-received-header"||row.name=="map-header-dynamic-comparison"{
        cut:=prepareTypedIRParentHeaders(p,q,p.Function(p.Entry));if cut==nil||len(cut.values)!=0||len(cut.slots)!=0||len(cut.sites)!=0{t.Fatal("bad producer/consumer or incomparable component not isolated at header frontier")}
+     }
+     switch row.name{
+     case "local-array-select-send":
+       w:=requireTypedIRGlobalRegionRegression(t,p,q,shared,err,"m")
+       w.send(p.Function(p.Entry),types.NewArray(types.Typ[types.Int],2),true,false,true,2)
+       w.emit("crate::go_map::Map<","crate::go_shared_empty_interface::SharedInterface::boxed")
+       return
+     case "map-header-dynamic-comparison":
+       w:=requireTypedIRGlobalRegionRegression(t,p,q,shared,err,"m")
+       entry:=p.Function(p.Entry)
+       o:=prepareTypedIRParentDynamicOrigins(p,q);if o==nil{t.Fatal("missing actual directional origin proof")}
+       count:=0
+       for _,block:=range entry.Blocks[1:]{for j,i:=range block.Instrs{
+        if i.Op!=IRBinary||i.Token!=token.EQL||len(i.Inputs)!=2{continue};count++
+        if !typedIRRegionRegressionOrigin(o,entry,i.Inputs[0],types.NewMap(types.Typ[types.Int],types.Typ[types.Int]))||
+         !typedIRRegionRegressionOrigin(o,entry,i.Inputs[1],types.Typ[types.Int]){t.Fatal("expected finite distinct map/int tags")}
+        common,ok:=o.common(entry,i);if !ok||len(common)!=0||!w.r.at(entry,block.ID,j,i){t.Fatal("actual different-tag equality not confined")}
+       }}
+       if count!=1{t.Fatal("missing actual map/header equality")}
+       w.op(entry,IRBox,nil)
+       w.emit("crate::go_map::Map<",".go_equal(")
+       return
+     case "opaque-package-initializer":
+       // The actual pass helper is direct checked startup code, not an
+       // opaque initializer. Both package roots stay in one local graph.
+       w:=requireTypedIRGlobalRegionRegression(t,p,q,shared,err,"book","alias")
+       w.call(w.r.census.init,w.fn("pass"),true)
+       w.emit("crate::go_map::Map<")
+       return
+     case "function-return-escape":
+       w:=requireTypedIRGlobalRegionRegression(t,p,q,shared,err,"book")
+       w.call(p.Function(p.Entry),w.fn("passthrough"),true)
+       w.emit("crate::go_map::Map<","crate::go_interface::InterfaceValue")
+       return
+     case "named-loaded-nil-refused","named-typed-nil-pointer-refused":
+       w:=requireTypedIRGlobalRegionRegression(t,p,q,shared,err,"weight")
+       if old:=prepareTypedIRParentMaps(p,q);old!=nil{t.Fatal("old source-literal nil gate widened")}
+       if row.name=="named-loaded-nil-refused"{
+         w.send(w.fn("signal"),nil,true,false,false,1)
+         w.emit("crate::go_map::Map<")
+       }else{
+         w.send(w.fn("signal"),types.NewPointer(types.Typ[types.Int]),false,true,false,1)
+         w.emit("crate::go_map::Map<","crate::go_shared_empty_interface::SharedInterface::boxed")
+       }
+       return
      }
      if err==nil||shared!=nil{t.Fatal("unsafe/unproved local header flow accepted")}
      return
