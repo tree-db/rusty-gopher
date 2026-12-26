@@ -1,0 +1,315 @@
+name: Original projected conditional pointer append reader integration
+on:
+  pull_request:
+    paths:
+      - '.github/workflows/treedb-original-projected-pointer-append.yml'
+      - 'scripts/verify/qualify-treedb-original-projected-pointer-append.py'
+      - 'scripts/verify/verify-treedb-original-projected-pointer-append-rust.py'
+      - 'testdata/typed_ir/treedb_readonly_original_projected_pointer_append/**'
+      - 'internal/compiler/**'
+permissions:
+  contents: read
+  actions: read
+  pull-requests: read
+concurrency:
+  group: projected-original-pointer-append-${{ github.event.pull_request.number }}
+  cancel-in-progress: false
+jobs:
+  projected-original-pointer-append:
+    name: Optional / actual projected original pointer append compiler and Go-free Rust parity
+    if: ${{ github.head_ref == 'qualify/original-pointer-append-b70a05f' && github.base_ref == 'qualify/frozen-getappend-pointer-efeb285d' && github.event.pull_request.head.repo.full_name == github.repository }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          persist-credentials: false
+          fetch-depth: 2
+      - name: Authenticate exact selected combined source/compiler and host-only candidate
+        shell: bash
+        env:
+          EXPECTED_BASE: efeb285d13c3e77e033b34f4d816cbb6da87f407
+          EVENT_HEAD: ${{ github.event.pull_request.head.sha }}
+          EVENT_BASE: ${{ github.event.pull_request.base.sha }}
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          test "$(git rev-parse HEAD^1)" = "$EXPECTED_BASE"
+          test "$(git rev-parse HEAD^1^{tree})" = 'd28337d1b84db7a8e3ffba34d7960cd0b3b0d4f0'
+          test "$(git rev-parse HEAD^2)" = "$EVENT_HEAD"
+          test "$(git rev-parse HEAD^{tree})" = "$(git rev-parse "$EVENT_HEAD^{tree}")"
+          test "$EVENT_BASE" = "$EXPECTED_BASE"
+          expected="$(printf '%s\n' '.github/workflows/treedb-original-projected-pointer-append.yml' 'internal/compiler/typed_ir_archived_combined_candidate_observation.go' 'internal/compiler/typed_ir_archived_combined_error_operations.go' 'internal/compiler/typed_ir_archived_combined_startup_candidate.go' 'internal/compiler/typed_ir_archived_get_append_projected_ir.go' 'internal/compiler/typed_ir_archived_observer_only_active_original_root_plan.go' 'internal/compiler/typed_ir_archived_owned_library_emitter.go' 'internal/compiler/typed_ir_archived_owned_runnable_binding.go' 'internal/compiler/typed_ir_archived_owned_runnable_input.go' 'internal/compiler/typed_ir_archived_owned_runnable_ownership.go' 'internal/compiler/typed_ir_archived_owned_runnable_route.go' 'internal/compiler/typed_ir_archived_projected_get_append_active_calls.go' 'internal/compiler/typed_ir_archived_projected_get_append_input.go' 'internal/compiler/typed_ir_archived_projected_get_append_rust.go' 'internal/compiler/typed_ir_archived_projected_get_append_stats_return.go' 'internal/compiler/typed_ir_archived_projected_has_active_calls.go' 'internal/compiler/typed_ir_archived_projected_methods_input.go' 'internal/compiler/typed_ir_archived_projected_pointer_append_active_calls.go' 'internal/compiler/typed_ir_archived_projected_pointer_append_input.go' 'internal/compiler/typed_ir_checked_tuple_blank_assignment_ir.go' 'internal/compiler/typed_ir_owned_resource_v12_entry_dynamic_provisional.go' 'internal/compiler/typed_ir_owned_resource_v12_entry_handle_ir_observation.go' 'internal/compiler/typed_ir_owned_resource_v12_entry_layout_ir.go' 'internal/compiler/typed_ir_owned_resource_v12_entry_layout_source.go' 'scripts/verify/qualify-treedb-original-projected-pointer-append.py' 'scripts/verify/verify-treedb-original-projected-pointer-append-rust.py' 'testdata/typed_ir/treedb_readonly_original_projected_pointer_append/projection-source-pins.json')"
+          test "$(git diff --name-only --no-renames "$EXPECTED_BASE" "$EVENT_HEAD" | LC_ALL=C sort)" = "$expected"
+          test "$(git rev-parse HEAD:internal/compiler)" = '609ae173ac9e8dfd294a9e7a85854369e250725c'
+          test "$(git rev-parse HEAD:internal/compiler/runtime)" = '58c78105e34d9670590cf8c5b6890739188ee5f0'
+          printf '%s  %s\n' \
+            '922935e2f89e8d07bafbe7d681b6baf0e59e92738177d6d5d39b2b0847368b47' scripts/verify/qualify-treedb-original-projected-pointer-append.py \
+            '5bc006cf011a60e5b91293af182cbafb5f0fb4c31313e6ee422e6b86e7512432' scripts/verify/verify-treedb-original-projected-pointer-append-rust.py \
+            'b3909d505086671f4ff993829efaa3552edc206be5b60c02cfcc55570414a3f3' scripts/verify/verify-treedb-original-projected-getappend-rust.py \
+            'e448118818ced178aa553dc5c539c6c18f61b5c812dd4d3822e468428b50ec9e' testdata/typed_ir/treedb_readonly_original_projected_pointer_append/projection-source-pins.json \
+            '0b01bdcaa1723ae1e2e861559b93137b9ad39c2a038078b04dd9de8cbeb02f82' scripts/verify/qualify-treedb-original-observer-maintained.py \
+            'fa15e47954b6f56213ccc07c66da12533534615f380b81b635cd5c88814e992b' scripts/verify/verify-treedb-original-projected-get-rust.py \
+            'a2cd87f039bb9d366dc64f0b8b7261b5f7083e1e528a30dc493f7ead26766a7c' testdata/typed_ir/treedb_readonly_original_projected_get_append/hand_operations.rs \
+            '7549c710eded56ddc9bd566657eff2077de98fd090464026bdc1e7a19d47daaa' testdata/typed_ir/treedb_readonly_original_projected_get_append/reader.rs \
+            '2119dc7febfe2a25334d25921f1dc93224f96640074a749d879c5ff0ded0908a' testdata/typed_ir/treedb_readonly_original_projected_get_append/projection-source-pins.json \
+            '05fd498359d174cd3f2d2fba3f45d5d6dceb1bf20288f6d0f3b3898157340a9b' testdata/typed_ir/treedb_readonly_original_projected_get/vlog_read.rs \
+            | sha256sum --strict --check
+          python3 -c 'import ast,pathlib; ast.parse(pathlib.Path("scripts/verify/qualify-treedb-original-projected-pointer-append.py").read_text(encoding="utf-8")); ast.parse(pathlib.Path("scripts/verify/verify-treedb-original-projected-pointer-append-rust.py").read_text(encoding="utf-8")); ast.parse(pathlib.Path("scripts/verify/qualify-treedb-original-observer-maintained.py").read_text(encoding="utf-8"))'
+          python3 -B - <<'PY'
+          import importlib.util, pathlib, types
+          path=pathlib.Path("scripts/verify/verify-treedb-original-projected-pointer-append-rust.py")
+          spec=importlib.util.spec_from_file_location("get_append_runtime_dispatch_contract",path)
+          mod=importlib.util.module_from_spec(spec);spec.loader.exec_module(mod)
+          seen=[]
+          def validate(*args):
+              seen.append(args)
+              return b"primary",b"ownership",{"asset":"proof-only"}
+          def stage(ctx,primary,ownership,assets):
+              assert (primary,ownership,assets)==(b"primary",b"ownership",{"asset":"proof-only"})
+              ctx.staged=True
+          mod.validate_actual_runnable_source=validate
+          mod.stage_authenticated_runnable_crate=stage
+          def ctx():
+              return types.SimpleNamespace(source="source",census="census",a=types.SimpleNamespace(trusted_primary_sha256="primary",trusted_ownership_sha256="ownership"))
+          pins={"hand_operations.rs":"hand","reader.rs":"reader","vlog_read.rs":"vlog"}
+          old=ctx();mod.authenticate_observer_only_runtime_inputs(old,True,True,pins)
+          assert seen[-1]==("source","census","primary","ownership",True,True,pins,False,False) and old.staged and old.projected_get and not old.projected_get_append and not old.projected_pointer_append
+          new=ctx();mod.authenticate_observer_only_runtime_inputs(new,True,True,pins,True)
+          assert seen[-1]==("source","census","primary","ownership",True,True,pins,True,False) and new.staged and new.projected_get and new.projected_get_append and not new.projected_pointer_append
+          pointer=ctx();mod.authenticate_observer_only_runtime_inputs(pointer,True,True,pins,True,True)
+          assert seen[-1]==("source","census","primary","ownership",True,True,pins,True,True) and pointer.staged and pointer.projected_pointer_append
+          assert len(seen)==3
+          print("PASS exact old and new pointer append runtime qualifier dispatch signatures; no source or execution authority")
+          PY
+          test -z "$(git status --porcelain=v1 --untracked-files=all)"
+      - name: Wait for current exact Core B compiler and identity qualification before custody
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          EVENT_HEAD: ${{ github.event.pull_request.head.sha }}
+          EVENT_BRANCH: ${{ github.event.pull_request.head.ref }}
+          EVENT_BASE: ${{ github.event.pull_request.base.sha }}
+          EVENT_PR: ${{ github.event.pull_request.number }}
+        run: |
+          set -euo pipefail
+          printf '%s  %s\n' '4644150d0052159db0bb3550ee3d217434158f8b030684ab5ea9527babf8dcba' .github/workflows/ci.yml | sha256sum --strict --check
+          python3 - <<'PY'
+          import json, os, re, time, urllib.request
+          repo="tree-db/rusty-gopher"
+          head=os.environ["EVENT_HEAD"]
+          branch=os.environ["EVENT_BRANCH"]
+          base=os.environ["EVENT_BASE"];merge=os.environ["GITHUB_SHA"]
+          pr_number=int(os.environ["EVENT_PR"]);assert pr_number>0
+          if (not re.fullmatch(r"[0-9a-f]{40}",head) or not re.fullmatch(r"[0-9a-f]{40}",merge)
+                  or branch!="qualify/original-pointer-append-b70a05f" or base!="efeb285d13c3e77e033b34f4d816cbb6da87f407"):
+              raise SystemExit("different exact preflight branch/head")
+          class NoRedirect(urllib.request.HTTPRedirectHandler):
+              def redirect_request(self,*args,**kwargs):
+                  raise ValueError("unexpected GitHub preflight API redirect")
+          opener=urllib.request.build_opener(urllib.request.ProxyHandler({}),NoRedirect())
+          def get(path):
+              if not path.startswith("/repos/"+repo+"/actions/") and path!="/repos/"+repo+"/pulls/"+str(pr_number):
+                  raise ValueError("unexpected preflight endpoint")
+              request=urllib.request.Request("https://api.github.com"+path,headers={
+                  "Authorization":"Bearer "+os.environ["GH_TOKEN"],"Accept":"application/vnd.github+json",
+                  "X-GitHub-Api-Version":"2022-11-28"})
+              with opener.open(request,timeout=30) as response:
+                  if response.status!=200:
+                      raise ValueError("unexpected preflight API status")
+                  return json.load(response)
+          def exact_pr():
+              pr=get("/repos/"+repo+"/pulls/"+str(pr_number))
+              if (pr["number"]!=pr_number or pr["state"]!="open" or pr["head"]["sha"]!=head
+                      or pr["head"]["ref"]!=branch or pr["base"]["sha"]!=base or pr["base"]["ref"]!="qualify/frozen-getappend-pointer-efeb285d" or pr["merge_commit_sha"]!=merge
+                      or pr["head"]["repo"]["full_name"]!=repo or pr["base"]["repo"]["full_name"]!=repo):
+                  raise SystemExit("different current exact PR head/base/merge source custody")
+          exact_pr()
+          deadline=time.monotonic()+1200
+          while time.monotonic()<deadline:
+              runs=get("/repos/"+repo+"/actions/workflows/460719020/runs?event=pull_request&head_sha="+head+"&per_page=10")["workflow_runs"]
+              matching=[r for r in runs if r["head_sha"]==head and r["head_branch"]==branch
+                  and r["event"]=="pull_request" and r["path"]==".github/workflows/ci.yml"
+                  and r["name"]=="Rusty Gopher CI" and r["head_repository"]["full_name"]==repo
+                  and r["repository"]["full_name"]==repo
+                  and len(r["pull_requests"])==1 and r["pull_requests"][0]["number"]==pr_number
+                  and r["pull_requests"][0]["head"]["sha"]==head and r["pull_requests"][0]["head"]["ref"]==branch
+                  and r["pull_requests"][0]["base"]["sha"]==base and r["pull_requests"][0]["base"]["ref"]=="qualify/frozen-getappend-pointer-efeb285d"
+                  and r["pull_requests"][0]["head"]["repo"]["id"]==1500155068 and r["pull_requests"][0]["base"]["repo"]["id"]==1500155068]
+              if len(matching)>1:
+                  raise SystemExit("ambiguous exact same-head normal compiler workflow")
+              if matching:
+                  run=matching[0];rid=run["id"];attempt=run["run_attempt"]
+                  if type(rid) is not int or type(attempt) is not int or rid<=0 or attempt<=0:
+                      raise SystemExit("invalid exact normal compiler run identity")
+                  rows=get("/repos/"+repo+"/actions/runs/"+str(rid)+"/attempts/"+str(attempt)+"/jobs?per_page=100")["jobs"]
+                  jobs=[j for j in rows if j["name"]=="Core qualification shard B"]
+                  if len(jobs)>1:
+                      raise SystemExit("ambiguous exact current Core B compiler job")
+                  if jobs:
+                      j=jobs[0]
+                      if j["head_sha"]!=head or j["run_id"]!=rid or j["run_attempt"]!=attempt:
+                          raise SystemExit("different exact same-head compiler job identity")
+                      steps={s["name"]:s for s in j.get("steps",[])}
+                      names=("Build the exact Core shard compiler","Record exact Core shard identity")
+                      observed=[steps.get(n) for n in names]
+                      if all(s is not None and s["status"]=="completed" and s["conclusion"]=="success" for s in observed):
+                          exact_pr()
+                          print(json.dumps({"status":"PASS_CURRENT_CORE_B_COMPILER_IDENTITY","head":head,
+                              "base":base,"merge":merge,"workflow_run":rid,"run_attempt":attempt,"job":j["id"],"steps":names}))
+                          break
+                      if any(s is not None and s["status"]=="completed" and s["conclusion"]!="success" for s in observed):
+                          raise SystemExit("current same-head Core B compiler or identity refused before source custody")
+                      if j["status"]=="completed":
+                          raise SystemExit("current same-head Core B completed without qualifying exact compiler steps")
+                  if run["status"]=="completed":
+                      raise SystemExit("current exact normal run completed without same-head Core B compiler proof")
+              time.sleep(15)
+          else:
+              raise SystemExit("timeout awaiting current exact normal compiler qualification; no source custody attempted")
+          PY
+      - name: Fetch exact retained original source/cache/native and previous actual revised source/runtime archives
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          tmp="$RUNNER_TEMP"
+          fetch_exact() {
+            local id="$1" bytes="$2" sha="$3" out="$4"
+            test ! -e "$out"
+            curl --silent --show-error --fail --location --max-redirs 1 --retry 0 --max-time 900 --max-filesize "$bytes" --noproxy '*' \
+              --proto '=https' --proto-redir '=https' -H "Authorization: Bearer $GH_TOKEN" \
+              --header 'Accept: application/vnd.github+json' --header 'X-GitHub-Api-Version: 2022-11-28' \
+              --output "$out.partial" "https://api.github.com/repos/tree-db/rusty-gopher/actions/artifacts/$id/zip"
+            test "$(wc -c < "$out.partial")" = "$bytes"
+            printf '%s  %s\n' "$sha" "$out.partial" | sha256sum --strict --check
+            mv "$out.partial" "$out"; chmod 0444 "$out"
+          }
+          fetch_exact 17847394750 73612657 'ceb5af461c62d5996dee7e213cd7f70a7bc7052dc9bc23a5e1f185a450155ba4' "$tmp/retained-treedb-original597-full-native-reference.zip"
+          fetch_exact 17789030735 145068479 'ade0ef622e2746470bc417706f65ed79051207891e533f4a724b21c0e32c0a02' "$tmp/retained-treedb-writer-source-success.zip"
+          fetch_exact 17787352416 329166554 'bfc92bcf04f90637639aca717d5bbc1121219644cffecc9dd60e767fb283ffdb' "$tmp/retained-treedb-original-writer-source-stop.zip"
+          fetch_exact 17777774358 89017249 'a8a51576fb2b7d9991801fb9d03103ec2cf2663c3d79b595ef449c0125a7f7e1' "$tmp/retained-treedb-page-native-input.zip"
+          fetch_exact 17879099916 141465246 '776e5b2b3f918f2a64c822987d65ed86c41e388ce5c2d58c977e58d40638d10b' "$tmp/retained-actual-revised-observer-source.zip"
+          fetch_exact 17879033524 9976996 '564d95455444677f3baf58ecbf09828facfe9b6027f8932281ca1c4d24826efb' "$tmp/retained-actual-revised-observer-runtime.zip"
+          fetch_exact 17896194238 89514905 '4642541c89547c018e0a30eea4db91c17f6312e6cd132975a953b21b0881c9ce' "$tmp/retained-actual-qualified-getappend-source.zip"
+          fetch_exact 17896547174 10248567 'ae36f2f2968cacdc5b92329b475744af0645d98775f6da7ae6f12e10fd783456' "$tmp/retained-actual-qualified-getappend-runtime.zip"
+          fetch_exact 17894993647 4286163 '0a915233e0c3654140a05d947949eee6808f8d0b27cf789ae9d0d6a90a2f1dbd' "$tmp/retained-actual-neutral-pointer-append.zip"
+      - name: Actual new integrated projected pointer append compiler and current distinct source emission
+        id: observer
+        shell: bash
+        run: |
+          set -euo pipefail
+          tmp="$RUNNER_TEMP"
+          proof="$tmp/original597-v11-owned-hybrid-attempt-proof"
+          python3 scripts/verify/qualify-treedb-original-projected-pointer-append.py source \
+            --repository "$GITHUB_WORKSPACE" --evidence "$proof" \
+            --native-artifact "$tmp/retained-treedb-original597-full-native-reference.zip" \
+            --latest-artifact "$tmp/retained-treedb-writer-source-success.zip" \
+            --eight-artifact "$tmp/retained-treedb-original-writer-source-stop.zip" \
+            --preseed-artifact "$tmp/retained-treedb-page-native-input.zip" \
+            --revised-source-artifact "$tmp/retained-actual-revised-observer-source.zip" \
+            --revised-runtime-artifact "$tmp/retained-actual-revised-observer-runtime.zip" \
+            --qualified-get-append-source-artifact "$tmp/retained-actual-qualified-getappend-source.zip" \
+            --qualified-get-append-runtime-artifact "$tmp/retained-actual-qualified-getappend-runtime.zip" \
+            --neutral-pointer-append-artifact "$tmp/retained-actual-neutral-pointer-append.zip"
+          test -f "$proof/RESULT.json"
+          test ! -e "$proof/STOP.json"
+          test ! -e "$proof/combined-output"
+          test ! -e "$proof/generated-runnable"
+          test -z "$(git status --porcelain=v1 --untracked-files=all)"
+          python3 - "$proof/RESULT.json" "$GITHUB_OUTPUT" <<'PY'
+          import hashlib,json,re,sys
+          row=json.load(open(sys.argv[1]))
+          assert row["schema"]=="treedb-original-projected-methods-pointer-append-source-qualification/v1"
+          assert row["native_reexecution"] is False and row["prior_rust_reexecution"] is False and row["host_go_list_reexecution"] is False
+          assert row["actual_prior_source_runtime_inputs_immutable"] is True and row["actual_prior_neutral_pointer_proof_retained"] is True and row["retained_exact_unchanged_get_append_provider_proof"] is True
+          assert row["source_startup_execution_authority"] is False and row["original_unentered_startup_executed"] is False
+          assert row["universal_original_startup_equivalence"] is False and row["original_runtime_parity"] is False
+          with open(sys.argv[2],"a") as out:
+              if row["status"]=="PROJECTED_METHODS_POINTER_APPEND_SOURCE_EMITTED_NOT_EXECUTED":
+                  assert row["runnable_entrypoint"] is True and row["rust_emitted"] is True and row["actual_retained_manual_count"]==11 and row["actual_separate_projected_lower_count"]==3 and row["actual_total_hand_logical_boundaries"]==14
+                  for k,field in (("census","actual_generated_census"),("primary","actual_primary_receipt"),("ownership","actual_ownership_ledger")):
+                      digest=row[field]["sha256"];assert re.fullmatch(r"[0-9a-f]{64}",digest)
+                      print(k+"="+digest,file=out)
+                  print("source_result_sha="+hashlib.sha256(open(sys.argv[1],"rb").read()).hexdigest(),file=out)
+                  print("emitted=true",file=out)
+              else:
+                  raise ValueError("different actual projected emission status")
+          PY
+      - name: Install pinned Rust only after genuine projected output
+        if: steps.observer.outputs.emitted == 'true'
+        shell: bash
+        run: rustup toolchain install 1.93.1 --profile minimal --no-self-update
+      - name: Restore exact retained Rust dependencies and frozen DB only after genuine output
+        if: steps.observer.outputs.emitted == 'true'
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          tmp="$RUNNER_TEMP"
+          fetch_exact() {
+            local id="$1" bytes="$2" sha="$3" out="$4"
+            test ! -e "$out"
+            curl --silent --show-error --fail --location --max-redirs 1 --retry 0 --max-time 900 --max-filesize "$bytes" --noproxy '*' \
+              --proto '=https' --proto-redir '=https' -H "Authorization: Bearer $GH_TOKEN" \
+              --header 'Accept: application/vnd.github+json' --header 'X-GitHub-Api-Version: 2022-11-28' \
+              --output "$out.partial" "https://api.github.com/repos/tree-db/rusty-gopher/actions/artifacts/$id/zip"
+            test "$(wc -c < "$out.partial")" = "$bytes"
+            printf '%s  %s\n' "$sha" "$out.partial" | sha256sum --strict --check
+            mv "$out.partial" "$out"; chmod 0444 "$out"
+          }
+          fetch_exact 17852943000 1487847 '3e9731bae0fa9198a678926a211fb06f22dc2640e602aba150f5bde379ad961c' "$tmp/retained-treedb-bounded-reader.zip"
+          fetch_exact 17848944184 4943159 '13c847bc110695d607cfe4bc1006b31f8faa4e1093cdf78375ca7d650e1a86c4' "$tmp/retained-original597-dict0-codec.zip"
+          fetch_exact 17792242242 2258282 '51a58da132c4f72c5c4a4e7357c91aab2e9b5bb4086ceb718aad4855abe94918' "$tmp/retained-original597-sha2-custody.zip"
+          fetch_exact 17790590179 23347868 '90b15a64a47f676f4ae3be940fef336cb9b2964acbdbce39c5e725b89998a9c6' "$tmp/retained-original597-frozen-writer.zip"
+      - name: Actual generated conditional pointer helper Go-free debug/release frozen DB parity (unchanged provider not rerun)
+        if: steps.observer.outputs.emitted == 'true'
+        shell: bash
+        env:
+          CENSUS_SHA: ${{ steps.observer.outputs.census }}
+          PRIMARY_SHA: ${{ steps.observer.outputs.primary }}
+          OWNERSHIP_SHA: ${{ steps.observer.outputs.ownership }}
+          SOURCE_RESULT_SHA: ${{ steps.observer.outputs.source_result_sha }}
+        run: |
+          set -euo pipefail
+          tmp="$RUNNER_TEMP"
+          proof="$tmp/original597-v11-owned-hybrid-attempt-proof"
+          build_proof="$tmp/original-projected-pointer-append-offline-rust-proof"
+          python3 scripts/verify/qualify-treedb-original-projected-pointer-append.py runtime \
+            --repository "$GITHUB_WORKSPACE" --generated "$proof/generated-projected-methods-pointer-append" \
+            --census "$proof/GENERATED-PROJECTED-METHODS-POINTER-APPEND-PHYSICAL-CENSUS.json" --census-sha256 "$CENSUS_SHA" \
+            --trusted-primary-sha256 "$PRIMARY_SHA" --trusted-ownership-sha256 "$OWNERSHIP_SHA" --evidence "$build_proof" \
+            --qualified-source-result "$proof/RESULT.json" --qualified-source-result-sha256 "$SOURCE_RESULT_SHA" \
+            --codec-artifact "$tmp/retained-original597-dict0-codec.zip" \
+            --sha-artifact "$tmp/retained-original597-sha2-custody.zip" \
+            --reader-artifact "$tmp/retained-treedb-bounded-reader.zip" \
+            --native-artifact "$tmp/retained-treedb-original597-full-native-reference.zip" \
+            --writer-artifact "$tmp/retained-original597-frozen-writer.zip"
+          test -f "$build_proof/RESULT.json"
+          test ! -e "$build_proof/STOP.json"
+          python3 - "$build_proof/RESULT.json" <<'PY'
+          import json,sys
+          row=json.load(open(sys.argv[1]))
+          assert row["schema"]=="original-generated-archived-owned-projected-methods-pointer-append-experiment-offline-parity/v1" and row["status"]=="PASS"
+          assert row["retained_exact_unchanged_get_append_provider_proof"] is True and row["prior_provider_test_reexecution"] is False
+          assert row["actual_frozen_database_immutable"] is True and row["native_reexecution"] is False
+          PY
+          test -z "$(git status --porcelain=v1 --untracked-files=all)"
+      - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f
+        if: always()
+        with:
+          name: original-projected-pointer-append-offline-rust-proof
+          path: ${{ runner.temp }}/original-projected-pointer-append-offline-rust-proof/**
+          if-no-files-found: ignore
+          retention-days: 14
+          include-hidden-files: true
+      - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f
+        if: always()
+        with:
+          name: original-projected-pointer-append-source-proof
+          path: ${{ runner.temp }}/original597-v11-owned-hybrid-attempt-proof/**
+          if-no-files-found: warn
+          retention-days: 14
+          include-hidden-files: true
