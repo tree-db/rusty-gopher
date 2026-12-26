@@ -168,6 +168,14 @@ func typedIRMathEvidenceConstantInit(info *types.Info,e ast.Expr)bool{
 
 func TestTypedIRMathPureSelectedSourceEvidence(t *testing.T){
     if runtime.Version()!="go1.26.3"||runtime.GOOS!="linux"||runtime.GOARCH!="amd64"{t.Skip("selected evidence is pinned to Go1.26.3 linux/amd64")}
+    // The source loader invokes a separate Go executable. Bind it and
+    // its effective settings to the pinned test SDK, not the caller's
+    // persistent Go configuration or shell-selected target profile.
+    t.Setenv("PATH",filepath.Join(runtime.GOROOT(),"bin")+string(os.PathListSeparator)+os.Getenv("PATH"))
+    for key,value:=range map[string]string{
+        "GOENV":"off","GOWORK":"off","GOTOOLCHAIN":"local","GOOS":"linux","GOARCH":"amd64","GOAMD64":"v1",
+        "GOFLAGS":"","GOEXPERIMENT":"","GOCOMPILEDEBUG":"",
+    }{t.Setenv(key,value)}
     const source=`package main
 import "math"
 func observe(v float64,w float32,k int){
