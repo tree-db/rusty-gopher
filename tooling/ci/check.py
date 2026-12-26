@@ -154,6 +154,7 @@ def parity(cli):
 
         recursive_list_capsule(cli, env, native, tools/"cargo", w)
         recursive_list_capsule(cli, env, native, tools/"cargo", w, outer=True)
+        initialized_library_cli_smoke(cli, env, native, tools/"cargo", w)
 
 
 def recursive_list_capsule(cli, go_env, rust_env, cargo, work, *, outer=False):
@@ -309,6 +310,84 @@ def recursive_list_capsule(cli, go_env, rust_env, cargo, work, *, outer=False):
           all((crate / p).read_bytes() == data for p, data in rust_sources.items()),
           "recursive owner capsule source custody changed")
     print(f"Authored recursive {display} capsule: native normalized + one linked Go-free Rust debug Example", flush=True)
+
+
+def initialized_library_cli_smoke(cli, go_env, rust_env, cargo, work):
+    """Recurring small production CLI + external Rust session smoke.
+
+    This is a distinct authored local library, not the retained isolated
+    CLI/native/poison qualification and not another native parity claim.
+    """
+    original = ROOT / "tooling/ci/testdata/initialized-library-cli-smoke"
+    expected = {"go.mod", "library.go", "consumer.rs"}
+
+    def census(where):
+        return {p.relative_to(where).as_posix(): hashlib.sha256(p.read_bytes()).hexdigest()
+                for p in where.rglob("*") if p.is_file()}
+
+    before = census(original)
+    check(set(before) == expected, "unexpected initialized library smoke fixture roster")
+    where = work / "initialized-library-cli-smoke"
+    where.mkdir()
+    source, library, consumer, target, clean = (where / name for name in
+        ("go-source", "generated-library", "external-consumer", "target", "clean"))
+    shutil.copytree(original, source)
+    check(census(source) == before, "initialized library smoke source copy changed")
+    command = [cli, "translate", "--source", source, "--package", ".",
+               "--backend", "typed-ir", "--tests", "omit", "--postprocess", "none"]
+    run(*command, "--initialized-library-export", "Value", "--out", library, env=go_env)
+    refused = where / "invalid-output"
+    bad = subprocess.run([str(x) for x in command +
+                         ["--initialized-library-export", "Missing", "--out", refused]],
+                        cwd=where, env=go_env, capture_output=True, timeout=90)
+    check(bad.returncode == 2 and not bad.stdout and not refused.exists() and not refused.is_symlink(),
+          "invalid initialized library export did not fail before output")
+    failure = json.loads(bad.stderr)
+    check(failure["code"] == "typed-ir-unsupported" and
+          "actual checked exported package function Missing" in failure["detail"],
+          "wrong initialized library invalid export diagnostic")
+    receipt = json.loads((library / "go2rust-initialized-library.json").read_text())
+    check(receipt["Schema"] == "go2rust-ordinary-initialized-library/v1" and
+          receipt["Package"] == "example.invalid/initialized-library-cli-smoke" and
+          [row["Name"] for row in receipt["Exports"]] == ["Value"] and
+          receipt["PublicRawGeneratedFunctions"] is False and
+          len(receipt["InitPackages"]) == 1 and
+          not (library / "src/main.rs").exists(),
+          "wrong actual selected initialized scalar library")
+    rust_source = (library / "src/lib.rs").read_text()
+    check("pub fn call_Value(" in rust_source and "pub fn call_Unselected(" not in rust_source and
+          not re.search(r"^pub mod ", rust_source, re.MULTILINE),
+          "initialized library exposed an unselected or raw package function")
+    emitted = census(library)
+    consumer.mkdir()
+    (consumer / "src").mkdir()
+    shutil.copyfile(source / "consumer.rs", consumer / "src/main.rs")
+    (consumer / "Cargo.toml").write_text(
+        '[package]\nname = "initialized-library-cli-smoke"\nversion = "0.0.0"\nedition = "2021"\n'
+        '[dependencies]\ngo2rust-output = { path = "../generated-library" }\n')
+    e = {**rust_env, "CARGO_TARGET_DIR": str(target)}
+    check(not shutil.which("go", path=e["PATH"]), "Go visible in external initialized library smoke")
+    run(cargo, "generate-lockfile", "--offline", cwd=consumer, env=e)
+    meta = json.loads(run(cargo, "metadata", "--format-version=1", "--locked", "--offline",
+                          cwd=consumer, env=e, capture=True))
+    check({p["name"] for p in meta["packages"]} == {"go2rust-output", "initialized-library-cli-smoke"} and
+          all(p["source"] is None for p in meta["packages"]),
+          "unexpected external Rust dependency in initialized library smoke")
+    run(cargo, "build", "--locked", "--offline", cwd=consumer, env=e)
+    clean.mkdir()
+    binary = clean / "consumer"
+    shutil.copyfile(target / "debug/initialized-library-cli-smoke", binary)
+    binary.chmod(0o500)
+    empty = where / "empty-path"
+    empty.mkdir()
+    result = subprocess.run([binary], cwd=clean, env={**e, "PATH": str(empty)},
+                            capture_output=True, timeout=60)
+    check((result.returncode, result.stdout, result.stderr) == (0, b"initialized 23\n", b""),
+          f"external initialized library consumer failed: {result.returncode}, {result.stdout!r}, {result.stderr!r}")
+    check(census(source) == before and census(original) == before and census(library) == emitted,
+          "initialized library smoke changed original or generated source")
+    print("Initialized library production CLI: scalar export + invalid selection + external Rust session smoke passed",
+          flush=True)
 
 
 def main():
