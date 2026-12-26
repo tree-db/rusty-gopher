@@ -38,14 +38,23 @@ struct JoinedError {
 }
 fn joined_error_message(owner: &Rc<JoinedError>, (): ()) -> Vec<u8> {
     let mut message=Vec::new();
-    // A child Error method can observe or modify the returned Unwrap
-    // slice, so sample each slot immediately before the actual call.
-    for index in 0..owner.causes.len() {
-        if index!=0{message.push(b'\n');}
-        let cause=owner.causes.get(index);
-        let child=cause.bind_method::<(),Vec<u8>>(owner.error_method)
-            .expect("Go errors.Join child Error method").call(());
-        message.extend(child);
+    // One frame per exact native Join. Do not recursively enter the
+    // private Join adapter or eagerly materialize its child messages.
+    // Each slot remains sampled immediately before its actual visit.
+    let mut frames=vec![(owner.causes.clone(),owner.error_method,0i64)];
+    while let Some((causes,key,next))=frames.last_mut(){
+        if *next==causes.len(){frames.pop();continue;}
+        if *next!=0{message.push(b'\n');}
+        let cause=causes.get(*next);
+        let method=*key;
+        *next+=1;
+        if let Some(join)=cause.assert_concrete::<Rc<JoinedError>>(TypeKey::NATIVE_JOIN_ERROR){
+            frames.push((join.causes.clone(),join.error_method,0));
+        }else{
+            let child=cause.bind_method::<(),Vec<u8>>(method)
+                .expect("Go errors.Join child Error method").call(());
+            message.extend(child);
+        }
     }
     message
 }
@@ -148,34 +157,45 @@ pub fn is_error(mut error:InterfaceValue,target:InterfaceValue,keys:ErrorIsKeys)
         return Ok(error.is_nil()&&target.is_nil());
     }
     let target_comparable=target.dynamic_type().expect("Go nonnil error interface type").comparable;
-    loop{
-        if target_comparable&&error.go_equal(&target).map_err(ErrorIsFault::Equality)?{
-            return Ok(true);
-        }
-        if let Some(actual)=error.assert_interface(&[keys.is_method]){
-            if actual.bind_method::<(InterfaceValue,),bool>(keys.is_method)
-                .expect("Go errors.Is method dispatch").call((target.clone(),)){
+    // Retain only the actual shared child slice and next visit index.
+    // This preserves depth-first short-circuiting while avoiding Rust
+    // recursion for an arbitrarily deep finite canonical Join chain.
+    let mut frames:Vec<(Slice<InterfaceValue>,i64)>=Vec::new();
+    'visit: loop{
+        if !error.is_nil(){
+            if target_comparable&&error.go_equal(&target).map_err(ErrorIsFault::Equality)?{
                 return Ok(true);
             }
-        }
-        if let Some(actual)=error.assert_interface(&[keys.unwrap]){
-            error=actual.bind_method::<(),InterfaceValue>(keys.unwrap)
-                .expect("Go errors.Is Unwrap dispatch").call(());
-            if error.is_nil(){return Ok(false);}
-            continue;
-        }
-        // Built-in Join supplies the exact private native multi-owner.
-        // Preserve Go depth-first order and sample each shared child
-        // just before visiting it. Other multi-unwrappers remain refused.
-        if error.implements(&[keys.unwrap_many]){
-            if error.dynamic_type().map(|info|info.key)!=Some(TypeKey::NATIVE_JOIN_ERROR){
-                return Err(ErrorIsFault::UnprovedMultiUnwrap);
+            if let Some(actual)=error.assert_interface(&[keys.is_method]){
+                if actual.bind_method::<(InterfaceValue,),bool>(keys.is_method)
+                    .expect("Go errors.Is method dispatch").call((target.clone(),)){
+                    return Ok(true);
+                }
             }
-            let children=error.bind_method::<(),Slice<InterfaceValue>>(keys.unwrap_many)
-                .expect("Go errors.Join Unwrap method").call(());
-            for index in 0..children.len(){
-                if is_error(children.get(index),target.clone(),keys)?{return Ok(true);}
+            if let Some(actual)=error.assert_interface(&[keys.unwrap]){
+                error=actual.bind_method::<(),InterfaceValue>(keys.unwrap)
+                    .expect("Go errors.Is Unwrap dispatch").call(());
+                continue 'visit;
             }
+            // Only the canonical private native Join owner may expose
+            // the multi-unwrap operation in this bounded provider.
+            if error.implements(&[keys.unwrap_many]){
+                if error.dynamic_type().map(|info|info.key)!=Some(TypeKey::NATIVE_JOIN_ERROR){
+                    return Err(ErrorIsFault::UnprovedMultiUnwrap);
+                }
+                let children=error.bind_method::<(),Slice<InterfaceValue>>(keys.unwrap_many)
+                    .expect("Go errors.Join Unwrap method").call(());
+                frames.push((children,0));
+            }
+        }
+        // Fetch exactly one actual child immediately before visiting it.
+        // A previous child callback can modify later siblings through
+        // Unwrap's shared slice; never snapshot the slots into a Vec.
+        while let Some((children,next))=frames.last_mut(){
+            if *next==children.len(){frames.pop();continue;}
+            error=children.get(*next);
+            *next+=1;
+            continue 'visit;
         }
         return Ok(false);
     }

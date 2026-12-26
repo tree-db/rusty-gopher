@@ -1,0 +1,60 @@
+package main
+
+import "errors"
+
+type many interface { Unwrap() []error }
+
+type changer struct {
+    siblings []error
+    replacement error
+    calls int
+}
+
+func (c *changer) Error() string {
+    c.calls++
+    c.siblings[1] = c.replacement
+    return "first"
+}
+func (c *changer) Is(target error) bool {
+    c.calls++
+    c.siblings[1] = c.replacement
+    return false
+}
+
+func main() {
+    // Keep each actual native owner independently live until the
+    // observation is complete. Release top-down to isolate traversal
+    // depth from ownership destruction in the generated runtime.
+    const depth = 16384
+    leaf := errors.New("leaf")
+    miss := errors.New("miss")
+    levels := make([]error, depth)
+    root := leaf
+    for i := 0; i < depth; i++ {
+        root = errors.Join(root)
+        levels[i] = root
+    }
+    text := root.Error()
+    println("depth", depth, len(text), text == "leaf", errors.Is(root, leaf), errors.Is(root, miss), errors.Is(root, root))
+    root = nil
+    for i := depth - 1; i >= 0; i-- {
+        levels[i] = nil
+    }
+    println("released", root == nil, levels[0] == nil, levels[depth-1] == nil)
+
+    original := errors.New("old")
+    replacement := errors.New("new")
+    c := &changer{replacement: replacement}
+    var self error = c
+    fan := errors.Join(self, original)
+    c.siblings = fan.(many).Unwrap()
+    println("before", c.calls, c.siblings[1] == original)
+    text = fan.Error()
+    println("render", len(text), text == "first\nnew", c.calls, c.siblings[1] == replacement)
+    c.siblings[1] = original
+    hit := errors.Is(fan, replacement)
+    println("late", hit, c.calls, c.siblings[1] == replacement)
+    selfHit := errors.Is(fan, self)
+    println("short", selfHit, c.calls)
+    c.siblings = nil
+}
