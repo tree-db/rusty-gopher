@@ -1,0 +1,80 @@
+name: Ordinary typed-IR sequential canonical stock atomic Pointer[T] fixed record-field owner-element slice qualification
+on:
+  pull_request:
+    paths:
+      - '.github/workflows/typed-ir-atomic-pointer-field-slice-neutral.yml'
+      - 'scripts/verify/verify-typed-ir-atomic-pointer-field-slice-neutral.py'
+      - 'testdata/typed_ir/atomic_pointer_field_slice_neutral/**'
+permissions:
+  contents: read
+jobs:
+  source-first:
+    name: Optional / actual ordinary sequential atomic Pointer[T] fixed record-field owner-element slice source and fresh parity
+    if: ${{ github.head_ref == 'qualify/atomic-pointer-field-slice-ordinary' && github.base_ref == 'qualify/frozen-atomic-pointer-field-slice-47242004' && github.event.pull_request.head.repo.full_name == github.repository }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          persist-credentials: false
+          fetch-depth: 2
+      - name: Check exact frozen ordinary compiler and authored fixture
+        shell: bash
+        env:
+          EVENT_HEAD: ${{ github.event.pull_request.head.sha }}
+          EVENT_BASE: ${{ github.event.pull_request.base.sha }}
+        run: |
+          set -euo pipefail
+          expected_base=47242004619370b3e92cb633d99891da5ec1bd37
+          test "$EVENT_BASE" = "$expected_base"
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          test "$(git rev-parse HEAD^1)" = "$expected_base"
+          test "$(git rev-parse HEAD^1^{tree})" = '285f7f7599a58a8014bcd7e2f98d82edfecb0378'
+          test "$(git rev-parse HEAD^2)" = "$EVENT_HEAD"
+          test "$(git rev-parse HEAD^{tree})" = "$(git rev-parse "$EVENT_HEAD^{tree}")"
+          test "$(git rev-parse HEAD:internal/compiler)" = '4391ead5225b8df7b8794622cf3a3c54498a86ca'
+          test "$(git rev-parse HEAD:internal/compiler/runtime)" = 'a2944a6335a58ebc4d770bdf36f0e64315fde584'
+          paths="$(printf '%s\n' '.github/workflows/typed-ir-atomic-pointer-field-slice-neutral.yml' 'scripts/verify/verify-typed-ir-atomic-pointer-field-slice-neutral.py' 'testdata/typed_ir/atomic_pointer_field_slice_neutral/go.mod.txt' 'testdata/typed_ir/atomic_pointer_field_slice_neutral/main.go.txt')"
+          test "$(git diff --name-only --no-renames "$expected_base" "$EVENT_HEAD" | LC_ALL=C sort)" = "$paths"
+          test "$(git hash-object testdata/typed_ir/atomic_pointer_field_slice_neutral/go.mod.txt)" = '6d98c4f9d2a4ee3fda073f597558b1419506ec3f'
+          test "$(git hash-object testdata/typed_ir/atomic_pointer_field_slice_neutral/main.go.txt)" = '22c5e3aca3fab924383c3a5a2028d9d3d5d5b3ca'
+          test "$(git hash-object scripts/verify/verify-typed-ir-atomic-pointer-field-slice-neutral.py)" = '77f731e67de29d427c69ec37ed9398d6524db9b2'
+          python3 -B -c 'import ast,pathlib; ast.parse(pathlib.Path("scripts/verify/verify-typed-ir-atomic-pointer-field-slice-neutral.py").read_text(encoding="utf-8"))'
+          test -z "$(git status --porcelain=v1 --untracked-files=all)"
+      - uses: actions/setup-go@924ae3a1cded613372ab5595356fb5720e22ba16
+        with:
+          go-version: '1.26.3'
+          check-latest: false
+          cache: false
+      - name: Actual ordinary checked typed-IR source admission only
+        id: source
+        shell: bash
+        run: |
+          set -euo pipefail
+          python3 -B scripts/verify/verify-typed-ir-atomic-pointer-field-slice-neutral.py source \
+            --repository "$GITHUB_WORKSPACE" --proof "$RUNNER_TEMP/atomic-pointer-field-slice-proof" \
+            --work "$RUNNER_TEMP/atomic-pointer-field-slice-work"
+          test -f "$RUNNER_TEMP/atomic-pointer-field-slice-proof/SOURCE-RESULT.json"
+          test ! -e "$RUNNER_TEMP/atomic-pointer-field-slice-proof/STOP.json"
+          test -z "$(git status --porcelain=v1 --untracked-files=all)"
+      - name: Install Rust only after genuine ordinary source emission
+        if: steps.source.outcome == 'success'
+        shell: bash
+        run: rustup toolchain install 1.93.1 --profile minimal --no-self-update
+      - name: Actual new Rust debug/release builds and one fresh native parity
+        if: steps.source.outcome == 'success'
+        shell: bash
+        run: |
+          set -euo pipefail
+          python3 -B scripts/verify/verify-typed-ir-atomic-pointer-field-slice-neutral.py runtime \
+            --repository "$GITHUB_WORKSPACE" --proof "$RUNNER_TEMP/atomic-pointer-field-slice-proof" \
+            --work "$RUNNER_TEMP/atomic-pointer-field-slice-work"
+          test -f "$RUNNER_TEMP/atomic-pointer-field-slice-proof/RESULT.json"
+          test -z "$(git status --porcelain=v1 --untracked-files=all)"
+      - name: Preserve actual source refusal or fresh qualified outputs
+        if: always() && steps.source.outcome != 'skipped'
+        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f
+        with:
+          name: atomic-pointer-field-slice-ordinary-${{ github.run_id }}-${{ github.run_attempt }}-${{ github.sha }}
+          path: ${{ runner.temp }}/atomic-pointer-field-slice-proof
+          if-no-files-found: error
