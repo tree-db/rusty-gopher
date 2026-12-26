@@ -1,0 +1,51 @@
+{
+  "schema": "rusty-gopher-observed-native-original-candidate/v1",
+  "go": "go1.26.3",
+  "rust": "1.93.1",
+  "target": "linux/amd64",
+  "upstream": "golang/go",
+  "commit": "2dc996f71b0ebafb77e64433e58333e049488a3c",
+  "license_sha256": "911f8f5782931320f5b8d1160a76365b83aea6447ee6c04fa6d5591467db9dad",
+  "purpose": "First current unchanged official bigalg candidate after actual primitive slice builtin diagnostic header qualification. The prior native result is independently verified observed metadata, not a new native run or raw receipt supplied. No reconstruction, archive access/transfer, historical Rust or native replay. Current CLI and new Go-free Rust only if emitted.",
+  "historical_selection": {
+    "path": "audits/official-go/cohorts/typed-ir-aggregate-loop-interface.json",
+    "git": "f9a62005a03518a545c0d5b50a33990d5ca800de",
+    "sha256": "6aa61489335e5f7816154aa33a4808e7f446909fd3830f6124b20d535f6e4612"
+  },
+  "source": {
+    "id": "bigalg",
+    "path": "test/bigalg.go",
+    "bytes": 2169,
+    "git": "60e822942e2826367093350db4346f6556224c34",
+    "sha256": "ef8c95aee8f8abeb3579b8471333b900a9eeab518d6b60effe03085a96febbf0",
+    "output": null
+  },
+  "prior_observed": {
+    "pr": 1074,
+    "run": 51851523391,
+    "artifact": 17873967797,
+    "artifact_bytes": 181208,
+    "artifact_sha256": "e83e4be67d2a4d3e8e8edf36b1bb239ab8e3160a84d898f7ce19bfb80a70b506",
+    "receipt_bytes": 6992,
+    "receipt_sha256": "a41d47eeb0f252d1d28d2de1648cd9574b0efa997f86cff9f843b8d1010eaeee",
+    "source_sha256": "ef8c95aee8f8abeb3579b8471333b900a9eeab518d6b60effe03085a96febbf0",
+    "native_observed": {
+      "exit": 0,
+      "stdout_bytes": 0,
+      "stdout_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "stderr_bytes": 0,
+      "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    },
+    "prior_translation_exit": 2,
+    "prior_primary": {
+      "code": "typed-ir-unsupported",
+      "path": "bigalg.go",
+      "line": 23,
+      "column": 3,
+      "detail": "scalar print formatting not yet lowered for []int"
+    },
+    "prior_raw_receipt_embedded": false,
+    "raw_transfer": false,
+    "native_reexecution": false
+  }
+}
