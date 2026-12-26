@@ -1,6 +1,6 @@
 package compiler
 
-// Canonical native stock bytes.Equal, Compare, HasPrefix, and HasSuffix. Operands are
+// Canonical stock bytes comparisons, boundary checks, and ordinary search. Operands are
 // already sampled Go slice descriptors from the common typed IR. This
 // independent provider does not admit Buffer, Reader, other bytes
 // calls/state, retained functions, or any application-specific source.
@@ -38,8 +38,9 @@ func typedIRBytesContainsOnce(files []string,name string)bool{
 // Go export metadata. The full bytes source selection is pinned,
 // including its private error/constant initialization. Also bind the
 // selected actual Linux/amd64 bytealg comparison implementation. The
-// Rust kernel implements only these four documented total operations,
-// not the Go assembler or a general bytealg API.
+// Base receipt implements four documented total operations; a separate
+// lazy receipt authenticates three ordinary search roots. Neither emits
+// the Go assembler or a general bytealg API.
 func authenticateTypedIRBytesSource(profile *typedIRStockProfile)(*typedIRBytesSourceProfile,error){
     if profile==nil||profile.GoVersion!="go1.26.3"||profile.GoOS!="linux"||profile.GoArch!="amd64"||
         !filepath.IsAbs(profile.GoRoot){
@@ -92,10 +93,71 @@ func authenticateTypedIRBytesSource(profile *typedIRStockProfile)(*typedIRBytesS
     return &typedIRBytesSourceProfile{root:root,dir:dir,bytealgDir:depDir},nil
 }
 
+// A separate receipt adds only the selected dependencies of Index and
+// IndexByte. Ordinary Equal/Compare and boundary-only programs retain
+// their previous source gate; no private bytealg function is callable.
+type typedIRBytesSearchSourceProfile struct {
+    stock *typedIRStockProfile
+    bytes *typedIRBytesSourceProfile
+}
+
+func authenticateTypedIRBytesSearchSource(profile *typedIRStockProfile,source *typedIRBytesSourceProfile)(*typedIRBytesSearchSourceProfile,error){
+    if profile==nil||source==nil||profile.GoVersion!="go1.26.3"||profile.GoOS!="linux"||
+        profile.GoArch!="amd64"||profile.GoAMD64!="v1"||profile.GoFlags!=""||profile.GoExperiment!=""||
+        os.Getenv("GOCOMPILEDEBUG")!=""||os.Getenv("GOEXPERIMENT")!=""{
+        return nil,fmt.Errorf("byte search requires the pinned ordinary Go source profile")
+    }
+    root,err:=filepath.EvalSymlinks(profile.GoRoot)
+    if err!=nil||root!=source.root{return nil,fmt.Errorf("byte search source root differs")}
+    // The existing authenticated source profile binds bytes and bytealg
+    // directories and all selected public bytes source. Here independently
+    // bind the actual compiled selection for both packages.
+    for _,row:=range []struct{path,dir string}{{"bytes",source.dir},{"internal/bytealg",source.bytealgDir}}{
+        meta,ok:=profile.packages[row.path]
+        if !ok||!meta.Goroot||!meta.Standard||meta.ImportPath!=row.path{return nil,fmt.Errorf("missing actual byte search source metadata: %s",row.path)}
+        selected,err:=filepath.EvalSymlinks(meta.Dir)
+        if err!=nil||selected!=row.dir{return nil,fmt.Errorf("byte search selected source directory differs: %s",row.path)}
+        goFiles,err:=typedIRStockInventoryNames(row.dir,meta.GoFiles,false);if err!=nil{return nil,err}
+        compiled,err:=typedIRStockInventoryNames(row.dir,profile.compiledGoFiles[row.path],true);if err!=nil{return nil,err}
+        if !typedIRStockInventorySameSet(goFiles,compiled){return nil,fmt.Errorf("byte search compiled source selection differs: %s",row.path)}
+    }
+    dep:=profile.packages["internal/bytealg"]
+    // CPU features choose different search kernels/cutoffs, but not the
+    // public result. Bind their actual package identity, without exposing
+    // CPU feature state or emitting any private dependency.
+    cpu,ok:=profile.packages["internal/cpu"]
+    if !ok||!cpu.Standard||!cpu.Goroot||cpu.ImportPath!="internal/cpu"||!typedIRBytesContainsOnce(dep.Imports,"internal/cpu"){
+        return nil,fmt.Errorf("missing actual byte search CPU dependency")
+    }
+    cpuDir,err:=filepath.EvalSymlinks(cpu.Dir)
+    if err!=nil||cpuDir!=filepath.Join(source.root,"src","internal","cpu"){return nil,fmt.Errorf("byte search CPU dependency directory differs")}
+    for _,pin:=range []struct{name,digest string;assembly bool}{
+        {"index_native.go","885de0c47293c3e4d7083972be04e365e66cc4e9411a59393b2b835fba3e3105",false},
+        {"index_amd64.go","77d0b48b8915657b09447ba36b163134a0e3fd08a776668dbf2dadfda6915bb4",false},
+        {"index_amd64.s","f475516c44e8a0bcffbef3a08daec4842d42f0f5eb211857e8af0a81d2bdad8e",true},
+        {"indexbyte_native.go","3f9ee9987e6f71d2e7729feece762016488547d3762db2aa20030fe449898331",false},
+        {"indexbyte_amd64.s","362335dc6a582b92f6def9f118dbdbb492194862b322b94dcedde6d90717549f",true},
+        {"bytealg.go","d13371f1998de1505505052cfdf98f27e7bd8840ce5aa4736235ec3f629a9ba1",false},
+        {"equal_native.go","1db4aa0b4f804a208dbe4e8894fe05949d72e9b4492ef9fcac517e00571fe02f",false},
+        {"equal_amd64.s","d5c88b17e90ab21582c77774684d90ca244f3224f09d05625de4d9c2d56b2b21",true},
+    }{
+        files:=dep.GoFiles;if pin.assembly{files=dep.SFiles}
+        if !typedIRBytesContainsOnce(files,pin.name){return nil,fmt.Errorf("missing selected byte search dependency: %s",pin.name)}
+        if err:=typedIRBytesPinnedFile(source.bytealgDir,pin.name,pin.digest);err!=nil{return nil,err}
+    }
+    return &typedIRBytesSearchSourceProfile{stock:profile,bytes:source},nil
+}
+
+func typedIRBytesSearchName(name string)bool{
+    switch name{case "Contains","Index","IndexByte":return true}
+    return false
+}
+
 type typedIRBytesOperation struct {
     name string
     equal bool // retained exact Equal-only discriminator for existing callers
     result types.Type
+    second types.Type
 }
 
 func typedIRBytesSignature(fn *types.Func)(typedIRBytesOperation,bool,error){
@@ -103,18 +165,19 @@ func typedIRBytesSignature(fn *types.Func)(typedIRBytesOperation,bool,error){
         fn.Origin()!=fn||fn.Pkg().Scope().Lookup(fn.Name())!=fn{
         return typedIRBytesOperation{},false,nil
     }
+    byts:=types.NewSlice(types.Typ[types.Uint8])
     var op typedIRBytesOperation
     switch fn.Name(){
-    case "Equal":op=typedIRBytesOperation{name:fn.Name(),equal:true,result:types.Typ[types.Bool]}
-    case "HasPrefix","HasSuffix":op=typedIRBytesOperation{name:fn.Name(),result:types.Typ[types.Bool]}
-    case "Compare":op=typedIRBytesOperation{name:fn.Name(),result:types.Typ[types.Int]}
+    case "Equal":op=typedIRBytesOperation{name:fn.Name(),equal:true,result:types.Typ[types.Bool],second:byts}
+    case "HasPrefix","HasSuffix","Contains":op=typedIRBytesOperation{name:fn.Name(),result:types.Typ[types.Bool],second:byts}
+    case "Compare","Index":op=typedIRBytesOperation{name:fn.Name(),result:types.Typ[types.Int],second:byts}
+    case "IndexByte":op=typedIRBytesOperation{name:fn.Name(),result:types.Typ[types.Int],second:types.Typ[types.Uint8]}
     default:return op,false,nil
     }
     sig,ok:=fn.Type().(*types.Signature)
-    byts:=types.NewSlice(types.Typ[types.Uint8])
     if !ok||sig.Recv()!=nil||sig.Variadic()||sig.Params().Len()!=2||sig.Results().Len()!=1||
         sig.TypeParams()!=nil&&sig.TypeParams().Len()!=0||
-        !types.Identical(sig.Params().At(0).Type(),byts)||!types.Identical(sig.Params().At(1).Type(),byts)||
+        !types.Identical(sig.Params().At(0).Type(),byts)||!types.Identical(sig.Params().At(1).Type(),op.second)||
         !types.Identical(sig.Results().At(0).Type(),op.result){
         return op,true,fmt.Errorf("canonical bytes comparison signature differs: %s",fn.Name())
     }
@@ -126,6 +189,7 @@ type typedIRBytesProvider struct {
     stock *types.Package
     owners map[*types.Package]bool
     profile *typedIRBytesSourceProfile
+    searchSource *typedIRBytesSearchSourceProfile
 }
 
 func(q *typedIRBytesProvider) symbol(id IRSymbolID)types.Object{
@@ -148,13 +212,20 @@ func(q *typedIRBytesProvider) checkCall(f *IRFunction,i IRInstr)(typedIRBytesOpe
         i.Closure!=0||i.Spread||i.Ellipsis||len(i.Places)!=0||len(i.FieldPath)!=0||
         len(i.Inputs)!=2||len(i.Results)>1||i.Type==0||int(i.Type)>=len(q.program.Types)||
         q.program.Types[i.Type].Go==nil||
-        !q.valueMatches(f,i.Inputs[0],byts)||!q.valueMatches(f,i.Inputs[1],byts){
+        !q.valueMatches(f,i.Inputs[0],byts)||!q.valueMatches(f,i.Inputs[1],op.second){
         return op,irUnsupported(i.Span,"unsupported or mismatched canonical bytes comparison")
     }
     // The shared checked ordinary-command predicate excludes nonordinary
     // profiles; no new operation extends the existing Equal/Compare scope.
     if (op.name=="HasPrefix"||op.name=="HasSuffix")&&!typedIRMathPureOrdinaryCommand(q.program,q.program.StockProfile){
         return op,irUnsupported(i.Span,"byte boundary comparison requires an ordinary checked stock command profile")
+    }
+    if typedIRBytesSearchName(op.name){
+        if !typedIRMathPureOrdinaryCommand(q.program,q.program.StockProfile)||
+            q.searchSource==nil||q.searchSource.stock!=q.program.StockProfile||q.searchSource.bytes!=q.profile||
+            q.program.GoSizes==nil||q.program.GoSizes.Sizeof(types.Typ[types.Int])!=8||q.program.GoSizes.Sizeof(types.Typ[types.Uint8])!=1{
+            return op,irUnsupported(i.Span,"byte search requires an ordinary checked stock command and selected source receipt")
+        }
     }
     declaration,callable:=typedIRStockFunctionSignatures(obj,q.program.Types[i.Type].Go)
     if declaration==nil||callable==nil||!types.Identical(declaration,callable){
@@ -211,6 +282,14 @@ func prepareTypedIRBytesProvider(p *IRProgram,profile *typedIRBytesSourceProfile
             obj:=q.symbol(i.Symbol)
             if obj==nil||obj.Pkg()!=q.stock{continue}
             if !imported[source.Type]{return nil,irUnsupported(i.Span,"bytes comparison lacks actual caller import")}
+            if typedIRBytesSearchName(obj.Name())&&i.Op==IRCall&&q.searchSource==nil{
+                if !typedIRMathPureOrdinaryCommand(p,p.StockProfile){
+                    return nil,irUnsupported(i.Span,"byte search requires an ordinary checked stock command")
+                }
+                receipt,err:=authenticateTypedIRBytesSearchSource(p.StockProfile,profile)
+                if err!=nil{return nil,err}
+                q.searchSource=receipt
+            }
             if _,err:=q.checkCall(f,i);err!=nil{return nil,err}
             q.owners[source.Type]=true
         }}
@@ -240,10 +319,12 @@ func(q *typedIRBytesProvider) instruction(e irRustEmitter,i IRInstr)(string,bool
     }
     op,err:=q.checkCall(e.fn,i)
     if err!=nil{return "",true,err}
-    for _,v:=range i.Inputs{
+    for operand,v:=range i.Inputs{
         t,err:=e.valueType(v);if err!=nil{return "",true,err}
         rust,err:=e.rustType(t);if err!=nil{return "",true,err}
-        if rust!="crate::go_memory::Slice<u8>"{return "",true,irUnsupported(i.Span,"bytes comparison input differs from actual byte slice representation")}
+        want:="crate::go_memory::Slice<u8>"
+        if operand==1&&op.name=="IndexByte"{want="u8"}
+        if rust!=want{return "",true,irUnsupported(i.Span,"bytes comparison input differs from actual byte slice representation")}
     }
     if len(i.Results)==1{
         t,err:=e.valueType(i.Results[0]);if err!=nil{return "",true,err}
@@ -264,6 +345,14 @@ func(q *typedIRBytesProvider) instruction(e irRustEmitter,i IRInstr)(string,bool
         // Compute the descriptor-relative start only after the exact
         // length guard. Every following read is in its sampled range.
         expression=prefix+"if __rg_na < __rg_nb { false } else { let __rg_offset = __rg_na - __rg_nb; let mut __rg_eq = true; for __rg_i in 0..__rg_nb { if __rg_a.get(__rg_offset + __rg_i) != __rg_b.get(__rg_i) { __rg_eq = false; break; } } __rg_eq } }"
+    case "Index","Contains":
+        search:="if __rg_nb == 0 { 0i64 } else if __rg_na < __rg_nb { -1i64 } else { let mut __rg_found = -1i64; for __rg_start in 0..=(__rg_na - __rg_nb) { let mut __rg_match = true; for __rg_i in 0..__rg_nb { if __rg_a.get(__rg_start + __rg_i) != __rg_b.get(__rg_i) { __rg_match = false; break; } } if __rg_match { __rg_found = __rg_start as i64; break; } } __rg_found }"
+        if op.name=="Index"{expression=prefix+search+" }"}else{expression=prefix+"("+search+") >= 0i64 }"}
+    case "IndexByte":
+        // The actual second operand is a sampled byte, not a slice.
+        // Empty input naturally returns the not-found sentinel. The
+        // Go int carrier is checked at the source boundary.
+        expression=fmt.Sprintf("{ let __rg_a = (%s).clone(); let __rg_c: u8 = %s; let mut __rg_found = -1i64; for __rg_i in 0..__rg_a.len() { if __rg_a.get(__rg_i) == __rg_c { __rg_found = __rg_i as i64; break; } } __rg_found }",e.value(i.Inputs[0]),e.value(i.Inputs[1]))
     default:return "",true,irUnsupported(i.Span,"unsupported canonical bytes operation")
     }
     if len(i.Results)==0{return "let _ = "+expression+";\n",true,nil}
