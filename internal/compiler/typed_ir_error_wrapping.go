@@ -215,10 +215,17 @@ func(s *preparedTypedIRStock) errorWrappingSite(f *IRFunction,block IRBlockID,in
     // formal. Admit that bit only for canonical Join's single []error
     // argument and an actual ordinary source spread at this exact site.
     if i.Ellipsis{
-        if f.Body==nil||source.Info==nil||!sig.Variadic()||len(i.Inputs)!=1{return fail()}
+        if source.Info==nil||!sig.Variadic()||len(i.Inputs)!=1||i.Span.File==0||int(i.Span.File)>=len(p.Files){return fail()}
+        file:=p.Files[i.Span.File]
+        if file.Package!=f.Package||file.AST==nil||file.Source==nil||p.fileIDs[file.AST]!=i.Span.File{return fail()}
+        // Locate the unique checked physical source expression first.
+        // The shared source-owner verifier below restricts it to the
+        // actual ordinary frame: declaration, InitOrder RHS, literal
+        // closure or synthetic range callback's key/value/body roots.
+        // Looking only in f.Body loses valid initializer/range targets.
         var call *ast.CallExpr
         count:=0
-        ast.Inspect(f.Body,func(n ast.Node)bool{
+        ast.Inspect(file.AST,func(n ast.Node)bool{
             candidate,ok:=n.(*ast.CallExpr)
             if ok&&p.SpanNode(candidate)==i.Span{call=candidate;count++}
             return true
@@ -229,8 +236,14 @@ func(s *preparedTypedIRStock) errorWrappingSite(f *IRFunction,block IRBlockID,in
         ref,ok:=s.bindings.Graph.Resolve(f.Instance,call.Fun)
         if !ok||ref.Kind!=typedIRDirectFunction||ref.Origin!=fn||ref.Instance!=i.Instance||
             ref.ReceiverMode!=typedIRNoReceiver||ref.Indirect||ref.DynamicInterface||ref.Signature==nil||
-            !typedIRStockBoundSignatureMatches(ref.Signature,sig)||
-            !types.Identical(source.Info.TypeOf(call.Args[0]),types.NewSlice(types.Universe.Lookup("error").Type())){
+            !typedIRStockBoundSignatureMatches(ref.Signature,sig){
+            return fail()
+        }
+        actualType:=source.Info.TypeOf(call.Args[0])
+        if actualType==nil{return fail()}
+        instantiated,e:=s.bindings.Graph.ActualType(f.Instance,actualType)
+        if e!=nil||instantiated==nil||!types.Identical(sig.Params().At(0).Type(),types.NewSlice(types.Universe.Lookup("error").Type()))||
+            !types.AssignableTo(instantiated,sig.Params().At(0).Type()){
             return fail()
         }
     }
