@@ -82,6 +82,12 @@ func TestTypedIRSelectedSourceV2ReplacedClosure(t *testing.T){
 		{"implicit-callable-range","func Helper(){}","func replaced(){var f func(func(int)bool);for range f{}}",true,0},
 		{"unproved-generic","func Helper[T any](v T){}","func replaced(){foreign.Helper(1)}",true,0},
 		{"unproved-generic-method","type Box[T any] struct{};func (Box[T]) Method(){}","func replaced(){var v foreign.Box[int];v.Method()}",true,0},
+		{"panic-basic-literal","func Helper(){}","func replaced(){panic(42);panic(\"plain\")}",false,1},
+		{"panic-basic-nested-source","func Helper() string{return \"plain\"}","func replaced(){panic(foreign.Helper())}",false,2},
+		{"bodyless-primitive-panic-helper","func Helper() string{Dormant();return \"plain\"};func Dormant()","func replaced(){panic(foreign.Helper())}",true,0},
+		{"panic-named-error","type Payload struct{};func (Payload) Error() string{Dormant();return \"err\"};func Dormant()","func replaced(){panic(foreign.Payload{})}",true,0},
+		{"panic-named-basic-stringer","type Payload string;func (Payload) String() string{Dormant();return \"err\"};func Dormant()","func replaced(){panic(foreign.Payload(\"value\"))}",true,0},
+		{"panic-interface-payload","type Payload struct{};func (Payload) Error() string{Dormant();return \"err\"};func Dormant()","func replaced(){var x any=foreign.Payload{};panic(x)}",true,0},
 	}{
 		t.Run(tc.name,func(t *testing.T){
 			const donorPath="example.test/foreign"

@@ -221,7 +221,19 @@ func typedIRSelectedSourceV2DirectSourceCall(info *types.Info,call *ast.CallExpr
 	}
 	switch fn:=obj.(type){
 	case *types.Builtin:
-		return types.Universe.Lookup(fn.Name())==fn
+		if types.Universe.Lookup(fn.Name())!=fn{return false}
+		if fn.Name()=="panic"{
+			// Native fatal panic reporting can implicitly invoke a payload's
+			// Error or String method even without a source CallExpr for it.
+			// Prove this payload has no user-defined method set; keep ordinary
+			// nested evaluation calls in the checked closure visitor.
+			if len(call.Args)!=1||call.Ellipsis.IsValid(){return false}
+			payload:=info.TypeOf(call.Args[0])
+			if payload==nil{return false}
+			basic,ok:=types.Unalias(payload).(*types.Basic)
+			return ok&&basic.Info()&(types.IsBoolean|types.IsInteger|types.IsFloat|types.IsComplex|types.IsString)!=0
+		}
+		return true
 	case *types.Func:
 		sig,ok:=fn.Type().(*types.Signature)
 		original,found:=fn.Origin().Type().(*types.Signature)
