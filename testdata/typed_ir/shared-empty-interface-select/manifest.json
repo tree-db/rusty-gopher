@@ -1,0 +1,76 @@
+{
+  "schema": "rusty-gopher-ordinary-measured-feature-retry/v1",
+  "go": "go1.26.3",
+  "target": "linux/amd64",
+  "upstream": "golang/go",
+  "commit": "2dc996f71b0ebafb77e64433e58333e049488a3c",
+  "license_sha256": "911f8f5782931320f5b8d1160a76365b83aea6447ee6c04fa6d5591467db9dad",
+  "prior_native": {
+    "pr": 1068,
+    "run": 51845393692,
+    "artifact": 17871204188,
+    "artifact_sha256": "d07cc3131c3acc46785c951c856dd499b8bbd8c994a7a0c1480e26306189f36a",
+    "receipt_path": "testdata/typed_ir/shared-empty-interface-select/retained-1068.json",
+    "receipt_sha256": "08b7cf5abe2cbe1f4cfc01e8574519e99ab40600183140316c7584ccd98916c4"
+  },
+  "prior_candidate": {
+    "path": "testdata/typed_ir/shared-empty-interface-select/retained-1068.json",
+    "sha256": "08b7cf5abe2cbe1f4cfc01e8574519e99ab40600183140316c7584ccd98916c4",
+    "diagnostic": {
+      "code": "typed-ir-unsupported",
+      "column": 4,
+      "detail": "invalid typed IR: concurrent select requires Send-compatible checked channel elements",
+      "line": 181,
+      "path": "convT2X.go"
+    }
+  },
+  "purpose": "Fresh finite shared empty-interface direct channel select only after an actual active shared carrier binds every checked communication row. No mixed rows, globals, dynamic interface equality or unrelated authority. Prior convt2x is contextual only and is not executed.",
+  "cases": [
+    {
+      "id": "sendOrder",
+      "neutral_source": "package main\ntype A int\nfunc mark(v int) any { println(v); return A(v) }\nfunc worker(n,c,f chan any,done chan bool){\n select {\n case n<-mark(1): println(90)\n case c<-mark(2): println(20)\n case f<-mark(3): println(91)\n }\n done<-true\n}\nfunc main(){\n var n chan any\n c:=make(chan any,1);f:=make(chan any,1);done:=make(chan bool,1)\n f<-A(8)\n go worker(n,c,f,done)\n <-done\n println((<-c).(A),(<-f).(A))\n}\n",
+      "required_markers": [
+        "crate::go_channel::select_ready_case(",
+        "crate::go_channel::select_lock("
+      ]
+    },
+    {
+      "id": "receiveTypedNil",
+      "neutral_source": "package main\nfunc pick(v int) int {println(v);return v-8}\nfunc worker(c,n chan any,done chan bool){\n var a [2]any\n select {\n case a[pick(8)]=<-c:\n  p,ok:=a[0].(*int)\n  println(ok,p==nil,a[0]==nil)\n case a[pick(9)]=<-n:println(90)\n }\n select {\n case x,ok:=<-c:println(x==nil,ok)\n default:println(91)\n }\n select {\n case <-n:println(92)\n default:println(30)\n }\n done<-true\n}\nfunc main(){\n c:=make(chan any,1);var n chan any;done:=make(chan bool,1)\n var p *int\n c<-p;close(c)\n go worker(c,n,done)\n <-done\n}\n",
+      "required_markers": [
+        "crate::go_channel::select_ready_case(",
+        "crate::go_channel::select_lock("
+      ]
+    },
+    {
+      "id": "mixed",
+      "neutral_source": "package main\nfunc worker(c chan any,d chan int,done chan bool){\n select{case c<-3:case d<-4:default:}\n done<-true\n}\nfunc main(){c:=make(chan any,1);d:=make(chan int,1);done:=make(chan bool,1);go worker(c,d,done);<-done}\n",
+      "expected_refusal_detail": "unproved finite shared empty-interface select"
+    },
+    {
+      "id": "noShared",
+      "neutral_source": "package main\nfunc worker(d chan bool){d<-true}\nfunc main(){\n d:=make(chan bool,1);go worker(d);<-d\n c:=make(chan any,1)\n select{case c<-5:default:}\n}\n",
+      "expected_refusal_detail": "concurrent select requires Send-compatible checked channel elements"
+    },
+    {
+      "id": "nonempty",
+      "neutral_source": "package main\ntype I interface{ M() }\nfunc worker(d chan bool){d<-true}\nfunc main(){d:=make(chan bool,1);go worker(d);<-d;var c chan I;select{case <-c:default:}}\n",
+      "expected_refusal_detail": "concurrent select requires Send-compatible checked channel elements"
+    },
+    {
+      "id": "nested",
+      "neutral_source": "package main\ntype R struct{V any}\nfunc worker(d chan bool){d<-true}\nfunc main(){d:=make(chan bool,1);go worker(d);<-d;var c chan R;select{case <-c:default:}}\n",
+      "expected_refusal_detail": "concurrent select requires Send-compatible checked channel elements"
+    },
+    {
+      "id": "dynamicEquality",
+      "neutral_source": "package main\nfunc worker(c chan any,done chan bool){select{case c<-3:default:};x:=<-c;var y any=3;println(x==y);done<-true}\nfunc main(){c:=make(chan any,1);done:=make(chan bool,1);go worker(c,done);<-done}\n",
+      "expected_refusal_detail": "unproved dynamic interface comparison"
+    },
+    {
+      "id": "globalWorker",
+      "neutral_source": "package main\nvar x=3\nfunc worker(c chan any){select{case c<-x:default:}}\nfunc main(){c:=make(chan any,1);go worker(c);println((<-c).(int))}\n",
+      "expected_refusal_detail": "global or external variable storage"
+    }
+  ]
+}
