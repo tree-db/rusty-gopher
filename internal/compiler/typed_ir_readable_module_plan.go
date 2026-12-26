@@ -13,12 +13,15 @@ import (
 	"strings"
 )
 
-// typedIRReadableModulePlan describes only Rust package/leaf aliases. It
-// never owns source selection, checked Go identity, unqualified symbol names
-// or physical file paths. It is not connected to emission yet.
+// typedIRReadableModulePlan owns the ordinary readable alias choices,
+// retaining the actual checked declaration ownership index for downstream
+// presentation checks. It does not select Go sources or change physical
+// paths, checked symbol identity or unqualified ABI.
 type typedIRReadableModulePlan struct {
+	program *IRProgram
 	packages map[IRPackageID]string
 	files map[IRFileID]string
+	declarations map[*ast.FuncDecl]IRFileID // immutable actual checked source roster
 }
 
 func typedIRReadableModuleBase(s string) string {
@@ -166,7 +169,7 @@ func planTypedIRReadableModules(p *IRProgram, bindings *typedIRInstanceBindings,
 		bindings==nil||bindings.Program!=p||bindings.Graph==nil{
 		return nil,fmt.Errorf("readable module plan requires checked source packages")
 	}
-	plan:=&typedIRReadableModulePlan{packages:make(map[IRPackageID]string),files:make(map[IRFileID]string)}
+	plan:=&typedIRReadableModulePlan{program:p,packages:make(map[IRPackageID]string),files:make(map[IRFileID]string),declarations:make(map[*ast.FuncDecl]IRFileID)}
 	usedRoots:=make(map[string]bool)
 	for _,n:=range reservedRoots{usedRoots[n]=true}
 	physical:=typedIRReadableModulePaths{files:make(map[string]bool),dirs:make(map[string]bool),explicitCounterparts:make(map[string]bool)}
@@ -198,7 +201,7 @@ func planTypedIRReadableModules(p *IRProgram, bindings *typedIRInstanceBindings,
 	filePaths:=make(map[string]bool)
 	fileOwners:=make(map[IRFileID]IRPackageID)
 	tokenOwners:=make(map[*token.File]IRFileID)
-	declFiles:=make(map[*ast.FuncDecl]IRFileID)
+	declFiles:=plan.declarations
 	closureFiles:=make(map[*ast.BlockStmt]IRFileID)
 	globalFiles:=make(map[*types.Var]IRFileID)
 	bases:=make(map[string]int)
