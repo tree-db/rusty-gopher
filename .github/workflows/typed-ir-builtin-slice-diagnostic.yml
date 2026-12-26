@@ -136,22 +136,31 @@ jobs:
           test "$(git rev-parse HEAD^{tree})" = "$(git rev-parse "$EVENT_HEAD^{tree}")"
           test -z "$(git status --porcelain --untracked-files=all)"
           test "$(git diff --name-only HEAD^1 HEAD)" = "$(printf '%s\n' \
+            '.github/workflows/typed-ir-builtin-slice-capacity-proof.yml' \
             '.github/workflows/typed-ir-builtin-slice-diagnostic.yml' \
             'internal/compiler/runtime/go_memory.rs' \
             'internal/compiler/typed_ir_builtin_slice_print_test.go' \
             'internal/compiler/typed_ir_diagnostic_emission_test.go' \
             'internal/compiler/typed_ir_rust.go' \
+            'internal/compiler/typed_ir_slice_capacity_provenance_test.go' \
+            'internal/compiler/typed_ir_slice_diagnostic_capacity.go' \
+            'scripts/verify/verify-typed-ir-slice-capacity-proof.py' \
             'scripts/verify/verify-typed-ir-slice-print.py' \
+            'testdata/typed_ir/builtin-slice-capacity-proof/manifest.json' \
             'testdata/typed_ir/builtin-slice-print/manifest.json' \
             'testdata/typed_ir/builtin-slice-print/reviewed-observed-metadata.json')"
-          test "$(git rev-parse HEAD:internal/compiler)" = f63115162271873cfda806868aeeaf5d2a78afbb
+          test "$(git rev-parse HEAD:internal/compiler)" = 3f3a0ee6d3b98ab2604e14cc8ede787a04ab811b
           test "$(git rev-parse HEAD:internal/compiler/runtime/go_memory.rs)" = 937f50004789961a3aad7fcc9004964f083d8340
-          test "$(git rev-parse HEAD:internal/compiler/typed_ir_rust.go)" = b81da6fb61a16631c9cd5c3c191c3a666033ed95
+          test "$(git rev-parse HEAD:internal/compiler/typed_ir_rust.go)" = e7826b18f9ca80992f04dec652c6a9feac7c2dc4
           test "$(git rev-parse HEAD:internal/compiler/typed_ir_diagnostic_emission_test.go)" = da65dbca45f8f318cf4c28a605fb41b0339bc311
           test "$(git rev-parse HEAD:internal/compiler/typed_ir_builtin_slice_print_test.go)" = 0e2f1735799eb0d3fe1f9ccbd27424b65b0128b9
           test "$(git rev-parse HEAD:scripts/verify/verify-typed-ir-slice-print.py)" = 422d574085a65ccd51679af179ab54033d5f0f6e
           test "$(git rev-parse HEAD:testdata/typed_ir/builtin-slice-print/manifest.json)" = e7871ff2f1899377aed4f17c9a1cc3404a51ac1c
           test "$(git rev-parse HEAD:testdata/typed_ir/builtin-slice-print/reviewed-observed-metadata.json)" = 6e88d52e76cb697d9b1d6e93eb970fab8883289a
+          test "$(git rev-parse HEAD:internal/compiler/typed_ir_slice_diagnostic_capacity.go)" = ea9282d2a5fd9969aae567975a277e354512f109
+          test "$(git rev-parse HEAD:internal/compiler/typed_ir_slice_capacity_provenance_test.go)" = 139d48bd5987eae1a4f4f5a886f58c257da71c2c
+          test "$(git rev-parse HEAD:scripts/verify/verify-typed-ir-slice-capacity-proof.py)" = 635b6a89f37beccd89562e7ce8575c66f701a4c0
+          test "$(git rev-parse HEAD:testdata/typed_ir/builtin-slice-capacity-proof/manifest.json)" = cdf041d6d246b51cfec98b014f34aa0cc6367e22
           python3 -IB - <<'PY'
           import json
           from pathlib import Path

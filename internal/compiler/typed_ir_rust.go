@@ -375,6 +375,7 @@ func(e irRustEmitter) printOperand(id IRValueID)(string,error){
 			memoryErr!=nil||!handled||rt!=memory||rt!="crate::go_memory::Slice<"+want+">"{
 			return "",fmt.Errorf("builtin slice print has unsupported checked scalar representation")
 		}
+		if !e.sliceDiagnosticCapacity(id){return "",fmt.Errorf("builtin slice print requires proved equivalent descriptor capacity")}
 		return v+".diagnostic_header_bytes().as_slice()",nil
 	}
 	if base.Kind==IRTypePointer && base.Elem!=0 && int(base.Elem)<len(e.p.Types) {
