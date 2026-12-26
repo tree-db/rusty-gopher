@@ -42,7 +42,7 @@ ORDINARY_PINS={"go.mod.txt":(42,"989f8540e82d7626e1bce66896c8d221c48d6df3c013ed9
     "cmd/probe/main.go.txt":(1497,"ffefb51c582c8fe549eec0fc5ec9cc73295bbc3c57b6531cf87dab931f555013")}
 STARTUP_RAW=(18995031,"7084f7eef4d1a1f0af2290ae95890d56c9491a742fcdb5e29ad07f11c38c9ae7")
 ORDINARY_RAW=(3818304,"31be1ea9ffdbf78016f8cad3c49e8a3bd370a89fb4042a4bd82e3ea5b39006c6")
-TEST_FILTER="^(TestTypedIRCheckedConstantEarlyReturnAtomicStartupOnlyActualEmit|TestTypedIRCheckedConstantEarlyReturnPlainArchiveKeepsExpansion|TestTypedIRCheckedConstantEarlyReturnActualEmit|TestTypedIRCheckedConstantEarlyReturnTransitiveAtomicTailKeepsExpansion)$"
+TEST_FILTER="^(TestTypedIRCheckedConstantEarlyReturnAtomicStartupOnlyActualEmit|TestTypedIRCheckedConstantEarlyReturnPlainArchiveKeepsExpansion|TestTypedIRCheckedConstantEarlyReturnActualEmit|TestTypedIRCheckedConstantEarlyReturnTransitiveAtomicTailKeepsExpansion|TestTypedIRCheckedConstantEarlyReturnIndependentRootDonor|TestTypedIRCheckedConstantEarlyReturnConfiguredRoutesKeepExpansion)$"
 
 def archive_members(nd,raw,count,expanded,roster):
     with zipfile.ZipFile(io.BytesIO(raw)) as z:
@@ -146,7 +146,7 @@ def main():
     stream,err=nd.run(proof,"current-source-only-ordinary-emission",[go,"test","-buildvcs=false","-count=1","-v","./internal/compiler","-run",TEST_FILTER],repo,
         dict(go_env,RG_CONSTANT_EARLY_RETURN_STARTUP_OUT=str(startup),RG_CONSTANT_EARLY_RETURN_OUT=str(ordinary_out)),timeout=900)
     req(err==b"" and all(stream.count(b"--- PASS: "+name+b" ")==1 for name in (b"TestTypedIRCheckedConstantEarlyReturnAtomicStartupOnlyActualEmit",
-        b"TestTypedIRCheckedConstantEarlyReturnPlainArchiveKeepsExpansion",b"TestTypedIRCheckedConstantEarlyReturnActualEmit",b"TestTypedIRCheckedConstantEarlyReturnTransitiveAtomicTailKeepsExpansion")),"different actual current source-only test identities")
+        b"TestTypedIRCheckedConstantEarlyReturnPlainArchiveKeepsExpansion",b"TestTypedIRCheckedConstantEarlyReturnActualEmit",b"TestTypedIRCheckedConstantEarlyReturnTransitiveAtomicTailKeepsExpansion",b"TestTypedIRCheckedConstantEarlyReturnIndependentRootDonor",b"TestTypedIRCheckedConstantEarlyReturnConfiguredRoutesKeepExpansion")),"different actual current source-only test identities")
     PHASE="compare_complete_current_emitted_physical_source_with_prior_actual_qualified_sources"
     sr=compare_current(nd,proof,"STARTUP",startup,startup_prior,startup_census,startup_receipt,sp)
     orr=compare_current(nd,proof,"ORDINARY",ordinary_out,ordinary_prior,ordinary_census,ordinary_receipt,op)
