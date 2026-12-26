@@ -303,6 +303,64 @@ def retain_successful_unexecuted_native_fixture(shared,ctx,work,crate,census,ass
 
 def shared_pin(data):return {"bytes":len(data),"sha256":sha(data)}
 
+THIRD_AUX_METADATA_STOP=(107664687,"9d260aa24ab965c97685d5b0ad67ef31fa1c0f6c5e80b354a0874567b9117751",923,
+    "fcd7118e2baf374d17d5bbc61be5f0ec43ac33226c0465908a3cf6ef0533c806",214293699)
+def retain_measured_component_metadata_stop(shared,ctx,work,crate,census,archive):
+    nd=ctx.nd;proof=ctx.proof
+    with shared.exact_known_archive(archive,THIRD_AUX_METADATA_STOP) as z:
+        ix,rows=shared.archive_index(z,THIRD_AUX_METADATA_STOP)
+        stop_raw=shared.member(z,ix,rows,"STOP.json","55d20e448aa370ab08f8ff399e7e42df17602076d704d140487060eaf7c83e2d")
+        stop=nd.object_json(stop_raw)
+        req(len(stop_raw)==204 and stop=={"phase":"actual_go_free_pinned_rust_runnable_toolchain",
+            "reason":"actual failed cargo-metadata","actual_new_native_fixture_launched":False,"old_native_or_application_reexecution":False}
+            and not any(n.startswith(("actual-native-auxiliary-database/","debug-actual-auxiliary-test","release-actual-auxiliary-test",
+                "actual-native-auxiliary-fixture.request","debug-auxiliary-harness-build","release-auxiliary-harness-build")) for n in ix),
+            "different exact measured prior Cargo metadata-only refusal")
+        for name in ("cargo-metadata.request.json","cargo-metadata.status.json","cargo-metadata.stdout","cargo-metadata.stderr",
+            "REUSED-ACTUAL-AUXILIARY-NATIVE-FIXTURE-COMPILE-CUSTODY.json"):
+            nd.emit(proof/"RETAINED-THIRD-AUX-METADATA-STOP"/name,shared.member(z,ix,rows,name))
+        status=nd.object_json(shared.member(z,ix,rows,"cargo-metadata.status.json"))
+        error=shared.member(z,ix,rows,"cargo-metadata.stderr")
+        req(status["exit"]==101 and b"minlz-source/crates/minlz/Cargo.toml" in error and b"No such file or directory" in error,
+            "different measured physical relative MinLZ dependency refusal")
+        prefix="AUXILIARY-HAS-TEST-COMPONENT/"
+        req({n[len(prefix):] for n in ix if n.startswith(prefix)}==set(census),"different actual previous component physical roster")
+        for name,pin in census.items():
+            req(rows[prefix+name]==pin and shared.member(z,ix,rows,prefix+name)==nd.raw(crate/name),
+                "different exact prior attempted immutable component")
+        previous=shared.member(z,ix,rows,"RETAINED-SECOND-ACTUAL-AUXILIARY-COMPILE-STOP.zip",SECOND_AUX_COMPILE_STOP[1])
+        req(len(previous)==SECOND_AUX_COMPILE_STOP[0],"different nested successful prior native compile archive")
+        second=work/"prior-successful-auxiliary-compile-stop.zip";nd.emit(second,previous);second.chmod(0o444)
+        nd.emit(proof/"RETAINED-THIRD-AUX-METADATA-STOP"/"STOP.json",stop_raw)
+        nd.emit_json(proof/"RETAINED-THIRD-AUX-METADATA-STOP-RAW-PINS.json",rows)
+    raw=archive.read_bytes();req(shared.pin(raw)=={"bytes":THIRD_AUX_METADATA_STOP[0],"sha256":THIRD_AUX_METADATA_STOP[1]},
+        "different exact prior measured metadata STOP archive")
+    out=proof/"RETAINED-THIRD-AUX-METADATA-STOP.zip";nd.emit(out,raw);out.chmod(0o444)
+    return second
+
+def stage_component_for_relative_cargo(shared,ctx,work,immutable_crate,census):
+    nd=ctx.nd;proof=ctx.proof;crate=work/"AUXILIARY-HAS-TEST-COMPONENT"
+    req(not os.path.lexists(crate) and nd.census(immutable_crate)==census,
+        "different canonical fresh component staging path or prior source")
+    for name,pin in sorted(census.items()):
+        data=nd.raw(immutable_crate/name)
+        req(shared.pin(data)==pin,"different actual component copy bytes")
+        nd.emit(crate/name,data)
+    req(nd.census(crate)==census,"different actual physical copy for sibling MinLZ path")
+    nd.readonly(crate)
+    previous=ctx.immutable_prior
+    def immutable():
+        previous()
+        req(nd.census(immutable_crate)==nd.census(crate)==census,
+            "different actual original evidence component or staged physical Cargo source")
+    ctx.immutable_prior=immutable;immutable()
+    nd.emit_json(proof/"ACTUAL-CANONICAL-CARGO-SIBLING-COMPONENT-STAGING.json",{
+        "schema":"actual-auxiliary-component-unchanged-physical-cargo-sibling-copy/v1",
+        "evidence_component":str(immutable_crate),"cargo_component":str(crate),
+        "all_physical_source_bytes_identical":True,"physical_files":len(census),
+        "cargo_manifest_modified":False,"symlink_used":False})
+    return crate
+
 def prepare_component_rust(a,runtime,repo,proof,work,crate):
     global PHASE
     PHASE="retained_exact_component_rust_dependency_union_no_new_acquisition"
@@ -312,6 +370,8 @@ def prepare_component_rust(a,runtime,repo,proof,work,crate):
     raw=runtime.raw;READER_ZIP=runtime.READER_ZIP;LOCK_SHA=runtime.LOCK_SHA
     manifest=tomllib.loads(raw(crate/"Cargo.toml").decode("utf-8"))
     _,minsrc,min_before,codec_vendor,codec_before,_=nd.codec_custody(a,proof,work)
+    req((crate/"../minlz-source").resolve(strict=True)==minsrc and crate.parent==minsrc.parent,
+        "different exact physical sibling dependency resolution for unchanged manifest")
     sha_vendor=public["sha_custody"](a,repo,proof,work);sha_before=nd.census(sha_vendor)
     vendor=work/"combined-vendor";vendor.mkdir()
     public["merge_vendor"](vendor,codec_vendor);public["merge_vendor"](vendor,sha_vendor)
@@ -604,7 +664,7 @@ def main():
     shared=load_helper(tools/"qualify-treedb-original-observer-maintained.py",SHARED_SOURCE_SHA,"original_source_custody")
     runtime=load_helper(tools/"verify-treedb-original-observer-only-rust.py",SHARED_RUNTIME_SHA,"prior_projected_source_and_dependency_custody")
     p=argparse.ArgumentParser(description=__doc__);shared.add_retained_observer_source_arguments(p)
-    for name in ("projected-source-artifact","codec-artifact","sha-artifact","reader-artifact","prior-aux-successful-compile-stop"):
+    for name in ("projected-source-artifact","codec-artifact","sha-artifact","reader-artifact","prior-aux-metadata-stop"):
         p.add_argument("--"+name,type=Path,required=True)
     a=p.parse_args()
     try:
@@ -621,7 +681,9 @@ def main():
         prior,prior_census=restore_actual_projected_source(shared,runtime,ctx,a.projected_source_artifact)
         PHASE="stage_new_explicit_test_only_component_no_old_generated_ownership_claim"
         crate,census=stage_component(shared,ctx,prior,prior_census,assets)
-        native,binary_pin=retain_successful_unexecuted_native_fixture(shared,ctx,work,crate,census,assets,a.prior_aux_successful_compile_stop)
+        second=retain_measured_component_metadata_stop(shared,ctx,work,crate,census,a.prior_aux_metadata_stop)
+        native,binary_pin=retain_successful_unexecuted_native_fixture(shared,ctx,work,crate,census,assets,second)
+        crate=stage_component_for_relative_cargo(shared,ctx,work,crate,census)
         rust=prepare_component_rust(a,runtime,repo,proof,work,crate)
         harnesses=compile_component_harnesses(ctx,rust,proof,crate,census)
         db,snap,authority,receipt,probes,rows,separators=run_native_once(ctx,work,native,binary_pin)
