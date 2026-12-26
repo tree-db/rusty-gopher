@@ -537,6 +537,67 @@ mod tests{
     }
 
     #[test]
+    fn native_join_recurring_late_alias_release_smoke(){
+        // The recurring current-runtime smoke uses a different, smaller
+        // two-child chain retained by the outer Unwrap descriptor until
+        // the late TLS owner drops it. The full separate 16K control is
+        // not invoked by this smoke.
+        struct LateAlias {
+            root:Option<InterfaceValue>,
+            alias:Option<Slice<InterfaceValue>>,
+            probes:Vec<std::rc::Weak<JoinedError>>,
+            marker:InterfaceValue,
+            result:std::sync::mpsc::Sender<(bool,bool,bool)>,
+        }
+        impl Drop for LateAlias {
+            fn drop(&mut self){
+                drop(self.root.take());
+                let retained=self.probes.last().unwrap().upgrade().is_none()
+                    &&self.probes[..self.probes.len()-1].iter().all(|w|w.upgrade().is_some());
+                let alias=self.alias.take().unwrap();
+                let live=(alias.len(),alias.cap())==(2,2)
+                    &&alias.get(0).assert_concrete::<Rc<JoinedError>>(TypeKey::NATIVE_JOIN_ERROR).is_some()
+                    &&alias.get(1).go_equal(&self.marker)==Ok(true);
+                let replacement=new_text_error(b"current TLS replacement".to_vec(),MethodKey(1));
+                alias.set(1,replacement.clone());
+                let live=live&&alias.get(1).go_equal(&replacement)==Ok(true);
+                drop(alias);
+                let released=self.probes.iter().all(|w|w.upgrade().is_none());
+                let empty=JOIN_DROP_QUEUE.with(|queue|{
+                    let state=queue.borrow();
+                    !state.draining&&state.pending.is_empty()&&state.pending.capacity()==0
+                });
+                self.result.send((retained,live,released&&empty)).unwrap();
+            }
+        }
+        std::thread_local!{
+            static LATE_ALIAS:std::cell::RefCell<Option<LateAlias>>=const{std::cell::RefCell::new(None)};
+        }
+        let (send,recv)=std::sync::mpsc::channel();
+        std::thread::Builder::new().stack_size(256*1024).spawn(move||{
+            LATE_ALIAS.with(|slot|assert!(slot.borrow().is_none()));
+            JOIN_DROP_QUEUE.with(|queue|{
+                let state=queue.borrow();
+                assert!(!state.draining&&state.pending.is_empty());
+            });
+            let error=MethodKey(1);
+            let unwrap_many=MethodKey(2);
+            let marker=new_text_error(b"current TLS marker".to_vec(),error);
+            let mut root=marker.clone();
+            let mut probes=Vec::new();
+            for _ in 0..2048{
+                root=join_errors(Slice::literal(vec![root,marker.clone()]),error,unwrap_many);
+                let owner=root.assert_concrete::<Rc<JoinedError>>(TypeKey::NATIVE_JOIN_ERROR).unwrap();
+                probes.push(Rc::downgrade(&owner));
+            }
+            let alias=root.bind_method::<(),Slice<InterfaceValue>>(unwrap_many).unwrap().call(());
+            LATE_ALIAS.with(|slot|*slot.borrow_mut()=Some(LateAlias{root:Some(root),alias:Some(alias),
+                probes,marker,result:send}));
+        }).unwrap().join().unwrap();
+        assert_eq!(recv.recv_timeout(std::time::Duration::from_secs(2)).unwrap(),(true,true,true));
+    }
+
+    #[test]
     fn stock_error_new_identity_and_sentinel(){
         let error=MethodKey(1);
         let a=new_text_error(b"EOF".to_vec(),error);

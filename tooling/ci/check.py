@@ -156,6 +156,85 @@ def parity(cli):
         recursive_list_capsule(cli, env, native, tools/"cargo", w, outer=True)
         initialized_library_cli_smoke(cli, env, native, tools/"cargo", w)
         initialized_library_cli_smoke(cli, env, native, tools/"cargo", w, owned=True)
+        native_join_tls_smoke(cli, env, native, tools/"rustc", w)
+
+
+def native_join_tls_smoke(cli, go_env, rust_env, rustc, work):
+    """Recurring current Linux runtime smoke, never the retained qualification."""
+    check(os.uname().sysname == "Linux" and os.uname().machine == "x86_64",
+          "current native Join TLS smoke requires the existing Linux qualification profile")
+    original = ROOT / "tooling/ci/testdata/native-join-tls-smoke"
+
+    def census(where):
+        return {p.relative_to(where).as_posix(): hashlib.sha256(p.read_bytes()).hexdigest()
+                for p in where.rglob("*") if p.is_file()}
+
+    before = census(original)
+    check(set(before) == {"go.mod", "main.go"}, "unexpected current Join TLS fixture roster")
+    where = work / "native-join-tls-current-smoke"
+    where.mkdir()
+    source, emitted, harness, detached, clean = (where / n for n in
+        ("go-source", "generated-current", "runtime-unit-source", "detached", "clean"))
+    shutil.copytree(original, source)
+    check(census(source) == before, "current Join TLS fixture copy changed")
+    run(cli, "translate", "--source", source, "--package", ".", "--backend", "typed-ir",
+        "--tests", "omit", "--postprocess", "none", "--out", emitted, env=go_env)
+    current = census(emitted)
+    runtime = ROOT / "internal/compiler/runtime"
+    modules = ("go_interface.rs", "go_interface_std.rs", "go_memory.rs", "go_fmt_scalar.rs")
+    raw_templates = {name: (runtime / name).read_bytes() for name in modules}
+    harness.mkdir()
+    for name in modules:
+        actual = (emitted / "src" / name).read_bytes()
+        template = raw_templates[name]
+        if name == "go_fmt_scalar.rs":
+            check(actual.startswith(template) and len(actual) > len(template)
+                  and all(marker in actual[len(template):] for marker in
+                          (b"GO_FMT_PRINT_RANGES", b"fn append_go_shortest_f32", b"fn append_go_shortest_f64")),
+                  "current compiler did not materialize its genuine formatter continuation")
+        else:
+            check(actual == template, "current emitted runtime differs from tracked source: " + name)
+        (harness / name).write_bytes(actual)
+    (harness / "main.rs").write_text(
+        "mod go_fmt_scalar;\nmod go_interface;\nmod go_memory;\nmod go_interface_std;\n", encoding="utf-8")
+    linked = {str(harness / name) for name in (*modules, "main.rs")}
+    harness_before = census(harness)
+    check(not shutil.which("go", path=rust_env["PATH"]), "Go visible in current Rust smoke build")
+    executable = where / "join-tls-unit"
+    dep = where / "join-tls-unit.d"
+    run(rustc, "--edition=2021", "--test", "--crate-name", "native_join_tls_current_smoke",
+        "--emit=dep-info=" + str(dep) + ",link=" + str(executable),
+        "-C", "opt-level=0", "-C", "debug-assertions=yes", "-C", "overflow-checks=yes",
+        harness / "main.rs", cwd=where, env=rust_env)
+    rules = [line for line in dep.read_text().splitlines() if line.startswith(str(executable) + ": ")]
+    check(len(rules) == 1 and set(rules[0].split(": ", 1)[1].split()) == linked,
+          "different current actual runtime smoke dependency roster")
+    binary = executable.read_bytes()
+    check(binary.startswith(b"\x7fELF"), "current Join TLS unit is not a Rust ELF")
+    detached.mkdir()
+    clean.mkdir()
+    unit = detached / executable.name
+    unit.write_bytes(binary)
+    unit.chmod(0o500)
+    home, tmp, cwd, empty = (clean / name for name in ("home", "tmp", "cwd", "path"))
+    for path in (home, tmp, cwd, empty):
+        path.mkdir()
+    run_env = {"PATH": str(empty), "HOME": str(home), "TMPDIR": str(tmp), "LC_ALL": "C", "TZ": "UTC"}
+    check(not shutil.which("go", path=run_env["PATH"]) and not shutil.which("cargo", path=run_env["PATH"]),
+          "Go or Cargo visible in detached current runtime smoke")
+    test = "go_interface_std::tests::native_join_recurring_late_alias_release_smoke"
+    observed = subprocess.run([unit, test, "--exact", "--test-threads=1"], cwd=cwd, env=run_env,
+                              capture_output=True, timeout=60)
+    check(observed.returncode == 0 and observed.stderr == b"" and b"running 1 test" in observed.stdout
+          and (b"test " + test.encode() + b" ... ok") in observed.stdout
+          and b"test result: ok. 1 passed; 0 failed; 0 ignored;" in observed.stdout,
+          "current distinct late TLS alias smoke failed: " + repr((observed.returncode, observed.stdout, observed.stderr)))
+    check(unit.read_bytes() == binary and executable.read_bytes() == binary
+          and census(original) == before and census(source) == before
+          and census(emitted) == current and census(harness) == harness_before
+          and all((runtime / name).read_bytes() == raw for name, raw in raw_templates.items()),
+          "current Join TLS smoke changed source/runtime/binary inputs")
+    print("Current native Join late TLS alias release: one exact Rust smoke passed; no Go application run", flush=True)
 
 
 def recursive_list_capsule(cli, go_env, rust_env, cargo, work, *, outer=False):
