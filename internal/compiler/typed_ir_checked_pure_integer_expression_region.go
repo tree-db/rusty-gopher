@@ -65,7 +65,12 @@ func(s *typedIRCheckedPureIntegerExpressionSource) localSlot(id *ast.Ident,t typ
     locals:=0
     for _,id:=range s.frame.Locals{if id==slot{locals++}}
     if locals!=1||s.frame.Receiver==slot{return 0}
-    for _,group:=range [][]IRSymbolID{s.frame.Params,s.frame.Results,s.frame.Captures,s.frame.CapturedCells}{
+    // A named result or a captured cell can be this frame's
+    // original checked local slot (and the ordinary lowerer records
+    // it in Locals). Its value is still loaded at the exact actual
+    // source evaluation point. Outer captures, formals and receivers
+    // are not this selected local custody.
+    for _,group:=range [][]IRSymbolID{s.frame.Params,s.frame.Captures}{
         for _,id:=range group{if id==slot{return 0}}
     }
     return slot
