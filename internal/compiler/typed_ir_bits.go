@@ -1,7 +1,7 @@
 package compiler
 
-// Generic math/bits native provider for total integer bit counts and
-// bit lengths at their predeclared widths. No application, source
+// Generic math/bits native provider for total integer bit counts,
+// permutations and rotations at their predeclared widths. No application, source
 // shape, function-name-at-call-site, or fixture admission. This descriptor
 // is held independently of the generic standard-provider registry.
 
@@ -58,6 +58,19 @@ type typedIRBitsIntrinsic struct {
     kind types.BasicKind
 }
 
+// These descriptors use exact predeclared signature identities. Counts
+// return Go int; bit permutations and rotations preserve the input type.
+func (i typedIRBitsIntrinsic) resultKind() types.BasicKind {
+    switch i.method {
+    case "reverse_bits","swap_bytes","rotate_left":return i.kind
+    }
+    return types.Int
+}
+func (i typedIRBitsIntrinsic) paramCount() int {
+    if i.method=="rotate_left"{return 2}
+    return 1
+}
+
 func typedIRBitsSignature(fn *types.Func)(typedIRBitsIntrinsic,bool,error){
     if fn==nil||fn.Pkg()==nil||fn.Pkg().Path()!="math/bits"||fn.Origin()!=fn||fn.Pkg().Scope().Lookup(fn.Name())!=fn{
         return typedIRBitsIntrinsic{},false,nil
@@ -79,13 +92,33 @@ func typedIRBitsSignature(fn *types.Func)(typedIRBitsIntrinsic,bool,error){
     case "Len16":intrinsic=typedIRBitsIntrinsic{"bit_length",types.Uint16}
     case "Len32":intrinsic=typedIRBitsIntrinsic{"bit_length",types.Uint32}
     case "Len64":intrinsic=typedIRBitsIntrinsic{"bit_length",types.Uint64}
+    case "LeadingZeros":intrinsic=typedIRBitsIntrinsic{"leading_zeros",types.Uint}
+    case "LeadingZeros8":intrinsic=typedIRBitsIntrinsic{"leading_zeros",types.Uint8}
+    case "LeadingZeros16":intrinsic=typedIRBitsIntrinsic{"leading_zeros",types.Uint16}
+    case "LeadingZeros32":intrinsic=typedIRBitsIntrinsic{"leading_zeros",types.Uint32}
+    case "LeadingZeros64":intrinsic=typedIRBitsIntrinsic{"leading_zeros",types.Uint64}
+    case "Reverse":intrinsic=typedIRBitsIntrinsic{"reverse_bits",types.Uint}
+    case "Reverse8":intrinsic=typedIRBitsIntrinsic{"reverse_bits",types.Uint8}
+    case "Reverse16":intrinsic=typedIRBitsIntrinsic{"reverse_bits",types.Uint16}
+    case "Reverse32":intrinsic=typedIRBitsIntrinsic{"reverse_bits",types.Uint32}
+    case "Reverse64":intrinsic=typedIRBitsIntrinsic{"reverse_bits",types.Uint64}
+    case "ReverseBytes":intrinsic=typedIRBitsIntrinsic{"swap_bytes",types.Uint}
+    case "ReverseBytes16":intrinsic=typedIRBitsIntrinsic{"swap_bytes",types.Uint16}
+    case "ReverseBytes32":intrinsic=typedIRBitsIntrinsic{"swap_bytes",types.Uint32}
+    case "ReverseBytes64":intrinsic=typedIRBitsIntrinsic{"swap_bytes",types.Uint64}
+    case "RotateLeft":intrinsic=typedIRBitsIntrinsic{"rotate_left",types.Uint}
+    case "RotateLeft8":intrinsic=typedIRBitsIntrinsic{"rotate_left",types.Uint8}
+    case "RotateLeft16":intrinsic=typedIRBitsIntrinsic{"rotate_left",types.Uint16}
+    case "RotateLeft32":intrinsic=typedIRBitsIntrinsic{"rotate_left",types.Uint32}
+    case "RotateLeft64":intrinsic=typedIRBitsIntrinsic{"rotate_left",types.Uint64}
     default:return typedIRBitsIntrinsic{},false,nil
     }
     sig,ok:=fn.Type().(*types.Signature)
-    if !ok||sig.Recv()!=nil||sig.Variadic()||sig.Params().Len()!=1||sig.Results().Len()!=1||
+    if !ok||sig.Recv()!=nil||sig.Variadic()||sig.Params().Len()!=intrinsic.paramCount()||sig.Results().Len()!=1||
         sig.TypeParams()!=nil&&sig.TypeParams().Len()!=0||
         !types.Identical(sig.Params().At(0).Type(),types.Typ[intrinsic.kind])||
-        !types.Identical(sig.Results().At(0).Type(),types.Typ[types.Int]){
+        !types.Identical(sig.Results().At(0).Type(),types.Typ[intrinsic.resultKind()])||
+        intrinsic.paramCount()==2&&!types.Identical(sig.Params().At(1).Type(),types.Typ[types.Int]){
         return typedIRBitsIntrinsic{},true,fmt.Errorf("math/bits canonical signature differs: %s",fn.Name())
     }
     return intrinsic,true,nil
@@ -115,13 +148,14 @@ func(q *typedIRBitsProvider) checkCall(f *IRFunction,i IRInstr)(typedIRBitsIntri
     if err!=nil{return intrinsic,err}
     if !ok||obj.Pkg()!=q.stock||i.Op!=IRCall||i.Callee!=0||i.Receiver!=IRReceiverNone||
         i.Closure!=0||i.Spread||i.Ellipsis||len(i.FieldPath)!=0||len(i.Places)!=0||
-        len(i.Inputs)!=1||len(i.Results)>1||i.Type==0||int(i.Type)>=len(q.program.Types)||
+        len(i.Inputs)!=intrinsic.paramCount()||len(i.Results)>1||i.Type==0||int(i.Type)>=len(q.program.Types)||
         !types.Identical(q.program.Types[i.Type].Go,obj.Type())||
-        !q.matchesValue(f,i.Inputs[0],types.Typ[intrinsic.kind]){
+        !q.matchesValue(f,i.Inputs[0],types.Typ[intrinsic.kind])||
+        intrinsic.paramCount()==2&&!q.matchesValue(f,i.Inputs[1],types.Typ[types.Int]){
         return intrinsic,irUnsupported(i.Span,"unsupported or mismatched canonical math/bits operation")
     }
-    if len(i.Results)==1&&!q.matchesValue(f,i.Results[0],types.Typ[types.Int]){
-        return intrinsic,irUnsupported(i.Span,"canonical math/bits result must be Go int")
+    if len(i.Results)==1&&!q.matchesValue(f,i.Results[0],types.Typ[intrinsic.resultKind()]){
+        return intrinsic,irUnsupported(i.Span,"canonical math/bits result differs from checked signature")
     }
     return intrinsic,nil
 }
@@ -144,7 +178,8 @@ func prepareTypedIRBitsProvider(p *IRProgram,profile *typedIRBitsSourceProfile)(
         }
     }
     if q.stock==nil{return q,nil}
-    if profile==nil||profile.dir==""||(p.IntBits!=32&&p.IntBits!=64){
+    if profile==nil||profile.dir==""||(p.IntBits!=32&&p.IntBits!=64)||p.GoSizes==nil||
+        p.GoSizes.Sizeof(types.Typ[types.Int])!=int64(p.IntBits/8)||p.GoSizes.Sizeof(types.Typ[types.Uint])!=int64(p.IntBits/8){
         return nil,fmt.Errorf("math/bits needs verified stock source and Go word width")
     }
     for _,f:=range p.Functions{
@@ -152,7 +187,7 @@ func prepareTypedIRBitsProvider(p *IRProgram,profile *typedIRBitsSourceProfile)(
         if source==nil||source.Type==nil{return nil,fmt.Errorf("math/bits use lacks source owner")}
         for _,place:=range f.Places[1:]{
             if obj:=q.symbol(place.Symbol);obj!=nil&&obj.Pkg()==q.stock{
-                return nil,irUnsupported(place.Span,"math/bits state use is not a supported direct counting call")
+                return nil,irUnsupported(place.Span,"math/bits state use is not a supported direct scalar call")
             }
         }
         for _,b:=range f.Blocks[1:]{for _,i:=range b.Instrs{
@@ -171,9 +206,9 @@ func(q *typedIRBitsProvider) ownsStandardImport(source,dep *types.Package)bool{
 }
 
 // Rust's integer primitives count within the *actual input type width*
-// and return u32. Go Len is that width minus the leading-zero count,
-// including Len(0)==0. All Go results are int, and conversion is exact
-// because every possible result is in 0..64.
+// and return u32 for counts. Go Len is width minus leading-zero count,
+// including Len(0)==0. All count results fit Go int exactly. The bit
+// permutations preserve the selected physical unsigned width.
 func(q *typedIRBitsProvider) instruction(e irRustEmitter,i IRInstr)(string,bool,error){
     if q==nil||q.program!=e.p||q.stock==nil||e.fn==nil{return "",false,nil}
     obj:=q.symbol(i.Symbol)
@@ -194,19 +229,33 @@ func(q *typedIRBitsProvider) instruction(e irRustEmitter,i IRInstr)(string,bool,
     actual,err:=e.valueType(i.Inputs[0]);if err!=nil{return "",true,err}
     inputRust,err:=e.rustType(actual);if err!=nil{return "",true,err}
     if inputRust!=fmt.Sprintf("u%d",width){return "",true,irUnsupported(i.Span,"math/bits input Rust width differs from checked Go width")}
+    expectedResult:=inputRust
+    if intrinsic.resultKind()==types.Int{expectedResult=fmt.Sprintf("i%d",q.program.IntBits)}
     if len(i.Results)==1{
         result,err:=e.valueType(i.Results[0]);if err!=nil{return "",true,err}
         resultRust,err:=e.rustType(result);if err!=nil{return "",true,err}
-        if resultRust!=fmt.Sprintf("i%d",q.program.IntBits){return "",true,irUnsupported(i.Span,"math/bits result Rust width differs from Go int")}
+        if resultRust!=expectedResult{return "",true,irUnsupported(i.Span,"math/bits result Rust type differs from checked Go width")}
     }
     var expression string
-    if intrinsic.method=="bit_length"{
+    switch intrinsic.method {
+    case "bit_length":
         // The selected unsigned Rust type was checked against the
         // actual Go width above. leading_zeros is exactly that width
         // for zero, so the subtraction is total and cannot underflow.
         expression=fmt.Sprintf("((%du32 - %s.leading_zeros()) as i%d)",width,e.value(i.Inputs[0]),q.program.IntBits)
-    }else{
+    case "count_ones","leading_zeros","trailing_zeros":
         expression=fmt.Sprintf("(%s.%s() as i%d)",e.value(i.Inputs[0]),intrinsic.method,q.program.IntBits)
+    case "reverse_bits","swap_bytes":
+        expression=fmt.Sprintf("%s.%s()",e.value(i.Inputs[0]),intrinsic.method)
+    case "rotate_left":
+        count,err:=e.valueType(i.Inputs[1]);if err!=nil{return "",true,err}
+        countRust,err:=e.rustType(count);if err!=nil{return "",true,err}
+        if countRust!=fmt.Sprintf("i%d",q.program.IntBits){return "",true,irUnsupported(i.Span,"math/bits rotate count Rust type differs from Go int")}
+        // Go uses uint(k)&(width-1), including negative or huge signed
+        // counts. All selected widths (8,16,32,64) divide 2^32, so
+        // truncation to Rust's u32 rotate count preserves that residue.
+        expression=fmt.Sprintf("%s.rotate_left(%s as u32)",e.value(i.Inputs[0]),e.value(i.Inputs[1]))
+    default:return "",true,irUnsupported(i.Span,"unsupported math/bits scalar operation")
     }
     if len(i.Results)==0{return "let _ = "+expression+";\n",true,nil}
     return e.value(i.Results[0])+" = "+expression+";\n",true,nil
