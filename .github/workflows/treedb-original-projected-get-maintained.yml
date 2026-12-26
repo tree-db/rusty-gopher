@@ -50,13 +50,13 @@ jobs:
           test "$EVENT_BASE" = "$EXPECTED_BASE"
           expected="$(printf '%s\n' '.github/workflows/treedb-original-projected-get-maintained.yml' 'docs/typed-ir-original-observer-reader.md' 'internal/compiler/typed_ir_archived_combined_candidate_observation.go' 'internal/compiler/typed_ir_archived_combined_error_operations.go' 'internal/compiler/typed_ir_archived_combined_startup_candidate.go' 'internal/compiler/typed_ir_archived_nil_append_original_capacity_source.go' 'internal/compiler/typed_ir_archived_nil_append_original_capacity_source_test.go' 'internal/compiler/typed_ir_archived_observer_only_active_opaque_targets.go' 'internal/compiler/typed_ir_archived_observer_only_active_original_root_plan.go' 'internal/compiler/typed_ir_archived_owned_library_emitter.go' 'internal/compiler/typed_ir_archived_owned_runnable_binding.go' 'internal/compiler/typed_ir_archived_owned_runnable_bound_method_callee.go' 'internal/compiler/typed_ir_archived_owned_runnable_input.go' 'internal/compiler/typed_ir_archived_owned_runnable_ownership.go' 'internal/compiler/typed_ir_archived_owned_runnable_route.go' 'internal/compiler/typed_ir_archived_projected_get_active_calls.go' 'internal/compiler/typed_ir_archived_projected_get_input.go' 'internal/compiler/typed_ir_archived_projected_has_active_calls.go' 'internal/compiler/typed_ir_archived_projected_methods_input.go' 'internal/compiler/typed_ir_archived_projected_nil_append_get_rust.go' 'internal/compiler/typed_ir_archived_projected_owner_bytes_rust.go' 'internal/compiler/typed_ir_owned_resource_v11_entry_observed_byte_source_join.go' 'internal/compiler/typed_ir_owned_resource_v11_observed_byte_result_source.go' 'internal/compiler/typed_ir_owned_resource_v12_entry_byte_input_ir.go' 'internal/compiler/typed_ir_owned_resource_v12_entry_dynamic_provisional.go' 'internal/compiler/typed_ir_owned_resource_v12_entry_handle_ir_observation.go' 'internal/compiler/typed_ir_owned_resource_v12_entry_layout_ir.go' 'internal/compiler/typed_ir_owned_resource_v12_entry_layout_source.go' 'internal/compiler/typed_ir_owned_resource_v12_entry_observed_byte_result_ir.go' 'scripts/verify/qualify-treedb-original-projected-get-maintained.py' 'scripts/verify/qualify-treedb-original-projected-get.py' 'scripts/verify/verify-treedb-original-projected-get-rust.py' 'testdata/typed_ir/treedb_readonly_original_projected_get/hand_operations.rs' 'testdata/typed_ir/treedb_readonly_original_projected_get/projection-source-pins.json' 'testdata/typed_ir/treedb_readonly_original_projected_get/reader.rs' 'testdata/typed_ir/treedb_readonly_original_projected_get/vlog_read.rs' | LC_ALL=C sort)"
           test "$(git diff --name-only --no-renames "$EXPECTED_BASE" "$EVENT_HEAD" | LC_ALL=C sort)" = "$expected"
-          test "$(git rev-parse HEAD:internal/compiler)" = '66f3f3a2bbd699e9d542e9e86f388d3c7219a566'
+          test "$(git rev-parse HEAD:internal/compiler)" = '37255095bc01e5a292d48392417ec3df814d03a5'
           test "$(git rev-parse HEAD:internal/compiler/runtime)" = '58c78105e34d9670590cf8c5b6890739188ee5f0'
           printf '%s  %s\n' \
             '8e055781e9c6a09e4e7a6fb427a365e009827b5c6c68064492d9b43e05268ce2' docs/typed-ir-original-observer-reader.md \
             '0b01bdcaa1723ae1e2e861559b93137b9ad39c2a038078b04dd9de8cbeb02f82' scripts/verify/qualify-treedb-original-observer-maintained.py \
             'da84ebe32d15b9a8b0c0f05b191e14736f99fca5bb59524c84dfbc9a6b8fb499' scripts/verify/qualify-treedb-original-projected-get.py \
-            'ee45fdbdbeb32cc737b1c5a788cad60cccefedc2b6b09676336a1cf48d4d09f3' scripts/verify/qualify-treedb-original-projected-get-maintained.py \
+            'd27b0f4c7ee97e2fd5724db095ffeab300888e62b68f363ebba58da3b40a854e' scripts/verify/qualify-treedb-original-projected-get-maintained.py \
             '6eb825a9c8d8ed15175325dfed780b8af10cba4e11d38d0a0f83e1b6cfcf13c5' scripts/verify/qualify-treedb-original-projected-has-maintained.py \
             '22a770a77627e465972dad0c1081af3fceb28c5d18220d7a1ad78a949d361de8' testdata/typed_ir/treedb_readonly_original_projected_get/hand_operations.rs \
             '21feb000745679441b40b4b2079f81f06248ff82f9f4f9173641a932f7138d16' testdata/typed_ir/treedb_readonly_original_projected_get/reader.rs \
@@ -210,6 +210,7 @@ jobs:
           fetch_exact 17890572766 92567340 '90aedb153cb8b1632a314c919b0b8c3809ecee55f5636bb21d2f9bc9159cf928' "$tmp/retained-actual-prior-original-get-source-refusal.zip"
           fetch_exact 17891632358 185070312 '4de8d82a5c3d951fd6460f09a9db8a5cfb927c65d28b7d3933f53999c93c01a6' "$tmp/retained-qualified-original-get-source.zip"
           fetch_exact 17892195777 10229651 '6e193d15a3b6d58cb41b6fb41930420ac67c2a0747fd67298e928f2828991edc' "$tmp/retained-qualified-original-get-runtime.zip"
+          fetch_exact 17892407838 194583071 '7f8b568efa0636baab171c489740ec0a4c37b32e4b67b218892cb53ac132c06e' "$tmp/retained-previous-current-get-source-only.zip"
       - name: Actual current integrated projected Get source-only emission and exact historical source comparison
         shell: bash
         run: |
@@ -230,7 +231,8 @@ jobs:
             --neutral-get-artifact "$tmp/retained-actual-neutral-get-proof.zip" \
             --prior-get-refusal-artifact "$tmp/retained-actual-prior-original-get-source-refusal.zip" \
             --qualified-get-source-artifact "$tmp/retained-qualified-original-get-source.zip" \
-            --qualified-get-runtime-artifact "$tmp/retained-qualified-original-get-runtime.zip"
+            --qualified-get-runtime-artifact "$tmp/retained-qualified-original-get-runtime.zip" \
+            --previous-current-get-source-only-artifact "$tmp/retained-previous-current-get-source-only.zip"
           test -f "$proof/RESULT.json"
           test -f "$proof/GET-SOURCE-REJOIN-RESULT.json"
           test ! -e "$proof/STOP.json"
@@ -243,7 +245,7 @@ jobs:
           assert row["actual_current_rust_files"]==170 and row["actual_current_physical_files"]==177
           assert row["actual_retained_manual_count"]==11 and row["actual_separate_projected_lower_count"]==2
           assert row["physical_nonreceipt_source_identical"] is True and row["prior_source_and_runtime_immutable"] is True
-          assert row["historical_original_runtime_parity_previously_verified"] is True
+          assert row["historical_original_runtime_parity_previously_verified"] is True and row["previous_current_source_only_proof_retained"] is True
           assert all(row[k] is False for k in ("current_native_executed","current_rust_executed","current_provider_tests_executed",
               "current_cargo_executed","host_go_list_reexecution","manifest_author_reexecution","prior_native_reexecution",
               "prior_rust_reexecution","source_startup_execution_authority","original_unentered_startup_executed",

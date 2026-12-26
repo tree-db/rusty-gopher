@@ -31,10 +31,70 @@ QUALIFIED_GET_ELFS={"debug":(26685480,"91646dc09d45c165c305d05f538e036944036134a
 QUALIFIED_GET_DEPS={"debug":(29520,"d060b152467298d02c72d58c29906f5cadbd5a603e6b829c1fb6181966d161d9"),
     "release":(29522,"7508ab7a8e7f9e32f02559dc58f1d6ba79a1411dbb9be3ec917c049240718b5a")}
 
+# Preserve the immediately previous current source-only positive as historical
+# evidence while a narrow source proof correction is qualified by a new
+# current compiler. No previous compiler, original/native app, Rust or
+# provider unit is entered.
+PREVIOUS_CURRENT_GET_SOURCE_ONLY=(194583071,"7f8b568efa0636baab171c489740ec0a4c37b32e4b67b218892cb53ac132c06e",1380,
+    "b7f93700baddaddbff6016ff5063ee70cf97fae97d257395609c96ef7f4b407e",434112011)
+PREVIOUS_CURRENT_GET_PRIMARY="524dac9ec4bf71aa064afa5e88a53e1f2ac5abbb562cda6d624f3dfc68d1207f"
+PREVIOUS_CURRENT_GET_LEDGER="ddc42023a874ea901c0b9de2b00669ea462dfc3b2c6100f55ba4982fecf59bf6"
+PREVIOUS_CURRENT_GET_CENSUS="5bf0f53bf1f862b579e910ef2c4199e494bc5b8e4f17d0aff64ed5a28a7c1a54"
+PREVIOUS_CURRENT_GET_RESULT="d74bc889efe3812cb6509e66ce6ae35e0d4e3b94ca66cfc3b0934bb8a43a459f"
+def retain_exact_previous_current_source_only(a,get,shared,ctx,output,current_census,runtime):
+    nd=ctx.nd;proof=ctx.proof;dest=proof/"RETAINED-PREVIOUS-CURRENT-QUALIFIED-GET-SOURCE-ONLY";crate=dest/"source"
+    with shared.exact_known_archive(a.previous_current_get_source_only_artifact,PREVIOUS_CURRENT_GET_SOURCE_ONLY) as z:
+        ix,rows=shared.archive_index(z,PREVIOUS_CURRENT_GET_SOURCE_ONLY)
+        req(sum(r["bytes"] for r in rows.values())==PREVIOUS_CURRENT_GET_SOURCE_ONLY[4],"different exact previous current Get source-only expanded raw custody")
+        raw=shared.copy_member(nd,z,ix,rows,"GENERATED-PROJECTED-METHODS-GET-PHYSICAL-CENSUS.json",dest/"CENSUS.json",PREVIOUS_CURRENT_GET_CENSUS)
+        census=nd.object_json(raw);prefix="generated-projected-methods-get/"
+        req(len(census)==177 and sum(n.endswith(".rs") for n in census)==170
+            and {n[len(prefix):] for n in ix if n.startswith(prefix)}==set(census)==set(current_census),
+            "different exact previous/current Get source-only physical roster")
+        for name,pin in sorted(census.items()):
+            data=shared.member(z,ix,rows,prefix+name);req(shared.pin(data)==pin,"different exact historical previous-current physical source")
+            nd.emit(crate/name,data)
+            if name not in (get.GET_PRIMARY,get.GET_LEDGER):
+                req(pin==current_census[name] and data==nd.raw(output/name),
+                    "different actual previous/current Get nonreceipt physical source")
+        hand_pins={name:digest for name,stage,size,digest in get.ASSETS.values()}
+        runtime.validate_actual_runnable_source(crate,census,PREVIOUS_CURRENT_GET_PRIMARY,PREVIOUS_CURRENT_GET_LEDGER,True,True,hand_pins)
+        result=nd.object_json(shared.copy_member(nd,z,ix,rows,"GET-SOURCE-REJOIN-RESULT.json",dest/"RESULT.json",PREVIOUS_CURRENT_GET_RESULT))
+        req(result["schema"]=="treedb-current-integrated-projected-get-source-only-rejoin/v1"
+            and result["status"]=="PASS_CURRENT_SOURCE_ONLY_EXACT_PRIOR_RUNTIME_SOURCE_EQUIVALENCE"
+            and result["actual_current_primary"]["sha256"]==PREVIOUS_CURRENT_GET_PRIMARY
+            and result["actual_current_ownership"]["sha256"]==PREVIOUS_CURRENT_GET_LEDGER
+            and result["actual_current_census"]["sha256"]==PREVIOUS_CURRENT_GET_CENSUS
+            and result["actual_current_physical_files"]==177 and result["actual_current_rust_files"]==170
+            and result["actual_retained_manual_count"]==11 and result["actual_separate_projected_lower_count"]==2
+            and result["physical_nonreceipt_source_identical"] is True
+            and result["prior_source_and_runtime_immutable"] is True
+            and result["historical_original_runtime_parity_previously_verified"] is True
+            and all(result[k] is False for k in ("current_native_executed","current_rust_executed","current_provider_tests_executed",
+                "current_cargo_executed","host_go_list_reexecution","manifest_author_reexecution","prior_native_reexecution","prior_rust_reexecution",
+                "source_startup_execution_authority","original_unentered_startup_executed","universal_original_startup_equivalence")),
+            "different exact previous current source-only proof scope")
+        comparison=nd.object_json(shared.copy_member(nd,z,ix,rows,"ACTUAL-CURRENT-PROJECTED-GET-PHYSICAL-SOURCE-COMPARISON.json",dest/"COMPARISON.json",
+            "e776fbd3bed5adae6b9064dfce387c09fba9639cf0f03cf518e7e55ca2547e33"))
+        req(comparison["all_nonreceipt_physical_source_identical"] is True
+            and not comparison["nonreceipt_changed_physical_rows"]
+            and {row["path"] for row in comparison["all_changed_physical_rows"]}=={get.GET_PRIMARY,get.GET_LEDGER},
+            "different exact previous current source-only actual metadata-only comparison")
+        for name in ("compiler-build.status.json","translation.status.json"):
+            actual=shared.copy_member(nd,z,ix,rows,name,dest/name)
+            req(nd.object_json(actual)["exit"]==0,"different previous actual source-only successful build/CLI status")
+        nd.emit_json(dest/"ACTUAL-RAW-PINS.json",rows)
+    nd.readonly(dest);before=nd.census(dest);old=ctx.immutable_prior
+    def immutable():
+        old();req(nd.census(dest)==before and nd.census(crate)==census,"different immutable previous current source-only Get proof")
+    ctx.immutable_prior=immutable;immutable();ctx.check_source()
+
 def qualify_current_source_rejoin(a,get,shared,has,runtime):
     ASSETS=get.ASSETS;GET_PRIMARY=get.GET_PRIMARY;GET_LEDGER=get.GET_LEDGER
     ctx,output,current_census=get.qualify_source(a,shared,has,runtime)
     nd=ctx.nd;proof=ctx.proof
+    shared.PHASE="retain_previous_current_actual_source_only_without_execution"
+    retain_exact_previous_current_source_only(a,get,shared,ctx,output,current_census,runtime)
     shared.PHASE="authenticate_historical_qualified_actual_get_source_and_runtime"
     retained=proof/"RETAINED-QUALIFIED-ACTUAL-ORIGINAL-GET"
     prior=retained/"source";runtime_dir=retained/"runtime"
@@ -191,7 +251,7 @@ def qualify_current_source_rejoin(a,get,shared,has,runtime):
         "status":"PASS_CURRENT_SOURCE_ONLY_EXACT_PRIOR_RUNTIME_SOURCE_EQUIVALENCE","actual_current_primary":nd.record(output/GET_PRIMARY),
         "actual_current_ownership":nd.record(output/GET_LEDGER),"actual_current_census":nd.record(proof/"GENERATED-PROJECTED-METHODS-GET-PHYSICAL-CENSUS.json"),
         "actual_current_rust_files":170,"actual_current_physical_files":177,"actual_retained_manual_count":11,"actual_separate_projected_lower_count":2,
-        "physical_nonreceipt_source_identical":True,"prior_source_and_runtime_immutable":True,"historical_original_runtime_parity_previously_verified":True,
+        "physical_nonreceipt_source_identical":True,"prior_source_and_runtime_immutable":True,"previous_current_source_only_proof_retained":True,"historical_original_runtime_parity_previously_verified":True,
         "actual_prior_primary_sha256":QUALIFIED_GET_PRIMARY,"actual_prior_ownership_sha256":QUALIFIED_GET_LEDGER,"actual_prior_census_sha256":QUALIFIED_GET_CENSUS,
         "current_native_executed":False,"current_rust_executed":False,"current_provider_tests_executed":False,"current_cargo_executed":False,
         "host_go_list_reexecution":False,"manifest_author_reexecution":False,"prior_native_reexecution":False,"prior_rust_reexecution":False,
@@ -206,7 +266,7 @@ def main():
     runtime=get.load_helper(tools/"verify-treedb-original-projected-get-rust.py",get.RUNTIME_HELPER_SHA,"retained_get_runtime_source_validation_only")
     parser=argparse.ArgumentParser(description=__doc__);shared.add_retained_observer_source_arguments(parser)
     for name in ("projected-source-artifact","projected-runtime-artifact","maintained-has-source-artifact","neutral-get-artifact",
-        "prior-get-refusal-artifact","qualified-get-source-artifact","qualified-get-runtime-artifact"):
+        "prior-get-refusal-artifact","qualified-get-source-artifact","qualified-get-runtime-artifact","previous-current-get-source-only-artifact"):
         parser.add_argument("--"+name,type=Path,required=True)
     a=parser.parse_args()
     try:qualify_current_source_rejoin(a,get,shared,has,runtime)
