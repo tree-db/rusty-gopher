@@ -208,7 +208,7 @@ func main(){
             t.Fatal("actual selected strict capacity guard source/IR dataflow")
         }
         branch:=f.Blocks[gt.block].Term
-        if branch.Kind!=IRBranch||branch.Span!=p.SpanNode(guard)||len(branch.Inputs)!=1||branch.Inputs[0]!=gt.op.Results[0]||
+        if f.Entry!=gt.block||branch.Kind!=IRBranch||branch.Span!=p.SpanNode(guard)||len(branch.Inputs)!=1||branch.Inputs[0]!=gt.op.Results[0]||
             len(branch.Targets)!=2||branch.Targets[0]==0||branch.Targets[1]==0||branch.Targets[0]==branch.Targets[1]||
             int(branch.Targets[0])>=len(f.Blocks)||int(branch.Targets[1])>=len(f.Blocks){
             t.Fatal("actual selected strict capacity guard branch")
@@ -269,6 +269,7 @@ func main(){
                 view.Results[0],view.Inputs[0],view.Inputs[1])
         }
         selected[f.Instance]=selectedEmission{f,[]string{
+            fmt.Sprintf("let mut pc: u32 = %d;\nloop {\nmatch pc {",gt.block),
             fmt.Sprintf("\n%d => {\n",gt.block),
             loadLine(guardLoad.op.Results[0],original),
             fmt.Sprintf("t_%d = (t_%d).cap();",guardCapacity.op.Results[0],guardCapacity.op.Inputs[0]),
