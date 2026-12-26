@@ -22,20 +22,22 @@ INPUT_PINS={
     "neutral_hand.rs":(1884,"33e7b9896769cb62fbec97f0513d0b62fee41ff28400a03a755254d69f7da2ba"),
     "neutral_driver.rs":(3477,"81a298a2571fe3da1acccdf9fcfe52dffe19fd79a7df1879e792ffaac6998f2f"),
 }
-FIRST_STOP_ZIP=(5303,"95af84e3f5cb1a808aecd9ff18901506fdcb60c40a87cebaa930ee4f666fac16")
-FIRST_STOP_MEMBERS={
+PREVIOUS_STOP_ZIP=(9594,"e3edda4f7255aaf94f566cc532014eb0474cbf3f97213a52ec2f8d60f36f6bf9")
+PREVIOUS_STOP_MEMBERS={
     "ACTUAL-NEUTRAL-SOURCE-CUSTODY.json":(1534,"9164db7a7e32111198b1d2ee3575a248cd693b95522e632ae941a25d9591ba28"),
+    "ACTUAL-PRIOR-NEUTRAL-COMPILER-STOP-CUSTODY.json":(305,"e154bc473e757183af03acf2dac3f4dc19786376c373da9052f5da4037ff340b"),
+    "RETAINED-FIRST-NEUTRAL-COMPILER-STOP.zip":(5303,"95af84e3f5cb1a808aecd9ff18901506fdcb60c40a87cebaa930ee4f666fac16"),
     "STOP.json":(237,"a044790c5914e3e9b28b6e6e3d2744f6f36a240e5a6ce50261e7ad3d7dbbbfe7"),
     "actual-compiler-projected-emission.request.json":(1422,"9e1d7d0b3b8afeae738837eb912b321098d16ec5b00dfb70db8da41d340a7ec2"),
-    "actual-compiler-projected-emission.status.json":(280,"e1ce99c40728fcf8ede682f7017d10b405fcbcd3ac9e9e0470e81c8f71e7898c"),
-    "actual-compiler-projected-emission.stderr":(291,"8a781fa4d9d806efc5559210a827f7985d5700bf6d8b4d477bcc834bba0b930e"),
-    "actual-compiler-projected-emission.stdout":(67,"01b04759ef37bb3ec9c10355ca7a62078ae61cf4a4e4e08d33000675fbc5184d"),
+    "actual-compiler-projected-emission.status.json":(279,"ed2b6218686fed8b4313ec6ba7b77d15dcd3c1166f49a9eb2f8bedb792467a24"),
+    "actual-compiler-projected-emission.stderr":(0,"e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"),
+    "actual-compiler-projected-emission.stdout":(294,"333874143edf87e95abfdcaee7a4fc3db0f0467d3e5575cdf92fd7db9f58f7aa"),
     "go-effective-env.request.json":(1477,"8ad762812f4b1dfed2413c8836d206d2a42f06ec11765b1d80925e824a9f5c19"),
-    "go-effective-env.status.json":(275,"1d33e56d5587c9b4d687dcd21c78d78cc2de4b9b1c3fea295ed3603a6a410e88"),
+    "go-effective-env.status.json":(275,"a7bfeec95c8e01fb333f15b7774baeb5e24db406a67b15fd728f2bc0a62767d7"),
     "go-effective-env.stderr":(0,"e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"),
     "go-effective-env.stdout":(676,"06de08b24cbf41ddfa25ee65065ccb328a582242fe0f149b5fe20e47e4c8f92a"),
     "go-telemetry-off.request.json":(1132,"b9ff47129199bd4eda0050cda27031a6b60a3edc5e857092c1c4f1d4fb478bc6"),
-    "go-telemetry-off.status.json":(273,"f57e387727427f1e2c3422d3e5e1c59c107fa294bb32f159497349f02c0ef8ed"),
+    "go-telemetry-off.status.json":(273,"c454094bc2d84465b5065340f7b45783c67d7fea868b4001091533810bc4b2e0"),
     "go-telemetry-off.stderr":(0,"e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"),
     "go-telemetry-off.stdout":(0,"e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"),
 }
@@ -115,14 +117,14 @@ def run_new_neutral_native_reference(nd,proof,go,source,go_env,source_census):
     return stdout,stderr
 
 def retain_exact_previous_compiler_stop(nd,proof,path):
-    raw=nd.raw(path,FIRST_STOP_ZIP)
+    raw=nd.raw(path,PREVIOUS_STOP_ZIP)
     with zipfile.ZipFile(io.BytesIO(raw)) as z:
         rows=z.infolist()
-        req(len(rows)==len(FIRST_STOP_MEMBERS) and {x.filename for x in rows}==set(FIRST_STOP_MEMBERS),
+        req(len(rows)==len(PREVIOUS_STOP_MEMBERS) and {x.filename for x in rows}==set(PREVIOUS_STOP_MEMBERS),
             "different exact previous compiler-stop raw member roster")
         values={}
         for x in rows:
-            n=x.filename;pin=FIRST_STOP_MEMBERS[n];mode=x.external_attr>>16
+            n=x.filename;pin=PREVIOUS_STOP_MEMBERS[n];mode=x.external_attr>>16
             req(not x.is_dir() and not (x.flag_bits&1) and stat.S_IFMT(mode) in (0,stat.S_IFREG)
                 and x.file_size==pin[0],"different exact previous compiler-stop regular member")
             b=z.read(x)
@@ -132,11 +134,17 @@ def retain_exact_previous_compiler_stop(nd,proof,path):
     req(stop=={"phase":"actual_current_compiler_test_emits_two_original_projected_methods",
         "reason":"failed actual process actual-compiler-projected-emission","new_native_stage_started":False,
         "prior_native_or_rust_reexecution":False} and status["exit"]==1
-        and b"m.SourceErrorRoles undefined" in values["actual-compiler-projected-emission.stderr"],
+        and not values["actual-compiler-projected-emission.stderr"]
+        and b"unproved original atomic lifecycle checked receiver" in values["actual-compiler-projected-emission.stdout"],
         "different actual measured prior test compile refusal")
-    nd.write(proof/"RETAINED-FIRST-NEUTRAL-COMPILER-STOP.zip",raw)
+    prior_stop=checked_json(values["ACTUAL-PRIOR-NEUTRAL-COMPILER-STOP-CUSTODY.json"])
+    req(prior_stop["archive"]==nd.pin(values["RETAINED-FIRST-NEUTRAL-COMPILER-STOP.zip"])
+        and prior_stop["unique_members"]==14 and prior_stop["actual_prior_test_compile_exit"]==1
+        and prior_stop["actual_prior_source_emitted"] is False and prior_stop["actual_prior_cargo_started"] is False
+        and prior_stop["actual_prior_native_started"] is False,"different exact nested first measured compiler STOP custody")
+    nd.write(proof/"RETAINED-SECOND-NEUTRAL-COMPILER-STOP.zip",raw)
     nd.emit(proof/"ACTUAL-PRIOR-NEUTRAL-COMPILER-STOP-CUSTODY.json",{"archive":nd.pin(raw),
-        "unique_members":len(values),"actual_prior_test_compile_exit":1,"actual_prior_source_emitted":False,
+        "unique_members":len(values),"actual_prior_test_exit":1,"actual_prior_test_body_ran":True,"actual_prior_source_emitted":False,
         "actual_prior_cargo_started":False,"actual_prior_native_started":False})
     return values
 
