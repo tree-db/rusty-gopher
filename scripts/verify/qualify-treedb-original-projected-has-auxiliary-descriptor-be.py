@@ -13,7 +13,7 @@ SHARED_RUNTIME_SHA="9458c96f0886f110f96a2b589f034e54dfbb4ae85f5ca020d29706fffb69
 CORRECTED_SOURCE="native_fixture_descriptor_be_test.go.txt"
 CORRECTED_SOURCE_PIN=(11616,"58d659ad5d76d57e5b29f7c0a3fd0cc8e9497679d7c111e01f13451f528fb1c8")
 ORIGINAL_DESCRIPTOR_SOURCE="engine/db/vacuum_collection_roots.go"
-ORIGINAL_DESCRIPTOR_PIN={"bytes":94473,"sha256":"a881ac747a079aa21fd19cce9268b407ef7f9f65463691573f0991816da83288"}
+ORIGINAL_DESCRIPTOR_PIN={"bytes":94475,"sha256":"a881ac747a079aa21fd19cce9268b407ef7f9f65463691573f0991816da83288"}
 FAILED_NATIVE_ARCHIVE=(223020773,"0808e2284f3fb34315183e2060012d2e9c963340a8f5bd2a84663e8ac522bc4b",957,
     "e7c49ffcce953d51f56a0dcf7e7647c02ea9857b2ef9d0359b771f46a307aa7b",351945220)
 NATIVE_TEST="TestProjectedHasAuthenticAuxiliaryRoot"
@@ -352,6 +352,26 @@ def run_native_once(ctx,work,binary,binary_pin):
     return db,snap,authority,receipt,probes,actual_rows,separators
 
 
+def retain_measured_corrected_pre_native_stop(shared,ctx,archive):
+    expected=(19785829,"58ac43831626c0d4165b286f3d47f4498c54e040d784f949ac4e8ed1ccb4c881",482,
+        "ae7d65eee71341d0e1ee95d681ff53c79cfad653b2e1cde00743534ed2259287",106819457)
+    with shared.exact_known_archive(archive,expected) as z:
+        ix,rows=shared.archive_index(z,expected)
+        raw=shared.member(z,ix,rows,"STOP.json","afa49a4593bec01419abe5c3ca90290af9ca5e78dc313f69e87e373a9641389b")
+        stop=ctx.nd.object_json(raw)
+        req(len(raw)==324 and stop["phase"]=="exact_distinct_corrected_native_fixture_and_prior_component_source"
+            and stop["reason"]=="different exact original production collection descriptor source/ABI"
+            and stop["actual_distinct_corrected_native_fixture_launched"] is False
+            and stop["prior_failed_native_reexecution"] is False and stop["old_native_or_application_reexecution"] is False
+            and not any(n.startswith(("actual-native-auxiliary-fixture-compile","actual-native-auxiliary-fixture.request",
+                "actual-native-auxiliary-database/","debug-actual-auxiliary-component.","release-actual-auxiliary-component.")) for n in ix),
+            "different exact prior corrected pre-native physical UTF8 pin refusal")
+        ctx.nd.emit(ctx.proof/"RETAINED-CORRECTED-PRE-NATIVE-BYTE-PIN-STOP.json",raw)
+        ctx.nd.emit_json(ctx.proof/"RETAINED-CORRECTED-PRE-NATIVE-BYTE-PIN-RAW-PINS.json",rows)
+    body=ctx.nd.raw(archive,expected[0],expected[1])
+    ctx.nd.emit(ctx.proof/"RETAINED-CORRECTED-PRE-NATIVE-BYTE-PIN-STOP.zip",body)
+    (ctx.proof/"RETAINED-CORRECTED-PRE-NATIVE-BYTE-PIN-STOP.zip").chmod(0o400)
+
 def main():
     global PHASE,PROOF,NATIVE_LAUNCHED,db_snapshot,prefixed_json
     initial=argparse.ArgumentParser(add_help=False);initial.add_argument("--repository",type=Path,required=True)
@@ -361,13 +381,14 @@ def main():
     runtime=load_helper(tools/"verify-treedb-original-observer-only-rust.py",SHARED_RUNTIME_SHA,"retained_actual_dependency_custody")
     db_snapshot=old.db_snapshot;prefixed_json=old.prefixed_json
     p=argparse.ArgumentParser(description=__doc__);shared.add_retained_observer_source_arguments(p)
-    for name in ("projected-source-artifact","codec-artifact","sha-artifact","reader-artifact","prior-failed-native-artifact"):
+    for name in ("projected-source-artifact","codec-artifact","sha-artifact","reader-artifact","prior-failed-native-artifact","prior-corrected-pre-native-stop"):
         p.add_argument("--"+name,type=Path,required=True)
     a=p.parse_args()
     try:
         ctx=shared.prepare_retained_observer_inputs(a);PROOF=ctx.proof;proof=ctx.proof;nd=ctx.nd
         work=proof.with_name("original-projected-auxiliary-has-component-work")
         req(work.parent==proof.parent and not os.path.lexists(work),"different fresh corrected component scratch");work.mkdir()
+        retain_measured_corrected_pre_native_stop(shared,ctx,a.prior_corrected_pre_native_stop)
         PHASE="exact_distinct_corrected_native_fixture_and_prior_component_source"
         fixture=repo/old.FIXTURE;assets={}
         req(fixture.resolve(strict=True)==fixture,"different exact explicit auxiliary fixture directory")
