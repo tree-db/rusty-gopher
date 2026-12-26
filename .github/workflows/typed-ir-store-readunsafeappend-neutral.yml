@@ -38,14 +38,14 @@ jobs:
           test "$(git rev-parse HEAD^2)" = "$EVENT_HEAD"
           test "$(git rev-parse HEAD^{tree})" = "$(git rev-parse "$EVENT_HEAD^{tree}")"
           test "$(git rev-parse "$EXPECTED_BASE^{tree}")" = '49e630711833012472ca831139bead67290e757b'
-          test "$(git rev-parse HEAD:internal/compiler)" = 'b68feb0145722337e5d3326381c5c5175626708f'
+          test "$(git rev-parse HEAD:internal/compiler)" = 'efc905b30f46538edaab4f914097d3184e6dc70f'
           test "$(git rev-parse HEAD:internal/compiler/runtime)" = '58c78105e34d9670590cf8c5b6890739188ee5f0'
           expected="$(printf '%s\n' '.github/workflows/typed-ir-store-readunsafeappend-neutral.yml' 'internal/compiler/typed_ir_checked_store_readunsafeappend_neutral_test.go' 'internal/compiler/typed_ir_checked_terminal_byte_spread_ir.go' 'internal/compiler/typed_ir_checked_tuple_blank_assignment_ir.go' 'scripts/verify/verify-store-provenance-source-only.py' 'scripts/verify/verify-store-readunsafeappend-neutral.py' 'testdata/typed_ir/store_readunsafeappend_neutral/go.mod.txt' 'testdata/typed_ir/store_readunsafeappend_neutral/main.go.txt' | LC_ALL=C sort)"
           test "$(git diff --name-only HEAD^1 HEAD | LC_ALL=C sort)" = "$expected"
           test -z "$(git status --porcelain=v1 --untracked-files=all)"
           printf '%s  %s\n' \
             'd414da59b810134e8b6efa9fb0b709e81ccbf9ebf2e0655e3f353c2040b1ade5' scripts/verify/verify-store-readunsafeappend-neutral.py \
-            '7c869606a2eea74a63796314444e30f21ccbb00cfe67118bb4ce2bb54ff9982c' scripts/verify/verify-store-provenance-source-only.py \
+            '7e953aa00ff6a754767182210781390323d58c435f2a8b62a1c47d7bc8837b0e' scripts/verify/verify-store-provenance-source-only.py \
             'e18915b375d7a9dc00cc88633880d46e59de0263811e1730f79a4a574c5f5139' scripts/verify/verify-neutral-owned-resource-lifecycle.py \
             '7e454ebd47eead8b556f4c3f7a8f2862a16abd9a9f4b4c41655b9625f2ffe84f' testdata/typed_ir/store_readunsafeappend_neutral/go.mod.txt \
             '5bdfb4035c5360b2c027a7028b4e29e618d369b41ad62053bb7ad5dd5bcc25c8' testdata/typed_ir/store_readunsafeappend_neutral/main.go.txt \

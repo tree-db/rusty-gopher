@@ -117,7 +117,10 @@ def main():
     emitted=proof/"actual-generated-neutral-crate"
     test_stdout,test_stderr=nd.run(proof,"actual-compiler-ordinary-emission",[go,"test","-buildvcs=false","-count=1","-v","./internal/compiler",
         "-run",TEST_FILTER],repo,dict(go_env,RG_STORE_READUNSAFEAPPEND_OUT=str(emitted)),timeout=900)
-    for name in ("TestTypedIRStoreReadUnsafeAppendOrdinaryActualSource","TestTypedIRStoreReadUnsafeAppendNilCallerOperandProvenance"):
+    for name in ("TestTypedIRStoreReadUnsafeAppendOrdinaryActualSource","TestTypedIRStoreReadUnsafeAppendNilCallerOperandProvenance",
+        "TestTypedIRStoreReadUnsafeAppendNilCallerOperandProvenance/receiver",
+        "TestTypedIRStoreReadUnsafeAppendNilCallerOperandProvenance/forwarded",
+        "TestTypedIRStoreReadUnsafeAppendNilCallerOperandProvenance/same_receiver_load_moved_across_reaching_write"):
         req(("--- PASS: "+name).encode() in test_stdout,"missing actual focused source test PASS "+name)
     req(test_stderr==b"","unexpected actual current ordinary source test stderr")
     req(emitted.is_dir() and emitted.resolve(strict=True)==emitted and nd.census(fixture)==fixture_before
@@ -130,6 +133,8 @@ def main():
         "different source-only current physical compilation")
     nd.emit(proof/"RESULT.json",{"schema":"typed-ir-ordinary-store-append-provenance-source-only/v1","status":"PASS",
         "actual_positive_source_ir_emitted":True,"actual_adverse_receiver_and_argument_substitution_tests":True,
+        "actual_adverse_identical_receiver_load_moved_across_write_test":True,
+        "ordinary_source_assertions_profile_independent":True,
         "actual_current_emitted_census":census,"actual_positive_receipt":nd.pin(raw_receipt),
         "retained_independent_prior_main_member_matched":True,"complete_prior_physical_census_comparison":False,
         "previous_native_and_rust_qualification_reference":"#1168 original head 4691f6c887f13b813ed512b05fc2b7d247a1f69d",
