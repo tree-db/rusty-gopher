@@ -73,6 +73,14 @@ func(Red) Mark(){}
 func worker(c chan any,done chan bool){x:=<-c;_,ok:=x.(Badge);done<-ok}
 func main(){c:=make(chan any,1);done:=make(chan bool,1);go worker(c,done);c<-Red(8);println(<-done)}
 `,true,0},
+  {"returned-methodful-header-actually-enters-worker-transport",`package main
+type Badge interface{Mark()}
+type Red uint16
+func(Red) Mark(){}
+func choose(n uint16)Badge{return Red(n)}
+func worker(c chan any,done chan uint16){x:=<-c;v,ok:=x.(Red);if ok{done<-uint16(v)}else{done<-0}}
+func main(){c:=make(chan any,1);done:=make(chan uint16,1);go worker(c,done);item:=choose(8);c<-item;println(<-done)}
+`,true,0},
   {"methodful-reference-boundary-stays-separate",`package main
 type Badge interface{Mark()}
 type Red uint16
@@ -102,6 +110,46 @@ func main(){c:=make(chan any,1);go worker(c);item:=choose(8);_,ok:=item.(Red);pr
    if err=q.bindDynamicMethods(b);err!=nil{t.Fatal(err)}
    if err=verifyTypedIR(p);err!=nil{t.Fatal(err)}
    shared,err:=prepareTypedIRSharedPointers(p,q)
+   if row.name=="methodful-reference-boundary-stays-separate"||row.name=="returned-methodful-header-actually-enters-worker-transport"{
+    // The older value-only helper certificate still cannot represent this
+    // reference result. The new closed region can own both actual sides
+    // of the ABI only when the returned header stays inside the parent.
+    var choose *IRFunction
+    entry:=p.Function(p.Entry)
+    for _,fn:=range p.Functions{if name,ok:=p.Symbols[fn.Symbol].Object.(*types.Func);ok&&name.Name()=="choose"{if choose!=nil{t.Fatal("duplicate checked helper")};choose=fn}}
+    if choose==nil{t.Fatal("missing checked helper")}
+    if old:=prepareTypedIRParentCalls(p,q);old.owns(choose){t.Fatal("old value ABI proof broadened")}
+    if row.name=="returned-methodful-header-actually-enters-worker-transport"{
+     proof:=prepareTypedIRParentRegion(p,q,true)
+     if proof.owns(choose)||err==nil||shared!=nil{t.Fatal("actual returned methodful header crossed worker transport")}
+     return
+    }
+    if err!=nil||shared==nil||shared.region==nil||!shared.region.owns(choose){t.Fatalf("ordinary parent reference ABI not proved: %v",err)}
+    proof:=shared.region
+    called,asserted:=false,false
+    for _,block:=range entry.Blocks[1:]{for j,i:=range block.Instrs{
+     if i.Op==IRCall{
+      if target,ok:=typedIRRegionDirectTarget(b,entry,i);ok&&target==choose{
+       if len(i.Results)!=1||!proof.at(entry,block.ID,j,i)||!proof.value(entry,i.Results[0]){t.Fatal("wrong actual ordinary reference call/result carrier")}
+       v,e:=irInterfaceValueType(p,entry,i.Results[0]);if e!=nil{t.Fatal(e)}
+       in,ok:=typedIRRuntimeInterface(v);if !ok||in.NumMethods()!=1{t.Fatal("actual methodful result missing")}
+       called=true
+      }
+     }
+     if i.Op==IRTypeAssert&&len(i.Inputs)==1&&len(i.Results)==2{
+      source,e:=irInterfaceValueType(p,entry,i.Inputs[0]);if e!=nil{t.Fatal(e)}
+      in,ok:=typedIRRuntimeInterface(source);if !ok||in.NumMethods()!=1{continue}
+      if !proof.at(entry,block.ID,j,i)||!proof.value(entry,i.Inputs[0]){t.Fatal("actual methodful assertion escaped ordinary region")}
+      asserted=true
+     }
+    }}
+    if !called||!asserted{t.Fatal("actual parent reference call/assertion missing")}
+    for _,needed:=range q.demanded{if needed{t.Fatal("membership became dynamic method invocation")}}
+    if err=emitTypedIR(p,q);err!=nil{t.Fatal(err)}
+    rs:=string(p.Compiler.files["src/go/program.rs"])
+    for _,part:=range []string{"crate::go_interface::InterfaceValue","crate::go_shared_empty_interface::SharedInterface","std::thread::spawn(move ||"}{if !strings.Contains(rs,part){t.Fatal("missing ordinary/shared carrier "+part)}}
+    return
+   }
    if row.refuse{if err==nil||shared!=nil{t.Fatal("unsupported methodful shared effect granted")};return}
    if err!=nil||shared==nil||shared.parentCalls==nil{t.Fatalf("missing ordinary method-set state: %v",err)}
    for _,needed:=range q.demanded{if needed{t.Fatal("actual dynamic method unexpectedly demanded")}}
