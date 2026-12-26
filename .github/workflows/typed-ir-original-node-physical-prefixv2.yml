@@ -40,15 +40,15 @@ jobs:
           test "$EVENT_BASE" = "$EXPECTED_BASE"
           expected="$(printf '%s\n' '.github/workflows/typed-ir-original-node-physical-prefixv2.yml' 'internal/compiler/typed_ir_archived_original_node_component_test.go' 'scripts/verify/verify-original-node-physical-prefixv2.py' 'testdata/typed_ir/original_node_physical_prefixv2/fixture_prep.rs' 'testdata/typed_ir/original_node_physical_prefixv2/native_oracle_test.go.txt' 'testdata/typed_ir/original_node_physical_prefixv2/observation_driver.rs')"
           test "$(git diff --name-only --no-renames "$EXPECTED_BASE" "$EVENT_HEAD" | LC_ALL=C sort)" = "$expected"
-          test "$(git rev-parse HEAD:internal/compiler)" = '60ca0abb84d6dd2b0201a3ea8091ba9f4e92ca9b'
+          test "$(git rev-parse HEAD:internal/compiler)" = 'cc600bc824e09bbb3178b564604acb11477be8e8'
           test "$(git rev-parse HEAD:internal/compiler/runtime)" = '58c78105e34d9670590cf8c5b6890739188ee5f0'
           printf '%s  %s\n' \
-            'a00b0c5877ed89516d9009871f208cd4897d648de9c0164ebd3931800dce801f' scripts/verify/verify-original-node-physical-prefixv2.py \
+            '3f95c49bd48cd25cd99412beeb76bd5ae355d818c983ab23e6302789db9bae70' scripts/verify/verify-original-node-physical-prefixv2.py \
             'b3909d505086671f4ff993829efaa3552edc206be5b60c02cfcc55570414a3f3' scripts/verify/verify-treedb-original-projected-getappend-rust.py \
             '0b01bdcaa1723ae1e2e861559b93137b9ad39c2a038078b04dd9de8cbeb02f82' scripts/verify/qualify-treedb-original-observer-maintained.py \
             'c99376e7c8a1ea55d304e0205a62d461d2b289ba6034d6d38d52325d78ba8f83' testdata/typed_ir/original_node_physical_prefixv2/observation_driver.rs \
             '3a4ff59401ae8f2fedbbbd46beaabd401d54e9ab0e1634cd3b0cdb18ac90f4de' testdata/typed_ir/original_node_physical_prefixv2/native_oracle_test.go.txt \
-            'b6458ca68c9f943ac3b74dfa5f07db101be01bf02966b981fa7ab7bea8f0c19b' testdata/typed_ir/original_node_physical_prefixv2/fixture_prep.rs \
+            '0c190187b2de06259d0e654977f475186cb1797783d9ef1494f9ab19e881e1a0' testdata/typed_ir/original_node_physical_prefixv2/fixture_prep.rs \
             | sha256sum --strict --check
           python3 -c 'import ast,pathlib; ast.parse(pathlib.Path("scripts/verify/verify-original-node-physical-prefixv2.py").read_text(encoding="utf-8"))'
           test -z "$(git status --porcelain=v1 --untracked-files=all)"
