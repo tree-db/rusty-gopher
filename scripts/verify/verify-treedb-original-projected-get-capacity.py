@@ -66,7 +66,7 @@ def prepare_actual_cap_driver(ctx,crate,driver_template):
     tree=exact(source/"src/go/internal/tree/tree.rs",(11027,"8d6b5109e78a4fc00a7980a42ee9f2ba232df04746c130ca153182bfa4453c6f"))
     ro=exact(source/"src/go/readonly/readonly.rs",(11567,"268d9bad8f49d8cba07a2cf258526561fa5687a2ff7cd6f6acff3e8fd00caf7c"))
     alias_ro=exact(source/"src/ir_pkg_54_g_readonly.rs",(1263,"480c06709d9f6be31d9a9f02081c26cfe51730cd74ab9fead91a4057508a0f39"))
-    alias_tree=physical(source/"src/ir_pkg_53_g_tree.rs")
+    alias_tree=exact(source/"src/ir_pkg_53_g_tree.rs",(1636,"79089988cabdbca999139992c29bcca0edf1cbf87eb677df71ee983414d0491a"))
     req(b"pub fn s_77_g_Get(" in ro and b"pub fn s_108_g_Get(" in tree
         and b"pub(crate) fn s_124_g_GetAppend_nil_only_projected(" in tree
         and b"LocalResourceProjectedRef<'_, crate::hand_operations::Database>" in tree
@@ -87,15 +87,20 @@ def prepare_actual_cap_driver(ctx,crate,driver_template):
     alias_append=("pub(crate) use self::"+tree_module+"::s_124_g_GetAppend_nil_only_projected as "+lower_alias+";\n").encode("ascii")
     alias_after=alias_tree+(b"" if alias_tree.endswith(b"\n") else b"\n")+alias_append
     req(alias_after.startswith(alias_tree),"different exact original package alias source prefix")
-    generated=b"\n".join(physical(source/name) for name in sorted(ctx.census) if name.endswith(".rs"))
-    def exact_signature(name):
-        sig=re.findall(rb"(?:pub(?:\(crate\))?\s+)?fn\s+"+name.encode()+rb"\s*\([^\{]*?\)\s*->\s*[^\{]+\{",generated)
-        req(len(sig)==1,"different unique actual checked original wrapper "+name);return sig[0]
-    open_sig=exact_signature("s_73_g_Open");close_sig=exact_signature("s_90_g_Close")
+    req(ro.count(b"pub(crate) use crate::manual_adapter_1::invoke as s_73_g_Open;")==1
+        and ro.count(b"pub(crate) use crate::manual_adapter_9::invoke as s_90_g_Close;")==1
+        and alias_ro.count(b"pub(crate) use self::source_386::s_73_g_Open;")==1
+        and alias_ro.count(b"pub(crate) use self::source_386::s_90_g_Close;")==1,
+        "different exact actual checked original wrapper reexport chain")
+    def exact_signature(module):
+        name="src/"+module+".rs"
+        data=physical(source/name);req(pin(data)==ctx.census[name],"different actual physical manual wrapper source")
+        sig=re.findall(rb"(?:pub(?:\(crate\))?\s+)?fn\s+invoke\s*\([^\{]*?\)\s*->\s*[^\{]+\{",data)
+        req(len(sig)==1,"different unique actual checked wrapper invoke "+module);return sig[0]
+    open_sig=exact_signature("manual_adapter_1");close_sig=exact_signature("manual_adapter_9")
     req(b"Record_16" in open_sig and b"LocalResourceHandle" in open_sig and b"hand_operations::Database" in open_sig and b"InterfaceValue" in open_sig
-        and b"LocalResourceHandle" in close_sig and b"hand_operations::Database" in close_sig and b"InterfaceValue" in close_sig
-        and b"s_73_g_Open" in alias_ro and b"s_90_g_Close" in alias_ro,
-        "different actual current checked original Open/Close wrapper and alias ABI")
+        and b"LocalResourceHandle" in close_sig and b"hand_operations::Database" in close_sig and b"InterfaceValue" in close_sig,
+        "different actual current checked original Open/Close wrapper invoke ABI")
     type_source=physical(source/"src/go_memory_types.rs")
     record=re.findall(rb"(?:pub(?:\(crate\))?\s+)?struct\s+Record_16\s*\{[^}]*\}",type_source)
     req(len(record)==1 and all(field in record[0] for field in (b"f_0_g_Dir",b"f_1_g_RemoteSegments",b"f_2_g_VerifyChecksums",b"f_3_g_RequireLatestRoot")),
@@ -162,6 +167,50 @@ def build_new_native_test(ctx,root,go,goenv,check_source,go_raw):
     binary=physical(exe);req(binary.startswith(b"\x7fELF"),"different actual new native test ELF")
     write(proof/"native-capacity-elf",binary);immutable()
     return exe,pin(binary),env,immutable
+
+def restore_previous_capacity_compile(ctx,a,root,go_raw,check_source):
+    proof,work=ctx.proof,ctx.work
+    raw=exact(a.previous_capacity_stop_artifact,(4422242,"534310df79b2daebead75670c5059c435c4a4dd23bf18e602c4f05eb6fa44f4a"))
+    write(proof/"RETAINED-FIRST-CAPACITY-STOP.zip",raw)
+    expected=json.loads("{\"ACTUAL-CAPACITY-OLD-TEST-PHYSICAL-PINS.json\":[754,\"5e780671b928bf9257d326dcdc71864f3ae683e92dd0838cd2018b9b330a4719\"],\"ACTUAL-CAPACITY-AUTHORED-ONLY-GO-PACKAGE.json\":[6740,\"ed14493e4a97196789114dc2ca2ada7790304d49416a4439acf7f38432e86c2f\"],\"ACTUAL-CAPACITY-TEST-OVERLAY.json\":[760,\"e8c4d990b520f9afed726304d1d79950f96a29adb0087ee7abd080cd4f855134\"],\"ACTUAL-FULL-READONLY-SOURCE-ANCHORS.json\":[2304,\"e38e74d4cf93f8fc7566bbe36a8207e6a89956b7b06510fd9a9a4a647ff29af7\"],\"FULL-READONLY-INPUT-FREEZE.json\":[2725,\"17f3445ac4e62c2567cd9c724bf0d98fcb7353ee67b1a63b74f7aca27e6f63b9\"],\"NEW-CAPACITY-FIXTURE.go.txt\":[2159,\"ce58307164d5293696914d60d968e438ce6e722e9490dce27cc7d2bf965eb657\"],\"PRIOR-ACTUAL-GET-CENSUS.json\":[28095,\"352cd3819de7edc873ad77d02d05dc3fccd5cbb3dcf34e767d7ee2df3ed89459\"],\"PRIOR-ACTUAL-GET-OWNERSHIP.json\":[366345,\"ab54f5a6429d38fed8d49de06bd2dc8c91a2a9f441567bc55e5881f48484d417\"],\"PRIOR-ACTUAL-GET-PRIMARY.json\":[4418551,\"7bf77a7473accf1426218c37f73dac515beaf091100717d5db6e64212e20cb91\"],\"PRIOR-ACTUAL-GET-RAW-PINS.json\":[237625,\"e2e358e14372dc2e2cbb735c1bd6756846036153d2b176159b86d68a4749de13\"],\"RETAINED-FROZEN-ORIGINAL-597.json\":[3291,\"c973125e58d4b37eab8b3e1c01d2940e9e3d03adc1c173d72ac6f16839468005\"],\"authored-source/cmd/readonly_full_probe/main.go\":[3919,\"a52613099eb9d238502df3829d3e5e347ee3a87e1553590c3ac4932bb1a97e65\"],\"authored-source/cmd/readonly_full_probe/keys.go\":[10669,\"2fdad4bf82e03ae440fbf840a3eaa623c5ae1216a7960a1b111ce2bdb8a33eaa\"],\"STOP.json\":[307,\"cce8d4650fed23a91faad7081ab6f93c7f80a6ba71f1a6fd8b75c054e71aaaee\"],\"expected-reference.tsv\":[316975,\"7225013b1b75a151eb10541c787c5aeda1ab2cf8b60720bd5f305d9c814bbedd\"],\"frozen-readonly-database/INIT.LOCK\":[9,\"b5bcbf63777023257776a8a68b7f9d6bef11ab18b29e5f2c3be5e785367338b7\"],\"frozen-readonly-database/format.json\":[552,\"18740044b3108800dcbfb9f3b2580a1b65cea2b36d71eefe654b850beeec218e\"],\"frozen-readonly-database/index.db\":[262144,\"d19d5b5c143afb5b6f70bb90cb51e618bdc70328e1de14d18e8effd345016931\"],\"frozen-readonly-database/LOCK\":[9,\"b5bcbf63777023257776a8a68b7f9d6bef11ab18b29e5f2c3be5e785367338b7\"],\"frozen-readonly-database/leaf_vlog/manifest.durable.0000000000000001.json\":[343,\"fc73005dc6143cf238211581e75869ef08d794fd4749e1b00f8a418a5426e9a5\"],\"frozen-readonly-database/leaf_vlog/manifest.durable.0000000000000002.json\":[391,\"3763dc6308dc6e66797a11a9305165f1b692e36526e2e857cd1cb1925b1148b4\"],\"frozen-readonly-database/leaf_vlog/value-l255-000001.log\":[12049,\"fe079df09fa02985315da095f2067d469b9624071ae7478c9dc71e3432230fa4\"],\"frozen-readonly-database/value_vlog/value-l0-000001.log\":[62650,\"2cb8c17b023cb492ea7f1597cfd3495d45f6f46c34517b5fb9cddae65a3bc2f0\"],\"frozen-readonly-database/vlog_ref_counts.meta\":[156,\"8be2b9ce30421dfbb6d7d47ef322e0086c1e6b06090854838c9b8bc6e448f9f6\"],\"frozen-readonly-database/vlog_rid_watermark.json\":[357,\"a9ae71352c5d2381ff23d1e6a1afacd8310112228290c4e61f62ec6614f1c6fd\"],\"frozen-readonly-database/vlog_seg_ledger.meta\":[208,\"a1280b8f234b24981683271147e28cf43604c82f29d4409248f4b7f67cea90c9\"],\"native-capacity-build.status.json\":[277,\"37aa1c27b3bff4dad27c4890ee344cde1fc1405d1d4e0e8689e28df424b57071\"],\"native-capacity-build.request.json\":[2032,\"1bdee779c533863c2167940e71b3048d759c4881192c59e40495bd455ef2da61\"],\"native-capacity-build.stderr\":[0,\"e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855\"],\"native-capacity-build.stdout\":[0,\"e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855\"],\"native-capacity-elf\":[6803031,\"4850b5eeea66eb529d5476d16462c1e04ce5f17ea252a2d1519724ad623ff83c\"],\"native-capacity-package-list.request.json\":[1858,\"528fd9384c49936e8c7cedb9815edb1fafca2c82f81eef040d7bc942be5195b5\"],\"native-capacity-package-list.status.json\":[277,\"fbdaea7e0f430b8bc5302379d3e180bd7aaeffc829f566d0a7da2bb79378a9de\"],\"native-capacity-package-list.stderr\":[0,\"e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855\"],\"native-capacity-package-list.stdout\":[6305,\"3a479fbc3751d3d66349c5e61a891c3319ac612f171fe8e25d47ada655d46ef7\"]}")
+    with zipfile.ZipFile(io.BytesIO(raw)) as z:
+        members=z.infolist(); ix={m.filename:m for m in members}
+        req(len(members)==len(ix)==35 and set(ix)==set(expected) and sum(m.file_size for m in members)==12553867,"different exact prior capacity STOP roster")
+        data={}
+        for name,m in ix.items():
+            assert_rel(name);req(not m.is_dir() and not m.flag_bits&1 and stat.S_IFMT(m.external_attr>>16) in (0,stat.S_IFREG) and 0<=m.file_size<=128*1024*1024,"different retained regular capacity STOP member")
+            data[name]=z.read(m);req([len(data[name]),sha(data[name])]==expected[name],"different actual prior capacity STOP member")
+    req(sha("".join(f"{n} {v[0]} {v[1]}\n" for n,v in sorted(expected.items())).encode())=="1cadeea68bfdd276cadcaae118411190d079a60766343a1e7d8f5c7928d06ca6","different exact prior raw roster")
+    stop=json.loads(data["STOP.json"])
+    req(stop["distinct_native_capacity_launched"] is False and stop["prior_native_or_rust_reexecution"] is False and stop["error"]=="different unique actual checked original wrapper s_73_g_Open","different actual measured pre-Rust/pre-native STOP")
+    for name in ("native-capacity-package-list","native-capacity-build"):
+        status=json.loads(data[name+".status.json"])
+        req(status["exit"]==0 and status["stdout"]==pin(data[name+".stdout"]) and status["stderr"]==pin(data[name+".stderr"]) and data[name+".stderr"]==b"","different prior native build/selection successful process")
+    req(data["native-capacity-build.stdout"]==b"" and data["NEW-CAPACITY-FIXTURE.go.txt"]==go_raw,"different authored source or prior build output")
+    for name in ("PRIOR-ACTUAL-GET-CENSUS.json","PRIOR-ACTUAL-GET-OWNERSHIP.json","PRIOR-ACTUAL-GET-PRIMARY.json","PRIOR-ACTUAL-GET-RAW-PINS.json","expected-reference.tsv","RETAINED-FROZEN-ORIGINAL-597.json"):
+        req(physical(proof/name)==data[name],"different current authenticated prior source/reference custody "+name)
+    check_source()
+    package=root/"readonly"
+    prior_tests=json.loads(data["ACTUAL-CAPACITY-OLD-TEST-PHYSICAL-PINS.json"])
+    old_tests={str(p):pin(physical(p)) for p in sorted(package.glob("*_test.go"))}
+    req({Path(k).name:v for k,v in prior_tests.items()}=={Path(k).name:v for k,v in old_tests.items()} and len(prior_tests)==len(old_tests),"different exact original unrelated test bytes")
+    selection=json.loads(data["ACTUAL-CAPACITY-AUTHORED-ONLY-GO-PACKAGE.json"])
+    req(json.loads(data["native-capacity-package-list.stdout"])==selection,"different actual prior package selection raw")
+    ledger=json.loads(physical(ctx.source/"go2rust-archived-owned-projected-methods-get-ownership.json"))
+    expected_go={Path(r["go_file"]).name for r in ledger["actual_source_files"] if r["package"]=="treedb.dev/readonly"}
+    test_name="exact_frozen_get_capacity_observation_test.go"
+    req(selection["ImportPath"]=="treedb.dev/readonly" and set(selection["GoFiles"])==expected_go and len(selection["GoFiles"])==len(expected_go) and selection["TestGoFiles"]==[test_name] and not selection.get("XTestGoFiles") and not selection.get("CgoFiles") and not selection.get("Error") and not selection.get("DepsErrors"),"different exact prior actual authored-only production package")
+    overlay=json.loads(data["ACTUAL-CAPACITY-TEST-OVERLAY.json"])["Replace"]
+    req({k:v for k,v in overlay.items() if v==""}=={k:"" for k in prior_tests} and len(overlay)==len(prior_tests)+1 and all(Path(k).name==test_name and Path(v).name==test_name for k,v in overlay.items() if v!=""),"different authenticated previous authored-only overlay")
+    virtual=package/test_name
+    req(not virtual.exists() and not virtual.is_symlink(),"different original physical package test path")
+    binary=data["native-capacity-elf"];req(binary.startswith(b"\x7fELF"),"different retained actual unexecuted native fixture executable")
+    exe=work/"native-original-frozen-get-capacity";write(exe,binary);exe.chmod(0o500)
+    def immutable():
+        check_source();req({str(p):pin(physical(p)) for p in sorted(package.glob("*_test.go"))}==old_tests and not virtual.exists() and physical(exe)==binary,"different untouched source/test/oracle executable")
+    immutable()
+    js(proof/"ACTUAL-REUSED-UNEXECUTED-NATIVE-CAPACITY-COMPILE.json",{"prior_raw_artifact":17893158488,"native_binary":pin(binary),"package_selection":pin(data["ACTUAL-CAPACITY-AUTHORED-ONLY-GO-PACKAGE.json"]),"build_status":pin(data["native-capacity-build.status.json"]),"prior_native_launched":False,"go_list_or_compile_reexecuted":False})
+    return exe,pin(binary),{},immutable
 
 def validate_cap_rows(stderr,reference_rows):
     lines=stderr.splitlines();req(len(lines)==30,"different exact new 30 actual capacity observations")
@@ -253,7 +302,7 @@ def main():
     global PHASE,PROOF,NATIVE_STARTED
     p=argparse.ArgumentParser(description=__doc__)
     for k in ("repository","evidence","current-artifact","writer-artifact","latest-artifact","eight-artifact","preseed-artifact",
-        "codec-artifact","sha-artifact","reader-artifact","go-driver","rust-driver"):
+        "codec-artifact","sha-artifact","reader-artifact","go-driver","rust-driver","previous-capacity-stop-artifact"):
         p.add_argument("--"+k,type=Path,required=True)
     a=p.parse_args()
     req(sys.platform=="linux" and os.uname().machine=="x86_64","different actual exact hosted reader profile")
@@ -289,7 +338,7 @@ def main():
     check_input();check_source()
     PHASE="build_distinct_same_package_original_capacity_native_test"
     go_raw=exact(a.go_driver,GO_DRIVER)
-    goexe,go_binary,native_env,check_native=build_new_native_test(ctx,root,go,goenv,check_source,go_raw)
+    goexe,go_binary,native_env,check_native=restore_previous_capacity_compile(ctx,a,root,go_raw,check_source)
     check_native();check_input()
     PHASE="derive_exact_generated_get_capacity_driver_and_fresh_rust_builds"
     crate=work/"generated-runnable";crate.mkdir()
