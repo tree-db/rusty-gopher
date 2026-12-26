@@ -35,6 +35,8 @@ func TestTypedIRCheckedPureIntegerExpressionFrameOwnedLocalCustodySource(t *test
                 }
             }
             if f==nil{t.Fatal("missing actual ordinary selected caller")}
+            caller:=b.Graph.Instance(f.Instance)
+            if caller==nil||caller.Decl!=f.Decl||caller.Package==nil||caller.Package.Info==nil{t.Fatal("missing actual checked caller source metadata")}
             var index *ast.IndexExpr
             var update ast.Node
             ast.Inspect(f.Body,func(n ast.Node)bool{
@@ -42,6 +44,13 @@ func TestTypedIRCheckedPureIntegerExpressionFrameOwnedLocalCustodySource(t *test
                     if id,ok:=call.Fun.(*ast.Ident);ok&&id.Name=="update"{update=call}
                 }
                 if x,ok:=n.(*ast.IndexExpr);ok{
+                    tv,known:=caller.Package.Info.Types[x]
+                    if !known{t.Fatal("missing actual checked index/type-instantiation metadata")}
+                    // A single generic type argument is also encoded
+                    // as ast.IndexExpr. Only the actual checked
+                    // runtime indexing expression is the proof target.
+                    if tv.IsType(){return true}
+                    if !tv.IsValue(){t.Fatal("different actual checked runtime index")}
                     if index!=nil{t.Fatal("different actual source index census")}
                     index=x
                 }
