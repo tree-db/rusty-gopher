@@ -1,0 +1,47 @@
+{
+  "schema": "rusty-gopher-observed-legacy-native-original-candidate/v1",
+  "go": "go1.26.3",
+  "rust": "1.93.1",
+  "target": "linux/amd64",
+  "upstream": "golang/go",
+  "commit": "2dc996f71b0ebafb77e64433e58333e049488a3c",
+  "license_sha256": "911f8f5782931320f5b8d1160a76365b83aea6447ee6c04fa6d5591467db9dad",
+  "scope": "First current typed-IR unchanged deferprint original candidate after generic typed-zero direct/deferred diagnostic qualification. Prior exact pre-pivot successful native reference evidenced by checked-in legacy verifier and historical successful Official check metadata; public upstream expected .out exact, no prior output artifact acquisition, native replay, raw reconstruction or old Rust execution.",
+  "source": {
+    "id": "deferprint",
+    "path": "test/deferprint.go",
+    "bytes": 586,
+    "git": "b74677ac59c9810743ce6ba667858bd4e835c440",
+    "sha256": "3306f2f34812bde52021067e24c802a2823cbf7d578b93604b77d0f240b58e45"
+  },
+  "output": {
+    "path": "test/deferprint.out",
+    "bytes": 115,
+    "git": "99f0a515d54f46d683f922fc92c5ecbf6c0b8d62",
+    "sha256": "8750fb55884d7d476d5d49f46973569f21c051ac746286415904ab9c8a83cd06"
+  },
+  "prior_observed": {
+    "pr": 662,
+    "head": "c845edbf75f3262715cf76643bb34c0043f91ce6",
+    "merge": "f837731c6c20b088e77cee2a0f32b10fb7dc1220",
+    "run": 51163233040,
+    "job": 158013678177,
+    "official_conclusion": "success",
+    "legacy_verifier": {
+      "path": "scripts/verify/verify-stock-deferprint.py",
+      "bytes": 13999,
+      "git": "0c8f40ebd1573928263a6f5a05d5bb0e5c6ec269",
+      "sha256": "e8afa8fc77ddc1626f4433b42a435898df6a30270082740897a04a65cc392576"
+    },
+    "native_exit": 0,
+    "native_stdout_bytes": 0,
+    "native_stdout_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+    "expected_native_stderr_bytes": 115,
+    "expected_native_stderr_sha256": "8750fb55884d7d476d5d49f46973569f21c051ac746286415904ab9c8a83cd06",
+    "native_reexecution": false,
+    "prior_raw_receipt_embedded": false,
+    "raw_transfer": false,
+    "qualification_backend": "legacy-port",
+    "actual_prior_native_evidence": "successful prior Official job and exact checked-in native comparison verifier; no old raw output inspected"
+  }
+}

@@ -1,0 +1,106 @@
+name: Ordinary unchanged deferprint typed-IR candidate
+on:
+  pull_request:
+    paths:
+      - '.github/workflows/typed-ir-retained-deferprint-typed-zero.yml'
+      - 'scripts/verify/verify-typed-ir-deferprint-observed.py'
+      - 'testdata/typed_ir/retained-deferprint-typed-zero/**'
+permissions:
+  contents: read
+concurrency:
+  group: typed-ir-retained-deferprint-typed-zero-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+jobs:
+  deferprint-candidate:
+    name: Optional / first current typed-IR unchanged deferprint (no native replay)
+    if: ${{ github.event.pull_request.head.repo.full_name == github.repository && github.head_ref == 'generic/retained-deferprint-typed-zero' }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    env:
+      GOTOOLCHAIN: local
+      GOENV: 'off'
+      GOWORK: 'off'
+      GOFLAGS: ''
+      GOOS: linux
+      GOARCH: amd64
+      GOAMD64: v1
+      CGO_ENABLED: '0'
+      GOEXPERIMENT: ''
+      GODEBUG: ''
+      GOFIPS140: 'off'
+      GOCACHEPROG: ''
+      GOMAXPROCS: '2'
+      GOTELEMETRY: 'off'
+      GOPROXY: 'off'
+      GOSUMDB: 'off'
+      RUSTUP_TOOLCHAIN: '1.93.1'
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          persist-credentials: false
+          fetch-depth: 2
+      - uses: ./.github/actions/toolchain
+      - name: First actual current unchanged deferprint candidate
+        shell: bash
+        env:
+          EVENT_HEAD: ${{ github.event.pull_request.head.sha }}
+          EXPECTED_BASE: 4aff9ba6a1523810f136a336b7b37860370287f0
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          test "$(git rev-parse HEAD^1)" = "$EXPECTED_BASE"
+          test "$(git rev-parse HEAD^1^{tree})" = dc86b9c59da02ec19dd832ad885d908dc7461795
+          test "$(git rev-parse HEAD^2)" = "$EVENT_HEAD"
+          test "$(git rev-parse HEAD^{tree})" = "$(git rev-parse "$EVENT_HEAD^{tree}")"
+          test -z "$(git status --porcelain --untracked-files=all)"
+          test "$(git diff --name-only HEAD^1 HEAD)" = "$(printf '%s\n' \
+            '.github/workflows/typed-ir-retained-deferprint-typed-zero.yml' \
+            'scripts/verify/verify-typed-ir-deferprint-observed.py' \
+            'testdata/typed_ir/retained-deferprint-typed-zero/manifest.json')"
+          test "$(git rev-parse HEAD:scripts/verify/verify-typed-ir-deferprint-observed.py)" = 3066768f864eda8a010f4dea2f1f8e2a8e613eca
+          test "$(git rev-parse HEAD:testdata/typed_ir/retained-deferprint-typed-zero/manifest.json)" = d19277629a480064ae9db3b0e25eed82ae4a54e2
+          test "$(git rev-parse HEAD:scripts/verify/verify-stock-deferprint.py)" = 0c8f40ebd1573928263a6f5a05d5bb0e5c6ec269
+          test "$(git rev-parse HEAD:internal/compiler/runtime/go_memory.rs)" = 937f50004789961a3aad7fcc9004964f083d8340
+          test "$(git rev-parse HEAD:internal/compiler/typed_ir_rust.go)" = 818abffcbdffdf40bad873761dd3acb407812dbb
+          tmp="$(realpath "$RUNNER_TEMP")"
+          go build -p=2 -mod=readonly -trimpath -buildvcs=false -o "$tmp/deferprint-compiler" .
+          test "$(wc -c < "$tmp/deferprint-compiler" | tr -d ' ')" = 51611161
+          test "$(sha256sum "$tmp/deferprint-compiler" | cut -d' ' -f1)" = d8b66017d726fe9ed2ab1f2e1e17aa13e9e846e08f38f2fe563c942c4b9a845e
+          printf 'run=%s\nattempt=%s\ncheckout=%s\ntree=%s\nactual_base=%s\nhead=%s\n' "$GITHUB_RUN_ID" "$GITHUB_RUN_ATTEMPT" "$GITHUB_SHA" "$(git rev-parse HEAD^{tree})" "$EXPECTED_BASE" "$EVENT_HEAD" > "$tmp/deferprint-provenance.txt"
+          python3 -IB scripts/verify/verify-typed-ir-deferprint-observed.py --compiler "$tmp/deferprint-compiler" --manifest testdata/typed_ir/retained-deferprint-typed-zero/manifest.json --go "$(command -v go)" --cargo "$(rustup which cargo)" --rustc "$(rustup which rustc)" --out "$tmp/deferprint-proof"
+          python3 -IB - "$tmp/deferprint-proof" <<'PY'
+          import json,sys
+          from pathlib import Path
+          root=Path(sys.argv[1])
+          r=json.loads((root/"receipt.json").read_bytes())
+          assert r["native_reexecution"] is False and r["prior_raw_receipt_embedded"] is False and r["raw_transfer"] is False
+          row,=r["cases"]
+          assert row["id"]=="deferprint" and row["native_executed"] is False and row["native_reexecution"] is False
+          if row["status"]=="pass":
+              assert row["translation"]["exit"]==0 and set(row["profiles"])=={"debug","release"}
+              assert all(p["build"]["exit"]==0 and p["run"]["exit"]==0 and p["run"]["stdout"]["bytes"]==0 and p["run"]["stderr"]["bytes"]==115 and p["run"]["stderr"]["sha256"]=="8750fb55884d7d476d5d49f46973569f21c051ac746286415904ab9c8a83cd06" for p in row["profiles"].values())
+          else:
+              assert row["status"]=="structured-refusal" and row["translation"]["exit"]==2 and not row["profiles"] and not (root/"deferprint"/"generated").exists()
+          PY
+      - name: Retain first current candidate proof only
+        if: always()
+        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f
+        with:
+          name: typed-ir-retained-deferprint-typed-zero-${{ github.run_id }}-${{ github.run_attempt }}-${{ github.sha }}
+          retention-days: 14
+          if-no-files-found: warn
+          path: |
+            ${{ runner.temp }}/deferprint-provenance.txt
+            ${{ runner.temp }}/deferprint-proof/*.json
+            ${{ runner.temp }}/deferprint-proof/*/*.json
+            ${{ runner.temp }}/deferprint-proof/*/*.stdout
+            ${{ runner.temp }}/deferprint-proof/*/*.stderr
+            ${{ runner.temp }}/deferprint-proof/*/*.status
+            ${{ runner.temp }}/deferprint-proof/*/*.d
+            ${{ runner.temp }}/deferprint-proof/*/source/*
+            ${{ runner.temp }}/deferprint-proof/*/generated/src/**/*.rs
+            ${{ runner.temp }}/deferprint-proof/*/generated/go2rust-*.json
+            ${{ runner.temp }}/deferprint-proof/*/generated/Cargo.*
+            ${{ runner.temp }}/deferprint-proof/*/generated/LICENSE*
+            ${{ runner.temp }}/deferprint-proof/*/generated/PATENTS-Go
+            ${{ runner.temp }}/deferprint-proof/*/generated/rustfmt.toml
