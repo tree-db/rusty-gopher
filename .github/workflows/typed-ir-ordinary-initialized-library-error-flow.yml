@@ -56,7 +56,7 @@ jobs:
             'd2127313595645c8ee4605ac03402358e9525d561481a7ace621a7aff96491f5' testdata/typed_ir/ordinary_initialized_library_error_flow/lib/lib.go.txt \
             '7486550975b6b6c4eb8060e96d043b37b7e6d73c0238a2861a0c7978e83fb837' testdata/typed_ir/ordinary_initialized_library_error_flow/cmd/consumer/main.go.txt \
             'a9e8428fb67c5b30a5fa9f2f18574fc24a5442a1ebc644f0ce6bb0c106050c39' testdata/typed_ir/ordinary_initialized_library_error_flow/consumer.rs \
-            'a4cc2fbb7ae53d43a9d32b8b0324638825ff11dd839274ca0e944e9568ad41eb' scripts/verify/verify-ordinary-initialized-library-error-flow.py \
+            '6e1b1b60075b6fc328e3974e63aaa5de1573abaad565d02298691d58cbae9ff7' scripts/verify/verify-ordinary-initialized-library-error-flow.py \
             'e18915b375d7a9dc00cc88633880d46e59de0263811e1730f79a4a574c5f5139' scripts/verify/verify-neutral-owned-resource-lifecycle.py \
             | sha256sum --strict --check
           python3 - <<'PY'

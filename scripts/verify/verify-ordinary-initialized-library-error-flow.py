@@ -77,7 +77,7 @@ def validate_emission(nd,source_files,census,emitted):
         "different actual selected byte/error result API roots")
     req(result_plan["Schema"]=="go2rust-initialized-library-byte-error-results/v2"
         and result_plan["Status"]=="actual_checked_compositional_error_flow_and_byte_result_emission_not_executed"
-        and [r["Name"] for r in result_plan["Exports"]]==["Get","Status"]
+        and [r["Name"] for r in result_plan["Exports"]]==["Get","Relay","Local"]
         and [r["InputParameters"] for r in result_plan["Exports"]]==[[0],[0],[]]
         and [len(r["Returns"]) for r in result_plan["Exports"]]==[1,1,1]
         and result_plan["PreservesSimultaneousValueAndError"] is True
