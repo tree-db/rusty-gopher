@@ -21,6 +21,21 @@ func(r *Route) Unlink(expected *Item)bool{
  if r==nil||expected==nil{return false}
  return r.slot.CompareAndSwap(expected,nil)
 }
+// Same logical zero marker/value-slot shape and method spellings but
+// a different ordinary generic nominal origin. No stock owner grant.
+type Lookalike[T any] struct{
+ _ [0]*T
+ _ struct{}
+ value *T
+}
+func(l *Lookalike[T]) Load()*T{return l.value}
+func(l *Lookalike[T]) Store(v *T){l.value=v}
+func(l *Lookalike[T]) Swap(v *T)*T{old:=l.value;l.value=v;return old}
+func(l *Lookalike[T]) CompareAndSwap(old,next *T)bool{
+ if l.value!=old{return false}
+ l.value=next
+ return true
+}
 func main(){
  // Left and twin deliberately have equal field values but different
  // allocations. Atomic pointer equality must be pointer identity.
@@ -65,4 +80,7 @@ func main(){
  println("meta-alias",ma==m2,m1.mark,m2.mark)
  metas.Store(nil)
  println("meta-clear",metas.Load()==nil)
+ var look Lookalike[Item]
+ look.Store(left)
+ println("lookalike",look.CompareAndSwap(twin,nil),look.Load()==left,look.CompareAndSwap(left,twin),look.Swap(nil)==twin,look.Load()==nil)
 }

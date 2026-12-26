@@ -11,7 +11,7 @@ import sys
 
 PINS = {
     "go.mod.txt": ("c2cea067db3314d912e398e5f36298bc216d9df3", 50),
-    "main.go.txt": ("59837deacca0d7390758d3bc2c839f0febd23fb1", 2654),
+    "main.go.txt": ("bbae5cd79340916818f520a1d3cd84ed3e07d978", 3317),
 }
 SCHEMA = "typed-ir-sequential-stock-atomic-pointer-typed-ordinary-qualification/v1"
 
@@ -131,6 +131,47 @@ def check_failure_classification():
     for status,outcome,stderr,diagnostic,want in controls:
         require(translation_failure(status,outcome,stderr,diagnostic)==want,"incorrect translation failure classification")
 
+# Distinct fresh source-only controls. None is compiled or executed as
+# a native app, and no Rust artifact may exist for any refused source.
+def check_pointer_adverse(repo,proof,work,compiler,env,mod):
+    controls=[
+      ("copied-owner",b"""package main
+import "sync/atomic"
+type Item struct{ value int }
+func main(){var p atomic.Pointer[Item];p.Store(&Item{value:1});copy:=p;println(copy.Load()==nil)}
+""",{"stock Pointer refuses an unsafe or by-value owner SSA value"}),
+      ("copied-containing-record",b"""package main
+import "sync/atomic"
+type Item struct{ value int }
+type Holder struct{ slot atomic.Pointer[Item] }
+func main(){var h Holder;h.slot.Store(&Item{value:1});copy:=h;println(copy.slot.Load()==nil)}
+""",{"stock Pointer refuses an unsafe or by-value owner SSA value"}),
+      ("owner-element-slice",b"""package main
+import "sync/atomic"
+type Item struct{ value int }
+func main(){slots:=make([]atomic.Pointer[Item],1);slots[0].Store(nil);println(slots[0].Load()==nil)}
+""",{"stock Pointer refuses unsupported ordinary local storage","stock Pointer refuses an unsafe or by-value owner SSA value","stock Pointer refuses unsafe/unsupported ordinary place"}),
+    ]
+    receipts={}
+    for name,main,wanted in controls:
+        src=work/("adverse-source-"+name);src.mkdir()
+        write(src/"go.mod",mod);write(src/"main.go",main)
+        write(proof/"adverse"/name/"go.mod",mod);write(proof/"adverse"/name/"main.go",main)
+        before=census(src)
+        out=work/("adverse-output-"+name)
+        diagnostic=proof/("adverse-"+name+".diagnostics.json")
+        label="adverse-"+name
+        code,_,err=capture(proof,label,[compiler,"translate","--source",src,"--package",".","--backend","typed-ir","--tests","omit","--postprocess","none","--diagnostics",diagnostic,"--diagnostic-scope","reachable","--out",out],repo,env,timeout=300)
+        status=json.loads((proof/(label+".status.json")).read_bytes())
+        report=json.loads(diagnostic.read_bytes()) if diagnostic.is_file() and not diagnostic.is_symlink() else None
+        require(translation_failure(code,status["process_outcome"],err,report)=="SOURCE_REFUSED" and not out.exists(),"adverse source must be an actual checked refusal, not translated or run: "+name)
+        reject=json.loads(err)
+        require(reject["detail"] in wanted,"different actual checked owner-copy/aggregate refusal: "+name)
+        require(census(src)==before,"actual adverse source bytes changed")
+        receipts[name]={"source":before,"exit":code,"reject":reject,"no_emitted_output":True,"native_started":False,"rust_started":False}
+    emit(proof/"ADVERSE-SOURCE-RESULTS.json",receipts)
+    return receipts
+
 def source_stage(repo, proof, work):
     check_failure_classification()
     require(not proof.exists() and not work.exists(), "source proof must be fresh")
@@ -182,14 +223,18 @@ def source_stage(repo, proof, work):
     emitted=census(out)
     require(any(n.endswith(".rs") for n in emitted),"actual generated Rust missing")
     emit(proof/"EMITTED-CENSUS.json",emitted)
-    emit(proof/"SOURCE-RESULT.json",{"schema":SCHEMA,"status":"ACTUAL_ORDINARY_SOURCE_EMITTED","compiler":compiler_pin,"source":source_before,
+    adverse=check_pointer_adverse(repo,proof,work,compiler,env,(src/"go.mod").read_bytes())
+    require(census(src)==source_before and census(out)==emitted,"actual positive source/emitted bytes changed by adverse checks")
+    emit(proof/"SOURCE-RESULT.json",{"schema":SCHEMA,"status":"ACTUAL_ORDINARY_SOURCE_EMITTED","compiler":compiler_pin,"source":source_before,"adverse_checked":len(adverse),
                                         "emitted":emitted,"native_started":False,"rust_started":False,"authored_ordinary_sequential_stock_atomic_pointer_typed_scope":True,"concurrency_claim":False,
                                         "storage_claim":False,"default_append_allocator_claim":False})
 
 def runtime_stage(repo, proof, work):
     require((proof/"SOURCE-RESULT.json").is_file() and not (proof/"STOP.json").exists(),"actual source emission is mandatory")
     result=json.loads((proof/"SOURCE-RESULT.json").read_bytes())
-    require(result.get("schema")==SCHEMA and result.get("status")=="ACTUAL_ORDINARY_SOURCE_EMITTED","different actual source result")
+    require(result.get("schema")==SCHEMA and result.get("status")=="ACTUAL_ORDINARY_SOURCE_EMITTED" and result.get("adverse_checked")==3,"different actual positive/adverse source result")
+    adverse=json.loads((proof/"ADVERSE-SOURCE-RESULTS.json").read_bytes())
+    require(set(adverse)=={"copied-owner","copied-containing-record","owner-element-slice"} and all(r["no_emitted_output"] and not r["native_started"] and not r["rust_started"] for r in adverse.values()),"actual three source-only adverse refusals required")
     src=work/"source"; out=proof/"emitted"
     source_before=result["source"]; emitted=result["emitted"]
     require(census(src)==source_before and census(out)==emitted,"different actual source or emitted bytes")
@@ -264,7 +309,7 @@ def runtime_stage(repo, proof, work):
     empty=work/"empty-path"; empty.mkdir()
     run_env={"PATH":str(empty),"HOME":str(run_home),"TMPDIR":str(run_tmp),"LC_ALL":"C","TZ":"UTC"}
     native_out,native_err=enforce(capture(proof,"native-run",[native],work,run_env,timeout=30),"one fresh native observation")
-    count=19
+    count=20
     require(native_out==b"" and len(native_err.split(b"\n"))==count+1 and native_err.endswith(b"\n"),"actual complete sequential typed atomic Pointer[T] rows")
     for mode,exe in bins.items():
         actual_out,actual_err=enforce(capture(proof,mode+"-run",[exe],exe.parent,run_env,timeout=30),mode+" detached Go-free observation")
@@ -290,13 +335,14 @@ def runtime_stage(repo, proof, work):
       "meta-swap true true",
       "meta-alias true 29 41",
       "meta-clear true",
+      "lookalike false true true true true",
     ]
     exact=("\n".join(expected)+"\n").encode()
     require(native_err==exact,"actual sequential stock typed atomic Pointer[T] nil/identity/alias/swap/CAS/capture/nominal semantics differ")
     require(census(src)==source_before and census(out)==emitted,"actual immutable source and emitted crate changed")
     emit(proof/"RESULT.json",{"schema":SCHEMA,"status":"PASS_ACTUAL_ORDINARY_SEQUENTIAL_STOCK_ATOMIC_POINTER_TYPED","source":source_before,
                               "emitted":emitted,"raw_stdout":digest(native_out),"raw_stderr":digest(native_err),"observations":len(expected),
-                              "fresh_native_runs":1,"fresh_rust_debug_release_runs":2,"concurrency_claim":False,"storage_claim":False})
+                              "fresh_native_runs":1,"fresh_rust_debug_release_runs":2,"adverse_source_only_refusals":3,"concurrency_claim":False,"storage_claim":False})
 
 def main():
     parser=argparse.ArgumentParser()

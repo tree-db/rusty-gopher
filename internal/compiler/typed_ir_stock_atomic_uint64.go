@@ -1,10 +1,11 @@
 package compiler
 
 // Sequential typed semantics for five actual canonical sync/atomic
-// uint64 primitive functions and three canonical methods each on Int64 and Bool. The current generic backend has no Go
-// goroutines or concurrent shared-storage execution. These are not
-// cross-thread atomics, synchronization, atomic.Value, or a separate
-// native atomic-object carrier. They operate on the same original Go Place.
+// uint64 primitive functions and checked Int64/Bool methods, plus
+// exact instantiated Pointer[T] private typed owners in a separate closed
+// ordinary sequential source/IR domain. These are not cross-thread
+// atomics, synchronization, atomic.Value, or ordinary unsafe.Pointer.
+// Operations observe the same original Go Place.
 
 import (
 	"crypto/sha256"
@@ -113,6 +114,7 @@ type typedIRAtomicUint64Provider struct {
 	stock *types.Package
 	int64Owner *typedIRAtomicInt64Owner
 	boolOwner *typedIRAtomicBoolOwner
+	pointerOwners map[IRTypeID]*typedIRAtomicPointerOwner
 	source *typedIRAtomicUint64Source
 	owners map[*types.Package]bool
 	startupOnlyOwners map[*types.Package]bool
@@ -201,7 +203,7 @@ func (q *typedIRAtomicUint64Provider) checkCall(f *IRFunction, i IRInstr) (*type
 }
 
 func (q *typedIRAtomicUint64Provider) rejectsStockType(t types.Type) bool {
-	if q.int64Owner.ownsRecordType(t) || q.boolOwner.ownsRecordType(t) {
+	if q.int64Owner.ownsRecordType(t) || q.boolOwner.ownsRecordType(t) || q.pointerOwnerType(t)!=nil {
 		return false
 	}
 	switch n := t.(type) {
@@ -251,6 +253,7 @@ func prepareTypedIRAtomicUint64Provider(p *IRProgram, profile *typedIRStockProfi
 	if ownerErr != nil {
 		return nil, ownerErr
 	}
+	if err:=q.preparePointerOwners();err!=nil{return nil,err}
 	for _, t := range p.Types[1:] {
 		if q.rejectsStockType(t.Go) {
 			return nil, fmt.Errorf("typed sequential atomic adapter does not own this stock named storage")
@@ -280,6 +283,8 @@ func prepareTypedIRAtomicUint64Provider(p *IRProgram, profile *typedIRStockProfi
 						if _, err := q.checkBoolRef(f, i); err != nil {
 							return nil, err
 						}
+					} else if q.pointerMethodCandidate(obj) {
+						if _,err:=q.checkPointerRef(f,i);err!=nil{return nil,err}
 					} else if _, err := q.checkInt64Ref(f, i); err != nil {
 						return nil, err
 					}
@@ -412,6 +417,7 @@ func (q *typedIRAtomicUint64Provider) recheckSource() error {
 		return fmt.Errorf("sequential uint64 atomic adapter lost its actual selected source")
 	}
 	if err:=q.rejoinStartupOnlyOwners(nil,false);err!=nil{return err}
+	if len(q.pointerOwners)!=0{if err:=q.checkPointerOwnerProgram();err!=nil{return err}}
 	current, err := authenticateTypedIRAtomicUint64Source(q.profile)
 	if err != nil {
 		return err
@@ -444,6 +450,7 @@ func (q *typedIRAtomicUint64Provider) instruction(e irRustEmitter, i IRInstr) (s
 		if q.boolOwner.methodCandidate(obj) {
 			return q.boolInstruction(e, i)
 		}
+		if q.pointerMethodCandidate(obj){return q.pointerInstruction(e,i)}
 		return q.int64Instruction(e, i)
 	}
 	p, err := q.checkCall(e.fn, i)

@@ -85,6 +85,9 @@ func (e irRustEmitter) memoryType(id IRTypeID) (string, bool, error) {
 // derived: the typed equality lowering owns the comparable-field proof,
 // including dynamic interface and pointer semantics.
 func (e irRustEmitter) memoryRecordDecl(id IRTypeID) (string, bool, error) {
+	if e.interfaces!=nil&&e.interfaces.stock!=nil&&e.interfaces.stock.atomics!=nil{
+		if code,handled,err:=e.interfaces.stock.atomics.pointerRecordDecl(e,id);handled||err!=nil{return code,handled,err}
+	}
 	t, valid := e.memoryShape(id)
 	if !valid || t.Kind != IRTypeStruct {
 		return "", false, nil
@@ -1373,6 +1376,17 @@ func (e irRustEmitter) memoryRecordModule(roots []IRTypeID) (string, error) {
   if _,handled,err:=typedIROwnedArchiveLibraryNominalType(e.archivedOwnedCarrierBinding(),e.p,id);handled||err!=nil{return err}
 		if e.testingOpaqueType(id) || e.seededRandOpaqueType(id) {
 			return nil
+		}
+		// Only the exact prepared canonical instantiated stock Pointer
+		// owner has a private typed representation. Reach its actual
+		// pointee, not the owner's inaccessible unsafe.Pointer field.
+		if e.interfaces!=nil&&e.interfaces.stock!=nil&&e.interfaces.stock.atomics!=nil{
+			stock:=e.interfaces.stock.atomics
+			if owner:=stock.pointerOwnerID(id);owner!=nil{
+				if stock.source==nil||e.sharedPointers!=nil{return fmt.Errorf("unprepared or shared stock Pointer record layout")}
+				records=append(records,id)
+				return visit(owner.elemID)
+			}
 		}
 		if _,ok:=e.recursiveSliceMember(id);ok{recursive=append(recursive,id)}
 		t, ok := e.memoryShape(id)
