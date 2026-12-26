@@ -37,6 +37,13 @@ func (e irRustEmitter) memoryFieldName(index int, goName string) string {
 	return fmt.Sprintf("f_%d_%s", index, name(goName))
 }
 
+func(e irRustEmitter) memorySliceCarrier(id IRTypeID)(string,error){
+    if e.sharedPointers==nil||!e.sharedPointers.scalarSlices{return "crate::go_memory::Slice",nil}
+    if e.p==nil||e.sharedPointers.program!=e.p||id==0||int(id)>=len(e.p.Types)||e.p.Types[id].ID!=id{return "",fmt.Errorf("different checked shared scalar slice type")}
+    if _,ok:=typedIRSharedScalarSlice(e.p.Types[id].Go,e.p.GoSizes);!ok{return "",fmt.Errorf("unproved shared scalar slice element")}
+    return "crate::go_shared_memory::SharedSlice",nil
+}
+
 func (e irRustEmitter) memoryType(id IRTypeID) (string, bool, error) {
 	if _,ok:=e.recursiveSliceMember(id);ok{return e.recursiveSliceCarrier(id),true,nil}
 	t, valid := e.memoryShape(id)
@@ -54,7 +61,8 @@ func (e irRustEmitter) memoryType(id IRTypeID) (string, bool, error) {
 	case IRTypePointer:
 		return nested(t.Elem, e.pointerCarrier()+"<%s>")
 	case IRTypeSlice:
-		return nested(t.Elem, "crate::go_memory::Slice<%s>")
+		carrier,err:=e.memorySliceCarrier(id);if err!=nil{return "",true,err}
+		return nested(t.Elem, carrier+"<%s>")
 	case IRTypeChan:
 		if _,err:=e.checkedChannelType(id);err!=nil{return "",true,err}
 		return nested(t.Elem, "crate::go_channel::Chan<%s>")
@@ -500,7 +508,8 @@ func (e irRustEmitter) memoryOpExpr(i IRInstr) (string, bool, error) {
 				return "", true, err
 			}
 		}
-		return e.recursiveSliceWrap(i.Type,"crate::go_memory::Slice::make(" + length + ", " + capacity + ")"), true, nil
+		carrier,err:=e.memorySliceCarrier(i.Type);if err!=nil{return "",true,err}
+		return e.recursiveSliceWrap(i.Type,carrier+"::make(" + length + ", " + capacity + ")"), true, nil
 	case IRCopy:
 		if len(i.Inputs) != 2 {
 			return "", true, fmt.Errorf("typed memory: copy needs two evaluated operands")
@@ -606,6 +615,7 @@ func (e irRustEmitter) memorySliceView(i IRInstr) (string, bool, error) {
 	}
 	args := strings.Join(bounds, ", ")
 	if array {
+		if e.sharedPointers!=nil&&e.sharedPointers.scalarSlices{return "",true,fmt.Errorf("shared scalar slice array view is not admitted")}
 		return e.recursiveSliceWrap(i.Type,"crate::go_memory::Slice::from_array(&(" + base + "), " + args + ")"), true, nil
 	}
 	return e.recursiveSliceWrap(i.Type,"(" + base + ").view(" + args + ")"), true, nil
@@ -657,6 +667,13 @@ func (e irRustEmitter) memoryConvert(i IRInstr) (string, bool, error) {
 	b, bok := e.memoryShape(to)
 	if !ok || !ok2 || !aok || !bok {
 		return "", false, nil
+	}
+	if e.sharedPointers!=nil&&e.sharedPointers.scalarSlices{
+		if hit,valid:=typedIRSharedScalarSliceConversion(e.p,e.fn,i);hit{
+			if !valid{return "",true,fmt.Errorf("unproved shared scalar slice conversion")}
+			if a.Kind==IRTypeBasic&&a.Basic==types.UntypedNil{return "Default::default()",true,nil}
+			return "("+e.value(i.Inputs[0])+").clone()",true,nil
+		}
 	}
 	// A recursive nominal shell Derefs to its actual ordinary Slice
 	// header. Preserve the already checked array copy/alias conversion
@@ -870,7 +887,8 @@ func (e irRustEmitter) memoryComposite(i IRInstr) (string, bool, error) {
 			if length < 0 || int64(i.Index) != length {
 				return "", true, fmt.Errorf("typed memory: slice literal length differs from checked index extent")
 			}
-			fmt.Fprintf(&body, "let %s: %s = %s; ", v, ty, e.recursiveSliceWrap(id,fmt.Sprintf("crate::go_memory::Slice::make(%d, %d)",length,length)))
+			carrier,err:=e.memorySliceCarrier(id);if err!=nil{return "",true,err}
+			fmt.Fprintf(&body, "let %s: %s = %s; ", v, ty, e.recursiveSliceWrap(id,fmt.Sprintf("%s::make(%d, %d)",carrier,length,length)))
 			for k, path := range i.CompositeKeys {
 				value, err := clone(i.Inputs[k], x.Elem)
 				if err != nil {

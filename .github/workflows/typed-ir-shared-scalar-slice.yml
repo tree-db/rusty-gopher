@@ -1,0 +1,77 @@
+name: Checked fixed-capacity scalar shared slice transport
+on:
+  pull_request:
+    paths:
+      - '.github/workflows/typed-ir-shared-scalar-slice.yml'
+      - 'internal/compiler/**'
+      - 'scripts/verify/compare-fresh-typed-commands.py'
+      - 'testdata/typed_ir/shared-scalar-slice/**'
+permissions:
+  contents: read
+concurrency:
+  group: typed-ir-shared-scalar-slice-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+jobs:
+  shared-scalar-slice:
+    name: Optional / shared scalar slice transport
+    if: ${{ github.event.pull_request.head.repo.full_name == github.repository && github.head_ref == 'generic/checked-shared-scalar-slice' && github.base_ref == 'qualification/shared-scalar-slice-e5a07e3a' && github.run_attempt == 1 }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    env:
+      GOTOOLCHAIN: local
+      GOENV: 'off'
+      GOWORK: 'off'
+      GOFLAGS: ''
+      GOOS: linux
+      GOARCH: amd64
+      GOAMD64: v1
+      CGO_ENABLED: '0'
+      GOEXPERIMENT: ''
+      GODEBUG: ''
+      GOFIPS140: 'off'
+      GOCACHEPROG: ''
+      GOMAXPROCS: '2'
+      GOTELEMETRY: 'off'
+      GOPROXY: 'off'
+      GOSUMDB: 'off'
+      RUSTUP_TOOLCHAIN: '1.93.1'
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          persist-credentials: false
+          fetch-depth: 2
+      - uses: ./.github/actions/toolchain
+      - name: Qualify fresh synchronized scalar slice transport and adjacent held effects
+        shell: bash
+        env:
+          EVENT_HEAD: ${{ github.event.pull_request.head.sha }}
+          EXPECTED_BASE: e5a07e3a62f071a8448752fe6522ecd994bd5856
+        run: |
+          set -euo pipefail
+          test "$GITHUB_RUN_ATTEMPT" = 1
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          test "$(git rev-parse HEAD^1)" = "$EXPECTED_BASE"
+          test "$(git rev-parse HEAD^2)" = "$EVENT_HEAD"
+          test "$(git rev-parse HEAD^{tree})" = "$(git rev-parse "$EVENT_HEAD^{tree}")"
+          test -z "$(git status --porcelain --untracked-files=all)"
+          test "$(git rev-parse HEAD^1^{tree})" = 735952e8748c84ccd69597e87e92b091fc1ca505
+          test "$(git diff --name-only HEAD^1 HEAD)" = "$(printf '%s\n' '.github/workflows/typed-ir-shared-scalar-slice.yml' 'internal/compiler/runtime/go_shared_memory.rs' 'internal/compiler/typed_ir_rust_memory.go' 'internal/compiler/typed_ir_shared_empty_interface.go' 'internal/compiler/typed_ir_shared_pointers.go' 'internal/compiler/typed_ir_shared_retained_root.go' 'internal/compiler/typed_ir_shared_scalar_slice.go' 'internal/compiler/typed_ir_shared_scalar_slice_test.go' 'testdata/typed_ir/shared-scalar-slice/manifest.json')"
+          tmp="$(realpath "$RUNNER_TEMP")"
+          go test -count=1 -run '^TestTypedIRSharedScalarSliceTransport$' ./internal/compiler
+          go build -p=2 -mod=readonly -trimpath -buildvcs=false -o "$tmp/shared-scalar-slice-compiler" .
+          status=0
+          python3 -IB scripts/verify/compare-fresh-typed-commands.py "$tmp/shared-scalar-slice-compiler" "$(command -v go)" "$(rustup which cargo)" "$(rustup which rustc)" "$tmp/shared-scalar-slice-proof" testdata/typed_ir/shared-scalar-slice/manifest.json || status=$?
+          receipt="$tmp/shared-scalar-slice-proof/summary.json"
+          if [[ -f "$receipt" ]]; then
+            bytes="$(wc -c < "$receipt")"
+            if (( bytes <= 131072 )); then
+              cat "$receipt" || { if (( status == 0 )); then status=1; fi; }
+            else
+              printf 'Current summary exceeds bounded log limit: %s bytes\n' "$bytes"
+              if (( status == 0 )); then status=1; fi
+            fi
+          elif (( status == 0 )); then
+            printf 'Current summary missing after successful qualification\n'
+            status=1
+          fi
+          exit "$status"

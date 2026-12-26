@@ -35,7 +35,8 @@ func typedIRContainsSharedInterface(t types.Type,seen map[types.Type]bool)bool{
     return false
 }
 func(s *typedIRSharedPointerPlan) permits(t types.Type,storage bool)bool{
-    return s!=nil&&s.program!=nil&&typedIRSharedCarrierValue(t,s.program.GoSizes,map[types.Type]bool{},storage,s.emptyInterface)
+    return s!=nil&&s.program!=nil&&(typedIRSharedCarrierValue(t,s.program.GoSizes,map[types.Type]bool{},storage,s.emptyInterface)||
+        s.scalarSlices&&typedIRSharedScalarSliceCarrier(t,s.program.GoSizes,storage))
 }
 
 type typedIRSharedInterfaceSite struct{
