@@ -16,10 +16,12 @@ type typedIRParentCalls struct {
     helper map[*IRFunction]bool
     locals map[IRSymbolID]bool
     edges map[typedIRParentCallSite]*IRFunction
+    exclusive map[IRSymbolID]bool // ordinary globals accessed only by the certified parent and startup frames
 }
 type typedIRParentCallSite struct{ f *IRFunction;b IRBlockID;j int }
 func(h *typedIRParentCalls) owns(f *IRFunction)bool{return h!=nil&&h.helper[f]}
-func(h *typedIRParentCalls) slot(id IRSymbolID)bool{return h!=nil&&h.locals[id]}
+func(h *typedIRParentCalls) slot(id IRSymbolID)bool{return h!=nil&&(h.locals[id]||h.exclusive[id])}
+func(h *typedIRParentCalls) ordinaryGlobal(id IRSymbolID)bool{return h!=nil&&h.exclusive[id]}
 func(h *typedIRParentCalls) call(f *IRFunction,b IRBlockID,j int,i IRInstr)bool{
     if h==nil||i.Op!=IRCall{return false};target:=h.edges[typedIRParentCallSite{f,b,j}]
     return target!=nil&&h.helper[target]&&target.Symbol==i.Symbol&&target.Instance==i.Instance&&h.p.Function(i.Symbol)==target
@@ -63,8 +65,10 @@ func typedIRParentValueABI(p *IRProgram,f *IRFunction)bool{
     for _,tuple:=range []*types.Tuple{sig.Params(),sig.Results()}{for j:=0;j<tuple.Len();j++{if _,_,ok:=typedIRWorkerPlainGlobal(p,tuple.At(j).Type());!ok{return false}}}
     return true
 }
-func typedIRParentBodyEffects(p *IRProgram,b *typedIRInstanceBindings,f *IRFunction)bool{
-    if !typedIRStaticCallableFamilyBody(b,f)||f.InitOwner||f.Closure!=0||f.Receiver!=0||f.Decl==nil||f.Body==nil||f.ManualAdapter!=0||f.localResource!=nil||f.RangeDeferOwner!=0||len(f.Captures)+len(f.CapturedCells)!=0{return false}
+func typedIRParentBodyEffects(p *IRProgram,b *typedIRInstanceBindings,f *IRFunction)bool{return typedIRParentBodyEffectsWithGlobals(p,b,f,nil)}
+func typedIRParentBodyEffectsWithGlobals(p *IRProgram,b *typedIRInstanceBindings,f *IRFunction,globals map[IRSymbolID]bool)bool{
+    synthetic:=f.InitOwner&&len(globals)>0&&int(f.Package)<len(p.Packages)&&p.Packages[f.Package].InitFunction==f.Symbol
+    if !synthetic&&(!typedIRStaticCallableFamilyBody(b,f)||f.InitOwner)||f.Closure!=0||f.Receiver!=0||!synthetic&&(f.Decl==nil||f.Body==nil)||f.ManualAdapter!=0||f.localResource!=nil||f.RangeDeferOwner!=0||len(f.Captures)+len(f.CapturedCells)!=0{return false}
     source:=p.SourcePackage(f.Package);if source==nil||source.Info==nil||source.Type==nil||len(source.Type.Imports())!=0{return false}
     valueType:=func(id IRTypeID)bool{
         if id==0||int(id)>=len(p.Types)||p.Types[id].ID!=id{return false}
@@ -82,16 +86,20 @@ func typedIRParentBodyEffects(p *IRProgram,b *typedIRInstanceBindings,f *IRFunct
     // Check both Go's own lexical object resolution and the emitted IR roots:
     // a scalar result does not imply a reference-free effect.
     ok:=true
-    ast.Inspect(f.Body,func(n ast.Node)bool{
+    var globalObjects map[types.Object]bool
+    if len(globals)>0{globalObjects=make(map[types.Object]bool,len(globals));for id:=range globals{globalObjects[p.Symbols[id].Object]=true}}
+    if !synthetic{ast.Inspect(f.Body,func(n ast.Node)bool{
         switch x:=n.(type){
         case *ast.FuncLit,*ast.GoStmt,*ast.DeferStmt:ok=false;return false
-        case *ast.Ident:if v,yes:=source.Info.Uses[x].(*types.Var);yes&&v.Pkg()!=nil&&(v.Pkg()!=source.Type||v.Parent()==source.Type.Scope()){ok=false}
+        case *ast.Ident:if v,yes:=source.Info.Uses[x].(*types.Var);yes&&v.Pkg()!=nil&&(v.Pkg()!=source.Type||v.Parent()==source.Type.Scope()){
+            if !globalObjects[v]{ok=false}
+        }
         }
         return ok
-    })
+    })}
     if !ok{return false}
     for _,pl:=range f.Places[1:]{
-        if pl.Symbol!=0&&!local[pl.Symbol]{return false}
+        if pl.Symbol!=0&&!local[pl.Symbol]&&!globals[pl.Symbol]{return false}
         if pl.Kind!=IRPlaceBlank&&!valueType(pl.Type){return false}
     }
     for _,v:=range f.Values[1:]{
@@ -99,7 +107,7 @@ func typedIRParentBodyEffects(p *IRProgram,b *typedIRInstanceBindings,f *IRFunct
     }
     for _,block:=range f.Blocks[1:]{for _,i:=range block.Instrs{
         if i.Symbol!=0&&int(i.Symbol)>=len(p.Symbols){return false}
-        if i.Symbol!=0&&p.Symbols[i.Symbol].Kind==IRSymbolVar&&!local[i.Symbol]{return false}
+        if i.Symbol!=0&&p.Symbols[i.Symbol].Kind==IRSymbolVar&&!local[i.Symbol]&&!globals[i.Symbol]{return false}
         switch i.Op{
         case IRConst,IRDeclare,IRZero,IRLoad,IRStore,IRUnary,IRBinary,IRConvert,IRTuple,IRExtract,IRAddress,IRSliceView,IRAppend,IRCopy,IRLen,IRCap,IRMake,IRNew,IRBox,IRRangeInit,IRRangeNext,IRComposite,IRMapLookup,IRDelete,IRClear,IRIsNil:
         case IRTypeAssert:if len(i.Results)!=2{return false}
@@ -159,6 +167,7 @@ func prepareTypedIRParentCalls(p *IRProgram,q *typedIRInterfacePlanner)*typedIRP
         return seen
     }
     parent,worker,startup:=reach([]*IRFunction{entry}),reach(workerRoots),reach(initRoots)
+    if h:=typedIRExclusiveParentState(p,b,entry,edges,parent,worker,startup);h!=nil{return h}
     h:=&typedIRParentCalls{p:p,helper:map[*IRFunction]bool{},locals:map[IRSymbolID]bool{},edges:edges}
     for f:=range parent{if f!=entry&&!worker[f]&&!startup[f]&&typedIRParentBodyEffects(p,b,f){h.helper[f]=true}}
     // Closed under calls. Any crossing into this set must be the selected

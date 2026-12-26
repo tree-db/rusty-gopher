@@ -800,8 +800,10 @@ func emitTypedIRWithDiagnostics(p *IRProgram,interfaces *typedIRInterfacePlanner
 			code.WriteString("// Typed Go source counterpart: "+file.Path+"\n")
 			for _,id:=range pkg.Globals{
 				s:=p.Symbols[id];if s.Name=="_"||s.Span.File!=fid{continue}
-				rt,err:=e.rustType(s.Type);if err!=nil{return irUnsupported(s.Span,"%s",err)}
-				z,err:=e.zero(s.Type);if err!=nil{return irUnsupported(s.Span,"%s",err)}
+				globalEmitter:=e
+                if e.sharedPointers!=nil&&e.sharedPointers.parentCalls.ordinaryGlobal(id){globalEmitter.sharedPointers=nil;globalEmitter.frozenArrays=nil}
+                rt,err:=globalEmitter.rustType(s.Type);if err!=nil{return irUnsupported(s.Span,"%s",err)}
+				z,err:=globalEmitter.zero(s.Type);if err!=nil{return irUnsupported(s.Span,"%s",err)}
 				rootStart:=code.Len()
 				if _,shared:=typedIRProveSharedChannelGlobal(p,id);shared{
 					fmt.Fprintf(&code,"pub static %s: std::sync::OnceLock<%s> = std::sync::OnceLock::new();\n",e.unqualified(id),rt)
