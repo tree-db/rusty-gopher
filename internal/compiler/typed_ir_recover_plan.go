@@ -121,12 +121,12 @@ func typedIRRecoverLiteralBinding(p *IRProgram,q *typedIRInterfacePlanner,f *IRF
     c.Instance!=f.Instance||i.Instance!=f.Instance||target.Instance!=f.Instance||target.Closure!=c.ID||
     target.Decl!=nil||target.Body!=c.Literal.Body||len(c.Captures)!=0||len(target.Captures)!=0||
     len(target.Params)!=0||len(target.Results)!=0||target.Receiver!=0||target.RangeDeferOwner!=0||
-    !typedIRRecoverCallable(c.Signature)||p.SpanNode(c.Literal)!=i.Span{return bad,false}
+    !typedIRRecoverCallable(c.Signature){return bad,false}
  actual,err:=q.familyBindings.ClosureSymbol(c.ID);if err!=nil||actual!=target.Symbol{return bad,false}
  count:=0
  ast.Inspect(f.Body,func(n ast.Node)bool{
     if x,ok:=n.(*ast.DeferStmt);ok{
-       if p.SpanNode(x.Call)==d.Span&&ast.Unparen(x.Call.Fun)==c.Literal&&len(x.Call.Args)==0&&!x.Call.Ellipsis.IsValid(){count++}
+       if p.SpanNode(x.Call)==d.Span&&p.SpanNode(x.Call.Fun)==i.Span&&ast.Unparen(x.Call.Fun)==c.Literal&&len(x.Call.Args)==0&&!x.Call.Ellipsis.IsValid(){count++}
        return false
     }
     if _,nested:=n.(*ast.FuncLit);nested{return false}
@@ -289,7 +289,7 @@ func prepareTypedIRRecover(p *IRProgram,q *typedIRInterfacePlanner)*typedIRRecov
                 case "print","println":
                    if !scalar(i.Inputs)||len(i.Results)!=0{return nil}
                 case "recover":
-                   if len(i.Inputs)!=0||len(i.Results)!=1||!typedIRRecoveryObservationType(valueType(i.Results[0]))||f.InitOwner{return nil}
+                   if len(i.Inputs)!=0||len(i.Results)>1||len(i.Results)==1&&!typedIRRecoveryObservationType(valueType(i.Results[0]))||f.InitOwner{return nil}
                    frame.recoverSites=append(frame.recoverSites,k);s.recoverCalls[k]=typedIRRecoverCopiedInstruction(i)
                 case "panic":
                    if f.InitOwner||len(i.Inputs)!=1||len(i.Results)!=0||
@@ -396,6 +396,7 @@ func(e irRustEmitter) recoverInstruction(i IRInstr)(string,bool,error){
     if !reflect.DeepEqual(old,i)||!typedIRRecoverExactInstruction(e.p,k,i){return bad()}
     expr:="crate::go_recover::observe_no_recovery()"
     if _,direct:=s.literals[e.fn];direct{expr="crate::go_recover::observe_recovery(go_recovery)"}
+    if len(i.Results)==0{return "let _ = "+expr+";\n",true,nil}
     return e.value(i.Results[0])+" = "+expr+";\n",true,nil
  }
  if old,ok:=s.panicCalls[k];ok&&i.Op==IRCall{
