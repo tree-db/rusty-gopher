@@ -80,7 +80,13 @@ func TestTypedIRBitsProductionParity(t *testing.T){
     rustc:=checkedOutput(rustup,"which","rustc")
     if !filepath.IsAbs(cargo)||!filepath.IsAbs(rustc){t.Fatal("unpinned Rust tool paths",cargo,rustc)}
     if fields:=strings.Fields(checkedOutput(rustc,"--version"));len(fields)<2||fields[1]!="1.93.1"{t.Fatalf("different Rust profile: %v",fields)}
-    root:=t.TempDir()
+    // Cargo may canonicalize paths even when TMPDIR is a symlink.
+    // Derive every expected manifest, artifact and dep-info path from
+    // the same absolute physical test root before any build.
+    root,err:=filepath.Abs(t.TempDir())
+    if err!=nil{t.Fatal(err)}
+    root,err=filepath.EvalSymlinks(root)
+    if err!=nil||!filepath.IsAbs(root){t.Fatal("noncanonical fresh test root",root,err)}
     fixture:=filepath.Join(root,"fresh")
     generated:=filepath.Join(root,"generated")
     linkers:=filepath.Join(root,"linkers")
