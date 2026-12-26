@@ -1,0 +1,76 @@
+package main
+
+import "errors"
+
+// Original-shaped nominal record; this is an independently authored
+// control, not a claim about TreeDB storage, cache, locks or file reads.
+type ValuePtr struct {
+    Offset uint64
+    Length uint32
+    FileID uint32
+}
+
+var Other = errors.New("same")
+var Distinct = errors.New("same")
+
+type Store struct {
+    calls uint64
+    lastPtr ValuePtr
+    lastNil bool
+    lastForceCopy bool
+}
+
+// Standalone generic triple-result control. The second result is
+// deliberately varied independent of the byte result so the caller
+// must evaluate the checked call and discard only the correct slot.
+func (s *Store) readTo(ptr ValuePtr, dst []byte, forceCopy bool) ([]byte, bool, error) {
+    s.calls++
+    s.lastPtr=ptr
+    s.lastNil=dst==nil
+    s.lastForceCopy=forceCopy
+    switch ptr.FileID {
+    case 1:
+        return nil,true,nil
+    case 2:
+        return []byte{},false,nil
+    case 3:
+        raw:=make([]byte,int(ptr.Length))
+        for i:=range raw {
+            raw[i]=byte(uint32(i)*17+ptr.Length*13)
+        }
+        return raw,true,nil
+    case 4:
+        return []byte{7,0,9},true,Other
+    default:
+        return []byte{9,0,7},false,Distinct
+    }
+}
+
+// Shape deliberately matches the existing actual original Store method.
+// Keep the separate readTo lower as an explicit bounded dependency when
+// applying this control to actual source; do not infer physical behavior.
+func (s *Store) ReadUnsafeAppend(ptr ValuePtr, dst []byte) ([]byte,error) {
+    val, _, err := s.readTo(ptr, nil, false)
+    if err != nil {
+        return nil, err
+    }
+    return append(dst, val...), nil
+}
+
+func observe(s *Store, label string, ptr ValuePtr) {
+    out,err:=s.ReadUnsafeAppend(ptr,nil)
+    println(label,out==nil,len(out),cap(out),err==nil,err==Other,err==Distinct,
+        s.calls,s.lastPtr.Offset,s.lastPtr.Length,s.lastPtr.FileID,s.lastNil,s.lastForceCopy)
+    println("raw",string(out))
+}
+
+func main() {
+    s:=&Store{}
+    observe(s,"nil",ValuePtr{Offset:1099511627785,Length:0,FileID:1})
+    observe(s,"empty",ValuePtr{Offset:1099511627786,Length:0,FileID:2})
+    observe(s,"one",ValuePtr{Offset:1099511627787,Length:1,FileID:3})
+    observe(s,"eight",ValuePtr{Offset:1099511627788,Length:8,FileID:3})
+    observe(s,"nine",ValuePtr{Offset:1099511627789,Length:9,FileID:3})
+    observe(s,"other",ValuePtr{Offset:1099511627790,Length:3,FileID:4})
+    observe(s,"distinct",ValuePtr{Offset:1099511627791,Length:3,FileID:5})
+}
