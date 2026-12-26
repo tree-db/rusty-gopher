@@ -1,0 +1,138 @@
+name: Ordinary typed-IR parent sampled global callable
+on:
+  pull_request:
+    paths:
+      - '.github/workflows/typed-ir-go-parent-global-callable.yml'
+      - 'internal/compiler/**'
+      - 'scripts/verify/replay-measured-ordinary.py'
+      - 'testdata/typed_ir/go-parent-global-callable/**'
+permissions:
+  contents: read
+concurrency:
+  group: typed-ir-go-parent-global-callable-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+jobs:
+  go-parent-global-callable:
+    name: Optional / checked parent-sampled global callable family
+    if: ${{ github.event.pull_request.head.repo.full_name == github.repository && github.head_ref == 'generic/typed-ir-go-parent-global-callable' }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    env:
+      GOTOOLCHAIN: local
+      GOENV: 'off'
+      GOWORK: 'off'
+      GOFLAGS: ''
+      GOOS: linux
+      GOARCH: amd64
+      GOAMD64: v1
+      CGO_ENABLED: '0'
+      GOEXPERIMENT: ''
+      GODEBUG: ''
+      GOFIPS140: 'off'
+      GOCACHEPROG: ''
+      GOMAXPROCS: '2'
+      GOTELEMETRY: 'off'
+      GOPROXY: 'off'
+      GOSUMDB: 'off'
+      RUSTUP_TOOLCHAIN: '1.93.1'
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          persist-credentials: false
+          fetch-depth: 2
+      - uses: ./.github/actions/toolchain
+      - name: Qualify fresh parent-sampled callable identity and adjacent refusals
+        shell: bash
+        env:
+          EVENT_HEAD: ${{ github.event.pull_request.head.sha }}
+          EXPECTED_BASE: 740193cdfd124a858eeddb27e8c88367b2f3dc8e
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          test "$(git rev-parse HEAD^1)" = "$EXPECTED_BASE"
+          test "$(git rev-parse HEAD^2)" = "$EVENT_HEAD"
+          test "$(git rev-parse HEAD^{tree})" = "$(git rev-parse "$EVENT_HEAD^{tree}")"
+          test -z "$(git status --porcelain --untracked-files=all)"
+          test "$(git rev-parse HEAD^1^{tree})" = 38d78d1196b50bdca921aaf23b8b153fe3d9854a
+          test "$(git diff --name-only HEAD^1 HEAD)" = "$(printf '%s\n' \
+            '.github/workflows/typed-ir-go-parent-global-callable.yml' \
+            'internal/compiler/typed_ir_go_indirect.go' \
+            'internal/compiler/typed_ir_go_parent_global_callable.go' \
+            'internal/compiler/typed_ir_go_parent_global_callable_test.go' \
+            'internal/compiler/typed_ir_go_thread.go' \
+            'testdata/typed_ir/go-parent-global-callable/manifest.json' \
+            'testdata/typed_ir/go-parent-global-callable/retained-1063.json')"
+          test "$(git rev-parse HEAD:internal/compiler/runtime/typed_ir_callable.rs)" = eb70fa53d8757686ca6398009ed34cc52bdaedf8
+          test "$(git rev-parse HEAD:internal/compiler/runtime/go_channel_generic.rs)" = f52c13216d98fa97c5d41517fd8eff37eb79a445
+          test "$(git rev-parse HEAD:scripts/verify/replay-measured-ordinary.py)" = 97e6eca546c549f134cb9e017b3690cab7f60b57
+          test "$(git rev-parse HEAD:internal/compiler/typed_ir_go_thread.go)" = 2dc79ff5e2364a64fd161af57f86ad02b8aa1fba
+          test "$(git rev-parse HEAD:internal/compiler/typed_ir_go_indirect.go)" = 464110154bad125738243702f581474043749cc5
+          test "$(git rev-parse HEAD:internal/compiler/typed_ir_go_parent_global_callable.go)" = 44c6b5f6ac777e184b012f02a109b373d23006ec
+          test "$(git rev-parse HEAD:internal/compiler/typed_ir_go_parent_global_callable_test.go)" = 8b15de4c40064f6adaa3f5d82f14138424abd4fe
+          test "$(git rev-parse HEAD:testdata/typed_ir/go-parent-global-callable/manifest.json)" = dc36efdb8dd1a6a39c104c6905f4147377e8a347
+          test "$(git rev-parse HEAD:testdata/typed_ir/go-parent-global-callable/retained-1063.json)" = dc2ec576a7db4da16625c45ec3be0fdac33a7562
+          tmp="$(realpath "$RUNNER_TEMP")"
+          go test -p=2 -mod=readonly ./internal/compiler -run '^TestTypedIRGoParentSampledGlobalCallable$' -count=1
+          go build -p=2 -mod=readonly -trimpath -buildvcs=false -o "$tmp/go-parent-global-callable-compiler" .
+          printf 'run=%s\nattempt=%s\ncheckout=%s\ntree=%s\nactual_base=%s\nhead=%s\n' "$GITHUB_RUN_ID" "$GITHUB_RUN_ATTEMPT" "$GITHUB_SHA" "$(git rev-parse HEAD^{tree})" "$EXPECTED_BASE" "$EVENT_HEAD" > "$tmp/go-parent-global-callable-provenance.txt"
+          python3 -IB scripts/verify/replay-measured-ordinary.py --compiler "$tmp/go-parent-global-callable-compiler" --manifest 'testdata/typed_ir/go-parent-global-callable/manifest.json' --go "$(command -v go)" --cargo "$(rustup which cargo)" --rustc "$(rustup which rustc)" --out "$tmp/go-parent-global-callable-proof"
+          python3 -IB - "$tmp/go-parent-global-callable-proof" <<'PY'
+          import hashlib,json,sys
+          from pathlib import Path
+          out=Path(sys.argv[1])
+          r=json.loads((out/"receipt.json").read_bytes())
+          prior=(out/"retained-native.json").read_bytes()
+          assert hashlib.sha256(prior).hexdigest()=="8addcd9667ded3ed2af6463d5970a312fcc0567e24a4b25a5b00a70abdd9a3eb"
+          assert (out/"retained-candidate.json").read_bytes()==prior
+          old,=[x for x in json.loads(prior)["cases"] if x["id"]=="func5"]
+          assert old["source_sha256"]=="704d721f8c593445d80aac62807bf7cd14ca50e2649873eb2449307394a892b8"
+          assert old["native"]["exit"]==0 and old["translation"]["exit"]==2 and not old["profiles"]
+          assert old["diagnostics"][0]["detail"]=="go indirect invocation requires an immutable checked function parameter"
+          cases={x["id"]:x for x in r["cases"]}
+          positive={"global-parent-direct-and-helper":"7\n8\n9\n10\n","global-helper-only-dominated":"20\n21\n"}
+          negative={"global-two-entry-writes":"go indirect invocation requires an immutable checked function parameter","global-conditional-entry-write":"go indirect invocation requires an immutable checked function parameter","global-explicit-init-write":"go indirect invocation requires an immutable checked function parameter","global-local-alias":"go indirect invocation requires an immutable checked function parameter","global-effectful-helper":"go invocation requires a direct checked generated function","global-helper-ordinary-use":"go invocation requires a direct checked generated function","global-worker-access":"go indirect invocation requires an immutable checked function parameter","global-entry-reentry-dormant":"go indirect invocation requires an immutable checked function parameter"}
+          assert not r["native_reexecution"] and len(r["cases"])==10 and set(cases)==set(positive)|set(negative)
+          assert all(x["neutral"] and x["neutral_native_executed"] and x["native"]["exit"]==0 for x in cases.values())
+          for key,detail in negative.items():
+              x=cases[key]
+              assert x["status"]=="structured-refusal" and x["translation"]["exit"]==2 and detail in x["diagnostic"]["detail"]
+              assert not x.get("profiles") and not (out/key/"generated").exists()
+          for key,want in positive.items():
+              x=cases[key];root=out/key;crate=root/"generated"
+              assert x["status"]=="pass" and x["translation"]["exit"]==0 and set(x["profiles"])=={"debug","release"}
+              assert all(y["status"]=="pass" and y["build"]["exit"]==0 and y["run"]==x["native"] for y in x["profiles"].values())
+              assert (crate/"src/go_callable.rs").read_bytes()==Path("internal/compiler/runtime/typed_ir_callable.rs").read_bytes()
+              assert (crate/"src/go_channel.rs").read_bytes()==Path("internal/compiler/runtime/go_channel_generic.rs").read_bytes()
+              assert not (crate/"src/go_shared_memory.rs").exists()
+              mapped=(crate/x["mapped"]["path"]).read_bytes()
+              expected=2 if key=="global-parent-direct-and-helper" else 1
+              assert mapped.count(b"direct_target().expect")==expected and mapped.count(b"std::thread::spawn")==expected
+              for name in ("native","debug","release"):
+                  assert (root/(name+".stdout")).read_bytes()==b""
+                  assert (root/(name+".stderr")).read_bytes()==want.encode()
+              for mode in ("debug","release"):
+                  dep=(root/(mode+"-actual-rustc.d")).read_bytes()
+                  assert b"go_callable.rs" in dep and b"go_channel.rs" in dep and b"go_shared_memory.rs" not in dep
+          PY
+      - name: Retain actual fresh parent-sampled worker runtime and refusal evidence
+        if: always()
+        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f
+        with:
+          name: typed-ir-go-parent-global-callable-${{ github.run_id }}-${{ github.run_attempt }}-${{ github.sha }}
+          retention-days: 14
+          if-no-files-found: warn
+          path: |
+            ${{ runner.temp }}/go-parent-global-callable-provenance.txt
+            ${{ runner.temp }}/go-parent-global-callable-proof/*.json
+            ${{ runner.temp }}/go-parent-global-callable-proof/*/*.json
+            ${{ runner.temp }}/go-parent-global-callable-proof/*/*.stdout
+            ${{ runner.temp }}/go-parent-global-callable-proof/*/*.stderr
+            ${{ runner.temp }}/go-parent-global-callable-proof/*/*.status
+            ${{ runner.temp }}/go-parent-global-callable-proof/*/*.d
+            ${{ runner.temp }}/go-parent-global-callable-proof/*/source/*
+            ${{ runner.temp }}/go-parent-global-callable-proof/*/generated/src/**/*.rs
+            ${{ runner.temp }}/go-parent-global-callable-proof/*/generated/go2rust-*.json
+            ${{ runner.temp }}/go-parent-global-callable-proof/*/generated/Cargo.*
+            ${{ runner.temp }}/go-parent-global-callable-proof/*/generated/LICENSE*
+            ${{ runner.temp }}/go-parent-global-callable-proof/*/generated/PATENTS-Go
+            ${{ runner.temp }}/go-parent-global-callable-proof/*/generated/rustfmt.toml

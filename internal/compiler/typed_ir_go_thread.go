@@ -16,7 +16,12 @@ func(l *irASTLower) goStmt(x *ast.GoStmt){
     if ok&&ref.Kind==typedIRBoundMethod{l.goMethodStmt(x,ref);return}
     if ok&&ref.Kind==typedIRClosureValue{l.goClosureStmt(x,ref);return}
     if ok&&ref.Kind==typedIRIndirectFunction{
-        if _,proved:=typedIRGoIndirectParameter(l.program,l.fn,x.Call);!proved||ref.Signature==nil||ref.Signature.Variadic()||ref.Signature.Recv()!=nil||x.Call.Ellipsis.IsValid(){
+        _,proved:=typedIRGoIndirectParameter(l.program,l.fn,x.Call)
+        if !proved{
+            global,ok:=typedIRGoGlobalSource(l.program,l.fn,x.Call)
+            proved=ok&&typedIRGoGlobalIdentical(global.signature,ref.Signature)
+        }
+        if !proved||ref.Signature==nil||ref.Signature.Variadic()||ref.Signature.Recv()!=nil||x.Call.Ellipsis.IsValid(){
             // Some unsupported builtin/non-variable callees are classified
             // as indirect by the checked graph. Retain their established
             // direct-function diagnostic; the parameter-specific reason
