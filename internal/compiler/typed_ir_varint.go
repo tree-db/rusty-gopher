@@ -1,9 +1,9 @@
 package compiler
 
-// Generic direct native stock encoding/binary.Uvarint and Varint.
-// This bounded value-only pair shares the existing binary source
-// authenticator with the endian adapter, but does not grant ownership
-// of other binary functions, mutating/streaming varint APIs or state.
+// Generic direct native stock encoding/binary.Uvarint and Varint, and
+// PutUvarint only on an independently proved sufficient sampled slice.
+// The same binary source authenticator owns these exact sites, not
+// arbitrary other binary functions or mutating/streaming varint APIs.
 
 import (
     "fmt"
@@ -56,6 +56,7 @@ func authenticateTypedIRVarintSource(profile *typedIRStockProfile)(*typedIRVarin
 
 type typedIRVarintOperation struct {
     signed bool
+    put bool
     value types.Type
 }
 
@@ -70,12 +71,21 @@ func typedIRVarintSignature(fn *types.Func)(typedIRVarintOperation,bool,error){
     switch fn.Name(){
     case "Uvarint":op.value=types.Typ[types.Uint64]
     case "Varint":op.signed,op.value=true,types.Typ[types.Int64]
+    case "PutUvarint":op.put,op.value=true,types.Typ[types.Uint64]
     default:return op,false,nil
     }
     sig,ok:=fn.Type().(*types.Signature)
     byts:=types.NewSlice(types.Typ[types.Uint8])
-    if !ok||sig.Recv()!=nil||sig.Variadic()||sig.Params().Len()!=1||sig.Results().Len()!=2||
-        sig.TypeParams()!=nil&&sig.TypeParams().Len()!=0||
+    if !ok||sig.Recv()!=nil||sig.Variadic()||sig.TypeParams()!=nil&&sig.TypeParams().Len()!=0{
+        return op,true,fmt.Errorf("canonical binary varint signature differs: %s",fn.Name())
+    }
+    if op.put{
+        if sig.Params().Len()!=2||sig.Results().Len()!=1||
+            !types.Identical(sig.Params().At(0).Type(),byts)||!types.Identical(sig.Params().At(1).Type(),op.value)||
+            !types.Identical(sig.Results().At(0).Type(),types.Typ[types.Int]){
+            return op,true,fmt.Errorf("canonical binary PutUvarint signature differs")
+        }
+    }else if sig.Params().Len()!=1||sig.Results().Len()!=2||
         !types.Identical(sig.Params().At(0).Type(),byts)||
         !types.Identical(sig.Results().At(0).Type(),op.value)||
         !types.Identical(sig.Results().At(1).Type(),types.Typ[types.Int]){
@@ -89,6 +99,7 @@ type typedIRVarintProvider struct {
     stock *types.Package
     profile *typedIRVarintSourceProfile
     owners map[*types.Package]bool
+    putIndexes map[*IRFunction]*typedIRPutUvarintFrameIndex
 }
 
 func(q *typedIRVarintProvider) symbol(id IRSymbolID)types.Object{
@@ -112,14 +123,16 @@ func(q *typedIRVarintProvider) valueMatches(f *IRFunction,id IRValueID,expected 
     return t!=0&&int(t)<len(q.program.Types)&&q.program.Types[t].Go!=nil&&types.Identical(q.program.Types[t].Go,expected)
 }
 
-func(q *typedIRVarintProvider) checkCall(f *IRFunction,i IRInstr)(typedIRVarintOperation,error){
+func(q *typedIRVarintProvider) checkCall(f *IRFunction,block IRBlockID,index int,i IRInstr)(typedIRVarintOperation,error){
     fn,_:=q.symbol(i.Symbol).(*types.Func)
     op,ok,err:=typedIRVarintSignature(fn)
     if err!=nil{return op,err}
     byts:=types.NewSlice(types.Typ[types.Uint8])
+    inputs,results:=1,2
+    if op.put{inputs,results=2,1}
     if !ok||fn.Pkg()!=q.stock||i.Op!=IRCall||i.Callee!=0||i.Receiver!=IRReceiverNone||
         i.Closure!=0||i.Spread||i.Ellipsis||len(i.Places)!=0||len(i.FieldPath)!=0||
-        len(i.Inputs)!=1||(len(i.Results)!=0&&len(i.Results)!=2)||
+        len(i.Inputs)!=inputs||(len(i.Results)!=0&&len(i.Results)!=results)||
         i.Type==0||int(i.Type)>=len(q.program.Types)||q.program.Types[i.Type].Go==nil||
         !q.valueMatches(f,i.Inputs[0],byts){
         return op,irUnsupported(i.Span,"unsupported or mismatched canonical binary varint call")
@@ -127,6 +140,16 @@ func(q *typedIRVarintProvider) checkCall(f *IRFunction,i IRInstr)(typedIRVarintO
     declaration,callable:=typedIRStockFunctionSignatures(fn,q.program.Types[i.Type].Go)
     if declaration==nil||callable==nil||!types.Identical(declaration,callable){
         return op,irUnsupported(i.Span,"canonical binary varint callable signature differs")
+    }
+    if op.put{
+        if !q.valueMatches(f,i.Inputs[1],op.value)||
+            len(i.Results)==1&&!q.valueMatches(f,i.Results[0],types.Typ[types.Int]){
+            return op,irUnsupported(i.Span,"canonical binary PutUvarint scalar argument or result differs")
+        }
+        if !q.putSufficientView(f,block,index,i,fn){
+            return op,irUnsupported(i.Span,"canonical binary PutUvarint requires a proved sufficient explicit constant-bounds byte slice view")
+        }
+        return op,nil
     }
     if len(i.Results)==2&&(!q.valueMatches(f,i.Results[0],op.value)||
         !q.valueMatches(f,i.Results[1],types.Typ[types.Int])){
@@ -136,13 +159,13 @@ func(q *typedIRVarintProvider) checkCall(f *IRFunction,i IRInstr)(typedIRVarintO
 }
 
 // Prepare the actual direct sites after complete concrete reachability.
-// Authenticate only if one of these two canonical functions is actually
+// Authenticate only if one of these canonical functions is actually
 // used, so the existing endian-only programs keep their former profile
 // and no import-only grant is introduced. The common registry verifies
 // each site's actual bound external graph instance as well.
 func prepareTypedIRVarintProvider(p *IRProgram,profile *typedIRStockProfile)(*typedIRVarintProvider,error){
     if p==nil||len(p.Packages)==0{return nil,fmt.Errorf("missing actual varint typed IR program")}
-    q:=&typedIRVarintProvider{program:p,owners:map[*types.Package]bool{}}
+    q:=&typedIRVarintProvider{program:p,owners:map[*types.Package]bool{},putIndexes:map[*IRFunction]*typedIRPutUvarintFrameIndex{}}
     imported:=map[*types.Package]bool{}
     for _,pkg:=range p.Packages[1:]{
         if pkg.Source==nil||pkg.Source.Type==nil{return nil,fmt.Errorf("missing actual source package")}
@@ -157,10 +180,18 @@ func prepareTypedIRVarintProvider(p *IRProgram,profile *typedIRStockProfile)(*ty
     for _,f:=range p.Functions{
         source:=p.SourcePackage(f.Package)
         if source==nil||source.Type==nil{return nil,fmt.Errorf("varint use lacks actual source owner")}
-        for _,block:=range f.Blocks[1:]{for _,i:=range block.Instrs{
+        for _,block:=range f.Blocks[1:]{for index,i:=range block.Instrs{
             if !q.matchesSymbol(i.Symbol){continue}
             if !imported[source.Type]{return nil,irUnsupported(i.Span,"binary varint lacks its actual caller's stock import")}
-            if _,err:=q.checkCall(f,i);err!=nil{return nil,err}
+            fn,_:=q.symbol(i.Symbol).(*types.Func)
+            op,_,err:=typedIRVarintSignature(fn)
+            if err!=nil{return nil,err}
+            if op.put&&i.Op==IRCall&&q.putIndexes[f]==nil{
+                frame,err:=q.newPutFrameIndex(f,fn)
+                if err!=nil{return nil,err}
+                q.putIndexes[f]=frame
+            }
+            if _,err:=q.checkCall(f,block.ID,index,i);err!=nil{return nil,err}
             if q.profile==nil{
                 if profile==nil||profile!=p.StockProfile||p.IntBits!=64{
                     return nil,fmt.Errorf("binary varint needs the actual pinned linux/amd64 source and Go int width")
@@ -195,11 +226,27 @@ func(q *typedIRVarintProvider) instruction(e irRustEmitter,i IRInstr)(string,boo
     if source==nil||!q.ownsStandardImport(source.Type,q.stock){
         return "",true,irUnsupported(i.Span,"binary varint has no actual initialized provider owner")
     }
-    op,err:=q.checkCall(e.fn,i)
+    op,err:=q.checkCall(e.fn,e.block,e.instructionIndex,i)
     if err!=nil{return "",true,err}
     input,err:=e.valueType(i.Inputs[0]);if err!=nil{return "",true,err}
     rust,err:=e.rustType(input);if err!=nil{return "",true,err}
     if rust!="crate::go_memory::Slice<u8>"{return "",true,irUnsupported(i.Span,"binary varint input differs from actual byte slice representation")}
+    if op.put{
+        scalar,err:=e.valueType(i.Inputs[1]);if err!=nil{return "",true,err}
+        rt,err:=e.rustType(scalar);if err!=nil{return "",true,err}
+        if rt!="u64"{return "",true,irUnsupported(i.Span,"binary PutUvarint scalar Rust type differs")}
+        if len(i.Results)==1{
+            result,err:=e.valueType(i.Results[0]);if err!=nil{return "",true,err}
+            resultRust,err:=e.rustType(result);if err!=nil{return "",true,err}
+            if resultRust!="i64"{return "",true,irUnsupported(i.Span,"binary PutUvarint result Rust type differs")}
+        }
+        // The actual sampled view has independently sufficient length.
+        // Clone only its header (same live backing/window), then perform
+        // the original ordered byte stores. No short-view panic is added.
+        expression:=fmt.Sprintf("{ let __rg_put_buf = (%s).clone(); let mut __rg_put_x = %s; let mut __rg_put_i = 0i64; while __rg_put_x >= 0x80u64 { __rg_put_buf.set(__rg_put_i, (__rg_put_x as u8) | 0x80u8); __rg_put_x >>= 7; __rg_put_i += 1; } __rg_put_buf.set(__rg_put_i, __rg_put_x as u8); __rg_put_i + 1 }",e.value(i.Inputs[0]),e.value(i.Inputs[1]))
+        if len(i.Results)==0{return "let _ = "+expression+";\n",true,nil}
+        return e.value(i.Results[0])+" = "+expression+";\n",true,nil
+    }
     if len(i.Results)==2{
         want:=[]string{"u64","i64"};if op.signed{want[0]="i64"}
         for k,id:=range i.Results{
