@@ -71,7 +71,10 @@ func TestTypedIRBitsProductionParity(t *testing.T){
     generated:=filepath.Join(root,"generated")
     linkers:=filepath.Join(root,"linkers")
     runtimePath:=filepath.Join(root,"empty-runtime-path")
-    for _,dir:=range []string{fixture,linkers,runtimePath}{if err:=os.Mkdir(dir,0700);err!=nil{t.Fatal(err)}}
+    cargoHome:=filepath.Join(root,"cargo-home")
+    isolatedHome:=filepath.Join(root,"home")
+    isolatedTmp:=filepath.Join(root,"tmp")
+    for _,dir:=range []string{fixture,linkers,runtimePath,cargoHome,isolatedHome,isolatedTmp}{if err:=os.Mkdir(dir,0700);err!=nil{t.Fatal(err)}}
     for _,tool:=range []string{"cc","gcc","ld","as","ar","ranlib","strip","objcopy"}{
         if err:=os.Symlink(need(tool),filepath.Join(linkers,tool));err!=nil{t.Fatal(err)}
     }
@@ -95,7 +98,7 @@ func TestTypedIRBitsProductionParity(t *testing.T){
     run:=func(binary string)([]byte,[]byte){
         t.Helper()
         cmd:=exec.Command(binary)
-        cmd.Env=append(os.Environ(),"PATH="+runtimePath)
+        cmd.Env=[]string{"PATH="+runtimePath,"HOME="+isolatedHome,"TMPDIR="+isolatedTmp,"LC_ALL=C","LANG=C"}
         var stdout,stderr bytes.Buffer
         cmd.Stdout=&stdout;cmd.Stderr=&stderr
         if err:=cmd.Run();err!=nil{t.Fatalf("actual %s exit: %v: %s",binary,err,stderr.Bytes())}
@@ -109,12 +112,30 @@ func TestTypedIRBitsProductionParity(t *testing.T){
     for _,file:=range []string{manifest,filepath.Join(generated,"Cargo.lock"),generatedMain}{
         if info,err:=os.Lstat(file);err!=nil||!info.Mode().IsRegular(){t.Fatal("missing generated regular file",file,err)}
     }
+    // Cargo discovers configuration from its working directory and
+    // ancestors, not --manifest-path. Build in the fresh generated crate,
+    // with an empty test-local Cargo home and no inherited build settings.
+    // Refuse unexpected configuration on the local temporary path.
+    for dir:=generated;;dir=filepath.Dir(dir){
+        for _,name:=range []string{"config","config.toml"}{
+            path:=filepath.Join(dir,".cargo",name)
+            if _,err:=os.Lstat(path);!os.IsNotExist(err){t.Fatal("unexpected external Cargo configuration",path,err)}
+        }
+        if filepath.Dir(dir)==dir{break}
+    }
+    // An inherited target would make the default build's artifact path
+    // differ. Prove the child uses the explicit environment instead.
+    t.Setenv("CARGO_BUILD_TARGET","rusty-gopher-intentionally-invalid-test-target")
     for _,mode:=range []string{"debug","release"}{
         target:=filepath.Join(root,"target-"+mode)
         args:=[]string{"build","--manifest-path",manifest,"--target-dir",target,"--locked","--offline","--message-format=json"}
         if mode=="release"{args=append(args,"--release")}
         cmd:=exec.Command(cargo,args...)
-        cmd.Env=append(os.Environ(),"PATH="+buildPath,"RUSTC="+rustc)
+        cmd.Dir=generated
+        cmd.Env=[]string{
+            "PATH="+buildPath,"RUSTC="+rustc,"CARGO_HOME="+cargoHome,
+            "HOME="+isolatedHome,"TMPDIR="+isolatedTmp,"LC_ALL=C","LANG=C",
+        }
         var stdout,stderr bytes.Buffer
         cmd.Stdout=&stdout;cmd.Stderr=&stderr
         if err:=cmd.Run();err!=nil{t.Fatalf("actual generated %s Rust build: %v\n%s\n%s",mode,err,stderr.Bytes(),stdout.Bytes())}
@@ -160,5 +181,5 @@ func TestTypedIRBitsProductionParity(t *testing.T){
     for name,want:=range map[string][]byte{"go.mod":mod,"main.go":mainSource}{
         got,err:=os.ReadFile(filepath.Join(fixture,name));if err!=nil||!bytes.Equal(got,want){t.Fatal("fresh fixture changed",name,err)}
     }
-    t.Log("actual production CLI native/debug/release exit 0 and 16 matching fresh rows; Go-free Cargo/runtime paths and exact generated counterpart linkage")
+    t.Log("actual production CLI native/debug/release exit 0 and 16 matching fresh rows; Go-free isolated Cargo/runtime paths and exact generated counterpart linkage")
 }
