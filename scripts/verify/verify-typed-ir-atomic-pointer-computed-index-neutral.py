@@ -11,7 +11,7 @@ import sys
 
 PINS = {
     "go.mod.txt": ("6a3abf4282281eca62dba4c5a3aaceca5820d29a", 61),
-    "main.go.txt": ("a8ad03c4e1c5deaef00b0e16e7f58331e4c52637", 1508),
+    "main.go.txt": ("08e0ebfb94c71d2487141ae9f0aec8d9b7cc6d3f", 1521),
 }
 SCHEMA = "typed-ir-sequential-stock-atomic-pointer-computed-index-ordinary-qualification/v1"
 
