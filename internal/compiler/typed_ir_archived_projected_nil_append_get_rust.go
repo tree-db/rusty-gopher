@@ -25,6 +25,7 @@ type typedIRProjectedNilAppendGetRustReceipt struct{
  LowerAdapter string `json:"actual_emitted_nil_only_lower_adapter"`
  LowerAdapterRustSHA256 string `json:"actual_emitted_nil_only_lower_adapter_sha256"`
  LowerAdapterRustBytes int `json:"actual_emitted_nil_only_lower_adapter_bytes"`
+ ActualGeneratedLower bool `json:"actual_generated_lower,omitempty"`
  RustSHA256 string `json:"actual_emitted_rust_sha256"`
 }
 func typedIRProjectedNilAppendGetRustFor(e irRustEmitter,owner *typedIRArchivedGuardedOwnerProjectionIR,proof *typedIRArchivedNilAppendGetIR,
@@ -53,6 +54,7 @@ func typedIRProjectedNilAppendGetRustCore(e irRustEmitter,owner *typedIRArchived
  lower:=q.Instance(proof.Lower)
  if lower==nil||lower.Origin!=proof.checked.operation{return fail("actual selected nil-only lower source instance")}
  lowerID:=""
+ generatedPlan:=proof.generatedLower
  if neutral{
   if proof.source!=proof.program||proof.program!=e.p||e.archiveRunnable!=nil||e.archiveLibrary!=nil||q.archiveCutObservation!=nil||q.manualPlan!=nil||
    direct.SourceAuthority||direct.origin!=lower.Origin||direct.declaration!=lower.Decl||lower.External||otherRoot==nil{return fail("actual distinct ordinary neutral direct nil-spread source scope")}
@@ -65,13 +67,20 @@ func typedIRProjectedNilAppendGetRustCore(e irRustEmitter,owner *typedIRArchived
   runnable:=e.archiveRunnable
   if runnable.combined==nil||runnable.combined.projected==nil||runnable.combined.projected.Get==nil||runnable.combined.getGuardIR!=owner||runnable.combined.getChildIR!=proof{return fail("same final actual additive bytes source/IR binding")}
   get:=runnable.combined.projected.Get
-  if get.input==nil||get.input.spec==nil||get.LowerCapacity==nil||get.LowerCapacity.Capacity!=profile||!get.LowerCapacity.matchesActual(proof.source,proof.program,proof.bindings,proof){return fail("same actual checked original nil-only lower source capacity profile")}
+  if get.input==nil||get.input.spec==nil||get.LowerCapacity==nil||get.LowerCapacity.Capacity!=profile{return fail("same actual checked original nil-only lower source capacity profile")}
   hp:=get.input.spec.HandProvider
-  if hp.Module!=providerModule||hp.Function!=providerFunction||hp.ResultEnum!=providerEnum||hp.Maximum!=keyMaximum||get.ValueMaximum!=valueMaximum{return fail("same exact explicit lower provider and byte bounds")}
-  if q.archiveCutObservation==nil{return fail("actual explicit selected lower source shell")}
-  lowerID=q.archiveCutObservation.seen[proof.Lower];if lowerID==""{return fail("actual explicit selected lower source shell")}
+  if hp.Module!=providerModule||hp.Function!=providerFunction||hp.ResultEnum!=providerEnum||hp.Maximum!=keyMaximum||get.ValueMaximum!=valueMaximum{return fail("same exact prior explicit lower descriptor and byte bounds")}
+  if q.archiveCutObservation==nil{return fail("actual explicit selected lower source")}
+  if get.GetAppend==nil{
+   if generatedPlan!=nil||!get.LowerCapacity.matchesActual(proof.source,proof.program,proof.bindings,proof){return fail("actual exact old nil-only selected lower shell capacity")}
+   lowerID=q.archiveCutObservation.seen[proof.Lower];if lowerID==""{return fail("actual explicit selected lower source shell")}
+  }else{
+   whole:=runnable.combined.getAppendIR
+   if generatedPlan!=get.GetAppend||whole==nil||whole.Caller!=proof.Lower||whole.frame==nil||whole.frame.Decl!=lower.Decl||q.archiveCutObservation.seen[proof.Lower]!=""||!get.LowerCapacity.matchesActualGenerated(proof.source,proof.program,proof.bindings,proof,whole,generatedPlan){return fail("same exact generated GetAppend child frame and actual two raw lower capacity proof")}
+  }
  }
- fresh,err:=typedIRArchivedNilAppendGetIRFor(proof.source,proof.program,proof.bindings,proof.checked,lowerID,neutral)
+ var fresh *typedIRArchivedNilAppendGetIR;var err error
+ if generatedPlan==nil{fresh,err=typedIRArchivedNilAppendGetIRFor(proof.source,proof.program,proof.bindings,proof.checked,lowerID,neutral)}else{fresh,err=typedIRArchivedNilAppendGetGeneratedIRFor(proof.source,proof.program,proof.bindings,proof.checked,generatedPlan)}
  if err!=nil{return "",nil,err};if !reflect.DeepEqual(fresh,proof){return fail("same recomputed actual nil-only Get CFG")}
  if profile==nil||profile.source!=proof.source||profile.Maximum!=valueMaximum||profile.CapacityAuthority{return fail("exact actual pinned default nil-spread source profile")}
  current,err:=typedIRArchivedNilByteSpreadCapacityFor(proof.source,valueMaximum)
@@ -120,15 +129,18 @@ func typedIRProjectedNilAppendGetRustCore(e irRustEmitter,owner *typedIRArchived
  results:=[]string{};for _,id:=range f.Results{row,e2:=e.symbolRow(id);if e2!=nil{return "",nil,e2};rt,e2:=e.rustType(row.Type);if e2!=nil{return "",nil,e2};results=append(results,rt)}
  if !reflect.DeepEqual(results,[]string{bytesType,errType}){return fail("actual Get result shape")}
  lowerSym:=proof.bindings.functions[proof.Lower];if lowerSym==0{return fail("actual nil-only lower symbol identity")}
- adapter:=e.unqualified(lowerSym)+"_nil_only_projected";if !typedIROwnedLifecycleRustIdent(adapter){return fail("actual derived private nil-only adapter name")}
- provider,enum:="crate::"+providerModule+"::"+providerFunction,"crate::"+providerModule+"::"+providerEnum
+ adapter:=""
  var lowerCode strings.Builder
+ if generatedPlan==nil{
+ adapter=e.unqualified(lowerSym)+"_nil_only_projected";if !typedIROwnedLifecycleRustIdent(adapter){return fail("actual derived private nil-only adapter name")}
+ provider,enum:="crate::"+providerModule+"::"+providerFunction,"crate::"+providerModule+"::"+providerEnum
  fmt.Fprintf(&lowerCode,"pub(crate) fn %s(projected_owner: &crate::go_native_local_resource::LocalResourceProjectedRef<'_, %s>, key: &crate::go_memory::Slice<u8>) -> (%s, %s) {\n",adapter,state,bytesType,errType)
  fmt.Fprintf(&lowerCode,"let projected_lookup = projected_owner.with_state(|state| crate::go_native_visible_byte_input::with_visible_readonly_bytes(key, %dusize, |visible| %s(state, visible, %dusize))).expect(\"unsupported projected owner byte lookup\");\n",keyMaximum,provider,valueMaximum)
  lowerCode.WriteString("let projected_lookup = match projected_lookup { crate::go_native_owned_resource_lifecycle::Outcome::Success(observed) => observed, _ => panic!(\"unsupported projected lower bytes or byte budget\"), };\n")
  fmt.Fprintf(&lowerCode,"match projected_lookup { %s::Found{bytes, ..} => { assert!(bytes.len() <= %dusize, \"unsupported projected value bound\"); (%s.append_values(bytes, |old, len| { assert!(old == 0 && len <= %dusize, \"unsupported projected append capacity\"); crate::go_memory::qualified_heap_capacity(old, len, 1, false, crate::go_native_nil_copy_classes::GO_CLASSES) }), %s) }, %s::Missing{..} => (%s, %s), ",enum,valueMaximum,zeroBytes,valueMaximum,zeroError,enum,zeroBytes,missing)
  if otherExpr!=""{fmt.Fprintf(&lowerCode,"%s::Other => (%s, %s), ",enum,zeroBytes,otherExpr)}
  lowerCode.WriteString("_ => panic!(\"unsupported projected lower byte effect\"), }\n}\n")
+ }
  var out strings.Builder
  out.WriteString(lowerCode.String())
  fmt.Fprintf(&out,"pub fn %s(projected_owner: crate::go_native_local_resource::LocalResourceProjectedRef<'_, %s>, mut %s: %s) -> %s {\n",e.unqualified(f.Symbol),state,e.local(keyID),keyType,irResultType(results))
@@ -158,7 +170,7 @@ func typedIRProjectedNilAppendGetRustCore(e irRustEmitter,owner *typedIRArchived
    if k==(point{proof.Call.Block,proof.Call.Instruction}){
     calls++
     fmt.Fprintf(&out,"assert!(%s.is_nil(), \"unsupported nonnil projected append destination\");\n",e.value(proof.NilDestination))
-    fmt.Fprintf(&out,"let (projected_bytes, projected_error) = %s(&projected_owner, &%s);\n",adapter,e.value(proof.Key))
+    if generatedPlan==nil{fmt.Fprintf(&out,"let (projected_bytes, projected_error) = %s(&projected_owner, &%s);\n",adapter,e.value(proof.Key))}else{fmt.Fprintf(&out,"let (projected_bytes, projected_error) = %s(&projected_owner, (%s).clone(), (%s).clone());\n",e.symbol(lowerSym),e.value(proof.Key),e.value(proof.NilDestination))}
     fmt.Fprintf(&out,"%s = projected_bytes;\n%s = projected_error;\n",e.value(proof.LowerBytes),e.value(proof.LowerError));continue
    }
    for _,v:=range append(append([]IRValueID{},op.Inputs...),op.Results...){if v==proof.Receiver||v==proof.MethodValue{return fail("escaping projected receiver or callable value")}}
@@ -172,6 +184,7 @@ func typedIRProjectedNilAppendGetRustCore(e irRustEmitter,owner *typedIRArchived
  out.WriteString("_ => unreachable!(\"invalid Go IR program counter\"),\n} }\n}\n")
  if calls!=1{return fail("actual exactly one emitted nil-only lower call")}
  code:=out.String()
+ lowerSHA:="";if generatedPlan==nil{lowerSHA=typedIRManualDigest([]byte(lowerCode.String()))}
  return code,&typedIRProjectedNilAppendGetRustReceipt{Function:f.Instance,Lower:proof.Lower,NilDestination:proof.NilDestination,MissingRoot:missingRoot.OriginalStore.Symbol,
- ValueMaximum:valueMaximum,CapacityClassSHA256:typedIRManualDigest(classBytes),LowerAdapter:adapter,LowerAdapterRustBytes:len(lowerCode.String()),LowerAdapterRustSHA256:typedIRManualDigest([]byte(lowerCode.String())),RustSHA256:typedIRManualDigest([]byte(code))},nil
+ ValueMaximum:valueMaximum,CapacityClassSHA256:typedIRManualDigest(classBytes),LowerAdapter:adapter,LowerAdapterRustBytes:len(lowerCode.String()),LowerAdapterRustSHA256:lowerSHA,ActualGeneratedLower:generatedPlan!=nil,RustSHA256:typedIRManualDigest([]byte(code))},nil
 }

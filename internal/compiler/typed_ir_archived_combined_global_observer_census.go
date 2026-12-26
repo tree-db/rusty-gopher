@@ -117,7 +117,8 @@ func typedIROwnedArchivedCombinedObserverCensusFor(source *IRProgram,dynamic *ty
    if inst.Decl==nil||inst.Decl.Body==nil||len(inst.Args)!=0{return fail("actual nongeneric combined source declaration")}
    span:=source.SpanNode(inst.Decl);if span.File==0{return fail("actual combined physical source declaration")}
    row,e:=typedIRDiagnosticDeclarationFor(source,span.File,inst.Decl);if e!=nil{return nil,e}
-   nodes=append(nodes,nodeRow{inst.Decl.Body,row.ID})
+   body,e:=typedIRArchivedProjectedGetAppendActiveSourceBody(source,q,inst);if e!=nil{return nil,e}
+   nodes=append(nodes,nodeRow{body,row.ID})
   }
   for _,n:=range nodes{
    if n.node==nil||n.owner==""{return fail("actual physical generated source owner")}

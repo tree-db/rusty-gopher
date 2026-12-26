@@ -83,8 +83,10 @@ func typedIROwnedV11HandleIRFenceScope(p *IRProgram,m typedIROwnedV11Manifest,en
  var projectionField *typedIRArchivedProjectedResultFieldIR
  var getGuard *typedIRArchivedGuardedOwnerProjectionIR
  var getChild *typedIRArchivedNilAppendGetIR
+ var getAppend *typedIRArchivedGetAppendProjectedIR
  if combined{c:=q.archiveCutObservation.combinedStartup;projection=c.projected;projectionGuard=c.projectedGuardIR;projectionField=c.projectedResultIR;if projection!=nil&&(projectionGuard==nil||projectionField==nil||projectionGuard.source!=p||projectionGuard.program!=scratch||projectionGuard.bindings!=entry.bindings||projectionField.source!=p||projectionField.program!=scratch||projectionField.bindings!=entry.bindings||projectionGuard.frame==nil||projectionField.frame==nil||projectionGuard.Delegate==nil||projectionGuard.Delegate.Target!=projectionField.frame.Instance){return fail("exact separate projected terminal frame proofs")}
   if projection!=nil&&projection.Get!=nil{getGuard,getChild=c.getGuardIR,c.getChildIR;if getGuard==nil||getChild==nil||getGuard.source!=p||getChild.source!=p||getGuard.program!=scratch||getChild.program!=scratch||getGuard.bindings!=entry.bindings||getChild.bindings!=entry.bindings||getGuard.frame==nil||getChild.frame==nil||getGuard.Delegate==nil||getGuard.Delegate.Target!=getChild.Caller{return fail("exact separate bytes projected terminal frame proofs")}}
+  if projection!=nil&&projection.Get!=nil&&projection.Get.GetAppend!=nil{getAppend=c.getAppendIR;if getAppend==nil||getAppend.SourceAuthority||getAppend.source!=p||getAppend.p!=scratch||getAppend.bindings!=entry.bindings||getAppend.frame==nil||getChild==nil||getChild.Lower!=getAppend.Caller||getAppend.LookupTuple==nil||getAppend.PointerTail==nil{return fail("exact separate generated GetAppend frame proof")}}
  }
  for _,f:=range scratch.Functions{
   if f==nil||f.Instance==0{return fail("actual source frame")}
@@ -96,6 +98,7 @@ func typedIROwnedV11HandleIRFenceScope(p *IRProgram,m typedIROwnedV11Manifest,en
    want:=projection.Promoted;if f==projectionField.frame{want=projection.Generated};if source.ID!=want{return fail("exact projected frame declaration")};out.ProjectedFrames=append(out.ProjectedFrames,want);continue
   }
   if getGuard!=nil&&(f==getGuard.frame||f==getChild.frame){want:=projection.Get.Promoted;if f==getChild.frame{want=projection.Get.Generated};if source.ID!=want{return fail("exact projected bytes frame declaration")};out.ProjectedFrames=append(out.ProjectedFrames,want);continue}
+  if getAppend!=nil&&f==getAppend.frame{want:=projection.Get.GetAppend.Generated;if source.ID!=want{return fail("exact generated GetAppend frame declaration")};out.ProjectedFrames=append(out.ProjectedFrames,want);continue}
   typeAt:=func(id IRTypeID)types.Type{if id==0||int(id)>=len(scratch.Types){return nil};return scratch.Types[id].Go}
   if combined&&f.Receiver!=0&&int(f.Receiver)<len(scratch.Symbols)&&kind(typeAt(scratch.Symbols[f.Receiver].Type))==3{
    actual,e:=typedIROwnedArchivedCombinedConcreteChildHandle(p,entry.bindings,source,f,ops,views,proofs,kind,nested)
@@ -253,7 +256,7 @@ func typedIROwnedV11HandleIRFenceScope(p *IRProgram,m typedIROwnedV11Manifest,en
    out.DiscardedRetiredChildCalls=append(out.DiscardedRetiredChildCalls,d.span)
   }
  }
- if projection!=nil{want:=2;if projection.Get!=nil{want=4};if len(out.ProjectedFrames)!=want||len(out.ProjectedParentCalls)==0{return fail("actual projected frame and parent call census")};if projection.Get!=nil{seen:=map[string]bool{};for _,row:=range out.ProjectedParentCalls{seen[row.Target]=true};if !seen[projection.Promoted]||!seen[projection.Get.Promoted]||len(seen)!=2{return fail("actual separate Has and bytes projected parent caller census")}}}
+ if projection!=nil{want:=2;if projection.Get!=nil{want=4;if projection.Get.GetAppend!=nil{want=5}};if len(out.ProjectedFrames)!=want||len(out.ProjectedParentCalls)==0{return fail("actual projected frame and parent call census")};if projection.Get!=nil{seen:=map[string]bool{};for _,row:=range out.ProjectedParentCalls{seen[row.Target]=true};if !seen[projection.Promoted]||!seen[projection.Get.Promoted]||len(seen)!=2{return fail("actual separate Has and bytes projected parent caller census")}}}
  return out,nil
 }
 

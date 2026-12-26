@@ -142,6 +142,7 @@ type typedIRArchivedProjectedHasRootPlan struct{
     Status string
     Active *typedIRArchivedProjectedHasActiveCalls
     GetActive *typedIRArchivedProjectedGetActiveCalls `json:"get_active,omitempty"`
+    GetAppendActive *typedIRArchivedProjectedGetAppendActiveCalls `json:"get_append_active,omitempty"`
     Missing,Closed *typedIRArchivedCheckedSingletonErrorIR
     HandSource []typedIRArchiveDiagnosticSourceReference
     hand *typedIRArchivedProjectedHasHandRootScope
@@ -150,25 +151,36 @@ type typedIRArchivedProjectedHasRootPlan struct{
 func typedIRArchivedProjectedHasBindRoots(source *IRProgram,observed *typedIROwnedArchivedCombinedObservation,
     active *typedIRArchivedProjectedHasActiveCalls,library *typedIROwnedArchiveLibraryInputs,
     effectiveHand map[string]typedIROwnedArchiveLibraryOperation,missingSpec,closedSpec typedIRArchivedCheckedSingletonErrorSpec)(*typedIRArchivedProjectedHasRootPlan,error){
-    return typedIRArchivedProjectedHasBindRootsCore(source,observed,active,nil,library,effectiveHand,missingSpec,closedSpec)
+    return typedIRArchivedProjectedHasBindRootsCore(source,observed,active,nil,nil,library,effectiveHand,missingSpec,closedSpec)
 }
 
 func typedIRArchivedProjectedHasBindRootsWithGet(source *IRProgram,observed *typedIROwnedArchivedCombinedObservation,
     active *typedIRArchivedProjectedHasActiveCalls,get *typedIRArchivedProjectedGetActiveCalls,library *typedIROwnedArchiveLibraryInputs,
     effectiveHand map[string]typedIROwnedArchiveLibraryOperation,missingSpec,closedSpec typedIRArchivedCheckedSingletonErrorSpec)(*typedIRArchivedProjectedHasRootPlan,error){
     if get==nil||!get.coexistsWith(active){return nil,fmt.Errorf("unproved exact coexisting original Has and Get active call roots")}
-    return typedIRArchivedProjectedHasBindRootsCore(source,observed,active,get,library,effectiveHand,missingSpec,closedSpec)
+    return typedIRArchivedProjectedHasBindRootsCore(source,observed,active,get,nil,library,effectiveHand,missingSpec,closedSpec)
+}
+
+func typedIRArchivedProjectedHasBindRootsWithGetAppend(source *IRProgram,observed *typedIROwnedArchivedCombinedObservation,
+    active *typedIRArchivedProjectedHasActiveCalls,get *typedIRArchivedProjectedGetActiveCalls,appendActive *typedIRArchivedProjectedGetAppendActiveCalls,
+    library *typedIROwnedArchiveLibraryInputs,effectiveHand map[string]typedIROwnedArchiveLibraryOperation,
+    missingSpec,closedSpec typedIRArchivedCheckedSingletonErrorSpec)(*typedIRArchivedProjectedHasRootPlan,error){
+    if get==nil||appendActive==nil||!get.coexistsWith(active)||get.generatedLower!=appendActive.plan||
+        get.child!=appendActive.child||get.source!=appendActive.source||get.program!=appendActive.p||get.bindings!=appendActive.bindings{
+        return nil,fmt.Errorf("unproved exact coexisting original Has, Get and generated GetAppend active roots")
+    }
+    return typedIRArchivedProjectedHasBindRootsCore(source,observed,active,get,appendActive,library,effectiveHand,missingSpec,closedSpec)
 }
 
 func typedIRArchivedProjectedHasBindRootsCore(source *IRProgram,observed *typedIROwnedArchivedCombinedObservation,
-    active *typedIRArchivedProjectedHasActiveCalls,get *typedIRArchivedProjectedGetActiveCalls,library *typedIROwnedArchiveLibraryInputs,
+    active *typedIRArchivedProjectedHasActiveCalls,get *typedIRArchivedProjectedGetActiveCalls,appendActive *typedIRArchivedProjectedGetAppendActiveCalls,library *typedIROwnedArchiveLibraryInputs,
     effectiveHand map[string]typedIROwnedArchiveLibraryOperation,missingSpec,closedSpec typedIRArchivedCheckedSingletonErrorSpec)(*typedIRArchivedProjectedHasRootPlan,error){
     fail:=func(detail string)(*typedIRArchivedProjectedHasRootPlan,error){return nil,fmt.Errorf("unproved exact original projected singleton roots: %s",detail)}
     if active==nil||active.source!=source||observed==nil||observed.Dynamic==nil||observed.Dynamic.IR==nil||
         observed.Dynamic.IR.scratch!=active.program||observed.Dynamic.IR.bindings!=active.bindings||active.guard==nil||active.projected==nil{
         return fail("same current projected source/IR and completed observer")
     }
-    hand,e:=typedIRArchivedProjectedHasHandRootScopeCore(source,observed,library,effectiveHand,active,get)
+    hand,e:=typedIRArchivedProjectedHasHandRootScopeCore(source,observed,library,effectiveHand,active,get,appendActive)
     if e!=nil{return nil,e}
     missingRoot,e:=typedIRArchivedCheckedSingletonErrorRootIRCore(source,observed,missingSpec,hand)
     if e!=nil{return nil,e}
@@ -200,10 +212,12 @@ func typedIRArchivedProjectedHasBindRootsCore(source *IRProgram,observed *typedI
             return fail("actual coexisting byte parent canonical errors.Is target and original closed singleton return")
         }
     }
+    if appendActive!=nil&&(appendActive.whole==nil||appendActive.whole.MissingSlot!=missing.OriginalStore.Symbol||
+        appendActive.whole.missing!=missing.checked.variable){return fail("actual generated GetAppend uses the same original selected missing root")}
     refs:=append([]typedIRArchiveDiagnosticSourceReference{},hand.byGlobal[missing.GlobalID]...)
     refs=append(refs,hand.byGlobal[closed.GlobalID]...)
     return &typedIRArchivedProjectedHasRootPlan{Status:"checked_actual_original_projected_missing_and_closed_identity_roots_not_execution",
-        Active:active,GetActive:get,Missing:missing,Closed:closed,HandSource:refs,hand:hand},nil
+        Active:active,GetActive:get,GetAppendActive:appendActive,Missing:missing,Closed:closed,HandSource:refs,hand:hand},nil
 }
 
 type typedIRArchivedProjectedHasHandRootScope struct{
@@ -225,12 +239,12 @@ type typedIRArchivedProjectedHasHandRootScope struct{
 func typedIRArchivedProjectedHasHandRootScopeFor(source *IRProgram,observed *typedIROwnedArchivedCombinedObservation,
     library *typedIROwnedArchiveLibraryInputs,effectiveHand map[string]typedIROwnedArchiveLibraryOperation,
     active *typedIRArchivedProjectedHasActiveCalls)(*typedIRArchivedProjectedHasHandRootScope,error){
-    return typedIRArchivedProjectedHasHandRootScopeCore(source,observed,library,effectiveHand,active,nil)
+    return typedIRArchivedProjectedHasHandRootScopeCore(source,observed,library,effectiveHand,active,nil,nil)
 }
 
 func typedIRArchivedProjectedHasHandRootScopeCore(source *IRProgram,observed *typedIROwnedArchivedCombinedObservation,
     library *typedIROwnedArchiveLibraryInputs,effectiveHand map[string]typedIROwnedArchiveLibraryOperation,
-    active *typedIRArchivedProjectedHasActiveCalls,get *typedIRArchivedProjectedGetActiveCalls)(*typedIRArchivedProjectedHasHandRootScope,error){
+    active *typedIRArchivedProjectedHasActiveCalls,get *typedIRArchivedProjectedGetActiveCalls,appendActive *typedIRArchivedProjectedGetAppendActiveCalls)(*typedIRArchivedProjectedHasHandRootScope,error){
     fail:=func(detail string)(*typedIRArchivedProjectedHasHandRootScope,error){return nil,fmt.Errorf("unproved exact original hand singleton source scope: %s",detail)}
     if source==nil||observed==nil||observed.Observers==nil||observed.Dynamic==nil||observed.Dynamic.IR==nil||
         observed.Dynamic.IR.Status!="complete_combined_cfg_observation_not_execution"||library==nil{return fail("actual current complete observer and explicit hand input")}
@@ -239,8 +253,10 @@ func typedIRArchivedProjectedHasHandRootScopeCore(source *IRProgram,observed *ty
         observed.Observers.Status!="checked_actual_combined_direct_global_source_and_ir_observation_no_effect_or_omission_authority"{return fail("same complete actual combined source registry")}
     assets,e:=typedIROwnedArchiveLibraryCaptureAssets(library)
     if e!=nil{return nil,e}
+    expectedHand:=len(library.byID)
+    if appendActive!=nil{expectedHand++}
     if assets==nil||assets.input!=library||len(assets.Rows)==0||len(observed.HandOperations)!=len(effectiveHand)||
-        len(observed.Observers.HandBodies)!=len(effectiveHand)||len(effectiveHand)!=len(library.byID)||
+        len(observed.Observers.HandBodies)!=len(effectiveHand)||len(effectiveHand)!=expectedHand||
         active==nil||active.source!=source||active.program!=p||active.bindings!=b||active.guard==nil||active.guard.checked==nil{
         return fail("exact actual effective hand role and physical base asset roster")
     }
@@ -259,10 +275,32 @@ func typedIRArchivedProjectedHasHandRootScopeCore(source *IRProgram,observed *ty
         return fail("exact generated parent promotion and selected lower hand replacement")
     }
     if get!=nil{
-        if !get.coexistsWith(active)||!pair(get.guard.checked.ParentDeclaration,b.Graph.archiveCutObservation.seen[get.Lower.Target]){
-            return fail("second exact coexisting generated byte parent and selected nil-append lower replacement")
+        if !get.coexistsWith(active){return fail("second exact coexisting generated byte parent")}
+        if appendActive==nil{
+            if get.generatedLower!=nil||!pair(get.guard.checked.ParentDeclaration,b.Graph.archiveCutObservation.seen[get.Lower.Target]){
+                return fail("second exact coexisting generated byte parent and selected nil-append lower replacement")
+            }
+        }else{
+            plan:=appendActive.plan
+            cut:=b.Graph.archiveCutObservation
+            if plan==nil||plan.get==nil||plan.get.GetAppend!=plan||get.generatedLower!=plan||appendActive.child!=get.child||
+                appendActive.source!=source||appendActive.p!=p||appendActive.bindings!=b||appendActive.whole==nil||
+                appendActive.whole.Caller!=get.Lower.Target||cut.seen[get.Lower.Target]!=""||
+                plan.generated==nil||plan.lookup==nil||plan.pointer==nil||plan.PriorLower!=plan.get.Lower||
+                plan.PriorLower.Declaration!=plan.generated.ID||library.byID[plan.generated.ID].Declaration!=""||
+                effectiveHand[plan.generated.ID].Declaration!=""||!reflect.DeepEqual(plan.effectiveHand,effectiveHand)||
+                cut.seen[appendActive.Lookup.Target]!=plan.lookup.ID||cut.seen[appendActive.Pointer.Target]!=plan.pointer.ID||
+                effectiveHand[plan.lookup.ID]!=plan.Lookup||effectiveHand[plan.pointer.ID]!=plan.Pointer||
+                !pair(get.guard.checked.ParentDeclaration,plan.lookup.ID){
+                return fail("exact generated prior nil-only lower promotion and two selected raw hand roles")
+            }
+            extra:=plan.pointer.ID
+            if extra==""||removedIDs[extra]||addedIDs[extra]||library.byID[extra].Declaration!=""||effectiveHand[extra].Declaration!=extra{
+                return fail("distinct additional selected raw pointer hand role")
+            }
+            addedIDs[extra]=true
         }
-    }
+    }else if appendActive!=nil{return fail("missing coexisting actual Get parent for generated GetAppend")}
     for id,base:=range library.byID{
         if removedIDs[id]{continue}
         if current,ok:=effectiveHand[id];!ok||current!=base{return fail("unchanged other actual hand role descriptors")}

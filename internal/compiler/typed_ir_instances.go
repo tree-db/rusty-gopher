@@ -31,6 +31,7 @@ type typedIRInstance struct {
 	// contain generic calls, method values and escaping closures.
 	InitOwner bool
 	constantEarlyReturn *typedIRCheckedConstantEarlyReturnSource // exact ordinary generated unreachable-tail source proof
+	projectedGetAppendStatsReturn *typedIRArchivedProjectedGetAppendStatsReturn // exact selected archived GetAppend statistics source proof
 	sub *typedIRSubstitution
 }
 type typedIRDeclaration struct {
@@ -436,6 +437,12 @@ func(q *typedIRInstanceGraph) expand()error {
 				if err:=q.scan(x,init.Rhs,0);err!=nil {return err}
 			}
 		} else if x.Decl!=nil && x.Decl.Body!=nil {
+            appendStats,err:=q.selectProjectedGetAppendStatsReturn(x)
+            if err!=nil{return err}
+            if appendStats!=nil{
+                if err:=q.scan(x,appendStats.checked.guard,0);err!=nil{return err}
+                if err:=q.recordProjectedGetAppendStatsReturn(x,appendStats);err!=nil{return err}
+            }else{
             proof,err:=q.selectConstantEarlyReturn(x)
             if err!=nil{return err}
             if proof!=nil{
@@ -445,6 +452,7 @@ func(q *typedIRInstanceGraph) expand()error {
                 if err:=q.scan(x,proof.guard,0);err!=nil{return err}
                 if err:=q.recordConstantEarlyReturn(x,proof);err!=nil{return err}
             }else if err:=q.scan(x,x.Decl.Body,0);err!=nil{return err}
+            }
 		}
 		q.expanded++
 	}

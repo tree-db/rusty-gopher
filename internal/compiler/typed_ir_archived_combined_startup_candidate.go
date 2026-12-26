@@ -30,6 +30,7 @@ type typedIROwnedArchivedCombinedStartupCandidate struct {
  projectedResultIR *typedIRArchivedProjectedResultFieldIR
  getGuardIR *typedIRArchivedGuardedOwnerProjectionIR
  getChildIR *typedIRArchivedNilAppendGetIR
+ getAppendIR *typedIRArchivedGetAppendProjectedIR
 }
 
 func typedIROwnedArchivedCombinedSourceScope(source *IRProgram,q *typedIRInstanceGraph)bool{
@@ -53,13 +54,20 @@ func typedIROwnedArchivedCombinedSourceScope(source *IRProgram,q *typedIRInstanc
   if projected.Get!=nil{
    get:=projected.Get
    if get.has!=projected||get.source!=source||get.SourceAuthority||get.input==nil||get.input.has!=projected.input||get.promote==nil||get.target==nil||get.lower==nil{return false}
-   extra,ok:=cut.rows[get.lower.origin];if !ok||extra.ID!=get.Lower.Declaration||extra.origin!=get.lower.origin||cut.rows[get.promote.origin].origin!=nil{return false}
+   if cut.rows[get.promote.origin].origin!=nil{return false}
+   if get.GetAppend==nil{extra,ok:=cut.rows[get.lower.origin];if !ok||extra.ID!=get.Lower.Declaration||extra.origin!=get.lower.origin{return false}}else{
+    appendPlan:=get.GetAppend;if appendPlan.get!=get||appendPlan.source!=source||appendPlan.SourceAuthority||appendPlan.generated!=get.lower||appendPlan.lookup==nil||appendPlan.pointer==nil||appendPlan.stats==nil||appendPlan.statsGuard==nil||appendPlan.PriorLower!=get.Lower||cut.rows[get.lower.origin].origin!=nil{return false}
+    lookup,ok:=cut.rows[appendPlan.lookup.origin];pointer,ok2:=cut.rows[appendPlan.pointer.origin];if !ok||!ok2||lookup.ID!=appendPlan.Lookup.Declaration||lookup.origin!=appendPlan.lookup.origin||pointer.ID!=appendPlan.Pointer.Declaration||pointer.origin!=appendPlan.pointer.origin||cut.rows[appendPlan.stats.origin].origin!=nil{return false}
+    declarations=append(declarations,appendPlan.lookup,appendPlan.pointer,appendPlan.stats)
+   }
    declarations=append(declarations,get.promote,get.target,get.lower)
   }
   for _,d:=range declarations{
    ids:=q.byOrigin[d.origin];if len(ids)!=1{return false}
    inst:=q.Instance(ids[0]);if inst==nil||inst.External||inst.Decl!=d.decl||inst.Origin!=d.origin{return false}
-   if d==projected.lower||projected.Get!=nil&&d==projected.Get.lower{if cut.seen[inst.ID]!=d.ID{return false}}else if cut.seen[inst.ID]!=""{return false}
+   selectedLower:=d==projected.lower
+   if projected.Get!=nil{get:=projected.Get;if get.GetAppend==nil{selectedLower=selectedLower||d==get.lower}else{selectedLower=selectedLower||d==get.GetAppend.lookup||d==get.GetAppend.pointer}}
+   if selectedLower{if cut.seen[inst.ID]!=d.ID{return false}}else if cut.seen[inst.ID]!=""{return false}
   }
  }
  // The graph builder has already rejoined every retained source root
@@ -113,7 +121,7 @@ func typedIROwnedArchivedBuildCombinedStartupCandidate(p *IRProgram,m typedIROwn
  if projection!=nil{
   if e:=typedIRArchivedApplyProjectedMethodsGraphCut(p,cut,out,projection);e!=nil{return nil,e}
   out.RootScope="combined_actual_projected_methods_original_startup_no_execution_authority"
-  if projection.Get!=nil{if e:=typedIRArchivedApplyProjectedGetGraphCut(p,cut,out,projection);e!=nil{return nil,e};out.RootScope="combined_actual_projected_methods_with_bytes_original_startup_no_execution_authority"}
+  if projection.Get!=nil{if e:=typedIRArchivedApplyProjectedGetGraphCut(p,cut,out,projection);e!=nil{return nil,e};out.RootScope="combined_actual_projected_methods_with_bytes_original_startup_no_execution_authority";if projection.Get.GetAppend!=nil{if e:=typedIRArchivedApplyProjectedGetAppendGraphCut(p,cut,out,projection);e!=nil{return nil,e};out.RootScope="combined_actual_projected_methods_with_generated_get_append_original_startup_no_execution_authority"}}
  }
  if len(cut.rows)==0||len(distinct)==len(cut.rows){return fail("actual explicit hand cut and original generated operations")}
  sort.Strings(out.ProposedHandCut);sort.Strings(out.GeneratedSelected)

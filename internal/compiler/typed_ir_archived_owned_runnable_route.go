@@ -15,6 +15,7 @@ func prepareTypedIROwnedArchiveRunnableInput(src,name string)(*typedIROwnedArchi
  path,raw,err:=typedIRManualInputBytes(&IRProgram{Compiler:&Compiler{root:src}},name);if err!=nil{return nil,nil}
  var envelope struct{Schema string `json:"schema"`}
  if err:=json.Unmarshal(raw,&envelope);err!=nil{return nil,nil}
+ if envelope.Schema==typedIRArchivedProjectedGetAppendSchema{capture,e:=typedIRArchivedProjectedGetAppendCapture(filepath.Dir(path),path,raw);if e!=nil{return nil,e};observer:=capture.get.has.observer;observer.projectedRequest=capture.get.has;observer.projectedGetRequest=capture.get;observer.projectedGetAppendRequest=capture;return observer,nil}
  if envelope.Schema==typedIRArchivedProjectedGetSchema{capture,e:=typedIRArchivedProjectedGetCapture(filepath.Dir(path),path,raw);if e!=nil{return nil,e};observer:=capture.has.observer;observer.projectedRequest=capture.has;observer.projectedGetRequest=capture;return observer,nil}
  if envelope.Schema==typedIRArchivedProjectedMethodsSchema{capture,e:=typedIRArchivedProjectedMethodsCapture(filepath.Dir(path),path,raw);if e!=nil{return nil,e};capture.observer.projectedRequest=capture;return capture.observer,nil}
  if envelope.Schema==typedIROwnedArchiveObserverOnlyRegenerationSchema{return typedIROwnedArchivedObserverOnlyRegenerationCapture(filepath.Dir(path),path,raw)}
@@ -39,6 +40,7 @@ func runTypedIROwnedArchiveRunnable(src,selector,out string,input *typedIROwnedA
  if input==nil||!input.observerOnly()||input.combined==nil{fail("typed-ir-owned-observer-only","missing explicit qualified observer-only runnable request")}
  var experiment *typedIROwnedArchivedObserverOnlyPlan
  refuse:=func(stage string,err error,observation *typedIROwnedV11CutRefusal){
+  if input.projectedGetAppendRequest!=nil{r:=typedIROwnedArchiveRunnableRefusal{Schema:"go2rust-archived-owned-projected-methods-get-append-experiment-refusal/v1",Stage:stage,Failure:err.Error(),Emission:"refused_no_projected_get_append_output",Observation:observation,ObserverOnlyExperiment:experiment};raw,e:=json.Marshal(r);if e!=nil{fail("typed-ir-owned-projected-get-append",err.Error())};fail("typed-ir-owned-projected-get-append",string(raw))}
   if input.projectedGetRequest!=nil{r:=typedIROwnedArchiveRunnableRefusal{Schema:"go2rust-archived-owned-projected-methods-get-experiment-refusal/v1",Stage:stage,Failure:err.Error(),Emission:"refused_no_projected_get_output",Observation:observation,ObserverOnlyExperiment:experiment};raw,e:=json.Marshal(r);if e!=nil{fail("typed-ir-owned-projected-get",err.Error())};fail("typed-ir-owned-projected-get",string(raw))}
   if input.projectedRequest!=nil{r:=typedIROwnedArchiveRunnableRefusal{Schema:"go2rust-archived-owned-projected-methods-experiment-refusal/v1",Stage:stage,Failure:err.Error(),Emission:"refused_no_projected_methods_output",Observation:observation,ObserverOnlyExperiment:experiment};raw,e:=json.Marshal(r);if e!=nil{fail("typed-ir-owned-projected-methods",err.Error())};fail("typed-ir-owned-projected-methods",string(raw))}
   typedIROwnedArchiveObserverOnlyFail(stage,err,observation,experiment)
@@ -65,6 +67,7 @@ func runTypedIROwnedArchiveRunnable(src,selector,out string,input *typedIROwnedA
  var projections []*typedIRArchivedProjectedMethodsPlan
  if input.projectedRequest!=nil{if input.regenRequest!=nil{refuse("projected_methods_input",fmt.Errorf("projected methods cannot be caller-only regeneration"),nil)};plan,e:=typedIRArchivedProjectedMethodsSourceFor(p,input.projectedRequest);if e!=nil{refuse("projected_methods_source",e,nil)}
   if input.projectedGetRequest!=nil{get,e:=typedIRArchivedProjectedGetSourceFor(p,plan,input.projectedGetRequest);if e!=nil{refuse("projected_get_source",e,nil)};plan.Get=get}
+  if input.projectedGetAppendRequest!=nil{if plan.Get==nil{refuse("projected_get_append_source",fmt.Errorf("missing exact checked parent Get projection"),nil)};appendPlan,e:=typedIRArchivedProjectedGetAppendSourceFor(p,plan.Get,input.projectedGetAppendRequest);if e!=nil{refuse("projected_get_append_source",e,nil)};plan.Get.GetAppend=appendPlan}
   projections=append(projections,plan)
  }
  refused:=owned.observeArchiveSourceCut(p,true,projections...)
@@ -90,6 +93,7 @@ func runTypedIROwnedArchiveRunnable(src,selector,out string,input *typedIROwnedA
  primary,ledger:="go2rust-archived-owned-observer-only-experiment.json","go2rust-archived-owned-observer-only-ownership.json"
  if input.projectedRequest!=nil{primary,ledger="go2rust-archived-owned-projected-methods-experiment.json","go2rust-archived-owned-projected-methods-ownership.json"}
  if input.projectedGetRequest!=nil{primary,ledger="go2rust-archived-owned-projected-methods-get-experiment.json","go2rust-archived-owned-projected-methods-get-ownership.json"}
+ if input.projectedGetAppendRequest!=nil{primary,ledger="go2rust-archived-owned-projected-methods-get-append-experiment.json","go2rust-archived-owned-projected-methods-get-append-ownership.json"}
  if len(files)==0||len(files["src/main.rs"])==0||len(files["src/lib.rs"])!=0||len(files[primary])==0||len(files[ledger])==0||len(p.Compiler.files)!=0{
   refuse("final_output",fmt.Errorf("different actual bounded original runnable output/ownership receipt"),observed)
  }
@@ -117,6 +121,6 @@ func runTypedIROwnedArchiveRunnable(src,selector,out string,input *typedIROwnedA
  if regeneration!=nil{
   if err:=input.regenRequest.recheck();err!=nil{fail("typed-ir-owned-observer-regeneration-postpublication",fmt.Sprintf("fresh output was published, but previous immutable input post-publication recheck failed: %v",err))}
  }
- if input.projectedGetRequest!=nil{fmt.Printf("typed-ir: generated projected-methods Get experiment (%d original generated bodies, %d retained hand wrappers plus explicit field-only and nil-only lower boundaries; unentered original startup NOT EXECUTED; fixture parity not yet observed)\n",len(binding.carriers.Generated),len(binding.carriers.Hand))}else if input.projectedRequest!=nil{fmt.Printf("typed-ir: generated projected-methods experiment (%d original generated bodies, %d retained hand wrappers plus one field-only projected lower; unentered original startup NOT EXECUTED; fixture parity not yet observed)\n",len(binding.carriers.Generated),len(binding.carriers.Hand))}else{fmt.Printf("typed-ir: generated observer-only experiment (%d original generated bodies, %d explicit hand wrappers; unentered original startup NOT EXECUTED; fixture parity not yet observed)\n",len(binding.carriers.Generated),len(binding.carriers.Hand))}
+ if input.projectedGetAppendRequest!=nil{fmt.Printf("typed-ir: generated projected-methods GetAppend experiment (%d original generated bodies, %d retained hand wrappers plus explicit field-only lookup and selected-pointer lower boundaries; unentered original startup NOT EXECUTED; fixture parity not yet observed)\n",len(binding.carriers.Generated),len(binding.carriers.Hand))}else if input.projectedGetRequest!=nil{fmt.Printf("typed-ir: generated projected-methods Get experiment (%d original generated bodies, %d retained hand wrappers plus explicit field-only and nil-only lower boundaries; unentered original startup NOT EXECUTED; fixture parity not yet observed)\n",len(binding.carriers.Generated),len(binding.carriers.Hand))}else if input.projectedRequest!=nil{fmt.Printf("typed-ir: generated projected-methods experiment (%d original generated bodies, %d retained hand wrappers plus one field-only projected lower; unentered original startup NOT EXECUTED; fixture parity not yet observed)\n",len(binding.carriers.Generated),len(binding.carriers.Hand))}else{fmt.Printf("typed-ir: generated observer-only experiment (%d original generated bodies, %d explicit hand wrappers; unentered original startup NOT EXECUTED; fixture parity not yet observed)\n",len(binding.carriers.Generated),len(binding.carriers.Hand))}
  return 0
 }

@@ -144,6 +144,13 @@ func lowerIRFunction(p *IRProgram,b *typedIRInstanceBindings,f *IRFunction)error
     l:=&irASTLower{p:source,program:p,binding:b,fn:f,sig:sig,cur:f.Entry,local:make(map[IRSymbolID]bool),
         valueTypes:make(map[IRValueID]types.Type),placeTypes:make(map[IRPlaceID]types.Type),
         labels:make(map[*types.Label]IRBlockID)}
+    appendStats,_,e:=typedIRArchivedProjectedGetAppendStatsReturnForLowering(p,b,f)
+    if e!=nil{return e}
+    if appendStats!=nil{
+        l.ret(appendStats.returned)
+        if _,e:=typedIRArchivedProjectedGetAppendStatsIRFor(p,b,f);e!=nil{return e}
+        return nil
+    }
     proof,_,e:=typedIRCheckedConstantEarlyReturnForLowering(p,b,f)
     if e!=nil{return e}
     if proof!=nil{

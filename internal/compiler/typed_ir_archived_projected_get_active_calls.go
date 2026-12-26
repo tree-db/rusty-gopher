@@ -18,6 +18,7 @@ type typedIRArchivedProjectedGetActiveCalls struct{
     bindings *typedIRInstanceBindings
     guard *typedIRArchivedGuardedOwnerProjectionIR
     child *typedIRArchivedNilAppendGetIR
+    generatedLower *typedIRArchivedProjectedGetAppendPlan
     loadSource *ast.CallExpr
     loadOrigin *types.Func
     loadOwner string
@@ -25,13 +26,22 @@ type typedIRArchivedProjectedGetActiveCalls struct{
 
 func typedIRArchivedProjectedGetActiveCallsFor(source,p *IRProgram,b *typedIRInstanceBindings,
     guard *typedIRArchivedGuardedOwnerProjectionIR,child *typedIRArchivedNilAppendGetIR)(*typedIRArchivedProjectedGetActiveCalls,error){
+    return typedIRArchivedProjectedGetActiveCallsCore(source,p,b,guard,child,nil)
+}
+func typedIRArchivedProjectedGetActiveCallsForGenerated(source,p *IRProgram,b *typedIRInstanceBindings,
+    guard *typedIRArchivedGuardedOwnerProjectionIR,child *typedIRArchivedNilAppendGetIR,generated *typedIRArchivedProjectedGetAppendPlan)(*typedIRArchivedProjectedGetActiveCalls,error){
+    if generated==nil{return nil,fmt.Errorf("missing exact selected generated GetAppend lower plan")}
+    return typedIRArchivedProjectedGetActiveCallsCore(source,p,b,guard,child,generated)
+}
+func typedIRArchivedProjectedGetActiveCallsCore(source,p *IRProgram,b *typedIRInstanceBindings,
+    guard *typedIRArchivedGuardedOwnerProjectionIR,child *typedIRArchivedNilAppendGetIR,generated *typedIRArchivedProjectedGetAppendPlan)(*typedIRArchivedProjectedGetActiveCalls,error){
     fail:=func(detail string)(*typedIRArchivedProjectedGetActiveCalls,error){return nil,fmt.Errorf("unproved exact actual archived projected byte method calls: %s",detail)}
     if source==nil||p==nil||b==nil||b.Program!=p||b.Graph==nil||!typedIROwnedArchivedCombinedIRScope(p,b,source)||
         guard==nil||guard.Status!="actual_guarded_owner_bytes_projection_ir_only_no_renderer_authority"||guard.RendererAuthority||
         guard.Bytes==nil||guard.Bytes.Status!="actual_checked_bytes_error_tail_ir_only_no_renderer_authority"||
         guard.source!=source||guard.program!=p||guard.bindings!=b||guard.checked==nil||guard.checked.SourceGuard==nil||guard.checked.shape==nil||guard.checked.bytesShape==nil||
         guard.Load==nil||guard.Delegate==nil||guard.frame==nil||guard.nonnil==nil||
-        child==nil||child.Status!="checked_actual_archived_nil_append_owned_byte_result_ir_only_no_provider_authority"||
+        child==nil||
         child.SourceAuthority||child.source!=source||child.program!=p||child.bindings!=b||child.frame==nil||child.checked==nil{
         return fail("same actual archived projected byte owner/child source and complete actual IR")
     }
@@ -42,10 +52,18 @@ func typedIRArchivedProjectedGetActiveCallsFor(source,p *IRProgram,b *typedIRIns
         return fail("one actual generated owner/child with distinct selected nil-append lower and stock guard")
     }
     lowerID:=q.archiveCutObservation.seen[child.Lower]
-    if lowerID==""||q.archiveCutObservation.seen[guard.frame.Instance]!=""||q.archiveCutObservation.seen[child.Caller]!=""{return fail("actual selected nil-only lower source only")}
+    if q.archiveCutObservation.seen[guard.frame.Instance]!=""||q.archiveCutObservation.seen[child.Caller]!=""{return fail("actual generated owner and child")}
+    if generated==nil{
+        if lowerID==""||child.generatedLower!=nil||child.Status!="checked_actual_archived_nil_append_owned_byte_result_ir_only_no_provider_authority"{return fail("actual selected nil-only lower hand source only")}
+    }else if lowerID!=""||child.generatedLower!=generated||child.Status!="checked_actual_archived_generated_nil_append_owned_byte_result_ir_only_no_provider_authority"{
+        return fail("actual exact positive generated nil-only lower source")
+    }
     againGuard,e:=typedIRArchivedGuardedOwnerProjectionIRCore(source,p,b,guard.checked,guard.nonnil,false,true)
     if e!=nil{return nil,e}
-    againChild,e:=typedIRArchivedNilAppendGetIRFor(source,p,b,child.checked,lowerID,false)
+    var againChild *typedIRArchivedNilAppendGetIR
+    if generated==nil{againChild,e=typedIRArchivedNilAppendGetIRFor(source,p,b,child.checked,lowerID,false)}else{
+        againChild,e=typedIRArchivedNilAppendGetGeneratedIRFor(source,p,b,child.checked,generated)
+    }
     if e!=nil{return nil,e}
     if !reflect.DeepEqual(againGuard,guard)||!reflect.DeepEqual(againChild,child){return fail("revalidated exact same actual original byte owner/child source and IR")}
     g:=guard.checked.SourceGuard
@@ -68,7 +86,7 @@ func typedIRArchivedProjectedGetActiveCallsFor(source,p *IRProgram,b *typedIRIns
         !reflect.DeepEqual(lower.call.Results,[]IRValueID{child.LowerBytes,child.LowerError}){return fail("actual selected lower same receiver/key and proved literal nil dst tuple")}
     if load.Source==delegate.Source||load.Source==lower.Source||delegate.Source==lower.Source{return fail("distinct actual physical source call sites")}
     return &typedIRArchivedProjectedGetActiveCalls{Status:"checked_actual_archived_projected_byte_guard_delegate_nil_lower_calls_only_no_provider_authority",
-        Load:load,Delegate:delegate,Lower:lower,source:source,program:p,bindings:b,guard:guard,child:child,
+        Load:load,Delegate:delegate,Lower:lower,source:source,program:p,bindings:b,guard:guard,child:child,generatedLower:generated,
         loadSource:loadSource,loadOrigin:g.Load.origin,loadOwner:g.ContractID},nil
 }
 

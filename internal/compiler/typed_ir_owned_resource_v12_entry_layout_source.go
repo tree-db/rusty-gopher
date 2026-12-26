@@ -38,6 +38,7 @@ func typedIROwnedV11EntryLayoutSourceFence(p *IRProgram,m typedIROwnedV11Manifes
  var projected *typedIRArchivedProjectedMethodsPlan
  var closedSelector,delegateSelector,lowerSelector *ast.SelectorExpr
  var getClosedSelector,getDelegateSelector,getLowerSelector *ast.SelectorExpr
+ var appendLookupSelector,appendPointerSelector *ast.SelectorExpr
  if combined{projected=q.archiveCutObservation.combinedStartup.projected}
  if projected!=nil{
   if projected.source!=p||projected.owner!=owner||projected.child==nil||projected.SourceGuard==nil||projected.ProjectedField==nil||
@@ -55,6 +56,19 @@ func typedIROwnedV11EntryLayoutSourceFence(p *IRProgram,m typedIROwnedV11Manifes
    getDelegateSelector,ok=ast.Unparen(get.SourceGuard.shape.call.Fun).(*ast.SelectorExpr);if !ok{return fail("actual checked bytes delegation selector")}
    getLowerSelector,ok=ast.Unparen(get.ChildSource.appendCall.Fun).(*ast.SelectorExpr);if !ok{return fail("actual checked nil-append lower selector")}
    selected[get.target.origin]=true;selected[get.lower.origin]=true
+   if get.GetAppend!=nil{
+    plan:=get.GetAppend
+    if plan.generated!=get.lower||plan.lookup==nil||plan.pointer==nil||plan.generated.decl==nil||plan.generated.decl.Body==nil||len(plan.generated.decl.Body.List)!=8{return fail("actual exact generated GetAppend source shape")}
+    body:=plan.generated.decl.Body.List
+    assign,ok:=body[0].(*ast.AssignStmt);if !ok||len(assign.Rhs)!=1{return fail("actual exact lookup tuple source")}
+    lookup,ok:=ast.Unparen(assign.Rhs[0]).(*ast.CallExpr);if !ok{return fail("actual exact lookup call source")}
+    appendLookupSelector,ok=ast.Unparen(lookup.Fun).(*ast.SelectorExpr);if !ok{return fail("actual exact lookup receiver selector")}
+    guard,ok:=body[4].(*ast.IfStmt);if !ok||guard.Body==nil||len(guard.Body.List)!=1{return fail("actual exact pointer branch source")}
+    ret,ok:=guard.Body.List[0].(*ast.ReturnStmt);if !ok||len(ret.Results)!=1{return fail("actual exact pointer tuple return")}
+    pointer,ok:=ast.Unparen(ret.Results[0]).(*ast.CallExpr);if !ok{return fail("actual exact pointer call source")}
+    appendPointerSelector,ok=ast.Unparen(pointer.Fun).(*ast.SelectorExpr);if !ok{return fail("actual exact pointer receiver selector")}
+    selected[plan.lookup.origin]=true;selected[plan.pointer.origin]=true
+   }
   }
  }
  projectedHandle:=func(t types.Type)bool{return projected!=nil&&t!=nil&&types.Identical(t,types.NewPointer(projected.child))}
@@ -142,7 +156,8 @@ func typedIROwnedV11EntryLayoutSourceFence(p *IRProgram,m typedIROwnedV11Manifes
      if projectedHandle(sel.Recv()){
       hasMethod:=x.Origin==projected.promote.origin&&a==delegateSelector||x.Origin==projected.target.origin&&a==lowerSelector
       getMethod:=projected.Get!=nil&&(x.Origin==projected.Get.promote.origin&&a==getDelegateSelector||x.Origin==projected.Get.target.origin&&a==getLowerSelector)
-      if !hasMethod&&!getMethod{violation=n;return false}
+      appendMethod:=projected.Get!=nil&&projected.Get.GetAppend!=nil&&x.Origin==projected.Get.GetAppend.generated.origin&&(a==appendLookupSelector||a==appendPointerSelector)
+      if !hasMethod&&!getMethod&&!appendMethod{violation=n;return false}
      }
      direct:=isValue(sel.Recv())||isHandle(sel.Recv())
      fn,ok:=sel.Obj().(*types.Func);originReceiver:=false
@@ -154,7 +169,8 @@ func typedIROwnedV11EntryLayoutSourceFence(p *IRProgram,m typedIROwnedV11Manifes
     if id,ok:=ast.Unparen(a.Fun).(*ast.Ident);ok&&info.Uses[id]==types.Universe.Lookup("new")&&isHandle(info.TypeOf(a)){violation=n;return false}
    case *ast.Ident:
     if v,ok:=info.Defs[a].(*types.Var);ok&&containsLayout(v.Type()){
-     if projected==nil||x.Origin!=projected.target.origin&&(projected.Get==nil||x.Origin!=projected.Get.target.origin)||x.Signature==nil||v!=x.Signature.Recv()||!projectedHandle(v.Type()){violation=n;return false}
+     allowedReceiver:=projected!=nil&&(x.Origin==projected.target.origin||projected.Get!=nil&&(x.Origin==projected.Get.target.origin||projected.Get.GetAppend!=nil&&x.Origin==projected.Get.GetAppend.generated.origin))
+     if !allowedReceiver||x.Signature==nil||v!=x.Signature.Recv()||!projectedHandle(v.Type()){violation=n;return false}
     }
     if obj:=info.Uses[a];obj!=nil&&obj.Pkg()!=nil&&obj.Pkg().Path()=="unsafe"{violation=n;return false}
    }
@@ -166,7 +182,8 @@ func typedIROwnedV11EntryLayoutSourceFence(p *IRProgram,m typedIROwnedV11Manifes
     if !projectedHandle(tv.Type){violation=n;return false}
     hasValue:=x.Origin==projected.promote.origin&&e==projected.SourceGuard.shape.fieldExpr||x.Origin==projected.target.origin&&e==lowerSelector.X
     getValue:=projected.Get!=nil&&(x.Origin==projected.Get.promote.origin&&e==projected.Get.SourceGuard.shape.fieldExpr||x.Origin==projected.Get.target.origin&&e==getLowerSelector.X)
-    if !hasValue&&!getValue{violation=n;return false}
+    appendValue:=projected.Get!=nil&&projected.Get.GetAppend!=nil&&x.Origin==projected.Get.GetAppend.generated.origin&&(e==appendLookupSelector.X||e==appendPointerSelector.X)
+    if !hasValue&&!getValue&&!appendValue{violation=n;return false}
    }}
    return true
   })

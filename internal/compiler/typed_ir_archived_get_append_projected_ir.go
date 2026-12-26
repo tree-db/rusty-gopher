@@ -22,6 +22,7 @@ type typedIRArchivedGetAppendProjectedIR struct{
     Guards [5]IRBlockID
     Returns [6]IRBlockID
     StatsCalls [3]typedIRArchivedNilAppendGetIRPoint
+    StatsReturn *typedIRCheckedConstantEarlyReturnIRReceipt `json:"actual_archived_stats_return,omitempty"`
     FinalAppend typedIRArchivedNilAppendGetIRPoint
     FinalValue IRValueID
     TombstoneFlag,PointerFlag int
@@ -89,6 +90,11 @@ func typedIRArchivedGetAppendStatsTarget(source,p *IRProgram,b *typedIRInstanceB
         q.archiveCutObservation!=nil&&q.archiveCutObservation.seen[id]!=""||
         !typedIRArchivedNilAppendCheckStatsDisabled(inst.Package,inst.Decl,guard)||len(f.Blocks)!=2||f.Entry!=f.Blocks[1].ID||
         len(f.Values)!=1||len(f.Places)!=1||len(f.Blocks[1].Instrs)!=0{return 0,false}
+    if q.archiveCutObservation!=nil{
+        receipt,e:=typedIRArchivedProjectedGetAppendStatsIRFor(p,b,f)
+        if e!=nil||receipt==nil||receipt.Status!="checked_actual_archived_projected_get_append_stats_source_graph_ir_unreachable_tail"||
+            !receipt.TailUnreachable||receipt.TailOperationsEmitted{return 0,false}
+    }
     original:=inst.Decl.Body.List[0].(*ast.IfStmt).Body.List[0].(*ast.ReturnStmt)
     term:=f.Blocks[1].Term
     if term.Kind!=IRReturn||term.Span!=source.SpanNode(original)||term.UseResultSlots||len(term.Inputs)!=0||len(term.Targets)!=0||
@@ -179,6 +185,12 @@ func typedIRArchivedGetAppendProjectedIRFor(source,p *IRProgram,b *typedIRInstan
         LookupTuple:tuple,PointerTail:tail,ForwardedRecord:forwarded,ValueSlot:tuple.Slots[0],PointerSlot:tuple.Slots[1],FlagsSlot:tuple.Slots[2],
         DirectSlot:tuple.Slots[4],ErrorSlot:tuple.Slots[5],DestinationSlot:f.Params[1],TombstoneFlag:flagSpec.TombstoneFlag,PointerFlag:flagSpec.PointerFlag,
         source:source,p:p,bindings:b,frame:f,lookup:lookup,pointer:pointer,stats:stats,missing:missing,statsGuard:statsGuard,neutral:neutral}
+    if !neutral{
+        receipt,e:=typedIRArchivedProjectedGetAppendStatsIRFor(p,b,p.Function(b.functions[statsID]))
+        if e!=nil||receipt==nil||receipt.Status!="checked_actual_archived_projected_get_append_stats_source_graph_ir_unreachable_tail"||
+            !receipt.TailUnreachable||receipt.TailOperationsEmitted{return fail("actual archived stats unreachable original source receipt")}
+        out.StatsReturn=receipt
+    }
     for i:=1;i<len(p.Symbols);i++{s:=p.Symbols[i];if s.Object==missing{
         if out.MissingSlot!=0||!s.Global||s.External{return fail("actual unique original missing source global")}
         out.MissingSlot=IRSymbolID(i)
