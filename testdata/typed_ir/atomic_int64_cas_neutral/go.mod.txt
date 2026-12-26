@@ -1,0 +1,3 @@
+module example.test/atomicint64cas
+
+go 1.26.0
