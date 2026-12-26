@@ -1,0 +1,72 @@
+{
+  "schema": "rusty-gopher-ordinary-measured-feature-retry/v1",
+  "go": "go1.26.3",
+  "target": "linux/amd64",
+  "upstream": "golang/go",
+  "commit": "2dc996f71b0ebafb77e64433e58333e049488a3c",
+  "license_sha256": "911f8f5782931320f5b8d1160a76365b83aea6447ee6c04fa6d5591467db9dad",
+  "prior_native": {
+    "pr": 1068,
+    "run": 51845393692,
+    "artifact": 17871204188,
+    "artifact_sha256": "d07cc3131c3acc46785c951c856dd499b8bbd8c994a7a0c1480e26306189f36a",
+    "receipt_path": "testdata/typed_ir/shared-empty-interface-select/retained-1068.json",
+    "receipt_sha256": "08b7cf5abe2cbe1f4cfc01e8574519e99ab40600183140316c7584ccd98916c4"
+  },
+  "prior_candidate": {
+    "path": "testdata/typed_ir/shared-empty-interface-select/retained-1068.json",
+    "sha256": "08b7cf5abe2cbe1f4cfc01e8574519e99ab40600183140316c7584ccd98916c4",
+    "diagnostic": {
+      "code": "typed-ir-unsupported",
+      "column": 4,
+      "detail": "invalid typed IR: concurrent select requires Send-compatible checked channel elements",
+      "line": 181,
+      "path": "convT2X.go"
+    }
+  },
+  "purpose": "Qualify contextual nil as a checked, non-concrete interface send on a channel with entry-only map aliases. Distinguish a real checked nil expression from an opaque loaded header or typed nil pointer. No previously run neutral program or original selected.",
+  "cases": [
+    {
+      "id": "bare-nil-direct",
+      "neutral_source": "package main\nvar book=map[int]int{1:4}\nfunc emit(out chan any){out<-nil}\nfunc main(){ch:=make(chan any);go emit(ch);book[1]=6;x:=<-ch;println(x==nil,book[1])}\n",
+      "required_markers": [
+        "crate::go_shared_empty_interface::SharedInterface::nil()",
+        "crate::go_memory::Place<crate::go_map::Map<",
+        "std::thread::spawn(move ||"
+      ]
+    },
+    {
+      "id": "nil-only-select",
+      "neutral_source": "package main\nvar counts=map[int]int{2:8}\nfunc choose(c chan any){var off chan any;select{case c<-nil:case off<-nil:}}\nfunc main(){ch:=make(chan any);go choose(ch);x:=<-ch;println(x==nil,counts[2])}\n",
+      "required_markers": [
+        "crate::go_shared_empty_interface::SharedInterface::nil()",
+        "crate::go_memory::Place<crate::go_map::Map<",
+        "std::thread::spawn(move ||"
+      ]
+    },
+    {
+      "id": "scalar-and-converted-nil",
+      "neutral_source": "package main\nvar book=map[int]int{1:3}\nfunc both(out chan any){out<-int16(23);out<-any(nil)}\nfunc main(){c:=make(chan any);go both(c);n:=(<-c).(int16);isnil:=(<-c)==nil;println(n,isnil,book[1])}\n",
+      "required_markers": [
+        "crate::go_shared_empty_interface::SharedInterface::nil()",
+        "crate::go_memory::Place<crate::go_map::Map<",
+        "std::thread::spawn(move ||"
+      ]
+    },
+    {
+      "id": "opaque-loaded-nil",
+      "neutral_source": "package main\nvar m=map[int]int{2:8}\nfunc emit(c chan any){var box any;c<-box}\nfunc main(){c:=make(chan any);go emit(c);println((<-c)==nil,m[2])}\n",
+      "expected_refusal_detail": "global or external variable storage"
+    },
+    {
+      "id": "boxed-nil-pointer",
+      "neutral_source": "package main\nvar m=map[int]int{2:8}\nfunc emit(c chan any){var p *int;c<-p}\nfunc main(){c:=make(chan any);go emit(c);v:=<-c;println(v==nil,m[2])}\n",
+      "expected_refusal_detail": "global or external variable storage"
+    },
+    {
+      "id": "shadowed-nil-variable",
+      "neutral_source": "package main\nvar m=map[int]int{2:8}\nfunc emit(c chan any){var nil any;c<-nil}\nfunc main(){c:=make(chan any);go emit(c);println((<-c)==nil,m[2])}\n",
+      "expected_refusal_detail": "global or external variable storage"
+    }
+  ]
+}
