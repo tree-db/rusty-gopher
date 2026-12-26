@@ -1,0 +1,51 @@
+package main
+
+import "bytes"
+
+type ByteWindow []byte
+
+func observe(a,b []byte) {
+    println(len(a),len(b),bytes.Equal(a,b),bytes.Compare(a,b))
+}
+
+func sample(a []byte, n int) []byte {
+    println("sample",n)
+    return a
+}
+
+func mutate(a []byte) []byte {
+    a[0]=255
+    println("mutate",a[0])
+    return []byte{255,2,3}
+}
+
+func main() {
+    var nilBytes []byte
+    empty:=[]byte{}
+    observe(nilBytes,empty)
+    observe(empty,nilBytes)
+    observe(nilBytes,[]byte{0})
+    observe([]byte{255},nilBytes)
+    observe([]byte{255,0},[]byte{0,255})
+    observe([]byte{0,255},[]byte{255,0})
+    raw:=[]byte{9,1,2,3,1,2,3,8}
+    observe(raw[1:4:4],raw[4:7])
+    observe(raw[1:5],raw[2:6])
+    println("late-equal",bytes.Equal(sample(raw[1:4],1),mutate(raw[1:4])))
+    raw[1]=1
+    println("late-compare",bytes.Compare(sample(raw[1:4],2),mutate(raw[1:4])))
+    named:=ByteWindow{255,2,3}
+    println("named",bytes.Equal(named,raw[1:4]))
+    for _,n:=range []int{7,8,9,15,16,17,23,24,25,31,32,33,63,64,65} {
+        a,b:=make([]byte,n),make([]byte,n)
+        for i:=range a {
+            a[i]=byte((i*19+n*7)&255)
+            b[i]=a[i]
+        }
+        observe(a,b)
+        b[n-1]=a[n-1]^255
+        observe(a,b)
+        observe(b,a)
+        observe(a[:n-1],a)
+    }
+}

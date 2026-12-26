@@ -1,0 +1,3 @@
+module example.test/bytesalias
+
+go 1.26.0
