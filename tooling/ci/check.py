@@ -165,6 +165,17 @@ def parity(cli):
         initialized_library_public_guide_smoke(cli, env, native, tools/"cargo", guide_alias)
         native_join_tls_smoke(cli, env, native, tools/"rustc", w)
         generated_carrier_compile_only(cli, env, native, tools/"cargo", w)
+        from runpy import run_path
+        ordinary_parity = run_path(str(ROOT / "tooling/ci/ordinary_command_parity.py"))["run_ordinary_command_parity"]
+        ordinary_parity(ROOT, cli, env, native, tools/"cargo", w, check,
+                        fixture="parent-dynamic-reference-parity",
+                        expected_stderr=b"13 22 11 13 11 6\n",
+                        markers=("crate::go_interface::BoxBuilder", ".bind_method::<", ".method::<",
+                                 "crate::go_memory::Slice<i64>",
+                                 "crate::go_shared_empty_interface::SharedInterface",
+                                 "std::thread::spawn(move ||"),
+                        linked_runtime=("src/go_interface.rs", "src/go_memory.rs",
+                                        "src/go_shared_empty_interface.rs", "src/go_shared_memory.rs"))
 
 
 def initialized_library_public_guide_smoke(cli, go_env, rust_env, cargo, work):
