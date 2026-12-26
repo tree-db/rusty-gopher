@@ -205,6 +205,22 @@ def parity(cli):
                                  "std::thread::spawn(move ||"),
                         linked_runtime=("src/go_callable.rs", "src/go_memory.rs", "src/go_map.rs",
                                         "src/go_shared_empty_interface.rs", "src/go_shared_memory.rs"))
+        ordinary_parity(ROOT, cli, env, native, tools/"cargo", w, check,
+                        fixture="ordinary-putuvarint-parity",
+                        expected_stderr=(
+                            b"wide 0 1 0 1 161 178 0 221 221 221 221 221 221 221 221 221 195 212\n"
+                            b"wide 127 1 127 1 161 178 127 221 221 221 221 221 221 221 221 221 195 212\n"
+                            b"wide 128 2 128 2 161 178 128 1 221 221 221 221 221 221 221 221 195 212\n"
+                            b"wide 300 2 300 2 161 178 172 2 221 221 221 221 221 221 221 221 195 212\n"
+                            b"wide 16383 2 16383 2 161 178 255 127 221 221 221 221 221 221 221 221 195 212\n"
+                            b"wide 16384 3 16384 3 161 178 128 128 1 221 221 221 221 221 221 221 195 212\n"
+                            b"wide 18446744073709551615 10 18446744073709551615 10 161 178 255 255 255 255 255 255 255 255 255 1 195 212\n"
+                            b"short 2 16383 2 91 92 93 255 127 94 95\n"
+                            b"discard 91 92 93 255 5 94 95\n"
+                        ),
+                        markers=("let mut __rg_put_x =", "__rg_put_buf.set(__rg_put_i,",
+                                 "__rg_put_x >>= 7", "let mut __rg_acc = 0u64"),
+                        linked_runtime=("src/go_memory.rs", "src/typed_ir_runtime.rs"))
 
 
 def initialized_library_public_guide_smoke(cli, go_env, rust_env, cargo, work):
