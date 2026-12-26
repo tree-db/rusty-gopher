@@ -265,7 +265,7 @@ func typedIRInitializedLibraryFor(p *IRProgram,b *typedIRInstanceBindings,q *typ
             ByteSnapshot:snapshot,ByteInputCopy:copyIn,ByteErrorTuple:errorTuple,byteInputParameters:inputPositions,origin:fn,frame:f})
     }
     if len(errorTuples)!=0{
-        scope,err:=typedIRInitializedLibraryErrorTupleFor(p,out.roots,out.initializedErrors)
+        scope,err:=typedIRInitializedLibraryErrorTupleFor(p,b,out.roots,out.initializedErrors)
         if err!=nil{return nil,err}
         if scope==nil{return fail("actual selected byte/error return scope")}
         out.errorTupleScope=scope

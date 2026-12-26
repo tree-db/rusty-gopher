@@ -1,0 +1,26 @@
+package lib
+
+var retained=[]byte{18,52}
+var Unknown error
+
+func Read(mode int64) ([]byte,error) {
+    if mode==0 {return nil,nil}
+    if mode==1 {return []byte{},nil}
+    return retained,nil
+}
+func Mutate(value byte) bool {
+    retained[0]=value
+    return true
+}
+func ViaLocal() ([]byte,error) {
+    var err error
+    return retained,err
+}
+func BadUnknown() ([]byte,error) {return retained,Unknown}
+
+type localError struct{}
+func (*localError) Error() string {return "typed nil"}
+func BadTypedNil() ([]byte,error) {
+    var p *localError
+    return nil,p
+}
