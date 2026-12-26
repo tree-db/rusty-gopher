@@ -115,3 +115,64 @@ func main(){action=worker;out:=make(chan int);go action(4,out);println(<-out)}
         })
     }
 }
+
+
+// A source-valid top-level assignment alone does not prove it executes
+// before every spawn. This distinct recurring source-only fixture
+// bypasses the store via a checked forward goto. Its early source/local
+// IR proof must succeed, and only the final actual family dominance
+// proof rejects the sample. Never execute this nil-callable source.
+func TestTypedIRGoParentSampledGlobalCallableDominance(t *testing.T){
+    p:=diagnosticCheckedCommand(t,`package main
+var action func(int,chan int)
+func worker(n int,out chan int){out<-n}
+func main(){
+ out:=make(chan int)
+ if len(out)==0 {goto spawn}
+ action=worker
+spawn:
+ go action(4,out)
+ println(<-out)
+}
+`)
+    p.StockProfile=&typedIRStockProfile{GoRoot:runtime.GOROOT(),GoVersion:"go1.26.3",GoOS:"linux",GoArch:"amd64",GoAMD64:"v1"}
+    b,err:=prepareTypedIRReachableFunctions(p);if err!=nil{t.Fatal(err)}
+    if err=lowerTypedIRInstances(p,b);err!=nil{t.Fatalf("bypass did not reach actual local IR: %v",err)}
+    inventory,err:=collectTypedIRInterfaceInventory(p,b);if err!=nil{t.Fatal(err)}
+    roots,err:=inventory.localRoots();if err!=nil||len(roots)!=0{t.Fatalf("different local dynamic owner: %v",err)}
+    q,err:=inventory.finish();if err!=nil{t.Fatal(err)}
+    if _,err=prepareTypedIRStock(q,b);err!=nil{t.Fatal(err)}
+    roots,err=q.dynamicMethodRoots();if err!=nil||len(roots)!=0{t.Fatalf("different dynamic roots: %v",err)}
+    if err=b.Graph.AddRoots(roots);err!=nil{t.Fatal(err)}
+    if err=b.AddConcreteBodies();err!=nil{t.Fatal(err)}
+    if err=q.bindDynamicMethods(b);err!=nil{t.Fatal(err)}
+    if err=verifyTypedIR(p);err!=nil{t.Fatalf("bypass did not reach verified actual IR: %v",err)}
+    f:=p.Function(p.Entry)
+    if f==nil{t.Fatal("missing actual entry")}
+    var spawn IRInstr
+    count:=0
+    for _,block:=range f.Blocks[1:]{for _,i:=range block.Instrs{if i.Op==IRGoIndirect{spawn=i;count++}}}
+    if count!=1{t.Fatal("missing single actual sampled spawn")}
+    call:=typedIRGoIndirectSource(p,f,spawn)
+    family,ok:=typedIRGoGlobalSource(p,f,call)
+    if !ok{t.Fatal("bypass failed source family instead of actual dominance")}
+    sample,ok:=typedIRGoGlobalSite(p,f,spawn,family)
+    if !ok{t.Fatal("bypass failed local sampled site instead of actual dominance")}
+    var storePos typedIRStaticCallablePosition
+    stores:=0
+    for _,block:=range f.Blocks[1:]{for k,i:=range block.Instrs{
+        if i.Op==IRStore&&len(i.Places)==1&&typedIRGoGlobalPlace(p,f,i.Places[0],family){
+            storePos=typedIRStaticCallablePosition{block.ID,k};stores++
+        }
+    }}
+    if stores!=1||typedIRStaticCallableDominates(f,storePos,sample.producer){
+        t.Fatal("fixture did not preserve the actual bypass edge")
+    }
+    const detail="go indirect global invocation requires a complete parent-sampled direct generated function family"
+    if targets,err:=typedIRGoIndirectFamily(b,nil,f,spawn);err==nil||len(targets)!=0||!strings.Contains(err.Error(),detail){
+        t.Fatalf("final family admitted actual bypass edge: %v",err)
+    }
+    if err=emitTypedIR(p,q);err==nil||!strings.Contains(err.Error(),detail)||len(p.Compiler.files)!=0{
+        t.Fatalf("actual emitter did not refuse bypass atomically: %v",err)
+    }
+}
