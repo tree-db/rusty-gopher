@@ -1,0 +1,60 @@
+package main
+
+import "sync/atomic"
+
+// Independent canonical stock Int64 sequential lifecycle control.
+// No files, concurrency, sync package, or copy-after-use atomic value.
+type Lease struct { refs atomic.Int64 }
+func(s *Lease) Refs()int64{
+ if s==nil{return 0}
+ return s.refs.Load()
+}
+func(s *Lease) Retain()bool{
+ if s==nil{return false}
+ for{
+  cur:=s.refs.Load()
+  if cur<=0{return false}
+  if s.refs.CompareAndSwap(cur,cur+1){return true}
+ }
+}
+func(s *Lease) Release()int64{
+ if s==nil{return 0}
+ return s.refs.Add(-1)
+}
+func observe(tag string,result bool,a,b *atomic.Int64){
+ println(tag,result,a.Load(),b.Load())
+}
+func main(){
+ const min int64=-1<<63
+ const max int64=(1<<63)-1
+ first:=&Lease{}
+ second:=&Lease{}
+ a:=&first.refs
+ b:=&second.refs
+ observe("zero-cas",a.CompareAndSwap(0,0),a,b)
+ a.Store(min)
+ observe("stale-max",a.CompareAndSwap(max,0),a,b)
+ observe("min-max",a.CompareAndSwap(min,max),a,b)
+ observe("max-max",a.CompareAndSwap(max,max),a,b)
+ observe("max-min",a.CompareAndSwap(max,min),a,b)
+ observe("min-min",a.CompareAndSwap(min,min),a,b)
+ println("wrap-add",a.Add(-1),a.Load())
+ // Binding a method value samples the original pointer before a is
+ // reassigned to a distinct canonical Int64 slot.
+ captured:=a.CompareAndSwap
+ a=b
+ observe("captured-first",captured(max,-5),&first.refs,&second.refs)
+ observe("alias-second",a.CompareAndSwap(0,min),&first.refs,&second.refs)
+ observe("stale-negative",a.CompareAndSwap(-1,8),&first.refs,&second.refs)
+ var absent *Lease
+ println("nil-retain",absent.Retain(),absent.Refs())
+ live:=&Lease{}
+ println("zero-retain",live.Retain(),live.Refs())
+ live.refs.Store(1)
+ println("retain-first",live.Retain(),live.Refs())
+ println("retain-second",live.Retain(),live.Refs())
+ println("release-two",live.Release(),live.Refs())
+ println("release-one",live.Release(),live.Refs())
+ println("release-zero",live.Release(),live.Refs())
+ println("retired-retain",live.Retain(),live.Refs())
+}
