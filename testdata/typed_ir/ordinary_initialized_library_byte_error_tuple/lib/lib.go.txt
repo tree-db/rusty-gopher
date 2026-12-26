@@ -1,0 +1,36 @@
+package lib
+
+import "example.test/librarybyteerror/dep"
+
+func Get(key []byte, mode int64) ([]byte,error) {
+    if key==nil { return nil,dep.Missing }
+    if len(key)==0 { return []byte{},dep.Other }
+    if mode==1 { key[0]=42; return key,dep.Missing }
+    if mode==2 { return nil,nil }
+    if mode==3 { return key,dep.Other }
+    return key,nil
+}
+func Status(mode int64) ([]byte,error) {
+    if mode==1 {return []byte{},nil}
+    return nil,dep.Other
+}
+func BadWrite() ([]byte,error) {
+    dep.Missing=dep.Other
+    return nil,dep.Missing
+}
+func BadAddress() ([]byte,error) {
+    ptr:=&dep.Missing
+    if ptr==nil {return nil,nil}
+    return nil,dep.Missing
+}
+func BadLocal() ([]byte,error) {
+    local:=dep.Missing
+    return nil,local
+}
+func BadNew() ([]byte,error) {
+    return nil,dep.NewError()
+}
+func BadNamed() (value []byte,err error) {
+    return nil,dep.Missing
+}
+func BadShape() (string,error) {return "",dep.Other}
