@@ -32,13 +32,15 @@ jobs:
           test "$(git rev-parse HEAD^1^{tree})" = 'abcf36a42cd4b36e5a5bd42e49bf10333e191ab1'
           test "$(git rev-parse HEAD^2)" = "$EVENT_HEAD"
           test "$(git rev-parse HEAD^{tree})" = "$(git rev-parse "$EVENT_HEAD^{tree}")"
-          test "$(git rev-parse HEAD:internal/compiler)" = '21054b20531bae8f9488b6b41641df1e2a870453'
+          test "$(git rev-parse HEAD:internal/compiler)" = '4391ead5225b8df7b8794622cf3a3c54498a86ca'
           test "$(git rev-parse HEAD:internal/compiler/runtime)" = 'a2944a6335a58ebc4d770bdf36f0e64315fde584'
-          paths="$(printf '%s\n' '.github/workflows/typed-ir-atomic-pointer-stable-slice-neutral.yml' 'scripts/verify/verify-typed-ir-atomic-pointer-stable-slice-neutral.py' 'testdata/typed_ir/atomic_pointer_stable_slice_neutral/go.mod.txt' 'testdata/typed_ir/atomic_pointer_stable_slice_neutral/main.go.txt')"
+          paths="$(printf '%s\n' '.github/workflows/typed-ir-atomic-pointer-stable-slice-neutral.yml' 'internal/compiler/typed_ir_stock_atomic_pointer.go' 'internal/compiler/typed_ir_stock_atomic_pointer_slice.go' 'scripts/verify/verify-typed-ir-atomic-pointer-stable-slice-neutral.py' 'testdata/typed_ir/atomic_pointer_stable_slice_neutral/go.mod.txt' 'testdata/typed_ir/atomic_pointer_stable_slice_neutral/main.go.txt')"
           test "$(git diff --name-only --no-renames "$expected_base" "$EVENT_HEAD" | LC_ALL=C sort)" = "$paths"
           test "$(git hash-object testdata/typed_ir/atomic_pointer_stable_slice_neutral/go.mod.txt)" = '6442f5c1c0d3bbec697901677317ce82b7ca3d67'
           test "$(git hash-object testdata/typed_ir/atomic_pointer_stable_slice_neutral/main.go.txt)" = '67f8027c35a55747758701a3af5cc4d855a79b26'
           test "$(git hash-object scripts/verify/verify-typed-ir-atomic-pointer-stable-slice-neutral.py)" = 'fb445b052768969db55fa6d3c05414e62ad7d703'
+          test "$(git hash-object internal/compiler/typed_ir_stock_atomic_pointer.go)" = '59b11e1c44a4683c2b9719ae5b149e70a5235d5a'
+          test "$(git hash-object internal/compiler/typed_ir_stock_atomic_pointer_slice.go)" = 'dbb28dd15a44b3ba609481118cdfb5f93ea4d7ff'
           python3 -B -c 'import ast,pathlib; ast.parse(pathlib.Path("scripts/verify/verify-typed-ir-atomic-pointer-stable-slice-neutral.py").read_text(encoding="utf-8"))'
           test -z "$(git status --porcelain=v1 --untracked-files=all)"
       - uses: actions/setup-go@924ae3a1cded613372ab5595356fb5720e22ba16
