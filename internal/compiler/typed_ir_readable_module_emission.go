@@ -58,57 +58,123 @@ func readableModuleRootTrivia(root string,i int)(int,error){
 	return i,nil
 }
 
-// This is validation of compiler-authored root tokens, never text rewriting.
-// Observe actual top-level mod declarations, including an explicit #[path]
-// alias. Ignore literal/comment tokens and nested code, fail closed on an
-// unknown declaration form rather than silently reserving the wrong name.
-func readableModuleRootRoster(root string)(map[string]int,error){
-	names:=make(map[string]int)
-	depth:=0
-	for i:=0;i<len(root);{
-		// Rust byte/C literal prefixes precede the actual quoted/raw
-		// delimiter. Treat them as one non-code token rather than
-		// consuming a br/cr prefix as an ordinary identifier.
-		if (root[i]=='b'||root[i]=='c')&&i+1<len(root)&&(root[i+1]=='r'||root[i+1]=='"'||root[i+1]=='\''){
-			end,handled,err:=readableLocalNonCodeToken(root,i+1)
-			if err!=nil{return nil,err}
-			if handled{if end<=i+1{return nil,fmt.Errorf("invalid prefixed root literal")};i=end;continue}
-		}
-		end,handled,err:=readableLocalNonCodeToken(root,i)
-		if err!=nil{return nil,err}
-		if handled{
-			if end<=i{return nil,fmt.Errorf("invalid root module lexical boundary")}
-			i=end
-			continue
-		}
-		switch root[i]{
-		case '{':depth++;i++;continue
-		case '}':depth--;if depth<0{return nil,fmt.Errorf("unbalanced generated root module braces")};i++;continue
-		}
-		if !readableLocalIdentifierStart(root[i]){i++;continue}
-		start:=i
-		i++
-		for i<len(root)&&readableLocalIdentifierByte(root[i]){i++}
-		if depth!=0||root[start:i]!="mod"||start>0&&root[start-1]=='\''||start>=2&&root[start-2:start]=="r#"{continue}
-		nameStart,err:=readableModuleRootTrivia(root,i)
-		if err!=nil{return nil,err}
-		if strings.HasPrefix(root[nameStart:],"r#"){nameStart+=2}
-		if nameStart>=len(root)||!readableLocalIdentifierStart(root[nameStart]){
-			return nil,fmt.Errorf("unknown generated root module name")
-		}
-		nameEnd:=nameStart+1
-		for nameEnd<len(root)&&readableLocalIdentifierByte(root[nameEnd]){nameEnd++}
-		name:=root[nameStart:nameEnd]
-		terminator,err:=readableModuleRootTrivia(root,nameEnd)
-		if err!=nil{return nil,err}
-		if terminator>=len(root)||root[terminator]!=';'&&root[terminator]!='{'{
-			return nil,fmt.Errorf("unknown generated root module declaration %q",name)
-		}
-		names[name]++
-		i=nameEnd
-	}
-	if depth!=0{return nil,fmt.Errorf("unbalanced generated root module braces")}
-	return names,nil
+// Root declaration records are verifier observations, not a naming or
+// rewriting authority. A planned root must load its conventional file;
+// a matching alias inside an inline or path-overridden module is not enough.
+type readableModuleRootDeclaration struct{
+ count int
+ outOfLine bool
+ plainPub bool
+ outerAttribute bool
+}
+
+func readableModuleRootNonCode(root string,i int)(int,bool,error){
+ // Rust byte/C literal prefixes precede the actual quoted/raw delimiter.
+ if (root[i]=='b'||root[i]=='c')&&i+1<len(root)&&(root[i+1]=='r'||root[i+1]=='"'||root[i+1]=='\''){
+  end,handled,err:=readableLocalNonCodeToken(root,i+1)
+  if err!=nil{return 0,false,err}
+  if handled{if end<=i+1{return 0,false,fmt.Errorf("invalid prefixed root literal")};return end,true,nil}
+ }
+ return readableLocalNonCodeToken(root,i)
+}
+
+// Read a Rust attribute as one lexical boundary. Planned modules do not
+// use outer attributes at all, including cfg_attr that could introduce a
+// path override. Crate-inner attributes do not attach to the next item.
+func readableModuleRootAttribute(root string,i int)(int,bool,bool,error){
+ if root[i]!='#'{return i,false,false,nil}
+ j,err:=readableModuleRootTrivia(root,i+1)
+ if err!=nil{return 0,false,false,err}
+ outer:=true
+ if j<len(root)&&root[j]=='!'{
+  outer=false
+  j,err=readableModuleRootTrivia(root,j+1)
+  if err!=nil{return 0,false,false,err}
+ }
+ if j>=len(root)||root[j]!='['{return i,false,false,nil}
+ brackets:=1
+ for k:=j+1;k<len(root);{
+  end,handled,err:=readableModuleRootNonCode(root,k)
+  if err!=nil{return 0,false,false,err}
+  if handled{
+   if end<=k{return 0,false,false,fmt.Errorf("invalid root attribute lexical boundary")}
+   k=end;continue
+  }
+  switch root[k]{
+  case '[':brackets++
+  case ']':brackets--;if brackets==0{return k+1,outer,true,nil}
+  }
+  k++
+ }
+ return 0,false,false,fmt.Errorf("unterminated generated root module attribute")
+}
+
+// Validate actual top-level module declarations, ignoring literal/comment
+// tokens and nested code. Keep attachment of outer attributes through
+// ordinary visibility trivia. Other top-level item tokens consume that
+// pending attribute; restricted pub(...) cannot be a planned plain pub.
+func readableModuleRootRoster(root string)(map[string]readableModuleRootDeclaration,error){
+ names:=make(map[string]readableModuleRootDeclaration)
+ depth:=0
+ pendingAttribute,plainPub:=false,false
+ for i:=0;i<len(root);{
+  if depth==0&&root[i]=='#'{
+   end,outer,handled,err:=readableModuleRootAttribute(root,i)
+   if err!=nil{return nil,err}
+   if handled{if outer{pendingAttribute=true};plainPub=false;i=end;continue}
+  }
+  end,handled,err:=readableModuleRootNonCode(root,i)
+  if err!=nil{return nil,err}
+  if handled{
+   if end<=i{return nil,fmt.Errorf("invalid root module lexical boundary")}
+   if depth==0&&!strings.HasPrefix(root[i:],"//")&&!strings.HasPrefix(root[i:],"/*"){pendingAttribute=false;plainPub=false}
+   i=end;continue
+  }
+  switch root[i]{
+  case ' ','\t','\n','\r':i++;continue
+  case '{':if depth==0{pendingAttribute=false;plainPub=false};depth++;i++;continue
+  case '}':depth--;if depth<0{return nil,fmt.Errorf("unbalanced generated root module braces")};if depth==0{pendingAttribute=false;plainPub=false};i++;continue
+  }
+  if !readableLocalIdentifierStart(root[i]){
+   if depth==0{pendingAttribute=false;plainPub=false}
+   i++;continue
+  }
+  start:=i
+  i++
+  for i<len(root)&&readableLocalIdentifierByte(root[i]){i++}
+  if depth!=0{continue}
+  token:=root[start:i]
+  if token!="mod"||start>0&&root[start-1]=='\''||start>=2&&root[start-2:start]=="r#"{
+   // Outer attributes can precede an ordinary pub item. Its next
+   // actual token consumes them unless that token is a module.
+   if token=="pub"&&!(start>=2&&root[start-2:start]=="r#"){plainPub=true}else{pendingAttribute=false;plainPub=false}
+   continue
+  }
+  nameStart,err:=readableModuleRootTrivia(root,i)
+  if err!=nil{return nil,err}
+  if strings.HasPrefix(root[nameStart:],"r#"){nameStart+=2}
+  if nameStart>=len(root)||!readableLocalIdentifierStart(root[nameStart]){
+   return nil,fmt.Errorf("unknown generated root module name")
+  }
+  nameEnd:=nameStart+1
+  for nameEnd<len(root)&&readableLocalIdentifierByte(root[nameEnd]){nameEnd++}
+  name:=root[nameStart:nameEnd]
+  terminator,err:=readableModuleRootTrivia(root,nameEnd)
+  if err!=nil{return nil,err}
+  if terminator>=len(root)||root[terminator]!=';'&&root[terminator]!='{'{
+   return nil,fmt.Errorf("unknown generated root module declaration %q",name)
+  }
+  observed:=names[name]
+  observed.count++
+  observed.outOfLine=root[terminator]==';'
+  observed.plainPub=plainPub
+  observed.outerAttribute=pendingAttribute
+  names[name]=observed
+  pendingAttribute=false;plainPub=false
+  i=nameEnd
+ }
+ if depth!=0{return nil,fmt.Errorf("unbalanced generated root module braces")}
+ return names,nil
 }
 
 func(m *typedIRReadableModuleEmission) finish(rootPath,root string,out map[string][]byte)error{
@@ -138,7 +204,9 @@ func(m *typedIRReadableModuleEmission) finish(rootPath,root string,out map[strin
 	}
 	names,err:=readableModuleRootRoster(root);if err!=nil{return err}
 	for _,alias:=range m.plan.packages{
-		if names[alias]!=1{return fmt.Errorf("readable module alias has different actual root declaration count: %q",alias)}
+		decl:=names[alias]
+		if decl.count!=1{return fmt.Errorf("readable module alias has different actual root declaration count: %q",alias)}
+		if !decl.outOfLine||!decl.plainPub||decl.outerAttribute{return fmt.Errorf("readable module alias does not load its planned conventional wrapper: %q",alias)}
 		delete(names,alias)
 	}
 	// Independently re-plan against the ACTUAL generated assets, including

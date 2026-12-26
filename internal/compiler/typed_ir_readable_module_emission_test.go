@@ -177,12 +177,35 @@ func TestTypedIRReadableModuleProductRejectsFinalInventoryDrift(t *testing.T){
 	if err:=m.finish("src/main.rs",dup,out);err==nil||!strings.Contains(err.Error(),"root declaration count"){
 		t.Fatalf("duplicate actual generated root alias accepted: %v",err)
 	}
+	// An equal number of declarations and intact planned wrapper bytes
+	// do not prove the root actually loads that wrapper.
+	declaration:="pub mod "+alias+";"
+	for _,replacement:=range []string{
+		"pub mod "+alias+" {}",
+		"#[path = \"go_exit.rs\"]\n"+declaration,
+		"#[cfg_attr(any(), path = \"go_exit.rs\")]\n"+declaration,
+		"#[path = r#\"go_exit.rs\"#] /* attachment */\n"+declaration,
+		"pub(crate) mod "+alias+";",
+	}{
+		drift:=strings.Replace(root,declaration,replacement,1)
+		if drift==root{t.Fatal("missing actual planned root declaration")}
+		out["src/main.rs"]=[]byte(drift)
+		if err:=m.finish("src/main.rs",drift,out);err==nil||!strings.Contains(err.Error(),"planned conventional wrapper"){
+			t.Fatalf("root no longer loads its intact planned wrapper but was accepted: %q: %v",replacement,err)
+		}
+	}
+	for _,replacement:=range []string{"pub /* visibility trivia */ mod "+alias+";","// previous line comment\n"+declaration}{
+		trivia:=strings.Replace(root,declaration,replacement,1)
+		out["src/main.rs"]=[]byte(trivia)
+		if err:=m.finish("src/main.rs",trivia,out);err!=nil{t.Fatalf("actual conventional wrapper with trivia refused: %v",err)}
+	}
 	out["src/main.rs"]=[]byte(root)
 	if err:=m.finish("src/main.rs",root,out);err!=nil{t.Fatalf("restored output inventory refused: %v",err)}
 }
 
 func TestTypedIRReadableModuleProductRootRoster(t *testing.T){
-	const root=`#[path = "go_runtime.rs"]
+	const root=`#![allow(dead_code)]
+#[path = "go_runtime.rs"]
 mod runtime;
 pub mod main_pkg;
 mod r#type;
@@ -195,7 +218,11 @@ fn main(){
 }
 `
 	got,err:=readableModuleRootRoster(root)
-	want:=map[string]int{"runtime":1,"main_pkg":1,"type":1}
+	want:=map[string]readableModuleRootDeclaration{
+		"runtime":{count:1,outOfLine:true,outerAttribute:true},
+		"main_pkg":{count:1,outOfLine:true,plainPub:true},
+		"type":{count:1,outOfLine:true},
+	}
 	if err!=nil||!reflect.DeepEqual(got,want){t.Fatalf("actual root declaration roster: %v %v",got,err)}
 	for _,bad:=range []string{"mod \"unknown\";","mod x","fn main(){"}{
 		if _,err:=readableModuleRootRoster(bad);err==nil{t.Fatalf("unknown generated root boundary accepted: %q",bad)}
