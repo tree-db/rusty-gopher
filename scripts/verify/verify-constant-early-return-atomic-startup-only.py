@@ -181,9 +181,30 @@ def run_new_neutral_native_reference(nd,proof,go,source,go_env,source_census):
         "prior_native_or_rust_reexecution":False,"expected_transcript_input":False})
     return stdout,stderr
 
+def retain_previous_startup_census_stop(nd,proof,archive):
+    raw=nd.raw(archive,(7638488,"81b429fdefe828dbcb474e71ff4d9237790a9d529c38619cd4540447ba942ab2"))
+    with zipfile.ZipFile(io.BytesIO(raw)) as z:
+        members=z.infolist();ix={m.filename:m for m in members}
+        req(len(members)==len(ix)==19 and sum(m.file_size for m in members)==7665014,"different exact previous startup census STOP roster")
+        pins={}
+        for name,row in ix.items():
+            path=Path(name);req(name and not path.is_absolute() and path.as_posix()==name and ".." not in path.parts and "." not in path.parts and "\\" not in name and not row.is_dir() and not row.flag_bits&1 and stat.S_IFMT(row.external_attr>>16) in (0,stat.S_IFREG) and 0<=row.file_size<=128*1024*1024,"different prior regular archive member")
+            data=z.read(row);req(len(data)==row.file_size,"different prior expanded size");pins[name]=nd.pin(data)
+        req(sha("".join(f"{n} {p['bytes']} {p['sha256']}\n" for n,p in sorted(pins.items())).encode())=="e4703f9e1e1e8851d53504e93ca6615e089845b89fc98ef8bc4deb3445e2a046","different prior actual raw roster")
+        stop=z.read(ix["STOP.json"]);status=z.read(ix["actual-compiler-ordinary-emission.status.json"]);stdout=z.read(ix["actual-compiler-ordinary-emission.stdout"])
+        req(len(stop)==238 and sha(stop)=="30a44c57b2ba4f15d6e5fcec78636513f76462de6f641bc4978e1f0e6c885e18" and checked_json(stop)["new_native_stage_started"] is False
+            and len(status)==279 and sha(status)=="ee772077ce1c2f973373312ca7ac24479c600370f0f97853fee3d564c49c7366" and checked_json(status)["exit"]==1
+            and len(stdout)==506 and sha(stdout)=="5e1bca33ec1ebd93230a3ed39ae3eac1fabfd5c541ecc363dac7227eb0fc31b0"
+            and b"different actual emitted file path src/go_memory_types.rs" in stdout and z.read(ix["actual-compiler-ordinary-emission.stderr"])==b""
+            and not any(n.startswith("actual-generated-neutral-crate/") for n in ix),"different previous startup census refusal before any Rust/native")
+        for name in ("RETAINED-PRIOR-ACTUAL-ORDINARY-PROOF.zip","RETAINED-PREVIOUS-STARTUP-ONLY-SOURCE-REFUSAL.zip","ACTUAL-NEUTRAL-SOURCE-CUSTODY.json"):
+            req(z.read(ix[name])==nd.raw(proof/name),"different exact previous nested source/proof custody "+name)
+    nd.write(proof/"RETAINED-PREVIOUS-STARTUP-CENSUS-STOP.zip",raw)
+    nd.emit(proof/"RETAINED-PREVIOUS-STARTUP-CENSUS-STOP-RAW-PINS.json",pins)
+
 def main():
     global PHASE,PROOF,NATIVE_STARTED
-    p=argparse.ArgumentParser();p.add_argument("--repository",type=Path,required=True);p.add_argument("--evidence",type=Path,required=True);p.add_argument("--previous-ordinary-artifact",type=Path,required=True);p.add_argument("--previous-startup-refusal-artifact",type=Path,required=True)
+    p=argparse.ArgumentParser();p.add_argument("--repository",type=Path,required=True);p.add_argument("--evidence",type=Path,required=True);p.add_argument("--previous-ordinary-artifact",type=Path,required=True);p.add_argument("--previous-startup-refusal-artifact",type=Path,required=True);p.add_argument("--previous-startup-census-stop-artifact",type=Path,required=True)
     a=p.parse_args();repo=a.repository.resolve(strict=True);proof=a.evidence
     req(sys.platform=="linux" and os.uname().machine=="x86_64" and proof.is_absolute()
         and proof.parent.resolve(strict=True)==proof.parent and not os.path.lexists(proof),"different exact fresh neutral qualification host")
@@ -195,6 +216,7 @@ def main():
     fixture,fixture_before,source,source_census=source_inputs(nd,repo,proof,work)
     PHASE="retain_previous_actual_startup_only_compiler_refusal_without_execution"
     retain_previous_startup_refusal(nd,proof,a.previous_startup_refusal_artifact)
+    retain_previous_startup_census_stop(nd,proof,a.previous_startup_census_stop_artifact)
     go=Path(shutil.which("go") or "").resolve(strict=True);nd.raw(go,GO_PIN)
     home=work/"home";tmp=work/"tmp";gcache=work/"go-cache";gopath=work/"go-path";modcache=work/"go-modcache"
     for path in (home,tmp,gcache,gopath,modcache):path.mkdir()

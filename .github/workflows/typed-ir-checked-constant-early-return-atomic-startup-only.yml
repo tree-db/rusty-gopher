@@ -37,13 +37,13 @@ jobs:
           test "$(git rev-parse HEAD^2)" = "$EVENT_HEAD"
           test "$(git rev-parse HEAD^{tree})" = "$(git rev-parse "$EVENT_HEAD^{tree}")"
           test "$(git rev-parse "$EXPECTED_BASE^{tree}")" = '262c03aa4ec3ca3e1597af8134c4c7d178b44435'
-          test "$(git rev-parse HEAD:internal/compiler)" = 'eba6a069b007684cd87f2f47bbcaea754aff5a10'
+          test "$(git rev-parse HEAD:internal/compiler)" = 'ee551ac414a667476700220115de5bdfe64eff42'
           test "$(git rev-parse HEAD:internal/compiler/runtime)" = '58c78105e34d9670590cf8c5b6890739188ee5f0'
           expected="$(printf '%s\n' '.github/workflows/typed-ir-checked-constant-early-return-atomic-startup-only.yml' '.github/workflows/typed-ir-checked-constant-early-return.yml' 'internal/compiler/typed_ir_checked_constant_early_return_actual_test.go' 'internal/compiler/typed_ir_checked_constant_early_return_archive_test.go' 'internal/compiler/typed_ir_checked_constant_early_return_atomic_startup_test.go' 'internal/compiler/typed_ir_checked_constant_early_return_graph.go' 'internal/compiler/typed_ir_checked_constant_early_return_source.go' 'internal/compiler/typed_ir_checked_constant_early_return_source_test.go' 'internal/compiler/typed_ir_instances.go' 'internal/compiler/typed_ir_lower.go' 'internal/compiler/typed_ir_reachable_functions.go' 'internal/compiler/typed_ir_standard_interface.go' 'internal/compiler/typed_ir_stock_atomic_uint64.go' 'scripts/verify/verify-constant-early-return-atomic-startup-only.py' 'scripts/verify/verify-constant-early-return-ordinary.py' 'testdata/typed_ir/constant_early_return_atomic_startup_neutral/go.mod.txt' 'testdata/typed_ir/constant_early_return_atomic_startup_neutral/main.go.txt' 'testdata/typed_ir/constant_early_return_neutral/cmd/probe/main.go.txt' 'testdata/typed_ir/constant_early_return_neutral/flags/flags.go.txt' 'testdata/typed_ir/constant_early_return_neutral/go.mod.txt' | LC_ALL=C sort)"
           test "$(git diff --name-only HEAD^1 HEAD | LC_ALL=C sort)" = "$expected"
           test -z "$(git status --porcelain=v1 --untracked-files=all)"
           printf '%s  %s\n' \
-            '3bdd09a7a2ac9d9fb1772d20eff41924a10613040fc154155158b2b2e8ff4b4e' scripts/verify/verify-constant-early-return-atomic-startup-only.py \
+            '40e9f95ff60e5eced7f1f689e5f02ba2a77f52c11bf6ff234e2effe5153fb308' scripts/verify/verify-constant-early-return-atomic-startup-only.py \
             'e18915b375d7a9dc00cc88633880d46e59de0263811e1730f79a4a574c5f5139' scripts/verify/verify-neutral-owned-resource-lifecycle.py \
             '94c5f9f018e934b71f08d397b4d731305231f53b4d742c2254dd6b152325fa0b' testdata/typed_ir/constant_early_return_atomic_startup_neutral/go.mod.txt \
             'b7746bb51e8efa4e8488f34006494563a10254a4d2b7000f29bdbdfce60ac6d3' testdata/typed_ir/constant_early_return_atomic_startup_neutral/main.go.txt \
@@ -131,12 +131,21 @@ jobs:
           test "$(wc -c < "$measured.partial")" = '3818901'
           printf '%s  %s\n' 'b97ac3ec059f2287709e385d8a3e3f5295bdeacb4db2d90e508ea333073c0394' "$measured.partial" | sha256sum --strict --check
           mv "$measured.partial" "$measured"; chmod 0444 "$measured"
+          census="$RUNNER_TEMP/retained-previous-startup-census-stop.zip"
+          test ! -e "$census"
+          curl --silent --show-error --fail --location --max-redirs 1 --retry 0 --max-time 900 --max-filesize 7638488 --noproxy '*' \
+            --proto '=https' --proto-redir '=https' -H "Authorization: Bearer $GH_TOKEN" \
+            --header 'Accept: application/vnd.github+json' --header 'X-GitHub-Api-Version: 2022-11-28' \
+            --output "$census.partial" 'https://api.github.com/repos/tree-db/rusty-gopher/actions/artifacts/17894157010/zip'
+          test "$(wc -c < "$census.partial")" = '7638488'
+          printf '%s  %s\n' '81b429fdefe828dbcb474e71ff4d9237790a9d529c38619cd4540447ba942ab2' "$census.partial" | sha256sum --strict --check
+          mv "$census.partial" "$census"; chmod 0444 "$census"
       - name: Actual current ordinary compiler source, fresh Rust D/R and one new original Go source oracle
         shell: bash
         run: |
           set -euo pipefail
           proof="$RUNNER_TEMP/constant-early-return-atomic-startup-only-actual-proof"
-          python3 scripts/verify/verify-constant-early-return-atomic-startup-only.py --repository "$GITHUB_WORKSPACE" --evidence "$proof" --previous-ordinary-artifact "$RUNNER_TEMP/retained-prior-actual-ordinary-constant-return-proof.zip" --previous-startup-refusal-artifact "$RUNNER_TEMP/retained-previous-startup-only-source-refusal.zip"
+          python3 scripts/verify/verify-constant-early-return-atomic-startup-only.py --repository "$GITHUB_WORKSPACE" --evidence "$proof" --previous-ordinary-artifact "$RUNNER_TEMP/retained-prior-actual-ordinary-constant-return-proof.zip" --previous-startup-refusal-artifact "$RUNNER_TEMP/retained-previous-startup-only-source-refusal.zip" --previous-startup-census-stop-artifact "$RUNNER_TEMP/retained-previous-startup-census-stop.zip"
           test -f "$proof/RESULT.json"
           test ! -e "$proof/STOP.json"
           test -z "$(git status --porcelain=v1 --untracked-files=all)"
