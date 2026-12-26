@@ -177,7 +177,7 @@ func typedIRArchivedGuardedOwnerProjectionSourceCore(source *IRProgram,guardCont
  var err error
  if neutral{
   if source.ownedV7!=nil||source.archiveSource!=nil||source.manualPlan!=nil||source.archiveDisposableTerminal!=nil||source.archiveStartupPreview!=nil{return fail("distinct ordinary neutral source registry")}
-  guard,err=typedIROwnedLifecycleAtomicGuardFor(source,guardContract,closedField,closedRoot)
+  guard,err=typedIROwnedLifecycleAtomicNeutralProjectedGeneratedGuardFor(source,guardContract,closedField,closedRoot)
   if err==nil{retire,err=typedIROwnedLifecycleAtomicRetirePrefixFor(source,retireContract,closedField,mutexField)}
  }else{
   guard,err=typedIROwnedLifecycleAtomicGuardForArchiveSource(source,guardContract,closedField,closedRoot)

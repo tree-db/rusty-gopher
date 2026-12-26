@@ -145,7 +145,7 @@ func TestTypedIRProjectedHasNeutralActualSource(t *testing.T){
     if _,e=typedIRArchivedProjectedResultFieldSourceFor(x.lookup.Info,decl,x.lower,x.record,x.flags,[]*types.Var{x.other.variable});e==nil{t.Fatal("same-text other singleton accepted")}
     contract,e:=typedIROwnedLifecycleContractFor(p,x.owner,x.parentHas,"generated_method",nil);if e!=nil{t.Fatal(e)}
     retire,e:=typedIROwnedLifecycleContractFor(p,x.owner,x.close,"retire_idempotent",nil);if e!=nil{t.Fatal(e)}
-    x.atomicGuard,e=typedIROwnedLifecycleAtomicGuardFor(p,contract,"closed",x.closed.variable);if e!=nil{t.Fatal(e)}
+    x.atomicGuard,e=typedIROwnedLifecycleAtomicNeutralProjectedGeneratedGuardFor(p,contract,"closed",x.closed.variable);if e!=nil{t.Fatal(e)}
     x.retire,e=typedIROwnedLifecycleAtomicRetirePrefixFor(p,retire,"closed","closeMu");if e!=nil{t.Fatal(e)}
     if x.atomicGuard.Closed.variable!=x.retire.Closed.variable||!x.atomicGuard.RequiresSequentialCaller||!x.retire.RequiresSequentialCaller||x.retire.CleanupAuthority{t.Fatal("actual exact lifecycle source shape")}
     _,_,parent,e:=typedIROwnedLifecycleSource(p,x.parentHas);if e!=nil{t.Fatal(e)}
@@ -213,7 +213,7 @@ func TestTypedIRProjectedHasNeutralActualSource(t *testing.T){
             if tc.kind=="owner_alias"||tc.kind=="owner_guard"{
                 contract,e:=typedIROwnedLifecycleContractFor(p,x.owner,x.parentHas,"generated_method",nil);if e!=nil{t.Fatal(e)}
                 closed:=x.gate.Type.Scope().Lookup("Closed").(*types.Var)
-                g,e:=typedIROwnedLifecycleAtomicGuardFor(p,contract,"closed",closed)
+                g,e:=typedIROwnedLifecycleAtomicNeutralProjectedGeneratedGuardFor(p,contract,"closed",closed)
                 if tc.kind=="owner_guard"{if e==nil{t.Fatal("unguarded atomic read admitted")};return}
                 if e!=nil{t.Fatal(e)}
                 _,_,decl,e:=typedIROwnedLifecycleSource(p,x.parentHas);if e!=nil{t.Fatal(e)}
