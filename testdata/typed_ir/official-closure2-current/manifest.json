@@ -1,0 +1,40 @@
+{
+  "schema": "rusty-gopher-official-selected-expectation-candidate/v1",
+  "go": "go1.26.3",
+  "rust": "1.93.1",
+  "target": "linux/amd64",
+  "upstream": "golang/go",
+  "commit": "2dc996f71b0ebafb77e64433e58333e049488a3c",
+  "license_sha256": "911f8f5782931320f5b8d1160a76365b83aea6447ee6c04fa6d5591467db9dad",
+  "scope": "First current unchanged closure2 source-first candidate against public selected official plain-run expected output/status only. Tracked selection proves source identity, not prior executed native result. No measured native parity claimed, no native run or prior raw access.",
+  "source": {
+    "id": "closure2",
+    "path": "test/closure2.go",
+    "bytes": 1915,
+    "git": "081d2e2d3d178595cc60028722a6aec07c11ef46",
+    "sha256": "1d2ecdbb24c896cebf3e066c3fec79bc8cd84b3d44a6ef5636b8e18ba52f89bb",
+    "output": null
+  },
+  "tracked_selection": {
+    "path": "audits/official-go/cohorts/typed-ir-further-structural-boundaries.json",
+    "bytes": 1495,
+    "git": "418cdb3a2070782b9ffe453cb45032f681155270",
+    "sha256": "27213b1664283ef97275e915e2b61a0384512cb5fc2e321bf65b8dc7e3b20f49"
+  },
+  "testdir": {
+    "path": "src/cmd/internal/testdir/testdir_test.go",
+    "bytes": 60874,
+    "git": "c7060898778c8875fff13401873fdaa64e4c078e",
+    "sha256": "a51e70082b44e158392dc4d99dfbd73b2abf2eb75caf17c8c99cd5f2035c781b"
+  },
+  "official_expected": {
+    "directive": "run",
+    "expected_exit": 0,
+    "combined_output_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+    "prior_native_observed": false,
+    "native_parity_claim": false
+  },
+  "native_reexecution": false,
+  "prior_raw_receipt_embedded": false,
+  "raw_transfer": false
+}
