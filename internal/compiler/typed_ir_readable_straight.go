@@ -1,0 +1,114 @@
+package compiler
+
+import (
+ "go/token"
+ "go/types"
+)
+
+// A deliberately small structural admission, not an alternate lowering.
+// The actual verified physical block owns every operation and immediate
+// return. Only plain scalar locals and total primitive operations are
+// admitted; anything else keeps the existing program-counter renderer.
+func typedIRReadableStraightBlock(p *IRProgram,fn *IRFunction)bool{
+ if p==nil||p.Compiler==nil||p.Compiler.fs==nil||fn==nil||fn.Symbol==0||
+  int(fn.Symbol)>=len(p.Symbols)||p.Function(fn.Symbol)!=fn||
+  fn.Instance==0||fn.Closure!=0||fn.InitOwner||fn.Receiver!=0||fn.ManualAdapter!=0||fn.localResource!=nil||
+  fn.RangeDeferOwner!=0||len(fn.Captures)!=0||len(fn.CapturedCells)!=0||
+  fn.Decl==nil||fn.Decl.Name==nil||fn.Decl.Recv!=nil||fn.Body==nil||fn.Decl.Body!=fn.Body||
+  fn.Decl.Type==nil||fn.Decl.Type.TypeParams!=nil&&len(fn.Decl.Type.TypeParams.List)!=0||
+  fn.Entry!=1||len(fn.Blocks)!=2||fn.Blocks[0].ID!=0||len(fn.Blocks[0].Instrs)!=0||
+  fn.Blocks[0].Term.Kind!=IRTermInvalid||len(fn.Blocks[0].Term.Inputs)!=0||len(fn.Blocks[0].Term.Targets)!=0||fn.Blocks[0].Term.UseResultSlots||fn.Blocks[1].ID!=1||
+  len(fn.Values)==0||len(fn.Places)==0||fn.File==0||int(fn.File)>=len(p.Files){
+  return false
+ }
+ pkg:=p.SourcePackage(fn.Package)
+ file:=p.Files[fn.File]
+ symbol:=p.Symbols[fn.Symbol]
+ object,ok:=symbol.Object.(*types.Func)
+ if pkg==nil||pkg.Type==nil||pkg.Info==nil||file.ID!=fn.File||file.Package!=fn.Package||file.AST==nil||file.Source==nil||
+  !ok||object==nil||object.Pkg()!=pkg.Type||pkg.Info.Defs[fn.Decl.Name]!=object||
+  symbol.ID!=fn.Symbol||symbol.Kind!=IRSymbolFunc||symbol.Package!=fn.Package||symbol.External||
+  p.Compiler.fs.File(fn.Decl.Pos())==nil||p.Compiler.fs.File(fn.Decl.Pos())!=p.Compiler.fs.File(file.AST.Pos()){
+  return false
+ }
+ found:=false
+ for _,decl:=range file.AST.Decls{if decl==fn.Decl{found=true;break}}
+ if !found{return false}
+ block:=fn.Blocks[1]
+ if block.Term.Kind!=IRReturn||block.Term.UseResultSlots||len(block.Term.Targets)!=0||len(block.Term.Inputs)!=len(fn.Results){return false}
+ // No destructor-bearing Go values, untyped placeholders, or address
+ // effects. Retain the original checked scalar width/type and operations.
+ scalar:=func(id IRTypeID)bool{
+  if id==0||int(id)>=len(p.Types)||p.Types[id].ID!=id||p.Types[id].Go==nil{return false}
+  b,ok:=p.Types[id].Go.Underlying().(*types.Basic)
+  return ok&&b.Info()&types.IsUntyped==0&&b.Info()&(types.IsInteger|types.IsBoolean)!=0
+ }
+ slots:=make(map[IRSymbolID]bool)
+ for _,group:=range [][]IRSymbolID{fn.Params,fn.Results,fn.Locals}{
+  for _,id:=range group{
+   if id==0||int(id)>=len(p.Symbols){return false}
+   s:=p.Symbols[id]
+   if s.ID!=id||s.Kind!=IRSymbolVar||s.Package!=fn.Package||s.Global||s.External||!scalar(s.Type){return false}
+   slots[id]=true
+  }
+ }
+ for index:=1;index<len(fn.Places);index++{
+  place:=fn.Places[index]
+  if place.ID!=IRPlaceID(index)||place.Kind!=IRPlaceSymbol||!slots[place.Symbol]||
+   place.Parent!=0||place.Base!=0||place.Index!=0||len(place.Field)!=0||
+   !scalar(place.Type)||p.Symbols[place.Symbol].Type!=place.Type{return false}
+ }
+ for index:=1;index<len(fn.Values);index++{
+  value:=fn.Values[index]
+  if value.ID!=IRValueID(index)||!scalar(value.Type){return false}
+ }
+ // Current IR values have explicit definitions and places rather than
+ // phi nodes. The straight renderer may not discard a tail block or
+ // implicitly synthesize an instruction or value.
+ seen:=make(map[IRValueID]bool)
+ for _,i:=range block.Instrs{
+  if i.Callee!=0||i.Instance!=0||i.Closure!=0||i.Receiver!=0||i.DeclaringReceiver!=0||
+   len(i.FieldPath)!=0||i.Spread||i.Ellipsis||i.BoundMask!=0||len(i.CompositeKeys)!=0||
+   len(i.SelectCases)!=0||i.SelectDefault||i.Index!=0||
+   i.Type!=0&&!scalar(i.Type)||i.Op!=IRConst&&i.Constant!=nil{return false}
+  for _,id:=range i.Places{if id==0||int(id)>=len(fn.Places){return false}}
+  for _,id:=range i.Inputs{if !seen[id]{return false}}
+  ni,nr,np:=len(i.Inputs),len(i.Results),len(i.Places)
+  if i.Op!=IRDeclare&&i.Op!=IRZero&&i.Symbol!=0{return false}
+  if i.Op!=IRUnary&&i.Op!=IRBinary&&i.Token!=token.ILLEGAL{return false}
+  switch i.Op{
+  case IRConst:
+   if ni!=0||nr!=1||np!=0||i.Constant==nil{return false}
+  case IRDeclare,IRZero:
+   if ni!=0{return false}
+   switch{
+   case np==1&&nr==0&&i.Symbol==0:
+   case np==0&&nr==0&&slots[i.Symbol]:
+   case np==0&&nr==1&&i.Symbol==0:
+   default:return false
+   }
+  case IRLoad:
+   if ni!=0||nr!=1||np!=1{return false}
+  case IRStore:
+   if ni==0||nr!=0||np!=ni{return false}
+  case IRUnary:
+   if ni!=1||nr!=1||np!=0{return false}
+   switch i.Token{case token.ADD,token.SUB,token.XOR,token.NOT:default:return false}
+  case IRBinary:
+   if ni!=2||nr!=1||np!=0{return false}
+   switch i.Token{
+   case token.ADD,token.SUB,token.MUL,token.AND,token.OR,token.XOR,token.AND_NOT,
+    token.EQL,token.NEQ,token.LSS,token.LEQ,token.GTR,token.GEQ:
+   default:return false
+   }
+  default:return false // calls, traps, effects and other objects keep the existing renderer
+  }
+  for _,id:=range i.Results{
+   if id==0||int(id)>=len(fn.Values)||seen[id]{return false}
+   seen[id]=true
+  }
+ }
+ if len(seen)!=len(fn.Values)-1{return false}
+ for _,id:=range block.Term.Inputs{if !seen[id]{return false}}
+ return true
+}
