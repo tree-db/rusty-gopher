@@ -242,11 +242,12 @@ fn main(){
 	}
 }
 
-func TestTypedIRReadableModuleProductRefusesMixedLayoutAndClearsPlan(t *testing.T){
+func TestTypedIRReadableModuleProductRefusesCombinedUnsupportedProfileAndClearsPlan(t *testing.T){
 	p,q:=readableModuleProductSource(t,true)
 	p.Compiler.typedIRReadableLocals=true
-	if err:=emitTypedIR(p,q);err==nil||!strings.Contains(err.Error(),"other readable layout emission"){
-		t.Fatalf("mixed unsupported opt-in emission accepted: %v",err)
+	p.Compiler.heapClasses="unsupported"
+	if err:=emitTypedIR(p,q);err==nil||!strings.Contains(err.Error(),"append or diagnostic emission"){
+		t.Fatalf("combined readable emission accepted an unsupported append profile: %v",err)
 	}
-	if p.readableModulePlan!=nil{t.Fatal("refused readable module emission leaked naming plan")}
+	if p.readableModulePlan!=nil{t.Fatal("refused combined readable emission leaked naming plan")}
 }

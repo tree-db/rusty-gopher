@@ -39,10 +39,140 @@ func TestTypedIRReadableModuleQualificationRosterControls(t *testing.T){
  }
 }
 
-// Fresh complete command qualification, independent of the source-only
-// emitted-inventory fixture. Exercise current production CLI and both
-// default/readable generated Rust profiles against one native command.
-func TestTypedIRReadableModuleCurrentCLIParity(t *testing.T) {
+// Both independent complete commands use this exact ordinary CLI,
+// native and Go-free generated Rust custody. Keep fixture-specific
+// source/alias checks separate from the shared physical build proof.
+type typedIRReadableNamingParityFixture struct{
+ layout string
+ source map[string]string
+ aliases map[string]string
+ packages map[string]string
+ expectedStderr string
+ verifySources func(*testing.T,func(string,string)[]byte,string,string)
+}
+
+// Existing independently qualified readable-module regression. Its
+// original input bytes and source/call checks remain unchanged.
+func TestTypedIRReadableModuleCurrentCLIParity(t *testing.T){
+ const module="example.test/lexical_graph_demo"
+ source:=map[string]string{
+  "go.mod":`module example.test/lexical_graph_demo
+
+go 1.26.0
+`,
+  "main.go":`package main
+import (
+ left "example.test/lexical_graph_demo/alpha/format"
+ right "example.test/lexical_graph_demo/beta/format"
+ memory "example.test/lexical_graph_demo/storage"
+)
+var starting = left.Pack(3)
+func main(){
+ apply := right.Factory(starting)
+ total := 0
+ for n := range sequence { total += n }
+ println(starting,apply(5),total,memory.Value())
+}
+`,
+  "sequence.go":`package main
+func sequence(yield func(int)bool){
+ for n:=1;n<4;n++ {if !yield(n){return}}
+}
+`,
+  "alpha/format/pack.go":`package codec
+func Pack(n int)int{return twice(n)+1}
+`,
+  "alpha/format/helper.go":`package codec
+func twice(n int)int{return n*2}
+`,
+  "beta/format/factory.go":`package codec
+func Factory(seed int)func(int)int{return func(delta int)int{return seed+delta}}
+`,
+  "storage/memory.go":`package go_memory
+func Value()int{return 13}
+`,
+ }
+ aliases:=map[string]string{module:"lexical_graph_demo",module+"/alpha/format":"alpha_format_codec",module+"/beta/format":"beta_format_codec",module+"/storage":"pkg_go_memory"}
+ actualPackages:=map[string]string{"main.go":module,"sequence.go":module,"alpha/format/pack.go":module+"/alpha/format","alpha/format/helper.go":module+"/alpha/format","beta/format/factory.go":module+"/beta/format","storage/memory.go":module+"/storage"}
+ typedIRReadableNamingCurrentCLIParity(t,typedIRReadableNamingParityFixture{
+  layout:"readable-modules",source:source,aliases:aliases,packages:actualPackages,expectedStderr:"7 12 6 13\n",
+  verifySources:func(t *testing.T,readFile func(string,string)[]byte,plain,readable string){
+ left:=readFile(readable,"src/go/alpha/format/pack.rs")
+ main:=readFile(readable,"src/go/main.rs")
+ if !regexp.MustCompile("crate::alpha_format_codec::s_[0-9]+_g_twice\\b").Match(left)||
+  !regexp.MustCompile("crate::alpha_format_codec::s_[0-9]+_g_Pack\\b").Match(main)||
+  !regexp.MustCompile("crate::beta_format_codec::s_[0-9]+_g_Factory\\b").Match(main)||
+  !regexp.MustCompile("crate::pkg_go_memory::s_[0-9]+_g_Value\\b").Match(main){
+  t.Fatal("actual readable qualified callsites missing")
+ }
+  },
+ })
+}
+
+// Fresh combined layout command, distinct from the source-only combined
+// four-profile test and from the previous module-only runtime fixture.
+func TestTypedIRCombinedReadableCurrentCLIParity(t *testing.T){
+ const module="example.test/combined_live"
+ source:=map[string]string{
+  "go.mod":"module "+module+"\n\ngo 1.26.0\n",
+  "main.go":`package main
+import (
+ east "example.test/combined_live/east/stream"
+ west "example.test/combined_live/west/stream"
+)
+var initial = east.Encode(3)
+func main(){
+ west_stream_counter := initial
+ apply := west.Make(west_stream_counter)
+ { west_stream_counter := apply(5); println(west_stream_counter) }
+ total := 0
+ for n:=range sequence { total += n }
+ println(west_stream_counter,total)
+}
+`,
+  "sequence.go":`package main
+func sequence(yield func(int)bool){
+ for n:=2;n<5;n++ {if !yield(n){return}}
+}
+`,
+  "east/stream/encode.go":"package counter\nfunc Encode(n int)int{return twice(n)+1}\n",
+  "east/stream/private.go":"package counter\nfunc twice(n int)int{return n*2}\n",
+  "west/stream/factory.go":"package counter\nfunc Make(seed int)func(int)int{return func(delta int)int{return seed+delta}}\n",
+ }
+ aliases:=map[string]string{module:"combined_live",module+"/east/stream":"east_stream_counter",module+"/west/stream":"west_stream_counter"}
+ packages:=map[string]string{"main.go":module,"sequence.go":module,"east/stream/encode.go":module+"/east/stream","east/stream/private.go":module+"/east/stream","west/stream/factory.go":module+"/west/stream"}
+ typedIRReadableNamingCurrentCLIParity(t,typedIRReadableNamingParityFixture{
+  layout:"readable",source:source,aliases:aliases,packages:packages,expectedStderr:"12\n7 9\n",
+  verifySources:func(t *testing.T,readFile func(string,string)[]byte,plain,readable string){
+   t.Helper()
+   east:=readFile(readable,"src/go/east/stream/encode.rs")
+   now:=readFile(readable,"src/go/main.rs")
+   old:=readFile(plain,"src/go/main.rs")
+   if !regexp.MustCompile("crate::east_stream_counter::s_[0-9]+_g_twice\\b").Match(east)||
+    !regexp.MustCompile("crate::east_stream_counter::s_[0-9]+_g_Encode\\b").Match(now)||
+    !regexp.MustCompile("crate::west_stream_counter::s_[0-9]+_g_Make\\b").Match(now){
+    t.Fatal("actual combined qualified callsites missing")
+   }
+   // The actual range callback selects Place storage for this
+   // function. Match its exact declared storage type in both layouts;
+   // the naming profile must not hide or change that representation.
+   legacy:=regexp.MustCompile("let mut v_[0-9]+_g_west_stream_counter: crate::go_memory::Place<i64>")
+   if len(legacy.FindAll(old,-1))!=2||legacy.Match(now)||
+    bytes.Contains(now,[]byte("let mut west_stream_counter: crate::go_memory::Place<i64>"))||
+    bytes.Count(now,[]byte("let mut west_stream_counter_2: crate::go_memory::Place<i64>"))!=1||
+    bytes.Count(now,[]byte("let mut west_stream_counter_3: crate::go_memory::Place<i64>"))!=1||
+    readableLocalRawControl(string(now)){
+    t.Fatalf("actual combined module alias/shadow bindings differ: %s",now)
+   }
+  },
+ })
+}
+
+func typedIRReadableNamingCurrentCLIParity(t *testing.T,fixture typedIRReadableNamingParityFixture){
+ t.Helper()
+ if (fixture.layout!="readable-modules"&&fixture.layout!="readable")||fixture.verifySources==nil||len(fixture.source)<2||len(fixture.aliases)==0||len(fixture.packages)!=len(fixture.source)-1{
+  t.Fatal("different ordinary readable fixture qualification contract")
+ }
  if runtime.Version()!="go1.26.3"||runtime.GOOS!="linux"||runtime.GOARCH!="amd64"{
   t.Skip("exact readable module SDK profile unavailable")
  }
@@ -102,44 +232,7 @@ func TestTypedIRReadableModuleCurrentCLIParity(t *testing.T) {
  compiler,native:=filepath.Join(work,"current-go2rust"),filepath.Join(work,"native")
  run("actual current production CLI build",repo,goEnv,0,120*time.Second,goBin,"build","-buildvcs=false","-trimpath","-o",compiler,".")
  if info,err:=os.Lstat(compiler);err!=nil||!info.Mode().IsRegular(){t.Fatal("missing actual freshly linked compiler")}
- const module="example.test/lexical_graph_demo"
- source:=map[string]string{
-  "go.mod":`module example.test/lexical_graph_demo
-
-go 1.26.0
-`,
-  "main.go":`package main
-import (
- left "example.test/lexical_graph_demo/alpha/format"
- right "example.test/lexical_graph_demo/beta/format"
- memory "example.test/lexical_graph_demo/storage"
-)
-var starting = left.Pack(3)
-func main(){
- apply := right.Factory(starting)
- total := 0
- for n := range sequence { total += n }
- println(starting,apply(5),total,memory.Value())
-}
-`,
-  "sequence.go":`package main
-func sequence(yield func(int)bool){
- for n:=1;n<4;n++ {if !yield(n){return}}
-}
-`,
-  "alpha/format/pack.go":`package codec
-func Pack(n int)int{return twice(n)+1}
-`,
-  "alpha/format/helper.go":`package codec
-func twice(n int)int{return n*2}
-`,
-  "beta/format/factory.go":`package codec
-func Factory(seed int)func(int)int{return func(delta int)int{return seed+delta}}
-`,
-  "storage/memory.go":`package go_memory
-func Value()int{return 13}
-`,
- }
+ source:=fixture.source
  for path,raw:=range source{
   dst:=filepath.Join(input,filepath.FromSlash(path))
   if err=os.MkdirAll(filepath.Dir(dst),0700);err!=nil{t.Fatal(err)}
@@ -165,10 +258,10 @@ func Value()int{return 13}
  args:=[]string{"translate","--source",input,"--package",".","--backend","typed-ir","--tests","omit","--postprocess","none"}
  plain,readable,rejected:=filepath.Join(work,"plain crate"),filepath.Join(work,"readable crate"),filepath.Join(work,"rejected")
  run("actual default production CLI",input,goEnv,0,60*time.Second,compiler,append(append([]string(nil),args...),"--out",plain)...)
- run("actual readable module production CLI",input,goEnv,0,60*time.Second,compiler,append(append([]string(nil),args...),"--out",readable,"--rust-layout","readable-modules")...)
- _,refusal:=run("actual readable module source-map exclusion",input,goEnv,2,60*time.Second,compiler,append(append([]string(nil),args...),"--out",rejected,"--rust-layout","readable-modules","--rust-source-map")...)
+ run("actual readable naming production CLI",input,goEnv,0,60*time.Second,compiler,append(append([]string(nil),args...),"--out",readable,"--rust-layout",fixture.layout)...)
+ _,refusal:=run("actual readable naming source-map exclusion",input,goEnv,2,60*time.Second,compiler,append(append([]string(nil),args...),"--out",rejected,"--rust-layout",fixture.layout,"--rust-source-map")...)
  var refusalDetail struct{Code,Detail string}
- if json.Unmarshal(refusal,&refusalDetail)!=nil||refusalDetail.Code!="typed-ir-readable-modules"||!strings.Contains(refusalDetail.Detail,"source-map profile"){t.Fatalf("different actual opt-in exclusion: %s",refusal)}
+ if json.Unmarshal(refusal,&refusalDetail)!=nil||refusalDetail.Code!="typed-ir-"+fixture.layout||!strings.Contains(refusalDetail.Detail,"source-map profile"){t.Fatalf("different actual opt-in exclusion: %s",refusal)}
  if _,err=os.Lstat(rejected);!os.IsNotExist(err){t.Fatal("refused opt-in wrote output")}
  readFile:=func(dir,path string)[]byte{
   t.Helper()
@@ -182,8 +275,7 @@ func Value()int{return 13}
  if !bytes.Equal(defaultManifest,readableManifest)||json.Unmarshal(readableManifest,&manifest)!=nil||manifest.Schema!="go2rust-manifest/v1"||manifest.Backend!="typed-ir"||len(manifest.Files)!=len(source)-1{
   t.Fatal("default/readable actual source ownership differs")
  }
- aliases:=map[string]string{module:"lexical_graph_demo",module+"/alpha/format":"alpha_format_codec",module+"/beta/format":"beta_format_codec",module+"/storage":"pkg_go_memory"}
- actualPackages:=map[string]string{"main.go":module,"sequence.go":module,"alpha/format/pack.go":module+"/alpha/format","alpha/format/helper.go":module+"/alpha/format","beta/format/factory.go":module+"/beta/format","storage/memory.go":module+"/storage"}
+ aliases,actualPackages:=fixture.aliases,fixture.packages
  seen:=make(map[string]bool)
  for _,row:=range manifest.Files{
   pkg,ok:=actualPackages[row.Go]
@@ -242,21 +334,14 @@ func Value()int{return 13}
   if len(oldNames)!=len(newNames)||len(oldNames)==0{t.Fatal("missing corresponding actual unchanged ABI",row.Go)}
   for n:=range oldNames{if oldNames[n][1]!=newNames[n][1]{t.Fatal("different actual unqualified ABI",row.Go)}}
  }
- left:=readFile(readable,"src/go/alpha/format/pack.rs")
- main:=readFile(readable,"src/go/main.rs")
- if !regexp.MustCompile("crate::alpha_format_codec::s_[0-9]+_g_twice\\b").Match(left)||
-  !regexp.MustCompile("crate::alpha_format_codec::s_[0-9]+_g_Pack\\b").Match(main)||
-  !regexp.MustCompile("crate::beta_format_codec::s_[0-9]+_g_Factory\\b").Match(main)||
-  !regexp.MustCompile("crate::pkg_go_memory::s_[0-9]+_g_Value\\b").Match(main){
-  t.Fatal("actual readable qualified callsites missing")
- }
+ fixture.verifySources(t,readFile,plain,readable)
  run("actual new native Go build",input,goEnv,0,120*time.Second,goBin,"build","-buildvcs=false","-trimpath","-mod=readonly","-o",native,".")
  if info,err:=os.Lstat(native);err!=nil||!info.Mode().IsRegular(){t.Fatal("missing actual freshly linked native")}
  runEnv:=[]string{"PATH="+runtimePath,"HOME="+empty,"TMPDIR="+isolatedTmp,"LC_ALL=C","GOTRACEBACK=none"}
  if entries,err:=os.ReadDir(runtimePath);err!=nil||len(entries)!=0{t.Fatal("runtime executable path is not empty")}
  if entries,err:=os.ReadDir(empty);err!=nil||len(entries)!=0{t.Fatal("native run cwd not empty")}
  nativeOut,nativeErr:=run("fresh native Go command",empty,runEnv,0,10*time.Second,native)
- if len(nativeOut)!=0||string(nativeErr)!="7 12 6 13\n"{t.Fatalf("unexpected exact native streams %q %q",nativeOut,nativeErr)}
+ if len(nativeOut)!=0||string(nativeErr)!=fixture.expectedStderr{t.Fatalf("unexpected exact native streams %q %q",nativeOut,nativeErr)}
  for _,crate:=range []string{plain,readable}{
   // Inspect the entire physical generated crate before Cargo sees it.
   // Only this root manifest is admitted; build scripts, nested manifests,

@@ -903,7 +903,7 @@ func Run() (exit int) {
 	}()
 	if len(os.Args)>1&&os.Args[1]=="diagnose-rust"{return runTypedIRDiagnoseRust(os.Args[2:])}
 	if len(os.Args) < 2 || os.Args[1] != "translate" {
-		fmt.Fprintln(os.Stderr, "usage: go2rust translate --source GO_MODULE --out NEW_DIRECTORY [--backend legacy|typed-ir] [--package ./relative/package | --entry-file ./relative/command.go] [--tests include|omit|unit|named-unit|unit-examples|examples|stock-external-unit] [--test-file NAME_test.go] [--example-root ExampleName] [--stock-external-root TestName] [--omit-unit-root TestName] [--omit-example-root ExampleName] [--test-fixtures DIR] [--bench-replay N] [--stdlib-calls] [--manual-adapters MANIFEST] [--manual-maintain [--manual-previous DIR] [--manual-previous-ledger-sha256 SHA] [--manual-candidate ID]] [--diagnostics NEW_JSON [--diagnostic-scope reachable|selected]] [--rust-source-map] [--source-dispositions MANIFEST] [--manual-local-resources MANIFEST] [--external-manual-adapters MANIFEST] [--manual-dependency-capsules MANIFEST --native-init-evidence RECEIPT] [--initialized-library-export NAME | --initialized-library-byte-snapshot-export NAME | --initialized-library-byte-input-export NAME | --initialized-library-byte-error-export NAME (repeat; typed-ir ordinary library) | --initialized-library-resource-factory NAME --initialized-library-resource-method NAME | --initialized-library-resource-byte-input-method NAME | --initialized-library-resource-byte-error-method NAME (repeat method selections)] [--postprocess fix|check|fmt|none]")
+		fmt.Fprintln(os.Stderr, "usage: go2rust translate --source GO_MODULE --out NEW_DIRECTORY [--backend legacy|typed-ir] [--package ./relative/package | --entry-file ./relative/command.go] [--tests include|omit|unit|named-unit|unit-examples|examples|stock-external-unit] [--test-file NAME_test.go] [--example-root ExampleName] [--stock-external-root TestName] [--omit-unit-root TestName] [--omit-example-root ExampleName] [--test-fixtures DIR] [--bench-replay N] [--stdlib-calls] [--manual-adapters MANIFEST] [--manual-maintain [--manual-previous DIR] [--manual-previous-ledger-sha256 SHA] [--manual-candidate ID] [--manual-dependency-review]] [--diagnostics NEW_JSON [--diagnostic-scope reachable|selected]] [--rust-source-map] [--source-dispositions MANIFEST] [--manual-local-resources MANIFEST] [--external-manual-adapters MANIFEST] [--manual-dependency-capsules MANIFEST --native-init-evidence RECEIPT] [--initialized-library-export NAME | --initialized-library-byte-snapshot-export NAME | --initialized-library-byte-input-export NAME | --initialized-library-byte-error-export NAME (repeat; typed-ir ordinary library) | --initialized-library-resource-factory NAME --initialized-library-resource-method NAME | --initialized-library-resource-byte-input-method NAME | --initialized-library-resource-byte-error-method NAME (repeat method selections)] [--postprocess fix|check|fmt|none]")
 		fmt.Fprintln(os.Stderr,"       go2rust diagnose-rust --generated PROJECT --report NEW_JSON [--expected-source-map-sha256 SHA256]")
 		return 2
 	}
@@ -1000,6 +1000,7 @@ func Run() (exit int) {
 	mode := f.String("postprocess", "fix", "fix (default), check, fmt, or none")
 	manualAdapters := f.String("manual-adapters", "", "explicit typed-ir local manual body manifest, ordinary command with --postprocess none")
 	manualMaintain := f.Bool("manual-maintain", false, "report manual/generated ownership and stable source contracts for a fresh typed-ir command output")
+	manualDependencyReview := f.Bool("manual-dependency-review", false, "report exact checked direct original source dependency changes for ordinary active v1 manual bodies; no transitive or promotion claim")
 	manualPrevious := f.String("manual-previous", "", "verify an earlier maintenance output and compare a fresh generation without replacing it")
 	manualPreviousLedgerSHA := f.String("manual-previous-ledger-sha256", "", "explicit trusted earlier V10-derived ownership ledger SHA256, required with derived previous output")
 	manualCandidate := f.String("manual-candidate", "", "try generating one explicit maintained declaration ID in a separate new output; not promotion")
@@ -1015,7 +1016,7 @@ func Run() (exit int) {
 	utcClock := f.Bool("utc-clock", false, "opt into the checked real-clock profile with a Go TZ=UTC reference")
 	wallCalendarUTC := f.Bool("closed-wall-calendar-utc", false, "opt into ordinary wall dates and immutable fixed locations under pinned Linux/amd64 Go and TZ=UTC")
 	wholeExternalPin := f.String("whole-external-source-pin", "", "authenticated whole dependency root for one offline selected command")
-	layout := f.String("rust-layout", "legacy", "legacy (default), readable for legacy scalar packages, or readable-locals or readable-modules for ordinary typed-ir commands")
+	layout := f.String("rust-layout", "legacy", "legacy (default); readable for legacy scalar packages or combined ordinary typed-ir locals and modules; readable-locals or readable-modules for isolated ordinary typed-ir naming")
 	http1Profile := f.String("http1-profile", "", "opt into http1-static-hyper-v1 for bounded static net/http commands (pinned native Rust crates)")
 	stdlibCalls := f.Bool("stdlib-calls", false, "record the emitted source sites for audited standard library adapters")
 	if f.Parse(os.Args[2:]) != nil || *out == "" || f.NArg() != 0 {
@@ -1060,12 +1061,14 @@ func Run() (exit int) {
 	}
 	manualSpecified,externalManualSpecified := false,false
 	maintenanceSpecified,previousSpecified,previousLedgerSpecified,candidateSpecified := false,false,false,false
+	dependencyReviewSpecified:=false
 	capsulesSpecified,nativeEvidenceSpecified := false,false
 	diagnosticSpecified,diagnosticScopeSpecified := false,false
 	selectedSourceSpecified,ordinaryResourceSpecified:=false,false
 	f.Visit(func(option *flag.Flag){
 		if option.Name=="manual-adapters"{manualSpecified=true}
 		if option.Name=="manual-maintain"{maintenanceSpecified=true}
+		if option.Name=="manual-dependency-review"{dependencyReviewSpecified=true}
 		if option.Name=="manual-previous"{previousSpecified=true}
 		if option.Name=="manual-previous-ledger-sha256"{previousLedgerSpecified=true}
 		if option.Name=="manual-candidate"{candidateSpecified=true}
@@ -1084,6 +1087,11 @@ func Run() (exit int) {
 			candidateSpecified&&(*manualCandidate==""||*manualPrevious==""||*manualAdapters==""){
 			fail("typed-ir-manual-maintenance","explicit --manual-maintain requires typed-ir; candidate requires nonempty manual manifest, previous active generation and ID")
 		}
+	}
+	if dependencyReviewSpecified&&(!*manualDependencyReview||*backend!="typed-ir"||!*manualMaintain||!manualSpecified||*manualAdapters==""||
+		*tests!="omit"||*mode!="none"||*appendProfile!=""||candidateSpecified||previousLedgerSpecified||diagnosticSpecified||diagnosticScopeSpecified||
+		*rustSourceMap||selectedSourceSpecified||ordinaryResourceSpecified||externalManualSpecified||capsulesSpecified||nativeEvidenceSpecified){
+		fail("typed-ir-manual-maintenance","direct dependency review requires explicit ordinary active v1 manual maintenance and manifest, tests omit, postprocess none, no candidate, source-map or other manual/provider profile")
 	}
 	if diagnosticSpecified||diagnosticScopeSpecified{
 		if !diagnosticSpecified||*diagnosticReport==""||*backend!="typed-ir"||(*diagnosticScope!="reachable"&&*diagnosticScope!="selected")||
@@ -1117,18 +1125,18 @@ func Run() (exit int) {
 	}
 	if *backend == "typed-ir" {
 		if *tests != "omit" && *tests != "unit" { fail("typed-ir", "expected --tests omit or --tests unit for the generic backend") }
-		readableLocals := *layout == "readable-locals"
-		readableModules := *layout == "readable-modules"
+		readableLocals := *layout == "readable-locals" || *layout == "readable"
+		readableModules := *layout == "readable-modules" || *layout == "readable"
 		f.Visit(func(option *flag.Flag) {
 			switch option.Name {
-			case "source", "out", "package", "tests", "postprocess", "backend", "append-profile", "manual-adapters", "manual-maintain", "manual-previous", "manual-previous-ledger-sha256", "manual-candidate", "diagnostics", "diagnostic-scope", "rust-source-map", "source-dispositions", "manual-local-resources", "external-manual-adapters", "manual-dependency-capsules", "native-init-evidence":
+			case "source", "out", "package", "tests", "postprocess", "backend", "append-profile", "manual-adapters", "manual-maintain", "manual-previous", "manual-previous-ledger-sha256", "manual-candidate", "manual-dependency-review", "diagnostics", "diagnostic-scope", "rust-source-map", "source-dispositions", "manual-local-resources", "external-manual-adapters", "manual-dependency-capsules", "native-init-evidence":
 			case "rust-layout":
-				if !readableLocals&&!readableModules { fail("typed-ir", "typed-ir --rust-layout must be readable-locals or readable-modules when explicitly supplied") }
+				if !readableLocals&&!readableModules { fail("typed-ir", "typed-ir --rust-layout must be readable (combined), readable-locals or readable-modules when explicitly supplied") }
 			default: fail("typed-ir", "legacy-only option --"+option.Name+" is not available on this backend")
 			}
 		})
 		return runTypedIRWithOrdinaryResourcesLayout(*src,*selector,*out,*mode,*appendProfile,*tests,*externalManualAdapters,*dependencyCapsules,*nativeInitEvidence,
-			typedIRMaintenanceOptions{Enabled:*manualMaintain,Previous:*manualPrevious,Candidate:*manualCandidate,PreviousLedgerSHA256:*manualPreviousLedgerSHA},
+			typedIRMaintenanceOptions{Enabled:*manualMaintain,Previous:*manualPrevious,Candidate:*manualCandidate,PreviousLedgerSHA256:*manualPreviousLedgerSHA,DependencyReview:*manualDependencyReview},
 			typedIRDiagnosticOptions{Path:*diagnosticReport,Scope:*diagnosticScope},*rustSourceMap,*selectedSourceDispositions,*ordinaryLocalResources,readableLocals,readableModules,*manualAdapters)
 	}
 	if *backend != "legacy" { fail("backend", "expected legacy or typed-ir") }

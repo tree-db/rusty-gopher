@@ -48,6 +48,8 @@ func main(){out:=make(chan any,1);go worker(out);n:=int((<-out).(uint16));printl
  }
  boxes,calls:=0,0
  actualCalls:=map[string]bool{}
+ type emittedCall struct{receiver IRValueID;method typedIRMethodID}
+ expectedCalls:=map[IRValueID]emittedCall{}
  for site,targets:=range methods.edges{
   i:=site.f.Blocks[site.b].Instrs[site.j]
   switch i.Op{
@@ -72,6 +74,11 @@ func main(){out:=make(chan any,1);go worker(out);n:=int((<-out).(uint16));printl
    method:=targetNames[targets[0]]
    if !ok||id!=demanded[method]||len(tags)!=1||tags[0]||actualCalls[method]{t.Fatal("actual interface call selected wrong/multiple adapter targets")}
    for tag:=range tags{if origins.boxed[tag]==nil||!types.Identical(origins.boxed[tag].Go,counter.Type()){t.Fatal("actual call dynamic tag differs")}}
+   if len(i.Results)!=1||i.Results[0]==0||len(i.Inputs)==0||i.Inputs[0]==0{
+    t.Fatal("actual demanded call did not have one exact result/receiver binding")
+   }
+   if _,dup:=expectedCalls[i.Results[0]];dup{t.Fatal("duplicate actual demanded call result")}
+   expectedCalls[i.Results[0]]=emittedCall{i.Inputs[0],id}
    actualCalls[method]=true
   default:t.Fatal("unrelated dynamic effect edge")
   }
@@ -102,4 +109,48 @@ func main(){out:=make(chan any,1);go worker(out);n:=int((<-out).(uint16));printl
     strings.Count(rs,".bind_method::<")!=2||!strings.Contains(rs,"crate::go_shared_empty_interface::SharedInterface")||!strings.Contains(rs,"std::thread::spawn(move ||"){
   t.Fatal("actual emitted demanded adapters/callers/shared worker roster differs")
  }
+ // The two verified IR calls have different argument tuples. Counting
+ // two bind_method spellings is insufficient: prove each actual result
+ // assignment binds its own expected key on its actual receiver SSA.
+ // Use the default emitter's actual symbols in this exact source frame.
+ e:=irRustEmitter{p:p,fn:entry}
+ header:="pub fn "+e.unqualified(entry.Symbol)+"("
+ if strings.Count(rs,header)!=1||len(expectedCalls)!=2{t.Fatal("actual emitted entry/call roster differs")}
+ body:=rs[strings.Index(rs,header):]
+ if end:=strings.Index(body,"\npub fn ");end>=0{body=body[:end]}
+ methodKey:=func(id typedIRMethodID)string{return fmt.Sprintf("crate::go_interface::MethodKey(%d)",id)}
+ checkBindings:=func(text string)(map[IRValueID]string,bool){
+  lines:=map[IRValueID]string{}
+  for _,raw:=range strings.Split(text,"\n"){
+   if !strings.Contains(raw,".bind_method::<"){continue}
+   line:=strings.TrimSpace(raw);matches:=0
+   for result,call:=range expectedCalls{
+    prefix:=e.value(result)+" = ("+e.value(call.receiver)+").bind_method::<"
+    if !strings.HasPrefix(line,prefix){continue}
+    if _,dup:=lines[result];dup||strings.Count(line,"crate::go_interface::MethodKey(")!=1||
+       !strings.Contains(line,">("+methodKey(call.method)+").expect(\"Go interface method dispatch\").call(")||!strings.HasSuffix(line,";"){
+     return nil,false
+    }
+    lines[result]=raw;matches++
+   }
+   if matches!=1{return nil,false}
+  }
+  return lines,len(lines)==len(expectedCalls)
+ }
+ bound,ok:=checkBindings(body)
+ if !ok{t.Fatal("actual interface call result assignment bound wrong/duplicate/missing demanded method key")}
+ // Verify the oracle itself detects an otherwise well-shaped wrong
+ // key (including swapped keys) without mutating the actual emitted
+ // file or executing an application.
+ swapped:=body
+ for result,call:=range expectedCalls{
+  var other typedIRMethodID
+  for _,candidate:=range expectedCalls{if candidate.method!=call.method{other=candidate.method}}
+  raw:=bound[result]
+  if other==0||strings.Count(body,raw)!=1{t.Fatal("actual distinct call assignment witness missing")}
+  wrong:=strings.Replace(raw,methodKey(call.method),methodKey(other),1)
+  if _,ok:=checkBindings(strings.Replace(body,raw,wrong,1));ok{t.Fatal("emitted call oracle accepts another demanded method key")}
+  swapped=strings.Replace(swapped,raw,wrong,1)
+ }
+ if _,ok:=checkBindings(swapped);ok{t.Fatal("emitted call oracle accepts swapped demanded method keys")}
 }

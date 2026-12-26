@@ -71,10 +71,7 @@ func TestTypedIRInitializedLibraryDiagnosticAnonymousInodePublication(t *testing
         if e!=nil||len(rows)!=0{t.Fatal("unavailable anonymous report created an entry",e)}
         return
     }
-    root,stable,err:=typedIRInitializedLibraryDiagnosticReportRoot(parent)
-    if err!=nil{t.Fatal(err)}
-    defer root.Close()
-    dir,err:=root.Open(".")
+    dir,stable,err:=typedIRInitializedLibraryDiagnosticReportRoot(parent)
     if err!=nil{t.Fatal(err)}
     defer dir.Close()
     file,err:=typedIRInitializedLibraryDiagnosticAnonymousReport(dir)
@@ -86,10 +83,72 @@ func TestTypedIRInitializedLibraryDiagnosticAnonymousInodePublication(t *testing
     before,err:=os.ReadDir(parent)
     if err!=nil||len(before)!=0||!stable(){t.Fatal("anonymous report created a mutable temporary directory entry",err)}
     if err=typedIRInitializedLibraryDiagnosticLinkReport(dir,file,"checked.json");err!=nil{t.Fatal(err)}
-    published,err:=root.Lstat("checked.json")
+    published,err:=typedIRInitializedLibraryDiagnosticPublishedIdentity(dir,"checked.json")
     if err!=nil||!published.Mode().IsRegular()||!os.SameFile(original,published){t.Fatal("different actual published report inode",err)}
-    raw,err:=root.ReadFile("checked.json")
+    raw,err:=os.ReadFile(filepath.Join(parent,"checked.json"))
     if err!=nil||string(raw)!="checked report\n"{t.Fatal("different actual published report bytes",err)}
     after,err:=os.ReadDir(parent)
     if err!=nil||len(after)!=1||after[0].Name()!="checked.json"{t.Fatal("unexpected anonymous report directory contents",err)}
+}
+
+func TestTypedIRInitializedLibraryDiagnosticWriteSearchOnlyDirectory(t *testing.T){
+    work,err:=filepath.EvalSymlinks(t.TempDir())
+    if err!=nil||!filepath.IsAbs(work){t.Fatal("could not establish private physical report root",err)}
+    available:=typedIRInitializedLibraryDiagnosticTestCapability(t,work)
+    parent:=filepath.Join(work,"write-search")
+    if err=os.Mkdir(parent,0700);err!=nil{t.Fatal(err)}
+    if err=os.Chmod(parent,0300);err!=nil{t.Fatal(err)}
+    t.Cleanup(func(){if e:=os.Chmod(parent,0700);e!=nil{t.Error(e)}})
+    info,err:=os.Stat(parent)
+    if err!=nil||info.Mode().Perm()!=0300{t.Fatal("different private write/search-only report directory",err)}
+    if os.Geteuid()!=0{
+        if _,e:=os.ReadDir(parent);!os.IsPermission(e){t.Fatal("ordinary directory enumeration was not denied",e)}
+    }
+    const name="report.json"
+    const content="ordinary own-directory report\n"
+    err=typedIRInitializedLibraryDiagnosticWriteReport(parent,name,[]byte(content))
+    if available{
+        if err!=nil{t.Fatal("write/search-only ordinary report refused",err)}
+        if err=typedIRInitializedLibraryDiagnosticWriteReport(parent,name,[]byte("no overwrite"));err==nil||errors.Is(err,errTypedIRInitializedLibraryDiagnosticReportCapability){
+            t.Fatal("ordinary write/search report overwrite or unexpected capability change",err)
+        }
+        raw,e:=os.ReadFile(filepath.Join(parent,name))
+        if e!=nil||string(raw)!=content{t.Fatal("different write/search-only ordinary report bytes",e)}
+    }else{
+        if !errors.Is(err,errTypedIRInitializedLibraryDiagnosticReportCapability){t.Fatal("unavailable report facility did not explicitly refuse",err)}
+        if _,e:=os.Lstat(filepath.Join(parent,name));!os.IsNotExist(e){t.Fatal("unavailable ordinary report created a path",e)}
+    }
+}
+
+func TestTypedIRInitializedLibraryDiagnosticCommittedUnverifiedStatus(t *testing.T){
+    work,err:=filepath.EvalSymlinks(t.TempDir())
+    if err!=nil||!filepath.IsAbs(work){t.Fatal("could not establish private physical report root",err)}
+    available:=typedIRInitializedLibraryDiagnosticTestCapability(t,work)
+    parent:=filepath.Join(work,"report")
+    if err=os.Mkdir(parent,0700);err!=nil{t.Fatal(err)}
+    dir,stable,err:=typedIRInitializedLibraryDiagnosticReportRoot(parent)
+    if err!=nil{t.Fatal(err)}
+    defer dir.Close()
+    checks:=0
+    // This is an ordinary positive own-directory publication with
+    // deliberately unavailable final verification, not a mutation or
+    // race against a report path. The successful link must not be
+    // misreported as a prepublication failure or removed.
+    uncertainAfterCommit:=func()bool{
+        checks++
+        return checks<=2&&stable()
+    }
+    const name="report.json"
+    const content="ordinary committed report\n"
+    err=typedIRInitializedLibraryDiagnosticPublish(dir,uncertainAfterCommit,name,[]byte(content))
+    if available{
+        if !errors.Is(err,errTypedIRInitializedLibraryDiagnosticReportCommittedUnverified)||checks!=3{
+            t.Fatal("missing distinct committed-but-unverified status",err,checks)
+        }
+        raw,e:=os.ReadFile(filepath.Join(parent,name))
+        if e!=nil||string(raw)!=content{t.Fatal("committed own report was not retained",e)}
+    }else{
+        if !errors.Is(err,errTypedIRInitializedLibraryDiagnosticReportCapability){t.Fatal("unavailable report was mislabeled committed",err)}
+        if _,e:=os.Lstat(filepath.Join(parent,name));!os.IsNotExist(e){t.Fatal("unavailable report unexpectedly published",e)}
+    }
 }
