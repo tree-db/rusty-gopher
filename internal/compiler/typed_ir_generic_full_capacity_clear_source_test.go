@@ -70,8 +70,11 @@ func main(){
         var fullView,zeroView *ast.SliceExpr
         var fullObject *types.Var
         var ret *ast.ReturnStmt
+        var guard *ast.IfStmt
         ast.Inspect(f.Body,func(n ast.Node)bool{
             switch x:=n.(type){
+            case *ast.IfStmt:
+                if guard!=nil{t.Fatal("actual unique recycle capacity guard")};guard=x
             case *ast.AssignStmt:
                 if x.Tok!=token.DEFINE||len(x.Lhs)!=1||len(x.Rhs)!=1{return true}
                 id,ok:=x.Lhs[0].(*ast.Ident)
@@ -176,6 +179,78 @@ func main(){
         if zero.block!=zeroIR.block||zero.index>=zeroIR.index||len(zero.op.Results)!=1||
             zero.op.Results[0]!=zeroIR.op.Inputs[1]||zero.op.Constant==nil||constant.Sign(zero.op.Constant)!=0||
             stores!=1||returned!=1{t.Fatal("actual literal zero high bound and full-cap return")}
+        // Rejoin the checked strict capacity gate to the exact
+        // sampled header and limit formal. The selected false edge
+        // must reach the complete clear-and-return path above.
+        if guard==nil||guard.Init!=nil||guard.Else!=nil||len(guard.Body.List)!=1{t.Fatal("actual original recycle capacity guard")}
+        condition,ok:=guard.Cond.(*ast.BinaryExpr)
+        if !ok||condition.Op!=token.GTR{t.Fatal("actual strict source capacity limit")}
+        guardCap,ok:=condition.X.(*ast.CallExpr)
+        guardLimit,ok2:=condition.Y.(*ast.Ident)
+        if !ok||!ok2||len(guardCap.Args)!=1||guardCap.Ellipsis.IsValid(){t.Fatal("actual checked capacity guard operands")}
+        guardFun,ok:=guardCap.Fun.(*ast.Ident)
+        guardArg,ok2:=guardCap.Args[0].(*ast.Ident)
+        if !ok||!ok2||info.Uses[guardFun]!=types.Universe.Lookup("cap")||
+            info.Uses[guardArg]!=sourceParam||info.Uses[guardLimit]!=p.Symbols[f.Params[1]].Object{
+            t.Fatal("actual source guard original header and checked limit formal")
+        }
+        guardLoad:=find(IRLoad,guardCap.Args[0])
+        guardCapacity:=find(IRCap,guardCap)
+        limitLoad:=find(IRLoad,guardLimit)
+        gt:=find(IRBinary,condition)
+        if !slotLoad(guardLoad,f.Params[0])||!slotLoad(limitLoad,f.Params[1])||
+            len(guardCapacity.op.Inputs)!=1||len(guardCapacity.op.Results)!=1||
+            guardCapacity.op.Symbol==0||p.Symbols[guardCapacity.op.Symbol].Object!=types.Universe.Lookup("cap")||
+            guardCapacity.op.Inputs[0]!=guardLoad.op.Results[0]||gt.op.Token!=token.GTR||
+            len(gt.op.Inputs)!=2||len(gt.op.Results)!=1||gt.op.Inputs[0]!=guardCapacity.op.Results[0]||gt.op.Inputs[1]!=limitLoad.op.Results[0]||
+            guardLoad.block!=gt.block||guardCapacity.block!=gt.block||limitLoad.block!=gt.block||
+            !(guardLoad.index<guardCapacity.index&&guardCapacity.index<limitLoad.index&&limitLoad.index<gt.index){
+            t.Fatal("actual selected strict capacity guard source/IR dataflow")
+        }
+        branch:=f.Blocks[gt.block].Term
+        if f.Entry!=gt.block||branch.Kind!=IRBranch||branch.Span!=p.SpanNode(guard)||len(branch.Inputs)!=1||branch.Inputs[0]!=gt.op.Results[0]||
+            len(branch.Targets)!=2||branch.Targets[0]==0||branch.Targets[1]==0||branch.Targets[0]==branch.Targets[1]||
+            int(branch.Targets[0])>=len(f.Blocks)||int(branch.Targets[1])>=len(f.Blocks){
+            t.Fatal("actual selected strict capacity guard branch")
+        }
+        trueBlock,falseBlock:=f.Blocks[branch.Targets[0]],f.Blocks[branch.Targets[1]]
+        yes,ok:=guard.Body.List[0].(*ast.ReturnStmt)
+        if !ok||len(yes.Results)!=1||trueBlock.Term.Kind!=IRReturn||trueBlock.Term.Span!=p.SpanNode(yes)||len(trueBlock.Term.Inputs)!=1||
+            falseBlock.Term.Kind!=IRJump||falseBlock.Term.Span!=p.SpanNode(guard)||len(falseBlock.Term.Targets)!=1||
+            falseBlock.Term.Targets[0]!=fullIR.block||len(falseBlock.Instrs)!=0{
+            t.Fatal("actual over-limit nil return and false edge to selected full-cap clearing body")
+        }
+        nilIdent,ok:=yes.Results[0].(*ast.Ident)
+        if !ok||info.Uses[nilIdent]!=types.Universe.Lookup("nil"){t.Fatal("actual checked guard returns nil")}
+        nilResult:=trueBlock.Term.Inputs[0]
+        if nilResult==0||int(nilResult)>=len(f.Values){t.Fatal("actual guard returned value")}
+        nilType:=f.Values[nilResult].Type
+        if nilType==0||int(nilType)>=len(p.Types)||p.Types[nilType].Go==nil||!types.Identical(p.Types[nilType].Go,slice){
+            t.Fatal("actual typed nil result slice")
+        }
+        nilCount:=0
+        for _,i:=range trueBlock.Instrs{
+            if i.Op==IRZero&&len(i.Results)==1&&i.Results[0]==nilResult&&len(i.Inputs)==0&&len(i.Places)==0&&i.Symbol==0{
+                nilCount++
+            }
+        }
+        if nilCount!=1{t.Fatal("actual selected typed nil return producer")}
+        // The two concrete slices have ordinary i64 and ordinary
+        // typed Cell pointer storage. Recover the exact record ID
+        // from the checked nominal, not the instruction renderer.
+        nilElement:="i64"
+        if !types.Identical(arg,types.Typ[types.Int]){
+            ptr,ok:=arg.(*types.Pointer)
+            if !ok{t.Fatal("actual expected pointer element specialization")}
+            var rid IRTypeID
+            for _,row:=range p.Types[1:]{
+                if row.Go!=nil&&types.Identical(row.Go,ptr.Elem()){
+                    if rid!=0{t.Fatal("actual unique checked pointer record carrier")};rid=row.ID
+                }
+            }
+            if rid==0{t.Fatal("actual pointer record carrier")}
+            nilElement=fmt.Sprintf("crate::go_memory::Ptr<crate::go_memory_types::Record_%d>",rid)
+        }
         if e=verifyTypedIRFunction(p,f);e!=nil{t.Fatal("actual ordinary generic concrete function",e)}
         // Build the expected physical operations independently from
         // the exact source-authenticated SSA results and local slots.
@@ -194,6 +269,19 @@ func main(){
                 view.Results[0],view.Inputs[0],view.Inputs[1])
         }
         selected[f.Instance]=selectedEmission{f,[]string{
+            fmt.Sprintf("let mut pc: u32 = %d;\nloop {\nmatch pc {",gt.block),
+            fmt.Sprintf("\n%d => {\n",gt.block),
+            loadLine(guardLoad.op.Results[0],original),
+            fmt.Sprintf("t_%d = (t_%d).cap();",guardCapacity.op.Results[0],guardCapacity.op.Inputs[0]),
+            loadLine(limitLoad.op.Results[0],localName(f.Params[1])),
+            fmt.Sprintf("t_%d = (t_%d > t_%d);",gt.op.Results[0],gt.op.Inputs[0],gt.op.Inputs[1]),
+            fmt.Sprintf("pc = if t_%d { %d } else { %d };",gt.op.Results[0],trueBlock.ID,falseBlock.ID),
+            fmt.Sprintf("\n%d => {\n",trueBlock.ID),
+            fmt.Sprintf("t_%d = <crate::go_memory::Slice<%s>>::default();",nilResult,nilElement),
+            fmt.Sprintf("return t_%d.clone();",nilResult),
+            fmt.Sprintf("\n%d => {\n",falseBlock.ID),
+            fmt.Sprintf("pc = %d;",fullIR.block),
+            fmt.Sprintf("\n%d => {\n",fullIR.block),
             loadLine(fullLoad.op.Results[0],original),
             loadLine(capLoad.op.Results[0],original),
             fmt.Sprintf("t_%d = (t_%d).cap();",capIR.op.Results[0],capIR.op.Inputs[0]),
