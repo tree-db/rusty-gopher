@@ -119,6 +119,7 @@ func authenticateTypedIRBytesSearchSelection(profile *typedIRStockProfile,source
         "compare_amd64.s":"9e9482d340d3ff9a4b2aae6350fe02e80938d2cffea2ddf7f209d9c77ea93c15",
         "count_native.go":"d3eff88a61aafe415c85c0e9856bf1a22a3a0806ac116569cbc3451e8e01826f",
         "count_amd64.s":"c8a0ddfc1cc2c278d3076003a2b4fc7c7786669cdcee9f782bd9ecfaa0bb07cc",
+        "equal_generic.go":"d6c5c106505c972fab2400024c14e04aa7eee1f972826e3b56787ee09f169247",
         "equal_native.go":"1db4aa0b4f804a208dbe4e8894fe05949d72e9b4492ef9fcac517e00571fe02f",
         "equal_amd64.s":"d5c88b17e90ab21582c77774684d90ca244f3224f09d05625de4d9c2d56b2b21",
         "index_amd64.go":"77d0b48b8915657b09447ba36b163134a0e3fd08a776668dbf2dadfda6915bb4",
