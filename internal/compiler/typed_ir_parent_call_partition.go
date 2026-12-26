@@ -119,6 +119,22 @@ func prepareTypedIRParentCalls(p *IRProgram,q *typedIRInterfacePlanner)*typedIRP
     b:=q.familyBindings;entry:=p.Function(p.Entry);if entry==nil{return nil}
     edges:=map[typedIRParentCallSite]*IRFunction{};out:=map[*IRFunction][]*IRFunction{}
     var workerRoots,initRoots []*IRFunction
+    // Per-package var initializers (InitOwner) and every explicit func init
+    // execute before the ordinary entry. An init can legally call main,
+    // which can in turn call otherwise seemingly parent-only helpers.
+    startupFuncs:=map[*IRFunction]bool{}
+    for j:=1;j<len(p.Packages);j++{
+        pkg:=&p.Packages[j];if pkg.ID!=IRPackageID(j)||pkg.Source==nil||pkg.Source.Info==nil{return nil}
+        for _,id:=range pkg.InitFuncs{
+            if id==0||int(id)>=len(p.Symbols){return nil}
+            f:=p.Function(id);sym:=p.Symbols[id]
+            fn,ok:=sym.Object.(*types.Func)
+            if !ok||f==nil||startupFuncs[f]||f.Symbol!=id||f.Package!=pkg.ID||f.Decl==nil||f.Decl.Name==nil||f.InitOwner||f.Receiver!=0||
+                sym.ID!=id||sym.Kind!=IRSymbolFunc||sym.Package!=pkg.ID||fn.Pkg()!=pkg.Source.Type||fn.Name()!="init"||pkg.Source.Info.Defs[f.Decl.Name]!=fn{return nil}
+            sig,ok:=fn.Type().(*types.Signature);if !ok||sig.Recv()!=nil||sig.Params().Len()!=0||sig.Results().Len()!=0{return nil}
+            initRoots=append(initRoots,f);startupFuncs[f]=true
+        }
+    }
     for _,f:=range p.Functions{
         if f==nil||p.Function(f.Symbol)!=f{return nil}
         if f.InitOwner{initRoots=append(initRoots,f)}
