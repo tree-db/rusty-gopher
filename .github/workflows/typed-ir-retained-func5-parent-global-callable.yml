@@ -1,0 +1,123 @@
+name: Retained unchanged func5 original with checked parent-sampled callable
+on:
+  pull_request:
+    paths:
+      - '.github/workflows/typed-ir-retained-func5-parent-global-callable.yml'
+      - 'internal/compiler/**'
+      - 'scripts/verify/replay-measured-ordinary.py'
+      - 'testdata/typed_ir/retained-func5-parent-global-callable/**'
+permissions:
+  contents: read
+concurrency:
+  group: typed-ir-retained-func5-parent-global-callable-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+jobs:
+  retained-func5:
+    name: Optional / unchanged affected func5 candidate with retained native
+    if: ${{ github.event.pull_request.head.repo.full_name == github.repository && github.head_ref == 'generic/retained-func5-parent-global-callable' }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    env:
+      GOTOOLCHAIN: local
+      GOENV: 'off'
+      GOWORK: 'off'
+      GOFLAGS: ''
+      GOOS: linux
+      GOARCH: amd64
+      GOAMD64: v1
+      CGO_ENABLED: '0'
+      GOEXPERIMENT: ''
+      GODEBUG: ''
+      GOFIPS140: 'off'
+      GOCACHEPROG: ''
+      GOMAXPROCS: '2'
+      GOTELEMETRY: 'off'
+      GOPROXY: 'off'
+      GOSUMDB: 'off'
+      RUSTUP_TOOLCHAIN: '1.93.1'
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          persist-credentials: false
+          fetch-depth: 2
+      - uses: ./.github/actions/toolchain
+      - name: Measure current affected callable original against retained native source
+        shell: bash
+        env:
+          EVENT_HEAD: ${{ github.event.pull_request.head.sha }}
+          EXPECTED_BASE: e2f4a50fd1e520603b65bc021dc1463e80e70adf
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          test "$(git rev-parse HEAD^1)" = "$EXPECTED_BASE"
+          test "$(git rev-parse HEAD^1^{tree})" = 7ae2f10196831c56e899cebee41299ac83138943
+          test "$(git rev-parse HEAD^2)" = "$EVENT_HEAD"
+          test "$(git rev-parse HEAD^{tree})" = "$(git rev-parse "$EVENT_HEAD^{tree}")"
+          test -z "$(git status --porcelain --untracked-files=all)"
+          test "$(git diff --name-only HEAD^1 HEAD)" = "$(printf '%s\n' '.github/workflows/typed-ir-retained-func5-parent-global-callable.yml' 'internal/compiler/typed_ir_go_parent_global_callable_test.go' 'testdata/typed_ir/retained-func5-parent-global-callable/manifest.json')"
+          test "$(git rev-parse HEAD:scripts/verify/replay-measured-ordinary.py)" = 97e6eca546c549f134cb9e017b3690cab7f60b57
+          test "$(git rev-parse HEAD:testdata/typed_ir/retained-func5-parent-global-callable/manifest.json)" = c79b767bc08df21ab9b3daec312f014cf53e799c
+          test "$(git rev-parse HEAD:testdata/typed_ir/go-parent-global-callable/retained-1063.json)" = dc2ec576a7db4da16625c45ec3be0fdac33a7562
+          test "$(git rev-parse HEAD:internal/compiler/typed_ir_go_parent_global_callable_test.go)" = cbefbc01a99e13315d8a8bc86456a5fa7be6f9e9
+          go test -p=2 -mod=readonly ./internal/compiler -run '^TestTypedIRGoParentSampledGlobalCallableDominance$' -count=1
+          tmp="$(realpath "$RUNNER_TEMP")"
+          git worktree add --detach "$tmp/func5-compiler-source" "$EXPECTED_BASE"
+          (cd "$tmp/func5-compiler-source" && go build -p=2 -mod=readonly -trimpath -buildvcs=false -o "$tmp/func5-compiler" .)
+          test "$(sha256sum "$tmp/func5-compiler" | cut -d' ' -f1)" = 3195a11164916deb47477be3e1b5bf433b839e967546b46d3b913ba6db0b28f4
+          {
+            printf 'run=%s\nattempt=%s\ncheckout=%s\ntree=%s\nactual_base=%s\nhead=%s\n' "$GITHUB_RUN_ID" "$GITHUB_RUN_ATTEMPT" "$GITHUB_SHA" "$(git rev-parse HEAD^{tree})" "$EXPECTED_BASE" "$EVENT_HEAD"
+            sha256sum "$tmp/func5-compiler"
+          } > "$tmp/func5-provenance.txt"
+          python3 -IB scripts/verify/replay-measured-ordinary.py --compiler "$tmp/func5-compiler" --manifest 'testdata/typed_ir/retained-func5-parent-global-callable/manifest.json' --go "$(command -v go)" --cargo "$(rustup which cargo)" --rustc "$(rustup which rustc)" --out "$tmp/func5-proof"
+          python3 -IB - "$tmp/func5-proof" <<'PY'
+          import hashlib,json,sys
+          from pathlib import Path
+          root=Path(sys.argv[1])
+          r=json.loads((root/"receipt.json").read_bytes())
+          prior=(root/"retained-native.json").read_bytes()
+          previous=(root/"retained-candidate.json").read_bytes()
+          assert hashlib.sha256(prior).hexdigest()=="8addcd9667ded3ed2af6463d5970a312fcc0567e24a4b25a5b00a70abdd9a3eb"
+          assert previous==prior
+          old,=[row for row in json.loads(prior)["cases"] if row["id"]=="func5"]
+          assert old["diagnostics"]==[{"code":"typed-ir-unsupported","column":2,"detail":"go indirect invocation requires an immutable checked function parameter","line":78,"path":"func5.go"}]
+          assert old["translation"]["exit"]==2 and not old.get("profiles")
+          x,=r["cases"]
+          assert x["id"]=="func5" and x["source_sha256"]=="704d721f8c593445d80aac62807bf7cd14ca50e2649873eb2449307394a892b8"
+          assert not x["neutral"] and not x["neutral_native_executed"] and x["native_reexecution"] is False
+          assert x["native"]==old["native"] and x["native"]["exit"]==0 and x["prior_primary"]==old["diagnostics"][0]
+          assert not (root/"func5"/"native.status").exists() and not (root/"func5"/"native-build.status").exists()
+          if x["status"]=="pass":
+              assert x["translation"]["exit"]==0 and set(x["profiles"])=={"debug","release"}
+              assert all(x["profiles"][k]["status"]=="pass" and x["profiles"][k]["run"]==x["native"] for k in ("debug","release"))
+              mapped=root/"func5"/"generated"/x["mapped"]["path"]
+              raw=mapped.read_bytes()
+              assert hashlib.sha256(raw).hexdigest()==x["mapped"]["sha256"] and raw.count(b"direct_target().expect")>=2
+              for mode in ("debug","release"):
+                  dep=(root/"func5"/(mode+"-actual-rustc.d")).read_bytes()
+                  assert b"go_callable.rs" in dep and b"go_channel.rs" in dep and b"src/go/func5.rs" in dep
+          else:
+              assert x["status"]=="structured-refusal" and x["translation"]["exit"]==2 and not x.get("profiles")
+              assert not (root/"func5"/"generated").exists()
+          PY
+      - name: Retain current new candidate and prior exact oracle only
+        if: always()
+        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f
+        with:
+          name: typed-ir-retained-func5-${{ github.run_id }}-${{ github.run_attempt }}-${{ github.sha }}
+          retention-days: 14
+          if-no-files-found: warn
+          path: |
+            ${{ runner.temp }}/func5-provenance.txt
+            ${{ runner.temp }}/func5-proof/*.json
+            ${{ runner.temp }}/func5-proof/*/*.json
+            ${{ runner.temp }}/func5-proof/*/*.stdout
+            ${{ runner.temp }}/func5-proof/*/*.stderr
+            ${{ runner.temp }}/func5-proof/*/*.status
+            ${{ runner.temp }}/func5-proof/*/*.d
+            ${{ runner.temp }}/func5-proof/*/source/*
+            ${{ runner.temp }}/func5-proof/*/generated/src/**/*.rs
+            ${{ runner.temp }}/func5-proof/*/generated/go2rust-*.json
+            ${{ runner.temp }}/func5-proof/*/generated/Cargo.*
+            ${{ runner.temp }}/func5-proof/*/generated/LICENSE*
+            ${{ runner.temp }}/func5-proof/*/generated/PATENTS-Go
+            ${{ runner.temp }}/func5-proof/*/generated/rustfmt.toml
