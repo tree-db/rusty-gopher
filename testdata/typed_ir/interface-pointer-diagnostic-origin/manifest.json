@@ -1,0 +1,87 @@
+{
+  "cases": [
+    {
+      "id": "whole-direct-pointer-roots-and-copies",
+      "source": "package main\ntype R struct{ A byte; B int64 }\nfunc main(){a:=new(R);b:=new(R);var x any=a;var y any=a;var z any=b;println(\"whole-record\",x,y,z);v:=new(int64);w:=&*v;var p any=v;var q any=w;println(\"deref-alias\",p,q)}\n",
+      "interface_header_rows": [
+        [
+          "whole-record",
+          [
+            1,
+            1,
+            1
+          ],
+          [
+            1,
+            1,
+            2
+          ]
+        ],
+        [
+          "deref-alias",
+          [
+            1,
+            1
+          ],
+          [
+            1,
+            1
+          ]
+        ]
+      ],
+      "markers": [
+        "crate::go_interface::diagnostic_header_bytes",
+        ".interface_diagnostic_data_address()"
+      ],
+      "linked_runtime": [
+        "go_interface.rs",
+        "go_memory.rs"
+      ]
+    },
+    {
+      "id": "single-global-zero-root-alias",
+      "source": "package main\ntype Z struct{}\nvar root Z\nvar pointer = &root\nfunc main(){var x any=pointer;var y any=pointer;println(\"global-zero\",x,y)}\n",
+      "interface_header_rows": [
+        [
+          "global-zero",
+          [
+            1,
+            1
+          ],
+          [
+            1,
+            1
+          ]
+        ]
+      ],
+      "markers": [
+        "crate::go_interface::diagnostic_header_bytes",
+        ".interface_diagnostic_data_address()"
+      ],
+      "linked_runtime": [
+        "go_interface.rs",
+        "go_memory.rs"
+      ]
+    },
+    {
+      "id": "unproved-physical-field-address-relations-held",
+      "source": "package main\ntype R struct{ A byte; B int64 }\nfunc main(){r:=&R{};var all any=r;var first any=&r.A;var second any=&r.B;println(\"field-addresses\",all,first,second)}\n",
+      "refuse": true
+    },
+    {
+      "id": "zero-capacity-slice-array-pointer-held",
+      "source": "package main\nvar one=[]byte{}\nvar two=[]int{}\nfunc main(){var a any=(*[0]byte)(one);var b any=(*[0]int)(two);println(\"empty-view\",a,b)}\n",
+      "refuse": true
+    },
+    {
+      "id": "independent-zero-heap-roots-held",
+      "source": "package main\ntype A struct{}\ntype B struct{}\nvar first=new(A)\nvar second=new(B)\nfunc main(){var x any=first;var y any=second;println(\"independent-zero\",x,y)}\n",
+      "refuse": true
+    },
+    {
+      "id": "repeated-zero-allocation-site-held",
+      "source": "package main\nfunc main(){var retained [2]any;for i:=0;i<2;i++{retained[i]=new(struct{})};println(\"repeated-zero\",retained[0],retained[1])}\n",
+      "refuse": true
+    }
+  ]
+}
