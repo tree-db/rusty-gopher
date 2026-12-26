@@ -1,6 +1,7 @@
 package compiler
 
 import(
+ "go/types"
  "runtime"
  "strings"
  "testing"
@@ -10,6 +11,10 @@ func TestTypedIRInterfacePointerCopyAndSyntheticOrigins(t *testing.T){
  rows:=[]struct{name,source string;refuse bool}{
   {"checked-map-pointer-copy-and-missing-key",`package main
 func main(){p:=new(int);m:=map[int]*int{1:p};x:=m[1];y,ok:=m[1];z,missing:=m[2];if !ok||missing{panic("lookup flags")};var a any=p;var b any=x;var c any=y;var d any=z;println("map-copy",a,b,c,d)}
+`,false},
+  {"checked-map-pointer-copy-with-named-ok",`package main
+type Flag bool
+func main(){p:=new(int);m:=map[int]*int{1:p};var y,z *int;var present,missing Flag;y,present=m[1];z,missing=m[2];if !present||missing{panic("lookup flags")};var a any=p;var b any=y;var c any=z;println("named-map-copy",a,b,c)}
 `,false},
   {"checked-range-pointer-values-and-keys",`package main
 func main(){p:=new(int);q:=new(int);s:=[]*int{p};for _,v:=range s{var a any=v;var b any=p;println("slice-range",a,b)};m:=map[*int]*int{p:q};for k,v:=range m{var a any=k;var b any=p;var c any=v;var d any=q;println("map-range",a,b,c,d)}}
@@ -75,7 +80,7 @@ func main(){use(&Outer{})}
   if !complete||q==nil{t.Fatal("actual interface demand graph did not converge")}
   if err=verifyTypedIR(p);err!=nil{t.Fatal(err)}
   if !typedIRInterfaceHeaderPrintScope(p,q){t.Fatal("different checked ordinary diagnostic scope")}
-  pointerTags,syntheticRefusals,copyRows:=0,0,0
+  pointerTags,syntheticRefusals,copyRows,namedOKRows:=0,0,0,0
   for _,d:=range q.dynamic{if d==nil||!q.boxed[d.ID]{continue}
    if _,ok:=typedIRDiagnosticPointerType(d.Go);!ok{continue}
    pointerTags++
@@ -89,11 +94,14 @@ func main(){use(&Outer{})}
     if v==0||int(v)>=len(f.Values){continue}
     tGo:=p.Types[f.Values[v].Type].Go;if _,ok:=typedIRDiagnosticPointerType(tGo);!ok{continue}
     switch i.Op{
-    case IRMapLookup:if !typedIRDiagnosticMapPointerCopy(p,f,i,v,tGo){t.Fatal("actual checked map pointer copy not proved")};copyRows++
+    case IRMapLookup:
+     if !typedIRDiagnosticMapPointerCopy(p,f,i,v,tGo){t.Fatal("actual checked map pointer copy not proved")};copyRows++
+     if len(i.Results)==2{flag,e:=irInterfaceValueType(p,f,i.Results[1]);if e!=nil{t.Fatal(e)};if named,yes:=types.Unalias(flag).(*types.Named);yes&&named.Obj().Name()=="Flag"{namedOKRows++}}
     case IRRangeNext:if !typedIRDiagnosticRangePointerCopy(p,f,i,v,tGo){t.Fatal("actual checked range pointer copy not proved")};copyRows++
     }
    }
   }}}
+  if row.name=="checked-map-pointer-copy-with-named-ok"&&(copyRows!=2||namedOKRows!=2){t.Fatalf("actual named comma-ok pointer result not tied to both lookups: %d/%d",copyRows,namedOKRows)}
   if pointerTags==0{t.Fatal("actual pointer diagnostic tags missing")}
   if (row.name=="checked-map-pointer-copy-and-missing-key"||row.name=="checked-range-pointer-values-and-keys")&&copyRows==0{t.Fatal("missing actual checked pointer copy rows")}
   err=emitTypedIR(p,q)
