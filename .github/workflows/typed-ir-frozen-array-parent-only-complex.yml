@@ -39,7 +39,7 @@ jobs:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
         with:
           persist-credentials: false
-          fetch-depth: 2
+          fetch-depth: 4
       - uses: ./.github/actions/toolchain
       - name: Qualify checked frozen-array parent-only complex storage
         shell: bash
@@ -54,8 +54,10 @@ jobs:
           test "$(git rev-parse HEAD^{tree})" = "$(git rev-parse "$EVENT_HEAD^{tree}")"
           test -z "$(git status --porcelain --untracked-files=all)"
           test "$(git rev-parse HEAD^1^{tree})" = 955c6cf7afef28f179ce8d8500f760e6b6d4c5a4
-          test "$(git rev-parse "$EVENT_HEAD^1")" = 3d2a803f5161e9c688311a5457954ef7d4a3bbca
-          test "$(git diff --name-only "$EVENT_HEAD^1" "$EVENT_HEAD")" = "$(printf '%s\n' \
+          test "$(git rev-parse "$EVENT_HEAD^1")" = 6fb7752080d2a3f8f6a634e1731d53964cfb0ec8
+          test "$(git rev-parse "$EVENT_HEAD^1^1")" = 3d2a803f5161e9c688311a5457954ef7d4a3bbca
+          test "$(git diff --name-only "$EVENT_HEAD^1" "$EVENT_HEAD")" = .github/workflows/typed-ir-frozen-array-parent-only-complex.yml
+          test "$(git diff --name-only "$EVENT_HEAD^1^1" "$EVENT_HEAD")" = "$(printf '%s\n' \
             '.github/workflows/typed-ir-frozen-array-parent-only-complex.yml' \
             '.github/workflows/typed-ir-retained-cplx5-frozen-array-complex.yml' \
             'internal/compiler/typed_ir_complex_scalar.go' \
