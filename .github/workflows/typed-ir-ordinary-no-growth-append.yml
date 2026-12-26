@@ -1,0 +1,126 @@
+name: Ordinary actual checked no-growth append qualification
+on:
+  pull_request:
+    paths:
+      - '.github/workflows/typed-ir-ordinary-no-growth-append.yml'
+      - 'scripts/verify/verify-ordinary-no-growth-append.py'
+      - 'testdata/typed_ir/ordinary_no_growth_append/**'
+permissions:
+  contents: read
+  actions: read
+  pull-requests: read
+concurrency:
+  group: ordinary-no-growth-append-actual-${{ github.event.pull_request.number }}
+  cancel-in-progress: false
+jobs:
+  actual-ordinary-no-growth-append:
+    name: Optional / actual ordinary compiler-generated no-growth append controls
+    if: ${{ github.event.pull_request.head.repo.full_name == github.repository && github.head_ref == 'qualify/ordinary-no-growth-append' && github.base_ref == 'qualify/frozen-ordinary-no-growth-append-fb94b530' }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 55
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          persist-credentials: false
+          fetch-depth: 2
+      - name: Authenticate exact current ordinary compiler and original source inputs
+        shell: bash
+        env:
+          EXPECTED_BASE: fb94b5302ec3f5de1f4e030c7adc7dd8e39f542f
+          EVENT_HEAD: ${{ github.event.pull_request.head.sha }}
+          EVENT_BASE: ${{ github.event.pull_request.base.sha }}
+        run: |
+          set -euo pipefail
+          test "$EVENT_BASE" = "$EXPECTED_BASE"
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          test "$(git rev-parse HEAD^1)" = "$EXPECTED_BASE"
+          test "$(git rev-parse HEAD^2)" = "$EVENT_HEAD"
+          test "$(git rev-parse HEAD^{tree})" = "$(git rev-parse "$EVENT_HEAD^{tree}")"
+          test "$(git rev-parse "$EXPECTED_BASE^{tree}")" = '932e4811328ca905c7a076f1b6bd97a96bd8cec4'
+          test "$(git rev-parse HEAD:internal/compiler)" = '5a9d430fa06e44387f1d6d8bf105ce5b4ba2dbb8'
+          test "$(git rev-parse HEAD:internal/compiler/runtime)" = '8f8f12636a94ad6d5ea8fcbb3ec8d2ae518a2066'
+          expected="$(printf '%s\n' '.github/workflows/typed-ir-ordinary-no-growth-append.yml' 'internal/compiler/typed_ir_checked_ordinary_no_growth_append.go' 'internal/compiler/typed_ir_checked_ordinary_no_growth_append_test.go' 'internal/compiler/typed_ir_rust_memory.go' 'scripts/verify/verify-ordinary-no-growth-append.py' 'testdata/typed_ir/ordinary_no_growth_append/go.mod.txt' 'testdata/typed_ir/ordinary_no_growth_append/main.go.txt' | LC_ALL=C sort)"
+          test "$(git diff --name-only HEAD^1 HEAD | LC_ALL=C sort)" = "$expected"
+          test -z "$(git status --porcelain=v1 --untracked-files=all)"
+          printf '%s  %s\n' \
+            'f4f6f29dfd37a5d3becb3304255deed2761d36b21c3ed0742ca04f0d6316b7ea' scripts/verify/verify-ordinary-no-growth-append.py \
+            'e18915b375d7a9dc00cc88633880d46e59de0263811e1730f79a4a574c5f5139' scripts/verify/verify-neutral-owned-resource-lifecycle.py \
+            '6afbf386ea78d67788474bb83a8669d3abb1d3a512781fc136d6933eb87dfe52' testdata/typed_ir/ordinary_no_growth_append/go.mod.txt \
+            '0a7f36cb6820f3ad040323a49e93b12176fd6576c03cfba687a3047d2062982c' testdata/typed_ir/ordinary_no_growth_append/main.go.txt \
+            | sha256sum --strict --check
+          python3 - <<'PY'
+          import ast,pathlib
+          ast.parse(pathlib.Path("scripts/verify/verify-ordinary-no-growth-append.py").read_text())
+          PY
+      - name: Authenticate live exact current PR identity; normal CI independently concurrent
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          EVENT_HEAD: ${{ github.event.pull_request.head.sha }}
+          EVENT_BRANCH: ${{ github.event.pull_request.head.ref }}
+          EVENT_BASE: ${{ github.event.pull_request.base.sha }}
+          EVENT_PR: ${{ github.event.pull_request.number }}
+        run: |
+          set -euo pipefail
+          printf '%s  %s\n' '4644150d0052159db0bb3550ee3d217434158f8b030684ab5ea9527babf8dcba' .github/workflows/ci.yml | sha256sum --strict --check
+          python3 - <<'PY'
+          import json, os, re, urllib.request
+          repo="tree-db/rusty-gopher"
+          head=os.environ["EVENT_HEAD"]
+          branch=os.environ["EVENT_BRANCH"]
+          base=os.environ["EVENT_BASE"];merge=os.environ["GITHUB_SHA"]
+          pr_number=int(os.environ["EVENT_PR"]);assert pr_number>0
+          if (not re.fullmatch(r"[0-9a-f]{40}",head) or not re.fullmatch(r"[0-9a-f]{40}",merge)
+                  or branch!="qualify/ordinary-no-growth-append" or base!="fb94b5302ec3f5de1f4e030c7adc7dd8e39f542f"):
+              raise SystemExit("different exact preflight branch/head")
+          class NoRedirect(urllib.request.HTTPRedirectHandler):
+              def redirect_request(self,*args,**kwargs):
+                  raise ValueError("unexpected GitHub preflight API redirect")
+          opener=urllib.request.build_opener(urllib.request.ProxyHandler({}),NoRedirect())
+          def get(path):
+              if path!="/repos/"+repo+"/pulls/"+str(pr_number):
+                  raise ValueError("unexpected preflight endpoint")
+              request=urllib.request.Request("https://api.github.com"+path,headers={
+                  "Authorization":"Bearer "+os.environ["GH_TOKEN"],"Accept":"application/vnd.github+json",
+                  "X-GitHub-Api-Version":"2022-11-28"})
+              with opener.open(request,timeout=30) as response:
+                  if response.status!=200:
+                      raise ValueError("unexpected preflight API status")
+                  return json.load(response)
+          def exact_pr():
+              pr=get("/repos/"+repo+"/pulls/"+str(pr_number))
+              if (pr["number"]!=pr_number or pr["state"]!="open" or pr["head"]["sha"]!=head
+                      or pr["head"]["ref"]!=branch or pr["base"]["ref"]!="qualify/frozen-ordinary-no-growth-append-fb94b530" or pr["base"]["sha"]!=base or pr["merge_commit_sha"]!=merge
+                      or pr["head"]["repo"]["full_name"]!=repo or pr["base"]["repo"]["full_name"]!=repo):
+                  raise SystemExit("different current exact PR head/base/merge source custody")
+          exact_pr()
+          print(json.dumps({"status":"PASS_EXACT_CURRENT_PR_IDENTITY_NORMAL_CI_CONCURRENT",
+              "head":head,"base":base,"merge":merge,"pr":pr_number}))
+          PY
+      - uses: actions/setup-go@924ae3a1cded613372ab5595356fb5720e22ba16
+        with:
+          go-version: '1.26.3'
+          check-latest: false
+          cache: false
+      - name: Install pinned Rust toolchain (driver independently authenticates binaries)
+        shell: bash
+        run: |
+          set -euo pipefail
+          rustup toolchain install 1.93.1 --profile minimal --no-self-update
+      - name: Actual current ordinary compiler source, fresh Rust D/R and one new original Go source oracle
+        shell: bash
+        run: |
+          set -euo pipefail
+          proof="$RUNNER_TEMP/ordinary-no-growth-append-actual-proof"
+          python3 scripts/verify/verify-ordinary-no-growth-append.py --repository "$GITHUB_WORKSPACE" --evidence "$proof"
+          test -f "$proof/RESULT.json"
+          test ! -e "$proof/STOP.json"
+          test -z "$(git status --porcelain=v1 --untracked-files=all)"
+      - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f
+        if: always()
+        with:
+          name: ordinary-no-growth-append-actual-proof
+          path: ${{ runner.temp }}/ordinary-no-growth-append-actual-proof/**
+          if-no-files-found: warn
+          retention-days: 14
+          include-hidden-files: true
