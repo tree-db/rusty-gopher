@@ -177,7 +177,8 @@ func TestTypedIRStoreReadUnsafeAppendNilCallerOperandProvenance(t *testing.T){
     old:="s:=&Store{}"
     changed:=`s:=&Store{}
     provenanceControl(s,&Store{},ValuePtr{Offset:123,Length:1,FileID:3},ValuePtr{Offset:124,Length:1,FileID:3})
-    mutableControl(s,&Store{},ValuePtr{Offset:125,Length:1,FileID:3})`
+    mutableControl(s,&Store{},ValuePtr{Offset:125,Length:1,FileID:3})
+    s.receiverControl(&Store{},ValuePtr{Offset:126,Length:1,FileID:3})`
     added:=`
 func provenanceControl(s,other *Store,ptr,otherPtr ValuePtr){
     _,_=other.ReadUnsafeAppend(otherPtr,nil)
@@ -185,6 +186,9 @@ func provenanceControl(s,other *Store,ptr,otherPtr ValuePtr){
 }
 func mutableControl(s,other *Store,ptr ValuePtr){
     s=other
+    _,_=s.ReadUnsafeAppend(ptr,nil)
+}
+func(s *Store) receiverControl(other *Store,ptr ValuePtr){
     _,_=s.ReadUnsafeAppend(ptr,nil)
 }
 `
@@ -195,13 +199,12 @@ func mutableControl(s,other *Store,ptr ValuePtr){
     if e!=nil{t.Fatal(e)}
     semantic,e:=typedIRCheckedTerminalByteSpreadIRFor(p,p,b,f,checked)
     if e!=nil{t.Fatal(e)}
-    callerFor:=func(name string)(*IRFunction,[]*ast.CallExpr){
-        origin,ok:=inst.Package.Type.Scope().Lookup(name).(*types.Func)
-        if !ok{t.Fatal("checked caller origin",name)}
+    callerForOrigin:=func(origin *types.Func)(*IRFunction,[]*ast.CallExpr){
+        if origin==nil{t.Fatal("checked caller origin")}
         ids:=b.Graph.byOrigin[origin]
-        if len(ids)!=1{t.Fatal("unique caller instance",name)}
+        if len(ids)!=1{t.Fatal("unique caller instance",origin.Name())}
         caller:=p.Function(b.functions[ids[0]])
-        if caller==nil{t.Fatal("actual caller",name)}
+        if caller==nil{t.Fatal("actual caller",origin.Name())}
         info:=b.Graph.Instance(caller.Instance).Package.Info
         var calls []*ast.CallExpr
         ast.Inspect(caller.Body,func(n ast.Node)bool{
@@ -211,6 +214,11 @@ func mutableControl(s,other *Store,ptr ValuePtr){
             return true
         })
         return caller,calls
+    }
+    callerFor:=func(name string)(*IRFunction,[]*ast.CallExpr){
+        origin,ok:=inst.Package.Type.Scope().Lookup(name).(*types.Func)
+        if !ok{t.Fatal("checked caller origin",name)}
+        return callerForOrigin(origin)
     }
     caller,calls:=callerFor("provenanceControl")
     if len(calls)!=2{t.Fatal("two actual source calls")}
@@ -241,6 +249,41 @@ func mutableControl(s,other *Store,ptr ValuePtr){
         })
     }
     if _,e:=typedIRCheckedTerminalByteSpreadNilCallerFor(p,p,b,caller,calls[1],semantic);e!=nil{t.Fatal("restored original source and IR",e)}
+    if len(caller.Params)!=4{t.Fatal("actual four checked ordinary formals")}
+    for _,row:=range []struct{name string; a,z int}{
+        {"same_type_receiver_parameter_ordinal",0,1},
+        {"same_type_forwarded_parameter_ordinal",2,3},
+    }{
+        t.Run(row.name,func(t *testing.T){
+            original:=caller.Params
+            a,z:=original[row.a],original[row.z]
+            if a==z||!types.Identical(p.Types[p.Symbols[a].Type].Go,p.Types[p.Symbols[z].Type].Go){t.Fatal("actual distinct same-type formal slots")}
+            defer func(){caller.Params=original}()
+            caller.Params=append([]IRSymbolID{},original...)
+            caller.Params[row.a],caller.Params[row.z]=z,a
+            if e:=verifyTypedIRFunction(p,caller);e!=nil{t.Fatal("same-type formal permutation must remain structurally valid",e)}
+            if proof,e:=typedIRCheckedTerminalByteSpreadNilCallerFor(p,p,b,caller,calls[1],semantic);proof!=nil||e==nil||!strings.Contains(e.Error(),"exact checked ordered caller formals and separate receiver"){t.Fatal("wrong actual checked formal ordinal must refuse",e)}
+        })
+    }
+    t.Run("separate_method_receiver_ordinal",func(t *testing.T){
+        sig,ok:=inst.Origin.Type().(*types.Signature)
+        if !ok||sig.Recv()==nil{t.Fatal("actual Store receiver type")}
+        sel:=types.NewMethodSet(sig.Recv().Type()).Lookup(inst.Package.Type,"receiverControl")
+        if sel==nil{t.Fatal("actual source receiver method")}
+        origin,ok:=sel.Obj().(*types.Func)
+        if !ok{t.Fatal("actual receiver control origin")}
+        method,mcalls:=callerForOrigin(origin)
+        if len(mcalls)!=1||method.Receiver==0||len(method.Params)!=2{t.Fatal("actual source receiver and formals")}
+        if _,e:=typedIRCheckedTerminalByteSpreadNilCallerFor(p,p,b,method,mcalls[0],semantic);e!=nil{t.Fatal("actual separate source receiver binding",e)}
+        original,recv:=method.Params,method.Receiver
+        other:=original[0]
+        if other==recv||!types.Identical(p.Types[p.Symbols[recv].Type].Go,p.Types[p.Symbols[other].Type].Go){t.Fatal("actual distinct same-type receiver and parameter")}
+        defer func(){method.Receiver=recv;method.Params=original}()
+        method.Params=append([]IRSymbolID{},original...)
+        method.Receiver,method.Params[0]=other,recv
+        if e:=verifyTypedIRFunction(p,method);e!=nil{t.Fatal("same-type receiver/formal permutation must remain structurally valid",e)}
+        if proof,e:=typedIRCheckedTerminalByteSpreadNilCallerFor(p,p,b,method,mcalls[0],semantic);proof!=nil||e==nil||!strings.Contains(e.Error(),"exact checked ordered caller formals and separate receiver"){t.Fatal("actual source receiver is separate from incoming parameter",e)}
+    })
     t.Run("same receiver load moved across reaching write",func(t *testing.T){
         mutable,calls:=callerFor("mutableControl")
         if len(calls)!=1||len(mutable.Params)!=3{t.Fatal("actual mutable caller")}

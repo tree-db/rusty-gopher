@@ -240,6 +240,70 @@ func typedIRCheckedTerminalStableOperandIR(f *IRFunction,slot IRSymbolID)bool{
  return true
 }
 
+// Incoming Go arguments bind to the generated frame in source signature
+// order. Symbol/object membership alone cannot establish that order:
+// same-typed formals may be permuted while every load remains valid SSA.
+func typedIRCheckedTerminalCallerFormals(p *IRProgram,b *typedIRInstanceBindings,f *IRFunction,x *typedIRInstance)bool{
+ if p==nil||b==nil||b.Program!=p||b.Graph==nil||f==nil||x==nil||b.Graph.Instance(f.Instance)!=x||
+ x.Origin==nil||x.Origin.Origin()!=x.Origin||x.External||x.Manual!=nil||x.LocalResource!=nil||
+ x.Package==nil||x.Package.Info==nil||x.Decl!=f.Decl||f.Decl==nil||f.Decl.Type==nil||
+ x.Package.Info.Defs[f.Decl.Name]!=x.Origin||len(x.Args)!=0||x.Signature==nil||
+ f.Symbol==0||int(f.Symbol)>=len(p.Symbols)||b.functions[f.Instance]!=f.Symbol||
+ f.Signature==0||int(f.Signature)>=len(p.Types)||f.Package!=p.packageIDs[x.Package.Type]||
+ p.SourcePackage(f.Package)!=x.Package{return false}
+ original,ok:=x.Origin.Type().(*types.Signature)
+ actual,ok2:=p.Types[f.Signature].Go.(*types.Signature)
+ if !ok||!ok2||typedIRParamLen(original.TypeParams())!=0||typedIRParamLen(original.RecvTypeParams())!=0||
+ original.Variadic()||!types.Identical(original,x.Signature)||!types.Identical(actual,x.Signature)||
+ len(f.Params)!=original.Params().Len()||len(f.Results)!=original.Results().Len(){return false}
+ function:=p.Symbols[f.Symbol]
+ if function.ID!=f.Symbol||function.Object!=x.Origin||function.Kind!=IRSymbolFunc||function.Type!=f.Signature||
+ function.External||function.Package!=f.Package{return false}
+ sameRecv:=func(a,z *types.Signature)bool{
+  if a.Recv()==nil||z.Recv()==nil{return a.Recv()==nil&&z.Recv()==nil}
+  return types.Identical(a.Recv().Type(),z.Recv().Type())
+ }
+ // The canonical IR signature type intentionally ignores receivers.
+ // Rejoin receiver identity through the exact instance and source
+ // receiver slot instead of using a possibly interned receiver type.
+ if !sameRecv(original,x.Signature){return false}
+ slots:=b.locals[f.Instance]
+ if slots==nil{return false}
+ seen:=map[IRSymbolID]bool{}
+ checkSlot:=func(v *types.Var,slot IRSymbolID)bool{
+  if v==nil||slot==0||int(slot)>=len(p.Symbols)||seen[slot]||slots[v]!=slot{return false}
+  symbol:=p.Symbols[slot]
+  if symbol.ID!=slot||symbol.Object!=v||symbol.Kind!=IRSymbolVar||symbol.Global||symbol.External||
+   symbol.Package!=f.Package||symbol.Type==0||int(symbol.Type)>=len(p.Types)||
+   !types.Identical(p.Types[symbol.Type].Go,v.Type()){return false}
+  seen[slot]=true
+  return true
+ }
+ info:=x.Package.Info
+ if original.Recv()==nil{
+  if f.Receiver!=0||f.Decl.Recv!=nil{return false}
+ }else{
+  if f.Decl.Recv==nil||len(f.Decl.Recv.List)!=1||len(f.Decl.Recv.List[0].Names)!=1||
+   info.Defs[f.Decl.Recv.List[0].Names[0]]!=original.Recv()||!checkSlot(original.Recv(),f.Receiver){return false}
+ }
+ // Only explicitly named ordinary source parameters are in scope.
+ ordinal:=0
+ if f.Decl.Type.Params==nil{return false}
+ for _,field:=range f.Decl.Type.Params.List{
+  if len(field.Names)==0{return false}
+  for _,name:=range field.Names{
+   if ordinal>=original.Params().Len()||name.Name=="_"||info.Defs[name]!=original.Params().At(ordinal)||
+    !checkSlot(original.Params().At(ordinal),f.Params[ordinal]){return false}
+   ordinal++
+  }
+ }
+ if ordinal!=original.Params().Len(){return false}
+ for i:=0;i<original.Results().Len();i++{
+  if !checkSlot(original.Results().At(i),f.Results[i]){return false}
+ }
+ return true
+}
+
 func typedIRCheckedTerminalByteSpreadNilCallerFor(source,p *IRProgram,b *typedIRInstanceBindings,caller *IRFunction,call *ast.CallExpr,proof *typedIRCheckedTerminalByteSpreadIR)(*typedIRCheckedTerminalByteSpreadNilCaller,error){
  fail:=func(reason string)(*typedIRCheckedTerminalByteSpreadNilCaller,error){return nil,fmt.Errorf("unproved actual selected terminal byte-spread nil caller: %s",reason)}
  if source==nil||p!=source||b==nil||b.Program!=p||b.Graph==nil||caller==nil||call==nil||proof==nil||proof.SourceAuthority||proof.CapacityAuthority||
@@ -251,6 +315,7 @@ func typedIRCheckedTerminalByteSpreadNilCallerFor(source,p *IRProgram,b *typedIR
  inst:=b.Graph.Instance(caller.Instance)
  if inst==nil||inst.External||inst.Decl!=caller.Decl||inst.Package==nil||inst.Package.Info==nil{return fail("actual checked caller declaration")}
  if e:=verifyTypedIRFunction(p,caller);e!=nil{return nil,e}
+ if !typedIRCheckedTerminalCallerFormals(p,b,caller,inst){return fail("exact checked ordered caller formals and separate receiver")}
  info:=inst.Package.Info
  found:=0;ast.Inspect(caller.Body,func(n ast.Node)bool{if n==call{found++};return true})
  sel,ok:=ast.Unparen(call.Fun).(*ast.SelectorExpr)
