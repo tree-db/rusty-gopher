@@ -88,6 +88,22 @@ func prepareTypedIRWorkerGlobalsWithCalls(p *IRProgram,q *typedIRInterfacePlanne
     for _,f:=range p.Functions {if f!=entry&&!f.InitOwner&&!fr.worker(f)&&!calls.owns(f){return nil,false}}
     byBody:=map[*ast.BlockStmt]*IRFunction{}
     for _,f:=range p.Functions{if !f.InitOwner{if byBody[f.Body]!=nil{return nil,false};byBody[f.Body]=f}}
+    // A mixed ordinary startup is allowed to consume plain worker snapshot
+    // roots by value only at an exact original checked InitOrder RHS. It is
+    // not a grant to any ordinary helper, arbitrary init effect or alias.
+    initExpr:=map[ast.Node]bool{}
+    var mixedInit *IRFunction
+    if calls!=nil&&len(calls.mixedStartup)>0{
+        pkg:=&p.Packages[1];mixedInit=p.Function(pkg.InitFunction)
+        if len(pkg.InitOrder)!=len(owner.Info.InitOrder){return nil,false}
+        if pkg.InitFunction!=0{
+            if mixedInit==nil||!mixedInit.InitOwner||!calls.owns(mixedInit){return nil,false}
+        }else if len(pkg.InitOrder)!=0{return nil,false}
+        for j,row:=range pkg.InitOrder{
+            if row==nil||row!=owner.Info.InitOrder[j]||row.Rhs==nil||initExpr[row.Rhs]{return nil,false}
+            initExpr[row.Rhs]=true
+        }
+    }
     for id,obj:=range origins{
         sy:=p.Symbols[id]
         // Every variable reference in checked Go must reappear as exactly one
@@ -117,7 +133,10 @@ func prepareTypedIRWorkerGlobalsWithCalls(p *IRProgram,q *typedIRInterfacePlanne
             if actual!=obj{continue}
             // Only uses that are independently tied to an emitted lexical owner.
             var f *IRFunction
-            for n:=ast.Node(use);n!=nil;n=parents[n]{if body,yes:=n.(*ast.BlockStmt);yes&&byBody[body]!=nil{f=byBody[body];break}}
+            for n:=ast.Node(use);n!=nil;n=parents[n]{
+                if body,yes:=n.(*ast.BlockStmt);yes&&byBody[body]!=nil{f=byBody[body];break}
+                if mixedInit!=nil&&calls.startupShared(id)&&initExpr[n]{f=mixedInit;break}
+            }
             if f==nil{return nil,false}
             var n ast.Node=use
             for{par,yes:=parents[n].(*ast.ParenExpr);if !yes||par.X!=n{break};n=par}
@@ -140,8 +159,12 @@ func prepareTypedIRWorkerGlobalsWithCalls(p *IRProgram,q *typedIRInterfacePlanne
                 if _,derived:=roots[pl.Parent];derived||initRoots[pl.Parent]{return nil,false}
                 if pl.Symbol!=id{continue}
                 if pl.Kind!=IRPlaceSymbol||pl.Type!=sy.Type||pl.Parent!=0||pl.Base!=0||pl.Index!=0||len(pl.Field)!=0{return nil,false}
-                if f.InitOwner{initRoots[pl.ID]=true;continue}
-                k:=useKey{f,pl.Span};if _,found:=uses[k];!found{return nil,false};roots[pl.ID]=k
+                k:=useKey{f,pl.Span}
+                if f.InitOwner{
+                    if _,isRead:=uses[k];!isRead{initRoots[pl.ID]=true;continue}
+                    if f!=mixedInit||!calls.startupShared(id){return nil,false}
+                }
+                if _,found:=uses[k];!found{return nil,false};roots[pl.ID]=k
             }
             for _,b:=range f.Blocks {for at,i:=range b.Instrs{
                 if i.Symbol==id{return nil,false}
