@@ -43,14 +43,20 @@ def main():
     manifest_raw=manifest.read_bytes()
     (out/"selection.json").write_bytes(manifest_raw)
     m=json.loads(manifest_raw)
-    need(m["schema"]=="rusty-gopher-ordinary-negative-shift/v1" and m["go"]=="go1.26.3" and
-         m["target"]=="linux/amd64" and m["rust"]=="1.93.1" and m["runtime_GOTRACEBACK"]=="none",
+    need(m["schema"] in ("rusty-gopher-ordinary-negative-shift/v1","rusty-gopher-ordinary-compound-shift/v1") and
+         m["go"]=="go1.26.3" and m["target"]=="linux/amd64" and m["rust"]=="1.93.1" and m["runtime_GOTRACEBACK"]=="none",
          "different exact fresh language-trap manifest")
     rows=m["cases"]
-    need([r["id"] for r in rows]==["nested","registration","named-right","normal","deferred-shift",
-         "deferred-division","dynamic-defer","deferred-recursion","pointer-storage"] and
-         all(("refusal" in r)==(j>=4) and r["exit"]==(0 if j==3 else 2) for j,r in enumerate(rows)),
-         "different only-new neutral roster")
+    if m["schema"]=="rusty-gopher-ordinary-negative-shift/v1":
+        need([r["id"] for r in rows]==["nested","registration","named-right","normal","deferred-shift",
+             "deferred-division","dynamic-defer","deferred-recursion","pointer-storage"] and
+             all(("refusal" in r)==(j>=4) and r["exit"]==(0 if j==3 else 2) for j,r in enumerate(rows)),
+             "different only-new neutral roster")
+    else:
+        need([r["id"] for r in rows]==["compound-left-global-order","compound-right-named-count",
+             "compound-dynamic-deferred-count-refusal","compound-addressed-slot-refusal"] and
+             all(("refusal" in r)==(j>=2) and r["exit"]==2 for j,r in enumerate(rows)),
+             "different only-new compound neutral roster")
     # Reuse only the existing pure report formatter, not its main or
     # previous candidate/retained workload definitions.
     format_report=runpy.run_path(str(Path(__file__).with_name("verify-typed-ir-panic-defer-context.py")))["render_batch_summary"]
