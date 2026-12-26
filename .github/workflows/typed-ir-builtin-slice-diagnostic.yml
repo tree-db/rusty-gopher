@@ -14,7 +14,7 @@ concurrency:
 jobs:
   slice-print:
     name: Optional / actual ordinary local slice diagnostic header relations
-    if: ${{ github.event.pull_request.head.repo.full_name == github.repository && github.head_ref == 'generic/typed-ir-builtin-slice-diagnostic' }}
+    if: ${{ github.event.pull_request.head.repo.full_name == github.repository && github.head_ref == 'generic/typed-ir-builtin-slice-diagnostic' && github.event.pull_request.head.sha == '58d1e929ea8bb14d5a45c2d7a03d79f2e0cd4e31' }}
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     env:
