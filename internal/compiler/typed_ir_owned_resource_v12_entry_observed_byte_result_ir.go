@@ -60,6 +60,7 @@ func typedIROwnedV11ObservedByteResultIRFor(p *IRProgram,entry *typedIROwnedV11E
   projectedGenerated:=false
   if combined{c:=q.archiveCutObservation.combinedStartup;if c.projected!=nil&&c.projected.Get!=nil&&source.Read.ID==c.projected.Get.Promoted&&c.getGuardIR!=nil&&c.getGuardIR.frame!=nil&&ref.Origin==c.projected.Get.promote.origin&&ref.Instance==c.getGuardIR.frame.Instance&&q.archiveCutObservation.seen[ref.Instance]==""{projectedGenerated=true}}
   if !projectedGenerated&&q.archiveCutObservation.seen[ref.Instance]!=source.Read.ID{return fail("actual direct original hand or exact projected generated read source graph reference")}
+  if source.ProjectedReadGenerated!=projectedGenerated{return fail("same actual source observer projected-read credential at each generated caller")}
   var call IRInstr;var callBlock IRBlockID;callIndex:=-1
   for _,block:=range f.Blocks[1:]{for j,i:=range block.Instrs{
    if i.Op==IRCall&&i.Span==site.Call.Source{if callIndex>=0{return fail("unique actual read call instruction")};call,callBlock,callIndex=i,block.ID,j}
