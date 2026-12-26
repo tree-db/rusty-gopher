@@ -1,0 +1,96 @@
+package main
+
+import (
+ "bytes"
+ "encoding/binary"
+ "errors"
+)
+
+var Corrupt=errors.New("value")
+var Unsupported=errors.New("value")
+
+// Independent authored ordinary Go control: no stored format, TreeDB,
+// append allocator or external provider is used.
+const areaSize=16
+func packed(v []byte)bool{
+ return len(v)>=8&&bytes.Equal(v[:2],[]byte{0xd1,0xa0})
+}
+func template(v []byte)bool{
+ return len(v)>=4&&v[0]==0x54&&v[1]==0x4d&&v[2]==1&&v[3]&1!=0
+}
+func inflate(payload,dst []byte)([]byte,bool,error){
+ prefix:=int(binary.LittleEndian.Uint16(payload[4:6]))
+ suffix:=int(binary.LittleEndian.Uint16(payload[6:8]))
+ compact:=8+prefix+suffix
+ if prefix<2||prefix+suffix>areaSize||compact!=len(payload){return nil,false,Corrupt}
+ var out []byte
+ used:=false
+ if cap(dst)>=areaSize{
+  out=dst[:areaSize]
+  used=true
+ }else{
+  out=make([]byte,areaSize)
+ }
+ copy(out[:prefix],payload[8:8+prefix])
+ clear(out[prefix:areaSize-suffix])
+ copy(out[areaSize-suffix:],payload[8+prefix:])
+ return out,used,nil
+}
+func normalize(allowPacked bool,val,dst []byte,copyResult bool)([]byte,bool,error){
+ if allowPacked&&packed(val){return inflate(val,dst)}
+ if template(val){return nil,false,Unsupported}
+ if cap(dst)>=len(val)&&dst!=nil{
+  out:=dst[:len(val)]
+  copy(out,val)
+  return out,true,nil
+ }
+ if copyResult{
+  if len(val)==0{return []byte{},false,nil}
+  out:=make([]byte,len(val))
+  copy(out,val)
+  return out,false,nil
+ }
+ return val,false,nil
+}
+func sample(v []byte)int{
+ if len(v)==0{return -1}
+ return int(v[0])
+}
+func back(v []byte)int{
+ if cap(v)==0{return -1}
+ return int(v[:cap(v)][0])
+}
+func observe(label string,allowPacked bool,val,dst []byte,copyResult bool){
+ out,used,err:=normalize(allowPacked,val,dst,copyResult)
+ println(label,out==nil,len(out),cap(out),used,err==nil,err==Corrupt,err==Unsupported,sample(out),sample(val),back(dst))
+ if len(out)>0{out[0]=99}
+ println("after",sample(out),sample(val),back(dst))
+ println("raw",string(out))
+}
+func main(){
+ observe("nil",false,nil,nil,false)
+ observe("value-empty",false,[]byte{},nil,false)
+ observe("reuse-empty",false,nil,[]byte{},true)
+ observe("copy-empty",false,[]byte{},nil,true)
+ observe("alias",false,[]byte{1,2,3},nil,false)
+ observe("copy",false,[]byte{4,5,6},nil,true)
+ reuse:=make([]byte,0,5)
+ reuse[:cap(reuse)][0]=17
+ observe("reuse-cap",false,[]byte{7,8,9},reuse,true)
+ small:=make([]byte,1,2)
+ small[0]=18
+ observe("small-alias",false,[]byte{1,2,3,4},small,false)
+ small[0]=19
+ observe("small-copy",false,[]byte{4,3,2,1},small,true)
+ shared:=[]byte{11,12,13,14,15}
+ observe("overlap",false,shared[1:4],shared[:0:5],false)
+ p:=[]byte{0xd1,0xa0,0,0,3,0,2,0,21,22,23,31,32}
+ observe("packed-new",true,p,nil,false)
+ space:=make([]byte,2,20)
+ for i:=range space[:cap(space)]{space[:cap(space)][i]=55}
+ observe("packed-reuse",true,p,space,false)
+ observe("packed-corrupt",true,[]byte{0xd1,0xa0,0,0,3,0,2,0},nil,false)
+ observe("template",false,[]byte{0x54,0x4d,1,1},nil,false)
+ observe("packed-disabled",false,p,nil,false)
+ observe("packed-bounds",true,[]byte{0xd1,0xa0,0,0,16,0,1,0},nil,false)
+}
