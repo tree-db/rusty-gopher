@@ -381,8 +381,10 @@ func(q *typedIRBytesProvider) instruction(e irRustEmitter,i IRInstr)(string,bool
         // length guard. Every following read is in its sampled range.
         expression=prefix+"if __rg_na < __rg_nb { false } else { let __rg_offset = __rg_na - __rg_nb; let mut __rg_eq = true; for __rg_i in 0..__rg_nb { if __rg_a.get(__rg_offset + __rg_i) != __rg_b.get(__rg_i) { __rg_eq = false; break; } } __rg_eq } }"
     case "Index","Contains":
-        search:="if __rg_nb == 0 { 0i64 } else if __rg_na < __rg_nb { -1i64 } else { let mut __rg_found = -1i64; for __rg_start in 0..=(__rg_na - __rg_nb) { let mut __rg_match = true; for __rg_i in 0..__rg_nb { if __rg_a.get(__rg_start + __rg_i) != __rg_b.get(__rg_i) { __rg_match = false; break; } } if __rg_match { __rg_found = __rg_start as i64; break; } } __rg_found }"
-        if op.name=="Index"{expression=prefix+search+" }"}else{expression=prefix+"("+search+") >= 0i64 }"}
+        // Both ordinary public operations share one value-semantic KMP
+        // helper. It stores prefix lengths, not a copied byte buffer.
+        search:=fmt.Sprintf("{ let __rg_a = (%s).clone(); let __rg_b = (%s).clone(); crate::go_memory::byte_subslice_index(&__rg_a, &__rg_b, false)",e.value(i.Inputs[0]),e.value(i.Inputs[1]))
+        if op.name=="Index"{expression=search+" }"}else{expression=search+" >= 0i64 }"}
     case "IndexByte":
         // The actual second operand is a sampled byte, not a slice.
         // Empty input naturally returns the not-found sentinel. The
