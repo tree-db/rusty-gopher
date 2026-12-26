@@ -168,6 +168,16 @@ def parity(cli):
         from runpy import run_path
         manual_smoke = run_path(str(ROOT / "tooling/ci/manual_imported_library_smoke.py"))["run_manual_imported_library_smoke"]
         manual_smoke(ROOT, cli, env, native, tools/"cargo", w, run, check)
+        ordinary_parity = run_path(str(ROOT / "tooling/ci/ordinary_command_parity.py"))["run_ordinary_command_parity"]
+        ordinary_parity(ROOT, cli, env, native, tools/"cargo", w, check,
+                        fixture="parent-immediate-method-parity",
+                        expected_stderr=b"11 9 16 12 11 6\n",
+                        markers=("crate::go_callable::Func<", "_g_receiver",
+                                 "crate::go_map::Map<i64, i64>", "crate::go_memory::Slice<i64>",
+                                 "crate::go_shared_empty_interface::SharedInterface",
+                                 "std::thread::spawn(move ||"),
+                        linked_runtime=("src/go_callable.rs", "src/go_memory.rs", "src/go_map.rs",
+                                        "src/go_shared_empty_interface.rs", "src/go_shared_memory.rs"))
 
 
 def initialized_library_public_guide_smoke(cli, go_env, rust_env, cargo, work):
