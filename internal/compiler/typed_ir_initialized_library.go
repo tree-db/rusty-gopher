@@ -1,0 +1,250 @@
+package compiler
+
+// Explicit ordinary initialized-library consumer. This is deliberately
+// separate from command/test emission and from uninitialized ordinary
+// library output. Only selected checked scalar Go functions are exposed
+// across the Rust crate boundary. The current Go memory carrier is
+// single-threaded, so a library session has one process-wide owner.
+import (
+    "encoding/json"
+    "fmt"
+    "go/types"
+    "strings"
+)
+
+type typedIRInitializedLibraryRoot struct {
+    Name string
+    Source IRSpan
+    Instance IRInstanceID
+    Symbol IRSymbolID
+    origin *types.Func
+    frame *IRFunction
+}
+type typedIRInitializedLibraryPlan struct {
+    program *IRProgram
+    bindings *typedIRInstanceBindings
+    planner *typedIRInterfacePlanner
+    owner *Package
+    names []string
+    roots []typedIRInitializedLibraryRoot
+}
+
+func typedIRInitializedLibraryOrdinary(p *IRProgram)bool{
+    return typedIRCheckedConstantEarlyReturnOrdinaryProgram(p)&&p.Entry==0&&p.IntBits==64&&p.StockProfile!=nil&&
+        p.privateBoundedValueAppend==nil&&p.privateBoundedValueAppendPhases==nil&&p.boundedSpreadAppend==nil&&
+        p.manualResourcePlan==nil&&p.manualUnsafeRegions==nil&&p.externalManualProvider==nil&&
+        p.dependencyCapsuleProgram==nil&&len(p.manualBodies)==0&&len(p.manualInitializers)==0&&len(p.manualInitializerOwners)==0
+}
+func typedIRInitializedLibraryScalar(t types.Type)bool{
+    b,ok:=types.Unalias(t).(*types.Basic)
+    if !ok{return false}
+    switch b.Kind(){
+    case types.Bool,types.Int,types.Int8,types.Int16,types.Int32,types.Int64,
+        types.Uint,types.Uint8,types.Uint16,types.Uint32,types.Uint64:
+        return true
+    }
+    return false
+}
+func typedIRInitializedLibraryNames(p *IRProgram,names []string)(*Package,[]typedIRRoot,error){
+    fail:=func(detail string)(*Package,[]typedIRRoot,error){return nil,nil,fmt.Errorf("unproved ordinary initialized library source: %s",detail)}
+    if !typedIRInitializedLibraryOrdinary(p)||len(names)==0{return fail("actual unique ordinary library package and explicit roots")}
+    var owner *Package
+    for _,row:=range p.Packages[1:]{
+        pkg:=row.Source
+        if pkg==nil||pkg.Type==nil||pkg.Info==nil||pkg.Module==nil||!pkg.Module.Main||
+            p.packageIDs[pkg.Type]!=row.ID{return fail("complete actual local package registry")}
+        if !pkg.DepOnly{
+            if owner!=nil||pkg.Name=="main"{return fail("unique selected non-command library package")}
+            owner=pkg
+        }
+        // The first initialized-session scope uses the existing
+        // canonical stateless byte-comparison provider only. It does
+        // not turn a direct unknown or inactive stock import into a
+        // package-startup grant; common stock ownership still applies.
+        for _,dep:=range pkg.Type.Imports(){
+            if p.packageIDs[dep]!=0{continue}
+            if dep.Path()!="bytes"||!p.StockPaths[dep.Path()]{return fail("unproved stock or nonlocal imported package "+dep.Path())}
+        }
+    }
+    if owner==nil{return fail("selected actual library package")}
+    seen:=map[string]bool{}
+    roots:=[]typedIRRoot{}
+    for _,name:=range names{
+        if name==""||seen[name]{return fail("distinct exact export names")};seen[name]=true
+        for _,c:=range name{if !(c>='A'&&c<='Z'||c>='a'&&c<='z'||c>='0'&&c<='9'||c=='_'){return fail("bounded ASCII public scalar API name")}}
+        fn,ok:=owner.Type.Scope().Lookup(name).(*types.Func)
+        if !ok||!fn.Exported()||fn.Pkg()!=owner.Type||fn.Origin()!=fn{return fail("actual checked exported package function "+name)}
+        sig,ok:=fn.Type().(*types.Signature)
+        if !ok||sig.Recv()!=nil||sig.Variadic()||typedIRParamLen(sig.TypeParams())!=0||typedIRParamLen(sig.RecvTypeParams())!=0{
+            return fail("ordinary nongeneric receiverless fixed-arity scalar entry "+name)
+        }
+        for _,tuple:=range []*types.Tuple{sig.Params(),sig.Results()}{for i:=0;i<tuple.Len();i++{
+            if !typedIRInitializedLibraryScalar(tuple.At(i).Type()){return fail("unsupported public non-scalar value "+name)}
+        }}
+        roots=append(roots,typedIRRoot{Func:fn})
+    }
+    return owner,roots,nil
+}
+
+func typedIRInitializedLibraryFor(p *IRProgram,b *typedIRInstanceBindings,q *typedIRInterfacePlanner,names []string)(*typedIRInitializedLibraryPlan,error){
+    fail:=func(detail string)(*typedIRInitializedLibraryPlan,error){return nil,fmt.Errorf("unproved ordinary initialized library graph: %s",detail)}
+    owner,roots,e:=typedIRInitializedLibraryNames(p,names)
+    if e!=nil{return nil,e}
+    if b==nil||b.Program!=p||b.Graph==nil||b.Graph.expanded!=len(b.Graph.instances)||
+        b.Graph.manualPlan!=nil||b.Graph.selectedSourceProgram!=nil||b.Graph.archiveCutObservation!=nil||
+        q==nil||q.program!=p||q.stock==nil||!q.stock.matches(p,q)||len(p.Compiler.files)!=0{
+        return fail("same complete ordinary checked graph and prepared stock")
+    }
+    if e=verifyTypedIR(p);e!=nil{return nil,e}
+    if e=p.checkSourceSnapshot();e!=nil{return nil,e}
+    for _,kind:=range p.Types[1:]{if kind.Kind==IRTypeChan{return fail("no channel storage in the single-thread session")}}
+    for _,f:=range p.Functions{
+        if f==nil||f.ManualAdapter!=0||f.localResource!=nil||f.Closure!=0||f.RangeDeferOwner!=0{
+            return fail("ordinary sequential original body")
+        }
+        for _,bb:=range f.Blocks[1:]{
+            if bb.Term.UseResultSlots{return fail("unsupported deferred result path")}
+            for _,i:=range bb.Instrs{
+                if len(i.SelectCases)!=0{return fail("no selected channel operations")}
+                switch i.Op{
+                case IRFuncRef,IRMethodRef,IRDefer,IRGo,IRGoMethod,IRGoClosure,IRGoIndirect,IRChanSend,IRChanRecv,
+                    IRSelectReady,IRSelectChoose,IRSelectDeadlock,IRSelectCommit,IRRangeFuncCall,IRCallInterface,IRMakeClosure:
+                    return fail("no indirect callable, concurrent, deferred, closure or dynamic interface effects in initialized session")
+                }
+                if i.Op==IRCall&&(i.Callee!=0||i.Symbol==0){
+                    return fail("no indirect call in initialized session")
+                }
+                if i.Symbol!=0{
+                    if int(i.Symbol)>=len(p.Symbols){return fail("actual valid call symbol")}
+                    sym:=p.Symbols[i.Symbol]
+                    if builtin,ok:=sym.Object.(*types.Builtin);ok&&builtin.Name()=="recover"{return fail("no recovery in initialized session")}
+                    if sym.External{
+                        f,ok:=sym.Object.(*types.Func)
+                        if !ok||f.Pkg()==nil||f.Pkg().Path()!="bytes"||q.stock.bytesProvider==nil||
+                            f.Pkg()!=q.stock.bytesProvider.stock||f.Name()!="Equal"&&f.Name()!="Compare"{
+                            return fail("only actual prepared canonical bytes operations")
+                        }
+                    }
+                }
+            }
+        }
+    }
+    out:=&typedIRInitializedLibraryPlan{program:p,bindings:b,planner:q,owner:owner,names:append([]string(nil),names...)}
+    for _,root:=range roots{
+        fn:=root.Func;ids:=b.Graph.byOrigin[fn]
+        if len(ids)!=1{return fail("unique actual concrete public root frame")}
+        inst:=b.Graph.Instance(ids[0])
+        f:=p.Function(b.functions[ids[0]])
+        if inst==nil||inst.External||inst.Origin!=fn||inst.Package!=owner||inst.Decl==nil||inst.Decl.Body==nil||
+            len(inst.Args)!=0||f==nil||f.Instance!=ids[0]||f.Decl!=inst.Decl||f.Body!=f.Decl.Body||f.Receiver!=0||f.Closure!=0||
+            p.Symbols[f.Symbol].Object!=fn{return fail("same actual checked public export and lowered frame")}
+        sig:=fn.Type().(*types.Signature)
+        for j,slots:=range [][]IRSymbolID{f.Params,f.Results}{
+            tuple:=[]*types.Tuple{sig.Params(),sig.Results()}[j]
+            if len(slots)!=tuple.Len(){return fail("actual checked public scalar signature arity")}
+            for k,id:=range slots{
+                if id==0||int(id)>=len(p.Symbols){return fail("actual checked public scalar slot")}
+                typ:=p.Symbols[id].Type
+                if typ==0||int(typ)>=len(p.Types)||!types.Identical(p.Types[typ].Go,tuple.At(k).Type()){
+                    return fail("actual checked public scalar slot type")
+                }
+            }
+        }
+        out.roots=append(out.roots,typedIRInitializedLibraryRoot{Name:fn.Name(),Source:p.SpanNode(inst.Decl),Instance:f.Instance,Symbol:f.Symbol,origin:fn,frame:f})
+    }
+    return out,nil
+}
+func (plan *typedIRInitializedLibraryPlan)recheck(p *IRProgram,q *typedIRInterfacePlanner)error{
+    if plan==nil||plan.program!=p||plan.planner!=q{return fmt.Errorf("different actual initialized library program/planner")}
+    actual,e:=typedIRInitializedLibraryFor(p,plan.bindings,q,plan.names)
+    if e!=nil{return e}
+    if actual.owner!=plan.owner||len(actual.roots)!=len(plan.roots){return fmt.Errorf("different actual explicit initialized library roots")}
+    for j,x:=range actual.roots{if x!=plan.roots[j]{return fmt.Errorf("changed actual initialized library root")}}
+    return nil
+}
+func (plan *typedIRInitializedLibraryPlan)write(e irRustEmitter,root *strings.Builder,out map[string][]byte)error{
+    // Before publication the common emitter has rendered all actual
+    // Go package bodies privately. The public API does not expose any
+    // raw generated function, package module, global or runtime value.
+    if plan==nil||e.p!=plan.program||e.interfaces!=plan.planner||e.sharedPointers!=nil||e.recoverPlan!=nil||
+        e.negativeShift!=nil&&e.negativeShift.enabled{return fmt.Errorf("unproved initialized library runtime/effect mode")}
+    root.WriteString("\n// A single process-wide, single-thread initialized ordinary Go library.\n")
+    root.WriteString("static GO_LIBRARY_CLAIMED: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);\n")
+    root.WriteString("pub struct GoLibrarySession { ready: bool, _thread: std::marker::PhantomData<std::rc::Rc<()>> }\n")
+    root.WriteString("impl GoLibrarySession {\n    pub fn initialize() -> Option<Self> {\n")
+    root.WriteString("    if GO_LIBRARY_CLAIMED.compare_exchange(false, true, std::sync::atomic::Ordering::AcqRel, std::sync::atomic::Ordering::Acquire).is_err() { return None; }\n")
+    // A failed initializer never constructs a token or releases the
+    // claim. A successful initialized session exclusively owns the
+    // actual thread-local storage throughout all safe public calls.
+    if err:=e.writePackageInitializers(root);err!=nil{return err}
+    root.WriteString("    Some(Self { ready: true, _thread: std::marker::PhantomData })\n    }\n")
+    for _,row:=range plan.roots{
+        f:=row.frame;args,params,rets:=[]string{},[]string{},[]string{}
+        for j,id:=range f.Params{
+            name:=fmt.Sprintf("arg_%d",j);rt,err:=e.rustType(e.p.Symbols[id].Type);if err!=nil{return err}
+            args=append(args,name);params=append(params,name+": "+rt)
+        }
+        for _,id:=range f.Results{rt,err:=e.rustType(e.p.Symbols[id].Type);if err!=nil{return err};rets=append(rets,rt)}
+        if len(params)!=0{params=append([]string{"&mut self"},params...)}else{params=[]string{"&mut self"}}
+        fmt.Fprintf(root,"    pub fn call_%s(%s) -> %s {\n",row.Name,strings.Join(params,", "),irResultType(rets))
+        root.WriteString("        assert!(self.ready, \"Go library session poisoned\");\n        self.ready = false;\n")
+        fmt.Fprintf(root,"        let result = %s(%s);\n",e.symbol(row.Symbol),strings.Join(args,", "))
+        root.WriteString("        self.ready = true;\n        result\n    }\n")
+    }
+    root.WriteString("}\n")
+    receipt:=struct{
+        Schema,Status,Package string
+        Exports []typedIRInitializedLibraryRoot
+        InitPackages []IRPackageID
+        PublicRawGeneratedFunctions,ConcurrentSession,RetryAfterFailure bool
+    }{"go2rust-ordinary-initialized-library/v1","actual_checked_scalar_session_emission_not_executed",
+        plan.owner.Type.Path(),plan.roots,append([]IRPackageID(nil),e.p.InitPackages...),false,false,false}
+    data,err:=json.MarshalIndent(receipt,"","  ");if err!=nil{return err}
+    out["go2rust-initialized-library.json"]=append(data,'\n')
+    return nil
+}
+
+// Production explicit ordinary library route. The ordinary loader still
+// owns the complete local package selection, physical sources and actual
+// stock imports. No command is fabricated and no alternate source or
+// startup mode is selected. In the first direct-only session scope
+// discovering any additional local dynamic method root is a refusal.
+func prepareTypedIRInitializedLibrary(p *IRProgram,names []string)(*typedIRInitializedLibraryPlan,error){
+    _,roots,err:=typedIRInitializedLibraryNames(p,names)
+    if err!=nil{return nil,err}
+    b,err:=prepareTypedIRReachableFunctions(p,roots...)
+    if err!=nil{return nil,err}
+    if err=lowerTypedIRInstances(p,b);err!=nil{return nil,err}
+    if err=verifyTypedIR(p);err!=nil{return nil,err}
+    inventory,err:=collectTypedIRInterfaceInventory(p,b)
+    if err!=nil{return nil,err}
+    local,err:=inventory.localRoots()
+    if err!=nil{return nil,err}
+    if len(local)!=0{return nil,fmt.Errorf("initialized library requires a direct-only actual local call graph")}
+    planner,err:=inventory.finish()
+    if err!=nil{return nil,err}
+    if _,err=prepareTypedIRStock(planner,b);err!=nil{return nil,err}
+    dynamic,err:=planner.dynamicMethodRoots()
+    if err!=nil{return nil,err}
+    if len(dynamic)!=0{return nil,fmt.Errorf("initialized library requires no additional dynamic method roots")}
+    if err=b.Graph.AddRoots(dynamic);err!=nil{return nil,err}
+    if err=b.AddConcreteBodies();err!=nil{return nil,err}
+    if err=planner.bindDynamicMethods(b);err!=nil{return nil,err}
+    return typedIRInitializedLibraryFor(p,b,planner,names)
+}
+
+func runTypedIRInitializedLibrary(src,selector,out string,names []string)int{
+    p,err:=loadTypedIR(src,selector,"omit")
+    if err!=nil{fail("typed-ir-initialized-library",err.Error())}
+    fresh,err:=typedIRSelectedSourceOutput(p.Compiler.root,out)
+    if err!=nil{fail("typed-ir-initialized-library",err.Error())}
+    plan,err:=prepareTypedIRInitializedLibrary(p,names)
+    if err!=nil{typedIRReport(p,err)}
+    if err=emitTypedIRInitializedLibrary(p,plan.planner,plan);err!=nil{typedIRReport(p,err)}
+    if err=p.checkSourceSnapshot();err!=nil{fail("typed-ir-initialized-library",err.Error())}
+    same,err:=typedIRSelectedSourceOutput(p.Compiler.root,fresh)
+    if err!=nil||same!=fresh{fail("typed-ir-initialized-library","changed exact fresh initialized library output")}
+    if err=p.Compiler.publishFiles(fresh,"none");err!=nil{fail("typed-ir-initialized-library",err.Error())}
+    fmt.Printf("typed-ir: generated initialized ordinary library with %d selected scalar exports\n",len(plan.roots))
+    return 0
+}

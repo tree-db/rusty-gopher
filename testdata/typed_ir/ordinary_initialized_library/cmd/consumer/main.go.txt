@@ -1,0 +1,12 @@
+package main
+
+import "example.test/librarysession/lib"
+
+func main(){
+    value,ok:=lib.Snapshot()
+    println("before",value,ok)
+    println("bump",lib.Bump(5))
+    value,ok=lib.Snapshot()
+    println("after",value,ok)
+    println("cmp",lib.Compare(255,0),lib.Compare(0,255))
+}
