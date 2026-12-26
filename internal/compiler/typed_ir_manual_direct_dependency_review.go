@@ -17,7 +17,7 @@ import (
 )
 
 const typedIRManualDirectDependencyReviewPath="go2rust-manual-direct-dependencies.json"
-const typedIRManualDirectDependencyReviewSchema="go2rust-manual-direct-dependencies/v1"
+const typedIRManualDirectDependencyReviewSchema="go2rust-manual-direct-dependencies/v2"
 
 type typedIRManualDependencySource struct{
     ID string `json:"id"`
@@ -29,6 +29,7 @@ type typedIRManualDependencySource struct{
     DeclarationSHA256 string `json:"declaration_sha256"`
     BodySHA256 string `json:"body_sha256"`
     GoSignature string `json:"go_signature"`
+    ResolvedSignatureSHA256 string `json:"resolved_signature_sha256"`
 }
 type typedIRManualDependencySite struct{
     Start int `json:"start"`
@@ -73,10 +74,10 @@ type typedIRManualDirectDependencyReport struct{
     Limits []string `json:"limits"`
 }
 
-func typedIRManualDependencySourceFor(row typedIRDiagnosticDeclaration)typedIRManualDependencySource{
+func typedIRManualDependencySourceFor(row typedIRDiagnosticDeclaration,resolved string)typedIRManualDependencySource{
     return typedIRManualDependencySource{ID:row.ID,Package:row.Package,Function:row.Function,GoFile:row.GoFile,
         GoSHA256:row.GoSHA256,GoFileVersion:row.GoFileVersion,DeclarationSHA256:row.DeclarationSHA256,
-        BodySHA256:row.BodySHA256,GoSignature:row.GoSignature}
+        BodySHA256:row.BodySHA256,GoSignature:row.GoSignature,ResolvedSignatureSHA256:resolved}
 }
 
 func typedIRManualDependencySiteFor(p *IRProgram,file IRFileID,node ast.Node)(typedIRManualDependencySite,error){
@@ -92,7 +93,7 @@ func typedIRManualDependencySiteFor(p *IRProgram,file IRFileID,node ast.Node)(ty
 // Exact checked local receiverless nongeneric original source relation.
 // A manually replaced body need not have lowered IR; this observation is
 // made only from the actual checked source declaration and checked calls.
-func typedIRManualObserveDirectDependencies(p *IRProgram,d *typedIRManualDecl,inventory map[*types.Func]typedIRDiagnosticDeclaration)(typedIRManualDependencyOwnerReview,error){
+func typedIRManualObserveDirectDependencies(p *IRProgram,d *typedIRManualDecl,inventory map[*types.Func]typedIRDiagnosticDeclaration,resolvedSignatures map[*types.Func]string)(typedIRManualDependencyOwnerReview,error){
     if d==nil{return typedIRManualDependencyOwnerReview{},fmt.Errorf("missing actual manual dependency owner")}
     own,ok:=inventory[d.origin]
     if d.program!=p||d.pkg==nil||d.pkg.Info==nil||d.decl==nil||d.decl.Body==nil||!ok||
@@ -147,7 +148,17 @@ func typedIRManualObserveDirectDependencies(p *IRProgram,d *typedIRManualDecl,in
         if err!=nil{problem=err;return false}
         dependency:=deps[target.ID]
         if dependency==nil{
-            dependency=&typedIRManualDirectDependency{Source:typedIRManualDependencySourceFor(target),Sites:[]typedIRManualDependencySite{}}
+            resolved,seen:=resolvedSignatures[origin]
+            if !seen{
+                fingerprint,e:=typedIRManualDependencyResolvedSignatureSHA(sig)
+                if e==nil{resolved=fingerprint}
+                resolvedSignatures[origin]=resolved
+            }
+            if resolved==""{
+                review.UnknownSites=append(review.UnknownSites,typedIRManualUnknownDependency{Kind:"unproved_resolved_signature",Site:site})
+                return true
+            }
+            dependency=&typedIRManualDirectDependency{Source:typedIRManualDependencySourceFor(target,resolved),Sites:[]typedIRManualDependencySite{}}
             deps[target.ID]=dependency
         }
         dependency.Sites=append(dependency.Sites,site)
@@ -165,12 +176,12 @@ func typedIRManualDependencyValidSite(site typedIRManualDependencySite)bool{
 func typedIRManualDependencyValidSource(s typedIRManualDependencySource)bool{
     return s.Package!=""&&!strings.Contains(s.Package,"#")&&token.IsIdentifier(s.Function)&&s.Function!="_"&&s.ID=="go.func/v1:"+s.Package+"#"+s.Function&&
         typedIRManualRelative(s.GoFile,".go")&&typedIRManualCanonicalDigest(s.GoSHA256)&&version.IsValid(s.GoFileVersion)&&
-        typedIRManualCanonicalDigest(s.DeclarationSHA256)&&typedIRManualCanonicalDigest(s.BodySHA256)&&s.GoSignature!=""
+        typedIRManualCanonicalDigest(s.DeclarationSHA256)&&typedIRManualCanonicalDigest(s.BodySHA256)&&s.GoSignature!=""&&typedIRManualCanonicalDigest(s.ResolvedSignatureSHA256)
 }
 func typedIRManualDependencyUnknownKind(kind string)bool{
     switch kind{
     case "nested_function_literal_not_traversed","method_or_interface_call","indexed_or_explicit_generic_call",
-        "indirect_or_unproved_call","generic_call_not_observed","stock_or_nonlocal_call","direct_body_not_observed":
+        "indirect_or_unproved_call","generic_call_not_observed","stock_or_nonlocal_call","direct_body_not_observed","unproved_resolved_signature":
         return true
     }
     return false
@@ -195,7 +206,7 @@ func typedIRManualDependencyValidPreviousChanges(row typedIRManualDependencyOwne
     if row.Comparison!="compared_direct_observations"&&len(row.Changes)!=0{return false}
     direct:=map[string]bool{}
     for _,d:=range row.Direct{direct[d.Source.ID]=true}
-    fieldOrder:=map[string]int{"go_file":1,"go_file_version":2,"declaration_sha256":3,"body_sha256":4,"go_signature":5}
+    fieldOrder:=map[string]int{"go_file":1,"go_file_version":2,"declaration_sha256":3,"body_sha256":4,"go_signature":5,"resolved_signature_sha256":6}
     for i,change:=range row.Changes{
         if !typedIRManualDependencyValidID(change.ID)||i>0&&row.Changes[i-1].ID>=change.ID{return false}
         switch change.Status{
@@ -370,6 +381,7 @@ func typedIRManualDependencyChangedFields(old,now typedIRManualDependencySource)
     if old.DeclarationSHA256!=now.DeclarationSHA256{fields=append(fields,"declaration_sha256")}
     if old.BodySHA256!=now.BodySHA256{fields=append(fields,"body_sha256")}
     if old.GoSignature!=now.GoSignature{fields=append(fields,"go_signature")}
+    if old.ResolvedSignatureSHA256!=now.ResolvedSignatureSHA256{fields=append(fields,"resolved_signature_sha256")}
     return fields
 }
 
@@ -411,7 +423,8 @@ func(t *typedIRManualMaintenanceTxn) directDependencyReview(r *typedIRManualMain
         SourceSHA256:r.SourceSHA256,ManualManifestSHA256:r.ManualManifestSHA256,Scope:"checked_direct_local_receiverless_functions",
         Owners:[]typedIRManualDependencyOwnerReview{},PreviousObservation:"no_previous_generation",Limits:[]string{
             "Direct observations are checked original source calls, not the manually replaced generated IR or hand Rust behavior.",
-            "Unknown dynamic, method, generic, nonlocal and nested-literal sites do not establish a complete dependency list.",
+            "Unknown dynamic, method, generic, nonlocal, nested-literal and unproved resolved-signature sites do not establish a complete dependency list.",
+            "Resolved source signature digests canonicalize checked aliases and concrete type shapes; nominal underlying definitions, layout and ABI are not established.",
             "Transitive calls, global or type dependencies and semantic behavior are not analyzed; unchanged direct observations are not equivalence.",
             "Previous direct observations are read from the verified prior owned generation; prior change labels are not used to infer current differences.",
             "This report neither changes manual admission nor grants candidate, promotion or provider authority.",
@@ -426,8 +439,9 @@ func(t *typedIRManualMaintenanceTxn) directDependencyReview(r *typedIRManualMain
     owned:=map[string]typedIRManualMaintenanceRow{}
     maintained:=map[string]typedIRManualMaintenanceRow{}
     for _,row:=range r.Declarations{maintained[row.ID]=row;if row.Ownership=="manual"{owned[row.ID]=row}}
+    resolvedSignatures:=map[*types.Func]string{}
     for _,d:=range t.original.decls{
-        observed,err:=typedIRManualObserveDirectDependencies(t.p,d,inventory);if err!=nil{return nil,err}
+        observed,err:=typedIRManualObserveDirectDependencies(t.p,d,inventory,resolvedSignatures);if err!=nil{return nil,err}
         row,ok:=owned[observed.OwnerID]
         if !ok||row.BodySHA256!=observed.OwnerBodySHA256{return nil,fmt.Errorf("different actual manual dependency owner binding")}
         delete(owned,observed.OwnerID)
