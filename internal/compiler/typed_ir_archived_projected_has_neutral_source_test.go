@@ -40,7 +40,7 @@ func typedIRProjectedHasNeutralFixture(t *testing.T)(map[string]string,typedIRPr
     var m typedIRProjectedHasNeutralSourceManifest
     if e=json.Unmarshal(raw,&m);e!=nil{t.Fatal(e)}
     if m.Schema!="go2rust-neutral-projected-has-source-custody/v1"||m.SourceScope!="ordinary_local_checked_source_only_no_runtime_or_provider_authority"||
-        m.Module!=typedIRProjectedHasNeutralModule||m.Entry!="./cmd/probe"||m.RuntimeAuthority||m.ApplicationExecuted||len(m.SourceErrorRoles)!=3{t.Fatal("wrong exact source fixture profile")}
+        m.Module!=typedIRProjectedHasNeutralModule||m.Entry!="./cmd/probe"||m.RuntimeAuthority||m.ApplicationExecuted||len(m.SourceRoles.SourceErrorRoles)!=3{t.Fatal("wrong exact source fixture profile")}
     allowed:=map[string]bool{"go.mod":true,"gate/gate.go":true,"lookup/lookup.go":true,"cmd/probe/main.go":true}
     out:=map[string]string{}
     if len(m.Files)!=len(allowed){t.Fatal("different exact neutral source roster")}
