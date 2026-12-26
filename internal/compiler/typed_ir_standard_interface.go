@@ -271,6 +271,15 @@ func (q *typedIRInterfacePlanner) ownsStandardImport(source,dep *types.Package)b
         return q.stock!=nil&&q.stock.matches(q.program,q)&&q.stock.iterStartup!=nil&&
             q.stock.iterStartup.ownsStandardImport(q.program,source,dep)
     }
+    // A checked ordinary constant-return reduction can leave a selected
+    // canonical atomic import with no runtime operation. Its independent
+    // startup-only receipt owns only this import edge, not standardUses.
+    // Rejoin the actual prepared graph and exact installed source; the
+    // active operation path and every other import remain unchanged.
+    if q.stock!=nil&&q.stock.matches(q.program,q)&&q.stock.atomics!=nil&&q.stock.atomics.startupOnlyOwners[source]&&
+        q.stock.atomics.ownsStandardImport(source,dep){
+        return q.stock.atomics.recheckSource()==nil
+    }
     if !q.standardUses[source][dep]{return false}
     if dep.Path()=="io"&&(q.stock==nil||!q.stock.matches(q.program,q)||!q.stock.ioStartup.owns(q.program,dep)){
         return false
