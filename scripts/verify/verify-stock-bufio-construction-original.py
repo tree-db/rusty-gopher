@@ -84,15 +84,24 @@ READLINE = {
     "TestReadLineNonNilLineOrError": (1, 0, 1, 0, 0),
     "TestReadLineNewlines": (0, 1, 3, 2, 9),
 }
-SUITES = {"construction": tuple(CASES), "live-buffer": tuple(LIVE), "read-line": tuple(READLINE)}
-LINE_PINS = {"bytes/bytes.go": (36356, "87183c01955829a05b0bcde67757af945244ff1f",
-    "2228844174e0f9b5e751bade463cb9ad5f0cd8ef209f5cabcb3cc18d8844438c")}
+AFTER_ALL = {"TestLinesAfterRead": (0, 1, 2, 0, 0)}
+SUITES = {"construction": tuple(CASES), "live-buffer": tuple(LIVE), "read-line": tuple(READLINE),
+          "read-line-after-all": tuple(AFTER_ALL)}
+LINE_PINS = {
+    "bytes/bytes.go": (36356, "87183c01955829a05b0bcde67757af945244ff1f",
+                      "2228844174e0f9b5e751bade463cb9ad5f0cd8ef209f5cabcb3cc18d8844438c"),
+    "bytes/reader.go": (3977, "d4c3066e0620d058c5648b72bf8322cb6b169594",
+                       "5b42a3100971836c10b1e0d3699b46cffd41c8be23d09e1642ee42ff795dc6ab"),
+    "io/io.go": (23003, "5b039e985789b77ddfdbbd75e9962b1c29293b86",
+                 "3945d328a9072e4f5970b7d4bc0eb834eec29fd22889a1ed9f3fb76ad41c3274"),
+}
 SCOPES = {
     "construction": "four unchanged stock bufio construction or Size tests; no other original runtime or full package claim",
     "live-buffer": "two unchanged stock bufio live byte-buffer tests; no Unread, other original runtime or full package claim",
     "read-line": "three unchanged stock bufio ReadLine tests including the original CRLF table; no Unread or full package claim",
+    "read-line-after-all": "one unchanged stock bufio TestLinesAfterRead; same ReadAll cursor then ReadLine, no full package claim",
 }
-ALL_ROOTS = set(CASES) | set(LIVE) | set(READLINE)
+ALL_ROOTS = set(CASES) | set(LIVE) | set(READLINE) | set(AFTER_ALL)
 INITIALIZERS = sorted("""
 readMakers bufreaders bufsizes segmentList errorWriterTests testOutput testInput
 testInputrn readLineNewlinesTests errorWriterToTests errorReaderFromTests errFake
@@ -101,8 +110,27 @@ scanTests wordScanTests testError
 PROFILES = ("debug", "release")
 SUFFIX = ("stdout", "stderr", "exit-status")
 DRIVER = {f"verifier.{s}" for s in SUFFIX}
+HEAP_MODE = "go1.26.3-linux-amd64-v1-heap"
+HEAP_FLAG = "-gcflags=all=-d=variablemakethreshold=0"
+HEAP_PINS = {
+    "runtime/slice.go": (18967, "2a44297754288815bdee82cf3db6f533937f403a",
+        "90e3cf05f3c055780fe5b8b9b1cdda27dbc5a4956c49c152fd8935b0c96375e0"),
+    "runtime/msize.go": (1383, "09da7459b24745d02bb52cb6f0a1e41d415f3d24",
+        "0164d15295726608812842b429e241f553a314985a7c6aa48cb1ad24346a52dd"),
+    "runtime/malloc.go": (90694, "6a4ee5bd42007cfcf377901be3dc69d61b27c611",
+        "67e74184452cc6cb5bedee04fbbd6f395822e1cffbb4f91ad4a484796d7f021f"),
+    "internal/runtime/gc/sizeclasses.go": (9532, "befba425cc3bd52048b7997f78f4e5292c77add7",
+        "7626b00bbb416c25c5279b29aa73a072d74ace3444e58b178a6ff855a2deec2c"),
+    "internal/runtime/gc/malloc.go": (2397, "7c36a6bfbe942aaac1bbcba19223f330ce78fa79",
+        "889e4ee48345fd246b261a9352a0f8b9deb2c595ab59629c0ca70f7eaf06462c"),
+    "cmd/compile/internal/ssagen/ssa.go": (269878, "3da43e715e7df6116c3b0df898b6283b8f2bdefa",
+        "d83c6e8be402c91de44bd628edf3246478d4dc67ac08a11593c034e39355adbe"),
+    "cmd/compile/internal/base/flag.go": (22262, "4a2b7c5434f210dcae99603c606c58fb8dce0c21",
+        "796554ec94a3b6eae434ba0cacb4b5cf74c15b6323c593e71e4c818b44015c73"),
+}
+
 def suite_pins(suite):
-    return PINS | LINE_PINS
+    return PINS | LINE_PINS | (HEAP_PINS if suite == "read-line-after-all" else {})
 
 
 def named_sources(pins):
@@ -331,10 +359,50 @@ def check_live_observations(data, source, root):
                 "the returned-byte/status guard no longer reaches the selected original diagnostic")
 
 
-def active_chain(frozen, root, roots, source):
+def check_after_all_reader_source(lines, start, source, root):
+    # Derive the exact expected constructor operands from the pinned original
+    # source, not an independent substitute payload or replacement test.
+    block = re.search(rb"(?ms)^func " + root.encode("ascii") +
+                      rb"\(t \*testing.T\) \{\n(.*?)^\}\n", source)
+    require(block is not None, "missing original ReadAll/ReadLine source")
+    match = re.match(rb'\t(l) := NewReaderSize\(bytes\.NewReader\(\[\]byte\("([^"\\\n]+)"\)\), (\w+)\)\n',
+                     block.group(1))
+    require(match is not None, "missing original nonempty sized byte-reader constructor")
+    local, payload, constant = match.groups()
+    sizes = re.findall(rb"(?m)^const " + re.escape(constant) + rb" = ([0-9]+)$", source)
+    require(len(sizes) == 1 and int(sizes[0]) > 0, "missing original concrete buffer size")
+    literal = b"".join(str(byte).encode("ascii") + b"," for byte in payload)
+    prefix = (b"let mut g_" + local + b": crate::go_io::BufferedReader = "
+              b"crate::go_io::BufferedReader::new_size((crate::go_io::new_bytes_reader("
+              b"crate::go_slice::Slice::literal((crate::go_string::Str::new(&[")
+    suffix = b"])).bytes().to_vec()))).as_reader(), (" + sizes[0] + b"i64));"
+    expected = prefix + literal + suffix
+    def matches(candidate):
+        return (start >= 4 and candidate[start-4:start] == [
+            b"fn g_" + root.encode("ascii") + b"() {", b"let mut _g_failed = false;",
+            b"(|| {", expected,
+        ] and candidate.count(expected) == 1)
+    require(matches(lines), "original bytes and size must reach the exact reader being drained")
+    # Negative control stays entirely inside the verifier: never edit,
+    # compile or run the frozen Rust, or modify the original Go test.
+    detached = lines.copy()
+    detached[start-1] = prefix + suffix
+    require(detached[start-1] != lines[start-1] and not matches(detached),
+            "reader-source verifier must reject an empty replacement payload")
+
+
+def active_chain(frozen, root, roots, source, heap_inputs=None):
     plan = json.loads(frozen[("go2rust-stock-external-bufio.json",)])
     selected = plan["roots"]
     read_lines = fixture_rows = fixture_observations = 0
+    read_all_before = int(root in AFTER_ALL)
+    heap_receipt = ("go2rust-append-profile.json",)
+    require((heap_receipt in frozen) == bool(read_all_before), "unexpected append profile in original Bufio scope")
+    if read_all_before:
+        require(json.loads(frozen[heap_receipt]) == {"profile": HEAP_MODE, "oracle_go_flag": HEAP_FLAG,
+                "go_source_sha256": {path: pin[2] for path, pin in HEAP_PINS.items()}} and
+                heap_inputs is not None and all(sha(heap_inputs[path]) == pin[2] for path, pin in HEAP_PINS.items()),
+                "ReadAll must retain the exact native oracle heap profile and source authority")
     if root in CASES:
         native, default_count, sized_count, sizes, identities = CASES[root]
         read_slices = peeks = reads = readers = 0
@@ -346,7 +414,7 @@ def active_chain(frozen, root, roots, source):
         native, sizes, identities = "BufferedReader", 0, 0
         read_slices = peeks = reads = readers = 0
         read_lines = 1
-        default_count, sized_count, diagnostics, fixture_rows, fixture_observations = READLINE[root]
+        default_count, sized_count, diagnostics, fixture_rows, fixture_observations = (READLINE | AFTER_ALL)[root]
     expected_inactive = [key for key in INITIALIZERS if not fixture_rows or key != "readLineNewlinesTests"]
     require(plan["schema"] == "go2rust-stock-external-bufio/v1"
             and [(r["kind"], r["name"], r["go"]) for r in selected if r["selected"]] == [("unit", root, INPUT)]
@@ -361,6 +429,7 @@ def active_chain(frozen, root, roots, source):
             and plan.get("native_live_peek_read_sites", 0) == reads
             and plan.get("inline_original_data_plus_eof_readers", 0) == readers
             and plan.get("native_live_read_line_sites", 0) == read_lines
+            and plan.get("native_read_all_before_line_sites", 0) == read_all_before
             and plan.get("native_read_line_fixture_rows", 0) == fixture_rows
             and plan.get("native_read_line_fixture_observations", 0) == fixture_observations
             and sorted(plan["omitted_private_inert_initializers"]) == expected_inactive
@@ -400,7 +469,7 @@ def active_chain(frozen, root, roots, source):
         actual_leaf_id = leaf_id
         token = f"crate::go_io::{native}::".encode("ascii")
         prefix = HEADER
-        if root in LIVE or root in ("TestReadEmptyBuffer", "TestReadLineNewlines"):
+        if root in LIVE or root in ("TestReadEmptyBuffer", "TestReadLineNewlines") or root in AFTER_ALL:
             # The original live methods can observe this exact declared size.
             # Do not mistake the active test's real constant for an extra test.
             declaration = re.match(rb"pub const g_minReadBufferSize: i64 = \(?16i64\)?;\n", data[len(HEADER):])
@@ -429,6 +498,7 @@ def active_chain(frozen, root, roots, source):
                 and data.count(b".read_slice(") == read_slices and data.count(b".stock_peek_no_unread(") == peeks
                 and data.count(b".read(") == reads and data.count(b"::stock_data_and_eof_reader(") == readers
                 and data.count(b".stock_read_line_no_unread(") == read_lines
+                and data.count(b"crate::go_io::read_all(") == read_all_before
                 and (data.count(b"_g_failed = true;") == diagnostics or
                      fixture_rows and data.count(b"std::io::stderr().lock().write_all(&_g_error_line)") == diagnostics),
                 "real selected method construction or original live predicates lost")
@@ -446,8 +516,48 @@ def active_chain(frozen, root, roots, source):
             require(data.count(b".as_reader(" if native == "BufferedReader" else b".as_writer(") >= 2,
                     "idempotence root no longer rewraps the existing native handle")
         if read_lines and not fixture_rows:
-            text = b"expected EOF from ReadLine, got '" if root == "TestReadEmptyBuffer" else b"on line "
+            text = b"expected EOF from ReadLine, got '" if root == "TestReadEmptyBuffer" or root in AFTER_ALL else b"on line "
             require(data.count(diagnostic_literal_prefix(text)) == 1, "original ReadLine report lost")
+        if read_all_before:
+            before = data.index(b"crate::go_io::read_all(")
+            after = data.index(b".stock_read_line_no_unread(")
+            require(0 < before < after and
+                    data.count(b"crate::go_io::new_bytes_reader(") == 1 and
+                    data.index(b"crate::go_io::new_bytes_reader(") < before and
+                    b"g_l" in data[before:data.index(b"\n", before)] and
+                    b"g_l" in data[data.rfind(b"\n", before, after):after] and
+                    b".as_reader()" in data[before:data.index(b"\n", before)],
+                    "ReadAll must drain the exact original live reader before ReadLine")
+            # The exact original discarded ReadAll payload, live error
+            # tuple slot, guard/early return and subsequent ReadLine's
+            # three returned slots must remain bound in source order.
+            # A diagnostic containing the right words is not a guard.
+            lines = data.splitlines()
+            start = [i for i, line in enumerate(lines) if line ==
+                     b"let (_gr0, _gr1) = crate::go_io::read_all(((g_l).clone()).as_reader());"]
+            next_line = [i for i, line in enumerate(lines) if line ==
+                         b"let (_gr0, _gr1, _gr2) = (g_l).stock_read_line_no_unread();"]
+            require(len(start) == len(next_line) == 1 and next_line[0] == start[0] + 8,
+                    "ReadAll and ReadLine must use the actual same ordered tuple calls")
+            check_after_all_reader_source(lines, start[0], source, root)
+            drain = lines[start[0]:next_line[0]]
+            require(drain[1:4] == [
+                        b"let mut g_err: Option<std::rc::Rc<crate::go_string::Str>> = _gr1;",
+                        b"{", b"if ((g_err).clone()).is_some() {",
+                    ] and drain[5:] == [b"return;", b"}", b"}"]
+                    and all(part in drain[4] for part in (b"let _g_test_arg_0 = (g_err).clone();", b"_g_failed = true;",
+                                                          b"std::io::stderr().lock().write_all(&_g_error_line)")),
+                    "the real ReadAll error must be tested and reported before its early return")
+            line = lines[next_line[0]:next_line[0]+9]
+            require(len(line) == 9 and line[1:6] == [
+                        b"let mut g_line: crate::go_slice::Slice<u8> = _gr0;",
+                        b"let mut g_isPrefix: bool = _gr1;", b"g_err = _gr2;", b"{",
+                        b"if !{ let _g_err_l = (g_err).clone(); let _g_err_r = crate::go_io::eof(); match (&_g_err_l,&_g_err_r) { (None,None)=>true, (Some(l),Some(r))=>std::rc::Rc::ptr_eq(l,r), _=>false } } {",
+                    ] and line[7:]==[b"}",b"}"] and all(part in line[6] for part in (
+                        b"let _g_format_arg_2 = (g_line).clone();", b"let _g_format_arg_3 = g_isPrefix;",
+                        b"let _g_format_arg_4 = (g_err).clone();", b"_g_failed = true;",
+                        b"std::io::stderr().lock().write_all(&_g_error_line)",
+                    )), "the real ReadLine result must reach its exact original EOF identity diagnostic")
         if fixture_rows:
             for text in (b", line == ", b", isPrefix == ", b", err == "):
                 require(data.count(diagnostic_literal_prefix(text)) == 1,
@@ -477,6 +587,12 @@ def active_chain(frozen, root, roots, source):
         require(group_lines == mods, "alternative executable declarations in Bufio group")
     chain.extend(Path("src", mod + ".rs") for mod in ("go_io", "go_native_bufio", "go_ptr", "go_slice", "go_string"))
     runtime = frozen[("src", "go_native_bufio.rs")]
+    if read_all_before:
+        io_runtime = frozen[("src", "go_io.rs")]
+        require(io_runtime.count(b"pub fn read_all(reader: Reader)") == 1 and
+                b"reader.read(current.view(Some(used), Some(cap), None))" in io_runtime and
+                b"Reader::from_fn(move|buf|owned.read(buf)).with_identity(self.clone())" in runtime,
+                "the selected ReadAll did not physically retain the native live Reader cursor")
     if read_lines:
         require(runtime.count(b"fn stock_read_line_no_unread(") == 1
                 and b"q.r -= 1;" in runtime and b"line.get(len - 1) == b'\\r'" in runtime
@@ -614,7 +730,9 @@ def replay(compiler, work, proof, suite, sessions=None):
         (proof / name).write_bytes(original)
     sha_compiler = sha(compiler.read_bytes())
     binary = work / "run" / "direct-bufio.test"
-    command(["go", "test", "-c", "-p", "2", "-o", binary, "bufio"], work, go, proof, "go-compile", 150)
+    heap_flags = [HEAP_FLAG] if suite == "read-line-after-all" else []
+    command(["go", "test", "-c", "-p", "2", "-o", binary, *heap_flags, "bufio"], work, go, proof, "go-compile",
+            180 if heap_flags else 150)
     require(binary.resolve(strict=True) == binary and binary.is_file() and not binary.is_symlink(),
             "missing physical original Go test binary")
     listed, err = command([binary, "-test.list=."], work / "run", go, proof, "go-census", 10)
@@ -633,9 +751,10 @@ def replay(compiler, work, proof, suite, sessions=None):
             assert_go_unit(go_out, err, root)
             phase = "translate"
             emitted = scratch / "emitted"
+            append_profile = ["--append-profile", HEAP_MODE] if root in AFTER_ALL else []
             command([compiler, "translate", "--source", source, "--package", "./bufio", "--stock-stdlib",
                      "--tests", "stock-external-unit", "--stock-external-root", root, "--rust-layout", "legacy",
-                     "--postprocess", "none", "--out", emitted], work, go, case, phase, 48)
+                     *append_profile, "--postprocess", "none", "--out", emitted], work, go, case, phase, 48)
             frozen = read_project(emitted)
             if sessions is not None:
                 require(len(frozen) <= 48 and sum(map(len, frozen.values())) <= 2 * 1024 * 1024
@@ -645,7 +764,7 @@ def replay(compiler, work, proof, suite, sessions=None):
             archive_project(snapshot, frozen)
             require(read_project(snapshot) == frozen, "frozen source changed")
             write_json(case / "generated.json", stamp(frozen))
-            chain, qualified, aliases = active_chain(frozen, root, roots, inputs[INPUT])
+            chain, qualified, aliases = active_chain(frozen, root, roots, inputs[INPUT], inputs)
             write_json(case / "physical.json", physical(frozen, chain, qualified))
             shutil.rmtree(emitted)
             for profile in PROFILES:
@@ -835,7 +954,7 @@ def freeze(proof, driver, destination, compiler_sha, suite):
                 continue
             need(len(frozen_inputs) == len(pins) and snapshot is not None and leaf == case_files | {"generated"},
                  "claimed original success without complete raw scope")
-            chain, qualified, _ = active_chain(snapshot, root, census(frozen_inputs), frozen_inputs[INPUT])
+            chain, qualified, _ = active_chain(snapshot, root, census(frozen_inputs), frozen_inputs[INPUT], frozen_inputs)
             need(json.loads(raw("physical.json")) == physical(snapshot, chain, qualified)
                  and all(raw(n + ".exit-status") == b"0\n" for n in CASE_STAGES),
                  "stale physical source or failed stage of selected Bufio root")

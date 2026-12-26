@@ -1176,7 +1176,8 @@ func Run() (exit int) {
 			fail("tests-mode", "omit requires --package or --entry-file and no --test-file")
 		}
 	case stockExternalUnitMode:
-		streamProfile := (*selector == "./io" || *selector == "./bufio") && *appendProfile == ""
+		streamProfile := (*selector == "./io" || *selector == "./bufio") && *appendProfile == "" ||
+			*selector == "./bufio" && *appendProfile == heapMode
 		mathProfile := *selector == "./math" && *appendProfile == heapMode
 		stringsProfile := *selector == "./strings" && *appendProfile == heapMode
 		if !*stockStdlib || !streamProfile && !mathProfile && !stringsProfile || !looksLikeGoTest(*stockExternalRoot, "Test") ||
@@ -1184,7 +1185,7 @@ func Run() (exit int) {
 			*layout != "legacy" || *testFixtures != "" || *closedInit || *testByteCap ||
 			*closedWindows || *hostTrig || *utcClock || *wallCalendarUTC || *http1Profile != "" ||
 			*traceSubtestCompletions || *stdlibCalls || *officialRundir != "" || *bench != 0 {
-			fail(stockExternalUnitMode, "select one original external unit with --stock-stdlib --stock-external-root TestName and --package ./io, ./bufio, ./math, or ./strings (stock heap profile required for math or strings)")
+			fail(stockExternalUnitMode, "select one original external unit with --stock-stdlib --stock-external-root TestName and --package ./io, ./bufio, ./math, or ./strings (stock heap profile required for math, strings, or the typed Bufio ReadAll path)")
 		}
 		exampleNames = []string{*stockExternalRoot}
 	case namedStockUnitMode:
@@ -1475,7 +1476,17 @@ func load(src, appendProfile, selector, namedEntry, tests string, stockStdlib bo
 	if appendProfile != "" {
 		var receipt []byte
 		var goFlag string
-		c.heapClasses, receipt, goFlag, c.heapGoRoot = loadHeapProfile(root, appendProfile)
+		if tests == stockExternalUnitMode && selector == "./bufio" {
+			// The selected stock external inputs were authenticated with
+			// the local-only driver. Take the same append profile from
+			// that physical toolchain, not an inherited GOTOOLCHAIN.
+			c.heapClasses, receipt, goFlag, c.heapGoRoot = loadHeapProfileWithDriver(appendProfile, c.stockExternalUnitDriver)
+			if filepath.Join(c.heapGoRoot, "src") != root {
+				fail(stockExternalUnitMode, "Bufio heap profile must use the same physical stock source root")
+			}
+		} else {
+			c.heapClasses, receipt, goFlag, c.heapGoRoot = loadHeapProfile(root, appendProfile)
+		}
 		c.heapNoInline = appendProfile == heapNoInlineMode
 		c.heapProfileName = appendProfile
 		c.files["go2rust-append-profile.json"] = receipt

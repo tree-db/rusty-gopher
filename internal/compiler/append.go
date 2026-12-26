@@ -26,6 +26,14 @@ var heapSources = map[string]string{
 }
 
 func loadHeapProfile(root, mode string) (string, []byte, string, string) {
+	return loadHeapProfileWithDriver(mode, func(args ...string) *exec.Cmd {
+		command := exec.Command("go", args...)
+		command.Dir = root
+		return command
+	})
+}
+
+func loadHeapProfileWithDriver(mode string, driver func(...string) *exec.Cmd) (string, []byte, string, string) {
 	proofSources, goFlag := heapSources, heapBuildFlag
 	if mode == heapNoInlineMode {
 		proofSources = make(map[string]string, len(heapSources)+1)
@@ -36,8 +44,7 @@ func loadHeapProfile(root, mode string) (string, []byte, string, string) {
 		goFlag += " -l"
 	}
 
-	command := exec.Command("go", "env", "-json", "GOVERSION", "GOOS", "GOARCH", "GOAMD64", "GOEXPERIMENT", "GOFLAGS", "GOROOT", "CGO_ENABLED")
-	command.Dir = root
+	command := driver("env", "-json", "GOVERSION", "GOOS", "GOARCH", "GOAMD64", "GOEXPERIMENT", "GOFLAGS", "GOROOT", "CGO_ENABLED")
 	raw, e := command.Output()
 	if e != nil {
 		fail("append-profile", e.Error())
