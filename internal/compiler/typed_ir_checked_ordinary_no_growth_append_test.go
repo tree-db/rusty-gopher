@@ -84,8 +84,20 @@ func TestTypedIRCheckedOrdinaryNoGrowthAppendActualSource(t *testing.T){
     p,b,q,e:=typedIRNoGrowthPrepare(t,mod,main)
     if e!=nil{t.Fatal("actual common no-growth source graph",e)}
     emitter,op:=typedIRNoGrowthTestEmitter(t,p,b,q)
-    proof:=emitter.checkedOrdinaryNoGrowthAppend(op)
+    proof:=emitter.checkedOrdinaryNoGrowthAppendDiagnostic(op,func(reason string){t.Logf("no-growth exact refusing checked guard: %s",reason)})
     if proof==nil||proof.Added!=2||proof.CheckedDirectCallers!=4{
+        // Diagnostic only: record the actual checked frame/source/IR
+        // for the existing refusal, never grant new source authority.
+        for _,f:=range p.Functions{
+            if f==nil{continue}
+            t.Logf("actual frame symbol=%d instance=%d entry=%d receiver=%d params=%v locals=%v results=%v captures=%v cells=%v blocks=%d",
+                f.Symbol,f.Instance,f.Entry,f.Receiver,f.Params,f.Locals,f.Results,f.Captures,f.CapturedCells,len(f.Blocks))
+            for j,pl:=range f.Places{t.Logf("actual place %d %+v",j,pl)}
+            for _,block:=range f.Blocks[1:]{
+                for j,i:=range block.Instrs{t.Logf("actual block %d instruction %d %+v",block.ID,j,i)}
+                t.Logf("actual block %d terminator %+v",block.ID,block.Term)
+            }
+        }
         t.Fatal("actual checked same-formal true-edge append and closed descriptor provenance",proof)
     }
     structural:=[]string{}
