@@ -1,0 +1,13 @@
+package dep
+
+import "errors"
+
+var missing=errors.New("same error text")
+var other=errors.New("same error text")
+
+func Missing() error { return missing }
+func Other() error { return other }
+
+func init(){
+    println("dep-errors",errors.Is(missing,missing),errors.Is(missing,other))
+}
