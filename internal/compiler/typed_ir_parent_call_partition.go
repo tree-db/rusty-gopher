@@ -88,6 +88,8 @@ func typedIRParentEqualityProof(p *IRProgram,q *typedIRInterfacePlanner,f *IRFun
         if q.boxed[d.ID]{boxed=append(boxed,d.Go)}
     }
     for id,v:=range q.boxed{if v&&!seen[id]{return false}}
+    var origins *typedIRParentDynamicOrigins
+    originAttempted:=false
     for _,block:=range f.Blocks[1:]{for _,i:=range block.Instrs{
         if i.Op!=IRBinary||i.Token!=token.EQL&&i.Token!=token.NEQ{continue}
         if len(i.Inputs)!=2||len(i.Results)!=1||len(i.Places)!=0{return false}
@@ -110,6 +112,19 @@ func typedIRParentEqualityProof(p *IRProgram,q *typedIRInterfacePlanner,f *IRFun
                 for j:=0;j<x.NumFields();j++{if x.Field(j).Name()!="_"&&!safe(x.Field(j).Type()){return false}}
             }
             return true
+        }
+        // The directional dynamic-type flow can prove a narrower
+        // intersection than the complete program inventory. Every common
+        // concrete tag still receives the original recursive comparable
+        // field proof; on unknown shapes retain that conservative fallback.
+        if !originAttempted{
+            a,e:=irInterfaceValueType(p,f,i.Inputs[0]);b,e2:=irInterfaceValueType(p,f,i.Inputs[1])
+            _,ia:=typedIRRuntimeInterface(a);_,ib:=typedIRRuntimeInterface(b)
+            if e==nil&&e2==nil&&ia&&ib{origins=prepareTypedIRParentDynamicOrigins(p,q);originAttempted=true}
+        }
+        if common,ok:=origins.common(f,i);ok{
+            for _,t:=range common{if !safe(t){return false}}
+            continue
         }
         for _,v:=range i.Inputs{
             t,err:=irInterfaceValueType(p,f,v)
