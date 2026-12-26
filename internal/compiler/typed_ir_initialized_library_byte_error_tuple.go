@@ -59,17 +59,21 @@ func typedIRInitializedLibraryDirectErrorTupleFor(p *IRProgram,roots []typedIRIn
     selected:=[]typedIRInitializedLibraryRoot{}
     for _,row:=range roots{if row.ByteErrorTuple{selected=append(selected,row)}}
     if len(selected)==0{return nil,nil}
-    if p==nil||constructors==nil||constructors.stock==nil||constructors.stock.program!=p{return fail("actual initialized singleton constructor proof")}
-    if err:=constructors.revalidate(constructors.stock);err!=nil{return nil,err}
+    if p==nil{return fail("actual initialized library program")}
+    var sites []typedIRSelectedTextErrorCallReceipt
+    if constructors!=nil{
+        if constructors.stock==nil||constructors.stock.program!=p{return fail("actual initialized singleton constructor proof")}
+        if err:=constructors.revalidate(constructors.stock);err!=nil{return nil,err}
+        sites=constructors.sites
+    }
     byVar:=map[*types.Var]*typedIRSelectedTextErrorInitStore{}
     bySymbol:=map[IRSymbolID]*typedIRSelectedTextErrorInitStore{}
-    for _,row:=range constructors.sites{
+    for _,row:=range sites{
         init:=row.initializer
         if init==nil||init.variable==nil||init.symbol==0||row.site==nil||row.site.caller==nil||
             byVar[init.variable]!=nil||bySymbol[init.symbol]!=nil{return fail("actual distinct local singleton initializer stores")}
         byVar[init.variable],bySymbol[init.symbol]=init,init
     }
-    if len(byVar)==0{return fail("at least one actual initialized singleton")}
     scope:=&typedIRInitializedLibraryErrorTupleScope{returns:map[IRSymbolID][]typedIRInitializedLibraryErrorReturn{}}
     used:=map[IRSymbolID]bool{}
     for _,row:=range selected{
@@ -136,7 +140,6 @@ func typedIRInitializedLibraryDirectErrorTupleFor(p *IRProgram,roots []typedIRIn
         if len(returns)!=0||len(actual)==0{return fail("complete actual checked source/return CFG census")}
         scope.returns[row.Symbol]=actual
     }
-    if len(used)==0{return fail("no actual selected returned initialized singleton")}
     immutable,err:=typedIRInitializedLibraryImmutableErrorRoots(p,bySymbol,used)
     if err!=nil{return nil,err}
     scope.roots=immutable
@@ -145,7 +148,7 @@ func typedIRInitializedLibraryDirectErrorTupleFor(p *IRProgram,roots []typedIRIn
 
 func typedIRInitializedLibraryImmutableErrorRoots(p *IRProgram,bySymbol map[IRSymbolID]*typedIRSelectedTextErrorInitStore,used map[IRSymbolID]bool)([]typedIRInitializedLibraryErrorRoot,error){
     fail:=func(detail string)([]typedIRInitializedLibraryErrorRoot,error){return nil,fmt.Errorf("unproved actual initialized library byte/error result: %s",detail)}
-    var roots []typedIRInitializedLibraryErrorRoot
+    roots:=[]typedIRInitializedLibraryErrorRoot{}
     // Complete actual lowered reachable ordinary source/initializer graph.
     // For selected original sentinel global slots only: one original
     // initialization store; all other uses must be loads. Address

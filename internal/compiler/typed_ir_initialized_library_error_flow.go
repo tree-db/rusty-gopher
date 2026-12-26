@@ -45,9 +45,9 @@ func typedIRInitializedLibraryErrorTupleFor(p *IRProgram,b *typedIRInstanceBindi
     // Retain the already-qualified direct result path and v1 receipt
     // exactly. Choose the compositional path only for an actual checked
     // non-direct result expression in a selected source root.
-    if p==nil||constructors==nil{return typedIRInitializedLibraryDirectErrorTupleFor(p,roots,constructors)}
+    if p==nil{return typedIRInitializedLibraryDirectErrorTupleFor(p,roots,constructors)}
     globals:=map[types.Object]bool{}
-    for _,site:=range constructors.sites{if site.initializer!=nil{globals[site.initializer.variable]=true}}
+    if constructors!=nil{for _,site:=range constructors.sites{if site.initializer!=nil{globals[site.initializer.variable]=true}}}
     flow:=false
     for _,row:=range roots{
         if !row.ByteErrorTuple{continue}
@@ -304,12 +304,16 @@ func (a *typedIRInitializedLibraryErrorFlowAnalyzer)frameFor(f *IRFunction)(type
 
 func typedIRInitializedLibraryErrorFlowFor(p *IRProgram,b *typedIRInstanceBindings,roots []typedIRInitializedLibraryRoot,constructors *typedIRSelectedTextErrorCalls)(*typedIRInitializedLibraryErrorTupleScope,error){
     fail:=func(detail string)(*typedIRInitializedLibraryErrorTupleScope,error){return nil,typedIRInitializedLibraryErrorFlowFailure(detail)}
-    if p==nil||b==nil||b.Program!=p||b.Graph==nil||constructors==nil||constructors.stock==nil||
-        constructors.stock.program!=p||constructors.stock.bindings!=b{return fail("same actual checked ordinary graph and constructor proof")}
-    if err:=constructors.revalidate(constructors.stock);err!=nil{return nil,err}
+    if p==nil||b==nil||b.Program!=p||b.Graph==nil{return fail("same actual checked ordinary graph")}
+    var sites []typedIRSelectedTextErrorCallReceipt
+    if constructors!=nil{
+        if constructors.stock==nil||constructors.stock.program!=p||constructors.stock.bindings!=b{return fail("same actual checked constructor proof")}
+        if err:=constructors.revalidate(constructors.stock);err!=nil{return nil,err}
+        sites=constructors.sites
+    }
     a:=&typedIRInitializedLibraryErrorFlowAnalyzer{p:p,b:b,globals:map[IRSymbolID]*typedIRSelectedTextErrorInitStore{},active:map[IRSymbolID]bool{},
         summarized:map[IRSymbolID]typedIRInitializedLibraryErrorFlowFrame{}}
-    for _,row:=range constructors.sites{
+    for _,row:=range sites{
         init:=row.initializer
         if init==nil||init.variable==nil||init.symbol==0||a.globals[init.symbol]!=nil{return fail("actual distinct initialized singleton globals")}
         a.globals[init.symbol]=init
@@ -323,7 +327,7 @@ func typedIRInitializedLibraryErrorFlowFor(p *IRProgram,b *typedIRInstanceBindin
         flow.selected[row.Symbol]=actual.Returns
         for _,ret:=range actual.Returns{for _,id:=range ret.PossibleRoots{if id!=0{used[id]=true}}}
     }
-    if len(flow.selected)==0||len(used)==0{return fail("actual selected error singleton alternatives")}
+    if len(flow.selected)==0{return fail("actual selected error alternatives")}
     for _,row:=range a.summarized{
         flow.frames=append(flow.frames,row)
         for _,ret:=range row.Returns{for _,id:=range ret.PossibleRoots{if id!=0{used[id]=true}}}
