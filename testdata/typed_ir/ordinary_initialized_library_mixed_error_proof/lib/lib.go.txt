@@ -1,0 +1,31 @@
+package library
+import "errors"
+var Missing=errors.New("same")
+var Other=errors.New("same")
+var saved=[]byte{11,255}
+var Unknown error
+func Direct(n int) ([]byte,error){
+    for i:=0;i<n;i++{ saved[0]++ }
+    if n<0{return nil,Missing}
+    return saved,Missing
+}
+func classify(flag bool) error {
+    if flag{return Other}
+    return nil
+}
+func Via(key []byte,flag bool) ([]byte,error){
+    if len(key)>0{key[0]++}
+    e:=classify(flag)
+    if len(key)==0{return nil,e}
+    saved[1]=key[0]
+    return saved,e
+}
+func BadJoin(flag bool)([]byte,error){
+    var err error
+    if flag{err=Missing}else{err=Unknown}
+    return saved,err
+}
+func BadWrite(flag bool)([]byte,error){
+    if flag{Other=Missing}
+    return saved,Other
+}
