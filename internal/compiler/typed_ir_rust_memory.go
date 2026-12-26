@@ -88,6 +88,7 @@ func (e irRustEmitter) memoryRecordDecl(id IRTypeID) (string, bool, error) {
 	if e.interfaces!=nil&&e.interfaces.stock!=nil&&e.interfaces.stock.atomics!=nil{
 		if code,handled,err:=e.interfaces.stock.atomics.pointerRecordDecl(e,id);handled||err!=nil{return code,handled,err}
 	}
+    if e.sharedPointers!=nil&&e.sharedPointers.region.record(id){return e.parentOrdinaryRegion().memoryRecordDecl(id)}
 	t, valid := e.memoryShape(id)
 	if !valid || t.Kind != IRTypeStruct {
 		return "", false, nil
@@ -130,7 +131,7 @@ func (e irRustEmitter) memoryUsesPlaces() bool {
 	if e.fn == nil {
 		return false
 	}
-	if e.sharedPointers!=nil{return true}
+	if e.sharedPointers!=nil||e.ordinaryRegion{return true}
 	if len(e.fn.Captures) != 0 || len(e.fn.CapturedCells) != 0 {
 		return true
 	}

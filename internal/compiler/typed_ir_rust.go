@@ -25,6 +25,7 @@ type irRustEmitter struct {
 	interfaces *typedIRInterfacePlanner
 	sharedPointers *typedIRSharedPointerPlan // exact ordinary whole-entered typed pointer carrier
 	parentHeader bool // exact SSA temporary, slot, or instruction has ordinary Go interface representation
+	ordinaryRegion bool // exact entry site uses ordinary Place storage, within a mixed shared frame
 	complexScalars bool // checked ordinary scalar/finite complex profile
 	frozenArrays *typedIRFrozenArrayPlan // exact same-command by-value worker snapshots
 	recursiveSlices *typedIRRecursiveSlicePlan // exact checked nominal recursive slice SCC
@@ -651,14 +652,16 @@ func(e irRustEmitter) functionWithCapsuleEmissions(fn *IRFunction,capture *typed
 		s,err:=e.symbolRow(id);if err!=nil{return "",err}
 		if s.Global{return "",irUnsupported(s.Span,"global in local declaration table")}
 		local:=e;local.parentHeader=e.sharedPointers.headers().slot(id)
+        if e.sharedPointers!=nil&&e.sharedPointers.region.slot(fn,id){local=local.parentOrdinaryRegion()}
 		rt,err:=local.rustType(s.Type);if err!=nil{return "",irUnsupported(s.Span,"%s",err)}
 		z,err:=local.zero(s.Type);if err!=nil{return "",irUnsupported(s.Span,"%s",err)}
 		init,handled,err:=local.memorySlotInit(id,z);if err!=nil{return "",err}
-		if handled{fmt.Fprintf(&b,"let mut %s: %s<%s> = %s;\n",e.local(id),e.slotCarrier(id),rt,init)}else{fmt.Fprintf(&b,"let mut %s: %s = %s;\n",e.local(id),rt,z)}
+		if handled{fmt.Fprintf(&b,"let mut %s: %s<%s> = %s;\n",e.local(id),local.slotCarrier(id),rt,init)}else{fmt.Fprintf(&b,"let mut %s: %s = %s;\n",e.local(id),rt,z)}
 	}
 	for _,v:=range fn.Values[1:]{
 		if e.recoverPlan.literalValue(fn,v.ID){fmt.Fprintf(&b,"let mut %s: crate::go_recover::RecoveryLiteral = crate::go_recover::RecoveryLiteral::default();\n",e.value(v.ID));continue}
 		local:=e;local.parentHeader=e.sharedPointers.headers().value(fn,v.ID)
+        if e.sharedPointers!=nil&&e.sharedPointers.region.value(fn,v.ID){local=local.parentOrdinaryRegion()}
 		rt,err:=local.rustType(v.Type);if err!=nil{return "",irUnsupported(v.Span,"%s",err)}
 		z,err:=local.zero(v.Type);if err!=nil{return "",irUnsupported(v.Span,"%s",err)}
 		fmt.Fprintf(&b,"let mut %s: %s = %s;\n",e.value(v.ID),rt,z)
@@ -685,6 +688,7 @@ func(e irRustEmitter) functionWithCapsuleEmissions(fn *IRFunction,capture *typed
 			start:=b.Len()
 			e.block,e.instructionIndex=block.ID,index
 			local:=e;local.parentHeader=e.sharedPointers.headers().site(fn,block.ID,index,i.Op)
+            if e.sharedPointers!=nil&&e.sharedPointers.region.at(fn,block.ID,index,i){local=local.parentOrdinaryRegion()}
 			if e.p.boundedSpreadAppend!=nil{local.boundedAppendBlock,local.boundedAppendIndex,local.boundedAppendSite=block.ID,index,true}
 			x,err:=local.instruction(i);if err!=nil{
                 if e.archiveLibrary!=nil{
@@ -797,7 +801,7 @@ func emitTypedIRWithInitializedLibrary(p *IRProgram,interfaces *typedIRInterface
 	if err!=nil{return err}
 	sharedPointers,err:=prepareTypedIRSharedPointers(p,interfaces);if err!=nil{return err}
 	frozenArrays:=prepareTypedIRFrozenArrays(p,interfaces,sharedPointers)
-	complexScalars,err:=prepareTypedIRComplexScalarsWithFrozenArrays(p,sharedPointers,frozenArrays);if err!=nil{return err}
+	complexScalars,err:=prepareTypedIRComplexScalarsWithInterfaces(p,sharedPointers,frozenArrays,interfaces);if err!=nil{return err}
 	recursiveSlices,err:=prepareTypedIRRecursiveSlicesWithInterfaces(p,sharedPointers,interfaces,interfaces.familyBindings);if err!=nil{return err}
 	panicContext:=&typedIRPanicDeferContextTransaction{program:p,bindings:interfaces.familyBindings,planner:interfaces}
 	var negativeShift *typedIRNegativeShiftPlan
@@ -878,7 +882,7 @@ func emitTypedIRWithInitializedLibrary(p *IRProgram,interfaces *typedIRInterface
             // A certified package blank declaration owns no Rust storage.
             // Actual evaluated initializer values, places and function
             // signatures have their own roots above and remain unchanged.
-            if e.sharedPointers!=nil&&e.sharedPointers.parentCalls.blankGlobal(id){continue}
+            if e.sharedPointers.blankGlobal(id){continue}
             roots=append(roots,p.Symbols[id].Type)
         }
 		pn:=e.packageName(pkg.ID)
@@ -924,7 +928,7 @@ func emitTypedIRWithInitializedLibrary(p *IRProgram,interfaces *typedIRInterface
 				capsule,err:=p.dependencyCapsuleCapture(fn,fid,code.Len(),e.unqualified(fn.Symbol))
 				if err!=nil{return err}
 				bodyEmitter:=e
-				if e.sharedPointers!=nil&&e.sharedPointers.parentCalls.owns(fn){bodyEmitter.sharedPointers=nil;bodyEmitter.frozenArrays=nil} // ordinary code generation, proven by-value entry boundary
+				if e.sharedPointers!=nil&&(e.sharedPointers.parentCalls.owns(fn)||e.sharedPointers.region.owns(fn)){bodyEmitter.sharedPointers=nil;bodyEmitter.frozenArrays=nil} // ordinary code generation, proven by-value entry boundary
 				if privateAppend!=nil||privateAppendPhases!=nil{bodyEmitter.privateAppendFile,bodyEmitter.privateAppendStart=rustPath,code.Len()}
 				if ordinaryResource!=nil{bodyEmitter.ordinaryResourceFile,bodyEmitter.ordinaryResourceStart=rustPath,code.Len()}
 				x,err:=bodyEmitter.functionWithCapsuleEmissions(fn,capture,external,capsule)

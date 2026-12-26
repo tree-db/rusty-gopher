@@ -19,12 +19,60 @@ type typedIRParentGlobalHeaders struct{
  values map[*IRFunction]map[IRValueID]bool
  slots map[IRSymbolID]bool
  globals map[IRSymbolID]bool
+ blankGlobals map[IRSymbolID]bool
  sites map[typedIRGlobalHeaderSite]IROp
  initRHS map[ast.Node]bool
 }
 type typedIRGlobalHeaderSite struct{f *IRFunction;b IRBlockID;j int}
 type typedIRGlobalHeaderValue struct{f *IRFunction;v IRValueID}
 type typedIRGlobalHeaderRootUse struct{f *IRFunction;span IRSpan}
+
+// A checked package type-only blank declaration has no backing storage
+// and no initializer operation. It can remain in the common IR global
+// inventory without becoming a carrier root. Initialized blanks are
+// deliberately excluded here: their RHS effects require a startup proof.
+func typedIRTypeOnlyPackageBlanks(p *IRProgram,pkg *IRPackage,src *Package)(map[IRSymbolID]bool,bool){
+ if p==nil||pkg==nil||src==nil||src!=pkg.Source||src.Info==nil||src.Type==nil{return nil,false}
+ candidates:=map[*types.Var]bool{}
+ for _,fid:=range pkg.Files{
+  if fid==0||int(fid)>=len(p.Files){return nil,false}
+  file:=p.Files[fid]
+  if file.ID!=fid||file.AST==nil||file.Package!=pkg.ID||p.fileIDs[file.AST]!=fid{return nil,false}
+  for _,decl:=range p.Files[fid].AST.Decls{
+   gd,ok:=decl.(*ast.GenDecl);if !ok||gd.Tok!=token.VAR{continue}
+   for _,spec:=range gd.Specs{
+    vs,ok:=spec.(*ast.ValueSpec);if !ok{return nil,false}
+    if len(vs.Values)!=0{continue}
+    if vs.Type==nil{return nil,false}
+    for _,name:=range vs.Names{if name.Name=="_"{
+     v,ok:=src.Info.Defs[name].(*types.Var)
+     if !ok||v.Name()!="_"||v.Pkg()!=src.Type||candidates[v]||!types.Identical(src.Info.TypeOf(vs.Type),v.Type()){return nil,false}
+     candidates[v]=true
+    }}
+   }
+  }
+ }
+ for _,row:=range pkg.InitOrder{
+  if row==nil{return nil,false}
+  for _,v:=range row.Lhs{if candidates[v]{return nil,false}}
+ }
+ result:=map[IRSymbolID]bool{};seen:=map[*types.Var]bool{}
+ for _,id:=range pkg.Globals{
+  if id==0||int(id)>=len(p.Symbols){return nil,false}
+  sy:=p.Symbols[id];v,ok:=sy.Object.(*types.Var);if !ok||!candidates[v]{continue}
+  if result[id]||seen[v]||sy.ID!=id||sy.Kind!=IRSymbolVar||sy.Name!="_"||sy.External||sy.Package!=pkg.ID||
+   sy.Type==0||int(sy.Type)>=len(p.Types)||p.Types[sy.Type].ID!=sy.Type||!types.Identical(v.Type(),p.Types[sy.Type].Go){return nil,false}
+  result[id]=true;seen[v]=true
+ }
+ if len(result)==0{return result,true}
+ for _,f:=range p.Functions{
+  if f==nil||p.Function(f.Symbol)!=f||result[f.Receiver]{return nil,false}
+  for _,ids:=range [][]IRSymbolID{f.Params,f.Results,f.Locals,f.Captures,f.CapturedCells}{for _,id:=range ids{if result[id]{return nil,false}}}
+  for _,pl:=range f.Places[1:]{if result[pl.Symbol]{return nil,false}}
+  for _,block:=range f.Blocks[1:]{for _,i:=range block.Instrs{if result[i.Symbol]{return nil,false}}}
+ }
+ return result,true
+}
 
 func prepareTypedIRParentGlobalHeaders(p *IRProgram,q *typedIRInterfacePlanner,entry *IRFunction)*typedIRParentGlobalHeaders{
  if p==nil||q==nil||q.program!=p||q.inventoryPending||q.familyBindings==nil||q.familyBindings.Program!=p||
@@ -43,10 +91,12 @@ func prepareTypedIRParentGlobalHeaders(p *IRProgram,q *typedIRInterfacePlanner,e
  actual:=func(f *IRFunction,v IRValueID)types.Type{
   if f==nil||v==0||int(v)>=len(f.Values)||f.Values[v].ID!=v{return nil};return typeT(f.Values[v].Type)
  }
+ blank,ok:=typedIRTypeOnlyPackageBlanks(p,pkg,src);if !ok{return nil}
  globals:=map[IRSymbolID]*types.Var{}
  objectIDs:=map[*types.Var]IRSymbolID{}
  for _,id:=range pkg.Globals{
   if id==0||int(id)>=len(p.Symbols){return nil}
+  if blank[id]{continue}
   sy:=p.Symbols[id];o,ok:=sy.Object.(*types.Var)
   if !ok||sy.ID!=id||sy.Kind!=IRSymbolVar||!sy.Global||sy.External||sy.Package!=1||o.Pkg()!=src.Type||
    o.Parent()!=src.Type.Scope()||src.Type.Scope().Lookup(o.Name())!=o||objectIDs[o]!=0||!types.Identical(o.Type(),typeT(sy.Type)){return nil}
@@ -55,6 +105,7 @@ func prepareTypedIRParentGlobalHeaders(p *IRProgram,q *typedIRInterfacePlanner,e
  }
  if len(globals)==0{return nil}
  for _,s:=range p.Symbols[1:]{if s.Kind==IRSymbolVar&&(s.Global||s.External){
+  if blank[s.ID]{continue}
   o,_:=s.Object.(*types.Var);if o==nil||objectIDs[o]!=s.ID{return nil}
  }}
  initRows:=map[ast.Node][]IRSymbolID{}
@@ -245,7 +296,7 @@ func prepareTypedIRParentGlobalHeaders(p *IRProgram,q *typedIRInterfacePlanner,e
  for _,x:=range valueNode{if producers[x]!=1{bad[x]=true}}
  badRoots,seedRoots:=map[int]bool{},map[int]bool{};for x:=range bad{badRoots[find(x)]=true};for x:=range seeds{seedRoots[find(x)]=true}
  chosen:=func(x int)bool{return x!=0&&seedRoots[find(x)]&&!badRoots[find(x)]}
- result:=&typedIRParentGlobalHeaders{p:p,entry:entry,init:init,values:map[*IRFunction]map[IRValueID]bool{},slots:map[IRSymbolID]bool{},globals:map[IRSymbolID]bool{},sites:map[typedIRGlobalHeaderSite]IROp{},initRHS:map[ast.Node]bool{}}
+ result:=&typedIRParentGlobalHeaders{p:p,entry:entry,init:init,values:map[*IRFunction]map[IRValueID]bool{},slots:map[IRSymbolID]bool{},globals:map[IRSymbolID]bool{},blankGlobals:blank,sites:map[typedIRGlobalHeaderSite]IROp{},initRHS:map[ast.Node]bool{}}
  for x,n:=range valueNode{if chosen(n){if result.values[x.f]==nil{result.values[x.f]=map[IRValueID]bool{}};result.values[x.f][x.v]=true}}
  for id,n:=range slotNode{if chosen(n){result.slots[id]=true;if globals[id]!=nil{result.globals[id]=true}}}
  for site,ns:=range bySite{if !chosen(ns[0]){continue};for _,x:=range ns{if !chosen(x){return nil}};result.sites[site]=site.f.Blocks[site.b].Instrs[site.j].Op}
