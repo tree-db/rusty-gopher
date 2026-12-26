@@ -32,13 +32,16 @@ jobs:
           test "$(git rev-parse HEAD^1^{tree})" = '285f7f7599a58a8014bcd7e2f98d82edfecb0378'
           test "$(git rev-parse HEAD^2)" = "$EVENT_HEAD"
           test "$(git rev-parse HEAD^{tree})" = "$(git rev-parse "$EVENT_HEAD^{tree}")"
-          test "$(git rev-parse HEAD:internal/compiler)" = '4391ead5225b8df7b8794622cf3a3c54498a86ca'
+          test "$(git rev-parse HEAD:internal/compiler)" = '2ae93123f4ec7fb751c396d4537121d3add0c25d'
           test "$(git rev-parse HEAD:internal/compiler/runtime)" = 'a2944a6335a58ebc4d770bdf36f0e64315fde584'
-          paths="$(printf '%s\n' '.github/workflows/typed-ir-atomic-pointer-field-slice-neutral.yml' 'scripts/verify/verify-typed-ir-atomic-pointer-field-slice-neutral.py' 'testdata/typed_ir/atomic_pointer_field_slice_neutral/go.mod.txt' 'testdata/typed_ir/atomic_pointer_field_slice_neutral/main.go.txt')"
+          paths="$(printf '%s\n' '.github/workflows/typed-ir-atomic-pointer-field-slice-neutral.yml' 'internal/compiler/typed_ir_stock_atomic_pointer.go' 'internal/compiler/typed_ir_stock_atomic_pointer_field_slice.go' 'internal/compiler/typed_ir_stock_atomic_pointer_slice.go' 'scripts/verify/verify-typed-ir-atomic-pointer-field-slice-neutral.py' 'testdata/typed_ir/atomic_pointer_field_slice_neutral/go.mod.txt' 'testdata/typed_ir/atomic_pointer_field_slice_neutral/main.go.txt')"
           test "$(git diff --name-only --no-renames "$expected_base" "$EVENT_HEAD" | LC_ALL=C sort)" = "$paths"
           test "$(git hash-object testdata/typed_ir/atomic_pointer_field_slice_neutral/go.mod.txt)" = '6d98c4f9d2a4ee3fda073f597558b1419506ec3f'
           test "$(git hash-object testdata/typed_ir/atomic_pointer_field_slice_neutral/main.go.txt)" = '22c5e3aca3fab924383c3a5a2028d9d3d5d5b3ca'
-          test "$(git hash-object scripts/verify/verify-typed-ir-atomic-pointer-field-slice-neutral.py)" = '77f731e67de29d427c69ec37ed9398d6524db9b2'
+          test "$(git hash-object scripts/verify/verify-typed-ir-atomic-pointer-field-slice-neutral.py)" = 'a7a49592f7501a2e89bd468404394acadb1830c2'
+          test "$(git hash-object internal/compiler/typed_ir_stock_atomic_pointer.go)" = '4fb8ebcf2042f42847f6ab8733fd2469265224b6'
+          test "$(git hash-object internal/compiler/typed_ir_stock_atomic_pointer_field_slice.go)" = '03095228bc23d8e8c249911e65e5e022fd2391a0'
+          test "$(git hash-object internal/compiler/typed_ir_stock_atomic_pointer_slice.go)" = '35af6e4c61805bbdaea4da2a0b00f51dce9b01f8'
           python3 -B -c 'import ast,pathlib; ast.parse(pathlib.Path("scripts/verify/verify-typed-ir-atomic-pointer-field-slice-neutral.py").read_text(encoding="utf-8"))'
           test -z "$(git status --porcelain=v1 --untracked-files=all)"
       - uses: actions/setup-go@924ae3a1cded613372ab5595356fb5720e22ba16
