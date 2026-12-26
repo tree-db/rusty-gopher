@@ -340,7 +340,17 @@ func (e irRustEmitter) checkedOrdinaryNoGrowthAppendDiagnostic(i IRInstr,report 
     c:=comparison.op
     if !use(comparison,ok,f.Entry,len(guard.Instrs))||c.Op!=IRBinary||!typedIRNoGrowthPlainOp(c)||
         c.Symbol!=0||c.Token!=token.GEQ||c.Constant!=nil||c.Span!=p.SpanNode(ge)||len(c.Inputs)!=2||
-        len(c.Results)!=1||len(c.Places)!=0||!types.Identical(typedIRNoGrowthValueType(p,f,c.Results[0]),types.Typ[types.Bool]){return refuse("selected append guard 23")}
+        len(c.Results)!=1||len(c.Places)!=0||c.Type==0||int(c.Type)>=len(p.Types){return refuse("selected append guard 23")}
+    // Go comparisons can have the checked canonical untyped bool type.
+    // Preserve the actual source type and accept only its exact
+    // normalized boolean value, never a named or arbitrary type.
+    sourceBool:=info.TypeOf(ge)
+    actualBool:=typedIRNoGrowthValueType(p,f,c.Results[0])
+    if sourceBool==nil||actualBool==nil||
+        (!types.Identical(sourceBool,types.Typ[types.Bool])&&!types.Identical(sourceBool,types.Typ[types.UntypedBool]))||
+        (!types.Identical(actualBool,sourceBool)&&!types.Identical(actualBool,types.Default(sourceBool)))||
+        !types.Identical(types.Default(actualBool),types.Typ[types.Bool])||
+        !types.Identical(p.Types[c.Type].Go,actualBool){return refuse("selected append guard 23 actual canonical comparison type")}
     difference,ok:=typedIRNoGrowthProducer(f,c.Inputs[0])
     d:=difference.op
     if !use(difference,ok,f.Entry,comparison.index)||d.Op!=IRBinary||!typedIRNoGrowthPlainOp(d)||
