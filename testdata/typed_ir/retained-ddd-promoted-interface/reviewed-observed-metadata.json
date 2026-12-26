@@ -1,0 +1,126 @@
+{
+  "schema": "rusty-gopher-reviewed-observed-qualification-metadata/v1",
+  "evidence_scope": "Independently observed actual historical qualification metadata only; raw receipts or archives are not embedded, transferred, reconstructed, or reverified by this source-only contract.",
+  "raw_receipt_bytes_embedded": false,
+  "raw_transfer": false,
+  "historical_workload_replay": false,
+  "retained_native": {
+    "pr": 1070,
+    "path": "testdata/typed_ir/recursive-slice/retained-1070.json",
+    "bytes": 6954,
+    "sha256": "8e2445f0edf10db15ab2afce8a26973d10e173a09901fce31a6fda3f75a6bbfc",
+    "source_sha256": "0e9c86c4eadea76c23722194f33e91e2a1b80795fa175883dc1ee8d7003dfebb",
+    "exit": 0,
+    "stdout_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+    "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+  },
+  "previous_candidate": {
+    "pr": 1145,
+    "head": "f18da7484eecb54e98abe6537980a715ec01f5aa",
+    "run": 51906755006,
+    "job": 160482504501,
+    "artifact": 17895827861,
+    "artifact_bytes": 13119,
+    "artifact_sha256": "10b1961a8b417f8425945a7c618c55e93e33fda3835bd594d99cdaf85c38b241",
+    "receipt_bytes": 2689,
+    "receipt_sha256": "e8af11a0899d45e05afd25716c5438d537fb8c6c26eb3fc9a198bba048fb254f",
+    "actual_translation_exit": 2,
+    "actual_primary": "recursive named slices require the checked ordinary finite nominal-slice and immediate-method ownership profile",
+    "generated_crate": false,
+    "native_reexecution": false
+  },
+  "generic_promoted": {
+    "pr": 1149,
+    "head": "c31fb8f2069b0ad9cbb3b270c0d5921f75c277a6",
+    "run": 51909168736,
+    "job": 160490216003,
+    "artifact": 17896669193,
+    "artifact_bytes": 183735,
+    "artifact_sha256": "506f12a3dffb55896c6cbc225583427ed88061f74d5de91087a22573da7fa8be",
+    "receipt_bytes": 14520,
+    "receipt_sha256": "da0bb967b6fddd7b4b5e312125366e6577e103f686caa583493600b9cf152605",
+    "compiler_sha256": "baf42cc4956273d52cea7e196e56750edd139926b0a96358832ec0fee80ce530",
+    "positive": [
+      {
+        "id": "embedded-pointer-promoted-bound-expression",
+        "stderr_bytes": 24,
+        "stderr_sha256": "449f1185dc27c94663068d9c21f7d15486fa07b37036f7ac31f72f8e8623590e"
+      },
+      {
+        "id": "embedded-mutual-pointer-update",
+        "stderr_bytes": 14,
+        "stderr_sha256": "2e50f0505313321db390bcd415c1064a933e4f755961b67d27b49211a16423fd"
+      }
+    ],
+    "positive_native_debug_release_exit": 0,
+    "positive_stdout_bytes": 0,
+    "native_valid_adjacent_refusals": 6,
+    "prior_ddd_reexecution": false
+  },
+  "generic_interface": {
+    "pr": 1152,
+    "head": "d8d3d265697fe6c7412bb86a18ba6cc9b5bcee3f",
+    "run": 51910445319,
+    "job": 160494270248,
+    "artifact": 17897975277,
+    "artifact_bytes": 195350,
+    "artifact_sha256": "e1c113c3df97e575a4be9fd3e72741b763c98c6f21e2c0b762daf9b29dc2c1f8",
+    "receipt_bytes": 17294,
+    "receipt_sha256": "eb084d2d1e734d6c553badc666569c09bc373c6b2f32df233480c3fc58ad2261",
+    "compiler_sha256": "a7c670ba44f6e8272b841f03aaf4707475db07d06bff174610441dd093ed34c8",
+    "positive": [
+      {
+        "id": "local-embedded-interface-value-pointer",
+        "stderr_bytes": 11,
+        "stderr_sha256": "077d909fbfb7c86a39221bed05b54365c09dd7f151723f2c73817a267de1679e"
+      },
+      {
+        "id": "local-interface-definite-join-loop",
+        "stderr_bytes": 6,
+        "stderr_sha256": "b37b33a02fce3c752b526f3309b853a5c3e7827e0930202624d8e4ac2dcc1c9a"
+      }
+    ],
+    "positive_native_debug_release_exit": 0,
+    "positive_stdout_bytes": 0,
+    "native_valid_adjacent_refusals": 8,
+    "prior_ddd_reexecution": false
+  },
+  "original_pass": {
+    "pr": 1157,
+    "head": "5a4a42dfc4b75bae69e902a920c9d039548e5d90",
+    "run": 51911740556,
+    "job": 160498372107,
+    "artifact": 17897579078,
+    "artifact_bytes": 92557,
+    "artifact_sha256": "b1ee84ad8ebb7e7a86c1f6cef941cc367d9c33457cf4c1c94fefb7727a8334b0",
+    "receipt_bytes": 3897,
+    "receipt_sha256": "ddb5126c0e2337048c5698c16cd45d20c3f43f38f949b23b01704104aea094ca",
+    "compiler_sha256": "a7c670ba44f6e8272b841f03aaf4707475db07d06bff174610441dd093ed34c8",
+    "source_path": "test/ddd.go",
+    "source_bytes": 4330,
+    "source_git": "84503f7d5b182751a825ff42dc97e1cb01583e74",
+    "source_sha256": "0e9c86c4eadea76c23722194f33e91e2a1b80795fa175883dc1ee8d7003dfebb",
+    "translation_exit": 0,
+    "mapped_path": "src/go/ddd.rs",
+    "mapped_bytes": 94265,
+    "mapped_sha256": "89a9b78c1197af34565477f0534732d978abcf32066fd062c0e3dc7ef074b92e",
+    "debug": {
+      "build_exit": 0,
+      "run_exit": 0,
+      "stdout_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "dep_info_bytes": 962,
+      "dep_info_sha256": "1f5d5ff1e15c239809ec61bbd76f66620696b9f84953333512c2f94e373b2f5f"
+    },
+    "release": {
+      "build_exit": 0,
+      "run_exit": 0,
+      "stdout_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "dep_info_bytes": 966,
+      "dep_info_sha256": "afda0be9bc66a96136c9711155841a9d18f1b1328a2b7c1537624a5efb6ba9f5"
+    },
+    "native_reexecution": false,
+    "source_only_backedge_refusal_test": "passed"
+  }
+}

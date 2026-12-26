@@ -707,7 +707,7 @@ func emitTypedIRWithDiagnostics(p *IRProgram,interfaces *typedIRInterfacePlanner
 	sharedPointers,err:=prepareTypedIRSharedPointers(p,interfaces);if err!=nil{return err}
 	frozenArrays:=prepareTypedIRFrozenArrays(p,interfaces,sharedPointers)
 	complexScalars,err:=prepareTypedIRComplexScalarsWithFrozenArrays(p,sharedPointers,frozenArrays);if err!=nil{return err}
-	recursiveSlices,err:=prepareTypedIRRecursiveSlices(p,sharedPointers,interfaces.familyBindings);if err!=nil{return err}
+	recursiveSlices,err:=prepareTypedIRRecursiveSlicesWithInterfaces(p,sharedPointers,interfaces,interfaces.familyBindings);if err!=nil{return err}
 	panicContext:=&typedIRPanicDeferContextTransaction{program:p,bindings:interfaces.familyBindings,planner:interfaces}
 	var negativeShift *typedIRNegativeShiftPlan
 	var recoverPlan *typedIRRecoverPlan
