@@ -570,7 +570,11 @@ impl<T: 'static> Slice<T> {
         assert!(low <= high && high <= max && max <= self.cap, "slice bounds out of range");
         Self {
             backing: self.backing.clone(),
-            offset: self.offset + low,
+            // The pinned Go compiler masks the pointer delta when
+            // result capacity is zero. Retain this immediate source
+            // data location; a zero-capacity view has no accessible
+            // tail, and later growing append allocates new backing.
+            offset: if max == low { self.offset } else { self.offset + low },
             len: high - low,
             cap: max - low,
         }

@@ -1,0 +1,164 @@
+{
+  "schema": "rusty-gopher-ordinary-zero-cap-view-relations-fresh/v1",
+  "go": "go1.26.3",
+  "rust": "1.93.1",
+  "target": "linux/amd64",
+  "license_sha256": "911f8f5782931320f5b8d1160a76365b83aea6447ee6c04fa6d5591467db9dad",
+  "address_scope": "Only actual within-process relations for zero result cap preserving immediate source data location, separate nonzero offset and nil shape. No absolute cross-process addresses, arbitrary zero-size types or allocator identity claim.",
+  "cases": [
+    {
+      "id": "zero-cap-immediate-source-data-location",
+      "source": "package main\n\nfunc main() {\n    s:=[]int{11,22,33}\n    println(\"vec\",s)\n    println(\"vec zero\",s[1:1:1])\n    println(\"vec end\",s[3:])\n    w:=s[1:]\n    println(\"vec shifted\",w)\n    println(\"vec shifted zero\",w[1:1:1])\n    println(\"vec shifted end\",w[2:])\n    println(\"vec retained cap\",s[1:1])\n\n    a:=[4]int{4,5,6,7}\n    println(\"array root\",&a[0])\n    println(\"array\",a[:])\n    println(\"array zero\",a[2:2:2])\n    aw:=a[1:]\n    println(\"array shifted\",aw)\n    println(\"array shifted zero\",aw[1:1:1])\n    println(\"array end\",a[4:])\n\n    var n []int\n    println(\"nil\",n)\n    println(\"nil view\",n[:])\n}\n",
+      "headers": [
+        [
+          "vec ",
+          3,
+          3,
+          true
+        ],
+        [
+          "vec zero ",
+          0,
+          0,
+          true
+        ],
+        [
+          "vec end ",
+          0,
+          0,
+          true
+        ],
+        [
+          "vec shifted ",
+          2,
+          2,
+          true
+        ],
+        [
+          "vec shifted zero ",
+          0,
+          0,
+          true
+        ],
+        [
+          "vec shifted end ",
+          0,
+          0,
+          true
+        ],
+        [
+          "vec retained cap ",
+          0,
+          2,
+          true
+        ],
+        [
+          "array root ",
+          null,
+          null,
+          true
+        ],
+        [
+          "array ",
+          4,
+          4,
+          true
+        ],
+        [
+          "array zero ",
+          0,
+          0,
+          true
+        ],
+        [
+          "array shifted ",
+          3,
+          3,
+          true
+        ],
+        [
+          "array shifted zero ",
+          0,
+          0,
+          true
+        ],
+        [
+          "array end ",
+          0,
+          0,
+          true
+        ],
+        [
+          "nil ",
+          0,
+          0,
+          false
+        ],
+        [
+          "nil view ",
+          0,
+          0,
+          false
+        ]
+      ],
+      "relations": [
+        [
+          "vec ",
+          "vec zero ",
+          0
+        ],
+        [
+          "vec ",
+          "vec end ",
+          0
+        ],
+        [
+          "vec ",
+          "vec shifted ",
+          8
+        ],
+        [
+          "vec shifted ",
+          "vec shifted zero ",
+          0
+        ],
+        [
+          "vec shifted ",
+          "vec shifted end ",
+          0
+        ],
+        [
+          "vec ",
+          "vec retained cap ",
+          8
+        ],
+        [
+          "array root ",
+          "array ",
+          0
+        ],
+        [
+          "array ",
+          "array zero ",
+          0
+        ],
+        [
+          "array ",
+          "array shifted ",
+          8
+        ],
+        [
+          "array shifted ",
+          "array shifted zero ",
+          0
+        ],
+        [
+          "array ",
+          "array end ",
+          0
+        ]
+      ],
+      "distinct": []
+    }
+  ]
+}

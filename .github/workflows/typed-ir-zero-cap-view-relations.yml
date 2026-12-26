@@ -1,0 +1,137 @@
+name: Ordinary fresh zero-capacity slice view relations
+on:
+  pull_request:
+    paths:
+      - '.github/workflows/typed-ir-zero-cap-view-relations.yml'
+      - 'internal/compiler/runtime/go_memory.rs'
+      - 'internal/compiler/typed_ir_slice_capacity_bound_proof_test.go'
+      - 'internal/compiler/typed_ir_slice_diagnostic_capacity.go'
+      - 'scripts/verify/verify-typed-ir-zero-cap-view-relations.py'
+      - 'testdata/typed_ir/zero-cap-view-relations/manifest.json'
+permissions:
+  contents: read
+concurrency:
+  group: typed-ir-zero-cap-view-relations-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+jobs:
+  actual-zero-cap-view:
+    name: Optional / fresh exact zero-capacity view source relations
+    if: ${{ github.event.pull_request.head.repo.full_name == github.repository && github.head_ref == 'generic/typed-ir-zero-cap-view-relations' && github.run_attempt == 1 }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    env:
+      GOTOOLCHAIN: local
+      GOENV: 'off'
+      GOWORK: 'off'
+      GOFLAGS: ''
+      GOOS: linux
+      GOARCH: amd64
+      GOAMD64: v1
+      CGO_ENABLED: '0'
+      GOEXPERIMENT: ''
+      GODEBUG: ''
+      GOFIPS140: 'off'
+      GOCACHEPROG: ''
+      GOMAXPROCS: '2'
+      GOTELEMETRY: 'off'
+      GOPROXY: 'off'
+      GOSUMDB: 'off'
+      RUSTUP_TOOLCHAIN: '1.93.1'
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          persist-credentials: false
+          fetch-depth: 2
+      - uses: ./.github/actions/toolchain
+      - name: New checked source and actual zero-capacity relation only
+        shell: bash
+        env:
+          EVENT_HEAD: ${{ github.event.pull_request.head.sha }}
+          EXPECTED_BASE: 4a3b24288da5f68047fdc86f63c357c81602558e
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          test "$(git rev-parse HEAD^1)" = "$EXPECTED_BASE"
+          test "$(git rev-parse HEAD^1^{tree})" = 121160ac497e76bbfff19cc2cba70af338f040a2
+          test "$(git rev-parse HEAD^2)" = "$EVENT_HEAD"
+          test "$(git rev-parse HEAD^{tree})" = "$(git rev-parse "$EVENT_HEAD^{tree}")"
+          test -z "$(git status --porcelain --untracked-files=all)"
+          test "$(git diff --name-only HEAD^1 HEAD)" = "$(printf '%s\n' \
+            '.github/workflows/typed-ir-zero-cap-view-relations.yml' \
+            'internal/compiler/runtime/go_memory.rs' \
+            'internal/compiler/typed_ir_slice_capacity_bound_proof_test.go' \
+            'internal/compiler/typed_ir_slice_diagnostic_capacity.go' \
+            'scripts/verify/verify-typed-ir-zero-cap-view-relations.py' \
+            'testdata/typed_ir/zero-cap-view-relations/manifest.json')"
+          test "$(git rev-parse HEAD:internal/compiler/runtime/go_memory.rs)" = 9a2453b43cde07f10468294e8a01f75e20b13665
+          test "$(git rev-parse HEAD:internal/compiler/typed_ir_slice_capacity_bound_proof_test.go)" = 70ad6965b76cc9dba7317e83cf5bdde0f3d57387
+          test "$(git rev-parse HEAD:internal/compiler/typed_ir_slice_diagnostic_capacity.go)" = 79a55be89ba078cecbef8b9833c126de06de3148
+          test "$(git rev-parse HEAD:scripts/verify/verify-typed-ir-zero-cap-view-relations.py)" = a36ed18e3df6f2b80c41960c5c9554872bf0653d
+          test "$(git rev-parse HEAD:testdata/typed_ir/zero-cap-view-relations/manifest.json)" = 6e834f14cc005727f8a888a197ade5195690d8ad
+          test "$(go version)" = 'go version go1.26.3 linux/amd64'
+          test "$(go env GOOS GOARCH GOAMD64)" = "$(printf '%s\n' linux amd64 v1)"
+          go test -p=2 -mod=readonly -buildvcs=false ./internal/compiler -run '^TestTypedIRBuiltinSliceScalarBounds$/(proved-length-string-to-array-pointer-view|unknown-returned-slice-array-pointer-view|unknown-cap-reslice-derived-array-pointer-view|unknown-returned-slice-array-conversion-before-independent-print)      - name: Retain only new zero-capacity relation qualification
+        if: always()
+        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f
+        with:
+          name: typed-ir-zero-cap-view-relations-${{ github.run_id }}-${{ github.run_attempt }}-${{ github.sha }}
+          retention-days: 14
+          if-no-files-found: warn
+          path: |
+            ${{ runner.temp }}/zero-cap-view-provenance.txt
+            ${{ runner.temp }}/zero-cap-view-proof/*.json
+            ${{ runner.temp }}/zero-cap-view-proof/*/*.json
+            ${{ runner.temp }}/zero-cap-view-proof/*/*.stdout
+            ${{ runner.temp }}/zero-cap-view-proof/*/*.stderr
+            ${{ runner.temp }}/zero-cap-view-proof/*/*.status
+            ${{ runner.temp }}/zero-cap-view-proof/*/*.d
+            ${{ runner.temp }}/zero-cap-view-proof/*/source/*
+            ${{ runner.temp }}/zero-cap-view-proof/*/generated/src/**/*.rs
+            ${{ runner.temp }}/zero-cap-view-proof/*/generated/go2rust-*.json
+            ${{ runner.temp }}/zero-cap-view-proof/*/generated/Cargo.*
+            ${{ runner.temp }}/zero-cap-view-proof/*/generated/LICENSE*
+            ${{ runner.temp }}/zero-cap-view-proof/*/generated/PATENTS-Go
+            ${{ runner.temp }}/zero-cap-view-proof/*/generated/rustfmt.toml
+ -count=1
+          tmp="$(realpath "$RUNNER_TEMP")"
+          go build -p=2 -mod=readonly -trimpath -buildvcs=false -o "$tmp/zero-cap-view-compiler" .
+          printf 'run=%s\nattempt=%s\ncheckout=%s\ntree=%s\nactual_base=%s\nhead=%s\n' "$GITHUB_RUN_ID" "$GITHUB_RUN_ATTEMPT" "$GITHUB_SHA" "$(git rev-parse HEAD^{tree})" "$EXPECTED_BASE" "$EVENT_HEAD" > "$tmp/zero-cap-view-provenance.txt"
+          python3 -IB scripts/verify/verify-typed-ir-zero-cap-view-relations.py --compiler "$tmp/zero-cap-view-compiler" --manifest testdata/typed_ir/zero-cap-view-relations/manifest.json --go "$(command -v go)" --cargo "$(rustup which cargo)" --rustc "$(rustup which rustc)" --out "$tmp/zero-cap-view-proof"
+          python3 -IB - "$tmp/zero-cap-view-proof" <<'PY'
+          import hashlib,json,sys
+          from pathlib import Path
+          root=Path(sys.argv[1])
+          r=json.loads((root/"receipt.json").read_bytes())
+          raw=(root.parent/"zero-cap-view-compiler").read_bytes()
+          assert r["compiler"]=={"bytes":len(raw),"sha256":hashlib.sha256(raw).hexdigest()} and len(raw)>0
+          assert r["native_reexecution"] is False and r["cross_process_address_equality"] is False and r["bounded_zero_cap_source_relation"] is True
+          row,=r["cases"]
+          assert row["id"]=="zero-cap-immediate-source-data-location" and row["new_native_executed"] is True and row["native_reexecution"] is False
+          assert row["translation"]["exit"]==0 and row["native_build"]["exit"]==0 and row["native"]["exit"]==0 and row["native"]["stdout"]["bytes"]==0
+          assert row["status"]=="pass" and set(row["profiles"])=={"debug","release"}
+          shape=row["native_address_shape"]
+          assert len(shape["headers"])==15 and len(shape["offset_relations"])==11 and not shape["distinct_relations"]
+          assert all(p["build"]["exit"]==0 and p["run"]["exit"]==0 and p["run"]["stdout"]["bytes"]==0 and p["address_shape"]==shape for p in row["profiles"].values())
+          PY
+      - name: Retain only new zero-capacity relation qualification
+        if: always()
+        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f
+        with:
+          name: typed-ir-zero-cap-view-relations-${{ github.run_id }}-${{ github.run_attempt }}-${{ github.sha }}
+          retention-days: 14
+          if-no-files-found: warn
+          path: |
+            ${{ runner.temp }}/zero-cap-view-provenance.txt
+            ${{ runner.temp }}/zero-cap-view-proof/*.json
+            ${{ runner.temp }}/zero-cap-view-proof/*/*.json
+            ${{ runner.temp }}/zero-cap-view-proof/*/*.stdout
+            ${{ runner.temp }}/zero-cap-view-proof/*/*.stderr
+            ${{ runner.temp }}/zero-cap-view-proof/*/*.status
+            ${{ runner.temp }}/zero-cap-view-proof/*/*.d
+            ${{ runner.temp }}/zero-cap-view-proof/*/source/*
+            ${{ runner.temp }}/zero-cap-view-proof/*/generated/src/**/*.rs
+            ${{ runner.temp }}/zero-cap-view-proof/*/generated/go2rust-*.json
+            ${{ runner.temp }}/zero-cap-view-proof/*/generated/Cargo.*
+            ${{ runner.temp }}/zero-cap-view-proof/*/generated/LICENSE*
+            ${{ runner.temp }}/zero-cap-view-proof/*/generated/PATENTS-Go
+            ${{ runner.temp }}/zero-cap-view-proof/*/generated/rustfmt.toml

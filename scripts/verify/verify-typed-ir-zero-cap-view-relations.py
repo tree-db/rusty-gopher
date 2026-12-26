@@ -1,0 +1,203 @@
+#!/usr/bin/env python3
+"""Fresh ordinary slice diagnostic shape and intra-process address relations.
+No cross-process numeric address equality, historical native, or replay.
+"""
+import argparse
+import hashlib
+import json
+import os
+from pathlib import Path
+import re
+import shutil
+import subprocess
+
+MODULE = b"module example.invalid/zero-cap-view\n\ngo 1.26.3\n"
+RUNTIME_PINS = [
+    {"path":"src/runtime/print.go","bytes":6615,"sha256":"28e2bbcd7e43215d955849acc00e9d65e7007ab12e061d853835cfb670ea2810","git":"d65e457a033aaa249227ad267095f5713c6ec6d4"},
+    {"path":"src/cmd/compile/internal/ssagen/ssa.go","bytes":269878,"git":"3da43e715e7df6116c3b0df898b6283b8f2bdefa","sha256":"d83c6e8be402c91de44bd628edf3246478d4dc67ac08a11593c034e39355adbe"},
+]
+
+def need(ok, reason):
+    if not ok:
+        raise RuntimeError(reason)
+
+def sha(raw):
+    return hashlib.sha256(raw).hexdigest()
+
+def pin(raw):
+    return {"bytes":len(raw),"sha256":sha(raw)}
+
+def status(q):
+    return {"exit":q.returncode,"stdout":pin(q.stdout),"stderr":pin(q.stderr)}
+
+
+def main():
+    parser=argparse.ArgumentParser(description=__doc__)
+    for name in ("compiler","go","cargo","rustc","manifest","out"):
+        parser.add_argument("--"+name,type=Path,required=True)
+    a=parser.parse_args()
+    compiler,go,cargo,rustc,manifest=(x.resolve(strict=True) for x in (a.compiler,a.go,a.cargo,a.rustc,a.manifest))
+    out=a.out.resolve()
+    out.mkdir()
+    manifest_raw=manifest.read_bytes()
+    (out/"selection.json").write_bytes(manifest_raw)
+    m=json.loads(manifest_raw)
+    need(m["schema"]=="rusty-gopher-ordinary-zero-cap-view-relations-fresh/v1" and m["go"]=="go1.26.3"
+         and m["target"]=="linux/amd64" and m["rust"]=="1.93.1",
+         "different exact fresh slice diagnostic manifest")
+    rows=m["cases"]
+    need([r["id"] for r in rows]==["zero-cap-immediate-source-data-location"]
+         and all("refusal" not in r for r in rows),
+         "different only-new slice diagnostic roster")
+    env={k:v for k,v in os.environ.items() if not k.startswith(("GO","CGO","RUST","CARGO"))}
+    env.update(PATH=os.pathsep.join((str(go.parent),str(cargo.parent),env.get("PATH",""))),
+        GOTOOLCHAIN="local",GOENV="off",GOWORK="off",GOFLAGS="",GOOS="linux",GOARCH="amd64",GOAMD64="v1",
+        CGO_ENABLED="0",GOEXPERIMENT="",GODEBUG="",GOFIPS140="off",GOCACHEPROG="",GOTELEMETRY="off",
+        GOMAXPROCS="2",GOPROXY="off",GOSUMDB="off",GONOPROXY="none",GOVCS="*:off")
+    runtime={"PATH":"","HOME":str(out),"TZ":"UTC","GOTRACEBACK":"none","LC_ALL":"C"}
+    def run(root,label,cmd,*,cwd=out,e=env,expected=0):
+        q=subprocess.run(cmd,cwd=cwd,env=e,capture_output=True,timeout=180)
+        for kind,raw in (("stdout",q.stdout),("stderr",q.stderr),("status",f"{q.returncode}\n".encode())):
+            (root/(label+"."+kind)).write_bytes(raw)
+        need(q.returncode==expected,f"{root.name}/{label}: expected {expected}, see exact streams")
+        return q
+    gv=run(out,"go-version",[go,"version"]).stdout
+    rv=run(out,"rustc-version",[rustc,"-Vv"]).stdout
+    cv=run(out,"cargo-version",[cargo,"-V"]).stdout
+    need(gv==b"go version go1.26.3 linux/amd64\n" and b"\nrelease: 1.93.1\n" in rv and
+         b"\nhost: x86_64-unknown-linux-gnu\n" in rv and cv.startswith(b"cargo 1.93.1 "),
+         "incorrect actual pinned toolchain")
+    sdk=Path(run(out,"goroot",[go,"env","GOROOT"]).stdout.decode().strip()).resolve(strict=True)
+    license_path=sdk/"LICENSE"
+    need(license_path.resolve(strict=True)==license_path and sha(license_path.read_bytes())==m["license_sha256"],"different pinned SDK license")
+    license_raw=license_path.read_bytes()
+    for p in RUNTIME_PINS:
+        file=sdk/p["path"];need(file.resolve(strict=True)==file and file.is_file(),"nonphysical Go runtime source")
+        raw=file.read_bytes()
+        need((len(raw),sha(raw),hashlib.sha1((f"blob {len(raw)}\0").encode()+raw).hexdigest())==
+             (p["bytes"],p["sha256"],p["git"]),"different pinned Go runtime source")
+    (out/"runtime-source-pins.json").write_text(json.dumps(RUNTIME_PINS,indent=2)+"\n")
+    tools=out/"rust-link-tools";tools.mkdir()
+    for name in ("cc","ld","as","ar","strip","ranlib","nm","objcopy","sh"):
+        path=shutil.which(name,path="/usr/bin:/bin")
+        if path:(tools/name).symlink_to(Path(path).resolve())
+    need((tools/"cc").exists() and (tools/"ld").exists(),"missing actual link tools")
+    home=out/"rust-home";home.mkdir()
+    cargo_home=out/"cargo-home";cargo_home.mkdir()
+    rust_env={"PATH":str(tools),"HOME":str(home),"CARGO_HOME":str(cargo_home),"RUSTC":str(rustc),
+        "CARGO_NET_OFFLINE":"true","CARGO_INCREMENTAL":"0","LC_ALL":"C"}
+    need(shutil.which("go",path=rust_env["PATH"]) is None,"Go exposed to Rust build")
+    def shape(raw,row):
+        # Every line and header is exact. Only numeric addresses are
+        # interpreted within their own execution; selected zero-cap
+        # views must preserve their immediate source address.
+        lines=raw.decode("ascii","strict").splitlines(keepends=True)
+        need(len(lines)==len(row["headers"]),row["id"]+": different diagnostic line count")
+        addresses={}
+        normalized=[]
+        for line,(label,length,capacity,nonnil) in zip(lines,row["headers"]):
+            need(label not in addresses and isinstance(nonnil,bool),row["id"]+": duplicate diagnostic label")
+            head="" if length is None else f"[{length}/{capacity}]"
+            pattern=re.escape(label+head)+"0x(0|[1-9a-f][0-9a-f]*)\\n"
+            match=re.fullmatch(pattern,line)
+            need(match is not None,row["id"]+": different actual diagnostic header/hex form")
+            address=int(match.group(1),16)
+            need((address!=0)==nonnil,row["id"]+": different diagnostic nilness")
+            addresses[label]=address
+            normalized.append({"label":label,"length":length,"capacity":capacity,"nonnil":nonnil})
+        for left,right,delta in row["relations"]:
+            need(left in addresses and right in addresses and addresses[left]!=0 and addresses[right]!=0
+                 and addresses[right]-addresses[left]==delta,row["id"]+": actual intra-execution offset relation differs")
+        for left,right in row["distinct"]:
+            need(left in addresses and right in addresses and addresses[left]!=0 and addresses[right]!=0
+                 and addresses[left]!=addresses[right],row["id"]+": actual distinct live allocation addresses differ")
+        return {"headers":normalized,"offset_relations":row["relations"],"distinct_relations":row["distinct"]}
+    def native_oracle(root,src,row):
+        native=run(root,"native-build",[go,"build","-p=2","-mod=readonly","-o",root/"native","."],cwd=src)
+        oracle=run(root,"native",[root/"native"],e=runtime,expected=0)
+        need(not oracle.stdout,row["id"]+": actual native stdout differs")
+        return native,oracle,shape(oracle.stderr,row)
+    receipts=[]
+    for row in rows:
+        label=row["id"];root=out/label;root.mkdir()
+        src=root/"source";src.mkdir()
+        source=row["source"].encode();(src/"main.go").write_bytes(source);(src/"go.mod").write_bytes(MODULE);(src/"LICENSE-Go").write_bytes(license_raw)
+        crate=root/"generated"
+        command=[compiler,"translate","--backend","typed-ir","--source",src,"--package",".",
+                 "--out",crate,"--tests","omit","--postprocess","none"]
+        rec={"id":label,"source":pin(source),"module":pin(MODULE),"native_reexecution":False,"profiles":{}}
+        tr=run(root,"translate",command,expected=0)
+        rec["translation"]=status(tr)
+        report=json.loads((crate/"go2rust-typed-ir.json").read_bytes())
+        need(report["backend"]=="typed-ir" and report["legacy_fallback"] is False,"not actual typed IR")
+        mapped=crate/"src/go/main.rs"
+        generated=mapped.read_bytes()
+        need(b".diagnostic_header_bytes()" in generated and b".diagnostic_address_bytes()" in generated,
+             label+": actual typed slice/pointer diagnostic path missing")
+        runtime_source=Path(__file__).resolve().parents[2]/"internal/compiler/runtime/go_memory.rs"
+        need((crate/"src/go_memory.rs").read_bytes()==runtime_source.read_bytes() and
+             not (crate/"src/go_shared_memory.rs").exists(),label+": wrong actual ordinary local slice runtime")
+        physical={f.resolve():f for f in (crate/"src").rglob("*.rs") if f.is_file() and not f.is_symlink()}
+        need(len(physical)==len(list((crate/"src").rglob("*.rs"))) and mapped.resolve() in physical,
+             label+": invalid physical source inventory")
+        links={f.relative_to(crate).as_posix():pin(f.read_bytes()) for f in physical.values()}
+        rec.update(status="pass",mapped={"path":"src/go/main.rs",**pin(generated)},physical_links=links)
+        prepared={}
+        for mode in ("debug","release"):
+            extra=["--release"] if mode=="release" else []
+            build=run(root,mode+"-build",[cargo,"build","--offline","--locked","--jobs","1",
+                "--message-format=json-render-diagnostics"]+extra,cwd=crate,e=rust_env)
+            artifacts=[json.loads(line) for line in build.stdout.splitlines()]
+            entry,=[x for x in artifacts if x.get("reason")=="compiler-artifact" and x.get("executable")
+                    and x.get("target",{}).get("kind")==["bin"]]
+            binary=Path(entry["executable"])
+            need(entry.get("fresh") is False and binary.parent==crate/"target"/mode and
+                 entry.get("manifest_path")==str(crate/"Cargo.toml") and binary.is_file() and
+                 not binary.is_symlink(),label+": not actual freshly linked executable")
+            crate_name=entry["target"]["name"].replace("-","_")
+            linked,=[p for p in (binary.parent/"deps").iterdir() if
+                    re.fullmatch(re.escape(crate_name)+r"-[0-9a-f]+",p.name) and
+                    p.is_file() and not p.is_symlink() and p.samefile(binary)]
+            dep_path=linked.with_suffix(".d")
+            need(dep_path.is_file() and not dep_path.is_symlink(),label+": missing actual link dep-info")
+            dep=dep_path.read_bytes()
+            target_rule=str(linked).replace("\\","\\\\").replace(" ","\\ ")+": "
+            rules=[line[len(target_rule):] for line in dep.decode("utf-8","strict").splitlines()
+                   if line.startswith(target_rule)]
+            need(len(rules)==1,label+": missing unique actual executable dependency rule")
+            tokens=re.findall(r"(?:\\[^\r\n]|[^\\\s])+",rules[0])
+            dependencies={(crate/Path(re.sub(r"\\(.)",r"\1",token))).resolve() for token in tokens}
+            need(len(tokens)==len(dependencies) and dependencies==set(physical) and
+                 (crate/"src/typed_ir_runtime.rs").resolve() in dependencies and
+                 (crate/"src/go_memory.rs").resolve() in dependencies and mapped.resolve() in dependencies,
+                 label+": actual linked source roster differs")
+            (root/(mode+"-actual-rustc.d")).write_bytes(dep)
+            prepared[mode]=(binary,status(build),pin(binary.read_bytes()),pin(dep),
+                            sorted(f.relative_to(crate).as_posix() for f in dependencies))
+        native,oracle,normalized=native_oracle(root,src,row)
+        rec.update(native_build=status(native),native=status(oracle),new_native_executed=True,native_address_shape=normalized)
+        for mode in ("debug","release"):
+            binary,build_info,binary_pin,dep_pin,linked=prepared[mode]
+            need(pin(binary.read_bytes())==binary_pin,label+"/"+mode+": linked executable changed before run")
+            actual=run(root,mode,[binary],e=runtime,expected=0)
+            actual_shape=shape(actual.stderr,row)
+            need(not actual.stdout and actual_shape==normalized,
+                 label+"/"+mode+": actual native/Rust diagnostic shapes/relations differ")
+            rec["profiles"][mode]={"build":build_info,"run":status(actual),"binary":binary_pin,
+                "dependencies":dep_pin,"linked":linked,"address_shape":actual_shape}
+        need(all(pin(path.read_bytes())==links[path.relative_to(crate).as_posix()] for path in physical.values()),
+             label+": generated source changed after actual execution")
+        receipts.append(rec)
+    for row,rec in zip(rows,receipts):
+        src=out/row["id"]/"source"
+        need(pin((src/"main.go").read_bytes())==rec["source"] and (src/"go.mod").read_bytes()==MODULE and (src/"LICENSE-Go").read_bytes()==license_raw,
+             row["id"]+": source changed")
+    (out/"receipt.json").write_text(json.dumps({
+        "schema":m["schema"],"compiler":pin(compiler.read_bytes()),"selection":pin(manifest_raw),
+        "go":gv.decode().strip(),"rust":rv.decode(),"cargo":cv.decode(),
+        "runtime_source_pins":RUNTIME_PINS,"runtime_GOTRACEBACK":"none",
+        "native_reexecution":False,"cross_process_address_equality":False,"bounded_zero_cap_source_relation":True,
+        "cases":receipts},sort_keys=True,indent=2)+"\n")
+
+if __name__=="__main__":
+    main()

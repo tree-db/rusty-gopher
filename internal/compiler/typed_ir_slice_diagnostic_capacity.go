@@ -32,7 +32,8 @@ func(e irRustEmitter) sliceDiagnosticCapacity(id IRValueID)bool{
 	// directly. The current closed graph has no general scalar/control
 	// dependence proof: conservatively reject any entered unproved
 	// slice capacity (or length) observation, including the implicit
-	// capacity read for slice-backed views and nonempty append. An unrelated conversion
+	// capacity read for slice-backed views and nonempty append, and
+	// length checks when converting slices to arrays. An unrelated conversion
 	// that never observes unproved capacity is not itself a refusal.
 	for _,f:=range e.p.Functions{
 		if f==nil{continue}
@@ -69,6 +70,23 @@ func(e irRustEmitter) sliceDiagnosticCapacity(id IRValueID)bool{
 							!fq.value(i.Results[0])&&!fq.lengthValue(i.Results[0]){return false}
 					}
 					continue
+				}
+				// A slice-to-array value/pointer conversion implicitly
+				// checks the source length before a fixed-array view can
+				// exist. Its resulting capacity is known from N, but
+				// that alone does not prove equal conversion behavior.
+				if i.Op==IRConvert&&len(i.Inputs)==1{
+					from,err:=owner.valueType(i.Inputs[0]);if err!=nil{return false}
+					source,err:=owner.base(from);if err!=nil{return false}
+					if source.Kind==IRTypeSlice{
+						target,err:=owner.base(i.Type);if err!=nil{return false}
+						array:=target.Kind==IRTypeArray
+						if target.Kind==IRTypePointer{
+							elem,err:=owner.base(target.Elem);if err!=nil{return false}
+							array=elem.Kind==IRTypeArray
+						}
+						if array&&(f.RangeDeferOwner!=0||!fq.lengthValue(i.Inputs[0])){return false}
+					}
 				}
 				// Nonempty append implicitly observes capacity to choose
 				// backing reuse versus growth. Even an unrelated append
