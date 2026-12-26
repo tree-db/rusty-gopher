@@ -94,6 +94,19 @@ func TestReadableLocalTemplateRejectsInvalidTransport(t *testing.T){
 			}
 		})
 	}
+	// Both actual distinct occurrences are individually valid and each
+	// issued exactly once, but they would fuse into one identifier after
+	// removing their adjacent delimiters. A whitespace-delimited positive
+	// template is covered by TestReadableLocalTemplateRegisteredOccurrencesOnly.
+	if len(ids)<2||ids[0]==ids[1]{t.Fatal("expected two actual distinct local identities")}
+	adjacent:=&typedIRReadableLocalTemplate{owner:fn}
+	var joined strings.Builder
+	fmt.Fprintf(&joined,"fn existing(){ let %s%s = 0;\n",adjacent.issue(fn,ids[0]),adjacent.issue(fn,ids[1]))
+	for _,other:=range ids[2:]{fmt.Fprintf(&joined,"let %s = 0;\n",adjacent.issue(fn,other))}
+	joined.WriteString("}\n")
+	if _,err:=adjacent.finish(p,fn,joined.String());err==nil||!strings.Contains(err.Error(),"adjacent readable local frames"){
+		t.Fatalf("distinct adjacent issued local frames accepted: %v",err)
+	}
 	unfinished:=&typedIRReadableLocalTemplate{owner:fn}
 	broken:=strings.TrimSuffix(unfinished.issue(fn,id),"\x00")
 	if _,err:=unfinished.finish(p,fn,broken);err==nil||!strings.Contains(err.Error(),"unclosed"){t.Fatalf("incomplete frame: %v",err)}

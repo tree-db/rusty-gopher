@@ -255,6 +255,11 @@ func (t *typedIRReadableLocalTemplate) finish(p *IRProgram, fn *IRFunction, body
 		if serial>uint64(len(t.issued))||t.issued[serial-1]!=id||seen[serial-1]{
 			return "",fmt.Errorf("unissued or duplicated readable local occurrence %d",serial)
 		}
+		// Distinct issued slots cannot touch: their delimiters disappear
+		// during final emission, which would concatenate identifier tokens.
+		if i>0&&body[i-1]==0||end+1<len(body)&&body[end+1]==0{
+			return "",fmt.Errorf("adjacent readable local frames are not separate identifiers")
+		}
 		// The slot is an identifier token, never a substring of a larger
 		// name, a raw identifier, a character literal or a lifetime.
 		if i>0&&(readableLocalIdentifierByte(body[i-1])||body[i-1]>=128||body[i-1]=='#'||body[i-1]=='\'')||
