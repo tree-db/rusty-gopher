@@ -48,7 +48,7 @@ jobs:
           test "$EVENT_BASE" = "$EXPECTED_BASE"
           expected="$(printf '%s\n' '.github/workflows/treedb-original-projected-get.yml' 'internal/compiler/typed_ir_archived_combined_candidate_observation.go' 'internal/compiler/typed_ir_archived_combined_error_operations.go' 'internal/compiler/typed_ir_archived_combined_startup_candidate.go' 'internal/compiler/typed_ir_archived_nil_append_original_capacity_source.go' 'internal/compiler/typed_ir_archived_observer_only_active_opaque_targets.go' 'internal/compiler/typed_ir_archived_observer_only_active_original_root_plan.go' 'internal/compiler/typed_ir_archived_owned_library_emitter.go' 'internal/compiler/typed_ir_archived_owned_runnable_binding.go' 'internal/compiler/typed_ir_archived_owned_runnable_bound_method_callee.go' 'internal/compiler/typed_ir_archived_owned_runnable_input.go' 'internal/compiler/typed_ir_archived_owned_runnable_ownership.go' 'internal/compiler/typed_ir_archived_owned_runnable_route.go' 'internal/compiler/typed_ir_archived_projected_get_active_calls.go' 'internal/compiler/typed_ir_archived_projected_get_input.go' 'internal/compiler/typed_ir_archived_projected_has_active_calls.go' 'internal/compiler/typed_ir_archived_projected_methods_input.go' 'internal/compiler/typed_ir_archived_projected_nil_append_get_rust.go' 'internal/compiler/typed_ir_archived_projected_owner_bytes_rust.go' 'internal/compiler/typed_ir_owned_resource_v12_entry_byte_input_ir.go' 'internal/compiler/typed_ir_owned_resource_v12_entry_dynamic_provisional.go' 'internal/compiler/typed_ir_owned_resource_v12_entry_handle_ir_observation.go' 'internal/compiler/typed_ir_owned_resource_v12_entry_layout_ir.go' 'internal/compiler/typed_ir_owned_resource_v12_entry_layout_source.go' 'internal/compiler/typed_ir_owned_resource_v12_entry_observed_byte_result_ir.go' 'scripts/verify/qualify-treedb-original-projected-get.py' 'scripts/verify/verify-treedb-original-observer-only-rust.py' 'testdata/typed_ir/treedb_readonly_original_projected_get/hand_operations.rs' 'testdata/typed_ir/treedb_readonly_original_projected_get/projection-source-pins.json' 'testdata/typed_ir/treedb_readonly_original_projected_get/reader.rs' 'testdata/typed_ir/treedb_readonly_original_projected_get/vlog_read.rs')"
           test "$(git diff --name-only --no-renames "$EXPECTED_BASE" "$EVENT_HEAD" | LC_ALL=C sort)" = "$expected"
-          test "$(git rev-parse HEAD:internal/compiler)" = '8a00555bebeaabcdfc6c4b1dfd79dbbf9d42cbe4'
+          test "$(git rev-parse HEAD:internal/compiler)" = '81ff68a2eeb41fe408a4659b3d1013b854b6b358'
           test "$(git rev-parse HEAD:internal/compiler/runtime)" = '58c78105e34d9670590cf8c5b6890739188ee5f0'
           printf '%s  %s\n' \
             '006291c0c0e14af72b4c9c54e77d214e4b5ef54497c29b6562e85bb951e8f995' docs/typed-ir-original-observer-reader.md \
@@ -81,6 +81,13 @@ jobs:
             | sha256sum --strict --check
           python3 -c 'import ast,pathlib; ast.parse(pathlib.Path("scripts/verify/qualify-treedb-original-projected-get.py").read_text(encoding="utf-8")); ast.parse(pathlib.Path("scripts/verify/qualify-treedb-original-observer-maintained.py").read_text(encoding="utf-8")); ast.parse(pathlib.Path("scripts/verify/verify-treedb-original-observer-only-rust.py").read_text(encoding="utf-8")); ast.parse(pathlib.Path("scripts/verify/restore-treedb-original-observer-only-emitted.py").read_text(encoding="utf-8"))'
           test -z "$(git status --porcelain=v1 --untracked-files=all)"
+      - name: Record prior exact measured compile-only gate refusal metadata
+        shell: bash
+        run: |
+          set -euo pipefail
+          printf '%s\n' 'prior target run51893044591 job160438708640 decoded_log_bytes=38773 decoded_log_sha256=53ad621f1f34cb8d76ec64ea1cd625ad45568920f54f2eaee5596c2c0b2b0ebe'
+          printf '%s\n' 'prior normal Core B run51893046369 job160438714220 decoded_log_bytes=24904 decoded_log_sha256=5e8dc15ef5ce9559e470b7ead05d3b83db5991a840633193c830398887eaf274'
+          printf '%s\n' 'prior gate failed before source archive fetch/current compiler/CLI/Rust; no target artifact or earlier workload reexecution'
       - name: Wait for current exact Core B compiler and identity qualification before custody
         shell: bash
         env:
