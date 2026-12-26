@@ -1,0 +1,110 @@
+package compiler
+
+import "go/types"
+
+// This first bound-method region admits only the actual direct receiver
+// and argument/result data graph. Channel headers, runtime interfaces and
+// callable data retain their independent ownership/effect proofs; none
+// may be hidden in this new method boundary.
+func typedIRRegionImmediateMethodData(t types.Type)bool{
+ todo:=[]types.Type{t};seen:=map[types.Type]bool{}
+ for len(todo)!=0{
+  t=todo[len(todo)-1];todo=todo[:len(todo)-1]
+  if t==nil{return false}
+  t=types.Unalias(t)
+  if seen[t]{continue};seen[t]=true
+  switch x:=t.Underlying().(type){
+  case *types.Basic:
+   if x.Kind()==types.Invalid||x.Kind()==types.UnsafePointer||x.Info()&types.IsUntyped!=0{return false}
+  case *types.Pointer:todo=append(todo,x.Elem())
+  case *types.Slice:todo=append(todo,x.Elem())
+  case *types.Array:todo=append(todo,x.Elem())
+  case *types.Map:todo=append(todo,x.Key(),x.Elem())
+  case *types.Struct:for j:=0;j<x.NumFields();j++{todo=append(todo,x.Field(j).Type())}
+  default:return false
+  }
+ }
+ return true
+}
+
+// Rejoin a physically same-block method formation and its sole actual
+// invocation. The shared region does not learn a callable signature
+// from another method body, a retained function header or a matching
+// type: the existing checked static edge and frozen lowering receipt
+// independently establish this exact source receiver, formation, target
+// and call. The ownership solver then treats both sites as call/effect
+// edges. It grants neither site if the receiver, argument/result data or
+// actual target is shared.
+func typedIRRegionImmediateMethods(b *typedIRInstanceBindings)(map[typedIRParentRegionSite]*IRFunction,map[*IRFunction]bool,bool){
+ fail:=func()(map[typedIRParentRegionSite]*IRFunction,map[*IRFunction]bool,bool){return nil,nil,false}
+ if b==nil||b.Program==nil||b.Graph==nil{return fail()}
+ p:=b.Program;edges:=map[typedIRParentRegionSite]*IRFunction{};targets:=map[*IRFunction]bool{}
+ files:=newTypedIRRecursiveMethodFileIndex(p)
+ for _,f:=range p.Functions{
+  if f==nil||p.Function(f.Symbol)!=f||len(f.Blocks)<2||f.Entry==0||int(f.Entry)>=len(f.Blocks){return fail()}
+  var index *typedIRStaticCallableIndex
+  attemptedIndex:=false
+  for _,block:=range f.Blocks[1:]{for j,i:=range block.Instrs{
+   if i.Op!=IRCall||i.Callee==0{continue}
+   if !attemptedIndex{index=newTypedIRStaticCallableIndex(b,f,files);attemptedIndex=true}
+   edge,err:=typedIRCheckedStaticCallableEdgeWithIndex(b,f,i,index)
+   if err!=nil||edge==nil||edge.bindings!=b||edge.caller!=f||edge.target==nil||
+      edge.constructorBlock!=block.ID||edge.callBlock!=block.ID||edge.callIndex!=j||
+      edge.constructorIndex<0||edge.constructorIndex>=j||len(i.SelectCases)!=0{return fail()}
+   ctor:=block.Instrs[edge.constructorIndex]
+   if ctor.Op!=IRMethodRef||len(ctor.SelectCases)!=0||len(ctor.Inputs)!=1||len(ctor.Results)!=1||ctor.Results[0]!=i.Callee{return fail()}
+   var target *IRFunction
+   var sig,actual *types.Signature
+   if index!=nil{target,sig,err=typedIRWorkerLocalMethodWithLookups(b,f,ctor,index.base.sourceLookup,index.base.resultLookup)
+   }else{target,sig,err=typedIRWorkerLocalMethod(b,f,ctor)}
+   if err!=nil||target!=edge.target||sig==nil||target.Receiver==0||int(target.Receiver)>=len(p.Symbols)||
+      target.Package!=f.Package||target.Closure!=0||len(target.Captures)+len(target.CapturedCells)!=0{return fail()}
+   if index!=nil{actual,err=typedIRWorkerLocalIndirectWithLookups(b,f,i,index.base.sourceLookup,index.producer)
+   }else{actual,err=typedIRWorkerLocalIndirect(b,f,i)}
+   if err!=nil||actual==nil||!types.Identical(actual,sig){return fail()}
+   if !typedIRRegionImmediateMethodData(typedIRMethodSiteType(p,p.Symbols[target.Receiver].Type)){return fail()}
+   for _,tuple:=range []*types.Tuple{sig.Params(),sig.Results()}{
+    for k:=0;k<tuple.Len();k++{if !typedIRRegionImmediateMethodData(tuple.At(k).Type()){return fail()}}
+   }
+   // The static edge already censuses the complete ordinary SSA use
+   // and place graph. Include the dedicated select-row references as
+   // well: a call constructor is not an admissible transport header.
+   if index==nil{for _,bb:=range f.Blocks[1:]{for _,op:=range bb.Instrs{for _,row:=range op.SelectCases{
+    if row.Channel==i.Callee||row.Send==i.Callee{return fail()}
+   }}}}
+   // The reusable index's forbidden-use census includes select rows,
+   // so its checked static edge already proved this same boundary.
+   formation:=typedIRParentRegionSite{f,block.ID,edge.constructorIndex}
+   invocation:=typedIRParentRegionSite{f,block.ID,j}
+   if edges[formation]!=nil||edges[invocation]!=nil{return fail()}
+   edges[formation]=target;edges[invocation]=target;targets[target]=true
+  }}
+ }
+ // Every physical method-value formation must be one of the exact
+ // immediate pairs above. A dead or retained method value is not a
+ // closed effect summary, even if the matching signature is present.
+ for _,f:=range p.Functions{for _,block:=range f.Blocks[1:]{for j,i:=range block.Instrs{
+  if i.Op==IRMethodRef&&edges[typedIRParentRegionSite{f,block.ID,j}]==nil{return fail()}
+ }}}
+ return edges,targets,true
+}
+
+// A record-layout conflict retries the region ownership fixed point.
+// Only its blocked type set changes; the immutable checked method
+// source/IR and target ownership evidence may be reused in this one
+// region-planning transaction. A separate caller receives fresh evidence.
+type typedIRRegionMethodEvidence struct{
+ b *typedIRInstanceBindings
+ edges map[typedIRParentRegionSite]*IRFunction
+ targets map[*IRFunction]bool
+ ok bool
+}
+func(e *typedIRRegionMethodEvidence) resolve(b *typedIRInstanceBindings)(map[typedIRParentRegionSite]*IRFunction,map[*IRFunction]bool,bool){
+ if e==nil{return typedIRRegionImmediateMethods(b)}
+ if e.b!=nil{
+  if e.b!=b{return nil,nil,false}
+  return e.edges,e.targets,e.ok
+ }
+ e.b=b;e.edges,e.targets,e.ok=typedIRRegionImmediateMethods(b)
+ return e.edges,e.targets,e.ok
+}

@@ -1,0 +1,16 @@
+{
+  "schema": "go2rust-manual-adapters/v1",
+  "adapters": [
+    {
+      "package": "example.test/manualregeneration/ledger",
+      "go_file": "ledger/normalize.go",
+      "go_sha256": "e0d70f3eba83d41993046f158bdc2cf2b2d70953922d55dbf7b61d29a4fc1277",
+      "function": "Normalize",
+      "rust_file": "normalize.rs",
+      "rust_sha256": "f6453ab7e22b779462c9500e799c6f702ea3c3346bb51a18316bbc570be6ef71",
+      "args": [
+        "value"
+      ]
+    }
+  ]
+}

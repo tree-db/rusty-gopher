@@ -287,6 +287,13 @@ func (q *typedIRInterfacePlanner) ownsStandardImport(source,dep *types.Package)b
         q.stock.atomics.ownsStandardImport(source,dep){
         return q.stock.atomics.recheckSource()==nil
     }
+    // Math is not a no-work stock package. Only the separate pure
+    // provider's actual direct call census and authenticated projected
+    // source/effect receipt can own this specific import edge.
+    if dep.Path()=="math"{
+        return q.standardUses[source][dep]&&q.stock!=nil&&q.stock.matches(q.program,q)&&
+            q.stock.mathPure!=nil&&q.stock.mathPure.ownsStandardImport(source,dep)
+    }
     if !q.standardUses[source][dep]{return false}
     if dep.Path()=="io"&&(q.stock==nil||!q.stock.matches(q.program,q)||!q.stock.ioStartup.owns(q.program,dep)){
         return false
