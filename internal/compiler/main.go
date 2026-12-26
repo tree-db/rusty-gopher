@@ -901,7 +901,7 @@ func Run() (exit int) {
 	}()
 	if len(os.Args)>1&&os.Args[1]=="diagnose-rust"{return runTypedIRDiagnoseRust(os.Args[2:])}
 	if len(os.Args) < 2 || os.Args[1] != "translate" {
-		fmt.Fprintln(os.Stderr, "usage: go2rust translate --source GO_MODULE --out NEW_DIRECTORY [--backend legacy|typed-ir] [--package ./relative/package | --entry-file ./relative/command.go] [--tests include|omit|unit|named-unit|unit-examples|examples|stock-external-unit] [--test-file NAME_test.go] [--example-root ExampleName] [--stock-external-root TestName] [--omit-unit-root TestName] [--omit-example-root ExampleName] [--test-fixtures DIR] [--bench-replay N] [--stdlib-calls] [--manual-adapters MANIFEST] [--manual-maintain [--manual-previous DIR] [--manual-previous-ledger-sha256 SHA] [--manual-candidate ID]] [--diagnostics NEW_JSON [--diagnostic-scope reachable|selected]] [--rust-source-map] [--source-dispositions MANIFEST] [--manual-local-resources MANIFEST] [--external-manual-adapters MANIFEST] [--manual-dependency-capsules MANIFEST --native-init-evidence RECEIPT] [--initialized-library-export NAME | --initialized-library-byte-snapshot-export NAME | --initialized-library-byte-input-export NAME | --initialized-library-byte-error-export NAME (repeat; typed-ir ordinary library) | --initialized-library-resource-factory NAME --initialized-library-resource-method NAME (repeat method)] [--postprocess fix|check|fmt|none]")
+		fmt.Fprintln(os.Stderr, "usage: go2rust translate --source GO_MODULE --out NEW_DIRECTORY [--backend legacy|typed-ir] [--package ./relative/package | --entry-file ./relative/command.go] [--tests include|omit|unit|named-unit|unit-examples|examples|stock-external-unit] [--test-file NAME_test.go] [--example-root ExampleName] [--stock-external-root TestName] [--omit-unit-root TestName] [--omit-example-root ExampleName] [--test-fixtures DIR] [--bench-replay N] [--stdlib-calls] [--manual-adapters MANIFEST] [--manual-maintain [--manual-previous DIR] [--manual-previous-ledger-sha256 SHA] [--manual-candidate ID]] [--diagnostics NEW_JSON [--diagnostic-scope reachable|selected]] [--rust-source-map] [--source-dispositions MANIFEST] [--manual-local-resources MANIFEST] [--external-manual-adapters MANIFEST] [--manual-dependency-capsules MANIFEST --native-init-evidence RECEIPT] [--initialized-library-export NAME | --initialized-library-byte-snapshot-export NAME | --initialized-library-byte-input-export NAME | --initialized-library-byte-error-export NAME (repeat; typed-ir ordinary library) | --initialized-library-resource-factory NAME --initialized-library-resource-method NAME | --initialized-library-resource-byte-input-method NAME | --initialized-library-resource-byte-error-method NAME (repeat method selections)] [--postprocess fix|check|fmt|none]")
 		fmt.Fprintln(os.Stderr,"       go2rust diagnose-rust --generated PROJECT --report NEW_JSON [--expected-source-map-sha256 SHA256]")
 		return 2
 	}
@@ -930,7 +930,7 @@ func Run() (exit int) {
 	selector := f.String("package", "", "one package directory relative to the module root, e.g. ./internal/foo")
 	var initializedLibraryExports,initializedLibraryByteSnapshots,initializedLibraryByteInputs,initializedLibraryByteErrors []string
 	var initializedLibraryResourceFactory string
-	var initializedLibraryResourceMethods []string
+	var initializedLibraryResourceMethods, initializedLibraryResourceByteInputs, initializedLibraryResourceByteErrors []string
 	f.Func("initialized-library-export", "select one exported scalar Go function for an explicit initialized ordinary typed-ir library (repeat as needed)", func(name string) error {
 		if name==""{return fmt.Errorf("empty initialized library export")}
 		initializedLibraryExports=append(initializedLibraryExports,name)
@@ -959,6 +959,16 @@ func Run() (exit int) {
 	f.Func("initialized-library-resource-method", "select an actual direct exported pointer receiver method (repeat as needed)", func(name string) error {
 		if name==""{return fmt.Errorf("empty initialized library resource method")}
 		initializedLibraryResourceMethods=append(initializedLibraryResourceMethods,name)
+		return nil
+	})
+	f.Func("initialized-library-resource-byte-input-method", "select a pointer receiver method with copied byte inputs", func(name string) error {
+		if name==""{return fmt.Errorf("empty initialized library resource byte input method")}
+		initializedLibraryResourceByteInputs=append(initializedLibraryResourceByteInputs,name)
+		return nil
+	})
+	f.Func("initialized-library-resource-byte-error-method", "select a pointer receiver method with owned byte and checked error pair result", func(name string) error {
+		if name==""{return fmt.Errorf("empty initialized library resource byte/error method")}
+		initializedLibraryResourceByteErrors=append(initializedLibraryResourceByteErrors,name)
 		return nil
 	})
 	officialRundir := f.String("official-rundir", "", "translate a pinned Go 1.26.3 test/typeparam rundir case")
@@ -1009,7 +1019,7 @@ func Run() (exit int) {
 	if f.Parse(os.Args[2:]) != nil || *out == "" || f.NArg() != 0 {
 		return 2
 	}
-	if initializedLibraryResourceFactory!=""||len(initializedLibraryResourceMethods)!=0{
+	if initializedLibraryResourceFactory!=""||len(initializedLibraryResourceMethods)+len(initializedLibraryResourceByteInputs)+len(initializedLibraryResourceByteErrors)!=0{
 		if len(initializedLibraryExports)+len(initializedLibraryByteSnapshots)+len(initializedLibraryByteInputs)+len(initializedLibraryByteErrors)!=0{
 			fail("typed-ir-initialized-library","resource handle selection is separate from scalar or copied-result library exports")
 		}
@@ -1018,11 +1028,11 @@ func Run() (exit int) {
 		}
 		f.Visit(func(option *flag.Flag){
 			switch option.Name{
-			case "source","out","backend","package","tests","postprocess","initialized-library-resource-factory","initialized-library-resource-method":
+			case "source","out","backend","package","tests","postprocess","initialized-library-resource-factory","initialized-library-resource-method","initialized-library-resource-byte-input-method","initialized-library-resource-byte-error-method":
 			default:fail("typed-ir-initialized-library","incompatible explicit option --"+option.Name)
 			}
 		})
-		return runTypedIRInitializedLibraryResource(*src,*selector,*out,initializedLibraryResourceFactory,initializedLibraryResourceMethods)
+		return runTypedIRInitializedLibraryResource(*src,*selector,*out,initializedLibraryResourceFactory,initializedLibraryResourceMethods,initializedLibraryResourceByteInputs,initializedLibraryResourceByteErrors)
 	}
 	if len(initializedLibraryExports)+len(initializedLibraryByteSnapshots)+len(initializedLibraryByteInputs)+len(initializedLibraryByteErrors)!=0{
 		if *backend!="typed-ir"||*tests!="omit"||*mode!="none"||*selector==""{

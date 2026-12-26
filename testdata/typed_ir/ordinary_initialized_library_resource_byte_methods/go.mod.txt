@@ -1,0 +1,3 @@
+module example.org/resourcebytemethods
+
+go 1.23

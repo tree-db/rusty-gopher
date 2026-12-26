@@ -1,0 +1,42 @@
+package library
+
+import "errors"
+
+var Missing = errors.New("same")
+var Other = errors.New("same")
+
+type Reader struct {
+    key, value []byte
+    closed bool
+}
+func Open(ok bool) *Reader {
+    if !ok { return nil }
+    return &Reader{}
+}
+func (r *Reader) Put(key []byte, tag byte, value []byte) []byte {
+    r.key,r.value=key,value
+    if len(key)>0 { key[0]=tag }
+    if len(value)>0 { value[0]++ }
+    return r.value
+}
+func (r *Reader) Key() []byte { return r.key }
+func (r *Reader) Get(key []byte) ([]byte,error) {
+    if r.closed { return nil,Other }
+    if key==nil { return nil,Missing }
+    if len(key)==0 { return []byte{},nil }
+    if len(r.value)==0 { return r.value,Missing }
+    if len(r.key)==0 { return r.value,Other }
+    if key[0]!=r.key[0] { return r.value,Other }
+    return r.value,nil
+}
+func (r *Reader) Close() bool {
+    if r.closed { return false }
+    r.closed=true
+    return true
+}
+type Named []byte
+func (r *Reader) BadInput(value Named) []byte { return value }
+func (r *Reader) BadPair(key []byte) (int,error) { return 1,nil }
+func (r *Reader) BadError() ([]byte,error) { return nil,errors.New("dynamic") }
+func (r *Reader) BadLocal() ([]byte,error) { err:=Missing;return nil,err }
+func (r *Reader) BadWrite() ([]byte,error) { Missing=Other;return nil,Missing }
