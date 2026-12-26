@@ -79,6 +79,9 @@ func prepareTypedIRWorkerGlobalsWithRegion(p *IRProgram,q *typedIRInterfacePlann
             case IRMethodRef:
                 if region.immediateMethodTarget(f,b.ID,at,i)!=nil{continue}
                 return nil,false
+            case IRCallInterface:
+                if region.dynamicCall(f,b.ID,at,i){continue}
+                return nil,false
             case IRGoMethod,IRGoIndirect,IRDefer,IRFuncRef,IRMakeClosure:
                 return nil,false
             case IRCall:
