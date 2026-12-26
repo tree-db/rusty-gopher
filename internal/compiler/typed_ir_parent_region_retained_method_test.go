@@ -1,6 +1,8 @@
 package compiler
 
 import (
+ "go/ast"
+ "go/token"
  "go/types"
  "strings"
  "testing"
@@ -32,6 +34,18 @@ func compute(n int)int{u:=Unit{N:n};op:=u.Add;a:=op(1);return a+op(1)}
 func worker(out chan any){out<-uint16(seed)}
 func main(){out:=make(chan any,1);go worker(out);println(compute(3),entries[1],(<-out).(uint16))}
 `,3,true,true},
+  {"discarded-result-statement-call",`package main
+type Cart struct{ Count map[int]int }
+func(c Cart) Add(n int)int{c.Count[3]+=n;return c.Count[3]}
+func worker(out chan any){out<-uint16(6)}
+func main(){c:=Cart{Count:map[int]int{3:8}};op:=c.Add;out:=make(chan any,1);go worker(out);op(4);println(c.Count[3],(<-out).(uint16))}
+`,2,true,true},
+  {"short-circuit-argument-after-callee-load",`package main
+type Toggle struct{ Count map[int]int }
+func(t Toggle) Apply(flag bool)int{if flag{t.Count[1]++};return t.Count[1]}
+func worker(out chan any){out<-uint16(3)}
+func main(){t:=Toggle{Count:map[int]int{1:5}};op:=t.Apply;out:=make(chan any,1);go worker(out);n:=int((<-out).(uint16));a,b:=n>0,n<9;result:=op(a&&b);println(result,t.Count[1])}
+`,2,true,true},
   {"reassigned-local-not-immutable",`package main
 type Till struct{ Rows map[int]int }
 func(t Till) Add(k int)int{t.Rows[2]+=k;return t.Rows[2]}
@@ -75,7 +89,7 @@ func main(){p:=new(Count);q:=new(Count);local:=map[int]int{1:3};op:=q.Add;out:=m
   edges,targets,ok:=typedIRRegionImmediateMethods(b)
   if ok!=(row.edges!=0)||len(edges)!=row.edges{t.Fatal("actual retained/immediate formation and complete call effect roster differs",ok,len(edges))}
   region:=prepareTypedIRParentRegion(p,q,row.empty)
-  retainedCalls,retainedFormations:=0,0
+  retainedCalls,retainedFormations,discardedCalls,crossBlockCalls:=0,0,0,0
   files:=newTypedIRRecursiveMethodFileIndex(p);census:=newTypedIRRetainedMethodCensus(p)
   for _,f:=range p.Functions{
    index:=newTypedIRStaticCallableIndex(b,f,files)
@@ -93,6 +107,26 @@ func main(){p:=new(Count);q:=new(Count);local:=map[int]int{1:3};op:=q.Add;out:=m
        producer,yes:=index.producer(call.Callee)
        if call.Op!=IRCall||!yes||producer.Op!=IRLoad||len(producer.Places)!=1{t.Fatal("actual retained call does not use whole local load")}
        if direct,e:=typedIRCheckedStaticCallableEdgeWithIndex(b,f,call,index);direct!=nil||e==nil{t.Fatal("direct-only receipt must stay distinct from retained slot receipt")}
+       if row.name=="discarded-result-statement-call"{
+        sig:=directFamilySignature(p,target.Signature)
+        if len(call.Results)!=0||sig==nil||sig.Results().Len()!=1{t.Fatal("actual statement call must discard its checked nonempty result")}
+        discardedCalls++
+       }
+       if row.name=="short-circuit-argument-after-callee-load"{
+        loadPos:=index.positions[call.Callee];callPos:=typedIRStaticCallablePosition{other.b,other.j}
+        if loadPos.block==callPos.block||!index.dominates(loadPos,callPos)||len(call.Inputs)!=1{
+         t.Fatal("actual retained callee load must dominate across argument evaluation CFG blocks")
+        }
+        expr,src,_,ok:=index.base.sourceLookup(call.Span,func(e ast.Expr)bool{_,yes:=e.(*ast.CallExpr);return yes})
+        if !ok||src==nil{t.Fatal("actual checked short-circuit call missing")}
+        original:=expr.(*ast.CallExpr)
+        if len(original.Args)!=1{t.Fatal("actual short-circuit argument arity differs")}
+        bin,ok:=original.Args[0].(*ast.BinaryExpr)
+        if !ok||bin.Op!=token.LAND||src.Info.Types[bin].Value!=nil||src.Info.Types[bin.X].Value!=nil||src.Info.Types[bin.Y].Value!=nil{
+         t.Fatal("actual source argument must be a dynamic short-circuit expression")
+        }
+        crossBlockCalls++
+       }
        if row.positive&&(!region.owns(f)&&(!region.at(f,other.b,other.j,call)||!region.value(f,call.Callee))){t.Fatal("actual retained callable load/call escaped ordinary component")}
        retainedCalls++
       }
@@ -107,6 +141,8 @@ func main(){p:=new(Count);q:=new(Count);local:=map[int]int{1:3};op:=q.Add;out:=m
    }}
   }
   if row.edges!=0&&(retainedFormations!=1||retainedCalls<1){t.Fatal("actual sampled retained callable/call sites missing")}
+  if row.name=="discarded-result-statement-call"&&discardedCalls!=1{t.Fatal("actual discarded retained call missing")}
+  if row.name=="short-circuit-argument-after-callee-load"&&crossBlockCalls!=1{t.Fatal("actual retained load crossing argument CFG missing")}
   plan,err:=prepareTypedIRSharedPointers(p,q)
   if !row.positive{
    if err==nil||plan!=nil||emitTypedIR(p,q)==nil{t.Fatal("unsupported retained/adapted/shared callable gained mixed carrier")}

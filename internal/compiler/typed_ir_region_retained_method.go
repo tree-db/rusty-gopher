@@ -137,7 +137,8 @@ func typedIRRetainedPlainLocalEffect(i IRInstr)bool{
 
 // Certify one actual selected method sampled once by a private short
 // declaration. The non-reentered initializing store dominates each
-// physical load, every load's sole use is its own actual direct call,
+// physical load, every load's sole use is its own actual direct call
+// (possibly after argument CFG evaluation; results may be discarded),
 // and every checked lexical use of the local is accounted for. Calls
 // may execute repeatedly after the one stable sample; the sample and
 // slot themselves may not be reinitialized or reentered.
@@ -210,8 +211,8 @@ func(x *typedIRRetainedMethodFrame) prove(ctor IRInstr,position typedIRStaticCal
   use:=index.base.uses[v]
   call:=use.consumer;invocation:=typedIRStaticCallablePosition{use.block,use.index}
   if use.forbidden||use.calls!=1||call.Op!=IRCall||call.Callee!=v||len(call.SelectCases)!=0||call.SelectDefault||
-     invocation.block!=at.block||!index.dominates(at,invocation)||!index.instructionAt(invocation,call)||
-     len(call.Inputs)!=sig.Params().Len()||len(call.Results)!=sig.Results().Len()||call.Ellipsis{return fail()}
+     !index.dominates(at,invocation)||!index.instructionAt(invocation,call)||
+     len(call.Inputs)!=sig.Params().Len()||(len(call.Results)!=0&&len(call.Results)!=sig.Results().Len())||call.Ellipsis{return fail()}
   callSig,err:=typedIRWorkerLocalIndirectWithLookups(b,f,call,index.base.sourceLookup,index.producer)
   if err!=nil||callSig==nil||!types.Identical(callSig,sig){return fail()}
   for _,arg:=range call.Inputs{if index.definitions[arg]!=1||!index.dominates(index.positions[arg],invocation){return fail()}}
