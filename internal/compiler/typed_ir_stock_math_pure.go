@@ -8,7 +8,7 @@ import (
 // Exactly these stock scalar signatures are admitted. The source proof
 // independently checks and follows their pinned actual Go bodies.
 func typedIRMathPureRootNames()map[string]bool{
-    return map[string]bool{"Float64bits":true,"Float64frombits":true,"Float32bits":true,"Float32frombits":true,"Inf":true,"NaN":true,"IsInf":true,"IsNaN":true,"Abs":true,"Copysign":true,"Signbit":true,"Sqrt":true,"Round":true}
+    return map[string]bool{"Float64bits":true,"Float64frombits":true,"Float32bits":true,"Float32frombits":true,"Inf":true,"NaN":true,"IsInf":true,"IsNaN":true,"Abs":true,"Copysign":true,"Signbit":true,"Sqrt":true,"Round":true,"Nextafter":true,"Nextafter32":true}
 }
 func typedIRMathPureBitName(name string)bool{
     switch name{case "Float64bits","Float64frombits","Float32bits","Float32frombits":return true}
@@ -35,6 +35,8 @@ func typedIRMathPureSignature(fn *types.Func)(typedIRMathPureOperation,bool,erro
     case "IsNaN","Signbit":i.params,i.result=[]types.BasicKind{types.Float64},types.Bool
     case "Abs","Sqrt","Round":i.params,i.result=[]types.BasicKind{types.Float64},types.Float64
     case "Copysign":i.params,i.result=[]types.BasicKind{types.Float64,types.Float64},types.Float64
+    case "Nextafter":i.params,i.result=[]types.BasicKind{types.Float64,types.Float64},types.Float64
+    case "Nextafter32":i.params,i.result=[]types.BasicKind{types.Float32,types.Float32},types.Float32
     default:return typedIRMathPureOperation{},false,nil
     }
     bad:=func()(typedIRMathPureOperation,bool,error){return i,true,fmt.Errorf("canonical stock math signature differs: %s",fn.Name())}
@@ -246,6 +248,12 @@ func(q *typedIRMathPureProvider) instruction(e irRustEmitter,i IRInstr)(string,b
         // fractional part at |x| >= 2^52. Preserve signed zero for
         // |x| < 0.5; ordinary finite ties-away use native Rust round.
         expression=fmt.Sprintf("{ let __rg_bits = %s.to_bits(); let __rg_abs = __rg_bits & %s; if __rg_abs >= 0x4330000000000000u64 { f64::from_bits(__rg_bits) } else if __rg_abs < 0x3fe0000000000000u64 { f64::from_bits(__rg_bits & %s) } else { %s.round() } }",args[0],magnitude,sign,args[0])
+    case "Nextafter":
+        // Equal values return the left operand, including opposite
+        // signed zeros. Go canonicalizes NaN rather than retaining it.
+        expression=fmt.Sprintf("{ let __rg_x = %s; let __rg_y = %s; if (__rg_x.to_bits() & %s) > %s || (__rg_y.to_bits() & %s) > %s { f64::from_bits(0x7ff8000000000001u64) } else if __rg_x == __rg_y { __rg_x } else if __rg_y > __rg_x { __rg_x.next_up() } else { __rg_x.next_down() } }",args[0],args[1],magnitude,inf,magnitude,inf)
+    case "Nextafter32":
+        expression=fmt.Sprintf("{ let __rg_x = %s; let __rg_y = %s; if (__rg_x.to_bits() & 0x7fffffffu32) > 0x7f800000u32 || (__rg_y.to_bits() & 0x7fffffffu32) > 0x7f800000u32 { f32::from_bits(0x7fc00000u32) } else if __rg_x == __rg_y { __rg_x } else if __rg_y > __rg_x { __rg_x.next_up() } else { __rg_x.next_down() } }",args[0],args[1])
     default:return "",true,irUnsupported(i.Span,"unsupported canonical pure math operation")
     }
     if len(i.Results)==0{return "let _ = "+expression+";\n",true,nil}
