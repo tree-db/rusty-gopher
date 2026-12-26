@@ -1,0 +1,3 @@
+module example.org/resourcefactoryrawstring
+
+go 1.23
