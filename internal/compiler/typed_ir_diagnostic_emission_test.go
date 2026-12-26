@@ -119,7 +119,7 @@ func TestTypedIRBatchRecursiveSliceEmissionProfile(t *testing.T){
     const source=`package main
 type T []T
 func good(t T)int{return len(t)}
-func broken(){var values []int;println(values)}
+func broken(){var values []string;println(values)}
 func main(){t:=make(T,1);println(good(t));broken()}
 `
     if err=os.WriteFile(filepath.Join(root,"go.mod"),[]byte("module "+module+"\n\ngo 1.26.3\n"),0600);err!=nil{t.Fatal(err)}
@@ -142,7 +142,7 @@ func main(){t:=make(T,1);println(good(t));broken()}
     normalRaw,err:=os.ReadFile(normalLog);if err!=nil{t.Fatal(err)}
     var normal Reject
     if err=json.Unmarshal(normalRaw,&normal);err!=nil||normal.Code!="typed-ir-unsupported"||
-        normal.Path!="main.go"||normal.Detail!="scalar print formatting not yet lowered for []int"{
+        normal.Path!="main.go"||normal.Detail!="scalar print formatting not yet lowered for []string"{
         t.Fatalf("different actual unrelated renderer refusal: %v %s",err,normalRaw)
     }
     reportPath:=filepath.Join(output,"failures.json")
