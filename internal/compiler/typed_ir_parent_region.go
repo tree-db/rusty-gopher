@@ -286,9 +286,46 @@ func typedIRRegionReachable(f *IRFunction)(map[typedIRParentRegionSite]bool,bool
  return sites,true
 }
 
+// A Rust record declaration has one representation across the entire
+// generated command. Conflicting *shared-compatible* record types
+// monotonically seed only their containing ordinary components shared.
+// Re-run the complete existing cut; never union partial proof authority.
+func typedIRRegionBlockedTypeClosure(p *IRProgram,records map[IRTypeID]bool)(map[IRTypeID]bool,bool){
+ blocked:=map[IRTypeID]bool{}
+ if len(records)==0{return blocked,true}
+ if p==nil||len(p.Types)==0{return nil,false}
+ reverse:=map[IRTypeID][]IRTypeID{}
+ for j,t:=range p.Types[1:]{
+  id:=IRTypeID(j+1);if t.ID!=id{return nil,false}
+  deps:=[]IRTypeID{t.Underlying,t.Elem,t.Key,t.Receiver,t.RangeSource,t.RangeKey,t.RangeValue}
+  deps=append(deps,t.Params...);deps=append(deps,t.Results...)
+  for _,f:=range t.Fields{deps=append(deps,f.Type)}
+  for _,d:=range deps{
+   if d==0{continue}
+   if int(d)>=len(p.Types)||p.Types[d].ID!=d{return nil,false}
+   reverse[d]=append(reverse[d],id)
+  }
+ }
+ queue:=[]IRTypeID{}
+ for id:=range records{
+  if id==0||int(id)>=len(p.Types)||p.Types[id].ID!=id{return nil,false}
+  blocked[id]=true;queue=append(queue,id)
+ }
+ for at:=0;at<len(queue);at++{for _,parent:=range reverse[queue[at]]{if !blocked[parent]{blocked[parent]=true;queue=append(queue,parent)}}}
+ return blocked,true
+}
 func prepareTypedIRParentRegion(p *IRProgram,q *typedIRInterfacePlanner,empty bool)*typedIRParentRegion{
+ records:=map[IRTypeID]bool{}
+ for{
+  before:=len(records)
+  candidate:=prepareTypedIRParentRegionCandidate(p,q,empty,records)
+  if candidate!=nil||len(records)==before{return candidate}
+ }
+}
+func prepareTypedIRParentRegionCandidate(p *IRProgram,q *typedIRInterfacePlanner,empty bool,records map[IRTypeID]bool)*typedIRParentRegion{
  if p==nil||q==nil||q.program!=p||q.inventoryPending||q.familyBindings==nil||q.familyBindings.Program!=p||
- p.Entry==0||len(p.Packages)!=2||p.checkSourceSnapshot()!=nil{return nil}
+ p.Entry==0||len(p.Packages)!=2||p.checkSourceSnapshot()!=nil||records==nil{return nil}
+ blocked,ok:=typedIRRegionBlockedTypeClosure(p,records);if !ok{return nil}
  for _,demand:=range q.demanded{if demand{return nil}}
  b:=q.familyBindings;entry:=p.Function(p.Entry)
  if entry==nil||entry.Package!=1||entry.InitOwner||entry.Receiver!=0||entry.Body==nil||!typedIRParentEqualityProof(p,q,entry){return nil}
@@ -339,8 +376,17 @@ func prepareTypedIRParentRegion(p *IRProgram,q *typedIRInterfacePlanner,empty bo
  if len(workerRoots)==0{return nil}
  parent,worker:=reach(parentRoots),reach(workerRoots)
  ordinary:=map[*IRFunction]bool{}
+ frameBlocked:=func(f *IRFunction)bool{
+  if blocked[f.Signature]{return true}
+  if f.Receiver!=0{if int(f.Receiver)>=len(p.Symbols)||blocked[p.Symbols[f.Receiver].Type]{return true}}
+  for _,ids:=range [][]IRSymbolID{f.Params,f.Results,f.Locals,f.Captures,f.CapturedCells}{for _,id:=range ids{if id==0||int(id)>=len(p.Symbols)||blocked[p.Symbols[id].Type]{return true}}}
+  for _,v:=range f.Values[1:]{if blocked[v.Type]{return true}}
+  for _,pl:=range f.Places[1:]{if pl.Kind!=IRPlaceBlank&&blocked[pl.Type]{return true}}
+  for _,body:=range f.Blocks[1:]{for _,i:=range body.Instrs{if blocked[i.Type]{return true}}}
+  return false
+ }
  for f:=range parent{
-  if mixed[f]||worker[f]||f.Receiver!=0||f.Closure!=0||!typedIRStaticCallableFamilyBody(b,f)||len(f.Captures)+len(f.CapturedCells)!=0||!typedIRParentEqualityProof(p,q,f){continue}
+  if mixed[f]||worker[f]||f.Receiver!=0||f.Closure!=0||!typedIRStaticCallableFamilyBody(b,f)||len(f.Captures)+len(f.CapturedCells)!=0||!typedIRParentEqualityProof(p,q,f)||frameBlocked(f){continue}
   good:=true;for _,block:=range f.Blocks[1:]{for _,i:=range block.Instrs{if !typedIRRegionOrdinaryEffect(p,f,i){good=false}}}
   if good{ordinary[f]=true}
  }
@@ -441,6 +487,11 @@ func prepareTypedIRParentRegion(p *IRProgram,q *typedIRInterfacePlanner,empty bo
   if changed{continue}
   shared=map[int]bool{};ordinarySites=map[typedIRParentRegionSite]bool{}
   mark:=func(i int){if i!=0{shared[find(i)]=true}}
+  for id,node:=range slotNode{if blocked[p.Symbols[id].Type]{mark(node)}}
+  for f:=range mixed{
+   for id,node:=range valueNodes[f]{if blocked[f.Values[id].Type]{mark(node)}}
+   for id,node:=range placeNodes[f]{if blocked[f.Places[id].Type]{mark(node)}}
+  }
   for _,f:=range p.Functions{for _,ids:=range [][]IRSymbolID{f.Captures,f.CapturedCells}{for _,id:=range ids{mark(slotNode[id])}}}
   for f:=range mixed{
    for _,ids:=range [][]IRSymbolID{f.Params,f.Results}{for _,id:=range ids{mark(slotNode[id])}}
@@ -448,7 +499,7 @@ func prepareTypedIRParentRegion(p *IRProgram,q *typedIRInterfacePlanner,empty bo
   }
   if globals!=nil{for _,f:=range p.Functions{if !mixed[f]&&!ordinary[f]{for id:=range globals.uses[f]{mark(slotNode[id])}}}}
   eligible:=func(site typedIRParentRegionSite,i IRInstr)bool{
-   if !reachable[site]||!typedIRRegionOrdinaryEffect(p,site.f,i){return false}
+   if !reachable[site]||blocked[i.Type]||!typedIRRegionOrdinaryEffect(p,site.f,i){return false}
    if target:=calls[site];target!=nil{return ordinary[target]}
    return true
   }
@@ -505,8 +556,9 @@ func prepareTypedIRParentRegion(p *IRProgram,q *typedIRInterfacePlanner,empty bo
  if !material{return nil}
  // Record declarations are shared compiler artifacts. Follow the actual
  // reached type closure on each side. An ordinary-only record can use the
- // existing ordinary record definition; one with two incompatible
- // carrier-dependent uses is refused, never declared twice by accident.
+ // existing ordinary record definition. A conflicting shared-compatible
+ // record is demoted by exact type ancestry and reruns the full solver;
+ // an unshared conflicting record still refuses the whole candidate.
  typesUsed:=map[IRTypeID]uint8{}
  var walk func(IRTypeID,uint8)
  walk=func(id IRTypeID,side uint8){
@@ -530,13 +582,18 @@ func prepareTypedIRParentRegion(p *IRProgram,q *typedIRInterfacePlanner,empty bo
  }
  if globals!=nil{for id:=range globals.roots{side:=uint8(2);if r.globalSlot(id){side=1};walk(p.Symbols[id].Type,side)}}
  finite:=map[IRTypeID]bool{}
+ conflicts:=map[IRTypeID]bool{}
  for id,side:=range typesUsed{
   if side&1!=0&&!typedIRRegionFiniteRustType(p,id,map[IRTypeID]bool{},finite){return nil}
   t:=p.Types[id];shape:=t
   for steps:=0;shape.Kind==IRTypeNamed&&shape.Underlying!=0&&int(shape.Underlying)<len(p.Types);steps++{if steps>=len(p.Types){return nil};shape=p.Types[shape.Underlying]}
   if shape.Kind!=IRTypeStruct{continue}
-  if side==1{r.ordinaryRecords[id]=true}else if side==3&&!sameValue(id){return nil}
+  if side==1{r.ordinaryRecords[id]=true}else if side==3&&!sameValue(id){
+   if records[id]||!typedIRSharedCarrierValue(t.Go,p.GoSizes,map[types.Type]bool{},true,empty){return nil}
+   conflicts[id]=true
+  }
  }
+ if len(conflicts)!=0{for id:=range conflicts{records[id]=true};return nil}
  return r
 }
 
