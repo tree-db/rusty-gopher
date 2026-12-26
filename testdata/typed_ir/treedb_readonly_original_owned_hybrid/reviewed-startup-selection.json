@@ -1,0 +1,575 @@
+{
+  "schema": "go2rust-original-bounded-startup-selection/v1",
+  "actual_provisional_detail_sha256": "abecbf00e3523380bc5a519c5e82e5520827c629e0217b4661917fe6785688ac",
+  "prior_provisional_manifest_sha256": "131a73d3addca4588d89da5d4714131119bd7608d5a654b561f18005418fd34f",
+  "private_root_contracts": [
+    {
+      "source": {
+        "go_file": "@modules/github.com/klauspost/cpuid/v2@v2.4.2/cpuid.go",
+        "go_sha256": "28cba3abc988fba8d2b5875ffe476c14a279569fee274c3f1dbde8b40b43120b",
+        "kind": "variable_initializer",
+        "ordinal": 17,
+        "owner": "go.source-region/v1:github.com/klauspost/cpuid/v2#@modules/github.com/klauspost/cpuid/v2@v2.4.2/cpuid.go:46711",
+        "package": "github.com/klauspost/cpuid/v2",
+        "root_sha256": "e469e7ae46056e9732acbb63ceaefeaa6b891fa17cec1b7fd86521f694e2a0be"
+      },
+      "contract_id": "hand-private-source-construction-replaced-dependency/v1:0484a8bfe2e5aab532f8c98790607635c99e3d2311a08e5b1ac29b20a5368efc"
+    },
+    {
+      "source": {
+        "go_file": "internal/tree/iterator.go",
+        "go_sha256": "39b864102630b7156cc07590a100b818d6b730c4e3743b057816559d52f20e6c",
+        "kind": "variable_initializer",
+        "ordinal": 6,
+        "owner": "go.source-region/v1:treedb.dev/internal/tree#internal/tree/iterator.go:319",
+        "package": "treedb.dev/internal/tree",
+        "root_sha256": "b9995054e31ffdbbc20ff51c6863b0e76e6dd6799d6cf83ec931ccb80991f52f"
+      },
+      "contract_id": "hand-private-source-construction-replaced-dependency/v1:0d76ec20258652aa096fec281b4b0b136ea53e4af929684a6878872603211aad"
+    },
+    {
+      "source": {
+        "go_file": "internal/tree/tree.go",
+        "go_sha256": "ea6b6690eb6969d6dc8e35c9ef2229cafb3a520bdb84e02781983af6f4c0a097",
+        "kind": "variable_initializer",
+        "ordinal": 16,
+        "owner": "go.source-region/v1:treedb.dev/internal/tree#internal/tree/tree.go:347",
+        "package": "treedb.dev/internal/tree",
+        "root_sha256": "710d6c04e7e8e67a43956f64f26273512c6e9e38399bdb94873980fafa3e1be0"
+      },
+      "contract_id": "hand-private-source-construction-replaced-dependency/v1:0da66886348d26e3a1bc89fd0d19bdfc108b51e5c9b082f660614115cff8d9b0"
+    },
+    {
+      "source": {
+        "go_file": "@modules/github.com/tree-db/compress@v1.20.5-treedb.1/s2/hashtable_pool.go",
+        "go_sha256": "d8378f0e8aa7fb5ae04b25ee595c92ee866dda94dc139e56d69c5100ce14872b",
+        "kind": "variable_initializer",
+        "ordinal": 6,
+        "owner": "go.source-region/v1:github.com/tree-db/compress/s2#@modules/github.com/tree-db/compress@v1.20.5-treedb.1/s2/hashtable_pool.go:1097",
+        "package": "github.com/tree-db/compress/s2",
+        "root_sha256": "bc684080453afdedfaaa7f6f55718f9b43b18bb3300a2e40feac6575ba766ee3"
+      },
+      "contract_id": "hand-private-source-construction-replaced-dependency/v1:107241c6d0b98ebd5140c80a6ca571b40be76a347adee6fcd4f3137137acad1a"
+    },
+    {
+      "source": {
+        "go_file": "internal/pager/sync_page_ranges.go",
+        "go_sha256": "699298ed612cfd108ddf7dab638bc5085cde0f7ce1c46d5c519e2212989ff139",
+        "kind": "variable_initializer",
+        "ordinal": 8,
+        "owner": "go.source-region/v1:treedb.dev/internal/pager#internal/pager/sync_page_ranges.go:93",
+        "package": "treedb.dev/internal/pager",
+        "root_sha256": "afc893372301bbb60d7d46d646a7a76bc58efa612472630a198503ab2490fff6"
+      },
+      "contract_id": "hand-private-source-construction-replaced-dependency/v1:17fb1e2e39d41b5a6e572e4549490c9d7c44f958779aa604975ca842a6304626"
+    },
+    {
+      "source": {
+        "go_file": "@modules/github.com/klauspost/cpuid/v2@v2.4.2/riscv_isa.go",
+        "go_sha256": "a4745c0de8161114da624bcb65b52fd690628fd6165ce17c6e6df6f370e249cb",
+        "kind": "variable_initializer",
+        "ordinal": 20,
+        "owner": "go.source-region/v1:github.com/klauspost/cpuid/v2#@modules/github.com/klauspost/cpuid/v2@v2.4.2/riscv_isa.go:2828",
+        "package": "github.com/klauspost/cpuid/v2",
+        "root_sha256": "f7d2eaba289ab2e277a6997913401c2d95321ffb169b69921041079fddb1037f"
+      },
+      "contract_id": "hand-private-source-construction-replaced-dependency/v1:1dd24caa28ed897dad6724327372c801608fbc59f9ff647726125de129ea6611"
+    },
+    {
+      "source": {
+        "go_file": "internal/node/builder.go",
+        "go_sha256": "305c92b87be83af6f5d210281294fe69ec905cbe9ece1c86dc840c788b3d0c7d",
+        "kind": "variable_initializer",
+        "ordinal": 6,
+        "owner": "go.source-region/v1:treedb.dev/internal/node#internal/node/builder.go:5047",
+        "package": "treedb.dev/internal/node",
+        "root_sha256": "50cf6241db11b2c5e333df896714f68c38a03660ef71da98060fb05a8e351cce"
+      },
+      "contract_id": "hand-private-source-construction-replaced-dependency/v1:21ee92f420edad68ea7fb90978aa4dd092bfbc81de53c8700e2126651d18e587"
+    },
+    {
+      "source": {
+        "go_file": "internal/node/builder.go",
+        "go_sha256": "305c92b87be83af6f5d210281294fe69ec905cbe9ece1c86dc840c788b3d0c7d",
+        "kind": "variable_initializer",
+        "ordinal": 4,
+        "owner": "go.source-region/v1:treedb.dev/internal/node#internal/node/builder.go:4670",
+        "package": "treedb.dev/internal/node",
+        "root_sha256": "274aa7baf7c780898f5e8d06ee7be411872fa86466e0d914d85c87f15374acbd"
+      },
+      "contract_id": "hand-private-source-construction-replaced-dependency/v1:264e8f6ac9920aad93e77f969615479387da567aa589a78c826a5e240493957e"
+    },
+    {
+      "source": {
+        "go_file": "@modules/github.com/tree-db/minlz@v0.2.0/search_compressed.go",
+        "go_sha256": "8b02f3652e9306323fd9e5b11b3d66ec434dafcec9b4671713d2fac3b31e461f",
+        "kind": "variable_initializer",
+        "ordinal": 43,
+        "owner": "go.source-region/v1:github.com/tree-db/minlz#@modules/github.com/tree-db/minlz@v0.2.0/search_compressed.go:32728",
+        "package": "github.com/tree-db/minlz",
+        "root_sha256": "669ce47959cc5b6f257e1e4e142308fa9c9000fda0f3a3bf73a0534705684b29"
+      },
+      "contract_id": "hand-private-source-construction-replaced-dependency/v1:2b2445fddf4ad99d45c3480cb65596247919aac6646cf582542e2906f9c4b7a1"
+    },
+    {
+      "source": {
+        "go_file": "internal/node/builder.go",
+        "go_sha256": "305c92b87be83af6f5d210281294fe69ec905cbe9ece1c86dc840c788b3d0c7d",
+        "kind": "variable_initializer",
+        "ordinal": 0,
+        "owner": "go.source-region/v1:treedb.dev/internal/node#internal/node/builder.go:3442",
+        "package": "treedb.dev/internal/node",
+        "root_sha256": "ab27a9f195a6b8b26b2f3c805a58b67e1650c4f41eb3476d2af203ada67b8955"
+      },
+      "contract_id": "hand-private-source-construction-replaced-dependency/v1:5049135bc97b2c995c8c06b99a6d4b8b2b769daa5071a0e68f3fbdb6e84936a7"
+    },
+    {
+      "source": {
+        "go_file": "@modules/github.com/pierrec/lz4/v4@v4.1.36-0.20261212211254-8812da3e29e4/internal/lz4block/ccompat_hc.go",
+        "go_sha256": "46061e2abb8c04f52e0708063da4c924306a9de922fbe836c4b3f1b40e3d38d9",
+        "kind": "variable_initializer",
+        "ordinal": 12,
+        "owner": "go.source-region/v1:github.com/pierrec/lz4/v4/internal/lz4block#@modules/github.com/pierrec/lz4/v4@v4.1.36-0.20261212211254-8812da3e29e4/internal/lz4block/ccompat_hc.go:2743",
+        "package": "github.com/pierrec/lz4/v4/internal/lz4block",
+        "root_sha256": "8ca361f288a5ebaa0bd01c264bffc9707e1fa5f915a53afd646ce382bf9bde24"
+      },
+      "contract_id": "hand-private-source-construction-replaced-dependency/v1:560a0977fe87730c26795cf43e478451a9e8e1d15d27196e0008e9d9045657a6"
+    },
+    {
+      "source": {
+        "go_file": "@modules/github.com/pierrec/lz4/v4@v4.1.36-0.20261212211254-8812da3e29e4/internal/lz4block/blocks.go",
+        "go_sha256": "fbfa3dc1df513b07101a4a4025769048ecd3a401698cf1bd6efa44ec8aca9887",
+        "kind": "variable_initializer",
+        "ordinal": 6,
+        "owner": "go.source-region/v1:github.com/pierrec/lz4/v4/internal/lz4block#@modules/github.com/pierrec/lz4/v4@v4.1.36-0.20261212211254-8812da3e29e4/internal/lz4block/blocks.go:722",
+        "package": "github.com/pierrec/lz4/v4/internal/lz4block",
+        "root_sha256": "f6342d26fa5e36378f63d997c7f1ccc5aa6245bf37d28dddbf59ef44e75350c3"
+      },
+      "contract_id": "hand-private-source-construction-replaced-dependency/v1:57545a8407611fa727b79a2aecafe8b990da534842ee0c0997d8be0353ab2acf"
+    },
+    {
+      "source": {
+        "go_file": "internal/node/builder.go",
+        "go_sha256": "305c92b87be83af6f5d210281294fe69ec905cbe9ece1c86dc840c788b3d0c7d",
+        "kind": "variable_initializer",
+        "ordinal": 1,
+        "owner": "go.source-region/v1:treedb.dev/internal/node#internal/node/builder.go:3572",
+        "package": "treedb.dev/internal/node",
+        "root_sha256": "ab27a9f195a6b8b26b2f3c805a58b67e1650c4f41eb3476d2af203ada67b8955"
+      },
+      "contract_id": "hand-private-source-construction-replaced-dependency/v1:58566e28615e737ae5791821c843128c9fa67a892361f9d5a01d3bb12a15d7dc"
+    },
+    {
+      "source": {
+        "go_file": "@modules/github.com/pierrec/lz4/v4@v4.1.36-0.20261212211254-8812da3e29e4/writer.go",
+        "go_sha256": "cbdb932d3561da5d1a11337473de40519471a143601650a71e7d0f2c2b4de777",
+        "kind": "variable_initializer",
+        "ordinal": 8,
+        "owner": "go.source-region/v1:github.com/pierrec/lz4/v4#@modules/github.com/pierrec/lz4/v4@v4.1.36-0.20261212211254-8812da3e29e4/writer.go:186",
+        "package": "github.com/pierrec/lz4/v4",
+        "root_sha256": "c0e0e2ce24bc369f79be1a40324ba449162651dd3c7e1a2e0156d852bd1cc183"
+      },
+      "contract_id": "hand-private-source-construction-replaced-dependency/v1:623e5aa5df318221e14975ac294f228be7c3d591dbd8128aa9692a1f5cb9f5c2"
+    },
+    {
+      "source": {
+        "go_file": "@modules/github.com/pierrec/lz4/v4@v4.1.36-0.20261212211254-8812da3e29e4/reader.go",
+        "go_sha256": "edfc1f72606a30669c07f510f2340ef560d575ccab1d5b2097b73ee52ea4093a",
+        "kind": "variable_initializer",
+        "ordinal": 6,
+        "owner": "go.source-region/v1:github.com/pierrec/lz4/v4#@modules/github.com/pierrec/lz4/v4@v4.1.36-0.20261212211254-8812da3e29e4/reader.go:195",
+        "package": "github.com/pierrec/lz4/v4",
+        "root_sha256": "ec395a47b1257da12610c59a95a27732865cb882c07545ad7e180ce6f7cffae0"
+      },
+      "contract_id": "hand-private-source-construction-replaced-dependency/v1:6aa806b00fa3b5c785d3b59e657252d8cdf8009537ff8dc44b744b59016fb8c5"
+    },
+    {
+      "source": {
+        "go_file": "@modules/github.com/pierrec/lz4/v4@v4.1.36-0.20261212211254-8812da3e29e4/internal/lz4block/blocks.go",
+        "go_sha256": "fbfa3dc1df513b07101a4a4025769048ecd3a401698cf1bd6efa44ec8aca9887",
+        "kind": "variable_initializer",
+        "ordinal": 3,
+        "owner": "go.source-region/v1:github.com/pierrec/lz4/v4/internal/lz4block#@modules/github.com/pierrec/lz4/v4@v4.1.36-0.20261212211254-8812da3e29e4/internal/lz4block/blocks.go:501",
+        "package": "github.com/pierrec/lz4/v4/internal/lz4block",
+        "root_sha256": "208e028dfda2779175adbb0579547f1cd2c276eb18f155c456a0e2d744dc11cd"
+      },
+      "contract_id": "hand-private-source-construction-replaced-dependency/v1:6ce85ed178899b0133599628225895c94b10050152d540eb83aba80d8992b3e8"
+    },
+    {
+      "source": {
+        "go_file": "@modules/golang.org/x/sys@v0.48.0/unix/mremap.go",
+        "go_sha256": "c4f762c0f38d6a9f08c9b754b207a1ba64dd29d03692245171f8a344aac6935a",
+        "kind": "variable_initializer",
+        "ordinal": 7,
+        "owner": "go.source-region/v1:golang.org/x/sys/unix#@modules/golang.org/x/sys@v0.48.0/unix/mremap.go:386",
+        "package": "golang.org/x/sys/unix",
+        "root_sha256": "7a8a3554612ebf87ec7df72ed5f283766c69225320c78293f643b48436d4f792"
+      },
+      "contract_id": "hand-private-source-construction-replaced-dependency/v1:6d8f9359807bc6096e2bd332d18cc78994e48c29341d90ee888f15af62630adc"
+    },
+    {
+      "source": {
+        "go_file": "internal/node/builder.go",
+        "go_sha256": "305c92b87be83af6f5d210281294fe69ec905cbe9ece1c86dc840c788b3d0c7d",
+        "kind": "variable_initializer",
+        "ordinal": 2,
+        "owner": "go.source-region/v1:treedb.dev/internal/node#internal/node/builder.go:4276",
+        "package": "treedb.dev/internal/node",
+        "root_sha256": "2a30c57b7d5e1d7d157a619e2aa0ac3bcc21d7c3b432ccd726fbbd600903031f"
+      },
+      "contract_id": "hand-private-source-construction-replaced-dependency/v1:6f93dd07ae2bc5ee34f3f308274e698d3b5471fd5026143a66c61a6e0a267e91"
+    },
+    {
+      "source": {
+        "go_file": "@modules/github.com/klauspost/compress@v1.20.5/s2/hashtable_pool.go",
+        "go_sha256": "d8378f0e8aa7fb5ae04b25ee595c92ee866dda94dc139e56d69c5100ce14872b",
+        "kind": "variable_initializer",
+        "ordinal": 5,
+        "owner": "go.source-region/v1:github.com/klauspost/compress/s2#@modules/github.com/klauspost/compress@v1.20.5/s2/hashtable_pool.go:861",
+        "package": "github.com/klauspost/compress/s2",
+        "root_sha256": "9fd6186ec4bc276ac16f73117ebcbbfa5ddccabd2bc3a3263203514f13faabb7"
+      },
+      "contract_id": "hand-private-source-construction-replaced-dependency/v1:709848f446eb51ae0f772eeb942e09819bb96d93293f71321a6df573b7d4cee0"
+    },
+    {
+      "source": {
+        "go_file": "internal/pager/sync_page_file.go",
+        "go_sha256": "42bd444faf9abd7ed3293f6bc42b21145cb53b5b956af1ad545b0f12d4b848ba",
+        "kind": "variable_initializer",
+        "ordinal": 7,
+        "owner": "go.source-region/v1:treedb.dev/internal/pager#internal/pager/sync_page_file.go:32",
+        "package": "treedb.dev/internal/pager",
+        "root_sha256": "1ed4be4f7a584c31d682f8bf63ff654ee4d81b9858aabaa20d0a12186aa3ced5"
+      },
+      "contract_id": "hand-private-source-construction-replaced-dependency/v1:73b594e6a5730e34e4c4ce63a0a76626d0c64548fcc5688b91573899558c3470"
+    },
+    {
+      "source": {
+        "go_file": "internal/node/builder.go",
+        "go_sha256": "305c92b87be83af6f5d210281294fe69ec905cbe9ece1c86dc840c788b3d0c7d",
+        "kind": "variable_initializer",
+        "ordinal": 7,
+        "owner": "go.source-region/v1:treedb.dev/internal/node#internal/node/builder.go:5216",
+        "package": "treedb.dev/internal/node",
+        "root_sha256": "ab27a9f195a6b8b26b2f3c805a58b67e1650c4f41eb3476d2af203ada67b8955"
+      },
+      "contract_id": "hand-private-source-construction-replaced-dependency/v1:799dce5ea2fd3ef5019fb858caec6f8f0173ff69046d49ef20b56719b4f0a158"
+    },
+    {
+      "source": {
+        "go_file": "@modules/github.com/tree-db/minlz@v0.2.0/dict_build_phrases.go",
+        "go_sha256": "eb643458ef3ba1fec532e74250322a0e7d8c8565ce5c6f685098c338d6e14cb3",
+        "kind": "variable_initializer",
+        "ordinal": 17,
+        "owner": "go.source-region/v1:github.com/tree-db/minlz#@modules/github.com/tree-db/minlz@v0.2.0/dict_build_phrases.go:3093",
+        "package": "github.com/tree-db/minlz",
+        "root_sha256": "4b7e7d17af40725121c6602b07581c5a7a7e2bc1e4543e67de1d1dc18070044d"
+      },
+      "contract_id": "hand-private-source-construction-replaced-dependency/v1:79f58bef446798253d133c6b9261b981ef4335a84ec69a3942360066d1a05d0c"
+    },
+    {
+      "source": {
+        "go_file": "@modules/github.com/pierrec/lz4/v4@v4.1.36-0.20261212211254-8812da3e29e4/internal/lz4block/block.go",
+        "go_sha256": "bdca9a4b3454c3410ce4506418c12a53258236c456f8652c5efd34fa261f3e57",
+        "kind": "variable_initializer",
+        "ordinal": 1,
+        "owner": "go.source-region/v1:github.com/pierrec/lz4/v4/internal/lz4block#@modules/github.com/pierrec/lz4/v4@v4.1.36-0.20261212211254-8812da3e29e4/internal/lz4block/block.go:14815",
+        "package": "github.com/pierrec/lz4/v4/internal/lz4block",
+        "root_sha256": "e0f6c951fdfc86c82428c8188ce5e7a5a772cc71db94f09dd39444a748d9b51a"
+      },
+      "contract_id": "hand-private-source-construction-replaced-dependency/v1:7dc6b597d66fddf0adbf7ff4153a7b4b9e3d3b4e95a7f9a33f9afe30f915b785"
+    },
+    {
+      "source": {
+        "go_file": "@modules/github.com/klauspost/compress@v1.20.5/s2/hashtable_pool.go",
+        "go_sha256": "d8378f0e8aa7fb5ae04b25ee595c92ee866dda94dc139e56d69c5100ce14872b",
+        "kind": "variable_initializer",
+        "ordinal": 4,
+        "owner": "go.source-region/v1:github.com/klauspost/compress/s2#@modules/github.com/klauspost/compress@v1.20.5/s2/hashtable_pool.go:602",
+        "package": "github.com/klauspost/compress/s2",
+        "root_sha256": "7605441d35b4084cce60006c96746ea723a09ba81453cd4740297dd7cf8c1a17"
+      },
+      "contract_id": "hand-private-source-construction-replaced-dependency/v1:7ddb71156e0fd8a2b9ef4b2d6509946373bcba17d8fda0b82359c67fcf68d34e"
+    },
+    {
+      "source": {
+        "go_file": "@modules/golang.org/x/sys@v0.48.0/unix/syscall_linux.go",
+        "go_sha256": "909ee159e5c46c0414180b34992d04e6f7ba43ebedc1957b6b5d7ed1c04a1f4d",
+        "kind": "variable_initializer",
+        "ordinal": 8,
+        "owner": "go.source-region/v1:golang.org/x/sys/unix#@modules/golang.org/x/sys@v0.48.0/unix/syscall_linux.go:27745",
+        "package": "golang.org/x/sys/unix",
+        "root_sha256": "3c21d7088190782f17dd5dcb0319159578a30ce63cbc9873a4657d3a1b8156f3"
+      },
+      "contract_id": "hand-private-source-construction-replaced-dependency/v1:89c2df230b13048fb1a2c0c1d2985a059c23f1d5fccab99241408216d1a54f25"
+    },
+    {
+      "source": {
+        "go_file": "@modules/github.com/tree-db/compress@v1.20.5-treedb.1/s2/hashtable_pool.go",
+        "go_sha256": "d8378f0e8aa7fb5ae04b25ee595c92ee866dda94dc139e56d69c5100ce14872b",
+        "kind": "variable_initializer",
+        "ordinal": 5,
+        "owner": "go.source-region/v1:github.com/tree-db/compress/s2#@modules/github.com/tree-db/compress@v1.20.5-treedb.1/s2/hashtable_pool.go:861",
+        "package": "github.com/tree-db/compress/s2",
+        "root_sha256": "9fd6186ec4bc276ac16f73117ebcbbfa5ddccabd2bc3a3263203514f13faabb7"
+      },
+      "contract_id": "hand-private-source-construction-replaced-dependency/v1:8c72f3ad25d559092ed3c7dde2368d7c6e48086b0ac6dbe8657df008e2465283"
+    },
+    {
+      "source": {
+        "go_file": "@modules/github.com/pierrec/lz4/v4@v4.1.36-0.20261212211254-8812da3e29e4/internal/lz4block/blocks.go",
+        "go_sha256": "fbfa3dc1df513b07101a4a4025769048ecd3a401698cf1bd6efa44ec8aca9887",
+        "kind": "variable_initializer",
+        "ordinal": 7,
+        "owner": "go.source-region/v1:github.com/pierrec/lz4/v4/internal/lz4block#@modules/github.com/pierrec/lz4/v4@v4.1.36-0.20261212211254-8812da3e29e4/internal/lz4block/blocks.go:796",
+        "package": "github.com/pierrec/lz4/v4/internal/lz4block",
+        "root_sha256": "ba280c62a8cb795619f10965ffd61c2f89fafcab7d4dad22f499d6910b362c2d"
+      },
+      "contract_id": "hand-private-source-construction-replaced-dependency/v1:8ec75731ed3c98e8ea429cedaa7df1627dd95b15a3e99c1bfdaa333be54ebe2e"
+    },
+    {
+      "source": {
+        "go_file": "internal/node/builder.go",
+        "go_sha256": "305c92b87be83af6f5d210281294fe69ec905cbe9ece1c86dc840c788b3d0c7d",
+        "kind": "variable_initializer",
+        "ordinal": 5,
+        "owner": "go.source-region/v1:treedb.dev/internal/node#internal/node/builder.go:4857",
+        "package": "treedb.dev/internal/node",
+        "root_sha256": "4fe73b5853c8ccd300b0e901160a1f1e88670bf25e072da5f1fd877f0072b543"
+      },
+      "contract_id": "hand-private-source-construction-replaced-dependency/v1:9f0bf270d4b6edf5a531eac548c3d1e914a57290892f2a429edba6501cb824f6"
+    },
+    {
+      "source": {
+        "go_file": "@modules/github.com/pierrec/lz4/v4@v4.1.36-0.20261212211254-8812da3e29e4/internal/lz4block/ccompat.go",
+        "go_sha256": "30137820bedf61098c5007a8ae9127eb98a8b2bca8e83c0b7b0d61d0c88b8a16",
+        "kind": "variable_initializer",
+        "ordinal": 8,
+        "owner": "go.source-region/v1:github.com/pierrec/lz4/v4/internal/lz4block#@modules/github.com/pierrec/lz4/v4@v4.1.36-0.20261212211254-8812da3e29e4/internal/lz4block/ccompat.go:1432",
+        "package": "github.com/pierrec/lz4/v4/internal/lz4block",
+        "root_sha256": "60af9368fbc1b0613dd1ce31b9d696f6ee8531c90665d720cddf429bdb6102c2"
+      },
+      "contract_id": "hand-private-source-construction-replaced-dependency/v1:a0f0c02288bb8b7055d3f7fb53d0b0aeb57c1a5f9b0ade2463f2ae1e0d6c3f3a"
+    },
+    {
+      "source": {
+        "go_file": "@modules/github.com/pierrec/lz4/v4@v4.1.36-0.20261212211254-8812da3e29e4/internal/lz4block/blocks.go",
+        "go_sha256": "fbfa3dc1df513b07101a4a4025769048ecd3a401698cf1bd6efa44ec8aca9887",
+        "kind": "variable_initializer",
+        "ordinal": 5,
+        "owner": "go.source-region/v1:github.com/pierrec/lz4/v4/internal/lz4block#@modules/github.com/pierrec/lz4/v4@v4.1.36-0.20261212211254-8812da3e29e4/internal/lz4block/blocks.go:649",
+        "package": "github.com/pierrec/lz4/v4/internal/lz4block",
+        "root_sha256": "db41250df10e2e49f32ff61d4f6f0fcb98ce4e5b36be841a330310df437e61aa"
+      },
+      "contract_id": "hand-private-source-construction-replaced-dependency/v1:abff1b05651b47f168d2e27645d501e4b09dfdd7a7278421f4f68a963a90716b"
+    },
+    {
+      "source": {
+        "go_file": "@modules/github.com/pierrec/lz4/v4@v4.1.36-0.20261212211254-8812da3e29e4/internal/lz4block/blocks.go",
+        "go_sha256": "fbfa3dc1df513b07101a4a4025769048ecd3a401698cf1bd6efa44ec8aca9887",
+        "kind": "variable_initializer",
+        "ordinal": 2,
+        "owner": "go.source-region/v1:github.com/pierrec/lz4/v4/internal/lz4block#@modules/github.com/pierrec/lz4/v4@v4.1.36-0.20261212211254-8812da3e29e4/internal/lz4block/blocks.go:427",
+        "package": "github.com/pierrec/lz4/v4/internal/lz4block",
+        "root_sha256": "ae510cc2121e79b1378e9cec467f576bc476e0751f78451fa185c7bc73c98c5e"
+      },
+      "contract_id": "hand-private-source-construction-replaced-dependency/v1:ad505ff6bfe0e2fadacb0b335bdd3f834c766b42e24b81e24534b10d3c4891a4"
+    },
+    {
+      "source": {
+        "go_file": "internal/tree/range_count.go",
+        "go_sha256": "7ccfaa867918c74c4a6c5561c0afea38e9ab7b30e0eeae6bf20481dc8b87e94c",
+        "kind": "variable_initializer",
+        "ordinal": 14,
+        "owner": "go.source-region/v1:treedb.dev/internal/tree#internal/tree/range_count.go:656",
+        "package": "treedb.dev/internal/tree",
+        "root_sha256": "2d333a0471507e89d3cd0cfb7e2b4c62edfa6e0173dec700f10d5e508ca74e69"
+      },
+      "contract_id": "hand-private-source-construction-replaced-dependency/v1:b421481d28299c83ad7c427a833c8edac6091076bf4ac598080c5030f7431fc8"
+    },
+    {
+      "source": {
+        "go_file": "@modules/github.com/pierrec/lz4/v4@v4.1.36-0.20261212211254-8812da3e29e4/internal/lz4block/block.go",
+        "go_sha256": "bdca9a4b3454c3410ce4506418c12a53258236c456f8652c5efd34fa261f3e57",
+        "kind": "variable_initializer",
+        "ordinal": 0,
+        "owner": "go.source-region/v1:github.com/pierrec/lz4/v4/internal/lz4block#@modules/github.com/pierrec/lz4/v4@v4.1.36-0.20261212211254-8812da3e29e4/internal/lz4block/block.go:3088",
+        "package": "github.com/pierrec/lz4/v4/internal/lz4block",
+        "root_sha256": "8122e5b5fd2e4f146166916acc9e8377925a2d459469fdc5d17d9f6a04688239"
+      },
+      "contract_id": "hand-private-source-construction-replaced-dependency/v1:b5e63b0106f9f995146e8e675d472977f76806e2a76aa2721157b5907a026029"
+    },
+    {
+      "source": {
+        "go_file": "@modules/github.com/tree-db/compress@v1.20.5-treedb.1/zstd/blockdec.go",
+        "go_sha256": "738cfca2c751182b5c2beea5dcb32da76c86bd5b920429fe212cf45eef4598bf",
+        "kind": "variable_initializer",
+        "ordinal": 5,
+        "owner": "go.source-region/v1:github.com/tree-db/compress/zstd#@modules/github.com/tree-db/compress@v1.20.5-treedb.1/zstd/blockdec.go:1372",
+        "package": "github.com/tree-db/compress/zstd",
+        "root_sha256": "d0ed5240d6808a4536072e706da27671af3e8053c399922cef1bb3567c5d1bf5"
+      },
+      "contract_id": "hand-private-source-construction-replaced-dependency/v1:b99a004718e591695b99e74643d02f2c5b509f635e8c6760288e25fd9c926f56"
+    },
+    {
+      "source": {
+        "go_file": "@modules/github.com/tree-db/compress@v1.20.5-treedb.1/s2/hashtable_pool.go",
+        "go_sha256": "d8378f0e8aa7fb5ae04b25ee595c92ee866dda94dc139e56d69c5100ce14872b",
+        "kind": "variable_initializer",
+        "ordinal": 4,
+        "owner": "go.source-region/v1:github.com/tree-db/compress/s2#@modules/github.com/tree-db/compress@v1.20.5-treedb.1/s2/hashtable_pool.go:602",
+        "package": "github.com/tree-db/compress/s2",
+        "root_sha256": "7605441d35b4084cce60006c96746ea723a09ba81453cd4740297dd7cf8c1a17"
+      },
+      "contract_id": "hand-private-source-construction-replaced-dependency/v1:bc71d937492123284a5437e0c21d4b3c8174d29e8dd1e37db87522b3d54693ec"
+    },
+    {
+      "source": {
+        "go_file": "internal/lockfile/lockfile.go",
+        "go_sha256": "919498e84d06241848b3d5b66cd6e18598a63753b35a2817afd86790e32e8963",
+        "kind": "variable_initializer",
+        "ordinal": 2,
+        "owner": "go.source-region/v1:treedb.dev/internal/lockfile#internal/lockfile/lockfile.go:628",
+        "package": "treedb.dev/internal/lockfile",
+        "root_sha256": "8b06adfadf3b3f4c630b41c80256eb8cf7c0382f908341653342782218da783c"
+      },
+      "contract_id": "hand-private-source-construction-replaced-dependency/v1:c13e073807b80528856f176f5b2fbc4bbc638f47fc6df73a7f00660082c0d886"
+    },
+    {
+      "source": {
+        "go_file": "@modules/github.com/klauspost/cpuid/v2@v2.4.2/cpuid.go",
+        "go_sha256": "28cba3abc988fba8d2b5875ffe476c14a279569fee274c3f1dbde8b40b43120b",
+        "kind": "variable_initializer",
+        "ordinal": 0,
+        "owner": "go.source-region/v1:github.com/klauspost/cpuid/v2#@modules/github.com/klauspost/cpuid/v2@v2.4.2/cpuid.go:26162",
+        "package": "github.com/klauspost/cpuid/v2",
+        "root_sha256": "a97e24e7c8561489ba903397278c02ee849eb5d0bf62c742b9c39df8680f92bd"
+      },
+      "contract_id": "hand-private-source-construction-replaced-dependency/v1:c187c26c69de885399d1c2d13de2b42978ae63c1956a06e8e94bee6ace6e8343"
+    },
+    {
+      "source": {
+        "go_file": "@modules/github.com/klauspost/compress@v1.20.5/s2/hashtable_pool.go",
+        "go_sha256": "d8378f0e8aa7fb5ae04b25ee595c92ee866dda94dc139e56d69c5100ce14872b",
+        "kind": "variable_initializer",
+        "ordinal": 6,
+        "owner": "go.source-region/v1:github.com/klauspost/compress/s2#@modules/github.com/klauspost/compress@v1.20.5/s2/hashtable_pool.go:1097",
+        "package": "github.com/klauspost/compress/s2",
+        "root_sha256": "bc684080453afdedfaaa7f6f55718f9b43b18bb3300a2e40feac6575ba766ee3"
+      },
+      "contract_id": "hand-private-source-construction-replaced-dependency/v1:cddc0baf759311a350a69da71e45477182bece36f049e1ae1251ce620b0e2ec0"
+    },
+    {
+      "source": {
+        "go_file": "internal/tree/tree.go",
+        "go_sha256": "ea6b6690eb6969d6dc8e35c9ef2229cafb3a520bdb84e02781983af6f4c0a097",
+        "kind": "variable_initializer",
+        "ordinal": 17,
+        "owner": "go.source-region/v1:treedb.dev/internal/tree#internal/tree/tree.go:2329",
+        "package": "treedb.dev/internal/tree",
+        "root_sha256": "dc1795029a099f0039222b8bc24d103e1fa396680dd2d3564a4ee588145bb97f"
+      },
+      "contract_id": "hand-private-source-construction-replaced-dependency/v1:d2da6b4bc5b688ab32b8fe161cf553e8d6b4d77d01521a5f69d33d7587b43fe8"
+    },
+    {
+      "source": {
+        "go_file": "internal/node/builder.go",
+        "go_sha256": "305c92b87be83af6f5d210281294fe69ec905cbe9ece1c86dc840c788b3d0c7d",
+        "kind": "variable_initializer",
+        "ordinal": 3,
+        "owner": "go.source-region/v1:treedb.dev/internal/node#internal/node/builder.go:4464",
+        "package": "treedb.dev/internal/node",
+        "root_sha256": "29f624370735ef3877ecfbe9cee534ccee5bc746d81ae5cca495b9613ec7226a"
+      },
+      "contract_id": "hand-private-source-construction-replaced-dependency/v1:d722b32f37e5c17fc2ef05958c640970c37fd3d3d569a5de5ded0ae30522f33f"
+    },
+    {
+      "source": {
+        "go_file": "@modules/github.com/tree-db/compress@v1.20.5-treedb.1/zstd/zip.go",
+        "go_sha256": "a76e95d6493c4dbac23adb33635ac105236d96da93089e485b3a39d4896e7696",
+        "kind": "variable_initializer",
+        "ordinal": 66,
+        "owner": "go.source-region/v1:github.com/tree-db/compress/zstd#@modules/github.com/tree-db/compress@v1.20.5-treedb.1/zstd/zip.go:673",
+        "package": "github.com/tree-db/compress/zstd",
+        "root_sha256": "34e0d4592fff10cb46b9dc44293a5a514bed8c7639b6a46a1da16bc6e57c3a05"
+      },
+      "contract_id": "hand-private-source-construction-replaced-dependency/v1:e08bfcfc3c59633134f77d4b955afd08d5dd11b722468f1fda6f879a56ac07e1"
+    },
+    {
+      "source": {
+        "go_file": "@modules/github.com/pierrec/lz4/v4@v4.1.36-0.20261212211254-8812da3e29e4/internal/lz4block/blocks.go",
+        "go_sha256": "fbfa3dc1df513b07101a4a4025769048ecd3a401698cf1bd6efa44ec8aca9887",
+        "kind": "variable_initializer",
+        "ordinal": 4,
+        "owner": "go.source-region/v1:github.com/pierrec/lz4/v4/internal/lz4block#@modules/github.com/pierrec/lz4/v4@v4.1.36-0.20261212211254-8812da3e29e4/internal/lz4block/blocks.go:576",
+        "package": "github.com/pierrec/lz4/v4/internal/lz4block",
+        "root_sha256": "6ead3c54503c02f1afb16580f5982dfb3b731e2b9fb096a4023eb655e18b38ed"
+      },
+      "contract_id": "hand-private-source-construction-replaced-dependency/v1:ede8b8bf45d3dd7d49259d7a0b0717bdce9c8a762a1305624d5c8b38391382ed"
+    }
+  ],
+  "opaque_owner_contracts": [
+    {
+      "package": "internal/godebugs",
+      "native_package_index": 2,
+      "contract_id": "runtime-local-value-construction-replaced-dependency/v1:0a176130956c5b538b9fe09573a63c6064b23ff4d3bacc4ad8479577ad754087"
+    },
+    {
+      "package": "crypto/internal/entropy/v1.0.0",
+      "native_package_index": 108,
+      "contract_id": "runtime-local-value-construction-replaced-dependency/v1:5eb7b0efe5d84a4a1c4923b9efca08c937993036c3445dced288a5d496e39f6b"
+    },
+    {
+      "package": "unicode/utf8",
+      "native_package_index": 49,
+      "contract_id": "runtime-local-value-construction-replaced-dependency/v1:83b3dfe981e96c64fececca3bda9a2bb6ed6419f58afcbc430206922ef7b41e1"
+    },
+    {
+      "package": "unicode",
+      "native_package_index": 47,
+      "contract_id": "runtime-local-value-construction-replaced-dependency/v1:9b2a58dbd20e1dae4c733d8a589f1706af504b257258f002f04e8575f55d2e34"
+    },
+    {
+      "package": "crypto",
+      "native_package_index": 82,
+      "contract_id": "runtime-local-value-construction-replaced-dependency/v1:b15d8975073d04dd38573bf60a8b3e11d94ff69034eaccc35a665255c908988d"
+    },
+    {
+      "package": "internal/trace/tracev2",
+      "native_package_index": 10,
+      "contract_id": "runtime-local-value-construction-replaced-dependency/v1:be1e02ff0366a1fa4a36f01bb52885940d2fdada4e0e9e64f6fa2177cd62965a"
+    },
+    {
+      "package": "strings",
+      "native_package_index": 92,
+      "contract_id": "runtime-local-value-construction-replaced-dependency/v1:d34b72bca2126ec5ac512dd6ba82cc6a0aaafdb4a04859badd538ee357b245c0"
+    },
+    {
+      "package": "internal/runtime/exithook",
+      "native_package_index": 21,
+      "contract_id": "runtime-zero-local-storage-replaced-dependency/v1:1c5d60c90206205d3a7e938cfdb230c287abc3dc9bc2807f1c4a799bf6511ffc"
+    },
+    {
+      "package": "log/internal",
+      "native_package_index": 43,
+      "contract_id": "runtime-zero-local-storage-replaced-dependency/v1:3c2aeafb778a337fc07a6aa1bcc065f518cb3bfa66e4c0ef358a9d88f971dbe9"
+    },
+    {
+      "package": "crypto/internal/impl",
+      "native_package_index": 95,
+      "contract_id": "runtime-zero-local-storage-replaced-dependency/v1:ac14cca8cad3930823e4df501e860bb44b098604666c547343bd569fda482e5c"
+    },
+    {
+      "package": "internal/coverage/rtcov",
+      "native_package_index": 14,
+      "contract_id": "runtime-zero-local-storage-replaced-dependency/v1:f9db88c258c333bbe10bc8644101411db56d8304f94f4d0ab508a5f4727dc53e"
+    }
+  ],
+  "builtin_pseudo_no_native_startup_owners": [
+    {
+      "package": "unsafe",
+      "native_package_index": 11
+    }
+  ],
+  "prepared_stock_actions": []
+}

@@ -254,11 +254,23 @@ func(q *typedIRArchiveDiagnosticOpaqueProof) verify(p *types.Package)error{
 
 func typedIRArchiveDiagnosticCheckSource(root string,profile typedIRGoEnvironment,rows map[string]typedIRSelectedListPackage,
     source map[string]bool,planned map[string]typedIRArchivedModulePin,direct map[string][]string,pin typedIRArchivedGraphPin,
-    modules map[string]*typedIRArchivedModuleSnapshot,failedModules map[string]error,main string)(result *typedIRArchiveDiagnosticCheckedSource){
+    modules map[string]*typedIRArchivedModuleSnapshot,failedModules map[string]error,main string)*typedIRArchiveDiagnosticCheckedSource{
+    report,_:=typedIRArchiveCheckedSourceRegistry(root,profile,rows,source,planned,direct,pin,modules,failedModules,main)
+    return report
+}
+
+// The ordinary diagnostic report remains source-only. The independent
+// explicit archive-owned acquisition can also consume this SAME exact
+// fresh checked registry only when every selected source owner, physical
+// declaration, direct import and complete source census was proved.
+// Source acquisition never grants lowering, foreign or provider authority.
+func typedIRArchiveCheckedSourceRegistry(root string,profile typedIRGoEnvironment,rows map[string]typedIRSelectedListPackage,
+    source map[string]bool,planned map[string]typedIRArchivedModulePin,direct map[string][]string,pin typedIRArchivedGraphPin,
+    modules map[string]*typedIRArchivedModuleSnapshot,failedModules map[string]error,main string)(result *typedIRArchiveDiagnosticCheckedSource,registry *typedIRLoader){
     result=&typedIRArchiveDiagnosticCheckedSource{Schema:"go2rust-archive-diagnostic-checked-source/v1",Packages:[]typedIRArchiveDiagnosticSourcePackage{}}
     // No incomplete scratch escapes if a source-only checker itself cannot
     // form the census. The ordinary first refusal is owned by the caller.
-    defer func(){if r:=recover();r!=nil{result=&typedIRArchiveDiagnosticCheckedSource{Schema:"go2rust-archive-diagnostic-checked-source/v1",Failure:"independent source checker interrupted",Packages:[]typedIRArchiveDiagnosticSourcePackage{}}}}()
+    defer func(){if r:=recover();r!=nil{registry=nil;result=&typedIRArchiveDiagnosticCheckedSource{Schema:"go2rust-archive-diagnostic-checked-source/v1",Failure:"independent source checker interrupted",Packages:[]typedIRArchiveDiagnosticSourcePackage{}}}}()
     c:=&Compiler{root:root,fs:token.NewFileSet(),pkgs:map[string]*Package{},files:map[string][]byte{},workspaceOff:true}
     l:=&typedIRLoader{c:c,sizes:types.SizesFor("gc","amd64"),captured:map[*ast.File][]byte{},archivedImplicitLanguage:map[*Package]string{}}
     l.external=importer.ForCompiler(c.fs,"gc",func(n string)(io.ReadCloser,error){
@@ -347,5 +359,13 @@ func typedIRArchiveDiagnosticCheckSource(root string,profile typedIRGoEnvironmen
     result.SourceCalls=typedIRArchiveDiagnosticCallSites(l,entries,physical,main)
     result.SourceReferences=typedIRArchiveDiagnosticReferenceCensus(l,entries,physical,main)
     result.StartupRoots=typedIRArchiveDiagnosticStartupRootCensus(l,profile,rows,direct,entries,physical,main)
-    return result
+    // A partial diagnostic census is never an emitting source registry.
+    if result.Complete&&result.TypecheckedPackages==len(source)&&len(result.Packages)==len(source)&&
+        result.SourceCalls!=nil&&result.SourceCalls.Complete&&result.SourceReferences!=nil&&result.SourceReferences.Complete&&
+        result.StartupRoots!=nil&&result.StartupRoots.Complete{
+        all:=true
+        for _,owner:=range result.Packages{if owner.Status!="source_typechecked"{all=false;break}}
+        if all{registry=l}
+    }
+    return result,registry
 }

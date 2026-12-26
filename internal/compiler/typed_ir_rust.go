@@ -27,6 +27,10 @@ type irRustEmitter struct {
 	complexScalars bool // checked ordinary scalar/finite complex profile
 	recursiveSlices *typedIRRecursiveSlicePlan // exact checked nominal recursive slice SCC
 	panicDeferContext *typedIRPanicDeferContextTransaction // immutable graph proof, one emission only
+ archiveLibrary *typedIROwnedArchiveLibraryBinding // explicit private compile-only per-function renderer only
+ archiveLibraryClasses []byte // exact stock default table, never global append profile
+ archiveRunnable *typedIROwnedArchivedRunnableBinding // distinct exact final bounded original runtime proof only
+ archiveRunnableClasses []byte // exact stock default nil-Copy classes for actual final selected sites
 	typePath map[IRTypeID]bool // active recursive type-rendering path
 	boundedAppendBlock IRBlockID // exact current ordinary instruction owner, never a supplied textual location
 	boundedAppendIndex int
@@ -71,6 +75,7 @@ func (e irRustEmitter) rustType(id IRTypeID)(string,error){
 	if code,handled,err:=e.manualResourceType(id);handled||err!=nil{return code,err}
 	if code,handled,err:=e.manualLocalResourceType(id);handled||err!=nil{return code,err}
 	if code,handled,err:=e.ownedV7Type(id);handled||err!=nil{return code,err}
+ if code,handled,err:=typedIROwnedArchiveLibraryNominalType(e.archivedOwnedCarrierBinding(),e.p,id);handled||err!=nil{return code,err}
 	if code,handled,err:=e.testingType(id);handled||err!=nil{return code,err}
 	if code,handled,err:=e.interfaceType(id);handled||err!=nil{return code,err}
 	if code,handled,err:=e.callableType(id);handled||err!=nil{return code,err}
@@ -392,6 +397,7 @@ func(e irRustEmitter) call(i IRInstr)(string,error){
 }
 
 func(e irRustEmitter) instruction(i IRInstr)(string,error){
+ if e.archiveRunnable!=nil{if code,handled,err:=e.renderArchivedRunnableStartupCall(i);handled||err!=nil{return code,err}}
 	if i.Op==IRManualLocalResourceInvoke{return renderTypedIRManualLocalResourceInvoke(e,i)}
 	if i.Op==IRManualInvoke{return renderTypedIRManualInvoke(e,i)}
 	if i.Op==IRManualInit{return renderTypedIRManualInit(e,i)}
@@ -585,7 +591,13 @@ func(e irRustEmitter) functionWithCapsuleEmissions(fn *IRFunction,capture *typed
 			e.block,e.instructionIndex=block.ID,index
 			local:=e
 			if e.p.boundedSpreadAppend!=nil{local.boundedAppendBlock,local.boundedAppendIndex,local.boundedAppendSite=block.ID,index,true}
-			x,err:=local.instruction(i);if err!=nil{return "",err};b.WriteString(x)
+			x,err:=local.instruction(i);if err!=nil{
+                if e.archiveLibrary!=nil{
+                    path:="";if i.Span.File!=0&&int(i.Span.File)<len(e.p.Files){path=e.p.Files[i.Span.File].Path}
+                    return "",fmt.Errorf("actual private library instruction %s:%d..%d instance %d block %d instruction %d op %d: %w",path,i.Span.Start,i.Span.End,fn.Instance,block.ID,index,i.Op,err)
+                }
+                return "",err
+            };b.WriteString(x)
 			if e.privateAppend!=nil{
 				if err:=e.privateAppend.record(e,block.ID,index,i,start,x);err!=nil{return "",err}
 			}
@@ -598,7 +610,13 @@ func(e irRustEmitter) functionWithCapsuleEmissions(fn *IRFunction,capture *typed
 			if capsule!=nil{if err:=capsule.record(e,block.ID,index,i,start,x);err!=nil{return "",err}}
 		}
 		termStart:=b.Len()
-		x,err:=e.terminator(block.Term);if err!=nil{return "",err};b.WriteString(x)
+		x,err:=e.terminator(block.Term);if err!=nil{
+            if e.archiveLibrary!=nil{
+                span:=block.Term.Span;path:="";if span.File!=0&&int(span.File)<len(e.p.Files){path=e.p.Files[span.File].Path}
+                return "",fmt.Errorf("actual private library terminator %s:%d..%d instance %d block %d: %w",path,span.Start,span.End,fn.Instance,block.ID,err)
+            }
+            return "",err
+        };b.WriteString(x)
 		if capsule!=nil&&capsule.program.carrierPhysical!=nil{
 			if err:=capsule.program.carrierPhysical.record(capsule,e,block.ID,len(block.Instrs),block.Term.Span,true,termStart,x);err!=nil{return "",err}
 		}
@@ -634,6 +652,7 @@ func emitTypedIR(p *IRProgram,interfaces *typedIRInterfacePlanner,maps ...*typed
 
 func emitTypedIRWithDiagnostics(p *IRProgram,interfaces *typedIRInterfacePlanner,diagnostics *typedIRDiagnosticTxn,maps ...*typedIRRustSourceMapCapture)error{
 	if p==nil||p.Compiler==nil{return fmt.Errorf("missing typed IR source")}
+ if p.archiveDisposableTerminal!=nil||p.archiveStartupPreview!=nil{return fmt.Errorf("disposable archived source/terminal/startup observation cannot emit ordinary Rust")}
 	if interfaces==nil{return fmt.Errorf("missing bound typed interface graph")}
 	var sourceMap *typedIRRustSourceMapCapture
 	if len(maps)>1{return fmt.Errorf("multiple Rust source-map captures")}

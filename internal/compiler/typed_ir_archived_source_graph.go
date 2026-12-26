@@ -45,6 +45,7 @@ type typedIRArchivedGraph struct {
 	defaultGODEBUG string
 	runtimeRoots *typedIRArchivedRuntimeRoots
 	resourceForeign *typedIRArchivedResourceForeign // explicit resource v2 only
+    ownedSource *typedIRArchivedOwnedSource // explicit owned archive source-only custody
 }
 
 func typedIRArchivedMembers(cache string, p typedIRArchivedModulePin, sum []byte, remainingRetained int64, parser *typedIRArchiveDonorManifestParser) (out *typedIRArchivedModuleSnapshot, err error) {
@@ -227,7 +228,16 @@ func checkTypedIRArchivedSourceGraph(root string, profile typedIRGoEnvironment, 
     return checkTypedIRArchivedSourceGraphWithResourceIntent(root,profile,input,pin,false,reports...)
 }
 func checkTypedIRArchivedSourceGraphWithResourceIntent(root string,profile typedIRGoEnvironment,input []typedIRSelectedListPackage,
-    pin typedIRArchivedGraphPin,resource bool,reports ...*typedIRArchiveAdmissionReport)(out *typedIRArchivedGraph,failure error){
+    pin typedIRArchivedGraphPin,resource bool,reports ...*typedIRArchiveAdmissionReport)(*typedIRArchivedGraph,error){
+    return checkTypedIRArchivedSourceGraphWithPolicies(root,profile,input,pin,resource,false,reports...)
+}
+func checkTypedIRArchivedSourceGraphWithOwnedIntent(root string,profile typedIRGoEnvironment,input []typedIRSelectedListPackage,
+    pin typedIRArchivedGraphPin,reports ...*typedIRArchiveAdmissionReport)(*typedIRArchivedGraph,error){
+    return checkTypedIRArchivedSourceGraphWithPolicies(root,profile,input,pin,false,true,reports...)
+}
+func checkTypedIRArchivedSourceGraphWithPolicies(root string,profile typedIRGoEnvironment,input []typedIRSelectedListPackage,
+    pin typedIRArchivedGraphPin,resource,owned bool,reports ...*typedIRArchiveAdmissionReport)(out *typedIRArchivedGraph,failure error){
+    if resource&&owned{return nil,fmt.Errorf("different explicit archive source policies")}
 	if len(reports)>1{return nil,fmt.Errorf("different archive source admission diagnostic transaction")}
 	var admission *typedIRArchiveAdmissionReport
 	if len(reports)==1{admission=reports[0]}
@@ -341,6 +351,44 @@ func checkTypedIRArchivedSourceGraphWithResourceIntent(root string,profile typed
 		retained+=data.retainedBytes
 		result.capturedModules[m.Path]=data
 	}
+    if owned{
+        // Actual checked-source acquisition can be broader than
+        // emitting body eligibility only in this distinct explicit
+        // profile. No diagnostic row is treated as source authority:
+        // the fresh, complete actual checker object registry itself
+        // and independently authenticated module/native custody are
+        // retained. Actual source effects remain unproved.
+        checked,registry:=typedIRArchiveCheckedSourceRegistry(root,profile,rows,source,planned,direct,pin,result.capturedModules,failedModules,main)
+        if admission!=nil{
+            admission.DiagnosticCheckedSource=checked
+            admission.OwnedSourcePolicy=typedIROwnedV11SourcePolicy
+            admission.Complete=true
+            if checked!=nil{for _,owner:=range checked.Packages{
+                status:="owned_archive_source_refused";var e error
+                if owner.Status=="source_typechecked"{status="owned_archive_source_only_checked"}else{e=fmt.Errorf("%s: %s",owner.Status,owner.Failure)}
+                admission.pkg(rows[owner.Package],status,e)
+            }}
+        }
+        if first!=nil{return nil,first}
+        if registry==nil||checked==nil{
+            if checked!=nil{
+                for _,owner:=range checked.Packages{if owner.Status!="source_typechecked"{return nil,fmt.Errorf("archived owned source registry refused %s: %s",owner.Package,owner.Failure)}}
+                if checked.Failure!=""{return nil,fmt.Errorf("archived owned source registry refused: %s",checked.Failure)}
+            }
+            return nil,fmt.Errorf("incomplete actual archived owned selected checked source registry")
+        }
+        evidence,e:=newTypedIRArchivedOwnedSource(root,profile,registry,checked,rows,source,planned,result.capturedModules,pin,main)
+        if e!=nil{return nil,e}
+        result.checker=registry;result.ownedSource=evidence
+        for _,name:=range names{if !source[name]{result.opaque=append(result.opaque,name)}}
+        if admission!=nil{
+            admission.TypecheckStarted=true
+            // Actual source-only custody of selected native inputs and
+            // export archive bytes. No object is executed or linked.
+            admission.OwnedSourceNativeInputs=evidence.native
+        }
+        return result,nil
+    }
 	localFiles := map[string]bool{}
 	for _, name := range names {
 		row := rows[name]

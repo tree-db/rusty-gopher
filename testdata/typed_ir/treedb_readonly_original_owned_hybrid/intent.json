@@ -1,0 +1,344 @@
+{
+  "schema": "go2rust-manual-adapters/v11",
+  "source_policy": "ordinary-archived-owned-cut-v1",
+  "resource": {
+    "package": "treedb.dev/readonly",
+    "type": "DB",
+    "go_file": "readonly/readonly.go",
+    "go_sha256": "3f07c20009144a8a7d7e374b6f2476afefa46247f0db5d0f75b7502cda505761",
+    "rust_file": "hand_operations.rs",
+    "rust_sha256": "729bd6142e1ecec4cc9585ea4e91781746cb0507735678facc14bed060e7e7ac",
+    "state": "Database"
+  },
+  "child": {
+    "package": "treedb.dev/internal/tree",
+    "type": "Iterator",
+    "go_file": "internal/tree/iterator.go",
+    "go_sha256": "39b864102630b7156cc07590a100b818d6b730c4e3743b057816559d52f20e6c",
+    "state": "Cursor"
+  },
+  "hand_assets": [
+    {
+      "rust_file": "hand_operations.rs",
+      "rust_sha256": "729bd6142e1ecec4cc9585ea4e91781746cb0507735678facc14bed060e7e7ac",
+      "module": "hand_operations"
+    },
+    {
+      "rust_file": "reader.rs",
+      "rust_sha256": "34927b9670b71e191c08cae96063860dba4e9d13ce9b55dc7dc7f73bb488b8a9",
+      "module": "reader"
+    },
+    {
+      "rust_file": "codec.rs",
+      "rust_sha256": "15a2277e8537a34915a109bec97e27c6ab3991b9bd92aa014e2f771cf1c1c527",
+      "module": "codec"
+    },
+    {
+      "rust_file": "vlog_read.rs",
+      "rust_sha256": "56b27e3092dc5bfd0d8f06824c185c1db39de71c1ba2ffea1f564368f2af3f71",
+      "module": "vlog_read"
+    },
+    {
+      "rust_file": "leaf_read.rs",
+      "rust_sha256": "9f8456d00e5cf54c23610f31387c527fe74d52ca78f79136b71cb53c50271120",
+      "module": "leaf_read"
+    },
+    {
+      "rust_file": "root_read.rs",
+      "rust_sha256": "4c0e22db5c70b71a33d25033cf083a1cf36ae6091ca14d84382f440f4ef3fc9e",
+      "module": "root_read"
+    },
+    {
+      "rust_file": "root_v1.rs",
+      "rust_sha256": "874f0d340a9a60aa23e560934755a3cdd720866f644f0cf8fbb864e3184633c1",
+      "module": "root_v1"
+    },
+    {
+      "rust_file": "go_native_local_inventory.rs",
+      "rust_sha256": "ddce459b8edfb6ee41828bed2c9c48b370a6cc86524d46bb90f6891d4156c40f",
+      "module": "go_native_local_inventory"
+    }
+  ],
+  "cargo": {
+    "manifest_file": "Cargo.toml",
+    "manifest_sha256": "81c3c5e5d481fbf3224528618001ea7d66e1bb8980b278ea5ea237c8e93cccd6",
+    "lock_file": "Cargo.lock",
+    "lock_sha256": "c157be8a712c1d6a6639b0fec225bd488c613110e2271c8cb2ddab4639dccbec"
+  },
+  "error_roots": [
+    {
+      "variable": "ErrClosed",
+      "go_file": "readonly/readonly.go",
+      "go_sha256": "3f07c20009144a8a7d7e374b6f2476afefa46247f0db5d0f75b7502cda505761"
+    }
+  ],
+  "adapters": [
+    {
+      "owner": "parent",
+      "id": "go.func/v1:treedb.dev/readonly#Open",
+      "function": "Open",
+      "mode": "construct_owned_projected",
+      "hand": "open_fields",
+      "go_file": "readonly/readonly.go",
+      "go_sha256": "3f07c20009144a8a7d7e374b6f2476afefa46247f0db5d0f75b7502cda505761",
+      "declaration_sha256": "13c2bcc9ea9255c6d547445661eef7c56cf57f61ac1f1888f5c33ae8b343319a",
+      "body_sha256": "07994fac2efb575fa0d0fe113cc2b3a2b4b0181c15e60e74ea980133a5a610ca",
+      "projected_fields": [
+        {
+          "name": "Dir",
+          "mode": "raw_string_bytes"
+        },
+        {
+          "name": "RemoteSegments",
+          "mode": "zero_nil_slice"
+        },
+        {
+          "name": "VerifyChecksums",
+          "mode": "value_scalar"
+        },
+        {
+          "name": "RequireLatestRoot",
+          "mode": "zero_false"
+        }
+      ],
+      "result_policy": "owned_pointer"
+    },
+    {
+      "owner": "parent",
+      "id": "go.method/v1:treedb.dev/readonly#DB.Get",
+      "function": "Get",
+      "mode": "read_owned_observed",
+      "hand": "get",
+      "go_file": "readonly/readonly.go",
+      "go_sha256": "3f07c20009144a8a7d7e374b6f2476afefa46247f0db5d0f75b7502cda505761",
+      "declaration_sha256": "72af37dbe579b836febf229e42e4d23b17619a162c8cf1bebb813cf2af07b606",
+      "body_sha256": "fb0b38dd95464f4ead567dba98dc8433b47609ae82aa195b933d9a175411fb84",
+      "byte_inputs": [
+        {
+          "parameter": 0,
+          "mode": "synchronous_readonly",
+          "maximum": 65536
+        }
+      ],
+      "result_policy": "observer_owned_bytes"
+    },
+    {
+      "owner": "parent",
+      "id": "go.method/v1:treedb.dev/readonly#DB.Has",
+      "function": "Has",
+      "mode": "read_scalar_error",
+      "hand": "has",
+      "go_file": "readonly/readonly.go",
+      "go_sha256": "3f07c20009144a8a7d7e374b6f2476afefa46247f0db5d0f75b7502cda505761",
+      "declaration_sha256": "70e9cd5df8a179b88a77da5503bea83106c942baa15b7396ff63c24c33142688",
+      "body_sha256": "c115641a1df929a20f6c9db60abbd26ebe0c28c17fc728db027b5811e370b237",
+      "byte_inputs": [
+        {
+          "parameter": 0,
+          "mode": "synchronous_readonly",
+          "maximum": 65536
+        }
+      ],
+      "result_policy": "scalar_error"
+    },
+    {
+      "owner": "parent",
+      "id": "go.method/v1:treedb.dev/readonly#DB.Iterator",
+      "function": "Iterator",
+      "mode": "derive_interface",
+      "hand": "iterator",
+      "go_file": "readonly/readonly.go",
+      "go_sha256": "3f07c20009144a8a7d7e374b6f2476afefa46247f0db5d0f75b7502cda505761",
+      "declaration_sha256": "0ab673ece9a7c081cae46537c7b23d9e85617711420c2f6e5b66e2673daec7a1",
+      "body_sha256": "83767c560fdc6539f360ce17ce0ae74b0c3dcf19be520e9440515a61cf42e5e5",
+      "byte_inputs": [
+        {
+          "parameter": 0,
+          "mode": "retained_fresh_bound",
+          "maximum": 65536
+        },
+        {
+          "parameter": 1,
+          "mode": "retained_fresh_bound",
+          "maximum": 65536
+        }
+      ],
+      "result_policy": "selected_concrete_with_runtime_guard"
+    },
+    {
+      "owner": "parent",
+      "id": "go.method/v1:treedb.dev/readonly#DB.ReverseIterator",
+      "function": "ReverseIterator",
+      "mode": "derive_interface",
+      "hand": "reverse_iterator",
+      "go_file": "readonly/readonly.go",
+      "go_sha256": "3f07c20009144a8a7d7e374b6f2476afefa46247f0db5d0f75b7502cda505761",
+      "declaration_sha256": "c443b9cf6afaccfffc8e13b56140ad91cddb0ff38e7b05c5e8b9ef74754c8c0f",
+      "body_sha256": "53565fc9ed5d176734dace349f79f2bcea28d8f2b0a62ff32c5b2248918c1c64",
+      "byte_inputs": [
+        {
+          "parameter": 0,
+          "mode": "retained_fresh_bound",
+          "maximum": 65536
+        },
+        {
+          "parameter": 1,
+          "mode": "retained_fresh_bound",
+          "maximum": 65536
+        }
+      ],
+      "result_policy": "selected_concrete_with_runtime_guard"
+    },
+    {
+      "owner": "parent",
+      "id": "go.method/v1:treedb.dev/readonly#DB.Close",
+      "function": "Close",
+      "mode": "retire_idempotent_checked",
+      "hand": "close",
+      "go_file": "readonly/readonly.go",
+      "go_sha256": "3f07c20009144a8a7d7e374b6f2476afefa46247f0db5d0f75b7502cda505761",
+      "declaration_sha256": "b8b37d43fbae9ed778a68737f3f62a1479ff90e9dcf30e82fb4372f7074c486c",
+      "body_sha256": "e6e9477d6f8075601645c03c25ea6a7c18d57a98782151de884d42646d929748",
+      "result_policy": "source_error_roots"
+    },
+    {
+      "owner": "child",
+      "id": "go.method/v1:treedb.dev/internal/tree#Iterator.Valid",
+      "function": "Valid",
+      "mode": "observe_scalar",
+      "hand": "valid",
+      "go_file": "internal/tree/iterator.go",
+      "go_sha256": "39b864102630b7156cc07590a100b818d6b730c4e3743b057816559d52f20e6c",
+      "declaration_sha256": "4678c6084c4c626eae6d58f5e57a3e57265cfa049d5c2db7ac67d8fe5579b212",
+      "body_sha256": "7945b6561e3a4aff4478419ca273e86a6f39ed8b8c1575912e304873fb30974b",
+      "result_policy": "scalar"
+    },
+    {
+      "owner": "child",
+      "id": "go.method/v1:treedb.dev/internal/tree#Iterator.Next",
+      "function": "Next",
+      "mode": "operate_void",
+      "hand": "next",
+      "go_file": "internal/tree/iterator.go",
+      "go_sha256": "39b864102630b7156cc07590a100b818d6b730c4e3743b057816559d52f20e6c",
+      "declaration_sha256": "2073fef1c883589db16c09da903ceab45d3d07162f592865abd3365a614a04e7",
+      "body_sha256": "58a987c6036d188a23db23a6de149990c247aeab1328040a3de4eb122ca6d587",
+      "result_policy": "void"
+    },
+    {
+      "owner": "child",
+      "id": "go.method/v1:treedb.dev/internal/tree#Iterator.Seek",
+      "function": "Seek",
+      "mode": "operate_void",
+      "hand": "seek",
+      "go_file": "internal/tree/iterator.go",
+      "go_sha256": "39b864102630b7156cc07590a100b818d6b730c4e3743b057816559d52f20e6c",
+      "declaration_sha256": "6c12315947b444953ef66542d782dfa70e14feed91e4cade9c796aaec4ac936f",
+      "body_sha256": "d7a648b335f724c9e31f560919d586c65995451b7342b7e3f559a001cd6c258a",
+      "byte_inputs": [
+        {
+          "parameter": 0,
+          "mode": "synchronous_readonly",
+          "maximum": 65536
+        }
+      ],
+      "result_policy": "void"
+    },
+    {
+      "owner": "child",
+      "id": "go.method/v1:treedb.dev/internal/tree#Iterator.Key",
+      "function": "Key",
+      "mode": "generated_method",
+      "hand": "",
+      "go_file": "internal/tree/iterator.go",
+      "go_sha256": "39b864102630b7156cc07590a100b818d6b730c4e3743b057816559d52f20e6c",
+      "declaration_sha256": "c7fb9cdb74db21b45b8a5ca2bd5aa8e62f2812358a4117fec6e2e3f2709f8b9a",
+      "body_sha256": "65b8ad64b3cc44adc14dbd9344a5289ec13cabfa643fbe413c52d9dbc786a687",
+      "result_policy": "original_generated_delegate"
+    },
+    {
+      "owner": "child",
+      "id": "go.method/v1:treedb.dev/internal/tree#Iterator.Value",
+      "function": "Value",
+      "mode": "generated_method",
+      "hand": "",
+      "go_file": "internal/tree/iterator.go",
+      "go_sha256": "39b864102630b7156cc07590a100b818d6b730c4e3743b057816559d52f20e6c",
+      "declaration_sha256": "1f4b92ceb5e099e724dd5044901320f3b036f200e7c721ed400521fc2d310013",
+      "body_sha256": "03522ecf65fc0170b758aa5e82e062c6dde5ad843a1bab14ef27393fa36a2ccf",
+      "result_policy": "original_generated_delegate"
+    },
+    {
+      "owner": "child",
+      "id": "go.method/v1:treedb.dev/internal/tree#Iterator.KeyCopy",
+      "function": "KeyCopy",
+      "mode": "generated_method",
+      "hand": "",
+      "go_file": "internal/tree/iterator.go",
+      "go_sha256": "39b864102630b7156cc07590a100b818d6b730c4e3743b057816559d52f20e6c",
+      "declaration_sha256": "384c4a585b8480f92a58601c4c52593d8a22821c9d4308d3983badfecdbd03cd",
+      "body_sha256": "405a6118a9caeeb055090e6e42950d1090ad8a1c3bfab6a3e9acf21919be0ac4",
+      "result_policy": "original_generated_owned_copy"
+    },
+    {
+      "owner": "child",
+      "id": "go.method/v1:treedb.dev/internal/tree#Iterator.ValueCopy",
+      "function": "ValueCopy",
+      "mode": "generated_method",
+      "hand": "",
+      "go_file": "internal/tree/iterator.go",
+      "go_sha256": "39b864102630b7156cc07590a100b818d6b730c4e3743b057816559d52f20e6c",
+      "declaration_sha256": "80a727b148959182e76ec46b82e52e99ad920c07c3c9f47e37bebe7d471e5f9a",
+      "body_sha256": "d56f0c38f6f5f95a43d4afa8ce8b8340b29e4a1c58765839c38a3f7f8c60cb77",
+      "result_policy": "original_generated_owned_copy"
+    },
+    {
+      "owner": "child",
+      "id": "go.method/v1:treedb.dev/internal/tree#Iterator.Close",
+      "function": "Close",
+      "mode": "retire_checked",
+      "hand": "close_cursor",
+      "go_file": "internal/tree/iterator.go",
+      "go_sha256": "39b864102630b7156cc07590a100b818d6b730c4e3743b057816559d52f20e6c",
+      "declaration_sha256": "31e77179c4933b046974ed63e9a771edec113ea6471544be0476bf75762ef91f",
+      "body_sha256": "f3489976aeda786c6f4783a18d219691ad5538c97b0f3481f237bc784014a482",
+      "result_policy": "source_error_roots"
+    },
+    {
+      "owner": "child",
+      "id": "go.method/v1:treedb.dev/internal/tree#Iterator.Error",
+      "function": "Error",
+      "mode": "observe_error",
+      "hand": "error",
+      "go_file": "internal/tree/iterator.go",
+      "go_sha256": "39b864102630b7156cc07590a100b818d6b730c4e3743b057816559d52f20e6c",
+      "declaration_sha256": "b3f5ce7644228767f2df29c06fd891c4c920449c1af4fcedd82f649889fcf9e6",
+      "body_sha256": "4ee508e8c424b4466e39e70f2b490e996efe76d07db0c8c0c8c5a407d5c7f435",
+      "result_policy": "source_error_roots"
+    },
+    {
+      "owner": "child",
+      "id": "go.method/v1:treedb.dev/internal/tree#Iterator.UnsafeKey",
+      "function": "UnsafeKey",
+      "mode": "read_view_single",
+      "hand": "unsafe_key",
+      "go_file": "internal/tree/iterator.go",
+      "go_sha256": "39b864102630b7156cc07590a100b818d6b730c4e3743b057816559d52f20e6c",
+      "declaration_sha256": "e8d68c619c1755de4ebb55dc2c8b36789a67072c7449cb0129db58fb678e8b71",
+      "body_sha256": "65660e2a5c6ba70c2d6197c4e552e27826f78941b4aba3f73c297445a4ce43fa",
+      "result_policy": "transient_readonly_observer"
+    },
+    {
+      "owner": "child",
+      "id": "go.method/v1:treedb.dev/internal/tree#Iterator.UnsafeValue",
+      "function": "UnsafeValue",
+      "mode": "read_view_single",
+      "hand": "unsafe_value",
+      "go_file": "internal/tree/iterator.go",
+      "go_sha256": "39b864102630b7156cc07590a100b818d6b730c4e3743b057816559d52f20e6c",
+      "declaration_sha256": "fac6e3579023d87c3065b4e16d7a48bc8346fdc17389edb5b9777a03164ed9df",
+      "body_sha256": "b2df003abb43b81e78e177f07032a35f7d00b1522b23142c7a923955eb399e2d",
+      "result_policy": "transient_readonly_observer"
+    }
+  ]
+}

@@ -500,6 +500,9 @@ func(q *typedIRInstanceGraph) scan(inst *typedIRInstance,root ast.Node,parent IR
 		// method selection, function literal or captured cell.
 		if call,ok:=n.(*ast.CallExpr);ok{
 			if _,layout:=typedIRGoLayoutCall(inst.Package,call);layout{return false}
+            if cut:=q.archiveCutObservation;cut!=nil&&cut.deferredStartup!=nil{
+                if err:=cut.deferredStartup.observeCall(q,inst,parent,call);err!=nil{failure=err;return false}
+            }
 		}
 		switch x:=n.(type) {
 		case *ast.RangeStmt:
@@ -516,6 +519,11 @@ func(q *typedIRInstanceGraph) scan(inst *typedIRInstance,root ast.Node,parent IR
 			}
 			return false
 		case *ast.FuncLit:
+            if cut:=q.archiveCutObservation;cut!=nil&&cut.deferredStartup!=nil{
+                selected,err:=cut.deferredStartup.observeRegistration(q,inst,root,parent,x)
+                if err!=nil{failure=err;return false}
+                if selected{return false} // only this nonemitting stored-value body projection
+            }
 			ref,err:=q.addClosure(inst,x,parent)
 			if err!=nil {failure=err;return false}
 			q.refs[inst.ID][x]=ref
@@ -557,6 +565,12 @@ func(q *typedIRInstanceGraph) scan(inst *typedIRInstance,root ast.Node,parent IR
 		case *ast.Ident:
 			if err:=q.privateInitializerUseFailure(inst,x);err!=nil{failure=err;return false}
 			if skips[x] {return true}
+            if cut:=q.archiveCutObservation;cut!=nil&&cut.deferredStartup!=nil{
+                if err:=cut.deferredStartup.observeGlobalReference(q,inst,parent,x);err!=nil{failure=err;return false}
+                selected,err:=cut.deferredStartup.observeRegistration(q,inst,root,parent,x)
+                if err!=nil{failure=err;return false}
+                if selected{return false} // exact source value operand, never a callable target grant
+            }
 			ref,yes,err:=q.functionRef(inst,x)
 			if err!=nil {failure=err;return false}
 			if yes {q.refs[inst.ID][x]=ref}
