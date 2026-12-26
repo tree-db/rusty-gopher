@@ -8,10 +8,11 @@ import (
 
 // An ordinary representation region is a property of actual checked
 // storage/SSA lifetime and effects, not the spelling of a Go type. Keep
-// instructions in their existing CFG order; only select a renderer. In
-// this first scope entry locals and wholly pre-launch direct helpers may
-// be ordinary, while every shared/worker transport and any representation-
-// bearing alias live across the launch retains the existing shared proof.
+// instructions in their existing CFG order; only select a renderer. Actual
+// worker reachability and transport/opaque effects, not an instruction's
+// time before or after a launch, determine which reference components need
+// the shared representation. Entry-local components may remain ordinary
+// throughout the actual command.
 type typedIRParentRegion struct{
  p *IRProgram
  entry *IRFunction
@@ -140,6 +141,24 @@ func typedIRRegionBeforeLaunch(f *IRFunction)(map[typedIRParentRegionSite]bool,b
  return before,true
 }
 
+// Reach only actual entry control-flow. Revisit of a loop after a launch
+// does not itself create a transport edge; reference components below are
+// conservatively joined across all reachable and unreachable physical uses.
+func typedIRRegionReachable(f *IRFunction)(map[typedIRParentRegionSite]bool,bool){
+ if f==nil||f.Entry==0||int(f.Entry)>=len(f.Blocks){return nil,false}
+ todo:=[]IRBlockID{f.Entry};seen:=map[IRBlockID]bool{};sites:=map[typedIRParentRegionSite]bool{}
+ for len(todo)>0{
+  id:=todo[len(todo)-1];todo=todo[:len(todo)-1]
+  if seen[id]{continue};seen[id]=true
+  if id==0||int(id)>=len(f.Blocks)||f.Blocks[id].ID!=id{return nil,false}
+  b:=f.Blocks[id]
+  for j:=range b.Instrs{sites[typedIRParentRegionSite{f,id,j}]=true}
+  switch b.Term.Kind{case IRJump,IRBranch,IRReturn,IRUnreachable:default:return nil,false}
+  todo=append(todo,b.Term.Targets...)
+ }
+ return sites,true
+}
+
 func prepareTypedIRParentRegion(p *IRProgram,q *typedIRInterfacePlanner,empty bool)*typedIRParentRegion{
  if p==nil||q==nil||q.program!=p||q.inventoryPending||q.familyBindings==nil||q.familyBindings.Program!=p||
  p.Entry==0||len(p.Packages)!=2||p.checkSourceSnapshot()!=nil{return nil}
@@ -152,9 +171,9 @@ func prepareTypedIRParentRegion(p *IRProgram,q *typedIRInterfacePlanner,empty bo
  b:=q.familyBindings;entry:=p.Function(p.Entry)
  if entry==nil||entry.Package!=1||entry.InitOwner||entry.Receiver!=0||entry.Body==nil||!typedIRParentEqualityProof(p,q,entry){return nil}
  src:=p.SourcePackage(1);if src==nil||src.Type==nil||src.Info==nil||!src.Type.Complete()||len(src.Type.Imports())!=0{return nil}
- before,ok:=typedIRRegionBeforeLaunch(entry);if !ok{return nil}
+ reachable,ok:=typedIRRegionReachable(entry);if !ok{return nil}
  calls:=map[typedIRParentRegionSite]*IRFunction{};out:=map[*IRFunction][]*IRFunction{}
- var preRoots,postRoots []*IRFunction
+ var parentRoots,workerRoots []*IRFunction
  for _,f:=range p.Functions{
   if f==nil||p.Function(f.Symbol)!=f||f.Package!=1||f.InitOwner||f.Decl==nil&&f.Closure==0||f.Body==nil||f.ManualAdapter!=0||f.localResource!=nil||f.RangeDeferOwner!=0{return nil}
   for _,block:=range f.Blocks[1:]{for j,i:=range block.Instrs{
@@ -163,15 +182,13 @@ func prepareTypedIRParentRegion(p *IRProgram,q *typedIRInterfacePlanner,empty bo
    case IRGo,IRGoClosure:
     if f!=entry{return nil}
     if i.Op==IRGo&&verifyTypedIRGoInstruction(p,f,i)!=nil||i.Op==IRGoClosure&&verifyTypedIRGoClosureBinding(b,f,i,true)!=nil{return nil}
-    target:=p.Function(i.Symbol);if target==nil||target==entry{return nil};postRoots=append(postRoots,target)
+    target:=p.Function(i.Symbol);if target==nil||target==entry{return nil};workerRoots=append(workerRoots,target)
    case IRCall:
     if i.Callee!=0||i.Symbol==0||int(i.Symbol)>=len(p.Symbols){return nil}
     if p.Symbols[i.Symbol].Kind==IRSymbolBuiltin{continue}
     target,ok:=typedIRRegionDirectTarget(b,f,i);if !ok{return nil}
     calls[site]=target;out[f]=append(out[f],target)
-    if f==entry{
-     if before[site]{preRoots=append(preRoots,target)}else{postRoots=append(postRoots,target)}
-    }
+    if f==entry{parentRoots=append(parentRoots,target)}
    // Unknown, methodful, indirect or deferred callable effects cannot
    // hide an alias to pre-launch state in this first region proof.
    case IRGoIndirect,IRGoMethod,IRCallInterface,IRFuncRef,IRMethodRef,IRMakeClosure,IRRangeFuncCall,IRDefer,IRManualInvoke,IRManualInit,IRManualLocalResourceInvoke,IRNativeReceiverGuard:return nil
@@ -183,10 +200,11 @@ func prepareTypedIRParentRegion(p *IRProgram,q *typedIRInterfacePlanner,empty bo
   for len(todo)>0{f:=todo[len(todo)-1];todo=todo[:len(todo)-1];if !seen[f]{seen[f]=true;todo=append(todo,out[f]...)}}
   return seen
  }
- pre,post:=reach(preRoots),reach(postRoots)
+ if len(workerRoots)==0{return nil}
+ parent,worker:=reach(parentRoots),reach(workerRoots)
  ordinary:=map[*IRFunction]bool{}
- for f:=range pre{
-  if f==entry||post[f]||f.Receiver!=0||f.Closure!=0||!typedIRStaticCallableFamilyBody(b,f)||len(f.Captures)+len(f.CapturedCells)!=0||!typedIRParentEqualityProof(p,q,f){continue}
+ for f:=range parent{
+  if f==entry||worker[f]||f.Receiver!=0||f.Closure!=0||!typedIRStaticCallableFamilyBody(b,f)||len(f.Captures)+len(f.CapturedCells)!=0||!typedIRParentEqualityProof(p,q,f){continue}
   good:=true;for _,block:=range f.Blocks[1:]{for _,i:=range block.Instrs{if !typedIRRegionOrdinaryEffect(p,f,i){good=false}}}
   if good{ordinary[f]=true}
  }
@@ -233,9 +251,10 @@ func prepareTypedIRParentRegion(p *IRProgram,q *typedIRInterfacePlanner,empty bo
   bySite[site]=ids
  }}
  for _,v:=range entry.Values[1:]{if produced[v.ID]!=1{return nil}}
- // Pre-only ordinary calls and region sites must agree on both sides of a
- // reference ABI. Recompute the shared component seeds when a target has
- // any shared callsite or reaches an excluded target; finite monotone cut.
+ // Each ordinary parent-only direct helper call and its physical site must
+ // agree on both sides of a reference ABI. Recompute shared component seeds
+ // for actual transport/opaque effects and any target with a mixed callsite
+ // or an excluded target; finite monotone cut, independent of launch time.
  var shared map[int]bool
  var ordinarySites map[typedIRParentRegionSite]bool
  for {
@@ -248,7 +267,7 @@ func prepareTypedIRParentRegion(p *IRProgram,q *typedIRInterfacePlanner,empty bo
   for _,ids:=range [][]IRSymbolID{entry.Params,entry.Results}{for _,id:=range ids{mark(slotNode[id])}}
   for _,block:=range entry.Blocks[1:]{for _,id:=range block.Term.Inputs{if !validValue(id){return nil};mark(valueNode[id])}}
   eligible:=func(site typedIRParentRegionSite,i IRInstr)bool{
-   if !before[site]||!typedIRRegionOrdinaryEffect(p,entry,i){return false}
+   if !reachable[site]||!typedIRRegionOrdinaryEffect(p,entry,i){return false}
    if target:=calls[site];target!=nil{return ordinary[target]}
    return true
   }
