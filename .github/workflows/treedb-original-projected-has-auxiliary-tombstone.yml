@@ -51,7 +51,7 @@ jobs:
           printf '%s  %s\n' \
             '43650dd111674b0be7f2a7e78c58ead4956df01d1249c775e11aa5f0205d5b5b' docs/typed-ir-original-observer-reader.md \
             '0b01bdcaa1723ae1e2e861559b93137b9ad39c2a038078b04dd9de8cbeb02f82' scripts/verify/qualify-treedb-original-observer-maintained.py \
-            '45238a1e4fb23808dc749e36df552931ea87277dd0bd65a850deed047747e035' scripts/verify/qualify-treedb-original-projected-has-auxiliary-tombstone.py \
+            '978a264831a50213ad101122aa5c5e5d1a12670c522276ec09a80a6142bc27fb' scripts/verify/qualify-treedb-original-projected-has-auxiliary-tombstone.py \
             'c1a0a9bd6d8248a3d4db1342448e1d71a22e933974b620d2adbd891909cc0b50' testdata/typed_ir/treedb_readonly_original_projected_methods/auxiliary_component/native_fixture_test.go.txt \
             '09bf2eb865fb7fe0e2d2e343bdcc4ac7f172b996d4bdf367790ed107958accd9' testdata/typed_ir/treedb_readonly_original_projected_methods/auxiliary_component/root_scope.rs \
             'bdec8cf0c10343bed4e6f8aef1c626b84a019056ef5df25ad8432ddc02612485' testdata/typed_ir/treedb_readonly_original_projected_methods/auxiliary_component/reader_scope.rs \
@@ -192,10 +192,11 @@ jobs:
           fetch_exact 17852943000 1487847 '3e9731bae0fa9198a678926a211fb06f22dc2640e602aba150f5bde379ad961c' "$tmp/retained-treedb-bounded-reader.zip"
           fetch_exact 17848944184 4943159 '13c847bc110695d607cfe4bc1006b31f8faa4e1093cdf78375ca7d650e1a86c4' "$tmp/retained-original597-dict0-codec.zip"
           fetch_exact 17792242242 2258282 '51a58da132c4f72c5c4a4e7357c91aab2e9b5bb4086ceb718aad4855abe94918' "$tmp/retained-original597-sha2-custody.zip"
+          fetch_exact 17887766256 20832385 'aba4999a3a9df7b0fdd5745d29980f1736559e05284777eb95ecc0f913e43aa5' "$tmp/retained-first-auxiliary-compile-stop.zip"
       - name: Install pinned Rust for two new test-only component harness builds
         shell: bash
         run: rustup toolchain install 1.93.1 --profile minimal --no-self-update
-      - name: Actual fresh authenticated native auxiliary root and generated Has component
+      - name: Actual authored-only native fixture scope and generated Has component
         shell: bash
         run: |
           set -euo pipefail
@@ -212,7 +213,8 @@ jobs:
             --projected-source-artifact "$tmp/retained-actual-projected-has-source.zip" \
             --codec-artifact "$tmp/retained-original597-dict0-codec.zip" \
             --sha-artifact "$tmp/retained-original597-sha2-custody.zip" \
-            --reader-artifact "$tmp/retained-treedb-bounded-reader.zip"
+            --reader-artifact "$tmp/retained-treedb-bounded-reader.zip" \
+            --prior-aux-compile-stop "$tmp/retained-first-auxiliary-compile-stop.zip"
           test -f "$proof/RESULT.json"
           test ! -e "$proof/STOP.json"
           test -z "$(git status --porcelain=v1 --untracked-files=all)"

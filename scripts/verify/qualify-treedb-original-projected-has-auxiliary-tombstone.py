@@ -137,6 +137,59 @@ def stage_component(shared,ctx,prior,census,assets):
     nd.readonly(crate);ctx.immutable_prior()
     return crate,physical
 
+FIRST_AUX_COMPILE_STOP=(20832385,"aba4999a3a9df7b0fdd5745d29980f1736559e05284777eb95ecc0f913e43aa5",848,
+    "2d3763af8786ba54ba067ec60389eecf991f2ce70bdd6f3c4fc4c891420f6930",113448935)
+
+def retain_first_aux_compile_stop(shared,ctx,work,crate,census,archive):
+    nd=ctx.nd;proof=ctx.proof;retained=proof/"RETAINED-FIRST-ACTUAL-AUXILIARY-COMPILE-STOP";retained.mkdir()
+    with shared.exact_known_archive(archive,FIRST_AUX_COMPILE_STOP) as z:
+        index,rows=shared.archive_index(z,FIRST_AUX_COMPILE_STOP)
+        req("RESULT.json" not in index and not any(n.startswith(("actual-native-auxiliary-database/","debug-actual-auxiliary-test",
+            "release-actual-auxiliary-test","actual-native-auxiliary-fixture-test-elf")) for n in index),
+            "different prior compile-only scope; actual native or Rust must not have run")
+        def keep(name,digest=None):
+            data=shared.member(z,index,rows,name,digest);nd.emit(retained/name,data);return data
+        stop=nd.object_json(keep("STOP.json","ce796d8c040fffd325497f6c69dcef7d1d9d3c8d2628fbd2484a68c3b11bca7c"))
+        req(stop=={"phase":"compile_one_fresh_original_auxiliary_fixture_test_only",
+            "reason":"failed actual native stage: actual-native-auxiliary-fixture-compile",
+            "actual_new_native_fixture_launched":False,"old_native_or_application_reexecution":False},
+            "different exact prior actual compile-only refusal")
+        before=nd.object_json(keep("actual-native-auxiliary-fixture-compile.request.json","0cd252233e7b850851143fdc396fcd3fdab61570a2a6fe6e25100da7108d924e"))
+        status=nd.object_json(keep("actual-native-auxiliary-fixture-compile.status.json","47bda28ea1e99d12494927d2fa70afb46363b8bcc0493080d1d3d7b4667bc509"))
+        stdout=keep("actual-native-auxiliary-fixture-compile.stdout","a7ff7d2b4c77829ece0812d41d4dbb2039ae4bbda360565ff67dfa6a89f6c104")
+        stderr=keep("actual-native-auxiliary-fixture-compile.stderr","fee3825bbd791ef0e1317155647dcf8d775cfeb55e4d85846849e4ce38df1af2")
+        req(before=={"argv":[str(x) for x in (ctx.go,"test","-c","-p=2","-trimpath","-buildvcs=false","-mod=readonly",
+            "-overlay",work/"native-test-overlay.json","-o",work/"actual-native-auxiliary-fixture.test","./engine/db")],
+            "cwd":str(ctx.root),"environment":ctx.env}
+            and status=={"exit":1,"stdout_sha256":sha(stdout),"stderr_sha256":sha(stderr)}
+            and b"engine/db/leak_test.go:6:2:" in stderr and b"go.uber.org/goleak" in stderr
+            and b"permission denied" in stderr and ctx.env["GOPROXY"]=="off" and ctx.env["GOVCS"]=="*:off",
+            "different actual prior unrelated original test dependency compile-only stop")
+        prior_overlay=nd.object_json(keep("ACTUAL-NATIVE-FIXTURE-OVERLAY.json"))
+        req(prior_overlay=={"Replace":{str(ctx.root/"engine/db/projected_has_auxiliary_fixture_test.go"):str(work/"native-fixture_test.go")}},
+            "different exact prior authored fixture-only overlay")
+        prior_fixture=keep("ACTUAL-NATIVE-FIXTURE-SOURCE.go")
+        req(shared.pin(prior_fixture)=={"bytes":11284,"sha256":FIXTURE_PINS["native_fixture_test.go.txt"][1]},
+            "different exact prior authored native fixture")
+        comp_prefix="AUXILIARY-HAS-TEST-COMPONENT/"
+        req({name[len(comp_prefix):] for name in index if name.startswith(comp_prefix)}==set(census),"different prior actual staged component roster")
+        for name,pin in census.items():
+            req(rows[comp_prefix+name]==pin and shared.member(z,index,rows,comp_prefix+name)==nd.raw(crate/name),
+                "different exact previous actual staged Rust component bytes")
+        for name in ("ACTUAL-FULL-READONLY-SOURCE-ANCHORS.json","ACTUAL-RESTORED-CURRENT-SELECTED-EXPORTS.json",
+            "go-env-before.stdout","AUXILIARY-COMPONENT-PHYSICAL-OWNERSHIP.json"):
+            data=keep(name);req(data==nd.raw(proof/name),"different exact unchanged previous actual source/component custody")
+        nd.emit_json(proof/"RETAINED-FIRST-AUXILIARY-COMPILE-STOP-RAW-PINS.json",rows)
+    archive_raw=nd.raw(archive,digest=FIRST_AUX_COMPILE_STOP[1])
+    req(len(archive_raw)==FIRST_AUX_COMPILE_STOP[0],"different prior actual compile-only archive extent")
+    immutable_archive=proof/"RETAINED-FIRST-AUXILIARY-COMPILE-STOP.zip";nd.emit(immutable_archive,archive_raw);immutable_archive.chmod(0o444)
+    nd.readonly(retained);prior_census=nd.census(retained);old=ctx.immutable_prior
+    def immutable():
+        old()
+        req(nd.census(retained)==prior_census and nd.record(immutable_archive)["sha256"]==FIRST_AUX_COMPILE_STOP[1],
+            "different exact immutable prior compile-only refusal custody")
+    ctx.immutable_prior=immutable;immutable();ctx.check_source()
+
 def compile_native_fixture(ctx,work,assets):
     global PHASE
     nd=ctx.nd;proof=ctx.proof
@@ -144,9 +197,49 @@ def compile_native_fixture(ctx,work,assets):
     virt=ctx.root/"engine/db/projected_has_auxiliary_fixture_test.go"
     req(virt.parent.resolve(strict=True)==virt.parent and not os.path.lexists(virt),"different fresh virtual original Go test fixture path")
     source=work/"native-fixture_test.go";nd.emit(source,assets["native_fixture_test.go.txt"]);source.chmod(0o444)
-    overlay=work/"native-test-overlay.json";nd.emit_json(overlay,{"Replace":{str(virt):str(source)}});overlay.chmod(0o444)
+    # Exact measured fix: original test-only dependencies are outside this
+    # one newly authored fixture. Official Go overlay deletion affects only
+    # test selection; every physical original production/test byte stays.
+    old_tests={name:pin for name,pin in ctx.expected.items() if Path(name).parent==Path("engine/db") and Path(name).name.endswith("_test.go")}
+    actual_tests={p.relative_to(ctx.root).as_posix() for p in virt.parent.iterdir() if p.name.endswith("_test.go")}
+    req(old_tests and set(old_tests)==actual_tests and "engine/db/leak_test.go" in old_tests,
+        "different complete independently authenticated old original engine/db test roster")
+    replace={}
+    for name,pin in sorted(old_tests.items()):
+        path=ctx.root/name
+        req(path.resolve(strict=True)==path and stat.S_ISREG(path.lstat().st_mode) and shared_pin(nd.raw(path))==pin,
+            "different exact original physically retained unrelated test source")
+        replace[str(path)]=""
+    req(str(virt) not in replace,"different new authored fixture path overlaps old tests")
+    replace[str(virt)]=str(source)
+    overlay=work/"native-test-overlay.json";nd.emit_json(overlay,{"Replace":replace});overlay.chmod(0o444)
     nd.emit(proof/"ACTUAL-NATIVE-FIXTURE-SOURCE.go",assets["native_fixture_test.go.txt"])
     nd.emit(proof/"ACTUAL-NATIVE-FIXTURE-OVERLAY.json",nd.raw(overlay))
+    nd.emit_json(proof/"ACTUAL-UNRELATED-ORIGINAL-TEST-OVERLAY-SELECTION.json",{
+        "original_test_sources_physically_immutable":True,"original_production_source_changed":False,
+        "exact_excluded_unrelated_original_test_source_pins":old_tests,
+        "new_authored_test":str(virt),"new_dependency_acquisition":False,
+        "actual_go_package_identity_required":"treedb.dev/engine/db"})
+    PHASE="verify_actual_new_authored_test_only_package_selection"
+    try:
+        selected_raw,_=nd.command(proof,"actual-native-auxiliary-test-package-selection",[ctx.go,"list","-json","-mod=readonly",
+            "-overlay",overlay,"./engine/db"],ctx.root,ctx.env,timeout=120)
+        selected=nd.object_json(selected_raw)
+        req(selected["ImportPath"]=="treedb.dev/engine/db" and selected["Name"]=="db" and selected["Dir"]==str(virt.parent)
+            and selected["TestGoFiles"]==[virt.name] and not selected.get("XTestGoFiles") and not selected.get("CgoFiles")
+            and not selected.get("Error") and not selected.get("DepsErrors") and not selected.get("Incomplete"),
+            "different actual Go package identity or authored-only overlay test selection")
+        production=selected["GoFiles"];req(production and len(production)==len(set(production)),"different actual selected production source names")
+        for name in production:
+            rel="engine/db/"+name
+            req(Path(name).name==name and not name.endswith("_test.go") and rel in ctx.expected
+                and shared_pin(nd.raw(ctx.root/rel))==ctx.expected[rel],"different actual unchanged selected original production source")
+    finally:ctx.check_source();ctx.immutable_prior()
+    nd.emit_json(proof/"ACTUAL-AUTHORED-ONLY-NATIVE-PACKAGE-SELECTION.json",{
+        "actual_package":"treedb.dev/engine/db","actual_selected_production_files":production,
+        "actual_selected_test_files":[virt.name],"actual_excluded_unrelated_original_test_count":len(old_tests),
+        "physical_original_source_unchanged":True,"no_dependency_acquisition":True})
+    PHASE="compile_one_fresh_original_auxiliary_fixture_test_only"
     binary=work/"actual-native-auxiliary-fixture.test"
     try:
         nd.command(proof,"actual-native-auxiliary-fixture-compile",[ctx.go,"test","-c","-p=2","-trimpath","-buildvcs=false","-mod=readonly",
@@ -461,7 +554,7 @@ def main():
     shared=load_helper(tools/"qualify-treedb-original-observer-maintained.py",SHARED_SOURCE_SHA,"original_source_custody")
     runtime=load_helper(tools/"verify-treedb-original-observer-only-rust.py",SHARED_RUNTIME_SHA,"prior_projected_source_and_dependency_custody")
     p=argparse.ArgumentParser(description=__doc__);shared.add_retained_observer_source_arguments(p)
-    for name in ("projected-source-artifact","codec-artifact","sha-artifact","reader-artifact"):
+    for name in ("projected-source-artifact","codec-artifact","sha-artifact","reader-artifact","prior-aux-compile-stop"):
         p.add_argument("--"+name,type=Path,required=True)
     a=p.parse_args()
     try:
@@ -478,6 +571,8 @@ def main():
         prior,prior_census=restore_actual_projected_source(shared,runtime,ctx,a.projected_source_artifact)
         PHASE="stage_new_explicit_test_only_component_no_old_generated_ownership_claim"
         crate,census=stage_component(shared,ctx,prior,prior_census,assets)
+        PHASE="retain_exact_previous_actual_auxiliary_compile_only_stop"
+        retain_first_aux_compile_stop(shared,ctx,work,crate,census,a.prior_aux_compile_stop)
         native,binary_pin=compile_native_fixture(ctx,work,assets)
         rust=prepare_component_rust(a,runtime,repo,proof,work,crate)
         harnesses=compile_component_harnesses(ctx,rust,proof,crate,census)
