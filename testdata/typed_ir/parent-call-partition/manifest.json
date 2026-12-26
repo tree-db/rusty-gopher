@@ -1,0 +1,87 @@
+{
+  "schema": "rusty-gopher-ordinary-measured-feature-retry/v1",
+  "go": "go1.26.3",
+  "target": "linux/amd64",
+  "upstream": "golang/go",
+  "commit": "2dc996f71b0ebafb77e64433e58333e049488a3c",
+  "license_sha256": "911f8f5782931320f5b8d1160a76365b83aea6447ee6c04fa6d5591467db9dad",
+  "prior_native": {
+    "pr": 1068,
+    "run": 51845393692,
+    "artifact": 17871204188,
+    "artifact_sha256": "d07cc3131c3acc46785c951c856dd499b8bbd8c994a7a0c1480e26306189f36a",
+    "receipt_path": "testdata/typed_ir/shared-empty-interface-select/retained-1068.json",
+    "receipt_sha256": "08b7cf5abe2cbe1f4cfc01e8574519e99ab40600183140316c7584ccd98916c4"
+  },
+  "prior_candidate": {
+    "path": "testdata/typed_ir/shared-empty-interface-select/retained-1068.json",
+    "sha256": "08b7cf5abe2cbe1f4cfc01e8574519e99ab40600183140316c7584ccd98916c4",
+    "diagnostic": {
+      "code": "typed-ir-unsupported",
+      "column": 4,
+      "detail": "invalid typed IR: concurrent select requires Send-compatible checked channel elements",
+      "line": 181,
+      "path": "convT2X.go"
+    }
+  },
+  "purpose": "Prove ordinary code generation for independently checked parent-only call graphs in a program with a real worker. Full programs are new and do not replay historical Go/native results.",
+  "cases": [
+    {
+      "id": "parent-histogram-and-range",
+      "neutral_source": "package main\nfunc score(n int) int {\n counts:=make(map[int]int)\n values:=make([]int,0,6)\n for i:=0;i<n;i++{k:=i%3;counts[k]=counts[k]+1;values=append(values,k)}\n sum:=0;for _,v:=range values{sum+=counts[v]}\n return sum\n}\nfunc emit(c chan any){c<-int16(5)}\nfunc main(){c:=make(chan any);go emit(c);n:=score(7);println(n,(<-c).(int16))}\n",
+      "required_markers": [
+        "std::thread::spawn(move ||",
+        "crate::go_shared_empty_interface::SharedInterface",
+        "crate::go_memory::Place"
+      ]
+    },
+    {
+      "id": "parent-internal-pointer-slice-abi",
+      "neutral_source": "package main\nfunc bump(x *int,items []int) int { *x=*x+items[1];items[0]=items[0]+*x;return items[0]+items[1] }\nfunc calculate(input [2]int) int {\n xs:=[]int{input[0],input[1]};n:=4\n v:=bump(&n,xs);return v+n+xs[0]\n}\nfunc send(c chan any){c<-uint16(11)}\nfunc main(){c:=make(chan any);go send(c);println(calculate([2]int{2,3}),(<-c).(uint16))}\n",
+      "required_markers": [
+        "std::thread::spawn(move ||",
+        "crate::go_shared_empty_interface::SharedInterface",
+        "crate::go_memory::Place"
+      ]
+    },
+    {
+      "id": "parent-boxes-with-worker-input-snapshot",
+      "neutral_source": "package main\nvar values=map[int]int{0:6}\nvar seed uint64=14\nfunc read(c chan any){c<-seed}\nfunc lookup(n int)int{\n m:=map[int]int{1:n};var v any=m\n a,ok:=v.(map[int]int);if ok{a[1]=a[1]+2}\n return m[1]\n}\nfunc main(){c:=make(chan any);go read(c);println(lookup(values[0]),(<-c).(uint64))}\n",
+      "required_markers": [
+        "std::thread::spawn(move ||",
+        "crate::go_shared_empty_interface::SharedInterface",
+        "crate::go_memory::Place"
+      ]
+    },
+    {
+      "id": "helper-reached-by-both",
+      "neutral_source": "package main\nvar m=map[int]int{1:2}\nfunc local(n int)int{x:=[]int{n,3};return x[0]+x[1]}\nfunc worker(c chan any){c<-local(3)}\nfunc main(){c:=make(chan any);go worker(c);println(local(m[1]),(<-c).(int))}\n",
+      "expected_refusal_detail": "shared pointer worker requires closed ordinary generated storage"
+    },
+    {
+      "id": "parent-boundary-slice",
+      "neutral_source": "package main\nvar m=map[int]int{1:2}\nfunc calc(xs []int)int{xs[0]++;return xs[0]}\nfunc worker(c chan any){c<-int(7)}\nfunc main(){c:=make(chan any);go worker(c);x:=[]int{m[1]};println(calc(x),x[0],(<-c).(int))}\n",
+      "expected_refusal_detail": "shared pointer worker requires closed ordinary generated storage"
+    },
+    {
+      "id": "parent-return-alias",
+      "neutral_source": "package main\nvar m=map[int]int{1:2}\nfunc old(n int)*int{p:=new(int);*p=n;return p}\nfunc worker(c chan any){c<-int(7)}\nfunc main(){c:=make(chan any);go worker(c);println(*old(m[1]),(<-c).(int))}\n",
+      "expected_refusal_detail": "shared pointer worker requires closed ordinary generated storage"
+    },
+    {
+      "id": "transitive-global-side-effect",
+      "neutral_source": "package main\nvar m=map[int]int{1:2};var got int=1\nfunc bump(n int)int{got+=n;return got}\nfunc outer(n int)int{return bump(n)}\nfunc worker(c chan any){c<-int(7)}\nfunc main(){c:=make(chan any);go worker(c);println(outer(m[1]),(<-c).(int))}\n",
+      "expected_refusal_detail": "shared pointer worker requires closed ordinary generated storage"
+    },
+    {
+      "id": "indirect-helper-target",
+      "neutral_source": "package main\nvar m=map[int]int{1:2}\nfunc calc(n int)int{a:=map[int]int{1:n};return a[1]}\nfunc worker(c chan any){c<-int(7)}\nfunc main(){c:=make(chan any);go worker(c);f:=calc;println(f(m[1]),(<-c).(int))}\n",
+      "expected_refusal_detail": "shared pointer worker requires closed ordinary generated storage"
+    },
+    {
+      "id": "startup-helper-global-effect",
+      "neutral_source": "package main\nvar m=map[int]int{1:2}\nfunc calc(n int)int{a:=map[int]int{1:n};return a[1]}\nvar initN=calc(3)\nfunc worker(c chan any){c<-int(7)}\nfunc main(){c:=make(chan any);go worker(c);println(calc(1),initN,m[1],(<-c).(int))}\n",
+      "expected_refusal_detail": "shared pointer worker requires closed ordinary generated storage"
+    }
+  ]
+}

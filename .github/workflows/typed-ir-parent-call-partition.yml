@@ -1,0 +1,137 @@
+name: Ordinary Go parent helpers beside a shared worker
+on:
+  pull_request:
+    paths:
+      - '.github/workflows/typed-ir-parent-call-partition.yml'
+      - 'internal/compiler/**'
+      - 'scripts/verify/replay-measured-ordinary.py'
+      - 'testdata/typed_ir/parent-call-partition/**'
+permissions:
+  contents: read
+concurrency:
+  group: typed-ir-parent-call-partition-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+jobs:
+  parent-call-partition:
+    name: Optional / isolated parent helper call graph
+    if: ${{ github.event.pull_request.head.repo.full_name == github.repository && github.head_ref == 'generic/parent-only-call-partition' && github.base_ref == 'qualification/parent-calls-e9a270f4' }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    env:
+      GOTOOLCHAIN: local
+      GOENV: 'off'
+      GOWORK: 'off'
+      GOFLAGS: ''
+      GOOS: linux
+      GOARCH: amd64
+      GOAMD64: v1
+      CGO_ENABLED: '0'
+      GOEXPERIMENT: ''
+      GODEBUG: ''
+      GOFIPS140: 'off'
+      GOCACHEPROG: ''
+      GOMAXPROCS: '2'
+      GOTELEMETRY: 'off'
+      GOPROXY: 'off'
+      GOSUMDB: 'off'
+      RUSTUP_TOOLCHAIN: '1.93.1'
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          persist-credentials: false
+          fetch-depth: 2
+      - uses: ./.github/actions/toolchain
+      - name: Qualify three fresh parent computations and six ownership/effect refusals
+        shell: bash
+        env:
+          EVENT_HEAD: ${{ github.event.pull_request.head.sha }}
+          EXPECTED_BASE: e9a270f4737279677a8b2fc8cb99388a47867d27
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          test "$(git rev-parse HEAD^1)" = "$EXPECTED_BASE"
+          test "$(git rev-parse HEAD^2)" = "$EVENT_HEAD"
+          test "$(git rev-parse HEAD^{tree})" = "$(git rev-parse "$EVENT_HEAD^{tree}")"
+          test -z "$(git status --porcelain --untracked-files=all)"
+          test "$(git rev-parse HEAD^1^{tree})" = 99988a9a15081e2c3172bf1f703660454bf6104a
+          test "$(git diff --name-only HEAD^1 HEAD)" = "$(printf '%s\n' '.github/workflows/typed-ir-parent-call-partition.yml' 'internal/compiler/typed_ir_parent_call_partition.go' 'internal/compiler/typed_ir_parent_call_partition_test.go' 'internal/compiler/typed_ir_parent_local_maps.go' 'internal/compiler/typed_ir_rust.go' 'internal/compiler/typed_ir_shared_pointers.go' 'internal/compiler/typed_ir_shared_worker_globals.go' 'testdata/typed_ir/parent-call-partition/manifest.json')"
+          test "$(git rev-parse HEAD:internal/compiler/typed_ir_parent_call_partition.go)" = 0db3549ff5b50810f5ff05c6be59e25c4ec5c971
+          test "$(git rev-parse HEAD:internal/compiler/typed_ir_parent_call_partition_test.go)" = c2888b3f66b3bbe4f994124203aa7627d1dc7000
+          test "$(git rev-parse HEAD:internal/compiler/typed_ir_parent_local_maps.go)" = 51348772b604fb14d46db079e00469077fadac3d
+          test "$(git rev-parse HEAD:internal/compiler/typed_ir_rust.go)" = ade7580d07945b21eea8d22c206318af089c4b14
+          test "$(git rev-parse HEAD:internal/compiler/typed_ir_shared_pointers.go)" = c93051390e4cfbd6110b159b0c1a25a669783b3b
+          test "$(git rev-parse HEAD:internal/compiler/typed_ir_shared_worker_globals.go)" = d7ef8172ccf82c83a0af740a286627b7d325d8e0
+          test "$(git rev-parse HEAD:testdata/typed_ir/parent-call-partition/manifest.json)" = b3a2824cb9041651eefc9f51edae7f1aa26eae06
+          test "$(git rev-parse HEAD:internal/compiler/typed_ir_frozen_array.go)" = 693abc57da5e817fec18067619b9fd4bf09d96c3
+          test "$(git rev-parse HEAD:scripts/verify/replay-measured-ordinary.py)" = 97e6eca546c549f134cb9e017b3690cab7f60b57
+          tmp="$(realpath "$RUNNER_TEMP")"
+          go test -count=1 -run '^TestTypedIRParentOnlyCallPartition$' ./internal/compiler
+          go build -p=2 -mod=readonly -trimpath -buildvcs=false -o "$tmp/parent-call-partition-compiler" .
+          printf 'run=%s\nattempt=%s\ncheckout=%s\ntree=%s\nactual_base=%s\nhead=%s\n' "$GITHUB_RUN_ID" "$GITHUB_RUN_ATTEMPT" "$GITHUB_SHA" "$(git rev-parse HEAD^{tree})" "$EXPECTED_BASE" "$EVENT_HEAD" > "$tmp/parent-call-partition-provenance.txt"
+          python3 -IB scripts/verify/replay-measured-ordinary.py --compiler "$tmp/parent-call-partition-compiler" --manifest 'testdata/typed_ir/parent-call-partition/manifest.json' --go "$(command -v go)" --cargo "$(rustup which cargo)" --rustc "$(rustup which rustc)" --out "$tmp/parent-call-partition-proof"
+          python3 -IB - "$tmp/parent-call-partition-proof" <<'PY'
+          import hashlib,json,sys
+          from pathlib import Path
+          out=Path(sys.argv[1])
+          r=json.loads((out/"receipt.json").read_bytes())
+          prior=(out/"retained-native.json").read_bytes()
+          assert hashlib.sha256(prior).hexdigest()=="08b7cf5abe2cbe1f4cfc01e8574519e99ab40600183140316c7584ccd98916c4"
+          assert (out/"retained-candidate.json").read_bytes()==prior
+          old,=[x for x in json.loads(prior)["cases"] if x["id"]=="convt2x"]
+          assert old["source_sha256"]=="4ce77c3ce7ab554a7ef92c7eb4f8452558f2fa11749335bbcaaf64b8ce3078d2"
+          assert old["native"]["exit"]==0 and old["translation"]["exit"]==2 and not old["profiles"]
+          assert old["diagnostics"][0]["detail"]=="invalid typed IR: concurrent select requires Send-compatible checked channel elements"
+          cases={x["id"]:x for x in r["cases"]}
+          positive={"parent-histogram-and-range":"17 5\n","parent-internal-pointer-slice-abi":"28 11\n","parent-boxes-with-worker-input-snapshot":"8 14\n"}
+          negative={"helper-reached-by-both":"shared pointer worker requires closed ordinary generated storage","parent-boundary-slice":"shared pointer worker requires closed ordinary generated storage","parent-return-alias":"shared pointer worker requires closed ordinary generated storage","transitive-global-side-effect":"shared pointer worker requires closed ordinary generated storage","indirect-helper-target":"shared pointer worker requires closed ordinary generated storage","startup-helper-global-effect":"shared pointer worker requires closed ordinary generated storage"}
+          assert not r["native_reexecution"] and len(r["cases"])==9 and set(cases)==set(positive)|set(negative)
+          assert all(x["neutral"] and x["neutral_native_executed"] and x["native"]["exit"]==0 for x in cases.values())
+          for key,detail in negative.items():
+              x=cases[key]
+              assert x["status"]=="structured-refusal" and x["translation"]["exit"]==2 and detail in x["diagnostic"]["detail"]
+              assert not x.get("profiles") and not (out/key/"generated").exists()
+          runtime={"go_interface.rs":"go_interface.rs","go_map.rs":"go_map.rs","go_memory.rs":"go_memory.rs","go_channel.rs":"go_channel_generic.rs","go_shared_memory.rs":"go_shared_memory.rs","go_shared_memory_compat.rs":"go_shared_memory_compat.rs","go_shared_memory_channel_compat.rs":"go_shared_memory_channel_compat.rs","go_shared_empty_interface.rs":"go_shared_empty_interface.rs"}
+          for key,want in positive.items():
+              x=cases[key];root=out/key;crate=root/"generated"
+              assert x["status"]=="pass" and x["translation"]["exit"]==0 and set(x["profiles"])=={"debug","release"}
+              assert all(y["status"]=="pass" and y["build"]["exit"]==0 and y["run"]==x["native"] for y in x["profiles"].values())
+              for emitted,original in runtime.items():
+                  assert (crate/"src"/emitted).read_bytes()==(Path("internal/compiler/runtime")/original).read_bytes()
+              mapped=(crate/x["mapped"]["path"]).read_bytes()
+              assert b"crate::go_shared_empty_interface::SharedInterface" in mapped and b"std::thread::spawn(move ||" in mapped
+              assert b"crate::go_memory::Place" in mapped
+              if key=="parent-histogram-and-range":
+                  assert b"crate::go_map::Map<" in mapped and b"crate::go_memory::Slice<" in mapped
+              elif key=="parent-internal-pointer-slice-abi":
+                  assert b"crate::go_memory::Ptr<" in mapped and b"crate::go_memory::Slice<" in mapped
+              else:
+                  assert b"crate::go_interface::BoxBuilder::<" in mapped
+              for mode in ("debug","release"):
+                  dep=(root/(mode+"-actual-rustc.d")).read_bytes()
+                  assert all(emitted.encode() in dep for emitted in runtime)
+              for name in ("native","debug","release"):
+                  assert (root/(name+".stdout")).read_bytes()==b""
+                  assert (root/(name+".stderr")).read_bytes()==want.encode()
+          PY
+      - name: Retain Go / Rust comparisons and adjacent ownership refusals
+        if: always()
+        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f
+        with:
+          name: typed-ir-parent-call-partition-${{ github.run_id }}-${{ github.run_attempt }}-${{ github.sha }}
+          retention-days: 14
+          if-no-files-found: warn
+          path: |
+            ${{ runner.temp }}/parent-call-partition-provenance.txt
+            ${{ runner.temp }}/parent-call-partition-proof/*.json
+            ${{ runner.temp }}/parent-call-partition-proof/*/*.json
+            ${{ runner.temp }}/parent-call-partition-proof/*/*.stdout
+            ${{ runner.temp }}/parent-call-partition-proof/*/*.stderr
+            ${{ runner.temp }}/parent-call-partition-proof/*/*.status
+            ${{ runner.temp }}/parent-call-partition-proof/*/*.d
+            ${{ runner.temp }}/parent-call-partition-proof/*/source/*
+            ${{ runner.temp }}/parent-call-partition-proof/*/generated/src/**/*.rs
+            ${{ runner.temp }}/parent-call-partition-proof/*/generated/go2rust-*.json
+            ${{ runner.temp }}/parent-call-partition-proof/*/generated/Cargo.*
+            ${{ runner.temp }}/parent-call-partition-proof/*/generated/LICENSE*
+            ${{ runner.temp }}/parent-call-partition-proof/*/generated/PATENTS-Go
+            ${{ runner.temp }}/parent-call-partition-proof/*/generated/rustfmt.toml
