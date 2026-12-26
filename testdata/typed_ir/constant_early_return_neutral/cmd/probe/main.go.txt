@@ -1,0 +1,80 @@
+package main
+
+import (
+    "example.test/constearly/flags"
+    "sync/atomic"
+)
+
+type Probe struct { Count int }
+
+var runtimeEnabled = false
+
+func hidden(n uint64) {
+    var counter atomic.Uint64
+    counter.Add(n)
+    println("hidden-tail-must-not-run")
+}
+
+func disabledStats(n uint64) {
+    if !flags.Enabled { return }
+    var counter atomic.Uint64
+    counter.Add(n)
+    hidden(n)
+}
+
+func (p *Probe) skip(n int) {
+    if true { return }
+    p.Count += n
+    hidden(uint64(n))
+}
+
+func arithmetic(n int) {
+    if (2*3 == 6) && !flags.Enabled { return }
+    println("arithmetic-tail", n)
+}
+
+func falseGuard(n int) {
+    if flags.Enabled { return }
+    println("false-guard-kept", n)
+}
+
+func runtimeGuard(n int) {
+    if runtimeEnabled { return }
+    println("runtime-guard-kept", n)
+}
+
+func mark(n int) bool {
+    println("init-effect-kept", n)
+    return true
+}
+
+func initializedGuard(n int) {
+    if cond := mark(n); cond { return }
+    println("initialized-tail", n)
+}
+
+func prefixEffect(n int) {
+    println("prefix-effect-kept", n)
+    if true { return }
+    println("prefix-tail", n)
+}
+
+func activeAtomic() {
+    var counter uint64 = 5
+    println("active-atomic", atomic.AddUint64(&counter, 2))
+}
+
+func main() {
+    println("main-start")
+    disabledStats(9)
+    probe := Probe{Count: 7}
+    probe.skip(4)
+    arithmetic(8)
+    println("count", probe.Count)
+    activeAtomic()
+    falseGuard(11)
+    runtimeGuard(12)
+    initializedGuard(13)
+    prefixEffect(14)
+    println("main-done")
+}

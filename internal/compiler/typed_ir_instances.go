@@ -30,6 +30,7 @@ type typedIRInstance struct {
 	// A package initialization owner has no declared function but can
 	// contain generic calls, method values and escaping closures.
 	InitOwner bool
+	constantEarlyReturn *typedIRCheckedConstantEarlyReturnSource // exact ordinary generated unreachable-tail source proof
 	sub *typedIRSubstitution
 }
 type typedIRDeclaration struct {
@@ -418,7 +419,15 @@ func(q *typedIRInstanceGraph) expand()error {
 				if err:=q.scan(x,init.Rhs,0);err!=nil {return err}
 			}
 		} else if x.Decl!=nil && x.Decl.Body!=nil {
-			if err:=q.scan(x,x.Decl.Body,0);err!=nil {return err}
+            proof,err:=q.selectConstantEarlyReturn(x)
+            if err!=nil{return err}
+            if proof!=nil{
+                // The same checked pure first guard is still observed.
+                // Its sole return makes every original subsequent source
+                // statement unreachable in this ordinary instance.
+                if err:=q.scan(x,proof.guard,0);err!=nil{return err}
+                if err:=q.recordConstantEarlyReturn(x,proof);err!=nil{return err}
+            }else if err:=q.scan(x,x.Decl.Body,0);err!=nil{return err}
 		}
 		q.expanded++
 	}
