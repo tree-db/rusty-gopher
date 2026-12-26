@@ -1,0 +1,212 @@
+name: Actual original Node physical PrefixV2 component
+on:
+  pull_request:
+    paths:
+      - '.github/workflows/typed-ir-original-node-physical-prefixv2.yml'
+      - 'scripts/verify/verify-original-node-physical-prefixv2.py'
+      - 'testdata/typed_ir/original_node_physical_prefixv2/**'
+      - 'internal/compiler/**'
+permissions:
+  contents: read
+  actions: read
+  pull-requests: read
+concurrency:
+  group: original-node-physical-prefixv2-${{ github.event.pull_request.number }}
+  cancel-in-progress: false
+jobs:
+  original-node-physical-prefixv2:
+    name: Actual original Node metadata/revision/packed decoder and new native oracle
+    if: ${{ github.head_ref == 'qualify/original-node-physical-prefixv2' && github.base_ref == 'qualify/frozen-node-physical-leaf-a9a1415d' && github.event.pull_request.head.repo.full_name == github.repository }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          persist-credentials: false
+          fetch-depth: 2
+      - name: Authenticate exact selected combined source/compiler and host-only candidate
+        shell: bash
+        env:
+          EXPECTED_BASE: a9a1415d8e10d9cfd2b12af45eb0b84b59c41206
+          EVENT_HEAD: ${{ github.event.pull_request.head.sha }}
+          EVENT_BASE: ${{ github.event.pull_request.base.sha }}
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          test "$(git rev-parse HEAD^1)" = "$EXPECTED_BASE"
+          test "$(git rev-parse HEAD^1^{tree})" = '11b39e43979bebda9b61a467ff1ad8e2332fd6f0'
+          test "$(git rev-parse HEAD^2)" = "$EVENT_HEAD"
+          test "$(git rev-parse HEAD^{tree})" = "$(git rev-parse "$EVENT_HEAD^{tree}")"
+          test "$EVENT_BASE" = "$EXPECTED_BASE"
+          expected="$(printf '%s\n' '.github/workflows/typed-ir-original-node-physical-prefixv2.yml' 'internal/compiler/typed_ir_archived_original_node_component_test.go' 'scripts/verify/verify-original-node-physical-prefixv2.py' 'testdata/typed_ir/original_node_physical_prefixv2/fixture_prep.rs' 'testdata/typed_ir/original_node_physical_prefixv2/native_oracle_test.go.txt' 'testdata/typed_ir/original_node_physical_prefixv2/observation_driver.rs')"
+          test "$(git diff --name-only --no-renames "$EXPECTED_BASE" "$EVENT_HEAD" | LC_ALL=C sort)" = "$expected"
+          test "$(git rev-parse HEAD:internal/compiler)" = 'cc600bc824e09bbb3178b564604acb11477be8e8'
+          test "$(git rev-parse HEAD:internal/compiler/runtime)" = '58c78105e34d9670590cf8c5b6890739188ee5f0'
+          printf '%s  %s\n' \
+            '3f95c49bd48cd25cd99412beeb76bd5ae355d818c983ab23e6302789db9bae70' scripts/verify/verify-original-node-physical-prefixv2.py \
+            'b3909d505086671f4ff993829efaa3552edc206be5b60c02cfcc55570414a3f3' scripts/verify/verify-treedb-original-projected-getappend-rust.py \
+            '0b01bdcaa1723ae1e2e861559b93137b9ad39c2a038078b04dd9de8cbeb02f82' scripts/verify/qualify-treedb-original-observer-maintained.py \
+            'c99376e7c8a1ea55d304e0205a62d461d2b289ba6034d6d38d52325d78ba8f83' testdata/typed_ir/original_node_physical_prefixv2/observation_driver.rs \
+            '3a4ff59401ae8f2fedbbbd46beaabd401d54e9ab0e1634cd3b0cdb18ac90f4de' testdata/typed_ir/original_node_physical_prefixv2/native_oracle_test.go.txt \
+            '0c190187b2de06259d0e654977f475186cb1797783d9ef1494f9ab19e881e1a0' testdata/typed_ir/original_node_physical_prefixv2/fixture_prep.rs \
+            | sha256sum --strict --check
+          python3 -c 'import ast,pathlib; ast.parse(pathlib.Path("scripts/verify/verify-original-node-physical-prefixv2.py").read_text(encoding="utf-8"))'
+          test -z "$(git status --porcelain=v1 --untracked-files=all)"
+      - name: Wait for current exact Core B compiler and identity qualification before custody
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          EVENT_HEAD: ${{ github.event.pull_request.head.sha }}
+          EVENT_BRANCH: ${{ github.event.pull_request.head.ref }}
+          EVENT_BASE: ${{ github.event.pull_request.base.sha }}
+          EVENT_PR: ${{ github.event.pull_request.number }}
+        run: |
+          set -euo pipefail
+          printf '%s  %s\n' '4644150d0052159db0bb3550ee3d217434158f8b030684ab5ea9527babf8dcba' .github/workflows/ci.yml | sha256sum --strict --check
+          python3 - <<'PY'
+          import json, os, re, time, urllib.request
+          repo="tree-db/rusty-gopher"
+          head=os.environ["EVENT_HEAD"]
+          branch=os.environ["EVENT_BRANCH"]
+          base=os.environ["EVENT_BASE"];merge=os.environ["GITHUB_SHA"]
+          pr_number=int(os.environ["EVENT_PR"]);assert pr_number>0
+          if (not re.fullmatch(r"[0-9a-f]{40}",head) or not re.fullmatch(r"[0-9a-f]{40}",merge)
+                  or branch!="qualify/original-node-physical-prefixv2" or base!="a9a1415d8e10d9cfd2b12af45eb0b84b59c41206"):
+              raise SystemExit("different exact preflight branch/head")
+          class NoRedirect(urllib.request.HTTPRedirectHandler):
+              def redirect_request(self,*args,**kwargs):
+                  raise ValueError("unexpected GitHub preflight API redirect")
+          opener=urllib.request.build_opener(urllib.request.ProxyHandler({}),NoRedirect())
+          def get(path):
+              if not path.startswith("/repos/"+repo+"/actions/") and path!="/repos/"+repo+"/pulls/"+str(pr_number):
+                  raise ValueError("unexpected preflight endpoint")
+              request=urllib.request.Request("https://api.github.com"+path,headers={
+                  "Authorization":"Bearer "+os.environ["GH_TOKEN"],"Accept":"application/vnd.github+json",
+                  "X-GitHub-Api-Version":"2022-11-28"})
+              with opener.open(request,timeout=30) as response:
+                  if response.status!=200:
+                      raise ValueError("unexpected preflight API status")
+                  return json.load(response)
+          def exact_pr():
+              pr=get("/repos/"+repo+"/pulls/"+str(pr_number))
+              if (pr["number"]!=pr_number or pr["state"]!="open" or pr["head"]["sha"]!=head
+                      or pr["head"]["ref"]!=branch or pr["base"]["sha"]!=base or pr["base"]["ref"]!="qualify/frozen-node-physical-leaf-a9a1415d" or pr["merge_commit_sha"]!=merge
+                      or pr["head"]["repo"]["full_name"]!=repo or pr["base"]["repo"]["full_name"]!=repo):
+                  raise SystemExit("different current exact PR head/base/merge source custody")
+          exact_pr()
+          deadline=time.monotonic()+1200
+          while time.monotonic()<deadline:
+              runs=get("/repos/"+repo+"/actions/workflows/460719020/runs?event=pull_request&head_sha="+head+"&per_page=10")["workflow_runs"]
+              matching=[r for r in runs if r["head_sha"]==head and r["head_branch"]==branch
+                  and r["event"]=="pull_request" and r["path"]==".github/workflows/ci.yml"
+                  and r["name"]=="Rusty Gopher CI" and r["head_repository"]["full_name"]==repo
+                  and r["repository"]["full_name"]==repo
+                  and len(r["pull_requests"])==1 and r["pull_requests"][0]["number"]==pr_number
+                  and r["pull_requests"][0]["head"]["sha"]==head and r["pull_requests"][0]["head"]["ref"]==branch
+                  and r["pull_requests"][0]["base"]["sha"]==base and r["pull_requests"][0]["base"]["ref"]=="qualify/frozen-node-physical-leaf-a9a1415d"
+                  and r["pull_requests"][0]["head"]["repo"]["id"]==1500155068 and r["pull_requests"][0]["base"]["repo"]["id"]==1500155068]
+              if len(matching)>1:
+                  raise SystemExit("ambiguous exact same-head normal compiler workflow")
+              if matching:
+                  run=matching[0];rid=run["id"];attempt=run["run_attempt"]
+                  if type(rid) is not int or type(attempt) is not int or rid<=0 or attempt<=0:
+                      raise SystemExit("invalid exact normal compiler run identity")
+                  rows=get("/repos/"+repo+"/actions/runs/"+str(rid)+"/attempts/"+str(attempt)+"/jobs?per_page=100")["jobs"]
+                  jobs=[j for j in rows if j["name"]=="Core qualification shard B"]
+                  if len(jobs)>1:
+                      raise SystemExit("ambiguous exact current Core B compiler job")
+                  if jobs:
+                      j=jobs[0]
+                      if j["head_sha"]!=head or j["run_id"]!=rid or j["run_attempt"]!=attempt:
+                          raise SystemExit("different exact same-head compiler job identity")
+                      steps={s["name"]:s for s in j.get("steps",[])}
+                      names=("Build the exact Core shard compiler","Record exact Core shard identity")
+                      observed=[steps.get(n) for n in names]
+                      if all(s is not None and s["status"]=="completed" and s["conclusion"]=="success" for s in observed):
+                          exact_pr()
+                          print(json.dumps({"status":"PASS_CURRENT_CORE_B_COMPILER_IDENTITY","head":head,
+                              "base":base,"merge":merge,"workflow_run":rid,"run_attempt":attempt,"job":j["id"],"steps":names}))
+                          break
+                      if any(s is not None and s["status"]=="completed" and s["conclusion"]!="success" for s in observed):
+                          raise SystemExit("current same-head Core B compiler or identity refused before source custody")
+                      if j["status"]=="completed":
+                          raise SystemExit("current same-head Core B completed without qualifying exact compiler steps")
+                  if run["status"]=="completed":
+                      raise SystemExit("current exact normal run completed without same-head Core B compiler proof")
+              time.sleep(15)
+          else:
+              raise SystemExit("timeout awaiting current exact normal compiler qualification; no source custody attempted")
+          PY
+      - name: Fetch exact retained original source/cache/native and previous actual revised source/runtime archives
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          tmp="$RUNNER_TEMP"
+          fetch_exact() {
+            local id="$1" bytes="$2" sha="$3" out="$4"
+            test ! -e "$out"
+            curl --silent --show-error --fail --location --max-redirs 1 --retry 0 --max-time 900 --max-filesize "$bytes" --noproxy '*' \
+              --proto '=https' --proto-redir '=https' -H "Authorization: Bearer $GH_TOKEN" \
+              --header 'Accept: application/vnd.github+json' --header 'X-GitHub-Api-Version: 2022-11-28' \
+              --output "$out.partial" "https://api.github.com/repos/tree-db/rusty-gopher/actions/artifacts/$id/zip"
+            test "$(wc -c < "$out.partial")" = "$bytes"
+            printf '%s  %s\n' "$sha" "$out.partial" | sha256sum --strict --check
+            mv "$out.partial" "$out"; chmod 0444 "$out"
+          }
+          fetch_exact 17847394750 73612657 'ceb5af461c62d5996dee7e213cd7f70a7bc7052dc9bc23a5e1f185a450155ba4' "$tmp/retained-treedb-original597-full-native-reference.zip"
+          fetch_exact 17789030735 145068479 'ade0ef622e2746470bc417706f65ed79051207891e533f4a724b21c0e32c0a02' "$tmp/retained-treedb-writer-source-success.zip"
+          fetch_exact 17787352416 329166554 'bfc92bcf04f90637639aca717d5bbc1121219644cffecc9dd60e767fb283ffdb' "$tmp/retained-treedb-original-writer-source-stop.zip"
+          fetch_exact 17777774358 89017249 'a8a51576fb2b7d9991801fb9d03103ec2cf2663c3d79b595ef449c0125a7f7e1' "$tmp/retained-treedb-page-native-input.zip"
+          fetch_exact 17879099916 141465246 '776e5b2b3f918f2a64c822987d65ed86c41e388ce5c2d58c977e58d40638d10b' "$tmp/retained-actual-revised-observer-source.zip"
+          fetch_exact 17879033524 9976996 '564d95455444677f3baf58ecbf09828facfe9b6027f8932281ca1c4d24826efb' "$tmp/retained-actual-revised-observer-runtime.zip"
+          fetch_exact 17896194238 89514905 '4642541c89547c018e0a30eea4db91c17f6312e6cd132975a953b21b0881c9ce' "$tmp/retained-actual-qualified-getappend-source.zip"
+          fetch_exact 17852943000 1487847 '3e9731bae0fa9198a678926a211fb06f22dc2640e602aba150f5bde379ad961c' "$tmp/retained-treedb-bounded-reader.zip"
+          fetch_exact 17848944184 4943159 '13c847bc110695d607cfe4bc1006b31f8faa4e1093cdf78375ca7d650e1a86c4' "$tmp/retained-original597-dict0-codec.zip"
+          fetch_exact 17792242242 2258282 '51a58da132c4f72c5c4a4e7357c91aab2e9b5bb4086ceb718aad4855abe94918' "$tmp/retained-original597-sha2-custody.zip"
+          fetch_exact 17790590179 23347868 '90b15a64a47f676f4ae3be940fef336cb9b2964acbdbce39c5e725b89998a9c6' "$tmp/retained-original597-frozen-writer.zip"
+      - name: Install pinned Rust toolchain for fresh selected component and fixture preparation only
+        shell: bash
+        run: rustup toolchain install 1.93.1 --profile minimal --no-self-update
+      - name: Actual selected original Node component, both Go-free Rust builds, then one fresh native oracle
+        shell: bash
+        run: |
+          set -euo pipefail
+          tmp="$RUNNER_TEMP"
+          proof="$tmp/original597-v11-owned-hybrid-attempt-proof"
+          python3 scripts/verify/verify-original-node-physical-prefixv2.py \
+            --repository "$GITHUB_WORKSPACE" --evidence "$proof" \
+            --native-artifact "$tmp/retained-treedb-original597-full-native-reference.zip" \
+            --latest-artifact "$tmp/retained-treedb-writer-source-success.zip" \
+            --eight-artifact "$tmp/retained-treedb-original-writer-source-stop.zip" \
+            --preseed-artifact "$tmp/retained-treedb-page-native-input.zip" \
+            --revised-source-artifact "$tmp/retained-actual-revised-observer-source.zip" \
+            --revised-runtime-artifact "$tmp/retained-actual-revised-observer-runtime.zip" \
+            --qualified-get-append-source-artifact "$tmp/retained-actual-qualified-getappend-source.zip" \
+            --writer-artifact "$tmp/retained-original597-frozen-writer.zip" \
+            --codec-artifact "$tmp/retained-original597-dict0-codec.zip" \
+            --sha-artifact "$tmp/retained-original597-sha2-custody.zip" \
+            --reader-artifact "$tmp/retained-treedb-bounded-reader.zip" \
+            --rust-driver "$GITHUB_WORKSPACE/testdata/typed_ir/original_node_physical_prefixv2/observation_driver.rs" \
+            --go-oracle "$GITHUB_WORKSPACE/testdata/typed_ir/original_node_physical_prefixv2/native_oracle_test.go.txt" \
+            --fixture-prep "$GITHUB_WORKSPACE/testdata/typed_ir/original_node_physical_prefixv2/fixture_prep.rs"
+          test -f "$proof/RESULT.json"
+          test ! -e "$proof/STOP.json"
+          python3 - "$proof/RESULT.json" <<'PY'
+          import json,sys
+          row=json.load(open(sys.argv[1]))
+          assert row["schema"]=="original-node-physical-prefixv2-component-qualification/v1" and row["status"]=="PASS"
+          assert row["actual_native_rows"]==597 and row["actual_selected_raw_leaf_records"]==4 and row["actual_user_value_record_reads"]==0
+          assert row["actual_native_new_run_count"]==1 and row["actual_frozen_database_and_leaf_pages_immutable"] is True
+          assert row["generated_full_original_value_view"] is False and row["prior_native_rust_app_or_provider_reexecution"] is False
+          PY
+          test -z "$(git status --porcelain=v1 --untracked-files=all)"
+      - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f
+        if: always()
+        with:
+          name: original-node-physical-prefixv2-proof
+          path: ${{ runner.temp }}/original597-v11-owned-hybrid-attempt-proof/**
+          if-no-files-found: warn
+          retention-days: 14
+          include-hidden-files: true
