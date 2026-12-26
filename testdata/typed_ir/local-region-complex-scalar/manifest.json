@@ -1,0 +1,56 @@
+{
+  "cases": [
+    {
+      "id": "ordinary-complex-region-after-worker-local-helper-and-box",
+      "source": "package main\ntype Wide complex128\ntype Other complex128\nfunc add(z Wide,n Wide)Wide{return z+n}\nfunc worker(c chan any){c<-uint16(6)}\nfunc main(){c:=make(chan any,1);go worker(c);z:=add(Wide(2+3i),Wide(1+4i));var a any=z;var b any=Wide(3+7i);var other any=Other(3+7i);x,ok:=a.(Wide);_,bad:=a.(Other);println(a==b,a==other,ok,bad,int(real(complex128(x))),int(imag(complex128(x))),(<-c).(uint16))}\n",
+      "expected": "true false true false 3 7 6\n",
+      "markers": [
+        "crate::go_complex_scalar::",
+        "crate::go_interface::InterfaceValue",
+        "crate::go_shared_empty_interface::SharedInterface",
+        "std::thread::spawn(move ||"
+      ],
+      "linked_runtime": [
+        "go_complex_scalar.rs",
+        "go_interface.rs",
+        "go_shared_empty_interface.rs"
+      ]
+    },
+    {
+      "id": "region-complex-local-ieee-and-named-tag",
+      "source": "package main\ntype Wide complex128\nfunc worker(c chan any){c<-int16(8)}\nfunc main(){c:=make(chan any,1);go worker(c);zero:=float64(0);nan:=zero/zero;var a any=Wide(complex(nan,zero));var b any=Wide(complex(zero,-zero));var d any=Wide(complex(-zero,zero));v,ok:=a.(Wide);println(a==a,a!=a,b==d,ok,v==v,(<-c).(int16))}\n",
+      "expected": "false true true true false 8\n",
+      "markers": [
+        "crate::go_complex_scalar::",
+        "crate::go_interface::InterfaceValue",
+        "crate::go_shared_empty_interface::SharedInterface",
+        "std::thread::spawn(move ||"
+      ],
+      "linked_runtime": [
+        "go_complex_scalar.rs",
+        "go_interface.rs",
+        "go_shared_empty_interface.rs"
+      ]
+    },
+    {
+      "id": "region-complex-aggregate-held",
+      "source": "package main\nfunc worker(c chan any){c<-uint16(5)}\nfunc main(){c:=make(chan any,1);go worker(c);a:=[1]complex64{2+3i};println(int(real(a[0])),(<-c).(uint16))}\n",
+      "refuse": true
+    },
+    {
+      "id": "region-complex-worker-dynamic-transport-held",
+      "source": "package main\nfunc worker(c chan any){c<-complex128(2+3i)}\nfunc main(){c:=make(chan any,1);go worker(c);v,ok:=(<-c).(complex128);println(ok,int(real(v)))}\n",
+      "refuse": true
+    },
+    {
+      "id": "region-complex-parent-header-enters-channel-held",
+      "source": "package main\nfunc worker(c chan any,done chan int){v,ok:=(<-c).(complex64);if ok{done<-int(real(v))}else{done<-0}}\nfunc main(){c:=make(chan any,1);done:=make(chan int,1);go worker(c,done);var a any=complex64(4+5i);c<-a;println(<-done)}\n",
+      "refuse": true
+    },
+    {
+      "id": "region-complex-one-result-assertion-held",
+      "source": "package main\nfunc worker(c chan any){c<-uint16(5)}\nfunc main(){c:=make(chan any,1);go worker(c);var a any=complex64(2+3i);v:=a.(complex64);println(int(real(v)),(<-c).(uint16))}\n",
+      "refuse": true
+    }
+  ]
+}
