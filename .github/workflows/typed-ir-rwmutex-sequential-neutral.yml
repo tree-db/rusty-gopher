@@ -1,0 +1,80 @@
+name: Ordinary typed-IR sequential RWMutex source qualification
+on:
+  pull_request:
+    paths:
+      - '.github/workflows/typed-ir-rwmutex-sequential-neutral.yml'
+      - 'scripts/verify/verify-typed-ir-rwmutex-sequential-neutral.py'
+      - 'testdata/typed_ir/rwmutex_sequential_neutral/**'
+permissions:
+  contents: read
+jobs:
+  source-first:
+    name: Optional / actual ordinary sequential RWMutex source and conditional fresh parity
+    if: ${{ github.head_ref == 'qualify/rwmutex-sequential-ordinary' && github.base_ref == 'qualify/frozen-rwmutex-c23ce19' && github.event.pull_request.head.repo.full_name == github.repository }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          persist-credentials: false
+          fetch-depth: 2
+      - name: Check exact frozen ordinary compiler and authored fixture
+        shell: bash
+        env:
+          EVENT_HEAD: ${{ github.event.pull_request.head.sha }}
+          EVENT_BASE: ${{ github.event.pull_request.base.sha }}
+        run: |
+          set -euo pipefail
+          expected_base=c23ce1922b38121117cbafb94c843e45bfad0067
+          test "$EVENT_BASE" = "$expected_base"
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          test "$(git rev-parse HEAD^1)" = "$expected_base"
+          test "$(git rev-parse HEAD^1^{tree})" = '955c6cf7afef28f179ce8d8500f760e6b6d4c5a4'
+          test "$(git rev-parse HEAD^2)" = "$EVENT_HEAD"
+          test "$(git rev-parse HEAD^{tree})" = "$(git rev-parse "$EVENT_HEAD^{tree}")"
+          test "$(git rev-parse HEAD:internal/compiler)" = '031d51ce9fc694e4552d28ee64d9768824b6b4f1'
+          test "$(git rev-parse HEAD:internal/compiler/runtime)" = 'a2944a6335a58ebc4d770bdf36f0e64315fde584'
+          paths="$(printf '%s\n' '.github/workflows/typed-ir-rwmutex-sequential-neutral.yml' 'scripts/verify/verify-typed-ir-rwmutex-sequential-neutral.py' 'testdata/typed_ir/rwmutex_sequential_neutral/go.mod.txt' 'testdata/typed_ir/rwmutex_sequential_neutral/main.go.txt')"
+          test "$(git diff --name-only --no-renames "$expected_base" "$EVENT_HEAD" | LC_ALL=C sort)" = "$paths"
+          test "$(git hash-object testdata/typed_ir/rwmutex_sequential_neutral/go.mod.txt)" = '43ce750f96ca68c0389a0fb80af409d59327fb35'
+          test "$(git hash-object testdata/typed_ir/rwmutex_sequential_neutral/main.go.txt)" = '1ac6742c0bec46025f35e48f8dcbf030dc7e0729'
+          test "$(git hash-object scripts/verify/verify-typed-ir-rwmutex-sequential-neutral.py)" = '984a1e7b6f340735644c1740f3142c918a2d4169'
+          python3 -B -c 'import ast,pathlib; ast.parse(pathlib.Path("scripts/verify/verify-typed-ir-rwmutex-sequential-neutral.py").read_text(encoding="utf-8"))'
+          test -z "$(git status --porcelain=v1 --untracked-files=all)"
+      - uses: actions/setup-go@924ae3a1cded613372ab5595356fb5720e22ba16
+        with:
+          go-version: '1.26.3'
+          check-latest: false
+          cache: false
+      - name: Actual ordinary checked typed-IR source admission only
+        id: source
+        shell: bash
+        run: |
+          set -euo pipefail
+          python3 -B scripts/verify/verify-typed-ir-rwmutex-sequential-neutral.py source \
+            --repository "$GITHUB_WORKSPACE" --proof "$RUNNER_TEMP/rwmutex-sequential-proof" \
+            --work "$RUNNER_TEMP/rwmutex-sequential-work"
+          test -f "$RUNNER_TEMP/rwmutex-sequential-proof/SOURCE-RESULT.json"
+          test ! -e "$RUNNER_TEMP/rwmutex-sequential-proof/STOP.json"
+          test -z "$(git status --porcelain=v1 --untracked-files=all)"
+      - name: Install Rust only after genuine ordinary source emission
+        if: steps.source.outcome == 'success'
+        shell: bash
+        run: rustup toolchain install 1.93.1 --profile minimal --no-self-update
+      - name: Actual new Rust debug/release builds and one fresh native parity
+        if: steps.source.outcome == 'success'
+        shell: bash
+        run: |
+          set -euo pipefail
+          python3 -B scripts/verify/verify-typed-ir-rwmutex-sequential-neutral.py runtime \
+            --repository "$GITHUB_WORKSPACE" --proof "$RUNNER_TEMP/rwmutex-sequential-proof" \
+            --work "$RUNNER_TEMP/rwmutex-sequential-work"
+          test -f "$RUNNER_TEMP/rwmutex-sequential-proof/RESULT.json"
+          test -z "$(git status --porcelain=v1 --untracked-files=all)"
+      - name: Preserve actual source refusal or fresh qualified outputs
+        if: always() && steps.source.outcome != 'skipped'
+        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f
+        with:
+          name: rwmutex-sequential-ordinary-${{ github.run_id }}-${{ github.run_attempt }}-${{ github.sha }}
+          path: ${{ runner.temp }}/rwmutex-sequential-proof
+          if-no-files-found: error

@@ -1,0 +1,87 @@
+package main
+
+import (
+ "errors"
+ "sync"
+)
+
+type Entry struct { Value int }
+type Registry struct {
+ mu sync.RWMutex
+ closed bool
+ entries map[uint32]*Entry
+}
+var ErrClosed=errors.New("registry")
+var ErrMissing=errors.New("registry")
+
+// This is an independently authored, ordinary Go control. It keeps
+// actual synchronization, deferred release, map comma-ok and original
+// error identity; no storage or concurrent scheduling claim.
+func (r *Registry) Lookup(id uint32)(*Entry,error){
+ r.mu.RLock()
+ defer r.mu.RUnlock()
+ if r.closed{return nil,ErrClosed}
+ entry,ok:=r.entries[id]
+ if !ok||entry==nil{return nil,ErrMissing}
+ return entry,nil
+}
+func (r *Registry) Close(){
+ r.mu.Lock()
+ defer r.mu.Unlock()
+ r.closed=true
+}
+func (r *Registry) Released()bool{
+ if !r.mu.TryLock(){return false}
+ r.mu.Unlock()
+ return true
+}
+func (r *Registry) ReadHeld(other *Registry)(bool,bool){
+ r.mu.RLock()
+ defer r.mu.RUnlock()
+ same:=r.mu.TryLock()
+ if same{r.mu.Unlock()}
+ separate:=other.mu.TryLock()
+ if separate{other.mu.Unlock()}
+ return same,separate
+}
+func (r *Registry) WriteHeld()(bool,bool){
+ r.mu.Lock()
+ defer r.mu.Unlock()
+ reader:=r.mu.TryRLock()
+ if reader{r.mu.RUnlock()}
+ writer:=r.mu.TryLock()
+ if writer{r.mu.Unlock()}
+ return reader,writer
+}
+func (r *Registry) NestedReaders()(bool,bool){
+ r.mu.RLock()
+ defer r.mu.RUnlock()
+ nested:=r.mu.TryRLock()
+ if nested{r.mu.RUnlock()}
+ writer:=r.mu.TryLock()
+ if writer{r.mu.Unlock()}
+ return nested,writer
+}
+func observe(r *Registry,label string,id uint32){
+ v,err:=r.Lookup(id)
+ n:=-1
+ if v!=nil{n=v.Value}
+ println(label,v==nil,n,err==nil,err==ErrClosed,err==ErrMissing,r.Released())
+}
+func main(){
+ a:=&Registry{entries:map[uint32]*Entry{4:&Entry{Value:29},5:nil}}
+ b:=&Registry{entries:map[uint32]*Entry{4:&Entry{Value:71}}}
+ observe(a,"a-hit",4)
+ observe(a,"a-missing",9)
+ observe(a,"a-nil",5)
+ observe(b,"b-hit",4)
+ same,separate:=a.ReadHeld(b)
+ println("read-held",same,separate,a.Released(),b.Released())
+ reader,writer:=a.WriteHeld()
+ println("write-held",reader,writer,a.Released())
+ nested,blocked:=a.NestedReaders()
+ println("nested-read",nested,blocked,a.Released())
+ a.Close()
+ observe(a,"a-closed",4)
+ observe(b,"b-still-open",4)
+}
