@@ -21,6 +21,7 @@ type Holder struct{ Left,Right Ledger }
 type LedgerPtr *Ledger
 type HolderPtr *Holder
 type LedgerArrayPtr *[2]Ledger
+type Key [1]int
 type Buffer struct{ Items []int }
 func(b *Buffer) Shift(n int)int{b.Items[0]+=n;return b.Items[0]}
 func worker(out chan any){out<-uint16(6)}
@@ -31,6 +32,8 @@ func main(){
  seq:=[]Ledger{first,other}
  indexA,indexB:=0,1
  table:=map[int]Ledger{1:first,2:other}
+ arrayKeys:=map[[1]int]Ledger{[1]int{1}:first,[1]int{2}:other}
+ keyA:=Key{1}; keyAlternate:=Key{2}
  holderPtr:=&h
  arr:=[2]Ledger{first,other};arrPtr:=&arr
  ptr:=&first; alternate:=&other
@@ -60,7 +63,9 @@ func main(){
  na:=Ledger.Add(*namedAlternate,1)
  nh:=Ledger.Add(namedHolder.Right,1)
  ni:=Ledger.Add(namedArray[0],1)
- println(a,b,c,d,e,f,g,h2,i,j,k,m,n,o,z,np,na,nh,ni,(<-out).(uint16))
+ ka:=Ledger.Add(arrayKeys[keyAlternate],1)
+ kb:=Ledger.Add(arrayKeys[keyA],1)
+ println(a,b,c,d,e,f,g,h2,i,j,k,m,n,o,z,np,na,nh,ni,ka,kb,(<-out).(uint16))
 }
 `)
  entry:=p.Function(p.Entry)
@@ -115,7 +120,8 @@ func main(){
  }}
  want:=[]string{"first","other","h.Left","seq[0]","*ptr","*alternate","&buf1","&buf2","&bufs[0]",
   "seq[indexA]","seq[indexB]","table[1]","holderPtr.Right","arr[0]","arrPtr[1]",
-  "*namedPtr","*namedAlternate","namedHolder.Right","namedArray[0]"}
+  "*namedPtr","*namedAlternate","namedHolder.Right","namedArray[0]",
+  "arrayKeys[keyAlternate]","arrayKeys[keyA]"}
  if len(calls)!=len(want){t.Fatal("actual complete positive storage-projection source roster differs",len(calls))}
  for _,key:=range want{if calls[key].place==0{t.Fatal("actual positive receiver expression missing",key)}}
  // Defined-pointer source types retain their nominal identity on
@@ -138,10 +144,34 @@ func main(){
    t.Fatal("actual nominal defined-pointer base lost checked storage/type identity",row.slot)
   }
  }
+ // The actual checker/lowerer retains the defined comparable array
+ // key in its source load, then implicitly assigns it to the
+ // unnamed map key via one real IRConvert before the lookup.
+ for _,row:=range []struct{key,slot string}{
+  {"arrayKeys[keyAlternate]","keyAlternate"},{"arrayKeys[keyA]","keyA"},
+ }{
+  pl:=entry.Places[calls[row.key].place]
+  conv,ok:=index.producer(pl.Index)
+  if pl.Kind!=IRPlaceIndex||!ok||conv.Op!=IRConvert||len(conv.Inputs)!=1||len(conv.Results)!=1||conv.Results[0]!=pl.Index||
+     !index.dominates(index.positions[pl.Index],calls[row.key].receiverAt){t.Fatal("actual implicit map key assignment missing",row.key)}
+  sourceType:=typedIRMethodSiteValueType(p,entry,conv.Inputs[0]);destType:=typedIRMethodSiteValueType(p,entry,pl.Index)
+  if sourceType==nil||destType==nil{t.Fatal("actual source/destination map key type missing",row.key)}
+  named,ok:=types.Unalias(sourceType).(*types.Named)
+  if !ok||!types.Identical(named,typedIRMethodSiteType(p,p.Symbols[slots[row.slot]].Type)){t.Fatal("actual original defined key type missing",row.key)}
+  if _,ok:=types.Unalias(destType).(*types.Array);!ok||types.Identical(sourceType,destType)||
+     !types.Identical(named.Underlying(),destType.Underlying())||!types.Comparable(sourceType)||!types.AssignableTo(sourceType,destType){
+   t.Fatal("actual assigned unnamed comparable array key differs",row.key)
+  }
+  input,ok:=index.producer(conv.Inputs[0])
+  if !ok||input.Op!=IRLoad||len(input.Places)!=1||entry.Places[input.Places[0]].Symbol!=slots[row.slot]||
+     !index.dominates(index.positions[conv.Inputs[0]],index.positions[pl.Index]){
+   t.Fatal("actual implicit key conversion lost checked original storage",row.key)
+  }
+ }
  // All authentic actual expression sites must independently obtain
  // ordinary effect authority, not merely a correctly shaped operand.
  edges,targets,ok:=typedIRRegionImmediateMethods(b)
- if !ok||len(edges)!=38||len(targets)!=2{t.Fatal("actual original explicit projection effects missing")}
+ if !ok||len(edges)!=42||len(targets)!=2{t.Fatal("actual original explicit projection effects missing")}
  plan,e:=prepareTypedIRSharedPointers(p,q)
  if e!=nil||plan==nil||plan.region==nil||!plan.emptyInterface{t.Fatal("actual ordinary projection/shared worker split missing",e)}
  for _,c:=range calls{if !plan.region.at(entry,c.at.block,c.at.index,c.call){t.Fatal("actual authentic receiver site not ordinary")}}
@@ -230,7 +260,40 @@ func main(){
   if !ok||op.Op!=IRLoad||len(op.Places)!=1{t.Fatal("actual defined pointer base load missing")}
   return symbolSwap(op.Places[0],slots["namedAlternate"])
  })
+ rejected("different-same-typed-conversion-key-source","arrayKeys[keyA]",func()func(){
+  fresh:=newIndex()
+  wanted:=entry.Places[calls["arrayKeys[keyA]"].place].Index
+  alternative:=entry.Places[calls["arrayKeys[keyAlternate]"].place].Index
+  pos:=fresh.positions[wanted]
+  old,ok:=fresh.producer(wanted);alt,altOK:=fresh.producer(alternative)
+  if !ok||!altOK||old.Op!=IRConvert||alt.Op!=IRConvert||len(old.Inputs)!=1||len(alt.Inputs)!=1||
+     old.Type!=alt.Type||old.Inputs[0]==alt.Inputs[0]||!fresh.dominates(fresh.positions[alt.Inputs[0]],pos){
+   t.Fatal("actual earlier alternate conversion input missing")
+  }
+  original,ok:=fresh.producer(old.Inputs[0]);other,otherOK:=fresh.producer(alt.Inputs[0])
+  if !ok||!otherOK||original.Op!=IRLoad||other.Op!=IRLoad||len(original.Places)!=1||len(other.Places)!=1||original.Type!=other.Type{
+   t.Fatal("actual same-typed original and alternate key loads missing")
+  }
+  originalPlace,otherPlace:=entry.Places[original.Places[0]],entry.Places[other.Places[0]]
+  if originalPlace.Kind!=IRPlaceSymbol||otherPlace.Kind!=IRPlaceSymbol||originalPlace.Symbol!=slots["keyA"]||
+     otherPlace.Symbol!=slots["keyAlternate"]||originalPlace.Type!=otherPlace.Type{t.Fatal("actual distinct original key storage missing")}
+  altPos:=fresh.positions[alt.Inputs[0]]
+  bad:=old;bad.Inputs=[]IRValueID{alt.Inputs[0]}
+  copiedLoad:=other;copiedLoad.Span=original.Span
+  copiedPlace:=otherPlace;copiedPlace.Span=originalPlace.Span
+  entry.Blocks[pos.block].Instrs[pos.index]=bad
+  entry.Blocks[altPos.block].Instrs[altPos.index]=copiedLoad
+  entry.Places[otherPlace.ID]=copiedPlace
+  // The actual destination conversion, type, source spans and
+  // dominance all still match; only its earlier key producer has
+  // the wrong checked original variable identity.
+  return func(){
+   entry.Blocks[pos.block].Instrs[pos.index]=old
+   entry.Blocks[altPos.block].Instrs[altPos.index]=other
+   entry.Places[otherPlace.ID]=otherPlace
+  }
+ })
  repaired,targets,ok:=typedIRRegionImmediateMethods(b)
- if !ok||len(repaired)!=38||len(targets)!=2{t.Fatal("restored actual explicit effect roster differs")}
+ if !ok||len(repaired)!=42||len(targets)!=2{t.Fatal("restored actual explicit effect roster differs")}
  if err:=emitTypedIR(p,q);err!=nil{t.Fatal(err)}
 }

@@ -106,6 +106,31 @@ func(x *typedIRExplicitReceiverStorage) value(expr ast.Expr,id IRValueID,want ty
  }
  return false
 }
+// Map indexing lowers an implicit assignment of the checked key. A
+// distinct defined array and its assignable unnamed array key have
+// equal underlying comparable shape, but the checked source object
+// retains its original nominal type. Authenticate this exact lowering
+// only at a map key, not as a general receiver conversion rule.
+func(x *typedIRExplicitReceiverStorage) mapKey(expr ast.Expr,id IRValueID,key types.Type,before typedIRStaticCallablePosition,depth int)bool{
+ if expr==nil||key==nil||depth>64||id==0||x.activeValues[id]{return false}
+ source:=x.actual(expr)
+ if source==nil{return false}
+ if typedIRMethodSiteIdentical(source,key)||x.source.Info.Types[ast.Unparen(expr)].Value!=nil{
+  return x.value(expr,id,key,before,depth,false)
+ }
+ shape:=types.Unalias(source).Underlying()
+ if _,ok:=shape.(*types.Array);!ok||!types.Comparable(source)||!types.Comparable(key)||
+    !types.Identical(shape,types.Unalias(key).Underlying())||!types.AssignableTo(source,key)||
+    !typedIRMethodSiteIdentical(typedIRMethodSiteValueType(x.p,x.f,id),key){return false}
+ x.activeValues[id]=true;defer delete(x.activeValues,id)
+ op,ok:=x.index.producer(id);at:=x.index.positions[id]
+ if !ok||op.Op!=IRConvert||!typedIRRetainedPlainLocalEffect(op)||op.Symbol!=0||
+    len(op.Results)!=1||op.Results[0]!=id||len(op.Inputs)!=1||len(op.Places)!=0||
+    !x.span(expr,op.Span)||!x.index.dominates(at,before)||
+    !typedIRMethodSiteIdentical(typedIRMethodSiteType(x.p,op.Type),key)||
+    !typedIRMethodSiteIdentical(typedIRMethodSiteValueType(x.p,x.f,op.Inputs[0]),source){return false}
+ return x.value(expr,op.Inputs[0],source,at,depth+1,false)
+}
 func(x *typedIRExplicitReceiverStorage) deref(expr ast.Expr,node ast.Expr,id IRPlaceID,pointer types.Type,before typedIRStaticCallablePosition,depth int)bool{
  if depth>64||id==0||int(id)>=len(x.f.Places){return false}
  if pointer==nil{return false}
@@ -163,6 +188,7 @@ func(x *typedIRExplicitReceiverStorage) place(expr ast.Expr,id IRPlaceID,want ty
   case *types.Map:
    if !typedIRMethodSiteIdentical(base.Elem(),want)||!typedIRMethodSiteIdentical(base.Key(),key)||pl.Parent!=0||pl.Base==0||
       !x.value(a.X,pl.Base,t,before,depth+1,false){return false}
+   return x.mapKey(a.Index,pl.Index,key,before,depth+1)
   default:return false
   }
   return x.value(a.Index,pl.Index,key,before,depth+1,false)
