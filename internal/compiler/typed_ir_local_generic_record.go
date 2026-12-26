@@ -193,7 +193,14 @@ func(s *typedIRSubstitution) localParameterizedRecord(x *types.Named)(types.Type
         return nil,fmt.Errorf("unproved concrete local generic record storage: %s",obj.Name())
     }
     actualName:=types.NewTypeName(obj.Pos(),obj.Pkg(),obj.Name(),nil)
+    if s.localGenericNominals==nil||s.localGenericNominals[actualName]{
+        return nil,fmt.Errorf("missing or duplicate actual local generic graph identity")
+    }
     row.concrete=types.NewNamed(actualName,record,nil)
+    // Publish only a completed nominal, in this exact ordinary
+    // graph's identity set, before any caller can intern an actual
+    // callee argument that contains it.
+    s.localGenericNominals[actualName]=true
     row.building=false
     completed=true
     return row.concrete,nil
@@ -282,6 +289,23 @@ func(s *typedIRSubstitution) activeLocalGenericExpansion(t types.Type)error{
 
 const typedIRLocalGenericStorageRefusal = "local generic record requires proven ordinary local storage"
 
+// The final IR storage validator is deliberately not the first escape
+// fence. A caller-specific nominal passed as an actual type argument
+// could mint new specialization keys indefinitely during expansion.
+// Check the exact graph-local completed identities before callee
+// lookup, signature construction or instance insertion.
+func(q *typedIRInstanceGraph) localGenericCalleeArgument(t types.Type)error{
+    if q==nil||q.localGenericProgram==nil{return nil}
+    if q.localGenericNominals==nil||!typedIRLocalGenericOrdinaryProgram(q.localGenericProgram){
+        return fmt.Errorf("missing actual ordinary local generic graph identity set")
+    }
+    if len(q.localGenericNominals)!=0&&typedIRLocalGenericContains(t,q.localGenericNominals,map[types.Type]bool{}){
+        return fmt.Errorf("%s: type argument escapes the original outer instance before callee interning",typedIRLocalGenericStorageRefusal)
+    }
+    return nil
+}
+
+
 // A newly materialized local generic nominal has exact checker
 // identity, but this initial scope does not grant runtime type-name
 // observation, dynamic dispatch or foreign/code-ownership escape.
@@ -306,6 +330,12 @@ func validateTypedIRLocalGenericStorage(p *IRProgram,b *typedIRInstanceBindings)
                 nominals[row.concrete.Obj()]=true
             }
         }
+    }
+    if graph.localGenericNominals==nil||len(graph.localGenericNominals)!=len(nominals){
+        return fmt.Errorf("different actual local generic graph identity census")
+    }
+    for obj:=range nominals{
+        if !graph.localGenericNominals[obj]{return fmt.Errorf("missing actual completed local generic graph identity")}
     }
     // Layout observations can disappear during the ordinary constant
     // lowering, including when no concrete record row was materialized.

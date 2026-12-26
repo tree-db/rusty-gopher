@@ -39,6 +39,7 @@ type typedIRDeclaration struct {
 }
 type typedIRInstanceGraph struct {
 	localGenericProgram *IRProgram // exact independently selected ordinary local generic type context only
+	localGenericNominals map[*types.TypeName]bool // completed actual local generic nominals in this exact graph
     constantEarlyReturnProgram *IRProgram // exact explicitly eligible ordinary graph/lower program only
  archiveCutObservation *typedIROwnedV11GraphObservation // nonemitting exact source-cut probe only
 	context *types.Context
@@ -202,6 +203,7 @@ func buildTypedIRInstanceGraphWithOrdinaryProgram(order []*Package,roots []typed
 		lexicalParent:map[ast.Node]ast.Node{},
 		captured:map[IRInstanceID]map[*types.Var]bool{},
 	}
+	if localGenericProgram!=nil{q.localGenericNominals=map[*types.TypeName]bool{}}
 	for _,p:=range q.order {
 		if p==nil || p.Type==nil || p.Info==nil || q.packages[p.Type]!=nil {
 			return nil,fmt.Errorf("instance graph: missing or duplicate typed package")
@@ -338,6 +340,7 @@ func(q *typedIRInstanceGraph) substitution(owner *ast.FuncDecl,bindings map[*typ
 	s.interfaceMethodOrigins=q.interfaceMethodOrigins
 	s.owner=owner
 	s.localGenericProgram=q.localGenericProgram
+	s.localGenericNominals=q.localGenericNominals
 	return s
 }
 
@@ -631,9 +634,11 @@ func(q *typedIRInstanceGraph) intern(fn *types.Func,args []types.Type)(IRInstanc
 	// but never an unmaterialized template-local declaration.
 	plain:=q.substitution(nil,nil)
 	for i,t:=range args {
+        if err:=q.localGenericCalleeArgument(t);err!=nil{return 0,err}
 		var err error
 		actual[i],err=plain.Type(t)
 		if err!=nil {return 0,fmt.Errorf("instance graph: %s type argument %d: %w",origin.FullName(),i,err)}
+        if err:=q.localGenericCalleeArgument(actual[i]);err!=nil{return 0,err}
 		if i<nr {bindings[sig.RecvTypeParams().At(i)]=actual[i]} else {
 			bindings[sig.TypeParams().At(i-nr)]=actual[i]
 		}
@@ -680,6 +685,7 @@ func(q *typedIRInstanceGraph) ActualType(id IRInstanceID,t types.Type)(types.Typ
 // and preserving Go nominal identity.
 type typedIRSubstitution struct {
 	localGenericProgram *IRProgram // same actual ordinary source graph, not inferred by a type name
+	localGenericNominals map[*types.TypeName]bool // exact graph's completed nominal identity set
 	localGenericOrigins map[*types.TypeName]*ast.TypeSpec
 	localGenericRows map[*types.TypeName][]*typedIRLocalGenericRecord
 	localGenericActive map[*types.TypeName]bool

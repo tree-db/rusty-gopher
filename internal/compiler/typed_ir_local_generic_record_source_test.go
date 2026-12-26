@@ -258,3 +258,59 @@ func TestTypedIRLocalGenericRecordCheckedLayoutObservationSource(t *testing.T){
         if e!=nil{t.Fatal("actual unrelated layout result type remains supported",e)}
     })}
 }
+
+func TestTypedIRLocalGenericRecordCalleeAdmissionSource(t *testing.T){
+    rows:=[]struct{name,source string;refusal bool}{
+        {"recursive-direct",`package main
+func f[A any](a A) int {
+    type Cell[B any] struct{ value B }
+    x:=Cell[int]{value:3}
+    return f[Cell[int]](x)
+}
+func main(){println(f[int](2))}
+`,true},
+        {"recursive-containing",`package main
+func f[A any](a A) int {
+    type Cell[B any] struct{ value B }
+    var x []Cell[int]
+    return f[[]Cell[int]](x)
+}
+func main(){println(f[int](2))}
+`,true},
+        {"recursive-alias",`package main
+func f[A any](a A) int {
+    type Cell[B any] struct{ value B }
+    type Alias = Cell[int]
+    x:=Alias{value:3}
+    return f[Alias](x)
+}
+func main(){println(f[int](2))}
+`,true},
+        {"same-ordinary-callee-argument",`package main
+func f[A any](a A,n int) int {
+    type Cell[B any] struct{ value B }
+    x:=Cell[int]{value:3}
+    if n==0{return x.value}
+    return f[A](a,n-1)
+}
+func main(){println(f[int](2,1))}
+`,false},
+    }
+    for _,row:=range rows{t.Run(row.name,func(t *testing.T){
+        root:=t.TempDir()
+        if e:=os.WriteFile(filepath.Join(root,"go.mod"),[]byte("module example.test/localgenericcallee\n\ngo 1.26.0\n"),0600);e!=nil{t.Fatal(e)}
+        if e:=os.WriteFile(filepath.Join(root,"main.go"),[]byte(row.source),0600);e!=nil{t.Fatal(e)}
+        p,e:=loadTypedIR(root,".","omit")
+        if e!=nil||p==nil||p.Compiler==nil{t.Fatal("actual checked ordinary local generic callee source",e)}
+        b,e:=prepareTypedIRReachableFunctions(p)
+        if row.refusal{
+            if e==nil||!strings.Contains(e.Error(),typedIRLocalGenericStorageRefusal+": type argument escapes the original outer instance before callee interning")||
+                len(p.Compiler.files["src/go/main.rs"])!=0{
+                t.Fatal("actual pre-intern source graph refusal, not delayed lowering",e)
+            }
+            return
+        }
+        if e!=nil||b==nil||b.Graph==nil{t.Fatal("actual ordinary recursive instance graph",e)}
+        if e=lowerTypedIRInstances(p,b);e!=nil{t.Fatal("ordinary recursive call with unchanged scalar actual type remains supported",e)}
+    })}
+}
