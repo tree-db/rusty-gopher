@@ -1,0 +1,47 @@
+name: Fresh native generic numeric source width witness
+on:
+  push:
+    branches: ['dot/native-generic-numeric-source-width-dec26']
+    paths:
+      - .github/workflows/native-generic-numeric-source-width-dec26.yml
+      - fixtures/native-generic-numeric-source-width-dec26/**
+permissions:
+  contents: read
+jobs:
+  native:
+    name: Native Go 1.26.3 numeric source width observations
+    if: ${{ github.run_attempt == 1 && github.ref == 'refs/heads/dot/native-generic-numeric-source-width-dec26' }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@924ae3a1cded613372ab5595356fb5720e22ba16 # v6.5.0
+        with:
+          go-version: '1.26.3'
+          check-latest: false
+          cache: false
+      - name: Run fresh native-only witness
+        working-directory: fixtures/native-generic-numeric-source-width-dec26
+        env:
+          GOTOOLCHAIN: local
+          GOENV: 'off'
+          GOEXPERIMENT: ''
+          GOAMD64: v1
+          GOWORK: 'off'
+          GOPROXY: 'off'
+          GOSUMDB: 'off'
+          GOFLAGS: ''
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$(go env GOVERSION)" = go1.26.3
+          test "$(go env GOOS)/$(go env GOARCH)" = linux/amd64
+          test "$(go env GOAMD64)" = v1
+          test "$(go env GOMOD)" = "$PWD/go.mod"
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          go version
+          sha256sum go.mod main.go
+          go run . | tee "$RUNNER_TEMP/native-generic-numeric-source-width-dec26.stdout"
+          sha256sum "$RUNNER_TEMP/native-generic-numeric-source-width-dec26.stdout"
