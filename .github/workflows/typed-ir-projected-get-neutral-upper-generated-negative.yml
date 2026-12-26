@@ -1,0 +1,142 @@
+name: Distinct generated Get adapter hostile Found65537 refusal
+on:
+  pull_request:
+    paths:
+      - '.github/workflows/typed-ir-projected-get-neutral-upper-generated-negative.yml'
+      - 'scripts/verify/verify-projected-get-neutral-upper-generated-negative.py'
+      - 'testdata/typed_ir/projected_get_neutral_upper_generated_negative/**'
+permissions:
+  contents: read
+  actions: read
+  pull-requests: read
+concurrency:
+  group: neutral-projected-get-upper-generated-negative-${{ github.event.pull_request.number }}
+  cancel-in-progress: false
+jobs:
+  neutral-projected-get-upper-generated-negative:
+    name: Distinct generated Get adapter hostile Found65537 refusal
+    if: ${{ github.event.pull_request.head.repo.full_name == github.repository && github.head_ref == 'generic/projected-get-neutral-upper-generated-negative' && github.base_ref == 'dot/projected-get-neutral-upper-generated-negative-base-b0b88a46' }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 55
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          persist-credentials: false
+          fetch-depth: 2
+      - name: Authenticate exact current compiler, source and neutral hand assets
+        shell: bash
+        env:
+          EXPECTED_BASE: b0b88a46711c902e2db39f8b80b18452bf1afedd
+          EVENT_HEAD: ${{ github.event.pull_request.head.sha }}
+          EVENT_BASE: ${{ github.event.pull_request.base.sha }}
+        run: |
+          set -euo pipefail
+          test "$EVENT_BASE" = "$EXPECTED_BASE"
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          test "$(git rev-parse HEAD^1)" = "$EXPECTED_BASE"
+          test "$(git rev-parse HEAD^2)" = "$EVENT_HEAD"
+          test "$(git rev-parse HEAD^{tree})" = "$(git rev-parse "$EVENT_HEAD^{tree}")"
+          test "$(git rev-parse "$EXPECTED_BASE^{tree}")" = '7c1aca75628aebb630d26574e887b8232fe0ae70'
+          test "$(git rev-parse HEAD:internal/compiler)" = '37255095bc01e5a292d48392417ec3df814d03a5'
+          test "$(git rev-parse HEAD:internal/compiler/runtime)" = '58c78105e34d9670590cf8c5b6890739188ee5f0'
+          expected="$(printf '%s\n' '.github/workflows/typed-ir-projected-get-neutral-upper-generated-negative.yml' 'scripts/verify/verify-projected-get-neutral-upper-generated-negative.py' 'testdata/typed_ir/projected_get_neutral_upper_generated_negative/neutral_driver.rs' 'testdata/typed_ir/projected_get_neutral_upper_generated_negative/neutral_hand.rs' | LC_ALL=C sort)"
+          test "$(git diff --name-only HEAD^1 HEAD | LC_ALL=C sort)" = "$expected"
+          test -z "$(git status --porcelain=v1 --untracked-files=all)"
+          printf '%s  %s\n' \
+            '2ac33ef931521499c12fa4313eeb03431f6ff11731de0e479cfc6c330159feed' scripts/verify/verify-projected-get-neutral-upper-generated-negative.py \
+            'e18915b375d7a9dc00cc88633880d46e59de0263811e1730f79a4a574c5f5139' scripts/verify/verify-neutral-owned-resource-lifecycle.py \
+            '147771c9c070cf443d1a562d5d2ea3993411b6af94f53ff23c45d62f1d15d75f' testdata/typed_ir/projected_get_neutral_upper_generated_negative/neutral_hand.rs \
+            'e3a533216393a14a5f08883ff01c810b5d3ff2ab9e01ef00244f20ffe59e34c2' testdata/typed_ir/projected_get_neutral_upper_generated_negative/neutral_driver.rs \
+            | sha256sum --strict --check
+          python3 - <<'PY'
+          import ast,pathlib
+          ast.parse(pathlib.Path("scripts/verify/verify-projected-get-neutral-upper-generated-negative.py").read_text())
+          PY
+      - name: Authenticate live exact current PR identity; normal CI independently concurrent
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          EVENT_HEAD: ${{ github.event.pull_request.head.sha }}
+          EVENT_BRANCH: ${{ github.event.pull_request.head.ref }}
+          EVENT_BASE: ${{ github.event.pull_request.base.sha }}
+          EVENT_PR: ${{ github.event.pull_request.number }}
+        run: |
+          set -euo pipefail
+          printf '%s  %s\n' '4644150d0052159db0bb3550ee3d217434158f8b030684ab5ea9527babf8dcba' .github/workflows/ci.yml | sha256sum --strict --check
+          python3 - <<'PY'
+          import json, os, re, urllib.request
+          repo="tree-db/rusty-gopher"
+          head=os.environ["EVENT_HEAD"]
+          branch=os.environ["EVENT_BRANCH"]
+          base=os.environ["EVENT_BASE"];merge=os.environ["GITHUB_SHA"]
+          pr_number=int(os.environ["EVENT_PR"]);assert pr_number>0
+          if (not re.fullmatch(r"[0-9a-f]{40}",head) or not re.fullmatch(r"[0-9a-f]{40}",merge)
+                  or branch!="generic/projected-get-neutral-upper-generated-negative" or base!="b0b88a46711c902e2db39f8b80b18452bf1afedd"):
+              raise SystemExit("different exact preflight branch/head")
+          class NoRedirect(urllib.request.HTTPRedirectHandler):
+              def redirect_request(self,*args,**kwargs):
+                  raise ValueError("unexpected GitHub preflight API redirect")
+          opener=urllib.request.build_opener(urllib.request.ProxyHandler({}),NoRedirect())
+          def get(path):
+              if path!="/repos/"+repo+"/pulls/"+str(pr_number):
+                  raise ValueError("unexpected preflight endpoint")
+              request=urllib.request.Request("https://api.github.com"+path,headers={
+                  "Authorization":"Bearer "+os.environ["GH_TOKEN"],"Accept":"application/vnd.github+json",
+                  "X-GitHub-Api-Version":"2022-11-28"})
+              with opener.open(request,timeout=30) as response:
+                  if response.status!=200:
+                      raise ValueError("unexpected preflight API status")
+                  return json.load(response)
+          def exact_pr():
+              pr=get("/repos/"+repo+"/pulls/"+str(pr_number))
+              if (pr["number"]!=pr_number or pr["state"]!="open" or pr["head"]["sha"]!=head
+                      or pr["head"]["ref"]!=branch or pr["base"]["ref"]!="dot/projected-get-neutral-upper-generated-negative-base-b0b88a46" or pr["base"]["sha"]!=base or pr["merge_commit_sha"]!=merge
+                      or pr["head"]["repo"]["full_name"]!=repo or pr["base"]["repo"]["full_name"]!=repo):
+                  raise SystemExit("different current exact PR head/base/merge source custody")
+          exact_pr()
+          print(json.dumps({"status":"PASS_EXACT_CURRENT_PR_IDENTITY_NORMAL_CI_CONCURRENT",
+              "head":head,"base":base,"merge":merge,"pr":pr_number}))
+          PY
+      - name: Install pinned Rust toolchain (driver independently authenticates binaries)
+        shell: bash
+        run: |
+          set -euo pipefail
+          rustup toolchain install 1.93.1 --profile minimal --no-self-update
+      - name: Fetch exact historical source and offline dependency custody without execution
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          tmp="$RUNNER_TEMP"
+          fetch_exact() {
+            local id="$1" bytes="$2" digest="$3" out="$4"
+            test ! -e "$out"
+            curl --silent --show-error --fail --location --max-redirs 1 --retry 0 --max-time 900 --max-filesize "$bytes" --noproxy '*' \
+              --proto '=https' --proto-redir '=https' -H "Authorization: Bearer $GH_TOKEN" \
+              --header 'Accept: application/vnd.github+json' --header 'X-GitHub-Api-Version: 2022-11-28' \
+              --output "$out.partial" "https://api.github.com/repos/tree-db/rusty-gopher/actions/artifacts/$id/zip"
+            test "$(wc -c < "$out.partial")" = "$bytes"
+            printf '%s  %s\n' "$digest" "$out.partial" | sha256sum --strict --check
+            mv "$out.partial" "$out"; chmod 0444 "$out"
+          }
+          fetch_exact 17894606316 6536758 '9cbf783017485a1f20a1d194553a57be26d819a77ce62c19b314d406c2d44851' "$tmp/measured-negative-stop.zip"
+          fetch_exact 17892894167 4475028 '9c106c8a008f998059c9bb61117da484b3c803e125f730550081a1f7a927a228' "$tmp/qualified-upper-actual.zip"
+          fetch_exact 17889628874 4379573 'e063aedb1efc34c6edf8b68ac9de62a4e608041f7a242a78b34792db1edb32c1' "$tmp/qualified-neutral-get-source.zip"
+      - name: Fresh distinct capacity observations, no historical application execution
+        shell: bash
+        run: |
+          set -euo pipefail
+          proof="$RUNNER_TEMP/projected-get-neutral-upper-generated-negative-proof"
+          python3 scripts/verify/verify-projected-get-neutral-upper-generated-negative.py --repository "$GITHUB_WORKSPACE" --evidence "$proof" --qualified-neutral-artifact "$RUNNER_TEMP/qualified-neutral-get-source.zip" --qualified-upper-artifact "$RUNNER_TEMP/qualified-upper-actual.zip" --measured-negative-stop-artifact "$RUNNER_TEMP/measured-negative-stop.zip"
+          test -f "$proof/RESULT.json"
+          test ! -e "$proof/STOP.json"
+          test -z "$(git status --porcelain=v1 --untracked-files=all)"
+      - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f
+        if: always()
+        with:
+          name: projected-get-neutral-upper-generated-negative-proof
+          path: ${{ runner.temp }}/projected-get-neutral-upper-generated-negative-proof/**
+          if-no-files-found: warn
+          retention-days: 14
+          include-hidden-files: true
