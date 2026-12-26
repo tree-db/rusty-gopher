@@ -47,14 +47,23 @@ func (c *Compiler) loadStockExternalStringsUnit(primary *Package, tested map[str
 		// function-slot root. It is not a fallback for a rejected rule
 		// table, unproved Writer or different external initializer.
 		trim, trimErr := probe.prepareNativeStockTrimUnit(src)
-		if trimErr != nil {
-			c.rejectStockExternalStrings(trimErr)
+		if trimErr == nil {
+			init, err = probe.prepareNativeOriginalStringsTrimInit(trim)
+			if err != nil {
+				c.rejectStockExternalStrings(err)
+			}
+			bindings, err = prepareNativeOriginalStringsTrimBindings(init)
+		} else {
+			split, splitErr := probe.prepareNativeStockSplitUnit(src)
+			if splitErr != nil {
+				c.rejectStockExternalStrings(splitErr)
+			}
+			init, err = probe.prepareNativeOriginalStringsSplitInit(split)
+			if err != nil {
+				c.rejectStockExternalStrings(err)
+			}
+			bindings, err = prepareNativeOriginalStringsSplitBindings(init)
 		}
-		init, err = probe.prepareNativeOriginalStringsTrimInit(trim)
-		if err != nil {
-			c.rejectStockExternalStrings(err)
-		}
-		bindings, err = prepareNativeOriginalStringsTrimBindings(init)
 	}
 	if err != nil {
 		c.rejectStockExternalStrings(err)
@@ -72,6 +81,11 @@ func (c *Compiler) loadStockExternalStringsUnit(primary *Package, tested map[str
 	if trim := bindings.trim; trim != nil &&
 		(trim.provider.compiler != &probe || trim.provider.root != c.heapGoRoot || trim.provider.stock != src.stock) {
 		fail(stockExternalUnitMode, "cannot attach the same verified original trim provider")
+	}
+
+	if split := bindings.split; split != nil &&
+		(split.provider.compiler != &probe || split.provider.goRoot != c.heapGoRoot || split.provider.stock != src.stock) {
+		fail(stockExternalUnitMode, "cannot attach the same verified original split provider")
 	}
 
 	// All retained statements remain the original typed ones. Only
@@ -95,8 +109,11 @@ func (c *Compiler) loadStockExternalStringsUnit(primary *Package, tested map[str
 				var remain []ast.Spec
 				for _, spec := range x.Specs {
 					v, _ := spec.(*ast.ValueSpec)
+					st, _ := spec.(*ast.TypeSpec)
 					if v != nil && kept[v] {
 						remain = append(remain, v)
+					} else if split := bindings.split; split != nil && st != nil && q.Info.Defs[st.Name] == split.row.Obj() {
+						remain = append(remain, st)
 					} else {
 						dropTestRootFacts(q.Info, spec)
 					}
@@ -112,6 +129,13 @@ func (c *Compiler) loadStockExternalStringsUnit(primary *Package, tested map[str
 	}
 	if trim := bindings.trim; trim != nil {
 		trim.provider.compiler = c
+	}
+	if split := bindings.split; split != nil {
+		split.provider.compiler = c
+		if c.lexicalTestByteRecords == nil {
+			c.lexicalTestByteRecords = map[*types.Named]*types.Struct{}
+		}
+		c.lexicalTestByteRecords[split.row] = split.row.Underlying().(*types.Struct)
 	}
 	c.pkgs = probe.pkgs
 	c.ext = src.imports
@@ -132,6 +156,8 @@ func (c *Compiler) loadStockExternalStringsUnit(primary *Package, tested map[str
 		Initializers int                    `json:"checked_external_initializers"`
 		NativeOrder  []string               `json:"retained_eager_replacers"`
 		EagerTrimTables []string             `json:"retained_eager_trim_tables,omitempty"`
+		EagerSplitTable []string             `json:"retained_eager_split_inputs,omitempty"`
+		SplitSites      int                  `json:"native_split_calls,omitempty"`
 		TrimItems int                       `json:"native_trim_function_items,omitempty"`
 		Rows         int                    `json:"live_table_rows"`
 		Ctors        int                    `json:"native_constructors"`
@@ -158,12 +184,20 @@ func (c *Compiler) loadStockExternalStringsUnit(primary *Package, tested map[str
 		for _, appendRows := range values.table.rows {
 			meta.Rows += len(appendRows)
 		}
-	} else {
-		t := bindings.trim
+	} else if t := bindings.trim; t != nil {
 		meta.Scope = "one authentic selected external strings unit with a finite live trim function slot; not stock production or whole-package replay"
 		meta.TrimItems, meta.Reports = len(t.assign), len(t.reports)
 		meta.EagerTrimTables = []string{t.table.Name()}
 		meta.Rows = len(t.tableLit.Elts)
+	} else {
+		s := bindings.split
+		meta.Scope = "one authentic selected external strings unit with actual ordered Split/Collect outcomes; not stock production or whole-package replay"
+		meta.Rows, meta.Reports, meta.SplitSites = len(s.tableLit.Elts), len(s.reports), len(s.sites)
+		for _, slot := range init.order {
+			if slot.keep {
+				meta.EagerSplitTable = append(meta.EagerSplitTable, slot.value.Name())
+			}
+		}
 	}
 	record, err := json.MarshalIndent(meta, "", "  ")
 	if err != nil {
@@ -212,6 +246,8 @@ func (c *Compiler) prepareOriginalStringsDependencyBoundary(q *nativeOriginalStr
 		}
 		switch p.Path() {
 		case "strings", "bytes", "testing":
+		case "slices", "math":
+			if q.split == nil || q.splitInit == nil {return false}
 		default:
 			return false
 		}
@@ -268,6 +304,9 @@ func (q *nativeOriginalStringsBindings) renderCall(e Emitter, n *ast.CallExpr) s
 	if q.trim != nil {
 		return q.trim.emitCall(e, n)
 	}
+	if q.split != nil {
+		return q.split.renderCall(e, n)
+	}
 	if q.effects == nil || !q.effects.init.values.ordinaryTestEmitter(e) {
 		return ""
 	}
@@ -288,7 +327,13 @@ func (q *nativeOriginalStringsBindings) rustValueType(e Emitter, t types.Type) s
 }
 
 func (q *nativeOriginalStringsBindings) emitGlobal(e Emitter, value *types.Var, spec *ast.ValueSpec) (string, string) {
-	if q == nil || q.effects == nil {
+	if q == nil {
+		return "", ""
+	}
+	if q.split != nil {
+		return q.split.globalDecl(e, q.splitInit, value, spec)
+	}
+	if q.effects == nil {
 		return "", ""
 	}
 	return q.effects.globalDecl(e, value, spec)
@@ -304,6 +349,9 @@ func (q *nativeOriginalStringsBindings) emitPrelude(e Emitter, f *types.Func) st
 		}
 		return ""
 	}
+	if q.split != nil {
+		return q.split.testPrelude(e, q.splitInit, f)
+	}
 	if q.effects == nil {
 		return ""
 	}
@@ -317,10 +365,20 @@ func (q *nativeOriginalStringsBindings) stockOriginal() *nativeStockStringsOrigi
 	if q.trimInit != nil {
 		return q.trimInit.original
 	}
+	if q.splitInit != nil {
+		return q.splitInit.original
+	}
 	if q.effects != nil && q.effects.init != nil {
 		return q.effects.init.original
 	}
 	return nil
+}
+
+func (q *nativeOriginalStringsBindings) splitSequenceRuntime() string {
+	if q == nil {
+		return stringSplitSeqRuntime
+	}
+	return q.split.splitSequenceRuntime()
 }
 
 func (q *nativeOriginalStringsBindings) emitStringDecl(e Emitter, d *ast.DeclStmt) string {

@@ -368,6 +368,13 @@ func (c *Compiler) collectTestRuneRows() {
 					if c.stockExternalMath.ownsOriginalFMATable(p, v, s) {
 						continue
 					}
+					// The exact original split unit has already proved the
+					// ordered immutable input snapshots, row declaration and
+					// sole live range. Its table includes typed nil and reads
+					// of earlier checked global strings, not only literals.
+					if c.stockExternalStrings.ownsOriginalSplitTable(c, p, v, s) {
+						continue
+					}
 					row, label := runeTableType(v.Type()), "nested rune"
 					if row == nil {
 						row, label = stringTableType(v.Type()), "nested string"

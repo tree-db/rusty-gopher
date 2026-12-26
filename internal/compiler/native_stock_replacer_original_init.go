@@ -17,6 +17,7 @@ type nativeOriginalStringsInit struct {
 	original *nativeStockStringsOriginal
 	values   *nativeReplacerCaseValues
 	trim     *nativeStockTrimUnit
+	split    *nativeStockSplitUnit
 	order    []nativeOriginalStringsInitRow
 	kept     map[*types.Var]*ast.ValueSpec
 	usesRand bool
@@ -48,21 +49,29 @@ type nativeOriginalStringsInitWalk struct {
 }
 
 func (c *Compiler) prepareNativeOriginalStringsInit(src *nativeStockStringsOriginal, values *nativeReplacerCaseValues) (*nativeOriginalStringsInit, error) {
-	return c.prepareNativeOriginalStringsInitRole(src, values, nil)
+	return c.prepareNativeOriginalStringsInitRole(src, values, nil, nil)
 }
 
 func (c *Compiler) prepareNativeOriginalStringsTrimInit(q *nativeStockTrimUnit) (*nativeOriginalStringsInit, error) {
 	if q == nil {
 		return nil, fmt.Errorf("requires the exact selected stock trim table")
 	}
-	return c.prepareNativeOriginalStringsInitRole(q.original, nil, q)
+	return c.prepareNativeOriginalStringsInitRole(q.original, nil, q, nil)
 }
 
-func (c *Compiler) prepareNativeOriginalStringsInitRole(src *nativeStockStringsOriginal, values *nativeReplacerCaseValues, trim *nativeStockTrimUnit) (*nativeOriginalStringsInit, error) {
+func (c *Compiler) prepareNativeOriginalStringsSplitInit(q *nativeStockSplitUnit) (*nativeOriginalStringsInit, error) {
+	if q == nil {
+		return nil, fmt.Errorf("requires the exact selected stock split table")
+	}
+	return c.prepareNativeOriginalStringsInitRole(q.original, nil, nil, q)
+}
+
+func (c *Compiler) prepareNativeOriginalStringsInitRole(src *nativeStockStringsOriginal, values *nativeReplacerCaseValues, trim *nativeStockTrimUnit, split *nativeStockSplitUnit) (*nativeOriginalStringsInit, error) {
 	if c == nil || src == nil || src.pkg == nil || src.pkg.Info == nil || src.pkg.Type == nil ||
 		src.pkg.ForTest != "strings" || src.stock == nil || src.stock.Path() != "strings" ||
 		src.root == nil || src.root.Body == nil || src.file == nil || len(src.frozen) == 0 ||
-		(values == nil) == (trim == nil) {
+		(values == nil && trim == nil && split == nil) || (values != nil && (trim != nil || split != nil)) ||
+		(trim != nil && split != nil) {
 		return nil, fmt.Errorf("requires one authentic external strings initializer schedule")
 	}
 	if values != nil && (values.pkg != src.pkg || values.table == nil || values.binding == nil ||
@@ -73,8 +82,12 @@ func (c *Compiler) prepareNativeOriginalStringsInitRole(src *nativeStockStringsO
 		trim.provider == nil || trim.provider.compiler != c || trim.provider.stock != src.stock) {
 		return nil, fmt.Errorf("requires the original typed stock trim initialization graph")
 	}
+	if split != nil && (split.original != src || split.table == nil || split.tableLit == nil || split.source == nil ||
+		split.provider == nil || split.provider.compiler != c || split.provider.stock != src.stock) {
+		return nil, fmt.Errorf("requires the exact original split table and source owner")
+	}
 	p := src.pkg
-	plan := &nativeOriginalStringsInit{original: src, values: values, trim: trim, kept: make(map[*types.Var]*ast.ValueSpec)}
+	plan := &nativeOriginalStringsInit{original: src, values: values, trim: trim, split: split, kept: make(map[*types.Var]*ast.ValueSpec)}
 	w := nativeOriginalStringsInitWalk{plan: plan, pkg: p, stock: src.stock,
 		funcs: make(map[*types.Func]*ast.FuncDecl), sizes: types.SizesFor("gc", "amd64"),
 		ready: make(map[*types.Var]nativeOriginalStringsValue)}
@@ -141,12 +154,23 @@ func (c *Compiler) prepareNativeOriginalStringsInitRole(src *nativeStockStringsO
 			}
 			live[n.first], wantLive[n.first] = n, true
 		}
-	} else {
+	} else if trim != nil {
 		s := scheduled[trim.table]
 		if s == nil || len(s.Values) != 1 || trim.tableLit != ast.Unparen(s.Values[0]) {
 			return nil, fmt.Errorf("unproved true ordered initialization of the stock trim table")
 		}
 		wantLive[trim.table] = true
+	} else {
+		if scheduled[split.table] != split.source {
+			return nil, externalMathError(split.source, "unproved checker-ordered split table slot")
+		}
+		for dep, spec := range split.text {
+			if scheduled[dep] != spec {
+				return nil, externalMathError(spec, "unproved same-source split string input initializer")
+			}
+			wantLive[dep] = true
+		}
+		wantLive[split.table] = true
 	}
 	var leak ast.Node
 	ast.Inspect(src.root.Body, func(n ast.Node) bool {
@@ -203,6 +227,16 @@ func (c *Compiler) prepareNativeOriginalStringsInitRole(src *nativeStockStringsO
 			}
 		} else if trim != nil && v == trim.table && trim.tableLit != ast.Unparen(i.Rhs) {
 			return nil, externalMathError(i.Rhs, "live stock trim table lost its exact typed literal")
+		}
+		if split != nil && v == split.table {
+			if split.source != s || split.tableLit != ast.Unparen(i.Rhs) {
+				return nil, externalMathError(i.Rhs, "live stock split table lost its exact typed literal")
+			}
+			for dep, spec := range split.text {
+				if plan.kept[dep] != spec {
+					return nil, externalMathError(i.Rhs, "split table input is not completed earlier in the checker order")
+				}
+			}
 		}
 		if wantLive[v] {
 			plan.kept[v] = s

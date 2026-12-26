@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Replay the one unchanged original stock strings.TestReplacer in Go and Go-free Rust."""
+"""Replay one unchanged bounded stock strings test in Go and Go-free Rust."""
 import argparse
 import hashlib
 import json
@@ -58,6 +58,19 @@ TRIM_PROVIDERS = {
     "unicode/utf8/utf8.go": "3c145ee25fd7631ebbc670fd1236e8c163ca30ae8913c796489efbf3f267ad54",
 }
 TRIM_RUNTIME_HASH = "5b06e7a8024e6460fe0625a7273c4bea64fa6e4dc916f2913a530f433f400bde"
+SPLIT = {
+    "TestSplit": ("splittests", 20, b"strings_split_n", b"new"),
+    "TestSplitAfter": ("splitaftertests", 13, b"strings_split_after_n", b"new_after"),
+}
+SPLIT_PROVIDERS = {
+    "strings/iter.go": "067603fe06f2cec8ec607f9c9d469493901820f76af7f9e3e51136824fe8b04a",
+    "slices/iter.go": "986cce7d58c65e6f87987544908ec138ae664c4bf5c8868d2177a425f6fa2bbc",
+    "slices/slices.go": "8f2f5990f2189d57e530ddb8bf8224bab3e28e12d5da9f44e6d082c94228adcf",
+    "math/const.go": "859fedd369b0359b356ee4c54345a8d528e8a19f69c2eb93e7256a073689fe5c",
+    "runtime/malloc.go": "67e74184452cc6cb5bedee04fbbd6f395822e1cffbb4f91ad4a484796d7f021f",
+    "runtime/slice.go": "90e3cf05f3c055780fe5b8b9b1cdda27dbc5a4956c49c152fd8935b0c96375e0",
+}
+SPLIT_RUNTIME_HASH = "7d5c692438860d678203ba1aa44764568efba4812d0c1d5479880087f4890c53"
 PACKAGE = "strings_test [strings.test]"
 
 
@@ -305,21 +318,115 @@ def check_trim_generated(project, originals):
         check_trim_row_values(code,table[0],source)
         assert body.count(b"::g_trimTests.with(|_| ());")==1
         material=body.index(b"::g_trimTests.with(|_| ());")
-        [use] = re.findall(rb"(?m)^let _grange = [^\n]*::g_trimTests\.with\([^\n]+\);\n[^\n]+: for _gri in 0\.\._grange\.len\(\) \{\nlet _grvalue = _grange\.get\(_gri as usize\);\n",body)
+        [use] = re.findall(rb"(?m)^let _grange = crate::" + group.encode() + rb"::g_trimTests\.with\(\|_g_global\| _g_global\.clone\(\)\);\n[^\n]+: for _gri in 0\.\._grange\.len\(\) \{\nlet _grvalue = _grange\.get\(_gri as usize\);\nlet mut g_tc = _grvalue;\n",body)
         assert material < body.index(use)
         assert body.count(b"Option<fn(crate::go_string::Str, crate::go_string::Str) -> crate::go_string::Str> = None;")==1
         assigned=set(re.findall(rb"Some\(crate::go_native_strings_trim::([a-z_]+)\)",body))
         assert assigned == {b"trim",b"trim_left",b"trim_right",b"trim_prefix",b"trim_suffix"}
         assert body.count(b"Some(crate::go_native_strings_trim::")==5
-        assert body.count(b'_g_trim_fn.expect("Go call to nil trim function")(_g_trim_src, _g_trim_arg)')==1
+        # The result, comparison and failure report must be contiguous
+        # and refer to the same ranged row; success alone is insufficient.
+        call_and_check = (
+            b"let mut g_actual: crate::go_string::Str = { let _g_trim_fn = g_f; "
+            b"let _g_trim_src = (((g_tc).clone()).g_in).clone(); "
+            b"let _g_trim_arg = (((g_tc).clone()).g_arg).clone(); "
+            b'_g_trim_fn.expect("Go call to nil trim function")(_g_trim_src, _g_trim_arg) };\n'
+            b"{\nif ((g_actual).clone() != (((g_tc).clone()).g_out).clone()) {\n"
+        )
+        assert body.count(call_and_check)==1
+        start = body.index(call_and_check) + len(call_and_check)
+        diagnostic, tail = body[start:].split(b"\n", 1)
+        assert diagnostic.startswith(b"{ let mut _g_error_line = { let _g_format_arg_2 = (g_name).clone(); ")
+        assert b"let _g_format_arg_5 = (g_actual).clone(); let _g_format_arg_6 = (((g_tc).clone()).g_out).clone();" in diagnostic
+        assert diagnostic.endswith(b"_g_failed = true; _g_error_line.push(10); { use std::io::Write as _; let _ = std::io::stderr().lock().write_all(&_g_error_line); } };")
+        assert tail == b'}\n}\n}\n}\n})();\nassert!(!_g_failed, "Go test reported one or more errors");\n}\n'
         assert body.count(b".write_all(&_g_error_line)")==typed["original_report_calls"]
         selected=group+"::"+leaf+"::g_"+TRIM
     return chain,aliases,selected
 
 
+def check_split_generated(project, originals, root):
+    table, rows, native, iter_start = SPLIT[root]
+    manifest = json.loads(project[("go2rust-manifest.json",)])
+    assert manifest["schema"] == "go2rust-manifest/v1" and manifest["test_only_packages"] == [PACKAGE]
+    external = {n:raw for n,raw in originals.items() if n != "export_test.go"}
+    files = {r["go"]:r for r in manifest["files"]}
+    assert len(files) == len(manifest["files"]) == 9 and set(files) == {"strings/" + n for n in external}
+    typed = json.loads(project[("go2rust-stock-external-strings.json",)])
+    assert typed["schema"] == "go2rust-stock-external-strings/v1"
+    assert [(r["go"], r["name"], r["package"], r["kind"]) for r in typed["roots"] if r["selected"]] == [
+        ("strings/strings_test.go", root, PACKAGE, "unit"),
+    ]
+    assert typed["checked_external_initializers"] == 53
+    assert typed["live_table_rows"] == rows and typed["original_report_calls"] == 4
+    assert typed["native_split_calls"] == 7
+    assert not typed["retained_eager_replacers"]
+    elected = typed["retained_eager_split_inputs"]
+    assert elected[-1] == table and set(elected[:-1]) == {"abcd", "faces", "commas", "dots"} and len(elected) == 5
+    assert typed["ordinary_stock_dependency_sources_sha256"] == "39dd74a51e2c8849478b761adbb6c002881f90fd81c56ab57fd8ce1954c31d85"
+    assert project[("Cargo.toml",)] == (b'[package]\nname = "go2rust-output"\nversion = "0.0.0"\n'
+                                        b'edition = "2021"\npublish = false\n')
+    top = project[("src", "lib.rs")]
+    group = "p_" + sha(PACKAGE.encode())[:16]
+    glue = Path("src", "groups", group, "mod.rs")
+    chain = {Path("src/lib.rs"), glue} | {
+        Path(*p) for p in project if len(p) == 2 and p[0] == "src" and p[1].endswith(".rs")
+    }
+    assert {Path("src/" + f + ".rs") for f in ("go_std", "go_split_seq", "go_slice", "go_string")} <= chain
+    assert not ({"go_native_strings_trim.rs", "go_native_replacer_general.rs"} &
+                {entry.name for entry in chain})
+    stock = HERE.parents[1] / "internal/compiler/runtime/go_native_strings_split_n.rs"
+    module = pin(stock, SPLIT_RUNTIME_HASH)
+    std = project[("src", "go_std.rs")]
+    assert std.count(module) == 1
+    assert b"pub struct Str(Rc<Vec<u8>>, usize, usize);" in project[("src", "go_string.rs")]
+    assert top.count(f'#[cfg(test)] #[path="groups/{group}/mod.rs"] pub mod {group};'.encode()) == 1
+    aliases = {}
+    for n, source in external.items():
+        rel = "strings/" + n
+        target = Path("src", "ported", Path(rel).with_suffix(".rs"))
+        assert files[rel] == dict(go=rel,rust=target.as_posix(),package=PACKAGE,role="test",sha256=sha(source))
+        leaf = "f_" + sha(rel.encode())[:16]
+        directive = f'#[cfg(test)] #[path="../../{target.relative_to("src").as_posix()}"] mod {leaf};\n'
+        assert project[glue.parts].count(directive.encode()) == 1
+        chain.add(target)
+        aliases[glue.parent / "../.." / target.relative_to("src")] = target
+        raw = project[target.parts]
+        if n != "strings_test.go":
+            assert raw == b"// Generated by go2rust. Do not edit.\n"
+            continue
+        marker = b"#[test]\nfn g_" + root.encode() + b"() {\n"
+        assert raw.count(marker) == 1 and raw.count(b"#[test]") == 1
+        code, body = raw.split(marker, 1)
+        table_name = b"g_" + table.encode()
+        initializer = b"pub(crate) static _g_stock_external_split_" + table_name + b": "
+        [line] = [l for l in code.splitlines() if initializer in l]
+        [ty] = re.findall(rb"Slice<([A-Za-z0-9_:]*g_SplitTest)> = ", line)
+        assert line.count(ty + b" { ") == rows
+        if root == "TestSplit":
+            assert line.count(b"2305843009213693951i64") == 1
+        touched = [body.index(b"::g_" + n.encode() + b".with(|_| ());") for n in elected]
+        assert touched == sorted(set(touched)) and touched[-1] < body.index(b"let _grange = ")
+        capture = re.escape(table_name)
+        assert re.search(rb"(?m)^let _grange = [^\n]*::" + capture +
+                         rb"\.with\([^\n]+\);\n[^\n]+: for _gri in 0\.\._grange\.len\(\) \{\n"
+                         rb"let _grvalue = _grange\.get\(_gri as usize\);\n", body)
+        assert body.count(b"crate::go_std::" + native + b"(") == 2
+        assert body.count(b"_g_nsp_n = -1i64;") == 1
+        assert body.count(b"crate::go_split_seq::SplitSeq::" + iter_start + b"(") == 1
+        assert body.count(b"_g_nsp_dst.append_values(vec![_g_nsp_part], 16, true)") == 1
+        assert body.count(b"crate::go_std::strings_join(") == 1
+        assert body.count(b"_g_nsp_a.with_values(|a| _g_nsp_b.with_values(|b| a == b))") == 3
+        assert body.count(b".write_all(&_g_error_line)") == 4
+        selected = group + "::" + leaf + "::g_" + root
+    return chain, aliases, selected
+
+
 def qualify(args, sessions):
     root = args.root
-    provider_pins = PROVIDERS | TRIM_PROVIDERS if root == TRIM else PROVIDERS
+    provider_pins = PROVIDERS | TRIM_PROVIDERS if root == TRIM or root in SPLIT else PROVIDERS
+    if root in SPLIT:
+        provider_pins = provider_pins | SPLIT_PROVIDERS
     evidence = args.evidence.absolute()
     compiler = args.binary.resolve(strict=True)
     assert compiler.is_file() and re.fullmatch(r"[0-9a-f]{64}", args.compiler_sha)
@@ -383,7 +490,10 @@ def qualify(args, sessions):
         checked = evidence/"generated"
         restore(checked,frozen)
         assert snapshot(checked) == frozen
-        chain, aliases, test = (check_generated if root == ROOT else check_trim_generated)(frozen,sources)
+        if root in SPLIT:
+            chain, aliases, test = check_split_generated(frozen, sources, root)
+        else:
+            chain, aliases, test = (check_generated if root == ROOT else check_trim_generated)(frozen,sources)
         check_sdk()
         for name in ("go-sdk","go-cache","go-modcache","translated"):
             path = work/name
@@ -433,7 +543,7 @@ def qualify(args, sessions):
             assert snapshot(crate) == snapshot(checked) == frozen
             record(cap,proof/"receipt.json",dict(exact_root=test,linked=linked,dep_sha256=sha(deps),
                 private_GOROOT_and_Go_cache_retired=True, direct_path_has_no_Go=True))
-        record(cap,evidence/"result.json",dict(unchanged_original=[root], table_rows=75 if root == ROOT else 29,
+        record(cap,evidence/"result.json",dict(unchanged_original=[root], table_rows=SPLIT[root][1] if root in SPLIT else 75 if root == ROOT else 29,
             native_debug_release_pass=True, original_package_whole=False,
             authored_coverage_credit=0, fixed_go_testdir_credit=0))
 
@@ -444,7 +554,7 @@ def main():
     cli.add_argument("--compiler-sha", required=True)
     cli.add_argument("--evidence", required=True, type=Path)
     cli.add_argument("--cleanup-marker", required=True, type=Path)
-    cli.add_argument("--root", choices=(ROOT,TRIM), default=ROOT)
+    cli.add_argument("--root", choices=(ROOT, TRIM, *SPLIT), default=ROOT)
     args = cli.parse_args()
     marker = args.cleanup_marker.absolute()
     assert marker.parent.resolve(strict=True) == marker.parent
@@ -452,7 +562,7 @@ def main():
     assert not marker.exists() and not marker.is_symlink()
     custody = runpy.run_path(str(HERE/"private-replay-sessions.py"))
     sessions = custody["ProcessSessions"]()
-    sessions.deadline = min(sessions.deadline, time.monotonic()+330)
+    sessions.deadline = min(sessions.deadline, time.monotonic() + (185 if args.root in SPLIT else 330))
     previous = signal.signal(signal.SIGTERM,sessions.request_stop)
     try:
         qualify(args,sessions)

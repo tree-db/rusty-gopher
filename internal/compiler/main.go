@@ -5622,11 +5622,13 @@ func (e Emitter) rangeStmt(n *ast.RangeStmt, ret types.Type, binding *types.Labe
 				return code
 			}
 		}
-		value := ""
-		if e.scalarGlobalSliceRange(n.X) || e.globalVar(n.X) != nil && e.recordTable(t, n.X) {
-			value = e.evalTableRead(n.X)
-		} else {
-			value = e.eval(n.X, nil)
+		value := e.c.stockExternalStrings.originalSplitRangeRead(e, n)
+		if value == "" {
+			if e.scalarGlobalSliceRange(n.X) || e.globalVar(n.X) != nil && e.recordTable(t, n.X) {
+				value = e.evalTableRead(n.X)
+			} else {
+				value = e.eval(n.X, nil)
+			}
 		}
 		fmt.Fprintf(&b, "let _grange = %s;\n%s: for _gri in 0.._grange.len() {\n", value, label)
 		// Capture the iteration value before assigning either target.
@@ -8392,7 +8394,7 @@ func (c *Compiler) emit() {
 	c.emitScopedChecksums()
 	c.emitIOAndStringAdapters(&top)
 	sharedStringStorage := c.stringScans&(stringFields|stringIndex|stringIndexAny) != 0 || c.usesUnicodeLower || c.usesStringCut || c.searchPrimitives&(stringSplitAfter|stringTrimSpace|stringSplit) != 0 || c.usesRuneSliceText || c.stringCursors&decodeRuneFromString != 0 || c.utf8RuneOps&utf8SuffixDecode != 0 || len(c.localRuneSlices) != 0 || c.stringTransforms != 0
-	sharedStringStorage = sharedStringStorage || c.stockExternalStrings != nil && c.stockExternalStrings.trim != nil
+	sharedStringStorage = sharedStringStorage || c.stockExternalStrings != nil && (c.stockExternalStrings.trim != nil || c.stockExternalStrings.split != nil)
 	if sharedStringStorage || len(c.closedSuffixScanSlots) != 0 {
 		c.useSharedStringStorage()
 		if !sharedStringStorage {
@@ -8461,6 +8463,8 @@ func (c *Compiler) emit() {
 	if plan := c.stockExternalStrings; plan != nil {
 		if trim := plan.trim; trim != nil {
 			trim.provider.emitRuntime(c, &top, true, sharedStringStorage)
+		} else if split := plan.split; split != nil {
+			split.emitSplitRuntime(c, sharedStringStorage)
 		} else {
 			plan.effects.init.values.emitRuntime(c, &top)
 		}
@@ -8494,7 +8498,7 @@ func (c *Compiler) emit() {
 	}
 	if c.usesStringSplitSeq {
 		top.WriteString("mod go_split_seq;\n")
-		c.files["src/go_split_seq.rs"] = []byte(stringSplitSeqRuntime)
+		c.files["src/go_split_seq.rs"] = []byte(c.stockExternalStrings.splitSequenceRuntime())
 	}
 	c.emitNativeSHA256(&top)
 	if c.usesAdvancedStdout {

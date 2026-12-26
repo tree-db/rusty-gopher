@@ -687,6 +687,13 @@ func (c *Compiler) collectGenericCalls() {
 						}
 					}
 					if call, ok := n.(*ast.CallExpr); ok {
+						if testFile {
+							fn, _ := d.(*ast.FuncDecl)
+							if id := c.stockExternalStrings.originalSplitGenericSelector(c, p, fn, call); id != nil {
+								direct[id] = true
+								return true // still check every argument and nested call
+							}
+						}
 						if q := c.closedSharedValueUnit; q != nil && q.constructors[call].id != nil {
 							direct[q.constructors[call].id] = true
 							return true
