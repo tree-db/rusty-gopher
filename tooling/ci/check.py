@@ -156,6 +156,7 @@ def parity(cli):
         recursive_list_capsule(cli, env, native, tools/"cargo", w, outer=True)
         initialized_library_cli_smoke(cli, env, native, tools/"cargo", w)
         initialized_library_cli_smoke(cli, env, native, tools/"cargo", w, owned=True)
+        initialized_library_resource_mixed_runtime_smoke(cli, env, native, tools/"cargo", w)
         native_join_tls_smoke(cli, env, native, tools/"rustc", w)
 
 
@@ -503,6 +504,143 @@ def initialized_library_cli_smoke(cli, go_env, rust_env, cargo, work, *, owned=F
           "initialized library smoke changed original or generated source")
     kind = "owned byte/error copies" if owned else "scalar export"
     print(f"Initialized library production CLI: {kind} + invalid selection + external Rust session smoke passed",
+          flush=True)
+
+
+def initialized_library_resource_mixed_runtime_smoke(cli, go_env, rust_env, cargo, work):
+    """Fresh small recurring production factory/error and mixed-proof smoke.
+
+    Both cases use new authored local source, not a retained isolated
+    runtime qualification. Only the valid native command has a Rust
+    parity counterpart; the poison and borrow controls are Rust-only.
+    """
+    original = ROOT / "tooling/ci/testdata/initialized-library-resource-mixed-runtime-smoke"
+    pins = {
+        "go.mod": "f359dc9d645a890f679fcd925847e4d1b51417a77063ca494b1d5ab7f66473cb",
+        "library.go": "9496d4017c51f2fe25fb5154fc76cae85f48b8c897cd7d4c1d021b12e38c81b5",
+        "cmd/resource/main.go": "8613c4e048616370bec63204ccb471ce9040d76f233061a1ad2daea0e05ed7e4",
+        "cmd/mixed/main.go": "e171ccb45229e0cbfd90654a10240c992013cdd62aea7bdae8b50c64ae1ff88c",
+        "resource.rs": "33c76669d1ffab6e6378bc44ddd4a7f60fd53dea83b76d3404907736ec4efab4",
+        "mixed.rs": "f3f242d83cd06fb1b61685abe8ec0beefe12e9ff9fa89182bfb981e86e7b63b2",
+        "resource-poison.rs": "703f68e403b34ecb95b0f09f61cd14b6371ea31617f3e651a3a25ee5fd33ba6a",
+        "resource-borrow.rs": "1a5c18a6edab34a58657cc29f048d9b6c1a398b71ee73b6aed2f3449a798f2fd",
+    }
+
+    def census(where):
+        return {p.relative_to(where).as_posix(): hashlib.sha256(p.read_bytes()).hexdigest()
+                for p in where.rglob("*") if p.is_file()}
+
+    check(census(original) == pins, "different recurring factory/mixed smoke fixture")
+    where = work / "initialized-library-resource-mixed-runtime-smoke"
+    where.mkdir()
+    source = where / "go-source"
+    shutil.copytree(original, source)
+    check(census(source) == pins, "different recurring factory/mixed source copy")
+    empty = where / "empty-path"
+    empty.mkdir()
+    command = [cli, "translate", "--source", source, "--package", ".",
+               "--backend", "typed-ir", "--tests", "omit", "--postprocess", "none"]
+    cases = [
+        ("resource", ["--initialized-library-resource-error-factory", "Open",
+                      "--initialized-library-resource-method", "Read",
+                      "--initialized-library-resource-method", "Divide",
+                      "--initialized-library-resource-method", "Close"],
+         b"open 0 true Missing\nopen 1 false Other\npartial 11 11\nclose true false\nopen 2 false nil\nsuccess 17\n"),
+        ("mixed", ["--initialized-library-byte-error-export", "Direct",
+                   "--initialized-library-byte-error-export", "Via"],
+         b"direct false 0409 Missing\nflow false 040a Other\nloop false 060a Missing\nempty false  Other\nnil true  Missing\nheld false 0409 nil\nflow ok false 060b nil\n"),
+    ]
+    for kind, selected, expected in cases:
+        library, consumer, target, clean = (where / (kind + "-" + name) for name in
+                                           ("library", "consumer", "target", "clean"))
+        run(*command, *selected, "--out", library, env=go_env)
+        plan = json.loads((library / "go2rust-initialized-library.json").read_text())
+        check(plan["Schema"] == "go2rust-ordinary-initialized-library/v1" and
+              plan["Package"] == "example.invalid/initialized-library-resource-mixed-runtime-smoke" and
+              plan["PublicRawGeneratedFunctions"] is False and len(plan["InitPackages"]) == 1 and
+              not (library / "src/main.rs").exists(), "wrong recurring actual initialized library scope")
+        emitted = census(library)
+        rust_source = (library / "src/lib.rs").read_text()
+        check(not re.search(r"^pub mod ", rust_source, re.MULTILINE),
+              "recurring initialized library exposed raw modules")
+        if kind == "resource":
+            resource = json.loads((library / "go2rust-initialized-library-resource.json").read_text())
+            pair = json.loads((library / "go2rust-initialized-library-resource-factory-error-result.json").read_text())
+            check([r["Name"] for r in plan["Exports"]] == ["Open", "Read", "Divide", "Close"] and
+                  resource["Schema"] == "go2rust-ordinary-initialized-library-resource/v3" and
+                  resource["Factory"]["PointerErrorPair"] is True and resource["BorrowsInitializedSession"] is True and
+                  resource["ImplicitCloseOnDrop"] is False and resource["PublicRawGoPointer"] is False and
+                  pair["Schema"] == "go2rust-initialized-library-resource-factory-error-result/v1" and
+                  pair["PreservesSimultaneousPointerAndError"] is True and "pub fn open_error_Open(" in rust_source,
+                  "wrong recurring actual resource factory/error scope")
+        else:
+            pair = json.loads((library / "go2rust-initialized-library-byte-error-results.json").read_text())
+            check([r["Name"] for r in plan["Exports"]] == ["Direct", "Via"] and
+                  pair["Schema"] == "go2rust-initialized-library-byte-error-results/v3" and
+                  [(r["Name"], r["Proof"]) for r in pair["Exports"]] ==
+                     [("Direct", "direct"), ("Via", "compositional")] and
+                  pair["RustOwnedByteCopy"] is True and pair["ActualErrorIdentity"] is True,
+                  "wrong recurring actual mixed direct/compositional scope")
+        consumer.mkdir()
+        (consumer / "src/bin").mkdir(parents=True)
+        shutil.copyfile(source / (kind + ".rs"), consumer / "src/bin/valid.rs")
+        if kind == "resource":
+            shutil.copyfile(source / "resource-poison.rs", consumer / "src/bin/poison.rs")
+            shutil.copyfile(source / "resource-borrow.rs", consumer / "src/bin/borrow.rs")
+        name = "initialized-runtime-smoke-" + kind
+        relative = "../" + library.name
+        (consumer / "Cargo.toml").write_text(
+            f'[package]\nname = "{name}"\nversion = "0.0.0"\nedition = "2021"\n'
+            f'[dependencies]\ngo2rust-output = {{ path = "{relative}" }}\n')
+        e = {**rust_env, "CARGO_TARGET_DIR": str(target)}
+        check(not shutil.which("go", path=e["PATH"]), "Go visible in recurring external resource/mixed build")
+        run(cargo, "generate-lockfile", "--offline", cwd=consumer, env=e)
+        meta = json.loads(run(cargo, "metadata", "--format-version=1", "--locked", "--offline",
+                              cwd=consumer, env=e, capture=True))
+        check({p["name"] for p in meta["packages"]} == {"go2rust-output", name} and
+              all(p["source"] is None for p in meta["packages"]),
+              "unexpected external dependency in recurring resource/mixed smoke")
+        targets = {t["name"] for p in meta["packages"] if p["name"] == name for t in p["targets"]}
+        check(targets == ({"valid", "poison", "borrow"} if kind == "resource" else {"valid"}),
+              "wrong recurring external Rust consumer targets")
+        frozen_consumer = census(consumer)
+        run(cargo, "build", "--bin", "valid", "--locked", "--offline", cwd=consumer, env=e)
+        if kind == "resource":
+            run(cargo, "build", "--bin", "poison", "--locked", "--offline", cwd=consumer, env=e)
+            refused = subprocess.run([str(cargo), "check", "--bin", "borrow", "--locked", "--offline"],
+                                     cwd=consumer, env=e, capture_output=True, timeout=90)
+            check(refused.returncode != 0 and b"error[E0499]" in refused.stderr and
+                  b"more than once at a time" in refused.stderr and not (target / "debug/borrow").exists(),
+                  "recurring factory overlapping session borrow did not fail with E0499")
+        clean.mkdir()
+        valid = clean / "valid"
+        shutil.copyfile(target / "debug/valid", valid)
+        valid.chmod(0o500)
+        rust_run_env = {**e, "PATH": str(empty)}
+        if kind == "resource":
+            poison = clean / "poison"
+            shutil.copyfile(target / "debug/poison", poison)
+            poison.chmod(0o500)
+            observed = subprocess.run([poison], cwd=clean, env=rust_run_env, capture_output=True, timeout=60)
+            check((observed.returncode, observed.stdout, observed.stderr) ==
+                  (0, b"receiver poison retained\n", b"receiver division body\n"),
+                  "recurring actual receiver panic / next factory poison failed")
+        native = where / (kind + "-native")
+        run("go", "build", "-mod=readonly", "-buildvcs=false", "-o", native,
+            "./cmd/" + kind, cwd=source, env=go_env)
+        go_run = subprocess.run([native], cwd=clean, env={**go_env, "PATH": str(empty)},
+                                capture_output=True, timeout=60)
+        rust_run = subprocess.run([valid], cwd=clean, env=rust_run_env,
+                                  capture_output=True, timeout=60)
+        check((go_run.returncode, go_run.stdout, go_run.stderr) == (0, expected, b""),
+              "different actual fresh recurring Go reference")
+        check((rust_run.returncode, rust_run.stdout, rust_run.stderr) ==
+              (go_run.returncode, go_run.stdout, go_run.stderr),
+              "different actual recurring external Rust versus new Go reference")
+        check(census(source) == pins and census(original) == pins and
+              census(library) == emitted and census(consumer) == frozen_consumer,
+              "recurring factory/mixed smoke changed original or generated source")
+    print("Initialized library production CLI: fresh resource factory and mixed Go/Rust recurring smoke passed",
           flush=True)
 
 
