@@ -174,7 +174,7 @@ func prepareTypedIRSharedPointers(p *IRProgram, q *typedIRInterfacePlanner) (*ty
     slot:=func(id IRSymbolID)bool{
         if id==0 || int(id)>=len(p.Symbols) { return false }
         s:=p.Symbols[id]
-        if parentMaps.slot(id){return true}
+        if parentMaps.slot(id)||plan.headers().slot(id){return true}
         return s.ID==id && s.Kind==IRSymbolVar && !s.External && (!s.Global||workerGlobals.allows(id)) && checked(s.Type,true)
     }
     for _,f:=range p.Functions {
@@ -193,10 +193,10 @@ func prepareTypedIRSharedPointers(p *IRProgram, q *typedIRInterfacePlanner) (*ty
         if len(captured)!=len(outer[f]){return fail("incomplete actual immutable captured root census")}
         for _,id:=range f.Captures{if !literal||!slot(id){return fail("unproved spawned lexical capture carrier")}}
         for _,ids:=range [][]IRSymbolID{f.Params,f.Results,f.Locals} { for _,id:=range ids { if !slot(id) { return fail("unproved local storage carrier") } } }
-        for _,v:=range f.Values[1:] { if v.ID==0 || (!parentMaps.value(f,v.ID)&&!checked(v.Type,false)) { return fail("unproved evaluated value carrier") } }
+        for _,v:=range f.Values[1:] { if v.ID==0 || (!parentMaps.value(f,v.ID)&&!plan.headers().value(f,v.ID)&&!checked(v.Type,false)) { return fail("unproved evaluated value carrier") } }
         for _,place:=range f.Places[1:] {
             if place.Kind==IRPlaceBlank { continue }
-            if !parentMaps.place(f,place.ID)&&!checked(place.Type,true) { return fail("unproved addressable root/projection carrier") }
+            if !parentMaps.place(f,place.ID)&&!(place.Kind==IRPlaceSymbol&&plan.headers().slot(place.Symbol))&&!checked(place.Type,true) { return fail("unproved addressable root/projection carrier") }
             switch place.Kind {
             case IRPlaceSymbol: if !slot(place.Symbol) { return fail("global or unproved slot") }
             case IRPlaceIndex,IRPlaceField,IRPlaceDeref:
