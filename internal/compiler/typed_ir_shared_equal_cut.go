@@ -102,11 +102,17 @@ func prepareTypedIRSharedEqual(s *typedIRSharedPointerPlan,q *typedIRInterfacePl
    for _,a:=range channels{if types.Identical(ch.Elem(),a.elem){return a}}
    a:=&transport{elem:ch.Elem(),origin:typedIRSharedEqualAtom{tags:map[IRTypeID]bool{0:true}}};channels=append(channels,a);return a
  }
+ // The checked source nil-send proof also recognizes its exact named
+ // empty-interface zero followed by a preserving rebox into the actual
+ // channel element. It does not certify a loaded or opaque header.
+ var nilSends map[typedIRSharedInterfaceSite]bool
+ if len(p.Packages)==2{if pkg:=p.SourcePackage(1);pkg!=nil&&pkg.Info!=nil{nilSends=typedIRParentDirectNilHeaders(p,pkg)}}
  // Return exact pre-existing Go descriptor; q.Box is not used to enroll a
  // new dynamic type. IRZero here is an actual empty header, not typed nil.
  direct:=func(f *IRFunction,v IRValueID)(IRTypeID,bool){
    src,ok:=producers[key{f,v}];if !ok{return 0,false};i:=src.i
    if len(i.Results)!=1||i.Results[0]!=v||len(i.Places)!=0||i.Symbol!=0||i.Callee!=0||i.Type!=f.Values[v].Type||!isHeader(f,v){return 0,false}
+   if nilSends[typedIRSharedInterfaceSite{f,v}]{return 0,true}
    if i.Op==IRZero&&len(i.Inputs)==0{return 0,true}
    if i.Op!=IRBox||len(i.Inputs)!=1{return 0,false};actual:=td(f,i.Inputs[0]);dst:=td(f,v)
    if actual==nil||dst==nil||!types.AssignableTo(actual,dst){return 0,false}

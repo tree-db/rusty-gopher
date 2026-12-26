@@ -35,7 +35,7 @@ func prepareTypedIRWorkerGlobals(p *IRProgram,q *typedIRInterfacePlanner,m *type
 func prepareTypedIRWorkerGlobalsWithCalls(p *IRProgram,q *typedIRInterfacePlanner,m *typedIRParentMaps,calls *typedIRParentCalls)(*typedIRWorkerGlobals,bool){
     // Do not widen programs with no globals or workers that solely use pointers.
     has:=false
-    for _,s:=range p.Symbols[1:]{if s.Kind==IRSymbolVar&&(s.Global||s.External)&&!m.slot(s.ID)&&!calls.ordinaryGlobal(s.ID){has=true;break}}
+    for _,s:=range p.Symbols[1:]{if s.Kind==IRSymbolVar&&(s.Global||s.External)&&!m.ordinaryGlobal(s.ID)&&!calls.ordinaryGlobal(s.ID)&&!calls.blankGlobal(s.ID){has=true;break}}
     if !has{return nil,true}
     if len(p.Packages)!=2||p.Entry==0||q==nil||q.program!=p||q.stock==nil||!q.stock.matches(p,q)||q.familyBindings==nil||q.familyBindings.Graph==nil||p.checkSourceSnapshot()!=nil||!typedIRSharedChannelStartupNoWorkers(p){return nil,false}
     entry:=p.Function(p.Entry)
@@ -48,7 +48,7 @@ func prepareTypedIRWorkerGlobalsWithCalls(p *IRProgram,q *typedIRInterfacePlanne
     origins:=map[IRSymbolID]*types.Var{}
     sizes:=map[IRSymbolID]int64{}
     for _,s:=range p.Symbols[1:]{
-        if s.Kind!=IRSymbolVar||!s.Global&&!s.External||m.slot(s.ID)||calls.ordinaryGlobal(s.ID){continue}
+        if s.Kind!=IRSymbolVar||!s.Global&&!s.External||m.ordinaryGlobal(s.ID)||calls.ordinaryGlobal(s.ID)||calls.blankGlobal(s.ID){continue}
         if s.External||s.Package!=1||s.Type==0||int(s.Type)>=len(p.Types){return nil,false}
         obj,yes:=s.Object.(*types.Var)
         if !yes||obj.Pkg()!=owner.Type||obj.Parent()!=owner.Type.Scope()||owner.Type.Scope().Lookup(obj.Name())!=obj||!types.Identical(obj.Type(),p.Types[s.Type].Go){return nil,false}
@@ -104,6 +104,24 @@ func prepareTypedIRWorkerGlobalsWithCalls(p *IRProgram,q *typedIRInterfacePlanne
             initExpr[row.Rhs]=true
         }
     }
+    // A certified ordinary global-header initializer can sample a plain
+    // frozen root by value. Rejoin the exact Go checked InitOrder RHS and
+    // actual synthetic owner. All ordinary stores still require their
+    // separately proved header-flow plan, not a shared global interface.
+    var headerInit *IRFunction
+    headerRHS:=map[ast.Node]bool{}
+    if m!=nil&&m.headers!=nil&&m.headers.global!=nil{
+        h:=m.headers.global;pkg:=&p.Packages[1]
+        headerInit=p.Function(pkg.InitFunction)
+        if h.p!=p||h.init!=headerInit||len(pkg.InitOrder)!=len(owner.Info.InitOrder){return nil,false}
+        for j,row:=range pkg.InitOrder{
+            if row==nil||row!=owner.Info.InitOrder[j]||row.Rhs==nil{return nil,false}
+            if h.initRHS[row.Rhs]{
+                if headerInit==nil||!headerInit.InitOwner||headerRHS[row.Rhs]{return nil,false}
+                headerRHS[row.Rhs]=true
+            }
+        }
+    }
     for id,obj:=range origins{
         sy:=p.Symbols[id]
         // Every variable reference in checked Go must reappear as exactly one
@@ -136,6 +154,7 @@ func prepareTypedIRWorkerGlobalsWithCalls(p *IRProgram,q *typedIRInterfacePlanne
             for n:=ast.Node(use);n!=nil;n=parents[n]{
                 if body,yes:=n.(*ast.BlockStmt);yes&&byBody[body]!=nil{f=byBody[body];break}
                 if mixedInit!=nil&&calls.startupShared(id)&&initExpr[n]{f=mixedInit;break}
+                if headerInit!=nil&&headerRHS[n]{f=headerInit;break}
             }
             if f==nil{return nil,false}
             var n ast.Node=use
@@ -162,7 +181,7 @@ func prepareTypedIRWorkerGlobalsWithCalls(p *IRProgram,q *typedIRInterfacePlanne
                 k:=useKey{f,pl.Span}
                 if f.InitOwner{
                     if _,isRead:=uses[k];!isRead{initRoots[pl.ID]=true;continue}
-                    if f!=mixedInit||!calls.startupShared(id){return nil,false}
+                    if !(f==mixedInit&&calls.startupShared(id)||f==headerInit&&headerInit!=nil){return nil,false}
                 }
                 if _,found:=uses[k];!found{return nil,false};roots[pl.ID]=k
             }

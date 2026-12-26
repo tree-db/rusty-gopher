@@ -13,15 +13,19 @@ import (
 // an addressable subplace, an opaque call, or a return makes it ineligible.
 type typedIRParentHeaders struct {
     owner *IRFunction
+    global *typedIRParentGlobalHeaders
     values map[IRValueID]bool
     slots map[IRSymbolID]bool
     sites map[typedIRParentHeaderSite]IROp
 }
 type typedIRParentHeaderSite struct{ block IRBlockID; index int }
-func (h *typedIRParentHeaders) value(f *IRFunction,v IRValueID)bool{return h!=nil&&f==h.owner&&h.values[v]}
-func (h *typedIRParentHeaders) slot(id IRSymbolID)bool{return h!=nil&&h.slots[id]}
+func (h *typedIRParentHeaders) value(f *IRFunction,v IRValueID)bool{return h!=nil&&(f==h.owner&&h.values[v]||h.global!=nil&&h.global.values[f][v])}
+func (h *typedIRParentHeaders) slot(id IRSymbolID)bool{return h!=nil&&(h.slots[id]||h.global!=nil&&h.global.slots[id])}
+func (h *typedIRParentHeaders) globalSlot(id IRSymbolID)bool{return h!=nil&&h.global!=nil&&h.global.globals[id]}
+func (h *typedIRParentHeaders) any()bool{return h!=nil&&(len(h.values)!=0||h.global!=nil&&len(h.global.globals)!=0)}
 func (h *typedIRParentHeaders) site(f *IRFunction,b IRBlockID,index int,op IROp)bool{
-    if h==nil||f!=h.owner{return false};o,ok:=h.sites[typedIRParentHeaderSite{b,index}];return ok&&o==op
+    if h==nil{return false};if f==h.owner{if o,ok:=h.sites[typedIRParentHeaderSite{b,index}];ok&&o==op{return true}}
+    if h.global!=nil{o,ok:=h.global.sites[typedIRGlobalHeaderSite{f,b,index}];return ok&&o==op};return false
 }
 func (s *typedIRSharedPointerPlan) headers()*typedIRParentHeaders{
     if s==nil||s.parentMaps==nil{return nil};return s.parentMaps.headers
