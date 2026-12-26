@@ -30,6 +30,7 @@ type typedIRSharedPointerPlan struct {
     equal *typedIRSharedEqualPlan
     parentMaps *typedIRParentMaps
     parentCalls *typedIRParentCalls
+    region *typedIRParentRegion
     spawned map[IRSymbolID]*IRFunction
     interfaceSites map[typedIRSharedInterfaceSite]typedIRSharedInterfaceBinding
     selectSites map[typedIRSharedInterfaceSite]typedIRSharedSelectBinding
@@ -142,6 +143,7 @@ func prepareTypedIRSharedPointers(p *IRProgram, q *typedIRInterfacePlanner) (*ty
     var workerGlobals *typedIRWorkerGlobals
     var parentMaps *typedIRParentMaps
     var parentCalls *typedIRParentCalls
+    region:=prepareTypedIRParentRegion(p,q,empty)
     if empty {
         var ok bool
         parentCalls=prepareTypedIRParentCalls(p,q)
@@ -151,7 +153,7 @@ func prepareTypedIRSharedPointers(p *IRProgram, q *typedIRInterfacePlanner) (*ty
     }else{
         for _,sym:=range p.Symbols[1:] { if sym.Kind==IRSymbolVar && (sym.Global||sym.External) { return fail("global or external variable storage") } }
     }
-    plan:=&typedIRSharedPointerPlan{program:p,values:map[IRTypeID]bool{},emptyInterface:empty,workerGlobals:workerGlobals,parentMaps:parentMaps,parentCalls:parentCalls,spawned:map[IRSymbolID]*IRFunction{},interfaceSites:map[typedIRSharedInterfaceSite]typedIRSharedInterfaceBinding{},selectSites:map[typedIRSharedInterfaceSite]typedIRSharedSelectBinding{}}
+    plan:=&typedIRSharedPointerPlan{program:p,values:map[IRTypeID]bool{},emptyInterface:empty,workerGlobals:workerGlobals,parentMaps:parentMaps,parentCalls:parentCalls,region:region,spawned:map[IRSymbolID]*IRFunction{},interfaceSites:map[typedIRSharedInterfaceSite]typedIRSharedInterfaceBinding{},selectSites:map[typedIRSharedInterfaceSite]typedIRSharedSelectBinding{}}
     plan.equal=prepareTypedIRSharedEqual(plan,q)
     boolTemps:=prepareTypedIRSharedBoolTemps(p,q)
     outer:=map[*IRFunction]map[IRSymbolID]bool{}
@@ -180,12 +182,12 @@ func prepareTypedIRSharedPointers(p *IRProgram, q *typedIRInterfacePlanner) (*ty
     slot:=func(f *IRFunction,id IRSymbolID)bool{
         if id==0 || int(id)>=len(p.Symbols) { return false }
         s:=p.Symbols[id]
-        if parentMaps.slot(id){return true}
+        if parentMaps.slot(id)||region.slot(f,id){return true}
         if boolTemps.slots[f][id]{return checked(s.Type,false)}
         return s.ID==id && s.Kind==IRSymbolVar && !s.External && (!s.Global||workerGlobals.allows(id)) && checked(s.Type,true)
     }
     for _,f:=range p.Functions {
-        if parentCalls.owns(f){continue} // independently verified ordinary-renderer frame and boundary
+        if parentCalls.owns(f)||region.owns(f){continue} // independently verified ordinary-renderer frame and boundary
         if f==nil || f.Symbol==0 || p.Function(f.Symbol)!=f || len(f.Blocks)<2 || f.Entry==0 || len(f.Values)==0 || len(f.Places)==0 ||
             f.ManualAdapter!=0 || f.localResource!=nil || f.RangeDeferOwner!=0 || f.Receiver!=0 ||
             (!empty&&(f.Closure!=0||len(f.Captures)!=0||len(f.CapturedCells)!=0)) || f.Body==nil&&!f.InitOwner {
@@ -201,10 +203,10 @@ func prepareTypedIRSharedPointers(p *IRProgram, q *typedIRInterfacePlanner) (*ty
         if len(captured)!=len(outer[f]){return fail("incomplete actual immutable captured root census")}
         for _,id:=range f.Captures{if !literal||!slot(f,id){return fail("unproved spawned lexical capture carrier")}}
         for _,ids:=range [][]IRSymbolID{f.Params,f.Results,f.Locals} { for _,id:=range ids { if !slot(f,id) { return fail("unproved local storage carrier") } } }
-        for _,v:=range f.Values[1:] { if v.ID==0 || (!parentMaps.value(f,v.ID)&&!checked(v.Type,false)) { return fail("unproved evaluated value carrier") } }
+        for _,v:=range f.Values[1:] { if v.ID==0 || (!parentMaps.value(f,v.ID)&&!region.value(f,v.ID)&&!checked(v.Type,false)) { return fail("unproved evaluated value carrier") } }
         for _,place:=range f.Places[1:] {
             if place.Kind==IRPlaceBlank { continue }
-            if !parentMaps.place(f,place.ID)&&!boolTemps.places[f][place.ID]&&!checked(place.Type,true) { return fail("unproved addressable root/projection carrier") }
+            if !parentMaps.place(f,place.ID)&&!region.place(f,place.ID)&&!boolTemps.places[f][place.ID]&&!checked(place.Type,true) { return fail("unproved addressable root/projection carrier") }
             switch place.Kind {
             case IRPlaceSymbol: if !slot(f,place.Symbol) { return fail("global or unproved slot") }
             case IRPlaceIndex,IRPlaceField,IRPlaceDeref:
@@ -214,6 +216,7 @@ func prepareTypedIRSharedPointers(p *IRProgram, q *typedIRInterfacePlanner) (*ty
         for _,block:=range f.Blocks[1:] {
             switch block.Term.Kind { case IRJump,IRBranch,IRReturn,IRUnreachable: default:return fail("unproved control flow") }
             for j,i:=range block.Instrs {
+                if region.at(f,block.ID,j,i){continue}
                 if i.Symbol!=0 {
                     if int(i.Symbol)>=len(p.Symbols){return fail("unproved instruction symbol")}
                     ref:=p.Symbols[i.Symbol]
