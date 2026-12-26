@@ -1,0 +1,105 @@
+name: Ordinary unchanged bigalg observed-native candidate
+on:
+  pull_request:
+    paths:
+      - '.github/workflows/typed-ir-retained-bigalg-observed.yml'
+      - 'scripts/verify/verify-typed-ir-bigalg-observed.py'
+      - 'testdata/typed_ir/retained-bigalg-observed/**'
+permissions:
+  contents: read
+concurrency:
+  group: typed-ir-retained-bigalg-observed-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+jobs:
+  bigalg-candidate:
+    name: Optional / first current unchanged bigalg candidate (no native replay)
+    if: ${{ github.event.pull_request.head.repo.full_name == github.repository && github.head_ref == 'generic/retained-bigalg-primitive-slice-print' }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    env:
+      GOTOOLCHAIN: local
+      GOENV: 'off'
+      GOWORK: 'off'
+      GOFLAGS: ''
+      GOOS: linux
+      GOARCH: amd64
+      GOAMD64: v1
+      CGO_ENABLED: '0'
+      GOEXPERIMENT: ''
+      GODEBUG: ''
+      GOFIPS140: 'off'
+      GOCACHEPROG: ''
+      GOMAXPROCS: '2'
+      GOTELEMETRY: 'off'
+      GOPROXY: 'off'
+      GOSUMDB: 'off'
+      RUSTUP_TOOLCHAIN: '1.93.1'
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          persist-credentials: false
+          fetch-depth: 2
+      - uses: ./.github/actions/toolchain
+      - name: First actual current unchanged bigalg candidate
+        shell: bash
+        env:
+          EVENT_HEAD: ${{ github.event.pull_request.head.sha }}
+          EXPECTED_BASE: 887384663f3ef50c1e07ad735295ab0448edc165
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          test "$(git rev-parse HEAD^1)" = "$EXPECTED_BASE"
+          test "$(git rev-parse HEAD^1^{tree})" = 1eab036e1e0d0217b1e0b1b852def3f5bae700cb
+          test "$(git rev-parse HEAD^2)" = "$EVENT_HEAD"
+          test "$(git rev-parse HEAD^{tree})" = "$(git rev-parse "$EVENT_HEAD^{tree}")"
+          test -z "$(git status --porcelain --untracked-files=all)"
+          test "$(git diff --name-only HEAD^1 HEAD)" = "$(printf '%s\n' \
+            '.github/workflows/typed-ir-retained-bigalg-observed.yml' \
+            'scripts/verify/verify-typed-ir-bigalg-observed.py' \
+            'testdata/typed_ir/retained-bigalg-observed/manifest.json')"
+          test "$(git rev-parse HEAD:scripts/verify/verify-typed-ir-bigalg-observed.py)" = 3a611cf1892b03bf5416ebfaaa24f75f8d208949
+          test "$(git rev-parse HEAD:testdata/typed_ir/retained-bigalg-observed/manifest.json)" = b71435d7bba9970b19c5a580d219baf987bb276e
+          test "$(git rev-parse HEAD:audits/official-go/cohorts/typed-ir-aggregate-loop-interface.json)" = f9a62005a03518a545c0d5b50a33990d5ca800de
+          test "$(git rev-parse HEAD:internal/compiler/runtime/go_memory.rs)" = 937f50004789961a3aad7fcc9004964f083d8340
+          test "$(git rev-parse HEAD:internal/compiler/typed_ir_rust.go)" = b81da6fb61a16631c9cd5c3c191c3a666033ed95
+          tmp="$(realpath "$RUNNER_TEMP")"
+          go build -p=2 -mod=readonly -trimpath -buildvcs=false -o "$tmp/bigalg-compiler" .
+          test "$(sha256sum "$tmp/bigalg-compiler" | cut -d' ' -f1)" = 21435ee2648663b671b7d4469084d7e9e70b70327111b5bada740f6588c56341
+          printf 'run=%s\nattempt=%s\ncheckout=%s\ntree=%s\nactual_base=%s\nhead=%s\n' "$GITHUB_RUN_ID" "$GITHUB_RUN_ATTEMPT" "$GITHUB_SHA" "$(git rev-parse HEAD^{tree})" "$EXPECTED_BASE" "$EVENT_HEAD" > "$tmp/bigalg-provenance.txt"
+          python3 -IB scripts/verify/verify-typed-ir-bigalg-observed.py --compiler "$tmp/bigalg-compiler" --manifest testdata/typed_ir/retained-bigalg-observed/manifest.json --go "$(command -v go)" --cargo "$(rustup which cargo)" --rustc "$(rustup which rustc)" --out "$tmp/bigalg-proof"
+          python3 -IB - "$tmp/bigalg-proof" <<'PY'
+          import json,sys
+          from pathlib import Path
+          root=Path(sys.argv[1])
+          r=json.loads((root/"receipt.json").read_bytes())
+          assert r["native_reexecution"] is False and r["prior_raw_receipt_embedded"] is False and r["raw_transfer"] is False
+          row,=r["cases"]
+          assert row["id"]=="bigalg" and row["native_executed"] is False and row["native_reexecution"] is False
+          if row["status"]=="pass":
+              assert row["translation"]["exit"]==0 and set(row["profiles"])=={"debug","release"}
+              assert all(p["build"]["exit"]==0 and p["run"]["exit"]==0 and p["run"]["stdout"]["bytes"]==p["run"]["stderr"]["bytes"]==0 for p in row["profiles"].values())
+          else:
+              assert row["status"]=="structured-refusal" and row["translation"]["exit"]==2 and not row["profiles"] and not (root/"bigalg"/"generated").exists()
+          PY
+      - name: Retain first current candidate proof only
+        if: always()
+        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f
+        with:
+          name: typed-ir-retained-bigalg-observed-${{ github.run_id }}-${{ github.run_attempt }}-${{ github.sha }}
+          retention-days: 14
+          if-no-files-found: warn
+          path: |
+            ${{ runner.temp }}/bigalg-provenance.txt
+            ${{ runner.temp }}/bigalg-proof/*.json
+            ${{ runner.temp }}/bigalg-proof/*/*.json
+            ${{ runner.temp }}/bigalg-proof/*/*.stdout
+            ${{ runner.temp }}/bigalg-proof/*/*.stderr
+            ${{ runner.temp }}/bigalg-proof/*/*.status
+            ${{ runner.temp }}/bigalg-proof/*/*.d
+            ${{ runner.temp }}/bigalg-proof/*/source/*
+            ${{ runner.temp }}/bigalg-proof/*/generated/src/**/*.rs
+            ${{ runner.temp }}/bigalg-proof/*/generated/go2rust-*.json
+            ${{ runner.temp }}/bigalg-proof/*/generated/Cargo.*
+            ${{ runner.temp }}/bigalg-proof/*/generated/LICENSE*
+            ${{ runner.temp }}/bigalg-proof/*/generated/PATENTS-Go
+            ${{ runner.temp }}/bigalg-proof/*/generated/rustfmt.toml
