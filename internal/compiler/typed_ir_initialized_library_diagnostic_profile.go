@@ -79,10 +79,16 @@ func typedIRInitializedLibraryDiagnosticFrozenDifference(original,frozen map[str
     keys:=make([]string,0,len(original))
     for k:=range original{keys=append(keys,k)}
     sort.Strings(keys)
+    differences,onlyGCCFlags:=0,false
     for _,k:=range keys{
         if k=="GOENV"{continue}
-        if actual,ok:=frozen[k];!ok{return "missing_effective_key"}else if actual!=original[k]{return "different_effective_value"}
+        if actual,ok:=frozen[k];!ok{return "missing_effective_key"}else if actual!=original[k]{
+            differences++
+            onlyGCCFlags=k=="GOGCCFLAGS"
+        }
     }
+    if differences==1&&onlyGCCFlags{return "different_only_GOGCCFLAGS"}
+    if differences!=0{return "different_effective_value"}
     return ""
 }
 
