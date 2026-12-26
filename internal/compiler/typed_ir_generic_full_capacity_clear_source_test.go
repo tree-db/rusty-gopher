@@ -47,6 +47,8 @@ func main(){
     p,b,q,_,e:=typedIRRecursiveAcyclicSourcePrepare(root)
     if e!=nil||p==nil||b==nil||q==nil{t.Fatal("actual ordinary generic source preparation",e)}
     specializations:=map[IRInstanceID]types.Type{}
+    type selectedEmission struct{ fn *IRFunction; ops []IRInstr; term IRTerminator }
+    selected:=map[IRInstanceID]selectedEmission{}
     for _,f:=range p.Functions{
         if f==nil||f.Decl==nil||f.Decl.Name==nil||f.Decl.Name.Name!="recycle"{continue}
         inst:=b.Graph.Instance(f.Instance)
@@ -154,23 +156,27 @@ func main(){
             t.Fatal("actual clear-before-zero-length-view custody")
         }
         stores,returned:=0,0
+        var fullStore IRInstr
+        var returnTerm IRTerminator
         for _,bb:=range f.Blocks[1:]{
             for j,i:=range bb.Instrs{
                 if i.Op==IRStore&&len(i.Places)==1&&len(i.Inputs)==1&&i.Places[0]!=0&&int(i.Places[0])<len(f.Places)&&f.Places[i.Places[0]].Symbol==fullSlot{
                     if bb.ID!=fullIR.block||j<=fullIR.index||j>=clearLoad.index||i.Inputs[0]!=fullIR.op.Results[0]{
                         t.Fatal("actual full-cap header stored before clear")
                     }
+                    fullStore=i
                     stores++
                 }
             }
             if bb.Term.Kind==IRReturn&&bb.Term.Span==p.SpanNode(ret)&&len(bb.Term.Inputs)==1&&
-                bb.Term.Inputs[0]==zeroIR.op.Results[0]{returned++}
+                bb.Term.Inputs[0]==zeroIR.op.Results[0]{returnTerm=bb.Term;returned++}
         }
         zero:=find(IRConst,zeroView.High)
         if zero.block!=zeroIR.block||zero.index>=zeroIR.index||len(zero.op.Results)!=1||
             zero.op.Results[0]!=zeroIR.op.Inputs[1]||zero.op.Constant==nil||constant.Sign(zero.op.Constant)!=0||
             stores!=1||returned!=1{t.Fatal("actual literal zero high bound and full-cap return")}
         if e=verifyTypedIRFunction(p,f);e!=nil{t.Fatal("actual ordinary generic concrete function",e)}
+        selected[f.Instance]=selectedEmission{f,[]IRInstr{fullLoad.op,capLoad.op,capIR.op,fullIR.op,fullStore,clearLoad.op,clearIR.op,zeroLoad.op,zero.op,zeroIR.op},returnTerm}
     }
     if len(specializations)!=2{t.Fatal("actual distinct scalar and pointer element instantiations",len(specializations))}
     scalar,pointer:=0,0
@@ -183,5 +189,40 @@ func main(){
     if scalar!=1||pointer!=1{t.Fatal("actual concrete int and local pointer element source roots")}
     if e=emitTypedIR(p,q);e!=nil{t.Fatal("actual generic full-capacity clearing ordinary source emission",e)}
     rust:=string(p.Compiler.files["src/go/main.rs"])
-    if strings.Count(rust,".clear()")<2||strings.Count(rust,".view(")<4{t.Fatal("actual emitted ordinary full-capacity views and clear operations")}
+    // Physical emission must belong to each concrete instance, not
+    // a count shared across main or a different specialization.
+    if len(selected)!=2{t.Fatal("actual selected emission roster")}
+    for id,plan:=range selected{
+        if plan.fn==nil||plan.fn.Instance!=id||b.functions[id]!=plan.fn.Symbol{
+            t.Fatal("actual emitted concrete function identity")
+        }
+        renderer:=irRustEmitter{p:p,interfaces:q,fn:plan.fn}
+        marker:="pub fn "+renderer.unqualified(plan.fn.Symbol)+"("
+        if strings.Count(rust,marker)!=1{t.Fatal("actual unique concrete function source marker",id,marker)}
+        at:=strings.Index(rust,marker)
+        body:=rust[at:]
+        if next:=strings.Index(body[len(marker):],"\npub fn ");next>=0{
+            body=body[:len(marker)+next]
+        }
+        if strings.Count(body,".clear()")!=1||strings.Count(body,".view(")!=2{
+            t.Fatal("actual distinct clear and two views in concrete specialization",id)
+        }
+        consumed:=0
+        for _,op:=range plan.ops{
+            rendered,err:=renderer.instruction(op)
+            if err!=nil{t.Fatal("actual selected ordinary instruction re-render",err)}
+            line:=strings.TrimSpace(rendered)
+            if line==""||strings.Count(body,line)!=1{
+                t.Fatal("actual single selected physical source operation",id,op.Op,line)
+            }
+            relative:=strings.Index(body[consumed:],line)
+            if relative<0{t.Fatal("actual ordered physical source operation",id,op.Op,line)}
+            consumed+=relative+len(line)
+        }
+        rendered,err:=renderer.terminator(plan.term)
+        line:=strings.TrimSpace(rendered)
+        if err!=nil||line==""||strings.Count(body,line)!=1||!strings.Contains(body[consumed:],line){
+            t.Fatal("actual physical zero-length selected result after clear",id,line,err)
+        }
+    }
 }
