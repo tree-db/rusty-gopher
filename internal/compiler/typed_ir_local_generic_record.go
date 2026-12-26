@@ -94,11 +94,38 @@ func(s *typedIRSubstitution) checkedLocalGenericOrigin(origin *types.Named)(*ast
 // Concrete ordinary records and their nonrecursive component types.
 // This first scope does not grant an interface, callable, channel,
 // native/foreign, opaque, recursive or raw carrier.
+// Each exact concrete shape traversal has two separate states.
+// Completed successes are reusable within that traversal, while an
+// edge to an active type is still rejected. A shared acyclic named
+// type graph does not expand once for every incoming path.
+type typedIRLocalGenericConcreteTraversal struct{
+    program *IRProgram
+    active map[types.Type]bool
+    complete map[types.Type]bool
+    expanded int
+}
+
+func newTypedIRLocalGenericConcreteTraversal(p *IRProgram,active map[types.Type]bool)*typedIRLocalGenericConcreteTraversal{
+    if active==nil{active=map[types.Type]bool{}}
+    return &typedIRLocalGenericConcreteTraversal{program:p,active:active,complete:map[types.Type]bool{}}
+}
+
 func typedIRLocalGenericConcrete(p *IRProgram,t types.Type,active map[types.Type]bool)bool{
-    if p==nil||t==nil{return false}
+    return newTypedIRLocalGenericConcreteTraversal(p,active).visit(t)
+}
+
+func(v *typedIRLocalGenericConcreteTraversal) visit(t types.Type)(accepted bool){
+    if v==nil||v.program==nil||t==nil{return false}
+    p:=v.program
     t=types.Unalias(t)
-    if active[t]{return false}
-    active[t]=true;defer delete(active,t)
+    if v.active[t]{return false}
+    if v.complete[t]{return true}
+    v.expanded++
+    v.active[t]=true
+    defer func(){
+        delete(v.active,t)
+        if accepted{v.complete[t]=true}
+    }()
     switch x:=t.(type){
     case *types.Basic:
         return x.Kind()!=types.UnsafePointer&&x.Info()&types.IsUntyped==0&&
@@ -106,21 +133,20 @@ func typedIRLocalGenericConcrete(p *IRProgram,t types.Type,active map[types.Type
     case *types.Named:
         if x.Obj()==nil||x.Obj().Pkg()==nil||p.packageIDs[x.Obj().Pkg()]==0||
             typedIRParamLen(x.TypeParams())!=x.TypeArgs().Len()||x.NumMethods()!=0{return false}
-        for j:=0;j<x.TypeArgs().Len();j++{if !typedIRLocalGenericConcrete(p,x.TypeArgs().At(j),active){return false}}
-        return typedIRLocalGenericConcrete(p,x.Underlying(),active)
-    case *types.Pointer:return typedIRLocalGenericConcrete(p,x.Elem(),active)
-    case *types.Slice:return typedIRLocalGenericConcrete(p,x.Elem(),active)
+        for j:=0;j<x.TypeArgs().Len();j++{if !v.visit(x.TypeArgs().At(j)){return false}}
+        return v.visit(x.Underlying())
+    case *types.Pointer:return v.visit(x.Elem())
+    case *types.Slice:return v.visit(x.Elem())
     case *types.Array:
         // Existing ordinary fixed-array value storage, including its
         // element-wise value copy and indexed Place. Admit only a
         // positive checked extent with a concrete finite component
         // and a valid selected Go target layout.
-        return x.Len()>0&&typedIRLocalGenericConcrete(p,x.Elem(),active)&&
-            p.GoSizes!=nil&&p.GoSizes.Sizeof(x)>=0
+        return x.Len()>0&&v.visit(x.Elem())&&p.GoSizes!=nil&&p.GoSizes.Sizeof(x)>=0
     case *types.Struct:
         for j:=0;j<x.NumFields();j++{
             field:=x.Field(j)
-            if field==nil||field.Name()=="_"||field.Embedded()||!typedIRLocalGenericConcrete(p,field.Type(),active){return false}
+            if field==nil||field.Name()=="_"||field.Embedded()||!v.visit(field.Type()){return false}
         }
         return true
     }
