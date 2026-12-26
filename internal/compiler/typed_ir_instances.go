@@ -38,6 +38,7 @@ type typedIRDeclaration struct {
 	decl *ast.FuncDecl
 }
 type typedIRInstanceGraph struct {
+	localGenericProgram *IRProgram // exact independently selected ordinary local generic type context only
     constantEarlyReturnProgram *IRProgram // exact explicitly eligible ordinary graph/lower program only
  archiveCutObservation *typedIROwnedV11GraphObservation // nonemitting exact source-cut probe only
 	context *types.Context
@@ -92,7 +93,15 @@ func buildTypedIRInstanceGraphWithArchiveCutObservation(order []*Package,roots [
 // Existing source-policy and archive observers keep their original graph
 // expansion. Only the actual ordinary program preparation may explicitly
 // carry this matching ordinary-program eligibility, not a source policy.
-func buildTypedIRInstanceGraphWithOrdinaryProgram(order []*Package,roots []typedIRRoot,manual *typedIRManualPlan,sourceProgram *IRProgram,cut *typedIROwnedV11GraphObservation,ordinaryProgram *IRProgram)(*typedIRInstanceGraph,error) {
+func buildTypedIRInstanceGraphWithOrdinaryProgram(order []*Package,roots []typedIRRoot,manual *typedIRManualPlan,sourceProgram *IRProgram,cut *typedIROwnedV11GraphObservation,ordinaryProgram *IRProgram,localGenericPrograms ...*IRProgram)(*typedIRInstanceGraph,error) {
+ var localGenericProgram *IRProgram
+ if len(localGenericPrograms)!=0{
+  if len(localGenericPrograms)!=1||manual!=nil||sourceProgram!=nil||cut!=nil||ordinaryProgram!=localGenericPrograms[0]||
+   !typedIRLocalGenericGraphProgram(localGenericPrograms[0],order,roots){
+   return nil,fmt.Errorf("different actual ordinary local generic source graph")
+  }
+  localGenericProgram=localGenericPrograms[0]
+ }
  if ordinaryProgram!=nil{
   if !typedIRCheckedConstantEarlyReturnOrdinaryProgram(ordinaryProgram)||manual!=nil||sourceProgram!=nil||cut!=nil||
    len(order)!=len(ordinaryProgram.InitPackages){
@@ -183,6 +192,7 @@ func buildTypedIRInstanceGraphWithOrdinaryProgram(order []*Package,roots []typed
 		return nil,fmt.Errorf("instance graph: different actual manual source plan")
 	}
 	q:=&typedIRInstanceGraph{
+		localGenericProgram:localGenericProgram,
 		context:types.NewContext(),manualPlan:manual,selectedSourceProgram:sourceProgram,archiveCutObservation:cut,constantEarlyReturnProgram:ordinaryProgram,order:append([]*Package(nil),order...),
 		packages:map[*types.Package]*Package{},decls:map[*types.Func]typedIRDeclaration{},
 		byOrigin:map[*types.Func][]IRInstanceID{},initOwners:map[*types.Package]IRInstanceID{},
@@ -327,6 +337,7 @@ func(q *typedIRInstanceGraph) substitution(owner *ast.FuncDecl,bindings map[*typ
 	s.templateLocalOwners=q.templateLocalOwners
 	s.interfaceMethodOrigins=q.interfaceMethodOrigins
 	s.owner=owner
+	s.localGenericProgram=q.localGenericProgram
 	return s
 }
 
@@ -668,6 +679,10 @@ func(q *typedIRInstanceGraph) ActualType(id IRInstanceID,t types.Type)(types.Typ
 // expanded into its underlying struct, avoiding infinite recursion
 // and preserving Go nominal identity.
 type typedIRSubstitution struct {
+	localGenericProgram *IRProgram // same actual ordinary source graph, not inferred by a type name
+	localGenericOrigins map[*types.TypeName]*ast.TypeSpec
+	localGenericRows map[*types.TypeName][]*typedIRLocalGenericRecord
+	localGenericActive map[*types.TypeName]bool
 	context *types.Context
 	bindings map[*types.TypeParam]types.Type
 	memo map[types.Type]types.Type
@@ -744,6 +759,7 @@ func(s *typedIRSubstitution) substitute(t types.Type)(types.Type,error) {
 				return nil,fmt.Errorf("unmaterialized foreign local nominal type %s",obj.Name())
 			}
 			if typedIRParamLen(x.TypeParams())!=0||len(typedIRCopyTypeArgs(x.TypeArgs()))!=0{
+				if s.localGenericProgram!=nil{return s.localParameterizedRecord(x)}
 				return nil,fmt.Errorf("generic local type with its own type parameters is not yet lowered: %s",obj.Name())
 			}
 			// Intern a fresh local nominal before substituting its

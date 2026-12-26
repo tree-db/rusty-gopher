@@ -49,7 +49,8 @@ func lowerTypedIR(p *IRProgram)error{return lowerIRFunctions(p,nil)}
 // only new shells, never replays already lowered bodies.
 func lowerTypedIRInstances(p *IRProgram,b *typedIRInstanceBindings)error{
     if b==nil||b.Program!=p||b.Graph==nil{return fmt.Errorf("missing concrete typed IR bindings")}
-    return lowerIRFunctions(p,b)
+    if err:=lowerIRFunctions(p,b);err!=nil{return err}
+    return validateTypedIRLocalGenericStorage(p,b)
 }
 func lowerIRFunctions(p *IRProgram,b *typedIRInstanceBindings)(err error){
     defer func(){
@@ -494,6 +495,7 @@ func(l *irASTLower) declarations(g *ast.GenDecl){
         for _,spec:=range g.Specs{
             t,ok:=spec.(*ast.TypeSpec);if !ok{l.bad(spec,"unproved local type declaration")}
             o:=l.p.Info.Defs[t.Name];if o==nil{l.bad(t,"unbound local type")}
+            if l.localGenericDeclarationTypeOnly(t){continue}
             l.typeID(o.Type(),t)
         }
     case token.CONST:
