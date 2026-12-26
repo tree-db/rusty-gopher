@@ -1,0 +1,81 @@
+name: Ordinary typed-IR conditional local interface-field dispatch qualification
+on:
+  pull_request:
+    paths:
+      - '.github/workflows/typed-ir-conditional-interface-dispatch-neutral.yml'
+      - 'scripts/verify/verify-typed-ir-conditional-interface-dispatch-neutral.py'
+      - 'testdata/typed_ir/conditional_interface_dispatch_neutral/**'
+permissions:
+  contents: read
+jobs:
+  source-first:
+    name: Optional / actual ordinary local interface-field dispatch source and fresh parity
+    if: ${{ github.head_ref == 'qualify/conditional-interface-dispatch-ordinary' && github.base_ref == 'qualify/frozen-conditional-interface-dispatch-0da7b207' && github.event.pull_request.head.repo.full_name == github.repository }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          persist-credentials: false
+          fetch-depth: 2
+      - name: Check exact frozen ordinary compiler and authored fixture
+        shell: bash
+        env:
+          EVENT_HEAD: ${{ github.event.pull_request.head.sha }}
+          EVENT_BASE: ${{ github.event.pull_request.base.sha }}
+        run: |
+          set -euo pipefail
+          expected_base=0da7b207dd8fa560aa201239b9ad95d1c9966ba6
+          test "$EVENT_BASE" = "$expected_base"
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          test "$(git rev-parse HEAD^1)" = "$expected_base"
+          test "$(git rev-parse HEAD^1^{tree})" = '1e70547ae90fa56866d03799562cb35db81aaa6b'
+          test "$(git rev-parse HEAD^2)" = "$EVENT_HEAD"
+          test "$(git rev-parse HEAD^{tree})" = "$(git rev-parse "$EVENT_HEAD^{tree}")"
+          test "$(git rev-parse HEAD:internal/compiler)" = '3be33aae564e0f57fe7c33f4c968d389fffc9237'
+          test "$(git rev-parse HEAD:internal/compiler/runtime)" = 'a2944a6335a58ebc4d770bdf36f0e64315fde584'
+          paths="$(printf '%s\n' '.github/workflows/typed-ir-conditional-interface-dispatch-neutral.yml' 'scripts/verify/verify-typed-ir-conditional-interface-dispatch-neutral.py' 'testdata/typed_ir/conditional_interface_dispatch_neutral/go.mod.txt' 'testdata/typed_ir/conditional_interface_dispatch_neutral/main.go.txt' 'testdata/typed_ir/conditional_interface_dispatch_neutral/review-main.go.txt')"
+          test "$(git diff --name-only --no-renames "$expected_base" "$EVENT_HEAD" | LC_ALL=C sort)" = "$paths"
+          test "$(git hash-object testdata/typed_ir/conditional_interface_dispatch_neutral/go.mod.txt)" = '92c2e1a1984ef36b4fb5e903c576a77ce2dbf108'
+          test "$(git hash-object testdata/typed_ir/conditional_interface_dispatch_neutral/main.go.txt)" = 'ee2fa7f6e3b6e5ee06a935168d7dc2abea8d467e'
+          test "$(git hash-object testdata/typed_ir/conditional_interface_dispatch_neutral/review-main.go.txt)" = '461ac3473144d248775e05227b07b1a6d8583c56'
+          test "$(git hash-object scripts/verify/verify-typed-ir-conditional-interface-dispatch-neutral.py)" = 'cea60f51cb8a2791c047030f6d7eb51d8942ac6b'
+          python3 -B -c 'import ast,pathlib; ast.parse(pathlib.Path("scripts/verify/verify-typed-ir-conditional-interface-dispatch-neutral.py").read_text(encoding="utf-8"))'
+          test -z "$(git status --porcelain=v1 --untracked-files=all)"
+      - uses: actions/setup-go@924ae3a1cded613372ab5595356fb5720e22ba16
+        with:
+          go-version: '1.26.3'
+          check-latest: false
+          cache: false
+      - name: Actual ordinary checked typed-IR source admission only
+        id: source
+        shell: bash
+        run: |
+          set -euo pipefail
+          python3 -B scripts/verify/verify-typed-ir-conditional-interface-dispatch-neutral.py source --control focused-review \
+            --repository "$GITHUB_WORKSPACE" --proof "$RUNNER_TEMP/conditional-interface-dispatch-proof" \
+            --work "$RUNNER_TEMP/conditional-interface-dispatch-work"
+          test -f "$RUNNER_TEMP/conditional-interface-dispatch-proof/SOURCE-RESULT.json"
+          test ! -e "$RUNNER_TEMP/conditional-interface-dispatch-proof/STOP.json"
+          test -z "$(git status --porcelain=v1 --untracked-files=all)"
+      - name: Install Rust only after genuine ordinary source emission
+        if: steps.source.outcome == 'success'
+        shell: bash
+        run: rustup toolchain install 1.93.1 --profile minimal --no-self-update
+      - name: Actual new Rust debug/release builds and one fresh native parity
+        if: steps.source.outcome == 'success'
+        shell: bash
+        run: |
+          set -euo pipefail
+          python3 -B scripts/verify/verify-typed-ir-conditional-interface-dispatch-neutral.py runtime --control focused-review \
+            --repository "$GITHUB_WORKSPACE" --proof "$RUNNER_TEMP/conditional-interface-dispatch-proof" \
+            --work "$RUNNER_TEMP/conditional-interface-dispatch-work"
+          test -f "$RUNNER_TEMP/conditional-interface-dispatch-proof/RESULT.json"
+          test -z "$(git status --porcelain=v1 --untracked-files=all)"
+      - name: Preserve actual source refusal or fresh qualified outputs
+        if: always() && steps.source.outcome != 'skipped'
+        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f
+        with:
+          name: conditional-interface-dispatch-ordinary-${{ github.run_id }}-${{ github.run_attempt }}-${{ github.sha }}
+          path: ${{ runner.temp }}/conditional-interface-dispatch-proof
+          if-no-files-found: error
