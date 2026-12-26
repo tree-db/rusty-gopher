@@ -3,7 +3,7 @@
 import argparse,hashlib,json,os,stat,subprocess,sys,types,zipfile
 from pathlib import Path
 SOURCE_HELPER_SHA="0b01bdcaa1723ae1e2e861559b93137b9ad39c2a038078b04dd9de8cbeb02f82"
-RUNTIME_HELPER_SHA="4f05869bfeb417126b44d58bbf1f4bd3039bfdb5b6ea1418bf099d87f6298d82"
+RUNTIME_HELPER_SHA="b3909d505086671f4ff993829efaa3552edc206be5b60c02cfcc55570414a3f3"
 PRIOR_GET_PRIMARY="go2rust-archived-owned-projected-methods-get-experiment.json"
 PRIOR_GET_LEDGER="go2rust-archived-owned-projected-methods-get-ownership.json"
 PRIOR_FIXTURE="testdata/typed_ir/treedb_readonly_original_projected_get/"
@@ -506,6 +506,39 @@ def qualify_projected_get_append_provider_tests(nd,proof,cargo,binname,crate,sou
         "prior_provider_native_or_rust_application_reexecution":False,"expected_values_or_transcript_supplied_to_tests":False,"database_and_emitted_source_immutable":True}
     nd.write(proof/"ACTUAL-NEW-PROJECTED-GET-APPEND-PROVIDER-TESTS.json",(json.dumps(result,sort_keys=True,indent=2)+"\n").encode())
     return result
+PRIOR_APPEND_REFUSAL=(61077271,"9f10232ea49b97762b9ee3b7005f6b725fc438cd0312132cfb97173cabb246ed",965,
+    "aa3251734ad867cd59570559d0ca2e84bd49285ceb595ceaeab23bc854175013",225390060)
+def retain_actual_prior_get_append_refusal(shared,ctx,archive):
+    nd=ctx.nd;proof=ctx.proof;retained=proof/"RETAINED-ACTUAL-FIRST-GET-APPEND-SOURCE-REFUSAL"
+    with shared.exact_known_archive(archive,PRIOR_APPEND_REFUSAL) as z:
+        ix,rows=shared.archive_index(z,PRIOR_APPEND_REFUSAL)
+        req(sum(r["bytes"] for r in rows.values())==PRIOR_APPEND_REFUSAL[4],"different exact measured previous actual GetAppend expanded roster")
+        stop=shared.copy_member(nd,z,ix,rows,"STOP.json",retained/"STOP.json","42151197504ae7a19bc74ad4c488d81f5c092dda742d1da437f19158b994c835")
+        req(len(stop)==214 and nd.object_json(stop)["translation_launched"] is True,"different exact measured previous actual compiler CLI refusal")
+        for stage,exitcode in (("compiler-build",0),("translation",2)):
+            data=shared.copy_member(nd,z,ix,rows,stage+".status.json",retained/(stage+".status.json"))
+            req(nd.object_json(data)["exit"]==exitcode,"different exact measured previous compiler/CLI statuses")
+            for suff in ("request.json","stdout","stderr"):
+                name=stage+"."+suff;shared.copy_member(nd,z,ix,rows,name,retained/name)
+        stderr=nd.raw(retained/"translation.stderr");req(len(stderr)==361 and sha(stderr)=="cfabf2d3061f4a463a892fad99d4d5ed39bf784a8e7acdabc29cf6db9eb9efb3"
+            and b"missing actual checked nominal treedb.dev/engine/page.EntryRevision" in stderr and not nd.raw(retained/"translation.stdout"),
+            "different measured exact original GetAppend source missing nominal diagnostic")
+        binary=shared.copy_member(nd,z,ix,rows,"go2rust",retained/"compiler-elf","046248ed9215ffc83cabc7a308405ca7bec4985a7563e47c05bf010f4f24f920")
+        req(len(binary)==51591634 and binary.startswith(b"\x7fELF"),"different exact prior compiled but refused historical executable");(retained/"compiler-elf").chmod(0o400)
+        meta=shared.copy_member(nd,z,ix,rows,"ACTUAL-NEW-EXPLICIT-PROJECTED-GET-APPEND-INPUTS.json",retained/"INPUTS.json","e9eccb1ab3d246fedcd0e6a4dc593e76d14b7ecb63fb891355c6af085a920c75")
+        req(len(meta)==4332 and meta==nd.raw(proof/"ACTUAL-NEW-EXPLICIT-PROJECTED-GET-APPEND-INPUTS.json"),"different measured previous actual authored GetAppend input receipt")
+        previous=nd.object_json(meta)["actual_current_get_append_inputs"]
+        req(len(previous)==13,"different measured previous actual authored GetAppend input roster")
+        for name,pin in previous.items():
+            data=shared.member(z,ix,rows,"ACTUAL-NEW-EXPLICIT-PROJECTION-INPUTS/"+name)
+            req(shared.pin(data)==pin and nd.raw(ctx.stage/name)==data,"different actual previous current authored input bytes")
+        req(not any(n.startswith("generated-projected-methods-get-append/") for n in ix),"different measured actual no-emission refusal")
+        nd.emit_json(retained/"ACTUAL-RAW-PINS.json",rows)
+    nd.readonly(retained);before=nd.census(retained);old=ctx.immutable_prior
+    def immutable():
+        old();req(nd.census(retained)==before,"different immutable prior measured GetAppend refusal custody")
+    ctx.immutable_prior=immutable;immutable();ctx.check_source()
+
 def qualify_source(a,shared,runtime):
     ctx=shared.prepare_retained_observer_inputs(a);nd=ctx.nd;proof=ctx.proof
     shared.PHASE="retain_previous_actual_original_get_source_runtime_and_protected_source_only"
@@ -516,6 +549,8 @@ def qualify_source(a,shared,runtime):
     pins_raw=nd.raw(ctx.repo/(FIXTURE+"projection-source-pins.json"),1590,SOURCE_PINS_SHA);pins=nd.object_json(pins_raw)
     assets={m:(FIXTURE+name,{"bytes":size,"sha256":digest}) for m,(name,stage,size,digest) in APPEND_ASSETS.items()}
     outer=explicit_projected_get_append_inputs(shared,ctx,previous,pins,assets)
+    shared.PHASE="retain_measured_previous_actual_get_append_nominal_refusal_without_execution"
+    retain_actual_prior_get_append_refusal(shared,ctx,a.prior_get_append_refusal_artifact)
     compiler,compiler_pin=shared.build_fresh_integrated_compiler(ctx)
     output=proof/"generated-projected-methods-get-append"
     result=shared.run_fresh_integrated_translation(ctx,compiler,outer,output,"actual_new_original_projected_methods_get_append_translation")
@@ -600,7 +635,7 @@ def main():
     parser=argparse.ArgumentParser(description=__doc__);parser.add_argument("mode",choices=("source","runtime"))
     if initial.mode=="source":
         shared.add_retained_observer_source_arguments(parser)
-        for name in ("qualified-get-source-artifact","qualified-get-runtime-artifact","maintained-get-source-artifact","neutral-get-append-artifact"):
+        for name in ("qualified-get-source-artifact","qualified-get-runtime-artifact","maintained-get-source-artifact","neutral-get-append-artifact","prior-get-append-refusal-artifact"):
             parser.add_argument("--"+name,type=Path,required=True)
     else:runtime.add_frozen_runtime_arguments(parser)
     a=parser.parse_args()

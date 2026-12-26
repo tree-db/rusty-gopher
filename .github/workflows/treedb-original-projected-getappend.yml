@@ -41,11 +41,11 @@ jobs:
           test "$EVENT_BASE" = "$EXPECTED_BASE"
           expected="$(printf '%s\n' '.github/workflows/treedb-original-projected-getappend.yml' 'internal/compiler/typed_ir_archived_combined_candidate_observation.go' 'internal/compiler/typed_ir_archived_combined_global_observer_census.go' 'internal/compiler/typed_ir_archived_combined_startup_candidate.go' 'internal/compiler/typed_ir_archived_get_append_projected_ir.go' 'internal/compiler/typed_ir_archived_nil_append_get_ir.go' 'internal/compiler/typed_ir_archived_observer_only_active_opaque_targets.go' 'internal/compiler/typed_ir_archived_observer_only_active_original_root_plan.go' 'internal/compiler/typed_ir_archived_owned_library_emitter.go' 'internal/compiler/typed_ir_archived_owned_runnable_binding.go' 'internal/compiler/typed_ir_archived_owned_runnable_input.go' 'internal/compiler/typed_ir_archived_owned_runnable_ownership.go' 'internal/compiler/typed_ir_archived_owned_runnable_route.go' 'internal/compiler/typed_ir_archived_projected_get_active_calls.go' 'internal/compiler/typed_ir_archived_projected_get_append_active_calls.go' 'internal/compiler/typed_ir_archived_projected_get_append_input.go' 'internal/compiler/typed_ir_archived_projected_get_append_stats_return.go' 'internal/compiler/typed_ir_archived_projected_get_input.go' 'internal/compiler/typed_ir_archived_projected_has_active_calls.go' 'internal/compiler/typed_ir_archived_projected_methods_input.go' 'internal/compiler/typed_ir_archived_projected_nil_append_get_rust.go' 'internal/compiler/typed_ir_instances.go' 'internal/compiler/typed_ir_lower.go' 'internal/compiler/typed_ir_owned_resource_v12_entry_dynamic_provisional.go' 'internal/compiler/typed_ir_owned_resource_v12_entry_handle_ir_observation.go' 'internal/compiler/typed_ir_owned_resource_v12_entry_layout_ir.go' 'internal/compiler/typed_ir_owned_resource_v12_entry_layout_source.go' 'scripts/verify/qualify-treedb-original-projected-getappend.py' 'scripts/verify/verify-treedb-original-projected-getappend-rust.py' 'testdata/typed_ir/treedb_readonly_original_projected_get_append/hand_operations.rs' 'testdata/typed_ir/treedb_readonly_original_projected_get_append/projection-source-pins.json' 'testdata/typed_ir/treedb_readonly_original_projected_get_append/reader.rs')"
           test "$(git diff --name-only --no-renames "$EXPECTED_BASE" "$EVENT_HEAD" | LC_ALL=C sort)" = "$expected"
-          test "$(git rev-parse HEAD:internal/compiler)" = 'cfd4d6cb8620d2d8cf3f319c1dcf838837a81df3'
+          test "$(git rev-parse HEAD:internal/compiler)" = '99282ce8fe50a5f383abeded04802b2268578c6b'
           test "$(git rev-parse HEAD:internal/compiler/runtime)" = '58c78105e34d9670590cf8c5b6890739188ee5f0'
           printf '%s  %s\n' \
-            '3b5aa079ac5f3596ae6dfdefc1759ff5309d0c15b7095bfe02781ea242ca6ecd' scripts/verify/qualify-treedb-original-projected-getappend.py \
-            '4f05869bfeb417126b44d58bbf1f4bd3039bfdb5b6ea1418bf099d87f6298d82' scripts/verify/verify-treedb-original-projected-getappend-rust.py \
+            '55df48837c55669d7475a1239d4f516f4138aefaa99f0ca273c4d9e8f3c0751b' scripts/verify/qualify-treedb-original-projected-getappend.py \
+            'b3909d505086671f4ff993829efaa3552edc206be5b60c02cfcc55570414a3f3' scripts/verify/verify-treedb-original-projected-getappend-rust.py \
             '0b01bdcaa1723ae1e2e861559b93137b9ad39c2a038078b04dd9de8cbeb02f82' scripts/verify/qualify-treedb-original-observer-maintained.py \
             'fa15e47954b6f56213ccc07c66da12533534615f380b81b635cd5c88814e992b' scripts/verify/verify-treedb-original-projected-get-rust.py \
             'a2cd87f039bb9d366dc64f0b8b7261b5f7083e1e528a30dc493f7ead26766a7c' testdata/typed_ir/treedb_readonly_original_projected_get_append/hand_operations.rs \
@@ -54,6 +54,30 @@ jobs:
             '05fd498359d174cd3f2d2fba3f45d5d6dceb1bf20288f6d0f3b3898157340a9b' testdata/typed_ir/treedb_readonly_original_projected_get/vlog_read.rs \
             | sha256sum --strict --check
           python3 -c 'import ast,pathlib; ast.parse(pathlib.Path("scripts/verify/qualify-treedb-original-projected-getappend.py").read_text(encoding="utf-8")); ast.parse(pathlib.Path("scripts/verify/verify-treedb-original-projected-getappend-rust.py").read_text(encoding="utf-8")); ast.parse(pathlib.Path("scripts/verify/qualify-treedb-original-observer-maintained.py").read_text(encoding="utf-8"))'
+          python3 - <<'PY'
+          import importlib.util, pathlib, types
+          path=pathlib.Path("scripts/verify/verify-treedb-original-projected-getappend-rust.py")
+          spec=importlib.util.spec_from_file_location("get_append_runtime_dispatch_contract",path)
+          mod=importlib.util.module_from_spec(spec);spec.loader.exec_module(mod)
+          seen=[]
+          def validate(*args):
+              seen.append(args)
+              return b"primary",b"ownership",{"asset":"proof-only"}
+          def stage(ctx,primary,ownership,assets):
+              assert (primary,ownership,assets)==(b"primary",b"ownership",{"asset":"proof-only"})
+              ctx.staged=True
+          mod.validate_actual_runnable_source=validate
+          mod.stage_authenticated_runnable_crate=stage
+          def ctx():
+              return types.SimpleNamespace(source="source",census="census",a=types.SimpleNamespace(trusted_primary_sha256="primary",trusted_ownership_sha256="ownership"))
+          pins={"hand_operations.rs":"hand","reader.rs":"reader","vlog_read.rs":"vlog"}
+          old=ctx();mod.authenticate_observer_only_runtime_inputs(old,True,True,pins)
+          assert seen[-1]==("source","census","primary","ownership",True,True,pins,False) and old.staged and old.projected_get and not old.projected_get_append
+          new=ctx();mod.authenticate_observer_only_runtime_inputs(new,True,True,pins,True)
+          assert seen[-1]==("source","census","primary","ownership",True,True,pins,True) and new.staged and new.projected_get and new.projected_get_append
+          assert len(seen)==2
+          print("PASS exact old and new GetAppend runtime qualifier dispatch signatures; no source or execution authority")
+          PY
           test -z "$(git status --porcelain=v1 --untracked-files=all)"
       - name: Wait for current exact Core B compiler and identity qualification before custody
         shell: bash
@@ -164,6 +188,7 @@ jobs:
           fetch_exact 17777774358 89017249 'a8a51576fb2b7d9991801fb9d03103ec2cf2663c3d79b595ef449c0125a7f7e1' "$tmp/retained-treedb-page-native-input.zip"
           fetch_exact 17879099916 141465246 '776e5b2b3f918f2a64c822987d65ed86c41e388ce5c2d58c977e58d40638d10b' "$tmp/retained-actual-revised-observer-source.zip"
           fetch_exact 17879033524 9976996 '564d95455444677f3baf58ecbf09828facfe9b6027f8932281ca1c4d24826efb' "$tmp/retained-actual-revised-observer-runtime.zip"
+          fetch_exact 17895702513 61077271 '9f10232ea49b97762b9ee3b7005f6b725fc438cd0312132cfb97173cabb246ed' "$tmp/retained-first-getappend-source-refusal.zip"
           fetch_exact 17891632358 185070312 '4de8d82a5c3d951fd6460f09a9db8a5cfb927c65d28b7d3933f53999c93c01a6' "$tmp/retained-actual-qualified-get-source.zip"
           fetch_exact 17892195777 10229651 '6e193d15a3b6d58cb41b6fb41930420ac67c2a0747fd67298e928f2828991edc' "$tmp/retained-actual-qualified-get-runtime.zip"
           fetch_exact 17893343041 195426606 'd7ceab1b7cd04c9b3f0be7dc97814d19a160efe02e265ffe793a7b5ba5f4455a' "$tmp/retained-protected-get-source-only.zip"
@@ -186,7 +211,8 @@ jobs:
             --qualified-get-source-artifact "$tmp/retained-actual-qualified-get-source.zip" \
             --qualified-get-runtime-artifact "$tmp/retained-actual-qualified-get-runtime.zip" \
             --maintained-get-source-artifact "$tmp/retained-protected-get-source-only.zip" \
-            --neutral-get-append-artifact "$tmp/retained-actual-neutral-getappend.zip"
+            --neutral-get-append-artifact "$tmp/retained-actual-neutral-getappend.zip" \
+            --prior-get-append-refusal-artifact "$tmp/retained-first-getappend-source-refusal.zip"
           test -f "$proof/RESULT.json"
           test ! -e "$proof/STOP.json"
           test ! -e "$proof/combined-output"

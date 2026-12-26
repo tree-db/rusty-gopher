@@ -425,7 +425,7 @@ def validate_actual_runnable_source(source,census,trusted_primary_sha256,trusted
         "different physical original separately owned handwritten reader assets")
     return primary_raw,ownership_raw,assets
 
-def authenticate_observer_only_runtime_inputs(ctx,projected=False,projected_get=False,get_hand_pins=None):
+def authenticate_observer_only_runtime_inputs(ctx,projected=False,projected_get=False,get_hand_pins=None,projected_get_append=False):
     primary_raw,ownership_raw,assets=validate_actual_runnable_source(ctx.source,ctx.census,ctx.a.trusted_primary_sha256,ctx.a.trusted_ownership_sha256,projected,projected_get,get_hand_pins,projected_get_append)
     stage_authenticated_runnable_crate(ctx,primary_raw,ownership_raw,assets)
     ctx.projected_get=projected_get
