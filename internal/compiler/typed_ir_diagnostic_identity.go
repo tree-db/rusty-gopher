@@ -114,6 +114,17 @@ func typedIRDiagnosticDeclarationFor(p *IRProgram, fileID IRFileID, decl *ast.Fu
 	if actualFiles != 1 || actualDecls != 1 {
 		return fail()
 	}
+	return typedIRDiagnosticDeclarationChecked(p, fileID, decl, pkg, typedIRManualDigest(file.Source), true)
+}
+
+// Callers must authenticate the exact selected file, package and declaration
+// membership before sharing this checked row encoder. The ordinary standalone
+// path above keeps its complete independent validation and optional contract.
+func typedIRDiagnosticDeclarationChecked(p *IRProgram, fileID IRFileID, decl *ast.FuncDecl, pkg *Package, fileSHA string, includeManual bool) (typedIRDiagnosticDeclaration, error) {
+	fail := func() (typedIRDiagnosticDeclaration, error) {
+		return typedIRDiagnosticDeclaration{}, fmt.Errorf("unproved actual checked diagnostic declaration")
+	}
+	file := p.Files[fileID]
 	origin, ok := pkg.Info.Defs[decl.Name].(*types.Func)
 	if !ok || origin == nil || origin.Origin() != origin || origin.Pkg() != pkg.Type ||
 		origin.Name() != decl.Name.Name || origin.Pos() != decl.Name.Pos() {
@@ -146,7 +157,7 @@ func typedIRDiagnosticDeclarationFor(p *IRProgram, fileID IRFileID, decl *ast.Fu
 	row := typedIRDiagnosticDeclaration{
 		Package: path, Function: name, Role: "function",
 		Generic: typedIRParamLen(sig.TypeParams()) != 0 || typedIRParamLen(sig.RecvTypeParams()) != 0,
-		GoFile: file.Path, GoSHA256: typedIRManualDigest(file.Source), GoFileVersion: effective,
+		GoFile: file.Path, GoSHA256: fileSHA, GoFileVersion: effective,
 		DeclarationSHA256: declSHA, BodySHA256: bodySHA, GoSignature: typedIRDiagnosticTypeDisplay(sig),
 		Line: pos.Line, Column: pos.Column, origin: origin, decl: decl,
 	}
@@ -222,7 +233,7 @@ func typedIRDiagnosticDeclarationFor(p *IRProgram, fileID IRFileID, decl *ast.Fu
 	// The existing maintenance selector reserves the name main even
 	// when it belongs to an ordinary non-entry library function.
 	// Such a body remains probeable, but not a v1 override candidate.
-	if p.archiveSource == nil && row.Role == "function" && row.ProbeEligible && name != "main" {
+	if includeManual && p.archiveSource == nil && row.Role == "function" && row.ProbeEligible && name != "main" {
 		modes := make([]typedIRManualArgMode, sig.Params().Len())
 		for j := range modes {
 			if typedIRManualVisibleBytes(sig.Params().At(j).Type()) {
