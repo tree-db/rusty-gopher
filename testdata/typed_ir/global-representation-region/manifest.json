@@ -1,0 +1,95 @@
+{
+  "cases": [
+    {
+      "id": "global-parent-slice-pointer-header-and-map-helper",
+      "source": "package main\nvar seed uint16=7\nvar numbers=[]int{2,5}\nvar pointer=&numbers[1]\nvar header any=pointer\nvar tally=map[int]int{1:3}\nfunc adjust(delta int)int{p,ok:=header.(*int);if !ok{return 0};*p+=delta;tally[1]+=numbers[1];return tally[1]}\nfunc worker(c chan any){c<-seed}\nfunc main(){c:=make(chan any,1);go worker(c);v:=adjust(4);println(v,numbers[1],(<-c).(uint16))}\n",
+      "expected": "12 9 7\n",
+      "markers": [
+        "crate::go_memory::Place<",
+        "crate::go_shared_memory::SharedPlace<",
+        "crate::go_shared_empty_interface::SharedInterface",
+        "std::thread::spawn(move ||"
+      ],
+      "linked_runtime": [
+        "go_memory.rs",
+        "go_shared_memory.rs",
+        "go_shared_empty_interface.rs",
+        "go_interface.rs"
+      ]
+    },
+    {
+      "id": "global-mixed-startup-blank-rhs-explicit-init-and-view",
+      "source": "package main\nvar seed uint16=9\nvar slots=[2]int{3,8}\nvar ptr=&slots[0]\nvar counters=map[int]int{3:int(seed)}\nvar _=bump()\nfunc bump()int{*ptr+=2;counters[3]*=*ptr;return counters[3]}\nfunc init(){*ptr+=4;counters[3]+=*ptr}\nfunc update(n int)int{*ptr+=n;return counters[3]+*ptr}\nfunc worker(c chan any){c<-seed}\nfunc main(){c:=make(chan any,1);go worker(c);v:=update(2);println(v,slots[0],counters[3],(<-c).(uint16))}\n",
+      "expected": "65 11 54 9\n",
+      "markers": [
+        "crate::go_memory::Place<",
+        "crate::go_shared_memory::SharedPlace<",
+        "crate::go_shared_empty_interface::SharedInterface",
+        "std::thread::spawn(move ||"
+      ],
+      "linked_runtime": [
+        "go_memory.rs",
+        "go_shared_memory.rs",
+        "go_shared_empty_interface.rs"
+      ]
+    },
+    {
+      "id": "global-private-record-projection-and-direct-reference-argument",
+      "source": "package main\ntype Record struct{Value int;Other []int}\nvar seed uint16=4\nvar holder=Record{Value:2,Other:[]int{5}}\nvar alias=&holder.Value\nfunc modify(x *int)int{*x+=holder.Other[0];return *x}\nfunc worker(c chan any){c<-seed}\nfunc main(){c:=make(chan any,1);go worker(c);v:=modify(alias);println(v,holder.Value,holder.Other[0],(<-c).(uint16))}\n",
+      "expected": "7 7 5 4\n",
+      "markers": [
+        "crate::go_memory::Place<",
+        "crate::go_shared_memory::SharedPlace<",
+        "crate::go_shared_empty_interface::SharedInterface",
+        "std::thread::spawn(move ||"
+      ],
+      "linked_runtime": [
+        "go_memory.rs",
+        "go_shared_memory.rs",
+        "go_shared_empty_interface.rs"
+      ]
+    },
+    {
+      "id": "global-parent-alias-mixed-implicit-and-spread-directional-slice",
+      "source": "package main\ntype Left []int\ntype Right []int\nvar seed uint16=8\nvar numbers=[]int{3,7}\nvar ptr=&numbers[1]\nfunc choose(values ...any)any{return values[1]}\nfunc worker(c chan any){c<-seed}\nfunc main(){\n wire:=make(chan any,1);go worker(wire)\n implicit:=choose(map[int]int{1:4},Left{*ptr})\n args:=[]any{map[int]int{2:5},Left{numbers[0]}}\n spread:=choose(args...)\n var other any=Right{9}\n println(implicit==other,spread==other,*ptr,numbers[0],(<-wire).(uint16))\n}\n",
+      "expected": "false false 7 3 8\n",
+      "markers": [
+        "crate::go_memory::Place<",
+        "crate::go_shared_memory::SharedPlace<",
+        "crate::go_shared_empty_interface::SharedInterface",
+        "std::thread::spawn(move ||"
+      ],
+      "linked_runtime": [
+        "go_memory.rs",
+        "go_shared_memory.rs",
+        "go_shared_empty_interface.rs",
+        "go_interface.rs"
+      ]
+    },
+    {
+      "id": "global-worker-direct-slice-remains-unproved",
+      "source": "package main\nvar values=[]int{5,8}\nfunc worker(c chan any){c<-values[0]}\nfunc main(){c:=make(chan any,1);go worker(c);println((<-c).(int))}\n",
+      "refuse": true
+    },
+    {
+      "id": "global-pointer-header-actually-enters-channel",
+      "source": "package main\nvar n=5\nvar ptr=&n\nvar header any=ptr\nfunc worker(c chan any,done chan int){x:=<-c;p,ok:=x.(*int);if ok{done<-*p}else{done<-0}}\nfunc main(){c:=make(chan any,1);done:=make(chan int,1);go worker(c,done);c<-header;println(<-done)}\n",
+      "refuse": true
+    },
+    {
+      "id": "global-startup-pointer-aliases-frozen-worker-root",
+      "source": "package main\nvar seed uint16=5\nvar ptr=&seed\nfunc worker(c chan any){c<-seed}\nfunc main(){c:=make(chan any,1);go worker(c);println(*ptr,(<-c).(uint16))}\n",
+      "refuse": true
+    },
+    {
+      "id": "global-parent-helper-mixes-frozen-root-and-map",
+      "source": "package main\nvar seed uint16=8\nvar m=map[int]int{1:4}\nfunc update()int{m[1]+=int(seed);return m[1]}\nfunc worker(c chan any){c<-seed}\nfunc main(){c:=make(chan any,1);go worker(c);println(update(),(<-c).(uint16))}\n",
+      "refuse": true
+    },
+    {
+      "id": "global-frozen-worker-root-later-write-remains-refused",
+      "source": "package main\nvar seed uint16=5\nvar m=map[int][]int{1:[]int{8}}\nfunc worker(c chan any){c<-seed}\nfunc main(){c:=make(chan any,1);go worker(c);observed:=(<-c).(uint16);seed=9;println(m[1][0],observed,seed)}\n",
+      "refuse": true
+    }
+  ]
+}

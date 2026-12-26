@@ -149,9 +149,25 @@ func prepareTypedIRSharedPointers(p *IRProgram, q *typedIRInterfacePlanner) (*ty
         parentCalls=prepareTypedIRParentCalls(p,q)
         parentMaps=prepareTypedIRParentMapsWithCalls(p,q,parentCalls)
         workerGlobals,ok=prepareTypedIRWorkerGlobalsWithCalls(p,q,parentMaps,parentCalls)
-        if !ok{return fail("global or external variable storage")}
+        if ok {
+            // Keep already qualified independent package paths unchanged;
+            // the unified region covers a previously refused package
+            // storage graph, not a competing representation for one root.
+            if region.globalScope()&&len(region.census.roots)!=0{region=nil}
+        }else{
+            if !region.globalScope(){return fail("global or external variable storage")}
+            parentCalls=nil;parentMaps=nil
+            workerGlobals,ok=prepareTypedIRWorkerGlobalsWithRegion(p,q,nil,nil,region)
+            if !ok{return fail("global or external variable storage")}
+        }
     }else{
-        for _,sym:=range p.Symbols[1:] { if sym.Kind==IRSymbolVar && (sym.Global||sym.External) { return fail("global or external variable storage") } }
+        if region.globalScope(){
+            var ok bool
+            workerGlobals,ok=prepareTypedIRWorkerGlobalsWithRegion(p,q,nil,nil,region)
+            if !ok{return fail("global or external variable storage")}
+        }else{
+            for _,sym:=range p.Symbols[1:] { if sym.Kind==IRSymbolVar && (sym.Global||sym.External) { return fail("global or external variable storage") } }
+        }
     }
     plan:=&typedIRSharedPointerPlan{program:p,values:map[IRTypeID]bool{},emptyInterface:empty,workerGlobals:workerGlobals,parentMaps:parentMaps,parentCalls:parentCalls,region:region,spawned:map[IRSymbolID]*IRFunction{},interfaceSites:map[typedIRSharedInterfaceSite]typedIRSharedInterfaceBinding{},selectSites:map[typedIRSharedInterfaceSite]typedIRSharedSelectBinding{}}
     plan.equal=prepareTypedIRSharedEqual(plan,q)

@@ -901,6 +901,7 @@ func emitTypedIRWithInitializedLibrary(p *IRProgram,interfaces *typedIRInterface
 				s:=p.Symbols[id];if s.Name=="_"||s.Span.File!=fid{continue}
 				globalEmitter:=e;globalEmitter.parentHeader=e.sharedPointers.headers().globalSlot(id)
                 if e.sharedPointers!=nil&&e.sharedPointers.parentCalls.ordinaryGlobal(id){globalEmitter.sharedPointers=nil;globalEmitter.frozenArrays=nil}
+                if e.sharedPointers!=nil&&e.sharedPointers.region.globalSlot(id){globalEmitter=globalEmitter.parentOrdinaryRegion()}
                 rt,err:=globalEmitter.rustType(s.Type);if err!=nil{return irUnsupported(s.Span,"%s",err)}
 				z,err:=globalEmitter.zero(s.Type);if err!=nil{return irUnsupported(s.Span,"%s",err)}
 				rootStart:=code.Len()
