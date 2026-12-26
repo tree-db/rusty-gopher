@@ -1,0 +1,17 @@
+{
+  "schema": "rusty-gopher-ordinary-slice-capacity-remaining-fresh/v1",
+  "go": "go1.26.3",
+  "target": "linux/amd64",
+  "license_sha256": "911f8f5782931320f5b8d1160a76365b83aea6447ee6c04fa6d5591467db9dad",
+  "purpose": "One genuinely new mutated/escaping call-return view case replacing a previously unstarted source; measure actual native capacity rather than requiring a hypothesized allocator value. Current typed IR must structurally refuse unproved printed descriptor capacity; no prior positive/direct-alias native or Rust replay.",
+  "case": {
+    "id": "mutable-escaped-string-converted-call-view",
+    "source": "package main\nvar escaped []byte\nfunc text(n int)string{s:=\"\";for i:=0;i<n;i++{s+=\"x\"};return s}\nfunc bytes(s string)[]byte{return []byte(s)}\nfunc save(v []byte){escaped=v}\nfunc main(){\n    s:=text(33);a:=bytes(s);a[0]='y';save(a)\n    if s[0]!='x'||escaped[0]!='y'{panic(\"bad mutable copy\")}\n    v:=a[:];println(\"returned\",v)\n}\n",
+    "refusal": "builtin slice print requires proved equivalent descriptor capacity",
+    "label": "returned",
+    "expected_length": 33,
+    "capacity_scope": "actual native measured only, must be at least length; no predetermined exact allocator cap",
+    "native_reexecution": false,
+    "rust_execution": false
+  }
+}
