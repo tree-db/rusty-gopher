@@ -1,0 +1,69 @@
+name: Checked recursive nominal admission source audit
+on:
+  pull_request:
+    paths:
+      - '.github/workflows/typed-ir-recursive-admission-source-audit.yml'
+      - 'internal/compiler/**'
+permissions:
+  contents: read
+concurrency:
+  group: typed-ir-recursive-admission-source-audit-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+jobs:
+  source-audit:
+    name: Optional / checked recursive admission source audit only
+    if: ${{ github.event.pull_request.head.repo.full_name == github.repository && github.head_ref == 'generic/typed-ir-recursive-admission-source-audit' }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    env:
+      GOTOOLCHAIN: local
+      GOENV: 'off'
+      GOWORK: 'off'
+      GOFLAGS: ''
+      GOOS: linux
+      GOARCH: amd64
+      GOAMD64: v1
+      CGO_ENABLED: '0'
+      GOEXPERIMENT: ''
+      GODEBUG: ''
+      GOFIPS140: 'off'
+      GOCACHEPROG: ''
+      GOMAXPROCS: '2'
+      GOTELEMETRY: 'off'
+      GOPROXY: 'off'
+      GOSUMDB: 'off'
+      RUSTUP_TOOLCHAIN: '1.93.1'
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          persist-credentials: false
+          fetch-depth: 2
+      - uses: ./.github/actions/toolchain
+      - name: Audit actual source and checked IR only
+        shell: bash
+        env:
+          EVENT_HEAD: ${{ github.event.pull_request.head.sha }}
+          EXPECTED_BASE: f18da7484eecb54e98abe6537980a715ec01f5aa
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          test "$(git rev-parse HEAD^1)" = "$EXPECTED_BASE"
+          test "$(git rev-parse HEAD^1^{tree})" = b57f7bb4a5d54232b8da88ffe7adebcd1aedfad2
+          test "$(git rev-parse HEAD^2)" = "$EVENT_HEAD"
+          test "$(git rev-parse HEAD^{tree})" = "$(git rev-parse "$EVENT_HEAD^{tree}")"
+          test -z "$(git status --porcelain --untracked-files=all)"
+          test "$(git diff --name-only HEAD^1 HEAD)" = "$(printf '%s\n' '.github/workflows/typed-ir-recursive-admission-source-audit.yml' 'internal/compiler/typed_ir_recursive_immediate_method.go' 'internal/compiler/typed_ir_recursive_slice.go' 'internal/compiler/typed_ir_recursive_slice_test.go')"
+          test "$(git rev-parse HEAD:internal/compiler/typed_ir_recursive_immediate_method.go)" = f4cab582499743daaf9785ed6652720e9cc34d52
+          test "$(git rev-parse HEAD:internal/compiler/typed_ir_recursive_slice.go)" = e34d3ede82849bd9d8eca6d8b75ebbc4d30d5b25
+          test "$(git rev-parse HEAD:internal/compiler/typed_ir_recursive_slice_test.go)" = 79415788f26cbe2f02960ec4737b5c34d98daf84
+          test "$(git rev-parse HEAD:testdata/typed_ir/recursive-slice/retained-1070.json)" = 15be3b4888393afb05670586d363c95a7e67a66d
+          go test -buildvcs=false -mod=readonly -count=1 -v -run '^TestTypedIRRecursiveAdmissionSourceAudit$' ./internal/compiler | tee "$RUNNER_TEMP/recursive-admission-audit.txt"
+          grep -F 'ACTUAL_RECURSIVE_ADMISSION_AUDIT:' "$RUNNER_TEMP/recursive-admission-audit.txt"
+      - name: Retain checked source-only admission audit
+        if: always()
+        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f
+        with:
+          name: recursive-admission-source-audit-${{ github.run_id }}-${{ github.run_attempt }}-${{ github.sha }}
+          retention-days: 14
+          if-no-files-found: warn
+          path: ${{ runner.temp }}/recursive-admission-audit.txt
