@@ -1,0 +1,53 @@
+{
+  "schema": "rusty-gopher-fresh-official-holdout-candidate/v1",
+  "go": "go1.26.3",
+  "rust": "1.93.1",
+  "target": "linux/amd64",
+  "upstream": "golang/go",
+  "commit": "2dc996f71b0ebafb77e64433e58333e049488a3c",
+  "license_sha256": "911f8f5782931320f5b8d1160a76365b83aea6447ee6c04fa6d5591467db9dad",
+  "purpose": "First current ordinary typed IR candidate of independently identified previously unexecuted official mapclear holdout. Current translation first; one fresh native only if genuine Rust output and both builds succeed. No historical native/raw dependency or old workload replay. If current structured refusal, leave native unexecuted unless separately authorized.",
+  "source": {
+    "id": "mapclear",
+    "path": "test/mapclear.go",
+    "bytes": 1530,
+    "git": "a29f30da743e77cb43f92f9af58eb5def6e41756",
+    "sha256": "b485e9ca458c1ef046cb782e45307ea757d205fc3ac776b6c9e0e0b3c0735faf",
+    "output": null
+  },
+  "existing_holdout_inventory": [
+    {
+      "path": "audits/official-go/cohorts/value-semantics.json",
+      "bytes": 1892,
+      "git": "b39fcea0146fa6a5d50d2efbc55dc863c8a0b21a",
+      "sha256": "79ef93d564c69715fd1d63ad3b5cedc7b1d12223e45e891857d9aba89adb7921"
+    },
+    {
+      "path": "audits/official-go/cohorts/value-semantics.recorded.json",
+      "bytes": 1745,
+      "git": "3473b46bfef5ad5523ea98addb64ef12cc6e9574",
+      "sha256": "ee6afdaf4d72ba58d5cc56804d6efe9a581148f754e945536cf3a85933814272"
+    },
+    {
+      "path": "audits/official-go/cohorts/value-semantics.check.py",
+      "bytes": 2018,
+      "git": "e43dcc28003d8c2b9ed0b27a55fd6eb640c0bebd",
+      "sha256": "a46f083f79bd795a24b3c76e0bcb7bcae7a4c1fc8f2681541d6967ce08270f19"
+    },
+    {
+      "path": "audits/official-go/cohorts/value-semantics.md",
+      "bytes": 4360,
+      "git": "88d5d0959bbfe04be2378254b89a0bb5780f9651",
+      "sha256": "8bcd2abca2816b3cda698f2c8678479db9293f12b2f57de1dafadf5c7c58873e"
+    }
+  ],
+  "historical_status": {
+    "cohort": "fixed value semantics",
+    "role": "holdout",
+    "recorded_unexecuted": true,
+    "recorded_results_include": false,
+    "global_exhaustive_absence_claim": false,
+    "native_reexecution": false,
+    "prior_native_receipt_dependency": false
+  }
+}

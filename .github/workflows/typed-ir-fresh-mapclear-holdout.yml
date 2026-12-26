@@ -1,0 +1,109 @@
+name: Ordinary fresh official mapclear holdout candidate
+on:
+  pull_request:
+    paths:
+      - '.github/workflows/typed-ir-fresh-mapclear-holdout.yml'
+      - 'scripts/verify/verify-typed-ir-mapclear-holdout.py'
+      - 'testdata/typed_ir/fresh-mapclear-holdout/**'
+permissions:
+  contents: read
+concurrency:
+  group: typed-ir-fresh-mapclear-holdout-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+jobs:
+  mapclear-candidate:
+    name: Optional / first current fresh official mapclear holdout
+    if: ${{ github.event.pull_request.head.repo.full_name == github.repository && github.head_ref == 'generic/fresh-mapclear-holdout' }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    env:
+      GOTOOLCHAIN: local
+      GOENV: 'off'
+      GOWORK: 'off'
+      GOFLAGS: ''
+      GOOS: linux
+      GOARCH: amd64
+      GOAMD64: v1
+      CGO_ENABLED: '0'
+      GOEXPERIMENT: ''
+      GODEBUG: ''
+      GOFIPS140: 'off'
+      GOCACHEPROG: ''
+      GOMAXPROCS: '2'
+      GOTELEMETRY: 'off'
+      GOPROXY: 'off'
+      GOSUMDB: 'off'
+      RUSTUP_TOOLCHAIN: '1.93.1'
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          persist-credentials: false
+          fetch-depth: 2
+      - uses: ./.github/actions/toolchain
+      - name: First actual current unchanged mapclear candidate
+        shell: bash
+        env:
+          EVENT_HEAD: ${{ github.event.pull_request.head.sha }}
+          EXPECTED_BASE: 5798d8fc66df4de353a568ada08639954586de6e
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          test "$(git rev-parse HEAD^1)" = "$EXPECTED_BASE"
+          test "$(git rev-parse HEAD^1^{tree})" = 267b8693077aa7ddbabaefd9ebd8c235268b11c2
+          test "$(git rev-parse HEAD^2)" = "$EVENT_HEAD"
+          test "$(git rev-parse HEAD^{tree})" = "$(git rev-parse "$EVENT_HEAD^{tree}")"
+          test -z "$(git status --porcelain --untracked-files=all)"
+          test "$(git diff --name-only HEAD^1 HEAD)" = "$(printf '%s\n' \
+            '.github/workflows/typed-ir-fresh-mapclear-holdout.yml' \
+            'scripts/verify/verify-typed-ir-mapclear-holdout.py' \
+            'testdata/typed_ir/fresh-mapclear-holdout/manifest.json')"
+          test "$(git rev-parse HEAD:scripts/verify/verify-typed-ir-mapclear-holdout.py)" = 1be5e4f65e2c2d776c6e741729eed1b1451420f9
+          test "$(git rev-parse HEAD:testdata/typed_ir/fresh-mapclear-holdout/manifest.json)" = 0af57a1e91580c0d837c7ac499f1c0fd9ea7e682
+          test "$(git rev-parse HEAD:audits/official-go/cohorts/value-semantics.json)" = b39fcea0146fa6a5d50d2efbc55dc863c8a0b21a
+          test "$(git rev-parse HEAD:audits/official-go/cohorts/value-semantics.recorded.json)" = 3473b46bfef5ad5523ea98addb64ef12cc6e9574
+          test "$(git rev-parse HEAD:audits/official-go/cohorts/value-semantics.check.py)" = e43dcc28003d8c2b9ed0b27a55fd6eb640c0bebd
+          test "$(git rev-parse HEAD:audits/official-go/cohorts/value-semantics.md)" = 88d5d0959bbfe04be2378254b89a0bb5780f9651
+          test "$(git rev-parse HEAD:internal/compiler/runtime/go_memory.rs)" = 937f50004789961a3aad7fcc9004964f083d8340
+          test "$(git rev-parse HEAD:internal/compiler/typed_ir_rust.go)" = 818abffcbdffdf40bad873761dd3acb407812dbb
+          tmp="$(realpath "$RUNNER_TEMP")"
+          go build -p=2 -mod=readonly -trimpath -buildvcs=false -o "$tmp/mapclear-compiler" .
+          test "$(wc -c < "$tmp/mapclear-compiler" | tr -d ' ')" = 51611161
+          test "$(sha256sum "$tmp/mapclear-compiler" | cut -d' ' -f1)" = d8b66017d726fe9ed2ab1f2e1e17aa13e9e846e08f38f2fe563c942c4b9a845e
+          printf 'run=%s\nattempt=%s\ncheckout=%s\ntree=%s\nactual_base=%s\nhead=%s\n' "$GITHUB_RUN_ID" "$GITHUB_RUN_ATTEMPT" "$GITHUB_SHA" "$(git rev-parse HEAD^{tree})" "$EXPECTED_BASE" "$EVENT_HEAD" > "$tmp/mapclear-provenance.txt"
+          python3 -IB scripts/verify/verify-typed-ir-mapclear-holdout.py --compiler "$tmp/mapclear-compiler" --manifest testdata/typed_ir/fresh-mapclear-holdout/manifest.json --go "$(command -v go)" --cargo "$(rustup which cargo)" --rustc "$(rustup which rustc)" --out "$tmp/mapclear-proof"
+          python3 -IB - "$tmp/mapclear-proof" <<'PY'
+          import json,sys
+          from pathlib import Path
+          root=Path(sys.argv[1])
+          r=json.loads((root/"receipt.json").read_bytes())
+          assert r["native_reexecution"] is False and r["prior_native_receipt_dependency"] is False and r["raw_transfer"] is False
+          row,=r["cases"]
+          assert row["id"]=="mapclear" and row["native_reexecution"] is False
+          if row["status"]=="pass":
+              assert row["translation"]["exit"]==0 and row["native_executed"] is True and row["native"]["exit"]==0 and set(row["profiles"])=={"debug","release"}
+              assert all(p["build"]["exit"]==0 and p["run"]==row["native"] for p in row["profiles"].values())
+          else:
+              assert row["status"]=="structured-refusal" and row["translation"]["exit"]==2 and row["native_executed"] is False and not row["profiles"] and not (root/"mapclear"/"generated").exists()
+          PY
+      - name: Retain first current candidate proof only
+        if: always()
+        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f
+        with:
+          name: typed-ir-fresh-mapclear-holdout-${{ github.run_id }}-${{ github.run_attempt }}-${{ github.sha }}
+          retention-days: 14
+          if-no-files-found: warn
+          path: |
+            ${{ runner.temp }}/mapclear-provenance.txt
+            ${{ runner.temp }}/mapclear-proof/*.json
+            ${{ runner.temp }}/mapclear-proof/*/*.json
+            ${{ runner.temp }}/mapclear-proof/*/*.stdout
+            ${{ runner.temp }}/mapclear-proof/*/*.stderr
+            ${{ runner.temp }}/mapclear-proof/*/*.status
+            ${{ runner.temp }}/mapclear-proof/*/*.d
+            ${{ runner.temp }}/mapclear-proof/*/source/*
+            ${{ runner.temp }}/mapclear-proof/*/generated/src/**/*.rs
+            ${{ runner.temp }}/mapclear-proof/*/generated/go2rust-*.json
+            ${{ runner.temp }}/mapclear-proof/*/generated/Cargo.*
+            ${{ runner.temp }}/mapclear-proof/*/generated/LICENSE*
+            ${{ runner.temp }}/mapclear-proof/*/generated/PATENTS-Go
+            ${{ runner.temp }}/mapclear-proof/*/generated/rustfmt.toml
