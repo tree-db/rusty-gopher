@@ -1,0 +1,137 @@
+name: Ordinary typed-IR shared retained-root projection proof
+on:
+  pull_request:
+    paths:
+      - '.github/workflows/typed-ir-shared-retained-root-projection.yml'
+      - 'internal/compiler/**'
+      - 'scripts/verify/replay-measured-ordinary.py'
+      - 'testdata/typed_ir/shared-retained-root-projection/**'
+permissions:
+  contents: read
+concurrency:
+  group: typed-ir-shared-retained-root-projection-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+jobs:
+  shared-retained-root-projection:
+    name: Optional / checked ordinary retained-root projection scope
+    if: ${{ github.event.pull_request.head.repo.full_name == github.repository && github.head_ref == 'generic/typed-ir-shared-retained-root-projection' }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    env:
+      GOTOOLCHAIN: local
+      GOENV: 'off'
+      GOWORK: 'off'
+      GOFLAGS: ''
+      GOOS: linux
+      GOARCH: amd64
+      GOAMD64: v1
+      CGO_ENABLED: '0'
+      GOEXPERIMENT: ''
+      GODEBUG: ''
+      GOFIPS140: 'off'
+      GOCACHEPROG: ''
+      GOMAXPROCS: '2'
+      GOTELEMETRY: 'off'
+      GOPROXY: 'off'
+      GOSUMDB: 'off'
+      RUSTUP_TOOLCHAIN: '1.93.1'
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          persist-credentials: false
+          fetch-depth: 2
+      - uses: ./.github/actions/toolchain
+      - name: Qualify fresh retained-root projection and transient alias controls
+        shell: bash
+        env:
+          EVENT_HEAD: ${{ github.event.pull_request.head.sha }}
+          EXPECTED_BASE: a7ecc897cc0d895433a1a4a20792f106667c1a79
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          test "$(git rev-parse HEAD^1)" = "$EXPECTED_BASE"
+          test "$(git rev-parse HEAD^2)" = "$EVENT_HEAD"
+          test "$(git rev-parse HEAD^{tree})" = "$(git rev-parse "$EVENT_HEAD^{tree}")"
+          test -z "$(git status --porcelain --untracked-files=all)"
+          test "$(git rev-parse HEAD^1^{tree})" = 3a1d71bc1315c273307dfdd3985d1b5ba19228ec
+          test "$(git diff --name-only HEAD^1 HEAD)" = "$(printf '%s\n' \
+            '.github/workflows/typed-ir-shared-retained-root-projection.yml' \
+            'internal/compiler/typed_ir_shared_pointers.go' \
+            'internal/compiler/typed_ir_shared_retained_root.go' \
+            'internal/compiler/typed_ir_shared_retained_root_test.go' \
+            'testdata/typed_ir/shared-retained-root-projection/manifest.json')"
+          test "$(git rev-parse HEAD:internal/compiler/runtime/go_shared_memory.rs)" = 998c26e4b38df61253fa8be68757dd115a83a294
+          test "$(git rev-parse HEAD:internal/compiler/runtime/go_shared_empty_interface.rs)" = 5b04b9dcdff97aefe3ea85d77e4044f3cfdedb5a
+          test "$(git rev-parse HEAD:internal/compiler/runtime/go_channel_generic.rs)" = f52c13216d98fa97c5d41517fd8eff37eb79a445
+          test "$(git rev-parse HEAD:testdata/typed_ir/entry-global-channel/retained-1014.json)" = 9a7cd9700cdce8a6f7403cc7de3bba2e3c1b220c
+          test "$(git rev-parse HEAD:scripts/verify/replay-measured-ordinary.py)" = 97e6eca546c549f134cb9e017b3690cab7f60b57
+          test "$(git rev-parse HEAD:internal/compiler/runtime/go_shared_memory_compat.rs)" = d2673ae44472636ca7ecbb34ea4d55e2b2df3ef6
+          test "$(git rev-parse HEAD:internal/compiler/runtime/go_shared_memory_channel_compat.rs)" = 3dc9735efc7038de8a9f8659b19d130244ad33ca
+          test "$(git rev-parse HEAD:testdata/typed_ir/shared-retained-root-projection/manifest.json)" = 9bbed0fe4ccee8539a988b6e4190541a81eabf45
+          tmp="$(realpath "$RUNNER_TEMP")"
+          go test -p=2 -mod=readonly ./internal/compiler -run '^TestTypedIRSharedRetainedRootProjection$' -count=1
+          go build -p=2 -mod=readonly -trimpath -buildvcs=false -o "$tmp/shared-retained-root-projection-compiler" .
+          printf 'run=%s\nattempt=%s\ncheckout=%s\ntree=%s\nactual_base=%s\nhead=%s\n' "$GITHUB_RUN_ID" "$GITHUB_RUN_ATTEMPT" "$GITHUB_SHA" "$(git rev-parse HEAD^{tree})" "$EXPECTED_BASE" "$EVENT_HEAD" > "$tmp/shared-retained-root-projection-provenance.txt"
+          python3 -IB scripts/verify/replay-measured-ordinary.py --compiler "$tmp/shared-retained-root-projection-compiler" --manifest 'testdata/typed_ir/shared-retained-root-projection/manifest.json' --go "$(command -v go)" --cargo "$(rustup which cargo)" --rustc "$(rustup which rustc)" --out "$tmp/shared-retained-root-projection-proof"
+          python3 -IB - "$tmp/shared-retained-root-projection-proof" <<'PY'
+          import hashlib,json,sys
+          from pathlib import Path
+          out=Path(sys.argv[1])
+          r=json.loads((out/"receipt.json").read_bytes())
+          prior=(out/"retained-native.json").read_bytes()
+          assert hashlib.sha256(prior).hexdigest()=="a763fd8c4dca1df9125ea65d914b895e0e513c93ae4d524315c8db8a15105620"
+          old,=[x for x in json.loads(prior)["cases"] if x["id"]=="fixedbugs-issue13169"]
+          assert old["native"]["exit"]==0 and old["translation"]["exit"]==2 and not old["profiles"]
+          assert old["diagnostics"][0]["detail"]=="go closure capture is not a checked immutable Send value"
+          cases={x["id"]:x for x in r["cases"]}
+          positive=["retaining-root-transient-local-alias","pointer-free-owner-escapes-safely"]
+          negative=set(["direct-self-root","local-alias-escapes","cross-root-retention","returned-projection","passed-projection","worker-retains-projection","address-of-local-alias-slot","nested-root-escape"])
+          expected={"retaining-root-transient-local-alias":"true true 11 7\n17 17\n","pointer-free-owner-escapes-safely":"8 7 true\n"}
+          assert len(r["cases"])==10 and set(cases)==set(positive)|negative
+          assert all(x["neutral"] and x["neutral_native_executed"] and x["native"]["exit"]==0 for x in cases.values())
+          for key in negative:
+              x=cases[key]
+              assert x["status"]=="structured-refusal" and x["translation"]["exit"]==2 and "unproved retained-root projection escape in shared storage" in x["diagnostic"]["detail"]
+              assert not x.get("profiles") and not (out/key/"generated").exists()
+          for key in positive:
+              x=cases[key];root=out/key;crate=root/"generated"
+              assert x["status"]=="pass" and x["translation"]["exit"]==0 and set(x["profiles"])=={"debug","release"}
+              assert all(y["status"]=="pass" and y["build"]["exit"]==0 and y["run"]==x["native"] for y in x["profiles"].values())
+              linked={"go_shared_memory.rs","go_shared_memory_compat.rs"}
+              conditional={"go_channel.rs","go_shared_memory_channel_compat.rs","go_shared_empty_interface.rs"}
+              for name in linked:
+                  assert (crate/"src"/name).read_bytes()==Path("internal/compiler/runtime",name).read_bytes()
+              assert not any((crate/"src"/name).exists() for name in conditional)
+              main=(crate/"src/main.rs").read_bytes()
+              assert b"mod go_shared_memory;" in main and b"mod go_shared_memory_compat;" in main
+              assert not any(("mod "+name[:-3]+";").encode() in main for name in conditional)
+              for name in ("native", "debug", "release"):
+                  assert (root/(name+".stdout")).read_bytes()==b""
+                  assert (root/(name+".stderr")).read_bytes()==expected[key].encode()
+              for mode in ("debug","release"):
+                  dep=(root/(mode+"-actual-rustc.d")).read_bytes()
+                  assert all(name.encode() in dep for name in linked)
+                  assert not any(name.encode() in dep for name in conditional)
+          PY
+      - name: Retain actual fresh neutral, checked scope refusals and execution evidence
+        if: always()
+        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f
+        with:
+          name: typed-ir-shared-retained-root-projection-${{ github.run_id }}-${{ github.run_attempt }}-${{ github.sha }}
+          retention-days: 14
+          if-no-files-found: warn
+          path: |
+            ${{ runner.temp }}/shared-retained-root-projection-provenance.txt
+            ${{ runner.temp }}/shared-retained-root-projection-proof/*.json
+            ${{ runner.temp }}/shared-retained-root-projection-proof/*/*.json
+            ${{ runner.temp }}/shared-retained-root-projection-proof/*/*.stdout
+            ${{ runner.temp }}/shared-retained-root-projection-proof/*/*.stderr
+            ${{ runner.temp }}/shared-retained-root-projection-proof/*/*.status
+            ${{ runner.temp }}/shared-retained-root-projection-proof/*/*.d
+            ${{ runner.temp }}/shared-retained-root-projection-proof/*/source/*
+            ${{ runner.temp }}/shared-retained-root-projection-proof/*/generated/src/**/*.rs
+            ${{ runner.temp }}/shared-retained-root-projection-proof/*/generated/go2rust-*.json
+            ${{ runner.temp }}/shared-retained-root-projection-proof/*/generated/Cargo.*
+            ${{ runner.temp }}/shared-retained-root-projection-proof/*/generated/LICENSE*
+            ${{ runner.temp }}/shared-retained-root-projection-proof/*/generated/PATENTS-Go
+            ${{ runner.temp }}/shared-retained-root-projection-proof/*/generated/rustfmt.toml
