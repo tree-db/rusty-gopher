@@ -236,6 +236,15 @@ func (e irRustEmitter) plainStringPanicCall(i IRInstr, s IRSymbol) (string, erro
 	}
 	if !types.Identical(t.Go, types.Typ[types.String]) &&
 		!types.Identical(t.Go, types.Typ[types.UntypedString]) {
+        // Exact predeclared complex scalar kinds use the already
+        // qualified width-specific Go formatter. Nominal named complex
+        // panic payloads and unprepared boxing have no authority here.
+        if e.complexScalars&&(types.Identical(t.Go,types.Typ[types.Complex64])||types.Identical(t.Go,types.Typ[types.Complex128])){
+            if e.frozenArrays.worker(e.fn){return "",irUnsupported(i.Span,"direct frozen-array worker does not admit panic")}
+            return "{ let mut go_panic_message = b\"panic: \".to_vec();\n"+
+                "go_panic_message.extend_from_slice(&"+e.value(i.Inputs[0])+".clone().print_bytes());\n"+
+                "go_panic_message.push(b'\\n');\nlet _ = std::io::Write::write_all(&mut std::io::stderr().lock(), &go_panic_message);\nstd::process::exit(2);\n}\n",nil
+        }
 		if code, handled, failure := e.plainIntegerPanicOperand(id, t.Go, e.value(i.Inputs[0])); handled {
 			if failure != nil { return "", irUnsupported(i.Span, "%s", failure) }
 			return code, nil

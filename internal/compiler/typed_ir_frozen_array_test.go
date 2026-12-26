@@ -1,0 +1,166 @@
+package compiler
+
+import(
+ "runtime"
+ "strings"
+ "testing"
+)
+
+func TestTypedIRFrozenArrayWorkerScope(t *testing.T){
+ rows:=[]struct{name,source string;qualified,complex bool}{
+  {"parent-complex-storage",`package main
+var table [4]complex128
+var channel chan complex128
+var summary struct{ value complex128 }
+var cache map[complex128]complex128
+func worker(out chan<- complex128){out<-table[2]}
+func main(){
+ for i:=0;i<len(table);i++{table[i]=complex(float64(i*3),float64(-i))}
+ view:=make([]complex128,len(table));for i:=0;i<len(view);i++{view[i]=table[i]}
+ channel=make(chan complex128);go worker(channel)
+ got:=<-channel
+ summary.value=got;cache=make(map[complex128]complex128)
+ cache[-got]=summary.value
+ local:=view[2];pointer:=&local
+ if got!=6-2i{panic(got)}
+ if cache[-got]!=*pointer{panic(cache[-got])}
+ println(got,*pointer,cache[-got]==summary.value)
+}
+`,true,true},
+  {"ordinary-int-frozen-array",`package main
+type N int
+var values [3]N
+func worker(out chan<- N){out<-values[1]}
+func main(){
+ for i:=0;i<len(values);i++{values[i]=N(13+i*9)}
+ out:=make(chan N);go worker(out);println(<-out,values[2])
+}
+`,true,false},
+  {"parent-postspawn-store",`package main
+var values [3]int
+func worker(out chan int){out<-values[1]}
+func main(){values[1]=4;out:=make(chan int);go worker(out);println(<-out);values[1]=9;println(values[1])}
+`,false,false},
+  {"parent-projection-address",`package main
+var values [3]int
+func worker(out chan int){out<-values[1]}
+func main(){values[1]=4;p:=&values[1];out:=make(chan int);go worker(out);println(<-out,*p)}
+`,false,false},
+  {"worker-store",`package main
+var values [3]int
+func worker(out chan int){values[1]=7;out<-values[1]}
+func main(){out:=make(chan int);go worker(out);println(<-out)}
+`,false,false},
+  {"alternate-worker-call",`package main
+var values [3]int
+func worker(out chan int){out<-values[1]}
+func main(){values[1]=9;out:=make(chan int,2);worker(out);go worker(out);println(<-out,<-out)}
+`,false,false},
+  {"worker-dynamic-index",`package main
+var values [3]int
+func worker(out chan int,i int){out<-values[i]}
+func main(){values[1]=7;out:=make(chan int);go worker(out,1);println(<-out)}
+`,false,false},
+  {"secondary-worker-global",`package main
+var values [3]int
+var other=9
+func worker(out chan int){out<-values[1]+other}
+func main(){values[1]=1;out:=make(chan int);go worker(out);println(<-out)}
+`,false,false},
+  {"parent-root-copy",`package main
+var values [3]int
+func worker(out chan int){out<-values[1]}
+func main(){values[1]=3;copied:=values;out:=make(chan int);go worker(out);println(<-out,copied[1])}
+`,false,false},
+  {"worker-helper-global",`package main
+var values [3]int
+func read()int{return values[1]}
+func worker(out chan int){out<-read()}
+func main(){values[1]=3;out:=make(chan int);go worker(out);println(<-out)}
+`,false,false},
+ }
+ for _,row:=range rows{
+  t.Run(row.name,func(t *testing.T){
+   p:=diagnosticCheckedCommand(t,row.source)
+   p.StockProfile=&typedIRStockProfile{GoRoot:runtime.GOROOT(),GoVersion:"go1.26.3",GoOS:"linux",GoArch:"amd64",GoAMD64:"v1"}
+   b,err:=prepareTypedIRReachableFunctions(p);if err!=nil{t.Fatal(err)}
+   if err=lowerTypedIRInstances(p,b);err!=nil{t.Fatal(err)}
+   inventory,err:=collectTypedIRInterfaceInventory(p,b);if err!=nil{t.Fatal(err)}
+   roots,err:=inventory.localRoots();if err!=nil||len(roots)!=0{t.Fatalf("unexpected local dynamic roots: %v",err)}
+   q,err:=inventory.finish();if err!=nil{t.Fatal(err)}
+   if _,err=prepareTypedIRStock(q,b);err!=nil{t.Fatal(err)}
+   roots,err=q.dynamicMethodRoots();if err!=nil||len(roots)!=0{t.Fatalf("unexpected dynamic method roots: %v",err)}
+   if err=b.Graph.AddRoots(roots);err!=nil{t.Fatal(err)}
+   if err=b.AddConcreteBodies();err!=nil{t.Fatal(err)}
+   if err=q.bindDynamicMethods(b);err!=nil{t.Fatal(err)}
+   if err=verifyTypedIR(p);err!=nil{t.Fatal(err)}
+   shared,err:=prepareTypedIRSharedPointers(p,q);if err!=nil||shared!=nil{t.Fatalf("unexpected shared authority: %v",err)}
+   plan:=prepareTypedIRFrozenArrays(p,q,shared)
+   if (plan!=nil)!=row.qualified{t.Fatalf("unexpected actual frozen-array plan: %t",plan!=nil)}
+   if row.qualified{
+     for site,spawn:=range plan.spawns{
+       if len(spawn.roots)!=1||!plan.root(p.Function(spawn.instruction.Symbol),spawn.roots[0]){t.Fatal("different actual frozen root")}
+       e:=irRustEmitter{p:p,fn:site.owner,block:site.block,instructionIndex:site.at,frozenArrays:plan}
+       if _,err:=plan.snapshot(e,spawn.instruction);err!=nil{t.Fatal(err)}
+       wrong:=spawn.instruction;wrong.Symbol=0
+       if _,err:=plan.snapshot(e,wrong);err==nil{t.Fatal("different actual spawn accepted")}
+     }
+     selected,err:=prepareTypedIRComplexScalarsWithFrozenArrays(p,shared,plan)
+     if err!=nil||selected!=row.complex{t.Fatalf("different actual complex profile: %t %v",selected,err)}
+     if err=emitTypedIR(p,q);err!=nil{t.Fatal(err)}
+     mapped:=string(p.Compiler.files["src/go/program.rs"])
+     for _,mark:=range []string{"let __rg_frozen_array_0 = ",".with(|slot| slot.load())","std::thread::spawn(move ||", "slot.store(__rg_frozen_array_0)"}{
+       if !strings.Contains(mapped,mark){t.Fatalf("missing actual frozen snapshot renderer %q",mark)}
+     }
+     if row.complex&&!strings.Contains(mapped,".print_bytes()"){t.Fatal("missing checked complex panic operand renderer")}
+   }else{
+     if err=emitTypedIR(p,q);err==nil||!strings.Contains(err.Error(),"go worker accesses shared source global storage"){t.Fatalf("unqualified source did not refuse actual worker global: %v",err)}
+     if _,exists:=p.Compiler.files["src/main.rs"];exists{t.Fatal("unqualified worker published crate")}
+   }
+  })
+ }
+}
+
+func TestTypedIRPlainComplexPanicOperand(t *testing.T){
+ rows:=[]struct{name,source string;qualified bool}{
+  {"predeclared-complex64",`package main
+func main(){x:=float32(3);z:=float32(0);panic(complex(x,-z))}
+`,true},
+  {"predeclared-complex128",`package main
+func main(){x:=float64(5);panic(complex(x,-2))}
+`,true},
+  {"named-complex",`package main
+type Z complex128
+func main(){panic(Z(1+2i))}
+`,false},
+  {"active-defer",`package main
+func note(){println(7)}
+func main(){defer note();panic(complex(1.0,2.0))}
+`,false},
+ }
+ for _,row:=range rows{
+  t.Run(row.name,func(t *testing.T){
+   p:=diagnosticCheckedCommand(t,row.source)
+   p.StockProfile=&typedIRStockProfile{GoRoot:runtime.GOROOT(),GoVersion:"go1.26.3",GoOS:"linux",GoArch:"amd64",GoAMD64:"v1"}
+   b,err:=prepareTypedIRReachableFunctions(p);if err!=nil{t.Fatal(err)}
+   if err=lowerTypedIRInstances(p,b);err!=nil{t.Fatal(err)}
+   inventory,err:=collectTypedIRInterfaceInventory(p,b);if err!=nil{t.Fatal(err)}
+   roots,err:=inventory.localRoots();if err!=nil||len(roots)!=0{t.Fatalf("unexpected local dynamic roots: %v",err)}
+   q,err:=inventory.finish();if err!=nil{t.Fatal(err)}
+   if _,err=prepareTypedIRStock(q,b);err!=nil{t.Fatal(err)}
+   roots,err=q.dynamicMethodRoots();if err!=nil||len(roots)!=0{t.Fatalf("unexpected dynamic method roots: %v",err)}
+   if err=b.Graph.AddRoots(roots);err!=nil{t.Fatal(err)}
+   if err=b.AddConcreteBodies();err!=nil{t.Fatal(err)}
+   if err=q.bindDynamicMethods(b);err!=nil{t.Fatal(err)}
+   if err=verifyTypedIR(p);err!=nil{t.Fatal(err)}
+   err=emitTypedIR(p,q)
+   if (err==nil)!=row.qualified{t.Fatalf("unexpected complex panic emitter result %v",err)}
+   if row.qualified{
+     mapped:=string(p.Compiler.files["src/go/program.rs"])
+     for _,mark:=range []string{"go_panic_message.extend_from_slice(",".print_bytes()","std::process::exit(2)"}{
+       if !strings.Contains(mapped,mark){t.Fatalf("missing actual complex panic renderer %s",mark)}
+     }
+   }else if _,exists:=p.Compiler.files["src/main.rs"];exists{t.Fatal("unqualified panic published crate")}
+  })
+ }
+}
