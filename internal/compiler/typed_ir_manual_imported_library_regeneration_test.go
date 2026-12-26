@@ -168,6 +168,10 @@ func TestTypedIRManualImportedLibraryRegenerationSource(t *testing.T){
     code,stdout,stderr=call(refreshed,append(append([]string(nil),opts...),"--manual-previous",initial)...)
     if code!=0||len(stderr)!=0{t.Fatalf("actual fresh regeneration: %d %s %s",code,stdout,stderr)}
     next,newHand,newScore:=readRows(refreshed)
+    changedLine:="  changed "+newScore.Counterpart
+    matches:=0
+    for _,line:=range strings.Split(string(stdout),"\n"){if line==changedLine{matches++}}
+    if matches!=1{t.Fatal("missing exact successful regeneration changed Score counterpart",changedLine,string(stdout))}
     refreshedCensus:=snapshot(refreshed)
     if first.SourceSHA256==next.SourceSHA256||!reflect.DeepEqual(oldHand.typedIRManualContractRow,newHand.typedIRManualContractRow)||
         oldHand.RustSHA256!=newHand.RustSHA256||oldScore.BodySHA256==newScore.BodySHA256||
