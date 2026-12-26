@@ -87,8 +87,18 @@ func prepareTypedIRWorkerGlobalsWithRegion(p *IRProgram,q *typedIRInterfacePlann
     }
     if len(fr.spawns)==0{return nil,false}
     for _,f:=range p.Functions {if f!=entry&&!f.InitOwner&&!fr.worker(f)&&!calls.owns(f)&&!region.owns(f){return nil,false}}
-    byBody:=map[*ast.BlockStmt]*IRFunction{}
-    for _,f:=range p.Functions{if !f.InitOwner{if byBody[f.Body]!=nil{return nil,false};byBody[f.Body]=f}}
+    byBody:=map[*ast.BlockStmt][]*IRFunction{}
+    for _,f:=range p.Functions{
+        if f==nil{return nil,false}
+        if f.InitOwner{continue}
+        if f.Body==nil{return nil,false}
+        byBody[f.Body]=append(byBody[f.Body],f)
+    }
+    // Multiple physical generic instances may share one lexical Go
+    // body only when every one is independently ordinary. A lexical
+    // use of a frozen root in such a body is still outside this proof;
+    // the complete physical root census below visits every instance.
+    for _,frames:=range byBody{if len(frames)>1{for _,f:=range frames{if !region.owns(f){return nil,false}}}}
     // A mixed ordinary startup is allowed to consume plain worker snapshot
     // roots by value only at an exact original checked InitOrder RHS. It is
     // not a grant to any ordinary helper, arbitrary init effect or alias.
@@ -163,7 +173,10 @@ func prepareTypedIRWorkerGlobalsWithRegion(p *IRProgram,q *typedIRInterfacePlann
             // Only uses that are independently tied to an emitted lexical owner.
             var f *IRFunction
             for n:=ast.Node(use);n!=nil;n=parents[n]{
-                if body,yes:=n.(*ast.BlockStmt);yes&&byBody[body]!=nil{f=byBody[body];break}
+                if body,yes:=n.(*ast.BlockStmt);yes&&len(byBody[body])!=0{
+                    if len(byBody[body])!=1{return nil,false}
+                    f=byBody[body][0];break
+                }
                 if mixedInit!=nil&&calls.startupShared(id)&&initExpr[n]{f=mixedInit;break}
                 if headerInit!=nil&&headerRHS[n]{f=headerInit;break}
                 if regionInit!=nil&&region.startupShared(id)&&regionRHS[n]{f=regionInit;break}
