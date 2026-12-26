@@ -2,6 +2,7 @@ package compiler
 
 import (
 	"fmt"
+	"runtime"
 	"sort"
 	"strings"
 	"testing"
@@ -136,4 +137,81 @@ func TestTypedIRReadableLocalTemplateActualOrdinaryBody(t *testing.T){
 	e.readableLocals=false
 	after,err:=e.function(fn)
 	if err!=nil||after!=legacy{t.Fatal("opting in perturbed default typed emission")}
+}
+
+const readableLocalModuleStaticFixture = `package main
+var counter int
+func target(placeholderSlot int) int { return placeholderSlot+1 }
+func main(){println(target(4))}
+`
+
+func readableLocalFixtureStatic(t *testing.T,p *IRProgram)(IRSymbolID,string){
+	t.Helper()
+	for _,id:=range p.Packages[1].Globals{
+		s:=p.Symbols[id]
+		if s.Name=="counter"{
+			if !s.Global||s.Kind!=IRSymbolVar||s.Package!=1||s.Span.File!=1{t.Fatal("different actual global source identity")}
+			return id,(irRustEmitter{p:p}).unqualified(id)
+		}
+	}
+	t.Fatal("missing actual static declaration")
+	return 0,""
+}
+
+// Source-only full ordinary emission following the existing checked command
+// graph/stock setup. Nothing runs the input or builds generated Rust.
+func readableLocalStaticOutput(t *testing.T,source string,readable bool)(*IRProgram,map[string][]byte){
+	t.Helper()
+	p:=diagnosticCheckedCommand(t,source)
+	p.StockProfile=&typedIRStockProfile{GoRoot:runtime.GOROOT(),GoVersion:runtime.Version(),GoOS:runtime.GOOS,GoArch:runtime.GOARCH,GoFlags:""}
+	b,err:=prepareTypedIRReachableFunctions(p);if err!=nil{t.Fatal(err)}
+	if err=lowerTypedIRInstances(p,b);err!=nil{t.Fatal(err)}
+	inventory,err:=collectTypedIRInterfaceInventory(p,b);if err!=nil{t.Fatal(err)}
+	roots,err:=inventory.localRoots();if err!=nil||len(roots)!=0{t.Fatalf("different actual ordinary static graph: %v",err)}
+	q,err:=inventory.finish();if err!=nil{t.Fatal(err)}
+	if _,err=prepareTypedIRStock(q,b);err!=nil{t.Fatal(err)}
+	roots,err=q.dynamicMethodRoots();if err!=nil||len(roots)!=0{t.Fatalf("different actual ordinary static dynamic graph: %v",err)}
+	if err=b.Graph.AddRoots(roots);err!=nil{t.Fatal(err)}
+	if err=b.AddConcreteBodies();err!=nil{t.Fatal(err)}
+	if err=q.bindDynamicMethods(b);err!=nil{t.Fatal(err)}
+	if err=verifyTypedIR(p);err!=nil{t.Fatal(err)}
+	p.Compiler.typedIRReadableLocals=readable
+	if err=emitTypedIR(p,q);err!=nil{t.Fatal(err)}
+	return p,p.Compiler.files
+}
+
+func TestTypedIRReadableLocalTemplateReservesActualModuleStatic(t *testing.T){
+	probe:=diagnosticCheckedCommand(t,readableLocalModuleStaticFixture)
+	globalID,globalName:=readableLocalFixtureStatic(t,probe)
+	// Deliberately use the exact actual emitted global identifier as a
+	// Go parameter, not a guessed ID based on a source fixture.
+	source:=strings.ReplaceAll(readableLocalModuleStaticFixture,"placeholderSlot",globalName)
+	p,readable:=readableLocalStaticOutput(t,source,true)
+	id,staticName:=readableLocalFixtureStatic(t,p)
+	if id!=globalID||staticName!=globalName{t.Fatal("actual static identity changed under local-only source rename")}
+	fn:=ordinaryIRFunction(t,p,"target")
+	if fn.File!=p.Symbols[id].Span.File||len(fn.Params)!=1||p.Symbols[fn.Params[0]].Name!=staticName{
+		t.Fatal("expected actual same-module local/static spelling collision")
+	}
+	for _,place:=range fn.Places{
+		if place.Symbol==id{t.Fatal("fixture unexpectedly references the static")}
+	}
+	file:=string(readable["src/go/program.rs"])
+	if !strings.Contains(file,"pub static "+staticName+":")||
+		!strings.Contains(file,"mut "+staticName+"_2: i64"){
+		t.Fatalf("actual readable emitted module did not reserve static name: %s",file)
+	}
+	plainP,plain:=readableLocalStaticOutput(t,source,false)
+	_,plainStatic:=readableLocalFixtureStatic(t,plainP)
+	plainFn:=ordinaryIRFunction(t,plainP,"target")
+	fallback:=(irRustEmitter{p:plainP}).local(plainFn.Params[0])
+	plainFile:=string(plain["src/go/program.rs"])
+	if plainStatic!=staticName||!strings.Contains(plainFile,"pub static "+staticName+":")||
+		!strings.Contains(plainFile,"mut "+fallback+": i64"){
+		t.Fatal("default emitted module/static ABI changed")
+	}
+	if string(readable["src/main.rs"])!=string(plain["src/main.rs"])||
+		string(readable["src/"+(irRustEmitter{p:p}).packageName(fn.Package)+".rs"])!=string(plain["src/"+(irRustEmitter{p:plainP}).packageName(plainFn.Package)+".rs"]){
+		t.Fatal("readable local static protection changed package ABI")
+	}
 }

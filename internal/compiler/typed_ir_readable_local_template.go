@@ -154,6 +154,41 @@ func readableLocalCanonicalUint(s string,bits int)(uint64,error){
 	return n,nil
 }
 
+// Rust rejects a local binding that shadows a module static, even if the
+// function never references that static. The body template alone therefore
+// cannot supply the entire reservation set. Use the exact declaration
+// roster used by the ordinary file emitter, including other actual files of
+// the same package conservatively, and its canonical ABI spelling.
+func readableLocalReserveModuleStatics(p *IRProgram,fn *IRFunction,reserved map[string]bool)error{
+	if p==nil||fn==nil||fn.Package==0||int(fn.Package)>=len(p.Packages){
+		return fmt.Errorf("readable local template has no actual package")
+	}
+	pkg:=p.Packages[fn.Package]
+	if pkg.ID!=fn.Package{return fmt.Errorf("readable local template package identity differs")}
+	emitFiles:=make(map[IRFileID]bool,len(pkg.Files))
+	for _,fid:=range pkg.Files{
+		if fid==0||int(fid)>=len(p.Files)||p.Files[fid].ID!=fid||p.Files[fid].Package!=pkg.ID{
+			return fmt.Errorf("readable local template package file identity differs")
+		}
+		emitFiles[fid]=true
+	}
+	if !emitFiles[fn.File]{return fmt.Errorf("readable local template function file is not an emitted package file")}
+	e:=irRustEmitter{p:p}
+	for _,id:=range pkg.Globals{
+		if id==0||int(id)>=len(p.Symbols)||p.Symbols[id].ID!=id{return fmt.Errorf("readable local template global identity differs")}
+		s:=p.Symbols[id]
+		// Exactly the ordinary module-global emission boundary: blank
+		// declarations and source rows without an emitted owner file
+		// contribute no Rust static.
+		if s.Name=="_"||!emitFiles[s.Span.File]{continue}
+		if s.Kind!=IRSymbolVar||!s.Global||s.External||s.Package!=pkg.ID{
+			return fmt.Errorf("readable local template global is not an actual package static")
+		}
+		reserved[e.unqualified(id)]=true
+	}
+	return nil
+}
+
 func (t *typedIRReadableLocalTemplate) finish(p *IRProgram, fn *IRFunction, body string) (string,error) {
 	if p==nil||t==nil||t.owner==nil||t.badOwner||t.owner!=fn{
 		return "",fmt.Errorf("readable local template owner differs from actual emitted function")
@@ -225,6 +260,7 @@ func (t *typedIRReadableLocalTemplate) finish(p *IRProgram, fn *IRFunction, body
 		}
 	}
 	for n:=range softDataWords{if !fallbacks[n]{reserved[n]=true}}
+	if err:=readableLocalReserveModuleStatics(p,fn,reserved);err!=nil{return "",err}
 	namesToReserve:=make([]string,0,len(reserved))
 	for name:=range reserved{namesToReserve=append(namesToReserve,name)}
 	sort.Strings(namesToReserve)

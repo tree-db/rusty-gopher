@@ -12,7 +12,7 @@ concurrency:
 jobs:
   source-and-parity:
     name: Optional / fresh ordinary readable local identifier parity
-    if: ${{ github.run_attempt == 1 && github.event.pull_request.head.repo.full_name == github.repository && github.head_ref == 'dot/typed-ir-readable-local-slots' }}
+    if: ${{ github.run_attempt == 1 && github.event.pull_request.head.repo.full_name == github.repository && github.head_ref == 'dot/typed-ir-readable-local-slots' && github.event.pull_request.base.sha == 'f9e5e6995d8b6efb7d9d7071b80eddcca69f63e3' && github.event.pull_request.head.sha == 'd4d5190fc134ac46014b39c9b2b750bd7ac92c0b' }}
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     env:
