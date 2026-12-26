@@ -2,6 +2,7 @@ package compiler
 
 import (
  "go/ast"
+ "go/token"
  "go/types"
  "slices"
 )
@@ -123,16 +124,64 @@ func typedIRRegionFiniteRustType(p *IRProgram,id IRTypeID,active,done map[IRType
  return ok
 }
 
-func typedIRRegionChannelType(t types.Type)bool{if t==nil{return false};_,ok:=types.Unalias(t).Underlying().(*types.Chan);return ok}
+// Direct channel identity has an ordinary value carrier too. It is not
+// a grant to send/receive/close with that representation. The same alias
+// component is seeded shared by every actual transport/capture/opaque
+// effect and by any worker-visible root. Compound channel-bearing
+// pointers/aggregates remain outside this first identity-only profile.
+func typedIRRegionChannelShape(t types.Type,seen map[types.Type]bool)(found,valid bool){
+ if t==nil||seen[t]{return false,true}
+ seen[t]=true;defer delete(seen,t)
+ combine:=func(items []types.Type,compound bool)(bool,bool){
+  any:=false
+  for _,x:=range items{hit,ok:=typedIRRegionChannelShape(x,seen);if !ok{return false,false};any=any||hit}
+  return any,!any||!compound
+ }
+ switch x:=types.Unalias(t).Underlying().(type){
+ case *types.Chan:return true,true
+ case *types.Pointer:return combine([]types.Type{x.Elem()},true)
+ case *types.Array:return combine([]types.Type{x.Elem()},true)
+ case *types.Slice:return combine([]types.Type{x.Elem()},true)
+ case *types.Map:return combine([]types.Type{x.Key(),x.Elem()},true)
+ case *types.Struct:var rows []types.Type;for j:=0;j<x.NumFields();j++{rows=append(rows,x.Field(j).Type())};return combine(rows,true)
+ case *types.Tuple:var rows []types.Type;for j:=0;j<x.Len();j++{rows=append(rows,x.At(j).Type())};return combine(rows,false)
+ }
+ return false,true
+}
 func typedIRRegionOrdinaryEffect(p *IRProgram,f *IRFunction,i IRInstr)bool{
- // All channel carriers and effects stay with their independently checked
- // shared provider. Other operations are the existing generic ordinary
- // emitter's checked semantics, not a per-source translation.
+ channel,compound:=false,false
+ observe:=func(id IRTypeID)bool{
+  if id==0||int(id)>=len(p.Types){return false}
+  hit,valid:=typedIRRegionChannelShape(p.Types[id].Go,map[types.Type]bool{})
+  if !valid{compound=true}else{channel=channel||hit}
+  return true
+ }
  for _,ids:=range [][]IRValueID{i.Inputs,i.Results}{for _,id:=range ids{
-  if id==0||int(id)>=len(f.Values){return false};tid:=f.Values[id].Type
-  if tid==0||int(tid)>=len(p.Types){return false}
-  if typedIRRegionChannelType(p.Types[tid].Go){return false}
+  if id==0||int(id)>=len(f.Values)||!observe(f.Values[id].Type){return false}
  }}
+ for _,id:=range i.Places{
+  if id==0||int(id)>=len(f.Places){return false}
+  seen:=map[IRPlaceID]bool{}
+  for id!=0{
+   if int(id)>=len(f.Places)||seen[id]{return false};seen[id]=true
+   pl:=f.Places[id];if pl.Kind!=IRPlaceBlank&&!observe(pl.Type){return false}
+   for _,v:=range []IRValueID{pl.Base,pl.Index}{if v!=0&&(int(v)>=len(f.Values)||!observe(f.Values[v].Type)){return false}}
+   id=pl.Parent
+  }
+ }
+ if i.Symbol!=0&&int(i.Symbol)<len(p.Symbols)&&p.Symbols[i.Symbol].Kind==IRSymbolVar&&!observe(p.Symbols[i.Symbol].Type){return false}
+ if channel{
+  if compound{return false}
+  switch i.Op{
+  case IRDeclare,IRZero,IRLoad,IRStore,IRTuple,IRExtract,IRConvert,IRMake,IRBox,IRTypeAssert,IRIsNil,IRLen,IRCap:
+  case IRBinary:if i.Token!=token.EQL&&i.Token!=token.NEQ{return false}
+  case IRCall:
+   if i.Callee!=0||i.Symbol==0||int(i.Symbol)>=len(p.Symbols){return false}
+   row:=p.Symbols[i.Symbol]
+   if row.Kind==IRSymbolBuiltin&&row.Object!=types.Universe.Lookup("len")&&row.Object!=types.Universe.Lookup("cap"){return false}
+  default:return false
+  }
+ }
  switch i.Op{
  case IRConst,IRDeclare,IRZero,IRLoad,IRStore,IRUnary,IRBinary,IRConvert,IRTuple,IRExtract,IRAddress,
   IRSliceView,IRAppend,IRCopy,IRLen,IRCap,IRMake,IRNew,IRBox,IRRangeInit,IRRangeNext,IRComposite,IRMapLookup,IRDelete,IRClear,IRIsNil:return true
