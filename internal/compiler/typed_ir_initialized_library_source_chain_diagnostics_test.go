@@ -76,23 +76,29 @@ func CycleB(value int64) int64 { return CycleA(value) }
     if err!=nil{t.Fatal("actual checked source graph",err)}
     rows,err:=typedIRDiagnosticDeclarations(p)
     if err!=nil{t.Fatal("actual checked declaration identities",err)}
+    targets:=typedIRInitializedLibraryDiagnosticCallTargets(rows)
+    if len(targets)==0{t.Fatal("missing checked source target index")}
+    count:=len(targets)
     leaf:=prefix+"/dep#Leaf"
     outerPath:=[]string{prefix+"#Outer",prefix+"/dep#Alpha",leaf}
-    if got:=typedIRInitializedLibraryDiagnosticSourceCallPath(p,rows,prefix+"#Outer",leaf);!slices.Equal(got,outerPath){
+    if got:=typedIRInitializedLibraryDiagnosticSourceCallPathIndexed(p,rows,targets,prefix+"#Outer",leaf);!slices.Equal(got,outerPath){
         t.Fatal("different deterministic shortest checked source path",got)
     }
     directPath:=[]string{prefix+"#Direct",leaf}
-    if got:=typedIRInitializedLibraryDiagnosticSourceCallPath(p,rows,prefix+"#Direct",leaf);!slices.Equal(got,directPath){
+    if got:=typedIRInitializedLibraryDiagnosticSourceCallPathIndexed(p,rows,targets,prefix+"#Direct",leaf);!slices.Equal(got,directPath){
         t.Fatal("missing checked source direct path",got)
     }
     cyclePath:=[]string{prefix+"#Cycle",prefix+"/dep#CycleB",prefix+"/dep#CycleA",leaf}
-    if got:=typedIRInitializedLibraryDiagnosticSourceCallPath(p,rows,prefix+"#Cycle",leaf);!slices.Equal(got,cyclePath){
+    if got:=typedIRInitializedLibraryDiagnosticSourceCallPathIndexed(p,rows,targets,prefix+"#Cycle",leaf);!slices.Equal(got,cyclePath){
         t.Fatal("cyclic checked source walk did not terminate at shortest witness",got)
     }
     for _,from:=range []string{prefix+"#Dynamic",prefix+"#Valid",prefix+"/dep#Leaf","absent-source-id"}{
-        if got:=typedIRInitializedLibraryDiagnosticSourceCallPath(p,rows,from,leaf);len(got)!=0{
+        if got:=typedIRInitializedLibraryDiagnosticSourceCallPathIndexed(p,rows,targets,from,leaf);len(got)!=0{
             t.Fatal("invented source path for dynamic/unrelated/absent/identical source",from,got)
         }
+    }
+    if len(targets)!=count||!slices.Equal(typedIRInitializedLibraryDiagnosticSourceCallPath(p,rows,prefix+"#Outer",leaf),outerPath){
+        t.Fatal("probe-local checked target map changed or independent helper disagreed")
     }
     // A real production combined refusal and independent selected-root
     // reports must use the actual located source owner; no inferred path
