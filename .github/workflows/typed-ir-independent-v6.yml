@@ -1,0 +1,95 @@
+name: Generic typed-IR independent whole-program holdout v6
+on:
+  pull_request:
+    paths:
+      - '.github/workflows/typed-ir-independent-v6.yml'
+      - 'evidence/typed-ir-independent/phase-v6-frozen.json'
+      - 'evidence/typed-ir-independent/phase-v6-upstream-tree-proof.json'
+      - 'scripts/verify/verify-typed-ir-independent-v6.py'
+
+permissions:
+  contents: read
+concurrency:
+  group: typed-ir-independent-v6-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+
+jobs:
+  independent:
+    name: Independent / generic typed-IR v6 whole programs and authored test module
+    if: ${{ github.event.pull_request.head.repo.full_name == github.repository && github.head_ref == 'generic/typed-ir-independent-v6-evidence' }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    env:
+      GOTOOLCHAIN: local
+      GOENV: 'off'
+      GOWORK: 'off'
+      GOFLAGS: ''
+      GOOS: linux
+      GOARCH: amd64
+      GOAMD64: v1
+      CGO_ENABLED: '0'
+      GOEXPERIMENT: ''
+      GOMAXPROCS: '2'
+      GOTELEMETRY: 'off'
+      GOPROXY: 'off'
+      GOSUMDB: 'off'
+      RUSTUP_TOOLCHAIN: '1.93.1'
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          persist-credentials: false
+          fetch-depth: 3
+      - uses: ./.github/actions/toolchain
+      - name: Reviewed compiler and frozen independent v6 sources
+        shell: bash
+        env:
+          FROZEN_HEAD: ${{ github.event.pull_request.head.sha }}
+        run: |
+          set -euo pipefail
+          anchor='d4cd0fe2262e06933fbbe7433f3a4d5310e36a53'
+          test "$(git rev-parse "$anchor^{tree}")" = '1afd63fe1e749533c896cd8d611ad5c370318188'
+          test "$(git rev-parse HEAD^1)" = "$anchor"
+          test "$(git rev-parse HEAD^2)" = "$FROZEN_HEAD"
+          test "$(git rev-parse HEAD:internal/compiler)" = 'f44c9d56c646aaf5267558ca38b7956a257661fd'
+          test "$(git rev-parse HEAD:cli.go)" = '11a28ea72f57d1e03a247db323822e2a460efb6b'
+          test "$(git rev-parse HEAD:go.mod)" = '3223af785ef8fd36f09ed8c6fe066122929e8197'
+          test "$(git rev-parse HEAD:.github/actions)" = '1b2ef5fd6c4206460e8854b0b24e38393a59bd58'
+          expected=$(printf '%s\n' '.github/workflows/typed-ir-independent-v6.yml' 'evidence/typed-ir-independent/phase-v6-frozen.json' 'evidence/typed-ir-independent/phase-v6-upstream-tree-proof.json' 'scripts/verify/verify-typed-ir-independent-v6.py' | LC_ALL=C sort)
+          changed=$(git diff --no-renames --name-only "$anchor" HEAD | LC_ALL=C sort)
+          test "$changed" = "$expected"
+          printf '%s  %s\n' '9f0955fbd4c02e466c471a27046dd622e2806c43dac1738186353022190defac' 'scripts/verify/verify-typed-ir-independent-v6.py' | sha256sum --strict --check
+          printf '%s  %s\n' 'bda58490c6688a920bd807193229285de5f6eda25028abee38f2b9e5d911fd43' 'evidence/typed-ir-independent/phase-v6-frozen.json' | sha256sum --strict --check
+          printf '%s  %s\n' '0fa2cdaf6241c77884e45791f2ed8835114c7fa959e261e05f5e6cb7b6ef71ab' 'evidence/typed-ir-independent/phase-v6-upstream-tree-proof.json' | sha256sum --strict --check
+          printf '%s  %s\n' 'c180e17f14c490b04f05a046d28a4eb37dbc87d0a67337f9bff963ddfdcb0396' scripts/verify/verify-typed-ir.py | sha256sum --strict --check
+          printf '%s  %s\n' '90589a16701b003d5325701d1a5f8d5533c8ca418546964d96735fa36ef00aa6' scripts/verify/private-replay-sessions.py | sha256sum --strict --check
+          compiler="$RUNNER_TEMP/typed-ir-independent-v6-compiler"
+          proof="$RUNNER_TEMP/typed-ir-independent-v6-proof"
+          cleanup="$RUNNER_TEMP/typed-ir-independent-v6-cleanup"
+          go build -p=2 -mod=readonly -trimpath -buildvcs=false -o "$compiler" .
+          printf '%s  %s\n' 'fac3a1cfc9daa47bc2eb3e5c759566847674b8e614f53cbc89e4a96e8d648d70' "$compiler" | sha256sum --strict --check
+          printf 'run=%s\nattempt=%s\ncheckout=%s\ntree=%s\nlocked_head=%s\nlocked_compiler=%s\n' \
+            "$GITHUB_RUN_ID" "$GITHUB_RUN_ATTEMPT" "$GITHUB_SHA" "$(git rev-parse HEAD^{tree})" \
+            "$anchor" 'fac3a1cfc9daa47bc2eb3e5c759566847674b8e614f53cbc89e4a96e8d648d70' > "$RUNNER_TEMP/typed-ir-independent-v6-provenance.txt"
+          rust_bin=$(dirname "$(rustup which rustc)")
+          rc=0
+          python3 -IB scripts/verify/verify-typed-ir-independent-v6.py \
+            --compiler "$compiler" --compiler-sha256 'fac3a1cfc9daa47bc2eb3e5c759566847674b8e614f53cbc89e4a96e8d648d70' \
+            --capsule 'evidence/typed-ir-independent/phase-v6-frozen.json' --capsule-sha256 'bda58490c6688a920bd807193229285de5f6eda25028abee38f2b9e5d911fd43' \
+            --upstream 'evidence/typed-ir-independent/phase-v6-upstream-tree-proof.json' --upstream-sha256 '0fa2cdaf6241c77884e45791f2ed8835114c7fa959e261e05f5e6cb7b6ef71ab' \
+            --author-verifier scripts/verify/verify-typed-ir.py \
+            --proof-helper scripts/verify/private-replay-sessions.py --rust-bin "$rust_bin" \
+            --evidence "$proof" --cleanup-marker "$cleanup" || rc=$?
+          test -f "$proof/status.json"
+          printf 'private-replay-child-sessions-reaped-v1\n' | cmp -s - "$cleanup"
+          printf '%s  %s\n' 'fac3a1cfc9daa47bc2eb3e5c759566847674b8e614f53cbc89e4a96e8d648d70' "$compiler" | sha256sum --strict --check
+          exit "$rc"
+      - if: always()
+        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f
+        with:
+          name: generic-typed-ir-independent-v6-${{ github.run_id }}-${{ github.run_attempt }}-${{ github.sha }}
+          path: |
+            ${{ runner.temp }}/typed-ir-independent-v6-provenance.txt
+            ${{ runner.temp }}/typed-ir-independent-v6-cleanup
+            ${{ runner.temp }}/typed-ir-independent-v6-proof/
+          if-no-files-found: warn
+          retention-days: 14
