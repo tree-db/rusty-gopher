@@ -273,7 +273,7 @@ func authenticateTypedIRMathPureSource(p *IRProgram,actual *types.Package)(*type
     // These exact private dependencies are checked transitively
     // from the public scalar API roots. They are not callable provider
     // roots or export/admission authority.
-    privateArity:=map[string]int{"sqrt":1,"min":2,"max":2,"archMin":2,"archMax":2}
+    privateArity:=map[string]int{"sqrt":1,"min":2,"max":2,"archMin":2,"archMax":2,"ilogb":1,"normalize":1}
     sourceRoots:=map[string]bool{}
     for name:=range roots{sourceRoots[name]=true}
     for name:=range privateArity{sourceRoots[name]=true}
@@ -293,10 +293,19 @@ func authenticateTypedIRMathPureSource(p *IRProgram,actual *types.Package)(*type
                 helper,ok:=info.Defs[fn.Name].(*types.Func)
                 if !ok||helper.Exported(){return bad("different private math dependency declaration: "+name)}
                 sig,ok:=helper.Type().(*types.Signature)
+                results:=[]types.BasicKind{types.Float64}
+                switch name{
+                case "ilogb":results=[]types.BasicKind{types.Int}
+                case "normalize":results=[]types.BasicKind{types.Float64,types.Int}
+                }
                 if !ok||sig.Recv()!=nil||sig.Variadic()||typedIRParamLen(sig.RecvTypeParams())!=0||
-                    typedIRParamLen(sig.TypeParams())!=0||sig.Params().Len()!=arity||sig.Results().Len()!=1||
-                    !types.Identical(sig.Results().At(0).Type(),types.Typ[types.Float64]){
+                    typedIRParamLen(sig.TypeParams())!=0||sig.Params().Len()!=arity||sig.Results().Len()!=len(results){
                     return bad("different checked private math dependency signature: "+name)
+                }
+                for n,kind:=range results{
+                    if !types.Identical(sig.Results().At(n).Type(),types.Typ[kind]){
+                        return bad("different checked private math dependency result: "+name)
+                    }
                 }
                 for n:=0;n<arity;n++{
                     if !types.Identical(sig.Params().At(n).Type(),types.Typ[types.Float64]){
