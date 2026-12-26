@@ -318,6 +318,16 @@ func (e Emitter) errorAssertion(n *ast.TypeAssertExpr) string {
 }
 
 func (e Emitter) errorTypeSwitch(n *ast.TypeSwitchStmt, ret types.Type) string {
+	// The prepared Break pattern is only one member of the original
+	// mixed Break/Halt arm. Do not substitute it for the whole arm (or
+	// infer the bound try-end and ValueError cases from it).
+	if q := e.c.nativeOriginalAppCore; q != nil {
+		for _, raw := range n.Body.List {
+			if item, ok := raw.(*ast.CaseClause); ok && q.casePattern(e, item) != "" {
+				e.reject(item, "original mixed VM error dispatch still requires the same Halt, try-end and ValueError owners")
+			}
+		}
+	}
 	var assertion *ast.TypeAssertExpr
 	var bind bool
 	switch x := n.Assign.(type) {
@@ -429,7 +439,14 @@ func (c *Compiler) emitTaggedErrorRuntime(top *strings.Builder) {
 	if c.wrappedErrorOrder {
 		rt = withWrappedErrorRuntime(rt)
 	}
-	rt = c.withClosedRecordErrors(rt)
+	if q := c.nativeOriginalAppCore; q != nil {
+		if !q.installed(c) {
+			fail("unsupported", "missing original app tagged error owner")
+		}
+		rt = q.errorRuntime(c, rt)
+	} else {
+		rt = c.withClosedRecordErrors(rt)
+	}
 	rt = c.jsonV1LiveErrorRuntime(rt)
 	if c.usesNativeObservedAtoi {
 		rt = nativeAtoiTaggedRuntime(rt)
@@ -455,6 +472,19 @@ func (c *Compiler) emitTaggedErrorRuntime(top *strings.Builder) {
 		rt, ok = vmBreak.taggedRuntime(rt)
 		if !ok {
 			c.bad(vmBreak.source.factoryAt.Pos(), "unsupported", "retained VM Break error runtime no longer matches the tagged error layout")
+			return
+		}
+	}
+	if q:=c.nativeOriginalAppCore; q!=nil && q.tryErrors!=nil {
+		r:=q.tryErrors
+		if vmBreak!=r.cells.br {
+			c.bad(r.source.switchAt.Pos(),"unsupported","original mixed error runtime requires its same retained Break owner")
+			return
+		}
+		var ok bool
+		rt,ok=r.runtimeText(c,rt)
+		if !ok {
+			c.bad(r.source.switchAt.Pos(),"unsupported","original mixed error runtime no longer matches its canonical tagged pointers")
 			return
 		}
 	}

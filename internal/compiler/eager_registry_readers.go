@@ -29,11 +29,46 @@ func checkedEagerRegistryReaders(p *Package, init *ast.FuncDecl, plan *eagerLite
 	if owner == nil || p.Info.ObjectOf(owner) != plan.destination {
 		return nil
 	}
-	out := &eagerRegistryReaders{binding: plan.destination, lookup: map[*ast.IndexExpr]bool{}, ranges: map[*ast.RangeStmt]bool{}}
-	uses := map[*ast.Ident]bool{owner: true}
+	return checkedEagerRegistryUses(p, plan, owner, true)
+}
+
+// A declaration owns its slot through Defs, not a later assignment Uses
+// entry. Permit only typed lookup sites in that producer's initial scalar
+// map tranche; legacy explicit-init maps keep their existing range route.
+func checkedEagerRegistryUses(p *Package, plan *eagerLiteralAssignment, owner *ast.Ident, ranges bool) *eagerRegistryReaders {
+	if plan == nil {
+		return nil
+	}
+	return checkedPrivateRegistryUses(p, plan.destination, owner, ranges)
+}
+
+// The retained registry's original assignment supplies the same header
+// ownership without inventing an eager literal-value declaration.
+func checkedPrivateRegistryReads(p *Package, init *ast.FuncDecl, slot *types.Var, rhs ast.Expr) *eagerRegistryReaders {
+	if p == nil || p.Info == nil || slot == nil || init == nil || init.Body == nil ||
+		len(init.Body.List) != 1 || slot.Pkg() != p.Type || slot.Exported() {
+		return nil
+	}
+	a, _ := init.Body.List[0].(*ast.AssignStmt)
+	if a == nil || a.Tok != token.ASSIGN || len(a.Lhs) != 1 || len(a.Rhs) != 1 || a.Rhs[0] != rhs {
+		return nil
+	}
+	owner, _ := ast.Unparen(a.Lhs[0]).(*ast.Ident)
+	if owner == nil || p.Info.ObjectOf(owner) != slot {
+		return nil
+	}
+	return checkedPrivateRegistryUses(p, slot, owner, true)
+}
+
+func checkedPrivateRegistryUses(p *Package, slot *types.Var, owner *ast.Ident, ranges bool) *eagerRegistryReaders {
+	out := &eagerRegistryReaders{binding: slot, lookup: map[*ast.IndexExpr]bool{}, ranges: map[*ast.RangeStmt]bool{}}
+	uses := map[*ast.Ident]bool{}
+	if owner != nil {
+		uses[owner] = true
+	}
 	ref := func(x ast.Expr) *ast.Ident {
 		id, _ := ast.Unparen(x).(*ast.Ident)
-		if id != nil && p.Info.ObjectOf(id) == plan.destination {
+		if id != nil && p.Info.ObjectOf(id) == slot {
 			return id
 		}
 		return nil
@@ -51,7 +86,7 @@ func checkedEagerRegistryReaders(p *Package, init *ast.FuncDecl, plan *eagerLite
 					uses[id], out.lookup[x] = true, true
 				}
 			case *ast.RangeStmt:
-				if id := ref(x.X); id != nil && eagerRegistryRangeBindings(x) {
+				if id := ref(x.X); ranges && id != nil && eagerRegistryRangeBindings(x) {
 					uses[id], out.ranges[x] = true, true
 				}
 			}
@@ -60,7 +95,7 @@ func checkedEagerRegistryReaders(p *Package, init *ast.FuncDecl, plan *eagerLite
 		})
 	}
 	for id, o := range p.Info.Uses {
-		if o == plan.destination && !uses[id] {
+		if o == slot && !uses[id] {
 			return nil
 		}
 	}

@@ -113,7 +113,8 @@ func (q *preparedNativeStockModFMA) exactStockFloatLeaf(e Emitter, call *ast.Cal
 
 func (e Emitter) nativeStockModFMAOrderOperands(group []ast.Expr) bool {
 	q := e.c.nativeStockModFMA
-	return q != nil && e.checkedOrderOperands(group, q.orderCallees, q.unknownMayReachOrder)
+	// A retained-only native Mod marker has no direct call-order graph.
+	return q != nil && len(q.calls) != 0 && e.checkedOrderOperands(group, q.orderCallees, q.unknownMayReachOrder)
 }
 
 func (e Emitter) emitNativeStockModFMA(call *ast.CallExpr) string {
@@ -203,6 +204,10 @@ func (c *Compiler) collectNativeStockModFMA() {
 	calls := make(map[*ast.CallExpr]nativeModFMASite)
 	var stock *types.Package
 	var mixed bool
+	command := c.installedNativeCommandMathScalars()
+	if command != nil {
+		stock = command.exp.stock
+	}
 	for _, key := range c.keys() {
 		p := c.pkgs[key]
 		if p == nil || p.Info == nil {
@@ -226,10 +231,26 @@ func (c *Compiler) collectNativeStockModFMA() {
 			})
 		}
 	}
-	if mixed || len(calls) == 0 {
+	if mixed {
+		if command != nil {
+			fail(closedPackageInitFeature, "native command Mod/FMA owner changed")
+		}
 		return
 	}
-	if q := c.prepareNativeStockModFMA(stock); q != nil {
+	var q *preparedNativeStockModFMA
+	if command != nil {
+		q = command.mod
+		q.calls = calls
+		if len(calls) == 0 {
+			return
+		}
+	} else {
+		if len(calls) == 0 {
+			return
+		}
+		q = c.prepareNativeStockModFMA(stock)
+	}
+	if q != nil {
 		q.calls = calls
 		// This per-call proof depends on the immutable local body, not on
 		// which physical files contain otherwise unrelated Mod/FMA calls.

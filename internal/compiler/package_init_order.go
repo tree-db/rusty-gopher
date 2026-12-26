@@ -627,6 +627,7 @@ func (e Emitter) closedInitAssignment(n *ast.AssignStmt) string {
 
 func (c *Compiler) emitClosedPackageInitialization(top *strings.Builder) {
 	top.WriteString("fn __rg_init_closed_package() {\n")
+	c.emitNativeCommandMathStartup(top)
 	for _, unit := range c.closedPackageInit.units {
 		if c.closedPackageInit.literalInits[unit.pkg] != nil {
 			fmt.Fprintf(top, "crate::%s::__rg_literal_init();\n", packageName(unit.pkg.ImportPath))
@@ -673,6 +674,24 @@ func (e Emitter) checkClosedInitializerFeatureOrder(expr ast.Expr) {
 
 func (e Emitter) emitClosedPackageInitializer(top *strings.Builder, row checkedPackageInitializer) {
 	e.checkClosedInitializerFeatureOrder(row.expression)
+	if tasks := e.c.checkedEagerRegistryStartup(); tasks != nil && len(row.destinations) == 1 {
+		if empty := tasks.emptyRecordArrays[row.destinations[0]]; empty != nil {
+			if empty.source != ast.Unparen(row.expression) || empty.slot != row.destinations[0] ||
+				!e.c.closedInitGlobal(empty.slot) {
+				e.reject(row.expression, "startup zero array lost its exact declaration")
+			}
+			top.WriteString("{ let _rg_empty_array_rhs: [(); 0] = [];\n" +
+				e.closedInitStore(empty.slot, "_rg_empty_array_rhs") + "}\n")
+			return
+		}
+		if registry := tasks.declarationRegistries[row.destinations[0]]; registry != nil {
+			if registry.root.source != row.expression || registry.destination != row.destinations[0] {
+				e.reject(row.expression, "startup declaration lost its exact map construction")
+			}
+			top.WriteString(e.emitEagerLiteralStore(registry))
+			return
+		}
+	}
 	top.WriteString("{\n")
 	names := make([]string, len(row.destinations))
 	for i, dst := range row.destinations {

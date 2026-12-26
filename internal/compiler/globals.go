@@ -269,6 +269,10 @@ func (e Emitter) globalDecl(s *ast.ValueSpec, grouped bool) (decl, symbol string
 		decl, symbol := e.closedCommandBoolDecl(v)
 		return decl, symbol, true
 	}
+	if q := e.c.checkedEagerRegistryStartup(); q != nil && q.emptyRecordArrays[v] != nil {
+		decl, symbol := e.eagerEmptyRecordArraySlot(q.emptyRecordArrays[v], s)
+		return decl, symbol, true
+	}
 	if q := e.c.checkedEagerRegistryStartup(); q != nil && q.registries[v] != nil {
 		decl, symbol := e.emitEagerLiteralSlot(q.registries[v])
 		return decl, symbol, true

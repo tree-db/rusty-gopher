@@ -239,3 +239,36 @@ func (q *preparedPrivateBufferBinding) ownsCollectedWrite(c *Compiler, p *Packag
 	_, actual := privateStockBufferMethod(p.Info, call, privateStockBufferPointer(q.field.Type()))
 	return actual == fn
 }
+
+// Cross-check the same physical field and all recorded source order
+// observations while the application remains uninstalled. This is the
+// concrete collection from the actual ordinary compiler scanner, not a
+// Boolean promise or a second bytes provider.
+func (q *preparedPrivateBufferBinding) matchesPreparedCollection(c *Compiler, p *Package,
+	collected *preparedPrivateByteBufferCollection,
+) bool {
+	if q == nil || c == nil || q.c != c || p != q.p || q.plan == nil ||
+		collected == nil || collected.c != c {
+		return false
+	}
+	active := collected.fields[q.field]
+	if active == nil || !maps.Equal(q.plan.writes, active.writes) ||
+		!maps.Equal(q.plan.orderReads, active.orderReads) {
+		return false
+	}
+	for call, method := range active.writes {
+		if collected.writes[call] != method { return false }
+	}
+	for call := range active.orderReads {
+		if !collected.orderReads[call] { return false }
+	}
+	for call, method := range q.helperWrites {
+		if collected.writes[call] != method { return false }
+		_, actual := privateStockBufferMethod(p.Info, call, privateStockBufferPointer(q.field.Type()))
+		if actual != method { return false }
+	}
+	for spec, binding := range q.imports {
+		if !q.ownsImport(c,p,binding.file,spec) { return false }
+	}
+	return true
+}

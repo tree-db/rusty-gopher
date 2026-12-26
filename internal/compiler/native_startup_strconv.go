@@ -21,6 +21,7 @@ type preparedNativeStartupStrconv struct {
 	compiler *Compiler
 	goRoot   string
 	pending  *preparedNativeBigIntProgram
+	retainedFloat *preparedNativeCommandRetainedFloatConversion
 	imports  map[*ast.ImportSpec]nativeStartupStrconvImport
 }
 

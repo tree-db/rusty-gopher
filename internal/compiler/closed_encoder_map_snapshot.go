@@ -66,12 +66,30 @@ func proveClosedEncoderMapSnapshot(p *Package, fn *types.Func, body *ast.BlockSt
 	if sig == nil || sig.Recv() == nil || sig.Variadic() || sig.Params().Len() != 1 || sig.Results().Len() != 0 {
 		return nil
 	}
+	return proveClosedEncoderMapSnapshotWindow(p,fn,body,1,nil)
+}
+
+// Both encoders can retain the same typed six-statement snapshot window
+// but their real surrounding effects and result signatures are different.
+// Only the caller's independently checked window and the exact additional
+// immutable len read are allowed; all source map/header uses in the
+// *entire* original method remain subject to the census below.
+func proveClosedEncoderMapSnapshotWindow(p *Package, fn *types.Func, body *ast.BlockStmt,
+	start int, additionalLength *ast.CallExpr) *closedEncoderMapSnapshot {
+	if p == nil || p.Type == nil || p.Info == nil || fn == nil || fn.Pkg() != p.Type ||
+		body == nil || start < 0 || start > len(body.List)-6 {
+		return nil
+	}
+	sig, _ := fn.Type().(*types.Signature)
+	if sig == nil || sig.Recv() == nil || sig.Variadic() || sig.Params().Len() != 1 {
+		return nil
+	}
 	m := sig.Params().At(0)
 	if encoderOrdinaryObject(m.Type()) == nil {
 		return nil
 	}
-	b, info := body.List, p.Info
-	declaration, _ := encoderSnapshotDecl(b[1], token.TYPE).(*ast.TypeSpec)
+	b, info := body.List[start:start+6], p.Info
+	declaration, _ := encoderSnapshotDecl(b[0], token.TYPE).(*ast.TypeSpec)
 	if declaration == nil || declaration.Assign.IsValid() || declaration.TypeParams != nil {
 		return nil
 	}
@@ -98,7 +116,7 @@ func proveClosedEncoderMapSnapshot(p *Package, fn *types.Func, body *ast.BlockSt
 			return nil
 		}
 	}
-	data, makeCall := logicalInitCall(info, b[2])
+	data, makeCall := logicalInitCall(info, b[1])
 	if data == nil || makeCall == nil || makeCall.Ellipsis.IsValid() || len(makeCall.Args) != 2 ||
 		logicalID(info, makeCall.Fun, false) != types.Universe.Lookup("make") ||
 		!info.Types[makeCall.Args[0]].IsType() || logicalSliceElement(data.Type()) != record ||
@@ -110,7 +128,7 @@ func proveClosedEncoderMapSnapshot(p *Package, fn *types.Func, body *ast.BlockSt
 		logicalID(info, length.Args[0], false) != m {
 		return nil
 	}
-	init, _ := encoderSnapshotDecl(b[3], token.VAR).(*ast.ValueSpec)
+	init, _ := encoderSnapshotDecl(b[2], token.VAR).(*ast.ValueSpec)
 	if init == nil || init.Type == nil || len(init.Names) != 1 || len(init.Values) != 0 {
 		return nil
 	}
@@ -118,7 +136,7 @@ func proveClosedEncoderMapSnapshot(p *Package, fn *types.Func, body *ast.BlockSt
 	if cursor == nil || !types.Identical(cursor.Type(), types.Typ[types.Int]) {
 		return nil
 	}
-	fill, _ := b[4].(*ast.RangeStmt)
+	fill, _ := b[3].(*ast.RangeStmt)
 	if fill == nil || fill.Tok != token.DEFINE || len(fill.Body.List) != 2 || logicalID(info, fill.X, false) != m {
 		return nil
 	}
@@ -137,7 +155,7 @@ func proveClosedEncoderMapSnapshot(p *Package, fn *types.Func, body *ast.BlockSt
 		logicalID(info, lit.Elts[0], false) != key || logicalID(info, lit.Elts[1], false) != value {
 		return nil
 	}
-	sortStmt, _ := b[5].(*ast.ExprStmt)
+	sortStmt, _ := b[4].(*ast.ExprStmt)
 	if sortStmt == nil {
 		return nil
 	}
@@ -178,7 +196,7 @@ func proveClosedEncoderMapSnapshot(p *Package, fn *types.Func, body *ast.BlockSt
 		}
 		role.index[at], reads[at] = index, row
 	}
-	out, _ := b[6].(*ast.RangeStmt)
+	out, _ := b[5].(*ast.RangeStmt)
 	if out == nil || out.Tok != token.DEFINE || logicalID(info, out.X, false) != data ||
 		encoderSnapshotVar(info, out.Key, true) == nil || encoderSnapshotVar(info, out.Value, true) == nil {
 		return nil
@@ -192,6 +210,18 @@ func proveClosedEncoderMapSnapshot(p *Package, fn *types.Func, body *ast.BlockSt
 			return nil
 		}
 		uses[id] = true
+	}
+	if additionalLength != nil {
+		if additionalLength == length || additionalLength.Ellipsis.IsValid() ||
+			len(additionalLength.Args)!=1 || logicalID(info,additionalLength.Fun,false)!=types.Universe.Lookup("len") ||
+			logicalID(info,additionalLength.Args[0],false)!=m {
+			return nil
+		}
+		id,_:=ast.Unparen(additionalLength.Args[0]).(*ast.Ident)
+		inBody:=false
+		for n:=range ast.Preorder(body) { inBody=inBody||n==additionalLength }
+		if id==nil || !inBody || uses[id] { return nil }
+		uses[id]=true
 	}
 	valid := true
 	ast.Inspect(body, func(n ast.Node) bool {
@@ -260,6 +290,9 @@ func (e Emitter) closedEncoderSnapshotRecord(t *types.Named) *closedEncoderMapSn
 		if w := e.closedEncoderWriterPlan(); w != nil && w.panics != nil && w.panics.mapSnapshot != nil && w.panics.mapSnapshot.record == t {
 			return w.panics.mapSnapshot
 		}
+		if r:=e.nativeCLIEncoderMapInstalled(); r!=nil && r.source.snapshot.record==t {
+			return r.source.snapshot
+		}
 	}
 	return nil
 }
@@ -282,9 +315,19 @@ func (e Emitter) emitClosedEncoderSnapshot(n *ast.CallExpr) string {
 	}
 	w := e.closedEncoderWriterPlan()
 	if w == nil || w.panics == nil || w.panics.mapSnapshot == nil {
+		if r:=e.nativeCLIEncoderMapInstalled(); r!=nil {
+			s:=r.source.snapshot
+			if n==s.makeCall { return e.renderClosedEncoderMapMake(n,s) }
+			if n==s.sortCall { return e.renderClosedEncoderMapSort(n,s) }
+		}
 		return ""
 	}
 	s := w.panics.mapSnapshot
+	if r := w.panics.mapRender; r != nil && (n == s.makeCall || n == s.sortCall) {
+		if w.encoderSortBinding != r.source || !r.source.matchesRenderedDomain(e.c,w.init,w.panics) {
+			e.reject(n,"closed encoder map snapshot lost the actual stable native sort window")
+		}
+	}
 	if n == s.makeCall {
 		return e.renderClosedEncoderMapMake(n, s)
 	}

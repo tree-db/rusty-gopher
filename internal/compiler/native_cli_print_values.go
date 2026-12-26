@@ -306,14 +306,37 @@ func (q *nativeCLIPrintSource) finish(c *Compiler, init *closedPackageInitPlan, 
 	out *preparedNativeProcessOutputFields, owner *nativeCLIProcessSource,
 	writers *preparedNativeCLIMarshalWriterBodies, a nativeCLIPrintAuthorities,
 ) *preparedNativeCLIPrint {
-	if q == nil || c == nil || init == nil || owner == nil || owner.pkg != q.pkg || owner.print == nil || 
-		owner.ops.print != q.method || c.closedPackageInit != init || c.pkgs[q.pkg.ImportPath] != q.pkg || 
-		io == nil || io.init != init || io.prepare == nil || io.prepare.compiler != c || 
-		io.process == nil || out == nil || out.process != io.process || !out.sameInstalled(c, init) || 
-		!writers.matches(c, init, q.pkg) || writers.origin.io != io || writers.origin.source.process != out ||
-		writers.origin.print != q || a.next == nil || a.errorValue == nil || a.mode == nil || a.status == nil ||
-		!a.next(q.pkg, q.next, q.ops.next) || !a.errorValue(q.pkg, q.errorValue) ||
-		!writers.origin.ownsDispatch(q.pkg, q.plan, q.create, q.dispatch) || !a.status(q.pkg, q.statusRead, q.exitAssign, q.exitValues) {
+	return q.finishWithWriterOrigin(c,init,io,out,owner,writers,a,false)
+}
+
+// Readiness for the same live origin before any command startup flag
+// or Writer is installed. renderBody and ownsCall remain installed-only.
+func (q *nativeCLIPrintSource) finishPrepared(c *Compiler, init *closedPackageInitPlan, io *preparedNativeCommandIOCommit,
+	out *preparedNativeProcessOutputFields, owner *nativeCLIProcessSource,
+	writers *preparedNativeCLIMarshalWriterBodies, a nativeCLIPrintAuthorities,
+) *preparedNativeCLIPrint {
+	return q.finishWithWriterOrigin(c,init,io,out,owner,writers,a,true)
+}
+
+func (q *nativeCLIPrintSource) finishWithWriterOrigin(c *Compiler, init *closedPackageInitPlan, io *preparedNativeCommandIOCommit,
+	out *preparedNativeProcessOutputFields, owner *nativeCLIProcessSource,
+	writers *preparedNativeCLIMarshalWriterBodies, a nativeCLIPrintAuthorities, precommit bool,
+) *preparedNativeCLIPrint {
+	if q == nil || q.pkg == nil || c == nil || init == nil || init.stockTestOnly || owner == nil || owner.pkg != q.pkg || owner.print == nil ||
+		owner.ops.print != q.method || c.pkgs[q.pkg.ImportPath] != q.pkg ||
+		io == nil || io.init != init || io.prepare == nil || io.prepare.compiler != c ||
+		io.process == nil || out == nil || out.process != io.process || writers == nil || writers.origin == nil ||
+		writers.origin.io != io || writers.origin.source == nil || writers.origin.source.process != out ||
+		writers.origin.print != q || a.next == nil || a.errorValue == nil || a.mode == nil || a.status == nil {
+		return nil
+	}
+	if precommit {
+		if !out.samePrepared(c,init,io) || !writers.matchesPrepared(c,init,q.pkg) { return nil }
+	} else if c.closedPackageInit != init || !out.sameInstalled(c,init) || !writers.matches(c,init,q.pkg) {
+		return nil
+	}
+	if !a.next(q.pkg, q.next, q.ops.next) || !a.errorValue(q.pkg, q.errorValue) ||
+		!writers.origin.ownsDispatch(q.pkg, q.plan, q.create, q.dispatch) || !a.status(q.pkg,q.statusRead,q.exitAssign,q.exitValues) {
 		return nil
 	}
 	for i, flag := range q.flags {
@@ -339,6 +362,14 @@ func (p *preparedNativeCLIPrint) ownsCall(c *Compiler, init *closedPackageInitPl
 ) bool {
 	return p != nil && p.compiler == c && p.init == init && p.out.sameInstalled(c, init) && 
 		p.source.pkg == pkg && p.writers.matches(c, init, pkg) &&
+		p.call == call && p.source.method == method
+}
+
+func (p *preparedNativeCLIPrint) ownsPreparedCall(c *Compiler, init *closedPackageInitPlan, pkg *Package,
+	call *ast.CallExpr, method *types.Func,
+) bool {
+	return p != nil && p.compiler == c && p.init == init && p.source != nil && p.source.pkg == pkg &&
+		p.out != nil && p.out.samePrepared(c,init,p.io) && p.writers.matchesPrepared(c,init,pkg) &&
 		p.call == call && p.source.method == method
 }
 
@@ -453,8 +484,8 @@ func (q *nativeCLIRawMarshalSource) bodyReady(c *Compiler, init *closedPackageIn
 	io *preparedNativeCommandIOCommit, p *Package, owner *types.Named, method *types.Func,
 	origins *installedNativeCLIMarshalWriterOrigins, a nativeCLIRawMarshalAuthorities,
 ) bool {
-	if q == nil || c == nil || init == nil || p != q.pkg || owner != q.owner || method != q.method || 
-		c.closedPackageInit != init || c.pkgs[p.ImportPath] != p || io == nil || io.init != init || io.prepare == nil || 
+	if q == nil || c == nil || init == nil || init.stockTestOnly || p == nil || p != q.pkg || owner != q.owner || method != q.method ||
+		c.pkgs[p.ImportPath] != p || io == nil || io.init != init || io.prepare == nil || 
 		io.prepare.compiler != c || io.prepare.aux == nil || io.prepare.aux.pkg != p || io.process == nil || 
 		!origins.matches(p) || origins.compiler != c || origins.init != init ||
 		origins.io != io || origins.raw != q ||

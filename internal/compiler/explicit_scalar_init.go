@@ -14,6 +14,7 @@ type checkedScalarInitBody struct {
 	symbol      string
 	assignments []*ast.AssignStmt
 	aggregate   *eagerLiteralAssignment
+	retained    *nativeEagerRetainedRegistry
 }
 
 type checkedScalarInitTasks struct {
@@ -24,6 +25,13 @@ type checkedScalarInitTasks struct {
 	utf8Calls       map[*ast.CallExpr]*nativeStartupUTF8Binding
 	reflectMetadata map[*Package]*readOnlyReflectPackage
 	registries map[*types.Var]*eagerLiteralAssignment
+	retainedRegistries map[*types.Var]*nativeEagerRetainedRegistry
+	retainedInits map[*ast.FuncDecl]*nativeEagerRetainedRegistry
+	declarationRegistries map[*types.Var]*eagerLiteralAssignment
+	declarationArrays map[*types.Var]*eagerStartupArray
+	arrayReads map[*ast.IndexExpr]*eagerStartupArray
+	emptyRecordArrays map[*types.Var]*eagerEmptyRecordArray
+	emptyArrayRanges map[*ast.RangeStmt]*eagerEmptyRecordArray
 	layouts    map[*types.Named]bool
 	lookups    map[*ast.IndexExpr]*eagerRegistryReaders
 	ranges     map[*ast.RangeStmt]*eagerRegistryReaders
@@ -68,6 +76,22 @@ func (c *Compiler) planExplicitScalarInitWithNativeCommandIO(order []*Package, t
 	profileOK func() bool, first *checkedStartupImportRefusal, process *preparedBorrowedProcessArgv,
 	big *preparedNativeBigIntProgram, commandIO *preparedNativeCommandIO,
 ) *closedPackageInitPlan {
+	var retained []*nativeEagerRetainedRegistry
+	if commandIO!=nil&&commandIO.retainedRegistry!=nil{
+		retained=commandIO.retainedRegistrySource(c,commandIO.retainedRegistry.graph)
+		if len(retained)!=1{return nil}
+	}
+	return c.planExplicitScalarInitWithRetainedRegistries(order, tests, profileOK, first, process, big, commandIO, retained)
+}
+
+// The old entry point has no retained registry offer. A later same-load
+// command transaction may supply an already prepared exact graph, still
+// subject to every original import and function-effect fence below.
+func (c *Compiler) planExplicitScalarInitWithRetainedRegistries(order []*Package, tests string,
+	profileOK func() bool, first *checkedStartupImportRefusal, process *preparedBorrowedProcessArgv,
+	big *preparedNativeBigIntProgram, commandIO *preparedNativeCommandIO,
+	retained []*nativeEagerRetainedRegistry,
+) *closedPackageInitPlan {
 	if commandIO != nil && (commandIO.compiler != c || commandIO.argv != process) {
 		return nil
 	}
@@ -78,10 +102,26 @@ func (c *Compiler) planExplicitScalarInitWithNativeCommandIO(order []*Package, t
 	q := &checkedScalarInitTasks{
 		bodies: map[*ast.FuncDecl]checkedScalarInitBody{}, packageFns: map[*Package][]string{},
 		dotImports: map[*ast.ImportSpec]bool{}, registries: map[*types.Var]*eagerLiteralAssignment{},
+		retainedRegistries: map[*types.Var]*nativeEagerRetainedRegistry{}, retainedInits: map[*ast.FuncDecl]*nativeEagerRetainedRegistry{},
+		declarationRegistries: map[*types.Var]*eagerLiteralAssignment{},
+		declarationArrays: map[*types.Var]*eagerStartupArray{}, arrayReads: map[*ast.IndexExpr]*eagerStartupArray{},
+		emptyRecordArrays: map[*types.Var]*eagerEmptyRecordArray{}, emptyArrayRanges: map[*ast.RangeStmt]*eagerEmptyRecordArray{},
 		layouts: map[*types.Named]bool{}, lookups: map[*ast.IndexExpr]*eagerRegistryReaders{},
 		ranges: map[*ast.RangeStmt]*eagerRegistryReaders{},
 	}
 	p := &closedPackageInitPlan{globals: map[*types.Var]bool{}, scalarInitTasks: q}
+	if len(retained) != 0 {
+		seen := map[*Package]bool{}
+		for _, pkg := range order {
+			seen[pkg] = true
+		}
+		for _, registry := range retained {
+			if registry == nil || registry.pkg == nil || !seen[registry.pkg] || c.pkgs[registry.pkg.ImportPath] != registry.pkg ||
+				!q.addRetainedRegistry(registry) {
+				return nil
+			}
+		}
+	}
 	nstores, processImports, bigImports := 0, 0, 0
 	var borrowedFormat *borrowedProcessConsolePlan
 	if process != nil && process.pinned && process.compiler == c && c.heapProfileName == heapMode {
@@ -93,6 +133,11 @@ func (c *Compiler) planExplicitScalarInitWithNativeCommandIO(order []*Package, t
 			return nil
 		}
 		if c.ownsWholeExternalLiteralStartup(pkg) {
+			for _, registry := range q.retainedRegistries {
+				if registry.pkg == pkg {
+					return nil // neither startup owner may be scheduled twice
+				}
+			}
 			if !c.wallCalendarUTCProfile || c.heapProfileName != heapMode {
 				return nil
 			}
@@ -100,18 +145,60 @@ func (c *Compiler) planExplicitScalarInitWithNativeCommandIO(order []*Package, t
 			// a closed literal table, with no explicit init functions. Keep
 			// its original table lowering and the final graph recheck; do
 			// not schedule those definitions as a runtime initializer twice.
+			// Retain the exact empty order unit: the first-slot native
+			// dependency observation must still see the full checked order.
+			p.units = append(p.units, closedPackageInitUnit{pkg, nil})
 			continue
 		}
 		pending := map[*ast.FuncDecl]*eagerLiteralAssignment{}
+		declarationCount := 0
 		for _, file := range pkg.Files {
 			for _, raw := range file.Decls {
+				if decl, ok := raw.(*ast.GenDecl); ok && decl.Tok == token.VAR {
+					for _, raw := range decl.Specs {
+						spec := raw.(*ast.ValueSpec)
+						owned := planEagerScalarMapDeclaration(pkg, spec)
+						if owned == nil {
+							if array := planEagerStartupArray(pkg, spec); array != nil {
+								if q.declarationArrays[array.slot] != nil {
+									return nil
+								}
+								q.declarationArrays[array.slot] = array
+								declarationCount++
+								for site := range array.reads {
+									q.arrayReads[site] = array
+								}
+							} else if empty := planEagerEmptyRecordArray(pkg, spec); empty != nil {
+								if q.emptyRecordArrays[empty.slot] != nil {
+									return nil
+								}
+								q.emptyRecordArrays[empty.slot] = empty
+								declarationCount++
+								for site := range empty.ranges {
+									q.emptyArrayRanges[site] = empty
+								}
+							}
+							continue
+						}
+						reads := checkedEagerRegistryUses(pkg, owned, nil, false)
+						if reads == nil || q.registries[owned.destination] != nil {
+							return nil
+						}
+						q.registries[owned.destination], q.declarationRegistries[owned.destination] = owned, owned
+						declarationCount++
+						for site := range reads.lookup {
+							q.lookups[site] = reads
+						}
+					}
+					continue
+				}
 				d, _ := raw.(*ast.FuncDecl)
 				owned := planEagerLiteralAssignment(pkg, d)
 				if owned == nil {
 					continue
 				}
 				reads := checkedEagerRegistryReaders(pkg, d, owned)
-				if reads == nil || q.registries[owned.destination] != nil {
+				if reads == nil || q.registries[owned.destination] != nil || q.retainedRegistries[owned.destination] != nil {
 					return nil
 				}
 				pending[d], q.registries[owned.destination] = owned, owned
@@ -233,8 +320,15 @@ func (c *Compiler) planExplicitScalarInitWithNativeCommandIO(order []*Package, t
 						if id.Name == "_" || slot == nil || slot.Pkg() != pkg.Type || slot.Parent() != pkg.Type.Scope() {
 							return nil
 						}
-						if !explicitInitBuiltinScalar(slot.Type()) &&
-							(q.registries[slot] == nil || len(spec.Values) != 0) {
+						if retained := q.retainedRegistries[slot]; retained != nil {
+							if retained.pkg != pkg || retained.decl != spec || len(spec.Values) != 0 {
+								return nil
+							}
+							p.globals[slot] = true
+							continue
+						}
+						if !explicitInitBuiltinScalar(slot.Type()) && q.declarationArrays[slot] == nil && q.emptyRecordArrays[slot] == nil &&
+							(q.registries[slot] == nil || len(spec.Values) != 0 && q.declarationRegistries[slot] == nil) {
 							return nil
 						}
 						p.globals[slot] = true
@@ -246,11 +340,41 @@ func (c *Compiler) planExplicitScalarInitWithNativeCommandIO(order []*Package, t
 		if err != nil {
 			return nil
 		}
+		declarationRows := map[*types.Var]bool{}
 		for _, row := range rows {
-			if len(row.destinations) != 1 || !p.globals[row.destinations[0]] ||
-				!explicitInitScalarValue(pkg, row.expression, p.globals) {
+			if len(row.destinations) != 1 || !p.globals[row.destinations[0]] || q.retainedRegistries[row.destinations[0]] != nil {
 				return nil
 			}
+			if registry := q.declarationRegistries[row.destinations[0]]; registry != nil {
+				if registry.root.source != row.expression || declarationRows[registry.destination] {
+					return nil
+				}
+				declarationRows[registry.destination] = true
+				nstores++ // this real checker-scheduled declaration owns a store
+				continue
+			}
+			if array := q.declarationArrays[row.destinations[0]]; array != nil {
+				if array.source != ast.Unparen(row.expression) || declarationRows[array.slot] {
+					return nil
+				}
+				declarationRows[array.slot] = true
+				nstores++
+				continue
+			}
+			if empty := q.emptyRecordArrays[row.destinations[0]]; empty != nil {
+				if empty.source != ast.Unparen(row.expression) || declarationRows[empty.slot] {
+					return nil
+				}
+				declarationRows[empty.slot] = true
+				nstores++
+				continue
+			}
+			if !explicitInitScalarValue(pkg, row.expression, p.globals) {
+				return nil
+			}
+		}
+		if len(declarationRows) != declarationCount {
+			return nil
 		}
 		p.units = append(p.units, closedPackageInitUnit{pkg, rows})
 		for _, file := range pkg.Files {
@@ -287,6 +411,16 @@ func (c *Compiler) planExplicitScalarInitWithNativeCommandIO(order []*Package, t
 					return nil
 				}
 				body := checkedScalarInitBody{symbol: fmt.Sprintf("__rg_scalar_init_%d", len(q.packageFns[pkg])), aggregate: pending[d]}
+				if registry := q.retainedInits[d]; registry != nil {
+					if body.aggregate != nil || registry.pkg != pkg || !p.globals[registry.slot] {
+						return nil
+					}
+					body.retained = registry
+					q.bodies[d] = body
+					q.packageFns[pkg] = append(q.packageFns[pkg], body.symbol)
+					nstores++
+					continue
+				}
 				if body.aggregate != nil {
 					if !p.globals[body.aggregate.destination] {
 						return nil
@@ -316,6 +450,11 @@ func (c *Compiler) planExplicitScalarInitWithNativeCommandIO(order []*Package, t
 				q.bodies[d] = body
 				q.packageFns[pkg] = append(q.packageFns[pkg], body.symbol)
 			}
+		}
+	}
+	for _, registry := range q.retainedRegistries {
+		if q.bodies[registry.init].retained != registry || !p.globals[registry.slot] {
+			return nil
 		}
 	}
 	if nstores == 0 || process != nil && processImports != 2 ||
@@ -450,6 +589,13 @@ func (e Emitter) explicitScalarInitBody(d *ast.FuncDecl) (string, string) {
 	fmt.Fprintf(&b, "pub(crate) fn %s() {\n", body.symbol)
 	if body.aggregate != nil {
 		b.WriteString(e.emitEagerLiteralStore(body.aggregate))
+	}
+	if body.retained != nil {
+		code := body.retained.emitStore(e, body.retained.assign)
+		if code == "" {
+			e.reject(d, closedPackageInitFeature+" retained registry lost its installed same-graph provider")
+		}
+		b.WriteString(code)
 	}
 	for _, a := range body.assignments {
 		// Borrow the real slot only after evaluating this RHS. The earlier

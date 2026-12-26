@@ -164,3 +164,34 @@ func pinnedNativeEncoderIOSources(root string) bool {
 	}
 	return count == 3 && children == 2 && pinnedStartupIOTypeSources(root)
 }
+
+// Join the physical, type-only io binding to the same complete Encoder
+// writer that will actually emit its three embedded methods. A selected
+// initializer can census the binding early, but never treat that source
+// prospect as a finished Writer or an independent io execution grant.
+func (q *nativeEncoderIOProspect) withWriter(c *Compiler, init *closedPackageInitPlan,
+	w *closedEncoderWriterEmission,
+) *closedEncoderWriterEmission {
+	if q == nil || c == nil || q.compiler != c || init == nil || init.stockTestOnly ||
+		w == nil || w.p != q.pkg || w.owners != q.owners || w.init != init ||
+		w.panics == nil || w.panics.owners != w.owners || w.panics.preview != w.preview ||
+		!w.panics.complete() || w.encoderIOBinding != nil || !q.owns(c, q.pkg, q.file, q.spec) ||
+		checkedNativeEncoderIOBinding(q.pkg, q.file, q.spec, q.owners) != q.binding ||
+		c.pkgs["io"] != nil || !c.stockRegularReadIO || c.heapProfileName != heapMode || c.heapClasses == "" ||
+		!pinnedNativeEncoderIOSources(q.root) {
+		return nil
+	}
+	joined := *w
+	joined.encoderIOBinding = q
+	return &joined
+}
+
+func (q *nativeEncoderIOProspect) matchesFinalWriter(c *Compiler, init *closedPackageInitPlan,
+	w *closedEncoderWriterEmission,
+) bool {
+	return q != nil && c != nil && q.compiler == c && init != nil && !init.stockTestOnly &&
+		w != nil && w.encoderIOBinding == q && w.p == q.pkg && w.owners == q.owners && w.init == init &&
+		w.panics != nil && w.panics.owners == w.owners && w.panics.preview == w.preview && w.panics.complete() &&
+		q.owns(c, q.pkg, q.file, q.spec) && checkedNativeEncoderIOBinding(q.pkg, q.file, q.spec, q.owners) == q.binding &&
+		c.pkgs["io"] == nil && c.stockRegularReadIO && c.heapProfileName == heapMode && c.heapClasses != ""
+}

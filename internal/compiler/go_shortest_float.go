@@ -20,7 +20,9 @@ var goShortestFloatRust string
 // Rust. The port keeps the two original binary widths, their different
 // cache rounding, and the asymmetric interval at normal powers of two.
 func (c *Compiler) emitGoShortestFloatRuntime() {
-	floatReader := len(c.ordinaryJSONFloat64Calls) != 0
+	jsonReader := len(c.ordinaryJSONFloat64Calls) != 0
+	decimalReader := len(c.ordinaryBigIntDecimalParse) != 0
+	floatReader := jsonReader || decimalReader
 	if !c.usesGoShortestFloat && !floatReader {
 		return
 	}
@@ -93,8 +95,11 @@ func (c *Compiler) emitGoShortestFloatRuntime() {
 	}
 	c.files["src/go_string.rs"] = append(c.files["src/go_string.rs"], rust.String()...)
 	c.emitGo1263Licenses()
-	if floatReader {
+	if jsonReader {
 		c.recordOrdinaryJSONFloat64Profile()
+	}
+	if decimalReader {
+		c.recordOrdinaryBigIntDecimalParseProfile()
 	}
 	if !c.usesGoShortestFloat {
 		return

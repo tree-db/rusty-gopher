@@ -62,6 +62,12 @@ type Compiler struct {
 	markerSource *markerModuleSource
 	markerExample *markerMapExample
 	closedEncoderWriterEmission *closedEncoderWriterEmission
+	nativeCommandCoreWriterImports *nativeCommandCoreWriterImportReady
+	nativeBinaryOperatorStrings *nativeBinaryOperatorStringsReady
+	nativeCLIPrivateBufferImports *nativeCommandCLIPrivateBufferReady
+	nativeCommandMathIO *preparedNativeCommandIOCommit
+	nativeCommandExp *emittedNativeCommandExp
+	nativeRetainedCopysign *emittedNativeRetainedCopysign
 	liveLogicalInput *liveLogicalInputRuntime
 	externalSource *externalSourcePlan
 	stockExternalUnit *stockExternalReadWriterPlan
@@ -233,6 +239,7 @@ type Compiler struct {
 	ordinaryAnyBinary32Payloads map[*types.Package]bool
 	ordinaryJSONInt64Calls map[*ast.CallExpr]bool
 	ordinaryJSONFloat64Calls map[*ast.CallExpr]bool
+	ordinaryBigIntDecimalParse map[*ast.CallExpr]ordinaryBigIntDecimalParseSite
 	usesOrdinaryAnyNilComparison bool
 	ordinaryIteratorErrors map[*types.Package]*ordinaryIteratorErrorPlan
 	usesOrdinaryIteratorErrors bool
@@ -241,6 +248,8 @@ type Compiler struct {
 	ordinaryWordRecordWidths uint8
 	ordinaryAnyScratch map[*types.Package]*ordinaryAnyScratchPlan
 	ordinaryVMCalls map[*types.Package]*ordinaryVMCallEmission
+	// Set only by the final same-owner native command transaction.
+	nativeOriginalAppCore *nativeOriginalAppCoreHooks
 	usesOrdinaryVMCalls bool
 	recursiveAnyCallbacks map[*types.Func]*types.Var
 	recursiveAnyCallbackParams map[*types.Var]bool
@@ -2379,6 +2388,13 @@ func goBytes(t types.Type) bool {
 }
 func (e Emitter) valueType(t types.Type, n ast.Node) string {
 	t = e.actualType(t)
+	if rt:=e.retainedIterDeclaredParam(t,n);rt!=""{return rt}
+	if rt:=e.retainedModuleLoaderType(t,n);rt!=""{return rt}
+	if e.c != nil {
+		if code := e.c.nativeOriginalAppCore.valueType(e, t, n); code != "" {
+			return code
+		}
+	}
 	if code := e.stockBufioLineFixtureType(t); code != "" {
 		return code
 	}
@@ -2543,6 +2559,10 @@ func (e Emitter) field(n *ast.SelectorExpr) {
 	}
 }
 func (e Emitter) structDecl(a *ast.TypeSpec) string {
+	if code:=e.retainedModuleLoaderDecl(a);code!=""{return code}
+	if code := e.c.nativeOriginalAppCore.typeDecl(e, a); code != "" {
+		return code
+	}
 	if code := e.embeddedBuilderDecl(a); code != "" {
 		return code
 	}
@@ -2616,7 +2636,7 @@ func (e Emitter) structDecl(a *ast.TypeSpec) string {
 	if hasIO || e.retainedCallbackRecord(record) {
 		de = "Clone, Default"
 	}
-	if types.Comparable(record) && !containsErrorField(record) && !hasIO &&
+	if types.Comparable(record) && !e.c.nativeOriginalAppCore.omitsRecordEquality(e, record) && !containsErrorField(record) && !hasIO &&
 		!e.ordinaryWordRecordOwner(record) && !e.ownedPullPlan().recordCarriesPull(record) {
 		de += ", PartialEq"
 		if !hasFloatField(e.p.Info.Defs[a.Name].Type()) {
@@ -2625,6 +2645,13 @@ func (e Emitter) structDecl(a *ast.TypeSpec) string {
 	}
 	fmt.Fprintf(&b, "#[derive(%s)]\n%s struct %s {\n", de, vis, name(a.Name.Name))
 	for _, f := range node.Fields.List {
+		if code := e.c.nativeOriginalAppCore.field(e, f); code != "" {
+			if len(f.Names) != 1 || f.Tag != nil {
+				e.reject(f, "original app field owner requires one untagged field")
+			}
+			fmt.Fprintf(&b, "pub %s: %s,\n", name(f.Names[0].Name), code)
+			continue
+		}
 		if e.liveLogicalLineField(f) {
 			fmt.Fprintf(&b, "pub %s: crate::go_ptr::Ptr<i64>,\n", name(f.Names[0].Name))
 			continue
@@ -2840,6 +2867,11 @@ func (e Emitter) evalAt(x ast.Expr, want types.Type, style rustConditionStyle) s
 		}
 	}
 	want = e.actualType(want)
+	if code:=e.retainedIterArgument(x,want);code!=""{return code}
+	if code:=e.moduleLoaderExpr(x,want);code!=""{return code}
+	if code := e.c.nativeOriginalAppCore.expr(e, x, want); code != "" {
+		return code
+	}
 	if code := e.ownedPullValue(x, want); code != "" {
 		return code
 	}
@@ -3006,6 +3038,9 @@ func (e Emitter) evalAt(x ast.Expr, want types.Type, style rustConditionStyle) s
 			return code
 		}
 		if p := e.c.checkedEagerRegistryStartup(); p != nil {
+			if code := e.emitEagerStartupArrayRead(p.arrayReads[n], n); code != "" {
+				return code
+			}
 			if code := e.emitEagerRegistryLookup(p.lookups[n], n); code != "" {
 				return code
 			}
@@ -3706,6 +3741,9 @@ func (e Emitter) evalAt(x ast.Expr, want types.Type, style rustConditionStyle) s
 			}
 			return code
 		}
+		if code := e.emitOrdinaryBigIntDecimalParse(n); code != "" {
+			return code
+		}
 		if code := e.ordinaryVMCallPacketInvoke(n); code != "" {
 			return code
 		}
@@ -3848,6 +3886,12 @@ func (e Emitter) evalAt(x ast.Expr, want types.Type, style rustConditionStyle) s
 		}
 		if out := e.emitPCGMethod(n); out != "" {
 			return out
+		}
+		if code := e.c.nativeCommandMathIO.renderMathDirect(e, n); code != "" {
+			return code
+		}
+		if code := e.c.nativeBinaryOperatorStrings.renderCall(e, n); code != "" {
+			return code
 		}
 		if name := e.floatPredicate(n); name != "" {
 			return e.emitFloatPredicate(n, name)
@@ -5714,6 +5758,12 @@ func (e Emitter) rangeStmt(n *ast.RangeStmt, ret types.Type, binding *types.Labe
 }
 
 func (e Emitter) stmt(s ast.Stmt, ret types.Type) string {
+	if n,ok:=s.(*ast.IfStmt);ok {
+		if code:=e.retainedModuleLoader().renderGuard(e,n,ret);code!=""{return code}
+	}
+	if code := e.c.nativeOriginalAppCore.stmt(e, s, ret); code != "" {
+		return code
+	}
 	if n, ok := s.(*ast.SelectStmt); ok {
 		if code := e.c.nativeCommandContext.emitSelect(e, n, ret); code != "" { return code }
 	}
@@ -6334,7 +6384,11 @@ func (e Emitter) stmt(s ast.Stmt, ret types.Type) string {
 		if n.Init != nil {
 			a = e.stmt(n.Init, ret)
 		}
-		s := "if " + e.evalReadableCondition(n.Cond) + " " + e.stmt(n.Body, ret)
+		condition := e.c.nativeOriginalAppCore.condition(e, n)
+		if condition == "" {
+			condition = e.evalReadableCondition(n.Cond)
+		}
+		s := "if " + condition + " " + e.stmt(n.Body, ret)
 		if n.Else != nil {
 			arm := e.stmt(n.Else, ret)
 			direct := false
@@ -6402,6 +6456,11 @@ func (e Emitter) stmt(s ast.Stmt, ret types.Type) string {
 	case *ast.LabeledStmt:
 		return e.labeledLoop(n, ret)
 	case *ast.RangeStmt:
+		if tasks := e.c.checkedEagerRegistryStartup(); tasks != nil {
+			if out := e.eagerEmptyRecordArrayRange(tasks.emptyArrayRanges[n], n); out != "" {
+				return out
+			}
+		}
 		return e.rangeStmt(n, ret, nil)
 	case *ast.ForStmt:
 		return e.forStmt(n, ret, nil)
@@ -6494,7 +6553,14 @@ func (e Emitter) seq(stmts []ast.Stmt, ret types.Type) string {
 		return code
 	}
 	var b strings.Builder
+	skip:=0
 	for i, s := range stmts {
+		if skip>0{skip--;continue}
+		if code,count:=e.retainedModuleLoader().renderSeq(e,stmts[i:]);count>0{
+			b.WriteString(code)
+			skip=count-1
+			continue
+		}
 		if plan := e.localSwitchRestart; plan != nil && plan.starts(stmts[i:]) {
 			b.WriteString(e.emitLocalSwitchRestart(plan, ret))
 			break
@@ -6804,9 +6870,17 @@ func (e Emitter) fun(f *ast.FuncDecl) (string, bool) {
 	e.scopedHashes = e.planScopedHashes(f)
 	e.ownedBuffers, e.ownedBufferCalls = e.planOwnedBuffers(f)
 	e.exampleStreamClosePlan = e.c.exampleStreamCloses[fn]
-	namedResultDefer := e.planNamedResultDefer(f, sig)
+	coreAppBody := e.c.nativeOriginalAppCore.ownsFunctionDecl(e, fn, f)
+	moduleApp := e.retainedModuleLoader()
+	moduleAppBody := moduleApp.ownsJSON(e,fn,f)
+	if coreAppBody&&moduleAppBody{e.reject(f,"competing original module and VM body owners")}
+	appBody := coreAppBody||moduleAppBody
+	var namedResultDefer *namedResultDeferPlan
+	if !appBody {
+		namedResultDefer = e.planNamedResultDefer(f, sig)
+	}
 	e.namedErrorResultSlots = nil
-	if e.c.wallCalendarUTCProfile {
+	if e.c.wallCalendarUTCProfile && !appBody {
 		e.namedErrorDefer = e.planNamedErrorDefer(f, sig)
 		if e.namedErrorDefer != nil && e.c.rustLayout == nil {
 			// A return can commit into a named result while an ordinary
@@ -6819,8 +6893,11 @@ func (e Emitter) fun(f *ast.FuncDecl) (string, bool) {
 			}
 		}
 	}
-	liveReceiverDefer := e.liveReceiverDeferPlan(f)
-	if namedResultDefer == nil && e.namedErrorDefer == nil && liveReceiverDefer == nil && e.exampleStreamClosePlan == nil && (e.c.plainStringRecover == nil || e.c.plainStringRecover.main != f) {
+	var liveReceiverDefer *liveReceiverDefer
+	if !appBody {
+		liveReceiverDefer = e.liveReceiverDeferPlan(f)
+	}
+	if !appBody && namedResultDefer == nil && e.namedErrorDefer == nil && liveReceiverDefer == nil && e.exampleStreamClosePlan == nil && (e.c.plainStringRecover == nil || e.c.plainStringRecover.main != f) {
 		e.staticDefers = e.planStaticDefers(f, sig)
 		if !e.staticDefers {
 			e.typedRecover = e.planTypedRecover(f, sig)
@@ -6835,14 +6912,14 @@ func (e Emitter) fun(f *ast.FuncDecl) (string, bool) {
 	e.planEndianPrefixProof(f.Body)
 	e.planEndianProof(f.Body)
 	e.recursiveLocal = e.planRecursiveLocal(f)
-	if e.c.wallStockFlow != nil && e.typedRecover == nil && !e.staticDefers && namedResultDefer == nil && e.namedErrorDefer == nil &&
+	if !appBody && e.c.wallStockFlow != nil && e.typedRecover == nil && !e.staticDefers && namedResultDefer == nil && e.namedErrorDefer == nil &&
 		(e.c.plainStringRecover == nil || e.c.plainStringRecover.main != f) {
 		e.localSwitchRestart = planLocalSwitchRestart(e.p.Info, f)
 		e.forwardLocalLabels = planForwardLocalLabels(e.p.Info, f)
 	}
 	e.scannerDelimiters = e.planScannerDelimiters(f.Body)
 	e.closedLocalCallableSlots = nil
-	if namedResultDefer == nil {
+	if !appBody && namedResultDefer == nil {
 		e.closedLocalCallableSlots = e.planClosedLocalCallableSlots(f)
 	}
 	e.closures = e.findClosures(f)
@@ -6901,6 +6978,22 @@ func (e Emitter) fun(f *ast.FuncDecl) (string, bool) {
 	result := ""
 	var resultDecls, scalarParamSlots strings.Builder
 	var rt types.Type
+	var originalApp nativeOriginalAppFunction
+	if appBody {
+		if isHarness || e.pureCursor != nil || e.borrowedByteLeaf != nil || e.typedRecover != nil || e.staticDefers ||
+			e.namedErrorDefer != nil || e.exampleStreamClosePlan != nil || e.c.plainStringRecover != nil && e.c.plainStringRecover.main == f {
+			e.reject(f, "competing original app function body owner")
+		}
+		var ok bool
+		if moduleAppBody{
+			originalApp,ok=moduleApp.jsonBody(e,fn,f)
+		}else{
+			originalApp,ok=e.c.nativeOriginalAppCore.function(e,fn,f)
+		}
+		if !ok || originalApp.body == "" {
+			e.reject(f, "original app function owner could not render its exact declaration")
+		}
+	}
 	if !isHarness {
 		if sig.Variadic() && e.testPacket == nil {
 			e.variadicSlice(sig, f)
@@ -6982,7 +7075,13 @@ func (e Emitter) fun(f *ast.FuncDecl) (string, bool) {
 				fmt.Fprintf(&scalarParamSlots, "let %s = <%s>::new(%s);\n", id, e.valueType(types.NewPointer(v.Type()), f), id)
 			}
 		}
-		if count := sig.Results().Len(); count > 0 {
+		if originalApp.resultABI != "" {
+			if sig.Results().Len() != 1 || sig.Results().At(0).Name() != "" {
+				e.reject(f, "original app callable result requires one unnamed result")
+			}
+			rt = e.actualType(sig.Results().At(0).Type())
+			result = " -> " + originalApp.resultABI
+		} else if count := sig.Results().Len(); count > 0 {
 			results := make([]string, count)
 			var bindings []string
 			for i := range results {
@@ -7052,7 +7151,9 @@ func (e Emitter) fun(f *ast.FuncDecl) (string, bool) {
 	e.checkDefaultIntPackageOperands(f.Body)
 	e.pathDotReturn, e.pathDotParam = e.planPathDotReturn(f, fn, sig)
 	var code string
-	if namedResultDefer != nil {
+	if appBody {
+		code = originalApp.body
+	} else if namedResultDefer != nil {
 		code = e.emitNamedResultDefer(namedResultDefer)
 	} else if e.namedErrorDefer != nil {
 		code = e.emitNamedErrorDefer(f, e.namedErrorDefer, rt)
@@ -7437,6 +7538,12 @@ func (c *Compiler) emit() {
 	c.collectTypedNilByteAppendOrder()
 	c.collectCallbackLiteralRanges()
 	c.recordRangeOnlyFormals()
+	if q := c.nativeOriginalAppCore; q != nil {
+		if !q.installed(c) {
+			fail("unsupported", "original app emission owner no longer matches the completed command")
+		}
+		q.installDefers(c)
+	}
 	var specLedger []*genericSpec
 	var recordLedger []*recordInstance
 	var commandEntry string
@@ -7836,6 +7943,11 @@ func (c *Compiler) emit() {
 							if c.jsonV1StdinImports[im] || c.borrowedProcessImport(im) { continue }
 							if !test && (c.nativeCommandContext.ownsImport(c, p, f, im) ||
 								c.liveLogicalInput.ownsJSONBinding(p, f, im) || c.liveLogicalInput.ownsRawBufioBinding(p, f, im)) { continue }
+							if !test && c.nativeCommandCoreWriterImports.ownsInstalled(c, p, f, im) { continue }
+							if !test && c.nativeBinaryOperatorStrings.matchesInstalled(c) && c.nativeBinaryOperatorStrings.owns(c, p, f, im) { continue }
+							if !test && c.nativeCLIPrivateBufferImports.ownsInstalled(c, p, f, im) { continue }
+							if !test && c.nativeCommandMathIO.ownsInstalledMath(c, p, f, im) { continue }
+							if !test && c.nativeCommandMathIO.ownsInstalledVMImport(c, p, f, im) { continue }
 							if p := c.stockOSExpand; p != nil && p.imports[im] { continue }
 							if p := c.terminalStringPanic; p != nil && p.imports[im] { continue }
 							if c.stockDurationImports[im] { continue }
@@ -8193,6 +8305,7 @@ func (c *Compiler) emit() {
 		}
 		c.files["src/"+groupPath] = []byte(group.String())
 	}
+	originalAppLeaves := c.nativeOriginalAppCore.emitRuntime(c, &top)
 	c.emitFormatInt10()
 	c.emitScalarInterfaces(&top)
 	if len(specLedger) > 0 {
@@ -8403,6 +8516,7 @@ func (c *Compiler) emit() {
 		c.usedRegexpQuoteMeta() || c.usedStockASCIIRuneMap() || c.stockExternalStrings != nil {
 		c.files["src/go_string.rs"] = append(c.files["src/go_string.rs"], ownedStringBytesRuntime...)
 	}
+	c.nativeBinaryOperatorStrings.emitRuntime(c)
 	c.emitRegexpQuoteMeta()
 	if c.usesPathDotReturnReuse {
 		c.emitPathDotReuseRuntime(sharedStringStorage)
@@ -8740,6 +8854,9 @@ func (c *Compiler) emit() {
 		top.WriteString("pub mod go_records;\n")
 		c.files["src/go_records.rs"] = []byte(c.emitAnonRecords())
 	}
+	c.emitNativeCommandMathRuntime(&top)
+	c.emitNativeModuleLoaderRuntime(&top)
+	c.nativeOriginalAppCore.checkRuntime(c, &top, originalAppLeaves)
 	c.files[file] = []byte(top.String())
 	c.files["Cargo.toml"] = []byte("[package]\nname = \"go2rust-output\"\nversion = \"0.0.0\"\nedition = \"2021\"\npublish = false\n")
 	c.files["Cargo.lock"] = []byte("# Generated by go2rust.\nversion = 4\n\n[[package]]\nname = \"go2rust-output\"\nversion = \"0.0.0\"\n")

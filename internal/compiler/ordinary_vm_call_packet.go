@@ -30,6 +30,7 @@ type ordinaryVMCallEmission struct {
 	breakError *nativeVMLabeledBreakRuntime
 	providers  map[ast.Expr]ordinaryVMCallProvider
 	factories  map[*ast.FuncDecl]*ordinaryVMCallFactory
+	retainedFields *nativeVMRetainedFieldSources
 }
 
 type ordinaryVMCallProvider struct {
@@ -37,6 +38,7 @@ type ordinaryVMCallProvider struct {
 	receiver *ast.SelectorExpr
 	owner    *types.Named
 	factory  *ordinaryVMCallFactory
+	retainedField *ast.SelectorExpr
 }
 
 // Captures are copied at the actual factory call and then bound inside its
@@ -546,13 +548,25 @@ func (c *Compiler) prepareOrdinaryVMCallEmission(proof *ordinaryVMCallPacket) *o
 
 func (c *Compiler) prepareOrdinaryVMCallEmissionWithBreak(proof *ordinaryVMCallPacket,
 	br *nativeVMLabeledBreakRuntime) *ordinaryVMCallEmission {
+	return c.prepareOrdinaryVMCallEmissionWithRetained(proof,br,nil)
+}
+
+// The old entry remains the direct-only discipline. The actual closed
+// retained registry path joins its exact original field producers and
+// custom options explicitly; a compatible field signature is not enough.
+func (c *Compiler) prepareOrdinaryVMCallEmissionWithRetained(proof *ordinaryVMCallPacket,
+	br *nativeVMLabeledBreakRuntime, fields *nativeVMRetainedFieldSources) *ordinaryVMCallEmission {
 	if proof == nil || !c.eligibleOrdinaryAnyDataPackage(proof.pkg) ||
 		c.rustLayout != nil || len(proof.literals) == 0 ||
-		br != nil && (br.c != c || br.source == nil || !br.source.ownsFactory(proof, br.source.factory)) {
+		br != nil && (br.c != c || br.source == nil || !br.source.ownsFactory(proof, br.source.factory)) ||
+		fields!=nil && (fields.proof!=proof || fields.graph==nil || fields.graph.pkg!=proof.pkg ||
+			fields.registry==nil || fields.custom==nil || fields.registry.data==nil ||
+			fields.registry.data.collections==nil || fields.registry.data.collections.c!=c ||
+			len(fields.packets)==0) {
 		return nil
 	}
 	out := &ordinaryVMCallEmission{
-		proof: proof, breakError: br, providers: map[ast.Expr]ordinaryVMCallProvider{}, factories: map[*ast.FuncDecl]*ordinaryVMCallFactory{},
+		proof: proof, breakError: br, providers: map[ast.Expr]ordinaryVMCallProvider{}, factories: map[*ast.FuncDecl]*ordinaryVMCallFactory{},retainedFields:fields,
 	}
 	info := proof.pkg.Info
 	for _, expr := range proof.literals {
@@ -571,6 +585,10 @@ func (c *Compiler) prepareOrdinaryVMCallEmissionWithBreak(proof *ordinaryVMCallP
 					continue
 				}
 			}
+		}
+		if sel,_:=ast.Unparen(expr).(*ast.SelectorExpr);sel!=nil && fields!=nil && fields.owns(proof.pkg,sel) {
+			out.providers[expr]=ordinaryVMCallProvider{retainedField:sel}
+			continue
 		}
 		provider, ok := ordinaryVMCheckedProvider(proof.pkg, expr)
 		if !ok {
@@ -634,14 +652,30 @@ func (e Emitter) ordinaryVMCallPacketBox(x ast.Expr) string {
 		return ""
 	}
 	slot := q.providers[q.proof.literals[lit]]
-	if slot.fn == nil {
+	if slot.fn == nil && slot.retainedField == nil {
 		return ""
 	}
 	e.checkSiblingTrapOrder(lit.Elts, "retained packet fields mix calls with potentially trapping operands")
 	e.checkNamedPanicOperands(lit.Elts, "retained packet fields mix calls with potentially trapping operands")
 	const module = "crate::go_closed_any::"
 	holder := ""
-	if slot.factory != nil {
+	if slot.retainedField != nil {
+		// Evaluate and clone the actual private function field once,
+		// before the arity/name siblings. The packet holds the same
+		// selected Rc including an older merged dispatch. A nil
+		// outer function remains nil; an existing outer callback over
+		// a nil raw arity leaf still panics at actual invocation.
+		fields:=q.retainedFields
+		if fields==nil || !fields.owns(e.p,slot.retainedField) ||
+			e.c.ordinaryRetainedOptions[e.p.Type]!=fields.graph {
+			e.reject(lit,"retained VM field callback requires its same installed original table")
+		}
+		field:=e.eval(slot.retainedField,fields.graph.callback.Type())
+		value:=ordinaryAnyRustType
+		holder="{ let _g_retained_field = "+field+"; _g_retained_field.map(|_g_retained| -> std::rc::Rc<dyn Fn("+
+			value+", crate::go_slice::Slice<"+value+">) -> "+value+"> { std::rc::Rc::new(move |_g_call_input, _g_call_args| "+
+			"_g_retained.invoke(_g_call_input, _g_call_args)) }) }"
+	} else if slot.factory != nil {
 		call := ast.Unparen(q.proof.literals[lit]).(*ast.CallExpr)
 		x := e.eval(call.Args[0], slot.factory.captured[0].Type())
 		holder = e.object(slot.fn, slot.fn.Name()) + "(" + x + ")"

@@ -6,6 +6,7 @@ import (
 	"go/ast"
 	"go/token"
 	"go/types"
+	"maps"
 	"io"
 	"os"
 	"path/filepath"
@@ -358,10 +359,21 @@ func planPrivateByteBufferField(p *Package, owner *types.Named, field *types.Var
 // The retained provider is the same pinned Go Buffer as the existing heap
 // model. Do not enable owned fields on another provider, or on a local bytes
 // package that happens to have the same type and method spellings.
-func (c *Compiler) collectPrivateByteBufferFields() {
+// A physical source collection may be prepared before the original
+// closed command startup is committed. Its data are the same field,
+// method and ordering facts used by the ordinary compiler, not a
+// permission to install Writer/Decoder or any other startup role.
+type preparedPrivateByteBufferCollection struct {
+	c *Compiler
+	fields map[*types.Var]*privateByteBufferFieldPlan
+	writes map[*ast.CallExpr]*types.Func
+	orderReads map[*ast.CallExpr]bool
+}
+
+func (c *Compiler) preparePrivateByteBufferCollection() *preparedPrivateByteBufferCollection {
 	if c.heapProfileName != heapMode || c.heapClasses == "" || c.heapGoRoot == "" ||
 		c.pkgs["bytes"] != nil || c.stdlibCallAudit != nil {
-		return
+		return nil
 	}
 	plans := map[*types.Var]*privateByteBufferFieldPlan{}
 	for _, key := range c.keys() {
@@ -419,20 +431,50 @@ func (c *Compiler) collectPrivateByteBufferFields() {
 		}
 	}
 	if len(plans) == 0 || !pinnedPrivateByteBufferProvider(c.heapGoRoot) {
-		return
+		return nil
 	}
-	c.privateByteBufferFields = plans
-	c.privateByteBufferWrites = map[*ast.CallExpr]*types.Func{}
-	c.privateByteBufferOrderReads = map[*ast.CallExpr]bool{}
+	ready := &preparedPrivateByteBufferCollection{c: c, fields: plans,
+		writes: map[*ast.CallExpr]*types.Func{}, orderReads: map[*ast.CallExpr]bool{}}
 	for _, plan := range plans {
 		for w, f := range plan.writes {
-			c.privateByteBufferWrites[w] = f
+			ready.writes[w] = f
 		}
 		for r := range plan.orderReads {
-			c.privateByteBufferOrderReads[r] = true
+			ready.orderReads[r] = true
 		}
 	}
+	return ready
+}
+
+// The sole ordinary collector and the composed transaction both install
+// an already authenticated concrete collection. No fallible check here.
+func (c *Compiler) commitPrivateByteBufferCollection(ready *preparedPrivateByteBufferCollection) {
+	c.privateByteBufferFields = ready.fields
+	c.privateByteBufferWrites = ready.writes
+	c.privateByteBufferOrderReads = ready.orderReads
 	c.usesByteBufferViews = true
+}
+
+// Preserve the exact installed plan pointers when a later ordinary
+// collection independently rederives identical physical source facts.
+func (q *preparedPrivateByteBufferCollection) sameFactsInstalled(c *Compiler) bool {
+	if q == nil || c == nil || q.c != c || !c.usesByteBufferViews ||
+		len(q.fields) != len(c.privateByteBufferFields) || !maps.Equal(q.writes, c.privateByteBufferWrites) ||
+		!maps.Equal(q.orderReads, c.privateByteBufferOrderReads) {
+		return false
+	}
+	for field, plan := range q.fields {
+		installed := c.privateByteBufferFields[field]
+		if plan == nil || installed == nil || !maps.Equal(plan.writes, installed.writes) ||
+			!maps.Equal(plan.orderReads, installed.orderReads) { return false }
+	}
+	return true
+}
+
+func (c *Compiler) collectPrivateByteBufferFields() {
+	if ready := c.preparePrivateByteBufferCollection(); ready != nil && !ready.sameFactsInstalled(c) {
+		c.commitPrivateByteBufferCollection(ready)
+	}
 }
 
 func pinnedPrivateByteBufferProvider(root string) bool {
