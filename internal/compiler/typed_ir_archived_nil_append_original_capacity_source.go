@@ -287,7 +287,18 @@ func typedIRArchivedNilAppendCheckLookupShape(pkg *Package,decl *ast.FuncDecl,fn
     if decl.Body==nil||sig.Params().Len()!=3||sig.Results().Len()!=6{return fail("actual leaf result signature")}
     dst,appendMode:=sig.Params().At(1),sig.Params().At(2)
     s:=typedIRArchivedNilAppendSourceCheck{pkg.Info}
-    parents:=typedIRDiagnosticParents(decl.Body)
+    var file *ast.File
+    for _,candidate:=range pkg.Files{
+        if candidate==nil{return fail("actual checked source file")}
+        for _,d:=range candidate.Decls{
+            if d==decl{
+                if file!=nil{return fail("duplicate actual original lookup declaration")}
+                file=candidate
+            }
+        }
+    }
+    if file==nil{return fail("actual original lookup owning source file")}
+    parents:=typedIRDiagnosticParents(file)
     if len(parents.ambiguous)!=0{return fail("ambiguous actual source parent relation")}
     var direct *ast.ReturnStmt
     invalid:=false
