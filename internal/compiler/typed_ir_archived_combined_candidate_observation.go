@@ -36,6 +36,7 @@ type typedIROwnedArchivedCombinedObservation struct {
  Handles *typedIROwnedV11EntryHandleIRReport `json:"actual_combined_handle_ir,omitempty"`
  ProjectedSource *typedIRArchivedProjectedMethodsPlan `json:"actual_projected_methods_source,omitempty"`
  ProjectedActive *typedIRArchivedProjectedHasActiveCalls `json:"actual_projected_method_active_calls,omitempty"`
+ ProjectedGetActive *typedIRArchivedProjectedGetActiveCalls `json:"actual_projected_get_method_active_calls,omitempty"`
  ProjectedRoots *typedIRArchivedProjectedHasRootPlan `json:"actual_projected_original_error_roots,omitempty"`
  Failure []string `json:"refusals"`
  candidate *typedIROwnedArchivedCombinedStartupCandidate
@@ -60,7 +61,7 @@ func typedIROwnedArchivedObserveCombinedCandidate(p *IRProgram,input *typedIROwn
  var projection *typedIRArchivedProjectedMethodsPlan
  handDescriptors:=input.library.byID
  if len(projections)>1{return fail("one explicit projected methods request")}
- if len(projections)==1{projection=projections[0];if !material||projection==nil||projection.source!=p||projection.input==nil||projection.input.observer==nil||projection.input.observer.combined!=input||projection.closedSource==nil||projection.missingSource==nil{return fail("actual explicit material projected source plan")};handDescriptors=projection.effectiveHand}
+ if len(projections)==1{projection=projections[0];if !material||projection==nil||projection.source!=p||projection.input==nil||projection.input.observer==nil||projection.input.observer.combined!=input||projection.closedSource==nil||projection.missingSource==nil{return fail("actual explicit material projected source plan")};handDescriptors=projection.actualEffectiveHand();if handDescriptors==nil{return fail("actual effective projected hand descriptor roster")}}
  extraCount:=0
  if material{
   // All exact original source-value roots only, selected before the
@@ -106,8 +107,14 @@ func typedIROwnedArchivedObserveCombinedCandidate(p *IRProgram,input *typedIROwn
  if proof,e:=typedIROwnedArchivedCombinedObserverCensusFor(p,d);e!=nil{out.Failure=append(out.Failure,e.Error())}else{out.Observers=proof}
  var boolPlan *typedIROwnedStartupBoolIRPlan
  if proof,e:=typedIROwnedStartupBoolIRFor(p,d.IR.bindings,startup);e!=nil{out.Failure=append(out.Failure,e.Error())}else{boolPlan=proof;out.boolPlan=proof;out.BoolStartup=proof.Receipts}
- if projection!=nil{if proof,e:=typedIRArchivedProjectedHasActiveCallsFor(p,d.IR.scratch,d.IR.bindings,d.ProjectedGuardIR,d.ProjectedFieldIR);e!=nil{out.Failure=append(out.Failure,e.Error())}else{out.ProjectedActive=proof}}
- if boolPlan!=nil&&(projection==nil||out.ProjectedActive!=nil){if proof,e:=typedIROwnedArchivedCombinedErrorCalls(p,d,boolPlan,out.ProjectedActive);e!=nil{out.Failure=append(out.Failure,e.Error())}else{out.Errors=proof}}
+ if projection!=nil{if proof,e:=typedIRArchivedProjectedHasActiveCallsFor(p,d.IR.scratch,d.IR.bindings,d.ProjectedGuardIR,d.ProjectedFieldIR);e!=nil{out.Failure=append(out.Failure,e.Error())}else{out.ProjectedActive=proof}
+  if projection.Get!=nil{if proof,e:=typedIRArchivedProjectedGetActiveCallsFor(p,d.IR.scratch,d.IR.bindings,d.ProjectedGetGuardIR,d.ProjectedGetChildIR);e!=nil{out.Failure=append(out.Failure,e.Error())}else if out.ProjectedActive==nil||!proof.coexistsWith(out.ProjectedActive){out.Failure=append(out.Failure,"actual exact coexisting projected Get and Has active calls")}else{out.ProjectedGetActive=proof}}
+ }
+ if boolPlan!=nil&&(projection==nil||out.ProjectedActive!=nil&&(projection.Get==nil||out.ProjectedGetActive!=nil)){
+  var proof *typedIROwnedArchivedCombinedErrorPlan;var e error
+  if out.ProjectedGetActive!=nil{proof,e=typedIROwnedArchivedCombinedErrorCallsWithGet(p,d,boolPlan,out.ProjectedActive,out.ProjectedGetActive)}else{proof,e=typedIROwnedArchivedCombinedErrorCalls(p,d,boolPlan,out.ProjectedActive)}
+  if e!=nil{out.Failure=append(out.Failure,e.Error())}else{out.Errors=proof}
+ }
  if material{
   if out.Errors==nil{out.Failure=append(out.Failure,"missing actual canonical source constructor proof for material root effect census")}else if proof,e:=typedIROwnedArchivedRootEffectsFor(p,d,out.Errors);e!=nil{out.Failure=append(out.Failure,e.Error())}else{out.SourceEffects=proof}
   // Exact canonical error provider facts additionally bind the local
@@ -119,7 +126,7 @@ func typedIROwnedArchivedObserveCombinedCandidate(p *IRProgram,input *typedIROwn
  }
  q:=d.IR.bindings.Graph
  lifecycleManifest:=m
- if projection!=nil{lifecycleManifest.Adapters=nil;for _,row:=range m.Adapters{if row.ID!=projection.Promoted{lifecycleManifest.Adapters=append(lifecycleManifest.Adapters,row)}}}
+ if projection!=nil{lifecycleManifest.Adapters=nil;for _,row:=range m.Adapters{if row.ID!=projection.Promoted&&(projection.Get==nil||row.ID!=projection.Get.Promoted){lifecycleManifest.Adapters=append(lifecycleManifest.Adapters,row)}}}
  if life,e:=typedIROwnedV11ObserveLifecycleSources(p,lifecycleManifest,q);e!=nil{out.Failure=append(out.Failure,e.Error())}else{out.Lifecycle=life;for _,row:=range life.Operations{if row.Status!="checked_source_only"{out.Failure=append(out.Failure,row.Detail)}}}
  byteSources,e:=typedIROwnedV11ObserveOwnedByteSources(p,m,q)
  if e!=nil{out.Failure=append(out.Failure,e.Error())}else{
@@ -144,6 +151,10 @@ func typedIROwnedArchivedObserveCombinedCandidate(p *IRProgram,input *typedIROwn
   if proof,e:=typedIROwnedV11CombinedHandleIRFence(p,m,d.IR,byteInput.ForwardedBounds,out.SingleViewSource,out.SingleViewIR);e!=nil{out.Failure=append(out.Failure,e.Error())}else{out.Handles=proof}
  }else{out.Failure=append(out.Failure,"actual combined concrete child view proof incomplete for final handle census")}
  if len(out.Failure)==0{out.Status="checked_actual_combined_source_ir_candidate_no_execution_or_omission_authority";if material{out.Status="checked_actual_material_combined_source_ir_candidate_no_execution_or_omission_authority"}}
- if len(out.Failure)==0&&projection!=nil{proof,e:=typedIRArchivedProjectedHasBindRoots(p,out,out.ProjectedActive,input.library,projection.effectiveHand,projection.missingSpec,projection.closedSpec);if e!=nil{out.Status="refused";out.Failure=append(out.Failure,e.Error())}else{out.ProjectedRoots=proof}}
+ if len(out.Failure)==0&&projection!=nil{
+  var proof *typedIRArchivedProjectedHasRootPlan;var e error
+  if projection.Get!=nil{proof,e=typedIRArchivedProjectedHasBindRootsWithGet(p,out,out.ProjectedActive,out.ProjectedGetActive,input.library,projection.actualEffectiveHand(),projection.missingSpec,projection.closedSpec)}else{proof,e=typedIRArchivedProjectedHasBindRoots(p,out,out.ProjectedActive,input.library,projection.effectiveHand,projection.missingSpec,projection.closedSpec)}
+  if e!=nil{out.Status="refused";out.Failure=append(out.Failure,e.Error())}else{out.ProjectedRoots=proof}
+ }
  return out,nil
 }

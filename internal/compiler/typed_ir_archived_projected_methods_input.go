@@ -162,6 +162,7 @@ type typedIRArchivedProjectedMethodsPlan struct{
  ProjectedField *typedIRArchivedProjectedResultFieldSource `json:"actual_checked_local_projected_result_source"`
  GeneratedABISHA256 string `json:"actual_generated_child_signature_sha256"`
  SourceAuthority bool `json:"execution_authority"`
+ Get *typedIRArchivedProjectedGetPlan `json:"additional_projected_bytes_source,omitempty"`
  input *typedIRArchivedProjectedMethodsInput
  source *IRProgram
  owner,child,record *types.Named
@@ -313,5 +314,35 @@ func typedIRArchivedApplyProjectedMethodsGraphCut(p *IRProgram,cut *typedIROwned
  out.GeneratedSelected=append(out.GeneratedSelected,plan.Promoted,plan.Generated)
  if len(cut.rows)!=len(plan.effectiveHand)||len(out.ProposedHandCut)!=len(plan.effectiveHand){return fail("exact final projected hand source roster")}
  for _,row:=range cut.rows{if op,ok:=plan.effectiveHand[row.ID];!ok||op.Declaration!=row.ID{return fail("different effective checked hand descriptor")}}
+ return nil
+}
+
+func(plan *typedIRArchivedProjectedMethodsPlan)actualEffectiveHand()map[string]typedIROwnedArchiveLibraryOperation{
+ if plan==nil{return nil}
+ if plan.Get==nil{return plan.effectiveHand}
+ if plan.Get.has!=plan||plan.Get.source!=plan.source||plan.Get.SourceAuthority{return nil}
+ return plan.Get.effectiveHand
+}
+
+// An additive Get projection is applied after the independently exact
+// Has cut. The old Has-only graph and source manifest remain unchanged.
+func typedIRArchivedApplyProjectedGetGraphCut(p *IRProgram,cut *typedIROwnedV11GraphObservation,out *typedIROwnedV11GraphReport,has *typedIRArchivedProjectedMethodsPlan)error{
+ fail:=func(reason string)error{return fmt.Errorf("unproved exact final original projected bytes method graph cut: %s",reason)}
+ if p==nil||cut==nil||out==nil||has==nil||has.Get==nil||has.source!=p||cut.program!=p||cut.entryOnly||
+ cut.combinedStartup==nil||cut.combinedStartup.projected!=has{return fail("same explicit actual final combined Has and Get source overlay")}
+ get:=has.Get
+ if get.source!=p||get.has!=has||get.SourceAuthority||get.promote==nil||get.target==nil||get.lower==nil||get.SourceGuard==nil||get.NonNil==nil||get.ChildSource==nil||get.ChildSource.SourceAuthority{return fail("actual exact additional nil-append source shape")}
+ old,ok:=cut.rows[get.promote.origin]
+ if !ok||old.ID!=get.Promoted||old.origin!=get.promote.origin||old.decl!=get.promote.decl||
+ cut.rows[get.target.origin].origin!=nil||cut.rows[get.lower.origin].origin!=nil{return fail("exact one additional promoted source and distinct generated/lower")}
+ retained:=[]string{};removed:=0
+ for _,id:=range out.ProposedHandCut{if id==get.Promoted{removed++;continue};if id==get.Lower.Declaration{return fail("duplicate additional lower")};retained=append(retained,id)}
+ if removed!=1{return fail("exact prior Get hand roster member")}
+ for _,id:=range out.GeneratedSelected{if id==get.Promoted||id==get.Generated||id==get.Lower.Declaration{return fail("distinct additional bytes generated roster")}}
+ delete(cut.rows,get.promote.origin);cut.rows[get.lower.origin]=*get.lower
+ out.ProposedHandCut=append(retained,get.Lower.Declaration);out.GeneratedSelected=append(out.GeneratedSelected,get.Promoted,get.Generated)
+ effective:=has.actualEffectiveHand()
+ if len(effective)!=len(has.effectiveHand)||len(cut.rows)!=len(effective)||len(out.ProposedHandCut)!=len(effective){return fail("exact final two-promotion hand source roster")}
+ for _,row:=range cut.rows{if op,ok:=effective[row.ID];!ok||op.Declaration!=row.ID{return fail("different effective checked hand source descriptor")}}
  return nil
 }
