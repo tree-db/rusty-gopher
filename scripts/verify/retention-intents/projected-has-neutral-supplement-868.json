@@ -1,0 +1,187 @@
+{
+  "schema": "rusty-gopher-internal-projected-has-neutral-evidence-supplement/v1",
+  "repository": "tree-db/rusty-gopher",
+  "issue": 868,
+  "draft_id": 497705681,
+  "prior_assets": [
+    {
+      "id": 942687082,
+      "name": "actions-artifact-17789239038.zip",
+      "bytes": 18342110,
+      "sha256": "4855aa394ca68c9563636ce9a45ddc8cea81d6c432a4fab4485d873b2d1f4f1e"
+    },
+    {
+      "id": 942687357,
+      "name": "actions-artifact-17790590179.zip",
+      "bytes": 23347868,
+      "sha256": "90b15a64a47f676f4ae3be940fef336cb9b2964acbdbce39c5e725b89998a9c6"
+    },
+    {
+      "id": 942688302,
+      "name": "actions-artifact-17792242242.zip",
+      "bytes": 2258282,
+      "sha256": "51a58da132c4f72c5c4a4e7357c91aab2e9b5bb4086ceb718aad4855abe94918"
+    },
+    {
+      "id": 942688449,
+      "name": "actions-artifact-17847394750.zip",
+      "bytes": 73612657,
+      "sha256": "ceb5af461c62d5996dee7e213cd7f70a7bc7052dc9bc23a5e1f185a450155ba4"
+    },
+    {
+      "id": 942688811,
+      "name": "actions-artifact-17848944184.zip",
+      "bytes": 4943159,
+      "sha256": "13c847bc110695d607cfe4bc1006b31f8faa4e1093cdf78375ca7d650e1a86c4"
+    },
+    {
+      "id": 942688956,
+      "name": "actions-artifact-17852943000.zip",
+      "bytes": 1487847,
+      "sha256": "3e9731bae0fa9198a678926a211fb06f22dc2640e602aba150f5bde379ad961c"
+    },
+    {
+      "id": 942689135,
+      "name": "actions-artifact-17867696456.zip",
+      "bytes": 40199540,
+      "sha256": "78660fc4cf96948b1f656b93bc925b12c6074fc861362d71a14a446161055bc6"
+    },
+    {
+      "id": 942689380,
+      "name": "actions-artifact-17869477507.zip",
+      "bytes": 40667311,
+      "sha256": "d57b8ae0606e5ea18e589026176b9432410a0f8cd4b9b08a0122ed50747c971f"
+    },
+    {
+      "id": 942689679,
+      "name": "actions-artifact-17869921797.zip",
+      "bytes": 40688634,
+      "sha256": "2194ee6bc73e7cfe94cba78f34cf62bb440c6902a0a6515ff7e982b02d93f8a6"
+    },
+    {
+      "id": 942689883,
+      "name": "actions-artifact-17869931683.zip",
+      "bytes": 1183614,
+      "sha256": "3d4cc6f0ab978ebfe5fb813b1115c9f2c1b5e3bb3e49c9697f5946abb2db19b2"
+    },
+    {
+      "id": 943281155,
+      "name": "actions-artifact-17878070968.zip",
+      "bytes": 109400502,
+      "sha256": "c8e6eb4ec86ea136950bd14b71fdd22c23f01390bc8f55633a284e5bddbb969b"
+    },
+    {
+      "id": 943281798,
+      "name": "actions-artifact-17878181943.zip",
+      "bytes": 9975659,
+      "sha256": "e06bc0b291d4c8a29b085d495da4f7878878676aa027bfe8a9562cd1e95caa8e"
+    },
+    {
+      "id": 943387360,
+      "name": "actions-artifact-17879033524.zip",
+      "bytes": 9976996,
+      "sha256": "564d95455444677f3baf58ecbf09828facfe9b6027f8932281ca1c4d24826efb"
+    },
+    {
+      "id": 943385706,
+      "name": "actions-artifact-17879099916.zip",
+      "bytes": 141465246,
+      "sha256": "776e5b2b3f918f2a64c822987d65ed86c41e388ce5c2d58c977e58d40638d10b"
+    },
+    {
+      "id": 943541373,
+      "name": "actions-artifact-17879934810.zip",
+      "bytes": 9985617,
+      "sha256": "c483f64495bf31f19b6f7768b5b82934bdee7c58e7c768711de178f1fb523e95"
+    },
+    {
+      "id": 943540780,
+      "name": "actions-artifact-17880338643.zip",
+      "bytes": 46992023,
+      "sha256": "f356a97baea2e08ecea7795e753e50122a9736ed710b84c49b341b742856c8dd"
+    },
+    {
+      "id": 943540516,
+      "name": "integrated-observer-runtime-supplement-intent.json",
+      "bytes": 1052,
+      "sha256": "540a6ada1716e2c1b0cd32c79e40b987b20f0acebf16e301559e68c4f641da5a"
+    },
+    {
+      "id": 943541664,
+      "name": "integrated-observer-runtime-supplement-members.json",
+      "bytes": 146526,
+      "sha256": "66220bde90d380aa4cd64511814b6481ed226ab81e4c31ade04f44a08d0dc890"
+    },
+    {
+      "id": 943541936,
+      "name": "integrated-observer-runtime-supplement-receipt.json",
+      "bytes": 4542,
+      "sha256": "6703b8a4642c75887e9c44821ddcb35896e4a484d609fa3c667e004944ba0b0d"
+    },
+    {
+      "id": 942666237,
+      "name": "intent.json",
+      "bytes": 5069,
+      "sha256": "8bd0aec01a236f30c73021464e180b695148cccb798245fef5166f9bcd5f3076"
+    },
+    {
+      "id": 942690008,
+      "name": "members.json",
+      "bytes": 1567153,
+      "sha256": "bbc02789b035b4dc6fe6d80d3d79717353b50a97b4770883288c0e86f3d66820"
+    },
+    {
+      "id": 943280916,
+      "name": "observer-runtime-supplement-intent.json",
+      "bytes": 998,
+      "sha256": "1b289bb6ad0ed373c0fee1fc2976bd443dac7f92dd998fb1a388dc58072f77d6"
+    },
+    {
+      "id": 943282157,
+      "name": "observer-runtime-supplement-members.json",
+      "bytes": 116870,
+      "sha256": "d655b87a956c78c98dd07c5755b6ada6c5fc88f0b8296ed76357e25175e56391"
+    },
+    {
+      "id": 943282360,
+      "name": "observer-runtime-supplement-receipt.json",
+      "bytes": 2929,
+      "sha256": "dcb81935e8428b7966d58fc150b7fcd3f9588e985d3679d98d0621105d5be580"
+    },
+    {
+      "id": 942690128,
+      "name": "receipt.json",
+      "bytes": 3825,
+      "sha256": "3e9cb68fb36ee7085f49cbc40e03cd193c2be49fcd1ae8f0806645cec255d380"
+    },
+    {
+      "id": 943385490,
+      "name": "regenerated-observer-runtime-supplement-intent.json",
+      "bytes": 1034,
+      "sha256": "7db53c370db64071c528f23d574c9cc7045ce5d4fb522dcaa433692a90b21d32"
+    },
+    {
+      "id": 943387566,
+      "name": "regenerated-observer-runtime-supplement-members.json",
+      "bytes": 211906,
+      "sha256": "860a424dc6b300beaa97d6f456bf405cb8bc49b18d2fef6b225cb56e1f058ea9"
+    },
+    {
+      "id": 943387718,
+      "name": "regenerated-observer-runtime-supplement-receipt.json",
+      "bytes": 3738,
+      "sha256": "e36503b7c62987c673a2962a161f716df2b88f879c4d19a1f2bf4c7d215eafa0"
+    }
+  ],
+  "original_artifacts": [
+    {
+      "artifact_id": 17883844055,
+      "name": "projected-has-neutral-actual-proof",
+      "bytes": 4261173,
+      "sha256": "a87e6a88e3f3f07de53d93fce3d055eb58dde3846d8c884e9903353820db2d0f",
+      "expires_at": "2027-01-09T01:23:17Z",
+      "run_id": 51876869912,
+      "head_sha": "52f50ea6ee2fcb3ac50a05f3c8ba3382b849b965"
+    }
+  ]
+}
