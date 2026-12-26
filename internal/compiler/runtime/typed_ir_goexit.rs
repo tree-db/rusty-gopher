@@ -29,7 +29,10 @@ pub(crate) fn negative_shift() -> ! {
 pub(crate) fn run_negative_shift_command(body: impl FnOnce()) {
     if let Err(payload) = catch_unwind(AssertUnwindSafe(body)) {
         if payload.is::<NegativeShift>() {
-            eprintln!("panic: runtime error: negative shift amount");
+            use std::io::Write;
+            // Go's fatal runtime output is best effort; failure to
+            // write the diagnostic must not replace the language exit.
+            let _ = std::io::stderr().lock().write_all(b"panic: runtime error: negative shift amount\n");
             std::process::exit(2);
         }
         resume_unwind(payload);
