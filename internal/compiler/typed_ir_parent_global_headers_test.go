@@ -87,6 +87,15 @@ func main(){c:=make(chan any,1);go deliver(c);println(header.Code(),(<-c).(uint1
    proof:=prepareTypedIRParentGlobalHeaders(p,q,p.Function(p.Entry))
    plan,err:=prepareTypedIRSharedPointers(p,q)
    if row.refuse{
+    if row.name=="global-boxed-pointer-not-a-plain-value"{
+     if proof!=nil{t.Fatal("old scalar-only header proof broadened")}
+     w:=requireTypedIRGlobalRegionRegression(t,p,q,plan,err,"n","header")
+     w.op(w.r.census.init,IRAddress,func(i IRInstr)bool{return len(i.Places)==1&&w.r.census.init.Places[i.Places[0]].Symbol==w.globals["n"]})
+     w.op(w.r.census.init,IRBox,nil)
+     w.op(p.Function(p.Entry),IRTypeAssert,func(i IRInstr)bool{return len(i.Results)==2})
+     w.emit("crate::go_memory::Ptr<","crate::go_interface::InterfaceValue")
+     return
+    }
     if err==nil||plan!=nil{t.Fatal("unproved global dynamic header ownership granted")}
     if proof!=nil{t.Fatal("escaping/unsupported global header falsely owned")}
     return
