@@ -1,0 +1,82 @@
+{
+  "schema": "rusty-gopher-ordinary-measured-feature-retry/v1",
+  "go": "go1.26.3",
+  "target": "linux/amd64",
+  "upstream": "golang/go",
+  "commit": "2dc996f71b0ebafb77e64433e58333e049488a3c",
+  "license_sha256": "911f8f5782931320f5b8d1160a76365b83aea6447ee6c04fa6d5591467db9dad",
+  "prior_native": {
+    "pr": 1068,
+    "run": 51845393692,
+    "artifact": 17871204188,
+    "artifact_sha256": "d07cc3131c3acc46785c951c856dd499b8bbd8c994a7a0c1480e26306189f36a",
+    "receipt_path": "testdata/typed_ir/shared-empty-interface-select/retained-1068.json",
+    "receipt_sha256": "08b7cf5abe2cbe1f4cfc01e8574519e99ab40600183140316c7584ccd98916c4"
+  },
+  "prior_candidate": {
+    "path": "testdata/typed_ir/shared-empty-interface-select/retained-1068.json",
+    "sha256": "08b7cf5abe2cbe1f4cfc01e8574519e99ab40600183140316c7584ccd98916c4",
+    "diagnostic": {
+      "code": "typed-ir-unsupported",
+      "column": 4,
+      "detail": "invalid typed IR: concurrent select requires Send-compatible checked channel elements",
+      "line": 181,
+      "path": "convT2X.go"
+    }
+  },
+  "purpose": "A parent-only interface header is independent of map presence. Checked copies into a named empty interface preserve one dynamic value without enlarging channel payloads. Historical native programs are not repeated.",
+  "cases": [
+    {
+      "id": "mapless-array-dynamic-copy",
+      "neutral_source": "package main\ntype Curve [2]int32\nfunc sample(c chan any){c<-uint8(9)}\nfunc main(){\n c:=make(chan any);go sample(c);points:=Curve{-3,5};var first any=points\n points[0]=4;var other any=Curve{-3,5};saved,ok:=first.(Curve)\n println(first==other,ok,saved[0],points[0],(<-c).(uint8))\n}\n",
+      "required_markers": [
+        "std::thread::spawn(move ||",
+        "crate::go_shared_empty_interface::SharedInterface",
+        "crate::go_interface::BoxBuilder::<"
+      ]
+    },
+    {
+      "id": "mapless-named-pointer-identity",
+      "neutral_source": "package main\ntype Label interface{};type Stamp interface{}\nfunc send(c chan any){c<-int16(15)}\nfunc main(){\n c:=make(chan any);go send(c);n:=6\n var ordinary any=&n;var a Label=ordinary;var b Stamp=a\n p,ok:=b.(*int);*p=11;var again any=&n;println(b==again,ok,n,(<-c).(int16))\n}\n",
+      "required_markers": [
+        "std::thread::spawn(move ||",
+        "crate::go_shared_empty_interface::SharedInterface",
+        "crate::go_interface::BoxBuilder::<",
+        ".rebox_interface()"
+      ]
+    },
+    {
+      "id": "named-local-map-rebox",
+      "neutral_source": "package main\ntype Sample interface{}\nfunc task(c chan any){c<-int32(7)}\nfunc main(){\n c:=make(chan any);go task(c);table:=map[int]int{4:8}\n var a any=table;var b Sample=a;alias,ok:=b.(map[int]int);alias[4]+=9\n println(ok,table[4],(<-c).(int32))\n}\n",
+      "required_markers": [
+        "std::thread::spawn(move ||",
+        "crate::go_shared_empty_interface::SharedInterface",
+        "crate::go_interface::BoxBuilder::<",
+        ".rebox_interface()"
+      ]
+    },
+    {
+      "id": "escapes-named-box-in-send",
+      "neutral_source": "package main\ntype Label interface{}\nfunc main(){\n c:=make(chan any,2);go func(){c<-uint32(3)}()\n n:=2;var a any=&n;var b Label=a;c<-b\n for i:=0;i<2;i++{<-c}\n}\n",
+      "required_markers": [
+        "std::thread::spawn(move ||",
+        "crate::go_shared_empty_interface::SharedInterface::boxed"
+      ]
+    },
+    {
+      "id": "map-equality-through-named-copy",
+      "neutral_source": "package main\ntype Key interface{}\nfunc compare(c chan any){c<-uint64(3)}\nfunc main(){\n c:=make(chan any);go compare(c);m:=map[int]int{1:9};var a any=m;var b Key=a\n // Go specifies dynamic map equality panics for two equal dynamic types.\n // The unequal dynamic type comparison below is safe but this component's\n // blanket map-equality rejection must stay closed.\n var other any=int(1);println(b==other,(<-c).(uint64))\n}\n",
+      "expected_refusal_detail": "shared pointer worker requires closed ordinary generated storage"
+    },
+    {
+      "id": "capture-reboxed-map",
+      "neutral_source": "package main\ntype Local interface{}\nfunc main(){\n m:=map[int]int{3:8};var v any=m;var h Local=v;c:=make(chan any)\n go func(){t,ok:=h.(map[int]int);if ok{c<-t[3]}else{c<-0}}()\n println((<-c).(int))\n}\n",
+      "expected_refusal_detail": "go closure capture is not a checked immutable Send value"
+    },
+    {
+      "id": "named-local-map-enters-channel",
+      "neutral_source": "package main\ntype ChannelValue interface{}\nvar dictionary=map[int]int{2:7}\nfunc pop(c chan any){<-c;c<-int(7)}\nfunc main(){x:=any(dictionary);var selected ChannelValue=x;c:=make(chan any);go pop(c);c<-selected;println((<-c).(int),dictionary[2])}\n",
+      "expected_refusal_detail": "shared pointer worker requires closed ordinary generated storage"
+    }
+  ]
+}

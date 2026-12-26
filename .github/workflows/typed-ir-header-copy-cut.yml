@@ -1,0 +1,190 @@
+name: Parent-local headers independent of numeric maps
+on:
+  pull_request:
+    paths:
+      - '.github/workflows/typed-ir-header-copy-cut.yml'
+      - 'internal/compiler/**'
+      - 'scripts/verify/replay-measured-ordinary.py'
+      - 'testdata/typed_ir/header-copy-cut/**'
+permissions:
+  contents: read
+concurrency:
+  group: typed-ir-header-copy-cut-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+jobs:
+  header-copy-cut:
+    name: Optional / parent-only interface copy cut
+    if: ${{ github.event.pull_request.head.repo.full_name == github.repository && github.head_ref == 'generic/local-header-copy-cut' && github.base_ref == 'qualification/header-copies-e9a270f4' }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    env:
+      GOTOOLCHAIN: local
+      GOENV: 'off'
+      GOWORK: 'off'
+      GOFLAGS: ''
+      GOOS: linux
+      GOARCH: amd64
+      GOAMD64: v1
+      CGO_ENABLED: '0'
+      GOEXPERIMENT: ''
+      GODEBUG: ''
+      GOFIPS140: 'off'
+      GOCACHEPROG: ''
+      GOMAXPROCS: '2'
+      GOTELEMETRY: 'off'
+      GOPROXY: 'off'
+      GOSUMDB: 'off'
+      RUSTUP_TOOLCHAIN: '1.93.1'
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          persist-credentials: false
+          fetch-depth: 2
+      - uses: ./.github/actions/toolchain
+      - name: Verify three new local-header capabilities and preserve one old shared-pointer transport
+        shell: bash
+        env:
+          EVENT_HEAD: ${{ github.event.pull_request.head.sha }}
+          EXPECTED_BASE: e9a270f4737279677a8b2fc8cb99388a47867d27
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          test "$(git rev-parse HEAD^1)" = "$EXPECTED_BASE"
+          test "$(git rev-parse HEAD^2)" = "$EVENT_HEAD"
+          test "$(git rev-parse HEAD^{tree})" = "$(git rev-parse "$EVENT_HEAD^{tree}")"
+          test -z "$(git status --porcelain --untracked-files=all)"
+          test "$(git rev-parse HEAD^1^{tree})" = 99988a9a15081e2c3172bf1f703660454bf6104a
+          test "$(git diff --name-only HEAD^1 HEAD)" = "$(printf '%s\n' '.github/workflows/typed-ir-header-copy-cut.yml' 'internal/compiler/typed_ir_parent_header_copy_test.go' 'internal/compiler/typed_ir_parent_headers.go' 'internal/compiler/typed_ir_parent_local_maps.go' 'testdata/typed_ir/header-copy-cut/manifest.json')"
+          test "$(git rev-parse HEAD:internal/compiler/typed_ir_parent_header_copy_test.go)" = 5738e80a78bcfee5abb6ed08634f2707d5a127c1
+          test "$(git rev-parse HEAD:internal/compiler/typed_ir_parent_headers.go)" = 8a20acb2ad24d7f4bbf0b786461dbf19b0717c60
+          test "$(git rev-parse HEAD:internal/compiler/typed_ir_parent_local_maps.go)" = 5b21ac25d1e965ee23e1096a6ff59e883446c40d
+          test "$(git rev-parse HEAD:testdata/typed_ir/header-copy-cut/manifest.json)" = 9999d94f6bee29761a219114ead8fe0bc472f3dd
+          test "$(git rev-parse HEAD:internal/compiler/typed_ir_frozen_array.go)" = 693abc57da5e817fec18067619b9fd4bf09d96c3
+          test "$(git rev-parse HEAD:scripts/verify/replay-measured-ordinary.py)" = 97e6eca546c549f134cb9e017b3690cab7f60b57
+          tmp="$(realpath "$RUNNER_TEMP")"
+          # Previous baseline observations (run 51914636270, artifact 17899371040):
+          # three ordinary translations declined with status 2, no native or Rust run. Not rerun here.
+          git worktree add --detach "$tmp/header-old-tree" "$EXPECTED_BASE"
+          (cd "$tmp/header-old-tree" && go build -p=2 -mod=readonly -trimpath -buildvcs=false -o "$tmp/header-old-compiler" .)
+          python3 -IB - "$tmp" "$(rustup which cargo)" "$(rustup which rustc)" <<'PY'
+          import hashlib,json,os,shutil,subprocess,sys,tomllib
+          from pathlib import Path
+          temp=Path(sys.argv[1]);cargo=Path(sys.argv[2]).resolve();rustc=Path(sys.argv[3]).resolve()
+          old=temp/"header-old-compiler";basedir=temp/"header-baseline";basedir.mkdir()
+          cases={x["id"]:x for x in json.loads(Path("testdata/typed_ir/header-copy-cut/manifest.json").read_bytes())["cases"]}
+          # Measure a distinct previously unexecuted control on the old
+          # compiler. Rust may already support a shared pointer escaping;
+          # do not pose a parent-local proof obligation for this transport.
+          key="escapes-named-box-in-send";root=basedir/key;root.mkdir();src=root/"source";src.mkdir()
+          original=cases[key]["neutral_source"].encode();(src/"main.go").write_bytes(original)
+          (src/"go.mod").write_text(f"module example.invalid/official-ordinary/{key}\n\ngo 1.26.3\n")
+          dest=root/"generated";diag=root/"batch-diagnostics.json"
+          cmd=[old,"translate","--backend","typed-ir","--source",src,"--package",".","--out",dest,"--tests","omit","--postprocess","none","--diagnostics",diag,"--diagnostic-scope","reachable"]
+          p=subprocess.run(cmd,cwd=src,capture_output=True,timeout=60)
+          (root/"translation.stderr").write_bytes(p.stderr);(root/"translation.stdout").write_bytes(p.stdout);(root/"translation.status").write_text(str(p.returncode)+"\n")
+          assert p.returncode==0 and dest.is_dir()
+          mapping=json.loads((dest/"go2rust-manifest.json").read_bytes());ir=json.loads((dest/"go2rust-typed-ir.json").read_bytes());mapped,=mapping["files"]
+          assert mapping["backend"]==ir["backend"]=="typed-ir" and ir["legacy_fallback"] is False
+          assert mapped["go"]=="main.go" and mapped["sha256"]==hashlib.sha256(original).hexdigest() and mapped["role"]=="production" and mapped["rust"]=="src/go/main.rs"
+          rs=(dest/mapped["rust"]).read_bytes()
+          assert b"crate::go_shared_empty_interface::SharedInterface::boxed" in rs and b"crate::go_interface::BoxBuilder::<" not in rs
+          toml=tomllib.loads((dest/"Cargo.toml").read_text())
+          assert not any(toml.get(k) for k in ("dependencies","build-dependencies","dev-dependencies","target","workspace")) and not (dest/"build.rs").exists() and not (dest/".cargo").exists()
+          tools=root/"link-tools";home=root/"blank";chome=root/"cargo-home"
+          for q in (tools,home,chome):q.mkdir()
+          for name in ("cc","gcc","ld","as","ar","strip","ranlib","nm","objcopy","sh"):
+              lib=shutil.which(name,path="/usr/bin:/bin")
+              if lib:(tools/name).symlink_to(Path(lib).resolve())
+          assert (tools/"cc").exists() and (tools/"ld").exists() and shutil.which("go",path=str(tools)) is None
+          env={"HOME":str(home),"PATH":str(tools),"CARGO_HOME":str(chome),"RUSTC":str(rustc),"CARGO_NET_OFFLINE":"true","CARGO_INCREMENTAL":"0","LC_ALL":"C"}
+          runtime={"PATH":"","HOME":str(home),"LC_ALL":"C","TZ":"UTC"}
+          for mode in ("debug","release"):
+              a=subprocess.run([cargo,"build","--locked","--offline","--jobs","1","--message-format=json-render-diagnostics"]+(["--release"] if mode=="release" else []),cwd=dest,env=env,capture_output=True,timeout=150)
+              (root/(mode+"-build.stderr")).write_bytes(a.stderr)
+              assert a.returncode==0,a.stderr.decode(errors="replace")
+              rows=(json.loads(line) for line in a.stdout.splitlines() if line);a,=[x for x in rows if x.get("reason")=="compiler-artifact" and x.get("executable") and x.get("target",{}).get("kind")==["bin"]]
+              exe=Path(a["executable"]);assert not a["fresh"] and exe.parent==dest/"target"/mode and a["manifest_path"]==str(dest/"Cargo.toml")
+              ran=subprocess.run([exe],cwd=home,env=runtime,capture_output=True,timeout=12)
+              for ext,data in (("stdout",ran.stdout),("stderr",ran.stderr),("status",f"{ran.returncode}\n".encode())):(root/(mode+"."+ext)).write_bytes(data)
+              assert ran.returncode==0 and not ran.stdout and not ran.stderr
+          (basedir/"shared-pointer-control.json").write_text(json.dumps({"id":key,"source_sha256":hashlib.sha256(original).hexdigest(),"mapped_sha256":hashlib.sha256(rs).hexdigest(),"compiler_sha256":hashlib.sha256(old.read_bytes()).hexdigest(),"old_rust_debug_release":True,"old_native_execution":False},indent=2)+"\n")
+          PY
+          go test -count=1 -run '^TestTypedIRMapIndependentParentHeader$' ./internal/compiler
+          go build -p=2 -mod=readonly -trimpath -buildvcs=false -o "$tmp/header-copy-cut-compiler" .
+          printf 'run=%s\nattempt=%s\ncheckout=%s\ntree=%s\nactual_base=%s\nhead=%s\n' "$GITHUB_RUN_ID" "$GITHUB_RUN_ATTEMPT" "$GITHUB_SHA" "$(git rev-parse HEAD^{tree})" "$EXPECTED_BASE" "$EVENT_HEAD" > "$tmp/header-copy-cut-provenance.txt"
+          python3 -IB scripts/verify/replay-measured-ordinary.py --compiler "$tmp/header-copy-cut-compiler" --manifest 'testdata/typed_ir/header-copy-cut/manifest.json' --go "$(command -v go)" --cargo "$(rustup which cargo)" --rustc "$(rustup which rustc)" --out "$tmp/header-copy-cut-proof"
+          python3 -IB - "$tmp/header-copy-cut-proof" <<'PY'
+          import hashlib,json,sys
+          from pathlib import Path
+          out=Path(sys.argv[1])
+          r=json.loads((out/"receipt.json").read_bytes())
+          prior=(out/"retained-native.json").read_bytes()
+          assert hashlib.sha256(prior).hexdigest()=="08b7cf5abe2cbe1f4cfc01e8574519e99ab40600183140316c7584ccd98916c4"
+          assert (out/"retained-candidate.json").read_bytes()==prior
+          old,=[x for x in json.loads(prior)["cases"] if x["id"]=="convt2x"]
+          assert old["source_sha256"]=="4ce77c3ce7ab554a7ef92c7eb4f8452558f2fa11749335bbcaaf64b8ce3078d2"
+          assert old["native"]["exit"]==0 and old["translation"]["exit"]==2 and not old["profiles"]
+          assert old["diagnostics"][0]["detail"]=="invalid typed IR: concurrent select requires Send-compatible checked channel elements"
+          cases={x["id"]:x for x in r["cases"]}
+          positive={"escapes-named-box-in-send":"","mapless-array-dynamic-copy":"true true -3 4 9\n","mapless-named-pointer-identity":"true true 11 15\n","named-local-map-rebox":"true 17 7\n"}
+          negative={"map-equality-through-named-copy":"shared pointer worker requires closed ordinary generated storage","capture-reboxed-map":"go closure capture is not a checked immutable Send value","named-local-map-enters-channel":"shared pointer worker requires closed ordinary generated storage"}
+          assert not r["native_reexecution"] and len(r["cases"])==7 and set(cases)==set(positive)|set(negative)
+          assert all(x["neutral"] and x["neutral_native_executed"] and x["native"]["exit"]==0 for x in cases.values())
+          for key,detail in negative.items():
+              x=cases[key]
+              assert x["status"]=="structured-refusal" and x["translation"]["exit"]==2 and detail in x["diagnostic"]["detail"]
+              assert not x.get("profiles") and not (out/key/"generated").exists()
+          runtime={"go_interface.rs":"go_interface.rs","go_map.rs":"go_map.rs","go_memory.rs":"go_memory.rs","go_channel.rs":"go_channel_generic.rs","go_shared_memory.rs":"go_shared_memory.rs","go_shared_memory_compat.rs":"go_shared_memory_compat.rs","go_shared_memory_channel_compat.rs":"go_shared_memory_channel_compat.rs","go_shared_empty_interface.rs":"go_shared_empty_interface.rs"}
+          for key,want in positive.items():
+              x=cases[key];root=out/key;crate=root/"generated"
+              assert x["status"]=="pass" and x["translation"]["exit"]==0 and set(x["profiles"])=={"debug","release"}
+              assert all(y["status"]=="pass" and y["build"]["exit"]==0 and y["run"]==x["native"] for y in x["profiles"].values())
+              active_runtime=runtime if key!="escapes-named-box-in-send" else {k:runtime[k] for k in ("go_channel.rs","go_shared_memory.rs","go_shared_empty_interface.rs")}
+              for emitted,original in active_runtime.items():
+                  assert (crate/"src"/emitted).read_bytes()==(Path("internal/compiler/runtime")/original).read_bytes()
+              mapped=(crate/x["mapped"]["path"]).read_bytes()
+              assert b"crate::go_shared_empty_interface::SharedInterface" in mapped and b"std::thread::spawn(move ||" in mapped
+              if key!="escapes-named-box-in-send":assert b"crate::go_memory::Place" in mapped
+              if key=="escapes-named-box-in-send":
+                  old=json.loads((out.parent/"header-baseline/shared-pointer-control.json").read_bytes())
+                  assert old["id"]==key and old["old_rust_debug_release"] and not old["old_native_execution"] and old["source_sha256"]==x["source_sha256"]
+                  assert b"crate::go_interface::BoxBuilder::<" not in mapped
+                  for mode in ("debug","release"):
+                      for ext in ("stdout","stderr","status"):assert (out.parent/"header-baseline"/key/(mode+"."+ext)).read_bytes()==(root/(mode+"."+ext)).read_bytes()
+              else:
+                  assert b"crate::go_interface::BoxBuilder::<" in mapped
+                  if key!="mapless-array-dynamic-copy":assert b".rebox_interface()" in mapped
+              for mode in ("debug","release"):
+                  dep=(root/(mode+"-actual-rustc.d")).read_bytes()
+                  assert all(emitted.encode() in dep for emitted in active_runtime)
+              for name in ("native","debug","release"):
+                  assert (root/(name+".stdout")).read_bytes()==b""
+                  assert (root/(name+".stderr")).read_bytes()==want.encode()
+          PY
+      - name: Retain Go / Rust comparisons and adjacent ownership refusals
+        if: always()
+        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f
+        with:
+          name: typed-ir-header-copy-cut-${{ github.run_id }}-${{ github.run_attempt }}-${{ github.sha }}
+          retention-days: 14
+          if-no-files-found: warn
+          path: |
+            ${{ runner.temp }}/header-baseline/*.json
+            ${{ runner.temp }}/header-baseline/*/*.stdout
+            ${{ runner.temp }}/header-baseline/*/*.json
+            ${{ runner.temp }}/header-baseline/*/*.stderr
+            ${{ runner.temp }}/header-baseline/*/*.status
+            ${{ runner.temp }}/header-copy-cut-provenance.txt
+            ${{ runner.temp }}/header-copy-cut-proof/*.json
+            ${{ runner.temp }}/header-copy-cut-proof/*/*.json
+            ${{ runner.temp }}/header-copy-cut-proof/*/*.stdout
+            ${{ runner.temp }}/header-copy-cut-proof/*/*.stderr
+            ${{ runner.temp }}/header-copy-cut-proof/*/*.status
+            ${{ runner.temp }}/header-copy-cut-proof/*/*.d
+            ${{ runner.temp }}/header-copy-cut-proof/*/source/*
+            ${{ runner.temp }}/header-copy-cut-proof/*/generated/src/**/*.rs
+            ${{ runner.temp }}/header-copy-cut-proof/*/generated/go2rust-*.json
+            ${{ runner.temp }}/header-copy-cut-proof/*/generated/Cargo.*
+            ${{ runner.temp }}/header-copy-cut-proof/*/generated/LICENSE*
+            ${{ runner.temp }}/header-copy-cut-proof/*/generated/PATENTS-Go
+            ${{ runner.temp }}/header-copy-cut-proof/*/generated/rustfmt.toml

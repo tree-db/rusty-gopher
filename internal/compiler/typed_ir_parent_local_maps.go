@@ -41,12 +41,15 @@ func prepareTypedIRParentMaps(p *IRProgram,q *typedIRInterfacePlanner)*typedIRPa
     if p==nil||q==nil||q.program!=p||q.stock==nil||!q.stock.matches(p,q)||q.inventoryPending||q.familyBindings==nil||q.familyBindings.Program!=p||q.familyBindings.Graph==nil||len(p.Packages)!=2||p.Entry==0{return nil}
     has:=false
     for _,s:=range p.Symbols[1:]{if s.Kind==IRSymbolVar&&typedIRLocalNumericMap(p,s.Type){has=true;break}}
-    if !has||p.checkSourceSnapshot()!=nil||!typedIRSharedChannelStartupNoWorkers(p){return nil}
+    if p.checkSourceSnapshot()!=nil||!typedIRSharedChannelStartupNoWorkers(p){return nil}
     entry:=p.Function(p.Entry);if entry==nil||entry.Body==nil||entry.Decl==nil{return nil}
     pkg:=p.SourcePackage(1);if pkg==nil||pkg.Info==nil||pkg.Type==nil||!pkg.Type.Complete()||len(pkg.Type.Imports())!=0{return nil}
     parents,ok:=typedIRFrozenArraySourceParents(p,1,nil);if !ok{return nil}
     plan:=&typedIRParentMaps{program:p,slots:map[IRSymbolID]bool{},values:map[*IRFunction]map[IRValueID]bool{},places:map[*IRFunction]map[IRPlaceID]bool{},lookups:map[*IRFunction]map[IRPlaceID]bool{},cases:map[IRTypeID]bool{}}
     plan.headers=prepareTypedIRParentHeaders(p,q,entry)
+    // A pointer/array header does not require an otherwise unrelated map.
+    // The same complete confinement and finite send checks still run below.
+    if !has&&(plan.headers==nil||len(plan.headers.values)==0){return nil}
     byBody:=map[*ast.BlockStmt]*IRFunction{}
     workers:=map[*IRFunction]bool{}
     nils:=typedIRParentDirectNilHeaders(p,pkg)

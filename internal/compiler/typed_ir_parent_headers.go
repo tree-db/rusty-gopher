@@ -108,9 +108,20 @@ func prepareTypedIRParentHeaders(p *IRProgram,q *typedIRInterfacePlanner,entry *
             bysite[loc]=nodes
             switch i.Op{
             case IRBox:
-                if len(i.Inputs)!=1||len(i.Results)!=1||len(i.Places)!=0||vn(i.Results[0])==0||vn(i.Inputs[0])!=0{mark(nodes);continue}
+                if len(i.Inputs)!=1||len(i.Results)!=1||len(i.Places)!=0||vn(i.Results[0])==0{mark(nodes);continue}
                 src,err:=irInterfaceValueType(p,entry,i.Inputs[0]);dst,err2:=irInterfaceValueType(p,entry,i.Results[0])
                 if err!=nil||err2!=nil||!typedIRSharedEmptyInterface(dst){mark(nodes);continue}
+                // A conversion/assignment between actual empty interfaces must
+                // preserve (dynamic type, payload), including typed nil. Join
+                // real value nodes only; an undetermined or escaping consumer
+                // invalidates their connected component below. No descriptor is
+                // created on the planner's ReuseDynamic path.
+                if u:=vn(i.Inputs[0]);u!=0{
+                    if i.Symbol!=0||i.Callee!=0||i.Type!=entry.Values[i.Results[0]].Type||!typedIRSharedEmptyInterface(src)||!types.AssignableTo(src,dst){mark(nodes);continue}
+                    box,e:=q.Box(src,dst)
+                    if e!=nil||box==nil||!box.ReuseDynamic||box.Nil||box.Dynamic!=nil||len(box.Required)!=0||!types.Identical(box.Source,src)||!types.Identical(box.Target,dst){mark(nodes);continue}
+                    join(u,vn(i.Results[0]));continue
+                }
                 k:=typedIRParentBoxKind(p,q,src);if k==0{mark(nodes);continue}
                 nilBox:=types.Identical(src,types.Typ[types.UntypedNil]);var d *typedIRDynamicType
                 if !nilBox{d=known(types.Default(src),true);if d==nil||len(d.Methods)!=0{mark(nodes);continue}}
