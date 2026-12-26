@@ -2,6 +2,7 @@ package compiler
 
 import (
     "fmt"
+    "go/ast"
     "go/token"
     "go/types"
 )
@@ -188,9 +189,10 @@ func(s *preparedTypedIRStock) errorWrappingSite(f *IRFunction,block IRBlockID,in
         block==0||int(block)>=len(f.Blocks)||f.Blocks[block].ID!=block||index<0||index>=len(f.Blocks[block].Instrs)||
         !typedIRSamePushCall(f.Blocks[block].Instrs[index],i)||i.Op!=IRCall||i.Callee!=0||i.Closure!=0||
         i.Instance==0||i.Receiver!=IRReceiverNone||i.DeclaringReceiver!=0||len(i.FieldPath)!=0||
-        len(i.Places)!=0||i.Ellipsis||i.Spread||i.Type==0||int(i.Type)>=len(p.Types)||len(i.Results)>1{return fail()}
+        len(i.Places)!=0||i.Spread||i.Type==0||int(i.Type)>=len(p.Types)||len(i.Results)>1{return fail()}
     fn,_:=p.Symbols[i.Symbol].Object.(*types.Func)
     if fn==nil||fn.Origin()!=fn||fn.Pkg().Scope().Lookup(fn.Name())!=fn{return fail()}
+    if i.Ellipsis&&(fn.Pkg().Path()!="errors"||fn.Name()!="Join"){return fail()}
     actual,err:=q.actualStockPackage(fn.Pkg().Path());if err!=nil{return out,err}
     if actual!=fn.Pkg(){return fail()}
     source:=p.SourcePackage(f.Package)
@@ -207,6 +209,30 @@ func(s *preparedTypedIRStock) errorWrappingSite(f *IRFunction,block IRBlockID,in
     if len(i.Results)==1{
         t,err:=irInterfaceValueType(p,f,i.Results[0]);if err!=nil{return out,err}
         if !types.Identical(t,sig.Results().At(0).Type()){return fail()}
+    }
+    // Common instance lowering preserves the checked source Ellipsis
+    // bit even after reducing the evaluated operands to the final slice
+    // formal. Admit that bit only for canonical Join's single []error
+    // argument and an actual ordinary source spread at this exact site.
+    if i.Ellipsis{
+        if f.Body==nil||source.Info==nil||!sig.Variadic()||len(i.Inputs)!=1{return fail()}
+        var call *ast.CallExpr
+        count:=0
+        ast.Inspect(f.Body,func(n ast.Node)bool{
+            candidate,ok:=n.(*ast.CallExpr)
+            if ok&&p.SpanNode(candidate)==i.Span{call=candidate;count++}
+            return true
+        })
+        if count!=1||call==nil||!call.Ellipsis.IsValid()||len(call.Args)!=1{return fail()}
+        checked,parent:=typedIRMethodSiteSourceOwner(s.bindings,f,call)
+        if checked!=source||parent==nil||parent!=s.bindings.Graph.Instance(f.Instance){return fail()}
+        ref,ok:=s.bindings.Graph.Resolve(f.Instance,call.Fun)
+        if !ok||ref.Kind!=typedIRDirectFunction||ref.Origin!=fn||ref.Instance!=i.Instance||
+            ref.ReceiverMode!=typedIRNoReceiver||ref.Indirect||ref.DynamicInterface||ref.Signature==nil||
+            !typedIRStockBoundSignatureMatches(ref.Signature,sig)||
+            !types.Identical(source.Info.TypeOf(call.Args[0]),types.NewSlice(types.Universe.Lookup("error").Type())){
+            return fail()
+        }
     }
     plan,err:=q.standardInterfaceCall(i.Symbol);if err!=nil{return out,err}
     if plan==nil||plan.kind!=typedIRStdErrorJoin&&plan.unwrapMethod==0{return fail()}

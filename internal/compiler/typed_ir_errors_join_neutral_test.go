@@ -23,6 +23,7 @@ type typedIRErrorsJoinSite struct {
     Arguments []IRValueID
     Results []IRValueID
     Kind string
+    ExplicitSpread bool
     ErrorMethod,UnwrapManyMethod typedIRMethodID
 }
 
@@ -71,6 +72,7 @@ func TestTypedIRErrorsJoinOrdinaryActualSource(t *testing.T){
     planner,stock,e:=typedIRErrorsJoinPrepareOrdinary(p);if e!=nil||planner==nil||stock==nil||stock.errorWrapping==nil{t.Fatal("actual common ordinary error graph/stock transaction",e)}
     sites:=[]typedIRErrorsJoinSite{}
     counts:=map[string]int{}
+    spreadCount:=0
     for _,site:=range stock.errorWrapping.sites{
         name:=""
         switch site.kind{
@@ -83,11 +85,12 @@ func TestTypedIRErrorsJoinOrdinaryActualSource(t *testing.T){
             !stock.errorWrapping.owns(stock,site.function,site.original){t.Fatal("actual canonical stock operation identity",name)}
         if name=="Join"&&(len(site.original.Inputs)!=1||site.unwrapManyMethod==0||site.original.Callee!=0||
             len(site.original.Results)!=1){t.Fatal("actual packed Join ABI and result",site.original)}
+        if site.original.Ellipsis{if name!="Join"{t.Fatal("unexpected actual non-Join spread")};spreadCount++}
         sites=append(sites,typedIRErrorsJoinSite{site.function.Instance,site.block,site.index,site.original.Span,site.original.Symbol,
-            site.original.Inputs,site.original.Results,name,site.errorMethod,site.unwrapManyMethod})
+            site.original.Inputs,site.original.Results,name,site.original.Ellipsis,site.errorMethod,site.unwrapManyMethod})
         counts[name]++
     }
-    if counts["Join"]!=6||counts["Is"]!=21||counts["Unwrap"]!=2||
+    if counts["Join"]!=6||counts["Is"]!=21||counts["Unwrap"]!=2||spreadCount!=1||
         stock.errorWrapping.inventory["errors"]==nil||stock.errorWrapping.comparableSource==nil{t.Fatal("different exact selected canonical error operation census",counts)}
     // Adjacent actual checked ordinary custom multi-unwrapper source
     // stays outside the canonical native Join provider's Is domain.
