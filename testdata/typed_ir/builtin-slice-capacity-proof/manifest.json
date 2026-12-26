@@ -1,0 +1,66 @@
+{
+  "schema": "rusty-gopher-ordinary-slice-capacity-provenance/v1",
+  "go": "go1.26.3",
+  "rust": "1.93.1",
+  "target": "linux/amd64",
+  "license_sha256": "911f8f5782931320f5b8d1160a76365b83aea6447ee6c04fa6d5591467db9dad",
+  "scope": "Fresh distinct actual local proven make/view printing alongside an unrelated unproved conversion, and two native-valid runtime string33 capacity observations with alias/call whose actual cap48 descriptor remains structured refused. No historical workload or numeric cross-process pointer parity.",
+  "cases": [
+    {
+      "id": "independent-literal-capacity",
+      "source": "package main\nfunc text(n int)string{s:=\"\";for i:=0;i<n;i++{s+=\"x\"};return s}\nfunc main(){\n    unproved:=[]byte(text(33))\n    if len(unproved)!=33{return}\n    safe:=make([]byte,2,5)\n    view:=safe[1:]\n    println(\"safe\",safe)\n    println(\"view\",view)\n}\n",
+      "headers": [
+        [
+          "safe ",
+          2,
+          5,
+          true
+        ],
+        [
+          "view ",
+          1,
+          4,
+          true
+        ]
+      ],
+      "relations": [
+        [
+          "safe ",
+          "view ",
+          1
+        ]
+      ],
+      "distinct": []
+    },
+    {
+      "id": "string-converted-alias-capacity",
+      "source": "package main\nfunc text(n int)string{s:=\"\";for i:=0;i<n;i++{s+=\"x\"};return s}\nfunc main(){b:=[]byte(text(33));a:=b;println(\"alias\",a)}\n",
+      "headers": [
+        [
+          "alias ",
+          33,
+          48,
+          true
+        ]
+      ],
+      "relations": [],
+      "distinct": [],
+      "refusal": "builtin slice print requires proved equivalent descriptor capacity"
+    },
+    {
+      "id": "string-converted-call-view-capacity",
+      "source": "package main\nfunc text(n int)string{s:=\"\";for i:=0;i<n;i++{s+=\"x\"};return s}\nfunc bytes(s string)[]byte{return []byte(s)}\nfunc main(){a:=bytes(text(33));v:=a[:];println(\"returned\",v)}\n",
+      "headers": [
+        [
+          "returned ",
+          33,
+          48,
+          true
+        ]
+      ],
+      "relations": [],
+      "distinct": [],
+      "refusal": "builtin slice print requires proved equivalent descriptor capacity"
+    }
+  ]
+}

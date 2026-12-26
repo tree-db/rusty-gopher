@@ -1,0 +1,305 @@
+{
+  "schema": "rusty-gopher-ordinary-slice-print-relations/v1",
+  "go": "go1.26.3",
+  "rust": "1.93.1",
+  "target": "linux/amd64",
+  "address_scope": "Exact header shape and intra-execution real physical address relations for nonzero-width primitive local slices; never cross-process numeric equality or zero-cap pointer identity parity.",
+  "cases": [
+    {
+      "id": "slice-header-int-alias-window",
+      "source": "package main\nfunc main(){\n var nils []int\n empty:=make([]int,0)\n hidden:=make([]int,0,4)\n base:=[]int{10,20,30,40};alias:=base;view:=base[1:3];zero:=base[2:2]\n tight:=base[4:4:4];other:=[]int{90,91}\n arr:=[4]int{1,2,3,4};av:=arr[:];aw:=arr[1:3]\n pzero:=(*[0]int)(base);zview:=pzero[:]\n println(\"nil\",nils)\n println(\"empty\",empty)\n println(\"hidden\",hidden)\n println(\"base\",base)\n println(\"alias\",alias)\n println(\"view\",view)\n println(\"zero\",zero)\n println(\"tight\",tight)\n println(\"other\",other)\n println(\"array\",av)\n println(\"arrwindow\",aw)\n println(\"zeroarray\",zview)\n println(\"p0\",&base[0])\n println(\"p1\",&base[1])\n println(\"arrayptr\",&arr[0])\n print(\"joined=\",base,\"\\n\")\n}\n",
+      "headers": [
+        [
+          "nil ",
+          0,
+          0,
+          false
+        ],
+        [
+          "empty ",
+          0,
+          0,
+          true
+        ],
+        [
+          "hidden ",
+          0,
+          4,
+          true
+        ],
+        [
+          "base ",
+          4,
+          4,
+          true
+        ],
+        [
+          "alias ",
+          4,
+          4,
+          true
+        ],
+        [
+          "view ",
+          2,
+          3,
+          true
+        ],
+        [
+          "zero ",
+          0,
+          2,
+          true
+        ],
+        [
+          "tight ",
+          0,
+          0,
+          true
+        ],
+        [
+          "other ",
+          2,
+          2,
+          true
+        ],
+        [
+          "array ",
+          4,
+          4,
+          true
+        ],
+        [
+          "arrwindow ",
+          2,
+          3,
+          true
+        ],
+        [
+          "zeroarray ",
+          0,
+          0,
+          true
+        ],
+        [
+          "p0 ",
+          null,
+          null,
+          true
+        ],
+        [
+          "p1 ",
+          null,
+          null,
+          true
+        ],
+        [
+          "arrayptr ",
+          null,
+          null,
+          true
+        ],
+        [
+          "joined=",
+          4,
+          4,
+          true
+        ]
+      ],
+      "relations": [
+        [
+          "base ",
+          "alias ",
+          0
+        ],
+        [
+          "base ",
+          "view ",
+          8
+        ],
+        [
+          "base ",
+          "zero ",
+          16
+        ],
+        [
+          "base ",
+          "p0 ",
+          0
+        ],
+        [
+          "view ",
+          "p1 ",
+          0
+        ],
+        [
+          "array ",
+          "arrwindow ",
+          8
+        ],
+        [
+          "array ",
+          "arrayptr ",
+          0
+        ],
+        [
+          "base ",
+          "joined=",
+          0
+        ]
+      ],
+      "distinct": [
+        [
+          "base ",
+          "other "
+        ],
+        [
+          "base ",
+          "array "
+        ],
+        [
+          "base ",
+          "hidden "
+        ]
+      ]
+    },
+    {
+      "id": "slice-header-primitive-widths",
+      "source": "package main\ntype Small int16\ntype Named []Small\nfunc main(){\n a:=Named{2,4,6};b:=a[1:];bytes:=[]byte{7,8,9};bv:=bytes[2:];f:=[]float32{1,2,3,4};fv:=f[1:3]\n println(\"named\",a)\n println(\"namedview\",b)\n println(\"namedptr\",&a[1])\n println(\"bytes\",bytes)\n println(\"byteview\",bv)\n println(\"byteptr\",&bytes[2])\n println(\"float\",f)\n println(\"floatview\",fv)\n println(\"floatptr\",&f[1])\n}\n",
+      "headers": [
+        [
+          "named ",
+          3,
+          3,
+          true
+        ],
+        [
+          "namedview ",
+          2,
+          2,
+          true
+        ],
+        [
+          "namedptr ",
+          null,
+          null,
+          true
+        ],
+        [
+          "bytes ",
+          3,
+          3,
+          true
+        ],
+        [
+          "byteview ",
+          1,
+          1,
+          true
+        ],
+        [
+          "byteptr ",
+          null,
+          null,
+          true
+        ],
+        [
+          "float ",
+          4,
+          4,
+          true
+        ],
+        [
+          "floatview ",
+          2,
+          3,
+          true
+        ],
+        [
+          "floatptr ",
+          null,
+          null,
+          true
+        ]
+      ],
+      "relations": [
+        [
+          "named ",
+          "namedview ",
+          2
+        ],
+        [
+          "namedview ",
+          "namedptr ",
+          0
+        ],
+        [
+          "bytes ",
+          "byteview ",
+          2
+        ],
+        [
+          "byteview ",
+          "byteptr ",
+          0
+        ],
+        [
+          "float ",
+          "floatview ",
+          4
+        ],
+        [
+          "floatview ",
+          "floatptr ",
+          0
+        ]
+      ],
+      "distinct": []
+    },
+    {
+      "id": "slice-print-nonprimitive-string",
+      "source": "package main\nfunc main(){a:=[]string{\"a\",\"b\"};println(\"string\",a)}\n",
+      "headers": [
+        [
+          "string ",
+          2,
+          2,
+          true
+        ]
+      ],
+      "relations": [],
+      "distinct": [],
+      "refusal": "scalar print formatting not yet lowered for []string"
+    },
+    {
+      "id": "slice-print-zero-size-element",
+      "source": "package main\nfunc main(){a:=make([]struct{},2);println(\"zero\",a)}\n",
+      "headers": [
+        [
+          "zero ",
+          2,
+          2,
+          true
+        ]
+      ],
+      "relations": [],
+      "distinct": [],
+      "refusal": "scalar print formatting not yet lowered for []struct{}"
+    },
+    {
+      "id": "slice-print-pointer-bearing-element",
+      "source": "package main\nfunc main(){x:=8;a:=[]*int{&x};println(\"ptrs\",a)}\n",
+      "headers": [
+        [
+          "ptrs ",
+          1,
+          1,
+          true
+        ]
+      ],
+      "relations": [],
+      "distinct": [],
+      "refusal": "scalar print formatting not yet lowered for []*int"
+    }
+  ]
+}
