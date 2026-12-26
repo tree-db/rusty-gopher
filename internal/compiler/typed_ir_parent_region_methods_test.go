@@ -37,12 +37,12 @@ func(u Unit) Score(k int)int{return seed+u.Base+k}
 func worker(out chan any){out<-uint16(seed)}
 func main(){u:=Unit{Base:8};local:=map[int]int{3:5};out:=make(chan any,1);go worker(out);println(u.Score(local[3]),(<-out).(uint16))}
 `,true,false,true,1},
-  {"retained-method-value-not-immediate",`package main
+  {"retained-method-value-private-immutable-local",`package main
 type Receipt struct{ Price map[int]int }
 func(r Receipt) Cost(k int)int{return r.Price[k]}
 func worker(out chan any){out<-uint16(9)}
 func main(){r:=Receipt{Price:map[int]int{2:13}};f:=r.Cost;out:=make(chan any,1);go worker(out);println(f(2),(<-out).(uint16))}
-`,true,false,false,0},
+`,true,true,true,1},
   {"implicit-address-receiver-adapter-not-admitted",`package main
 type Bucket struct{ Count int }
 func(p *Bucket) Add(n int)int{p.Count+=n;return p.Count}

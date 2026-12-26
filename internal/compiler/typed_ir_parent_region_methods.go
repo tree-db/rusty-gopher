@@ -27,26 +27,45 @@ func typedIRRegionImmediateMethodData(t types.Type)bool{
  return true
 }
 
-// Rejoin a physically same-block method formation and its sole actual
-// invocation. The shared region does not learn a callable signature
-// from another method body, a retained function header or a matching
-// type: the existing checked static edge and frozen lowering receipt
-// independently establish this exact source receiver, formation, target
-// and call. The ownership solver then treats both sites as call/effect
-// edges. It grants neither site if the receiver, argument/result data or
-// actual target is shared.
+// Rejoin actual checked method formations and their invocations. The
+// existing immediate static edge remains unchanged; a separately
+// proved private immutable local callable may retain that same sampled
+// receiver. Both paths must independently establish every actual target
+// and call. The ownership solver treats all certified sites as effect
+// edges, granting neither if the receiver, data or target is shared.
 func typedIRRegionImmediateMethods(b *typedIRInstanceBindings)(map[typedIRParentRegionSite]*IRFunction,map[*IRFunction]bool,bool){
  fail:=func()(map[typedIRParentRegionSite]*IRFunction,map[*IRFunction]bool,bool){return nil,nil,false}
  if b==nil||b.Program==nil||b.Graph==nil{return fail()}
  p:=b.Program;edges:=map[typedIRParentRegionSite]*IRFunction{};targets:=map[*IRFunction]bool{}
  files:=newTypedIRRecursiveMethodFileIndex(p)
+ var retainedCensus *typedIRRetainedMethodCensus
  for _,f:=range p.Functions{
   if f==nil||p.Function(f.Symbol)!=f||len(f.Blocks)<2||f.Entry==0||int(f.Entry)>=len(f.Blocks){return fail()}
   var index *typedIRStaticCallableIndex
   attemptedIndex:=false
+  getIndex:=func()*typedIRStaticCallableIndex{
+   if !attemptedIndex{index=newTypedIRStaticCallableIndex(b,f,files);attemptedIndex=true}
+   return index
+  }
+  var retained *typedIRRetainedMethodFrame
+  // Only a real stored constructor can enter the new local-slot path.
+  // Immediate constructor/call pairs continue through the old receipt.
+  for _,block:=range f.Blocks[1:]{for j,i:=range block.Instrs{
+   if i.Op!=IRMethodRef||len(i.Results)!=1||getIndex()==nil||!index.base.uses[i.Results[0]].forbidden{continue}
+   if retained==nil{
+    if retainedCensus==nil{retainedCensus=newTypedIRRetainedMethodCensus(p)}
+    retained=newTypedIRRetainedMethodFrame(index,retainedCensus)
+    if retained==nil{return fail()}
+   }
+   target,sites,ok:=retained.prove(i,typedIRStaticCallablePosition{block.ID,j})
+   if !ok||target==nil||len(sites)<2{return fail()}
+   for _,site:=range sites{if edges[site]!=nil{return fail()};edges[site]=target}
+   targets[target]=true
+  }}
   for _,block:=range f.Blocks[1:]{for j,i:=range block.Instrs{
    if i.Op!=IRCall||i.Callee==0{continue}
-   if !attemptedIndex{index=newTypedIRStaticCallableIndex(b,f,files);attemptedIndex=true}
+   if edges[typedIRParentRegionSite{f,block.ID,j}]!=nil{continue} // complete retained-call receipt above
+   index=getIndex()
    edge,err:=typedIRCheckedStaticCallableEdgeWithIndex(b,f,i,index)
    if err!=nil||edge==nil||edge.bindings!=b||edge.caller!=f||edge.target==nil||
       edge.constructorBlock!=block.ID||edge.callBlock!=block.ID||edge.callIndex!=j||
@@ -80,9 +99,9 @@ func typedIRRegionImmediateMethods(b *typedIRInstanceBindings)(map[typedIRParent
    edges[formation]=target;edges[invocation]=target;targets[target]=true
   }}
  }
- // Every physical method-value formation must be one of the exact
- // immediate pairs above. A dead or retained method value is not a
- // closed effect summary, even if the matching signature is present.
+ // Every physical method-value formation must have one complete
+ // independently checked immediate or immutable-local receipt above.
+ // An arbitrary/dead/escaped callable still has no effect summary.
  for _,f:=range p.Functions{for _,block:=range f.Blocks[1:]{for j,i:=range block.Instrs{
   if i.Op==IRMethodRef&&edges[typedIRParentRegionSite{f,block.ID,j}]==nil{return fail()}
  }}}
