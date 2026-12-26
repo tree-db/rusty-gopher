@@ -754,6 +754,20 @@ func (c *Compiler) collectGenericCalls() {
 							direct[id] = true
 							return true
 						}
+						if q := c.exampleSortedMapSequences[call]; q != nil {
+							fn, _ := d.(*ast.FuncDecl)
+							if !testFile || !c.stdoutExampleSelection || q.p != p || q.fn != fn || fn == nil {
+								c.bad(call.Pos(), "unsupported", "sorted map sequence escaped its selected Example")
+								return true
+							}
+							root, _ := p.Info.Defs[fn.Name].(*types.Func)
+							if _, selected := c.testExamples[root]; !selected {
+								c.bad(call.Pos(), "unsupported", "sorted map sequence escaped its selected Example")
+								return true
+							}
+							direct[q.sortedID], direct[q.seqID] = true, true
+							return true
+						}
 						if scope := c.exampleMapsEqualCalls[call]; scope != nil {
 							// The Example planner admits this call, not all uses of
 							// maps.Equal. The call visit precedes the callee identifier;

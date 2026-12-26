@@ -1,0 +1,167 @@
+name: Original stock maps sorted sequences
+on:
+  pull_request:
+    paths:
+      - '.github/workflows/stock-maps-sorted-sequences.yml'
+      - '.github/actions/toolchain/**'
+      - 'internal/compiler/**'
+      - 'cli.go'
+      - 'go.mod'
+      - 'go.sum'
+      - 'scripts/verify/verify-gbe-original-builtins.py'
+      - 'scripts/verify/verify-stock-maps-sorted-sequences.py'
+      - 'scripts/verify/private-replay-sessions.py'
+      - 'licenses/**'
+  workflow_dispatch:
+    inputs:
+      original_stock_maps_sorted_sequences:
+        description: Replay unchanged stock maps.ExampleKeys and ExampleValues plus separately authored controls
+        default: false
+        type: boolean
+
+permissions:
+  contents: read
+concurrency:
+  group: original-stock-maps-sorted-sequences-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  original-stock-maps-sorted-sequences:
+    name: Optional / original stock maps sorted sequences
+    if: ${{ (github.event_name == 'pull_request' && (github.head_ref == 'coverage/qualify-original-stock-maps-sorted-sequences') && github.event.pull_request.head.repo.full_name == github.repository) || (github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main' && inputs.original_stock_maps_sorted_sequences) }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 24
+    env:
+      GOTOOLCHAIN: local
+      GOWORK: 'off'
+      GOENV: 'off'
+      GOFLAGS: ''
+      GOEXPERIMENT: ''
+      GOOS: linux
+      GOARCH: amd64
+      GOAMD64: v1
+      CGO_ENABLED: '0'
+      GOMAXPROCS: '2'
+      GOTELEMETRY: 'off'
+      GOPROXY: 'off'
+      GOSUMDB: 'off'
+      RUSTUP_TOOLCHAIN: '1.93.1'
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/toolchain
+      - name: Build the selected checkout's translator once
+        id: compiler
+        timeout-minutes: 5
+        shell: bash
+        run: |
+          set -euo pipefail
+          output="$RUNNER_TEMP/original-stock-maps-sorted-sequences-compiler"
+          go build -p=2 -mod=readonly -trimpath -buildvcs=false -o "$output" .
+          printf 'sha256=%s\n' "$(sha256sum -- "$output" | cut -d ' ' -f 1)" >>"$GITHUB_OUTPUT"
+      - name: Replay the two genuine stock Examples and distinct controls
+        id: replay
+        timeout-minutes: 16
+        shell: bash
+        env:
+          COMPILER_SHA256: ${{ steps.compiler.outputs.sha256 }}
+          PR_BASE: ${{ github.event.pull_request.base.sha }}
+          PR_HEAD: ${{ github.event.pull_request.head.sha }}
+        run: |
+          set -euo pipefail
+          cd "$GITHUB_WORKSPACE"
+          umask 077
+          compiler="$RUNNER_TEMP/original-stock-maps-sorted-sequences-compiler"
+          capture="$RUNNER_TEMP/original-stock-maps-sorted-sequences-capture"
+          archive="$RUNNER_TEMP/original-stock-maps-sorted-sequences-artifact"
+          mkdir -- "$capture" "$archive"
+          revision="$(git --no-replace-objects rev-parse HEAD)"
+          tree="$(git --no-replace-objects rev-parse 'HEAD^{tree}')"
+          [[ "$revision" == "$GITHUB_SHA" && -x "$compiler" && -f "$compiler" && ! -L "$compiler" ]]
+          [[ "$COMPILER_SHA256" =~ ^[a-f0-9]{64}$ &&
+             "$(sha256sum -- "$compiler" | cut -d ' ' -f 1)" == "$COMPILER_SHA256" ]]
+          [[ -d scripts/verify && ! -L scripts && ! -L scripts/verify ]]
+          printf 'commit=%s\ntree=%s\ncompiler_sha256=%s\nrun=%s\nattempt=%s\n' \
+            "$revision" "$tree" "$COMPILER_SHA256" "$GITHUB_RUN_ID" "$GITHUB_RUN_ATTEMPT" >"$archive/PROVENANCE.txt"
+          parents="$(git --no-replace-objects cat-file commit "$revision" | awk 'NF == 0 { body=1 } !body && $1 == "parent" { print $2 }')"
+          if [[ "$GITHUB_EVENT_NAME" == pull_request ]]; then
+            [[ "$PR_BASE" =~ ^[a-f0-9]{40}$ && "$PR_HEAD" =~ ^[a-f0-9]{40}$ ]]
+            [[ "$parents" == "$(printf '%s\n%s' "$PR_BASE" "$PR_HEAD")" ]]
+          fi
+          printf '%s\n' "$parents" >"$archive/PARENTS.txt"
+          cat >"$archive/HELPERS.sha256" <<'PINS'
+          7c40e8407cf0afe5203394c20428272dd3949fa76225282a338dd55b70eba88c  scripts/verify/verify-gbe-original-builtins.py
+          f2ebc7d34694191f8f792f411d0e8f6b5130aacaae7f48da0185aae23c78d03c  scripts/verify/verify-stock-maps-sorted-sequences.py
+          90589a16701b003d5325701d1a5f8d5533c8ca418546964d96735fa36ef00aa6  scripts/verify/private-replay-sessions.py
+          PINS
+          while read -r hash path; do
+            [[ "$hash" =~ ^[a-f0-9]{64}$ && -f "$path" && ! -L "$path" && "$(stat -c '%h' -- "$path")" == 1 ]]
+            blob="$(git --no-replace-objects rev-parse --verify "$revision:$path")"
+            [[ "$(git hash-object --no-filters -- "$path")" == "$blob" ]]
+            printf 'script_blob=%s %s\n' "$blob" "$path" >>"$archive/PROVENANCE.txt"
+          done <"$archive/HELPERS.sha256"
+          sha256sum --strict --check "$archive/HELPERS.sha256"
+          status=0
+          timeout --signal=TERM --kill-after=5s 840s python3 -IB scripts/verify/verify-stock-maps-sorted-sequences.py \
+            --binary "$compiler" \
+            --evidence "$archive/proof" \
+            --cleanup-marker "$capture/CHILD_SESSIONS_REAPED" \
+            >"$capture/driver.stdout" 2>"$capture/driver.stderr" || status=$?
+          marker="$capture/CHILD_SESSIONS_REAPED"
+          if [[ "$status" != 0 && "$status" != 1 ]] ||
+             [[ ! -f "$marker" || -L "$marker" || "$(stat -c '%h' -- "$marker")" != 1 ]] ||
+             ! cmp -s -- "$marker" <(printf 'private-replay-child-sessions-reaped-v1\n'); then
+            printf 'Stock maps verifier child cleanup not confirmed (exit %s); no archive sealed.\n' "$status" >&2
+            if [[ "$status" == 0 ]]; then status=1; fi
+            exit "$status"
+          fi
+          [[ "$(sha256sum -- "$compiler" | cut -d ' ' -f 1)" == "$COMPILER_SHA256" ]]
+          printf '%s\n' "$status" >"$archive/driver.exit-status"
+          python3 -IB - "$capture" "$archive" <<'PY'
+          import os
+          from pathlib import Path
+          import stat
+          import sys
+
+          capture, archive = map(Path, sys.argv[1:])
+          for name in ("driver.stdout", "driver.stderr"):
+              with os.fdopen(os.open(capture / name, os.O_RDONLY | os.O_NOFOLLOW), "rb") as file:
+                  before = os.fstat(file.fileno())
+                  assert stat.S_ISREG(before.st_mode) and before.st_nlink == 1
+                  if not 0 <= before.st_size <= 128 * 1024:
+                      (archive / (name + ".omitted")).write_text("outer stream exceeds 128 KiB\n")
+                      continue
+                  raw = file.read(before.st_size + 1)
+                  after = os.fstat(file.fileno())
+                  assert len(raw) == before.st_size and (before.st_ino, before.st_size, before.st_mtime_ns) == (
+                      after.st_ino, after.st_size, after.st_mtime_ns)
+                  with (archive / name).open("xb") as dst:
+                      assert dst.write(raw) == len(raw)
+          count = total = 0
+          for root, dirs, names in os.walk(archive):
+              for name in dirs:
+                  assert stat.S_ISDIR((Path(root) / name).lstat().st_mode)
+              for name in names:
+                  st = (Path(root) / name).lstat()
+                  assert stat.S_ISREG(st.st_mode) and st.st_nlink == 1 and 0 <= st.st_size <= 2 * 1024 * 1024
+                  count += 1
+                  total += st.st_size
+                  assert count <= 350 and total <= 12 * 1024 * 1024
+          PY
+          (
+            cd "$archive"
+            LC_ALL=C find . -type f ! -name SHA256SUMS -print0 | sort -z |
+              xargs -0 sha256sum -- >SHA256SUMS
+            sha256sum --strict --check SHA256SUMS
+          )
+          printf 'archive_ready=true\n' >>"$GITHUB_OUTPUT"
+          exit "$status"
+      - name: Archive scoped source, build and runtime evidence
+        if: ${{ !cancelled() && steps.replay.outputs.archive_ready == 'true' }}
+        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
+        with:
+          name: original-stock-maps-sorted-sequences-${{ github.run_id }}-${{ github.run_attempt }}-${{ github.sha }}
+          path: ${{ runner.temp }}/original-stock-maps-sorted-sequences-artifact
+          if-no-files-found: error
+          retention-days: 14
