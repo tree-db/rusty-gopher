@@ -37,6 +37,7 @@ type typedIRArchivedGuardedOwnerProjectionSource struct{
  FieldType string `json:"checked_projected_pointer_type"`
  FieldSite typedIRArchivedOwnerProjectionSite `json:"actual_field_source"`
  DelegateSite typedIRArchivedOwnerProjectionSite `json:"actual_forwarded_call_source"`
+ BytesDelegation *typedIRArchivedGuardedProjectedBytesSourceReceipt `json:"checked_original_bytes_error_delegation,omitempty"`
  SourceGuard *typedIROwnedAtomicGuard `json:"checked_original_nil_closed_guard"`
  RetirePrefix *typedIROwnedAtomicRetirePrefix `json:"checked_original_retirement_prefix"`
  AllFieldSites []typedIRArchivedOwnerProjectionSite `json:"all_original_checked_field_source_sites"`
@@ -44,6 +45,7 @@ type typedIRArchivedGuardedOwnerProjectionSource struct{
  OwnershipAuthority bool `json:"ownership_authority"`
  source *IRProgram
  shape *typedIRArchivedGuardedProjectedDelegateShape
+ bytesShape *typedIRArchivedGuardedProjectedBytesDelegateShape
  constructor *types.Func
  constructorField *ast.KeyValueExpr
  guardContract,retireContract *typedIROwnedLifecycleContract
@@ -166,27 +168,46 @@ func typedIRNeutralGuardedOwnerProjectionSourceFor(source *IRProgram,guardContra
  return typedIRArchivedGuardedOwnerProjectionSourceCore(source,guardContract,retireContract,closedField,mutexField,closedRoot,constructor,projectedField,child,target,true)
 }
 
+func typedIRArchivedGuardedOwnerBytesProjectionSourceFor(source *IRProgram,guardContract,retireContract *typedIROwnedLifecycleContract,
+ closedField,mutexField string,closedRoot *types.Var,constructor *types.Func,projectedField *types.Var,
+ child *types.Named,target *types.Func,missing *types.Var,canonicalIs *types.Func,neutral bool)(*typedIRArchivedGuardedOwnerProjectionSource,error){
+ return typedIRArchivedGuardedOwnerProjectionSourceCore(source,guardContract,retireContract,closedField,mutexField,closedRoot,constructor,projectedField,child,target,neutral,&typedIRArchivedGuardedProjectedBytesSpec{missing:missing,canonicalIs:canonicalIs})
+}
 func typedIRArchivedGuardedOwnerProjectionSourceCore(source *IRProgram,guardContract,retireContract *typedIROwnedLifecycleContract,
  closedField,mutexField string,closedRoot *types.Var,constructor *types.Func,projectedField *types.Var,
- child *types.Named,target *types.Func,neutral bool)(*typedIRArchivedGuardedOwnerProjectionSource,error){
+ child *types.Named,target *types.Func,neutral bool,bytesSpecs ...*typedIRArchivedGuardedProjectedBytesSpec)(*typedIRArchivedGuardedOwnerProjectionSource,error){
  fail:=func(reason string)(*typedIRArchivedGuardedOwnerProjectionSource,error){return nil,fmt.Errorf("unproved original guarded owner projection source: %s",reason)}
  if source==nil||guardContract==nil||retireContract==nil||guardContract.Owner!=retireContract.Owner||
  guardContract.Origin==nil||retireContract.Origin==nil||guardContract.Origin==retireContract.Origin{return fail("same exact original selected owner and retirement contracts")}
+ if len(bytesSpecs)>1||len(bytesSpecs)==1&&bytesSpecs[0]==nil{return fail("one exact distinct bytes delegation source scope")}
+ var bytesSpec *typedIRArchivedGuardedProjectedBytesSpec
+ if len(bytesSpecs)==1{bytesSpec=bytesSpecs[0]}
  var guard *typedIROwnedAtomicGuard
  var retire *typedIROwnedAtomicRetirePrefix
  var err error
  if neutral{
   if source.ownedV7!=nil||source.archiveSource!=nil||source.manualPlan!=nil||source.archiveDisposableTerminal!=nil||source.archiveStartupPreview!=nil{return fail("distinct ordinary neutral source registry")}
-  guard,err=typedIROwnedLifecycleAtomicNeutralProjectedGeneratedGuardFor(source,guardContract,closedField,closedRoot)
+  if bytesSpec!=nil{guard,err=typedIROwnedLifecycleAtomicProjectedGeneratedBytesGuardFor(source,guardContract,closedField,closedRoot,false)}else{guard,err=typedIROwnedLifecycleAtomicNeutralProjectedGeneratedGuardFor(source,guardContract,closedField,closedRoot)}
   if err==nil{retire,err=typedIROwnedLifecycleAtomicRetirePrefixFor(source,retireContract,closedField,mutexField)}
  }else{
-  guard,err=typedIROwnedLifecycleAtomicArchivedProjectedGeneratedGuardFor(source,guardContract,closedField,closedRoot)
+  if bytesSpec!=nil{guard,err=typedIROwnedLifecycleAtomicProjectedGeneratedBytesGuardFor(source,guardContract,closedField,closedRoot,true)}else{guard,err=typedIROwnedLifecycleAtomicArchivedProjectedGeneratedGuardFor(source,guardContract,closedField,closedRoot)}
   if err==nil{retire,err=typedIROwnedLifecycleAtomicRetirePrefixForArchiveSource(source,retireContract,closedField,mutexField)}
  }
  if err!=nil{return nil,err}
  if guard==nil||retire==nil||guard.Closed.variable!=retire.Closed.variable||!guard.RequiresSequentialCaller||!retire.RequiresSequentialCaller||retire.CleanupAuthority{return fail("same actual source-only atomic Load/Swap retirement field")}
  pkg,file,decl,err:=typedIROwnedLifecycleSource(source,guardContract.Origin);if err!=nil{return nil,err}
- shape,err:=typedIRArchivedGuardedProjectedDelegateShapeFor(pkg.Info,decl,guardContract.Origin,guard.guard,projectedField,child,target);if err!=nil{return nil,err}
+ var shape *typedIRArchivedGuardedProjectedDelegateShape
+ var bytesShape *typedIRArchivedGuardedProjectedBytesDelegateShape
+ var bytesReceipt *typedIRArchivedGuardedProjectedBytesSourceReceipt
+ if bytesSpec!=nil{
+  // Canonical errors package must be the actual selected compiler
+  // object, not merely a user package with the same name or signature.
+  canonical,e:=source.Compiler.ext.Import("errors");if e!=nil{return nil,e}
+  if canonical==nil||canonical.Scope().Lookup("Is")!=bytesSpec.canonicalIs{return fail("actual canonical errors.Is source object")}
+  bytesShape,err=typedIRArchivedGuardedProjectedBytesDelegateShapeFor(pkg.Info,decl,guardContract.Origin,guard.guard,projectedField,child,target,bytesSpec)
+  if err!=nil{return nil,err};shape=bytesShape.base
+  bytesReceipt,err=typedIRArchivedGuardedProjectedBytesReceiptFor(source,file,guardContract.Declaration.ID,bytesShape);if err!=nil{return nil,err}
+ }else{shape,err=typedIRArchivedGuardedProjectedDelegateShapeFor(pkg.Info,decl,guardContract.Origin,guard.guard,projectedField,child,target);if err!=nil{return nil,err}}
  rows,init,err:=typedIRArchivedGuardedOwnerFieldInventory(source,pkg,constructor,shape);if err!=nil{return nil,err}
  targetPkg,targetFile,targetDecl,err:=typedIROwnedLifecycleSource(source,target);if err!=nil{return nil,err}
  targetRow,err:=typedIRDiagnosticDeclarationFor(source,targetFile,targetDecl);if err!=nil||targetPkg.Type!=target.Pkg(){return fail("actual original projected method body")}
@@ -201,6 +222,6 @@ func typedIRArchivedGuardedOwnerProjectionSourceCore(source *IRProgram,guardCont
  ChildDeclaration:targetRow.ID,FieldName:projectedField.Name(),FieldIndex:shape.index,FieldType:typedIRDiagnosticTypeDisplay(projectedField.Type()),
  FieldSite:typedIRArchivedOwnerProjectionSite{Owner:guardContract.Declaration.ID,Span:source.Span(file,shape.fieldExpr),SHA256:fieldSHA,Kind:"checked_projected_source_field"},
  DelegateSite:typedIRArchivedOwnerProjectionSite{Owner:guardContract.Declaration.ID,Span:source.Span(file,shape.call),SHA256:callSHA,Kind:"checked_direct_projected_method",Target:targetRow.ID},
- SourceGuard:guard,RetirePrefix:retire,AllFieldSites:rows,SequentialOnly:true,source:source,shape:shape,constructor:constructor,constructorField:init,
+ BytesDelegation:bytesReceipt,SourceGuard:guard,RetirePrefix:retire,AllFieldSites:rows,SequentialOnly:true,source:source,shape:shape,bytesShape:bytesShape,constructor:constructor,constructorField:init,
  guardContract:guardContract,retireContract:retireContract},nil
 }

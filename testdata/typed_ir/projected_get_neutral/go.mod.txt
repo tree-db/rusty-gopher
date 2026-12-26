@@ -1,0 +1,3 @@
+module example.test/getprobe
+
+go 1.26.0

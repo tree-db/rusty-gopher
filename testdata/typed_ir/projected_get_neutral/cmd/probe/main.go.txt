@@ -1,0 +1,55 @@
+package main
+
+import (
+    "example.test/getprobe/gate"
+    "example.test/getprobe/lookup"
+)
+
+// Retain actual full byte strings as well as nil/len/cap and error roles.
+// The comparison stream is binary-safe; neither driver receives expected data.
+func observe(label string,val []byte,err error) {
+    println(label,val==nil,len(val),cap(val),err==nil,err==gate.Closed,err==lookup.Missing,err==lookup.Other)
+    println("raw",string(val))
+}
+
+func probe(label string,key []byte,view *lookup.View,owner *gate.Owner) {
+    val,err := view.GetAppend(key,nil)
+    observe(label+"/lower",val,err)
+    val,err = view.Get(key)
+    observe(label+"/tree",val,err)
+    val,err = owner.Get(key)
+    observe(label+"/owner",val,err)
+}
+
+func main() {
+    var nilOwner *gate.Owner
+    val,err := nilOwner.Get([]byte("n1"))
+    observe("nil-owner",val,err)
+    view := lookup.New(1)
+    owner,err := gate.Open(gate.Options{Limit:1})
+    println("open",owner!=nil,err==nil)
+    probe("nil-key",nil,view,owner)
+    probe("empty-key",[]byte{},view,owner)
+    probe("n0",[]byte("n0"),view,owner)
+    probe("n1",[]byte("n1"),view,owner)
+    probe("n7",[]byte("n7"),view,owner)
+    probe("n8",[]byte("n8"),view,owner)
+    probe("n9",[]byte("n9"),view,owner)
+    probe("n15",[]byte("n15"),view,owner)
+    probe("n16",[]byte("n16"),view,owner)
+    probe("n17",[]byte("n17"),view,owner)
+    probe("n31",[]byte("n31"),view,owner)
+    probe("n32",[]byte("n32"),view,owner)
+    probe("n33",[]byte("n33"),view,owner)
+    probe("n32759",[]byte("n32759"),view,owner)
+    probe("n32760",[]byte("n32760"),view,owner)
+    probe("n32761",[]byte("n32761"),view,owner)
+    probe("missing",[]byte("missing"),view,owner)
+    probe("tombstone",[]byte("tombstone"),view,owner)
+    probe("other",[]byte("other"),view,owner)
+    alias := owner
+    println("close",owner.Close()==nil)
+    val,err = alias.Get([]byte("n1"))
+    observe("closed-alias",val,err)
+    println("close-again",alias.Close()==nil)
+}
