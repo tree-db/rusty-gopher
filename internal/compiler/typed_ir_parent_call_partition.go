@@ -31,22 +31,33 @@ func(h *typedIRParentCalls) call(f *IRFunction,b IRBlockID,j int,i IRInstr)bool{
     if h==nil||i.Op!=IRCall{return false};target:=h.edges[typedIRParentCallSite{f,b,j}]
     return target!=nil&&h.helper[target]&&target.Symbol==i.Symbol&&target.Instance==i.Instance&&h.p.Function(i.Symbol)==target
 }
+// A real checked direct Go call is normalized to its exact final
+// variadic slice formal by the common frontend; this rejoin also handles
+// actual instantiated direct function syntax. The separate parent ABI
+// cut still decides whether references may enter the selected helper.
 func typedIRParentDirectTarget(b *typedIRInstanceBindings,f *IRFunction,i IRInstr)(*IRFunction,bool){
-    if i.Op!=IRCall||i.Callee!=0||i.Symbol==0||i.Instance==0||i.Closure!=0||i.Receiver!=IRReceiverNone||i.DeclaringReceiver!=0||len(i.FieldPath)!=0||len(i.Places)!=0||i.Spread||i.Ellipsis||len(i.SelectCases)!=0{return nil,false}
-    expr,src,_,ok:=typedIRWorkerLocalSource(b,f,i.Span,func(e ast.Expr)bool{_,ok:=e.(*ast.CallExpr);return ok})
-    if !ok||src==nil||src.Info==nil{return nil,false}
-    c:=expr.(*ast.CallExpr)
-    id,ok:=ast.Unparen(c.Fun).(*ast.Ident);if !ok||c.Ellipsis.IsValid(){return nil,false}
-    origin,ok:=src.Info.Uses[id].(*types.Func);if !ok||origin.Pkg()!=src.Type||origin.Parent()!=src.Type.Scope(){return nil,false}
-    ref,ok:=b.Graph.Resolve(f.Instance,c.Fun);if !ok||ref.Kind!=typedIRDirectFunction||ref.Origin!=origin||ref.Instance!=i.Instance||ref.Closure!=0||ref.DynamicInterface{return nil,false}
-    target,inst,ok:=typedIRWorkerLocalGeneratedTarget(b,i,origin)
-    if !ok||target.Receiver!=0||target.Package!=f.Package||!typedIRStaticCallableFamilyBody(b,target)||inst.Signature.Recv()!=nil||inst.Signature.Variadic()||!types.Identical(ref.Signature,inst.Signature)||!typedIRMethodSiteIdentical(typedIRMethodSiteType(b.Program,i.Type),inst.Signature){return nil,false}
-    sig:=inst.Signature
-    if len(i.Inputs)!=sig.Params().Len()||(len(i.Results)!=0&&len(i.Results)!=sig.Results().Len()){return nil,false}
-    for k,v:=range i.Inputs{t,err:=irInterfaceValueType(b.Program,f,v);if err!=nil||!types.Identical(t,sig.Params().At(k).Type()){return nil,false}}
-    for k,v:=range i.Results{t,err:=irInterfaceValueType(b.Program,f,v);if err!=nil||!types.Identical(t,sig.Results().At(k).Type()){return nil,false}}
-    return target,true
+ if b==nil||i.Op!=IRCall||i.Callee!=0||i.Symbol==0||i.Instance==0||i.Closure!=0||i.Receiver!=IRReceiverNone||
+ i.DeclaringReceiver!=0||len(i.FieldPath)!=0||len(i.Places)!=0||i.Spread||len(i.SelectCases)!=0{return nil,false}
+ expr,src,_,ok:=typedIRWorkerLocalSource(b,f,i.Span,func(e ast.Expr)bool{_,ok:=e.(*ast.CallExpr);return ok})
+ if !ok||src==nil||src.Info==nil{return nil,false}
+ call:=expr.(*ast.CallExpr)
+ if call.Ellipsis.IsValid()!=i.Ellipsis{return nil,false}
+ var fn ast.Expr=ast.Unparen(call.Fun)
+ switch x:=fn.(type){case *ast.IndexExpr:fn=ast.Unparen(x.X);case *ast.IndexListExpr:fn=ast.Unparen(x.X)}
+ ident,ok:=fn.(*ast.Ident);if !ok{return nil,false}
+ origin,ok:=src.Info.Uses[ident].(*types.Func);if !ok||origin.Pkg()!=src.Type||origin.Parent()!=src.Type.Scope(){return nil,false}
+ ref,ok:=b.Graph.Resolve(f.Instance,call.Fun)
+ if !ok||ref.Kind!=typedIRDirectFunction||ref.Origin!=origin||ref.Instance!=i.Instance||ref.Closure!=0||ref.DynamicInterface{return nil,false}
+ target,inst,ok:=typedIRWorkerLocalGeneratedTarget(b,i,origin)
+ if !ok||target.Receiver!=0||target.Package!=f.Package||!typedIRStaticCallableFamilyBody(b,target)||inst.Signature.Recv()!=nil||
+ !types.Identical(ref.Signature,inst.Signature)||!typedIRMethodSiteIdentical(typedIRMethodSiteType(b.Program,i.Type),inst.Signature){return nil,false}
+ sig:=inst.Signature
+ if i.Ellipsis&&!sig.Variadic()||len(i.Inputs)!=sig.Params().Len()||len(i.Results)!=0&&len(i.Results)!=sig.Results().Len(){return nil,false}
+ for j,v:=range i.Inputs{t,err:=irInterfaceValueType(b.Program,f,v);if err!=nil||!types.Identical(t,sig.Params().At(j).Type()){return nil,false}}
+ for j,v:=range i.Results{t,err:=irInterfaceValueType(b.Program,f,v);if err!=nil||!types.Identical(t,sig.Results().At(j).Type()){return nil,false}}
+ return target,true
 }
+
 
 // Reject type declarations whose Rust record/global representation is shared
 // outside an individual function or requires a separately selected feature
