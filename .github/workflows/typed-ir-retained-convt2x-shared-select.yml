@@ -1,0 +1,131 @@
+name: Retained unchanged convt2x original with checked shared-interface select
+on:
+  pull_request:
+    paths:
+      - '.github/workflows/typed-ir-retained-convt2x-shared-select.yml'
+      - 'internal/compiler/**'
+      - 'scripts/verify/replay-measured-ordinary.py'
+      - 'testdata/typed_ir/retained-convt2x-shared-select/**'
+permissions:
+  contents: read
+concurrency:
+  group: typed-ir-retained-convt2x-shared-select-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+jobs:
+  retained-convt2x:
+    name: Optional / unchanged affected convt2x candidate with retained native
+    if: ${{ github.event.pull_request.head.repo.full_name == github.repository && github.head_ref == 'generic/retained-convt2x-shared-select' && github.base_ref == 'qualification/convt2x-56611892' }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    env:
+      GOTOOLCHAIN: local
+      GOENV: 'off'
+      GOWORK: 'off'
+      GOFLAGS: ''
+      GOOS: linux
+      GOARCH: amd64
+      GOAMD64: v1
+      CGO_ENABLED: '0'
+      GOEXPERIMENT: ''
+      GODEBUG: ''
+      GOFIPS140: 'off'
+      GOCACHEPROG: ''
+      GOMAXPROCS: '2'
+      GOTELEMETRY: 'off'
+      GOPROXY: 'off'
+      GOSUMDB: 'off'
+      RUSTUP_TOOLCHAIN: '1.93.1'
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          persist-credentials: false
+          fetch-depth: 2
+      - uses: ./.github/actions/toolchain
+      - name: Measure affected unchanged convt2x against retained native source
+        shell: bash
+        env:
+          EVENT_HEAD: ${{ github.event.pull_request.head.sha }}
+          EXPECTED_BASE: 56611892cf3bc97f406170ff78b3045f83bc105d
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          test "$(git rev-parse HEAD^1)" = "$EXPECTED_BASE"
+          test "$(git rev-parse HEAD^1^{tree})" = 3dadce1f240760412d27ee689f687e892afc7771
+          test "$(git rev-parse HEAD^2)" = "$EVENT_HEAD"
+          test "$(git rev-parse HEAD^{tree})" = "$(git rev-parse "$EVENT_HEAD^{tree}")"
+          test -z "$(git status --porcelain --untracked-files=all)"
+          test "$(git diff --name-only HEAD^1 HEAD)" = "$(printf '%s\n' '.github/workflows/typed-ir-retained-convt2x-shared-select.yml' 'testdata/typed_ir/retained-convt2x-shared-select/manifest.json')"
+          test "$(git rev-parse HEAD:scripts/verify/replay-measured-ordinary.py)" = 97e6eca546c549f134cb9e017b3690cab7f60b57
+          test "$(git rev-parse HEAD:testdata/typed_ir/retained-convt2x-shared-select/manifest.json)" = 7669cb4553afe8e0368e9cf047ee6b557a44c982
+          test "$(git rev-parse HEAD:internal/compiler)" = 1e329c2b284294d9b625c01c2b8ca77165f452aa
+          test "$(git rev-parse HEAD:testdata/typed_ir/shared-empty-interface-select/retained-1068.json)" = 2fdec24bf2c21dd700cc62f7eeaeb84ef97ac88b
+          test "$(git rev-parse HEAD:internal/compiler/typed_ir_select_broker.go)" = fef9e83d08a17f20bb1ef87f2107324840ff5a6e
+          test "$(git rev-parse HEAD:internal/compiler/typed_ir_shared_pointers.go)" = d091088207edab40f48d4157ae50c327436a2c61
+          test "$(git rev-parse HEAD:internal/compiler/typed_ir_go_thread.go)" = 698aa4bdeb8d6970c65e7c8304bee6397c827e9a
+          test "$(git rev-parse HEAD:internal/compiler/typed_ir_shared_empty_interface_select_test.go)" = c08bf9660f74d708767a14a82c64ef9270b30539
+          test "$(git rev-parse HEAD:.github/actions/toolchain/action.yml)" = 9148b8167ca29d8c0df57e96fddbb837a3493ace
+          tmp="$(realpath "$RUNNER_TEMP")"
+          git worktree add --detach "$tmp/convt2x-compiler-source" "$EXPECTED_BASE"
+          (cd "$tmp/convt2x-compiler-source" && go build -p=2 -mod=readonly -trimpath -buildvcs=false -o "$tmp/convt2x-compiler" .)
+          {
+            printf 'run=%s\nattempt=%s\ncheckout=%s\ntree=%s\nactual_base=%s\nhead=%s\n' "$GITHUB_RUN_ID" "$GITHUB_RUN_ATTEMPT" "$GITHUB_SHA" "$(git rev-parse HEAD^{tree})" "$EXPECTED_BASE" "$EVENT_HEAD"
+            wc -c "$tmp/convt2x-compiler"
+            sha256sum "$tmp/convt2x-compiler"
+          } > "$tmp/convt2x-provenance.txt"
+          python3 -IB scripts/verify/replay-measured-ordinary.py --compiler "$tmp/convt2x-compiler" --manifest 'testdata/typed_ir/retained-convt2x-shared-select/manifest.json' --go "$(command -v go)" --cargo "$(rustup which cargo)" --rustc "$(rustup which rustc)" --out "$tmp/convt2x-proof"
+          python3 -IB - "$tmp/convt2x-proof" <<'PY'
+          import hashlib,json,sys
+          from pathlib import Path
+          root=Path(sys.argv[1])
+          r=json.loads((root/"receipt.json").read_bytes())
+          prior=(root/"retained-native.json").read_bytes()
+          previous=(root/"retained-candidate.json").read_bytes()
+          assert hashlib.sha256(prior).hexdigest()=="08b7cf5abe2cbe1f4cfc01e8574519e99ab40600183140316c7584ccd98916c4" and previous==prior
+          old,=[z for z in json.loads(prior)["cases"] if z["id"]=="convt2x"]
+          assert old["diagnostics"]==[{"code":"typed-ir-unsupported","column":4,"detail":"invalid typed IR: concurrent select requires Send-compatible checked channel elements","line":181,"path":"convT2X.go"}]
+          assert old["native"]["exit"]==0 and old["translation"]["exit"]==2 and not old.get("profiles")
+          x,=r["cases"]; case=root/"convt2x"
+          assert r["native_reexecution"] is False and x["native_reexecution"] is False and x["neutral"] is False and x["neutral_native_executed"] is False
+          assert x["source_sha256"]==old["source_sha256"]=="4ce77c3ce7ab554a7ef92c7eb4f8452558f2fa11749335bbcaaf64b8ce3078d2"
+          assert x["id"]==old["id"] and x["native"]==old["native"] and x["prior_primary"]==old["diagnostics"][0]
+          assert not (case/"native.status").exists() and not (case/"native-build.status").exists()
+          assert r["compiler_sha256"]==hashlib.sha256((root.parent/"convt2x-compiler").read_bytes()).hexdigest()
+          if x["status"]=="pass":
+              assert x["translation"]["exit"]==0 and set(x["profiles"])=={"debug","release"}
+              assert all(x["profiles"][mode]["status"]=="pass" and x["profiles"][mode]["build"]["exit"]==0 and x["profiles"][mode]["run"]==x["native"] for mode in ("debug","release"))
+              crate=case/"generated"; mapped=crate/x["mapped"]["path"]; raw=mapped.read_bytes()
+              assert hashlib.sha256(raw).hexdigest()==x["mapped"]["sha256"] and mapped.name=="convT2X.rs"
+              assert b"crate::go_channel::select_ready_case(" in raw
+              for mode in ("debug","release"):
+                  dep=(case/(mode+"-actual-rustc.d")).read_bytes()
+                  assert b"src/go/convT2X.rs" in dep and b"go_channel.rs" in dep
+                  assert (case/(mode+".stdout")).read_bytes()==(case/(mode+".stderr")).read_bytes()==b""
+          else:
+              assert x["status"]=="structured-refusal" and x["translation"]["exit"]==2 and not x.get("profiles")
+              assert not (case/"generated").exists()
+              batch=(case/"batch-diagnostics.json").read_bytes()
+              assert hashlib.sha256(batch).hexdigest()==x["batch_sha256"] and json.loads(batch)["normal_failure"]==x["diagnostic"]
+          print("Original convT2X:", x["status"], x.get("diagnostic", ""))
+          PY
+      - name: Retain current new candidate and prior exact oracle only
+        if: always()
+        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f
+        with:
+          name: typed-ir-retained-convt2x-${{ github.run_id }}-${{ github.run_attempt }}-${{ github.sha }}
+          retention-days: 14
+          if-no-files-found: warn
+          path: |
+            ${{ runner.temp }}/convt2x-provenance.txt
+            ${{ runner.temp }}/convt2x-proof/*.json
+            ${{ runner.temp }}/convt2x-proof/*/*.json
+            ${{ runner.temp }}/convt2x-proof/*/*.stdout
+            ${{ runner.temp }}/convt2x-proof/*/*.stderr
+            ${{ runner.temp }}/convt2x-proof/*/*.status
+            ${{ runner.temp }}/convt2x-proof/*/*.d
+            ${{ runner.temp }}/convt2x-proof/*/source/*
+            ${{ runner.temp }}/convt2x-proof/*/generated/src/**/*.rs
+            ${{ runner.temp }}/convt2x-proof/*/generated/go2rust-*.json
+            ${{ runner.temp }}/convt2x-proof/*/generated/Cargo.*
+            ${{ runner.temp }}/convt2x-proof/*/generated/LICENSE*
+            ${{ runner.temp }}/convt2x-proof/*/generated/PATENTS-Go
+            ${{ runner.temp }}/convt2x-proof/*/generated/rustfmt.toml
