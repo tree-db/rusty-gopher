@@ -156,7 +156,125 @@ def parity(cli):
         recursive_list_capsule(cli, env, native, tools/"cargo", w, outer=True)
         initialized_library_cli_smoke(cli, env, native, tools/"cargo", w)
         initialized_library_cli_smoke(cli, env, native, tools/"cargo", w, owned=True)
+        initialized_library_public_guide_smoke(cli, env, native, tools/"cargo", w)
         native_join_tls_smoke(cli, env, native, tools/"rustc", w)
+
+
+def initialized_library_public_guide_smoke(cli, go_env, rust_env, cargo, work):
+    """Compile the new documented ordinary resource API as an external consumer."""
+    original = ROOT / "tooling/ci/testdata/initialized-library-public-guide"
+    pins = {
+        "go.mod": "ac753ca1d5dd4a7ed28b45e02dfa88d547554695fed72ea87929317987286a6b",
+        "mailbox.go": "0c0276e00980a01551271111e4979c59d9c772f40a76d2e25761a1dbf7d6a1a6",
+        "cmd/reference/main.go": "4da48cbf82e8df4cff6376d707c52f3b157011dae0a63d5b316de5b2dca7591c",
+        "consumer.rs": "00520d74cd2906cf79845606eff7b6404c11833d5bc54f6836e4b816e866c99a",
+    }
+
+    def census(where):
+        return {p.relative_to(where).as_posix(): hashlib.sha256(p.read_bytes()).hexdigest()
+                for p in where.rglob("*") if p.is_file()}
+
+    check(census(original) == pins, "different public guide source fixture")
+    where = work / "initialized-library-public-guide"
+    where.mkdir()
+    source, library, consumer, target, clean, empty = (where / name for name in
+            ("go-source", "library", "consumer", "target", "clean", "empty-path"))
+    shutil.copytree(original, source)
+    check(census(source) == pins, "different public guide source copy")
+    command = [cli, "translate", "--source", source, "--package", ".",
+               "--backend", "typed-ir", "--tests", "omit", "--postprocess", "none",
+               "--initialized-library-resource-factory", "Open"]
+    selected = ["--initialized-library-resource-method", "Version",
+                "--initialized-library-resource-method", "Snapshot",
+                "--initialized-library-resource-method", "Close",
+                "--initialized-library-resource-byte-input-method", "Store",
+                "--initialized-library-resource-byte-error-method", "Read"]
+    run(*command, *selected, "--out", library, env=go_env)
+    invalid = where / "refused-output"
+    rejected = subprocess.run([str(x) for x in [*command, *selected,
+                              "--initialized-library-resource-method", "Absent", "--out", invalid]],
+                              cwd=source, env=go_env, capture_output=True, timeout=90)
+    check(rejected.returncode == 2 and rejected.stdout == b"" and not invalid.exists() and
+          "actual direct checked pointer receiver method Absent" in json.loads(rejected.stderr)["detail"],
+          "public guide unknown selected receiver method was not refused")
+    plan = json.loads((library / "go2rust-initialized-library.json").read_text())
+    resource = json.loads((library / "go2rust-initialized-library-resource.json").read_text())
+    check(plan["Schema"] == "go2rust-ordinary-initialized-library/v1" and
+          plan["Package"] == "example.invalid/initialized-library-public-guide" and
+          [row["Name"] for row in plan["Exports"]] ==
+          ["Open", "Version", "Snapshot", "Close", "Store", "Read"] and
+          plan["ResourceHandle"] is True and plan["PublicRawGeneratedFunctions"] is False and
+          len(plan["InitPackages"]) == 1 and not (library / "src/main.rs").exists(),
+          "wrong actual public guide selected library scope")
+    check(resource["Schema"] == "go2rust-ordinary-initialized-library-resource/v2" and
+          resource["Nominal"] == "Mailbox" and
+          [resource["Factory"], *resource["Methods"]] == plan["Exports"] and
+          [row.get("ByteInputParameters", []) for row in plan["Exports"]] == [[], [], [], [], [0], []] and
+          [row.get("ByteSnapshot", False) for row in plan["Exports"]] == [False, False, True, False, False, False] and
+          [row.get("ByteErrorTuple", False) for row in plan["Exports"]] == [False, False, False, False, False, True] and
+          resource["PrivateGoPointerCarrier"] is True and resource["BorrowsInitializedSession"] is True and
+          resource["IndependentByteInputCopies"] is True and resource["PreservesInputNilEmpty"] is True and
+          resource["OwnedByteErrorPairs"] is True and resource["PublicRawGoPointer"] is False and
+          resource["ImplicitCloseOnDrop"] is False and
+          (library / "go2rust-initialized-library-resource-byte-error-results.json").is_file(),
+          "wrong actual public guide resource ownership and error pair scope")
+    emitted = census(library)
+    check(not re.search(r"^pub mod ", (library / "src/lib.rs").read_text(), re.MULTILINE),
+          "public guide exposed raw generated package modules")
+    (consumer / "src").mkdir(parents=True)
+    shutil.copyfile(source / "consumer.rs", consumer / "src/main.rs")
+    (consumer / "Cargo.toml").write_text(
+        '[package]\nname = "mailbox-consumer"\nversion = "0.0.0"\nedition = "2021"\n'
+        '[dependencies]\ngo2rust-output = { path = "../library" }\n')
+    e = {**rust_env, "CARGO_TARGET_DIR": str(target)}
+    check(not shutil.which("go", path=e["PATH"]), "Go visible in public guide Rust build")
+    run(cargo, "generate-lockfile", "--offline", cwd=consumer, env=e)
+    meta = json.loads(run(cargo, "metadata", "--format-version=1", "--offline", "--locked",
+                          cwd=consumer, env=e, capture=True))
+    check({p["name"] for p in meta["packages"]} == {"go2rust-output", "mailbox-consumer"} and
+          all(p["source"] is None for p in meta["packages"]), "unexpected guide crate dependency")
+    frozen_consumer = census(consumer)
+    build = run(cargo, "build", "--offline", "--locked", "--message-format=json",
+                cwd=consumer, env=e, capture=True)
+    events = [json.loads(line) for line in build.splitlines()]
+    artifacts = [row for row in events if row.get("reason") == "compiler-artifact"]
+    bins = [row for row in artifacts if row.get("manifest_path") == str(consumer / "Cargo.toml")]
+    libs = [row for row in artifacts if row.get("manifest_path") == str(library / "Cargo.toml")]
+    actual = target / "debug/mailbox-consumer"
+    check(len(bins) == 1 and bins[0]["target"]["name"] == "mailbox-consumer" and
+          bins[0]["target"]["kind"] == ["bin"] and bins[0]["target"]["src_path"] == str(consumer / "src/main.rs") and
+          bins[0]["executable"] == str(actual) and bins[0]["fresh"] is False and
+          len(libs) == 1 and libs[0]["target"]["kind"] == ["lib"] and
+          libs[0]["target"]["src_path"] == str(library / "src/lib.rs") and libs[0]["fresh"] is False,
+          "wrong fresh actual documented external binary and generated library targets")
+    deps = (target / "debug/mailbox-consumer.d").read_text().splitlines()
+    rules = [line for line in deps if line.startswith(str(actual) + ": ")]
+    linked = {str(library / rel) for rel in emitted if rel.endswith(".rs")} | {str(consumer / "src/main.rs")}
+    check(len(rules) == 1 and set(rules[0].split(": ", 1)[1].split()) == linked,
+          "different actual external and generated physical Rust source links")
+    clean.mkdir()
+    empty.mkdir()
+    executable = clean / "consumer"
+    shutil.copyfile(actual, executable)
+    executable.chmod(0o500)
+    native = where / "native"
+    run("go", "build", "-mod=readonly", "-buildvcs=false", "-o", native,
+        "./cmd/reference", cwd=source, env=go_env)
+    go_run = subprocess.run([native], cwd=clean, env={**go_env, "PATH": str(empty)},
+                            capture_output=True, timeout=60)
+    rust_run = subprocess.run([executable], cwd=clean, env={**e, "PATH": str(empty)},
+                              capture_output=True, timeout=60)
+    expected = (b"nil factory true\nversion 11\ninitial true \nstore 3\nheld false 00ff35\n"
+                b"caller 4dff35 held 001135 retained 00ff35\npartial false 00ff35 Missing\n"
+                b"empty false \nok empty false  nil\nclose true false\nclosed true  Missing\n")
+    check((go_run.returncode, go_run.stdout, go_run.stderr) == (0, expected, b""),
+          "different independent fresh public guide native observations")
+    check((rust_run.returncode, rust_run.stdout, rust_run.stderr) ==
+          (go_run.returncode, go_run.stdout, go_run.stderr),
+          "different actual external public guide consumer")
+    check(census(source) == pins and census(original) == pins and census(library) == emitted and
+          census(consumer) == frozen_consumer, "public guide smoke changed sources or generated crate")
+    print("Initialized library production CLI: documented public Mailbox external consumer passed", flush=True)
 
 
 def native_join_tls_smoke(cli, go_env, rust_env, rustc, work):

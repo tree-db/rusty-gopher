@@ -68,6 +68,9 @@ go build -buildvcs=false -o /tmp/rusty-gopher .
 cargo test --locked --offline --manifest-path /path/to/new-rust-crate/Cargo.toml
 ```
 
+For an explicitly selected ordinary Go library rather than a command, see the
+[initialized Rust library consumer guide](docs/ordinary-initialized-library.md).
+
 The default is to include the selected package's Go tests. Use
 `--tests unit-examples` with an explicit `--package` to retain original
 unit tests and runnable stdout examples without benchmark workloads or
