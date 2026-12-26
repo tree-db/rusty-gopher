@@ -1,0 +1,3 @@
+module example.test/librarynilerror
+
+go 1.23

@@ -1,0 +1,3 @@
+module example.test/atomicpointertyped
+
+go 1.26.0

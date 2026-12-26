@@ -1,0 +1,41 @@
+package main
+
+import "sync/atomic"
+
+// Independent ordinary sequential fixed owner-element slice control.
+// Header aliases share the backing, never copy an atomic element,
+// reallocate/resize the slice, expose it opaquely, or use concurrency.
+type Entry struct { mark int }
+
+func main(){
+ left:=&Entry{mark:14}
+ twin:=&Entry{mark:14}
+ alternate:=&Entry{mark:90}
+ slots:=make([]atomic.Pointer[Entry],3)
+ alias:=slots
+ println("shape",len(slots),cap(alias),slots[0].Load()==nil,slots[1].Load()==nil,slots[2].Load()==nil)
+ println("first-link",slots[0].CompareAndSwap(nil,left),alias[0].Load()==left,slots[1].Load()==nil)
+ println("same-content",alias[0].CompareAndSwap(twin,nil),slots[0].Load()==left)
+ slots[1].Store(twin)
+ println("separate-index",alias[1].Load()==twin,slots[0].Load()==left,slots[1].Load()!=slots[0].Load())
+ i:=1
+ saved:=&alias[i]
+ i=2
+ println("pointer-alias",saved==&slots[1],saved!=&slots[i],saved.Load()==twin)
+ j:=0
+ captured:=slots[j].CompareAndSwap
+ j=2
+ println("captured-index",captured(left,alternate),slots[0].Load()==alternate,alias[2].Load()==nil)
+ slots[j].Store(left)
+ println("rebound-index",alias[2].Load()==left,slots[0].Load()==alternate)
+ println("swap-saved",saved.Swap(left)==twin,alias[1].Load()==left,slots[2].Load()==left)
+ via:=alias[1].Load()
+ via.mark=43
+ println("loaded-alias",via==left,left.mark,slots[2].Load().mark,twin.mark)
+ println("clear-one",saved.CompareAndSwap(left,nil),slots[1].Load()==nil,slots[2].Load()==left)
+ println("occupied-swap",alias[2].Swap(nil)==left,slots[2].Load()==nil,slots[0].Load()==alternate)
+ separate:=make([]atomic.Pointer[Entry],3)
+ separate[0].Store(left)
+ println("separate-backing",&separate[0]!=&slots[0],separate[0].Load()==left,slots[0].Load()==alternate)
+ println("alias-clear",alias[0].Swap(nil)==alternate,slots[0].Load()==nil,separate[0].Load()==left)
+}

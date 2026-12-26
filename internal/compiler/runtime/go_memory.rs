@@ -407,6 +407,7 @@ impl<T: Clone, const N: usize> Array<T, N> {
 trait SliceBacking<T: 'static> {
     fn element(&self, index: usize) -> Place<T>;
     fn array_window_identity(&self, offset: usize, len: usize) -> Identity;
+    fn diagnostic_data_address(&self, offset: usize) -> usize;
 }
 
 struct VecBacking<T: 'static> {
@@ -420,6 +421,17 @@ impl<T: 'static> SliceBacking<T> for VecBacking<T> {
 
     fn array_window_identity(&self, offset: usize, len: usize) -> Identity {
         self.slot.identity.child(Step::Window(offset, len))
+    }
+
+    fn diagnostic_data_address(&self, offset: usize) -> usize {
+        let mut address = None;
+        self.slot.location.read(&mut |v| {
+            assert!(offset <= v.len(), "slice diagnostic offset exceeds actual backing");
+            // Diagnostic only: empty Vecs have a nonnull representation
+            // pointer, and a one-past pointer is never dereferenced.
+            address = Some(v.as_ptr().wrapping_add(offset) as usize);
+        });
+        address.expect("missing slice backing diagnostic address")
     }
 }
 
@@ -440,6 +452,17 @@ impl<T: 'static, const N: usize> SliceBacking<T> for ArrayBacking<T, N> {
         } else {
             self.slot.identity.child(Step::Window(offset, len))
         }
+    }
+
+    fn diagnostic_data_address(&self, offset: usize) -> usize {
+        assert!(offset <= N, "slice diagnostic offset exceeds actual array backing");
+        // Use the existing physical element location rather than reading
+        // an array view snapshot that could have a temporary address.
+        if N == 0 { return self.slot.location.diagnostic_address(); }
+        if offset < N { return self.element(offset).location.diagnostic_address(); }
+        self.element(N - 1).location.diagnostic_address()
+            .checked_add(std::mem::size_of::<T>())
+            .expect("slice diagnostic one-past address overflow")
     }
 }
 
@@ -506,6 +529,23 @@ impl<T: 'static> Slice<T> {
         go_int(self.cap)
     }
 
+    fn diagnostic_data_address(&self) -> usize {
+        match &self.backing {
+            None => 0,
+            Some(backing) => backing.diagnostic_data_address(self.offset),
+        }
+    }
+
+    /// Go's pinned built-in slice diagnostic prints the sampled header,
+    /// not its elements. Report the actual Rust representation address;
+    /// process addresses are not comparable literally across Go/Rust.
+    /// The emitter admits only nonzero-width ordinary scalar elements.
+    pub fn diagnostic_header_bytes(&self) -> Vec<u8> {
+        assert!(std::mem::size_of::<T>() > 0, "zero-size slice diagnostic unsupported");
+        let address = self.diagnostic_data_address();
+        format!("[{}/{}]0x{address:x}", self.len, self.cap).into_bytes()
+    }
+
     /// Stage the base descriptor and evaluated index as a place. No bounds
     /// panic until the actual load/store/address operation.
     pub fn index_place(&self, index: i64) -> Place<T> {
@@ -530,7 +570,11 @@ impl<T: 'static> Slice<T> {
         assert!(low <= high && high <= max && max <= self.cap, "slice bounds out of range");
         Self {
             backing: self.backing.clone(),
-            offset: self.offset + low,
+            // The pinned Go compiler masks the pointer delta when
+            // result capacity is zero. Retain this immediate source
+            // data location; a zero-capacity view has no accessible
+            // tail, and later growing append allocates new backing.
+            offset: if max == low { self.offset } else { self.offset + low },
             len: high - low,
             cap: max - low,
         }
@@ -608,7 +652,10 @@ impl<T: Clone + 'static, const N: usize> Location<Array<T, N>> for SliceArrayLoc
         // A non-empty array view begins at the current live backing
         // element, not at the temporary Array value that read() visits.
         // Zero-size Go pointees are excluded from this first formatter.
-        assert!(N > 0, "zero-size Go array pointer diagnostic unsupported");
+        // Public zero-sized pointer diagnostics remain excluded by the
+        // typed emitter and Ptr formatter. A nonnil zero-cap slice
+        // of this private view still has a real descriptor address.
+        if N == 0 { return self.source.diagnostic_data_address(); }
         self.source.backing_element(0).location.diagnostic_address()
     }
 }
