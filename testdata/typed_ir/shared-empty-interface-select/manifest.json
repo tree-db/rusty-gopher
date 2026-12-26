@@ -27,7 +27,7 @@
   "purpose": "Fresh finite shared empty-interface direct channel select only after an actual active shared carrier binds every checked communication row. No mixed rows, globals, dynamic interface equality or unrelated authority. Prior convt2x is contextual only and is not executed.",
   "cases": [
     {
-      "id": "sendOrder",
+      "id": "send-order",
       "neutral_source": "package main\ntype A int\nfunc mark(v int) any { println(v); return A(v) }\nfunc worker(n,c,f chan any,done chan bool){\n select {\n case n<-mark(1): println(90)\n case c<-mark(2): println(20)\n case f<-mark(3): println(91)\n }\n done<-true\n}\nfunc main(){\n var n chan any\n c:=make(chan any,1);f:=make(chan any,1);done:=make(chan bool,1)\n f<-A(8)\n go worker(n,c,f,done)\n <-done\n println((<-c).(A),(<-f).(A))\n}\n",
       "required_markers": [
         "crate::go_channel::select_ready_case(",
@@ -35,7 +35,7 @@
       ]
     },
     {
-      "id": "receiveTypedNil",
+      "id": "receive-typed-nil",
       "neutral_source": "package main\nfunc pick(v int) int {println(v);return v-8}\nfunc worker(c,n chan any,done chan bool){\n var a [2]any\n select {\n case a[pick(8)]=<-c:\n  p,ok:=a[0].(*int)\n  println(ok,p==nil,a[0]==nil)\n case a[pick(9)]=<-n:println(90)\n }\n select {\n case x,ok:=<-c:println(x==nil,ok)\n default:println(91)\n }\n select {\n case <-n:println(92)\n default:println(30)\n }\n done<-true\n}\nfunc main(){\n c:=make(chan any,1);var n chan any;done:=make(chan bool,1)\n var p *int\n c<-p;close(c)\n go worker(c,n,done)\n <-done\n}\n",
       "required_markers": [
         "crate::go_channel::select_ready_case(",
@@ -48,7 +48,7 @@
       "expected_refusal_detail": "unproved finite shared empty-interface select"
     },
     {
-      "id": "noShared",
+      "id": "no-shared",
       "neutral_source": "package main\nfunc worker(d chan bool){d<-true}\nfunc main(){\n d:=make(chan bool,1);go worker(d);<-d\n c:=make(chan any,1)\n select{case c<-5:default:}\n}\n",
       "expected_refusal_detail": "concurrent select requires Send-compatible checked channel elements"
     },
@@ -63,12 +63,12 @@
       "expected_refusal_detail": "concurrent select requires Send-compatible checked channel elements"
     },
     {
-      "id": "dynamicEquality",
+      "id": "dynamic-equality",
       "neutral_source": "package main\nfunc worker(c chan any,done chan bool){select{case c<-3:default:};x:=<-c;var y any=3;println(x==y);done<-true}\nfunc main(){c:=make(chan any,1);done:=make(chan bool,1);go worker(c,done);<-done}\n",
       "expected_refusal_detail": "unproved dynamic interface comparison"
     },
     {
-      "id": "globalWorker",
+      "id": "global-worker",
       "neutral_source": "package main\nvar x=3\nfunc worker(c chan any){select{case c<-x:default:}}\nfunc main(){c:=make(chan any,1);go worker(c);println((<-c).(int))}\n",
       "expected_refusal_detail": "global or external variable storage"
     }
