@@ -183,9 +183,18 @@ func typedIRRegionCompoundChannelComparable(t types.Type,active map[types.Type]b
  }
  return false
 }
+// Noncomparable slices of direct channel headers only need ordinary
+// header-copy boxing and checked comma-ok extraction, never a
+// comparable/key callback or a channel transport/projection grant.
+func typedIRRegionCompoundChannelSlice(t types.Type)bool{
+ if t==nil||types.Comparable(t){return false}
+ slice,ok:=types.Unalias(t).Underlying().(*types.Slice);if !ok{return false}
+ _,ok=types.Unalias(slice.Elem()).Underlying().(*types.Chan)
+ return ok
+}
 func typedIRRegionCompoundChannelValue(t types.Type)bool{
  hit,valid:=typedIRRegionChannelShape(t)
- return hit&&!valid&&typedIRRegionCompoundChannelComparable(t,map[types.Type]bool{})
+ return hit&&!valid&&(typedIRRegionCompoundChannelComparable(t,map[types.Type]bool{})||typedIRRegionCompoundChannelSlice(t))
 }
 func typedIRRegionCompoundChannelInterfaceEffect(p *IRProgram,f *IRFunction,i IRInstr)bool{
  if len(i.Inputs)!=1||len(i.Places)!=0||i.Symbol!=0||i.Callee!=0||i.Type==0||int(i.Type)>=len(p.Types)||p.Types[i.Type].ID!=i.Type{return false}
@@ -223,7 +232,7 @@ func typedIRRegionChannelBoxMaterial(p *IRProgram,q *typedIRInterfacePlanner,f *
  for _,d:=range q.dynamic{
   if d==nil{return false}
   if d.ID==id||types.Identical(d.Go,src){
-   if d.ID!=id||!types.Identical(d.Go,src)||!d.Comparable{return false};count++
+   if d.ID!=id||!types.Identical(d.Go,src)||d.Comparable!=types.Comparable(src)||!d.Comparable&&!typedIRRegionCompoundChannelSlice(src){return false};count++
   }
  }
  return count==1

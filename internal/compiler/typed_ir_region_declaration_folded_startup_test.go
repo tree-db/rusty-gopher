@@ -16,6 +16,12 @@ var local=[]int{len(a)}
 func worker(c chan any){c<-a}
 func main(){c:=make(chan any,1);go worker(c);v:=(<-c).([2]int);println(local[0],v[1])}
 `,1},
+  {"folded-startup-zero-initialized-frozen-array",`package main
+var a [2]int
+var local=[]int{len(a)}
+func worker(c chan any){c<-a}
+func main(){c:=make(chan any,1);go worker(c);v:=(<-c).([2]int);println(local[0],v[1])}
+`,5},
   {"package-and-local-const-and-array-type-bounds",`package main
 var a=[2]int{4,5}
 var local=[]int{7}
@@ -89,8 +95,15 @@ func main(){c:=make(chan any,1);go worker(c);v:=(<-c).([2]int);println(score[int
    }
   }
   switch row.kind{
-  case 1:
-   if startupFold!=1||census.startupRoot[sharedID]{t.Fatal("checker-folded startup root incorrectly counted as evaluated")}
+  case 1,5:
+   if startupFold!=1||census.startupRoot[sharedID]!=(row.kind==1){t.Fatal("checker-folded startup root changed actual destination-store ownership")}
+   stores:=0
+   for _,block:=range init.Blocks[1:]{for _,i:=range block.Instrs{for _,id:=range i.Places{
+    if init.Places[id].Symbol!=sharedID{continue}
+    if i.Op!=IRStore{t.Fatal("checker-folded startup wrongly acquired an evaluated root read")}
+    stores++
+   }}}
+   if (row.kind==1&&stores!=1)||(row.kind==5&&stores!=0){t.Fatal("wrong actual explicit versus zero root initializer store count")}
   case 2:
    if declOnly!=4||len(declarationUses)!=4||constExpr==nil{t.Fatalf("checked declaration-only root count %d",declOnly)}
    saved:=src.Info.Types[constExpr];mutated:=saved;mutated.Value=constant.MakeUnknown()
@@ -110,7 +123,7 @@ func main(){c:=make(chan any,1);go worker(c);v:=(<-c).([2]int);println(score[int
    return
   }
   if err!=nil||plan==nil||plan.region==nil||plan.workerGlobals==nil||!plan.region.globalSlot(localID)||plan.region.globalSlot(sharedID)||!plan.workerGlobals.frozen.root(worker,sharedID){t.Fatal("independent actual ordinary/frozen ownership lost",err)}
-  if row.kind==1&&plan.region.startupShared(sharedID){t.Fatal("folded startup silently granted evaluated read permission")}
+  if (row.kind==1||row.kind==5)&&plan.region.startupShared(sharedID)!=(row.kind==1){t.Fatal("folded startup changed actual shared root destination permission")}
   if row.kind==3{for _,f:=range helpers{if !plan.region.owns(f){t.Fatal("generic frame not independently ordinary")}}}
   if err=verifyTypedIR(p);err!=nil{t.Fatal(err)}
   if err=emitTypedIR(p,q);err!=nil{t.Fatal(err)}

@@ -92,11 +92,13 @@ func typedIRFoldedGlobalUse(p *IRProgram,b *typedIRInstanceBindings,src *Package
   if ast.Unparen(expr)!=expr{continue}
   checked,ok:=src.Info.Types[expr]
   if !ok||checked.Type==nil||checked.Value==nil||checked.IsType(){continue}
-  ty:=checked.Type
   if f.InitOwner{
-   if f.Instance!=0||f.Package==0||int(f.Package)>=len(p.Packages)||p.Packages[f.Package].Source!=src||p.Packages[f.Package].InitFunction!=f.Symbol{return false}
-   // Synthetic package startup lowers without an instance binding.
-   // Establish this actual expression is inside a checked InitOrder RHS.
+   // Startup is a real checked synthetic instance, with its actual
+   // package InitOrder rather than a function declaration/body.
+   instance:=b.Graph.Instance(f.Instance)
+   if instance==nil||instance.ID!=f.Instance||!instance.InitOwner||instance.Package!=src||instance.Decl!=nil||instance.External||
+      b.Graph.initOwners[src.Type]!=f.Instance||b.functions[f.Instance]!=f.Symbol||f.Decl!=nil||f.Body!=nil||f.Closure!=0||
+      f.Package==0||int(f.Package)>=len(p.Packages)||p.Packages[f.Package].Source!=src||p.Packages[f.Package].InitFunction!=f.Symbol{return false}
    inRHS:=false
    for parent:=ast.Node(expr);parent!=nil;parent=parents[parent]{
     for j,row:=range p.Packages[f.Package].InitOrder{
@@ -105,9 +107,8 @@ func typedIRFoldedGlobalUse(p *IRProgram,b *typedIRInstanceBindings,src *Package
     }
    }
    if !inRHS||len(p.Packages[f.Package].InitOrder)!=len(src.Info.InitOrder){return false}
-  }else{
-   var err error;ty,err=b.Graph.ActualType(f.Instance,checked.Type);if err!=nil||ty==nil{return false}
   }
+  ty,err:=b.Graph.ActualType(f.Instance,checked.Type);if err!=nil||ty==nil||f.InitOwner&&!types.Identical(ty,checked.Type){return false}
   span:=p.SpanNode(expr);if span.File==0||span.File!=useSpan.File{return false}
   matches:=0
   for _,block:=range f.Blocks[1:]{for _,i:=range block.Instrs{
