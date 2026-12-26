@@ -25,7 +25,7 @@ func readableLocalSourceResults(p *IRProgram, names map[IRSymbolID]string) map[s
 	ids := make([]IRSymbolID, 0, len(names))
 	for id := range names {
 		s := p.Symbols[id]
-		if s.Object != nil && s.Name != "_" {
+		if s.Object != nil && s.Name != "_" && s.Name != "" {
 			ids = append(ids, id)
 		}
 	}
@@ -62,6 +62,15 @@ func TestTypedIRReadableLocalPlanCheckedShadowing(t *testing.T) {
 	if names[tmpID] != fmt.Sprintf("v_%d_%s",tmpID,name(p.Symbols[tmpID].Name)) {
 		t.Fatalf("synthetic slot renamed: %s", names[tmpID])
 	}
+	unnamed := 0
+	for _,id := range fn.Results {
+		if p.Symbols[id].Name != "" { continue }
+		unnamed++
+		if got,want := names[id],fmt.Sprintf("v_%d_%s",id,name(""));got!=want{
+			t.Fatalf("unnamed result was promoted: got %s want fallback %s",got,want)
+		}
+	}
+	if unnamed!=1{t.Fatalf("expected actual one unnamed result, got %d",unnamed)}
 	seen := map[string]bool{}
 	for id,n := range names {
 		if seen[n] { t.Fatalf("duplicate Rust local %q at %d",n,id) }
