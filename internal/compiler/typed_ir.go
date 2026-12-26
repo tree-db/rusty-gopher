@@ -310,6 +310,7 @@ type IRPackage struct {
 }
 type IRProgram struct {
 	Compiler *Compiler
+	readableModulePlan *typedIRReadableModulePlan // temporary ordinary opt-in emission transaction only
 	archiveSource *typedIROrdinaryArchivedSource // authenticated original module archive/parser origin, ordinary only
 	Packages []IRPackage
 	Files []IRFile
