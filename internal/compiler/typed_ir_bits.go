@@ -59,16 +59,29 @@ type typedIRBitsIntrinsic struct {
 }
 
 // These descriptors use exact predeclared signature identities. Counts
-// return Go int; bit permutations and rotations preserve the input type.
+// return Go int; bit permutations, rotations and wide arithmetic preserve the input type.
 func (i typedIRBitsIntrinsic) resultKind() types.BasicKind {
     switch i.method {
-    case "reverse_bits","swap_bytes","rotate_left":return i.kind
+    case "reverse_bits","swap_bytes","rotate_left","wide_add","wide_sub","wide_mul":return i.kind
     }
     return types.Int
 }
 func (i typedIRBitsIntrinsic) paramCount() int {
-    if i.method=="rotate_left"{return 2}
+    switch i.method{
+    case "rotate_left","wide_mul":return 2
+    case "wide_add","wide_sub":return 3
+    }
     return 1
+}
+func (i typedIRBitsIntrinsic) resultCount() int {
+    switch i.method{
+    case "wide_add","wide_sub","wide_mul":return 2
+    }
+    return 1
+}
+func (i typedIRBitsIntrinsic) parameterKind(position int) types.BasicKind {
+    if i.method=="rotate_left"&&position==1{return types.Int}
+    return i.kind
 }
 
 func typedIRBitsSignature(fn *types.Func)(typedIRBitsIntrinsic,bool,error){
@@ -111,15 +124,30 @@ func typedIRBitsSignature(fn *types.Func)(typedIRBitsIntrinsic,bool,error){
     case "RotateLeft16":intrinsic=typedIRBitsIntrinsic{"rotate_left",types.Uint16}
     case "RotateLeft32":intrinsic=typedIRBitsIntrinsic{"rotate_left",types.Uint32}
     case "RotateLeft64":intrinsic=typedIRBitsIntrinsic{"rotate_left",types.Uint64}
+    case "Add":intrinsic=typedIRBitsIntrinsic{"wide_add",types.Uint}
+    case "Add32":intrinsic=typedIRBitsIntrinsic{"wide_add",types.Uint32}
+    case "Add64":intrinsic=typedIRBitsIntrinsic{"wide_add",types.Uint64}
+    case "Sub":intrinsic=typedIRBitsIntrinsic{"wide_sub",types.Uint}
+    case "Sub32":intrinsic=typedIRBitsIntrinsic{"wide_sub",types.Uint32}
+    case "Sub64":intrinsic=typedIRBitsIntrinsic{"wide_sub",types.Uint64}
+    case "Mul":intrinsic=typedIRBitsIntrinsic{"wide_mul",types.Uint}
+    case "Mul32":intrinsic=typedIRBitsIntrinsic{"wide_mul",types.Uint32}
+    case "Mul64":intrinsic=typedIRBitsIntrinsic{"wide_mul",types.Uint64}
     default:return typedIRBitsIntrinsic{},false,nil
     }
     sig,ok:=fn.Type().(*types.Signature)
-    if !ok||sig.Recv()!=nil||sig.Variadic()||sig.Params().Len()!=intrinsic.paramCount()||sig.Results().Len()!=1||
-        sig.TypeParams()!=nil&&sig.TypeParams().Len()!=0||
-        !types.Identical(sig.Params().At(0).Type(),types.Typ[intrinsic.kind])||
-        !types.Identical(sig.Results().At(0).Type(),types.Typ[intrinsic.resultKind()])||
-        intrinsic.paramCount()==2&&!types.Identical(sig.Params().At(1).Type(),types.Typ[types.Int]){
-        return typedIRBitsIntrinsic{},true,fmt.Errorf("math/bits canonical signature differs: %s",fn.Name())
+    badSignature:=func()(typedIRBitsIntrinsic,bool,error){
+        return intrinsic,true,fmt.Errorf("math/bits canonical signature differs: %s",fn.Name())
+    }
+    if !ok||sig.Recv()!=nil||sig.Variadic()||sig.Params().Len()!=intrinsic.paramCount()||
+        sig.Results().Len()!=intrinsic.resultCount()||sig.TypeParams()!=nil&&sig.TypeParams().Len()!=0{
+        return badSignature()
+    }
+    for n:=0;n<sig.Params().Len();n++{
+        if !types.Identical(sig.Params().At(n).Type(),types.Typ[intrinsic.parameterKind(n)]){return badSignature()}
+    }
+    for n:=0;n<sig.Results().Len();n++{
+        if !types.Identical(sig.Results().At(n).Type(),types.Typ[intrinsic.resultKind()]){return badSignature()}
     }
     return intrinsic,true,nil
 }
@@ -148,14 +176,21 @@ func(q *typedIRBitsProvider) checkCall(f *IRFunction,i IRInstr)(typedIRBitsIntri
     if err!=nil{return intrinsic,err}
     if !ok||obj.Pkg()!=q.stock||i.Op!=IRCall||i.Callee!=0||i.Receiver!=IRReceiverNone||
         i.Closure!=0||i.Spread||i.Ellipsis||len(i.FieldPath)!=0||len(i.Places)!=0||
-        len(i.Inputs)!=intrinsic.paramCount()||len(i.Results)>1||i.Type==0||int(i.Type)>=len(q.program.Types)||
-        !types.Identical(q.program.Types[i.Type].Go,obj.Type())||
-        !q.matchesValue(f,i.Inputs[0],types.Typ[intrinsic.kind])||
-        intrinsic.paramCount()==2&&!q.matchesValue(f,i.Inputs[1],types.Typ[types.Int]){
+        len(i.Inputs)!=intrinsic.paramCount()||len(i.Results)!=0&&len(i.Results)!=intrinsic.resultCount()||
+        i.Type==0||int(i.Type)>=len(q.program.Types)||!types.Identical(q.program.Types[i.Type].Go,obj.Type()){
         return intrinsic,irUnsupported(i.Span,"unsupported or mismatched canonical math/bits operation")
     }
-    if len(i.Results)==1&&!q.matchesValue(f,i.Results[0],types.Typ[intrinsic.resultKind()]){
-        return intrinsic,irUnsupported(i.Span,"canonical math/bits result differs from checked signature")
+    for n,v:=range i.Inputs{
+        if !q.matchesValue(f,v,types.Typ[intrinsic.parameterKind(n)]){
+            return intrinsic,irUnsupported(i.Span,"canonical math/bits input differs from checked signature")
+        }
+    }
+    seen:=map[IRValueID]bool{}
+    for _,v:=range i.Results{
+        if seen[v]||!q.matchesValue(f,v,types.Typ[intrinsic.resultKind()]){
+            return intrinsic,irUnsupported(i.Span,"canonical math/bits result differs from checked signature")
+        }
+        seen[v]=true
     }
     return intrinsic,nil
 }
@@ -231,8 +266,8 @@ func(q *typedIRBitsProvider) instruction(e irRustEmitter,i IRInstr)(string,bool,
     if inputRust!=fmt.Sprintf("u%d",width){return "",true,irUnsupported(i.Span,"math/bits input Rust width differs from checked Go width")}
     expectedResult:=inputRust
     if intrinsic.resultKind()==types.Int{expectedResult=fmt.Sprintf("i%d",q.program.IntBits)}
-    if len(i.Results)==1{
-        result,err:=e.valueType(i.Results[0]);if err!=nil{return "",true,err}
+    for _,id:=range i.Results{
+        result,err:=e.valueType(id);if err!=nil{return "",true,err}
         resultRust,err:=e.rustType(result);if err!=nil{return "",true,err}
         if resultRust!=expectedResult{return "",true,irUnsupported(i.Span,"math/bits result Rust type differs from checked Go width")}
     }
@@ -255,8 +290,35 @@ func(q *typedIRBitsProvider) instruction(e irRustEmitter,i IRInstr)(string,bool,
         // counts. All selected widths (8,16,32,64) divide 2^32, so
         // truncation to Rust's u32 rotate count preserves that residue.
         expression=fmt.Sprintf("%s.rotate_left(%s as u32)",e.value(i.Inputs[0]),e.value(i.Inputs[1]))
+    case "wide_add","wide_sub","wide_mul":
+        if width!=32&&width!=64{return "",true,irUnsupported(i.Span,"math/bits wide arithmetic requires a concrete 32/64-bit unsigned width")}
+        for _,id:=range i.Inputs[1:]{
+            actual,err:=e.valueType(id);if err!=nil{return "",true,err}
+            rust,err:=e.rustType(actual);if err!=nil{return "",true,err}
+            if rust!=inputRust{return "",true,irUnsupported(i.Span,"math/bits wide input Rust type differs from checked Go width")}
+        }
+        x,y:=e.value(i.Inputs[0]),e.value(i.Inputs[1])
+        if intrinsic.method=="wide_mul"{
+            // The full product of two w-bit integers fits 2w bits.
+            // Wrapping at the widened type is therefore exact and avoids
+            // an unnecessary debug overflow check on this operation.
+            wide:=fmt.Sprintf("u%d",2*width)
+            expression=fmt.Sprintf("{ let __rg_product = (%s as %s).wrapping_mul(%s as %s); ((__rg_product >> %d) as %s, __rg_product as %s) }",x,wide,y,wide,width,inputRust,inputRust)
+        }else{
+            // Go documents carry/borrow inputs as 0 or 1. For that
+            // domain the two overflowing operations' flags combine by
+            // eager boolean OR; their sum is at most one. Outside that documented
+            // domain no Go behavior is promised by this mapping.
+            op:="overflowing_add"
+            if intrinsic.method=="wide_sub"{op="overflowing_sub"}
+            expression=fmt.Sprintf("{ let (__rg_partial, __rg_first) = %s.%s(%s); let (__rg_result, __rg_second) = __rg_partial.%s(%s); (__rg_result, ((__rg_first | __rg_second) as %s)) }",x,op,y,op,e.value(i.Inputs[2]),inputRust)
+        }
     default:return "",true,irUnsupported(i.Span,"unsupported math/bits scalar operation")
     }
     if len(i.Results)==0{return "let _ = "+expression+";\n",true,nil}
+    if intrinsic.resultCount()==2{
+        // Stage both returned values before assigning any result slot.
+        return fmt.Sprintf("{ let (__rg_first_result, __rg_second_result) = %s; %s = __rg_first_result; %s = __rg_second_result; }\n",expression,e.value(i.Results[0]),e.value(i.Results[1])),true,nil
+    }
     return e.value(i.Results[0])+" = "+expression+";\n",true,nil
 }

@@ -32,12 +32,14 @@ func typedIRWorkerPlainGlobal(p *IRProgram,t types.Type)(size int64, array bool,
 }
 
 func prepareTypedIRWorkerGlobals(p *IRProgram,q *typedIRInterfacePlanner,m *typedIRParentMaps)(*typedIRWorkerGlobals,bool){return prepareTypedIRWorkerGlobalsWithCalls(p,q,m,nil)}
-func prepareTypedIRWorkerGlobalsWithCalls(p *IRProgram,q *typedIRInterfacePlanner,m *typedIRParentMaps,calls *typedIRParentCalls)(*typedIRWorkerGlobals,bool){
+func prepareTypedIRWorkerGlobalsWithCalls(p *IRProgram,q *typedIRInterfacePlanner,m *typedIRParentMaps,calls *typedIRParentCalls)(*typedIRWorkerGlobals,bool){return prepareTypedIRWorkerGlobalsWithRegion(p,q,m,calls,nil)}
+func prepareTypedIRWorkerGlobalsWithRegion(p *IRProgram,q *typedIRInterfacePlanner,m *typedIRParentMaps,calls *typedIRParentCalls,region *typedIRParentRegion)(*typedIRWorkerGlobals,bool){
     // Do not widen programs with no globals or workers that solely use pointers.
     has:=false
-    for _,s:=range p.Symbols[1:]{if s.Kind==IRSymbolVar&&(s.Global||s.External)&&!m.ordinaryGlobal(s.ID)&&!calls.ordinaryGlobal(s.ID)&&!calls.blankGlobal(s.ID)&&!m.blankGlobal(s.ID){has=true;break}}
+    for _,s:=range p.Symbols[1:]{if s.Kind==IRSymbolVar&&(s.Global||s.External)&&!m.ordinaryGlobal(s.ID)&&!calls.ordinaryGlobal(s.ID)&&!calls.blankGlobal(s.ID)&&!m.blankGlobal(s.ID)&&!region.globalSlot(s.ID)&&!region.blankGlobal(s.ID){has=true;break}}
     if !has{return nil,true}
-    if len(p.Packages)!=2||p.Entry==0||q==nil||q.program!=p||q.stock==nil||!q.stock.matches(p,q)||q.familyBindings==nil||q.familyBindings.Graph==nil||p.checkSourceSnapshot()!=nil||!typedIRSharedChannelStartupNoWorkers(p){return nil,false}
+    if len(p.Packages)!=2||p.Entry==0||q==nil||q.program!=p||q.stock==nil||!q.stock.matches(p,q)||q.familyBindings==nil||q.familyBindings.Graph==nil||p.checkSourceSnapshot()!=nil{return nil,false}
+    if region.globalScope(){if !typedIRRegionStartupNoWorkers(p){return nil,false}}else if !typedIRSharedChannelStartupNoWorkers(p){return nil,false}
     entry:=p.Function(p.Entry)
     if entry==nil||entry.Decl==nil||entry.Body==nil||entry.Package!=1{return nil,false}
     owner:=p.SourcePackage(1)
@@ -48,7 +50,7 @@ func prepareTypedIRWorkerGlobalsWithCalls(p *IRProgram,q *typedIRInterfacePlanne
     origins:=map[IRSymbolID]*types.Var{}
     sizes:=map[IRSymbolID]int64{}
     for _,s:=range p.Symbols[1:]{
-        if s.Kind!=IRSymbolVar||!s.Global&&!s.External||m.ordinaryGlobal(s.ID)||calls.ordinaryGlobal(s.ID)||calls.blankGlobal(s.ID)||m.blankGlobal(s.ID){continue}
+        if s.Kind!=IRSymbolVar||!s.Global&&!s.External||m.ordinaryGlobal(s.ID)||calls.ordinaryGlobal(s.ID)||calls.blankGlobal(s.ID)||m.blankGlobal(s.ID)||region.globalSlot(s.ID)||region.blankGlobal(s.ID){continue}
         if s.External||s.Package!=1||s.Type==0||int(s.Type)>=len(p.Types){return nil,false}
         obj,yes:=s.Object.(*types.Var)
         if !yes||obj.Pkg()!=owner.Type||obj.Parent()!=owner.Type.Scope()||owner.Type.Scope().Lookup(obj.Name())!=obj||!types.Identical(obj.Type(),p.Types[s.Type].Go){return nil,false}
@@ -58,7 +60,7 @@ func prepareTypedIRWorkerGlobalsWithCalls(p *IRProgram,q *typedIRInterfacePlanne
     }
     workerSpans:=map[IRSpan]*IRFunction{}
     for _,f:=range p.Functions {
-        if calls.owns(f){continue}
+        if calls.owns(f)||region.owns(f){continue}
         if f==nil||f.Body==nil&&!f.InitOwner||f.Receiver!=0||f.ManualAdapter!=0||f.RangeDeferOwner!=0||f.Package!=1{return nil,false}
         for _,b:=range f.Blocks {for at,i:=range b.Instrs{
             switch i.Op{
@@ -74,10 +76,13 @@ func prepareTypedIRWorkerGlobalsWithCalls(p *IRProgram,q *typedIRInterfacePlanne
                 if _,dup:=fr.spawns[k];dup{return nil,false}
                 copied:=i;copied.Inputs=slices.Clone(i.Inputs);fr.spawns[k]=typedIRFrozenArraySpawn{instruction:copied}
                 if prior:=workerSpans[i.Span];prior!=nil{return nil,false};workerSpans[i.Span]=w
-            case IRGoMethod,IRGoIndirect,IRDefer,IRFuncRef,IRMethodRef,IRMakeClosure:
+            case IRMethodRef:
+                if region.immediateMethodTarget(f,b.ID,at,i)!=nil{continue}
+                return nil,false
+            case IRGoMethod,IRGoIndirect,IRDefer,IRFuncRef,IRMakeClosure:
                 return nil,false
             case IRCall:
-                if calls.call(f,b.ID,at,i){continue}
+                if calls.call(f,b.ID,at,i)||region.at(f,b.ID,at,i)&&region.owns(p.Function(i.Symbol))||region.immediateMethodTarget(f,b.ID,at,i)!=nil{continue}
                 // No transitive worker/global/callable effects. Stock scalar
                 // conversions are already lowered to IRConvert.
                 if i.Callee!=0||i.Symbol==0||int(i.Symbol)>=len(p.Symbols)||p.Symbols[i.Symbol].Kind!=IRSymbolBuiltin{return nil,false}
@@ -85,9 +90,20 @@ func prepareTypedIRWorkerGlobalsWithCalls(p *IRProgram,q *typedIRInterfacePlanne
         }}
     }
     if len(fr.spawns)==0{return nil,false}
-    for _,f:=range p.Functions {if f!=entry&&!f.InitOwner&&!fr.worker(f)&&!calls.owns(f){return nil,false}}
-    byBody:=map[*ast.BlockStmt]*IRFunction{}
-    for _,f:=range p.Functions{if !f.InitOwner{if byBody[f.Body]!=nil{return nil,false};byBody[f.Body]=f}}
+    for _,f:=range p.Functions {if f!=entry&&!f.InitOwner&&!fr.worker(f)&&!calls.owns(f)&&!region.owns(f){return nil,false}}
+    byBody:=map[*ast.BlockStmt][]*IRFunction{}
+    for _,f:=range p.Functions{
+        if f==nil{return nil,false}
+        if f.InitOwner{continue}
+        if f.Body==nil{return nil,false}
+        byBody[f.Body]=append(byBody[f.Body],f)
+    }
+    // Multiple physical generic instances may share one lexical Go
+    // body only when every one is independently ordinary. Evaluated
+    // frozen-root references in such a body remain outside this proof.
+    // A checker-folded reference must be proved in every physical
+    // instance; the complete physical root census visits every one.
+    for _,frames:=range byBody{if len(frames)>1{for _,f:=range frames{if !region.owns(f){return nil,false}}}}
     // A mixed ordinary startup is allowed to consume plain worker snapshot
     // roots by value only at an exact original checked InitOrder RHS. It is
     // not a grant to any ordinary helper, arbitrary init effect or alias.
@@ -122,6 +138,16 @@ func prepareTypedIRWorkerGlobalsWithCalls(p *IRProgram,q *typedIRInterfacePlanne
             }
         }
     }
+    // A mixed representation region can sample only the exact shared
+    // by-value root consumed in an original checked startup RHS; the
+    // physical root/store census and all per-launch write fences below
+    // still apply unchanged.
+    var regionInit *IRFunction
+    var regionRHS map[ast.Node]bool
+    if region.globalScope(){
+        if region.p!=p||region.census.init!=p.Function(p.Packages[1].InitFunction){return nil,false}
+        regionInit=region.census.init;regionRHS=region.census.initRHS
+    }
     for id,obj:=range origins{
         sy:=p.Symbols[id]
         // Every variable reference in checked Go must reappear as exactly one
@@ -147,16 +173,31 @@ func prepareTypedIRWorkerGlobalsWithCalls(p *IRProgram,q *typedIRInterfacePlanne
             }}
         }}
         if initial!=1{return nil,false}
+        lexicalUses:
         for use,actual:=range owner.Info.Uses{
             if actual!=obj{continue}
+            if typedIRGlobalDeclarationOnlyUse(p,q.familyBindings,owner,id,use,parents){continue}
             // Only uses that are independently tied to an emitted lexical owner.
             var f *IRFunction
+            var lexicalOwner ast.Node
             for n:=ast.Node(use);n!=nil;n=parents[n]{
-                if body,yes:=n.(*ast.BlockStmt);yes&&byBody[body]!=nil{f=byBody[body];break}
-                if mixedInit!=nil&&calls.startupShared(id)&&initExpr[n]{f=mixedInit;break}
+                if body,yes:=n.(*ast.BlockStmt);yes&&len(byBody[body])!=0{
+                    frames:=byBody[body]
+                    if len(frames)>1{
+                        for _,frame:=range frames{if !region.owns(frame)||!typedIRFoldedGlobalUse(p,q.familyBindings,owner,frame,id,use,parents){return nil,false}}
+                        continue lexicalUses
+                    }
+                    f=frames[0];break
+                }
+                if mixedInit!=nil&&initExpr[n]{f=mixedInit;break}
                 if headerInit!=nil&&headerRHS[n]{f=headerInit;break}
+                if regionInit!=nil&&regionRHS[n]{f=regionInit;break}
+                switch n.(type){case *ast.FuncDecl,*ast.FuncLit:lexicalOwner=n;goto ownerFound}
             }
-            if f==nil{return nil,false}
+        ownerFound:
+            if f==nil{if typedIRGlobalUnemittedLexicalOwner(p,q.familyBindings,owner,parents,lexicalOwner){continue};return nil,false}
+            if typedIRFoldedGlobalUse(p,q.familyBindings,owner,f,id,use,parents){continue}
+            if f.InitOwner&&!(f==mixedInit&&calls.startupShared(id)||f==headerInit&&headerInit!=nil||f==regionInit&&region.startupShared(id)){return nil,false}
             var n ast.Node=use
             for{par,yes:=parents[n].(*ast.ParenExpr);if !yes||par.X!=n{break};n=par}
             write:=false
@@ -181,7 +222,7 @@ func prepareTypedIRWorkerGlobalsWithCalls(p *IRProgram,q *typedIRInterfacePlanne
                 k:=useKey{f,pl.Span}
                 if f.InitOwner{
                     if _,isRead:=uses[k];!isRead{initRoots[pl.ID]=true;continue}
-                    if !(f==mixedInit&&calls.startupShared(id)||f==headerInit&&headerInit!=nil){return nil,false}
+                    if !(f==mixedInit&&calls.startupShared(id)||f==headerInit&&headerInit!=nil||f==regionInit&&region.startupShared(id)){return nil,false}
                 }
                 if _,found:=uses[k];!found{return nil,false};roots[pl.ID]=k
             }

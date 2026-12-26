@@ -1,0 +1,253 @@
+package compiler
+
+import (
+    "fmt"
+    "go/types"
+)
+
+// Exactly these stock scalar signatures are admitted. The source proof
+// independently checks and follows their pinned actual Go bodies.
+func typedIRMathPureRootNames()map[string]bool{
+    return map[string]bool{"Float64bits":true,"Float64frombits":true,"Float32bits":true,"Float32frombits":true,"Inf":true,"NaN":true,"IsInf":true,"IsNaN":true,"Abs":true,"Copysign":true,"Signbit":true,"Sqrt":true,"Round":true}
+}
+func typedIRMathPureBitName(name string)bool{
+    switch name{case "Float64bits","Float64frombits","Float32bits","Float32frombits":return true}
+    return false
+}
+type typedIRMathPureOperation struct{
+    name string
+    params []types.BasicKind
+    result types.BasicKind
+}
+func typedIRMathPureSignature(fn *types.Func)(typedIRMathPureOperation,bool,error){
+    if fn==nil||fn.Pkg()==nil||fn.Pkg().Path()!="math"||fn.Origin()!=fn||fn.Pkg().Scope().Lookup(fn.Name())!=fn{
+        return typedIRMathPureOperation{},false,nil
+    }
+    i:=typedIRMathPureOperation{name:fn.Name()}
+    switch i.name{
+    case "Float32bits":i.params,i.result=[]types.BasicKind{types.Float32},types.Uint32
+    case "Float32frombits":i.params,i.result=[]types.BasicKind{types.Uint32},types.Float32
+    case "Float64bits":i.params,i.result=[]types.BasicKind{types.Float64},types.Uint64
+    case "Float64frombits":i.params,i.result=[]types.BasicKind{types.Uint64},types.Float64
+    case "Inf":i.params,i.result=[]types.BasicKind{types.Int},types.Float64
+    case "NaN":i.result=types.Float64
+    case "IsInf":i.params,i.result=[]types.BasicKind{types.Float64,types.Int},types.Bool
+    case "IsNaN","Signbit":i.params,i.result=[]types.BasicKind{types.Float64},types.Bool
+    case "Abs","Sqrt","Round":i.params,i.result=[]types.BasicKind{types.Float64},types.Float64
+    case "Copysign":i.params,i.result=[]types.BasicKind{types.Float64,types.Float64},types.Float64
+    default:return typedIRMathPureOperation{},false,nil
+    }
+    bad:=func()(typedIRMathPureOperation,bool,error){return i,true,fmt.Errorf("canonical stock math signature differs: %s",fn.Name())}
+    sig,ok:=fn.Type().(*types.Signature)
+    if !ok||sig.Recv()!=nil||sig.Variadic()||typedIRParamLen(sig.RecvTypeParams())!=0||
+        typedIRParamLen(sig.TypeParams())!=0||sig.Params().Len()!=len(i.params)||sig.Results().Len()!=1||
+        !types.Identical(sig.Results().At(0).Type(),types.Typ[i.result]){return bad()}
+    for n,kind:=range i.params{
+        if !types.Identical(sig.Params().At(n).Type(),types.Typ[kind]){return bad()}
+    }
+    return i,true,nil
+}
+type typedIRMathPureProvider struct{
+    program *IRProgram
+    stock *types.Package
+    receipt *typedIRMathPureSourceReceipt
+    owners map[*types.Package]bool
+}
+func(q *typedIRMathPureProvider) symbol(id IRSymbolID)types.Object{
+    if q==nil||q.program==nil||id==0||int(id)>=len(q.program.Symbols){return nil}
+    return q.program.Symbols[id].Object
+}
+func(q *typedIRMathPureProvider) valueMatches(f *IRFunction,id IRValueID,kind types.BasicKind)bool{
+    if f==nil||id==0||int(id)>=len(f.Values){return false}
+    t:=f.Values[id].Type
+    return t!=0&&int(t)<len(q.program.Types)&&q.program.Types[t].Go!=nil&&types.Identical(q.program.Types[t].Go,types.Typ[kind])
+}
+func(q *typedIRMathPureProvider) checkCall(f *IRFunction,i IRInstr)(typedIRMathPureOperation,error){
+    fn,_:=q.symbol(i.Symbol).(*types.Func)
+    op,ok,err:=typedIRMathPureSignature(fn)
+    if err!=nil{return op,err}
+    if !ok||fn.Pkg()!=q.stock||i.Op!=IRCall||i.Callee!=0||i.Receiver!=IRReceiverNone||
+        i.Closure!=0||i.Spread||i.Ellipsis||len(i.Places)!=0||len(i.FieldPath)!=0||
+        len(i.Inputs)!=len(op.params)||len(i.Results)>1||i.Type==0||int(i.Type)>=len(q.program.Types){
+        return op,irUnsupported(i.Span,"unsupported or mismatched canonical pure math call")
+    }
+    declaration,callable:=typedIRStockFunctionSignatures(fn,q.program.Types[i.Type].Go)
+    if declaration==nil||callable==nil||!types.Identical(declaration,callable){
+        return op,irUnsupported(i.Span,"canonical pure math callable signature differs")
+    }
+    for n,v:=range i.Inputs{
+        if !q.valueMatches(f,v,op.params[n]){return op,irUnsupported(i.Span,"canonical pure math argument differs from checked type")}
+    }
+    if len(i.Results)==1&&!q.valueMatches(f,i.Results[0],op.result){
+        return op,irUnsupported(i.Span,"canonical pure math result differs from checked type")
+    }
+    return op,nil
+}
+
+// Require the actual concrete command root and reject a loaded testing
+// profile, not only selected test calls. Libraries and tests have a
+// different initialization contract; neither inherits this receipt.
+func typedIRMathPureOrdinaryCommand(p *IRProgram,profile *typedIRStockProfile)bool{
+    if p==nil||profile==nil||profile!=p.StockProfile||p.Entry==0||int(p.Entry)>=len(p.Symbols)||
+        len(p.TestRoots)!=0||p.TestingPackage!=nil||p.TestingType!=nil||
+        len(p.TestingProfile)!=0||p.TestingGoVersion!=""||p.TestingGoRoot!=""||
+        p.archiveSource!=nil||p.manualPlan!=nil||p.ownedV7!=nil||p.manualOrdinaryResources!=nil||
+        p.localSourceDisposition!=nil||p.selectedSourceDispositions!=nil||p.manualUnsafeRegions!=nil||
+        p.externalPlan!=nil||p.dependencyCapsuleInput!=nil{return false}
+    entry:=p.Function(p.Entry)
+    if entry==nil||entry.Symbol!=p.Entry||entry.Instance==0||entry.Entry==0{return false}
+    obj,ok:=p.Symbols[p.Entry].Object.(*types.Func)
+    source:=p.SourcePackage(entry.Package)
+    return ok&&obj!=nil&&source!=nil&&source.Type!=nil&&source.Type.Name()=="main"&&
+        obj.Name()=="main"&&obj.Pkg()==source.Type&&source.Type.Scope().Lookup("main")==obj
+}
+
+// This proof is limited to ordinary direct commands. Every actual stock
+// Math use must be one of the eleven checked direct pure calls; no
+// import-only, retained-function, unknown-function, global or unsafe
+// capability is implied. Other direct stock imports retain their own
+// independent startup proof obligations.
+func prepareTypedIRMathPureProvider(p *IRProgram,profile *typedIRStockProfile)(*typedIRMathPureProvider,error){
+    if p==nil||len(p.Packages)==0{return nil,fmt.Errorf("missing actual pure math typed IR program")}
+    q:=&typedIRMathPureProvider{program:p,owners:map[*types.Package]bool{}}
+    // Do not impose any new source checks on programs with no selected
+    // stock math package; this projection is opt-in by real import/use.
+    if !p.StockPaths["math"]{return q,nil}
+    imported:=map[*types.Package]bool{}
+    for _,row:=range p.Packages[1:]{
+        if row.Source==nil||row.Source.Type==nil{return nil,fmt.Errorf("missing actual source package in math preparation")}
+        source:=row.Source.Type
+        for _,dep:=range source.Imports(){
+            if dep.Path()!="math"||!p.StockPaths["math"]||p.packageIDs[dep]!=0{continue}
+            if q.stock!=nil&&q.stock!=dep{return nil,fmt.Errorf("duplicate actual stock math identities")}
+            q.stock=dep
+            imported[source]=true
+        }
+    }
+    if q.stock==nil{return q,nil}
+    for _,f:=range p.Functions{
+        source:=p.SourcePackage(f.Package)
+        if source==nil||source.Type==nil{return nil,fmt.Errorf("pure math use lacks source package")}
+        for _,place:=range f.Places[1:]{
+            if obj:=q.symbol(place.Symbol);obj!=nil&&obj.Pkg()==q.stock{
+                return nil,irUnsupported(place.Span,"stock math state is outside the pure projection")
+            }
+        }
+        for _,block:=range f.Blocks[1:]{for _,i:=range block.Instrs{
+            obj:=q.symbol(i.Symbol)
+            if obj==nil||obj.Pkg()!=q.stock{continue}
+            if !imported[source.Type]{return nil,irUnsupported(i.Span,"pure math call lacks actual direct stock import")}
+            if _,err:=q.checkCall(f,i);err!=nil{return nil,err}
+            if q.receipt==nil{
+                if !typedIRMathPureOrdinaryCommand(p,profile){
+                    return nil,irUnsupported(i.Span,"pure math projection requires its ordinary checked stock command profile")
+                }
+                receipt,err:=authenticateTypedIRMathPureSource(p,q.stock)
+                if err!=nil{return nil,err}
+                q.receipt=receipt
+            }
+            q.owners[source.Type]=true
+        }}
+    }
+    return q,nil
+}
+func(q *typedIRMathPureProvider) ownsStandardImport(source,dep *types.Package)bool{
+    if q==nil||q.receipt==nil||q.program==nil||source==nil||dep==nil||dep!=q.stock||
+        q.receipt.stock!=dep||q.receipt.program!=q.program||q.receipt.profile!=q.program.StockProfile||
+        !typedIRMathPureOrdinaryCommand(q.program,q.receipt.profile)||
+        q.program.packageIDs[source]==0||q.program.packageIDs[dep]!=0||!q.owners[source]||!q.program.StockPaths["math"]{return false}
+    for _,actual:=range source.Imports(){if actual==dep{return true}}
+    return false
+}
+func(q *typedIRMathPureProvider) revalidate()error{
+    if q==nil||len(q.owners)==0{return nil}
+    for source:=range q.owners{
+        if !q.ownsStandardImport(source,q.stock){return fmt.Errorf("lost actual pure math direct source import owner")}
+    }
+    current,err:=authenticateTypedIRMathPureSource(q.program,q.stock)
+    if err!=nil{return err}
+    if !q.receipt.same(current){return fmt.Errorf("different final pure math selected-source receipt")}
+    return nil
+}
+func typedIRMathPureRustKind(kind types.BasicKind)string{
+    switch kind{
+    case types.Int:return "i64"
+    case types.Bool:return "bool"
+    case types.Float32:return "f32"
+    case types.Float64:return "f64"
+    case types.Uint32:return "u32"
+    case types.Uint64:return "u64"
+    }
+    return ""
+}
+func(q *typedIRMathPureProvider) instruction(e irRustEmitter,i IRInstr)(string,bool,error){
+    if q==nil||q.program!=e.p||q.stock==nil||e.fn==nil{return "",false,nil}
+    obj:=q.symbol(i.Symbol)
+    if obj==nil||obj.Pkg()!=q.stock{return "",false,nil}
+    source:=q.program.SourcePackage(e.fn.Package)
+    if source==nil||!q.ownsStandardImport(source.Type,obj.Pkg()){
+        return "",true,irUnsupported(i.Span,"pure math call lacks exact source/effect owner")
+    }
+    op,err:=q.checkCall(e.fn,i)
+    if err!=nil{return "",true,err}
+    args:=make([]string,len(i.Inputs))
+    for n,id:=range i.Inputs{
+        ty,err:=e.valueType(id);if err!=nil{return "",true,err}
+        rust,err:=e.rustType(ty);if err!=nil{return "",true,err}
+        if want:=typedIRMathPureRustKind(op.params[n]);want==""||rust!=want{
+            return "",true,irUnsupported(i.Span,"pure math input Rust carrier differs from checked Go type")
+        }
+        args[n]=e.value(id)
+    }
+    if len(i.Results)==1{
+        ty,err:=e.valueType(i.Results[0]);if err!=nil{return "",true,err}
+        rust,err:=e.rustType(ty);if err!=nil{return "",true,err}
+        if want:=typedIRMathPureRustKind(op.result);want==""||rust!=want{
+            return "",true,irUnsupported(i.Span,"pure math result Rust carrier differs from checked Go type")
+        }
+    }
+    // Stay within the exact IEEE representations. Rust's generic NaN
+    // constants/payload policies are not substitutes for observed Go
+    // bits. Bit masks preserve payloads (including signaling NaNs) and
+    // handle signed zero without floating-point arithmetic.
+    const sign="0x8000000000000000u64"
+    const magnitude="0x7fffffffffffffffu64"
+    const inf="0x7ff0000000000000u64"
+    var expression string
+    switch op.name{
+    case "Float32bits","Float64bits":
+        expression=args[0]+".to_bits()"
+    case "Float32frombits":
+        expression="f32::from_bits("+args[0]+")"
+    case "Float64frombits":
+        expression="f64::from_bits("+args[0]+")"
+    case "NaN":
+        expression="f64::from_bits(0x7ff8000000000001u64)"
+    case "Inf":
+        expression=fmt.Sprintf("f64::from_bits(if %s < 0 { 0xfff0000000000000u64 } else { %s })",args[0],inf)
+    case "IsNaN":
+        expression=fmt.Sprintf("((%s.to_bits() & %s) > %s)",args[0],magnitude,inf)
+    case "IsInf":
+        expression=fmt.Sprintf("{ let __rg_bits = %s.to_bits(); (__rg_bits & %s) == %s && (%s == 0 || ((__rg_bits & %s) != 0) == (%s < 0)) }",args[0],magnitude,inf,args[1],sign,args[1])
+    case "Signbit":
+        expression=fmt.Sprintf("((%s.to_bits() & %s) != 0)",args[0],sign)
+    case "Abs":
+        expression=fmt.Sprintf("f64::from_bits(%s.to_bits() & %s)",args[0],magnitude)
+    case "Copysign":
+        expression=fmt.Sprintf("f64::from_bits((%s.to_bits() & %s) | (%s.to_bits() & %s))",args[0],magnitude,args[1],sign)
+    case "Sqrt":
+        // The pinned Go AMD64 compiler uses SQRTSD. Its measured
+        // invalid operand and NaN quieting bits are deterministic;
+        // do not rely on Rust's unspecified NaN payload selection.
+        // Nonnegative finite input uses the native correctly rounded sqrt.
+        expression=fmt.Sprintf("{ let __rg_bits = %s.to_bits(); let __rg_abs = __rg_bits & %s; if __rg_abs > %s { f64::from_bits(__rg_bits | 0x0008000000000000u64) } else if __rg_abs == 0 || __rg_bits == %s { f64::from_bits(__rg_bits) } else if (__rg_bits & %s) != 0 { f64::from_bits(0xfff8000000000000u64) } else { %s.sqrt() } }",args[0],magnitude,inf,inf,sign,args[0])
+    case "Round":
+        // Go's AMD64 source preserves all NaN bits and has no
+        // fractional part at |x| >= 2^52. Preserve signed zero for
+        // |x| < 0.5; ordinary finite ties-away use native Rust round.
+        expression=fmt.Sprintf("{ let __rg_bits = %s.to_bits(); let __rg_abs = __rg_bits & %s; if __rg_abs >= 0x4330000000000000u64 { f64::from_bits(__rg_bits) } else if __rg_abs < 0x3fe0000000000000u64 { f64::from_bits(__rg_bits & %s) } else { %s.round() } }",args[0],magnitude,sign,args[0])
+    default:return "",true,irUnsupported(i.Span,"unsupported canonical pure math operation")
+    }
+    if len(i.Results)==0{return "let _ = "+expression+";\n",true,nil}
+    return e.value(i.Results[0])+" = "+expression+";\n",true,nil
+}

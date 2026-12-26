@@ -74,6 +74,38 @@ func main(){c:=make(chan any,1);go worker(c);println(result(7),(<-c).(uint16))}
   if err=emitTypedIR(p,q);err!=nil{t.Fatal(err)}
   em:=irRustEmitter{p:p};rs:=string(p.Compiler.files["src/go/program.rs"])
   if strings.Contains(rs,"pub static "+em.unqualified(blank)+":"){t.Fatal("blank declaration acquired Rust storage")}
+  if !row.typeOnly{
+   // The actual checked blank RHS must still execute as part of the
+   // synthetic package initializer, before explicit init and main.
+   src:=p.SourcePackage(1)
+   recordObj,ok:=src.Type.Scope().Lookup("record").(*types.Func)
+   if !ok{t.Fatal("missing actual startup RHS function")}
+   var record IRSymbolID
+   for _,f:=range p.Functions{if p.Symbols[f.Symbol].Object==recordObj{
+    if record!=0{t.Fatal("duplicate actual startup RHS function")};record=f.Symbol
+   }}
+   if record==0{t.Fatal("actual retained startup RHS function not lowered")}
+   var rhs IRSpan
+   matched:=0
+   for _,init:=range src.Info.InitOrder{if len(init.Lhs)==1&&init.Lhs[0]==p.Symbols[blank].Object{rhs=p.SpanNode(init.Rhs);matched++}}
+   if matched!=1{t.Fatal("actual checked blank initializer RHS missing")}
+   calls:=0
+   init:=p.Function(pkg.InitFunction)
+   for _,block:=range init.Blocks[1:]{for _,i:=range block.Instrs{
+    if i.Op==IRCall&&i.Symbol==record&&i.Callee==0&&len(i.Inputs)==0&&i.Span==rhs{calls++}
+   }}
+   if calls!=1{t.Fatal("actual blank RHS call missing from synthetic initializer")}
+   marker:="pub fn "+em.unqualified(init.Symbol)+"("
+   start:=strings.Index(rs,marker)
+   if start<0{t.Fatal("missing emitted synthetic initializer")}
+   body:=rs[start+len(marker):]
+   if next:=strings.Index(body,"\npub fn ");next>=0{body=body[:next]}
+   if strings.Count(body,em.symbol(record)+"()")!=1{t.Fatal("actual blank RHS call did not emit once inside synthetic initializer")}
+   root:=string(p.Compiler.files["src/main.rs"])
+   first,second,last:="    "+em.symbol(pkg.InitFunction)+"();\n","    "+em.symbol(pkg.InitFuncs[0])+"();\n","    "+em.symbol(p.Entry)+"();\n"
+   want:=first+second+last
+   if !strings.Contains(root,want)||strings.Count(root,first)!=1||strings.Count(root,second)!=1||strings.Count(root,last)!=1{t.Fatal("emitted package initialization order is not synthetic, explicit init, main")}
+  }
   if row.typeOnly&&strings.Contains(string(p.Compiler.files["src/go_memory_types.rs"]),"struct "+em.memoryRecordName(p.Symbols[blank].Type)+" "){t.Fatal("type-only blank became a physical layout root")}
  })}
 }

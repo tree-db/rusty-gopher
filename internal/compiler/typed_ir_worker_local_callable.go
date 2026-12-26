@@ -257,12 +257,29 @@ func typedIRWorkerLocalCells(b *typedIRInstanceBindings,f *IRFunction)bool{
 // Its effect targets come from the closed synchronous graph's complete
 // checked formations, not from a guessed callee or another worker.
 func typedIRWorkerLocalIndirect(b *typedIRInstanceBindings,f *IRFunction,i IRInstr)(*types.Signature,error){
+    return typedIRWorkerLocalIndirectWithLookups(b,f,i,
+        func(span IRSpan,accept func(ast.Expr)bool)(ast.Expr,*Package,*typedIRInstance,bool){
+            return typedIRWorkerLocalSource(b,f,span,accept)
+        },
+        func(id IRValueID)(IRInstr,bool){
+            if f==nil{return IRInstr{},false}
+            var producer IRInstr
+            count:=0
+            for _,block:=range f.Blocks[1:]{for _,op:=range block.Instrs{for _,v:=range op.Results{
+                if v==id{producer=op;count++}
+            }}}
+            return producer,count==1
+        })
+}
+func typedIRWorkerLocalIndirectWithLookups(b *typedIRInstanceBindings,f *IRFunction,i IRInstr,
+    sourceLookup func(IRSpan,func(ast.Expr)bool)(ast.Expr,*Package,*typedIRInstance,bool),
+    producerLookup func(IRValueID)(IRInstr,bool))(*types.Signature,error){
     fail:=func()(*types.Signature,error){return nil,irUnsupported(i.Span,"unproved actual worker-local indirect invocation")}
-    if b==nil||b.Program==nil||b.Graph==nil||f==nil||i.Op!=IRCall||i.Symbol!=0||i.Callee==0||
+    if b==nil||b.Program==nil||b.Graph==nil||f==nil||sourceLookup==nil||producerLookup==nil||i.Op!=IRCall||i.Symbol!=0||i.Callee==0||
         i.Instance!=0||i.Closure!=0||i.Receiver!=IRReceiverNone||i.DeclaringReceiver!=0||len(i.FieldPath)!=0||len(i.Places)!=0||
         i.Spread||i.BoundMask!=0||len(i.CompositeKeys)!=0||i.Token!=0||i.Constant!=nil||i.Index!=0{return fail()}
     p:=b.Program
-    expr,_,_,ok:=typedIRWorkerLocalSource(b,f,i.Span,func(e ast.Expr)bool{_,yes:=e.(*ast.CallExpr);return yes})
+    expr,_,_,ok:=sourceLookup(i.Span,func(e ast.Expr)bool{_,yes:=e.(*ast.CallExpr);return yes})
     if !ok{return fail()}
     call,ok:=expr.(*ast.CallExpr);if !ok||call.Ellipsis.IsValid()!=i.Ellipsis{return fail()}
     ref,ok:=b.Graph.Resolve(f.Instance,call.Fun)
@@ -272,16 +289,11 @@ func typedIRWorkerLocalIndirect(b *typedIRInstanceBindings,f *IRFunction,i IRIns
     case typedIRBoundMethod,typedIRClosureValue:
         // A directly invoked literal/method samples its own actual
         // constructor. It cannot borrow another matching local value.
-        count:=0
-        for _,block:=range f.Blocks[1:]{for _,op:=range block.Instrs{for _,v:=range op.Results{
-            if v!=i.Callee{continue}
-            if op.Span!=p.SpanNode(call.Fun){return fail()}
-            if ref.Kind==typedIRBoundMethod{
-                if op.Op!=IRMethodRef||op.Instance!=ref.Instance{return fail()}
-            }else if op.Op!=IRMakeClosure||op.Closure!=ref.Closure{return fail()}
-            count++
-        }}}
-        if count!=1{return fail()}
+        op,ok:=producerLookup(i.Callee)
+        if !ok||op.Span!=p.SpanNode(call.Fun){return fail()}
+        if ref.Kind==typedIRBoundMethod{
+            if op.Op!=IRMethodRef||op.Instance!=ref.Instance{return fail()}
+        }else if op.Op!=IRMakeClosure||op.Closure!=ref.Closure{return fail()}
     default:return fail()
     }
     sig:=typedIRWorkerLocalValueSignature(p,f,i.Callee)

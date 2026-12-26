@@ -1,0 +1,7 @@
+package main
+
+import "example.test/manualregeneration/ledger"
+
+func main(){
+    println("scores",ledger.Score(-4),ledger.Score(0),ledger.Score(6))
+}

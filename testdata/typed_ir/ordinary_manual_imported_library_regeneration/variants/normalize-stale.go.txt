@@ -1,0 +1,14 @@
+package ledger
+
+func positive(done chan int64, value int64){done <- value + 3}
+func negative(done chan int64, value int64){done <- -value + 3}
+
+// Normalize selects a local function variable before one synchronized
+// goroutine. Its public ABI is just an owned scalar.
+func Normalize(value int64) int64 {
+    done := make(chan int64, 1)
+    worker := positive
+    if value < 0 { worker = negative }
+    go worker(done, value)
+    return <-done + 1
+}
