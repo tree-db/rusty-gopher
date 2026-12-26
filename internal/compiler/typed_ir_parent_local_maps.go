@@ -15,6 +15,7 @@ type typedIRParentMaps struct {
     places map[*IRFunction]map[IRPlaceID]bool
     lookups map[*IRFunction]map[IRPlaceID]bool
     cases map[IRTypeID]bool
+    sendCount, nilSends int
 }
 func (m *typedIRParentMaps) slot(id IRSymbolID) bool {return m!=nil&&m.slots[id]}
 func (m *typedIRParentMaps) value(f *IRFunction,id IRValueID) bool {return m!=nil&&m.values[f][id]}
@@ -43,7 +44,7 @@ func prepareTypedIRParentMaps(p *IRProgram,q *typedIRInterfacePlanner)*typedIRPa
     entry:=p.Function(p.Entry);if entry==nil||entry.Body==nil||entry.Decl==nil{return nil}
     pkg:=p.SourcePackage(1);if pkg==nil||pkg.Info==nil||pkg.Type==nil||!pkg.Type.Complete()||len(pkg.Type.Imports())!=0{return nil}
     parents,ok:=typedIRFrozenArraySourceParents(p,1,nil);if !ok{return nil}
-    plan:=&typedIRParentMaps{p,map[IRSymbolID]bool{},map[*IRFunction]map[IRValueID]bool{},map[*IRFunction]map[IRPlaceID]bool{},map[*IRFunction]map[IRPlaceID]bool{},map[IRTypeID]bool{}}
+    plan:=&typedIRParentMaps{program:p,slots:map[IRSymbolID]bool{},values:map[*IRFunction]map[IRValueID]bool{},places:map[*IRFunction]map[IRPlaceID]bool{},lookups:map[*IRFunction]map[IRPlaceID]bool{},cases:map[IRTypeID]bool{}}
     byBody:=map[*ast.BlockStmt]*IRFunction{}
     workers:=map[*IRFunction]bool{}
     channels:=0
@@ -79,12 +80,37 @@ func prepareTypedIRParentMaps(p *IRProgram,q *typedIRInterfacePlanner)*typedIRPa
         }}
     }
     if channels==0{return nil}
+    // A typed nil literal is lowered directly as IRZero, not always IRBox.
+    // Collect exact source spans only for the Go universe nil in an actual
+    // send value (possibly under a conversion to an empty interface).
+    // This excludes a variable load, a default local zero, and (*T)(nil).
+    nilSources:=map[IRSpan]bool{}
+    for _,fid:=range p.Packages[1].Files{
+        ast.Inspect(p.Files[fid].AST,func(n ast.Node)bool{
+            send,ok:=n.(*ast.SendStmt);if !ok{return true}
+            raw:=ast.Unparen(send.Value)
+            expr:=raw
+            if call,yes:=raw.(*ast.CallExpr);yes{
+                if len(call.Args)!=1||call.Ellipsis.IsValid()||!pkg.Info.Types[call.Fun].IsType()||!typedIRSharedEmptyInterface(pkg.Info.Types[call].Type){return true}
+                expr=ast.Unparen(call.Args[0])
+            }
+            id,yes:=expr.(*ast.Ident);if !yes||pkg.Info.Uses[id]!=types.Universe.Lookup("nil"){return true}
+            span:=p.SpanNode(raw);if span.File!=0{nilSources[span]=true}
+            return true
+        })
+    }
     // Inventory only values that are actually sent, not every interface
     // construction elsewhere in main. The first scope handles direct boxing;
     // an opaque header/load or merged producer requires a later dataflow proof.
     for _,f:=range p.Functions{
         boxes:=map[IRValueID]IRTypeID{}
         for _,b:=range f.Blocks{for _,i:=range b.Instrs{
+            if i.Op==IRZero&&nilSources[i.Span]{
+                if len(i.Results)!=1||len(i.Inputs)!=0||len(i.Places)!=0||i.Symbol!=0||i.Callee!=0||i.Type==0||int(i.Type)>=len(p.Types)||!typedIRSharedEmptyInterface(p.Types[i.Type].Go){return nil}
+                v:=i.Results[0];t,err:=irInterfaceValueType(p,f,v);if err!=nil||!types.Identical(t,p.Types[i.Type].Go)||f.Values[v].Type!=i.Type{return nil}
+                if _,dup:=boxes[v];dup{return nil};boxes[v]=0
+                continue
+            }
             if i.Op!=IRBox{continue}
             t,err:=irInterfaceValueType(p,f,i.Inputs[0]);if err!=nil{return nil}
             var id IRTypeID
@@ -94,7 +120,7 @@ func prepareTypedIRParentMaps(p *IRProgram,q *typedIRInterfacePlanner)*typedIRPa
         sends:=func(ch,v IRValueID)bool{
             t,err:=irInterfaceValueType(p,f,ch);if err!=nil||t==nil{return false}
             c,yes:=t.Underlying().(*types.Chan);if !yes||!typedIRSharedEmptyInterface(c.Elem()){return false}
-            id,yes:=boxes[v];if !yes{return false};if id!=0{plan.cases[id]=true};return true
+            id,yes:=boxes[v];if !yes{return false};plan.sendCount++;if id!=0{plan.cases[id]=true}else{plan.nilSends++};return true
         }
         for _,b:=range f.Blocks{for _,i:=range b.Instrs{
             switch i.Op{
@@ -103,7 +129,7 @@ func prepareTypedIRParentMaps(p *IRProgram,q *typedIRInterfacePlanner)*typedIRPa
             }
         }}
     }
-    if len(plan.cases)==0{return nil}
+    if plan.sendCount==0{return nil}
     allowedFrame:=func(f *IRFunction)bool{return f!=nil&&(f==entry||f.InitOwner)}
     frameOf:=func(n ast.Node)*IRFunction{for n!=nil{if b,yes:=n.(*ast.BlockStmt);yes&&byBody[b]!=nil{return byBody[b]};n=parents[n]};return nil}
     globals:=map[IRSymbolID]bool{}
