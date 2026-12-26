@@ -34,11 +34,12 @@ jobs:
           test "$(git rev-parse HEAD^{tree})" = "$(git rev-parse "$EVENT_HEAD^{tree}")"
           test "$(git rev-parse HEAD:internal/compiler)" = '3be33aae564e0f57fe7c33f4c968d389fffc9237'
           test "$(git rev-parse HEAD:internal/compiler/runtime)" = 'a2944a6335a58ebc4d770bdf36f0e64315fde584'
-          paths="$(printf '%s\n' '.github/workflows/typed-ir-conditional-interface-dispatch-neutral.yml' 'scripts/verify/verify-typed-ir-conditional-interface-dispatch-neutral.py' 'testdata/typed_ir/conditional_interface_dispatch_neutral/go.mod.txt' 'testdata/typed_ir/conditional_interface_dispatch_neutral/main.go.txt')"
+          paths="$(printf '%s\n' '.github/workflows/typed-ir-conditional-interface-dispatch-neutral.yml' 'scripts/verify/verify-typed-ir-conditional-interface-dispatch-neutral.py' 'testdata/typed_ir/conditional_interface_dispatch_neutral/go.mod.txt' 'testdata/typed_ir/conditional_interface_dispatch_neutral/main.go.txt' 'testdata/typed_ir/conditional_interface_dispatch_neutral/review-main.go.txt')"
           test "$(git diff --name-only --no-renames "$expected_base" "$EVENT_HEAD" | LC_ALL=C sort)" = "$paths"
           test "$(git hash-object testdata/typed_ir/conditional_interface_dispatch_neutral/go.mod.txt)" = '92c2e1a1984ef36b4fb5e903c576a77ce2dbf108'
           test "$(git hash-object testdata/typed_ir/conditional_interface_dispatch_neutral/main.go.txt)" = 'ee2fa7f6e3b6e5ee06a935168d7dc2abea8d467e'
-          test "$(git hash-object scripts/verify/verify-typed-ir-conditional-interface-dispatch-neutral.py)" = '3f8dcbbaa7a3a57ea7bf7fc73aa68d4ea64dab75'
+          test "$(git hash-object testdata/typed_ir/conditional_interface_dispatch_neutral/review-main.go.txt)" = '461ac3473144d248775e05227b07b1a6d8583c56'
+          test "$(git hash-object scripts/verify/verify-typed-ir-conditional-interface-dispatch-neutral.py)" = 'cea60f51cb8a2791c047030f6d7eb51d8942ac6b'
           python3 -B -c 'import ast,pathlib; ast.parse(pathlib.Path("scripts/verify/verify-typed-ir-conditional-interface-dispatch-neutral.py").read_text(encoding="utf-8"))'
           test -z "$(git status --porcelain=v1 --untracked-files=all)"
       - uses: actions/setup-go@924ae3a1cded613372ab5595356fb5720e22ba16
@@ -51,7 +52,7 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          python3 -B scripts/verify/verify-typed-ir-conditional-interface-dispatch-neutral.py source \
+          python3 -B scripts/verify/verify-typed-ir-conditional-interface-dispatch-neutral.py source --control focused-review \
             --repository "$GITHUB_WORKSPACE" --proof "$RUNNER_TEMP/conditional-interface-dispatch-proof" \
             --work "$RUNNER_TEMP/conditional-interface-dispatch-work"
           test -f "$RUNNER_TEMP/conditional-interface-dispatch-proof/SOURCE-RESULT.json"
@@ -66,7 +67,7 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          python3 -B scripts/verify/verify-typed-ir-conditional-interface-dispatch-neutral.py runtime \
+          python3 -B scripts/verify/verify-typed-ir-conditional-interface-dispatch-neutral.py runtime --control focused-review \
             --repository "$GITHUB_WORKSPACE" --proof "$RUNNER_TEMP/conditional-interface-dispatch-proof" \
             --work "$RUNNER_TEMP/conditional-interface-dispatch-work"
           test -f "$RUNNER_TEMP/conditional-interface-dispatch-proof/RESULT.json"

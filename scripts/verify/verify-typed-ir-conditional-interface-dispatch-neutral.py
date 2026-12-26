@@ -14,6 +14,7 @@ PINS = {
     "main.go.txt": ("ee2fa7f6e3b6e5ee06a935168d7dc2abea8d467e", 3918),
 }
 SCHEMA = "typed-ir-conditional-interface-dispatch-ordinary-qualification/v1"
+FOCUSED_MAIN_PIN = ("461ac3473144d248775e05227b07b1a6d8583c56", 2824)
 
 
 def require(ok, reason):
@@ -98,8 +99,11 @@ def translation_failure(status, process_outcome, stderr, diagnostic):
             and type(normal["line"]) is int and type(normal["column"]) is int
             and type(diagnostic) is dict and diagnostic.get("schema") == "go2rust-typed-ir-diagnostics/v1"
             and diagnostic.get("status") == "failed" and diagnostic.get("scope") == "reachable"
-            and type(diagnostic.get("stage")) is str and diagnostic["stage"]
-            and diagnostic.get("normal_failure") == normal):
+            and type(diagnostic.get("stage")) is str
+            and diagnostic.get("normal_failure") == normal
+            and ((diagnostic["stage"] == "source" and normal["code"] == "typed-ir-source")
+                 or (diagnostic["stage"] in {"graph","lower","interface","stock","providers","verify","emit"}
+                     and normal["code"] == "typed-ir-unsupported"))):
         return "SOURCE_REFUSED"
     return "TRANSLATOR_FAILURE"
 
@@ -117,17 +121,28 @@ def check_failure_classification():
         (125,"launch_error",raw,report,"TRANSLATOR_LAUNCH_FAILURE"),
         (124,"exit",raw,report,"TRANSLATOR_FAILURE"),
         (1,"exit",raw,report,"TRANSLATOR_FAILURE"),
+        (2,"exit",json.dumps({**normal,"code":"typed-ir-source"}).encode(),
+         {**report,"stage":"source","normal_failure":{**normal,"code":"typed-ir-source"}},"SOURCE_REFUSED"),
+        (2,"exit",json.dumps({**normal,"code":"typed-ir-publication"}).encode(),
+         {**report,"stage":"publication","normal_failure":{**normal,"code":"typed-ir-publication"}},"TRANSLATOR_FAILURE"),
+        (2,"exit",raw,{**report,"stage":"publication"},"TRANSLATOR_FAILURE"),
+        (2,"exit",json.dumps({**normal,"code":"typed-ir-source"}).encode(),
+         {**report,"stage":"custody","normal_failure":{**normal,"code":"typed-ir-source"}},"TRANSLATOR_FAILURE"),
     ]
     for status,outcome,stderr,diagnostic,want in controls:
         require(translation_failure(status,outcome,stderr,diagnostic)==want,"incorrect translation failure classification")
 
-def source_stage(repo, proof, work):
+def source_stage(repo, proof, work, control):
     check_failure_classification()
     require(not proof.exists() and not work.exists(), "source proof must be fresh")
     proof.mkdir(); work.mkdir()
     src = work/"source"; src.mkdir()
-    for name, (git, size) in PINS.items():
-        path = repo/"testdata"/"typed_ir"/"conditional_interface_dispatch_neutral"/name
+    pins=dict(PINS)
+    if control=="focused-review":
+        pins["main.go.txt"]=FOCUSED_MAIN_PIN
+    for name, (git, size) in pins.items():
+        actual_name="review-main.go.txt" if control=="focused-review" and name=="main.go.txt" else name
+        path = repo/"testdata"/"typed_ir"/"conditional_interface_dispatch_neutral"/actual_name
         require(path.is_file() and not path.is_symlink(), "actual regular pinned input")
         raw = path.read_bytes()
         require(len(raw)==size and git_blob(raw)==git, "different actual source fixture bytes: "+name)
@@ -160,7 +175,7 @@ def source_stage(repo, proof, work):
             except (UnicodeDecodeError,json.JSONDecodeError):
                 pass
         status=translation_failure(code,process,err,diagnostic)
-        emit(proof/"STOP.json",{"schema":SCHEMA,"status":status,"stage":"actual_checked_ordinary_typed_ir_source",
+        emit(proof/"STOP.json",{"schema":SCHEMA,"status":status,"control":control,"stage":"actual_checked_ordinary_typed_ir_source",
                                   "exit":code,"process_outcome":process,"checked_diagnostic_corroborated":status=="SOURCE_REFUSED",
                                   "compiler":compiler_pin,"source":source_before,"emitted_output_exists":out.exists(),
                                   "native_started":False,"rust_started":False,"stderr":digest(err)})
@@ -172,14 +187,14 @@ def source_stage(repo, proof, work):
     emitted=census(out)
     require(any(n.endswith(".rs") for n in emitted),"actual generated Rust missing")
     emit(proof/"EMITTED-CENSUS.json",emitted)
-    emit(proof/"SOURCE-RESULT.json",{"schema":SCHEMA,"status":"ACTUAL_ORDINARY_SOURCE_EMITTED","compiler":compiler_pin,"source":source_before,
+    emit(proof/"SOURCE-RESULT.json",{"schema":SCHEMA,"status":"ACTUAL_ORDINARY_SOURCE_EMITTED","control":control,"compiler":compiler_pin,"source":source_before,
                                         "emitted":emitted,"native_started":False,"rust_started":False,"authored_ordinary_local_conditional_interface_scope":True,
                                         "storage_claim":False,"default_append_allocator_claim":False})
 
-def runtime_stage(repo, proof, work):
+def runtime_stage(repo, proof, work, control):
     require((proof/"SOURCE-RESULT.json").is_file() and not (proof/"STOP.json").exists(),"actual source emission is mandatory")
     result=json.loads((proof/"SOURCE-RESULT.json").read_bytes())
-    require(result.get("schema")==SCHEMA and result.get("status")=="ACTUAL_ORDINARY_SOURCE_EMITTED","different actual source result")
+    require(result.get("schema")==SCHEMA and result.get("status")=="ACTUAL_ORDINARY_SOURCE_EMITTED" and result.get("control")==control,"different actual source result")
     src=work/"source"; out=proof/"emitted"
     source_before=result["source"]; emitted=result["emitted"]
     require(census(src)==source_before and census(out)==emitted,"different actual source or emitted bytes")
@@ -254,7 +269,7 @@ def runtime_stage(repo, proof, work):
     empty=work/"empty-path"; empty.mkdir()
     run_env={"PATH":str(empty),"HOME":str(run_home),"TMPDIR":str(run_tmp),"LC_ALL":"C","TZ":"UTC"}
     native_out,native_err=enforce(capture(proof,"native-run",[native],work,run_env,timeout=30),"one fresh native observation")
-    count=12
+    count=2 if control=="focused-review" else 12
     require(native_out==b"" and len(native_err.split(b"\n"))==count*3+1 and native_err.endswith(b"\n"),"actual complete binary-safe ordinary observation triples")
     for mode,exe in bins.items():
         actual_out,actual_err=enforce(capture(proof,mode+"-run",[exe],exe.parent,run_env,timeout=30),mode+" detached Go-free observation")
@@ -276,16 +291,22 @@ def runtime_stage(repo, proof, work):
       ("ordinary-other true 0 0 false false false false true -1 81 -1 1 0","after -1 81 -1",[]),
       ("ordinary-empty false 0 0 false true false false false -1 84 -1 1 0","after -1 84 -1",[]),
     ]
+    if control=="focused-review":
+        expected=[
+          ("primary-pointer-new false 2 2 false true false false false 101 101 -1 1 0","after 90 90 -1",[90,102]),
+          ("primary-value-new false 3 3 false true false false false 103 103 -1 1 0","after 90 90 -1",[90,104,105]),
+        ]
     exact=b"".join(row.encode()+b"\n"+after.encode()+b"\nraw "+bytes(payload)+b"\n" for row,after,payload in expected)
     require(native_err==exact,"actual local conditional interface/typed nil/tuple/alias control differs")
     require(census(src)==source_before and census(out)==emitted,"actual immutable source and emitted crate changed")
-    emit(proof/"RESULT.json",{"schema":SCHEMA,"status":"PASS_ACTUAL_ORDINARY_CONDITIONAL_INTERFACE_DISPATCH","source":source_before,
+    emit(proof/"RESULT.json",{"schema":SCHEMA,"status":"PASS_ACTUAL_ORDINARY_CONDITIONAL_INTERFACE_DISPATCH","control":control,"source":source_before,
                               "emitted":emitted,"raw_stdout":digest(native_out),"raw_stderr":digest(native_err),"observations":len(expected),
                               "fresh_native_runs":1,"fresh_rust_debug_release_runs":2,"default_append_allocator_claim":False,"storage_claim":False})
 
 def main():
     parser=argparse.ArgumentParser()
     parser.add_argument("stage",choices=("source","runtime"))
+    parser.add_argument("--control",choices=("original","focused-review"),default="original")
     parser.add_argument("--repository",type=Path,required=True)
     parser.add_argument("--proof",type=Path,required=True)
     parser.add_argument("--work",type=Path,required=True)
@@ -293,7 +314,7 @@ def main():
     repo=a.repository.resolve(strict=True); proof=a.proof.absolute(); work=a.work.absolute()
     require(repo not in proof.parents and repo not in work.parents and proof!=work and proof not in work.parents and work not in proof.parents,
             "distinct out-of-repository fresh work and proof roots")
-    if a.stage=="source":source_stage(repo,proof,work)
-    else:runtime_stage(repo,proof,work)
+    if a.stage=="source":source_stage(repo,proof,work,a.control)
+    else:runtime_stage(repo,proof,work,a.control)
 if __name__=="__main__":
     main()
