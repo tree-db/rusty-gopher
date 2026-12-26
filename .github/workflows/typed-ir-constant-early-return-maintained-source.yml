@@ -1,0 +1,143 @@
+name: Maintained ordinary constant early-return source-only rejoin
+on:
+  pull_request:
+    paths:
+      - '.github/workflows/typed-ir-constant-early-return-maintained-source.yml'
+      - 'scripts/verify/verify-constant-early-return-maintained-source.py'
+      - 'testdata/typed_ir/constant_early_return*/**'
+permissions:
+  contents: read
+  actions: read
+  pull-requests: read
+concurrency:
+  group: constant-early-return-maintained-source-${{ github.event.pull_request.number }}
+  cancel-in-progress: false
+jobs:
+  maintained-constant-early-return-source:
+    name: Current ordinary constant-return source-only equality
+    if: ${{ github.event.pull_request.head.repo.full_name == github.repository && github.head_ref == 'integration/typed-ir-thirtyeighth-constant-early-return-proof' && github.base_ref == 'main' }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 55
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          persist-credentials: false
+          fetch-depth: 2
+      - name: Authenticate exact current compiler, source and neutral hand assets
+        shell: bash
+        env:
+          EXPECTED_BASE: 56611892cf3bc97f406170ff78b3045f83bc105d
+          EVENT_HEAD: ${{ github.event.pull_request.head.sha }}
+          EVENT_BASE: ${{ github.event.pull_request.base.sha }}
+        run: |
+          set -euo pipefail
+          test "$EVENT_BASE" = "$EXPECTED_BASE"
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          test "$(git rev-parse HEAD^1)" = "$EXPECTED_BASE"
+          test "$(git rev-parse HEAD^2)" = "$EVENT_HEAD"
+          test "$(git rev-parse HEAD^{tree})" = "$(git rev-parse "$EVENT_HEAD^{tree}")"
+          test "$(git rev-parse "$EXPECTED_BASE^{tree}")" = '3dadce1f240760412d27ee689f687e892afc7771'
+          test "$(git rev-parse HEAD:internal/compiler)" = '544397ec2975c2a1e70f67b5f75353e44f042fbc'
+          test "$(git rev-parse HEAD:internal/compiler/runtime)" = 'a2944a6335a58ebc4d770bdf36f0e64315fde584'
+          expected="$(printf '%s\n' '.github/workflows/typed-ir-constant-early-return-maintained-source.yml' 'scripts/verify/verify-constant-early-return-maintained-source.py' 'internal/compiler/typed_ir_checked_constant_early_return_actual_test.go' 'internal/compiler/typed_ir_checked_constant_early_return_archive_test.go' 'internal/compiler/typed_ir_checked_constant_early_return_atomic_startup_test.go' 'internal/compiler/typed_ir_checked_constant_early_return_graph.go' 'internal/compiler/typed_ir_checked_constant_early_return_source.go' 'internal/compiler/typed_ir_checked_constant_early_return_source_test.go' 'internal/compiler/typed_ir_instances.go' 'internal/compiler/typed_ir_lower.go' 'internal/compiler/typed_ir_reachable_functions.go' 'internal/compiler/typed_ir_standard_interface.go' 'internal/compiler/typed_ir_stock_atomic_uint64.go' 'testdata/typed_ir/constant_early_return_atomic_startup_neutral/go.mod.txt' 'testdata/typed_ir/constant_early_return_atomic_startup_neutral/main.go.txt' 'testdata/typed_ir/constant_early_return_neutral/cmd/probe/main.go.txt' 'testdata/typed_ir/constant_early_return_neutral/flags/flags.go.txt' 'testdata/typed_ir/constant_early_return_neutral/go.mod.txt' | LC_ALL=C sort)"
+          test "$(git diff --name-only HEAD^1 HEAD | LC_ALL=C sort)" = "$expected"
+          test -z "$(git status --porcelain=v1 --untracked-files=all)"
+          printf '%s  %s\n' \
+            'efea50dde4a1935cc1156c8f01e66c281661f2c7d11c2cf2e163cc8c85871413' scripts/verify/verify-constant-early-return-maintained-source.py \
+            'e18915b375d7a9dc00cc88633880d46e59de0263811e1730f79a4a574c5f5139' scripts/verify/verify-neutral-owned-resource-lifecycle.py \
+            | sha256sum --strict --check
+          python3 - <<'PY'
+          import ast,pathlib
+          ast.parse(pathlib.Path("scripts/verify/verify-constant-early-return-maintained-source.py").read_text())
+          PY
+      - name: Authenticate live exact current PR identity; normal CI independently concurrent
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          EVENT_HEAD: ${{ github.event.pull_request.head.sha }}
+          EVENT_BRANCH: ${{ github.event.pull_request.head.ref }}
+          EVENT_BASE: ${{ github.event.pull_request.base.sha }}
+          EVENT_PR: ${{ github.event.pull_request.number }}
+        run: |
+          set -euo pipefail
+          printf '%s  %s\n' '4644150d0052159db0bb3550ee3d217434158f8b030684ab5ea9527babf8dcba' .github/workflows/ci.yml | sha256sum --strict --check
+          python3 - <<'PY'
+          import json, os, re, urllib.request
+          repo="tree-db/rusty-gopher"
+          head=os.environ["EVENT_HEAD"]
+          branch=os.environ["EVENT_BRANCH"]
+          base=os.environ["EVENT_BASE"];merge=os.environ["GITHUB_SHA"]
+          pr_number=int(os.environ["EVENT_PR"]);assert pr_number>0
+          if (not re.fullmatch(r"[0-9a-f]{40}",head) or not re.fullmatch(r"[0-9a-f]{40}",merge)
+                  or branch!="integration/typed-ir-thirtyeighth-constant-early-return-proof" or base!="56611892cf3bc97f406170ff78b3045f83bc105d"):
+              raise SystemExit("different exact preflight branch/head")
+          class NoRedirect(urllib.request.HTTPRedirectHandler):
+              def redirect_request(self,*args,**kwargs):
+                  raise ValueError("unexpected GitHub preflight API redirect")
+          opener=urllib.request.build_opener(urllib.request.ProxyHandler({}),NoRedirect())
+          def get(path):
+              if path!="/repos/"+repo+"/pulls/"+str(pr_number):
+                  raise ValueError("unexpected preflight endpoint")
+              request=urllib.request.Request("https://api.github.com"+path,headers={
+                  "Authorization":"Bearer "+os.environ["GH_TOKEN"],"Accept":"application/vnd.github+json",
+                  "X-GitHub-Api-Version":"2022-11-28"})
+              with opener.open(request,timeout=30) as response:
+                  if response.status!=200:
+                      raise ValueError("unexpected preflight API status")
+                  return json.load(response)
+          def exact_pr():
+              pr=get("/repos/"+repo+"/pulls/"+str(pr_number))
+              if (pr["number"]!=pr_number or pr["state"]!="open" or pr["head"]["sha"]!=head
+                      or pr["head"]["ref"]!=branch or pr["base"]["ref"]!="main" or pr["base"]["sha"]!=base or pr["merge_commit_sha"]!=merge
+                      or pr["head"]["repo"]["full_name"]!=repo or pr["base"]["repo"]["full_name"]!=repo):
+                  raise SystemExit("different current exact PR head/base/merge source custody")
+          exact_pr()
+          print(json.dumps({"status":"PASS_EXACT_CURRENT_PR_IDENTITY_NORMAL_CI_CONCURRENT",
+              "head":head,"base":base,"merge":merge,"pr":pr_number}))
+          PY
+      - uses: actions/setup-go@924ae3a1cded613372ab5595356fb5720e22ba16
+        with:
+          go-version: '1.26.3'
+          check-latest: false
+          cache: false
+      - name: Fetch exact qualified startup and nested ordinary raw without execution
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          out="$RUNNER_TEMP/actual-qualified-startup.zip"
+          test ! -e "$out"
+          curl --silent --show-error --fail --location --max-redirs 1 --retry 0 --max-time 900 --max-filesize 18995031 --noproxy '*' \
+            --proto '=https' --proto-redir '=https' -H "Authorization: Bearer $GH_TOKEN" \
+            --header 'Accept: application/vnd.github+json' --header 'X-GitHub-Api-Version: 2022-11-28' \
+            --output "$out.partial" 'https://api.github.com/repos/tree-db/rusty-gopher/actions/artifacts/17894745174/zip'
+          test "$(wc -c < "$out.partial")" = '18995031'
+          printf '%s  %s\n' '7084f7eef4d1a1f0af2290ae95890d56c9491a742fcdb5e29ad07f11c38c9ae7' "$out.partial" | sha256sum --strict --check
+          mv "$out.partial" "$out"; chmod 0444 "$out"
+          prev="$RUNNER_TEMP/previous-current-source-only.zip"
+          test ! -e "$prev"
+          curl --silent --show-error --fail --location --max-redirs 1 --retry 0 --max-time 900 --max-filesize 23053527 --noproxy '*' \
+            --proto '=https' --proto-redir '=https' -H "Authorization: Bearer $GH_TOKEN" \
+            --header 'Accept: application/vnd.github+json' --header 'X-GitHub-Api-Version: 2022-11-28' \
+            --output "$prev.partial" 'https://api.github.com/repos/tree-db/rusty-gopher/actions/artifacts/17894977073/zip'
+          test "$(wc -c < "$prev.partial")" = '23053527'
+          printf '%s  %s\n' '2c10000c3495415b346beee31a3158b7a9c4ecb4ba4e7f1166504d0dcd3c7008' "$prev.partial" | sha256sum --strict --check
+          mv "$prev.partial" "$prev"; chmod 0444 "$prev"
+      - name: Current fresh source-only compiler emission and retained physical equality
+        shell: bash
+        run: |
+          set -euo pipefail
+          proof="$RUNNER_TEMP/constant-early-return-maintained-source-proof"
+          python3 scripts/verify/verify-constant-early-return-maintained-source.py --repository "$GITHUB_WORKSPACE" --evidence "$proof" --qualified-startup-artifact "$RUNNER_TEMP/actual-qualified-startup.zip" --previous-current-source-only-artifact "$RUNNER_TEMP/previous-current-source-only.zip"
+          test -f "$proof/RESULT.json"
+          test ! -e "$proof/STOP.json"
+          test -z "$(git status --porcelain=v1 --untracked-files=all)"
+      - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f
+        if: always()
+        with:
+          name: constant-early-return-maintained-source-proof
+          path: ${{ runner.temp }}/constant-early-return-maintained-source-proof/**
+          if-no-files-found: warn
+          retention-days: 14
+          include-hidden-files: true
