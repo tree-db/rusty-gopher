@@ -1,0 +1,69 @@
+{
+  "schema": "rusty-gopher-observed-partial-capacity-proof/v1",
+  "scope": "Independently observed partial new-capacity target result metadata; no complete final receipt existed, no raw bytes embedded or reconstructed, and no completed native/Rust workload is replayed. Actual positive and direct alias observations retained distinctly; initial prediction cap48 was not the actual direct alias result.",
+  "historical_partial": {
+    "pr": 1178,
+    "head": "757d58a7e79f017d39d3efc3eedc89cdf2d844b0",
+    "compiler_tree": "3f3a0ee6d3b98ab2604e14cc8ede787a04ab811b",
+    "run": 51920488414,
+    "job": 160526315664,
+    "checkout": "3f4bbd777166ef14ad732a9cd4aa0074758ecf0f",
+    "artifact": 17900603794,
+    "artifact_bytes": 78639,
+    "artifact_sha256": "a6736ef5146baca9b6e3931cefcacd082bd71af6fcdc254bbd163153f45fa636",
+    "unique_members": 61,
+    "expanded_bytes": 193951,
+    "complete_receipt": false
+  },
+  "observed": {
+    "positive": {
+      "id": "independent-literal-capacity",
+      "translation_exit": 0,
+      "native_exit": 0,
+      "debug_exit": 0,
+      "release_exit": 0,
+      "stderr_bytes_each": 50,
+      "headers": [
+        [
+          "safe ",
+          2,
+          5,
+          true
+        ],
+        [
+          "view ",
+          1,
+          4,
+          true
+        ]
+      ],
+      "within_each_execution_address_offset": 1,
+      "cross_process_numeric_equality_claim": false
+    },
+    "alias": {
+      "id": "string-converted-alias-capacity",
+      "translation_exit": 2,
+      "diagnostic": "builtin slice print requires proved equivalent descriptor capacity",
+      "native_exit": 0,
+      "native_stderr_bytes": 28,
+      "native_stderr_sha256": "588cd2224c874814746747bae04e49ba617492532e927be21679450d1c180b1c",
+      "actual_header": [
+        "alias ",
+        33,
+        33,
+        true
+      ],
+      "predicted_capacity_not_observed": 48,
+      "rust_emitted": false
+    }
+  },
+  "unstarted": {
+    "id": "string-converted-call-view-capacity",
+    "native_executed": false,
+    "rust_executed": false,
+    "translation_executed": false
+  },
+  "raw_transfer": false,
+  "historical_receipt_reconstruction": false,
+  "native_reexecution": false
+}

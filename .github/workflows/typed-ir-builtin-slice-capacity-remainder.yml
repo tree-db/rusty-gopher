@@ -1,0 +1,120 @@
+name: Ordinary typed-IR one new mutable slice capacity refusal
+# Historical exact remainder observation only; never replay at source-only rejoin.
+on:
+  pull_request:
+    paths:
+      - '.github/workflows/typed-ir-builtin-slice-capacity-remainder.yml'
+      - 'internal/compiler/**'
+      - 'scripts/verify/verify-typed-ir-slice-capacity-remainder.py'
+      - 'testdata/typed_ir/builtin-slice-capacity-proof/**'
+permissions:
+  contents: read
+concurrency:
+  group: typed-ir-builtin-slice-capacity-remainder-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+jobs:
+  slice-capacity-remainder:
+    name: Historical optional / actual mutable call-return capacity observation
+    if: ${{ github.event.pull_request.head.repo.full_name == github.repository && github.head_ref == 'integration/typed-ir-fortyfirst-primitive-slice-capacity-proof' && github.event.pull_request.head.sha == '3660962948358252790151f37382c0c2b74bf7f5' }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    env:
+      GOTOOLCHAIN: local
+      GOENV: 'off'
+      GOWORK: 'off'
+      GOFLAGS: ''
+      GOOS: linux
+      GOARCH: amd64
+      GOAMD64: v1
+      CGO_ENABLED: '0'
+      GOEXPERIMENT: ''
+      GODEBUG: ''
+      GOFIPS140: 'off'
+      GOCACHEPROG: ''
+      GOMAXPROCS: '2'
+      GOTELEMETRY: 'off'
+      GOPROXY: 'off'
+      GOSUMDB: 'off'
+      RUSTUP_TOOLCHAIN: '1.93.1'
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          persist-credentials: false
+          fetch-depth: 2
+      - uses: ./.github/actions/toolchain
+      - name: Only new mutable call-return slice native observation
+        shell: bash
+        env:
+          EVENT_HEAD: ${{ github.event.pull_request.head.sha }}
+          EXPECTED_BASE: d3d9c4ccdd97723d5f5800985daa1aa014211e88
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          test "$(git rev-parse HEAD^1)" = "$EXPECTED_BASE"
+          test "$(git rev-parse HEAD^1^{tree})" = 6c508135d3e455e28ad627b20bc942426593aadf
+          test "$(git rev-parse HEAD^2)" = "$EVENT_HEAD"
+          test "$(git rev-parse HEAD^{tree})" = "$(git rev-parse "$EVENT_HEAD^{tree}")"
+          test -z "$(git status --porcelain --untracked-files=all)"
+          test "$(git diff --name-only HEAD^1 HEAD)" = "$(printf '%s\n' \
+            '.github/workflows/typed-ir-builtin-slice-capacity-proof.yml' \
+            '.github/workflows/typed-ir-builtin-slice-capacity-remainder.yml' \
+            '.github/workflows/typed-ir-builtin-slice-diagnostic.yml' \
+            'internal/compiler/runtime/go_memory.rs' \
+            'internal/compiler/typed_ir_builtin_slice_print_test.go' \
+            'internal/compiler/typed_ir_diagnostic_emission_test.go' \
+            'internal/compiler/typed_ir_rust.go' \
+            'internal/compiler/typed_ir_slice_capacity_provenance_test.go' \
+            'internal/compiler/typed_ir_slice_diagnostic_capacity.go' \
+            'scripts/verify/verify-typed-ir-slice-capacity-proof.py' \
+            'scripts/verify/verify-typed-ir-slice-capacity-remainder.py' \
+            'scripts/verify/verify-typed-ir-slice-print.py' \
+            'testdata/typed_ir/builtin-slice-capacity-proof/manifest.json' \
+            'testdata/typed_ir/builtin-slice-capacity-proof/remainder-manifest.json' \
+            'testdata/typed_ir/builtin-slice-capacity-proof/reviewed-partial-metadata.json' \
+            'testdata/typed_ir/builtin-slice-print/manifest.json' \
+            'testdata/typed_ir/builtin-slice-print/reviewed-observed-metadata.json')"
+          test "$(git rev-parse HEAD:internal/compiler)" = 76814c56344ceaea02ead316c89a153130cae873
+          test "$(git rev-parse HEAD:internal/compiler/typed_ir_rust.go)" = 0e38bc7f3edbfac19afc5c34247437f6cd8c916f
+          test "$(git rev-parse HEAD:internal/compiler/typed_ir_slice_diagnostic_capacity.go)" = edebe37112cd70d491d9da9959e068400242c5f9
+          test "$(git rev-parse HEAD:internal/compiler/typed_ir_builtin_slice_print_test.go)" = 0e2f1735799eb0d3fe1f9ccbd27424b65b0128b9
+          test "$(git rev-parse HEAD:internal/compiler/typed_ir_slice_capacity_provenance_test.go)" = 139d48bd5987eae1a4f4f5a886f58c257da71c2c
+          test "$(git rev-parse HEAD:scripts/verify/verify-typed-ir-slice-capacity-remainder.py)" = 0d9350d71287db8d37072d55776ddca9963d4033
+          test "$(git rev-parse HEAD:testdata/typed_ir/builtin-slice-capacity-proof/remainder-manifest.json)" = 3b077489d55be19a6014f990f38cc2678fa54323
+          test "$(git rev-parse HEAD:testdata/typed_ir/builtin-slice-capacity-proof/reviewed-partial-metadata.json)" = 0ff2791d0a0853cbe8681328d4eb1a197c8f45d7
+          test "$(git rev-parse HEAD:internal/compiler/runtime/go_memory.rs)" = 937f50004789961a3aad7fcc9004964f083d8340
+          test "$(go version)" = 'go version go1.26.3 linux/amd64'
+          test "$(go env GOOS GOARCH GOAMD64)" = "$(printf '%s\n' linux amd64 v1)"
+          # Current source-only regeneration controls; no native/Rust replay.
+          go test -p=2 -mod=readonly -buildvcs=false ./internal/compiler -run '^(TestTypedIRBuiltinSliceDiagnosticScope|TestTypedIRBuiltinSliceCapacityProvenance)$' -count=1
+          tmp="$(realpath "$RUNNER_TEMP")"
+          go build -p=2 -mod=readonly -trimpath -buildvcs=false -o "$tmp/capacity-remainder-compiler" .
+          printf 'run=%s\nattempt=%s\ncheckout=%s\ntree=%s\nactual_base=%s\nhead=%s\n' "$GITHUB_RUN_ID" "$GITHUB_RUN_ATTEMPT" "$GITHUB_SHA" "$(git rev-parse HEAD^{tree})" "$EXPECTED_BASE" "$EVENT_HEAD" > "$tmp/capacity-remainder-provenance.txt"
+          python3 -IB scripts/verify/verify-typed-ir-slice-capacity-remainder.py --compiler "$tmp/capacity-remainder-compiler" --manifest testdata/typed_ir/builtin-slice-capacity-proof/remainder-manifest.json --go "$(command -v go)" --out "$tmp/capacity-remainder-proof"
+          python3 -IB - "$tmp/capacity-remainder-proof" <<'PY'
+          import json,sys
+          from pathlib import Path
+          root=Path(sys.argv[1]);r=json.loads((root/"receipt.json").read_bytes())
+          assert all(r[k] is False for k in ("native_reexecution","historical_receipt_dependency","rust_executed","cross_process_address_equality"))
+          row=r["case"]
+          assert row["id"]=="mutable-escaped-string-converted-call-view" and row["status"]=="structured-refusal"
+          assert row["new_native_executed"] is True and row["native"]["exit"]==0 and row["translation"]["exit"]==2
+          assert row["diagnostic"]["detail"]=="builtin slice print requires proved equivalent descriptor capacity"
+          shape=row["native_observed_header"]
+          assert shape["length"]==33 and shape["capacity"]>=33 and shape["nonnil"] is True
+          assert not (root/row["id"]/"generated").exists()
+          PY
+      - name: Retain only new mutable call-return capacity observation
+        if: always()
+        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f
+        with:
+          name: typed-ir-capacity-remainder-${{ github.run_id }}-${{ github.run_attempt }}-${{ github.sha }}
+          retention-days: 14
+          if-no-files-found: warn
+          path: |
+            ${{ runner.temp }}/capacity-remainder-provenance.txt
+            ${{ runner.temp }}/capacity-remainder-proof/*.json
+            ${{ runner.temp }}/capacity-remainder-proof/*/*.json
+            ${{ runner.temp }}/capacity-remainder-proof/*/*.stdout
+            ${{ runner.temp }}/capacity-remainder-proof/*/*.stderr
+            ${{ runner.temp }}/capacity-remainder-proof/*/*.status
+            ${{ runner.temp }}/capacity-remainder-proof/*/source/*
