@@ -22,6 +22,23 @@ INPUT_PINS={
     "neutral_hand.rs":(2173,"fa630016f3fca08d5e15b3e6c9ef2f958e858886889d39cc37364c7604d8a681"),
     "neutral_driver.rs":(3470,"38fb1bdb169f1da92e3950a662d0194f7be19040f9858afd2b3b399a75875787"),
 }
+PREVIOUS_STOP_ZIP=(5217,"35040f6d6a348486c489e33ee951fd82402f6917c135128eca597104e4d9ab44")
+PREVIOUS_STOP_MEMBERS={
+    "ACTUAL-NEUTRAL-SOURCE-CUSTODY.json":(1536,"0e1398b3cab7419da5499e1ecab6ace6735ee1c8e8ea55b4cdeca9981d285a3e"),
+    "actual-compiler-projected-emission.request.json":(1389,"63a4d60004d7b8b9d08d0574f434686ac673993d6a5468c2da339106db2ea8b6"),
+    "STOP.json":(237,"a044790c5914e3e9b28b6e6e3d2744f6f36a240e5a6ce50261e7ad3d7dbbbfe7"),
+    "actual-compiler-projected-emission.status.json":(278,"87a07c13913beca9a2d5c3128a277b31ab285b5b79f130eb90f200ab00d88959"),
+    "actual-compiler-projected-emission.stderr":(147,"4e0b98200e2d8ac8a07d9caf14fa8187ca2ed84f0c77d6d167fdc6d5cf0c8401"),
+    "actual-compiler-projected-emission.stdout":(67,"f203906bb66441f20af8d4134058efa235f9555bf0f132bdb286706060b3a61f"),
+    "go-effective-env.request.json":(1477,"eb526458ffc8cc2d0972739eacd6c503e435124a408320050d577b6a32328d8f"),
+    "go-effective-env.status.json":(275,"f37e9d55c6006dc7a30764233789b2591c1c106905564a7ce73e42f6db4c5297"),
+    "go-effective-env.stderr":(0,"e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"),
+    "go-effective-env.stdout":(676,"11ab07a0e146fcd85e299f6d3d0026452eef63a93b8409769a1d110727958adb"),
+    "go-telemetry-off.request.json":(1132,"f2a814c691f0638495ae484680711c1dbffb4fa156222fb59709c7afb8466296"),
+    "go-telemetry-off.status.json":(273,"8555a75eeacf67a927e320608ac7b93da323a8b68dedb1f4b03e963bae44597d"),
+    "go-telemetry-off.stderr":(0,"e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"),
+    "go-telemetry-off.stdout":(0,"e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"),
+}
 RECEIPT="go2rust-projected-get-neutral-emission.json"
 BIN="projected_get_neutral"
 TEST_FILTER="^TestTypedIRProjectedGetNeutralActualSource$"
@@ -117,6 +134,33 @@ def run_new_neutral_native_reference(nd,proof,go,source,go_env,source_census):
         "prior_native_or_rust_reexecution":False,"expected_transcript_input":False})
     return stdout,stderr
 
+def retain_exact_previous_compiler_stop(nd,proof,path):
+    raw=nd.raw(path,PREVIOUS_STOP_ZIP)
+    with zipfile.ZipFile(io.BytesIO(raw)) as z:
+        rows=z.infolist()
+        req(len(rows)==len(PREVIOUS_STOP_MEMBERS)==14 and {x.filename for x in rows}==set(PREVIOUS_STOP_MEMBERS)
+            and sum(x.file_size for x in rows)==7487,"different exact previous focused compiler-only raw member roster")
+        values={}
+        for x in rows:
+            n=x.filename;pin=PREVIOUS_STOP_MEMBERS[n];mode=x.external_attr>>16
+            req(not x.is_dir() and not (x.flag_bits&1) and stat.S_IFMT(mode) in (0,stat.S_IFREG)
+                and x.file_size==pin[0],"different exact previous compiler-stop regular member")
+            b=z.read(x)
+            req((len(b),sha(b))==pin,"different exact previous compiler-stop member bytes")
+            values[n]=b
+    stop=checked_json(values["STOP.json"]);status=checked_json(values["actual-compiler-projected-emission.status.json"])
+    req(stop=={"phase":"actual_current_compiler_test_emits_two_original_projected_methods",
+        "reason":"failed actual process actual-compiler-projected-emission","new_native_stage_started":False,
+        "prior_native_or_rust_reexecution":False} and status["exit"]==1
+        and b"typed_ir_archived_nil_append_get_source_test.go:44:37: string literal not terminated" in values["actual-compiler-projected-emission.stderr"]
+        and b"[setup failed]" in values["actual-compiler-projected-emission.stdout"],
+        "different exact measured prior test parse refusal before actual source body")
+    nd.write(proof/"RETAINED-FIRST-GET-NEUTRAL-COMPILER-STOP.zip",raw)
+    nd.emit(proof/"ACTUAL-PRIOR-NEUTRAL-COMPILER-STOP-CUSTODY.json",{"archive":nd.pin(raw),
+        "unique_members":len(values),"actual_prior_test_exit":1,"actual_prior_test_body_ran":False,"actual_prior_source_emitted":False,
+        "actual_prior_cargo_started":False,"actual_prior_native_started":False})
+    return values
+
 def source_inputs(nd,repo,proof,work):
     fixture=repo/FIXTURE
     req(fixture.resolve(strict=True)==fixture,"different exact fixture root")
@@ -190,6 +234,18 @@ def validate_emission(nd,fixture,census,emitted):
         =={"src/neutral_hand.rs","src/neutral_driver.rs"},"different actual selected generated method/hand source roster")
     for name in ("neutral_hand.rs","neutral_driver.rs"):
         req(nd.raw(emitted/"src"/name)==nd.raw(fixture/name,INPUT_PINS[name]),"different actual emitted explicit hand bytes")
+    capacity=receipt["actual_checked_pinned_nil_spread_capacity_source"]
+    classes=capacity["SizeClasses"]
+    req(capacity["Status"]=="checked_pinned_default_nil_byte_spread_allocator_source_only_no_lower_or_runtime_authority"
+        and capacity["GoVersion"]=="go1.26.3" and capacity["GoOS"]=="linux" and capacity["GoArch"]=="amd64" and capacity["GoAMD64"]=="v1"
+        and capacity["GoFlags"]==capacity["GoExperiment"]==""
+        and type(capacity["Maximum"]) is int and capacity["Maximum"]==65536 and capacity["CapacityAuthority"] is False
+        and isinstance(classes,list) and classes and all(type(n) is int and n>=0 for n in classes)
+        and classes==sorted(set(classes)) and isinstance(capacity["SourceSHA256"],dict) and capacity["SourceSHA256"],
+        "different exact checked default nil-byte spread source-only capacity proof")
+    class_bytes=("pub const GO_CLASSES:&[usize]=&["+",".join(str(n) for n in classes)+"];\n").encode("ascii")
+    req(nd.raw(emitted/"src/go_native_nil_copy_classes.rs")==class_bytes,
+        "different actual source receipt classes versus emitted physical table")
     child=receipt["actual_generated_child"]
     adapter=child["actual_emitted_nil_only_lower_adapter"]
     adapter_bytes=child["actual_emitted_nil_only_lower_adapter_bytes"]
@@ -220,14 +276,18 @@ def validate_emission(nd,fixture,census,emitted):
 
 def main():
     global PHASE,PROOF,NATIVE_STARTED
-    p=argparse.ArgumentParser();p.add_argument("--repository",type=Path,required=True);p.add_argument("--evidence",type=Path,required=True)
+    p=argparse.ArgumentParser();p.add_argument("--repository",type=Path,required=True);p.add_argument("--evidence",type=Path,required=True);p.add_argument("--retained-stop",type=Path,required=True)
     a=p.parse_args();repo=a.repository.resolve(strict=True);proof=a.evidence
     req(sys.platform=="linux" and os.uname().machine=="x86_64" and proof.is_absolute()
         and proof.parent.resolve(strict=True)==proof.parent and not os.path.lexists(proof),"different exact fresh neutral qualification host")
     proof.mkdir();PROOF=proof;work=proof.with_name(proof.name+"-work");work.mkdir()
     nd=load_helpers(repo)
+    PHASE="retain_exact_previous_neutral_compiler_test_stop"
+    previous=retain_exact_previous_compiler_stop(nd,proof,a.retained_stop)
     PHASE="authenticate_exact_current_neutral_source_and_hand_assets"
     fixture,fixture_before,source,source_census=source_inputs(nd,repo,proof,work)
+    req(nd.raw(proof/"ACTUAL-NEUTRAL-SOURCE-CUSTODY.json")==previous["ACTUAL-NEUTRAL-SOURCE-CUSTODY.json"],
+        "different exact unchanged previously attempted neutral fixture/source bytes")
     go=Path(shutil.which("go") or "").resolve(strict=True);nd.raw(go,GO_PIN)
     home=work/"home";tmp=work/"tmp";gcache=work/"go-cache";gopath=work/"go-path";modcache=work/"go-modcache"
     for path in (home,tmp,gcache,gopath,modcache):path.mkdir()
