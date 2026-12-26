@@ -1,0 +1,198 @@
+name: Ordinary typed-IR builtin slice diagnostic header relations
+# Historical exact isolated qualification; integration validates observed metadata/source only.
+on:
+  pull_request:
+    paths:
+      - '.github/workflows/typed-ir-builtin-slice-diagnostic.yml'
+      - 'internal/compiler/**'
+      - 'scripts/verify/verify-typed-ir-slice-print.py'
+      - 'testdata/typed_ir/builtin-slice-print/**'
+permissions:
+  contents: read
+concurrency:
+  group: typed-ir-builtin-slice-diagnostic-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+jobs:
+  slice-print:
+    name: Historical optional / actual ordinary slice diagnostic relation qualification
+    if: ${{ github.event.pull_request.head.repo.full_name == github.repository && github.head_ref == 'generic/typed-ir-builtin-slice-diagnostic' && github.event.pull_request.head.sha == '58d1e929ea8bb14d5a45c2d7a03d79f2e0cd4e31' }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    env:
+      GOTOOLCHAIN: local
+      GOENV: 'off'
+      GOWORK: 'off'
+      GOFLAGS: ''
+      GOOS: linux
+      GOARCH: amd64
+      GOAMD64: v1
+      CGO_ENABLED: '0'
+      GOEXPERIMENT: ''
+      GODEBUG: ''
+      GOFIPS140: 'off'
+      GOCACHEPROG: ''
+      GOMAXPROCS: '2'
+      GOTELEMETRY: 'off'
+      GOPROXY: 'off'
+      GOSUMDB: 'off'
+      RUSTUP_TOOLCHAIN: '1.93.1'
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          persist-credentials: false
+          fetch-depth: 2
+      - uses: ./.github/actions/toolchain
+      - name: Qualify checked local primitive slice diagnostic header relations
+        shell: bash
+        env:
+          EVENT_HEAD: ${{ github.event.pull_request.head.sha }}
+          EXPECTED_BASE: 5a4a42dfc4b75bae69e902a920c9d039548e5d90
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          test "$(git rev-parse HEAD^1)" = "$EXPECTED_BASE"
+          test "$(git rev-parse HEAD^1^{tree})" = cfbbeb1c1353b542e0d16e26fc7259dcb13c1155
+          test "$(git rev-parse HEAD^2)" = "$EVENT_HEAD"
+          test "$(git rev-parse HEAD^{tree})" = "$(git rev-parse "$EVENT_HEAD^{tree}")"
+          test -z "$(git status --porcelain --untracked-files=all)"
+          test "$(git diff --name-only HEAD^1 HEAD)" = "$(printf '%s\n' \
+            '.github/workflows/typed-ir-builtin-slice-diagnostic.yml' \
+            'internal/compiler/runtime/go_memory.rs' \
+            'internal/compiler/typed_ir_builtin_slice_print_test.go' \
+            'internal/compiler/typed_ir_rust.go' \
+            'scripts/verify/verify-typed-ir-slice-print.py' \
+            'testdata/typed_ir/builtin-slice-print/manifest.json')"
+          test "$(git rev-parse HEAD:internal/compiler/runtime/go_memory.rs)" = 937f50004789961a3aad7fcc9004964f083d8340
+          test "$(git rev-parse HEAD:internal/compiler/typed_ir_builtin_slice_print_test.go)" = 0e2f1735799eb0d3fe1f9ccbd27424b65b0128b9
+          test "$(git rev-parse HEAD:internal/compiler/typed_ir_rust.go)" = b81da6fb61a16631c9cd5c3c191c3a666033ed95
+          test "$(git rev-parse HEAD:scripts/verify/verify-typed-ir-slice-print.py)" = 422d574085a65ccd51679af179ab54033d5f0f6e
+          test "$(git rev-parse HEAD:testdata/typed_ir/builtin-slice-print/manifest.json)" = e7871ff2f1899377aed4f17c9a1cc3404a51ac1c
+          go test -p=2 -mod=readonly -buildvcs=false ./internal/compiler -run '^TestTypedIRBuiltinSliceDiagnosticScope$' -count=1
+          tmp="$(realpath "$RUNNER_TEMP")"
+          go build -p=2 -mod=readonly -trimpath -buildvcs=false -o "$tmp/slice-print-compiler" .
+          printf 'run=%s\nattempt=%s\ncheckout=%s\ntree=%s\nactual_base=%s\nhead=%s\n' "$GITHUB_RUN_ID" "$GITHUB_RUN_ATTEMPT" "$GITHUB_SHA" "$(git rev-parse HEAD^{tree})" "$EXPECTED_BASE" "$EVENT_HEAD" > "$tmp/slice-print-provenance.txt"
+          python3 -IB 'scripts/verify/verify-typed-ir-slice-print.py' --compiler "$tmp/slice-print-compiler" --manifest 'testdata/typed_ir/builtin-slice-print/manifest.json' --go "$(command -v go)" --cargo "$(rustup which cargo)" --rustc "$(rustup which rustc)" --out "$tmp/slice-print-proof"
+          python3 -IB - "$tmp/slice-print-proof" <<'PY'
+          import json,sys
+          from pathlib import Path
+          root=Path(sys.argv[1])
+          r=json.loads((root/"receipt.json").read_bytes())
+          assert r["native_reexecution"] is False and r["cross_process_address_equality"] is False and r["zero_cap_identity_parity"] is False
+          cases={x["id"]:x for x in r["cases"]}
+          assert len(cases)==5
+          positive=["slice-header-int-alias-window","slice-header-primitive-widths"]
+          negative=["slice-print-nonprimitive-string","slice-print-zero-size-element","slice-print-pointer-bearing-element"]
+          assert set(cases)==set(positive+negative)
+          assert all(x["new_native_executed"] and x["native_reexecution"] is False and x["native"]["exit"]==0 for x in cases.values())
+          for key in positive:
+              x=cases[key];assert x["status"]=="pass" and x["translation"]["exit"]==0 and set(x["profiles"])=={"debug","release"}
+              assert all(p["build"]["exit"]==0 and p["run"]["exit"]==0 and p["address_shape"]==x["native_address_shape"] for p in x["profiles"].values())
+          for key in negative:
+              x=cases[key];assert x["status"]=="structured-refusal" and x["translation"]["exit"]==2 and not x["profiles"] and not (root/key/"generated").exists()
+          PY
+      - name: Retain ordinary fresh diagnostic qualification only
+        if: always()
+        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f
+        with:
+          name: typed-ir-builtin-slice-diagnostic-${{ github.run_id }}-${{ github.run_attempt }}-${{ github.sha }}
+          retention-days: 14
+          if-no-files-found: warn
+          path: |
+            ${{ runner.temp }}/slice-print-provenance.txt
+            ${{ runner.temp }}/slice-print-proof/*.json
+            ${{ runner.temp }}/slice-print-proof/*/*.json
+            ${{ runner.temp }}/slice-print-proof/*/*.stdout
+            ${{ runner.temp }}/slice-print-proof/*/*.stderr
+            ${{ runner.temp }}/slice-print-proof/*/*.status
+            ${{ runner.temp }}/slice-print-proof/*/*.d
+            ${{ runner.temp }}/slice-print-proof/*/source/*
+            ${{ runner.temp }}/slice-print-proof/*/generated/src/**/*.rs
+            ${{ runner.temp }}/slice-print-proof/*/generated/go2rust-*.json
+            ${{ runner.temp }}/slice-print-proof/*/generated/Cargo.*
+            ${{ runner.temp }}/slice-print-proof/*/generated/LICENSE*
+            ${{ runner.temp }}/slice-print-proof/*/generated/PATENTS-Go
+            ${{ runner.temp }}/slice-print-proof/*/generated/rustfmt.toml
+  source-only-rejoin:
+    name: Optional / ordinary slice diagnostic observed source-only contract
+    if: ${{ github.event.pull_request.head.repo.full_name == github.repository && github.head_ref == 'integration/typed-ir-fortieth-primitive-slice-diagnostic-proof' }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          persist-credentials: false
+          fetch-depth: 2
+      - name: Verify current exact compiler source and prior observed metadata
+        shell: bash
+        env:
+          EVENT_HEAD: ${{ github.event.pull_request.head.sha }}
+          EXPECTED_BASE: 0da7b207dd8fa560aa201239b9ad95d1c9966ba6
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          test "$(git rev-parse HEAD^1)" = "$EXPECTED_BASE"
+          test "$(git rev-parse HEAD^1^{tree})" = 1e70547ae90fa56866d03799562cb35db81aaa6b
+          test "$(git rev-parse HEAD^2)" = "$EVENT_HEAD"
+          test "$(git rev-parse HEAD^{tree})" = "$(git rev-parse "$EVENT_HEAD^{tree}")"
+          test -z "$(git status --porcelain --untracked-files=all)"
+          test "$(git diff --name-only HEAD^1 HEAD)" = "$(printf '%s\n' \
+            '.github/workflows/typed-ir-builtin-slice-capacity-proof.yml' \
+            '.github/workflows/typed-ir-builtin-slice-diagnostic.yml' \
+            'internal/compiler/runtime/go_memory.rs' \
+            'internal/compiler/typed_ir_builtin_slice_print_test.go' \
+            'internal/compiler/typed_ir_diagnostic_emission_test.go' \
+            'internal/compiler/typed_ir_rust.go' \
+            'internal/compiler/typed_ir_slice_capacity_provenance_test.go' \
+            'internal/compiler/typed_ir_slice_diagnostic_capacity.go' \
+            'scripts/verify/verify-typed-ir-slice-capacity-proof.py' \
+            'scripts/verify/verify-typed-ir-slice-print.py' \
+            'testdata/typed_ir/builtin-slice-capacity-proof/manifest.json' \
+            'testdata/typed_ir/builtin-slice-print/manifest.json' \
+            'testdata/typed_ir/builtin-slice-print/reviewed-observed-metadata.json')"
+          test "$(git rev-parse HEAD:internal/compiler)" = 3f3a0ee6d3b98ab2604e14cc8ede787a04ab811b
+          test "$(git rev-parse HEAD:internal/compiler/runtime/go_memory.rs)" = 937f50004789961a3aad7fcc9004964f083d8340
+          test "$(git rev-parse HEAD:internal/compiler/typed_ir_rust.go)" = e7826b18f9ca80992f04dec652c6a9feac7c2dc4
+          test "$(git rev-parse HEAD:internal/compiler/typed_ir_diagnostic_emission_test.go)" = da65dbca45f8f318cf4c28a605fb41b0339bc311
+          test "$(git rev-parse HEAD:internal/compiler/typed_ir_builtin_slice_print_test.go)" = 0e2f1735799eb0d3fe1f9ccbd27424b65b0128b9
+          test "$(git rev-parse HEAD:scripts/verify/verify-typed-ir-slice-print.py)" = 422d574085a65ccd51679af179ab54033d5f0f6e
+          test "$(git rev-parse HEAD:testdata/typed_ir/builtin-slice-print/manifest.json)" = e7871ff2f1899377aed4f17c9a1cc3404a51ac1c
+          test "$(git rev-parse HEAD:testdata/typed_ir/builtin-slice-print/reviewed-observed-metadata.json)" = 6e88d52e76cb697d9b1d6e93eb970fab8883289a
+          test "$(git rev-parse HEAD:internal/compiler/typed_ir_slice_diagnostic_capacity.go)" = ea9282d2a5fd9969aae567975a277e354512f109
+          test "$(git rev-parse HEAD:internal/compiler/typed_ir_slice_capacity_provenance_test.go)" = 139d48bd5987eae1a4f4f5a886f58c257da71c2c
+          test "$(git rev-parse HEAD:scripts/verify/verify-typed-ir-slice-capacity-proof.py)" = 635b6a89f37beccd89562e7ce8575c66f701a4c0
+          test "$(git rev-parse HEAD:testdata/typed_ir/builtin-slice-capacity-proof/manifest.json)" = cdf041d6d246b51cfec98b014f34aa0cc6367e22
+          python3 -IB - <<'PY'
+          import json
+          from pathlib import Path
+          root=Path("testdata/typed_ir/builtin-slice-print")
+          m=json.loads((root/"manifest.json").read_bytes())
+          r=json.loads((root/"reviewed-observed-metadata.json").read_bytes())
+          assert r["schema"]=="rusty-gopher-observed-ordinary-slice-diagnostic/v1"
+          assert all(r[k] is False for k in ("prior_raw_receipt_embedded","raw_transfer","native_reexecution","cross_process_address_equality","zero_cap_identity_parity"))
+          assert m["schema"]=="rusty-gopher-ordinary-slice-print-relations/v1"
+          assert m["go"]=="go1.26.3" and m["rust"]=="1.93.1" and m["target"]=="linux/amd64"
+          rows={x["id"]:x for x in m["cases"]}
+          observed={x["id"]:x for x in r["observed_cases"]}
+          assert len(rows)==len(observed)==5 and rows.keys()==observed.keys()
+          positive={"slice-header-int-alias-window":16,"slice-header-primitive-widths":9}
+          negative={"slice-print-nonprimitive-string","slice-print-zero-size-element","slice-print-pointer-bearing-element"}
+          assert set(rows)==set(positive)|negative
+          for key,count in positive.items():
+              row=rows[key]; obs=observed[key]
+              assert len(row["headers"])==count==obs["normalized_rows"] and row["relations"] and not row.get("refusal")
+              assert obs["status"]=="pass" and obs["within_process_relations_equal"] is True
+              assert all(obs[k]==0 for k in ("native_exit","translation_exit","debug_build_exit","debug_run_exit","release_build_exit","release_run_exit"))
+          for key in negative:
+              row=rows[key]; obs=observed[key]
+              assert obs["status"]=="structured-refusal" and obs["native_exit"]==0 and obs["translation_exit"]==2
+              assert obs["rust_executed"] is False and obs["refusal"]==row["refusal"]
+          h=r["historical"]
+          assert h["qualification_head"]=="58d1e929ea8bb14d5a45c2d7a03d79f2e0cd4e31"
+          assert h["normal_corrected_head"]=="887384663f3ef50c1e07ad735295ab0448edc165"
+          assert h["receipt_sha256"]=="58a61096e3686f4019845128067a929d929f98c687dabfd46278e939b1e88dc8"
+          big=r["contextual_unchanged_bigalg"]
+          assert big["translation_exit"]==2 and big["native_reexecution"] is False and big["rust_executed"] is False
+          assert big["diagnostic"]["detail"]=="go worker accesses shared source global storage"
+          assert big["prior_primary"]["detail"]=="scalar print formatting not yet lowered for []int"
+          print("PASS current exact source and independently observed prior normalized slice relation metadata: two positives, three adjacent refusals; bigalg remains changed structured refusal. No raw receipt reconstruction, literal cross-process pointer equality or prior workload replay.")
+          PY

@@ -1,0 +1,122 @@
+name: Ordinary typed-IR actual slice diagnostic capacity provenance
+on:
+  pull_request:
+    paths:
+      - '.github/workflows/typed-ir-builtin-slice-capacity-proof.yml'
+      - 'internal/compiler/**'
+      - 'scripts/verify/verify-typed-ir-slice-capacity-proof.py'
+      - 'testdata/typed_ir/builtin-slice-capacity-proof/**'
+permissions:
+  contents: read
+concurrency:
+  group: typed-ir-builtin-slice-capacity-proof-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+jobs:
+  slice-capacity-proof:
+    name: Optional / fresh local slice capacity provenance controls
+    if: ${{ github.event.pull_request.head.repo.full_name == github.repository && github.head_ref == 'integration/typed-ir-fortieth-primitive-slice-diagnostic-proof' }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    env:
+      GOTOOLCHAIN: local
+      GOENV: 'off'
+      GOWORK: 'off'
+      GOFLAGS: ''
+      GOOS: linux
+      GOARCH: amd64
+      GOAMD64: v1
+      CGO_ENABLED: '0'
+      GOEXPERIMENT: ''
+      GODEBUG: ''
+      GOFIPS140: 'off'
+      GOCACHEPROG: ''
+      GOMAXPROCS: '2'
+      GOTELEMETRY: 'off'
+      GOPROXY: 'off'
+      GOSUMDB: 'off'
+      RUSTUP_TOOLCHAIN: '1.93.1'
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          persist-credentials: false
+          fetch-depth: 4
+      - uses: ./.github/actions/toolchain
+      - name: Fresh actual capacity proof and native-valid 33-to-48 refusals
+        shell: bash
+        env:
+          EVENT_HEAD: ${{ github.event.pull_request.head.sha }}
+          EXPECTED_BASE: 0da7b207dd8fa560aa201239b9ad95d1c9966ba6
+          EXPECTED_PRIOR: 35f39d8ecf4c123c340f967cac1fbdd6c0f73b7c
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          test "$(git rev-parse HEAD^1)" = "$EXPECTED_BASE"
+          test "$(git rev-parse HEAD^1^{tree})" = 1e70547ae90fa56866d03799562cb35db81aaa6b
+          test "$(git rev-parse HEAD^2)" = "$EVENT_HEAD"
+          test "$(git rev-parse HEAD^{tree})" = "$(git rev-parse "$EVENT_HEAD^{tree}")"
+          test "$(git rev-parse "$EVENT_HEAD^1")" = "$EXPECTED_PRIOR"
+          test "$(git rev-parse "$EXPECTED_PRIOR^{tree}")" = 325bd5702d54d8ea1864ff261ad6e29b1b285660
+          test -z "$(git status --porcelain --untracked-files=all)"
+          test "$(git diff --name-only "$EXPECTED_PRIOR" "$EVENT_HEAD")" = "$(printf '%s\n' \
+            '.github/workflows/typed-ir-builtin-slice-capacity-proof.yml' \
+            '.github/workflows/typed-ir-builtin-slice-diagnostic.yml' \
+            'internal/compiler/typed_ir_rust.go' \
+            'internal/compiler/typed_ir_slice_capacity_provenance_test.go' \
+            'internal/compiler/typed_ir_slice_diagnostic_capacity.go' \
+            'scripts/verify/verify-typed-ir-slice-capacity-proof.py' \
+            'testdata/typed_ir/builtin-slice-capacity-proof/manifest.json')"
+          test "$(git rev-parse HEAD:internal/compiler)" = 3f3a0ee6d3b98ab2604e14cc8ede787a04ab811b
+          test "$(git rev-parse HEAD:internal/compiler/typed_ir_rust.go)" = e7826b18f9ca80992f04dec652c6a9feac7c2dc4
+          test "$(git rev-parse HEAD:internal/compiler/typed_ir_slice_diagnostic_capacity.go)" = ea9282d2a5fd9969aae567975a277e354512f109
+          test "$(git rev-parse HEAD:internal/compiler/typed_ir_slice_capacity_provenance_test.go)" = 139d48bd5987eae1a4f4f5a886f58c257da71c2c
+          test "$(git rev-parse HEAD:scripts/verify/verify-typed-ir-slice-capacity-proof.py)" = 635b6a89f37beccd89562e7ce8575c66f701a4c0
+          test "$(git rev-parse HEAD:testdata/typed_ir/builtin-slice-capacity-proof/manifest.json)" = cdf041d6d246b51cfec98b014f34aa0cc6367e22
+          test "$(git rev-parse HEAD:internal/compiler/runtime/go_memory.rs)" = 937f50004789961a3aad7fcc9004964f083d8340
+          test "$(go version)" = 'go version go1.26.3 linux/amd64'
+          test "$(go env GOOS GOARCH GOAMD64)" = "$(printf '%s\n' linux amd64 v1)"
+          go test -p=2 -mod=readonly -buildvcs=false ./internal/compiler -run '^TestTypedIRBuiltinSliceCapacityProvenance$' -count=1
+          tmp="$(realpath "$RUNNER_TEMP")"
+          go build -p=2 -mod=readonly -trimpath -buildvcs=false -o "$tmp/slice-capacity-compiler" .
+          printf 'run=%s\nattempt=%s\ncheckout=%s\ntree=%s\nactual_base=%s\nhead=%s\n' "$GITHUB_RUN_ID" "$GITHUB_RUN_ATTEMPT" "$GITHUB_SHA" "$(git rev-parse HEAD^{tree})" "$EXPECTED_BASE" "$EVENT_HEAD" > "$tmp/slice-capacity-provenance.txt"
+          python3 -IB scripts/verify/verify-typed-ir-slice-capacity-proof.py --compiler "$tmp/slice-capacity-compiler" --manifest testdata/typed_ir/builtin-slice-capacity-proof/manifest.json --go "$(command -v go)" --cargo "$(rustup which cargo)" --rustc "$(rustup which rustc)" --out "$tmp/slice-capacity-proof"
+          python3 -IB - "$tmp/slice-capacity-proof" <<'PY'
+          import json,sys
+          from pathlib import Path
+          root=Path(sys.argv[1])
+          r=json.loads((root/"receipt.json").read_bytes())
+          assert all(r[k] is False for k in ("native_reexecution","historical_receipt_dependency","cross_process_address_equality","zero_cap_identity_parity"))
+          cases={x["id"]:x for x in r["cases"]}
+          assert set(cases)=={"independent-literal-capacity","string-converted-alias-capacity","string-converted-call-view-capacity"}
+          assert all(x["new_native_executed"] and x["native_reexecution"] is False and x["native"]["exit"]==0 for x in cases.values())
+          x=cases["independent-literal-capacity"]
+          assert x["status"]=="pass" and x["translation"]["exit"]==0 and set(x["profiles"])=={"debug","release"}
+          assert all(p["build"]["exit"]==0 and p["run"]["exit"]==0 and p["address_shape"]==x["native_address_shape"] for p in x["profiles"].values())
+          for key in ("string-converted-alias-capacity","string-converted-call-view-capacity"):
+              x=cases[key]
+              assert x["status"]=="structured-refusal" and x["translation"]["exit"]==2 and not x["profiles"] and not (root/key/"generated").exists()
+              assert x["diagnostic"]["detail"]=="builtin slice print requires proved equivalent descriptor capacity"
+              row,=x["native_address_shape"]["headers"]
+              assert row["length"]==33 and row["capacity"]==48 and row["nonnil"] is True
+          PY
+      - name: Retain ordinary fresh diagnostic qualification only
+        if: always()
+        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f
+        with:
+          name: typed-ir-builtin-slice-capacity-proof-${{ github.run_id }}-${{ github.run_attempt }}-${{ github.sha }}
+          retention-days: 14
+          if-no-files-found: warn
+          path: |
+            ${{ runner.temp }}/slice-capacity-provenance.txt
+            ${{ runner.temp }}/slice-capacity-proof/*.json
+            ${{ runner.temp }}/slice-capacity-proof/*/*.json
+            ${{ runner.temp }}/slice-capacity-proof/*/*.stdout
+            ${{ runner.temp }}/slice-capacity-proof/*/*.stderr
+            ${{ runner.temp }}/slice-capacity-proof/*/*.status
+            ${{ runner.temp }}/slice-capacity-proof/*/*.d
+            ${{ runner.temp }}/slice-capacity-proof/*/source/*
+            ${{ runner.temp }}/slice-capacity-proof/*/generated/src/**/*.rs
+            ${{ runner.temp }}/slice-capacity-proof/*/generated/go2rust-*.json
+            ${{ runner.temp }}/slice-capacity-proof/*/generated/Cargo.*
+            ${{ runner.temp }}/slice-capacity-proof/*/generated/LICENSE*
+            ${{ runner.temp }}/slice-capacity-proof/*/generated/PATENTS-Go
+            ${{ runner.temp }}/slice-capacity-proof/*/generated/rustfmt.toml

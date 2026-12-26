@@ -1,0 +1,101 @@
+{
+  "schema": "rusty-gopher-observed-ordinary-slice-diagnostic/v1",
+  "scope": "Independent actual prior qualification metadata, not a raw receipt or reconstruction. Actual prior normalized within-process header shape/address relations only; no cross-process numeric address equality or zero-cap pointer identity parity. Source-only integration does not execute prior native/Rust workloads.",
+  "historical": {
+    "pr": 1163,
+    "qualification_head": "58d1e929ea8bb14d5a45c2d7a03d79f2e0cd4e31",
+    "normal_corrected_head": "887384663f3ef50c1e07ad735295ab0448edc165",
+    "run": 51914468090,
+    "job": 160507031591,
+    "artifact": 17898587559,
+    "artifact_bytes": 157210,
+    "artifact_sha256": "d53ba5fea32c898343f24e066312767a4bd7df4d1d907858d1d9656779d9d1bc",
+    "receipt_bytes": 37671,
+    "receipt_sha256": "58a61096e3686f4019845128067a929d929f98c687dabfd46278e939b1e88dc8",
+    "compiler_bytes": 50883153,
+    "compiler_sha256": "21435ee2648663b671b7d4469084d7e9e70b70327111b5bada740f6588c56341"
+  },
+  "prior_raw_receipt_embedded": false,
+  "raw_transfer": false,
+  "native_reexecution": false,
+  "cross_process_address_equality": false,
+  "zero_cap_identity_parity": false,
+  "observed_cases": [
+    {
+      "id": "slice-header-int-alias-window",
+      "native_exit": 0,
+      "translation_exit": 0,
+      "debug_build_exit": 0,
+      "debug_run_exit": 0,
+      "release_build_exit": 0,
+      "release_run_exit": 0,
+      "normalized_rows": 16,
+      "within_process_relations_equal": true,
+      "status": "pass"
+    },
+    {
+      "id": "slice-header-primitive-widths",
+      "native_exit": 0,
+      "translation_exit": 0,
+      "debug_build_exit": 0,
+      "debug_run_exit": 0,
+      "release_build_exit": 0,
+      "release_run_exit": 0,
+      "normalized_rows": 9,
+      "within_process_relations_equal": true,
+      "status": "pass"
+    },
+    {
+      "id": "slice-print-nonprimitive-string",
+      "native_exit": 0,
+      "translation_exit": 2,
+      "status": "structured-refusal",
+      "refusal": "scalar print formatting not yet lowered for []string",
+      "rust_executed": false
+    },
+    {
+      "id": "slice-print-zero-size-element",
+      "native_exit": 0,
+      "translation_exit": 2,
+      "status": "structured-refusal",
+      "refusal": "scalar print formatting not yet lowered for []struct{}",
+      "rust_executed": false
+    },
+    {
+      "id": "slice-print-pointer-bearing-element",
+      "native_exit": 0,
+      "translation_exit": 2,
+      "status": "structured-refusal",
+      "refusal": "scalar print formatting not yet lowered for []*int",
+      "rust_executed": false
+    }
+  ],
+  "contextual_unchanged_bigalg": {
+    "pr": 1176,
+    "head": "72eb9769efcd9b7761ff60b1df30796579ef92f0",
+    "run": 51917073358,
+    "job": 160515359026,
+    "source_bytes": 2169,
+    "source_sha256": "ef8c95aee8f8abeb3579b8471333b900a9eeab518d6b60effe03085a96febbf0",
+    "artifact": 17899603952,
+    "artifact_bytes": 7979,
+    "artifact_sha256": "d7caa54d083f7f31f4ffd2bb63147c52bbfca9c53a387af9d2927b8566590bdc",
+    "receipt_bytes": 3230,
+    "receipt_sha256": "1ff075b00b8114b3a6f915f10818cee6bd5eb137c7dc2d90ebefaad6ac812b2b",
+    "translation_exit": 2,
+    "diagnostic": {
+      "code": "typed-ir-unsupported",
+      "path": "bigalg.go",
+      "line": 75,
+      "column": 5,
+      "detail": "go worker accesses shared source global storage"
+    },
+    "prior_primary": {
+      "line": 23,
+      "column": 3,
+      "detail": "scalar print formatting not yet lowered for []int"
+    },
+    "native_reexecution": false,
+    "rust_executed": false
+  }
+}
