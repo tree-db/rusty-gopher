@@ -1,0 +1,41 @@
+{
+  "schema": "rusty-gopher-observed-slice-capacity-remainder/v1",
+  "scope": "Independently verified actual one fresh mutable escaped call-return native observation and structured compiler capacity refusal. Prior raw receipt is not embedded, reconstructed or reverified; current integration is source-only and does not replay any native or Rust.",
+  "actual": {
+    "pr": 1193,
+    "head": "3660962948358252790151f37382c0c2b74bf7f5",
+    "tree": "239dd9da811a3aa688c41b1e9b31f4364bc9df57",
+    "compiler_tree": "76814c56344ceaea02ead316c89a153130cae873",
+    "run": 51921966515,
+    "job": 160531147942,
+    "artifact": 17901758880,
+    "artifact_bytes": 10116,
+    "artifact_sha256": "75d407232dd9eeaed6134c4e61a6d0136e3c0b3e3a771b598c2b36c256d195d9",
+    "unique_members": 17,
+    "receipt_bytes": 2876,
+    "receipt_sha256": "0926e4f219777a1bc52636013db399169a03277b9538476b12cf413fdbfade14",
+    "case_id": "mutable-escaped-string-converted-call-view",
+    "source": {
+      "bytes": 327,
+      "sha256": "cffea5ac179ae08f869e470bf398625b1d533a5c056a86fe99301e6b9dce04b9"
+    },
+    "translation_exit": 2,
+    "diagnostic": "builtin slice print requires proved equivalent descriptor capacity",
+    "native_build_exit": 0,
+    "native_exit": 0,
+    "native_stdout_bytes": 0,
+    "native_stderr_bytes": 31,
+    "actual_header": {
+      "label": "returned",
+      "length": 33,
+      "capacity": 48,
+      "nonnil": true
+    },
+    "rust_executed": false
+  },
+  "prior_partial_alias_observed_capacity": 33,
+  "raw_transfer": false,
+  "raw_receipt_reconstructed": false,
+  "native_reexecution": false,
+  "cross_process_numeric_address_equality": false
+}

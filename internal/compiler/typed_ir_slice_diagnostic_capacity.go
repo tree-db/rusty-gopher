@@ -1,0 +1,174 @@
+package compiler
+
+import "go/types"
+
+// Builtin slice diagnostics observe cap even when the program never calls
+// cap explicitly. A local carrier's Rust shape is insufficient proof of
+// descriptor capacity: e.g. runtime string-to-byte-slice allocation may
+// round up in Go while the ordinary literal-backed conversion does not.
+// This initial proof is per sampled descriptor, not a global ban on
+// unrelated conversions. Only actual checked, closed same-frame origins
+// participate; indirect/header aliases, unknown calls, globals, captures,
+// aggregate loads and unqualified growth remain unsupported.
+type typedIRSliceDiagnosticCapacityProof struct {
+	e irRustEmitter
+	defs map[IRValueID]IRInstr
+	counts map[IRValueID]int
+	state map[IRValueID]uint8 // 1 visiting, 2 proved, 3 refused
+}
+func(e irRustEmitter) sliceDiagnosticCapacity(id IRValueID)bool{
+	if e.p==nil||e.fn==nil||e.p.archiveSource!=nil||e.p.manualPlan!=nil||
+		e.archiveLibrary!=nil||e.archiveRunnable!=nil||e.ordinaryResource!=nil||
+		e.sharedPointers!=nil||e.fn.RangeDeferOwner!=0{return false}
+	q:=typedIRSliceDiagnosticCapacityProof{e:e,defs:map[IRValueID]IRInstr{},counts:map[IRValueID]int{},state:map[IRValueID]uint8{}}
+	for _,block:=range e.fn.Blocks[1:]{
+		for _,i:=range block.Instrs{
+			for _,v:=range i.Results{
+				q.defs[v]=i
+				q.counts[v]++
+			}
+		}
+	}
+	return q.value(id)
+}
+func(q *typedIRSliceDiagnosticCapacityProof) value(id IRValueID)bool{
+	switch q.state[id]{case 2:return true;case 1,3:return false}
+	q.state[id]=1
+	ok:=q.prove(id)
+	if ok{q.state[id]=2}else{q.state[id]=3}
+	return ok
+}
+func(q *typedIRSliceDiagnosticCapacityProof) prove(id IRValueID)bool{
+	e:=q.e
+	ty,err:=e.valueType(id);if err!=nil||q.counts[id]!=1{return false}
+	i:=q.defs[id]
+	if i.Type!=ty||len(i.Results)!=1||i.Results[0]!=id{return false}
+	base,err:=e.base(ty);if err!=nil||base.Kind!=IRTypeSlice{return false}
+	// The ordinary memory renderer still verifies every operation's
+	// detailed checked types, bounds, extent and physical representation.
+	switch i.Op{
+	case IRZero:
+		return len(i.Inputs)==0&&len(i.Places)==0&&i.Symbol==0&&i.Callee==0
+	case IRMake:
+		symbol,err:=e.symbolRow(i.Symbol)
+		return err==nil&&symbol.Kind==IRSymbolBuiltin&&symbol.Object==types.Universe.Lookup("make")&&
+			len(i.Places)==0&&(len(i.Inputs)==1||len(i.Inputs)==2)
+	case IRComposite:
+		return len(i.Places)==0&&i.Index>=0&&len(i.CompositeKeys)==len(i.Inputs)
+	case IRLoad:
+		return len(i.Inputs)==0&&len(i.Places)==1&&q.localSlot(i.Places[0],ty)
+	case IRSliceView:
+		if i.BoundMask&^7!=0||i.BoundMask&4!=0&&i.BoundMask&2==0{return false}
+		boundCount:=0
+		for bit:=uint8(1);bit<=4;bit<<=1{if i.BoundMask&bit!=0{boundCount++}}
+		if len(i.Places)==1{
+			place:=i.Places[0]
+			if place==0||int(place)>=len(e.fn.Places)||len(i.Inputs)!=boundCount{return false}
+			// A checked addressable fixed array (including an actual
+			// fixed-array pointer projection) has capacity from N,
+			// independently of any original slice descriptor cap.
+			return q.fixedArray(e.fn.Places[place].Type,base.Elem)
+		}
+		if len(i.Places)!=0||len(i.Inputs)!=boundCount+1{return false}
+		from,err:=e.valueType(i.Inputs[0]);if err!=nil{return false}
+		ptr,err:=e.base(from);if err!=nil{return false}
+		if ptr.Kind==IRTypePointer{
+			// The current lowerer samples an array pointer as an input,
+			// rather than placing it in Places. The actual checked
+			// pointer element still fixes N for the memory view.
+			row,err:=e.typ(from);if err!=nil||row.Go==nil{return false}
+			gp,ok:=types.Unalias(row.Go).Underlying().(*types.Pointer)
+			elem,err:=e.typ(ptr.Elem)
+			return ok&&err==nil&&elem.Go!=nil&&types.Identical(gp.Elem(),elem.Go)&&q.fixedArray(ptr.Elem,base.Elem)
+		}
+		return q.sameSlice(i.Inputs[0],ty)&&q.value(i.Inputs[0])
+	case IRConvert:
+		if len(i.Places)!=0||len(i.Inputs)!=1||!q.sameSlice(i.Inputs[0],ty){return false}
+		from,err:=e.valueType(i.Inputs[0]);if err!=nil{return false}
+		a,err:=e.typ(from);if err!=nil||a.Go==nil{return false}
+		b,err:=e.typ(ty);if err!=nil||b.Go==nil||!types.ConvertibleTo(a.Go,b.Go){return false}
+		return q.value(i.Inputs[0])
+	case IRAppend:
+		// No-element append is an exact descriptor copy. Growth,
+		// including capacity-blind/private profiles, requires its own
+		// observable-cap theorem before entering diagnostic printing.
+		return !i.Spread&&len(i.Inputs)==1&&len(i.Places)==0&&q.sameSlice(i.Inputs[0],ty)&&q.value(i.Inputs[0])
+	default:
+		return false
+	}
+}
+func(q *typedIRSliceDiagnosticCapacityProof) fixedArray(at,element IRTypeID)bool{
+	e:=q.e
+	arr,err:=e.base(at);if err!=nil||arr.Kind!=IRTypeArray||arr.Len<0||arr.Elem!=element{return false}
+	row,err:=e.typ(at);if err!=nil||row.Go==nil{return false}
+	ga,ok:=types.Unalias(row.Go).Underlying().(*types.Array)
+	elem,err:=e.typ(arr.Elem)
+	return ok&&err==nil&&elem.Go!=nil&&ga.Len()==arr.Len&&types.Identical(ga.Elem(),elem.Go)
+}
+func(q *typedIRSliceDiagnosticCapacityProof) sameSlice(id IRValueID,ty IRTypeID)bool{
+	e:=q.e
+	from,err:=e.valueType(id);if err!=nil{return false}
+	a,err:=e.base(from);if err!=nil||a.Kind!=IRTypeSlice{return false}
+	b,err:=e.base(ty);if err!=nil||b.Kind!=IRTypeSlice||a.Elem!=b.Elem{return false}
+	ar,err:=e.rustType(from);if err!=nil{return false}
+	br,err:=e.rustType(ty);return err==nil&&ar==br
+}
+func(q *typedIRSliceDiagnosticCapacityProof) localSlot(place IRPlaceID,ty IRTypeID)bool{
+	e:=q.e
+	if place==0||int(place)>=len(e.fn.Places){return false}
+	p:=e.fn.Places[place]
+	if p.Kind!=IRPlaceSymbol||p.Type!=ty||p.Symbol==0||p.Parent!=0||p.Base!=0||p.Index!=0||len(p.Field)!=0{return false}
+	sym,err:=e.symbolRow(p.Symbol);if err!=nil||sym.Type!=ty||sym.Global||sym.External{return false}
+	local:=false
+	for _,v:=range e.fn.Locals{if v==p.Symbol{if local{return false};local=true}}
+	if !local||e.fn.Receiver==p.Symbol{return false}
+	for _,set:=range [][]IRSymbolID{e.fn.Params,e.fn.Results,e.fn.Captures,e.fn.CapturedCells}{
+		for _,v:=range set{if v==p.Symbol{return false}}
+	}
+	// Capture ownership may be recorded on the entered child rather
+	// than only on this source frame. Refuse every foreign reference
+	// to the same physical header slot before trusting local stores.
+	for _,other:=range e.p.Functions{
+		if other==nil||other==e.fn{continue}
+		for _,set:=range [][]IRSymbolID{other.Captures,other.CapturedCells}{
+			for _,v:=range set{if v==p.Symbol{return false}}
+		}
+		for index,place:=range other.Places{
+			if index==0{continue}
+			if place.Kind==IRPlaceSymbol&&place.Symbol==p.Symbol{return false}
+		}
+		for index,block:=range other.Blocks{
+			if index==0{continue}
+			for _,i:=range block.Instrs{if i.Symbol==p.Symbol{return false}}
+		}
+	}
+	decls,stores:=0,0
+	// Every actual direct header-slot store is checked, not merely
+	// the last lexical write. An address or any other direct effect
+	// on this slot would invalidate that census. Element places of
+	// this primitive slice are not descriptor-header aliases.
+	for _,block:=range e.fn.Blocks[1:]{
+		for _,i:=range block.Instrs{
+			if i.Symbol==p.Symbol{
+				if i.Op!=IRDeclare||i.Type!=ty||len(i.Inputs)!=0||len(i.Results)!=0||len(i.Places)!=0{return false}
+				decls++
+			}
+			for _,id:=range i.Places{
+				if id==0||int(id)>=len(e.fn.Places){return false}
+				x:=e.fn.Places[id]
+				if x.Kind!=IRPlaceSymbol||x.Symbol!=p.Symbol{continue}
+				if x.Type!=ty||x.Parent!=0||x.Base!=0||x.Index!=0||len(x.Field)!=0||len(i.Places)!=1{return false}
+				switch i.Op{
+				case IRLoad:
+					if len(i.Inputs)!=0||len(i.Results)!=1{return false}
+				case IRStore:
+					if len(i.Inputs)!=1||len(i.Results)!=0||!q.sameSlice(i.Inputs[0],ty)||!q.value(i.Inputs[0]){return false}
+					stores++
+				default:
+					return false
+				}
+			}
+		}
+	}
+	return decls==1&&stores>0
+}
