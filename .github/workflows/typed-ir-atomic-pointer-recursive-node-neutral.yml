@@ -32,13 +32,16 @@ jobs:
           test "$(git rev-parse HEAD^1^{tree})" = 'd3391cf2ba9fab6b926cce637724e38d3eecd5bd'
           test "$(git rev-parse HEAD^2)" = "$EVENT_HEAD"
           test "$(git rev-parse HEAD^{tree})" = "$(git rev-parse "$EVENT_HEAD^{tree}")"
-          test "$(git rev-parse HEAD:internal/compiler)" = '2ae93123f4ec7fb751c396d4537121d3add0c25d'
+          test "$(git rev-parse HEAD:internal/compiler)" = 'ba710293a4e7164fe42726646c4c7cc438d4fce3'
           test "$(git rev-parse HEAD:internal/compiler/runtime)" = 'a2944a6335a58ebc4d770bdf36f0e64315fde584'
-          paths="$(printf '%s\n' '.github/workflows/typed-ir-atomic-pointer-recursive-node-neutral.yml' 'scripts/verify/verify-typed-ir-atomic-pointer-recursive-node-neutral.py' 'testdata/typed_ir/atomic_pointer_recursive_node_neutral/go.mod.txt' 'testdata/typed_ir/atomic_pointer_recursive_node_neutral/main.go.txt')"
+          paths="$(printf '%s\n' '.github/workflows/typed-ir-atomic-pointer-recursive-node-neutral.yml' 'internal/compiler/typed_ir_stock_atomic_pointer.go' 'internal/compiler/typed_ir_stock_atomic_pointer_field_slice.go' 'internal/compiler/typed_ir_stock_atomic_pointer_recursive.go' 'scripts/verify/verify-typed-ir-atomic-pointer-recursive-node-neutral.py' 'testdata/typed_ir/atomic_pointer_recursive_node_neutral/go.mod.txt' 'testdata/typed_ir/atomic_pointer_recursive_node_neutral/main.go.txt')"
           test "$(git diff --name-only --no-renames "$expected_base" "$EVENT_HEAD" | LC_ALL=C sort)" = "$paths"
           test "$(git hash-object testdata/typed_ir/atomic_pointer_recursive_node_neutral/go.mod.txt)" = 'bf80787c90720de80ba83f802ca61a1e6ed72180'
           test "$(git hash-object testdata/typed_ir/atomic_pointer_recursive_node_neutral/main.go.txt)" = '2845094e9331bd53c3b9f65bb25fffdb19937aac'
           test "$(git hash-object scripts/verify/verify-typed-ir-atomic-pointer-recursive-node-neutral.py)" = '31735d4569c5291ad009572dd9cda247240bd5dd'
+          test "$(git hash-object internal/compiler/typed_ir_stock_atomic_pointer.go)" = 'c8193d074dd1de22ea0b921e7e296eb161609cf0'
+          test "$(git hash-object internal/compiler/typed_ir_stock_atomic_pointer_field_slice.go)" = 'bfc383a8036d81b4e2957a590c4a609b676350f2'
+          test "$(git hash-object internal/compiler/typed_ir_stock_atomic_pointer_recursive.go)" = '82e7d7f4d3019691e2832baef226b6059ee253fd'
           python3 -B -c 'import ast,pathlib; ast.parse(pathlib.Path("scripts/verify/verify-typed-ir-atomic-pointer-recursive-node-neutral.py").read_text(encoding="utf-8"))'
           test -z "$(git status --porcelain=v1 --untracked-files=all)"
       - uses: actions/setup-go@924ae3a1cded613372ab5595356fb5720e22ba16
