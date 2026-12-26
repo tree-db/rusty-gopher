@@ -3,6 +3,7 @@ package compiler
 import (
     "bytes"
     "encoding/json"
+    "go/ast"
     "go/constant"
     "io/fs"
     "os"
@@ -248,12 +249,15 @@ func TestTypedIROrdinaryPutUvarintFrameIndexReused(t *testing.T){
     if err!=nil||!filepath.IsAbs(root){t.Fatal("private physical source root",err)}
     source:=`package main
 import "encoding/binary"
+func idle(){}
 func write(dst []byte,v uint64)int{
+    ch:=make(chan int,1)
+    select{case ch<-5:default:}
     a:=binary.PutUvarint(dst[0:10],v)
     b:=binary.PutUvarint(dst[(1):(11)],(v))
     return a+b
 }
-func main(){println(write(make([]byte,12),300))}
+func main(){go idle();println(write(make([]byte,12),300))}
 `
     if err=os.WriteFile(filepath.Join(root,"go.mod"),[]byte("module example.test/putframeindex\n\ngo 1.23\n"),0600);err!=nil{t.Fatal(err)}
     if err=os.WriteFile(filepath.Join(root,"main.go"),[]byte(source),0600);err!=nil{t.Fatal(err)}
@@ -312,5 +316,40 @@ func main(){println(write(make([]byte,12),300))}
         f.Blocks[low.block].Instrs[low.index]=original
         if checkErr==nil||recheckErr==nil{t.Fatal("changed actual indexed producer was accepted")}
         if err=q.recheckPutIndexes();err!=nil{t.Fatal("restored exact frame receipt differs",err)}
+
+        // Mutate a real unrelated select operand in-place. Its backing
+        // slice must not be shared with the sealed instruction clone.
+        var actualSelect *IRInstr
+        for j:=range f.Blocks[1:]{for k:=range f.Blocks[j+1].Instrs{
+            op:=&f.Blocks[j+1].Instrs[k]
+            if op.Op==IRSelectCommit{
+                if actualSelect!=nil||len(op.SelectCases)!=1||op.SelectCases[0].Send==0{t.Fatal("different actual select send")}
+                actualSelect=op
+            }
+        }}
+        if actualSelect==nil{t.Fatal("missing actual unrelated select commit")}
+        savedSend:=actualSelect.SelectCases[0].Send
+        actualSelect.SelectCases[0].Send=0
+        selectErr:=q.recheckPutIndexes()
+        actualSelect.SelectCases[0].Send=savedSend
+        if selectErr==nil{t.Fatal("in-place actual select operand mutation accepted")}
+        if err=q.recheckPutIndexes();err!=nil{t.Fatal("restored actual select receipt differs",err)}
+
+        // The original checked CallExpr pointer and physical span stay
+        // the same, but mutable literal text within the call changes.
+        // A live-pointer source inventory alone cannot detect this.
+        checkedCall:=frame.sourceCalls[call.Span]
+        if checkedCall==nil{t.Fatal("missing actual checked indexed call")}
+        checkedView,ok:=ast.Unparen(checkedCall.Args[0]).(*ast.SliceExpr)
+        if !ok{t.Fatal("missing actual checked view")}
+        literal,ok:=ast.Unparen(checkedView.Low).(*ast.BasicLit)
+        if !ok||len(literal.Value)!=1{t.Fatal("missing actual single-digit checked bound")}
+        savedLiteral:=literal.Value
+        literal.Value="9"
+        sameSpan:=p.Span(f.File,checkedCall)==call.Span
+        sourceErr:=q.recheckPutIndexes()
+        literal.Value=savedLiteral
+        if !sameSpan||sourceErr==nil{t.Fatal("same-span in-place checked source call mutation accepted")}
+        if err=q.recheckPutIndexes();err!=nil{t.Fatal("restored actual source receipt differs",err)}
     }
 }

@@ -1,6 +1,7 @@
 package compiler
 
 import (
+    "crypto/sha256"
     "fmt"
     "go/ast"
     "go/constant"
@@ -35,22 +36,53 @@ type typedIRPutUvarintFrameIndex struct{
     owner *Package
     canonical *types.Func
     actual IRFunction
-    sourceCalls map[IRSpan]*ast.CallExpr
+    sourceCalls map[IRSpan]*ast.CallExpr // checked live lookup, not structural custody
+    sourceNodes []ast.Node              // original checked identities, compared directly
+    sourceDigest [sha256.Size]byte     // immutable structural body receipt
     producers map[IRValueID]typedIRPutUvarintPoint
     sites map[typedIRPutUvarintSite]bool
 }
 
-func typedIRPutUvarintSourceCalls(p *IRProgram,f *IRFunction)map[IRSpan]*ast.CallExpr{
+// Capture the whole checked body once, including every nested call's
+// exact syntax and physical positions. The separate live node/call
+// references establish identity only: do not compare their pointed-to
+// mutable content against itself. Deprecated parser object/scope
+// back-links are not syntax; checked uses are rejoined at each proof.
+func typedIRPutUvarintSourceCalls(p *IRProgram,f *IRFunction)(map[IRSpan]*ast.CallExpr,[]ast.Node,[sha256.Size]byte,bool){
+    var digest [sha256.Size]byte
+    if p==nil||f==nil||f.Body==nil||f.File==0||int(f.File)>=len(p.Files){return nil,nil,digest,false}
     calls:=map[IRSpan]*ast.CallExpr{}
-    if p==nil||f==nil||f.Body==nil||f.File==0||int(f.File)>=len(p.Files){return nil}
+    var nodes []ast.Node
     ast.Inspect(f.Body,func(node ast.Node)bool{
+        if node==nil{return false}
+        nodes=append(nodes,node)
         if call,ok:=node.(*ast.CallExpr);ok{
             span:=p.Span(f.File,call)
             if _,exists:=calls[span];exists{calls[span]=nil}else{calls[span]=call}
         }
         return true
     })
-    return calls
+    h:=sha256.New()
+    // A nil FileSet preserves the actual numeric positions. Do not
+    // use source formatting, which can erase structural distinctions.
+    if err:=ast.Fprint(h,nil,f.Body,func(name string,_ reflect.Value)bool{return name!="Obj"&&name!="Scope"});err!=nil{
+        return nil,nil,digest,false
+    }
+    copy(digest[:],h.Sum(nil))
+    return calls,nodes,digest,true
+}
+
+func(x *typedIRPutUvarintFrameIndex) sourceUnchanged()bool{
+    calls,nodes,digest,ok:=typedIRPutUvarintSourceCalls(x.program,x.function)
+    if !ok||digest!=x.sourceDigest||len(calls)!=len(x.sourceCalls)||len(nodes)!=len(x.sourceNodes){return false}
+    for span,saved:=range x.sourceCalls{
+        live,exists:=calls[span]
+        if !exists||live!=saved{return false}
+    }
+    for j,saved:=range x.sourceNodes{
+        if nodes[j]!=saved{return false}
+    }
+    return true
 }
 
 func(q *typedIRVarintProvider) newPutFrameIndex(f *IRFunction,fn *types.Func)(*typedIRPutUvarintFrameIndex,error){
@@ -60,10 +92,11 @@ func(q *typedIRVarintProvider) newPutFrameIndex(f *IRFunction,fn *types.Func)(*t
     p:=q.program
     owner:=p.SourcePackage(f.Package)
     if owner==nil||owner.Info==nil||owner.Type==nil{return nil,fmt.Errorf("missing checked binary PutUvarint source frame")}
+    calls,nodes,digest,ok:=typedIRPutUvarintSourceCalls(p,f)
+    if !ok{return nil,fmt.Errorf("missing checked binary PutUvarint call inventory")}
     frame:=&typedIRPutUvarintFrameIndex{program:p,function:f,owner:owner,canonical:fn,
-        actual:typedIRInterfaceInventoryCloneBody(f),sourceCalls:typedIRPutUvarintSourceCalls(p,f),
+        actual:typedIRInterfaceInventoryCloneBody(f),sourceCalls:calls,sourceNodes:nodes,sourceDigest:digest,
         producers:map[IRValueID]typedIRPutUvarintPoint{},sites:map[typedIRPutUvarintSite]bool{}}
-    if frame.sourceCalls==nil{return nil,fmt.Errorf("missing checked binary PutUvarint call inventory")}
     for j,b:=range frame.actual.Blocks[1:]{
         if b.ID!=IRBlockID(j+1){return nil,fmt.Errorf("invalid actual binary PutUvarint block identity")}
         for index,i:=range b.Instrs{
@@ -112,7 +145,7 @@ func(q *typedIRVarintProvider) recheckPutIndexes()error{
     for _,f:=range q.program.Functions{current[f]=true}
     for f,index:=range q.putIndexes{
         if !current[f]||!index.matches(q,f)||!reflect.DeepEqual(index.actual,*f)||
-            !reflect.DeepEqual(index.sourceCalls,typedIRPutUvarintSourceCalls(q.program,f)){
+            !index.sourceUnchanged(){
             return fmt.Errorf("different actual sealed binary PutUvarint frame index")
         }
     }
