@@ -61,11 +61,11 @@ func typedIRRegionDynamicValueMethod(b *typedIRInstanceBindings,q *typedIRInterf
 // not a target proof. This first scope does not grant retained method
 // values, a nil-interface invocation, unknown projection or an external
 // dynamic producer.
-func typedIRRegionDynamicCall(b *typedIRInstanceBindings,q *typedIRInterfacePlanner,o *typedIRParentDynamicOrigins,f *IRFunction,i IRInstr,keys map[typedIRMethodID]typedIRMethodIdentity)(typedIRMethodID,map[IRTypeID]bool,bool){
- return typedIRRegionDynamicCallWithFileIndex(b,q,o,f,i,keys,nil)
+func typedIRRegionDynamicCall(b *typedIRInstanceBindings,q *typedIRInterfacePlanner,o *typedIRParentDynamicOrigins,local *typedIRRegionLocalNonnil,f *IRFunction,i IRInstr,keys map[typedIRMethodID]typedIRMethodIdentity)(typedIRMethodID,map[IRTypeID]bool,bool){
+ return typedIRRegionDynamicCallWithFileIndex(b,q,o,local,f,i,keys,nil)
 }
 
-func typedIRRegionDynamicCallWithFileIndex(b *typedIRInstanceBindings,q *typedIRInterfacePlanner,o *typedIRParentDynamicOrigins,f *IRFunction,i IRInstr,keys map[typedIRMethodID]typedIRMethodIdentity,files *typedIRRecursiveMethodFileIndex)(typedIRMethodID,map[IRTypeID]bool,bool){
+func typedIRRegionDynamicCallWithFileIndex(b *typedIRInstanceBindings,q *typedIRInterfacePlanner,o *typedIRParentDynamicOrigins,local *typedIRRegionLocalNonnil,f *IRFunction,i IRInstr,keys map[typedIRMethodID]typedIRMethodIdentity,files *typedIRRecursiveMethodFileIndex)(typedIRMethodID,map[IRTypeID]bool,bool){
  fail:=func()(typedIRMethodID,map[IRTypeID]bool,bool){return 0,nil,false}
  if b==nil||q==nil||o==nil||f==nil||i.Op!=IRCallInterface||i.Receiver!=IRReceiverInterface||
     i.Symbol==0||i.Callee!=0||i.Instance!=0||i.Closure!=0||i.DeclaringReceiver!=0||
@@ -106,19 +106,34 @@ func typedIRRegionDynamicCallWithFileIndex(b *typedIRInstanceBindings,q *typedIR
  }
  if key==0||!q.demanded[key]{return fail()}
  node:=o.node(f,i.Inputs[0]);row:=o.rows[node]
- if row==nil||row.top||!types.Identical(row.goType,recv)||len(row.tags)==0||row.tags[0]{return fail()}
+ if row==nil||row.top||!types.Identical(row.goType,recv)||len(row.tags)==0{return fail()}
  prod,ok:=o.producer[node]
- if !ok||len(prod.Results)!=1||prod.Results[0]!=i.Inputs[0]||
-    prod.Span!=p.SpanNode(sel.X)&&prod.Span!=p.SpanNode(ast.Unparen(sel.X)){return fail()}
- // Direct checked chooser results or an exact box/rebox expression.
- // The origin graph independently rejected unknown producers and nil.
- switch prod.Op{
- case IRCall:if _,ok:=typedIRRegionDirectTarget(b,f,prod);!ok{return fail()}
- case IRBox,IRConvert:
- default:return fail()
+ if !ok||len(prod.Results)!=1||prod.Results[0]!=i.Inputs[0]{return fail()}
+ // A true local whole-slot load has a separate actual CFG must-nonnil
+ // proof. For all other checked source producers keep the original
+ // direct chooser/box/rebox restriction and finite nonnil origin.
+ if prod.Op==IRLoad{
+  if !local.receiver(f,src,sel.X,i.Inputs[0],prod){return fail()}
+ }else{
+  if row.tags[0]||prod.Span!=p.SpanNode(sel.X)&&prod.Span!=p.SpanNode(ast.Unparen(sel.X)){return fail()}
+  switch prod.Op{
+  case IRCall:if _,ok:=typedIRRegionDirectTarget(b,f,prod);!ok{return fail()}
+  case IRBox,IRConvert:
+  default:return fail()
+  }
  }
- for id:=range row.tags{if id==0||o.boxed[id]==nil||!types.AssignableTo(o.boxed[id].Go,recv){return fail()}}
- return key,row.tags,true
+ // Keep the entire original concrete may-tag set. A certified local
+ // header load can remove only nil, never infer a narrower concrete
+ // type or donate ownership from a different receiver.
+ tags:=map[IRTypeID]bool{}
+ for id,on:=range row.tags{
+  if !on{return fail()}
+  if id==0{continue}
+  if o.boxed[id]==nil||!types.AssignableTo(o.boxed[id].Go,recv){return fail()}
+  tags[id]=true
+ }
+ if len(tags)==0{return fail()}
+ return key,tags,true
 }
 
 func prepareTypedIRRegionDynamicEffects(b *typedIRInstanceBindings,q *typedIRInterfacePlanner)(*typedIRRegionDynamicEffects,bool){
@@ -130,6 +145,7 @@ func prepareTypedIRRegionDynamicEffects(b *typedIRInstanceBindings,q *typedIRInt
  p:=b.Program
  if len(q.fmtNestedMethods)!=0||len(q.nativeStringReaderMethods)!=0||len(q.nativeNumErrorMethods)!=0||len(q.standardUses)!=0{return fail()}
  o:=prepareTypedIRParentDynamicOrigins(p,q);if o==nil{return fail()}
+ local:=newTypedIRRegionLocalNonnil(b,o);if local==nil{return fail()}
  keys:=map[typedIRMethodID]typedIRMethodIdentity{}
  for j,k:=range q.methods{
   if k.ID!=typedIRMethodID(j+1)||k.Signature==nil||k.SignatureID==0||int(k.SignatureID)>=len(p.Types)||
@@ -173,7 +189,7 @@ func prepareTypedIRRegionDynamicEffects(b *typedIRInstanceBindings,q *typedIRInt
   set:=map[*IRFunction]bool{}
   switch i.Op{
   case IRCallInterface:
-   key,tags,ok:=typedIRRegionDynamicCallWithFileIndex(b,q,o,f,i,keys,files)
+   key,tags,ok:=typedIRRegionDynamicCallWithFileIndex(b,q,o,local,f,i,keys,files)
    if !ok{return fail()}
    actualDemand[key]=true
    for id:=range tags{target:=byTag[id][key];if target==nil{return fail()};set[target]=true}
