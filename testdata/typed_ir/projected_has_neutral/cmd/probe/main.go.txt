@@ -1,0 +1,33 @@
+package main
+
+import (
+    "example.test/ownedprobe/gate"
+    "example.test/ownedprobe/lookup"
+)
+
+func observe(o *gate.Owner, label string, key []byte) {
+    present,err := o.Has(key)
+    println(label,present,err==nil,err==gate.Closed,err==lookup.Missing,err==lookup.Other)
+}
+
+func main() {
+    var absent *gate.Owner
+    observe(absent,"nil",nil)
+    o,err := gate.Open(gate.Options{Limit:64})
+    println("open",err==nil)
+    observe(o,"nil-key",nil)
+    observe(o,"empty-key",[]byte{})
+    observe(o,"live",[]byte("live"))
+    observe(o,"pointer",[]byte("pointer"))
+    observe(o,"other-flag",[]byte("other-flag"))
+    observe(o,"tombstone",[]byte("tombstone"))
+    observe(o,"mixed",[]byte("mixed"))
+    observe(o,"missing",[]byte("missing"))
+    observe(o,"other",[]byte("other"))
+    observe(o,"binary-hit",[]byte{0xff,0x00})
+    observe(o,"binary-reversed-miss",[]byte{0x00,0xff})
+    alias := o
+    println("close",o.Close()==nil)
+    observe(alias,"closed",nil)
+    println("repeated-close",alias.Close()==nil)
+}
