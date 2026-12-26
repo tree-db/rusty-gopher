@@ -35,15 +35,16 @@ def module(path,pin):
     exec(compile(data,str(path),"exec"),env,env)
     return env
 
-def main():
-    global PHASE,PROOF
-    p=argparse.ArgumentParser()
+def add_frozen_runtime_arguments(p):
     for n in ("repository","generated","census","codec-artifact","sha-artifact","reader-artifact","native-artifact","writer-artifact","evidence"):
         p.add_argument("--"+n,type=Path,required=True)
     p.add_argument("--census-sha256",required=True)
     p.add_argument("--trusted-primary-sha256",required=True)
     p.add_argument("--trusted-ownership-sha256",required=True)
-    a=p.parse_args();repo=a.repository.resolve(strict=True);source=a.generated.resolve(strict=True);proof=a.evidence
+
+def prepare_frozen_runtime_inputs(a):
+    global PHASE,PROOF
+    repo=a.repository.resolve(strict=True);source=a.generated.resolve(strict=True);proof=a.evidence
     req(sys.platform=="linux" and os.uname().machine=="x86_64" and proof.is_absolute() and proof.parent.resolve()==proof.parent
         and not proof.exists() and repo not in proof.parents and source not in proof.parents,"different fresh pinned bounded runnable proof scope")
     proof.mkdir();PROOF=proof;work=proof.with_name(proof.name+"-work");work.mkdir()
@@ -61,39 +62,85 @@ def main():
         and manifest["bin"][0]["path"]=="src/main.rs" and "src/main.rs" in census
         and not any(n in ("build.rs","src/lib.rs") or n.startswith(("src/bin/","examples/","tests/","benches/")) for n in census),
         "different original exact single executable target")
-    primary_raw=raw(source/PRIMARY);ownership_raw=raw(source/OWNERSHIP)
-    req(sha(primary_raw)==a.trusted_primary_sha256 and sha(ownership_raw)==a.trusted_ownership_sha256,
+    return SimpleNamespace(
+        a=a,
+        repo=repo,
+        source=source,
+        proof=proof,
+        work=work,
+        nd=nd,
+        public=public,
+        census_raw=census_raw,
+        census=census,
+        manifest=manifest,
+    )
+
+def stage_authenticated_runnable_crate(ctx,primary_raw,ownership_raw,assets):
+    nd,proof,work,source,census,census_raw=ctx.nd,ctx.proof,ctx.work,ctx.source,ctx.census,ctx.census_raw
+    nd.write(proof/"ACTUAL-RUNNABLE-PRIMARY.json",primary_raw)
+    nd.write(proof/"ACTUAL-RUNNABLE-OWNERSHIP.json",ownership_raw)
+    crate=work/"generated-runnable";shutil.copytree(source,crate)
+    req(nd.census(crate)==census,"different physical copied actual compiler output")
+    nd.freeze(crate);nd.write(proof/"ACTUAL-EMITTED-RUNNABLE-CENSUS.json",census_raw)
+    ctx.crate=crate;ctx.assets=assets
+
+def validate_actual_runnable_source(source,census,trusted_primary_sha256,trusted_ownership_sha256,projected=False):
+    req(type(projected) is bool,"different explicit runtime ownership mode")
+    primary_name,ownership_name=PRIMARY,OWNERSHIP
+    primary_schema="go2rust-archived-owned-observer-only-experiment/receipt-v1"
+    primary_status="generated_observer_only_experiment_unentered_original_startup_not_executed_not_yet_observed"
+    ownership_schema="go2rust-archived-owned-observer-only/ownership-v1"
+    ownership_status="actual_observer_only_source_ownership_unentered_startup_not_executed_not_yet_observed"
+    ownership_role="compiler_generated_observer_only_runnable_ownership"
+    root_role="compiler_generated_observer_only_experiment_root"
+    backend="typed-ir-bounded-observer-only-experiment"
+    hand_pins=RAW_HAND
+    manual_count=13
+    if projected:
+        primary_name="go2rust-archived-owned-projected-methods-experiment.json"
+        ownership_name="go2rust-archived-owned-projected-methods-ownership.json"
+        primary_schema="go2rust-archived-owned-projected-methods-experiment/receipt-v1"
+        primary_status="generated_projected_methods_observer_experiment_unentered_original_startup_not_executed_not_yet_observed"
+        ownership_schema="go2rust-archived-owned-projected-methods/ownership-v1"
+        ownership_status="actual_projected_methods_source_ownership_unentered_startup_not_executed_not_yet_observed"
+        ownership_role="compiler_generated_projected_methods_runnable_ownership"
+        root_role="compiler_generated_projected_methods_experiment_root"
+        backend="typed-ir-bounded-projected-methods-experiment"
+        hand_pins=dict(RAW_HAND,**{"reader.rs":"357bb4404c10ad2b35b4b65dab414e578a06c4ecd64e40fa93e2bae78a03b8e2","hand_operations.rs":"c4f07dbb744e19a9bf066ab3dd03cdcc27209bd9bea8082ed8c2097604659251"})
+        manual_count=12
+    primary_raw=raw(source/primary_name);ownership_raw=raw(source/ownership_name)
+    req(sha(primary_raw)==trusted_primary_sha256 and sha(ownership_raw)==trusted_ownership_sha256,
         "different external authenticated actual source/ownership receipt")
     primary=json.loads(primary_raw);ownership=json.loads(ownership_raw)
-    req(primary["schema"]=="go2rust-archived-owned-observer-only-experiment/receipt-v1"
-        and primary["status"]=="generated_observer_only_experiment_unentered_original_startup_not_executed_not_yet_observed"
+    req(primary["schema"]==primary_schema
+        and primary["status"]==primary_status
         and primary["runnable"] is True and primary["startup_authority"] is False and primary["root_path"]=="src/main.rs"
         and primary["receipt_excludes_self"] is True
-        and ownership["schema"]=="go2rust-archived-owned-observer-only/ownership-v1"
+        and ownership["schema"]==ownership_schema
         and ownership["runnable"] is True and ownership["startup_authority"] is False
-        and ownership["status"]=="actual_observer_only_source_ownership_unentered_startup_not_executed_not_yet_observed"
+        and ownership["status"]==ownership_status
         and ownership["observer_only_experiment"] is True and ownership["active_selected_startup_authority"] is True
         and ownership["original_unentered_startup_executed"] is False and ownership["universal_original_startup_equivalence"] is False
         and ownership["startup_disposition_input_role"]=="all_original_root_and_owner_identity_custody_only_unentered_startup_not_executed"
         and ownership["rust_runtime_executed"] is False and ownership["implicit_promotion"] is False
-        and set(ownership["excluded_receipt_paths"])=={PRIMARY,OWNERSHIP},
+        and set(ownership["excluded_receipt_paths"])=={primary_name,ownership_name},
         "different actual bounded runnable and explicit ownership/startup receipt")
     primary_rows={r["path"]:r for r in primary["physical_files"]}
     owned_rows={r["path"]:r for r in ownership["physical_files"]}
-    req(len(primary_rows)==len(primary["physical_files"]) and set(primary_rows)==set(census)-{PRIMARY}
-        and len(owned_rows)==len(ownership["physical_files"]) and set(owned_rows)==set(census)-{PRIMARY,OWNERSHIP}
-        and primary_rows[OWNERSHIP]["role"]=="compiler_generated_observer_only_runnable_ownership"
-        and primary_rows["src/main.rs"]["role"]=="compiler_generated_observer_only_experiment_root"
+    req(len(primary_rows)==len(primary["physical_files"]) and set(primary_rows)==set(census)-{primary_name}
+        and len(owned_rows)==len(ownership["physical_files"]) and set(owned_rows)==set(census)-{primary_name,ownership_name}
+        and primary_rows[ownership_name]["role"]==ownership_role
+        and primary_rows["src/main.rs"]["role"]==root_role
         and all({"bytes":row["bytes"],"sha256":row["sha256"]}==census[n] for n,row in primary_rows.items())
         and all(row==primary_rows[n] for n,row in owned_rows.items()),
         "different complete actual primary and ownership physical source ledger")
     assets={r["rust_path"]:r for r in ownership["user_owned_assets"]}
-    req(len(assets)==len(ownership["user_owned_assets"]) and len(assets)>=len(RAW_HAND)
+    req(len(assets)==len(ownership["user_owned_assets"]) and len(assets)>=len(hand_pins)
         and all(n in owned_rows and r["bytes"]==owned_rows[n]["bytes"] and r["sha256"]==owned_rows[n]["sha256"]
             and owned_rows[n]["role"] in ("user_owned_handwritten_source","user_owned_explicit_startup_hand_source") for n,r in assets.items())
         and set(assets)=={n for n,r in owned_rows.items() if r["role"] in ("user_owned_handwritten_source","user_owned_explicit_startup_hand_source")},
         "different complete original user-owned hand/startup asset inventory")
-    req(len(assets)==10 and set(assets)=={"src/"+n for n in RAW_HAND}|{"src/startup_bmi_pair.rs","src/startup_lz4_capabilities.rs"},
+    req(len(assets)==10 and set(assets)=={"src/"+n for n in hand_pins}|{"src/startup_bmi_pair.rs","src/startup_lz4_capabilities.rs"},
         "different exact eight original user hand assets and two explicit startup modules")
     req(assets["src/startup_bmi_pair.rs"]["sha256"]=="b068c3edd5e1a7ef87f92b928892b2128861847f4cf9e4a7c876badc92d1e823"
         and assets["src/startup_lz4_capabilities.rs"]["sha256"]=="26493153056d5f9069561f17488c8947a6cfe39c845ebd639a31807c7577bbac",
@@ -101,7 +148,7 @@ def main():
     manual={r["source"]["id"]:r for r in ownership["manual_declarations"]}
     wrappers={r["declaration"]:r for r in primary["wrappers"]}
     bound_hand={r["source"]["id"]:r for r in primary["binding"]["hand"]}
-    req(len(manual)==len(wrappers)==len(bound_hand)==13 and len(ownership["manual_declarations"])==len(primary["wrappers"])==len(primary["binding"]["hand"])==13
+    req(len(manual)==len(wrappers)==len(bound_hand)==manual_count and len(ownership["manual_declarations"])==len(primary["wrappers"])==len(primary["binding"]["hand"])==manual_count
         and set(manual)==set(wrappers)==set(bound_hand)
         and primary["binding"]["status"]=="actual_observer_only_experiment_source_and_shell_binding",
         "different exact original thirteen actual manual ABI/source/wrapper roles")
@@ -131,6 +178,39 @@ def main():
             and owned_rows[g["current_rust_path"]]["sha256"]==g["current_rust_sha256"]
             and (g.get("stable_selected_generated_contract") is None or g["stable_selected_generated_contract"]["mode"]=="generated_method"),
             "different actual generated source declaration/counterpart physical ownership")
+    if projected:
+        projection=primary["projected_methods"];boundary=primary["projected_lower_hand_boundary"]
+        lower=ownership["projected_lower"];prior=ownership["prior_manual_contract_custody_only"]
+        parent=projection["promoted_original_parent_declaration"];child=projection["original_generated_projected_child_declaration"]
+        lower_id=lower["source"]["id"];lower_src=boundary["source"]
+        req(ownership["projected_methods_experiment"] is True and projection==ownership["projected_methods"]
+            and primary["projected_outer_request_sha256"]==ownership["projected_outer_request_sha256"]
+            and parent in generated and child in generated and len({parent,child,lower_id})==3
+            and lower_id not in generated and lower_id not in manual and parent not in manual and child not in manual
+            and prior["id"]==parent and prior["mode"]!="generated_method"
+            and generated[parent].get("stable_selected_generated_contract") is None
+            and boundary["operation"]==projection["explicit_projected_lower_hand_descriptor"]==lower["actual_checked_projected_hand_descriptor"]
+            and boundary["checked_shell"]==lower["actual_checked_hand_shell"]
+            and all(lower["source"][k]==lower_src[k] for k in ("id","package","function","go_file","go_sha256","declaration_sha256","body_sha256"))
+            and lower["full_record_body_emitted"] is False
+            and lower["hand_path"] in assets and lower["hand_sha256"]==assets[lower["hand_path"]]["sha256"]
+            and lower["current_original_rust_path"] in owned_rows
+            and owned_rows[lower["current_original_rust_path"]]["sha256"]==lower["current_original_rust_sha256"]
+            and len([p for p,row in owned_rows.items() if row["role"]=="compiler_generated_hand_abi_wrapper"])==manual_count,
+            "different explicit projected lower boundary, actual generated parent/child ownership or retained manual roster")
+        for kind,ident in (("owner",parent),("child",child)):
+            current=primary["actual_projected_generated_"+kind+"_rust"]
+            span=primary["actual_projected_"+kind+"_rust_span"]
+            req(current==ownership["projected_"+kind+"_rust"] and span==ownership["projected_"+kind+"_rust_span"]
+                and span["rust_path"]==generated[ident]["current_rust_path"],
+                "different actual projected generated Rust receipt and source counterpart")
+            data=raw(source/span["rust_path"]);start,end=span["start"],span["end"]
+            req(type(start) is int and type(end) is int and 0<=start<end<=len(data)
+                and sha(data[start:end])==current["actual_emitted_rust_sha256"],
+                "different actual projected generated Rust byte span")
+    else:
+        req("projected_methods" not in primary and "projected_methods" not in ownership,
+            "different ordinary observer-only receipt mode")
     startup=primary["observer_only_experiment"]
     roots=startup["all_original_source_root_dispositions"];opaque=startup["all_original_opaque_startup_dispositions"]
     active_status="observer_experiment_actual_generated_original_root_checked_same_registry"
@@ -163,7 +243,7 @@ def main():
         and len(providers)==ownership["canonical_active_stock_operation_owner_count"],
         "different explicit active generated root and NOT EXECUTED original source/opaque startup statuses")
     actual_map=json.loads(raw(source/"go2rust-manifest.json"))
-    req(actual_map["backend"]=="typed-ir-bounded-observer-only-experiment","different exact separate observer-only source-map backend")
+    req(actual_map["backend"]==backend,"different exact separate observer-only source-map backend")
     # The actual primary emitter orders by GoFile; its independently
     # constructed ownership ledger orders the same full rows by package
     # then GoFile. Rejoin exact keyed row values, not unequal list order.
@@ -192,13 +272,27 @@ def main():
     startup_adapters=ownership["stable_original_startup_adapter_contracts"]
     req(len(startup_adapters)==4 and len({x["source"]["bodyless_id"] for x in startup_adapters})==4,
         "different actual original four explicit startup ABI/object adapter ownership contracts")
-    nd.write(proof/"ACTUAL-RUNNABLE-PRIMARY.json",primary_raw)
-    nd.write(proof/"ACTUAL-RUNNABLE-OWNERSHIP.json",ownership_raw)
-    req(all("src/"+n in census and census["src/"+n]["sha256"]==h for n,h in RAW_HAND.items()),
+    req(all("src/"+n in census and census["src/"+n]["sha256"]==h for n,h in hand_pins.items()),
         "different physical original separately owned handwritten reader assets")
-    crate=work/"generated-runnable";shutil.copytree(source,crate)
-    req(nd.census(crate)==census,"different physical copied actual compiler output")
-    nd.freeze(crate);nd.write(proof/"ACTUAL-EMITTED-RUNNABLE-CENSUS.json",census_raw)
+    return primary_raw,ownership_raw,assets
+
+def authenticate_observer_only_runtime_inputs(ctx,projected=False):
+    primary_raw,ownership_raw,assets=validate_actual_runnable_source(ctx.source,ctx.census,ctx.a.trusted_primary_sha256,ctx.a.trusted_ownership_sha256,projected)
+    stage_authenticated_runnable_crate(ctx,primary_raw,ownership_raw,assets)
+
+def run_prepared_frozen_observer_runtime(ctx,provider_tests=None):
+    global PHASE
+    a=ctx.a
+    repo=ctx.repo
+    source=ctx.source
+    proof=ctx.proof
+    work=ctx.work
+    nd=ctx.nd
+    public=ctx.public
+    census_raw=ctx.census_raw
+    census=ctx.census
+    manifest=ctx.manifest
+    crate,assets=ctx.crate,ctx.assets
     PHASE="retained_exact_rust_source_dependency_union_no_new_acquisition"
     _,minsrc,min_before,codec_vendor,codec_before,_=nd.codec_custody(a,proof,work)
     sha_vendor=public["sha_custody"](a,repo,proof,work);sha_before=nd.census(sha_vendor)
@@ -295,6 +389,17 @@ def main():
     rows=[]
     binname=root[0]["targets"][0]["name"]
     req(binname and binname.replace("_","").replace("-","").isalnum(),"different safe original binary target")
+    projected_test_result=None
+    if provider_tests is not None:
+        PHASE="actual_new_projected_entry_provider_tests_on_frozen_db"
+        try:
+            projected_test_result=provider_tests(nd,proof,cargo,binname,crate,source,census,env,db,check_input)
+            req(isinstance(projected_test_result,dict) and projected_test_result.get("schema")=="treedb-projected-entry-provider-new-tests/v1",
+                "different or missing actual explicit projected provider-test receipt")
+        finally:
+            req(check_input() and nd.census(crate)==census and nd.census(source)==census,
+                "different immutable projected provider test inputs at common runtime boundary")
+        PHASE="actual_go_free_bounded_original_runnable_build_and_detached_run_debug_release"
     try:
         for mode in ("debug","release"):
             flags=["--release"] if mode=="release" else []
@@ -355,13 +460,26 @@ def main():
         check_input()
         req(nd.census(crate)==census and nd.census(source)==census,
             "different immutable actual emitted source after runtime proof")
-    nd.emit(proof/"RESULT.json",{"status":"PASS","schema":"original-generated-archived-owned-observer-only-experiment-offline-parity/v1",
+    result={"status":"PASS","schema":"original-generated-archived-owned-observer-only-experiment-offline-parity/v1",
         "profiles":rows,"actual_runnable_compiled":True,"native_reexecution":False,"rust_runtime_executed":True,
         "original_runtime_parity":True,"source_startup_execution_authority":False,"runnable_entrypoint":True,
         "explicit_observer_only_runnable_experiment":True,"active_selected_startup_authority":True,
         "original_unentered_startup_executed":False,"universal_original_startup_equivalence":False,
         "actual_frozen_database_immutable":True,"new_dependency_acquisition":False,"actual_emitted_census_sha256":a.census_sha256,
-        "trusted_primary_sha256":a.trusted_primary_sha256,"trusted_ownership_sha256":a.trusted_ownership_sha256,"implicit_promotion":False})
+        "trusted_primary_sha256":a.trusted_primary_sha256,"trusted_ownership_sha256":a.trusted_ownership_sha256,"implicit_promotion":False}
+    if projected_test_result is not None:
+        result["schema"]="original-generated-archived-owned-projected-methods-experiment-offline-parity/v1"
+        result["actual_new_projected_entry_provider_tests"]=projected_test_result
+    nd.emit(proof/"RESULT.json",result)
+
+def main():
+    global PHASE,PROOF
+    p=argparse.ArgumentParser()
+    add_frozen_runtime_arguments(p)
+    a=p.parse_args()
+    ctx=prepare_frozen_runtime_inputs(a)
+    authenticate_observer_only_runtime_inputs(ctx)
+    run_prepared_frozen_observer_runtime(ctx)
 
 if __name__=="__main__":
     try:main()

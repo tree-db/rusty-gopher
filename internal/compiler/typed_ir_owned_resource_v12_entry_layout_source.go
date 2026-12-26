@@ -35,10 +35,24 @@ func typedIROwnedV11EntryLayoutSourceFence(p *IRProgram,m typedIROwnedV11Manifes
   if row==nil||row.origin==nil||selected[row.origin]||now.ID!=spec.ID||now.ABISHA256!=spec.ABISHA256{return fail("actual distinct selected source operation")}
   selected[row.origin]=true
  }
- isValue:=func(t types.Type)bool{return t!=nil&&(types.Identical(t,owner)||types.Identical(t,child))}
+ var projected *typedIRArchivedProjectedMethodsPlan
+ var closedSelector,delegateSelector,lowerSelector *ast.SelectorExpr
+ if combined{projected=q.archiveCutObservation.combinedStartup.projected}
+ if projected!=nil{
+  if projected.source!=p||projected.owner!=owner||projected.child==nil||projected.SourceGuard==nil||projected.ProjectedField==nil||
+   projected.promote==nil||projected.target==nil||projected.lower==nil{return fail("actual exact projected source overlay")}
+  loadMethod,ok:=ast.Unparen(projected.SourceGuard.SourceGuard.Load.call.Fun).(*ast.SelectorExpr);if !ok{return fail("actual checked projected atomic selector")}
+  closedSelector,ok=ast.Unparen(loadMethod.X).(*ast.SelectorExpr);if !ok{return fail("actual checked projected atomic field")}
+  delegateSelector,ok=ast.Unparen(projected.SourceGuard.shape.call.Fun).(*ast.SelectorExpr);if !ok{return fail("actual checked projected delegation selector")}
+  lowerSelector,ok=ast.Unparen(projected.ProjectedField.call.Fun).(*ast.SelectorExpr);if !ok{return fail("actual checked projected lower selector")}
+  selected[projected.target.origin]=true;selected[projected.lower.origin]=true
+ }
+ projectedHandle:=func(t types.Type)bool{return projected!=nil&&t!=nil&&types.Identical(t,types.NewPointer(projected.child))}
+ isValue:=func(t types.Type)bool{return t!=nil&&(types.Identical(t,owner)||types.Identical(t,child)||projected!=nil&&types.Identical(t,projected.child))}
  isHandle:=func(t types.Type)bool{if t==nil{return false};ptr,ok:=types.Unalias(t).(*types.Pointer);return ok&&isValue(ptr.Elem())}
  fields:=map[*types.Var]bool{}
- for _,n:=range []*types.Named{owner,child}{st,ok:=n.Underlying().(*types.Struct);if !ok{return fail("actual opaque checked original record")};for j:=0;j<st.NumFields();j++{fields[st.Field(j)]=true}}
+ nominals:=[]*types.Named{owner,child};if projected!=nil{nominals=append(nominals,projected.child)}
+ for _,n:=range nominals{st,ok:=n.Underlying().(*types.Struct);if !ok{return fail("actual opaque checked original record")};for j:=0;j<st.NumFields();j++{fields[st.Field(j)]=true}}
  cache:=map[types.Type]bool{}
  containsLayout:=func(t types.Type)bool{
   seen:=map[types.Type]bool{}
@@ -47,7 +61,7 @@ func typedIROwnedV11EntryLayoutSourceFence(p *IRProgram,m typedIROwnedV11Manifes
    if t==nil{return false}
    switch x:=t.(type){case *types.Tuple:if x==nil{return false};case *types.Signature:if x==nil{return false}}
    t=types.Unalias(t)
-   if isValue(t){return true}
+   if isValue(t)||projectedHandle(t){return true}
    if isHandle(t)||seen[t]{return false};seen[t]=true
    switch x:=t.(type){
    case *types.Named:for j:=0;j<typedIRArgLen(x.TypeArgs());j++{if visit(x.TypeArgs().At(j)){return true}};return visit(x.Underlying())
@@ -107,19 +121,42 @@ func typedIROwnedV11EntryLayoutSourceFence(p *IRProgram,m typedIROwnedV11Manifes
     violation=n;return false // actual closure frame needs separate proof
    case *ast.SelectorExpr:
     if sel:=info.Selections[a];sel!=nil{
-     if f,ok:=sel.Obj().(*types.Var);ok&&fields[f]{violation=n;return false}
+     if f,ok:=sel.Obj().(*types.Var);ok&&fields[f]{
+      if projected==nil||x.Origin!=projected.promote.origin||sel.Kind()!=types.FieldVal||
+       !types.Identical(sel.Recv(),types.NewPointer(owner))||len(sel.Index())!=1||
+       a!=closedSelector&&a!=projected.SourceGuard.shape.fieldExpr{violation=n;return false}
+      // The two exact projected field selectors are checked above,
+      // and are fields rather than calls. Still descend into their
+      // operands and apply the checked expression type census below.
+     }else{
+     if projectedHandle(sel.Recv()){
+      if x.Origin!=projected.promote.origin||a!=delegateSelector{
+       if x.Origin!=projected.target.origin||a!=lowerSelector{violation=n;return false}
+      }
+     }
      direct:=isValue(sel.Recv())||isHandle(sel.Recv())
      fn,ok:=sel.Obj().(*types.Func);originReceiver:=false
      if ok{sig,_:=fn.Type().(*types.Signature);if sig!=nil&&sig.Recv()!=nil{originReceiver=isValue(sig.Recv().Type())||isHandle(sig.Recv().Type())}}
      if direct||originReceiver{if !ok||!selected[fn.Origin()]||len(sel.Index())!=1{violation=n;return false}}
+     }
     }
    case *ast.CallExpr:
     if id,ok:=ast.Unparen(a.Fun).(*ast.Ident);ok&&info.Uses[id]==types.Universe.Lookup("new")&&isHandle(info.TypeOf(a)){violation=n;return false}
    case *ast.Ident:
-    if v,ok:=info.Defs[a].(*types.Var);ok&&containsLayout(v.Type()){violation=n;return false}
+    if v,ok:=info.Defs[a].(*types.Var);ok&&containsLayout(v.Type()){
+     if projected==nil||x.Origin!=projected.target.origin||x.Signature==nil||v!=x.Signature.Recv()||!projectedHandle(v.Type()){violation=n;return false}
+    }
     if obj:=info.Uses[a];obj!=nil&&obj.Pkg()!=nil&&obj.Pkg().Path()=="unsafe"{violation=n;return false}
    }
-   if e,ok:=n.(ast.Expr);ok{if tv,known:=info.Types[e];known&&!tv.IsType()&&containsLayout(tv.Type){violation=n;return false}}
+   if e,ok:=n.(ast.Expr);ok{if tv,known:=info.Types[e];known&&!tv.IsType()&&containsLayout(tv.Type){
+    // The additional projected receiver has no independent value or
+    // aggregate layout. Only the exact checked source field operand in
+    // the parent and one lower receiver operand in the generated child
+    // may carry that pointer in generated source.
+    if !projectedHandle(tv.Type)||!(x.Origin==projected.promote.origin&&e==projected.SourceGuard.shape.fieldExpr||x.Origin==projected.target.origin&&e==lowerSelector.X){
+     violation=n;return false
+    }
+   }}
    return true
   })
   if violation!=nil{return fail(fmt.Sprintf("%s",p.Compiler.fs.PositionFor(violation.Pos(),false)))}

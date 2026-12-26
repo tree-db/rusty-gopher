@@ -54,6 +54,9 @@ type typedIROwnedV12EntryDynamicReport struct {
  IRLayout *typedIROwnedV11EntryIRLayoutReport `json:"ir_layout,omitempty"`
  OwnerTerminal IRTypeID `json:"owner_terminal_type,omitempty"`
  ChildTerminal IRTypeID `json:"child_terminal_type,omitempty"`
+ ProjectedTerminal IRTypeID `json:"projected_receiver_terminal_type,omitempty"`
+ ProjectedGuardIR *typedIRArchivedGuardedOwnerProjectionIR `json:"actual_projected_owner_guard_ir,omitempty"`
+ ProjectedFieldIR *typedIRArchivedProjectedResultFieldIR `json:"actual_projected_result_field_ir,omitempty"`
  Methods []typedIROwnedV12EntryDynamicMethod `json:"methods"`
  Sites []typedIROwnedV10DynamicSite `json:"sites"`
  OpaqueErrorInterfaceSites []typedIROwnedV12EntryOpaqueInterfaceSite `json:"opaque_builtin_error_interface_sites"`
@@ -150,11 +153,25 @@ func typedIROwnedV12BindDynamicGraph(p *IRProgram,m typedIROwnedV11Manifest,rost
  scratch,b:=ir.scratch,ir.bindings
  terminal:=scratch.archiveDisposableTerminal
  if terminal==nil||terminal.scratch!=scratch||terminal.selection!=selection||terminal.graph!=graph.graph{return fail("actual private provisional terminal credential")}
+ var projected *typedIRArchivedProjectedMethodsPlan
+ if combined{projected=graph.graph.archiveCutObservation.combinedStartup.projected}
  for _,row:=range scratch.Types[1:]{
+  if projected!=nil&&row.Go==projected.child{if row.Kind!=IRTypeNamed||row.Underlying!=0||out.ProjectedTerminal!=0{return fail("actual distinct projected receiver terminal row")};out.ProjectedTerminal=row.ID}
   if row.Go==owner{if row.Kind!=IRTypeNamed||row.Underlying!=0||out.OwnerTerminal!=0{return fail("actual owner opaque terminal row")};out.OwnerTerminal=row.ID}
   if row.Go==roster.child{if row.Kind!=IRTypeNamed||row.Underlying!=0||out.ChildTerminal!=0{return fail("actual child opaque terminal row")};out.ChildTerminal=row.ID}
  }
  if out.OwnerTerminal==0||out.ChildTerminal==0{return fail("actual both nominal terminal rows interned")}
+ if projected!=nil{
+  if out.ProjectedTerminal==0||out.ProjectedTerminal==out.OwnerTerminal||out.ProjectedTerminal==out.ChildTerminal{return fail("actual additional projected-only receiver nominal, not ordinary resource")}
+  c:=graph.graph.archiveCutObservation.combinedStartup
+  if c.projectedGuardIR!=nil||c.projectedResultIR!=nil{return fail("fresh actual projected source/IR proof")}
+  guard,er:=typedIRArchivedGuardedOwnerProjectionIRFor(p,ir,projected.SourceGuard,projected.NonNil);if er!=nil{return fail(er.Error())}
+  field,er:=typedIRArchivedProjectedResultFieldIRFor(p,ir,projected.ProjectedField,projected.Lower.Declaration);if er!=nil{return fail(er.Error())}
+  if guard==nil||field==nil||guard.Delegate==nil||guard.Delegate.Target!=field.Caller||field.Callee==0||guard.program!=scratch||field.program!=scratch||
+   guard.bindings!=b||field.bindings!=b{return fail("same actual combined generated projected owner/child/lower source registry")}
+  c.projectedGuardIR,c.projectedResultIR=guard,field
+  out.ProjectedGuardIR,out.ProjectedFieldIR=guard,field
+ }
  irLayout,e:=typedIROwnedV11EntryIRLayoutFence(p,m,ir)
  if e!=nil{out.Failure=e.Error();return out,nil}
  out.IRLayout=irLayout
@@ -171,6 +188,10 @@ func typedIROwnedV12BindDynamicGraph(p *IRProgram,m typedIROwnedV11Manifest,rost
   if e!=nil{return fail(e.Error())}
   if row==nil||row.origin==nil||now.ID!=spec.ID||now.ABISHA256!=spec.ABISHA256||byOrigin[row.origin].row!=nil{return fail("exact checked source/ABI operation rejoin")}
   byOrigin[row.origin]=operation{spec,row}
+ }
+ if projected!=nil{
+  if byOrigin[projected.lower.origin].row!=nil||byOrigin[projected.target.origin].row!=nil{return fail("distinct actual original projected lower declaration")}
+  byOrigin[projected.lower.origin]=operation{spec:typedIROwnedV11AdapterSpec{ID:projected.Lower.Declaration,ABISHA256:projected.Lower.ABISHA256,Owner:"projected",Mode:"projected_lower_hand"},row:projected.lower}
  }
  required:=map[typedIRMethodID]bool{}
  for _,id:=range box.Required{required[id]=true}
@@ -319,5 +340,10 @@ func (t *typedIROwnedV12DisposableTerminal) terminal(p *IRProgram,n *types.Named
   if t.selection.layout.Status!="checked_entry_source_layout_only"{return false}
  }else if !typedIROwnedArchivedCombinedSourceScope(t.selection.program,t.graph)||t.selection.layout.Status!="checked_combined_source_layout_only"||
  t.graph.archiveCutObservation.combinedStartup.program!=p||p.archiveStartupPreview!=t.graph.archiveCutObservation.retainedStartup{return false}
+ if !t.graph.archiveCutObservation.entryOnly{
+  c:=t.graph.archiveCutObservation.combinedStartup
+  if c!=nil&&c.projected!=nil&&c.projected.source==t.selection.program&&c.projected.child==n&&
+   c.projected.SourceGuard!=nil&&c.projected.NonNil!=nil&&c.projected.ProjectedField!=nil{return true}
+ }
  return n==t.selection.owner||n==t.selection.roster.child
 }

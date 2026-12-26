@@ -151,14 +151,28 @@ func typedIROwnedLifecycleAtomicNeutralProjectedGeneratedGuardFor(p *IRProgram,c
  }
  return typedIROwnedLifecycleAtomicGuardSourceScope(p,contract,expectedClosed,expectedRoot,false,true)
 }
+// Distinct actual archived source-only projected generated guard.
+// Ordinary neutral, old hand lifecycle and retire paths remain
+// separately scoped; the final combined graph and owner projection are
+// still mandatory before any runtime emission.
+func typedIROwnedLifecycleAtomicArchivedProjectedGeneratedGuardFor(p *IRProgram,contract *typedIROwnedLifecycleContract,expectedClosed string,expectedRoot *types.Var)(*typedIROwnedAtomicGuard,error){
+ if p==nil||p.ownedV7==nil||!p.ownedV7.archiveSourceIntent()||p.ownedV7.program!=nil||p.archiveSource==nil||
+ p.manualPlan!=nil||p.archiveDisposableTerminal!=nil||p.archiveStartupPreview!=nil||contract==nil||contract.Mode!="generated_method"{
+  return nil,fmt.Errorf("unproved actual archived projected generated atomic source guard")
+ }
+ return typedIROwnedLifecycleAtomicGuardSourceScope(p,contract,expectedClosed,expectedRoot,true,true)
+}
 func typedIROwnedLifecycleAtomicGuardSourceScope(p *IRProgram,contract *typedIROwnedLifecycleContract,expectedClosed string,expectedRoot *types.Var,archiveObservation,generatedProjected bool)(*typedIROwnedAtomicGuard,error){
  fail:=func(reason string)(*typedIROwnedAtomicGuard,error){return nil,fmt.Errorf("unproved original atomic nil/closed guard: %s",reason)}
  c,err:=typedIROwnedAtomicContextScope(p,contract,generatedProjected);if err!=nil{return nil,err}
  if generatedProjected{
   sig:=contract.Origin.Type().(*types.Signature)
-  if archiveObservation||len(c.decl.Body.List)!=2||sig.Results().Len()!=2||
+  if len(c.decl.Body.List)!=2||sig.Results().Len()!=2||
    !types.Identical(sig.Results().At(0).Type(),types.Typ[types.Bool])||
-   !types.Identical(sig.Results().At(1).Type(),types.Universe.Lookup("error").Type()){return fail("actual narrow neutral generated bool/error guard shape")}
+   !types.Identical(sig.Results().At(1).Type(),types.Universe.Lookup("error").Type()){
+    if archiveObservation{return fail("actual narrow archived projected generated bool/error guard shape")}
+    return fail("actual narrow neutral generated bool/error guard shape")
+  }
  }
  if contract.Mode=="retire_idempotent"||expectedClosed==""||expectedRoot==nil||len(c.decl.Body.List)==0{return fail("explicit checked closed field and source error root")}
  first,ok:=c.decl.Body.List[0].(*ast.IfStmt)

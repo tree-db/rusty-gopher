@@ -27,6 +27,7 @@ type typedIROwnedV11ByteInputIRSite struct{
  Instruction int `json:"instruction"`
  Source IRSpan `json:"source"`
  Arguments []typedIROwnedV11ByteInputIRArg `json:"arguments"`
+ ProjectedGeneratedTarget bool `json:"actual_projected_generated_target,omitempty"`
 }
 type typedIROwnedV11ByteInputIRReport struct{
  Status string `json:"status"`
@@ -90,9 +91,11 @@ func typedIROwnedV11ByteInputIRFor(p *IRProgram,entry *typedIROwnedV11EntryIRRep
   if matches!=1||f==nil||sourceCall==nil||p.Files[f.File].Path!=row.file||typedIRManualDigest(p.Files[f.File].Source)!=row.sha{return fail("actual generated physical source argument call")}
   ref,ok:=q.Resolve(f.Instance,sourceCall.Fun)
   if !ok||ref.Origin==nil||ref.Instance==0||ref.DynamicInterface{return fail("actual direct selected source argument call")}
+  projectedGenerated:=false
+  if combined{c:=q.archiveCutObservation.combinedStartup;if c.projected!=nil&&row.target==c.projected.Promoted&&!row.forwardCaller&&c.projectedGuardIR!=nil&&c.projectedGuardIR.frame!=nil&&ref.Origin==c.projected.promote.origin&&ref.Instance==c.projectedGuardIR.frame.Instance&&q.archiveCutObservation.seen[ref.Instance]==""{projectedGenerated=true}}
   if row.forwardCaller{
    if source.ForwardedBounds==nil||source.ForwardedBounds.Helper.origin==nil||ref.Origin!=source.ForwardedBounds.Helper.origin{return fail("actual ordinary forwarding helper target")}
-  }else if q.archiveCutObservation.seen[ref.Instance]!=row.target{return fail("actual selected proposed hand cut call target")}
+  }else if !projectedGenerated&&q.archiveCutObservation.seen[ref.Instance]!=row.target{return fail("actual selected proposed hand cut or exact projected generated call target")}
   var call IRInstr;var blockID IRBlockID;index:=-1
   for _,block:=range f.Blocks[1:]{for j,i:=range block.Instrs{if i.Op==IRCall&&i.Span==row.span{if index>=0{return fail("duplicate actual IR call at source argument site")};call,blockID,index=i,block.ID,j}}}
   if index<0{return fail("actual lowered source argument call")}
@@ -100,7 +103,7 @@ func typedIROwnedV11ByteInputIRFor(p *IRProgram,entry *typedIROwnedV11EntryIRRep
    producer,pb,pi,ok:=typedIRManualMethodValueProducer(f,call.Callee)
    if !ok||pb!=blockID||pi>=index||producer.Op!=IRMethodRef||producer.Instance!=ref.Instance||producer.Symbol==0||int(producer.Symbol)>=len(scratch.Symbols)||scratch.Symbols[producer.Symbol].Object!=ref.Origin{return fail("actual immediate selected method call IR")}
   }
-  fact:=typedIROwnedV11ByteInputIRSite{Caller:row.caller,Target:row.target,Instance:f.Instance,Block:blockID,Instruction:index,Source:row.span,Arguments:[]typedIROwnedV11ByteInputIRArg{}}
+  fact:=typedIROwnedV11ByteInputIRSite{Caller:row.caller,Target:row.target,Instance:f.Instance,Block:blockID,Instruction:index,Source:row.span,Arguments:[]typedIROwnedV11ByteInputIRArg{},ProjectedGeneratedTarget:projectedGenerated}
   for _,a:=range row.args{
    if a.parameter<0||a.parameter>=len(call.Inputs){return fail("actual byte formal input index")}
    v:=call.Inputs[a.parameter]

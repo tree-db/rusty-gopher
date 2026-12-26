@@ -62,6 +62,58 @@ its runtime archive SHA is
 These immutable historical artifacts and run receipts are not a claim that
 a newer integrated compiler has already been qualified.
 
+## Projected Has: historical independently qualified source and runtime
+
+The separate projected-methods experiment qualified original
+`readonly.DB.Has` and `internal/tree.Tree.Has` in actual generated Rust,
+with an explicit checked raw `Tree.GetEntry` field-only lower provider.
+The higher-level hand-written bool Has implementation is removed from
+that experiment's effective hand assets; the lower provider returns a
+real stored Flags/revision observation or a structurally proven missing
+key. It does not fabricate a full Go leaf record or treat a stored
+tombstone as a failed lookup. The generated original method owns the
+nil, error-identity, and Flags logic.
+
+The exact isolated qualification [#1102](https://github.com/tree-db/rusty-gopher/pull/1102)
+ran at commit `a51345f49870b0d8468a5b592ab556dc8ef8eab5`.
+Its independently verified historical source artifact is `17887180315`
+(SHA-256 `e046b30dcfaf0a47e0c98fd1aad972cf409eb6882e9e13604ca35e53a70ca436`),
+and its actual Go-free runtime artifact is `17886568057`
+(SHA-256 `24c97bec55b2feb33aa197037ecab895b3b78fabcd8580ab8959bbd235abe160`).
+
+| Exact historical projection qualification | Result |
+|---|---|
+| Generated original declarations | 12, up from 10 (DB.Has and Tree.Has) |
+| Ordinary checked hand wrappers | 12, down from 13 |
+| Separate raw lower hand boundary | 1 (GetEntry Flags projection); total logical hand boundaries remain 13 |
+| Physical emitted crate | 178 files, 171 Rust |
+| Separately owned hand/startup assets | 10; only reader and hand operations changed, other 8 byte-identical |
+| Actual frozen user-root lower tests | 8 found and 8 missing across both checksum modes; one selected leaf record per lookup, no user value-record read |
+| New Go-free debug and release applications | Each full 4,405-line, 2,013,481-byte retained native transcript, empty stdout, byte-exact database census |
+
+The new provider rejects unproved nonmissing source error/host-format
+equivalence instead of silently returning a miss. The frozen public
+user-root qualification does **not** establish an actual persisted
+tombstone on that root; raw tombstone Flags were covered by the separate
+neutral projection control. Any authentic auxiliary stored-tombstone
+component uses a distinct root identity and does not relabel the public
+user root.
+
+The maintained projected input assets live separately under
+`testdata/typed_ir/treedb_readonly_original_projected_methods/`.
+The clean integration qualifier
+`scripts/verify/qualify-treedb-original-projected-has-maintained.py`
+uses the actual ten corrected qualified input files, immutable prior
+emitted source and prior runtime evidence. It builds the current integrated
+compiler, emits a fresh candidate, and compares all nonreceipt physical
+source bytes and stable checked source/hand ABI contracts. If those
+physical sources differ, it records the exact differences and refuses
+the equivalence claim. It does not execute the previous native or Rust
+applications, their provider tests, or any current runtime merely to
+repeat a previously verified workload. The historical runtime evidence
+above is not a claim that the current integrated source-only gate has
+already passed.
+
 ## Source ownership and replay
 
 The maintained compiler accepts the explicit observer-only source/ABI
