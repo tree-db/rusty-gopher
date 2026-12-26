@@ -1,0 +1,94 @@
+{
+  "cases": [
+    {
+      "id": "parent-reference-helper-before-and-after-worker",
+      "source": "package main\nfunc bump(xs []int,p *int,delta int)int{*p+=delta;xs[1]+=*p;return xs[0]+xs[1]}\nfunc worker(c chan any,n int){c<-n*2}\nfunc main(){data:=[]int{2,4};n:=3;before:=bump(data,&n,1);c:=make(chan any,1);go worker(c,before);after:=bump(data,&n,2);println(before,after,n,data[1],(<-c).(int))}\n",
+      "expected": "10 16 6 14 20\n",
+      "markers": [
+        "crate::go_memory::Slice<",
+        "crate::go_memory::Place<",
+        "std::thread::spawn(move ||"
+      ],
+      "linked_runtime": [
+        "go_memory.rs",
+        "go_shared_empty_interface.rs"
+      ]
+    },
+    {
+      "id": "worker-result-drives-ordinary-map-slice-after-launch",
+      "source": "package main\nfunc tally(xs []int,m map[int]int)int{score:=0;for _,v:=range xs{m[v]++;score+=m[v]};return score+m[xs[0]]}\nfunc worker(c chan any){c<-int16(7)}\nfunc main(){c:=make(chan any,1);go worker(c);v:=int((<-c).(int16));xs:=[]int{v,3,v};m:=map[int]int{};score:=tally(xs,m);println(v,score,m[v],m[3])}\n",
+      "expected": "7 6 2 1\n",
+      "markers": [
+        "crate::go_memory::Slice<",
+        "crate::go_memory::Place<",
+        "std::thread::spawn(move ||"
+      ],
+      "linked_runtime": [
+        "go_memory.rs",
+        "go_shared_empty_interface.rs"
+      ]
+    },
+    {
+      "id": "ordinary-loop-reuses-local-slice-across-spawns",
+      "source": "package main\nfunc add(a []int,n int)int{a[1]+=n;return a[0]+a[1]}\nfunc worker(c chan any,n int){c<-n*2}\nfunc main(){c:=make(chan any,1);total:=0;for i:=0;i<3;i++{a:=[]int{i+1,2};x:=add(a,i);go worker(c,x);y:=add(a,2);total+=y+(<-c).(int)};println(total)}\n",
+      "expected": "51\n",
+      "markers": [
+        "crate::go_memory::Slice<",
+        "crate::go_memory::Place<",
+        "std::thread::spawn(move ||"
+      ],
+      "linked_runtime": [
+        "go_memory.rs",
+        "go_shared_empty_interface.rs"
+      ]
+    },
+    {
+      "id": "after-launch-ordinary-interface-pointer-separate-shared-alias",
+      "source": "package main\nfunc worker(c chan any,p *int){*p+=4;c<-*p}\nfunc local(values []int,delta int)int{var v any=&values[0];p,ok:=v.(*int);if !ok{return 0};*p+=delta;return *p}\nfunc main(){shared:=10;data:=[]int{3,8};c:=make(chan any,1);go worker(c,&shared);localValue:=local(data,5);result:=(<-c).(int);println(localValue,data[0],result,shared)}\n",
+      "expected": "8 8 14 14\n",
+      "markers": [
+        "crate::go_memory::Slice<",
+        "crate::go_memory::Place<",
+        "std::thread::spawn(move ||"
+      ],
+      "linked_runtime": [
+        "go_memory.rs",
+        "go_shared_empty_interface.rs"
+      ]
+    },
+    {
+      "id": "mixed-worker-and-parent-helper-reference-abi-refused",
+      "source": "package main\nfunc score(xs []int)int{return xs[0]+xs[1]}\nfunc worker(c chan any){data:=[]int{7,9};c<-score(data)}\nfunc main(){c:=make(chan any,1);go worker(c);data:=[]int{2,4};println(score(data),(<-c).(int))}\n",
+      "refuse": true
+    },
+    {
+      "id": "local-slice-backing-pointer-actually-crosses-worker-refused",
+      "source": "package main\nfunc worker(c chan int,p *int){*p+=2;c<-*p}\nfunc main(){values:=[]int{4,9};c:=make(chan int,1);go worker(c,&values[0]);println(<-c,values[0])}\n",
+      "refuse": true
+    },
+    {
+      "id": "shared-reference-header-copy-enters-channel",
+      "source": "package main\nfunc worker(c chan any,done chan bool){v:=<-c;_,ok:=v.(*int);done<-ok}\nfunc main(){v:=5;var header any=&v;copyHeader:=header;c:=make(chan any,1);done:=make(chan bool,1);go worker(c,done);c<-copyHeader;println(<-done)}\n",
+      "expected": "true\n",
+      "markers": [
+        "crate::go_shared_memory::SharedPtr<",
+        "crate::go_shared_empty_interface::SharedInterface",
+        "std::thread::spawn(move ||"
+      ],
+      "linked_runtime": [
+        "go_shared_memory.rs",
+        "go_shared_empty_interface.rs"
+      ]
+    },
+    {
+      "id": "captured-parent-slice-is-not-ordinary-local-refused",
+      "source": "package main\nfunc main(){values:=[]int{4,9};c:=make(chan any,1);go func(){values[0]++;c<-values[0]}();println((<-c).(int),values[0])}\n",
+      "refuse": true
+    },
+    {
+      "id": "ordinary-map-header-copy-transport-refused",
+      "source": "package main\nfunc worker(c chan any,done chan bool){value:=<-c;_,ok:=value.(map[int]int);done<-ok}\nfunc main(){m:=map[int]int{1:5};var h any=m;copied:=h;c:=make(chan any,1);done:=make(chan bool,1);go worker(c,done);c<-copied;println(<-done)}\n",
+      "refuse": true
+    }
+  ]
+}

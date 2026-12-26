@@ -53,11 +53,14 @@ func main(){
 func worker(c chan any,values []int){c<-values[1]}
 func main(){a:=[]int{2,7};c:=make(chan any,1);go worker(c,a);println((<-c).(int))}
 `,true,false,false,false,0},
-  {"ordinary-reference-helper-reached-after-launch-refused",`package main
+  // Previously a conservative pre-launch-only refusal. Retain the
+  // exact source as a structural regression; its old native receipt is
+  // not replayed by the new effect-region qualification.
+  {"ordinary-reference-helper-reached-after-launch",`package main
 func sum(a []int)int{n:=0;for _,x:=range a{n+=x};return n}
 func worker(c chan any){c<-uint16(2)}
 func main(){a:=[]int{1,4};before:=sum(a);c:=make(chan any,1);go worker(c);after:=sum(a);println(before,after,(<-c).(uint16))}
-`,true,false,false,false,0},
+`,false,true,false,false,1},
   {"ordinary-map-header-crossing-later-send-refused",`package main
 func worker(c chan any,done chan bool){<-c;done<-true}
 func main(){m:=map[int]int{2:7};c:=make(chan any,1);done:=make(chan bool,1);go worker(c,done);c<-m;println(<-done)}
@@ -66,7 +69,7 @@ func main(){m:=map[int]int{2:7};c:=make(chan any,1);done:=make(chan bool,1);go w
 func local(xs []int)int{return xs[0]}
 func worker(c chan any,n int){c<-n}
 func main(){c:=make(chan any,1);for i:=0;i<2;i++{values:=[]int{i+4};go worker(c,local(values));println((<-c).(int))}}
-`,true,false,false,false,0},
+`,false,true,false,false,1},
   {"ordinary-region-unproved-dynamic-equality",`package main
 func cost(xs []int)int{var x any=xs;if len(xs)<0{if x==x{return 9}};return len(xs)}
 func worker(c chan any,n int){c<-n}
@@ -111,11 +114,17 @@ func main(){values:=[]int{4,7};n:=sum(values);root:=Holder{Value:n};c:=make(chan
   if len(r.functions)!=row.helpers||len(r.slots)==0||len(r.values)==0{t.Fatal("fixture did not exercise full ordinary frame/ref ABI")}
   if (len(r.ordinaryRecords)>0)!=row.record{t.Fatal("different actual ordinary record representation ownership")}
   before,ok:=typedIRRegionBeforeLaunch(r.entry);if !ok{t.Fatal("missing actual worker CFG")}
+  reachable,ok:=typedIRRegionReachable(r.entry);if !ok{t.Fatal("missing actual reachable CFG")}
+  post:=false
   for site,ins:=range r.sites{
-   if !before[site]||!r.at(site.f,site.b,site.j,ins)||ins.Op==IRGo||ins.Op==IRGoClosure||ins.Op==IRChanSend||ins.Op==IRChanRecv||ins.Op==IRSelectCommit{t.Fatal("ordinary emitter crossed actual worker launch or channel effect")}
+   if !reachable[site]||!r.at(site.f,site.b,site.j,ins)||ins.Op==IRGo||ins.Op==IRGoClosure||ins.Op==IRChanSend||ins.Op==IRChanRecv||ins.Op==IRSelectCommit{t.Fatal("ordinary emitter crossed actual worker or channel effect")}
+   if !before[site]&&ins.Op==IRCall&&r.owns(p.Function(ins.Symbol)){post=true}
    changed:=ins
    if changed.Token==token.ADD{changed.Token=token.SUB}else{changed.Token=token.ADD}
    if r.at(site.f,site.b,site.j,changed){t.Fatal("changed instruction reused ordinary region certificate")}
+  }
+  if (row.name=="ordinary-reference-helper-reached-after-launch"||row.name=="ordinary-region-loop-revisited-after-launch")&&!post{
+   t.Fatal("former temporal refusal did not exercise an actual ordinary direct call after a launch")
   }
   if row.alias{
    found:=false
