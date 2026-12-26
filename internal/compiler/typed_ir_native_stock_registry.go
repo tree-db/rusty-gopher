@@ -387,8 +387,9 @@ func(e irRustEmitter) stockInstruction(i IRInstr)(string,bool,error){
 // transaction. Each output is a fixed native module path; never overwrite
 // another module or a translated Go counterpart. Endian and bits are
 // inline Rust primitives and require no generated runtime module. The
-// bytes comparison and binary varint providers are also inline, with
-// their own exact selected-source rechecks.
+// Byte comparisons and binary varints are inline; authenticated ordinary
+// subslice searches alone materialize their separate matcher. Each has
+// its own exact selected-source rechecks.
 func(s *preparedTypedIRStock) appendAssets(p *IRProgram,q *typedIRInterfacePlanner,root *strings.Builder,out map[string][]byte)error{
     if !s.matches(p,q){return fmt.Errorf("stock runtime assets have different prepared owner")}
     if err:=q.nativeReturned.revalidate(s);err!=nil{return err}
@@ -465,6 +466,20 @@ func(s *preparedTypedIRStock) appendAssets(p *IRProgram,q *typedIRInterfacePlann
         previous:=s.bytesProvider.profile
         if previous==nil||current.root!=previous.root||current.dir!=previous.dir||current.bytealgDir!=previous.bytealgDir{
             return fmt.Errorf("different prepared bytes/bytealg source owner")
+        }
+        used,err:=s.bytesProvider.subsliceSearchUsed();if err!=nil{return err}
+        if used{
+            // Only the final checked ordinary subslice call census may
+            // materialize this separate module. Reauthenticate the
+            // exact selected source before emitting that asset.
+            prepared:=s.bytesProvider.searchSource
+            if !typedIRMathPureOrdinaryCommand(p,s.profile)||prepared==nil||prepared.stock!=s.profile||prepared.bytes!=previous{
+                return fmt.Errorf("different prepared ordinary byte subslice source receipt")
+            }
+            now,err:=authenticateTypedIRBytesSearchSource(s.profile,current)
+            if err!=nil{return err}
+            if now.stock!=s.profile||now.bytes!=current{return fmt.Errorf("different final ordinary byte subslice source receipt")}
+            if err=add("go_byte_search",[]byte(ordinaryByteSearchRuntime));err!=nil{return err}
         }
     }
     if s.varints!=nil&&len(s.varints.owners)!=0{

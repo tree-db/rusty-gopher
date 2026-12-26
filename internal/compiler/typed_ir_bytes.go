@@ -336,6 +336,26 @@ func(q *typedIRBytesProvider) ownsStandardImport(source,dep *types.Package)bool{
     return q!=nil&&q.profile!=nil&&q.stock!=nil&&dep==q.stock&&q.owners[source]
 }
 
+// Only actual checked subslice search calls require the separate KMP
+// module. Revisit the final typed call census rather than granting it to
+// comparison-only, byte-only, or unused stock imports.
+func(q *typedIRBytesProvider) subsliceSearchUsed()(bool,error){
+    if q==nil||q.program==nil||q.stock==nil{return false,nil}
+    used:=false
+    for _,f:=range q.program.Functions{
+        for _,block:=range f.Blocks[1:]{for _,i:=range block.Instrs{
+            obj:=q.symbol(i.Symbol)
+            if obj==nil||obj.Pkg()!=q.stock||(obj.Name()!="Index"&&obj.Name()!="Contains"){continue}
+            source:=q.program.SourcePackage(f.Package)
+            if source==nil||!q.ownsStandardImport(source.Type,q.stock){return false,irUnsupported(i.Span,"missing ordinary byte subslice module owner")}
+            op,err:=q.checkCall(f,i);if err!=nil{return false,err}
+            if op.name!=obj.Name(){return false,irUnsupported(i.Span,"different ordinary byte subslice module operation")}
+            used=true
+        }}
+    }
+    return used,nil
+}
+
 // Inline a value-semantic byte-only loop over the two already evaluated
 // descriptors. Never copy the backing bytes or observe capacity. No
 // callback, UTF-8 interpretation, pointer conversion, or native host
@@ -383,7 +403,7 @@ func(q *typedIRBytesProvider) instruction(e irRustEmitter,i IRInstr)(string,bool
     case "Index","Contains":
         // Both ordinary public operations share one value-semantic KMP
         // helper. It stores prefix lengths, not a copied byte buffer.
-        search:=fmt.Sprintf("{ let __rg_a = (%s).clone(); let __rg_b = (%s).clone(); crate::go_memory::byte_subslice_index(&__rg_a, &__rg_b, false)",e.value(i.Inputs[0]),e.value(i.Inputs[1]))
+        search:=fmt.Sprintf("{ let __rg_a = (%s).clone(); let __rg_b = (%s).clone(); crate::go_byte_search::byte_subslice_index(&__rg_a, &__rg_b, false)",e.value(i.Inputs[0]),e.value(i.Inputs[1]))
         if op.name=="Index"{expression=search+" }"}else{expression=search+" >= 0i64 }"}
     case "IndexByte":
         // The actual second operand is a sampled byte, not a slice.

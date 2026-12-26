@@ -10,7 +10,7 @@ import (
     "testing"
 )
 
-// Compile the exact ordinary embedded runtime plus a fresh private
+// Compile the exact separate ordinary matcher and unchanged memory runtime plus a fresh private
 // counting test. The comparator injected by the test is the same call
 // site as production byte equality; no timing metric is used.
 func TestTypedIRBytesKMPComparisonBudget(t *testing.T){
@@ -56,9 +56,13 @@ func TestTypedIRBytesKMPComparisonBudget(t *testing.T){
         if dir==""||!filepath.IsAbs(dir){t.Fatal("unexpected comparison build/runtime path",dir)}
         if _,err=os.Stat(filepath.Join(dir,"go"));!os.IsNotExist(err){t.Fatal("Go present in comparison build/runtime PATH",dir,err)}
     }}
-    source:=genericMemoryRuntime+typedIRBytesKMPCountingRustTest
-    input:=filepath.Join(root,"actual_memory_kmp.rs")
-    if err=os.WriteFile(input,[]byte(source),0600);err!=nil{t.Fatal(err)}
+    sources:=map[string]string{
+        "go_memory.rs":genericMemoryRuntime,
+        "go_byte_search.rs":ordinaryByteSearchRuntime+typedIRBytesKMPCountingRustTest,
+        "actual_kmp.rs":"mod go_memory;\nmod go_byte_search;\n",
+    }
+    input:=filepath.Join(root,"actual_kmp.rs")
+    for name,source:=range sources{if err=os.WriteFile(filepath.Join(root,name),[]byte(source),0600);err!=nil{t.Fatal(err)}}
     for _,profile:=range []struct{name,opt,checks string}{{"debug","0","yes"},{"release","3","no"}}{
         output:=filepath.Join(root,"comparison-"+profile.name)
         cmd:=exec.Command(rustc,"--test","--edition=2021","--target=x86_64-unknown-linux-gnu","-C","target-cpu=x86-64",
@@ -72,19 +76,21 @@ func TestTypedIRBytesKMPComparisonBudget(t *testing.T){
         run.Dir=root
         run.Env=[]string{"PATH="+runtimePath,"HOME="+home,"TMPDIR="+tmp,"LC_ALL=C","LANG=C"}
         raw,err:=run.CombinedOutput()
-        if err!=nil||!strings.Contains(string(raw),"test result: ok. 1 passed")||strings.Count(string(raw),"comparison case ")!=10{
+        if err!=nil||!strings.Contains(string(raw),"test result: ok. 1 passed")||strings.Count(string(raw),"comparison case ")!=16{
             t.Fatalf("actual KMP %s comparison test failed: %v\n%s",profile.name,err,raw)
         }
         t.Logf("actual KMP %s comparison cases:\n%s",profile.name,raw)
     }
-    got,err:=os.ReadFile(input);if err!=nil||string(got)!=source{t.Fatal("actual embedded runtime comparison test source changed",err)}
+    for name,source:=range sources{
+        got,err:=os.ReadFile(filepath.Join(root,name));if err!=nil||string(got)!=source{t.Fatal("actual embedded runtime comparison test source changed",name,err)}
+    }
 }
 
 const typedIRBytesKMPCountingRustTest = `
 #[cfg(test)]
 mod byte_kmp_comparison_budget {
     use super::*;
-    fn measure(label: &str, hay: &[u8], pat: &[u8], reverse: bool, expected: i64) {
+    fn measure(label: &str, hay: &[u8], pat: &[u8], reverse: bool, expected: i64) -> usize {
         let mut comparisons = 0usize;
         let mut hay_reads = 0usize;
         let mut pattern_reads = 0usize;
@@ -100,9 +106,14 @@ mod byte_kmp_comparison_budget {
         } else {
             let bound = 2 * (hay.len() + pat.len());
             assert!(comparisons <= bound, "comparison growth: {comparisons} > {bound}");
-            assert!(hay_reads <= hay.len());
+            if hay.len()-pat.len()+1 <= 2 {
+                assert!(hay_reads <= 2*pat.len());
+            } else {
+                assert!(hay_reads <= hay.len());
+            }
         }
         println!("comparison case {label}: n={} m={} reverse={reverse} result={actual} comparisons={comparisons} hay_reads={hay_reads} pattern_reads={pattern_reads}",hay.len(),pat.len());
+        comparisons
     }
     #[test]
     fn actual_helper_comparison_bound() {
@@ -121,6 +132,17 @@ mod byte_kmp_comparison_budget {
         measure("empty-reverse",&hay,&[],true,5);
         measure("too-long-forward",&hay,&[0xd0;6],false,-1);
         measure("too-long-reverse",&hay,&[0xd0;6],true,-1);
+        let one_start=vec![0x37;513];
+        let two_starts=vec![0x37;514];
+        let mut tiny_pattern=vec![0x37;513];tiny_pattern[0]=0x84;
+        assert_eq!(measure("one-start-forward",&one_start,&tiny_pattern,false,-1),1);
+        assert_eq!(measure("one-start-reverse",&one_start,&tiny_pattern,true,-1),1);
+        assert_eq!(measure("two-start-forward",&two_starts,&tiny_pattern,false,-1),2);
+        assert_eq!(measure("two-start-reverse",&two_starts,&tiny_pattern,true,-1),2);
+        let small=[0x91,0x91,0x91];
+        let both=[0x91,0x91];
+        assert_eq!(measure("two-start-first-match",&small,&both,false,0),2);
+        assert_eq!(measure("two-start-last-match",&small,&both,true,1),2);
     }
 }
 `
