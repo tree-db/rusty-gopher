@@ -148,6 +148,7 @@ func prepareTypedIRParentDynamicOrigins(p *IRProgram,q *typedIRInterfacePlanner)
   return id
  }
  producers:=map[typedIRParentOriginNode]int{}
+ var sliceLoads []typedIRParentSliceLoad
  callsSeen:=map[*IRFunction]bool{};unknownCallable:=false
  for _,f:=range p.Functions{
   for _,pl:=range f.Places[1:]{
@@ -196,7 +197,10 @@ func prepareTypedIRParentDynamicOrigins(p *IRProgram,q *typedIRInterfacePlanner)
      if len(i.Inputs)==0&&len(i.Results)==1&&len(i.Places)==0&&len(results)==1{nilTag(results[0]);known=true}
     case IRLoad:
      if len(i.Inputs)==0&&len(i.Results)==1&&len(i.Places)==1&&len(results)==1{
-      copyEdge(plain(f,i.Places[0]),results[0],false);known=true
+      if _,_,ok:=typedIRParentSliceElementPlace(p,f,i.Places[0]);ok{
+       sliceLoads=append(sliceLoads,typedIRParentSliceLoad{f,i,results[0]})
+      }else{copyEdge(plain(f,i.Places[0]),results[0],false)}
+      known=true
      }
     case IRStore:
      if len(i.Inputs)==1&&len(i.Results)==0&&len(i.Places)==1{
@@ -241,6 +245,9 @@ func prepareTypedIRParentDynamicOrigins(p *IRProgram,q *typedIRInterfacePlanner)
   if unknownCallable||!callsSeen[f]{for _,id:=range f.Params{top(o.slot(id))}}
  }
  for n:=range o.rows{if n.value!=0&&producers[n]!=1{top(n)}}
+ if !typedIRParentSliceLoadOrigins(p,q,o,sliceLoads,copyEdge,top,nilTag){
+  for _,load:=range sliceLoads{top(load.dst)}
+ }
  // Finite monotone fixed point. Top propagates conservatively; a concrete
  // edge copies only tags assignable to the exact checked destination
  // (assertion failure is separately represented by nil).

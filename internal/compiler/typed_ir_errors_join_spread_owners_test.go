@@ -12,6 +12,7 @@ import (
 )
 
 func TestTypedIRErrorsJoinSpreadOwnersActualSource(t *testing.T){
+    typedIRErrorsJoinRequireOrdinaryProfile(t,os.Getenv("RG_ERRORS_JOIN_SPREAD_OWNERS_OUT")!="")
     fixture:=filepath.Join("..","..","testdata","typed_ir","errors_join_spread_owners")
     mod,e:=os.ReadFile(filepath.Join(fixture,"go.mod.txt"));if e!=nil||len(mod)!=42||typedIRManualDigest(mod)!="c3fa6cbb8d7815c526ecc75a735e145ef3cfa023bad97665498a0d4dacfe5682"{t.Fatal("exact selected Join spread owners module",e)}
     main,e:=os.ReadFile(filepath.Join(fixture,"main.go.txt"));if e!=nil||len(main)!=789||typedIRManualDigest(main)!="ecd8a921f03a30c1e4f94d904c8b46564a0a0d42f0a7997d699f17b638ae94c4"{t.Fatal("exact selected Join spread owners source",e)}

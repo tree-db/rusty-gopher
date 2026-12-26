@@ -10,6 +10,7 @@ import (
 )
 
 func TestTypedIRErrorsJoinDeepOrdinaryActualSource(t *testing.T){
+    typedIRErrorsJoinRequireOrdinaryProfile(t,os.Getenv("RG_ERRORS_JOIN_DEEP_OUT")!="")
     fixture:=filepath.Join("..","..","testdata","typed_ir","errors_join_deep_neutral")
     mod,e:=os.ReadFile(filepath.Join(fixture,"go.mod.txt"));if e!=nil||len(mod)!=45||typedIRManualDigest(mod)!="6189490657dae0a2e021f181c0550be11ed58cdd8ec26aa4ed3710872813c610"{t.Fatal("exact deep ordinary errors.Join module",e)}
     main,e:=os.ReadFile(filepath.Join(fixture,"main.go.txt"));if e!=nil||len(main)!=1751||typedIRManualDigest(main)!="e873647d3e5a3b8b57a9712b1315afa39cbe2f6d3b22a0fd0254f72dfdf517bd"{t.Fatal("exact deep ordinary errors.Join source",e)}
