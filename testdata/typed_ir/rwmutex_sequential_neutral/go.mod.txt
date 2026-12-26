@@ -1,0 +1,3 @@
+module example.test/lockscope
+
+go 1.26.0
