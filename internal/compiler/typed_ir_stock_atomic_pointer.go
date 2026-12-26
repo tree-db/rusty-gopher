@@ -176,9 +176,13 @@ func(q *typedIRAtomicUint64Provider) pointerInitialOwnerZeros(f *IRFunction)map[
     if caller==nil||caller.Decl!=f.Decl||caller.Package==nil||caller.Package.Info==nil||
         b.functions[f.Instance]!=f.Symbol||p.Function(f.Symbol)!=f{return result}
     info:=caller.Package.Info
-    block:=f.Blocks[f.Entry]
-    if block.ID!=f.Entry{return result}
-    for j:=1;j+1<len(block.Instrs);j++{
+    // Every execution of an original checked local declaration gets
+    // its own fresh slot from the ordinary Declare operation. The same
+    // adjacent one-use zero initialization proof applies inside a
+    // branch or loop block; no later reset or value copy is admitted.
+    for k,block:=range f.Blocks[1:]{
+        if block.ID!=IRBlockID(k+1){return map[IRValueID]IRPlaceID{}}
+        for j:=1;j+1<len(block.Instrs);j++{
         d,z,w:=block.Instrs[j-1],block.Instrs[j],block.Instrs[j+1]
         if z.Op!=IRZero||z.Type==0||int(z.Type)>=len(p.Types)||!q.pointerBearingValue(p.Types[z.Type].Go)||
             len(z.Results)!=1||len(z.Inputs)!=0||len(z.Places)!=0||z.Symbol!=0||z.Callee!=0||z.Instance!=0||z.Closure!=0||
@@ -237,6 +241,7 @@ func(q *typedIRAtomicUint64Provider) pointerInitialOwnerZeros(f *IRFunction)map[
         for _,pl:=range f.Places[1:]{if pl.Base==value||pl.Index==value{forbidden=true}}
         if forbidden||decls!=1||producers!=1||uses!=1||result[value]!=0{continue}
         result[value]=placeID
+        }
     }
     return result
 }
