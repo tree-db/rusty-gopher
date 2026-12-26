@@ -27,6 +27,11 @@ type typedIRProjectedNilAppendGetRustReceipt struct{
  LowerAdapterRustBytes int `json:"actual_emitted_nil_only_lower_adapter_bytes"`
  RustSHA256 string `json:"actual_emitted_rust_sha256"`
 }
+func typedIRProjectedNilAppendGetRustFor(e irRustEmitter,owner *typedIRArchivedGuardedOwnerProjectionIR,proof *typedIRArchivedNilAppendGetIR,
+ profile *typedIRArchivedNilByteSpreadCapacity,missingRoot *typedIRArchivedCheckedSingletonErrorIR,
+ stateModule,stateType,providerModule,providerFunction,providerEnum string,keyMaximum,valueMaximum int)(string,*typedIRProjectedNilAppendGetRustReceipt,error){
+ return typedIRProjectedNilAppendGetRustCore(e,owner,proof,profile,missingRoot,nil,nil,stateModule,stateType,providerModule,providerFunction,providerEnum,keyMaximum,valueMaximum)
+}
 func typedIRProjectedNilAppendGetNeutralRustFor(e irRustEmitter,owner *typedIRArchivedGuardedOwnerProjectionIR,proof *typedIRArchivedNilAppendGetIR,
  profile *typedIRArchivedNilByteSpreadCapacity,missingRoot,otherRoot *typedIRArchivedCheckedSingletonErrorIR,direct *typedIRArchivedNilAppendDirectLowerSource,
  stateModule,stateType,providerModule,providerFunction,providerEnum string,keyMaximum,valueMaximum int)(string,*typedIRProjectedNilAppendGetRustReceipt,error){
@@ -42,18 +47,29 @@ func typedIRProjectedNilAppendGetRustCore(e irRustEmitter,owner *typedIRArchived
  proof.frame.Instance!=owner.Delegate.Target||proof.frame.Symbol!=owner.Delegate.TargetSymbol||e.p.Function(proof.frame.Symbol)!=proof.frame||
  keyMaximum<=0||keyMaximum>64*1024*1024||valueMaximum<=0||valueMaximum>64*1024*1024{return fail("same actual checked bytes owner, child and lower request")}
  for _,name:=range []string{stateModule,stateType,providerModule,providerFunction,providerEnum}{if !typedIROwnedLifecycleRustIdent(name){return fail("explicit actual Rust state/provider identifier")}}
- neutral:=true
+ neutral:=direct!=nil
  q:=proof.bindings.Graph
  if q==nil{return fail("actual checked nil-only lower graph")}
  lower:=q.Instance(proof.Lower)
  if lower==nil||lower.Origin!=proof.checked.operation{return fail("actual selected nil-only lower source instance")}
  lowerID:=""
- {
-  if direct==nil||proof.source!=proof.program||proof.program!=e.p||e.archiveRunnable!=nil||e.archiveLibrary!=nil||q.archiveCutObservation!=nil||q.manualPlan!=nil||
+ if neutral{
+  if proof.source!=proof.program||proof.program!=e.p||e.archiveRunnable!=nil||e.archiveLibrary!=nil||q.archiveCutObservation!=nil||q.manualPlan!=nil||
    direct.SourceAuthority||direct.origin!=lower.Origin||direct.declaration!=lower.Decl||lower.External||otherRoot==nil{return fail("actual distinct ordinary neutral direct nil-spread source scope")}
   pkg,fid,decl,er:=typedIROwnedLifecycleSource(proof.source,lower.Origin);if er!=nil{return "",nil,er}
   row,er:=typedIRDiagnosticDeclarationFor(proof.source,fid,decl);if er!=nil{return "",nil,er};lowerID=row.ID
   again,er:=typedIRArchivedNilAppendDirectLowerSourceFor(pkg.Info,decl,lower.Origin);if er!=nil{return "",nil,er};if !reflect.DeepEqual(again,direct){return fail("same actual neutral direct lower source proof")}
+ }else{
+  if otherRoot!=nil||!typedIROwnedArchivedCombinedIRScope(proof.program,proof.bindings,proof.source)||e.archiveRunnable==nil||
+   !typedIROwnedArchivedRunnableIRScope(e.archiveRunnable,proof.program,proof.bindings,proof.source){return fail("same final actual archived projected runtime binding")}
+  runnable:=e.archiveRunnable
+  if runnable.combined==nil||runnable.combined.projected==nil||runnable.combined.projected.Get==nil||runnable.combined.getGuardIR!=owner||runnable.combined.getChildIR!=proof{return fail("same final actual additive bytes source/IR binding")}
+  get:=runnable.combined.projected.Get
+  if get.input==nil||get.input.spec==nil||get.LowerCapacity==nil||get.LowerCapacity.Capacity!=profile||!get.LowerCapacity.matchesActual(proof.source,proof.program,proof.bindings,proof){return fail("same actual checked original nil-only lower source capacity profile")}
+  hp:=get.input.spec.HandProvider
+  if hp.Module!=providerModule||hp.Function!=providerFunction||hp.ResultEnum!=providerEnum||hp.Maximum!=keyMaximum||get.ValueMaximum!=valueMaximum{return fail("same exact explicit lower provider and byte bounds")}
+  if q.archiveCutObservation==nil{return fail("actual explicit selected lower source shell")}
+  lowerID=q.archiveCutObservation.seen[proof.Lower];if lowerID==""{return fail("actual explicit selected lower source shell")}
  }
  fresh,err:=typedIRArchivedNilAppendGetIRFor(proof.source,proof.program,proof.bindings,proof.checked,lowerID,neutral)
  if err!=nil{return "",nil,err};if !reflect.DeepEqual(fresh,proof){return fail("same recomputed actual nil-only Get CFG")}

@@ -23,6 +23,7 @@ type typedIROwnedArchivedRunnableBinding struct{
  regeneration *typedIROwnedArchivedObserverOnlyRegeneration // only explicit caller-only successor
  projected *typedIRArchivedProjectedHasRootPlan // exact actual projected source/IR/error roles
  projectedLower *typedIROwnedArchiveLibraryBoundHand // explicit field-only lower boundary, never a whole-record wrapper
+ projectedGetLower *typedIROwnedArchiveLibraryBoundHand // explicit nil-only byte-result lower boundary
  observation *typedIROwnedArchivedCombinedObservation
  carriers *typedIROwnedArchiveLibraryBinding // shared actual typed source/ABI carrier facts, distinct runnable status
  globals *typedIROwnedArchivedCombinedGlobalObservation
@@ -46,6 +47,8 @@ func typedIROwnedArchivedRunnableIRScope(binding *typedIROwnedArchivedRunnableBi
  if (binding.regeneration==nil)!=(binding.input.regenRequest==nil){return false}
  if (binding.projected==nil)!=(binding.input.projectedRequest==nil)||(binding.projectedLower==nil)!=(binding.projected==nil){return false}
  if binding.projected!=nil{if binding.regeneration!=nil||binding.combined.projected==nil||binding.combined.projected.input!=binding.input.projectedRequest||binding.observation.ProjectedRoots!=binding.projected||binding.experiment==nil||binding.experiment.ProjectedRoots!=binding.projected||binding.projected.Active!=binding.observation.ProjectedActive||binding.projectedLower.Descriptor!=binding.combined.projected.Lower||binding.projectedLower.function==nil||binding.projectedLower.function.Instance!=binding.projected.Active.Lower.Target{return false}}
+ if (binding.projectedGetLower==nil)!=(binding.input.projectedGetRequest==nil){return false}
+ if binding.projectedGetLower!=nil{projection:=binding.combined.projected;if projection==nil||projection.Get==nil||projection.Get.input!=binding.input.projectedGetRequest||binding.combined.getGuardIR==nil||binding.combined.getChildIR==nil||binding.observation.ProjectedGetActive==nil||binding.experiment==nil||binding.experiment.ProjectedGetActive!=binding.observation.ProjectedGetActive||binding.projected==nil||binding.projected.GetActive!=binding.observation.ProjectedGetActive||binding.projectedGetLower.Descriptor!=projection.Get.Lower||binding.projectedGetLower.function==nil||binding.projectedGetLower.function.Instance!=binding.combined.getChildIR.Lower||projection.Get.LowerCapacity==nil||projection.Get.LowerCapacity.SourceAuthority||projection.Get.LowerCapacity.source!=source||projection.Get.LowerCapacity.child!=binding.combined.getChildIR.checked||projection.Get.LowerCapacity.owner!=binding.combined.getGuardIR.checked||projection.Get.LowerCapacity.nonnil!=binding.combined.getGuardIR.nonnil{return false}}else if binding.combined.projected!=nil&&binding.combined.projected.Get!=nil{return false}
  if binding.regeneration!=nil{
   r:=binding.regeneration
   if !binding.input.observerOnly()||r.input!=binding.input||r.source!=source||r.request!=binding.input.regenRequest||r.previous==nil||
@@ -90,7 +93,8 @@ func typedIROwnedArchivedObserverOnlyBind(input *typedIROwnedArchiveRunnableInpu
  projected:=combined.candidate.projected
  handDescriptors:=input.combined.library.byID
  var projectedLower *typedIROwnedArchiveLibraryBoundHand
- if projected!=nil{if input.projectedRequest==nil||projected.input!=input.projectedRequest||combined.ProjectedSource!=projected||combined.ProjectedRoots==nil||experiment.ProjectedRoots!=combined.ProjectedRoots||combined.ProjectedActive!=experiment.ProjectedActive||regeneration!=nil{return fail("exact explicit original projected methods final binding")};handDescriptors=projected.effectiveHand}else if input.projectedRequest!=nil{return fail("missing actual explicit projected methods final binding")}
+ var projectedGetLower *typedIROwnedArchiveLibraryBoundHand
+ if projected!=nil{if input.projectedRequest==nil||projected.input!=input.projectedRequest||combined.ProjectedSource!=projected||combined.ProjectedRoots==nil||experiment.ProjectedRoots!=combined.ProjectedRoots||combined.ProjectedActive!=experiment.ProjectedActive||regeneration!=nil{return fail("exact explicit original projected methods final binding")};handDescriptors=projected.actualEffectiveHand();if handDescriptors==nil{return fail("actual effective projected hand descriptor roster")};if projected.Get!=nil{get:=projected.Get;if input.projectedGetRequest!=get.input||d.ProjectedGetGuardIR==nil||d.ProjectedGetChildIR==nil||combined.ProjectedGetActive==nil||experiment.ProjectedGetActive!=combined.ProjectedGetActive||combined.ProjectedRoots.GetActive!=combined.ProjectedGetActive||get.LowerCapacity==nil||!get.LowerCapacity.matchesActual(source,p,b,d.ProjectedGetChildIR){return fail("actual additional projected bytes source/IR/capacity binding")}}else if input.projectedGetRequest!=nil{return fail("missing actual projected bytes binding")}}else if input.projectedRequest!=nil||input.projectedGetRequest!=nil{return fail("missing actual explicit projected methods final binding")}
  for _,row:=range combined.ObservedBytesIR{if row==nil||row.Status!="checked_combined_observed_owned_bytes_ir_only"{return fail("actual combined observed byte source/IR proof")}}
  for _,row:=range combined.ReadonlyIR{if row.Status!="checked_combined_readonly_consumer_ir_only"{return fail("actual combined readonly observer IR")}}
  for _,row:=range combined.Lifecycle.Operations{if row.Status!="checked_source_only"{return fail("actual selected lifecycle source fact")}}
@@ -115,7 +119,9 @@ func typedIROwnedArchivedObserverOnlyBind(input *typedIROwnedArchiveRunnableInpu
   if row==nil||row.origin==nil||now.ID!=op.ID||now.ABISHA256!=op.ABISHA256||byID[op.ID]!=nil{return fail("actual exact original source/ABI operation")}
   byID[op.ID]=row;if op.Mode=="generated_method"{generated[row.origin]=op.ID}
  }
- if projected!=nil{if byID[projected.Promoted]!=nil&&byID[projected.Promoted].origin==projected.promote.origin&&byID[projected.Generated]==nil&&byID[projected.Lower.Declaration]==nil{generated[projected.promote.origin]=projected.Promoted;generated[projected.target.origin]=projected.Generated;byID[projected.Lower.Declaration]=projected.lower}else{return fail("distinct actual source projected generated and lower declarations")}}
+ if projected!=nil{if byID[projected.Promoted]!=nil&&byID[projected.Promoted].origin==projected.promote.origin&&byID[projected.Generated]==nil&&byID[projected.Lower.Declaration]==nil{generated[projected.promote.origin]=projected.Promoted;generated[projected.target.origin]=projected.Generated;byID[projected.Lower.Declaration]=projected.lower}else{return fail("distinct actual source projected generated and lower declarations")}
+  if projected.Get!=nil{get:=projected.Get;if byID[get.Promoted]!=nil&&byID[get.Promoted].origin==get.promote.origin&&byID[get.Generated]==nil&&byID[get.Lower.Declaration]==nil{generated[get.promote.origin]=get.Promoted;generated[get.target.origin]=get.Generated;byID[get.Lower.Declaration]=get.lower}else{return fail("distinct actual bytes projected generated and nil-only lower declarations")}}
+ }
  seen:=map[string]bool{}
  for _,shell:=range d.HandShells{
   descriptor,ok:=handDescriptors[shell.Declaration];row:=byID[shell.Declaration]
@@ -129,9 +135,9 @@ func typedIROwnedArchivedObserverOnlyBind(input *typedIROwnedArchiveRunnableInpu
   for j,id:=range f.Results{if id==0||int(id)>=len(p.Symbols)||p.Symbols[id].Type!=shell.Results[j]{return fail("actual hand result carrier")}}
   seen[shell.Declaration]=true
   actual:=typedIROwnedArchiveLibraryBoundHand{descriptor,*row,shell,f}
-  if projected!=nil&&shell.Declaration==projected.Lower.Declaration{if projectedLower!=nil||f.Instance!=combined.ProjectedActive.Lower.Target{return fail("actual unique projected lower carrier shell")};projectedLower=&actual}else{carrier.Hand=append(carrier.Hand,actual)}
+  if projected!=nil&&shell.Declaration==projected.Lower.Declaration{if projectedLower!=nil||f.Instance!=combined.ProjectedActive.Lower.Target{return fail("actual unique projected lower carrier shell")};projectedLower=&actual}else if projected!=nil&&projected.Get!=nil&&shell.Declaration==projected.Get.Lower.Declaration{if projectedGetLower!=nil||d.ProjectedGetChildIR==nil||f.Instance!=d.ProjectedGetChildIR.Lower{return fail("actual unique nil-only Get lower carrier shell")};projectedGetLower=&actual}else{carrier.Hand=append(carrier.Hand,actual)}
  }
- if len(seen)!=len(handDescriptors)||(projected!=nil)!=(projectedLower!=nil){return fail("every explicit actual hand row and projected lower same actual shell")}
+ if len(seen)!=len(handDescriptors)||(projected!=nil)!=(projectedLower!=nil)||(projected!=nil&&projected.Get!=nil)!=(projectedGetLower!=nil){return fail("every explicit actual hand row and projected lowers same actual shell")}
  for _,f:=range p.Functions{
   if f==nil||f.Closure!=0||f.Instance==0{return fail("actual bounded combined function roster")}
   if b.Graph.archiveCutObservation.seen[f.Instance]!=""{continue}
@@ -148,7 +154,7 @@ func typedIROwnedArchivedObserverOnlyBind(input *typedIROwnedArchiveRunnableInpu
  sort.Slice(carrier.Generated,func(i,j int)bool{return carrier.Generated[i].ID<carrier.Generated[j].ID})
  schedule,e:=typedIROwnedArchivedCombinedScheduleFor(source,d);if e!=nil{return nil,e}
  out:=&typedIROwnedArchivedRunnableBinding{source:source,program:p,bindings:b,planner:q,combined:combined.candidate,input:input,experiment:experiment,
- regeneration:regeneration,projected:combined.ProjectedRoots,projectedLower:projectedLower,observation:combined,carriers:carrier,globals:combined.Globals,schedule:schedule,boolStartup:combined.boolPlan,errors:combined.Errors,singleView:combined.SingleViewIR}
+ regeneration:regeneration,projected:combined.ProjectedRoots,projectedLower:projectedLower,projectedGetLower:projectedGetLower,observation:combined,carriers:carrier,globals:combined.Globals,schedule:schedule,boolStartup:combined.boolPlan,errors:combined.Errors,singleView:combined.SingleViewIR}
  if !typedIROwnedArchivedRunnableIRScope(out,p,b,source){return fail("complete actual final runnable proof pointer identity")}
  return out,nil
 }

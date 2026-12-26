@@ -35,6 +35,34 @@ type typedIRArchivedProjectedHasActiveCalls struct{
     loadOwner string
 }
 
+// The two projected experiments share one exact immediate bound method
+// verifier. It never supplies an external provider or selected root.
+func typedIRArchivedProjectedBoundCallSiteFor(p *IRProgram,b *typedIRInstanceBindings,
+    f *IRFunction,target IRInstanceID,mb IRBlockID,mi int,cb IRBlockID,ci int,callSource IRSpan,
+    original *types.Func,external bool)(typedIRArchivedProjectedHasCallSite,bool){
+    if p==nil||b==nil||b.Program!=p||b.Graph==nil{return typedIRArchivedProjectedHasCallSite{},false}
+    q:=b.Graph
+    get:=func(f *IRFunction,block IRBlockID,index int)(IRInstr,bool){
+        if f==nil||block==0||int(block)>=len(f.Blocks)||f.Blocks[block].ID!=block||index<0||index>=len(f.Blocks[block].Instrs){return IRInstr{},false}
+        return f.Blocks[block].Instrs[index],true
+    }
+    var out typedIRArchivedProjectedHasCallSite
+    if f==nil||f.Instance==0||f.Decl==nil||f.Body!=f.Decl.Body||p.Function(b.functions[f.Instance])!=f||
+        target==0||mb!=cb||mi>=ci||original==nil||original.Origin()!=original{return out,false}
+    method,mok:=get(f,mb,mi);call,cok:=get(f,cb,ci)
+    inst:=q.Instance(target);sym:=b.functions[target]
+    if !mok||!cok||inst==nil||inst.Origin!=original||inst.External!=external||sym==0||int(sym)>=len(p.Symbols)||
+        p.Symbols[sym].Object!=original||p.Symbols[sym].External!=external||
+        method.Op!=IRMethodRef||method.Instance!=target||method.Symbol!=sym||method.Callee!=0||method.Closure!=0||
+        len(method.Inputs)!=1||len(method.Results)!=1||method.Results[0]==0||
+        call.Op!=IRCall||call.Instance!=0||call.Symbol!=0||call.Callee!=method.Results[0]||call.Closure!=0||
+        call.Receiver!=IRReceiverNone||call.Span!=callSource||len(call.Places)!=0||len(call.SelectCases)!=0||
+        call.Spread||call.Ellipsis||len(call.FieldPath)!=0{return out,false}
+    uses:=typedIRArchivedOwnerProjectionUses(f,call.Callee)
+    if len(uses)!=1||uses[0]!=(typedIRArchivedOwnerProjectionUse{cb,ci,"callee",0}){return out,false}
+    return typedIRArchivedProjectedHasCallSite{f.Instance,target,mb,mi,cb,ci,callSource,f,method,call},true
+}
+
 func typedIRArchivedProjectedHasActiveCallsFor(source,p *IRProgram,b *typedIRInstanceBindings,
     guard *typedIRArchivedGuardedOwnerProjectionIR,projected *typedIRArchivedProjectedResultFieldIR)(*typedIRArchivedProjectedHasActiveCalls,error){
     fail:=func(detail string)(*typedIRArchivedProjectedHasActiveCalls,error){return nil,fmt.Errorf("unproved exact actual archived projected method calls: %s",detail)}
@@ -59,42 +87,21 @@ func typedIRArchivedProjectedHasActiveCallsFor(source,p *IRProgram,b *typedIRIns
     againProjected,e:=typedIRArchivedProjectedResultFieldIRCore(source,p,b,projected.checked,lowerID,false)
     if e!=nil{return nil,e}
     if !reflect.DeepEqual(againGuard,guard)||!reflect.DeepEqual(againProjected,projected){return fail("revalidated same actual source/CFG tokens")}
-    get:=func(f *IRFunction,block IRBlockID,index int)(IRInstr,bool){
-        if f==nil||block==0||int(block)>=len(f.Blocks)||f.Blocks[block].ID!=block||index<0||index>=len(f.Blocks[block].Instrs){return IRInstr{},false}
-        return f.Blocks[block].Instrs[index],true
-    }
-    site:=func(f *IRFunction,target IRInstanceID,mb IRBlockID,mi int,cb IRBlockID,ci int,callSource IRSpan,
-        original *types.Func,external bool)(typedIRArchivedProjectedHasCallSite,bool){
-        var out typedIRArchivedProjectedHasCallSite
-        if f==nil||f.Instance==0||f.Decl==nil||f.Body!=f.Decl.Body||p.Function(b.functions[f.Instance])!=f||
-            target==0||mb!=cb||mi>=ci||original==nil||original.Origin()!=original{return out,false}
-        method,mok:=get(f,mb,mi);call,cok:=get(f,cb,ci)
-        inst:=q.Instance(target);sym:=b.functions[target]
-        if !mok||!cok||inst==nil||inst.Origin!=original||inst.External!=external||sym==0||int(sym)>=len(p.Symbols)||
-            p.Symbols[sym].Object!=original||p.Symbols[sym].External!=external||
-            method.Op!=IRMethodRef||method.Instance!=target||method.Symbol!=sym||method.Callee!=0||method.Closure!=0||
-            len(method.Inputs)!=1||len(method.Results)!=1||method.Results[0]==0||
-            call.Op!=IRCall||call.Instance!=0||call.Symbol!=0||call.Callee!=method.Results[0]||call.Closure!=0||
-            call.Receiver!=IRReceiverNone||call.Span!=callSource||len(call.Places)!=0||len(call.SelectCases)!=0||
-            call.Spread||call.Ellipsis||len(call.FieldPath)!=0{return out,false}
-        uses:=typedIRArchivedOwnerProjectionUses(f,call.Callee)
-        if len(uses)!=1||uses[0]!=(typedIRArchivedOwnerProjectionUse{cb,ci,"callee",0}){return out,false}
-        return typedIRArchivedProjectedHasCallSite{f.Instance,target,mb,mi,cb,ci,callSource,f,method,call},true
-    }
+
     g:=guard.checked.SourceGuard
     loadSource:=g.Load.call
     if loadSource==nil||g.Load.origin==nil||g.Load.Span!=source.SpanNode(loadSource)||
         g.ContractID!=guard.checked.ParentDeclaration||g.Load.origin.Pkg()==nil||!source.StockPaths[g.Load.origin.Pkg().Path()]{
         return fail("exact checked stock guard source call and original owner")
     }
-    load,ok:=site(guard.frame,guard.Load.Target,guard.Load.MethodRef.Block,guard.Load.MethodRef.Instruction,
+    load,ok:=typedIRArchivedProjectedBoundCallSiteFor(p,b,guard.frame,guard.Load.Target,guard.Load.MethodRef.Block,guard.Load.MethodRef.Instruction,
         guard.Load.Call.Block,guard.Load.Call.Instruction,g.Load.Span,g.Load.origin,true)
     if !ok||!reflect.DeepEqual(load.method,guard.Load.originalMethod)||!reflect.DeepEqual(load.call,guard.Load.originalCall){return fail("unique exact actual stock guard MethodRef and immediate call")}
-    delegate,ok:=site(guard.frame,guard.Delegate.Target,guard.Delegate.MethodRef.Block,guard.Delegate.MethodRef.Instruction,
+    delegate,ok:=typedIRArchivedProjectedBoundCallSiteFor(p,b,guard.frame,guard.Delegate.Target,guard.Delegate.MethodRef.Block,guard.Delegate.MethodRef.Instruction,
         guard.Delegate.Call.Block,guard.Delegate.Call.Instruction,source.SpanNode(guard.checked.shape.call),guard.checked.shape.method,false)
     if !ok||!reflect.DeepEqual(delegate.method,guard.Delegate.originalMethod)||!reflect.DeepEqual(delegate.call,guard.Delegate.originalCall)||
         p.Function(b.functions[delegate.Target])!=projected.frame{return fail("actual generated delegate source/frame")}
-    lower,ok:=site(projected.frame,projected.Callee,projected.MethodBlock,projected.MethodInstruction,
+    lower,ok:=typedIRArchivedProjectedBoundCallSiteFor(p,b,projected.frame,projected.Callee,projected.MethodBlock,projected.MethodInstruction,
         projected.CallBlock,projected.CallInstruction,projected.CallSource,projected.checked.operation,false)
     if !ok||lower.call.Callee!=projected.MethodValue||len(lower.method.Inputs)!=1||lower.method.Inputs[0]!=projected.ReceiverValue||
         !reflect.DeepEqual(lower.call.Results,[]IRValueID{projected.RecordResult,projected.ErrorResult}){return fail("actual exact selected lower tuple call and receiver")}
@@ -134,6 +141,7 @@ func(p *typedIRArchivedProjectedHasActiveCalls)isOpaqueSourceCall(owner string,e
 type typedIRArchivedProjectedHasRootPlan struct{
     Status string
     Active *typedIRArchivedProjectedHasActiveCalls
+    GetActive *typedIRArchivedProjectedGetActiveCalls `json:"get_active,omitempty"`
     Missing,Closed *typedIRArchivedCheckedSingletonErrorIR
     HandSource []typedIRArchiveDiagnosticSourceReference
     hand *typedIRArchivedProjectedHasHandRootScope
@@ -142,12 +150,25 @@ type typedIRArchivedProjectedHasRootPlan struct{
 func typedIRArchivedProjectedHasBindRoots(source *IRProgram,observed *typedIROwnedArchivedCombinedObservation,
     active *typedIRArchivedProjectedHasActiveCalls,library *typedIROwnedArchiveLibraryInputs,
     effectiveHand map[string]typedIROwnedArchiveLibraryOperation,missingSpec,closedSpec typedIRArchivedCheckedSingletonErrorSpec)(*typedIRArchivedProjectedHasRootPlan,error){
+    return typedIRArchivedProjectedHasBindRootsCore(source,observed,active,nil,library,effectiveHand,missingSpec,closedSpec)
+}
+
+func typedIRArchivedProjectedHasBindRootsWithGet(source *IRProgram,observed *typedIROwnedArchivedCombinedObservation,
+    active *typedIRArchivedProjectedHasActiveCalls,get *typedIRArchivedProjectedGetActiveCalls,library *typedIROwnedArchiveLibraryInputs,
+    effectiveHand map[string]typedIROwnedArchiveLibraryOperation,missingSpec,closedSpec typedIRArchivedCheckedSingletonErrorSpec)(*typedIRArchivedProjectedHasRootPlan,error){
+    if get==nil||!get.coexistsWith(active){return nil,fmt.Errorf("unproved exact coexisting original Has and Get active call roots")}
+    return typedIRArchivedProjectedHasBindRootsCore(source,observed,active,get,library,effectiveHand,missingSpec,closedSpec)
+}
+
+func typedIRArchivedProjectedHasBindRootsCore(source *IRProgram,observed *typedIROwnedArchivedCombinedObservation,
+    active *typedIRArchivedProjectedHasActiveCalls,get *typedIRArchivedProjectedGetActiveCalls,library *typedIROwnedArchiveLibraryInputs,
+    effectiveHand map[string]typedIROwnedArchiveLibraryOperation,missingSpec,closedSpec typedIRArchivedCheckedSingletonErrorSpec)(*typedIRArchivedProjectedHasRootPlan,error){
     fail:=func(detail string)(*typedIRArchivedProjectedHasRootPlan,error){return nil,fmt.Errorf("unproved exact original projected singleton roots: %s",detail)}
     if active==nil||active.source!=source||observed==nil||observed.Dynamic==nil||observed.Dynamic.IR==nil||
         observed.Dynamic.IR.scratch!=active.program||observed.Dynamic.IR.bindings!=active.bindings||active.guard==nil||active.projected==nil{
         return fail("same current projected source/IR and completed observer")
     }
-    hand,e:=typedIRArchivedProjectedHasHandRootScopeFor(source,observed,library,effectiveHand,active)
+    hand,e:=typedIRArchivedProjectedHasHandRootScopeCore(source,observed,library,effectiveHand,active,get)
     if e!=nil{return nil,e}
     missingRoot,e:=typedIRArchivedCheckedSingletonErrorRootIRCore(source,observed,missingSpec,hand)
     if e!=nil{return nil,e}
@@ -159,21 +180,30 @@ func typedIRArchivedProjectedHasBindRoots(source *IRProgram,observed *typedIROwn
         missing.constructor!=closed.constructor||closed.checked==nil||closed.checked.variable!=active.guard.checked.SourceGuard.errorRoot{
         return fail("distinct actual original selected error identities and exact guard root")
     }
-    f:=active.guard.frame
-    rb:=active.guard.GuardReturn
-    if rb==0||int(rb)>=len(f.Blocks)||f.Blocks[rb].Term.Kind!=IRReturn||len(f.Blocks[rb].Term.Inputs)!=2{return fail("actual source guard return")}
-    value:=f.Blocks[rb].Term.Inputs[1]
-    loads:=0
-    for _,block:=range f.Blocks[1:]{for _,i:=range block.Instrs{for _,out:=range i.Results{
-        if out!=value{continue}
-        if i.Op!=IRLoad||len(i.Places)!=1||!typedIRArchivedSingletonDirectSymbolPlace(f,i.Places[0],closed.OriginalStore.Symbol){return fail("actual guard returns exact original closed singleton slot")}
-        loads++
-    }}}
-    if loads!=1{return fail("unique actual closed singleton return producer")}
+    matchesClosed:=func(guard *typedIRArchivedGuardedOwnerProjectionIR)bool{
+        if guard==nil||guard.frame==nil||guard.checked==nil||guard.checked.SourceGuard==nil||guard.checked.SourceGuard.errorRoot!=closed.checked.variable{return false}
+        f:=guard.frame
+        rb:=guard.GuardReturn
+        if rb==0||int(rb)>=len(f.Blocks)||f.Blocks[rb].Term.Kind!=IRReturn||len(f.Blocks[rb].Term.Inputs)!=2{return false}
+        value:=f.Blocks[rb].Term.Inputs[1]
+        loads:=0
+        for _,block:=range f.Blocks[1:]{for _,i:=range block.Instrs{for _,out:=range i.Results{
+            if out!=value{continue}
+            if i.Op!=IRLoad||len(i.Places)!=1||!typedIRArchivedSingletonDirectSymbolPlace(f,i.Places[0],closed.OriginalStore.Symbol){return false}
+            loads++
+        }}}
+        return loads==1
+    }
+    if !matchesClosed(active.guard){return fail("actual guard returns unique original closed singleton slot")}
+    if get!=nil{
+        if !get.coexistsWith(active)||get.guard.Bytes==nil||get.guard.Bytes.MissingRoot!=missing.OriginalStore.Symbol||!matchesClosed(get.guard){
+            return fail("actual coexisting byte parent canonical errors.Is target and original closed singleton return")
+        }
+    }
     refs:=append([]typedIRArchiveDiagnosticSourceReference{},hand.byGlobal[missing.GlobalID]...)
     refs=append(refs,hand.byGlobal[closed.GlobalID]...)
     return &typedIRArchivedProjectedHasRootPlan{Status:"checked_actual_original_projected_missing_and_closed_identity_roots_not_execution",
-        Active:active,Missing:missing,Closed:closed,HandSource:refs,hand:hand},nil
+        Active:active,GetActive:get,Missing:missing,Closed:closed,HandSource:refs,hand:hand},nil
 }
 
 type typedIRArchivedProjectedHasHandRootScope struct{
@@ -195,6 +225,12 @@ type typedIRArchivedProjectedHasHandRootScope struct{
 func typedIRArchivedProjectedHasHandRootScopeFor(source *IRProgram,observed *typedIROwnedArchivedCombinedObservation,
     library *typedIROwnedArchiveLibraryInputs,effectiveHand map[string]typedIROwnedArchiveLibraryOperation,
     active *typedIRArchivedProjectedHasActiveCalls)(*typedIRArchivedProjectedHasHandRootScope,error){
+    return typedIRArchivedProjectedHasHandRootScopeCore(source,observed,library,effectiveHand,active,nil)
+}
+
+func typedIRArchivedProjectedHasHandRootScopeCore(source *IRProgram,observed *typedIROwnedArchivedCombinedObservation,
+    library *typedIROwnedArchiveLibraryInputs,effectiveHand map[string]typedIROwnedArchiveLibraryOperation,
+    active *typedIRArchivedProjectedHasActiveCalls,get *typedIRArchivedProjectedGetActiveCalls)(*typedIRArchivedProjectedHasHandRootScope,error){
     fail:=func(detail string)(*typedIRArchivedProjectedHasHandRootScope,error){return nil,fmt.Errorf("unproved exact original hand singleton source scope: %s",detail)}
     if source==nil||observed==nil||observed.Observers==nil||observed.Dynamic==nil||observed.Dynamic.IR==nil||
         observed.Dynamic.IR.Status!="complete_combined_cfg_observation_not_execution"||library==nil{return fail("actual current complete observer and explicit hand input")}
@@ -208,16 +244,27 @@ func typedIRArchivedProjectedHasHandRootScopeFor(source *IRProgram,observed *typ
         active==nil||active.source!=source||active.program!=p||active.bindings!=b||active.guard==nil||active.guard.checked==nil{
         return fail("exact actual effective hand role and physical base asset roster")
     }
-    // The base library remains untouched: exactly one prior selected hand
-    // parent is now generated and exactly one actual selected lower is added.
-    removed:=active.guard.checked.ParentDeclaration
-    added:=b.Graph.archiveCutObservation.seen[active.Lower.Target]
-    if removed==""||added==""||removed==added||library.byID[removed].Declaration!=removed||
-        library.byID[added].Declaration!=""||effectiveHand[removed].Declaration!=""||effectiveHand[added].Declaration!=added{
+    // The base library remains untouched. The Has-only profile promotes
+    // one checked parent and adds its selected lower. Only the distinct
+    // verified coexisting Get token admits a second exact promotion.
+    removedIDs,addedIDs:=map[string]bool{},map[string]bool{}
+    pair:=func(removed,added string)bool{
+        if removed==""||added==""||removed==added||removedIDs[removed]||addedIDs[added]||removedIDs[added]||addedIDs[removed]||
+            library.byID[removed].Declaration!=removed||library.byID[added].Declaration!=""||
+            effectiveHand[removed].Declaration!=""||effectiveHand[added].Declaration!=added{return false}
+        removedIDs[removed]=true;addedIDs[added]=true
+        return true
+    }
+    if !pair(active.guard.checked.ParentDeclaration,b.Graph.archiveCutObservation.seen[active.Lower.Target]){
         return fail("exact generated parent promotion and selected lower hand replacement")
     }
+    if get!=nil{
+        if !get.coexistsWith(active)||!pair(get.guard.checked.ParentDeclaration,b.Graph.archiveCutObservation.seen[get.Lower.Target]){
+            return fail("second exact coexisting generated byte parent and selected nil-append lower replacement")
+        }
+    }
     for id,base:=range library.byID{
-        if id==removed{continue}
+        if removedIDs[id]{continue}
         if current,ok:=effectiveHand[id];!ok||current!=base{return fail("unchanged other actual hand role descriptors")}
     }
     checkedHand:=map[string]typedIROwnedArchiveLibraryOperation{}

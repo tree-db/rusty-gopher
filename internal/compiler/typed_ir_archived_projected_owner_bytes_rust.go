@@ -19,24 +19,38 @@ type typedIRProjectedGuardedOwnerBytesRustReceipt struct{
  CanonicalCall typedIRArchivedOwnerProjectionIRPoint `json:"actual_canonical_errors_is_call"`
  RustSHA256 string `json:"actual_emitted_rust_sha256"`
 }
+func typedIRProjectedGuardedOwnerBytesRustFor(e irRustEmitter,proof *typedIRArchivedGuardedOwnerProjectionIR,
+ errorsPlan *typedIROwnedArchivedCombinedErrorPlan,closedRoot,missingRoot *typedIRArchivedCheckedSingletonErrorIR,
+ stateModule,stateType string)(string,*typedIRProjectedGuardedOwnerBytesRustReceipt,error){
+ return typedIRProjectedGuardedOwnerBytesRustCore(e,proof,errorsPlan,nil,closedRoot,missingRoot,stateModule,stateType)
+}
 func typedIRProjectedGuardedOwnerBytesNeutralRustFor(e irRustEmitter,proof *typedIRArchivedGuardedOwnerProjectionIR,
  provider *typedIRProjectedHasNeutralErrorProvider,closedRoot,missingRoot *typedIRArchivedCheckedSingletonErrorIR,
  stateModule,stateType string)(string,*typedIRProjectedGuardedOwnerBytesRustReceipt,error){
  if provider==nil{return "",nil,fmt.Errorf("missing distinct actual neutral canonical error operation provider")}
- return typedIRProjectedGuardedOwnerBytesRustCore(e,proof,provider,closedRoot,missingRoot,stateModule,stateType)
+ return typedIRProjectedGuardedOwnerBytesRustCore(e,proof,nil,provider,closedRoot,missingRoot,stateModule,stateType)
 }
 func typedIRProjectedGuardedOwnerBytesRustCore(e irRustEmitter,proof *typedIRArchivedGuardedOwnerProjectionIR,
- neutralProvider *typedIRProjectedHasNeutralErrorProvider,closedRoot,missingRoot *typedIRArchivedCheckedSingletonErrorIR,
+ errorsPlan *typedIROwnedArchivedCombinedErrorPlan,neutralProvider *typedIRProjectedHasNeutralErrorProvider,closedRoot,missingRoot *typedIRArchivedCheckedSingletonErrorIR,
  stateModule,stateType string)(string,*typedIRProjectedGuardedOwnerBytesRustReceipt,error){
  fail:=func(reason string)(string,*typedIRProjectedGuardedOwnerBytesRustReceipt,error){return "",nil,fmt.Errorf("unproved actual projected guarded owner bytes Rust: %s",reason)}
  if proof==nil||proof.source==nil||proof.program==nil||proof.bindings==nil||proof.frame==nil||proof.Bytes==nil||proof.checked==nil||proof.checked.bytesShape==nil||
  e.p!=proof.program||e.interfaces==nil||proof.frame.Receiver==0||proof.RendererAuthority||proof.Bytes.RendererAuthority||
  !typedIROwnedLifecycleRustIdent(stateModule)||!typedIROwnedLifecycleRustIdent(stateType){return fail("exact checked actual bytes frame and explicit owner state type")}
- neutral:=true
-  if neutralProvider==nil||proof.source!=proof.program||e.archiveRunnable!=nil||e.archiveLibrary!=nil||proof.bindings.Graph==nil||proof.bindings.Graph.archiveCutObservation!=nil||
+ neutral:=neutralProvider!=nil
+ var calls []typedIROwnedArchivedCombinedErrorCall
+ if neutral{
+  if errorsPlan!=nil||proof.source!=proof.program||e.archiveRunnable!=nil||e.archiveLibrary!=nil||proof.bindings.Graph==nil||proof.bindings.Graph.archiveCutObservation!=nil||
    neutralProvider.program!=proof.program||neutralProvider.bindings!=proof.bindings||neutralProvider.planner!=e.interfaces||neutralProvider.getGuard!=proof||
    neutralProvider.stock==nil||neutralProvider.stock!=e.interfaces.stock||neutralProvider.stock.errorWrapping==nil{return fail("same exact actual ordinary neutral canonical Get error provider")}
- calls:=neutralProvider.Calls
+  calls=neutralProvider.Calls
+ }else{
+  if e.archiveRunnable==nil||!typedIROwnedArchivedRunnableIRScope(e.archiveRunnable,proof.program,proof.bindings,proof.source)||e.archiveRunnable.combined==nil||e.archiveRunnable.combined.projected==nil||e.archiveRunnable.combined.projected.Get==nil||e.archiveRunnable.combined.getGuardIR!=proof{return fail("same final actual additive projected owner bytes runtime binding")}
+  if !typedIROwnedArchivedCombinedIRScope(proof.program,proof.bindings,proof.source)||errorsPlan==nil||errorsPlan.source!=proof.source||
+   errorsPlan.program!=proof.program||errorsPlan.bindings!=proof.bindings||errorsPlan.planner!=e.interfaces||errorsPlan.stock==nil||
+   e.interfaces.stock!=errorsPlan.stock||errorsPlan.stock.errorWrapping==nil{return fail("same actual canonical source/IR/stock provider transaction")}
+  calls=errorsPlan.Calls
+ }
  fresh,err:=typedIRArchivedGuardedOwnerProjectionIRCore(proof.source,proof.program,proof.bindings,proof.checked,proof.nonnil,neutral,true)
  if err!=nil{return "",nil,err};if !reflect.DeepEqual(fresh,proof){return fail("recomputed complete original checked bytes CFG")}
  f:=proof.frame;e.fn=f

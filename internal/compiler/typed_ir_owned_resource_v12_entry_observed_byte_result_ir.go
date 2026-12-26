@@ -22,6 +22,7 @@ type typedIROwnedV11ObservedByteIRSite struct{
  Loads int `json:"observed_local_loads"`
  NilTests int `json:"nil_tests"`
  ReadonlyCalls int `json:"readonly_consumer_calls"`
+ ProjectedGeneratedTarget bool `json:"actual_projected_generated_bytes_target,omitempty"`
 }
 type typedIROwnedV11ObservedByteIRReport struct{
  Read string `json:"read"`
@@ -55,7 +56,11 @@ func typedIROwnedV11ObservedByteResultIRFor(p *IRProgram,entry *typedIROwnedV11E
   decl,err:=typedIRDiagnosticDeclarationFor(p,f.File,f.Decl);if err!=nil{return nil,err}
   if decl.ID!=site.Owner{return fail("actual checked source caller identity")}
   ref,ok:=q.Resolve(f.Instance,site.call.Fun)
-  if !ok||ref.Origin!=source.Read.origin||ref.DynamicInterface||ref.Instance==0||q.archiveCutObservation.seen[ref.Instance]!=source.Read.ID{return fail("actual direct selected read source graph reference")}
+  if !ok||ref.Origin!=source.Read.origin||ref.DynamicInterface||ref.Instance==0{return fail("actual direct selected read source graph reference")}
+  projectedGenerated:=false
+  if combined{c:=q.archiveCutObservation.combinedStartup;if c.projected!=nil&&c.projected.Get!=nil&&source.Read.ID==c.projected.Get.Promoted&&c.getGuardIR!=nil&&c.getGuardIR.frame!=nil&&ref.Origin==c.projected.Get.promote.origin&&ref.Instance==c.getGuardIR.frame.Instance&&q.archiveCutObservation.seen[ref.Instance]==""{projectedGenerated=true}}
+  if !projectedGenerated&&q.archiveCutObservation.seen[ref.Instance]!=source.Read.ID{return fail("actual direct original hand or exact projected generated read source graph reference")}
+  if source.ProjectedReadGenerated!=projectedGenerated{return fail("same actual source observer projected-read credential at each generated caller")}
   var call IRInstr;var callBlock IRBlockID;callIndex:=-1
   for _,block:=range f.Blocks[1:]{for j,i:=range block.Instrs{
    if i.Op==IRCall&&i.Span==site.Call.Source{if callIndex>=0{return fail("unique actual read call instruction")};call,callBlock,callIndex=i,block.ID,j}
@@ -65,7 +70,7 @@ func typedIROwnedV11ObservedByteResultIRFor(p *IRProgram,entry *typedIROwnedV11E
   producer,pb,pi,ok:=typedIRManualMethodValueProducer(f,call.Callee)
   if !ok||pb!=callBlock||pi>=callIndex||producer.Op!=IRMethodRef||producer.Instance!=ref.Instance||producer.Symbol==0||int(producer.Symbol)>=len(scratch.Symbols)||
    scratch.Symbols[producer.Symbol].Object!=source.Read.origin{return fail("actual immediate original method receiver producer")}
-  fact:=typedIROwnedV11ObservedByteIRSite{Caller:site.Owner,Instance:f.Instance,Block:callBlock,Instruction:callIndex,Source:site.Call.Source,Discard:site.Discard}
+  fact:=typedIROwnedV11ObservedByteIRSite{Caller:site.Owner,Instance:f.Instance,Block:callBlock,Instruction:callIndex,Source:site.Call.Source,Discard:site.Discard,ProjectedGeneratedTarget:projectedGenerated}
   value:=call.Results[0]
   if value==0||int(value)>=len(f.Values){return fail("actual byte result value")}
   var slotSymbol IRSymbolID

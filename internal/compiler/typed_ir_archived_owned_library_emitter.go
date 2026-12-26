@@ -68,6 +68,13 @@ type typedIROwnedArchiveLibraryReceipt struct{
  ProjectedChildRust *typedIRProjectedChildRustReceipt `json:"actual_projected_generated_child_rust,omitempty"`
  ProjectedOwnerRustSpan *typedIRArchivedProjectedRustSpan `json:"actual_projected_owner_rust_span,omitempty"`
  ProjectedChildRustSpan *typedIRArchivedProjectedRustSpan `json:"actual_projected_child_rust_span,omitempty"`
+ ProjectedGet *typedIRArchivedProjectedGetPlan `json:"projected_get,omitempty"`
+ ProjectedGetLower *typedIROwnedArchiveLibraryBoundHand `json:"projected_get_nil_only_lower_hand_boundary,omitempty"`
+ ProjectedGetOuterRequestSHA256 string `json:"projected_get_outer_request_sha256,omitempty"`
+ ProjectedGetOwnerRust *typedIRProjectedGuardedOwnerBytesRustReceipt `json:"actual_projected_get_generated_owner_rust,omitempty"`
+ ProjectedGetChildRust *typedIRProjectedNilAppendGetRustReceipt `json:"actual_projected_get_generated_child_rust,omitempty"`
+ ProjectedGetOwnerRustSpan *typedIRArchivedProjectedRustSpan `json:"actual_projected_get_owner_rust_span,omitempty"`
+ ProjectedGetChildRustSpan *typedIRArchivedProjectedRustSpan `json:"actual_projected_get_child_rust_span,omitempty"`
  RunnableStartupRust []typedIROwnedArchivedRunnableStartupRustRow `json:"runnable_startup_rust,omitempty"`
  RunnableEntrySource string `json:"runnable_entry_source,omitempty"`
 }
@@ -100,6 +107,7 @@ func emitTypedIROwnedArchiveProduct(b *typedIROwnedArchiveLibraryBinding,assets 
  fail:=func(reason string)(map[string][]byte,error){return nil,fmt.Errorf("unproved private compile-only archive library emission: %s",reason)}
  runnable:=r!=nil
  projected:=runnable&&r.projected!=nil
+ projectedGet:=projected&&r.projectedGetLower!=nil
  if b==nil||b.inputs==nil||b.source==nil||b.scratch==nil||
  b.bindings==nil||b.planner==nil||b.scratch.archiveDisposableTerminal==nil||b.scratch.archiveDisposableTerminal.graph!=b.bindings.Graph||
  b.scratch.Entry!=0||len(b.scratch.TestRoots)!=0||b.scratch.manualPlan!=nil||
@@ -129,7 +137,7 @@ func emitTypedIROwnedArchiveProduct(b *typedIROwnedArchiveLibraryBinding,assets 
  }
  var root strings.Builder
  root.WriteString("#![allow(non_snake_case, non_camel_case_types, unused_mut, unused_variables, unused_assignments, dead_code, unused_imports)]\n")
- if projected{root.WriteString("// PROJECTED METHODS OBSERVER EXPERIMENT: original selected generated methods, explicit field-only lower hand boundary; unentered original startup NOT EXECUTED.\n")}else if runnable{root.WriteString("// OBSERVER-ONLY EXPERIMENT: selected generated startup and actual caller; unentered original startup NOT EXECUTED, no full Go startup equivalence.\n")}else{root.WriteString("// PRIVATE COMPILE-ONLY LIBRARY. No runnable entry or original startup.\n")}
+ if projectedGet{root.WriteString("// PROJECTED METHODS GET OBSERVER EXPERIMENT: actual generated Has and Get, explicit field-only and nil-only lower hand boundaries; unentered original startup NOT EXECUTED.\n")}else if projected{root.WriteString("// PROJECTED METHODS OBSERVER EXPERIMENT: original selected generated methods, explicit field-only lower hand boundary; unentered original startup NOT EXECUTED.\n")}else if runnable{root.WriteString("// OBSERVER-ONLY EXPERIMENT: selected generated startup and actual caller; unentered original startup NOT EXECUTED, no full Go startup equivalence.\n")}else{root.WriteString("// PRIVATE COMPILE-ONLY LIBRARY. No runnable entry or original startup.\n")}
  fmtAsset,err:=typedIRFmtRuntimeAssets(b.source.Compiler);if err!=nil{return nil,err}
  runtimes:=[]struct{name string;raw []byte}{
   {"typed_ir_runtime",[]byte(typedIRRustRuntime)},{"go_memory",[]byte(genericMemoryRuntime)},{"go_map",[]byte(genericMapRuntime)},
@@ -155,10 +163,12 @@ func emitTypedIROwnedArchiveProduct(b *typedIROwnedArchiveLibraryBinding,assets 
   if r.experiment==nil||r.startup!=nil{return fail("observer-only experiment cannot carry strict startup ownership")}
   receipt.Schema="go2rust-archived-owned-observer-only-experiment/receipt-v1";receipt.Status="generated_observer_only_experiment_unentered_original_startup_not_executed_not_yet_observed";receipt.StartupAuthority=false;receipt.ObserverOnlyExperiment=r.experiment
   if projected{receipt.Schema="go2rust-archived-owned-projected-methods-experiment/receipt-v1";receipt.Status="generated_projected_methods_observer_experiment_unentered_original_startup_not_executed_not_yet_observed";receipt.ProjectedMethods=r.combined.projected;receipt.ProjectedLower=r.projectedLower;receipt.ProjectedOuterRequestSHA256=typedIRManualDigest(r.input.projectedRequest.raw)}
+  if projectedGet{receipt.Schema="go2rust-archived-owned-projected-methods-get-experiment/receipt-v1";receipt.Status="generated_projected_methods_get_experiment_unentered_original_startup_not_executed_not_yet_observed";receipt.ProjectedGet=r.combined.projected.Get;receipt.ProjectedGetLower=r.projectedGetLower;receipt.ProjectedGetOuterRequestSHA256=typedIRManualDigest(r.input.projectedGetRequest.raw)}
   _,fid,decl,e:=typedIROwnedLifecycleSourceForMainObservation(r.source,r.combined.entry);if e!=nil{return nil,e}
   row,e:=typedIRDiagnosticDeclarationFor(r.source,fid,decl);if e!=nil{return nil,e};receipt.RunnableEntrySource=row.ID}
  handModule,err:=typedIROwnedArchiveLibraryHandModule(b);if err!=nil{return nil,err}
  if projected{hp:=r.combined.projected.input.spec.HandProvider;if hp.Module!=handModule||hp.RustSHA256!=b.inputs.source.Resource.RustSHA256||hp.RustFile!=b.inputs.source.Resource.RustFile{return fail("actual projected lower hand module physical asset")}}
+ if projectedGet{hp:=r.combined.projected.Get.input.spec.HandProvider;if hp.Module!=handModule||hp.RustSHA256!=b.inputs.source.Resource.RustSHA256||hp.RustFile!=b.inputs.source.Resource.RustFile{return fail("actual projected nil-only lower hand module physical asset")}}
  var roleCode strings.Builder
  if runnable{roleCode.WriteString("// Actual original initialized source error roles.\n")}else{roleCode.WriteString("// Explicit original source roles; original startup is NOT run in this private library.\n")}
  roleCode.WriteString("#[derive(Clone, Copy, Debug, PartialEq, Eq)]\npub(crate) enum RootRole {\n")
@@ -199,10 +209,10 @@ func emitTypedIROwnedArchiveProduct(b *typedIROwnedArchiveLibraryBinding,assets 
  type manifestRow struct{Go string `json:"go"`;Rust string `json:"rust"`;Package string `json:"package"`;Role string `json:"role"`;SHA256 string `json:"sha256"`}
  manifest:=[]manifestRow{};notSelected:=[]string{};typeRoots:=[]IRTypeID{}
  for _,fn:=range p.Functions{
-  if projected&&(fn==r.projected.Active.guard.frame||fn==r.projected.Active.projected.frame||fn==r.projectedLower.function){
+  if projected&&(fn==r.projected.Active.guard.frame||fn==r.projected.Active.projected.frame||fn==r.projectedLower.function||projectedGet&&(fn==r.combined.getGuardIR.frame||fn==r.combined.getChildIR.frame||fn==r.projectedGetLower.function)){
    // Only actual exposed argument/result carriers for the two selected
    // generated method projections. Lower whole record is NOT emitted.
-   if fn==r.projectedLower.function{continue}
+   if fn==r.projectedLower.function||projectedGet&&fn==r.projectedGetLower.function{continue}
    for _,group:=range [][]IRSymbolID{fn.Params,fn.Results}{for _,id:=range group{if id==0||int(id)>=len(p.Symbols){return fail("actual projected visible parameter/result type")};typeRoots=append(typeRoots,p.Symbols[id].Type)}}
    continue
   }
@@ -238,6 +248,7 @@ func emitTypedIROwnedArchiveProduct(b *typedIROwnedArchiveLibraryBinding,assets 
    }
    for _,fn:=range byFile[fid]{
     if projected&&fn==r.projectedLower.function{fmt.Fprintf(&code,"// Explicit field-only hand boundary for %s; integrated at the actual generated projected child call, no whole-record callable emitted.\n",r.projectedLower.Source.ID);continue}
+    if projectedGet&&fn==r.projectedGetLower.function{fmt.Fprintf(&code,"// Explicit nil-only byte append boundary for %s; integrated at the actual generated Get child call, no arbitrary destination callable emitted.\n",r.projectedGetLower.Source.ID);continue}
     symbol:=e.unqualified(fn.Symbol)
     if wrapper:=wrappers[fn];wrapper!=""{
      fmt.Fprintf(&code,"pub(crate) use crate::%s::invoke as %s;\n",wrapper,symbol)
@@ -249,11 +260,19 @@ func emitTypedIROwnedArchiveProduct(b *typedIROwnedArchiveLibraryBinding,assets 
      }else if projected&&fn==r.projected.Active.projected.frame{
       if receipt.ProjectedChildRust!=nil{return fail("duplicate actual projected child renderer")};hp:=r.combined.projected.input.spec.HandProvider
       rendered,receipt.ProjectedChildRust,err=typedIRProjectedChildRustFor(e,r.projected.Active.guard,r.projected.Active.projected,handModule,b.inputs.source.Resource.State,hp.Module,hp.Function,hp.ResultEnum,hp.Maximum,typedIRProjectedChildRustRoot{r.projected.Missing.checked.variable,r.projected.Missing.OriginalStore.Symbol},typedIRProjectedChildRustRoot{},false)
+     }else if projectedGet&&fn==r.combined.getGuardIR.frame{
+      if receipt.ProjectedGetOwnerRust!=nil{return fail("duplicate actual projected Get owner renderer")}
+      rendered,receipt.ProjectedGetOwnerRust,err=typedIRProjectedGuardedOwnerBytesRustFor(e,r.combined.getGuardIR,r.errors,r.projected.Closed,r.projected.Missing,handModule,b.inputs.source.Resource.State)
+     }else if projectedGet&&fn==r.combined.getChildIR.frame{
+      if receipt.ProjectedGetChildRust!=nil{return fail("duplicate actual projected Get child renderer")};get:=r.combined.projected.Get;hp:=get.input.spec.HandProvider
+      rendered,receipt.ProjectedGetChildRust,err=typedIRProjectedNilAppendGetRustFor(e,r.combined.getGuardIR,r.combined.getChildIR,get.LowerCapacity.Capacity,r.projected.Missing,handModule,b.inputs.source.Resource.State,hp.Module,hp.Function,hp.ResultEnum,hp.Maximum,get.ValueMaximum)
      }else{rendered,err=e.functionWithCapsuleEmissions(fn,nil,nil,nil)}
      if err!=nil{return nil,err}
      if rendered==""{return fail("empty actual generated original CFG body")}
      if projected&&fn==r.projected.Active.guard.frame{receipt.ProjectedOwnerRustSpan=&typedIRArchivedProjectedRustSpan{rustPath,code.Len(),code.Len()+len(rendered)}}
      if projected&&fn==r.projected.Active.projected.frame{receipt.ProjectedChildRustSpan=&typedIRArchivedProjectedRustSpan{rustPath,code.Len(),code.Len()+len(rendered)}}
+     if projectedGet&&fn==r.combined.getGuardIR.frame{receipt.ProjectedGetOwnerRustSpan=&typedIRArchivedProjectedRustSpan{rustPath,code.Len(),code.Len()+len(rendered)}}
+     if projectedGet&&fn==r.combined.getChildIR.frame{receipt.ProjectedGetChildRustSpan=&typedIRArchivedProjectedRustSpan{rustPath,code.Len(),code.Len()+len(rendered)}}
      code.WriteString(rendered)
     }
     fmt.Fprintf(&module,"pub(crate) use self::%s::%s;\n",name,symbol)
@@ -267,6 +286,7 @@ func emitTypedIROwnedArchiveProduct(b *typedIROwnedArchiveLibraryBinding,assets 
   if has{if err:=add("src/"+pn+".rs","compiler_generated_package_module",[]byte(module.String()));err!=nil{return nil,err};fmt.Fprintf(&root,"mod %s;\n",pn)}
  }
  if projected&&(receipt.ProjectedOwnerRust==nil||receipt.ProjectedChildRust==nil||receipt.ProjectedOwnerRustSpan==nil||receipt.ProjectedChildRustSpan==nil){return fail("actual both checked projected original method renderers")}
+ if projectedGet&&(receipt.ProjectedGetOwnerRust==nil||receipt.ProjectedGetChildRust==nil||receipt.ProjectedGetOwnerRustSpan==nil||receipt.ProjectedGetChildRustSpan==nil){return fail("actual both checked projected original Get method renderers")}
  if len(receipt.ArchiveNativeInputs)==0{return fail("complete actual archived native source custody roster")}
  if len(receipt.SourceFiles)!=len(p.Files)-1||len(manifest)==0{return fail("complete original source file disposition")}
  for fid:=range byFile{if !usedSourceFiles[fid]{return fail("missing actual original generated function counterpart")}}
@@ -291,7 +311,7 @@ func emitTypedIROwnedArchiveProduct(b *typedIROwnedArchiveLibraryBinding,assets 
   startup,err:=e.writeArchivedRunnableStartup(&root);if err!=nil{return nil,err};receipt.RunnableStartupRust=startup
   main,err:=e.originalRunnableMainCall();if err!=nil{return nil,err};root.WriteString(main);root.WriteString("}\n")
   if receipt.RunnableEntrySource==""{return fail("actual original generated source entry identity")}
-  entryRole:="compiler_generated_observer_only_experiment_root";if projected{entryRole="compiler_generated_projected_methods_experiment_root"}
+  entryRole:="compiler_generated_observer_only_experiment_root";if projected{entryRole="compiler_generated_projected_methods_experiment_root"};if projectedGet{entryRole="compiler_generated_projected_methods_get_experiment_root"}
   if err:=add("src/main.rs",entryRole,[]byte(root.String()));err!=nil{return nil,err}
  }else{
   if err:=add("Cargo.toml","user_owned_compile_only_cargo_manifest",b.inputs.cargo);err!=nil{return nil,err}
@@ -300,10 +320,10 @@ func emitTypedIROwnedArchiveProduct(b *typedIROwnedArchiveLibraryBinding,assets 
  if err:=add("Cargo.lock","user_owned_original_cargo_lock",b.inputs.lock);err!=nil{return nil,err}
  sort.Slice(receipt.SourceFiles,func(i,j int)bool{return receipt.SourceFiles[i].GoFile<receipt.SourceFiles[j].GoFile})
  sort.Slice(manifest,func(i,j int)bool{return manifest[i].Go<manifest[j].Go});sort.Strings(notSelected)
- backend:="typed-ir-compile-only-library";if runnable{backend="typed-ir-bounded-observer-only-experiment"};if projected{backend="typed-ir-bounded-projected-methods-experiment"}
+ backend:="typed-ir-compile-only-library";if runnable{backend="typed-ir-bounded-observer-only-experiment"};if projected{backend="typed-ir-bounded-projected-methods-experiment"};if projectedGet{backend="typed-ir-bounded-projected-methods-get-experiment"}
  raw,err:=json.MarshalIndent(struct{Schema string `json:"schema"`;Backend string `json:"backend"`;Files []manifestRow `json:"files"`;NotSelected []string `json:"not_selected"`}{"go2rust-manifest/v1",backend,manifest,notSelected},"","  ")
  if err!=nil{return nil,err};if err:=add("go2rust-manifest.json","compiler_generated_source_mapping",append(raw,'\n'));err!=nil{return nil,err}
- if projected{if err:=appendTypedIROwnedArchivedProjectedMethodsOwnership(r,receipt,out,roles);err!=nil{return nil,err}}else if runnable{if err:=appendTypedIROwnedArchivedObserverOnlyOwnership(r,receipt,out,roles);err!=nil{return nil,err}}
+ if projectedGet{if err:=appendTypedIROwnedArchivedProjectedGetOwnership(r,receipt,out,roles);err!=nil{return nil,err}}else if projected{if err:=appendTypedIROwnedArchivedProjectedMethodsOwnership(r,receipt,out,roles);err!=nil{return nil,err}}else if runnable{if err:=appendTypedIROwnedArchivedObserverOnlyOwnership(r,receipt,out,roles);err!=nil{return nil,err}}
  paths:=[]string{};for path:=range out{paths=append(paths,path)};sort.Strings(paths)
  for _,path:=range paths{
   if !runnable&&path=="src/main.rs"||runnable&&path=="src/lib.rs"||strings.HasPrefix(path,"src/bin/")||path=="build.rs"||strings.HasPrefix(path,"examples/")||strings.HasPrefix(path,"tests/")||strings.HasPrefix(path,"benches/"){return fail("unexpected runnable or auto-discovered Cargo target")}
@@ -313,6 +333,7 @@ func emitTypedIROwnedArchiveProduct(b *typedIROwnedArchiveLibraryBinding,assets 
  receiptPath,receiptRole:="go2rust-archived-owned-library.json","compiler_generated_compile_only_receipt"
  if runnable{receiptPath,receiptRole="go2rust-archived-owned-observer-only-experiment.json","compiler_generated_observer_only_experiment_receipt"}
  if projected{receiptPath,receiptRole="go2rust-archived-owned-projected-methods-experiment.json","compiler_generated_projected_methods_experiment_receipt"}
+ if projectedGet{receiptPath,receiptRole="go2rust-archived-owned-projected-methods-get-experiment.json","compiler_generated_projected_methods_get_experiment_receipt"}
  if err:=add(receiptPath,receiptRole,append(raw,'\n'));err!=nil{return nil,err}
  return out,nil
 }

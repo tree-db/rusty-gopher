@@ -1,0 +1,107 @@
+{
+  "schema": "go2rust-archived-owned-projected-methods-get-experiment/v1",
+  "source_policy": "bounded-readonly-checked-owner-bytes-nil-append/v1",
+  "promote_parent_id": "go.method/v1:treedb.dev/readonly#DB.Get",
+  "generated_method": {
+    "id": "go.method/v1:treedb.dev/internal/tree#Tree.Get",
+    "package": "treedb.dev/internal/tree",
+    "function": "Get",
+    "go_file": "internal/tree/tree.go",
+    "go_sha256": "ea6b6690eb6969d6dc8e35c9ef2229cafb3a520bdb84e02781983af6f4c0a097",
+    "declaration_sha256": "40898625d490edb7efaefe05e1e69f8f6b0a3f06571429f293972a186ac34b3b",
+    "body_sha256": "abe436f944fb6e7825b932323ef253d9bce60be446596551829c2c2894633864"
+  },
+  "lower_method": {
+    "id": "go.method/v1:treedb.dev/internal/tree#Tree.GetAppend",
+    "package": "treedb.dev/internal/tree",
+    "function": "GetAppend",
+    "go_file": "internal/tree/tree.go",
+    "go_sha256": "ea6b6690eb6969d6dc8e35c9ef2229cafb3a520bdb84e02781983af6f4c0a097",
+    "declaration_sha256": "2db68a062716d5ea4d5d8fa9fe51466f026b03e9004e32ce80ab169f48fbdecf",
+    "body_sha256": "c6ee4dbeaf7d5629418b4ab8ba580194285e6beb4195b91015d3cc9c6b3181f9"
+  },
+  "hand_provider": {
+    "module": "hand_operations",
+    "function": "lookup_entry_bytes",
+    "result_enum": "EntryBytesLookup",
+    "rust_file": "projected-get-hand-operations.rs",
+    "rust_sha256": "22a770a77627e465972dad0c1081af3fceb28c5d18220d7a1ad78a949d361de8",
+    "maximum": 65536
+  },
+  "value_maximum": 65536,
+  "capacity_policy": "checked-stock-default-nil-byte-spread-capacity/v1",
+  "capacity_source": {
+    "lookup": {
+      "id": "go.method/v1:treedb.dev/internal/tree#Tree.lookupLeafValueView",
+      "package": "treedb.dev/internal/tree",
+      "function": "lookupLeafValueView",
+      "go_file": "internal/tree/tree.go",
+      "go_sha256": "ea6b6690eb6969d6dc8e35c9ef2229cafb3a520bdb84e02781983af6f4c0a097",
+      "declaration_sha256": "b45735b2122c92788108f218aabdc008808f0699cc88ca21eaf6e9b264af2135",
+      "body_sha256": "36f36fd3b306a67ca50e5c2b4e124e53ece6cae19d8b0597fd2df13388684297"
+    },
+    "pointer_append": {
+      "id": "go.method/v1:treedb.dev/internal/tree#Tree.appendPointerValueForKey",
+      "package": "treedb.dev/internal/tree",
+      "function": "appendPointerValueForKey",
+      "go_file": "internal/tree/tree.go",
+      "go_sha256": "ea6b6690eb6969d6dc8e35c9ef2229cafb3a520bdb84e02781983af6f4c0a097",
+      "declaration_sha256": "d3b270791210ba910212d874c592286fcaf7301a30e2b3e89f8812c5ae53b90f",
+      "body_sha256": "613e1547a132ce365e2065974f206ed0898c6d4ffabe53d5f8fd46d924bae803"
+    },
+    "store_append": {
+      "id": "go.method/v1:treedb.dev/readonly#vlogStore.ReadUnsafeAppend",
+      "package": "treedb.dev/readonly",
+      "function": "ReadUnsafeAppend",
+      "go_file": "readonly/vlog.go",
+      "go_sha256": "f6fa247c3c138cbadac8094d30597d305b487608655afffa7838719c58372b40",
+      "declaration_sha256": "d82c124d24ed6ae0ddfa5982bd3c442813592014a42c68865600316d5ae0c552",
+      "body_sha256": "03c0f7b601395dbf9b521eff745a144d4274462c3359ac38145753a9f9a23f82"
+    },
+    "stats_inline": {
+      "id": "go.func/v1:treedb.dev/internal/tree#recordTreeGetAppendInline",
+      "package": "treedb.dev/internal/tree",
+      "function": "recordTreeGetAppendInline",
+      "go_file": "internal/tree/tree.go",
+      "go_sha256": "ea6b6690eb6969d6dc8e35c9ef2229cafb3a520bdb84e02781983af6f4c0a097",
+      "declaration_sha256": "311cb5c2e48b375a38702c628238bd28e18db373a6abba4df6b3281ffb3b0deb",
+      "body_sha256": "fbb98114d6e056801b175f129887d686c8c6ce0fdaea090b26d1a865399e050f"
+    },
+    "stats_pointer": {
+      "id": "go.func/v1:treedb.dev/internal/tree#recordTreeGetAppendPointer",
+      "package": "treedb.dev/internal/tree",
+      "function": "recordTreeGetAppendPointer",
+      "go_file": "internal/tree/tree.go",
+      "go_sha256": "ea6b6690eb6969d6dc8e35c9ef2229cafb3a520bdb84e02781983af6f4c0a097",
+      "declaration_sha256": "67f8fe2d8f4920465c873be30bbf3e514bcc87a3ad1d3e247ec4ac7e47f3f210",
+      "body_sha256": "e0b0f41ec2f2fa144ed5a9f1c4e6f13d37c1da525bf97a22ac790fb086b46ff3"
+    },
+    "store": {
+      "package": "treedb.dev/readonly",
+      "type": "vlogStore",
+      "go_file": "readonly/vlog.go",
+      "go_sha256": "f6fa247c3c138cbadac8094d30597d305b487608655afffa7838719c58372b40",
+      "type_sha256": "9697d9b6b3ab56dc9d9b760acf5d612dc854fcbfbea640fc163480372ff831d8"
+    },
+    "stats_guard": {
+      "package": "treedb.dev/internal/tree",
+      "name": "treeHotReadStatsEnabled",
+      "go_file": "internal/tree/tree.go",
+      "go_sha256": "ea6b6690eb6969d6dc8e35c9ef2229cafb3a520bdb84e02781983af6f4c0a097",
+      "declaration_sha256": "0095f4b1ddd947917d221a4356bc592982aacd5b1de2161ed58abe60164d8cd5"
+    },
+    "disabled_stats": {
+      "package": "treedb.dev/internal/hotpathstats",
+      "name": "Enabled",
+      "go_file": "internal/hotpathstats/disabled.go",
+      "go_sha256": "7647285eaaa99bf6e544f0ed9dcd257e0da416e6b26b341d7883b154ea14db2f",
+      "declaration_sha256": "085f489a8a53ee60095228ccaa2efeccb01b48d0d210b8d2e1ae21aead2a0cfc"
+    },
+    "owner_store_field": "vlog",
+    "appender_field": "vlogAppender",
+    "key_appender_field": "vlogKeyAppender",
+    "key_reader_field": "vlogKeyReader",
+    "pointer_flag": 1,
+    "tombstone_flag": 2
+  }
+}
