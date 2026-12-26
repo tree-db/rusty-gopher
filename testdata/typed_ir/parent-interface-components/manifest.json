@@ -1,0 +1,116 @@
+{
+  "schema": "rusty-gopher-ordinary-measured-feature-retry/v1",
+  "go": "go1.26.3",
+  "target": "linux/amd64",
+  "upstream": "golang/go",
+  "commit": "2dc996f71b0ebafb77e64433e58333e049488a3c",
+  "license_sha256": "911f8f5782931320f5b8d1160a76365b83aea6447ee6c04fa6d5591467db9dad",
+  "prior_native": {
+    "pr": 1068,
+    "run": 51845393692,
+    "artifact": 17871204188,
+    "artifact_sha256": "d07cc3131c3acc46785c951c856dd499b8bbd8c994a7a0c1480e26306189f36a",
+    "receipt_path": "testdata/typed_ir/shared-empty-interface-select/retained-1068.json",
+    "receipt_sha256": "08b7cf5abe2cbe1f4cfc01e8574519e99ab40600183140316c7584ccd98916c4"
+  },
+  "prior_candidate": {
+    "path": "testdata/typed_ir/shared-empty-interface-select/retained-1068.json",
+    "sha256": "08b7cf5abe2cbe1f4cfc01e8574519e99ab40600183140316c7584ccd98916c4",
+    "diagnostic": {
+      "code": "typed-ir-unsupported",
+      "column": 4,
+      "detail": "invalid typed IR: concurrent select requires Send-compatible checked channel elements",
+      "line": 181,
+      "path": "convT2X.go"
+    }
+  },
+  "purpose": "Keep locally boxed map/pointer/fixed arrays on the entry thread and preserve the independent finite scalar send family. Authenticate direct package map aliases against actual Go InitOrder. No original workload replay.",
+  "cases": [
+    {
+      "id": "local-map-assert-and-startup-alias",
+      "neutral_source": "package main\ntype Score map[int]int\nvar book=Score{4:11}\nvar second=(book)\nfunc echo(ch chan any){ch<-int16(7)}\nfunc main(){\n var h any=second\n a,ok:=h.(Score)\n ch:=make(chan any)\n go echo(ch)\n a[4]=29\n n:=(<-ch).(int16)\n println(n,ok,book[4],h!=nil)\n}\n",
+      "required_markers": [
+        "crate::go_interface::BoxBuilder::<",
+        "crate::go_memory::Place<crate::go_interface::InterfaceValue>",
+        "crate::go_shared_empty_interface::SharedInterface::boxed",
+        "std::thread::spawn(move ||"
+      ]
+    },
+    {
+      "id": "local-pointer-equality",
+      "neutral_source": "package main\nvar flags=map[int]int{1:4}\nfunc signal(c chan any){c<-uint32(13)}\nfunc main(){\n x:=9;y:=9\n var a any=&x;var b any=&x;var d any=&y\n same:=a==b;different:=a!=d\n c:=make(chan any);go signal(c)\n p,ok:=a.(*int);*p=18\n println((<-c).(uint32),same,different,ok,x,y,flags[1])\n}\n",
+      "required_markers": [
+        "crate::go_interface::BoxBuilder::<",
+        "crate::go_memory::Place<crate::go_interface::InterfaceValue>",
+        "crate::go_shared_empty_interface::SharedInterface::boxed",
+        "std::thread::spawn(move ||"
+      ]
+    },
+    {
+      "id": "local-array-copies-and-channel",
+      "neutral_source": "package main\ntype Pair [2]int\nvar totals=map[int]int{2:10}\nfunc send(c chan any){c<-uint16(5)}\nfunc main(){\n a:=Pair{6,7};var h any=a\n a[0]=99\n var k any=Pair{6,7}\n same:=h==k\n got,ok:=h.(Pair)\n c:=make(chan any);go send(c)\n println((<-c).(uint16),same,ok,got[0],got[1],a[0],totals[2])\n}\n",
+      "required_markers": [
+        "crate::go_interface::BoxBuilder::<",
+        "crate::go_memory::Place<crate::go_interface::InterfaceValue>",
+        "crate::go_shared_empty_interface::SharedInterface::boxed",
+        "std::thread::spawn(move ||"
+      ]
+    },
+    {
+      "id": "local-map-box-sent",
+      "neutral_source": "package main\nvar m=map[int]int{1:3}\nfunc ack(c chan any){h:=<-c;if h!=nil{c<-int(4)}else{c<-int(0)}}\nfunc main(){var box any=m;c:=make(chan any);go ack(c);c<-box;println((<-c).(int))}\n",
+      "expected_refusal_detail": "global or external variable storage"
+    },
+    {
+      "id": "local-array-select-send",
+      "neutral_source": "package main\nvar m=map[int]int{1:4}\nfunc ack(c chan any){h:=<-c;if h!=nil{c<-int(8)}else{c<-int(0)}}\nfunc main(){var box any=[2]int{8,2};c:=make(chan any);var off chan any;go ack(c);select{case c<-box:case off<-box:};println((<-c).(int),m[1])}\n",
+      "expected_refusal_detail": "global or external variable storage"
+    },
+    {
+      "id": "mixed-local-and-received-header",
+      "neutral_source": "package main\nvar m=map[int]int{1:8}\nfunc give(c chan any){c<-int(3)}\nfunc main(){c:=make(chan any);go give(c);var box any=m;println(box!=nil);box=<-c;v,ok:=box.(int);println(v,ok)}\n",
+      "expected_refusal_detail": "global or external variable storage"
+    },
+    {
+      "id": "map-header-dynamic-comparison",
+      "neutral_source": "package main\nvar m=map[int]int{1:9}\nfunc give(c chan any){c<-int(4)}\nfunc main(){var h any=m;var b any=int(1);c:=make(chan any);go give(c);println(h==b,(<-c).(int))}\n",
+      "expected_refusal_detail": "global or external variable storage"
+    },
+    {
+      "id": "opaque-package-initializer",
+      "neutral_source": "package main\nvar book=map[int]int{3:12}\nfunc pass(m map[int]int)map[int]int{return m}\nvar alias=pass(book)\nfunc give(c chan any){c<-int(6)}\nfunc main(){c:=make(chan any);go give(c);println((<-c).(int),alias[3])}\n",
+      "expected_refusal_detail": "global or external variable storage"
+    },
+    {
+      "id": "function-return-escape",
+      "neutral_source": "package main\nvar book=map[int]int{1:22}\nfunc passthrough(x any)any{return x}\nfunc give(c chan any){c<-uint8(5)}\nfunc main(){var local any=book;v:=passthrough(local);ch:=make(chan any);go give(ch);println(v!=nil,(<-ch).(uint8))}\n",
+      "expected_refusal_detail": "global or external variable storage"
+    },
+    {
+      "id": "parenthesized-nil-direct-and-select",
+      "neutral_source": "package main\nvar weight=map[int]int{2:17}\nfunc signal(c chan any){c<-((nil));var off chan any;select{case c<-((nil)):case off<-(nil):}}\nfunc main(){c:=make(chan any);go signal(c);first,second:=(<-c)==nil,(<-c)==nil;println(first,second,weight[2])}\n",
+      "required_markers": [
+        "crate::go_shared_empty_interface::SharedInterface::nil()",
+        "std::thread::spawn(move ||"
+      ]
+    },
+    {
+      "id": "named-interface-nil-rebox",
+      "neutral_source": "package main\ntype Message interface{}\nvar weight=map[int]int{3:19}\nfunc signal(c chan Message){c<-(any(nil));var off chan Message;select{case c<-any(nil):case off<-any(nil):}}\nfunc main(){c:=make(chan Message);go signal(c);first:=<-c;second:=<-c;println(first==nil,second==nil,weight[3])}\n",
+      "required_markers": [
+        "crate::go_shared_empty_interface::SharedInterface::nil()",
+        "std::thread::spawn(move ||"
+      ]
+    },
+    {
+      "id": "named-loaded-nil-refused",
+      "neutral_source": "package main\ntype Message interface{}\nvar weight=map[int]int{3:19}\nfunc signal(c chan Message){var prev any;c<-(prev)}\nfunc main(){c:=make(chan Message);go signal(c);println((<-c)==nil,weight[3])}\n",
+      "expected_refusal_detail": "global or external variable storage"
+    },
+    {
+      "id": "named-typed-nil-pointer-refused",
+      "neutral_source": "package main\ntype Message interface{}\nvar weight=map[int]int{3:19}\nfunc signal(c chan Message){c<-(any((*int)(nil)))}\nfunc main(){c:=make(chan Message);go signal(c);println((<-c)==nil,weight[3])}\n",
+      "expected_refusal_detail": "global or external variable storage"
+    }
+  ]
+}

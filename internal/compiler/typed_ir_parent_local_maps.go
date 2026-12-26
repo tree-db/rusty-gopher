@@ -10,6 +10,7 @@ import (
 // It never adds a map (or any reference) to the channel's Send payload.
 type typedIRParentMaps struct {
     program *IRProgram
+    headers *typedIRParentHeaders
     slots map[IRSymbolID]bool
     values map[*IRFunction]map[IRValueID]bool
     places map[*IRFunction]map[IRPlaceID]bool
@@ -22,7 +23,7 @@ func (m *typedIRParentMaps) value(f *IRFunction,id IRValueID) bool {return m!=ni
 func (m *typedIRParentMaps) place(f *IRFunction,id IRPlaceID) bool {return m!=nil&&m.places[f][id]}
 func (m *typedIRParentMaps) lookup(f *IRFunction,id IRPlaceID) bool {return m!=nil&&m.lookups[f][id]}
 func (e irRustEmitter) slotCarrier(id IRSymbolID)string {
-    if e.sharedPointers!=nil&&e.sharedPointers.parentMaps.slot(id){return "crate::go_memory::Place"}
+    if e.sharedPointers!=nil&&(e.sharedPointers.parentMaps.slot(id)||e.sharedPointers.headers().slot(id)){return "crate::go_memory::Place"}
     return e.placeCarrier()
 }
 func typedIRLocalNumericMap(p *IRProgram,id IRTypeID)bool{
@@ -45,13 +46,15 @@ func prepareTypedIRParentMaps(p *IRProgram,q *typedIRInterfacePlanner)*typedIRPa
     pkg:=p.SourcePackage(1);if pkg==nil||pkg.Info==nil||pkg.Type==nil||!pkg.Type.Complete()||len(pkg.Type.Imports())!=0{return nil}
     parents,ok:=typedIRFrozenArraySourceParents(p,1,nil);if !ok{return nil}
     plan:=&typedIRParentMaps{program:p,slots:map[IRSymbolID]bool{},values:map[*IRFunction]map[IRValueID]bool{},places:map[*IRFunction]map[IRPlaceID]bool{},lookups:map[*IRFunction]map[IRPlaceID]bool{},cases:map[IRTypeID]bool{}}
+    plan.headers=prepareTypedIRParentHeaders(p,q,entry)
     byBody:=map[*ast.BlockStmt]*IRFunction{}
     workers:=map[*IRFunction]bool{}
+    nils:=typedIRParentDirectNilHeaders(p,pkg)
     channels:=0
     for _,f:=range p.Functions{
         if f==nil||f.Symbol==0||p.Function(f.Symbol)!=f||f.Package!=1||f.ManualAdapter!=0||f.localResource!=nil||f.RangeDeferOwner!=0||f.Receiver!=0{return nil}
         if !f.InitOwner{if f.Body==nil||byBody[f.Body]!=nil{return nil};byBody[f.Body]=f}
-        for _,b:=range f.Blocks{for _,i:=range b.Instrs{
+        for _,b:=range f.Blocks{for j,i:=range b.Instrs{
             switch i.Op{
             case IRGo,IRGoClosure:
                 if f!=entry{return nil};w:=p.Function(i.Symbol);if w==nil||w==entry||w.InitOwner{return nil}
@@ -71,6 +74,7 @@ func prepareTypedIRParentMaps(p *IRProgram,q *typedIRInterfacePlanner)*typedIRPa
             case IRCall:
                 if i.Callee!=0||i.Symbol==0||int(i.Symbol)>=len(p.Symbols)||p.Symbols[i.Symbol].Kind!=IRSymbolBuiltin{return nil}
             case IRBox:
+                if plan.headers.site(f,b.ID,j,IRBox)||(len(i.Results)==1&&nils[typedIRSharedInterfaceSite{f,i.Results[0]}]){continue}
                 if len(i.Inputs)!=1||len(i.Results)!=1||i.Type==0||int(i.Type)>=len(p.Types)||!typedIRSharedEmptyInterface(p.Types[i.Type].Go){return nil}
                 t,err:=irInterfaceValueType(p,f,i.Inputs[0]);if err!=nil||t==nil{return nil}
                 if types.Identical(t,types.Typ[types.UntypedNil]){continue}
@@ -80,36 +84,15 @@ func prepareTypedIRParentMaps(p *IRProgram,q *typedIRInterfacePlanner)*typedIRPa
         }}
     }
     if channels==0{return nil}
-    // A typed nil literal is lowered directly as IRZero, not always IRBox.
-    // Collect exact source spans only for the Go universe nil in an actual
-    // send value (possibly under a conversion to an empty interface).
-    // This excludes a variable load, a default local zero, and (*T)(nil).
-    nilSources:=map[IRSpan]bool{}
-    for _,fid:=range p.Packages[1].Files{
-        ast.Inspect(p.Files[fid].AST,func(n ast.Node)bool{
-            send,ok:=n.(*ast.SendStmt);if !ok{return true}
-            raw:=ast.Unparen(send.Value)
-            expr:=raw
-            if call,yes:=raw.(*ast.CallExpr);yes{
-                if len(call.Args)!=1||call.Ellipsis.IsValid()||!pkg.Info.Types[call.Fun].IsType()||!typedIRSharedEmptyInterface(pkg.Info.Types[call].Type){return true}
-                expr=ast.Unparen(call.Args[0])
-            }
-            id,yes:=expr.(*ast.Ident);if !yes||pkg.Info.Uses[id]!=types.Universe.Lookup("nil"){return true}
-            span:=p.SpanNode(raw);if span.File!=0{nilSources[span]=true}
-            return true
-        })
-    }
     // Inventory only values that are actually sent, not every interface
     // construction elsewhere in main. The first scope handles direct boxing;
     // an opaque header/load or merged producer requires a later dataflow proof.
     for _,f:=range p.Functions{
         boxes:=map[IRValueID]IRTypeID{}
-        for _,b:=range f.Blocks{for _,i:=range b.Instrs{
-            if i.Op==IRZero&&nilSources[i.Span]{
-                if len(i.Results)!=1||len(i.Inputs)!=0||len(i.Places)!=0||i.Symbol!=0||i.Callee!=0||i.Type==0||int(i.Type)>=len(p.Types)||!typedIRSharedEmptyInterface(p.Types[i.Type].Go){return nil}
-                v:=i.Results[0];t,err:=irInterfaceValueType(p,f,v);if err!=nil||!types.Identical(t,p.Types[i.Type].Go)||f.Values[v].Type!=i.Type{return nil}
-                if _,dup:=boxes[v];dup{return nil};boxes[v]=0
-                continue
+        for _,b:=range f.Blocks{for j,i:=range b.Instrs{
+            if plan.headers.site(f,b.ID,j,IRBox){continue} // strictly local, never a channel producer
+            if len(i.Results)==1&&nils[typedIRSharedInterfaceSite{f,i.Results[0]}]{
+                v:=i.Results[0];if _,dup:=boxes[v];dup{return nil};boxes[v]=0;continue
             }
             if i.Op!=IRBox{continue}
             t,err:=irInterfaceValueType(p,f,i.Inputs[0]);if err!=nil{return nil}
@@ -144,7 +127,7 @@ func prepareTypedIRParentMaps(p *IRProgram,q *typedIRInterfacePlanner)*typedIRPa
             if !local{return nil}
         }
         for use,actual:=range pkg.Info.Uses{if actual==obj{
-            f:=frameOf(use);if f!=entry{return nil}
+            f:=frameOf(use);if f!=entry&&(f!=nil||!typedIRParentMapStartupAlias(p,use,obj)){return nil}
         }}
         plan.slots[s.ID]=true
     }
@@ -169,15 +152,17 @@ func prepareTypedIRParentMaps(p *IRProgram,q *typedIRInterfacePlanner)*typedIRPa
         }
         for _,b:=range f.Blocks{
             for _,v:=range b.Term.Inputs{if vs[v]{return nil}}
-            for _,i:=range b.Instrs{
+            for j,i:=range b.Instrs{
                 if plan.slot(i.Symbol)&&(i.Op!=IRDeclare||!allowedFrame(f)){return nil}
                 for _,r:=range i.Results{if vs[r]{
+                    if plan.headers.site(f,b.ID,j,IRTypeAssert)&&i.Results[0]==r{continue}
                     if !allowedFrame(f)||len(i.Results)!=1{return nil}
                     switch i.Op{case IRLoad:if len(i.Places)!=1||!ps[i.Places[0]]{return nil}
                     case IRMake,IRComposite,IRZero:if len(i.Places)!=0{return nil}
                     default:return nil}
                 }}
                 for _,v:=range i.Inputs{if vs[v]{
+                    if plan.headers.site(f,b.ID,j,IRBox){continue}
                     if !allowedFrame(f)||i.Op!=IRStore||len(i.Inputs)!=1||len(i.Places)!=1||!ps[i.Places[0]]{return nil}
                 }}
                 for _,id:=range i.Places{
@@ -188,4 +173,100 @@ func prepareTypedIRParentMaps(p *IRProgram,q *typedIRInterfacePlanner)*typedIRPa
         }
     }
     return plan
+}
+
+// Check a direct package initializer alias against go/types' exact InitOrder
+// and the actual synthetic owner's single load -> single store. A global
+// initializer is not an ordinary lexical function; unknown startup uses refuse.
+func typedIRParentMapStartupAlias(p *IRProgram,use *ast.Ident,src *types.Var)bool{
+    pkg:=p.SourcePackage(1);ir:=p.Packages[1]
+    if pkg==nil||pkg.Info==nil||pkg.Info.Uses[use]!=src||src==nil||src.Parent()!=pkg.Type.Scope()||len(pkg.Info.InitOrder)!=len(ir.InitOrder){return false}
+    var dst *types.Var
+    var rhs ast.Expr
+    for j,row:=range pkg.Info.InitOrder{
+        if row==nil||row!=ir.InitOrder[j]{return false}
+        if ast.Unparen(row.Rhs)!=use{continue}
+        if dst!=nil||len(row.Lhs)!=1||row.Lhs[0]==nil{return false}
+        dst=row.Lhs[0];rhs=row.Rhs
+    }
+    if dst==nil||src==dst||dst.Pkg()!=pkg.Type||dst.Parent()!=pkg.Type.Scope()||pkg.Type.Scope().Lookup(dst.Name())!=dst||!types.Identical(src.Type(),dst.Type()){return false}
+    var sid,did IRSymbolID
+    for _,id:=range ir.Globals{
+        if id==0||int(id)>=len(p.Symbols){return false};sy:=p.Symbols[id]
+        if sy.Object==src{if sid!=0{return false};sid=id}
+        if sy.Object==dst{if did!=0{return false};did=id}
+    }
+    f:=p.Function(ir.InitFunction)
+    if sid==0||did==0||sid==did||f==nil||!f.InitOwner||f.Package!=1||f.Symbol!=ir.InitFunction{return false}
+    var root,dest IRPlaceID
+    for _,pl:=range f.Places[1:]{
+        if pl.Symbol!=sid&&pl.Symbol!=did{continue}
+        if pl.Symbol==sid&&pl.Span==p.SpanNode(use){if root!=0||pl.Kind!=IRPlaceSymbol||pl.Parent!=0||pl.Base!=0||pl.Index!=0{return false};root=pl.ID}
+        if pl.Symbol==did&&pl.Span==p.SpanNode(rhs){if dest!=0||pl.Kind!=IRPlaceSymbol||pl.Parent!=0||pl.Base!=0||pl.Index!=0{return false};dest=pl.ID}
+    }
+    if root==0||dest==0{return false}
+    var loaded,stored IRValueID;var block IRBlockID;at:=-1
+    for _,b:=range f.Blocks[1:]{for j,i:=range b.Instrs{
+        for _,pl:=range i.Places{
+            if pl==root{
+                if loaded!=0||i.Op!=IRLoad||len(i.Places)!=1||len(i.Results)!=1||len(i.Inputs)!=0||i.Span!=p.SpanNode(use){return false}
+                loaded=i.Results[0];block=b.ID;at=j
+            }
+            if pl==dest{
+                if stored!=0||i.Op!=IRStore||len(i.Places)!=1||len(i.Inputs)!=1||i.Span!=p.SpanNode(rhs)||b.ID!=block||j<=at{return false}
+                stored=i.Inputs[0]
+            }
+        }
+    }}
+    return loaded!=0&&stored==loaded
+}
+
+
+// Same-send nil provenance, not general header dataflow. For bare nil,
+// contextualValue gives IRZero the span of the full send operand. For
+// (any(nil)) expr strips outer parentheses and emits IRZero at the call.
+// A Go assignment to a distinct named empty interface can then emit one
+// IRBox at the full operand; it must reuse that exact verified IRZero.
+func typedIRParentDirectNilHeaders(p *IRProgram,pkg *Package)map[typedIRSharedInterfaceSite]bool{
+    type target struct{ zero IRSpan; src,dst types.Type }
+    zeros:=map[IRSpan]types.Type{};assign:=map[IRSpan]target{}
+    result:=map[typedIRSharedInterfaceSite]bool{}
+    for _,fid:=range p.Packages[1].Files{
+        ast.Inspect(p.Files[fid].AST,func(n ast.Node)bool{
+            send,ok:=n.(*ast.SendStmt);if !ok{return true}
+            t:=pkg.Info.TypeOf(send.Chan);if t==nil{return true}
+            ch,ok:=t.Underlying().(*types.Chan);if !ok||!typedIRSharedEmptyInterface(ch.Elem()){return true}
+            raw:=ast.Unparen(send.Value)
+            var expr ast.Expr=raw
+            origin:=send.Value
+            src:=ch.Elem()
+            if call,yes:=raw.(*ast.CallExpr);yes{
+                if len(call.Args)!=1||call.Ellipsis.IsValid()||!pkg.Info.Types[call.Fun].IsType(){return true}
+                src=pkg.Info.TypeOf(call);if src==nil||!typedIRSharedEmptyInterface(src){return true}
+                origin=call;expr=ast.Unparen(call.Args[0])
+            }
+            id,ok:=expr.(*ast.Ident);if !ok||pkg.Info.Uses[id]!=types.Universe.Lookup("nil"){return true}
+            z:=p.SpanNode(origin);v:=p.SpanNode(send.Value)
+            if z.File==0||v.File!=z.File||!types.AssignableTo(src,ch.Elem()){return true}
+            zeros[z]=src
+            if !types.Identical(src,ch.Elem()){assign[v]=target{z,src,ch.Elem()}}
+            return true
+        })
+    }
+    for _,f:=range p.Functions{
+        if f==nil{continue}
+        values:=map[IRValueID]IRSpan{}
+        for _,b:=range f.Blocks{for _,i:=range b.Instrs{
+            t:=zeros[i.Span]
+            if t==nil||i.Op!=IRZero||len(i.Results)!=1||len(i.Inputs)!=0||len(i.Places)!=0||i.Symbol!=0||i.Callee!=0||i.Type==0||int(i.Type)>=len(p.Types)||!types.Identical(t,p.Types[i.Type].Go){continue}
+            v:=i.Results[0];actual,err:=irInterfaceValueType(p,f,v);if err!=nil||!types.Identical(actual,t)||f.Values[v].Type!=i.Type{continue}
+            values[v]=i.Span;result[typedIRSharedInterfaceSite{f,v}]=true
+        }}
+        for _,b:=range f.Blocks{for _,i:=range b.Instrs{
+            x,ok:=assign[i.Span];if !ok||i.Op!=IRBox||len(i.Inputs)!=1||len(i.Results)!=1||len(i.Places)!=0||i.Symbol!=0||i.Callee!=0||values[i.Inputs[0]]!=x.zero||i.Type==0||int(i.Type)>=len(p.Types)||!types.Identical(p.Types[i.Type].Go,x.dst){continue}
+            src,err:=irInterfaceValueType(p,f,i.Inputs[0]);dst,err2:=irInterfaceValueType(p,f,i.Results[0])
+            if err==nil&&err2==nil&&types.Identical(src,x.src)&&types.Identical(dst,x.dst)&&f.Values[i.Results[0]].Type==i.Type{result[typedIRSharedInterfaceSite{f,i.Results[0]}]=true}
+        }}
+    }
+    return result
 }
