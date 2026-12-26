@@ -189,6 +189,31 @@ func typedIRInitializedLibraryDiagnosticSelectionSHA(raw []byte)(string,error){
     return typedIRManualDigest(canonical),nil
 }
 
+// A missing config is only observed as absent when the nearest existing
+// ancestor is a canonical physical directory. A dangling or alias
+// ancestor is not evidence of an absent regular config.
+func typedIRInitializedLibraryDiagnosticMissingGOENV(path string)(string,os.FileInfo,error){
+    if !filepath.IsAbs(path)||filepath.Clean(path)!=path{return "",nil,fmt.Errorf("unproved missing diagnostic GOENV path")}
+    for current:=path;;current=filepath.Dir(current){
+        info,err:=os.Lstat(current)
+        if err==nil{
+            resolved,e:=filepath.EvalSymlinks(current)
+            if current==path||e!=nil||resolved!=current||!info.IsDir(){
+                return "",nil,fmt.Errorf("unproved missing diagnostic GOENV ancestor")
+            }
+            return current,info,nil
+        }
+        if !os.IsNotExist(err)||filepath.Dir(current)==current{return "",nil,fmt.Errorf("unproved missing diagnostic GOENV ancestor")}
+    }
+}
+
+func typedIRInitializedLibraryDiagnosticRegularGOENV(path string,expected os.FileInfo)bool{
+    resolved,err:=filepath.EvalSymlinks(path)
+    if err!=nil||resolved!=path{return false}
+    current,err:=os.Lstat(path)
+    return err==nil&&current.Mode().IsRegular()&&os.SameFile(expected,current)&&current.Size()==expected.Size()&&current.ModTime().Equal(expected.ModTime())
+}
+
 // Ordinary diagnostics can observe a final GOENV symlink when its
 // parent and resolved regular target are canonical and their identities
 // remain unchanged. The existing external/manual freezer's stricter
@@ -196,12 +221,39 @@ func typedIRInitializedLibraryDiagnosticSelectionSHA(raw []byte)(string,error){
 // only after this diagnostic-specific proof.
 func typedIRInitializedLibraryDiagnosticFreezeGOENV(probe *exec.Cmd,actual typedIRGoEnvironment)(string,func()error,error){
     original:=actual.GOENV
-    if original==""||!filepath.IsAbs(original)||filepath.Clean(original)!=original{
-        return typedIRFreezeGoEnvironmentFile(probe,actual)
-    }
+    if original==""{return typedIRFreezeGoEnvironmentFile(probe,actual)}
+    if !filepath.IsAbs(original)||filepath.Clean(original)!=original{return "",nil,fmt.Errorf("unproved noncanonical ordinary diagnostic GOENV path")}
     link,err:=os.Lstat(original)
-    if err!=nil||link.Mode()&os.ModeSymlink==0{
-        return typedIRFreezeGoEnvironmentFile(probe,actual)
+    if os.IsNotExist(err){
+        ancestor,identity,e:=typedIRInitializedLibraryDiagnosticMissingGOENV(original)
+        if e!=nil{return "",nil,e}
+        stable:=func()bool{
+            current,now,e:=typedIRInitializedLibraryDiagnosticMissingGOENV(original)
+            return e==nil&&current==ancestor&&os.SameFile(identity,now)
+        }
+        if !stable(){return "",nil,fmt.Errorf("missing diagnostic GOENV changed before snapshot")}
+        private,release,e:=typedIRFreezeGoEnvironmentFile(probe,actual)
+        if e!=nil{return "",nil,e}
+        if private!="off"||!stable(){_ = release();return "",nil,fmt.Errorf("missing diagnostic GOENV changed during snapshot")}
+        return private,func()error{
+            unchanged:=stable()
+            err:=release()
+            if !unchanged{return fmt.Errorf("missing diagnostic GOENV changed around selection")}
+            return err
+        },nil
+    }
+    if err!=nil{return "",nil,fmt.Errorf("could not inspect ordinary diagnostic GOENV")}
+    if link.Mode()&os.ModeSymlink==0{
+        if !typedIRInitializedLibraryDiagnosticRegularGOENV(original,link){return "",nil,fmt.Errorf("unproved ordinary diagnostic GOENV regular file")}
+        private,release,e:=typedIRFreezeGoEnvironmentFile(probe,actual)
+        if e!=nil{return "",nil,e}
+        if private=="off"||!typedIRInitializedLibraryDiagnosticRegularGOENV(original,link){_ = release();return "",nil,fmt.Errorf("ordinary diagnostic GOENV changed during snapshot")}
+        return private,func()error{
+            unchanged:=typedIRInitializedLibraryDiagnosticRegularGOENV(original,link)
+            err:=release()
+            if !unchanged{return fmt.Errorf("ordinary diagnostic GOENV identity changed around selection")}
+            return err
+        },nil
     }
     parent:=filepath.Dir(original)
     physicalParent,err:=filepath.EvalSymlinks(parent)
@@ -240,14 +292,26 @@ func typedIRInitializedLibraryDiagnosticFreezeGOENV(probe *exec.Cmd,actual typed
     },nil
 }
 
-// If a coherent ordinary profile cannot be established before list,
-// return launched=false and let the original normal loader run unchanged.
-// Once the actual list is launched, never repeat it just to make a report.
-// An unproved profile yields no selected-root diagnostic rows.
-func typedIRInitializedLibraryDiagnosticList(probe *exec.Cmd,actual typedIRGoEnvironment,args []string,receipt *typedIRInitializedLibraryDiagnosticProfile)(raw []byte,err error,launched bool){
+// The actual list command is constructed by the ordinary launcher.
+// A private GOENV snapshot is comparison evidence for go env only;
+// it must never replace the original list command, its bytes or error.
+// If evidence cannot be established before launch, the caller runs the
+// same ordinary list command unchanged. Once launched, it is not repeated.
+func typedIRInitializedLibraryDiagnosticList(probe *exec.Cmd,actual typedIRGoEnvironment,list *exec.Cmd,receipt *typedIRInitializedLibraryDiagnosticProfile)(raw []byte,err error,launched bool){
     if receipt==nil{return nil,nil,false}
     *receipt=typedIRInitializedLibraryDiagnosticProfile{unavailableStage:"missing_launcher"}
-    if probe==nil{return nil,nil,false}
+    if probe==nil||list==nil{return nil,nil,false}
+    // Arbitrary effective Go flags can select external tool hooks. The
+    // ordinary list is still authoritative; do not issue a comparative
+    // receipt without a closed ordinary launcher profile.
+    if actual.GOFLAGS!=""{receipt.unavailableStage="unproved_effective_GOFLAGS";return nil,nil,false}
+    receipt.unavailableStage="ordinary_list_launcher"
+    if probe.Path!=list.Path||probe.Dir!=list.Dir||len(list.Args)<2||list.Args[1]!="list"{return nil,nil,false}
+    var expected []string
+    for _,v:=range probe.Env{if !strings.HasPrefix(v,"GOFLAGS="){expected=append(expected,v)}}
+    expected=append(expected,"GOFLAGS= ")
+    if len(expected)!=len(list.Env){return nil,nil,false}
+    for i,v:=range expected{if v!=list.Env[i]{return nil,nil,false}}
     receipt.unavailableStage="resolve_launcher"
     executable,e:=filepath.EvalSymlinks(probe.Path)
     if e!=nil||!filepath.IsAbs(executable){return nil,nil,false}
@@ -297,9 +361,16 @@ func typedIRInitializedLibraryDiagnosticList(probe *exec.Cmd,actual typedIRGoEnv
         receipt.unavailableStage="frozen_before_"+difference
         return nil,nil,false
     }
-    receipt.unavailableStage="actual_list"
-    raw,err=typedIRGoCommandOutput(typedIRFrozenGoCommand(probe,env,args...),"list")
+    receipt.unavailableStage="actual_ordinary_list"
+    raw,err=typedIRGoCommandOutput(list,"list")
     if err!=nil{return raw,err,true}
+    receipt.unavailableStage="read_original_effective_env_after"
+    ordinaryAfter,e:=typedIRInitializedLibraryDiagnosticEffectiveEnv(typedIRFrozenGoCommand(probe,probe.Env,"env","-json"))
+    if e!=nil{return raw,nil,true}
+    if difference:=typedIRInitializedLibraryDiagnosticFrozenDifference(original,ordinaryAfter,envFile);difference!=""{
+        receipt.unavailableStage="ordinary_after_"+difference
+        return raw,nil,true
+    }
     receipt.unavailableStage="read_frozen_effective_env_after"
     after,e:=typedIRInitializedLibraryDiagnosticEffectiveEnv(typedIRFrozenGoCommand(probe,env,"env","-json"))
     if e!=nil{return raw,nil,true}

@@ -6,13 +6,17 @@ package compiler
 // body contract nor publish any Rust files.
 import (
     "encoding/json"
+    "errors"
     "fmt"
     "go/ast"
     "go/types"
-    "os"
     "path/filepath"
     "sort"
 )
+
+// The ordinary refusal is authoritative even when the host cannot
+// provide the diagnostic-only anonymous report publication primitive.
+var errTypedIRInitializedLibraryDiagnosticReportCapability=errors.New("initialized library diagnostic report publication unavailable")
 
 type typedIRInitializedLibraryDiagnosticTxn struct{
     paths *typedIRDiagnosticTxn
@@ -298,12 +302,7 @@ func(t *typedIRInitializedLibraryDiagnosticTxn) write(report typedIRInitializedL
     current,err:=typedIRDiagnosticSourceProjection(d.sourceArg)
     if err!=nil||current!=d.root{return fmt.Errorf("diagnostic source path changed during initialized library translation")}
     parent:=filepath.Dir(d.opts.Path)
-    actual,err:=filepath.EvalSymlinks(parent)
-    if err!=nil||actual!=parent{return fmt.Errorf("diagnostic report parent changed")}
     raw,err:=json.MarshalIndent(report,"","  ");if err!=nil{return err};raw=append(raw,'\n')
-    tmp,err:=os.CreateTemp(parent,".go2rust-library-diagnostics-");if err!=nil{return err}
-    name:=tmp.Name();defer os.Remove(name)
-    n,err:=tmp.Write(raw);closeErr:=tmp.Close()
-    if err!=nil{return err};if closeErr!=nil{return closeErr};if n!=len(raw){return fmt.Errorf("short initialized library diagnostic report write")}
-    return os.Link(name,d.opts.Path)
+    return typedIRInitializedLibraryDiagnosticWriteReport(parent,filepath.Base(d.opts.Path),raw)
 }
+

@@ -3,6 +3,7 @@ package compiler
 import (
     "bytes"
     "encoding/json"
+    "errors"
     "os"
     "os/exec"
     "path/filepath"
@@ -10,6 +11,32 @@ import (
     "strings"
     "testing"
 )
+
+// Probe the real filesystem used by the ordinary report tests. An
+// explicitly recognized unavailable facility exercises the original
+// refusal/no-publication contract; unexpected errors are never skipped.
+func typedIRInitializedLibraryDiagnosticTestCapability(t *testing.T,work string)bool{
+    t.Helper()
+    physical,err:=filepath.EvalSymlinks(work)
+    if err!=nil||!filepath.IsAbs(physical){t.Fatal("could not establish physical private capability probe",err)}
+    dir,err:=os.MkdirTemp(physical,"report-capability-")
+    if err!=nil{t.Fatal(err)}
+    const name="probe.json"
+    const content="ordinary report capability\n"
+    err=typedIRInitializedLibraryDiagnosticWriteReport(dir,name,[]byte(content))
+    if errors.Is(err,errTypedIRInitializedLibraryDiagnosticReportCapability){
+        rows,e:=os.ReadDir(dir)
+        if e!=nil||len(rows)!=0{t.Fatal("unavailable report publication created an entry",e)}
+        return false
+    }
+    if err!=nil{t.Fatal("unexpected actual report publication failure",err)}
+    raw,e:=os.ReadFile(filepath.Join(dir,name))
+    rows,readErr:=os.ReadDir(dir)
+    if e!=nil||readErr!=nil||string(raw)!=content||len(rows)!=1||rows[0].Name()!=name{
+        t.Fatal("different actual report capability observation",e,readErr)
+    }
+    return true
+}
 
 func TestTypedIRInitializedLibraryBatchDiagnosticsCLIChild(t *testing.T){
     if os.Getenv("RG_INITIALIZED_LIBRARY_BATCH_DIAGNOSTIC_CHILD")!="1"{return}
@@ -31,6 +58,7 @@ func TestTypedIRInitializedLibraryBatchDiagnosticsActualCLI(t *testing.T){
         env.GOARCH!="amd64"||env.GOFLAGS!=""||env.GOEXPERIMENT!=""{
         t.Skip("ordinary initialized-library batch diagnostics require pinned source profile")
     }
+    reportAvailable:=typedIRInitializedLibraryDiagnosticTestCapability(t,root)
     source:=filepath.Join(root,"source")
     if e=os.Mkdir(source,0700);e!=nil{t.Fatal(e)}
     const mod="module example.test/librarybatchdiagnostic\n\ngo 1.23\n"
@@ -87,11 +115,13 @@ func Via(value int)int{return Deferred(value)+2}
     }
     out,report:=filepath.Join(root,"batch-refused"),filepath.Join(root,"batch.json")
     code,stdout,diagnosticErr:=call(source,out,names,"--diagnostics",report,"--diagnostic-scope","selected")
-    if code!=2||!bytes.Equal(diagnosticErr,stderr)||!strings.Contains(string(stdout),"6 requested exports; original combined prepare refusal"){
+    if code!=2||!bytes.Equal(diagnosticErr,stderr){
         t.Fatalf("diagnostics changed actual original refusal: %d %s %s",code,stdout,diagnosticErr)
     }
     missing(out)
-    r:=readReport(report)
+    if reportAvailable{
+        if !strings.Contains(string(stdout),"6 requested exports; original combined prepare refusal"){t.Fatal("missing actual report publication marker")}
+        r:=readReport(report)
     if r.Package!="example.test/librarybatchdiagnostic"||!typedIRManualCanonicalDigest(r.SourceSHA256)||
         !typedIRManualCanonicalDigest(r.EffectiveGoProfileSHA256)||!typedIRManualCanonicalDigest(r.GoExecutableSHA256)||!typedIRManualCanonicalDigest(r.GoSelectionSHA256)||
         r.CombinedStage!="prepare"||r.OriginalFailure!=original||!slices.Equal(r.RequestedExports,names)||len(r.Exports)!=len(names){
@@ -118,17 +148,25 @@ func Via(value int)int{return Deferred(value)+2}
     raw,e=os.ReadFile(report);if e!=nil||strings.Contains(string(raw),"manual_contract")||strings.Contains(string(raw),"override_candidates"){
         t.Fatal("diagnostic source identity must not grant a manual override",e)
     }
+    }else{
+        missing(report)
+        if !strings.Contains(string(stdout),errTypedIRInitializedLibraryDiagnosticReportCapability.Error()){
+            t.Fatal("unavailable report did not preserve explicit diagnostic refusal",string(stdout))
+        }
+    }
     // Independently approved roots can still form a refused actual
     // combined selection; do not claim their independent checks combine.
     out,report=filepath.Join(root,"duplicate-refused"),filepath.Join(root,"duplicate.json")
     code,_,diagnosticErr=call(source,out,[]string{"Scale","Scale"},"--diagnostics",report)
     if code!=2||!strings.Contains(string(diagnosticErr),"distinct exact export names"){t.Fatal("missing real combined duplicate refusal",code,string(diagnosticErr))}
     missing(out)
-    duplicate:=readReport(report)
-    if len(duplicate.Exports)!=2||duplicate.Exports[0].Status!="selected_emission_checked"||
-        duplicate.Exports[1].Status!="selected_emission_checked"||duplicate.CombinedStage!="prepare"{
-        t.Fatal("independent selected roots do not establish combined support",duplicate)
-    }
+    if reportAvailable{
+        duplicate:=readReport(report)
+        if len(duplicate.Exports)!=2||duplicate.Exports[0].Status!="selected_emission_checked"||
+            duplicate.Exports[1].Status!="selected_emission_checked"||duplicate.CombinedStage!="prepare"{
+            t.Fatal("independent selected roots do not establish combined support",duplicate)
+        }
+    }else{missing(report)}
     // A successful ordinary combined translation must publish the full
     // fresh library and must not leave a failure report.
     out,report=filepath.Join(root,"regenerated"),filepath.Join(root,"not-created.json")
@@ -174,11 +212,13 @@ func Via(value int)int{return Deferred(value)+2}
     code,_,stderr=call(bad,out,[]string{"Broken"},"--diagnostics",report)
     if code!=2{t.Fatal("actual invalid source was not refused",code,string(stderr))}
     missing(out)
-    global:=readReport(report)
-    if global.CombinedStage!="source"||len(global.Exports)!=0||global.SourceSHA256!=""||
-        !slices.Equal(global.RequestedExports,[]string{"Broken"}){
-        t.Fatal("invented checked declarations after actual source failure",global)
-    }
+    if reportAvailable{
+        global:=readReport(report)
+        if global.CombinedStage!="source"||len(global.Exports)!=0||global.SourceSHA256!=""||
+            !slices.Equal(global.RequestedExports,[]string{"Broken"}){
+            t.Fatal("invented checked declarations after actual source failure",global)
+        }
+    }else{missing(report)}
     if raw,e=os.ReadFile(filepath.Join(source,"lib.go"));e!=nil||string(raw)!=body{t.Fatal("source changed by batch diagnostics",e)}
 }
 
@@ -350,11 +390,14 @@ func Bad(value float64)int{return int(value)}
     linkedOut,linkedReport:=filepath.Join(root,"alias-refused"),filepath.Join(root,"alias-report.json")
     code,_,aliasOriginal:=call(normalAlias)
     if code!=2||!strings.Contains(string(aliasOriginal),"unsupported public non-scalar parameter Bad"){t.Fatal("actual ordinary symlink profile refusal",code,string(aliasOriginal))}
+    reportAvailable:=typedIRInitializedLibraryDiagnosticTestCapability(t,root)
     code,stdout,aliasDiagnostic:=call(linkedOut,"--diagnostics",linkedReport)
-    if code!=2||!bytes.Equal(aliasOriginal,aliasDiagnostic)||!strings.Contains(string(stdout),"1 requested exports; original combined prepare refusal"){
-        t.Fatal("actual symlink profile failed to preserve and report normal refusal",code,string(stdout),string(aliasDiagnostic))
+    if code!=2||!bytes.Equal(aliasOriginal,aliasDiagnostic){
+        t.Fatal("actual symlink profile failed to preserve normal refusal",code,string(stdout),string(aliasDiagnostic))
     }
-    raw,err=os.ReadFile(linkedReport);if err!=nil{t.Fatal("missing actual symlink profile report",err)}
+    if reportAvailable{
+        if !strings.Contains(string(stdout),"1 requested exports; original combined prepare refusal"){t.Fatal("missing actual symlink report publication marker")}
+        raw,err=os.ReadFile(linkedReport);if err!=nil{t.Fatal("missing actual symlink profile report",err)}
     var aliasReport typedIRInitializedLibraryFailureReport
     var aliasFailure Reject
     if err=json.Unmarshal(aliasOriginal,&aliasFailure);err!=nil{t.Fatal("different actual symlink original structured refusal")}
@@ -363,6 +406,12 @@ func Bad(value float64)int{return int(value)}
         !typedIRManualCanonicalDigest(aliasReport.EffectiveGoProfileSHA256)||!typedIRManualCanonicalDigest(aliasReport.GoExecutableSHA256)||
         !typedIRManualCanonicalDigest(aliasReport.GoSelectionSHA256){
         t.Fatal("different actual symlink profile diagnostic evidence",err)
+    }
+    }else{
+        if _,err=os.Lstat(linkedReport);!os.IsNotExist(err){t.Fatal("unavailable report unexpectedly published",err)}
+        if !strings.Contains(string(stdout),errTypedIRInitializedLibraryDiagnosticReportCapability.Error()){
+            t.Fatal("unavailable symlink report did not retain explicit capability refusal")
+        }
     }
     // A dangling final symlink has no regular source target to freeze.
     // Go's ordinary loader may still use defaults; the optional report

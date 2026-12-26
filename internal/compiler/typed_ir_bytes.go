@@ -1,6 +1,6 @@
 package compiler
 
-// Canonical native stock bytes.Equal and bytes.Compare. Operands are
+// Canonical native stock bytes.Equal, Compare, HasPrefix, and HasSuffix. Operands are
 // already sampled Go slice descriptors from the common typed IR. This
 // independent provider does not admit Buffer, Reader, other bytes
 // calls/state, retained functions, or any application-specific source.
@@ -38,7 +38,7 @@ func typedIRBytesContainsOnce(files []string,name string)bool{
 // Go export metadata. The full bytes source selection is pinned,
 // including its private error/constant initialization. Also bind the
 // selected actual Linux/amd64 bytealg comparison implementation. The
-// Rust kernel implements only the two documented total operations,
+// Rust kernel implements only these four documented total operations,
 // not the Go assembler or a general bytealg API.
 func authenticateTypedIRBytesSource(profile *typedIRStockProfile)(*typedIRBytesSourceProfile,error){
     if profile==nil||profile.GoVersion!="go1.26.3"||profile.GoOS!="linux"||profile.GoArch!="amd64"||
@@ -93,7 +93,8 @@ func authenticateTypedIRBytesSource(profile *typedIRStockProfile)(*typedIRBytesS
 }
 
 type typedIRBytesOperation struct {
-    equal bool
+    name string
+    equal bool // retained exact Equal-only discriminator for existing callers
     result types.Type
 }
 
@@ -104,8 +105,9 @@ func typedIRBytesSignature(fn *types.Func)(typedIRBytesOperation,bool,error){
     }
     var op typedIRBytesOperation
     switch fn.Name(){
-    case "Equal":op=typedIRBytesOperation{equal:true,result:types.Typ[types.Bool]}
-    case "Compare":op=typedIRBytesOperation{result:types.Typ[types.Int]}
+    case "Equal":op=typedIRBytesOperation{name:fn.Name(),equal:true,result:types.Typ[types.Bool]}
+    case "HasPrefix","HasSuffix":op=typedIRBytesOperation{name:fn.Name(),result:types.Typ[types.Bool]}
+    case "Compare":op=typedIRBytesOperation{name:fn.Name(),result:types.Typ[types.Int]}
     default:return op,false,nil
     }
     sig,ok:=fn.Type().(*types.Signature)
@@ -148,6 +150,11 @@ func(q *typedIRBytesProvider) checkCall(f *IRFunction,i IRInstr)(typedIRBytesOpe
         q.program.Types[i.Type].Go==nil||
         !q.valueMatches(f,i.Inputs[0],byts)||!q.valueMatches(f,i.Inputs[1],byts){
         return op,irUnsupported(i.Span,"unsupported or mismatched canonical bytes comparison")
+    }
+    // The shared checked ordinary-command predicate excludes nonordinary
+    // profiles; no new operation extends the existing Equal/Compare scope.
+    if (op.name=="HasPrefix"||op.name=="HasSuffix")&&!typedIRMathPureOrdinaryCommand(q.program,q.program.StockProfile){
+        return op,irUnsupported(i.Span,"byte boundary comparison requires an ordinary checked stock command profile")
     }
     declaration,callable:=typedIRStockFunctionSignatures(obj,q.program.Types[i.Type].Go)
     if declaration==nil||callable==nil||!types.Identical(declaration,callable){
@@ -219,8 +226,10 @@ func(q *typedIRBytesProvider) ownsStandardImport(source,dep *types.Package)bool{
 // descriptors. Never copy the backing bytes or observe capacity. No
 // callback, UTF-8 interpretation, pointer conversion, or native host
 // locale ordering. Equal checks lengths first; Compare compares the
-// common bytes in unsigned order and then lengths. A nil slice has
-// length zero, so nil and empty are equal and compare as zero.
+// common bytes in unsigned order and then lengths. Prefix and suffix
+// compare only the candidate boundary after checking its length. A nil
+// slice has length zero, so nil/empty compare equal and empty candidates
+// match every slice.
 func(q *typedIRBytesProvider) instruction(e irRustEmitter,i IRInstr)(string,bool,error){
     if q==nil||q.program!=e.p||q.stock==nil||e.fn==nil{return "",false,nil}
     obj:=q.symbol(i.Symbol)
@@ -239,15 +248,23 @@ func(q *typedIRBytesProvider) instruction(e irRustEmitter,i IRInstr)(string,bool
     if len(i.Results)==1{
         t,err:=e.valueType(i.Results[0]);if err!=nil{return "",true,err}
         rust,err:=e.rustType(t);if err!=nil{return "",true,err}
-        want:="i64";if op.equal{want="bool"}
+        want:="i64";if types.Identical(op.result,types.Typ[types.Bool]){want="bool"}
         if rust!=want{return "",true,irUnsupported(i.Span,"bytes comparison result Rust representation differs")}
     }
     prefix:=fmt.Sprintf("{ let __rg_a = (%s).clone(); let __rg_b = (%s).clone(); let __rg_na = __rg_a.len(); let __rg_nb = __rg_b.len(); ",e.value(i.Inputs[0]),e.value(i.Inputs[1]))
     var expression string
-    if op.equal{
+    switch op.name{
+    case "Equal":
         expression=prefix+"if __rg_na != __rg_nb { false } else { let mut __rg_eq = true; for __rg_i in 0..__rg_na { if __rg_a.get(__rg_i) != __rg_b.get(__rg_i) { __rg_eq = false; break; } } __rg_eq } }"
-    }else{
+    case "Compare":
         expression=prefix+"let mut __rg_ord: i64 = 0; for __rg_i in 0..__rg_na.min(__rg_nb) { let __rg_x = __rg_a.get(__rg_i); let __rg_y = __rg_b.get(__rg_i); if __rg_x < __rg_y { __rg_ord = -1; break; } if __rg_x > __rg_y { __rg_ord = 1; break; } } if __rg_ord != 0 { __rg_ord } else if __rg_na < __rg_nb { -1i64 } else if __rg_na > __rg_nb { 1i64 } else { 0i64 } }"
+    case "HasPrefix":
+        expression=prefix+"if __rg_na < __rg_nb { false } else { let mut __rg_eq = true; for __rg_i in 0..__rg_nb { if __rg_a.get(__rg_i) != __rg_b.get(__rg_i) { __rg_eq = false; break; } } __rg_eq } }"
+    case "HasSuffix":
+        // Compute the descriptor-relative start only after the exact
+        // length guard. Every following read is in its sampled range.
+        expression=prefix+"if __rg_na < __rg_nb { false } else { let __rg_offset = __rg_na - __rg_nb; let mut __rg_eq = true; for __rg_i in 0..__rg_nb { if __rg_a.get(__rg_offset + __rg_i) != __rg_b.get(__rg_i) { __rg_eq = false; break; } } __rg_eq } }"
+    default:return "",true,irUnsupported(i.Span,"unsupported canonical bytes operation")
     }
     if len(i.Results)==0{return "let _ = "+expression+";\n",true,nil}
     return e.value(i.Results[0])+" = "+expression+";\n",true,nil
