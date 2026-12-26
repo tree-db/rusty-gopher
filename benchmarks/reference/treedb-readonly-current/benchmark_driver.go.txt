@@ -1,0 +1,140 @@
+package main
+
+// New benchmark driver only. Original TreeDB implementation and frozen DB
+// are unchanged. Exact same key-only plan is read by both language drivers.
+// All full content digests run before timing; a small identical observable
+// length/edge-byte accumulator remains in timed loops to consume results.
+import (
+    "encoding/hex"
+    "encoding/json"
+    "fmt"
+    "os"
+    "strings"
+    "time"
+
+    "treedb.dev/readonly"
+)
+
+const fnvOffset uint64 = 14695981039346656037
+const fnvPrime uint64 = 1099511628211
+const repeats = 5
+const scanRepeats = 20
+const rangeRepeats = 40
+
+type report struct {
+    Checksum bool `json:"verify_checksums"`
+    Workload string `json:"workload"`
+    Repeat int `json:"repeat"`
+    Operations int `json:"operations"`
+    ElapsedNS int64 `json:"elapsed_ns"`
+    Sink uint64 `json:"sink"`
+    Digest string `json:"digest"`
+}
+
+func fnv(h uint64, raw []byte) uint64 {
+    for _, b := range raw { h = (h ^ uint64(b))*fnvPrime }
+    return h
+}
+func field(h uint64, raw []byte) uint64 {
+    var lenBytes [8]byte
+    n := uint64(len(raw))
+    for i := range lenBytes { lenBytes[i] = byte(n >> (8*i)) }
+    return fnv(fnv(h, lenBytes[:]),raw)
+}
+func truth(b bool) byte { if b {return 1}; return 0 }
+func record(h uint64,key,val []byte,present bool) uint64 {
+    h = field(h,key)
+    h = fnv(h,[]byte{truth(present)})
+    return field(h,val)
+}
+func mini(raw []byte,present bool) uint64 {
+    n := uint64(len(raw))*257 + uint64(truth(present))
+    if len(raw)>0 { n = n*257+uint64(raw[0]); n=n*257+uint64(raw[len(raw)-1]) }
+    return n
+}
+func mix(h,v uint64) uint64 { return (h^v)*fnvPrime }
+
+func check(err error) { if err!=nil {panic(err)} }
+func plan(path string) (hits,misses [][]byte) {
+    raw,e := os.ReadFile(path); check(e)
+    lines := strings.Split(string(raw),"\n")
+    if len(lines)!=16386 || lines[0]!="TREEDB_READONLY_BENCH_KEYS_V1" || lines[len(lines)-1]!="" { panic("different key-only plan envelope") }
+    for _,line := range lines[1:len(lines)-1] {
+        p:=strings.Split(line,"\t"); if len(p)!=2 {panic("invalid key plan")}
+        key,e:=hex.DecodeString(p[1]);check(e)
+        if p[0]=="hit" {hits=append(hits,key)} else if p[0]=="miss" {misses=append(misses,key)} else {panic("unknown key role")}
+    }
+    if len(hits)!=8192||len(misses)!=8192 {panic("different key-plan counts")}
+    return
+}
+
+func point(db *readonly.DB,keys [][]byte,get,full bool)(int,uint64) {
+    h:=fnvOffset
+    if get {
+        for _,k:=range keys {
+            v,e:=db.Get(k); check(e)
+            if full {h=record(h,k,v,v!=nil)} else {h=mix(h,mini(v,v!=nil))}
+        }
+    } else {
+        for _,k:=range keys {
+            v,e:=db.Has(k); check(e)
+            if full { h=record(h,k,nil,v) } else {h=mix(h,uint64(truth(v)))}
+        }
+    }
+    return len(keys),h
+}
+func scan(db *readonly.DB,start,end []byte,times int,full bool)(int,uint64) {
+    h:=fnvOffset; n:=0
+    for j:=0;j<times;j++ {
+        it,e:=db.Iterator(start,end);check(e)
+        for it.Valid() {
+            k,v:=it.KeyCopy(nil),it.ValueCopy(nil)
+            if full {h=record(h,k,v,v!=nil)} else {h=mix(mix(h,mini(k,k!=nil)),mini(v,v!=nil))}
+            n++;it.Next()
+        }
+        check(it.Error());check(it.Close())
+    }
+    return n,h
+}
+func emit(verify bool,name string,j,n int,elapsed int64,sink,digest uint64) {
+    e:=json.NewEncoder(os.Stdout).Encode(report{verify,name,j,n,elapsed,sink,fmt.Sprintf("%016x",digest)})
+    check(e)
+}
+func execute(verify bool,hits,misses [][]byte) {
+    db,e:=readonly.Open(readonly.Options{Dir:".",VerifyChecksums:verify});check(e)
+    if db==nil {panic("expected open DB")}
+    for _,w:=range []struct{name string;keys [][]byte;get bool}{
+        {"get_hit",hits,true},{"get_miss",misses,true},{"has_hit",hits,false},{"has_miss",misses,false},
+    } {
+        n,digest:=point(db,w.keys,w.get,true)
+        if n!=len(w.keys) {panic("warm point count")}
+        for j:=0;j<repeats;j++ {
+            start:=time.Now()
+            count,sink:=point(db,w.keys,w.get,false)
+            elapsed:=time.Since(start).Nanoseconds()
+            if count!=n||elapsed<=0 {panic("point timing/count")}
+            emit(verify,w.name,j,count,elapsed,sink,digest)
+        }
+    }
+    for _,w:=range []struct{name string;start,end []byte;times,rows int}{
+        {"forward_full",nil,nil,scanRepeats,597},
+        {"forward_beta_range",[]byte("beta/"),[]byte("beta0"),rangeRepeats,199},
+    } {
+        n,digest:=scan(db,w.start,w.end,1,true)
+        if n!=w.rows {panic("warm scan count")}
+        for j:=0;j<repeats;j++ {
+            start:=time.Now()
+            count,sink:=scan(db,w.start,w.end,w.times,false)
+            elapsed:=time.Since(start).Nanoseconds()
+            if count!=w.rows*w.times||elapsed<=0 {panic("scan timing/count")}
+            emit(verify,w.name,j,count,elapsed,sink,digest)
+        }
+    }
+    check(db.Close())
+}
+func main() {
+    if len(os.Args)!=2 {panic("expected absolute key-only plan")}
+    hits,misses:=plan(os.Args[1])
+    execute(true,hits,misses)
+    execute(false,hits,misses)
+}

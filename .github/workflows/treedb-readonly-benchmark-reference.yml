@@ -1,0 +1,109 @@
+name: Readonly original hybrid benchmark (informational)
+on:
+  pull_request:
+    paths:
+      - '.github/workflows/treedb-readonly-benchmark-reference.yml'
+      - 'benchmarks/reference/treedb-readonly-current/**'
+permissions:
+  contents: read
+  actions: read
+  pull-requests: read
+concurrency:
+  group: readonly-reference-bench-${{ github.event.pull_request.number }}
+  cancel-in-progress: false
+jobs:
+  readonly-benchmark-reference:
+    name: Optional / isolated current protected TreeDB reader timing
+    if: ${{ github.head_ref == 'generic/readonly-original-reader-benchmark' && github.base_ref == 'dot/readonly-benchmark-base-1b06c4d5' && github.event.pull_request.head.repo.full_name == github.repository }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          persist-credentials: false
+          fetch-depth: 2
+      - name: Authenticate exact protected base and benchmark-only overlay
+        shell: bash
+        env:
+          EXPECTED_BASE: 1b06c4d51f714b6c7713a6c79b060dad5b3c3c66
+          EVENT_HEAD: ${{ github.event.pull_request.head.sha }}
+          EVENT_BASE: ${{ github.event.pull_request.base.sha }}
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          test "$(git rev-parse HEAD^1)" = "$EXPECTED_BASE"
+          test "$(git rev-parse HEAD^1^{tree})" = '06fb042cfad2b35b2e32e630d61539281c6a8d47'
+          test "$(git rev-parse HEAD^2)" = "$EVENT_HEAD"
+          test "$(git rev-parse HEAD^{tree})" = "$(git rev-parse "$EVENT_HEAD^{tree}")"
+          test "$EVENT_BASE" = "$EXPECTED_BASE"
+          expected="$(printf '%s\n' '.github/workflows/treedb-readonly-benchmark-reference.yml' 'benchmarks/reference/treedb-readonly-current/benchmark_driver.go.txt' 'benchmarks/reference/treedb-readonly-current/benchmark_driver.rs' 'benchmarks/reference/treedb-readonly-current/run.py')"
+          test "$(git diff --name-only --no-renames "$EXPECTED_BASE" "$EVENT_HEAD" | LC_ALL=C sort)" = "$expected"
+          test "$(git rev-parse HEAD:internal/compiler)" = "$(git rev-parse "$EXPECTED_BASE:internal/compiler")"
+          test "$(git rev-parse HEAD:.github/workflows/ci.yml)" = "$(git rev-parse "$EXPECTED_BASE:.github/workflows/ci.yml")"
+          printf '%s  %s\n' \
+            '62cca32fefbfb0aa6b2273d844ac0b17381da80a01696b97ad8156b2c022ef07' benchmarks/reference/treedb-readonly-current/benchmark_driver.go.txt \
+            '62c1f00758b2785c16e3d8c5f6619f88b6b0d0b123bba75d0d2e34fea49dd8b3' benchmarks/reference/treedb-readonly-current/benchmark_driver.rs \
+            '20b5f71652832a82a0c559c5657b2046a9417bc7e4250b2e3c9005e3504ae946' benchmarks/reference/treedb-readonly-current/run.py \
+            '9458c96f0886f110f96a2b589f034e54dfbb4ae85f5ca020d29706fffb69a30c' scripts/verify/verify-treedb-original-observer-only-rust.py \
+            '972c19b609f445f1fc92a5f291c7fe373ab1544131079a7dcb82ca3f59ff0d8a' scripts/verify/capture-treedb-original597-full-readonly-native.py \
+            | sha256sum --strict --check
+          python3 -c 'import ast,pathlib;ast.parse(pathlib.Path("benchmarks/reference/treedb-readonly-current/run.py").read_text(encoding="utf-8"))'
+          test -z "$(git status --porcelain=v1 --untracked-files=all)"
+      - name: Fetch only exact retained current source, original writer database/source/cache and Rust dependencies
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          tmp="$RUNNER_TEMP"
+          fetch_exact() {
+            local id="$1" bytes="$2" sha="$3" out="$4"
+            test ! -e "$out"
+            curl --silent --show-error --fail --location --max-redirs 1 --retry 0 --max-time 900 --max-filesize "$bytes" --noproxy '*' \
+              --proto '=https' --proto-redir '=https' -H "Authorization: Bearer $GH_TOKEN" \
+              --header 'Accept: application/vnd.github+json' --header 'X-GitHub-Api-Version: 2022-11-28' \
+              --output "$out.partial" "https://api.github.com/repos/tree-db/rusty-gopher/actions/artifacts/$id/zip"
+            test "$(wc -c < "$out.partial")" = "$bytes"
+            printf '%s  %s\n' "$sha" "$out.partial" | sha256sum --strict --check
+            mv "$out.partial" "$out"; chmod 0444 "$out"
+          }
+          fetch_exact 17889067364 85322580 '0d451daf3a78ad0e4e8ee6ccbfb7e70fa9aa60a534780527f9028438a362fff0' "$tmp/bench-current-integrated-source.zip"
+          fetch_exact 17790590179 23347868 '90b15a64a47f676f4ae3be940fef336cb9b2964acbdbce39c5e725b89998a9c6' "$tmp/bench-frozen-writer.zip"
+          fetch_exact 17789030735 145068479 'ade0ef622e2746470bc417706f65ed79051207891e533f4a724b21c0e32c0a02' "$tmp/bench-writer-source-success.zip"
+          fetch_exact 17787352416 329166554 'bfc92bcf04f90637639aca717d5bbc1121219644cffecc9dd60e767fb283ffdb' "$tmp/bench-writer-source-stop.zip"
+          fetch_exact 17777774358 89017249 'a8a51576fb2b7d9991801fb9d03103ec2cf2663c3d79b595ef449c0125a7f7e1' "$tmp/bench-page-native-input.zip"
+          fetch_exact 17852943000 1487847 '3e9731bae0fa9198a678926a211fb06f22dc2640e602aba150f5bde379ad961c' "$tmp/bench-bounded-reader-deps.zip"
+          fetch_exact 17848944184 4943159 '13c847bc110695d607cfe4bc1006b31f8faa4e1093cdf78375ca7d650e1a86c4' "$tmp/bench-codec-deps.zip"
+          fetch_exact 17792242242 2258282 '51a58da132c4f72c5c4a4e7357c91aab2e9b5bb4086ceb718aad4855abe94918' "$tmp/bench-sha2-deps.zip"
+      - name: Install exact Rust release toolchain as in prior reader proof
+        shell: bash
+        run: rustup toolchain install 1.93.1 --profile minimal --no-self-update
+      - name: New pinned optimized Go and Go-free Rust release read-only benchmark
+        shell: bash
+        run: |
+          set -euo pipefail
+          tmp="$RUNNER_TEMP"
+          bench="$GITHUB_WORKSPACE/benchmarks/reference/treedb-readonly-current"
+          proof="$tmp/treedb-readonly-reference-benchmark"
+          python3 "$bench/run.py" \
+            --repository "$GITHUB_WORKSPACE" --evidence "$proof" \
+            --current-artifact "$tmp/bench-current-integrated-source.zip" \
+            --writer-artifact "$tmp/bench-frozen-writer.zip" \
+            --latest-artifact "$tmp/bench-writer-source-success.zip" \
+            --eight-artifact "$tmp/bench-writer-source-stop.zip" \
+            --preseed-artifact "$tmp/bench-page-native-input.zip" \
+            --reader-artifact "$tmp/bench-bounded-reader-deps.zip" \
+            --codec-artifact "$tmp/bench-codec-deps.zip" \
+            --sha-artifact "$tmp/bench-sha2-deps.zip" \
+            --go-driver "$bench/benchmark_driver.go.txt" --rust-driver "$bench/benchmark_driver.rs"
+          test -f "$proof/RESULT.json"
+          test ! -e "$proof/STOP.json"
+          test -z "$(git status --porcelain=v1 --untracked-files=all)"
+      - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f
+        if: always()
+        with:
+          name: treedb-readonly-reference-benchmark
+          path: ${{ runner.temp }}/treedb-readonly-reference-benchmark/**
+          if-no-files-found: warn
+          retention-days: 14
+          include-hidden-files: true
