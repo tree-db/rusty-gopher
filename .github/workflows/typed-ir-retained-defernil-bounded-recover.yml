@@ -1,0 +1,127 @@
+name: Retained unchanged defernil original with bounded recover proof
+on:
+  pull_request:
+    paths:
+      - '.github/workflows/typed-ir-retained-defernil-bounded-recover.yml'
+      - 'internal/compiler/**'
+      - 'scripts/verify/replay-measured-ordinary.py'
+      - 'testdata/typed_ir/retained-defernil-bounded-recover/**'
+permissions:
+  contents: read
+concurrency:
+  group: typed-ir-retained-defernil-bounded-recover-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+jobs:
+  retained-defernil:
+    name: Optional / unchanged affected defernil candidate with retained native
+    if: ${{ github.event.pull_request.head.repo.full_name == github.repository && github.head_ref == 'generic/retained-defernil-bounded-recover' }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    env:
+      GOTOOLCHAIN: local
+      GOENV: 'off'
+      GOWORK: 'off'
+      GOFLAGS: ''
+      GOOS: linux
+      GOARCH: amd64
+      GOAMD64: v1
+      CGO_ENABLED: '0'
+      GOEXPERIMENT: ''
+      GODEBUG: ''
+      GOFIPS140: 'off'
+      GOCACHEPROG: ''
+      GOMAXPROCS: '2'
+      GOTELEMETRY: 'off'
+      GOPROXY: 'off'
+      GOSUMDB: 'off'
+      RUSTUP_TOOLCHAIN: '1.93.1'
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          persist-credentials: false
+          fetch-depth: 2
+      - uses: ./.github/actions/toolchain
+      - name: Measure affected unchanged defernil against retained native source
+        shell: bash
+        env:
+          EVENT_HEAD: ${{ github.event.pull_request.head.sha }}
+          EXPECTED_BASE: 7b0de41d7c575221cb7a44e11d5eb51e3edb1f99
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          test "$(git rev-parse HEAD^1)" = "$EXPECTED_BASE"
+          test "$(git rev-parse HEAD^1^{tree})" = 6293ce56a11d5b1a042000926cc65bf9ddea9581
+          test "$(git rev-parse HEAD^2)" = "$EVENT_HEAD"
+          test "$(git rev-parse HEAD^{tree})" = "$(git rev-parse "$EVENT_HEAD^{tree}")"
+          test -z "$(git status --porcelain --untracked-files=all)"
+          test "$(git diff --name-only HEAD^1 HEAD)" = "$(printf '%s\n' '.github/workflows/typed-ir-retained-defernil-bounded-recover.yml' 'testdata/typed_ir/retained-defernil-bounded-recover/manifest.json')"
+          test "$(git rev-parse HEAD:scripts/verify/replay-measured-ordinary.py)" = 97e6eca546c549f134cb9e017b3690cab7f60b57
+          test "$(git rev-parse HEAD:testdata/typed_ir/retained-defernil-bounded-recover/manifest.json)" = cbeb9926924584d2c6817084fd24819faee14dad
+          test "$(git rev-parse HEAD:testdata/typed_ir/complex-storage/retained-1057.json)" = ed1d471d0738cdcd70a06ebf9b8732c8d8472206
+          test "$(git rev-parse HEAD:internal/compiler/runtime/typed_ir_recover.rs)" = e05d9ad378fbba495dcbdd7cd6427f55b450e58f
+          tmp="$(realpath "$RUNNER_TEMP")"
+          git worktree add --detach "$tmp/defernil-compiler-source" "$EXPECTED_BASE"
+          (cd "$tmp/defernil-compiler-source" && go build -p=2 -mod=readonly -trimpath -buildvcs=false -o "$tmp/defernil-compiler" .)
+          test "$(sha256sum "$tmp/defernil-compiler" | cut -d' ' -f1)" = da326cdef0886a4aad31f1244e5a0474d5045e28cc599c6e51dc586caf26f035
+          {
+            printf 'run=%s\nattempt=%s\ncheckout=%s\ntree=%s\nactual_base=%s\nhead=%s\n' "$GITHUB_RUN_ID" "$GITHUB_RUN_ATTEMPT" "$GITHUB_SHA" "$(git rev-parse HEAD^{tree})" "$EXPECTED_BASE" "$EVENT_HEAD"
+            sha256sum "$tmp/defernil-compiler"
+          } > "$tmp/defernil-provenance.txt"
+          python3 -IB scripts/verify/replay-measured-ordinary.py --compiler "$tmp/defernil-compiler" --manifest 'testdata/typed_ir/retained-defernil-bounded-recover/manifest.json' --go "$(command -v go)" --cargo "$(rustup which cargo)" --rustc "$(rustup which rustc)" --out "$tmp/defernil-proof"
+          python3 -IB - "$tmp/defernil-proof" <<'PY'
+          import hashlib,json,sys
+          from pathlib import Path
+          root=Path(sys.argv[1])
+          r=json.loads((root/"receipt.json").read_bytes())
+          prior=(root/"retained-native.json").read_bytes()
+          previous=(root/"retained-candidate.json").read_bytes()
+          assert hashlib.sha256(prior).hexdigest()=="b3b97148cb67fc542cfae2db478b91acd505bf917b3ae5bd04b91831571d8ae7"
+          assert previous==prior
+          old,=[row for row in json.loads(prior)["cases"] if row["id"]=="defernil"]
+          assert old["diagnostics"]==[{"code":"typed-ir-unsupported","column":10,"detail":"builtin recover not yet lowered","line":18,"path":"defernil.go"}]
+          assert old["translation"]["exit"]==2 and not old.get("profiles")
+          x,=r["cases"]
+          assert x["id"]=="defernil" and x["source_sha256"]=="c71c2f98e6c7882c599d102b2dbd201aa29e413256f5ac38fcdf0abb8d2b3519"
+          assert not x["neutral"] and not x["neutral_native_executed"] and x["native_reexecution"] is False
+          assert x["native"]==old["native"] and x["native"]["exit"]==0 and x["prior_primary"]==old["diagnostics"][0]
+          assert not (root/"defernil"/"native.status").exists() and not (root/"defernil"/"native-build.status").exists()
+          if x["status"]=="pass":
+              assert x["translation"]["exit"]==0 and set(x["profiles"])=={"debug","release"}
+              assert all(x["profiles"][k]["status"]=="pass" and x["profiles"][k]["build"]["exit"]==0 and x["profiles"][k]["run"]==x["native"] for k in ("debug","release"))
+              crate=root/"defernil"/"generated"
+              mapped=crate/x["mapped"]["path"]
+              raw=mapped.read_bytes()
+              assert hashlib.sha256(raw).hexdigest()==x["mapped"]["sha256"]
+              assert all(marker in raw for marker in (b"RecoveryLiteral::formed()",b"observe_recovery(go_recovery)",b"recover_nil_call",b"with_recover_defers"))
+              assert (crate/"src/go_recover.rs").read_bytes()==Path("internal/compiler/runtime/typed_ir_recover.rs").read_bytes()
+              assert b"run_recover_command" in (crate/"src/main.rs").read_bytes()
+              for mode in ("debug","release"):
+                  dep=(root/"defernil"/(mode+"-actual-rustc.d")).read_bytes()
+                  assert b"go_recover.rs" in dep and b"go_callable.rs" in dep and b"src/go/defernil.rs" in dep
+                  assert (root/"defernil"/(mode+".stdout")).read_bytes()==(root/"defernil"/(mode+".stderr")).read_bytes()==b""
+          else:
+              assert x["status"]=="structured-refusal" and x["translation"]["exit"]==2 and not x.get("profiles")
+              assert not (root/"defernil"/"generated").exists()
+          PY
+      - name: Retain current new candidate and prior exact oracle only
+        if: always()
+        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f
+        with:
+          name: typed-ir-retained-defernil-${{ github.run_id }}-${{ github.run_attempt }}-${{ github.sha }}
+          retention-days: 14
+          if-no-files-found: warn
+          path: |
+            ${{ runner.temp }}/defernil-provenance.txt
+            ${{ runner.temp }}/defernil-proof/*.json
+            ${{ runner.temp }}/defernil-proof/*/*.json
+            ${{ runner.temp }}/defernil-proof/*/*.stdout
+            ${{ runner.temp }}/defernil-proof/*/*.stderr
+            ${{ runner.temp }}/defernil-proof/*/*.status
+            ${{ runner.temp }}/defernil-proof/*/*.d
+            ${{ runner.temp }}/defernil-proof/*/source/*
+            ${{ runner.temp }}/defernil-proof/*/generated/src/**/*.rs
+            ${{ runner.temp }}/defernil-proof/*/generated/go2rust-*.json
+            ${{ runner.temp }}/defernil-proof/*/generated/Cargo.*
+            ${{ runner.temp }}/defernil-proof/*/generated/LICENSE*
+            ${{ runner.temp }}/defernil-proof/*/generated/PATENTS-Go
+            ${{ runner.temp }}/defernil-proof/*/generated/rustfmt.toml
