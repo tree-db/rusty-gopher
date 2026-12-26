@@ -59,6 +59,24 @@ func text(n int)string{s:="";for i:=0;i<n;i++{s+="x"};return s}
 func bytes(s string)[]byte{return []byte(s)}
 func main(){b:=bytes(text(33));v:=append(b,1);v[0]=9;println(make([]byte,1));println(b[0])}
 `,"builtin slice print requires proved equivalent descriptor capacity"},
+        {"proved-length-string-to-array-pointer-view",`package main
+func text(n int)string{s:="";for i:=0;i<n;i++{s+="x"};return s}
+func main(){b:=[]byte(text(33));a:=(*[2]byte)(b);println(a[:])}
+`,""},
+        {"unknown-returned-slice-array-pointer-view",`package main
+func text(n int)string{s:="";for i:=0;i<n;i++{s+="x"};return s}
+func bytes(s string)[]byte{return []byte(s)}
+func main(){b:=bytes(text(33));a:=(*[2]byte)(b);println(a[:])}
+`,"builtin slice print requires proved equivalent descriptor capacity"},
+        {"unknown-cap-reslice-derived-array-pointer-view",`package main
+func text(n int)string{s:="";for i:=0;i<n;i++{s+="x"};return s}
+func main(){b:=[]byte(text(33));v:=b[:34:34];a:=(*[34]byte)(v);println(a[:])}
+`,"builtin slice print requires proved equivalent descriptor capacity"},
+        {"unknown-returned-slice-array-conversion-before-independent-print",`package main
+func text(n int)string{s:="";for i:=0;i<n;i++{s+="x"};return s}
+func bytes(s string)[]byte{return []byte(s)}
+func main(){a:=[2]byte(bytes(text(33)));println(a[0]);println(make([]byte,1))}
+`,"builtin slice print requires proved equivalent descriptor capacity"},
         {"unknown-cap-direct-make",`package main
 func text(n int)string{s:="";for i:=0;i<n;i++{s+="x"};return s}
 func main(){b:=[]byte(text(33));println(make([]byte,0,cap(b)))}
