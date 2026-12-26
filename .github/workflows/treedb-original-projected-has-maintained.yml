@@ -51,7 +51,7 @@ jobs:
           printf '%s  %s\n' \
             '006291c0c0e14af72b4c9c54e77d214e4b5ef54497c29b6562e85bb951e8f995' docs/typed-ir-original-observer-reader.md \
             '0b01bdcaa1723ae1e2e861559b93137b9ad39c2a038078b04dd9de8cbeb02f82' scripts/verify/qualify-treedb-original-observer-maintained.py \
-            '30a25c1c8ed702073b9983bbe5cf931ac93d1754f5427106a8ca1cf8b5252c47' scripts/verify/qualify-treedb-original-projected-has-maintained.py \
+            '6eb825a9c8d8ed15175325dfed780b8af10cba4e11d38d0a0f83e1b6cfcf13c5' scripts/verify/qualify-treedb-original-projected-has-maintained.py \
             '357bb4404c10ad2b35b4b65dab414e578a06c4ecd64e40fa93e2bae78a03b8e2' testdata/typed_ir/treedb_readonly_original_projected_methods/reader.rs \
             'c4f07dbb744e19a9bf066ab3dd03cdcc27209bd9bea8082ed8c2097604659251' testdata/typed_ir/treedb_readonly_original_projected_methods/hand_operations.rs \
             '13a1d1f459ec2acd72325988ac11be45acae6c4944fc51d5e623992dd64da379' testdata/typed_ir/treedb_readonly_original_projected_methods/projection-source-pins.json \
@@ -184,6 +184,7 @@ jobs:
           fetch_exact 17879099916 141465246 '776e5b2b3f918f2a64c822987d65ed86c41e388ce5c2d58c977e58d40638d10b' "$tmp/retained-actual-revised-observer-source.zip"
           fetch_exact 17879033524 9976996 '564d95455444677f3baf58ecbf09828facfe9b6027f8932281ca1c4d24826efb' "$tmp/retained-actual-revised-observer-runtime.zip"
           fetch_exact 17887180315 112272185 'e046b30dcfaf0a47e0c98fd1aad972cf409eb6882e9e13604ca35e53a70ca436' "$tmp/retained-actual-projected-has-source.zip"
+          fetch_exact 17888890410 29089813 '30190cf594866380194d9976d155bc9d0e3bdbd589ee59f5045807a71aa30bca' "$tmp/retained-first-maintained-source-only-stop.zip"
           fetch_exact 17886568057 10128996 '24c97bec55b2feb33aa197037ecab895b3b78fabcd8580ab8959bbd235abe160' "$tmp/retained-actual-projected-has-runtime.zip"
       - name: Actual fresh integrated compiler source-only rejoin; no previous or current runtime
         shell: bash
@@ -200,7 +201,8 @@ jobs:
             --revised-source-artifact "$tmp/retained-actual-revised-observer-source.zip" \
             --revised-runtime-artifact "$tmp/retained-actual-revised-observer-runtime.zip" \
             --projected-source-artifact "$tmp/retained-actual-projected-has-source.zip" \
-            --projected-runtime-artifact "$tmp/retained-actual-projected-has-runtime.zip"
+            --projected-runtime-artifact "$tmp/retained-actual-projected-has-runtime.zip" \
+            --previous-stop-artifact "$tmp/retained-first-maintained-source-only-stop.zip"
           test -f "$proof/RESULT.json"
           test ! -e "$proof/STOP.json"
           test -z "$(git status --porcelain=v1 --untracked-files=all)"
