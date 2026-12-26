@@ -1,0 +1,27 @@
+package lib
+
+var backing=[]byte{0,255,7,65,128}
+
+func Bytes(code uint8) []byte {
+    switch code {
+    case 0:
+        return nil
+    case 1:
+        return []byte{}
+    case 2:
+        return backing[1:4]
+    case 3:
+        return backing[:0]
+    case 4:
+        return []byte{0,255,128}
+    default:
+        return backing
+    }
+}
+func Mutate(index int, value byte) bool {
+    if index<0 || index>=len(backing){return false}
+    backing[index]=value
+    return true
+}
+func Wrong() string { return "not bytes" }
+func BytesWithInput(input []byte) []byte { return input }
