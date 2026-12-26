@@ -165,6 +165,45 @@ func typedIRRegionChannelShape(t types.Type)(found,valid bool){
  }
  return found,true
 }
+// A compound-only comparable array/record of existing channel headers
+// has ordinary Go equality semantics if the entire actual component was
+// independently proved ordinary. The direct/compound effect fence and
+// downstream shared-carrier checks still own every transport.
+func typedIRRegionCompoundChannelComparable(t types.Type,active map[types.Type]bool)bool{
+ if t==nil||active[t]||!types.Comparable(t){return false}
+ active[t]=true;defer delete(active,t)
+ switch x:=types.Unalias(t).Underlying().(type){
+ case *types.Chan:return true
+ case *types.Array:return typedIRRegionCompoundChannelComparable(x.Elem(),active)
+ case *types.Struct:
+  for j:=0;j<x.NumFields();j++{if !typedIRRegionCompoundChannelComparable(x.Field(j).Type(),active){return false}}
+  return true
+ case *types.Basic:
+  switch x.Kind(){case types.Bool,types.Int,types.Int8,types.Int16,types.Int32,types.Int64,types.Uint,types.Uint8,types.Uint16,types.Uint32,types.Uint64,types.Float32,types.Float64,types.String:return true}
+ }
+ return false
+}
+func typedIRRegionCompoundChannelValue(t types.Type)bool{
+ hit,valid:=typedIRRegionChannelShape(t)
+ return hit&&!valid&&typedIRRegionCompoundChannelComparable(t,map[types.Type]bool{})
+}
+func typedIRRegionCompoundChannelInterfaceEffect(p *IRProgram,f *IRFunction,i IRInstr)bool{
+ if len(i.Inputs)!=1||len(i.Places)!=0||i.Symbol!=0||i.Callee!=0||i.Type==0||int(i.Type)>=len(p.Types)||p.Types[i.Type].ID!=i.Type{return false}
+ src,e:=irInterfaceValueType(p,f,i.Inputs[0]);if e!=nil||src==nil{return false}
+ switch i.Op{
+ case IRBox:
+  if len(i.Results)!=1||!typedIRRegionCompoundChannelValue(src){return false}
+  dst,e:=irInterfaceValueType(p,f,i.Results[0]);if e!=nil||dst==nil||!types.Identical(dst,p.Types[i.Type].Go)||!types.AssignableTo(src,dst){return false}
+  _,ok:=typedIRRuntimeInterface(dst);return ok
+ case IRTypeAssert:
+  if len(i.Results)!=2{return false}
+  iface,ok:=typedIRRuntimeInterface(src);if !ok{return false}
+  dst,e:=irInterfaceValueType(p,f,i.Results[0]);flag,e2:=irInterfaceValueType(p,f,i.Results[1])
+  return e==nil&&e2==nil&&dst!=nil&&types.Identical(dst,p.Types[i.Type].Go)&&types.Identical(flag,types.Typ[types.Bool])&&
+   typedIRRegionCompoundChannelValue(dst)&&types.AssertableTo(iface,dst)
+ }
+ return false
+}
 // A fully ordinary channel box can require the ordinary interface
 // representation even when its concrete channel and static interface
 // types could individually be carried by the shared runtime. This
@@ -175,7 +214,7 @@ func typedIRRegionChannelBoxMaterial(p *IRProgram,q *typedIRInterfacePlanner,f *
     len(i.Inputs)!=1||len(i.Results)!=1||len(i.Places)!=0||i.Symbol!=0||i.Callee!=0||i.Type==0||int(i.Type)>=len(p.Types)||p.Types[i.Type].ID!=i.Type{return false}
  src,e:=irInterfaceValueType(p,f,i.Inputs[0]);dst,e2:=irInterfaceValueType(p,f,i.Results[0])
  if e!=nil||e2!=nil||src==nil||dst==nil||!types.Identical(dst,p.Types[i.Type].Go)||!types.AssignableTo(src,dst){return false}
- if _,ok:=types.Unalias(src).Underlying().(*types.Chan);!ok{return false}
+ if _,ok:=types.Unalias(src).Underlying().(*types.Chan);!ok&&!typedIRRegionCompoundChannelInterfaceEffect(p,f,i){return false}
  if _,ok:=typedIRRuntimeInterface(dst);!ok{return false}
  var id IRTypeID
  for j,row:=range p.Types[1:]{if row.Go==nil||!types.Identical(row.Go,src){continue};if id!=0||row.ID!=IRTypeID(j+1){return false};id=row.ID}
@@ -213,9 +252,11 @@ func typedIRRegionOrdinaryEffect(p *IRProgram,f *IRFunction,i IRInstr)bool{
  if i.Symbol!=0&&int(i.Symbol)<len(p.Symbols)&&p.Symbols[i.Symbol].Kind==IRSymbolVar&&!observe(p.Symbols[i.Symbol].Type){return false}
  // Compound-only values may still use the original ordinary memory
  // carrier (for example a parent-owned slice of channel headers). The
- // new direct identity path does not authorize a mixed direct/compound
- // operation or a dynamic box/assertion of an aggregate channel shape.
- if compound&&(channel||i.Op==IRBox||i.Op==IRTypeAssert){return false}
+ // new direct identity path does not authorize mixed direct/compound
+ // operations. A wholly compound checked box/comma-ok assertion may
+ // remain eligible, but the complete component cut still owns it.
+ if compound&&channel{return false}
+ if compound&&(i.Op==IRBox||i.Op==IRTypeAssert)&&!typedIRRegionCompoundChannelInterfaceEffect(p,f,i){return false}
  if channel{
   switch i.Op{
   case IRDeclare,IRZero,IRLoad,IRStore,IRTuple,IRExtract,IRConvert,IRMake,IRBox,IRTypeAssert,IRIsNil,IRLen,IRCap:
@@ -574,6 +615,9 @@ func prepareTypedIRParentRegionCandidate(p *IRProgram,q *typedIRInterfacePlanner
  }
  for f:=range ordinary{
   for _,ids:=range [][]IRSymbolID{f.Params,f.Results}{for _,id:=range ids{if !sameValue(p.Symbols[id].Type){material=true}}}
+  for _,id:=range f.Locals{if !typedIRSharedCarrierValue(p.Types[p.Symbols[id].Type].Go,p.GoSizes,map[types.Type]bool{},true,empty){material=true}}
+  for _,v:=range f.Values[1:]{if !typedIRSharedCarrierValue(p.Types[v.Type].Go,p.GoSizes,map[types.Type]bool{},false,empty){material=true}}
+  for _,pl:=range f.Places[1:]{if pl.Kind!=IRPlaceBlank&&!typedIRSharedCarrierValue(p.Types[pl.Type].Go,p.GoSizes,map[types.Type]bool{},true,empty){material=true}}
   for _,block:=range f.Blocks[1:]{for _,i:=range block.Instrs{if typedIRRegionChannelBoxMaterial(p,q,f,i){material=true}}}
  }
  if !material{return nil}
@@ -624,5 +668,6 @@ func prepareTypedIRParentRegionCandidate(p *IRProgram,q *typedIRInterfacePlanner
 // Reuse the ordinary emitter's type/effect rules, forcing addressable
 // Place cells for this exact site inside the otherwise shared entry frame.
 func(e irRustEmitter) parentOrdinaryRegion()irRustEmitter{
+ if e.sharedPointers!=nil{e.regionProof=e.sharedPointers.region}
  e.sharedPointers=nil;e.frozenArrays=nil;e.parentHeader=false;e.ordinaryRegion=true;return e
 }

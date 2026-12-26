@@ -198,7 +198,7 @@ func (e *irRustEmitter) interfaceCompare(t types.Type,left,right string,depth in
     case *types.Pointer:
         return fmt.Sprintf("Ok::<bool,crate::go_interface::EqualityFault>((%s).same(%s))",left,right),nil
     case *types.Chan:
-        if depth!=0{return "",fmt.Errorf("boxed channel aggregate comparison requires a separate checked carrier")}
+        if depth!=0&&!e.compoundChannelBox{return "",fmt.Errorf("boxed channel aggregate comparison requires a separate checked carrier")}
         if err:=e.checkedBoxedOrdinaryChannel(t);err!=nil{return "",err}
         return fmt.Sprintf("Ok::<bool,crate::go_interface::EqualityFault>((%s).same(%s))",left,right),nil
     case *types.Struct:
@@ -230,7 +230,7 @@ func (e *irRustEmitter) interfaceKeyValidation(t types.Type,ref string,depth int
     case *types.Basic,*types.Pointer:
         return "Ok::<(),crate::go_interface::EqualityFault>(())",nil
     case *types.Chan:
-        if depth!=0{return "",fmt.Errorf("boxed channel aggregate comparison requires a separate checked carrier")}
+        if depth!=0&&!e.compoundChannelBox{return "",fmt.Errorf("boxed channel aggregate comparison requires a separate checked carrier")}
         if err:=e.checkedBoxedOrdinaryChannel(t);err!=nil{return "",err}
         return "Ok::<(),crate::go_interface::EqualityFault>(())",nil
     case *types.Struct:
@@ -339,7 +339,13 @@ func (e *irRustEmitter) interfaceInstruction(i IRInstr)(string,bool,error){
         if len(i.Inputs)!=1||len(i.Results)!=1||i.Type==0||int(i.Type)>=len(e.p.Types){return "",true,fmt.Errorf("malformed typed interface box")}
         src,err:=valueType(i.Inputs[0]);if err!=nil{return "",true,err}
         plan,err:=q.Box(src,e.p.Types[i.Type].Go);if err!=nil{return "",true,err}
-        expr,err:=e.interfaceBoxExpression(plan,e.value(i.Inputs[0]));if err!=nil{return "",true,err}
+        boxEmitter:=*e
+        boxEmitter.compoundChannelBox=false
+        if r:=e.regionProof;r!=nil&&r.p==e.p&&e.sharedPointers==nil&&
+            (r.owns(e.fn)||r.at(e.fn,e.block,e.instructionIndex,i))&&typedIRRegionCompoundChannelInterfaceEffect(e.p,e.fn,i){
+            boxEmitter.compoundChannelBox=true
+        }
+        expr,err:=boxEmitter.interfaceBoxExpression(plan,e.value(i.Inputs[0]));if err!=nil{return "",true,err}
         return e.value(i.Results[0])+" = "+expr+";",true,nil
     case IRTypeAssert:
         if len(i.Inputs)!=1||(len(i.Results)!=1&&len(i.Results)!=2)||i.Type==0||int(i.Type)>=len(e.p.Types){return "",true,fmt.Errorf("malformed typed interface assertion")}
