@@ -269,8 +269,10 @@ func (t *typedIRReadableLocalTemplate) finish(p *IRProgram, fn *IRFunction, body
 		}
 		// The slot is an identifier token, never a substring of a larger
 		// name, a raw identifier, a character literal or a lifetime.
+		// Rust 2021 also reserves identifier prefixes immediately followed
+		// by a double quote, apostrophe, or hash (e.g. name"literal").
 		if i>0&&(readableLocalIdentifierByte(body[i-1])||body[i-1]>=128||body[i-1]=='#'||body[i-1]=='\'')||
-			end+1<len(body)&&(readableLocalIdentifierByte(body[end+1])||body[end+1]>=128||body[end+1]=='\''){
+			end+1<len(body)&&(readableLocalIdentifierByte(body[end+1])||body[end+1]>=128||body[end+1]=='\''||body[end+1]=='"'||body[end+1]=='#'){
 			return "",fmt.Errorf("readable local frame is not a standalone identifier")
 		}
 		seen[serial-1]=true

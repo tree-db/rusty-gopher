@@ -129,6 +129,28 @@ func TestReadableLocalTemplateRejectsInvalidTransport(t *testing.T){
 			}
 		}
 	}
+	// The opposite direction is a Rust 2021 reserved identifier prefix:
+	// slot followed immediately by a quote or hash. A separated token
+	// sequence is valid transport (these are lexical unit templates).
+	for _,suffix:=range []string{`"text"`,`#"text"`}{
+		for _,separator:=range []string{""," ","/* separator */"}{
+			template:=&typedIRReadableLocalTemplate{owner:fn}
+			var body strings.Builder
+			body.WriteString("fn boundary(){\n")
+			body.WriteString(template.issue(fn,id))
+			body.WriteString(separator)
+			body.WriteString(suffix)
+			body.WriteString(";\n")
+			for _,other:=range ids{if other!=id{fmt.Fprintf(&body,"let %s = 0;\n",template.issue(fn,other))}}
+			body.WriteString("}\n")
+			got,err:=template.finish(p,fn,body.String())
+			if separator==""{
+				if err==nil||!strings.Contains(err.Error(),"not a standalone identifier"){t.Fatalf("reserved identifier prefix %q accepted: %v",suffix,err)}
+			}else if err!=nil||!strings.Contains(got,separator+suffix)||readableLocalRawControl(got){
+				t.Fatalf("separated following literal boundary %q %q changed: %q %v",suffix,separator,got,err)
+			}
+		}
+	}
 	unfinished:=&typedIRReadableLocalTemplate{owner:fn}
 	broken:=strings.TrimSuffix(unfinished.issue(fn,id),"\x00")
 	if _,err:=unfinished.finish(p,fn,broken);err==nil||!strings.Contains(err.Error(),"unclosed"){t.Fatalf("incomplete frame: %v",err)}
