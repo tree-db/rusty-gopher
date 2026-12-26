@@ -33,13 +33,13 @@ func typedIRInterfaceHeaderPrintScope(p *IRProgram,q *typedIRInterfacePlanner)bo
 // leaves and one-word wrappers can recover the actual Rust location
 // through the same checked representation. An unsupported direct
 // callable/unsafe payload is refused, not treated as indirect storage.
-func typedIRInterfaceDiagnosticDirect(p *IRProgram,t types.Type,expr string,active map[types.Type]bool)(string,bool,error){
+func typedIRInterfaceDiagnosticDirect(p *IRProgram,q *typedIRInterfacePlanner,t types.Type,expr string,active map[types.Type]bool)(string,bool,error){
  if p==nil||p.GoSizes==nil||t==nil||active[t]{return "",false,fmt.Errorf("unproved interface diagnostic type layout")}
  if p.GoSizes.Sizeof(t)!=8{return "",false,nil}
  active[t]=true;defer delete(active,t)
  switch x:=types.Unalias(t).Underlying().(type){
  case *types.Pointer:
-  if !typedIRInterfaceDiagnosticPointerScope(p,t){return "",true,fmt.Errorf("builtin interface diagnostic pointer requires proved stable direct Go location")}
+  if !typedIRInterfaceDiagnosticPointerScope(p,q,t){return "",true,fmt.Errorf("builtin interface diagnostic pointer requires proved stable direct Go location")}
   return "("+expr+").interface_diagnostic_data_address()",true,nil
  case *types.Map,*types.Chan:
   return "("+expr+").interface_diagnostic_data_address()",true,nil
@@ -48,7 +48,7 @@ func typedIRInterfaceDiagnosticDirect(p *IRProgram,t types.Type,expr string,acti
  case *types.Basic:
   if x.Kind()==types.UnsafePointer{return "",true,fmt.Errorf("builtin interface diagnostic unsafe pointer carrier not admitted")}
  case *types.Array:
-  if x.Len()==1{return typedIRInterfaceDiagnosticDirect(p,x.Elem(),"("+expr+").0[0]",active)}
+  if x.Len()==1{return typedIRInterfaceDiagnosticDirect(p,q,x.Elem(),"("+expr+").0[0]",active)}
  case *types.Struct:
   fields:=make([]*types.Var,x.NumFields())
   for j:=range fields{fields[j]=x.Field(j)}
@@ -57,7 +57,7 @@ func typedIRInterfaceDiagnosticDirect(p *IRProgram,t types.Type,expr string,acti
   var direct string
   for j,f:=range fields{
    if offsets[j]!=0||p.GoSizes.Sizeof(f.Type())!=8{continue}
-   code,hit,err:=typedIRInterfaceDiagnosticDirect(p,f.Type(),"("+expr+")."+irInterfaceField(j,f),active)
+   code,hit,err:=typedIRInterfaceDiagnosticDirect(p,q,f.Type(),"("+expr+")."+irInterfaceField(j,f),active)
    if err!=nil{return "",hit,err}
    if hit{
     if direct!=""{return "",true,fmt.Errorf("ambiguous direct interface diagnostic record")}
@@ -122,7 +122,7 @@ func(e irRustEmitter) interfaceHeaderPrintOperand(v IRValueID,id IRTypeID)(strin
  sort.Slice(tags,func(i,j int)bool{return tags[i].ID<tags[j].ID})
  arms:=[]string{"None => 0usize"}
  for _,d:=range tags{
-  code,direct,err:=typedIRInterfaceDiagnosticDirect(p,d.Go,"__rg_concrete",map[types.Type]bool{})
+  code,direct,err:=typedIRInterfaceDiagnosticDirect(p,q,d.Go,"__rg_concrete",map[types.Type]bool{})
   if err!=nil{return "",err}
   body:="__rg_header.diagnostic_payload_address()"
   if direct{

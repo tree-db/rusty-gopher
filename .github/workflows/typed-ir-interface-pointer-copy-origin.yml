@@ -1,0 +1,57 @@
+name: Checked pointer copies and synthetic receiver diagnostic origins
+on:
+  pull_request:
+    paths:
+      - '.github/workflows/typed-ir-interface-pointer-copy-origin.yml'
+      - 'internal/compiler/**'
+permissions:
+  contents: read
+concurrency:
+  group: typed-ir-interface-pointer-copy-origin-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+jobs:
+  interface-pointer-copy-origin:
+    name: Optional / interface pointer copy origin
+    if: ${{ github.event.pull_request.head.repo.full_name == github.repository && github.head_ref == 'generic/checked-interface-pointer-copy-origin' && github.base_ref == 'qualification/interface-pointer-copy-origin-c1eb51dd' && github.run_attempt == 1 }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    env:
+      GOTOOLCHAIN: local
+      GOENV: 'off'
+      GOWORK: 'off'
+      GOFLAGS: ''
+      GOOS: linux
+      GOARCH: amd64
+      GOAMD64: v1
+      CGO_ENABLED: '0'
+      GOEXPERIMENT: ''
+      GODEBUG: ''
+      GOFIPS140: 'off'
+      GOCACHEPROG: ''
+      GOMAXPROCS: '2'
+      GOTELEMETRY: 'off'
+      GOPROXY: 'off'
+      GOSUMDB: 'off'
+      RUSTUP_TOOLCHAIN: '1.93.1'
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          persist-credentials: false
+          fetch-depth: 2
+      - uses: ./.github/actions/toolchain
+      - name: Qualify source-only pointer copies and exact synthetic receiver refusals
+        shell: bash
+        env:
+          EVENT_HEAD: ${{ github.event.pull_request.head.sha }}
+          EXPECTED_BASE: c1eb51ddb99fb4ef163480d3e10f073f59973784
+        run: |
+          set -euo pipefail
+          test "$GITHUB_RUN_ATTEMPT" = 1
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          test "$(git rev-parse HEAD^1)" = "$EXPECTED_BASE"
+          test "$(git rev-parse HEAD^2)" = "$EVENT_HEAD"
+          test "$(git rev-parse HEAD^{tree})" = "$(git rev-parse "$EVENT_HEAD^{tree}")"
+          test -z "$(git status --porcelain --untracked-files=all)"
+          test "$(git rev-parse HEAD^1^{tree})" = 00947e2e43b35c4e96cd9e6e3fce501101e98474
+          test "$(git diff --name-only HEAD^1 HEAD)" = "$(printf '%s\n' '.github/workflows/typed-ir-interface-pointer-copy-origin.yml' 'internal/compiler/typed_ir_interface_pointer_copy_origin_test.go' 'internal/compiler/typed_ir_interface_pointer_diagnostic.go' 'internal/compiler/typed_ir_interface_pointer_diagnostic_test.go' 'internal/compiler/typed_ir_interface_print.go')"
+          go test -count=1 -v -run '^TestTypedIRInterfacePointerCopyAndSyntheticOrigins$' ./internal/compiler
