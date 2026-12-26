@@ -1,6 +1,8 @@
 package compiler
 
 import (
+    "go/token"
+    "go/types"
     "runtime"
     "strings"
     "testing"
@@ -56,6 +58,16 @@ func main(){
  var other any=int(1);println(b==other,(<-c).(uint64))
 }
 `,-1},
+  {"map-equality-same-tag-through-named-copy",`package main
+type Key interface{}
+func compare(c chan any){c<-uint64(3)}
+func main(){
+ c:=make(chan any);go compare(c);m:=map[int]int{1:9};var a any=m;var b Key=a
+ var other any=map[int]int{2:8}
+ n:=1;if n<0{println(b==other)}
+ println((<-c).(uint64))
+}
+`,-1},
   {"capture-reboxed-map",`package main
 type Local interface{}
 func main(){
@@ -103,6 +115,57 @@ func main(){x:=any(dictionary);var selected ChannelValue=x;c:=make(chan any);go 
        if err=emitTypedIR(p,q);err!=nil{t.Fatal(err)}
        out:=string(p.Compiler.files["src/go/program.rs"])
        if !strings.Contains(out,"crate::go_shared_empty_interface::SharedInterface::boxed")||strings.Contains(out,"crate::go_interface::BoxBuilder::<"){t.Fatal("map-free pointer send did not stay on shared carrier")}
+       return
+     }
+     if row.name=="map-equality-through-named-copy"||row.name=="map-equality-same-tag-through-named-copy"{
+       // The older isolated header certificate still refuses both inputs.
+       // The new ordinary representation region may admit only a proved
+       // different dynamic tag comparison, not map equality itself.
+       origins:=prepareTypedIRParentDynamicOrigins(p,q)
+       if origins==nil{t.Fatal("missing actual directional origin proof")}
+       same:=row.name=="map-equality-same-tag-through-named-copy"
+       mapT:=types.NewMap(types.Typ[types.Int],types.Typ[types.Int])
+       rightT:=types.Type(types.Typ[types.Int]);if same{rightT=mapT}
+       precise:=func(v IRValueID,want types.Type)bool{
+         actual:=origins.rows[origins.node(root,v)]
+         if actual==nil||actual.top{return false}
+         found:=0
+         for id,set:=range actual.tags{if !set||id==0{continue};d:=origins.boxed[id];if d==nil||!types.Identical(d.Go,want){return false};found++}
+         return found==1
+       }
+       countEq,mapBox,rebox:=0,false,false
+       for _,block:=range root.Blocks[1:]{for j,i:=range block.Instrs{
+         if i.Op==IRBox&&len(i.Inputs)==1&&len(i.Results)==1{
+           src,e:=irInterfaceValueType(p,root,i.Inputs[0]);if e!=nil{t.Fatal(e)}
+           if types.Identical(src,mapT){mapBox=true
+             if !same&&(shared==nil||shared.region==nil||!shared.region.at(root,block.ID,j,i)||!shared.region.value(root,i.Results[0])){t.Fatal("map box not ordinary-confined")}
+           }
+           if typedIRSharedEmptyInterface(src){
+             dst,e:=irInterfaceValueType(p,root,i.Results[0]);if e!=nil{t.Fatal(e)}
+             box,e:=q.Box(src,dst);if e!=nil||box==nil||!box.ReuseDynamic{t.Fatal("checked named header reuse lost")}
+             rebox=true
+             if !same&&(shared==nil||shared.region==nil||!shared.region.at(root,block.ID,j,i)||!shared.region.value(root,i.Results[0])){t.Fatal("rebox not ordinary-confined")}
+           }
+         }
+         if i.Op!=IRBinary||i.Token!=token.EQL||len(i.Inputs)!=2{continue}
+         countEq++
+         if !precise(i.Inputs[0],mapT)||!precise(i.Inputs[1],rightT){t.Fatal("expected actual finite operand tags")}
+         common,ok:=origins.common(root,i);if !ok{t.Fatal("comparison not joined")}
+         if same{
+           if len(common)!=1||types.Comparable(common[0]){t.Fatal("actual common incomparable map tag lost")}
+         }else{
+           if len(common)!=0||shared==nil||shared.region==nil||!shared.region.at(root,block.ID,j,i){t.Fatal("different tag equality not confined to ordinary region")}
+         }
+       }}
+       if countEq!=1||!mapBox||!rebox||typedIRParentEqualityProof(p,q,root)==same{t.Fatal("wrong actual map comparison proof")}
+       if same{
+         if prepareTypedIRParentRegion(p,q,true)!=nil||err==nil||shared!=nil{t.Fatal("same dynamic map equality granted")}
+         return
+       }
+       if err!=nil||shared==nil||shared.region==nil{t.Fatalf("safe different-tag region refused: %v",err)}
+       if err=emitTypedIR(p,q);err!=nil{t.Fatal(err)}
+       out:=string(p.Compiler.files["src/go/program.rs"])
+       for _,part:=range []string{"crate::go_interface::BoxBuilder::<",".rebox_interface()",".go_equal(","crate::go_shared_empty_interface::SharedInterface::boxed"}{if !strings.Contains(out,part){t.Fatal("missing proved local/shared carrier "+part)}}
        return
      }
      if err==nil||shared!=nil{t.Fatal("unsupported boxed map crossed worker/equality boundary")}

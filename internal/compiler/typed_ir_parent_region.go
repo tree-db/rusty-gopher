@@ -1,0 +1,382 @@
+package compiler
+
+import (
+ "go/ast"
+ "go/types"
+ "slices"
+)
+
+// An ordinary representation region is a property of actual checked
+// storage/SSA lifetime and effects, not the spelling of a Go type. Keep
+// instructions in their existing CFG order; only select a renderer. Actual
+// worker reachability and transport/opaque effects, not an instruction's
+// time before or after a launch, determine which reference components need
+// the shared representation. Entry-local components may remain ordinary
+// throughout the actual command.
+type typedIRParentRegion struct{
+ p *IRProgram
+ entry *IRFunction
+ functions map[*IRFunction]bool
+ values map[IRValueID]bool // carrier-dependent ordinary SSA values
+ slots map[IRSymbolID]bool
+ places map[IRPlaceID]bool
+ sites map[typedIRParentRegionSite]IRInstr
+ ordinaryRecords map[IRTypeID]bool
+}
+type typedIRParentRegionSite struct{f *IRFunction;b IRBlockID;j int}
+func(r *typedIRParentRegion) owns(f *IRFunction)bool{return r!=nil&&r.functions[f]}
+func(r *typedIRParentRegion) value(f *IRFunction,id IRValueID)bool{return r!=nil&&f==r.entry&&r.values[id]}
+func(r *typedIRParentRegion) slot(f *IRFunction,id IRSymbolID)bool{return r!=nil&&f==r.entry&&r.slots[id]}
+func(r *typedIRParentRegion) place(f *IRFunction,id IRPlaceID)bool{return r!=nil&&f==r.entry&&r.places[id]}
+func(r *typedIRParentRegion) record(id IRTypeID)bool{return r!=nil&&r.ordinaryRecords[id]}
+func(r *typedIRParentRegion) at(f *IRFunction,b IRBlockID,j int,i IRInstr)bool{
+ if r==nil||r.p==nil||f!=r.entry||r.p.Function(f.Symbol)!=f{return false}
+ a,ok:=r.sites[typedIRParentRegionSite{f,b,j}]
+ if !ok||a.Op!=i.Op||a.Span!=i.Span||a.Type!=i.Type||a.Symbol!=i.Symbol||a.Callee!=i.Callee||a.Instance!=i.Instance||
+ a.Closure!=i.Closure||a.Receiver!=i.Receiver||a.DeclaringReceiver!=i.DeclaringReceiver||a.Spread!=i.Spread||
+ a.Ellipsis!=i.Ellipsis||a.Token!=i.Token||a.Index!=i.Index||a.BoundMask!=i.BoundMask||a.SelectDefault!=i.SelectDefault||
+ !slices.Equal(a.Inputs,i.Inputs)||!slices.Equal(a.Results,i.Results)||!slices.Equal(a.Places,i.Places)||
+ !slices.Equal(a.FieldPath,i.FieldPath)||!slices.Equal(a.SelectCases,i.SelectCases)||!slices.EqualFunc(a.CompositeKeys,i.CompositeKeys,func(x,y []int)bool{return slices.Equal(x,y)}){return false}
+ if a.Constant==nil||i.Constant==nil{return a.Constant==i.Constant}
+ return a.Constant.Kind()==i.Constant.Kind()&&a.Constant.ExactString()==i.Constant.ExactString()
+}
+func typedIRRegionCloneInstruction(i IRInstr)IRInstr{
+ i.Inputs=slices.Clone(i.Inputs);i.Results=slices.Clone(i.Results);i.Places=slices.Clone(i.Places)
+ i.FieldPath=slices.Clone(i.FieldPath);i.SelectCases=slices.Clone(i.SelectCases)
+ keys:=make([][]int,len(i.CompositeKeys));for j,k:=range i.CompositeKeys{keys[j]=slices.Clone(k)};i.CompositeKeys=keys
+ return i
+}
+
+// Boundary values must have the ordinary and shared value representation
+// in common, with no retained alias to storage. Use the actual shared
+// value proof and recursively require a value-only shape. Any new shared
+// runtime kind still needs an explicit value-shape proof here.
+func typedIRRegionCommonValue(t types.Type,sizes types.Sizes,active map[types.Type]bool)bool{
+ if t==nil||active[t]||!typedIRSharedCarrierValue(t,sizes,map[types.Type]bool{},false,false){return false}
+ active[t]=true;defer delete(active,t)
+ switch x:=types.Unalias(t).Underlying().(type){
+ case *types.Basic:return true
+ case *types.Array:return typedIRRegionCommonValue(x.Elem(),sizes,active)
+ case *types.Struct:for j:=0;j<x.NumFields();j++{if !typedIRRegionCommonValue(x.Field(j).Type(),sizes,active){return false}};return true
+ case *types.Tuple:for j:=0;j<x.Len();j++{if !typedIRRegionCommonValue(x.At(j).Type(),sizes,active){return false}};return true
+ }
+ return false
+}
+
+// A true actual direct call uses the normalized IR argument signature.
+// Variadic packing/spread has already been lowered by the checked common
+// frontend to its exact final slice formal, so an ordinary call region
+// need not replace or reinterpret that behavior.
+func typedIRRegionDirectTarget(b *typedIRInstanceBindings,f *IRFunction,i IRInstr)(*IRFunction,bool){
+ if b==nil||i.Op!=IRCall||i.Callee!=0||i.Symbol==0||i.Instance==0||i.Closure!=0||i.Receiver!=IRReceiverNone||
+ i.DeclaringReceiver!=0||len(i.FieldPath)!=0||len(i.Places)!=0||i.Spread||len(i.SelectCases)!=0{return nil,false}
+ expr,src,_,ok:=typedIRWorkerLocalSource(b,f,i.Span,func(e ast.Expr)bool{_,ok:=e.(*ast.CallExpr);return ok})
+ if !ok||src==nil||src.Info==nil{return nil,false}
+ call:=expr.(*ast.CallExpr)
+ if call.Ellipsis.IsValid()!=i.Ellipsis{return nil,false}
+ var fn ast.Expr=ast.Unparen(call.Fun)
+ switch x:=fn.(type){case *ast.IndexExpr:fn=ast.Unparen(x.X);case *ast.IndexListExpr:fn=ast.Unparen(x.X)}
+ ident,ok:=fn.(*ast.Ident);if !ok{return nil,false}
+ origin,ok:=src.Info.Uses[ident].(*types.Func);if !ok||origin.Pkg()!=src.Type||origin.Parent()!=src.Type.Scope(){return nil,false}
+ ref,ok:=b.Graph.Resolve(f.Instance,call.Fun)
+ if !ok||ref.Kind!=typedIRDirectFunction||ref.Origin!=origin||ref.Instance!=i.Instance||ref.Closure!=0||ref.DynamicInterface{return nil,false}
+ target,inst,ok:=typedIRWorkerLocalGeneratedTarget(b,i,origin)
+ if !ok||target.Receiver!=0||target.Package!=f.Package||!typedIRStaticCallableFamilyBody(b,target)||inst.Signature.Recv()!=nil||
+ !types.Identical(ref.Signature,inst.Signature)||!typedIRMethodSiteIdentical(typedIRMethodSiteType(b.Program,i.Type),inst.Signature){return nil,false}
+ sig:=inst.Signature
+ if i.Ellipsis&&!sig.Variadic()||len(i.Inputs)!=sig.Params().Len()||len(i.Results)!=0&&len(i.Results)!=sig.Results().Len(){return nil,false}
+ for j,v:=range i.Inputs{t,err:=irInterfaceValueType(b.Program,f,v);if err!=nil||!types.Identical(t,sig.Params().At(j).Type()){return nil,false}}
+ for j,v:=range i.Results{t,err:=irInterfaceValueType(b.Program,f,v);if err!=nil||!types.Identical(t,sig.Results().At(j).Type()){return nil,false}}
+ return target,true
+}
+
+// Ordinary Rust type expansion follows the physical IR type rows. A
+// concrete record or interface header has a nominal Rust name, so that
+// expansion terminates there; the independently complete reached-type
+// walk below also checks every record field as its own root. A named
+// map/pointer/slice/array does not itself introduce a Rust nominal shell.
+// The recursive-slice provider is separate and excludes shared programs.
+func typedIRRegionFiniteRustType(p *IRProgram,id IRTypeID,active,done map[IRTypeID]bool)bool{
+ if id==0||int(id)>=len(p.Types)||p.Types[id].ID!=id{return false}
+ if done[id]{return true}
+ if active[id]{return false}
+ active[id]=true;defer delete(active,id)
+ t:=p.Types[id]
+ check:=func(id IRTypeID)bool{return typedIRRegionFiniteRustType(p,id,active,done)}
+ optional:=func(id IRTypeID)bool{return id==0||check(id)}
+ ok:=true
+ switch t.Kind{
+ case IRTypeNamed:ok=check(t.Underlying)
+ case IRTypePointer,IRTypeSlice,IRTypeArray,IRTypeChan:ok=check(t.Elem)
+ case IRTypeMap:ok=check(t.Key)&&check(t.Elem)
+ case IRTypeTuple:
+  for _,f:=range t.Fields{if !check(f.Type){ok=false;break}}
+ case IRTypeSignature:
+  ok=optional(t.Receiver)
+  for _,ids:=range [][]IRTypeID{t.Params,t.Results}{for _,id:=range ids{if !check(id){ok=false}}}
+ case IRTypeRangeState:ok=check(t.RangeSource)&&optional(t.RangeKey)&&optional(t.RangeValue)
+ case IRTypeStruct,IRTypeInterface,IRTypeBasic:
+  // Nominal record/header (or leaf scalar) does not expand its payload.
+ default:ok=false
+ }
+ if ok{done[id]=true}
+ return ok
+}
+
+func typedIRRegionChannelType(t types.Type)bool{if t==nil{return false};_,ok:=types.Unalias(t).Underlying().(*types.Chan);return ok}
+func typedIRRegionOrdinaryEffect(p *IRProgram,f *IRFunction,i IRInstr)bool{
+ // All channel carriers and effects stay with their independently checked
+ // shared provider. Other operations are the existing generic ordinary
+ // emitter's checked semantics, not a per-source translation.
+ for _,ids:=range [][]IRValueID{i.Inputs,i.Results}{for _,id:=range ids{
+  if id==0||int(id)>=len(f.Values){return false};tid:=f.Values[id].Type
+  if tid==0||int(tid)>=len(p.Types){return false}
+  if typedIRRegionChannelType(p.Types[tid].Go){return false}
+ }}
+ switch i.Op{
+ case IRConst,IRDeclare,IRZero,IRLoad,IRStore,IRUnary,IRBinary,IRConvert,IRTuple,IRExtract,IRAddress,
+  IRSliceView,IRAppend,IRCopy,IRLen,IRCap,IRMake,IRNew,IRBox,IRRangeInit,IRRangeNext,IRComposite,IRMapLookup,IRDelete,IRClear,IRIsNil:return true
+ case IRTypeAssert:return len(i.Results)==2
+ case IRCall:
+  if i.Callee!=0||i.Symbol==0||int(i.Symbol)>=len(p.Symbols){return false}
+  row:=p.Symbols[i.Symbol]
+  if row.Kind==IRSymbolFunc{return true} // exact target is separately rejoined
+  if row.Kind!=IRSymbolBuiltin||row.Object==nil||types.Universe.Lookup(row.Object.Name())!=row.Object{return false}
+  switch row.Object.Name(){case "print","println","panic","len","cap","min","max","real","imag","complex":return true}
+ }
+ return false
+}
+
+// Two-state CFG reachability: a loop/reentry seen after any launch is
+// never classified as a uniquely pre-launch path. No motion, speculation,
+// source line ordering or assumption that one block has one execution.
+func typedIRRegionBeforeLaunch(f *IRFunction)(map[typedIRParentRegionSite]bool,bool){
+ if f==nil||f.Entry==0||int(f.Entry)>=len(f.Blocks){return nil,false}
+ type step struct{b IRBlockID;after bool}
+ todo:=[]step{{f.Entry,false}};seen:=map[step]bool{};before,after:=map[typedIRParentRegionSite]bool{},map[typedIRParentRegionSite]bool{}
+ launches:=0
+ for len(todo)>0{
+  st:=todo[len(todo)-1];todo=todo[:len(todo)-1];if seen[st]{continue};seen[st]=true
+  if st.b==0||int(st.b)>=len(f.Blocks)||f.Blocks[st.b].ID!=st.b{return nil,false}
+  block:=f.Blocks[st.b];post:=st.after
+  for j,i:=range block.Instrs{
+   key:=typedIRParentRegionSite{f,block.ID,j}
+   if i.Op==IRGo||i.Op==IRGoClosure{
+    launches++;post=true
+   }
+   if post{after[key]=true}else{before[key]=true}
+  }
+  switch block.Term.Kind{case IRJump,IRBranch,IRReturn,IRUnreachable:default:return nil,false}
+  for _,dst:=range block.Term.Targets{todo=append(todo,step{dst,post})}
+ }
+ if launches==0{return nil,false}
+ for k:=range after{delete(before,k)}
+ return before,true
+}
+
+// Reach only actual entry control-flow. Revisit of a loop after a launch
+// does not itself create a transport edge; reference components below are
+// conservatively joined across all reachable and unreachable physical uses.
+func typedIRRegionReachable(f *IRFunction)(map[typedIRParentRegionSite]bool,bool){
+ if f==nil||f.Entry==0||int(f.Entry)>=len(f.Blocks){return nil,false}
+ todo:=[]IRBlockID{f.Entry};seen:=map[IRBlockID]bool{};sites:=map[typedIRParentRegionSite]bool{}
+ for len(todo)>0{
+  id:=todo[len(todo)-1];todo=todo[:len(todo)-1]
+  if seen[id]{continue};seen[id]=true
+  if id==0||int(id)>=len(f.Blocks)||f.Blocks[id].ID!=id{return nil,false}
+  b:=f.Blocks[id]
+  for j:=range b.Instrs{sites[typedIRParentRegionSite{f,id,j}]=true}
+  switch b.Term.Kind{case IRJump,IRBranch,IRReturn,IRUnreachable:default:return nil,false}
+  todo=append(todo,b.Term.Targets...)
+ }
+ return sites,true
+}
+
+func prepareTypedIRParentRegion(p *IRProgram,q *typedIRInterfacePlanner,empty bool)*typedIRParentRegion{
+ if p==nil||q==nil||q.program!=p||q.inventoryPending||q.familyBindings==nil||q.familyBindings.Program!=p||
+ p.Entry==0||len(p.Packages)!=2||p.checkSourceSnapshot()!=nil{return nil}
+ if len(p.Packages[1].InitOrder)!=0||len(p.Packages[1].InitFuncs)!=0{return nil}
+ // The first proof has no package storage. Existing independently checked
+ // parent/global/frozen plans are unchanged, and no ordinary alias can
+ // become a cross-worker global by way of this cut.
+ for _,s:=range p.Symbols[1:]{if s.Kind==IRSymbolVar&&(s.Global||s.External){return nil}}
+ for _,demand:=range q.demanded{if demand{return nil}}
+ b:=q.familyBindings;entry:=p.Function(p.Entry)
+ if entry==nil||entry.Package!=1||entry.InitOwner||entry.Receiver!=0||entry.Body==nil||!typedIRParentEqualityProof(p,q,entry){return nil}
+ src:=p.SourcePackage(1);if src==nil||src.Type==nil||src.Info==nil||!src.Type.Complete()||len(src.Type.Imports())!=0{return nil}
+ reachable,ok:=typedIRRegionReachable(entry);if !ok{return nil}
+ calls:=map[typedIRParentRegionSite]*IRFunction{};out:=map[*IRFunction][]*IRFunction{}
+ var parentRoots,workerRoots []*IRFunction
+ for _,f:=range p.Functions{
+  if f==nil||p.Function(f.Symbol)!=f||f.Package!=1||f.InitOwner||f.Decl==nil&&f.Closure==0||f.Body==nil||f.ManualAdapter!=0||f.localResource!=nil||f.RangeDeferOwner!=0{return nil}
+  for _,block:=range f.Blocks[1:]{for j,i:=range block.Instrs{
+   site:=typedIRParentRegionSite{f,block.ID,j}
+   switch i.Op{
+   case IRGo,IRGoClosure:
+    if f!=entry{return nil}
+    if i.Op==IRGo&&verifyTypedIRGoInstruction(p,f,i)!=nil||i.Op==IRGoClosure&&verifyTypedIRGoClosureBinding(b,f,i,true)!=nil{return nil}
+    target:=p.Function(i.Symbol);if target==nil||target==entry{return nil};workerRoots=append(workerRoots,target)
+   case IRCall:
+    if i.Callee!=0||i.Symbol==0||int(i.Symbol)>=len(p.Symbols){return nil}
+    if p.Symbols[i.Symbol].Kind==IRSymbolBuiltin{continue}
+    target,ok:=typedIRRegionDirectTarget(b,f,i);if !ok{return nil}
+    calls[site]=target;out[f]=append(out[f],target)
+    if f==entry{parentRoots=append(parentRoots,target)}
+   // Unknown, methodful, indirect or deferred callable effects cannot
+   // hide an alias to pre-launch state in this first region proof.
+   case IRGoIndirect,IRGoMethod,IRCallInterface,IRFuncRef,IRMethodRef,IRMakeClosure,IRRangeFuncCall,IRDefer,IRManualInvoke,IRManualInit,IRManualLocalResourceInvoke,IRNativeReceiverGuard:return nil
+   }
+  }}
+ }
+ reach:=func(roots []*IRFunction)map[*IRFunction]bool{
+  seen:=map[*IRFunction]bool{};todo:=append([]*IRFunction(nil),roots...)
+  for len(todo)>0{f:=todo[len(todo)-1];todo=todo[:len(todo)-1];if !seen[f]{seen[f]=true;todo=append(todo,out[f]...)}}
+  return seen
+ }
+ if len(workerRoots)==0{return nil}
+ parent,worker:=reach(parentRoots),reach(workerRoots)
+ ordinary:=map[*IRFunction]bool{}
+ for f:=range parent{
+  if f==entry||worker[f]||f.Receiver!=0||f.Closure!=0||!typedIRStaticCallableFamilyBody(b,f)||len(f.Captures)+len(f.CapturedCells)!=0||!typedIRParentEqualityProof(p,q,f){continue}
+  good:=true;for _,block:=range f.Blocks[1:]{for _,i:=range block.Instrs{if !typedIRRegionOrdinaryEffect(p,f,i){good=false}}}
+  if good{ordinary[f]=true}
+ }
+ sameValue:=func(id IRTypeID)bool{
+  return id!=0&&int(id)<len(p.Types)&&typedIRRegionCommonValue(p.Types[id].Go,p.GoSizes,map[types.Type]bool{})
+ }
+ // Reference-dependent SSA values and actual addressable roots form
+ // representation components. Plain by-value SSA results are not a
+ // storage edge: their checked physical type is identical in both paths.
+ valueNode:=map[IRValueID]int{};slotNode:=map[IRSymbolID]int{};placeNode:=map[IRPlaceID]int{};n:=0
+ validValue:=func(id IRValueID)bool{return id!=0&&int(id)<len(entry.Values)&&entry.Values[id].ID==id&&entry.Values[id].Type!=0&&int(entry.Values[id].Type)<len(p.Types)&&p.Types[entry.Values[id].Type].ID==entry.Values[id].Type}
+ validPlace:=func(id IRPlaceID)bool{return id!=0&&int(id)<len(entry.Places)&&entry.Places[id].ID==id}
+ for j,v:=range entry.Values[1:]{if v.ID!=IRValueID(j+1)||!validValue(v.ID){return nil};if !sameValue(v.Type){n++;valueNode[v.ID]=n}}
+ for _,ids:=range [][]IRSymbolID{entry.Params,entry.Results,entry.Locals}{for _,id:=range ids{
+  if id==0||int(id)>=len(p.Symbols)||slotNode[id]!=0{return nil}
+  sy:=p.Symbols[id];if sy.ID!=id||sy.Kind!=IRSymbolVar||sy.Global||sy.External||sy.Type==0||int(sy.Type)>=len(p.Types)||p.Types[sy.Type].ID!=sy.Type{return nil};n++;slotNode[id]=n
+ }}
+ for j,pl:=range entry.Places[1:]{if pl.ID!=IRPlaceID(j+1)||!validPlace(pl.ID){return nil};if pl.Kind!=IRPlaceBlank{if pl.Type==0||int(pl.Type)>=len(p.Types)||p.Types[pl.Type].ID!=pl.Type{return nil};n++;placeNode[pl.ID]=n}}
+ if n==0{return nil}
+ par:=make([]int,n+1);rank:=make([]int,n+1);for j:=range par{par[j]=j}
+ find:=func(x int)int{for par[x]!=x{par[x]=par[par[x]];x=par[x]};return x}
+ join:=func(a,b int){if a==0||b==0{return};a=find(a);b=find(b);if a==b{return};if rank[a]<rank[b]{a,b=b,a};par[b]=a;if rank[a]==rank[b]{rank[a]++}}
+ for _,pl:=range entry.Places[1:]{
+  a:=placeNode[pl.ID];if a==0{continue}
+  if pl.Symbol!=0{if slotNode[pl.Symbol]==0{return nil};join(a,slotNode[pl.Symbol])}
+  if pl.Parent!=0{if placeNode[pl.Parent]==0{return nil};join(a,placeNode[pl.Parent])}
+  if pl.Base!=0&&!validValue(pl.Base)||pl.Index!=0&&!validValue(pl.Index){return nil}
+  join(a,valueNode[pl.Base]);join(a,valueNode[pl.Index])
+ }
+ bySite:=map[typedIRParentRegionSite][]int{};ins:=map[typedIRParentRegionSite]IRInstr{};produced:=map[IRValueID]int{}
+ for _,block:=range entry.Blocks[1:]{for j,i:=range block.Instrs{
+  site:=typedIRParentRegionSite{entry,block.ID,j};ins[site]=i
+  var ids []int;add:=func(x int){if x!=0{ids=append(ids,x)}}
+  for _,v:=range i.Inputs{if !validValue(v){return nil};add(valueNode[v])}
+  for _,v:=range i.Results{if !validValue(v){return nil};add(valueNode[v]);produced[v]++}
+  for _,v:=range i.Places{if !validPlace(v){return nil};add(placeNode[v])}
+  add(slotNode[i.Symbol])
+  if i.Callee!=0&&!validValue(i.Callee){return nil};add(valueNode[i.Callee])
+  for _,caseRow:=range i.SelectCases{
+   if !validValue(caseRow.Channel)||caseRow.ChannelType!=entry.Values[caseRow.Channel].Type||caseRow.Send!=0&&!validValue(caseRow.Send){return nil}
+   add(valueNode[caseRow.Channel]);add(valueNode[caseRow.Send])
+  }
+  if len(ids)>0{for _,id:=range ids[1:]{join(ids[0],id)}}
+  bySite[site]=ids
+ }}
+ for _,v:=range entry.Values[1:]{if produced[v.ID]!=1{return nil}}
+ // Each ordinary parent-only direct helper call and its physical site must
+ // agree on both sides of a reference ABI. Recompute shared component seeds
+ // for actual transport/opaque effects and any target with a mixed callsite
+ // or an excluded target; finite monotone cut, independent of launch time.
+ var shared map[int]bool
+ var ordinarySites map[typedIRParentRegionSite]bool
+ for {
+  changed:=false
+  for site,target:=range calls{
+   if ordinary[site.f]&&!ordinary[target]{delete(ordinary,site.f);changed=true}
+   // A demoted helper may have an incoming shared reference ABI to
+   // an otherwise ordinary callee. Propagate that cut in the reverse
+   // direction as well. Entry sites are checked against their actual
+   // storage components below; other non-ordinary callers have only
+   // the common-value ABI available for a local-carrier target.
+   if site.f!=entry&&!ordinary[site.f]&&ordinary[target]{
+    common:=true
+    for _,ids:=range [][]IRSymbolID{target.Params,target.Results}{for _,id:=range ids{
+     if id==0||int(id)>=len(p.Symbols)||!sameValue(p.Symbols[id].Type){common=false}
+    }}
+    if !common{delete(ordinary,target);changed=true}
+   }
+  }
+  if changed{continue}
+  shared=map[int]bool{};ordinarySites=map[typedIRParentRegionSite]bool{}
+  mark:=func(i int){if i!=0{shared[find(i)]=true}}
+  for _,f:=range p.Functions{for _,ids:=range [][]IRSymbolID{f.Captures,f.CapturedCells}{for _,id:=range ids{mark(slotNode[id])}}}
+  for _,ids:=range [][]IRSymbolID{entry.Params,entry.Results}{for _,id:=range ids{mark(slotNode[id])}}
+  for _,block:=range entry.Blocks[1:]{for _,id:=range block.Term.Inputs{if !validValue(id){return nil};mark(valueNode[id])}}
+  eligible:=func(site typedIRParentRegionSite,i IRInstr)bool{
+   if !reachable[site]||!typedIRRegionOrdinaryEffect(p,entry,i){return false}
+   if target:=calls[site];target!=nil{return ordinary[target]}
+   return true
+  }
+  for site,i:=range ins{if !eligible(site,i){for _,id:=range bySite[site]{mark(id)}}}
+  for site,i:=range ins{
+   if !eligible(site,i){continue}
+   good:=true;for _,id:=range bySite[site]{if shared[find(id)]{good=false;break}}
+   if good{ordinarySites[site]=true}
+  }
+  for site,target:=range calls{if site.f==entry&&ordinary[target]&&!ordinarySites[site]{delete(ordinary,target);changed=true}}
+  if !changed{break}
+ }
+ r:=&typedIRParentRegion{p:p,entry:entry,functions:ordinary,values:map[IRValueID]bool{},slots:map[IRSymbolID]bool{},places:map[IRPlaceID]bool{},sites:map[typedIRParentRegionSite]IRInstr{},ordinaryRecords:map[IRTypeID]bool{}}
+ // An unused root cannot create a new carrier grant. Every chosen node
+ // belongs to an actual selected instruction component.
+ chosen:=map[int]bool{};for site:=range ordinarySites{for _,id:=range bySite[site]{chosen[find(id)]=true}}
+ owns:=func(id int)bool{return id!=0&&chosen[find(id)]&&!shared[find(id)]}
+ material:=false
+ for id,node:=range valueNode{if owns(node){r.values[id]=true;t:=p.Types[entry.Values[id].Type].Go;if !typedIRSharedCarrierValue(t,p.GoSizes,map[types.Type]bool{},false,empty){material=true}}}
+ for id,node:=range slotNode{if owns(node){r.slots[id]=true;t:=p.Types[p.Symbols[id].Type].Go;if !sameValue(p.Symbols[id].Type)&&!typedIRSharedCarrierValue(t,p.GoSizes,map[types.Type]bool{},true,empty){material=true}}}
+ for id,node:=range placeNode{if owns(node){r.places[id]=true}}
+ for site:=range ordinarySites{r.sites[site]=typedIRRegionCloneInstruction(ins[site])}
+ for f:=range ordinary{for _,ids:=range [][]IRSymbolID{f.Params,f.Results}{for _,id:=range ids{if !sameValue(p.Symbols[id].Type){material=true}}}}
+ if !material{return nil}
+ // Record declarations are shared compiler artifacts. Follow the actual
+ // reached type closure on each side. An ordinary-only record can use the
+ // existing ordinary record definition; one with two incompatible
+ // carrier-dependent uses is refused, never declared twice by accident.
+ typesUsed:=map[IRTypeID]uint8{}
+ var walk func(IRTypeID,uint8)
+ walk=func(id IRTypeID,side uint8){
+  if id==0||int(id)>=len(p.Types)||typesUsed[id]&side!=0{return}
+  typesUsed[id]|=side;t:=p.Types[id]
+  for _,next:=range []IRTypeID{t.Underlying,t.Elem,t.Key,t.Receiver,t.RangeSource,t.RangeKey,t.RangeValue}{walk(next,side)}
+  for _,ids:=range [][]IRTypeID{t.Params,t.Results}{for _,next:=range ids{walk(next,side)}}
+  for _,field:=range t.Fields{walk(field.Type,side)}
+ }
+ for _,f:=range p.Functions{
+  side:=uint8(2);if ordinary[f]{side=1}
+  if f!=entry{
+   walk(f.Signature,side)
+   for _,ids:=range [][]IRSymbolID{f.Params,f.Results,f.Locals,f.Captures,f.CapturedCells}{for _,id:=range ids{walk(p.Symbols[id].Type,side)}}
+   for _,v:=range f.Values[1:]{walk(v.Type,side)};for _,pl:=range f.Places[1:]{if pl.Kind!=IRPlaceBlank{walk(pl.Type,side)}}
+   continue
+  }
+  for _,id:=range f.Locals{side:=uint8(2);if r.slots[id]{side=1};walk(p.Symbols[id].Type,side)}
+  for _,v:=range f.Values[1:]{side:=uint8(2);if r.values[v.ID]{side=1}else if sameValue(v.Type){side=3};walk(v.Type,side)}
+  for _,pl:=range f.Places[1:]{if pl.Kind!=IRPlaceBlank{side:=uint8(2);if r.places[pl.ID]{side=1};walk(pl.Type,side)}}
+ }
+ finite:=map[IRTypeID]bool{}
+ for id,side:=range typesUsed{
+  if side&1!=0&&!typedIRRegionFiniteRustType(p,id,map[IRTypeID]bool{},finite){return nil}
+  t:=p.Types[id];shape:=t
+  for steps:=0;shape.Kind==IRTypeNamed&&shape.Underlying!=0&&int(shape.Underlying)<len(p.Types);steps++{if steps>=len(p.Types){return nil};shape=p.Types[shape.Underlying]}
+  if shape.Kind!=IRTypeStruct{continue}
+  if side==1{r.ordinaryRecords[id]=true}else if side==3&&!sameValue(id){return nil}
+ }
+ return r
+}
+
+// Reuse the ordinary emitter's type/effect rules, forcing addressable
+// Place cells for this exact site inside the otherwise shared entry frame.
+func(e irRustEmitter) parentOrdinaryRegion()irRustEmitter{
+ e.sharedPointers=nil;e.frozenArrays=nil;e.parentHeader=false;e.ordinaryRegion=true;return e
+}

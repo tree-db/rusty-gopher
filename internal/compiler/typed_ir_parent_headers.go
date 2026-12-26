@@ -22,6 +22,9 @@ type typedIRParentHeaderSite struct{ block IRBlockID; index int }
 func (h *typedIRParentHeaders) value(f *IRFunction,v IRValueID)bool{return h!=nil&&(f==h.owner&&h.values[v]||h.global!=nil&&h.global.values[f][v])}
 func (h *typedIRParentHeaders) slot(id IRSymbolID)bool{return h!=nil&&(h.slots[id]||h.global!=nil&&h.global.slots[id])}
 func (h *typedIRParentHeaders) globalSlot(id IRSymbolID)bool{return h!=nil&&h.global!=nil&&h.global.globals[id]}
+func (h *typedIRParentHeaders) blankGlobal(id IRSymbolID)bool{return h!=nil&&h.global!=nil&&h.global.blankGlobals[id]}
+func (m *typedIRParentMaps) blankGlobal(id IRSymbolID)bool{return m!=nil&&m.headers.blankGlobal(id)}
+func (s *typedIRSharedPointerPlan) blankGlobal(id IRSymbolID)bool{return s!=nil&&(s.parentCalls.blankGlobal(id)||s.headers().blankGlobal(id))}
 func (h *typedIRParentHeaders) any()bool{return h!=nil&&(len(h.values)!=0||h.global!=nil&&len(h.global.globals)!=0)}
 func (h *typedIRParentHeaders) site(f *IRFunction,b IRBlockID,index int,op IROp)bool{
     if h==nil{return false};if f==h.owner{if o,ok:=h.sites[typedIRParentHeaderSite{b,index}];ok&&o==op{return true}}

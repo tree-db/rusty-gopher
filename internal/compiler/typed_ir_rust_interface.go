@@ -156,6 +156,26 @@ func (e *irRustEmitter) interfaceReceiver(dynamic types.Type,m typedIRMethodBind
     return "",fmt.Errorf("checked method receiver projection %s to %s is not implemented",current,target)
 }
 
+// Resolve an already checked nominal type identity without interning a
+// new type during dynamic comparison. This keeps boxed scalar/channel
+// comparison tied to the same carrier used for the concrete payload.
+func(e *irRustEmitter) interfaceExistingCarrier(t types.Type)(IRTypeID,error){
+    if e==nil||e.p==nil||t==nil{return 0,fmt.Errorf("missing ordinary boxed carrier type")}
+    var id IRTypeID
+    for j,row:=range e.p.Types[1:]{
+        if row.Go==nil||!types.Identical(row.Go,t){continue}
+        if id!=0||row.ID!=IRTypeID(j+1){return 0,fmt.Errorf("different checked ordinary boxed carrier identity")}
+        id=row.ID
+    }
+    if id==0{return 0,fmt.Errorf("missing checked ordinary boxed carrier identity")}
+    return id,nil
+}
+func(e *irRustEmitter) checkedBoxedOrdinaryChannel(t types.Type)error{
+    if e==nil||e.p==nil||e.sharedPointers!=nil||e.p.Entry==0||len(e.p.TestRoots)!=0||!typedIRChannelOrdinaryOwnership(e.p){return fmt.Errorf("boxed channel identity requires the ordinary generated command carrier")}
+    id,err:=e.interfaceExistingCarrier(t);if err!=nil{return err}
+    _,err=e.checkedChannelRepresentation(id);return err
+}
+
 // Typed Go equality rather than Rust's blanket trait equality. The
 // generated expression works on shared references and returns a Result,
 // preserving recursive dynamic comparability. Blank struct fields do
@@ -169,8 +189,17 @@ func (e *irRustEmitter) interfaceCompare(t types.Type,left,right string,depth in
         switch k.Kind(){
         case types.Bool,types.Int,types.Int8,types.Int16,types.Int32,types.Int64,types.Uint,types.Uint8,types.Uint16,types.Uint32,types.Uint64,types.Uintptr,types.Float32,types.Float64,types.String:
             return fmt.Sprintf("Ok::<bool,crate::go_interface::EqualityFault>((%s) == (%s))",left,right),nil
+        case types.Complex64,types.Complex128:
+            id,err:=e.interfaceExistingCarrier(t);if err!=nil{return "",err}
+            if depth!=0||e.sharedPointers!=nil||!e.complexScalars{return "",fmt.Errorf("boxed complex equality requires checked ordinary scalar carrier")}
+            if _,ok:=e.complexRustType(id);!ok{return "",fmt.Errorf("missing exact complex comparison carrier")}
+            return fmt.Sprintf("Ok::<bool,crate::go_interface::EqualityFault>((%s) == (%s))",left,right),nil
         }
     case *types.Pointer:
+        return fmt.Sprintf("Ok::<bool,crate::go_interface::EqualityFault>((%s).same(%s))",left,right),nil
+    case *types.Chan:
+        if depth!=0{return "",fmt.Errorf("boxed channel aggregate comparison requires a separate checked carrier")}
+        if err:=e.checkedBoxedOrdinaryChannel(t);err!=nil{return "",err}
         return fmt.Sprintf("Ok::<bool,crate::go_interface::EqualityFault>((%s).same(%s))",left,right),nil
     case *types.Struct:
         parts:=[]string{}
@@ -199,6 +228,10 @@ func (e *irRustEmitter) interfaceKeyValidation(t types.Type,ref string,depth int
     if _,ok:=typedIRRuntimeInterface(t);ok{return fmt.Sprintf("(%s).map_key_validate()",ref),nil}
     switch k:=t.Underlying().(type){
     case *types.Basic,*types.Pointer:
+        return "Ok::<(),crate::go_interface::EqualityFault>(())",nil
+    case *types.Chan:
+        if depth!=0{return "",fmt.Errorf("boxed channel aggregate comparison requires a separate checked carrier")}
+        if err:=e.checkedBoxedOrdinaryChannel(t);err!=nil{return "",err}
         return "Ok::<(),crate::go_interface::EqualityFault>(())",nil
     case *types.Struct:
         parts:=[]string{}
