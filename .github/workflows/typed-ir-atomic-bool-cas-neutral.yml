@@ -1,0 +1,81 @@
+name: Ordinary typed-IR sequential canonical stock atomic Bool CAS qualification
+on:
+  pull_request:
+    paths:
+      - '.github/workflows/typed-ir-atomic-bool-cas-neutral.yml'
+      - 'scripts/verify/verify-typed-ir-atomic-bool-cas-neutral.py'
+      - 'testdata/typed_ir/atomic_bool_cas_neutral/**'
+permissions:
+  contents: read
+jobs:
+  source-first:
+    name: Optional / actual ordinary sequential atomic Bool CAS source and fresh parity
+    if: ${{ github.head_ref == 'qualify/atomic-bool-cas-ordinary' && github.base_ref == 'qualify/frozen-atomic-bool-cas-0da7b207' && github.event.pull_request.head.repo.full_name == github.repository }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          persist-credentials: false
+          fetch-depth: 2
+      - name: Check exact frozen ordinary compiler and authored fixture
+        shell: bash
+        env:
+          EVENT_HEAD: ${{ github.event.pull_request.head.sha }}
+          EVENT_BASE: ${{ github.event.pull_request.base.sha }}
+        run: |
+          set -euo pipefail
+          expected_base=0da7b207dd8fa560aa201239b9ad95d1c9966ba6
+          test "$EVENT_BASE" = "$expected_base"
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          test "$(git rev-parse HEAD^1)" = "$expected_base"
+          test "$(git rev-parse HEAD^1^{tree})" = '1e70547ae90fa56866d03799562cb35db81aaa6b'
+          test "$(git rev-parse HEAD^2)" = "$EVENT_HEAD"
+          test "$(git rev-parse HEAD^{tree})" = "$(git rev-parse "$EVENT_HEAD^{tree}")"
+          test "$(git rev-parse HEAD:internal/compiler)" = 'de7255b322e73310fc0d6ef33ac43a05705d970a'
+          test "$(git rev-parse HEAD:internal/compiler/runtime)" = 'a2944a6335a58ebc4d770bdf36f0e64315fde584'
+          paths="$(printf '%s\n' '.github/workflows/typed-ir-atomic-bool-cas-neutral.yml' 'internal/compiler/typed_ir_stock_atomic_bool.go' 'scripts/verify/verify-typed-ir-atomic-bool-cas-neutral.py' 'testdata/typed_ir/atomic_bool_cas_neutral/go.mod.txt' 'testdata/typed_ir/atomic_bool_cas_neutral/main.go.txt')"
+          test "$(git diff --name-only --no-renames "$expected_base" "$EVENT_HEAD" | LC_ALL=C sort)" = "$paths"
+          test "$(git hash-object internal/compiler/typed_ir_stock_atomic_bool.go)" = 'a32c57d7bffd043efe999bed64d681f26c5e0b03'
+          test "$(git hash-object testdata/typed_ir/atomic_bool_cas_neutral/go.mod.txt)" = '569c34c3d249cce0247f0edd04a79c69c1088fcc'
+          test "$(git hash-object testdata/typed_ir/atomic_bool_cas_neutral/main.go.txt)" = 'fbf0dc02b5f79aa7838e8d68fd8b02cd8487123d'
+          test "$(git hash-object scripts/verify/verify-typed-ir-atomic-bool-cas-neutral.py)" = 'cb548aefc9e7b96287661b851b3902dfec4592b7'
+          python3 -B -c 'import ast,pathlib; ast.parse(pathlib.Path("scripts/verify/verify-typed-ir-atomic-bool-cas-neutral.py").read_text(encoding="utf-8"))'
+          test -z "$(git status --porcelain=v1 --untracked-files=all)"
+      - uses: actions/setup-go@924ae3a1cded613372ab5595356fb5720e22ba16
+        with:
+          go-version: '1.26.3'
+          check-latest: false
+          cache: false
+      - name: Actual ordinary checked typed-IR source admission only
+        id: source
+        shell: bash
+        run: |
+          set -euo pipefail
+          python3 -B scripts/verify/verify-typed-ir-atomic-bool-cas-neutral.py source \
+            --repository "$GITHUB_WORKSPACE" --proof "$RUNNER_TEMP/atomic-bool-cas-proof" \
+            --work "$RUNNER_TEMP/atomic-bool-cas-work"
+          test -f "$RUNNER_TEMP/atomic-bool-cas-proof/SOURCE-RESULT.json"
+          test ! -e "$RUNNER_TEMP/atomic-bool-cas-proof/STOP.json"
+          test -z "$(git status --porcelain=v1 --untracked-files=all)"
+      - name: Install Rust only after genuine ordinary source emission
+        if: steps.source.outcome == 'success'
+        shell: bash
+        run: rustup toolchain install 1.93.1 --profile minimal --no-self-update
+      - name: Actual new Rust debug/release builds and one fresh native parity
+        if: steps.source.outcome == 'success'
+        shell: bash
+        run: |
+          set -euo pipefail
+          python3 -B scripts/verify/verify-typed-ir-atomic-bool-cas-neutral.py runtime \
+            --repository "$GITHUB_WORKSPACE" --proof "$RUNNER_TEMP/atomic-bool-cas-proof" \
+            --work "$RUNNER_TEMP/atomic-bool-cas-work"
+          test -f "$RUNNER_TEMP/atomic-bool-cas-proof/RESULT.json"
+          test -z "$(git status --porcelain=v1 --untracked-files=all)"
+      - name: Preserve actual source refusal or fresh qualified outputs
+        if: always() && steps.source.outcome != 'skipped'
+        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f
+        with:
+          name: atomic-bool-cas-ordinary-${{ github.run_id }}-${{ github.run_attempt }}-${{ github.sha }}
+          path: ${{ runner.temp }}/atomic-bool-cas-proof
+          if-no-files-found: error

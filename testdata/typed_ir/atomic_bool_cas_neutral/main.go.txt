@@ -1,0 +1,45 @@
+package main
+
+import "sync/atomic"
+
+// Canonical ordinary stock Bool in a single-threaded Go program.
+// No concurrency, copying after first use, sync package or storage.
+type Owner struct {
+ closed atomic.Bool
+ count int
+}
+func(o *Owner) Close()bool{
+ if o==nil{return false}
+ if !o.closed.CompareAndSwap(false,true){return false}
+ o.count++
+ return true
+}
+func observe(tag string,result bool,a,b *atomic.Bool){
+ println(tag,result,a.Load(),b.Load())
+}
+func main(){
+ first:=&Owner{}
+ second:=&Owner{}
+ a:=&first.closed
+ b:=&second.closed
+ observe("zero",a.Load(),a,b)
+ observe("false-true",a.CompareAndSwap(false,true),a,b)
+ observe("stale-false",a.CompareAndSwap(false,false),a,b)
+ observe("true-false",a.CompareAndSwap(true,false),a,b)
+ observe("stale-true",a.CompareAndSwap(true,true),a,b)
+ observe("false-false",a.CompareAndSwap(false,false),a,b)
+ a.Store(true)
+ observe("true-true",a.CompareAndSwap(true,true),a,b)
+ // The method value samples the original pointer before reassigning a.
+ captured:=a.CompareAndSwap
+ a=b
+ observe("captured-first",captured(true,false),&first.closed,&second.closed)
+ observe("alias-second",a.CompareAndSwap(false,true),&first.closed,&second.closed)
+ observe("swap-first",first.closed.Swap(true),&first.closed,&second.closed)
+ observe("swap-old",first.closed.Swap(false),&first.closed,&second.closed)
+ var absent *Owner
+ println("close-nil",absent.Close())
+ other:=&Owner{}
+ println("close-first",other.Close(),other.closed.Load(),other.count)
+ println("close-repeat",other.Close(),other.closed.Load(),other.count)
+}
