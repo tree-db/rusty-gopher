@@ -322,6 +322,7 @@ func validateTypedIRSharedCarrierWithScalarSlices(p *IRProgram,q *typedIRInterfa
         }
         if !typedIRSharedTransientProjectionSafeWithScalarSlices(p,f,region,scalarSlices){return fail("unproved retained-root projection escape in shared storage")}
     }
+    if scalarSlices&&!typedIRSharedScalarSliceBoundsSafe(p){return fail("shared scalar slice requires statically proved allocation, view, and index bounds")}
     return plan,nil
 }
 
