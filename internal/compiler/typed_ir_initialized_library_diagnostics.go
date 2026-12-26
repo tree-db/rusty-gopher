@@ -47,6 +47,7 @@ type typedIRInitializedLibraryDiagnosticRow struct{
     Failure *Reject `json:"failure,omitempty"`
     FailureOwner *typedIRInitializedLibraryDiagnosticSource `json:"failure_owner,omitempty"`
     ObservedRelation string `json:"observed_relation,omitempty"`
+    ObservedSourceCallPath []string `json:"observed_source_call_path,omitempty"`
 }
 type typedIRInitializedLibraryFailureReport struct{
     Schema string `json:"schema"`
@@ -121,12 +122,22 @@ func typedIRInitializedLibraryDiagnosticSelectedOwner(p *IRProgram)*Package{
 
 // Only exact direct receiverless source calls are recorded here. This
 // is source relation evidence, not a complete lowered dependency graph.
-func typedIRInitializedLibraryDiagnosticCalls(owner *Package,d *typedIRDiagnosticDeclaration,rows []typedIRDiagnosticDeclaration)[]string{
-    if owner==nil||d==nil||d.decl==nil||d.decl.Body==nil{return nil}
+// The origin index belongs only to this freshly loaded checked probe;
+// go/types object identity is not reusable across independent loads.
+func typedIRInitializedLibraryDiagnosticCallTargets(rows []typedIRDiagnosticDeclaration)map[*types.Func]string{
     targets:=map[*types.Func]string{}
     for _,row:=range rows{
         if row.origin!=nil&&row.ReceiverType==""&&row.ID!=""{targets[row.origin]=row.ID}
     }
+    return targets
+}
+
+func typedIRInitializedLibraryDiagnosticCalls(owner *Package,d *typedIRDiagnosticDeclaration,rows []typedIRDiagnosticDeclaration)[]string{
+    return typedIRInitializedLibraryDiagnosticCallsIndexed(owner,d,typedIRInitializedLibraryDiagnosticCallTargets(rows))
+}
+
+func typedIRInitializedLibraryDiagnosticCallsIndexed(owner *Package,d *typedIRDiagnosticDeclaration,targets map[*types.Func]string)[]string{
+    if owner==nil||d==nil||d.decl==nil||d.decl.Body==nil{return nil}
     seen:=map[string]bool{}
     ast.Inspect(d.decl.Body,func(node ast.Node)bool{
         if _,nested:=node.(*ast.FuncLit);nested{return false}
@@ -166,6 +177,64 @@ func typedIRInitializedLibraryDiagnosticCalls(owner *Package,d *typedIRDiagnosti
     for id:=range seen{out=append(out,id)}
     sort.Strings(out)
     return out
+}
+
+// One deterministic shortest checked-source witness, not a lowered
+// dependency or causal/reachability proof. Rejoin every visited original
+// declaration to its actual checked package and object, and traverse
+// only the same exact direct receiverless source relations used above.
+func typedIRInitializedLibraryDiagnosticSourceCallPath(p *IRProgram,rows []typedIRDiagnosticDeclaration,start,target string)[]string{
+    return typedIRInitializedLibraryDiagnosticSourceCallPathIndexed(p,rows,typedIRInitializedLibraryDiagnosticCallTargets(rows),start,target)
+}
+
+func typedIRInitializedLibraryDiagnosticSourceCallPathIndexed(p *IRProgram,rows []typedIRDiagnosticDeclaration,targets map[*types.Func]string,start,target string)[]string{
+    if p==nil||start==""||target==""||start==target{return nil}
+    declarations:=map[string]*typedIRDiagnosticDeclaration{}
+    for j:=range rows{
+        row:=&rows[j]
+        if row.ID==""||declarations[row.ID]!=nil{return nil}
+        declarations[row.ID]=row
+    }
+    actualOwner:=func(row *typedIRDiagnosticDeclaration)*Package{
+        if row==nil||row.origin==nil||row.origin.Origin()!=row.origin||row.origin.Pkg()==nil||
+            row.ReceiverType!=""||row.decl==nil||row.decl.Name==nil{return nil}
+        id:=p.packageIDs[row.origin.Pkg()]
+        if id==0{return nil}
+        owner:=p.SourcePackage(id)
+        if owner==nil||owner.Type!=row.origin.Pkg()||owner.Info==nil||row.Package!=owner.Type.Path()||
+            owner.Info.Defs[row.decl.Name]!=row.origin{return nil}
+        return owner
+    }
+    if actualOwner(declarations[start])==nil||actualOwner(declarations[target])==nil{return nil}
+    queue:=[]string{start}
+    visited:=map[string]bool{start:true}
+    parent:=map[string]string{}
+    for cursor:=0;cursor<len(queue);cursor++{
+        current:=queue[cursor]
+        row:=declarations[current]
+        owner:=actualOwner(row)
+        if owner==nil{return nil}
+        // Existing checked direct source census returns sorted stable
+        // declaration IDs, providing lexical tie-breaking at each depth.
+        for _,next:=range typedIRInitializedLibraryDiagnosticCallsIndexed(owner,row,targets){
+            if actualOwner(declarations[next])==nil{return nil}
+            if visited[next]{continue}
+            visited[next]=true
+            parent[next]=current
+            if next==target{
+                path:=[]string{target}
+                for id:=target;id!=start;{
+                    id=parent[id]
+                    if id==""||len(path)>=len(declarations){return nil}
+                    path=append(path,id)
+                }
+                for i,j:=0,len(path)-1;i<j;i,j=i+1,j-1{path[i],path[j]=path[j],path[i]}
+                return path
+            }
+            queue=append(queue,next)
+        }
+    }
+    return nil
 }
 
 func typedIRInitializedLibraryDiagnosticReject(p *IRProgram,err error)(out Reject){
@@ -215,6 +284,7 @@ func(t *typedIRInitializedLibraryDiagnosticTxn) probe(name,digest,packagePath st
     if !t.profile.valid()||observed!=t.profile{return row,fmt.Errorf("changed independent selected library effective Go profile or source selection (stage %q)",observed.unavailableStage)}
     now,err:=t.sourceDigest(p);if err!=nil||now!=digest{return row,fmt.Errorf("changed independent selected library source identity")}
     declarations,err:=typedIRDiagnosticDeclarations(p);if err!=nil{return row,err}
+    targets:=typedIRInitializedLibraryDiagnosticCallTargets(declarations)
     owner:=typedIRInitializedLibraryDiagnosticSelectedOwner(p)
     if owner==nil{
         if packagePath!=""{return row,fmt.Errorf("different actual selected library owner")}
@@ -224,7 +294,7 @@ func(t *typedIRInitializedLibraryDiagnosticTxn) probe(name,digest,packagePath st
         for _,d:=range declarations{
             if obj==nil||d.origin!=obj||d.Package!=packagePath||d.ReceiverType!=""{continue}
             row.Source=typedIRInitializedLibraryDiagnosticSourceFor(p,d)
-            row.DirectSourceCalls=typedIRInitializedLibraryDiagnosticCalls(owner,&d,declarations)
+            row.DirectSourceCalls=typedIRInitializedLibraryDiagnosticCallsIndexed(owner,&d,targets)
         }
     }
     _,_,err=typedIRInitializedLibraryNames(p,[]string{name})
@@ -247,6 +317,12 @@ func(t *typedIRInitializedLibraryDiagnosticTxn) probe(name,digest,packagePath st
                 row.ObservedRelation="different_checked_declaration"
                 for _,id:=range row.DirectSourceCalls{
                     if id==row.FailureOwner.ID{row.ObservedRelation="failure_in_checked_direct_source_callee";break}
+                }
+                if row.ObservedRelation=="different_checked_declaration"{
+                    if path:=typedIRInitializedLibraryDiagnosticSourceCallPathIndexed(p,declarations,targets,row.Source.ID,row.FailureOwner.ID);len(path)>2{
+                        row.ObservedRelation="failure_owner_on_checked_source_call_chain"
+                        row.ObservedSourceCallPath=path
+                    }
                 }
             }
         }
@@ -281,6 +357,12 @@ func(t *typedIRInitializedLibraryDiagnosticTxn) collect(original Reject)error{
         for _,name:=range t.names{
             row,err:=t.probe(name,digest,report.Package);if err!=nil{return err}
             report.Exports=append(report.Exports,row)
+        }
+        for _,row:=range report.Exports{
+            if len(row.ObservedSourceCallPath)>0{
+                report.Limits=append(report.Limits,"A checked source call-chain path is one shortest lexical direct-source witness to a located failure owner, not lowered causality, execution, specialization or complete dependency proof.")
+                break
+            }
         }
         final,err:=t.sourceDigest(t.program);if err!=nil||final!=digest{return fmt.Errorf("changed original selected library source during diagnostic probes")}
     }
