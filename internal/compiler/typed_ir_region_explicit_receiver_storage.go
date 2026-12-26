@@ -53,8 +53,11 @@ func(x *typedIRExplicitReceiverStorage) value(expr ast.Expr,id IRValueID,want ty
     !typedIRMethodSiteIdentical(typedIRMethodSiteValueType(x.p,x.f,id),want){return false}
  x.activeValues[id]=true;defer delete(x.activeValues,id)
  op,ok:=x.index.producer(id);at:=x.index.positions[id]
- if !ok||len(op.Results)!=1||op.Results[0]!=id||!x.index.dominates(at,before)||!x.span(expr,op.Span)||
-    !typedIRMethodSiteIdentical(typedIRMethodSiteType(x.p,op.Type),want){return false}
+ if !ok||len(op.Results)!=1||op.Results[0]!=id||!x.index.dominates(at,before)||!x.span(expr,op.Span){return false}
+ // IRCall.Type is its checked callable signature, not its result
+ // value type. The direct-call branch independently rechecks that
+ // signature, the actual result and every source operand below.
+ if op.Op!=IRCall&&!typedIRMethodSiteIdentical(typedIRMethodSiteType(x.p,op.Type),want){return false}
  bare:=ast.Unparen(expr)
  actual:=x.actual(bare)
  if actual==nil{return false}
@@ -105,7 +108,8 @@ func(x *typedIRExplicitReceiverStorage) value(expr ast.Expr,id IRValueID,want ty
 }
 func(x *typedIRExplicitReceiverStorage) deref(expr ast.Expr,node ast.Expr,id IRPlaceID,pointer types.Type,before typedIRStaticCallablePosition,depth int)bool{
  if depth>64||id==0||int(id)>=len(x.f.Places){return false}
- ptr,ok:=types.Unalias(pointer).(*types.Pointer)
+ if pointer==nil{return false}
+ ptr,ok:=types.Unalias(pointer).Underlying().(*types.Pointer)
  if !ok{return false}
  pl:=x.f.Places[id]
  return pl.ID==id&&pl.Kind==IRPlaceDeref&&pl.Parent==0&&pl.Symbol==0&&pl.Base!=0&&pl.Index==0&&len(pl.Field)==0&&
@@ -129,7 +133,7 @@ func(x *typedIRExplicitReceiverStorage) place(expr ast.Expr,id IRPlaceID,want ty
      len(pl.Field)!=1||pl.Field[0]!=selection.Index()[0]||pl.Parent==0||pl.Base!=0{return false}
   t:=x.actual(a.X);if t==nil{return false}
   recordType:=t
-  ptr,indirect:=types.Unalias(t).(*types.Pointer)
+  ptr,indirect:=types.Unalias(t).Underlying().(*types.Pointer)
   if indirect{recordType=ptr.Elem()}
   record,ok:=types.Unalias(recordType).Underlying().(*types.Struct)
   if !ok||pl.Field[0]<0||pl.Field[0]>=record.NumFields()||record.Field(pl.Field[0]).Name()!=selection.Obj().Name()||

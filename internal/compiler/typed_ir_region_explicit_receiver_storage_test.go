@@ -18,6 +18,9 @@ func TestTypedIRExplicitMethodReceiverStorageIdentity(t *testing.T){
 type Ledger struct{ Rows map[int]int }
 func(l Ledger) Add(n int)int{l.Rows[1]+=n;return l.Rows[1]}
 type Holder struct{ Left,Right Ledger }
+type LedgerPtr *Ledger
+type HolderPtr *Holder
+type LedgerArrayPtr *[2]Ledger
 type Buffer struct{ Items []int }
 func(b *Buffer) Shift(n int)int{b.Items[0]+=n;return b.Items[0]}
 func worker(out chan any){out<-uint16(6)}
@@ -31,6 +34,9 @@ func main(){
  holderPtr:=&h
  arr:=[2]Ledger{first,other};arrPtr:=&arr
  ptr:=&first; alternate:=&other
+ namedPtr:=LedgerPtr(&first); namedAlternate:=LedgerPtr(&other)
+ namedHolder:=HolderPtr(&h)
+ namedArray:=LedgerArrayPtr(&arr)
  buf1:=Buffer{Items:[]int{3}}
  buf2:=Buffer{Items:[]int{5}}
  bufs:=[]Buffer{{Items:[]int{7}},{Items:[]int{9}}}
@@ -50,7 +56,11 @@ func main(){
  n:=Ledger.Add(holderPtr.Right,1)
  o:=Ledger.Add(arr[0],1)
  z:=Ledger.Add(arrPtr[1],1)
- println(a,b,c,d,e,f,g,h2,i,j,k,m,n,o,z,(<-out).(uint16))
+ np:=Ledger.Add(*namedPtr,1)
+ na:=Ledger.Add(*namedAlternate,1)
+ nh:=Ledger.Add(namedHolder.Right,1)
+ ni:=Ledger.Add(namedArray[0],1)
+ println(a,b,c,d,e,f,g,h2,i,j,k,m,n,o,z,np,na,nh,ni,(<-out).(uint16))
 }
 `)
  entry:=p.Function(p.Entry)
@@ -104,13 +114,34 @@ func main(){
   calls[key]=actualCall{call:i,receiver:producer,at:edge.invocation,receiverAt:index.positions[v],place:producer.Places[0]}
  }}
  want:=[]string{"first","other","h.Left","seq[0]","*ptr","*alternate","&buf1","&buf2","&bufs[0]",
-  "seq[indexA]","seq[indexB]","table[1]","holderPtr.Right","arr[0]","arrPtr[1]"}
+  "seq[indexA]","seq[indexB]","table[1]","holderPtr.Right","arr[0]","arrPtr[1]",
+  "*namedPtr","*namedAlternate","namedHolder.Right","namedArray[0]"}
  if len(calls)!=len(want){t.Fatal("actual complete positive storage-projection source roster differs",len(calls))}
  for _,key:=range want{if calls[key].place==0{t.Fatal("actual positive receiver expression missing",key)}}
+ // Defined-pointer source types retain their nominal identity on
+ // the evaluated base SSA even though their physical projection uses
+ // the underlying pointer shape.
+ for _,row:=range []struct{key,slot string;parent bool}{
+  {"*namedPtr","namedPtr",false},{"*namedAlternate","namedAlternate",false},
+  {"namedHolder.Right","namedHolder",true},{"namedArray[0]","namedArray",true},
+ }{
+  pl:=entry.Places[calls[row.key].place]
+  if row.parent{if pl.Parent==0{t.Fatal("actual defined-pointer parent projection missing",row.key)};pl=entry.Places[pl.Parent]}
+  if pl.Kind!=IRPlaceDeref||pl.Base==0{t.Fatal("actual defined-pointer deref projection missing",row.key)}
+  wantType:=typedIRMethodSiteType(p,p.Symbols[slots[row.slot]].Type)
+  named,ok:=types.Unalias(wantType).(*types.Named)
+  if !ok{t.Fatal("actual source pointer type is not defined",row.slot)}
+  if _,ok:=named.Underlying().(*types.Pointer);!ok{t.Fatal("actual defined pointer shape missing",row.slot)}
+  base,ok:=index.producer(pl.Base)
+  if !ok||base.Op!=IRLoad||len(base.Places)!=1||entry.Places[base.Places[0]].Symbol!=slots[row.slot]||
+     !types.Identical(typedIRMethodSiteValueType(p,entry,pl.Base),wantType){
+   t.Fatal("actual nominal defined-pointer base lost checked storage/type identity",row.slot)
+  }
+ }
  // All authentic actual expression sites must independently obtain
  // ordinary effect authority, not merely a correctly shaped operand.
  edges,targets,ok:=typedIRRegionImmediateMethods(b)
- if !ok||len(edges)!=30||len(targets)!=2{t.Fatal("actual original explicit projection effects missing")}
+ if !ok||len(edges)!=38||len(targets)!=2{t.Fatal("actual original explicit projection effects missing")}
  plan,e:=prepareTypedIRSharedPointers(p,q)
  if e!=nil||plan==nil||plan.region==nil||!plan.emptyInterface{t.Fatal("actual ordinary projection/shared worker split missing",e)}
  for _,c:=range calls{if !plan.region.at(entry,c.at.block,c.at.index,c.call){t.Fatal("actual authentic receiver site not ordinary")}}
@@ -192,7 +223,14 @@ func main(){
   if !ok||op.Op!=IRLoad||len(op.Places)!=1{t.Fatal("actual pointer base load missing")}
   return symbolSwap(op.Places[0],slots["alternate"])
  })
+ rejected("different-same-nominal-defined-pointer-dereference","*namedPtr",func()func(){
+  pl:=entry.Places[calls["*namedPtr"].place]
+  if pl.Kind!=IRPlaceDeref||pl.Base==0{t.Fatal("actual defined-pointer deref place missing")}
+  fresh:=newIndex();op,ok:=fresh.producer(pl.Base)
+  if !ok||op.Op!=IRLoad||len(op.Places)!=1{t.Fatal("actual defined pointer base load missing")}
+  return symbolSwap(op.Places[0],slots["namedAlternate"])
+ })
  repaired,targets,ok:=typedIRRegionImmediateMethods(b)
- if !ok||len(repaired)!=30||len(targets)!=2{t.Fatal("restored actual explicit effect roster differs")}
+ if !ok||len(repaired)!=38||len(targets)!=2{t.Fatal("restored actual explicit effect roster differs")}
  if err:=emitTypedIR(p,q);err!=nil{t.Fatal(err)}
 }
