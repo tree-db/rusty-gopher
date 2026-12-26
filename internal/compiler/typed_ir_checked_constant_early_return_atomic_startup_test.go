@@ -373,6 +373,7 @@ func TestTypedIRCheckedConstantEarlyReturnConfiguredRoutesKeepExpansion(t *testi
             ids:=b.Graph.byOrigin[fn]
             if len(ids)!=1||(b.Graph.Instance(ids[0]).constantEarlyReturn!=nil)!=expect{t.Fatal("different actual configured source reduction decision")}
             if e=lowerTypedIRInstances(p,b);e!=nil{t.Fatal(e)}
+            if len(p.TestRoots)!=0{if e=bindTypedIRTestRoots(p,b);e!=nil{t.Fatal("actual selected original Test root bindings",e)}}
             if e=verifyTypedIR(p);e!=nil{t.Fatal(e)}
             if proof,e:=typedIRCheckedConstantEarlyReturnIRFor(p,b,p.Function(b.functions[ids[0]]));e!=nil||(proof!=nil)!=expect{t.Fatal("different actual configured source/IR reduction decision",e)}
         })
