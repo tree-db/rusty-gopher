@@ -1,0 +1,56 @@
+name: Checked ordinary interface origin negative transfers
+on:
+  pull_request:
+    paths:
+      - 'internal/compiler/typed_ir_parent_origin_negative_transfers_test.go'
+      - '.github/workflows/typed-ir-parent-origin-negative-transfers.yml'
+permissions:
+  contents: read
+concurrency:
+  group: typed-ir-parent-origin-negative-transfers-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+jobs:
+  parent-origin-negative-transfers:
+    name: Optional / parent origin negative transfers
+    if: ${{ github.event.pull_request.head.repo.full_name == github.repository && github.head_ref == 'generic/checked-parent-origin-negative-transfers' && github.base_ref == 'qualification/parent-origin-negative-transfers-1bef8730' }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    env:
+      GOTOOLCHAIN: local
+      GOENV: 'off'
+      GOWORK: 'off'
+      GOFLAGS: ''
+      GOOS: linux
+      GOARCH: amd64
+      GOAMD64: v1
+      CGO_ENABLED: '0'
+      GOEXPERIMENT: ''
+      GODEBUG: ''
+      GOFIPS140: 'off'
+      GOCACHEPROG: ''
+      GOMAXPROCS: '2'
+      GOTELEMETRY: 'off'
+      GOPROXY: 'off'
+      GOSUMDB: 'off'
+      RUSTUP_TOOLCHAIN: '1.93.1'
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          persist-credentials: false
+          fetch-depth: 2
+      - uses: ./.github/actions/toolchain
+      - name: Verify actual checked incomparable tag propagation
+        shell: bash
+        env:
+          EVENT_HEAD: ${{ github.event.pull_request.head.sha }}
+          EXPECTED_BASE: 1bef873034e1baa6ebe08ee58e235aee6e082b06
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          test "$(git rev-parse HEAD^1)" = "$EXPECTED_BASE"
+          test "$(git rev-parse HEAD^2)" = "$EVENT_HEAD"
+          test "$(git rev-parse HEAD^{tree})" = "$(git rev-parse "$EVENT_HEAD^{tree}")"
+          test "$(git rev-parse HEAD^1^{tree})" = 4ffe498b19c119f920bb3dfdf729048f160360dd
+          test -z "$(git status --porcelain --untracked-files=all)"
+          test "$(git diff --name-only HEAD^1 HEAD)" = "$(printf '%s\n' '.github/workflows/typed-ir-parent-origin-negative-transfers.yml' 'internal/compiler/typed_ir_parent_origin_negative_transfers_test.go')"
+          go test -count=1 -v -run '^TestTypedIRParentOriginNegativeTransfers$' ./internal/compiler
