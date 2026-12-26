@@ -50,6 +50,8 @@ type typedIROwnedArchivedObserverOnlyPlan struct{
     StartupHandAssetsSHA string `json:"exact_startup_hand_asset_bytes_sha256"`
     OriginalCargoSHA string `json:"exact_original_cargo_sha256"`
     ActualObserverSHA string `json:"actual_combined_direct_observer_receipt_sha256"`
+    ProjectedActive *typedIRArchivedProjectedHasActiveCalls `json:"actual_projected_method_active_call_scope,omitempty"`
+    ProjectedRoots *typedIRArchivedProjectedHasRootPlan `json:"actual_projected_original_error_roles,omitempty"`
     CanonicalExternalInstances []IRInstanceID `json:"actual_bound_external_instances"`
     CanonicalActiveStockOperationOwners []string `json:"actual_bound_active_stock_operation_owners"`
     ActualConcreteInterfaceSites int `json:"actual_bound_interface_sites"`
@@ -89,6 +91,18 @@ func typedIROwnedArchivedBindObserverOnly(source *IRProgram,observed *typedIROwn
         observed.boolPlan.program!=p||observed.boolPlan.bindings!=b||observed.boolPlan.sourcePlan!=c.startup||q.stock!=nil{
         return fail("same exact actual complete nonemitting combined material registry")
     }
+    projected:=c.projected
+    var projectedActive *typedIRArchivedProjectedHasActiveCalls
+    var projectedRoots *typedIRArchivedProjectedHasRootPlan
+    handDescriptors:=input.combined.library.byID
+    projectedOwner:=""
+    if projected!=nil{
+        if input.projectedRequest==nil||projected.input!=input.projectedRequest||observed.ProjectedSource!=projected||observed.ProjectedActive==nil||observed.ProjectedRoots==nil||observed.ProjectedRoots.Active!=observed.ProjectedActive{return fail("exact positive projected methods proof and descriptor")}
+        projectedActive,projectedRoots=observed.ProjectedActive,observed.ProjectedRoots
+        fresh,e:=typedIRArchivedProjectedHasActiveCallsFor(source,p,b,d.ProjectedGuardIR,d.ProjectedFieldIR);if e!=nil{return nil,e};if !reflect.DeepEqual(fresh,projectedActive)||fresh.loadOrigin==nil||fresh.loadOrigin.Pkg()==nil{return fail("same exact current projected call observations")}
+        freshRoots,e:=typedIRArchivedProjectedHasBindRoots(source,observed,projectedActive,input.combined.library,projected.effectiveHand,projected.missingSpec,projected.closedSpec);if e!=nil{return nil,e};if !reflect.DeepEqual(freshRoots,projectedRoots){return fail("same exact current projected root observations")}
+        projectedOwner=fresh.loadOrigin.Pkg().Path();handDescriptors=projected.effectiveHand
+    }else if input.projectedRequest!=nil||observed.ProjectedSource!=nil||observed.ProjectedActive!=nil||observed.ProjectedRoots!=nil{return fail("unexpected projected methods proof")}
     // Existing strict manifest is read only for exact physical
     // original identity and selected source-row intent, NEVER for
     // hand/runtime contract authority or sealing its requested modes.
@@ -120,12 +134,13 @@ func typedIROwnedArchivedBindObserverOnly(source *IRProgram,observed *typedIROwn
     externals:=map[IRInstanceID]bool{}
     for _,row:=range observed.Errors.Calls{if row.Callee==0{return fail("actual canonical stock error operation call instance")};externals[row.Callee]=true}
     for _,row:=range observed.boolPlan.Receipts{if row.Callee==0{return fail("actual exact generated startup Bool provider call instance")};externals[row.Callee]=true}
+    if projectedActive!=nil{if projectedActive.Load.Target==0||externals[projectedActive.Load.Target]{return fail("unique actual projected closed field external target")};externals[projectedActive.Load.Target]=true}
     ids:=[]IRInstanceID{};activeStock:=map[string]bool{}
     for _,row:=range observers.OpaqueInstances{
         if !externals[row.Instance]||row.Package==""{return fail("unbound actual external operation observer")}
         delete(externals,row.Instance);ids=append(ids,row.Instance)
         if source.StockPaths[row.Package]{
-            if row.Package!="errors"{return fail("unknown active original stock operation owner")}
+            if row.Package!="errors"&&(projectedActive==nil||row.Instance!=projectedActive.Load.Target||row.Package!=projectedOwner){return fail("unknown active original stock operation owner")}
             activeStock[row.Package]=true
         }
     }
@@ -142,7 +157,7 @@ func typedIROwnedArchivedBindObserverOnly(source *IRProgram,observed *typedIROwn
         if cut.seen[f.Instance]!=""{continue}
         if f.Closure!=0{return fail("unresolved actual closure effect")}
         for _,block:=range f.Blocks[1:]{for index,i:=range block.Instrs{
-            if i.Closure!=0||len(i.SelectCases)!=0||i.Callee!=0&&!typedIROwnedArchivedRunnableBoundMethodCallee(observed,f,block.ID,index,i){
+            if i.Closure!=0||len(i.SelectCases)!=0||i.Callee!=0&&!typedIROwnedArchivedRunnableBoundMethodCallee(observed,f,block.ID,index,i)&&(projectedActive==nil||!projectedActive.isBoundCall(f,block.ID,index,i)){
                 return fail("unresolved active callable, closure or select effect")
             }
         }}
@@ -152,11 +167,11 @@ func typedIROwnedArchivedBindObserverOnly(source *IRProgram,observed *typedIROwn
     // Cargo commitment are the exact prior explicit hand contract.
     library:=input.combined.library
     assets,err:=typedIROwnedArchiveLibraryCaptureAssets(library);if err!=nil{return nil,err}
-    if assets==nil||assets.input!=library||len(assets.Rows)==0||len(observed.HandOperations)!=len(library.byID)||
-        len(observers.HandBodies)!=len(library.byID){return fail("complete actual hand cut and asset contracts")}
+    if assets==nil||assets.input!=library||len(assets.Rows)==0||len(observed.HandOperations)!=len(handDescriptors)||
+        len(observers.HandBodies)!=len(handDescriptors){return fail("complete actual hand cut and asset contracts")}
     handIDs:=map[string]bool{}
     for _,op:=range observed.HandOperations{
-        want,ok:=library.byID[op.Declaration]
+        want,ok:=handDescriptors[op.Declaration]
         if !ok||want!=op||handIDs[op.Declaration]||op.Hand==""||op.StateAccess==""||!typedIRManualCanonicalDigest(op.ABISHA256){
             return fail("actual checked hand role, source ABI and state boundary")
         }
@@ -183,7 +198,7 @@ func typedIROwnedArchivedBindObserverOnly(source *IRProgram,observed *typedIROwn
         stock:observed.Errors.stock,stockActions:[]typedIRStockStartupAction{},errorsPlan:observed.Errors,boolPlan:observed.boolPlan,
         Status:typedIROwnedArchivedObserverOnlyPlanStatus,MaterialSHA:observed.InputSHA256,ManifestSHA:typedIRManualDigest(input.dispositionRaw),
         ResourceManifestSHA:typedIRManualDigest(library.sourceManifest),HandAssetsSHA:typedIRManualDigest(assetRaw),StartupHandAssetsSHA:typedIRManualDigest(startupRaw),
-        OriginalCargoSHA:typedIRManualDigest(input.originalCargo),ActualObserverSHA:typedIRManualDigest(observerRaw),CanonicalExternalInstances:ids,
+        OriginalCargoSHA:typedIRManualDigest(input.originalCargo),ActualObserverSHA:typedIRManualDigest(observerRaw),CanonicalExternalInstances:ids,ProjectedActive:projectedActive,ProjectedRoots:projectedRoots,
         CanonicalActiveStockOperationOwners:stockOwners,ActualConcreteInterfaceSites:observers.DynamicSites,ActualHandOperations:len(handIDs),
         RootRows:[]typedIROwnedArchivedRunnableRootReceipt{},OpaqueRows:[]typedIROwnedArchivedRunnableOpaqueReceipt{},
         HandSourceObserverReplacements:[]typedIROwnedArchivedObserverOnlyHandSourceReplacement{},
@@ -257,7 +272,7 @@ func typedIROwnedArchivedBindObserverOnly(source *IRProgram,observed *typedIROwn
                     Status:"original_hand_source_observer_not_executed_explicit_replacement_function_and_state_boundary_only_no_original_initializer_equivalence"}
                 seen:=map[string]bool{}
                 for _,ref:=range actual.HandSource{
-                    op,ok:=library.byID[ref.Owner]
+                    op,ok:=handDescriptors[ref.Owner]
                     if !ok||!handIDs[ref.Owner]||ref.Target!=g.GlobalID||op.Declaration!=ref.Owner||op.Hand==""||op.StateAccess==""||
                         !typedIRManualCanonicalDigest(op.ABISHA256){return fail("unbound original unentered hand source observer operation boundary")}
                     if !seen[ref.Owner]{seen[ref.Owner]=true;replacement.HandOperationDescriptors=append(replacement.HandOperationDescriptors,op)}

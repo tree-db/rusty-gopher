@@ -21,6 +21,8 @@ type typedIROwnedArchivedRunnableBinding struct{
  startup *typedIROwnedArchivedRunnableStartupDispositionPlan // always nil; historical receipt compatibility only
  experiment *typedIROwnedArchivedObserverOnlyPlan // separate explicit experimental execution credential, never a strict seal
  regeneration *typedIROwnedArchivedObserverOnlyRegeneration // only explicit caller-only successor
+ projected *typedIRArchivedProjectedHasRootPlan // exact actual projected source/IR/error roles
+ projectedLower *typedIROwnedArchiveLibraryBoundHand // explicit field-only lower boundary, never a whole-record wrapper
  observation *typedIROwnedArchivedCombinedObservation
  carriers *typedIROwnedArchiveLibraryBinding // shared actual typed source/ABI carrier facts, distinct runnable status
  globals *typedIROwnedArchivedCombinedGlobalObservation
@@ -42,6 +44,8 @@ func typedIROwnedArchivedRunnableIRScope(binding *typedIROwnedArchivedRunnableBi
  binding.errors==nil||binding.errors.source!=source||binding.errors.program!=p||binding.errors.bindings!=b||binding.errors.planner!=binding.planner||
  binding.observation==nil||binding.observation.candidate!=binding.combined||len(binding.observation.Failure)!=0{return false}
  if (binding.regeneration==nil)!=(binding.input.regenRequest==nil){return false}
+ if (binding.projected==nil)!=(binding.input.projectedRequest==nil)||(binding.projectedLower==nil)!=(binding.projected==nil){return false}
+ if binding.projected!=nil{if binding.regeneration!=nil||binding.combined.projected==nil||binding.combined.projected.input!=binding.input.projectedRequest||binding.observation.ProjectedRoots!=binding.projected||binding.experiment==nil||binding.experiment.ProjectedRoots!=binding.projected||binding.projected.Active!=binding.observation.ProjectedActive||binding.projectedLower.Descriptor!=binding.combined.projected.Lower||binding.projectedLower.function==nil||binding.projectedLower.function.Instance!=binding.projected.Active.Lower.Target{return false}}
  if binding.regeneration!=nil{
   r:=binding.regeneration
   if !binding.input.observerOnly()||r.input!=binding.input||r.source!=source||r.request!=binding.input.regenRequest||r.previous==nil||
@@ -83,6 +87,10 @@ func typedIROwnedArchivedObserverOnlyBind(input *typedIROwnedArchiveRunnableInpu
   return fail("same exact explicitly approved observer-only experiment active execution proof, no strict startup seal")
  }
  carrierStatus:="actual_observer_only_experiment_source_and_shell_binding"
+ projected:=combined.candidate.projected
+ handDescriptors:=input.combined.library.byID
+ var projectedLower *typedIROwnedArchiveLibraryBoundHand
+ if projected!=nil{if input.projectedRequest==nil||projected.input!=input.projectedRequest||combined.ProjectedSource!=projected||combined.ProjectedRoots==nil||experiment.ProjectedRoots!=combined.ProjectedRoots||combined.ProjectedActive!=experiment.ProjectedActive||regeneration!=nil{return fail("exact explicit original projected methods final binding")};handDescriptors=projected.effectiveHand}else if input.projectedRequest!=nil{return fail("missing actual explicit projected methods final binding")}
  for _,row:=range combined.ObservedBytesIR{if row==nil||row.Status!="checked_combined_observed_owned_bytes_ir_only"{return fail("actual combined observed byte source/IR proof")}}
  for _,row:=range combined.ReadonlyIR{if row.Status!="checked_combined_readonly_consumer_ir_only"{return fail("actual combined readonly observer IR")}}
  for _,row:=range combined.Lifecycle.Operations{if row.Status!="checked_source_only"{return fail("actual selected lifecycle source fact")}}
@@ -100,15 +108,17 @@ func typedIROwnedArchivedObserverOnlyBind(input *typedIROwnedArchiveRunnableInpu
  count:=0
  for _,t:=range p.Types[1:]{if t.Go==owner||t.Go==child{if t.Kind!=IRTypeNamed||t.Underlying!=0{return fail("actual selected nominal terminal carrier")};count++}}
  if count!=2{return fail("actual exact owner and child terminal types")}
+ if projected!=nil{if d.ProjectedTerminal==0||int(d.ProjectedTerminal)>=len(p.Types)||p.Types[d.ProjectedTerminal].Go!=projected.child||p.Types[d.ProjectedTerminal].Kind!=IRTypeNamed||p.Types[d.ProjectedTerminal].Underlying!=0{return fail("exact additional scoped projected nominal terminal")}}else if d.ProjectedTerminal!=0{return fail("unexpected projected nominal terminal")}
  byID:=map[string]*typedIRDiagnosticDeclaration{};generated:=map[*types.Func]string{}
  for _,op:=range library.source.Adapters{
   now,row,e:=typedIROwnedV11CheckedOperation(source,owner,child,op);if e!=nil{return nil,e}
   if row==nil||row.origin==nil||now.ID!=op.ID||now.ABISHA256!=op.ABISHA256||byID[op.ID]!=nil{return fail("actual exact original source/ABI operation")}
   byID[op.ID]=row;if op.Mode=="generated_method"{generated[row.origin]=op.ID}
  }
+ if projected!=nil{if byID[projected.Promoted]!=nil&&byID[projected.Promoted].origin==projected.promote.origin&&byID[projected.Generated]==nil&&byID[projected.Lower.Declaration]==nil{generated[projected.promote.origin]=projected.Promoted;generated[projected.target.origin]=projected.Generated;byID[projected.Lower.Declaration]=projected.lower}else{return fail("distinct actual source projected generated and lower declarations")}}
  seen:=map[string]bool{}
  for _,shell:=range d.HandShells{
-  descriptor,ok:=library.byID[shell.Declaration];row:=byID[shell.Declaration]
+  descriptor,ok:=handDescriptors[shell.Declaration];row:=byID[shell.Declaration]
   if !ok||row==nil||shell.SourceABI!=descriptor.ABISHA256||seen[shell.Declaration]||shell.Symbol==0||int(shell.Symbol)>=len(p.Symbols)||p.Symbols[shell.Symbol].Object!=row.origin{return fail("actual exact combined hand ABI source descriptor")}
   f:=p.Function(shell.Symbol);inst:=b.Graph.Instance(shell.Instance)
   if f==nil||inst==nil||inst.External||inst.InitOwner||inst.Origin!=row.origin||f.Instance!=inst.ID||f.Decl!=row.decl||
@@ -117,9 +127,11 @@ func typedIROwnedArchivedObserverOnlyBind(input *typedIROwnedArchiveRunnableInpu
   if f.Receiver==0{if shell.Receiver!=0{return fail("actual checked receiverless hand shell")}}else if int(f.Receiver)>=len(p.Symbols)||p.Symbols[f.Receiver].Type!=shell.Receiver{return fail("actual checked receiver carrier")}
   for j,id:=range f.Params{if id==0||int(id)>=len(p.Symbols)||p.Symbols[id].Type!=shell.Params[j]{return fail("actual hand parameter carrier")}}
   for j,id:=range f.Results{if id==0||int(id)>=len(p.Symbols)||p.Symbols[id].Type!=shell.Results[j]{return fail("actual hand result carrier")}}
-  seen[shell.Declaration]=true;carrier.Hand=append(carrier.Hand,typedIROwnedArchiveLibraryBoundHand{descriptor,*row,shell,f})
+  seen[shell.Declaration]=true
+  actual:=typedIROwnedArchiveLibraryBoundHand{descriptor,*row,shell,f}
+  if projected!=nil&&shell.Declaration==projected.Lower.Declaration{if projectedLower!=nil||f.Instance!=combined.ProjectedActive.Lower.Target{return fail("actual unique projected lower carrier shell")};projectedLower=&actual}else{carrier.Hand=append(carrier.Hand,actual)}
  }
- if len(seen)!=len(library.byID){return fail("every explicit original hand row same actual shell")}
+ if len(seen)!=len(handDescriptors)||(projected!=nil)!=(projectedLower!=nil){return fail("every explicit actual hand row and projected lower same actual shell")}
  for _,f:=range p.Functions{
   if f==nil||f.Closure!=0||f.Instance==0{return fail("actual bounded combined function roster")}
   if b.Graph.archiveCutObservation.seen[f.Instance]!=""{continue}
@@ -136,7 +148,7 @@ func typedIROwnedArchivedObserverOnlyBind(input *typedIROwnedArchiveRunnableInpu
  sort.Slice(carrier.Generated,func(i,j int)bool{return carrier.Generated[i].ID<carrier.Generated[j].ID})
  schedule,e:=typedIROwnedArchivedCombinedScheduleFor(source,d);if e!=nil{return nil,e}
  out:=&typedIROwnedArchivedRunnableBinding{source:source,program:p,bindings:b,planner:q,combined:combined.candidate,input:input,experiment:experiment,
- regeneration:regeneration,observation:combined,carriers:carrier,globals:combined.Globals,schedule:schedule,boolStartup:combined.boolPlan,errors:combined.Errors,singleView:combined.SingleViewIR}
+ regeneration:regeneration,projected:combined.ProjectedRoots,projectedLower:projectedLower,observation:combined,carriers:carrier,globals:combined.Globals,schedule:schedule,boolStartup:combined.boolPlan,errors:combined.Errors,singleView:combined.SingleViewIR}
  if !typedIROwnedArchivedRunnableIRScope(out,p,b,source){return fail("complete actual final runnable proof pointer identity")}
  return out,nil
 }

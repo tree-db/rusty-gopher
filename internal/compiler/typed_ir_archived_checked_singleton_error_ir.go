@@ -47,6 +47,10 @@ type typedIRArchivedCheckedSingletonErrorIR struct{
 // compared by the projected method or merely propagated as a distinct
 // original nonmissing error. No other role can be inferred by text.
 func typedIRArchivedCheckedSingletonErrorRootIRFor(source *IRProgram,observed *typedIROwnedArchivedCombinedObservation,spec typedIRArchivedCheckedSingletonErrorSpec)(*typedIRArchivedCheckedSingletonErrorIR,error){
+    return typedIRArchivedCheckedSingletonErrorRootIRCore(source,observed,spec,nil)
+}
+
+func typedIRArchivedCheckedSingletonErrorRootIRCore(source *IRProgram,observed *typedIROwnedArchivedCombinedObservation,spec typedIRArchivedCheckedSingletonErrorSpec,hand *typedIRArchivedProjectedHasHandRootScope)(*typedIRArchivedCheckedSingletonErrorIR,error){
     fail:=func(reason string)(*typedIRArchivedCheckedSingletonErrorIR,error){return nil,fmt.Errorf("unproved actual checked singleton error IR: %s",reason)}
     if source==nil||source.Compiler==nil||observed==nil||observed.Status!="checked_actual_material_combined_source_ir_candidate_no_execution_or_omission_authority"||
         len(observed.Failure)!=0||observed.Dynamic==nil||observed.Dynamic.IR==nil||observed.Dynamic.IR.Status!="complete_combined_cfg_observation_not_execution"||
@@ -153,8 +157,12 @@ func typedIRArchivedCheckedSingletonErrorRootIRFor(source *IRProgram,observed *t
         r:=&observed.Observers.Globals[i]
         if r.Source.ID==checked.GlobalID{if census!=nil{return fail("unique actual singleton direct observer row")};census=r}
     }
-    if census==nil||census.Source!=slot.Source||!census.SelectedInitializer||census.InitializerOwner!=receipt.Owner||
-        len(census.HandSource)!=0{return fail("actual original singleton active direct observer scope; other hand-owned original global reads require separate ownership")}
+    if census==nil||census.Source!=slot.Source||!census.SelectedInitializer||census.InitializerOwner!=receipt.Owner{return fail("actual original singleton active direct observer scope")}
+    if hand==nil{
+        if len(census.HandSource)!=0{return fail("other hand-owned original global reads require separate ownership")}
+    }else if !hand.matchesRoot(source,observed,variable,census){
+        return fail("exact projected profile hand-replaced original singleton source observer and explicit operation assets")
+    }
     type site struct{instance IRInstanceID;span IRSpan}
     reads:=map[site]bool{}
     for _,r:=range census.ActualSource{
