@@ -1,0 +1,3 @@
+module example.invalid/parent-dynamic-method-compile
+
+go 1.26.3

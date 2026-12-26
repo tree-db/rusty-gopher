@@ -8,7 +8,7 @@ import (
 // Exactly these stock scalar signatures are admitted. The source proof
 // independently checks and follows their pinned actual Go bodies.
 func typedIRMathPureRootNames()map[string]bool{
-    return map[string]bool{"Float64bits":true,"Float64frombits":true,"Float32bits":true,"Float32frombits":true,"Inf":true,"NaN":true,"IsInf":true,"IsNaN":true,"Abs":true,"Copysign":true,"Signbit":true,"Sqrt":true,"Round":true}
+    return map[string]bool{"Float64bits":true,"Float64frombits":true,"Float32bits":true,"Float32frombits":true,"Inf":true,"NaN":true,"IsInf":true,"IsNaN":true,"Abs":true,"Copysign":true,"Signbit":true,"Sqrt":true,"Round":true,"Nextafter":true,"Nextafter32":true,"Min":true,"Max":true,"Logb":true,"Ilogb":true}
 }
 func typedIRMathPureBitName(name string)bool{
     switch name{case "Float64bits","Float64frombits","Float32bits","Float32frombits":return true}
@@ -33,8 +33,11 @@ func typedIRMathPureSignature(fn *types.Func)(typedIRMathPureOperation,bool,erro
     case "NaN":i.result=types.Float64
     case "IsInf":i.params,i.result=[]types.BasicKind{types.Float64,types.Int},types.Bool
     case "IsNaN","Signbit":i.params,i.result=[]types.BasicKind{types.Float64},types.Bool
-    case "Abs","Sqrt","Round":i.params,i.result=[]types.BasicKind{types.Float64},types.Float64
+    case "Abs","Sqrt","Round","Logb":i.params,i.result=[]types.BasicKind{types.Float64},types.Float64
+    case "Ilogb":i.params,i.result=[]types.BasicKind{types.Float64},types.Int
     case "Copysign":i.params,i.result=[]types.BasicKind{types.Float64,types.Float64},types.Float64
+    case "Nextafter","Min","Max":i.params,i.result=[]types.BasicKind{types.Float64,types.Float64},types.Float64
+    case "Nextafter32":i.params,i.result=[]types.BasicKind{types.Float32,types.Float32},types.Float32
     default:return typedIRMathPureOperation{},false,nil
     }
     bad:=func()(typedIRMathPureOperation,bool,error){return i,true,fmt.Errorf("canonical stock math signature differs: %s",fn.Name())}
@@ -246,6 +249,31 @@ func(q *typedIRMathPureProvider) instruction(e irRustEmitter,i IRInstr)(string,b
         // fractional part at |x| >= 2^52. Preserve signed zero for
         // |x| < 0.5; ordinary finite ties-away use native Rust round.
         expression=fmt.Sprintf("{ let __rg_bits = %s.to_bits(); let __rg_abs = __rg_bits & %s; if __rg_abs >= 0x4330000000000000u64 { f64::from_bits(__rg_bits) } else if __rg_abs < 0x3fe0000000000000u64 { f64::from_bits(__rg_bits & %s) } else { %s.round() } }",args[0],magnitude,sign,args[0])
+    case "Nextafter":
+        // Equal values return the left operand, including opposite
+        // signed zeros. Go canonicalizes NaN rather than retaining it.
+        expression=fmt.Sprintf("{ let __rg_x = %s; let __rg_y = %s; if (__rg_x.to_bits() & %s) > %s || (__rg_y.to_bits() & %s) > %s { f64::from_bits(0x7ff8000000000001u64) } else if __rg_x == __rg_y { __rg_x } else if __rg_y > __rg_x { __rg_x.next_up() } else { __rg_x.next_down() } }",args[0],args[1],magnitude,inf,magnitude,inf)
+    case "Nextafter32":
+        expression=fmt.Sprintf("{ let __rg_x = %s; let __rg_y = %s; if (__rg_x.to_bits() & 0x7fffffffu32) > 0x7f800000u32 || (__rg_y.to_bits() & 0x7fffffffu32) > 0x7f800000u32 { f32::from_bits(0x7fc00000u32) } else if __rg_x == __rg_y { __rg_x } else if __rg_y > __rg_x { __rg_x.next_up() } else { __rg_x.next_down() } }",args[0],args[1])
+    case "Min","Max":
+        // Unlike Go's predeclared min/max, math.Min/Max give the
+        // dominant signed infinity precedence over either NaN.
+        // Explicit zero-sign selection also avoids host tie ambiguity.
+        dominant,zeroOp,operation:="0xfff0000000000000u64","|","min"
+        if op.name=="Max"{dominant,zeroOp,operation=inf,"&","max"}
+        expression=fmt.Sprintf("{ let __rg_xbits = %s.to_bits(); let __rg_ybits = %s.to_bits(); let __rg_absx = __rg_xbits & %s; let __rg_absy = __rg_ybits & %s; if __rg_xbits == %s || __rg_ybits == %s { f64::from_bits(%s) } else if __rg_absx > %s || __rg_absy > %s { f64::from_bits(0x7ff8000000000001u64) } else if __rg_absx == 0 && __rg_absy == 0 { f64::from_bits((__rg_xbits %s __rg_ybits) & %s) } else { %s.%s(%s) } }",args[0],args[1],magnitude,magnitude,dominant,dominant,dominant,inf,inf,zeroOp,sign,args[0],operation,args[1])
+    case "Logb","Ilogb":
+        // The binary exponent is exact from the IEEE magnitude. A
+        // nonzero subnormal with top bit k has exponent k-1074.
+        // Go Ilogb uses 32-bit sentinels even on the checked int64 carrier;
+        // Logb preserves NaN bits and returns signed infinity as specified.
+        zero,special,finite:="(-2147483648i64)","2147483647i64","__rg_exp"
+        if op.name=="Logb"{
+            zero="f64::from_bits(0xfff0000000000000u64)"
+            special="if __rg_abs == "+inf+" { f64::from_bits("+inf+") } else { f64::from_bits(__rg_bits) }"
+            finite="(__rg_exp as f64)"
+        }
+        expression=fmt.Sprintf("{ let __rg_bits = %s.to_bits(); let __rg_abs = __rg_bits & %s; if __rg_abs == 0 { %s } else if __rg_abs >= %s { %s } else { let __rg_field = (__rg_abs >> 52) as i64; let __rg_exp = if __rg_field != 0 { __rg_field - 1023i64 } else { -1011i64 - (__rg_abs.leading_zeros() as i64) }; %s } }",args[0],magnitude,zero,inf,special,finite)
     default:return "",true,irUnsupported(i.Span,"unsupported canonical pure math operation")
     }
     if len(i.Results)==0{return "let _ = "+expression+";\n",true,nil}

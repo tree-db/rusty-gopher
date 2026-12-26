@@ -32,6 +32,7 @@ type typedIRParentDynamicOrigins struct{
  rows map[typedIRParentOriginNode]*typedIRParentOriginRow
  boxed map[IRTypeID]*typedIRDynamicType
  producer map[typedIRParentOriginNode]IRInstr
+ concreteBoxes map[typedIRParentOriginNode]IRTypeID
 }
 func(o *typedIRParentDynamicOrigins) node(f *IRFunction,v IRValueID)typedIRParentOriginNode{
  if o==nil||f==nil||v==0{return typedIRParentOriginNode{}}
@@ -94,7 +95,7 @@ func prepareTypedIRParentDynamicOrigins(p *IRProgram,q *typedIRInterfacePlanner)
   p.archiveSource!=nil||p.manualPlan!=nil||p.externalPlan!=nil||p.externalManualProvider!=nil||p.ownedV7!=nil||
   q.nativeReturned!=nil||q.nativeStringReader!=nil||q.nativeNumError!=nil{return nil}
  src:=p.SourcePackage(1);if src==nil||src.Type==nil||src.Info==nil||!src.Type.Complete()||len(src.Type.Imports())!=0{return nil}
- o:=&typedIRParentDynamicOrigins{p:p,q:q,rows:map[typedIRParentOriginNode]*typedIRParentOriginRow{},boxed:map[IRTypeID]*typedIRDynamicType{},producer:map[typedIRParentOriginNode]IRInstr{}}
+ o:=&typedIRParentDynamicOrigins{p:p,q:q,rows:map[typedIRParentOriginNode]*typedIRParentOriginRow{},boxed:map[IRTypeID]*typedIRDynamicType{},producer:map[typedIRParentOriginNode]IRInstr{},concreteBoxes:map[typedIRParentOriginNode]IRTypeID{}}
  seen:=map[IRTypeID]bool{}
  for _,d:=range q.dynamic{
   if d==nil||d.Go==nil||d.ID==0||int(d.ID)>=len(p.Types)||p.Types[d.ID].ID!=d.ID||seen[d.ID]||
@@ -142,11 +143,7 @@ func prepareTypedIRParentDynamicOrigins(p *IRProgram,q *typedIRInterfacePlanner)
    pl.Parent!=0||pl.Base!=0||pl.Index!=0||len(pl.Field)!=0||p.Symbols[pl.Symbol].Type!=pl.Type{return typedIRParentOriginNode{}}
   return o.slot(pl.Symbol)
  }
- canonical:=func(t types.Type)IRTypeID{
-  var id IRTypeID
-  for k,d:=range o.boxed{if types.Identical(d.Go,t){if id!=0{return 0};id=k}}
-  return id
- }
+ canonical:=newTypedIRParentOriginTypeIndex(o.boxed)
  producers:=map[typedIRParentOriginNode]int{}
  var sliceLoads []typedIRParentSliceLoad
  callsSeen:=map[*IRFunction]bool{};unknownCallable:=false
@@ -179,7 +176,7 @@ func prepareTypedIRParentDynamicOrigins(p *IRProgram,q *typedIRInterfacePlanner)
       if err==nil&&source!=nil&&i.Type==f.Values[i.Results[0]].Type&&types.AssignableTo(source,target){
        if types.Identical(source,types.Typ[types.UntypedNil]){nilTag(dst);known=true
        }else if iface(source){copyEdge(o.node(f,i.Inputs[0]),dst,false);known=true
-       }else if id:=canonical(types.Default(source));id!=0{ o.rows[dst].tags[id]=true;known=true
+       }else if id:=canonical.lookup(types.Default(source));id!=0{ o.rows[dst].tags[id]=true;o.concreteBoxes[dst]=id;known=true
        }else{return nil} // a complete inventory must include every actual concrete box
       }
      }
