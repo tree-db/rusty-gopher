@@ -1,0 +1,39 @@
+package main
+
+import (
+    "fmt"
+    "os"
+    "example.test/librarybyteerror/dep"
+    "example.test/librarybyteerror/lib"
+)
+func own(v []byte) []byte {
+    if v==nil{return nil}
+    out:=make([]byte,len(v));copy(out,v);return out
+}
+func classify(err error) string {
+    if err==nil{return "-"}
+    if err==dep.Missing{return "example.test/librarybyteerror/dep.Missing"}
+    if err==dep.Other{return "example.test/librarybyteerror/dep.Other"}
+    panic("unknown error")
+}
+func observe(label string,v []byte,err error) {
+    fmt.Fprintf(os.Stderr,"%s nil=%t len=%d bytes=%x error=%s\n",label,v==nil,len(v),v,classify(err))
+}
+func get(key []byte,mode int64)([]byte,error){
+    v,e:=lib.Get(own(key),mode);return own(v),e
+}
+func main() {
+    v,e:=get(nil,0);observe("nil-missing",v,e)
+    v,e=get([]byte{},0);observe("empty-other",v,e)
+    source:=[]byte{0,255,7}
+    held,heldErr:=get(source,1);observe("partial-missing",held,heldErr)
+    observe("caller",source,nil)
+    v,e=get(source,2);observe("absent-ok",v,e)
+    v,e=get(source,3);observe("partial-other",v,e)
+    v,e=get(source,0);observe("success",v,e)
+    v,e=lib.Status(1);observe("empty-ok",own(v),e)
+    v,e=lib.Status(0);observe("nil-other",own(v),e)
+    source[1]=17
+    v,e=get(source,0);observe("reused",v,e)
+    observe("old-partial",held,heldErr)
+}

@@ -19,12 +19,14 @@ type typedIRParentCalls struct {
     edges map[typedIRParentCallSite]*IRFunction
     exclusive map[IRSymbolID]bool // ordinary globals accessed only by the certified parent and startup frames
     mixedStartup map[IRSymbolID]bool // remaining plain roots touched by the synthetic startup, owned by the frozen plan
+    blankGlobals map[IRSymbolID]bool // checked blank declaration, no physical root
 }
 type typedIRParentCallSite struct{ f *IRFunction;b IRBlockID;j int }
 func(h *typedIRParentCalls) owns(f *IRFunction)bool{return h!=nil&&h.helper[f]}
 func(h *typedIRParentCalls) slot(id IRSymbolID)bool{return h!=nil&&(h.locals[id]||h.exclusive[id])}
 func(h *typedIRParentCalls) ordinaryGlobal(id IRSymbolID)bool{return h!=nil&&h.exclusive[id]}
 func(h *typedIRParentCalls) startupShared(id IRSymbolID)bool{return h!=nil&&h.mixedStartup[id]}
+func(h *typedIRParentCalls) blankGlobal(id IRSymbolID)bool{return h!=nil&&h.blankGlobals[id]}
 func(h *typedIRParentCalls) call(f *IRFunction,b IRBlockID,j int,i IRInstr)bool{
     if h==nil||i.Op!=IRCall{return false};target:=h.edges[typedIRParentCallSite{f,b,j}]
     return target!=nil&&h.helper[target]&&target.Symbol==i.Symbol&&target.Instance==i.Instance&&h.p.Function(i.Symbol)==target
@@ -49,17 +51,18 @@ func typedIRParentDirectTarget(b *typedIRInstanceBindings,f *IRFunction,i IRInst
 // Reject type declarations whose Rust record/global representation is shared
 // outside an individual function or requires a separately selected feature
 // profile. This is an ABI/effect boundary, not a new expression lowerer.
-func typedIRParentPureType(t types.Type,active map[types.Type]bool)bool{
+func typedIRParentPureType(t types.Type,active map[types.Type]bool)bool{return typedIRParentPureTypeMembership(t,active,false)}
+func typedIRParentPureTypeMembership(t types.Type,active map[types.Type]bool,membership bool)bool{
     if t==nil||active[t]{return false}
     active[t]=true;defer delete(active,t)
     switch x:=types.Unalias(t).Underlying().(type){
     case *types.Basic:return x.Kind()!=types.UnsafePointer&&x.Kind()!=types.Uintptr&&(x.Info()&(types.IsBoolean|types.IsInteger|types.IsFloat|types.IsString)!=0||x.Kind()==types.UntypedNil)
-    case *types.Array:return typedIRParentPureType(x.Elem(),active)
-    case *types.Slice:return typedIRParentPureType(x.Elem(),active)
-    case *types.Pointer:return typedIRParentPureType(x.Elem(),active)
-    case *types.Map:return typedIRParentPureType(x.Key(),active)&&typedIRParentPureType(x.Elem(),active)
-    case *types.Interface:return x.IsMethodSet()&&x.NumMethods()==0
-    case *types.Tuple:for j:=0;j<x.Len();j++{if !typedIRParentPureType(x.At(j).Type(),active){return false}};return true
+    case *types.Array:return typedIRParentPureTypeMembership(x.Elem(),active,membership)
+    case *types.Slice:return typedIRParentPureTypeMembership(x.Elem(),active,membership)
+    case *types.Pointer:return typedIRParentPureTypeMembership(x.Elem(),active,membership)
+    case *types.Map:return typedIRParentPureTypeMembership(x.Key(),active,membership)&&typedIRParentPureTypeMembership(x.Elem(),active,membership)
+    case *types.Interface:return x.IsMethodSet()&&(x.NumMethods()==0||membership)
+    case *types.Tuple:for j:=0;j<x.Len();j++{if !typedIRParentPureTypeMembership(x.At(j).Type(),active,membership){return false}};return true
     }
     return false
 }
@@ -85,6 +88,8 @@ func typedIRParentEqualityProof(p *IRProgram,q *typedIRInterfacePlanner,f *IRFun
         if q.boxed[d.ID]{boxed=append(boxed,d.Go)}
     }
     for id,v:=range q.boxed{if v&&!seen[id]{return false}}
+    var origins *typedIRParentDynamicOrigins
+    originAttempted:=false
     for _,block:=range f.Blocks[1:]{for _,i:=range block.Instrs{
         if i.Op!=IRBinary||i.Token!=token.EQL&&i.Token!=token.NEQ{continue}
         if len(i.Inputs)!=2||len(i.Results)!=1||len(i.Places)!=0{return false}
@@ -108,6 +113,19 @@ func typedIRParentEqualityProof(p *IRProgram,q *typedIRInterfacePlanner,f *IRFun
             }
             return true
         }
+        // The directional dynamic-type flow can prove a narrower
+        // intersection than the complete program inventory. Every common
+        // concrete tag still receives the original recursive comparable
+        // field proof; on unknown shapes retain that conservative fallback.
+        if !originAttempted{
+            a,e:=irInterfaceValueType(p,f,i.Inputs[0]);b,e2:=irInterfaceValueType(p,f,i.Inputs[1])
+            _,ia:=typedIRRuntimeInterface(a);_,ib:=typedIRRuntimeInterface(b)
+            if e==nil&&e2==nil&&ia&&ib{origins=prepareTypedIRParentDynamicOrigins(p,q);originAttempted=true}
+        }
+        if common,ok:=origins.common(f,i);ok{
+            for _,t:=range common{if !safe(t){return false}}
+            continue
+        }
         for _,v:=range i.Inputs{
             t,err:=irInterfaceValueType(p,f,v)
             if err!=nil||!safe(t){return false}
@@ -117,16 +135,17 @@ func typedIRParentEqualityProof(p *IRProgram,q *typedIRInterfacePlanner,f *IRFun
 }
 
 func typedIRParentBodyEffects(p *IRProgram,b *typedIRInstanceBindings,f *IRFunction)bool{return typedIRParentBodyEffectsWithGlobals(p,b,f,nil)}
-func typedIRParentBodyEffectsWithGlobals(p *IRProgram,b *typedIRInstanceBindings,f *IRFunction,globals map[IRSymbolID]bool)bool{
+func typedIRParentBodyEffectsWithGlobals(p *IRProgram,b *typedIRInstanceBindings,f *IRFunction,globals map[IRSymbolID]bool)bool{return typedIRParentBodyEffectsMembership(p,b,f,globals,false)}
+func typedIRParentBodyEffectsMembership(p *IRProgram,b *typedIRInstanceBindings,f *IRFunction,globals map[IRSymbolID]bool,membership bool)bool{
     synthetic:=f.InitOwner&&len(globals)>0&&int(f.Package)<len(p.Packages)&&p.Packages[f.Package].InitFunction==f.Symbol
     if !synthetic&&(!typedIRStaticCallableFamilyBody(b,f)||f.InitOwner)||f.Closure!=0||f.Receiver!=0||!synthetic&&(f.Decl==nil||f.Body==nil)||f.ManualAdapter!=0||f.localResource!=nil||f.RangeDeferOwner!=0||len(f.Captures)+len(f.CapturedCells)!=0{return false}
     source:=p.SourcePackage(f.Package);if source==nil||source.Info==nil||source.Type==nil||len(source.Type.Imports())!=0{return false}
     valueType:=func(id IRTypeID)bool{
         if id==0||int(id)>=len(p.Types)||p.Types[id].ID!=id{return false}
         row:=p.Types[id]
-        if row.Kind!=IRTypeRangeState{return typedIRParentPureType(row.Go,map[types.Type]bool{})}
+        if row.Kind!=IRTypeRangeState{return typedIRParentPureTypeMembership(row.Go,map[types.Type]bool{},membership)}
         if row.Go!=nil||row.RangeSource==0||row.RangeKey==0{return false}
-        for _,part:=range []IRTypeID{row.RangeSource,row.RangeKey,row.RangeValue}{if part!=0&&!typedIRParentPureType(typedIRMethodSiteType(p,part),map[types.Type]bool{}){return false}}
+        for _,part:=range []IRTypeID{row.RangeSource,row.RangeKey,row.RangeValue}{if part!=0&&!typedIRParentPureTypeMembership(typedIRMethodSiteType(p,part),map[types.Type]bool{},membership){return false}}
         return true
     }
     local:=map[IRSymbolID]bool{}
@@ -218,12 +237,16 @@ func prepareTypedIRParentCalls(p *IRProgram,q *typedIRInterfacePlanner)*typedIRP
         return seen
     }
     parent,worker,startup:=reach([]*IRFunction{entry}),reach(workerRoots),reach(initRoots)
-    if h:=typedIRExclusiveParentState(p,b,entry,edges,parent,worker,startup);h!=nil{
+    // Membership is independent of method invocation; ordinary comparisons
+    // still receive the separately completed actual boxed-type proof.
+    membership:=true
+    for _,needed:=range q.demanded{if needed{membership=false;break}}
+    if h:=typedIRExclusiveParentStateMembership(p,b,entry,edges,parent,worker,startup,membership);h!=nil{
         for f:=range h.helper{if !typedIRParentEqualityProof(p,q,f){return nil}}
         return h
     }
     h:=&typedIRParentCalls{p:p,helper:map[*IRFunction]bool{},locals:map[IRSymbolID]bool{},edges:edges}
-    for f:=range parent{if f!=entry&&!worker[f]&&!startup[f]&&typedIRParentBodyEffects(p,b,f)&&typedIRParentEqualityProof(p,q,f){h.helper[f]=true}}
+    for f:=range parent{if f!=entry&&!worker[f]&&!startup[f]&&typedIRParentBodyEffectsMembership(p,b,f,nil,membership)&&typedIRParentEqualityProof(p,q,f){h.helper[f]=true}}
     // Closed under calls. Any crossing into this set must be the selected
     // ordinary entry call with a reference-free value boundary. A slice or
     // pointer ABI is allowed only between already isolated parent helpers.

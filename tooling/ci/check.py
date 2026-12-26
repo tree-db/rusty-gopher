@@ -155,6 +155,7 @@ def parity(cli):
         recursive_list_capsule(cli, env, native, tools/"cargo", w)
         recursive_list_capsule(cli, env, native, tools/"cargo", w, outer=True)
         initialized_library_cli_smoke(cli, env, native, tools/"cargo", w)
+        initialized_library_cli_smoke(cli, env, native, tools/"cargo", w, owned=True)
 
 
 def recursive_list_capsule(cli, go_env, rust_env, cargo, work, *, outer=False):
@@ -312,13 +313,14 @@ def recursive_list_capsule(cli, go_env, rust_env, cargo, work, *, outer=False):
     print(f"Authored recursive {display} capsule: native normalized + one linked Go-free Rust debug Example", flush=True)
 
 
-def initialized_library_cli_smoke(cli, go_env, rust_env, cargo, work):
+def initialized_library_cli_smoke(cli, go_env, rust_env, cargo, work, *, owned=False):
     """Recurring small production CLI + external Rust session smoke.
 
     This is a distinct authored local library, not the retained isolated
     CLI/native/poison qualification and not another native parity claim.
     """
-    original = ROOT / "tooling/ci/testdata/initialized-library-cli-smoke"
+    fixture = "initialized-library-owned-cli-smoke" if owned else "initialized-library-cli-smoke"
+    original = ROOT / "tooling/ci/testdata" / fixture
     expected = {"go.mod", "library.go", "consumer.rs"}
 
     def census(where):
@@ -327,7 +329,7 @@ def initialized_library_cli_smoke(cli, go_env, rust_env, cargo, work):
 
     before = census(original)
     check(set(before) == expected, "unexpected initialized library smoke fixture roster")
-    where = work / "initialized-library-cli-smoke"
+    where = work / fixture
     where.mkdir()
     source, library, consumer, target, clean = (where / name for name in
         ("go-source", "generated-library", "external-consumer", "target", "clean"))
@@ -335,58 +337,93 @@ def initialized_library_cli_smoke(cli, go_env, rust_env, cargo, work):
     check(census(source) == before, "initialized library smoke source copy changed")
     command = [cli, "translate", "--source", source, "--package", ".",
                "--backend", "typed-ir", "--tests", "omit", "--postprocess", "none"]
-    run(*command, "--initialized-library-export", "Value", "--out", library, env=go_env)
+    if owned:
+        selected = ["--initialized-library-byte-snapshot-export", "Current",
+                    "--initialized-library-byte-snapshot-export", "CurrentKey",
+                    "--initialized-library-byte-input-export", "Remember",
+                    "--initialized-library-byte-error-export", "Pair"]
+        invalid = ["--initialized-library-byte-snapshot-export", "BadSnapshot"]
+        invalid_detail = "explicit owned byte snapshot requires exactly one actual []byte result BadSnapshot"
+    else:
+        selected = ["--initialized-library-export", "Value"]
+        invalid = ["--initialized-library-export", "Missing"]
+        invalid_detail = "actual checked exported package function Missing"
+    run(*command, *selected, "--out", library, env=go_env)
     refused = where / "invalid-output"
-    bad = subprocess.run([str(x) for x in command +
-                         ["--initialized-library-export", "Missing", "--out", refused]],
+    bad = subprocess.run([str(x) for x in command + invalid + ["--out", refused]],
                         cwd=where, env=go_env, capture_output=True, timeout=90)
     check(bad.returncode == 2 and not bad.stdout and not refused.exists() and not refused.is_symlink(),
           "invalid initialized library export did not fail before output")
     failure = json.loads(bad.stderr)
     check(failure["code"] == "typed-ir-unsupported" and
-          "actual checked exported package function Missing" in failure["detail"],
+          invalid_detail in failure["detail"],
           "wrong initialized library invalid export diagnostic")
     receipt = json.loads((library / "go2rust-initialized-library.json").read_text())
     check(receipt["Schema"] == "go2rust-ordinary-initialized-library/v1" and
-          receipt["Package"] == "example.invalid/initialized-library-cli-smoke" and
-          [row["Name"] for row in receipt["Exports"]] == ["Value"] and
+          receipt["Package"] == "example.invalid/" + fixture and
+          [row["Name"] for row in receipt["Exports"]] == (["Current", "CurrentKey", "Remember", "Pair"] if owned else ["Value"]) and
           receipt["PublicRawGeneratedFunctions"] is False and
           len(receipt["InitPackages"]) == 1 and
           not (library / "src/main.rs").exists(),
           "wrong actual selected initialized scalar library")
     rust_source = (library / "src/lib.rs").read_text()
-    check("pub fn call_Value(" in rust_source and "pub fn call_Unselected(" not in rust_source and
-          not re.search(r"^pub mod ", rust_source, re.MULTILINE),
-          "initialized library exposed an unselected or raw package function")
+    if owned:
+        check("pub fn snapshot_Current(" in rust_source and "pub fn snapshot_CurrentKey(" in rust_source and
+              "pub fn copy_in_snapshot_Remember(" in rust_source and
+              "pub fn byte_error_Pair(" in rust_source and "pub fn call_BadSnapshot(" not in rust_source,
+              "wrong actual public copied-input/owned-result API")
+        snapshot = json.loads((library / "go2rust-initialized-library-byte-snapshots.json").read_text())
+        incoming = json.loads((library / "go2rust-initialized-library-byte-input-copies.json").read_text())
+        pair = json.loads((library / "go2rust-initialized-library-byte-error-results.json").read_text())
+        check(snapshot["Schema"] == "go2rust-initialized-library-byte-snapshots/v1" and
+              snapshot["Exports"] == ["Current", "CurrentKey", "Remember"] and snapshot["RustOwnedCopy"] is True and
+              snapshot["PreservesNilEmpty"] is True and snapshot["GoMutationAliasPreserved"] is False,
+              "wrong actual owned byte snapshot receipt")
+        check(incoming["Schema"] == "go2rust-initialized-library-byte-input-copies/v2" and
+              incoming["Exports"] == [{"Name":"Remember","Parameters":[0,1],"ByteSnapshotResult":True}] and
+              incoming["DistinctGoInputCopies"] is True and incoming["GoCallerMutationAliasPreserved"] is False,
+              "wrong actual independent input copies receipt")
+        check(pair["Schema"] == "go2rust-initialized-library-byte-error-results/v1" and
+              [row["Name"] for row in pair["Exports"]] == ["Pair"] and
+              [(row["Package"],row["Variable"]) for row in pair["SingletonRoots"]] == [(receipt["Package"],"Missing")] and
+              pair["PreservesSimultaneousValueAndError"] is True and pair["ActualErrorIdentity"] is True and
+              pair["PublicRawGoErrors"] is False,"wrong actual owned byte/error result scope")
+    else:
+        check("pub fn call_Value(" in rust_source and "pub fn call_Unselected(" not in rust_source,
+              "wrong actual selected scalar initialized library API")
+    check(not re.search(r"^pub mod ", rust_source, re.MULTILINE),
+          "initialized library exposed a raw package module")
     emitted = census(library)
     consumer.mkdir()
     (consumer / "src").mkdir()
     shutil.copyfile(source / "consumer.rs", consumer / "src/main.rs")
     (consumer / "Cargo.toml").write_text(
-        '[package]\nname = "initialized-library-cli-smoke"\nversion = "0.0.0"\nedition = "2021"\n'
+        f'[package]\nname = "{fixture}"\nversion = "0.0.0"\nedition = "2021"\n'
         '[dependencies]\ngo2rust-output = { path = "../generated-library" }\n')
     e = {**rust_env, "CARGO_TARGET_DIR": str(target)}
     check(not shutil.which("go", path=e["PATH"]), "Go visible in external initialized library smoke")
     run(cargo, "generate-lockfile", "--offline", cwd=consumer, env=e)
     meta = json.loads(run(cargo, "metadata", "--format-version=1", "--locked", "--offline",
                           cwd=consumer, env=e, capture=True))
-    check({p["name"] for p in meta["packages"]} == {"go2rust-output", "initialized-library-cli-smoke"} and
+    check({p["name"] for p in meta["packages"]} == {"go2rust-output", fixture} and
           all(p["source"] is None for p in meta["packages"]),
           "unexpected external Rust dependency in initialized library smoke")
     run(cargo, "build", "--locked", "--offline", cwd=consumer, env=e)
     clean.mkdir()
     binary = clean / "consumer"
-    shutil.copyfile(target / "debug/initialized-library-cli-smoke", binary)
+    shutil.copyfile(target / "debug" / fixture, binary)
     binary.chmod(0o500)
     empty = where / "empty-path"
     empty.mkdir()
     result = subprocess.run([binary], cwd=clean, env={**e, "PATH": str(empty)},
                             capture_output=True, timeout=60)
-    check((result.returncode, result.stdout, result.stderr) == (0, b"initialized 23\n", b""),
+    expected_output = b"owned byte/error smoke\n" if owned else b"initialized 23\n"
+    check((result.returncode, result.stdout, result.stderr) == (0, expected_output, b""),
           f"external initialized library consumer failed: {result.returncode}, {result.stdout!r}, {result.stderr!r}")
     check(census(source) == before and census(original) == before and census(library) == emitted,
           "initialized library smoke changed original or generated source")
-    print("Initialized library production CLI: scalar export + invalid selection + external Rust session smoke passed",
+    kind = "owned byte/error copies" if owned else "scalar export"
+    print(f"Initialized library production CLI: {kind} + invalid selection + external Rust session smoke passed",
           flush=True)
 
 
