@@ -3,6 +3,7 @@ package compiler
 import (
     "bytes"
     "encoding/json"
+    "go/constant"
     "io/fs"
     "os"
     "os/exec"
@@ -96,6 +97,24 @@ func main(){
         strings.Count(generated,"__rg_put_i + 1")!=4{
         t.Fatal("actual emitted four ordered live-slice operations differ")
     }
+    // Parentheses preserve the checked operand identity/evaluation.
+    // Match each independently normalized physical producer.
+    const parenthesized=`package main
+import "encoding/binary"
+func base(dst []byte,v uint64)int{return binary.PutUvarint((dst)[1:11],v)}
+func low(dst []byte,v uint64)int{return binary.PutUvarint(dst[(1):11],v)}
+func high(dst []byte,v uint64)int{return binary.PutUvarint(dst[1:(11)],v)}
+func scalar(dst []byte,v uint64)int{return binary.PutUvarint(dst[1:11],(v))}
+func short(dst []byte)int{return binary.PutUvarint(((dst)[(2):(4)]),(300))}
+func main(){buf:=make([]byte,14);println(base(buf,1),low(buf,2),high(buf,3),scalar(buf,4),short(buf))}
+`
+    out,code,stdout,stderr=run(t,"parenthesized",parenthesized)
+    if code!=0||len(stderr)!=0{t.Fatalf("ordinary parenthesized PutUvarint source refused: %d %s %s",code,stdout,stderr)}
+    generated=rust(out)
+    if strings.Count(generated,"let mut __rg_put_x =")!=5||
+        strings.Count(generated,"__rg_put_buf.set(__rg_put_i,")!=10{
+        t.Fatal("actual five independently parenthesized direct source operations differ")
+    }
     // Existing read path remains independently selected and doesn't
     // acquire the mutating rendering merely through its package import.
     const read=`package main
@@ -175,4 +194,76 @@ func TestTypedIROrdinaryPutUvarintProvedViewCLIChild(t *testing.T){
         }
     }
     t.Fatal("missing exact isolated production CLI arguments")
+}
+
+func TestTypedIROrdinaryPutUvarintFrameIndexReused(t *testing.T){
+    root,err:=filepath.EvalSymlinks(t.TempDir())
+    if err!=nil||!filepath.IsAbs(root){t.Fatal("private physical source root",err)}
+    source:=`package main
+import "encoding/binary"
+func write(dst []byte,v uint64)int{
+    a:=binary.PutUvarint(dst[0:10],v)
+    b:=binary.PutUvarint(dst[(1):(11)],(v))
+    return a+b
+}
+func main(){println(write(make([]byte,12),300))}
+`
+    if err=os.WriteFile(filepath.Join(root,"go.mod"),[]byte("module example.test/putframeindex\n\ngo 1.23\n"),0600);err!=nil{t.Fatal(err)}
+    if err=os.WriteFile(filepath.Join(root,"main.go"),[]byte(source),0600);err!=nil{t.Fatal(err)}
+    raw,err:=typedIRGoOutput(root,"env","-json","GOVERSION","GOOS","GOARCH")
+    var profile typedIRGoEnvironment
+    if err!=nil||json.Unmarshal(raw,&profile)!=nil||profile.GOVERSION==""||profile.GOOS==""||profile.GOARCH==""{
+        t.Fatal("could not establish actual ordinary Go profile",err)
+    }
+    if profile.GOVERSION!="go1.26.3"||profile.GOOS!="linux"||profile.GOARCH!="amd64"{
+        t.Skip("ordinary exact binary source requires Go 1.26.3 linux/amd64")
+    }
+    p,err:=loadTypedIR(root,".","omit")
+    if err!=nil||p==nil{t.Fatal("actual ordinary source",err)}
+    bindings,err:=prepareTypedIRReachableFunctions(p)
+    if err!=nil||bindings==nil{t.Fatal("actual ordinary graph",err)}
+    if err=lowerTypedIRInstances(p,bindings);err!=nil{t.Fatal("actual ordinary lowered graph",err)}
+    inventory,err:=collectTypedIRInterfaceInventory(p,bindings)
+    if err!=nil{t.Fatal(err)}
+    roots,err:=inventory.localRoots()
+    if err!=nil||len(roots)!=0{t.Fatal("unexpected actual local interface roots",err)}
+    planner,err:=inventory.finish()
+    if err!=nil{t.Fatal(err)}
+    stock,err:=prepareTypedIRStock(planner,bindings)
+    if err!=nil||stock==nil||stock.varints==nil||len(stock.varints.putIndexes)!=1{
+        t.Fatal("actual one frame stock index",err)
+    }
+    q:=stock.varints
+    for f,frame:=range q.putIndexes{
+        if frame==nil||len(frame.sites)!=2{t.Fatal("actual two distinct physical Put sites")}
+        for site:=range frame.sites{
+            call:=f.Blocks[site.block].Instrs[site.index]
+            // Repeated actual production check uses the same sealed
+            // frame and exact physical site, no new source/SSA walks.
+            for repeat:=0;repeat<2;repeat++{
+                if _,err=q.checkCall(f,site.block,site.index,call);err!=nil||q.putIndexes[f]!=frame{
+                    t.Fatal("actual physical site index not reusable",err)
+                }
+            }
+            if _,err=q.checkCall(f,site.block,site.index+1,call);err==nil{
+                t.Fatal("actual call accepted at different physical index")
+            }
+        }
+        if err=q.recheckPutIndexes();err!=nil{t.Fatal("actual unchanged final frame receipt",err)}
+        // A private in-memory actual producer mutation after sealing
+        // must not be accepted as a new proved bound; no source or
+        // generated crate is changed or executed by this check.
+        var selected typedIRPutUvarintSite
+        for site:=range frame.sites{selected=site;break}
+        call:=f.Blocks[selected.block].Instrs[selected.index]
+        view:=frame.producers[call.Inputs[0]]
+        low:=frame.producers[view.op.Inputs[1]]
+        original:=f.Blocks[low.block].Instrs[low.index]
+        f.Blocks[low.block].Instrs[low.index].Constant=constant.MakeInt64(99)
+        _,checkErr:=q.checkCall(f,selected.block,selected.index,call)
+        recheckErr:=q.recheckPutIndexes()
+        f.Blocks[low.block].Instrs[low.index]=original
+        if checkErr==nil||recheckErr==nil{t.Fatal("changed actual indexed producer was accepted")}
+        if err=q.recheckPutIndexes();err!=nil{t.Fatal("restored exact frame receipt differs",err)}
+    }
 }

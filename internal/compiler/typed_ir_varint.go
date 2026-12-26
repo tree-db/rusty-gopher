@@ -99,6 +99,7 @@ type typedIRVarintProvider struct {
     stock *types.Package
     profile *typedIRVarintSourceProfile
     owners map[*types.Package]bool
+    putIndexes map[*IRFunction]*typedIRPutUvarintFrameIndex
 }
 
 func(q *typedIRVarintProvider) symbol(id IRSymbolID)types.Object{
@@ -122,7 +123,7 @@ func(q *typedIRVarintProvider) valueMatches(f *IRFunction,id IRValueID,expected 
     return t!=0&&int(t)<len(q.program.Types)&&q.program.Types[t].Go!=nil&&types.Identical(q.program.Types[t].Go,expected)
 }
 
-func(q *typedIRVarintProvider) checkCall(f *IRFunction,i IRInstr)(typedIRVarintOperation,error){
+func(q *typedIRVarintProvider) checkCall(f *IRFunction,block IRBlockID,index int,i IRInstr)(typedIRVarintOperation,error){
     fn,_:=q.symbol(i.Symbol).(*types.Func)
     op,ok,err:=typedIRVarintSignature(fn)
     if err!=nil{return op,err}
@@ -145,7 +146,7 @@ func(q *typedIRVarintProvider) checkCall(f *IRFunction,i IRInstr)(typedIRVarintO
             len(i.Results)==1&&!q.valueMatches(f,i.Results[0],types.Typ[types.Int]){
             return op,irUnsupported(i.Span,"canonical binary PutUvarint scalar argument or result differs")
         }
-        if !q.putSufficientView(f,i,fn){
+        if !q.putSufficientView(f,block,index,i,fn){
             return op,irUnsupported(i.Span,"canonical binary PutUvarint requires a proved sufficient explicit constant-bounds byte slice view")
         }
         return op,nil
@@ -164,7 +165,7 @@ func(q *typedIRVarintProvider) checkCall(f *IRFunction,i IRInstr)(typedIRVarintO
 // each site's actual bound external graph instance as well.
 func prepareTypedIRVarintProvider(p *IRProgram,profile *typedIRStockProfile)(*typedIRVarintProvider,error){
     if p==nil||len(p.Packages)==0{return nil,fmt.Errorf("missing actual varint typed IR program")}
-    q:=&typedIRVarintProvider{program:p,owners:map[*types.Package]bool{}}
+    q:=&typedIRVarintProvider{program:p,owners:map[*types.Package]bool{},putIndexes:map[*IRFunction]*typedIRPutUvarintFrameIndex{}}
     imported:=map[*types.Package]bool{}
     for _,pkg:=range p.Packages[1:]{
         if pkg.Source==nil||pkg.Source.Type==nil{return nil,fmt.Errorf("missing actual source package")}
@@ -179,10 +180,18 @@ func prepareTypedIRVarintProvider(p *IRProgram,profile *typedIRStockProfile)(*ty
     for _,f:=range p.Functions{
         source:=p.SourcePackage(f.Package)
         if source==nil||source.Type==nil{return nil,fmt.Errorf("varint use lacks actual source owner")}
-        for _,block:=range f.Blocks[1:]{for _,i:=range block.Instrs{
+        for _,block:=range f.Blocks[1:]{for index,i:=range block.Instrs{
             if !q.matchesSymbol(i.Symbol){continue}
             if !imported[source.Type]{return nil,irUnsupported(i.Span,"binary varint lacks its actual caller's stock import")}
-            if _,err:=q.checkCall(f,i);err!=nil{return nil,err}
+            fn,_:=q.symbol(i.Symbol).(*types.Func)
+            op,_,err:=typedIRVarintSignature(fn)
+            if err!=nil{return nil,err}
+            if op.put&&i.Op==IRCall&&q.putIndexes[f]==nil{
+                frame,err:=q.newPutFrameIndex(f,fn)
+                if err!=nil{return nil,err}
+                q.putIndexes[f]=frame
+            }
+            if _,err:=q.checkCall(f,block.ID,index,i);err!=nil{return nil,err}
             if q.profile==nil{
                 if profile==nil||profile!=p.StockProfile||p.IntBits!=64{
                     return nil,fmt.Errorf("binary varint needs the actual pinned linux/amd64 source and Go int width")
@@ -217,7 +226,7 @@ func(q *typedIRVarintProvider) instruction(e irRustEmitter,i IRInstr)(string,boo
     if source==nil||!q.ownsStandardImport(source.Type,q.stock){
         return "",true,irUnsupported(i.Span,"binary varint has no actual initialized provider owner")
     }
-    op,err:=q.checkCall(e.fn,i)
+    op,err:=q.checkCall(e.fn,e.block,e.instructionIndex,i)
     if err!=nil{return "",true,err}
     input,err:=e.valueType(i.Inputs[0]);if err!=nil{return "",true,err}
     rust,err:=e.rustType(input);if err!=nil{return "",true,err}
