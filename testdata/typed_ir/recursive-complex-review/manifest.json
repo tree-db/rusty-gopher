@@ -1,0 +1,56 @@
+{
+  "schema": "rusty-gopher-ordinary-measured-feature-retry/v1",
+  "go": "go1.26.3",
+  "target": "linux/amd64",
+  "upstream": "golang/go",
+  "commit": "2dc996f71b0ebafb77e64433e58333e049488a3c",
+  "license_sha256": "911f8f5782931320f5b8d1160a76365b83aea6447ee6c04fa6d5591467db9dad",
+  "purpose": "Fresh checked generic recursive slice conversion and SCC receiver corrections plus ordinary complex tuple evaluation and result-slot semantics; prior ddd receipt contextual only. No historical native or Rust reexecution, broad recursive GC/defer/range grant, or generated application parity beyond these neutral cases.",
+  "prior_native": {
+    "pr": 1070,
+    "run": 51846825431,
+    "artifact": 17871564636,
+    "artifact_sha256": "e3735bf5325703dba6800b9642b38b689b7f50c7b44dd0d8cd055d2473a08f12",
+    "receipt_path": "testdata/typed_ir/recursive-slice/retained-1070.json",
+    "receipt_sha256": "8e2445f0edf10db15ab2afce8a26973d10e173a09901fce31a6fda3f75a6bbfc"
+  },
+  "prior_candidate": {
+    "path": "testdata/typed_ir/recursive-slice/retained-1070.json",
+    "sha256": "8e2445f0edf10db15ab2afce8a26973d10e173a09901fce31a6fda3f75a6bbfc",
+    "diagnostic": {
+      "code": "typed-ir-unsupported",
+      "column": 13,
+      "detail": "recursive typed-ir Rust type expansion: 12",
+      "line": 165,
+      "path": "ddd.go"
+    }
+  },
+  "cases": [
+    {
+      "id": "recursive-array-copy-pointer-alias",
+      "neutral_source": "package main\ntype T []T\ntype A [1]T\ntype W []T\nfunc(t T) Size()int{return len(t)}\nfunc main(){\n var nilT T\n zero:=[0]T(nilT);println(len(zero),nilT==nil)\n t:=make(T,1);inner:=make(T,2);inner[0]=T{};t[0]=inner\n a:=[1]T(t);named:=A(t);ptr:=(*[1]T)(t);namedPtr:=(*A)(t)\n a[0][0]=nil;println(t[0][0]==nil,named[0][0]==nil)\n t[0]=nil;println(a[0]==nil,named[0]==nil,ptr[0]==nil,namedPtr[0]==nil)\n ptr[0]=make(T,3);println(len(t[0]),len(namedPtr[0]),&t[0]==&ptr[0])\n named[0]=nil;println(t[0]==nil,a[0]==nil,named[0]==nil)\n w:=make(W,1);w[0]=t;println(len(w),len(w[0]),t.Size(),T.Size(t))\n}\n",
+      "required_markers": [
+        ".to_array::<",
+        ".array_ptr::<",
+        "RecursiveSlice_"
+      ]
+    },
+    {
+      "id": "recursive-predecessor-value-receiver-refusal",
+      "neutral_source": "package main\ntype T []T\ntype W []T\nfunc(w W) Size()int{return len(w)}\nfunc main(){w:=make(W,1);println(w.Size())}\n",
+      "expected_refusal_detail": "recursive named slices require the checked ordinary finite nominal-slice and immediate-method ownership profile"
+    },
+    {
+      "id": "recursive-predecessor-pointer-receiver-refusal",
+      "neutral_source": "package main\ntype T []T\ntype W []T\nfunc(w *W) Size()int{return len(*w)}\nfunc main(){w:=make(W,1);println((*W).Size(&w))}\n",
+      "expected_refusal_detail": "recursive named slices require the checked ordinary finite nominal-slice and immediate-method ownership profile"
+    },
+    {
+      "id": "complex-tuple-named-return-once",
+      "neutral_source": "package main\ntype F float32\ntype G float64\nvar calls int\nfunc pair32()(F,F){calls++;return F(calls),F(-calls)}\nfunc pair64()(G,G){calls++;return G(calls),G(calls+1)}\nfunc bare32()(result complex64){result=complex(pair32());return}\nfunc explicit64()(result complex128){return complex(pair64())}\nfunc ordinary()(x,y int){x=7;y=9;return}\nfunc main(){\n a:=bare32();b:=explicit64()\n x,y:=ordinary()\n println(real(a),imag(a),real(b),imag(b),calls,x,y)\n}\n",
+      "required_markers": [
+        "go_complex_scalar::"
+      ]
+    }
+  ]
+}

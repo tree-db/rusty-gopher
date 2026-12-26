@@ -138,3 +138,70 @@ func (e irRustEmitter) sharedInterfaceInstruction(i IRInstr)(string,bool,error){
     temp:=fmt.Sprintf("__rg_shared_assert_%d",i.Results[0])
     return fmt.Sprintf("{ let %s = %s; %s = %s.is_some(); %s = %s.unwrap_or_else(|| %s); }",temp,extract,e.value(i.Results[1]),temp,e.value(i.Results[0]),temp,zero),true,nil
 }
+
+
+// Equality follows actual Go value-comparison leaves. Pointer and
+// channel identity never compare their payloads. The full referent
+// containment helper remains authoritative for activation and boxing.
+func typedIRSharedEqualityNeedsDynamic(t types.Type,seen map[types.Type]bool)bool{
+    if t==nil{return true}
+    if seen[t]{return false}
+    seen[t]=true
+    switch x:=types.Unalias(t).Underlying().(type){
+    case *types.Interface:return true
+    case *types.Pointer,*types.Chan,*types.Basic:return false
+    case *types.Array:return typedIRSharedEqualityNeedsDynamic(x.Elem(),seen)
+    case *types.Struct:
+        for j:=0;j<x.NumFields();j++{
+            if typedIRSharedEqualityNeedsDynamic(x.Field(j).Type(),seen){return true}
+        }
+        return false
+    default:return true
+    }
+}
+
+// A projected concrete pointer may hide an interface-bearing owning
+// SharedPlace root despite its Go pointee having no interface. Boxing
+// that pointer can retain its own root. Conservatively refuse address
+// formation independent of later aliases/boxing. This is not a Go GC
+// or general heap acyclicity proof.
+func typedIRSharedAddressProjectionSafe(p *IRProgram,f *IRFunction,i IRInstr)bool{
+    if p==nil||f==nil||p.Function(f.Symbol)!=f||i.Op!=IRAddress||
+        len(i.Results)!=1||len(i.Inputs)!=0||len(i.Places)!=1{return false}
+    value,err:=irInterfaceValueType(p,f,i.Results[0]);if err!=nil||value==nil{return false}
+    pointer,ok:=types.Unalias(value).Underlying().(*types.Pointer)
+    if !ok{return false}
+    contains:=func(t types.Type)bool{return typedIRContainsSharedInterface(t,map[types.Type]bool{})}
+    targetContains:=contains(pointer.Elem())
+    seen:=map[IRPlaceID]bool{}
+    id:=i.Places[0]
+    for id!=0{
+        if int(id)>=len(f.Places)||seen[id]{return false}
+        seen[id]=true
+        place:=f.Places[id]
+        if place.ID!=id||place.Type==0||int(place.Type)>=len(p.Types)||p.Types[place.Type].ID!=place.Type{return false}
+        actual:=p.Types[place.Type].Go
+        if actual==nil{return false}
+        if id==i.Places[0]&&!types.Identical(actual,pointer.Elem()){return false}
+        if !targetContains&&contains(actual){return false}
+        if place.Base!=0{
+            if place.Parent!=0{return false}
+            base,err:=irInterfaceValueType(p,f,place.Base);if err!=nil||base==nil{return false}
+            if !targetContains&&contains(base){return false}
+        }
+        switch place.Kind{
+        case IRPlaceSymbol:
+            if place.Symbol==0||int(place.Symbol)>=len(p.Symbols)||p.Symbols[place.Symbol].ID!=place.Symbol||
+                p.Symbols[place.Symbol].Type!=place.Type||place.Parent!=0||place.Base!=0||place.Index!=0||len(place.Field)!=0{return false}
+        case IRPlaceDeref:
+            if place.Base==0||place.Parent!=0||place.Symbol!=0||place.Index!=0||len(place.Field)!=0{return false}
+        case IRPlaceIndex:
+            if (place.Parent==0)==(place.Base==0)||place.Symbol!=0||place.Index==0||len(place.Field)!=0{return false}
+        case IRPlaceField:
+            if (place.Parent==0)==(place.Base==0)||place.Symbol!=0||place.Index!=0||len(place.Field)!=1{return false}
+        default:return false
+        }
+        id=place.Parent
+    }
+    return len(seen)!=0
+}
