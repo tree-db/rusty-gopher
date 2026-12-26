@@ -1,0 +1,42 @@
+package main
+
+import "sync/atomic"
+
+// Independent ordinary checked integer expression sampling: the
+// selected owner backing is stable, while index values come from
+// real arithmetic evaluated before the address or method capture.
+// No owner copying, unknown effect, concurrency or storage claim.
+type Value struct{n int}
+type Group struct{slots []atomic.Pointer[Value]}
+
+func main(){
+ direct:=make([]atomic.Pointer[Value],4)
+ a:=&Value{n:11}
+ b:=&Value{n:22}
+ twin:=&Value{n:11}
+ i:=0
+ stride:=2
+ direct[(i+1)*stride].Store(a)
+ println("direct-arith",direct[2].Load()==a,direct[0].Load()==nil)
+ bound:=direct[(i+stride)%4].CompareAndSwap
+ i=1
+ stride=1
+ println("captured-arith",bound(a,b),direct[2].Load()==b,direct[i].Load()==nil)
+ holder:=&Group{slots:make([]atomic.Pointer[Value],4)}
+ alias:=holder.slots
+ offset:=1
+ step:=2
+ holder.slots[(offset*step+1)%4].Store(twin)
+ println("field-arith",alias[3].Load()==twin,alias[3].Load()!=a,holder.slots[0].Load()==nil)
+ saved:=&alias[(offset+step)%4]
+ offset=0
+ step=1
+ println("sampled-address",saved==&holder.slots[3],saved!=&holder.slots[(offset+step)%4])
+ println("saved-swap",saved.Swap(b)==twin,alias[3].Load()==b)
+ signed:=2
+ alias[-(-signed)].Store(a)
+ println("unary-index",alias[2].Load()==a,holder.slots[1].Load()==nil)
+ u:=uint(1)
+ println("conversion-index",alias[int(u)+1].CompareAndSwap(a,twin),alias[2].Load()==twin,direct[2].Load()==b)
+ println("independent",direct[3].Load()==nil,holder.slots[0].Load()==nil,holder.slots[3].Load()==b)
+}

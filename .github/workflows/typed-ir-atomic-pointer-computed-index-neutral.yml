@@ -1,0 +1,81 @@
+name: Ordinary typed-IR sequential canonical stock atomic Pointer[T] computed integer index stable owner qualification
+on:
+  pull_request:
+    paths:
+      - '.github/workflows/typed-ir-atomic-pointer-computed-index-neutral.yml'
+      - 'scripts/verify/verify-typed-ir-atomic-pointer-computed-index-neutral.py'
+      - 'testdata/typed_ir/atomic_pointer_computed_index_neutral/**'
+permissions:
+  contents: read
+jobs:
+  source-first:
+    name: Optional / actual ordinary sequential atomic Pointer[T] computed integer index stable owner source and fresh parity
+    if: ${{ github.head_ref == 'qualify/atomic-pointer-computed-index-ordinary' && github.base_ref == 'qualify/frozen-atomic-pointer-computed-index-f6b6204e' && github.event.pull_request.head.repo.full_name == github.repository && github.run_attempt == 1 }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          persist-credentials: false
+          fetch-depth: 2
+      - name: Check exact frozen ordinary compiler and authored fixture
+        shell: bash
+        env:
+          EVENT_HEAD: ${{ github.event.pull_request.head.sha }}
+          EVENT_BASE: ${{ github.event.pull_request.base.sha }}
+        run: |
+          set -euo pipefail
+          test "$GITHUB_RUN_ATTEMPT" = '1'
+          expected_base=f6b6204e41e4dd476636bd5578c3d5f6bd70c392
+          test "$EVENT_BASE" = "$expected_base"
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          test "$(git rev-parse HEAD^1)" = "$expected_base"
+          test "$(git rev-parse HEAD^1^{tree})" = '1eea7467716b67635ac73299ee85b5f3bcc5a372'
+          test "$(git rev-parse HEAD^2)" = "$EVENT_HEAD"
+          test "$(git rev-parse HEAD^{tree})" = "$(git rev-parse "$EVENT_HEAD^{tree}")"
+          test "$(git rev-parse HEAD:internal/compiler)" = '3fec0f6c4f2ed8b5fc53796496f32f3d7349a925'
+          test "$(git rev-parse HEAD:internal/compiler/runtime)" = 'a2944a6335a58ebc4d770bdf36f0e64315fde584'
+          paths="$(printf '%s\n' '.github/workflows/typed-ir-atomic-pointer-computed-index-neutral.yml' 'scripts/verify/verify-typed-ir-atomic-pointer-computed-index-neutral.py' 'testdata/typed_ir/atomic_pointer_computed_index_neutral/go.mod.txt' 'testdata/typed_ir/atomic_pointer_computed_index_neutral/main.go.txt')"
+          test "$(git diff --name-only --no-renames "$expected_base" "$EVENT_HEAD" | LC_ALL=C sort)" = "$paths"
+          test "$(git hash-object testdata/typed_ir/atomic_pointer_computed_index_neutral/go.mod.txt)" = '6a3abf4282281eca62dba4c5a3aaceca5820d29a'
+          test "$(git hash-object testdata/typed_ir/atomic_pointer_computed_index_neutral/main.go.txt)" = 'a8ad03c4e1c5deaef00b0e16e7f58331e4c52637'
+          test "$(git hash-object scripts/verify/verify-typed-ir-atomic-pointer-computed-index-neutral.py)" = 'a3f15b6fbcaf846a5addb13ff3a0d16bc2e1cbc8'
+          python3 -B -c 'import ast,pathlib; ast.parse(pathlib.Path("scripts/verify/verify-typed-ir-atomic-pointer-computed-index-neutral.py").read_text(encoding="utf-8"))'
+          test -z "$(git status --porcelain=v1 --untracked-files=all)"
+      - uses: actions/setup-go@924ae3a1cded613372ab5595356fb5720e22ba16
+        with:
+          go-version: '1.26.3'
+          check-latest: false
+          cache: false
+      - name: Actual ordinary checked typed-IR source admission only
+        id: source
+        shell: bash
+        run: |
+          set -euo pipefail
+          python3 -B scripts/verify/verify-typed-ir-atomic-pointer-computed-index-neutral.py source \
+            --repository "$GITHUB_WORKSPACE" --proof "$RUNNER_TEMP/atomic-pointer-computed-index-proof" \
+            --work "$RUNNER_TEMP/atomic-pointer-computed-index-work"
+          test -f "$RUNNER_TEMP/atomic-pointer-computed-index-proof/SOURCE-RESULT.json"
+          test ! -e "$RUNNER_TEMP/atomic-pointer-computed-index-proof/STOP.json"
+          test -z "$(git status --porcelain=v1 --untracked-files=all)"
+      - name: Install Rust only after genuine ordinary source emission
+        if: steps.source.outcome == 'success'
+        shell: bash
+        run: rustup toolchain install 1.93.1 --profile minimal --no-self-update
+      - name: Actual new Rust debug/release builds and one fresh native parity
+        if: steps.source.outcome == 'success'
+        shell: bash
+        run: |
+          set -euo pipefail
+          python3 -B scripts/verify/verify-typed-ir-atomic-pointer-computed-index-neutral.py runtime \
+            --repository "$GITHUB_WORKSPACE" --proof "$RUNNER_TEMP/atomic-pointer-computed-index-proof" \
+            --work "$RUNNER_TEMP/atomic-pointer-computed-index-work"
+          test -f "$RUNNER_TEMP/atomic-pointer-computed-index-proof/RESULT.json"
+          test -z "$(git status --porcelain=v1 --untracked-files=all)"
+      - name: Preserve actual source refusal or fresh qualified outputs
+        if: always() && steps.source.outcome != 'skipped'
+        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f
+        with:
+          name: atomic-pointer-computed-index-ordinary-${{ github.run_id }}-${{ github.run_attempt }}-${{ github.sha }}
+          path: ${{ runner.temp }}/atomic-pointer-computed-index-proof
+          if-no-files-found: error
