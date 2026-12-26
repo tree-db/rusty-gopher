@@ -429,6 +429,25 @@ func Second(value int64)int64{return shared(value)+3}
         bad,e:=json.Marshal(adverse);if e!=nil{t.Fatal(e)}
         if _,ok:=typedIRManualDependencyReadPrevious(bad,prior);ok{t.Fatal("conflicting repeated source-only dependency accepted")}
     }
+    // Repeated direct source records can agree by declaration ID but
+    // still contradict the same physical file's maintained owner rows.
+    // Change both observations together; each remains well-shaped and
+    // their owner-specific call sites remain intact.
+    for _,alter:=range []func(*typedIRManualDependencySource){
+        func(s *typedIRManualDependencySource){s.GoSHA256=strings.Repeat("b",64)},
+        func(s *typedIRManualDependencySource){s.GoFileVersion="go1.22"},
+        func(s *typedIRManualDependencySource){s.Package+="/different";s.ID="go.func/v1:"+s.Package+"#"+s.Function},
+    }{
+        var adverse typedIRManualDirectDependencyReport
+        if err=json.Unmarshal(sidecar,&adverse);err!=nil{t.Fatal(err)}
+        for i:=range adverse.Owners{alter(&adverse.Owners[i].Direct[0].Source)}
+        a,b:=adverse.Owners[0].Direct[0].Source,adverse.Owners[1].Direct[0].Source
+        if a!=b||a==left.Direct[0].Source||!typedIRManualDependencyValidSource(a){
+            t.Fatal("invalid agreeing contradictory-file fixture")
+        }
+        bad,e:=json.Marshal(adverse);if e!=nil{t.Fatal(e)}
+        if _,ok:=typedIRManualDependencyReadPrevious(bad,prior);ok{t.Fatal("conflicting same-file evidence accepted")}
+    }
     if !bytes.Equal(sidecar,read(typedIRManualDirectDependencyReviewPath)){t.Fatal("in-memory control changed physical sidecar")}
     for rel,body:=range files{
         actual,e:=os.ReadFile(filepath.Join(source,filepath.FromSlash(rel)))

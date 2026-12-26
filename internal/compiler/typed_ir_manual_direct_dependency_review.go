@@ -315,6 +315,23 @@ func typedIRManualDependencyDiagnosticDeclarations(p *IRProgram)([]typedIRDiagno
     return rows,nil
 }
 
+type typedIRManualDependencyFileEvidence struct{
+    Package string
+    SHA256 string
+    Version string
+}
+
+// A selected physical Go file has one checked package identity, exact
+// captured bytes, and effective language version. Different declaration
+// IDs can refer to that file, including targets cut from lowered IR.
+func typedIRManualDependencyBindFile(files map[string]typedIRManualDependencyFileEvidence,path,pkg,digest,language string)bool{
+    if !typedIRManualRelative(path,".go")||pkg==""||!typedIRManualCanonicalDigest(digest)||!version.IsValid(language){return false}
+    evidence:=typedIRManualDependencyFileEvidence{Package:pkg,SHA256:digest,Version:language}
+    if previous,ok:=files[path];ok&&previous!=evidence{return false}
+    files[path]=evidence
+    return true
+}
+
 // Prior observations are only evidence from the already verified previous
 // owned file tree. Invalid or missing evidence never implies unchanged
 // dependencies, and does not participate in the active manual contract.
@@ -346,8 +363,10 @@ func typedIRManualDependencyReadPrevious(raw []byte,prior *typedIRManualMaintena
     if err:=json.Unmarshal(physical["owners"],&physicalOwners);err!=nil||len(physicalOwners)!=len(r.Owners){return nil,false}
     expected:=map[string]string{}
     maintained:=map[string]typedIRManualMaintenanceRow{}
+    files:=map[string]typedIRManualDependencyFileEvidence{}
     for _,row:=range prior.Declarations{
         if _,exists:=maintained[row.ID];exists{return nil,false}
+        if !typedIRManualDependencyBindFile(files,row.GoFile,row.Package,row.GoSHA256,row.GoFileVersion){return nil,false}
         maintained[row.ID]=row
         if row.Ownership=="manual"{expected[row.ID]=row.BodySHA256}
     }
@@ -362,6 +381,7 @@ func typedIRManualDependencyReadPrevious(raw []byte,prior *typedIRManualMaintena
             if !typedIRManualDependencyValidSource(d.Source)||len(d.Sites)==0||j>0&&row.Direct[j-1].Source.ID>=d.Source.ID{return nil,false}
             if declaration,exists:=maintained[d.Source.ID];exists&&!typedIRManualDependencyMatchesMaintenance(d.Source,declaration){return nil,false}
             if previous,exists:=sources[d.Source.ID];exists&&previous!=d.Source{return nil,false}
+            if !typedIRManualDependencyBindFile(files,d.Source.GoFile,d.Source.Package,d.Source.GoSHA256,d.Source.GoFileVersion){return nil,false}
             sources[d.Source.ID]=d.Source
             for _,site:=range d.Sites{if !typedIRManualDependencyValidSite(site){return nil,false}}
         }
@@ -438,7 +458,14 @@ func(t *typedIRManualMaintenanceTxn) directDependencyReview(r *typedIRManualMain
     }
     owned:=map[string]typedIRManualMaintenanceRow{}
     maintained:=map[string]typedIRManualMaintenanceRow{}
-    for _,row:=range r.Declarations{maintained[row.ID]=row;if row.Ownership=="manual"{owned[row.ID]=row}}
+    files:=map[string]typedIRManualDependencyFileEvidence{}
+    for _,row:=range r.Declarations{
+        if !typedIRManualDependencyBindFile(files,row.GoFile,row.Package,row.GoSHA256,row.GoFileVersion){
+            return nil,fmt.Errorf("different actual maintained source file observation")
+        }
+        maintained[row.ID]=row
+        if row.Ownership=="manual"{owned[row.ID]=row}
+    }
     resolvedSignatures:=map[*types.Func]string{}
     for _,d:=range t.original.decls{
         observed,err:=typedIRManualObserveDirectDependencies(t.p,d,inventory,resolvedSignatures);if err!=nil{return nil,err}
@@ -448,6 +475,9 @@ func(t *typedIRManualMaintenanceTxn) directDependencyReview(r *typedIRManualMain
         for _,dependency:=range observed.Direct{
             if declaration,exists:=maintained[dependency.Source.ID];exists&&!typedIRManualDependencyMatchesMaintenance(dependency.Source,declaration){
                 return nil,fmt.Errorf("different overlapping current direct dependency and maintained declaration source")
+            }
+            if !typedIRManualDependencyBindFile(files,dependency.Source.GoFile,dependency.Source.Package,dependency.Source.GoSHA256,dependency.Source.GoFileVersion){
+                return nil,fmt.Errorf("different actual direct dependency source file observation")
             }
         }
         observed.Comparison=report.PreviousObservation
