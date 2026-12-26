@@ -15,7 +15,7 @@ import (
 func TestTypedIRCheckedPureIntegerRegionLocalSliceObservationSource(t *testing.T){
     typedIRConstantEarlyReturnRequireAtomicProfile(t,false)
     root:=t.TempDir()
-    source:="package main\nfunc main(){values:=make([]int,2,5);other:=make([]int,3,6);i:=1;println(len(other));println(values[(i+1)%len(values)]);println(values[(cap(values)-1)%len(values)])}\n"
+    source:="package main\nfunc main(){values:=make([]int,2,5);other:=make([]int,3,6);i:=1;println(len(other));println(values[(i+1+len(values))%2]);println(values[(cap(values)-1+len(values))%2])}\n"
     if e:=os.WriteFile(filepath.Join(root,"go.mod"),[]byte("module example.test/pureintegerregionlen\n\ngo 1.26.0\n"),0600);e!=nil{t.Fatal(e)}
     if e:=os.WriteFile(filepath.Join(root,"main.go"),[]byte(source),0600);e!=nil{t.Fatal(e)}
     p,b,q,_,e:=typedIRRecursiveAcyclicSourcePrepare(root)
@@ -130,7 +130,7 @@ func TestTypedIRCheckedPureIntegerRegionLocalSliceObservationSource(t *testing.T
 func TestTypedIRCheckedPureIntegerRegionStockHeaderObservationSource(t *testing.T){
     typedIRConstantEarlyReturnRequireAtomicProfile(t,false)
     root:=t.TempDir()
-    source:="package main\nimport \"sync/atomic\"\ntype Entry struct{n int}\ntype Holder struct{entries []atomic.Pointer[Entry]}\nfunc main(){h:=&Holder{entries:make([]atomic.Pointer[Entry],3)};alias:=h.entries;i:=1;println(alias[(i+1)%len(alias)].Load()==nil);println(alias[(cap(alias)-1)%len(alias)].Load()==nil)}\n"
+    source:="package main\nimport \"sync/atomic\"\ntype Entry struct{n int}\ntype Holder struct{entries []atomic.Pointer[Entry]}\nfunc main(){h:=&Holder{entries:make([]atomic.Pointer[Entry],3)};alias:=h.entries;i:=1;println(alias[(i+1+len(alias))%3].Load()==nil);println(alias[(cap(alias)-1+len(alias))%3].Load()==nil)}\n"
     if e:=os.WriteFile(filepath.Join(root,"go.mod"),[]byte("module example.test/pureintegerregionstocklen\n\ngo 1.26.0\n"),0600);e!=nil{t.Fatal(e)}
     if e:=os.WriteFile(filepath.Join(root,"main.go"),[]byte(source),0600);e!=nil{t.Fatal(e)}
     p,_,q,stock,e:=typedIRRecursiveAcyclicSourcePrepare(root)

@@ -123,6 +123,18 @@ func(s *typedIRCheckedPureIntegerExpressionSource) sliceObservation(call *ast.Ca
     return &typedIRCheckedLocalSliceHeaderObservation{call,arg,header,slot,builtin,op}
 }
 
+// Nonconstant zero divisors are not yet a supported evaluated index
+// region: the ordinary Rust arithmetic carrier cannot establish the
+// Go-language failure/defer behavior here. Checked whole expressions
+// that Go already folded to an integer constant remain unchanged.
+func(s *typedIRCheckedPureIntegerExpressionSource) checkedBinary(x *ast.BinaryExpr)bool{
+    if s==nil||x==nil||!typedIRPureIntegerBinary(x.Op){return false}
+    if x.Op!=token.QUO&&x.Op!=token.REM{return true}
+    rhs:=ast.Unparen(x.Y)
+    tv,ok:=s.info.Types[rhs]
+    return ok&&tv.Value!=nil&&tv.Value.Kind()==constant.Int&&constant.Sign(tv.Value)!=0
+}
+
 func(s *typedIRCheckedPureIntegerExpressionSource) checkedExpression(n ast.Expr)bool{
     if s==nil||n==nil{return false}
     n=ast.Unparen(n)
@@ -133,7 +145,7 @@ func(s *typedIRCheckedPureIntegerExpressionSource) checkedExpression(n ast.Expr)
     switch x:=n.(type){
     case *ast.Ident:return s.localSlot(x,t)!=0
     case *ast.UnaryExpr:return typedIRPureIntegerUnary(x.Op)&&s.checkedExpression(x.X)
-    case *ast.BinaryExpr:return typedIRPureIntegerBinary(x.Op)&&s.checkedExpression(x.X)&&s.checkedExpression(x.Y)
+    case *ast.BinaryExpr:return s.checkedBinary(x)&&s.checkedExpression(x.X)&&s.checkedExpression(x.Y)
     case *ast.CallExpr:
         // A checked type conversion is not a runtime invocation.
         target,ok:=s.info.Types[x.Fun]
@@ -156,8 +168,8 @@ type typedIRPureIntegerRegionValue struct{
 // SSA value. The result has one use at the selected actual Place.Index.
 // Internal results each have one checked use and one actual producer.
 // An actual mismatch is a proof invariant failure, not an unsupported
-// source diagnosis. Ordinary operators can still panic in normal Go
-// order (e.g. zero division); no totality or new runtime claim.
+// source diagnosis. This is a source/SSA evaluation proof, not a
+// general arithmetic totality or runtime failure-handling claim.
 func(s *typedIRCheckedPureIntegerExpressionSource) matchesActualRegion(block IRBlockID,first,last int,root IRValueID,placeID IRPlaceID)bool{
     if s==nil{return false}
     actualSource:=typedIRCheckedPureIntegerExpressionFor(s.program,s.bindings,s.frame,s.expression)
@@ -242,7 +254,7 @@ func(s *typedIRCheckedPureIntegerExpressionSource) matchesActualRegion(block IRB
             if v.value==0{return fail}
             return take(x,IRUnary,t,x.Op,nil,[]IRValueID{v.value},0)
         case *ast.BinaryExpr:
-            if !typedIRPureIntegerBinary(x.Op){return fail}
+            if !s.checkedBinary(x){return fail}
             // The actual common lowerer evaluates left, then right,
             // then checked contextual integer conversions.
             a:=eval(x.X)
