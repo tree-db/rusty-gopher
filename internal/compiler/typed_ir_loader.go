@@ -827,9 +827,8 @@ func runTypedIRWithOrdinaryResources(src,selector,out,mode,appendProfile,tests,e
 }
 
 func runTypedIRWithOrdinaryResourcesLayout(src,selector,out,mode,appendProfile,tests,externalManifest,capsuleManifest,nativeManifest string,maintenance typedIRMaintenanceOptions,diagnostics typedIRDiagnosticOptions,rustSourceMap bool,sourceManifest,ordinaryManifest string,readableLocals,readableModules bool,manualOptions ...string)int{
-	if readableLocals&&readableModules{fail("typed-ir-readable-modules","select only one explicit ordinary typed-ir readable layout")}
 	readableLayout:="readable-locals"
-	if readableModules{readableLayout="readable-modules"}
+	if readableLocals&&readableModules{readableLayout="readable"}else if readableModules{readableLayout="readable-modules"}
 	if (readableLocals||readableModules) && (tests!="omit"||mode!="none"||appendProfile!=""||
 		externalManifest!=""||capsuleManifest!=""||nativeManifest!=""||sourceManifest!=""||ordinaryManifest!=""||
 		maintenance.Enabled||maintenance.Previous!=""||maintenance.Candidate!=""||maintenance.PreviousLedgerSHA256!=""||
