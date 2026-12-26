@@ -93,7 +93,8 @@ func typedIRSharedProjectionRoot(p *IRProgram,f *IRFunction,i IRInstr)(bool,bool
 // address-taken, returned, or accessed through a projected alias. The
 // flow-insensitive closure includes all actual blocks and slot writes;
 // unknown consumers refuse rather than assume two owners are distinct.
-func typedIRSharedTransientProjectionSafe(p *IRProgram,f *IRFunction)bool{
+func typedIRSharedTransientProjectionSafe(p *IRProgram,f *IRFunction)bool{return typedIRSharedTransientProjectionSafeWithRegion(p,f,nil)}
+func typedIRSharedTransientProjectionSafeWithRegion(p *IRProgram,f *IRFunction,r *typedIRParentRegion)bool{
     if p==nil||f==nil||p.Function(f.Symbol)!=f{return false}
     taint:=map[IRValueID]bool{}
     aliases:=map[IRSymbolID]bool{}
@@ -116,8 +117,17 @@ func typedIRSharedTransientProjectionSafe(p *IRProgram,f *IRFunction)bool{
         return place.Symbol,t
     }
     for _,block:=range f.Blocks[1:]{
-        for _,i:=range block.Instrs{
+        for j,i:=range block.Instrs{
             if i.Op!=IRAddress{continue}
+            // The retained-root rule describes SharedPtr, not the
+            // ordinary local Place/Ptr representation. Only the exact
+            // checked region formation and its ordinary result/alias
+            // component may stay outside that shared taint seed census.
+            if r.at(f,block.ID,j,i){
+                if len(i.Inputs)!=0||len(i.Results)!=1||len(i.Places)!=1||
+                    !r.value(f,i.Results[0])||!r.place(f,i.Places[0]){return false}
+                continue
+            }
             risk,ok:=typedIRSharedProjectionRoot(p,f,i)
             if !ok{return false}
             if risk{taint[i.Results[0]]=true}

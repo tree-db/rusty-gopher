@@ -1,0 +1,90 @@
+{
+  "cases": [
+    {
+      "id": "ordinary-slice-map-variadic-before-launch",
+      "source": "package main\nfunc fold(xs ...int)int{sum:=0;for _,v:=range xs{sum+=v};return sum}\nfunc worker(c chan any,n int){c<-n*2}\nfunc main(){\n data:=[]int{4,5,6};lookup:=map[int]int{1:3};p:=&data[1];*p+=lookup[1]\n var marked any=*p\n value,ok:=marked.(int);if !ok{return}\n total:=fold(data...)+value\n if total<0{return}\n c:=make(chan any,1);go worker(c,total);println((<-c).(int))\n}\n",
+      "expected": "52\n",
+      "markers": [
+        "std::thread::spawn(move ||",
+        "crate::go_memory::Slice<",
+        "crate::go_memory::Place<"
+      ],
+      "linked_runtime": [
+        "go_memory.rs",
+        "go_shared_empty_interface.rs"
+      ]
+    },
+    {
+      "id": "ordinary-methodful-variadic-preamble",
+      "source": "package main\ntype Marker interface{Mark()}\ntype Number int\nfunc(Number)Mark(){}\nfunc second(args ...any)any{return args[1]}\nfunc worker(c chan any,n int){c<-n+1}\nfunc main(){\n count:=Number(8)\n var mark Marker=count\n if mark!=Number(8){return}\n erased:=second(\"local\",&count,[]int{3,5})\n p,ok:=erased.(*Number);if !ok{return};*p+=3\n total:=int(count)+11\n c:=make(chan any,1);go worker(c,total);println((<-c).(int))\n}\n",
+      "expected": "23\n",
+      "markers": [
+        "std::thread::spawn(move ||",
+        "crate::go_memory::Slice<",
+        "crate::go_memory::Place<"
+      ],
+      "linked_runtime": [
+        "go_memory.rs",
+        "go_shared_empty_interface.rs"
+      ]
+    },
+    {
+      "id": "ordinary-preamble-shared-pointer-alias-stays-shared",
+      "source": "package main\nfunc sum(a []int)int{v:=0;for _,x:=range a{v+=x};return v}\nfunc worker(c chan int,p *int){*p+=2;c<-*p}\nfunc main(){ data:=[]int{2,5,9};n:=sum(data);c:=make(chan int,1);go worker(c,&n);got:=<-c;println(got,n) }\n",
+      "expected": "18 18\n",
+      "markers": [
+        "std::thread::spawn(move ||",
+        "crate::go_memory::Slice<",
+        "crate::go_memory::Place<"
+      ],
+      "linked_runtime": [
+        "go_memory.rs",
+        "go_shared_memory.rs"
+      ]
+    },
+    {
+      "id": "ordinary-reference-record-only-before-launch",
+      "source": "package main\ntype State struct{ Values []int; Label any }\nfunc prepare(s *State)int{\n v,ok:=s.Label.(int);if !ok{return 0};s.Values[1]+=v;return s.Values[0]+s.Values[1]\n}\nfunc worker(c chan any,n int){c<-n}\nfunc main(){\n rec:=State{Values:[]int{3,8},Label:int(7)}\n value:=prepare(&rec)\n c:=make(chan any,1);go worker(c,value);println((<-c).(int))\n}\n",
+      "expected": "18\n",
+      "markers": [
+        "std::thread::spawn(move ||",
+        "crate::go_memory::Slice<",
+        "crate::go_memory::Place<"
+      ],
+      "linked_runtime": [
+        "go_memory.rs",
+        "go_shared_empty_interface.rs"
+      ]
+    },
+    {
+      "id": "ordinary-slice-crossing-actual-launch-refused",
+      "source": "package main\nfunc worker(c chan any,values []int){c<-values[1]}\nfunc main(){a:=[]int{2,7};c:=make(chan any,1);go worker(c,a);println((<-c).(int))}\n",
+      "refuse": true
+    },
+    {
+      "id": "ordinary-reference-helper-reached-after-launch-refused",
+      "source": "package main\nfunc sum(a []int)int{n:=0;for _,x:=range a{n+=x};return n}\nfunc worker(c chan any){c<-uint16(2)}\nfunc main(){a:=[]int{1,4};before:=sum(a);c:=make(chan any,1);go worker(c);after:=sum(a);println(before,after,(<-c).(uint16))}\n",
+      "refuse": true
+    },
+    {
+      "id": "ordinary-map-header-crossing-later-send-refused",
+      "source": "package main\nfunc worker(c chan any,done chan bool){<-c;done<-true}\nfunc main(){m:=map[int]int{2:7};c:=make(chan any,1);done:=make(chan bool,1);go worker(c,done);c<-m;println(<-done)}\n",
+      "refuse": true
+    },
+    {
+      "id": "ordinary-region-loop-revisited-after-launch",
+      "source": "package main\nfunc local(xs []int)int{return xs[0]}\nfunc worker(c chan any,n int){c<-n}\nfunc main(){c:=make(chan any,1);for i:=0;i<2;i++{values:=[]int{i+4};go worker(c,local(values));println((<-c).(int))}}\n",
+      "refuse": true
+    },
+    {
+      "id": "ordinary-region-unproved-dynamic-equality",
+      "source": "package main\nfunc cost(xs []int)int{var x any=xs;if len(xs)<0{if x==x{return 9}};return len(xs)}\nfunc worker(c chan any,n int){c<-n}\nfunc main(){a:=[]int{4,7};n:=cost(a);c:=make(chan any,1);go worker(c,n);println((<-c).(int))}\n",
+      "refuse": true
+    },
+    {
+      "id": "ordinary-region-retains-shared-projection-fence",
+      "source": "package main\ntype Holder struct{ Value int; Link *int }\nfunc sum(values []int)int{return values[0]+values[1]}\nfunc worker(c chan int,p *int){*p+=2;c<-*p}\nfunc main(){values:=[]int{4,7};n:=sum(values);root:=Holder{Value:n};c:=make(chan int,1);go worker(c,&root.Value);println(<-c)}\n",
+      "refuse": true
+    }
+  ]
+}

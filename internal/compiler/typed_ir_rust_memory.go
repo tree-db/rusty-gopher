@@ -85,6 +85,7 @@ func (e irRustEmitter) memoryType(id IRTypeID) (string, bool, error) {
 // derived: the typed equality lowering owns the comparable-field proof,
 // including dynamic interface and pointer semantics.
 func (e irRustEmitter) memoryRecordDecl(id IRTypeID) (string, bool, error) {
+    if e.sharedPointers!=nil&&e.sharedPointers.region.record(id){return e.parentOrdinaryRegion().memoryRecordDecl(id)}
 	t, valid := e.memoryShape(id)
 	if !valid || t.Kind != IRTypeStruct {
 		return "", false, nil
@@ -127,7 +128,7 @@ func (e irRustEmitter) memoryUsesPlaces() bool {
 	if e.fn == nil {
 		return false
 	}
-	if e.sharedPointers!=nil{return true}
+	if e.sharedPointers!=nil||e.ordinaryRegion{return true}
 	if len(e.fn.Captures) != 0 || len(e.fn.CapturedCells) != 0 {
 		return true
 	}
