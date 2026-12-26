@@ -288,3 +288,95 @@ func main(){println(one.Value(),two.Value(),unique.Value())}
 		t.Fatal("unwritable generated path component accepted")
 	}
 }
+
+func TestTypedIRReadableModulePlannerRejectsSameNamedPackageFileSwap(t *testing.T){
+	files:=readableModulePlannerFixture(false)
+	files["left/util/declarations.go"]="package util\nconst UnusedMarker = 1\n"
+	files["right/util/declarations.go"]="package util\nconst UnusedMarker = 2\n"
+	p:=readableModulePlannerSource(t,files)
+	if _,err:=planTypedIRReadableModules(p,nil,nil);err!=nil{t.Fatal(err)}
+	var left,right IRPackageID
+	var movedLeft,movedRight IRFileID
+	for _,pkg:=range p.Packages[1:]{
+		switch pkg.Path{
+		case "example.test/tiling/left/util":left=pkg.ID
+		case "example.test/tiling/right/util":right=pkg.ID
+		}
+	}
+	for _,file:=range p.Files[1:]{
+		switch file.Path{
+		case "left/util/declarations.go":movedLeft=file.ID
+		case "right/util/declarations.go":movedRight=file.ID
+		}
+	}
+	if left==0||right==0||movedLeft==0||movedRight==0||p.Packages[left].Name!=p.Packages[right].Name{t.Fatal("missing actual distinct same-named package source")}
+	// Preserve both roster lengths and file IDs: count/owner/name/path
+	// checks alone still cannot prove the actual checked AST membership.
+	for i,id:=range p.Packages[left].Files{if id==movedLeft{p.Packages[left].Files[i]=movedRight}}
+	for i,id:=range p.Packages[right].Files{if id==movedRight{p.Packages[right].Files[i]=movedLeft}}
+	p.Files[movedLeft].Package=right
+	p.Files[movedRight].Package=left
+	if _,err:=planTypedIRReadableModules(p,nil,nil);err==nil||!strings.Contains(err.Error(),"checked package file roster"){
+		t.Fatalf("actual declarations-only AST lost checked package membership: %v",err)
+	}
+}
+
+func TestTypedIRReadableModulePlannerRejectsRootAssetCounterpartAmbiguity(t *testing.T){
+	files:=readableModulePlannerFixture(false)
+	files["mod.go"]="package main\nconst UnusedMarker = 1\n"
+	p:=readableModulePlannerSource(t,files)
+	if _,err:=planTypedIRReadableModules(p,nil,nil);err!=nil{t.Fatal(err)}
+	if _,err:=planTypedIRReadableModules(p,nil,[]string{"src/go.rs"});err==nil||!strings.Contains(err.Error(),"ambiguous generated root module"){
+		t.Fatalf("generated implicit go.rs conflicts with actual src/go/mod.rs counterpart: %v",err)
+	}
+}
+
+func TestTypedIRReadableModulePlannerRejectsReassignedWrapperSourceFiles(t *testing.T){
+	files:=map[string]string{
+		"go.mod":"module example.test/wrapper_source_custody\n\ngo 1.26.0\n",
+		"a.go":`package main
+var counter=seed()
+func main(){f:=makeAdder(counter);println(f())}
+`,
+		"z.go":`package main
+func seed() int{return 3}
+func makeAdder(x int) func() int{return func() int{return x+1}}
+`,
+	}
+	p:=readableModulePlannerSource(t,files)
+	if _,err:=planTypedIRReadableModules(p,nil,nil);err!=nil{t.Fatal(err)}
+	var a,z IRFileID
+	for _,file:=range p.Files[1:]{
+		switch file.Path{case "a.go":a=file.ID;case "z.go":z=file.ID}
+	}
+	if a==0||z==0||p.Files[a].Package!=p.Files[z].Package{t.Fatal("missing actual same-package separate source files")}
+	var native,initializer,closure *IRFunction
+	for _,fn:=range p.Functions{
+		if fn.InitOwner{initializer=fn}
+		if fn.Closure!=0{closure=fn}
+		if fn.Decl!=nil&&fn.Decl.Name.Name=="seed"{native=fn}
+	}
+	if native==nil||initializer==nil||closure==nil||native.File!=z||initializer.File!=a||closure.File!=z{
+		t.Fatal("missing actual direct, initializer and closure source anchors")
+	}
+	for _,fn:=range []*IRFunction{native,initializer,closure}{
+		old:=fn.File
+		if old==a{fn.File=z}else{fn.File=a}
+		_,err:=planTypedIRReadableModules(p,nil,nil)
+		fn.File=old
+		if err==nil||!strings.Contains(err.Error(),"actual function source file differs"){
+			t.Fatalf("actual same-package definition moved to wrong counterpart: %v",err)
+		}
+	}
+	id,_:=readableModulePlannerGlobal(t,p)
+	s:=&p.Symbols[id]
+	if s.Span.File!=a{t.Fatal("missing actual checked global source anchor")}
+	old:=s.Span
+	s.Span.File=z
+	_,err:=planTypedIRReadableModules(p,nil,nil)
+	s.Span=old
+	if err==nil||!strings.Contains(err.Error(),"actual checked global declaration differs"){
+		t.Fatalf("actual global moved to wrong same-package counterpart: %v",err)
+	}
+	if _,err:=planTypedIRReadableModules(p,nil,nil);err!=nil{t.Fatalf("restored actual source identity no longer accepted: %v",err)}
+}

@@ -3,6 +3,9 @@ package compiler
 import (
 	"crypto/sha256"
 	"fmt"
+	"go/ast"
+	"go/token"
+	"go/types"
 	"path"
 	"path/filepath"
 	"sort"
@@ -127,10 +130,9 @@ func planTypedIRReadableModules(p *IRProgram, reservedRoots, generatedPaths []st
 	physical:=typedIRReadableModulePaths{files:make(map[string]bool),dirs:make(map[string]bool)}
 	assets:=append([]string(nil),generatedPaths...)
 	sort.Strings(assets)
-	assetModules:=map[string]string{}
-	for _,file:=range assets{
-		if err:=physical.claim(file);err!=nil{return nil,err}
-		if !strings.HasPrefix(file,"src/"){continue}
+	rootModulePaths:=map[string]string{}
+	claimRootModule:=func(file string)error{
+		if !strings.HasPrefix(file,"src/"){return nil}
 		parts:=strings.Split(strings.TrimPrefix(file,"src/"),"/")
 		moduleName:=""
 		if len(parts)==1&&strings.HasSuffix(parts[0],".rs"){
@@ -138,21 +140,30 @@ func planTypedIRReadableModules(p *IRProgram, reservedRoots, generatedPaths []st
 		}else if len(parts)==2&&parts[1]=="mod.rs"{
 			moduleName=parts[0]
 		}
-		if moduleName==""{continue}
-		if old:=assetModules[moduleName];old!=""{
-			return nil,fmt.Errorf("readable module plan ambiguous generated root module %q: %q and %q",moduleName,old,file)
+		if moduleName==""{return nil}
+		if old:=rootModulePaths[moduleName];old!=""{
+			return fmt.Errorf("readable module plan ambiguous generated root module %q: %q and %q",moduleName,old,file)
 		}
-		assetModules[moduleName]=file
+		rootModulePaths[moduleName]=file
 		usedRoots[moduleName]=true
+		return nil
+	}
+	for _,file:=range assets{
+		if err:=physical.claim(file);err!=nil{return nil,err}
+		if err:=claimRootModule(file);err!=nil{return nil,err}
 	}
 	paths:=make(map[string]bool)
 	filePaths:=make(map[string]bool)
 	fileOwners:=make(map[IRFileID]IRPackageID)
+	tokenOwners:=make(map[*token.File]IRFileID)
+	declFiles:=make(map[*ast.FuncDecl]IRFileID)
+	closureFiles:=make(map[*ast.BlockStmt]IRFileID)
+	globalFiles:=make(map[*types.Var]IRFileID)
 	bases:=make(map[string]int)
 	var candidates []typedIRReadablePackageCandidate
 	for index:=1;index<len(p.Packages);index++{
 		pkg:=p.Packages[index]
-		if pkg.ID!=IRPackageID(index)||pkg.Path==""||pkg.Name==""||pkg.Source==nil||pkg.Source.Type==nil||
+		if pkg.ID!=IRPackageID(index)||pkg.Path==""||pkg.Name==""||pkg.Source==nil||pkg.Source.Type==nil||pkg.Source.Info==nil||
 			pkg.Source.Type.Path()!=pkg.Path||pkg.Source.Type.Name()!=pkg.Name||p.packageIDs[pkg.Source.Type]!=pkg.ID||paths[pkg.Path]{
 			return nil,fmt.Errorf("readable module plan package identity differs at row %d",index)
 		}
@@ -162,11 +173,20 @@ func planTypedIRReadableModules(p *IRProgram, reservedRoots, generatedPaths []st
 		base:=typedIRReadableModuleBase(name)
 		bases[base]++
 		candidates=append(candidates,typedIRReadablePackageCandidate{pkg.ID,pkg.Path,base})
+		// Package name equality alone does not establish membership: two
+		// actual checked packages may both declare package util.
+		checkedFiles:=make(map[*ast.File]bool)
+		for _,file:=range pkg.Source.Files{
+			if file==nil||checkedFiles[file]{return nil,fmt.Errorf("readable module plan invalid checked package file roster")}
+			checkedFiles[file]=true
+		}
+		if len(checkedFiles)!=len(pkg.Files){return nil,fmt.Errorf("readable module plan checked package file roster differs")}
 		for _,fid:=range pkg.Files{
 			if fid==0||int(fid)>=len(p.Files)||fileOwners[fid]!=0{
 				return nil,fmt.Errorf("readable module plan invalid package file %d",fid)
 			}
 			f:=p.Files[fid]
+			if !checkedFiles[f.AST]{return nil,fmt.Errorf("readable module plan checked package file roster differs for file %d",fid)}
 			if f.ID!=fid||f.Package!=pkg.ID||f.AST==nil||f.AST.Name==nil||f.AST.Name.Name!=pkg.Name||p.fileIDs[f.AST]!=fid||f.Path==""||
 				path.IsAbs(f.Path)||path.Clean(f.Path)!=f.Path||f.Path==".."||strings.HasPrefix(f.Path,"../")||
 				!strings.HasSuffix(f.Path,".go")||filePaths[f.Path]{
@@ -179,9 +199,40 @@ func planTypedIRReadableModules(p *IRProgram, reservedRoots, generatedPaths []st
 			if err!=nil||f.Physical!=physicalSource||filepath.ToSlash(rel)!=f.Path{
 				return nil,fmt.Errorf("readable module plan parser physical identity differs for file %d",fid)
 			}
-			if err:=physical.claim("src/go/"+strings.TrimSuffix(f.Path,".go")+".rs");err!=nil{return nil,err}
+			counterpart:="src/go/"+strings.TrimSuffix(f.Path,".go")+".rs"
+			if err:=physical.claim(counterpart);err!=nil{return nil,err}
+			if err:=claimRootModule(counterpart);err!=nil{return nil,err}
 			filePaths[f.Path]=true
 			fileOwners[fid]=pkg.ID
+			tokenFile:=p.Compiler.fs.File(f.AST.Pos())
+			if tokenFile==nil||tokenOwners[tokenFile]!=0||pkg.Source.Info==nil{return nil,fmt.Errorf("readable module plan invalid actual parser file custody")}
+			tokenOwners[tokenFile]=fid
+			for _,decl:=range f.AST.Decls{
+				switch d:=decl.(type){
+				case *ast.FuncDecl:
+					declFiles[d]=fid
+				case *ast.GenDecl:
+					if d.Tok!=token.VAR{continue}
+					for _,spec:=range d.Specs{
+						values,ok:=spec.(*ast.ValueSpec);if !ok{continue}
+						for _,name:=range values.Names{
+							if name.Name=="_"{continue}
+							v,ok:=pkg.Source.Info.Defs[name].(*types.Var)
+							if !ok||v==nil||globalFiles[v]!=0{return nil,fmt.Errorf("readable module plan invalid checked global declaration")}
+							globalFiles[v]=fid
+						}
+					}
+				}
+			}
+			// This is the exact owner body shape used for literal closures
+			// and synthetic range-function callbacks by closureShell.
+			ast.Inspect(f.AST,func(node ast.Node)bool{
+				switch n:=node.(type){
+				case *ast.FuncLit:if n.Body!=nil{closureFiles[n.Body]=fid}
+				case *ast.RangeStmt:if n.Body!=nil{closureFiles[n.Body]=fid}
+				}
+				return true
+			})
 		}
 	}
 	if len(fileOwners)!=len(p.Files)-1{return nil,fmt.Errorf("readable module plan does not own all emitted source files")}
@@ -215,6 +266,33 @@ func planTypedIRReadableModules(p *IRProgram, reservedRoots, generatedPaths []st
 			p.Symbols[fn.Symbol].Package!=fn.Package||p.Symbols[fn.Symbol].Kind!=IRSymbolFunc||p.Symbols[fn.Symbol].External||fileOwners[fn.File]!=fn.Package||p.Function(fn.Symbol)!=fn{
 			return nil,fmt.Errorf("readable module plan actual function identity differs")
 		}
+		pkg:=p.Packages[fn.Package]
+		s:=p.Symbols[fn.Symbol]
+		var actualFile IRFileID
+		switch{
+		case fn.InitOwner:
+			// functionShell anchors an ordinary synthetic initializer in
+			// the first actual checked source InitOrder RHS.
+			if fn.Closure!=0||fn.Decl!=nil||fn.Body!=nil||s.Object!=nil||pkg.InitFunction!=fn.Symbol||
+				len(pkg.Source.Info.InitOrder)==0||pkg.Source.Info.InitOrder[0]==nil||pkg.Source.Info.InitOrder[0].Rhs==nil{
+				return nil,fmt.Errorf("readable module plan actual initializer identity differs")
+			}
+			actualFile=tokenOwners[p.Compiler.fs.File(pkg.Source.Info.InitOrder[0].Rhs.Pos())]
+		case fn.Closure!=0:
+			// closureShell's body must be the actual checked literal or
+			// range-function owner body, never merely a same-package node.
+			if fn.Decl!=nil||fn.Body==nil||s.Object!=nil{return nil,fmt.Errorf("readable module plan actual closure identity differs")}
+			actualFile=closureFiles[fn.Body]
+		default:
+			obj,ok:=s.Object.(*types.Func)
+			if fn.Decl==nil||fn.Decl.Name==nil||fn.Decl.Body!=fn.Body||!ok||obj==nil||
+				obj.Pkg()!=pkg.Source.Type||pkg.Source.Info.Defs[fn.Decl.Name]!=obj{
+				return nil,fmt.Errorf("readable module plan actual checked declaration identity differs")
+			}
+			actualFile=declFiles[fn.Decl]
+			if tokenOwners[p.Compiler.fs.File(obj.Pos())]!=actualFile{return nil,fmt.Errorf("readable module plan actual function object source differs")}
+		}
+		if actualFile==0||actualFile!=fn.File{return nil,fmt.Errorf("readable module plan actual function source file differs")}
 	}
 	for _,c:=range candidates{
 		pkg:=p.Packages[c.id]
@@ -227,6 +305,14 @@ func planTypedIRReadableModules(p *IRProgram, reservedRoots, generatedPaths []st
 			if s.Name=="_"{continue}
 			if s.Kind!=IRSymbolVar||!s.Global||s.External||s.Package!=pkg.ID||fileOwners[s.Span.File]!=pkg.ID{
 				return nil,fmt.Errorf("readable module plan actual global identity differs")
+			}
+			v,ok:=s.Object.(*types.Var)
+			if !ok||v==nil||v.Pkg()!=pkg.Source.Type||v.Parent()!=pkg.Source.Type.Scope()||p.symbolIDs[v]!=id||globalFiles[v]!=s.Span.File{
+				return nil,fmt.Errorf("readable module plan actual checked global declaration differs")
+			}
+			owner:=p.Compiler.fs.File(v.Pos())
+			if owner==nil||tokenOwners[owner]!=s.Span.File||owner.Offset(v.Pos())!=s.Span.Start||s.Span.End!=s.Span.Start+len(v.Name()){
+				return nil,fmt.Errorf("readable module plan actual global source file differs")
 			}
 		}
 		files:=append([]IRFileID(nil),pkg.Files...)
