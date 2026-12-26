@@ -2,6 +2,7 @@ package compiler
 
 import (
     "fmt"
+    "go/ast"
     "go/token"
     "go/types"
 )
@@ -163,7 +164,7 @@ type typedIRErrorWrappingSite struct{
     kind typedIRStdCallKind
     owner *types.Package
     wrapped int
-    unwrapMethod,isMethod,unwrapManyMethod typedIRMethodID
+    errorMethod,unwrapMethod,isMethod,unwrapManyMethod typedIRMethodID
 }
 type preparedTypedIRErrorWrapping struct{
     stock *preparedTypedIRStock
@@ -177,7 +178,7 @@ func typedIRErrorWrappingCandidate(p *IRProgram,id IRSymbolID)bool{
     fn,_:=p.Symbols[id].Object.(*types.Func)
     if fn==nil||fn.Pkg()==nil||p.packageIDs[fn.Pkg()]!=0||!p.StockPaths[fn.Pkg().Path()]{return false}
     return fn.Pkg().Path()=="fmt"&&fn.Name()=="Errorf"||
-        fn.Pkg().Path()=="errors"&&(fn.Name()=="Unwrap"||fn.Name()=="Is")
+        fn.Pkg().Path()=="errors"&&(fn.Name()=="Unwrap"||fn.Name()=="Is"||fn.Name()=="Join")
 }
 
 func(s *preparedTypedIRStock) errorWrappingSite(f *IRFunction,block IRBlockID,index int,i IRInstr)(typedIRErrorWrappingSite,error){
@@ -188,9 +189,10 @@ func(s *preparedTypedIRStock) errorWrappingSite(f *IRFunction,block IRBlockID,in
         block==0||int(block)>=len(f.Blocks)||f.Blocks[block].ID!=block||index<0||index>=len(f.Blocks[block].Instrs)||
         !typedIRSamePushCall(f.Blocks[block].Instrs[index],i)||i.Op!=IRCall||i.Callee!=0||i.Closure!=0||
         i.Instance==0||i.Receiver!=IRReceiverNone||i.DeclaringReceiver!=0||len(i.FieldPath)!=0||
-        len(i.Places)!=0||i.Ellipsis||i.Spread||i.Type==0||int(i.Type)>=len(p.Types)||len(i.Results)>1{return fail()}
+        len(i.Places)!=0||i.Spread||i.Type==0||int(i.Type)>=len(p.Types)||len(i.Results)>1{return fail()}
     fn,_:=p.Symbols[i.Symbol].Object.(*types.Func)
     if fn==nil||fn.Origin()!=fn||fn.Pkg().Scope().Lookup(fn.Name())!=fn{return fail()}
+    if i.Ellipsis&&(fn.Pkg().Path()!="errors"||fn.Name()!="Join"){return fail()}
     actual,err:=q.actualStockPackage(fn.Pkg().Path());if err!=nil{return out,err}
     if actual!=fn.Pkg(){return fail()}
     source:=p.SourcePackage(f.Package)
@@ -208,10 +210,49 @@ func(s *preparedTypedIRStock) errorWrappingSite(f *IRFunction,block IRBlockID,in
         t,err:=irInterfaceValueType(p,f,i.Results[0]);if err!=nil{return out,err}
         if !types.Identical(t,sig.Results().At(0).Type()){return fail()}
     }
+    // Common instance lowering preserves the checked source Ellipsis
+    // bit even after reducing the evaluated operands to the final slice
+    // formal. Admit that bit only for canonical Join's single []error
+    // argument and an actual ordinary source spread at this exact site.
+    if i.Ellipsis{
+        if source.Info==nil||!sig.Variadic()||len(i.Inputs)!=1||i.Span.File==0||int(i.Span.File)>=len(p.Files){return fail()}
+        file:=p.Files[i.Span.File]
+        if file.Package!=f.Package||file.AST==nil||file.Source==nil||p.fileIDs[file.AST]!=i.Span.File{return fail()}
+        // Locate the unique checked physical source expression first.
+        // The shared source-owner verifier below restricts it to the
+        // actual ordinary frame: declaration, InitOrder RHS, literal
+        // closure or synthetic range callback's key/value/body roots.
+        // Looking only in f.Body loses valid initializer/range targets.
+        var call *ast.CallExpr
+        count:=0
+        ast.Inspect(file.AST,func(n ast.Node)bool{
+            candidate,ok:=n.(*ast.CallExpr)
+            if ok&&p.SpanNode(candidate)==i.Span{call=candidate;count++}
+            return true
+        })
+        if count!=1||call==nil||!call.Ellipsis.IsValid()||len(call.Args)!=1{return fail()}
+        checked,parent:=typedIRMethodSiteSourceOwner(s.bindings,f,call)
+        if checked!=source||parent==nil||parent!=s.bindings.Graph.Instance(f.Instance){return fail()}
+        ref,ok:=s.bindings.Graph.Resolve(f.Instance,call.Fun)
+        if !ok||ref.Kind!=typedIRDirectFunction||ref.Origin!=fn||ref.Instance!=i.Instance||
+            ref.ReceiverMode!=typedIRNoReceiver||ref.Indirect||ref.DynamicInterface||ref.Signature==nil||
+            !typedIRStockBoundSignatureMatches(ref.Signature,sig){
+            return fail()
+        }
+        actualType:=source.Info.TypeOf(call.Args[0])
+        if actualType==nil{return fail()}
+        instantiated,e:=s.bindings.Graph.ActualType(f.Instance,actualType)
+        if e!=nil||instantiated==nil||!types.Identical(sig.Params().At(0).Type(),types.NewSlice(types.Universe.Lookup("error").Type()))||
+            !types.AssignableTo(instantiated,sig.Params().At(0).Type()){
+            return fail()
+        }
+    }
     plan,err:=q.standardInterfaceCall(i.Symbol);if err!=nil{return out,err}
-    if plan==nil||plan.unwrapMethod==0{return fail()}
+    if plan==nil||plan.kind!=typedIRStdErrorJoin&&plan.unwrapMethod==0{return fail()}
     wrap:=-1
     switch plan.kind{
+    case typedIRStdErrorJoin:
+        if len(i.Inputs)!=1||plan.errorMethod==0||plan.unwrapManyMethod==0{return fail()}
     case typedIRStdErrorUnwrap:
         if len(i.Inputs)!=1{return fail()}
     case typedIRStdErrorIs:
@@ -232,7 +273,7 @@ func(s *preparedTypedIRStock) errorWrappingSite(f *IRFunction,block IRBlockID,in
     stored.Inputs=append([]IRValueID(nil),i.Inputs...)
     stored.Results=append([]IRValueID(nil),i.Results...)
     return typedIRErrorWrappingSite{function:f,block:block,index:index,original:stored,kind:plan.kind,
-        owner:actual,wrapped:wrap,unwrapMethod:plan.unwrapMethod,isMethod:plan.isMethod,unwrapManyMethod:plan.unwrapManyMethod},nil
+        owner:actual,wrapped:wrap,errorMethod:plan.errorMethod,unwrapMethod:plan.unwrapMethod,isMethod:plan.isMethod,unwrapManyMethod:plan.unwrapManyMethod},nil
 }
 
 // Each operation is authenticated against the same final checked stock
@@ -292,7 +333,7 @@ func prepareTypedIRErrorWrapping(s *preparedTypedIRStock)(*preparedTypedIRErrorW
 
 func(a typedIRErrorWrappingSite) same(b typedIRErrorWrappingSite)bool{
     return a.function==b.function&&a.block==b.block&&a.index==b.index&&a.kind==b.kind&&
-        a.owner==b.owner&&a.wrapped==b.wrapped&&a.unwrapMethod==b.unwrapMethod&&a.isMethod==b.isMethod&&
+        a.owner==b.owner&&a.wrapped==b.wrapped&&a.errorMethod==b.errorMethod&&a.unwrapMethod==b.unwrapMethod&&a.isMethod==b.isMethod&&
         a.unwrapManyMethod==b.unwrapManyMethod&&typedIRSamePushCall(a.original,b.original)
 }
 

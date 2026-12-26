@@ -28,6 +28,7 @@ const (
     typedIRStdErrorf
     typedIRStdErrorUnwrap
     typedIRStdErrorIs
+    typedIRStdErrorJoin
 )
 type typedIRStdCallPlan struct{
     kind typedIRStdCallKind
@@ -155,6 +156,12 @@ func (q *typedIRInterfacePlanner) standardInterfaceCall(id IRSymbolID)(*typedIRS
                 return nil,fmt.Errorf("unexpected canonical errors.New signature")
             }
             p.kind=typedIRStdErrorNew
+        case "Join":
+            if !irStdSignature(sig,true,[]types.Type{types.NewSlice(errType)},[]types.Type{errType}){
+                return nil,fmt.Errorf("unexpected canonical errors.Join signature")
+            }
+            p.kind=typedIRStdErrorJoin
+            key,err:=q.nativeErrorManyUnwrapMethod();if err!=nil{return nil,err};p.unwrapManyMethod=key
         case "Unwrap":
             if !irStdSignature(sig,false,[]types.Type{errType},[]types.Type{errType}){
                 return nil,fmt.Errorf("unexpected canonical errors.Unwrap signature")
@@ -169,8 +176,8 @@ func (q *typedIRInterfacePlanner) standardInterfaceCall(id IRSymbolID)(*typedIRS
             p.kind=typedIRStdErrorIs
             key,err:=q.nativeSingleErrorUnwrapMethod();if err!=nil{return nil,err};p.unwrapMethod=key
             key,err=q.nativeErrorIsMethod();if err!=nil{return nil,err};p.isMethod=key
-            // The multi-unwrap identity is checked for refusal only;
-            // it is not a demanded callback in this first provider.
+            // The exact multi-unwrap identity is used only by the native
+            // errors.Join container; other dynamic multi-unwrappers remain refused.
             key,err=q.nativeErrorManyUnwrapMethod();if err!=nil{return nil,err};p.unwrapManyMethod=key
         default:return nil,nil
         }
@@ -298,6 +305,8 @@ func (q *typedIRInterfacePlanner) demandStandardMethods(p *typedIRStdCallPlan){
     case typedIRStdPrint,typedIRStdPrintln,typedIRStdPrintf,typedIRStdSprintf,typedIRStdErrorf:
         q.demanded[p.errorMethod]=true
         q.demanded[p.stringer]=true
+    case typedIRStdErrorJoin:
+        q.demanded[p.errorMethod]=true
     case typedIRStdErrorUnwrap:
         q.demanded[p.unwrapMethod]=true
     case typedIRStdErrorIs:
@@ -323,12 +332,15 @@ func (e *irRustEmitter) interfaceStandardCall(i IRInstr)(string,bool,error){
     case typedIRStdErrorNew:
         if len(args)!=1||len(i.Results)>1{return "",true,fmt.Errorf("malformed errors.New IR call")}
         call=fmt.Sprintf("crate::go_interface_std::new_text_error(%s,%s)",args[0],irStdMethod(plan.errorMethod))
-    case typedIRStdErrorf,typedIRStdErrorUnwrap,typedIRStdErrorIs:
+    case typedIRStdErrorf,typedIRStdErrorUnwrap,typedIRStdErrorIs,typedIRStdErrorJoin:
         if e.interfaces.stock==nil||!e.interfaces.stock.matches(e.p,e.interfaces)||
             !e.interfaces.stock.errorWrapping.owns(e.interfaces.stock,e.fn,i){
             return "",true,fmt.Errorf("missing prepared actual typed error-wrapping operation")
         }
-        if plan.kind==typedIRStdErrorUnwrap{
+        if plan.kind==typedIRStdErrorJoin{
+            if len(args)!=1||len(i.Results)>1||plan.errorMethod==0||plan.unwrapManyMethod==0{return "",true,fmt.Errorf("malformed errors.Join IR call")}
+            call=fmt.Sprintf("crate::go_interface_std::join_errors(%s,%s,%s)",args[0],irStdMethod(plan.errorMethod),irStdMethod(plan.unwrapManyMethod))
+        }else if plan.kind==typedIRStdErrorUnwrap{
             if len(args)!=1||len(i.Results)>1{return "",true,fmt.Errorf("malformed errors.Unwrap IR call")}
             call=fmt.Sprintf("crate::go_interface_std::unwrap_error(%s,%s)",args[0],irStdMethod(plan.unwrapMethod))
         }else if plan.kind==typedIRStdErrorIs{

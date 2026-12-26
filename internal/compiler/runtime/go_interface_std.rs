@@ -23,6 +23,104 @@ pub fn new_text_error(message: Vec<u8>, error_method: MethodKey) -> InterfaceVal
         .finish()
 }
 
+// Canonical errors.Join keeps a fresh pointer owner and a separate
+// packed slice of the actual nonnil interface values. The slice's
+// backing storage remains shared with Unwrap() []error. Error calls
+// each child lazily, including duplicate and nested children.
+const JOIN_ERROR: TypeInfo = TypeInfo {
+    key: TypeKey::NATIVE_JOIN_ERROR,
+    name: "*errors.joinError",
+    comparable: true,
+};
+struct JoinedError {
+    causes: Slice<InterfaceValue>,
+    error_method: MethodKey,
+}
+
+// Last-owner destruction of a private Join may release another Join
+// through its ordinary shared []error backing. Queue only those actual
+// slice descriptors, and drop each outside the queue borrow. Reentrant
+// Join destruction appends work instead of growing the Rust call stack.
+// An independently retained Unwrap slice remains an ordinary alias:
+// dropping the descriptor neither clears nor mutates its backing.
+struct JoinDropQueue {
+    draining: bool,
+    pending: Vec<Slice<InterfaceValue>>,
+}
+std::thread_local! {
+    static JOIN_DROP_QUEUE: std::cell::RefCell<JoinDropQueue> =
+        const { std::cell::RefCell::new(JoinDropQueue { draining:false, pending:Vec::new() }) };
+}
+impl Drop for JoinedError {
+    fn drop(&mut self){
+        let mut owned=Some(std::mem::take(&mut self.causes));
+        let _=JOIN_DROP_QUEUE.try_with(|queue|{
+            {
+                let mut state=queue.borrow_mut();
+                state.pending.push(owned.take().expect("one native Join child slice descriptor"));
+                if state.draining{return;}
+                state.draining=true;
+            }
+            loop{
+                // A child can synchronously destroy a second Join.
+                // Never keep the RefCell borrow across that destruction.
+                let next=queue.borrow_mut().pending.pop();
+                match next{
+                    Some(slice)=>drop(slice),
+                    None=>break,
+                }
+            }
+            let empty={
+                let mut state=queue.borrow_mut();
+                state.draining=false;
+                std::mem::take(&mut state.pending)
+            };
+            drop(empty);
+        });
+        // On an already-destroyed thread-local slot, retain ordinary
+        // ownership destruction rather than leak. The bounded live
+        // thread qualification does not grant TLS teardown/cycle parity.
+        drop(owned);
+    }
+}
+fn joined_error_message(owner: &Rc<JoinedError>, (): ()) -> Vec<u8> {
+    let mut message=Vec::new();
+    // One frame per exact native Join. Do not recursively enter the
+    // private Join adapter or eagerly materialize its child messages.
+    // Each slot remains sampled immediately before its actual visit.
+    let mut frames=vec![(owner.causes.clone(),owner.error_method,0i64)];
+    while let Some((causes,key,next))=frames.last_mut(){
+        if *next==causes.len(){frames.pop();continue;}
+        if *next!=0{message.push(b'\n');}
+        let cause=causes.get(*next);
+        let method=*key;
+        *next+=1;
+        if let Some(join)=cause.assert_concrete::<Rc<JoinedError>>(TypeKey::NATIVE_JOIN_ERROR){
+            frames.push((join.causes.clone(),join.error_method,0));
+        }else{
+            let child=cause.bind_method::<(),Vec<u8>>(method)
+                .expect("Go errors.Join child Error method").call(());
+            message.extend(child);
+        }
+    }
+    message
+}
+pub fn join_errors(errors:Slice<InterfaceValue>,error_method:MethodKey,unwrap_many:MethodKey)->InterfaceValue{
+    let mut causes=Vec::new();
+    for index in 0..errors.len(){
+        let child=errors.get(index);
+        if !child.is_nil(){causes.push(child);}
+    }
+    if causes.is_empty(){return InterfaceValue::nil();}
+    let owner=Rc::new(JoinedError{causes:Slice::literal(causes),error_method});
+    BoxBuilder::new(JOIN_ERROR,owner,&[error_method,unwrap_many])
+        .method(error_method,joined_error_message)
+        .method(unwrap_many,|owner:&Rc<JoinedError>,()|owner.causes.clone())
+        .comparable(|a,b|Ok::<bool,EqualityFault>(Rc::ptr_eq(a,b)))
+        .key_validator(|_|Ok::<(),EqualityFault>(()))
+        .finish()
+}
+
 #[derive(Clone,Copy)]
 pub struct FormatKeys {
     pub error: MethodKey,
@@ -94,7 +192,7 @@ pub enum ErrorIsFault {
     UnprovedMultiUnwrap,
 }
 
-// The selected errors.Is single-unwrap branch: true interface nil,
+// The selected errors.Is single and canonical Join branches: true interface nil,
 // actual target comparability, equality before the custom Is method,
 // and only then the actual structural Unwrap() error callback.
 // Do not compare error strings, fabricate a wrapped cause, snapshot a
@@ -106,27 +204,45 @@ pub fn is_error(mut error:InterfaceValue,target:InterfaceValue,keys:ErrorIsKeys)
         return Ok(error.is_nil()&&target.is_nil());
     }
     let target_comparable=target.dynamic_type().expect("Go nonnil error interface type").comparable;
-    loop{
-        if target_comparable&&error.go_equal(&target).map_err(ErrorIsFault::Equality)?{
-            return Ok(true);
-        }
-        if let Some(actual)=error.assert_interface(&[keys.is_method]){
-            if actual.bind_method::<(InterfaceValue,),bool>(keys.is_method)
-                .expect("Go errors.Is method dispatch").call((target.clone(),)){
+    // Retain only the actual shared child slice and next visit index.
+    // This preserves depth-first short-circuiting while avoiding Rust
+    // recursion for an arbitrarily deep finite canonical Join chain.
+    let mut frames:Vec<(Slice<InterfaceValue>,i64)>=Vec::new();
+    'visit: loop{
+        if !error.is_nil(){
+            if target_comparable&&error.go_equal(&target).map_err(ErrorIsFault::Equality)?{
                 return Ok(true);
             }
+            if let Some(actual)=error.assert_interface(&[keys.is_method]){
+                if actual.bind_method::<(InterfaceValue,),bool>(keys.is_method)
+                    .expect("Go errors.Is method dispatch").call((target.clone(),)){
+                    return Ok(true);
+                }
+            }
+            if let Some(actual)=error.assert_interface(&[keys.unwrap]){
+                error=actual.bind_method::<(),InterfaceValue>(keys.unwrap)
+                    .expect("Go errors.Is Unwrap dispatch").call(());
+                continue 'visit;
+            }
+            // Only the canonical private native Join owner may expose
+            // the multi-unwrap operation in this bounded provider.
+            if error.implements(&[keys.unwrap_many]){
+                if error.dynamic_type().map(|info|info.key)!=Some(TypeKey::NATIVE_JOIN_ERROR){
+                    return Err(ErrorIsFault::UnprovedMultiUnwrap);
+                }
+                let children=error.bind_method::<(),Slice<InterfaceValue>>(keys.unwrap_many)
+                    .expect("Go errors.Join Unwrap method").call(());
+                frames.push((children,0));
+            }
         }
-        if let Some(actual)=error.assert_interface(&[keys.unwrap]){
-            error=actual.bind_method::<(),InterfaceValue>(keys.unwrap)
-                .expect("Go errors.Is Unwrap dispatch").call(());
-            if error.is_nil(){return Ok(false);}
-            continue;
-        }
-        // The compiler rejects any actual possible multi-unwrapper
-        // in the first domain. Do not silently misreport a match if a
-        // future provider violates that checked capability boundary.
-        if error.implements(&[keys.unwrap_many]){
-            return Err(ErrorIsFault::UnprovedMultiUnwrap);
+        // Fetch exactly one actual child immediately before visiting it.
+        // A previous child callback can modify later siblings through
+        // Unwrap's shared slice; never snapshot the slots into a Vec.
+        while let Some((children,next))=frames.last_mut(){
+            if *next==children.len(){frames.pop();continue;}
+            error=children.get(*next);
+            *next+=1;
+            continue 'visit;
         }
         return Ok(false);
     }
@@ -293,6 +409,49 @@ pub fn read_full(reader:InterfaceValue,buf:Slice<u8>,keys:IoKeys)->(i64,Interfac
 #[cfg(test)]
 mod tests{
     use super::*;
+    #[test]
+    fn native_join_last_owner_deep_reclamation_preserves_shared_unwrap(){
+        let error=MethodKey(1);
+        let unwrap_many=MethodKey(2);
+        let keys=ErrorIsKeys {is_method:MethodKey(3),unwrap:MethodKey(4),unwrap_many};
+        let leaf=new_text_error(b"leaf".to_vec(),error);
+        let mut root=leaf.clone();
+        let mut owners=Vec::new();
+        for _ in 0..16384{
+            root=join_errors(Slice::literal(vec![root]),error,unwrap_many);
+            let owner=root.assert_concrete::<Rc<JoinedError>>(TypeKey::NATIVE_JOIN_ERROR).unwrap();
+            owners.push(Rc::downgrade(&owner));
+        }
+        assert_eq!(root.bind_method::<(),Vec<u8>>(error).unwrap().call(()),b"leaf".to_vec());
+        assert!(is_error(root.clone(),leaf.clone(),keys).unwrap());
+        // Only Weak probes remain outside this actual singleton chain.
+        // Complete last-owner release must destroy every native payload.
+        drop(root);
+        assert!(owners.iter().all(|owner|owner.upgrade().is_none()));
+        JOIN_DROP_QUEUE.with(|queue| {
+            let state=queue.borrow();
+            assert!(!state.draining&&state.pending.is_empty());
+        });
+
+        let replacement=new_text_error(b"replacement".to_vec(),error);
+        let joined=join_errors(Slice::literal(vec![leaf.clone()]),error,unwrap_many);
+        let owner=joined.assert_concrete::<Rc<JoinedError>>(TypeKey::NATIVE_JOIN_ERROR).unwrap();
+        let probe=Rc::downgrade(&owner);
+        drop(owner);
+        let alias=joined.bind_method::<(),Slice<InterfaceValue>>(unwrap_many).unwrap().call(());
+        drop(joined);
+        assert!(probe.upgrade().is_none());
+        assert_eq!((alias.len(),alias.cap()),(1,1));
+        assert_eq!(alias.get(0).go_equal(&leaf),Ok(true));
+        alias.set(0,replacement.clone());
+        assert_eq!(alias.get(0).go_equal(&replacement),Ok(true));
+        drop(alias);
+        JOIN_DROP_QUEUE.with(|queue| {
+            let state=queue.borrow();
+            assert!(!state.draining&&state.pending.is_empty());
+        });
+    }
+
     #[test]
     fn stock_error_new_identity_and_sentinel(){
         let error=MethodKey(1);
