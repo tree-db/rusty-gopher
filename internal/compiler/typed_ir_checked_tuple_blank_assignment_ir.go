@@ -167,6 +167,14 @@ func typedIRCheckedTupleCallFor(source,p *IRProgram,b *typedIRInstanceBindings,f
                 if slot==0||!c.load(actual,arg,slot,a.point.Block){return fail("actual original local argument load")}
                 continue
             }
+            // Exact canonical literal nil in the checked byte-slice
+            // formal is a typed IRZero, not an arbitrary argument expression.
+            if info.Uses[id]==types.Universe.Lookup("nil"){
+                t:=sig.Params().At(i).Type()
+                if !types.Identical(t,types.NewSlice(types.Typ[types.Uint8]))||
+                    !c.zero(actual,arg,t,a.point.Block){return fail("actual checked literal nil byte-slice argument")}
+                continue
+            }
         }
         // The current source boundary needs one explicit checked boolean
         // append-mode argument, not arbitrary expressions or substitutions.
