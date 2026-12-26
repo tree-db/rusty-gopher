@@ -1,0 +1,39 @@
+package main
+
+import "sync/atomic"
+
+// Independent ordinary sequential fixed owner-element record-field
+// control. Both owners are fresh local pointer composites; no by-value
+// record/owner copy, constructor return, reallocation, opaque escape
+// or concurrent operation.
+type Entry struct{ mark int }
+type Route struct{ children []atomic.Pointer[Entry] }
+
+func main(){
+ first:=&Route{children:make([]atomic.Pointer[Entry],3)}
+ second:=&Route{children:make([]atomic.Pointer[Entry],3)}
+ sameOwner:=first
+ header:=sameOwner.children
+ left:=&Entry{mark:24}
+ twin:=&Entry{mark:24}
+ other:=&Entry{mark:81}
+ println("field-shape",len(first.children),cap(header),first.children[0].Load()==nil,header[1].Load()==nil,second.children[0].Load()==nil)
+ println("field-link",sameOwner.children[0].CompareAndSwap(nil,left),header[0].Load()==left,second.children[0].Load()==nil)
+ second.children[0].Store(other)
+ println("separate-owner",&first.children[0]!=&second.children[0],second.children[0].Load()==other,header[0].Load()==left)
+ println("same-value-fail",header[0].CompareAndSwap(twin,nil),first.children[0].Load()==left)
+ first.children[1].Store(twin)
+ idx:=1
+ saved:=&sameOwner.children[idx]
+ bound:=first.children[idx].CompareAndSwap
+ idx=2
+ println("field-address",saved==&header[1],saved!=&first.children[idx],saved.Load()==twin)
+ println("field-captured",bound(twin,left),header[1].Load()==left,first.children[idx].Load()==nil)
+ header[idx].Store(left)
+ via:=first.children[1].Load()
+ via.mark=47
+ println("field-loaded-alias",via==left,header[2].Load().mark,left.mark,twin.mark)
+ println("field-saved-clear",saved.CompareAndSwap(left,nil),first.children[1].Load()==nil,header[2].Load()==left)
+ println("field-occupied-swap",sameOwner.children[2].Swap(nil)==left,header[2].Load()==nil,first.children[0].Load()==left)
+ println("field-header-clear",header[0].Swap(nil)==left,first.children[0].Load()==nil,second.children[0].Load()==other)
+}
