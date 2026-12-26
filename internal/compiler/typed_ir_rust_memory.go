@@ -654,6 +654,20 @@ func (e irRustEmitter) memoryConvert(i IRInstr) (string, bool, error) {
 	if !ok || !ok2 || !aok || !bok {
 		return "", false, nil
 	}
+	// A recursive nominal shell Derefs to its actual ordinary Slice
+	// header. Preserve the already checked array copy/alias conversion
+	// before matching the distinct nominal slice-to-slice conversion.
+	if a.Kind == IRTypeSlice && types.ConvertibleTo(e.p.Types[from].Go, e.p.Types[to].Go) {
+		if b.Kind == IRTypeArray && b.Elem == a.Elem {
+			return fmt.Sprintf("(%s).to_array::<%d>()", e.value(i.Inputs[0]), b.Len), true, nil
+		}
+		if b.Kind == IRTypePointer {
+			arr, ok := e.memoryShape(b.Elem)
+			if ok && arr.Kind == IRTypeArray && arr.Elem == a.Elem {
+				return fmt.Sprintf("(%s).array_ptr::<%d>()", e.value(i.Inputs[0]), arr.Len), true, nil
+			}
+		}
+	}
 	if code,handled,err:=e.recursiveSliceConvert(i,from,to,a,b);handled||err!=nil{return code,handled,err}
 	if a.Kind == IRTypeChan && b.Kind == IRTypeChan {
 		return e.memoryChannelConvert(i, from, to)
@@ -672,17 +686,6 @@ func (e irRustEmitter) memoryConvert(i IRInstr) (string, bool, error) {
 	}
 	if a.Kind == IRTypeSlice && b.Kind == IRTypeBasic && b.Basic == types.String {
 		return e.memoryRuneSliceToString(i, from, to, a)
-	}
-	if a.Kind == IRTypeSlice && types.ConvertibleTo(e.p.Types[from].Go, e.p.Types[to].Go) {
-		if b.Kind == IRTypeArray && b.Elem == a.Elem {
-			return fmt.Sprintf("(%s).to_array::<%d>()", e.value(i.Inputs[0]), b.Len), true, nil
-		}
-		if b.Kind == IRTypePointer {
-			arr, ok := e.memoryShape(b.Elem)
-			if ok && arr.Kind == IRTypeArray && arr.Elem == a.Elem {
-				return fmt.Sprintf("(%s).array_ptr::<%d>()", e.value(i.Inputs[0]), arr.Len), true, nil
-			}
-		}
 	}
 	return "", false, nil
 }

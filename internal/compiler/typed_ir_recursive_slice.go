@@ -169,14 +169,15 @@ func prepareTypedIRRecursiveSlices(p *IRProgram,shared *typedIRSharedPointerPlan
         if !ok||sym.External||owner==nil||owner.Type==nil||v.Pkg()!=owner.Type||v.Parent()!=owner.Type.Scope()||
             !types.Identical(v.Type(),typ(sym.Type))||!finite(typ(sym.Type)){return nil,bad()}
     }
+    sourceFiles:=newTypedIRRecursiveMethodFileIndex(p)
     for _,f:=range p.Functions{
         if f==nil||f.ManualAdapter!=0||f.localResource!=nil||f.RangeDeferOwner!=0||len(f.Blocks)==0{return nil,bad()}
         symbolOK:=func(id IRSymbolID)bool{return id!=0&&int(id)<len(p.Symbols)&&p.Symbols[id].ID==id&&typeOK(p.Symbols[id].Type)}
         if f.Receiver!=0{
             if !symbolOK(f.Receiver){return nil,bad()}
-            if related[p.Symbols[f.Receiver].Type]&&(!runtimeCarrier(typ(p.Symbols[f.Receiver].Type))||!typedIRRecursiveCheckedReceiver(b,f)){return nil,bad()}
+            if related[p.Symbols[f.Receiver].Type]&&(!runtimeCarrier(typ(p.Symbols[f.Receiver].Type))||!typedIRRecursiveDeclaringReceiver(p,members,p.Symbols[f.Receiver].Type)||!typedIRRecursiveCheckedReceiver(b,f)){return nil,bad()}
         }
-        sites,err:=typedIRRecursiveImmediateMethods(b,p,f,related)
+        sites,err:=typedIRRecursiveImmediateMethods(b,p,f,related,members,sourceFiles)
         if err!=nil{return nil,err}
         for _,group:=range [][]IRSymbolID{f.Params,f.Results,f.Locals,f.Captures,f.CapturedCells}{
             for _,id:=range group{

@@ -115,6 +115,49 @@ func typedIRComplexScalarMap(t types.Type,sizes types.Sizes)(*types.Map,bool){
     return m,true
 }
 
+// Named results are ordinary checked local slots in a no-defer body.
+// Bind the actual original ordered result declarations, not just their
+// display names or a canonical interned signature row.
+func typedIRComplexNamedResultReturn(p *IRProgram,f *IRFunction,t IRTerminator)bool{
+    if p==nil||f==nil||p.Function(f.Symbol)!=f||f.InitOwner||f.Closure!=0||f.Receiver!=0||f.RangeDeferOwner!=0||
+        f.Decl==nil||f.Decl.Name==nil||f.Decl.Type==nil||f.Decl.Type.Results==nil||f.Decl.Recv!=nil||
+        f.Body==nil||f.Body!=f.Decl.Body||f.Symbol==0||int(f.Symbol)>=len(p.Symbols)||
+        t.Kind!=IRReturn||!t.UseResultSlots||len(t.Inputs)!=0||len(t.Targets)!=0||len(f.Results)==0{return false}
+    source:=p.SourcePackage(f.Package)
+    symbol:=p.Symbols[f.Symbol]
+    origin,ok:=symbol.Object.(*types.Func)
+    if !ok||origin==nil||origin.Origin()!=origin||source==nil||source.Type==nil||source.Info==nil||
+        source.Info.Defs[f.Decl.Name]!=origin||origin.Pkg()!=source.Type||p.packageIDs[source.Type]!=f.Package||
+        symbol.ID!=f.Symbol||symbol.Package!=f.Package||symbol.External||symbol.Kind!=IRSymbolFunc||
+        f.File==0||int(f.File)>=len(p.Files){return false}
+    file:=p.Files[f.File]
+    if file.AST==nil||file.Package!=f.Package||p.fileIDs[file.AST]!=f.File{return false}
+    declarations:=0
+    for _,decl:=range file.AST.Decls{if decl==f.Decl{declarations++}}
+    if declarations!=1{return false}
+    sig,ok:=origin.Type().(*types.Signature)
+    if !ok||sig.Recv()!=nil||sig.TypeParams().Len()!=0||sig.Results().Len()!=len(f.Results){return false}
+    ordinal:=0
+    seen:=map[IRSymbolID]bool{}
+    for _,field:=range f.Decl.Type.Results.List{
+        if len(field.Names)==0{return false}
+        for _,name:=range field.Names{
+            if name==nil||ordinal>=len(f.Results){return false}
+            expected:=sig.Results().At(ordinal)
+            id:=f.Results[ordinal];ordinal++
+            if id==0||int(id)>=len(p.Symbols)||seen[id]||expected==nil||expected.Name()==""||
+                source.Info.Defs[name]!=expected||expected.Name()!=name.Name{return false}
+            seen[id]=true
+            row:=p.Symbols[id]
+            if row.ID!=id||row.Object!=expected||row.Name!=expected.Name()||row.Kind!=IRSymbolVar||
+                row.Global||row.External||row.Package!=f.Package||row.Type==0||int(row.Type)>=len(p.Types)||
+                p.Types[row.Type].ID!=row.Type||p.Types[row.Type].Go==nil||
+                !types.Identical(p.Types[row.Type].Go,expected.Type()){return false}
+        }
+    }
+    return ordinal==len(f.Results)
+}
+
 // This profile admits actual selected ordinary scalar computations and
 // finite array/slice/record/pointer storage and direct scalar maps under
 // the existing Go memory emitter. No nested map, map range/order, boxing,
@@ -266,7 +309,7 @@ func prepareTypedIRComplexScalars(p *IRProgram,shared *typedIRSharedPointerPlan)
             return used,true
         }
         for _,block:=range f.Blocks{
-            if block.Term.UseResultSlots{return false,bad()}
+            if block.Term.UseResultSlots&&!typedIRComplexNamedResultReturn(p,f,block.Term){return false,bad()}
             for _,v:=range block.Term.Inputs{
                 if !valueOK(v)||valueHas(v)&&block.Term.Kind!=IRReturn{return false,bad()}
             }
