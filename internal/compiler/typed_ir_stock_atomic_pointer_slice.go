@@ -22,17 +22,35 @@ type typedIRAtomicPointerSliceLocal struct {
     decl *ast.AssignStmt
     lhs *ast.Ident
     makeCall *ast.CallExpr
-    alias *ast.Ident
+    alias ast.Expr
     length int64
     storeIndex int
 }
 type typedIRAtomicPointerSliceUse struct {
     ident *ast.Ident
     local *typedIRAtomicPointerSliceLocal
+    header *typedIRAtomicPointerFieldHeader
     alias *typedIRAtomicPointerSliceLocal
     shape *ast.CallExpr
     index *ast.IndexExpr
     address ast.Node
+}
+func(u *typedIRAtomicPointerSliceUse) source()ast.Expr{
+    if u==nil{return nil}
+    if u.header!=nil{return u.header.selector}
+    return u.ident
+}
+func(u *typedIRAtomicPointerSliceUse) owner()*typedIRAtomicPointerOwner{
+    if u==nil{return nil}
+    if u.header!=nil{return u.header.parent.shape.owner}
+    if u.local!=nil{return u.local.owner}
+    return nil
+}
+func(u *typedIRAtomicPointerSliceUse) initializedAt()int{
+    if u==nil{return -1}
+    if u.header!=nil{return u.header.parent.storeIndex}
+    if u.local!=nil{return u.local.storeIndex}
+    return -1
 }
 type typedIRAtomicPointerSliceSite struct {
     block IRBlockID
@@ -56,11 +74,23 @@ func(q *typedIRAtomicUint64Provider) pointerOwnerSlice(t types.Type)*typedIRAtom
 }
 
 func(q *typedIRAtomicUint64Provider) pointerSliceFrame(f *IRFunction)(*typedIRAtomicPointerSliceFrame,error){
+    field,err:=q.pointerFieldSliceFrame(f)
+    if err!=nil{return nil,err}
+    return q.pointerSliceFrameWithField(f,field)
+}
+func(q *typedIRAtomicUint64Provider) pointerSliceFrameWithField(f *IRFunction,field *typedIRAtomicPointerFieldFrame)(*typedIRAtomicPointerSliceFrame,error){
     fail:=func()( *typedIRAtomicPointerSliceFrame,error){
         return nil,fmt.Errorf("stock Pointer fixed owner slice has unproved source/IR use")
     }
     if q==nil||q.program==nil||q.bindings==nil||q.bindings.Program!=q.program||q.bindings.Graph==nil||f==nil{return fail()}
     p,b:=q.program,q.bindings
+    // Preserve the former direct-slice diagnostic domain. Only the
+    // checked record-field successor has located source-form refusal;
+    // IR invariant failures remain the old unlocated proof error.
+    sourceFail:=func(n ast.Node)(*typedIRAtomicPointerSliceFrame,error){
+        if field!=nil{return nil,q.pointerFieldSliceReject(n)}
+        return fail()
+    }
     goType:=func(id IRTypeID)types.Type{
         if id==0||int(id)>=len(p.Types)||p.Types[id].ID!=id{return nil}
         return p.Types[id].Go
@@ -90,7 +120,7 @@ func(q *typedIRAtomicUint64Provider) pointerSliceFrame(f *IRFunction)(*typedIRAt
     for _,v:=range f.Values[1:]{if q.pointerOwnerSlice(goType(v.Type))!=nil{result.values[v.ID]=true}}
     for _,pl:=range f.Places[1:]{if q.pointerOwnerSlice(goType(pl.Type))!=nil{result.places[pl.ID]=true}}
     if len(result.locals)+len(result.values)+len(result.places)==0{return nil,nil}
-    if len(result.locals)==0||f.Decl==nil||f.Body!=f.Decl.Body||f.InitOwner||f.Closure!=0||f.Entry==0||
+    if len(result.locals)==0&&field==nil||f.Decl==nil||f.Body!=f.Decl.Body||f.InitOwner||f.Closure!=0||f.Entry==0||
         int(f.Entry)>=len(f.Blocks)||b.functions[f.Instance]!=f.Symbol||p.Function(f.Symbol)!=f{return fail()}
     caller:=b.Graph.Instance(f.Instance)
     if caller==nil||caller.Decl!=f.Decl||caller.Package==nil||caller.Package.Info==nil{return fail()}
@@ -113,7 +143,7 @@ func(q *typedIRAtomicUint64Provider) pointerSliceFrame(f *IRFunction)(*typedIRAt
         if _,ok:=n.(*ast.FuncLit);ok{bad=true}
         return true
     })
-    if bad{return fail()}
+    if bad{return sourceFail(f.Decl)}
     for node:=range parents{
         a,ok:=node.(*ast.AssignStmt)
         if !ok||a.Tok!=token.DEFINE{continue}
@@ -124,7 +154,7 @@ func(q *typedIRAtomicUint64Provider) pointerSliceFrame(f *IRFunction)(*typedIRAt
             local:=byObject[object]
             if local==nil{continue}
             if local.decl!=nil||len(a.Lhs)!=1||len(a.Rhs)!=1||!types.Identical(info.TypeOf(a.Rhs[0]),object.Type()){
-                return fail()
+                return sourceFail(a)
             }
             local.decl=a;local.lhs=id
             switch rhs:=a.Rhs[0].(type){
@@ -145,11 +175,16 @@ func(q *typedIRAtomicUint64Provider) pointerSliceFrame(f *IRFunction)(*typedIRAt
                 source:=byObject[other]
                 if source==nil||source==local||source.tid!=local.tid||source.owner!=local.owner{return fail()}
                 local.alias=rhs
-            default:return fail()
+            case *ast.SelectorExpr:
+                if field==nil{return fail()}
+                header:=field.headers[rhs]
+                if header==nil||header.parent.slice!=local.tid||header.parent.shape.owner!=local.owner{return sourceFail(rhs)}
+                local.alias=rhs
+            default:return sourceFail(a.Rhs[0])
             }
         }
     }
-    for _,local:=range result.locals{if local.decl==nil||local.lhs==nil{return fail()}}
+    for _,local:=range result.locals{if local.decl==nil||local.lhs==nil{return sourceFail(f.Decl)}}
 
     uses:=map[IRSpan]*typedIRAtomicPointerSliceUse{}
     for node,parent:=range parents{
@@ -161,46 +196,90 @@ func(q *typedIRAtomicUint64Provider) pointerSliceFrame(f *IRFunction)(*typedIRAt
         use:=&typedIRAtomicPointerSliceUse{ident:id,local:local}
         switch x:=parent.(type){
         case *ast.AssignStmt:
-            if len(x.Lhs)!=1||len(x.Rhs)!=1||x.Rhs[0]!=id||x.Tok!=token.DEFINE{return fail()}
+            if len(x.Lhs)!=1||len(x.Rhs)!=1||x.Rhs[0]!=id||x.Tok!=token.DEFINE{return sourceFail(node)}
             lhs,ok:=x.Lhs[0].(*ast.Ident)
-            if !ok{return fail()}
+            if !ok{return sourceFail(node)}
             target,_:=info.Defs[lhs].(*types.Var)
             alias:=byObject[target]
-            if alias==nil||alias.alias!=id||alias.decl!=x{return fail()}
+            if alias==nil||alias.alias!=id||alias.decl!=x{return sourceFail(node)}
             use.alias=alias
         case *ast.CallExpr:
             fn,ok:=x.Fun.(*ast.Ident)
             if !ok||len(x.Args)!=1||x.Args[0]!=id||
-                (info.Uses[fn]!=types.Universe.Lookup("len")&&info.Uses[fn]!=types.Universe.Lookup("cap")){return fail()}
+                (info.Uses[fn]!=types.Universe.Lookup("len")&&info.Uses[fn]!=types.Universe.Lookup("cap")){return sourceFail(node)}
             use.shape=x
         case *ast.IndexExpr:
-            if x.X!=id||!types.Identical(info.TypeOf(x),local.owner.named){return fail()}
+            if x.X!=id||!types.Identical(info.TypeOf(x),local.owner.named){return sourceFail(node)}
             // Only a checked address of an indexed owner or the direct
             // sampled canonical pointer method at that original index.
             switch a:=parents[x].(type){
             case *ast.UnaryExpr:
-                if a.Op!=token.AND||a.X!=x||!types.Identical(info.TypeOf(a),local.owner.pointer){return fail()}
+                if a.Op!=token.AND||a.X!=x||!types.Identical(info.TypeOf(a),local.owner.pointer){return sourceFail(node)}
                 use.address=a
             case *ast.SelectorExpr:
                 selection:=info.Selections[a]
                 if a.X!=x||selection==nil||selection.Kind()!=types.MethodVal||len(selection.Index())!=1||
-                    !q.pointerMethodCandidate(selection.Obj()){return fail()}
+                    !q.pointerMethodCandidate(selection.Obj()){return sourceFail(node)}
                 use.address=a
-            default:return fail()
+            default:return sourceFail(node)
             }
             use.index=x
-        default:return fail()
+        default:return sourceFail(node)
         }
         span:=p.SpanNode(id)
         if uses[span]!=nil{return fail()}
         uses[span]=use
     }
-    // Every slice place is exactly one of the checked local header
-    // slots. A pointer to a header, field/aggregate, or opaque result
-    // does not enter this proof.
+    if field!=nil{
+        for selector,header:=range field.headers{
+            use:=&typedIRAtomicPointerSliceUse{header:header}
+            parent:=parents[selector]
+            switch x:=parent.(type){
+            case *ast.AssignStmt:
+                if len(x.Lhs)!=1||len(x.Rhs)!=1||x.Rhs[0]!=selector||x.Tok!=token.DEFINE{return sourceFail(selector)}
+                lhs,ok:=x.Lhs[0].(*ast.Ident)
+                if !ok{return sourceFail(x)}
+                target,_:=info.Defs[lhs].(*types.Var)
+                alias:=byObject[target]
+                if alias==nil||alias.alias!=selector||alias.decl!=x{return sourceFail(x)}
+                use.alias=alias
+            case *ast.CallExpr:
+                fn,ok:=x.Fun.(*ast.Ident)
+                if !ok||len(x.Args)!=1||x.Args[0]!=selector||
+                    (info.Uses[fn]!=types.Universe.Lookup("len")&&info.Uses[fn]!=types.Universe.Lookup("cap")){return sourceFail(x)}
+                use.shape=x
+            case *ast.IndexExpr:
+                if x.X!=selector||!types.Identical(info.TypeOf(x),header.parent.shape.owner.named){return sourceFail(x)}
+                switch a:=parents[x].(type){
+                case *ast.UnaryExpr:
+                    if a.Op!=token.AND||a.X!=x||!types.Identical(info.TypeOf(a),header.parent.shape.owner.pointer){return sourceFail(a)}
+                    use.address=a
+                case *ast.SelectorExpr:
+                    selection:=info.Selections[a]
+                    if a.X!=x||selection==nil||selection.Kind()!=types.MethodVal||len(selection.Index())!=1||
+                        !q.pointerMethodCandidate(selection.Obj()){return sourceFail(a)}
+                    use.address=a
+                default:return sourceFail(x)
+                }
+                use.index=x
+            default:return sourceFail(selector)
+            }
+            span:=p.SpanNode(selector)
+            if uses[span]!=nil{return fail()}
+            uses[span]=use
+        }
+    }
+    // Every slice Place is the original checked local header slot
+    // or the separate exact fresh record-field header load token.
+    // No arbitrary field/aggregate/header pointer or opaque result enters.
     for id:=range result.places{
         if id==0||int(id)>=len(f.Places){return fail()}
         place:=f.Places[id]
+        if field!=nil&&field.headerPlaces[id]!=nil{
+            header:=field.headerPlaces[id]
+            if place.ID!=id||place.Kind!=IRPlaceField||place.Type!=header.parent.slice||place.Span!=p.SpanNode(header.selector){return fail()}
+            continue
+        }
         local:=result.locals[place.Symbol]
         if place.ID!=id||local==nil||place.Kind!=IRPlaceSymbol||place.Type!=local.tid||
             place.Parent!=0||place.Base!=0||place.Index!=0{return fail()}
@@ -234,6 +313,15 @@ func(q *typedIRAtomicUint64Provider) pointerSliceFrame(f *IRFunction)(*typedIRAt
             for _,id:=range i.Places{
                 if !result.places[id]{continue}
                 place:=f.Places[id]
+                if field!=nil&&field.headerPlaces[id]!=nil{
+                    header:=field.headerPlaces[id]
+                    use:=uses[i.Span]
+                    if i.Op!=IRLoad||block.ID!=f.Entry||len(i.Places)!=1||len(i.Inputs)!=0||len(i.Results)!=1||
+                        i.Results[0]!=header.value||!result.values[header.value]||i.Type!=header.parent.slice||
+                        place.Span!=i.Span||use==nil||use.header!=header||matchedSource[use]{return fail()}
+                    loaded[header.value]=use;matchedSource[use]=true
+                    continue
+                }
                 local:=result.locals[place.Symbol]
                 switch i.Op{
                 case IRLoad:
@@ -263,6 +351,13 @@ func(q *typedIRAtomicUint64Provider) pointerSliceFrame(f *IRFunction)(*typedIRAt
     // or checked earlier local header read. No other SSA producer or
     // use can gain the owner slice carrier.
     accepted:=map[IRValueID]bool{}
+    if field!=nil{
+        for value:=range field.makeValues{
+            site:=valueSites[value]
+            if !result.values[value]||site.block!=f.Entry||site.instr.Op!=IRMake||accepted[value]{return fail()}
+            accepted[value]=true
+        }
+    }
     for _,local:=range result.locals{
         value:=entry.Instrs[local.storeIndex].Inputs[0]
         site:=valueSites[value]
@@ -278,7 +373,7 @@ func(q *typedIRAtomicUint64Provider) pointerSliceFrame(f *IRFunction)(*typedIRAt
             if !ok||n!=local.length{return fail()}
         }else{
             use:=loaded[value]
-            if use==nil||use.alias!=local||use.ident!=local.alias||use.local.storeIndex>=site.index{return fail()}
+            if use==nil||use.alias!=local||use.source()!=local.alias||use.initializedAt()>=site.index{return fail()}
         }
         accepted[value]=true
     }
@@ -318,17 +413,17 @@ func(q *typedIRAtomicUint64Provider) pointerSliceFrame(f *IRFunction)(*typedIRAt
         usesCount[place.Base]++
         use:=loaded[place.Base]
         if use==nil||use.index==nil||use.address==nil||place.Kind!=IRPlaceIndex||place.Parent!=0||
-            place.Span!=p.SpanNode(use.index)||place.Type!=use.local.owner.id||
+            place.Span!=p.SpanNode(use.index)||place.Type!=use.owner().id||
             place.Index==0||accepted[place.Base]{return fail()}
         base,index:=valueSites[place.Base],allSites[place.Index]
-        if base.block!=f.Entry||use.local.storeIndex>=base.index||
+        if base.block!=f.Entry||use.initializedAt()>=base.index||
             index.index!=base.index+1||!indexMatches(index,use.index.Index,place.Index){return fail()}
         count:=0
         for _,bb:=range f.Blocks[1:]{for j,i:=range bb.Instrs{for _,id:=range i.Places{
             if id!=place.ID{continue}
             if bb.ID!=f.Entry||j!=index.index+1||i.Op!=IRAddress||i.Span!=p.SpanNode(use.address)||
                 len(i.Places)!=1||len(i.Inputs)!=0||len(i.Results)!=1||i.Results[0]==0||int(i.Results[0])>=len(f.Values)||
-                !types.Identical(goType(f.Values[i.Results[0]].Type),use.local.owner.pointer){return fail()}
+                !types.Identical(goType(f.Values[i.Results[0]].Type),use.owner().pointer){return fail()}
             count++
         }}}
         if count!=1{return fail()}
@@ -336,7 +431,7 @@ func(q *typedIRAtomicUint64Provider) pointerSliceFrame(f *IRFunction)(*typedIRAt
     }
     for value,use:=range loaded{
         site:=valueSites[value]
-        if use.local.storeIndex>=site.index{return fail()}
+        if use.initializedAt()>=site.index{return fail()}
         if use.shape==nil{continue}
         if accepted[value]||site.index+1>=len(entry.Instrs){return fail()}
         i:=entry.Instrs[site.index+1]

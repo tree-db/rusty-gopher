@@ -1,0 +1,3 @@
+module example.test/atomic-pointer-field-slice
+
+go 1.26.0

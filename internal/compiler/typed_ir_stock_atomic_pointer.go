@@ -295,9 +295,11 @@ func(q *typedIRAtomicUint64Provider) checkPointerOwnerProgram()error{
     }
     for _,pkg:=range p.Packages[1:]{for _,id:=range pkg.Globals{
         t:=symbolType(id)
+        if q.pointerOwnerFieldShape(t)!=nil||q.pointerOwnerFieldPointer(t)!=nil{return q.pointerFieldSliceSymbolReject(id)}
         if !good(t)||mentions(t){return fmt.Errorf("stock Pointer ordinary scope refuses global owner or unsafe storage")}
     }}
     for _,f:=range p.Functions{
+        if f!=nil&&q.pointerOwnerFieldSignature(goType(f.Signature)){return q.pointerFieldSliceReject(f.Decl)}
         if f==nil||f.ManualAdapter!=0||f.localResource!=nil||!good(goType(f.Signature)){
             return fmt.Errorf("stock Pointer ordinary scope requires checked concrete function signature")
         }
@@ -309,29 +311,37 @@ func(q *typedIRAtomicUint64Provider) checkPointerOwnerProgram()error{
         }
         if f.Receiver!=0{
             t:=symbolType(f.Receiver)
+            if q.pointerOwnerFieldShape(t)!=nil||q.pointerOwnerFieldPointer(t)!=nil{return q.pointerFieldSliceReject(f.Decl)}
             if !good(t)||q.pointerBearingValue(t){return fmt.Errorf("stock Pointer refuses a by-value owner receiver")}
         }
         for _,group:=range [][]IRSymbolID{f.Captures,f.CapturedCells}{
             for _,id:=range group{
                 t:=symbolType(id)
+                if q.pointerOwnerFieldShape(t)!=nil||q.pointerOwnerFieldPointer(t)!=nil{return q.pointerFieldSliceSymbolReject(id)}
                 if !good(t)||mentions(t){return fmt.Errorf("stock Pointer refuses captured owner custody")}
             }
         }
         // A direct owner-element slice is not an ordinary recursive type.
         // Its exact local header/address proof is separate from all other
         // owner-bearing source/IR storage and never changes that type walk.
-        sliceProof,err:=q.pointerSliceFrame(f)
+        fieldProof,err:=q.pointerFieldSliceFrame(f)
+        if err!=nil{return err}
+        sliceProof,err:=q.pointerSliceFrameWithField(f,fieldProof)
         if err!=nil{return err}
         for _,id:=range f.Locals{
             t:=symbolType(id)
-            if q.pointerOwnerSlice(t)!=nil{
+            if q.pointerOwnerFieldPointer(t)!=nil{
+                if fieldProof==nil||fieldProof.locals[id]==nil{return fmt.Errorf("stock Pointer fixed owner field slice proof differs from actual checked local")}
+            }else if q.pointerOwnerSlice(t)!=nil{
                 if sliceProof==nil||sliceProof.locals[id]==nil{return fmt.Errorf("stock Pointer fixed owner slice has unproved source/IR use")}
             }else if !good(t){return fmt.Errorf("stock Pointer refuses unsupported ordinary local storage")}
         }
         initialZeros:=q.pointerInitialOwnerZeros(f)
         for _,v:=range f.Values[1:]{
             t:=goType(v.Type)
-            if q.pointerOwnerSlice(t)!=nil{
+            if q.pointerOwnerFieldPointer(t)!=nil{
+                if fieldProof==nil||!fieldProof.values[v.ID]{return fmt.Errorf("stock Pointer fixed owner field slice proof differs from actual checked value")}
+            }else if q.pointerOwnerSlice(t)!=nil{
                 if sliceProof==nil||!sliceProof.values[v.ID]{return irUnsupported(v.Span,"stock Pointer fixed owner slice has unproved source/IR use")}
             }else if !good(t)||q.pointerBearingValue(t)&&initialZeros[v.ID]==0{
                 return irUnsupported(v.Span,"stock Pointer refuses an unsafe or by-value owner SSA value")
@@ -339,7 +349,9 @@ func(q *typedIRAtomicUint64Provider) checkPointerOwnerProgram()error{
         }
         for _,place:=range f.Places[1:]{
             placeGoType:=goType(place.Type)
-            if q.pointerOwnerSlice(placeGoType)!=nil{
+            if q.pointerOwnerFieldPointer(placeGoType)!=nil||q.pointerOwnerFieldShape(placeGoType)!=nil{
+                if fieldProof==nil||!fieldProof.places[place.ID]{return fmt.Errorf("stock Pointer fixed owner field slice proof differs from actual checked place")}
+            }else if q.pointerOwnerSlice(placeGoType)!=nil{
                 if sliceProof==nil||!sliceProof.places[place.ID]{return irUnsupported(place.Span,"stock Pointer fixed owner slice has unproved source/IR use")}
             }else if !good(placeGoType){return irUnsupported(place.Span,"stock Pointer refuses unsafe/unsupported ordinary place")}
             if place.Kind!=IRPlaceField{continue}
