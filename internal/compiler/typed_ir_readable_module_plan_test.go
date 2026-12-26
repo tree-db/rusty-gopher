@@ -176,7 +176,7 @@ func readableModulePlannerGlobal(t *testing.T,p *IRProgram)(IRSymbolID,string){
 	return 0,""
 }
 
-func TestTypedIRReadableModulePlannerReservesActualWrapperSymbols(t *testing.T){
+func TestTypedIRReadableModulePlannerValueNamesDoNotRenameSourceModule(t *testing.T){
 	probe:=readableModulePlannerSource(t,readableModulePlannerLeafFixture("z.go"))
 	id,name:=readableModulePlannerGlobal(t,probe)
 	actual:=readableModulePlannerSource(t,readableModulePlannerLeafFixture(name+".go"))
@@ -185,9 +185,18 @@ func TestTypedIRReadableModulePlannerReservesActualWrapperSymbols(t *testing.T){
 	plan,err:=planTypedIRReadableModules(actual,nil,nil)
 	if err!=nil{t.Fatal(err)}
 	_,files:=readableModulePlannerByPath(actual,plan)
-	if files[name+".go"]!=name+"_2"||files["a.go"]!="a"{
-		t.Fatalf("actual wrapper symbol collision: %v",files)
+	if files[name+".go"]!=name||files["a.go"]!="a"{
+		t.Fatalf("Rust value namespace unnecessarily renamed source module: %v",files)
 	}
+	variant:=readableModulePlannerLeafFixture(name+".go")
+	variant["a.go"]=strings.Replace(variant["a.go"],"var counter int","var earlier int\nvar counter int",1)
+	other:=readableModulePlannerSource(t,variant)
+	otherID,otherName:=readableModulePlannerGlobal(t,other)
+	if otherID==id||otherName==name{t.Fatal("unrelated declaration did not actually renumber the wrapper value")}
+	otherPlan,err:=planTypedIRReadableModules(other,nil,nil)
+	if err!=nil{t.Fatal(err)}
+	_,otherFiles:=readableModulePlannerByPath(other,otherPlan)
+	if !reflect.DeepEqual(files,otherFiles){t.Fatalf("actual unrelated symbol renumbering changed source aliases: %v / %v",files,otherFiles)}
 }
 
 func TestTypedIRReadableModulePlannerRejectsMismatchedCheckedIdentities(t *testing.T){
@@ -229,5 +238,53 @@ func TestTypedIRReadableModulePlannerReservesActualGeneratedPaths(t *testing.T){
 		if _,err:=planTypedIRReadableModules(p,nil,bad);err==nil{
 			t.Fatalf("actual generated file collision accepted: %v",bad)
 		}
+	}
+}
+
+func TestTypedIRReadableModulePlannerBoundsEveryPhysicalRootAlias(t *testing.T){
+	const module="example.test/long_module_names"
+	longShared:=strings.Repeat("a",253)
+	longUnique:=strings.Repeat("z",253)
+	files:=map[string]string{
+		"go.mod":"module "+module+"\n\ngo 1.26.0\n",
+		"main.go":`package main
+import (
+ one "example.test/long_module_names/one"
+ two "example.test/long_module_names/two"
+ unique "example.test/long_module_names/unique"
+)
+func main(){println(one.Value(),two.Value(),unique.Value())}
+`,
+		"one/a.go":"package "+longShared+"\nfunc Value()int{return 1}\n",
+		"two/a.go":"package "+longShared+"\nfunc Value()int{return 2}\n",
+		"unique/a.go":"package "+longUnique+"\nfunc Value()int{return 3}\n",
+	}
+	p:=readableModulePlannerSource(t,files)
+	plan,err:=planTypedIRReadableModules(p,nil,nil)
+	if err!=nil{t.Fatal(err)}
+	packages,_:=readableModulePlannerByPath(p,plan)
+	seen:=map[string]bool{}
+	for key,name:=range packages{
+		if len(name+".rs")>255||name==""||seen[name]{t.Fatalf("invalid fitted root %s %q",key,name)}
+		seen[name]=true
+	}
+	uniqueRoot:=packages[module+"/unique"]
+	if len(uniqueRoot)!=typedIRReadableRootBudget||!strings.HasPrefix(uniqueRoot,strings.Repeat("z",100)){t.Fatal("unique oversized root was not fitted with a readable prefix")}
+	for _,suffix:=range []string{"/one","/two"}{
+		wantHead:=strings.TrimPrefix(suffix,"/")+"_"
+		if n:=packages[module+suffix];len(n)!=typedIRReadableRootBudget||!strings.HasPrefix(n,wantHead){
+			t.Fatalf("disambiguated oversized root %s not fitted after path suffix: %q",suffix,n)
+		}
+	}
+	again,err:=planTypedIRReadableModules(p,nil,nil)
+	if err!=nil||!reflect.DeepEqual(plan,again){t.Fatal("oversized aliases not deterministic")}
+	reserved,err:=planTypedIRReadableModules(p,nil,[]string{"src/"+uniqueRoot+".rs"})
+	if err!=nil{t.Fatal(err)}
+	reservedPackages,_:=readableModulePlannerByPath(p,reserved)
+	if n:=reservedPackages[module+"/unique"];n==uniqueRoot||len(n)!=typedIRReadableRootBudget||!strings.HasPrefix(n,"pkg_"){
+		t.Fatalf("fitted alias collision was not checked after shortening: %q",n)
+	}
+	if _,err:=planTypedIRReadableModules(p,nil,[]string{"src/"+strings.Repeat("x",253)+".rs"});err==nil{
+		t.Fatal("unwritable generated path component accepted")
 	}
 }

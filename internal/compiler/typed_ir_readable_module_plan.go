@@ -40,16 +40,30 @@ func typedIRReadableRootCandidate(n string)string{
 	return "pkg_"+n
 }
 
+// A root alias is a physical Rust filename stem. Canonical names are
+// ASCII from readableSnake; reserve the .rs extension in a conservative
+// 255-byte component budget. Preserve a readable prefix and hash only
+// oversized candidate text, then check the fitted candidate for collisions.
+const typedIRReadableRootBudget=252
+func typedIRReadableRootFit(n string)string{
+	if len(n)<=typedIRReadableRootBudget{return n}
+	digest:=fmt.Sprintf("%x",sha256.Sum256([]byte(n)))
+	const digestLen=12
+	return n[:typedIRReadableRootBudget-1-digestLen]+"_"+digest[:digestLen]
+}
+
 type typedIRReadablePackageCandidate struct{
 	id IRPackageID
 	goPath,base string
 }
 
 func typedIRReadablePackageDisambiguation(c typedIRReadablePackageCandidate,used map[string]bool,preferPrefixed bool)string{
-	available:=func(n string)bool{return typedIRReadableRootNameAllowed(n)&&!used[n]}
+	available:=func(n string)(string,bool){
+		n=typedIRReadableRootFit(n)
+		return n,typedIRReadableRootNameAllowed(n)&&!used[n]
+	}
 	if preferPrefixed{
-		n:="pkg_"+c.base
-		if available(n){return n}
+		if n,ok:=available("pkg_"+c.base);ok{return n}
 	}
 	// A declared package name collision should be intelligible from its
 	// actual import path, not its transient ID. Try shortest distinguishing
@@ -61,8 +75,7 @@ func typedIRReadablePackageDisambiguation(c typedIRReadablePackageCandidate,used
 		stem=strings.Join(parts[i:],"_")
 		if parts[len(parts)-1]!=c.base{stem+="_"+c.base}
 		if stem==c.base{continue}
-		n:=typedIRReadableRootCandidate(stem)
-		if available(n){return n}
+		if n,ok:=available(typedIRReadableRootCandidate(stem));ok{return n}
 	}
 	// The exact canonical paths may normalize to the same full Rust text,
 	// or all human-readable suffixes may already be occupied. Only then
@@ -70,12 +83,10 @@ func typedIRReadablePackageDisambiguation(c typedIRReadablePackageCandidate,used
 	stem=typedIRReadableRootCandidate(stem)
 	digest:=fmt.Sprintf("%x",sha256.Sum256([]byte(c.goPath)))
 	for size:=8;size<=len(digest);size+=4{
-		n:=stem+"_"+digest[:size]
-		if available(n){return n}
+		if n,ok:=available(stem+"_"+digest[:size]);ok{return n}
 	}
 	for k:=2;;k++{
-		n:=stem+"_"+digest+"_"+strconv.Itoa(k)
-		if available(n){return n}
+		if n,ok:=available(stem+"_"+digest+"_"+strconv.Itoa(k));ok{return n}
 	}
 }
 
@@ -91,6 +102,9 @@ func (paths typedIRReadableModulePaths) claim(file string)error{
 		strings.HasPrefix(file,"../")||strings.Contains(file,"\\")||
 		strings.ContainsRune(file,0){
 		return fmt.Errorf("readable module plan invalid generated path %q",file)
+	}
+	for _,component:=range strings.Split(file,"/"){
+		if len(component)>255{return fmt.Errorf("readable module plan unwritable generated path component %q",component)}
 	}
 	if paths.files[file]||paths.dirs[file]{
 		return fmt.Errorf("readable module plan generated file collision at %q",file)
@@ -175,9 +189,10 @@ func planTypedIRReadableModules(p *IRProgram, reservedRoots, generatedPaths []st
 	// Reserve the unique uncontested names across the full graph before
 	// allocating any disambiguating suffixes.
 	for _,c:=range candidates{
-		if bases[c.base]==1&&typedIRReadableRootNameAllowed(c.base)&&!usedRoots[c.base]{
-			plan.packages[c.id]=c.base
-			usedRoots[c.base]=true
+		plain:=typedIRReadableRootFit(c.base)
+		if bases[c.base]==1&&typedIRReadableRootNameAllowed(plain)&&!usedRoots[plain]{
+			plan.packages[c.id]=plain
+			usedRoots[plain]=true
 		}
 	}
 	for _,c:=range candidates{
@@ -189,18 +204,17 @@ func planTypedIRReadableModules(p *IRProgram, reservedRoots, generatedPaths []st
 	for _,c:=range candidates{
 		if err:=physical.claim("src/"+plan.packages[c.id]+".rs");err!=nil{return nil,err}
 	}
-	// Each physical file is emitted under its own private wrapper alias.
-	// Keep a package-local namespace and reserve the *actual canonical*
-	// symbols that the wrapper re-exports. Their ABI is not changed here.
-	e:=irRustEmitter{p:p}
-	functions:=make(map[IRPackageID][]*IRFunction)
+	// Check exact wrapper function/global identities, but do not reserve
+	// their emitted value names: Rust module aliases are in the type
+	// namespace, whereas ordinary function/static reexports are values.
+	// Reserving transient symbol-ID spellings would destabilize a source
+	// file alias even for a nonconflicting, unrelated symbol renumbering.
 	for _,fn:=range p.Functions{
 		if fn==nil||fn.Package==0||int(fn.Package)>=len(p.Packages)||
 			fn.Symbol==0||int(fn.Symbol)>=len(p.Symbols)||p.Symbols[fn.Symbol].ID!=fn.Symbol||
 			p.Symbols[fn.Symbol].Package!=fn.Package||p.Symbols[fn.Symbol].Kind!=IRSymbolFunc||p.Symbols[fn.Symbol].External||fileOwners[fn.File]!=fn.Package||p.Function(fn.Symbol)!=fn{
 			return nil,fmt.Errorf("readable module plan actual function identity differs")
 		}
-		functions[fn.Package]=append(functions[fn.Package],fn)
 	}
 	for _,c:=range candidates{
 		pkg:=p.Packages[c.id]
@@ -214,10 +228,6 @@ func planTypedIRReadableModules(p *IRProgram, reservedRoots, generatedPaths []st
 			if s.Kind!=IRSymbolVar||!s.Global||s.External||s.Package!=pkg.ID||fileOwners[s.Span.File]!=pkg.ID{
 				return nil,fmt.Errorf("readable module plan actual global identity differs")
 			}
-			used[e.unqualified(id)]=true
-		}
-		for _,fn:=range functions[pkg.ID]{
-			used[e.unqualified(fn.Symbol)]=true
 		}
 		files:=append([]IRFileID(nil),pkg.Files...)
 		sort.Slice(files,func(i,j int)bool{return p.Files[files[i]].Path<p.Files[files[j]].Path})
