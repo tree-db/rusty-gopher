@@ -4,6 +4,7 @@ import (
     "bufio"
     "bytes"
     "encoding/json"
+    "fmt"
     "os"
     "os/exec"
     "path/filepath"
@@ -87,6 +88,10 @@ func TestTypedIRBitsProductionParity(t *testing.T){
     if err!=nil{t.Fatal(err)}
     root,err=filepath.EvalSymlinks(root)
     if err!=nil||!filepath.IsAbs(root){t.Fatal("noncanonical fresh test root",root,err)}
+    // Exercise Cargo's actual escaped prerequisite paths, not only a
+    // synthetic rule string.
+    root=filepath.Join(root,"bit parity")
+    if err:=os.Mkdir(root,0700);err!=nil{t.Fatal(err)}
     fixture:=filepath.Join(root,"fresh")
     generated:=filepath.Join(root,"generated")
     linkers:=filepath.Join(root,"linkers")
@@ -185,13 +190,8 @@ func TestTypedIRBitsProductionParity(t *testing.T){
             dep:=binary+".d"
             if info,err:=os.Lstat(dep);err!=nil||!info.Mode().IsRegular(){t.Fatal("missing actual emitted dep-info",dep,err)}
             data,err:=os.ReadFile(dep);if err!=nil{t.Fatal(err)}
-            hasMain:=false
-            for _,word:=range strings.Fields(strings.ReplaceAll(string(data),"\\\n"," ")){
-                if strings.HasSuffix(word,":"){continue}
-                if !filepath.IsAbs(word){word=filepath.Join(generated,word)}
-                if filepath.Clean(word)==generatedMain{hasMain=true}
-            }
-            if !hasMain{t.Fatal("actual Cargo binary dep-info lacks emitted Go counterpart",dep)}
+            hasMain,err:=typedIRBitsDepInfoHasMain(data,generated,binary,generatedMain)
+            if err!=nil||!hasMain{t.Fatal("actual Cargo binary dep-info lacks exact emitted Go counterpart",dep,err)}
             out,errStream:=run(binary)
             if !bytes.Equal(out,nativeOut)||!bytes.Equal(errStream,nativeErr){
                 t.Fatalf("actual %s Rust differs from Go; stdout %q vs %q; stderr %q vs %q",mode,out,nativeOut,errStream,nativeErr)
@@ -202,4 +202,77 @@ func TestTypedIRBitsProductionParity(t *testing.T){
         got,err:=os.ReadFile(filepath.Join(fixture,name));if err!=nil||!bytes.Equal(got,want){t.Fatal("fresh fixture changed",name,err)}
     }
     t.Log("actual production CLI native/debug/release exit 0 and 16 matching fresh rows; Go-free isolated Cargo/runtime paths and exact generated counterpart linkage")
+}
+
+// Parse Cargo's make-style dep-info, not a whitespace search over
+// unrelated targets. Paths can contain escaped separators and continued
+// lines; require the exact selected binary's own prerequisite rule.
+func typedIRBitsDepInfoHasMain(raw []byte,generated,binary,main string)(bool,error){
+    var word strings.Builder
+    targets,prerequisites:=[]string{},[]string{}
+    dependencySide:=false
+    matches:=0
+    hasMain:=false
+    flush:=func(){
+        if word.Len()==0{return}
+        value:=word.String();word.Reset()
+        if dependencySide{prerequisites=append(prerequisites,value)}else{targets=append(targets,value)}
+    }
+    normalize:=func(name string)string{
+        if !filepath.IsAbs(name){name=filepath.Join(generated,name)}
+        return filepath.Clean(name)
+    }
+    finish:=func()error{
+        flush()
+        if len(targets)!=0||len(prerequisites)!=0||dependencySide{
+            if len(targets)==0||!dependencySide{return fmt.Errorf("malformed Cargo dep-info rule")}
+            for _,target:=range targets{
+                if normalize(target)!=binary{continue}
+                matches++
+                for _,prerequisite:=range prerequisites{if normalize(prerequisite)==main{hasMain=true}}
+            }
+        }
+        targets,prerequisites=nil,nil
+        dependencySide=false
+        return nil
+    }
+    for n:=0;n<len(raw);n++{
+        switch raw[n]{
+        case '\\':
+            if n+1>=len(raw){return false,fmt.Errorf("trailing Cargo dep-info escape")}
+            n++
+            if raw[n]=='\n'{flush();continue} // make continuation is a separator
+            if raw[n]=='\r'&&n+1<len(raw)&&raw[n+1]=='\n'{n++;flush();continue}
+            word.WriteByte(raw[n])
+        case '#':
+            // A literal filename # is escaped; a bare # starts a
+            // Makefile comment (including Cargo's env-dep metadata).
+            for n+1<len(raw)&&raw[n+1]!='\n'{n++}
+        case 0x24: // Makefile literal dollar must be doubled.
+            if n+1>=len(raw)||raw[n+1]!=0x24{return false,fmt.Errorf("unescaped variable in Cargo dep-info")}
+            n++;word.WriteByte(0x24)
+        case ' ', '\t', '\r':flush()
+        case ':':
+            if !dependencySide{flush();dependencySide=true}else{word.WriteByte(':')}
+        case '\n':
+            if err:=finish();err!=nil{return false,err}
+        default:word.WriteByte(raw[n])
+        }
+    }
+    if err:=finish();err!=nil{return false,err}
+    if matches!=1{return false,fmt.Errorf("expected one selected executable dep-info rule, found %d",matches)}
+    return hasMain,nil
+}
+
+func TestTypedIRBitsDepInfoSelectedRule(t *testing.T){
+    generated:="/tmp/bit parity/generated"
+    binary:="/tmp/bit parity/target/debug/program"
+    main:=generated+"/src/go/main.rs"
+    target:="/tmp/bit\\ parity/target/debug/program"
+    prerequisite:="/tmp/bit\\ parity/generated/src/go/main.rs"
+    good:=target+": other.rs \\\n "+prerequisite+"\n# env-dep:VALUE=x\n"
+    if ok,err:=typedIRBitsDepInfoHasMain([]byte(good),generated,binary,main);err!=nil||!ok{t.Fatal("escaped exact prerequisite refused",err)}
+    unrelated:=target+": other.rs\n/tmp/elsewhere: "+prerequisite+"\n"
+    if ok,err:=typedIRBitsDepInfoHasMain([]byte(unrelated),generated,binary,main);err!=nil||ok{t.Fatal("unrelated prerequisite admitted",err)}
+    if _,err:=typedIRBitsDepInfoHasMain([]byte(target+": other.rs\n"+good),generated,binary,main);err==nil{t.Fatal("duplicate selected target admitted")}
 }
