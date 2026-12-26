@@ -180,7 +180,7 @@ func(t *typedIRInitializedLibraryDiagnosticTxn) sourceDigest(p *IRProgram)(strin
     if t.paths.moduleErr!=nil{return "",t.paths.moduleErr}
     if p==nil||p.Compiler==nil||p.Compiler.root!=t.paths.root{return "",fmt.Errorf("different actual checked initialized-library source root")}
     if err:=p.checkSourceSnapshot();err!=nil{return "",err}
-    return typedIRMaintenanceSourceSHA(p,t.paths.modules)
+    return typedIRMaintenanceSourceSHA(p,&t.paths.modules)
 }
 
 func(t *typedIRInitializedLibraryDiagnosticTxn) probe(name,digest,packagePath string)(typedIRInitializedLibraryDiagnosticRow,error){
