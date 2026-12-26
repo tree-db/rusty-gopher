@@ -92,6 +92,8 @@ func (q *typedIRAtomicUint64Provider) checkBoolRef(f *IRFunction, i IRInstr) (*t
 		params = []types.Type{b}
 	case "Swap":
 		params, results = []types.Type{b}, []types.Type{b}
+	case "CompareAndSwap":
+		params, results = []types.Type{b, b}, []types.Type{b}
 	default:
 		return nil, irUnsupported(i.Span, "typed sequential atomic: unsupported Bool method %s", fn.Name())
 	}
@@ -157,6 +159,10 @@ func (q *typedIRAtomicUint64Provider) boolInstruction(e irRustEmitter, i IRInstr
 		body += "slot.store(if arguments.0 { 1u32 } else { 0u32 }); ()"
 	case "Swap":
 		body += "let previous = slot.load() != 0; slot.store(if arguments.0 { 1u32 } else { 0u32 }); previous"
+	case "CompareAndSwap":
+		// Match the stock Bool uint32 representation, not a truthiness
+		// conversion of the loaded field. Only a successful compare writes.
+		body += "let expected = if arguments.0 { 1u32 } else { 0u32 }; let matched = slot.load() == expected; if matched { slot.store(if arguments.1 { 1u32 } else { 0u32 }); } matched"
 	default:
 		return "", true, irUnsupported(i.Span, "typed sequential atomic: missing prepared Bool operation")
 	}

@@ -1,0 +1,3 @@
+module example.test/libraryerrorsession
+
+go 1.23

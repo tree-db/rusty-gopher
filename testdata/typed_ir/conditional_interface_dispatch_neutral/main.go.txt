@@ -1,0 +1,117 @@
+package main
+
+import "errors"
+
+// Independent ordinary local capability control. No external provider,
+// archive path, files, locks, concurrency or storage are admitted.
+type Location struct {
+ Offset uint64
+ Length uint32
+ FileID uint32
+}
+type Reader interface {
+ Read(Location,[]byte)([]byte,bool,error)
+}
+type KeyReader interface {
+ ReadKey(Location,[]byte,[]byte)([]byte,bool,error)
+}
+var Missing=errors.New("read")
+var TypedNil=errors.New("read")
+var Other=errors.New("read")
+
+type Store struct {
+ raw []byte
+ reads int
+ keys int
+}
+
+func(s *Store) finish(loc Location,dst []byte)([]byte,bool,error){
+ if loc.Offset==0||loc.FileID==9{return nil,false,Other}
+ if loc.Length==0{return []byte{},false,nil}
+ if dst!=nil&&cap(dst)>=len(s.raw){
+  out:=dst[:len(s.raw)]
+  copy(out,s.raw)
+  return out,true,nil
+ }
+ return s.raw,false,nil
+}
+func(s *Store) Read(loc Location,dst []byte)([]byte,bool,error){
+ if s==nil{return nil,false,TypedNil}
+ s.reads++
+ return s.finish(loc,dst)
+}
+func(s *Store) ReadKey(loc Location,key,dst []byte)([]byte,bool,error){
+ if s==nil{return nil,false,TypedNil}
+ s.keys++
+ if key==nil{return nil,false,Missing}
+ if len(key)==0{return []byte{},false,nil}
+ return s.finish(loc,dst)
+}
+
+type Alternate struct { raw []byte }
+func(a Alternate) Read(loc Location,dst []byte)([]byte,bool,error){
+ if loc.FileID==9{return nil,false,Other}
+ return a.raw,false,nil
+}
+
+type Owner struct {
+ keyed KeyReader
+ primary Reader
+ fallback Reader
+}
+func(o *Owner) Fetch(loc Location,key,dst []byte)([]byte,bool,error){
+ if o==nil{return nil,false,Missing}
+ if o.keyed!=nil{return o.keyed.ReadKey(loc,key,dst)}
+ if o.primary!=nil{return o.primary.Read(loc,dst)}
+ if o.fallback!=nil{return o.fallback.Read(loc,dst)}
+ return nil,false,Missing
+}
+func sample(v []byte)int{
+ if len(v)==0{return -1}
+ return int(v[0])
+}
+func back(v []byte)int{
+ if cap(v)==0{return -1}
+ return int(v[:cap(v)][0])
+}
+func reads(s *Store)int{if s==nil{return 0};return s.reads}
+func keys(s *Store)int{if s==nil{return 0};return s.keys}
+func observe(label string,o *Owner,loc Location,key,dst,watch []byte,p,k *Store){
+ out,used,err:=o.Fetch(loc,key,dst)
+ println(label,out==nil,len(out),cap(out),used,err==nil,err==Missing,err==TypedNil,err==Other,sample(out),sample(watch),back(dst),reads(p),keys(k))
+ if len(out)>0{out[0]=90}
+ println("after",sample(out),sample(watch),back(dst))
+ println("raw",string(out))
+}
+func main(){
+ loc:=Location{Offset:1099511627799,Length:3,FileID:1}
+ observe("nil-owner",nil,loc,nil,nil,nil,nil,nil)
+ observe("nil-fields",&Owner{},loc,nil,nil,nil,nil,nil)
+ p:=&Store{raw:[]byte{11,12,13}}
+ observe("ordinary-alias",&Owner{primary:p},loc,nil,nil,p.raw,p,nil)
+ p=&Store{raw:[]byte{21,22,23}}
+ dst:=make([]byte,0,5);dst[:cap(dst)][0]=44
+ observe("ordinary-reuse",&Owner{primary:p},loc,nil,dst,p.raw,p,nil)
+ p=&Store{raw:[]byte{31,32,33}}
+ k:=&Store{raw:[]byte{41,42}}
+ observe("key-priority",&Owner{keyed:k,primary:p},loc,[]byte{7},nil,k.raw,p,k)
+ p=&Store{raw:[]byte{31,32,33}}
+ k=&Store{raw:[]byte{51,52}}
+ observe("key-nil",&Owner{keyed:k,primary:p},loc,nil,nil,k.raw,p,k)
+ p=&Store{raw:[]byte{31,32,33}}
+ k=&Store{raw:[]byte{53,54}}
+ observe("key-empty",&Owner{keyed:k,primary:p},loc,[]byte{},nil,k.raw,p,k)
+ p=&Store{raw:[]byte{61,62,63}}
+ var nilStore *Store
+ observe("typed-nil-key",&Owner{keyed:nilStore,primary:p},loc,nil,nil,p.raw,p,nil)
+ a:=Alternate{raw:[]byte{71,72}}
+ observe("typed-nil-primary",&Owner{primary:nilStore,fallback:a},loc,nil,nil,a.raw,nil,nil)
+ a=Alternate{raw:[]byte{73,74}}
+ observe("value-fallback",&Owner{fallback:a},loc,nil,nil,a.raw,nil,nil)
+ p=&Store{raw:[]byte{81,82,83}}
+ wrong:=Location{Offset:loc.Offset,Length:loc.Length,FileID:9}
+ observe("ordinary-other",&Owner{primary:p},wrong,nil,nil,p.raw,p,nil)
+ p=&Store{raw:[]byte{84,85,86}}
+ empty:=Location{Offset:loc.Offset,Length:0,FileID:loc.FileID}
+ observe("ordinary-empty",&Owner{primary:p},empty,nil,nil,p.raw,p,nil)
+}

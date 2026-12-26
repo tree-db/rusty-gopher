@@ -1,0 +1,3 @@
+module example.test/errorjoin
+
+go 1.26.3

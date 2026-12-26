@@ -104,6 +104,9 @@ func (q *typedIRAtomicUint64Provider) checkInt64Ref(f *IRFunction, i IRInstr) (*
 	case "Add":
 		params = []types.Type{types.Typ[types.Int64]}
 		results = []types.Type{types.Typ[types.Int64]}
+	case "CompareAndSwap":
+		params = []types.Type{types.Typ[types.Int64], types.Typ[types.Int64]}
+		results = []types.Type{types.Typ[types.Bool]}
 	default:
 		return nil, irUnsupported(i.Span, "typed sequential atomic: unsupported Int64 method %s", fn.Name())
 	}
@@ -169,6 +172,10 @@ func (q *typedIRAtomicUint64Provider) int64Instruction(e irRustEmitter, i IRInst
 		body += "slot.store(arguments.0); ()"
 	case "Add":
 		body += "let next = slot.load().wrapping_add(arguments.0); slot.store(next); next"
+	case "CompareAndSwap":
+		// Compare the actual signed i64 carrier and mutate the same
+		// sampled slot only when expected equals its current value.
+		body += "let matched = slot.load() == arguments.0; if matched { slot.store(arguments.1); } matched"
 	default:
 		return "", true, irUnsupported(i.Span, "typed sequential atomic: missing prepared Int64 operation")
 	}
