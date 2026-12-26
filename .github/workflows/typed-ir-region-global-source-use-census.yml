@@ -1,0 +1,57 @@
+name: Checked exact global lexical and physical source use census
+on:
+  pull_request:
+    paths:
+      - '.github/workflows/typed-ir-region-global-source-use-census.yml'
+      - 'internal/compiler/**'
+permissions:
+  contents: read
+concurrency:
+  group: typed-ir-region-global-source-use-census-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+jobs:
+  region-global-source-use-census:
+    name: Optional / global source use census
+    if: ${{ github.event.pull_request.head.repo.full_name == github.repository && github.head_ref == 'generic/checked-region-global-source-use-census' && github.base_ref == 'qualification/region-global-source-use-census-281dc5ad' && github.run_attempt == 1 }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    env:
+      GOTOOLCHAIN: local
+      GOENV: 'off'
+      GOWORK: 'off'
+      GOFLAGS: ''
+      GOOS: linux
+      GOARCH: amd64
+      GOAMD64: v1
+      CGO_ENABLED: '0'
+      GOEXPERIMENT: ''
+      GODEBUG: ''
+      GOFIPS140: 'off'
+      GOCACHEPROG: ''
+      GOMAXPROCS: '2'
+      GOTELEMETRY: 'off'
+      GOPROXY: 'off'
+      GOSUMDB: 'off'
+      RUSTUP_TOOLCHAIN: '1.93.1'
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          persist-credentials: false
+          fetch-depth: 2
+      - uses: ./.github/actions/toolchain
+      - name: Qualify fresh source-only emitted/folded global references
+        shell: bash
+        env:
+          EVENT_HEAD: ${{ github.event.pull_request.head.sha }}
+          EXPECTED_BASE: 281dc5ad30cdc4d68c386ae858b86dda264a4b81
+        run: |
+          set -euo pipefail
+          test "$GITHUB_RUN_ATTEMPT" = 1
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          test "$(git rev-parse HEAD^1)" = "$EXPECTED_BASE"
+          test "$(git rev-parse HEAD^2)" = "$EVENT_HEAD"
+          test "$(git rev-parse HEAD^{tree})" = "$(git rev-parse "$EVENT_HEAD^{tree}")"
+          test -z "$(git status --porcelain --untracked-files=all)"
+          test "$(git rev-parse HEAD^1^{tree})" = f80d396ad09ce96b3f428839e88665df0fb374a1
+          test "$(git diff --name-only HEAD^1 HEAD)" = "$(printf '%s\n' '.github/workflows/typed-ir-region-global-source-use-census.yml' 'internal/compiler/typed_ir_parent_region.go' 'internal/compiler/typed_ir_parent_region_global_roots.go' 'internal/compiler/typed_ir_region_global_source_use_test.go' 'internal/compiler/typed_ir_region_source_uses.go' 'internal/compiler/typed_ir_shared_worker_globals.go')"
+          go test -count=1 -v -run '^TestTypedIRRegionGlobalSourceUseCensus$' ./internal/compiler

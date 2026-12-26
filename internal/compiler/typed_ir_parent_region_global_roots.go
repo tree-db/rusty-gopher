@@ -18,7 +18,10 @@ type typedIRRegionGlobalCensus struct{
 }
 type typedIRRegionRootUse struct{f *IRFunction;id IRSymbolID;span IRSpan}
 
-func typedIRRegionGlobalRoots(p *IRProgram,src *Package)(*typedIRRegionGlobalCensus,bool){
+func typedIRRegionGlobalRoots(p *IRProgram,src *Package,bindings ...*typedIRInstanceBindings)(*typedIRRegionGlobalCensus,bool){
+ if len(bindings)>1{return nil,false}
+ var checked *typedIRInstanceBindings
+ if len(bindings)==1{checked=bindings[0];if checked==nil||checked.Program!=p||checked.Graph==nil{return nil,false}}
  if p==nil||src==nil||src.Info==nil||src.Type==nil||len(p.Packages)!=2||p.Packages[1].Source!=src{return nil,false}
  pkg:=&p.Packages[1]
  c:=&typedIRRegionGlobalCensus{roots:map[IRSymbolID]*types.Var{},blank:map[IRSymbolID]bool{},initRHS:map[ast.Node]bool{},explicit:map[*IRFunction]bool{},uses:map[*IRFunction]map[IRSymbolID]bool{},startupRoot:map[IRSymbolID]bool{}}
@@ -85,16 +88,18 @@ func typedIRRegionGlobalRoots(p *IRProgram,src *Package)(*typedIRRegionGlobalCen
  for node,obj:=range src.Info.Uses{
   v,ok:=obj.(*types.Var);if !ok{continue};id:=byObject[v];if id==0{continue}
   var frames []*IRFunction
+  var lexicalOwner ast.Node
   for n:=ast.Node(node);n!=nil;n=parents[n]{
    if b,ok:=n.(*ast.BlockStmt);ok&&len(byBody[b])!=0{frames=byBody[b];break}
    if c.initRHS[n]{frames=[]*IRFunction{c.init};break}
-   switch n.(type){case *ast.FuncDecl,*ast.FuncLit:goto ownerFound}
+   switch n.(type){case *ast.FuncDecl,*ast.FuncLit:lexicalOwner=n;goto ownerFound}
   }
  ownerFound:
-  if len(frames)==0{return nil,false}
+  if len(frames)==0{if typedIRGlobalUnemittedLexicalOwner(p,checked,src,parents,lexicalOwner){continue};return nil,false}
   span:=p.SpanNode(node);if span.File==0{return nil,false}
   for _,f:=range frames{
    if f==nil||c.uses[f]==nil{return nil,false}
+   if typedIRFoldedGlobalUse(p,checked,src,f,id,node,parents){continue}
    k:=typedIRRegionRootUse{f,id,span};if lexical[k]{return nil,false};lexical[k]=true
    c.uses[f][id]=true;if f==c.init{c.startupRoot[id]=true}
   }
