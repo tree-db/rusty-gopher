@@ -192,7 +192,27 @@ func(m *typedIRRecoverNilProof) run(f *IRFunction,args []typedIRRecoverProofValu
     literal,ok:=m.plan.formations[key];if !ok{return bad,false}
     result=typedIRRecoverProofValue{kind:typedIRRecoverProofLiteral,target:literal.target}
    case IRCall:
-    if i.Callee!=0||i.Symbol==0||int(i.Symbol)>=len(m.p.Symbols){return bad,false}
+    if i.Callee!=0{
+     old,ok:=m.plan.nilCalls[key]
+     if !ok||!typedIRRecoverExactInstruction(m.p,key,old)||len(inputs)!=0||len(i.Results)!=0{return bad,false}
+     value,ok:=values[i.Callee];if !ok{return bad,false}
+     switch value.kind{
+     case typedIRRecoverProofNilCallable:
+      // Actual ordinary nil dispatch aborts the current body. Its
+      // signal remains sticky until a directly deferred recovery
+      // has completed normally, just as for nil deferred dispatch.
+      active=typedIRRecoverProofPanic{active:true,signal:true};break body
+     case typedIRRecoverProofCallable:
+      if value.target==nil{return bad,false}
+      next,ok:=m.run(value.target,nil,nil)
+      // Only the already checked, trap-free finite callable family
+      // may execute on this ordinary nonnil path.
+      if !ok||next.active||next.signal{return bad,false}
+     default:return bad,false
+     }
+     break
+    }
+    if i.Symbol==0||int(i.Symbol)>=len(m.p.Symbols){return bad,false}
     sym:=m.p.Symbols[i.Symbol]
     if sym.Kind==IRSymbolBuiltin{
      if sym.Object!=types.Universe.Lookup(sym.Name){return bad,false}
@@ -273,7 +293,7 @@ func(m *typedIRRecoverNilProof) run(f *IRFunction,args []typedIRRecoverProofValu
 
 func typedIRRecoverNilSignalSafe(p *IRProgram,q *typedIRInterfacePlanner,plan *typedIRRecoverPlan,frames map[*IRFunction]*typedIRRecoverFrame)bool{
  needed:=false
- for _,frame:=range frames{if len(frame.nilSites)!=0{needed=true;break}}
+ for _,frame:=range frames{if len(frame.nilSites)!=0||len(frame.callNilSites)!=0{needed=true;break}}
  if !needed{return true}
  if q==nil||q.stock==nil||len(q.stock.initializationActions())!=0{return false}
  m:=&typedIRRecoverNilProof{p:p,plan:plan,globals:map[IRSymbolID]typedIRRecoverProofValue{},budget:4096}
