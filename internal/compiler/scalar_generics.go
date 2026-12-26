@@ -623,7 +623,7 @@ func (c *Compiler) collectGenericCalls() {
 				if !ok || f.Type.TypeParams == nil {
 					continue
 				}
-				if c.recursiveIntExample.ownsFunction(p, f) {
+				if c.recursiveIntExample.ownsFunction(p, f) || c.preparedScalarSliceOwner.ownsFunction(p, f) {
 					continue // an exact selected original generic factory already lowered
 				}
 				if c.markerExample.ownsFunction(p, f) {
@@ -646,7 +646,7 @@ func (c *Compiler) collectGenericCalls() {
 			testFile := strings.HasSuffix(c.fs.File(file.Pos()).Name(), "_test.go") || c.testOnly[k]
 			for _, d := range file.Decls {
 				if f, ok := d.(*ast.FuncDecl); ok {
-					if c.recursiveIntExample.ownsFunction(p, f) {
+					if c.recursiveIntExample.ownsFunction(p, f) || c.preparedScalarSliceOwner.ownsFunction(p, f) {
 						// The closed plan validated every original body and
 						// use, including the direct generic factory selector.
 						continue

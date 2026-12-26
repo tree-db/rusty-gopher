@@ -222,6 +222,8 @@ type Compiler struct {
 	openScalarUnstable map[*types.Var]bool
 	recursiveRecords map[*types.Named]*recursiveRecordShape
 	recursiveIntExample *recursiveIntExample
+	preparedScalarSliceOwner *preparedScalarSliceOwnerSuite
+	preparedScalarSliceOwnerRequested bool
 	recursiveScalarAny bool
 	sealedNominal *sealedNominalPlan
 	ordinaryAnyPackages map[*types.Package]bool
@@ -994,6 +996,7 @@ func Run() (exit int) {
 	testFixtures := f.String("test-fixtures", "", "snapshot one flat fixture directory under the selected test package")
 	closedSharedValueUnits := f.Bool("closed-shared-scalar-slice-tests", false, "qualify selected unit files for a closed shared scalar slice record")
 	closedSharedExternal := f.Bool("closed-shared-scalar-slice-external-example", false, "also select the complete closed external Example of the same value-record family")
+	closedScalarSliceOwners := f.Bool("closed-scalar-slice-owner-tests", false, "qualify a closed same-package typed mutable slice owner with finite original units")
 	out := f.String("out", "", "new output directory")
 	appendProfile := f.String("append-profile", "", "explicit Go heap-capacity profile (go1.26.3-linux-amd64-v1-heap; -noinline opts into returned rune-byte capacities; -purego selects original pure-Go build variants), or typed-ir-only private-bounded-value-append-v1 (proved unobserved capacity) or private-bounded-value-append-phases-v1 (proved grouped bounded growth and same-slot min prefix)")
 	mode := f.String("postprocess", "fix", "fix (default), check, fmt, or none")
@@ -1251,6 +1254,18 @@ func Run() (exit int) {
 	if *closedSharedExternal&&!*closedSharedValueUnits {
 		fail(closedSharedValueUnitLoadMode,"external Example selection requires the explicit shared scalar slice unit profile")
 	}
+	if *closedScalarSliceOwners {
+		if *tests != unitExamplesMode || *selector == "" || *layout != "legacy" ||
+			len(testFiles)+len(stockDependencies)+len(exampleNames)+len(omittedExamples) != 0 ||
+			entryFile != "" || *stockStdlib || *appendProfile != "" || *testFixtures != "" ||
+			*testByteCap || *closedInit || *closedWindows || *hostTrig || *utcClock || *wallCalendarUTC ||
+			*http1Profile != "" || *markerPackagePin != "" || *wholeExternalPin != "" ||
+			*stdlibCalls || *officialRundir != "" || *bench != 0 || *closedSharedValueUnits {
+			fail(closedScalarSliceOwnerTestMode, "requires one local selected legacy unit-examples graph without another compiler profile")
+		}
+		checkScalarSliceOwnerOfflineGo()
+		loadTests = closedScalarSliceOwnerTestMode
+	}
 	if *closedSharedValueUnits {
 		if *tests != "unit" || *selector == "" || len(testFiles) == 0 || *layout != "legacy" ||
 			len(stockDependencies)+len(exampleNames)+len(omittedUnits)+len(omittedExamples) != 0 || entryFile != "" || *stockStdlib || *appendProfile != "" || *testFixtures != "" ||
@@ -1361,6 +1376,8 @@ func in(root, p string) bool {
 	return e == nil && r != ".." && !strings.HasPrefix(r, ".."+string(filepath.Separator))
 }
 func load(src, appendProfile, selector, namedEntry, tests string, stockStdlib bool, stockDependencies []string, externalBenchmarks, pinTestByteInputs bool, exampleNames, omittedUnits, omittedExamples, testFiles []string, sourcePins ...string) *Compiler {
+	closedScalarSliceOwnerRequested := tests == closedScalarSliceOwnerTestMode
+	if closedScalarSliceOwnerRequested { tests = unitExamplesMode }
 	includeTests := tests != "omit"
 	root, e := filepath.Abs(src)
 	if e != nil {
@@ -1398,6 +1415,10 @@ func load(src, appendProfile, selector, namedEntry, tests string, stockStdlib bo
 	}
 	explicit := selector != "" || entry != nil
 	c := &Compiler{root: root, entryFile: entry, workspaceOff: explicit, fs: token.NewFileSet(), pkgs: map[string]*Package{}, files: map[string][]byte{}}
+	if closedScalarSliceOwnerRequested {
+		c.preparedScalarSliceOwnerRequested = true
+		c.parsedOriginalInputs = map[string][]byte{}
+	}
 	if len(sourcePins) > 1 {
 		fail(externalSourceFeature, "at most one explicitly selected external source pin")
 	}
@@ -7367,6 +7388,7 @@ func (c *Compiler) emit() {
 		fail("example","raw Example observation requires exactly one selected runnable Example")
 	}
 	c.collectRecursiveIntExamples()
+	c.collectPreparedScalarSliceOwnerSuite()
 	c.collectMarkerMapExample()
 	c.collectNativeStockExpExample()
 	c.collectWallStockFlow()
@@ -7608,6 +7630,12 @@ func (c *Compiler) emit() {
 					}
 					if c.scopedIntYield != nil && c.scopedIntYield.declarations[d] != nil {
 						continue
+					}
+					if q := c.preparedScalarSliceOwner; q != nil {
+						if code := q.function(p, d); code != "" {
+							body.WriteString(code)
+							continue
+						}
 					}
 					if q := c.recursiveIntExample; q != nil && q.p == p && q.outer != nil {
 						if code := q.unitFactory(p, f, d); code != "" {
@@ -7884,6 +7912,16 @@ func (c *Compiler) emit() {
 						if c.isNativeXMLFile(f) || c.isNativeMutexFile(f) { continue }
 						for _, raw := range d.Specs {
 							a := raw.(*ast.TypeSpec)
+							if q := c.preparedScalarSliceOwner; q.ownsRecord(p, a) {
+								for _, variant := range q.variants {
+									body.WriteString("#[cfg(test)]\n" + variant.layout.rustDecl(variant.symbol))
+									testInternalNames = append(testInternalNames, variant.symbol)
+									kind := types.Unalias(variant.layout.element).(*types.Basic).Kind()
+									recordLedger = append(recordLedger, &recordInstance{p.ImportPath, a.Name.Name,
+										[]string{types.Typ[kind].Name()}, variant.symbol, true, variant.layout.named.Underlying().(*types.Struct)})
+								}
+								continue
+							}
 							if q := c.closedSharedValueUnit; q != nil {
 								if q.decl == a {
 									body.WriteString(q.layout.rustDecl(q.symbol))
@@ -8371,7 +8409,7 @@ func (c *Compiler) emit() {
 		}
 		top.WriteString("pub mod go_typed_panic;\n")
 		runtime := typedPanicRuntime
-		if c.plainStringRecover != nil || c.recursiveIntExample != nil && c.recursiveIntExample.outer != nil || c.closedSharedValueUnit != nil && c.closedSharedValueUnit.panicsText {
+		if c.plainStringRecover != nil || c.recursiveIntExample != nil && c.recursiveIntExample.outer != nil || c.closedSharedValueUnit != nil && c.closedSharedValueUnit.panicsText || c.preparedScalarSliceOwner != nil {
 			runtime += plainStringRecoverRuntime
 		}
 		if c.typedPanicTests {
@@ -8794,6 +8832,7 @@ func (c *Compiler) publish(out, mode string) error {
 	if err := c.checkParsedOriginalSources(); err != nil {
 		return err
 	}
+	if err := c.carryPinnedDequeNotice(); err != nil {return err}
 	if q := c.recursiveIntExample; q != nil {
 		owner := q.impl
 		if q.outer != nil {

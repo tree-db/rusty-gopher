@@ -107,8 +107,8 @@ func (c *Compiler) collectRecords() {
 					if c.closedBinaryNamed != nil && c.closedBinaryNamed.decls[t] != nil {
 						continue
 					}
-					if c.recursiveIntExample.ownsRecord(p, t) {
-						continue // these exact declarations have a native representation
+					if c.recursiveIntExample.ownsRecord(p, t) || c.preparedScalarSliceOwner.ownsRecord(p, t) {
+						continue // these exact declarations have a prepared native representation
 					}
 					if q := c.markerExample; q != nil && q.owner == p && q.record == t {
 						continue
