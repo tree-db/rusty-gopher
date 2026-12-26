@@ -1,0 +1,86 @@
+{
+  "schema": "rusty-gopher-ordinary-measured-feature-retry/v1",
+  "go": "go1.26.3",
+  "target": "linux/amd64",
+  "upstream": "golang/go",
+  "commit": "2dc996f71b0ebafb77e64433e58333e049488a3c",
+  "license_sha256": "911f8f5782931320f5b8d1160a76365b83aea6447ee6c04fa6d5591467db9dad",
+  "prior_native": {
+    "pr": 1063,
+    "run": 51843326908,
+    "artifact": 17870752741,
+    "artifact_sha256": "6ee3e6783e3c71ce44d5fdac2d9cddf20bd6bd3bac27b0697ed16cb9982a8d09",
+    "receipt_path": "testdata/typed_ir/go-parent-global-callable/retained-1063.json",
+    "receipt_sha256": "8addcd9667ded3ed2af6463d5970a312fcc0567e24a4b25a5b00a70abdd9a3eb"
+  },
+  "prior_candidate": {
+    "path": "testdata/typed_ir/go-parent-global-callable/retained-1063.json",
+    "sha256": "8addcd9667ded3ed2af6463d5970a312fcc0567e24a4b25a5b00a70abdd9a3eb",
+    "diagnostic": {
+      "code": "typed-ir-unsupported",
+      "column": 2,
+      "detail": "go indirect invocation requires an immutable checked function parameter",
+      "line": 78,
+      "path": "func5.go"
+    }
+  },
+  "purpose": "Fresh finite parent-sampled entry global callable identity, one static exact direct assignment dominating each sample and exact optional sole-return helper. Worker carries checked bare direct target, no Rc or global access. Prior func5 is contextual only, no original/native replay.",
+  "cases": [
+    {
+      "id": "global-parent-direct-and-helper",
+      "neutral_source": "package main\nvar choose func(int,chan int)\nfunc fire(n int,out chan int){out<-n+1}\nfunc fetch() func(int,chan int){return choose}\nfunc sample(n int) int{println(n);return n}\nfunc main(){choose=fire;out:=make(chan int);go choose(sample(7),out);println(<-out);go fetch()(sample(9),out);println(<-out)}\n",
+      "required_markers": [
+        "direct_target().expect",
+        "std::thread::spawn"
+      ]
+    },
+    {
+      "id": "global-helper-only-dominated",
+      "neutral_source": "package main\nvar action func(int,int,chan int)\nfunc combine(a,b int,out chan int){out<-a+b}\nfunc get() func(int,int,chan int){return action}\nfunc main(){action=combine;out:=make(chan int,1);for n:=0;n<2;n++{go get()(n,20,out);println(<-out)}}\n",
+      "required_markers": [
+        "direct_target().expect",
+        "std::thread::spawn"
+      ]
+    },
+    {
+      "id": "global-two-entry-writes",
+      "neutral_source": "package main\nvar action func(int,chan int)\nfunc worker(n int,out chan int){out<-n}\nfunc main(){action=worker;action=worker;out:=make(chan int);go action(4,out);println(<-out)}\n",
+      "expected_refusal_detail": "go indirect invocation requires an immutable checked function parameter"
+    },
+    {
+      "id": "global-conditional-entry-write",
+      "neutral_source": "package main\nvar action func(int,chan int)\nfunc worker(n int,out chan int){out<-n}\nfunc main(){if true{action=worker};out:=make(chan int);go action(4,out);println(<-out)}\n",
+      "expected_refusal_detail": "go indirect invocation requires an immutable checked function parameter"
+    },
+    {
+      "id": "global-explicit-init-write",
+      "neutral_source": "package main\nvar action func(int,chan int)\nfunc worker(n int,out chan int){out<-n}\nfunc init(){action=worker}\nfunc main(){out:=make(chan int);go action(4,out);println(<-out)}\n",
+      "expected_refusal_detail": "go indirect invocation requires an immutable checked function parameter"
+    },
+    {
+      "id": "global-local-alias",
+      "neutral_source": "package main\nvar action func(int,chan int)\nfunc worker(n int,out chan int){out<-n}\nfunc main(){action=worker;copy:=action;out:=make(chan int);go copy(4,out);println(<-out)}\n",
+      "expected_refusal_detail": "go indirect invocation requires an immutable checked function parameter"
+    },
+    {
+      "id": "global-effectful-helper",
+      "neutral_source": "package main\nvar action func(int,chan int)\nfunc worker(n int,out chan int){out<-n}\nfunc get()func(int,chan int){println(8);return action}\nfunc main(){action=worker;out:=make(chan int);go get()(4,out);println(<-out)}\n",
+      "expected_refusal_detail": "go invocation requires a direct checked generated function"
+    },
+    {
+      "id": "global-helper-ordinary-use",
+      "neutral_source": "package main\nvar action func(int,chan int)\nfunc worker(n int,out chan int){out<-n}\nfunc get()func(int,chan int){return action}\nfunc main(){action=worker;out:=make(chan int,1);go get()(4,out);println(<-out);get()(7,out);println(<-out)}\n",
+      "expected_refusal_detail": "go invocation requires a direct checked generated function"
+    },
+    {
+      "id": "global-worker-access",
+      "neutral_source": "package main\nvar action func(int,chan int)\nfunc worker(n int,out chan int){if action!=nil{out<-n}}\nfunc main(){action=worker;out:=make(chan int);go action(4,out);println(<-out)}\n",
+      "expected_refusal_detail": "go indirect invocation requires an immutable checked function parameter"
+    },
+    {
+      "id": "global-entry-reentry-dormant",
+      "neutral_source": "package main\nvar action func(int,chan int)\nfunc worker(n int,out chan int){out<-n}\nfunc dormant(){main()}\nfunc main(){action=worker;out:=make(chan int);go action(4,out);println(<-out)}\n",
+      "expected_refusal_detail": "go indirect invocation requires an immutable checked function parameter"
+    }
+  ]
+}
