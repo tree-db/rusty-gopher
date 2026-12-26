@@ -59,7 +59,31 @@ func typedIRErrorsJoinPrepareOrdinary(p *IRProgram)(*typedIRInterfacePlanner,*pr
     return planner,stock,nil
 }
 
+// The ordinary stock adapter source proof is intentionally tied to its
+// supported Go SDK target. A different local toolchain should not make
+// the ordinary compiler suite fail, but an explicit qualification or a
+// supported profile with mismatched checked source must still fail.
+func typedIRErrorsJoinRequireOrdinaryProfile(t *testing.T,explicit bool){
+    t.Helper()
+    unsupported:=func(detail string){
+        if explicit{t.Fatalf("explicit errors.Join qualification requires the pinned actual Go profile: %s",detail)}
+        t.Skipf("ordinary errors.Join stock source profile not selected: %s",detail)
+    }
+    raw,e:=typedIRGoOutput(t.TempDir(),"env","-json","GOVERSION","GOOS","GOARCH","GOAMD64","GOFLAGS","GOEXPERIMENT")
+    var env struct{GOVERSION,GOOS,GOARCH,GOAMD64,GOFLAGS,GOEXPERIMENT string}
+    if e!=nil||json.Unmarshal(raw,&env)!=nil{
+        unsupported("unavailable effective local Go driver profile")
+        return
+    }
+    if env.GOVERSION!="go1.26.3"||env.GOOS!="linux"||env.GOARCH!="amd64"||env.GOAMD64!="v1"||env.GOFLAGS!=""||env.GOEXPERIMENT!=""{
+        unsupported("different effective Go version/target/flags")
+    }
+    // On the supported profile, the existing actual stock source,
+    // canonical declarations, type/IR and emission checks remain fatal.
+}
+
 func TestTypedIRErrorsJoinOrdinaryActualSource(t *testing.T){
+    typedIRErrorsJoinRequireOrdinaryProfile(t,os.Getenv("RG_ERRORS_JOIN_NEUTRAL_OUT")!="")
     fixture:=filepath.Join("..","..","testdata","typed_ir","errors_join_neutral")
     mod,e:=os.ReadFile(filepath.Join(fixture,"go.mod.txt"));if e!=nil||len(mod)!=41||typedIRManualDigest(mod)!="93b338ebe7739fee27182d71484d75af58d3474b12c20b87cdc216f2be51b1c8"{t.Fatal("exact ordinary errors.Join module",e)}
     main,e:=os.ReadFile(filepath.Join(fixture,"main.go.txt"));if e!=nil||len(main)!=2496||typedIRManualDigest(main)!="6f595d129fd3bd433c61df1b0b82ada3fad31700f6d35c96a21fb8699fa5411b"{t.Fatal("exact ordinary errors.Join source",e)}

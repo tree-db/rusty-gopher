@@ -1,0 +1,126 @@
+name: Ordinary actual checked Join late TLS reclamation qualification
+on:
+  pull_request:
+    paths:
+      - '.github/workflows/typed-ir-join-late-tls-reclamation.yml'
+      - 'scripts/verify/verify-join-late-tls-reclamation.py'
+      - 'internal/compiler/runtime/go_interface_std.rs'
+      - 'internal/compiler/typed_ir_errors_join*_test.go'
+      - 'internal/compiler/typed_ir_native_join_late_tls_runtime_materialization_test.go'
+permissions:
+  contents: read
+  actions: read
+  pull-requests: read
+concurrency:
+  group: join-late-tls-reclamation-actual-${{ github.event.pull_request.number }}
+  cancel-in-progress: false
+jobs:
+  actual-join-late-tls-reclamation:
+    name: Optional / actual native Join late TLS reclamation Rust-only control
+    if: ${{ github.event.pull_request.head.repo.full_name == github.repository && github.head_ref == 'qualify/join-late-tls-reclamation' && github.base_ref == 'qualify/frozen-join-late-tls-reclamation-bcdfeefa' }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 55
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          persist-credentials: false
+          fetch-depth: 2
+      - name: Authenticate exact current ordinary compiler and runtime unit source
+        shell: bash
+        env:
+          EXPECTED_BASE: bcdfeefabe213b0117cace0e16b9c432ecb7a0c1
+          EVENT_HEAD: ${{ github.event.pull_request.head.sha }}
+          EVENT_BASE: ${{ github.event.pull_request.base.sha }}
+        run: |
+          set -euo pipefail
+          test "$EVENT_BASE" = "$EXPECTED_BASE"
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          test "$(git rev-parse HEAD^1)" = "$EXPECTED_BASE"
+          test "$(git rev-parse HEAD^2)" = "$EVENT_HEAD"
+          test "$(git rev-parse HEAD^{tree})" = "$(git rev-parse "$EVENT_HEAD^{tree}")"
+          test "$(git rev-parse "$EXPECTED_BASE^{tree}")" = 'ab5cb4f6fa822cc7fe262efc3b7f34f9a686a42e'
+          test "$(git rev-parse HEAD:internal/compiler)" = 'ae61efaebc2cb92be5353f8ea0b41039480ac020'
+          test "$(git rev-parse HEAD:internal/compiler/runtime)" = 'fbc825eadce02d9170ccbf2298b550ffde4c8197'
+          expected="$(printf '%s\n' '.github/workflows/typed-ir-join-late-tls-reclamation.yml' 'internal/compiler/runtime/go_interface_std.rs' 'internal/compiler/typed_ir_errors_join_deep_neutral_test.go' 'internal/compiler/typed_ir_errors_join_neutral_test.go' 'internal/compiler/typed_ir_errors_join_spread_owners_test.go' 'internal/compiler/typed_ir_native_join_late_tls_runtime_materialization_test.go' 'scripts/verify/verify-join-late-tls-reclamation.py' | LC_ALL=C sort)"
+          test "$(git diff --name-only HEAD^1 HEAD | LC_ALL=C sort)" = "$expected"
+          test -z "$(git status --porcelain=v1 --untracked-files=all)"
+          printf '%s  %s\n' \
+            '6077b40b1e9c782b74ed17dcca7cdbed9a9f39b5684176df5538c8fc52a027c2' scripts/verify/verify-join-late-tls-reclamation.py \
+            'e18915b375d7a9dc00cc88633880d46e59de0263811e1730f79a4a574c5f5139' scripts/verify/verify-neutral-owned-resource-lifecycle.py \
+            | sha256sum --strict --check
+          python3 - <<'PY'
+          import ast,pathlib
+          ast.parse(pathlib.Path("scripts/verify/verify-join-late-tls-reclamation.py").read_text())
+          PY
+      - name: Authenticate live exact current PR identity; normal CI independently concurrent
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          EVENT_HEAD: ${{ github.event.pull_request.head.sha }}
+          EVENT_BRANCH: ${{ github.event.pull_request.head.ref }}
+          EVENT_BASE: ${{ github.event.pull_request.base.sha }}
+          EVENT_PR: ${{ github.event.pull_request.number }}
+        run: |
+          set -euo pipefail
+          printf '%s  %s\n' '4644150d0052159db0bb3550ee3d217434158f8b030684ab5ea9527babf8dcba' .github/workflows/ci.yml | sha256sum --strict --check
+          python3 - <<'PY'
+          import json, os, re, urllib.request
+          repo="tree-db/rusty-gopher"
+          head=os.environ["EVENT_HEAD"]
+          branch=os.environ["EVENT_BRANCH"]
+          base=os.environ["EVENT_BASE"];merge=os.environ["GITHUB_SHA"]
+          pr_number=int(os.environ["EVENT_PR"]);assert pr_number>0
+          if (not re.fullmatch(r"[0-9a-f]{40}",head) or not re.fullmatch(r"[0-9a-f]{40}",merge)
+                  or branch!="qualify/join-late-tls-reclamation" or base!="bcdfeefabe213b0117cace0e16b9c432ecb7a0c1"):
+              raise SystemExit("different exact preflight branch/head")
+          class NoRedirect(urllib.request.HTTPRedirectHandler):
+              def redirect_request(self,*args,**kwargs):
+                  raise ValueError("unexpected GitHub preflight API redirect")
+          opener=urllib.request.build_opener(urllib.request.ProxyHandler({}),NoRedirect())
+          def get(path):
+              if path!="/repos/"+repo+"/pulls/"+str(pr_number):
+                  raise ValueError("unexpected preflight endpoint")
+              request=urllib.request.Request("https://api.github.com"+path,headers={
+                  "Authorization":"Bearer "+os.environ["GH_TOKEN"],"Accept":"application/vnd.github+json",
+                  "X-GitHub-Api-Version":"2022-11-28"})
+              with opener.open(request,timeout=30) as response:
+                  if response.status!=200:
+                      raise ValueError("unexpected preflight API status")
+                  return json.load(response)
+          def exact_pr():
+              pr=get("/repos/"+repo+"/pulls/"+str(pr_number))
+              if (pr["number"]!=pr_number or pr["state"]!="open" or pr["head"]["sha"]!=head
+                      or pr["head"]["ref"]!=branch or pr["base"]["ref"]!="qualify/frozen-join-late-tls-reclamation-bcdfeefa" or pr["base"]["sha"]!=base or pr["merge_commit_sha"]!=merge
+                      or pr["head"]["repo"]["full_name"]!=repo or pr["base"]["repo"]["full_name"]!=repo):
+                  raise SystemExit("different current exact PR head/base/merge source custody")
+          exact_pr()
+          print(json.dumps({"status":"PASS_EXACT_CURRENT_PR_IDENTITY_NORMAL_CI_CONCURRENT",
+              "head":head,"base":base,"merge":merge,"pr":pr_number}))
+          PY
+      - uses: actions/setup-go@924ae3a1cded613372ab5595356fb5720e22ba16
+        with:
+          go-version: '1.26.3'
+          check-latest: false
+          cache: false
+      - name: Install pinned Rust toolchain (driver independently authenticates binaries)
+        shell: bash
+        run: |
+          set -euo pipefail
+          rustup toolchain install 1.93.1 --profile minimal --no-self-update
+      - name: Actual fresh ordinary emitted runtime modules, fresh Rust D/R late TLS unit only
+        shell: bash
+        run: |
+          set -euo pipefail
+          proof="$RUNNER_TEMP/join-late-tls-reclamation-actual-proof"
+          python3 scripts/verify/verify-join-late-tls-reclamation.py --repository "$GITHUB_WORKSPACE" --evidence "$proof"
+          test -f "$proof/RESULT.json"
+          test ! -e "$proof/STOP.json"
+          test -z "$(git status --porcelain=v1 --untracked-files=all)"
+      - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f
+        if: always()
+        with:
+          name: join-late-tls-reclamation-actual-proof
+          path: ${{ runner.temp }}/join-late-tls-reclamation-actual-proof/**
+          if-no-files-found: warn
+          retention-days: 14
+          include-hidden-files: true

@@ -47,40 +47,60 @@ struct JoinDropQueue {
     draining: bool,
     pending: Vec<Slice<InterfaceValue>>,
 }
+// A queue with a thread-local destructor could already be inaccessible
+// when a later thread-local owner releases its Join. Keep only the empty
+// reusable state itself non-destructing. Every actual queued descriptor
+// and the queue allocation are still released at the end of each drain.
+type JoinDropCell=std::cell::RefCell<std::mem::ManuallyDrop<JoinDropQueue>>;
 std::thread_local! {
-    static JOIN_DROP_QUEUE: std::cell::RefCell<JoinDropQueue> =
-        const { std::cell::RefCell::new(JoinDropQueue { draining:false, pending:Vec::new() }) };
+    static JOIN_DROP_QUEUE: JoinDropCell =
+        const { std::cell::RefCell::new(std::mem::ManuallyDrop::new(JoinDropQueue { draining:false, pending:Vec::new() })) };
+}
+struct JoinDropDrain<'a> {
+    queue:&'a JoinDropCell,
+    complete:bool,
+}
+impl JoinDropDrain<'_> {
+    fn drain(&mut self){
+        loop{
+            // Reentrant Join destruction can enqueue more actual child
+            // descriptors. Never hold the borrow across destruction.
+            let next=self.queue.borrow_mut().pending.pop();
+            match next{
+                Some(slice)=>drop(slice),
+                None=>break,
+            }
+        }
+        let empty={
+            let mut state=self.queue.borrow_mut();
+            state.draining=false;
+            std::mem::take(&mut state.pending)
+        };
+        self.complete=true;
+        drop(empty);
+    }
+}
+impl Drop for JoinDropDrain<'_> {
+    fn drop(&mut self){
+        // If a Rust child destructor unwinds, release outstanding work
+        // instead of leaving descriptors in non-destructing TLS.
+        if !self.complete{self.drain();}
+    }
 }
 impl Drop for JoinedError {
     fn drop(&mut self){
-        let mut owned=Some(std::mem::take(&mut self.causes));
-        let _=JOIN_DROP_QUEUE.try_with(|queue|{
+        // This const, non-destructing TLS slot remains available during
+        // other thread-local destructors on the qualified Linux runtime.
+        JOIN_DROP_QUEUE.with(|queue|{
             {
                 let mut state=queue.borrow_mut();
-                state.pending.push(owned.take().expect("one native Join child slice descriptor"));
+                state.pending.push(std::mem::take(&mut self.causes));
                 if state.draining{return;}
                 state.draining=true;
             }
-            loop{
-                // A child can synchronously destroy a second Join.
-                // Never keep the RefCell borrow across that destruction.
-                let next=queue.borrow_mut().pending.pop();
-                match next{
-                    Some(slice)=>drop(slice),
-                    None=>break,
-                }
-            }
-            let empty={
-                let mut state=queue.borrow_mut();
-                state.draining=false;
-                std::mem::take(&mut state.pending)
-            };
-            drop(empty);
+            let mut drain=JoinDropDrain{queue,complete:false};
+            drain.drain();
         });
-        // On an already-destroyed thread-local slot, retain ordinary
-        // ownership destruction rather than leak. The bounded live
-        // thread qualification does not grant TLS teardown/cycle parity.
-        drop(owned);
     }
 }
 fn joined_error_message(owner: &Rc<JoinedError>, (): ()) -> Vec<u8> {
@@ -450,6 +470,70 @@ mod tests{
             let state=queue.borrow();
             assert!(!state.draining&&state.pending.is_empty());
         });
+    }
+
+    #[test]
+    fn native_join_late_thread_local_last_owner_reclamation(){
+        // Initialize a destructible TLS owner before first touching the
+        // native queue. Its destructor is later than a destructing queue
+        // would be. The Rc objects are created and destroyed entirely
+        // within this Rust test thread; no Go concurrency is claimed.
+        struct OnExit {
+            root:Option<InterfaceValue>,
+            probes:Vec<std::rc::Weak<JoinedError>>,
+            alias_parent:Option<InterfaceValue>,
+            alias:Slice<InterfaceValue>,
+            alias_owner:std::rc::Weak<JoinedError>,
+            alias_leaf:InterfaceValue,
+            result:std::sync::mpsc::Sender<(usize,bool,bool,bool)>,
+        }
+        impl Drop for OnExit {
+            fn drop(&mut self){
+                drop(self.root.take());
+                let reclaimed=self.probes.iter().filter(|w|w.upgrade().is_none()).count();
+                drop(self.alias_parent.take());
+                let replacement=new_text_error(b"late replacement".to_vec(),MethodKey(1));
+                let alias_live=self.alias_owner.upgrade().is_none()&&(self.alias.len(),self.alias.cap())==(1,1)
+                    &&self.alias.get(0).go_equal(&self.alias_leaf)==Ok(true);
+                self.alias.set(0,replacement.clone());
+                let alias_live=alias_live&&self.alias.get(0).go_equal(&replacement)==Ok(true);
+                let empty=JOIN_DROP_QUEUE.with(|queue| {
+                    let state=queue.borrow();
+                    !state.draining&&state.pending.is_empty()&&state.pending.capacity()==0
+                });
+                let available=JOIN_DROP_QUEUE.try_with(|_|()).is_ok();
+                self.result.send((reclaimed,empty,available,alias_live)).unwrap();
+            }
+        }
+        std::thread_local!{
+            static EXIT_OWNER:std::cell::RefCell<Option<OnExit>>=const{std::cell::RefCell::new(None)};
+        }
+        let (send,recv)=std::sync::mpsc::channel();
+        std::thread::Builder::new().stack_size(512*1024).spawn(move||{
+            EXIT_OWNER.with(|x|assert!(x.borrow().is_none()));
+            JOIN_DROP_QUEUE.with(|queue|{
+                let state=queue.borrow();
+                assert!(!state.draining&&state.pending.is_empty());
+            });
+            let error=MethodKey(1);
+            let unwrap_many=MethodKey(2);
+            let mut root=new_text_error(b"tls leaf".to_vec(),error);
+            let mut probes=Vec::new();
+            for _ in 0..16384{
+                root=join_errors(Slice::literal(vec![root]),error,unwrap_many);
+                let owner=root.assert_concrete::<Rc<JoinedError>>(TypeKey::NATIVE_JOIN_ERROR).unwrap();
+                probes.push(Rc::downgrade(&owner));
+            }
+            let alias_leaf=new_text_error(b"late alias".to_vec(),error);
+            let alias_parent=join_errors(Slice::literal(vec![alias_leaf.clone()]),error,unwrap_many);
+            let owner=alias_parent.assert_concrete::<Rc<JoinedError>>(TypeKey::NATIVE_JOIN_ERROR).unwrap();
+            let alias_owner=Rc::downgrade(&owner);
+            drop(owner);
+            let alias=alias_parent.bind_method::<(),Slice<InterfaceValue>>(unwrap_many).unwrap().call(());
+            EXIT_OWNER.with(|x|*x.borrow_mut()=Some(OnExit{root:Some(root),probes,alias_parent:Some(alias_parent),
+                alias,alias_owner,alias_leaf,result:send}));
+        }).unwrap().join().unwrap();
+        assert_eq!(recv.recv_timeout(std::time::Duration::from_secs(2)).unwrap(),(16384,true,true,true));
     }
 
     #[test]
