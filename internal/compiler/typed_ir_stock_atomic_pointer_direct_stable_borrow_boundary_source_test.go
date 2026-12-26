@@ -3,6 +3,8 @@ package compiler
 import (
     "errors"
     "go/ast"
+    "go/constant"
+    "go/token"
     "go/types"
     "os"
     "path/filepath"
@@ -143,16 +145,68 @@ func TestTypedIRSequentialAtomicPointerDirectStableBorrowCurrentBoundary(t *test
         }
     }
     if indexedCount!=1||indexed==0{t.Fatal("actual one addressable borrowed indexed place")}
+    // The selected index is the actual evaluated source literal 1,
+    // not merely a nonzero value ID in the IR.
+    literal,ok:=ast.Unparen(indexSource.Index).(*ast.BasicLit)
+    if !ok||literal.Kind!=token.INT{t.Fatal("actual checked literal source index")}
+    indexConstant:=target.Package.Info.Types[literal].Value
+    if indexConstant==nil||indexConstant.Kind()!=constant.Int{t.Fatal("actual original checked integer index constant")}
+    n,ok:=constant.Int64Val(indexConstant)
+    if !ok||n!=1{t.Fatal("actual original checked literal index is not one")}
+    indexValue:=lookup.Places[indexed].Index
+    var indexBlock IRBlockID
+    indexAt,indexProducers:=-1,0
+    for _,block:=range lookup.Blocks[1:]{for j,i:=range block.Instrs{
+        if len(i.Results)!=1||i.Results[0]!=indexValue{continue}
+        if i.Op!=IRConst||i.Span!=p.SpanNode(literal)||i.Constant==nil||i.Constant.Kind()!=constant.Int||
+            !constant.Compare(i.Constant,token.EQL,indexConstant)||len(i.Inputs)!=0||len(i.Places)!=0{
+            t.Fatal("actual indexed place lacks its original checked literal-one IR producer")
+        }
+        indexBlock,indexAt=block.ID,j;indexProducers++
+    }}
+    if indexProducers!=1{t.Fatal("actual unique selected literal index producer")}
+    var loadCall *ast.CallExpr
+    var loadSelector *ast.SelectorExpr
+    var sourceReturn *ast.ReturnStmt
+    returns:=0
+    ast.Inspect(lookup.Body,func(n ast.Node)bool{
+        ret,ok:=n.(*ast.ReturnStmt)
+        if !ok{return true}
+        if len(ret.Results)!=1{t.Fatal("actual checked helper result arity")}
+        call,ok:=ret.Results[0].(*ast.CallExpr)
+        if !ok||len(call.Args)!=0||call.Ellipsis.IsValid(){t.Fatal("actual checked helper return call")}
+        selector,ok:=call.Fun.(*ast.SelectorExpr)
+        if !ok||selector.X!=indexSource{t.Fatal("actual checked selected indexed method call")}
+        selection:=target.Package.Info.Selections[selector]
+        if selection==nil||selection.Kind()!=types.MethodVal||selection.Obj().Pkg()!=owner.Origin().Obj().Pkg()||
+            selection.Obj().Name()!="Load"{t.Fatal("actual checked canonical indexed Load call")}
+        loadCall,loadSelector,sourceReturn=call,selector,ret;returns++
+        return true
+    })
+    if returns!=1||loadCall==nil||loadSelector==nil||sourceReturn==nil{t.Fatal("actual unique checked returned indexed Load")}
     addresses:=0
     for _,block:=range lookup.Blocks[1:]{for j,i:=range block.Instrs{
         if i.Op!=IRAddress||len(i.Places)!=1||i.Places[0]!=indexed{continue}
-        if len(i.Results)!=1||j+1>=len(block.Instrs){t.Fatal("actual evaluated owner receiver address")}
+        if len(i.Results)!=1||j+2>=len(block.Instrs)||block.ID!=indexBlock||j<=indexAt||
+            i.Span!=p.SpanNode(loadSelector){t.Fatal("actual evaluated owner receiver address")}
         method:=block.Instrs[j+1]
-        if method.Op!=IRMethodRef||len(method.Inputs)!=1||method.Inputs[0]!=i.Results[0]||
-            method.Symbol==0||int(method.Symbol)>=len(p.Symbols){t.Fatal("actual immediately bound sampled owner receiver")}
+        if method.Op!=IRMethodRef||method.Span!=p.SpanNode(loadSelector)||len(method.Inputs)!=1||method.Inputs[0]!=i.Results[0]||
+            len(method.Results)!=1||method.Symbol==0||int(method.Symbol)>=len(p.Symbols){
+            t.Fatal("actual immediately bound sampled owner receiver")
+        }
         object,ok:=p.Symbols[method.Symbol].Object.(*types.Func)
-        if !ok||object.Name()!="Load"||object.Pkg()!=owner.Origin().Obj().Pkg(){
+        selected,ok2:=target.Package.Info.Selections[loadSelector].Obj().(*types.Func)
+        if !ok||!ok2||object!=selected.Origin()||object.Name()!="Load"||object.Pkg()!=owner.Origin().Obj().Pkg(){
             t.Fatal("actual checked canonical stock load")
+        }
+        call:=block.Instrs[j+2]
+        if call.Op!=IRCall||call.Span!=p.SpanNode(loadCall)||call.Callee!=method.Results[0]||
+            call.Symbol!=0||call.Instance!=0||len(call.Inputs)!=0||len(call.Results)!=1{
+            t.Fatal("actual selected sampled method is not the invoked Load")
+        }
+        if block.Term.Kind!=IRReturn||block.Term.Span!=p.SpanNode(sourceReturn)||block.Term.UseResultSlots||
+            len(block.Term.Inputs)!=1||block.Term.Inputs[0]!=call.Results[0]{
+            t.Fatal("actual helper does not return the exact invoked Load result")
         }
         addresses++
     }}
@@ -171,6 +225,22 @@ func TestTypedIRSequentialAtomicPointerDirectStableBorrowCurrentBoundary(t *test
         return true
     })
     if len(sourceCalls)!=2{t.Fatal("actual two distinct direct source call sites")}
+    rootDecls:=map[*types.Var]*ast.AssignStmt{}
+    ast.Inspect(main.Body,func(n ast.Node)bool{
+        assign,ok:=n.(*ast.AssignStmt)
+        if !ok||assign.Tok!=token.DEFINE||len(assign.Lhs)!=1||len(assign.Rhs)!=1{return true}
+        id,ok:=assign.Lhs[0].(*ast.Ident)
+        if !ok{return true}
+        object,ok:=info.Defs[id].(*types.Var)
+        if !ok||!types.Identical(object.Type(),formal.Type()){return true}
+        if rootDecls[object]!=nil{t.Fatal("actual duplicate original caller root declaration")}
+        rootDecls[object]=assign
+        return true
+    })
+    if len(rootDecls)!=2{t.Fatal("actual distinct original caller root declarations")}
+    rootLiterals:=map[*ast.UnaryExpr]bool{}
+    rootMakes:=map[*ast.CallExpr]bool{}
+    rootPointers,rootBackings:=map[IRValueID]bool{},map[IRValueID]bool{}
     usedSites:=map[IRSpan]bool{}
     callerSlots:=map[IRSymbolID]bool{}
     candidateFailureSpans:=map[IRSpan]bool{p.SpanNode(lookup.Decl):true}
@@ -190,10 +260,81 @@ func TestTypedIRSequentialAtomicPointerDirectStableBorrowCurrentBoundary(t *test
         if rootSlot==0||int(rootSlot)>=len(p.Symbols)||p.Symbols[rootSlot].Object!=obj||callerSlots[rootSlot]{
             t.Fatal("actual distinct checked caller local root slots")
         }
+        // Rejoin each caller's source-authenticated independent
+        // allocation before the sampled direct argument load. The
+        // later stock refusal is not evidence of initialization.
+        decl:=rootDecls[obj]
+        if decl==nil{t.Fatal("actual original caller root lacks source initializer")}
+        lhs,ok:=decl.Lhs[0].(*ast.Ident)
+        literal,ok2:=decl.Rhs[0].(*ast.UnaryExpr)
+        if !ok||!ok2||info.Defs[lhs]!=obj||literal.Op!=token.AND||rootLiterals[literal]||
+            !types.Identical(info.TypeOf(literal),formal.Type()){
+            t.Fatal("actual exact independent caller pointer composite source")
+        }
+        composite,ok:=literal.X.(*ast.CompositeLit)
+        if !ok||!types.Identical(info.TypeOf(composite),record)||len(composite.Elts)!=1{
+            t.Fatal("actual original nominal caller root composite")
+        }
+        keyed,ok:=composite.Elts[0].(*ast.KeyValueExpr)
+        if !ok{t.Fatal("actual keyed original caller owner-slice initializer")}
+        key,ok:=keyed.Key.(*ast.Ident)
+        makeCall,ok2:=keyed.Value.(*ast.CallExpr)
+        if !ok||!ok2||info.Uses[key]!=field||rootMakes[makeCall]||len(makeCall.Args)!=2||
+            makeCall.Ellipsis.IsValid()||!types.Identical(info.TypeOf(makeCall),header)||
+            !info.Types[makeCall.Args[0]].IsType()||!types.Identical(info.TypeOf(makeCall.Args[0]),header){
+            t.Fatal("actual checked caller owner-slice make initializer")
+        }
+        makeFun,ok:=makeCall.Fun.(*ast.Ident)
+        length:=info.Types[makeCall.Args[1]].Value
+        if !ok||info.Uses[makeFun]!=types.Universe.Lookup("make")||length==nil||length.Kind()!=constant.Int{
+            t.Fatal("actual canonical caller slice allocation and checked length")
+        }
+        count,ok:=constant.Int64Val(length)
+        if !ok||count!=2{t.Fatal("actual independently initialized caller backing length")}
+        storeAt,stores,declares:=-1,0,0
+        for _,allBlock:=range main.Blocks[1:]{for k,op:=range allBlock.Instrs{
+            if op.Op==IRDeclare&&op.Symbol==rootSlot{declares++}
+            for _,id:=range op.Places{
+                if id==0||int(id)>=len(main.Places){t.Fatal("invalid actual caller place")}
+                pl:=main.Places[id]
+                if pl.Kind!=IRPlaceSymbol||pl.Symbol!=rootSlot{continue}
+                if op.Op==IRLoad{continue}
+                if op.Op!=IRStore||allBlock.ID!=block.ID||k>=j||len(op.Places)!=1||len(op.Inputs)!=1||
+                    op.Span!=p.SpanNode(decl)||pl.Span!=p.SpanNode(lhs)||pl.Parent!=0||pl.Base!=0||pl.Index!=0{
+                    t.Fatal("caller root has a later rewrite or unproved actual use")
+                }
+                stores++;storeAt=k
+            }
+        }}
+        if stores!=1||declares!=1||storeAt<4{t.Fatal("actual unique original caller root initialization")}
+        initStore,declare,actualComposite:=block.Instrs[storeAt],block.Instrs[storeAt-1],block.Instrs[storeAt-2]
+        actualMake,actualLength:=block.Instrs[storeAt-3],block.Instrs[storeAt-4]
+        if declare.Op!=IRDeclare||declare.Symbol!=rootSlot||declare.Type!=p.Symbols[rootSlot].Type||declare.Span!=initStore.Span||
+            actualComposite.Op!=IRComposite||actualComposite.Span!=p.SpanNode(literal)||actualComposite.Type!=declare.Type||
+            len(actualComposite.Results)!=1||len(actualComposite.Inputs)!=1||len(actualComposite.CompositeKeys)!=1||
+            len(actualComposite.CompositeKeys[0])!=1||actualComposite.CompositeKeys[0][0]!=0||
+            initStore.Inputs[0]!=actualComposite.Results[0]||rootPointers[actualComposite.Results[0]]{
+            t.Fatal("actual distinct pointer composite initializes its own caller slot")
+        }
+        if actualMake.Op!=IRMake||actualMake.Span!=p.SpanNode(makeCall)||actualMake.Symbol==0||
+            int(actualMake.Symbol)>=len(p.Symbols)||p.Symbols[actualMake.Symbol].Object!=types.Universe.Lookup("make")||
+            actualMake.Type==0||int(actualMake.Type)>=len(p.Types)||!types.Identical(p.Types[actualMake.Type].Go,header)||
+            len(actualMake.Inputs)!=1||len(actualMake.Results)!=1||actualMake.Spread||
+            actualComposite.Inputs[0]!=actualMake.Results[0]||rootBackings[actualMake.Results[0]]{
+            t.Fatal("actual distinct original backing allocation feeds the exact pointer composite")
+        }
+        if actualLength.Op!=IRConst||actualLength.Span!=p.SpanNode(makeCall.Args[1])||
+            actualLength.Constant==nil||actualLength.Constant.Kind()!=constant.Int||
+            !constant.Compare(actualLength.Constant,token.EQL,length)||len(actualLength.Results)!=1||
+            actualMake.Inputs[0]!=actualLength.Results[0]{
+            t.Fatal("actual original checked fixed backing length")
+        }
+        rootLiterals[literal]=true;rootMakes[makeCall]=true
+        rootPointers[actualComposite.Results[0]]=true;rootBackings[actualMake.Results[0]]=true
         producers:=0
         for k,op:=range block.Instrs{
             if op.Op!=IRLoad||len(op.Results)!=1||op.Results[0]!=i.Inputs[0]{continue}
-            if k>=j||op.Span!=p.SpanNode(arg)||len(op.Places)!=1||op.Places[0]==0||int(op.Places[0])>=len(main.Places){
+            if k<=storeAt||k>=j||op.Span!=p.SpanNode(arg)||len(op.Places)!=1||op.Places[0]==0||int(op.Places[0])>=len(main.Places){
                 t.Fatal("actual sampled caller root before direct call")
             }
             pl:=main.Places[op.Places[0]]
@@ -206,7 +347,8 @@ func TestTypedIRSequentialAtomicPointerDirectStableBorrowCurrentBoundary(t *test
         candidateFailureSpans[p.SpanNode(arg)]=true
         usedSites[i.Span]=true;callerSlots[rootSlot]=true;callCount++
     }}
-    if callCount!=2||len(usedSites)!=2||len(callerSlots)!=2{t.Fatal("actual complete direct-call/caller-root census")}
+    if callCount!=2||len(usedSites)!=2||len(callerSlots)!=2||len(rootLiterals)!=2||len(rootMakes)!=2||
+        len(rootPointers)!=2||len(rootBackings)!=2{t.Fatal("actual complete direct-call and distinct backing census")}
     refs:=0
     for ident,obj:=range info.Uses{if obj==target.Origin{
         matched:=false
