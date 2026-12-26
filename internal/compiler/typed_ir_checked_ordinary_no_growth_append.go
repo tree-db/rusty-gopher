@@ -217,9 +217,79 @@ func typedIRNoGrowthCallerDescriptor(p *IRProgram,b *typedIRInstanceBindings,f *
     // store is needed or admitted for this narrow source shape.
     return declares==1&&makeStores==1&&typedIRStaticCallableDominates(f,declared,makeStore)
 }
+type typedIRNoGrowthSourceCall struct{
+    caller *IRFunction
+    call *ast.CallExpr
+    info *types.Info
+}
+// Independently inventory actual checked source calls and every use of
+// the selected private declaration. This bounded ordinary closed-call
+// proof refuses an unlowered/ambiguous owner, a function value, or any
+// other unsupported source use, rather than treating its missing IR as
+// evidence of absence.
+func typedIRNoGrowthSourceCalls(p *IRProgram,b *typedIRInstanceBindings,target *IRFunction,report func(string))(map[IRSpan]typedIRNoGrowthSourceCall,bool){
+    refuse:=func(reason string)(map[IRSpan]typedIRNoGrowthSourceCall,bool){if report!=nil{report(reason)};return nil,false}
+    inst:=b.Graph.Instance(target.Instance)
+    if inst==nil||inst.Origin==nil||inst.Package==nil||inst.Package.Info==nil||inst.Signature==nil{return refuse("source caller census missing checked target origin")}
+    info:=inst.Package.Info
+    sites:=map[IRSpan]typedIRNoGrowthSourceCall{}
+    refs:=map[*ast.Ident]bool{}
+    direct:=map[*ast.Ident]bool{}
+    for fileID,file:=range p.Files{
+        if fileID==0||file.Package!=target.Package{continue}
+        if file.AST==nil||file.Source==nil||p.fileIDs[file.AST]!=IRFileID(fileID){return refuse("source caller census different exact checked physical file")}
+        valid:=true
+        ast.Inspect(file.AST,func(node ast.Node)bool{
+            if !valid{return false}
+            if id,ok:=node.(*ast.Ident);ok&&info.Uses[id]==inst.Origin{
+                if refs[id]{valid=false;return false}
+                refs[id]=true
+            }
+            call,ok:=node.(*ast.CallExpr)
+            if !ok{return true}
+            id,ok:=ast.Unparen(call.Fun).(*ast.Ident)
+            if !ok||info.Uses[id]!=inst.Origin{return true}
+            span:=p.SpanNode(call)
+            if call.Ellipsis.IsValid()||direct[id]||span.File!=IRFileID(fileID)||span.End<=span.Start{
+                valid=false;return false
+            }
+            if _,exists:=sites[span];exists{valid=false;return false}
+            var ownerFrame *IRFunction
+            var ownerInfo *types.Info
+            for _,candidate:=range p.Functions{
+                if candidate==nil{valid=false;return false}
+                if candidate.Package!=target.Package{continue}
+                source,owner:=typedIRMethodSiteSourceOwner(b,candidate,call)
+                if source==nil||owner==nil{continue}
+                ref,ok:=b.Graph.Resolve(candidate.Instance,call.Fun)
+                if ownerFrame!=nil||source.Info!=info||candidate.Decl==nil||candidate.Body!=candidate.Decl.Body||
+                    candidate.InitOwner||candidate.Closure!=0||candidate.ManualAdapter!=0||
+                    !ok||ref.Kind!=typedIRDirectFunction||ref.Origin!=inst.Origin||ref.Instance!=target.Instance||
+                    ref.ReceiverMode!=typedIRNoReceiver||ref.Indirect||ref.DynamicInterface||ref.Signature==nil||
+                    !types.Identical(ref.Signature,inst.Signature){
+                    valid=false;return false
+                }
+                ownerFrame,ownerInfo=candidate,source.Info
+            }
+            if ownerFrame==nil||ownerInfo==nil{valid=false;return false}
+            direct[id]=true
+            sites[span]=typedIRNoGrowthSourceCall{ownerFrame,call,ownerInfo}
+            return true
+        })
+        if !valid{return refuse("source caller census unlowered, ambiguous or unsupported caller")}
+    }
+    if len(sites)==0||len(refs)!=len(direct)||len(sites)!=len(direct){return refuse("source caller census non-call target reference")}
+    for id:=range refs{if !direct[id]{return refuse("source caller census non-direct target use")}}
+    return sites,true
+}
 func typedIRNoGrowthCheckedCallers(p *IRProgram,b *typedIRInstanceBindings,target *IRFunction,slice types.Type,report func(string))(int,bool){
     refuse:=func(reason string)(int,bool){if report!=nil{report(reason)};return 0,false}
-    calls:=0
+    sites,ok:=typedIRNoGrowthSourceCalls(p,b,target,report)
+    if !ok{return refuse("closed callers independently checked source census")}
+    matched:=map[IRSpan]bool{}
+    verified:=map[*IRFunction]bool{}
+    inst:=b.Graph.Instance(target.Instance)
+    if inst==nil||inst.Signature==nil{return refuse("closed callers missing exact target signature")}
     for _,f:=range p.Functions{
         if f==nil{return refuse("closed callers guard 1")}
         for _,block:=range f.Blocks[1:]{for index,i:=range block.Instrs{
@@ -229,26 +299,26 @@ func typedIRNoGrowthCheckedCallers(p *IRProgram,b *typedIRInstanceBindings,targe
                 i.Span.File==0||int(i.Span.File)>=len(p.Files){return refuse("closed callers guard 2")}
             file:=p.Files[i.Span.File]
             if file.Package!=f.Package||file.AST==nil||file.Source==nil||p.fileIDs[file.AST]!=i.Span.File{return refuse("closed callers guard 3")}
-            var call *ast.CallExpr
-            count:=0
-            ast.Inspect(file.AST,func(node ast.Node)bool{
-                q,ok:=node.(*ast.CallExpr)
-                if ok&&p.SpanNode(q)==i.Span{call=q;count++}
-                return true
-            })
-            if count!=1||call==nil||call.Ellipsis.IsValid(){return refuse("closed callers guard 4")}
-            source,owner:=typedIRMethodSiteSourceOwner(b,f,call)
-            inst:=b.Graph.Instance(target.Instance)
-            if source==nil||source.Info==nil||owner==nil||inst==nil||inst.Signature==nil||verifyTypedIRFunction(p,f)!=nil{return refuse("closed callers guard 5")}
-            ref,ok:=b.Graph.Resolve(f.Instance,call.Fun)
+            site,ok:=sites[i.Span]
+            if !ok||matched[i.Span]||site.caller!=f||site.call==nil||site.info==nil{return refuse("closed callers duplicate/unmatched actual source site")}
+            if !verified[f]{
+                if verifyTypedIRFunction(p,f)!=nil{return refuse("closed callers actual function IR verification")}
+                verified[f]=true
+            }
+            // Rejoin the same per-site actual graph resolution and the
+            // previously established descriptor/operand proof.
+            source,owner:=typedIRMethodSiteSourceOwner(b,f,site.call)
+            if source==nil||source.Info!=site.info||owner==nil{return refuse("closed callers actual source owner")}
+            ref,ok:=b.Graph.Resolve(f.Instance,site.call.Fun)
             if !ok||ref.Kind!=typedIRDirectFunction||ref.Origin!=inst.Origin||ref.Instance!=target.Instance||
                 ref.ReceiverMode!=typedIRNoReceiver||ref.Indirect||ref.DynamicInterface||ref.Signature==nil||
                 !types.Identical(ref.Signature,inst.Signature)||i.Type==0||int(i.Type)>=len(p.Types)||!types.Identical(p.Types[i.Type].Go,inst.Signature){return refuse("closed callers guard 6")}
-            if !typedIRNoGrowthCallerDescriptor(p,b,f,i,typedIRNoGrowthPoint{block.ID,index,i},call,source.Info,slice,report){return refuse("closed callers guard 7")}
-            calls++
+            if !typedIRNoGrowthCallerDescriptor(p,b,f,i,typedIRNoGrowthPoint{block.ID,index,i},site.call,site.info,slice,report){return refuse("closed callers guard 7")}
+            matched[i.Span]=true
         }}
     }
-    return calls,calls>0
+    if len(matched)!=len(sites){return refuse("closed callers source call missing actual IR site")}
+    return len(matched),true
 }
 
 func (e irRustEmitter) checkedOrdinaryNoGrowthAppend(i IRInstr)*typedIRCheckedNoGrowthAppendProof{

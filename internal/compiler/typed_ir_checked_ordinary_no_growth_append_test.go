@@ -138,6 +138,58 @@ func TestTypedIRCheckedOrdinaryNoGrowthAppendActualSource(t *testing.T){
         if emitter.checkedOrdinaryNoGrowthAppend(op)!=nil{t.Fatal("forged caller capacity granted no-growth")}
         structural=append(structural,"caller_make_capacity_changed")
     })
+    // Mutate actual same-frame call coverage, leaving the ordinary
+    // generic IR verifier valid. The independent source-site census
+    // must reject duplication and omission, not simply count rows.
+    callerSite:=func(t *testing.T)(*IRFunction,IRBlockID,int){
+        t.Helper()
+        for _,candidate:=range p.Functions{
+            if candidate==nil||candidate==emitter.fn{continue}
+            for _,block:=range candidate.Blocks[1:]{for j,i:=range block.Instrs{
+                if i.Op==IRCall&&i.Symbol==emitter.fn.Symbol&&i.Instance==emitter.fn.Instance&&len(i.Results)==1{
+                    return candidate,block.ID,j
+                }
+            }}
+        }
+        t.Fatal("actual selected ordinary caller site absent")
+        return nil,0,0
+    }
+    t.Run("duplicate_actual_caller_source_site",func(t *testing.T){
+        f,blockID,index:=callerSite(t)
+        block:=&f.Blocks[blockID]
+        oldInstrs,oldValues:=block.Instrs,f.Values
+        defer func(){block.Instrs=oldInstrs;f.Values=oldValues}()
+        duplicate:=block.Instrs[index]
+        oldValue:=f.Values[duplicate.Results[0]]
+        duplicate.Results=[]IRValueID{f.NewValue(oldValue.Type,oldValue.Span)}
+        block.Instrs=append(append(append([]IRInstr(nil),oldInstrs[:index+1]...),duplicate),oldInstrs[index+1:]...)
+        if e:=verifyTypedIRFunction(p,f);e!=nil{t.Fatal("duplicated source site must remain general valid IR",e)}
+        reasons:=[]string{}
+        if emitter.checkedOrdinaryNoGrowthAppendDiagnostic(op,func(reason string){reasons=append(reasons,reason)})!=nil{
+            t.Fatal("duplicated actual source call granted closed proof")
+        }
+        if !strings.Contains(strings.Join(reasons,";"),"duplicate/unmatched actual source site"){
+            t.Fatal("duplicate actual source-site proof refusal not reached",reasons)
+        }
+        structural=append(structural,"duplicate_actual_caller_source_site")
+    })
+    t.Run("missing_actual_caller_source_site",func(t *testing.T){
+        f,blockID,index:=callerSite(t)
+        block:=&f.Blocks[blockID]
+        old:=block.Instrs[index]
+        defer func(){block.Instrs[index]=old}()
+        result:=old.Results[0]
+        block.Instrs[index]=IRInstr{Op:IRZero,Type:f.Values[result].Type,Results:[]IRValueID{result},Span:old.Span}
+        if e:=verifyTypedIRFunction(p,f);e!=nil{t.Fatal("omitted source site must remain general valid IR",e)}
+        reasons:=[]string{}
+        if emitter.checkedOrdinaryNoGrowthAppendDiagnostic(op,func(reason string){reasons=append(reasons,reason)})!=nil{
+            t.Fatal("missing actual source call granted closed proof")
+        }
+        if !strings.Contains(strings.Join(reasons,";"),"source call missing actual IR site"){
+            t.Fatal("missing actual source-site proof refusal not reached",reasons)
+        }
+        structural=append(structural,"missing_actual_caller_source_site")
+    })
     if emitter.checkedOrdinaryNoGrowthAppend(op)==nil{t.Fatal("restored exact proof refused")}
     negatives:=[]struct{name,source string}{
         {"insufficient_guard",strings.Replace(string(main),"cap(s)-len(s) >= 2","cap(s)-len(s) >= 1",1)},
@@ -173,7 +225,7 @@ func main(){fn:=extend;out:=fn(make([]byte,0,2),1,2);println(len(out))}
             refused=append(refused,negative.name)
         })
     }
-    if len(structural)!=3||len(refused)!=7{t.Fatal("actual independent negative controls")}
+    if len(structural)!=5||len(refused)!=7{t.Fatal("actual independent negative controls")}
     if e=emitTypedIR(p,q);e!=nil{t.Fatal("actual generic ordinary no-growth append emission",e)}
     if len(p.Compiler.files["Cargo.toml"])==0||len(p.Compiler.files["src/main.rs"])==0{t.Fatal("actual ordinary Rust output")}
     if _,ok:=p.Compiler.files["go2rust-append-profile.json"];ok||p.Compiler.heapClasses!=""{t.Fatal("no-growth proof invented heap profile")}
