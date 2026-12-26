@@ -61,3 +61,62 @@ func prior(p bool,sr Reader)*Owner{return &Owner{reader:sr}}
         })
     }
 }
+
+func TestTypedIRArchivedNilAppendFreshLiteralAndWholeChildAccessSource(t *testing.T){
+    const prefix=`package neutral
+type Reader interface{Read()}
+type Appender interface{Append()}
+type Child struct{reader Reader; app Appender; keyApp Appender; keyReader Reader}
+type Other struct{n int}
+`
+    setup:=func(t *testing.T,raw string)(*types.Info,*ast.File,*types.Named){
+        t.Helper()
+        fs:=token.NewFileSet()
+        file,e:=parser.ParseFile(fs,"ordinary.go",prefix+raw,parser.AllErrors)
+        if e!=nil{t.Fatal(e)}
+        info:=&types.Info{Defs:map[*ast.Ident]types.Object{},Uses:map[*ast.Ident]types.Object{},Types:map[ast.Expr]types.TypeAndValue{},Selections:map[*ast.SelectorExpr]*types.Selection{}}
+        conf:=types.Config{}
+        pkg,e:=conf.Check("neutral",fs,[]*ast.File{file},info)
+        if e!=nil{t.Fatal("actual legal source",e)}
+        return info,file,pkg.Scope().Lookup("Child").Type().(*types.Named)
+    }
+    for _,tc:=range []struct{name,literal string;good bool}{
+        {"checked_keyed_omission",`&Child{reader:r}`,true},
+        {"checked_empty_omission",`&Child{}`,true},
+        {"positional_nonzero_selected",`&Child{r,a,nil,nil}`,false},
+        {"positional_zero_selected_conservatively_refused",`&Child{r,nil,nil,nil}`,false},
+        {"explicit_selected_appender",`&Child{reader:r,app:a}`,false},
+        {"explicit_selected_keyaware",`&Child{reader:r,keyReader:r}`,false},
+        {"explicit_selected_zero_conservatively_refused",`&Child{reader:r,keyApp:nil}`,false},
+    }{
+        t.Run(tc.name,func(t *testing.T){
+            info,file,child:=setup(t,"func factory(r Reader,a Appender)*Child{t:="+tc.literal+";return t}")
+            st:=child.Underlying().(*types.Struct)
+            fields:=[]*types.Var{st.Field(1),st.Field(2),st.Field(3)}
+            decl:=file.Decls[len(file.Decls)-1].(*ast.FuncDecl)
+            a:=decl.Body.List[0].(*ast.AssignStmt)
+            if got:=typedIRArchivedNilAppendFreshSelectedInterfacesZero(info,a,child,fields);got!=tc.good{t.Fatalf("checked fresh literal selected field omission=%t want %t",got,tc.good)}
+        })
+    }
+    for _,tc:=range []struct{name,body string;effect bool}{
+        {"nonreceiver_whole_child_write",`*p=*q`,true},
+        {"nonreceiver_whole_child_zero",`*p=Child{}`,true},
+        {"nonreceiver_alias_whole_child_write",`r:=p;*r=*q`,true},
+        {"whole_child_address_escape",`_ = &*p`,true},
+        {"derived_selected_field_write",`(*p).app=nil`,true},
+        {"same_nominal_read",`_ = *p`,false},
+        {"other_nominal_write",`*other=Other{}`,false},
+    }{
+        t.Run(tc.name,func(t *testing.T){
+            info,file,child:=setup(t,"func mutate(p,q *Child,other *Other){"+tc.body+"}")
+            parents:=typedIRDiagnosticParents(file)
+            decl:=file.Decls[len(file.Decls)-1].(*ast.FuncDecl)
+            got:=false
+            ast.Inspect(decl.Body,func(n ast.Node)bool{
+                if star,ok:=n.(*ast.StarExpr);ok&&typedIRArchivedNilAppendWholeChildAccess(info,star,child,parents){got=true}
+                return true
+            })
+            if got!=tc.effect{t.Fatalf("checked actual whole-child pointer access=%t want %t",got,tc.effect)}
+        })
+    }
+}

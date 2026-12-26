@@ -566,6 +566,46 @@ func typedIRArchivedNilAppendFactoryReaderStable(info *types.Info,decl *ast.Func
     return valid&&uses>0
 }
 
+// A fresh nominal pointer alone does not imply its selected fields start
+// zero. Only the exact checked keyed, or empty, literal proves omission.
+func typedIRArchivedNilAppendFreshSelectedInterfacesZero(info *types.Info,assignment *ast.AssignStmt,
+    child *types.Named,selected []*types.Var)bool{
+    if info==nil||assignment==nil||len(assignment.Lhs)!=1||len(assignment.Rhs)!=1||child==nil||len(selected)==0{return false}
+    addr,ok:=ast.Unparen(assignment.Rhs[0]).(*ast.UnaryExpr)
+    if !ok||addr.Op!=token.AND{return false}
+    literal,ok:=ast.Unparen(addr.X).(*ast.CompositeLit)
+    if !ok||!types.Identical(info.TypeOf(literal),child){return false}
+    st,ok:=child.Underlying().(*types.Struct)
+    if !ok{return false}
+    direct:=map[*types.Var]bool{}
+    for i:=0;i<st.NumFields();i++{direct[st.Field(i)]=true}
+    omitted:=map[*types.Var]bool{}
+    for _,field:=range selected{
+        if !direct[field]||omitted[field]{return false}
+        omitted[field]=true
+    }
+    seen:=map[*types.Var]bool{}
+    for _,expr:=range literal.Elts{
+        kv,ok:=expr.(*ast.KeyValueExpr)
+        if !ok{return false}
+        key,ok:=kv.Key.(*ast.Ident)
+        if !ok{return false}
+        field,ok:=info.Uses[key].(*types.Var)
+        if !ok||!direct[field]||seen[field]||omitted[field]{return false}
+        seen[field]=true
+    }
+    return true
+}
+
+// A checked whole nominal child can be overwritten through any pointer
+// expression, not just the receiver formal. Address formation or derived
+// write effects are conservatively retained as possible mutator sources.
+func typedIRArchivedNilAppendWholeChildAccess(info *types.Info,star *ast.StarExpr,child *types.Named,
+    parents typedIRDiagnosticSourceParents)bool{
+    return info!=nil&&star!=nil&&child!=nil&&types.Identical(info.TypeOf(star),child)&&
+        typedIRArchiveDiagnosticGlobalAccess(star,parents)!="read"
+}
+
 // Rejoin each selected interface assignment in the actual fresh source
 // factory. Other source mutators are retained explicitly and must be absent
 // from the final actual combined executable graph. This is deliberately
@@ -600,6 +640,7 @@ func typedIRArchivedNilAppendFactoryInterfacesFor(source *IRProgram,nonnil *type
         if !ok||types.Implements(storePtr,iface)!=(i==0){return fail("actual concrete reader implements ordinary appender and not key-aware reader/appender")}
         wanted[field]=i+1
     }
+    if !typedIRArchivedNilAppendFreshSelectedInterfacesZero(pkg.Info,a,child,fields){return fail("actual fresh keyed or empty literal omits every selected interface field")}
     parents:=typedIRDiagnosticParents(source.Files[file].AST)
     secondParents:=typedIRDiagnosticParents(source.Files[secondFile].AST)
     if !typedIRArchivedNilAppendFactoryReaderStable(pkg.Info,decl,reader,parents)||
@@ -676,6 +717,36 @@ func typedIRArchivedNilAppendFactoryInterfacesFor(source *IRProgram,nonnil *type
                 mutators[fn]=row.ID
             }
         }
+    }
+    // Search all actual selected original source packages for exact
+    // whole-child typed writes. Exported child values may be overwritten
+    // via parameters or aliases in other checked packages, even though
+    // the individual selected fields are private.
+    for _,physical:=range source.Files[1:]{
+        if physical.AST==nil{return fail("actual selected source whole-child access census")}
+        owner:=source.SourcePackage(physical.Package)
+        if owner==nil||owner.Info==nil||source.fileIDs[physical.AST]!=physical.ID{return fail("actual checked source whole-child access owner")}
+        parents:=typedIRDiagnosticParents(physical.AST)
+        if len(parents.ambiguous)!=0{return fail("actual whole-child source parent relation")}
+        var problem error
+        ast.Inspect(physical.AST,func(n ast.Node)bool{
+            if problem!=nil{return false}
+            star,ok:=n.(*ast.StarExpr)
+            if !ok||!typedIRArchivedNilAppendWholeChildAccess(owner.Info,star,child,parents){return true}
+            var declaration *ast.FuncDecl
+            for node:=ast.Node(star);node!=nil;node=parents.parent[node]{
+                if d,ok:=node.(*ast.FuncDecl);ok{declaration=d;break}
+            }
+            if declaration==nil{problem=fmt.Errorf("unproved actual original whole-child access outside checked callable source");return false}
+            fn,_:=owner.Info.Defs[declaration.Name].(*types.Func)
+            if fn==nil||fn==first.origin||fn==second.origin{problem=fmt.Errorf("unproved actual selected factory whole-child mutation");return false}
+            row,e:=typedIRDiagnosticDeclarationFor(source,physical.ID,declaration)
+            if e!=nil{problem=e;return false}
+            if row.origin!=fn||row.ID==""{problem=fmt.Errorf("different actual original whole-child mutator source");return false}
+            mutators[fn]=row.ID
+            return true
+        })
+        if problem!=nil{return nil,problem}
     }
     return mutators,nil
 }
