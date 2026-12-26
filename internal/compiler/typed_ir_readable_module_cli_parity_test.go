@@ -16,6 +16,29 @@ import (
  "time"
 )
 
+// This checker compares an independent fixture expectation against the
+// physical pre-Cargo census. A digest-stable extra file is not admitted.
+func readableModuleQualificationExactRoster(expected map[string]bool,actual map[string][32]byte)error{
+ for path:=range expected{if _,ok:=actual[path];!ok{return fmt.Errorf("missing expected generated qualification file %s",path)}}
+ for path:=range actual{if !expected[path]{return fmt.Errorf("unexpected generated qualification file %s",path)}}
+ return nil
+}
+
+func TestTypedIRReadableModuleQualificationRosterControls(t *testing.T){
+ expected:=map[string]bool{"Cargo.lock":true,"src/readable.rs":true}
+ actual:=map[string][32]byte{"Cargo.lock":{},"src/readable.rs":{}}
+ if err:=readableModuleQualificationExactRoster(expected,actual);err!=nil{t.Fatal(err)}
+ actual["src/ir_pkg_1_g_legacy.rs"]=[32]byte{}
+ if err:=readableModuleQualificationExactRoster(expected,actual);err==nil||!strings.Contains(err.Error(),"unexpected generated qualification file"){
+  t.Fatal("extra legacy wrapper accepted",err)
+ }
+ delete(actual,"src/ir_pkg_1_g_legacy.rs")
+ delete(actual,"Cargo.lock")
+ if err:=readableModuleQualificationExactRoster(expected,actual);err==nil||!strings.Contains(err.Error(),"missing expected generated qualification file"){
+  t.Fatal("missing fixed output accepted",err)
+ }
+}
+
 // Fresh complete command qualification, independent of the source-only
 // emitted-inventory fixture. Exercise current production CLI and both
 // default/readable generated Rust profiles against one native command.
@@ -176,6 +199,31 @@ func Value()int{return 13}
  moduleDecl:=regexp.MustCompile("(?m)^pub mod (ir_pkg_[0-9]+_[a-zA-Z0-9_]+);$")
  legacyRoots:=moduleDecl.FindAllStringSubmatch(plainRoot,-1)
  if len(legacyRoots)!=len(aliases)||moduleDecl.MatchString(nowRoot){t.Fatal("default/readable actual root namespace differs")}
+ // Independently derive the default wrapper names from this fixture's
+ // actual checked package identities, not the output file census or an
+ // arbitrary package ID literal. The readable names remain constrained
+ // by the four explicit source-path expectations above.
+ checked,err:=loadTypedIR(input,".","omit")
+ if err!=nil||checked==nil||checked.Compiler==nil||checked.archiveSource!=nil{t.Fatal("different actual checked fixture profile",err)}
+ bindings,_:=typedIRLocalReusablePrepare(t,checked)
+ checkedPlan,err:=planTypedIRReadableModules(checked,bindings,nil,nil)
+ if err!=nil||len(checkedPlan.packages)!=len(aliases){t.Fatal("different actual checked package roster",err)}
+ legacyEmitter:=irRustEmitter{p:checked}
+ legacyExpected:=make(map[string]bool)
+ var legacyWrappers []string
+ for id,alias:=range checkedPlan.packages{
+  path:=checked.Packages[id].Path
+  if want,ok:=aliases[path];!ok||want!=alias{t.Fatal("different independently checked readable package owner",path,alias)}
+  name:=legacyEmitter.packageName(id)
+  if legacyExpected[name]{t.Fatal("duplicate independently checked legacy package",name)}
+  legacyExpected[name]=true
+  legacyWrappers=append(legacyWrappers,"src/"+name+".rs")
+ }
+ for _,match:=range legacyRoots{
+  if !legacyExpected[match[1]]{t.Fatal("unexpected actual default root wrapper",match[1])}
+  delete(legacyExpected,match[1])
+ }
+ if len(legacyExpected)!=0{t.Fatal("actual default root omitted checked package wrappers")}
  var readableWrappers []string
  for _,alias:=range aliases{
   if strings.Count(nowRoot,"pub mod "+alias+";\n")!=1{t.Fatal("missing unique actual readable root",alias)}
@@ -239,6 +287,25 @@ func Value()int{return 13}
    return files
   }
   before:=census(false)
+  // The standard ordinary emitter contributes these fixed assets for the
+  // exact fixture (no stock import, shared worker, channel, complex,
+  // recovery, manual/source map or archive profile). The checked source
+  // manifest and layout package names supply the remaining paths.
+  expected:=map[string]bool{
+   "Cargo.toml":true,"Cargo.lock":true,"go2rust-manifest.json":true,"go2rust-typed-ir.json":true,"LICENSE-Go":true,"PATENTS-Go":true,
+   "src/main.rs":true,"src/typed_ir_runtime.rs":true,"src/go_memory.rs":true,"src/go_map.rs":true,"src/go_callable.rs":true,
+   "src/go_interface.rs":true,"src/go_interface_std.rs":true,"src/go_fmt_scalar.rs":true,"src/go_string_range.rs":true,"src/go_exit.rs":true,"src/go_memory_types.rs":true,
+  }
+  addExpected:=func(path string){
+   t.Helper()
+   if expected[path]{t.Fatal("duplicate independent expected generated file",path)}
+   expected[path]=true
+  }
+  for _,row:=range manifest.Files{addExpected(row.Rust)}
+  wrappers:=legacyWrappers
+  if crate==readable{wrappers=readableWrappers}
+  for _,path:=range wrappers{addExpected(path)}
+  if err:=readableModuleQualificationExactRoster(expected,before);err!=nil{t.Fatal(err)}
   recheckGenerated:=func(){
    t.Helper()
    after:=census(true)
@@ -294,9 +361,7 @@ func Value()int{return 13}
   }
   required:=[]string{"src/main.rs"}
   for _,row:=range manifest.Files{required=append(required,row.Rust)}
-  if crate==readable{required=append(required,readableWrappers...)}else{
-   for _,match:=range legacyRoots{required=append(required,"src/"+match[1]+".rs")}
-  }
+  required=append(required,wrappers...)
   for _,profile:=range []string{"debug","release"}{
    privateCargoConfigAbsent()
    build:=[]string{"build","--offline","--locked","--jobs","1","--message-format=json-render-diagnostics"}
