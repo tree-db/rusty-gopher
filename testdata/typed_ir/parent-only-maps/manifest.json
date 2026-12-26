@@ -1,0 +1,92 @@
+{
+  "schema": "rusty-gopher-ordinary-measured-feature-retry/v1",
+  "go": "go1.26.3",
+  "target": "linux/amd64",
+  "upstream": "golang/go",
+  "commit": "2dc996f71b0ebafb77e64433e58333e049488a3c",
+  "license_sha256": "911f8f5782931320f5b8d1160a76365b83aea6447ee6c04fa6d5591467db9dad",
+  "prior_native": {
+    "pr": 1068,
+    "run": 51845393692,
+    "artifact": 17871204188,
+    "artifact_sha256": "d07cc3131c3acc46785c951c856dd499b8bbd8c994a7a0c1480e26306189f36a",
+    "receipt_path": "testdata/typed_ir/shared-empty-interface-select/retained-1068.json",
+    "receipt_sha256": "08b7cf5abe2cbe1f4cfc01e8574519e99ab40600183140316c7584ccd98916c4"
+  },
+  "prior_candidate": {
+    "path": "testdata/typed_ir/shared-empty-interface-select/retained-1068.json",
+    "sha256": "08b7cf5abe2cbe1f4cfc01e8574519e99ab40600183140316c7584ccd98916c4",
+    "diagnostic": {
+      "code": "typed-ir-unsupported",
+      "column": 4,
+      "detail": "invalid typed IR: concurrent select requires Send-compatible checked channel elements",
+      "line": 181,
+      "path": "convT2X.go"
+    }
+  },
+  "purpose": "Entry-only integer maps retain the native local Rust Place/Rc carrier under concurrent workers. New mode permits only direct boxed scalar numeric/boolean or nil interface sends. Earlier scalar/fixed-array programs without local maps remain separate and unchanged.",
+  "cases": [
+    {
+      "id": "owner-alias-across-launch",
+      "neutral_source": "package main\ntype Count uint32\ntype Ledger map[int]int\nvar cache = Ledger{2:9}\nvar signal Count = 8\nfunc emit(ch chan any){ ch <- signal }\nfunc main(){\n alias:=cache\n alias[2]=31\n ch:=make(chan any)\n go emit(ch)\n alias[2]=alias[2]+2\n v,ok:=cache[2]\n println((<-ch).(Count),v,ok)\n}\n",
+      "required_markers": [
+        "crate::go_memory::Place<crate::go_map::Map<",
+        "std::thread::spawn(move ||",
+        "crate::go_shared_empty_interface::"
+      ]
+    },
+    {
+      "id": "local-map-detached-channel",
+      "neutral_source": "package main\nfunc main(){\n m:=make(map[uint16]uint64)\n m[7]=21\n a:=m\n ch:=make(chan any)\n go func(){ch<-int32(-2)}()\n a[7]=a[7]+9\n println((<-ch).(int32),m[7])\n}\n",
+      "required_markers": [
+        "crate::go_memory::Place<crate::go_map::Map<",
+        "std::thread::spawn(move ||",
+        "crate::go_shared_empty_interface::"
+      ]
+    },
+    {
+      "id": "disjoint-roots-two-workers",
+      "neutral_source": "package main\ntype Left uint32\ntype Right int64\nvar left Left = 19\nvar right Right = -5\nvar logbook = map[int]int{1:1}\nfunc l(c chan any){c<-left}\nfunc r(c chan any){c<-right}\nfunc main(){\n alias:=logbook\n a:=make(chan any);b:=make(chan any)\n go l(a)\n right=-8\n go r(b)\n alias[1]=17\n println((<-a).(Left),(<-b).(Right),logbook[1])\n}\n",
+      "required_markers": [
+        "crate::go_memory::Place<crate::go_map::Map<",
+        "std::thread::spawn(move ||",
+        "let __rg_frozen_array_0"
+      ]
+    },
+    {
+      "id": "worker-reads-map",
+      "neutral_source": "package main\nvar m=map[int]int{1:7}\nfunc worker(c chan any){ c<-m[1] }\nfunc main(){c:=make(chan any);go worker(c);println((<-c).(int))}\n",
+      "expected_refusal_detail": "global or external variable storage"
+    },
+    {
+      "id": "closure-captures-alias",
+      "neutral_source": "package main\nvar m=map[int]int{1:7}\nfunc main(){a:=m;c:=make(chan any);go func(){c<-a[1]}();println((<-c).(int))}\n",
+      "expected_refusal_detail": "go closure capture is not a checked immutable Send value"
+    },
+    {
+      "id": "map-in-channel-interface",
+      "neutral_source": "package main\nvar m=map[int]int{1:7}\nfunc recv(c chan any,done chan int){ x:=(<-c).(map[int]int);done<-x[1] }\nfunc main(){c:=make(chan any);done:=make(chan int);go recv(c,done);c<-m;println(<-done)}\n",
+      "expected_refusal_detail": "global or external variable storage"
+    },
+    {
+      "id": "address-of-map-header",
+      "neutral_source": "package main\nvar m=map[int]int{1:7}\nfunc worker(c chan any){c<-int(2)}\nfunc main(){p:=&m;(*p)[1]=9;c:=make(chan any);go worker(c);println((<-c).(int),m[1])}\n",
+      "expected_refusal_detail": "global or external variable storage"
+    },
+    {
+      "id": "map-with-reference-value",
+      "neutral_source": "package main\nvar n=9\nvar m=map[int]*int{1:&n}\nfunc worker(c chan any){c<-int(2)}\nfunc main(){c:=make(chan any);go worker(c);println((<-c).(int),*m[1])}\n",
+      "expected_refusal_detail": "global or external variable storage"
+    },
+    {
+      "id": "map-escapes-to-unknown-call",
+      "neutral_source": "package main\nvar m=map[int]int{1:7}\nfunc keep(a map[int]int)int{a[1]=12;return a[1]}\nfunc worker(c chan any){c<-int(2)}\nfunc main(){c:=make(chan any);go worker(c);println((<-c).(int),keep(m))}\n",
+      "expected_refusal_detail": "global or external variable storage"
+    },
+    {
+      "id": "array-payload-not-in-scalar-family",
+      "neutral_source": "package main\nvar m=map[int]int{1:5}\nfunc send(ch chan any){ch<-[2]int{3,4}}\nfunc main(){c:=make(chan any);go send(c);x:=(<-c).([2]int);println(x[1],m[1])}\n",
+      "expected_refusal_detail": "global or external variable storage"
+    }
+  ]
+}

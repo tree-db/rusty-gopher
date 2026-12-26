@@ -27,6 +27,7 @@ type typedIRSharedPointerPlan struct {
     values map[IRTypeID]bool
     emptyInterface bool
     workerGlobals *typedIRWorkerGlobals
+    parentMaps *typedIRParentMaps
     spawned map[IRSymbolID]*IRFunction
     interfaceSites map[typedIRSharedInterfaceSite]typedIRSharedInterfaceBinding
     selectSites map[typedIRSharedInterfaceSite]typedIRSharedSelectBinding
@@ -137,14 +138,16 @@ func prepareTypedIRSharedPointers(p *IRProgram, q *typedIRInterfacePlanner) (*ty
     // A separately checked immutable numeric snapshot is the only exception
     // to the ordinary shared carrier's exclusion of global slots.
     var workerGlobals *typedIRWorkerGlobals
+    var parentMaps *typedIRParentMaps
     if empty {
         var ok bool
-        workerGlobals,ok=prepareTypedIRWorkerGlobals(p,q)
+        parentMaps=prepareTypedIRParentMaps(p,q)
+        workerGlobals,ok=prepareTypedIRWorkerGlobals(p,q,parentMaps)
         if !ok{return fail("global or external variable storage")}
     }else{
         for _,sym:=range p.Symbols[1:] { if sym.Kind==IRSymbolVar && (sym.Global||sym.External) { return fail("global or external variable storage") } }
     }
-    plan:=&typedIRSharedPointerPlan{program:p,values:map[IRTypeID]bool{},emptyInterface:empty,workerGlobals:workerGlobals,spawned:map[IRSymbolID]*IRFunction{},interfaceSites:map[typedIRSharedInterfaceSite]typedIRSharedInterfaceBinding{},selectSites:map[typedIRSharedInterfaceSite]typedIRSharedSelectBinding{}}
+    plan:=&typedIRSharedPointerPlan{program:p,values:map[IRTypeID]bool{},emptyInterface:empty,workerGlobals:workerGlobals,parentMaps:parentMaps,spawned:map[IRSymbolID]*IRFunction{},interfaceSites:map[typedIRSharedInterfaceSite]typedIRSharedInterfaceBinding{},selectSites:map[typedIRSharedInterfaceSite]typedIRSharedSelectBinding{}}
     outer:=map[*IRFunction]map[IRSymbolID]bool{}
     if empty {
         if q==nil||q.program!=p||q.stock==nil||q.stock.program!=p||q.stock.bindings==nil||q.inventoryPending{return fail("missing complete checked dynamic/closure owner")}
@@ -171,6 +174,7 @@ func prepareTypedIRSharedPointers(p *IRProgram, q *typedIRInterfacePlanner) (*ty
     slot:=func(id IRSymbolID)bool{
         if id==0 || int(id)>=len(p.Symbols) { return false }
         s:=p.Symbols[id]
+        if parentMaps.slot(id){return true}
         return s.ID==id && s.Kind==IRSymbolVar && !s.External && (!s.Global||workerGlobals.allows(id)) && checked(s.Type,true)
     }
     for _,f:=range p.Functions {
@@ -189,10 +193,10 @@ func prepareTypedIRSharedPointers(p *IRProgram, q *typedIRInterfacePlanner) (*ty
         if len(captured)!=len(outer[f]){return fail("incomplete actual immutable captured root census")}
         for _,id:=range f.Captures{if !literal||!slot(id){return fail("unproved spawned lexical capture carrier")}}
         for _,ids:=range [][]IRSymbolID{f.Params,f.Results,f.Locals} { for _,id:=range ids { if !slot(id) { return fail("unproved local storage carrier") } } }
-        for _,v:=range f.Values[1:] { if v.ID==0 || !checked(v.Type,false) { return fail("unproved evaluated value carrier") } }
+        for _,v:=range f.Values[1:] { if v.ID==0 || (!parentMaps.value(f,v.ID)&&!checked(v.Type,false)) { return fail("unproved evaluated value carrier") } }
         for _,place:=range f.Places[1:] {
             if place.Kind==IRPlaceBlank { continue }
-            if !checked(place.Type,true) { return fail("unproved addressable root/projection carrier") }
+            if !parentMaps.place(f,place.ID)&&!checked(place.Type,true) { return fail("unproved addressable root/projection carrier") }
             switch place.Kind {
             case IRPlaceSymbol: if !slot(place.Symbol) { return fail("global or unproved slot") }
             case IRPlaceIndex,IRPlaceField,IRPlaceDeref:
@@ -211,6 +215,8 @@ func prepareTypedIRSharedPointers(p *IRProgram, q *typedIRInterfacePlanner) (*ty
                 switch i.Op {
                 case IRConst,IRDeclare,IRZero,IRLoad,IRStore,IRUnary,IRTuple,IRExtract,
                     IRLen,IRCap,IRMake,IRNew,IRComposite,IRIsNil,IRChanSend,IRChanRecv:
+                case IRMapLookup:
+                    if len(i.Places)!=1||!parentMaps.lookup(f,i.Places[0]){return fail("map access outside checked local parent")}
                 case IRAddress:
                     if empty&&!typedIRSharedAddressProjectionSafe(p,f,i){return fail("unproved address projection from interface-bearing shared storage")}
                 case IRConvert:

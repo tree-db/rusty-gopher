@@ -31,10 +31,10 @@ func typedIRWorkerPlainGlobal(p *IRProgram,t types.Type)(size int64, array bool,
     size=p.GoSizes.Sizeof(t);ok=size>0&&size<=16384;return
 }
 
-func prepareTypedIRWorkerGlobals(p *IRProgram,q *typedIRInterfacePlanner)(*typedIRWorkerGlobals,bool){
+func prepareTypedIRWorkerGlobals(p *IRProgram,q *typedIRInterfacePlanner,m *typedIRParentMaps)(*typedIRWorkerGlobals,bool){
     // Do not widen programs with no globals or workers that solely use pointers.
     has:=false
-    for _,s:=range p.Symbols[1:]{if s.Kind==IRSymbolVar&&(s.Global||s.External){has=true;break}}
+    for _,s:=range p.Symbols[1:]{if s.Kind==IRSymbolVar&&(s.Global||s.External)&&!m.slot(s.ID){has=true;break}}
     if !has{return nil,true}
     if len(p.Packages)!=2||p.Entry==0||q==nil||q.program!=p||q.stock==nil||!q.stock.matches(p,q)||q.familyBindings==nil||q.familyBindings.Graph==nil||p.checkSourceSnapshot()!=nil||!typedIRSharedChannelStartupNoWorkers(p){return nil,false}
     entry:=p.Function(p.Entry)
@@ -47,7 +47,7 @@ func prepareTypedIRWorkerGlobals(p *IRProgram,q *typedIRInterfacePlanner)(*typed
     origins:=map[IRSymbolID]*types.Var{}
     sizes:=map[IRSymbolID]int64{}
     for _,s:=range p.Symbols[1:]{
-        if s.Kind!=IRSymbolVar||!s.Global&&!s.External{continue}
+        if s.Kind!=IRSymbolVar||!s.Global&&!s.External||m.slot(s.ID){continue}
         if s.External||s.Package!=1||s.Type==0||int(s.Type)>=len(p.Types){return nil,false}
         obj,yes:=s.Object.(*types.Var)
         if !yes||obj.Pkg()!=owner.Type||obj.Parent()!=owner.Type.Scope()||owner.Type.Scope().Lookup(obj.Name())!=obj||!types.Identical(obj.Type(),p.Types[s.Type].Go){return nil,false}
