@@ -18,6 +18,7 @@ import (
 // remain authoritative. The earlier ordinary output path is unchanged.
 type typedIRMaintenanceOptions struct {
 	Enabled bool
+	DependencyReview bool // explicit ordinary v1 source-only review evidence
 	Previous, Candidate string
 	PreviousLedgerSHA256 string // explicit trusted prior V10-derived ownership ledger digest
 }
@@ -56,6 +57,7 @@ type typedIRManualMaintenanceReport struct {
 	Omissions []typedIRManualMaintenanceOmissionRow `json:"omissions,omitempty"`
 	OmissionReceiptSHA256 string `json:"omission_receipt_sha256,omitempty"`
 	DependencyCapsule *typedIRManualMaintenanceCapsuleContext `json:"dependency_capsule,omitempty"`
+	dependencyReview *typedIRManualDirectDependencyReport // separate opt-in owned sidecar, not v1 report JSON
 }
 type typedIRMaintenanceModuleFile struct {
 	path string
@@ -273,7 +275,8 @@ func typedIRMaintenanceEntryPackage(p *IRProgram)(string,error){
 }
 
 func prepareTypedIRManualMaintenance(p *IRProgram,opts typedIRMaintenanceOptions,out string,modules *typedIRMaintenanceModuleSnapshot)(*typedIRManualMaintenanceTxn,error){
-	if !opts.Enabled{if opts.PreviousLedgerSHA256!=""{return nil,fmt.Errorf("trusted previous ledger digest requires explicit V10-derived maintenance")};return nil,nil}
+	if !opts.Enabled{if opts.DependencyReview{return nil,fmt.Errorf("direct dependency review requires explicit ordinary active v1 maintenance")};if opts.PreviousLedgerSHA256!=""{return nil,fmt.Errorf("trusted previous ledger digest requires explicit V10-derived maintenance")};return nil,nil}
+	if opts.DependencyReview&&(p==nil||p.archiveSource!=nil||p.ownedV7!=nil||p.externalPlan!=nil||p.externalValueStartup!=nil||p.dependencyCapsuleInput!=nil||p.selectedSourceModules!=nil||p.manualResourcePlan!=nil||p.manualOrdinaryResources!=nil||opts.Candidate!=""||opts.PreviousLedgerSHA256!=""){return nil,fmt.Errorf("direct dependency review requires actual ordinary active v1 manual body maintenance")}
 	derived:=p!=nil&&p.ownedV7!=nil&&p.ownedV7.manifest.Schema==typedIROwnedV10Schema
 	if derived&&opts.Previous!=""&&!typedIRManualCanonicalDigest(opts.PreviousLedgerSHA256){return nil,fmt.Errorf("V10-derived previous generation requires explicit trusted previous ownership ledger SHA256")}
 	if opts.PreviousLedgerSHA256!=""&&(!derived||opts.Previous==""){return nil,fmt.Errorf("trusted previous ledger digest is only for V10-derived previous generation")}
@@ -345,8 +348,10 @@ func(t *typedIRManualMaintenanceTxn) attach()error{
 	p:=t.p
 	if p.ownedV7!=nil{if p.ownedV7.manifest.Schema==typedIROwnedV10Schema{return t.attachDerived()};return t.attachOwned()}
 	methodProfile:=""
+	if t.opts.DependencyReview&&p.manualPlan==nil{return fmt.Errorf("direct dependency review requires actual ordinary active v1 manual body ownership")}
 	if p.manualPlan!=nil{
 		m,err:=typedIRManualDecode(p.manualPlan.manifest);if err!=nil{return err}
+		if t.opts.DependencyReview&&(m.Schema!="go2rust-manual-adapters/v1"||len(p.manualPlan.decls)==0||len(m.Initializers)!=0||len(m.Omissions)!=0||p.manualPlan.bodylessOnly){return fmt.Errorf("direct dependency review requires actual ordinary active v1 manual body ownership")}
 		if m.Schema=="go2rust-manual-adapters/v4"{methodProfile="go2rust-manual-maintenance/v3"}
 		if m.Schema=="go2rust-manual-adapters/v5"{methodProfile="go2rust-manual-maintenance/v4"}
 		if m.Schema=="go2rust-manual-adapters/v6"{methodProfile="go2rust-manual-maintenance/v5"}
@@ -627,6 +632,14 @@ func(t *typedIRManualMaintenanceTxn) finish(b *typedIRInstanceBindings,maps ...*
 	sort.Slice(r.Declarations,func(i,j int)bool{return r.Declarations[i].ID<r.Declarations[j].ID})
 	sort.Strings(r.Promoted)
 	if err:=t.finishExtended(b,r,&extras);err!=nil{return nil,nil,err}
+	if t.opts.DependencyReview{
+		if capture!=nil{return nil,nil,fmt.Errorf("direct dependency review does not admit physical Rust source-map profile")}
+		review,err:=t.directDependencyReview(r);if err!=nil{return nil,nil,err}
+		if _,exists:=files[typedIRManualDirectDependencyReviewPath];exists{return nil,nil,fmt.Errorf("duplicate direct dependency review report")}
+		raw,err:=json.MarshalIndent(review,"","  ");if err!=nil{return nil,nil,err}
+		files[typedIRManualDirectDependencyReviewPath]=append(raw,'\n')
+		r.dependencyReview=review
+	}
 	if p.archiveSource!=nil&&r.Schema!=typedIRArchivedMaintenanceSchema{return nil,nil,fmt.Errorf("different archived manual maintenance schema")}
 	if _,exists:=files[typedIRManualMaintenancePath];exists{return nil,nil,fmt.Errorf("duplicate maintenance report")}
 	raw,err:=json.MarshalIndent(r,"","  ");if err!=nil{return nil,nil,err}
@@ -666,6 +679,11 @@ func typedIRPrintManualMaintenance(r *typedIRManualMaintenanceReport,changes []t
 	for _,row:=range r.Initializers{fmt.Printf("  manual_initializer %s (InitOrder %d)\n",row.ID,row.InitOrdinal)}
 	for _,row:=range r.Omissions{fmt.Printf("  omitted_unreached %s\n",row.ID)}
 	if r.DependencyCapsule!=nil{fmt.Println("  fixed dependency capsule: existing explicit source/effect/provider authority retained")}
+	if r.dependencyReview!=nil{
+		changes,unknown:=0,0
+		for _,owner:=range r.dependencyReview.Owners{changes+=len(owner.Changes);unknown+=len(owner.UnknownSites)}
+		fmt.Printf("manual-dependency-review: %d direct declaration changes, %d unknown sites; %s; transitive dependencies not analyzed\n",changes,unknown,r.dependencyReview.PreviousObservation)
+	}
 	if r.CandidateID!=""{fmt.Printf("candidate %s: generated by this compiler; not promoted or behavior-qualified\n",r.CandidateID)}
 	for _,id:=range r.Promoted{fmt.Printf("explicit generated ownership: %s (qualification still required)\n",id)}
 	if changes!=nil{
