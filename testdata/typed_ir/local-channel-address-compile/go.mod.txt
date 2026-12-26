@@ -1,0 +1,3 @@
+module example.invalid/local-channel-address-compile
+
+go 1.26.3

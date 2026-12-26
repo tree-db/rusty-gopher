@@ -21,7 +21,11 @@ type typedIRSharedChannelGlobal struct {
 // Until a genuine startup effect proof exists, no Go invocation,
 // deferred/indirect/interface call, opaque native call or unknown
 // operation can precede any certified one-time channel store.
-func typedIRSharedChannelStartupNoWorkers(p *IRProgram)bool{
+func typedIRSharedChannelStartupNoWorkers(p *IRProgram)bool{return typedIRSharedChannelStartupNoWorkersMode(p,false)}
+// This provisional no-worker fence admits the exact pure checked scalar
+// complex operations only for the independently validated ordinary region.
+func typedIRRegionStartupNoWorkers(p *IRProgram)bool{return typedIRSharedChannelStartupNoWorkersMode(p,true)}
+func typedIRSharedChannelStartupNoWorkersMode(p *IRProgram,regionComplex bool)bool{
     seen:=map[IRSymbolID]bool{}
     var visit func(*IRFunction)bool
     visit=func(f *IRFunction)bool{
@@ -46,7 +50,14 @@ func typedIRSharedChannelStartupNoWorkers(p *IRProgram)bool{
                     s:=p.Symbols[op.Symbol]
                     if s.Kind==IRSymbolBuiltin{
                         if s.Object!=types.Universe.Lookup(s.Name){return false}
-                        switch s.Name{case "print","println","panic","close","min","max":default:return false}
+                        switch s.Name{
+                        case "print","println","panic","close","min","max":
+                        case "complex","real","imag":
+                            if !regionComplex{return false}
+                            check:=irRustEmitter{p:p,fn:f,complexScalars:true}
+                            if _,err:=check.complexBuiltin(op,s);err!=nil{return false}
+                        default:return false
+                        }
                     }else{
                         target:=p.Function(op.Symbol)
                         if s.Kind!=IRSymbolFunc||s.External||target==nil||target.Receiver!=0||target.Instance!=op.Instance||!visit(target){return false}
