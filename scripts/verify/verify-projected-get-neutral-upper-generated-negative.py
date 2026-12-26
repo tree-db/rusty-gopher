@@ -9,7 +9,7 @@ HELPER_SHA="e18915b375d7a9dc00cc88633880d46e59de0263811e1730f79a4a574c5f5139"
 GO_PIN=(15434598,"d68b7abbc40d0844f673f6cf06ae3cded225c50437c6454fa37ef178d079fe65")
 RUST_PIN=(656984,"bd1875234c27f9f0c9f9c700ade69f7e83d25e368f38407d32b4b0e2cbc2426d")
 CARGO_PIN=(40754960,"6bbe4f5601b419b69ec2001b5e64c997770f620e1493ad7007b78e505457796f")
-INPUT_PINS={"neutral_hand.rs":(1938,"147771c9c070cf443d1a562d5d2ea3993411b6af94f53ff23c45d62f1d15d75f"),"neutral_driver.rs":(1475,"cb4e4562988739ed97c8d907a76e3b8d3b5f4b672d7b47fbd04f7cf8e0e84490")}
+INPUT_PINS={"neutral_hand.rs":(1938,"147771c9c070cf443d1a562d5d2ea3993411b6af94f53ff23c45d62f1d15d75f"),"neutral_driver.rs":(1460,"e3a533216393a14a5f08883ff01c810b5d3ff2ab9e01ef00244f20ffe59e34c2")}
 PRIOR=(4379573,"e063aedb1efc34c6edf8b68ac9de62a4e608041f7a242a78b34792db1edb32c1")
 RECEIPT="go2rust-projected-get-neutral-emission.json"
 BIN="projected_get_neutral"
@@ -116,15 +116,36 @@ def retain_upper_actual_without_execution(nd,proof,archive):
             req(checked_json(z.read(name+".status.json"))["exit"]==0 and z.read(name+".stdout")==b"" and nd.pin(z.read(name+".stderr"))=={"bytes":492071,"sha256":"75236cb0c8dddd01a73bbc3d1f7a4e56632d5eb4915722cfd21738c99abfe1f6"},"different prior positive raw observation")
     nd.write(proof/"RETAINED-PRIOR-ACTUAL-UPPER-QUALIFICATION.zip",raw)
 
+def retain_measured_generated_refusal_stop(nd,proof,archive):
+    raw=nd.raw(archive,(6536758,"9cbf783017485a1f20a1d194553a57be26d819a77ce62c19b314d406c2d44851"))
+    with zipfile.ZipFile(io.BytesIO(raw)) as z:
+        rows=z.infolist();ix={r.filename:r for r in rows}
+        req(len(rows)==len(ix)==91 and sum(r.file_size for r in rows)==11418471,"different exact prior generated refusal raw roster")
+        pins={}
+        for name,row in ix.items():
+            p=Path(name);req(name and not p.is_absolute() and p.as_posix()==name and ".." not in p.parts and "." not in p.parts and "\\" not in name and not row.is_dir() and not row.flag_bits&1 and stat.S_IFMT(row.external_attr>>16) in (0,stat.S_IFREG) and 0<=row.file_size<=128*1024*1024,"different prior refusal regular archive member")
+            data=z.read(row);req(len(data)==row.file_size,"different prior raw expanded size");pins[name]=nd.pin(data)
+        req(sha("".join(f"{n} {p['bytes']} {p['sha256']}\n" for n,p in sorted(pins.items())).encode())=="1965912fc8fc140d0013c0c88e54fc726d51fb361fec7eaa4cfc933292d12ecf","different authenticated actual prior generated refusal raw roster")
+        req(checked_json(z.read("STOP.json"))["new_native_stage_started"] is False and all(checked_json(z.read(n+"-build.status.json"))["exit"]==0 for n in ("debug","release")),
+            "different actual prior two Rust builds and no native")
+        prefix="debug-generated-found-max-plus-one-refusal"
+        req(checked_json(z.read(prefix+".status.json"))["exit"]==101
+            and b"unsupported projected value bound" in z.read(prefix+".stderr")
+            and b"unsupported projected lower bytes or byte budget" in z.read(prefix+".stderr")
+            and "release-generated-found-max-plus-one-refusal.status.json" not in ix,"different measured diagnostic mismatch after actual generated adapter bound rejection")
+        req(z.read("RETAINED-PRIOR-ACTUAL-UPPER-QUALIFICATION.zip")==nd.raw(proof/"RETAINED-PRIOR-ACTUAL-UPPER-QUALIFICATION.zip"),"different actual prior positive evidence")
+    nd.write(proof/"RETAINED-PRIOR-ACTUAL-GENERATED-REFUSAL-STOP.zip",raw)
+
 def main():
     global PHASE,PROOF,NATIVE_STARTED
-    p=argparse.ArgumentParser();p.add_argument("--repository",type=Path,required=True);p.add_argument("--evidence",type=Path,required=True);p.add_argument("--qualified-neutral-artifact",type=Path,required=True);p.add_argument("--qualified-upper-artifact",type=Path,required=True)
+    p=argparse.ArgumentParser();p.add_argument("--repository",type=Path,required=True);p.add_argument("--evidence",type=Path,required=True);p.add_argument("--qualified-neutral-artifact",type=Path,required=True);p.add_argument("--qualified-upper-artifact",type=Path,required=True);p.add_argument("--measured-negative-stop-artifact",type=Path,required=True)
     a=p.parse_args();repo=a.repository.resolve(strict=True);proof=a.evidence
     req(sys.platform=="linux" and os.uname().machine=="x86_64" and proof.is_absolute()
         and proof.parent.resolve(strict=True)==proof.parent and not os.path.lexists(proof),"different exact fresh neutral qualification host")
     proof.mkdir();PROOF=proof;work=proof.with_name(proof.name+"-work");work.mkdir()
     nd=load_helpers(repo)
     retain_upper_actual_without_execution(nd,proof,a.qualified_upper_artifact)
+    retain_measured_generated_refusal_stop(nd,proof,a.measured_negative_stop_artifact)
     PHASE="authenticate_exact_current_neutral_source_and_hand_assets"
     fixture,fixture_before=source_inputs(nd,repo,proof,work)
     home=work/"home";tmp=work/"tmp"

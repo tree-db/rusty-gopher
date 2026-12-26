@@ -15,7 +15,7 @@ pub(crate) fn run(){
     std::panic::set_hook(previous);
     let payload=match observed{Err(payload)=>payload,Ok(_)=>panic!("malformed provider Found65537 unexpectedly admitted")};
     let message=payload.downcast_ref::<&str>().copied().or_else(||payload.downcast_ref::<String>().map(String::as_str));
-    assert_eq!(message,Some("unsupported projected lower bytes or byte budget"));
+    assert_eq!(message,Some("unsupported projected value bound"));
     assert_eq!(neutral_hand::returned_found_bytes(),65537);
     assert_eq!(neutral_hand::audit_counts(),(1,0,1));
     let state=take_local_resource_state(&view).expect("actual neutral monotone retire").expect("live owner");

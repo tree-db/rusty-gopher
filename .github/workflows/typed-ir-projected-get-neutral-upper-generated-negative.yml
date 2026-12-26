@@ -43,10 +43,10 @@ jobs:
           test "$(git diff --name-only HEAD^1 HEAD | LC_ALL=C sort)" = "$expected"
           test -z "$(git status --porcelain=v1 --untracked-files=all)"
           printf '%s  %s\n' \
-            '0b0a7884f1cf356368f8051b62f53304d92ef5b929612e51e4282d789b59f507' scripts/verify/verify-projected-get-neutral-upper-generated-negative.py \
+            '2ac33ef931521499c12fa4313eeb03431f6ff11731de0e479cfc6c330159feed' scripts/verify/verify-projected-get-neutral-upper-generated-negative.py \
             'e18915b375d7a9dc00cc88633880d46e59de0263811e1730f79a4a574c5f5139' scripts/verify/verify-neutral-owned-resource-lifecycle.py \
             '147771c9c070cf443d1a562d5d2ea3993411b6af94f53ff23c45d62f1d15d75f' testdata/typed_ir/projected_get_neutral_upper_generated_negative/neutral_hand.rs \
-            'cb4e4562988739ed97c8d907a76e3b8d3b5f4b672d7b47fbd04f7cf8e0e84490' testdata/typed_ir/projected_get_neutral_upper_generated_negative/neutral_driver.rs \
+            'e3a533216393a14a5f08883ff01c810b5d3ff2ab9e01ef00244f20ffe59e34c2' testdata/typed_ir/projected_get_neutral_upper_generated_negative/neutral_driver.rs \
             | sha256sum --strict --check
           python3 - <<'PY'
           import ast,pathlib
@@ -120,6 +120,7 @@ jobs:
             printf '%s  %s\n' "$digest" "$out.partial" | sha256sum --strict --check
             mv "$out.partial" "$out"; chmod 0444 "$out"
           }
+          fetch_exact 17894606316 6536758 '9cbf783017485a1f20a1d194553a57be26d819a77ce62c19b314d406c2d44851' "$tmp/measured-negative-stop.zip"
           fetch_exact 17892894167 4475028 '9c106c8a008f998059c9bb61117da484b3c803e125f730550081a1f7a927a228' "$tmp/qualified-upper-actual.zip"
           fetch_exact 17889628874 4379573 'e063aedb1efc34c6edf8b68ac9de62a4e608041f7a242a78b34792db1edb32c1' "$tmp/qualified-neutral-get-source.zip"
       - name: Fresh distinct capacity observations, no historical application execution
@@ -127,7 +128,7 @@ jobs:
         run: |
           set -euo pipefail
           proof="$RUNNER_TEMP/projected-get-neutral-upper-generated-negative-proof"
-          python3 scripts/verify/verify-projected-get-neutral-upper-generated-negative.py --repository "$GITHUB_WORKSPACE" --evidence "$proof" --qualified-neutral-artifact "$RUNNER_TEMP/qualified-neutral-get-source.zip" --qualified-upper-artifact "$RUNNER_TEMP/qualified-upper-actual.zip"
+          python3 scripts/verify/verify-projected-get-neutral-upper-generated-negative.py --repository "$GITHUB_WORKSPACE" --evidence "$proof" --qualified-neutral-artifact "$RUNNER_TEMP/qualified-neutral-get-source.zip" --qualified-upper-artifact "$RUNNER_TEMP/qualified-upper-actual.zip" --measured-negative-stop-artifact "$RUNNER_TEMP/measured-negative-stop.zip"
           test -f "$proof/RESULT.json"
           test ! -e "$proof/STOP.json"
           test -z "$(git status --porcelain=v1 --untracked-files=all)"
