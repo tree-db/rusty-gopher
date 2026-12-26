@@ -1,0 +1,88 @@
+{
+  "cases": [
+    {
+      "id": "ordinary-variadic-constant-index-disjoint-boxed-tags",
+      "source": "package main\nfunc second(values ...any)any{return values[1]}\nfunc answer(n int)int{\n got:=second(\"first\",[]int{n},map[int]int{1:n})\n var other any=map[int]int{2:n}\n if got==other{return 0};return n+2\n}\nfunc deliver(c chan any){c<-uint16(4)}\nfunc main(){c:=make(chan any,1);go deliver(c);println(answer(9),(<-c).(uint16))}\n",
+      "expected": "11 4\n",
+      "markers": [
+        "crate::go_memory::Slice<",
+        "crate::go_interface::InterfaceValue",
+        ".go_equal(",
+        "std::thread::spawn(move ||"
+      ],
+      "linked_runtime": [
+        "go_memory.rs",
+        "go_interface.rs",
+        "go_shared_empty_interface.rs"
+      ]
+    },
+    {
+      "id": "ordinary-readonly-slice-header-alias-and-return",
+      "source": "package main\ntype Left []int\ntype Right []int\nfunc pass(values []any)[]any{return values}\nfunc read[T any](values []any)any{alias:=values;return alias[0]}\nfunc answer(n int)int{\n data:=[]any{Left{n},Right{n+1}}\n alias:=pass(data);got:=read[uint16](alias)\n var other any=Right{n}\n if got==other{return 0};return n+3\n}\nfunc deliver(c chan any){c<-uint8(5)}\nfunc main(){c:=make(chan any,1);go deliver(c);println(answer(7),(<-c).(uint8))}\n",
+      "expected": "10 5\n",
+      "markers": [
+        "crate::go_memory::Slice<",
+        "crate::go_interface::InterfaceValue",
+        ".go_equal(",
+        "std::thread::spawn(move ||"
+      ],
+      "linked_runtime": [
+        "go_memory.rs",
+        "go_interface.rs",
+        "go_shared_empty_interface.rs"
+      ]
+    },
+    {
+      "id": "ordinary-finite-alternative-backings-fixed-index",
+      "source": "package main\nfunc pick(values []any)any{return values[1]}\nfunc answer(n int)int{\n var values []any\n if n%2==0{values=[]any{map[int]int{1:n},int32(n)}}else{values=[]any{[]int{n},uint32(n)}}\n got:=pick(values)\n var other any=map[int]int{2:n}\n if got==other{return 0};return n+4\n}\nfunc deliver(c chan any){c<-uint16(9)}\nfunc main(){c:=make(chan any,1);go deliver(c);println(answer(6),answer(9),(<-c).(uint16))}\n",
+      "expected": "10 13 9\n",
+      "markers": [
+        "crate::go_memory::Slice<",
+        "crate::go_interface::InterfaceValue",
+        ".go_equal(",
+        "std::thread::spawn(move ||"
+      ],
+      "linked_runtime": [
+        "go_memory.rs",
+        "go_interface.rs",
+        "go_shared_empty_interface.rs"
+      ]
+    },
+    {
+      "id": "ordinary-explicit-variadic-spread-constant-index",
+      "source": "package main\nfunc choose(values ...any)any{return values[2]}\nfunc answer(n int)int{\n pool:=[]any{map[int]int{1:n},[]int{n},&n}\n got:=choose(pool...)\n var other any=[]int{n}\n if got==other{return 0};return n+5\n}\nfunc deliver(c chan any){c<-uint8(3)}\nfunc main(){c:=make(chan any,1);go deliver(c);println(answer(8),(<-c).(uint8))}\n",
+      "expected": "13 3\n",
+      "markers": [
+        "crate::go_memory::Slice<",
+        "crate::go_interface::InterfaceValue",
+        ".go_equal(",
+        "std::thread::spawn(move ||"
+      ],
+      "linked_runtime": [
+        "go_memory.rs",
+        "go_interface.rs",
+        "go_shared_empty_interface.rs"
+      ]
+    },
+    {
+      "id": "ordinary-mutated-slice-alias-backing-widens-tags",
+      "source": "package main\nfunc read(values []any)any{return values[0]}\nfunc answer(n int)int{\n data:=[]any{[]int{n}};alias:=data;alias[0]=map[int]int{1:n}\n got:=read(data);var other any=map[int]int{2:n}\n if n<0{if got==other{return 1}}\n return n\n}\nfunc deliver(c chan any){c<-uint8(5)}\nfunc main(){c:=make(chan any,1);go deliver(c);println(answer(9),(<-c).(uint8))}\n",
+      "refuse": true
+    },
+    {
+      "id": "ordinary-unknown-slice-index-keeps-conservative-tag-set",
+      "source": "package main\nfunc read(values []any,i int)any{return values[i]}\nfunc answer(n int)int{\n data:=[]any{[]int{n},map[int]int{1:n}}\n got:=read(data,n%2);var other any=map[int]int{2:n}\n if n<0{if got==other{return 1}}\n return n\n}\nfunc deliver(c chan any){c<-uint8(6)}\nfunc main(){c:=make(chan any,1);go deliver(c);println(answer(8),(<-c).(uint8))}\n",
+      "refuse": true
+    },
+    {
+      "id": "ordinary-addressed-interface-element-widens-backing",
+      "source": "package main\nfunc read(values []any)any{return values[0]}\nfunc answer(n int)int{\n data:=[]any{[]int{n}};p:=&data[0];*p=map[int]int{1:n}\n got:=read(data);var other any=map[int]int{2:n}\n if n<0{if got==other{return 1}}\n return n\n}\nfunc deliver(c chan any){c<-uint8(7)}\nfunc main(){c:=make(chan any,1);go deliver(c);println(answer(4),(<-c).(uint8))}\n",
+      "refuse": true
+    },
+    {
+      "id": "ordinary-transitive-slice-formal-write-widens-backing",
+      "source": "package main\nfunc alter(values []any,n int){values[0]=map[int]int{1:n}}\nfunc read(values []any)any{return values[0]}\nfunc answer(n int)int{\n data:=[]any{[]int{n}};alter(data,n)\n got:=read(data);var other any=map[int]int{2:n}\n if n<0{if got==other{return 1}}\n return n\n}\nfunc deliver(c chan any){c<-uint8(8)}\nfunc main(){c:=make(chan any,1);go deliver(c);println(answer(3),(<-c).(uint8))}\n",
+      "refuse": true
+    }
+  ]
+}
