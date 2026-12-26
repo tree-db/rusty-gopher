@@ -136,7 +136,19 @@ def runtime_stage(repo, proof, work):
     cargo_home=work/"cargo-home"; cargo_home.mkdir()
     tmp=work/"rust-tmp"; tmp.mkdir()
     target=work/"target"
-    build_env={"PATH":str(rustc.parent)+":/usr/bin:/bin","HOME":str(build_home),"CARGO_HOME":str(cargo_home),"RUSTC":str(rustc),
+    # The hosted /usr/bin and its /bin alias may contain Go. Supply
+    # only the actual C linker driver and binutils needed for a stock
+    # dependency-free Rust executable; keep all general system paths out.
+    native_tools=work/"rust-native-tools"; native_tools.mkdir()
+    native_tool_receipt={}
+    for name in ("cc","as","ld"):
+        original=Path("/usr/bin")/name
+        tool=original.resolve(strict=True)
+        require(tool.is_file() and os.access(tool,os.X_OK),"required actual native linker tool unavailable")
+        (native_tools/name).symlink_to(tool)
+        native_tool_receipt[name]={"path":str(tool),"sha256":digest(tool.read_bytes())}
+    emit(proof/"rust-native-tools.json",native_tool_receipt)
+    build_env={"PATH":str(rustc.parent)+":"+str(native_tools),"HOME":str(build_home),"CARGO_HOME":str(cargo_home),"RUSTC":str(rustc),
                "CARGO_TARGET_DIR":str(target),"CARGO_NET_OFFLINE":"true","TMPDIR":str(tmp),"LC_ALL":"C","TZ":"UTC"}
     require(shutil.which("go",path=build_env["PATH"]) is None,"Go present in Rust build PATH")
     raw,_=enforce(capture(proof,"rust-version",[rustc,"--version"],work,build_env),"Rust version")

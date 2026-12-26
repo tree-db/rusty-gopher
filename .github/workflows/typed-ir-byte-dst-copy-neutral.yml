@@ -38,7 +38,7 @@ jobs:
           test "$(git diff --name-only --no-renames "$expected_base" "$EVENT_HEAD" | LC_ALL=C sort)" = "$paths"
           test "$(git hash-object testdata/typed_ir/byte_dst_copy_neutral/go.mod.txt)" = '5381628296ab08c52d7ca0f0c1cce9d0faf03562'
           test "$(git hash-object testdata/typed_ir/byte_dst_copy_neutral/main.go.txt)" = 'c86bd4175cfc785e0e301f55069eec8a31053a6e'
-          test "$(git hash-object scripts/verify/verify-typed-ir-byte-dst-copy-neutral.py)" = 'cde861b8761a2861b35d5d756363cfded274544c'
+          test "$(git hash-object scripts/verify/verify-typed-ir-byte-dst-copy-neutral.py)" = '8d8fa14f35727a1e1324be7d4f3aad3e8e822bfe'
           python3 -B -c 'import ast,pathlib; ast.parse(pathlib.Path("scripts/verify/verify-typed-ir-byte-dst-copy-neutral.py").read_text(encoding="utf-8"))'
           test -z "$(git status --porcelain=v1 --untracked-files=all)"
       - uses: actions/setup-go@924ae3a1cded613372ab5595356fb5720e22ba16
