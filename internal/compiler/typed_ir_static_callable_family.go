@@ -120,6 +120,58 @@ func typedIRStaticCallableDominates(f *IRFunction,def,use typedIRStaticCallableP
     return ok&&!without[use.block]
 }
 
+// Both immediate and independently closed retained local method values
+// require the actual selected receiver sample, exact concrete target, and
+// the same no-adaptation proof. Retention never changes what was sampled.
+func typedIRStaticCallableMethodFormation(b *typedIRInstanceBindings,caller,target *IRFunction,source *Package,parent *typedIRInstance,selector *ast.SelectorExpr,ref typedIRCallableRef,ctor IRInstr,producer typedIRStaticCallablePosition,definitionCount map[IRValueID]int,dominates func(typedIRStaticCallablePosition,typedIRStaticCallablePosition)bool,index *typedIRStaticCallableIndex)bool{
+    p:=b.Program
+    if selector==nil||ref.Kind!=typedIRBoundMethod||ref.Instance!=ctor.Instance||
+        ref.Origin==nil||ref.Selection==nil||ref.Selection!=source.Info.Selections[selector]||
+        ref.Selection.Kind()!=types.MethodVal||ref.ReceiverBase!=selector.X||
+        ref.Closure!=0||target.Closure!=0||target.Receiver==0||ctor.Closure!=0||
+        len(ctor.Inputs)!=1||len(ctor.Places)!=0||len(ctor.FieldPath)!=0||len(ref.ReceiverPath)!=0||
+        !(ctor.Receiver==IRReceiverCopy||ctor.Receiver==IRReceiverPointer)||
+        ctor.Receiver!=irCallableReceiverMode(ref.ReceiverMode)||
+        !typedIRMethodSiteIdentical(ref.ReceiverType,ref.DeclaredReceiver){return false}
+    chosen,method,actual,err:=typedIRConcreteMethodSelection(parent,ref.Selection)
+    if err!=nil||chosen==nil||method==nil||method.Origin()!=ref.Origin||
+        !typedIRMethodSiteIdentical(actual,ref.ReceiverType)||chosen.Indirect()!=ref.Indirect{return false}
+    root,declaring,fields,dynamic,err:=typedIRRootForConcreteSelection(chosen,actual)
+    inst:=b.Graph.Instance(target.Instance)
+    if err!=nil||dynamic||inst==nil||root.Func!=inst.Origin||inst.Origin!=ref.Origin||
+        !typedIRSameArgs(root.TypeArgs,inst.Args)||len(fields)!=0||
+        !typedIRMethodSiteIdentical(declaring,ref.DeclaredReceiver)||inst.Signature==nil||
+        inst.Signature.Recv()==nil||!typedIRMethodSiteIdentical(inst.Signature.Recv().Type(),declaring){
+        return false
+    }
+    sample:=ctor.Inputs[0]
+    if definitionCount[sample]!=1||!typedIRMethodSiteIdentical(
+        typedIRMethodSiteValueType(p,caller,sample),declaring){return false}
+    _,ptr:=declaring.Underlying().(*types.Pointer)
+    if ptr!=(ctor.Receiver==IRReceiverPointer){return false}
+    // The selected actual receiver must itself be the prior
+    // sampled value of this source expression, or exact load of
+    // its checked addressable place. It is NOT a family formal.
+    var sampleOp IRInstr
+    var samplePos typedIRStaticCallablePosition
+    if index!=nil{
+        var ok bool;sampleOp,ok=index.producer(sample);if !ok{return false}
+        samplePos=index.positions[sample]
+    }else{for j:=1;j<len(caller.Blocks);j++{for k,op:=range caller.Blocks[j].Instrs{
+        for _,id:=range op.Results{if id==sample{sampleOp=op;samplePos=typedIRStaticCallablePosition{IRBlockID(j),k}}}
+    }}}
+    if !dominates(samplePos,producer){return false}
+    recvSpan:=p.SpanNode(ref.ReceiverBase);recvUnparen:=p.SpanNode(ast.Unparen(ref.ReceiverBase))
+    if source.Info.Types[ast.Unparen(ref.ReceiverBase)].Addressable(){
+        if sampleOp.Op!=IRLoad||len(sampleOp.Places)!=1{return false}
+        id:=sampleOp.Places[0]
+        if id==0||int(id)>=len(caller.Places){return false}
+        place:=caller.Places[id]
+        if place.ID!=id||(place.Span!=recvSpan&&place.Span!=recvUnparen){return false}
+    }else if sampleOp.Span!=recvSpan&&sampleOp.Span!=recvUnparen{return false}
+    return true
+}
+
 // The first scope deliberately requires a sole use of the actual
 // constructor SSA, not a stored/returned/captured function value or
 // a signature-compatible substitute. Any additional use is outside
@@ -237,54 +289,8 @@ func typedIRCheckedStaticCallableEdgeWithIndex(b *typedIRInstanceBindings,caller
         inst:=b.Graph.Instance(target.Instance)
         if inst==nil||inst.Origin!=ref.Origin{return fail()}
     case IRMethodRef:
-        // No new receiver adaptation authority. Accept only an
-        // ordinary selected value/pointer of exactly the declaring
-        // receiver type, with no embedding path or late projection.
         selector,_:=ast.Unparen(sourceCall.Fun).(*ast.SelectorExpr)
-        if selector==nil||ref.Kind!=typedIRBoundMethod||ref.Instance!=ctor.Instance||
-            ref.Origin==nil||ref.Selection==nil||ref.Selection!=source.Info.Selections[selector]||
-            ref.Selection.Kind()!=types.MethodVal||ref.ReceiverBase!=selector.X||
-            ref.Closure!=0||target.Closure!=0||target.Receiver==0||ctor.Closure!=0||
-            len(ctor.Inputs)!=1||len(ctor.Places)!=0||len(ctor.FieldPath)!=0||len(ref.ReceiverPath)!=0||
-            !(ctor.Receiver==IRReceiverCopy||ctor.Receiver==IRReceiverPointer)||
-            ctor.Receiver!=irCallableReceiverMode(ref.ReceiverMode)||
-            !typedIRMethodSiteIdentical(ref.ReceiverType,ref.DeclaredReceiver){return fail()}
-        chosen,method,actual,err:=typedIRConcreteMethodSelection(parent,ref.Selection)
-        if err!=nil||chosen==nil||method==nil||method.Origin()!=ref.Origin||
-            !typedIRMethodSiteIdentical(actual,ref.ReceiverType)||chosen.Indirect()!=ref.Indirect{return fail()}
-        root,declaring,fields,dynamic,err:=typedIRRootForConcreteSelection(chosen,actual)
-        inst:=b.Graph.Instance(target.Instance)
-        if err!=nil||dynamic||inst==nil||root.Func!=inst.Origin||inst.Origin!=ref.Origin||
-            !typedIRSameArgs(root.TypeArgs,inst.Args)||len(fields)!=0||
-            !typedIRMethodSiteIdentical(declaring,ref.DeclaredReceiver)||inst.Signature==nil||
-            inst.Signature.Recv()==nil||!typedIRMethodSiteIdentical(inst.Signature.Recv().Type(),declaring){
-            return fail()
-        }
-        sample:=ctor.Inputs[0]
-        if definitionCount[sample]!=1||!typedIRMethodSiteIdentical(
-            typedIRMethodSiteValueType(p,caller,sample),declaring){return fail()}
-        _,ptr:=declaring.Underlying().(*types.Pointer)
-        if ptr!=(ctor.Receiver==IRReceiverPointer){return fail()}
-        // The selected actual receiver must itself be the prior
-        // sampled value of this source expression, or exact load of
-        // its checked addressable place. It is NOT a family formal.
-        var sampleOp IRInstr
-        var samplePos typedIRStaticCallablePosition
-        if index!=nil{
-            var ok bool;sampleOp,ok=index.producer(sample);if !ok{return fail()}
-            samplePos=index.positions[sample]
-        }else{for j:=1;j<len(caller.Blocks);j++{for k,op:=range caller.Blocks[j].Instrs{
-            for _,id:=range op.Results{if id==sample{sampleOp=op;samplePos=typedIRStaticCallablePosition{IRBlockID(j),k}}}
-        }}}
-        if !dominates(samplePos,producer){return fail()}
-        recvSpan:=p.SpanNode(ref.ReceiverBase);recvUnparen:=p.SpanNode(ast.Unparen(ref.ReceiverBase))
-        if source.Info.Types[ast.Unparen(ref.ReceiverBase)].Addressable(){
-            if sampleOp.Op!=IRLoad||len(sampleOp.Places)!=1{return fail()}
-            id:=sampleOp.Places[0]
-            if id==0||int(id)>=len(caller.Places){return fail()}
-            place:=caller.Places[id]
-            if place.ID!=id||(place.Span!=recvSpan&&place.Span!=recvUnparen){return fail()}
-        }else if sampleOp.Span!=recvSpan&&sampleOp.Span!=recvUnparen{return fail()}
+        if !typedIRStaticCallableMethodFormation(b,caller,target,source,parent,selector,ref,ctor,producer,definitionCount,dominates,index){return fail()}
     case IRMakeClosure:
         literal,_:=ast.Unparen(sourceCall.Fun).(*ast.FuncLit)
         closure:=b.Graph.Closure(ctor.Closure)
