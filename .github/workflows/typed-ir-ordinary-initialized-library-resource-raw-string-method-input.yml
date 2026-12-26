@@ -1,0 +1,134 @@
+name: Ordinary initialized Go library raw Go string resource method input qualification
+on:
+  pull_request:
+    paths:
+      - '.github/workflows/typed-ir-ordinary-initialized-library-resource-raw-string-method-input.yml'
+      - 'scripts/verify/verify-ordinary-initialized-library-resource-raw-string-method-input.py'
+      - 'testdata/typed_ir/ordinary_initialized_library_resource_raw_string_method_input/**'
+      - 'internal/compiler/main.go'
+      - 'internal/compiler/typed_ir_initialized_library*.go'
+      - 'internal/compiler/typed_ir_rust.go'
+permissions:
+  contents: read
+  actions: read
+  pull-requests: read
+concurrency:
+  group: ordinary-initialized-library-resource-raw-string-method-input-actual-${{ github.event.pull_request.number }}
+  cancel-in-progress: false
+jobs:
+  actual-ordinary-initialized-library-resource-raw-string-method-input:
+    name: Optional / actual initialized ordinary library raw Go string resource method input
+    if: ${{ github.event.pull_request.head.repo.full_name == github.repository && github.head_ref == 'generic/typed-ir-ordinary-initialized-library-resource-raw-string-method-input' && github.base_ref == 'dot/ordinary-initialized-library-resource-raw-string-method-input-base-52038c75' && github.run_attempt == 1 }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 55
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          persist-credentials: false
+          fetch-depth: 2
+      - name: Authenticate exact current ordinary compiler and original source inputs
+        shell: bash
+        env:
+          EXPECTED_BASE: 52038c75d9a1f9217545f713cfd88688a9c757f6
+          EVENT_HEAD: ${{ github.event.pull_request.head.sha }}
+          EVENT_BASE: ${{ github.event.pull_request.base.sha }}
+        run: |
+          set -euo pipefail
+          test "$GITHUB_RUN_ATTEMPT" = 1
+          test "$EVENT_BASE" = "$EXPECTED_BASE"
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          test "$(git rev-parse HEAD^1)" = "$EXPECTED_BASE"
+          test "$(git rev-parse HEAD^2)" = "$EVENT_HEAD"
+          test "$(git rev-parse HEAD^{tree})" = "$(git rev-parse "$EVENT_HEAD^{tree}")"
+          test "$(git rev-parse "$EXPECTED_BASE^{tree}")" = '33d2f2c22f40c743499e9ba404b71792a63948cb'
+          test "$(git rev-parse HEAD:internal/compiler)" = 'be8d50991db9f08669fe7e76984525e219161afa'
+          test "$(git rev-parse HEAD:internal/compiler/runtime)" = 'a2944a6335a58ebc4d770bdf36f0e64315fde584'
+          expected="$(printf '%s\n' '.github/workflows/typed-ir-ordinary-initialized-library-resource-raw-string-method-input.yml' 'internal/compiler/typed_ir_initialized_library_resource_handle.go' 'internal/compiler/typed_ir_initialized_library_resource_raw_string_method_input_actual_test.go' 'scripts/verify/verify-ordinary-initialized-library-resource-raw-string-method-input.py' 'testdata/typed_ir/ordinary_initialized_library_resource_raw_string_method_input/cmd/consumer/main.go.txt' 'testdata/typed_ir/ordinary_initialized_library_resource_raw_string_method_input/consumer.rs' 'testdata/typed_ir/ordinary_initialized_library_resource_raw_string_method_input/go.mod.txt' 'testdata/typed_ir/ordinary_initialized_library_resource_raw_string_method_input/lib/lib.go.txt' | LC_ALL=C sort)"
+          test "$(git diff --name-only HEAD^1 HEAD | LC_ALL=C sort)" = "$expected"
+          test -z "$(git status --porcelain=v1 --untracked-files=all)"
+          printf '%s  %s\n' \
+            '5ebf6f778240bca7d6f5f2665f407ea7d764ed69ac5510abb6f21552f21ebfc9' internal/compiler/typed_ir_initialized_library_resource_handle.go \
+            '5223f85bb1b5ea0639375b212529696bcce3f0dc69637ccbf1042611d8d96255' internal/compiler/typed_ir_initialized_library_resource_raw_string_method_input_actual_test.go \
+            '9fab3120d274eb21dc67dc64a239fec3c817b9ebaa26049836652e6020489214' testdata/typed_ir/ordinary_initialized_library_resource_raw_string_method_input/go.mod.txt \
+            '307cb21b0bb3f9069a28857caa329de44527ffcf32755cb06dcc34542453e372' testdata/typed_ir/ordinary_initialized_library_resource_raw_string_method_input/lib/lib.go.txt \
+            '0861faf130a027e49bbf576563046a9a5120f3047643cf4fec8f1f3d126d82c0' testdata/typed_ir/ordinary_initialized_library_resource_raw_string_method_input/cmd/consumer/main.go.txt \
+            '2b1a3a06a4989276e51398af01a59d7286ba5d7de69d5696ac20c05969f76b12' testdata/typed_ir/ordinary_initialized_library_resource_raw_string_method_input/consumer.rs \
+            '80567f389c75ac8f64433fb12873935a4825b5486e05857543df4625a1af7cd3' scripts/verify/verify-ordinary-initialized-library-resource-raw-string-method-input.py \
+            'e18915b375d7a9dc00cc88633880d46e59de0263811e1730f79a4a574c5f5139' scripts/verify/verify-neutral-owned-resource-lifecycle.py \
+            | sha256sum --strict --check
+          python3 - <<'PY'
+          import ast,pathlib
+          ast.parse(pathlib.Path("scripts/verify/verify-ordinary-initialized-library-resource-raw-string-method-input.py").read_text())
+          PY
+      - name: Authenticate live exact current PR identity; normal CI independently concurrent
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          EVENT_HEAD: ${{ github.event.pull_request.head.sha }}
+          EVENT_BRANCH: ${{ github.event.pull_request.head.ref }}
+          EVENT_BASE: ${{ github.event.pull_request.base.sha }}
+          EVENT_PR: ${{ github.event.pull_request.number }}
+        run: |
+          set -euo pipefail
+          printf '%s  %s\n' '4644150d0052159db0bb3550ee3d217434158f8b030684ab5ea9527babf8dcba' .github/workflows/ci.yml | sha256sum --strict --check
+          python3 - <<'PY'
+          import json, os, re, urllib.request
+          repo="tree-db/rusty-gopher"
+          head=os.environ["EVENT_HEAD"]
+          branch=os.environ["EVENT_BRANCH"]
+          base=os.environ["EVENT_BASE"];merge=os.environ["GITHUB_SHA"]
+          pr_number=int(os.environ["EVENT_PR"]);assert pr_number>0
+          if (not re.fullmatch(r"[0-9a-f]{40}",head) or not re.fullmatch(r"[0-9a-f]{40}",merge)
+                  or branch!="generic/typed-ir-ordinary-initialized-library-resource-raw-string-method-input" or base!="52038c75d9a1f9217545f713cfd88688a9c757f6"):
+              raise SystemExit("different exact preflight branch/head")
+          class NoRedirect(urllib.request.HTTPRedirectHandler):
+              def redirect_request(self,*args,**kwargs):
+                  raise ValueError("unexpected GitHub preflight API redirect")
+          opener=urllib.request.build_opener(urllib.request.ProxyHandler({}),NoRedirect())
+          def get(path):
+              if path!="/repos/"+repo+"/pulls/"+str(pr_number):
+                  raise ValueError("unexpected preflight endpoint")
+              request=urllib.request.Request("https://api.github.com"+path,headers={
+                  "Authorization":"Bearer "+os.environ["GH_TOKEN"],"Accept":"application/vnd.github+json",
+                  "X-GitHub-Api-Version":"2022-11-28"})
+              with opener.open(request,timeout=30) as response:
+                  if response.status!=200:
+                      raise ValueError("unexpected preflight API status")
+                  return json.load(response)
+          def exact_pr():
+              pr=get("/repos/"+repo+"/pulls/"+str(pr_number))
+              if (pr["number"]!=pr_number or pr["state"]!="open" or pr["head"]["sha"]!=head
+                      or pr["head"]["ref"]!=branch or pr["base"]["ref"]!="dot/ordinary-initialized-library-resource-raw-string-method-input-base-52038c75" or pr["base"]["sha"]!=base or pr["merge_commit_sha"]!=merge
+                      or pr["head"]["repo"]["full_name"]!=repo or pr["base"]["repo"]["full_name"]!=repo):
+                  raise SystemExit("different current exact PR head/base/merge source custody")
+          exact_pr()
+          print(json.dumps({"status":"PASS_EXACT_CURRENT_PR_IDENTITY_NORMAL_CI_CONCURRENT",
+              "head":head,"base":base,"merge":merge,"pr":pr_number}))
+          PY
+      - uses: actions/setup-go@924ae3a1cded613372ab5595356fb5720e22ba16
+        with:
+          go-version: '1.26.3'
+          check-latest: false
+          cache: false
+      - name: Install pinned Rust toolchain (driver independently authenticates binaries)
+        shell: bash
+        run: |
+          set -euo pipefail
+          rustup toolchain install 1.93.1 --profile minimal --no-self-update
+      - name: Actual current ordinary compiler source, fresh Rust D/R and one new original Go source oracle
+        shell: bash
+        run: |
+          set -euo pipefail
+          proof="$RUNNER_TEMP/ordinary-initialized-library-resource-raw-string-method-input-ordinary-actual-proof"
+          python3 scripts/verify/verify-ordinary-initialized-library-resource-raw-string-method-input.py --repository "$GITHUB_WORKSPACE" --evidence "$proof"
+          test -f "$proof/RESULT.json"
+          test ! -e "$proof/STOP.json"
+          test -z "$(git status --porcelain=v1 --untracked-files=all)"
+      - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f
+        if: always()
+        with:
+          name: ordinary-initialized-library-resource-raw-string-method-input-ordinary-actual-proof
+          path: ${{ runner.temp }}/ordinary-initialized-library-resource-raw-string-method-input-ordinary-actual-proof/**
+          if-no-files-found: warn
+          retention-days: 14
+          include-hidden-files: true
