@@ -35,10 +35,11 @@ func TestTypedIRInitializedLibraryResourceByteMethodsActualSource(t *testing.T){
     p,e:=loadTypedIR(root,"./lib","omit")
     if e!=nil||p==nil||p.Entry!=0{t.Fatal("actual checked local factory/method source",e)}
     for _,bad:=range []struct{methods,copies,pairs []string;detail string}{
-        {nil,[]string{"BadInput"},nil,"actual fixed scalar or explicitly copied-byte direct pointer receiver parameters"},
+        {nil,[]string{"BadInput"},[]string{"Get"},"actual fixed scalar or explicitly copied-byte direct pointer receiver parameters"},
         {nil,nil,[]string{"BadPair"},"explicit receiver byte/error method requires unnamed actual []byte,error result"},
         {[]string{"Close","Close"},nil,[]string{"Get"},"distinct actual resource method names"},
-        {[]string{"Get"},nil,[]string{"Get"},"actual fixed scalar or explicitly copied-byte direct pointer receiver parameters"},
+        {[]string{"Get"},nil,[]string{"Get"},"distinct actual resource method names"},
+        {nil,[]string{"BadInput"},nil,"no unproved stock or nonlocal resource dependency"},
     }{
         if _,_,err:=typedIRInitializedLibraryResourceNames(p,"Open",bad.methods,bad.copies,bad.pairs);err==nil||!strings.Contains(err.Error(),bad.detail){
             t.Fatal("missing exact adverse method selection",bad,err)
