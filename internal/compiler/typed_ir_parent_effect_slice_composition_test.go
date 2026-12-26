@@ -1,6 +1,6 @@
 package compiler
 
-import ("go/token";"go/types";"runtime";"strings";"testing")
+import ("go/ast";"go/constant";"go/token";"go/types";"runtime";"strings";"testing")
 
 func TestTypedIRParentEffectAndDirectionalSliceComposition(t *testing.T){
  rows:=[]struct{name,source string;positive bool}{
@@ -48,13 +48,22 @@ func main(){
   if err=verifyTypedIR(p);err!=nil{t.Fatal(err)}
   entry:=p.Function(p.Entry)
   o:=prepareTypedIRParentDynamicOrigins(p,q);if o==nil{t.Fatal("missing actual closed tag proof")}
+  src:=p.SourcePackage(1)
+  wantType:=func(name string)types.Type{v,ok:=src.Type.Scope().Lookup(name).(*types.TypeName);if !ok{t.Fatal("missing actual named slice",name)};return v.Type()}
+  wantSingle:=func(r *typedIRParentOriginRow,want types.Type){
+   if r==nil||r.top{t.Fatal("expected exact finite tagged value")}
+   count:=0
+   for id,set:=range r.tags{if !set||id==0{continue};d:=o.boxed[id];if d==nil||!types.Identical(d.Go,want){t.Fatal("different actual named dynamic type")};count++}
+   if count!=1{t.Fatal("expected exactly one nonnil actual dynamic tag")}
+  }
+  leftTag,rightTag:=wantType("Left"),wantType("Right")
   eq:=0
   for _,block:=range entry.Blocks[1:]{for _,i:=range block.Instrs{
    if i.Op!=IRBinary||i.Token!=token.EQL||len(i.Inputs)!=2{continue}
    common,ok:=o.common(entry,i);if !ok{t.Fatal("actual comparison not joined to checked source")};eq++
    left,right:=o.rows[o.node(entry,i.Inputs[0])],o.rows[o.node(entry,i.Inputs[1])]
    if left==nil||right==nil||right.top{t.Fatal("unproved exact comparison operand")}
-   if row.positive{if left.top||len(common)!=0{t.Fatal("read-only indexed variadic origin did not compose")}
+   if row.positive{if len(common)!=0{t.Fatal("read-only indexed variadic origin did not compose")};wantSingle(left,leftTag);wantSingle(right,rightTag)
    }else if !left.top||len(common)!=1||types.Comparable(common[0]){t.Fatal("actual mutated backing not widened")}
   }}
   if eq!=1||typedIRParentEqualityProof(p,q,entry)!=row.positive{t.Fatal("different actual directional equality result")}
@@ -68,7 +77,32 @@ func main(){
   postVariadic,sharedRoot:=false,false
   for site,ins:=range region.sites{
    if before[site]||ins.Op!=IRCall||!ins.Ellipsis{continue}
-   if target,ok:=typedIRRegionDirectTarget(b,entry,ins);ok&&region.owns(target){postVariadic=true}
+   if target,ok:=typedIRRegionDirectTarget(b,entry,ins);ok&&region.owns(target){
+    obj,ok:=p.Symbols[target.Symbol].Object.(*types.Func)
+    if !ok||obj!=src.Type.Scope().Lookup("pick")||len(ins.Results)!=1||postVariadic{t.Fatal("different actual checked variadic reference edge")}
+    wantSingle(o.rows[o.node(entry,ins.Results[0])],leftTag)
+    indexed:=0
+    for _,block:=range target.Blocks[1:]{for _,load:=range block.Instrs{
+     if load.Op!=IRLoad||len(load.Places)!=1||len(load.Results)!=1{continue}
+     _,index,ok:=typedIRParentSliceElementPlace(p,target,load.Places[0]);if !ok{continue}
+     indexed++
+     wantSingle(o.rows[o.node(target,load.Results[0])],leftTag)
+     expr,owner,_,ok:=typedIRWorkerLocalSource(b,target,load.Span,func(e ast.Expr)bool{_,ok:=e.(*ast.IndexExpr);return ok})
+     if !ok||owner!=src||owner.Info==nil{t.Fatal("actual checked indexed load source missing")}
+     checked:=owner.Info.Types[expr.(*ast.IndexExpr).Index].Value
+     if checked==nil||checked.Kind()!=constant.Int{t.Fatal("missing actual checked constant index")}
+     n,ok:=constant.Int64Val(checked);if !ok||n!=1{t.Fatal("wrong checked source element index")}
+     producers:=0
+     for _,b:=range target.Blocks[1:]{for _,i:=range b.Instrs{for _,v:=range i.Results{
+      if v!=index{continue};producers++
+      if i.Op!=IRConst||len(i.Results)!=1||len(i.Inputs)!=0||len(i.Places)!=0||i.Constant==nil||i.Constant.Kind()!=constant.Int{t.Fatal("wrong actual indexed operand producer")}
+      n,ok:=constant.Int64Val(i.Constant);if !ok||n!=1{t.Fatal("wrong physical constant index")}
+     }}}
+     if producers!=1{t.Fatal("actual index must have one producer")}
+    }}
+    if indexed!=1{t.Fatal("actual pick must have one checked indexed load")}
+    postVariadic=true
+   }
   }
   for _,id:=range entry.Locals{
    if v,ok:=p.Symbols[id].Object.(*types.Var);ok&&v.Name()=="shared"{

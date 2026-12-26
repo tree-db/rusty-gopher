@@ -1,6 +1,6 @@
 package compiler
 
-import ("runtime";"strings";"testing")
+import ("go/types";"runtime";"strings";"testing")
 
 func TestTypedIRParentMapLiteralNilSends(t *testing.T){
  rows:=[]struct{name,source string;sends,nils,types int}{
@@ -51,7 +51,19 @@ func main(){c:=make(chan any);go emit(c);println((<-c)==nil,m[2])}
    if err=verifyTypedIR(p);err!=nil{t.Fatal(err)}
    shared,err:=prepareTypedIRSharedPointers(p,q)
    if row.sends==0{
-     if err==nil||shared!=nil||!strings.Contains(err.Error(),"global or external variable storage"){t.Fatalf("wrong refusal for opaque/non-nil producer: %v",err)}
+     // These source fixtures are actual zero-initialized shared local
+     // headers (or a boxed typed nil pointer), not literal-nil proofs.
+     // The independently confined package map now no longer requires the
+     // old scalar/literal-only transport provider.
+     w:=requireTypedIRGlobalRegionRegression(t,p,q,shared,err,"m")
+     if old:=prepareTypedIRParentMaps(p,q);old!=nil{t.Fatal("older literal-only transport proof widened")}
+     if row.name=="boxed-nil-pointer"{
+       w.send(w.fn("emit"),types.NewPointer(types.Typ[types.Int]),false,true,false,1)
+       w.emit("crate::go_map::Map<","crate::go_shared_empty_interface::SharedInterface::boxed")
+     }else{
+       w.send(w.fn("emit"),nil,true,false,false,1)
+       w.emit("crate::go_map::Map<")
+     }
      return
    }
    if err!=nil||shared==nil||shared.parentMaps==nil{t.Fatalf("missing parent-local map and nil proof: %v",err)}
