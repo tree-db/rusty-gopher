@@ -22,6 +22,18 @@ func typedIRBitsWideAssemblyControl(raw string,expected []string) error {
     aliases:=map[string]string{}
     targets:=[]string{}
     instructions:=0
+    symbol:=func(name string)bool{
+        if name==""{return false}
+        for _,c:=range name{
+            if !(c>='a'&&c<='z'||c>='A'&&c<='Z'||c>='0'&&c<='9'||c=='_'||c=='.'||c==0x24){return false}
+        }
+        return true
+    }
+    addAlias:=func(name,target string)error{
+        if !symbol(name)||!symbol(target)||aliases[name]!=""{return fmt.Errorf("malformed or duplicate assembly alias: %s = %s",name,target)}
+        aliases[name]=target
+        return nil
+    }
     for _,line:=range strings.Split(raw,"\n"){
         line=strings.TrimSpace(strings.SplitN(line,"#",2)[0])
         if line==""{continue}
@@ -31,10 +43,16 @@ func typedIRBitsWideAssemblyControl(raw string,expected []string) error {
         }
         fields:=strings.Fields(line)
         mnemonic:=fields[0]
+        // LLVM also emits symbol aliases as direct GNU assembler
+        // assignments, especially when two optimized wrappers coincide.
+        if len(fields)==3&&fields[1]=="="{
+            if err:=addAlias(fields[0],fields[2]);err!=nil{return err}
+            continue
+        }
         if mnemonic==".set"||mnemonic==".equ"{
             parts:=strings.Split(strings.TrimSpace(strings.TrimPrefix(line,mnemonic)),",")
             if len(parts)!=2{return fmt.Errorf("malformed assembly alias: %s",line)}
-            aliases[strings.TrimSpace(parts[0])]=strings.TrimSpace(parts[1])
+            if err:=addAlias(strings.TrimSpace(parts[0]),strings.TrimSpace(parts[1]));err!=nil{return err}
             continue
         }
         if strings.HasPrefix(mnemonic,"."){continue}
@@ -65,6 +83,9 @@ func typedIRBitsWideAssemblyControl(raw string,expected []string) error {
         return true
     }
     if instructions==0{return fmt.Errorf("empty emitted control evidence")}
+    for alias:=range aliases{
+        if labels[alias]||!resolve(alias){return fmt.Errorf("unresolved or conflicting assembly alias: %s",alias)}
+    }
     for _,name:=range append(append([]string(nil),expected...),targets...){
         if !resolve(name){return fmt.Errorf("unresolved actual wrapper or transfer target: %s",name)}
     }
@@ -74,6 +95,8 @@ func typedIRBitsWideAssemblyControl(raw string,expected []string) error {
 func TestTypedIRBitsWideAssemblyControlRefusals(t *testing.T){
     const valid="\t.set rg_alias, rg_wrapper\nrg_wrapper:\n\tcallq *inner@GOTPCREL(%rip)\n\tretq\ninner:\n\taddq %rsi, %rdi\n\tretq\n"
     names:=[]string{"rg_alias","rg_wrapper"}
+    direct:=strings.Replace(valid,"\t.set rg_alias, rg_wrapper","rg_alias = rg_wrapper",1)
+    if err:=typedIRBitsWideAssemblyControl(direct,names);err!=nil{t.Fatal(err)}
     if err:=typedIRBitsWideAssemblyControl(valid,names);err!=nil{t.Fatal(err)}
     for _,bad:=range []string{
         strings.Replace(valid,"addq %rsi, %rdi","jne rg_wrapper",1),
@@ -81,6 +104,10 @@ func TestTypedIRBitsWideAssemblyControlRefusals(t *testing.T){
         strings.Replace(valid,"*inner@GOTPCREL(%rip)","*%rax",1),
         strings.Replace(valid,"*inner@GOTPCREL(%rip)","outside@PLT",1),
         strings.Replace(valid,"rg_alias, rg_wrapper","rg_alias, missing",1),
+        strings.Replace(direct,"rg_alias = rg_wrapper","rg_alias = missing",1),
+        strings.Replace(direct,"rg_alias = rg_wrapper","rg_alias = rg_wrapper+1",1),
+        direct+"\nrg_alias = rg_wrapper\n",
+        strings.Replace(direct,"rg_alias = rg_wrapper","rg_alias = alias_cycle\nalias_cycle = rg_alias",1),
     }{
         if err:=typedIRBitsWideAssemblyControl(bad,names);err==nil{t.Fatal("unproved assembly control admitted",bad)}
     }
@@ -138,7 +165,14 @@ func typedIRBitsCheckWideControlAssembly(t *testing.T,wrappers map[string]string
         cmd.Env=[]string{"PATH="+filepath.Dir(rustc),"HOME="+home,"TMPDIR="+tmp,"LC_ALL=C","LANG=C"}
         if out,err:=cmd.CombinedOutput();err!=nil{t.Fatal("actual emitted wrapper assembly",profile.name,err,string(out))}
         bytes,err:=os.ReadFile(output);if err!=nil{t.Fatal(err)}
-        if err:=typedIRBitsWideAssemblyControl(string(bytes),names);err!=nil{t.Fatal(profile.name,err)}
+        if err:=typedIRBitsWideAssemblyControl(string(bytes),names);err!=nil{
+            // Preserve the actual relevant symbol/alias lines on a
+            // fail-closed parser or compiler result, not a guessed cause.
+            for _,line:=range strings.Split(string(bytes),"\n"){
+                if strings.Contains(line,"rg_bits_"){t.Log(line)}
+            }
+            t.Fatal(profile.name,err)
+        }
         t.Logf("actual emitted Add/Sub wrapper assembly %s: six exact checked API wrappers; no conditional control transfer or unresolved call/jump target",profile.name)
     }
 }
