@@ -28,6 +28,7 @@ type typedIRArchivedProjectedOwnerNonNilSource struct{
  BranchAssignments []typedIRArchivedOwnerProjectionSite `json:"exhaustive_branch_assignments"`
  Factories []typedIRArchivedProjectedNonNilFactorySource `json:"selected_non_nil_pointer_factories"`
  SuccessfulReturn typedIRArchivedOwnerProjectionSite `json:"exact_non_nil_owner_return"`
+ CallbackStorage *typedIRArchivedProjectedOwnerCallbackStorage `json:"actual_nonexecuting_owner_callback_storage,omitempty"`
  NilOwnerReturns []typedIRArchivedOwnerProjectionSite `json:"other_original_nil_owner_returns"`
  OwnershipAuthority bool `json:"ownership_authority"`
  source *IRProgram
@@ -107,6 +108,127 @@ func typedIRArchivedProjectedNoRecoveryDefers(p *IRProgram,pkg *Package,body *as
   return valid
  })
  return valid
+}
+
+// The only supported pre-return use of the fresh owner besides its final
+// return is an exact bound callback stored by a separate, checked object's
+// one-assignment setter. The setter does not invoke the callback. The
+// callback's own original receiver references also may not access the
+// projected field, use the whole receiver, or escape it. This source
+// receipt is not an execution/effect proof for later callback invocation,
+// alias mutation or concurrency; only the exact noninvoking source tail is
+// admitted before the constructor's original explicit return.
+type typedIRArchivedProjectedOwnerCallbackStorage struct{
+ Storage typedIRArchivedOwnerProjectionSite `json:"exact_tail_storage_call"`
+ Setter typedIRDiagnosticDeclaration `json:"exact_noninvoking_setter"`
+ Callback typedIRDiagnosticDeclaration `json:"exact_checked_callback"`
+ SetterOwnerField string `json:"separate_keyed_setter_owner_field"`
+}
+
+func typedIRArchivedProjectedOwnerCallbackStorageFor(p *IRProgram,pkg *Package,constructor *ast.FuncDecl,ownerIndex int,
+ literal *ast.CompositeLit,owner,projected *types.Var,ownerUse *ast.Ident,parents typedIRDiagnosticSourceParents)(
+ *typedIRArchivedProjectedOwnerCallbackStorage,error){
+ fail:=func(reason string)(*typedIRArchivedProjectedOwnerCallbackStorage,error){return nil,fmt.Errorf("unproved exact nonexecuting owner callback storage: %s",reason)}
+ if p==nil||pkg==nil||pkg.Info==nil||constructor==nil||constructor.Body==nil||literal==nil||owner==nil||projected==nil||ownerUse==nil||
+  pkg.Info.Uses[ownerUse]!=owner||ownerIndex!=len(constructor.Body.List)-3{return fail("sole exact tail after fresh owner and before final return")}
+ info:=pkg.Info
+ // Both optional condition and setter receiver must already be distinct
+ // checked locals assigned to another actual keyed field in this owner.
+ keyedField:=func(expr ast.Expr)(*types.Var,bool){
+  id,ok:=ast.Unparen(expr).(*ast.Ident);if !ok{return nil,false}
+  v,ok:=info.Uses[id].(*types.Var)
+  if !ok||v==owner||v.Pkg()!=pkg.Type||v.Parent()==pkg.Type.Scope(){return nil,false}
+  var found *types.Var
+  for _,elem:=range literal.Elts{
+   kv,ok:=elem.(*ast.KeyValueExpr);if !ok{continue}
+   key,ok:=kv.Key.(*ast.Ident);if !ok{continue}
+   field,ok:=info.Uses[key].(*types.Var);if !ok||field==projected||!field.IsField(){continue}
+   rhs,ok:=ast.Unparen(kv.Value).(*ast.Ident)
+   if !ok||info.Uses[rhs]!=v{continue}
+   if found!=nil||!types.Identical(field.Type(),v.Type()){return nil,false}
+   found=field
+  }
+  return found,found!=nil
+ }
+ var stmt ast.Stmt=constructor.Body.List[ownerIndex+1]
+ if conditional,ok:=stmt.(*ast.IfStmt);ok{
+  if conditional.Init!=nil||conditional.Else!=nil||conditional.Body==nil||len(conditional.Body.List)!=1{return fail("exact optional pure nil condition and one setter")}
+  cond,ok:=ast.Unparen(conditional.Cond).(*ast.BinaryExpr)
+  if !ok||cond.Op!=token.NEQ||!typedIROwnedLifecycleNil(info,cond.Y){return fail("actual optional checked local not-nil condition")}
+  if _,ok=keyedField(cond.X);!ok{return fail("actual condition local is another initialized owner field")}
+  stmt=conditional.Body.List[0]
+ }
+ es,ok:=stmt.(*ast.ExprStmt);if !ok{return fail("exact sole direct setter statement")}
+ call,ok:=ast.Unparen(es.X).(*ast.CallExpr)
+ if !ok||call.Ellipsis.IsValid()||len(call.Args)!=1{return fail("exact one nonexecuting callback setter argument")}
+ bound,ok:=parents.parent[ownerUse].(*ast.SelectorExpr)
+ if !ok||bound.X!=ownerUse||ast.Unparen(call.Args[0])!=bound{return fail("owner local only exact bound callback storage, no other selector or call")}
+ selection:=info.Selections[bound]
+ if selection==nil||selection.Kind()!=types.MethodVal||len(selection.Index())!=1||!types.Identical(selection.Recv(),owner.Type()){
+  return fail("exact checked owner method value")}
+ cb,ok:=selection.Obj().(*types.Func)
+ if !ok||cb==nil||cb.Pkg()!=pkg.Type||cb.Origin()!=cb{return fail("actual original same-package callback method")}
+ cbSig,ok:=cb.Type().(*types.Signature)
+ if !ok||cbSig.Recv()==nil||!types.Identical(cbSig.Recv().Type(),owner.Type())||cbSig.Variadic()||
+  typedIRParamLen(cbSig.TypeParams())!=0||typedIRParamLen(cbSig.RecvTypeParams())!=0{return fail("actual direct callback method ABI")}
+ setterExpr,ok:=ast.Unparen(call.Fun).(*ast.SelectorExpr);if !ok{return fail("actual direct checked setter selector")}
+ setterField,ok:=keyedField(setterExpr.X)
+ if !ok{return fail("actual separate initialized local setter receiver")}
+ sel:=info.Selections[setterExpr]
+ if sel==nil||sel.Kind()!=types.MethodVal||len(sel.Index())!=1||!types.Identical(sel.Recv(),setterField.Type()){return fail("actual direct separate setter method")}
+ setter,ok:=sel.Obj().(*types.Func)
+ if !ok||setter==nil||setter.Pkg()!=pkg.Type||setter.Origin()!=setter||setter==cb{return fail("actual checked same-package setter identity")}
+ sig,ok:=setter.Type().(*types.Signature)
+ if !ok||sig.Recv()==nil||!types.Identical(sig.Recv().Type(),setterField.Type())||sig.Params().Len()!=1||sig.Results().Len()!=0||
+  sig.Variadic()||typedIRParamLen(sig.TypeParams())!=0||typedIRParamLen(sig.RecvTypeParams())!=0||
+  !types.Identical(sig.Params().At(0).Type(),info.TypeOf(bound)){return fail("exact checked noninvoking setter callback ABI")}
+ sp,sf,sd,e:=typedIROwnedLifecycleSource(p,setter)
+ if e!=nil{return nil,e}
+ if sp!=pkg||sd.Body==nil||len(sd.Body.List)!=1{return fail("actual setter body is exactly one assignment")}
+ assign,ok:=sd.Body.List[0].(*ast.AssignStmt)
+ if !ok||assign.Tok!=token.ASSIGN||len(assign.Lhs)!=1||len(assign.Rhs)!=1{return fail("only direct noninvoking callback field store")}
+ fieldExpr,ok:=ast.Unparen(assign.Lhs[0]).(*ast.SelectorExpr)
+ if !ok||!typedIROwnedLifecycleLocal(info,fieldExpr.X,sig.Recv())||!typedIROwnedLifecycleLocal(info,assign.Rhs[0],sig.Params().At(0)){
+  return fail("exact setter receiver field and callback parameter")}
+ fieldSelection:=info.Selections[fieldExpr]
+ if fieldSelection==nil||fieldSelection.Kind()!=types.FieldVal||len(fieldSelection.Index())!=1||
+  !types.Identical(fieldSelection.Recv(),sig.Recv().Type())||!types.Identical(info.TypeOf(fieldExpr),sig.Params().At(0).Type()){
+  return fail("exact direct checked callback field assignment")}
+ sr,e:=typedIRDiagnosticDeclarationFor(p,sf,sd);if e!=nil{return nil,e}
+ cp,cf,cd,e:=typedIROwnedLifecycleSource(p,cb);if e!=nil{return nil,e}
+ if cp!=pkg||cd.Body==nil{return fail("actual checked callback source body")}
+ cbParents:=typedIRDiagnosticParents(p.Files[cf].AST)
+ if len(cbParents.ambiguous)!=0{return fail("actual callback source parent relation")}
+ ownerPointer,ok:=types.Unalias(owner.Type()).(*types.Pointer)
+ if !ok{return fail("actual callback owner pointer type")}
+ valid:=true
+ ast.Inspect(cd.Body,func(n ast.Node)bool{
+  if !valid{return false}
+  if _,ok:=n.(*ast.FuncLit);ok{valid=false;return false}
+  id,ok:=n.(*ast.Ident);if !ok||info.Uses[id]!=cbSig.Recv(){return true}
+  switch x:=cbParents.parent[id].(type){
+  case *ast.BinaryExpr:
+   valid=(x.Op==token.EQL||x.Op==token.NEQ)&&
+    (x.X==id&&typedIROwnedLifecycleNil(info,x.Y)||x.Y==id&&typedIROwnedLifecycleNil(info,x.X))
+  case *ast.SelectorExpr:
+   selected:=info.Selections[x]
+   field,ok:=info.Uses[x.Sel].(*types.Var)
+   valid=x.X==id&&ok&&field.IsField()&&field!=projected&&
+    !types.Identical(field.Type(),owner.Type())&&!types.Identical(field.Type(),ownerPointer.Elem())&&selected!=nil&&selected.Obj()==field&&
+    selected.Kind()==types.FieldVal&&len(selected.Index())==1&&types.Identical(selected.Recv(),owner.Type())&&
+    typedIRArchiveDiagnosticGlobalAccess(x,cbParents)=="read"
+  default:valid=false
+  }
+  return valid
+ })
+ if !valid{return fail("callback receiver must only observe direct nonprojected fields or nil, no owner escape/mutation")}
+ cr,e:=typedIRDiagnosticDeclarationFor(p,cf,cd);if e!=nil{return nil,e}
+ cfID:=p.SpanNode(constructor).File
+ if cfID==0{return fail("actual constructor source file")}
+ constructorRow,e:=typedIRDiagnosticDeclarationFor(p,cfID,constructor);if e!=nil{return nil,e}
+ site,e:=typedIRArchivedProjectedOwnerSourceSite(p,cfID,constructorRow.ID,"actual_noninvoking_tail_callback_store",sr.ID,call)
+ if e!=nil{return nil,e}
+ return &typedIRArchivedProjectedOwnerCallbackStorage{Storage:site,Setter:sr,Callback:cr,SetterOwnerField:setterField.Name()},nil
 }
 
 func typedIRArchivedProjectedNonNilFactoryFor(p *IRProgram,origin *types.Func,nominal *types.Named,
@@ -275,8 +397,10 @@ func typedIRArchivedProjectedOwnerNonNilSourceCore(p *IRProgram,projection *type
    if obj==local&&x!=value&&!allowedLHS[x]{problem=fmt.Errorf("projected pointer local has another write/read/address/escape");return false}
    if obj==owner{
     if x==final.Results[0]{return true}
-    sel,ok:=parents.parent[x].(*ast.SelectorExpr)
-    if !ok||sel.X!=x{problem=fmt.Errorf("source owner pointer local may be replaced or escape by value");return false}
+    if out.CallbackStorage!=nil{problem=fmt.Errorf("multiple source owner pre-return uses");return false}
+    proof,e:=typedIRArchivedProjectedOwnerCallbackStorageFor(p,pkg,decl,ownerIndex,literal,owner,projection.shape.field,x,parents)
+    if e!=nil{problem=e;return false}
+    out.CallbackStorage=proof
    }
    if v,ok:=obj.(*types.Var);ok&&cleanup[v]!=nil{
     call,ok:=parents.parent[x].(*ast.CallExpr);if !ok||call.Fun!=x{problem=fmt.Errorf("cleanup function value is not a direct local call");return false}

@@ -291,3 +291,47 @@ func TestTypedIRProjectedHasNeutralNamedResultSlots(t *testing.T){
         })
     }
 }
+
+
+// A fresh owner must not be passed to an arbitrary receiver method before
+// return. A precise one-assignment separate callback slot is a source-only
+// storage exception, with no original callback invocation inferred.
+func TestTypedIRProjectedHasNeutralOwnerCallbackStorage(t *testing.T){
+    files,_:=typedIRProjectedHasNeutralFixture(t)
+    const structure="    closed atomic.Bool\n"
+    const ownerTail="    owner := &Owner{view:view}\n    return owner,nil"
+    const storageTail="    store:=&CallbackStore{}\n    owner := &Owner{view:view,store:store}\n    if store!=nil {store.setCallback(owner.callback)}\n    return owner,nil"
+    const storeType="\ntype CallbackStore struct{ callback func(int)(int,error) }\n"
+    const normalSetter="func (s *CallbackStore) setCallback(fn func(int)(int,error)){s.callback=fn}\n"
+    const normalCallback="func (o *Owner) callback(n int)(int,error){if o==nil||o.store==nil{return 0,nil};return n,nil}\n"
+    for _,tc:=range []struct{name,tail,declarations string;deny bool}{
+        {"exact_noninvoking_storage",storageTail,normalSetter+normalCallback,false},
+        {"direct_owner_mutator","    store:=&CallbackStore{}\n    owner := &Owner{view:view,store:store}\n    owner.clear()\n    return owner,nil",
+            "func (o *Owner) clear(){*o=Owner{}}\n",true},
+        {"invoking_setter",storageTail,"func (s *CallbackStore) setCallback(fn func(int)(int,error)){_,_=fn(0);s.callback=fn}\n"+normalCallback,true},
+        {"whole_owner_callback_mutation",storageTail,normalSetter+"func (o *Owner) callback(n int)(int,error){*o=Owner{};return n,nil}\n",true},
+    }{
+        t.Run(tc.name,func(t *testing.T){
+            mutated:=map[string]string{}
+            for k,v:=range files{mutated[k]=v}
+            gate:=mutated["gate/gate.go"]
+            if strings.Count(gate,structure)!=1||strings.Count(gate,ownerTail)!=1{t.Fatal("different exact owner callback source anchors")}
+            gate=strings.Replace(gate,structure,structure+"    store *CallbackStore\n",1)
+            mutated["gate/gate.go"]=strings.Replace(gate,ownerTail,tc.tail,1)+storeType+tc.declarations
+            p:=typedIRProjectedHasNeutralLoad(t,mutated)
+            x:=typedIRProjectedHasNeutralObjects(t,p)
+            contract,e:=typedIROwnedLifecycleContractFor(p,x.owner,x.parentHas,"generated_method",nil);if e!=nil{t.Fatal(e)}
+            retire,e:=typedIROwnedLifecycleContractFor(p,x.owner,x.close,"retire_idempotent",nil);if e!=nil{t.Fatal(e)}
+            closed:=x.gate.Type.Scope().Lookup("Closed").(*types.Var)
+            projected,e:=typedIRNeutralGuardedOwnerProjectionSourceFor(p,contract,retire,"closed","closeMu",closed,x.open,x.field,x.view,x.childHas)
+            if e!=nil||projected==nil{t.Fatal("actual callback owner field source precondition",e)}
+            factories:=[]*types.Func{x.lookup.Type.Scope().Lookup("New").(*types.Func),x.lookup.Type.Scope().Lookup("NewLimited").(*types.Func)}
+            proof,e:=typedIRNeutralProjectedOwnerNonNilSourceFor(p,projected,factories)
+            if tc.deny{
+                if e==nil||proof!=nil||!strings.Contains(e.Error(),"unproved exact nonexecuting owner callback storage"){t.Fatal("unsupported owner callback/mutator must refuse",e)}
+            }else if e!=nil||proof==nil||proof.CallbackStorage==nil||proof.CallbackStorage.SetterOwnerField!="store"||proof.OwnershipAuthority{
+                t.Fatal("actual exact checked noninvoking owner callback storage proof",e)
+            }
+        })
+    }
+}
