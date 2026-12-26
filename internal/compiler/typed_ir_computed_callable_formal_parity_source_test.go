@@ -17,8 +17,8 @@ import (
 // observations to the checked physical IR. Output alone is insufficient.
 func TestTypedIRComputedCallableFormalParitySource(t *testing.T){
  raw,e:=os.ReadFile(filepath.Join("..","..","tooling","ci","testdata","parent-computed-callable-formal-parity","main.go"))
- if e!=nil||len(raw)!=1138{t.Fatal("different fresh concrete callable-formal fixture",e)}
- if fmt.Sprintf("%x",sha1.Sum(append([]byte(fmt.Sprintf("blob %d\x00",len(raw))),raw...)))!="f43dda00a356bf5e23f5efcad4fa7262ea7a76de"{
+ if e!=nil||len(raw)!=1152{t.Fatal("different fresh concrete callable-formal fixture",e)}
+ if fmt.Sprintf("%x",sha1.Sum(append([]byte(fmt.Sprintf("blob %d\x00",len(raw))),raw...)))!="457b532535ea13e9f9aad9d5045a95704c5a3794"{
   t.Fatal("different actual source fixture identity")
  }
  p,b,q:=typedIRCheckedParentDynamicRegionCommand(t,string(raw))
@@ -197,6 +197,82 @@ func TestTypedIRComputedCallableFormalParitySource(t *testing.T){
   }
  }
  if useCalls!=2||len(collectCalls)!=2{t.Fatal("actual two calls per formal helper differ")}
+ // In the improved fresh fixture the second call's arithmetic reads
+ // the previously mutated element zero, not merely the final aliased
+ // backing. Rejoin that actual checked source read through both IR
+ // additions into the actual index-one store in the exact Shift target.
+ var shift *IRFunction
+ for f:=range formal.targets{if f.Decl!=nil&&f.Decl.Name.Name=="Shift"{if shift!=nil{t.Fatal("ambiguous actual Shift target")};shift=f}}
+ if shift==nil||shift.Receiver==0||!r.owns(shift){t.Fatal("actual ordinary Shift target missing")}
+ sx,sf:=indices[shift],frames[shift]
+ if sx==nil||sf==nil{t.Fatal("actual Shift source/physical frame missing")}
+ checkedSource:=sx.base.source
+ receiverObject:=p.Symbols[shift.Receiver].Object
+ nSlot:=slotByName(shift,"n")
+ var update *ast.AssignStmt;updates:=0
+ ast.Inspect(shift.Body,func(node ast.Node)bool{
+  a,ok:=node.(*ast.AssignStmt)
+  if ok&&a.Tok==token.ADD_ASSIGN{updates++;update=a}
+  return true
+ })
+ if updates!=1||update==nil||len(update.Lhs)!=1||len(update.Rhs)!=1{t.Fatal("actual checked Shift compound update missing")}
+ rhs,ok:=ast.Unparen(update.Rhs[0]).(*ast.BinaryExpr)
+ if !ok||rhs.Op!=token.ADD{t.Fatal("actual Shift RHS must read element zero as an arithmetic operand")}
+ nIdent,ok:=ast.Unparen(rhs.X).(*ast.Ident)
+ if !ok||checkedSource.Info.Uses[nIdent]!=p.Symbols[nSlot].Object{t.Fatal("actual Shift arithmetic parameter identity differs")}
+ checkSourceIndex:=func(e ast.Expr,want string){
+  at,ok:=ast.Unparen(e).(*ast.IndexExpr)
+  if !ok{t.Fatal("actual Shift source index missing")}
+  lit,ok:=ast.Unparen(at.Index).(*ast.BasicLit)
+  if !ok||lit.Kind!=token.INT||lit.Value!=want{t.Fatal("actual Shift source index differs")}
+  sel,ok:=ast.Unparen(at.X).(*ast.SelectorExpr)
+  if !ok||sel.Sel.Name!="Values"{t.Fatal("actual Shift source Values field missing")}
+  pick:=checkedSource.Info.Selections[sel]
+  id,ok:=ast.Unparen(sel.X).(*ast.Ident)
+  if !ok||checkedSource.Info.Uses[id]!=receiverObject||pick==nil||pick.Kind()!=types.FieldVal||
+     len(pick.Index())!=1||pick.Index()[0]!=0{t.Fatal("actual Shift original receiver slice field differs")}
+ }
+ checkSourceIndex(update.Lhs[0],"1")
+ checkSourceIndex(rhs.Y,"0")
+ checkIndexPlace:=func(id IRPlaceID,want int64){
+  if id==0||int(id)>=len(shift.Places){t.Fatal("actual Shift index place missing")}
+  pl:=shift.Places[id]
+  if pl.Kind!=IRPlaceIndex||root(shift,id)!=shift.Receiver{t.Fatal("actual Shift index is not original receiver slice")}
+  index,ok:=sx.producer(pl.Index)
+  if !ok||index.Op!=IRConst||index.Constant==nil{t.Fatal("actual Shift constant index producer missing")}
+  n,ok:=constant.Int64Val(index.Constant)
+  if !ok||n!=want{t.Fatal("actual Shift physical index differs",want)}
+ }
+ var store IRInstr;var storeAt typedIRStaticCallablePosition;storesIntoOne:=0
+ for _,block:=range shift.Blocks[1:]{for j,i:=range block.Instrs{
+  if i.Op==IRStore&&i.Span==p.SpanNode(update)&&len(i.Places)==1&&len(i.Inputs)==1{
+   storesIntoOne++;store=i;storeAt=typedIRStaticCallablePosition{block.ID,j}
+  }
+ }}
+ if storesIntoOne!=1{t.Fatal("actual Shift unique index-one store missing")}
+ checkIndexPlace(store.Places[0],1)
+ outerValue:=store.Inputs[0];outer,ok:=sx.producer(outerValue)
+ if !ok||outer.Op!=IRBinary||outer.Token!=token.ADD||len(outer.Inputs)!=2||outer.Span!=p.SpanNode(update)||
+    !sf.dominates(sx.positions[outerValue],storeAt){t.Fatal("actual Shift compound store does not consume its checked arithmetic result")}
+ old,ok:=sx.producer(outer.Inputs[0])
+ if !ok||old.Op!=IRLoad||len(old.Places)!=1||old.Places[0]!=store.Places[0]||
+    !sf.dominates(sx.positions[outer.Inputs[0]],sx.positions[outerValue]){
+  t.Fatal("actual Shift compound arithmetic lacks its original index-one load")
+ }
+ innerValue:=outer.Inputs[1];inner,ok:=sx.producer(innerValue)
+ if !ok||inner.Op!=IRBinary||inner.Token!=token.ADD||len(inner.Inputs)!=2||inner.Span!=p.SpanNode(rhs)||
+    !sf.dominates(sx.positions[innerValue],sx.positions[outerValue]){t.Fatal("actual Shift update does not depend on the explicit RHS sum")}
+ param,ok:=sx.producer(inner.Inputs[0])
+ if !ok||param.Op!=IRLoad||len(param.Places)!=1||root(shift,param.Places[0])!=nSlot||
+    !sf.dominates(sx.positions[inner.Inputs[0]],sx.positions[innerValue]){
+  t.Fatal("actual Shift RHS arithmetic missing exact parameter load")
+ }
+ zero,ok:=sx.producer(inner.Inputs[1])
+ if !ok||zero.Op!=IRLoad||len(zero.Places)!=1||zero.Span!=p.SpanNode(rhs.Y)||
+    !sf.dominates(sx.positions[inner.Inputs[1]],sx.positions[innerValue]){
+  t.Fatal("actual Shift index-zero read must contribute to its index-one update")
+ }
+ checkIndexPlace(zero.Places[0],0)
  // The first returned slice is actually mutated before the second
  // invocation result is stored. The caller then mutates the returned
  // slice alias and observes both that alias and the original backing.

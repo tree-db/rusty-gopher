@@ -21,7 +21,7 @@ func use(action func(int) int, owner *Ledger, a, b int) int {
 type Shelf struct { Values []int }
 
 func (s Shelf) Shift(n int) []int {
- s.Values[1] += n
+ s.Values[1] += n + s.Values[0]
  return s.Values
 }
 
