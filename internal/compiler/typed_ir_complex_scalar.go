@@ -175,6 +175,54 @@ func typedIRComplexNamedResultReturn(p *IRProgram,f *IRFunction,t IRTerminator)b
     return ordinal==len(f.Results)
 }
 
+// A concrete complex scalar can be boxed into an ordinary interface
+// without changing its checked two-float representation. No aggregate,
+// concurrent transport, dynamic invocation or assertion-panic authority
+// follows from this narrow actual inventory rejoin.
+func typedIRComplexOrdinaryInterfaceSite(p *IRProgram,q *typedIRInterfacePlanner,f *IRFunction,i IRInstr)bool{
+    if p==nil||q==nil||q.program!=p||q.inventoryPending||q.familyBindings==nil||q.familyBindings.Program!=p||
+        f==nil||p.Function(f.Symbol)!=f||len(i.Inputs)!=1||len(i.Places)!=0||i.Symbol!=0||i.Callee!=0||
+        i.Type==0||int(i.Type)>=len(p.Types)||p.Types[i.Type].ID!=i.Type{return false}
+    for _,needed:=range q.demanded{if needed{return false}}
+    source,err:=irInterfaceValueType(p,f,i.Inputs[0]);if err!=nil||source==nil{return false}
+    target:=p.Types[i.Type].Go;if target==nil{return false}
+    scalar:=func(t types.Type)bool{
+        k:=typedIRComplexKind(t);if k!=types.Complex64&&k!=types.Complex128{return false}
+        return typedIRComplexStorageType(t,p.GoSizes,map[types.Type]bool{},map[types.Type]bool{})
+    }
+    known:=func(t types.Type,box bool)bool{
+        var id IRTypeID
+        for j,row:=range p.Types[1:]{
+            if row.Go==nil||!types.Identical(row.Go,t){continue}
+            if id!=0||row.ID!=IRTypeID(j+1){return false};id=row.ID
+        }
+        if id==0||box&&!q.boxed[id]{return false}
+        var hit *typedIRDynamicType
+        for _,d:=range q.dynamic{
+            if d==nil{return false}
+            if d.ID!=id&&!types.Identical(d.Go,t){continue}
+            if hit!=nil||d.ID!=id||!types.Identical(d.Go,t)||!d.Comparable{return false}
+            hit=d
+        }
+        return hit!=nil
+    }
+    switch i.Op{
+    case IRBox:
+        if len(i.Results)!=1{return false}
+        out,e:=irInterfaceValueType(p,f,i.Results[0]);if e!=nil||!types.Identical(out,target){return false}
+        if _,iface:=typedIRRuntimeInterface(target);!iface||!types.AssignableTo(source,target){return false}
+        concrete:=types.Default(source)
+        return scalar(concrete)&&known(concrete,true)
+    case IRTypeAssert:
+        if len(i.Results)!=2||!scalar(target)||!known(target,false){return false}
+        value,e:=irInterfaceValueType(p,f,i.Results[0]);status,e2:=irInterfaceValueType(p,f,i.Results[1])
+        if e!=nil||e2!=nil||!types.Identical(value,target)||status==nil{return false}
+        flag,ok:=types.Unalias(status).Underlying().(*types.Basic);if !ok||flag.Info()&types.IsBoolean==0{return false}
+        iface,ok:=typedIRRuntimeInterface(source);return ok&&types.AssertableTo(iface,target)
+    }
+    return false
+}
+
 // This profile admits actual selected ordinary scalar computations and
 // finite array/slice/record/pointer storage and direct scalar maps under
 // the existing Go memory emitter. No nested map, map range/order, boxing,
@@ -184,6 +232,9 @@ func prepareTypedIRComplexScalars(p *IRProgram,shared *typedIRSharedPointerPlan)
     return prepareTypedIRComplexScalarsWithFrozenArrays(p,shared,nil)
 }
 func prepareTypedIRComplexScalarsWithFrozenArrays(p *IRProgram,shared *typedIRSharedPointerPlan,frozen *typedIRFrozenArrayPlan)(bool,error){
+    return prepareTypedIRComplexScalarsWithInterfaces(p,shared,frozen,nil)
+}
+func prepareTypedIRComplexScalarsWithInterfaces(p *IRProgram,shared *typedIRSharedPointerPlan,frozen *typedIRFrozenArrayPlan,interfaces *typedIRInterfacePlanner)(bool,error){
     if frozen!=nil&&frozen.program!=p{return false,fmt.Errorf("different checked frozen-array complex program")}
     if p==nil{return false,fmt.Errorf("missing actual typed complex program")}
     // No ordinary non-complex program pays for the recursive ownership
@@ -422,6 +473,8 @@ func prepareTypedIRComplexScalarsWithFrozenArrays(p *IRProgram,shared *typedIRSh
                 }
                 if !used{continue}
                 switch i.Op{
+                case IRBox,IRTypeAssert:
+                    if threaded||shared!=nil||!typedIRComplexOrdinaryInterfaceSite(p,interfaces,f,i){return false,bad()}
                 case IRConst,IRDeclare,IRZero,IRLoad,IRStore,IRUnary,IRBinary,IRConvert,IRTuple,IRExtract,
                     IRSliceView,IRLen,IRCap,IRMake,IRNew,IRComposite,IRCopy,IRClear,IRIsNil:
                 case IRGo:

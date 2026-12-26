@@ -1,0 +1,85 @@
+{
+  "cases": [
+    {
+      "id": "ordinary-boxed-named-channel-identity-and-typed-nil",
+      "source": "package main\ntype Local chan int\nfunc main(){\n c:=make(Local,1);alias:=c\n var a any=c;var b any=alias;var other any=make(Local,1);var plain any=chan int(c)\n var nc Local;var boxedNil any=nc\n x,ok:=a.(Local);_,plainOK:=a.(chan int)\n println(a==b,a==other,a==plain,boxedNil==nil,boxedNil==any(nc),ok,plainOK,x==c)\n}\n",
+      "expected": "true false false false true true false true\n",
+      "markers": [
+        "crate::go_interface::InterfaceValue",
+        ".go_equal(",
+        "crate::go_channel::Chan<"
+      ],
+      "linked_runtime": [
+        "go_interface.rs",
+        "go_channel.rs"
+      ]
+    },
+    {
+      "id": "ordinary-boxed-directional-local-channel-non-send-elements",
+      "source": "package main\ntype Inbox chan []int\nfunc main(){\n c:=make(Inbox,1)\n var send chan<- []int=c;var receive <-chan []int=c\n var a any=send;var b any=receive;var named any=c\n s,ok:=a.(chan<- []int);_,bad:=a.(<-chan []int)\n println(a==b,a==named,a==any(send),ok,bad,s==send)\n}\n",
+      "expected": "false false true true false true\n",
+      "markers": [
+        "crate::go_interface::InterfaceValue",
+        ".go_equal(",
+        "crate::go_channel::Chan<"
+      ],
+      "linked_runtime": [
+        "go_interface.rs",
+        "go_channel.rs"
+      ]
+    },
+    {
+      "id": "ordinary-boxed-complex-scalar-nominal-tags-and-assertions",
+      "source": "package main\ntype Wide complex128\ntype Other complex128\nfunc main(){\n var a any=Wide(3+4i);var b any=Wide(3+4i);var c any=Other(3+4i);var plain any=complex128(3+4i)\n x,ok:=a.(Wide);_,bad:=a.(Other)\n println(a==b,a==c,a==plain,ok,bad,int(real(complex128(x))),int(imag(complex128(x))))\n}\n",
+      "expected": "true false false true false 3 4\n",
+      "markers": [
+        "crate::go_interface::InterfaceValue",
+        ".go_equal(",
+        "crate::go_complex_scalar::"
+      ],
+      "linked_runtime": [
+        "go_interface.rs",
+        "go_complex_scalar.rs"
+      ]
+    },
+    {
+      "id": "ordinary-boxed-methodful-complex-ieee-and-membership",
+      "source": "package main\ntype Marker interface{Mark()}\ntype Marked complex64\nfunc(Marked)Mark(){}\nfunc main(){\n z:=float32(0);nan:=z/z\n var m Marker=Marked(complex(nan,z));var erased any=m\n restored,ok:=erased.(Marker);a,yes:=erased.(Marked)\n var x any=Marked(complex(-z,z));var y any=Marked(complex(z,z))\n println(ok,yes,restored==m,restored!=m,a==a,x==y)\n}\n",
+      "expected": "true true false true false true\n",
+      "markers": [
+        "crate::go_interface::InterfaceValue",
+        ".go_equal(",
+        "crate::go_complex_scalar::"
+      ],
+      "linked_runtime": [
+        "go_interface.rs",
+        "go_complex_scalar.rs"
+      ]
+    },
+    {
+      "id": "ordinary-boxed-complex-aggregate-stays-refused",
+      "source": "package main\nfunc main(){var a any=[1]complex64{2+3i};println(a!=nil)}\n",
+      "refuse": true
+    },
+    {
+      "id": "ordinary-boxed-complex-single-result-assertion-held",
+      "source": "package main\nfunc main(){var a any=complex64(2+3i);v:=a.(complex64);println(int(real(v)))}\n",
+      "refuse": true
+    },
+    {
+      "id": "boxed-complex-inside-direct-complex-worker-stays-refused",
+      "source": "package main\nfunc worker(c chan complex64){var a any=complex64(2+3i);v,ok:=a.(complex64);if ok{c<-v}}\nfunc main(){c:=make(chan complex64,1);go worker(c);println(int(real(<-c)))}\n",
+      "refuse": true
+    },
+    {
+      "id": "boxed-channel-aggregate-comparison-stays-held",
+      "source": "package main\ntype Bundle struct{ C chan int }\nfunc main(){var a any=Bundle{C:make(chan int,1)};println(a!=nil)}\n",
+      "refuse": true
+    },
+    {
+      "id": "shared-empty-interface-complex-transport-stays-refused",
+      "source": "package main\nfunc worker(c chan any){c<-complex64(2+3i)}\nfunc main(){c:=make(chan any,1);go worker(c);v,ok:=(<-c).(complex64);println(ok,int(real(v)))}\n",
+      "refuse": true
+    }
+  ]
+}
