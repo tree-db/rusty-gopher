@@ -22,22 +22,22 @@ INPUT_PINS={
     "neutral_hand.rs":(1884,"33e7b9896769cb62fbec97f0513d0b62fee41ff28400a03a755254d69f7da2ba"),
     "neutral_driver.rs":(3477,"81a298a2571fe3da1acccdf9fcfe52dffe19fd79a7df1879e792ffaac6998f2f"),
 }
-PREVIOUS_STOP_ZIP=(13704,"72a7fe7f574684669dac65a622d046f003dcd7f572fc306e333a982af8ec53c9")
+PREVIOUS_STOP_ZIP=(17811,"d0b24249c2507ff81c82635cff69bc5e4c6ec35fed51632ebeb5201ba9e98ded")
 PREVIOUS_STOP_MEMBERS={
     "ACTUAL-NEUTRAL-SOURCE-CUSTODY.json":(1534,"9164db7a7e32111198b1d2ee3575a248cd693b95522e632ae941a25d9591ba28"),
-    "ACTUAL-PRIOR-NEUTRAL-COMPILER-STOP-CUSTODY.json":(335,"85d21065442ab585dd6de49c81094a02255044a6ac252e72aa4d19b386f467d3"),
-    "RETAINED-SECOND-NEUTRAL-COMPILER-STOP.zip":(9594,"e3edda4f7255aaf94f566cc532014eb0474cbf3f97213a52ec2f8d60f36f6bf9"),
+    "ACTUAL-PRIOR-NEUTRAL-COMPILER-STOP-CUSTODY.json":(336,"3ac76cc8f1718f8358259f83136efb3db6277ea00349bd3908990f86e6230de8"),
+    "RETAINED-THIRD-NEUTRAL-COMPILER-STOP.zip":(13704,"72a7fe7f574684669dac65a622d046f003dcd7f572fc306e333a982af8ec53c9"),
     "STOP.json":(237,"a044790c5914e3e9b28b6e6e3d2744f6f36a240e5a6ce50261e7ad3d7dbbbfe7"),
     "actual-compiler-projected-emission.request.json":(1422,"9e1d7d0b3b8afeae738837eb912b321098d16ec5b00dfb70db8da41d340a7ec2"),
-    "actual-compiler-projected-emission.status.json":(279,"11437b29930192a1e812414c890511ca4528181d9dc431c846d1d96b659b55dd"),
+    "actual-compiler-projected-emission.status.json":(279,"753aa05bca546339518d5063b49f8c4348e3871bc336869c6fac0573c7e5dcae"),
     "actual-compiler-projected-emission.stderr":(0,"e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"),
-    "actual-compiler-projected-emission.stdout":(557,"0b0745bc9c4dafbc9a90a2fc67c6001f1a2b17b12e2326fe474eee5e201620c6"),
+    "actual-compiler-projected-emission.stdout":(538,"90b3969e467e83933a08472a3ed5c015b707cd9bdfbef4163efb1573b74d38dd"),
     "go-effective-env.request.json":(1477,"8ad762812f4b1dfed2413c8836d206d2a42f06ec11765b1d80925e824a9f5c19"),
-    "go-effective-env.status.json":(275,"707e24ecea0535c895591da276daf26de54d85262a9db56e55ac1164832ddeb2"),
+    "go-effective-env.status.json":(275,"20654eb4ea4d4aaa408dea7f4941732084063e0b7161128ad2d3b3ce359435fd"),
     "go-effective-env.stderr":(0,"e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"),
     "go-effective-env.stdout":(676,"06de08b24cbf41ddfa25ee65065ccb328a582242fe0f149b5fe20e47e4c8f92a"),
     "go-telemetry-off.request.json":(1132,"b9ff47129199bd4eda0050cda27031a6b60a3edc5e857092c1c4f1d4fb478bc6"),
-    "go-telemetry-off.status.json":(273,"e9888b83bd7161a416ca03ee9e6971c205adbaa32795ff9502b9760db9984927"),
+    "go-telemetry-off.status.json":(273,"7178390c8ee61aa835eb972ec873da84734ede25723ff19af9391d2e58bd23d5"),
     "go-telemetry-off.stderr":(0,"e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"),
     "go-telemetry-off.stdout":(0,"e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"),
 }
@@ -135,15 +135,15 @@ def retain_exact_previous_compiler_stop(nd,proof,path):
         "reason":"failed actual process actual-compiler-projected-emission","new_native_stage_started":False,
         "prior_native_or_rust_reexecution":False} and status["exit"]==1
         and not values["actual-compiler-projected-emission.stderr"]
-        and b"unproved actual projected result slot/edge IR: actual nonnil error test shape" in values["actual-compiler-projected-emission.stdout"],
+        and b"actual canonical stock assets: missing actual runtime target constant receipt" in values["actual-compiler-projected-emission.stdout"],
         "different actual measured prior test compile refusal")
     prior_stop=checked_json(values["ACTUAL-PRIOR-NEUTRAL-COMPILER-STOP-CUSTODY.json"])
-    req(prior_stop["archive"]==nd.pin(values["RETAINED-SECOND-NEUTRAL-COMPILER-STOP.zip"])
+    req(prior_stop["archive"]==nd.pin(values["RETAINED-THIRD-NEUTRAL-COMPILER-STOP.zip"])
         and prior_stop["unique_members"]==16 and prior_stop["actual_prior_test_exit"]==1
         and prior_stop["actual_prior_test_body_ran"] is True
         and prior_stop["actual_prior_source_emitted"] is False and prior_stop["actual_prior_cargo_started"] is False
-        and prior_stop["actual_prior_native_started"] is False,"different exact nested second measured compiler STOP custody")
-    nd.write(proof/"RETAINED-THIRD-NEUTRAL-COMPILER-STOP.zip",raw)
+        and prior_stop["actual_prior_native_started"] is False,"different exact nested third measured compiler STOP custody")
+    nd.write(proof/"RETAINED-FIRST-FRESH-PR-NEUTRAL-COMPILER-STOP.zip",raw)
     nd.emit(proof/"ACTUAL-PRIOR-NEUTRAL-COMPILER-STOP-CUSTODY.json",{"archive":nd.pin(raw),
         "unique_members":len(values),"actual_prior_test_exit":1,"actual_prior_test_body_ran":True,"actual_prior_source_emitted":False,
         "actual_prior_cargo_started":False,"actual_prior_native_started":False})
@@ -181,7 +181,9 @@ def validate_emission(nd,fixture,census,emitted):
         and receipt["explicit_hand_observation_driver"] is True
         and receipt["explicit_hand_lower_projected_result"] is True
         and receipt["original_unentered_effects_executed"] is False
-        and receipt["rust_executed_by_compiler_test"] is False and receipt["universal_equivalence"] is False,
+        and receipt["rust_executed_by_compiler_test"] is False and receipt["universal_equivalence"] is False
+        and receipt["canonical_stock_scope"]=="exact_selected_canonical_errors_New_embedded_runtime_only_no_full_ordinary_stock_assets"
+        and receipt["full_ordinary_stock_assets"] is False,
         "different actual neutral component emission authority")
     req(isinstance(receipt["actual_generated_owner"],dict) and receipt["actual_generated_owner"]
         and isinstance(receipt["actual_generated_child"],dict) and receipt["actual_generated_child"]
@@ -197,7 +199,7 @@ def validate_emission(nd,fixture,census,emitted):
     rows={r["path"]:r for r in receipt["physical_emitted_files"]}
     req(len(rows)==len(receipt["physical_emitted_files"]) and set(rows)==set(census)-{RECEIPT},
         "different complete actual component physical receipt census")
-    allowed={"compiler_runtime","compiler_runtime_stock","compiler_runtime_license",
+    allowed={"compiler_runtime","compiler_runtime_license",
         "explicit_hand_neutral_asset","compiler_generated_selected_original_source",
         "compiler_generated_selected_type_layouts","compiler_generated_explicit_neutral_hand_driver_bridge",
         "neutral_component_cargo_manifest","neutral_component_cargo_lock"}
