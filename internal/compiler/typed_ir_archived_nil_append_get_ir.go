@@ -34,6 +34,7 @@ type typedIRArchivedNilAppendGetIR struct{
     bindings *typedIRInstanceBindings
     frame *IRFunction
     checked *typedIRArchivedNilAppendGetSource
+    generatedLower *typedIRArchivedProjectedGetAppendPlan
 }
 
 type typedIRArchivedNilAppendGetActualInstr struct{
@@ -195,6 +196,19 @@ func(c *typedIRArchivedNilAppendGetCensus)complete()bool{
 
 func typedIRArchivedNilAppendGetIRFor(source,p *IRProgram,b *typedIRInstanceBindings,checked *typedIRArchivedNilAppendGetSource,
     lowerID string,neutral bool)(*typedIRArchivedNilAppendGetIR,error){
+    return typedIRArchivedNilAppendGetIRCore(source,p,b,checked,lowerID,neutral,nil)
+}
+
+// Distinct positive successor: the previous lower declaration is no longer
+// a hand shell. Join the same exact selected original GetAppend source
+// overlay, final actual graph and actual generated target frame.
+func typedIRArchivedNilAppendGetGeneratedIRFor(source,p *IRProgram,b *typedIRInstanceBindings,checked *typedIRArchivedNilAppendGetSource,
+    generated *typedIRArchivedProjectedGetAppendPlan)(*typedIRArchivedNilAppendGetIR,error){
+    if generated==nil||generated.generated==nil{return nil,fmt.Errorf("missing actual selected generated GetAppend lower source")}
+    return typedIRArchivedNilAppendGetIRCore(source,p,b,checked,generated.generated.ID,false,generated)
+}
+func typedIRArchivedNilAppendGetIRCore(source,p *IRProgram,b *typedIRInstanceBindings,checked *typedIRArchivedNilAppendGetSource,
+    lowerID string,neutral bool,generated *typedIRArchivedProjectedGetAppendPlan)(*typedIRArchivedNilAppendGetIR,error){
     fail:=func(detail string)(*typedIRArchivedNilAppendGetIR,error){return nil,fmt.Errorf("unproved actual nil-append owned byte result IR: %s",detail)}
     if source==nil||p==nil||b==nil||b.Program!=p||b.Graph==nil||checked==nil||
         checked.Status!="checked_original_nil_append_owned_byte_result_source_only_no_provider_authority"||checked.SourceAuthority||
@@ -206,6 +220,14 @@ func typedIRArchivedNilAppendGetIRFor(source,p *IRProgram,b *typedIRInstanceBind
             p.archiveDisposableTerminal!=nil||p.archiveStartupPreview!=nil{return fail("distinct ordinary neutral source and IR registry")}
         if e:=p.checkSourceSnapshot();e!=nil{return nil,e}
     }else if q.selectedSourceProgram!=source||q.archiveCutObservation==nil||!typedIROwnedArchivedCombinedIRScope(p,b,source){return fail("same complete archived combined source and IR")}
+    if generated!=nil{
+        cut:=q.archiveCutObservation
+        if neutral||generated.SourceAuthority||generated.source!=source||generated.get==nil||generated.get.source!=source||
+            generated.get.ChildSource!=checked||generated.get.GetAppend!=generated||generated.generated==nil||
+            generated.generated.ID!=lowerID||generated.generated.origin!=checked.operation||
+            cut==nil||cut.combinedStartup==nil||cut.combinedStartup.projected==nil||cut.combinedStartup.projected.Get!=generated.get||
+            cut.combinedStartup.projected.Get.GetAppend!=generated{return fail("same actual final generated GetAppend source overlay")}
+    }
     ids:=q.byOrigin[checked.origin]
     if len(ids)!=1{return fail("unique actual generated original source instance")}
     id:=ids[0]
@@ -262,6 +284,16 @@ func typedIRArchivedNilAppendGetIRFor(source,p *IRProgram,b *typedIRInstanceBind
         span:=source.SpanNode(target.Decl)
         row,e:=typedIRDiagnosticDeclarationFor(source,span.File,target.Decl)
         if e!=nil||row.ID!=lowerID||row.origin!=checked.operation{return fail("exact neutral lower declaration identity")}
+    }else if generated!=nil{
+        reached:=p.Function(targetSymbol)
+        if q.archiveCutObservation.seen[ref.Instance]!=""||len(q.byOrigin[checked.operation])!=1||
+            target.Decl!=generated.generated.decl||reached==nil||target.Decl==nil||target.Decl.Body==nil||
+            reached.Decl!=target.Decl||reached.Body!=target.Decl.Body||reached.ManualAdapter!=0||reached.InitOwner||reached.Closure!=0||
+            reached.Instance!=ref.Instance{return fail("actual generated original GetAppend lower frame rather than hand shell")}
+        span:=source.SpanNode(target.Decl)
+        row,e:=typedIRDiagnosticDeclarationFor(source,span.File,target.Decl)
+        if e!=nil||row.ID!=lowerID||row.origin!=checked.operation||row.GoSHA256!=generated.generated.GoSHA256||
+            row.DeclarationSHA256!=generated.generated.DeclarationSHA256||row.BodySHA256!=generated.generated.BodySHA256{return fail("actual same physical generated original lower declaration")}
     }else if q.archiveCutObservation.seen[ref.Instance]!=lowerID{return fail("actual selected nil-only lower hand source identity")}
     mb,ok:=c.producers[call.op.Callee]
     methodExpr,mo:=ast.Unparen(checked.appendCall.Fun).(*ast.SelectorExpr)
@@ -333,7 +365,8 @@ func typedIRArchivedNilAppendGetIRFor(source,p *IRProgram,b *typedIRInstanceBind
         MethodValue:call.op.Callee,LowerBytes:rb,LowerError:re,ByteSlot:byteSlot,ErrorSlot:errorSlot,OwnedSlot:ownedSlot,
         ErrorGuard:errorTest.point.Block,EmptyGuard:emptyTest.point.Block,CapacityGuard:capTest.point.Block,
         ErrorReturn:errorYes,EmptyReturn:emptyYes,CapacityReturn:capYes,OwnedReturn:copyOp.point.Block,Make:makeOp.point,Copy:copyOp.point,
-        source:source,program:p,bindings:b,frame:f,checked:checked}
+        source:source,program:p,bindings:b,frame:f,checked:checked,generatedLower:generated}
     if neutral{out.Status="checked_actual_ordinary_neutral_nil_append_owned_byte_result_ir_only_no_provider_authority"}
+    if generated!=nil{out.Status="checked_actual_archived_generated_nil_append_owned_byte_result_ir_only_no_provider_authority"}
     return out,nil
 }

@@ -1,0 +1,34 @@
+{
+  "schema": "go2rust-archived-owned-projected-methods-get-append-experiment/v1",
+  "source_policy": "bounded-readonly-checked-owner-generated-nil-only-append/v1",
+  "promote_lower_id": "go.method/v1:treedb.dev/internal/tree#Tree.GetAppend",
+  "lookup_id": "go.method/v1:treedb.dev/internal/tree#Tree.lookupLeafValueView",
+  "pointer_id": "go.method/v1:treedb.dev/internal/tree#Tree.appendPointerValueForKey",
+  "stats_id": "go.func/v1:treedb.dev/internal/tree#recordTreeGetAppendInline",
+  "value_ptr": {
+    "package": "treedb.dev/engine/page",
+    "type": "ValuePtr",
+    "go_file": "engine/page/page.go",
+    "go_sha256": "912cd9d5f5c9a4d6e32b0bdcdaf9d81522b5501b6ba79503ca25bfba57013a40",
+    "type_sha256": "ff13da6edfe7c10cf4b0f9693f137ba89ddfe3972b51274ed51994186c6a7d20"
+  },
+  "entry_revision": {
+    "package": "treedb.dev/engine/page",
+    "type": "EntryRevision",
+    "go_file": "engine/page/page.go",
+    "go_sha256": "912cd9d5f5c9a4d6e32b0bdcdaf9d81522b5501b6ba79503ca25bfba57013a40",
+    "type_sha256": "4fc4845d3f8d331dd0933fdc537cd4377bb649ce3159f193927f65f04c6be727"
+  },
+  "hand_provider": {
+    "module": "hand_operations",
+    "lookup_function": "lookup_leaf_value_view",
+    "lookup_enum": "LeafValueViewLookup",
+    "pointer_function": "append_pointer_value_for_key_raw",
+    "raw_pointer_type": "RawOriginalValuePtr",
+    "witness_type": "SelectedPointerWitness",
+    "rust_file": "projected-get-append-hand-operations.rs",
+    "rust_sha256": "a2cd87f039bb9d366dc64f0b8b7261b5f7083e1e528a30dc493f7ead26766a7c",
+    "maximum": 65536
+  },
+  "value_maximum": 65536
+}

@@ -60,6 +60,7 @@ type typedIROwnedV12EntryDynamicReport struct {
  ProjectedFieldIR *typedIRArchivedProjectedResultFieldIR `json:"actual_projected_result_field_ir,omitempty"`
  ProjectedGetGuardIR *typedIRArchivedGuardedOwnerProjectionIR `json:"actual_projected_bytes_owner_guard_ir,omitempty"`
  ProjectedGetChildIR *typedIRArchivedNilAppendGetIR `json:"actual_projected_nil_append_get_ir,omitempty"`
+ ProjectedGetAppendIR *typedIRArchivedGetAppendProjectedIR `json:"actual_projected_generated_get_append_ir,omitempty"`
  Methods []typedIROwnedV12EntryDynamicMethod `json:"methods"`
  Sites []typedIROwnedV10DynamicSite `json:"sites"`
  OpaqueErrorInterfaceSites []typedIROwnedV12EntryOpaqueInterfaceSite `json:"opaque_builtin_error_interface_sites"`
@@ -178,12 +179,21 @@ func typedIROwnedV12BindDynamicGraph(p *IRProgram,m typedIROwnedV11Manifest,rost
    get:=projected.Get
    if c.getGuardIR!=nil||c.getChildIR!=nil{return fail("fresh actual bytes projection source/IR proofs")}
    ownerProof,ownerErr:=typedIRArchivedGuardedOwnerBytesProjectionIRFor(p,ir,get.SourceGuard,get.NonNil)
-   childProof,childErr:=typedIRArchivedNilAppendGetIRFor(p,scratch,b,get.ChildSource,get.Lower.Declaration,false)
+   var childProof *typedIRArchivedNilAppendGetIR;var childErr error
+   if get.GetAppend==nil{childProof,childErr=typedIRArchivedNilAppendGetIRFor(p,scratch,b,get.ChildSource,get.Lower.Declaration,false)}else{childProof,childErr=typedIRArchivedNilAppendGetGeneratedIRFor(p,scratch,b,get.ChildSource,get.GetAppend)}
    diagnostics:=[]string{};if ownerErr!=nil{diagnostics=append(diagnostics,"actual bytes owner: "+ownerErr.Error())};if childErr!=nil{diagnostics=append(diagnostics,"actual nil-append child: "+childErr.Error())}
    if len(diagnostics)!=0{return fail(strings.Join(diagnostics,"; "))}
    if ownerProof==nil||childProof==nil||ownerProof.Delegate==nil||ownerProof.Delegate.Target!=childProof.Caller||childProof.Lower==0||
     ownerProof.program!=scratch||childProof.program!=scratch||ownerProof.bindings!=b||childProof.bindings!=b{return fail("same actual combined bytes owner/child/lower source registry")}
-   if get.LowerCapacity==nil||!get.LowerCapacity.matchesActual(p,scratch,b,childProof){return fail("actual nil-only lower capacity source profile and no entered other original receiver mutation")}
+   if get.LowerCapacity==nil{return fail("actual nil-only capacity source profile")}
+   if get.GetAppend==nil{if !get.LowerCapacity.matchesActual(p,scratch,b,childProof){return fail("actual nil-only lower capacity source profile and no entered other original receiver mutation")}}else{
+    plan:=get.GetAppend
+    if plan.source!=p||plan.get!=get||plan.SourceAuthority||plan.lookup==nil||plan.pointer==nil||plan.stats==nil||plan.record==nil||plan.revision==nil||plan.statsGuard==nil||get.has.missingSource==nil||c.getAppendIR!=nil{return fail("exact additional generated GetAppend source")}
+    appendFrame:=scratch.Function(b.functions[childProof.Lower]);if appendFrame==nil||appendFrame.Instance!=childProof.Lower||appendFrame.Decl!=plan.generated.decl{return fail("actual generated original GetAppend lower frame")}
+    appendProof,e:=typedIRArchivedGetAppendProjectedIRFor(p,scratch,b,appendFrame,plan.lookup.origin,plan.pointer.origin,plan.stats.origin,get.has.missingSource.variable,plan.statsGuard,plan.record,plan.revision,get.LowerCapacity.spec,false)
+    if e!=nil{return fail(e.Error())};if appendProof==nil||appendProof.Caller!=childProof.Lower||appendProof.frame!=appendFrame||!get.LowerCapacity.matchesActualGenerated(p,scratch,b,childProof,appendProof,plan){return fail("actual generated nil-only GetAppend and two selected raw lower capacity/source proofs")}
+    c.getAppendIR=appendProof;out.ProjectedGetAppendIR=appendProof
+   }
    c.getGuardIR,c.getChildIR=ownerProof,childProof;out.ProjectedGetGuardIR,out.ProjectedGetChildIR=ownerProof,childProof
   }
  }
@@ -207,7 +217,11 @@ func typedIROwnedV12BindDynamicGraph(p *IRProgram,m typedIROwnedV11Manifest,rost
  if projected!=nil{
   if byOrigin[projected.lower.origin].row!=nil||byOrigin[projected.target.origin].row!=nil{return fail("distinct actual original projected lower declaration")}
   byOrigin[projected.lower.origin]=operation{spec:typedIROwnedV11AdapterSpec{ID:projected.Lower.Declaration,ABISHA256:projected.Lower.ABISHA256,Owner:"projected",Mode:"projected_lower_hand"},row:projected.lower}
-  if projected.Get!=nil{get:=projected.Get;if byOrigin[get.lower.origin].row!=nil||byOrigin[get.target.origin].row!=nil{return fail("distinct exact additional projected nil-only lower declaration")};byOrigin[get.lower.origin]=operation{spec:typedIROwnedV11AdapterSpec{ID:get.Lower.Declaration,ABISHA256:get.Lower.ABISHA256,Owner:"projected",Mode:"projected_nil_only_lower_hand"},row:get.lower}}
+  if projected.Get!=nil{get:=projected.Get;if byOrigin[get.lower.origin].row!=nil||byOrigin[get.target.origin].row!=nil{return fail("distinct exact additional projected nil-only lower declaration")};if get.GetAppend==nil{byOrigin[get.lower.origin]=operation{spec:typedIROwnedV11AdapterSpec{ID:get.Lower.Declaration,ABISHA256:get.Lower.ABISHA256,Owner:"projected",Mode:"projected_nil_only_lower_hand"},row:get.lower}}else{
+   plan:=get.GetAppend;if byOrigin[plan.lookup.origin].row!=nil||byOrigin[plan.pointer.origin].row!=nil||byOrigin[plan.stats.origin].row!=nil{return fail("distinct exact original new lower/statistics declarations")}
+   byOrigin[plan.lookup.origin]=operation{spec:typedIROwnedV11AdapterSpec{ID:plan.Lookup.Declaration,ABISHA256:plan.Lookup.ABISHA256,Owner:"projected",Mode:"projected_get_append_lookup_hand"},row:plan.lookup}
+   byOrigin[plan.pointer.origin]=operation{spec:typedIROwnedV11AdapterSpec{ID:plan.Pointer.Declaration,ABISHA256:plan.Pointer.ABISHA256,Owner:"projected",Mode:"projected_get_append_pointer_hand"},row:plan.pointer}
+  }}
  }
  required:=map[typedIRMethodID]bool{}
  for _,id:=range box.Required{required[id]=true}

@@ -43,6 +43,11 @@ func typedIROwnedV11EntryIRLayoutFence(p *IRProgram,m typedIROwnedV11Manifest,ob
  var getReceiverPlace IRPlaceID
  var getReceiverBlock IRBlockID
  var getReceiverInstruction int
+ var getAppend *typedIRArchivedGetAppendProjectedIR
+ type appendPoint struct{block IRBlockID;instruction int}
+ appendReceiverPlaces:=map[IRPlaceID]bool{}
+ appendReceiverPoints:=map[appendPoint]bool{}
+ appendReceiverValues:=map[IRValueID]bool{}
  if combined{
   c:=q.archiveCutObservation.combinedStartup;projected=c.projected
   if projected!=nil{
@@ -67,6 +72,20 @@ func typedIROwnedV11EntryIRLayoutFence(p *IRProgram,m typedIROwnedV11Manifest,ob
      getReceiverPlace,getReceiverBlock,getReceiverInstruction=place.ID,block.ID,j
     }}}}
     if getReceiverPlace==0{return fail("actual projected bytes receiver load place")}
+    if projected.Get.GetAppend!=nil{
+     getAppend=c.getAppendIR
+     if getAppend==nil||getAppend.SourceAuthority||getAppend.source!=p||getAppend.p!=scratch||getAppend.bindings!=observation.bindings||getAppend.frame==nil||getAppend.Caller!=getChild.Lower||getAppend.LookupTuple==nil||getAppend.PointerTail==nil{return fail("actual complete generated GetAppend frame and tuple proofs")}
+     for _,site:=range []*typedIRCheckedTupleMethodSite{&getAppend.LookupTuple.Method,&getAppend.PointerTail.Method}{
+      if site.frame!=getAppend.frame||site.Receiver==0||appendReceiverValues[site.Receiver]{return fail("distinct exact GetAppend receiver sample")};appendReceiverValues[site.Receiver]=true
+      found:=0
+      for _,block:=range getAppend.frame.Blocks[1:]{for j,i:=range block.Instrs{for _,v:=range i.Results{if v==site.Receiver{
+       if i.Op!=IRLoad||len(i.Places)!=1||len(i.Results)!=1||i.Places[0]==0||int(i.Places[0])>=len(getAppend.frame.Places){return fail("actual GetAppend receiver load")}
+       place:=getAppend.frame.Places[i.Places[0]];if place.Kind!=IRPlaceSymbol||place.Symbol!=getAppend.frame.Receiver||place.Parent!=0||place.Base!=0||place.Index!=0{return fail("actual GetAppend receiver local place")}
+       pt:=appendPoint{block.ID,j};if appendReceiverPoints[pt]{return fail("distinct actual GetAppend receiver load point")};appendReceiverPoints[pt]=true;appendReceiverPlaces[place.ID]=true;found++
+      }}}}
+      if found!=1{return fail("unique actual GetAppend receiver producer")}
+     }
+    }
    }
   }
  }
@@ -125,11 +144,11 @@ func typedIROwnedV11EntryIRLayoutFence(p *IRProgram,m typedIROwnedV11Manifest,ob
   if f.Receiver!=0{
    if int(f.Receiver)>=len(scratch.Symbols){return fail("generated receiver symbol")}
    id:=scratch.Symbols[f.Receiver].Type
-   if !checkType(id)&&!(projected!=nil&&(f==field.frame||getChild!=nil&&f==getChild.frame)&&projectedHandle(typeAt(id))){return fail("generated receiver resource layout")}
+   if !checkType(id)&&!(projected!=nil&&(f==field.frame||getChild!=nil&&f==getChild.frame||getAppend!=nil&&f==getAppend.frame)&&projectedHandle(typeAt(id))){return fail("generated receiver resource layout")}
   }
   for _,v:=range f.Values[1:]{
    if !checkType(v.Type)&&!(projected!=nil&&projectedHandle(typeAt(v.Type))&&
-    (f==guard.frame&&v.ID==guard.Delegate.FieldValue||f==field.frame&&v.ID==field.ReceiverValue||getGuard!=nil&&(f==getGuard.frame&&v.ID==getGuard.Delegate.FieldValue||f==getChild.frame&&v.ID==getChild.Receiver))){
+    (f==guard.frame&&v.ID==guard.Delegate.FieldValue||f==field.frame&&v.ID==field.ReceiverValue||getGuard!=nil&&(f==getGuard.frame&&v.ID==getGuard.Delegate.FieldValue||f==getChild.frame&&v.ID==getChild.Receiver)||getAppend!=nil&&f==getAppend.frame&&appendReceiverValues[v.ID])){
     return fail(fmt.Sprintf("actual generated value %d contains opaque by-value layout",v.ID))}
 
    out.CheckedValues++
@@ -147,6 +166,7 @@ func typedIROwnedV11EntryIRLayoutFence(p *IRProgram,m typedIROwnedV11Manifest,ob
     if f==field.frame&&place.ID==childReceiverPlace&&projectedHandle(typeAt(place.Type)){out.CheckedPlaces++;continue}
     if getGuard!=nil&&f==getGuard.frame&&(place.ID==getGuard.Load.DerefPlace||place.ID==getGuard.Load.FieldPlace||place.ID==getGuard.Delegate.DerefPlace||place.ID==getGuard.Delegate.FieldPlace){out.CheckedPlaces++;continue}
     if getChild!=nil&&f==getChild.frame&&place.ID==getReceiverPlace&&projectedHandle(typeAt(place.Type)){out.CheckedPlaces++;continue}
+    if getAppend!=nil&&f==getAppend.frame&&appendReceiverPlaces[place.ID]&&projectedHandle(typeAt(place.Type)){out.CheckedPlaces++;continue}
    }
    if !checkType(place.Type){return fail(fmt.Sprintf("actual generated place %d contains opaque by-value layout",place.ID))}
    if place.Kind==IRPlaceDeref&&handleType(valueAt(place.Base)){return fail("actual generated dereference of opaque handle")}
@@ -169,7 +189,7 @@ func typedIROwnedV11EntryIRLayoutFence(p *IRProgram,m typedIROwnedV11Manifest,ob
      f==guard.frame&&block.ID==guard.Delegate.FieldSample.Block&&j==guard.Delegate.FieldSample.Instruction||
      f==field.frame&&block.ID==childReceiverBlock&&j==childReceiverInstruction||
      getGuard!=nil&&f==getGuard.frame&&block.ID==getGuard.Delegate.FieldSample.Block&&j==getGuard.Delegate.FieldSample.Instruction||
-     getChild!=nil&&f==getChild.frame&&block.ID==getReceiverBlock&&j==getReceiverInstruction)
+     getChild!=nil&&f==getChild.frame&&block.ID==getReceiverBlock&&j==getReceiverInstruction||getAppend!=nil&&f==getAppend.frame&&appendReceiverPoints[appendPoint{block.ID,j}])
     if i.Type!=0&&!checkType(i.Type)&&!(allowedProjection&&projectedHandle(typeAt(i.Type))){return fail("actual generated operation type contains opaque by-value layout")}
     if i.Op==IRNew{for _,v:=range i.Results{if handleType(valueAt(v)){return fail("actual generated allocation of opaque owner")}}}
     if len(i.FieldPath)!=0{for _,v:=range i.Inputs{if handleType(valueAt(v))||valueType(valueAt(v)){return fail("actual generated opaque receiver field projection")}}}

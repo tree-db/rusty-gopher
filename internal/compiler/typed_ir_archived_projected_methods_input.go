@@ -321,7 +321,10 @@ func(plan *typedIRArchivedProjectedMethodsPlan)actualEffectiveHand()map[string]t
  if plan==nil{return nil}
  if plan.Get==nil{return plan.effectiveHand}
  if plan.Get.has!=plan||plan.Get.source!=plan.source||plan.Get.SourceAuthority{return nil}
- return plan.Get.effectiveHand
+ if plan.Get.GetAppend==nil{return plan.Get.effectiveHand}
+ next:=plan.Get.GetAppend
+ if next.get!=plan.Get||next.source!=plan.source||next.SourceAuthority{return nil}
+ return next.effectiveHand
 }
 
 // An additive Get projection is applied after the independently exact
@@ -341,7 +344,7 @@ func typedIRArchivedApplyProjectedGetGraphCut(p *IRProgram,cut *typedIROwnedV11G
  for _,id:=range out.GeneratedSelected{if id==get.Promoted||id==get.Generated||id==get.Lower.Declaration{return fail("distinct additional bytes generated roster")}}
  delete(cut.rows,get.promote.origin);cut.rows[get.lower.origin]=*get.lower
  out.ProposedHandCut=append(retained,get.Lower.Declaration);out.GeneratedSelected=append(out.GeneratedSelected,get.Promoted,get.Generated)
- effective:=has.actualEffectiveHand()
+ effective:=get.effectiveHand
  if len(effective)!=len(has.effectiveHand)||len(cut.rows)!=len(effective)||len(out.ProposedHandCut)!=len(effective){return fail("exact final two-promotion hand source roster")}
  for _,row:=range cut.rows{if op,ok:=effective[row.ID];!ok||op.Declaration!=row.ID{return fail("different effective checked hand source descriptor")}}
  return nil

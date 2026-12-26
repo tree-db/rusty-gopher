@@ -52,6 +52,7 @@ type typedIROwnedArchivedObserverOnlyPlan struct{
     ActualObserverSHA string `json:"actual_combined_direct_observer_receipt_sha256"`
     ProjectedActive *typedIRArchivedProjectedHasActiveCalls `json:"actual_projected_method_active_call_scope,omitempty"`
     ProjectedGetActive *typedIRArchivedProjectedGetActiveCalls `json:"actual_projected_get_method_active_call_scope,omitempty"`
+    ProjectedGetAppendActive *typedIRArchivedProjectedGetAppendActiveCalls `json:"actual_projected_get_append_active_call_scope,omitempty"`
     ProjectedRoots *typedIRArchivedProjectedHasRootPlan `json:"actual_projected_original_error_roles,omitempty"`
     CanonicalExternalInstances []IRInstanceID `json:"actual_bound_external_instances"`
     CanonicalActiveStockOperationOwners []string `json:"actual_bound_active_stock_operation_owners"`
@@ -95,6 +96,7 @@ func typedIROwnedArchivedBindObserverOnly(source *IRProgram,observed *typedIROwn
     projected:=c.projected
     var projectedActive *typedIRArchivedProjectedHasActiveCalls
     var projectedGetActive *typedIRArchivedProjectedGetActiveCalls
+    var projectedGetAppendActive *typedIRArchivedProjectedGetAppendActiveCalls
     var projectedRoots *typedIRArchivedProjectedHasRootPlan
     handDescriptors:=input.combined.library.byID
     projectedOwner:=""
@@ -105,17 +107,27 @@ func typedIROwnedArchivedBindObserverOnly(source *IRProgram,observed *typedIROwn
         var freshRoots *typedIRArchivedProjectedHasRootPlan
         if projected.Get!=nil{
             get:=projected.Get
-            if input.projectedGetRequest!=get.input||observed.ProjectedGetActive==nil||projectedRoots.GetActive!=observed.ProjectedGetActive||!observed.ProjectedGetActive.coexistsWith(projectedActive)||get.LowerCapacity==nil||!get.LowerCapacity.matchesActual(source,p,b,d.ProjectedGetChildIR){return fail("same exact actual projected bytes scope, lower capacity source and effective active calls")}
+            if input.projectedGetRequest!=get.input||observed.ProjectedGetActive==nil||projectedRoots.GetActive!=observed.ProjectedGetActive||!observed.ProjectedGetActive.coexistsWith(projectedActive)||get.LowerCapacity==nil{return fail("same exact actual projected bytes scope, lower capacity source and effective active calls")}
             projectedGetActive=observed.ProjectedGetActive
-            again,e:=typedIRArchivedProjectedGetActiveCallsFor(source,p,b,d.ProjectedGetGuardIR,d.ProjectedGetChildIR);if e!=nil{return nil,e};if !reflect.DeepEqual(again,projectedGetActive){return fail("same exact actual projected bytes call observations")}
-            freshRoots,e=typedIRArchivedProjectedHasBindRootsWithGet(source,observed,projectedActive,projectedGetActive,input.combined.library,projected.actualEffectiveHand(),projected.missingSpec,projected.closedSpec);if e!=nil{return nil,e}
+            if get.GetAppend==nil{
+                if input.projectedGetAppendRequest!=nil||observed.ProjectedGetAppendActive!=nil||projectedRoots.GetAppendActive!=nil||!get.LowerCapacity.matchesActual(source,p,b,d.ProjectedGetChildIR){return fail("same exact old nil-only hand lower capacity profile")}
+                again,e:=typedIRArchivedProjectedGetActiveCallsFor(source,p,b,d.ProjectedGetGuardIR,d.ProjectedGetChildIR);if e!=nil{return nil,e};if !reflect.DeepEqual(again,projectedGetActive){return fail("same exact actual projected bytes call observations")}
+                freshRoots,e=typedIRArchivedProjectedHasBindRootsWithGet(source,observed,projectedActive,projectedGetActive,input.combined.library,projected.actualEffectiveHand(),projected.missingSpec,projected.closedSpec);if e!=nil{return nil,e}
+            }else{
+                plan:=get.GetAppend
+                if input.projectedGetAppendRequest!=plan.input||observed.ProjectedGetAppendActive==nil||projectedRoots.GetAppendActive!=observed.ProjectedGetAppendActive||!get.LowerCapacity.matchesActualGenerated(source,p,b,d.ProjectedGetChildIR,d.ProjectedGetAppendIR,plan){return fail("same exact actual generated nil-only GetAppend source and two raw lower capacity observations")}
+                projectedGetAppendActive=observed.ProjectedGetAppendActive
+                again,e:=typedIRArchivedProjectedGetActiveCallsForGenerated(source,p,b,d.ProjectedGetGuardIR,d.ProjectedGetChildIR,plan);if e!=nil{return nil,e};if !reflect.DeepEqual(again,projectedGetActive){return fail("same exact actual projected bytes generated-lower calls")}
+                actualAppend,e:=typedIRArchivedProjectedGetAppendActiveCallsFor(source,p,b,d.ProjectedGetChildIR,d.ProjectedGetAppendIR,plan);if e!=nil{return nil,e};if !reflect.DeepEqual(actualAppend,projectedGetAppendActive){return fail("same exact actual generated GetAppend call observations")}
+                freshRoots,e=typedIRArchivedProjectedHasBindRootsWithGetAppend(source,observed,projectedActive,projectedGetActive,projectedGetAppendActive,input.combined.library,projected.actualEffectiveHand(),projected.missingSpec,projected.closedSpec);if e!=nil{return nil,e}
+            }
         }else{
-            if input.projectedGetRequest!=nil||observed.ProjectedGetActive!=nil||projectedRoots.GetActive!=nil{return fail("unexpected additional projected bytes proof")}
+            if input.projectedGetRequest!=nil||input.projectedGetAppendRequest!=nil||observed.ProjectedGetActive!=nil||observed.ProjectedGetAppendActive!=nil||projectedRoots.GetActive!=nil||projectedRoots.GetAppendActive!=nil{return fail("unexpected additional projected bytes proof")}
             freshRoots,e=typedIRArchivedProjectedHasBindRoots(source,observed,projectedActive,input.combined.library,projected.effectiveHand,projected.missingSpec,projected.closedSpec);if e!=nil{return nil,e}
         }
         if !reflect.DeepEqual(freshRoots,projectedRoots){return fail("same exact current projected root observations")}
         projectedOwner=fresh.loadOrigin.Pkg().Path();handDescriptors=projected.actualEffectiveHand();if handDescriptors==nil{return fail("actual effective hand descriptor roster")}
-    }else if input.projectedRequest!=nil||input.projectedGetRequest!=nil||observed.ProjectedSource!=nil||observed.ProjectedActive!=nil||observed.ProjectedGetActive!=nil||observed.ProjectedRoots!=nil{return fail("unexpected projected methods proof")}
+    }else if input.projectedRequest!=nil||input.projectedGetRequest!=nil||input.projectedGetAppendRequest!=nil||observed.ProjectedSource!=nil||observed.ProjectedActive!=nil||observed.ProjectedGetActive!=nil||observed.ProjectedGetAppendActive!=nil||observed.ProjectedRoots!=nil{return fail("unexpected projected methods proof")}
     // Existing strict manifest is read only for exact physical
     // original identity and selected source-row intent, NEVER for
     // hand/runtime contract authority or sealing its requested modes.
@@ -171,7 +183,7 @@ func typedIROwnedArchivedBindObserverOnly(source *IRProgram,observed *typedIROwn
         if cut.seen[f.Instance]!=""{continue}
         if f.Closure!=0{return fail("unresolved actual closure effect")}
         for _,block:=range f.Blocks[1:]{for index,i:=range block.Instrs{
-            if i.Closure!=0||len(i.SelectCases)!=0||i.Callee!=0&&!typedIROwnedArchivedRunnableBoundMethodCallee(observed,f,block.ID,index,i)&&(projectedActive==nil||!projectedActive.isBoundCall(f,block.ID,index,i))&&(projectedGetActive==nil||!projectedGetActive.isBoundCall(f,block.ID,index,i)){
+            if i.Closure!=0||len(i.SelectCases)!=0||i.Callee!=0&&!typedIROwnedArchivedRunnableBoundMethodCallee(observed,f,block.ID,index,i)&&(projectedActive==nil||!projectedActive.isBoundCall(f,block.ID,index,i))&&(projectedGetActive==nil||!projectedGetActive.isBoundCall(f,block.ID,index,i))&&(projectedGetAppendActive==nil||!projectedGetAppendActive.isBoundCall(f,block.ID,index,i)){
                 return fail("unresolved active callable, closure or select effect")
             }
         }}
@@ -212,7 +224,7 @@ func typedIROwnedArchivedBindObserverOnly(source *IRProgram,observed *typedIROwn
         stock:observed.Errors.stock,stockActions:[]typedIRStockStartupAction{},errorsPlan:observed.Errors,boolPlan:observed.boolPlan,
         Status:typedIROwnedArchivedObserverOnlyPlanStatus,MaterialSHA:observed.InputSHA256,ManifestSHA:typedIRManualDigest(input.dispositionRaw),
         ResourceManifestSHA:typedIRManualDigest(library.sourceManifest),HandAssetsSHA:typedIRManualDigest(assetRaw),StartupHandAssetsSHA:typedIRManualDigest(startupRaw),
-        OriginalCargoSHA:typedIRManualDigest(input.originalCargo),ActualObserverSHA:typedIRManualDigest(observerRaw),CanonicalExternalInstances:ids,ProjectedActive:projectedActive,ProjectedGetActive:projectedGetActive,ProjectedRoots:projectedRoots,
+        OriginalCargoSHA:typedIRManualDigest(input.originalCargo),ActualObserverSHA:typedIRManualDigest(observerRaw),CanonicalExternalInstances:ids,ProjectedActive:projectedActive,ProjectedGetActive:projectedGetActive,ProjectedGetAppendActive:projectedGetAppendActive,ProjectedRoots:projectedRoots,
         CanonicalActiveStockOperationOwners:stockOwners,ActualConcreteInterfaceSites:observers.DynamicSites,ActualHandOperations:len(handIDs),
         RootRows:[]typedIROwnedArchivedRunnableRootReceipt{},OpaqueRows:[]typedIROwnedArchivedRunnableOpaqueReceipt{},
         HandSourceObserverReplacements:[]typedIROwnedArchivedObserverOnlyHandSourceReplacement{},

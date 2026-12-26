@@ -111,6 +111,7 @@ type typedIRArchivedProjectedGetPlan struct{
  source *IRProgram
  has *typedIRArchivedProjectedMethodsPlan
  promote,target,lower *typedIRDiagnosticDeclaration
+ GetAppend *typedIRArchivedProjectedGetAppendPlan `json:"additional_generated_get_append_source,omitempty"`
  effectiveHand map[string]typedIROwnedArchiveLibraryOperation
 }
 func typedIRArchivedProjectedGetSourceFor(source *IRProgram,has *typedIRArchivedProjectedMethodsPlan,input *typedIRArchivedProjectedGetInput)(*typedIRArchivedProjectedGetPlan,error){
