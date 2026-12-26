@@ -21,6 +21,22 @@ func main(){a:=make([]byte,2,5);n:=cap(a)-1;b:=make([]byte,0,n);println(b);v:=a[
 func text(n int)string{s:="";for i:=0;i<n;i++{s+="x"};return s}
 func main(){b:=[]byte(text(33));n:=len(b);println(make([]byte,0,n))}
 `,""},
+        {"independent-proved-reslice",`package main
+func main(){b:=make([]byte,33,48);v:=b[:34];v[33]=1;println(make([]byte,1));println(v[33])}
+`,""},
+        {"independent-string-view",`package main
+func text(n int)string{s:="";for i:=0;i<n;i++{s+="x"};return s}
+func main(){s:=text(33);v:=s[:1];println(make([]byte,1));println(v)}
+`,""},
+        {"unknown-cap-implicit-reslice",`package main
+func text(n int)string{s:="";for i:=0;i<n;i++{s+="x"};return s}
+func main(){b:=[]byte(text(33));v:=b[:34];v[33]=1;println(make([]byte,1));println(v[33])}
+`,"builtin slice print requires proved equivalent descriptor capacity"},
+        {"unknown-cap-implicit-called-reslice",`package main
+func text(n int)string{s:="";for i:=0;i<n;i++{s+="x"};return s}
+func mutate(s string)byte{b:=[]byte(s);v:=b[:34:34];v[33]=1;return v[33]}
+func main(){n:=mutate(text(33));println(make([]byte,1));println(n)}
+`,"builtin slice print requires proved equivalent descriptor capacity"},
         {"unknown-cap-direct-make",`package main
 func text(n int)string{s:="";for i:=0;i<n;i++{s+="x"};return s}
 func main(){b:=[]byte(text(33));println(make([]byte,0,cap(b)))}
