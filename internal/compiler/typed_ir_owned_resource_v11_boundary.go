@@ -129,9 +129,10 @@ func (r *typedIROwnedV11CutRefusal)Error()string{
 func (in *typedIROwnedV7Input) bindArchiveSourceCut(p *IRProgram)error{
  return in.observeArchiveSourceCut(p,false)
 }
-func (in *typedIROwnedV7Input) observeArchiveSourceCut(p *IRProgram,libraryOnly bool)error{
+func (in *typedIROwnedV7Input) observeArchiveSourceCut(p *IRProgram,libraryOnly bool,projections ...*typedIRArchivedProjectedMethodsPlan)error{
  if in==nil||in.archiveLibrary!=nil&&in.archiveCombined!=nil||libraryOnly!=(in.archiveLibrary!=nil||in.archiveCombined!=nil){return fmt.Errorf("different explicit private source observation mode")}
  combinedOnly:=in.archiveCombined!=nil
+ if len(projections)>1||len(projections)==1&&(!combinedOnly||projections[0]==nil||projections[0].source!=p||projections[0].input==nil||projections[0].input.observer==nil||projections[0].input.observer.combined!=in.archiveCombined){return fmt.Errorf("different actual explicit projected source observation scope")}
  if !in.archiveSourceIntent()||p==nil||p.Compiler==nil||p.ownedV7!=in||in.program!=nil||in.owner!=nil||
  p.archiveSource==nil||in.modules==nil||p.manualOrdinaryResources!=nil||len(p.Files)<2{return fmt.Errorf("missing exact archived owned source registry")}
  if err:=typedIROwnedV11CheckAssets(in.root,*in.archiveCut);err!=nil{return err}
@@ -292,7 +293,7 @@ func (in *typedIROwnedV7Input) observeArchiveSourceCut(p *IRProgram,libraryOnly 
        if e!=nil{out.EntryIRRefusals=append(out.EntryIRRefusals,e.Error())}else{
         out.EntryDynamic=dynamic
         if combinedOnly&&dynamic!=nil&&dynamic.Status=="actual_provisional_dynamic_entry_cfg_bound_not_executable"{
-         combined,e:=typedIROwnedArchivedObserveCombinedCandidate(p,in.archiveCombined,spec,out,startup,registration)
+         combined,e:=typedIROwnedArchivedObserveCombinedCandidate(p,in.archiveCombined,spec,out,startup,registration,projections...)
          if e!=nil{out.CombinedRefusal=e.Error()}else{out.Combined=combined}
         }
         // Separate nonemitting retained original startup root preview,

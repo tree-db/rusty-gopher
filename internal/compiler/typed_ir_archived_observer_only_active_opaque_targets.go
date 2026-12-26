@@ -37,6 +37,9 @@ func typedIROwnedArchivedRunnableActiveOpaqueTargets(source *IRProgram,observed 
         k:=key{r.Owner,r.GoFile,r.Package,r.Name,r.Start,r.End};if calls[k]{return fail("duplicate exact opaque checked call")}
         calls[k]=true
     }
+    projected:=observed.ProjectedActive
+    projectedOwner:="";projectedCalls:=0
+    if cut.combinedStartup.projected!=nil{if projected==nil||projected.source!=source||projected.bindings!=observed.Dynamic.IR.bindings||projected.loadOrigin==nil||projected.loadOrigin.Pkg()==nil{return fail("exact projected source call scope")};projectedOwner=projected.loadOrigin.Pkg().Path()}else if projected!=nil{return fail("unexpected projected source call scope")}
     active:=&typedIROwnedArchivedRunnableActiveOpaqueObservers{References:map[string]bool{},Calls:map[string]bool{}}
     for _,inst:=range q.Instances(){
         if inst==nil{return fail("actual instance")}
@@ -68,7 +71,7 @@ func typedIROwnedArchivedRunnableActiveOpaqueTargets(source *IRProgram,observed 
                 sp:=source.SpanNode(expr)
                 k:=key{n.owner,file.Path,obj.Pkg().Path(),obj.Name(),sp.Start,sp.End}
                 if sp.File!=span.File||sp.Start<span.Start||sp.End>span.End||sp.End<=sp.Start||!roster[k]{invalid="different actual opaque source target pointer/physical extent";return}
-                if call{active.Calls[k.pkg]=true}else{active.References[k.pkg]=true}
+                if call{if projectedOwner!=""&&k.pkg==projectedOwner{if !projected.isOpaqueSourceCall(n.owner,expr,obj){invalid="unproved other active projected stock source call";return};projectedCalls++};active.Calls[k.pkg]=true}else{active.References[k.pkg]=true}
                 delete(roster,k)
             }
             ast.Inspect(n.node,func(node ast.Node)bool{
@@ -94,6 +97,7 @@ func typedIROwnedArchivedRunnableActiveOpaqueTargets(source *IRProgram,observed 
             for k:=range calls{if k.owner==n.owner&&k.file==file.Path&&k.start>=span.Start&&k.end<=span.End{return fail("unjoined active physical opaque call")}}
         }
     }
+    if projected!=nil&&projectedCalls!=1{return fail("actual sole projected stock source call")}
     return active,nil
 }
 

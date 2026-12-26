@@ -34,6 +34,9 @@ type typedIROwnedArchivedCombinedObservation struct {
  SingleViewIR []*typedIROwnedArchivedSingleViewIRProof `json:"actual_combined_single_view_ir,omitempty"`
  Lifecycle *typedIROwnedV11LifecycleSourceReport `json:"actual_combined_lifecycle_sources,omitempty"`
  Handles *typedIROwnedV11EntryHandleIRReport `json:"actual_combined_handle_ir,omitempty"`
+ ProjectedSource *typedIRArchivedProjectedMethodsPlan `json:"actual_projected_methods_source,omitempty"`
+ ProjectedActive *typedIRArchivedProjectedHasActiveCalls `json:"actual_projected_method_active_calls,omitempty"`
+ ProjectedRoots *typedIRArchivedProjectedHasRootPlan `json:"actual_projected_original_error_roots,omitempty"`
  Failure []string `json:"refusals"`
  candidate *typedIROwnedArchivedCombinedStartupCandidate
  boolPlan *typedIROwnedStartupBoolIRPlan // actual source/IR private pointer; never serialized or authority
@@ -42,7 +45,7 @@ type typedIROwnedArchivedCombinedObservation struct {
 
 func typedIROwnedArchivedObserveCombinedCandidate(p *IRProgram,input *typedIROwnedArchiveCombinedInputs,
  m typedIROwnedV11Manifest,sourceReport *typedIROwnedV11CutRefusal,startup *typedIRArchivedOwnedStartupAdapterPlan,
- registration *typedIRArchivedOwnedCallableRegistrationPlan)(*typedIROwnedArchivedCombinedObservation,error){
+ registration *typedIRArchivedOwnedCallableRegistrationPlan,projections ...*typedIRArchivedProjectedMethodsPlan)(*typedIROwnedArchivedCombinedObservation,error){
  fail:=func(detail string)(*typedIROwnedArchivedCombinedObservation,error){return nil,fmt.Errorf("unproved actual explicit combined archive observation: %s",detail)}
  if p==nil||input==nil||input.library==nil||p.ownedV7==nil||p.ownedV7.archiveCombined!=input||
  sourceReport==nil||sourceReport.Source==nil||len(sourceReport.Source.Refusals)!=0||len(sourceReport.SourceProofRefusals)!=0||
@@ -54,12 +57,17 @@ func typedIROwnedArchivedObserveCombinedCandidate(p *IRProgram,input *typedIROwn
  selected,e:=typedIROwnedArchivedRetainedStartupSelect(p,requests);if e!=nil{return nil,e}
  disposition,e:=typedIROwnedArchivedStartupDispositionForObservation(p,selected,startup,registration);if e!=nil{return nil,e}
  material:=input.spec.Schema==typedIROwnedArchiveMaterialSchema
+ var projection *typedIRArchivedProjectedMethodsPlan
+ handDescriptors:=input.library.byID
+ if len(projections)>1{return fail("one explicit projected methods request")}
+ if len(projections)==1{projection=projections[0];if !material||projection==nil||projection.source!=p||projection.input==nil||projection.input.observer==nil||projection.input.observer.combined!=input||projection.closedSource==nil||projection.missingSource==nil{return fail("actual explicit material projected source plan")};handDescriptors=projection.effectiveHand}
  extraCount:=0
  if material{
   // All exact original source-value roots only, selected before the
   // combined graph is built; actual canonical constructor/effect and
   // generated stores must be re-proved on that one same graph.
   extra,e:=typedIROwnedArchivedStartupMaterialRootRequests(p,disposition);if e!=nil{return nil,e};extraCount=len(extra)
+  if projection!=nil{for _,root:=range []*typedIRArchivedCheckedSingletonErrorSource{projection.closedSource,projection.missingSource}{row,ok:=selected.allInitializers[root.initializer];if !ok||row.initializer!=root.initializer||row.pkg==nil||row.pkg.Type!=root.owner||row.Request.Ordinal!=root.Ordinal{return fail("actual original projected singleton retained source root")};found:=false;for _,old:=range extra{if old==row.Request{found=true}};if !found{extra=append(extra,row.Request);extraCount++}}}
   if extraCount==0{return fail("no actual additional source-checked material roots")}
   requests,e=typedIROwnedArchivedStartupObservationRequests(p,globals,startup,extra);if e!=nil{return nil,e}
   selected,e=typedIROwnedArchivedRetainedStartupSelect(p,requests);if e!=nil{return nil,e}
@@ -67,12 +75,12 @@ func typedIROwnedArchivedObserveCombinedCandidate(p *IRProgram,input *typedIROwn
  }
  out:=&typedIROwnedArchivedCombinedObservation{Schema:"go2rust-archived-owned-combined-candidate-observation/v1",Status:"refused",
  CandidateScope:"exact selected original visible/global and source-bound bool startup roots plus actual original caller/child demand; every unselected original effect remains unresolved",
- InputSHA256:typedIRManualDigest(input.raw),Disposition:disposition,AdditionalMaterialRoots:extraCount,Failure:[]string{},sourceRegistration:registration}
+ InputSHA256:typedIRManualDigest(input.raw),Disposition:disposition,AdditionalMaterialRoots:extraCount,Failure:[]string{},sourceRegistration:registration,ProjectedSource:projection}
  if material{out.Schema="go2rust-archived-owned-material-startup-observation/v1";out.CandidateScope="explicit material source-checked scalar/error/finite aggregate roots plus actual visible/global/CPU and caller/child; every unselected original effect unresolved"}
  // Opaque function-value registrations are inventoried in the full
  // disposition; not implicitly selected in this visible+CPU candidate.
  // If the source graph actually demands such a body, it refuses.
- c,d,e:=typedIROwnedArchivedObserveCombinedStartup(p,m,sourceReport.InterfaceRoster,sourceReport.EntryIR,disposition,startup,nil)
+ c,d,e:=typedIROwnedArchivedObserveCombinedStartup(p,m,sourceReport.InterfaceRoster,sourceReport.EntryIR,disposition,startup,nil,projections...)
  if e!=nil{out.Failure=append(out.Failure,e.Error());return out,nil}
  out.candidate=c
  if c==nil||c.report==nil{out.Failure=append(out.Failure,"missing actual combined source graph report");return out,nil}
@@ -85,11 +93,11 @@ func typedIROwnedArchivedObserveCombinedCandidate(p *IRProgram,input *typedIROwn
  // to the actual combined shell roster, not copy transient old IDs.
  seen:=map[string]bool{}
  for _,shell:=range d.HandShells{
-  descriptor,ok:=input.library.byID[shell.Declaration]
+  descriptor,ok:=handDescriptors[shell.Declaration]
   if !ok||seen[shell.Declaration]||descriptor.ABISHA256!=shell.SourceABI{out.Failure=append(out.Failure,"different actual combined hand shell descriptor")}
   seen[shell.Declaration]=true;out.HandOperations=append(out.HandOperations,descriptor)
  }
- if len(seen)!=len(input.library.byID){out.Failure=append(out.Failure,"incomplete actual combined hand shell roster")}
+ if len(seen)!=len(handDescriptors){out.Failure=append(out.Failure,"incomplete actual combined hand shell roster")}
  sort.Slice(out.HandOperations,func(i,j int)bool{return out.HandOperations[i].Declaration<out.HandOperations[j].Declaration})
  if proof,e:=typedIROwnedArchivedCombinedGlobals(p,d);e!=nil{out.Failure=append(out.Failure,e.Error())}else{
   out.Globals=proof
@@ -98,7 +106,8 @@ func typedIROwnedArchivedObserveCombinedCandidate(p *IRProgram,input *typedIROwn
  if proof,e:=typedIROwnedArchivedCombinedObserverCensusFor(p,d);e!=nil{out.Failure=append(out.Failure,e.Error())}else{out.Observers=proof}
  var boolPlan *typedIROwnedStartupBoolIRPlan
  if proof,e:=typedIROwnedStartupBoolIRFor(p,d.IR.bindings,startup);e!=nil{out.Failure=append(out.Failure,e.Error())}else{boolPlan=proof;out.boolPlan=proof;out.BoolStartup=proof.Receipts}
- if boolPlan!=nil{if proof,e:=typedIROwnedArchivedCombinedErrorCalls(p,d,boolPlan);e!=nil{out.Failure=append(out.Failure,e.Error())}else{out.Errors=proof}}
+ if projection!=nil{if proof,e:=typedIRArchivedProjectedHasActiveCallsFor(p,d.IR.scratch,d.IR.bindings,d.ProjectedGuardIR,d.ProjectedFieldIR);e!=nil{out.Failure=append(out.Failure,e.Error())}else{out.ProjectedActive=proof}}
+ if boolPlan!=nil&&(projection==nil||out.ProjectedActive!=nil){if proof,e:=typedIROwnedArchivedCombinedErrorCalls(p,d,boolPlan,out.ProjectedActive);e!=nil{out.Failure=append(out.Failure,e.Error())}else{out.Errors=proof}}
  if material{
   if out.Errors==nil{out.Failure=append(out.Failure,"missing actual canonical source constructor proof for material root effect census")}else if proof,e:=typedIROwnedArchivedRootEffectsFor(p,d,out.Errors);e!=nil{out.Failure=append(out.Failure,e.Error())}else{out.SourceEffects=proof}
   // Exact canonical error provider facts additionally bind the local
@@ -109,7 +118,9 @@ func typedIROwnedArchivedObserveCombinedCandidate(p *IRProgram,input *typedIROwn
   if proof,e:=typedIROwnedArchivedStockLocalSourceCensusFor(p,d,input.opaqueSnapshotRaw,input.spec.OpaqueSourceSnapshotSHA256,opaqueProviders...);e!=nil{out.Failure=append(out.Failure,e.Error())}else{out.OpaqueSource=proof}
  }
  q:=d.IR.bindings.Graph
- if life,e:=typedIROwnedV11ObserveLifecycleSources(p,m,q);e!=nil{out.Failure=append(out.Failure,e.Error())}else{out.Lifecycle=life;for _,row:=range life.Operations{if row.Status!="checked_source_only"{out.Failure=append(out.Failure,row.Detail)}}}
+ lifecycleManifest:=m
+ if projection!=nil{lifecycleManifest.Adapters=nil;for _,row:=range m.Adapters{if row.ID!=projection.Promoted{lifecycleManifest.Adapters=append(lifecycleManifest.Adapters,row)}}}
+ if life,e:=typedIROwnedV11ObserveLifecycleSources(p,lifecycleManifest,q);e!=nil{out.Failure=append(out.Failure,e.Error())}else{out.Lifecycle=life;for _,row:=range life.Operations{if row.Status!="checked_source_only"{out.Failure=append(out.Failure,row.Detail)}}}
  byteSources,e:=typedIROwnedV11ObserveOwnedByteSources(p,m,q)
  if e!=nil{out.Failure=append(out.Failure,e.Error())}else{
   for _,src:=range byteSources{if proof,e:=typedIROwnedV11ObservedByteResultIRFor(p,d.IR,src);e!=nil{out.Failure=append(out.Failure,e.Error())}else{out.ObservedBytesIR=append(out.ObservedBytesIR,proof)}}
@@ -133,5 +144,6 @@ func typedIROwnedArchivedObserveCombinedCandidate(p *IRProgram,input *typedIROwn
   if proof,e:=typedIROwnedV11CombinedHandleIRFence(p,m,d.IR,byteInput.ForwardedBounds,out.SingleViewSource,out.SingleViewIR);e!=nil{out.Failure=append(out.Failure,e.Error())}else{out.Handles=proof}
  }else{out.Failure=append(out.Failure,"actual combined concrete child view proof incomplete for final handle census")}
  if len(out.Failure)==0{out.Status="checked_actual_combined_source_ir_candidate_no_execution_or_omission_authority";if material{out.Status="checked_actual_material_combined_source_ir_candidate_no_execution_or_omission_authority"}}
+ if len(out.Failure)==0&&projection!=nil{proof,e:=typedIRArchivedProjectedHasBindRoots(p,out,out.ProjectedActive,input.library,projection.effectiveHand,projection.missingSpec,projection.closedSpec);if e!=nil{out.Status="refused";out.Failure=append(out.Failure,e.Error())}else{out.ProjectedRoots=proof}}
  return out,nil
 }

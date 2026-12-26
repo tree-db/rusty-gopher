@@ -180,7 +180,7 @@ func typedIRArchivedGuardedOwnerProjectionSourceCore(source *IRProgram,guardCont
   guard,err=typedIROwnedLifecycleAtomicNeutralProjectedGeneratedGuardFor(source,guardContract,closedField,closedRoot)
   if err==nil{retire,err=typedIROwnedLifecycleAtomicRetirePrefixFor(source,retireContract,closedField,mutexField)}
  }else{
-  guard,err=typedIROwnedLifecycleAtomicGuardForArchiveSource(source,guardContract,closedField,closedRoot)
+  guard,err=typedIROwnedLifecycleAtomicArchivedProjectedGeneratedGuardFor(source,guardContract,closedField,closedRoot)
   if err==nil{retire,err=typedIROwnedLifecycleAtomicRetirePrefixForArchiveSource(source,retireContract,closedField,mutexField)}
  }
  if err!=nil{return nil,err}

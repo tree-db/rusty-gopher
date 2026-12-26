@@ -15,6 +15,7 @@ func prepareTypedIROwnedArchiveRunnableInput(src,name string)(*typedIROwnedArchi
  path,raw,err:=typedIRManualInputBytes(&IRProgram{Compiler:&Compiler{root:src}},name);if err!=nil{return nil,nil}
  var envelope struct{Schema string `json:"schema"`}
  if err:=json.Unmarshal(raw,&envelope);err!=nil{return nil,nil}
+ if envelope.Schema==typedIRArchivedProjectedMethodsSchema{capture,e:=typedIRArchivedProjectedMethodsCapture(filepath.Dir(path),path,raw);if e!=nil{return nil,e};capture.observer.projectedRequest=capture;return capture.observer,nil}
  if envelope.Schema==typedIROwnedArchiveObserverOnlyRegenerationSchema{return typedIROwnedArchivedObserverOnlyRegenerationCapture(filepath.Dir(path),path,raw)}
  if envelope.Schema==typedIROwnedArchiveRunnableSchema{return nil,fmt.Errorf("strict archived startup ownership is not a qualified public compiler route")}
  if envelope.Schema!=typedIROwnedArchiveObserverOnlySchema{return nil,nil}
@@ -37,6 +38,7 @@ func runTypedIROwnedArchiveRunnable(src,selector,out string,input *typedIROwnedA
  if input==nil||!input.observerOnly()||input.combined==nil{fail("typed-ir-owned-observer-only","missing explicit qualified observer-only runnable request")}
  var experiment *typedIROwnedArchivedObserverOnlyPlan
  refuse:=func(stage string,err error,observation *typedIROwnedV11CutRefusal){
+  if input.projectedRequest!=nil{r:=typedIROwnedArchiveRunnableRefusal{Schema:"go2rust-archived-owned-projected-methods-experiment-refusal/v1",Stage:stage,Failure:err.Error(),Emission:"refused_no_projected_methods_output",Observation:observation,ObserverOnlyExperiment:experiment};raw,e:=json.Marshal(r);if e!=nil{fail("typed-ir-owned-projected-methods",err.Error())};fail("typed-ir-owned-projected-methods",string(raw))}
   typedIROwnedArchiveObserverOnlyFail(stage,err,observation,experiment)
  }
  if _,err:=typedIRDecodeArchivedRunnableStartupDisposition(input.dispositionRaw);err!=nil{refuse("startup_manifest",err,nil)}
@@ -58,7 +60,9 @@ func runTypedIROwnedArchiveRunnable(src,selector,out string,input *typedIROwnedA
   regeneration,err=typedIROwnedArchivedObserverOnlyRegenerationFor(p,input)
   if err!=nil{refuse("caller_regeneration_archive_source_custody",err,nil)}
  }
- refused:=owned.observeArchiveSourceCut(p,true)
+ var projections []*typedIRArchivedProjectedMethodsPlan
+ if input.projectedRequest!=nil{if input.regenRequest!=nil{refuse("projected_methods_input",fmt.Errorf("projected methods cannot be caller-only regeneration"),nil)};plan,e:=typedIRArchivedProjectedMethodsSourceFor(p,input.projectedRequest);if e!=nil{refuse("projected_methods_source",e,nil)};projections=append(projections,plan)}
+ refused:=owned.observeArchiveSourceCut(p,true,projections...)
  observed,ok:=refused.(*typedIROwnedV11CutRefusal)
  if !ok||observed==nil{if refused==nil{refused=fmt.Errorf("missing actual original combined source/IR observation")};refuse("source_observation",refused,nil)}
  combined:=observed.Combined
@@ -79,6 +83,7 @@ func runTypedIROwnedArchiveRunnable(src,selector,out string,input *typedIROwnedA
  checked,err:=p.archiveSource.output(fresh);if err!=nil||checked!=fresh{refuse("final_output",fmt.Errorf("changed exact fresh bounded original runnable destination"),observed)}
  checked,err=typedIRSelectedSourceOutput(p.Compiler.root,fresh);if err!=nil||checked!=fresh{refuse("final_output",fmt.Errorf("changed exact fresh bounded original runnable destination"),observed)}
  primary,ledger:="go2rust-archived-owned-observer-only-experiment.json","go2rust-archived-owned-observer-only-ownership.json"
+ if input.projectedRequest!=nil{primary,ledger="go2rust-archived-owned-projected-methods-experiment.json","go2rust-archived-owned-projected-methods-ownership.json"}
  if len(files)==0||len(files["src/main.rs"])==0||len(files["src/lib.rs"])!=0||len(files[primary])==0||len(files[ledger])==0||len(p.Compiler.files)!=0{
   refuse("final_output",fmt.Errorf("different actual bounded original runnable output/ownership receipt"),observed)
  }
@@ -106,6 +111,6 @@ func runTypedIROwnedArchiveRunnable(src,selector,out string,input *typedIROwnedA
  if regeneration!=nil{
   if err:=input.regenRequest.recheck();err!=nil{fail("typed-ir-owned-observer-regeneration-postpublication",fmt.Sprintf("fresh output was published, but previous immutable input post-publication recheck failed: %v",err))}
  }
- fmt.Printf("typed-ir: generated observer-only experiment (%d original generated bodies, %d explicit hand wrappers; unentered original startup NOT EXECUTED; fixture parity not yet observed)\n",len(binding.carriers.Generated),len(binding.carriers.Hand))
+ if input.projectedRequest!=nil{fmt.Printf("typed-ir: generated projected-methods experiment (%d original generated bodies, %d retained hand wrappers plus one field-only projected lower; unentered original startup NOT EXECUTED; fixture parity not yet observed)\n",len(binding.carriers.Generated),len(binding.carriers.Hand))}else{fmt.Printf("typed-ir: generated observer-only experiment (%d original generated bodies, %d explicit hand wrappers; unentered original startup NOT EXECUTED; fixture parity not yet observed)\n",len(binding.carriers.Generated),len(binding.carriers.Hand))}
  return 0
 }
