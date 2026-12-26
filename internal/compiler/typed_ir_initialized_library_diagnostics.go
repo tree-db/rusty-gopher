@@ -6,12 +6,17 @@ package compiler
 // body contract nor publish any Rust files.
 import (
     "encoding/json"
+    "errors"
     "fmt"
     "go/ast"
     "go/types"
     "path/filepath"
     "sort"
 )
+
+// The ordinary refusal is authoritative even when the host cannot
+// provide the diagnostic-only anonymous report publication primitive.
+var errTypedIRInitializedLibraryDiagnosticReportCapability=errors.New("initialized library diagnostic report publication unavailable")
 
 type typedIRInitializedLibraryDiagnosticTxn struct{
     paths *typedIRDiagnosticTxn

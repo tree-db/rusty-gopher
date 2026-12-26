@@ -3,6 +3,7 @@
 package compiler
 
 import (
+    "errors"
     "os"
     "path/filepath"
     "testing"
@@ -14,12 +15,20 @@ func TestTypedIRInitializedLibraryDiagnosticSameDirectoryPublication(t *testing.
     parent:=filepath.Join(work,"reports")
     if err=os.Mkdir(parent,0700);err!=nil{t.Fatal(err)}
     const name="report.json"
-    if err=typedIRInitializedLibraryDiagnosticWriteReport(parent,name,[]byte("original\n"));err!=nil{t.Fatal(err)}
-    if err=typedIRInitializedLibraryDiagnosticWriteReport(parent,name,[]byte("replacement\n"));err==nil{t.Fatal("existing diagnostic report was overwritten")}
-    actual,err:=os.ReadFile(filepath.Join(parent,name))
-    if err!=nil||string(actual)!="original\n"{t.Fatal("existing report changed",err)}
+    available:=typedIRInitializedLibraryDiagnosticTestCapability(t,work)
+    expectedEntries:=0
+    err=typedIRInitializedLibraryDiagnosticWriteReport(parent,name,[]byte("original\n"))
+    if available{
+        if err!=nil{t.Fatal(err)}
+        if err=typedIRInitializedLibraryDiagnosticWriteReport(parent,name,[]byte("replacement\n"));err==nil||errors.Is(err,errTypedIRInitializedLibraryDiagnosticReportCapability){
+            t.Fatal("existing diagnostic report was overwritten or capability changed",err)
+        }
+        actual,e:=os.ReadFile(filepath.Join(parent,name))
+        if e!=nil||string(actual)!="original\n"{t.Fatal("existing report changed",e)}
+        expectedEntries=1
+    }else if !errors.Is(err,errTypedIRInitializedLibraryDiagnosticReportCapability){t.Fatal("unavailable publication did not explicitly refuse",err)}
     rows,err:=os.ReadDir(parent)
-    if err!=nil||len(rows)!=1||rows[0].Name()!=name{t.Fatal("temporary diagnostic report retained",err)}
+    if err!=nil||len(rows)!=expectedEntries||available&&rows[0].Name()!=name{t.Fatal("unexpected diagnostic report directory contents",err)}
     root,stable,err:=typedIRInitializedLibraryDiagnosticReportRoot(parent)
     if err!=nil{t.Fatal(err)}
     defer root.Close()
@@ -37,15 +46,31 @@ func TestTypedIRInitializedLibraryDiagnosticSameDirectoryPublication(t *testing.
     for _,path:=range []string{parent,retired}{
         if _,e:=os.Lstat(filepath.Join(path,"not-published.json"));!os.IsNotExist(e){t.Fatal("unexpected report after directory identity change",e)}
     }
-    actual,err=os.ReadFile(filepath.Join(retired,name))
-    if err!=nil||string(actual)!="original\n"{t.Fatal("validated retired directory changed",err)}
+    if available{
+        actual,e:=os.ReadFile(filepath.Join(retired,name))
+        if e!=nil||string(actual)!="original\n"{t.Fatal("validated retired directory changed",e)}
+    }
     rows,err=os.ReadDir(parent);if err!=nil||len(rows)!=0{t.Fatal("replacement directory modified",err)}
-    rows,err=os.ReadDir(retired);if err!=nil||len(rows)!=1||rows[0].Name()!=name{t.Fatal("validated directory acquired unexpected file",err)}
+    rows,err=os.ReadDir(retired);if err!=nil||len(rows)!=expectedEntries||available&&rows[0].Name()!=name{t.Fatal("validated directory acquired unexpected file",err)}
 }
 
 func TestTypedIRInitializedLibraryDiagnosticAnonymousInodePublication(t *testing.T){
     parent,err:=filepath.EvalSymlinks(t.TempDir())
     if err!=nil||!filepath.IsAbs(parent){t.Fatal("could not establish physical private report root",err)}
+    available:=typedIRInitializedLibraryDiagnosticTestCapability(t,parent)
+    // The probe deliberately uses its own child directory. Remove only
+    // that test helper's evidence from the anonymous-entry comparison by
+    // testing publication in a separate same-filesystem directory.
+    actualParent:=filepath.Join(parent,"actual-report")
+    if err=os.Mkdir(actualParent,0700);err!=nil{t.Fatal(err)}
+    parent=actualParent
+    if !available{
+        err=typedIRInitializedLibraryDiagnosticWriteReport(parent,"checked.json",[]byte("no publication\n"))
+        if !errors.Is(err,errTypedIRInitializedLibraryDiagnosticReportCapability){t.Fatal("unavailable anonymous inode did not explicitly refuse",err)}
+        rows,e:=os.ReadDir(parent)
+        if e!=nil||len(rows)!=0{t.Fatal("unavailable anonymous report created an entry",e)}
+        return
+    }
     root,stable,err:=typedIRInitializedLibraryDiagnosticReportRoot(parent)
     if err!=nil{t.Fatal(err)}
     defer root.Close()

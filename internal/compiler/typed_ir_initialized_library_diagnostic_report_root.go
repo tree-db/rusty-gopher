@@ -3,6 +3,7 @@
 package compiler
 
 import (
+    "errors"
     "fmt"
     "os"
     "path/filepath"
@@ -58,7 +59,13 @@ func typedIRInitializedLibraryDiagnosticAnonymousReport(dir *os.File)(*os.File,e
     if err!=nil||!info.IsDir(){return nil,fmt.Errorf("unproved opened diagnostic report directory")}
     fd,err:=syscall.Openat(int(dir.Fd()),".",typedIRDiagnosticLinuxUnnamedFile|syscall.O_RDWR|syscall.O_CLOEXEC,0600)
     runtime.KeepAlive(dir)
-    if err!=nil{return nil,fmt.Errorf("anonymous diagnostic report publication unavailable: %w",err)}
+    if err!=nil{
+        if errors.Is(err,syscall.EOPNOTSUPP)||errors.Is(err,syscall.EINVAL)||errors.Is(err,syscall.ENOSYS)||
+            errors.Is(err,syscall.EISDIR)||errors.Is(err,syscall.EPERM){
+            return nil,fmt.Errorf("%w: anonymous inode: %v",errTypedIRInitializedLibraryDiagnosticReportCapability,err)
+        }
+        return nil,fmt.Errorf("could not open anonymous diagnostic report: %w",err)
+    }
     file:=os.NewFile(uintptr(fd),"anonymous-initialized-library-diagnostic")
     if file==nil{_ = syscall.Close(fd);return nil,fmt.Errorf("missing opened anonymous diagnostic report")}
     if _,err=typedIRInitializedLibraryDiagnosticAnonymousIdentity(file);err!=nil{file.Close();return nil,err}
@@ -88,12 +95,22 @@ func typedIRInitializedLibraryDiagnosticLinkReport(dir,file *os.File,destination
     // capability. Verify the exact already opened file before linking.
     const selfFD="/proc/self/fd"
     var fs syscall.Statfs_t
-    if err=syscall.Statfs(selfFD,&fs);err!=nil||fs.Type!=typedIRDiagnosticLinuxProcFSMagic{
-        return fmt.Errorf("anonymous diagnostic report publication requires current process descriptor filesystem")
+    if err=syscall.Statfs(selfFD,&fs);err!=nil{
+        if errors.Is(err,syscall.ENOENT)||errors.Is(err,syscall.ENOTDIR)||errors.Is(err,syscall.EPERM)||errors.Is(err,syscall.EACCES){
+            return fmt.Errorf("%w: current process descriptor filesystem",errTypedIRInitializedLibraryDiagnosticReportCapability)
+        }
+        return fmt.Errorf("could not inspect current process descriptor filesystem: %w",err)
     }
+    if fs.Type!=typedIRDiagnosticLinuxProcFSMagic{return fmt.Errorf("%w: current process descriptor filesystem",errTypedIRInitializedLibraryDiagnosticReportCapability)}
     selfPath:=selfFD+"/"+strconv.FormatUint(uint64(file.Fd()),10)
     actual,err:=os.Stat(selfPath)
-    if err!=nil||!actual.Mode().IsRegular()||!os.SameFile(expected,actual)||actual.Size()!=expected.Size(){
+    if err!=nil{
+        if errors.Is(err,syscall.ENOENT)||errors.Is(err,syscall.EPERM)||errors.Is(err,syscall.EACCES){
+            return fmt.Errorf("%w: current process anonymous descriptor",errTypedIRInitializedLibraryDiagnosticReportCapability)
+        }
+        return fmt.Errorf("could not inspect current process anonymous report descriptor: %w",err)
+    }
+    if !actual.Mode().IsRegular()||!os.SameFile(expected,actual)||actual.Size()!=expected.Size(){
         return fmt.Errorf("different current process anonymous diagnostic report descriptor")
     }
     oldPath,err:=syscall.BytePtrFromString(selfPath)
@@ -105,7 +122,13 @@ func typedIRInitializedLibraryDiagnosticLinkReport(dir,file *os.File,destination
         dir.Fd(),uintptr(unsafe.Pointer(newPath)),typedIRDiagnosticLinuxATFollow,0)
     runtime.KeepAlive(file)
     runtime.KeepAlive(dir)
-    if errno!=0{return fmt.Errorf("exclusive anonymous diagnostic report publication: %w",errno)}
+    if errno!=0{
+        switch errno{
+        case syscall.EOPNOTSUPP,syscall.ENOSYS,syscall.EXDEV,syscall.EPERM,syscall.EINVAL,syscall.ENOENT:
+            return fmt.Errorf("%w: exclusive anonymous inode link: %v",errTypedIRInitializedLibraryDiagnosticReportCapability,errno)
+        }
+        return fmt.Errorf("exclusive anonymous diagnostic report publication: %w",errno)
+    }
     return nil
 }
 

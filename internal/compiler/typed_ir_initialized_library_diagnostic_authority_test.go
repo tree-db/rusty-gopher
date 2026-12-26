@@ -104,3 +104,79 @@ exec "$@"
         if row!="ordinary"{t.Fatal("unexpected ordinary tool observation")}
     }
 }
+
+func TestTypedIRInitializedLibraryDiagnosticCertifiableOrdinaryList(t *testing.T){
+    root,err:=filepath.EvalSymlinks(t.TempDir())
+    if err!=nil||!filepath.IsAbs(root){t.Fatal("could not establish private physical source root",err)}
+    raw,err:=typedIRGoOutput(root,"env","-json","GOVERSION","GOOS","GOARCH")
+    var env typedIRGoEnvironment
+    if err!=nil||json.Unmarshal(raw,&env)!=nil||env.GOVERSION!="go1.26.3"||env.GOOS!="linux"||env.GOARCH!="amd64"{
+        t.Skip("ordinary certifiable list authority requires pinned Go source profile")
+    }
+    realGo,err:=exec.LookPath("go")
+    if err!=nil{t.Fatal(err)}
+    realGo,err=filepath.EvalSymlinks(realGo)
+    if err!=nil||!filepath.IsAbs(realGo){t.Fatal("missing actual ordinary Go launcher",err)}
+    if info,e:=os.Stat(realGo);e!=nil||!info.Mode().IsRegular(){t.Fatal("unproved actual ordinary Go launcher",e)}
+    source,bin:=filepath.Join(root,"source"),filepath.Join(root,"bin")
+    for _,dir:=range []string{source,bin}{if err=os.Mkdir(dir,0700);err!=nil{t.Fatal(err)}}
+    put:=func(path,body string,mode os.FileMode){if e:=os.WriteFile(path,[]byte(body),mode);e!=nil{t.Fatal(e)}}
+    put(filepath.Join(source,"go.mod"),"module example.test/certifiableordinarylist\n\ngo 1.23\n",0600)
+    put(filepath.Join(source,"lib.go"),"package lib\nfunc Value(v int)int{return v+1}\n",0600)
+    config,marker:=filepath.Join(root,"goenv"),filepath.Join(root,"list-observed")
+    put(config,"GOAMD64=v1\n",0600)
+    // Record only the ordinary list invocation, never environment values.
+    // The real Go launcher supplies all other source/profile evidence.
+    put(filepath.Join(bin,"go"),`#!/bin/sh
+if [ "$1" = "list" ]; then
+    if [ "$GOENV" != "$RG_CERTIFY_EXPECTED_GOENV" ]; then
+        printf 'different ordinary list environment\n' >&2
+        exit 61
+    fi
+    printf 'list\n' >> "$RG_CERTIFY_LIST_MARKER"
+    if [ "$RG_CERTIFY_LIST_REFUSAL" = "yes" ]; then
+        printf 'controlled ordinary list refusal\n' >&2
+        exit 62
+    fi
+fi
+exec "$RG_CERTIFY_REAL_GO" "$@"
+`,0700)
+    t.Setenv("RG_CERTIFY_REAL_GO",realGo)
+    t.Setenv("RG_CERTIFY_EXPECTED_GOENV",config)
+    t.Setenv("RG_CERTIFY_LIST_MARKER",marker)
+    t.Setenv("RG_CERTIFY_LIST_REFUSAL","")
+    t.Setenv("PATH",bin+string(os.PathListSeparator)+os.Getenv("PATH"))
+    t.Setenv("GOENV",config)
+    t.Setenv("GOAMD64","")
+    t.Setenv("GOFLAGS","")
+    t.Setenv("GOEXPERIMENT","")
+    oneList:=func(){
+        raw,e:=os.ReadFile(marker)
+        if e!=nil||string(raw)!="list\n"{t.Fatal("ordinary list was not invoked exactly once",e)}
+        if e=os.Remove(marker);e!=nil{t.Fatal(e)}
+    }
+    ordinary,err:=loadTypedIR(source,".","omit")
+    if err!=nil||ordinary==nil{t.Fatal("ordinary source list",err)}
+    oneList()
+    var checked typedIRInitializedLibraryDiagnosticProfile
+    diagnostic,err:=loadTypedIRForLibraryDiagnostic(source,".",&checked)
+    if err!=nil||diagnostic==nil||!checked.valid(){t.Fatal("certifiable ordinary list was not authoritative",err,checked.unavailableStage)}
+    oneList()
+    originalRows,e:=typedIRDiagnosticDeclarations(ordinary)
+    diagnosticRows,otherErr:=typedIRDiagnosticDeclarations(diagnostic)
+    if e!=nil||otherErr!=nil{t.Fatal("different ordinary checked declarations",e,otherErr)}
+    first,e:=json.Marshal(originalRows)
+    second,otherErr:=json.Marshal(diagnosticRows)
+    if e!=nil||otherErr!=nil||!bytes.Equal(first,second){t.Fatal("certifiable diagnostics substituted the ordinary source selection")}
+    t.Setenv("RG_CERTIFY_LIST_REFUSAL","yes")
+    ordinary,err=loadTypedIR(source,".","omit")
+    if ordinary!=nil||err==nil||!strings.Contains(err.Error(),"controlled ordinary list refusal"){t.Fatal("ordinary controlled list refusal missing",err)}
+    oneList()
+    originalError:=err.Error()
+    var refused typedIRInitializedLibraryDiagnosticProfile
+    diagnostic,err=loadTypedIRForLibraryDiagnostic(source,".",&refused)
+    if diagnostic!=nil||err==nil||err.Error()!=originalError||refused.valid()||refused.unavailableStage!="actual_ordinary_list"{
+        t.Fatal("certifiable path replaced original controlled list refusal",err,refused.unavailableStage)
+    }
+    oneList()
+}
