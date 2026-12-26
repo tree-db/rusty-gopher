@@ -40,6 +40,13 @@ func(m Mark) Eval(k int)int{return int(m)+k}
 func worker(out chan any){out<-uint16(6)}
 func main(){out:=make(chan any,1);go worker(out);total:=0;for i:=0;i<2;i++{var v Strategy;if i==0{v=Mark(3)};total+=v.Eval(i)};println(total,(<-out).(uint16))}
 `,false,false,1},
+  {"nil-overwrite-after-definite-local-assignment-held",`package main
+type Strategy interface{ Eval(int)int }
+type Mark int
+func(m Mark) Eval(k int)int{return int(m)+k}
+func worker(out chan any){out<-uint16(6)}
+func main(){out:=make(chan any,1);go worker(out);n:=int((<-out).(uint16));var v Strategy=Mark(3);if n>0{v=nil};println(v.Eval(n))}
+`,false,false,1},
   {"actual-address-alias-of-local-interface-slot-held",`package main
 type Strategy interface{ Eval(int)int }
 type Mark int
@@ -68,6 +75,46 @@ func main(){out:=make(chan any,1);go worker(out);n:=int((<-out).(uint16));var v 
    expr,src,_,ok:=typedIRWorkerLocalSource(b,entry,i.Span,func(e ast.Expr)bool{_,ok:=e.(*ast.CallExpr);return ok})
    if !ok||src==nil{t.Fatal("missing actual source call")}
    call:=expr.(*ast.CallExpr);sel,ok:=ast.Unparen(call.Fun).(*ast.SelectorExpr);if !ok{t.Fatal("missing actual source selector")}
+   if row.name=="nil-overwrite-after-definite-local-assignment-held"{
+    slot:=entry.Places[prod.Places[0]].Symbol
+    loads,ok:=local.slotLoads(entry,slot)
+    if !ok||loads[i.Inputs[0]]{t.Fatal("valid local slot must not certify post-nil-overwrite load")}
+    reachable,ok:=typedIRStaticCallableReach(entry,0);if !ok{t.Fatal("actual CFG reachability missing")}
+    var nonnil,nilStores []typedIRStaticCallablePosition
+    var loadSite typedIRStaticCallablePosition
+    for _,bb:=range entry.Blocks[1:]{for pos,op:=range bb.Instrs{
+     if op.Op==IRLoad&&len(op.Results)==1&&op.Results[0]==i.Inputs[0]{loadSite=typedIRStaticCallablePosition{bb.ID,pos}}
+     if op.Op!=IRStore||len(op.Places)!=1||len(op.Inputs)!=1||!reachable[bb.ID]{continue}
+     place:=entry.Places[op.Places[0]]
+     if place.Kind!=IRPlaceSymbol||place.Symbol!=slot{continue}
+     value:=o.rows[o.node(entry,op.Inputs[0])]
+     if value==nil||value.top||len(value.tags)!=1{continue}
+     site:=typedIRStaticCallablePosition{bb.ID,pos}
+     if value.tags[0]{nilStores=append(nilStores,site)}else{nonnil=append(nonnil,site)}
+    }}
+    if loadSite.block==0||!reachable[loadSite.block]||len(nonnil)==0||len(nilStores)==0{t.Fatal("actual reachable concrete/nil stores and receiver load missing")}
+    // Distinguish a later may-nil store from any declaration's initial
+    // zero: the exact concrete store dominates the nil overwrite, and
+    // the overwrite has a real CFG path to the sampled receiver load.
+    reachesLoad:=func(site typedIRStaticCallablePosition)bool{
+     if site.block==loadSite.block&&site.index<loadSite.index{return true}
+     todo:=append([]IRBlockID(nil),entry.Blocks[site.block].Term.Targets...)
+     seen:=map[IRBlockID]bool{}
+     for len(todo)>0{
+      id:=todo[len(todo)-1];todo=todo[:len(todo)-1]
+      if id==loadSite.block{return true}
+      if seen[id]{continue};seen[id]=true
+      if id==0||int(id)>=len(entry.Blocks){return false}
+      todo=append(todo,entry.Blocks[id].Term.Targets...)
+     }
+     return false
+    }
+    overwrite:=false
+    for _,initial:=range nonnil{for _,late:=range nilStores{
+     if typedIRStaticCallableDominates(entry,initial,late)&&reachesLoad(late){overwrite=true}
+    }}
+    if !overwrite{t.Fatal("actual reachable nil overwrite after prior concrete assignment not exercised")}
+   }
    if local.receiver(entry,src,sel.X,i.Inputs[0],prod)!=row.positive{t.Fatal("actual local must-nonnil path proof differs")}
    key,tags,ok:=typedIRRegionDynamicCall(b,q,o,local,entry,i,keys)
    if ok!=row.positive{t.Fatal("actual dynamic receiver grant differs after must-proof",ok)}
