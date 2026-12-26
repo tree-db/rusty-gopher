@@ -77,6 +77,18 @@ func calc(n int)int{a:=map[int]int{1:n};return a[1]}
 func worker(c chan any){c<-int(7)}
 func main(){c:=make(chan any);go worker(c);f:=calc;println(f(m[1]),(<-c).(int))}
 `,[]string{}},
+  {"explicit-init-reenters-main",`package main
+func init(){main()}
+func cost(n int)int{m:=map[int]int{1:n};return m[1]+2}
+func deliver(c chan any){c<-int16(6)}
+func main(){c:=make(chan any);go deliver(c);println(cost(9),(<-c).(int16))}
+`,[]string{}},
+  {"separate-explicit-init-not-reaching-helper",`package main
+func init(){x:=8;_ = x}
+func cost(n int)int{m:=map[int]int{1:n};return m[1]+2}
+func deliver(c chan any){c<-int16(6)}
+func main(){c:=make(chan any);go deliver(c);println(cost(9),(<-c).(int16))}
+`,[]string{"cost"}},
   {"startup-helper-global-effect",`package main
 var m=map[int]int{1:2}
 func calc(n int)int{a:=map[int]int{1:n};return a[1]}
@@ -99,6 +111,13 @@ func main(){c:=make(chan any);go worker(c);println(calc(1),initN,m[1],(<-c).(int
    if err=b.AddConcreteBodies();err!=nil{t.Fatal(err)}
    if err=q.bindDynamicMethods(b);err!=nil{t.Fatal(err)}
    if err=verifyTypedIR(p);err!=nil{t.Fatal(err)}
+   if row.name=="explicit-init-reenters-main"||row.name=="separate-explicit-init-not-reaching-helper"{
+     if len(p.Packages)!=2||len(p.Packages[1].InitFuncs)!=1{t.Fatal("expected the actual checked explicit package init")}
+     owner:=p.Function(p.Packages[1].InitFuncs[0]);if owner==nil||owner.InitOwner{t.Fatal("explicit rather than synthetic initializer required")}
+     var entryCalls int
+     for _,b:=range owner.Blocks[1:]{for _,i:=range b.Instrs{if i.Op==IRCall&&i.Symbol==p.Entry{entryCalls++}}}
+     if want:=row.name=="explicit-init-reenters-main";(entryCalls==1)!=want{t.Fatalf("wrong actual explicit-init -> entry edge count %d",entryCalls)}
+   }
    shared,err:=prepareTypedIRSharedPointers(p,q)
    if len(row.helpers)==0{
      if h:=prepareTypedIRParentCalls(p,q);h!=nil{t.Fatalf("held call frontier claimed parent-owned helpers: %d",len(h.helper))}
