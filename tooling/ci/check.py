@@ -154,6 +154,93 @@ def parity(cli):
 
         recursive_list_capsule(cli, env, native, tools/"cargo", w)
         recursive_list_capsule(cli, env, native, tools/"cargo", w, outer=True)
+        initialized_library_raw_string_runtime_smoke(cli, env, native, tools/"cargo", w)
+
+
+def initialized_library_raw_string_runtime_smoke(cli, go_env, rust_env, cargo, work):
+    """Fresh maintained external API check; strings are bytes, not UTF-8."""
+    original = ROOT / "tooling/ci/testdata/initialized-library-raw-string-smoke"
+    paths = {"go.mod", "library.go", "cmd/reference/main.go", "consumer.rs"}
+
+    def census(where):
+        return {p.relative_to(where).as_posix(): hashlib.sha256(p.read_bytes()).hexdigest()
+                for p in where.rglob("*") if p.is_file()}
+
+    initial = census(original)
+    check(set(initial) == paths, "unexpected raw-string recurring fixture inventory")
+    where = work / "initialized-library-raw-string-smoke"
+    where.mkdir()
+    source = where / "go-source"
+    shutil.copytree(original, source)
+    library, consumer, target, clean, empty = (where / name for name in
+            ("library", "consumer", "target", "clean", "empty-path"))
+    check(census(source) == initial, "different raw-string source copy")
+    run(cli, "translate", "--source", source, "--package", ".",
+        "--backend", "typed-ir", "--tests", "omit", "--postprocess", "none",
+        "--initialized-library-resource-raw-string-input-error-factory", "NewToken",
+        "--initialized-library-resource-method", "Contents",
+        "--initialized-library-resource-method", "Close",
+        "--out", library, env=go_env)
+    plan = json.loads((library / "go2rust-initialized-library.json").read_text())
+    resource = json.loads((library / "go2rust-initialized-library-resource.json").read_text())
+    pair = json.loads((library / "go2rust-initialized-library-resource-factory-error-result.json").read_text())
+    check(plan["Schema"] == "go2rust-ordinary-initialized-library/v1" and
+          plan["Package"] == "example.invalid/initialized-library-raw-string-smoke" and
+          [row["Name"] for row in plan["Exports"]] == ["NewToken", "Contents", "Close"] and
+          [row.get("StringInputParameters", []) for row in plan["Exports"]] == [[0], [], []] and
+          all(not row.get("ByteInputParameters") for row in plan["Exports"]) and
+          plan["PublicRawGeneratedFunctions"] is False and not (library / "src/main.rs").exists(),
+          "wrong raw-string recurring selected scope")
+    check(resource["Schema"] == "go2rust-ordinary-initialized-library-resource/v5" and
+          resource["Nominal"] == "Token" and resource["Factory"] == plan["Exports"][0] and
+          resource["Methods"] == plan["Exports"][1:] and
+          resource["IndependentFactoryRawStringInputCopies"] is True and
+          resource["FactoryRawStringBytes"] is True and
+          resource["PublicRawGoPointer"] is False and
+          not resource.get("PreservesFactoryInputNilEmpty", False) and
+          pair["Schema"] == "go2rust-initialized-library-resource-factory-error-result/v3" and
+          pair["Factory"] == resource["Factory"] and pair["ActualErrorIdentity"] is True and
+          [(r["Package"], r["Variable"]) for r in pair["SingletonRoots"]] ==
+          [(plan["Package"], "Unavailable")],
+          "wrong actual raw-string factory ownership/identity")
+    emitted = census(library)
+    (consumer / "src").mkdir(parents=True)
+    shutil.copyfile(source / "consumer.rs", consumer / "src/main.rs")
+    (consumer / "Cargo.toml").write_text(
+        '[package]\nname = "raw-string-smoke"\nversion = "0.0.0"\nedition = "2021"\n'
+        '[dependencies]\ngo2rust-output = { path = "../library" }\n')
+    e = {**rust_env, "CARGO_TARGET_DIR": str(target)}
+    check(not shutil.which("go", path=e["PATH"]), "Go visible in external raw-string build")
+    run(cargo, "generate-lockfile", "--offline", cwd=consumer, env=e)
+    meta = json.loads(run(cargo, "metadata", "--format-version=1", "--locked", "--offline",
+                          cwd=consumer, env=e, capture=True))
+    check({p["name"] for p in meta["packages"]} == {"go2rust-output", "raw-string-smoke"} and
+          all(p["source"] is None for p in meta["packages"]), "unexpected external dependency")
+    frozen_consumer = census(consumer)
+    run(cargo, "build", "--locked", "--offline", cwd=consumer, env=e)
+    clean.mkdir()
+    empty.mkdir()
+    executable = clean / "consumer"
+    shutil.copyfile(target / "debug/raw-string-smoke", executable)
+    executable.chmod(0o500)
+    native = where / "native"
+    run("go", "build", "-mod=readonly", "-buildvcs=false", "-o", native,
+        "./cmd/reference", cwd=source, env=go_env)
+    go_run = subprocess.run([native], cwd=clean, env={**go_env, "PATH": str(empty)},
+                            capture_output=True, timeout=60)
+    rust_run = subprocess.run([executable], cwd=clean, env={**e, "PATH": str(empty)},
+                              capture_output=True, timeout=60)
+    expected = (b"absent true true\nraw 8100f56d retained 8100f56d caller 2200f56d\n"
+                b"empty false 0\nclose true true held 8100f56d\n")
+    check((go_run.returncode, go_run.stdout, go_run.stderr) == (0, expected, b""),
+          "different fresh raw-string Go reference")
+    check((rust_run.returncode, rust_run.stdout, rust_run.stderr) ==
+          (go_run.returncode, go_run.stdout, go_run.stderr),
+          "different actual raw-string Rust consumer versus new Go input")
+    check(census(original) == initial and census(source) == initial and
+          census(library) == emitted and census(consumer) == frozen_consumer,
+          "raw-string smoke modified original or generated sources")
+    print("Initialized library production CLI: fresh raw Go string external consumer passed", flush=True)
 
 
 def recursive_list_capsule(cli, go_env, rust_env, cargo, work, *, outer=False):
