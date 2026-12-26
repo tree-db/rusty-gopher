@@ -53,7 +53,7 @@ jobs:
             '43650dd111674b0be7f2a7e78c58ead4956df01d1249c775e11aa5f0205d5b5b' docs/typed-ir-original-observer-reader.md \
             '0b01bdcaa1723ae1e2e861559b93137b9ad39c2a038078b04dd9de8cbeb02f82' scripts/verify/qualify-treedb-original-observer-maintained.py \
             '8b4d1b94454e252e43ab8d1a491edcf846081f483e4122ac349681b87961e743' scripts/verify/qualify-treedb-original-projected-has-auxiliary-tombstone.py \
-            '74e70b8c863a0c5d086da386cd1f495330a780745d328c619f556f1a83ae2462' scripts/verify/qualify-treedb-original-projected-has-auxiliary-descriptor-be.py \
+            '07035190941b74ccdc1af2aeef206e9651d11c23dfd15046457fd0c23a8febef' scripts/verify/qualify-treedb-original-projected-has-auxiliary-descriptor-be.py \
             '58d659ad5d76d57e5b29f7c0a3fd0cc8e9497679d7c111e01f13451f528fb1c8' testdata/typed_ir/treedb_readonly_original_projected_methods/auxiliary_component/native_fixture_descriptor_be_test.go.txt \
             'c1a0a9bd6d8248a3d4db1342448e1d71a22e933974b620d2adbd891909cc0b50' testdata/typed_ir/treedb_readonly_original_projected_methods/auxiliary_component/native_fixture_test.go.txt \
             '09bf2eb865fb7fe0e2d2e343bdcc4ac7f172b996d4bdf367790ed107958accd9' testdata/typed_ir/treedb_readonly_original_projected_methods/auxiliary_component/root_scope.rs \
@@ -195,7 +195,7 @@ jobs:
           fetch_exact 17852943000 1487847 '3e9731bae0fa9198a678926a211fb06f22dc2640e602aba150f5bde379ad961c' "$tmp/retained-treedb-bounded-reader.zip"
           fetch_exact 17848944184 4943159 '13c847bc110695d607cfe4bc1006b31f8faa4e1093cdf78375ca7d650e1a86c4' "$tmp/retained-original597-dict0-codec.zip"
           fetch_exact 17792242242 2258282 '51a58da132c4f72c5c4a4e7357c91aab2e9b5bb4086ceb718aad4855abe94918' "$tmp/retained-original597-sha2-custody.zip"
-          fetch_exact 17889382850 19785829 '58ac43831626c0d4165b286f3d47f4498c54e040d784f949ac4e8ed1ccb4c881' "$tmp/retained-corrected-pre-native-byte-pin-stop.zip"
+          fetch_exact 17890086161 60694527 '756bbe1ed12df1069376a7f02d37548d061e68cda6d4c775b5153355613143ea' "$tmp/retained-corrected-harness-link-stop.zip"
           fetch_exact 17888947684 223020773 '0808e2284f3fb34315183e2060012d2e9c963340a8f5bd2a84663e8ac522bc4b' "$tmp/retained-failed-little-endian-auxiliary-native.zip"
       - name: Compile one distinct corrected Go fixture and execute previously compiled unexecuted Rust harnesses
         shell: bash
@@ -216,7 +216,7 @@ jobs:
             --sha-artifact "$tmp/retained-original597-sha2-custody.zip" \
             --reader-artifact "$tmp/retained-treedb-bounded-reader.zip" \
             --prior-failed-native-artifact "$tmp/retained-failed-little-endian-auxiliary-native.zip" \
-            --prior-corrected-pre-native-stop "$tmp/retained-corrected-pre-native-byte-pin-stop.zip"
+            --prior-corrected-harness-link-stop "$tmp/retained-corrected-harness-link-stop.zip"
           test -f "$proof/RESULT.json"
           test ! -e "$proof/STOP.json"
           test -z "$(git status --porcelain=v1 --untracked-files=all)"

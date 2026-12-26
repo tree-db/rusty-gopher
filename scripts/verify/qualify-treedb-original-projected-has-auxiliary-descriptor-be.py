@@ -214,7 +214,7 @@ def restore_failed_native_and_unexecuted_harnesses(shared,old,ctx,r,work,crate,c
                 "different actual prior Rust harness executable build identity")
             elf=selected(mode+"-actual-auxiliary-test-elf");dep_raw=selected(mode+"-actual-auxiliary-test.d")
             linked=nd.object_json(selected(mode+"-actual-auxiliary-linked-source.json"))
-            req(elf.startswith(b"\x7fELF") and linked["component"]==expected_component and linked["direct_external_prerequisites"],
+            req(elf.startswith(b"\x7fELF") and linked["component"]==expected_component and linked["direct_external_prerequisites"]=={},
                 "different exact actual test harness ELF/component linked bytes")
             rules=[l for l in dep_raw.decode("utf-8").splitlines() if l.startswith(str(prior_exe)+": ")]
             req(len(rules)==1,"different exact earlier linked test dependency rule")
@@ -352,6 +352,34 @@ def run_native_once(ctx,work,binary,binary_pin):
     return db,snap,authority,receipt,probes,actual_rows,separators
 
 
+def retain_measured_prior_harness_link_stop(shared,ctx,work,archive):
+    expected=(60694527,"756bbe1ed12df1069376a7f02d37548d061e68cda6d4c775b5153355613143ea",894,
+        "80c039a3b11f715b32b9e08a5c3c0d7f11dd9282e3dc42852b9f5c90f6abb3d8",185318018)
+    with shared.exact_known_archive(archive,expected) as z:
+        ix,rows=shared.archive_index(z,expected)
+        raw=shared.member(z,ix,rows,"STOP.json","ee3b2bd35a7e45c0d23ddc53482ea83900602ffd539b9ce71d5f9ae6fc758cec")
+        stop=ctx.nd.object_json(raw)
+        req(len(raw)==345 and stop["phase"]=="retain_failed_distinct_native_partial_database_and_already_compiled_unexecuted_rust_harnesses"
+            and stop["reason"]=="different exact actual test harness ELF/component linked bytes"
+            and stop["actual_distinct_corrected_native_fixture_launched"] is False
+            and stop["prior_failed_native_reexecution"] is False and stop["old_native_or_application_reexecution"] is False
+            and not any(n.startswith(("actual-native-auxiliary-fixture-compile","actual-native-auxiliary-fixture.request",
+                "actual-native-auxiliary-database/","debug-actual-auxiliary-component.","release-actual-auxiliary-component.")) for n in ix),
+            "different exact measured previous harness-link guard refusal before new corrected native")
+        link=shared.member(z,ix,rows,"RETAINED-FAILED-LITTLE-ENDIAN-NATIVE-ATTEMPT/debug-actual-auxiliary-linked-source.json",
+            "a077dcc3a9c853dc5174bb8ed6bab2ca5a5c4d42a07e71bcaa44cd57ff79fa48")
+        linked=ctx.nd.object_json(link)
+        req(len(link)==28834 and len(linked["component"])==172 and linked["direct_external_prerequisites"]=={},
+            "different actual earlier test-harness .d component-only direct prerequisite map")
+        earlier=shared.member(z,ix,rows,"RETAINED-CORRECTED-PRE-NATIVE-BYTE-PIN-STOP.zip","58ac43831626c0d4165b286f3d47f4498c54e040d784f949ac4e8ed1ccb4c881")
+        req(len(earlier)==19785829,"different exact previous nested corrected pre-native UTF8 pin STOP")
+        leaf=work/"prior-corrected-byte-pin-stop.zip";ctx.nd.emit(leaf,earlier);leaf.chmod(0o400)
+        ctx.nd.emit(ctx.proof/"RETAINED-CORRECTED-HARNESS-LINK-STOP.json",raw)
+        ctx.nd.emit_json(ctx.proof/"RETAINED-CORRECTED-HARNESS-LINK-RAW-PINS.json",rows)
+    body=ctx.nd.raw(archive,expected[0],expected[1]);path=ctx.proof/"RETAINED-CORRECTED-HARNESS-LINK-STOP.zip"
+    ctx.nd.emit(path,body);path.chmod(0o400)
+    return leaf
+
 def retain_measured_corrected_pre_native_stop(shared,ctx,archive):
     expected=(19785829,"58ac43831626c0d4165b286f3d47f4498c54e040d784f949ac4e8ed1ccb4c881",482,
         "ae7d65eee71341d0e1ee95d681ff53c79cfad653b2e1cde00743534ed2259287",106819457)
@@ -381,14 +409,15 @@ def main():
     runtime=load_helper(tools/"verify-treedb-original-observer-only-rust.py",SHARED_RUNTIME_SHA,"retained_actual_dependency_custody")
     db_snapshot=old.db_snapshot;prefixed_json=old.prefixed_json
     p=argparse.ArgumentParser(description=__doc__);shared.add_retained_observer_source_arguments(p)
-    for name in ("projected-source-artifact","codec-artifact","sha-artifact","reader-artifact","prior-failed-native-artifact","prior-corrected-pre-native-stop"):
+    for name in ("projected-source-artifact","codec-artifact","sha-artifact","reader-artifact","prior-failed-native-artifact","prior-corrected-harness-link-stop"):
         p.add_argument("--"+name,type=Path,required=True)
     a=p.parse_args()
     try:
         ctx=shared.prepare_retained_observer_inputs(a);PROOF=ctx.proof;proof=ctx.proof;nd=ctx.nd
         work=proof.with_name("original-projected-auxiliary-has-component-work")
         req(work.parent==proof.parent and not os.path.lexists(work),"different fresh corrected component scratch");work.mkdir()
-        retain_measured_corrected_pre_native_stop(shared,ctx,a.prior_corrected_pre_native_stop)
+        earlier=retain_measured_prior_harness_link_stop(shared,ctx,work,a.prior_corrected_harness_link_stop)
+        retain_measured_corrected_pre_native_stop(shared,ctx,earlier)
         PHASE="exact_distinct_corrected_native_fixture_and_prior_component_source"
         fixture=repo/old.FIXTURE;assets={}
         req(fixture.resolve(strict=True)==fixture,"different exact explicit auxiliary fixture directory")
