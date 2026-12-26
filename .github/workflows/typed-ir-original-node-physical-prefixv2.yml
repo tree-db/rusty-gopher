@@ -174,7 +174,7 @@ jobs:
         run: |
           set -euo pipefail
           tmp="$RUNNER_TEMP"
-          proof="$tmp/original-node-physical-prefixv2-proof"
+          proof="$tmp/original597-v11-owned-hybrid-attempt-proof"
           python3 scripts/verify/verify-original-node-physical-prefixv2.py \
             --repository "$GITHUB_WORKSPACE" --evidence "$proof" \
             --native-artifact "$tmp/retained-treedb-original597-full-native-reference.zip" \
@@ -206,7 +206,7 @@ jobs:
         if: always()
         with:
           name: original-node-physical-prefixv2-proof
-          path: ${{ runner.temp }}/original-node-physical-prefixv2-proof/**
+          path: ${{ runner.temp }}/original597-v11-owned-hybrid-attempt-proof/**
           if-no-files-found: warn
           retention-days: 14
           include-hidden-files: true
