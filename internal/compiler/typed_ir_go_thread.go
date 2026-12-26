@@ -328,13 +328,17 @@ func(e irRustEmitter) memoryGoThread(i IRInstr)(string,bool,error){
         if err:=verifyTypedIRGoMethodBinding(bindings,e.fn,i);err!=nil{return "",true,err}
     }else if err:=verifyTypedIRGoInstruction(p,e.fn,i);err!=nil{return "",true,err}
     target:=p.Function(i.Symbol)
-    if !typedIRGoArgumentsSendWithProfiles(p,e.fn,i,e.sharedPointers,e.complexScalars){return "",true,fmt.Errorf("go invocation argument is not a Send-compatible generated value")}
+    // The ordinary complex scalar runtime can now coexist with a
+    // separately certified shared worker. Only the exclusive direct
+    // complex-channel profile authorizes complex transport.
+    complexChannel:=e.complexScalars&&e.sharedPointers==nil
+    if !typedIRGoArgumentsSendWithProfiles(p,e.fn,i,e.sharedPointers,complexChannel){return "",true,fmt.Errorf("go invocation argument is not a Send-compatible generated value")}
     for _,v:=range i.Inputs{
         id,ok:=e.memoryValueType(v)
         if !ok{return "",true,fmt.Errorf("go invocation missing actual argument representation")}
         if _,err:=e.rustType(id);err!=nil{return "",true,err}
     }
-    if err:=typedIRGoWorkerGraphWithFrozenArrays(p,target,valueReceiver,closureRoot,bindings,e.sharedPointers,e.complexScalars,e.frozenArrays,e.concurrencyRuntimeLeaf());err!=nil{return "",true,err}
+    if err:=typedIRGoWorkerGraphWithFrozenArrays(p,target,valueReceiver,closureRoot,bindings,e.sharedPointers,complexChannel,e.frozenArrays,e.concurrencyRuntimeLeaf());err!=nil{return "",true,err}
     snapshotPlan:=e.frozenArrays
     if e.sharedPointers!=nil&&e.sharedPointers.workerGlobals!=nil{
         if snapshotPlan!=nil{return "",true,fmt.Errorf("conflicting frozen global ownership")}

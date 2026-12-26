@@ -53,7 +53,7 @@ jobs:
           test "$(git rev-parse HEAD^{tree})" = "$(git rev-parse "$EVENT_HEAD^{tree}")"
           test -z "$(git status --porcelain --untracked-files=all)"
           test "$(git rev-parse HEAD^1^{tree})" = 21362dda2f114d5cc282c78fd3bb072dadac3b01
-          test "$(git diff --name-only HEAD^1 HEAD)" = "$(printf '%s\n' '.github/workflows/typed-ir-local-region-complex-scalar.yml' 'internal/compiler/typed_ir_complex_scalar.go' 'internal/compiler/typed_ir_region_complex_scalar.go' 'internal/compiler/typed_ir_region_complex_scalar_test.go' 'testdata/typed_ir/local-region-complex-scalar/manifest.json')"
+          test "$(git diff --name-only HEAD^1 HEAD)" = "$(printf '%s\n' '.github/workflows/typed-ir-local-region-complex-scalar.yml' 'internal/compiler/typed_ir_complex_scalar.go' 'internal/compiler/typed_ir_go_thread.go' 'internal/compiler/typed_ir_region_complex_scalar.go' 'internal/compiler/typed_ir_region_complex_scalar_test.go' 'testdata/typed_ir/local-region-complex-scalar/manifest.json')"
           tmp="$(realpath "$RUNNER_TEMP")"
           go test -count=1 -run '^TestTypedIRRegionComplexScalarComposition$' ./internal/compiler
           go build -p=2 -mod=readonly -trimpath -buildvcs=false -o "$tmp/local-region-complex-scalar-compiler" .

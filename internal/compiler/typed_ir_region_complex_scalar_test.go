@@ -55,13 +55,18 @@ func main(){c:=make(chan any,1);go worker(c);var a any=complex64(2+3i);v:=a.(com
   }
   if err!=nil||plan==nil||plan.region==nil{t.Fatalf("missing actual ordinary/shared region: %v",err)}
   if ok,e:=typedIRRegionComplexScalars(p,plan,q);!ok||e!=nil{t.Fatalf("ordinary complex region profile refused: %v",e)}
-  seenBox,seenAssert:=false,false
+  seenBox,seenAssert,seenWorker:=false,false,false
   for _,f:=range p.Functions{for _,block:=range f.Blocks[1:]{for j,i:=range block.Instrs{
+   if i.Op==IRGo{
+    if plan.region.owns(f)||plan.region.at(f,block.ID,j,i)||!typedIRGoArgumentsSendWithProfiles(p,f,i,plan,false)||typedIRGoArgumentsSendWithProfiles(p,f,i,plan,true){t.Fatal("actual direct spawn acquired ordinary or direct complex-channel transport")}
+    if e:=typedIRGoWorkerGraphWithShared(p,p.Function(i.Symbol),false,false,b,plan);e!=nil{t.Fatal(e)}
+    seenWorker=true
+   }
    if !typedIRComplexOrdinaryInterfaceSite(p,q,f,i){continue}
    if !plan.region.owns(f)&&!plan.region.at(f,block.ID,j,i){t.Fatal("complex dynamic site crossed region")}
    if i.Op==IRBox{seenBox=true};if i.Op==IRTypeAssert{seenAssert=true}
   }}}
-  if !seenBox||!seenAssert{t.Fatal("actual checked complex dynamic operations missing")}
+  if !seenBox||!seenAssert||!seenWorker{t.Fatal("actual checked complex dynamic operations or shared worker missing")}
   if err=emitTypedIR(p,q);err!=nil{t.Fatal(err)}
   rs:=string(p.Compiler.files["src/go/program.rs"])
   for _,want:=range []string{"crate::go_complex_scalar::","crate::go_interface::InterfaceValue","crate::go_shared_empty_interface::SharedInterface","std::thread::spawn(move ||"}{if !strings.Contains(rs,want){t.Fatal("missing actual combined carrier "+want)}}
