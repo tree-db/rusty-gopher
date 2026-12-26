@@ -20,11 +20,14 @@ type typedIRProjectedGetAppendLowerRust struct {
  neutral bool
 }
 
-func (r typedIRProjectedGetAppendLowerRust) check()bool{
- for _,n:=range []string{r.stateModule,r.stateType,r.providerModule,r.lookupFunction,r.lookupEnum,r.pointerFunction,r.rawPointerType,r.witnessType}{
+func (r typedIRProjectedGetAppendLowerRust) checkPointer()bool{
+ for _,n:=range []string{r.stateModule,r.stateType,r.providerModule,r.pointerFunction,r.rawPointerType,r.witnessType}{
   if !typedIROwnedLifecycleRustIdent(n){return false}
  }
  return r.keyMaximum>0&&r.keyMaximum<=64*1024*1024&&r.valueMaximum>0&&r.valueMaximum<=64*1024*1024
+}
+func (r typedIRProjectedGetAppendLowerRust) check()bool{
+ return r.checkPointer()&&typedIROwnedLifecycleRustIdent(r.lookupFunction)&&typedIROwnedLifecycleRustIdent(r.lookupEnum)
 }
 
 func typedIRProjectedGetAppendCapacityRust(e irRustEmitter,source *IRProgram,profile *typedIRArchivedNilByteSpreadCapacity,maximum int)(string,error){

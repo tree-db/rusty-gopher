@@ -1,0 +1,3 @@
+module example.test/pointerprobe
+
+go 1.26.0

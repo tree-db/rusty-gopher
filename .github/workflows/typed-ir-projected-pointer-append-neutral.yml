@@ -1,0 +1,129 @@
+name: Neutral actual checked projected pointer append component
+on:
+  pull_request:
+    paths:
+      - '.github/workflows/typed-ir-projected-pointer-append-neutral.yml'
+      - 'scripts/verify/verify-projected-pointer-append-neutral.py'
+      - 'testdata/typed_ir/projected_pointer_append_neutral/**'
+permissions:
+  contents: read
+  actions: read
+  pull-requests: read
+concurrency:
+  group: neutral-projected-pointer-append-actual-${{ github.event.pull_request.number }}
+  cancel-in-progress: false
+jobs:
+  actual-neutral-projected-pointer-append:
+    name: Optional / actual compiler-generated neutral projected pointer append
+    if: ${{ github.event.pull_request.head.repo.full_name == github.repository && github.head_ref == 'generic/projected-pointer-append-neutral' && github.base_ref == 'dot/projected-pointer-append-neutral-base-ad7eb24c' }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 55
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          persist-credentials: false
+          fetch-depth: 2
+      - name: Authenticate exact current compiler, source and neutral hand assets
+        shell: bash
+        env:
+          EXPECTED_BASE: ad7eb24c06235f6030989e3681d02d06156bfa8d
+          EVENT_HEAD: ${{ github.event.pull_request.head.sha }}
+          EVENT_BASE: ${{ github.event.pull_request.base.sha }}
+        run: |
+          set -euo pipefail
+          test "$EVENT_BASE" = "$EXPECTED_BASE"
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          test "$(git rev-parse HEAD^1)" = "$EXPECTED_BASE"
+          test "$(git rev-parse HEAD^2)" = "$EVENT_HEAD"
+          test "$(git rev-parse HEAD^{tree})" = "$(git rev-parse "$EVENT_HEAD^{tree}")"
+          test "$(git rev-parse "$EXPECTED_BASE^{tree}")" = '7d10ca4357e734dec8e088db631a49caccced002'
+          test "$(git rev-parse HEAD:internal/compiler)" = '53ebb86e5b27a7f7ffaee7e7e60cdc292a9d9857'
+          test "$(git rev-parse HEAD:internal/compiler/runtime)" = '58c78105e34d9670590cf8c5b6890739188ee5f0'
+          expected="$(printf '%s\n' '.github/workflows/typed-ir-projected-pointer-append-neutral.yml' 'scripts/verify/verify-projected-pointer-append-neutral.py' 'internal/compiler/typed_ir_checked_projected_cfg_facts.go' 'internal/compiler/typed_ir_checked_projected_cfg_facts_test.go' 'internal/compiler/typed_ir_archived_projected_pointer_append_rust.go' 'internal/compiler/typed_ir_archived_projected_pointer_append_neutral_source_test.go' 'internal/compiler/typed_ir_archived_projected_pointer_append_neutral_emitter_test.go' 'internal/compiler/typed_ir_archived_projected_get_append_record_rust.go' 'internal/compiler/typed_ir_archived_projected_get_append_lower_rust.go' 'testdata/typed_ir/projected_pointer_append_neutral/go.mod.txt' 'testdata/typed_ir/projected_pointer_append_neutral/main.go.txt' 'testdata/typed_ir/projected_pointer_append_neutral/source-custody.json' 'testdata/typed_ir/projected_pointer_append_neutral/neutral_hand.rs' 'testdata/typed_ir/projected_pointer_append_neutral/neutral_driver.rs' | LC_ALL=C sort)"
+          test "$(git diff --name-only HEAD^1 HEAD | LC_ALL=C sort)" = "$expected"
+          test -z "$(git status --porcelain=v1 --untracked-files=all)"
+          printf '%s  %s\n' \
+            '283cf811bf777524416d190b513fc6c070340692e0f515319ba76e3b801ce5a6' scripts/verify/verify-projected-pointer-append-neutral.py \
+            'e18915b375d7a9dc00cc88633880d46e59de0263811e1730f79a4a574c5f5139' scripts/verify/verify-neutral-owned-resource-lifecycle.py \
+            'c7bd90010927cd8df2d87a01fe5d9c135647338c56630cf3bc077cc42dfa1c01' testdata/typed_ir/projected_pointer_append_neutral/go.mod.txt \
+            '40530c9d5fff27b84f06971fda37590d6510235680d147fb6eacf10a3a08ada5' testdata/typed_ir/projected_pointer_append_neutral/main.go.txt \
+            'ab9abf63f759b046c95979af169ec9e9e4fcc68ccd9165e9bcd7d290a47be022' testdata/typed_ir/projected_pointer_append_neutral/source-custody.json \
+            '49765200c12e370e24d7195a9b5091f0610d30b80f823e88fc57bc3c5dc2681a' testdata/typed_ir/projected_pointer_append_neutral/neutral_hand.rs \
+            '9f1c99c8dfe458e5ab40dae99eee265eab84dfc208dff1b00278223114337ec3' testdata/typed_ir/projected_pointer_append_neutral/neutral_driver.rs \
+            | sha256sum --strict --check
+          python3 - <<'PY'
+          import ast,pathlib
+          ast.parse(pathlib.Path("scripts/verify/verify-projected-pointer-append-neutral.py").read_text())
+          PY
+      - name: Authenticate live exact current PR identity; normal CI independently concurrent
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          EVENT_HEAD: ${{ github.event.pull_request.head.sha }}
+          EVENT_BRANCH: ${{ github.event.pull_request.head.ref }}
+          EVENT_BASE: ${{ github.event.pull_request.base.sha }}
+          EVENT_PR: ${{ github.event.pull_request.number }}
+        run: |
+          set -euo pipefail
+          printf '%s  %s\n' '4644150d0052159db0bb3550ee3d217434158f8b030684ab5ea9527babf8dcba' .github/workflows/ci.yml | sha256sum --strict --check
+          python3 - <<'PY'
+          import json, os, re, urllib.request
+          repo="tree-db/rusty-gopher"
+          head=os.environ["EVENT_HEAD"]
+          branch=os.environ["EVENT_BRANCH"]
+          base=os.environ["EVENT_BASE"];merge=os.environ["GITHUB_SHA"]
+          pr_number=int(os.environ["EVENT_PR"]);assert pr_number>0
+          if (not re.fullmatch(r"[0-9a-f]{40}",head) or not re.fullmatch(r"[0-9a-f]{40}",merge)
+                  or branch!="generic/projected-pointer-append-neutral" or base!="ad7eb24c06235f6030989e3681d02d06156bfa8d"):
+              raise SystemExit("different exact preflight branch/head")
+          class NoRedirect(urllib.request.HTTPRedirectHandler):
+              def redirect_request(self,*args,**kwargs):
+                  raise ValueError("unexpected GitHub preflight API redirect")
+          opener=urllib.request.build_opener(urllib.request.ProxyHandler({}),NoRedirect())
+          def get(path):
+              if path!="/repos/"+repo+"/pulls/"+str(pr_number):
+                  raise ValueError("unexpected preflight endpoint")
+              request=urllib.request.Request("https://api.github.com"+path,headers={
+                  "Authorization":"Bearer "+os.environ["GH_TOKEN"],"Accept":"application/vnd.github+json",
+                  "X-GitHub-Api-Version":"2022-11-28"})
+              with opener.open(request,timeout=30) as response:
+                  if response.status!=200:
+                      raise ValueError("unexpected preflight API status")
+                  return json.load(response)
+          def exact_pr():
+              pr=get("/repos/"+repo+"/pulls/"+str(pr_number))
+              if (pr["number"]!=pr_number or pr["state"]!="open" or pr["head"]["sha"]!=head
+                      or pr["head"]["ref"]!=branch or pr["base"]["ref"]!="dot/projected-pointer-append-neutral-base-ad7eb24c" or pr["base"]["sha"]!=base or pr["merge_commit_sha"]!=merge
+                      or pr["head"]["repo"]["full_name"]!=repo or pr["base"]["repo"]["full_name"]!=repo):
+                  raise SystemExit("different current exact PR head/base/merge source custody")
+          exact_pr()
+          print(json.dumps({"status":"PASS_EXACT_CURRENT_PR_IDENTITY_NORMAL_CI_CONCURRENT",
+              "head":head,"base":base,"merge":merge,"pr":pr_number}))
+          PY
+      - uses: actions/setup-go@924ae3a1cded613372ab5595356fb5720e22ba16
+        with:
+          go-version: '1.26.3'
+          check-latest: false
+          cache: false
+      - name: Install pinned Rust toolchain (driver independently authenticates binaries)
+        shell: bash
+        run: |
+          set -euo pipefail
+          rustup toolchain install 1.93.1 --profile minimal --no-self-update
+      - name: Actual current neutral compiler component, fresh Rust D/R and one new original Go source oracle
+        shell: bash
+        run: |
+          set -euo pipefail
+          proof="$RUNNER_TEMP/projected-pointer-append-neutral-actual-proof"
+          python3 scripts/verify/verify-projected-pointer-append-neutral.py --repository "$GITHUB_WORKSPACE" --evidence "$proof"
+          test -f "$proof/RESULT.json"
+          test ! -e "$proof/STOP.json"
+          test -z "$(git status --porcelain=v1 --untracked-files=all)"
+      - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f
+        if: always()
+        with:
+          name: projected-pointer-append-neutral-actual-proof
+          path: ${{ runner.temp }}/projected-pointer-append-neutral-actual-proof/**
+          if-no-files-found: warn
+          retention-days: 14
+          include-hidden-files: true
