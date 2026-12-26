@@ -64,8 +64,11 @@ func Noise(value int64) int64 {return value+50}
 `
     write("go.mod","module "+module+"\n\ngo 1.23\n")
     write("cmd/demo/main.go",`package main
-import "example.test/manualdependencyreview/ledger"
-func main(){println(ledger.Normalize(3))}
+import (
+    "example.test/manualdependencyreview/ledger"
+    "example.test/manualdependencyreview/dep"
+)
+func main(){println(ledger.Normalize(3), dep.Adjust(2))}
 `)
     write("ledger/normalize.go",ownerBody)
     write("ledger/helpers.go",localBody)
@@ -143,6 +146,19 @@ func main(){println(ledger.Normalize(3))}
                 t.Fatal("missing actual checked source dependency identity/span",d)
             }
         }
+        // The ordinary command independently calls dep.Adjust through
+        // its generated Go body; the local helper is only original
+        // source behind the manually replaced owner.
+        declarations:=map[string]typedIRManualMaintenanceRow{}
+        for _,row:=range maintenance.Declarations{declarations[row.ID]=row}
+        imported,ok:=declarations[importedID]
+        source:=owner.Direct[0].Source
+        if !ok||imported.Ownership!="generated"||source.Package!=imported.Package||source.Function!=imported.Function||
+            source.GoFile!=imported.GoFile||source.GoSHA256!=imported.GoSHA256||source.GoFileVersion!=imported.GoFileVersion||
+            source.DeclarationSHA256!=imported.DeclarationSHA256||source.BodySHA256!=imported.BodySHA256||source.GoSignature!=imported.GoSignature{
+            t.Fatal("missing actual overlapping prior maintained declaration evidence")
+        }
+        if _,ok:=declarations[localID];ok{t.Fatal("manual-cut source helper falsely requires a generated maintenance row")}
         if _,ok:=typedIRManualDependencyReadPrevious(body,maintenance);!ok{t.Fatal("actual review sidecar cannot be read as prior evidence")}
         var ownership typedIRProjectOwnership
         if err=json.Unmarshal(read(out,typedIRProjectOwnershipPath),&ownership);err!=nil{t.Fatal(err)}
@@ -233,6 +249,63 @@ func main(){println(ledger.Normalize(3))}
     delete(partial,"transitive_dependencies_analyzed")
     bad,err=json.Marshal(partial);if err!=nil{t.Fatal(err)}
     if _,ok:=typedIRManualDependencyReadPrevious(bad,thirdMaintenance);ok{t.Fatal("missing previous report scope flag accepted")}
+    previousRaw:=read(refreshed,typedIRManualDirectDependencyReviewPath)
+    decodePhysical:=func()map[string]any{
+        var actual map[string]any
+        if err:=json.Unmarshal(previousRaw,&actual);err!=nil{t.Fatal(err)}
+        return actual
+    }
+    physicalOwner:=func(doc map[string]any)map[string]any{return doc["owners"].([]any)[0].(map[string]any)}
+    physicalSite:=func(doc map[string]any,kind string)map[string]any{
+        owner:=physicalOwner(doc)
+        if kind=="direct"{return owner["direct"].([]any)[0].(map[string]any)["sites"].([]any)[0].(map[string]any)}
+        return owner["unknown_sites"].([]any)[0].(map[string]any)["site"].(map[string]any)
+    }
+    // Explicit zero is valid; missing/null must never masquerade as it.
+    for _,kind:=range []string{"owner","direct","unknown"}{
+        keys:=[]string{"start","end","line","column"}
+        if kind=="owner"{keys=[]string{"builtin_calls","type_conversions"}}
+        for _,key:=range keys{
+            for _,omit:=range []bool{true,false}{
+                doc:=decodePhysical()
+                target:=physicalOwner(doc)
+                if kind!="owner"{target=physicalSite(doc,kind)}
+                if omit{delete(target,key)}else{target[key]=nil}
+                changed,err:=json.Marshal(doc);if err!=nil{t.Fatal(err)}
+                if _,ok:=typedIRManualDependencyReadPrevious(changed,thirdMaintenance);ok{
+                    t.Fatal("missing/null required previous numeric observation accepted",kind,key,omit)
+                }
+            }
+        }
+    }
+    zero:=decodePhysical()
+    physicalOwner(zero)["builtin_calls"]=0
+    physicalOwner(zero)["type_conversions"]=0
+    physicalSite(zero,"direct")["start"]=0
+    physicalSite(zero,"unknown")["start"]=0
+    bad,err=json.Marshal(zero);if err!=nil{t.Fatal(err)}
+    if _,ok:=typedIRManualDependencyReadPrevious(bad,thirdMaintenance);!ok{t.Fatal("explicit structurally valid zero was mistaken for omitted/null")}
+    // Contradictory but well-shaped source fields cannot be authenticated
+    // by the independently verified prior ownership bytes. Bind them to
+    // the actual overlapping generated Adjust maintenance row, without
+    // requiring a maintenance row for the actual manual-cut helper.
+    for _,field:=range []string{"go_file","go_sha256","go_file_version","declaration_sha256","body_sha256","go_signature"}{
+        var contradiction typedIRManualDirectDependencyReport
+        if err=json.Unmarshal(previousRaw,&contradiction);err!=nil{t.Fatal(err)}
+        target:=&contradiction.Owners[0].Direct[0].Source
+        if target.ID!=importedID{t.Fatal("wrong actual overlapping dependency target")}
+        switch field{
+        case "go_file":target.GoFile="dep/different.go"
+        case "go_sha256":target.GoSHA256=strings.Repeat("0",64)
+        case "go_file_version":target.GoFileVersion="go1.24"
+        case "declaration_sha256":target.DeclarationSHA256=strings.Repeat("0",64)
+        case "body_sha256":target.BodySHA256=strings.Repeat("0",64)
+        case "go_signature":target.GoSignature="func(value int64) int"
+        }
+        if !typedIRManualDependencyValidSource(*target){t.Fatal("adverse source row should be otherwise well-shaped",field)}
+        bad,err=json.Marshal(contradiction);if err!=nil{t.Fatal(err)}
+        if _,ok:=typedIRManualDependencyReadPrevious(bad,thirdMaintenance);ok{t.Fatal("contradictory overlapping prior source evidence accepted",field)}
+    }
     for j,options:=range [][]string{
         {"--manual-dependency-review"},
         append(append([]string{},baseOptions...),"--manual-dependency-review","--manual-previous",refreshed,"--manual-candidate",ownerID),

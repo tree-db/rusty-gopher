@@ -215,6 +215,51 @@ func typedIRManualDependencyValidPreviousChanges(row typedIRManualDependencyOwne
     return true
 }
 
+// Required nested numeric observations must be explicit numbers. A
+// missing/null integer must not decode as a valid zero before the
+// existing typed and semantic shape checks.
+type typedIRManualDependencyPhysicalSite struct{
+    Start json.RawMessage `json:"start"`
+    End json.RawMessage `json:"end"`
+    Line json.RawMessage `json:"line"`
+    Column json.RawMessage `json:"column"`
+}
+type typedIRManualDependencyPhysicalOwner struct{
+    BuiltinCalls json.RawMessage `json:"builtin_calls"`
+    TypeConversions json.RawMessage `json:"type_conversions"`
+    Direct []struct{Sites []typedIRManualDependencyPhysicalSite `json:"sites"`} `json:"direct"`
+    UnknownSites []struct{Site typedIRManualDependencyPhysicalSite `json:"site"`} `json:"unknown_sites"`
+}
+func typedIRManualDependencyExplicitNumber(raw json.RawMessage)bool{
+    if len(raw)==0||string(bytes.TrimSpace(raw))=="null"{return false}
+    var number int
+    return json.Unmarshal(raw,&number)==nil
+}
+func(s typedIRManualDependencyPhysicalSite) complete()bool{
+    return typedIRManualDependencyExplicitNumber(s.Start)&&typedIRManualDependencyExplicitNumber(s.End)&&
+        typedIRManualDependencyExplicitNumber(s.Line)&&typedIRManualDependencyExplicitNumber(s.Column)
+}
+func typedIRManualDependencyCompleteNumericFields(physical typedIRManualDependencyPhysicalOwner,checked typedIRManualDependencyOwnerReview)bool{
+    if !typedIRManualDependencyExplicitNumber(physical.BuiltinCalls)||!typedIRManualDependencyExplicitNumber(physical.TypeConversions)||
+        len(physical.Direct)!=len(checked.Direct)||len(physical.UnknownSites)!=len(checked.UnknownSites){return false}
+    for j,d:=range physical.Direct{
+        if len(d.Sites)!=len(checked.Direct[j].Sites){return false}
+        for _,site:=range d.Sites{if !site.complete(){return false}}
+    }
+    for _,u:=range physical.UnknownSites{if !u.Site.complete(){return false}}
+    return true
+}
+
+// Both receipts describe the actual original source. When a direct
+// observation also has a maintained generated/manual declaration row,
+// conflicting source evidence is not an authenticated comparison base.
+// Source-only callable observations cut from lowered IR need no such row.
+func typedIRManualDependencyMatchesMaintenance(source typedIRManualDependencySource,row typedIRManualMaintenanceRow)bool{
+    return source.ID==row.ID&&source.Package==row.Package&&source.Function==row.Function&&
+        source.GoFile==row.GoFile&&source.GoSHA256==row.GoSHA256&&source.GoFileVersion==row.GoFileVersion&&
+        source.DeclarationSHA256==row.DeclarationSHA256&&source.BodySHA256==row.BodySHA256&&source.GoSignature==row.GoSignature
+}
+
 // Prior observations are only evidence from the already verified previous
 // owned file tree. Invalid or missing evidence never implies unchanged
 // dependencies, and does not participate in the active manual contract.
@@ -242,8 +287,13 @@ func typedIRManualDependencyReadPrevious(raw []byte,prior *typedIRManualMaintena
         r.TransitiveDependenciesAnalyzed||r.BehavioralQualification||r.ManualAuthorityGranted||r.Owners==nil||r.Limits==nil||!typedIRManualDependencyPreviousState(r.PreviousObservation){
         return nil,false
     }
+    var physicalOwners []typedIRManualDependencyPhysicalOwner
+    if err:=json.Unmarshal(physical["owners"],&physicalOwners);err!=nil||len(physicalOwners)!=len(r.Owners){return nil,false}
     expected:=map[string]string{}
+    maintained:=map[string]typedIRManualMaintenanceRow{}
     for _,row:=range prior.Declarations{
+        if _,exists:=maintained[row.ID];exists{return nil,false}
+        maintained[row.ID]=row
         if row.Ownership=="manual"{expected[row.ID]=row.BodySHA256}
     }
     if len(expected)==0||len(expected)!=prior.ManualBodies{return nil,false}
@@ -251,9 +301,10 @@ func typedIRManualDependencyReadPrevious(raw []byte,prior *typedIRManualMaintena
     for i,row:=range r.Owners{
         if expected[row.OwnerID]==""||expected[row.OwnerID]!=row.OwnerBodySHA256||
             i>0&&r.Owners[i-1].OwnerID>=row.OwnerID||row.Direct==nil||row.UnknownSites==nil||row.Changes==nil||
-            row.BuiltinCalls<0||row.TypeConversions<0{return nil,false}
+            row.BuiltinCalls<0||row.TypeConversions<0||!typedIRManualDependencyCompleteNumericFields(physicalOwners[i],row){return nil,false}
         for j,d:=range row.Direct{
             if !typedIRManualDependencyValidSource(d.Source)||len(d.Sites)==0||j>0&&row.Direct[j-1].Source.ID>=d.Source.ID{return nil,false}
+            if declaration,exists:=maintained[d.Source.ID];exists&&!typedIRManualDependencyMatchesMaintenance(d.Source,declaration){return nil,false}
             for _,site:=range d.Sites{if !typedIRManualDependencyValidSite(site){return nil,false}}
         }
         for _,u:=range row.UnknownSites{if !typedIRManualDependencyUnknownKind(u.Kind)||!typedIRManualDependencyValidSite(u.Site){return nil,false}}
@@ -326,12 +377,18 @@ func(t *typedIRManualMaintenanceTxn) directDependencyReview(r *typedIRManualMain
         }else{report.PreviousObservation="previous_observations_unavailable"}
     }
     owned:=map[string]typedIRManualMaintenanceRow{}
-    for _,row:=range r.Declarations{if row.Ownership=="manual"{owned[row.ID]=row}}
+    maintained:=map[string]typedIRManualMaintenanceRow{}
+    for _,row:=range r.Declarations{maintained[row.ID]=row;if row.Ownership=="manual"{owned[row.ID]=row}}
     for _,d:=range t.original.decls{
         observed,err:=typedIRManualObserveDirectDependencies(t.p,d,inventory);if err!=nil{return nil,err}
         row,ok:=owned[observed.OwnerID]
         if !ok||row.BodySHA256!=observed.OwnerBodySHA256{return nil,fmt.Errorf("different actual manual dependency owner binding")}
         delete(owned,observed.OwnerID)
+        for _,dependency:=range observed.Direct{
+            if declaration,exists:=maintained[dependency.Source.ID];exists&&!typedIRManualDependencyMatchesMaintenance(dependency.Source,declaration){
+                return nil,fmt.Errorf("different overlapping current direct dependency and maintained declaration source")
+            }
+        }
         observed.Comparison=report.PreviousObservation
         if prior!=nil{
             if old,ok:=prior[observed.OwnerID];ok{
