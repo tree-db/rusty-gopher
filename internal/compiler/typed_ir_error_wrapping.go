@@ -163,7 +163,7 @@ type typedIRErrorWrappingSite struct{
     kind typedIRStdCallKind
     owner *types.Package
     wrapped int
-    unwrapMethod,isMethod,unwrapManyMethod typedIRMethodID
+    errorMethod,unwrapMethod,isMethod,unwrapManyMethod typedIRMethodID
 }
 type preparedTypedIRErrorWrapping struct{
     stock *preparedTypedIRStock
@@ -177,7 +177,7 @@ func typedIRErrorWrappingCandidate(p *IRProgram,id IRSymbolID)bool{
     fn,_:=p.Symbols[id].Object.(*types.Func)
     if fn==nil||fn.Pkg()==nil||p.packageIDs[fn.Pkg()]!=0||!p.StockPaths[fn.Pkg().Path()]{return false}
     return fn.Pkg().Path()=="fmt"&&fn.Name()=="Errorf"||
-        fn.Pkg().Path()=="errors"&&(fn.Name()=="Unwrap"||fn.Name()=="Is")
+        fn.Pkg().Path()=="errors"&&(fn.Name()=="Unwrap"||fn.Name()=="Is"||fn.Name()=="Join")
 }
 
 func(s *preparedTypedIRStock) errorWrappingSite(f *IRFunction,block IRBlockID,index int,i IRInstr)(typedIRErrorWrappingSite,error){
@@ -209,9 +209,11 @@ func(s *preparedTypedIRStock) errorWrappingSite(f *IRFunction,block IRBlockID,in
         if !types.Identical(t,sig.Results().At(0).Type()){return fail()}
     }
     plan,err:=q.standardInterfaceCall(i.Symbol);if err!=nil{return out,err}
-    if plan==nil||plan.unwrapMethod==0{return fail()}
+    if plan==nil||plan.kind!=typedIRStdErrorJoin&&plan.unwrapMethod==0{return fail()}
     wrap:=-1
     switch plan.kind{
+    case typedIRStdErrorJoin:
+        if len(i.Inputs)!=1||plan.errorMethod==0||plan.unwrapManyMethod==0{return fail()}
     case typedIRStdErrorUnwrap:
         if len(i.Inputs)!=1{return fail()}
     case typedIRStdErrorIs:
@@ -232,7 +234,7 @@ func(s *preparedTypedIRStock) errorWrappingSite(f *IRFunction,block IRBlockID,in
     stored.Inputs=append([]IRValueID(nil),i.Inputs...)
     stored.Results=append([]IRValueID(nil),i.Results...)
     return typedIRErrorWrappingSite{function:f,block:block,index:index,original:stored,kind:plan.kind,
-        owner:actual,wrapped:wrap,unwrapMethod:plan.unwrapMethod,isMethod:plan.isMethod,unwrapManyMethod:plan.unwrapManyMethod},nil
+        owner:actual,wrapped:wrap,errorMethod:plan.errorMethod,unwrapMethod:plan.unwrapMethod,isMethod:plan.isMethod,unwrapManyMethod:plan.unwrapManyMethod},nil
 }
 
 // Each operation is authenticated against the same final checked stock
@@ -292,7 +294,7 @@ func prepareTypedIRErrorWrapping(s *preparedTypedIRStock)(*preparedTypedIRErrorW
 
 func(a typedIRErrorWrappingSite) same(b typedIRErrorWrappingSite)bool{
     return a.function==b.function&&a.block==b.block&&a.index==b.index&&a.kind==b.kind&&
-        a.owner==b.owner&&a.wrapped==b.wrapped&&a.unwrapMethod==b.unwrapMethod&&a.isMethod==b.isMethod&&
+        a.owner==b.owner&&a.wrapped==b.wrapped&&a.errorMethod==b.errorMethod&&a.unwrapMethod==b.unwrapMethod&&a.isMethod==b.isMethod&&
         a.unwrapManyMethod==b.unwrapManyMethod&&typedIRSamePushCall(a.original,b.original)
 }
 

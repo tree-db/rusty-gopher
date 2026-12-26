@@ -26,14 +26,12 @@ func(q *typedIRInterfacePlanner) nativeErrorManyUnwrapMethod()(typedIRMethodID,e
     return q.methodID(types.NewFunc(token.NoPos,nil,"Unwrap",sig),sig)
 }
 
-// The first single-unwrap provider deliberately does not grant a
-// multi-error traversal. Reject any actually boxed concrete error
-// type in this closed concrete program that can expose the omitted
-// structural method. This conservative census is independent of
-// source/caller spelling and may refuse an unrelated boxed error.
-// The existing private native errorString and single wrapError
-// constructors have no multi-unwrap method; there is no typed Join
-// provider. Future native error types must preserve this boundary.
+// The bounded errors.Is provider supports single unwrap and the
+// canonical private native errors.Join container only. Reject any
+// actually boxed generated concrete error type in this closed program
+// that can expose a different multi-unwrap method. This conservative
+// census may refuse an unrelated boxed error; no custom multi-unwrap
+// traversal is granted by introducing canonical Join.
 func(s *preparedTypedIRStock) checkErrorIsSingleUnwrapDomain(many typedIRMethodID)error{
     if s==nil||s.program==nil||s.owner==nil||s.owner.program!=s.program||many==0{
         return fmt.Errorf("missing actual errors.Is single-unwrap method census")

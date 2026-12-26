@@ -23,6 +23,48 @@ pub fn new_text_error(message: Vec<u8>, error_method: MethodKey) -> InterfaceVal
         .finish()
 }
 
+// Canonical errors.Join keeps a fresh pointer owner and a separate
+// packed slice of the actual nonnil interface values. The slice's
+// backing storage remains shared with Unwrap() []error. Error calls
+// each child lazily, including duplicate and nested children.
+const JOIN_ERROR: TypeInfo = TypeInfo {
+    key: TypeKey::NATIVE_JOIN_ERROR,
+    name: "*errors.joinError",
+    comparable: true,
+};
+struct JoinedError {
+    causes: Slice<InterfaceValue>,
+    error_method: MethodKey,
+}
+fn joined_error_message(owner: &Rc<JoinedError>, (): ()) -> Vec<u8> {
+    let mut message=Vec::new();
+    // A child Error method can observe or modify the returned Unwrap
+    // slice, so sample each slot immediately before the actual call.
+    for index in 0..owner.causes.len() {
+        if index!=0{message.push(b'\n');}
+        let cause=owner.causes.get(index);
+        let child=cause.bind_method::<(),Vec<u8>>(owner.error_method)
+            .expect("Go errors.Join child Error method").call(());
+        message.extend(child);
+    }
+    message
+}
+pub fn join_errors(errors:Slice<InterfaceValue>,error_method:MethodKey,unwrap_many:MethodKey)->InterfaceValue{
+    let mut causes=Vec::new();
+    for index in 0..errors.len(){
+        let child=errors.get(index);
+        if !child.is_nil(){causes.push(child);}
+    }
+    if causes.is_empty(){return InterfaceValue::nil();}
+    let owner=Rc::new(JoinedError{causes:Slice::literal(causes),error_method});
+    BoxBuilder::new(JOIN_ERROR,owner,&[error_method,unwrap_many])
+        .method(error_method,joined_error_message)
+        .method(unwrap_many,|owner:&Rc<JoinedError>,()|owner.causes.clone())
+        .comparable(|a,b|Ok::<bool,EqualityFault>(Rc::ptr_eq(a,b)))
+        .key_validator(|_|Ok::<(),EqualityFault>(()))
+        .finish()
+}
+
 #[derive(Clone,Copy)]
 pub struct FormatKeys {
     pub error: MethodKey,
@@ -94,7 +136,7 @@ pub enum ErrorIsFault {
     UnprovedMultiUnwrap,
 }
 
-// The selected errors.Is single-unwrap branch: true interface nil,
+// The selected errors.Is single and canonical Join branches: true interface nil,
 // actual target comparability, equality before the custom Is method,
 // and only then the actual structural Unwrap() error callback.
 // Do not compare error strings, fabricate a wrapped cause, snapshot a
@@ -122,11 +164,18 @@ pub fn is_error(mut error:InterfaceValue,target:InterfaceValue,keys:ErrorIsKeys)
             if error.is_nil(){return Ok(false);}
             continue;
         }
-        // The compiler rejects any actual possible multi-unwrapper
-        // in the first domain. Do not silently misreport a match if a
-        // future provider violates that checked capability boundary.
+        // Built-in Join supplies the exact private native multi-owner.
+        // Preserve Go depth-first order and sample each shared child
+        // just before visiting it. Other multi-unwrappers remain refused.
         if error.implements(&[keys.unwrap_many]){
-            return Err(ErrorIsFault::UnprovedMultiUnwrap);
+            if error.dynamic_type().map(|info|info.key)!=Some(TypeKey::NATIVE_JOIN_ERROR){
+                return Err(ErrorIsFault::UnprovedMultiUnwrap);
+            }
+            let children=error.bind_method::<(),Slice<InterfaceValue>>(keys.unwrap_many)
+                .expect("Go errors.Join Unwrap method").call(());
+            for index in 0..children.len(){
+                if is_error(children.get(index),target.clone(),keys)?{return Ok(true);}
+            }
         }
         return Ok(false);
     }
