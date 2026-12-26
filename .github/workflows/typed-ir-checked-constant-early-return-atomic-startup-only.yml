@@ -1,0 +1,141 @@
+name: Ordinary actual atomic startup-only import qualification
+on:
+  pull_request:
+    paths:
+      - '.github/workflows/typed-ir-checked-constant-early-return-atomic-startup-only.yml'
+      - 'scripts/verify/verify-constant-early-return-atomic-startup-only.py'
+      - 'testdata/typed_ir/constant_early_return_atomic_startup_neutral/**'
+permissions:
+  contents: read
+  actions: read
+  pull-requests: read
+concurrency:
+  group: checked-constant-atomic-startup-only-${{ github.event.pull_request.number }}
+  cancel-in-progress: false
+jobs:
+  actual-ordinary-constant-atomic-startup-only:
+    name: Optional / actual ordinary startup-only stock import control
+    if: ${{ github.event.pull_request.head.repo.full_name == github.repository && github.head_ref == 'generic/typed-ir-checked-constant-early-return' && github.base_ref == 'dot/constant-early-return-base-cd232d52' }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 55
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          persist-credentials: false
+          fetch-depth: 2
+      - name: Authenticate exact current ordinary compiler and original source inputs
+        shell: bash
+        env:
+          EXPECTED_BASE: cd232d528f19f0485228ae9a0215b678180f36c7
+          EVENT_HEAD: ${{ github.event.pull_request.head.sha }}
+          EVENT_BASE: ${{ github.event.pull_request.base.sha }}
+        run: |
+          set -euo pipefail
+          test "$EVENT_BASE" = "$EXPECTED_BASE"
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          test "$(git rev-parse HEAD^1)" = "$EXPECTED_BASE"
+          test "$(git rev-parse HEAD^2)" = "$EVENT_HEAD"
+          test "$(git rev-parse HEAD^{tree})" = "$(git rev-parse "$EVENT_HEAD^{tree}")"
+          test "$(git rev-parse "$EXPECTED_BASE^{tree}")" = '262c03aa4ec3ca3e1597af8134c4c7d178b44435'
+          test "$(git rev-parse HEAD:internal/compiler)" = 'c423a4bd36538da9cf5d703cdc8e193823e7a42c'
+          test "$(git rev-parse HEAD:internal/compiler/runtime)" = '58c78105e34d9670590cf8c5b6890739188ee5f0'
+          expected="$(printf '%s\n' '.github/workflows/typed-ir-checked-constant-early-return-atomic-startup-only.yml' '.github/workflows/typed-ir-checked-constant-early-return.yml' 'internal/compiler/typed_ir_checked_constant_early_return_actual_test.go' 'internal/compiler/typed_ir_checked_constant_early_return_atomic_startup_test.go' 'internal/compiler/typed_ir_checked_constant_early_return_graph.go' 'internal/compiler/typed_ir_checked_constant_early_return_source.go' 'internal/compiler/typed_ir_checked_constant_early_return_source_test.go' 'internal/compiler/typed_ir_instances.go' 'internal/compiler/typed_ir_lower.go' 'internal/compiler/typed_ir_stock_atomic_uint64.go' 'scripts/verify/verify-constant-early-return-atomic-startup-only.py' 'scripts/verify/verify-constant-early-return-ordinary.py' 'testdata/typed_ir/constant_early_return_atomic_startup_neutral/go.mod.txt' 'testdata/typed_ir/constant_early_return_atomic_startup_neutral/main.go.txt' 'testdata/typed_ir/constant_early_return_neutral/cmd/probe/main.go.txt' 'testdata/typed_ir/constant_early_return_neutral/flags/flags.go.txt' 'testdata/typed_ir/constant_early_return_neutral/go.mod.txt' | LC_ALL=C sort)"
+          test "$(git diff --name-only HEAD^1 HEAD | LC_ALL=C sort)" = "$expected"
+          test -z "$(git status --porcelain=v1 --untracked-files=all)"
+          printf '%s  %s\n' \
+            'a43b07eb92f75adafb07851ee1366ffaa6a3664cf25bd07b5f3a3f9fba99f5f3' scripts/verify/verify-constant-early-return-atomic-startup-only.py \
+            'e18915b375d7a9dc00cc88633880d46e59de0263811e1730f79a4a574c5f5139' scripts/verify/verify-neutral-owned-resource-lifecycle.py \
+            '94c5f9f018e934b71f08d397b4d731305231f53b4d742c2254dd6b152325fa0b' testdata/typed_ir/constant_early_return_atomic_startup_neutral/go.mod.txt \
+            'b7746bb51e8efa4e8488f34006494563a10254a4d2b7000f29bdbdfce60ac6d3' testdata/typed_ir/constant_early_return_atomic_startup_neutral/main.go.txt \
+            | sha256sum --strict --check
+          python3 - <<'PY'
+          import ast,pathlib
+          ast.parse(pathlib.Path("scripts/verify/verify-constant-early-return-atomic-startup-only.py").read_text())
+          PY
+      - name: Authenticate live exact current PR identity; normal CI independently concurrent
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          EVENT_HEAD: ${{ github.event.pull_request.head.sha }}
+          EVENT_BRANCH: ${{ github.event.pull_request.head.ref }}
+          EVENT_BASE: ${{ github.event.pull_request.base.sha }}
+          EVENT_PR: ${{ github.event.pull_request.number }}
+        run: |
+          set -euo pipefail
+          printf '%s  %s\n' '4644150d0052159db0bb3550ee3d217434158f8b030684ab5ea9527babf8dcba' .github/workflows/ci.yml | sha256sum --strict --check
+          python3 - <<'PY'
+          import json, os, re, urllib.request
+          repo="tree-db/rusty-gopher"
+          head=os.environ["EVENT_HEAD"]
+          branch=os.environ["EVENT_BRANCH"]
+          base=os.environ["EVENT_BASE"];merge=os.environ["GITHUB_SHA"]
+          pr_number=int(os.environ["EVENT_PR"]);assert pr_number>0
+          if (not re.fullmatch(r"[0-9a-f]{40}",head) or not re.fullmatch(r"[0-9a-f]{40}",merge)
+                  or branch!="generic/typed-ir-checked-constant-early-return" or base!="cd232d528f19f0485228ae9a0215b678180f36c7"):
+              raise SystemExit("different exact preflight branch/head")
+          class NoRedirect(urllib.request.HTTPRedirectHandler):
+              def redirect_request(self,*args,**kwargs):
+                  raise ValueError("unexpected GitHub preflight API redirect")
+          opener=urllib.request.build_opener(urllib.request.ProxyHandler({}),NoRedirect())
+          def get(path):
+              if path!="/repos/"+repo+"/pulls/"+str(pr_number):
+                  raise ValueError("unexpected preflight endpoint")
+              request=urllib.request.Request("https://api.github.com"+path,headers={
+                  "Authorization":"Bearer "+os.environ["GH_TOKEN"],"Accept":"application/vnd.github+json",
+                  "X-GitHub-Api-Version":"2022-11-28"})
+              with opener.open(request,timeout=30) as response:
+                  if response.status!=200:
+                      raise ValueError("unexpected preflight API status")
+                  return json.load(response)
+          def exact_pr():
+              pr=get("/repos/"+repo+"/pulls/"+str(pr_number))
+              if (pr["number"]!=pr_number or pr["state"]!="open" or pr["head"]["sha"]!=head
+                      or pr["head"]["ref"]!=branch or pr["base"]["ref"]!="dot/constant-early-return-base-cd232d52" or pr["base"]["sha"]!=base or pr["merge_commit_sha"]!=merge
+                      or pr["head"]["repo"]["full_name"]!=repo or pr["base"]["repo"]["full_name"]!=repo):
+                  raise SystemExit("different current exact PR head/base/merge source custody")
+          exact_pr()
+          print(json.dumps({"status":"PASS_EXACT_CURRENT_PR_IDENTITY_NORMAL_CI_CONCURRENT",
+              "head":head,"base":base,"merge":merge,"pr":pr_number}))
+          PY
+      - uses: actions/setup-go@924ae3a1cded613372ab5595356fb5720e22ba16
+        with:
+          go-version: '1.26.3'
+          check-latest: false
+          cache: false
+      - name: Install pinned Rust toolchain (driver independently authenticates binaries)
+        shell: bash
+        run: |
+          set -euo pipefail
+          rustup toolchain install 1.93.1 --profile minimal --no-self-update
+      - name: Fetch exact prior actual ordinary qualification evidence without execution
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          out="$RUNNER_TEMP/retained-prior-actual-ordinary-constant-return-proof.zip"
+          test ! -e "$out"
+          curl --silent --show-error --fail --location --max-redirs 1 --retry 0 --max-time 900 --max-filesize 3818304 --noproxy '*' \
+            --proto '=https' --proto-redir '=https' -H "Authorization: Bearer $GH_TOKEN" \
+            --header 'Accept: application/vnd.github+json' --header 'X-GitHub-Api-Version: 2022-11-28' \
+            --output "$out.partial" 'https://api.github.com/repos/tree-db/rusty-gopher/actions/artifacts/17892526988/zip'
+          test "$(wc -c < "$out.partial")" = '3818304'
+          printf '%s  %s\n' '31be1ea9ffdbf78016f8cad3c49e8a3bd370a89fb4042a4bd82e3ea5b39006c6' "$out.partial" | sha256sum --strict --check
+          mv "$out.partial" "$out"; chmod 0444 "$out"
+      - name: Actual current ordinary compiler source, fresh Rust D/R and one new original Go source oracle
+        shell: bash
+        run: |
+          set -euo pipefail
+          proof="$RUNNER_TEMP/constant-early-return-atomic-startup-only-actual-proof"
+          python3 scripts/verify/verify-constant-early-return-atomic-startup-only.py --repository "$GITHUB_WORKSPACE" --evidence "$proof" --previous-ordinary-artifact "$RUNNER_TEMP/retained-prior-actual-ordinary-constant-return-proof.zip"
+          test -f "$proof/RESULT.json"
+          test ! -e "$proof/STOP.json"
+          test -z "$(git status --porcelain=v1 --untracked-files=all)"
+      - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f
+        if: always()
+        with:
+          name: constant-early-return-atomic-startup-only-actual-proof
+          path: ${{ runner.temp }}/constant-early-return-atomic-startup-only-actual-proof/**
+          if-no-files-found: warn
+          retention-days: 14
+          include-hidden-files: true
