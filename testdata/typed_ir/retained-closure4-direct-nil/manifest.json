@@ -1,0 +1,50 @@
+{
+  "schema": "rusty-gopher-observed-recorded-native-original-candidate/v1",
+  "go": "go1.26.3",
+  "rust": "1.93.1",
+  "target": "linux/amd64",
+  "upstream": "golang/go",
+  "commit": "2dc996f71b0ebafb77e64433e58333e049488a3c",
+  "license_sha256": "911f8f5782931320f5b8d1160a76365b83aea6447ee6c04fa6d5591467db9dad",
+  "scope": "First current typed IR unchanged closure4 candidate after generic bounded direct nil-call recovery. Prior recorded selected official run pass with empty combined output and old translator refusal, source metadata only; no prior raw output access, native replay or historical Rust execution.",
+  "source": {
+    "id": "closure4",
+    "path": "test/closure4.go",
+    "bytes": 364,
+    "git": "ec4e0a18ebec8391787ed9d05224527d7c92d10e",
+    "sha256": "f36b1a13e0d534e5acd4a7c2a47d6c9b90ea99d9854538fcab24008adc98a087",
+    "output": null
+  },
+  "prior_inventory": [
+    {
+      "path": "audits/official-go/cohorts/value-semantics.function-values.json",
+      "bytes": 1097,
+      "git": "0fb4491df345cccacabeb4741186d5cc82982cae",
+      "sha256": "431a6945d1932bc1e20b3f02a5650f30e05beb3fa1a4e6368ade4ebce8d5fd12"
+    },
+    {
+      "path": "audits/official-go/cohorts/value-semantics.function-values.recorded.json",
+      "bytes": 2685,
+      "git": "dc914bcc125c5142d300f3581c4e84404b54dc9b",
+      "sha256": "dbd4a8bb2f8eb2e059d031d7e2b99a199a9447feec5784e515dc505a9a4c9c17"
+    }
+  ],
+  "prior_recorded_row": {
+    "name": "closure4.go",
+    "role": "selected",
+    "source_sha256": "f36b1a13e0d534e5acd4a7c2a47d6c9b90ea99d9854538fcab24008adc98a087",
+    "official_output_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+    "official": "pass",
+    "status": "translator_refused",
+    "first_diagnostic": {
+      "code": "unsupported",
+      "path": "closure4.go",
+      "line": 12,
+      "column": 2,
+      "detail": "defer/recover requires one leading typed string-error recovery into a named result"
+    }
+  },
+  "prior_native_reexecution": false,
+  "prior_raw_receipt_embedded": false,
+  "raw_transfer": false
+}
