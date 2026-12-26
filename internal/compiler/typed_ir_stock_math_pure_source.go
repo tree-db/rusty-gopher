@@ -149,12 +149,23 @@ func typedIRMathPureSelected(profile *typedIRStockProfile,path string,pins map[s
                 if fn,ok:=rawDecl.(*ast.FuncDecl);ok&&fn.Recv==nil&&fn.Name.Name=="init"{return bad("unexpected selected Go init: "+name)}
             }
         }else{
-            // Exact selected native assembly bytes are pinned, but
-            // no Rust-emitted pure math root uses these bodies.
+            // Exact selected native assembly bytes are pinned. The
+            // two specific private Min/Max dependencies are recognized
+            // only as source custody for their safe scalar mappings;
+            // no native assembly is emitted or generally admitted.
+            var dimSymbols map[string]bool
+            if path=="math"&&name=="dim_amd64.s"{
+                dimSymbols=map[string]bool{"TEXT ·archMax(SB),NOSPLIT,$0":true,"TEXT ·archMin(SB),NOSPLIT,$0":true}
+            }
             for _,line:=range strings.Split(string(raw),"\n"){
                 trimmed:=strings.TrimSpace(line)
                 if strings.HasPrefix(trimmed,"TEXT ")&&strings.Contains(trimmed,"·init"){return bad("unexpected assembly init: "+name)}
+                if dimSymbols!=nil&&strings.HasPrefix(trimmed,"TEXT "){
+                    if !dimSymbols[trimmed]{return bad("different private Min/Max assembly symbol: "+trimmed)}
+                    delete(dimSymbols,trimmed)
+                }
             }
+            if len(dimSymbols)!=0{return bad("missing exact private Min/Max assembly symbols")}
         }
     }
     return files,typedIRMathPureSelection{path:path,root:root,dir:dir,goOrder:strings.Join(goFiles,"\x00"),compiledOrder:strings.Join(compiled,"\x00"),asmOrder:strings.Join(meta.SFiles,"\x00")},nil
@@ -259,11 +270,17 @@ func authenticateTypedIRMathPureSource(p *IRProgram,actual *types.Package)(*type
     // known internal unsafe.Pointer type conversion, with no permission
     // to lower other unsafe source; Rust maps those four safely.
     roots:=typedIRMathPureRootNames()
-    // The private sqrt implementation is checked only as a
-    // transitive source dependency of the public Sqrt API. It is not
-    // a callable provider root or an export/admission authority.
-    sourceRoots:=map[string]bool{"sqrt":true}
+    // These exact private dependencies are checked transitively
+    // from the public scalar API roots. They are not callable provider
+    // roots or export/admission authority.
+    privateArity:=map[string]int{"sqrt":1,"min":2,"max":2,"archMin":2,"archMax":2}
+    sourceRoots:=map[string]bool{}
     for name:=range roots{sourceRoots[name]=true}
+    for name:=range privateArity{sourceRoots[name]=true}
+    for _,name:=range []string{"haveArchMin","haveArchMax"}{
+        selected,ok:=mathPkg.Scope().Lookup(name).(*types.Const)
+        if !ok||selected.Val().ExactString()!="true"{return bad("different pinned Min/Max implementation selection: "+name)}
+    }
     seen:=map[string]bool{}
     info:=infos["math"]
     for _,file:=range files["math"]{
@@ -271,19 +288,33 @@ func authenticateTypedIRMathPureSource(p *IRProgram,actual *types.Package)(*type
             fn,ok:=d.(*ast.FuncDecl)
             if !ok||!sourceRoots[fn.Name.Name]{continue}
             name:=fn.Name.Name
-            if fn.Body==nil||fn.Recv!=nil||info.Defs[fn.Name]!=mathPkg.Scope().Lookup(name)||seen[name]{return bad("different actual root declaration: "+name)}
-            if name=="sqrt"{
+            if fn.Recv!=nil||info.Defs[fn.Name]!=mathPkg.Scope().Lookup(name)||seen[name]{return bad("different actual root declaration: "+name)}
+            if arity,private:=privateArity[name];private{
                 helper,ok:=info.Defs[fn.Name].(*types.Func)
-                if !ok||helper.Exported(){return bad("different private sqrt declaration")}
+                if !ok||helper.Exported(){return bad("different private math dependency declaration: "+name)}
                 sig,ok:=helper.Type().(*types.Signature)
                 if !ok||sig.Recv()!=nil||sig.Variadic()||typedIRParamLen(sig.RecvTypeParams())!=0||
-                    typedIRParamLen(sig.TypeParams())!=0||sig.Params().Len()!=1||sig.Results().Len()!=1||
-                    !types.Identical(sig.Params().At(0).Type(),types.Typ[types.Float64])||
+                    typedIRParamLen(sig.TypeParams())!=0||sig.Params().Len()!=arity||sig.Results().Len()!=1||
                     !types.Identical(sig.Results().At(0).Type(),types.Typ[types.Float64]){
-                    return bad("different checked private sqrt signature")
+                    return bad("different checked private math dependency signature: "+name)
+                }
+                for n:=0;n<arity;n++{
+                    if !types.Identical(sig.Params().At(n).Type(),types.Typ[types.Float64]){
+                        return bad("different checked private math dependency parameter: "+name)
+                    }
                 }
             }
             seen[name]=true
+            if name=="archMin"||name=="archMax"{
+                // These exact private bodyless declarations are bound
+                // to the pinned selected dim_amd64.s symbols above.
+                // They remain source-only and are never provider roots.
+                if fn.Body!=nil||fs.Position(fn.Name.Pos()).Filename!=filepath.Join(result.selections[2].dir,"dim_asm.go"){
+                    return bad("different exact private Min/Max assembly declaration: "+name)
+                }
+                continue
+            }
+            if fn.Body==nil{return bad("unproved bodyless math dependency: "+name)}
             var rootErr error
             ast.Inspect(fn.Body,func(n ast.Node)bool{
                 if rootErr!=nil{return false}
