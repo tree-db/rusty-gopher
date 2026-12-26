@@ -161,8 +161,9 @@ func (paths typedIRReadableModulePaths) claim(file string,explicitCounterpart bo
 	return nil
 }
 
-func planTypedIRReadableModules(p *IRProgram, reservedRoots, generatedPaths []string)(*typedIRReadableModulePlan,error){
-	if p==nil||p.Compiler==nil||p.Compiler.fs==nil||p.archiveSource!=nil||len(p.Packages)<=1{
+func planTypedIRReadableModules(p *IRProgram, bindings *typedIRInstanceBindings, reservedRoots, generatedPaths []string)(*typedIRReadableModulePlan,error){
+	if p==nil||p.Compiler==nil||p.Compiler.fs==nil||p.archiveSource!=nil||len(p.Packages)<=1||
+		bindings==nil||bindings.Program!=p||bindings.Graph==nil{
 		return nil,fmt.Errorf("readable module plan requires checked source packages")
 	}
 	plan:=&typedIRReadableModulePlan{packages:make(map[IRPackageID]string),files:make(map[IRFileID]string)}
@@ -205,7 +206,8 @@ func planTypedIRReadableModules(p *IRProgram, reservedRoots, generatedPaths []st
 	for index:=1;index<len(p.Packages);index++{
 		pkg:=p.Packages[index]
 		if pkg.ID!=IRPackageID(index)||pkg.Path==""||pkg.Name==""||pkg.Source==nil||pkg.Source.Type==nil||pkg.Source.Info==nil||
-			pkg.Source.Type.Path()!=pkg.Path||pkg.Source.Type.Name()!=pkg.Name||p.packageIDs[pkg.Source.Type]!=pkg.ID||paths[pkg.Path]{
+			pkg.Source.Type.Path()!=pkg.Path||pkg.Source.Type.Name()!=pkg.Name||p.packageIDs[pkg.Source.Type]!=pkg.ID||
+			bindings.Graph.packages[pkg.Source.Type]!=pkg.Source||paths[pkg.Path]{
 			return nil,fmt.Errorf("readable module plan package identity differs at row %d",index)
 		}
 		paths[pkg.Path]=true
@@ -328,24 +330,53 @@ func planTypedIRReadableModules(p *IRProgram, reservedRoots, generatedPaths []st
 		}
 		pkg:=p.Packages[fn.Package]
 		s:=p.Symbols[fn.Symbol]
+		instance:=bindings.Graph.Instance(fn.Instance)
+		if instance==nil||instance.ID!=fn.Instance||instance.Package!=pkg.Source{
+			return nil,fmt.Errorf("readable module plan actual checked instance identity differs")
+		}
+		// Read the already-bound symbol maps; FunctionSymbol/ClosureSymbol
+		// can allocate a missing symbol and would mutate this pure planner.
+		if fn.Closure==0&&bindings.functions[fn.Instance]!=fn.Symbol{
+			return nil,fmt.Errorf("readable module plan actual checked instance symbol differs")
+		}
 		var actualFile IRFileID
 		switch{
 		case fn.InitOwner:
 			// functionShell anchors an ordinary synthetic initializer in
 			// the first actual checked source InitOrder RHS.
-			if fn.Closure!=0||fn.Decl!=nil||fn.Body!=nil||s.Object!=nil||pkg.InitFunction!=fn.Symbol||
+			if !instance.InitOwner||fn.Closure!=0||fn.Decl!=nil||fn.Body!=nil||s.Object!=nil||pkg.InitFunction!=fn.Symbol||
 				len(pkg.Source.Info.InitOrder)==0||pkg.Source.Info.InitOrder[0]==nil||pkg.Source.Info.InitOrder[0].Rhs==nil{
 				return nil,fmt.Errorf("readable module plan actual initializer identity differs")
 			}
 			actualFile=tokenOwners[p.Compiler.fs.File(pkg.Source.Info.InitOrder[0].Rhs.Pos())]
 		case fn.Closure!=0:
-			// closureShell's body must be the actual checked literal or
-			// range-function owner body, never merely a same-package node.
-			if fn.Decl!=nil||fn.Body==nil||s.Object!=nil{return nil,fmt.Errorf("readable module plan actual closure identity differs")}
-			actualFile=closureFiles[fn.Body]
+			// Match the exact graph entry and already-bound symbol. Merely
+			// finding another checked body in this package is insufficient.
+			closure:=bindings.Graph.Closure(fn.Closure)
+			if closure==nil||closure.ID!=fn.Closure||closure.Instance!=fn.Instance||
+				closure.Package!=pkg.Source||bindings.closures[fn.Closure]!=fn.Symbol||
+				(closure.Literal==nil)==(closure.Range==nil)||fn.Decl!=nil||fn.Body==nil||s.Object!=nil{
+				return nil,fmt.Errorf("readable module plan actual checked closure graph identity differs")
+			}
+			var owner ast.Node
+			var body *ast.BlockStmt
+			if closure.Range!=nil{
+				owner,body=closure.Range,closure.Range.Body
+				if bindings.Graph.rangeIDs[fn.Instance][closure.Range]!=fn.Closure{
+					return nil,fmt.Errorf("readable module plan actual checked range closure ID differs")
+				}
+			}else{
+				owner,body=closure.Literal,closure.Literal.Body
+				if bindings.Graph.closureIDs[fn.Instance][closure.Literal]!=fn.Closure{
+					return nil,fmt.Errorf("readable module plan actual checked literal closure ID differs")
+				}
+			}
+			if body!=fn.Body{return nil,fmt.Errorf("readable module plan actual checked closure body differs")}
+			actualFile=tokenOwners[p.Compiler.fs.File(owner.Pos())]
+			if closureFiles[body]!=actualFile{return nil,fmt.Errorf("readable module plan actual checked closure AST owner differs")}
 		default:
 			obj,ok:=s.Object.(*types.Func)
-			if fn.Decl==nil||fn.Decl.Name==nil||fn.Decl.Body!=fn.Body||!ok||obj==nil||
+			if instance.InitOwner||fn.Decl==nil||fn.Decl.Name==nil||fn.Decl.Body!=fn.Body||instance.Decl!=fn.Decl||!ok||obj==nil||instance.Origin!=obj||
 				obj.Pkg()!=pkg.Source.Type||pkg.Source.Info.Defs[fn.Decl.Name]!=obj{
 				return nil,fmt.Errorf("readable module plan actual checked declaration identity differs")
 			}
