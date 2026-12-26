@@ -72,6 +72,35 @@ var values [3]int
 func worker(out chan int){out<-values[1]}
 func main(){values[1]=3;copied:=values;out:=make(chan int);go worker(out);println(<-out,copied[1])}
 `,false,false},
+  {"entry-reentry-gated",`package main
+var values [2]int
+var phase int
+func worker(out chan int,gate chan bool){<-gate;out<-values[1]}
+func main(){
+ if phase!=0{values[1]=17;return}
+ values[1]=4
+ out:=make(chan int);gate:=make(chan bool)
+ go worker(out,gate)
+ phase=1;main()
+ gate<-true
+ println(<-out)
+}
+`,false,false},
+  {"entry-reentry-helper-gated",`package main
+var values [2]int
+var phase int
+func worker(out chan int,gate chan bool){<-gate;out<-values[1]}
+func reenter(){main()}
+func main(){
+ if phase!=0{values[1]=21;return}
+ values[1]=8
+ out:=make(chan int);gate:=make(chan bool)
+ go worker(out,gate)
+ phase=1;reenter()
+ gate<-true
+ println(<-out)
+}
+`,false,false},
   {"worker-helper-global",`package main
 var values [3]int
 func read()int{return values[1]}
@@ -95,8 +124,13 @@ func main(){values[1]=3;out:=make(chan int);go worker(out);println(<-out)}
    if err=q.bindDynamicMethods(b);err!=nil{t.Fatal(err)}
    if err=verifyTypedIR(p);err!=nil{t.Fatal(err)}
    shared,err:=prepareTypedIRSharedPointers(p,q);if err!=nil||shared!=nil{t.Fatalf("unexpected shared authority: %v",err)}
-   plan:=prepareTypedIRFrozenArrays(p,q,shared)
-   if (plan!=nil)!=row.qualified{t.Fatalf("unexpected actual frozen-array plan: %t",plan!=nil)}
+   audit:=&typedIRFrozenArrayAudit{}
+   plan:=prepareTypedIRFrozenArraysAudited(p,q,shared,audit)
+   if (plan!=nil)!=row.qualified{t.Fatalf("unexpected actual frozen-array plan: %t (%s)",plan!=nil,audit.reason)}
+   if plan==nil&&audit.reason==""||plan!=nil&&audit.reason!=""{t.Fatal("frozen-array proof did not retain exact closed outcome")}
+   if strings.HasPrefix(row.name,"entry-reentry-")&&audit.reason!="unknown callable route or alternate entry invocation"{
+     t.Fatalf("reentry did not encounter the actual entry-call fence: %s",audit.reason)
+   }
    if row.qualified{
      for site,spawn:=range plan.spawns{
        if len(spawn.roots)!=1||!plan.root(p.Function(spawn.instruction.Symbol),spawn.roots[0]){t.Fatal("different actual frozen root")}
