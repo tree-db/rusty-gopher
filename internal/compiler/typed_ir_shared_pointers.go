@@ -3,6 +3,7 @@ package compiler
 import (
     _ "embed"
     "fmt"
+    "go/token"
     "go/types"
 )
 
@@ -11,6 +12,9 @@ var typedIRSharedMemoryRuntime string
 
 //go:embed runtime/go_shared_memory_compat.rs
 var typedIRSharedMemoryCompatRuntime string
+
+//go:embed runtime/go_shared_memory_channel_compat.rs
+var typedIRSharedMemoryChannelCompatRuntime string
 
 //go:embed runtime/go_shared_empty_interface.rs
 var typedIRSharedEmptyInterfaceRuntime string
@@ -198,7 +202,9 @@ func prepareTypedIRSharedPointers(p *IRProgram, q *typedIRInterfacePlanner) (*ty
                 if empty { for _,v:=range i.Inputs { if v==0||int(v)>=len(f.Values){return fail("unproved actual interface operand")};t:=p.Types[f.Values[v].Type].Go;if t!=nil&&types.Identical(t,types.Typ[types.UntypedNil])&&i.Op!=IRBox&&i.Op!=IRConvert{return fail("unproved untyped nil consumer")} } }
                 switch i.Op {
                 case IRConst,IRDeclare,IRZero,IRLoad,IRStore,IRUnary,IRTuple,IRExtract,
-                    IRAddress,IRLen,IRCap,IRMake,IRNew,IRComposite,IRIsNil,IRChanSend,IRChanRecv:
+                    IRLen,IRCap,IRMake,IRNew,IRComposite,IRIsNil,IRChanSend,IRChanRecv:
+                case IRAddress:
+                    if empty&&!typedIRSharedAddressProjectionSafe(p,f,i){return fail("unproved address projection from interface-bearing shared storage")}
                 case IRConvert:
                     if empty {
                         if len(i.Inputs)!=1||len(i.Results)!=1{return fail("unproved conversion operand")}
@@ -210,7 +216,14 @@ func prepareTypedIRSharedPointers(p *IRProgram, q *typedIRInterfacePlanner) (*ty
                         if (si||di)&&(!typedIRSharedEmptyInterface(src)||!typedIRSharedEmptyInterface(dst)||!types.ConvertibleTo(src,dst)){return fail("direct shared interface conversion requires checked boxing")}
                     }
                 case IRBinary:
-                    if empty { for _,v:=range i.Inputs { t,err:=irInterfaceValueType(p,f,v);if err!=nil||typedIRContainsSharedInterface(t,map[types.Type]bool{}){return fail("unproved dynamic interface comparison")} } }
+                    if empty { for _,v:=range i.Inputs {
+                        t,err:=irInterfaceValueType(p,f,v);if err!=nil{return fail("unproved dynamic interface comparison")}
+                        dynamic:=false
+                        if i.Token==token.EQL||i.Token==token.NEQ{
+                            dynamic=typedIRSharedEqualityNeedsDynamic(t,map[types.Type]bool{})
+                        }else{dynamic=typedIRContainsSharedInterface(t,map[types.Type]bool{})}
+                        if dynamic{return fail("unproved dynamic interface comparison")}
+                    } }
                 case IRBox,IRTypeAssert:
                     if !empty||!plan.bindInterfaceSite(q,f,i){return fail("unproved finite empty-interface box or assertion")}
                 case IRGoClosure:
