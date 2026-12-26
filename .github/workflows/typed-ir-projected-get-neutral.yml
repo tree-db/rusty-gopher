@@ -1,0 +1,146 @@
+name: Neutral actual checked projected Get component
+on:
+  pull_request:
+    paths:
+      - '.github/workflows/typed-ir-projected-get-neutral.yml'
+      - 'scripts/verify/verify-projected-get-neutral.py'
+      - 'testdata/typed_ir/projected_get_neutral/**'
+permissions:
+  contents: read
+  actions: read
+  pull-requests: read
+concurrency:
+  group: neutral-projected-get-actual-${{ github.event.pull_request.number }}
+  cancel-in-progress: false
+jobs:
+  actual-neutral-projected-get:
+    name: Optional / actual compiler-generated neutral projected Get
+    if: ${{ github.event.pull_request.head.repo.full_name == github.repository && github.head_ref == 'generic/projected-get-neutral-actual' && github.base_ref == 'dot/get-neutral-base-842b895b' }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 55
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          persist-credentials: false
+          fetch-depth: 2
+      - name: Authenticate exact current compiler, source and neutral hand assets
+        shell: bash
+        env:
+          EXPECTED_BASE: 842b895b0774b550d510b54cc96d0952a3d601e6
+          EVENT_HEAD: ${{ github.event.pull_request.head.sha }}
+          EVENT_BASE: ${{ github.event.pull_request.base.sha }}
+        run: |
+          set -euo pipefail
+          test "$EVENT_BASE" = "$EXPECTED_BASE"
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          test "$(git rev-parse HEAD^1)" = "$EXPECTED_BASE"
+          test "$(git rev-parse HEAD^2)" = "$EVENT_HEAD"
+          test "$(git rev-parse HEAD^{tree})" = "$(git rev-parse "$EVENT_HEAD^{tree}")"
+          test "$(git rev-parse "$EXPECTED_BASE^{tree}")" = '4da9cf2274e522213b8c352acdb1436e6fa85ddc'
+          test "$(git rev-parse HEAD:internal/compiler)" = '1561f3948c4dd824321ba6959204362b1e25ebc6'
+          test "$(git rev-parse HEAD:internal/compiler/runtime)" = '58c78105e34d9670590cf8c5b6890739188ee5f0'
+          expected="$(printf '%s\n' '.github/workflows/typed-ir-projected-get-neutral.yml' 'internal/compiler/typed_ir_archived_guarded_owner_projection_bytes_ir.go' 'internal/compiler/typed_ir_archived_guarded_owner_projection_bytes_source.go' 'internal/compiler/typed_ir_archived_guarded_owner_projection_bytes_source_test.go' 'internal/compiler/typed_ir_archived_guarded_owner_projection_ir.go' 'internal/compiler/typed_ir_archived_guarded_owner_projection_source.go' 'internal/compiler/typed_ir_archived_nil_append_get_ir.go' 'internal/compiler/typed_ir_archived_nil_append_get_source.go' 'internal/compiler/typed_ir_archived_nil_append_get_source_test.go' 'internal/compiler/typed_ir_archived_nil_byte_spread_capacity.go' 'internal/compiler/typed_ir_archived_nil_byte_spread_capacity_test.go' 'internal/compiler/typed_ir_archived_projected_get_neutral_emitter_test.go' 'internal/compiler/typed_ir_archived_projected_get_neutral_source_test.go' 'internal/compiler/typed_ir_archived_projected_has_neutral_error_provider.go' 'internal/compiler/typed_ir_archived_projected_nil_append_get_rust.go' 'internal/compiler/typed_ir_archived_projected_owner_bytes_rust.go' 'internal/compiler/typed_ir_owned_resource_atomic_guard_retire_source.go' 'scripts/verify/verify-projected-get-neutral.py' 'testdata/typed_ir/projected_get_neutral/cmd/probe/main.go.txt' 'testdata/typed_ir/projected_get_neutral/gate/gate.go.txt' 'testdata/typed_ir/projected_get_neutral/go.mod.txt' 'testdata/typed_ir/projected_get_neutral/lookup/lookup.go.txt' 'testdata/typed_ir/projected_get_neutral/neutral_driver.rs' 'testdata/typed_ir/projected_get_neutral/neutral_hand.rs' 'testdata/typed_ir/projected_get_neutral/source-custody.json' | LC_ALL=C sort)"
+          test "$(git diff --name-only HEAD^1 HEAD | LC_ALL=C sort)" = "$expected"
+          test -z "$(git status --porcelain=v1 --untracked-files=all)"
+          printf '%s  %s\n' \
+            '335ab5a246ef07f3bc9884ee69a3bb7817553bd1ef4ea0d932602253ad2ac266' scripts/verify/verify-projected-get-neutral.py \
+            'e18915b375d7a9dc00cc88633880d46e59de0263811e1730f79a4a574c5f5139' scripts/verify/verify-neutral-owned-resource-lifecycle.py \
+            '02bd87d7a09f1b974f57d6728df0a3ad53129f812415d06f2c15decc33c42735' testdata/typed_ir/projected_get_neutral/go.mod.txt \
+            '65a17c72dd7cb4509ba81d19ff45a8207e80dd1778cb1048c1b78724584ad470' testdata/typed_ir/projected_get_neutral/gate/gate.go.txt \
+            'acadcbcec3a6f119b37954d4b0c04436fe64409136cb3cd2c3fd896729b361e7' testdata/typed_ir/projected_get_neutral/lookup/lookup.go.txt \
+            'c611da51dca68414ac06cf1fb76553fca1e6ce8d94e18d5b73e795badc5ea853' testdata/typed_ir/projected_get_neutral/cmd/probe/main.go.txt \
+            'b7ab475e0a97ecf27bea2476b605d21fecad6e3ed6755ae43f01eeea1e93c3ac' testdata/typed_ir/projected_get_neutral/source-custody.json \
+            'fa630016f3fca08d5e15b3e6c9ef2f958e858886889d39cc37364c7604d8a681' testdata/typed_ir/projected_get_neutral/neutral_hand.rs \
+            '38fb1bdb169f1da92e3950a662d0194f7be19040f9858afd2b3b399a75875787' testdata/typed_ir/projected_get_neutral/neutral_driver.rs \
+            | sha256sum --strict --check
+          python3 - <<'PY'
+          import ast,pathlib
+          ast.parse(pathlib.Path("scripts/verify/verify-projected-get-neutral.py").read_text())
+          PY
+      - name: Authenticate live exact current PR identity; normal CI independently concurrent
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          EVENT_HEAD: ${{ github.event.pull_request.head.sha }}
+          EVENT_BRANCH: ${{ github.event.pull_request.head.ref }}
+          EVENT_BASE: ${{ github.event.pull_request.base.sha }}
+          EVENT_PR: ${{ github.event.pull_request.number }}
+        run: |
+          set -euo pipefail
+          printf '%s  %s\n' '4644150d0052159db0bb3550ee3d217434158f8b030684ab5ea9527babf8dcba' .github/workflows/ci.yml | sha256sum --strict --check
+          python3 - <<'PY'
+          import json, os, re, urllib.request
+          repo="tree-db/rusty-gopher"
+          head=os.environ["EVENT_HEAD"]
+          branch=os.environ["EVENT_BRANCH"]
+          base=os.environ["EVENT_BASE"];merge=os.environ["GITHUB_SHA"]
+          pr_number=int(os.environ["EVENT_PR"]);assert pr_number>0
+          if (not re.fullmatch(r"[0-9a-f]{40}",head) or not re.fullmatch(r"[0-9a-f]{40}",merge)
+                  or branch!="generic/projected-get-neutral-actual" or base!="842b895b0774b550d510b54cc96d0952a3d601e6"):
+              raise SystemExit("different exact preflight branch/head")
+          class NoRedirect(urllib.request.HTTPRedirectHandler):
+              def redirect_request(self,*args,**kwargs):
+                  raise ValueError("unexpected GitHub preflight API redirect")
+          opener=urllib.request.build_opener(urllib.request.ProxyHandler({}),NoRedirect())
+          def get(path):
+              if path!="/repos/"+repo+"/pulls/"+str(pr_number):
+                  raise ValueError("unexpected preflight endpoint")
+              request=urllib.request.Request("https://api.github.com"+path,headers={
+                  "Authorization":"Bearer "+os.environ["GH_TOKEN"],"Accept":"application/vnd.github+json",
+                  "X-GitHub-Api-Version":"2022-11-28"})
+              with opener.open(request,timeout=30) as response:
+                  if response.status!=200:
+                      raise ValueError("unexpected preflight API status")
+                  return json.load(response)
+          def exact_pr():
+              pr=get("/repos/"+repo+"/pulls/"+str(pr_number))
+              if (pr["number"]!=pr_number or pr["state"]!="open" or pr["head"]["sha"]!=head
+                      or pr["head"]["ref"]!=branch or pr["base"]["ref"]!="dot/get-neutral-base-842b895b" or pr["base"]["sha"]!=base or pr["merge_commit_sha"]!=merge
+                      or pr["head"]["repo"]["full_name"]!=repo or pr["base"]["repo"]["full_name"]!=repo):
+                  raise SystemExit("different current exact PR head/base/merge source custody")
+          exact_pr()
+          print(json.dumps({"status":"PASS_EXACT_CURRENT_PR_IDENTITY_NORMAL_CI_CONCURRENT",
+              "head":head,"base":base,"merge":merge,"pr":pr_number}))
+          PY
+      - name: Retain exact measured prior neutral actual source-IR STOP (no emitted source or execution)
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          out="$RUNNER_TEMP/projected-get-neutral-third-stop.zip"
+          test ! -e "$out"
+          curl --silent --show-error --fail --location --max-redirs 1 --retry 0 --max-time 60 --max-filesize 13620 --noproxy '*' \
+            --proto '=https' --proto-redir '=https' --header "Authorization: Bearer $GH_TOKEN" \
+            --header 'Accept: application/vnd.github+json' --header 'X-GitHub-Api-Version: 2022-11-28' \
+            --output "$out.partial" 'https://api.github.com/repos/tree-db/rusty-gopher/actions/artifacts/17890205024/zip'
+          test "$(wc -c < "$out.partial")" = 13620
+          printf '%s  %s\n' '19ebed7e9b2ca7e9796856fbae677df21e171e03f4bcf03c7da83c45601a08bf' "$out.partial" | sha256sum --strict --check
+          mv "$out.partial" "$out"; chmod 0444 "$out"
+      - uses: actions/setup-go@924ae3a1cded613372ab5595356fb5720e22ba16
+        with:
+          go-version: '1.26.3'
+          check-latest: false
+          cache: false
+      - name: Install pinned Rust toolchain (driver independently authenticates binaries)
+        shell: bash
+        run: |
+          set -euo pipefail
+          rustup toolchain install 1.93.1 --profile minimal --no-self-update
+      - name: Actual current neutral compiler component, fresh Rust D/R and one new original Go source oracle
+        shell: bash
+        run: |
+          set -euo pipefail
+          proof="$RUNNER_TEMP/projected-get-neutral-actual-proof"
+          python3 scripts/verify/verify-projected-get-neutral.py --repository "$GITHUB_WORKSPACE" --evidence "$proof" --retained-stop "$RUNNER_TEMP/projected-get-neutral-third-stop.zip"
+          test -f "$proof/RESULT.json"
+          test ! -e "$proof/STOP.json"
+          test -z "$(git status --porcelain=v1 --untracked-files=all)"
+      - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f
+        if: always()
+        with:
+          name: projected-get-neutral-actual-proof
+          path: ${{ runner.temp }}/projected-get-neutral-actual-proof/**
+          if-no-files-found: warn
+          retention-days: 14
+          include-hidden-files: true
