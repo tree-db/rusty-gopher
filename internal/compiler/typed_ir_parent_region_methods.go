@@ -39,20 +39,28 @@ func typedIRRegionImmediateMethods(b *typedIRInstanceBindings)(map[typedIRParent
  fail:=func()(map[typedIRParentRegionSite]*IRFunction,map[*IRFunction]bool,bool){return nil,nil,false}
  if b==nil||b.Program==nil||b.Graph==nil{return fail()}
  p:=b.Program;edges:=map[typedIRParentRegionSite]*IRFunction{};targets:=map[*IRFunction]bool{}
+ files:=newTypedIRRecursiveMethodFileIndex(p)
  for _,f:=range p.Functions{
   if f==nil||p.Function(f.Symbol)!=f||len(f.Blocks)<2||f.Entry==0||int(f.Entry)>=len(f.Blocks){return fail()}
+  var index *typedIRStaticCallableIndex
+  attemptedIndex:=false
   for _,block:=range f.Blocks[1:]{for j,i:=range block.Instrs{
    if i.Op!=IRCall||i.Callee==0{continue}
-   edge,err:=typedIRCheckedStaticCallableEdge(b,f,i)
+   if !attemptedIndex{index=newTypedIRStaticCallableIndex(b,f,files);attemptedIndex=true}
+   edge,err:=typedIRCheckedStaticCallableEdgeWithIndex(b,f,i,index)
    if err!=nil||edge==nil||edge.bindings!=b||edge.caller!=f||edge.target==nil||
       edge.constructorBlock!=block.ID||edge.callBlock!=block.ID||edge.callIndex!=j||
       edge.constructorIndex<0||edge.constructorIndex>=j||len(i.SelectCases)!=0{return fail()}
    ctor:=block.Instrs[edge.constructorIndex]
    if ctor.Op!=IRMethodRef||len(ctor.SelectCases)!=0||len(ctor.Inputs)!=1||len(ctor.Results)!=1||ctor.Results[0]!=i.Callee{return fail()}
-   target,sig,err:=typedIRWorkerLocalMethod(b,f,ctor)
+   var target *IRFunction
+   var sig,actual *types.Signature
+   if index!=nil{target,sig,err=typedIRWorkerLocalMethodWithLookups(b,f,ctor,index.base.sourceLookup,index.base.resultLookup)
+   }else{target,sig,err=typedIRWorkerLocalMethod(b,f,ctor)}
    if err!=nil||target!=edge.target||sig==nil||target.Receiver==0||int(target.Receiver)>=len(p.Symbols)||
       target.Package!=f.Package||target.Closure!=0||len(target.Captures)+len(target.CapturedCells)!=0{return fail()}
-   actual,err:=typedIRWorkerLocalIndirect(b,f,i)
+   if index!=nil{actual,err=typedIRWorkerLocalIndirectWithLookups(b,f,i,index.base.sourceLookup,index.producer)
+   }else{actual,err=typedIRWorkerLocalIndirect(b,f,i)}
    if err!=nil||actual==nil||!types.Identical(actual,sig){return fail()}
    if !typedIRRegionImmediateMethodData(typedIRMethodSiteType(p,p.Symbols[target.Receiver].Type)){return fail()}
    for _,tuple:=range []*types.Tuple{sig.Params(),sig.Results()}{
@@ -61,9 +69,11 @@ func typedIRRegionImmediateMethods(b *typedIRInstanceBindings)(map[typedIRParent
    // The static edge already censuses the complete ordinary SSA use
    // and place graph. Include the dedicated select-row references as
    // well: a call constructor is not an admissible transport header.
-   for _,bb:=range f.Blocks[1:]{for _,op:=range bb.Instrs{for _,row:=range op.SelectCases{
+   if index==nil{for _,bb:=range f.Blocks[1:]{for _,op:=range bb.Instrs{for _,row:=range op.SelectCases{
     if row.Channel==i.Callee||row.Send==i.Callee{return fail()}
-   }}}
+   }}}}
+   // The reusable index's forbidden-use census includes select rows,
+   // so its checked static edge already proved this same boundary.
    formation:=typedIRParentRegionSite{f,block.ID,edge.constructorIndex}
    invocation:=typedIRParentRegionSite{f,block.ID,j}
    if edges[formation]!=nil||edges[invocation]!=nil{return fail()}
@@ -77,4 +87,24 @@ func typedIRRegionImmediateMethods(b *typedIRInstanceBindings)(map[typedIRParent
   if i.Op==IRMethodRef&&edges[typedIRParentRegionSite{f,block.ID,j}]==nil{return fail()}
  }}}
  return edges,targets,true
+}
+
+// A record-layout conflict retries the region ownership fixed point.
+// Only its blocked type set changes; the immutable checked method
+// source/IR and target ownership evidence may be reused in this one
+// region-planning transaction. A separate caller receives fresh evidence.
+type typedIRRegionMethodEvidence struct{
+ b *typedIRInstanceBindings
+ edges map[typedIRParentRegionSite]*IRFunction
+ targets map[*IRFunction]bool
+ ok bool
+}
+func(e *typedIRRegionMethodEvidence) resolve(b *typedIRInstanceBindings)(map[typedIRParentRegionSite]*IRFunction,map[*IRFunction]bool,bool){
+ if e==nil{return typedIRRegionImmediateMethods(b)}
+ if e.b!=nil{
+  if e.b!=b{return nil,nil,false}
+  return e.edges,e.targets,e.ok
+ }
+ e.b=b;e.edges,e.targets,e.ok=typedIRRegionImmediateMethods(b)
+ return e.edges,e.targets,e.ok
 }

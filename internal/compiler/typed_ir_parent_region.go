@@ -499,13 +499,17 @@ func typedIRRegionBlockedTypeClosure(p *IRProgram,records map[IRTypeID]bool)(map
 }
 func prepareTypedIRParentRegion(p *IRProgram,q *typedIRInterfacePlanner,empty bool)*typedIRParentRegion{
  records:=map[IRTypeID]bool{}
+ evidence:=&typedIRRegionMethodEvidence{}
  for{
   before:=len(records)
-  candidate:=prepareTypedIRParentRegionCandidate(p,q,empty,records)
+  candidate:=prepareTypedIRParentRegionCandidateWithMethods(p,q,empty,records,evidence)
   if candidate!=nil||len(records)==before{return candidate}
  }
 }
 func prepareTypedIRParentRegionCandidate(p *IRProgram,q *typedIRInterfacePlanner,empty bool,records map[IRTypeID]bool)*typedIRParentRegion{
+ return prepareTypedIRParentRegionCandidateWithMethods(p,q,empty,records,nil)
+}
+func prepareTypedIRParentRegionCandidateWithMethods(p *IRProgram,q *typedIRInterfacePlanner,empty bool,records map[IRTypeID]bool,evidence *typedIRRegionMethodEvidence)*typedIRParentRegion{
  if p==nil||q==nil||q.program!=p||q.inventoryPending||q.familyBindings==nil||q.familyBindings.Program!=p||
  p.Entry==0||len(p.Packages)!=2||p.checkSourceSnapshot()!=nil||records==nil{return nil}
  blocked,ok:=typedIRRegionBlockedTypeClosure(p,records);if !ok{return nil}
@@ -527,7 +531,7 @@ func prepareTypedIRParentRegionCandidate(p *IRProgram,q *typedIRInterfacePlanner
  reachable:=map[typedIRParentRegionSite]bool{}
  for f:=range mixed{actual,ok:=typedIRRegionReachable(f);if !ok{return nil};for k:=range actual{reachable[k]=true}}
  calls:=map[typedIRParentRegionSite]*IRFunction{};out:=map[*IRFunction][]*IRFunction{}
- methodEdges,methodTargets,ok:=typedIRRegionImmediateMethods(b)
+ methodEdges,methodTargets,ok:=evidence.resolve(b)
  if !ok{return nil}
  ordinaryEffect:=func(site typedIRParentRegionSite,i IRInstr)bool{
   if methodEdges[site]!=nil{return true}

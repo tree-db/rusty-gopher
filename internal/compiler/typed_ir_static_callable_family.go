@@ -90,11 +90,9 @@ type typedIRStaticCallablePosition struct{
 // The common verifier runs after the interface prepass. Independently
 // prove a real definition dominates the actual call (including calls
 // whose ordinary argument evaluation introduces additional blocks).
-func typedIRStaticCallableDominates(f *IRFunction,def,use typedIRStaticCallablePosition)bool{
-    if f==nil||def.block==0||use.block==0||f.Entry==0||
-        int(def.block)>=len(f.Blocks)||int(use.block)>=len(f.Blocks)||int(f.Entry)>=len(f.Blocks){return false}
-    reach:=func(skip IRBlockID)(map[IRBlockID]bool,bool){
-        seen:=map[IRBlockID]bool{}
+func typedIRStaticCallableReach(f *IRFunction,skip IRBlockID)(map[IRBlockID]bool,bool){
+    if f==nil||f.Entry==0||int(f.Entry)>=len(f.Blocks){return nil,false}
+    seen:=map[IRBlockID]bool{}
         todo:=[]IRBlockID{f.Entry}
         for len(todo)!=0{
             id:=todo[len(todo)-1];todo=todo[:len(todo)-1]
@@ -110,12 +108,15 @@ func typedIRStaticCallableDominates(f *IRFunction,def,use typedIRStaticCallableP
             }
             todo=append(todo,term.Targets...)
         }
-        return seen,true
-    }
-    all,ok:=reach(0)
+    return seen,true
+}
+func typedIRStaticCallableDominates(f *IRFunction,def,use typedIRStaticCallablePosition)bool{
+    if f==nil||def.block==0||use.block==0||f.Entry==0||
+        int(def.block)>=len(f.Blocks)||int(use.block)>=len(f.Blocks)||int(f.Entry)>=len(f.Blocks){return false}
+    all,ok:=typedIRStaticCallableReach(f,0)
     if !ok||!all[def.block]||!all[use.block]{return false}
     if def.block==use.block{return def.index<use.index}
-    without,ok:=reach(def.block)
+    without,ok:=typedIRStaticCallableReach(f,def.block)
     return ok&&!without[use.block]
 }
 
@@ -124,6 +125,9 @@ func typedIRStaticCallableDominates(f *IRFunction,def,use typedIRStaticCallableP
 // a signature-compatible substitute. Any additional use is outside
 // this receipt, even in a physically dead block.
 func typedIRCheckedStaticCallableEdge(b *typedIRInstanceBindings,caller *IRFunction,call IRInstr)(*typedIRStaticCallableEdge,error){
+    return typedIRCheckedStaticCallableEdgeWithIndex(b,caller,call,nil)
+}
+func typedIRCheckedStaticCallableEdgeWithIndex(b *typedIRInstanceBindings,caller *IRFunction,call IRInstr,index *typedIRStaticCallableIndex)(*typedIRStaticCallableEdge,error){
     fail:=func()(*typedIRStaticCallableEdge,error){return nil,fmt.Errorf("unproved actual static callable result edge")}
     if b==nil||b.Program==nil||b.Graph==nil||caller==nil||caller.Instance==0||
         b.Program.Function(caller.Symbol)!=caller||call.Op!=IRCall||call.Callee==0||
@@ -143,7 +147,19 @@ func typedIRCheckedStaticCallableEdge(b *typedIRInstanceBindings,caller *IRFunct
     defs,uses,calls:=0,0,0
     definitionCount:=map[IRValueID]int{}
     positions:=map[IRValueID]typedIRStaticCallablePosition{}
-    for j:=1;j<len(caller.Blocks);j++{
+    dominates:=func(def,use typedIRStaticCallablePosition)bool{return typedIRStaticCallableDominates(caller,def,use)}
+    if index!=nil{
+        if !index.matches(b,caller){return fail()}
+        u:=index.base.uses[call.Callee]
+        if u.forbidden||u.calls!=1||!reflect.DeepEqual(u.consumer,call){return fail()}
+        r:=index.base.producers[call.Callee]
+        defs,uses,calls=r.count,u.calls,1
+        ctor=r.instruction;producer=index.positions[call.Callee]
+        invocation=typedIRStaticCallablePosition{u.block,u.index}
+        if !index.instructionAt(producer,ctor)||!index.instructionAt(invocation,call){return fail()}
+        definitionCount,positions=index.definitions,index.positions
+        dominates=index.dominates
+    }else{for j:=1;j<len(caller.Blocks);j++{
         block:=caller.Blocks[j]
         if block.ID!=IRBlockID(j){return fail()}
         for k,i:=range block.Instrs{
@@ -162,8 +178,8 @@ func typedIRCheckedStaticCallableEdge(b *typedIRInstanceBindings,caller *IRFunct
     }
     for _,place:=range caller.Places{
         if place.Base==call.Callee||place.Index==call.Callee{return fail()}
-    }
-    if defs!=1||uses!=1||calls!=1||!typedIRStaticCallableDominates(caller,producer,invocation)||
+    }}
+    if defs!=1||uses!=1||calls!=1||!dominates(producer,invocation)||
         len(ctor.Results)!=1||ctor.Results[0]!=call.Callee||ctor.Symbol==0||
         ctor.Instance==0||ctor.Callee!=0||ctor.Type==0||
         ctor.DeclaringReceiver!=0||ctor.Spread||ctor.Ellipsis||ctor.BoundMask!=0||
@@ -172,7 +188,16 @@ func typedIRCheckedStaticCallableEdge(b *typedIRInstanceBindings,caller *IRFunct
     // Both instructions must belong to the same actual source call and
     // selected function expression, not just to equal Rust types.
     var sourceCall *ast.CallExpr
+    var source *Package
+    var parent *typedIRInstance
     count:=0
+    if index!=nil{
+        expr,owner,inst,ok:=index.base.sourceLookup(call.Span,func(e ast.Expr)bool{
+            c,ok:=e.(*ast.CallExpr);return ok&&p.SpanNode(c.Fun)==ctor.Span
+        })
+        if !ok{return fail()}
+        sourceCall=expr.(*ast.CallExpr);source,parent=owner,inst;count=1
+    }else{
     ast.Inspect(file.AST,func(n ast.Node)bool{
         x,ok:=n.(*ast.CallExpr)
         if !ok||p.SpanNode(x)!=call.Span||p.SpanNode(x.Fun)!=ctor.Span{return true}
@@ -180,9 +205,9 @@ func typedIRCheckedStaticCallableEdge(b *typedIRInstanceBindings,caller *IRFunct
         if source!=nil{sourceCall=x;count++}
         return true
     })
-    if count!=1||sourceCall==nil{return fail()}
-    source,parent:=typedIRMethodSiteSourceOwner(b,caller,sourceCall)
-    if source==nil||parent==nil||source.Info==nil{return fail()}
+    if count==1&&sourceCall!=nil{source,parent=typedIRMethodSiteSourceOwner(b,caller,sourceCall)}
+    }
+    if count!=1||sourceCall==nil||source==nil||parent==nil||source.Info==nil{return fail()}
     ref,ok:=b.Graph.Resolve(caller.Instance,sourceCall.Fun)
     if !ok||ref.DynamicInterface||ref.Signature==nil{return fail()}
     target:=p.Function(ctor.Symbol)
@@ -197,7 +222,7 @@ func typedIRCheckedStaticCallableEdge(b *typedIRInstanceBindings,caller *IRFunct
         len(call.Inputs)!=sig.Params().Len()||len(call.Results)!=sig.Results().Len()||
         (call.Ellipsis&&!sig.Variadic()){return fail()}
     for j,id:=range call.Inputs{
-        if definitionCount[id]!=1||!typedIRStaticCallableDominates(caller,positions[id],invocation)||!typedIRMethodSiteIdentical(typedIRMethodSiteValueType(p,caller,id),sig.Params().At(j).Type()){return fail()}
+        if definitionCount[id]!=1||!dominates(positions[id],invocation)||!typedIRMethodSiteIdentical(typedIRMethodSiteValueType(p,caller,id),sig.Params().At(j).Type()){return fail()}
     }
     for j,id:=range call.Results{
         if definitionCount[id]!=1||!typedIRMethodSiteIdentical(typedIRMethodSiteValueType(p,caller,id),sig.Results().At(j).Type()){return fail()}
@@ -245,10 +270,13 @@ func typedIRCheckedStaticCallableEdge(b *typedIRInstanceBindings,caller *IRFunct
         // its checked addressable place. It is NOT a family formal.
         var sampleOp IRInstr
         var samplePos typedIRStaticCallablePosition
-        for j:=1;j<len(caller.Blocks);j++{for k,op:=range caller.Blocks[j].Instrs{
+        if index!=nil{
+            var ok bool;sampleOp,ok=index.producer(sample);if !ok{return fail()}
+            samplePos=index.positions[sample]
+        }else{for j:=1;j<len(caller.Blocks);j++{for k,op:=range caller.Blocks[j].Instrs{
             for _,id:=range op.Results{if id==sample{sampleOp=op;samplePos=typedIRStaticCallablePosition{IRBlockID(j),k}}}
-        }}
-        if !typedIRStaticCallableDominates(caller,samplePos,producer){return fail()}
+        }}}
+        if !dominates(samplePos,producer){return fail()}
         recvSpan:=p.SpanNode(ref.ReceiverBase);recvUnparen:=p.SpanNode(ast.Unparen(ref.ReceiverBase))
         if source.Info.Types[ast.Unparen(ref.ReceiverBase)].Addressable(){
             if sampleOp.Op!=IRLoad||len(sampleOp.Places)!=1{return fail()}
