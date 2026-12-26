@@ -488,16 +488,26 @@ func typedIRInitializedLibraryBindingsForRoots(p *IRProgram,roots []typedIRRoot)
 }
 
 func runTypedIRInitializedLibrary(src,selector,out string,names []string,byteExports ...[]string)int{
+    return runTypedIRInitializedLibraryWithFailureDiagnostics(src,selector,out,nil,names,byteExports...)
+}
+func runTypedIRInitializedLibraryWithFailureDiagnostics(src,selector,out string,diag *typedIRInitializedLibraryDiagnosticTxn,names []string,byteExports ...[]string)int{
+    if diag!=nil{defer diag.finishFailure()}
     p,err:=loadTypedIR(src,selector,"omit")
+    if diag!=nil{diag.stage="source";if err==nil{diag.program=p}}
     if err!=nil{fail("typed-ir-initialized-library",err.Error())}
+    if diag!=nil{diag.stage="output"}
     fresh,err:=typedIRSelectedSourceOutput(p.Compiler.root,out)
     if err!=nil{fail("typed-ir-initialized-library",err.Error())}
+    if diag!=nil{diag.stage="prepare"}
     plan,err:=prepareTypedIRInitializedLibrary(p,names,byteExports...)
     if err!=nil{typedIRReport(p,err)}
+    if diag!=nil{diag.stage="emit"}
     if err=emitTypedIRInitializedLibrary(p,plan.planner,plan);err!=nil{typedIRReport(p,err)}
+    if diag!=nil{diag.stage="source_recheck"}
     if err=p.checkSourceSnapshot();err!=nil{fail("typed-ir-initialized-library",err.Error())}
     same,err:=typedIRSelectedSourceOutput(p.Compiler.root,fresh)
     if err!=nil||same!=fresh{fail("typed-ir-initialized-library","changed exact fresh initialized library output")}
+    if diag!=nil{diag.stage="publish";if err=diag.paths.ensureOutput();err!=nil{fail("typed-ir-initialized-library",err.Error())}}
     if err=p.Compiler.publishFiles(fresh,"none");err!=nil{fail("typed-ir-initialized-library",err.Error())}
     fmt.Printf("typed-ir: generated initialized ordinary library with %d selected scalar exports\n",len(plan.roots))
     return 0

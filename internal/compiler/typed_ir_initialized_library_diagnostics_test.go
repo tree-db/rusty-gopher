@@ -1,0 +1,207 @@
+package compiler
+
+import (
+    "bytes"
+    "encoding/json"
+    "os"
+    "os/exec"
+    "path/filepath"
+    "slices"
+    "strings"
+    "testing"
+)
+
+func TestTypedIRInitializedLibraryBatchDiagnosticsCLIChild(t *testing.T){
+    if os.Getenv("RG_INITIALIZED_LIBRARY_BATCH_DIAGNOSTIC_CHILD")!="1"{return}
+    for j,arg:=range os.Args{
+        if arg=="--"{
+            os.Args=append([]string{"go2rust"},os.Args[j+1:]...)
+            if status:=Run();status!=0{os.Exit(status)}
+            return
+        }
+    }
+    t.Fatal("missing exact isolated production CLI arguments")
+}
+
+func TestTypedIRInitializedLibraryBatchDiagnosticsActualCLI(t *testing.T){
+    root:=t.TempDir()
+    raw,e:=typedIRGoOutput(root,"env","-json","GOVERSION","GOOS","GOARCH","GOFLAGS","GOEXPERIMENT")
+    var env typedIRGoEnvironment
+    if e!=nil||json.Unmarshal(raw,&env)!=nil||env.GOVERSION!="go1.26.3"||env.GOOS!="linux"||
+        env.GOARCH!="amd64"||env.GOFLAGS!=""||env.GOEXPERIMENT!=""{
+        t.Skip("ordinary initialized-library batch diagnostics require pinned source profile")
+    }
+    source:=filepath.Join(root,"source")
+    if e=os.Mkdir(source,0700);e!=nil{t.Fatal(e)}
+    const mod="module example.test/librarybatchdiagnostic\n\ngo 1.23\n"
+    const body=`package lib
+
+var epoch=7
+func init(){epoch+=2}
+
+func Scale(value int)int{return epoch+value}
+func Double(value int)int{return value*2}
+func BadSignature(value float64)int{return int(value)}
+func cleanup(){}
+func Deferred(value int)int{defer cleanup();return value+1}
+func Via(value int)int{return Deferred(value)+2}
+`
+    if e=os.WriteFile(filepath.Join(source,"go.mod"),[]byte(mod),0600);e!=nil{t.Fatal(e)}
+    if e=os.WriteFile(filepath.Join(source,"lib.go"),[]byte(body),0600);e!=nil{t.Fatal(e)}
+    binary,e:=os.Executable();if e!=nil{t.Fatal(e)}
+    call:=func(src,out string,names []string,extra ...string)(int,[]byte,[]byte){
+        args:=[]string{"-test.run=^TestTypedIRInitializedLibraryBatchDiagnosticsCLIChild$","--","translate",
+            "--source",src,"--package",".","--backend","typed-ir","--tests","omit","--postprocess","none","--out",out}
+        for _,name:=range names{args=append(args,"--initialized-library-export",name)}
+        args=append(args,extra...)
+        cmd:=exec.Command(binary,args...)
+        cmd.Env=append(os.Environ(),"RG_INITIALIZED_LIBRARY_BATCH_DIAGNOSTIC_CHILD=1")
+        var stdout,stderr bytes.Buffer
+        cmd.Stdout=&stdout;cmd.Stderr=&stderr
+        err:=cmd.Run();code:=0
+        if err!=nil{
+            status,ok:=err.(*exec.ExitError);if !ok{t.Fatal(err)}
+            code=status.ExitCode()
+        }
+        return code,stdout.Bytes(),stderr.Bytes()
+    }
+    missing:=func(path string){if _,err:=os.Lstat(path);!os.IsNotExist(err){t.Fatal("unexpected output",path,err)}}
+    readReport:=func(path string)typedIRInitializedLibraryFailureReport{
+        raw,err:=os.ReadFile(path);if err!=nil{t.Fatal(err)}
+        var r typedIRInitializedLibraryFailureReport
+        if err=json.Unmarshal(raw,&r);err!=nil||r.Schema!="go2rust-initialized-library-diagnostics/v1"||
+            r.Scope!="selected_receiverless_scalar_exports"||r.OutputPublished||r.RuntimeExecuted||r.ManualOverrideAuthority{
+            t.Fatal("different actual selected library failure report",err,string(raw))
+        }
+        return r
+    }
+    names:=[]string{"Scale","BadSignature","Deferred","Via","Absent","Double"}
+    normal:=filepath.Join(root,"normal-refused")
+    code,stdout,stderr:=call(source,normal,names)
+    if code!=2||len(stdout)!=0{t.Fatalf("actual original combined scope refusal: %d %s %s",code,stdout,stderr)}
+    missing(normal)
+    var original Reject
+    if e=json.Unmarshal(stderr,&original);e!=nil||original.Code!="typed-ir-unsupported"||
+        !strings.Contains(original.Detail,"unsupported public non-scalar parameter BadSignature"){
+        t.Fatal("actual combined source refusal",e,string(stderr))
+    }
+    out,report:=filepath.Join(root,"batch-refused"),filepath.Join(root,"batch.json")
+    code,stdout,diagnosticErr:=call(source,out,names,"--diagnostics",report,"--diagnostic-scope","selected")
+    if code!=2||!bytes.Equal(diagnosticErr,stderr)||!strings.Contains(string(stdout),"6 requested exports; original combined prepare refusal"){
+        t.Fatalf("diagnostics changed actual original refusal: %d %s %s",code,stdout,diagnosticErr)
+    }
+    missing(out)
+    r:=readReport(report)
+    if r.Package!="example.test/librarybatchdiagnostic"||!typedIRManualCanonicalDigest(r.SourceSHA256)||
+        r.CombinedStage!="prepare"||r.OriginalFailure!=original||!slices.Equal(r.RequestedExports,names)||len(r.Exports)!=len(names){
+        t.Fatal("different actual independent and combined report",r)
+    }
+    want:=[]string{"selected_emission_checked","selection_refused","selected_graph_refused","selected_graph_refused","selection_refused","selected_emission_checked"}
+    for j,row:=range r.Exports{
+        if row.Name!=names[j]||row.Status!=want[j]{t.Fatalf("different exact root %s: %+v",names[j],row)}
+        if row.Name=="Absent"{
+            if row.Source!=nil||row.Failure==nil{t.Fatal("invented missing source identity",row)}
+            continue
+        }
+        if row.Source==nil||row.Source.ID!="go.func/v1:example.test/librarybatchdiagnostic#"+row.Name||
+            row.Source.GoFile!="lib.go"||row.Source.GoSHA256!=typedIRManualDigest([]byte(body))||
+            !typedIRManualCanonicalDigest(row.Source.DeclarationSHA256)||!typedIRManualCanonicalDigest(row.Source.BodySHA256)||
+            row.Source.GoSignature==""||row.Source.Line<=0||row.Source.Column<=0||row.Source.SourceEnd<=row.Source.SourceStart{
+            t.Fatal("different actual checked selected source identity",row)
+        }
+        if (row.Status=="selected_emission_checked")!=(row.Failure==nil){t.Fatal("different actual independent root refusal",row)}
+        if row.Name=="Via"&&!slices.Equal(row.DirectSourceCalls,[]string{"go.func/v1:example.test/librarybatchdiagnostic#Deferred"}){
+            t.Fatal("missing exact checked direct source relation",row)
+        }
+    }
+    raw,e=os.ReadFile(report);if e!=nil||strings.Contains(string(raw),"manual_contract")||strings.Contains(string(raw),"override_candidates"){
+        t.Fatal("diagnostic source identity must not grant a manual override",e)
+    }
+    // Independently approved roots can still form a refused actual
+    // combined selection; do not claim their independent checks combine.
+    out,report=filepath.Join(root,"duplicate-refused"),filepath.Join(root,"duplicate.json")
+    code,_,diagnosticErr=call(source,out,[]string{"Scale","Scale"},"--diagnostics",report)
+    if code!=2||!strings.Contains(string(diagnosticErr),"distinct exact export names"){t.Fatal("missing real combined duplicate refusal",code,string(diagnosticErr))}
+    missing(out)
+    duplicate:=readReport(report)
+    if len(duplicate.Exports)!=2||duplicate.Exports[0].Status!="selected_emission_checked"||
+        duplicate.Exports[1].Status!="selected_emission_checked"||duplicate.CombinedStage!="prepare"{
+        t.Fatal("independent selected roots do not establish combined support",duplicate)
+    }
+    // A successful ordinary combined translation must publish the full
+    // fresh library and must not leave a failure report.
+    out,report=filepath.Join(root,"regenerated"),filepath.Join(root,"not-created.json")
+    code,stdout,stderr=call(source,out,[]string{"Scale","Double"},"--diagnostics",report)
+    if code!=0||len(stderr)!=0{t.Fatalf("actual fresh combined initialized library generation: %d %s %s",code,stdout,stderr)}
+    missing(report)
+    proof,e:=os.ReadFile(filepath.Join(out,"go2rust-initialized-library.json"))
+    var receipt struct{Exports []struct{Name string}}
+    if e!=nil||json.Unmarshal(proof,&receipt)!=nil||len(receipt.Exports)!=2||
+        receipt.Exports[0].Name!="Scale"||receipt.Exports[1].Name!="Double"{t.Fatal("missing actual successful combined receipt",e)}
+    rust,e:=os.ReadFile(filepath.Join(out,"src/lib.rs"))
+    if e!=nil||!bytes.Contains(rust,[]byte("pub fn call_Scale("))||!bytes.Contains(rust,[]byte("pub fn call_Double(")){
+        t.Fatal("missing actual regenerated public Rust functions",e)
+    }
+    // Library diagnostics do not open a manual maintenance route.
+    out,report=filepath.Join(root,"incompatible"),filepath.Join(root,"incompatible.json")
+    code,_,stderr=call(source,out,[]string{"Scale"},"--diagnostics",report,"--manual-maintain")
+    if code!=2||!strings.Contains(string(stderr),"incompatible explicit option --manual-maintain"){t.Fatal("unexpected manual authority",code,string(stderr))}
+    missing(out);missing(report)
+    // Non-scalar modes and ordinary reachable-diagnostics spelling do
+    // not silently opt in to this selected scalar report.
+    for j,flags:=range [][]string{{"--initialized-library-byte-snapshot-export","Double"},{"--diagnostic-scope","reachable"}}{
+        tag:=[]string{"byte-mode","reachable-scope"}[j]
+        out,report=filepath.Join(root,tag+"-refused"),filepath.Join(root,tag+".json")
+        code,_,stderr=call(source,out,[]string{"Scale"},append([]string{"--diagnostics",report},flags...)...)
+        if code!=2||!strings.Contains(string(stderr),"diagnostics require explicit receiverless scalar initialized-library exports"){
+            t.Fatal("unexpected diagnostic option scope",tag,code,string(stderr))
+        }
+        missing(out);missing(report)
+    }
+    // Failure reports cannot overwrite an existing file.
+    out,report=filepath.Join(root,"existing-refused"),filepath.Join(root,"existing.json")
+    if e=os.WriteFile(report,[]byte("sentinel"),0600);e!=nil{t.Fatal(e)}
+    code,_,stderr=call(source,out,[]string{"Scale"},"--diagnostics",report)
+    if code!=2||!strings.Contains(string(stderr),"diagnostic report must be a fresh file"){t.Fatal("unexpected existing report handling",code,string(stderr))}
+    missing(out)
+    if raw,e=os.ReadFile(report);e!=nil||string(raw)!="sentinel"{t.Fatal("existing report changed",e)}
+    // A source/type-check failure must not invent checked declarations.
+    bad:=filepath.Join(root,"bad-source");if e=os.Mkdir(bad,0700);e!=nil{t.Fatal(e)}
+    if e=os.WriteFile(filepath.Join(bad,"go.mod"),[]byte(mod),0600);e!=nil{t.Fatal(e)}
+    if e=os.WriteFile(filepath.Join(bad,"lib.go"),[]byte("package lib\nfunc Broken( {\n"),0600);e!=nil{t.Fatal(e)}
+    out,report=filepath.Join(root,"bad-output"),filepath.Join(root,"bad.json")
+    code,_,stderr=call(bad,out,[]string{"Broken"},"--diagnostics",report)
+    if code!=2{t.Fatal("actual invalid source was not refused",code,string(stderr))}
+    missing(out)
+    global:=readReport(report)
+    if global.CombinedStage!="source"||len(global.Exports)!=0||global.SourceSHA256!=""||
+        !slices.Equal(global.RequestedExports,[]string{"Broken"}){
+        t.Fatal("invented checked declarations after actual source failure",global)
+    }
+    if raw,e=os.ReadFile(filepath.Join(source,"lib.go"));e!=nil||string(raw)!=body{t.Fatal("source changed by batch diagnostics",e)}
+}
+
+func TestTypedIRInitializedLibraryDiagnosticPreservesOriginalPanic(t *testing.T){
+    original:=Reject{Code:"typed-ir-unsupported",Path:"local.go",Line:7,Column:8,Detail:"original refusal"}
+    var recovered any
+    invoked:=false
+    func(){
+        defer func(){recovered=recover()}()
+        typedIRInitializedLibraryDiagnosticRepanic(original,func(got Reject)error{
+            invoked=true
+            if got!=original{t.Fatal("different original diagnostic input")}
+            panic(Reject{Code:"different-probe-refusal",Detail:"unexpected secondary panic"})
+        })
+    }()
+    if !invoked||recovered!=original{t.Fatalf("independent probe panic changed original refusal: %#v",recovered)}
+    invoked=false
+    recovered=nil
+    func(){
+        defer func(){recovered=recover()}()
+        typedIRInitializedLibraryDiagnosticRepanic("unexpected-normal-panic",func(Reject)error{
+            invoked=true
+            return nil
+        })
+    }()
+    if invoked||recovered!="unexpected-normal-panic"{t.Fatalf("diagnostics hid a non-Reject panic: %#v",recovered)}
+}
