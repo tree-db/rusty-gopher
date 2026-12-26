@@ -1,0 +1,111 @@
+name: Ordinary unchanged range typed-IR candidate
+on:
+  pull_request:
+    paths:
+      - '.github/workflows/typed-ir-retained-range-current.yml'
+      - 'scripts/verify/verify-typed-ir-range-observed.py'
+      - 'testdata/typed_ir/retained-range-current/**'
+permissions:
+  contents: read
+concurrency:
+  group: typed-ir-retained-range-current-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+jobs:
+  range-candidate:
+    name: Optional / first current typed-IR unchanged range (no native replay)
+    if: ${{ github.event.pull_request.head.repo.full_name == github.repository && github.head_ref == 'generic/retained-range-current' && github.run_attempt == 1 }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    env:
+      GOTOOLCHAIN: local
+      GOENV: 'off'
+      GOWORK: 'off'
+      GOFLAGS: ''
+      GOOS: linux
+      GOARCH: amd64
+      GOAMD64: v1
+      CGO_ENABLED: '0'
+      GOEXPERIMENT: ''
+      GODEBUG: ''
+      GOFIPS140: 'off'
+      GOCACHEPROG: ''
+      GOMAXPROCS: '2'
+      GOTELEMETRY: 'off'
+      GOPROXY: 'off'
+      GOSUMDB: 'off'
+      RUSTUP_TOOLCHAIN: '1.93.1'
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          persist-credentials: false
+          fetch-depth: 2
+      - uses: ./.github/actions/toolchain
+      - name: First actual current unchanged range candidate
+        shell: bash
+        env:
+          EVENT_HEAD: ${{ github.event.pull_request.head.sha }}
+          EXPECTED_BASE: 1bef873034e1baa6ebe08ee58e235aee6e082b06
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          test "$(git rev-parse HEAD^1)" = "$EXPECTED_BASE"
+          test "$(git rev-parse HEAD^1^{tree})" = 4ffe498b19c119f920bb3dfdf729048f160360dd
+          test "$(git rev-parse HEAD^2)" = "$EVENT_HEAD"
+          test "$(git rev-parse HEAD^{tree})" = "$(git rev-parse "$EVENT_HEAD^{tree}")"
+          test -z "$(git status --porcelain --untracked-files=all)"
+          test "$(git diff --name-only HEAD^1 HEAD)" = "$(printf '%s\n' \
+            '.github/workflows/typed-ir-retained-range-current.yml' \
+            'scripts/verify/verify-typed-ir-range-observed.py' \
+            'testdata/typed_ir/retained-range-current/manifest.json')"
+          test "$(git rev-parse HEAD:scripts/verify/verify-typed-ir-range-observed.py)" = b97691acfc9f5fd834d83990f2c7b62ef438a164
+          test "$(git rev-parse HEAD:testdata/typed_ir/retained-range-current/manifest.json)" = 2b509edf226a3fe78aa72353557a738806277b11
+          test "$(git rev-parse HEAD:internal/compiler)" = 3dbe67dfa13f171fa3cd85f946ef9ce22a08aabb
+          test "$(git rev-parse HEAD^1:internal/compiler)" = 3dbe67dfa13f171fa3cd85f946ef9ce22a08aabb
+          test "$(git rev-parse HEAD:audits/official-go/cohorts/value-semantics.json)" = b39fcea0146fa6a5d50d2efbc55dc863c8a0b21a
+          test "$(git rev-parse HEAD:audits/official-go/cohorts/value-semantics.recorded.json)" = 3473b46bfef5ad5523ea98addb64ef12cc6e9574
+          tmp="$(realpath "$RUNNER_TEMP")"
+          go build -p=2 -mod=readonly -trimpath -buildvcs=false -o "$tmp/range-compiler" .
+          test -x "$tmp/range-compiler"
+          test -s "$tmp/range-compiler"
+          sha256sum "$tmp/range-compiler"
+          printf 'run=%s\nattempt=%s\ncheckout=%s\ntree=%s\nactual_base=%s\nhead=%s\n' "$GITHUB_RUN_ID" "$GITHUB_RUN_ATTEMPT" "$GITHUB_SHA" "$(git rev-parse HEAD^{tree})" "$EXPECTED_BASE" "$EVENT_HEAD" > "$tmp/range-provenance.txt"
+          python3 -IB scripts/verify/verify-typed-ir-range-observed.py --compiler "$tmp/range-compiler" --manifest testdata/typed_ir/retained-range-current/manifest.json --go "$(command -v go)" --cargo "$(rustup which cargo)" --rustc "$(rustup which rustc)" --out "$tmp/range-proof"
+          python3 -IB - "$tmp/range-proof" <<'PY'
+          import hashlib,json,sys
+          from pathlib import Path
+          root=Path(sys.argv[1])
+          r=json.loads((root/"receipt.json").read_bytes())
+          assert r["native_reexecution"] is False and r["prior_raw_receipt_embedded"] is False and r["raw_transfer"] is False
+          compiler=root.parent/"range-compiler"
+          raw=compiler.read_bytes()
+          assert r["compiler"]=={"bytes":len(raw),"sha256":hashlib.sha256(raw).hexdigest()} and len(raw)>0
+          row,=r["cases"]
+          assert row["id"]=="range" and row["native_executed"] is False and row["native_reexecution"] is False
+          if row["status"]=="pass":
+              assert row["translation"]["exit"]==0 and set(row["profiles"])=={"debug","release"}
+              assert all(p["build"]["exit"]==0 and p["run"]["exit"]==0 and p["run"]["stdout"]["bytes"]==0 and p["run"]["stderr"]["bytes"]==0 and p["run"]["stderr"]["sha256"]=="e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855" for p in row["profiles"].values())
+          else:
+              assert row["status"]=="structured-refusal" and row["translation"]["exit"]==2 and not row["profiles"] and not (root/"range"/"generated").exists()
+          PY
+      - name: Retain first current candidate proof only
+        if: always()
+        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f
+        with:
+          name: typed-ir-retained-range-current-${{ github.run_id }}-${{ github.run_attempt }}-${{ github.sha }}
+          retention-days: 14
+          if-no-files-found: warn
+          path: |
+            ${{ runner.temp }}/range-provenance.txt
+            ${{ runner.temp }}/range-proof/*.json
+            ${{ runner.temp }}/range-proof/*/*.json
+            ${{ runner.temp }}/range-proof/*/*.stdout
+            ${{ runner.temp }}/range-proof/*/*.stderr
+            ${{ runner.temp }}/range-proof/*/*.status
+            ${{ runner.temp }}/range-proof/*/*.d
+            ${{ runner.temp }}/range-proof/*/source/*
+            ${{ runner.temp }}/range-proof/*/generated/src/**/*.rs
+            ${{ runner.temp }}/range-proof/*/generated/go2rust-*.json
+            ${{ runner.temp }}/range-proof/*/generated/Cargo.*
+            ${{ runner.temp }}/range-proof/*/generated/LICENSE*
+            ${{ runner.temp }}/range-proof/*/generated/PATENTS-Go
+            ${{ runner.temp }}/range-proof/*/generated/rustfmt.toml
