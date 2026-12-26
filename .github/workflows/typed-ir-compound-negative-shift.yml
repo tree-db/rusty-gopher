@@ -1,0 +1,124 @@
+name: Ordinary typed-IR checked compound shifts with active defer
+on:
+  pull_request:
+    paths:
+      - '.github/workflows/typed-ir-compound-negative-shift.yml'
+      - 'internal/compiler/**'
+      - 'scripts/verify/verify-typed-ir-negative-shift.py'
+      - 'scripts/verify/verify-typed-ir-panic-defer-context.py'
+      - 'testdata/typed_ir/compound-negative-shift/**'
+permissions:
+  contents: read
+concurrency:
+  group: typed-ir-compound-negative-shift-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+jobs:
+  # Historical candidate-only execution; the protected rejoin does not replay it.
+  negative-shift:
+    name: Historical optional / fresh checked compound shift active defer language trap
+    if: ${{ github.event.pull_request.head.repo.full_name == github.repository && github.head_ref == 'generic/typed-ir-compound-negative-shift' }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 18
+    env:
+      GOTOOLCHAIN: local
+      GOENV: 'off'
+      GOWORK: 'off'
+      GOFLAGS: ''
+      GOOS: linux
+      GOARCH: amd64
+      GOAMD64: v1
+      CGO_ENABLED: '0'
+      GOEXPERIMENT: ''
+      GODEBUG: ''
+      GOFIPS140: 'off'
+      GOCACHEPROG: ''
+      GOMAXPROCS: '2'
+      GOTELEMETRY: 'off'
+      GOPROXY: 'off'
+      GOSUMDB: 'off'
+      RUSTUP_TOOLCHAIN: '1.93.1'
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          persist-credentials: false
+          fetch-depth: 2
+      - uses: ./.github/actions/toolchain
+      - name: Qualify fresh signed compound shifts and adjacent refusals
+        shell: bash
+        env:
+          EVENT_HEAD: ${{ github.event.pull_request.head.sha }}
+          EXPECTED_BASE: cb17d5b31e71d8119c5e835815b67186aa8e934d
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          test "$(git rev-parse HEAD^1)" = "$EXPECTED_BASE"
+          test "$(git rev-parse HEAD^1^{tree})" = f172de9420ce88b782c5a70a1f70f9802cd5935c
+          test "$(git rev-parse HEAD^2)" = "$EVENT_HEAD"
+          test "$(git rev-parse HEAD^{tree})" = "$(git rev-parse "$EVENT_HEAD^{tree}")"
+          test -z "$(git status --porcelain --untracked-files=all)"
+          test "$(git diff --name-only HEAD^1 HEAD)" = "$(printf '%s\n' \
+            '.github/workflows/typed-ir-compound-negative-shift.yml' \
+            'internal/compiler/typed_ir_negative_shift.go' \
+            'internal/compiler/typed_ir_negative_shift_compound.go' \
+            'internal/compiler/typed_ir_negative_shift_compound_runtime_test.go' \
+            'internal/compiler/typed_ir_negative_shift_test.go' \
+            'scripts/verify/verify-typed-ir-negative-shift.py' \
+            'testdata/typed_ir/compound-negative-shift/manifest.json')"
+          test "$(git rev-parse HEAD:internal/compiler/runtime/typed_ir_goexit.rs)" = 89a66a6f2fbcab61d2dfe6db320be3f104744859
+          test "$(git rev-parse HEAD:internal/compiler/typed_ir_negative_shift.go)" = 399969638ed9206cbeaf6bd58e453da621d5be50
+          test "$(git rev-parse HEAD:internal/compiler/typed_ir_negative_shift_compound.go)" = a0807b36ae048d0751a633cec74e02593871fbbf
+          test "$(git rev-parse HEAD:internal/compiler/typed_ir_negative_shift_compound_runtime_test.go)" = f3db845337fb78e154ecc61393f5632d0f9bc739
+          test "$(git rev-parse HEAD:internal/compiler/typed_ir_negative_shift_test.go)" = 59650f3dd815ef026d9c53dd6e6070808c1b1317
+          test "$(git rev-parse HEAD:scripts/verify/verify-typed-ir-negative-shift.py)" = 40967a6f3cd338c0730dbd0bcea3236f8aa7295b
+          test "$(git rev-parse HEAD:testdata/typed_ir/compound-negative-shift/manifest.json)" = 64a015f2ec49048bd86af4da7798ffb635235860
+          test "$(git rev-parse HEAD:scripts/verify/verify-typed-ir-panic-defer-context.py)" = 76f7faf0f8fc9711693c0f599c301ff797e823d6
+          test "$(git rev-parse HEAD:.github/workflows/typed-ir-negative-shift-failing-stderr.yml)" = 21400f354ecba92465dd38f04d56d024df2f45fb
+          tmp="$(realpath "$RUNNER_TEMP")"
+          go test -p=2 -mod=readonly ./internal/compiler -run '^TestTypedIRNegativeShiftLanguageTrapScope$/^compound-' -count=1
+          go build -p=2 -mod=readonly -trimpath -buildvcs=false -o "$tmp/compound-negative-shift-compiler" .
+          printf 'run=%s\nattempt=%s\ncheckout=%s\ntree=%s\nactual_base=%s\nhead=%s\n' "$GITHUB_RUN_ID" "$GITHUB_RUN_ATTEMPT" "$GITHUB_SHA" "$(git rev-parse HEAD^{tree})" "$EXPECTED_BASE" "$EVENT_HEAD" > "$tmp/compound-negative-shift-provenance.txt"
+          python3 -IB 'scripts/verify/verify-typed-ir-negative-shift.py' --compiler "$tmp/compound-negative-shift-compiler" --manifest 'testdata/typed_ir/compound-negative-shift/manifest.json' --go "$(command -v go)" --cargo "$(rustup which cargo)" --rustc "$(rustup which rustc)" --out "$tmp/compound-negative-shift-proof"
+          python3 -IB - "$tmp/compound-negative-shift-proof" <<'PY'
+          import json,sys
+          from pathlib import Path
+          root=Path(sys.argv[1])
+          receipt=json.loads((root/"receipt.json").read_bytes())
+          assert receipt["schema"]=="rusty-gopher-ordinary-compound-shift/v1"
+          assert receipt["runtime_GOTRACEBACK"]=="none" and not receipt["native_reexecution"] and not receipt["full_default_traceback_parity"] and not receipt["recover_or_general_unwind"]
+          rows={x["id"]:x for x in receipt["cases"]}
+          assert len(rows)==4 and all(x["new_native_executed"] and not x["native_reexecution"] for x in rows.values())
+          for key in ("compound-left-global-order","compound-right-named-count"):
+              x=rows[key]
+              assert x["status"]=="pass" and x["native"]["exit"]==2
+              assert x["translation"]["exit"]==0 and set(x["profiles"])=={"debug","release"}
+              assert all(y["build"]["exit"]==0 and y["run"]==x["native"] and "src/go_exit.rs" in y["linked"] for y in x["profiles"].values())
+          for key in ("compound-dynamic-deferred-count-refusal","compound-addressed-slot-refusal"):
+              x=rows[key]
+              assert x["native"]["exit"]==2 and x["status"]=="structured-refusal" and x["translation"]["exit"]==2 and x["batch_process"]["exit"]==2
+              assert not x["profiles"] and not (root/key/"generated").exists() and not (root/key/"batch-generated").exists()
+          PY
+      - name: Retain only fresh actual compound execution and scoped refusal evidence
+        if: always()
+        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f
+        with:
+          name: typed-ir-compound-negative-shift-${{ github.run_id }}-${{ github.run_attempt }}-${{ github.sha }}
+          retention-days: 14
+          if-no-files-found: warn
+          path: |
+            ${{ runner.temp }}/compound-negative-shift-provenance.txt
+            ${{ runner.temp }}/compound-negative-shift-proof/*.json
+            ${{ runner.temp }}/compound-negative-shift-proof/*.stdout
+            ${{ runner.temp }}/compound-negative-shift-proof/*.stderr
+            ${{ runner.temp }}/compound-negative-shift-proof/*.status
+            ${{ runner.temp }}/compound-negative-shift-proof/*/*.json
+            ${{ runner.temp }}/compound-negative-shift-proof/*/*.stdout
+            ${{ runner.temp }}/compound-negative-shift-proof/*/*.stderr
+            ${{ runner.temp }}/compound-negative-shift-proof/*/*.status
+            ${{ runner.temp }}/compound-negative-shift-proof/*/*.d
+            ${{ runner.temp }}/compound-negative-shift-proof/*/source/*
+            ${{ runner.temp }}/compound-negative-shift-proof/*/generated/src/**/*.rs
+            ${{ runner.temp }}/compound-negative-shift-proof/*/generated/go2rust-*.json
+            ${{ runner.temp }}/compound-negative-shift-proof/*/generated/Cargo.*
+            ${{ runner.temp }}/compound-negative-shift-proof/*/generated/LICENSE*
+            ${{ runner.temp }}/compound-negative-shift-proof/*/generated/PATENTS-Go
+            ${{ runner.temp }}/compound-negative-shift-proof/*/generated/rustfmt.toml

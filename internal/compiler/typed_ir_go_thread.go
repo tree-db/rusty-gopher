@@ -16,7 +16,12 @@ func(l *irASTLower) goStmt(x *ast.GoStmt){
     if ok&&ref.Kind==typedIRBoundMethod{l.goMethodStmt(x,ref);return}
     if ok&&ref.Kind==typedIRClosureValue{l.goClosureStmt(x,ref);return}
     if ok&&ref.Kind==typedIRIndirectFunction{
-        if _,proved:=typedIRGoIndirectParameter(l.program,l.fn,x.Call);!proved||ref.Signature==nil||ref.Signature.Variadic()||ref.Signature.Recv()!=nil||x.Call.Ellipsis.IsValid(){
+        _,proved:=typedIRGoIndirectParameter(l.program,l.fn,x.Call)
+        if !proved{
+            global,ok:=typedIRGoGlobalSource(l.program,l.fn,x.Call)
+            proved=ok&&typedIRGoGlobalIdentical(global.signature,ref.Signature)
+        }
+        if !proved||ref.Signature==nil||ref.Signature.Variadic()||ref.Signature.Recv()!=nil||x.Call.Ellipsis.IsValid(){
             // Some unsupported builtin/non-variable callees are classified
             // as indirect by the checked graph. Retain their established
             // direct-function diagnostic; the parameter-specific reason
@@ -102,11 +107,19 @@ func typedIRGoArgumentsSend(p *IRProgram,owner *IRFunction,i IRInstr)bool{
     return typedIRGoArgumentsSendWithShared(p,owner,i,nil)
 }
 func typedIRGoArgumentsSendWithShared(p *IRProgram,owner *IRFunction,i IRInstr,shared *typedIRSharedPointerPlan)bool{
+    return typedIRGoArgumentsSendWithProfiles(p,owner,i,shared,false)
+}
+func typedIRGoArgumentsSendWithProfiles(p *IRProgram,owner *IRFunction,i IRInstr,shared *typedIRSharedPointerPlan,complexChannel bool)bool{
+    if p==nil||owner==nil||(complexChannel&&(shared!=nil||p.Function(owner.Symbol)!=owner||i.Op!=IRGo)){return false}
     for _,v:=range i.Inputs{
         if v==0||int(v)>=len(owner.Values){return false}
         id:=owner.Values[v].Type
         if id==0||int(id)>=len(p.Types){return false}
         if !typedIRThreadValue(p.Types[id].Go,map[types.Type]bool{}){
+            if complexChannel{
+                if _,ok:=typedIRDirectComplexChannel(p.Types[id].Go);ok{continue}
+                return false
+            }
             if shared==nil||shared.program!=p||!shared.values[id]||!shared.permits(p.Types[id].Go,true){return false}
         }
     }
@@ -122,16 +135,20 @@ func typedIRGoWorkerGraph(p *IRProgram,root *IRFunction,valueReceiver,closureRoo
     return typedIRGoWorkerGraphWithShared(p,root,valueReceiver,closureRoot,bindings,nil,schedulers...)
 }
 func typedIRGoWorkerGraphWithShared(p *IRProgram,root *IRFunction,valueReceiver,closureRoot bool,bindings *typedIRInstanceBindings,shared *typedIRSharedPointerPlan,schedulers ...*typedIRRuntimeTargetProvider)error{
+    return typedIRGoWorkerGraphWithProfiles(p,root,valueReceiver,closureRoot,bindings,shared,false,schedulers...)
+}
+func typedIRGoWorkerGraphWithProfiles(p *IRProgram,root *IRFunction,valueReceiver,closureRoot bool,bindings *typedIRInstanceBindings,shared *typedIRSharedPointerPlan,complexChannel bool,schedulers ...*typedIRRuntimeTargetProvider)error{
+    if complexChannel&&(shared!=nil||valueReceiver||closureRoot){return fmt.Errorf("different or unsupported direct complex-channel worker authority")}
     if shared!=nil&&(shared.program!=p||valueReceiver||(closureRoot&&(!shared.emptyInterface||root==nil||shared.spawned[root.Symbol]!=root))){return fmt.Errorf("different or unsupported shared worker authority")}
 
     if len(schedulers)>1{return fmt.Errorf("multiple runtime scheduler authorities")}
     var scheduler *typedIRRuntimeTargetProvider
     if len(schedulers)==1{scheduler=schedulers[0]}
-    if scheduler!=nil&&(scheduler.program!=p||scheduler.scheduler==nil){return fmt.Errorf("different prepared Go worker scheduler authority")}
+    if scheduler!=nil&&(scheduler.program!=p||scheduler.scheduler==nil||complexChannel){return fmt.Errorf("different prepared Go worker scheduler authority")}
     // Only the complete ordinary generated source closure can prove
     // local callable origins. In particular no unsafe, foreign/native,
     // interface/opaque owner or unknown root may supply a callable.
-    localScope:=bindings!=nil&&bindings.Program==p&&bindings.Graph!=nil&&typedIRConcurrentSelectScopeWithRuntime(p,scheduler)
+    localScope:=!complexChannel&&bindings!=nil&&bindings.Program==p&&bindings.Graph!=nil&&typedIRConcurrentSelectScopeWithRuntime(p,scheduler)
     type frameKey struct{symbol IRSymbolID;receiver,literal,local bool}
     type directEdge struct{owner *IRFunction;op IRInstr}
     seenThreads:=map[frameKey]bool{}
@@ -169,7 +186,7 @@ func typedIRGoWorkerGraphWithShared(p *IRProgram,root *IRFunction,valueReceiver,
                 if int(id)>=len(p.Symbols){return fmt.Errorf("go worker has invalid checked symbol")}
                 s:=p.Symbols[id]
                 if s.Kind==IRSymbolVar&&(s.Global||s.External){
-                    if _,shared:=typedIRProveSharedChannelGlobal(p,id);!shared{return fmt.Errorf("go worker accesses shared source global storage")}
+                    if _,shared:=typedIRProveSharedChannelGlobal(p,id);!shared||complexChannel{return fmt.Errorf("go worker accesses shared source global storage")}
                 }
                 return nil
             }
@@ -190,7 +207,8 @@ func typedIRGoWorkerGraphWithShared(p *IRProgram,root *IRFunction,valueReceiver,
                     case IRBox,IRTypeAssert:
                         if _,ok:=shared.interfaceBinding(fn,i);!ok{return fmt.Errorf("go worker has an unproved finite shared interface effect")}
                     case IRSelectCommit:
-                        if err:=verifyTypedIRSelectCommit(p,fn,i);err!=nil{return err}
+                        if complexChannel{return fmt.Errorf("direct complex-channel worker does not admit select")}
+                        if err:=shared.verifySelectSite(p,fn,i);err!=nil{return err}
                     case IRFuncRef,IRMethodRef,IRMakeClosure:
                         if !localScope{return fmt.Errorf("go worker requires an unproved operation/effect %d",i.Op)}
                         usesLocal=true
@@ -226,6 +244,9 @@ func typedIRGoWorkerGraphWithShared(p *IRProgram,root *IRFunction,valueReceiver,
                             if s.Object!=types.Universe.Lookup(s.Name){return fmt.Errorf("go worker has an unproved builtin invocation")}
                             switch s.Name{
                             case "close","print","println","panic","min","max","len","cap":
+                                if complexChannel&&s.Name=="panic"{return fmt.Errorf("direct complex-channel worker does not admit panic")}
+                            case "complex","real","imag":
+                                if !complexChannel{return fmt.Errorf("go worker has an unproved builtin effect")}
                             default:return fmt.Errorf("go worker has an unproved builtin effect")
                             }
                             continue
@@ -236,9 +257,10 @@ func typedIRGoWorkerGraphWithShared(p *IRProgram,root *IRFunction,valueReceiver,
                         if err:=visit(target,false,false,false);err!=nil{return err}
                     case IRGo:
                         if err:=verifyTypedIRGoInstruction(p,fn,i);err!=nil{return err}
-                        if !typedIRGoArgumentsSendWithShared(p,fn,i,shared){return fmt.Errorf("go invocation argument is not a Send-compatible generated value")}
+                        if !typedIRGoArgumentsSendWithProfiles(p,fn,i,shared,complexChannel){return fmt.Errorf("go invocation argument is not a Send-compatible generated value")}
                         if err:=thread(p.Function(i.Symbol),false,false);err!=nil{return err}
                     case IRGoMethod:
+                        if complexChannel{return fmt.Errorf("direct complex-channel worker does not admit method spawn")}
                         if err:=verifyTypedIRGoMethodBinding(bindings,fn,i);err!=nil{return err}
                         if !typedIRGoArgumentsSendWithShared(p,fn,i,shared){return fmt.Errorf("go invocation argument is not a Send-compatible generated value")}
                         if err:=thread(p.Function(i.Symbol),true,false);err!=nil{return err}
@@ -291,13 +313,13 @@ func(e irRustEmitter) memoryGoThread(i IRInstr)(string,bool,error){
         if err:=verifyTypedIRGoMethodBinding(bindings,e.fn,i);err!=nil{return "",true,err}
     }else if err:=verifyTypedIRGoInstruction(p,e.fn,i);err!=nil{return "",true,err}
     target:=p.Function(i.Symbol)
-    if !typedIRGoArgumentsSendWithShared(p,e.fn,i,e.sharedPointers){return "",true,fmt.Errorf("go invocation argument is not a Send-compatible generated value")}
+    if !typedIRGoArgumentsSendWithProfiles(p,e.fn,i,e.sharedPointers,e.complexScalars){return "",true,fmt.Errorf("go invocation argument is not a Send-compatible generated value")}
     for _,v:=range i.Inputs{
         id,ok:=e.memoryValueType(v)
         if !ok{return "",true,fmt.Errorf("go invocation missing actual argument representation")}
         if _,err:=e.rustType(id);err!=nil{return "",true,err}
     }
-    if err:=typedIRGoWorkerGraphWithShared(p,target,valueReceiver,closureRoot,bindings,e.sharedPointers,e.concurrencyRuntimeLeaf());err!=nil{return "",true,err}
+    if err:=typedIRGoWorkerGraphWithProfiles(p,target,valueReceiver,closureRoot,bindings,e.sharedPointers,e.complexScalars,e.concurrencyRuntimeLeaf());err!=nil{return "",true,err}
     // Clones happen in the calling thread before launch. No Place or
     // caller temporary is implicitly captured. Dropping JoinHandle
     // detaches it, and source main return still terminates the process.

@@ -7,6 +7,7 @@ import (
     "go/token"
     "go/types"
     "strings"
+    "slices"
 )
 
 // Every case operand has already been evaluated in source order. One
@@ -49,8 +50,19 @@ func(l *irASTLower) concurrentSelect(x *ast.SelectStmt,label *types.Label,done I
 }
 
 func verifyTypedIRSelectCommit(p *IRProgram,f *IRFunction,i IRInstr)error{
+    return verifyTypedIRSelectCommitMode(p,f,i,false)
+}
+
+// Local checked IR may contain a provisional direct empty-interface channel
+// row. This does not authorize a Send carrier; actual emission and the
+// worker graph must consume the same complete entered shared plan.
+func verifyTypedIRSelectCommitCandidate(p *IRProgram,f *IRFunction,i IRInstr)error{
+    return verifyTypedIRSelectCommitMode(p,f,i,true)
+}
+
+func verifyTypedIRSelectCommitMode(p *IRProgram,f *IRFunction,i IRInstr,provisional bool)error{
     bad:=func()error{return fmt.Errorf("invalid checked concurrent select communication")}
-    if i.Op!=IRSelectCommit||len(i.Places)!=0||i.Symbol!=0||i.Callee!=0||i.Instance!=0||i.Closure!=0||
+    if p==nil||f==nil||i.Op!=IRSelectCommit||len(i.Places)!=0||i.Symbol!=0||i.Callee!=0||i.Instance!=0||i.Closure!=0||
         i.Receiver!=IRReceiverNone||i.DeclaringReceiver!=0||len(i.FieldPath)!=0||i.Spread||i.Ellipsis||
         i.BoundMask!=0||len(i.CompositeKeys)!=0||i.Token!=0||i.Constant!=nil||i.Index!=0||
         len(i.Results)==0{return bad()}
@@ -64,7 +76,7 @@ func verifyTypedIRSelectCommit(p *IRProgram,f *IRFunction,i IRInstr)error{
         ct:=typ(row.ChannelType)
         if ct==nil||at>=len(i.Inputs)||i.Inputs[at]!=row.Channel||val(row.Channel)==nil||!types.Identical(ct,val(row.Channel)){return bad()}
         ch,ok:=ct.Underlying().(*types.Chan)
-        if !ok||!typedIRThreadValue(ct,map[types.Type]bool{}){return fmt.Errorf("concurrent select requires Send-compatible checked channel elements")}
+        if !ok||(!typedIRThreadValue(ct,map[types.Type]bool{})&&!(provisional&&typedIRSharedEmptyInterface(ch.Elem()))){return fmt.Errorf("concurrent select requires Send-compatible checked channel elements")}
         at++
         if row.Send!=0{
             if ch.Dir()==types.RecvOnly||at>=len(i.Inputs)||i.Inputs[at]!=row.Send||val(row.Send)==nil||!types.Identical(val(row.Send),ch.Elem()){return bad()}
@@ -79,6 +91,48 @@ func verifyTypedIRSelectCommit(p *IRProgram,f *IRFunction,i IRInstr)error{
     }
     if at!=len(i.Inputs)||rt!=len(i.Results)||!verifyTypedIRSelectSource(p,f,i){return bad()}
     return nil
+}
+
+// The immutable binding contains the exact checked broker row and its
+// produced values. It is private to this one prepared shared plan.
+type typedIRSharedSelectBinding struct{
+    span IRSpan
+    typ IRTypeID
+    fallback bool
+    inputs,results []IRValueID
+    cases []IRSelectionCase
+}
+
+func(s *typedIRSharedPointerPlan) bindSelectSite(f *IRFunction,i IRInstr)bool{
+    if s==nil||s.program==nil||!s.emptyInterface||f==nil||s.program.Function(f.Symbol)!=f||
+        len(i.SelectCases)==0||verifyTypedIRSelectCommitCandidate(s.program,f,i)!=nil{return false}
+    // No general mixed-row authority is granted: every communication
+    // independently carries a direct checked empty-interface channel.
+    for _,row:=range i.SelectCases{
+        if row.ChannelType==0||int(row.ChannelType)>=len(s.program.Types)||!s.values[row.ChannelType]{return false}
+        t:=s.program.Types[row.ChannelType].Go
+        if t==nil{return false}
+        ch,ok:=t.Underlying().(*types.Chan)
+        if !ok||!typedIRSharedEmptyInterface(ch.Elem())||!s.permits(t,true){return false}
+    }
+    key:=typedIRSharedInterfaceSite{owner:f,result:i.Results[0]}
+    if _,ok:=s.selectSites[key];ok{return false}
+    s.selectSites[key]=typedIRSharedSelectBinding{
+        span:i.Span,typ:i.Type,fallback:i.SelectDefault,
+        inputs:slices.Clone(i.Inputs),results:slices.Clone(i.Results),cases:slices.Clone(i.SelectCases),
+    }
+    return true
+}
+
+func(s *typedIRSharedPointerPlan) verifySelectSite(p *IRProgram,f *IRFunction,i IRInstr)error{
+    if s==nil{return verifyTypedIRSelectCommit(p,f,i)}
+    bad:=fmt.Errorf("concurrent select requires an exact finite shared empty-interface carrier binding")
+    if s.program!=p||!s.emptyInterface||p==nil||f==nil||p.Function(f.Symbol)!=f||len(i.Results)==0{return bad}
+    key:=typedIRSharedInterfaceSite{owner:f,result:i.Results[0]}
+    b,ok:=s.selectSites[key]
+    if !ok||b.span!=i.Span||b.typ!=i.Type||b.fallback!=i.SelectDefault||
+        !slices.Equal(b.inputs,i.Inputs)||!slices.Equal(b.results,i.Results)||!slices.Equal(b.cases,i.SelectCases){return bad}
+    return verifyTypedIRSelectCommitCandidate(p,f,i)
 }
 
 // Rejoin the exact physical checked SelectStmt in this lexical owner,
@@ -149,7 +203,7 @@ func typedIRConcurrentSelectScopeWithRuntime(p *IRProgram,scheduler *typedIRRunt
 
 func(e irRustEmitter) memorySelectCommit(i IRInstr)(string,bool,error){
     if !typedIRConcurrentSelectScopeWithRuntime(e.p,e.concurrencyRuntimeLeaf()){return "",true,fmt.Errorf("concurrent select requires complete ordinary generated command ownership")}
-    if err:=verifyTypedIRSelectCommit(e.p,e.fn,i);err!=nil{return "",true,err}
+    if err:=e.sharedPointers.verifySelectSite(e.p,e.fn,i);err!=nil{return "",true,err}
     // A chosen closed-send is an unrecovered Go process panic, not a
     // worker-local Rust panic. Until the real unwind owner is available,
     // conservatively exclude any actual selected defer/recover.

@@ -1,0 +1,392 @@
+{
+  "cases": [
+    {
+      "comparison": "exact-raw-streams-and-status",
+      "id": "global-parent-direct-and-helper",
+      "mapped": {
+        "path": "src/go/main.rs",
+        "sha256": "be89885687eee7b528840f07c0d9306c9aa051d1fb7903b8d03290cb2c762c93"
+      },
+      "native": {
+        "exit": 0,
+        "stderr": "35020c46b81d7d8a34f617654c21abddae6b34c0deb60c70eaf57402471a2b67",
+        "stdout": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+      },
+      "native_reexecution": false,
+      "neutral": true,
+      "neutral_native_executed": true,
+      "prior_primary": null,
+      "profiles": {
+        "debug": {
+          "binary_sha256": "fb77346b50f83d282e5f2fbfbb7f9dca92683cfa33fb0674728ba50bbfee14e4",
+          "build": {
+            "exit": 0,
+            "stderr": "6672cfbf586093cac5cc35a0b70e6086d26879729dfe2f38e1bede44e1d2236b",
+            "stdout": "0d5b7513bff4af3c0b78b9e0f83b89a15371c0c0c9c1e8382ea43856854fe83f"
+          },
+          "dep_info_sha256": "fd5e4ebfd407853340d181b5a4ff921ef4f144879cdd9f3420b210661caa6976",
+          "run": {
+            "exit": 0,
+            "stderr": "35020c46b81d7d8a34f617654c21abddae6b34c0deb60c70eaf57402471a2b67",
+            "stdout": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+          },
+          "status": "pass"
+        },
+        "release": {
+          "binary_sha256": "0964e469c9c72a93ab0896e6c6e2eaab9281b36e60249f3fd08e7e2c95a77202",
+          "build": {
+            "exit": 0,
+            "stderr": "bb2cd0b0536174f789eb351e2cec83de8b293c90a957197b0cb74b3ca862123f",
+            "stdout": "a1fe742d1971015cf948bdc030ea85ba7d9fd28f8b04e4cc7bbd7af06a61bfef"
+          },
+          "dep_info_sha256": "961915177c2890185203c792ec5f9cefe45f5242f6e5895553d4f355f57a9d90",
+          "run": {
+            "exit": 0,
+            "stderr": "35020c46b81d7d8a34f617654c21abddae6b34c0deb60c70eaf57402471a2b67",
+            "stdout": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+          },
+          "status": "pass"
+        }
+      },
+      "retained_neutral_oracle": false,
+      "source_sha256": "855ace8d11c94ec1b61ed4b06184ec2be36b15fb4b5c12cad131b61740eca075",
+      "status": "pass",
+      "translation": {
+        "exit": 0,
+        "stderr": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+        "stdout": "015b104d274d16e1da471698a31feb54b7063333a9f7f4715a936a5062550868"
+      }
+    },
+    {
+      "comparison": "exact-raw-streams-and-status",
+      "id": "global-helper-only-dominated",
+      "mapped": {
+        "path": "src/go/main.rs",
+        "sha256": "7ea02b68eb86da28e869cb861785601c3f3818d0015cf4deff08753e37f1bdda"
+      },
+      "native": {
+        "exit": 0,
+        "stderr": "0d85986cc64c63fd87a9526812f83aec081c87f05e4004b70c2428b2da48b890",
+        "stdout": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+      },
+      "native_reexecution": false,
+      "neutral": true,
+      "neutral_native_executed": true,
+      "prior_primary": null,
+      "profiles": {
+        "debug": {
+          "binary_sha256": "7c2bd604d63d768e2f433fa54f83726dfee0e341127ece76fd9ce9775c92c00e",
+          "build": {
+            "exit": 0,
+            "stderr": "ebf73bed2faf37dad1ecfabb0a789c9f06356c76b036a4d4748069fa2119e70f",
+            "stdout": "f3b1461e49068a3cec1fb8e5e98ebe9fefa2dfce65cd1ef19096073864e7da9b"
+          },
+          "dep_info_sha256": "a162e8f27f3c2878d2751cd57a2e865e0e2d417cf745d9fbd7906bf956e92ab7",
+          "run": {
+            "exit": 0,
+            "stderr": "0d85986cc64c63fd87a9526812f83aec081c87f05e4004b70c2428b2da48b890",
+            "stdout": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+          },
+          "status": "pass"
+        },
+        "release": {
+          "binary_sha256": "b933d3553e2e9ca01a8da22db248aed0119914e8ab1498148a4d19ad69942ff7",
+          "build": {
+            "exit": 0,
+            "stderr": "148e11298a32110e0e9b5a0dbd389b07534dac3b2f264fa42c64fa97bf548f14",
+            "stdout": "c74b8ab6524bb391caa8bd311f62f0eada49e71e66ded277bbcbe6342a0946eb"
+          },
+          "dep_info_sha256": "935a7ceb5c8366177618f2ee896ae47c90fffc670fab8f91b593751e8c9572f5",
+          "run": {
+            "exit": 0,
+            "stderr": "0d85986cc64c63fd87a9526812f83aec081c87f05e4004b70c2428b2da48b890",
+            "stdout": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+          },
+          "status": "pass"
+        }
+      },
+      "retained_neutral_oracle": false,
+      "source_sha256": "eb2280446ddd85dbd4dbacae224e48894c4d23527141a7cbe13bff916d6fa94e",
+      "status": "pass",
+      "translation": {
+        "exit": 0,
+        "stderr": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+        "stdout": "015b104d274d16e1da471698a31feb54b7063333a9f7f4715a936a5062550868"
+      }
+    },
+    {
+      "batch_sha256": "9232ea814dac2d30a690d4ea14f832e12282997ea4cc93001a033da6292a04d2",
+      "comparison": "exact-raw-streams-and-status",
+      "diagnostic": {
+        "code": "typed-ir-unsupported",
+        "column": 61,
+        "detail": "go indirect invocation requires an immutable checked function parameter",
+        "line": 4,
+        "path": "main.go"
+      },
+      "expected_refusal_detail": "go indirect invocation requires an immutable checked function parameter",
+      "id": "global-two-entry-writes",
+      "native": {
+        "exit": 0,
+        "stderr": "7de1555df0c2700329e815b93b32c571c3ea54dc967b89e81ab73b9972b72d1d",
+        "stdout": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+      },
+      "native_reexecution": false,
+      "neutral": true,
+      "neutral_native_executed": true,
+      "prior_primary": null,
+      "retained_neutral_oracle": false,
+      "same_primary_as_prior": false,
+      "source_sha256": "c1c32781f89bbca65c2e592da4de42e3af2f4f8f55b2529728a375bfa6f39b3a",
+      "status": "structured-refusal",
+      "translation": {
+        "exit": 2,
+        "stderr": "4b4c3fc67f2b361a6b4e9052e5babd8e151c71da359f5f29e16fd0181717f253",
+        "stdout": "f21b4a20bb44cd81f1a4feb0479bb2bf50d0f01e9898871a32feacae36e27c29"
+      }
+    },
+    {
+      "batch_sha256": "8dca84be26f8e1c10cbdb6c4d173b3576dbdd5087788ad2842faa899f4705068",
+      "comparison": "exact-raw-streams-and-status",
+      "diagnostic": {
+        "code": "typed-ir-unsupported",
+        "column": 56,
+        "detail": "go indirect invocation requires an immutable checked function parameter",
+        "line": 4,
+        "path": "main.go"
+      },
+      "expected_refusal_detail": "go indirect invocation requires an immutable checked function parameter",
+      "id": "global-conditional-entry-write",
+      "native": {
+        "exit": 0,
+        "stderr": "7de1555df0c2700329e815b93b32c571c3ea54dc967b89e81ab73b9972b72d1d",
+        "stdout": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+      },
+      "native_reexecution": false,
+      "neutral": true,
+      "neutral_native_executed": true,
+      "prior_primary": null,
+      "retained_neutral_oracle": false,
+      "same_primary_as_prior": false,
+      "source_sha256": "9074ea55976d24358fc9e84b8d47f2c0f68aa4356bb54c83b9b80f3bc522c0dc",
+      "status": "structured-refusal",
+      "translation": {
+        "exit": 2,
+        "stderr": "258fef9e6b1a051c23eb7d8729d2d9d6202ddf447fe5a5b3a2b76d2cae8d4f0a",
+        "stdout": "4fe7749db6530556522598e9da134119c69e5690dd91e3ffe0d57226cb96ae30"
+      }
+    },
+    {
+      "batch_sha256": "4669ec35d2aac5efb3de852203be3399d09a66cb85e42b7555099d271e87769f",
+      "comparison": "exact-raw-streams-and-status",
+      "diagnostic": {
+        "code": "typed-ir-unsupported",
+        "column": 33,
+        "detail": "go indirect invocation requires an immutable checked function parameter",
+        "line": 5,
+        "path": "main.go"
+      },
+      "expected_refusal_detail": "go indirect invocation requires an immutable checked function parameter",
+      "id": "global-explicit-init-write",
+      "native": {
+        "exit": 0,
+        "stderr": "7de1555df0c2700329e815b93b32c571c3ea54dc967b89e81ab73b9972b72d1d",
+        "stdout": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+      },
+      "native_reexecution": false,
+      "neutral": true,
+      "neutral_native_executed": true,
+      "prior_primary": null,
+      "retained_neutral_oracle": false,
+      "same_primary_as_prior": false,
+      "source_sha256": "9cad33a2e836ce35425265423cff1b6cf8c6d321ca0ef257ec8cde7c0a4fa9c0",
+      "status": "structured-refusal",
+      "translation": {
+        "exit": 2,
+        "stderr": "43ad3724e7876e155e33043dffcfa9488a734d89290e13e1bd862f3ace2715c8",
+        "stdout": "5845089fb9ff640e26368729e0914369e10176a457a5e7c36c61e493c9e1f950"
+      }
+    },
+    {
+      "batch_sha256": "c35574fdaa2362d5536f5f6cc66251cc22fbc45e75297898efbdb3ceef459937",
+      "comparison": "exact-raw-streams-and-status",
+      "diagnostic": {
+        "code": "typed-ir-unsupported",
+        "column": 60,
+        "detail": "go indirect invocation requires an immutable checked function parameter",
+        "line": 4,
+        "path": "main.go"
+      },
+      "expected_refusal_detail": "go indirect invocation requires an immutable checked function parameter",
+      "id": "global-local-alias",
+      "native": {
+        "exit": 0,
+        "stderr": "7de1555df0c2700329e815b93b32c571c3ea54dc967b89e81ab73b9972b72d1d",
+        "stdout": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+      },
+      "native_reexecution": false,
+      "neutral": true,
+      "neutral_native_executed": true,
+      "prior_primary": null,
+      "retained_neutral_oracle": false,
+      "same_primary_as_prior": false,
+      "source_sha256": "321a2e0d7ae0f0bf561c284b51441268e6e8a1c39f6ce8caf134847de6edcddb",
+      "status": "structured-refusal",
+      "translation": {
+        "exit": 2,
+        "stderr": "39306f41463cc8283f7e569c7e96880fd830665f5413701a194835b177a56094",
+        "stdout": "2faf61129ad662d275efeb37e4f97c84a1c7d9e691e3e1f61b3311e903b867cd"
+      }
+    },
+    {
+      "batch_sha256": "2dc1714b810a7353515473ddb08a2925dc18e6ce2f3772fb6d1cead7fbbda581",
+      "comparison": "exact-raw-streams-and-status",
+      "diagnostic": {
+        "code": "typed-ir-unsupported",
+        "column": 47,
+        "detail": "go invocation requires a direct checked generated function",
+        "line": 5,
+        "path": "main.go"
+      },
+      "expected_refusal_detail": "go invocation requires a direct checked generated function",
+      "id": "global-effectful-helper",
+      "native": {
+        "exit": 0,
+        "stderr": "2b6ce3406003971cbea70ef0ba5cf2cc1f5f82fa3e8c21e42ae20e4fe49dda32",
+        "stdout": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+      },
+      "native_reexecution": false,
+      "neutral": true,
+      "neutral_native_executed": true,
+      "prior_primary": null,
+      "retained_neutral_oracle": false,
+      "same_primary_as_prior": false,
+      "source_sha256": "261f5fa71537a5ae980cec06c3fb06217bc7ea120c252f8ffb7698609778c94e",
+      "status": "structured-refusal",
+      "translation": {
+        "exit": 2,
+        "stderr": "67a3f487e36fc4764856bd2e59bd71143bba3258fd9eeb9ed80971390a9d333e",
+        "stdout": "97e8865d749c917d96e7cdfe1ba1cee51d740d1e195953a2078220ab5dc61168"
+      }
+    },
+    {
+      "batch_sha256": "0445051f510718c7636e5fc99368578ba9dfab7ea21328a5ca4725595cff74e7",
+      "comparison": "exact-raw-streams-and-status",
+      "diagnostic": {
+        "code": "typed-ir-unsupported",
+        "column": 49,
+        "detail": "go invocation requires a direct checked generated function",
+        "line": 5,
+        "path": "main.go"
+      },
+      "expected_refusal_detail": "go invocation requires a direct checked generated function",
+      "id": "global-helper-ordinary-use",
+      "native": {
+        "exit": 0,
+        "stderr": "19255ef711e152780a64f7abed05b307407d9436a6464c8bef69a05cfd4780a4",
+        "stdout": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+      },
+      "native_reexecution": false,
+      "neutral": true,
+      "neutral_native_executed": true,
+      "prior_primary": null,
+      "retained_neutral_oracle": false,
+      "same_primary_as_prior": false,
+      "source_sha256": "6b8a85895ba110fcb65e0940938e47463088353ddf9dafeb01a107b725913374",
+      "status": "structured-refusal",
+      "translation": {
+        "exit": 2,
+        "stderr": "142563abd16a8854598749c849d26cc381e44363819b08102147ef181b1f5563",
+        "stdout": "0ca68820c4a57a63fe7cc5dccbc04a0486ac2f977cc516e21ecb5be2248ca534"
+      }
+    },
+    {
+      "batch_sha256": "5001aa5cfbcd80b218d7d2a37900976a35d31984c82c0de8c731cd3b3af58515",
+      "comparison": "exact-raw-streams-and-status",
+      "diagnostic": {
+        "code": "typed-ir-unsupported",
+        "column": 47,
+        "detail": "go indirect invocation requires an immutable checked function parameter",
+        "line": 4,
+        "path": "main.go"
+      },
+      "expected_refusal_detail": "go indirect invocation requires an immutable checked function parameter",
+      "id": "global-worker-access",
+      "native": {
+        "exit": 0,
+        "stderr": "7de1555df0c2700329e815b93b32c571c3ea54dc967b89e81ab73b9972b72d1d",
+        "stdout": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+      },
+      "native_reexecution": false,
+      "neutral": true,
+      "neutral_native_executed": true,
+      "prior_primary": null,
+      "retained_neutral_oracle": false,
+      "same_primary_as_prior": false,
+      "source_sha256": "922711141573090ecd44ddb606e9085dfbff0a2fce74565d7835fe2a26d2dcc1",
+      "status": "structured-refusal",
+      "translation": {
+        "exit": 2,
+        "stderr": "f095b1bdfa9c58eee10e9c24ee8e718b986162437b9a6294ee7ace5dc429f0f5",
+        "stdout": "3812aa639e93dac2caca9891acfa2c66717d3b5fdd146893f8887ed0c1f2247a"
+      }
+    },
+    {
+      "batch_sha256": "b7e70dda97e2d488ae8ff25dca44769fd9a21543837767915cc9559387adef52",
+      "comparison": "exact-raw-streams-and-status",
+      "diagnostic": {
+        "code": "typed-ir-unsupported",
+        "column": 47,
+        "detail": "go indirect invocation requires an immutable checked function parameter",
+        "line": 5,
+        "path": "main.go"
+      },
+      "expected_refusal_detail": "go indirect invocation requires an immutable checked function parameter",
+      "id": "global-entry-reentry-dormant",
+      "native": {
+        "exit": 0,
+        "stderr": "7de1555df0c2700329e815b93b32c571c3ea54dc967b89e81ab73b9972b72d1d",
+        "stdout": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+      },
+      "native_reexecution": false,
+      "neutral": true,
+      "neutral_native_executed": true,
+      "prior_primary": null,
+      "retained_neutral_oracle": false,
+      "same_primary_as_prior": false,
+      "source_sha256": "0ef53c1a5bd12c0c01df152a034f440122331b23dffa95540ef1646b87ca883a",
+      "status": "structured-refusal",
+      "translation": {
+        "exit": 2,
+        "stderr": "1d2a62a628dff2e822bdaf9a2a53b4e4630bd74ceec09a0338778726eab21484",
+        "stdout": "79fe4b5ea1ee9a79a85346caca98b0009a0e70e513fadd7c28b78fd3d8fa94f6"
+      }
+    }
+  ],
+  "compiler_sha256": "3195a11164916deb47477be3e1b5bf433b839e967546b46d3b913ba6db0b28f4",
+  "go": "go version go1.26.3 linux/amd64",
+  "go_compiler_source_pins": [],
+  "native_reexecution": false,
+  "prior_candidate": {
+    "diagnostic": {
+      "code": "typed-ir-unsupported",
+      "column": 2,
+      "detail": "go indirect invocation requires an immutable checked function parameter",
+      "line": 78,
+      "path": "func5.go"
+    },
+    "path": "testdata/typed_ir/go-parent-global-callable/retained-1063.json",
+    "sha256": "8addcd9667ded3ed2af6463d5970a312fcc0567e24a4b25a5b00a70abdd9a3eb"
+  },
+  "prior_native": {
+    "artifact": 17870752741,
+    "artifact_sha256": "6ee3e6783e3c71ce44d5fdac2d9cddf20bd6bd3bac27b0697ed16cb9982a8d09",
+    "pr": 1063,
+    "receipt_path": "testdata/typed_ir/go-parent-global-callable/retained-1063.json",
+    "receipt_sha256": "8addcd9667ded3ed2af6463d5970a312fcc0567e24a4b25a5b00a70abdd9a3eb",
+    "run": 51843326908
+  },
+  "rust": "rustc 1.93.1 (01f6ddf75 2026-02-11)\nbinary: rustc\ncommit-hash: 01f6ddf7588f42ae2d7eb0a2f21d44e8e96674cf\ncommit-date: 2026-02-11\nhost: x86_64-unknown-linux-gnu\nrelease: 1.93.1\nLLVM version: 21.1.8\n",
+  "schema": "rusty-gopher-ordinary-measured-feature-retry/v1",
+  "selection_sha256": "1f78e4780d224eae3c4950542d0c7e127f079293675cc9cb3f7359616610ad8d"
+}

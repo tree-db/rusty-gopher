@@ -211,7 +211,7 @@ func prepareTypedIRNegativeShiftMarker(p *IRProgram,b *typedIRInstanceBindings,o
                             op,ok:=ast.Unparen(x).(*ast.BinaryExpr)
                             return ok&&op.Op==i.Token&&typedIRMethodSiteIdentical(owner.Info.TypeOf(op.Y),count)
                         })
-                        if !ok||expr==nil{return nil}
+                        if (!ok||expr==nil)&&!typedIRNegativeShiftCompoundSite(p,b,owner,f,block.ID,index,i,count){return nil}
                         plan.sites[key]=typedIRNegativeShiftOperands{
                             op:i.Token,left:i.Inputs[0],right:i.Inputs[1],result:i.Results[0],span:i.Span}
                     default:return nil // No division, remainder or unknown trap.

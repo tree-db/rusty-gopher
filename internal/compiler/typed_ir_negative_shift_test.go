@@ -56,6 +56,30 @@ func main(){defer note(1);x:=4;n:=-1;println(x<<n)}
 func note(n int){println(n)}
 func main(){defer note(1);x:=4;p:=&x;n:=-1;println(*p<<n)}
 `,false,true,false},
+        {"compound-0",`package main
+var value uint64
+func note(n int){println(n,value)}
+func sample(n int) int{value=6;println(91,value);return n}
+func run(n int){defer note(1);defer note(2);value<<=sample(n);println(92,value)}
+func main(){value=3;run(2);println(93,value);value=7;run(-1);println(94,value)}
+`,true,false,false},
+        {"compound-1",`package main
+type Count int8
+var value int64
+func note(n int){println(n,value)}
+func sample(n Count) Count{value=-64;println(81,value);return n}
+func run(n Count){defer note(3);defer note(4);value>>=sample(n);println(82,value)}
+func main(){value=12;run(2);println(83,value);value=7;run(-1);println(84,value)}
+`,true,false,false},
+        {"compound-2",`package main
+var value int
+func note(n int){value<<=n;println(value)}
+func main(){value=5;defer note(1);n:=-1;value>>=n;println(value)}
+`,false,true,false},
+        {"compound-3",`package main
+func note(n int){println(n)}
+func main(){x:=4;p:=&x;n:=-1;defer note(x);*p<<=n;println(x)}
+`,false,true,false},
         {"knownNonnegative",`package main
 func note(n int){println(n)}
 func main(){defer note(1);x:=4;p:=&x;println(*p<<2)}
@@ -89,6 +113,20 @@ func main(){x:=4;n:=1;println(x<<n)}
                     if err!=nil||!marker{t.Fatalf("different checked site route: %v",err)}
                     if marker,err=plan.marker(p,key.fn,key.block,key.index,site.op,site.left,0);err==nil||marker{
                         t.Fatal("detached changed actual shift operand admitted")
+                    }
+                    if strings.HasPrefix(row.name,"compound-"){
+                        actual:=key.fn.Blocks[key.block].Instrs[key.index]
+                        count:=typedIRMethodSiteValueType(p,key.fn,site.right)
+                        owner:=p.SourcePackage(key.fn.Package)
+                        if !typedIRNegativeShiftCompoundSite(p,b,owner,key.fn,key.block,key.index,actual,count){
+                            t.Fatal("missing actual compound slot transaction proof")
+                        }
+                        store:=&key.fn.Blocks[key.block].Instrs[key.index+1]
+                        original:=*store
+                        store.Places=[]IRPlaceID{0}
+                        accepted:=typedIRNegativeShiftCompoundSite(p,b,owner,key.fn,key.block,key.index,actual,count)
+                        *store=original
+                        if accepted{t.Fatal("different actual compound destination admitted")}
                     }
                 }
             }else if row.refuse{

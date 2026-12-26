@@ -1,0 +1,93 @@
+{
+  "cases": [
+    {
+      "comparison": "exact-raw-streams-and-status",
+      "id": "func5",
+      "mapped": {
+        "path": "src/go/func5.rs",
+        "sha256": "4cb0684bf2c4662267d72cf4821acd86b1d4eaf0a6645415ed41414bf531214a"
+      },
+      "native": {
+        "exit": 0,
+        "stderr": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+        "stdout": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+      },
+      "native_reexecution": false,
+      "neutral": false,
+      "neutral_native_executed": false,
+      "prior_primary": {
+        "code": "typed-ir-unsupported",
+        "column": 2,
+        "detail": "go indirect invocation requires an immutable checked function parameter",
+        "line": 78,
+        "path": "func5.go"
+      },
+      "profiles": {
+        "debug": {
+          "binary_sha256": "f4c17ec731740d9a52af260dce3c6cfbbf33096937a65770ce84596a61a9a34f",
+          "build": {
+            "exit": 0,
+            "stderr": "c6ebfb53b3f5e8d8a499dcab5ec0ed7d0e4294f4847b1339472061cbeea95b2f",
+            "stdout": "36da8ea4ed13fb71c08ac4ca5c4bd5871615b63846d2d79cbc5f08a7ce0a9315"
+          },
+          "dep_info_sha256": "dfa1b059a85d3cf179f468eb5ff3a29485832615fcb939159166d8b014222445",
+          "run": {
+            "exit": 0,
+            "stderr": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+            "stdout": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+          },
+          "status": "pass"
+        },
+        "release": {
+          "binary_sha256": "8386ad2cdcaf77b13064a0779614d64788228f0ffe16aaa849d410afaacb447e",
+          "build": {
+            "exit": 0,
+            "stderr": "e7095335a6d5f682067bbf56f07bb2873bf8091e13a539fed236c184f15c6015",
+            "stdout": "fce0846f80a8618efe8e1b5902f450b34417ba79a485c84638d889dc8a860b97"
+          },
+          "dep_info_sha256": "a5470bcc184291e968458c9b6c54c7432f845493ffe826384be723999fa3e3f4",
+          "run": {
+            "exit": 0,
+            "stderr": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+            "stdout": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+          },
+          "status": "pass"
+        }
+      },
+      "retained_neutral_oracle": false,
+      "source_sha256": "704d721f8c593445d80aac62807bf7cd14ca50e2649873eb2449307394a892b8",
+      "status": "pass",
+      "translation": {
+        "exit": 0,
+        "stderr": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+        "stdout": "015b104d274d16e1da471698a31feb54b7063333a9f7f4715a936a5062550868"
+      }
+    }
+  ],
+  "compiler_sha256": "3195a11164916deb47477be3e1b5bf433b839e967546b46d3b913ba6db0b28f4",
+  "go": "go version go1.26.3 linux/amd64",
+  "go_compiler_source_pins": [],
+  "native_reexecution": false,
+  "prior_candidate": {
+    "diagnostic": {
+      "code": "typed-ir-unsupported",
+      "column": 2,
+      "detail": "go indirect invocation requires an immutable checked function parameter",
+      "line": 78,
+      "path": "func5.go"
+    },
+    "path": "testdata/typed_ir/go-parent-global-callable/retained-1063.json",
+    "sha256": "8addcd9667ded3ed2af6463d5970a312fcc0567e24a4b25a5b00a70abdd9a3eb"
+  },
+  "prior_native": {
+    "artifact": 17870752741,
+    "artifact_sha256": "6ee3e6783e3c71ce44d5fdac2d9cddf20bd6bd3bac27b0697ed16cb9982a8d09",
+    "pr": 1063,
+    "receipt_path": "testdata/typed_ir/go-parent-global-callable/retained-1063.json",
+    "receipt_sha256": "8addcd9667ded3ed2af6463d5970a312fcc0567e24a4b25a5b00a70abdd9a3eb",
+    "run": 51843326908
+  },
+  "rust": "rustc 1.93.1 (01f6ddf75 2026-02-11)\nbinary: rustc\ncommit-hash: 01f6ddf7588f42ae2d7eb0a2f21d44e8e96674cf\ncommit-date: 2026-02-11\nhost: x86_64-unknown-linux-gnu\nrelease: 1.93.1\nLLVM version: 21.1.8\n",
+  "schema": "rusty-gopher-ordinary-measured-feature-retry/v1",
+  "selection_sha256": "841227aabd0e4216d2dfc926ac9fe7f483ac56a466f9bb0a520c9fed3860bc23"
+}
