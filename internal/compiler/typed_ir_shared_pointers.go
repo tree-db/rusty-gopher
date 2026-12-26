@@ -28,6 +28,7 @@ type typedIRSharedPointerPlan struct {
     emptyInterface bool
     spawned map[IRSymbolID]*IRFunction
     interfaceSites map[typedIRSharedInterfaceSite]typedIRSharedInterfaceBinding
+    selectSites map[typedIRSharedInterfaceSite]typedIRSharedSelectBinding
 }
 
 func typedIRContainsPointer(t types.Type, seen map[types.Type]bool) bool {
@@ -136,7 +137,7 @@ func prepareTypedIRSharedPointers(p *IRProgram, q *typedIRInterfacePlanner) (*ty
     // even a presently unreferenced source slot must not be emitted as
     // an alternate Rc root for a selected SharedPtr type.
     for _,sym:=range p.Symbols[1:] { if sym.Kind==IRSymbolVar && (sym.Global||sym.External) { return fail("global or external variable storage") } }
-    plan:=&typedIRSharedPointerPlan{program:p,values:map[IRTypeID]bool{},emptyInterface:empty,spawned:map[IRSymbolID]*IRFunction{},interfaceSites:map[typedIRSharedInterfaceSite]typedIRSharedInterfaceBinding{}}
+    plan:=&typedIRSharedPointerPlan{program:p,values:map[IRTypeID]bool{},emptyInterface:empty,spawned:map[IRSymbolID]*IRFunction{},interfaceSites:map[typedIRSharedInterfaceSite]typedIRSharedInterfaceBinding{},selectSites:map[typedIRSharedInterfaceSite]typedIRSharedSelectBinding{}}
     outer:=map[*IRFunction]map[IRSymbolID]bool{}
     if empty {
         if q==nil||q.program!=p||q.stock==nil||q.stock.program!=p||q.stock.bindings==nil||q.inventoryPending{return fail("missing complete checked dynamic/closure owner")}
@@ -226,6 +227,8 @@ func prepareTypedIRSharedPointers(p *IRProgram, q *typedIRInterfacePlanner) (*ty
                     } }
                 case IRBox,IRTypeAssert:
                     if !empty||!plan.bindInterfaceSite(q,f,i){return fail("unproved finite empty-interface box or assertion")}
+                case IRSelectCommit:
+                    if !plan.bindSelectSite(f,i){return fail("unproved finite shared empty-interface select")}
                 case IRGoClosure:
                     if !empty||plan.spawned[i.Symbol]==nil||f.InitOwner{return fail("unproved spawned empty-interface closure")}
                 case IRCall,IRGo:

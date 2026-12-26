@@ -1,0 +1,41 @@
+{
+  "schema": "rusty-gopher-ordinary-measured-feature-retry/v1",
+  "go": "go1.26.3",
+  "target": "linux/amd64",
+  "upstream": "golang/go",
+  "commit": "2dc996f71b0ebafb77e64433e58333e049488a3c",
+  "license_sha256": "911f8f5782931320f5b8d1160a76365b83aea6447ee6c04fa6d5591467db9dad",
+  "purpose": "Candidate-only affected unchanged official func5 whole command after actual qualified parent-sampled entry-global callable proof. Retain the exact previous native and measured line78 refusal; first current affected translation and genuinely new Go-free Rust only if emitted. No prior native or Rust execution.",
+  "prior_native": {
+    "pr": 1063,
+    "run": 51843326908,
+    "artifact": 17870752741,
+    "artifact_sha256": "6ee3e6783e3c71ce44d5fdac2d9cddf20bd6bd3bac27b0697ed16cb9982a8d09",
+    "receipt_path": "testdata/typed_ir/go-parent-global-callable/retained-1063.json",
+    "receipt_sha256": "8addcd9667ded3ed2af6463d5970a312fcc0567e24a4b25a5b00a70abdd9a3eb"
+  },
+  "prior_candidate": {
+    "path": "testdata/typed_ir/go-parent-global-callable/retained-1063.json",
+    "sha256": "8addcd9667ded3ed2af6463d5970a312fcc0567e24a4b25a5b00a70abdd9a3eb",
+    "diagnostic": {
+      "code": "typed-ir-unsupported",
+      "column": 2,
+      "detail": "go indirect invocation requires an immutable checked function parameter",
+      "line": 78,
+      "path": "func5.go"
+    }
+  },
+  "cases": [
+    {
+      "id": "func5",
+      "source": {
+        "path": "test/func5.go",
+        "bytes": 1521,
+        "git": "2e058be7e6e19526fb24502964b5466d6e3fa86a",
+        "sha256": "704d721f8c593445d80aac62807bf7cd14ca50e2649873eb2449307394a892b8"
+      },
+      "required_pass": true,
+      "output": null
+    }
+  ]
+}

@@ -116,7 +116,13 @@ func verifyTypedIRGoIndirectInstruction(p *IRProgram,f *IRFunction,i IRInstr)err
         i.BoundMask!=0||len(i.CompositeKeys)!=0||i.Token!=0||i.Constant!=nil||i.Index!=0{return bad()}
     call:=typedIRGoIndirectSource(p,f,i)
     param,ok:=typedIRGoIndirectParameter(p,f,call)
-    if !ok||len(i.Inputs)!=param.signature.Params().Len(){return bad()}
+    if !ok{
+        global,ok:=typedIRGoGlobalSource(p,f,call)
+        if !ok{return bad()}
+        if _,ok=typedIRGoGlobalSite(p,f,i,global);!ok{return bad()}
+        return nil
+    }
+    if len(i.Inputs)!=param.signature.Params().Len(){return bad()}
     typ:=func(id IRTypeID)types.Type{if id==0||int(id)>=len(p.Types){return nil};return p.Types[id].Go}
     valueType:=func(v IRValueID)types.Type{if v==0||int(v)>=len(f.Values){return nil};return typ(f.Values[v].Type)}
     if typ(i.Type)==nil||valueType(i.Callee)==nil||!types.Identical(typ(i.Type),param.signature)||!types.Identical(valueType(i.Callee),param.signature){return bad()}
@@ -184,7 +190,8 @@ func typedIRGoIndirectFamily(b *typedIRInstanceBindings,scheduler *typedIRRuntim
     if err:=verifyTypedIRGoIndirectInstruction(p,f,i);err!=nil{return nil,err}
     sourceCall:=typedIRGoIndirectSource(p,f,i)
     param,ok:=typedIRGoIndirectParameter(p,f,sourceCall)
-    if !ok||!typedIRStaticCallableFamilyBody(b,f){return fail()}
+    if !ok{return typedIRGoGlobalFamily(b,scheduler,f,i)}
+    if !typedIRStaticCallableFamilyBody(b,f){return fail()}
     if !typedIRGoArgumentsSend(p,f,i){return nil,fmt.Errorf("go indirect invocation argument is not a Send-compatible generated value")}
     actualParam:=b.Graph.Instance(f.Instance)
     if actualParam==nil||len(actualParam.Args)!=0||actualParam.Origin!=param.owner||

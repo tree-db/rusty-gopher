@@ -1,0 +1,166 @@
+{
+  "cases": [
+    {
+      "batch_diagnostics": {
+        "global_failure": null,
+        "sha256": "1428d75eb979e92e5e5ce41b8cfce24b7f417c51e435856c1c014876a46f3de7",
+        "summary": {
+          "dependency_blocked": 0,
+          "direct_failure": 1,
+          "local_ir_checked": 1,
+          "manual_selected": 0,
+          "not_selected": 12,
+          "unprobed": 0
+        }
+      },
+      "diagnostics": [
+        {
+          "code": "typed-ir-unsupported",
+          "column": 4,
+          "detail": "invalid typed IR: concurrent select requires Send-compatible checked channel elements",
+          "line": 181,
+          "path": "convT2X.go"
+        }
+      ],
+      "id": "convt2x",
+      "native": {
+        "exit": 0,
+        "stderr": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+        "stdout": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+      },
+      "native_build": {
+        "exit": 0,
+        "stderr": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+        "stdout": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+      },
+      "profiles": {},
+      "source_sha256": "4ce77c3ce7ab554a7ef92c7eb4f8452558f2fa11749335bbcaaf64b8ce3078d2",
+      "status": "structured-compiler-refusal",
+      "translation": {
+        "exit": 2,
+        "stderr": "03e2762786d94514bc767176681c5754ab34552f72d10f6f5dd12c99e95a07b7",
+        "stdout": "9a8d2b37e80c76436954a1ff12e0173aeaf67c1d2898801dd0be8a7ea2ff2366"
+      },
+      "upstream": "test/convT2X.go"
+    },
+    {
+      "id": "closure7",
+      "mapped": {
+        "path": "src/go/closure7.rs",
+        "sha256": "36c6ab8802d850725b652560d443db1863666cd1d0a3c7715e3c7fd34251bee3"
+      },
+      "native": {
+        "exit": 0,
+        "stderr": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+        "stdout": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+      },
+      "native_build": {
+        "exit": 0,
+        "stderr": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+        "stdout": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+      },
+      "profiles": {
+        "debug": {
+          "binary_sha256": "6ade5a28127e25375930e8f3b0bb323cc76971f4670804e4ce44eedf1f1c3bf8",
+          "build": {
+            "exit": 0,
+            "stderr": "1a01d4f7cbfab643882a200be9d9911d278fc48598656fb6aa0a533ba8845c90",
+            "stdout": "51a1e587d78b39a4d68d755e86f6ec31d5374da5fb02d011c5d55d77a63e7788"
+          },
+          "dependencies_sha256": "ca98a6d182c1817eba6e3f4ea2d4f127c8d21966a85d7fd0cec8545f2c126400",
+          "run": {
+            "exit": 0,
+            "stderr": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+            "stdout": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+          },
+          "status": "pass"
+        },
+        "release": {
+          "binary_sha256": "2e9c25670b05d37833d6618f14cea42be5c5599c70ec6f17370ef66195a20651",
+          "build": {
+            "exit": 0,
+            "stderr": "44e0be75e879ed1c433dee3995649382306b468844fc28ae30b189706c1b59d9",
+            "stdout": "134bf3f2785b30651e41ba96102874560b5ff84189ea90d05413bb55c247555a"
+          },
+          "dependencies_sha256": "1ec05bfa2572e80f85cab0d8826dea1cb73d3357edac4d2909e07376990238a6",
+          "run": {
+            "exit": 0,
+            "stderr": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+            "stdout": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+          },
+          "status": "pass"
+        }
+      },
+      "source_sha256": "843f45e3dd15d983164445b13d336657029379bcd9e5bd0f87ba2c0696af1055",
+      "status": "pass",
+      "translation": {
+        "exit": 0,
+        "stderr": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+        "stdout": "015b104d274d16e1da471698a31feb54b7063333a9f7f4715a936a5062550868"
+      },
+      "upstream": "test/closure7.go"
+    },
+    {
+      "id": "initcomma",
+      "mapped": {
+        "path": "src/go/initcomma.rs",
+        "sha256": "239fcfa52ebcbaff2b6cbf672a1cc73f0b1ddc2a887ae5f88ef0c860ed3a77f0"
+      },
+      "native": {
+        "exit": 0,
+        "stderr": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+        "stdout": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+      },
+      "native_build": {
+        "exit": 0,
+        "stderr": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+        "stdout": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+      },
+      "profiles": {
+        "debug": {
+          "binary_sha256": "b50b87ce55eddb0cf8c0ff8b0d81eb093a569756a33e405ad951833a6ce54ae5",
+          "build": {
+            "exit": 0,
+            "stderr": "83aac29d1c13c560593e05d3059b629c1b8685d97d6a80a2e5407de4b764164b",
+            "stdout": "ab170876ed7ea1184b607711a709dd0b81ad3bcfbbc240ae73973ba8a8023bc8"
+          },
+          "dependencies_sha256": "7d40e28b69ccadc47c2627a062263d9daab9906e657dc8f10016f26362a389ca",
+          "run": {
+            "exit": 0,
+            "stderr": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+            "stdout": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+          },
+          "status": "pass"
+        },
+        "release": {
+          "binary_sha256": "61b5eae9b8a4cebab524e498bf74e35531e5af28a9ed6152eba601b1a03965ed",
+          "build": {
+            "exit": 0,
+            "stderr": "54051db5ecc27d2b66a2c2ab166108622af116431f56ec75c17a65ef7ae70eca",
+            "stdout": "3ee5ccfd47ed1a0bfa94eba38610ffe0dc167b940251af060eca2da49f31ad26"
+          },
+          "dependencies_sha256": "6c145c2a72fc0500a9994173f55c3ff844260ba56d236ecf0141aed780615aa9",
+          "run": {
+            "exit": 0,
+            "stderr": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+            "stdout": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+          },
+          "status": "pass"
+        }
+      },
+      "source_sha256": "7084820d0c34d5327d6758c39a60912bef17b3a1532e9087d2c9918a39e99896",
+      "status": "pass",
+      "translation": {
+        "exit": 0,
+        "stderr": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+        "stdout": "015b104d274d16e1da471698a31feb54b7063333a9f7f4715a936a5062550868"
+      },
+      "upstream": "test/initcomma.go"
+    }
+  ],
+  "compiler_sha256": "25085b6b7b4fb27bb6b1011d49ee9fc0d17f44a9f5b7781066eb682078c4d40a",
+  "go": "go version go1.26.3 linux/amd64",
+  "manifest_sha256": "b126427128d3da4ad42fd1c64fcba162131ca7bb5de0c31286d21411154c4126",
+  "rust": "rustc 1.93.1 (01f6ddf75 2026-02-11)\nbinary: rustc\ncommit-hash: 01f6ddf7588f42ae2d7eb0a2f21d44e8e96674cf\ncommit-date: 2026-02-11\nhost: x86_64-unknown-linux-gnu\nrelease: 1.93.1\nLLVM version: 21.1.8\n",
+  "schema": "rusty-gopher-ordinary-plain-run-baseline/v1"
+}

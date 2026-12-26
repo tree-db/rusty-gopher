@@ -1,0 +1,36 @@
+{
+  "schema": "rusty-gopher-ordinary-compound-shift/v1",
+  "go": "go1.26.3",
+  "target": "linux/amd64",
+  "rust": "1.93.1",
+  "runtime_GOTRACEBACK": "none",
+  "purpose": "Fresh checked ordinary direct scalar compound shift assignment with exact RHS sampling, post-sample left load, no store on negative body trap, LIFO and healthy diagnostic status. Existing marker proof scope only; no generalized unwind, traceback or callback signed trap grant.",
+  "cases": [
+    {
+      "id": "compound-left-global-order",
+      "source": "package main\nvar value uint64\nfunc note(n int){println(n,value)}\nfunc sample(n int) int{value=6;println(91,value);return n}\nfunc run(n int){defer note(1);defer note(2);value<<=sample(n);println(92,value)}\nfunc main(){value=3;run(2);println(93,value);value=7;run(-1);println(94,value)}\n",
+      "exit": 2,
+      "stderr": "91 6\n92 24\n2 24\n1 24\n93 24\n91 6\n2 6\n1 6\npanic: runtime error: negative shift amount\n"
+    },
+    {
+      "id": "compound-right-named-count",
+      "source": "package main\ntype Count int8\nvar value int64\nfunc note(n int){println(n,value)}\nfunc sample(n Count) Count{value=-64;println(81,value);return n}\nfunc run(n Count){defer note(3);defer note(4);value>>=sample(n);println(82,value)}\nfunc main(){value=12;run(2);println(83,value);value=7;run(-1);println(84,value)}\n",
+      "exit": 2,
+      "stderr": "81 -64\n82 -16\n4 -16\n3 -16\n83 -16\n81 -64\n4 -64\n3 -64\npanic: runtime error: negative shift amount\n"
+    },
+    {
+      "id": "compound-dynamic-deferred-count-refusal",
+      "source": "package main\nvar value int\nfunc note(n int){value<<=n;println(value)}\nfunc main(){value=5;defer note(1);n:=-1;value>>=n;println(value)}\n",
+      "exit": 2,
+      "stderr": "10\npanic: runtime error: negative shift amount\n",
+      "refusal": "negative signed shift may unwind a deferred source frame outside the checked language-trap profile"
+    },
+    {
+      "id": "compound-addressed-slot-refusal",
+      "source": "package main\nfunc note(n int){println(n)}\nfunc main(){x:=4;p:=&x;n:=-1;defer note(x);*p<<=n;println(x)}\n",
+      "exit": 2,
+      "stderr": "4\npanic: runtime error: negative shift amount\n",
+      "refusal": "negative signed shift may unwind a deferred source frame outside the checked language-trap profile"
+    }
+  ]
+}
