@@ -98,9 +98,10 @@ func typedIRReadablePackageDisambiguation(c typedIRReadablePackageCandidate,used
 // must not silently overwrite a planned package or physical counterpart.
 type typedIRReadableModulePaths struct{
 	files,dirs map[string]bool
+	explicitCounterparts map[string]bool
 }
 
-func (paths typedIRReadableModulePaths) claim(file string)error{
+func (paths typedIRReadableModulePaths) claim(file string,explicitCounterpart bool)error{
 	if file==""||file=="."||file==".."||path.IsAbs(file)||path.Clean(file)!=file||
 		strings.HasPrefix(file,"../")||strings.Contains(file,"\\")||
 		strings.ContainsRune(file,0){
@@ -112,10 +113,28 @@ func (paths typedIRReadableModulePaths) claim(file string)error{
 	if paths.files[file]||paths.dirs[file]{
 		return fmt.Errorf("readable module plan generated file collision at %q",file)
 	}
+	// Conventional implicit Rust module lookup considers both foo.rs
+	// and foo/mod.rs at any depth. An inventory of runtime assets does
+	// not establish explicit path attributes, so an asset involved in
+	// either form must conservatively reject the pair. Two checked Go
+	// counterparts are different: the emitter's private wrapper aliases
+	// explicitly name their paths, never performing implicit lookup.
+	if strings.HasSuffix(file,".rs"){
+		alternatives:=[]string{strings.TrimSuffix(file,".rs")+"/mod.rs"}
+		if path.Base(file)=="mod.rs"&&path.Dir(file)!="."{
+			alternatives=append(alternatives,path.Dir(file)+".rs")
+		}
+		for _,other:=range alternatives{
+			if paths.files[other]&&!(explicitCounterpart&&paths.explicitCounterparts[other]){
+				return fmt.Errorf("readable module plan ambiguous generated module paths %q and %q",file,other)
+			}
+		}
+	}
 	for dir:=path.Dir(file);dir!=".";dir=path.Dir(dir){
 		if paths.files[dir]{return fmt.Errorf("readable module plan generated file/directory collision at %q",dir)}
 	}
 	paths.files[file]=true
+	if explicitCounterpart{paths.explicitCounterparts[file]=true}
 	for dir:=path.Dir(file);dir!=".";dir=path.Dir(dir){paths.dirs[dir]=true}
 	return nil
 }
@@ -127,7 +146,7 @@ func planTypedIRReadableModules(p *IRProgram, reservedRoots, generatedPaths []st
 	plan:=&typedIRReadableModulePlan{packages:make(map[IRPackageID]string),files:make(map[IRFileID]string)}
 	usedRoots:=make(map[string]bool)
 	for _,n:=range reservedRoots{usedRoots[n]=true}
-	physical:=typedIRReadableModulePaths{files:make(map[string]bool),dirs:make(map[string]bool)}
+	physical:=typedIRReadableModulePaths{files:make(map[string]bool),dirs:make(map[string]bool),explicitCounterparts:make(map[string]bool)}
 	assets:=append([]string(nil),generatedPaths...)
 	sort.Strings(assets)
 	rootModulePaths:=map[string]string{}
@@ -149,7 +168,7 @@ func planTypedIRReadableModules(p *IRProgram, reservedRoots, generatedPaths []st
 		return nil
 	}
 	for _,file:=range assets{
-		if err:=physical.claim(file);err!=nil{return nil,err}
+		if err:=physical.claim(file,false);err!=nil{return nil,err}
 		if err:=claimRootModule(file);err!=nil{return nil,err}
 	}
 	paths:=make(map[string]bool)
@@ -200,7 +219,7 @@ func planTypedIRReadableModules(p *IRProgram, reservedRoots, generatedPaths []st
 				return nil,fmt.Errorf("readable module plan parser physical identity differs for file %d",fid)
 			}
 			counterpart:="src/go/"+strings.TrimSuffix(f.Path,".go")+".rs"
-			if err:=physical.claim(counterpart);err!=nil{return nil,err}
+			if err:=physical.claim(counterpart,true);err!=nil{return nil,err}
 			if err:=claimRootModule(counterpart);err!=nil{return nil,err}
 			filePaths[f.Path]=true
 			fileOwners[fid]=pkg.ID
@@ -253,7 +272,7 @@ func planTypedIRReadableModules(p *IRProgram, reservedRoots, generatedPaths []st
 		usedRoots[n]=true
 	}
 	for _,c:=range candidates{
-		if err:=physical.claim("src/"+plan.packages[c.id]+".rs");err!=nil{return nil,err}
+		if err:=physical.claim("src/"+plan.packages[c.id]+".rs",false);err!=nil{return nil,err}
 	}
 	// Check exact wrapper function/global identities, but do not reserve
 	// their emitted value names: Rust module aliases are in the type

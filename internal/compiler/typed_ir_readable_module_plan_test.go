@@ -326,7 +326,7 @@ func TestTypedIRReadableModulePlannerRejectsRootAssetCounterpartAmbiguity(t *tes
 	files["mod.go"]="package main\nconst UnusedMarker = 1\n"
 	p:=readableModulePlannerSource(t,files)
 	if _,err:=planTypedIRReadableModules(p,nil,nil);err!=nil{t.Fatal(err)}
-	if _,err:=planTypedIRReadableModules(p,nil,[]string{"src/go.rs"});err==nil||!strings.Contains(err.Error(),"ambiguous generated root module"){
+	if _,err:=planTypedIRReadableModules(p,nil,[]string{"src/go.rs"});err==nil||!strings.Contains(err.Error(),"ambiguous generated module paths"){
 		t.Fatalf("generated implicit go.rs conflicts with actual src/go/mod.rs counterpart: %v",err)
 	}
 }
@@ -379,4 +379,58 @@ func makeAdder(x int) func() int{return func() int{return x+1}}
 		t.Fatalf("actual global moved to wrong same-package counterpart: %v",err)
 	}
 	if _,err:=planTypedIRReadableModules(p,nil,nil);err!=nil{t.Fatalf("restored actual source identity no longer accepted: %v",err)}
+}
+
+func TestTypedIRReadableModulePlannerNestedExplicitCounterparts(t *testing.T){
+	const module="example.test/nested_explicit_counterparts"
+	both:=map[string]string{
+		"go.mod":"module "+module+"\n\ngo 1.26.0\n",
+		"main.go":`package main
+import child "example.test/nested_explicit_counterparts/foo"
+func main(){println(helper(),child.Value())}
+`,
+		"foo.go":"package main\nfunc helper() int {return 3}\n",
+		"foo/mod.go":"package foo\nfunc Value() int {return 5}\n",
+	}
+	p:=readableModulePlannerSource(t,both)
+	plan,err:=planTypedIRReadableModules(p,nil,nil)
+	if err!=nil{t.Fatalf("two actual explicitly named source counterparts are not implicit module ambiguity: %v",err)}
+	_,files:=readableModulePlannerByPath(p,plan)
+	if files["foo.go"]!="foo"||files["foo/mod.go"]!="mod_"{t.Fatalf("actual nested source aliases differ: %v",files)}
+
+	rootOnly:=map[string]string{
+		"go.mod":both["go.mod"],"foo.go":both["foo.go"],
+		"main.go":"package main\nfunc main(){println(helper())}\n",
+	}
+	childOnly:=map[string]string{
+		"go.mod":both["go.mod"],"foo/mod.go":both["foo/mod.go"],
+		"main.go":`package main
+import child "example.test/nested_explicit_counterparts/foo"
+func main(){println(child.Value())}
+`,
+	}
+	// Conventional implicit path pairs must reject in either direction
+	// if an actual counterpart is paired with an unproved generated asset.
+	for _,tc:=range []struct{files map[string]string;asset string}{
+		{rootOnly,"src/go/foo/mod.rs"},
+		{childOnly,"src/go/foo.rs"},
+	}{
+		p:=readableModulePlannerSource(t,tc.files)
+		if _,err:=planTypedIRReadableModules(p,nil,nil);err!=nil{t.Fatal(err)}
+		if _,err:=planTypedIRReadableModules(p,nil,[]string{tc.asset});err==nil||!strings.Contains(err.Error(),"ambiguous generated module paths"){
+			t.Fatalf("actual nested asset/counterpart ambiguity accepted %s: %v",tc.asset,err)
+		}
+	}
+	// Two generated files have no proof of independent explicit owners,
+	// even at deeper levels. Exercise both insertion orders directly.
+	for _,paths:=range [][]string{
+		{"src/runtime/deep/foo.rs","src/runtime/deep/foo/mod.rs"},
+		{"src/runtime/deep/foo/mod.rs","src/runtime/deep/foo.rs"},
+	}{
+		ledger:=typedIRReadableModulePaths{files:map[string]bool{},dirs:map[string]bool{},explicitCounterparts:map[string]bool{}}
+		if err:=ledger.claim(paths[0],false);err!=nil{t.Fatal(err)}
+		if err:=ledger.claim(paths[1],false);err==nil||!strings.Contains(err.Error(),"ambiguous generated module paths"){
+			t.Fatalf("nested generated implicit ambiguity accepted: %v",err)
+		}
+	}
 }
