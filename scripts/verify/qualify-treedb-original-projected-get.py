@@ -390,6 +390,48 @@ def retain_neutral_get_actual(shared,ctx,archive):
         previous();req(nd.census(retained)==before,"different exact retained previous actual neutral Get source and native/runtime proof")
     ctx.immutable_prior=immutable;immutable();ctx.check_source()
 
+# Retain the measured actual prior compiler/source refusal. The prior
+# executable and diagnosis are evidence only. The changed compiler is
+# freshly built and only its new translation is entered.
+PRIOR_GET_REFUSAL=(92567340,"90aedb153cb8b1632a314c919b0b8c3809ecee55f5636bb21d2f9bc9159cf928",961,
+    "370a4ed185c2aa88471d63922474a65a8ffea7ea128eae603c31b19c4c3d0c4a",284281998)
+def retain_actual_prior_get_refusal(shared,ctx,archive):
+    nd=ctx.nd;proof=ctx.proof;retained=proof/"RETAINED-PRIOR-ACTUAL-PROJECTED-GET-SOURCE-REFUSAL"
+    with shared.exact_known_archive(archive,PRIOR_GET_REFUSAL) as z:
+        ix,rows=shared.archive_index(z,PRIOR_GET_REFUSAL)
+        req(sum(r["bytes"] for r in rows.values())==PRIOR_GET_REFUSAL[4],"different exact actual prior Get source-refusal expanded size")
+        req(not any(n.startswith("generated-projected-methods-get/") for n in ix),"unexpected prior generated Get output")
+        specs=(
+            ("compiler-build.status.json",190,"cb233e98d61327609367ce482aebd9efa1c657721f56d86f54038563404a6895"),
+            ("translation.request.json",2060,"21e564ec178a9f62e5ff70f822ce34c15d2d5cee275856aed172aa6298fe70ff"),
+            ("translation.status.json",220,"ed4ef0feea00222afaa9f6c4768e44efadff59f547dae25b9c68af8fd8774b39"),
+            ("translation.stderr",5911845,"79f645cba74203505ef58c24ee396f2f15a83206628a43168d3b6fc53454b971"),
+            ("translation.stdout",0,sha(b"")),
+            ("STOP.json",201,"dbdd7f4c3567a2b7c1f39dd0aa39b15e15b15f7ec98c667b0b0c2b9daf1015af"),
+            ("ACTUAL-NEW-EXPLICIT-PROJECTED-GET-INPUTS.json",3726,"7f30e29511d937f2ee3fbb3ebd2b425042d4448e37e4026cf1b8b5d69b66f467"),
+        )
+        for name,size,digest in specs:
+            raw=shared.copy_member(nd,z,ix,rows,name,retained/name,digest)
+            req(len(raw)==size,"different exact prior Get raw source refusal member size")
+        compiler=shared.member(z,ix,rows,"go2rust","0649b8a914e68decc514f6731c74bced01525a3177f2e09e2ad85549cc72c8b0")
+        req(len(compiler)==51139542 and compiler.startswith(b"\x7fELF"),"different actual prior source-refused compiler ELF")
+        req(nd.object_json(nd.raw(retained/"compiler-build.status.json"))["exit"]==0
+            and nd.object_json(nd.raw(retained/"translation.status.json"))["exit"]==2
+            and nd.object_json(nd.raw(retained/"STOP.json"))=={
+                "phase":"actual_new_original_projected_methods_get_translation",
+                "reason":"actual new projected Get translation refused; exact raw status and stderr retained",
+                "translation_launched":True}
+            and b"unproved actual owned-byte source observer: unique actual generated source frame" in nd.raw(retained/"translation.stderr"),
+            "different exact measured prior Get source-frame refusal")
+        req(nd.raw(retained/"ACTUAL-NEW-EXPLICIT-PROJECTED-GET-INPUTS.json")==nd.raw(proof/"ACTUAL-NEW-EXPLICIT-PROJECTED-GET-INPUTS.json"),
+            "unexpected current authored Get input change against actual prior source-refusal custody")
+        nd.emit_json(retained/"ACTUAL-PRIOR-RAW-CENSUS.json",rows)
+    nd.emit(retained/"actual-prior-get-source-refusal.zip",nd.raw(archive,PRIOR_GET_REFUSAL[0],PRIOR_GET_REFUSAL[1]))
+    nd.readonly(retained);before=nd.census(retained);previous=ctx.immutable_prior
+    def immutable():
+        previous();req(nd.census(retained)==before,"different immutable measured prior Get compiler/source refusal custody")
+    ctx.immutable_prior=immutable;immutable();ctx.check_source()
+
 def qualify_source(a,shared,has,runtime):
     ctx=shared.prepare_retained_observer_inputs(a)
     nd=ctx.nd;proof=ctx.proof
@@ -402,6 +444,8 @@ def qualify_source(a,shared,has,runtime):
     pins_raw=nd.raw(ctx.repo/(FIXTURE+"projection-source-pins.json"),5290,SOURCE_PINS_SHA);pins=nd.object_json(pins_raw)
     assets={m:(FIXTURE+name,{"bytes":size,"sha256":digest}) for m,(name,stage,size,digest) in ASSETS.items()}
     outer=explicit_projected_get_inputs(shared,ctx,previous,pins,assets)
+    shared.PHASE="retain_exact_prior_actual_get_source_refusal_without_execution"
+    retain_actual_prior_get_refusal(shared,ctx,a.prior_get_refusal_artifact)
     compiler,compiler_pin=shared.build_fresh_integrated_compiler(ctx)
     output=proof/"generated-projected-methods-get"
     result=shared.run_fresh_integrated_translation(ctx,compiler,outer,output,"actual_new_original_projected_methods_get_translation")
@@ -487,7 +531,7 @@ def main():
     parser=argparse.ArgumentParser(description=__doc__);parser.add_argument("mode",choices=("source","runtime"))
     if initial.mode=="source":
         shared.add_retained_observer_source_arguments(parser)
-        for name in ("projected-source-artifact","projected-runtime-artifact","maintained-has-source-artifact","neutral-get-artifact"):
+        for name in ("projected-source-artifact","projected-runtime-artifact","maintained-has-source-artifact","neutral-get-artifact","prior-get-refusal-artifact"):
             parser.add_argument("--"+name,type=Path,required=True)
     else:runtime.add_frozen_runtime_arguments(parser)
     a=parser.parse_args()
