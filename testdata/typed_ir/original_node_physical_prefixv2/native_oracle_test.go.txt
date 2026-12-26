@@ -1,0 +1,63 @@
+package node
+
+// This one native oracle observes the exact original private and public
+// PrefixV2 value paths on four authenticated immutable retained leaf
+// pages. The host independently authenticates page bytes and the compiler
+// output; no expected values or replacement decoder enter this test.
+import (
+    "bytes"
+    "crypto/sha256"
+    "encoding/hex"
+    "fmt"
+    "os"
+    "path/filepath"
+    "testing"
+
+    "treedb.dev/engine/page"
+)
+
+func TestRustyGopherPhysicalPrefixV2ValueView(t *testing.T) {
+    dir:=os.Getenv("RG_NODE_LEAF_DIR")
+    if dir==""||!filepath.IsAbs(dir)||filepath.Clean(dir)!=dir{t.Fatal("canonical absolute authenticated raw leaf directory required")}
+    actual,err:=filepath.EvalSymlinks(dir)
+    if err!=nil||actual!=dir{t.Fatal("exact leaf directory",err)}
+    rows:=0
+    for leaf:=0;leaf<4;leaf++{
+        path:=filepath.Join(dir,fmt.Sprintf("leaf-%d.bin",leaf))
+        stat,err:=os.Lstat(path)
+        if err!=nil||!stat.Mode().IsRegular()||stat.Size()!=4096{t.Fatal("actual regular raw leaf length",leaf,err)}
+        raw,err:=os.ReadFile(path)
+        if err!=nil||len(raw)!=4096{t.Fatal("actual raw retained leaf",leaf,err)}
+        before:=sha256.Sum256(raw)
+        n:=NewNodeView(raw)
+        if n.Type()!=page.PageTypeLeaf||n.rawFlags()!=0xf044||!n.leafColumnar()||!n.leafPrefixCompressed()||!n.leafPrefixV2()||
+            !n.leafPackedValuePtr()||!n.leafEntryRevisions()||n.Count()==0{t.Fatal("unsupported actual retained columnar PrefixV2 packed revision leaf",leaf)}
+        for row:=uint16(0);row<n.Count();row++{
+            flags,start,end,err:=n.leafColumnarPrefixV2ValueMetaAt(row)
+            if err!=nil||start<0||end<start||end>len(raw){t.Fatal("actual original value directory",leaf,row,err)}
+            revision,err:=n.leafColumnarPrefixV2RevisionAt(row)
+            if err!=nil{t.Fatal("actual original entry revision",leaf,row,err)}
+            direct,directPtr,directFlags,err:=n.getLeafValueViewColumnarPrefixV2(row)
+            if err!=nil{t.Fatal("actual original selected value view",leaf,row,err)}
+            value,ptr,viewFlags,viewRev,err:=n.GetLeafValueViewWithRevision(row)
+            if err!=nil||viewFlags!=flags||directFlags!=flags||viewRev!=revision||ptr!=directPtr||
+                (value==nil)!=(direct==nil)||!bytes.Equal(value,direct){t.Fatal("different actual original selected public/private value view",leaf,row,err)}
+            if flags&FlagTombstone!=0{
+                if value!=nil||ptr!=(page.ValuePtr{}){t.Fatal("actual original tombstone value view",leaf,row)}
+            }else if flags&FlagPointer!=0{
+                if value!=nil||end-start!=page.PackedValuePtrSize||ptr!=page.DecodePackedValuePtr(raw[start:end]){
+                    t.Fatal("actual original packed pointer value view",leaf,row)
+                }
+            }else if value==nil||ptr!=(page.ValuePtr{})||!bytes.Equal(value,raw[start:end]){
+                t.Fatal("actual original inline value view",leaf,row)
+            }
+            if _,err=fmt.Fprintf(os.Stderr,"leaf=%d page=%d row=%d flags=%d start=%d end=%d revision=%d nil=%t len=%d value_hex=%s offset=%d length=%d file_id=%d\n",
+                leaf,n.PageID(),row,flags,start,end,revision,value==nil,len(value),hex.EncodeToString(value),ptr.Offset,ptr.Length,ptr.FileID);err!=nil{
+                t.Fatal("actual original value observation write",err)
+            }
+            rows++
+        }
+        if sha256.Sum256(raw)!=before{t.Fatal("original node view mutated retained page bytes",leaf)}
+    }
+    if rows!=597{t.Fatal("different actual physical retained row count",rows)}
+}
