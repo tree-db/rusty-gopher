@@ -33,12 +33,16 @@ func main(){c:=make(chan any,1);go worker(c);data:=[]int{2,4};println(score(data
 func worker(c chan int,p *int){*p+=2;c<-*p}
 func main(){values:=[]int{4,9};c:=make(chan int,1);go worker(c,&values[0]);println(<-c,values[0])}
 `,false,false},
-  {"ordinary-reference-header-copied-then-enters-channel-refused",`package main
+  {"shared-reference-header-copy-enters-channel",`package main
 func worker(c chan any,done chan bool){v:=<-c;_,ok:=v.(*int);done<-ok}
 func main(){v:=5;var header any=&v;copyHeader:=header;c:=make(chan any,1);done:=make(chan bool,1);go worker(c,done);c<-copyHeader;println(<-done)}
 `,false,false},
   {"captured-parent-slice-is-not-ordinary-local-refused",`package main
 func main(){values:=[]int{4,9};c:=make(chan any,1);go func(){values[0]++;c<-values[0]}();println((<-c).(int),values[0])}
+`,false,false},
+  {"ordinary-map-header-copy-transport-refused",`package main
+func worker(c chan any,done chan bool){value:=<-c;_,ok:=value.(map[int]int);done<-ok}
+func main(){m:=map[int]int{1:5};var h any=m;copied:=h;c:=make(chan any,1);done:=make(chan bool,1);go worker(c,done);c<-copied;println(<-done)}
 `,false,false},
  }
  for _,row:=range rows{t.Run(row.name,func(t *testing.T){
@@ -58,6 +62,28 @@ func main(){values:=[]int{4,9};c:=make(chan any,1);go func(){values[0]++;c<-valu
   if err=q.bindDynamicMethods(b);err!=nil{t.Fatal(err)}
   if err=verifyTypedIR(p);err!=nil{t.Fatal(err)}
   plan,err:=prepareTypedIRSharedPointers(p,q)
+  if row.name=="shared-reference-header-copy-enters-channel"{
+   // Existing shared pointer interface transport, not an ordinary
+   // reference-region grant. The source-only initial expectation of
+   // refusal was false: test the actual shared alias/transport carrier.
+   if err!=nil||plan==nil||!plan.emptyInterface{t.Fatalf("existing shared pointer interface path lost: %v",err)}
+   entry:=p.Function(p.Entry);formed,sent:=false,false
+   for _,block:=range entry.Blocks[1:]{for j,i:=range block.Instrs{
+    if i.Op==IRAddress&&len(i.Results)==1&&len(i.Places)==1{
+     formed=true
+     if plan.region.value(entry,i.Results[0])||plan.region.place(entry,i.Places[0])||plan.region.at(entry,block.ID,j,i){t.Fatal("worker-carried pointer formation incorrectly made ordinary")}
+    }
+    if i.Op==IRChanSend&&len(i.Inputs)==2{
+     sent=true
+     if plan.region.value(entry,i.Inputs[1])||plan.region.at(entry,block.ID,j,i){t.Fatal("actual shared header send incorrectly made ordinary")}
+    }
+   }}
+   if !formed||!sent{t.Fatal("missing actual pointer + header transport source")}
+   if err=emitTypedIR(p,q);err!=nil{t.Fatal(err)}
+   rs:=string(p.Compiler.files["src/go/program.rs"])
+   for _,m:=range []string{"crate::go_shared_memory::SharedPtr<","crate::go_shared_empty_interface::SharedInterface","std::thread::spawn(move ||"}{if !strings.Contains(rs,m){t.Fatal("missing existing shared carrier "+m)}}
+   return
+  }
   if !row.positive{
    if err==nil||plan!=nil{t.Fatal("actual mixed/transport/captured reference entered ordinary carrier")};return
   }

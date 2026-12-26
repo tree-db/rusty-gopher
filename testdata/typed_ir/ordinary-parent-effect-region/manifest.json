@@ -67,13 +67,27 @@
       "refuse": true
     },
     {
-      "id": "ordinary-reference-header-copied-then-enters-channel-refused",
+      "id": "shared-reference-header-copy-enters-channel",
       "source": "package main\nfunc worker(c chan any,done chan bool){v:=<-c;_,ok:=v.(*int);done<-ok}\nfunc main(){v:=5;var header any=&v;copyHeader:=header;c:=make(chan any,1);done:=make(chan bool,1);go worker(c,done);c<-copyHeader;println(<-done)}\n",
-      "refuse": true
+      "expected": "true\n",
+      "markers": [
+        "crate::go_shared_memory::SharedPtr<",
+        "crate::go_shared_empty_interface::SharedInterface",
+        "std::thread::spawn(move ||"
+      ],
+      "linked_runtime": [
+        "go_shared_memory.rs",
+        "go_shared_empty_interface.rs"
+      ]
     },
     {
       "id": "captured-parent-slice-is-not-ordinary-local-refused",
       "source": "package main\nfunc main(){values:=[]int{4,9};c:=make(chan any,1);go func(){values[0]++;c<-values[0]}();println((<-c).(int),values[0])}\n",
+      "refuse": true
+    },
+    {
+      "id": "ordinary-map-header-copy-transport-refused",
+      "source": "package main\nfunc worker(c chan any,done chan bool){value:=<-c;_,ok:=value.(map[int]int);done<-ok}\nfunc main(){m:=map[int]int{1:5};var h any=m;copied:=h;c:=make(chan any,1);done:=make(chan bool,1);go worker(c,done);c<-copied;println(<-done)}\n",
       "refuse": true
     }
   ]
