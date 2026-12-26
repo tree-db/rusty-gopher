@@ -136,6 +136,114 @@ func typedIRSelectedVisitSourceObjects(info *types.Info,n ast.Node,visit func(ty
 	return rejected
 }
 
+// The v2 archive-resource proof also inspects source that the hand replacement
+// removed from demand expansion. A concrete call or callable reference in such
+// a body can enter a private helper (including one in another selected package)
+// that the actual instance graph never expands. Traverse only exact checked
+// source declarations, without creating demand roots. When dispatch or source
+// ownership is unknown, no original-source no-entry proof is available.
+func typedIRSelectedSourceV2ReplacedClosure(g *typedIRInstanceGraph, pkg *Package, root *ast.FuncDecl, origin *types.Func, sourceUses func(*Package,ast.Node)error)error{
+	fail:=func(n ast.Node)error{
+		if n==nil{return fmt.Errorf("unproved v2 replaced-source callable closure")}
+		return fmt.Errorf("unproved v2 replaced-source callable closure at checked source position %d",n.Pos())
+	}
+	if g==nil||pkg==nil||root==nil||origin==nil||sourceUses==nil{return fail(nil)}
+	type work struct{p *Package;d *ast.FuncDecl;fn *types.Func}
+	queue:=[]work{{pkg,root,origin}}
+	seen:=map[*types.Func]bool{origin:true}
+	for i:=0;i<len(queue);i++{
+		x:=queue[i]
+		if x.p==nil||x.p.Type==nil||x.p.Info==nil||x.d==nil||x.d.Body==nil||x.d.Name==nil||
+			x.fn==nil||x.fn.Origin()!=x.fn||x.fn.Pkg()!=x.p.Type||x.p.Info.Defs[x.d.Name]!=x.fn||
+			g.packages[x.p.Type]!=x.p{return fail(nil)}
+		decl,ok:=g.decls[x.fn]
+		if !ok||decl.p!=x.p||decl.decl!=x.d{return fail(x.d)}
+		// Rejoin the physical checked source and run the existing selected-bodyless
+		// and private-global refusal before adding any proof-only source edges.
+		if err:=sourceUses(x.p,x.d.Body);err!=nil{return err}
+		var invalid error
+		ast.Inspect(x.d.Body,func(n ast.Node)bool{
+			if invalid!=nil{return false}
+			switch expr:=n.(type){
+			case *ast.CallExpr:
+				if !typedIRSelectedSourceV2DirectSourceCall(x.p.Info,expr){invalid=fail(expr)}
+			case *ast.RangeStmt:
+				// Range over a function invokes a callable without a CallExpr.
+				// This additional source proof has no iterator callback dispatch.
+				typ:=x.p.Info.TypeOf(expr.X)
+				if typ==nil{invalid=fail(expr);break}
+				if _,ok:=typ.Underlying().(*types.Signature);ok{invalid=fail(expr)}
+				if _,ok:=typ.(*types.TypeParam);ok{invalid=fail(expr)}
+			}
+			return invalid==nil
+		})
+		if invalid!=nil{return invalid}
+		if err:=typedIRSelectedVisitSourceObjects(x.p.Info,x.d.Body,func(obj types.Object,n ast.Node)error{
+			fn,ok:=obj.(*types.Func)
+			if !ok{return nil}
+			fn=fn.Origin()
+			if fn==nil{return fail(n)}
+			if seen[fn]{return nil}
+			target,ok:=g.decls[fn]
+			if !ok||target.p==nil||target.decl==nil||target.decl.Body==nil{return fail(n)}
+			seen[fn]=true
+			queue=append(queue,work{target.p,target.decl,fn})
+			return nil
+		});err!=nil{return err}
+	}
+	return nil
+}
+
+// Conversions and actual universe builtins do not invoke a callable's source.
+// All other calls require a statically checked concrete function or method.
+// In particular a variable/field of function type, interface dispatch, generic
+// call instantiation, or immediate function literal is not a v2 proof edge.
+func typedIRSelectedSourceV2DirectSourceCall(info *types.Info,call *ast.CallExpr)bool{
+	if info==nil||call==nil||call.Fun==nil{return false}
+	if tv,ok:=info.Types[call.Fun];ok&&tv.IsType(){return true}
+	var e ast.Expr=call.Fun
+	for{
+		p,ok:=e.(*ast.ParenExpr)
+		if !ok{break}
+		e=p.X
+	}
+	var obj types.Object
+	switch f:=e.(type){
+	case *ast.Ident:
+		obj=info.Uses[f]
+	case *ast.SelectorExpr:
+		if sel:=info.Selections[f];sel!=nil{
+			if sel.Kind()!=types.MethodVal&&sel.Kind()!=types.MethodExpr||sel.Recv()==nil{return false}
+			if _,ok:=sel.Recv().Underlying().(*types.Interface);ok{return false}
+			obj=sel.Obj()
+		}else{obj=info.Uses[f.Sel]}
+	default:return false
+	}
+	switch fn:=obj.(type){
+	case *types.Builtin:
+		if types.Universe.Lookup(fn.Name())!=fn{return false}
+		if fn.Name()=="panic"{
+			// Native fatal panic reporting can implicitly invoke a payload's
+			// Error or String method even without a source CallExpr for it.
+			// Prove this payload has no user-defined method set; keep ordinary
+			// nested evaluation calls in the checked closure visitor.
+			if len(call.Args)!=1||call.Ellipsis.IsValid(){return false}
+			payload:=info.TypeOf(call.Args[0])
+			if payload==nil{return false}
+			basic,ok:=types.Unalias(payload).(*types.Basic)
+			return ok&&basic.Info()&(types.IsBoolean|types.IsInteger|types.IsFloat|types.IsComplex|types.IsString)!=0
+		}
+		return true
+	case *types.Func:
+		sig,ok:=fn.Type().(*types.Signature)
+		original,found:=fn.Origin().Type().(*types.Signature)
+		return ok&&found&&sig!=nil&&original!=nil&&
+			(sig.TypeParams()==nil||sig.TypeParams().Len()==0)&&(sig.RecvTypeParams()==nil||sig.RecvTypeParams().Len()==0)&&
+			(original.TypeParams()==nil||original.TypeParams().Len()==0)&&(original.RecvTypeParams()==nil||original.RecvTypeParams().Len()==0)
+	}
+	return false
+}
+
 func (r *typedIRSelectedSourceUseProof) collect()(typedIRSelectedSourceUseReceipt,error){
 	var out typedIRSelectedSourceUseReceipt
 	fail:=func()(typedIRSelectedSourceUseReceipt,error){return typedIRSelectedSourceUseReceipt{},fmt.Errorf("different actual selected-source no-enter use proof")}
@@ -335,6 +443,12 @@ func (r *typedIRSelectedSourceUseProof) collect()(typedIRSelectedSourceUseReceip
 				if x.Decl.Body==nil{
 					if manual:=adapted[x.Origin];manual==nil||x.Manual!=manual||f.ManualAdapter!=manual.id||len(refs)!=0{return fail()}
 				}else if err:=sourceUses(x.Package,x.Decl.Body);err!=nil{return out,err}
+				// Only the original ordinary archive-resource v2 proof gets this
+				// extra replaced-source closure. It creates no actual graph roots.
+				if r.archive!=nil&&p.manualOrdinaryResources.manifest.Schema==typedIRManualArchivedResourceSchema&&
+					(x.Manual!=nil||x.LocalResource!=nil)&&x.Decl.Body!=nil{
+					if err:=typedIRSelectedSourceV2ReplacedClosure(g,x.Package,x.Decl,x.Origin,sourceUses);err!=nil{return out,err}
+				}
 			}
 		}
 		out.CheckedInstances++

@@ -242,6 +242,7 @@ func prepareTypedIRSharedPointers(p *IRProgram, q *typedIRInterfacePlanner) (*ty
                 }
             }
         }
+        if !typedIRSharedTransientProjectionSafe(p,f){return fail("unproved retained-root projection escape in shared storage")}
     }
     return plan,nil
 }

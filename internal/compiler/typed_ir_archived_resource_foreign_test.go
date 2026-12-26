@@ -3,6 +3,11 @@ package compiler
 import(
  "bytes"
  "fmt"
+ "go/ast"
+ "go/parser"
+ "go/token"
+ "go/types"
+ "strings"
  "io"
  "testing"
 )
@@ -47,4 +52,95 @@ func TestTypedIRArchivedResourceForeignObjectMetadata(t *testing.T){
     if typedIRArchivedResourceObjectPrefix("example.test/final.part")!="example.test/final%2epart"{
         t.Fatal("different actual pinned Go symbol prefix spelling")
     }
+}
+
+
+// The original checked source is independent of the hand-cut demand graph.
+// Private and imported wrappers can still reach a selected bodyless source
+// declaration. Exercise the proof-only closure without adding a single IR
+// instance, compiling assembly, or executing an original application.
+type selectedSourceV2TestImporter map[string]*types.Package
+func(i selectedSourceV2TestImporter) Import(path string)(*types.Package,error){
+	if p:=i[path];p!=nil{return p,nil}
+	return nil,fmt.Errorf("unselected test source package %s",path)
+}
+func TestTypedIRSelectedSourceV2ReplacedClosure(t *testing.T){
+	for _,tc:=range []struct{name,donor,root string;deny bool;want int}{
+		{"direct-private","func Helper(){}","func hidden(){foreign.Helper()};func replaced(){hidden()}",false,3},
+		{"direct-imported-private","func Helper(){private()};func private(){}","func replaced(){foreign.Helper()}",false,3},
+		{"cycle","func Helper(){private()};func private(){Helper()}","func replaced(){foreign.Helper()}",false,3},
+		{"concrete-method","type Item struct{};func (Item) Method(){}","func replaced(){var v foreign.Item;v.Method()}",false,2},
+		{"conversion-builtin","func Helper(){}","func replaced(){_ = len([]byte{byte(1)})}",false,1},
+		{"callable-reference","func Helper(){private()};func private(){}","func replaced(){_ = foreign.Helper}",false,3},
+		{"bodyless-private","func Helper(){};func Dormant()","func hidden(){foreign.Dormant()};func replaced(){hidden()}",true,0},
+		{"bodyless-imported-private","func Helper(){private()};func private(){Dormant()};func Dormant()","func replaced(){foreign.Helper()}",true,0},
+		{"bodyless-callable-reference","func Helper(){_ = Dormant};func Dormant()","func replaced(){_ = foreign.Helper}",true,0},
+		{"indirect-variable","func Helper(){}","func replaced(){f:=foreign.Helper;f()}",true,0},
+		{"interface-dispatch","type Item struct{};func (Item) Method(){}","func replaced(){var x interface{Method()}=foreign.Item{};x.Method()}",true,0},
+		{"unselected-target","func Helper(){}","func replaced(){foreign.Helper()}",true,0},
+		{"immediate-literal","func Helper(){}","func replaced(){func(){foreign.Helper()}()}",true,0},
+		{"implicit-callable-range","func Helper(){}","func replaced(){var f func(func(int)bool);for range f{}}",true,0},
+		{"unproved-generic","func Helper[T any](v T){}","func replaced(){foreign.Helper(1)}",true,0},
+		{"unproved-generic-method","type Box[T any] struct{};func (Box[T]) Method(){}","func replaced(){var v foreign.Box[int];v.Method()}",true,0},
+		{"panic-basic-literal","func Helper(){}","func replaced(){panic(42);panic(\"plain\")}",false,1},
+		{"panic-basic-nested-source","func Helper() string{return \"plain\"}","func replaced(){panic(foreign.Helper())}",false,2},
+		{"bodyless-primitive-panic-helper","func Helper() string{Dormant();return \"plain\"};func Dormant()","func replaced(){panic(foreign.Helper())}",true,0},
+		{"panic-named-error","type Payload struct{};func (Payload) Error() string{Dormant();return \"err\"};func Dormant()","func replaced(){panic(foreign.Payload{})}",true,0},
+		{"panic-named-basic-stringer","type Payload string;func (Payload) String() string{Dormant();return \"err\"};func Dormant()","func replaced(){panic(foreign.Payload(\"value\"))}",true,0},
+		{"panic-interface-payload","type Payload struct{};func (Payload) Error() string{Dormant();return \"err\"};func Dormant()","func replaced(){var x any=foreign.Payload{};panic(x)}",true,0},
+	}{
+		t.Run(tc.name,func(t *testing.T){
+			const donorPath="example.test/foreign"
+			const consumerPath="example.test/consumer"
+			fs:=token.NewFileSet()
+			imp:=selectedSourceV2TestImporter{}
+			g:=&typedIRInstanceGraph{decls:map[*types.Func]typedIRDeclaration{},packages:map[*types.Package]*Package{}}
+			load:=func(path,body string)*Package{
+				file,err:=parser.ParseFile(fs,path+".go",body,parser.AllErrors)
+				if err!=nil{t.Fatal(err)}
+				info:=&types.Info{Defs:map[*ast.Ident]types.Object{},Uses:map[*ast.Ident]types.Object{},
+					Types:map[ast.Expr]types.TypeAndValue{},Selections:map[*ast.SelectorExpr]*types.Selection{}}
+				conf:=types.Config{Importer:imp}
+				checked,err:=conf.Check(path,fs,[]*ast.File{file},info)
+				if err!=nil{t.Fatal(err)}
+				p:=&Package{Type:checked,Info:info,Files:[]*ast.File{file}}
+				imp[path]=checked
+				g.packages[checked]=p
+				for _,raw:=range file.Decls{
+					if d,ok:=raw.(*ast.FuncDecl);ok{
+						fn,ok:=info.Defs[d.Name].(*types.Func)
+						if !ok||fn==nil{t.Fatal("missing checked source declaration")}
+						g.decls[fn]=typedIRDeclaration{p:p,decl:d}
+					}
+				}
+				return p
+			}
+			donor:=load(donorPath,"package foreign\n"+tc.donor)
+			source:="package consumer\n"
+			if strings.Contains(tc.root,"foreign."){source+="import \""+donorPath+"\"\n"}
+			consumer:=load(consumerPath,source+tc.root)
+			foreignObject,_:=donor.Type.Scope().Lookup("Dormant").(*types.Func)
+			root:=consumer.Type.Scope().Lookup("replaced").(*types.Func)
+			if tc.name=="unselected-target"{
+				delete(g.decls,donor.Type.Scope().Lookup("Helper").(*types.Func))
+			}
+			checked:=map[*ast.BlockStmt]bool{}
+			err:=typedIRSelectedSourceV2ReplacedClosure(g,consumer,g.decls[root].decl,root,func(pkg *Package,n ast.Node)error{
+				body,ok:=n.(*ast.BlockStmt)
+				if !ok||checked[body]{t.Fatal("source closure loses exact body identity or repeats a cycle")}
+				checked[body]=true
+				return typedIRSelectedVisitSourceObjects(pkg.Info,n,func(obj types.Object,_ ast.Node)error{
+					if foreignObject!=nil&&obj==foreignObject{return fmt.Errorf("selected bodyless source declaration reached")}
+					return nil
+				})
+			})
+			if tc.deny{
+				if err==nil{t.Fatal("unproved replacement source closure accepted")}
+				if strings.HasPrefix(tc.name,"bodyless-")&&!strings.Contains(err.Error(),"selected bodyless source declaration reached"){t.Fatalf("different selected bodyless refusal: %v",err)}
+			}else if err!=nil||len(checked)!=tc.want{
+				t.Fatalf("exact original checked source closure: bodies=%d want=%d err=%v",len(checked),tc.want,err)
+			}
+			if len(g.instances)!=0||len(g.refs)!=0{t.Fatal("source-only traversal created actual instance demand")}
+		})
+	}
 }
