@@ -8757,6 +8757,16 @@ func (c *Compiler) publish(out, mode string) error {
 // A shared output transaction; each compiler backend verifies its own
 // source snapshot before entering this publication step.
 func (c *Compiler) publishFiles(out, mode string) error {
+	return c.publishFilesChecked(out,mode,nil)
+}
+
+// publishFilesChecked stages complete output before the optional
+// transaction-owned validation callback and before the final rename.
+// A failed validation returns with the destination still absent and the
+// deferred staging cleanup intact. Ordinary publishers use the same
+// path with no callback; this is not atomic protection against an
+// unrelated external mutation after validation.
+func (c *Compiler) publishFilesChecked(out, mode string, beforeRename func() error) error {
 	dst, e := filepath.Abs(out)
 	if e != nil {
 		return e
@@ -8780,6 +8790,11 @@ func (c *Compiler) publishFiles(out, mode string) error {
 	}
 	if mode != "none" {
 		if e = c.postprocess(tmp, mode); e != nil {
+			return e
+		}
+	}
+	if beforeRename != nil {
+		if e = beforeRename(); e != nil {
 			return e
 		}
 	}
