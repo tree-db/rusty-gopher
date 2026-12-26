@@ -18,6 +18,59 @@ type typedIRRegionLocalNonnil struct{
  b *typedIRInstanceBindings
  o *typedIRParentDynamicOrigins
  cache map[typedIRRegionLocalNonnilKey]typedIRRegionLocalNonnilRow
+ ownershipBuilt bool
+ ownership *typedIRRegionLocalNonnilOwnershipCensus
+}
+
+// One exact physical program census for the immutable local-proof
+// transaction. Slot ownership and OTHER-frame physical references are
+// independent of the selected load and CFG. Retain every old rejection
+// (including receiver/formals/captures and duplicate local entries)
+// while computing them once instead of rescanning all frames per slot.
+type typedIRRegionLocalNonnilOwnershipRow struct{
+ localCount int
+ localOwner *IRFunction
+ prohibited bool
+ physicalOwner *IRFunction
+ multiplePhysicalOwners bool
+}
+type typedIRRegionLocalNonnilOwnershipCensus struct{
+ p *IRProgram
+ rows map[IRSymbolID]typedIRRegionLocalNonnilOwnershipRow
+}
+func prepareTypedIRRegionLocalNonnilOwnership(p *IRProgram)*typedIRRegionLocalNonnilOwnershipCensus{
+ if p==nil{return nil}
+ out:=&typedIRRegionLocalNonnilOwnershipCensus{p:p,rows:map[IRSymbolID]typedIRRegionLocalNonnilOwnershipRow{}}
+ for _,f:=range p.Functions{
+  if f==nil{return nil}
+  forbid:=func(id IRSymbolID){
+   if id==0{return}
+   row:=out.rows[id];row.prohibited=true;out.rows[id]=row
+  }
+  forbid(f.Receiver)
+  for _,ids:=range [][]IRSymbolID{f.Params,f.Results,f.Captures,f.CapturedCells}{for _,id:=range ids{forbid(id)}}
+  for _,id:=range f.Locals{
+   if id==0{continue}
+   row:=out.rows[id];if row.localCount==0{row.localOwner=f};row.localCount++;out.rows[id]=row
+  }
+  physical:=func(id IRSymbolID){
+   if id==0{return}
+   row:=out.rows[id]
+   if row.physicalOwner==nil{row.physicalOwner=f}else if row.physicalOwner!=f{row.multiplePhysicalOwners=true}
+   out.rows[id]=row
+  }
+  // Keep the original full physical census, including sentinel rows
+  // and blocks. Only an exact owner frame may use this local symbol.
+  for _,pl:=range f.Places{physical(pl.Symbol)}
+  for _,block:=range f.Blocks{for _,i:=range block.Instrs{physical(i.Symbol)}}
+ }
+ return out
+}
+func(x *typedIRRegionLocalNonnilOwnershipCensus) allows(p *IRProgram,f *IRFunction,id IRSymbolID)bool{
+ if x==nil||p==nil||x.p!=p||f==nil||id==0{return false}
+ row,ok:=x.rows[id]
+ return ok&&!row.prohibited&&row.localCount==1&&row.localOwner==f&&!row.multiplePhysicalOwners&&
+    (row.physicalOwner==nil||row.physicalOwner==f)
 }
 
 func newTypedIRRegionLocalNonnil(b *typedIRInstanceBindings,o *typedIRParentDynamicOrigins)*typedIRRegionLocalNonnil{
@@ -89,18 +142,8 @@ func(x *typedIRRegionLocalNonnil) slotLoads(f *IRFunction,id IRSymbolID)(map[IRV
  iface,okIface:=typedIRRuntimeInterface(typ)
  if sy.ID!=id||sy.Kind!=IRSymbolVar||sy.Global||sy.External||!ok||!okIface||iface.NumMethods()==0||
     x.b.locals[f.Instance][obj]!=id{return fail()}
- localCount:=0
- for _,other:=range p.Functions{
-  if other==nil{return fail()}
-  if other.Receiver==id{return fail()}
-  for _,ids:=range [][]IRSymbolID{other.Params,other.Results,other.Captures,other.CapturedCells}{for _,slot:=range ids{if slot==id{return fail()}}}
-  for _,slot:=range other.Locals{if slot==id{if other!=f{return fail()};localCount++}}
-  if other!=f{
-   for _,pl:=range other.Places{if pl.Symbol==id{return fail()}}
-   for _,block:=range other.Blocks{for _,i:=range block.Instrs{if i.Symbol==id{return fail()}}}
-  }
- }
- if localCount!=1{return fail()}
+ if !x.ownershipBuilt{x.ownership=prepareTypedIRRegionLocalNonnilOwnership(p);x.ownershipBuilt=true}
+ if !x.ownership.allows(p,f,id){return fail()}
  roots:=map[IRPlaceID]bool{}
  for j,pl:=range f.Places[1:]{
   if pl.ID!=IRPlaceID(j+1){return fail()}
