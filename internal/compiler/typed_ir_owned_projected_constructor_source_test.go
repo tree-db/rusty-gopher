@@ -69,6 +69,13 @@ func main(){
   if _,err:=typedIROwnedProjectionTypeShape(p,n);err==nil{t.Fatal("accepted a same-path impostor stock export nominal")}
  }
  t.Run("ordered-keyed-and-exact-zeros",func(t *testing.T){check(t,library,main,specs,"")})
+ ctor:="func Open(o Options) (*Owner,error) { return &Owner{dir:o.Dir},nil }"
+ if strings.Count(library,ctor)!=1{t.Fatal("different exact constructor fixture")}
+ for _,tc:=range []struct{name,body,want string}{
+  {"constructor-self-call","func Open(o Options) (*Owner,error) { return Open(o) }","constructor self-reference"},
+  {"constructor-self-value","func Open(o Options) (*Owner,error) { f:=Open; return f(o) }","constructor self-reference"},
+  {"constructor-same-spelling-local","func Open(o Options) (*Owner,error) { Open:=o.Dir; return &Owner{dir:Open},nil }",""},
+ }{t.Run(tc.name,func(t *testing.T){check(t,strings.Replace(library,ctor,tc.body,1),main,specs,tc.want)})}
  first:="a,e:=owner.Open(owner.Options{Verify:flag,Dir:dir})"
  second:="b,f:=owner.Open(owner.Options{Dir:\"\\xffx\",Remote:nil,Verify:false,Latest:false})"
  printLine:="println(a!=nil,e==nil,b!=nil,f==nil)"

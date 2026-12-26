@@ -110,6 +110,11 @@ func middle(){boom()}
 func caller(){defer note(9);middle()}
 func main(){caller()}
 `,false},
+        {"iterator-owned-defer",`package main
+func note(n int){println(n)}
+func seq(yield func(int)bool){defer note(91);yield(1)}
+func main(){for v:=range seq{println(v);panic("inside")}}
+`,false},
     }{
         t.Run(row.name,func(t *testing.T){
             p:=diagnosticCheckedCommand(t,row.source)

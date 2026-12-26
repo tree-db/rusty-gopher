@@ -27,6 +27,7 @@ type irRustEmitter struct {
 	complexScalars bool // checked ordinary scalar/finite complex profile
 	recursiveSlices *typedIRRecursiveSlicePlan // exact checked nominal recursive slice SCC
 	panicDeferContext *typedIRPanicDeferContextTransaction // immutable graph proof, one emission only
+	negativeShift *typedIRNegativeShiftPlan // exact active-defer signed-shift language marker scope only
 	defaultGlobalAppend *typedIRDefaultGlobalAppendTransaction // exact default SDK profile, one emission only
  archiveLibrary *typedIROwnedArchiveLibraryBinding // explicit private compile-only per-function renderer only
  archiveLibraryClasses []byte // exact stock default table, never global append profile
@@ -278,7 +279,13 @@ func(e irRustEmitter) binary(op token.Token,left,right IRValueID)(string,error){
 		case token.SHL,token.SHR:
 			rtName,err:=e.rustType(lt);if err!=nil{return "",err}
 			check:=""
-			if e.isSigned(rt){check="if "+b+" < 0 { panic!(\"negative Go shift count\"); } "}
+			if e.isSigned(rt){
+				marker,err:=e.negativeShift.marker(e.p,e.fn,e.block,e.instructionIndex,op,left,right)
+				if err!=nil{return "",err}
+				if marker{check="if "+b+" < 0 { crate::typed_ir_goexit::negative_shift(); } "}else{
+					check="if "+b+" < 0 { panic!(\"negative Go shift count\"); } "
+				}
+			}
 			large:="0"
 			if op==token.SHR&&e.isSigned(lt){large="if "+a+" < 0 { -1 } else { 0 }"}
 			return "{ "+check+"if ("+b+" as u128) >= ("+rtName+"::BITS as u128) { "+large+" } else { "+
@@ -691,7 +698,12 @@ func emitTypedIRWithDiagnostics(p *IRProgram,interfaces *typedIRInterfacePlanner
 	sharedPointers,err:=prepareTypedIRSharedPointers(p,interfaces);if err!=nil{return err}
 	complexScalars,err:=prepareTypedIRComplexScalars(p,sharedPointers);if err!=nil{return err}
 	recursiveSlices,err:=prepareTypedIRRecursiveSlices(p,sharedPointers,interfaces.familyBindings);if err!=nil{return err}
-	e:=irRustEmitter{p:p,interfaces:interfaces,privateAppend:privateAppend,privateAppendPhases:privateAppendPhases,sharedPointers:sharedPointers,complexScalars:complexScalars,recursiveSlices:recursiveSlices,panicDeferContext:&typedIRPanicDeferContextTransaction{program:p,bindings:interfaces.familyBindings,planner:interfaces},defaultGlobalAppend:&typedIRDefaultGlobalAppendTransaction{program:p}}
+	panicContext:=&typedIRPanicDeferContextTransaction{program:p,bindings:interfaces.familyBindings,planner:interfaces}
+	var negativeShift *typedIRNegativeShiftPlan
+	if sharedPointers==nil&&!complexScalars&&recursiveSlices==nil{
+		negativeShift=prepareTypedIRNegativeShift(p,interfaces,panicContext)
+	}
+	e:=irRustEmitter{p:p,interfaces:interfaces,privateAppend:privateAppend,privateAppendPhases:privateAppendPhases,sharedPointers:sharedPointers,complexScalars:complexScalars,recursiveSlices:recursiveSlices,panicDeferContext:panicContext,negativeShift:negativeShift,defaultGlobalAppend:&typedIRDefaultGlobalAppendTransaction{program:p}}
 	ordinaryResource,err:=newTypedIRManualOrdinaryResourceEmission(e)
 	if err!=nil{return err}
 	e.ordinaryResource=ordinaryResource
@@ -867,11 +879,14 @@ func emitTypedIRWithDiagnostics(p *IRProgram,interfaces *typedIRInterfacePlanner
 		fn:=p.Function(p.Entry);if fn==nil||len(fn.Params)!=0||len(fn.Results)!=0||fn.Receiver!=0{return fmt.Errorf("invalid command entry signature")}
 		mainStart:=root.Len()
 		root.WriteString("fn main() {\n")
+		if e.negativeShift!=nil&&e.negativeShift.enabled{root.WriteString("    crate::typed_ir_goexit::run_negative_shift_command(|| {\n")}
 		if p.archiveSource!=nil{
 			archivedStartup=&typedIRArchivedStartupCapture{}
 			if err:=e.writePackageInitializers(&root,archivedStartup);err!=nil{return err}
 		}else if err:=e.writePackageInitializers(&root);err!=nil{return err}
-		fmt.Fprintf(&root,"    %s();\n}\n",e.symbol(p.Entry))
+		if e.negativeShift!=nil&&e.negativeShift.enabled{fmt.Fprintf(&root,"    %s();\n    });\n}\n",e.symbol(p.Entry))}else{
+			fmt.Fprintf(&root,"    %s();\n}\n",e.symbol(p.Entry))
+		}
 		rootPath="src/main.rs"
 		if ordinaryResource!=nil{if err:=ordinaryResource.recordMain(rootPath,mainStart,root.String()[mainStart:]);err!=nil{return err}}
 	}
