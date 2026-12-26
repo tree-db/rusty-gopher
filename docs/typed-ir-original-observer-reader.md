@@ -110,9 +110,69 @@ source bytes and stable checked source/hand ABI contracts. If those
 physical sources differ, it records the exact differences and refuses
 the equivalence claim. It does not execute the previous native or Rust
 applications, their provider tests, or any current runtime merely to
-repeat a previously verified workload. The historical runtime evidence
-above is not a claim that the current integrated source-only gate has
-already passed.
+repeat a previously verified workload. The later protected source-only qualification [#1113](https://github.com/tree-db/rusty-gopher/pull/1113)
+passed: all 176 nonreceipt physical source files of the 178-file crate
+(including all 171 Rust files) were byte-identical to the historical
+runtime-qualified source. Only primary and ownership receipt bytes
+changed. This was a source-only rejoin, not a new application or provider
+execution. Artifact `17889067364` (SHA-256
+`0d451daf3a78ad0e4e8ee6ccbfb7e70fa9aa60a534780527f9028438a362fff0`).
+
+## Projected original Get: nil-only append boundary
+
+The next isolated qualification [#1120](https://github.com/tree-db/rusty-gopher/pull/1120)
+generated the original `DB.Get` and `Tree.Get` bodies from actual checked
+source, graph and IR. It did not translate the full original
+`Tree.GetAppend` implementation. Its generated nil-only adapter owns the
+observed Go slice/error/header behavior, including checked default
+nil-byte-spread capacity, and delegates a separately typed, bounded raw
+selected-entry byte lookup to Rust. The explicit maximum is 65,536
+selected value bytes in this admitted profile, not a general Go heap or
+arbitrary append authority.
+
+The separate historical neutral Get qualification [#1115](https://github.com/tree-db/rusty-gopher/pull/1115)
+compared 59 actual native/Go-free Rust observations including nil and empty
+headers, observed lower nil-spread capacity, final capacity normalization,
+and canonical missing/other/closed error identity. Values around the
+small allocation classes and lengths up to 32,761 were observed there;
+this is not an empirical upper-bound capacity proof for every admitted
+length. The original application transcript is not a direct capacity
+observation of every returned slice either.
+
+The independently verified isolated Get qualification at commit
+`ee17eff919925d1ccd17d19501261245fa50fe87` retained the same original
+frozen database and historical native oracle. Its source artifact is
+`17891632358` (SHA-256
+`4de8d82a5c3d951fd6460f09a9db8a5cfb927c65d28b7d3933f53999c93c01a6`),
+and actual Go-free runtime artifact is `17892195777` (SHA-256
+`6e193d15a3b6d58cb41b6fb41930420ac67c2a0747fd67298e928f2828991edc`).
+
+| Exact historical projected Get qualification | Result |
+|---|---|
+| Generated original declarations | 14, up from 12 (DB.Get and Tree.Get) |
+| Ordinary checked hand wrappers | 11, down from 12 |
+| Separate raw lower hand boundaries | 2 (GetEntry Flags projection and nil-only GetAppend raw bytes); total logical hand boundaries remain 13 |
+| Physical emitted crate | 177 files, 170 Rust |
+| Deliberately changed hand assets | Reader, hand operations, and VLog reader; old hand Get convenience body absent |
+| New focused provider tests | Three; actual selected group/single value budget controls and frozen raw selected value lookup |
+| Actual frozen user-root lower observations | 8 found and 8 missing over both checksum modes; inline/empty/miss use one selected leaf request, live value pointers one additional selected record request |
+| New Go-free debug and release applications | Each full 4,405-line, 2,013,481-byte retained native transcript, empty stdout, exact frozen database physical census |
+
+The provider uses actual stored pointer/row/Flags/revision provenance and
+checks selected value bounds separately from the decoder's physical
+record budgets. Unknown host/source errors remain explicit unsupported
+behavior. Neither this qualification nor the previous public user-root
+qualification establishes an actual persisted tombstone on that root.
+
+Current Get hand assets are separate under
+`testdata/typed_ir/treedb_readonly_original_projected_get/`. The Get runtime
+qualification helper is separately maintained so the historical Has helper
+path and its pinned bytes remain intact. The current main rejoin qualifies a
+fresh source emission against all nonreceipt physical source bytes and the
+stable checked source/hand ownership contracts of the historical runtime-
+qualified Get crate. The source-only rejoin remains pending at this
+document's authoring point; it does not imply a second native application,
+Rust application, or provider-unit execution.
 
 ## Source ownership and replay
 

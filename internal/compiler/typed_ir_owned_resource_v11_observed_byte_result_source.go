@@ -34,6 +34,7 @@ type typedIROwnedObservedByteSource struct{
  Consumer typedIRDiagnosticDeclaration `json:"consumer"`
  ReadonlyConsumer *typedIROwnedReadonlyByteConsumerSource `json:"readonly_consumer"`
  Calls []typedIROwnedObservedByteCall `json:"calls"`
+ ProjectedReadGenerated bool `json:"actual_projected_read_generated,omitempty"`
  program *IRProgram
  frames map[*ast.FuncDecl]bool
 }
@@ -44,6 +45,14 @@ type typedIROwnedObservedByteSource struct{
 // authority. The exact consumer's independent readonly source/IR proof is
 // also mandatory before any runtime observer-only result policy.
 func typedIROwnedObservedByteResultSource(p *IRProgram,read,consumer *types.Func,frames []*ast.FuncDecl)(*typedIROwnedObservedByteSource,error){
+ return typedIROwnedObservedByteResultSourceScoped(p,read,consumer,frames,nil)
+}
+
+// The only positive generated read exception is the exact source-observed
+// Get promotion already selected by the complete combined graph join.
+// The actual read body remains in the full source frame census and must
+// contain no self-read reference; all of its effects have a separate proof.
+func typedIROwnedObservedByteResultSourceScoped(p *IRProgram,read,consumer *types.Func,frames []*ast.FuncDecl,projected *typedIRArchivedProjectedGetPlan)(*typedIROwnedObservedByteSource,error){
  fail:=func(reason string)(*typedIROwnedObservedByteSource,error){return nil,fmt.Errorf("unproved actual owned-byte source observer: %s",reason)}
  if p==nil||read==nil||consumer==nil||read==consumer||read.Origin()!=read||consumer.Origin()!=consumer||len(frames)==0{return fail("exact actual source roles and generated frames")}
  byteType:=types.NewSlice(types.Typ[types.Uint8]);errType:=types.Universe.Lookup("error").Type()
@@ -52,13 +61,15 @@ func typedIROwnedObservedByteResultSource(p *IRProgram,read,consumer *types.Func
  cs==nil||cs.Recv()!=nil||cs.Variadic()||cs.Params().Len()!=1||!types.Identical(cs.Params().At(0).Type(),byteType)||cs.Results().Len()!=1||!types.Identical(cs.Results().At(0).Type(),types.Typ[types.String]){return fail("actual selected tuple bytes/error and readonly byte-to-string consumer signatures")}
  _,rf,rd,err:=typedIROwnedLifecycleSource(p,read);if err!=nil{return nil,err}
  rr,err:=typedIRDiagnosticDeclarationFor(p,rf,rd);if err!=nil{return nil,err}
+ if projected!=nil&&(projected.source!=p||projected.SourceAuthority||projected.promote==nil||projected.promote.origin!=read||projected.promote.decl!=rd||projected.Promoted!=rr.ID||projected.SourceGuard==nil||projected.SourceGuard.source!=p||projected.SourceGuard.ParentDeclaration!=rr.ID||projected.SourceGuard.OwnershipAuthority||projected.SourceGuard.bytesShape==nil||projected.SourceGuard.BytesDelegation==nil||projected.SourceGuard.BytesDelegation.ExecutionAuthority){return fail("same exact separately checked generated original bytes read")}
+
  _,cf,cd,err:=typedIROwnedLifecycleSource(p,consumer);if err!=nil{return nil,err}
  cr,err:=typedIRDiagnosticDeclarationFor(p,cf,cd);if err!=nil{return nil,err}
  consumerProof,err:=typedIROwnedReadonlyByteConsumerSourceFor(p,consumer);if err!=nil{return nil,err}
  if consumerProof==nil||consumerProof.origin!=consumer||consumerProof.Declaration.ID!=cr.ID||consumerProof.Declaration.GoSHA256!=cr.GoSHA256||consumerProof.Declaration.BodySHA256!=cr.BodySHA256||consumerProof.Parameter!=cs.Params().At(0){return fail("missing exact checked readonly consumer source proof")}
- out:=&typedIROwnedObservedByteSource{Read:rr,Consumer:cr,ReadonlyConsumer:consumerProof,Calls:[]typedIROwnedObservedByteCall{},program:p,frames:map[*ast.FuncDecl]bool{}}
+ out:=&typedIROwnedObservedByteSource{Read:rr,Consumer:cr,ReadonlyConsumer:consumerProof,Calls:[]typedIROwnedObservedByteCall{},ProjectedReadGenerated:projected!=nil,program:p,frames:map[*ast.FuncDecl]bool{}}
  for _,f:=range frames{
-  if f==nil||f.Body==nil||f==rd||out.frames[f]{return fail("unique actual generated source frame")}
+  if f==nil||f.Body==nil||f==rd&&projected==nil||out.frames[f]{return fail("unique actual generated source frame")}
   var file IRFileID;var pkg *Package
   for _,row:=range p.Files[1:]{for _,d:=range row.AST.Decls{if d==f{if file!=0{return fail("duplicate actual source frame owner")};file=row.ID;pkg=p.SourcePackage(row.Package)}}}
   if file==0||pkg==nil||pkg.Info==nil{return fail("actual selected physical frame")}
@@ -85,6 +96,7 @@ func typedIROwnedObservedByteResultSource(p *IRProgram,read,consumer *types.Func
    if n==nil||issue!=nil{return false}
    if _,ok:=n.(*ast.FuncLit);ok{return reject("nested generated closure needs its own actual frame")}
    id,ok:=n.(*ast.Ident);if !ok||info.Uses[id]!=read{return true}
+   if f==rd{return reject("actual generated read must not refer to itself")}
    sel,ok:=parents.parent[id].(*ast.SelectorExpr)
    if !ok||sel.Sel!=id{return reject("actual selected direct method reference")}
    selection:=info.Selections[sel]
@@ -134,6 +146,7 @@ func typedIROwnedObservedByteResultSource(p *IRProgram,read,consumer *types.Func
   })
   if issue!=nil{return nil,issue}
  }
+ if projected!=nil&&!out.frames[rd]{return fail("missing exact generated read in complete source frame roster")}
  if len(out.Calls)==0{return fail("no actual selected source byte-result call")}
  for _,r:=range out.Calls{if !r.Discard&&len(r.Uses)==0{return fail("unobserved nonblank byte result local")}}
  sort.Slice(out.Calls,func(i,j int)bool{a,b:=out.Calls[i],out.Calls[j];if a.GoFile!=b.GoFile{return a.GoFile<b.GoFile};return a.Call.Source.Start<b.Call.Source.Start})

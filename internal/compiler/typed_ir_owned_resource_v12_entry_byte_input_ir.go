@@ -92,7 +92,10 @@ func typedIROwnedV11ByteInputIRFor(p *IRProgram,entry *typedIROwnedV11EntryIRRep
   ref,ok:=q.Resolve(f.Instance,sourceCall.Fun)
   if !ok||ref.Origin==nil||ref.Instance==0||ref.DynamicInterface{return fail("actual direct selected source argument call")}
   projectedGenerated:=false
-  if combined{c:=q.archiveCutObservation.combinedStartup;if c.projected!=nil&&row.target==c.projected.Promoted&&!row.forwardCaller&&c.projectedGuardIR!=nil&&c.projectedGuardIR.frame!=nil&&ref.Origin==c.projected.promote.origin&&ref.Instance==c.projectedGuardIR.frame.Instance&&q.archiveCutObservation.seen[ref.Instance]==""{projectedGenerated=true}}
+  if combined{c:=q.archiveCutObservation.combinedStartup;if c.projected!=nil&&!row.forwardCaller&&q.archiveCutObservation.seen[ref.Instance]==""{
+   if row.target==c.projected.Promoted&&c.projectedGuardIR!=nil&&c.projectedGuardIR.frame!=nil&&ref.Origin==c.projected.promote.origin&&ref.Instance==c.projectedGuardIR.frame.Instance{projectedGenerated=true}
+   if c.projected.Get!=nil&&row.target==c.projected.Get.Promoted&&c.getGuardIR!=nil&&c.getGuardIR.frame!=nil&&ref.Origin==c.projected.Get.promote.origin&&ref.Instance==c.getGuardIR.frame.Instance{projectedGenerated=true}
+  }}
   if row.forwardCaller{
    if source.ForwardedBounds==nil||source.ForwardedBounds.Helper.origin==nil||ref.Origin!=source.ForwardedBounds.Helper.origin{return fail("actual ordinary forwarding helper target")}
   }else if !projectedGenerated&&q.archiveCutObservation.seen[ref.Instance]!=row.target{return fail("actual selected proposed hand cut or exact projected generated call target")}

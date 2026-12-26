@@ -28,6 +28,8 @@ type typedIROwnedArchivedCombinedStartupCandidate struct {
  projected *typedIRArchivedProjectedMethodsPlan
  projectedGuardIR *typedIRArchivedGuardedOwnerProjectionIR
  projectedResultIR *typedIRArchivedProjectedResultFieldIR
+ getGuardIR *typedIRArchivedGuardedOwnerProjectionIR
+ getChildIR *typedIRArchivedNilAppendGetIR
 }
 
 func typedIROwnedArchivedCombinedSourceScope(source *IRProgram,q *typedIRInstanceGraph)bool{
@@ -47,10 +49,17 @@ func typedIROwnedArchivedCombinedSourceScope(source *IRProgram,q *typedIRInstanc
    !ok||row.ID!=projected.Lower.Declaration||row.origin!=projected.lower.origin||cut.rows[projected.promote.origin].origin!=nil{
     return false
    }
-  for _,d:=range []*typedIRDiagnosticDeclaration{projected.promote,projected.target,projected.lower}{
+  declarations:=[]*typedIRDiagnosticDeclaration{projected.promote,projected.target,projected.lower}
+  if projected.Get!=nil{
+   get:=projected.Get
+   if get.has!=projected||get.source!=source||get.SourceAuthority||get.input==nil||get.input.has!=projected.input||get.promote==nil||get.target==nil||get.lower==nil{return false}
+   extra,ok:=cut.rows[get.lower.origin];if !ok||extra.ID!=get.Lower.Declaration||extra.origin!=get.lower.origin||cut.rows[get.promote.origin].origin!=nil{return false}
+   declarations=append(declarations,get.promote,get.target,get.lower)
+  }
+  for _,d:=range declarations{
    ids:=q.byOrigin[d.origin];if len(ids)!=1{return false}
    inst:=q.Instance(ids[0]);if inst==nil||inst.External||inst.Decl!=d.decl||inst.Origin!=d.origin{return false}
-   if d==projected.lower{if cut.seen[inst.ID]!=d.ID{return false}}else if cut.seen[inst.ID]!=""{return false}
+   if d==projected.lower||projected.Get!=nil&&d==projected.Get.lower{if cut.seen[inst.ID]!=d.ID{return false}}else if cut.seen[inst.ID]!=""{return false}
   }
  }
  // The graph builder has already rejoined every retained source root
@@ -104,6 +113,7 @@ func typedIROwnedArchivedBuildCombinedStartupCandidate(p *IRProgram,m typedIROwn
  if projection!=nil{
   if e:=typedIRArchivedApplyProjectedMethodsGraphCut(p,cut,out,projection);e!=nil{return nil,e}
   out.RootScope="combined_actual_projected_methods_original_startup_no_execution_authority"
+  if projection.Get!=nil{if e:=typedIRArchivedApplyProjectedGetGraphCut(p,cut,out,projection);e!=nil{return nil,e};out.RootScope="combined_actual_projected_methods_with_bytes_original_startup_no_execution_authority"}
  }
  if len(cut.rows)==0||len(distinct)==len(cut.rows){return fail("actual explicit hand cut and original generated operations")}
  sort.Strings(out.ProposedHandCut);sort.Strings(out.GeneratedSelected)

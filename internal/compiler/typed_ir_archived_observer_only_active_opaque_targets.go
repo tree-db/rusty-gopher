@@ -38,8 +38,10 @@ func typedIROwnedArchivedRunnableActiveOpaqueTargets(source *IRProgram,observed 
         calls[k]=true
     }
     projected:=observed.ProjectedActive
-    projectedOwner:="";projectedCalls:=0
+    get:=observed.ProjectedGetActive
+    projectedOwner:="";projectedCalls,getCalls:=0,0
     if cut.combinedStartup.projected!=nil{if projected==nil||projected.source!=source||projected.bindings!=observed.Dynamic.IR.bindings||projected.loadOrigin==nil||projected.loadOrigin.Pkg()==nil{return fail("exact projected source call scope")};projectedOwner=projected.loadOrigin.Pkg().Path()}else if projected!=nil{return fail("unexpected projected source call scope")}
+    if cut.combinedStartup.projected!=nil&&cut.combinedStartup.projected.Get!=nil{if get==nil||!get.coexistsWith(projected)||get.loadOrigin==nil||get.loadOrigin.Pkg()==nil||get.loadOrigin.Pkg().Path()!=projectedOwner{return fail("exact additional projected bytes source call scope")}}else if get!=nil{return fail("unexpected projected bytes source call scope")}
     active:=&typedIROwnedArchivedRunnableActiveOpaqueObservers{References:map[string]bool{},Calls:map[string]bool{}}
     for _,inst:=range q.Instances(){
         if inst==nil{return fail("actual instance")}
@@ -71,7 +73,11 @@ func typedIROwnedArchivedRunnableActiveOpaqueTargets(source *IRProgram,observed 
                 sp:=source.SpanNode(expr)
                 k:=key{n.owner,file.Path,obj.Pkg().Path(),obj.Name(),sp.Start,sp.End}
                 if sp.File!=span.File||sp.Start<span.Start||sp.End>span.End||sp.End<=sp.Start||!roster[k]{invalid="different actual opaque source target pointer/physical extent";return}
-                if call{if projectedOwner!=""&&k.pkg==projectedOwner{if !projected.isOpaqueSourceCall(n.owner,expr,obj){invalid="unproved other active projected stock source call";return};projectedCalls++};active.Calls[k.pkg]=true}else{active.References[k.pkg]=true}
+                if call{if projectedOwner!=""&&k.pkg==projectedOwner{
+                    hasMatch:=projected.isOpaqueSourceCall(n.owner,expr,obj);getMatch:=get!=nil&&get.isOpaqueSourceCall(n.owner,expr,obj)
+                    if hasMatch==getMatch{invalid="unproved or duplicate active projected stock source call";return}
+                    if hasMatch{projectedCalls++}else{getCalls++}
+                };active.Calls[k.pkg]=true}else{active.References[k.pkg]=true}
                 delete(roster,k)
             }
             ast.Inspect(n.node,func(node ast.Node)bool{
@@ -98,6 +104,7 @@ func typedIROwnedArchivedRunnableActiveOpaqueTargets(source *IRProgram,observed 
         }
     }
     if projected!=nil&&projectedCalls!=1{return fail("actual sole projected stock source call")}
+    if get!=nil&&getCalls!=1||get==nil&&getCalls!=0{return fail("actual sole additional projected bytes stock source call")}
     return active,nil
 }
 

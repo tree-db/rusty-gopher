@@ -37,9 +37,10 @@ func typedIROwnedArchivedRunnableBoundMethodCallee(observed *typedIROwnedArchive
  id:=b.Graph.archiveCutObservation.seen[ref.Instance]
  projected:=observed.candidate.projected
  generatedParent:=id==""&&projected!=nil&&observed.ProjectedActive!=nil&&observed.ProjectedActive.guard!=nil&&observed.ProjectedActive.guard.frame!=nil&&ref.Origin==projected.promote.origin&&ref.Instance==observed.ProjectedActive.guard.frame.Instance
- if id==""&&!generatedParent||target==nil||target.External||target.Origin!=ref.Origin||sym==0||int(sym)>=len(p.Symbols)||p.Symbols[sym].Object!=ref.Origin{return false}
+ generatedBytes:=id==""&&projected!=nil&&projected.Get!=nil&&observed.candidate.getGuardIR!=nil&&observed.candidate.getGuardIR.frame!=nil&&ref.Origin==projected.Get.promote.origin&&ref.Instance==observed.candidate.getGuardIR.frame.Instance
+ if id==""&&!generatedParent&&!generatedBytes||target==nil||target.External||target.Origin!=ref.Origin||sym==0||int(sym)>=len(p.Symbols)||p.Symbols[sym].Object!=ref.Origin{return false}
  count:=0
- if generatedParent{for _,x:=range observed.Handles.ProjectedParentCalls{if x.Caller==row.ID&&x.Source==i.Span&&x.Target==projected.Promoted&&x.Kind=="actual_direct_generated_projected_parent_reference"{count++}}}else{
+ if generatedParent||generatedBytes{want:=projected.Promoted;if generatedBytes{want=projected.Get.Promoted};for _,x:=range observed.Handles.ProjectedParentCalls{if x.Caller==row.ID&&x.Source==i.Span&&x.Target==want&&x.Kind=="actual_direct_generated_projected_parent_reference"{count++}}}else{
  for _,x:=range observed.Handles.DirectHandCalls{if x.Caller==row.ID&&x.Source==i.Span&&x.Target==id&&x.Kind=="actual_direct_proposed_hand_cut_reference"{count++}}
  for _,x:=range observed.Handles.ConcreteChildCalls{if x.Caller==row.ID&&x.Source==i.Span&&x.Target==id&&
   (x.Kind=="actual_generated_concrete_child_direct_view_receiver_reference"||x.Kind=="actual_unobserved_generated_concrete_child_forward_receiver_reference"){count++}}

@@ -37,17 +37,27 @@ func typedIROwnedV11ObserveOwnedByteSources(p *IRProgram,m typedIROwnedV11Manife
  }
  if consumer==nil||len(frames)==0{return nil,fmt.Errorf("missing actual reached readonly byte consumer/source frame roster")}
  out:=[]*typedIROwnedObservedByteSource{}
+ var get *typedIRArchivedProjectedGetPlan
+ if typedIROwnedArchivedCombinedSourceScope(p,q){c:=q.archiveCutObservation.combinedStartup;if c.projected!=nil{get=c.projected.Get}}
+ projectedReadSeen:=false
  for _,row:=range m.Adapters{
   if row.Mode!="read_owned_observed"{continue}
   _,source,err:=typedIROwnedV11CheckedOperation(p,owner,child,row);if err!=nil{return nil,err}
   if source==nil||source.origin==nil{return nil,fmt.Errorf("missing actual selected byte source declaration")}
-  proof,err:=typedIROwnedObservedByteResultSource(p,source.origin,consumer,frames)
+  var positive *typedIRArchivedProjectedGetPlan
+  if get!=nil&&get.promote!=nil&&source.origin==get.promote.origin{
+   ids:=q.byOrigin[source.origin];if projectedReadSeen||source.ID!=get.Promoted||len(ids)!=1||q.archiveCutObservation.seen[ids[0]]!=""{return nil,fmt.Errorf("different actual generated owned-byte read graph instance")}
+   x:=q.Instance(ids[0]);if x==nil||x.External||x.Origin!=source.origin||x.Decl!=get.promote.decl||!seen[x.Decl]{return nil,fmt.Errorf("missing actual generated read in complete source frame roster")}
+   positive=get;projectedReadSeen=true
+  }
+  proof,err:=typedIROwnedObservedByteResultSourceScoped(p,source.origin,consumer,frames,positive)
   if err!=nil{return nil,err}
   used:=false
   for _,call:=range proof.Calls{for _,use:=range call.Uses{if use.Kind=="direct_checked_readonly_consumer"{used=true}}}
   if !used{return nil,fmt.Errorf("selected readonly consumer has no actual source use of this owned byte result")}
   out=append(out,proof)
  }
+ if get!=nil&&!projectedReadSeen{return nil,fmt.Errorf("missing exact original promoted owned-byte read observation")}
  if len(out)==0{return nil,fmt.Errorf("missing actual selected observer-owned byte result contract")}
  return out,nil
 }

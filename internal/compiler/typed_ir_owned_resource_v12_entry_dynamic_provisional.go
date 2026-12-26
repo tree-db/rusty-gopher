@@ -8,6 +8,7 @@ import (
  "go/ast"
  "go/types"
  "sort"
+ "strings"
 )
 
 type typedIROwnedV12EntryDynamicRoots struct {
@@ -57,6 +58,8 @@ type typedIROwnedV12EntryDynamicReport struct {
  ProjectedTerminal IRTypeID `json:"projected_receiver_terminal_type,omitempty"`
  ProjectedGuardIR *typedIRArchivedGuardedOwnerProjectionIR `json:"actual_projected_owner_guard_ir,omitempty"`
  ProjectedFieldIR *typedIRArchivedProjectedResultFieldIR `json:"actual_projected_result_field_ir,omitempty"`
+ ProjectedGetGuardIR *typedIRArchivedGuardedOwnerProjectionIR `json:"actual_projected_bytes_owner_guard_ir,omitempty"`
+ ProjectedGetChildIR *typedIRArchivedNilAppendGetIR `json:"actual_projected_nil_append_get_ir,omitempty"`
  Methods []typedIROwnedV12EntryDynamicMethod `json:"methods"`
  Sites []typedIROwnedV10DynamicSite `json:"sites"`
  OpaqueErrorInterfaceSites []typedIROwnedV12EntryOpaqueInterfaceSite `json:"opaque_builtin_error_interface_sites"`
@@ -171,6 +174,18 @@ func typedIROwnedV12BindDynamicGraph(p *IRProgram,m typedIROwnedV11Manifest,rost
    guard.bindings!=b||field.bindings!=b{return fail("same actual combined generated projected owner/child/lower source registry")}
   c.projectedGuardIR,c.projectedResultIR=guard,field
   out.ProjectedGuardIR,out.ProjectedFieldIR=guard,field
+  if projected.Get!=nil{
+   get:=projected.Get
+   if c.getGuardIR!=nil||c.getChildIR!=nil{return fail("fresh actual bytes projection source/IR proofs")}
+   ownerProof,ownerErr:=typedIRArchivedGuardedOwnerBytesProjectionIRFor(p,ir,get.SourceGuard,get.NonNil)
+   childProof,childErr:=typedIRArchivedNilAppendGetIRFor(p,scratch,b,get.ChildSource,get.Lower.Declaration,false)
+   diagnostics:=[]string{};if ownerErr!=nil{diagnostics=append(diagnostics,"actual bytes owner: "+ownerErr.Error())};if childErr!=nil{diagnostics=append(diagnostics,"actual nil-append child: "+childErr.Error())}
+   if len(diagnostics)!=0{return fail(strings.Join(diagnostics,"; "))}
+   if ownerProof==nil||childProof==nil||ownerProof.Delegate==nil||ownerProof.Delegate.Target!=childProof.Caller||childProof.Lower==0||
+    ownerProof.program!=scratch||childProof.program!=scratch||ownerProof.bindings!=b||childProof.bindings!=b{return fail("same actual combined bytes owner/child/lower source registry")}
+   if get.LowerCapacity==nil||!get.LowerCapacity.matchesActual(p,scratch,b,childProof){return fail("actual nil-only lower capacity source profile and no entered other original receiver mutation")}
+   c.getGuardIR,c.getChildIR=ownerProof,childProof;out.ProjectedGetGuardIR,out.ProjectedGetChildIR=ownerProof,childProof
+  }
  }
  irLayout,e:=typedIROwnedV11EntryIRLayoutFence(p,m,ir)
  if e!=nil{out.Failure=e.Error();return out,nil}
@@ -192,6 +207,7 @@ func typedIROwnedV12BindDynamicGraph(p *IRProgram,m typedIROwnedV11Manifest,rost
  if projected!=nil{
   if byOrigin[projected.lower.origin].row!=nil||byOrigin[projected.target.origin].row!=nil{return fail("distinct actual original projected lower declaration")}
   byOrigin[projected.lower.origin]=operation{spec:typedIROwnedV11AdapterSpec{ID:projected.Lower.Declaration,ABISHA256:projected.Lower.ABISHA256,Owner:"projected",Mode:"projected_lower_hand"},row:projected.lower}
+  if projected.Get!=nil{get:=projected.Get;if byOrigin[get.lower.origin].row!=nil||byOrigin[get.target.origin].row!=nil{return fail("distinct exact additional projected nil-only lower declaration")};byOrigin[get.lower.origin]=operation{spec:typedIROwnedV11AdapterSpec{ID:get.Lower.Declaration,ABISHA256:get.Lower.ABISHA256,Owner:"projected",Mode:"projected_nil_only_lower_hand"},row:get.lower}}
  }
  required:=map[typedIRMethodID]bool{}
  for _,id:=range box.Required{required[id]=true}

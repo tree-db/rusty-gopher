@@ -81,7 +81,11 @@ func typedIROwnedV11HandleIRFenceScope(p *IRProgram,m typedIROwnedV11Manifest,en
  var projection *typedIRArchivedProjectedMethodsPlan
  var projectionGuard *typedIRArchivedGuardedOwnerProjectionIR
  var projectionField *typedIRArchivedProjectedResultFieldIR
- if combined{c:=q.archiveCutObservation.combinedStartup;projection=c.projected;projectionGuard=c.projectedGuardIR;projectionField=c.projectedResultIR;if projection!=nil&&(projectionGuard==nil||projectionField==nil||projectionGuard.source!=p||projectionGuard.program!=scratch||projectionGuard.bindings!=entry.bindings||projectionField.source!=p||projectionField.program!=scratch||projectionField.bindings!=entry.bindings||projectionGuard.frame==nil||projectionField.frame==nil||projectionGuard.Delegate==nil||projectionGuard.Delegate.Target!=projectionField.frame.Instance){return fail("exact separate projected terminal frame proofs")}}
+ var getGuard *typedIRArchivedGuardedOwnerProjectionIR
+ var getChild *typedIRArchivedNilAppendGetIR
+ if combined{c:=q.archiveCutObservation.combinedStartup;projection=c.projected;projectionGuard=c.projectedGuardIR;projectionField=c.projectedResultIR;if projection!=nil&&(projectionGuard==nil||projectionField==nil||projectionGuard.source!=p||projectionGuard.program!=scratch||projectionGuard.bindings!=entry.bindings||projectionField.source!=p||projectionField.program!=scratch||projectionField.bindings!=entry.bindings||projectionGuard.frame==nil||projectionField.frame==nil||projectionGuard.Delegate==nil||projectionGuard.Delegate.Target!=projectionField.frame.Instance){return fail("exact separate projected terminal frame proofs")}
+  if projection!=nil&&projection.Get!=nil{getGuard,getChild=c.getGuardIR,c.getChildIR;if getGuard==nil||getChild==nil||getGuard.source!=p||getChild.source!=p||getGuard.program!=scratch||getChild.program!=scratch||getGuard.bindings!=entry.bindings||getChild.bindings!=entry.bindings||getGuard.frame==nil||getChild.frame==nil||getGuard.Delegate==nil||getGuard.Delegate.Target!=getChild.Caller{return fail("exact separate bytes projected terminal frame proofs")}}
+ }
  for _,f:=range scratch.Functions{
   if f==nil||f.Instance==0{return fail("actual source frame")}
   if f.InitOwner{if e:=typedIROwnedArchivedCombinedSyntheticResourceIRFence(scratch,entry.bindings,p,f);e!=nil{return nil,e};continue}
@@ -91,6 +95,7 @@ func typedIROwnedV11HandleIRFenceScope(p *IRProgram,m typedIROwnedV11Manifest,en
   if projection!=nil&&(f==projectionGuard.frame||f==projectionField.frame){
    want:=projection.Promoted;if f==projectionField.frame{want=projection.Generated};if source.ID!=want{return fail("exact projected frame declaration")};out.ProjectedFrames=append(out.ProjectedFrames,want);continue
   }
+  if getGuard!=nil&&(f==getGuard.frame||f==getChild.frame){want:=projection.Get.Promoted;if f==getChild.frame{want=projection.Get.Generated};if source.ID!=want{return fail("exact projected bytes frame declaration")};out.ProjectedFrames=append(out.ProjectedFrames,want);continue}
   typeAt:=func(id IRTypeID)types.Type{if id==0||int(id)>=len(scratch.Types){return nil};return scratch.Types[id].Go}
   if combined&&f.Receiver!=0&&int(f.Receiver)<len(scratch.Symbols)&&kind(typeAt(scratch.Symbols[f.Receiver].Type))==3{
    actual,e:=typedIROwnedArchivedCombinedConcreteChildHandle(p,entry.bindings,source,f,ops,views,proofs,kind,nested)
@@ -187,8 +192,9 @@ func typedIROwnedV11HandleIRFenceScope(p *IRProgram,m typedIROwnedV11Manifest,en
     }
     cutID:=q.archiveCutObservation.seen[ref.Instance]
     projectedCall:=projection!=nil&&cutID==""&&ref.Origin==projection.promote.origin&&ref.Instance==projectionGuard.frame.Instance
-    if cutID!=""||projectedCall{
-     wantID:=cutID;if projectedCall{wantID=projection.Promoted}
+    projectedGetCall:=getGuard!=nil&&cutID==""&&ref.Origin==projection.Get.promote.origin&&ref.Instance==getGuard.frame.Instance
+    if cutID!=""||projectedCall||projectedGetCall{
+     wantID:=cutID;if projectedCall{wantID=projection.Promoted};if projectedGetCall{wantID=projection.Get.Promoted}
      spec,ok:=ops[ref.Origin];if !ok||spec.ID!=wantID||spec.Owner!="parent"{return fail("actual selected direct parent hand call source")}
      if spec.Mode=="construct_owned_projected"{
       if i.Callee!=0||outHandles!=1||len(i.Results)!=2||vk(i.Results[0])!=1||inHandles!=0{return fail("actual owned constructor call result")}
@@ -204,7 +210,7 @@ func typedIROwnedV11HandleIRFenceScope(p *IRProgram,m typedIROwnedV11Manifest,en
        if uses[i.Results[0]]==0{discardedChild=append(discardedChild,discarded{sym,typedIRStaticCallablePosition{block.ID,j},i.Span})}
       }else if outHandles!=0{return fail("unexpected actual handle result from selected operation")}
      }
-     if projectedCall{out.ProjectedParentCalls=append(out.ProjectedParentCalls,typedIROwnedV11EntryHandleCall{source.ID,i.Span,spec.ID,"actual_direct_generated_projected_parent_reference"})}else{out.DirectHandCalls=append(out.DirectHandCalls,typedIROwnedV11EntryHandleCall{source.ID,i.Span,spec.ID,"actual_direct_proposed_hand_cut_reference"})}
+     if projectedCall||projectedGetCall{out.ProjectedParentCalls=append(out.ProjectedParentCalls,typedIROwnedV11EntryHandleCall{source.ID,i.Span,spec.ID,"actual_direct_generated_projected_parent_reference"})}else{out.DirectHandCalls=append(out.DirectHandCalls,typedIROwnedV11EntryHandleCall{source.ID,i.Span,spec.ID,"actual_direct_proposed_hand_cut_reference"})}
     }else if inHandles!=0||outHandles!=0{
      if forwarded==nil||forwarded.Helper.origin==nil||ref.Origin!=forwarded.Helper.origin||i.Callee!=0||i.Instance!=ref.Instance||
      inHandles!=1||outHandles!=0||forwarded.OwnerParameter<0||forwarded.OwnerParameter>=len(i.Inputs)||vk(i.Inputs[forwarded.OwnerParameter])!=1{return fail("actual direct checked owner forwarding call")}
@@ -247,7 +253,7 @@ func typedIROwnedV11HandleIRFenceScope(p *IRProgram,m typedIROwnedV11Manifest,en
    out.DiscardedRetiredChildCalls=append(out.DiscardedRetiredChildCalls,d.span)
   }
  }
- if projection!=nil&&(len(out.ProjectedFrames)!=2||len(out.ProjectedParentCalls)==0){return fail("actual projected frame and parent call census")}
+ if projection!=nil{want:=2;if projection.Get!=nil{want=4};if len(out.ProjectedFrames)!=want||len(out.ProjectedParentCalls)==0{return fail("actual projected frame and parent call census")};if projection.Get!=nil{seen:=map[string]bool{};for _,row:=range out.ProjectedParentCalls{seen[row.Target]=true};if !seen[projection.Promoted]||!seen[projection.Get.Promoted]||len(seen)!=2{return fail("actual separate Has and bytes projected parent caller census")}}}
  return out,nil
 }
 
