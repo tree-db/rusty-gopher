@@ -70,29 +70,7 @@ jobs:
           test "$(git rev-parse HEAD:testdata/typed_ir/zero-cap-view-relations/manifest.json)" = 6e834f14cc005727f8a888a197ade5195690d8ad
           test "$(go version)" = 'go version go1.26.3 linux/amd64'
           test "$(go env GOOS GOARCH GOAMD64)" = "$(printf '%s\n' linux amd64 v1)"
-          go test -p=2 -mod=readonly -buildvcs=false ./internal/compiler -run '^TestTypedIRBuiltinSliceScalarBounds$/(proved-length-string-to-array-pointer-view|unknown-returned-slice-array-pointer-view|unknown-cap-reslice-derived-array-pointer-view|unknown-returned-slice-array-conversion-before-independent-print)      - name: Retain only new zero-capacity relation qualification
-        if: always()
-        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f
-        with:
-          name: typed-ir-zero-cap-view-relations-${{ github.run_id }}-${{ github.run_attempt }}-${{ github.sha }}
-          retention-days: 14
-          if-no-files-found: warn
-          path: |
-            ${{ runner.temp }}/zero-cap-view-provenance.txt
-            ${{ runner.temp }}/zero-cap-view-proof/*.json
-            ${{ runner.temp }}/zero-cap-view-proof/*/*.json
-            ${{ runner.temp }}/zero-cap-view-proof/*/*.stdout
-            ${{ runner.temp }}/zero-cap-view-proof/*/*.stderr
-            ${{ runner.temp }}/zero-cap-view-proof/*/*.status
-            ${{ runner.temp }}/zero-cap-view-proof/*/*.d
-            ${{ runner.temp }}/zero-cap-view-proof/*/source/*
-            ${{ runner.temp }}/zero-cap-view-proof/*/generated/src/**/*.rs
-            ${{ runner.temp }}/zero-cap-view-proof/*/generated/go2rust-*.json
-            ${{ runner.temp }}/zero-cap-view-proof/*/generated/Cargo.*
-            ${{ runner.temp }}/zero-cap-view-proof/*/generated/LICENSE*
-            ${{ runner.temp }}/zero-cap-view-proof/*/generated/PATENTS-Go
-            ${{ runner.temp }}/zero-cap-view-proof/*/generated/rustfmt.toml
- -count=1
+          go test -p=2 -mod=readonly -buildvcs=false ./internal/compiler -run '^TestTypedIRBuiltinSliceScalarBounds$/(proved-length-string-to-array-pointer-view|unknown-returned-slice-array-pointer-view|unknown-cap-reslice-derived-array-pointer-view|unknown-returned-slice-array-conversion-before-independent-print)$' -count=1
           tmp="$(realpath "$RUNNER_TEMP")"
           go build -p=2 -mod=readonly -trimpath -buildvcs=false -o "$tmp/zero-cap-view-compiler" .
           printf 'run=%s\nattempt=%s\ncheckout=%s\ntree=%s\nactual_base=%s\nhead=%s\n' "$GITHUB_RUN_ID" "$GITHUB_RUN_ATTEMPT" "$GITHUB_SHA" "$(git rev-parse HEAD^{tree})" "$EXPECTED_BASE" "$EVENT_HEAD" > "$tmp/zero-cap-view-provenance.txt"
