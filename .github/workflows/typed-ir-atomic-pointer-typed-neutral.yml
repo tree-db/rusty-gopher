@@ -32,13 +32,16 @@ jobs:
           test "$(git rev-parse HEAD^1^{tree})" = 'ff608bc80648a7f5c6d7226f18366303cf9295e5'
           test "$(git rev-parse HEAD^2)" = "$EVENT_HEAD"
           test "$(git rev-parse HEAD^{tree})" = "$(git rev-parse "$EVENT_HEAD^{tree}")"
-          test "$(git rev-parse HEAD:internal/compiler)" = '4583cd92419456b9e03737105eeafb7b5e22554c'
+          test "$(git rev-parse HEAD:internal/compiler)" = '87ee7527f00c0d3c2279590da0a7156d594627a5'
           test "$(git rev-parse HEAD:internal/compiler/runtime)" = 'a2944a6335a58ebc4d770bdf36f0e64315fde584'
-          paths="$(printf '%s\n' '.github/workflows/typed-ir-atomic-pointer-typed-neutral.yml' 'scripts/verify/verify-typed-ir-atomic-pointer-typed-neutral.py' 'testdata/typed_ir/atomic_pointer_typed_neutral/go.mod.txt' 'testdata/typed_ir/atomic_pointer_typed_neutral/main.go.txt')"
+          paths="$(printf '%s\n' '.github/workflows/typed-ir-atomic-pointer-typed-neutral.yml' 'internal/compiler/typed_ir_rust_memory.go' 'internal/compiler/typed_ir_stock_atomic_pointer.go' 'internal/compiler/typed_ir_stock_atomic_uint64.go' 'scripts/verify/verify-typed-ir-atomic-pointer-typed-neutral.py' 'testdata/typed_ir/atomic_pointer_typed_neutral/go.mod.txt' 'testdata/typed_ir/atomic_pointer_typed_neutral/main.go.txt')"
           test "$(git diff --name-only --no-renames "$expected_base" "$EVENT_HEAD" | LC_ALL=C sort)" = "$paths"
           test "$(git hash-object testdata/typed_ir/atomic_pointer_typed_neutral/go.mod.txt)" = 'c2cea067db3314d912e398e5f36298bc216d9df3'
-          test "$(git hash-object testdata/typed_ir/atomic_pointer_typed_neutral/main.go.txt)" = '59837deacca0d7390758d3bc2c839f0febd23fb1'
-          test "$(git hash-object scripts/verify/verify-typed-ir-atomic-pointer-typed-neutral.py)" = '7fabd2978a93d307bec7c19c52376236a0a2ceef'
+          test "$(git hash-object testdata/typed_ir/atomic_pointer_typed_neutral/main.go.txt)" = '5a71ea8f714d2016b140e20118a11b14307a4782'
+          test "$(git hash-object scripts/verify/verify-typed-ir-atomic-pointer-typed-neutral.py)" = 'dd54e40f0f6336b39fd0ed1717cc7a918a7262fe'
+          test "$(git hash-object internal/compiler/typed_ir_stock_atomic_pointer.go)" = 'c3e0187690241f5639e90929999f7928dc442f5f'
+          test "$(git hash-object internal/compiler/typed_ir_stock_atomic_uint64.go)" = '001d91e5beb5fafa91b8e0a24eafe9c5c60a3045'
+          test "$(git hash-object internal/compiler/typed_ir_rust_memory.go)" = 'e6a92de852b4d6055070ac92dcb0a6f3b3667abf'
           python3 -B -c 'import ast,pathlib; ast.parse(pathlib.Path("scripts/verify/verify-typed-ir-atomic-pointer-typed-neutral.py").read_text(encoding="utf-8"))'
           test -z "$(git status --porcelain=v1 --untracked-files=all)"
       - uses: actions/setup-go@924ae3a1cded613372ab5595356fb5720e22ba16

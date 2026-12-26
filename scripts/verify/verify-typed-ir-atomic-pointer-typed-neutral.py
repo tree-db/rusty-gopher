@@ -11,7 +11,7 @@ import sys
 
 PINS = {
     "go.mod.txt": ("c2cea067db3314d912e398e5f36298bc216d9df3", 50),
-    "main.go.txt": ("bbae5cd79340916818f520a1d3cd84ed3e07d978", 3317),
+    "main.go.txt": ("5a71ea8f714d2016b140e20118a11b14307a4782", 3419),
 }
 SCHEMA = "typed-ir-sequential-stock-atomic-pointer-typed-ordinary-qualification/v1"
 
@@ -309,7 +309,7 @@ def runtime_stage(repo, proof, work):
     empty=work/"empty-path"; empty.mkdir()
     run_env={"PATH":str(empty),"HOME":str(run_home),"TMPDIR":str(run_tmp),"LC_ALL":"C","TZ":"UTC"}
     native_out,native_err=enforce(capture(proof,"native-run",[native],work,run_env,timeout=30),"one fresh native observation")
-    count=20
+    count=21
     require(native_out==b"" and len(native_err.split(b"\n"))==count+1 and native_err.endswith(b"\n"),"actual complete sequential typed atomic Pointer[T] rows")
     for mode,exe in bins.items():
         actual_out,actual_err=enforce(capture(proof,mode+"-run",[exe],exe.parent,run_env,timeout=30),mode+" detached Go-free observation")
@@ -326,6 +326,7 @@ def runtime_stage(repo, proof, work):
       "unlink-wrong false true",
       "unlink-right true true",
       "swap-nil true true",
+      "swap-occupied-nil true true",
       "store-twin true",
       "captured-first true true true",
       "alias-second true true true",

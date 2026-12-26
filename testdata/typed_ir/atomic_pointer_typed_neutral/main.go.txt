@@ -57,6 +57,8 @@ func main(){
  println("unlink-wrong",first.Unlink(left),first.Current()==twin)
  println("unlink-right",first.Unlink(twin),first.Current()==nil)
  println("swap-nil",first.slot.Swap(nil)==nil,first.Current()==nil)
+ first.slot.Store(left)
+ println("swap-occupied-nil",first.slot.Swap(nil)==left,first.Current()==nil)
  first.slot.Store(twin)
  println("store-twin",first.Current()==twin)
  second.slot.Store(left)
