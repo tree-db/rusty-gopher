@@ -138,37 +138,45 @@ func prepareTypedIRSharedPointers(p *IRProgram, q *typedIRInterfacePlanner) (*ty
     for owner:=range owners {
         for _,imp:=range owner.Imports() { if !owners[imp] { return fail("opaque import") } }
     }
-    // A separately checked immutable numeric snapshot is the only exception
-    // to the ordinary shared carrier's exclusion of global slots.
-    var workerGlobals *typedIRWorkerGlobals
-    var parentMaps *typedIRParentMaps
-    var parentCalls *typedIRParentCalls
+    // Prove each alternative end to end. A legacy numeric snapshot
+    // certifies only its globals, not the rest of the carrier. Its
+    // complete valid result remains the first preference. A failed
+    // alternative cannot donate ownership to the separately validated
+    // unified region and its independently checked snapshot plan.
     region:=prepareTypedIRParentRegion(p,q,empty)
     if empty {
-        var ok bool
-        parentCalls=prepareTypedIRParentCalls(p,q)
-        parentMaps=prepareTypedIRParentMapsWithCalls(p,q,parentCalls)
-        workerGlobals,ok=prepareTypedIRWorkerGlobalsWithCalls(p,q,parentMaps,parentCalls)
+        calls:=prepareTypedIRParentCalls(p,q)
+        maps:=prepareTypedIRParentMapsWithCalls(p,q,calls)
+        globals,ok:=prepareTypedIRWorkerGlobalsWithCalls(p,q,maps,calls)
         if ok {
-            // Keep already qualified independent package paths unchanged;
-            // the unified region covers a previously refused package
-            // storage graph, not a competing representation for one root.
-            if region.globalScope()&&len(region.census.roots)!=0{region=nil}
-        }else{
-            if !region.globalScope(){return fail("global or external variable storage")}
-            parentCalls=nil;parentMaps=nil
-            workerGlobals,ok=prepareTypedIRWorkerGlobalsWithRegion(p,q,nil,nil,region)
-            if !ok{return fail("global or external variable storage")}
+            legacyRegion:=region
+            if region.globalScope()&&len(region.census.roots)!=0{legacyRegion=nil}
+            plan,err:=validateTypedIRSharedCarrier(p,q,empty,globals,maps,calls,legacyRegion,owners,fail)
+            if err==nil||legacyRegion==region{return plan,err}
+            if g,ok:=prepareTypedIRWorkerGlobalsWithRegion(p,q,nil,nil,region);ok{
+                if alternative,altErr:=validateTypedIRSharedCarrier(p,q,empty,g,nil,nil,region,owners,fail);altErr==nil{return alternative,nil}
+            }
+            return nil,err
         }
-    }else{
-        if region.globalScope(){
-            var ok bool
-            workerGlobals,ok=prepareTypedIRWorkerGlobalsWithRegion(p,q,nil,nil,region)
-            if !ok{return fail("global or external variable storage")}
-        }else{
-            for _,sym:=range p.Symbols[1:] { if sym.Kind==IRSymbolVar && (sym.Global||sym.External) { return fail("global or external variable storage") } }
-        }
+        if !region.globalScope(){return fail("global or external variable storage")}
+        globals,ok=prepareTypedIRWorkerGlobalsWithRegion(p,q,nil,nil,region)
+        if !ok{return fail("global or external variable storage")}
+        return validateTypedIRSharedCarrier(p,q,empty,globals,nil,nil,region,owners,fail)
     }
+    var globals *typedIRWorkerGlobals
+    if region.globalScope(){
+        var ok bool
+        globals,ok=prepareTypedIRWorkerGlobalsWithRegion(p,q,nil,nil,region)
+        if !ok{return fail("global or external variable storage")}
+    }else{
+        for _,sym:=range p.Symbols[1:] { if sym.Kind==IRSymbolVar && (sym.Global||sym.External) { return fail("global or external variable storage") } }
+    }
+    return validateTypedIRSharedCarrier(p,q,empty,globals,nil,nil,region,owners,fail)
+}
+
+// Validate a complete isolated carrier candidate. No successful partial
+// candidate may widen another candidate's slots, descriptors or sites.
+func validateTypedIRSharedCarrier(p *IRProgram,q *typedIRInterfacePlanner,empty bool,workerGlobals *typedIRWorkerGlobals,parentMaps *typedIRParentMaps,parentCalls *typedIRParentCalls,region *typedIRParentRegion,owners map[*types.Package]bool,fail func(string)(*typedIRSharedPointerPlan,error))(*typedIRSharedPointerPlan,error){
     plan:=&typedIRSharedPointerPlan{program:p,values:map[IRTypeID]bool{},emptyInterface:empty,workerGlobals:workerGlobals,parentMaps:parentMaps,parentCalls:parentCalls,region:region,spawned:map[IRSymbolID]*IRFunction{},interfaceSites:map[typedIRSharedInterfaceSite]typedIRSharedInterfaceBinding{},selectSites:map[typedIRSharedInterfaceSite]typedIRSharedSelectBinding{}}
     plan.equal=prepareTypedIRSharedEqual(plan,q)
     boolTemps:=prepareTypedIRSharedBoolTemps(p,q)
