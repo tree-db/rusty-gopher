@@ -1,0 +1,10 @@
+package main
+
+import "example.test/libraryclisession/lib"
+
+func main(){
+    println("value",lib.Read())
+    println("division",lib.Divide(7))
+    println("advance",lib.Advance(3))
+    println("division",lib.Divide(-5))
+}

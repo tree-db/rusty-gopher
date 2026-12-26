@@ -1,0 +1,21 @@
+package lib
+
+var numerator=initial()
+
+func initial() int64 {
+    println("new-init",84)
+    return 84
+}
+func Read() int64 { return numerator }
+func Divide(divisor int64) int64 { return numerator/divisor }
+func Advance(delta int64) int64 {
+    numerator+=delta
+    return numerator
+}
+// A real legal checked Go indirect function-variable call, deliberately
+// outside the first direct-only initialized-library consumer scope.
+func Indirect(value int64) int64 {
+    call:=plusOne
+    return call(value)
+}
+func plusOne(value int64) int64 { return value+1 }
