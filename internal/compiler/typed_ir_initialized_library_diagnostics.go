@@ -265,6 +265,7 @@ func(t *typedIRInitializedLibraryDiagnosticTxn) collect(original Reject)error{
             "Direct source calls and exact located refusal owners are evidence, not a complete dependency graph.",
             "Unlocated graph refusals do not establish a particular failing body or manual override eligibility.",
             "No Rust crate, manual adapter, or other provider authority is published by this failure report.",
+            "Effective Go profile comparison retains all values except the authenticated generated decimal builder-workdir suffix when present in Go 1.26.3's nonconfigurable GOGCCFLAGS.",
         }}
     if t.program==nil{
         if t.stage!="source"{return fmt.Errorf("missing actual initialized library source for non-source failure")}

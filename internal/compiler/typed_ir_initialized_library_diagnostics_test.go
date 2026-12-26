@@ -244,6 +244,31 @@ func Bad(value float64)int{return int(value)}
     t.Setenv("GOAMD64","")
     t.Setenv("GOFLAGS","")
     t.Setenv("GOEXPERIMENT","")
+    // Actual independent full go env commands prove the measured
+    // derived flags difference is only the known generated suffix.
+    launcher:=typedIRGoCommand(source,"env","-json")
+    one,e:=typedIRInitializedLibraryDiagnosticEffectiveEnv(typedIRFrozenGoCommand(launcher,launcher.Env,"env","-json"))
+    if e!=nil{t.Fatal("could not measure first actual effective Go environment")}
+    two,e:=typedIRInitializedLibraryDiagnosticEffectiveEnv(typedIRFrozenGoCommand(launcher,launcher.Env,"env","-json"))
+    if e!=nil{t.Fatal("could not measure second actual effective Go environment")}
+    if len(one)!=len(two)||one["GOGCCFLAGS"]==two["GOGCCFLAGS"]{
+        t.Fatal("missing distinct actual generated Go workdir flag observation")
+    }
+    for key,value:=range one{
+        other,ok:=two[key]
+        if !ok||key!="GOGCCFLAGS"&&other!=value{t.Fatal("actual full environment differs outside generated Go flags")}
+    }
+    firstFlags,firstOK:=typedIRInitializedLibraryDiagnosticGo1263Workdir(one["GOGCCFLAGS"])
+    secondFlags,secondOK:=typedIRInitializedLibraryDiagnosticGo1263Workdir(two["GOGCCFLAGS"])
+    if !firstOK||!secondOK||firstFlags!=secondFlags{
+        t.Fatal("actual generated Go flags differ outside the authenticated decimal suffix")
+    }
+    firstCanonical,e:=typedIRInitializedLibraryDiagnosticCanonicalEnvironment(one)
+    if e!=nil{t.Fatal("could not compare first actual effective profile")}
+    secondCanonical,e:=typedIRInitializedLibraryDiagnosticCanonicalEnvironment(two)
+    if e!=nil||!bytes.Equal(firstCanonical,secondCanonical){
+        t.Fatal("actual same independently generated effective profile differs")
+    }
     var first typedIRInitializedLibraryDiagnosticProfile
     p,err:=loadTypedIRForLibraryDiagnostic(source,".",&first)
     if err!=nil||p==nil||!first.valid(){t.Fatal("actual persisted ordinary selected source profile",err,first)}
@@ -325,4 +350,74 @@ func TestTypedIRInitializedLibraryDiagnosticExecutableIdentity(t *testing.T){
     a:=typedIRInitializedLibraryDiagnosticProfile{goExecutable:path,executableSHA256:first,environmentSHA256:first,selectionSHA256:first}
     b:=typedIRInitializedLibraryDiagnosticProfile{goExecutable:path,executableSHA256:second,environmentSHA256:first,selectionSHA256:first}
     if !a.valid()||!b.valid()||a==b{t.Fatal("executable identity absent from the cross-probe receipt")}
+}
+
+func TestTypedIRInitializedLibraryDiagnosticGeneratedWorkdirSuffix(t *testing.T){
+    const first="-fPIC -ffile-prefix-map=/tmp/a/go-build123=/tmp/go-build -g"
+    const second="-fPIC -ffile-prefix-map=/tmp/a/go-build4294967295=/tmp/go-build -g"
+    const expected="-fPIC -ffile-prefix-map=/tmp/a/go-build<generated-decimal-workdir>=/tmp/go-build -g"
+    for _,raw:=range []string{first,second}{
+        if got,ok:=typedIRInitializedLibraryDiagnosticGo1263Workdir(raw);!ok||got!=expected{
+            t.Fatal("generated decimal suffix was not uniquely normalized")
+        }
+    }
+    quoted:="'-fdebug-prefix-map=/tmp/with space/go-build1=/tmp/go-build'  -O2"
+    quotedExpected:="'-fdebug-prefix-map=/tmp/with space/go-build<generated-decimal-workdir>=/tmp/go-build'  -O2"
+    if got,ok:=typedIRInitializedLibraryDiagnosticGo1263Workdir(quoted);!ok||got!=quotedExpected{
+        t.Fatal("Go quoted word/spacing or flag family changed")
+    }
+    for _,raw:=range []string{
+        "-ffile-prefix-map=/tmp/a/go-buildabc=/tmp/go-build",
+        "-ffile-prefix-map=/tmp/a/go-build012=/tmp/go-build",
+        "-ffile-prefix-map=/tmp/a/go-build4294967296=/tmp/go-build",
+        "-ffile-prefix-map=tmp/a/go-build1=/tmp/go-build",
+        "-ffile-prefix-map=/tmp/a/../go-build1=/tmp/go-build",
+        "-ffile-prefix-map=/tmp/a/go-build1=/tmp/something-else",
+        "-ffile-prefix-map=/tmp/a/go-build1=/tmp/go-build -fdebug-prefix-map=/tmp/a/go-build2=/tmp/go-build",
+        "'-ffile-prefix-map=/tmp/a/go-build1=/tmp/go-build",
+        "'-ffile-prefix-map=/tmp/a/go-build1=/tmp/go-build'-g",
+    }{
+        if got,ok:=typedIRInitializedLibraryDiagnosticGo1263Workdir(raw);ok||got!=raw{
+            t.Fatal("unproved generated mapping shape normalized")
+        }
+    }
+    left:=map[string]string{"GOVERSION":"go1.26.3","GOENV":"off-original","GOAMD64":"v1","GOGCCFLAGS":first}
+    right:=map[string]string{"GOVERSION":"go1.26.3","GOENV":"","GOAMD64":"v1","GOGCCFLAGS":second}
+    if difference:=typedIRInitializedLibraryDiagnosticFrozenDifference(left,right,"off");difference!=""{
+        t.Fatal("same pinned generated decimal suffix profile differs",difference)
+    }
+    // Preserve every other token, configured setting, family and parent.
+    for _,flags:=range []string{
+        strings.Replace(second,"/tmp/a/","/tmp/b/",1),
+        strings.Replace(second,"-ffile-prefix-map=","-fdebug-prefix-map=",1),
+        second+" -O3",
+        strings.Replace(second," -g","  -g",1),
+        strings.Replace(second,"4294967295","notdecimal",1),
+    }{
+        right["GOGCCFLAGS"]=flags
+        if difference:=typedIRInitializedLibraryDiagnosticFrozenDifference(left,right,"off");difference!="different_only_GOGCCFLAGS"{
+            t.Fatal("different actual generated/configurable flag accepted",difference)
+        }
+    }
+    right["GOGCCFLAGS"]=second
+    right["GOAMD64"]="v2"
+    if difference:=typedIRInitializedLibraryDiagnosticFrozenDifference(left,right,"off");difference!="different_effective_value"{
+        t.Fatal("different configurable effective target accepted",difference)
+    }
+    right["GOAMD64"]="v1"
+    left["GOVERSION"]="go1.26.4";right["GOVERSION"]="go1.26.4"
+    if difference:=typedIRInitializedLibraryDiagnosticFrozenDifference(left,right,"off");difference!="different_only_GOGCCFLAGS"{
+        t.Fatal("unproved Go version generated suffix normalized",difference)
+    }
+    // Canonical receipt must not mutate or drop any raw effective key.
+    left["GOVERSION"]="go1.26.3";right["GOVERSION"]="go1.26.3";right["GOENV"]=left["GOENV"]
+    a,err:=typedIRInitializedLibraryDiagnosticCanonicalEnvironment(left)
+    if err!=nil{t.Fatal(err)}
+    b,err:=typedIRInitializedLibraryDiagnosticCanonicalEnvironment(right)
+    if err!=nil||!bytes.Equal(a,b)||left["GOGCCFLAGS"]!=first||right["GOGCCFLAGS"]!=second{
+        t.Fatal("canonical generated suffix receipt changed actual raw effective values")
+    }
+    right["GOAMD64"]="v2"
+    b,err=typedIRInitializedLibraryDiagnosticCanonicalEnvironment(right)
+    if err!=nil||bytes.Equal(a,b){t.Fatal("canonical receipt omitted changed configurable target")}
 }

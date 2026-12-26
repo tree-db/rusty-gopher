@@ -13,6 +13,7 @@ import (
     "os/exec"
     "path/filepath"
     "sort"
+    "strconv"
     "strings"
 )
 
@@ -68,6 +69,83 @@ func typedIRInitializedLibraryDiagnosticCoreDifference(actual typedIRGoEnvironme
     return ""
 }
 
+// Go1.26.3's no-argument go env builds nonconfigurable GOGCCFLAGS
+// with a temporary Builder.WorkDir (work.NewBuilder, os.MkdirTemp
+// "go-build"; work.GccCmd maps it to /tmp/go-build). os.nextRandom
+// formats a uint32 as canonical decimal. The raw full map is checked
+// except that proven generated decimal suffix, not the flag, path
+// parent, target, quoting, spacing, or any configured C flags.
+func typedIRInitializedLibraryDiagnosticGo1263Workdir(flags string)(string,bool){
+    space:=func(c byte)bool{return c==' '||c=='\t'||c=='\n'||c=='\r'}
+    replaceStart,replaceEnd:=-1,-1
+    for i:=0;i<len(flags);{
+        for i<len(flags)&&space(flags[i]){i++}
+        if i==len(flags){break}
+        var start,end int
+        if flags[i]=='\''||flags[i]=='"'{
+            quote:=flags[i];i++;start=i
+            for i<len(flags)&&flags[i]!=quote{i++}
+            if i==len(flags){return flags,false}
+            end=i;i++
+            // Go's quoted.Join always separates its emitted arguments.
+            if i<len(flags)&&!space(flags[i]){return flags,false}
+        }else{
+            start=i
+            for i<len(flags)&&!space(flags[i]){i++}
+            end=i
+            if strings.ContainsAny(flags[start:end],"'\""){return flags,false}
+        }
+        word:=flags[start:end]
+        prefix:=""
+        for _,name:=range []string{"-ffile-prefix-map=","-fdebug-prefix-map="}{
+            if strings.HasPrefix(word,name){prefix=name;break}
+        }
+        const target="=/tmp/go-build"
+        if prefix==""||!strings.HasSuffix(word,target){continue}
+        if replaceStart>=0{return flags,false}
+        path:=strings.TrimSuffix(strings.TrimPrefix(word,prefix),target)
+        if !filepath.IsAbs(path)||filepath.Clean(path)!=path{return flags,false}
+        leaf:=filepath.Base(path)
+        if !strings.HasPrefix(leaf,"go-build"){return flags,false}
+        digits:=strings.TrimPrefix(leaf,"go-build")
+        value,err:=strconv.ParseUint(digits,10,32)
+        if err!=nil||strconv.FormatUint(value,10)!=digits{return flags,false}
+        replaceStart=start+len(prefix)+len(path)-len(digits)
+        replaceEnd=replaceStart+len(digits)
+    }
+    if replaceStart<0{return flags,false}
+    return flags[:replaceStart]+"<generated-decimal-workdir>"+flags[replaceEnd:],true
+}
+
+func typedIRInitializedLibraryDiagnosticEffectiveValueEqual(key,left,right string,original,frozen map[string]string)bool{
+    if left==right{return true}
+    if key!="GOGCCFLAGS"||original["GOVERSION"]!="go1.26.3"||frozen["GOVERSION"]!="go1.26.3"{return false}
+    a,aok:=typedIRInitializedLibraryDiagnosticGo1263Workdir(left)
+    b,bok:=typedIRInitializedLibraryDiagnosticGo1263Workdir(right)
+    return aok&&bok&&a==b
+}
+
+// For comparisons across independent actual probes, keep the exact map
+// and distinguish a recognized generated suffix from an unchanged raw
+// setting. The original GOENV is still retained in this digest.
+func typedIRInitializedLibraryDiagnosticCanonicalEnvironment(raw map[string]string)([]byte,error){
+    values:=make(map[string]string,len(raw))
+    for k,v:=range raw{values[k]=v}
+    normalized:=false
+    if raw["GOVERSION"]=="go1.26.3"{
+        if flags,ok:=raw["GOGCCFLAGS"];ok{
+            if value,ok:=typedIRInitializedLibraryDiagnosticGo1263Workdir(flags);ok{
+                values["GOGCCFLAGS"]=value
+                normalized=true
+            }
+        }
+    }
+    return json.Marshal(struct{
+        Values map[string]string
+        Go1263GeneratedWorkdirSuffixNormalized bool
+    }{values,normalized})
+}
+
 func typedIRInitializedLibraryDiagnosticFrozenDifference(original,frozen map[string]string,frozenFile string)string{
     want:=frozenFile
     if want=="off"{want=""}
@@ -82,7 +160,7 @@ func typedIRInitializedLibraryDiagnosticFrozenDifference(original,frozen map[str
     differences,onlyGCCFlags:=0,false
     for _,k:=range keys{
         if k=="GOENV"{continue}
-        if actual,ok:=frozen[k];!ok{return "missing_effective_key"}else if actual!=original[k]{
+        if actual,ok:=frozen[k];!ok{return "missing_effective_key"}else if !typedIRInitializedLibraryDiagnosticEffectiveValueEqual(k,original[k],actual,original,frozen){
             differences++
             onlyGCCFlags=k=="GOGCCFLAGS"
         }
@@ -187,7 +265,7 @@ func typedIRInitializedLibraryDiagnosticList(probe *exec.Cmd,actual typedIRGoEnv
     selection,e:=typedIRInitializedLibraryDiagnosticSelectionSHA(raw)
     if e!=nil{return raw,nil,true}
     receipt.unavailableStage="canonical_effective_env"
-    canonical,e:=json.Marshal(original)
+    canonical,e:=typedIRInitializedLibraryDiagnosticCanonicalEnvironment(original)
     if e!=nil{return raw,nil,true}
     *receipt=typedIRInitializedLibraryDiagnosticProfile{goExecutable:executable,executableSHA256:executableSHA,environmentSHA256:typedIRManualDigest(canonical),selectionSHA256:selection}
     return raw,nil,true
