@@ -38,7 +38,8 @@ func prepareTypedIRWorkerGlobalsWithRegion(p *IRProgram,q *typedIRInterfacePlann
     has:=false
     for _,s:=range p.Symbols[1:]{if s.Kind==IRSymbolVar&&(s.Global||s.External)&&!m.ordinaryGlobal(s.ID)&&!calls.ordinaryGlobal(s.ID)&&!calls.blankGlobal(s.ID)&&!m.blankGlobal(s.ID)&&!region.globalSlot(s.ID)&&!region.blankGlobal(s.ID){has=true;break}}
     if !has{return nil,true}
-    if len(p.Packages)!=2||p.Entry==0||q==nil||q.program!=p||q.stock==nil||!q.stock.matches(p,q)||q.familyBindings==nil||q.familyBindings.Graph==nil||p.checkSourceSnapshot()!=nil||!typedIRSharedChannelStartupNoWorkers(p){return nil,false}
+    if len(p.Packages)!=2||p.Entry==0||q==nil||q.program!=p||q.stock==nil||!q.stock.matches(p,q)||q.familyBindings==nil||q.familyBindings.Graph==nil||p.checkSourceSnapshot()!=nil{return nil,false}
+    if region.globalScope(){if !typedIRRegionStartupNoWorkers(p){return nil,false}}else if !typedIRSharedChannelStartupNoWorkers(p){return nil,false}
     entry:=p.Function(p.Entry)
     if entry==nil||entry.Decl==nil||entry.Body==nil||entry.Package!=1{return nil,false}
     owner:=p.SourcePackage(1)
@@ -172,6 +173,7 @@ func prepareTypedIRWorkerGlobalsWithRegion(p *IRProgram,q *typedIRInterfacePlann
             if actual!=obj{continue}
             // Only uses that are independently tied to an emitted lexical owner.
             var f *IRFunction
+            var lexicalOwner ast.Node
             for n:=ast.Node(use);n!=nil;n=parents[n]{
                 if body,yes:=n.(*ast.BlockStmt);yes&&len(byBody[body])!=0{
                     if len(byBody[body])!=1{return nil,false}
@@ -180,8 +182,11 @@ func prepareTypedIRWorkerGlobalsWithRegion(p *IRProgram,q *typedIRInterfacePlann
                 if mixedInit!=nil&&calls.startupShared(id)&&initExpr[n]{f=mixedInit;break}
                 if headerInit!=nil&&headerRHS[n]{f=headerInit;break}
                 if regionInit!=nil&&region.startupShared(id)&&regionRHS[n]{f=regionInit;break}
+                switch n.(type){case *ast.FuncDecl,*ast.FuncLit:lexicalOwner=n;goto ownerFound}
             }
-            if f==nil{return nil,false}
+        ownerFound:
+            if f==nil{if typedIRGlobalUnemittedLexicalOwner(p,q.familyBindings,owner,parents,lexicalOwner){continue};return nil,false}
+            if typedIRFoldedGlobalUse(p,q.familyBindings,owner,f,id,use,parents){continue}
             var n ast.Node=use
             for{par,yes:=parents[n].(*ast.ParenExpr);if !yes||par.X!=n{break};n=par}
             write:=false
