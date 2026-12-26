@@ -207,3 +207,85 @@ func main(){
     }
     if copies!=3||aliases!=2{t.Fatalf("different actual direct wrapper conversion census %d/%d",copies,aliases)}
 }
+
+func TestTypedIRRecursivePromotedImmediateMethodScope(t *testing.T){
+    for _,row:=range []struct{name,source string;want bool}{
+        {"embedded-pointer-promoted-bound-expression",`package main
+type Chain []Chain
+func(p *Chain) Score(extra ...int)int{if p==nil{return 100+len(extra)};return len(*p)+len(extra)}
+type Holder struct{*Chain; Tag int}
+func main(){
+    x:=make(Chain,3);h:=Holder{Chain:&x,Tag:4}
+    println(h.Score(1,2),(&h).Score(3),Holder.Score(h,4),(*Holder).Score(&h,5))
+    var z Holder
+    println(z.Score(),(&Holder{}).Score(1),Holder.Score(Holder{}),(*Holder).Score(&Holder{},1,2))
+}
+`,true},
+        {"embedded-mutual-pointer-update",`package main
+type Node []Link
+type Link []Node
+type Wrap struct{*Node; State int}
+func(p *Node) Change(v Node){*p=v}
+func(p *Node) Size()int{return len(*p)}
+func main(){
+    a:=make(Node,1);b:=make(Node,3);alias:=a;w:=Wrap{Node:&a,State:9}
+    w.Change(b)
+    println(len(a),len(alias),w.Size())
+    empty:=Node{}
+    (*Wrap).Change(&w,empty)
+    println(len(a),len(b),Wrap.Size(w),w.State)
+}
+`,true},
+        {"promoted-method-escaping-value",`package main
+type R []R
+type H struct{*R}
+func(p *R) Score()int{return len(*p)}
+func main(){v:=make(R,2);h:=H{&v};f:=h.Score;println(f())}
+`,false},
+        {"promoted-method-nested-embedding",`package main
+type R []R
+type H struct{*R}
+type W struct{H}
+func(p *R) Score()int{return len(*p)}
+func main(){v:=make(R,3);w:=W{H{&v}};println(w.Score())}
+`,false},
+        {"promoted-method-unknown-pointer-root",`package main
+type R []R
+type H struct{*R}
+func(p *R) Score()int{return len(*p)}
+func main(){v:=make(R,4);h:=H{&v};q:=&h;println(q.Score())}
+`,false},
+        {"promoted-method-interface-box",`package main
+type R []R
+type H struct{*R}
+type S interface{Score()int}
+func(p *R) Score()int{return len(*p)}
+func main(){v:=make(R,5);h:=H{&v};var k S=h;println(k.Score())}
+`,false},
+        {"promoted-method-effectful-receiver",`package main
+type R []R
+type H struct{*R}
+func(p *R) Score(n int)int{return len(*p)+n}
+func root(p *R)H{println(8);return H{p}}
+func main(){v:=make(R,6);println(root(&v).Score(2))}
+`,false},
+        {"promoted-expression-effectful-first-arg",`package main
+type R []R
+type H struct{*R}
+func(p *R) Score(n int)int{return len(*p)+n}
+func root(p *R)H{println(9);return H{p}}
+func main(){v:=make(R,7);println(H.Score(root(&v),2))}
+`,false},
+    }{
+      t.Run(row.name,func(t *testing.T){
+        p:=diagnosticCheckedCommand(t,row.source)
+        b,err:=prepareTypedIRReachableFunctions(p);if err!=nil{t.Fatal(err)}
+        if err=lowerTypedIRInstances(p,b);err!=nil{t.Fatal(err)}
+        if err=verifyTypedIR(p);err!=nil{t.Fatal(err)}
+        plan,err:=prepareTypedIRRecursiveSlices(p,nil,b)
+        if row.want{
+          if err!=nil||plan==nil{t.Fatalf("actual checked promoted method scope: %v",err)}
+        }else if err==nil||plan!=nil{t.Fatal("unproved promoted method entered immediate recursive scope")}
+      })
+    }
+}

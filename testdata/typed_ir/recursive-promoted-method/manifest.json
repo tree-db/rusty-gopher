@@ -1,0 +1,74 @@
+{
+  "schema": "rusty-gopher-ordinary-measured-feature-retry/v1",
+  "go": "go1.26.3",
+  "target": "linux/amd64",
+  "upstream": "golang/go",
+  "commit": "2dc996f71b0ebafb77e64433e58333e049488a3c",
+  "license_sha256": "911f8f5782931320f5b8d1160a76365b83aea6447ee6c04fa6d5591467db9dad",
+  "purpose": "Fresh checked immediate direct promoted methods through one embedded nominal recursive slice pointer. Prior ddd native/refusal contextual, no previous original or native execution; no multi-step, escaped callable, unknown pointer root, dynamic interface or general GC grant.",
+  "prior_native": {
+    "pr": 1070,
+    "run": 51846825431,
+    "artifact": 17871564636,
+    "artifact_sha256": "e3735bf5325703dba6800b9642b38b689b7f50c7b44dd0d8cd055d2473a08f12",
+    "receipt_path": "testdata/typed_ir/recursive-slice/retained-1070.json",
+    "receipt_sha256": "8e2445f0edf10db15ab2afce8a26973d10e173a09901fce31a6fda3f75a6bbfc"
+  },
+  "prior_candidate": {
+    "path": "testdata/typed_ir/recursive-slice/retained-1070.json",
+    "sha256": "8e2445f0edf10db15ab2afce8a26973d10e173a09901fce31a6fda3f75a6bbfc",
+    "diagnostic": {
+      "code": "typed-ir-unsupported",
+      "column": 13,
+      "detail": "recursive typed-ir Rust type expansion: 12",
+      "line": 165,
+      "path": "ddd.go"
+    }
+  },
+  "cases": [
+    {
+      "id": "embedded-pointer-promoted-bound-expression",
+      "neutral_source": "package main\ntype Chain []Chain\nfunc(p *Chain) Score(extra ...int)int{if p==nil{return 100+len(extra)};return len(*p)+len(extra)}\ntype Holder struct{*Chain; Tag int}\nfunc main(){\n    x:=make(Chain,3);h:=Holder{Chain:&x,Tag:4}\n    println(h.Score(1,2),(&h).Score(3),Holder.Score(h,4),(*Holder).Score(&h,5))\n    var z Holder\n    println(z.Score(),(&Holder{}).Score(1),Holder.Score(Holder{}),(*Holder).Score(&Holder{},1,2))\n}\n",
+      "required_markers": [
+        "RecursiveSlice_"
+      ]
+    },
+    {
+      "id": "embedded-mutual-pointer-update",
+      "neutral_source": "package main\ntype Node []Link\ntype Link []Node\ntype Wrap struct{*Node; State int}\nfunc(p *Node) Change(v Node){*p=v}\nfunc(p *Node) Size()int{return len(*p)}\nfunc main(){\n    a:=make(Node,1);b:=make(Node,3);alias:=a;w:=Wrap{Node:&a,State:9}\n    w.Change(b)\n    println(len(a),len(alias),w.Size())\n    empty:=Node{}\n    (*Wrap).Change(&w,empty)\n    println(len(a),len(b),Wrap.Size(w),w.State)\n}\n",
+      "required_markers": [
+        "RecursiveSlice_"
+      ]
+    },
+    {
+      "id": "promoted-method-escaping-value",
+      "neutral_source": "package main\ntype R []R\ntype H struct{*R}\nfunc(p *R) Score()int{return len(*p)}\nfunc main(){v:=make(R,2);h:=H{&v};f:=h.Score;println(f())}\n",
+      "expected_refusal_detail": "recursive named slices require the checked ordinary finite nominal-slice and immediate-method ownership profile"
+    },
+    {
+      "id": "promoted-method-nested-embedding",
+      "neutral_source": "package main\ntype R []R\ntype H struct{*R}\ntype W struct{H}\nfunc(p *R) Score()int{return len(*p)}\nfunc main(){v:=make(R,3);w:=W{H{&v}};println(w.Score())}\n",
+      "expected_refusal_detail": "recursive named slices require the checked ordinary finite nominal-slice and immediate-method ownership profile"
+    },
+    {
+      "id": "promoted-method-unknown-pointer-root",
+      "neutral_source": "package main\ntype R []R\ntype H struct{*R}\nfunc(p *R) Score()int{return len(*p)}\nfunc main(){v:=make(R,4);h:=H{&v};q:=&h;println(q.Score())}\n",
+      "expected_refusal_detail": "recursive named slices require the checked ordinary finite nominal-slice and immediate-method ownership profile"
+    },
+    {
+      "id": "promoted-method-interface-box",
+      "neutral_source": "package main\ntype R []R\ntype H struct{*R}\ntype S interface{Score()int}\nfunc(p *R) Score()int{return len(*p)}\nfunc main(){v:=make(R,5);h:=H{&v};var k S=h;println(k.Score())}\n",
+      "expected_refusal_detail": "recursive named slices require the checked ordinary finite nominal-slice and immediate-method ownership profile"
+    },
+    {
+      "id": "promoted-method-effectful-receiver",
+      "neutral_source": "package main\ntype R []R\ntype H struct{*R}\nfunc(p *R) Score(n int)int{return len(*p)+n}\nfunc root(p *R)H{println(8);return H{p}}\nfunc main(){v:=make(R,6);println(root(&v).Score(2))}\n",
+      "expected_refusal_detail": "recursive named slices require the checked ordinary finite nominal-slice and immediate-method ownership profile"
+    },
+    {
+      "id": "promoted-expression-effectful-first-arg",
+      "neutral_source": "package main\ntype R []R\ntype H struct{*R}\nfunc(p *R) Score(n int)int{return len(*p)+n}\nfunc root(p *R)H{println(9);return H{p}}\nfunc main(){v:=make(R,7);println(H.Score(root(&v),2))}\n",
+      "expected_refusal_detail": "recursive named slices require the checked ordinary finite nominal-slice and immediate-method ownership profile"
+    }
+  ]
+}
