@@ -60,12 +60,12 @@ func main(){var retained [2]any;for i:=0;i<2;i++{retained[i]=new(struct{})};prin
    if _,ok:=typedIRDiagnosticPointerType(d.Go);!ok{continue}
    checked++
    before:=len(p.Types)
-   direct,admitted,e:=typedIRInterfaceDiagnosticDirect(p,d.Go,"actual",map[types.Type]bool{})
+   direct,admitted,e:=typedIRInterfaceDiagnosticDirect(p,q,d.Go,"actual",map[types.Type]bool{})
    if len(p.Types)!=before||!admitted{t.Fatal("actual checked pointer proof changed dynamic ownership or direct classification")}
    if e!=nil{
-    if !strings.Contains(e.Error(),"proved stable direct Go location")||typedIRInterfaceDiagnosticPointerScope(p,d.Go){t.Fatal("different actual pointer origin refusal",e)}
+    if !strings.Contains(e.Error(),"proved stable direct Go location")||typedIRInterfaceDiagnosticPointerScope(p,q,d.Go){t.Fatal("different actual pointer origin refusal",e)}
     refused++
-   }else if !typedIRInterfaceDiagnosticPointerScope(p,d.Go)||!strings.Contains(direct,"interface_diagnostic_data_address"){t.Fatal("proved direct location lost")}
+   }else if !typedIRInterfaceDiagnosticPointerScope(p,q,d.Go)||!strings.Contains(direct,"interface_diagnostic_data_address"){t.Fatal("proved direct location lost")}
   }
   if checked==0{t.Fatal("actual printed pointer tags missing")}
   err=emitTypedIR(p,q)

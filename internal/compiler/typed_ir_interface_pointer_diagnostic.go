@@ -2,6 +2,7 @@ package compiler
 
 import (
  "go/types"
+ "slices"
 )
 
 // A direct interface data diagnostic observes a location, not just Go
@@ -70,12 +71,114 @@ func typedIRDiagnosticZeroSymbol(p *IRProgram,f *IRFunction,id IRSymbolID)(typed
  return typedIRDiagnosticZeroOrigin{f:f,symbol:id},true
 }
 
+// Match both actual receiver renderers' final address adaptation. A
+// promoted embedded value needs a new projected address, whereas loading
+// an already embedded pointer is just an identity-preserving copy.
+func typedIRDiagnosticReceiverAddress(root,want types.Type,path []int)(bool,bool){
+ if root==nil||want==nil{return false,false}
+ current:=types.Unalias(root);want=types.Unalias(want)
+ for _,index:=range path{
+  if ptr,ok:=current.Underlying().(*types.Pointer);ok{current=types.Unalias(ptr.Elem())}
+  record,ok:=current.Underlying().(*types.Struct)
+  if !ok||index<0||index>=record.NumFields(){return false,false}
+  current=types.Unalias(record.Field(index).Type())
+ }
+ if types.Identical(current,want){return false,true}
+ if ptr,ok:=current.Underlying().(*types.Pointer);ok&&types.Identical(ptr.Elem(),want){return false,true}
+ if ptr,ok:=want.Underlying().(*types.Pointer);ok&&types.Identical(ptr.Elem(),current){return true,true}
+ return false,false
+}
+func typedIRDiagnosticSyntheticPointerOrigins(p *IRProgram,q *typedIRInterfacePlanner,related map[IRTypeID]bool)bool{
+ if p==nil||q==nil||q.program!=p||q.inventoryPending{return false}
+ relatedGo:=func(t types.Type)bool{
+  if t==nil{return false}
+  for id:=range related{if actual:=typedIRDiagnosticPointerTypeAt(p,id);actual!=nil&&(types.Identical(actual,t)||types.ConvertibleTo(actual,t)||types.ConvertibleTo(t,actual)){return true}}
+  return false
+ }
+ // Exactly the demanded concrete interface adapters emitted by BoxBuilder.
+ for _,d:=range q.dynamic{
+  if d==nil||!q.boxed[d.ID]{continue}
+  for _,method:=range d.Methods{
+   if !q.demanded[method.ID]||!relatedGo(method.Receiver){continue}
+   if method.Selection==nil||len(method.Index)==0||!types.Identical(method.Selection.Recv(),d.Go)||!slices.Equal(method.Selection.Index(),method.Index){return false}
+   formed,ok:=typedIRDiagnosticReceiverAddress(d.Go,method.Receiver,method.Index[:len(method.Index)-1])
+   if !ok||formed{return false}
+  }
+ }
+ // Actual method-expression and bound concrete constraint receiver routes
+ // that call the same checked projection renderer at invocation.
+ for _,f:=range p.Functions{for _,block:=range f.Blocks[1:]{for _,i:=range block.Instrs{
+  if i.Op!=IRMethodRef||i.Receiver!=IRReceiverExplicit&&i.Receiver!=IRReceiverConstraint{continue}
+  want:=typedIRDiagnosticPointerTypeAt(p,i.DeclaringReceiver)
+  if want==nil&&i.Symbol!=0{
+   target:=p.Function(i.Symbol)
+   if target!=nil&&target.Receiver!=0&&int(target.Receiver)<len(p.Symbols){want=typedIRDiagnosticPointerTypeAt(p,p.Symbols[target.Receiver].Type)}
+  }
+  if !relatedGo(want){continue}
+  var root types.Type
+  switch i.Receiver{
+  case IRReceiverConstraint:
+   if len(i.Inputs)!=1{return false};var err error;root,err=irInterfaceValueType(p,f,i.Inputs[0]);if err!=nil{return false}
+  case IRReceiverExplicit:
+   if len(i.Results)!=1{return false}
+   actual,err:=irInterfaceValueType(p,f,i.Results[0]);if err!=nil||actual==nil{return false}
+   sig,ok:=types.Unalias(actual).Underlying().(*types.Signature);if !ok||sig.Params().Len()==0{return false}
+   root=sig.Params().At(0).Type()
+  }
+  formed,ok:=typedIRDiagnosticReceiverAddress(root,want,i.FieldPath);if !ok||formed{return false}
+ }}}
+ return true
+}
+func typedIRDiagnosticMapPointerCopy(p *IRProgram,f *IRFunction,i IRInstr,v IRValueID,result types.Type)bool{
+ if len(i.Inputs)!=0||len(i.Places)!=1||(len(i.Results)!=1&&len(i.Results)!=2)||i.Results[0]!=v{return false}
+ at:=i.Places[0];if at==0||int(at)>=len(f.Places){return false}
+ place:=f.Places[at]
+ if place.ID!=at||place.Kind!=IRPlaceIndex||place.Parent!=0||place.Base==0||place.Index==0||place.Symbol!=0||len(place.Field)!=0{return false}
+ source,e:=irInterfaceValueType(p,f,place.Base);key,e2:=irInterfaceValueType(p,f,place.Index)
+ if e!=nil||e2!=nil||source==nil||key==nil{return false}
+ m,ok:=types.Unalias(source).Underlying().(*types.Map)
+ if !ok||!types.Identical(m.Key(),key)||!types.Identical(m.Elem(),result)||!types.Identical(typedIRDiagnosticPointerTypeAt(p,place.Type),result){return false}
+ if len(i.Results)==2{okType,e:=irInterfaceValueType(p,f,i.Results[1]);if e!=nil||!types.Identical(okType,types.Typ[types.Bool]){return false}}
+ return true
+}
+func typedIRDiagnosticRangePointerCopy(p *IRProgram,f *IRFunction,i IRInstr,v IRValueID,result types.Type)bool{
+ if len(i.Inputs)!=1||len(i.Places)!=0||i.Index<1||i.Index>2||len(i.Results)!=i.Index+1||
+    i.Inputs[0]==0||int(i.Inputs[0])>=len(f.Values)||f.Values[i.Inputs[0]].Type!=i.Type||
+    i.Type==0||int(i.Type)>=len(p.Types)||p.Types[i.Type].ID!=i.Type{return false}
+ row:=p.Types[i.Type];if row.Kind!=IRTypeRangeState{return false}
+ flag,e:=irInterfaceValueType(p,f,i.Results[0]);if e!=nil||!types.Identical(flag,types.Typ[types.Bool]){return false}
+ var key,element types.Type
+ source:=typedIRDiagnosticPointerTypeAt(p,row.RangeSource);if source==nil{return false}
+ switch x:=types.Unalias(source).Underlying().(type){
+ case *types.Slice:key,element=types.Typ[types.Int],x.Elem()
+ case *types.Array:key,element=types.Typ[types.Int],x.Elem()
+ case *types.Pointer:
+  a,ok:=types.Unalias(x.Elem()).Underlying().(*types.Array);if !ok{return false};key,element=types.Typ[types.Int],a.Elem()
+ case *types.Map:key,element=x.Key(),x.Elem()
+ default:return false
+ }
+ if !types.Identical(key,typedIRDiagnosticPointerTypeAt(p,row.RangeKey))||!types.Identical(element,typedIRDiagnosticPointerTypeAt(p,row.RangeValue)){return false}
+ if i.Results[1]==v{
+  if !types.Identical(result,key){return false}
+ }else if i.Index==2&&i.Results[2]==v{
+  if !types.Identical(result,element){return false}
+ }else{return false}
+ producers:=0
+ for _,block:=range f.Blocks[1:]{for _,init:=range block.Instrs{
+  for _,state:=range init.Results{if state!=i.Inputs[0]{continue}
+   if init.Op!=IRRangeInit||len(init.Results)!=1||len(init.Inputs)!=1||len(init.Places)!=0||init.Type!=i.Type||init.Index!=i.Index{return false}
+   actual,e:=irInterfaceValueType(p,f,init.Inputs[0]);if e!=nil||!types.Identical(actual,source){return false};producers++
+  }
+ }}
+ return producers==1
+}
+
 // Complete physical producer census of the printable pointer type and
 // related checked pointer conversions. A zero-sized diagnostic also
 // considers every other zero-sized pointer type: two different Go heap
 // types may refer to the same zerobase. Only one possible actual
 // one-shot storage origin is currently admitted, not an allocator claim.
-func typedIRInterfaceDiagnosticPointerScope(p *IRProgram,target types.Type)bool{
+func typedIRInterfaceDiagnosticPointerScope(p *IRProgram,q *typedIRInterfacePlanner,target types.Type)bool{
  ptr,ok:=typedIRDiagnosticPointerType(target);if p==nil||p.GoSizes==nil||!ok{return false}
  width:=p.GoSizes.Sizeof(ptr.Elem());if width<0{return false}
  zero:=width==0
@@ -107,6 +210,7 @@ func typedIRInterfaceDiagnosticPointerScope(p *IRProgram,target types.Type)bool{
    }}
   }
  }
+ if !typedIRDiagnosticSyntheticPointerOrigins(p,q,related){return false}
  onceSymbols:=map[IRSymbolID]bool{p.Entry:true}
  for _,pkg:=range p.Packages[1:]{if pkg.InitFunction!=0{onceSymbols[pkg.InitFunction]=true}}
  origins:=map[typedIRDiagnosticZeroOrigin]bool{}
@@ -160,6 +264,10 @@ func typedIRInterfaceDiagnosticPointerScope(p *IRProgram,target types.Type)bool{
      source:=valueType(f,i.Inputs[0]);if source==nil{return false}
      if types.Identical(source,types.Typ[types.UntypedNil]){continue}
      if _,ok:=typedIRDiagnosticPointerType(source);!ok||!related[f.Values[i.Inputs[0]].Type]||!types.ConvertibleTo(source,result){return false}
+    case IRMapLookup:
+     if !typedIRDiagnosticMapPointerCopy(p,f,i,v,result){return false}
+    case IRRangeNext:
+     if !typedIRDiagnosticRangePointerCopy(p,f,i,v,result){return false}
     case IRLoad,IRExtract,IRChanRecv,IRTypeAssert,IRSelectCommit:
      // Existing checked value copies, receives and assertions never
      // create a new physical pointee. Closed source owns all producers.
