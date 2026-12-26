@@ -59,6 +59,15 @@ func text(n int)string{s:="";for i:=0;i<n;i++{s+="x"};return s}
 func bytes(s string)[]byte{return []byte(s)}
 func main(){b:=bytes(text(33));v:=append(b,1);v[0]=9;println(make([]byte,1));println(b[0])}
 `,"builtin slice print requires proved equivalent descriptor capacity"},
+        {"heap-profile-known-spread-append-before-independent-print",`package main
+func main(){b:=make([]byte,33,48);tail:=[]byte{1,2};v:=append(b,tail...);v[0]=9;println(make([]byte,1));println(b[0])}
+`,""},
+        {"heap-profile-unknown-spread-append-before-independent-print",`package main
+func text(n int)string{s:="";for i:=0;i<n;i++{s+="x"};return s}
+//go:noinline
+func bytes(s string)[]byte{return []byte(s)}
+func main(){b:=bytes(text(33));tail:=[]byte{1,2};v:=append(b,tail...);v[0]=9;println(make([]byte,1));println(b[0])}
+`,"builtin slice print requires proved equivalent descriptor capacity"},
         {"proved-length-string-to-array-pointer-view",`package main
 func text(n int)string{s:="";for i:=0;i<n;i++{s+="x"};return s}
 func main(){b:=[]byte(text(33));a:=(*[2]byte)(b);println(a[:])}
@@ -147,7 +156,9 @@ func main(){n:=len(bytes(text(33)));println(make([]byte,0,n))}
                             sites++
                             e:=irRustEmitter{p:p,fn:f,interfaces:q,block:block.ID,instructionIndex:idx}
                             code,handled,err:=e.memoryAppend(i)
-                            if !handled||err!=nil||!strings.Contains(code,".append_values("){t.Fatalf("different actual authenticated append renderer: %v",err)}
+                            spread:=strings.Contains(row.name,"spread-append")
+                            marker:=".append_values(";if spread{marker=".append_slice("}
+                            if i.Spread!=spread||!handled||err!=nil||!strings.Contains(code,marker){t.Fatalf("different actual authenticated append renderer: %v",err)}
                         }
                     }
                 }

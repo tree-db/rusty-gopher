@@ -1,7 +1,8 @@
 package compiler
 
 // Sequential typed semantics for actual canonical sync/atomic uint64
-// primitive functions and checked typed Int64, Bool and Uint64 owners,
+// primitive functions, bounded raw Int32 local operations and checked
+// typed Int64, Bool and Uint64 owners,
 // plus exact instantiated Pointer[T] private typed owners in a separate
 // closed ordinary sequential source/IR domain. No ordinary unsafe.Pointer carrier.
 // This provider's checked sequential route has no concurrent shared-storage
@@ -107,6 +108,7 @@ type typedIRAtomicUint64Plan struct {
 	op typedIRAtomicUint64Op
 	params []types.Type
 	results []types.Type
+	rawRustScalar string
 }
 
 type typedIRAtomicUint64Provider struct {
@@ -169,18 +171,24 @@ func (q *typedIRAtomicUint64Provider) checkCall(f *IRFunction, i IRInstr) (*type
 		return nil, irUnsupported(i.Span, "sequential uint64 atomic call is not a canonical direct stock function")
 	}
 	u := types.Typ[types.Uint64]
-	ptr := types.NewPointer(u)
-	p := &typedIRAtomicUint64Plan{}
+	scalar := "u64"
 	switch fn.Name() {
-	case "AddUint64":
+	case "AddInt32", "LoadInt32", "StoreInt32", "SwapInt32", "CompareAndSwapInt32":
+		u = types.Typ[types.Int32]
+		scalar = "i32"
+	}
+	ptr := types.NewPointer(u)
+	p := &typedIRAtomicUint64Plan{rawRustScalar:scalar}
+	switch fn.Name() {
+	case "AddUint64", "AddInt32":
 		p.op, p.params, p.results = atomicUint64Add, []types.Type{ptr, u}, []types.Type{u}
-	case "LoadUint64":
+	case "LoadUint64", "LoadInt32":
 		p.op, p.params, p.results = atomicUint64Load, []types.Type{ptr}, []types.Type{u}
-	case "StoreUint64":
+	case "StoreUint64", "StoreInt32":
 		p.op, p.params = atomicUint64Store, []types.Type{ptr, u}
-	case "SwapUint64":
+	case "SwapUint64", "SwapInt32":
 		p.op, p.params, p.results = atomicUint64Swap, []types.Type{ptr, u}, []types.Type{u}
-	case "CompareAndSwapUint64":
+	case "CompareAndSwapUint64", "CompareAndSwapInt32":
 		p.op, p.params, p.results = atomicUint64CAS, []types.Type{ptr, u, u}, []types.Type{types.Typ[types.Bool]}
 	default:
 		return nil, irUnsupported(i.Span, "stock sync/atomic operation is outside sequential direct uint64 scope")
@@ -201,6 +209,9 @@ func (q *typedIRAtomicUint64Provider) checkCall(f *IRFunction, i IRInstr) (*type
 		if !q.valueMatches(f, v, p.results[j]) {
 			return nil, irUnsupported(i.Span, "sequential uint64 atomic actual result type differs")
 		}
+	}
+	if p.rawRustScalar=="i32"&&!q.rawInt32DirectLocalPlace(f,i.Inputs[0]){
+		return nil,irUnsupported(i.Span,"sequential raw Int32 requires a checked direct local address in a closed single-thread command")
 	}
 	return p, nil
 }
@@ -474,6 +485,9 @@ func (q *typedIRAtomicUint64Provider) instruction(e irRustEmitter, i IRInstr) (s
 	if err != nil {
 		return "", true, err
 	}
+	if p.rawRustScalar=="i32"&&e.sharedPointers!=nil{
+		return "",true,irUnsupported(i.Span,"sequential raw Int32 does not own a shared atomic carrier")
+	}
 	for j, v := range i.Inputs {
 		t, err := e.valueType(v)
 		if err != nil {
@@ -483,9 +497,9 @@ func (q *typedIRAtomicUint64Provider) instruction(e irRustEmitter, i IRInstr) (s
 		if err != nil {
 			return "", true, err
 		}
-		want := "u64"
+		want := p.rawRustScalar
 		if j == 0 {
-			want = "crate::go_memory::Ptr<u64>"
+			want = "crate::go_memory::Ptr<"+p.rawRustScalar+">"
 		}
 		if rt != want {
 			return "", true, irUnsupported(i.Span, "sequential uint64 atomic actual memory carrier differs")
@@ -500,7 +514,7 @@ func (q *typedIRAtomicUint64Provider) instruction(e irRustEmitter, i IRInstr) (s
 		if err != nil {
 			return "", true, err
 		}
-		want := "u64"
+		want := p.rawRustScalar
 		if p.op == atomicUint64CAS {
 			want = "bool"
 		}
