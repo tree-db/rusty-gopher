@@ -46,6 +46,9 @@ type typedIRPutUvarintFrameIndex struct{
     suffix *typedIRPutUvarintSuffixProof
     appendGuardChecked bool
     appendGuard *typedIRAppendUvarintGuardProof
+    localArrayChecked bool
+    localArrays *typedIRPutLocalArrayInventory
+    localArraySites map[typedIRPutUvarintSite]typedIRPutLocalArraySite
 }
 
 // Capture the whole checked body once, including every nested call's
@@ -154,6 +157,7 @@ func(q *typedIRVarintProvider) recheckPutIndexes()error{
             !index.sourceUnchanged(){
             return fmt.Errorf("different actual sealed binary PutUvarint frame index")
         }
+        if !q.recheckPutLocalArrays(index){return fmt.Errorf("different actual checked binary PutUvarint local array source/storage")}
         if index.suffix!=nil&&index.suffix.helper!=nil&&!index.suffix.recheckWidthSource(q,index){
             return fmt.Errorf("different actual checked binary PutUvarint width caller source")
         }
