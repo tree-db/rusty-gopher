@@ -1,0 +1,345 @@
+package compiler
+
+// A second, explicit report-only fragment shape: a verified private
+// checked pointer-receiver method with no opaque or dynamic calls and
+// a proved returned receiver slice descriptor. No ordinary startup,
+// provider, project or application authority is granted.
+import (
+    "bytes"
+    "fmt"
+    "go/types"
+    "strings"
+)
+
+type typedIRFocusedMethodFragmentABI struct{
+    GoType string `json:"go_type"`
+    RustType string `json:"rust_type"`
+}
+type typedIRFocusedMethodFragmentField struct{
+    Ordinal int `json:"ordinal"`
+    GoName string `json:"go_name"`
+    GoType string `json:"go_type"`
+    RustName string `json:"rust_name"`
+    RustType string `json:"rust_type"`
+}
+type typedIRFocusedMethodFragmentRecord struct{
+    Type IRTypeID `json:"type_id"`
+    GoType string `json:"go_type"`
+    GoOwner string `json:"go_owner,omitempty"`
+    RustName string `json:"rust_name"`
+    RustSHA256 string `json:"rust_sha256"`
+    Fields []typedIRFocusedMethodFragmentField `json:"fields"`
+}
+type typedIRFocusedMethodFragmentAsset struct{
+    Path string `json:"path"`
+    SHA256 string `json:"sha256"`
+}
+type typedIRFocusedLocalMethodFragmentReceipt struct{
+    Declaration typedIRArchiveDiagnosticSourceDeclaration `json:"declaration"`
+    RustSymbol string `json:"rust_symbol"`
+    Rust string `json:"rust_fragment"`
+    RustSHA256 string `json:"rust_sha256"`
+    TypesRust string `json:"rust_types"`
+    TypesRustSHA256 string `json:"rust_types_sha256"`
+    Receiver typedIRFocusedMethodFragmentABI `json:"receiver"`
+    Params []typedIRFocusedMethodFragmentABI `json:"params"`
+    Results []typedIRFocusedMethodFragmentABI `json:"results"`
+    Records []typedIRFocusedMethodFragmentRecord `json:"records"`
+    RuntimeAssets []typedIRFocusedMethodFragmentAsset `json:"runtime_assets"`
+    ReturnedReceiverDescriptor typedIRArchiveLocalIRReturnedReceiverDescriptor `json:"returned_receiver_descriptor"`
+    StartupAuthority bool `json:"startup_authority"`
+    ApplicationAuthority bool `json:"application_authority"`
+}
+
+// The complete checked receiver record, including every unobserved
+// field and every imported nominal value record, must stay in the
+// renderer's concrete representation. This bounded data grammar is
+// not a projection of the receiver and does not grant construction or
+// emission for arbitrary Go types.
+func typedIRFocusedMethodFragmentDataTypes(l *typedIRLoader,entries map[string]*typedIRArchiveDiagnosticSourcePackage,
+    p *IRProgram,receiver types.Type,signature IRTypeID)error{
+    if l==nil||p==nil||l.c!=p.Compiler||l.sizes==nil||p.GoSizes==nil||
+        l.sizes.Sizeof(types.Typ[types.Int])!=8||p.GoSizes.Sizeof(types.Typ[types.Int])!=8||p.IntBits!=64||
+        len(p.Types)<=1||len(p.Types)>256{return fmt.Errorf("different bounded checked method type graph")}
+    owners:=map[*types.Package]bool{}
+    checkOwner:=func(named *types.Named)bool{
+        obj:=named.Obj()
+        if obj==nil||obj.Pkg()==nil||named.Origin()!=named||
+            typedIRParamLen(named.TypeParams())!=0||(named.TypeArgs()!=nil&&named.TypeArgs().Len()!=0)||
+            obj.Parent()!=obj.Pkg().Scope()||obj.Pkg().Scope().Lookup(obj.Name())!=obj{return false}
+        pkg:=obj.Pkg()
+        if owners[pkg]{return true}
+        row:=entries[pkg.Path()]
+        if row==nil||row.Package!=pkg.Path()||row.Status!="source_typechecked"{return false}
+        actual,err:=l.check(pkg.Path())
+        if err!=nil||actual!=pkg||!pkg.Complete(){return false}
+        owners[pkg]=true
+        return true
+    }
+    seen:=map[types.Type]uint8{}
+    work:=0
+    var visit func(types.Type,int,bool)bool
+    visit=func(t types.Type,depth int,rootPointer bool)bool{
+        work++
+        if t==nil||work>4096||depth>48{return false}
+        t=types.Unalias(t)
+        if x,ok:=t.(*types.Pointer);ok{
+            return rootPointer&&types.Identical(t,receiver)&&visit(x.Elem(),depth+1,false)
+        }
+        if seen[t]!=0{return seen[t]==2}
+        seen[t]=1
+        switch x:=t.(type){
+        case *types.Basic:
+            if x.Info()&(types.IsBoolean|types.IsInteger)==0{return false}
+        case *types.Named:
+            if !checkOwner(x)||!visit(x.Underlying(),depth+1,false){return false}
+        case *types.Slice:
+            if !visit(x.Elem(),depth+1,false){return false}
+        case *types.Array:
+            if x.Len()<0||x.Len()>4096||!visit(x.Elem(),depth+1,false){return false}
+        case *types.Struct:
+            if x.NumFields()>128{return false}
+            for j:=0;j<x.NumFields();j++{
+                if x.Field(j).Embedded()||!visit(x.Field(j).Type(),depth+1,false){return false}
+            }
+        default:return false
+        }
+        seen[t]=2
+        return true
+    }
+    if !visit(receiver,0,true){return fmt.Errorf("unproved complete checked receiver record type")}
+    for j:=1;j<len(p.Types);j++{
+        row:=p.Types[j]
+        if row.ID!=IRTypeID(j)||row.Go==nil{return fmt.Errorf("different actual private method IR type")}
+        // A function's canonical signature is metadata, not a stored
+        // callable. No operation of this fragment can form a callable.
+        if row.Kind==IRTypeSignature{
+            if row.ID!=signature{return fmt.Errorf("different actual private method signature metadata")}
+            continue
+        }
+        if !visit(row.Go,0,types.Identical(row.Go,receiver)){return fmt.Errorf("unproved private method concrete data type %s",typedIRDiagnosticTypeDisplay(row.Go))}
+    }
+    return nil
+}
+
+func typedIREmitFocusedLocalMethodFragment(l *typedIRLoader,entries map[string]*typedIRArchiveDiagnosticSourcePackage,
+    p *IRProgram,b *typedIRInstanceBindings,f *IRFunction,root *typedIRArchiveFocusDecl,scope *typedIRArchiveFocusLocalScope,
+    local *typedIRArchiveDiagnosticLocalBodyReport)(*typedIRFocusedLocalMethodFragmentReceipt,error){
+    fail:=func(reason string)(*typedIRFocusedLocalMethodFragmentReceipt,error){return nil,fmt.Errorf("unproved private focused method fragment: %s",reason)}
+    if p==nil||p.Compiler==nil||l==nil||l.c!=p.Compiler||b==nil||b.Program!=p||b.Graph==nil||f==nil||root==nil||scope==nil||
+        scope.program!=p||scope.root!=root||!scope.matchesBoundMethod(p,b,root.origin)||
+        root.owner==nil||root.owner.Info==nil||root.owner.Type==nil||root.file==nil||root.decl==nil||root.decl.Body==nil||
+        root.origin==nil||root.owner.Info.Defs[root.decl.Name]!=root.origin||root.origin.Origin()!=root.origin||
+        p.Entry!=0||len(p.InitPackages)!=0||len(p.TestRoots)!=0||len(p.Packages)!=2||len(p.Files)!=2||
+        p.SourcePackage(1)!=root.owner||p.fileIDs[root.file]!=1||p.Files[1].AST!=root.file||
+        p.Packages[1].InitFunction!=0||len(p.Packages[1].InitFuncs)!=0||p.manualPlan!=nil||p.archiveSource!=nil||p.externalPlan!=nil||
+        p.StockProfile!=nil||len(p.StockPaths)!=0||len(p.Functions)!=1||p.Functions[0]!=f||f.Package!=1||f.File!=1||
+        f.Decl!=root.decl||f.Body!=root.decl.Body||f.Receiver==0||f.InitOwner||len(f.Captures)!=0||len(f.CapturedCells)!=0||
+        len(b.Graph.Instances())!=1||len(b.Graph.initOwners)!=0||len(b.Graph.closures)!=0||
+        local==nil||local.Status!="local_ir_checked"||local.Root!=root.row.ID||local.Declaration==nil||*local.Declaration!=root.row||
+        local.StartupExpanded||local.EmissionAuthority||len(local.Calls)!=0||len(local.ReturnedReceiverDescriptors)!=1||
+        local.Receiver==nil||local.Receiver.Symbol!=f.Receiver||local.Blocks!=len(f.Blocks)-1||local.Values!=len(f.Values)-1||
+        local.Places!=len(f.Places)-1||len(f.Blocks)>257||len(f.Values)>8193||len(f.Places)>8193{
+        return fail("exact private no-stock method and verified returned descriptor")
+    }
+    inst:=b.Graph.Instance(f.Instance)
+    if inst==nil||inst.External||inst.Origin!=root.origin||inst.Decl!=root.decl||b.functions[f.Instance]!=f.Symbol||
+        !typedIRDiagnosticConcreteReceiver(p,f,inst){return fail("exact actual checked method instance/receiver")}
+    sig,owner,err:=typedIRArchiveFocusLocalSignature(root)
+    if err!=nil||owner==nil||sig.Variadic()||sig.Params().Len()!=1||sig.Results().Len()!=1||len(f.Params)!=1||len(f.Results)!=1{
+        return fail("exact bounded checked method ABI")
+    }
+    param,ok:=sig.Params().At(0).Type().Underlying().(*types.Basic)
+    if !ok||param.Info()&types.IsInteger==0{return fail("exact checked integer method parameter")}
+    result,ok:=sig.Results().At(0).Type().Underlying().(*types.Slice)
+    if !ok||!typedIRArchiveFocusReferenceFreeRangeElement(result.Elem()){return fail("returned slice element is not checked reference-free data")}
+    if root.row.Role!="method"||root.row.Generic||root.row.Status!="source_checked_unprobed"||
+        p.Files[1].Path!=root.raw.logical||!bytes.Equal(p.Files[1].Source,root.raw.raw)||len(root.raw.raw)>8<<20||
+        externalSHA(root.raw.raw)!=root.fileSHA{return fail("exact original physical method source")}
+    row,err:=typedIRArchiveDiagnosticSourceDeclarationFor(l,root.owner,root.file,root.raw,root.decl,root.owner.ImportPath)
+    if err!=nil||row!=root.row{return fail("same actual complete checked method declaration")}
+    if err=typedIRFocusedLocalExtent(f);err!=nil{return nil,err}
+    if err=verifyTypedIRFunction(p,f);err!=nil{return nil,err}
+    if err=typedIRFocusedMethodFragmentDataTypes(l,entries,p,sig.Recv().Type(),f.Signature);err!=nil{return nil,err}
+    // No stock, dynamic or deferred call, address formation, or
+    // mutable projected storage enters this fragment. Verify its exact
+    // returned descriptor dataflow again against the actual frame.
+    alias:=local.ReturnedReceiverDescriptors[0]
+    if alias.Field==0||alias.Index==0||alias.RootField==0||alias.Descriptor==0||alias.ReturnBlock==0||
+        int(alias.Field)>=len(f.Places)||int(alias.Index)>=len(f.Places)||int(alias.RootField)>=len(f.Places)||
+        int(alias.Descriptor)>=len(f.Values)||int(alias.ReturnBlock)>=len(f.Blocks)||!alias.Source.Known{
+        return fail("different returned descriptor receipt identity")
+    }
+    field,index,rootField:=f.Places[alias.Field],f.Places[alias.Index],f.Places[alias.RootField]
+    if field.Kind!=IRPlaceField||field.Parent!=alias.Index||index.Kind!=IRPlaceIndex||index.Parent!=0||index.Base==0||index.Index==0||
+        rootField.Kind!=IRPlaceField||rootField.Parent==0||int(rootField.Parent)>=len(f.Places)||
+        field.Span.File!=f.File||field.Span.Start!=alias.Source.Start||field.Span.End!=alias.Source.End||
+        field.Type==0||int(field.Type)>=len(p.Types)||p.Types[field.Type].Go==nil||
+        !types.Identical(p.Types[field.Type].Go,sig.Results().At(0).Type()){
+        return fail("different returned receiver field and descriptor source")
+    }
+    producers:=map[IRValueID]IRInstr{}
+    total:=0
+    for _,block:=range f.Blocks[1:]{
+        for _,op:=range block.Instrs{
+            total++;if total>8192{return fail("private method operation extent")}
+            switch op.Op{
+            case IRConst,IRDeclare,IRZero,IRLoad,IRStore,IRConvert,IRLen,IRBinary,IRIsNil:
+            default:return fail("unproved private method operation")
+            }
+            if op.Op==IRStore{
+                if len(op.Places)!=1||op.Places[0]==0||int(op.Places[0])>=len(f.Places){return fail("different private method store")}
+                place:=f.Places[op.Places[0]]
+                if place.Kind!=IRPlaceSymbol||place.Symbol==0||int(place.Symbol)>=len(p.Symbols)||place.Symbol==f.Receiver||
+                    place.Symbol==f.Params[0]||p.Symbols[place.Symbol].Global||p.Symbols[place.Symbol].External{
+                    return fail("private method acquired nonlocal or receiver mutation")
+                }
+            }
+            for _,id:=range op.Results{
+                if _,exists:=producers[id];exists{return fail("nonunique private method value producer")}
+                producers[id]=op
+            }
+        }
+    }
+    if total!=local.Instructions{return fail("different verified private method instruction census")}
+    rootLoad,ok:=producers[index.Base]
+    if !ok||rootLoad.Op!=IRLoad||len(rootLoad.Places)!=1||rootLoad.Places[0]!=rootField.ID{
+        return fail("different receiver descriptor index base")
+    }
+    deref:=f.Places[rootField.Parent]
+    pointerLoad,ok:=producers[deref.Base]
+    if deref.Kind!=IRPlaceDeref||deref.Parent!=0||!ok||pointerLoad.Op!=IRLoad||len(pointerLoad.Places)!=1||
+        pointerLoad.Places[0]==0||int(pointerLoad.Places[0])>=len(f.Places){
+        return fail("different actual receiver pointer ancestor")
+    }
+    pointerSlot:=f.Places[pointerLoad.Places[0]]
+    if pointerSlot.Kind!=IRPlaceSymbol||pointerSlot.Symbol!=f.Receiver{return fail("different actual receiver slot ancestor")}
+    indexLoad,ok:=producers[index.Index]
+    if !ok||indexLoad.Op!=IRLoad||len(indexLoad.Places)!=1||indexLoad.Places[0]==0||int(indexLoad.Places[0])>=len(f.Places){
+        return fail("different actual private index slot load")
+    }
+    indexSlot:=f.Places[indexLoad.Places[0]]
+    if indexSlot.Kind!=IRPlaceSymbol||indexSlot.Symbol==0||int(indexSlot.Symbol)>=len(p.Symbols)||
+        p.Symbols[indexSlot.Symbol].Global||p.Symbols[indexSlot.Symbol].External{return fail("different actual private index slot")}
+    load,ok:=producers[alias.Descriptor]
+    if !ok||load.Op!=IRLoad||len(load.Places)!=1||load.Places[0]!=field.ID{return fail("different returned descriptor load")}
+    returned:=0
+    for _,block:=range f.Blocks[1:]{
+        for _,op:=range block.Instrs{
+            for _,id:=range op.Inputs{if id==alias.Descriptor{return fail("returned descriptor acquired another operand use")}}
+        }
+        if block.Term.Kind!=IRReturn{continue}
+        if block.Term.UseResultSlots||len(block.Term.Inputs)!=1{return fail("different direct method return")}
+        id:=block.Term.Inputs[0]
+        if id==0||int(id)>=len(f.Values)||f.Values[id].Type!=field.Type{return fail("different actual method result descriptor type")}
+        if id==alias.Descriptor{
+            if block.ID!=alias.ReturnBlock{return fail("different actual returned descriptor block")}
+            returned++
+        }else if producer,ok:=producers[id];!ok||producer.Op!=IRZero{
+            return fail("private method acquired another nonnil result descriptor")
+        }
+    }
+    if returned!=1{return fail("missing exact returned receiver descriptor")}
+    for _,place:=range f.Places[1:]{
+        if place.Base==alias.Descriptor||place.Index==alias.Descriptor{return fail("returned descriptor acquired projected use")}
+        if place.Kind==IRPlaceSymbol&&(place.Symbol==0||int(place.Symbol)>=len(p.Symbols)||
+            p.Symbols[place.Symbol].Global||p.Symbols[place.Symbol].External){return fail("private method acquired nonlocal storage")}
+    }
+    // Ordinary typed record declarations and the ordinary function
+    // renderer run in this disposable scope, not the ordinary emitter.
+    emitter:=irRustEmitter{p:p}
+    recordRows:=[]typedIRFocusedMethodFragmentRecord{}
+    var typesRust strings.Builder
+    for j:=1;j<len(p.Types);j++{
+        id:=IRTypeID(j)
+        shape,ok:=emitter.memoryShape(id)
+        if !ok||shape.Kind!=IRTypeStruct{continue}
+        actual,ok:=p.Types[j].Go.Underlying().(*types.Struct)
+        if !ok||actual.NumFields()!=len(shape.Fields)||len(recordRows)>=64{return fail("different checked record roster")}
+        decl,handled,err:=emitter.memoryRecordDecl(id)
+        if err!=nil{return nil,err}
+        if !handled||decl==""||typesRust.Len()+len(decl)+1>64<<10{return fail("different bounded generated record declaration")}
+        record:=typedIRFocusedMethodFragmentRecord{Type:id,GoType:typedIRDiagnosticTypeDisplay(p.Types[j].Go),
+            RustName:emitter.memoryRecordName(id),RustSHA256:externalSHA([]byte(decl)),Fields:[]typedIRFocusedMethodFragmentField{}}
+        if named,ok:=types.Unalias(p.Types[j].Go).(*types.Named);ok&&named.Obj()!=nil&&named.Obj().Pkg()!=nil{record.GoOwner=named.Obj().Pkg().Path()}
+        for k,field:=range shape.Fields{
+            goField:=actual.Field(k)
+            if field.Go!=goField||field.Name!=goField.Name()||field.Embedded!=goField.Embedded()||field.Tag!=actual.Tag(k)||
+                field.Type==0||int(field.Type)>=len(p.Types)||p.Types[field.Type].Go==nil||
+                !types.Identical(p.Types[field.Type].Go,goField.Type()){return fail("different exact checked record field")}
+            rt,err:=emitter.rustType(field.Type);if err!=nil{return nil,err}
+            record.Fields=append(record.Fields,typedIRFocusedMethodFragmentField{Ordinal:k,GoName:goField.Name(),
+                GoType:typedIRDiagnosticTypeDisplay(goField.Type()),RustName:emitter.memoryFieldName(k,field.Name),RustType:rt})
+        }
+        recordRows=append(recordRows,record);typesRust.WriteString(decl);typesRust.WriteByte('\n')
+    }
+    if len(recordRows)==0{return fail("missing complete generated receiver record roster")}
+    abi:=func(id IRSymbolID)(typedIRFocusedMethodFragmentABI,error){
+        if id==0||int(id)>=len(p.Symbols){return typedIRFocusedMethodFragmentABI{},fmt.Errorf("different checked method ABI symbol")}
+        typ:=p.Symbols[id].Type
+        if typ==0||int(typ)>=len(p.Types)||p.Types[typ].Go==nil{return typedIRFocusedMethodFragmentABI{},fmt.Errorf("different checked method ABI type")}
+        rt,err:=emitter.rustType(typ)
+        return typedIRFocusedMethodFragmentABI{GoType:typedIRDiagnosticTypeDisplay(p.Types[typ].Go),RustType:rt},err
+    }
+    recv,err:=abi(f.Receiver);if err!=nil{return nil,err}
+    formal,err:=abi(f.Params[0]);if err!=nil{return nil,err}
+    res,err:=abi(f.Results[0]);if err!=nil{return nil,err}
+    raw,err:=emitter.function(f)
+    if err!=nil{return nil,err}
+    if len(raw)==0||len(raw)>64<<10||!strings.HasPrefix(raw,"pub fn "+emitter.unqualified(f.Symbol)+"("){
+        return fail("complete bounded ordinary method function renderer")
+    }
+    again,err:=typedIRArchiveDiagnosticSourceDeclarationFor(l,root.owner,root.file,root.raw,root.decl,root.owner.ImportPath)
+    if err!=nil||again!=row||externalSHA(root.raw.raw)!=root.fileSHA{return fail("same final physical checked method")}
+    // The actual typed operations/type graph above authorize this
+    // rendering. Separately census its generated module references so
+    // a fragment cannot silently demand an unrelated runtime asset.
+    assetText:=raw+typesRust.String()
+    needsPrimitive:=false
+    for at:=0; ;{
+        j:=strings.Index(assetText[at:],"crate::")
+        if j<0{break}
+        at+=j+len("crate::")
+        tail:=assetText[at:]
+        end:=strings.Index(tail,"::")
+        if end<0{return fail("different generated fragment module reference")}
+        module:=tail[:end]
+        switch module{
+        case "go_memory","go_memory_types":
+        case "typed_ir_runtime":needsPrimitive=true
+        default:return fail("unproved generated fragment module reference")
+        }
+        at+=end+2
+    }
+    assets:=[]typedIRFocusedMethodFragmentAsset{{Path:"go_memory.rs",SHA256:externalSHA([]byte(genericMemoryRuntime))}}
+    if needsPrimitive{assets=append(assets,typedIRFocusedMethodFragmentAsset{
+        Path:"typed_ir_runtime.rs",SHA256:externalSHA([]byte(typedIRRustRuntime))})}
+    return &typedIRFocusedLocalMethodFragmentReceipt{Declaration:row,RustSymbol:emitter.unqualified(f.Symbol),Rust:raw,
+        RustSHA256:externalSHA([]byte(raw)),TypesRust:typesRust.String(),TypesRustSHA256:externalSHA([]byte(typesRust.String())),
+        Receiver:recv,Params:[]typedIRFocusedMethodFragmentABI{formal},Results:[]typedIRFocusedMethodFragmentABI{res},
+        Records:recordRows,RuntimeAssets:assets,ReturnedReceiverDescriptor:alias},nil
+}
+
+func typedIRObserveFocusedLocalMethodFragment(l *typedIRLoader,entries map[string]*typedIRArchiveDiagnosticSourcePackage,
+    p *IRProgram,b *typedIRInstanceBindings,f *IRFunction,root *typedIRArchiveFocusDecl,scope *typedIRArchiveFocusLocalScope,
+    local *typedIRArchiveDiagnosticLocalBodyReport,budget *typedIRArchiveFocusBudget)(out *typedIRArchiveLocalFragmentObservation){
+    refuse:=func(reason string)*typedIRArchiveLocalFragmentObservation{return &typedIRArchiveLocalFragmentObservation{Status:"refused",Failure:reason}}
+    defer func(){if recover()!=nil{out=refuse("private focused method fragment renderer interrupted")}}()
+    if budget==nil{return refuse("missing actual private focused method receipt budget")}
+    receipt,err:=typedIREmitFocusedLocalMethodFragment(l,entries,p,b,f,root,scope,local)
+    if err!=nil{return refuse(err.Error())}
+    if receipt==nil{return refuse("missing actual private method fragment receipt")}
+    if err=budget.spendReceipt(0,receipt.Rust,receipt.RustSymbol,receipt.RustSHA256,receipt.TypesRust,receipt.TypesRustSHA256,
+        receipt.Receiver.GoType,receipt.Receiver.RustType);err!=nil{return refuse(err.Error())}
+    for _,abi:=range append(append([]typedIRFocusedMethodFragmentABI{},receipt.Params...),receipt.Results...){
+        if err=budget.spendReceipt(0,abi.GoType,abi.RustType);err!=nil{return refuse(err.Error())}
+    }
+    for _,record:=range receipt.Records{
+        if err=budget.spendReceipt(1,record.GoType,record.GoOwner,record.RustName,record.RustSHA256);err!=nil{return refuse(err.Error())}
+        for _,field:=range record.Fields{
+            if err=budget.spendReceipt(1,field.GoName,field.GoType,field.RustName,field.RustType);err!=nil{return refuse(err.Error())}
+        }
+    }
+    for _,asset:=range receipt.RuntimeAssets{if err=budget.spendReceipt(0,asset.Path,asset.SHA256);err!=nil{return refuse(err.Error())}}
+    return &typedIRArchiveLocalFragmentObservation{Status:"fragment_rendered",MethodReceipt:receipt}
+}

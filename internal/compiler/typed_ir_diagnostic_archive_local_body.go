@@ -94,6 +94,12 @@ type typedIRArchiveLocalIRReturnedReceiverDescriptor struct {
     ReturnBlock IRBlockID `json:"return_block"`
     Source typedIRArchiveLocalIRSpan `json:"source_span"`
 }
+type typedIRArchiveLocalFragmentObservation struct{
+    Status string `json:"status"`
+    Failure string `json:"failure,omitempty"`
+    Receipt *typedIRFocusedLocalFragmentReceipt `json:"receipt,omitempty"`
+    MethodReceipt *typedIRFocusedLocalMethodFragmentReceipt `json:"method_receipt,omitempty"`
+}
 type typedIRArchiveDiagnosticLocalBodyReport struct {
     Schema string `json:"schema"`
     Root string `json:"root"`
@@ -117,6 +123,7 @@ type typedIRArchiveDiagnosticLocalBodyReport struct {
     Branches []typedIRArchiveLocalIRBranch `json:"branches,omitempty"`
     Jumps []typedIRArchiveLocalIRJump `json:"jumps,omitempty"`
     ReturnedReceiverDescriptors []typedIRArchiveLocalIRReturnedReceiverDescriptor `json:"returned_receiver_descriptors,omitempty"`
+    Fragment *typedIRArchiveLocalFragmentObservation `json:"fragment,omitempty"`
 }
 
 // The same focused private graph can root either an original
@@ -236,15 +243,17 @@ func(s *typedIRArchiveFocusLocalScope)matchesBoundMethod(p *IRProgram,b *typedIR
 }
 
 func typedIRArchiveDiagnosticLocalBody(l *typedIRLoader,rows map[string]typedIRSelectedListPackage,entries map[string]*typedIRArchiveDiagnosticSourcePackage,
-    root *typedIRArchiveFocusDecl,idx *typedIRArchiveFocusIndex,focus *typedIRArchiveDiagnosticFocusedCalls,budget *typedIRArchiveFocusBudget)(out *typedIRArchiveDiagnosticLocalBodyReport){
+    root *typedIRArchiveFocusDecl,idx *typedIRArchiveFocusIndex,focus *typedIRArchiveDiagnosticFocusedCalls,budget *typedIRArchiveFocusBudget,fragment bool,fragmentProfile *typedIRStockProfile)(out *typedIRArchiveDiagnosticLocalBodyReport){
     out=&typedIRArchiveDiagnosticLocalBodyReport{Schema:"go2rust-archive-diagnostic-focused-local-ir/v1",Status:"refused",
         Operations:map[string]int{},Calls:[]typedIRArchiveDiagnosticLocalBodyCall{},FormalRows:[]typedIRArchiveLocalIRFormal{},ValueRows:[]typedIRArchiveLocalIRValue{},
         PlaceRows:[]typedIRArchiveLocalIRPlace{},InstructionRows:[]typedIRArchiveLocalIRInstruction{},Returns:[]typedIRArchiveLocalIRReturn{}}
     if root!=nil{out.Root=root.row.ID}
+    if fragment{out.Fragment=&typedIRArchiveLocalFragmentObservation{Status:"blocked_by_local_ir"}}
     fail:=func(reason string)*typedIRArchiveDiagnosticLocalBodyReport{
         r:=&typedIRArchiveDiagnosticLocalBodyReport{Schema:out.Schema,Root:out.Root,Declaration:out.Declaration,
             Status:"refused",Failure:reason,Operations:map[string]int{},Calls:[]typedIRArchiveDiagnosticLocalBodyCall{},FormalRows:[]typedIRArchiveLocalIRFormal{},ValueRows:[]typedIRArchiveLocalIRValue{},
             PlaceRows:[]typedIRArchiveLocalIRPlace{},InstructionRows:[]typedIRArchiveLocalIRInstruction{},Returns:[]typedIRArchiveLocalIRReturn{}}
+        if fragment{r.Fragment=&typedIRArchiveLocalFragmentObservation{Status:"blocked_by_local_ir"}}
         return r
     }
     defer func(){if recover()!=nil{out=fail("independent local typed IR diagnostic interrupted")}}()
@@ -593,7 +602,7 @@ func typedIRArchiveDiagnosticLocalBody(l *typedIRLoader,rows map[string]typedIRS
         p.Entry!=0||len(p.InitPackages)!=0||p.Packages[1].InitFunction!=0||len(p.Packages[1].InitFuncs)!=0{
         return fail("different actual one-body non-startup diagnostic shell")
     }
-    scratch:=&typedIRBodyDiagnosticScratch{p:p,b:bindings}
+    scratch:=&typedIRBodyDiagnosticScratch{p:p,b:bindings,focusedExtent:scope}
     var result typedIRBodyDiagnosticResult
     if methodOwner!=nil{result,err=scratch.probeFocusedMethod(scope)}else{result,err=scratch.probe(root.origin)}
     if err!=nil{return fail(err.Error())}
@@ -602,7 +611,7 @@ func typedIRArchiveDiagnosticLocalBody(l *typedIRLoader,rows map[string]typedIRS
     if result.stage!="local_ir_checked"||result.bindings!=bindings||len(result.frames)!=1||frame!=p.Functions[0]||
         result.frames[0]!=frame||frame.Decl!=root.decl||frame.Body!=root.decl.Body||(frame.Receiver!=0)!=(methodOwner!=nil)||frame.InitOwner||
         p.Entry!=0||len(p.InitPackages)!=0||p.Packages[1].InitFunction!=0{return fail("different actual locally verified root body")}
-    if len(frame.Blocks)>257||len(frame.Values)>8193||len(frame.Places)>8193{return fail("focused local typed IR extent exceeds bound")}
+    if e:=typedIRFocusedLocalExtent(frame);e!=nil{return fail(e.Error())}
     spanRow:=func(span IRSpan)(typedIRArchiveLocalIRSpan,error){
         if span.File==0{return typedIRArchiveLocalIRSpan{},nil}
         if span.File!=p.fileIDs[root.file]||span.Start<root.row.Start||span.End<span.Start||span.End>root.row.End{
@@ -929,6 +938,13 @@ func typedIRArchiveDiagnosticLocalBody(l *typedIRLoader,rows map[string]typedIRS
     if len(seenCalls)!=len(stockCalls){return fail("incomplete verified local IR stock call inventory")}
     out.Blocks=len(frame.Blocks)-1;out.Values=len(frame.Values)-1;out.Places=len(frame.Places)-1
     out.Status="local_ir_checked"
+    if fragment{
+        if methodOwner!=nil{
+            out.Fragment=typedIRObserveFocusedLocalMethodFragment(l,entries,p,bindings,frame,root,scope,out,budget)
+        }else{
+            out.Fragment=typedIRObserveFocusedLocalFragment(p,bindings,frame,root,fragmentProfile,budget)
+        }
+    }
     return out
 }
 

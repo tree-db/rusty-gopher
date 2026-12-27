@@ -24,6 +24,7 @@ type typedIRBodyDiagnosticScratch struct {
 	p *IRProgram
 	b *typedIRInstanceBindings
 	concrete *typedIRDiagnosticConcreteRoot
+	focusedExtent *typedIRArchiveFocusLocalScope // exact disposable one-root bound before verify
 	used bool
 }
 
@@ -181,9 +182,11 @@ func(s *typedIRBodyDiagnosticScratch) probeWithConcrete(origin *types.Func,concr
 // Only the existing private focused-local diagnostic scope can probe an
 // unowned method without an ordinary command/observed-instance receipt.
 func(s *typedIRBodyDiagnosticScratch) probeFocusedMethod(scope *typedIRArchiveFocusLocalScope)(typedIRBodyDiagnosticResult,error){
-    if s==nil||scope==nil||scope.root==nil||!scope.matchesBoundMethod(s.p,s.b,scope.root.origin){
+    if s==nil||scope==nil||scope.root==nil||!scope.matchesBoundMethod(s.p,s.b,scope.root.origin)||
+        (s.focusedExtent!=nil&&s.focusedExtent!=scope){
         return typedIRBodyDiagnosticResult{},fmt.Errorf("different exact focused local method scope")
     }
+    s.focusedExtent=scope
     return s.probeWithFocusedMethod(scope.root.origin,nil,scope)
 }
 
@@ -199,6 +202,9 @@ func(s *typedIRBodyDiagnosticScratch) probeWithFocusedMethod(origin *types.Func,
 	s.p,s.b=nil,nil
 	selected:=s.concrete
 	s.concrete=nil
+	extentScope:=s.focusedExtent
+	s.focusedExtent=nil
+	if focused!=nil&&extentScope!=focused{return result,fmt.Errorf("different actual focused method extent scope")}
 	if (selected==nil)!=(concrete==nil)||concrete!=nil&&
 		(selected.program!=concrete.program||selected.decl.origin!=concrete.decl.origin||
 			selected.decl.ID!=concrete.decl.ID||selected.row.Instance!=concrete.row.Instance||
@@ -280,6 +286,12 @@ func(s *typedIRBodyDiagnosticScratch) probeWithFocusedMethod(origin *types.Func,
 	if len(frames)==0||frames[0].fn!=root{
 		return result,fmt.Errorf("missing exact original diagnostic frame order")
 	}
+	if extentScope!=nil&&(concrete!=nil||extentScope.program!=p||extentScope.root==nil||
+		extentScope.root.owner==nil||extentScope.root.origin!=origin||extentScope.root.decl!=root.Decl||
+		p.SourcePackage(root.Package)!=extentScope.root.owner||p.Entry!=0||len(p.InitPackages)!=0||
+		len(p.Functions)!=1||len(frames)!=1){
+		return result,fmt.Errorf("different actual focused local extent owner")
+	}
 	// Only the existing typed source failure is recoverable here. A
 	// backend invariant panic is not reclassified as an unsupported
 	// user function. Never continue mutating this scratch after a fault.
@@ -299,6 +311,13 @@ func(s *typedIRBodyDiagnosticScratch) probeWithFocusedMethod(origin *types.Func,
 		lowering=true
 		if err:=lowerIRFunction(p,b,frame.fn);err!=nil{return result,err}
 		lowering=false
+		// The focused diagnostic cap must precede the shared verifier's
+		// dominator allocation, not merely bound the later JSON receipt.
+		if extentScope!=nil{
+			if e:=typedIRFocusedLocalExtent(frame.fn);e!=nil{
+				return typedIRBodyDiagnosticResult{stage:"extent",failure:e,span:frame.span,frameSpan:frame.span},nil
+			}
+		}
 		if err:=verifyTypedIRFunction(p,frame.fn);err!=nil{
 			if failure,ok:=err.(*irRustError);ok{
 				return typedIRBodyDiagnosticResult{stage:"verify",failure:failure,
@@ -310,4 +329,19 @@ func(s *typedIRBodyDiagnosticScratch) probeWithFocusedMethod(origin *types.Func,
 	verified:=make([]*IRFunction,0,len(frames))
 	for _,frame:=range frames{verified=append(verified,frame.fn)}
 	return typedIRBodyDiagnosticResult{stage:"local_ir_checked",frameSpan:frames[0].span,function:root,frames:verified,bindings:b},nil
+}
+
+// The optional focused local diagnostic has four physical IR bounds.
+// Count actual lowered rows (sentinels excluded) before verification;
+// ordinary scratch callers never receive this additional restriction.
+func typedIRFocusedLocalExtent(f *IRFunction)error{
+    if f==nil||len(f.Blocks)==0||len(f.Blocks)>257{return fmt.Errorf("focused local typed IR block extent exceeds bound")}
+    if len(f.Values)==0||len(f.Values)>8193{return fmt.Errorf("focused local typed IR value extent exceeds bound")}
+    if len(f.Places)==0||len(f.Places)>8193{return fmt.Errorf("focused local typed IR place extent exceeds bound")}
+    total:=0
+    for _,block:=range f.Blocks[1:]{
+        if len(block.Instrs)>8192-total{return fmt.Errorf("focused local typed IR instruction extent exceeds bound")}
+        total+=len(block.Instrs)
+    }
+    return nil
 }
