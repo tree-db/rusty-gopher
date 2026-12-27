@@ -184,6 +184,181 @@ func TestTypedIRUntouchedOfficialKenSimpboolReadableBoundary(t *testing.T){
   len(fieldPlaces)!=10||len(physicalIf)!=44||len(physicalPanic)!=44{
   t.Fatal("different actual physical bool/pointer census",pointerSlots,len(logicalSlots),len(physicalLogical),len(physicalUnary),len(fieldPlaces),len(physicalIf),len(physicalPanic))
  }
+ // Independent actual source and physical ownership measurement for
+ // the one explicitly allocated local record pointer. This is a test
+ // census, not an added production admission or renderer.
+ var pointerID IRSymbolID
+ var declaration,assignment IRSpan
+ allowedUses:=make(map[*ast.Ident]bool)
+ sourceWrites:=make(map[IRSpan]bool)
+ ast.Inspect(fn.Body,func(node ast.Node)bool{
+  switch e:=node.(type){
+  case *ast.ValueSpec:
+   for _,id:=range e.Names{
+    if pkg.Info.Defs[id]!=pointer{continue}
+    if declaration.File!=0||len(e.Names)!=1||len(e.Values)!=0{t.Fatal("different explicit pointer declaration")}
+    declaration=p.Span(fn.File,e)
+   }
+  case *ast.AssignStmt:
+   if e.Tok!=token.ASSIGN||len(e.Lhs)!=1||len(e.Rhs)!=1{return true}
+   if id,ok:=ast.Unparen(e.Lhs[0]).(*ast.Ident);ok&&pkg.Info.Uses[id]==pointer{
+    if assignment.File!=0||ast.Unparen(e.Rhs[0])!=sourceNew{t.Fatal("different actual pointer initialization assignment")}
+    assignment=p.Span(fn.File,e);allowedUses[id]=true
+   }
+   if sel,ok:=ast.Unparen(e.Lhs[0]).(*ast.SelectorExpr);ok{
+    if id,ok:=ast.Unparen(sel.X).(*ast.Ident);ok&&pkg.Info.Uses[id]==pointer{
+     span:=p.Span(fn.File,sel)
+     if sourceWrites[span]{t.Fatal("duplicate actual field store source")}
+     sourceWrites[span]=true
+    }
+   }
+  case *ast.SelectorExpr:
+   if id,ok:=ast.Unparen(e.X).(*ast.Ident);ok&&pkg.Info.Uses[id]==pointer{allowedUses[id]=true}
+  }
+  return true
+ })
+ sourceUses:=0
+ ast.Inspect(fn.Body,func(node ast.Node)bool{
+  if id,ok:=node.(*ast.Ident);ok&&pkg.Info.Uses[id]==pointer{
+   if !allowedUses[id]{t.Fatal("unexpected actual pointer source escape or use")}
+   sourceUses++
+  }
+  return true
+ })
+ if declaration.File!=fn.File||assignment.File!=fn.File||len(allowedUses)!=11||sourceUses!=11||len(sourceWrites)!=3{
+  t.Fatal("different actual pointer source use census",sourceUses,len(sourceWrites))
+ }
+ for _,id:=range fn.Locals{
+  if p.Symbols[id].Object==pointer{
+   if pointerID!=0{t.Fatal("multiple actual pointer slot IDs")};pointerID=id
+  }
+ }
+ if pointerID==0{t.Fatal("missing actual pointer slot")}
+ ptr,ok:=pointer.Type().Underlying().(*types.Pointer)
+ if !ok{t.Fatal("different checked pointer type")}
+ record,ok:=ptr.Elem().Underlying().(*types.Struct)
+ if !ok||record.NumFields()!=2{t.Fatal("different actual scalar record")}
+ for i:=0;i<record.NumFields();i++{
+  if record.Field(i).Embedded()||!types.Identical(record.Field(i).Type(),boolean){t.Fatal("different actual direct scalar record field")}
+ }
+
+ type occurrence struct{block IRBlockID;index int;op IRInstr}
+ defs:=make(map[IRValueID]occurrence)
+ uses:=make(map[IRValueID]int)
+ rootPlaces:=make(map[IRPlaceID]bool)
+ rootUses:=make(map[IRPlaceID]int)
+ fields:=make(map[IRPlaceID]bool)
+ fieldUses:=make(map[IRPlaceID]int)
+ derefs:=make(map[IRPlaceID]bool)
+ var stores,loads []occurrence
+ var declared occurrence
+ for _,place:=range fn.Places[1:]{
+  if place.Kind==IRPlaceSymbol&&place.Symbol==pointerID{
+   if place.Parent!=0||place.Base!=0||place.Index!=0||len(place.Field)!=0||place.Type!=p.Symbols[pointerID].Type{
+    t.Fatal("different actual root pointer place")
+   }
+   rootPlaces[place.ID]=true
+  }
+  if place.Kind==IRPlaceField&&fieldPlaces[place.Span]{
+   if !typedIRReadableScalarType(p,place.Type)||derefs[place.Parent]{t.Fatal("different actual unique deref/field place")}
+   fields[place.ID]=true;derefs[place.Parent]=true
+  }
+  if place.Base!=0{uses[place.Base]++}
+  if place.Index!=0{uses[place.Index]++}
+ }
+ for _,block:=range fn.Blocks[1:]{
+  for i,op:=range block.Instrs{
+   row:=occurrence{block.ID,i,op}
+   if len(op.SelectCases)!=0{t.Fatal("unexpected actual pointer source select")}
+   for _,v:=range op.Results{
+    if _,exists:=defs[v];exists{t.Fatal("duplicate actual physical SSA producer")}
+    defs[v]=row
+   }
+   for _,v:=range op.Inputs{uses[v]++}
+   if op.Callee!=0{uses[op.Callee]++}
+   if op.Symbol==pointerID{
+    if declared.block!=0||op.Op!=IRDeclare||op.Span!=declaration{t.Fatal("different actual pointer declaration operation")}
+    declared=row
+   }
+   for _,id:=range op.Places{
+    if rootPlaces[id]{
+     rootUses[id]++
+     if len(op.Places)!=1{t.Fatal("different actual root place occurrence shape")}
+     switch op.Op{
+     case IRStore:stores=append(stores,row)
+     case IRLoad:loads=append(loads,row)
+     default:t.Fatal("unexpected actual pointer root operation",op.Op)
+     }
+    }
+    if fields[id]{
+     fieldUses[id]++
+     span:=fn.Places[id].Span
+     if len(op.Places)!=1||(op.Op==IRStore)!=sourceWrites[span]||op.Op!=IRStore&&op.Op!=IRLoad{
+      t.Fatal("different actual original pointer field load/store occurrence")
+     }
+    }
+    if derefs[id]{t.Fatal("unexpected direct aggregate dereference operation")}
+   }
+  }
+  for _,v:=range block.Term.Inputs{uses[v]++}
+ }
+ if declared.block==0||len(stores)!=2||len(loads)!=10||len(rootPlaces)!=12||len(fields)!=10||len(derefs)!=10{
+  t.Fatal("different actual pointer place/instruction census",len(stores),len(loads),len(rootPlaces),len(fields),len(derefs))
+ }
+ for id:=range rootPlaces{if rootUses[id]!=1{t.Fatal("different actual root place use",id)}}
+ for id:=range fields{if fieldUses[id]!=1{t.Fatal("different actual field place use",id)}}
+ var zeroStore,newStore occurrence
+ for _,store:=range stores{
+  if len(store.op.Inputs)!=1||len(store.op.Results)!=0||uses[store.op.Inputs[0]]!=1{t.Fatal("different actual sampled pointer initializer")}
+  producer:=defs[store.op.Inputs[0]]
+  if producer.block!=store.block||producer.index>=store.index{t.Fatal("different actual pointer initializer order")}
+  switch producer.op.Op{
+  case IRZero:
+   if zeroStore.block!=0||producer.op.Span!=declaration||store.op.Span!=declaration||
+    declared.block!=store.block||declared.index+1!=producer.index||producer.index+1!=store.index{t.Fatal("different actual zero pointer declaration custody")}
+   zeroStore=store
+  case IRNew:
+   if newStore.block!=0||producer.op.Span!=p.Span(fn.File,sourceNew)||store.op.Span!=assignment||producer.index+1!=store.index{
+    t.Fatal("different actual allocation/store custody")
+   }
+   newStore=store
+  default:t.Fatal("different actual pointer producer",producer.op.Op)
+  }
+ }
+ dom:=typedIRReadableAncestorTree(graph,false)
+ dominates:=func(a,b occurrence)bool{
+  return a.block!=0&&b.block!=0&&(a.block==b.block&&a.index<b.index||a.block!=b.block&&dom.lca(a.block,b.block)==a.block)
+ }
+ if dom==nil||!dominates(zeroStore,newStore){t.Fatal("different actual declared pointer initialization dominance")}
+ pointerValues:=map[IRValueID]bool{zeroStore.op.Inputs[0]:true,newStore.op.Inputs[0]:true}
+ loaded:=make(map[IRValueID]occurrence)
+ for _,load:=range loads{
+  if !dominates(newStore,load)||len(load.op.Results)!=1||len(load.op.Inputs)!=0||uses[load.op.Results[0]]!=1{
+   t.Fatal("allocation does not dominate actual sole-use pointer load")
+  }
+  loaded[load.op.Results[0]]=load;pointerValues[load.op.Results[0]]=true
+ }
+ for id:=range derefs{
+  d:=fn.Places[id]
+  load,found:=loaded[d.Base]
+  if d.Kind!=IRPlaceDeref||!found||d.Parent!=0||d.Index!=0||len(d.Field)!=0||
+   load.op.Span!=d.Span||rootUses[load.op.Places[0]]!=1||
+   !types.Identical(typedIRReadableCallType(p,d.Type),ptr.Elem()){
+   t.Fatal("different actual sole-use deref pointer place")
+  }
+  delete(loaded,d.Base)
+ }
+ if len(loaded)!=0||len(pointerValues)!=12{t.Fatal("unjoined actual pointer SSA reads")}
+ for _,value:=range fn.Values[1:]{
+  if types.Identical(typedIRReadableCallType(p,value.Type),pointer.Type())!=pointerValues[value.ID]{
+   t.Fatal("different complete actual pointer SSA value census",value.ID)
+  }
+ }
+ for _,place:=range fn.Places[1:]{
+  if derefs[place.Parent]&&!fields[place.ID]||rootPlaces[place.Parent]{
+   t.Fatal("unexpected actual pointer-derived place")
+  }
+ }
  if receipt,allowed:=typedIRReadableLogicalConditions(p,fn,owner,graph,nil);!allowed||receipt!=nil{
   t.Fatal("unexpected new untyped logical authority for actual typed bool")
  }
