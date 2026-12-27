@@ -81,7 +81,22 @@ func typedIRRegionImmediateMethodsWithClosures(b *typedIRInstanceBindings,closur
    receipt,ok:=frame.proveMethodWithTransfer(i,formation,transfer)
    if !ok||receipt==nil||receipt.target==nil||len(receipt.sites)<2||receipt.formation!=formation{return fail()}
    target:=receipt.target
-   for _,site:=range receipt.sites{if edges[site]!=nil{return fail()};edges[site]=target}
+   ownSites:=receipt.sites
+   if edge:=receipt.transfer;edge!=nil{
+    // A genuinely distinct source sample owns its own formation and
+    // terminal caller effects, not another invocation of the helper
+    // formal. Rejoin its group receipt, but publish the actual common
+    // terminal effect sites only once after complete incoming custody.
+    group:=edge.group
+    count:=len(receipt.calls)+1
+    if group==nil||group.graph==nil||group.graph!=edge.graph||group.target!=target||group.helper!=edge.helper||
+       len(receipt.sites)!=count+len(group.graph.calls){return fail()}
+    for k,pos:=range group.graph.calls{
+     if receipt.sites[count+k]!=(typedIRParentRegionSite{group.helper,pos.block,pos.index}){return fail()}
+    }
+    ownSites=receipt.sites[:count]
+   }
+   for _,site:=range ownSites{if site.f!=f||edges[site]!=nil{return fail()};edges[site]=target}
    targets[target]=true
    if closures!=nil&&(len(receipt.storage)>1||receipt.transfer!=nil){
     site:=typedIRParentRegionSite{f,formation.block,formation.index}
@@ -89,6 +104,15 @@ func typedIRRegionImmediateMethodsWithClosures(b *typedIRInstanceBindings,closur
     methodCopies[site]=receipt
    }
   }}
+ }
+ if !transfer.completeDirectGroups(){return fail()}
+ for _,group:=range transfer.groups{
+  if group==nil||group.graph==nil||group.target==nil||!targets[group.target]{return fail()}
+  for _,pos:=range group.graph.calls{
+   site:=typedIRParentRegionSite{group.helper,pos.block,pos.index}
+   if edges[site]!=nil{return fail()}
+   edges[site]=group.target
+  }
  }
  for _,f:=range p.Functions{
   var index *typedIRStaticCallableIndex
