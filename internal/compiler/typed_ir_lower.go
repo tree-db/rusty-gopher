@@ -39,6 +39,7 @@ type irASTLower struct {
     labels map[*types.Label]IRBlockID
     frames []irLowerFrame
     receiverChronologySites map[IRValueID]typedIRLoweredReceiverSite
+    receiverChronologyOperands map[IRValueID]typedIRLoweredReceiverOperand
     receiverChronologyInvalid bool
 }
 

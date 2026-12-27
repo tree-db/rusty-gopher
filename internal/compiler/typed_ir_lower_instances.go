@@ -165,6 +165,8 @@ func(l *irASTLower) selectedReceiver(n ast.Node,ref typedIRCallableRef)IRValueID
         l.bad(n,"receiver expression differs from checked callable")
     }
     t:=ref.ReceiverType
+    begin:=typedIRStaticCallablePosition{}
+    if l.cur!=0&&int(l.cur)<len(l.fn.Blocks){begin=typedIRStaticCallablePosition{l.cur,len(l.fn.Blocks[l.cur].Instrs)}}
     var place IRPlaceID
     var base IRValueID
     addressable:=l.p.Info.Types[ast.Unparen(expr)].Addressable()
@@ -187,7 +189,16 @@ func(l *irASTLower) selectedReceiver(n ast.Node,ref typedIRCallableRef)IRValueID
         base=0
     }
     target:=ref.DeclaredReceiver
-    if types.Identical(t,target){return current()}
+    if types.Identical(t,target){
+        sampled:=current()
+        // Only the actual unchanged declaring receiver path records an
+        // original Value/Place. Promoted methods and implicit receiver
+        // adjustment retain their separate existing source checks.
+        if len(ref.ReceiverPath)==0&&types.Identical(ref.ReceiverType,target){
+            l.rememberLoweredReceiverOperand(n,ref,begin,place,base,sampled,addressable)
+        }
+        return sampled
+    }
     if ptr,ok:=t.Underlying().(*types.Pointer);ok&&types.Identical(ptr.Elem(),target){
         p:=l.makePlace(IRPlace{Kind:IRPlaceDeref,Base:current()},target,n)
         return l.load(n,p)

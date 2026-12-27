@@ -3,6 +3,7 @@ package compiler
 import (
  "go/ast"
  "go/types"
+ "maps"
  "reflect"
  "slices"
  "sort"
@@ -62,7 +63,63 @@ type typedIRLoweredReceiverSite struct{
  ref typedIRCallableRef
  position typedIRStaticCallablePosition
  value,receiver IRValueID
+ operand typedIRLoweredReceiverOperand // actual source root directly sampled by selectedReceiver
 }
+// The actual checked selectedReceiver path records the source root
+// it really lowered and the physical start of its evaluation. The
+// original immutable whole-body custody separately protects all of
+// that path's physical rows, places, symbols and control edges.
+type typedIRLoweredReceiverOperand struct{
+ expression ast.Expr
+ selector ast.Expr
+ typ types.Type
+ addressable bool
+ begin typedIRStaticCallablePosition // actual next row before original receiver evaluation
+ place IRPlaceID
+ value IRValueID
+ sampled IRValueID
+ objects map[*ast.Ident]types.Object // exact original checked source object identities
+ selections map[*ast.SelectorExpr]*types.Selection
+}
+
+func typedIRLoweredReceiverSourceObjects(info *types.Info,expr ast.Expr)(map[*ast.Ident]types.Object,map[*ast.SelectorExpr]*types.Selection){
+ objects:=map[*ast.Ident]types.Object{};selections:=map[*ast.SelectorExpr]*types.Selection{}
+ if info==nil||expr==nil{return objects,selections}
+ ast.Inspect(expr,func(node ast.Node)bool{
+  if node==nil{return false}
+  switch q:=node.(type){
+  case *ast.FuncLit:return false // its body is not an evaluated operand
+  case *ast.Ident:
+   if object:=info.Uses[q];object!=nil{objects[q]=object}
+  case *ast.SelectorExpr:
+   if selection:=info.Selections[q];selection!=nil{selections[q]=selection}
+  }
+  return true
+ })
+ return objects,selections
+}
+
+func(l *irASTLower) rememberLoweredReceiverOperand(n ast.Node,ref typedIRCallableRef,begin typedIRStaticCallablePosition,place IRPlaceID,value,sampled IRValueID,addressable bool){
+ if l==nil||l.binding==nil||l.fn==nil||l.p==nil||l.p.Info==nil||l.program==nil||
+    ref.Kind!=typedIRBoundMethod||ref.DynamicInterface||ref.ReceiverBase==nil||ref.DeclaredReceiver==nil||
+    begin.block==0||begin.index<0||sampled==0||len(ref.ReceiverPath)!=0||
+    !typedIRMethodSiteIdentical(ref.ReceiverType,ref.DeclaredReceiver){return}
+ selector,ok:=n.(ast.Expr)
+ if !ok{return}
+ sel,ok:=ast.Unparen(selector).(*ast.SelectorExpr)
+ if !ok||sel.X!=ref.ReceiverBase||l.p.Info.Selections[sel]!=ref.Selection||
+    l.p.Info.Types[ast.Unparen(ref.ReceiverBase)].Addressable()!=addressable||
+    !typedIRMethodSiteIdentical(l.valueTypes[sampled],ref.DeclaredReceiver){return}
+ if addressable{
+  if place==0||value!=0||!typedIRMethodSiteIdentical(l.placeTypes[place],ref.DeclaredReceiver){return}
+ }else if place!=0||value!=sampled{return}
+ if l.receiverChronologyOperands==nil{l.receiverChronologyOperands=map[IRValueID]typedIRLoweredReceiverOperand{}}
+ if _,exists:=l.receiverChronologyOperands[sampled];exists{l.receiverChronologyInvalid=true;return}
+ objects,selections:=typedIRLoweredReceiverSourceObjects(l.p.Info,ref.ReceiverBase)
+ l.receiverChronologyOperands[sampled]=typedIRLoweredReceiverOperand{expression:ref.ReceiverBase,selector:selector,
+  typ:ref.DeclaredReceiver,addressable:addressable,begin:begin,place:place,value:value,sampled:sampled,objects:objects,selections:selections}
+}
+
 type typedIRLoweredReceiverChronology struct{
  program *IRProgram
  bindings *typedIRInstanceBindings
@@ -92,7 +149,9 @@ func(l *irASTLower) rememberLoweredReceiverChronology(n ast.Expr,ref typedIRCall
  if l.receiverChronologySites==nil{l.receiverChronologySites=map[IRValueID]typedIRLoweredReceiverSite{}}
  if _,exists:=l.receiverChronologySites[result];exists{l.receiverChronologyInvalid=true;return}
  ref.ReceiverPath=slices.Clone(ref.ReceiverPath)
- l.receiverChronologySites[result]=typedIRLoweredReceiverSite{expression:n,selector:selector,ref:ref,position:at,value:result,receiver:i.Inputs[0]}
+ operand:=l.receiverChronologyOperands[i.Inputs[0]]
+ if operand.sampled!=0&&(operand.selector!=n||operand.expression!=ref.ReceiverBase){l.receiverChronologyInvalid=true;return}
+ l.receiverChronologySites[result]=typedIRLoweredReceiverSite{expression:n,selector:selector,ref:ref,position:at,value:result,receiver:i.Inputs[0],operand:operand}
 }
 
 // The successful original checked body is sealed once, after its
@@ -155,4 +214,39 @@ func typedIRCheckedLoweredReceiverChronology(ix *typedIRStaticCallableIndex,sele
  for id,saved:=range o.symbols{if id==0||int(id)>=len(p.Symbols)||p.Symbols[id]!=saved{return false}}
  physical:=*f;physical.readableGlobalOrigin=nil
  return reflect.DeepEqual(physical,o.body)
+}
+
+// Rejoin the actual original source operand (not merely a same-span
+// result) to the independently original checked lowering transaction.
+// Only this real same-block boundary is supplied to the generic
+// physical operand/event verifier. Cross-block source operands retain
+// their separate exact structural CFG proof.
+func typedIRCheckedOriginalLoweredReceiverOperand(ix *typedIRStaticCallableIndex,selected ast.Expr,ref typedIRCallableRef,ctor IRInstr,formation typedIRStaticCallablePosition)(typedIRLoweredReceiverOperand,bool){
+ fail:=func()(typedIRLoweredReceiverOperand,bool){return typedIRLoweredReceiverOperand{},false}
+ if !typedIRCheckedLoweredReceiverChronology(ix,selected,ref,ctor,formation){return fail()}
+ seen:=ix.bindings.receiverChronology[ix.f].sites[ctor.Results[0]].operand
+ if seen.expression!=ref.ReceiverBase||seen.selector!=selected||seen.sampled!=ctor.Inputs[0]||
+    seen.begin.block!=formation.block||seen.begin.index<0||seen.begin.index>=formation.index||
+    !typedIRMethodSiteIdentical(seen.typ,ref.DeclaredReceiver){return fail()}
+ expr:=seen.expression;source:=ix.base.source
+ objects,selections:=typedIRLoweredReceiverSourceObjects(source.Info,expr)
+ if !maps.Equal(objects,seen.objects)||!maps.Equal(selections,seen.selections){return fail()}
+ checked:=source.Info.TypeOf(ast.Unparen(expr));if checked==nil{return fail()}
+ actual,err:=ix.bindings.Graph.ActualType(ix.f.Instance,checked)
+ if err!=nil||!typedIRMethodSiteIdentical(actual,seen.typ)||
+    source.Info.Types[ast.Unparen(expr)].Addressable()!=seen.addressable{return fail()}
+ sample,ok:=ix.producer(seen.sampled);at:=ix.positions[seen.sampled]
+ if !ok||at.block!=formation.block||at.index<seen.begin.index||at.index+1!=formation.index||
+    len(sample.Results)!=1||sample.Results[0]!=seen.sampled||
+    !typedIRMethodSiteIdentical(typedIRMethodSiteValueType(ix.p,ix.f,seen.sampled),seen.typ){return fail()}
+ originalSpan:=func(span IRSpan)bool{return span.File!=0&&(span==ix.p.SpanNode(expr)||span==ix.p.SpanNode(ast.Unparen(expr)))}
+ if seen.addressable{
+  if seen.place==0||seen.value!=0||int(seen.place)>=len(ix.f.Places)||sample.Op!=IRLoad||
+     !typedIRRetainedPlainLocalEffect(sample)||sample.Symbol!=0||len(sample.Inputs)!=0||len(sample.Places)!=1||
+     sample.Places[0]!=seen.place||sample.Span!=ctor.Span||
+     !typedIRMethodSiteIdentical(typedIRMethodSiteType(ix.p,sample.Type),seen.typ){return fail()}
+  place:=ix.f.Places[seen.place]
+  if place.ID!=seen.place||!originalSpan(place.Span)||!typedIRMethodSiteIdentical(typedIRMethodSiteType(ix.p,place.Type),seen.typ){return fail()}
+ }else if seen.place!=0||seen.value!=seen.sampled||!originalSpan(sample.Span){return fail()}
+ return seen,true
 }

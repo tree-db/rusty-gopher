@@ -45,6 +45,11 @@ func typedIRBoundSampledReceiverSourceStorage(ix *typedIRStaticCallableIndex,ref
  }
  actualRows:=map[typedIRStaticCallablePosition]bool{}
  if !prove(newProof(actualRows,nil,formation.block,typedIRStaticCallablePosition{})){
+  // An exact original checked lowerer operand has its own real
+  // source-Value/Place and original evaluation entry. It is not a
+  // span-only fallback for an unproved source, and independently
+  // consumes every actual producer/effect in the original window.
+  if typedIRBoundReceiverOriginalSameBlock(ix,selector,ref,ctor,formation){return true}
   // A separate route for a genuine independently checked expression
   // CFG, never a fallback authority for an unproved same-block row.
   flow:=ix.explicitOriginFlow(nil,nil)
@@ -108,4 +113,51 @@ func typedIRBoundReceiverExactSourceRows(ix *typedIRStaticCallableIndex,expr ast
   if owns{seen[row.pos]=true}
  }
  return found&&len(seen)==len(rows)
+}
+
+// Reuse the actual source operand supplied by the already authenticated
+// selectedReceiver lowering, rather than reimplementing every
+// supported Go expression/Place operator in a second AST lowerer.
+// This route has an independently checked original source root and
+// immutable entire lowering, and separately authenticates every real
+// physical dependency and checked source event in the exact original
+// contiguous evaluation interval. It grants neither a new ordinary
+// effect, an arbitrary indirect/interface call, nor new CFG authority.
+func typedIRBoundReceiverOriginalSameBlock(ix *typedIRStaticCallableIndex,selector ast.Expr,ref typedIRCallableRef,ctor IRInstr,formation typedIRStaticCallablePosition)bool{
+ original,ok:=typedIRCheckedOriginalLoweredReceiverOperand(ix,selector,ref,ctor,formation)
+ if !ok{return false}
+ expr:=original.expression;at:=ix.positions[original.sampled]
+ boundary:=typedIRStaticCallablePosition{original.begin.block,original.begin.index-1}
+ footprint:=&typedIRExplicitArgumentFootprint{index:ix,source:ix.p.SpanNode(expr),after:boundary,end:at,
+  seenValues:map[IRValueID]bool{},physicalProducers:map[typedIRStaticCallablePosition]bool{},
+  seenPlaces:map[IRPlaceID]map[typedIRStaticCallablePosition]bool{},events:map[ast.Expr]typedIRStaticCallablePosition{}}
+ if original.addressable{
+  if !footprint.place(original.place,at,0){return false}
+  footprint.physicalProducers[at]=true
+ }else if !footprint.value(original.value,formation,0){return false}
+ if !footprint.orderedEffectsFromActualBoundary(expr,original.begin.index==0)||
+    !typedIRBoundReceiverExactSourceRows(ix,expr,formation,footprint.physicalProducers){return false}
+ // The independently checked argument event roster may represent
+ // existing dynamic/receive events for other callers. This original
+ // receiver route is not authority for those or new callable/box
+ // formations. Every direct invocation is separately checked against
+ // its actual original generated target (canonical known builtin
+ // events already carry their exact Universe object).
+ for source,pos:=range footprint.events{
+  event,exists,valid:=typedIRExplicitExpectedArgumentEvent(ix,source)
+  if !valid||!exists{return false}
+  op:=ix.f.Blocks[pos.block].Instrs[pos.index]
+  if !event.matches(ix,op)||event.op==IRCallInterface||event.op==IRChanRecv{return false}
+  if event.op==IRCall&&event.builtin==nil{
+   if event.callable.Kind!=typedIRDirectFunction{return false}
+   if target,ok:=typedIRRegionDirectTarget(ix.bindings,ix.f,op);!ok||target==nil{return false}
+  }
+ }
+ for pos:=range footprint.physicalProducers{
+  op:=ix.f.Blocks[pos.block].Instrs[pos.index]
+  switch op.Op{
+  case IRMakeClosure,IRMethodRef,IRFuncRef,IRBox,IRTypeAssert,IRCallInterface,IRChanRecv:return false
+  }
+ }
+ return true
 }
