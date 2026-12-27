@@ -63,8 +63,14 @@ func TestTypedIRActualOriginalIteratorValidFreshSourceProfile(t *testing.T){
     if !filepath.IsAbs(output)||filepath.Clean(output)!=output{t.Fatal("missing canonical fresh source-only output")}
     if actual,err:=filepath.EvalSymlinks(filepath.Dir(output));err!=nil||actual!=filepath.Dir(output){t.Fatal("different fresh output parent")}
     if err:=os.Mkdir(output,0700);err!=nil{t.Fatal(err)}
+    // Candidate files remain outside the always-uploaded output until
+    // both final source custody checks succeed. This is an exclusive
+    // sibling directory on the same filesystem as the final output.
+    stage,err:=os.MkdirTemp(filepath.Dir(output),".original-valid-overlay-stage-");if err!=nil{t.Fatal(err)}
+    defer os.RemoveAll(stage)
+    if actual,err:=filepath.EvalSymlinks(stage);err!=nil||actual!=stage{t.Fatal("different canonical candidate staging directory",err)}
     write:=func(name string,data []byte){
-        t.Helper();file,err:=os.OpenFile(filepath.Join(output,name),os.O_WRONLY|os.O_CREATE|os.O_EXCL,0600);if err!=nil{t.Fatal(err)}
+        t.Helper();file,err:=os.OpenFile(filepath.Join(stage,name),os.O_WRONLY|os.O_CREATE|os.O_EXCL,0600);if err!=nil{t.Fatal(err)}
         n,err:=file.Write(data);closeErr:=file.Close();if n!=len(data)||err!=nil||closeErr!=nil{t.Fatal("incomplete actual source proof",err,closeErr)}
     }
     emitJSON:=func(name string,value any){t.Helper();raw,err:=json.MarshalIndent(value,"","  ");if err!=nil{t.Fatal(err)};write(name,append(raw,'\n'))}
@@ -231,7 +237,6 @@ func TestTypedIRActualOriginalIteratorValidFreshSourceProfile(t *testing.T){
     })
     validate("conflicting original hand and generated ownership",func(_ *typedIROwnedV11Manifest,_ *typedIROwnedV11AuthorReport,c *typedIROwnedBoolObserverPromotion){c.OldOriginalHandExecutable=true})
     validate("conflated original generated and snapshot ABI",func(_ *typedIROwnedV11Manifest,_ *typedIROwnedV11AuthorReport,c *typedIROwnedBoolObserverPromotion){c.SnapshotProvider.SnapshotABI=c.Generated.GeneratedABI})
-    if err=p.checkSourceSnapshot();err!=nil{sourceFailure("final_source_snapshot",report,err)}
     // Independently recover the complete original eight hand-source
     // bytes from current tracked source, not historical archive members.
     const fixture="testdata/typed_ir/"
@@ -265,7 +270,7 @@ func TestTypedIRActualOriginalIteratorValidFreshSourceProfile(t *testing.T){
     const rustPath="src/go/internal/tree/iterator.rs"
     if overlay==nil||overlay.Declaration!=selectedID||overlay.GeneratedBody.Path!=rustPath||overlay.CallerBoundary.Path!=rustPath||
         overlay.OriginalDeclaration.Path!="internal/tree/iterator.go"||overlay.OriginalBody.Path!="internal/tree/iterator.go"||
-        overlay.AuthoredSourceSHA256!=profile.AuthoredSourceSHA256||overlay.OriginalABI!=promotion.PriorSource.ABISHA256||overlay.GeneratedABI!=lower.ExpectedGeneratedABI||
+        !reflect.DeepEqual(overlay.AuthorizedReplacement,replacement)||overlay.AuthoredSourceSHA256!=profile.AuthoredSourceSHA256||overlay.OriginalABI!=promotion.PriorSource.ABISHA256||overlay.GeneratedABI!=lower.ExpectedGeneratedABI||
         overlay.SnapshotABI!=lower.ExpectedSnapshotABI||!overlay.OriginalHandSourceBytesVerified||overlay.ExecutableOwnerAdmission||overlay.CargoLockAuthored||
         len(overlay.ActivationBlockers)!=4||len(overlay.Rows)!=17||len(overlay.Files)!=10||len(overlay.files)!=10{
         t.Fatal("different complete candidate-only source ownership/physical output")
@@ -294,22 +299,27 @@ func TestTypedIRActualOriginalIteratorValidFreshSourceProfile(t *testing.T){
         }
     }
     emitJSON("physical-source-overlay.json",overlay)
+    stagedReceipt,err:=os.ReadFile(filepath.Join(stage,"physical-source-overlay.json"));if err!=nil{sourceFailure("staged_candidate_receipt",report,err)}
+    var receiptControl struct{AuthorizedReplacement typedIROwnedObserverOverlayReplacement}
+    if err=json.Unmarshal(stagedReceipt,&receiptControl);err!=nil||!reflect.DeepEqual(receiptControl.AuthorizedReplacement,replacement){
+        sourceFailure("staged_candidate_receipt",report,fmt.Errorf("different exact authorized replacement provenance in staged receipt: %v",err))
+    }
     for _,f:=range overlay.Files{
-        parent:=filepath.Dir(filepath.Join(output,filepath.FromSlash(f.Path)))
+        parent:=filepath.Dir(filepath.Join(stage,filepath.FromSlash(f.Path)))
         if err:=os.MkdirAll(parent,0700);err!=nil{t.Fatal(err)}
         if actual,err:=filepath.EvalSymlinks(parent);err!=nil||actual!=parent{t.Fatal("noncanonical physical source overlay output parent",err)}
         write(filepath.FromSlash(f.Path),overlay.files[f.Path])
-        actual,err:=os.ReadFile(filepath.Join(output,filepath.FromSlash(f.Path)))
+        actual,err:=os.ReadFile(filepath.Join(stage,filepath.FromSlash(f.Path)))
         if err!=nil||!bytes.Equal(actual,overlay.files[f.Path]){t.Fatal("different physically written candidate source",f.Path,err)}
     }
 
-    if err:=check();err!=nil{sourceFailure("final_checkout_custody",report,err)}
     // Exercise exactly the refusal writer for both final custody stages
     // in isolated output directories, without changing the pinned source.
     for _,stage:=range []string{"final_source_snapshot","final_checkout_custody"}{
         folder:=t.TempDir();cause:=fmt.Errorf("synthetic refusal writer control for %s",stage)
         if err:=writeRefusal(folder,stage,report,cause);err!=nil{t.Fatal(err)}
         raw,err:=os.ReadFile(filepath.Join(folder,"source-refusal.json"));if err!=nil{t.Fatal(err)}
+        entries,err:=os.ReadDir(folder);if err!=nil||len(entries)!=1||entries[0].Name()!="source-refusal.json"{t.Fatal("refusal output includes nonrefusal files",stage,err)}
         var refusal sourceRefusalReceipt
         if err=json.Unmarshal(raw,&refusal);err!=nil||refusal.Stage!=stage||refusal.Detail!=cause.Error()||
             refusal.Report==nil||refusal.Report.ManifestSHA256!=report.ManifestSHA256||len(refusal.Report.Operations)!=len(report.Operations){
@@ -317,6 +327,16 @@ func TestTypedIRActualOriginalIteratorValidFreshSourceProfile(t *testing.T){
         }
     }
     emitJSON("source-authored-candidate-profile.json",profile)
+    if err=p.checkSourceSnapshot();err!=nil{sourceFailure("final_source_snapshot",report,err)}
+    if err:=check();err!=nil{sourceFailure("final_checkout_custody",report,err)}
+    // The output is still the initially empty exclusive refusal
+    // directory, so removing it cannot discard any candidate file.
+    // Atomic rename on the same parent publishes the fully checked set.
+    if err:=os.Remove(output);err!=nil{sourceFailure("publish_candidate",report,err)}
+    if err:=os.Rename(stage,output);err!=nil{
+        if mkdirErr:=os.Mkdir(output,0700);mkdirErr!=nil{t.Fatalf("restore refusal output after candidate publication failed: %v %v",err,mkdirErr)}
+        sourceFailure("publish_candidate",report,err)
+    }
     t.Logf("fresh actual original source author manifest=%s operations=17 historical hand descriptor ABI matches=13 retained nonactivated=16 selected Valid generated ABI=%s independent non-Go snapshot ABI=%s source-only; complete 8 original hand source bytes, physical generated original counterpart %s, 10 output files; no active owner/Cargo.lock/ordinary archive/application",
         profile.AuthoredSourceSHA256,promotion.Generated.GeneratedABI,promotion.SnapshotProvider.SnapshotABI,rustPath)
 }

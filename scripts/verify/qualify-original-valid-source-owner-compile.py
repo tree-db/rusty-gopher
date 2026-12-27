@@ -227,10 +227,7 @@ fn checked_original_valid_owner_link_compiles_only(){
         "source_files":census(crate)})
     return generated
 
-def compile_only(repo,overlay,minlz,work,proof):
-    source_pin(minlz,MINLZ,MINLZ_TREE)
-    crate=work/"rust";crate.mkdir()
-    generated=assemble(repo,overlay,minlz,crate,proof)
+def prepare_rust_build(crate,minlz,work,proof,root_name):
     tools=work/"rust-tools";tools.mkdir()
     rust=Path(subprocess.check_output(["rustup","which","--toolchain","1.93.1","rustc"],text=True).strip()).resolve(strict=True)
     cargo=Path(subprocess.check_output(["rustup","which","--toolchain","1.93.1","cargo"],text=True).strip()).resolve(strict=True)
@@ -263,7 +260,7 @@ def compile_only(repo,overlay,minlz,work,proof):
         require(p["name"] in REGISTRY_NAMES and p["source"]=="registry+https://github.com/rust-lang/crates.io-index"
             and len(p["checksum"])==64 and key not in registry,"different checked registry dependency: "+key)
         registry[key]=p["checksum"]
-    require(sorted(locals)==[( "minio-minlz","1.3.0"),(ROOT_NAME,"0.1.0")] and
+    require(sorted(locals)==[( "minio-minlz","1.3.0"),(root_name,"0.1.0")] and
         {"zstd-0.13.3","sha2-0.10.9","serde_json-1.0.145"}<=set(registry),"different exact component dependency roots")
     vendor=work/"cargo-vendor"
     run(proof,"fresh-vendor",[cargo,"vendor","--locked","--versioned-dirs",vendor],crate,acquire_env,timeout=600)
@@ -289,8 +286,15 @@ def compile_only(repo,overlay,minlz,work,proof):
         all(actual[n]["source"]=="registry+https://github.com/rust-lang/crates.io-index" and actual[n]["license"]==licenses[n] and
         Path(actual[n]["manifest_path"]).resolve(strict=True)==Path(actual[n]["manifest_path"]) and Path(actual[n]["manifest_path"])==vendor/n/"Cargo.toml" for n in actual),"different actual offline Cargo source closure")
     local_manifests={p["name"]:p["manifest_path"] for p in metadata["packages"] if p.get("source") is None}
-    require(local_manifests=={"minio-minlz":str(minlz/"crates/minlz/Cargo.toml"),ROOT_NAME:str(crate/"Cargo.toml")},"different actual offline local Cargo source roots")
+    require(local_manifests=={"minio-minlz":str(minlz/"crates/minlz/Cargo.toml"),root_name:str(crate/"Cargo.toml")},"different actual offline local Cargo source roots")
 
+    return cargo,env,target,vendor,registry,actual,licenses,lock
+
+def compile_only(repo,overlay,minlz,work,proof):
+    source_pin(minlz,MINLZ,MINLZ_TREE)
+    crate=work/"rust";crate.mkdir()
+    generated=assemble(repo,overlay,minlz,crate,proof)
+    cargo,env,target,vendor,registry,actual,licenses,lock=prepare_rust_build(crate,minlz,work,proof,ROOT_NAME)
     before=census(crate);vendor_before=census(vendor)
     source_paths=sorted((crate/"src").rglob("*.rs"))
     require(len(source_paths)==14 and all(p.is_file() and p.resolve(strict=True)==p for p in source_paths),"different exact compile-only generated/hand/runtime physical Rust source roster")

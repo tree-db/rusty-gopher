@@ -36,6 +36,7 @@ type typedIROwnedObserverPhysicalOverlay struct {
     GoFile, GoSHA256, DeclarationSHA256, BodySHA256 string
     OriginalDeclaration, OriginalBody, GeneratedBody, CallerBoundary typedIROwnedObserverOverlaySpan
     SnapshotProvider typedIROwnedBoolObserverSnapshotProvider
+    AuthorizedReplacement typedIROwnedObserverOverlayReplacement
     Rows []typedIROwnedBoolObserverFreshProfileRow
     Files []typedIROwnedObserverOverlayFile
     OriginalHandSourceBytesVerified, ExecutableOwnerAdmission, CargoLockAuthored bool
@@ -137,6 +138,7 @@ func typedIROwnedObserverPhysicalOverlayFor(p *IRProgram,intentRaw []byte,
         if !add("src/"+a.Module+".rs","retained_handwritten_candidate_source",a.Candidate){return fail("unique candidate hand source path")}
     }
     if len(original)!=0||!seenHand||!seenReader||!seenReplacement{return fail("complete original hand source assets and present independent snapshot/reader")}
+    out.AuthorizedReplacement=replacement
     out.OriginalHandSourceBytesVerified=true
     if !typedIRManualCanonicalDigest(expectedTemplateSHA)||typedIRManualDigest(cargoTemplate)!=expectedTemplateSHA||
         !add("Cargo.library.template.toml","tracked_dependency_template_not_active_lock",cargoTemplate){return fail("explicit current dependency template, not reconstructed old lock")}
