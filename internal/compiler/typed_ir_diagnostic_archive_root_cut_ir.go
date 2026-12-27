@@ -36,6 +36,7 @@ type typedIRArchiveFocusRootCutPlan struct{
     calls map[*ast.CallExpr]typedIRArchiveRootCutCall
     fields map[*ast.SelectorExpr]typedIRArchiveRootCutField
     alias *typedIRArchiveRootCutAlias
+    mapPlan *typedIRArchiveRootMapPlan // exact alternate selected map/comma-ok root observation
 }
 
 // Bound the actual represented checked Go type graph before the
@@ -435,6 +436,7 @@ type typedIRArchiveRootCutIRReport struct{
     Calls []typedIRArchiveRootCutIRCallRow `json:"calls"`
     Fields []typedIRArchiveRootCutFieldRow `json:"fields"`
     Alias *typedIRArchiveRootCutAliasRow `json:"slice_element_alias,omitempty"`
+    MapLookup *typedIRArchiveRootMapIR `json:"selected_map_lookup,omitempty"`
     FormalRows []typedIRArchiveLocalIRFormal `json:"formal_rows"`
     ValueRows []typedIRArchiveLocalIRValue `json:"value_rows"`
     PlaceRows []typedIRArchiveLocalIRPlace `json:"place_rows"`
@@ -649,6 +651,24 @@ func(s *typedIRArchiveFocusRootCutPlan) verifiedIR(p *IRProgram,b *typedIRInstan
         }
     }}
     if s.alias!=nil&&aliasStores!=1{return fail("different exact source alias storage roster")}
+    return typedIRArchiveRootCutReportRows(s,p,f,budget,out)
+}
+
+func typedIRArchiveRootCutReportRows(s *typedIRArchiveFocusRootCutPlan,p *IRProgram,f *IRFunction,budget *typedIRArchiveFocusBudget,out *typedIRArchiveRootCutIRReport)(*typedIRArchiveRootCutIRReport,error){
+    fail:=func(reason string)(*typedIRArchiveRootCutIRReport,error){return nil,fmt.Errorf("focused root-cut method physical IR: %s",reason)}
+    if s==nil||s.root==nil||p==nil||f==nil||budget==nil||out==nil{return fail("missing checked report row context")}
+    goType:=func(id IRTypeID)types.Type{
+        if id==0||int(id)>=len(p.Types)||p.Types[id].ID!=id{return nil};return p.Types[id].Go
+    }
+    spanRow:=func(sp IRSpan)(typedIRArchiveLocalIRSpan,error){
+        if sp.File==0{return typedIRArchiveLocalIRSpan{},nil}
+        if sp.File!=f.File||sp.Start<s.root.row.Start||sp.End<sp.Start||sp.End>s.root.row.End{return typedIRArchiveLocalIRSpan{},fmt.Errorf("different actual root-cut IR source span")}
+        return typedIRArchiveLocalIRSpan{Known:true,Start:sp.Start,End:sp.End},nil
+    }
+    typeName:=func(id IRTypeID)(string,error){
+        if id==0||int(id)>=len(p.Types)||p.Types[id].ID!=id||goType(id)==nil{return "",fmt.Errorf("different checked root-cut IR Go type")}
+        return budget.typeText(goType(id))
+    }
     // Retain actual typed physical rows for the next source emitter;
     // the receipt is not an executable program or a normalized AST.
     for j,id:=range append([]IRSymbolID{f.Receiver},f.Params...){
@@ -674,7 +694,7 @@ func(s *typedIRArchiveFocusRootCutPlan) verifiedIR(p *IRProgram,b *typedIRInstan
     for _,block:=range f.Blocks[1:]{
         for i,op:=range block.Instrs{
             out.Instructions++;kind:=typedIRArchiveLocalOpName(op.Op)
-            switch op.Op{case IRAddress:kind="address";case IRMethodRef:kind="method_ref";case IRComposite:kind="composite"}
+            switch op.Op{case IRAddress:kind="address";case IRMethodRef:kind="method_ref";case IRComposite:kind="composite";case IRBox:if out.MapLookup!=nil{kind="box"}}
             out.Operations[kind]++
             display,name:="","";var e error
             if op.Type!=0{display,e=typeName(op.Type);if e!=nil{return fail(e.Error())}}
@@ -706,7 +726,11 @@ func typedIRArchiveDiagnosticRootCutLocalIR(l *typedIRLoader, entries map[string
     defer func(){if recover()!=nil{out=fail("independent root-cut typed IR diagnostic interrupted")}}()
     if l==nil||l.c==nil||l.sizes==nil||root==nil||idx==nil||budget==nil||idx.byID[root.row.ID]!=root||idx.byOrigin[root.origin]!=root{return fail("different checked root-cut root")}
     decl:=root.row;out.Declaration=&decl
-    plan,err:=typedIRArchiveFocusRootCutSource(l,entries,root,focus,cutRefs,budget)
+    var plan *typedIRArchiveFocusRootCutPlan
+    var err error
+    if typedIRArchiveRootMapCandidate(root){plan,err=typedIRArchiveRootMapSource(l,entries,root,idx,focus,cutRefs,budget)}else{
+        plan,err=typedIRArchiveFocusRootCutSource(l,entries,root,focus,cutRefs,budget)
+    }
     if err!=nil{return fail(err.Error())}
     width:=l.sizes.Sizeof(types.Typ[types.Int])*8
     if width!=32&&width!=64{return fail("different local checker target width")}
@@ -740,10 +764,13 @@ func typedIRArchiveDiagnosticRootCutLocalIR(l *typedIRLoader, entries map[string
     if result.stage!="local_ir_checked"||result.bindings!=bindings||len(result.frames)!=1||frame!=p.Functions[0]||
         result.frames[0]!=frame||frame.Decl!=root.decl||frame.Body!=root.decl.Body||frame.Receiver==0||frame.InitOwner||
         p.Entry!=0||len(p.InitPackages)!=0||p.Packages[1].InitFunction!=0{return fail("different actual locally verified root-cut body")}
-    r,err:=plan.verifiedIR(p,bindings,frame,budget)
+    var r *typedIRArchiveRootCutIRReport
+    if plan.mapPlan!=nil{r,err=typedIRArchiveRootMapIRProof(plan,p,bindings,frame,budget)}else{r,err=plan.verifiedIR(p,bindings,frame,budget)}
     if err!=nil{return fail(err.Error())}
     if fragment{
-        r.Fragment=typedIRObserveFocusedRootCutFragment(l,entries,physical,p,bindings,frame,plan,r,budget)
+        if plan.mapPlan!=nil{r.Fragment=&typedIRFocusedRootCutFragmentReceipt{Schema:"go2rust-focused-root-cut-rust-fragment/v1",Root:root.row.ID,Status:"refused",Failure:"private selected map root checked IR only; projected map/error emission not admitted"}}else{
+            r.Fragment=typedIRObserveFocusedRootCutFragment(l,entries,physical,p,bindings,frame,plan,r,budget)
+        }
     }
     return r
 }
