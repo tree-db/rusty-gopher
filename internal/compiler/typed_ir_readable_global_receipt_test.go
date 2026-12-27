@@ -189,8 +189,10 @@ func main(){println(Adjust(2),Poison(7),Escaped(9),Compound(1));Tuple();Converte
  arm.Instrs=append(append([]IRInstr(nil),beforeArm[:rhs.producerIndex]...),beforeArm[guardedKey.index+1:]...)
  entry.Instrs=append(append([]IRInstr(nil),beforeEntry...),beforeArm[rhs.producerIndex:guardedKey.index+1]...)
  _,freshOK=typedIRReadableGlobals(p,guard,owner)
+ movedVerification:=verifyTypedIR(p)
  movedRefused:=!guardReceipt.valid(p,guard,owner)&&!freshOK&&typedIRReadableRegions(p,guard,owner)==nil
  arm.Instrs,entry.Instrs=beforeArm,beforeEntry
+ if movedVerification!=nil{t.Fatal("guard relocation is not verifier-valid",movedVerification)}
  if !movedRefused||!guardReceipt.valid(p,guard,owner)||typedIRReadableRegions(p,guard,owner)==nil{
   t.Fatal("guarded store relocation retained original control authority")
  }
@@ -198,8 +200,10 @@ func main(){println(Adjust(2),Poison(7),Escaped(9),Compound(1));Tuple();Converte
  // not alias the live function, even though no instruction moved.
  entry.Term.Targets[0],entry.Term.Targets[1]=entry.Term.Targets[1],entry.Term.Targets[0]
  _,freshOK=typedIRReadableGlobals(p,guard,owner)
+ guardVerification:=verifyTypedIR(p)
  guardRefused:=!guardReceipt.valid(p,guard,owner)&&!freshOK&&typedIRReadableRegions(p,guard,owner)==nil
  entry.Term.Targets[0],entry.Term.Targets[1]=entry.Term.Targets[1],entry.Term.Targets[0]
+ if guardVerification!=nil{t.Fatal("branch target swap is not verifier-valid",guardVerification)}
  if !guardRefused||!guardReceipt.valid(p,guard,owner)||typedIRReadableRegions(p,guard,owner)==nil{
   t.Fatal("mutated original branch edges retained global authority")
  }
