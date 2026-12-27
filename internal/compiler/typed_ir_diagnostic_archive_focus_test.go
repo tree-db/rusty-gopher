@@ -46,6 +46,30 @@ func (h *FocusLocalReceiver) Search(target uint32) bool {
 }
 func (h *FocusLocalReceiver) Write() bool { h.data=nil; return true }
 func (h *FocusLocalReceiver) Escape() *FocusLocalReceiver { return h }
+type FocusRangeRef struct{ ptr *int }
+type FocusRangeNestedRef struct{ inner [1]FocusRangeRef }
+type FocusRangeValue struct{ a [2]uint32; b bool }
+type FocusLocalRangeReceiver struct{ direct []*int; nested []FocusRangeNestedRef; values []FocusRangeValue }
+func (h *FocusLocalRangeReceiver) DirectAlias() *int {
+    for _,p:=range h.direct { return p }
+    return nil
+}
+func (h *FocusLocalRangeReceiver) NestedAlias(fallback FocusRangeNestedRef) FocusRangeNestedRef {
+    for _,v:=range h.nested { return v }
+    return fallback
+}
+func (h *FocusLocalRangeReceiver) IndexOnly() int {
+    for i:=range h.direct { return i }
+    return -1
+}
+func (h *FocusLocalRangeReceiver) BlankValue() int {
+    for i,_:=range h.nested { return i }
+    return -1
+}
+func (h *FocusLocalRangeReceiver) ValueOnly(fallback FocusRangeValue) FocusRangeValue {
+    for _,v:=range h.values { return v }
+    return fallback
+}
 func FocusRoot(f func() int) int {
     var buf [binary.MaxVarintLen64]byte
     a:=binary.PutUvarint(buf[:],300)
@@ -360,6 +384,28 @@ func FocusRoot(f func() int) int {
     returns:=[][]IRValueID{}
     for _,ret:=range sb.Returns{returns=append(returns,ret.Inputs)}
     if found==0||!checkReadPath(sb,found,"found",returns){t.Fatal("actual opaque generic found result lost checked return linkage")}
+    const rangePrefix="go.method/v1:example.test/base#FocusLocalRangeReceiver."
+    for _,name:=range []string{"DirectAlias","NestedAlias"}{
+        same,refused:=run("focused-local-method-range-alias-refused-"+name,rangePrefix+name,true,true)
+        r:=refused.LocalBody
+        if first!=same||r==nil||r.Status!="refused"||
+            !strings.Contains(r.Failure,"unproved direct receiver field selection")||r.Blocks!=0||r.Values!=0||r.EmissionAuthority{
+            t.Fatalf("receiver-derived range element alias accepted %s: %+v",name,r)
+        }
+    }
+    for _,name:=range []string{"IndexOnly","BlankValue"}{
+        same,checked:=run("focused-local-method-range-index-only-"+name,rangePrefix+name,true,true)
+        r:=checked.LocalBody
+        if first!=same||r==nil||r.Status!="local_ir_checked"||r.Receiver==nil||r.EmissionAuthority||
+            r.Operations["len"]!=1||r.Operations["range_init"]!=0||r.Operations["range_next"]!=0{
+            t.Fatalf("actual index-only receiver range lost counted length proof %s: %+v",name,r)
+        }
+    }
+    same,copyOnly:=run("focused-local-method-range-value-only",rangePrefix+"ValueOnly",true,true)
+    if r:=copyOnly.LocalBody;first!=same||r==nil||r.Status!="local_ir_checked"||r.Receiver==nil||r.EmissionAuthority||
+        r.Operations["range_init"]!=1||r.Operations["range_next"]!=1{
+        t.Fatalf("actual transitively reference-free receiver range value refused: %+v",r)
+    }
     for _,name:=range []string{"Write","Escape"}{
         same,refused:=run("focused-local-method-refuse-"+name,methodPrefix+name,true,true)
         if first!=same||refused.LocalBody==nil||refused.LocalBody.Status!="refused"||

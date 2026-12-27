@@ -141,6 +141,38 @@ type typedIRArchiveFocusLocalStockCall struct{
 type typedIRArchiveFocusLocalField struct{
     object *types.Var
     index int
+    indexOnlyRange bool
+}
+
+// A bound receiver-slice range element may be copied into a private
+// local only when its actual checked type cannot carry an alias.
+// Bound traversal is independent of nominal spelling and rejects any
+// recursive or unproved reference-bearing carrier.
+func typedIRArchiveFocusReferenceFreeRangeElement(t types.Type)bool{
+    seen:=map[types.Type]uint8{}
+    work:=0
+    var visit func(types.Type,int)bool
+    visit=func(t types.Type,depth int)bool{
+        work++
+        if t==nil||work>1024||depth>64{return false}
+        t=types.Unalias(t)
+        if seen[t]!=0{return seen[t]==2}
+        seen[t]=1
+        switch x:=t.(type){
+        case *types.Basic:
+            if x.Info()&types.IsUntyped!=0||x.Info()&(types.IsBoolean|types.IsNumeric)==0{return false}
+        case *types.Named:
+            if !visit(x.Underlying(),depth+1){return false}
+        case *types.Array:
+            if !visit(x.Elem(),depth+1){return false}
+        case *types.Struct:
+            for j:=0;j<x.NumFields();j++{if !visit(x.Field(j).Type(),depth+1){return false}}
+        default:return false
+        }
+        seen[t]=2
+        return true
+    }
+    return visit(t,0)
 }
 
 type typedIRArchiveFocusLocalScope struct {
@@ -274,7 +306,19 @@ func typedIRArchiveDiagnosticLocalBody(l *typedIRLoader,rows map[string]typedIRS
         // field address/alias transfer or mutation is authorized.
         if _,ok:=field.Type().Underlying().(*types.Slice);ok{
             switch parent:=parents[node].(type){
-            case *ast.RangeStmt:return parent.X==node
+            case *ast.RangeStmt:
+                if parent.X!=node{return false}
+                if !irRangeVar(parent.Value){return true}
+                // Assignment destinations must also be exact private
+                // checked value slots, not projected/boxed/reference
+                // carriers for a receiver-derived element.
+                value,ok:=ast.Unparen(parent.Value).(*ast.Ident)
+                if !ok{return false}
+                slot,ok:=info.ObjectOf(value).(*types.Var)
+                slice:=field.Type().Underlying().(*types.Slice)
+                return ok&&slot!=sig.Recv()&&!slot.IsField()&&slot.Pkg()==root.owner.Type&&slot.Parent()!=root.owner.Type.Scope()&&
+                    types.AssignableTo(slice.Elem(),slot.Type())&&typedIRArchiveFocusReferenceFreeRangeElement(slice.Elem())&&
+                    typedIRArchiveFocusReferenceFreeRangeElement(slot.Type())
             case *ast.CallExpr:
                 if len(parent.Args)==0||parent.Args[0]!=node{return false}
                 obj,sel,_,kind:=typedIRArchiveDiagnosticCallObject(info,parent.Fun)
@@ -330,7 +374,9 @@ func typedIRArchiveDiagnosticLocalBody(l *typedIRLoader,rows map[string]typedIRS
                     info.Uses[x.Sel]!=field||l.c.fs.File(x.Pos())!=tf||l.c.fs.File(x.End())!=tf{problem="different actual direct receiver field";return false}
                 key:=[2]int{tf.Offset(x.Pos()),tf.Offset(x.End())}
                 if _,exists:=fieldSites[key];exists{problem="duplicate actual receiver field source site";return false}
-                fieldCalls[x.Sel]=field;fieldSites[key]=typedIRArchiveFocusLocalField{object:field,index:i}
+                indexOnlyRange:=false
+                if r,ok:=parents[outer(x)].(*ast.RangeStmt);ok&&r.X==outer(x){indexOnlyRange=!irRangeVar(r.Value)}
+                fieldCalls[x.Sel]=field;fieldSites[key]=typedIRArchiveFocusLocalField{object:field,index:i,indexOnlyRange:indexOnlyRange}
             }
         case *ast.CallExpr:
             if l.c.fs.File(x.Pos())!=tf||l.c.fs.File(x.End())!=tf{problem="different actual local call extent";return false}
@@ -514,6 +560,7 @@ func typedIRArchiveDiagnosticLocalBody(l *typedIRLoader,rows map[string]typedIRS
         }}
     }
     fieldSeen:=map[[2]int]bool{}
+    indexOnlyRangePlaces:=map[IRPlaceID]bool{}
     // The original checked formal and the actual fresh symbol/slot
     // are one identity. A later independent consumer can join loads
     // to this row rather than inferring a formal from an SSA type.
@@ -582,12 +629,44 @@ func typedIRArchiveDiagnosticLocalBody(l *typedIRLoader,rows map[string]typedIRS
             base:=frame.Places[load.Places[0]]
             if base.Kind!=IRPlaceSymbol||base.Symbol!=frame.Receiver{return fail("receiver field load lacks actual receiver symbol")}
             fieldSeen[key]=true
+            if expected.indexOnlyRange{indexOnlyRangePlaces[place.ID]=true}
         }
         if e=budget.spendReceipt(len(place.Field),display,name,kind);e!=nil{return fail(e.Error())}
         out.PlaceRows=append(out.PlaceRows,typedIRArchiveLocalIRPlace{ID:place.ID,Kind:kind,Type:display,ArrayLength:arrayLength,
             Symbol:place.Symbol,Name:name,Parent:place.Parent,Base:place.Base,Index:place.Index,Field:append([]int(nil),place.Field...),Span:span})
     }
     if methodOwner!=nil&&len(fieldSeen)!=len(fieldSites){return fail("incomplete verified receiver field place census")}
+    // Slice index-only and blank-value ranges lower to a counted
+    // length loop, not a value-producing slice iteration. The actual
+    // sampled receiver descriptor must feed that one IRLen only.
+    if len(indexOnlyRangePlaces)!=0{
+        descriptorValues:=map[IRValueID]bool{}
+        readPlaces:=map[IRPlaceID]bool{}
+        for id,op:=range producers{
+            if len(op.Places)==1&&indexOnlyRangePlaces[op.Places[0]]{
+                place:=op.Places[0]
+                if op.Op!=IRLoad||len(op.Results)!=1||op.Results[0]!=id||readPlaces[place]{return fail("different verified index-only receiver range descriptor load")}
+                readPlaces[place]=true;descriptorValues[id]=true
+            }
+        }
+        if len(readPlaces)!=len(indexOnlyRangePlaces){return fail("incomplete verified index-only receiver range descriptor census")}
+        lengthUses:=map[IRValueID]bool{}
+        for _,place:=range frame.Places[1:]{
+            if descriptorValues[place.Base]||descriptorValues[place.Index]{return fail("index-only receiver range acquired descriptor place alias")}
+        }
+        for _,block:=range frame.Blocks[1:]{
+            for _,op:=range block.Instrs{
+                if descriptorValues[op.Callee]||len(op.SelectCases)!=0{return fail("index-only receiver range acquired descriptor callable use")}
+                for _,id:=range op.Inputs{
+                    if !descriptorValues[id]{continue}
+                    if op.Op!=IRLen||len(op.Inputs)!=1||len(op.Results)!=1||lengthUses[id]{return fail("index-only receiver range acquired non-length descriptor use")}
+                    lengthUses[id]=true
+                }
+            }
+            for _,id:=range block.Term.Inputs{if descriptorValues[id]{return fail("index-only receiver range exposed descriptor result")}}
+        }
+        if len(lengthUses)!=len(descriptorValues){return fail("incomplete verified index-only receiver range length use")}
+    }
     typeNames:=func(ids []IRValueID)([]string,error){
         names:=[]string{}
         for _,id:=range ids{
