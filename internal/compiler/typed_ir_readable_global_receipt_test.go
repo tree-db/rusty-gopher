@@ -2,6 +2,7 @@ package compiler
 
 import (
  "bytes"
+ "go/token"
  "go/types"
  "strings"
  "testing"
@@ -23,7 +24,9 @@ func TuplePair()(int,int){return 7,8}
 func Tuple(){x,y=TuplePair()}
 type Named int
 func Converted(n Named){x=int(n)}
-func main(){println(Adjust(2),Poison(7),Escaped(9),Compound(1));Tuple();Converted(2)}
+func Ordered()int{x=1;return x}
+func Loop(n int)int{for i:=0;i<n;x=x+1{x=x+i;print(x);i++};return x}
+func main(){println(Adjust(2),Poison(7),Escaped(9),Compound(1));Tuple();Converted(2);println(Ordered(),Loop(3))}
 `
  profiles:=[]struct{locals,modules bool}{{false,false},{true,false},{false,true},{true,true}}
  var programs []*IRProgram
@@ -53,10 +56,10 @@ func main(){println(Adjust(2),Poison(7),Escaped(9),Compound(1));Tuple();Converte
  if init==0||p.Function(init)==nil||!p.Function(init).InitOwner||typedIRReadableRegions(p,p.Function(init),owner)!=nil{
   t.Fatal("global initialization acquired new structured authority")
  }
- for _,name:=range []string{"Adjust","Poison","Escaped","Compound","Tuple","Converted"}{
+ for _,name:=range []string{"Adjust","Poison","Escaped","Compound","Tuple","Converted","Ordered","Loop"}{
   f:=readableStraightActualFunction(t,p,name)
   region:=typedIRReadableRegions(p,f,owner)
-  positive:=name=="Adjust"
+  positive:=name=="Adjust"||name=="Ordered"||name=="Loop"
   if (region!=nil)!=positive{t.Fatalf("different actual global admission %s region=%v",name,region!=nil)}
   body:=readableStraightFunctionText(t,p,f)
   if strings.Contains(body,"match pc {")==positive||readableLocalRawControl(body){t.Fatal("different combined structure",name,body)}
@@ -120,6 +123,51 @@ func main(){println(Adjust(2),Poison(7),Escaped(9),Compound(1));Tuple();Converte
  freshRefused=!freshOK&&typedIRReadableRegions(p,fn,owner)==nil
  left.Inputs[0],right.Inputs[0]=aValue,bValue
  if !staleRefused||!freshRefused||typedIRReadableRegions(p,fn,owner)==nil{t.Fatal("actual exchanged staged RHS operands did not fail closed")}
+
+ // Preserve spans, types, IDs and destination order. Change only an
+ // actual checked RHS producer operator before a fresh receipt.
+ var binary *IRInstr
+ var binaryStore *IRInstr
+ var binaryKey typedIRReadableGlobalInstructionKey
+ for key,operation:=range global.operations{
+  for _,rhs:=range operation.rhs{
+   if rhs.producerKind==IRBinary&&rhs.token==token.ADD{
+    binary=&fn.Blocks[rhs.producerBlock].Instrs[rhs.producerIndex]
+    binaryStore=&fn.Blocks[key.block].Instrs[key.index];binaryKey=key
+    break
+   }
+  }
+  if binary!=nil{break}
+ }
+ if binary==nil||binaryStore==nil{t.Fatal("missing actual checked binary RHS producer")}
+ oldToken:=binary.Token
+ binary.Token=token.SUB
+ staleRefused=!typedIRReadableGlobalInstruction(p,fn,owner,global,binaryKey.block,binaryKey.index,*binaryStore)
+ _,freshOK=typedIRReadableGlobals(p,fn,owner)
+ freshRefused=!freshOK&&typedIRReadableRegions(p,fn,owner)==nil
+ binary.Token=oldToken
+ if !staleRefused||!freshRefused||typedIRReadableRegions(p,fn,owner)==nil{t.Fatal("actual RHS operator mutation did not fail closed")}
+
+ // The original checked store precedes its later global read in the
+ // same physical block. Moving just those two operations preserves
+ // their spans, source operands and defined scalar values, not order.
+ ordered:=readableStraightActualFunction(t,p,"Ordered")
+ orderReceipt,ok:=typedIRReadableGlobals(p,ordered,owner)
+ if !ok||orderReceipt==nil{t.Fatal("missing actual ordered global receipt")}
+ var storeKey,loadKey typedIRReadableGlobalInstructionKey
+ var storeFound,loadFound bool
+ for key,operation:=range orderReceipt.operations{
+  if operation.op==IRStore{storeKey=key;storeFound=true}
+  if operation.op==IRLoad{loadKey=key;loadFound=true}
+ }
+ if !storeFound||!loadFound||storeKey.block!=loadKey.block||storeKey.index>=loadKey.index{t.Fatal("missing actual same-block store-before-read order")}
+ ops:=ordered.Blocks[storeKey.block].Instrs
+ ops[storeKey.index],ops[loadKey.index]=ops[loadKey.index],ops[storeKey.index]
+ staleRefused=!typedIRReadableGlobalInstruction(p,ordered,owner,orderReceipt,storeKey.block,storeKey.index,ops[storeKey.index])
+ _,freshOK=typedIRReadableGlobals(p,ordered,owner)
+ freshRefused=!freshOK&&typedIRReadableRegions(p,ordered,owner)==nil
+ ops[storeKey.index],ops[loadKey.index]=ops[loadKey.index],ops[storeKey.index]
+ if !staleRefused||!freshRefused||typedIRReadableRegions(p,ordered,owner)==nil{t.Fatal("actual global order mutation did not fail closed")}
 
  escaped:=readableStraightActualFunction(t,p,"Poison")
  address:=false
