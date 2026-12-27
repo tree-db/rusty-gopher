@@ -1,0 +1,636 @@
+package compiler
+
+// Neutral source/IR evidence only.  This proof deliberately does not
+// admit an opaque hand operation, select a runtime class, or emit code.
+import (
+    "fmt"
+    "go/ast"
+    "go/constant"
+    "go/token"
+    "go/types"
+)
+
+type typedIRProjectedInterfaceSourceSpec struct {
+    Wrapper, Factory, Constructor *types.Func
+    Projection, Closed, AlternateFlag *types.Var
+    Selected, Alternate *types.Named
+    ErrorType *types.Named
+    ErrorValue constant.Value
+}
+
+type typedIRProjectedInterfaceAlternative struct {
+    Concrete *types.Named
+    Source IRSpan
+    Block IRBlockID
+    Box IRValueID
+    ParentField *types.Var
+    FormalFields []*types.Var
+    AdapterSymbols map[typedIRMethodID]IRSymbolID
+}
+
+type typedIRProjectedInterfaceSourceReceipt struct {
+    WrapperDeclaration, LowerDeclaration, ConstructorDeclaration string
+    WrapperSHA, LowerSHA, ConstructorSHA string
+    ProjectionSites []typedIRArchivedOwnerProjectionSite
+    Selected, Alternate typedIRProjectedInterfaceAlternative
+    GuardReturn, DelegatedReturn IRBlockID
+    NeedsIndependentOwnerAndClassAdmission bool
+    program *IRProgram
+    planner *typedIRInterfacePlanner
+}
+
+type typedIRProjectedInterfaceFrame struct {
+    program *IRProgram
+    frame *IRFunction
+    inst *typedIRInstance
+    pkg *Package
+    decl *ast.FuncDecl
+    file IRFileID
+    rows map[IRValueID]typedIRArchivedOwnerProjectionActualInstr
+}
+
+func typedIRProjectedInterfaceSourceFrame(p *IRProgram,b *typedIRInstanceBindings,origin *types.Func)(*typedIRProjectedInterfaceFrame,error){
+    fail:=func(reason string)(*typedIRProjectedInterfaceFrame,error){
+        return nil,fmt.Errorf("projected interface source frame: %s",reason)
+    }
+    if origin==nil||origin.Origin()!=origin{return fail("actual original checked method")}
+    pkg,file,decl,e:=typedIROwnedLifecycleSource(p,origin)
+    if e!=nil{return nil,e}
+    ids:=b.Graph.byOrigin[origin]
+    if len(ids)!=1{return fail("unique actual ordinary method instance")}
+    inst:=b.Graph.Instance(ids[0]);f:=p.Function(b.functions[ids[0]])
+    if inst==nil||f==nil||decl==nil||decl.Body==nil||inst.External||inst.Origin!=origin||f.Instance!=inst.ID||
+        f.Receiver==0||f.InitOwner||f.Closure!=0||f.ManualAdapter!=0||
+        len(f.Captures)!=0||len(f.CapturedCells)!=0||f.Decl!=decl||f.Body!=decl.Body||
+        inst.Signature==nil||inst.Signature.Recv()==nil||p.Symbols[f.Receiver].Object!=inst.Signature.Recv(){
+        return fail("actual generated original method frame")
+    }
+    if e:=verifyTypedIRFunction(p,f);e!=nil{return nil,e}
+    rows:=map[IRValueID]typedIRArchivedOwnerProjectionActualInstr{}
+    for _,block:=range f.Blocks[1:]{for at,i:=range block.Instrs{
+        if len(i.SelectCases)!=0||i.SelectDefault{return fail("unexpected selected effect")}
+        for _,v:=range i.Results{
+            if v==0||rows[v].b!=0{return fail("unique actual SSA producer")}
+            rows[v]=typedIRArchivedOwnerProjectionActualInstr{block.ID,at,i}
+        }
+    }}
+    return &typedIRProjectedInterfaceFrame{p,f,inst,pkg,decl,file,rows},nil
+}
+
+func(f *typedIRProjectedInterfaceFrame) sourceOp(n ast.Node,op IROp)(typedIRArchivedOwnerProjectionActualInstr,error){
+    var out typedIRArchivedOwnerProjectionActualInstr
+    count:=0
+    for _,bb:=range f.frame.Blocks[1:]{for at,i:=range bb.Instrs{
+        if i.Op==op&&i.Span==f.program.SpanNode(n){out=typedIRArchivedOwnerProjectionActualInstr{bb.ID,at,i};count++}
+    }}
+    if count!=1{return out,fmt.Errorf("projected interface source operation %d at %+v: actual count %d",op,f.program.SpanNode(n),count)}
+    return out,nil
+}
+func(f *typedIRProjectedInterfaceFrame) actualSlot(n ast.Expr,symbol IRSymbolID)(typedIRArchivedOwnerProjectionActualInstr,error){
+    var empty typedIRArchivedOwnerProjectionActualInstr
+    if symbol==0||int(symbol)>=len(f.program.Symbols){return empty,fmt.Errorf("projected interface actual slot symbol")}
+    obj,ok:=f.program.Symbols[symbol].Object.(*types.Var)
+    if !ok||!typedIROwnedLifecycleLocal(f.pkg.Info,n,obj){return empty,fmt.Errorf("projected interface actual source slot")}
+    row,e:=f.sourceOp(n,IRLoad);if e!=nil{return empty,e}
+    if len(row.op.Places)!=1||len(row.op.Results)!=1||len(row.op.Inputs)!=0{return empty,fmt.Errorf("projected interface actual slot load")}
+    slot:=f.frame.Places[row.op.Places[0]]
+    if slot.Kind!=IRPlaceSymbol||slot.Symbol!=symbol||slot.Parent!=0||slot.Base!=0||slot.Index!=0||
+        !typedIRArchivedOwnerProjectionSame(typedIRArchivedOwnerProjectionType(f.program,slot.Type),obj.Type())||
+        !typedIRArchivedOwnerProjectionSame(typedIRArchivedOwnerProjectionValueType(f.program,f.frame,row.op.Results[0]),obj.Type()){
+        return empty,fmt.Errorf("projected interface exact original source slot")
+    }
+    return row,nil
+}
+func(f *typedIRProjectedInterfaceFrame) boolField(n ast.Expr,field *types.Var)(typedIRArchivedOwnerProjectionActualInstr,error){
+    var empty typedIRArchivedOwnerProjectionActualInstr
+    sel,ok:=ast.Unparen(n).(*ast.SelectorExpr)
+    if !ok||field==nil||!typedIRArchivedOwnerProjectionSame(field.Type(),types.Typ[types.Bool]){return empty,fmt.Errorf("projected interface checked bool field")}
+    checked:=f.pkg.Info.Selections[sel]
+    recv:=f.inst.Signature.Recv()
+    if checked==nil||checked.Kind()!=types.FieldVal||checked.Obj()!=field||len(checked.Index())!=1||
+        !typedIRArchivedOwnerProjectionSame(checked.Recv(),recv.Type()){
+        return empty,fmt.Errorf("projected interface direct selected bool field")
+    }
+    ptr,ok:=types.Unalias(recv.Type()).(*types.Pointer)
+    if !ok{return empty,fmt.Errorf("projected interface pointer receiver")}
+    record,ok:=ptr.Elem().Underlying().(*types.Struct);index:=checked.Index()[0]
+    if !ok||index<0||index>=record.NumFields()||record.Field(index)!=field{return empty,fmt.Errorf("projected interface actual bool field ordinal")}
+    sample,e:=f.actualSlot(sel.X,f.frame.Receiver);if e!=nil{return empty,e}
+    row,e:=f.sourceOp(sel,IRLoad);if e!=nil{return empty,e}
+    if row.b!=sample.b||row.i<=sample.i||len(row.op.Places)!=1||len(row.op.Results)!=1||len(row.op.Inputs)!=0{
+        return empty,fmt.Errorf("projected interface ordered bool field sample")
+    }
+    place:=f.frame.Places[row.op.Places[0]]
+    if place.Kind!=IRPlaceField||place.Parent==0||place.Base!=0||len(place.Field)!=1||place.Field[0]!=index||
+        place.Span!=f.program.SpanNode(sel)||!typedIRArchivedOwnerProjectionSame(typedIRArchivedOwnerProjectionType(f.program,place.Type),field.Type()){
+        return empty,fmt.Errorf("projected interface exact bool field place")
+    }
+    deref:=f.frame.Places[place.Parent]
+    if deref.Kind!=IRPlaceDeref||deref.Parent!=0||deref.Base!=sample.op.Results[0]||
+        deref.Span!=place.Span||!typedIRArchivedOwnerProjectionSame(typedIRArchivedOwnerProjectionType(f.program,deref.Type),ptr.Elem())||
+        !typedIRArchivedOwnerProjectionOneUse(f.frame,sample.op.Results[0],typedIRArchivedOwnerProjectionUse{kind:"place_base",place:place.Parent}){
+        return empty,fmt.Errorf("projected interface exact terminal pointer sample")
+    }
+    return row,nil
+}
+func typedIRProjectedInterfacePred(f *IRFunction,id IRBlockID,want ...IRBlockID)bool{
+    seen:=map[IRBlockID]bool{}
+    for _,bb:=range f.Blocks[1:]{for _,to:=range bb.Term.Targets{if to==id{
+        if seen[bb.ID]{return false};seen[bb.ID]=true
+    }}}
+    if len(seen)!=len(want){return false}
+    for _,x:=range want{if !seen[x]{return false};delete(seen,x)}
+    return len(seen)==0
+}
+// Only an empty chain of unique ordinary jumps is allowed between a
+// source branch and the body whose effect is authenticated.
+func typedIRProjectedInterfaceEmptyPath(f *IRFunction,from,to IRBlockID)bool{
+    seen:=map[IRBlockID]bool{}
+    for from!=to{
+        if from==0||int(from)>=len(f.Blocks)||seen[from]{return false}
+        seen[from]=true;bb:=f.Blocks[from]
+        if len(bb.Instrs)!=0||bb.Term.Kind!=IRJump||len(bb.Term.Targets)!=1{return false}
+        next:=bb.Term.Targets[0]
+        if !typedIRProjectedInterfacePred(f,next,from){return false}
+        from=next
+    }
+    return true
+}
+
+func typedIRProjectedInterfaceSourceFor(p *IRProgram,q *typedIRInterfacePlanner,spec typedIRProjectedInterfaceSourceSpec)(*typedIRProjectedInterfaceSourceReceipt,error){
+    fail:=func(reason string)(*typedIRProjectedInterfaceSourceReceipt,error){
+        return nil,fmt.Errorf("unproved neutral projected interface source: %s",reason)
+    }
+    if p==nil||q==nil||q.familyBindings==nil||q.familyBindings.Program!=p||q.familyBindings.Graph==nil||
+        p.Compiler==nil||p.Entry==0||len(p.TestRoots)!=0||p.TestingPackage!=nil||p.TestingType!=nil||p.archiveSource!=nil||p.ownedV7!=nil||p.manualPlan!=nil||
+        p.manualResourcePlan!=nil||p.manualOrdinaryResources!=nil||p.manualLocalResourcePlan!=nil||p.manualLocalResourceSource!=nil||p.manualUnsafeRegions!=nil||
+        len(p.manualBodies)!=0||len(p.manualInitializers)!=0||
+        p.archiveDisposableTerminal!=nil||p.archiveStartupPreview!=nil||p.externalPlan!=nil||
+        p.externalValueStartup!=nil||p.externalManualProvider!=nil||p.dependencyCapsuleInput!=nil||p.dependencyCapsuleProgram!=nil||
+        p.selectedSourceDispositions!=nil||p.localSourceDisposition!=nil||p.privateInitializerPartition!=nil||p.selectedSubsetUse!=nil{
+        return fail("exact ordinary selected source only")
+    }
+    b:=q.familyBindings
+    if b.Graph.archiveCutObservation!=nil||b.Graph.manualPlan!=nil||b.Graph.expanded!=len(b.Graph.instances)||
+        (b.Graph.selectedSourceProgram!=nil&&b.Graph.selectedSourceProgram!=p){
+        return fail("exact closed ordinary checked graph")
+    }
+    if e:=p.checkSourceSnapshot();e!=nil{return nil,e}
+    if e:=verifyTypedIR(p);e!=nil{return nil,e}
+    if spec.Projection==nil||spec.Projection.Exported()||spec.Projection.Embedded()||spec.Closed==nil||
+        spec.AlternateFlag==nil||spec.Selected==nil||spec.Alternate==nil||spec.Selected==spec.Alternate||
+        spec.Constructor==nil||spec.ErrorType==nil||spec.ErrorValue==nil||spec.ErrorValue.Kind()!=constant.Int{
+        return fail("actual explicit checked source objects and candidate classes")
+    }
+    parent,e:=typedIRProjectedInterfaceSourceFrame(p,b,spec.Wrapper);if e!=nil{return nil,e}
+    lower,e:=typedIRProjectedInterfaceSourceFrame(p,b,spec.Factory);if e!=nil{return nil,e}
+    sig,ls:=parent.inst.Signature,lower.inst.Signature
+    if sig.Variadic()||ls.Variadic()||typedIRParamLen(sig.TypeParams())!=0||typedIRParamLen(ls.TypeParams())!=0||
+        typedIRParamLen(sig.RecvTypeParams())!=0||typedIRParamLen(ls.RecvTypeParams())!=0||
+        sig.Params().Len()==0||!types.Identical(sig.Params(),ls.Params())||
+        sig.Results().Len()!=2||ls.Results().Len()!=1{return fail("actual unchanged nongeneric original formals and single lower interface result")}
+    public,wide,errType:=sig.Results().At(0).Type(),ls.Results().At(0).Type(),types.Universe.Lookup("error").Type()
+    pi,ok:=public.Underlying().(*types.Interface)
+    wi,wok:=wide.Underlying().(*types.Interface)
+    if !ok||!wok||!pi.IsMethodSet()||!wi.IsMethodSet()||types.Identical(wide,public)||
+        !types.AssignableTo(wide,public)||types.AssignableTo(public,wide)||
+        !types.Identical(sig.Results().At(1).Type(),errType)||!types.AssignableTo(spec.ErrorType,errType){
+        return fail("strict original checked interface narrowing and error carrier")
+    }
+    for _,n:=range []*types.Named{spec.Selected,spec.Alternate}{
+        if n.Origin()!=n||!types.Implements(types.NewPointer(n),wi){return fail("both actual candidate concrete classes implement the lower interface")}
+    }
+    pp,ok:=types.Unalias(sig.Recv().Type()).(*types.Pointer)
+    lp,lok:=types.Unalias(ls.Recv().Type()).(*types.Pointer)
+    if !ok||!lok||!types.Identical(spec.Projection.Type(),ls.Recv().Type()){return fail("actual owner and projected child pointer receivers")}
+    owner,ok:=pp.Elem().(*types.Named);child,cok:=lp.Elem().(*types.Named)
+    if !ok||!cok||owner.Origin()!=owner||child.Origin()!=child{return fail("actual original nominal owner and projected child")}
+    parentRecord,ok:=owner.Underlying().(*types.Struct)
+    if !ok{return fail("actual owner record")}
+    if len(parent.decl.Body.List)!=2||len(lower.decl.Body.List)!=2{return fail("exact direct guard and return source bodies")}
+    guard,ok:=parent.decl.Body.List[0].(*ast.IfStmt)
+    ret,rok:=parent.decl.Body.List[1].(*ast.ReturnStmt)
+    if !ok||!rok||guard.Init!=nil||guard.Else!=nil||len(guard.Body.List)!=1||len(ret.Results)!=2{return fail("actual original terminating guard and forwarded tuple")}
+    or,ok:=ast.Unparen(guard.Cond).(*ast.BinaryExpr)
+    if !ok||or.Op!=token.LOR{return fail("actual short-circuit source guard")}
+    nilCmp,ok:=ast.Unparen(or.X).(*ast.BinaryExpr)
+    isNil:=func(info *types.Info,e ast.Expr)bool{id,ok:=ast.Unparen(e).(*ast.Ident);return ok&&info.Uses[id]==types.Universe.Lookup("nil")}
+    info:=parent.pkg.Info
+    if !ok||nilCmp.Op!=token.EQL||!typedIROwnedLifecycleLocal(info,nilCmp.X,sig.Recv())||!isNil(info,nilCmp.Y)||
+        !isNil(info,ret.Results[1]){return fail("actual sampled receiver nil comparison and explicit nil success error")}
+    guarded,ok:=guard.Body.List[0].(*ast.ReturnStmt)
+    if !ok||len(guarded.Results)!=2||!isNil(info,guarded.Results[0])||
+        !types.Identical(info.TypeOf(guarded.Results[1]),spec.ErrorType){
+        return fail("actual nil public and selected concrete source error return")
+    }
+    value:=info.Types[ast.Unparen(guarded.Results[1])].Value
+    if value==nil||value.Kind()!=constant.Int||!constant.Compare(value,token.EQL,spec.ErrorValue){return fail("actual checked concrete source error sentinel")}
+    call,ok:=ast.Unparen(ret.Results[0]).(*ast.CallExpr)
+    if !ok||call.Ellipsis.IsValid()||len(call.Args)!=sig.Params().Len()||
+        !types.Identical(info.TypeOf(call),wide){return fail("actual source single-interface delegation")}
+    methodExpr,ok:=ast.Unparen(call.Fun).(*ast.SelectorExpr)
+    if !ok{return fail("actual direct selected child method")}
+    fieldExpr,ok:=ast.Unparen(methodExpr.X).(*ast.SelectorExpr)
+    if !ok||!typedIROwnedLifecycleLocal(info,fieldExpr.X,sig.Recv()){return fail("same actual source owner projection")}
+    selectedField,selectedMethod:=info.Selections[fieldExpr],info.Selections[methodExpr]
+    exact:=types.NewMethodSet(spec.Projection.Type()).Lookup(spec.Factory.Pkg(),spec.Factory.Name())
+    if selectedField==nil||selectedField.Kind()!=types.FieldVal||selectedField.Obj()!=spec.Projection||
+        len(selectedField.Index())!=1||!types.Identical(selectedField.Recv(),sig.Recv().Type())||
+        selectedMethod==nil||selectedMethod.Kind()!=types.MethodVal||selectedMethod.Obj()!=spec.Factory||
+        len(selectedMethod.Index())!=1||!types.Identical(selectedMethod.Recv(),ls.Recv().Type())||exact==nil||exact.Obj()!=spec.Factory{
+        return fail("exact checked field and method without promotion")
+    }
+    ordinal:=selectedField.Index()[0]
+    if ordinal<0||ordinal>=parentRecord.NumFields()||parentRecord.Field(ordinal)!=spec.Projection{return fail("exact checked owner field ordinal")}
+    for i,arg:=range call.Args{
+        if !typedIROwnedLifecycleLocal(info,arg,sig.Params().At(i))||
+            !types.Identical(info.TypeOf(arg),ls.Params().At(i).Type()){return fail("unchanged exact forwarded formal order")}
+    }
+    shape:=&typedIRArchivedGuardedProjectedDelegateShape{sig.Recv(),spec.Projection,child,spec.Factory,fieldExpr,call,ret,ordinal}
+    sites,initializer,e:=typedIRArchivedGuardedOwnerFieldInventory(p,parent.pkg,spec.Constructor,shape)
+    if e!=nil{return nil,e}
+    if len(sites)!=2||initializer==nil{return fail("only actual selected projected source use and one constructor initializer")}
+    ctorPkg,ctorFile,ctorDecl,e:=typedIROwnedLifecycleSource(p,spec.Constructor);if e!=nil{return nil,e}
+    ctorSig,ok:=spec.Constructor.Type().(*types.Signature)
+    if !ok||ctorSig.Recv()!=nil||ctorSig.Variadic()||typedIRParamLen(ctorSig.TypeParams())!=0||
+        ctorSig.Results().Len()!=1||!types.Identical(ctorSig.Results().At(0).Type(),sig.Recv().Type())||
+        len(ctorDecl.Body.List)!=1{return fail("actual source owner constructor")}
+    ctorRet,ok:=ctorDecl.Body.List[0].(*ast.ReturnStmt)
+    if !ok||len(ctorRet.Results)!=1{return fail("actual owner constructor return")}
+    parentAddress,ok:=ast.Unparen(ctorRet.Results[0]).(*ast.UnaryExpr)
+    if !ok||parentAddress.Op!=token.AND||!types.Identical(ctorPkg.Info.TypeOf(parentAddress),sig.Recv().Type()){return fail("source owner construction is a fresh pointer literal")}
+    parentLiteral,ok:=ast.Unparen(parentAddress.X).(*ast.CompositeLit)
+    if !ok{return fail("actual source owner literal")}
+    contained:=false
+    for _,el:=range parentLiteral.Elts{if el==initializer{contained=true}}
+    childAddress,ok:=ast.Unparen(initializer.Value).(*ast.UnaryExpr)
+    if !contained||!ok||childAddress.Op!=token.AND||!types.Identical(ctorPkg.Info.TypeOf(childAddress),ls.Recv().Type()){
+        return fail("actual fresh nonnil projected constructor field syntax")
+    }
+    if _,ok:=ast.Unparen(childAddress.X).(*ast.CompositeLit);!ok{return fail("actual fresh projected child literal")}
+    delegate,e:=typedIRArchivedOwnerProjectionIRCallFor(p,p,b,parent.frame,parent.inst,parent.rows,call,fieldExpr,spec.Projection,ordinal,spec.Factory,false)
+    if e!=nil{return nil,e}
+    guardBlock,returnBlock,e:=typedIRProjectedInterfaceParentIR(parent,spec,guard,or,nilCmp,guarded,ret,delegate,public,wide,errType)
+    if e!=nil{return nil,e}
+    selected,alternate,e:=typedIRProjectedInterfaceLowerIR(lower,spec,wide)
+    if e!=nil{return nil,e}
+    if e=typedIRProjectedInterfaceAdapters(p,q,public,parent.frame.Symbol,&selected,&alternate);e!=nil{return nil,e}
+    wrapperRow,e:=typedIRDiagnosticDeclarationFor(p,parent.file,parent.decl);if e!=nil{return nil,e}
+    lowerRow,e:=typedIRDiagnosticDeclarationFor(p,lower.file,lower.decl);if e!=nil{return nil,e}
+    ctorRow,e:=typedIRDiagnosticDeclarationFor(p,ctorFile,ctorDecl);if e!=nil{return nil,e}
+    wrapperSHA,e:=typedIRManualMaintenanceRegionSHA(p,parent.file,parent.decl);if e!=nil{return nil,e}
+    lowerSHA,e:=typedIRManualMaintenanceRegionSHA(p,lower.file,lower.decl);if e!=nil{return nil,e}
+    ctorSHA,e:=typedIRManualMaintenanceRegionSHA(p,ctorFile,ctorDecl);if e!=nil{return nil,e}
+    if e:=p.checkSourceSnapshot();e!=nil{return nil,e}
+    return &typedIRProjectedInterfaceSourceReceipt{WrapperDeclaration:wrapperRow.ID,LowerDeclaration:lowerRow.ID,
+        ConstructorDeclaration:ctorRow.ID,WrapperSHA:wrapperSHA,LowerSHA:lowerSHA,ConstructorSHA:ctorSHA,
+        ProjectionSites:sites,Selected:selected,Alternate:alternate,GuardReturn:guardBlock,DelegatedReturn:returnBlock,
+        NeedsIndependentOwnerAndClassAdmission:true,program:p,planner:q},nil
+}
+
+func typedIRProjectedInterfaceParentIR(f *typedIRProjectedInterfaceFrame,spec typedIRProjectedInterfaceSourceSpec,guard *ast.IfStmt,or,nilCmp *ast.BinaryExpr,guarded,ret *ast.ReturnStmt,
+    delegate *typedIRArchivedOwnerProjectionIRCall,public,wide,errType types.Type)(IRBlockID,IRBlockID,error){
+    fail:=func(reason string)(IRBlockID,IRBlockID,error){return 0,0,fmt.Errorf("projected interface parent IR: %s",reason)}
+    frame,p:=f.frame,f.program
+    type point struct{b IRBlockID;i int}
+    expected:=map[point]bool{}
+    mark:=func(row typedIRArchivedOwnerProjectionActualInstr){expected[point{row.b,row.i}]=true}
+    markPoint:=func(row typedIRArchivedOwnerProjectionIRPoint){expected[point{row.Block,row.Instruction}]=true}
+    nilOwner,e:=f.actualSlot(nilCmp.X,frame.Receiver);if e!=nil{return 0,0,e};mark(nilOwner)
+    nilTest,e:=f.sourceOp(nilCmp,IRIsNil);if e!=nil{return 0,0,e};mark(nilTest)
+    if nilTest.b!=frame.Entry||nilOwner.b!=nilTest.b||nilOwner.i>=nilTest.i||
+        nilTest.op.Token!=token.EQL||len(nilTest.op.Inputs)!=1||nilTest.op.Inputs[0]!=nilOwner.op.Results[0]||
+        len(nilTest.op.Results)!=1||!typedIRArchivedOwnerProjectionOneUse(frame,nilOwner.op.Results[0],typedIRArchivedOwnerProjectionUse{nilTest.b,nilTest.i,"input",0}){
+        return fail("actual original receiver nil test")
+    }
+    closed,e:=f.boolField(or.Y,spec.Closed);if e!=nil{return 0,0,e};mark(closed)
+    closedSel:=ast.Unparen(or.Y).(*ast.SelectorExpr)
+    closedOwner,e:=f.actualSlot(closedSel.X,frame.Receiver);if e!=nil{return 0,0,e};mark(closedOwner)
+    term:=frame.Blocks[nilTest.b].Term
+    left:=nilTest.op.Results[0]
+    if term.Kind!=IRBranch||term.Span!=p.SpanNode(or)||len(term.Inputs)!=1||term.Inputs[0]!=left||
+        len(term.Targets)!=2||term.Targets[1]!=closed.b||!typedIRProjectedInterfacePred(frame,nilTest.b){
+        return fail("actual nil true skips closed field, false samples field")
+    }
+    skip,rhs:=term.Targets[0],term.Targets[1]
+    if skip==0||rhs==0||skip==rhs||!typedIRProjectedInterfacePred(frame,skip,nilTest.b)||!typedIRProjectedInterfacePred(frame,rhs,nilTest.b){
+        return fail("no alternate predecessor for short circuit")
+    }
+    sb,rb:=frame.Blocks[skip],frame.Blocks[rhs]
+    if sb.Term.Kind!=IRJump||rb.Term.Kind!=IRJump||len(sb.Term.Targets)!=1||len(rb.Term.Targets)!=1||
+        sb.Term.Targets[0]!=rb.Term.Targets[0]||len(sb.Instrs)!=1||len(rb.Instrs)!=closed.i+2{
+        return fail("actual two short-circuit stores join")
+    }
+    a,z:=sb.Instrs[0],rb.Instrs[closed.i+1]
+    if a.Op!=IRStore||z.Op!=IRStore||a.Span!=p.SpanNode(or)||z.Span!=a.Span||
+        len(a.Places)!=1||len(z.Places)!=1||a.Places[0]!=z.Places[0]||
+        len(a.Inputs)!=1||a.Inputs[0]!=left||len(z.Inputs)!=1||z.Inputs[0]!=closed.op.Results[0]||
+        !typedIRArchivedOwnerProjectionOneUse(frame,closed.op.Results[0],typedIRArchivedOwnerProjectionUse{rhs,closed.i+1,"input",0}){
+        return fail("exact same local OR temp stores original nil and closed values")
+    }
+    leftUses:=typedIRArchivedOwnerProjectionUses(frame,left)
+    if len(leftUses)!=2{return fail("exact nil test use census")}
+    wantLeft:=map[typedIRArchivedOwnerProjectionUse]bool{{nilTest.b,len(frame.Blocks[nilTest.b].Instrs),"term",0}:true,{skip,0,"input",0}:true}
+    for _,use:=range leftUses{if !wantLeft[use]{return fail("unexpected nil test consumer")};delete(wantLeft,use)}
+    mark(typedIRArchivedOwnerProjectionActualInstr{skip,0,a});mark(typedIRArchivedOwnerProjectionActualInstr{rhs,closed.i+1,z})
+    tmp:=frame.Places[a.Places[0]]
+    if tmp.Kind!=IRPlaceSymbol||tmp.Symbol==0||p.Symbols[tmp.Symbol].Global||
+        !typedIRArchivedOwnerProjectionSame(typedIRArchivedOwnerProjectionType(p,tmp.Type),types.Typ[types.Bool]){
+        return fail("actual ordinary local boolean temporary")
+    }
+    declared,zeroed,initialized:=-1,-1,-1
+    for j,op:=range frame.Blocks[nilTest.b].Instrs{
+        if expected[point{nilTest.b,j}]{continue}
+        if op.Span!=p.SpanNode(or){return fail("unexpected original instruction before nil branch")}
+        switch op.Op{
+        case IRDeclare:
+            if declared!=-1||op.Symbol!=tmp.Symbol||!typedIRArchivedOwnerProjectionSame(typedIRArchivedOwnerProjectionType(p,op.Type),types.Typ[types.Bool]){
+                return fail("actual OR temporary declaration")
+            }
+            declared=j
+        case IRZero:
+            if zeroed!=-1||len(op.Results)!=1||!typedIRArchivedOwnerProjectionSame(typedIRArchivedOwnerProjectionValueType(p,frame,op.Results[0]),types.Typ[types.Bool]){
+                return fail("actual OR temporary zero")
+            }
+            zeroed=j
+        case IRStore:
+            if initialized!=-1||len(op.Places)!=1||len(op.Inputs)!=1||frame.Places[op.Places[0]].Kind!=IRPlaceSymbol||
+                frame.Places[op.Places[0]].Symbol!=tmp.Symbol{return fail("actual OR temp initialization")}
+            initialized=j
+        default:return fail("unexpected original preguard instruction")
+        }
+        expected[point{nilTest.b,j}]=true
+    }
+    if declared<0||zeroed<=declared||initialized<=zeroed{return fail("ordered local temporary initialization")}
+    zeroValue:=frame.Blocks[nilTest.b].Instrs[zeroed].Results[0]
+    if frame.Blocks[nilTest.b].Instrs[initialized].Inputs[0]!=zeroValue||
+        !typedIRArchivedOwnerProjectionOneUse(frame,zeroValue,typedIRArchivedOwnerProjectionUse{nilTest.b,initialized,"input",0}){
+        return fail("actual local temporary zero stores exactly once")
+    }
+    merged,e:=f.sourceOp(or,IRLoad);if e!=nil{return 0,0,e};mark(merged)
+    done:=sb.Term.Targets[0]
+    if merged.b!=done||merged.i!=0||!typedIRProjectedInterfacePred(frame,done,skip,rhs)||len(frame.Blocks[done].Instrs)!=1||
+        len(merged.op.Places)!=1||merged.op.Places[0]!=a.Places[0]||len(merged.op.Results)!=1{
+        return fail("actual OR merged temporary load")
+    }
+    branch:=frame.Blocks[done].Term
+    if branch.Kind!=IRBranch||branch.Span!=p.SpanNode(guard)||len(branch.Targets)!=2||
+        len(branch.Inputs)!=1||branch.Inputs[0]!=merged.op.Results[0]||
+        !typedIRArchivedOwnerProjectionOneUse(frame,merged.op.Results[0],typedIRArchivedOwnerProjectionUse{done,1,"term",0}){
+        return fail("actual original guard consumes merged boolean")
+    }
+    yes,no:=branch.Targets[0],branch.Targets[1]
+    if yes==no||!typedIRProjectedInterfacePred(frame,yes,done)||!typedIRProjectedInterfacePred(frame,no,done)||
+        !typedIRProjectedInterfaceEmptyPath(frame,no,delegate.Call.Block){return fail("actual guarded continuation has no bypass")}
+    failure:=frame.Blocks[yes].Term
+    if failure.Kind!=IRReturn||failure.UseResultSlots||failure.Span!=p.SpanNode(guarded)||len(failure.Inputs)!=2{
+        return fail("actual original failure return")
+    }
+    pubZero,errorBox:=f.rows[failure.Inputs[0]],f.rows[failure.Inputs[1]]
+    if pubZero.b!=yes||errorBox.b!=yes||pubZero.op.Op!=IRZero||errorBox.op.Op!=IRBox||len(errorBox.op.Inputs)!=1||
+        !typedIRArchivedOwnerProjectionSame(typedIRArchivedOwnerProjectionValueType(p,frame,failure.Inputs[0]),public)||
+        !typedIRArchivedOwnerProjectionSame(typedIRArchivedOwnerProjectionValueType(p,frame,failure.Inputs[1]),errType){
+        return fail("actual typed nil public result and error box")
+    }
+    constantRow:=f.rows[errorBox.op.Inputs[0]]
+    if constantRow.b!=yes||constantRow.i>=errorBox.i||constantRow.op.Op!=IRConst||
+        constantRow.op.Span!=p.SpanNode(ast.Unparen(guarded.Results[1]))||constantRow.op.Constant==nil||
+        constantRow.op.Constant.Kind()!=constant.Int||!constant.Compare(constantRow.op.Constant,token.EQL,spec.ErrorValue)||
+        !typedIRArchivedOwnerProjectionSame(typedIRArchivedOwnerProjectionValueType(p,frame,errorBox.op.Inputs[0]),spec.ErrorType)||
+        !typedIRArchivedOwnerProjectionOneUse(frame,errorBox.op.Inputs[0],typedIRArchivedOwnerProjectionUse{yes,errorBox.i,"input",0}){
+        return fail("actual checked named concrete error value boxed")
+    }
+    for _,r:=range []typedIRArchivedOwnerProjectionActualInstr{pubZero,errorBox,constantRow}{mark(r)}
+    if len(delegate.Results)!=1||!typedIRArchivedOwnerProjectionSame(typedIRArchivedOwnerProjectionValueType(p,frame,delegate.Results[0]),wide){return fail("one checked delegated wide interface value")}
+    db:=delegate.Call.Block;out:=frame.Blocks[db].Term
+    if out.Kind!=IRReturn||out.UseResultSlots||out.Span!=p.SpanNode(ret)||len(out.Inputs)!=2{return fail("actual original successful return")}
+    rebox,nilErr:=f.rows[out.Inputs[0]],f.rows[out.Inputs[1]]
+    if rebox.b!=db||nilErr.b!=db||rebox.i<=delegate.Call.Instruction||nilErr.i<=delegate.Call.Instruction||
+        rebox.op.Op!=IRBox||len(rebox.op.Inputs)!=1||rebox.op.Inputs[0]!=delegate.Results[0]||nilErr.op.Op!=IRZero||
+        !typedIRArchivedOwnerProjectionSame(typedIRArchivedOwnerProjectionValueType(p,frame,out.Inputs[0]),public)||
+        !typedIRArchivedOwnerProjectionSame(typedIRArchivedOwnerProjectionValueType(p,frame,out.Inputs[1]),errType)||
+        !typedIRArchivedOwnerProjectionOneUse(frame,delegate.Results[0],typedIRArchivedOwnerProjectionUse{db,rebox.i,"input",0}){
+        return fail("actual selected wide value reboxed and independent nil success error")
+    }
+    for _,pair:=range []struct{block IRBlockID;values []IRValueID}{{yes,failure.Inputs},{db,out.Inputs}}{
+        for _,v:=range pair.values{if !typedIRArchivedOwnerProjectionOneUse(frame,v,typedIRArchivedOwnerProjectionUse{pair.block,len(frame.Blocks[pair.block].Instrs),"term",0}){
+            return fail("actual returned value has another consumer")
+        }}
+    }
+    for _,row:=range []typedIRArchivedOwnerProjectionIRPoint{delegate.OwnerSample,delegate.FieldSample,delegate.MethodRef,delegate.Call}{markPoint(row)}
+    for _,v:=range delegate.originalCall.Inputs{mark(f.rows[v])}
+    mark(rebox);mark(nilErr)
+    for _,bb:=range frame.Blocks[1:]{for at,op:=range bb.Instrs{
+        if !expected[point{bb.ID,at}]{return fail(fmt.Sprintf("unexpected original wrapper instruction %d/%d/%d",bb.ID,at,op.Op))}
+    }}
+    return yes,db,nil
+}
+
+func typedIRProjectedInterfaceLowerIR(f *typedIRProjectedInterfaceFrame,spec typedIRProjectedInterfaceSourceSpec,wide types.Type)(typedIRProjectedInterfaceAlternative,typedIRProjectedInterfaceAlternative,error){
+    var empty typedIRProjectedInterfaceAlternative
+    fail:=func(reason string)(typedIRProjectedInterfaceAlternative,typedIRProjectedInterfaceAlternative,error){
+        return empty,empty,fmt.Errorf("projected interface lower IR: %s",reason)
+    }
+    info:=f.pkg.Info;frame,p:=f.frame,f.program
+    g,ok:=f.decl.Body.List[0].(*ast.IfStmt)
+    if !ok||g.Init!=nil||g.Else!=nil||len(g.Body.List)!=1{return fail("actual original alternative guard source")}
+    yes,ok:=g.Body.List[0].(*ast.ReturnStmt)
+    no,nok:=f.decl.Body.List[1].(*ast.ReturnStmt)
+    if !ok||!nok||len(yes.Results)!=1||len(no.Results)!=1{return fail("actual original two alternative source returns")}
+    alt,e:=f.boolField(g.Cond,spec.AlternateFlag);if e!=nil{return empty,empty,e}
+    sel:=ast.Unparen(g.Cond).(*ast.SelectorExpr)
+    altOwner,e:=f.actualSlot(sel.X,frame.Receiver);if e!=nil{return empty,empty,e}
+    branch:=frame.Blocks[alt.b].Term
+    if alt.b!=frame.Entry||branch.Kind!=IRBranch||branch.Span!=p.SpanNode(g)||len(branch.Inputs)!=1||
+        branch.Inputs[0]!=alt.op.Results[0]||len(branch.Targets)!=2||branch.Targets[0]==branch.Targets[1]||
+        !typedIRProjectedInterfacePred(frame,branch.Targets[0],alt.b)||!typedIRProjectedInterfacePred(frame,branch.Targets[1],alt.b)||
+        !typedIRArchivedOwnerProjectionOneUse(frame,alt.op.Results[0],typedIRArchivedOwnerProjectionUse{alt.b,len(frame.Blocks[alt.b].Instrs),"term",0}){
+        return fail("exact actual alternate bool sample and branch")
+    }
+    type point struct{b IRBlockID;i int}
+    expected:=map[point]bool{{alt.b,alt.i}:true,{altOwner.b,altOwner.i}:true}
+    mark:=func(row typedIRArchivedOwnerProjectionActualInstr){expected[point{row.b,row.i}]=true}
+    sig:=f.inst.Signature
+    prove:=func(ret *ast.ReturnStmt,n *types.Named,target IRBlockID)(typedIRProjectedInterfaceAlternative,error){
+        bad:=func(reason string)(typedIRProjectedInterfaceAlternative,error){return empty,fmt.Errorf("projected interface alternative %s: %s",n.Obj().Name(),reason)}
+        var out typedIRProjectedInterfaceAlternative
+        address,ok:=ast.Unparen(ret.Results[0]).(*ast.UnaryExpr)
+        if !ok||address.Op!=token.AND||!types.Identical(info.TypeOf(address),types.NewPointer(n)){return bad("actual original selected concrete pointer allocation")}
+        literal,ok:=ast.Unparen(address.X).(*ast.CompositeLit)
+        record,rok:=n.Underlying().(*types.Struct)
+        if !ok||!rok||record.NumFields()!=sig.Params().Len()+1||len(literal.Elts)!=record.NumFields()||
+            len(frame.Params)!=sig.Params().Len(){return bad("actual closed source constructor for parent and unchanged formals")}
+        ctor,e:=f.sourceOp(address,IRComposite);if e!=nil{return empty,e};mark(ctor)
+        if len(ctor.op.Results)!=1||len(ctor.op.Inputs)!=len(literal.Elts)||len(ctor.op.CompositeKeys)!=len(literal.Elts)||
+            !typedIRArchivedOwnerProjectionSame(typedIRArchivedOwnerProjectionValueType(p,frame,ctor.op.Results[0]),types.NewPointer(n))||
+            !typedIRProjectedInterfaceEmptyPath(frame,target,ctor.b){return bad("actual expected branch reaches only selected constructor")}
+        out.Concrete=n;out.Source=p.SpanNode(ret);out.Block=ctor.b
+        out.FormalFields=make([]*types.Var,sig.Params().Len())
+        seen:=map[int]bool{}
+        prior:=-1
+        for j,el:=range literal.Elts{
+            kv,ok:=el.(*ast.KeyValueExpr)
+            if !ok{return bad("exact keyed original constructor fields")}
+            key,ok:=ast.Unparen(kv.Key).(*ast.Ident)
+            if !ok||len(ctor.op.CompositeKeys[j])!=1{return bad("actual checked field key")}
+            ordinal:=ctor.op.CompositeKeys[j][0]
+            if ordinal<0||ordinal>=record.NumFields()||seen[ordinal]||info.Uses[key]!=record.Field(ordinal){return bad("exact distinct source/IR constructor field ordinal")}
+            seen[ordinal]=true;field:=record.Field(ordinal)
+            symbol:=IRSymbolID(0)
+            if typedIROwnedLifecycleLocal(info,kv.Value,sig.Recv()){
+                if out.ParentField!=nil{return bad("duplicated original parent receiver")}
+                out.ParentField=field;symbol=frame.Receiver
+            }else{
+                for k:=0;k<sig.Params().Len();k++{if typedIROwnedLifecycleLocal(info,kv.Value,sig.Params().At(k)){
+                    if out.FormalFields[k]!=nil{return bad("duplicated forwarded original formal")}
+                    out.FormalFields[k]=field;symbol=frame.Params[k];break
+                }}
+            }
+            if symbol==0||!types.Identical(info.TypeOf(kv.Value),field.Type()){
+                return bad("actual unchanged receiver or original formal")
+            }
+            sample,e:=f.actualSlot(kv.Value,symbol);if e!=nil{return empty,e};mark(sample)
+            if sample.b!=ctor.b||sample.i<=prior||sample.i>=ctor.i||ctor.op.Inputs[j]!=sample.op.Results[0]||
+                !typedIRArchivedOwnerProjectionOneUse(frame,sample.op.Results[0],typedIRArchivedOwnerProjectionUse{ctor.b,ctor.i,"input",0}){
+                return bad("actual ordered original sampled constructor operand")
+            }
+            prior=sample.i
+        }
+        if out.ParentField==nil{return bad("actual parent receiver retained")}
+        for _,field:=range out.FormalFields{if field==nil{return bad("actual every formal forwarded once")}}
+        term:=frame.Blocks[ctor.b].Term
+        if term.Kind!=IRReturn||term.UseResultSlots||term.Span!=p.SpanNode(ret)||len(term.Inputs)!=1{
+            return bad("actual original alternative return")
+        }
+        box:=f.rows[term.Inputs[0]];mark(box)
+        if box.b!=ctor.b||box.i<=ctor.i||box.op.Op!=IRBox||len(box.op.Inputs)!=1||box.op.Inputs[0]!=ctor.op.Results[0]||
+            !typedIRArchivedOwnerProjectionSame(typedIRArchivedOwnerProjectionValueType(p,frame,term.Inputs[0]),wide)||
+            !typedIRArchivedOwnerProjectionOneUse(frame,ctor.op.Results[0],typedIRArchivedOwnerProjectionUse{box.b,box.i,"input",0})||
+            !typedIRArchivedOwnerProjectionOneUse(frame,term.Inputs[0],typedIRArchivedOwnerProjectionUse{ctor.b,len(frame.Blocks[ctor.b].Instrs),"term",0}){
+            return bad("actual concrete constructor boxed exactly once and returned")
+        }
+        out.Box=term.Inputs[0]
+        return out,nil
+    }
+    // The actual checked source declarations specify both possible
+    // classes; the selected candidate is not a runtime admission.
+    alternate,e:=prove(yes,spec.Alternate,branch.Targets[0]);if e!=nil{return empty,empty,e}
+    selected,e:=prove(no,spec.Selected,branch.Targets[1]);if e!=nil{return empty,empty,e}
+    if selected.Block==alternate.Block||selected.Box==alternate.Box{return fail("distinct actual concrete branches")}
+    for _,bb:=range frame.Blocks[1:]{for at,op:=range bb.Instrs{
+        if !expected[point{bb.ID,at}]{return fail(fmt.Sprintf("unexpected original lower instruction %d/%d/%d",bb.ID,at,op.Op))}
+    }}
+    return selected,alternate,nil
+}
+
+func typedIRProjectedInterfaceAdapters(p *IRProgram,q *typedIRInterfacePlanner,public types.Type,wrapper IRSymbolID,alternatives ...*typedIRProjectedInterfaceAlternative)error{
+    fail:=func(reason string)error{return fmt.Errorf("projected interface actual caller/adapter: %s",reason)}
+    wrapperFrame:=p.Function(wrapper)
+    if wrapperFrame==nil||len(alternatives)!=2{return fail("actual original wrapper and two candidate classes")}
+    b:=q.familyBindings;methods:=map[typedIRMethodID]*types.Func{}
+    consumers:=0
+    for _,f:=range p.Functions{
+        if f==nil||f.Body==nil||f.Instance==0{continue}
+        pkg:=p.SourcePackage(f.Package)
+        if pkg==nil||pkg.Info==nil{continue}
+        rows:=map[IRValueID]typedIRArchivedOwnerProjectionActualInstr{}
+        for _,bb:=range f.Blocks[1:]{for at,op:=range bb.Instrs{for _,v:=range op.Results{
+            if v==0||rows[v].b!=0{return fail("unique actual caller value producers")}
+            rows[v]=typedIRArchivedOwnerProjectionActualInstr{bb.ID,at,op}
+        }}}
+        sourceCall:=func(span IRSpan)(*ast.CallExpr,error){
+            var out *ast.CallExpr;count:=0
+            ast.Inspect(f.Body,func(n ast.Node)bool{
+                if _,ok:=n.(*ast.FuncLit);ok{return false}
+                if call,ok:=n.(*ast.CallExpr);ok&&p.SpanNode(call)==span{out=call;count++}
+                return true
+            })
+            if count!=1{return nil,fail("actual unique checked caller source call")}
+            return out,nil
+        }
+        for _,bb:=range f.Blocks[1:]{for at,op:=range bb.Instrs{
+            if op.Op!=IRCallInterface||len(op.Inputs)==0||
+                !typedIRArchivedOwnerProjectionSame(typedIRArchivedOwnerProjectionValueType(p,f,op.Inputs[0]),public){continue}
+            m,e:=irInterfaceMethodObject(p,op.Symbol);if e!=nil{return e}
+            plan,e:=q.MethodFor(public,m);if e!=nil{return e}
+            if plan.Method==0||!q.demanded[plan.Method]{return fail("actual demanded public method key")}
+            if old:=methods[plan.Method];old!=nil&&old!=m{return fail("different same-key checked public method")}
+            methods[plan.Method]=m
+            consumer,e:=sourceCall(op.Span);if e!=nil{return e}
+            sel,ok:=ast.Unparen(consumer.Fun).(*ast.SelectorExpr)
+            if !ok{return fail("actual source public method call")}
+            checked:=pkg.Info.Selections[sel]
+            name,ok:=ast.Unparen(sel.X).(*ast.Ident)
+            if checked==nil||checked.Kind()!=types.MethodVal||checked.Obj()!=m||!ok{return fail("actual direct source public method on local result")}
+            local,ok:=pkg.Info.Uses[name].(*types.Var)
+            if !ok{return fail("actual consumer local variable")}
+            read:=rows[op.Inputs[0]]
+            if read.b!=bb.ID||read.i>=at||read.op.Op!=IRLoad||len(read.op.Places)!=1||
+                read.op.Span!=p.SpanNode(consumer)||!typedIRArchivedOwnerProjectionOneUse(f,op.Inputs[0],typedIRArchivedOwnerProjectionUse{bb.ID,at,"input",0}){
+                return fail("actual immediate public local receiver sample")
+            }
+            slot:=f.Places[read.op.Places[0]]
+            if slot.Kind!=IRPlaceSymbol||slot.Symbol==0||p.Symbols[slot.Symbol].Object!=local||p.Symbols[slot.Symbol].Global{
+                return fail("actual same checked public local result slot")
+            }
+            storeAt:=-1
+            var written IRValueID
+            for j:=0;j<read.i;j++{
+                i:=bb.Instrs[j]
+                if i.Op!=IRStore||len(i.Places)!=1||len(i.Inputs)!=1{continue}
+                place:=f.Places[i.Places[0]]
+                if place.Kind==IRPlaceSymbol&&place.Symbol==slot.Symbol{storeAt=j;written=i.Inputs[0]}
+            }
+            if storeAt<0{return fail("actual unique reaching same-block store before consumer")}
+            made:=rows[written]
+            if made.b!=bb.ID||made.i>=storeAt||made.op.Op!=IRCall||len(made.op.Results)!=2||
+                made.op.Results[0]!=written||made.op.Callee==0||made.op.Instance!=0||made.op.Symbol!=0{
+                return fail("actual first result of direct original wrapper call reaches public local")
+            }
+            methodRef:=rows[made.op.Callee]
+            if methodRef.b!=bb.ID||methodRef.i>=made.i||methodRef.op.Op!=IRMethodRef||methodRef.op.Symbol!=wrapper||
+                methodRef.op.Instance!=wrapperFrame.Instance||len(methodRef.op.Inputs)!=1||
+                !typedIRArchivedOwnerProjectionOneUse(f,made.op.Callee,typedIRArchivedOwnerProjectionUse{bb.ID,made.i,"callee",0}){
+                return fail("actual original selected wrapper bound method producer")
+            }
+            madeSource,e:=sourceCall(made.op.Span);if e!=nil{return e}
+            ref,ok:=b.Graph.Resolve(f.Instance,madeSource.Fun)
+            if !ok||ref.Instance!=wrapperFrame.Instance||ref.Kind!=typedIRBoundMethod||ref.DynamicInterface||
+                methodRef.op.Span!=p.SpanNode(madeSource.Fun){return fail("actual checked original wrapper source resolution")}
+            var assignment *ast.AssignStmt;assignments:=0
+            ast.Inspect(f.Body,func(n ast.Node)bool{
+                if _,ok:=n.(*ast.FuncLit);ok{return false}
+                if a,ok:=n.(*ast.AssignStmt);ok&&len(a.Rhs)==1&&a.Rhs[0]==madeSource{assignment=a;assignments++}
+                return true
+            })
+            if assignments!=1||len(assignment.Lhs)!=2||
+                bb.Instrs[storeAt].Span!=p.SpanNode(assignment){return fail("actual caller original wrapper tuple assignment")}
+            lhs,ok:=ast.Unparen(assignment.Lhs[0]).(*ast.Ident)
+            if !ok||pkg.Info.Defs[lhs]!=local&&pkg.Info.Uses[lhs]!=local{return fail("actual original first result local used by public call")}
+            consumers++
+        }}
+    }
+    if consumers==0||len(methods)==0{return fail("actual public dynamic consumer demand")}
+    for _,a:=range alternatives{
+        a.AdapterSymbols=map[typedIRMethodID]IRSymbolID{}
+        ptr:=types.NewPointer(a.Concrete)
+        found:=0
+        for _,d:=range q.dynamic{
+            if !types.Identical(d.Go,ptr){continue}
+            found++
+            if d.ID==0||!q.boxed[d.ID]{return fail("actual boxed candidate concrete dynamic type")}
+            for _,row:=range d.Methods{
+                called:=methods[row.ID]
+                if called==nil{continue}
+                target:=types.NewMethodSet(ptr).Lookup(called.Pkg(),called.Name())
+                sym:=q.methodSymbols[row.Selection];body:=p.Function(sym)
+                if target==nil||target.Obj()!=row.Method||a.AdapterSymbols[row.ID]!=0||sym==0||body==nil||
+                    b.Graph.Instance(body.Instance)==nil||b.Graph.Instance(body.Instance).Origin!=row.Method||
+                    body.ManualAdapter!=0||body.Body==nil||body.Closure!=0{return fail("actual candidate method adapter bound to concrete checked body")}
+                a.AdapterSymbols[row.ID]=sym
+            }
+        }
+        if found!=1||len(a.AdapterSymbols)!=len(methods){return fail("actual each candidate covers all observed public method keys")}
+    }
+    return nil
+}
