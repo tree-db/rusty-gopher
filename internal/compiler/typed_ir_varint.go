@@ -167,7 +167,8 @@ func(q *typedIRVarintProvider) checkCall(f *IRFunction,block IRBlockID,index int
             len(i.Results)==1&&!q.valueMatches(f,i.Results[0],types.Typ[types.Int]){
             return op,irUnsupported(i.Span,"canonical binary PutUvarint scalar argument or result differs")
         }
-        if !q.putSufficientView(f,block,index,i,fn)&&!q.putSufficientGuard(f,block,index,i,fn){
+        if !q.putSufficientView(f,block,index,i,fn)&&!q.putSufficientGuard(f,block,index,i,fn)&&
+            !q.putSufficientLocalArray(f,block,index,i,fn){
             return op,irUnsupported(i.Span,"canonical binary PutUvarint requires a proved sufficient byte slice view or exact whole-formal length guard")
         }
         return op,nil
