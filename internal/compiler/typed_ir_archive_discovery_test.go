@@ -35,6 +35,23 @@ func TestTypedIRExpandedArchiveDiscoveryBounds(t *testing.T){
             }else if e==nil||!strings.Contains(e.Error(),tc.reason)||raw!=nil||rows!=nil{t.Fatalf("different bounded command refusal: %q %v",raw,e)}
         })
     }
+    // A complete decoded row and an overflowing stderr writer both
+    // cancel the owning driver even when it would keep stdout open.
+    // The cap reason precedes the later independent deadline.
+    const rowText="{\"ImportPath\":\"example.test/p\"}"
+    for _,tc:=range []struct{name,script string;stdout,stderr int}{
+        {"stdout-after-row","printf '%s' '"+rowText+" trailing'; exec sleep 10",len(rowText),1024},
+        {"stderr-open-stdout","printf '%s' 'ordinary note' >&2; exec sleep 10",1024,8},
+    }{
+        t.Run(tc.name,func(t *testing.T){
+            started:=time.Now()
+            raw,rows,e:=typedIRArchiveDiscoveryList(exec.Command("sh","-c",tc.script),5*time.Second,tc.stdout,tc.stderr)
+            if e==nil||!strings.Contains(e.Error(),strings.Split(tc.name,"-")[0]+" exceeds bound")||
+                raw!=nil||rows!=nil||time.Since(started)>=4*time.Second{
+                t.Fatalf("discovery did not promptly cancel at the actual output cap: %v %s",e,time.Since(started))
+            }
+        })
+    }
     var metadata typedIRSelectedListPackage
     metadata.ImportPath="example.test/p";metadata.Name="p";metadata.GoFiles=[]string{"value.go"}
     exported:=metadata;exported.Export="/local/checked/export.a";exported.CompiledGoFiles=[]string{"value.go"}

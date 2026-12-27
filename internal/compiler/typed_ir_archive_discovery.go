@@ -31,11 +31,12 @@ type typedIRArchiveDiscoveryBuffer struct {
     body bytes.Buffer
     limit int
     exceeded bool
+    cancel context.CancelFunc
 }
 func(b *typedIRArchiveDiscoveryBuffer)Write(p []byte)(int,error){
     left:=b.limit-b.body.Len()
     if len(p)>left{
-        b.exceeded=true
+        if !b.exceeded{b.exceeded=true;if b.cancel!=nil{b.cancel()}}
         if left>0{_,_=b.body.Write(p[:left])}
         return max(left,0),fmt.Errorf("expanded archive discovery output exceeds bound")
     }
@@ -66,6 +67,7 @@ func typedIRArchiveDiscoveryList(template *exec.Cmd,timeout time.Duration,stdout
     cmd.WaitDelay=2*time.Second
     var stdout,stderr typedIRArchiveDiscoveryBuffer
     stdout.limit=stdoutMax;stderr.limit=stderrMax
+    stdout.cancel=cancel;stderr.cancel=cancel
     cmd.Stderr=&stderr
     pipe,err:=cmd.StdoutPipe();if err!=nil{return nil,nil,err}
     defer pipe.Close()
@@ -76,9 +78,9 @@ func typedIRArchiveDiscoveryList(template *exec.Cmd,timeout time.Duration,stdout
     rows,decodeErr:=typedIRArchiveDiscoveryDecode(io.TeeReader(pipe,&stdout))
     if decodeErr!=nil{cancel();_=pipe.Close()}
     waitErr:=cmd.Wait()
-    if ctx.Err()==context.DeadlineExceeded{return nil,nil,fmt.Errorf("expanded archive discovery deadline exceeded")}
     if stdout.exceeded{return nil,nil,fmt.Errorf("expanded archive discovery stdout exceeds bound")}
     if stderr.exceeded{return nil,nil,fmt.Errorf("expanded archive discovery stderr exceeds bound")}
+    if ctx.Err()==context.DeadlineExceeded{return nil,nil,fmt.Errorf("expanded archive discovery deadline exceeded")}
     if decodeErr!=nil{return nil,nil,decodeErr}
     if waitErr!=nil{
         if _,ok:=waitErr.(*exec.ExitError);ok{return nil,nil,fmt.Errorf("go list: %s",strings.TrimSpace(stderr.body.String()))}
