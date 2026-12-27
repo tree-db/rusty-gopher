@@ -55,8 +55,19 @@ func main(){
 `
     if e:=os.WriteFile(filepath.Join(root,"go.mod"),[]byte("module example.test/guardedprojectedinterface\n\ngo 1.26.0\n"),0600);e!=nil{t.Fatal(e)}
     if e:=os.WriteFile(filepath.Join(root,"main.go"),[]byte(source),0600);e!=nil{t.Fatal(e)}
-    p,b,q,_,e:=typedIRRecursiveAcyclicSourcePrepare(root)
-    if e!=nil||p==nil||b==nil||q==nil{t.Fatal("actual ordinary guarded projected interface preparation",e)}
+    p,e:=loadTypedIR(root,".","omit")
+    if e!=nil||p==nil||p.Compiler==nil||p.StockProfile==nil||p.archiveSource!=nil||p.manualPlan!=nil{
+        t.Fatal("actual ordinary guarded projected interface source load",e)
+    }
+    // Reuse the existing production-equivalent ordinary graph fixed
+    // point. This fixture intentionally demands actual interface method
+    // roots, unlike the no-local-roots acyclic source helper.
+    q,stock,e:=typedIRErrorsJoinPrepareOrdinary(p)
+    if e!=nil||q==nil||stock==nil||q.familyBindings==nil||q.familyBindings.Graph==nil||
+        q.familyBindings.Program!=p||q.familyBindings.Graph.archiveCutObservation!=nil||q.familyBindings.Graph.manualPlan!=nil{
+        t.Fatal("actual ordinary guarded projected interface preparation",e)
+    }
+    b:=q.familyBindings
     pkg:=p.SourcePackage(p.Symbols[p.Entry].Package)
     if pkg==nil||pkg.Type==nil||pkg.Info==nil{t.Fatal("actual checked source owner")}
     info:=pkg.Info
