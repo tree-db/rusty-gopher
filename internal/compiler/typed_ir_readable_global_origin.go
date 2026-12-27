@@ -1,12 +1,15 @@
 package compiler
 
 import (
+ "go/types"
  "reflect"
  "slices"
 )
 
-// This optional presentation receipt is captured at original checked
-// body lowering, never at a later graph pass or presentation planner.
+// Shared optional original physical-body receipt for checked global
+// scalar places, scalar named result vectors and scalar vector calls. Its historical global
+// name is retained for existing users. Capture at original checked body
+// lowering, never a later graph pass or presentation planner.
 type typedIRReadableGlobalOrigin struct{
  program *IRProgram
  function *IRFunction
@@ -36,6 +39,39 @@ func typedIRReadableGlobalOriginBounded(fn *IRFunction)bool{
  return true
 }
 
+// Capture for a bounded candidate scalar named result vector only;
+// its independent source/result/operand receipt is still mandatory.
+func typedIRReadableNamedVectorOriginCandidate(p *IRProgram,fn *IRFunction)bool{
+ count:=len(fn.Results)
+ if count<=1||count>256||fn.Symbol==0||int(fn.Symbol)>=len(p.Symbols)||fn.Decl.Type==nil||fn.Decl.Type.Results==nil{return false}
+ pkg:=p.SourcePackage(fn.Package)
+ object,ok:=p.Symbols[fn.Symbol].Object.(*types.Func)
+ if pkg==nil||pkg.Info==nil||fn.Decl.Name==nil||!ok||object==nil||pkg.Info.Defs[fn.Decl.Name]!=object{return false}
+ sig,ok:=object.Type().(*types.Signature)
+ if !ok||sig.Results().Len()!=count{return false}
+ for position,id:=range fn.Results{
+  if id==0||int(id)>=len(p.Symbols){return false}
+  checked:=sig.Results().At(position)
+  sym:=p.Symbols[id]
+  if checked.Name()==""||sym.ID!=id||sym.Object!=checked||sym.Kind!=IRSymbolVar||sym.Global||sym.External||
+   sym.Package!=fn.Package||!typedIRReadableScalarType(p,sym.Type)||!types.Identical(p.Types[sym.Type].Go,checked.Type()){return false}
+ }
+ returns:=0
+ for _,block:=range fn.Blocks{
+  term:=block.Term
+  if term.Kind!=IRReturn{continue}
+  if !term.UseResultSlots||len(term.Inputs)!=0||len(term.Targets)!=0||len(block.Instrs)<count{return false}
+  for position,id:=range fn.Results{
+   store:=block.Instrs[len(block.Instrs)-count+position]
+   if store.Op!=IRStore||store.Span!=term.Span||len(store.Places)!=1{return false}
+   placeID:=store.Places[0]
+   if placeID==0||int(placeID)>=len(fn.Places)||fn.Places[placeID].Symbol!=id{return false}
+  }
+  returns++
+ }
+ return returns!=0
+}
+
 func captureTypedIRReadableGlobalOrigin(p *IRProgram,fn *IRFunction){
  if p==nil||p.Compiler==nil||!p.Compiler.typedIRReadableLocals||!p.Compiler.typedIRReadableModules||fn==nil||fn.readableGlobalOrigin!=nil||fn.Decl==nil||fn.Body==nil||fn.Decl.Body!=fn.Body||
   fn.InitOwner||fn.Closure!=0||fn.Receiver!=0||fn.ManualAdapter!=0||fn.localResource!=nil||
@@ -46,7 +82,10 @@ func captureTypedIRReadableGlobalOrigin(p *IRProgram,fn *IRFunction){
    hasGlobal=true;break
   }
  }
- if !hasGlobal||!typedIRReadableGlobalOriginBounded(fn){return}
+ vectorCall:=!hasGlobal&&typedIRReadableVectorCallOriginCandidate(fn)
+ if !hasGlobal&&!vectorCall&&len(fn.Results)<=1{return}
+ if !typedIRReadableGlobalOriginBounded(fn){return}
+ if !hasGlobal&&!vectorCall&&!typedIRReadableNamedVectorOriginCandidate(p,fn){return}
  // Own every mutable physical slice. AST and constant values are
  // original checked identities; nested nonempty aggregate slices refuse.
  body:=*fn
@@ -72,7 +111,7 @@ func captureTypedIRReadableGlobalOrigin(p *IRProgram,fn *IRFunction){
 // Recheck the original physical IR at admission, not per instruction.
 // Every physical instruction and terminator edge is compared, including
 // guard producers and exact source-owner pointers. This is not an AST
-// fingerprint: the global receipt separately checks the live checked source.
+// fingerprint: independent global/named result receipts check live source.
 func(o *typedIRReadableGlobalOrigin) valid(p *IRProgram,fn *IRFunction)bool{
  if o==nil||fn==nil||o.program!=p||o.function!=fn||fn.readableGlobalOrigin!=o||
   fn.Decl!=o.body.Decl||fn.Body!=o.body.Body||!typedIRReadableGlobalOriginBounded(fn){return false}

@@ -33,7 +33,7 @@ func main(){println(One(0),Flag(true),Bare(1),Assigned(2));x,y:=Pair(3);println(
   if !bytes.Equal(other.Compiler.files["go2rust-manifest.json"],p.Compiler.files["go2rust-manifest.json"]){t.Fatal("different actual source ownership")}
  }
  for _,row:=range []struct{name string;returns int}{
-  {"One",2},{"Flag",1},{"Bare",0},{"Assigned",0},{"Pair",0},{"Float",0},{"Deferred",0},
+  {"One",2},{"Flag",1},{"Bare",0},{"Assigned",0},{"Pair",1},{"Float",0},{"Deferred",0},
  }{
   fn:=readableStraightActualFunction(t,p,row.name)
   receipt:=typedIRReadableNamedResultReceiptFor(p,fn)
