@@ -112,46 +112,55 @@ func typedIRMethodSiteInFrame(b *typedIRInstanceBindings,instance IRInstanceID,r
     return found
 }
 
-func typedIRMethodSiteSourceOwner(b *typedIRInstanceBindings,f *IRFunction,expression ast.Expr) (*Package,*typedIRInstance) {
+// The same checked source-root receipt serves the exact single-site and
+// phase-indexed source membership proofs.
+func typedIRMethodSiteSourceRoots(b *typedIRInstanceBindings,f *IRFunction) (*Package,*typedIRInstance,[]ast.Node) {
     if b==nil||b.Program==nil||b.Graph==nil||f==nil||f.Instance==0||
-        expression==nil||b.Program.Function(f.Symbol)!=f{return nil,nil}
+        b.Program.Function(f.Symbol)!=f{return nil,nil,nil}
     p:=b.Program
     source:=p.SourcePackage(f.Package)
     inst:=b.Graph.Instance(f.Instance)
     if source==nil||source.Type==nil||source.Info==nil||p.packageIDs[source.Type]!=f.Package||
         inst==nil||inst.External||inst.Package!=source||
         (f.Closure==0&&inst.InitOwner!=f.InitOwner) {
-        return nil,nil
+        return nil,nil,nil
     }
     var roots []ast.Node
     switch {
     case f.InitOwner:
-        if f.Closure!=0||f.Decl!=nil||b.functions[f.Instance]!=f.Symbol{return nil,nil}
+        if f.Closure!=0||f.Decl!=nil||b.functions[f.Instance]!=f.Symbol{return nil,nil,nil}
         for _,init:=range source.Info.InitOrder {
-            if init==nil||init.Rhs==nil{return nil,nil}
+            if init==nil||init.Rhs==nil{return nil,nil,nil}
             roots=append(roots,init.Rhs)
         }
     case f.Closure!=0:
         closure:=b.Graph.Closure(f.Closure)
         if closure==nil||closure.Instance!=f.Instance||closure.Package!=source||
             b.closures[f.Closure]!=f.Symbol||f.Decl!=nil||
-            (closure.Range==nil)==(closure.Literal==nil){return nil,nil}
+            (closure.Range==nil)==(closure.Literal==nil){return nil,nil,nil}
         if closure.Range!=nil {
             if f.Body==nil||f.Body!=closure.Range.Body||b.Graph.RangeClosure(f.Instance,closure.Range)!=closure {
-                return nil,nil
+                return nil,nil,nil
             }
             roots=append(roots,closure.Range.Key,closure.Range.Value,closure.Range.Body)
         }else{
             if f.Body==nil||f.Body!=closure.Literal.Body||b.Graph.closureIDs[f.Instance][closure.Literal]!=f.Closure {
-                return nil,nil
+                return nil,nil,nil
             }
             roots=append(roots,closure.Literal.Body)
         }
     default:
         if inst.Decl==nil||f.Decl!=inst.Decl||f.Body==nil||f.Body!=inst.Decl.Body||
-            b.functions[f.Instance]!=f.Symbol{return nil,nil}
+            b.functions[f.Instance]!=f.Symbol{return nil,nil,nil}
         roots=append(roots,inst.Decl.Body)
     }
+    return source,inst,roots
+}
+
+func typedIRMethodSiteSourceOwner(b *typedIRInstanceBindings,f *IRFunction,expression ast.Expr) (*Package,*typedIRInstance) {
+    if expression==nil{return nil,nil}
+    source,inst,roots:=typedIRMethodSiteSourceRoots(b,f)
+    if source==nil||inst==nil{return nil,nil}
     count:=0
     for _,root:=range roots {
         if root!=nil&&typedIRMethodSiteInFrame(b,f.Instance,root,expression){count++}

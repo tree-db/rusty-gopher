@@ -1,6 +1,7 @@
 package compiler
 
 import (
+    "go/ast"
     "go/types"
     "os"
     "path/filepath"
@@ -39,6 +40,9 @@ func main(){
     sprint,ok:=imported.Scope().Lookup("Sprint").(*types.Func)
     sprintf,yes:=imported.Scope().Lookup("Sprintf").(*types.Func)
     if !ok||!yes||imported.Path()!="fmt"||!q.ownsStandardImport(pkg.Type,imported){t.Fatal("actual canonical direct fmt startup use")}
+    phase:=newTypedIRDirectSprintPhase(q)
+    if phase==nil{t.Fatal("actual direct Sprint verified phase")}
+    censuses:=map[*IRFunction]*typedIRFmtDomain{}
     calls,live,empty,discard,old:=0,0,0,0,0
     badComposite,badBox,badZero:=false,false,false
     var stringID IRTypeID
@@ -56,6 +60,12 @@ func main(){
             if err!=nil||plan==nil||plan.kind!=typedIRStdSprint||!q.directSprintSite(f,i)||len(i.Inputs)!=1{
                 t.Fatal("actual canonical Sprint direct source receipt",err)
             }
+            if !q.directSprintSiteWithPhase(f,i,phase){t.Fatal("actual indexed source receipt differs")}
+            if err:=q.proveNativeFmtDomainWithSprintPhase(f,i,plan,phase);err!=nil{t.Fatal("actual shared physical proof differs",err)}
+            cached:=phase.frames[f]
+            if cached==nil||cached.census==nil{t.Fatal("actual frame census absent")}
+            if prior:=censuses[f];prior!=nil&&prior!=cached.census{t.Fatal("actual frame census rebuilt for another site")}
+            censuses[f]=cached.census
             if _,ok:=q.fmtPieces[typedIRFmtSite{fn:f,format:0,pack:i.Inputs[0],symbol:i.Symbol}];!ok{t.Fatal("actual plain Sprint pack receipt")}
             pack:=defs[i.Inputs[0]]
             if pack.Op==IRZero{empty++}else if pack.Op!=IRComposite{t.Fatal("actual private sequential Sprint argument pack")}
@@ -73,8 +83,10 @@ func main(){
                 undo:=mutate()
                 if !q.directSprintSite(f,i){undo();t.Fatal(label,"original direct checked call must still match")}
                 bad:=q.proveNativeFmtDomain(f,i,plan)
+                fresh:=newTypedIRDirectSprintPhase(q)
+                indexedBad:=q.proveNativeFmtDomainWithSprintPhase(f,i,plan,fresh)
                 undo()
-                if bad==nil{t.Fatal(label,"unproved instruction metadata admitted")}
+                if bad==nil||indexedBad==nil{t.Fatal(label,"unproved instruction metadata admitted")}
                 if err:=verifyTypedIR(p);err!=nil{t.Fatal(label,"restored actual IR",err)}
                 if err:=q.proveNativeFmtDomain(f,i,plan);err!=nil{t.Fatal(label,"restored original proof",err)}
             }
@@ -105,6 +117,7 @@ func main(){
         }}
     }
     if calls!=4||live!=3||empty!=1||discard!=1||old!=1||!badComposite||!badBox||!badZero{t.Fatal("actual direct/default and old formatted source roster",calls,live,empty,discard,old)}
+    if len(censuses)!=2||len(phase.frames)!=2||len(phase.files.files)!=1{t.Fatal("actual once-per-frame/file Sprint census",len(censuses),len(phase.frames),len(phase.files.files))}
     if err=emitTypedIR(p,q);err!=nil{t.Fatal("actual ordinary direct Sprint source emission",err)}
     mapped:=string(p.Compiler.files["src/go/main.rs"])
     if strings.Count(mapped,"crate::go_interface_std::print_bytes(")!=4||
@@ -142,4 +155,69 @@ func main(){saved:=fmt.Sprint;println(saved(1))}
             if err==nil||len(p.Compiler.files)!=0{t.Fatal("adjacent unproved ordinary Sprint scope admitted",err)}
         })
     }
+}
+
+ 
+// Source membership is compared against the old exact lookup in all
+// three original frame-owner forms. No emission or application here.
+func TestTypedIRDirectSprintIndexedSourceOwners(t *testing.T){
+    typedIRErrorsJoinRequireOrdinaryProfile(t,false)
+    dir:=t.TempDir()
+    source:=`package main
+import "fmt"
+var seed=fmt.Sprint(1)
+func ordinary()string{return fmt.Sprint(2)}
+func main(){f:=func()string{return fmt.Sprint(3)};println(seed,ordinary(),f())}
+`
+    for name,data:=range map[string]string{"go.mod":"module example.test/ordinary-sprint-source-owners\n\ngo 1.23\n","main.go":source}{
+        if err:=os.WriteFile(filepath.Join(dir,name),[]byte(data),0600);err!=nil{t.Fatal(err)}
+    }
+    p,err:=loadTypedIR(dir,".","omit");if err!=nil||p==nil{t.Fatal("actual checked source owners",err)}
+    b,err:=prepareTypedIRReachableFunctions(p);if err!=nil||b==nil{t.Fatal("actual source owner graph",err)}
+    if err=lowerTypedIRInstances(p,b);err!=nil{t.Fatal("actual lowered source owner graph",err)}
+    q:=newTypedIRInterfacePlanner(p);q.familyBindings=b
+    phase:=newTypedIRDirectSprintPhase(q);if phase==nil{t.Fatal("actual source owner index")}
+    type site struct{f *IRFunction;span IRSpan;expr ast.Expr}
+    var sites []site
+    ordinary,init,closure:=0,0,0
+    var initSite site
+    for _,f:=range p.Functions{for _,block:=range f.Blocks{for _,op:=range block.Instrs{
+        if op.Op!=IRCall||op.Symbol==0||int(op.Symbol)>=len(p.Symbols){continue}
+        fn,ok:=p.Symbols[op.Symbol].Object.(*types.Func)
+        if !ok||fn.Pkg()==nil||fn.Pkg().Path()!="fmt"||fn.Name()!="Sprint"{continue}
+        accept:=func(x ast.Expr)bool{
+            call,yes:=ast.Unparen(x).(*ast.CallExpr);if !yes{return false}
+            ref,yes:=b.Graph.Resolve(f.Instance,call.Fun)
+            return yes&&ref.Kind==typedIRDirectFunction&&ref.Origin==fn&&ref.Instance==op.Instance
+        }
+        old,owner,parent,ok:=typedIRWorkerLocalSource(b,f,op.Span,accept)
+        indexed,indexedOwner,indexedParent,valid:=phase.sourceLookup(q,f,op.Span,accept)
+        if !ok||!valid||old==nil||indexed!=old||indexedOwner!=owner||indexedParent!=parent{
+            t.Fatal("indexed actual source owner differs",f.Symbol,op.Span)
+        }
+        row:=site{f,op.Span,old};sites=append(sites,row)
+        switch{case f.InitOwner:init++;initSite=row
+        case f.Closure!=0:closure++
+        default:ordinary++}
+    }}}
+    if ordinary!=1||init!=1||closure!=1||len(phase.frames)!=3||len(phase.files.files)!=1{
+        t.Fatal("actual source frame coverage",ordinary,init,closure,len(phase.frames),len(phase.files.files))
+    }
+    for _,row:=range sites{for _,other:=range sites{
+        if row.f==other.f{continue}
+        accept:=func(x ast.Expr)bool{return x==row.expr}
+        if _,_,_,old:=typedIRWorkerLocalSource(b,other.f,row.span,accept);old{t.Fatal("original other frame accepted")}
+        if _,_,_,indexed:=phase.sourceLookup(q,other.f,row.span,accept);indexed{t.Fatal("indexed other frame accepted")}
+    }}
+    // A second original initializer root containing the exact same
+    // checked expression must not turn membership into a boolean.
+    info:=p.SourcePackage(initSite.f.Package).Info
+    saved:=info.InitOrder
+    if len(saved)!=1{t.Fatal("actual single checked initializer root")}
+    info.InitOrder=append(append([]*types.Initializer(nil),saved...),saved[0])
+    accept:=func(x ast.Expr)bool{return x==initSite.expr}
+    _,_,_,old:=typedIRWorkerLocalSource(b,initSite.f,initSite.span,accept)
+    _,_,_,indexed:=newTypedIRDirectSprintPhase(q).sourceLookup(q,initSite.f,initSite.span,accept)
+    info.InitOrder=saved
+    if old||indexed{t.Fatal("ambiguous actual initializer membership accepted")}
 }

@@ -27,6 +27,7 @@ type irRustEmitter struct {
 	localTemplate *typedIRReadableLocalTemplate // one actual ordinary function only
 	readableSSA *typedIRReadableSSAPlan // optional exact actual function SSA declarations
 	interfaces *typedIRInterfacePlanner
+	sprintPhase *typedIRDirectSprintPhase // immutable direct Sprint emission census
 	sharedPointers *typedIRSharedPointerPlan // exact ordinary whole-entered typed pointer carrier
 	parentHeader bool // exact SSA temporary, slot, or instruction has ordinary Go interface representation
 	ordinaryRegion bool // exact entry site uses ordinary Place storage, within a mixed shared frame
@@ -936,7 +937,7 @@ func emitTypedIRWithInitializedLibrary(p *IRProgram,interfaces *typedIRInterface
 	if p.Compiler.typedIRReadableLocals{
 		readableStatics,err=prepareTypedIRReadableStaticNames(p);if err!=nil{return err}
 	}
-	e:=irRustEmitter{p:p,interfaces:interfaces,readableLocals:p.Compiler.typedIRReadableLocals,readableStatics:readableStatics,privateAppend:privateAppend,privateAppendPhases:privateAppendPhases,sharedPointers:sharedPointers,complexScalars:complexScalars,frozenArrays:frozenArrays,recursiveSlices:recursiveSlices,panicDeferContext:panicContext,negativeShift:negativeShift,recoverPlan:recoverPlan,defaultGlobalAppend:&typedIRDefaultGlobalAppendTransaction{program:p}}
+	e:=irRustEmitter{p:p,interfaces:interfaces,sprintPhase:newTypedIRDirectSprintPhase(interfaces),readableLocals:p.Compiler.typedIRReadableLocals,readableStatics:readableStatics,privateAppend:privateAppend,privateAppendPhases:privateAppendPhases,sharedPointers:sharedPointers,complexScalars:complexScalars,frozenArrays:frozenArrays,recursiveSlices:recursiveSlices,panicDeferContext:panicContext,negativeShift:negativeShift,recoverPlan:recoverPlan,defaultGlobalAppend:&typedIRDefaultGlobalAppendTransaction{program:p}}
 	ordinaryResource,err:=newTypedIRManualOrdinaryResourceEmission(e)
 	if err!=nil{return err}
 	e.ordinaryResource=ordinaryResource
