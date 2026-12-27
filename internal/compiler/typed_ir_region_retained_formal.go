@@ -138,7 +138,9 @@ func(x *typedIRRetainedFormalTransferIndex) prove(caller *typedIRRetainedMethodF
   if original!=call.Inputs[k]{converted=append(converted,call.Inputs[k])}
   previous=ix.positions[original]
  }
- if !typedIRExplicitSameBlockArgumentTail(ix,previous,invocation,converted){return fail()}
+ // Only the independently checked direct helper above can reach
+ // this common physical tail. The indirect receipt remains distinct.
+ if !typedIRCheckedSameBlockInvocationConversionTail(ix,previous,invocation,converted,call){return fail()}
  frame:=x.frame(helper)
  if frame==nil||frame.census!=caller.census{return fail()}
  formal,ok:=x.formalRoot(frame,sig)

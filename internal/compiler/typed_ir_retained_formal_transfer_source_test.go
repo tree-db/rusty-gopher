@@ -165,6 +165,19 @@ func TestTypedIRRetainedFormalTransferParitySource(t *testing.T){
  actualCall:=expr.(*ast.CallExpr);formalArg,ok:=ast.Unparen(actualCall.Args[0]).(*ast.Ident)
  if !ok||src.Info.Uses[formalArg]!=p.Symbols[slots["copyA"]].Object||p.SpanNode(formalArg)!=transferLoad.Span{t.Fatal("actual transferred original checked local differs")}
  for k,want:=range []int64{3,4,5}{v,ok:=ix.producer(transferCall.Inputs[k+1]);if !ok||!integer(v,want){t.Fatal("actual ordered data argument differs")}}
+ // This checked direct helper has no callee value or deferred
+ // conversions. The existing indirect wrapper must still refuse it,
+ // while the common physical tail accounts for its exact final data
+ // argument. An earlier endpoint would leave real argument rows
+ // unaccounted for; a purported different invocation is not physical.
+ finalArgument:=ix.positions[transferCall.Inputs[len(transferCall.Inputs)-1]]
+ alteredCall:=transferCall;alteredCall.Symbol=target.Symbol
+ if typedIRExplicitSameBlockArgumentTail(ix,finalArgument,edge.call,nil)||
+    !typedIRCheckedSameBlockInvocationConversionTail(ix,finalArgument,edge.call,nil,transferCall)||
+    typedIRCheckedSameBlockInvocationConversionTail(ix,edge.load,edge.call,nil,transferCall)||
+    typedIRCheckedSameBlockInvocationConversionTail(ix,finalArgument,edge.call,nil,alteredCall){
+  t.Fatal("exact verified direct invocation tail or retained indirect boundary differs")
+ }
  incoming:=0
  for _,f:=range p.Functions{for _,block:=range f.Blocks[1:]{for j,i:=range block.Instrs{if i.Symbol==helper.Symbol{
   incoming++;if f!=entry||(typedIRStaticCallablePosition{block.ID,j})!=edge.call||i.Op!=IRCall||i.Callee!=0{t.Fatal("actual unaccounted incoming helper edge")}
