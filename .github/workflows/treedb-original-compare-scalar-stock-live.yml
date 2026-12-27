@@ -45,6 +45,7 @@ jobs:
             'internal/compiler/typed_ir_diagnostic_focused_scalar_stock_source.go' \
             'internal/compiler/typed_ir_diagnostic_focused_scalar_stock_physical.go' \
             'internal/compiler/typed_ir_focused_local_scalar_stock_fragment.go' \
+            'internal/compiler/typed_ir_focused_local_fragment.go' \
             'internal/compiler/typed_ir_diagnostic_focused_scalar_stock_test.go' \
             'scripts/verify/qualify-original-compare-scalar-stock-live.py' \
             'testdata/typed_ir/treedb_original_compare_stock_live/native_probe.go' \
