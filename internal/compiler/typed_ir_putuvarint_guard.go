@@ -104,9 +104,15 @@ func(q *typedIRVarintProvider) putSufficientGuard(f *IRFunction,block IRBlockID,
     if !frame.guardChecked{
         frame.guardChecked=true
         receipt:=&typedIRPutUvarintGuardProof{}
-        if q.provePutSufficientGuard(frame,at,fn,receipt){frame.guard=receipt}
+        if q.provePutSufficientGuard(frame,at,fn,receipt){
+            frame.guard=receipt
+        }else{
+            suffix:=&typedIRPutUvarintSuffixProof{}
+            if q.provePutSufficientSuffix(frame,at,fn,suffix){frame.suffix=suffix}
+        }
     }
-    return frame.guard!=nil&&frame.guard.physical(q,frame,at)
+    return frame.guard!=nil&&frame.guard.physical(q,frame,at)||
+        frame.suffix!=nil&&frame.suffix.physical(q,frame,at)
 }
 
 // Every physical place parent edge is examined at most once. Because
