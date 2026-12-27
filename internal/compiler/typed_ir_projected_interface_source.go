@@ -711,6 +711,29 @@ func typedIRProjectedInterfaceAdapters(p *IRProgram,q *typedIRInterfacePlanner,p
     entry:=p.Function(p.Entry)
     if entry==nil{return fail("actual ordinary execution entry")}
     reachable:=typedIRProjectedInterfaceEntryBlocks(entry)
+    // First account for every actual physical frame, including a
+    // synthetic package initializer without an AST Body. No owner
+    // route may disappear into a source-only filtering decision.
+    for _,f:=range p.Functions{
+        if f==nil{return fail("actual complete ordinary frame roster")}
+        for _,bb:=range f.Blocks[1:]{for _,op:=range bb.Instrs{
+            if op.Symbol!=wrapper{continue}
+            if f!=entry||!reachable[bb.ID]||op.Op!=IRMethodRef{
+                return fail("wrapper caller is not structurally entry reachable in ordinary entry frame")
+            }
+        }}
+    }
+    // The initial receipt admits direct wrapper receivers only. A
+    // possible actual demanded adapter target equal to this wrapper
+    // cannot lend or evade direct-call custody (no points-to grant).
+    for _,d:=range q.dynamic{
+        if !q.boxed[d.ID]{continue}
+        for _,row:=range d.Methods{
+            if q.demanded[row.ID]&&q.methodSymbols[row.Selection]==wrapper{
+                return fail("initial direct wrapper profile excludes a demanded dynamic wrapper adapter")
+            }
+        }
+    }
     consumers:=0
     for _,f:=range p.Functions{
         if f==nil||f.Body==nil||f.Instance==0{continue}
@@ -810,11 +833,44 @@ func typedIRProjectedInterfaceAdapters(p *IRProgram,q *typedIRInterfacePlanner,p
             }
         }}
         for symbol:=range tracked{if loads[symbol]==0{return fail("unobserved wrapper public local recipient")}}
+        // Independently enumerate checked direct consumers of these
+        // exact source locals. Physical retargeting must neither
+        // silently disappear from the roster nor fabricate a caller.
+        expectedCalls:=map[IRSpan]*types.Var{}
+        observedCalls:=map[IRSpan]int{}
+        trackedObjects:=map[*types.Var]bool{}
+        for _,local:=range tracked{trackedObjects[local]=true}
+        duplicateSource:=false
+        ast.Inspect(f.Body,func(n ast.Node)bool{
+            if _,ok:=n.(*ast.FuncLit);ok{return false}
+            call,ok:=n.(*ast.CallExpr);if !ok{return true}
+            selector,ok:=ast.Unparen(call.Fun).(*ast.SelectorExpr);if !ok{return true}
+            base,ok:=ast.Unparen(selector.X).(*ast.Ident);if !ok{return true}
+            local,ok:=pkg.Info.Uses[base].(*types.Var);if !ok||!trackedObjects[local]{return true}
+            selection:=pkg.Info.Selections[selector]
+            if selection==nil||selection.Kind()!=types.MethodVal||!types.Identical(selection.Recv(),public){return true}
+            span:=p.SpanNode(call)
+            if span.File==0||expectedCalls[span]!=nil{duplicateSource=true}
+            expectedCalls[span]=local
+            return true
+        })
+        if duplicateSource{return fail("unique checked tracked public source consumer roster")}
         for _,bb:=range f.Blocks[1:]{for at,op:=range bb.Instrs{
-            if op.Op!=IRCallInterface||len(op.Inputs)==0||
-                !typedIRArchivedOwnerProjectionSame(typedIRArchivedOwnerProjectionValueType(p,f,op.Inputs[0]),public){continue}
+            if op.Op!=IRCallInterface{continue}
+            expected:=expectedCalls[op.Span]
+            if len(op.Inputs)==0||!typedIRArchivedOwnerProjectionSame(typedIRArchivedOwnerProjectionValueType(p,f,op.Inputs[0]),public){
+                if expected!=nil{return fail("actual tracked source consumer receiver differs")}
+                continue
+            }
             receiverRow:=rows[op.Inputs[0]]
-            if receiverRow.op.Op!=IRLoad||len(receiverRow.op.Places)!=1||tracked[f.Places[receiverRow.op.Places[0]].Symbol]==nil{continue}
+            var actual *types.Var
+            if receiverRow.op.Op==IRLoad&&len(receiverRow.op.Places)==1{
+                place:=f.Places[receiverRow.op.Places[0]]
+                if place.Kind==IRPlaceSymbol{actual=tracked[place.Symbol]}
+            }
+            if expected==nil&&actual==nil{continue}
+            if expected==nil||actual!=expected{return fail("actual tracked source consumer receiver differs")}
+            observedCalls[op.Span]++
             if f!=entry||!reachable[bb.ID]{return fail("actual public consumer must be entry reachable")}
             m,e:=irInterfaceMethodObject(p,op.Symbol);if e!=nil{return e}
             plan,e:=q.MethodFor(public,m);if e!=nil{return e}
@@ -877,6 +933,7 @@ func typedIRProjectedInterfaceAdapters(p *IRProgram,q *typedIRInterfacePlanner,p
             }
             consumers++
         }}
+        for span:=range expectedCalls{if observedCalls[span]!=1{return fail("actual complete checked tracked consumer roster")}}
     }
     if consumers==0||len(methods)==0{return fail("actual public dynamic consumer demand")}
     for _,a:=range alternatives{

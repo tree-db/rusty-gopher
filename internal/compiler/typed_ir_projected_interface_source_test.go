@@ -1,6 +1,7 @@
 package compiler
 
 import (
+    "go/ast"
     "go/constant"
     "go/types"
     "os"
@@ -283,6 +284,38 @@ func main(){
         bb.Instrs=append(next,saved[addressAt:]...)
         return func(){bb.Instrs=saved}
     })
+    checkMutation("retarget one checked standalone consumer to distractor","tracked source consumer receiver differs",func()func(){
+        var span IRSpan
+        ast.Inspect(mainFrame.Body,func(n ast.Node)bool{
+            stmt,ok:=n.(*ast.ExprStmt);if !ok{return true}
+            call,ok:=ast.Unparen(stmt.X).(*ast.CallExpr);if !ok{return true}
+            selector,ok:=ast.Unparen(call.Fun).(*ast.SelectorExpr);if !ok{return true}
+            base,ok:=ast.Unparen(selector.X).(*ast.Ident)
+            if ok&&base.Name=="first"&&selector.Sel.Name=="Value"{
+                if span.File!=0{t.Fatal("duplicate actual standalone source call")}
+                span=p.SpanNode(call)
+            }
+            return true
+        })
+        if span.File==0{t.Fatal("actual standalone source call")}
+        var sample *IRInstr
+        for bi:=range mainFrame.Blocks{for j:=range mainFrame.Blocks[bi].Instrs{
+            call:=&mainFrame.Blocks[bi].Instrs[j]
+            if call.Op!=IRCallInterface||call.Span!=span||len(call.Inputs)==0{continue}
+            for bj:=range mainFrame.Blocks{for at:=range mainFrame.Blocks[bj].Instrs{
+                op:=&mainFrame.Blocks[bj].Instrs[at]
+                if op.Op==IRLoad&&len(op.Results)==1&&op.Results[0]==call.Inputs[0]{
+                    if sample!=nil{t.Fatal("duplicate actual standalone receiver producer")}
+                    sample=op
+                }
+            }}
+        }}
+        if sample==nil||len(sample.Places)!=1||mainFrame.Places[sample.Places[0]].Symbol!=firstSymbol{
+            t.Fatal("actual checked tracked receiver")
+        }
+        saved:=sample.Places[0];sample.Places[0]=address.Places[0]
+        return func(){sample.Places[0]=saved}
+    })
     checkMutation("extra actual public method argument","public method consumer argument and result arity",func()func(){
         var scalar IRValueID
         for bi:=range mainFrame.Blocks{
@@ -320,6 +353,9 @@ func main(){
         {"retained method",prefix+strings.Replace(original,"    first.Value()","    first.Value(); saved := first.Value; println(saved())",1),"method values and expressions"},
         {"method expression",prefix+strings.Replace(original,"    first.Value()","    first.Value(); println(View.Value(first))",1),"method values and expressions"},
         {"recipient alias",prefix+strings.Replace(original,"    first.Value()","    first.Value(); copied := first; println(copied.Value())",1),"recipient beyond nil or direct public method"},
+        {"synthetic package initializer",prefix+"var startupView,startupErr=NewGate(20,false).Open(3,4,true)\n"+original,"entry reachable"},
+        {"demanded dynamic wrapper route",prefix+"type Opener interface {Open(int,int,bool)(View,error)}\nvar escapedView View\n"+
+            strings.Replace(original,"    first.Value()","    first.Value(); var route Opener=a; escapedView,e=route.Open(3,4,true);println(escapedView!=nil,e==nil)",1),"demanded dynamic wrapper adapter"},
     }{
         t.Run(control.name,func(t *testing.T){
             p,q,spec:=typedIRProjectedInterfaceSourceFixture(t,t.TempDir(),control.source)
