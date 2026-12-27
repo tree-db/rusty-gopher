@@ -125,8 +125,8 @@ func typedIROwnedForwardedFactoryRenderFor(p *IRProgram,contract *typedIROwnedLi
     if err!=nil{return nil,err}
     // These independently bound, non-Go class and lower inputs remain
     // separate from the checked original source declaration.
-    classABI,err:=digest("go2rust-forwarded-factory-class-observer/v1",source.Factory.RootGate.GuardSHA256,
-        source.Factory.RootGate.RootMethod,source.CandidateABI,source.Factory.ExcludedClassValue,source.Factory.SelectedConcrete,
+    classABI,err:=digest("go2rust-forwarded-factory-class-observer/v2",source.Factory.RootGate.GuardSHA256,
+        source.Factory.RootGate.RootMethod,source.RootClassMethod.ID,source.RootClassMethod.GoSHA256,source.RootClassMethod.DeclarationSHA256,source.RootClassMethod.BodySHA256,source.CandidateABI,source.Factory.ExcludedClassValue,source.Factory.SelectedConcrete,
         source.Factory.Inventory.ConcreteAlternatives,hand+names.SelectedClassObserver)
     if err!=nil{return nil,err}
     lowerABI,err:=digest("go2rust-forwarded-factory-selected-lower/v1",prior.ABISHA256,source.ForwardedDeclaration,

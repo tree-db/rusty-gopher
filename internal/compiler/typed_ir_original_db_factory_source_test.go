@@ -84,6 +84,8 @@ func typedIRActualOriginalDBFactorySource(p *IRProgram,profile *typedIROwnedBool
         if candidate.Declaration!=d.id||candidate.DeclarationSHA256!=d.declSHA||candidate.BodySHA256!=d.bodySHA||
             candidate.ForwardedDeclaration!="go.method/v1:treedb.dev/internal/tree#Tree."+d.name||candidate.FieldOrdinal!=3||
             candidate.PublicInterface!="treedb.dev/engine/iterator#Iterator"||len(candidate.Factory.Inventory.ConcreteAlternatives)<2||
+            candidate.RootClassMethod.ID!="go.method/v1:treedb.dev/internal/node#Node.Type"||candidate.RootClassMethod.GoSHA256!="44d48f9ca5df72f54efdc028e602ed933a13f366de6eec4d9768ba71dc0a4c33"||
+            candidate.RootClassMethod.DeclarationSHA256!="77f7e506adb48e0bb2893da311dcb43ab81480cafe75e0284d64950fe1861cd6"||candidate.RootClassMethod.BodySHA256!="b50f8d1bf4ac7dfed3ec670d94c2c33b54c916d40e358a9e52fc31f66ffd0420"||
             candidate.SourceABI==d.priorABI||candidate.CandidateABI==d.priorABI||candidate.CandidateABI==candidate.SourceABI||
             !candidate.Guard.RequiresSequentialCaller||candidate.Guard.SourceError!="treedb.dev/readonly#ErrClosed"||
             !candidate.NeedsIndependentOwnerGuard||!candidate.NeedsIndependentFactoryAdmission||!candidate.NeedsIndependentLiveParentChild||!candidate.NeedsIndependentErrorIdentity{return fail("different exact candidate ABI and inactive obligations")}

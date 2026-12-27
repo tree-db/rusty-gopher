@@ -23,7 +23,6 @@ var _ = middle.SelectedMarker
 type Config struct{ Dir string }
 type Parent struct { closed atomic.Bool; tree *Tree; other *Tree }
 type Root struct { kind int }
-func (r *Root) Kind() int { return r.kind }
 type Tree struct { root Root; opaque Wide }
 type Public interface {
     Valid() bool
@@ -84,6 +83,9 @@ func main(){}
 `)
     root:=archiveTestMakeFixture(t,archiveTestVariation{mainModule:"example.test/owned-factory-caller",main:string(source),
         base:"package base\nconst Marker = 1\n",middle:"package middle\nimport \"example.test/base\"\nconst SelectedMarker = base.Marker\n"})
+    getterFile:=filepath.Join(root,"root_class_method.go")
+    getterBytes:=[]byte("package main\nfunc (r *Root) Kind() int { return r.kind }\n")
+    if err:=os.WriteFile(getterFile,getterBytes,0600);err!=nil{t.Fatal(err)}
     cursorFile:=filepath.Join(root,"cursor_source.go")
     cursorBytes:=[]byte(`package main
 func (tr *Tree) cursor(start,end []byte) Wide {
@@ -164,6 +166,7 @@ func (tr *Tree) cursor(start,end []byte) Wide {
     directions:=[]string{"Iterator","ReverseIterator"}
     var projections []*typedIROwnedFactoryPublicProjection
     var candidates []*typedIROwnedForwardedFactoryCandidate
+    var renders []*typedIROwnedForwardedFactoryRendered
     for i,d:=range directions{
         origin,lower:=methods(owner,d),methods(tree,d)
         contract,e:=typedIROwnedLifecycleContractFor(p,owner,origin,"derive_owned_interface",child);if e!=nil{t.Fatal(e)}
@@ -187,6 +190,7 @@ func (tr *Tree) cursor(start,end []byte) Wide {
             !rendered.NeedsIndependentOriginalErrorIdentity||!rendered.NeedsIndependentLiveOwnerAndClass||
             rendered.PriorManifestSHA256!=binding.ManifestSHA256||rendered.PriorLibrarySHA256!=binding.LibrarySHA256||
             len(candidate.AlternateGateProof)==0||!strings.Contains(rendered.Rust,"admit_class(state)")||!strings.Contains(rendered.Rust,"crate::hand_operations::"+prior.Hand+"(state, start, end)"){t.Fatalf("actual private neutral render %s: %v",d,e)}
+        renders=append(renders,rendered)
         // Three matching caller strings are not independent authorization.
         wrongPrior,wrongDescriptor,wrongNames:=prior,descriptors[prior.ID],names
         otherHand:="reverse_iterator";if prior.Hand==otherHand{otherHand="iterator"}
@@ -237,33 +241,36 @@ func (tr *Tree) cursor(start,end []byte) Wide {
     if err!=nil||!reflect.DeepEqual(restored,caller){t.Fatal("different restored actual neutral source caller",err)}
     if err=p.checkSourceSnapshot();err!=nil{t.Fatal(err)}
     // Each alternative is freshly typechecked from a new source graph.
-    freshFactory:=func()(*typedIROwnedForwardedFactoryCandidate,*typedIROwnedFactoryPublicProjection,error){
-        q,e:=loadTypedIROwnedArchiveAuthor(root,".");if e!=nil{return nil,nil,e}
-        o,e:=typedIROwnedV11CheckedNamed(q,path,"Parent");if e!=nil{return nil,nil,e}
-        c,e:=typedIROwnedV11CheckedNamed(q,path,"Cursor");if e!=nil{return nil,nil,e}
-        alt,e:=typedIROwnedV11CheckedNamed(q,path,"otherCursor");if e!=nil{return nil,nil,e}
-        tr,e:=typedIROwnedV11CheckedNamed(q,path,"Tree");if e!=nil{return nil,nil,e}
-        contract,e:=typedIROwnedLifecycleContractFor(q,o,methods(o,"Iterator"),"derive_owned_interface",c);if e!=nil{return nil,nil,e}
+    freshFactory:=func()(*typedIROwnedForwardedFactoryCandidate,*typedIROwnedFactoryPublicProjection,*typedIROwnedForwardedFactoryRendered,error){
+        q,e:=loadTypedIROwnedArchiveAuthor(root,".");if e!=nil{return nil,nil,nil,e}
+        o,e:=typedIROwnedV11CheckedNamed(q,path,"Parent");if e!=nil{return nil,nil,nil,e}
+        c,e:=typedIROwnedV11CheckedNamed(q,path,"Cursor");if e!=nil{return nil,nil,nil,e}
+        alt,e:=typedIROwnedV11CheckedNamed(q,path,"otherCursor");if e!=nil{return nil,nil,nil,e}
+        tr,e:=typedIROwnedV11CheckedNamed(q,path,"Tree");if e!=nil{return nil,nil,nil,e}
+        contract,e:=typedIROwnedLifecycleContractFor(q,o,methods(o,"Iterator"),"derive_owned_interface",c);if e!=nil{return nil,nil,nil,e}
         qp:=q.SourcePackage(q.packageIDs[o.Obj().Pkg()])
         rootError:=qp.Type.Scope().Lookup("ErrClosed").(*types.Var)
         field:=o.Underlying().(*types.Struct).Field(1)
         lower:=methods(tr,"Iterator")
         candidate,e:=typedIROwnedForwardedFactorySourceFor(q,contract,"closed",rootError,field,lower)
-        if e!=nil{return nil,nil,e}
+        if e!=nil{return nil,nil,nil,e}
         projection,e:=typedIROwnedFactoryPublicProjectionFor(q,contract,"closed",rootError,field,lower,[]*types.Named{c,alt})
-        return candidate,projection,e
+        if e!=nil{return nil,nil,nil,e}
+        prior,descriptor,names:=renders[0].PriorSource,renders[0].PriorDescriptor,renders[0].Names
+        rendered,e:=typedIROwnedForwardedFactoryRenderFor(q,contract,"closed",rootError,field,lower,prior,descriptor,authored.ErrorRoots[0],names,binding)
+        return candidate,projection,rendered,e
     }
     if err=os.WriteFile(gateFile,[]byte("package main\nconst AlternateClass=8\n"),0600);err!=nil{t.Fatal(err)}
-    changed,changedProjection,e:=freshFactory()
-    if e!=nil||changed==nil||changed.Factory.ExcludedClassValue!="8"||changed.CandidateABI==projections[0].FactorySourceABI||changedProjection==nil||changedProjection.ProjectionABI==projections[0].ProjectionABI{t.Fatal("fresh excluded class value changes candidate ABI",e)}
+    changed,changedProjection,changedRender,e:=freshFactory()
+    if e!=nil||changed==nil||changed.Factory.ExcludedClassValue!="8"||changed.CandidateABI==projections[0].FactorySourceABI||changedProjection==nil||changedProjection.ProjectionABI==projections[0].ProjectionABI||changedRender==nil||changedRender.ClassObservationABI==renders[0].ClassObservationABI{t.Fatal("fresh excluded class value changes candidate ABI",e)}
     if err=os.WriteFile(gateFile,gateBytes,0600);err!=nil{t.Fatal(err)}
     changedBody:=strings.Replace(string(cursorBytes),"visible:true","visible:false",1)
     if changedBody==string(cursorBytes){t.Fatal("intermediate source edit anchor")}
     if err=os.WriteFile(cursorFile,[]byte(changedBody),0600);err!=nil{t.Fatal(err)}
-    changed,changedProjection,e=freshFactory()
+    changed,changedProjection,changedRender,e=freshFactory()
     if e!=nil||changed==nil||changed.SourceABI!=candidates[0].SourceABI||changed.ForwardedBodySHA256!=candidates[0].ForwardedBodySHA256||
         changed.Factory.RootGate.GuardSHA256!=candidates[0].Factory.RootGate.GuardSHA256||
-        changed.FactoryChainSHA256==candidates[0].FactoryChainSHA256||changed.CandidateABI==candidates[0].CandidateABI||changedProjection==nil||changedProjection.ProjectionABI==projections[0].ProjectionABI{
+        changed.FactoryChainSHA256==candidates[0].FactoryChainSHA256||changed.CandidateABI==candidates[0].CandidateABI||changedProjection==nil||changedProjection.ProjectionABI==projections[0].ProjectionABI||changedRender==nil||changedRender.ClassObservationABI==renders[0].ClassObservationABI{
         t.Fatal("intermediate-only changed source chain must change candidate ABI",e)
     }
     for _,bad:=range []struct{source,reason string}{
@@ -274,9 +281,23 @@ func (tr *Tree) cursor(start,end []byte) Wide {
     }{
         if bad.source==string(cursorBytes){t.Fatal("neutral adverse source anchor")}
         if err=os.WriteFile(cursorFile,[]byte(bad.source),0600);err!=nil{t.Fatal(err)}
-        if candidate,projection,e:=freshFactory();e==nil||candidate!=nil||projection!=nil||!strings.Contains(e.Error(),bad.reason){t.Fatal("unproved fresh alternate source accepted or wrong refusal",e)}
+        if candidate,projection,render,e:=freshFactory();e==nil||candidate!=nil||projection!=nil||render!=nil||!strings.Contains(e.Error(),bad.reason){t.Fatal("unproved fresh alternate source accepted or wrong refusal",e)}
     }
     if err=os.WriteFile(cursorFile,cursorBytes,0600);err!=nil{t.Fatal(err)}
-    restoredFactory,restoredProjection,e:=freshFactory()
-    if e!=nil||restoredFactory==nil||restoredFactory.CandidateABI!=projections[0].FactorySourceABI||restoredProjection==nil||restoredProjection.ProjectionABI!=projections[0].ProjectionABI{t.Fatal("restored fresh factory source",e)}
+    // The actual class accessor is in a separate source file and is not
+    // in the interface-returning forwarding inventory. Only its body
+    // changes; the checked class gate and complete chain stay identical.
+    changedGetter:=[]byte("package main\nfunc (r *Root) Kind() int { return r.kind+1 }\n")
+    if err=os.WriteFile(getterFile,changedGetter,0600);err!=nil{t.Fatal(err)}
+    changed,changedProjection,changedRender,e=freshFactory()
+    if e!=nil||changed==nil||changed.RootClassMethod.ID!=candidates[0].RootClassMethod.ID||
+        changed.RootClassMethod.BodySHA256==candidates[0].RootClassMethod.BodySHA256||
+        changed.FactoryChainSHA256!=candidates[0].FactoryChainSHA256||changed.Factory.RootGate.GuardSHA256!=candidates[0].Factory.RootGate.GuardSHA256||
+        changed.CandidateABI==candidates[0].CandidateABI||changedProjection==nil||changedProjection.ProjectionABI==projections[0].ProjectionABI||
+        changedRender==nil||changedRender.ClassObservationABI==renders[0].ClassObservationABI{
+        t.Fatal("accessor body-only edit must change source and class-observer ABI",e)
+    }
+    if err=os.WriteFile(getterFile,getterBytes,0600);err!=nil{t.Fatal(err)}
+    restoredFactory,restoredProjection,restoredRender,e:=freshFactory()
+    if e!=nil||restoredFactory==nil||restoredFactory.CandidateABI!=projections[0].FactorySourceABI||restoredProjection==nil||restoredProjection.ProjectionABI!=projections[0].ProjectionABI||restoredRender==nil||restoredRender.ClassObservationABI!=renders[0].ClassObservationABI{t.Fatal("restored fresh factory source",e)}
 }

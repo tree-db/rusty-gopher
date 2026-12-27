@@ -30,9 +30,16 @@ func TestTypedIRActualOriginalIteratorValidFreshSourceProfile(t *testing.T){
     const selector="./cmd/rustygopher_source_author_valid"
     commandSource:="package main\n\nimport \"treedb.dev/readonly\"\n\nvar _ = readonly.Open\n\nfunc main() {}\n"
     publicCaller:=os.Getenv("RUSTY_GOPHER_ORIGINAL_DB_FACTORY_PUBLIC_CALLER")=="1"
+    domainCaller:=os.Getenv("RUSTY_GOPHER_ORIGINAL_DOMAIN_SOURCE")=="1"
+    if publicCaller&&domainCaller{t.Fatal("distinct source caller scope required")}
     if publicCaller{
         data,e:=os.ReadFile(filepath.Join("..","..","testdata/typed_ir/treedb_original_db_public_pair_component/native_public_probe.go"))
         if e!=nil||typedIRManualDigest(data)!=typedIRActualPublicCallerNativeSHA{t.Fatal("different exact tracked fresh source caller selector",e)}
+        commandSource=string(data)
+    }
+    if domainCaller{
+        data,e:=os.ReadFile(filepath.Join("..","..","testdata/typed_ir/treedb_original_domain_observer_component/native_domain_probe.go"))
+        if e!=nil||typedIRManualDigest(data)!=typedIRActualOriginalDomainNativeSHA{t.Fatal("different exact tracked selected concrete Domain caller",e)}
         commandSource=string(data)
     }
     check:=func()error{
@@ -48,6 +55,10 @@ func TestTypedIRActualOriginalIteratorValidFreshSourceProfile(t *testing.T){
         }{
             got,err:=gitResult(row.args...);if err!=nil{return err}
             if got!=row.want{return fmt.Errorf("different pinned original source or unique neutral selector: git %v got %q want %q",row.args,got,row.want)}
+        }
+        if domainCaller{
+            got,err:=gitResult("hash-object","internal/node/node.go")
+            if err!=nil||got!="19d2e66ed14bf807759a152419c17c4abf7fd0e1"{return fmt.Errorf("different pinned original root class accessor: %v",err)}
         }
         file:=filepath.Join(root,sourceCommand)
         actual,err:=filepath.EvalSymlinks(file);if err!=nil||actual!=file{return fmt.Errorf("different exact neutral source selector: %v",err)}
@@ -184,7 +195,7 @@ func TestTypedIRActualOriginalIteratorValidFreshSourceProfile(t *testing.T){
         }
     }
     if selectedSource!=1||selectedLocal==0||mutatedControl!=1{selectedFailure("different complete selected original parser custody: %d neutral, %d local, %d adjacent control",selectedSource,selectedLocal,mutatedControl)}
-    if publicCaller{t.Logf("actual original selected local parser Git blobs matched %d; one exact fresh public caller source selector; authenticated archive external source policy unchanged",selectedLocal)}else{t.Logf("actual original selected local parser Git blobs matched %d; one neutral source selector exact; authenticated archive external source policy unchanged",selectedLocal)}
+    if publicCaller{t.Logf("actual original selected local parser Git blobs matched %d; one exact fresh public caller source selector; authenticated archive external source policy unchanged",selectedLocal)}else if domainCaller{t.Logf("actual original selected local parser Git blobs matched %d; one exact selected concrete Domain observer selector; authenticated archive external source policy unchanged",selectedLocal)}else{t.Logf("actual original selected local parser Git blobs matched %d; one neutral source selector exact; authenticated archive external source policy unchanged",selectedLocal)}
     const selectedID="go.method/v1:treedb.dev/internal/tree#Iterator.Valid"
     profile,report,err:=typedIROwnedBoolObserverFreshProfileFor(p,intentRaw,library.Operations,selectedID,
         "generated_iterator_valid","Child","crate::hand_operations::valid_observations",lower)
@@ -240,6 +251,17 @@ func TestTypedIRActualOriginalIteratorValidFreshSourceProfile(t *testing.T){
         publicCallerReceipt,err=typedIRActualOriginalPublicCallerSource(p,profile,pinned(owned+"library-adapters.json","f8c90c3d76c2c91a54883c245f549c1285aba2baf1dc3c1a1c22fa7562aefc23"),factorySummary)
         if err!=nil{sourceFailure("checked_public_caller",report,err)}
         publicCallerReceipt=append(append([]byte(nil),publicCallerReceipt...),'\n')
+    }
+    var domainReceipt []byte
+    if domainCaller{
+        if os.Getenv("RUSTY_GOPHER_ORIGINAL_DB_FACTORY_CHECKED_SOURCE")!="1"||
+            os.Getenv("RUSTY_GOPHER_ORIGINAL_DB_FACTORY_GENERATED_SOURCE")!="1"||
+            os.Getenv("RUSTY_GOPHER_ORIGINAL_DB_FACTORY_PUBLIC_PROJECTION")!="1"||len(factorySummary)!=2{
+            sourceFailure("checked_domain_caller_scope",report,fmt.Errorf("exact checked factory, projection and generated private source required"))
+        }
+        domainReceipt,err=typedIRActualOriginalRetainedBoundsSource(p,profile,factorySummary)
+        if err!=nil{sourceFailure("checked_domain_caller",report,err)}
+        domainReceipt=append(append([]byte(nil),domainReceipt...),'\n')
     }
     // Same source transaction, altered receipts cannot silently drop or
     // reclassify retained rows or claim an active hand/generated dual role.
@@ -380,6 +402,11 @@ func TestTypedIRActualOriginalIteratorValidFreshSourceProfile(t *testing.T){
         actual,e:=os.ReadFile(filepath.Join(stage,"selected-public-caller-source.json"))
         if e!=nil||!bytes.Equal(actual,publicCallerReceipt){sourceFailure("staged_public_caller_receipt",report,fmt.Errorf("different exact physical caller receipt: %v",e))}
     }
+    if len(domainReceipt)!=0{
+        write("selected-domain-observer-source.json",domainReceipt)
+        actual,e:=os.ReadFile(filepath.Join(stage,"selected-domain-observer-source.json"))
+        if e!=nil||!bytes.Equal(actual,domainReceipt){sourceFailure("staged_domain_observer_receipt",report,fmt.Errorf("different exact physical Domain source receipt: %v",e))}
+    }
     if err=p.checkSourceSnapshot();err!=nil{sourceFailure("final_source_snapshot",report,err)}
     if err:=check();err!=nil{sourceFailure("final_checkout_custody",report,err)}
     // The output is still the initially empty exclusive refusal
@@ -401,6 +428,9 @@ func TestTypedIRActualOriginalIteratorValidFreshSourceProfile(t *testing.T){
     }
     if len(publicCallerReceipt)!=0{
         t.Logf("ACTUAL checked selected public caller published receipt SHA256=%s bytes=%d; private selected only, no general public box or owner admission",typedIRManualDigest(publicCallerReceipt),len(publicCallerReceipt))
+    }
+    if len(domainReceipt)!=0{
+        t.Logf("ACTUAL checked selected concrete wider-only Domain observer published receipt SHA256=%s bytes=%d; no original slice return, public member, owner or runtime authority",typedIRManualDigest(domainReceipt),len(domainReceipt))
     }
     if len(priorKeyCopyReceipt)!=0&&len(valueCopyReceipt)!=0{
         t.Logf("ACTUAL preserved original KeyCopy source-only receipt=%s (no original app or lower behavior executed)",priorKeyCopyReceipt)

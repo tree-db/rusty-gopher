@@ -27,6 +27,7 @@ type typedIROwnedForwardedFactoryCandidate struct {
     Factory *typedIROwnedV11FactorySourceObservation `json:"factory_alternatives"`
     ForwardSpan IRSpan `json:"forward_span"`
     ForwardSHA256 string `json:"forward_sha256"`
+    RootClassMethod typedIRDiagnosticDeclaration `json:"checked_root_class_method_source"`
     FactoryChainSHA256 string `json:"factory_chain_sha256"`
     CandidateABI string `json:"candidate_abi"`
     AlternateGateProof []typedIROwnedFactoryAlternateReturnProof `json:"alternate_gate_proof"`
@@ -102,6 +103,8 @@ func typedIROwnedForwardedFactorySourceFor(p *IRProgram, contract *typedIROwnedL
     }
     coverage,err:=typedIROwnedFactoryAlternateGateCoverage(p,factory)
     if err!=nil{return nil,err}
+    classSource,err:=typedIROwnedFactoryRootClassMethodSource(p,factory)
+    if err!=nil{return nil,err}
     span:=p.Span(file,ret)
     sha,err:=typedIRManualMaintenanceRegionSHA(p,file,ret)
     if err!=nil{return nil,err}
@@ -116,10 +119,10 @@ func typedIROwnedForwardedFactorySourceFor(p *IRProgram, contract *typedIROwnedL
     chain,err:=json.Marshal([]any{factory.Inventory.Declarations,factory.Inventory.Returns,factory.Inventory.Calls})
     if err!=nil{return nil,err}
     chainSHA:=typedIRManualDigest(chain)
-    raw,err:=json.Marshal([]any{"go2rust-checked-forwarded-interface-factory-source/v3",now.ABI,guard.ABISHA256,
+    raw,err:=json.Marshal([]any{"go2rust-checked-forwarded-interface-factory-source/v4",now.ABI,guard.ABISHA256,
         lowerNode.row.ID,lowerNode.row.BodySHA256,idx,[]int{0,1},publicID,lowerID,
         factory.RootGate.Declaration.ID,factory.RootGate.Declaration.BodySHA256,factory.RootGate.RootMethod,
-        factory.RootGate.GuardSHA256,factory.RootGate.RootParameter,factory.RootGate.ExcludedClass,factory.ExcludedClassValue,coverage,chainSHA})
+        factory.RootGate.GuardSHA256,factory.RootGate.RootParameter,factory.RootGate.ExcludedClass,factory.ExcludedClassValue,coverage,chainSHA,classSource.ID,classSource.GoSHA256,classSource.DeclarationSHA256,classSource.BodySHA256})
     if err!=nil{return nil,err}
     if err=p.checkSourceSnapshot();err!=nil{return nil,err}
     return &typedIROwnedForwardedFactoryCandidate{Declaration:now.Declaration.ID,SourceABI:now.ABI,
@@ -127,7 +130,7 @@ func typedIROwnedForwardedFactorySourceFor(p *IRProgram, contract *typedIROwnedL
         ForwardedDeclaration:lowerNode.row.ID,ForwardedBodySHA256:lowerNode.row.BodySHA256,Field:field.Name(),FieldOrdinal:idx,
         ArgumentOrdinals:[]int{0,1},PublicInterface:publicID,
         LowerInterface:lowerID,Guard:guard,Factory:factory,
-        ForwardSpan:span,ForwardSHA256:sha,FactoryChainSHA256:chainSHA,CandidateABI:typedIRManualDigest(raw),AlternateGateProof:coverage,NeedsIndependentOwnerGuard:true,
+        ForwardSpan:span,ForwardSHA256:sha,RootClassMethod:classSource,FactoryChainSHA256:chainSHA,CandidateABI:typedIRManualDigest(raw),AlternateGateProof:coverage,NeedsIndependentOwnerGuard:true,
         NeedsIndependentFactoryAdmission:true,NeedsIndependentLiveParentChild:true,NeedsIndependentErrorIdentity:true},nil
 }
 
@@ -329,4 +332,22 @@ func typedIROwnedFactoryAlternateGateCoverage(p *IRProgram,f *typedIROwnedV11Fac
     }
     if len(proofs)==0{return fail("actual alternate returns")}
     return proofs,nil
+}
+
+// The integer-returning root accessor is outside the interface-return
+// forwarding inventory. Rejoin its actual checked source body directly
+// from the same proved original guard, not a separately supplied name.
+func typedIROwnedFactoryRootClassMethodSource(p *IRProgram,f *typedIROwnedV11FactorySourceObservation)(typedIRDiagnosticDeclaration,error){
+    fail:=func()(typedIRDiagnosticDeclaration,error){return typedIRDiagnosticDeclaration{},fmt.Errorf("unproved checked original root class accessor source")}
+    if p==nil||f==nil||f.RootGate==nil||f.RootGate.Declaration.origin==nil{return fail()}
+    gate,err:=typedIROwnedFactoryNodeFor(p,f.RootGate.Declaration.origin);if err!=nil{return typedIRDiagnosticDeclaration{},err}
+    if gate.row.ID!=f.RootGate.Declaration.ID||len(gate.decl.Body.List)==0||p.Span(gate.file,gate.decl.Body.List[0])!=f.RootGate.Guard{return fail()}
+    stmt,ok:=gate.decl.Body.List[0].(*ast.IfStmt);if !ok{return fail()}
+    bin,ok:=ast.Unparen(stmt.Cond).(*ast.BinaryExpr);if !ok||bin.Op!=token.NEQ{return fail()}
+    call,ok:=ast.Unparen(bin.X).(*ast.CallExpr);if !ok||call.Ellipsis.IsValid()||len(call.Args)!=0{return fail()}
+    target,sel:=typedIROwnedFactoryTarget(gate.pkg.Info,call);if target==nil||sel==nil{return fail()}
+    getter,err:=typedIROwnedFactoryNodeFor(p,target);if err!=nil{return typedIRDiagnosticDeclaration{},err}
+    if getter.row.ID!=f.RootGate.RootMethod||getter.row.origin!=target||getter.row.BodySHA256==""||
+        !typedIRManualCanonicalDigest(getter.row.GoSHA256)||!typedIRManualCanonicalDigest(getter.row.DeclarationSHA256)||!typedIRManualCanonicalDigest(getter.row.BodySHA256){return fail()}
+    return getter.row,nil
 }
