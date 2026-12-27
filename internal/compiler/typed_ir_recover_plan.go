@@ -313,6 +313,40 @@ func typedIRRecoverNamedContexts(p *IRProgram,q *typedIRInterfacePlanner,s *type
  return true
 }
 
+// The scalar recovery transaction may borrow only the ordinary sealed
+// canonical raw-byte strings.Index provider. Its source and physical
+// site roster stay the existing provider's authority; this is not a
+// stock initialization-order proof. Keep the same single-local-package
+// restriction even before the ordinary provider's startup guard lands,
+// and initially refuse explicit local initialization under this route.
+func typedIRRecoverIndexSites(p *IRProgram,q *typedIRInterfacePlanner)(map[typedIRRecoverSite]*typedIRCheckedExternalFunctionSite,bool){
+ if p==nil||q==nil||q.stock==nil{return nil,false}
+ provider:=q.stock.stringIndex
+ imported:=false
+ for _,pkg:=range p.Packages[1:]{
+  if pkg.Source==nil||pkg.Source.Type==nil||pkg.Source.Info==nil||!pkg.Source.Type.Complete(){return nil,false}
+  for _,dep:=range pkg.Source.Type.Imports(){
+   if len(p.Packages)!=2||provider==nil||!provider.sealed||provider.program!=p||provider.bindings!=q.familyBindings||
+      provider.origin==nil||provider.origin.Pkg()!=dep||!provider.owns(pkg.Source.Type,dep)||
+      !q.ownsStandardImport(pkg.Source.Type,dep)||len(pkg.InitFuncs)!=0||len(pkg.Source.Info.InitOrder)!=0{return nil,false}
+   imported=true
+  }
+ }
+ if !imported{return nil,provider==nil}
+ if provider==nil||len(provider.sites)==0{return nil,false}
+ roster:=map[typedIRRecoverSite]*typedIRCheckedExternalFunctionSite{}
+ for _,site:=range provider.sites{
+  if site==nil||site.caller==nil||site.caller.InitOwner||site.source==nil||
+     !provider.owns(site.source.Type,provider.origin.Pkg()){return nil,false}
+  key:=typedIRRecoverSite{site.caller,site.block,site.index}
+  if roster[key]!=nil{return nil,false}
+  current,err:=provider.checkedSite(site.caller,site.block,site.index)
+  if err!=nil||!site.same(current){return nil,false}
+  roster[key]=site
+ }
+ return roster,true
+}
+
 func prepareTypedIRRecover(p *IRProgram,q *typedIRInterfacePlanner)*typedIRRecoverPlan{
  if p==nil{return nil}
  trigger:=false
@@ -326,7 +360,7 @@ func prepareTypedIRRecover(p *IRProgram,q *typedIRInterfacePlanner)*typedIRRecov
     len(p.TestRoots)!=0||p.TestingPackage!=nil||p.TestingType!=nil||p.ownedV7!=nil||
     q==nil||q.program!=p||q.stock==nil||!q.stock.matches(p,q)||q.familyBindings==nil||q.familyBindings.Program!=p||
     q.inventoryPending||len(p.Packages)<2{return nil}
- for _,pkg:=range p.Packages[1:]{if pkg.Source==nil||pkg.Source.Type==nil||pkg.Source.Info==nil||!pkg.Source.Type.Complete()||len(pkg.Source.Type.Imports())!=0{return nil}}
+ indexSites,ok:=typedIRRecoverIndexSites(p,q);if !ok{return nil}
  s:=&typedIRRecoverPlan{program:p,literals:map[*IRFunction]typedIRRecoverLiteral{},formations:map[typedIRRecoverSite]typedIRRecoverLiteral{},registrations:map[typedIRRecoverSite]typedIRRecoverLiteral{},literalValues:map[*IRFunction]map[IRValueID]bool{},recoverCalls:map[typedIRRecoverSite]IRInstr{},panicCalls:map[typedIRRecoverSite]IRInstr{},defers:map[typedIRRecoverSite]IRInstr{},nilCalls:map[typedIRRecoverSite]IRInstr{},named:map[*IRFunction]bool{},namedRegistrations:map[typedIRRecoverSite]*IRFunction{}}
  frames:=map[*IRFunction]*typedIRRecoverFrame{}
  typ:=func(id IRTypeID)types.Type{if id==0||int(id)>=len(p.Types)||p.Types[id].ID!=id{return nil};return p.Types[id].Go}
@@ -449,6 +483,14 @@ func prepareTypedIRRecover(p *IRProgram,q *typedIRInterfacePlanner)*typedIRRecov
                 default:return nil
                 }
              }else{
+                if site:=indexSites[k];site!=nil{
+                   if f.InitOwner||len(i.Inputs)!=2||len(i.Results)>1||!scalar(i.Inputs)||!scalar(i.Results)||
+                      !reflect.DeepEqual(site.instruction,i){return nil}
+                   // The already authenticated provider's immutable raw
+                   // byte scan has no source panic or local call edge.
+                   delete(indexSites,k)
+                   continue
+                }
                 target:=typedIRRecoverDirect(p,q,f,i);if target==nil||f.InitOwner{return nil}
                 frame.calls=append(frame.calls,target)
              }
@@ -498,7 +540,7 @@ func prepareTypedIRRecover(p *IRProgram,q *typedIRInterfacePlanner)*typedIRRecov
     // No literal formation can be used in an ordinary callable slot.
     for _,block:=range f.Blocks[1:]{for j,i:=range block.Instrs{if i.Op==IRMakeClosure{if _,ok:=s.formations[typedIRRecoverSite{f,block.ID,j}];!ok{return nil}}}}
  }
- if !typedIRRecoverNamedContexts(p,q,s,frames){return nil}
+ if len(indexSites)!=0||!typedIRRecoverNamedContexts(p,q,s,frames){return nil}
  // All closure shells belong to one exact nonescaping literal formation;
  // all ordinary directly deferred/formed nil-capable targets are verified
  // trap-free and have no recover access or their own defer queue.
