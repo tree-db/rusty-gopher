@@ -816,7 +816,11 @@ func prepareTypedIRParentRegionCandidateWithMethods(p *IRProgram,q *typedIRInter
  for site,target:=range closures.edges{
   if !ordinaryMethodSite(site,target)||target.Closure==0||!closures.capturesTarget(target){return nil}
   if capture:=closures.captures[target];capture.owner!=nil{
-   if capture.owner!=site.f||!mixed[capture.owner]{return nil}
+   // A foreign certified terminal is an invocation of this
+   // actual private literal, not a capture storage owner. The mixed
+   // original entry and its exact selected nonshared slots remain
+   // independently fixed; no other foreign effect site gains access.
+   if !mixed[capture.owner]||capture.owner!=site.f&&!closures.exactCapturedFormalTerminal(site,target){return nil}
    for _,id:=range capture.slots{if slotOwners[id]!=capture.owner||slotNode[id]==0||shared[find(slotNode[id])]{return nil}}
   }
  }

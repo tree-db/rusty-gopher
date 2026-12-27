@@ -337,6 +337,37 @@ func main(){m:=map[int]int{1:2};out:=make(chan any,1);go worker(out);m[1]++;prin
  }{t.Run(row.name,func(t *testing.T){
   p,b,q:=typedIRCheckedParentDynamicRegionCommand(t,row.source)
   closures,ok:=prepareTypedIRRegionImmediateClosures(b)
+  if row.name=="captured-direct-literal"{
+   // This unchanged original case is now within the exact new
+   // private direct captured MethodVal-helper scope. Prove its one
+   // actual owner cell, genuine foreign terminal and final ordinary
+   // cut, rather than weakening the adjacent refusals.
+   entry:=p.Function(p.Entry)
+   if !ok||closures==nil||entry==nil||len(closures.directLiteralFormals)!=1||len(closures.captureOwners)!=1{
+    t.Fatal("actual newly supported private capture source receipt missing")
+   }
+   for target,receipt:=range closures.directLiteralFormals{
+    if target==nil||receipt==nil||!receipt.captured||receipt.owner!=entry||receipt.target!=target||
+       receipt.transfer==nil||!receipt.transfer.capturedLiteral||!receipt.transfer.helperMethod||
+       len(receipt.sites)!=2||len(target.Captures)!=1||!closures.capturesTarget(target)||
+       !closures.exactCapturedFormalTerminal(receipt.sites[1],target){
+     t.Fatal("actual exact new captured receiver helper/formal terminal receipt differs")
+    }
+    slot:=target.Captures[0]
+    object,ok:=p.Symbols[slot].Object.(*types.Var)
+    if !ok||object==nil||object.Name()!="delta"||b.locals[entry.Instance][object]!=slot||
+       closures.captureOwners[slot]!=entry{t.Fatal("actual selected original local capture cell differs")}
+    r:=prepareTypedIRParentRegion(p,q,true)
+    if r==nil||!r.owns(target)||!r.owns(receipt.transfer.helper)||r.mixed[receipt.transfer.helper]||
+       r.ordinaryCaptureCount(entry)!=1||!r.ordinaryCaptureSlot(entry,slot){
+     t.Fatal("actual new private captured receiver helper did not survive ordinary ownership")
+    }
+    plan,err:=prepareTypedIRSharedPointers(p,q)
+    if err!=nil||plan==nil||plan.region==nil||!plan.region.ordinaryCaptureSlot(entry,slot){t.Fatal("actual new private captured receiver carrier missing",err)}
+    if err=emitTypedIR(p,q);err!=nil{t.Fatal(err)}
+   }
+   return
+  }
   if row.worker{
    if !ok||closures==nil||len(closures.directLiteralFormals)!=1{t.Fatal("actual independent worker method/literal source receipt missing")}
    for _,receipt:=range closures.directLiteralFormals{if receipt==nil||receipt.owner==p.Function(p.Entry)||receipt.transfer==nil||!receipt.transfer.helperMethod{t.Fatal("actual worker source helper/target differs")}}

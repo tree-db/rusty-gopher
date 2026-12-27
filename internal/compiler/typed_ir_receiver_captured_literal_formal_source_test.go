@@ -5,6 +5,7 @@ import (
  "fmt"
  "os"
  "path/filepath"
+ "runtime"
  "slices"
  "go/ast"
  "go/constant"
@@ -515,6 +516,49 @@ func main(){r:=&Runner{rows:[]int{5}};count:=1;out:=make(chan any,1);go worker(o
 `},
  }
  for _,row:=range rows{t.Run(row.name,func(t *testing.T){
+  if row.name=="shared-worker-selected-cell"{
+   // This legal Go source has an actual shared mutable checked
+   // lexical cell in both literals. Its original worker Send gate
+   // already refuses before the downstream ordinary capture planner;
+   // measure that exact real lowerer result without bypassing it.
+   p:=frozenArrayCheckedPhysicalCommand(t,row.source)
+   p.StockProfile=&typedIRStockProfile{GoRoot:runtime.GOROOT(),GoVersion:"go1.26.3",GoOS:"linux",GoArch:"amd64",GoAMD64:"v1"}
+   b,err:=prepareTypedIRReachableFunctions(p)
+   entry:=p.Function(p.Entry)
+   if err!=nil||b==nil||entry==nil{t.Fatal("actual checked shared worker source graph missing",err)}
+   var goStmt *ast.GoStmt
+   var workerLiteral,callbackLiteral *ast.FuncLit
+   ast.Inspect(entry.Body,func(n ast.Node)bool{
+    switch q:=n.(type){
+    case *ast.GoStmt:
+     if lit,ok:=ast.Unparen(q.Call.Fun).(*ast.FuncLit);ok{
+      if goStmt!=nil{t.Fatal("duplicate original spawned worker literal")};goStmt=q;workerLiteral=lit
+     }
+    case *ast.CallExpr:
+     if selector,ok:=ast.Unparen(q.Fun).(*ast.SelectorExpr);ok&&selector.Sel.Name=="apply"&&len(q.Args)>0{
+      if lit,ok:=ast.Unparen(q.Args[0]).(*ast.FuncLit);ok{
+       if callbackLiteral!=nil{t.Fatal("duplicate original captured receiver callback")};callbackLiteral=lit
+      }
+     }
+    }
+    return true
+   })
+   if goStmt==nil||workerLiteral==nil||callbackLiteral==nil||workerLiteral==callbackLiteral{t.Fatal("actual original shared worker and callback source literals missing")}
+   worker:=b.Graph.Closure(b.Graph.closureIDs[entry.Instance][workerLiteral])
+   callback:=b.Graph.Closure(b.Graph.closureIDs[entry.Instance][callbackLiteral])
+   if worker==nil||callback==nil||len(worker.Captures)!=1||len(callback.Captures)!=1||
+      worker.Captures[0].Var==nil||worker.Captures[0].Var!=callback.Captures[0].Var||worker.Captures[0].Var.Name()!="count"||
+      worker.Captures[0].Owner!=entry.Decl||callback.Captures[0].Owner!=entry.Decl||
+      !worker.Captures[0].SharedCell||!callback.Captures[0].SharedCell{
+    t.Fatal("actual checked shared mutable lexical cell identity differs")
+   }
+   err=lowerTypedIRInstances(p,b)
+   failure,ok:=err.(irLowerFailure)
+   if !ok||failure.reason!=typedIRGoClosureCaptureRefusal||failure.span!=p.SpanNode(goStmt){
+    t.Fatal("actual immutable worker Send source refusal differs",err)
+   }
+   return
+  }
   p,b,q:=typedIRCheckedParentDynamicRegionCommand(t,row.source)
   entry:=p.Function(p.Entry);if entry==nil{t.Fatal("actual checked adjacent source owner missing")}
   captured:=0
