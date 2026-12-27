@@ -33,10 +33,16 @@ func main(){
     a.IDs[:1][0]=91;a.Arena[:1][0].Offset=909;a.Entries[:1][0].Tag=9
     need(ids[0]==10&&ids[1]==91&&ids[2]==30&&ids[3]==40&&arena[0].Offset==100&&arena[1].Offset==909&&arena[2].Offset==300&&arena[3].Offset==400&&entries[0].Tag==1&&entries[1].Tag==9&&entries[2].Tag==3)
     need(oldIDs[0]==91&&oldArena[0].Offset==909&&oldEntries[0].Tag==9&&oldEntries[0].Values[0].Offset==909&&oldEntries[0].Values[0].Parts==[2]uint8{3,4})
-    a.Reset();need(len(a.IDs)==0&&cap(a.IDs)==3&&len(a.Arena)==0&&cap(a.Arena)==3&&len(a.Entries)==0&&cap(a.Entries)==2&&a.OtherIDs[0]==71&&a.Keep==77)
+    ids2:=[]uint32{50,60,70,80};arena2:=[]base.ResetValue{{Offset:500,Parts:[2]uint8{1,2}},{Offset:600,Parts:[2]uint8{3,4}},{Offset:700,Parts:[2]uint8{5,6}},{Offset:800,Parts:[2]uint8{7,8}}}
+    entries2:=[]base.ResetEntry{{Tag:4},{Tag:5,Values:arena2[1:3:3]},{Tag:6}}
+    a.Code=17;a.IDs=ids2[1:3:4];a.Arena=arena2[1:3:4];a.Entries=entries2[1:2:3]
+    saved2:=a.Entries[0].Values
+    a.Reset();need(a.Code==0&&len(a.IDs)==0&&cap(a.IDs)==3&&len(a.Arena)==0&&cap(a.Arena)==3&&len(a.Entries)==0&&cap(a.Entries)==2&&a.OtherIDs[0]==71&&a.Keep==77)
     need(oldIDs[0]==91&&oldIDs[1]==30&&oldArena[0].Offset==909&&oldArena[1].Offset==300&&oldEntries[0].Tag==9&&oldEntries[0].Values!=nil&&len(oldEntries[0].Values)==2&&cap(oldEntries[0].Values)==2&&oldEntries[0].Values[0].Offset==909&&oldEntries[0].Values[1].Offset==300)
+    need(ids2[1]==60&&arena2[1].Offset==600&&entries2[1].Tag==5&&saved2!=nil&&len(saved2)==2&&cap(saved2)==2&&saved2[0].Offset==600&&saved2[1].Offset==700)
     a.IDs[:2][1]=92;a.Arena[:2][1].Offset=919;a.Entries[:1][0].Tag=19
-    need(ids[0]==10&&ids[1]==91&&ids[2]==92&&ids[3]==40&&oldIDs[1]==92&&arena[0].Offset==100&&arena[1].Offset==909&&arena[2].Offset==919&&arena[3].Offset==400&&oldArena[1].Offset==919&&entries[0].Tag==1&&entries[1].Tag==19&&entries[2].Tag==3&&oldEntries[0].Tag==19&&nested[1].Offset==919&&oldEntries[0].Values[1].Offset==919&&nested[1].Parts==[2]uint8{5,6})
+    need(ids2[0]==50&&ids2[1]==60&&ids2[2]==92&&ids2[3]==80&&arena2[0].Offset==500&&arena2[1].Offset==600&&arena2[2].Offset==919&&arena2[3].Offset==800&&entries2[0].Tag==4&&entries2[1].Tag==19&&entries2[2].Tag==6&&saved2[1].Offset==919&&entries2[1].Values[1].Offset==919&&saved2[1].Parts==[2]uint8{5,6})
+    need(ids[0]==10&&ids[1]==91&&ids[2]==30&&ids[3]==40&&nested[1].Offset==300&&oldEntries[0].Tag==9)
     fmt.Println("plain/offset-write-alias-repeat ok")
     var nilNamed *base.NamedResetOwner;nilNamed.Reset();fmt.Println("named/nil-receiver ok")
     n:=base.NamedResetOwner{Code:65535,Keep:true};n.Reset();need(n.Code==0&&n.Keep&&n.Values==nil);fmt.Println("named/nil-fields ok")
@@ -45,8 +51,9 @@ func main(){
     values:=base.NamedSlice{11,22,33,44};n=base.NamedResetOwner{Code:50001,Keep:true,Values:values[1:3:4]};old:=n.Values;n.Reset()
     need(n.Code==0&&n.Keep&&n.Values!=nil&&len(n.Values)==0&&cap(n.Values)==3&&len(old)==2&&old[0]==22&&old[1]==33)
     n.Values[:1][0]=99;need(values[0]==11&&values[1]==99&&values[2]==33&&values[3]==44&&old[0]==99)
-    n.Reset();need(n.Code==0&&n.Keep&&len(n.Values)==0&&cap(n.Values)==3&&old[0]==99&&old[1]==33&&values[0]==11&&values[1]==99&&values[2]==33&&values[3]==44)
-    n.Values[:2][1]=88;need(values[0]==11&&values[1]==99&&values[2]==88&&values[3]==44&&old[0]==99&&old[1]==88)
+    values2:=base.NamedSlice{55,66,77,88};n.Code=12345;n.Values=values2[1:3:4];saved2Named:=n.Values
+    n.Reset();need(n.Code==0&&n.Keep&&len(n.Values)==0&&cap(n.Values)==3&&old[0]==99&&old[1]==33&&values[0]==11&&values[1]==99&&values[2]==33&&values[3]==44&&saved2Named[0]==66&&saved2Named[1]==77)
+    n.Values[:2][1]=89;need(values2[0]==55&&values2[1]==66&&values2[2]==89&&values2[3]==88&&saved2Named[1]==89&&old[1]==33)
     fmt.Println("named/offset-write-alias-repeat ok")
 }
 `
@@ -95,13 +102,18 @@ fn main(){
  let ev=a.@ENTRIES@.view(None,Some(1),None);let mut e=ev.get(0);e.@TAG@=9;ev.set(0,e);
  assert!(ids.get(0)==10&&ids.get(1)==91&&ids.get(2)==30&&ids.get(3)==40&&arena.get(0).@OFFSET@==100&&arena.get(1).@OFFSET@==909&&arena.get(2).@OFFSET@==300&&arena.get(3).@OFFSET@==400&&entries.get(0).@TAG@==1&&entries.get(1).@TAG@==9&&entries.get(2).@TAG@==3);
  assert!(old_ids.get(0)==91&&old_arena.get(0).@OFFSET@==909&&old_entries.get(0).@TAG@==9&&checkval(old_entries.get(0).@VALUES@.get(0),909,3,4));
+ let ids2=Slice::literal(vec![50,60,70,80]);let arena2=Slice::literal(vec![val(500,1,2),val(600,3,4),val(700,5,6),val(800,7,8)]);
+ let entries2=Slice::literal(vec![Entry{@TAG@:4,@VALUES@:Slice::default()},Entry{@TAG@:5,@VALUES@:arena2.view(Some(1),Some(3),Some(3))},Entry{@TAG@:6,@VALUES@:Slice::default()}]);
+ let saved2=entries2.get(1).@VALUES@;let mut armed=p.deref_place().load();armed.@CODE@=17;armed.@IDS@=ids2.view(Some(1),Some(3),Some(4));armed.@ARENA@=arena2.view(Some(1),Some(3),Some(4));armed.@ENTRIES@=entries2.view(Some(1),Some(2),Some(3));p.deref_place().store(armed);
  method::@SYMBOL@(p.clone());let a=p.deref_place().load();
- assert!(header(&a.@IDS@,false,0,3)&&header(&a.@ARENA@,false,0,3)&&header(&a.@ENTRIES@,false,0,2)&&a.@OTHER@.get(0)==71&&a.@KEEP@==77);
+ assert!(a.@CODE@==0&&header(&a.@IDS@,false,0,3)&&header(&a.@ARENA@,false,0,3)&&header(&a.@ENTRIES@,false,0,2)&&a.@OTHER@.get(0)==71&&a.@KEEP@==77);
  let saved=old_entries.get(0);assert!(old_ids.get(0)==91&&old_ids.get(1)==30&&old_arena.get(0).@OFFSET@==909&&old_arena.get(1).@OFFSET@==300&&saved.@TAG@==9&&header(&saved.@VALUES@,false,2,2)&&saved.@VALUES@.get(0).@OFFSET@==909&&saved.@VALUES@.get(1).@OFFSET@==300);
+ assert!(ids2.get(1)==60&&arena2.get(1).@OFFSET@==600&&entries2.get(1).@TAG@==5&&header(&saved2,false,2,2)&&saved2.get(0).@OFFSET@==600&&saved2.get(1).@OFFSET@==700);
  a.@IDS@.view(None,Some(2),None).set(1,92);
  let av=a.@ARENA@.view(None,Some(2),None);let mut v=av.get(1);v.@OFFSET@=919;av.set(1,v);
  let ev=a.@ENTRIES@.view(None,Some(1),None);let mut e=ev.get(0);e.@TAG@=19;ev.set(0,e);
- assert!(ids.get(0)==10&&ids.get(1)==91&&ids.get(2)==92&&ids.get(3)==40&&old_ids.get(1)==92&&arena.get(0).@OFFSET@==100&&arena.get(1).@OFFSET@==909&&arena.get(2).@OFFSET@==919&&arena.get(3).@OFFSET@==400&&old_arena.get(1).@OFFSET@==919&&entries.get(0).@TAG@==1&&entries.get(1).@TAG@==19&&entries.get(2).@TAG@==3&&old_entries.get(0).@TAG@==19&&nested.get(1).@OFFSET@==919&&old_entries.get(0).@VALUES@.get(1).@OFFSET@==919&&nested.get(1).@PARTS@.0==[5,6]);
+ assert!(ids2.get(0)==50&&ids2.get(1)==60&&ids2.get(2)==92&&ids2.get(3)==80&&arena2.get(0).@OFFSET@==500&&arena2.get(1).@OFFSET@==600&&arena2.get(2).@OFFSET@==919&&arena2.get(3).@OFFSET@==800&&entries2.get(0).@TAG@==4&&entries2.get(1).@TAG@==19&&entries2.get(2).@TAG@==6&&saved2.get(1).@OFFSET@==919&&entries2.get(1).@VALUES@.get(1).@OFFSET@==919&&saved2.get(1).@PARTS@.0==[5,6]);
+ assert!(ids.get(0)==10&&ids.get(1)==91&&ids.get(2)==30&&ids.get(3)==40&&nested.get(1).@OFFSET@==300&&old_entries.get(0).@TAG@==9);
  println!("plain/offset-write-alias-repeat ok");
 }
 `
@@ -120,9 +132,10 @@ fn main(){
  assert!(n.@CODE@==0&&n.@KEEP@&&header(&n.@VALUES@,false,0,3)&&old.len()==2&&old.get(0)==22&&old.get(1)==33);
  n.@VALUES@.view(None,Some(1),None).set(0,99);
  assert!(values.get(0)==11&&values.get(1)==99&&values.get(2)==33&&values.get(3)==44&&old.get(0)==99);
+ let values2=Slice::literal(vec![55,66,77,88]);let saved2=values2.view(Some(1),Some(3),Some(4));let mut armed=p.deref_place().load();armed.@CODE@=12345;armed.@VALUES@=saved2.clone();p.deref_place().store(armed);
  method::@SYMBOL@(p.clone());let n=p.deref_place().load();
- assert!(n.@CODE@==0&&n.@KEEP@&&header(&n.@VALUES@,false,0,3)&&old.get(0)==99&&old.get(1)==33&&values.get(0)==11&&values.get(1)==99&&values.get(2)==33&&values.get(3)==44);
- n.@VALUES@.view(None,Some(2),None).set(1,88);assert!(values.get(0)==11&&values.get(1)==99&&values.get(2)==88&&values.get(3)==44&&old.get(0)==99&&old.get(1)==88);
+ assert!(n.@CODE@==0&&n.@KEEP@&&header(&n.@VALUES@,false,0,3)&&old.get(0)==99&&old.get(1)==33&&values.get(0)==11&&values.get(1)==99&&values.get(2)==33&&values.get(3)==44&&saved2.get(0)==66&&saved2.get(1)==77);
+ n.@VALUES@.view(None,Some(2),None).set(1,89);assert!(values2.get(0)==55&&values2.get(1)==66&&values2.get(2)==89&&values2.get(3)==88&&saved2.get(1)==89&&old.get(1)==33);
  println!("named/offset-write-alias-repeat ok");
 }
 `

@@ -231,6 +231,10 @@ func NativeOwner(data []byte, flags uint8)([]byte,[]byte,error){
     bigFragment:=run("SplitBig",true)
     verify(bigFragment,2,3,2,false,"BigEndian")
     verifyFragment(bigFragment,16,2,"be","u16")
+    if q:=typedIRPrepareNeutralEndianReadRuntime(t,work,companion,source);q!=nil{
+        q.runEndianRead(t,"read_little32",fragment.Fragment.EndianReadReceipt,false)
+        q.runEndianRead(t,"read_big16",bigFragment.Fragment.EndianReadReceipt,true)
+    }
     wrongProfile:=run("SplitLittle",true,true)
     verify(wrongProfile,4,4,3,true,"LittleEndian")
     if wrongProfile.Fragment==nil||wrongProfile.Fragment.Status!="refused"||wrongProfile.Fragment.EndianReadReceipt!=nil||
