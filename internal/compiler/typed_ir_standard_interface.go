@@ -294,6 +294,11 @@ func (q *typedIRInterfacePlanner) ownsStandardImport(source,dep *types.Package)b
         return q.standardUses[source][dep]&&q.stock!=nil&&q.stock.matches(q.program,q)&&
             q.stock.mathPure!=nil&&q.stock.mathPure.ownsStandardImport(source,dep)
     }
+    // The ordinary raw-only strings receipt owns precisely its checked
+    // direct import edges. Reader-only transactions never prepare it.
+    if dep.Path()=="strings"&&q.stock!=nil&&q.stock.stringsRaw!=nil{
+        return q.standardUses[source][dep]&&q.stock.matches(q.program,q)&&q.stock.stringsRaw.ownsStandardImport(source,dep)
+    }
     if !q.standardUses[source][dep]{return false}
     if dep.Path()=="io"&&(q.stock==nil||!q.stock.matches(q.program,q)||!q.stock.ioStartup.owns(q.program,dep)){
         return false

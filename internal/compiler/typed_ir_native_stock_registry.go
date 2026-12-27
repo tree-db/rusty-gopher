@@ -72,6 +72,7 @@ type preparedTypedIRStock struct {
     order *preparedTypedIRStockOrder
     bits *typedIRBitsProvider
     mathPure *typedIRMathPureProvider
+    stringsRaw *typedIRStringsRawProvider
     bytesProvider *typedIRBytesProvider
     varints *typedIRVarintProvider
     utf8 *typedIRUTF8Provider
@@ -192,6 +193,7 @@ func prepareTypedIRStock(q *typedIRInterfacePlanner,b *typedIRInstanceBindings)(
     s.atomics,err=prepareTypedIRAtomicUint64Provider(p,profile,b);if err!=nil{return nil,err}
     s.bits,err=prepareTypedIRBitsProvider(p,bitsProfile);if err!=nil{return nil,err}
     s.mathPure,err=prepareTypedIRMathPureProvider(p,profile);if err!=nil{return nil,err}
+    s.stringsRaw,err=prepareTypedIRStringsRawProvider(p,b);if err!=nil{return nil,err}
     if directBytes{
         bytesProfile,err=authenticateTypedIRBytesSource(profile);if err!=nil{return nil,err}
     }
@@ -272,6 +274,11 @@ func prepareTypedIRStock(q *typedIRInterfacePlanner,b *typedIRInstanceBindings)(
                         // actual import into the common q startup ledger.
                         if err=q.recordStandardUse(f.Package,i.Symbol);err!=nil{return nil,err}
                     }
+                }
+                if s.stringsRaw!=nil&&s.stringsRaw.matchesSymbol(i.Symbol){
+                    if _,err=s.stringsRaw.checkCall(f,i);err!=nil{return nil,err}
+                    if err=s.checkExternalInstance(i);err!=nil{return nil,err}
+                    if err=q.recordStandardUse(f.Package,i.Symbol);err!=nil{return nil,err}
                 }
                 if s.mathPure!=nil&&s.mathPure.stock!=nil{
                     obj:=s.mathPure.symbol(i.Symbol)
@@ -364,6 +371,9 @@ func(e irRustEmitter) stockInstruction(i IRInstr)(string,bool,error){
     }
     if s.mathPure!=nil{
         if code,handled,err:=s.mathPure.instruction(e,i);handled||err!=nil{return code,handled,err}
+    }
+    if s.stringsRaw!=nil{
+        if code,handled,err:=s.stringsRaw.instruction(e,i);handled||err!=nil{return code,handled,err}
     }
     if s.bytesProvider!=nil{
         if code,handled,err:=s.bytesProvider.instruction(e,i);handled||err!=nil{return code,handled,err}
@@ -461,6 +471,9 @@ func(s *preparedTypedIRStock) appendAssets(p *IRProgram,q *typedIRInterfacePlann
     }
     if s.mathPure!=nil{
         if err:=s.mathPure.revalidate();err!=nil{return err}
+    }
+    if s.stringsRaw!=nil{
+        if err:=s.stringsRaw.revalidate();err!=nil{return err}
     }
     if s.bytesProvider!=nil&&len(s.bytesProvider.owners)!=0{
         current,err:=authenticateTypedIRBytesSource(s.profile)
