@@ -206,10 +206,7 @@ func(x *typedIRRetainedFormalTransferIndex) proveDirectOrigin(caller *typedIRRet
   // cannot distinguish a physically substituted same-type root.
   // Reuse the complete checked source value/place producer proof
   // for this new helper route before consuming either callable.
-  receiverProof:=&typedIRExplicitReceiverStorage{b:b,p:p,f:f,index:ix,source:ix.base.source,
-    activeValues:map[IRValueID]bool{},activePlaces:map[IRPlaceID]bool{},operandBlock:reference.block}
-  if actualMethod.ref.ReceiverBase==nil||actualMethod.ref.DeclaredReceiver==nil||
-     !receiverProof.value(actualMethod.ref.ReceiverBase,constructor.Inputs[0],actualMethod.ref.DeclaredReceiver,reference,0,true){return fail()}
+  if !typedIRRetainedBoundSampledReceiver(ix,actualMethod.ref,constructor,reference){return fail()}
  }else{
   var ok bool;helper,ok=typedIRRegionDirectTarget(b,f,call)
   if !ok{return fail()}
@@ -281,4 +278,35 @@ func(x *typedIRRetainedFormalTransferIndex) proveDirectOrigin(caller *typedIRRet
  if !ok||edge==nil{return fail()}
  edge.directLiteral=literal!=nil
  return edge,ident,true
+}
+
+// A bound method's actual lowerer samples an addressable checked
+// receiver with selectedReceiver: make the Place from the original
+// receiver expression, then load it at the full selector source node.
+// Ordinary non-addressable value evaluation instead retains the
+// receiver expression's own span. Authenticate the distinction and
+// reuse the complete checked physical place/value proof, never span
+// identity alone. The caller has independently established the
+// actual concrete method selection, target and formation.
+func typedIRRetainedBoundSampledReceiver(ix *typedIRStaticCallableIndex,ref typedIRCallableRef,ctor IRInstr,formation typedIRStaticCallablePosition)bool{
+ if ix==nil||ix.base==nil||ix.bindings==nil||ix.p==nil||ix.f==nil||ix.base.source==nil||
+    ix.base.source.Info==nil||ref.Kind!=typedIRBoundMethod||ref.DynamicInterface||
+    ref.ReceiverBase==nil||ref.ReceiverType==nil||ref.DeclaredReceiver==nil||len(ref.ReceiverPath)!=0||
+    !types.Identical(ref.ReceiverType,ref.DeclaredReceiver)||ctor.Op!=IRMethodRef||len(ctor.Inputs)!=1||
+    len(ctor.FieldPath)!=0||ctor.Span.File==0||!ix.instructionAt(formation,ctor){return false}
+ expr:=ref.ReceiverBase;want:=ref.DeclaredReceiver
+ proof:=&typedIRExplicitReceiverStorage{b:ix.bindings,p:ix.p,f:ix.f,index:ix,source:ix.base.source,
+  activeValues:map[IRValueID]bool{},activePlaces:map[IRPlaceID]bool{},operandBlock:formation.block}
+ if !typedIRMethodSiteIdentical(proof.actual(expr),want){return false}
+ value:=ctor.Inputs[0]
+ if !ix.base.source.Info.Types[ast.Unparen(expr)].Addressable(){
+  return proof.value(expr,value,want,formation,0,true)
+ }
+ sample,ok:=ix.producer(value);at:=ix.positions[value]
+ if !ok||ix.definitions[value]!=1||sample.Op!=IRLoad||!typedIRRetainedPlainLocalEffect(sample)||
+    sample.Symbol!=0||len(sample.Inputs)!=0||len(sample.Places)!=1||len(sample.Results)!=1||sample.Results[0]!=value||
+    sample.Span!=ctor.Span||at.block!=formation.block||!ix.dominates(at,formation)||
+    !typedIRMethodSiteIdentical(typedIRMethodSiteValueType(ix.p,ix.f,value),want)||
+    !typedIRMethodSiteIdentical(typedIRMethodSiteType(ix.p,sample.Type),want){return false}
+ return proof.place(expr,sample.Places[0],want,at,0)
 }
