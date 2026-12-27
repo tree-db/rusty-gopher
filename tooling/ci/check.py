@@ -422,7 +422,16 @@ def parity(cli):
                                  "crate::go_shared_empty_interface::SharedInterface",
                                  "std::thread::spawn(move ||"),
                         linked_runtime=("src/go_callable.rs", "src/go_memory.rs",
+                                        "src/go_shared_empty_interface.rs", "src/go_shared_memory.rs"))        ordinary_parity(ROOT, cli, env, native, tools/"cargo", w, check,
+                        fixture="parent-immutable-callable-formal-transfer-parity",
+                        expected_stderr=b"5 8 12 26 19 11 19 19 11 19 26 70 17\n",
+                        markers=("crate::go_callable::Func<",
+                                 "crate::go_memory::Slice<i64>",
+                                 "crate::go_shared_empty_interface::SharedInterface",
+                                 "std::thread::spawn(move ||"),
+                        linked_runtime=("src/go_callable.rs", "src/go_memory.rs",
                                         "src/go_shared_empty_interface.rs", "src/go_shared_memory.rs"))
+
 
 
 def initialized_library_public_guide_smoke(cli, go_env, rust_env, cargo, work):

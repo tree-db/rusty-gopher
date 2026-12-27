@@ -10,6 +10,11 @@ import (
 // Shared checked source/slot/value admission for the small structured
 // readable forms. This is not an alternate lowering or operation set.
 func typedIRReadableScalarBody(p *IRProgram,fn *IRFunction,plan *typedIRReadableModulePlan,branchOnly map[IRValueID]IRBlockID)(map[IRSymbolID]bool,bool){
+ return typedIRReadablePresentationBody(p,fn,plan,branchOnly,nil)
+}
+
+func typedIRReadablePresentationBody(p *IRProgram,fn *IRFunction,plan *typedIRReadableModulePlan,branchOnly map[IRValueID]IRBlockID,extra *typedIRReadableExtraReceipt)(map[IRSymbolID]bool,bool){
+ if extra!=nil&&!extra.valid(p,fn,plan){return nil,false}
  if p==nil||p.Compiler==nil||p.Compiler.fs==nil||plan==nil||plan.program!=p||fn==nil||fn.Symbol==0||
   int(fn.Symbol)>=len(p.Symbols)||p.Function(fn.Symbol)!=fn||
   fn.Instance==0||fn.Closure!=0||fn.InitOwner||fn.Receiver!=0||fn.ManualAdapter!=0||fn.localResource!=nil||
@@ -38,7 +43,7 @@ func typedIRReadableScalarBody(p *IRProgram,fn *IRFunction,plan *typedIRReadable
   for _,id:=range group{
    if id==0||int(id)>=len(p.Symbols){return nil,false}
    s:=p.Symbols[id]
-   if s.ID!=id||s.Kind!=IRSymbolVar||s.Package!=fn.Package||s.Global||s.External||!typedIRReadableScalarType(p,s.Type){return nil,false}
+   if s.ID!=id||s.Kind!=IRSymbolVar||s.Package!=fn.Package||s.Global||s.External||!typedIRReadableScalarType(p,s.Type)&&!extra.stringParam(p,fn,id){return nil,false}
    slots[id]=true
   }
  }
@@ -46,12 +51,12 @@ func typedIRReadableScalarBody(p *IRProgram,fn *IRFunction,plan *typedIRReadable
   place:=fn.Places[index]
   if place.ID!=IRPlaceID(index)||place.Kind!=IRPlaceSymbol||!slots[place.Symbol]||
    place.Parent!=0||place.Base!=0||place.Index!=0||len(place.Field)!=0||
-   !typedIRReadableScalarType(p,place.Type)||p.Symbols[place.Symbol].Type!=place.Type{return nil,false}
+   !typedIRReadableScalarType(p,place.Type)&&!extra.stringParam(p,fn,place.Symbol)||p.Symbols[place.Symbol].Type!=place.Type{return nil,false}
  }
  for index:=1;index<len(fn.Values);index++{
   value:=fn.Values[index]
   if value.ID!=IRValueID(index){return nil,false}
-  if !typedIRReadableScalarType(p,value.Type)&&!(branchOnly[value.ID]!=0&&typedIRReadableUntypedBool(p,value.Type)){return nil,false}
+  if !typedIRReadableScalarType(p,value.Type)&&!extra.stringValue(p,fn,value.ID)&&!(branchOnly[value.ID]!=0&&typedIRReadableUntypedBool(p,value.Type)){return nil,false}
  }
  return slots,true
 }
@@ -134,18 +139,24 @@ func typedIRReadableBranchSources(p *IRProgram,fn *IRFunction,branchOnly map[IRV
 
 // The original admitted instruction shapes are unchanged. Definition and
 // use dominance is authenticated independently for the complete actual CFG.
+func typedIRReadableInstructionMetadata(i IRInstr)bool{
+ return !(i.Callee!=0||i.Instance!=0||i.Closure!=0||i.Receiver!=0||i.DeclaringReceiver!=0||
+  len(i.FieldPath)!=0||i.Spread||i.Ellipsis||i.BoundMask!=0||len(i.CompositeKeys)!=0||
+  len(i.SelectCases)!=0||i.SelectDefault||i.Index!=0||i.Op!=IRConst&&i.Constant!=nil||
+  i.Op!=IRDeclare&&i.Op!=IRZero&&i.Symbol!=0||i.Op!=IRUnary&&i.Op!=IRBinary&&i.Token!=token.ILLEGAL)
+}
+
 func typedIRReadableScalarInstructionShape(p *IRProgram,fn *IRFunction,blockID IRBlockID,i IRInstr,slots map[IRSymbolID]bool,branchOnly map[IRValueID]IRBlockID)bool{
-  if i.Callee!=0||i.Instance!=0||i.Closure!=0||i.Receiver!=0||i.DeclaringReceiver!=0||
-   len(i.FieldPath)!=0||i.Spread||i.Ellipsis||i.BoundMask!=0||len(i.CompositeKeys)!=0||
-   len(i.SelectCases)!=0||i.SelectDefault||i.Index!=0||
+ return typedIRReadableScalarInstructionReceipt(p,fn,blockID,i,slots,branchOnly,false)
+}
+
+func typedIRReadableScalarInstructionReceipt(p *IRProgram,fn *IRFunction,blockID IRBlockID,i IRInstr,slots map[IRSymbolID]bool,branchOnly map[IRValueID]IRBlockID,remainder bool)bool{
+  if !typedIRReadableInstructionMetadata(i)||
    i.Type!=0&&!typedIRReadableScalarType(p,i.Type)&&!(len(i.Results)==1&&branchOnly[i.Results[0]]==blockID&&
     typedIRReadableUntypedBool(p,i.Type)&&(i.Op==IRBinary&&typedIRReadableComparison(i.Token)||
-     i.Op==IRConst&&i.Constant!=nil&&i.Constant.Kind()==constant.Bool))||
-   i.Op!=IRConst&&i.Constant!=nil{return false}
+     i.Op==IRConst&&i.Constant!=nil&&i.Constant.Kind()==constant.Bool)){return false}
   for _,id:=range i.Places{if id==0||int(id)>=len(fn.Places){return false}}
   ni,nr,np:=len(i.Inputs),len(i.Results),len(i.Places)
-  if i.Op!=IRDeclare&&i.Op!=IRZero&&i.Symbol!=0{return false}
-  if i.Op!=IRUnary&&i.Op!=IRBinary&&i.Token!=token.ILLEGAL{return false}
   switch i.Op{
   case IRConst:
    if ni!=0||nr!=1||np!=0||i.Constant==nil{return false}
@@ -169,6 +180,7 @@ func typedIRReadableScalarInstructionShape(p *IRProgram,fn *IRFunction,blockID I
    switch i.Token{
    case token.ADD,token.SUB,token.MUL,token.AND,token.OR,token.XOR,token.AND_NOT,
     token.EQL,token.NEQ,token.LSS,token.LEQ,token.GTR,token.GEQ:
+   case token.REM:if !remainder{return false}
    default:return false
    }
   default:return false // calls, traps, effects and other objects keep the existing renderer

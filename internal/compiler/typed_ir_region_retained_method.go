@@ -142,8 +142,11 @@ func(x *typedIRRetainedMethodFrame) prove(ctor IRInstr,position typedIRStaticCal
 }
 
 func(x *typedIRRetainedMethodFrame) proveMethod(ctor IRInstr,position typedIRStaticCallablePosition)(*typedIRRetainedLocalCallableReceipt,bool){
+ return x.proveMethodWithTransfer(ctor,position,nil)
+}
+func(x *typedIRRetainedMethodFrame) proveMethodWithTransfer(ctor IRInstr,position typedIRStaticCallablePosition,transfer *typedIRRetainedFormalTransferIndex)(*typedIRRetainedLocalCallableReceipt,bool){
  if x==nil||x.index==nil||!typedIRCheckedMethodInstructionShape(ctor)||len(ctor.SelectCases)!=0||ctor.SelectDefault{return nil,false}
- return x.proveLocalCallable(ctor,position,typedIRRetainedBoundMethodConstructor,nil)
+ return x.proveLocalCallableWithTransfer(ctor,position,typedIRRetainedBoundMethodConstructor,nil,transfer)
 }
 
 // Constructor-specific authority is separate from complete immutable
@@ -162,11 +165,18 @@ type typedIRRetainedLocalCallableReceipt struct{
  sites []typedIRParentRegionSite
  storage []typedIRRetainedCallableStorage
  method bool
+ transfer *typedIRRetainedFormalTransfer
 }
 type typedIRRetainedCallableStorage struct{
  slot,from IRSymbolID
  sample,declaration,store typedIRStaticCallablePosition
  loads []typedIRStaticCallablePosition
+ formal bool // initialized by the exact incoming ABI, never a fake local store
+}
+type typedIRRetainedCallableStorageGraph struct{
+ storage []typedIRRetainedCallableStorage
+ loads,calls []typedIRStaticCallablePosition
+ transfer *typedIRRetainedFormalTransfer
 }
 
 func typedIRRetainedBoundMethodConstructor(x *typedIRRetainedMethodFrame,ctor IRInstr,position typedIRStaticCallablePosition,rhs ast.Expr,actual types.Type)(*IRFunction,*types.Signature,bool){
@@ -202,6 +212,7 @@ type typedIRRetainedSlotInitialization struct{
  rhs ast.Expr
  root IRPlaceID
  sample,declaration,store typedIRStaticCallablePosition
+ formal bool // only a separately checked direct-helper formal root
 }
 func(x *typedIRRetainedMethodFrame) initializeSlot(producer IRInstr,position typedIRStaticCallablePosition)(*typedIRRetainedSlotInitialization,bool){
  fail:=func()(*typedIRRetainedSlotInitialization,bool){return nil,false}
@@ -248,16 +259,39 @@ func(x *typedIRRetainedMethodFrame) initializeSlot(producer IRInstr,position typ
 // shortcut, rebind, projected use, general transfer or escape is
 // allowed; every copy retains the original already sampled target.
 func(x *typedIRRetainedMethodFrame) proveLocalCallable(ctor IRInstr,position typedIRStaticCallablePosition,constructor typedIRRetainedConstructorProof,invocationProof typedIRRetainedInvocationProof)(*typedIRRetainedLocalCallableReceipt,bool){
+ return x.proveLocalCallableWithTransfer(ctor,position,constructor,invocationProof,nil)
+}
+func(x *typedIRRetainedMethodFrame) proveLocalCallableWithTransfer(ctor IRInstr,position typedIRStaticCallablePosition,constructor typedIRRetainedConstructorProof,invocationProof typedIRRetainedInvocationProof,transfer *typedIRRetainedFormalTransferIndex)(*typedIRRetainedLocalCallableReceipt,bool){
  fail:=func()(*typedIRRetainedLocalCallableReceipt,bool){return nil,false}
  if x==nil||x.index==nil||constructor==nil||len(ctor.Results)!=1||ctor.Results[0]==0||len(ctor.SelectCases)!=0||ctor.SelectDefault{return fail()}
- index:=x.index;b,p,f:=index.bindings,index.p,index.f;source:=index.base.source
  root,ok:=x.initializeSlot(ctor,position)
  if !ok{return fail()}
  target,sig,ok:=constructor(x,ctor,position,root.rhs,root.actual)
  if !ok||target==nil||sig==nil{return fail()}
-
+ g,ok:=x.walkCallableStorage(root,target,sig,invocationProof,transfer)
+ if !ok||g==nil{return fail()}
+ f:=x.index.f
  receipt:=&typedIRRetainedLocalCallableReceipt{owner:f,target:target,slot:root.slot,formation:position,
-  declaration:root.declaration,store:root.store,sites:[]typedIRParentRegionSite{{f,position.block,position.index}},method:ctor.Op==IRMethodRef}
+  declaration:root.declaration,store:root.store,sites:[]typedIRParentRegionSite{{f,position.block,position.index}},
+  method:ctor.Op==IRMethodRef,storage:g.storage,loads:g.loads,calls:g.calls,transfer:g.transfer}
+ for _,pos:=range g.calls{receipt.sites=append(receipt.sites,typedIRParentRegionSite{f,pos.block,pos.index})}
+ if g.transfer!=nil{
+  if !receipt.method||g.transfer.helper==nil||g.transfer.graph==nil{return fail()}
+  for _,pos:=range g.transfer.graph.calls{receipt.sites=append(receipt.sites,typedIRParentRegionSite{g.transfer.helper,pos.block,pos.index})}
+ }
+ return receipt,true
+}
+
+// A formal root has a separately checked real incoming ABI rather
+// than a local initializing store. The remaining storage nodes use
+// exactly the same source/physical graph walk. A local origin may
+// have one checked direct transfer, but a formal root cannot forward
+// farther in this first bounded scope.
+func(x *typedIRRetainedMethodFrame) walkCallableStorage(root *typedIRRetainedSlotInitialization,target *IRFunction,sig *types.Signature,invocationProof typedIRRetainedInvocationProof,transfer *typedIRRetainedFormalTransferIndex)(*typedIRRetainedCallableStorageGraph,bool){
+ fail:=func()(*typedIRRetainedCallableStorageGraph,bool){return nil,false}
+ if x==nil||x.index==nil||root==nil||target==nil||sig==nil||root.slot==0||root.object==nil||root.actual==nil||root.formal&&transfer!=nil{return fail()}
+ index:=x.index;b,p,f:=index.bindings,index.p,index.f;source:=index.base.source
+ result:=&typedIRRetainedCallableStorageGraph{}
  type pendingSlot struct{init *typedIRRetainedSlotInitialization;from IRSymbolID}
  pending:=[]pendingSlot{{root,0}}
  discovered:=map[IRSymbolID]bool{root.slot:true}
@@ -265,7 +299,7 @@ func(x *typedIRRetainedMethodFrame) proveLocalCallable(ctor IRInstr,position typ
  var terminals []terminalCall
  for k:=0;k<len(pending);k++{
   current:=pending[k];node:=current.init;slot:=node.slot;object:=node.object;sy:=p.Symbols[slot]
-  row:=typedIRRetainedCallableStorage{slot:slot,from:current.from,sample:node.sample,declaration:node.declaration,store:node.store}
+  row:=typedIRRetainedCallableStorage{slot:slot,from:current.from,sample:node.sample,declaration:node.declaration,store:node.store,formal:node.formal}
   seenSource:=map[*ast.Ident]bool{}
   stores:=0
   for _,id:=range x.roots[slot]{
@@ -276,9 +310,10 @@ func(x *typedIRRetainedMethodFrame) proveLocalCallable(ctor IRInstr,position typ
    op,ok:=x.instruction(at)
    if !ok||len(op.Places)!=1||op.Places[0]!=id||!typedIRRetainedPlainLocalEffect(op)||op.Symbol!=0{return fail()}
    if op.Op==IRStore{
-    if id!=node.root||at!=node.store{return fail()};stores++;continue
+    if node.formal||id!=node.root||at!=node.store{return fail()};stores++;continue
    }
-   if op.Op!=IRLoad||op.Type!=sy.Type||len(op.Inputs)!=0||len(op.Results)!=1||!x.dominates(node.store,at){return fail()}
+   if op.Op!=IRLoad||op.Type!=sy.Type||len(op.Inputs)!=0||len(op.Results)!=1{return fail()}
+   if node.formal{if !x.graph().reachable(at.block){return fail()}}else if !x.dominates(node.store,at){return fail()}
    v:=op.Results[0]
    if v==0||index.definitions[v]!=1||index.positions[v]!=at||!typedIRMethodSiteIdentical(typedIRMethodSiteValueType(p,f,v),sig){return fail()}
    row.loads=append(row.loads,at)
@@ -294,12 +329,22 @@ func(x *typedIRRetainedMethodFrame) proveLocalCallable(ctor IRInstr,position typ
     // copy authority. This does not change singleton init receipts.
     for _,startup:=range p.Packages[f.Package].InitFuncs{if p.Function(startup)==f{return fail()}}
     next,yes:=x.initializeSlot(op,at)
-    if !yes||next==nil||discovered[next.slot]||!types.Identical(next.actual,root.actual)||
-       !x.dominates(node.store,at)||!x.dominates(at,next.store){return fail()}
-    ident,yes:=next.rhs.(*ast.Ident)
-    if !yes||seenSource[ident]||source.Info.Uses[ident]!=object||p.SpanNode(ident)!=op.Span||pl.Span!=op.Span{return fail()}
-    seenSource[ident]=true;discovered[next.slot]=true
-    pending=append(pending,pendingSlot{next,slot})
+    if yes{
+     if next==nil||discovered[next.slot]||!types.Identical(next.actual,root.actual)||!x.dominates(at,next.store){return fail()}
+     ident,yes:=next.rhs.(*ast.Ident)
+     if !yes||seenSource[ident]||source.Info.Uses[ident]!=object||p.SpanNode(ident)!=op.Span||pl.Span!=op.Span{return fail()}
+     seenSource[ident]=true;discovered[next.slot]=true
+     pending=append(pending,pendingSlot{next,slot})
+     continue
+    }
+    // A direct private helper operand is a different real effect edge,
+    // never a local copy store or a terminal invocation of the sampled
+    // callable. Only the explicitly scoped transaction may prove it.
+    if transfer==nil||result.transfer!=nil||root.formal{return fail()}
+    edge,ident,yes:=transfer.prove(x,object,target,sig,op,at)
+    if !yes||edge==nil||ident==nil||seenSource[ident]||source.Info.Uses[ident]!=object||
+       p.SpanNode(ident)!=op.Span||pl.Span!=op.Span{return fail()}
+    seenSource[ident]=true;result.transfer=edge
     continue
    }
    // Preserve the complete old direct-call proof for every terminal
@@ -321,17 +366,16 @@ func(x *typedIRRetainedMethodFrame) proveLocalCallable(ctor IRInstr,position typ
    if !ok||seenSource[ident]||source.Info.Uses[ident]!=object||p.SpanNode(ident)!=op.Span||pl.Span!=op.Span{return fail()}
    if invocationProof!=nil&&!invocationProof(x,target,sig,callExpr,call,at,invocation){return fail()}
    seenSource[ident]=true
-   receipt.loads=append(receipt.loads,at);receipt.calls=append(receipt.calls,invocation)
-   receipt.sites=append(receipt.sites,typedIRParentRegionSite{f,invocation.block,invocation.index})
+   result.loads=append(result.loads,at);result.calls=append(result.calls,invocation)
    terminals=append(terminals,terminalCall{callExpr,call,at,invocation})
   }
   uses:=x.census.checkedUses(source,object)
-  if stores!=1||len(row.loads)==0||len(uses)!=len(seenSource){return fail()}
+  if node.formal&&stores!=0||!node.formal&&stores!=1||len(row.loads)==0||len(uses)!=len(seenSource){return fail()}
   for _,id:=range uses{if !seenSource[id]{return fail()}}
-  receipt.storage=append(receipt.storage,row)
+  result.storage=append(result.storage,row)
  }
- if len(receipt.calls)==0||len(receipt.storage)!=len(discovered){return fail()}
- if len(receipt.storage)>1{
+ if len(result.calls)==0&&result.transfer==nil||len(result.storage)!=len(discovered){return fail()}
+ if len(result.storage)>1||root.formal||result.transfer!=nil{
   // The new copy route only materializes complete nonempty checked
   // results. The existing singleton bound-method receipt retains
   // its already qualified discarded/void and cross-block behavior.
@@ -341,5 +385,5 @@ func(x *typedIRRetainedMethodFrame) proveLocalCallable(ctor IRInstr,position typ
    if invocationProof==nil&&!typedIRRetainedMaterializedInvocation(x,target,sig,terminal.source,terminal.call,terminal.load,terminal.invoke){return fail()}
   }
  }
- return receipt,true
+ return result,true
 }
