@@ -109,10 +109,11 @@ func(s *typedIRArchiveFocusScalarStockSource) checkedIR(p *IRProgram,b *typedIRI
                 return fail("different canonical checked endian method")
             }
             id:=ref.op.Inputs[0];recv,ok:=points[id]
-            if !ok||recv.block!=block.ID||recv.index>=ref.index||recv.op.Op!=IRLoad||recv.op.Span!=p.SpanNode(source.receiver)||
-                len(recv.op.Inputs)!=0||len(recv.op.Results)!=1||len(recv.op.Places)!=1||uses[id]!=1{return fail("different actual sampled endian value")}
+            if !ok||recv.block!=block.ID||recv.index>=ref.index||recv.op.Op!=IRLoad||recv.op.Span!=p.SpanNode(source.methodSelector)||
+                len(recv.op.Inputs)!=0||len(recv.op.Results)!=1||len(recv.op.Places)!=1||uses[id]!=1||!types.Identical(valueType(id),source.variable.Type()){return fail("different actual sampled endian value")}
             place:=f.Places[recv.op.Places[0]]
-            if place.Span!=recv.op.Span||place.Symbol==0||int(place.Symbol)>=len(p.Symbols)||p.Symbols[place.Symbol].Object!=source.variable||
+            if place.Span!=p.SpanNode(source.receiver)||place.Symbol==0||int(place.Symbol)>=len(p.Symbols)||p.Symbols[place.Symbol].Object!=source.variable||
+                place.Type!=p.Symbols[place.Symbol].Type||
                 !p.Symbols[place.Symbol].Global||!p.Symbols[place.Symbol].External||out.globals[place.ID]{return fail("different canonical checked endian storage")}
             checked,e=typedIREndianPlanSite(p,b,f,recv.op)
             if e!=nil||checked==nil||checked.global==nil||checked.global.variable!=source.variable{return fail("different canonical checked endian value")}
