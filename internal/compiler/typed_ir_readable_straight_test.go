@@ -119,6 +119,7 @@ func TestTypedIRReadableStraightSingleBlockActualSource(t *testing.T){
   local:=readableStraightFunctionText(t,emitted[1],readableStraightActualFunction(t,emitted[1],name))
   if strings.Count(local,header)!=1||strings.Count(local,footer)!=1{t.Fatal("different actual baseline dispatch shell")}
   want:=strings.Replace(strings.Replace(local,header,"",1),footer,"",1)
+  want=readableSSAExpected(t,emitted[3],fn,typedIRReadableRegions(emitted[3],fn,ownership[3]),want,combined)
   if combined!=want{t.Fatalf("actual straight body/return differs beyond dispatch shell: %s\nwant: %s",combined,want)}
  }
  choose:=readableStraightActualFunction(t,emitted[3],"choose")

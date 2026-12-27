@@ -29,7 +29,11 @@ type typedIRReadableRegionEvent struct{
  edge int // actual successor ordinal (Continue/Break/BodyExit only)
  label IRBlockID // actual loop header for a checked BodyExit
 }
-type typedIRReadableRegionPlan struct{events []typedIRReadableRegionEvent}
+type typedIRReadableRegionPlan struct{
+ events []typedIRReadableRegionEvent
+ program *IRProgram // set only after full actual CFG proof
+ owner *IRFunction
+}
 
 type typedIRReadableCFG struct{
  exit IRBlockID
@@ -510,11 +514,16 @@ func typedIRReadableRegions(p *IRProgram,fn *IRFunction,ownership *typedIRReadab
  if q==nil{return nil}
  slots,ok:=typedIRReadableScalarBody(p,fn,ownership,q.branchOnly)
  if !ok||!typedIRReadableBranchSources(p,fn,q.branchOnly){return nil}
- if !typedIRReadableTopological(q,fn.Entry){return typedIRReadableLoopRegions(p,fn,q,slots)}
+ if !typedIRReadableTopological(q,fn.Entry){
+  plan:=typedIRReadableLoopRegions(p,fn,q,slots)
+  if plan!=nil{plan.program,plan.owner=p,fn}
+  return plan
+ }
  dom:=typedIRReadableAncestorTree(q,false)
  post:=typedIRReadableAncestorTree(q,true)
  if dom==nil||post==nil||!typedIRReadableRegionValues(p,fn,q,dom,slots){return nil}
  plan:=typedIRReadableBuildRegions(fn,q,post)
  if !typedIRReadableValidateRegions(fn,q,post,plan){return nil}
+ plan.program,plan.owner=p,fn
  return plan
 }
