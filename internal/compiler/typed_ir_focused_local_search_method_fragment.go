@@ -202,11 +202,16 @@ func typedIREmitFocusedLocalSearchMethodFragment(l *typedIRLoader,entries map[st
     }
     rangeStores:=0
     for _,block:=range f.Blocks[1:]{for _,op:=range block.Instrs{
-        if op.Op==IRStore&&len(op.Inputs)==1&&op.Inputs[0]==rangeNext.Results[2]&&len(op.Places)==1{
-            place:=f.Places[op.Places[0]]
-            if place.Kind!=IRPlaceSymbol||place.Symbol!=keySymbol{return fail("different actual range value binding")}
-            rangeStores++
-        }
+        if op.Op!=IRStore{continue}
+        // The complete store census above authenticated every store's
+        // physical shape. Count every store to this exact checked local
+        // slot, not just stores already fed by the range value.
+        place:=f.Places[op.Places[0]]
+        keyTarget:=place.Kind==IRPlaceSymbol&&place.Symbol==keySymbol
+        rangeValue:=op.Inputs[0]==rangeNext.Results[2]
+        if !keyTarget&&!rangeValue{continue}
+        if !keyTarget||!rangeValue{return fail("different actual range key slot write")}
+        rangeStores++
     }}
     if rangeStores!=1{return fail("different unique local range value store")}
     if len(mapLookup.Places)!=1||mapLookup.Places[0]==0||int(mapLookup.Places[0])>=len(f.Places)||len(mapLookup.Results)!=2{

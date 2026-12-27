@@ -40,6 +40,9 @@ func TestTypedIRFocusedLocalSearchMethodFragmentReportOnly(t *testing.T){
     write:=strings.Replace(renamed("MapWrite"),
         "for _,id:=range h.IDs{if _,found:=keys[id];found{return true}}",
         "var empty struct{}; for _,id:=range h.IDs{keys[id]=empty; return true}",1)
+    rebound:=strings.Replace(renamed("ReplacedRangeKey"),
+        "for _,id:=range h.IDs{if _,found:=keys[id];found{return true}}",
+        "for _,id:=range h.IDs{id=target; if _,found:=keys[id];found{return true}}",1)
     wide:=strings.ReplaceAll(strings.ReplaceAll(renamed("WideSearch"),"SearchTable","WideTable"),"uint32","uint64")
     method:=`package base
 import (
@@ -48,7 +51,7 @@ import (
 )
 type SearchTable struct{ Flag bool; IDs []uint32; Other []record.Item }
 type WideTable struct{ Flag bool; IDs []uint64; Other []record.Item }
-`+positive+explicit+derived+duplicate+write+wide
+`+positive+explicit+derived+duplicate+write+rebound+wide
     value:=`package record
 type Item struct{ Key uint32; Weight uint16 }
 `
@@ -60,6 +63,7 @@ type Item struct{ Key uint32; Weight uint16 }
         {"derived","SearchTable.DerivedTarget",false,"","second operand is not exact checked scalar formal"},
         {"duplicate","SearchTable.DuplicateSearch",false,"","different exact private bool method and checked one opaque call"},
         {"write","SearchTable.MapWrite",false,"","method acquired nonlocal or projected mutation"},
+        {"rebound","SearchTable.ReplacedRangeKey",false,"","different actual range key slot write"},
         {"wide","WideTable.WideSearch",false,"","exact checked uint32/map[uint32]struct{} to bool method ABI"},
     }{t.Run(tc.name,func(t *testing.T){
         app:=archiveTestMakeFixture(t,archiveTestVariation{base:archiveTestBase,main:archiveTestMain,
