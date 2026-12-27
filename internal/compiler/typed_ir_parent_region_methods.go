@@ -151,6 +151,10 @@ type typedIRRegionMethodEvidence struct{
  ok bool
  closureBound bool
  closures *typedIRRegionImmediateClosureEffects
+ startupBound bool
+ startupB *typedIRInstanceBindings
+ startup *typedIRRegionStartupReceipt
+ startupOK bool
  dynamicBound bool
  dynamicQ *typedIRInterfacePlanner
  dynamic *typedIRRegionDynamicEffects
