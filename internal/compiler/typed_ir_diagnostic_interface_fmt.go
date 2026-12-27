@@ -44,7 +44,7 @@ func typedIRDiagnosticSameFmtError(a,b error)bool{
 func typedIRDiagnosticFmtCall(plan *typedIRStdCallPlan)bool{
     if plan==nil{return false}
     switch plan.kind{
-    case typedIRStdPrint,typedIRStdPrintln,typedIRStdPrintf,typedIRStdSprintf,typedIRStdErrorf:return true
+    case typedIRStdPrint,typedIRStdPrintln,typedIRStdPrintf,typedIRStdSprintf,typedIRStdSprint,typedIRStdErrorf:return true
     default:return false
     }
 }
