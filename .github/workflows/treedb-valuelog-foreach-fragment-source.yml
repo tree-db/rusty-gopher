@@ -1,0 +1,126 @@
+name: Fresh pinned valuelog ForEachSubIndexPtr two-method fragment source
+on:
+  pull_request:
+    paths:
+      - '.github/workflows/treedb-valuelog-foreach-fragment-source.yml'
+      - 'scripts/verify/qualify-treedb-valuelog-foreach-fragment-source.py'
+permissions:
+  contents: read
+concurrency:
+  group: valuelog-foreach-fragment-source-${{ github.event.pull_request.number }}
+  cancel-in-progress: false
+jobs:
+  original-valuelog-foreach-fragment-source:
+    name: Optional / fresh pinned valuelog ForEachSubIndexPtr two-method fragment source
+    if: ${{ github.head_ref == 'generic/treedb-valuelog-foreach-fragment-source' && github.event.pull_request.head.repo.full_name == github.repository }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          persist-credentials: false
+          fetch-depth: 2
+      - uses: ./.github/actions/toolchain
+      - name: Authenticate the exact source-only compiler candidate
+        shell: bash
+        env:
+          EVENT_HEAD: ${{ github.event.pull_request.head.sha }}
+        run: |
+          set -euo pipefail
+          export GIT_NO_REPLACE_OBJECTS=1
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          test "$(git rev-parse HEAD^1)" = '2c5c1bcb5e14dc6ee8a9a0e35f7be7a0905994ef'
+          test "$(git rev-parse HEAD^1^{tree})" = '4f57df538788d4d2a7f34cc6f7456f692724af76'
+          test "$(git rev-parse HEAD^2)" = "$EVENT_HEAD"
+          test "$(git rev-parse HEAD^{tree})" = "$(git rev-parse "$EVENT_HEAD^{tree}")"
+          test "$(git diff --name-only --no-renames HEAD^1 HEAD | LC_ALL=C sort)" = "$(printf '%s\n' '.github/workflows/treedb-valuelog-foreach-fragment-source.yml' 'scripts/verify/qualify-treedb-valuelog-foreach-fragment-source.py' | LC_ALL=C sort)"
+          test "$(git hash-object scripts/verify/qualify-treedb-valuelog-foreach-fragment-source.py)" = '3e45be0b8dd9d7949a6a8fd6bf0c2cd788b1c59b'
+          test -z "$(git status --porcelain=v1 --untracked-files=all)"
+      - name: Build only the exact Go compiler
+        shell: bash
+        env:
+          GOENV: 'off'
+          GOWORK: 'off'
+          GOFLAGS: ''
+          GOEXPERIMENT: ''
+          GOOS: linux
+          GOARCH: amd64
+          GOAMD64: v1
+          GOTOOLCHAIN: local
+          GOTELEMETRY: 'off'
+          CGO_ENABLED: '0'
+          GOPROXY: 'off'
+          GONOPROXY: none
+          GOSUMDB: 'off'
+          GOVCS: '*:off'
+        run: |
+          set -euo pipefail
+          test "$(go env GOVERSION)" = 'go1.26.3'
+          test ! -e "$RUNNER_TEMP/valuelog-foreach-fragment-source-compiler"
+          go build -trimpath -buildvcs=false -o "$RUNNER_TEMP/valuelog-foreach-fragment-source-compiler" .
+          test -z "$(git status --porcelain=v1 --untracked-files=all)"
+      - name: Check out only the fresh exact public original source
+        uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          repository: tree-db/treedb
+          ref: '2981ed978647a4c197912596e2581eec663cd9fd'
+          persist-credentials: false
+          fetch-depth: 1
+          submodules: false
+          lfs: false
+          path: original-valuelog-foreach-fragment-source
+      - name: Render exact original two-method source fragment, no application
+        shell: bash
+        run: |
+          set -euo pipefail
+          proof="$RUNNER_TEMP/valuelog-foreach-fragment-source-proof"
+          test ! -e "$proof"
+          python3 -IB scripts/verify/qualify-treedb-valuelog-foreach-fragment-source.py \
+            --source "$(realpath original-valuelog-foreach-fragment-source)" \
+            --compiler "$(realpath "$RUNNER_TEMP/valuelog-foreach-fragment-source-compiler")" \
+            --go "$(realpath "$(command -v go)")" --out "$proof"
+          test -f "$proof/RESULT.json"
+      - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f
+        if: success()
+        with:
+          name: fresh-original-valuelog-foreach-fragment-source-proof
+          retention-days: 14
+          if-no-files-found: error
+          path: |
+            ${{ runner.temp }}/valuelog-foreach-fragment-source-proof/RESULT.json
+            ${{ runner.temp }}/valuelog-foreach-fragment-source-proof/profile.stdout
+            ${{ runner.temp }}/valuelog-foreach-fragment-source-proof/profile.stderr
+            ${{ runner.temp }}/valuelog-foreach-fragment-source-proof/cache.stdout
+            ${{ runner.temp }}/valuelog-foreach-fragment-source-proof/cache.stderr
+            ${{ runner.temp }}/valuelog-foreach-fragment-source-proof/go-list.stdout
+            ${{ runner.temp }}/valuelog-foreach-fragment-source-proof/go-list.stderr
+            ${{ runner.temp }}/valuelog-foreach-fragment-source-proof/translate.stdout
+            ${{ runner.temp }}/valuelog-foreach-fragment-source-proof/translate.stderr
+            ${{ runner.temp }}/valuelog-foreach-fragment-source-proof/diagnostics.json
+            ${{ runner.temp }}/valuelog-foreach-fragment-source-proof/fragment/root.rs
+            ${{ runner.temp }}/valuelog-foreach-fragment-source-proof/fragment/child.rs
+            ${{ runner.temp }}/valuelog-foreach-fragment-source-proof/fragment/go_memory_types.rs
+            ${{ runner.temp }}/valuelog-foreach-fragment-source-proof/fragment/closure-fragment.json
+            ${{ runner.temp }}/valuelog-foreach-fragment-source-proof/fragment/go_memory.rs
+            ${{ runner.temp }}/valuelog-foreach-fragment-source-proof/fragment/go_callable.rs
+            ${{ runner.temp }}/valuelog-foreach-fragment-source-proof/fragment/go_interface.rs
+            ${{ runner.temp }}/valuelog-foreach-fragment-source-proof/fragment/go_interface_std.rs
+            ${{ runner.temp }}/valuelog-foreach-fragment-source-proof/fragment/go_fmt_scalar.rs
+            ${{ runner.temp }}/valuelog-foreach-fragment-source-proof/fragment/typed_ir_runtime.rs
+      - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f
+        if: failure()
+        with:
+          name: failed-original-valuelog-foreach-fragment-source-evidence
+          retention-days: 14
+          if-no-files-found: warn
+          path: |
+            ${{ runner.temp }}/valuelog-foreach-fragment-source-proof/RESULT.json
+            ${{ runner.temp }}/valuelog-foreach-fragment-source-proof/profile.stdout
+            ${{ runner.temp }}/valuelog-foreach-fragment-source-proof/profile.stderr
+            ${{ runner.temp }}/valuelog-foreach-fragment-source-proof/cache.stdout
+            ${{ runner.temp }}/valuelog-foreach-fragment-source-proof/cache.stderr
+            ${{ runner.temp }}/valuelog-foreach-fragment-source-proof/go-list.stdout
+            ${{ runner.temp }}/valuelog-foreach-fragment-source-proof/go-list.stderr
+            ${{ runner.temp }}/valuelog-foreach-fragment-source-proof/translate.stdout
+            ${{ runner.temp }}/valuelog-foreach-fragment-source-proof/translate.stderr
+            ${{ runner.temp }}/valuelog-foreach-fragment-source-proof/diagnostics.json
