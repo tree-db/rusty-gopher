@@ -176,11 +176,17 @@ func TestTypedIRReadableNaturalLoopProjectionControls(t *testing.T){
  if loop==nil{t.Fatal("missing actual counted SCC")}
  // The real explicit break owns a physical jump block outside the
  // cyclic SCC but inside the proven effective-exit corridor.
- var sourceBreak IRBlockID
+ var sourceBreak,sourceContinue IRBlockID
  ast.Inspect(fn.Body,func(n ast.Node)bool{
   stmt,ok:=n.(*ast.BranchStmt)
-  if ok&&stmt.Tok==token.BREAK{
-   for _,block:=range fn.Blocks[1:]{if block.Term.Kind==IRJump&&block.Term.Span==p.Span(fn.File,stmt){sourceBreak=block.ID}}
+  if ok{
+   for _,block:=range fn.Blocks[1:]{
+    if block.Term.Kind!=IRJump||block.Term.Span!=p.Span(fn.File,stmt){continue}
+    switch stmt.Tok{
+    case token.BREAK:sourceBreak=block.ID
+    case token.CONTINUE:sourceContinue=block.ID
+    }
+   }
   }
   return true
  })
@@ -191,6 +197,19 @@ func TestTypedIRReadableNaturalLoopProjectionControls(t *testing.T){
  graph:=loop.projection.graph
  post:=typedIRReadableAncestorTree(graph.cfg,true)
  if post==nil{t.Fatal("missing actual loop body postdominance")}
+ // The source continue arm bypasses the other arm's break decision
+ // but both continuing paths share the actual post block. Strict
+ // all-terminal postdominance cannot represent this once.
+ if sourceContinue==0||len(q.predecessors[sourceContinue])!=1{t.Fatal("missing actual checked continue arm")}
+ continueBranch:=q.predecessors[sourceContinue][0]
+ postID:=fn.Blocks[sourceContinue].Term.Targets[0]
+ strictGraph:=*graph
+ strictGraph.cutBody=false
+ if typedIRReadableBuildRegionGraph(&strictGraph,post)!=nil{t.Fatal("expected strict all-terminal shared-post conflict")}
+ policy:=typedIRReadableRegionJoinPolicy(graph,post)
+ if policy==nil||policy.join(loop.projection.physical[continueBranch],graph.cfg.exit)!=loop.projection.physical[postID]{
+  t.Fatal("actual continuing-path postdominator did not identify unique real post")
+ }
  loop.plan=typedIRReadableBuildRegionGraph(graph,post)
  if !typedIRReadableValidateRegionGraph(graph,post,loop.plan){t.Fatal("missing actual validated loop body events")}
  outer:=typedIRReadableContractLoops(fn,q,components,loops)
@@ -206,6 +225,9 @@ func TestTypedIRReadableNaturalLoopProjectionControls(t *testing.T){
  graph.nodes[action].event=original
  graph.nodes[action].event.edge++
  if typedIRReadableVerifyLoopProjections(fn,q,components,loops,outer){t.Fatal("forged action ordinal admitted")}
+ graph.nodes[action].event=original
+ graph.nodes[action].event.kind=typedIRReadableRegionContinue
+ if typedIRReadableVerifyLoopProjections(fn,q,components,loops,outer){t.Fatal("forged terminal escape class admitted")}
  graph.nodes[action].event=original
  if !typedIRReadableVerifyLoopProjections(fn,q,components,loops,outer){t.Fatal("restored actual projection refused")}
  // An actual body-only result does not dominate the exit on the

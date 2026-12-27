@@ -248,6 +248,7 @@ func(p *typedIRReadableLoopProjection)edge(from,to IRBlockID)bool{
 
 func typedIRReadableCutLoop(fn *IRFunction,q *typedIRReadableCFG,owner []int,loop *typedIRReadableLoop)*typedIRReadableLoopProjection{
  p:=newTypedIRReadableLoopProjection()
+ p.graph.cutBody=true
  for _,id:=range loop.members{
   p.physical[id]=p.add(typedIRReadableActualRegionNode(fn.Blocks[id]))
  }
@@ -357,7 +358,7 @@ func typedIRReadableProjectionEnvelope(p *typedIRReadableLoopProjection)bool{
 // Every contracted loop contains the already verified body expansion.
 func typedIRReadableVerifyLoopProjections(fn *IRFunction,q *typedIRReadableCFG,owner []int,loops []*typedIRReadableLoop,outer *typedIRReadableLoopProjection)bool{
  if !typedIRReadableActualEdges(fn,q)||!typedIRReadableProjectionEnvelope(outer)||
-  outer.graph.entry!=outer.physical[fn.Entry]{return false}
+  outer.graph.cutBody||outer.graph.entry!=outer.physical[fn.Entry]{return false}
  seen:=make([]bool,len(fn.Blocks))
  count:=0
  edges:=0
@@ -398,7 +399,7 @@ func typedIRReadableVerifyLoopProjections(fn *IRFunction,q *typedIRReadableCFG,o
   if loop==nil{continue}
   p:=loop.projection
   actions:=make(map[IRBlockID]bool)
-  if !typedIRReadableProjectionEnvelope(p)||len(p.physical)!=len(loop.members)||p.graph.entry!=p.physical[loop.header]{return false}
+  if !typedIRReadableProjectionEnvelope(p)||!p.graph.cutBody||len(p.physical)!=len(loop.members)||p.graph.entry!=p.physical[loop.header]{return false}
   for _,id:=range loop.members{
    physical:=p.physical[id]
    if owner[id]!=loop.component||physical==0||int(physical)>=len(p.graph.nodes)||

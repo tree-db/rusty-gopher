@@ -210,6 +210,7 @@ type typedIRReadableRegionGraph struct{
  cfg *typedIRReadableCFG
  entry IRBlockID
  nodes []typedIRReadableRegionNode
+ cutBody bool // only a verified natural-loop body may escape a local join
 }
 func typedIRReadableActualRegionNode(block IRBlock)typedIRReadableRegionNode{
  node:=typedIRReadableRegionNode{
@@ -224,6 +225,95 @@ func typedIRReadableActualRegionGraph(fn *IRFunction,q *typedIRReadableCFG)*type
  for _,block:=range fn.Blocks[1:]{g.nodes[block.ID]=typedIRReadableActualRegionNode(block)}
  return g
 }
+// In a cut loop-body DAG an authenticated break may escape a
+// conditional before its shared continuing path. Compute postdominance
+// only on paths that reach an authenticated Continue terminal, never by
+// inventing a physical node or changing branch target order.
+type typedIRReadableRegionJoins struct{
+ strict,continued *typedIRReadableAncestors
+ continuing []bool
+ graph *typedIRReadableRegionGraph
+}
+func typedIRReadableRegionJoinPolicy(g *typedIRReadableRegionGraph,strict *typedIRReadableAncestors)*typedIRReadableRegionJoins{
+ if strict==nil{return nil}
+ policy:=&typedIRReadableRegionJoins{strict:strict,graph:g}
+ if !g.cutBody{return policy}
+ q:=g.cfg
+ reach:=make([]bool,len(g.nodes))
+ for position:=len(q.order)-1;position>=0;position--{
+  id:=q.order[position]
+  if id==q.exit{continue}
+  node:=g.nodes[id]
+  if node.terminal{
+   switch node.event.kind{
+   case typedIRReadableRegionContinue:reach[id]=true
+   case typedIRReadableRegionBreak:
+   default:return nil
+   }
+  }else{
+   for _,to:=range q.successors[id]{if reach[to]{reach[id]=true}}
+  }
+ }
+ if !reach[g.entry]{return nil}
+ restricted:=&typedIRReadableCFG{
+  exit:q.exit,successors:make([][]IRBlockID,len(g.nodes)),predecessors:make([][]IRBlockID,len(g.nodes)),
+ }
+ for _,id:=range q.order{
+  if id==q.exit{restricted.order=append(restricted.order,id);continue}
+  if !reach[id]{continue}
+  restricted.order=append(restricted.order,id)
+  for _,to:=range q.successors[id]{
+   if reach[to]||to==q.exit&&g.nodes[id].event.kind==typedIRReadableRegionContinue{
+    restricted.successors[id]=append(restricted.successors[id],to)
+    restricted.predecessors[to]=append(restricted.predecessors[to],id)
+   }
+  }
+  if len(restricted.successors[id])==0{return nil}
+ }
+ policy.continued=typedIRReadableAncestorTree(restricted,true)
+ if policy.continued==nil{return nil}
+ policy.continuing=reach
+ return policy
+}
+
+// A candidate join's continuing paths must meet the enclosing continuing
+// stop. Break-only paths may terminate before that stop. Every proposed
+// path is still checked by the region walker and the independent event
+// validator; overlapping or unowned physical nodes refuse presentation.
+func(p *typedIRReadableRegionJoins)join(id,stop IRBlockID)IRBlockID{
+ q:=p.graph.cfg
+ join:=p.strict.up[0][id]
+ if !p.graph.cutBody{
+  if join==0||join==id||p.strict.lca(join,stop)!=stop{return 0}
+  return join
+ }
+ targets:=q.successors[id]
+ if len(targets)!=2{return 0}
+ left,right:=p.continuing[targets[0]],p.continuing[targets[1]]
+ if left||right{
+  switch{
+  case left&&right:join=p.continued.up[0][id]
+  case left:join=targets[0]
+  case right:join=targets[1]
+  }
+  if join==0||join==id{return 0}
+  if stop!=q.exit&&(!p.continuing[stop]||join==q.exit||p.continued.lca(join,stop)!=stop){return 0}
+  return join
+ }
+ if join==0||join==id{return 0}
+ if stop!=q.exit&&p.continuing[stop]{
+  if join==q.exit{return stop} // both actual paths escape through break
+  if p.continuing[join]{return 0}
+  return join
+ }
+ if p.strict.lca(join,stop)!=stop{return 0}
+ return join
+}
+func typedIRReadableTerminalEscapes(g *typedIRReadableRegionGraph,node typedIRReadableRegionNode,stop IRBlockID)bool{
+ if stop==g.cfg.exit{return true}
+ return g.cutBody&&(node.event.kind==typedIRReadableRegionContinue||node.event.kind==typedIRReadableRegionBreak)
+}
+
 type typedIRReadableRegionTask struct{
  start,stop IRBlockID
  event typedIRReadableRegionEvent // zero means a region task
@@ -234,6 +324,8 @@ type typedIRReadableRegionTask struct{
 // Use an explicit stack rather than recursion on graph nesting depth.
 func typedIRReadableBuildRegionGraph(g *typedIRReadableRegionGraph,post *typedIRReadableAncestors)*typedIRReadableRegionPlan{
  q:=g.cfg
+ joins:=typedIRReadableRegionJoinPolicy(g,post)
+ if joins==nil{return nil}
  plan:=&typedIRReadableRegionPlan{}
  seen:=make([]bool,len(g.nodes))
  count:=0
@@ -250,11 +342,11 @@ func typedIRReadableBuildRegionGraph(g *typedIRReadableRegionGraph,post *typedIR
   targets:=q.successors[id]
   switch{
   case node.terminal:
-   if len(targets)!=1||targets[0]!=q.exit||stop!=q.exit{return nil}
+   if len(targets)!=1||targets[0]!=q.exit||!typedIRReadableTerminalEscapes(g,node,stop){return nil}
   case node.branch!=0:
    if len(targets)!=2{return nil}
-   join:=post.up[0][id]
-   if join==0||join==id||post.lca(join,stop)!=stop{return nil}
+   join:=joins.join(id,stop)
+   if join==0{return nil}
    plan.events=append(plan.events,typedIRReadableRegionEvent{kind:typedIRReadableRegionIf,block:node.branch,join:join})
    tasks=append(tasks,
     typedIRReadableRegionTask{start:join,stop:stop},
@@ -277,6 +369,8 @@ func typedIRReadableBuildRegionGraph(g *typedIRReadableRegionGraph,post *typedIR
 func typedIRReadableValidateRegionGraph(g *typedIRReadableRegionGraph,post *typedIRReadableAncestors,plan *typedIRReadableRegionPlan)bool{
  if plan==nil{return false}
  q:=g.cfg
+ joins:=typedIRReadableRegionJoinPolicy(g,post)
+ if joins==nil{return false}
  cursor,count,edges:=0,0,0
  seen:=make([]bool,len(g.nodes))
  tasks:=[]typedIRReadableRegionTask{{start:g.entry,stop:q.exit}}
@@ -302,11 +396,11 @@ func typedIRReadableValidateRegionGraph(g *typedIRReadableRegionGraph,post *type
    edges+=len(targets)
    switch{
    case node.terminal:
-    if len(targets)!=1||targets[0]!=q.exit||task.stop!=q.exit{return false}
-    expected=q.exit
+    if len(targets)!=1||targets[0]!=q.exit||!typedIRReadableTerminalEscapes(g,node,task.stop){return false}
+    expected=task.stop
    case node.branch!=0:
-    join:=post.up[0][expected]
-    if len(targets)!=2||join==0||join==expected||post.lca(join,task.stop)!=task.stop||
+    join:=joins.join(expected,task.stop)
+    if len(targets)!=2||join==0||
      !take(typedIRReadableRegionEvent{kind:typedIRReadableRegionIf,block:node.branch,join:join}){return false}
     tasks=append(tasks,
      typedIRReadableRegionTask{start:join,stop:task.stop},
