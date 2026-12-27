@@ -28,7 +28,13 @@ func TestTypedIRActualOriginalIteratorValidFreshSourceProfile(t *testing.T){
     }
     const sourceCommand="cmd/rustygopher_source_author_valid/main.go"
     const selector="./cmd/rustygopher_source_author_valid"
-    const commandSource="package main\n\nimport \"treedb.dev/readonly\"\n\nvar _ = readonly.Open\n\nfunc main() {}\n"
+    commandSource:="package main\n\nimport \"treedb.dev/readonly\"\n\nvar _ = readonly.Open\n\nfunc main() {}\n"
+    publicCaller:=os.Getenv("RUSTY_GOPHER_ORIGINAL_DB_FACTORY_PUBLIC_CALLER")=="1"
+    if publicCaller{
+        data,e:=os.ReadFile(filepath.Join("..","..","testdata/typed_ir/treedb_original_db_public_factory_caller_component/native_public_probe.go"))
+        if e!=nil||typedIRManualDigest(data)!=typedIRActualPublicCallerNativeSHA{t.Fatal("different exact tracked fresh source caller selector",e)}
+        commandSource=string(data)
+    }
     check:=func()error{
         for _,row:=range []struct{args []string;want string}{
             {[]string{"rev-parse","HEAD"},"2981ed978647a4c197912596e2581eec663cd9fd"},
@@ -178,7 +184,7 @@ func TestTypedIRActualOriginalIteratorValidFreshSourceProfile(t *testing.T){
         }
     }
     if selectedSource!=1||selectedLocal==0||mutatedControl!=1{selectedFailure("different complete selected original parser custody: %d neutral, %d local, %d adjacent control",selectedSource,selectedLocal,mutatedControl)}
-    t.Logf("actual original selected local parser Git blobs matched %d; one neutral source selector exact; authenticated archive external source policy unchanged",selectedLocal)
+    if publicCaller{t.Logf("actual original selected local parser Git blobs matched %d; one exact fresh public caller source selector; authenticated archive external source policy unchanged",selectedLocal)}else{t.Logf("actual original selected local parser Git blobs matched %d; one neutral source selector exact; authenticated archive external source policy unchanged",selectedLocal)}
     const selectedID="go.method/v1:treedb.dev/internal/tree#Iterator.Valid"
     profile,report,err:=typedIROwnedBoolObserverFreshProfileFor(p,intentRaw,library.Operations,selectedID,
         "generated_iterator_valid","Child","crate::hand_operations::valid_observations",lower)
@@ -223,6 +229,17 @@ func TestTypedIRActualOriginalIteratorValidFreshSourceProfile(t *testing.T){
         factoryReceipt=append(append([]byte(nil),factoryReceipt...),'\n')
         if err=json.Unmarshal(factoryReceipt,&factorySummary);err!=nil||len(factorySummary)!=2{sourceFailure("checked_factory_receipt_framing",report,fmt.Errorf("different exact two factory receipt rows: %v",err))}
         for _,row:=range factorySummary{if row.Candidate==nil||row.Candidate.Factory==nil||row.Candidate.Factory.Inventory==nil||(os.Getenv("RUSTY_GOPHER_ORIGINAL_DB_FACTORY_PUBLIC_PROJECTION")=="1"&&row.Projection==nil){sourceFailure("checked_factory_receipt_framing",report,fmt.Errorf("missing actual framed factory source evidence"))}}
+    }
+    var publicCallerReceipt []byte
+    if publicCaller{
+        if os.Getenv("RUSTY_GOPHER_ORIGINAL_DB_FACTORY_CHECKED_SOURCE")!="1"||
+            os.Getenv("RUSTY_GOPHER_ORIGINAL_DB_FACTORY_GENERATED_SOURCE")!="1"||
+            os.Getenv("RUSTY_GOPHER_ORIGINAL_DB_FACTORY_PUBLIC_PROJECTION")!="1"||len(factorySummary)!=2{
+            sourceFailure("checked_public_caller_scope",report,fmt.Errorf("exact checked factory, projection and generated private bodies required"))
+        }
+        publicCallerReceipt,err=typedIRActualOriginalPublicCallerSource(p,profile,pinned(owned+"library-adapters.json","f8c90c3d76c2c91a54883c245f549c1285aba2baf1dc3c1a1c22fa7562aefc23"),factorySummary)
+        if err!=nil{sourceFailure("checked_public_caller",report,err)}
+        publicCallerReceipt=append(append([]byte(nil),publicCallerReceipt...),'\n')
     }
     // Same source transaction, altered receipts cannot silently drop or
     // reclassify retained rows or claim an active hand/generated dual role.
@@ -358,6 +375,11 @@ func TestTypedIRActualOriginalIteratorValidFreshSourceProfile(t *testing.T){
         stagedFactory,stageErr:=os.ReadFile(filepath.Join(stage,"forwarded-factory-source.json"))
         if stageErr!=nil||!bytes.Equal(stagedFactory,factoryReceipt){sourceFailure("staged_forwarded_factory_receipt",report,fmt.Errorf("different exact physical factory receipt: %v",stageErr))}
     }
+    if len(publicCallerReceipt)!=0{
+        write("selected-public-caller-source.json",publicCallerReceipt)
+        actual,e:=os.ReadFile(filepath.Join(stage,"selected-public-caller-source.json"))
+        if e!=nil||!bytes.Equal(actual,publicCallerReceipt){sourceFailure("staged_public_caller_receipt",report,fmt.Errorf("different exact physical caller receipt: %v",e))}
+    }
     if err=p.checkSourceSnapshot();err!=nil{sourceFailure("final_source_snapshot",report,err)}
     if err:=check();err!=nil{sourceFailure("final_checkout_custody",report,err)}
     // The output is still the initially empty exclusive refusal
@@ -376,6 +398,9 @@ func TestTypedIRActualOriginalIteratorValidFreshSourceProfile(t *testing.T){
             if row.Rendered!=nil{t.Logf("ACTUAL private generated factory source ABI=%s closed observation ABI=%s class observation ABI=%s selected hand lower ABI=%s candidate body SHA256=%s; no executable owner/interface/error admission",row.Rendered.GeneratedABI,row.Rendered.ClosedObservationABI,row.Rendered.ClassObservationABI,row.Rendered.SelectedLowerABI,typedIRManualDigest([]byte(row.Rendered.Rust)))}
             if row.Projection!=nil{r:=row.Projection;t.Logf("ACTUAL checked factory public projection source=%s ABI=%s public=%s methods=%d lower=%s methods=%d classes=%d; source-only, live class/public box/member effects/error/lifetime independently required",c.Declaration,r.ProjectionABI,r.Public.Nominal,len(r.Public.Members),r.Lower.Nominal,len(r.Lower.Members),len(r.Classes))}
         }
+    }
+    if len(publicCallerReceipt)!=0{
+        t.Logf("ACTUAL checked selected public caller published receipt SHA256=%s bytes=%d; private selected only, no general public box or owner admission",typedIRManualDigest(publicCallerReceipt),len(publicCallerReceipt))
     }
     if len(priorKeyCopyReceipt)!=0&&len(valueCopyReceipt)!=0{
         t.Logf("ACTUAL preserved original KeyCopy source-only receipt=%s (no original app or lower behavior executed)",priorKeyCopyReceipt)
