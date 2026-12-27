@@ -15,18 +15,18 @@ func TestTypedIROrdinaryFmtLeafPanicDeferContextActualSource(t *testing.T){
     typedIRErrorsJoinRequireOrdinaryProfile(t,false)
     for _,row:=range []struct{
         name,format,body string
-        active,leaf,admit bool
+        active,leaf,context,admit bool
     }{
         {"completed","%d",`func done(){defer record(6);println(render(3))}
-func main(){done();panic("finished")}`,false,true,true},
+func main(){done();panic("finished")}`,false,true,true,true},
         {"active","%d",`func stop(){println(render(3));panic("finished")}
-func main(){defer record(6);stop()}`,true,true,false},
+func main(){defer record(6);stop()}`,true,true,true,false},
         {"completed-default","%v",`func done(){defer record(6);println(render(3))}
-func main(){done();panic("finished")}`,false,true,true},
+func main(){done();panic("finished")}`,false,true,false,false},
         {"active-default","%v",`func stop(){println(render(3));panic("finished")}
-func main(){defer record(6);stop()}`,true,true,false},
+func main(){defer record(6);stop()}`,true,true,false,false},
         {"unproved-format","%+v",`func done(){defer record(6);println(render(3))}
-func main(){done();panic("finished")}`,false,false,false},
+func main(){done();panic("finished")}`,false,false,false,false},
     }{
         t.Run(row.name,func(t *testing.T){
             dir:=t.TempDir()
@@ -87,7 +87,10 @@ func record(n int){println(n)}
             tx:=&typedIRPanicDeferContextTransaction{program:p,bindings:b,planner:q}
             proof:=tx.get(p,b)
             if tx.get(p,b)!=proof||!tx.attempted{t.Fatal("actual transaction-local proof memo not reused")}
-            if row.leaf{
+            // The ordinary no-unwind leaf and the entered-defer
+            // receipt are independent. Default %v remains outside
+            // the latter even when its direct integer leaf is exact.
+            if row.context{
                 if proof==nil||proof.program!=p||proof.active[owner]!=row.active||
                     !proof.active[frames["render"]]||!proof.active[frames["record"]]{
                     t.Fatal("different actual defer context or callback-free direct leaf graph")
