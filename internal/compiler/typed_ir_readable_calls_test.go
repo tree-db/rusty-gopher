@@ -141,11 +141,11 @@ func readableDirectCallPaths(t *testing.T,fn *IRFunction,sites map[IRBlockID][]r
 
 func TestTypedIRReadableDirectScalarCallActualSource(t *testing.T){
  p:=readableStraightActualSource(t,readableDirectCallSource)
+ p.Compiler.typedIRReadableLocals=true
+ p.Compiler.typedIRReadableModules=true
  bindings,interfaces:=typedIRLocalReusablePrepare(t,p)
  owner,err:=planTypedIRReadableModules(p,bindings,nil,nil)
  if err!=nil||owner==nil{t.Fatal("actual call fixture declaration ownership",err)}
- p.Compiler.typedIRReadableLocals=true
- p.Compiler.typedIRReadableModules=true
  if err:=emitTypedIR(p,interfaces);err!=nil{t.Fatal("actual combined call fixture source emission",err)}
  wants:=map[string][]string{
   "mark":{"println"},
@@ -323,11 +323,11 @@ func Count()int64{return total}
  }
  p,err:=loadTypedIR(dir,".","omit")
  if err!=nil{t.Fatal("actual cross-package effect source",err)}
+ p.Compiler.typedIRReadableLocals=true
+ p.Compiler.typedIRReadableModules=true
  bindings,interfaces:=typedIRLocalReusablePrepare(t,p)
  owner,err:=planTypedIRReadableModules(p,bindings,nil,nil)
  if err!=nil||owner==nil{t.Fatal("actual cross-package call owner",err)}
- p.Compiler.typedIRReadableLocals=true
- p.Compiler.typedIRReadableModules=true
  if err:=emitTypedIR(p,interfaces);err!=nil{t.Fatal("actual cross-package combined source emission",err)}
  assertReadableDirectStructured(t,p,owner,"process")
  assertReadableDirectStructured(t,p,owner,"main")
