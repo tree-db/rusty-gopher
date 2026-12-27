@@ -298,7 +298,8 @@ func (tr *Tree) cursor(start,end []byte) Wide {
     // Distinct freshly checked loader corridor. The exact checked body is
     // source custody only, not a grant of the loader effect.
     loadedSource:=strings.Replace(string(cursorBytes),"tr.alternate(&tr.root)","tr.loadedAlternate()",1)+
-        `\nfunc (tr *Tree) loadedAlternate() (*otherCursor,error) {
+        `
+func (tr *Tree) loadedAlternate() (*otherCursor,error) {
     var root Root
     if err:=tr.loadRoot(&root,tr.rootPageID,true,true);err!=nil{return nil,err}
     return tr.alternate(&root)
