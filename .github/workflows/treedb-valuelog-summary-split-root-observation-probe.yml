@@ -1,0 +1,106 @@
+name: Fresh pinned original value-log summary split verified ordinary tuple CFG
+on:
+  pull_request:
+    paths:
+      - '.github/workflows/treedb-valuelog-summary-split-root-observation-probe.yml'
+      - 'scripts/verify/qualify-treedb-valuelog-summary-split-root-observation.py'
+      - 'scripts/verify/retained-root-cut-source-census-support.py'
+      - 'scripts/verify/qualify-treedb-valuelog-summary-decoder-root-cut-source.py'
+      - 'scripts/verify/qualify-treedb-valuelog-summary-split-root-cut-source.py'
+permissions:
+  contents: read
+concurrency:
+  group: valuelog-summary-split-root-observation-${{ github.event.pull_request.number }}
+  cancel-in-progress: false
+jobs:
+  original-summary-split-root-observation:
+    name: Optional / fresh pinned original value-log summary split verified ordinary tuple CFG
+    if: ${{ github.head_ref == 'generic/treedb-valuelog-summary-split-root-observation' && github.base_ref == 'dot/split-root-observation-base-31d5d3aa' && github.event.pull_request.head.repo.full_name == github.repository }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          persist-credentials: false
+          fetch-depth: 2
+      - name: Authenticate exact already qualified tuple IR compiler and new witness
+        shell: bash
+        env:
+          EVENT_HEAD: ${{ github.event.pull_request.head.sha }}
+        run: |
+          set -euo pipefail
+          export GIT_NO_REPLACE_OBJECTS=1
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          test "$(git rev-parse HEAD^1)" = '31d5d3aabc453c21a8e17a851ab120eaf522bd68'
+          test "$(git rev-parse HEAD^1^{tree})" = '7c4057d66f682cadd2cd1c1db92de12a5037b594'
+          test "$(git rev-parse HEAD^2)" = "$EVENT_HEAD"
+          test "$(git rev-parse HEAD^{tree})" = "$(git rev-parse "$EVENT_HEAD^{tree}")"
+          test "$(git diff --name-only --no-renames HEAD^1 HEAD | LC_ALL=C sort)" = "$(printf '%s\n' '.github/workflows/treedb-valuelog-summary-split-root-observation-probe.yml' 'scripts/verify/qualify-treedb-valuelog-summary-split-root-observation.py' 'scripts/verify/retained-root-cut-source-census-support.py' 'scripts/verify/qualify-treedb-valuelog-summary-decoder-root-cut-source.py' 'scripts/verify/qualify-treedb-valuelog-summary-split-root-cut-source.py' | LC_ALL=C sort)"
+          test "$(git hash-object scripts/verify/qualify-treedb-valuelog-summary-split-root-observation.py)" = 'a13c5558eda67ba930c715c52b3a2ae07db00296'
+          test "$(git hash-object scripts/verify/retained-root-cut-source-census-support.py)" = '7a4726d271b97062ba8d816514644f557230f4fe'
+          test "$(git hash-object scripts/verify/qualify-treedb-valuelog-summary-decoder-root-cut-source.py)" = 'dcffcdf72ff1ffd09c18cbfa6bb14ff7d26cba01'
+          test "$(git hash-object scripts/verify/qualify-treedb-valuelog-summary-split-root-cut-source.py)" = 'f967125998b4d2f59f7444d5e16a6b76321c39f2'
+          test -z "$(git status --porcelain=v1 --untracked-files=all)"
+      - uses: ./.github/actions/toolchain
+      - name: Build only the exact private tuple diagnostic compiler
+        shell: bash
+        env:
+          GOENV: 'off'
+          GOWORK: 'off'
+          GOFLAGS: ''
+          GOEXPERIMENT: ''
+          GOOS: linux
+          GOARCH: amd64
+          GOAMD64: v1
+          GOTOOLCHAIN: local
+          GOTELEMETRY: 'off'
+          CGO_ENABLED: '0'
+          GOPROXY: 'off'
+          GONOPROXY: none
+          GOSUMDB: 'off'
+          GOVCS: '*:off'
+        run: |
+          set -euo pipefail
+          test "$(go env GOVERSION)" = 'go1.26.3'
+          test ! -e "$RUNNER_TEMP/valuelog-summary-split-root-observation-compiler"
+          go build -trimpath -buildvcs=false -o "$RUNNER_TEMP/valuelog-summary-split-root-observation-compiler" .
+          test -z "$(git status --porcelain=v1 --untracked-files=all)"
+      - name: Check out only exact pinned original source
+        uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          repository: tree-db/treedb
+          ref: '2981ed978647a4c197912596e2581eec663cd9fd'
+          persist-credentials: false
+          fetch-depth: 1
+          submodules: false
+          lfs: false
+          path: original-valuelog-summary-split-root-observation
+      - name: Observe exact original checked tuple CFG, no emission or original application
+        id: proof
+        shell: bash
+        run: |
+          set -euo pipefail
+          proof="$RUNNER_TEMP/valuelog-summary-split-root-observation-proof"
+          test ! -e "$proof"
+          python3 -IB scripts/verify/qualify-treedb-valuelog-summary-split-root-observation.py \
+            --source "$(realpath original-valuelog-summary-split-root-observation)" \
+            --compiler "$(realpath "$RUNNER_TEMP/valuelog-summary-split-root-observation-compiler")" \
+            --go "$(realpath "$(command -v go)")" --out "$proof"
+          test -f "$proof/RESULT.json"
+      - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f
+        if: always()
+        with:
+          name: original-valuelog-summary-split-root-observation-diagnostics
+          retention-days: 14
+          if-no-files-found: warn
+          path: |
+            ${{ runner.temp }}/valuelog-summary-split-root-observation-proof/RESULT.json
+            ${{ runner.temp }}/valuelog-summary-split-root-observation-proof/profile.stdout
+            ${{ runner.temp }}/valuelog-summary-split-root-observation-proof/profile.stderr
+            ${{ runner.temp }}/valuelog-summary-split-root-observation-proof/cache.stdout
+            ${{ runner.temp }}/valuelog-summary-split-root-observation-proof/cache.stderr
+            ${{ runner.temp }}/valuelog-summary-split-root-observation-proof/go-list.stdout
+            ${{ runner.temp }}/valuelog-summary-split-root-observation-proof/go-list.stderr
+            ${{ runner.temp }}/valuelog-summary-split-root-observation-proof/translate.stdout
+            ${{ runner.temp }}/valuelog-summary-split-root-observation-proof/translate.stderr
+            ${{ runner.temp }}/valuelog-summary-split-root-observation-proof/diagnostics.json
