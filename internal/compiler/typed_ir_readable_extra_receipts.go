@@ -21,6 +21,7 @@ type typedIRReadableExtraReceipt struct {
  divisions map[IRSpan]typedIRReadableRemainderProof
  float *typedIRReadableFloatCastReceipt
  localDivisors *typedIRReadableLocalDivisorReceipt
+ literalPanics *typedIRReadableLiteralPanicReceipt
 }
 
 type typedIRReadableRemainderProof struct{
@@ -175,6 +176,7 @@ func typedIRReadableExtras(p *IRProgram,fn *IRFunction,owner *typedIRReadableMod
   r.localDivisors,ok=typedIRReadableLocalDivisors(p,fn,owner,pkg.Info,r.expressions,defs,duplicate,localOps)
   if !ok{return nil,false}
  }
+ r.literalPanics=typedIRReadableLiteralPanics(p,fn,owner,r,defs,duplicate)
  return r,true
 }
 

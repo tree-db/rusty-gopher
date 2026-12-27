@@ -179,6 +179,7 @@ func(a *typedIRReadableAncestors)lca(x,y IRBlockID)IRBlockID{
 func typedIRReadableRegionValues(p *IRProgram,fn *IRFunction,q *typedIRReadableCFG,dom *typedIRReadableAncestors,slots map[IRSymbolID]bool,ownership *typedIRReadableModulePlan)bool{
  if q.extra!=nil&&(!q.extra.valid(p,fn,ownership)||q.extra.float!=nil&&!q.extra.float.valid(p,fn,ownership))||q.globals!=nil&&!q.globals.valid(p,fn,ownership)||q.named!=nil&&!q.named.valid(p,fn){return false}
  if q.extra!=nil&&q.extra.localDivisors!=nil&&!q.extra.localDivisors.valid(p,fn,ownership,dom){return false}
+ if q.extra!=nil&&q.extra.literalPanics!=nil&&!q.extra.literalPanics.valid(p,fn,ownership){return false}
  calls,ok:=typedIRReadableCallSites(p,fn,ownership)
  if !ok{return false}
  type definition struct{block IRBlockID;instruction int}

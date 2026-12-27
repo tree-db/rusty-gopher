@@ -264,7 +264,8 @@ func TestTypedIRUntouchedOfficialKenDivmodReadableBoundary(t *testing.T){
  if slots,allowed:=typedIRReadablePresentationBodyGlobals(p,fn,owner,graph.branchOnly,extra,globals);allowed||slots!=nil{
   t.Fatal("unexpected existing scalar storage admission of untyped logical temporaries")
  }
- panicRefused,printAllowed:=0,0
+ if extra.literalPanics==nil||len(extra.literalPanics.calls)!=39||!extra.literalPanics.valid(p,fn,owner){t.Fatal("different scoped actual literal panic receipt census")}
+ panicAllowed,printAllowed:=0,0
  for _,block:=range fn.Blocks[1:]{
   for _,op:=range block.Instrs{
    if op.Op!=IRCall{continue}
@@ -272,21 +273,21 @@ func TestTypedIRUntouchedOfficialKenDivmodReadableBoundary(t *testing.T){
    object:=typedIRReadableCallObject(pkg.Info,site.call.Fun)
    switch object{
    case types.Universe.Lookup("panic"):
-    if typedIRReadableCallInstructionReceipt(p,fn,owner,op,site,extra){t.Fatal("unexpected existing literal string panic presentation grant")};panicRefused++
+    if !typedIRReadableCallInstructionReceipt(p,fn,owner,op,site,extra){t.Fatal("missing exact scoped literal string panic presentation receipt")};panicAllowed++
    case types.Universe.Lookup("println"):
     if !typedIRReadableCallInstructionReceipt(p,fn,owner,op,site,extra){t.Fatal("different adjacent existing typed println receipt")};printAllowed++
    default:t.Fatal("different actual official call roster",object)
    }
   }
  }
- if panicRefused!=39||printAllowed!=39{t.Fatal("different actual isolated call-receipt census",panicRefused,printAllowed)}
+ if panicAllowed!=39||printAllowed!=39{t.Fatal("different actual isolated call-receipt census",panicAllowed,printAllowed)}
  for _,block:=range fn.Blocks[1:]{
   for _,op:=range block.Instrs{
    if typedIRReadableConstantDivisorOperation(op)&&!extra.divisorAllowed(p,fn,op){t.Fatal("missing actual exact official divisor receipt")}
   }
  }
- // Other independently measured short-circuit and string-panic
- // source boundaries are intentionally not granted here.
+ // The literal string call receipt is now separately checked; the
+ // independently measured logical storage/control boundary remains.
  if typedIRReadableRegions(p,fn,owner)!=nil{t.Fatal("unexpected whole readable region beyond scoped divisor support")}
  for _,actual:=range programs{
   function:=readableStraightActualFunction(t,actual,"main")

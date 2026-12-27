@@ -193,9 +193,10 @@ func typedIRReadableCallInstructionArity(p *IRProgram,fn *IRFunction,owner *type
    actual:=typedIRReadableCallValueReceipt(p,fn,op.Inputs[j],p.Span(fn.File,ast.Unparen(arg)),extra)
    source:=pkg.Info.TypeOf(arg)
    if actual==nil||source==nil||!typedIRReadableCallSameType(actual,types.Default(source)){return false}
-   // Preserve the ordinary already admitted panic renderer and its
-   // exact Go int operand only. Other panic forms retain dispatcher.
-   if name=="panic"&&!types.Identical(actual,types.Typ[types.Int]){return false}
+   // Keep the same existing ordinary panic renderer. Besides the
+   // already admitted exact Go int, only the separately checked
+   // original sole-use literal string can acquire presentation.
+   if name=="panic"&&!types.Identical(actual,types.Typ[types.Int])&&!extra.literalPanicAllowed(p,fn,op,arg){return false}
   }
  case *types.Func:
   sig:=typedIRReadableCallTargetArity(p,owner,fn,op,call,checked,extra!=nil,maxResults)
