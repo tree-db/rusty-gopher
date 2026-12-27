@@ -64,6 +64,26 @@ def graph_free_boundary(checked,focus,root):
             "incomplete focus invented checked original local IR")
         return "original_compare_focus_refused",{"status":focus["status"],"failure":focus["failure"],"complete":False}
 
+def verify_graph_free_controls():
+    checked={"diagnostic_roster_complete":False,"failure":"checked source refused"}
+    outcome,row=graph_free_boundary(checked,None,None)
+    need(outcome=="original_compare_checked_source_refused" and row["complete"] is False,"different graph-free checked refusal classification")
+    checked={"diagnostic_roster_complete":True}
+    focus={"complete_direct_static_census":False,"status":"root_unavailable","failure":"root unavailable","bodies":[],"sites":[]}
+    outcome,row=graph_free_boundary(checked,focus,None)
+    need(outcome=="original_compare_focus_refused" and row["complete"] is False,"different graph-free focus refusal classification")
+    for bad_checked,bad_focus in (
+        ({"diagnostic_roster_complete":False,"failure":"checked source refused","focused_source_calls":{}},focus),
+        (checked,{**focus,"bodies":[{"forged":True}]}),
+        (checked,{**focus,"sites":[{"forged":True}]}),
+        (checked,{**focus,"local_body":{"forged":True}}),
+    ):
+        try:
+            graph_free_boundary(bad_checked,bad_focus,None)
+        except (ProbeError,ValueError):
+            continue
+        raise ValueError("graph-free refusal accepted phantom checked source authority")
+
 def observe_compare(diagnostics,reject,selection,receipt,report,source):
     typed,digest=bounded_json(diagnostics,extent_report=report)
     report["diagnostics_sha256"]=digest;report["compiler_stage"]=typed.get("stage")
