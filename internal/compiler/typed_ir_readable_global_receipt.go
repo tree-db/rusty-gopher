@@ -2,10 +2,15 @@ package compiler
 
 import (
  "go/ast"
+ "go/constant"
  "go/token"
  "go/types"
  "slices"
 )
+
+func typedIRReadableGlobalSymbol(p *IRProgram,id IRSymbolID)bool{
+ return p!=nil&&id!=0&&int(id)<len(p.Symbols)&&p.Symbols[id].Kind==IRSymbolVar&&p.Symbols[id].Global
+}
 
 // Retain only module-roster-validated scalar globals whose original
 // physical program has no worker or escaped storage. This is a
@@ -18,7 +23,7 @@ func pruneTypedIRReadableGlobalPresentation(p *IRProgram,eligible map[IRSymbolID
   for index:=1;index<len(fn.Places);index++{
    place:=fn.Places[index]
    if place.ID!=IRPlaceID(index){clear(eligible);return}
-   if place.Symbol!=0&&int(place.Symbol)<len(p.Symbols)&&p.Symbols[place.Symbol].Global{
+   if typedIRReadableGlobalSymbol(p,place.Symbol){
     roots[index]=place.Symbol
     if place.Kind!=IRPlaceSymbol||place.Parent!=0||place.Base!=0||place.Index!=0||len(place.Field)!=0{delete(eligible,place.Symbol)}
    }
@@ -33,7 +38,7 @@ func pruneTypedIRReadableGlobalPresentation(p *IRProgram,eligible map[IRSymbolID
     case IRGo,IRGoMethod,IRGoClosure,IRGoIndirect:clear(eligible);return
     }
     initializing:=fn.InitOwner&&(op.Op==IRDeclare||op.Op==IRZero)
-    if op.Symbol!=0&&int(op.Symbol)<len(p.Symbols)&&p.Symbols[op.Symbol].Global&&!initializing{delete(eligible,op.Symbol)}
+    if typedIRReadableGlobalSymbol(p,op.Symbol)&&!initializing{delete(eligible,op.Symbol)}
     for _,id:=range op.Places{
      if id==0||int(id)>=len(roots){clear(eligible);return}
      if root:=roots[id];root!=0&&op.Op!=IRLoad&&op.Op!=IRStore&&!initializing{delete(eligible,root)}
@@ -60,6 +65,20 @@ type typedIRReadableGlobalInstructionProof struct{
  inputs,results []IRValueID
  typ IRTypeID
  symbol IRSymbolID
+ rhs []typedIRReadableGlobalInputProof
+}
+type typedIRReadableGlobalInputProof struct{
+ value IRValueID
+ typ IRTypeID
+ span IRSpan
+ producerBlock IRBlockID
+ producerIndex int
+ producerKind IROp
+ constant constant.Value
+}
+type typedIRReadableGlobalDefinition struct{
+ block IRBlockID
+ index int
 }
 type typedIRReadableGlobalReceipt struct{
  program *IRProgram
@@ -88,14 +107,14 @@ func(r *typedIRReadableGlobalReceipt) place(p *IRProgram,fn *IRFunction,id IRPla
 func typedIRReadableGlobalPlace(p *IRProgram,fn *IRFunction,id IRPlaceID)bool{
  if id==0||int(id)>=len(fn.Places){return false}
  symbol:=fn.Places[id].Symbol
- return symbol!=0&&int(symbol)<len(p.Symbols)&&p.Symbols[symbol].Global
+ return typedIRReadableGlobalSymbol(p,symbol)
 }
 
 // Revalidate each actual original operation at the existing CFG use
 // proof. A forged/stale span alone cannot grant a different place.
 func typedIRReadableGlobalInstruction(p *IRProgram,fn *IRFunction,owner *typedIRReadableModulePlan,r *typedIRReadableGlobalReceipt,block IRBlockID,index int,op IRInstr)bool{
  global:=false
- if op.Symbol!=0&&int(op.Symbol)<len(p.Symbols)&&p.Symbols[op.Symbol].Global{return false}
+ if typedIRReadableGlobalSymbol(p,op.Symbol){return false}
  for _,id:=range op.Places{
   if !typedIRReadableGlobalPlace(p,fn,id){continue}
   if !r.place(p,fn,id){return false}
@@ -105,9 +124,23 @@ func typedIRReadableGlobalInstruction(p *IRProgram,fn *IRFunction,owner *typedIR
  if !r.valid(p,fn,owner){return false}
  proof,known:=r.operations[typedIRReadableGlobalInstructionKey{block,index}]
  if !global{return !known}
- return known&&(op.Op==IRLoad||op.Op==IRStore)&&proof.op==op.Op&&proof.span==op.Span&&
-  proof.typ==op.Type&&proof.symbol==op.Symbol&&slices.Equal(proof.places,op.Places)&&
-  slices.Equal(proof.inputs,op.Inputs)&&slices.Equal(proof.results,op.Results)
+ if !known||(op.Op!=IRLoad&&op.Op!=IRStore)||proof.op!=op.Op||proof.span!=op.Span||
+  proof.typ!=op.Type||proof.symbol!=op.Symbol||!slices.Equal(proof.places,op.Places)||
+  !slices.Equal(proof.inputs,op.Inputs)||!slices.Equal(proof.results,op.Results){return false}
+ for _,rhs:=range proof.rhs{if !typedIRReadableGlobalInputValid(p,fn,rhs){return false}}
+ return true
+}
+
+func typedIRReadableGlobalInputValid(p *IRProgram,fn *IRFunction,proof typedIRReadableGlobalInputProof)bool{
+ if proof.value==0||int(proof.value)>=len(fn.Values)||proof.producerBlock==0||int(proof.producerBlock)>=len(fn.Blocks)||
+  proof.producerIndex<0||proof.producerIndex>=len(fn.Blocks[proof.producerBlock].Instrs){return false}
+ value:=fn.Values[proof.value]
+ producer:=fn.Blocks[proof.producerBlock].Instrs[proof.producerIndex]
+ if value.ID!=proof.value||value.Type!=proof.typ||value.Span!=proof.span||producer.Op!=proof.producerKind||
+  producer.Span!=proof.span||len(producer.Results)!=1||producer.Results[0]!=proof.value||
+  producer.Op!=IRCall&&producer.Type!=proof.typ||!typedIRReadableScalarType(p,proof.typ){return false}
+ if proof.constant!=nil{return producer.Op==IRConst&&producer.Constant!=nil&&producer.Constant.Kind()==proof.constant.Kind()&&constant.Compare(producer.Constant,token.EQL,proof.constant)}
+ return producer.Op!=IRConst
 }
 
 // Same-package checked identifiers only. Source reads and simple
@@ -141,7 +174,7 @@ func typedIRReadableGlobals(p *IRProgram,fn *IRFunction,owner *typedIRReadableMo
   objects[object]=place.Symbol
  }
  if r==nil{return nil,true}
- type operand struct{span IRSpan;symbol IRSymbolID}
+ type operand struct{span,rhs IRSpan;symbol IRSymbolID;value constant.Value}
  reads:=make(map[IRSpan]IRSymbolID)
  stores:=make(map[IRSpan][]operand)
  writesOnly:=make(map[IRSpan]bool)
@@ -150,17 +183,22 @@ func typedIRReadableGlobals(p *IRProgram,fn *IRFunction,owner *typedIRReadableMo
   if !valid{return false}
   if _,lit:=n.(*ast.FuncLit);lit{return false}
   if stmt,ok:=n.(*ast.AssignStmt);ok{
-   for _,lhs:=range stmt.Lhs{
+   for position,lhs:=range stmt.Lhs{
     ident,ok:=ast.Unparen(lhs).(*ast.Ident)
     if !ok{continue}
     symbol:=objects[pkg.Info.Uses[ident]]
     if symbol==0{continue}
-    if stmt.Tok!=token.ASSIGN{valid=false;return false}
+    if stmt.Tok!=token.ASSIGN||len(stmt.Lhs)!=len(stmt.Rhs){valid=false;return false}
+    rhs:=ast.Unparen(stmt.Rhs[position])
+    sourceType:=pkg.Info.TypeOf(rhs)
+    if sourceType==nil||!types.AssignableTo(sourceType,p.Symbols[symbol].Object.Type()){valid=false;return false}
+    rhsSpan:=p.Span(fn.File,rhs)
+    if rhsSpan.File!=fn.File||rhsSpan.Start>=rhsSpan.End{valid=false;return false}
     span:=p.Span(fn.File,ident)
     statement:=p.Span(fn.File,stmt)
     if writesOnly[span]{valid=false;return false}
     writesOnly[span]=true
-    stores[statement]=append(stores[statement],operand{span,symbol})
+    stores[statement]=append(stores[statement],operand{span,rhsSpan,symbol,pkg.Info.Types[rhs].Value})
    }
   }
   if ident,ok:=n.(*ast.Ident);ok{
@@ -178,11 +216,18 @@ func typedIRReadableGlobals(p *IRProgram,fn *IRFunction,owner *typedIRReadableMo
   if reads[span]==0{return nil,false}
   delete(reads,span)
  }
+ defs:=make(map[IRValueID]typedIRReadableGlobalDefinition)
+ duplicate:=make(map[IRValueID]bool)
+ for _,block:=range fn.Blocks[1:]{for index,op:=range block.Instrs{for _,id:=range op.Results{
+  if _,exists:=defs[id];exists{duplicate[id]=true}
+  defs[id]=typedIRReadableGlobalDefinition{block.ID,index}
+ }}}
  used:=make(map[IRPlaceID]bool)
  for _,block:=range fn.Blocks[1:]{
   for index,op:=range block.Instrs{
    global:=false
-   for _,id:=range op.Places{
+   var inputs []typedIRReadableGlobalInputProof
+   for position,id:=range op.Places{
     proof,known:=r.places[id]
     if !known{continue}
     if !r.place(p,fn,id){return nil,false}
@@ -194,7 +239,15 @@ func typedIRReadableGlobals(p *IRProgram,fn *IRFunction,owner *typedIRReadableMo
      delete(reads,op.Span)
     case IRStore:
      expected:=stores[op.Span]
-     if len(expected)==0||expected[0].span!=proof.span||expected[0].symbol!=proof.symbol{return nil,false}
+     if len(expected)==0||expected[0].span!=proof.span||expected[0].symbol!=proof.symbol||position>=len(op.Inputs){return nil,false}
+     value:=op.Inputs[position]
+     definition,found:=defs[value]
+     if !found||duplicate[value]||definition.block==0||int(definition.block)>=len(fn.Blocks)||definition.index<0||
+      definition.index>=len(fn.Blocks[definition.block].Instrs){return nil,false}
+     producer:=fn.Blocks[definition.block].Instrs[definition.index]
+     rhs:=typedIRReadableGlobalInputProof{value,fn.Places[id].Type,expected[0].rhs,definition.block,definition.index,producer.Op,expected[0].value}
+     if !typedIRReadableGlobalInputValid(p,fn,rhs){return nil,false}
+     inputs=append(inputs,rhs)
      if len(expected)==1{delete(stores,op.Span)}else{stores[op.Span]=expected[1:]}
     default:return nil,false
     }
@@ -202,7 +255,7 @@ func typedIRReadableGlobals(p *IRProgram,fn *IRFunction,owner *typedIRReadableMo
    if global{
     key:=typedIRReadableGlobalInstructionKey{block.ID,index}
     r.operations[key]=typedIRReadableGlobalInstructionProof{op.Op,op.Span,
-     append([]IRPlaceID(nil),op.Places...),append([]IRValueID(nil),op.Inputs...),append([]IRValueID(nil),op.Results...),op.Type,op.Symbol}
+     append([]IRPlaceID(nil),op.Places...),append([]IRValueID(nil),op.Inputs...),append([]IRValueID(nil),op.Results...),op.Type,op.Symbol,inputs}
    }
    if !typedIRReadableGlobalInstruction(p,fn,owner,r,block.ID,index,op){return nil,false}
   }

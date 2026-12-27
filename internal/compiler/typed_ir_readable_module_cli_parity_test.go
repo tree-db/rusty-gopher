@@ -1023,11 +1023,22 @@ func Emit(n int64){print(n);println(n+1)}
      t.Fatalf("different actual default/structured effectful presentation %s: %s",row.name,now)
     }
    }
-   for _,name:=range []string{"Touch","Final"}{
-    for _,crate:=range []string{plain,readable}{
-     if !strings.Contains(function(readFile(crate,effectsPath),name),"match pc {"){
-      t.Fatal("global effectful callee lost ordinary fallback",name)
-     }
+   // The same actual ordinary history global is now admitted only
+   // in combined structured presentation; default dispatch and
+   // original effect-order/runtime oracle remain unchanged.
+   var historyABI string
+   for _,row:=range []struct{name string;uses int}{{"Touch",2},{"Final",1}}{
+    old:=function(readFile(plain,effectsPath),row.name)
+    now:=function(readFile(readable,effectsPath),row.name)
+    if !strings.Contains(old,"match pc {")||strings.Contains(now,"match pc {")||readableLocalRawControl(now){
+     t.Fatal("different actual default/structured global callee",row.name,now)
+    }
+    oldPath:=regexp.MustCompile("crate::ir_pkg_[0-9]+_g_effects::(s_[0-9]+_g_history)\\.with\\(").FindAllStringSubmatch(old,-1)
+    newPath:=regexp.MustCompile("crate::effects::(s_[0-9]+_g_history)\\.with\\(").FindAllStringSubmatch(now,-1)
+    if len(oldPath)!=row.uses||len(newPath)!=row.uses{t.Fatal("different actual history access count",row.name,oldPath,newPath)}
+    for i:=range oldPath{
+     if historyABI==""{historyABI=oldPath[i][1]}
+     if oldPath[i][1]!=historyABI||newPath[i][1]!=historyABI{t.Fatal("different actual unqualified history identity",row.name)}
     }
    }
    effect:=function(readFile(readable,mainPath),"effect")

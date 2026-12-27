@@ -160,13 +160,26 @@ func TestTypedIRReadableDirectScalarCallActualSource(t *testing.T){
   want:=wants[name]
   if strings.Join(paths,"|")!=strings.Join(want,"|"){t.Fatalf("actual call order %s: got %v want %v",name,paths,want)}
   body:=readableStraightFunctionText(t,p,fn)
+  assertReadableDirectStructured(t,p,owner,name)
   if name=="mark"{
-   // Its global access is not an admitted scalar slot, independently
-   // of the new direct call source scope.
-   if typedIRReadableRegions(p,fn,owner)!=nil||!strings.Contains(body,"match pc {"){t.Fatal("global callee lost fallback")}
-  }else{assertReadableDirectStructured(t,p,owner,name)}
+   // Newly admitted exact ordinary scalar global access in the same
+   // fixture. Preserve its actual checked source/physical read/store
+   // receipt and emitted path, while the default/separate layouts below
+   // still require the original dispatcher.
+   pkg:=p.SourcePackage(fn.Package)
+   if pkg==nil||pkg.Type==nil{t.Fatal("missing actual global callee package")}
+   object,ok:=pkg.Type.Scope().Lookup("total").(*types.Var)
+   if !ok||object==nil{t.Fatal("missing actual checked global total")}
+   id:=p.symbolIDs[object]
+   receipt,ok:=typedIRReadableGlobals(p,fn,owner)
+   if id==0||owner.globalPresentation[id]==0||!ok||receipt==nil||len(receipt.operations)!=2{t.Fatal("missing actual admitted global read/store receipt")}
+   for _,place:=range receipt.places{if place.symbol!=id{t.Fatal("different actual global callee receipt",place)}}
+   emitter:=irRustEmitter{p:p}
+   marker:="crate::"+owner.packages[fn.Package]+"::"+emitter.unqualified(id)+".with("
+   if strings.Count(body,marker)!=2{t.Fatal("different actual structured global read/store op count",body)}
+  }
   // One real rendered operation for every actual physical direct or
-  // builtin call, whether structured or dispatcher. No runtime here.
+  // builtin call, preserving the original actual call order.
   expected:=make(map[string]int)
   emitter:=irRustEmitter{p:p}
   for _,rows:=range actual{

@@ -19,7 +19,11 @@ func Adjust(n int)int{
 func Poison(n int)int{p:=&escaped;*p=n;return escaped}
 func Escaped(n int)int{escaped=n;return escaped}
 func Compound(n int)int{x+=n;return x}
-func main(){println(Adjust(2),Poison(7),Escaped(9),Compound(1))}
+func TuplePair()(int,int){return 7,8}
+func Tuple(){x,y=TuplePair()}
+type Named int
+func Converted(n Named){x=int(n)}
+func main(){println(Adjust(2),Poison(7),Escaped(9),Compound(1));Tuple();Converted(2)}
 `
  profiles:=[]struct{locals,modules bool}{{false,false},{true,false},{false,true},{true,true}}
  var programs []*IRProgram
@@ -49,7 +53,7 @@ func main(){println(Adjust(2),Poison(7),Escaped(9),Compound(1))}
  if init==0||p.Function(init)==nil||!p.Function(init).InitOwner||typedIRReadableRegions(p,p.Function(init),owner)!=nil{
   t.Fatal("global initialization acquired new structured authority")
  }
- for _,name:=range []string{"Adjust","Poison","Escaped","Compound"}{
+ for _,name:=range []string{"Adjust","Poison","Escaped","Compound","Tuple","Converted"}{
   f:=readableStraightActualFunction(t,p,name)
   region:=typedIRReadableRegions(p,f,owner)
   positive:=name=="Adjust"
@@ -61,6 +65,8 @@ func main(){println(Adjust(2),Poison(7),Escaped(9),Compound(1))}
    if !strings.Contains(raw,"match pc {")||readableLocalRawControl(raw){t.Fatal("default/separate presentation changed",name,raw)}
   }
  }
+ tuple:=readableStraightActualFunction(t,p,"Tuple")
+ if _,ok:=typedIRReadableGlobals(p,tuple,owner);ok{t.Fatal("tuple RHS acquired unproved global receipt")}
  global,ok:=typedIRReadableGlobals(p,fn,owner)
  if !ok||global==nil{t.Fatal("missing actual checked global receipt")}
  // Swap two actual original global reads with distinct checked
@@ -87,6 +93,33 @@ func main(){println(Adjust(2),Poison(7),Escaped(9),Compound(1))}
  freshRefused:=typedIRReadableRegions(p,fn,owner)==nil
  first.Places[0],second.Places[0]=a,b
  if !staleRefused||!freshRefused||typedIRReadableRegions(p,fn,owner)==nil{t.Fatal("actual exchanged global operands did not fail closed")}
+
+ // Same checked destinations and store order, but swap the sampled
+ // same-typed RHS inputs before a new receipt is constructed.
+ var left,right *IRInstr
+ var leftKey typedIRReadableGlobalInstructionKey
+ var leftSymbol IRSymbolID
+ for bi:=1;bi<len(fn.Blocks);bi++{
+  block:=&fn.Blocks[bi]
+  for j:=range block.Instrs{
+   op:=&block.Instrs[j]
+   if op.Op!=IRStore||len(op.Places)!=1||len(op.Inputs)!=1{continue}
+   proof,known:=global.places[op.Places[0]]
+   if !known{continue}
+   if left==nil{left=op;leftSymbol=proof.symbol;leftKey=typedIRReadableGlobalInstructionKey{block.ID,j};continue}
+   if right==nil&&op.Span==left.Span&&proof.symbol!=leftSymbol{right=op}
+  }
+ }
+ if left==nil||right==nil||left.Inputs[0]==right.Inputs[0]||fn.Values[left.Inputs[0]].Type!=fn.Values[right.Inputs[0]].Type{
+  t.Fatal("missing actual same-typed staged distinct global store inputs")
+ }
+ aValue,bValue:=left.Inputs[0],right.Inputs[0]
+ left.Inputs[0],right.Inputs[0]=bValue,aValue
+ staleRefused=!typedIRReadableGlobalInstruction(p,fn,owner,global,leftKey.block,leftKey.index,*left)
+ _,freshOK:=typedIRReadableGlobals(p,fn,owner)
+ freshRefused=!freshOK&&typedIRReadableRegions(p,fn,owner)==nil
+ left.Inputs[0],right.Inputs[0]=aValue,bValue
+ if !staleRefused||!freshRefused||typedIRReadableRegions(p,fn,owner)==nil{t.Fatal("actual exchanged staged RHS operands did not fail closed")}
 
  escaped:=readableStraightActualFunction(t,p,"Poison")
  address:=false
