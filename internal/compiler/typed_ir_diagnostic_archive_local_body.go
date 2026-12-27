@@ -126,6 +126,7 @@ type typedIRArchiveDiagnosticLocalBodyReport struct {
     ReturnedReceiverDescriptors []typedIRArchiveLocalIRReturnedReceiverDescriptor `json:"returned_receiver_descriptors,omitempty"`
     Fragment *typedIRArchiveLocalFragmentObservation `json:"fragment,omitempty"`
     MethodClosure *typedIRArchiveLocalMethodClosureReport `json:"method_closure,omitempty"`
+    closureSymbolCustody *typedIRArchiveClosureSymbolCustody // private checked objects, never serialized
 }
 
 // The same focused private graph can root either an original
@@ -955,6 +956,10 @@ func typedIRArchiveDiagnosticLocalBodySelected(l *typedIRLoader,rows map[string]
     }
     if len(seenCalls)!=len(stockCalls){return fail("incomplete verified local IR stock call inventory")}
     out.Blocks=len(frame.Blocks)-1;out.Values=len(frame.Values)-1;out.Places=len(frame.Places)-1
+    if childSelection!=nil{
+        custody,e:=typedIRArchiveClosureCaptureSymbols(p,frame);if e!=nil{return fail(e.Error())}
+        out.closureSymbolCustody=custody
+    }
     out.Status="local_ir_checked"
     if fragment{
         if methodOwner!=nil{

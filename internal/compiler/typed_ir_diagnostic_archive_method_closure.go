@@ -552,7 +552,37 @@ func typedIRArchiveVerifyMethodClosure(p *IRProgram,b *typedIRInstanceBindings,f
 // spaces. Rejoin them bijectively; only compiler-created actual temporary
 // Vars have ID-derived names. Never normalize a checked source object
 // merely because its user-authored spelling resembles tmp_N.
+type typedIRArchiveClosureSymbolRow struct{
+    object types.Object
+    goType types.Type
+    name string
+    kind IRSymbolKind
+    global,external bool
+    pkg IRPackageID
+    span typedIRArchiveLocalIRSpan
+}
+type typedIRArchiveClosureConstantSite struct{block IRBlockID; index int}
+type typedIRArchiveClosureSymbolCustody struct{
+    function,receiver IRSymbolID
+    params,results,locals []IRSymbolID
+    entry IRBlockID
+    rows map[IRSymbolID]typedIRArchiveClosureSymbolRow
+    constants map[typedIRArchiveClosureConstantSite]constant.Value
+}
+func typedIRArchiveClosureConstantsSame(a,b constant.Value)bool{
+    if a==nil||b==nil{return a==nil&&b==nil}
+    if a.Kind()!=b.Kind(){return false}
+    switch a.Kind(){
+    case constant.Bool,constant.String,constant.Int,constant.Float,constant.Complex:
+        return constant.Compare(a,token.EQL,b)
+    default:return false
+    }
+}
+func(c *typedIRArchiveClosureSymbolCustody) entryMatches(f *IRFunction)bool{
+    return c!=nil&&f!=nil&&c.entry!=0&&f.Entry==c.entry&&int(f.Entry)<len(f.Blocks)&&f.Blocks[f.Entry].ID==f.Entry
+}
 type typedIRArchiveClosureSymbolRejoin struct{
+    prior map[IRSymbolID]typedIRArchiveClosureSymbolRow
     forward map[IRSymbolID]IRSymbolID
     reverse map[IRSymbolID]IRSymbolID
 }
@@ -561,6 +591,53 @@ func typedIRArchiveClosureRejoinSpan(f *IRFunction,s IRSpan)typedIRArchiveLocalI
     if s.File!=f.File{return typedIRArchiveLocalIRSpan{Known:true,Start:-1,End:-1}}
     return typedIRArchiveLocalIRSpan{Known:true,Start:s.Start,End:s.End}
 }
+func typedIRArchiveClosureSymbolRowFor(p *IRProgram,f *IRFunction,id IRSymbolID)(typedIRArchiveClosureSymbolRow,error){
+    fail:=func(reason string)(typedIRArchiveClosureSymbolRow,error){return typedIRArchiveClosureSymbolRow{},fmt.Errorf("child actual symbol %d: %s",id,reason)}
+    if p==nil||f==nil||id==0||int(id)>=len(p.Symbols)||p.Symbols[id].ID!=id{return fail("different actual symbol identity")}
+    symbol:=p.Symbols[id]
+    if symbol.Type==0||int(symbol.Type)>=len(p.Types)||p.Types[symbol.Type].ID!=symbol.Type||p.Types[symbol.Type].Go==nil{
+        return fail("different actual checked symbol type")
+    }
+    span:=typedIRArchiveClosureRejoinSpan(f,symbol.Span)
+    if symbol.Object==nil{
+        if symbol.Kind!=IRSymbolVar||symbol.Global||symbol.External||symbol.Package!=f.Package||
+            symbol.Name!=fmt.Sprintf("tmp_%d",id)||!span.Known||span.Start<0||span.End<=span.Start{
+            return fail("different canonical actual generated temporary")
+        }
+    }else if symbol.Object.Name()!=symbol.Name{return fail("different actual checked object name")}
+    return typedIRArchiveClosureSymbolRow{object:symbol.Object,goType:p.Types[symbol.Type].Go,name:symbol.Name,kind:symbol.Kind,
+        global:symbol.Global,external:symbol.External,pkg:symbol.Package,span:span},nil
+}
+// Retain only actual used singleton symbol identities, not the program,
+// graph, emitter, or a serializable checker object. Both probes share the
+// same checked source loader, so actual Go object identity is comparable.
+func typedIRArchiveClosureCaptureSymbols(p *IRProgram,f *IRFunction)(*typedIRArchiveClosureSymbolCustody,error){
+    if p==nil||f==nil{return nil,fmt.Errorf("missing actual singleton child symbol custody")}
+    c:=&typedIRArchiveClosureSymbolCustody{function:f.Symbol,receiver:f.Receiver,
+        params:append([]IRSymbolID(nil),f.Params...),results:append([]IRSymbolID(nil),f.Results...),
+        locals:append([]IRSymbolID(nil),f.Locals...),entry:f.Entry,rows:map[IRSymbolID]typedIRArchiveClosureSymbolRow{},
+        constants:map[typedIRArchiveClosureConstantSite]constant.Value{}}
+    if !c.entryMatches(f){return nil,fmt.Errorf("different actual singleton child entry")}
+    add:=func(id IRSymbolID)error{
+        if id==0{return nil};if _,ok:=c.rows[id];ok{return nil}
+        row,e:=typedIRArchiveClosureSymbolRowFor(p,f,id);if e!=nil{return e};c.rows[id]=row
+        if len(c.rows)>8192{return fmt.Errorf("focused child actual symbol custody exceeds bound")};return nil
+    }
+    for _,id:=range []IRSymbolID{c.function,c.receiver}{if e:=add(id);e!=nil{return nil,e}}
+    for _,group:=range [][]IRSymbolID{c.params,c.results,c.locals}{for _,id:=range group{if e:=add(id);e!=nil{return nil,e}}}
+    for _,place:=range f.Places[1:]{if e:=add(place.Symbol);e!=nil{return nil,e}}
+    for _,block:=range f.Blocks[1:]{
+        for index,op:=range block.Instrs{
+            if e:=add(op.Symbol);e!=nil{return nil,e}
+            if op.Constant!=nil{
+                if !typedIRArchiveClosureConstantsSame(op.Constant,op.Constant){return nil,fmt.Errorf("unproved actual singleton constant kind")}
+                c.constants[typedIRArchiveClosureConstantSite{block.ID,index}]=op.Constant
+            }else if op.Op==IRConst{return nil,fmt.Errorf("missing actual singleton constant")}
+        }
+    }
+    if c.rows[c.function].object==nil||c.rows[c.receiver].object==nil{return nil,fmt.Errorf("missing actual singleton child method/receiver objects")}
+    return c,nil
+}
 func (j *typedIRArchiveClosureSymbolRejoin) match(p *IRProgram,f *IRFunction,oldID IRSymbolID,oldName string,
     newID IRSymbolID,source typedIRArchiveLocalIRSpan)error{
     fail:=func(reason string)error{return fmt.Errorf("child symbol correspondence (%d,%d): %s",oldID,newID,reason)}
@@ -568,15 +645,20 @@ func (j *typedIRArchiveClosureSymbolRejoin) match(p *IRProgram,f *IRFunction,old
         if oldID==0&&newID==0&&oldName==""{return nil}
         return fail("different absent symbol")
     }
-    if j==nil||p==nil||f==nil||int(newID)>=len(p.Symbols)||p.Symbols[newID].ID!=newID{return fail("different actual symbol identity")}
-    actual:=p.Symbols[newID]
-    if actual.Object==nil{
-        if actual.Kind!=IRSymbolVar||actual.Global||actual.External||actual.Package!=f.Package||
-            actual.Name!=fmt.Sprintf("tmp_%d",newID)||oldName!=fmt.Sprintf("tmp_%d",oldID)||
-            !source.Known||typedIRArchiveClosureRejoinSpan(f,actual.Span)!=source{
+    if j==nil||j.prior==nil{return fail("missing actual singleton child custody")}
+    old,ok:=j.prior[oldID]
+    if !ok||old.name!=oldName{return fail("different actual singleton symbol receipt")}
+    current,e:=typedIRArchiveClosureSymbolRowFor(p,f,newID);if e!=nil{return e}
+    if old.object!=current.object||!types.Identical(old.goType,current.goType)||old.kind!=current.kind||
+        old.global!=current.global||old.external!=current.external||old.pkg!=current.pkg||old.span!=current.span{
+        return fail("different actual checker object/type/storage/declaration")
+    }
+    if old.object==nil{
+        if old.name!=fmt.Sprintf("tmp_%d",oldID)||current.name!=fmt.Sprintf("tmp_%d",newID)||
+            !source.Known||old.span!=source{
             return fail("different canonical compiler temporary origin/name/span")
         }
-    }else if actual.Name!=oldName||actual.Object.Name()!=oldName{
+    }else if old.name!=current.name||current.object.Name()!=oldName{
         return fail("different actual checked source object name")
     }
     if j.forward==nil{j.forward=map[IRSymbolID]IRSymbolID{};j.reverse=map[IRSymbolID]IRSymbolID{}}
@@ -599,7 +681,20 @@ func typedIRArchiveClosureChildRejoin(p *IRProgram,f *IRFunction,proof *typedIRA
         return fail("receipt extent")
     }
     span:=func(s IRSpan)typedIRArchiveLocalIRSpan{return typedIRArchiveClosureRejoinSpan(f,s)}
-    symbols:=&typedIRArchiveClosureSymbolRejoin{}
+    custody:=proof.closureSymbolCustody
+    if custody==nil||!custody.entryMatches(f)||len(custody.params)!=len(f.Params)||len(custody.results)!=len(f.Results)||len(custody.locals)!=len(f.Locals){
+        return fail("different private actual singleton symbol custody")
+    }
+    symbols:=&typedIRArchiveClosureSymbolRejoin{prior:custody.rows}
+    rejoinExact:=func(oldID,newID IRSymbolID)error{
+        row:=custody.rows[oldID];return symbols.match(p,f,oldID,row.name,newID,row.span)
+    }
+    if e:=rejoinExact(custody.function,f.Symbol);e!=nil{return e}
+    if e:=rejoinExact(custody.receiver,f.Receiver);e!=nil{return e}
+    if proof.Receiver.Symbol!=custody.receiver||proof.FormalRows[0].Symbol!=custody.params[0]{return fail("different prior actual receiver/formal receipt")}
+    for _,group:=range [][2][]IRSymbolID{{custody.params,f.Params},{custody.results,f.Results},{custody.locals,f.Locals}}{
+        for i,oldID:=range group[0]{if e:=rejoinExact(oldID,group[1][i]);e!=nil{return e}}
+    }
     display:=func(id IRTypeID)(string,error){
         if id==0||int(id)>=len(p.Types)||p.Types[id].ID!=id{return "",fail("type identity")}
         t:=p.Types[id]
@@ -638,11 +733,15 @@ func typedIRArchiveClosureChildRejoin(p *IRProgram,f *IRFunction,proof *typedIRA
                 row.Parent==place.Parent&&row.Base==place.Base&&row.Index==place.Index,slices.Equal(row.Field,place.Field)))
         }
     }
-    instruction,branch,jump,ret:=0,0,0,0
+    instruction,branch,jump,ret,constants:=0,0,0,0,0
     for _,block:=range f.Blocks[1:]{
         for index,op:=range block.Instrs{
             if instruction>=len(proof.InstructionRows)||op.Callee!=0||op.Closure!=0||op.Instance!=0{return fail("unexpected child call or instruction")}
             row:=proof.InstructionRows[instruction];instruction++
+            oldConstant,known:=custody.constants[typedIRArchiveClosureConstantSite{block.ID,index}]
+            if known!=(op.Constant!=nil)||!typedIRArchiveClosureConstantsSame(oldConstant,op.Constant)||
+                op.Op==IRConst&&!known{return fail("different actual exact child constant kind/value")}
+            if known{constants++}
             typ:="";var e error
             if op.Type!=0{typ,e=display(op.Type);if e!=nil{return e}}
             if e:=symbols.match(p,f,row.Symbol,row.Name,op.Symbol,row.Span);e!=nil{return e}
@@ -683,6 +782,9 @@ func typedIRArchiveClosureChildRejoin(p *IRProgram,f *IRFunction,proof *typedIRA
     }
     if instruction!=len(proof.InstructionRows)||branch!=len(proof.Branches)||jump!=len(proof.Jumps)||ret!=len(proof.Returns){
         return fail("incomplete physical child instruction/terminator census")
+    }
+    if len(symbols.forward)!=len(custody.rows)||len(symbols.reverse)!=len(custody.rows)||constants!=len(custody.constants){
+        return fail("incomplete exact actual singleton symbol/constant rejoin")
     }
     alias:=proof.ReturnedReceiverDescriptors[0]
     if alias.Field==0||int(alias.Field)>=len(f.Places)||alias.Index==0||int(alias.Index)>=len(f.Places)||
