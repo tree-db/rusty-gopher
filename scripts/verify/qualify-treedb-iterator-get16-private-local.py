@@ -1,0 +1,395 @@
+#!/usr/bin/env python3
+"""Fresh actual original getUint16LEAt private receiverless local IR attempt, diagnostic only.
+Use exact immutable selected-source setup/roster helpers; independently pin the original receiverless root, two conversions and three indexed source reads, including the discarded bounds read.
+No ordinary startup, emission, native application or Rust execution.
+"""
+import argparse
+from collections import Counter
+import importlib.util
+import hashlib
+import json
+import os
+from pathlib import Path
+import re
+import shutil
+import subprocess
+import sys
+import zipfile
+
+parent=Path(__file__).resolve(strict=True).parent
+common_path=parent/"qualify-treedb-iterator-next-private-root-fragment.py"
+common_bytes=common_path.read_bytes()
+common_blob=hashlib.sha1(b"blob "+str(len(common_bytes)).encode()+b"\x00"+common_bytes).hexdigest()
+if common_path.is_symlink() or common_blob!="e51245839cad8312baebcb104738ce9f920e5a03":raise ValueError("different exact previous selected-source helper bytes")
+spec=importlib.util.spec_from_file_location("previous_exact_selected_source_helpers",common_path)
+if spec is None or spec.loader is None:raise ValueError("missing exact selected source setup helper")
+common=importlib.util.module_from_spec(spec);spec.loader.exec_module(common)
+need,physical,sha,git,call,save,original_receipt,full_custody,stream_json,selected_package,verify_selected_local_tree,first_reject,bounded_json,verify_external_pins,verify_admission_package_files,verify_compact_checked_census,verified_refusal_census=(
+    getattr(common,name) for name in ("need","physical","sha","git","call","save","original_receipt","full_custody","stream_json","selected_package","verify_selected_local_tree","first_reject","bounded_json","verify_external_pins","verify_admission_package_files","verify_compact_checked_census","verified_refusal_census"))
+ProbeError=common.ProbeError
+COMMAND,ADDITIONS=common.COMMAND,common.ADDITIONS
+ORIGINAL="internal/tree/iterator.go"
+FILE_SHA="39b864102630b7156cc07590a100b818d6b730c4e3743b057816559d52f20e6c"
+PINS={"getUint16LEAt":["go.func/v1:treedb.dev/internal/tree#getUint16LEAt",3011,3118,
+    "4a260c1bf8b72b84f7291e868ed607291001c8a7acde82cee2f8dd408b95d8ff",
+    "42712af63c4f2e23d5c5b58bd03b6c1ede8efd80496d95598274f08e09078d64","func(b []byte, off int) uint16"]}
+ORIGINAL_ID=PINS["getUint16LEAt"][0]
+SITES=[(3080,3094,b"uint16(b[off])"),(3097,3113,b"uint16(b[off+1])")]
+SOURCE_READS=[(3063,3071,b"b[off+1]","discarded_bounds_read"),(3087,3093,b"b[off]","low_byte"),(3104,3112,b"b[off+1]","high_byte")]
+
+def independent_root(raw,decls,selection):
+    ident,start,end,digest,body_digest,sig=PINS["getUint16LEAt"]
+    need(len(raw)==53600 and sha(raw)==FILE_SHA==selection["local_source_pins"][ORIGINAL] and
+         common.git_blob(raw)=="0daf56a8bc0835e5df32a244012a0c8a42bc054b","different actual selected original iterator source")
+    body=raw[start:end];decl=decls.get(ident)
+    need(sha(body)==digest and sha(body[body.index(b"{"):])==body_digest and decl is not None and
+         decl["id"]==ident and decl["go_file"]==ORIGINAL and decl["go_sha256"]==FILE_SHA and decl["go_start"]==start and decl["go_end"]==end and
+         decl["declaration_sha256"]==digest and decl["body_sha256"]==body_digest and decl["go_signature"]==sig and
+         decl["function"]=="getUint16LEAt" and decl["role"]=="function" and decl["status"]=="source_checked_unprobed" and not decl["generic"],
+         "different independently pinned checked original receiverless declaration")
+    need(all(raw[a:b]==part for a,b,part in SITES) and all(raw[a:b]==part for a,b,part,_ in SOURCE_READS) and
+         raw[3059:3071]==b"_ = b[off+1]" and raw[3080:3116]==b"uint16(b[off]) | uint16(b[off+1])<<8",
+         "different exact original indexed/converted/bit source extents")
+    return decl
+
+def source_read_spans(raw):
+    need(all(raw[a:b]==part for a,b,part,_ in SOURCE_READS),"different independent original read bytes")
+    return [{"span":{"known":True,"go_start":a,"go_end":b},"source_sha256":sha(part),"role":role} for a,b,part,role in SOURCE_READS]
+
+def graph_free_boundary(checked,focus,root):
+    if not checked["diagnostic_roster_complete"]:
+        need(not checked.get("focused_source_calls") and focus is None and isinstance(checked["failure"],str) and checked["failure"],
+            "incomplete checked source invented actual local body")
+        return "original_get16_checked_source_refused",{"status":"incomplete_checked_source_roster","failure":checked["failure"],"complete":False}
+    if not focus.get("complete_direct_static_census"):
+        need(focus["status"] in ("incomplete","root_unavailable") and isinstance(focus["failure"],str) and focus["failure"] and
+            focus["bodies"]==[] and focus["sites"]==[] and not focus.get("local_body"),
+            "incomplete focus invented checked original local IR")
+        return "original_get16_focus_refused",{"status":focus["status"],"failure":focus["failure"],"complete":False,"root_independently_source_checked":root is not None}
+    return None
+
+def verify_graph_free_controls():
+    incomplete={"diagnostic_roster_complete":False,"failure":"measured fixture refusal"}
+    unavailable={"diagnostic_roster_complete":True}
+    no_root={"status":"root_unavailable","failure":"measured root missing","bodies":[],"sites":[]}
+    need(graph_free_boundary(incomplete,None,None)[0]=="original_get16_checked_source_refused" and
+         graph_free_boundary(unavailable,no_root,None)[0]=="original_get16_focus_refused","different graph-free source reporting control")
+    bad=dict(no_root,local_body={"status":"local_ir_checked"})
+    try:graph_free_boundary(unavailable,bad,None)
+    except ProbeError:pass
+    else:raise ProbeError("accepted invented checked local body on graph-free refusal")
+
+def verified_read_ir(local,raw):
+    # This is structural ordinary lowering evidence only. Each of the
+    # three actual reads (even the discarded first read) has its own
+    # checked source span and actual typed physical place/value/producer.
+    span=lambda a,b:{"known":True,"go_start":a,"go_end":b}
+    places={r["id"]:r for r in local["place_rows"]};values={r["id"]:r for r in local["value_rows"]}
+    instructions=local["instruction_rows"];points={v:r for r in instructions for v in r["results"]}
+    formals=local["formal_rows"]
+    # Go byte is exactly the predeclared uint8 alias. Preserve the
+    # independently pinned checked source signature and accept only the
+    # two exact equivalent physical canonical type spellings here.
+    same=lambda a,b:a==b or (a,b) in (("byte","uint8"),("uint8","byte"),("[]byte","[]uint8"),("[]uint8","[]byte"))
+    need(len(formals)==2 and [r["name"] for r in formals]==["b","off"] and same(formals[0]["type"],"[]byte") and formals[1]["type"]=="int" and not local.get("receiver"),
+         "different actual original receiverless formal ABI")
+    def shape(id,op,a,b):
+        r=points[id];need(r["op"]==op and r["span"]==span(a,b) and values[id]["span"]==span(a,b) and r["results"]==[id],"different actual checked source producer")
+        return r
+    def formal_load(id,formal,a,b):
+        r=shape(id,"load",a,b);need(len(r["places"])==1 and not r["inputs"],"different actual sampled formal load")
+        pl=places[r["places"][0]]
+        need(pl["kind"]=="symbol" and pl["symbol"]==formal["symbol"] and same(pl["type"],formal["type"]) and same(values[id]["type"],formal["type"]) and pl["span"]==span(a,b),
+             "different actual checked original formal slot load")
+        return r
+    rows=[]
+    for a,b,part,role in SOURCE_READS:
+        matches=[r for r in instructions if r["op"]=="load" and r["span"]==span(a,b)]
+        need(len(matches)==1 and len(matches[0]["results"])==1 and len(matches[0]["places"])==1 and not matches[0]["inputs"],
+             "different actual retained source index read, including discarded access")
+        op=matches[0];value=op["results"][0];place=places[op["places"][0]]
+        need(place["kind"]=="index" and place["span"]==span(a,b) and same(place["type"],"byte") and same(values[value]["type"],"byte") and values[value]["span"]==span(a,b),
+             "different actual checked direct slice byte index place")
+        base,index=place["base"],place["index"]
+        base_op=formal_load(base,formals[0],a,a+1)
+        if part==b"b[off]":idx_op=formal_load(index,formals[1],a+2,b-1)
+        else:
+            idx_op=shape(index,"binary",a+2,b-1)
+            need(idx_op.get("token")=="+" and len(idx_op["inputs"])==2 and values[index]["type"]=="int","different actual checked original index addition")
+            left,right=idx_op["inputs"]
+            l=formal_load(left,formals[1],a+2,a+5);c=shape(right,"const",a+6,a+7)
+            need(c.get("scalar_constant")=="1" and l["block"]==c["block"]==idx_op["block"] and l["index"]<c["index"]<idx_op["index"],
+                 "different actual ordered index addition operand producers")
+        need(base_op["block"]==idx_op["block"]==op["block"] and base_op["index"]<idx_op["index"]<op["index"],
+             "different actual source slice/index/read sample order")
+        need(sum(place["id"] in item["places"] for item in instructions)==1,"different independent direct read physical place use")
+        rows.append({"source":{"go_start":a,"go_end":b,"sha256":sha(part),"role":role},"place":place["id"],"value":value,"physical_go_type":values[value]["type"],"block":op["block"],"instruction":op["index"]})
+    need(len({r["place"] for r in rows})==3 and len({r["value"] for r in rows})==3 and
+         [r["instruction"] for r in rows]==sorted(r["instruction"] for r in rows),"different complete ordered original index read roster")
+    def produced(op,a,b):
+        matches=[r for r in instructions if r["op"]==op and r["span"]==span(a,b)]
+        need(len(matches)==1 and len(matches[0]["results"])==1,"different actual checked bit expression producer")
+        return matches[0]
+    lo=produced("convert",3080,3094);hi=produced("convert",3097,3113)
+    need(lo["inputs"]==[rows[1]["value"]] and hi["inputs"]==[rows[2]["value"]] and
+         all(values[r["results"][0]]["type"]=="uint16" for r in (lo,hi)),"different actual typed uint16 conversion operands")
+    shifted=produced("binary",3097,3116);combined=produced("binary",3080,3116)
+    need(shifted.get("token")=="<<" and combined.get("token")=="|" and len(shifted["inputs"])==2 and
+         shifted["inputs"][0]==hi["results"][0] and combined["inputs"]==[lo["results"][0],shifted["results"][0]] and
+         all(values[r["results"][0]]["type"]=="uint16" for r in (shifted,combined)),
+         "different exact original checked shift/or value join")
+    c=points[shifted["inputs"][1]]
+    need(c["op"]=="const" and c["span"]==span(3115,3116) and c.get("scalar_constant")=="8" and
+         len(local["returns"])==1 and local["returns"][0]["inputs"]==combined["results"] and not local["returns"][0]["use_result_slots"],
+         "different checked actual shift count and returned bit expression")
+    return {"indexed_reads":rows,"converted_values":[lo["results"][0],hi["results"][0]],"shift_value":shifted["results"][0],"returned_value":combined["results"][0],
+            "discarded_bounds_access_structurally_retained":True,"panic_identity_or_runtime":False}
+
+def observe_get16(diagnostics,reject,selection,receipt,report,source):
+    typed,digest=bounded_json(diagnostics,extent_report=report)
+    report["diagnostics_sha256"]=digest;report["compiler_stage"]=typed.get("stage")
+    need(typed["schema"]=="go2rust-typed-ir-diagnostics/v1" and typed["status"]=="failed" and typed["scope"]=="selected" and
+        typed["normal_failure"]==reject and typed["stage"]=="source" and reject["code"]=="typed-ir-source" and
+        typed.get("archived_source_input") is None and typed["graph_state"]=="not_built" and typed["functions"]==[] and typed["override_candidates"]==[],
+        "nonqualifying actual source-only private-root observation")
+    admission=typed["archive_source_admission"]
+    need(admission["schema"]=="go2rust-archive-source-admission/v1" and admission["source_preflight_complete"] is True and
+        admission["normal_failure"]==reject["detail"] and admission["archive_module_limit"]==24 and
+        admission["diagnostic_census_only"] is True and admission["diagnostic_focus"]==ORIGINAL_ID and
+        admission["diagnostic_local_body"] is True and not admission.get("diagnostic_local_fragment") and
+        not admission.get("diagnostic_focus_cuts_only") and not admission.get("diagnostic_focus_cut_local_ir") and
+        not admission.get("diagnostic_focus_cut_fragment") and admission["typecheck_started"] is False and
+        admission["selected_package_rows"]==selection["package_count"] and admission["external_module_pins"]==selection["external_module_count"] and
+        admission["external_package_rows"]==selection["external_package_rows"],"different actual selected source preflight profile")
+    verify_external_pins(admission["selected_source_input"],selection,receipt,diagnostic=True)
+    modules,packages=admission["modules"],admission["packages"]
+    verify_admission_package_files(packages,selection)
+    need([r["package"] for r in packages]==sorted(r["import"] for r in selection["roster"] if not r["standard"]) and
+        [(r["path"],r["version"],r["language"]) for r in modules]==[(p["Path"],p["Version"],p["Language"]) for p in selection["external_pins"]],
+        "different actual source preflight owner roster")
+    for row in modules:
+        need(row["status"] in ("refused","manifest_authenticated"),"unknown actual module admission status")
+        if row["status"]=="manifest_authenticated":
+            pin=next(x for x in selection["external_pins"] if x["Path"]==row["path"]);manifest=row.get("manifest") or {}
+            need(row.get("archive_h1")==pin["Sum"] and row.get("go_mod_sha256") and manifest.get("sha256")==row["go_mod_sha256"] and manifest.get("language")==pin["Language"],"different actual authenticated module receipt")
+    need(all(r["status"] in ("blocked_by_module","refused","source_preflight_checked") for r in packages),"different actual package admission status")
+    verified_refusal_census(modules,packages)
+    first=next((r for r in modules if r["status"]=="refused"),None)
+    if first is None:first=next((r for r in packages if r["status"]=="refused"),None)
+    if admission.get("diagnostic_focus_cuts_only_stop"):
+        need(first is None and reject["detail"]=="explicit root cuts-only checked source report stop" and all(r["status"]=="manifest_authenticated" for r in modules) and all(r["status"]=="source_preflight_checked" for r in packages),"different clean explicit source-only stop")
+    else:need(first is not None and first["failure"]==reject["detail"],"different actual first ordered preflight refusal")
+    checked=admission["diagnostic_checked_source"]
+    rows=verify_compact_checked_census(checked,selection)
+    report["checked_source"]={"packages":checked.get("typechecked_packages",0),"declarations":checked.get("checked_declarations",0),
+        "complete":checked["diagnostic_roster_complete"],"root":None}
+    if not checked["diagnostic_roster_complete"]:
+        outcome,report["focus"]=graph_free_boundary(checked,None,None)
+        return outcome
+    decls={}
+    for pkg in rows:
+        for row in pkg.get("declarations",[]):
+            need(row["id"] not in decls,"duplicate actual checked declaration")
+            decls[row["id"]]=row
+    raw=physical(source/ORIGINAL).read_bytes()
+    focus=checked["focused_source_calls"]
+    need(focus["root"]==ORIGINAL_ID and focus["local_body_requested"] is True and not focus.get("root_cuts_only") and not focus.get("root_cut_local_ir_requested") and
+         not focus.get("root_cut_fragment_requested"),"different exact actual receiverless local body source route")
+    root=None
+    if ORIGINAL_ID in decls:
+        root=independent_root(raw,decls,selection)
+        report["checked_source"]["root"]=root
+        report["source_index_extents"]=source_read_spans(raw)
+    boundary=graph_free_boundary(checked,focus,root)
+    if boundary is not None:
+        outcome,report["focus"]=boundary;return outcome
+    need(root is not None and focus["status"]=="complete_static_census" and focus["bodies"]==[root] and len(focus["sites"])==2 and
+         not focus.get("cut_declarations") and 0<focus["visited_nodes"]<=4096,
+         "different complete actual direct checked receiverless source census")
+    for row,(a,b,part) in zip(focus["sites"],SITES):
+        site=row["site"]
+        need(site["owner"]==ORIGINAL_ID and site["kind"]=="conversion" and site["invocation"]=="call" and site["go_file"]==ORIGINAL and
+             site["go_start"]==a and site["go_end"]==b and site["go_sha256"]==FILE_SHA and site["call_sha256"]==sha(part) and
+             not site.get("target") and not row.get("boundary") and not site.get("receiver") and not site.get("selection") and not site.get("selection_indirect"),
+             "different exact actual typed uint16 conversion checked source site")
+    report["focus"]={"status":focus["status"],"complete":True,"bodies":1,"sites":focus["sites"]}
+    local=focus["local_body"]
+    need(local["schema"]=="go2rust-archive-diagnostic-focused-local-ir/v1" and local["root"]==ORIGINAL_ID and local["declaration"]==root and
+         local["startup_expanded"] is False and local["emission_authority"] is False and not local.get("fragment"),
+         "different actual receiverless local structural authority")
+    report["local_status"]=local["status"];report["local_failure"]=local.get("failure")
+    if local["status"]=="refused":
+        need(isinstance(local["failure"],str) and local["failure"] and
+             all(local.get(k,0)==0 for k in ("blocks","instructions","values","places")) and
+             all(not local.get(k) for k in ("operations","calls","formal_rows","value_rows","place_rows","instruction_rows","returns")),
+             "refused local root invented physical rows")
+        return "original_get16_local_ir_refused"
+    need(local["status"]=="local_ir_checked" and not local.get("failure") and all(type(local[k]) is int and 0<local[k] for k in ("blocks","instructions","values","places")) and
+         len(local["instruction_rows"])==local["instructions"] and len(local["value_rows"])==local["values"] and len(local["place_rows"])==local["places"] and
+         Counter(r["op"] for r in local["instruction_rows"])==local["operations"] and not local.get("calls"),
+         "different complete actual verified receiverless local structural receipt")
+    report["local_ir"]={k:local[k] for k in ("blocks","instructions","values","places","operations")}
+    report["physical_read_receipts"]=verified_read_ir(local,raw)
+    return "original_get16_local_ir_checked_no_emission"
+
+def main():
+    parser = argparse.ArgumentParser()
+    parser.add_argument("--source", required=True)
+    parser.add_argument("--compiler", required=True)
+    parser.add_argument("--go", required=True)
+    parser.add_argument("--out", required=True)
+    args = parser.parse_args()
+    source = physical(Path(args.source), directory=True)
+    compiler = physical(Path(args.compiler))
+    go = physical(Path(args.go))
+    out = Path(args.out)
+    need(out.is_absolute() and out.parent.resolve(strict=True) == out.parent and
+         not out.exists() and not out.is_relative_to(source), "output must be fresh, physical, and outside original checkout")
+    out.mkdir(mode=0o700)
+    report = {"schema": "rg-fresh-original-get16-private-local-ir/v1",
+              "compiler_sha256": sha(compiler.read_bytes()),
+              "native_original_executed": False, "rust_application_built_or_executed": False,
+              "outcome": "incomplete"}
+    exit_code = 1
+    try:
+        verify_graph_free_controls()
+        receipt = original_receipt(source)
+        need(git(source, "status", "--porcelain=v1", "--untracked-files=all") == b"", "original not initially clean")
+        report["original"] = receipt
+        report["reachability_additions"] = {path:sha(raw) for path,raw in ADDITIONS.items()}
+        need(not (source / COMMAND).exists() and
+             not (source / COMMAND).parent.exists(), "reachability paths not fresh")
+        (source / COMMAND).parent.mkdir(mode=0o700)
+        for path,data in ADDITIONS.items():
+            with (source / path).open("xb") as handle:
+                handle.write(data)
+        full_custody(source, receipt)
+        for name in ("home", "gopath", "gocache", "gomodcache", "tmp"):
+            (out / name).mkdir(mode=0o700)
+        env = {
+            "PATH": os.environ["PATH"],
+            "HOME": str(out / "home"), "GOPATH": str(out / "gopath"),
+            "GOCACHE": str(out / "gocache"), "GOMODCACHE": str(out / "gomodcache"),
+            "TMPDIR": str(out / "tmp"), "GOTMPDIR": str(out / "tmp"),
+            "GOENV": "off", "GOWORK": "off", "GOFLAGS": "", "GOEXPERIMENT": "",
+            "GOOS": "linux", "GOARCH": "amd64", "GOAMD64": "v1", "CGO_ENABLED": "0",
+            "GOTOOLCHAIN": "local", "GOTELEMETRY": "off",
+            "GOPROXY": "off", "GONOPROXY": "none", "GOSUMDB": "off",
+            "GOVCS": "*:off", "GOPRIVATE": "", "GONOSUMDB": "none", "GOINSECURE": "",
+            "LC_ALL": "C", "TZ": "UTC",
+        }
+        actual_root=call([go,"env","GOROOT"],source,env,120)
+        need(actual_root.returncode==0 and actual_root.stdout.strip() and not actual_root.stderr,"actual pinned Go root unavailable")
+        stock_root=Path(actual_root.stdout.strip().decode()).resolve(strict=True)
+        need((stock_root/"bin/go").resolve(strict=True)==go,"different actual selected stock Go toolchain")
+        chosen_go = shutil.which("go", path=env["PATH"])
+        need(chosen_go is not None and Path(chosen_go).resolve(strict=True) == go, "compiler Go path differs from checked tool")
+        keys = ["GOVERSION", "GOOS", "GOARCH", "GOAMD64", "CGO_ENABLED", "GOTOOLCHAIN",
+                "GOPROXY", "GOSUMDB", "GOWORK", "GOENV"]
+        version = call([go, "env", "-json", *keys], source, env, 120)
+        report["profile_command"] = save(version, out, "profile")
+        need(version.returncode == 0, "actual Go profile unavailable")
+        profile = json.loads(version.stdout)
+        # Go 1.26.3 envcmd reports cfg.EnvFile() as an empty path when
+        # the process GOENV is explicitly off; the launch env above stays off.
+        expected_profile = {"GOVERSION": "go1.26.3", "GOOS": "linux", "GOARCH": "amd64",
+                            "GOAMD64": "v1", "CGO_ENABLED": "0", "GOTOOLCHAIN": "local",
+                            "GOPROXY": "off", "GOSUMDB": "off", "GOWORK": "off", "GOENV": ""}
+        need(isinstance(profile, dict), "different actual profile JSON shape")
+        # Measurement-only: preserve strict equality and the exact
+        # requested configuration. Expose only the fixed public profile
+        # fields; never print an unexpected path, URL, or other value.
+        def public_profile_value(key, value):
+            if value is None:
+                return None
+            if key in {"GOPROXY", "GOSUMDB", "GOWORK", "GOENV"}:
+                return value if value in ("", "off") else "<non-off-value>"
+            if not isinstance(value, str) or not re.fullmatch(r"[A-Za-z0-9_.+-]{0,40}", value):
+                return "<noncanonical-value>"
+            return value
+        observed = {key: public_profile_value(key, profile.get(key)) for key in expected_profile}
+        report["profile_observed"] = observed
+        report["profile_expected"] = expected_profile
+        report["profile_unexpected_key_count"] = len(set(profile) - set(expected_profile))
+        need(profile == expected_profile, "different actual ordinary cache-only profile: " +
+             json.dumps({"expected": expected_profile, "observed": observed,
+                         "unexpected_key_count": report["profile_unexpected_key_count"]}, sort_keys=True))
+        report["profile"] = profile
+        # The compiler always keeps its cache-only policy. Only this
+        # separately authorized setup obtains pinned module source from
+        # the ordinary public Go proxy/checksum service, no direct VCS.
+        setup = dict(env, GOPROXY="https://proxy.golang.org", GOSUMDB="sum.golang.org")
+        downloaded = call([go, "mod", "download", "-json"], source, setup, 900)
+        report["cache_setup"] = save(downloaded, out, "cache")
+        full_custody(source, receipt)
+        if downloaded.returncode != 0:
+            # A failed setup has no verified pinned checksum receipt. Never
+            # classify it as an ordinary checked-source blocker, regardless
+            # of the text of a downloader or checksum error.
+            reason = downloaded.stderr.decode(errors="replace")
+            if not reason:
+                try:
+                    reason = next((row["Error"] for row in stream_json(downloaded.stdout) if row.get("Error")), "")
+                except (ProbeError, ValueError, UnicodeDecodeError):
+                    reason = downloaded.stdout.decode(errors="replace")
+            report["cache_setup_failure_detail"] = reason
+            raise ProbeError("module cache setup failed before verified pinned checksum receipts")
+        pins = {tuple(line.split()) for line in (source / "go.sum").read_text().splitlines()}
+        need(all(len(pin) == 3 for pin in pins), "invalid pinned Go checksum rows")
+        cache_rows = []
+        for row in stream_json(downloaded.stdout):
+            path, version = row.get("Path"), row.get("Version")
+            need(isinstance(path, str) and isinstance(version, str) and not row.get("Error"),
+                 "invalid actual module cache receipt")
+            for file_key, sum_key, pinned_version in (
+                ("Zip", "Sum", version), ("GoMod", "GoModSum", version + "/go.mod")
+            ):
+                digest = row.get(sum_key)
+                if row.get(file_key) or digest:
+                    need(isinstance(digest, str) and (path, pinned_version, digest) in pins,
+                         f"downloaded module receipt is absent from pinned go.sum: {path}@{pinned_version}")
+            zip_relative = None
+            if row.get("Zip"):
+                cache = physical(Path(env["GOMODCACHE"]), directory=True)
+                selected_zip = physical(Path(row["Zip"]))
+                need(selected_zip.is_relative_to(cache), "downloaded pinned ZIP outside selected private cache")
+                zip_relative = selected_zip.relative_to(cache).as_posix()
+            cache_rows.append({"path": path, "version": version, "zip_relative": zip_relative,
+                               "sum": row.get("Sum", ""), "go_mod_sum": row.get("GoModSum", "")})
+        report["cache_modules"] = cache_rows
+        listed = call([go, "list", "-deps", "-json", "-mod=readonly", "./cmd/rg-iterator-next-source-probe"],
+                      source, env, 900)
+        report["go_list"] = save(listed, out, "go-list")
+        full_custody(source, receipt)
+        if listed.returncode != 0:
+            report["outcome"] = "go_list_blocked"
+            report["first_reason"] = listed.stderr.decode(errors="replace")
+            return exit_code
+        report["selection"] = selected_package(stream_json(listed.stdout), source)
+        report["selected_local_tree"] = verify_selected_local_tree(source, report["selection"]["local_source_pins"])
+        project, diagnostics = out / "generated", out / "diagnostics.json"
+        translated = call([compiler, "translate", "--source", source, "--package", "./cmd/rg-iterator-next-source-probe",
+                           "--backend", "typed-ir", "--tests", "omit", "--postprocess", "none",
+                           "--out", project, "--diagnostics", diagnostics, "--diagnostic-scope", "selected",
+                           "--archive-source-module-limit", "24", "--archive-admission-census-only", "--archive-admission-focus", ORIGINAL_ID, "--archive-admission-local-body", "--rust-source-map"], source, env, 1200)
+        report["compiler"] = save(translated, out, "translate")
+        full_custody(source, receipt)
+        need(verify_selected_local_tree(source, report["selection"]["local_source_pins"]) == report["selected_local_tree"],
+             "selected local pinned source roster changed during compiler observation")
+        reject=first_reject(translated);report["first_reject"]=reject
+        need(translated.returncode==2 and reject is not None and not project.exists() and not project.is_symlink(),
+            "unexpected actual source-only private root attempt or partial ordinary output")
+        report["outcome"]=observe_get16(diagnostics,reject,report["selection"],receipt,report,source)
+        full_custody(source,receipt)
+        need(verify_selected_local_tree(source,report["selection"]["local_source_pins"])==report["selected_local_tree"],
+            "changed actual selected source after private root observation")
+        return 0
+    except (ProbeError,OSError,ValueError,KeyError,subprocess.TimeoutExpired,zipfile.BadZipFile,RuntimeError) as error:
+        report["outcome"]="probe_integrity_or_operation_failure";report["first_reason"]=str(error)
+        return exit_code
+    finally:
+        result=out/"RESULT.json";result.write_text(json.dumps(report,sort_keys=True,indent=2)+"\n")
+        print(json.dumps({k:report.get(k) for k in ("outcome","first_reason","first_reject","compiler_stage","diagnostics_sha256",
+            "checked_source","focus","local_status","local_failure","local_ir","source_index_extents","physical_read_receipts","selected_local_tree","native_original_executed","rust_application_built_or_executed")}
+            |{"result_sha256":sha(result.read_bytes())},sort_keys=True))
+if __name__=="__main__":sys.exit(main())
