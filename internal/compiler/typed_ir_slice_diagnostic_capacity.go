@@ -230,6 +230,28 @@ func(q *typedIRSliceDiagnosticCapacityProof) descriptorSlot(id IRPlaceID,ty IRTy
 func typedIRDiagnosticGlobalHeaderPlace(x IRPlace,sym IRSymbolID,ty IRTypeID)bool{
  return x.Kind==IRPlaceSymbol&&x.Symbol==sym&&x.Type==ty&&x.Parent==0&&x.Base==0&&x.Index==0&&len(x.Field)==0
 }
+// A constant checked synthetic initializer pair must execute at the
+// actual startup entry, not merely have ordered same-block operations.
+// The ordinary source proof separately authenticates the make inputs,
+// unique global store, and checked source InitOrder. Reject reentry
+// of the pair to retain its one-time startup meaning.
+func typedIRDiagnosticInitializerEntryPair(f *IRFunction,block IRBlockID,makeIndex,storeIndex int)bool{
+ if f==nil||!f.InitOwner||block==0||block!=f.Entry||int(block)>=len(f.Blocks)||len(f.Blocks)>4096||
+    f.Blocks[block].ID!=block||makeIndex<0||makeIndex>=storeIndex||storeIndex>=len(f.Blocks[block].Instrs){return false}
+ makeOp,store:=f.Blocks[block].Instrs[makeIndex],f.Blocks[block].Instrs[storeIndex]
+ if makeOp.Op!=IRMake||store.Op!=IRStore||len(makeOp.Results)!=1||len(store.Inputs)!=1||
+    makeOp.Results[0]!=store.Inputs[0]{return false}
+ seen:=map[IRBlockID]bool{}
+ pending:=append([]IRBlockID(nil),f.Blocks[block].Term.Targets...)
+ for len(pending)!=0{
+    id:=pending[len(pending)-1];pending=pending[:len(pending)-1]
+    if id==0||id==block||int(id)>=len(f.Blocks)||f.Blocks[id].ID!=id{return false}
+    if seen[id]{continue};seen[id]=true
+    pending=append(pending,f.Blocks[id].Term.Targets...)
+ }
+ return true
+}
+
 func(q *typedIRSliceDiagnosticCapacityProof) globalDescriptor(sym IRSymbol,ty IRTypeID)bool{
  e,p:=q.e,q.e.p
  if sym.Package==0||int(sym.Package)>=len(p.Packages){return false}
@@ -345,7 +367,7 @@ func(q *typedIRSliceDiagnosticCapacityProof) globalDescriptor(sym IRSymbol,ty IR
     if op.Op==IRMake&&len(op.Results)==1&&op.Results[0]==v{makeIndex=k}
     if op.Op==IRConst&&len(op.Results)==1{constIndices[op.Results[0]]=k}
  }
- if makeIndex<0{return false}
+ if !typedIRDiagnosticInitializerEntryPair(initfn,storeBlock,makeIndex,storeIndex){return false}
  previous:=-1
  for j,id:=range makeOp.Inputs{
     k,ok:=constIndices[id];if !ok||k<=previous||k>=makeIndex{return false};previous=k

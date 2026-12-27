@@ -124,6 +124,28 @@ func main(){defer observe(4)}
     _,_,atUseErr=e.recoverInstruction(old.instruction)
     constantOp.Constant=original
     if changedErr!=nil||accepted||atUseErr==nil||prepareTypedIRRecover(p,q)==nil{t.Fatal("changed source-inconsistent initializer constant not refused and restored",changedErr)}
+    // Move the complete actual initializer body to a new unreachable
+    // block. Source, operands, make/store order and all SSA IDs stay
+    // unchanged. The real startup entry still returns normally.
+    originalBlocks:=init.Blocks
+    start:=init.Entry
+    if start==0||int(start)>=len(originalBlocks)||len(originalBlocks)!=2||originalBlocks[start].Term.Kind!=IRReturn||
+       len(originalBlocks[start].Term.Inputs)!=0||len(originalBlocks[start].Term.Targets)!=0||
+       !typedIRDiagnosticInitializerEntryPair(init,s.makeSite.block,s.makeSite.index,s.storeSite.index){t.Fatal("different actual simple initializer entry custody")}
+    shifted:=append([]IRBlock(nil),originalBlocks...)
+    unreachable:=originalBlocks[start];unreachable.ID=IRBlockID(len(shifted))
+    shifted[start].Instrs=nil
+    shifted=append(shifted,unreachable);init.Blocks=shifted
+    changedErr=verifyTypedIR(p);accepted=prepareTypedIRRecover(p,q)!=nil
+    _,_,atUseErr=e.recoverInstruction(old.instruction)
+    entryAccepted:=typedIRDiagnosticInitializerEntryPair(init,unreachable.ID,s.makeSite.index,s.storeSite.index)
+    owner:=irRustEmitter{p:p,fn:init};capacity:=newTypedIRSliceDiagnosticCapacityProof(owner)
+    commonAccepted:=capacity.globalDescriptor(p.Symbols[s.global],s.typ)
+    init.Blocks=originalBlocks
+    restored:=newTypedIRSliceDiagnosticCapacityProof(owner).globalDescriptor(p.Symbols[s.global],s.typ)
+    if changedErr!=nil||accepted||atUseErr==nil||entryAccepted||commonAccepted||!restored||prepareTypedIRRecover(p,q)==nil{
+       t.Fatal("unreachable actual initializer pair not independently refused and restored",changedErr)
+    }
    }
    if err=emitTypedIR(p,q);err!=nil{t.Fatal(err)}
    mapped:=string(p.Compiler.files["src/go/program.rs"])

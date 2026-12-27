@@ -144,7 +144,8 @@ func typedIRRecoverSliceIndexes(p *IRProgram)(*typedIRRecoverSliceIndexPlan,bool
     }
  }
  if plan.makeSite.owner==nil||plan.storeSite.owner!=initfn||len(plan.sites)==0||
-    plan.makeSite.block!=plan.storeSite.block||plan.makeSite.index>=plan.storeSite.index{return nil,false}
+    plan.makeSite.block!=plan.storeSite.block||
+    !typedIRDiagnosticInitializerEntryPair(initfn,plan.makeSite.block,plan.makeSite.index,plan.storeSite.index){return nil,false}
  m:=initfn.Blocks[plan.makeSite.block].Instrs[plan.makeSite.index]
  st:=initfn.Blocks[plan.storeSite.block].Instrs[plan.storeSite.index]
  if len(st.Inputs)!=1||st.Inputs[0]!=m.Results[0]{return nil,false}
