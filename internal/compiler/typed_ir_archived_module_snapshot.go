@@ -45,6 +45,7 @@ type typedIRArchivedModuleSnapshot struct{
     verifiedRoots []string // exact extracted subtree verification in this transaction only
     archiveH1,modSHA string // verified original module ZIP and .mod identities
     manifest *typedIRArchiveDonorManifestReceipt // selected donor metadata only
+    work *typedIRArchiveWorkBudget // expanded ordinary transaction only
 }
 
 // Go module zip paths are unique under Unicode case-folding, including
@@ -76,9 +77,13 @@ func typedIRArchiveMarkPath(seen map[string]typedIRArchivePathKind,name string,d
 // counts/lengths, ambiguous EOCD signatures and appended bytes; a lying
 // count cannot make the standard reader allocate an unbounded index.
 func typedIRArchiveBoundedZIPDirectory(r io.ReaderAt,size int64)(int,error){
+    return typedIRArchiveBoundedZIPDirectoryWithBudget(r,size,nil)
+}
+func typedIRArchiveBoundedZIPDirectoryWithBudget(r io.ReaderAt,size int64,work *typedIRArchiveWorkBudget)(int,error){
     if size<22{return 0,fmt.Errorf("truncated archived ZIP end record")}
     tail:=size
     if tail>65535+22{tail=65535+22}
+    if err:=work.spend("ZIP end record bytes",tail);err!=nil{return 0,err}
     end:=make([]byte,int(tail))
     if _,err:=r.ReadAt(end,size-tail);err!=nil{return 0,err}
     pos:=-1
@@ -104,6 +109,10 @@ func typedIRArchiveBoundedZIPDirectory(r io.ReaderAt,size int64)(int,error){
         centralOffset>centralEnd||centralBytes>typedIRArchiveDirectoryBytesMax||centralBytes!=centralEnd-centralOffset{
         return 0,fmt.Errorf("invalid bounded archived ZIP central directory")
     }
+    // Charge actual bounded directory work before reading its entries or
+    // allowing archive/zip to allocate an index. Failed attempts keep it.
+    if err:=work.spend("ZIP members",int64(count));err!=nil{return 0,err}
+    if err:=work.spend("ZIP central directory bytes",centralBytes);err!=nil{return 0,err}
     // Go 1.26.3's readDirectoryEnd also probes the Zip64 locator
     // on the 0xffff directory-size sentinel. The 16-bit-sized real
     // directory can remain valid if no such locator is present.
@@ -143,10 +152,15 @@ func typedIRArchiveBoundedZIPDirectory(r io.ReaderAt,size int64)(int,error){
 // parser, native, startup, or runtime authority through this scanner.
 func typedIRArchiveStreamModule(r io.ReaderAt,zipBytes int64,prefix string,sourceDirs map[string]bool,
     remainingRetained int64)(*typedIRArchivedModuleSnapshot,string,error){
+    return typedIRArchiveStreamModuleWithBudget(r,zipBytes,prefix,sourceDirs,remainingRetained,nil)
+}
+func typedIRArchiveStreamModuleWithBudget(r io.ReaderAt,zipBytes int64,prefix string,sourceDirs map[string]bool,
+    remainingRetained int64,work *typedIRArchiveWorkBudget)(*typedIRArchivedModuleSnapshot,string,error){
     if r==nil||zipBytes<0||zipBytes>typedIRArchiveZipMax||remainingRetained<0||remainingRetained>typedIRArchiveSelectedBytesMax{
         return nil,"",fmt.Errorf("archived module ZIP exceeds bounded streaming profile")
     }
-    count,err:=typedIRArchiveBoundedZIPDirectory(r,zipBytes)
+    if err:=work.spend("compressed ZIP bytes",zipBytes);err!=nil{return nil,"",err}
+    count,err:=typedIRArchiveBoundedZIPDirectoryWithBudget(r,zipBytes,work)
     if err!=nil{return nil,"",err}
     z,err:=zip.NewReader(r,zipBytes)
     if err!=nil||len(z.File)!=count{
@@ -154,16 +168,18 @@ func typedIRArchiveStreamModule(r io.ReaderAt,zipBytes int64,prefix string,sourc
     }
     entries:=append([]*zip.File(nil),z.File...)
     sort.Slice(entries,func(i,j int)bool{return entries[i].Name<entries[j].Name})
-    out:=&typedIRArchivedModuleSnapshot{members:map[string]typedIRArchivedMember{},zipBytes:zipBytes}
+    out:=&typedIRArchivedModuleSnapshot{members:map[string]typedIRArchivedMember{},zipBytes:zipBytes,work:work}
     seen:=map[string]typedIRArchivePathKind{}
     outer:=sha256.New()
     for _,entry:=range entries{
         rel,ok:=strings.CutPrefix(entry.Name,prefix)
+        if err:=work.spend("ZIP path work",1);err!=nil{return nil,"",err}
         if !ok||rel=="."||!fs.ValidPath(rel)||len(rel)>4096||strings.ContainsAny(rel,"\\\r\n")||
             !entry.Mode().IsRegular()||!typedIRArchiveMarkPath(seen,rel,false){
             return nil,"",fmt.Errorf("invalid, duplicate, linked or noncanonical archived module ZIP member")
         }
         for parent:=path.Dir(rel);parent!=".";parent=path.Dir(parent){
+            if err:=work.spend("ZIP path work",1);err!=nil{return nil,"",err}
             if !typedIRArchiveMarkPath(seen,parent,true){
                 return nil,"",fmt.Errorf("colliding archived module ZIP member directory")
             }
@@ -179,6 +195,7 @@ func typedIRArchiveStreamModule(r io.ReaderAt,zipBytes int64,prefix string,sourc
             return nil,"",fmt.Errorf("archived module ZIP uncompressed bytes exceed bounds")
         }
         size:=int64(entry.UncompressedSize64)
+        if err:=work.spend("uncompressed ZIP bytes",size+1);err!=nil{return nil,"",err}
         out.uncompressedBytes+=size
         name:=path.Base(rel)
         dir:=path.Dir(rel);if dir=="."{dir=""}
@@ -186,6 +203,7 @@ func typedIRArchiveStreamModule(r io.ReaderAt,zipBytes int64,prefix string,sourc
         if capture&&(size>typedIRArchiveGoSourceMax||size>remainingRetained-out.retainedBytes){
             return nil,"",fmt.Errorf("archived selected Go source bytes exceed bounds")
         }
+        if capture{if err:=work.spend("selected retained Go bytes",size+1);err!=nil{return nil,"",err}}
         reader,err:=entry.Open()
         if err!=nil{return nil,"",fmt.Errorf("invalid archived module ZIP member data")}
         hash:=sha256.New()
@@ -210,13 +228,16 @@ func typedIRArchiveStreamModule(r io.ReaderAt,zipBytes int64,prefix string,sourc
 }
 
 func typedIRArchiveReadModule(cache,rel,prefix string,dirs map[string]bool,remaining int64)(*typedIRArchivedModuleSnapshot,string,error){
+    return typedIRArchiveReadModuleWithBudget(cache,rel,prefix,dirs,remaining,nil)
+}
+func typedIRArchiveReadModuleWithBudget(cache,rel,prefix string,dirs map[string]bool,remaining int64,work *typedIRArchiveWorkBudget)(*typedIRArchivedModuleSnapshot,string,error){
     file,info,err:=typedIRArchiveOpenCache(cache,rel,false)
     if err!=nil{return nil,"",err}
     defer file.Close()
     if info.Size()<0||info.Size()>typedIRArchiveZipMax{
         return nil,"",fmt.Errorf("archived module ZIP exceeds bound: %s (%d bytes)",prefix,info.Size())
     }
-    snapshot,sum,err:=typedIRArchiveStreamModule(file,info.Size(),prefix,dirs,remaining)
+    snapshot,sum,err:=typedIRArchiveStreamModuleWithBudget(file,info.Size(),prefix,dirs,remaining,work)
     if err!=nil{return nil,"",err}
     after,err:=file.Stat()
     if err!=nil||!os.SameFile(info,after)||after.Size()!=info.Size()||!after.ModTime().Equal(info.ModTime()){
@@ -268,9 +289,13 @@ func typedIRArchiveVerifyExtractedMember(cache,rel string,want typedIRArchivedMe
     return nil
 }
 func(d *typedIRArchiveExpectedDir) verify(cache,sub string)error{
+    return d.verifyWithBudget(cache,sub,nil)
+}
+func(d *typedIRArchiveExpectedDir) verifyWithBudget(cache,sub string,work *typedIRArchiveWorkBudget)error{
+    count:=len(d.dirs)+len(d.files)
+    if err:=work.spend("extracted path work",int64(count)+1);err!=nil{return err}
     dir,info,err:=typedIRArchiveOpenCache(cache,sub,true)
     if err!=nil{return err}
-    count:=len(d.dirs)+len(d.files)
     entries,err:=dir.ReadDir(count+1)
     after,statErr:=dir.Stat()
     closeErr:=dir.Close()
@@ -285,11 +310,12 @@ func(d *typedIRArchiveExpectedDir) verify(cache,sub string)error{
         seen[name]=true
         if child:=d.dirs[name];child!=nil{
             if !entry.IsDir()||entry.Type()&os.ModeSymlink!=0{return fmt.Errorf("non-directory or linked extracted archive member")}
-            if err:=child.verify(cache,rel);err!=nil{return err}
+            if err:=child.verifyWithBudget(cache,rel,work);err!=nil{return err}
             continue
         }
         want,ok:=d.files[name]
         if !ok||!entry.Type().IsRegular(){return fmt.Errorf("unexpected or non-regular extracted archive member")}
+        if err:=work.spend("extracted member bytes",want.size+1);err!=nil{return err}
         if err:=typedIRArchiveVerifyExtractedMember(cache,rel,want);err!=nil{
             return fmt.Errorf("archived extracted package bytes differ: %s: %w",rel,err)
         }
@@ -297,6 +323,7 @@ func(d *typedIRArchiveExpectedDir) verify(cache,sub string)error{
     // Reopen the confined directory after its children were hashed.
     // Avoid holding one descriptor per nested path, but reject a
     // directory identity/inventory change during source custody.
+    if err:=work.spend("extracted path work",int64(count)+1);err!=nil{return err}
     again,finalInfo,err:=typedIRArchiveOpenCache(cache,sub,true)
     if err!=nil{return err}
     finalEntries,readErr:=again.ReadDir(count+1)
@@ -319,15 +346,18 @@ func(s *typedIRArchivedModuleSnapshot) verifySubtree(cache,sub,prefix string)err
     for _,root:=range s.verifiedRoots{
         if strings.HasPrefix(prefix,root){return nil}
     }
+    if err:=s.work.spend("extracted path work",1);err!=nil{return err}
     expected:=newTypedIRArchiveExpectedDir()
     count:=0
     for key,member:=range s.members{
+        if err:=s.work.spend("extracted path work",1);err!=nil{return err}
         rel,ok:=strings.CutPrefix(key,prefix);if !ok{continue}
+        if err:=s.work.spend("extracted path work",int64(strings.Count(rel,"/"))+1);err!=nil{return err}
         if rel==""||!expected.add(rel,member){return fmt.Errorf("invalid expected archived subtree")}
         count++
     }
     if count==0{return fmt.Errorf("missing expected archived subtree")}
-    if err:=expected.verify(cache,sub);err!=nil{return err}
+    if err:=expected.verifyWithBudget(cache,sub,s.work);err!=nil{return err}
     s.verifiedRoots=append(s.verifiedRoots,prefix)
     return nil
 }

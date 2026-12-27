@@ -1,0 +1,131 @@
+package compiler
+
+import (
+	"bytes"
+	"fmt"
+	"time"
+)
+
+// The zero value is the existing ordinary eight-module profile. A larger
+// profile is an explicit selected-source diagnostic request, not a provider,
+// manual, native, resource, or dependency-identity grant.
+type typedIRArchiveModuleLimit int
+
+const (
+	typedIRArchiveDefaultModuleLimit = 8
+	typedIRArchiveExpandedPackageLimit = 8 * 16
+)
+
+func (l typedIRArchiveModuleLimit) effective() (int, error) {
+	switch l {
+	case 0:
+		return typedIRArchiveDefaultModuleLimit, nil
+	case 24, 32:
+		return int(l), nil
+	default:
+		return 0, fmt.Errorf("archive source module limit must be explicitly 24 or 32")
+	}
+}
+
+// An expanded transaction retains the original eight-module aggregate work
+// ceilings, in addition to every original per-module cap. Failed attempts
+// spend the same budget: no refund, reset, or transfer between categories.
+// The ordinary default path has no new accounting or behavior.
+type typedIRArchiveWorkBudget struct {
+	compressed, uncompressed, members, central, tail, paths, retained int64
+	extractedBytes, extractedPaths, sumBytes, manifestBytes, parserOutput int64
+	parserRemaining time.Duration
+}
+
+func newTypedIRArchiveWorkBudget(l typedIRArchiveModuleLimit) *typedIRArchiveWorkBudget {
+	if l == 0 {
+		return nil
+	}
+	return &typedIRArchiveWorkBudget{
+		compressed: 8 * typedIRArchiveZipMax,
+		uncompressed: 8 * typedIRArchiveZipMax,
+		members: 8 * typedIRArchiveMemberMax,
+		central: 8 * typedIRArchiveDirectoryBytesMax,
+		tail: 8 * (65535+22),
+		paths: 8 * typedIRArchiveDirectoryNodesMax,
+		retained: typedIRArchiveSelectedBytesMax,
+		extractedBytes: 8 * typedIRArchiveZipMax,
+		extractedPaths: 8 * typedIRArchiveDirectoryNodesMax,
+		sumBytes: 8 * 2 * (1 << 20),
+		manifestBytes: 8 * typedIRArchiveGoModMax,
+		parserOutput: 8 * (256<<10),
+		parserRemaining: 8 * 10 * time.Second,
+	}
+}
+
+func (b *typedIRArchiveWorkBudget) spend(kind string, n int64) error {
+	if b == nil {
+		return nil
+	}
+	var left *int64
+	switch kind {
+	case "compressed ZIP bytes":
+		left = &b.compressed
+	case "uncompressed ZIP bytes":
+		left = &b.uncompressed
+	case "ZIP members":
+		left = &b.members
+	case "ZIP central directory bytes":
+		left = &b.central
+	case "ZIP end record bytes":
+		left = &b.tail
+	case "ZIP path work":
+		left = &b.paths
+	case "selected retained Go bytes":
+		left = &b.retained
+	case "extracted member bytes":
+		left = &b.extractedBytes
+	case "extracted path work":
+		left = &b.extractedPaths
+	case "pinned checksum input bytes":
+		left = &b.sumBytes
+	case "cached module manifest bytes":
+		left = &b.manifestBytes
+	case "donor parser output bytes":
+		left = &b.parserOutput
+	default:
+		return fmt.Errorf("invalid expanded archive work budget category")
+	}
+	if n < 0 || n > *left {
+		return fmt.Errorf("expanded archive aggregate %s budget exceeded", kind)
+	}
+	*left -= n
+	return nil
+}
+
+func (b *typedIRArchiveWorkBudget) parserTimeout() time.Duration {
+	if b == nil || b.parserRemaining > 10*time.Second {
+		return 10*time.Second
+	}
+	return b.parserRemaining
+}
+
+func (b *typedIRArchiveWorkBudget) parserSpend(n time.Duration) {
+	if b == nil {
+		return
+	}
+	if n < 0 || n >= b.parserRemaining {
+		b.parserRemaining = 0
+	} else {
+		b.parserRemaining -= n
+	}
+}
+
+// The pinned donor parser's expanded-profile stdout is bounded before each
+// buffered write, including aggregate output across failed parser attempts.
+type typedIRArchiveParserOutput struct {
+	work *typedIRArchiveWorkBudget
+	body bytes.Buffer
+	failure error
+}
+func (o *typedIRArchiveParserOutput) Write(p []byte) (int,error) {
+	if o.failure!=nil{return 0,o.failure}
+	if len(p)>(256<<10)-o.body.Len(){o.failure=fmt.Errorf("archived donor parser output exceeds per-module bound");return 0,o.failure}
+	if err:=o.work.spend("donor parser output bytes",int64(len(p)));err!=nil{o.failure=err;return 0,err}
+	return o.body.Write(p)
+}

@@ -47,6 +47,7 @@ type typedIROrdinaryArchivedSource struct {
 	origins           map[*ast.File]typedIROrdinaryArchivedOrigin
 	resourceForeignUse *typedIRSelectedSourceUseProof // final explicit resource v2 no-entry proof
     ownedAuthor bool // internal author-only checked source registry, never emission
+    moduleLimit typedIRArchiveModuleLimit // exact selected ordinary archive profile
 }
 
 func typedIRArchiveSelectedRows(raw []byte) ([]typedIRSelectedListPackage, error) {
@@ -287,10 +288,14 @@ func prepareTypedIROrdinaryArchivedSourceWithPolicies(root,dir string,probe *exe
     resource,owned,author bool,diagnostics ...*typedIRDiagnosticTxn)([]byte,*typedIROrdinaryArchivedSource,error){
     if resource&&owned||author&&!owned{return nil,nil,fmt.Errorf("different explicit archived source policies")}
 	if len(diagnostics)>1{return nil,nil,fmt.Errorf("different archive source admission diagnostic transaction")}
+	var limit typedIRArchiveModuleLimit
+	if len(diagnostics)==1&&diagnostics[0]!=nil{limit=diagnostics[0].opts.ArchiveModuleLimit}
+	if _,err:=limit.effective();err!=nil{return nil,nil,err}
+	if limit!=0&&(resource||owned||author||diagnostics[0].opts.Scope!="selected"||diagnostics[0].opts.Path==""){return nil,nil,fmt.Errorf("different expanded ordinary archive source profile")}
 	if !typedIROrdinaryArchiveEligible(root, probe, env) {
 		return nil, nil, fmt.Errorf("missing controlled archived ordinary package discovery profile")
 	}
-	s := &typedIROrdinaryArchivedSource{root: root, cache: env.GOMODCACHE, probe: probe, envArgs: slices.Clone(args), listArgs: slices.Clone(listArgs), env: env,ownedAuthor:author}
+	s := &typedIROrdinaryArchivedSource{root: root, cache: env.GOMODCACHE, probe: probe, envArgs: slices.Clone(args), listArgs: slices.Clone(listArgs), env: env,ownedAuthor:author,moduleLimit:limit}
 	mod, sum, err := s.captureInputs()
 	if err != nil {
 		return nil, nil, err
@@ -311,7 +316,7 @@ func prepareTypedIROrdinaryArchivedSourceWithPolicies(root,dir string,probe *exe
 		admission=&typedIRArchiveAdmissionReport{}
 		d.archiveAdmission=admission
 	}
-	s.graph, err = checkTypedIRArchivedSourceGraphWithPolicies(root,s.env,s.rows,s.pin,resource,owned,admission)
+	s.graph, err = checkTypedIRArchivedSourceGraphWithModuleLimit(root,s.env,s.rows,s.pin,resource,owned,s.moduleLimit,admission)
 	if err != nil {
 		return nil, nil, err
 	}
@@ -357,7 +362,7 @@ func prepareTypedIROrdinaryArchivedSourceWithPolicies(root,dir string,probe *exe
 }
 
 func (s *typedIROrdinaryArchivedSource) verify(p *IRProgram) error {
-	if p == nil || s.graph == nil || s.graph.checker.c != p.Compiler || p.archiveSource != s {
+	if p == nil || s.graph == nil || s.graph.moduleLimit!=s.moduleLimit || s.graph.checker.c != p.Compiler || p.archiveSource != s {
 		return fmt.Errorf("different archived ordinary source custody owner")
 	}
 	mod, sum, err := s.captureInputs()
@@ -383,11 +388,11 @@ func (s *typedIROrdinaryArchivedSource) verify(p *IRProgram) error {
 	}
 	// Shared archive checker reopens archives and extracted complete
 	// package inventories, and authenticates the exact bytes again.
-	graph, err := checkTypedIRArchivedSourceGraphWithPolicies(s.root,s.env,rows,pin,s.graph.resourceForeign!=nil,s.graph.ownedSource!=nil)
+	graph, err := checkTypedIRArchivedSourceGraphWithModuleLimit(s.root,s.env,rows,pin,s.graph.resourceForeign!=nil,s.graph.ownedSource!=nil,s.moduleLimit)
 	if err != nil {
 		return err
 	}
-	if graph.main != s.graph.main || !slices.Equal(graph.opaque, s.graph.opaque)||!reflect.DeepEqual(graph.runtimeRoots,s.graph.runtimeRoots)||
+	if graph.moduleLimit!=s.moduleLimit || graph.main != s.graph.main || !slices.Equal(graph.opaque, s.graph.opaque)||!reflect.DeepEqual(graph.runtimeRoots,s.graph.runtimeRoots)||
         !typedIRSameArchivedResourceForeign(graph.resourceForeign,s.graph.resourceForeign)||!typedIRSameArchivedOwnedSource(graph.ownedSource,s.graph.ownedSource) {
 		return fmt.Errorf("archived ordinary dependency graph changed")
 	}
@@ -551,7 +556,7 @@ func (s *typedIROrdinaryArchivedSource) appendReceipt(p *IRProgram) error {
 // maintained prior/current custody must agree on the exact same bytes.
 func (s *typedIROrdinaryArchivedSource) sourceReceipt(p *IRProgram)([]byte,error){
 	if s==nil||p==nil||p.Compiler==nil||p.archiveSource!=s||s.graph==nil||s.graph.checker==nil||
-		s.graph.checker.c!=p.Compiler||len(p.Files)<2{
+		s.graph.checker.c!=p.Compiler||s.graph.moduleLimit!=s.moduleLimit||len(p.Files)<2{
 		return nil,fmt.Errorf("different actual archived ordinary source receipt owner")
 	}
 	type source struct{ Go, Package, SHA256 string }
@@ -566,7 +571,8 @@ func (s *typedIROrdinaryArchivedSource) sourceReceipt(p *IRProgram)([]byte,error
 		Schema, GoModSHA, GoSumSHA string
 		Modules                    []typedIRArchivedModulePin
 		Sources                    []source
-	}{"go2rust-ordinary-archive-source/v1", s.pin.GoModSHA, s.pin.GoSumSHA, s.pin.Modules, src}, "", "  ")
+		ArchiveSourceModuleLimit int `json:"ArchiveSourceModuleLimit,omitempty"`
+	}{"go2rust-ordinary-archive-source/v1", s.pin.GoModSHA, s.pin.GoSumSHA, s.pin.Modules, src,int(s.moduleLimit)}, "", "  ")
 	if err != nil {return nil,err}
 	return append(body,'\n'),nil
 }

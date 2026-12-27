@@ -490,6 +490,7 @@ func loadTypedIRWithOwnedArchiveIntentAndLibraryDiagnosticProfile(src,selector,t
 		c=l.c
 		environment=archive.env
 	}else if ownedArchive{return nil,fmt.Errorf("missing actual selected archived owned dependency graph")}
+	if len(archiveDiagnostics)==1&&archiveDiagnostics[0]!=nil&&archiveDiagnostics[0].opts.ArchiveModuleLimit!=0&&(archive==nil||archive.moduleLimit!=archiveDiagnostics[0].opts.ArchiveModuleLimit){return nil,fmt.Errorf("expanded archive source requires an actual ordinary selected external-module graph")}
 	exports:=map[string]string{}
 	listed:=map[string]bool{}
 	stockPaths:=map[string]bool{}
@@ -827,6 +828,10 @@ func runTypedIRWithOrdinaryResources(src,selector,out,mode,appendProfile,tests,e
 }
 
 func runTypedIRWithOrdinaryResourcesLayout(src,selector,out,mode,appendProfile,tests,externalManifest,capsuleManifest,nativeManifest string,maintenance typedIRMaintenanceOptions,diagnostics typedIRDiagnosticOptions,rustSourceMap bool,sourceManifest,ordinaryManifest string,readableLocals,readableModules bool,manualOptions ...string)int{
+    if _,err:=diagnostics.ArchiveModuleLimit.effective();err!=nil{fail("typed-ir-source",err.Error())}
+    if diagnostics.ArchiveModuleLimit!=0&&(selector==""||mode!="none"||tests!="omit"||appendProfile!=""||externalManifest!=""||capsuleManifest!=""||nativeManifest!=""||sourceManifest!=""||ordinaryManifest!=""||maintenance.Enabled||maintenance.Previous!=""||maintenance.Candidate!=""||maintenance.PreviousLedgerSHA256!=""||maintenance.DependencyReview||diagnostics.Path==""||diagnostics.Scope!="selected"||readableLocals||readableModules||len(manualOptions)>1||len(manualOptions)==1&&manualOptions[0]!=""){
+        fail("typed-ir-source","expanded archive source requires an ordinary selected diagnostic command without another source, manual, resource, append or layout profile")
+    }
 	readableLayout:="readable-locals"
 	if readableLocals&&readableModules{readableLayout="readable"}else if readableModules{readableLayout="readable-modules"}
 	if (readableLocals||readableModules) && (tests!="omit"||mode!="none"||appendProfile!=""||

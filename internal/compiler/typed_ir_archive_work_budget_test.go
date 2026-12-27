@@ -1,0 +1,155 @@
+package compiler
+
+import (
+	"bytes"
+	"encoding/json"
+	"fmt"
+	"os"
+	"path/filepath"
+	"runtime"
+	"strings"
+	"testing"
+	"time"
+)
+
+func TestTypedIRExpandedArchiveAdmissionAndWorkBudgets(t *testing.T) {
+	profile:=typedIRGoEnvironment{GOVERSION:"go1.26.3",GOOS:"linux",GOARCH:"amd64",
+		GOAMD64:"v1",CGO_ENABLED:"0",GOFIPS140:"off",GOPROXY:"off",GONOPROXY:"none",
+		GOSUMDB:"off",GOVCS:"*:off",GOROOT:"test-nonempty",GOMODCACHE:"test-nonempty",GOCACHE:"test-nonempty"}
+	if !typedIRDependencyCapsuleProfile(profile){t.Fatal("source-only valid predicate control")}
+	if _,err:=typedIRArchiveModuleLimit(0).effective();err!=nil{t.Fatal(err)}
+	for _,n:=range []typedIRArchiveModuleLimit{-1,1,8,23,25,31,33,512}{
+		if _,err:=n.effective();err==nil{t.Fatalf("unexpected explicit archive profile %d",n)}
+	}
+	invalid:=profile
+	invalid.GOPROXY="not-cache-only"
+	if err:=typedIRArchivedSourceAdmissionLimits(invalid,432,24,24);err==nil||!strings.Contains(err.Error(),"profile accepted=false"){t.Fatal("unverified profile accepted")}
+	if err:=typedIRArchivedSourceAdmissionLimits(profile,432,24,0);err==nil||err.Error()!="archived source checker requires the fixed ordinary cached Go profile"{t.Fatal("existing default cap changed")}
+	if err:=typedIRArchivedSourceAdmissionLimits(profile,432,24,24);err!=nil{t.Fatal(err)}
+	for _,limit:=range []typedIRArchiveModuleLimit{24,32}{
+		if n,err:=limit.effective();err!=nil||n!=int(limit){t.Fatalf("exact profile %d: %d %v",limit,n,err)}
+	}
+	if b:=newTypedIRArchiveWorkBudget(0);b!=nil{t.Fatal("default profile gained new work accounting")}
+	b:=newTypedIRArchiveWorkBudget(24)
+	if b.compressed!=8*typedIRArchiveZipMax||b.uncompressed!=8*typedIRArchiveZipMax||
+		b.members!=8*typedIRArchiveMemberMax||b.central!=8*typedIRArchiveDirectoryBytesMax||b.tail!=8*(65535+22)||
+		b.paths!=8*typedIRArchiveDirectoryNodesMax||b.retained!=typedIRArchiveSelectedBytesMax||
+		b.extractedBytes!=8*typedIRArchiveZipMax||b.extractedPaths!=8*typedIRArchiveDirectoryNodesMax||
+		b.sumBytes!=8*2*(1<<20)||b.manifestBytes!=8*typedIRArchiveGoModMax||b.parserOutput!=8*(256<<10)||b.parserRemaining!=80*time.Second{
+		t.Fatal("expanded aggregate budget differs from bounded prior work")
+	}
+	for _,kind:=range []string{"compressed ZIP bytes","uncompressed ZIP bytes","ZIP members","ZIP central directory bytes","ZIP end record bytes","ZIP path work","selected retained Go bytes","extracted member bytes","extracted path work","pinned checksum input bytes","cached module manifest bytes","donor parser output bytes"}{
+		if err:=b.spend(kind,1);err!=nil{t.Fatal(err)}
+		if err:=b.spend(kind,-1);err==nil{t.Fatal("negative budget charge",kind)}
+		if err:=b.spend(kind,1<<62);err==nil{t.Fatal("oversized budget charge",kind)}
+	}
+	if err:=b.spend("unknown",0);err==nil{t.Fatal("unknown budget category")}
+	if b.parserTimeout()!=10*time.Second{t.Fatal("per-donor deadline changed")}
+	b.parserSpend(79*time.Second)
+	if b.parserTimeout()!=time.Second{t.Fatal("cumulative parser time not retained")}
+	b.parserSpend(time.Second)
+	if b.parserTimeout()!=0{t.Fatal("exhausted parser budget reset")}
+	outputBudget:=newTypedIRArchiveWorkBudget(24)
+	outputBudget.parserOutput=3
+	output:=&typedIRArchiveParserOutput{work:outputBudget}
+	if n,err:=output.Write([]byte("abc"));n!=3||err!=nil{t.Fatal("exact parser output budget",n,err)}
+	if n,err:=output.Write([]byte("x"));n!=0||err==nil||output.body.String()!="abc"{t.Fatal("failed parser output changed retained bytes",n,err)}
+	second:=&typedIRArchiveParserOutput{work:outputBudget}
+	if n,err:=second.Write([]byte("y"));n!=0||err==nil||second.body.Len()!=0{t.Fatal("failed parser transaction refunded output",n,err)}
+}
+
+type expandedArchiveCountingReader struct{ *bytes.Reader; reads int }
+func(r *expandedArchiveCountingReader) ReadAt(dst []byte,off int64)(int,error){
+	r.reads++
+	return r.Reader.ReadAt(dst,off)
+}
+
+func TestTypedIRExpandedArchiveStreamChargesBeforeWork(t *testing.T) {
+	const prefix="example.test/expanded@v1.0.0/"
+	const source="package expanded\nfunc Value() int { return 3 }\n"
+	const manifest="module example.test/expanded\n"
+	raw:=archiveStreamTestZIP(t,[]archiveStreamTestEntry{{prefix+"go.mod",manifest,0},{prefix+"value.go",source,0}})
+	dirs:=map[string]bool{"":true}
+	low:=newTypedIRArchiveWorkBudget(24)
+	low.compressed=int64(len(raw))-1
+	reader:=&expandedArchiveCountingReader{Reader:bytes.NewReader(raw)}
+	if _,_,err:=typedIRArchiveStreamModuleWithBudget(reader,int64(len(raw)),prefix,dirs,typedIRArchiveSelectedBytesMax,low);err==nil||!strings.Contains(err.Error(),"compressed ZIP bytes")||reader.reads!=0{
+		t.Fatalf("compressed budget did not refuse before first read: %v (%d reads)",err,reader.reads)
+	}
+	low=newTypedIRArchiveWorkBudget(24)
+	low.members=1
+	if _,_,err:=typedIRArchiveStreamModuleWithBudget(bytes.NewReader(raw),int64(len(raw)),prefix,dirs,typedIRArchiveSelectedBytesMax,low);err==nil||!strings.Contains(err.Error(),"ZIP members"){t.Fatalf("central member count escaped budget: %v",err)}
+	if low.compressed!=8*typedIRArchiveZipMax-int64(len(raw)){t.Fatal("failed directory attempt refunded compressed work")}
+	low=newTypedIRArchiveWorkBudget(24)
+	low.retained=int64(len(manifest)+len(source))+1
+	if _,_,err:=typedIRArchiveStreamModuleWithBudget(bytes.NewReader(raw),int64(len(raw)),prefix,dirs,typedIRArchiveSelectedBytesMax,low);err==nil||!strings.Contains(err.Error(),"selected retained Go bytes"){t.Fatalf("retained source escaped budget: %v",err)}
+	if low.retained!=int64(len(source)){t.Fatal("failed selected capture refunded previous allocation")}
+	// Exact two selected members are still authenticated by unchanged H1
+	// and source bytes; the shared transaction cannot reuse its spent budget.
+	b:=newTypedIRArchiveWorkBudget(32)
+	b.compressed=int64(len(raw));b.members=2;b.retained=int64(len(manifest)+len(source))+2
+	snapshot,h1,err:=typedIRArchiveStreamModuleWithBudget(bytes.NewReader(raw),int64(len(raw)),prefix,dirs,typedIRArchiveSelectedBytesMax,b)
+	old,oldH1,oldErr:=typedIRArchiveStreamModule(bytes.NewReader(raw),int64(len(raw)),prefix,dirs,typedIRArchiveSelectedBytesMax)
+	if err!=nil||oldErr!=nil||h1!=oldH1||snapshot==nil||old==nil||!bytes.Equal(snapshot.members["value.go"].source,old.members["value.go"].source)||b.compressed!=0||b.members!=0||b.retained!=0{t.Fatalf("exact bounded source changed: %v %v",err,oldErr)}
+	if _,_,err=typedIRArchiveStreamModuleWithBudget(bytes.NewReader(raw),int64(len(raw)),prefix,dirs,typedIRArchiveSelectedBytesMax,b);err==nil||!strings.Contains(err.Error(),"compressed ZIP bytes"){t.Fatal("shared exhausted budget was reset")}
+}
+
+func TestTypedIRExpandedOrdinaryArchiveSelectedSource(t *testing.T) {
+	if runtime.Version()!="go1.26.3"||(runtime.GOOS!="linux"&&runtime.GOOS!="darwin"){t.Skip("ordinary archive source uses pinned local Go1.26.3 Unix SDK")}
+	archiveTestProfile(t)
+	v:=archiveTestVariation{
+		base:"package base\nfunc Value()int{return 3}\n",
+		middle:"package middle\nimport \"example.test/base\"\nfunc Value()int{return base.Value()+1}\n",
+	}
+	var imports,values,requirements []string
+	imports=append(imports,"\"example.test/middle\"")
+	values=append(values,"middle.Value()")
+	for i:=0;i<22;i++{
+		name:=fmt.Sprintf("donor%02d",i)
+		path:="example.test/"+name
+		imports=append(imports,fmt.Sprintf("%s %q",name,path))
+		values=append(values,name+".Value()")
+		requirements=append(requirements,path+" v1.0.0")
+		v.extraModules=append(v.extraModules,archiveTestModule{path:path,language:"1.26.3",members:[]archiveTestMember{{"value.go",fmt.Sprintf("package %s\nfunc Value()int{return %d}\n",name,i)}}})
+	}
+	v.main="package main\nimport (\n"+strings.Join(imports,"\n")+"\n)\nfunc main(){_="+strings.Join(values,"+")+"}\n"
+	v.mainManifestExtra="\nrequire (\n"+strings.Join(requirements,"\n")+"\n)\n"
+	app:=archiveTestMakeFixture(t,v)
+	profile:=archiveTestDonorParserProfile(t,app)
+	for _,tc:=range []struct{limit typedIRArchiveModuleLimit; rows,pins int; allowed bool}{
+		{0,432,8,true},{0,432,24,false},{24,432,24,true},{24,432,25,false},{32,512,32,true},{32,513,32,false},{32,512,33,false},{24,0,1,false},{24,1,0,false},
+	}{
+		err:=typedIRArchivedSourceAdmissionLimits(profile,tc.rows,tc.pins,tc.limit)
+		if (err==nil)!=tc.allowed{t.Fatalf("actual fixed profile count bounds %+v: %v",tc,err)}
+	}
+	// Same real selected source, no flag: retain the original default cap.
+	if p,err:=loadTypedIRWithOrdinaryArchiveIntent(app,".","omit","","","",false,nil,"","",true);p!=nil||err==nil||err.Error()!="archived source checker requires the fixed ordinary cached Go profile"{t.Fatalf("default archive cap changed: %v",err)}
+	dir:=t.TempDir()
+	out,report:=filepath.Join(dir,"out"),filepath.Join(dir,"source.json")
+	diagnostic,err:=prepareTypedIRDiagnostics(app,out,typedIRDiagnosticOptions{Path:report,Scope:"selected",ArchiveModuleLimit:24})
+	if err!=nil{t.Fatal(err)}
+	p,err:=loadTypedIRWithOrdinaryArchiveIntent(app,".","omit","","","",false,nil,"","",true,diagnostic)
+	if err!=nil{t.Fatal(err)}
+	if p.archiveSource==nil||p.archiveSource.moduleLimit!=24||p.archiveSource.graph.moduleLimit!=24||
+		len(p.archiveSource.pin.Modules)!=24||len(p.archiveSource.graph.capturedModules)!=24||
+		diagnostic.archiveAdmission==nil||diagnostic.archiveAdmission.ArchiveModuleLimit!=24||
+		diagnostic.archiveAdmission.ExternalModulePins!=24||diagnostic.archiveAdmission.ExternalPackageRows!=24{
+		t.Fatal("actual expanded selected source graph or receipt missing")
+	}
+	for _,module:=range p.archiveSource.pin.Modules{
+		s:=p.archiveSource.graph.capturedModules[module.Path]
+		if s==nil||s.archiveH1!=module.Sum||s.manifest==nil||s.manifest.Language!=module.Language||len(module.Packages)!=1{t.Fatalf("different exact pinned source owner %s",module.Path)}
+	}
+	if err=p.checkSourceSnapshot();err!=nil{t.Fatalf("fresh independent expanded recertification: %v",err)}
+	receipt,err:=p.archiveSource.sourceReceipt(p)
+	var row struct{ ArchiveSourceModuleLimit int; Modules []typedIRArchivedModulePin }
+	if err!=nil||json.Unmarshal(receipt,&row)!=nil||row.ArchiveSourceModuleLimit!=24||len(row.Modules)!=24{t.Fatalf("expanded source receipt missing exact profile: %v",err)}
+	// A changed private transaction policy cannot be accepted by final
+	// custody. Restore it and verify the exact original graph remains valid.
+	p.archiveSource.moduleLimit=32
+	if err=p.checkSourceSnapshot();err==nil{t.Fatal("changed transaction profile accepted")}
+	p.archiveSource.moduleLimit=24
+	if err=p.checkSourceSnapshot();err!=nil{t.Fatal(err)}
+	if len(p.Compiler.files)!=0{t.Fatal("source-only test wrote generated files")}
+	for _,name:=range []string{out,report}{if _,err=os.Lstat(name);!os.IsNotExist(err){t.Fatalf("source-only test published %s",name)}}
+}

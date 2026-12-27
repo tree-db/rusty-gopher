@@ -13,7 +13,7 @@ import (
     "sort"
 )
 
-type typedIRDiagnosticOptions struct { Path, Scope string }
+type typedIRDiagnosticOptions struct { Path, Scope string; ArchiveModuleLimit typedIRArchiveModuleLimit }
 
 type typedIRDiagnosticFailure struct {
     Stage string `json:"stage"`
@@ -123,6 +123,8 @@ func(t *typedIRDiagnosticTxn) ensureOutput()error{
 }
 
 func prepareTypedIRDiagnostics(src,out string,opts typedIRDiagnosticOptions)(*typedIRDiagnosticTxn,error){
+    if _,err:=opts.ArchiveModuleLimit.effective();err!=nil{return nil,err}
+    if opts.ArchiveModuleLimit!=0&&(opts.Path==""||opts.Scope!="selected"){return nil,fmt.Errorf("expanded archive source requires selected ordinary diagnostics")}
     if opts.Path==""{return nil,nil}
     if opts.Scope!="reachable"&&opts.Scope!="selected"{
         return nil,fmt.Errorf("diagnostic scope must be reachable or selected")
