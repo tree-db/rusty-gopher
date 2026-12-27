@@ -102,6 +102,7 @@ type typedIRArchiveLocalFragmentObservation struct{
     Receipt *typedIRFocusedLocalFragmentReceipt `json:"receipt,omitempty"`
     MethodReceipt *typedIRFocusedLocalMethodFragmentReceipt `json:"method_receipt,omitempty"`
     SearchMethodReceipt *typedIRFocusedLocalSearchMethodFragmentReceipt `json:"search_method_receipt,omitempty"`
+    EndianAppendReceipt *typedIRFocusedLocalEndianAppendFragmentReceipt `json:"endian_append_receipt,omitempty"`
 }
 type typedIRArchiveDiagnosticLocalBodyReport struct {
     Schema string `json:"schema"`
@@ -247,7 +248,7 @@ func(s *typedIRArchiveFocusLocalScope)matchesBoundMethod(p *IRProgram,b *typedIR
 }
 
 func typedIRArchiveDiagnosticLocalBody(l *typedIRLoader,rows map[string]typedIRSelectedListPackage,entries map[string]*typedIRArchiveDiagnosticSourcePackage,
-    root *typedIRArchiveFocusDecl,idx *typedIRArchiveFocusIndex,focus *typedIRArchiveDiagnosticFocusedCalls,budget *typedIRArchiveFocusBudget,fragment bool,fragmentProfile *typedIRStockProfile)(out *typedIRArchiveDiagnosticLocalBodyReport){
+    root *typedIRArchiveFocusDecl,idx *typedIRArchiveFocusIndex,focus *typedIRArchiveDiagnosticFocusedCalls,budget *typedIRArchiveFocusBudget,fragment bool,fragmentProfile *typedIRStockProfile,appendProfile ...string)(out *typedIRArchiveDiagnosticLocalBodyReport){
     out=&typedIRArchiveDiagnosticLocalBodyReport{Schema:"go2rust-archive-diagnostic-focused-local-ir/v1",Status:"refused",
         Operations:map[string]int{},Calls:[]typedIRArchiveDiagnosticLocalBodyCall{},FormalRows:[]typedIRArchiveLocalIRFormal{},ValueRows:[]typedIRArchiveLocalIRValue{},
         PlaceRows:[]typedIRArchiveLocalIRPlace{},InstructionRows:[]typedIRArchiveLocalIRInstruction{},Returns:[]typedIRArchiveLocalIRReturn{}}
@@ -1008,8 +1009,12 @@ func typedIRArchiveDiagnosticLocalBody(l *typedIRLoader,rows map[string]typedIRS
     out.Blocks=len(frame.Blocks)-1;out.Values=len(frame.Values)-1;out.Places=len(frame.Places)-1
     out.Status="local_ir_checked"
     if fragment{
-        if endianAppend!=nil{
-            out.Fragment=&typedIRArchiveLocalFragmentObservation{Status:"refused",Failure:"focused endian append is verified local IR only"}
+        if len(appendProfile)>1||len(appendProfile)==1&&appendProfile[0]!=""&&(appendProfile[0]!=heapMode||endianAppend==nil){
+            out.Fragment=&typedIRArchiveLocalFragmentObservation{Status:"refused",Failure:"explicit fragment append profile requires exact private endian append proof"}
+        }else if endianAppend!=nil{
+            if len(appendProfile)!=1||appendProfile[0]!=heapMode{out.Fragment=&typedIRArchiveLocalFragmentObservation{Status:"refused",Failure:"focused endian append is verified local IR only"}}else{
+                out.Fragment=typedIRObserveFocusedLocalEndianAppendFragment(p,bindings,frame,endianAppend,out.EndianAppend,fragmentProfile,appendProfile[0],idx.main,budget)
+            }
         }else if methodOwner!=nil{
             if len(out.Calls)==0{
                 out.Fragment=typedIRObserveFocusedLocalMethodFragment(l,entries,p,bindings,frame,root,scope,out,budget)

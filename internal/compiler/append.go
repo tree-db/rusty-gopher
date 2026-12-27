@@ -26,16 +26,6 @@ var heapSources = map[string]string{
 }
 
 func loadHeapProfile(root, mode string) (string, []byte, string, string) {
-	proofSources, goFlag := heapSources, heapBuildFlag
-	if mode == heapNoInlineMode {
-		proofSources = make(map[string]string, len(heapSources)+1)
-		for path, sum := range heapSources {
-			proofSources[path] = sum
-		}
-		proofSources["runtime/string.go"] = "ba5aca9b7febcacdbe0e49c308768d79e09da1b2ddd4184e973d9f0c33b95c75"
-		goFlag += " -l"
-	}
-
 	command := exec.Command("go", "env", "-json", "GOVERSION", "GOOS", "GOARCH", "GOAMD64", "GOEXPERIMENT", "GOFLAGS", "GOROOT", "CGO_ENABLED")
 	command.Dir = root
 	raw, e := command.Output()
@@ -46,6 +36,26 @@ func loadHeapProfile(root, mode string) (string, []byte, string, string) {
 	if e = json.Unmarshal(raw, &env); e != nil {
 		fail("append-profile", e.Error())
 	}
+	classes,receipt,goFlag,goRoot,e:=verifiedHeapProfileFromEnvironment(mode,env)
+	if e!=nil{fail("append-profile",e.Error())}
+	return classes,receipt,goFlag,goRoot
+}
+
+// The ordinary loader and exact report-only fragment both join the same
+// actual selected Go environment to pinned toolchain sources. The
+// caller owns environment authenticity; this helper never enables a
+// compiler profile, invokes the Go driver, or publishes a receipt.
+func verifiedHeapProfileFromEnvironment(mode string,env map[string]string)(string,[]byte,string,string,error){
+	proofSources, goFlag := heapSources, heapBuildFlag
+	if mode == heapNoInlineMode {
+		proofSources = make(map[string]string, len(heapSources)+1)
+		for path, sum := range heapSources {
+			proofSources[path] = sum
+		}
+		proofSources["runtime/string.go"] = "ba5aca9b7febcacdbe0e49c308768d79e09da1b2ddd4184e973d9f0c33b95c75"
+		goFlag += " -l"
+	}
+
 	// A separate, exact selection-only profile can read existing pure-Go
 	// build variants. The plain and no-inline profiles still forbid GOFLAGS.
 	wantFlags, wantCGO := "", ""
@@ -54,20 +64,20 @@ func loadHeapProfile(root, mode string) (string, []byte, string, string) {
 	}
 	if env["GOVERSION"] != "go1.26.3" || env["GOOS"] != "linux" || env["GOARCH"] != "amd64" || env["GOAMD64"] != "v1" || env["GOEXPERIMENT"] != "" || env["GOFLAGS"] != wantFlags || wantCGO != "" && env["CGO_ENABLED"] != wantCGO {
 		if mode == heapPureGoMode {
-			fail("append-profile", "requires Go 1.26.3, linux/amd64 v1, empty GOEXPERIMENT, exact GOFLAGS=-tags=purego and CGO_ENABLED=0")
+			return "",nil,"","",fmt.Errorf("requires Go 1.26.3, linux/amd64 v1, empty GOEXPERIMENT, exact GOFLAGS=-tags=purego and CGO_ENABLED=0")
 		}
-		fail("append-profile", "requires Go 1.26.3, linux/amd64 v1, empty GOEXPERIMENT and GOFLAGS")
+		return "",nil,"","",fmt.Errorf("requires Go 1.26.3, linux/amd64 v1, empty GOEXPERIMENT and GOFLAGS")
 	}
 	var classes string
 	for rel, digest := range proofSources {
 		data, e := os.ReadFile(filepath.Join(env["GOROOT"], "src", rel))
 		if e != nil || fmt.Sprintf("%x", sha256.Sum256(data)) != digest {
-			fail("append-profile", "toolchain source differs: "+rel)
+			return "",nil,"","",fmt.Errorf("toolchain source differs: %s",rel)
 		}
 		if rel == "internal/runtime/gc/sizeclasses.go" {
 			m := regexp.MustCompile(`var SizeClassToSize = [^{]+\{([0-9, ]+)\}`).FindSubmatch(data)
 			if len(m) != 2 {
-				fail("append-profile", "cannot extract verified class table")
+				return "",nil,"","",fmt.Errorf("cannot extract verified class table")
 			}
 			classes = string(m[1])
 		}
@@ -80,9 +90,9 @@ func loadHeapProfile(root, mode string) (string, []byte, string, string) {
 		SelectionCGOEnabled string            `json:"selection_cgo_enabled,omitempty"`
 	}{mode, goFlag, proofSources, wantFlags, wantCGO}, "", "  ")
 	if e != nil {
-		fail("append-profile", e.Error())
+		return "",nil,"","",e
 	}
-	return classes, append(data, '\n'), goFlag, env["GOROOT"]
+	return classes, append(data, '\n'), goFlag, env["GOROOT"],nil
 }
 
 // Emit the historical Vec-only interface unchanged in crates without a fixed

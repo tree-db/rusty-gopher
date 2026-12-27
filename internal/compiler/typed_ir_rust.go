@@ -57,6 +57,7 @@ type irRustEmitter struct {
 	privateAppendStart int
 	focusedLocalFragment *typedIRFocusedLocalFragment // explicit one-root fragment capability only
 	focusedMethodBinarySearch *typedIRFocusedMethodBinarySearch // exact private method direct call only
+	focusedEndianAppend *typedIRFocusedLocalEndianAppend // exact private stock load/method only
 	block IRBlockID
 	instructionIndex int
 }
@@ -526,6 +527,9 @@ func(e irRustEmitter) instruction(i IRInstr)(string,error){
 	if code,handled,err:=e.recoverInstruction(i);handled||err!=nil{return code,err}
 	if e.focusedLocalFragment!=nil{
 		code,handled,err:=e.focusedLocalFragment.instruction(e,i);if err!=nil{return "",irUnsupported(i.Span,"%s",err)};if handled{return code+"\n",nil}
+	}
+	if e.focusedEndianAppend!=nil{
+		code,handled,err:=e.focusedEndianAppend.instruction(e,i);if err!=nil{return "",irUnsupported(i.Span,"%s",err)};if handled{return code+"\n",nil}
 	}
 	if e.focusedMethodBinarySearch!=nil{
 		code,handled,err:=e.focusedMethodBinarySearch.instruction(e,i);if err!=nil{return "",irUnsupported(i.Span,"%s",err)};if handled{return code+"\n",nil}
