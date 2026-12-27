@@ -59,10 +59,9 @@ func compileNeutralArchiveRootCutFragment(t *testing.T,work string,frag *typedIR
     }
     if !ok{unavailable("requires actual pinned Rust 1.93.1");return}
     src,build:=filepath.Join(work,"neutral-root-cut-src"),filepath.Join(work,"neutral-root-cut-build")
-    if strings.ContainsAny(src+build," \r\n\t\x00") {t.Fatal("unsupported direct rustc private neutral paths")}
     for _,d:=range []string{src,build}{if e:=os.Mkdir(d,0700);e!=nil{t.Fatal(e)}}
     command:=func(args ...string)[]byte{
-        c:=exec.Command(rustc,args...);c.Dir=src;c.Env=env
+        c:=exec.Command(rustc,args...);c.Dir=work;c.Env=env
         raw,e:=c.CombinedOutput();if e!=nil{t.Fatalf("neutral private Rust compile command failed: %v\n%s",e,raw)}
         return raw
     }
@@ -123,26 +122,28 @@ func compileNeutralArchiveRootCutFragment(t *testing.T,work string,frag *typedIR
         raw,e:=os.ReadFile(path);if e!=nil{t.Fatal(e)}
         return raw
     }
+    srcArg,buildArg:=filepath.Base(src),filepath.Base(build)
     for _,mode:=range []struct{name,opt,debug string}{{"debug","0","yes"},{"release","3","no"}}{
         crate:="neutral_root_cut_"+mode.name
         command("--edition=2021","--crate-type=rlib","--crate-name="+crate,
             "-C","opt-level="+mode.opt,"-C","debug-assertions="+mode.debug,
-            "--out-dir",build,"--emit=link,dep-info","lib.rs")
+            "--out-dir",buildArg,"--emit=link,dep-info",filepath.Join(srcArg,"lib.rs"))
         library,dep:=filepath.Join(build,"lib"+crate+".rlib"),filepath.Join(build,crate+".d")
         if len(physical(library))==0{t.Fatal("empty actual compiled neutral Rust library")}
+        libraryRule,depRule:=filepath.Join(buildArg,filepath.Base(library)),filepath.Join(buildArg,filepath.Base(dep))
         raw:=string(physical(dep))
         rules:=map[string][]string{}
         for _,line:=range strings.Split(raw,"\n"){
             lhs,rhs,ok:=strings.Cut(line,": ")
-            if !ok||(lhs!=library&&lhs!=dep){continue}
+            if !ok||(lhs!=libraryRule&&lhs!=depRule){continue}
             if _,exists:=rules[lhs];exists{t.Fatal("duplicate actual neutral rustc output rule")}
             rules[lhs]=strings.Split(rhs," ")
         }
-        if len(rules)!=2||strings.Join(rules[library]," ")!=strings.Join(rules[dep]," "){t.Fatal("missing or disagreeing exact neutral rustc dep-info rules")}
+        if len(rules)!=2||strings.Join(rules[libraryRule]," ")!=strings.Join(rules[depRule]," "){t.Fatal("missing or disagreeing exact neutral rustc dep-info rules")}
         seen:=map[string]bool{}
-        for _,name:=range rules[library]{
-            p:=name;if !filepath.IsAbs(p){p=filepath.Join(src,p)}
-            p=filepath.Clean(p)
+        for _,name:=range rules[libraryRule]{
+            if filepath.IsAbs(name)||filepath.Clean(name)!=name||strings.ContainsAny(name," \r\n\t\x00"){t.Fatal("different lexical linked neutral generated source",name)}
+            p:=filepath.Join(work,name)
             if filepath.Dir(p)!=src||seen[p]||pins[p]==""||externalSHA(physical(p))!=pins[p]{
                 t.Fatal("different actual linked neutral generated source",p)
             }
