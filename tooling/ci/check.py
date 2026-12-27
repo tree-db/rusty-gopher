@@ -281,6 +281,38 @@ def parity(cli):
                         linked_runtime=("src/go_memory.rs", "src/typed_ir_runtime.rs"))
 
         ordinary_parity(ROOT, cli, env, native, tools/"cargo", w, check,
+                        fixture="ordinary-putuvarint-exact-width-guard-parity",
+                        expected_stderr=(
+                            b"width 127 9 1 1 11 22 33 44 55 66 77 88 99 127\n"
+                            b"width 128 9 2 -1 11 22 33 44 55 66 77 88 99 110\n"
+                            b"width 16383 8 2 2 11 22 33 44 55 66 77 88 255 127\n"
+                            b"width 16384 8 3 -1 11 22 33 44 55 66 77 88 99 110\n"
+                            b"width 2097151 7 3 3 11 22 33 44 55 66 77 255 255 127\n"
+                            b"width 2097152 7 4 -1 11 22 33 44 55 66 77 88 99 110\n"
+                            b"width 268435455 6 4 4 11 22 33 44 55 66 255 255 255 127\n"
+                            b"width 268435456 6 5 -1 11 22 33 44 55 66 77 88 99 110\n"
+                            b"width 34359738367 5 5 5 11 22 33 44 55 255 255 255 255 127\n"
+                            b"width 34359738368 5 6 -1 11 22 33 44 55 66 77 88 99 110\n"
+                            b"width 4398046511103 4 6 6 11 22 33 44 255 255 255 255 255 127\n"
+                            b"width 4398046511104 4 7 -1 11 22 33 44 55 66 77 88 99 110\n"
+                            b"width 562949953421311 3 7 7 11 22 33 255 255 255 255 255 255 127\n"
+                            b"width 562949953421312 3 8 -1 11 22 33 44 55 66 77 88 99 110\n"
+                            b"width 72057594037927935 2 8 8 11 22 255 255 255 255 255 255 255 127\n"
+                            b"width 72057594037927936 2 9 -1 11 22 33 44 55 66 77 88 99 110\n"
+                            b"width 9223372036854775807 1 9 9 11 255 255 255 255 255 255 255 255 127\n"
+                            b"width 9223372036854775808 1 10 -1 11 22 33 44 55 66 77 88 99 110\n"
+                            b"width 18446744073709551615 0 10 10 255 255 255 255 255 255 255 255 255 1\n"
+                            b"width 0 9 1 1 11 22 33 44 55 66 77 88 99 0\n"
+                            b"width 1 -1 1 -1 11 22 33 44 55 66 77 88 99 110\n"
+                            b"width 0 10 1 -1 11 22 33 44 55 66 77 88 99 110\n"
+                            b"width 0 11 1 -1 11 22 33 44 55 66 77 88 99 110\n"
+                        ),
+                        markers=("let mut __rg_put_x =", "__rg_put_buf.set(__rg_put_i,",
+                                 "__rg_put_x >>= 7", "g_wirewidth(",
+                                 "(128u64)", "(9223372036854775808u64)"),
+                        linked_runtime=("src/go_memory.rs", "src/typed_ir_runtime.rs"))
+
+        ordinary_parity(ROOT, cli, env, native, tools/"cargo", w, check,
                         fixture="parent-direct-method-expression-parity",
                         expected_stderr=b"9 22 22 7 7 14 7 14 7 14 8\n",
                         markers=("crate::go_callable::Func<",
