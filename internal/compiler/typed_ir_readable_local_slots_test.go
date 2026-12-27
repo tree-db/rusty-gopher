@@ -2,6 +2,8 @@ package compiler
 
 import(
  "fmt"
+ "go/ast"
+ "go/token"
  "strings"
  "testing"
 )
@@ -106,8 +108,47 @@ func TestTypedIRReadableLocalSlotsActualSource(t *testing.T){
   }
   counts[name]++
  }
- if counts["total"]!=1||counts["condition"]!=1||counts["x"]!=2||counts["i"]!=1||counts["inside"]!=1||strings.Contains(actual,"match pc {"){
+ if counts["total"]!=1||counts["condition"]!=1||counts["x"]!=2||counts["inside"]!=1||strings.Contains(actual,"match pc {"){
   t.Fatal("actual distinct branch/loop local identities not admitted",counts,actual)
+ }
+ // Go 1.22+ short for-init declarations establish a fresh slot on
+ // the loop post path as well as the original initialization. This
+ // is deliberately outside the one-physical-declaration scope.
+ var sourceLoop *ast.ForStmt
+ for _,stmt:=range fn.Body.List{if loop,ok:=stmt.(*ast.ForStmt);ok{sourceLoop=loop}}
+ if sourceLoop==nil{t.Fatal("missing actual checked for statement")}
+ init,ok:=sourceLoop.Init.(*ast.AssignStmt)
+ if !ok||init.Tok!=token.DEFINE||len(init.Lhs)!=1{t.Fatal("different actual checked loop initializer")}
+ ident,ok:=ast.Unparen(init.Lhs[0]).(*ast.Ident)
+ if !ok{t.Fatal("missing actual loop source identifier")}
+ object:=p.SourcePackage(fn.Package).Info.Defs[ident]
+ var loopSlot IRSymbolID
+ for _,id:=range fn.Locals{if object!=nil&&p.Symbols[id].Object==object{loopSlot=id}}
+ if loopSlot==0||plan.bindings[loopSlot]!=nil||counts["i"]!=0{t.Fatal("fresh iteration slot incorrectly moved")}
+ var initBlock,postBlock IRBlockID
+ count:=0
+ for _,block:=range fn.Blocks[1:]{for _,op:=range block.Instrs{
+  if op.Op!=IRDeclare||op.Symbol!=loopSlot{continue}
+  count++
+  if !typedIRReadableLocalDeclareShape(op)||op.Type!=p.Symbols[loopSlot].Type{t.Fatal("different actual loop declaration")}
+  switch op.Span{
+  case p.Span(fn.File,init):initBlock=block.ID
+  case p.Span(fn.File,sourceLoop):postBlock=block.ID
+  default:t.Fatal("unexpected actual loop declaration source")
+  }
+ }}
+ if count!=2||initBlock==0||postBlock==0||initBlock==postBlock{t.Fatal("missing original and fresh iteration declarations")}
+ var postContinue bool
+ for _,event:=range region.events{
+  if event.kind==typedIRReadableRegionContinue&&event.block==postBlock{postContinue=true}
+ }
+ loopRow:=rows[loopSlot]
+ reset:="\n"+loopRow.name+" = "+loopRow.zero+";\n"
+ loopAt:=strings.Index(actual,"loop {")
+ if !postContinue||loopRow.name==""||strings.Count(actual,"\n"+loopRow.text+"\n")!=1||
+  strings.Count(actual,reset)!=2||strings.Index(actual,"\n"+loopRow.text+"\n")>=strings.Index(actual,reset)||
+  strings.Index(actual,reset)>=loopAt||strings.LastIndex(actual,reset)<=loopAt{
+  t.Fatal("fresh iteration declarations did not retain original prelude and ordered resets",actual)
  }
  for id,row:=range rows{
   if p.Symbols[id].Name=="inside"&&strings.Index(actual,"\n"+row.text+"\n")<strings.Index(actual,"loop {"){
