@@ -200,13 +200,17 @@ func(x *typedIRExplicitArgumentFootprint) orderedEffects(arg ast.Expr)bool{
   if !x.contains(span)||!event.matches(index,op){return false}
   physical[at]=true;previous=at
  }
- // Conversely, every actual event in the contiguous original argument
- // evaluation window must have one expected source and dependency row.
- // This catches extra effects even when their forged source span does
- // not coincide with any expected source event.
+ // Conversely, the checked contiguous evaluation window contains
+ // exactly the completed physical producer occurrences of this
+ // original argument. A dead result is not evidence that its
+ // instruction was inert, non-trapping or required by the source.
+ // Keep the independent expected event bijection above as well:
+ // in-window producer membership alone cannot establish source order.
+ if len(x.physicalProducers)!=x.end.index-x.after.index{return false}
  block:=index.f.Blocks[x.end.block]
  for j:=x.after.index+1;j<=x.end.index;j++{
-  if typedIRExplicitArgumentEventOperation(block.Instrs[j].Op)&&!physical[typedIRStaticCallablePosition{x.end.block,j}]{return false}
+  at:=typedIRStaticCallablePosition{x.end.block,j}
+  if !x.physicalProducers[at]||typedIRExplicitArgumentEventOperation(block.Instrs[j].Op)&&!physical[at]{return false}
  }
  return true
 }
