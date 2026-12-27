@@ -157,14 +157,19 @@ func typedIRForwardedSprintFormal(q *typedIRInterfacePlanner,f *IRFunction)(IRSy
         len(inst.Args)!=0||b.functions[f.Instance]!=f.Symbol||f.Symbol==0||int(f.Symbol)>=len(p.Symbols)||
         p.Symbols[f.Symbol].Object!=inst.Origin||f.Decl.Name==nil||source.Info.Defs[f.Decl.Name]!=inst.Origin{return 0,nil,nil,nil,false}
     sig:=inst.Signature
+    original,ok:=inst.Origin.Type().(*types.Signature)
     pack:=types.NewSlice(types.Universe.Lookup("any").Type())
-    if sig==nil||sig.Recv()!=nil||!sig.Variadic()||sig.Params().Len()!=1||sig.Results().Len()!=0||
-        !types.Identical(sig.Params().At(0).Type(),pack)||!types.Identical(inst.Origin.Type(),sig)||
-        !typedIRMethodSiteIdentical(typedIRMethodSiteType(p,f.Signature),sig){return 0,nil,nil,nil,false}
+    if !ok||original==nil||original.Recv()!=nil||!original.Variadic()||original.Params().Len()!=1||original.Results().Len()!=0||
+        sig==nil||sig.Recv()!=nil||!sig.Variadic()||sig.Params().Len()!=1||sig.Results().Len()!=0||
+        !types.Identical(original.Params().At(0).Type(),pack)||!types.Identical(sig.Params().At(0).Type(),pack)||
+        !types.Identical(original,sig)||!typedIRMethodSiteIdentical(typedIRMethodSiteType(p,f.Signature),sig){return 0,nil,nil,nil,false}
     fields:=f.Decl.Type.Params
     if fields==nil||len(fields.List)!=1||len(fields.List[0].Names)!=1{return 0,nil,nil,nil,false}
     if _,ok:=fields.List[0].Type.(*ast.Ellipsis);!ok{return 0,nil,nil,nil,false}
-    v:=sig.Params().At(0);slot:=f.Params[0]
+    // Reachable-function fillParams binds the original checked Var.
+    // Alias normalization (including any) may reconstruct the concrete
+    // signature's Var, whose Type is identical but whose object is not.
+    v:=original.Params().At(0);slot:=f.Params[0]
     if source.Info.Defs[fields.List[0].Names[0]]!=v||slot==0||int(slot)>=len(p.Symbols)||p.Symbols[slot].Object!=v||
         b.locals[f.Instance][v]!=slot||p.Symbols[slot].Global||p.Symbols[slot].External||
         !typedIRMethodSiteIdentical(typedIRMethodSiteType(p,p.Symbols[slot].Type),pack){return 0,nil,nil,nil,false}

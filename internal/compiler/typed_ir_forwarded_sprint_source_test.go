@@ -2,6 +2,7 @@ package compiler
 
 import (
     "go/ast"
+    "go/types"
     "os"
     "path/filepath"
     "strings"
@@ -133,6 +134,51 @@ func main(){collect([]any{1});println(history)}`},
             q,_,e=typedIRErrorsJoinPrepareOrdinary(p)
             if e==nil{e=emitTypedIR(p,q)}
             if e==nil||len(p.Compiler.files)!=0{t.Fatal("actual adjacent unproved source emitted",e)}
+        })
+    }
+}
+
+func TestTypedIRForwardedSprintOriginalVariadicFormalAlias(t *testing.T){
+    typedIRErrorsJoinRequireOrdinaryProfile(t,false)
+    for _,kind:=range []string{"any","interface{}"}{
+        t.Run(kind,func(t *testing.T){
+            const prefix=`package main
+import "fmt"
+var result string
+func collect(v ...`
+            const suffix=`){result+="["+fmt.Sprint(v...)+"]"}
+func work(){defer collect(4);collect("x",9);defer collect()}
+func main(){work();println(result)}
+`
+            dir:=t.TempDir()
+            for name,data:=range map[string]string{"go.mod":"module example.test/forwarded-formal-alias\n\ngo 1.23\n","main.go":prefix+kind+suffix}{
+                if err:=os.WriteFile(filepath.Join(dir,name),[]byte(data),0600);err!=nil{t.Fatal(err)}
+            }
+            p,err:=loadTypedIR(dir,".","omit");if err!=nil||p==nil{t.Fatal("actual alias source",err)}
+            q,_,err:=typedIRErrorsJoinPrepareOrdinary(p)
+            if err!=nil||q==nil{t.Fatal("actual ordinary alias forwarding",err)}
+            var f *IRFunction;var site IRInstr
+            for _,owner:=range p.Functions{for _,block:=range owner.Blocks{for _,op:=range block.Instrs{
+                if op.Op==IRCall&&op.Ellipsis&&op.Symbol!=0&&int(op.Symbol)<len(p.Symbols)&&p.Symbols[op.Symbol].External{
+                    if f!=nil{t.Fatal("different actual forwarding site roster")};f,site=owner,op
+                }
+            }}}
+            if f==nil{t.Fatal("actual forwarding site missing")}
+            slot,formal,source,inst,ok:=typedIRForwardedSprintFormal(q,f)
+            if !ok||source==nil||inst==nil||slot==0||formal==nil{t.Fatal("actual original checked formal custody")}
+            orig:=inst.Origin.Type().(*types.Signature).Params().At(0)
+            concrete:=inst.Signature.Params().At(0)
+            if formal!=orig||p.Symbols[slot].Object!=orig||q.familyBindings.locals[f.Instance][orig]!=slot||
+                source.Info.Defs[f.Decl.Type.Params.List[0].Names[0]]!=orig||!types.Identical(orig.Type(),concrete.Type()){
+                t.Fatal("different original source/slot versus concrete signature formal")
+            }
+            // The alias path must really exercise reconstructed parameter
+            // identity; this is not just another interface{} oracle.
+            if kind=="any"&&orig==concrete{t.Fatal("expected actual alias-normalized concrete formal reconstruction")}
+            plan,err:=q.standardInterfaceCall(site.Symbol)
+            if err!=nil||plan==nil{t.Fatal("actual forwarded Sprint plan",err)}
+            if err:=newTypedIRDirectSprintPhase(q).proveForwardedSprint(q,f,site,plan);err!=nil{t.Fatal("actual original formal source proof",err)}
+            if err:=emitTypedIR(p,q);err!=nil{t.Fatal("actual ordinary source-only alias emission",err)}
         })
     }
 }
