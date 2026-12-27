@@ -1,0 +1,298 @@
+package compiler
+
+import (
+    "bytes"
+    "encoding/json"
+    "fmt"
+    "go/ast"
+    "go/constant"
+    "go/token"
+    "regexp"
+    "os"
+    "os/exec"
+    "path/filepath"
+    "strings"
+    "testing"
+)
+
+// Source-only ordinary semantic encoded-width suffix proof. No fixture
+// application/native or emitted Rust is built or executed here.
+func TestTypedIROrdinaryPutUvarintExactWidthGuardSource(t *testing.T){
+    root,err:=filepath.EvalSymlinks(t.TempDir())
+    if err!=nil||!filepath.IsAbs(root){t.Fatal("private physical root",err)}
+    executable,err:=os.Executable();if err!=nil{t.Fatal(err)}
+    run:=func(t *testing.T,name,body string)(string,int,[]byte,[]byte){
+        work:=filepath.Join(root,name)
+        source,out:=filepath.Join(work,"source"),filepath.Join(work,"output")
+        if e:=os.MkdirAll(source,0700);e!=nil{t.Fatal(e)}
+        files:=map[string]string{
+            "go.mod":"module example.test/exactwidthguardedputuvarint\n\ngo 1.23\n",
+            "main.go":body,
+        }
+        for path,content:=range files{
+            if e:=os.WriteFile(filepath.Join(source,path),[]byte(content),0600);e!=nil{t.Fatal(e)}
+        }
+        raw,err:=typedIRGoOutput(source,"env","-json","GOVERSION","GOOS","GOARCH")
+        var profile typedIRGoEnvironment
+        if err!=nil||json.Unmarshal(raw,&profile)!=nil||profile.GOVERSION==""||profile.GOOS==""||profile.GOARCH==""{
+            t.Fatal("could not establish actual ordinary Go profile",err)
+        }
+        if profile.GOVERSION!="go1.26.3"||profile.GOOS!="linux"||profile.GOARCH!="amd64"{
+            t.Skip("ordinary exact binary source requires Go 1.26.3 linux/amd64")
+        }
+        // Reuse only the test's compiler CLI child, not any previous
+        // fixture, output or native/Go-free Rust execution.
+        cmd:=exec.Command(executable,"-test.run=^TestTypedIROrdinaryPutUvarintProvedViewCLIChild$","--","translate",
+            "--source",source,"--package",".","--backend","typed-ir","--tests","omit","--postprocess","none","--out",out)
+        cmd.Env=append(os.Environ(),"RG_ORDINARY_PUTUVARINT_PROVED_VIEW_CHILD=1")
+        var stdout,stderr bytes.Buffer
+        cmd.Stdout=&stdout;cmd.Stderr=&stderr
+        err=cmd.Run()
+        code:=0
+        if err!=nil{
+            status,ok:=err.(*exec.ExitError);if !ok{t.Fatal(err)}
+            code=status.ExitCode()
+        }
+        for path,content:=range files{
+            got,e:=os.ReadFile(filepath.Join(source,path))
+            if e!=nil||string(got)!=content{t.Fatal("ordinary compiler changed original source",path,e)}
+        }
+        return out,code,stdout.Bytes(),stderr.Bytes()
+    }
+
+    positive:=typedIRPutWidthTestProgram("measurewidth",typedIRPutWidthTestHelper,typedIRPutWidthTestCaller)
+    checkEmitted:=func(t *testing.T,out,helper string){
+        if info,e:=os.Lstat(filepath.Join(out,"Cargo.toml"));e!=nil||!info.Mode().IsRegular(){t.Fatal("missing actual ordinary crate",e)}
+        path:=filepath.Join(out,"src","go","main.rs")
+        info,e:=os.Lstat(path)
+        if e!=nil||!info.Mode().IsRegular(){t.Fatal("missing actual ordinary emitted source",e)}
+        raw,e:=os.ReadFile(path);if e!=nil{t.Fatal(e)}
+        text:=string(raw)
+        body:=func(source string)(string,string){
+            pattern:=regexp.MustCompile("(?m)^pub fn (s_[0-9]+_"+source+")\\(")
+            matches:=pattern.FindAllStringSubmatchIndex(text,-1)
+            if len(matches)!=1{t.Fatalf("nonunique actual emitted function %s",source)}
+            r:=matches[0]
+            name:=text[r[2]:r[3]]
+            end:=len(text)
+            if n:=strings.Index(text[r[1]:],"\npub fn ");n>=0{end=r[1]+n}
+            return name,text[r[0]:end]
+        }
+        widthSymbol,width:=body(helper)
+        writeSymbol,writer:=body("write")
+        _,entry:=body("main")
+        for j:=1;j<=9;j++{
+            if !strings.Contains(width,fmt.Sprintf("(%du64)",uint64(1)<<uint(7*j))){
+                t.Fatal("actual emitted unsigned width threshold missing",j)
+            }
+        }
+        for j:=1;j<=10;j++{if !strings.Contains(width,fmt.Sprintf("(%di64)",j)){t.Fatal("actual emitted width return missing",j)}}
+        if strings.Count(width," < ")!=9||strings.Count(width,"return ")<10||
+            strings.Count(writer,widthSymbol+"(")!=1||strings.Count(writer,"let mut __rg_put_x =")!=1||
+            strings.Count(writer,"__rg_put_buf.set(__rg_put_i,")!=2||!strings.Contains(writer,"(-1i64)")||
+            strings.Count(entry,writeSymbol+"(")<3{
+            t.Fatal("actual emitted width body, guarded caller and entry invocation not present")
+        }
+    }
+    for _,name:=range []string{"measurewidth","countbytes"}{
+        body:=typedIRPutWidthTestProgram(name,typedIRPutWidthTestHelper,typedIRPutWidthTestCaller)
+        out,code,stdout,stderr:=run(t,"positive-"+name,body)
+        if code!=0||len(stderr)!=0{t.Fatalf("actual semantic width proof refused: %d %s %s",code,stdout,stderr)}
+        checkEmitted(t,out,name)
+    }
+
+    const need="canonical binary PutUvarint requires a proved sufficient byte slice view or exact whole-formal length guard"
+    cases:=[]struct{name,body string}{
+        {"wrong-threshold",strings.Replace(positive,"v < 1<<7:","v < 1<<8:",1)},
+        {"wrong-return",strings.Replace(positive,"return 1\n","return 2\n",1)},
+        {"wrong-default",strings.Replace(positive,"default: return 10","default: return 9",1)},
+        {"reordered-thresholds",strings.Replace(positive,"case v < 1<<7: return 1\n    case v < 1<<14: return 2","case v < 1<<14: return 2\n    case v < 1<<7: return 1",1)},
+        {"impure-helper",strings.Replace(positive,"switch {","println(v); switch {",1)},
+        {"different-width-value",strings.Replace(positive,"measurewidth(v)","measurewidth(v+1)",1)},
+        {"different-put-value",strings.Replace(positive,"binary.PutUvarint(dst[pos:],v)","binary.PutUvarint(dst[pos:],v+1)",1)},
+        {"wrong-false",strings.Replace(positive,"return -1","return 0",1)},
+        {"scalar-rebound",strings.Replace(positive,"if pos>=0 {","if pos>=0 { v=v+1;",1)},
+        {"different-formal",strings.Replace(strings.Replace(positive,"pos int,v uint64)int","pos int,v,other uint64)int",1),
+            "measurewidth(v)","measurewidth(other)",1)},
+    }
+    // All four writer call sites need a second checked uint64 formal
+    // for the adjacent different-value source, without changing the
+    // actual Put argument.
+    cases[len(cases)-1].body=strings.NewReplacer("write(dst,5,127)","write(dst,5,127,1)","write(dst,4,128)","write(dst,4,128,1)",
+        "write(dst,3,16384)","write(dst,3,16384,1)","write(dst,-1,1)","write(dst,-1,1,2)").Replace(cases[len(cases)-1].body)
+    for _,c:=range cases{
+        if c.body==positive{t.Fatal("adjacent source mutation did not apply",c.name)}
+        t.Run(c.name,func(t *testing.T){
+            out,code,stdout,stderr:=run(t,c.name,c.body)
+            var refusal Reject
+            if code!=2||len(stdout)!=0||json.Unmarshal(stderr,&refusal)!=nil||
+                refusal.Code!="typed-ir-unsupported"||refusal.Detail!=need||
+                refusal.Line<=0||refusal.Column<=0||filepath.Base(refusal.Path)!="main.go"{
+                t.Fatalf("different actual adjacent width source refusal: %d %s %s",code,stdout,stderr)
+            }
+            if _,err:=os.Lstat(out);!os.IsNotExist(err){t.Fatal("unexpected partial ordinary output",err)}
+        })
+    }
+}
+
+const typedIRPutWidthTestHelper = `func WIDTH(v uint64)int{
+    switch {
+    case v < 1<<7: return 1
+    case v < 1<<14: return 2
+    case v < 1<<21: return 3
+    case v < 1<<28: return 4
+    case v < 1<<35: return 5
+    case v < 1<<42: return 6
+    case v < 1<<49: return 7
+    case v < 1<<56: return 8
+    case v < 1<<63: return 9
+    default: return 10
+    }
+}
+`
+const typedIRPutWidthTestCaller = `func write(dst []byte,pos int,v uint64)int{
+    if pos>=0 {
+        if len(dst)-pos>=WIDTH(v){return binary.PutUvarint(dst[pos:],v)}
+    }
+    return -1
+}
+`
+func typedIRPutWidthTestProgram(name,helper,caller string)string{
+    return "package main\nimport \"encoding/binary\"\n"+
+        strings.ReplaceAll(helper+caller,"WIDTH",name)+`
+func main(){
+    dst:=make([]byte,6)
+    println(write(dst,5,127),write(dst,4,128),write(dst,3,16384),write(dst,-1,1))
+}
+`
+}
+
+func TestTypedIROrdinaryPutUvarintExactWidthGuardIndexReused(t *testing.T){
+    root,err:=filepath.EvalSymlinks(t.TempDir())
+    if err!=nil||!filepath.IsAbs(root){t.Fatal("private physical source root",err)}
+    const name="measurewidth"
+    source:="package main\nimport \"encoding/binary\"\n"+
+        strings.ReplaceAll(typedIRPutWidthTestHelper+typedIRPutWidthTestCaller+
+            strings.Replace(typedIRPutWidthTestCaller,"func write(","func writeagain(",1),"WIDTH",name)+`
+func main(){
+    dst:=make([]byte,6)
+    println(write(dst,5,127),writeagain(dst,4,128))
+}
+`
+    if err=os.WriteFile(filepath.Join(root,"go.mod"),[]byte("module example.test/widthguardindex\n\ngo 1.23\n"),0600);err!=nil{t.Fatal(err)}
+    if err=os.WriteFile(filepath.Join(root,"main.go"),[]byte(source),0600);err!=nil{t.Fatal(err)}
+    raw,err:=typedIRGoOutput(root,"env","-json","GOVERSION","GOOS","GOARCH")
+    var profile typedIRGoEnvironment
+    if err!=nil||json.Unmarshal(raw,&profile)!=nil||profile.GOVERSION==""||profile.GOOS==""||profile.GOARCH==""{
+        t.Fatal("could not establish actual ordinary Go profile",err)
+    }
+    if profile.GOVERSION!="go1.26.3"||profile.GOOS!="linux"||profile.GOARCH!="amd64"{
+        t.Skip("ordinary exact binary source requires Go 1.26.3 linux/amd64")
+    }
+    p,err:=loadTypedIR(root,".","omit")
+    if err!=nil||p==nil{t.Fatal("actual ordinary source",err)}
+    bindings,err:=prepareTypedIRReachableFunctions(p)
+    if err!=nil||bindings==nil{t.Fatal("actual ordinary graph",err)}
+    if err=lowerTypedIRInstances(p,bindings);err!=nil{t.Fatal("actual ordinary lowered graph",err)}
+    inventory,err:=collectTypedIRInterfaceInventory(p,bindings)
+    if err!=nil{t.Fatal(err)}
+    roots,err:=inventory.localRoots()
+    if err!=nil||len(roots)!=0{t.Fatal("unexpected actual local interface roots",err)}
+    planner,err:=inventory.finish()
+    if err!=nil{t.Fatal(err)}
+    stock,err:=prepareTypedIRStock(planner,bindings)
+    if err!=nil||stock==nil||stock.varints==nil||len(stock.varints.putIndexes)!=2||
+        len(stock.varints.putWidthHelpers)!=1{t.Fatal("actual two caller frames and one semantic width helper",err)}
+    q:=stock.varints
+    var helper *typedIRPutUvarintWidthHelper
+    for _,h:=range q.putWidthHelpers{helper=h}
+    if helper==nil||helper.frame==nil{t.Fatal("actual checked helper receipt")}
+    if err=q.recheckPutIndexes();err!=nil{t.Fatal("initial actual width indices",err)}
+    for f,frame:=range q.putIndexes{
+        if frame==nil||frame.suffix==nil||frame.suffix.helper!=helper||len(frame.sites)!=1||
+            len(frame.suffix.falseBlocks)<2||frame.suffix.scalar.id==0{t.Fatal("actual exact caller receipt")}
+        var site typedIRPutUvarintSite
+        for actual:=range frame.sites{site=actual}
+        call:=f.Blocks[site.block].Instrs[site.index]
+        original:=frame.suffix
+        for j:=0;j<2;j++{
+            if _,err=q.checkCall(f,site.block,site.index,call);err!=nil||frame.suffix!=original||frame.suffix.helper!=helper{
+                t.Fatal("actual shared semantic width proof not reused",err)
+            }
+        }
+        for _,id:=range []IRBlockID{original.entry,original.inner}{
+            term:=&f.Blocks[id].Term
+            if term.Kind!=IRBranch||len(term.Targets)!=2||term.Targets[1]==site.block{t.Fatal("actual distinct false edge")}
+            prior:=term.Targets[1];term.Targets[1]=site.block
+            _,callErr:=q.checkCall(f,site.block,site.index,call)
+            finalErr:=q.recheckPutIndexes()
+            term.Targets[1]=prior
+            if callErr==nil||finalErr==nil{t.Fatal("changed false edge bypass accepted",id)}
+            if err=q.recheckPutIndexes();err!=nil{t.Fatal("restored actual false edge",err)}
+        }
+        changed:=false
+        for _,id:=range original.falseBlocks{
+            block:=&f.Blocks[id]
+            if block.Term.Kind!=IRReturn{continue}
+            if len(block.Instrs)!=1||block.Instrs[0].Op!=IRConst{t.Fatal("actual false return constant")}
+            prior:=block.Instrs[0].Constant
+            block.Instrs[0].Constant=constant.MakeInt64(0)
+            _,callErr:=q.checkCall(f,site.block,site.index,call)
+            finalErr:=q.recheckPutIndexes()
+            block.Instrs[0].Constant=prior
+            if callErr==nil||finalErr==nil{t.Fatal("changed actual -1 false return accepted")}
+            changed=true
+        }
+        if !changed{t.Fatal("missing actual false return")}
+        if err=q.recheckPutIndexes();err!=nil{t.Fatal("restored actual false return",err)}
+
+        // The checked source binding is part of the helper/Put relation,
+        // independently of unchanged source AST and physical IR bytes.
+        shape,ok:=typedIRPutUvarintSuffixShape(frame.owner,f,original.source)
+        if !ok||shape.widthArg==nil||shape.scalar==nil||shape.pos==nil{t.Fatal("actual checked caller scalar use")}
+        uses:=frame.owner.Info.Uses
+        priorBinding:=uses[shape.widthArg]
+        if priorBinding!=shape.scalar{t.Fatal("different original caller scalar use")}
+        uses[shape.widthArg]=shape.pos
+        finalErr:=q.recheckPutIndexes()
+        uses[shape.widthArg]=priorBinding
+        if finalErr==nil||!strings.Contains(finalErr.Error(),"width caller source"){
+            t.Fatal("changed checked width caller binding accepted",finalErr)
+        }
+        if err=q.recheckPutIndexes();err!=nil{t.Fatal("restored actual checked caller binding",err)}
+    }
+
+    hf:=helper.frame.function
+    changed:=false
+    for _,b:=range hf.Blocks[1:]{
+        if changed{break}
+        for j,i:=range b.Instrs{
+            if i.Op!=IRConst||i.Constant==nil||i.Constant.Kind()!=constant.Int{continue}
+            n,ok:=constant.Uint64Val(i.Constant)
+            if !ok||n!=128{continue}
+            live:=&hf.Blocks[b.ID].Instrs[j]
+            prior:=live.Constant;live.Constant=constant.MakeUint64(129)
+            finalErr:=q.recheckPutIndexes()
+            live.Constant=prior
+            if finalErr==nil||!strings.Contains(finalErr.Error(),"width helper index"){t.Fatal("changed sealed actual helper threshold accepted",finalErr)}
+            changed=true;break
+        }
+    }
+    if !changed{t.Fatal("missing actual helper IR threshold")}
+    if err=q.recheckPutIndexes();err!=nil{t.Fatal("restored actual helper threshold",err)}
+    var literal *ast.BasicLit
+    ast.Inspect(hf.Body,func(n ast.Node)bool{
+        cmp,ok:=n.(*ast.BinaryExpr)
+        if ok&&cmp.Op==token.LSS&&literal==nil{
+            shift,_:=ast.Unparen(cmp.Y).(*ast.BinaryExpr)
+            if shift!=nil&&shift.Op==token.SHL{literal,_=shift.Y.(*ast.BasicLit)}
+        }
+        return true
+    })
+    if literal==nil||literal.Value!="7"{t.Fatal("actual original helper source threshold")}
+    prior:=literal.Value;literal.Value="8"
+    finalErr:=q.recheckPutIndexes()
+    literal.Value=prior
+    if finalErr==nil||!strings.Contains(finalErr.Error(),"width helper index"){t.Fatal("same-span source threshold mutation accepted",finalErr)}
+    if err=q.recheckPutIndexes();err!=nil{t.Fatal("restored actual semantic helper source",err)}
+}

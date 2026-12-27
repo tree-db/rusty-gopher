@@ -111,6 +111,7 @@ type typedIRVarintProvider struct {
     owners map[*types.Package]bool
     putIndexes map[*IRFunction]*typedIRPutUvarintFrameIndex
     putGuardOwners map[IRSymbolID]typedIRPutUvarintGuardOwner
+    putWidthHelpers map[*IRFunction]*typedIRPutUvarintWidthHelper
 }
 
 func(q *typedIRVarintProvider) symbol(id IRSymbolID)types.Object{
