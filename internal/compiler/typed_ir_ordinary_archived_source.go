@@ -313,7 +313,7 @@ func prepareTypedIROrdinaryArchivedSourceWithPolicies(root,dir string,probe *exe
 	if len(diagnostics)==1&&diagnostics[0]!=nil&&diagnostics[0].opts.Scope=="selected"{
 		d:=diagnostics[0]
 		if d.root!=root||d.archiveCache!=s.cache||d.archivePathUnsafe||d.archiveAdmission!=nil{return nil,nil,fmt.Errorf("different actual archive source admission diagnostic owner")}
-		admission=&typedIRArchiveAdmissionReport{}
+		admission=&typedIRArchiveAdmissionReport{DiagnosticCensusOnly:d.opts.ArchiveCensusOnly}
 		d.archiveAdmission=admission
 	}
 	s.graph, err = checkTypedIRArchivedSourceGraphWithModuleLimit(root,s.env,s.rows,s.pin,resource,owned,s.moduleLimit,admission)
