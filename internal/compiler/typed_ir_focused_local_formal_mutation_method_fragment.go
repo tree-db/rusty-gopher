@@ -130,11 +130,19 @@ func typedIRVerifyRenderedFormalMutationBody(p *IRProgram,f *IRFunction,proof *t
         default:return fail("exact checked source producer kind")
         }
         field:=fmt.Sprintf("f_%d_%s",row.FieldOrdinal,name(row.Field))
-        fmt.Fprintf(&expected,"(((t_%d).deref_place()).field(%d, |v| &v.%s, |v| &mut v.%s)).store(t_%d.clone());\n",
+        fmt.Fprintf(&expected,"(((t_%d).deref_place()).field(%d, |v| &v.%s, |v| &mut v.%s)).store((t_%d).clone());\n",
             row.ReceiverValue,row.FieldOrdinal,field,field,row.StoredValue)
     }
     expected.WriteString("return ();\n}\n_ => unreachable!(\"invalid Go IR program counter\"),\n}\n}\n}\n")
-    if rust!=expected.String(){return fail("exact complete checked signature, sampled slots, ordered receiver stores and return")}
+    // The ordinary memory hook adds one blank separator after each
+    // handled instruction. Compare every meaningful line exactly;
+    // only empty/whitespace-only separator lines are presentation.
+    nonblank:=func(raw string)string{
+        lines:=[]string{}
+        for _,line:=range strings.Split(raw,"\n"){if strings.TrimSpace(line)!=""{lines=append(lines,line)}}
+        return strings.Join(lines,"\n")
+    }
+    if nonblank(rust)!=nonblank(expected.String()){return fail("exact complete checked signature, sampled slots, ordered receiver stores and return")}
     return nil
 }
 

@@ -99,7 +99,7 @@ func main(){var h *Owner;h.Set(1,2,nil)}
         t.Fatal("accepted same-signature no-op with independently recomputed hash")
     }
     left,right:=positive.Writes[0],positive.Writes[1]
-    a,bvalue:=fmt.Sprintf(".store(t_%d.clone());",left.StoredValue),fmt.Sprintf(".store(t_%d.clone());",right.StoredValue)
+    a,bvalue:=fmt.Sprintf(".store((t_%d).clone());",left.StoredValue),fmt.Sprintf(".store((t_%d).clone());",right.StoredValue)
     if left.StoredValue==right.StoredValue||!types.Identical(p.Types[f.Values[left.StoredValue].Type].Go,p.Types[f.Values[right.StoredValue].Type].Go)||
         strings.Count(rendered.Rust,a)!=1||strings.Count(rendered.Rust,bvalue)!=1{
         t.Fatal("missing actual independently sampled same-type emitted stores")
