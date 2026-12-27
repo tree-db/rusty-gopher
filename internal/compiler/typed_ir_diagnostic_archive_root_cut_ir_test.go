@@ -315,7 +315,7 @@ func TestTypedIRArchiveRootCutArrayEqualityProjectionCompile(t *testing.T){
     archiveTestProfile(t)
     const source=`package base
 type Item struct{ X,Y int }
-type Cursor struct{ A,B [1]Item; Items []Item }
+type Cursor struct{ A,B [1]Item; Items []Item; opaque *Cursor }
 func (c *Cursor) observe(equal bool,x int){}
 func (c *Cursor) Advance(){
     top:=&c.Items[len(c.Items)-1]
@@ -324,6 +324,15 @@ func (c *Cursor) Advance(){
 }
 func New() *Cursor{return &Cursor{}}
 `
+    named:=strings.Replace(source,"type Cursor struct{ A,B [1]Item; Items []Item; opaque *Cursor }","type NamedArray [1]Item\ntype Cursor struct{ A NamedArray; B [1]Item; Items []Item; opaque *Cursor }",1)
+    named=strings.Replace(named,"package base\n","package base\nimport \"fmt\"\n",1)
+    named=strings.Replace(named,"func (c *Cursor) observe(equal bool,x int){}","func (c *Cursor) observe(equal bool,x int){fmt.Printf(\"%t|%d\\n\",equal,x)}",1)
+    for _,row:=range []struct{name,source string;runtime bool}{{"same-array",source,false},{"named-and-unnamed",named,true}}{
+        t.Run(row.name,func(t *testing.T){typedIRArchiveRootCutArrayEqualityProjectionProbe(t,row.source,row.runtime)})
+    }
+}
+func typedIRArchiveRootCutArrayEqualityProjectionProbe(t *testing.T,source string,native bool){
+    t.Helper()
     app:=archiveTestMakeFixture(t,archiveTestVariation{
         base:source,
         middle:"package middle\nimport \"example.test/base\"\nfunc Value() {base.New().Advance()}\n",
@@ -363,8 +372,12 @@ func New() *Cursor{return &Cursor{}}
     frag:=ir.Fragment
     if frag==nil||frag.Status!="fragment_rendered"||!frag.FullRootControl||frag.FullGoLayout||frag.ApplicationAuthority||frag.CutImplementationAuthority||
         len(frag.Cuts)!=1||len(frag.Writes)!=0{t.Fatalf("different actual generated array equality projection: %+v",frag)}
-    itemCount:=0
+    itemCount,cursorCount:=0,0
     for _,row:=range frag.Records{
+        if row.GoType=="example.test/base.Cursor"{
+            cursorCount++
+            if row.Disposition!="root_field_projection"||len(row.Fields)!=4||row.Fields[3].GoName!="opaque"||row.Fields[3].Disposition!="omitted_nonobserved"{t.Fatal("fixture failed to limit receiver to actual projected fields")}
+        }
         if row.GoType!="example.test/base.Item"{continue}
         itemCount++
         if len(row.Fields)!=2||row.Disposition!="root_field_projection"||
@@ -374,8 +387,99 @@ func New() *Cursor{return &Cursor{}}
             t.Fatalf("missing recursively demanded nonselected equality field: %+v",row)
         }
     }
-    if itemCount!=1{t.Fatal("different unique projected nested array equality record")}
+    if itemCount!=1||cursorCount!=1{t.Fatal("different unique projected nested array equality record") }
     compileWork:=filepath.Join(work,"neutral array equality compile workspace with spaces")
     if e=os.Mkdir(compileWork,0700);e!=nil{t.Fatal(e)}
     compileNeutralArchiveRootCutFragment(t,compileWork,frag)
+    if native{typedIRNeutralAssignableArrayEqualityRuntime(t,work,source,frag)}
+}
+
+func typedIRNeutralAssignableArrayEqualityRuntime(t *testing.T,workspace,source string,r *typedIRFocusedRootCutFragmentReceipt){
+    t.Helper()
+    q:=typedIRPrepareNeutralFragmentRuntime(t,workspace,"neutral-assignable-array-equality")
+    if q==nil{return}
+    const observer=`package base
+func Run(){
+    c:=&Cursor{A:NamedArray{{X:1,Y:2}},B:[1]Item{{X:1,Y:2}},Items:[]Item{{X:7,Y:9}}}
+    c.Advance()
+    c.B[0].Y=3
+    c.Items[0].X=8
+    c.Advance()
+}
+`
+    const expected="true|7\nfalse|8\n"
+    q.prepareNative(t,map[string][]byte{
+        "go.mod":[]byte("module example.test/base\n\ngo 1.26.3\n"),
+        "array.go":[]byte(source),
+        "observer.go":[]byte(observer),
+        "cmd/neutral/main.go":[]byte("package main\nimport \"example.test/base\"\nfunc main(){base.Run()}\n"),
+    },nil,[]string{"array-equality"},map[string]string{"array-equality":expected})
+    if r==nil||len(r.Cuts)!=1||len(r.Params)!=0||len(r.Results)!=0||
+        r.RustSHA256!=externalSHA([]byte(r.Rust))||r.TypesRustSHA256!=externalSHA([]byte(r.TypesRust))||
+        r.CutTraitSHA256!=externalSHA([]byte(r.CutTraitRust)){t.Fatal("different actual assignable array fragment ABI")}
+    records:=map[string]typedIRFocusedRootCutRecord{}
+    for _,row:=range r.Records{if _,ok:=records[row.GoType];ok{t.Fatal("duplicate actual projected record")};records[row.GoType]=row}
+    item,recv:=records["example.test/base.Item"],records["example.test/base.Cursor"]
+    ptr:="crate::go_memory::Ptr<crate::go_memory_types::"+recv.RustName+">"
+    itemType:="crate::go_memory_types::"+item.RustName
+    array:="crate::go_memory::Array<"+itemType+", 1>"
+    if item.RustName==""||recv.RustName==""||len(item.Fields)!=2||len(recv.Fields)!=4||
+        item.Fields[0].GoName!="X"||item.Fields[1].GoName!="Y"||
+        item.Fields[0].RustType!="i64"||item.Fields[1].RustType!="i64"||
+        recv.Fields[0].GoName!="A"||recv.Fields[0].GoType!="example.test/base.NamedArray"||recv.Fields[0].RustType!=array||
+        recv.Fields[1].GoName!="B"||recv.Fields[1].GoType!="[1]example.test/base.Item"||recv.Fields[1].RustType!=array||
+        recv.Fields[2].GoName!="Items"||recv.Fields[2].RustType!="crate::go_memory::Slice<"+itemType+">"||
+        recv.Fields[3].GoName!="opaque"||recv.Fields[3].Disposition!="omitted_nonobserved"||recv.Fields[3].RustType!=""||r.Receiver.RustType!=ptr{t.Fatal("different distinct actual assignable named/unnamed physical array shapes")}
+    cut:=r.Cuts[0]
+    if cut.Receiver==nil||cut.Receiver.RustType!=ptr||len(cut.Params)!=2||len(cut.Results)!=0||
+        cut.Params[0].RustType!="bool"||cut.Params[1].RustType!="i64"||cut.Calls!=1||
+        cut.Declaration.ID!="go.method/v1:example.test/base#Cursor.observe"||!cut.NeedsIndependentImplementation{
+        t.Fatal("different actual neutral observation cut ABI")
+    }
+    const rust=`#![allow(non_snake_case,non_camel_case_types,unused_mut,unused_variables,unused_assignments,dead_code,unused_imports)]
+mod go_memory;
+mod go_memory_types;
+mod go_root_cut_abi;
+mod root;
+@EXTRA@
+use go_memory::{Array,Ptr,Slice};
+use go_memory_types::{@ITEM@,@CURSOR@};
+struct ObserveCuts;
+impl go_root_cut_abi::RootCuts for ObserveCuts {
+    fn @CUT@(_receiver: @PTR@, equal:bool, x:i64) -> () { println!("{}|{}",equal,x); }
+}
+fn item(x:i64,y:i64)->@ITEM@{
+    @ITEM@{@X@:x,@Y@:y}
+}
+fn main(){
+    let c=Ptr::new(@CURSOR@{@A@:Array([item(1,2)]),@B@:Array([item(1,2)]),@ITEMS@:Slice::literal(vec![item(7,9)])});
+    root::@ROOT@::<ObserveCuts>(c.clone());
+    let mut value=c.deref_place().load();
+    value.@B@=Array([item(1,3)]);
+    value.@ITEMS@.index_place(0).store(item(8,9));
+    c.deref_place().store(value);
+    root::@ROOT@::<ObserveCuts>(c);
+}
+`
+    files:=map[string][]byte{"root.rs":[]byte(r.Rust),"go_memory_types.rs":[]byte(r.TypesRust),"go_root_cut_abi.rs":[]byte(r.CutTraitRust)}
+    extra:=""
+    for _,row:=range r.RuntimeAssets{
+        if files[row.Path]!=nil{t.Fatal("duplicate actual runtime asset")}
+        var raw []byte
+        switch row.Path{
+        case "go_memory.rs":raw=[]byte(genericMemoryRuntime)
+        case "go_callable.rs":raw=typedIRCallableRuntime();extra+="mod go_callable;\n"
+        case "typed_ir_runtime.rs":raw=[]byte(typedIRRustRuntime);extra+="mod typed_ir_runtime;\n"
+        default:t.Fatal("different actual array runtime asset",row.Path)
+        }
+        if externalSHA(raw)!=row.SHA256{t.Fatal("different actual array runtime asset hash")}
+        files[row.Path]=raw
+    }
+    if files["go_memory.rs"]==nil{t.Fatal("missing actual array memory runtime")}
+    driver:=strings.NewReplacer("@EXTRA@",extra,"@ITEM@",item.RustName,"@CURSOR@",recv.RustName,
+        "@CUT@",cut.RustName,"@PTR@",ptr,"@X@",item.Fields[0].RustName,"@Y@",item.Fields[1].RustName,
+        "@A@",recv.Fields[0].RustName,"@B@",recv.Fields[1].RustName,"@ITEMS@",recv.Fields[2].RustName,"@ROOT@",r.RustSymbol).Replace(rust)
+    if strings.Contains(driver,"@"){t.Fatal("unresolved actual assignable array runtime ABI")}
+    files["main.rs"]=[]byte(driver)
+    q.runFragment(t,"array-equality",files)
 }

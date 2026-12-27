@@ -310,7 +310,12 @@ func(q *typedIRFocusedRootCutTypeProjection) demandEqualityFields(f *IRFunction)
         left,right:=q.p.Types[ids[0]].Go,q.p.Types[ids[1]].Go
         _,la:=types.Unalias(left).Underlying().(*types.Array);_,ra:=types.Unalias(right).Underlying().(*types.Array)
         if !la&&!ra{continue}
-        if !la||!ra||!types.Identical(left,right)||!types.Comparable(left){return fail()}
+        // Match the ordinary memoryComparablePairExpr admission:
+        // named and unnamed comparable arrays can be assignable to
+        // one another, despite distinct checked operand identities.
+        if !la||!ra||!types.Comparable(left)||!types.Comparable(right)||
+            !types.Identical(types.Unalias(left).Underlying(),types.Unalias(right).Underlying())||
+            (!types.AssignableTo(left,right)&&!types.AssignableTo(right,left)){return fail()}
         for _,id:=range ids{if e:=visit(id,0);e!=nil{return e}}
     }}
     return nil
