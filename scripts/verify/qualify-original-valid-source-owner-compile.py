@@ -25,6 +25,20 @@ GENERATED_ABI="4069f6678f503993263aeb346fffca804d63dfad5a1c87b2ff2662b978839f05"
 SNAPSHOT_ABI="77f2184ac7c62693e1796e71d47c5cb00e906f8fdbe1092ef0cdbda1e9a2b238"
 RUST_PATH="src/go/internal/tree/iterator.rs"
 HAND_MODULES=("hand_operations","reader","vlog_read","codec","leaf_read","root_read","root_v1","go_native_local_inventory")
+# Independent current checked producer pins: the complete generated module
+# was separately measured in the first actual fresh compile and live pair;
+# all eight candidate modules are independently pinned in the source author.
+VALID_GENERATED=(1332,"a78359fcc869a172c97b0e244c2ffa4aba8289ea2e08fff85656bc91cb9e86c7")
+HAND_SOURCE_PINS={
+    "hand_operations":"3d9b8255f50a5ea18aa3b2c1017b217ab6cc8cc12ab49847c5174640b738dc9d",
+    "reader":"95b03f2ce25c453dfb27e84231ad77c0a91e823b02ef03e48e6b6cf7aae615a7",
+    "vlog_read":"05fd498359d174cd3f2d2fba3f45d5d6dceb1bf20288f6d0f3b3898157340a9b",
+    "go_native_local_inventory":"ddce459b8edfb6ee41828bed2c9c48b370a6cc86524d46bb90f6891d4156c40f",
+    "codec":"15a2277e8537a34915a109bec97e27c6ab3991b9bd92aa014e2f771cf1c1c527",
+    "leaf_read":"9f8456d00e5cf54c23610f31387c527fe74d52ca78f79136b71cb53c50271120",
+    "root_read":"4c0e22db5c70b71a33d25033cf083a1cf36ae6091ca14d84382f440f4ef3fc9e",
+    "root_v1":"874f0d340a9a60aa23e560934755a3cdd720866f644f0cf8fbb864e3184633c1",
+}
 RUNTIME_ROWS={
  "go_memory":"9a2453b43cde07f10468294e8a01f75e20b13665",
  "go_native_local_resource":"ec1e8ee8efc1bfbda054396a132e7d4d598c3833",
@@ -57,6 +71,65 @@ def check_toml_paths():
     else:raise ValueError("accepted invalid TOML surrogate path")
 def sha(b): return hashlib.sha256(b).hexdigest()
 def pin(b): return (len(b),sha(b))
+def check_component_pin(data,expected,label):
+    require(sha(data)==expected,"different independently pinned component source: "+label)
+def check_authored_manifest(raw,authored,expected):
+    check_component_pin(raw,expected,"authored manifest bytes")
+    require(json.loads(raw)==authored,"different actual authored manifest object and serialized source bytes")
+def check_independent_overlay_file(name,raw):
+    if name==RUST_PATH:
+        require(len(raw)==VALID_GENERATED[0],"different independent generated counterpart size")
+        check_component_pin(raw,VALID_GENERATED[1],name)
+    elif name!="Cargo.library.template.toml":
+        require(name.startswith("src/") and name.endswith(".rs"),"different independent hand path")
+        module=name[4:-3]
+        require(module in HAND_SOURCE_PINS,"missing independent candidate hand pin "+name)
+        check_component_pin(raw,HAND_SOURCE_PINS[module],name)
+def check_standalone_custody():
+    # Pure controls only: no original Go source, database or Rust/compiler
+    # invocation. Test actual retained source candidate bytes and the
+    # digest join independently of caller-supplied metadata.
+    repo=Path(__file__).resolve().parents[2]
+    data=repo/"testdata/typed_ir";runtime=repo/"internal/compiler/runtime"
+    projected=data/"treedb_readonly_original_projected_get"
+    component=data/"treedb_original_iterator_valid_component"
+    removed=b"pub(crate) fn valid(_:&Database,c:&Cursor)->Outcome<bool,RootRole>{\n    Outcome::Success(c.core.valid())\n}\n"
+    hand=physical(projected/"hand_operations.rs")+physical(component/"hand_observer.rs")
+    require(hand.count(removed)==1,"different exact pure retained hand removal")
+    assets={
+        "hand_operations":hand.replace(removed,b"",1),
+        "reader":physical(projected/"reader.rs")+physical(component/"reader_observer.rs"),
+        "vlog_read":physical(projected/"vlog_read.rs"),
+        "go_native_local_inventory":physical(runtime/"go_native_local_inventory.rs")+physical(runtime/"go_native_local_inventory_read.rs"),
+        "codec":physical(data/"treedb_readonly_codec_dict0/codec.rs"),
+        "leaf_read":physical(data/"treedb_readonly_stored_leaf_read/leaf_read.rs"),
+        "root_read":physical(data/"treedb_readonly_selected_root/root_read.rs"),
+        "root_v1":physical(data/"treedb_readonly_public_bounded/root_v1.rs"),
+    }
+    require(set(assets)==set(HAND_SOURCE_PINS)==set(HAND_MODULES),"different actual independently pinned module roster")
+    def rejects(check,detail):
+        try:check()
+        except ValueError:return
+        raise ValueError("accepted altered component custody "+detail)
+    for name,raw in assets.items():
+        path="src/"+name+".rs"
+        check_independent_overlay_file(path,raw)
+        changed=raw+b" ";reported=(len(changed),sha(changed))
+        require(pin(changed)==reported,"different recomputed caller file ledger control")
+        rejects(lambda:check_independent_overlay_file(path,changed),name)
+    # The original generated source is deliberately not reproduced by the
+    # default tests. A same-length altered candidate with a matching caller
+    # ledger must still fail the actual independent full-module pin.
+    wrong=b"x"*VALID_GENERATED[0]
+    require(pin(wrong)==(len(wrong),sha(wrong)),"different generated negative ledger")
+    rejects(lambda:check_independent_overlay_file(RUST_PATH,wrong),"generated counterpart prefix/body/caller")
+    example={"schema":"pure-control","adapters":[{"id":"one","abi":"original"}]}
+    raw=(json.dumps(example,sort_keys=True)+"\n").encode();expected=sha(raw)
+    check_authored_manifest(raw,example,expected)
+    changed={"schema":"pure-control","adapters":[{"id":"one","abi":"changed"}]}
+    altered=(json.dumps(changed,sort_keys=True)+"\n").encode()
+    rejects(lambda:check_authored_manifest(altered,changed,expected),"changed raw manifest and recomputed object")
+    rejects(lambda:check_authored_manifest(raw,changed,expected),"changed manifest object only")
 def physical(p):
     require(p.is_absolute() and p.resolve(strict=True)==p and stat.S_ISREG(p.lstat().st_mode),"different physical input: "+str(p))
     return p.read_bytes()
@@ -130,6 +203,8 @@ def assemble(repo,overlay,minlz,crate,proof):
         all(r["Disposition"]=="retained_source_only_nonactivated" for r in rows if r["Source"]["id"]!=ORIGINAL),
         "different exact selected generated candidate and retained source rows")
     authored=source_profile["AuthoredSource"]
+    authored_raw=physical(overlay/"source-authored-manifest.json")
+    check_authored_manifest(authored_raw,authored,SOURCE_MANIFEST)
     require(authored["adapters"]==[r["Source"] for r in rows] and
         authored["resource"]["state"]=="Database" and authored["child"]["state"]=="Cursor" and
         authored["resource"]["rust_file"]=="hand_operations.rs" and
@@ -155,11 +230,12 @@ def assemble(repo,overlay,minlz,crate,proof):
     expected={RUST_PATH,"Cargo.library.template.toml"}|{"src/"+name+".rs" for name in HAND_MODULES}
     files=receipt["Files"]
     require(len(files)==10 and {f["Path"] for f in files}==expected and
-        set(census(overlay))==expected|{"source-authored-candidate-profile.json","physical-source-overlay.json"},
+        set(census(overlay))==expected|{"source-authored-candidate-profile.json","physical-source-overlay.json","source-authored-manifest.json"},
         "different complete physical source candidate roster")
     for f in files:
         name=f["Path"];raw=physical(overlay/name)
         require(pin(raw)==(f["Bytes"],f["SHA256"]),"different physically emitted candidate source: "+name)
+        check_independent_overlay_file(name,raw)
         if name!="Cargo.library.template.toml":
             require(f["Role"]==("compiler_generated_original_declaration_candidate" if name==RUST_PATH else "retained_handwritten_candidate_source"),
                 "different generated/hand candidate physical file role")
@@ -234,6 +310,7 @@ fn checked_original_valid_owner_link_compiles_only(){
     write(crate/"Cargo.toml",manifest)
     write(proof/"physical-source-overlay.json",physical(overlay/"physical-source-overlay.json"))
     write(proof/"source-authored-candidate-profile.json",physical(overlay/"source-authored-candidate-profile.json"))
+    write(proof/"source-authored-manifest.json",authored_raw)
     write(proof/"actual-generated-original.rs",generated)
     write(proof/"actual-compile-only-owner.rs",lib.encode())
     write(proof/"actual-Cargo.toml",manifest)
@@ -339,8 +416,9 @@ def compile_only(repo,overlay,minlz,work,proof):
 def main():
     # Pure path serialization self-test; no source input, toolchain or app.
     if __import__("sys").argv[1:]==["--check-toml-paths"]:
-        check_toml_paths();print("PASS exact TOML path serialization");return
+        check_toml_paths();check_standalone_custody();print("PASS exact TOML path serialization and standalone component custody");return
     check_toml_paths()
+    check_standalone_custody()
     parser=argparse.ArgumentParser(description=__doc__)
     for name in ("repo","overlay","minlz","work","proof"):parser.add_argument("--"+name,type=Path,required=True)
     a=parser.parse_args()

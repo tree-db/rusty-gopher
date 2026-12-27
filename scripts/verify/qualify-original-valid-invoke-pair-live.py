@@ -194,7 +194,7 @@ def rust_pair(repo,overlay,minlz,original,work,db,proof):
     write(proof/"actual-Cargo.toml",manifest)
     write(proof/"fresh-rust-pair-source.rs",rust_source)
     write(proof/"actual-generated-original.rs",generated)
-    for name in ("physical-source-overlay.json","source-authored-candidate-profile.json"):
+    for name in ("physical-source-overlay.json","source-authored-candidate-profile.json","source-authored-manifest.json"):
         write(proof/name,physical(stage_proof/name))
     cargo,env,target_dir,vendor,registry,actual,licenses,lock=shared.prepare_rust_build(crate,minlz,work,proof,ROOT_NAME)
     before=census(crate);vendor_before=census(vendor)
