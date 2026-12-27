@@ -176,8 +176,8 @@ func main(){
         if found==nil{t.Fatal("actual producer missing",v)}
         return found
     }
-    publicType:=targetType(named("View"))
-    wideType:=targetType(named("Full"))
+    publicType:=targetType(spec.Wrapper.Type().(*types.Signature).Results().At(0).Type())
+    wideType:=targetType(spec.Factory.Type().(*types.Signature).Results().At(0).Type())
     errorType:=targetType(types.Universe.Lookup("error").Type())
     failureTerm,successTerm:=parent.Blocks[receipt.GuardReturn].Term,parent.Blocks[receipt.DelegatedReturn].Term
     for _,row:=range []struct{label,want string;f *IRFunction;v IRValueID;wrong IRTypeID}{
