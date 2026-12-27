@@ -143,67 +143,90 @@ func(x *typedIRExplicitReceiverStorage) mapKey(expr ast.Expr,id IRValueID,key ty
     !typedIRMethodSiteIdentical(typedIRMethodSiteValueType(x.p,x.f,op.Inputs[0]),source){return false}
  return x.value(expr,op.Inputs[0],source,at,depth+1,false)
 }
-func(x *typedIRExplicitReceiverStorage) deref(expr ast.Expr,node ast.Expr,id IRPlaceID,pointer types.Type,before typedIRStaticCallablePosition,depth int)bool{
- if depth>64||id==0||int(id)>=len(x.f.Places){return false}
- if pointer==nil{return false}
+func(x *typedIRExplicitReceiverStorage) derefEnd(expr ast.Expr,node ast.Expr,id IRPlaceID,pointer types.Type,before typedIRStaticCallablePosition,depth int)(typedIRStaticCallablePosition,bool){
+ fail:=func()(typedIRStaticCallablePosition,bool){return typedIRStaticCallablePosition{},false}
+ if depth>64||id==0||int(id)>=len(x.f.Places)||pointer==nil{return fail()}
  ptr,ok:=types.Unalias(pointer).Underlying().(*types.Pointer)
- if !ok{return false}
+ if !ok{return fail()}
  pl:=x.f.Places[id]
- return pl.ID==id&&pl.Kind==IRPlaceDeref&&pl.Parent==0&&pl.Symbol==0&&pl.Base!=0&&pl.Index==0&&len(pl.Field)==0&&
-  x.span(node,pl.Span)&&typedIRMethodSiteIdentical(typedIRMethodSiteType(x.p,pl.Type),ptr.Elem())&&
-  x.value(expr,pl.Base,pointer,before,depth+1,false)
+ if pl.ID!=id||pl.Kind!=IRPlaceDeref||pl.Parent!=0||pl.Symbol!=0||pl.Base==0||pl.Index!=0||len(pl.Field)!=0||
+    !x.span(node,pl.Span)||!typedIRMethodSiteIdentical(typedIRMethodSiteType(x.p,pl.Type),ptr.Elem())||
+    !x.value(expr,pl.Base,pointer,before,depth+1,false){return fail()}
+ return x.index.positions[pl.Base],true
 }
 func(x *typedIRExplicitReceiverStorage) place(expr ast.Expr,id IRPlaceID,want types.Type,before typedIRStaticCallablePosition,depth int)bool{
- if expr==nil||want==nil||depth>64||id==0||int(id)>=len(x.f.Places)||x.activePlaces[id]{return false}
+ _,ok:=x.placeEnd(expr,id,want,before,depth)
+ return ok
+}
+
+// Return the last actual evaluation needed to form a checked place.
+// A whole local symbol needs no evaluated operand; fields inherit the
+// end of their actual parent/dereference. An indexed place evaluates
+// its base before the index, including nested map and short-circuit
+// key origins. Thread the same lower bound through those recursive
+// origins rather than proving the operands independently.
+func(x *typedIRExplicitReceiverStorage) placeEnd(expr ast.Expr,id IRPlaceID,want types.Type,before typedIRStaticCallablePosition,depth int)(typedIRStaticCallablePosition,bool){
+ fail:=func()(typedIRStaticCallablePosition,bool){return typedIRStaticCallablePosition{},false}
+ if expr==nil||want==nil||depth>64||id==0||int(id)>=len(x.f.Places)||x.activePlaces[id]{return fail()}
  x.activePlaces[id]=true;defer delete(x.activePlaces,id)
  bare:=ast.Unparen(expr);pl:=x.f.Places[id]
  if pl.ID!=id||!x.span(expr,pl.Span)||!typedIRMethodSiteIdentical(x.actual(bare),want)||
-    !typedIRMethodSiteIdentical(typedIRMethodSiteType(x.p,pl.Type),want){return false}
+    !typedIRMethodSiteIdentical(typedIRMethodSiteType(x.p,pl.Type),want){return fail()}
  switch a:=bare.(type){
- case *ast.Ident:return x.symbol(a,id,want)
+ case *ast.Ident:return x.after,x.symbol(a,id,want)
  case *ast.StarExpr:
-  t:=x.actual(a.X);if t==nil{return false}
-  return x.deref(a.X,a,id,t,before,depth+1)
+  t:=x.actual(a.X);if t==nil{return fail()}
+  return x.derefEnd(a.X,a,id,t,before,depth+1)
  case *ast.SelectorExpr:
   selection:=x.source.Info.Selections[a]
   if selection==nil||selection.Kind()!=types.FieldVal||len(selection.Index())!=1||pl.Kind!=IRPlaceField||pl.Symbol!=0||pl.Index!=0||
-     len(pl.Field)!=1||pl.Field[0]!=selection.Index()[0]||pl.Parent==0||pl.Base!=0{return false}
-  t:=x.actual(a.X);if t==nil{return false}
+     len(pl.Field)!=1||pl.Field[0]!=selection.Index()[0]||pl.Parent==0||pl.Base!=0{return fail()}
+  t:=x.actual(a.X);if t==nil{return fail()}
   recordType:=t
   ptr,indirect:=types.Unalias(t).Underlying().(*types.Pointer)
   if indirect{recordType=ptr.Elem()}
   record,ok:=types.Unalias(recordType).Underlying().(*types.Struct)
   if !ok||pl.Field[0]<0||pl.Field[0]>=record.NumFields()||record.Field(pl.Field[0]).Name()!=selection.Obj().Name()||
-     !typedIRMethodSiteIdentical(record.Field(pl.Field[0]).Type(),want){return false}
-  if indirect{return x.deref(a.X,a,pl.Parent,t,before,depth+1)}
-  if !x.source.Info.Types[ast.Unparen(a.X)].Addressable(){return false}
-  return x.place(a.X,pl.Parent,t,before,depth+1)
+     !typedIRMethodSiteIdentical(record.Field(pl.Field[0]).Type(),want){return fail()}
+  if indirect{return x.derefEnd(a.X,a,pl.Parent,t,before,depth+1)}
+  if !x.source.Info.Types[ast.Unparen(a.X)].Addressable(){return fail()}
+  return x.placeEnd(a.X,pl.Parent,t,before,depth+1)
  case *ast.IndexExpr:
-  if pl.Kind!=IRPlaceIndex||pl.Symbol!=0||len(pl.Field)!=0||pl.Index==0{return false}
+  if pl.Kind!=IRPlaceIndex||pl.Symbol!=0||len(pl.Field)!=0||pl.Index==0{return fail()}
   t:=x.actual(a.X);key:=typedIRMethodSiteValueType(x.p,x.f,pl.Index)
-  if t==nil||key==nil{return false}
+  if t==nil||key==nil{return fail()}
   exactIntegerIndex:=func()bool{
    basic,ok:=types.Unalias(key).Underlying().(*types.Basic)
    return ok&&basic.Info()&types.IsInteger!=0&&basic.Info()&types.IsUntyped==0
   }
+  originalAfter:=x.after;defer func(){x.after=originalAfter}()
+  baseEnd:=originalAfter;mapIndex:=false
   switch base:=types.Unalias(t).Underlying().(type){
   case *types.Array:
    if !typedIRMethodSiteIdentical(base.Elem(),want)||!exactIntegerIndex()||pl.Parent==0||pl.Base!=0||
-      !x.source.Info.Types[ast.Unparen(a.X)].Addressable()||!x.place(a.X,pl.Parent,t,before,depth+1){return false}
+      !x.source.Info.Types[ast.Unparen(a.X)].Addressable(){return fail()}
+   var ok bool;baseEnd,ok=x.placeEnd(a.X,pl.Parent,t,before,depth+1)
+   if !ok{return fail()}
   case *types.Pointer:
    arr,ok:=types.Unalias(base.Elem()).Underlying().(*types.Array)
-   if !ok||!typedIRMethodSiteIdentical(arr.Elem(),want)||!exactIntegerIndex()||pl.Parent==0||pl.Base!=0||
-      !x.deref(a.X,a.X,pl.Parent,t,before,depth+1){return false}
+   if !ok||!typedIRMethodSiteIdentical(arr.Elem(),want)||!exactIntegerIndex()||pl.Parent==0||pl.Base!=0{return fail()}
+   baseEnd,ok=x.derefEnd(a.X,a.X,pl.Parent,t,before,depth+1)
+   if !ok{return fail()}
   case *types.Slice:
    if !typedIRMethodSiteIdentical(base.Elem(),want)||!exactIntegerIndex()||pl.Parent!=0||pl.Base==0||
-      !x.value(a.X,pl.Base,t,before,depth+1,false){return false}
+      !x.value(a.X,pl.Base,t,before,depth+1,false){return fail()}
+   baseEnd=x.index.positions[pl.Base]
   case *types.Map:
    if !typedIRMethodSiteIdentical(base.Elem(),want)||!typedIRMethodSiteIdentical(base.Key(),key)||pl.Parent!=0||pl.Base==0||
-      !x.value(a.X,pl.Base,t,before,depth+1,false){return false}
-   return x.mapKey(a.Index,pl.Index,key,before,depth+1)
-  default:return false
+      !x.value(a.X,pl.Base,t,before,depth+1,false){return fail()}
+   baseEnd=x.index.positions[pl.Base];mapIndex=true
+  default:return fail()
   }
-  return x.value(a.Index,pl.Index,key,before,depth+1,false)
+  x.after=baseEnd
+  if mapIndex{
+   if !x.mapKey(a.Index,pl.Index,key,before,depth+1){return fail()}
+  }else if !x.value(a.Index,pl.Index,key,before,depth+1,false){return fail()}
+  return x.index.positions[pl.Index],true
  }
- return false
+ return fail()
 }

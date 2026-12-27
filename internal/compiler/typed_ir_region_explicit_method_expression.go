@@ -99,10 +99,11 @@ func typedIRRegionImmediateExplicitMethod(b *typedIRInstanceBindings,f *IRFuncti
  // than accepting a same-typed physical place with its source span.
  if !typedIRRegionExplicitReceiverStorage(b,f,index,source,ce.Args[0],call.Inputs[0],ref.ReceiverType,position,invocation){return fail()}
  // The direct expression may have a cross-block argument evaluation
- // (e.g. && or ||). The old same-block path stays unchanged. Cross
- // blocks require the actual non-reentered checked CFG and every
- // original argument origin in its actual evaluation order.
- if position.block!=invocation.block&&
-    !typedIRRegionExplicitCrossBlockArguments(b,f,index,source,ce,call,sig,position,invocation){return fail()}
+ // (e.g. && or ||). Same-block argument dependency origins must
+ // follow their prior original evaluated argument. Cross blocks
+ // additionally require the non-reentered checked source CFG.
+ if position.block==invocation.block{
+  if !typedIRRegionExplicitSameBlockArguments(b,f,index,source,ce,call,sig,position,invocation){return fail()}
+ }else if !typedIRRegionExplicitCrossBlockArguments(b,f,index,source,ce,call,sig,position,invocation){return fail()}
  return &typedIRRegionExplicitMethodEdge{target:target,constructor:position,invocation:invocation,source:ce},true
 }
