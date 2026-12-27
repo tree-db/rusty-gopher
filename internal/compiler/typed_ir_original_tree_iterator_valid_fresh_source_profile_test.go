@@ -216,12 +216,13 @@ func TestTypedIRActualOriginalIteratorValidFreshSourceProfile(t *testing.T){
     }
     var factoryReceipt []byte
     var factorySummary []typedIRActualOriginalDBFactoryEvidence
+    if os.Getenv("RUSTY_GOPHER_ORIGINAL_DB_FACTORY_PUBLIC_PROJECTION")=="1"&&os.Getenv("RUSTY_GOPHER_ORIGINAL_DB_FACTORY_CHECKED_SOURCE")!="1"{sourceFailure("checked_factory_projection_scope",report,fmt.Errorf("public projection requires exact checked factory source"))}
     if os.Getenv("RUSTY_GOPHER_ORIGINAL_DB_FACTORY_CHECKED_SOURCE")=="1"{
         factoryReceipt,err=typedIRActualOriginalDBFactorySource(p,profile,pinned(owned+"library-adapters.json","f8c90c3d76c2c91a54883c245f549c1285aba2baf1dc3c1a1c22fa7562aefc23"))
         if err!=nil{sourceFailure("checked_forwarded_factory_source",report,err)}
         factoryReceipt=append(append([]byte(nil),factoryReceipt...),'\n')
         if err=json.Unmarshal(factoryReceipt,&factorySummary);err!=nil||len(factorySummary)!=2{sourceFailure("checked_factory_receipt_framing",report,fmt.Errorf("different exact two factory receipt rows: %v",err))}
-        for _,row:=range factorySummary{if row.Candidate==nil||row.Candidate.Factory==nil||row.Candidate.Factory.Inventory==nil{sourceFailure("checked_factory_receipt_framing",report,fmt.Errorf("missing actual framed factory source evidence"))}}
+        for _,row:=range factorySummary{if row.Candidate==nil||row.Candidate.Factory==nil||row.Candidate.Factory.Inventory==nil||(os.Getenv("RUSTY_GOPHER_ORIGINAL_DB_FACTORY_PUBLIC_PROJECTION")=="1"&&row.Projection==nil){sourceFailure("checked_factory_receipt_framing",report,fmt.Errorf("missing actual framed factory source evidence"))}}
     }
     // Same source transaction, altered receipts cannot silently drop or
     // reclassify retained rows or claim an active hand/generated dual role.
@@ -373,6 +374,7 @@ func TestTypedIRActualOriginalIteratorValidFreshSourceProfile(t *testing.T){
             c:=row.Candidate
             t.Logf("ACTUAL checked original factory source=%s lower=%s public=%s selected=%s alternatives=%v",c.Declaration,c.ForwardedDeclaration,c.PublicInterface,c.Factory.SelectedConcrete,c.Factory.Inventory.ConcreteAlternatives)
             if row.Rendered!=nil{t.Logf("ACTUAL private generated factory source ABI=%s closed observation ABI=%s class observation ABI=%s selected hand lower ABI=%s candidate body SHA256=%s; no executable owner/interface/error admission",row.Rendered.GeneratedABI,row.Rendered.ClosedObservationABI,row.Rendered.ClassObservationABI,row.Rendered.SelectedLowerABI,typedIRManualDigest([]byte(row.Rendered.Rust)))}
+            if row.Projection!=nil{r:=row.Projection;t.Logf("ACTUAL checked factory public projection source=%s ABI=%s public=%s methods=%d lower=%s methods=%d classes=%d; source-only, live class/public box/member effects/error/lifetime independently required",c.Declaration,r.ProjectionABI,r.Public.Nominal,len(r.Public.Members),r.Lower.Nominal,len(r.Lower.Members),len(r.Classes))}
         }
     }
     if len(priorKeyCopyReceipt)!=0&&len(valueCopyReceipt)!=0{

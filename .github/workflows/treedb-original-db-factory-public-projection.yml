@@ -1,0 +1,114 @@
+name: Original DB forward/reverse public interface projection source
+on:
+  pull_request:
+    paths:
+      - '.github/workflows/treedb-original-db-factory-public-projection.yml'
+      - 'internal/compiler/typed_ir_owned_factory_public_projection.go'
+      - 'internal/compiler/typed_ir_original_db_factory_source_test.go'
+      - 'internal/compiler/typed_ir_original_tree_iterator_valid_fresh_source_profile_test.go'
+permissions:
+  contents: read
+jobs:
+  checked_fresh_profile:
+    name: Fresh checked original DB forward/reverse public interface projection source
+    if: ${{ github.head_ref == 'coverage/m-original-db-factory-public-projection' && github.base_ref == 'frozen/m-original-db-factory-public-projection-a93f' && github.event.pull_request.head.repo.full_name == github.repository }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    env:
+      GOENV: "off"
+      GOWORK: "off"
+      GOTOOLCHAIN: local
+      GOOS: linux
+      GOARCH: amd64
+      GOAMD64: v1
+      CGO_ENABLED: "0"
+      GOFLAGS: ""
+      GOEXPERIMENT: ""
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          persist-credentials: false
+          fetch-depth: 2
+      - name: Authenticate exact frozen event source and candidate scope
+        shell: bash
+        env:
+          EVENT_HEAD: ${{ github.event.pull_request.head.sha }}
+          EVENT_BASE: ${{ github.event.pull_request.base.sha }}
+        run: |
+          set -euo pipefail
+          test "$EVENT_BASE" = a93fb799e5a989290ed148f28bcc2de3d798f563
+          test "$(git --no-replace-objects rev-parse HEAD)" = "$GITHUB_SHA"
+          test "$(git --no-replace-objects rev-parse HEAD^1)" = "$EVENT_BASE"
+          test "$(git --no-replace-objects rev-parse HEAD^2)" = "$EVENT_HEAD"
+          test "$(git --no-replace-objects rev-parse "$EVENT_BASE^{tree}")" = 121ba8aed8cb7bd24ba20b48c87787e2740e907c
+          test "$(git --no-replace-objects rev-parse 'HEAD^{tree}')" = "$(git --no-replace-objects rev-parse "$EVENT_HEAD^{tree}")"
+          expected="$(printf '%s\n' \
+            .github/workflows/treedb-original-db-factory-public-projection.yml \
+            internal/compiler/typed_ir_owned_factory_public_projection.go \
+            internal/compiler/typed_ir_original_db_factory_source_test.go \
+            internal/compiler/typed_ir_original_tree_iterator_valid_fresh_source_profile_test.go | LC_ALL=C sort)"
+          test "$(git diff --name-only --no-renames "$EVENT_BASE" "$EVENT_HEAD" | LC_ALL=C sort)" = "$expected"
+          test -z "$(git status --porcelain --untracked-files=all)"
+          printf '%s\n' "$expected" | while IFS= read -r path; do
+            test "$(git hash-object -- "$path")" = "$(git rev-parse "$EVENT_HEAD:$path")"
+          done
+      - uses: actions/setup-go@924ae3a1cded613372ab5595356fb5720e22ba16
+        with:
+          go-version: '1.26.3'
+          check-latest: false
+          cache: false
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          repository: tree-db/treedb
+          ref: 2981ed978647a4c197912596e2581eec663cd9fd
+          path: .ci-inputs/original-db-factory-author
+          persist-credentials: false
+      - name: Pin original input and add only one fresh neutral source selector
+        working-directory: .ci-inputs/original-db-factory-author
+        env:
+          GOPROXY: https://proxy.golang.org
+          GONOPROXY: none
+          GOSUMDB: sum.golang.org
+          GOVCS: "*:off"
+          GOPRIVATE: ""
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = 2981ed978647a4c197912596e2581eec663cd9fd
+          test "$(git rev-parse 'HEAD^{tree}')" = 71db458e2a0bdf346cfcc62423a7fa4d40a7d608
+          test "$(git hash-object go.mod)" = 01d10380cb96f256d108836a4a5dce102752068d
+          test "$(git hash-object go.sum)" = fe7fef4db2959524b6e3cd89c721a31c540924ea
+          test -z "$(git status --porcelain --untracked-files=all)"
+          test ! -e cmd/rustygopher_source_author_valid
+          mkdir cmd/rustygopher_source_author_valid
+          printf 'package main\n\nimport "treedb.dev/readonly"\n\nvar _ = readonly.Open\n\nfunc main() {}\n' > cmd/rustygopher_source_author_valid/main.go
+          test "$(git status --porcelain --untracked-files=all)" = '?? cmd/rustygopher_source_author_valid/main.go'
+          go list -mod=readonly -deps ./cmd/rustygopher_source_author_valid >/dev/null
+          test "$(git status --porcelain --untracked-files=all)" = '?? cmd/rustygopher_source_author_valid/main.go'
+      - name: Actual checked original DB public projection source (no application or Rust)
+        shell: bash
+        env:
+          GOPROXY: off
+          GONOPROXY: none
+          GOSUMDB: off
+          GOVCS: "*:off"
+          GOPRIVATE: ""
+          RUSTY_GOPHER_ORIGINAL_DB_FACTORY_CHECKED_SOURCE: "1"
+          RUSTY_GOPHER_ORIGINAL_DB_FACTORY_PUBLIC_PROJECTION: "1"
+          RUSTY_GOPHER_ORIGINAL_VALID_FRESH_SOURCE: ${{ github.workspace }}/.ci-inputs/original-db-factory-author
+          RUSTY_GOPHER_ORIGINAL_VALID_FRESH_PROOF: ${{ runner.temp }}/original-db-factory-public-projection-proof
+        run: |
+          set -euo pipefail
+          go test -count=1 -json ./internal/compiler -run '^TestTypedIRActualOriginalIteratorValidFreshSourceProfile$' | tee "$RUNNER_TEMP/original-db-factory-public-projection.jsonl"
+      - name: Retain only fresh checked source and projection metadata
+        if: always()
+        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f
+        with:
+          name: original-db-factory-public-projection
+          path: |
+            ${{ runner.temp }}/original-db-factory-public-projection-proof/source-refusal.json
+            ${{ runner.temp }}/original-db-factory-public-projection-proof/source-authored-candidate-profile.json
+            ${{ runner.temp }}/original-db-factory-public-projection-proof/source-authored-manifest.json
+            ${{ runner.temp }}/original-db-factory-public-projection-proof/physical-source-overlay.json
+            ${{ runner.temp }}/original-db-factory-public-projection-proof/forwarded-factory-source.json
+            ${{ runner.temp }}/original-db-factory-public-projection.jsonl
+          if-no-files-found: error

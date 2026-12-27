@@ -16,6 +16,7 @@ type typedIRActualOriginalDBFactoryEvidence struct {
     AuthoredManifestSHA256 string `json:"authored_manifest_sha256"`
     Candidate *typedIROwnedForwardedFactoryCandidate `json:"candidate"`
     Rendered *typedIROwnedForwardedFactoryRendered `json:"rendered,omitempty"`
+    Projection *typedIROwnedFactoryPublicProjection `json:"public_projection,omitempty"`
 }
 
 // Actual independent source author and prior descriptor join, not an
@@ -137,9 +138,60 @@ func typedIRActualOriginalDBFactorySource(p *IRProgram,profile *typedIROwnedBool
             badNames:=names;badNames.LowerFactory=otherLower.Name()
             if got,e:=typedIROwnedForwardedFactoryRenderFor(p,contract,"closed",errorRoot,treeField,lower,priorRow,priorDescriptor,manifest.ErrorRoots[0],badNames);e==nil||got!=nil{return fail("accepted wrong direction-specific explicit lower")}
         }
-        evidence=append(evidence,typedIRActualOriginalDBFactoryEvidence{d.priorABI,librarySHA,profile.AuthoredSourceSHA256,candidate,rendered})
+        var projection *typedIROwnedFactoryPublicProjection
+        if os.Getenv("RUSTY_GOPHER_ORIGINAL_DB_FACTORY_PUBLIC_PROJECTION")=="1"{
+            alternate,e:=typedIROwnedV11CheckedNamed(p,"treedb.dev/internal/tree","primaryIterator")
+            if e!=nil{return nil,e}
+            classes:=[]*types.Named{child,alternate}
+            projection,e=typedIROwnedFactoryPublicProjectionFor(p,contract,"closed",errorRoot,treeField,lower,classes)
+            if e!=nil{return nil,e}
+            if projection==nil||projection.FactorySourceABI!=candidate.CandidateABI||
+                projection.Public.Nominal!="treedb.dev/engine/iterator#Iterator"||projection.Lower.Nominal!="treedb.dev/internal/iterator#UnsafeIterator"||
+                len(projection.Public.Members)!=9||len(projection.Lower.Members)!=14||len(projection.Classes)!=2||
+                projection.ProjectionABI==candidate.CandidateABI||!projection.NeedsIndependentLiveClass||!projection.NeedsIndependentPublicBox||
+                !projection.NeedsIndependentMemberABIAndEffects||!projection.NeedsIndependentErrorAndLifetime{return fail("different exact actual public projection and independent admissions")}
+            publicNames:=[]string{"Close","Error","Key","KeyCopy","Next","Seek","Valid","Value","ValueCopy"}
+            lowerNames:=[]string{"Close","Domain","Error","IsDeleted","Key","KeyCopy","Next","Seek","UnsafeEntry","UnsafeKey","UnsafeValue","Valid","Value","ValueCopy"}
+            for j,name:=range publicNames{if projection.Public.Members[j].Name!=name{return fail("different original public interface member roster")}}
+            for j,name:=range lowerNames{if projection.Lower.Members[j].Name!=name{return fail("different original wider interface member roster")}}
+            selectedClasses:=0
+            for _,row:=range projection.Classes{
+                if row.Nominal=="treedb.dev/internal/tree#Iterator"&&row.SelectedForCandidate{selectedClasses++}else if row.Nominal!="treedb.dev/internal/tree#primaryIterator"||row.SelectedForCandidate{return fail("different actual source class roles")}
+                if len(row.Methods)!=len(lowerNames){return fail("different exact class method roster")}
+                count:=0
+                for j,m:=range row.Methods{
+                    if m.Name!=lowerNames[j]||m.Declaration==""||m.DeclarationSHA256==""||m.BodySHA256==""{return fail("different actual concrete method source")}
+                    if m.Public{count++}
+                    if m.Public!=(len(m.PublicShape)!=0){return fail("different public vs private member shape")}
+                }
+                if count!=9{return fail("different exact concrete public method roster")}
+            }
+            if selectedClasses!=1{return fail("missing unique selected class")}
+            // Input ordering cannot alter the stable returned-class inventory.
+            reverse,e:=typedIROwnedFactoryPublicProjectionFor(p,contract,"closed",errorRoot,treeField,lower,[]*types.Named{alternate,child})
+            if e!=nil||!reflect.DeepEqual(projection,reverse){return fail("different class order canonical projection")}
+            for _,wrong:=range [][]*types.Named{{child},{child,child},{child,tree},{alternate,alternate}}{
+                if got,e:=typedIROwnedFactoryPublicProjectionFor(p,contract,"closed",errorRoot,treeField,lower,wrong);e==nil||got!=nil{return fail("accepted missing, duplicate or unrelated actual concrete class")}
+            }
+            publicNamed:=types.Unalias(contract.Origin.Type().(*types.Signature).Results().At(0).Type()).(*types.Named)
+            _,publicMethods,e:=typedIROwnedFactoryInterfaceSourceFor(p,publicNamed);if e!=nil{return nil,e}
+            key,value:=publicMethods["Key"],publicMethods["Value"]
+            if key==nil||value==nil||key==value||!types.Identical(key.Type(),value.Type()){return fail("missing exact same-signature checked public source method mutation control")}
+            pubPkg:=p.SourcePackage(p.packageIDs[publicNamed.Obj().Pkg()])
+            var keyID *ast.Ident
+            for id,obj:=range pubPkg.Info.Defs{if obj==key{if keyID!=nil{return fail("duplicate original public source key identifier")};keyID=id}}
+            if keyID==nil{return fail("missing exact actual source key identifier")}
+            pubPkg.Info.Defs[keyID]=value
+            got,e:=typedIROwnedFactoryPublicProjectionFor(p,contract,"closed",errorRoot,treeField,lower,classes)
+            pubPkg.Info.Defs[keyID]=key
+            if e==nil||got!=nil{return fail("accepted substituted same-signature actual public method source")}
+            recovered,e:=typedIROwnedFactoryPublicProjectionFor(p,contract,"closed",errorRoot,treeField,lower,classes)
+            if e!=nil||!reflect.DeepEqual(projection,recovered){return fail("different restored exact public projection")}
+        }
+        evidence=append(evidence,typedIRActualOriginalDBFactoryEvidence{d.priorABI,librarySHA,profile.AuthoredSourceSHA256,candidate,rendered,projection})
     }
     if evidence[0].Candidate.CandidateABI==evidence[1].Candidate.CandidateABI{return fail("conflated forward and reverse generated candidate identities")}
     if os.Getenv("RUSTY_GOPHER_ORIGINAL_DB_FACTORY_GENERATED_SOURCE")=="1"&&(evidence[0].Rendered.GeneratedABI==evidence[1].Rendered.GeneratedABI||evidence[0].Rendered.SelectedLowerABI==evidence[1].Rendered.SelectedLowerABI){return fail("conflated generated direction ABI")}
+    if os.Getenv("RUSTY_GOPHER_ORIGINAL_DB_FACTORY_PUBLIC_PROJECTION")=="1"&&(evidence[0].Projection==nil||evidence[1].Projection==nil||evidence[0].Projection.ProjectionABI==evidence[1].Projection.ProjectionABI||!reflect.DeepEqual(evidence[0].Projection.Classes,evidence[1].Projection.Classes)){return fail("different direction/class projection receipts")}
     return json.Marshal(evidence)
 }
