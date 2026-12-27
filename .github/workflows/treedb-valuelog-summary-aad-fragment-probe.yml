@@ -1,0 +1,117 @@
+name: Fresh pinned valuelog appendValueLogSummaryAAD and checked child explicit private emitted source fragment
+on:
+  pull_request:
+    paths:
+      - '.github/workflows/treedb-valuelog-summary-aad-fragment-probe.yml'
+      - 'scripts/verify/qualify-treedb-valuelog-summary-aad-fragment.py'
+permissions:
+  contents: read
+concurrency:
+  group: valuelog-summary-aad-fragment-probe-${{ github.event.pull_request.number }}
+  cancel-in-progress: false
+jobs:
+  original-valuelog-summary-aad-source:
+    name: Optional / fresh pinned valuelog appendValueLogSummaryAAD and checked child emitted source only
+    if: ${{ github.head_ref == 'generic/treedb-valuelog-summary-aad-fragment-probe' && github.base_ref == 'dot/valuelog-summary-aad-fragment-base-ef6f9418' && github.event.pull_request.head.repo.full_name == github.repository }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          persist-credentials: false
+          fetch-depth: 2
+      - uses: ./.github/actions/toolchain
+      - name: Authenticate the exact source-only compiler candidate
+        shell: bash
+        env:
+          EVENT_HEAD: ${{ github.event.pull_request.head.sha }}
+        run: |
+          set -euo pipefail
+          test "$(git --no-replace-objects rev-parse HEAD)" = "$GITHUB_SHA"
+          test "$(git --no-replace-objects rev-parse HEAD^1)" = 'ef6f941842c1e9471236bfb581fd10ec83fa3873'
+          test "$(git --no-replace-objects rev-parse HEAD^1^{tree})" = '7a84cd847146809e35d3096aa86156d6bcb02f62'
+          test "$(git --no-replace-objects rev-parse HEAD^2)" = "$EVENT_HEAD"
+          test "$(git --no-replace-objects rev-parse HEAD^{tree})" = "$(git --no-replace-objects rev-parse "$EVENT_HEAD^{tree}")"
+          test "$(git --no-replace-objects diff --name-only --no-renames HEAD^1 HEAD | LC_ALL=C sort)" = "$(printf '%s\n' '.github/workflows/treedb-valuelog-summary-aad-fragment-probe.yml' 'scripts/verify/qualify-treedb-valuelog-summary-aad-fragment.py' | LC_ALL=C sort)"
+          test "$(git hash-object scripts/verify/qualify-treedb-valuelog-summary-aad-fragment.py)" = '7facbb6ff52feb994d84db57323292eb5b4e775a'
+          test -z "$(git status --porcelain=v1 --untracked-files=all)"
+      - name: Build only the exact Go compiler
+        shell: bash
+        env:
+          GOENV: 'off'
+          GOWORK: 'off'
+          GOFLAGS: ''
+          GOEXPERIMENT: ''
+          GOOS: linux
+          GOARCH: amd64
+          GOAMD64: v1
+          GOTOOLCHAIN: local
+          GOTELEMETRY: 'off'
+          CGO_ENABLED: '0'
+          GOPROXY: 'off'
+          GONOPROXY: none
+          GOSUMDB: 'off'
+          GOVCS: '*:off'
+        run: |
+          set -euo pipefail
+          test "$(go env GOVERSION)" = 'go1.26.3'
+          test ! -e "$RUNNER_TEMP/valuelog-summary-aad-fragment-compiler"
+          go build -trimpath -buildvcs=false -o "$RUNNER_TEMP/valuelog-summary-aad-fragment-compiler" .
+          test -z "$(git status --porcelain=v1 --untracked-files=all)"
+      - name: Check out only the fresh exact public original source
+        uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          repository: tree-db/treedb
+          ref: '2981ed978647a4c197912596e2581eec663cd9fd'
+          persist-credentials: false
+          fetch-depth: 1
+          submodules: false
+          lfs: false
+          path: original-valuelog-summary-aad-source
+      - name: Observe selected original source and exact checked root/child private emitted Rust source only, no application
+        id: proof
+        shell: bash
+        run: |
+          set -euo pipefail
+          proof="$RUNNER_TEMP/valuelog-summary-aad-fragment-proof"
+          test ! -e "$proof"
+          python3 -IB scripts/verify/qualify-treedb-valuelog-summary-aad-fragment.py \
+            --source "$(realpath original-valuelog-summary-aad-source)" \
+            --compiler "$(realpath "$RUNNER_TEMP/valuelog-summary-aad-fragment-compiler")" \
+            --go "$(realpath "$(command -v go)")" --out "$proof"
+          test -f "$proof/RESULT.json"
+      - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f
+        if: success() && steps.proof.outcome == 'success'
+        with:
+          name: original-valuelog-summary-aad-fragment-source-proof
+          retention-days: 14
+          if-no-files-found: warn
+          path: |
+            ${{ runner.temp }}/valuelog-summary-aad-fragment-proof/RESULT.json
+            ${{ runner.temp }}/valuelog-summary-aad-fragment-proof/profile.stdout
+            ${{ runner.temp }}/valuelog-summary-aad-fragment-proof/profile.stderr
+            ${{ runner.temp }}/valuelog-summary-aad-fragment-proof/cache.stdout
+            ${{ runner.temp }}/valuelog-summary-aad-fragment-proof/cache.stderr
+            ${{ runner.temp }}/valuelog-summary-aad-fragment-proof/go-list.stdout
+            ${{ runner.temp }}/valuelog-summary-aad-fragment-proof/go-list.stderr
+            ${{ runner.temp }}/valuelog-summary-aad-fragment-proof/translate.stdout
+            ${{ runner.temp }}/valuelog-summary-aad-fragment-proof/translate.stderr
+            ${{ runner.temp }}/valuelog-summary-aad-fragment-proof/diagnostics.json
+            ${{ runner.temp }}/valuelog-summary-aad-fragment-proof/fragment/*
+      - name: Export only successful verified public generated source bytes
+        if: success() && steps.proof.outcome == 'success'
+        shell: bash
+        run: |
+          set -euo pipefail
+          python3 -IB scripts/verify/qualify-treedb-valuelog-summary-aad-fragment.py --export-retained-public-source-bundle "$(realpath "$RUNNER_TEMP/valuelog-summary-aad-fragment-proof")"
+      - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f
+        if: failure()
+        with:
+          name: original-valuelog-summary-aad-fragment-failure-summary
+          retention-days: 14
+          if-no-files-found: warn
+          path: |
+            ${{ runner.temp }}/valuelog-summary-aad-fragment-proof/RESULT.json
+            ${{ runner.temp }}/valuelog-summary-aad-fragment-proof/translate.stderr
+            ${{ runner.temp }}/valuelog-summary-aad-fragment-proof/profile.stdout
+            ${{ runner.temp }}/valuelog-summary-aad-fragment-proof/profile.stderr
