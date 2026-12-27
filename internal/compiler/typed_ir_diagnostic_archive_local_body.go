@@ -103,6 +103,7 @@ type typedIRArchiveLocalFragmentObservation struct{
     MethodReceipt *typedIRFocusedLocalMethodFragmentReceipt `json:"method_receipt,omitempty"`
     SearchMethodReceipt *typedIRFocusedLocalSearchMethodFragmentReceipt `json:"search_method_receipt,omitempty"`
     MutationMethodReceipt *typedIRFocusedLocalMutationMethodFragmentReceipt `json:"mutation_method_receipt,omitempty"`
+    FormalMutationMethodReceipt *typedIRFocusedLocalFormalMutationMethodFragmentReceipt `json:"formal_mutation_method_receipt,omitempty"`
     EndianAppendReceipt *typedIRFocusedLocalEndianAppendFragmentReceipt `json:"endian_append_receipt,omitempty"`
     EndianReadReceipt *typedIRFocusedLocalEndianReadFragmentReceipt `json:"endian_read_receipt,omitempty"`
     ClosureReceipt *typedIRFocusedLocalClosureFragmentReceipt `json:"closure_receipt,omitempty"`
@@ -138,6 +139,7 @@ type typedIRArchiveDiagnosticLocalBodyReport struct {
     EndianAppend *typedIRArchiveLocalEndianAppendReceipt `json:"endian_append,omitempty"`
     EndianRead *typedIRArchiveLocalEndianReadReceipt `json:"endian_read,omitempty"`
     MethodMutation *typedIRArchiveLocalMethodMutationReport `json:"method_mutation,omitempty"`
+    FormalReceiverMutation *typedIRArchiveLocalFormalReceiverMutationReport `json:"formal_receiver_mutation,omitempty"`
 }
 
 // The same focused private graph can root either an original
@@ -226,6 +228,7 @@ type typedIRArchiveFocusLocalScope struct {
     program *IRProgram
     root *typedIRArchiveFocusDecl
     methodClosure *typedIRArchiveFocusMethodClosure // exact alternate two-method source-only diagnostic
+    rootCuts *typedIRArchiveFocusRootCutPlan // exact private one-body cut shell
     ownerRegistry *typedIRArchiveFocusOwnerRegistry // finite checked cross-owner function source-only diagnostic
 }
 func(s *typedIRArchiveFocusLocalScope)matches(order []*Package,roots []typedIRRoot)bool{
@@ -242,7 +245,8 @@ func(s *typedIRArchiveFocusLocalScope)matches(order []*Package,roots []typedIRRo
         return false
     }
     _,_,err:=typedIRArchiveFocusLocalSignature(s.root)
-    return err==nil&&(s.methodClosure==nil||s.methodClosure.matches(s.root))
+    return err==nil&&(s.methodClosure==nil||s.methodClosure.matches(s.root))&&
+        (s.rootCuts==nil||s.methodClosure==nil&&s.rootCuts.matchesRoot(s.root))
 }
 func(s *typedIRArchiveFocusLocalScope) checkedDeclarations()[]*typedIRArchiveFocusDecl{
     if s.ownerRegistry!=nil{return s.ownerRegistry.declarations}
@@ -261,7 +265,8 @@ func(s *typedIRArchiveFocusLocalScope)matchesBoundMethod(p *IRProgram,b *typedIR
         len(b.Graph.decls)!=1||b.Graph.expanded!=len(b.Graph.instances){return false}
     _,owner,e:=typedIRArchiveFocusLocalSignature(s.root)
     decl,ok:=b.Graph.decls[origin]
-    return e==nil&&owner!=nil&&ok&&decl.p==s.root.owner&&decl.decl==s.root.decl
+    return e==nil&&owner!=nil&&ok&&decl.p==s.root.owner&&decl.decl==s.root.decl&&
+        (s.rootCuts==nil||s.rootCuts.matchesGraph(b.Graph,s.root))
 }
 
 func typedIRArchiveDiagnosticLocalBody(l *typedIRLoader,rows map[string]typedIRSelectedListPackage,entries map[string]*typedIRArchiveDiagnosticSourcePackage,
@@ -303,7 +308,11 @@ func typedIRArchiveDiagnosticLocalBodySelected(l *typedIRLoader,rows map[string]
     sig,methodOwner,signatureErr:=typedIRArchiveFocusLocalSignature(root)
     if signatureErr!=nil{return fail(signatureErr.Error())}
     var mutation *typedIRArchiveFocusMethodMutation
-    if methodOwner!=nil&&childSelection==nil{mutation=typedIRArchiveFocusMethodResetSource(root,focus)}
+    var formalMutation *typedIRArchiveFocusFormalReceiverMutation
+    if methodOwner!=nil&&childSelection==nil{
+        mutation=typedIRArchiveFocusMethodResetSource(root,focus)
+        if mutation==nil{formalMutation=typedIRArchiveFocusFormalReceiverMutationSource(root,focus)}
+    }
     info:=root.owner.Info
     std:=map[string]*types.Package{}
     checkStock:=func(pkg *types.Package)bool{
@@ -526,7 +535,7 @@ func typedIRArchiveDiagnosticLocalBodySelected(l *typedIRLoader,rows map[string]
                 field,i,ok:=directReceiverField(x)
                 var indexed *typedIRArchiveFocusLocalIndexedField
                 if ok{
-                    if !fieldRead(x,field)&&!mutation.admitsField(x,field,i){
+                    if !fieldRead(x,field)&&!mutation.admitsField(x,field,i)&&!formalMutation.admitsField(x,field,i){
                         problem="local body has an unproved direct receiver field selection";return false
                     }
                 }else{
@@ -763,6 +772,17 @@ func typedIRArchiveDiagnosticLocalBodySelected(l *typedIRLoader,rows map[string]
             mutationStores[site]=write.DestinationPlace
         }
         out.MethodMutation=proof
+    }
+    if formalMutation!=nil{
+        proof,e:=typedIRArchiveVerifyFormalReceiverMutation(p,frame,formalMutation,budget)
+        if e!=nil{return fail(e.Error())}
+        if proof==nil||len(proof.Writes)!=len(formalMutation.writes){return fail("missing exact verified formal receiver mutation receipt")}
+        for _,write:=range proof.Writes{
+            site:=typedIRArchiveMutationSite{write.StoreBlock,write.StoreIndex}
+            if mutationStores[site]!=0||write.DestinationPlace==0{return fail("different exact formal receiver mutation destination inventory")}
+            mutationStores[site]=write.DestinationPlace
+        }
+        out.FormalReceiverMutation=proof
     }
     fieldSeen:=map[[2]int]bool{}
     indexOnlyRangePlaces:=map[IRPlaceID]bool{}
@@ -1107,6 +1127,8 @@ func typedIRArchiveDiagnosticLocalBodySelected(l *typedIRLoader,rows map[string]
             out.Fragment=&typedIRArchiveLocalFragmentObservation{Status:"refused",Failure:"explicit fragment append profile requires exact private endian append proof"}
         }else if mutation!=nil{
             out.Fragment=typedIRObserveFocusedLocalMutationMethodFragment(l,entries,p,bindings,frame,root,scope,focus,out,budget)
+        }else if formalMutation!=nil{
+            out.Fragment=typedIRObserveFocusedLocalFormalMutationMethodFragment(l,entries,p,bindings,frame,root,scope,focus,out,budget)
         }else if endianRead!=nil{
             out.Fragment=typedIRObserveFocusedLocalEndianReadFragment(l,p,bindings,frame,endianRead,out.EndianRead,fragmentProfile,idx,focus,checkStock,budget)
         }else if endianAppend!=nil{
