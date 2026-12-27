@@ -34,17 +34,25 @@ func typedIRRegionImmediateMethodData(t types.Type)bool{
 // and call. The ownership solver treats all certified sites as effect
 // edges, granting neither if the receiver, data or target is shared.
 func typedIRRegionImmediateMethods(b *typedIRInstanceBindings)(map[typedIRParentRegionSite]*IRFunction,map[*IRFunction]bool,bool){
+ return typedIRRegionImmediateMethodsWithClosures(b,nil)
+}
+func typedIRRegionImmediateMethodsWithClosures(b *typedIRInstanceBindings,closures *typedIRRegionImmediateClosureEffects)(map[typedIRParentRegionSite]*IRFunction,map[*IRFunction]bool,bool){
  fail:=func()(map[typedIRParentRegionSite]*IRFunction,map[*IRFunction]bool,bool){return nil,nil,false}
- if b==nil||b.Program==nil||b.Graph==nil{return fail()}
+ if b==nil||b.Program==nil||b.Graph==nil||closures!=nil&&closures.bindings!=b{return fail()}
  p:=b.Program;edges:=map[typedIRParentRegionSite]*IRFunction{};targets:=map[*IRFunction]bool{}
- files:=newTypedIRRecursiveMethodFileIndex(p)
+ var files *typedIRRecursiveMethodFileIndex
+ if closures!=nil&&closures.files!=nil{files=closures.files}else{files=newTypedIRRecursiveMethodFileIndex(p)}
  var retainedCensus *typedIRRetainedMethodCensus
  for _,f:=range p.Functions{
   if f==nil||p.Function(f.Symbol)!=f||len(f.Blocks)<2||f.Entry==0||int(f.Entry)>=len(f.Blocks){return fail()}
   var index *typedIRStaticCallableIndex
   attemptedIndex:=false
   getIndex:=func()*typedIRStaticCallableIndex{
-   if !attemptedIndex{index=newTypedIRStaticCallableIndex(b,f,files);attemptedIndex=true}
+   if !attemptedIndex{
+    if closures!=nil{index=closures.indices[f]}
+    if index==nil{index=newTypedIRStaticCallableIndex(b,f,files)}
+    attemptedIndex=true
+   }
    return index
   }
   var retained *typedIRRetainedMethodFrame
@@ -64,7 +72,12 @@ func typedIRRegionImmediateMethods(b *typedIRInstanceBindings)(map[typedIRParent
   }}
   for _,block:=range f.Blocks[1:]{for j,i:=range block.Instrs{
    if i.Op!=IRCall||i.Callee==0{continue}
-   if edges[typedIRParentRegionSite{f,block.ID,j}]!=nil{continue} // complete retained-call receipt above
+   site:=typedIRParentRegionSite{f,block.ID,j}
+   // This method census never infers a closure from its signature.
+   // Only the already complete, independently checked actual closure
+   // invocation roster can supply this separate callable origin.
+   if closures!=nil&&closures.invocations[site]!=nil{continue}
+   if edges[site]!=nil{continue} // complete retained-call receipt above
    index=getIndex()
    // Explicit method expressions have no sampled hidden receiver:
    // their checked first normal operand supplies the actual receiver.
@@ -136,6 +149,8 @@ type typedIRRegionMethodEvidence struct{
  edges map[typedIRParentRegionSite]*IRFunction
  targets map[*IRFunction]bool
  ok bool
+ closureBound bool
+ closures *typedIRRegionImmediateClosureEffects
  dynamicBound bool
  dynamicQ *typedIRInterfacePlanner
  dynamic *typedIRRegionDynamicEffects
@@ -144,11 +159,28 @@ type typedIRRegionMethodEvidence struct{
 func(e *typedIRRegionMethodEvidence) resolve(b *typedIRInstanceBindings)(map[typedIRParentRegionSite]*IRFunction,map[*IRFunction]bool,bool){
  if e==nil{return typedIRRegionImmediateMethods(b)}
  if e.b!=nil{
-  if e.b!=b{return nil,nil,false}
+  if e.b!=b||e.closureBound{return nil,nil,false}
   return e.edges,e.targets,e.ok
  }
  e.b=b;e.edges,e.targets,e.ok=typedIRRegionImmediateMethods(b)
  return e.edges,e.targets,e.ok
+}
+
+// The parent-region candidate uses the separate checked capture-free
+// closure inventory together with the unchanged method-only recipe.
+// Do not mix this cached transaction with a method-only caller.
+func(e *typedIRRegionMethodEvidence) resolveWithClosures(b *typedIRInstanceBindings)(map[typedIRParentRegionSite]*IRFunction,map[*IRFunction]bool,*typedIRRegionImmediateClosureEffects,bool){
+ if e==nil{e=&typedIRRegionMethodEvidence{}}
+ if b==nil||b.Program==nil||b.Graph==nil{return nil,nil,nil,false}
+ if e.b!=nil{
+  if e.b!=b||!e.closureBound{return nil,nil,nil,false}
+  return e.edges,e.targets,e.closures,e.ok
+ }
+ e.b=b;e.closureBound=true
+ var good bool;e.closures,good=prepareTypedIRRegionImmediateClosures(b)
+ if !good{return nil,nil,nil,false}
+ e.edges,e.targets,e.ok=typedIRRegionImmediateMethodsWithClosures(b,e.closures)
+ return e.edges,e.targets,e.closures,e.ok
 }
 
 // Record demotion changes only the candidate's blocked-record closure.

@@ -23,6 +23,7 @@ type typedIRExplicitReceiverStorage struct{
  after typedIRStaticCallablePosition // all evaluated origins follow the checked constructor/previous argument
  operandBlock IRBlockID // exact simple short-circuit arm, zero for ordinary origin
  authenticated map[typedIRStaticCallablePosition]bool // optional exact successful physical operand receipt
+ corridor *typedIRExplicitOriginCorridor // optional checked acyclic expression CFG receipt
 }
 func typedIRRegionExplicitReceiverStorage(b *typedIRInstanceBindings,f *IRFunction,index *typedIRStaticCallableIndex,source *Package,expr ast.Expr,value IRValueID,want types.Type,constructor,invocation typedIRStaticCallablePosition)bool{
  if b==nil||b.Program==nil||b.Graph==nil||f==nil||index==nil||!index.matches(b,f)||source==nil||source!=index.base.source||
