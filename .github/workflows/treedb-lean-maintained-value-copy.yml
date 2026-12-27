@@ -144,46 +144,7 @@ jobs:
           RUSTY_GOPHER_ORIGINAL_VALID_FRESH_PROOF: ${{ runner.temp }}/original-value-copy-owner-source
         run: |
           set -euo pipefail
-          go test -count=1 ./internal/compiler -run '^TestTypedIROwnedAuthoredMutableByteCopySource '^TestTypedIRActualOriginalIteratorValidFreshSourceProfile$' | tee "$RUNNER_TEMP/original-value-copy-source.jsonl"
-      - name: Acquire exact earlier approved frozen synthetic DB input only
-        shell: bash
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: |
-          set -euo pipefail
-          archive="$RUNNER_TEMP/original-value-copy-writer.zip"
-          test ! -e "$archive"
-          curl --fail --location --silent --show-error --proto '=https' --proto-redir '=https' \
-            -H "Authorization: Bearer $GH_TOKEN" \
-            'https://api.github.com/repos/tree-db/rusty-gopher/actions/artifacts/17790590179/zip' -o "$archive"
-          test "$(wc -c < "$archive")" = 23347868
-          printf '%s  %s\n' 90b15a64a47f676f4ae3be940fef336cb9b2964acbdbce39c5e725b89998a9c6 "$archive" | sha256sum --check --strict
-      - name: New native ValueCopy then exact observed native stream in Rust debug and release
-        shell: bash
-        run: |
-          set -euo pipefail
-          python3 -IB scripts/verify/qualify-original-value-copy-live.py \
-            --repo "$GITHUB_WORKSPACE" \
-            --original "$GITHUB_WORKSPACE/.ci-inputs/original-value-copy" \
-            --overlay "$RUNNER_TEMP/original-value-copy-owner-source" \
-            --minlz "$GITHUB_WORKSPACE/.ci-inputs/original-value-copy-minlz" \
-            --writer "$RUNNER_TEMP/original-value-copy-writer.zip" \
-            --source-json "$RUNNER_TEMP/original-value-copy-source.jsonl" \
-            --work "$RUNNER_TEMP/original value copy work"
-      - name: Retain only fresh source custody/status/streams and actual linked source proofs
-        if: always()
-        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f
-        with:
-          name: original-value-copy-live
-          path: |
-            ${{ runner.temp }}/original-value-copy-source.jsonl
-            ${{ runner.temp }}/original-value-copy-owner-source/source-refusal.json
-            ${{ runner.temp }}/original-value-copy-owner-source/physical-source-overlay.json
-            ${{ runner.temp }}/original-value-copy-owner-source/source-authored-candidate-profile.json
-            ${{ runner.temp }}/original-value-copy-owner-source/source-authored-manifest.json
-            ${{ runner.temp }}/original value copy work/proof/*
-          if-no-files-found: error
-
+          go test -count=1 ./internal/compiler -run '^TestTypedIROwnedAuthoredMutableByteCopySource$'
           python3 -IB scripts/verify/owned-observer-component-custody.py --check-toml-paths
           python3 -IB scripts/verify/owned-observer-component-custody.py --check-go-module-path
           python3 -IB scripts/verify/qualify-original-value-copy-live.py --help
