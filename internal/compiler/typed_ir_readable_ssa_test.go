@@ -208,7 +208,7 @@ func TestTypedIRReadableSSALatchLexicalBoundary(t *testing.T){
  // definition; blanket disabling of SSA is not an acceptable fallback.
  other:=false
  for id,row:=range modified.bindings{
-  if id!=value&&row.eligible&&strings.Count(actual,fmt.Sprintf("\nlet t_%d: ",id))==1{other=true;break}
+  if IRValueID(id)!=value&&row.eligible&&strings.Count(actual,fmt.Sprintf("\nlet t_%d: ",id))==1{other=true;break}
  }
  if !other{t.Fatal("actual cross-latch fallback disabled unrelated immutable definitions",actual)}
  // The independent region reconstruction places the complete real
