@@ -58,6 +58,7 @@ type typedIRArchiveDiagnosticSourcePackage struct{
 
 type typedIRArchiveDiagnosticCheckedSource struct{
     Schema string `json:"schema"`
+    CensusOnly bool `json:"census_only,omitempty"`
     Complete bool `json:"diagnostic_roster_complete"` // diagnostic roster coverage, not all owners successfully checked
     Failure string `json:"failure,omitempty"`
     Packages []typedIRArchiveDiagnosticSourcePackage `json:"packages"`
@@ -67,6 +68,8 @@ type typedIRArchiveDiagnosticCheckedSource struct{
     SourceCalls *typedIRArchiveDiagnosticSourceCalls `json:"source_calls,omitempty"`
     SourceReferences *typedIRArchiveDiagnosticSourceReferences `json:"source_references,omitempty"`
     StartupRoots *typedIRArchiveDiagnosticStartupRoots `json:"startup_roots,omitempty"`
+    FocusedSourceCalls *typedIRArchiveDiagnosticFocusedCalls `json:"focused_source_calls,omitempty"`
+    FocusedBaseWork *typedIRArchiveFocusedBaseWork `json:"focused_base_work,omitempty"`
 }
 
 type typedIRArchiveDiagnosticPhysicalFile struct{
@@ -101,7 +104,7 @@ func typedIRArchiveDiagnosticSelectedNames(row typedIRSelectedListPackage)([]str
 // no foreign body is opened as a compiler implementation.
 func typedIRArchiveDiagnosticSourceOwner(root string,profile typedIRGoEnvironment,row typedIRSelectedListPackage,
     authority typedIRArchivedModulePin,archive *typedIRArchivedModuleSnapshot,pin typedIRArchivedGraphPin,
-    direct []string,l *typedIRLoader)(*Package,map[*ast.File]typedIRArchiveDiagnosticPhysicalFile,error){
+    direct []string,l *typedIRLoader,base *typedIRArchiveFocusedBaseBudget,cachedFileSHA map[*ast.File]string)(*Package,map[*ast.File]typedIRArchiveDiagnosticPhysicalFile,error){
     p:=&Package{GoPackage:row.GoPackage}
     names,err:=typedIRArchiveDiagnosticSelectedNames(row)
     if err!=nil{return nil,nil,err}
@@ -134,8 +137,15 @@ func typedIRArchiveDiagnosticSourceOwner(root string,profile typedIRGoEnvironmen
             rel,e:=filepath.Rel(root,filepath.Join(row.Dir,name));logical=filepath.ToSlash(rel)
             if e!=nil||!typedIRSelectedSourceRelative(logical){return nil,nil,fmt.Errorf("different actual diagnostic local source path")}
             raw,e=externalSourceReadCache(root,logical,8<<20)
-            if e!=nil||externalSHA(raw)!=pin.LocalSourceSHA[logical]{return nil,nil,fmt.Errorf("different exact diagnostic local source bytes")}
+            if e!=nil{return nil,nil,fmt.Errorf("different exact diagnostic local source bytes")}
         }
+        // The focused base budget measures attempted parser input, not
+        // only retained successful package owners. Charge before parser
+        // allocation and the per-file digest; never refund later refusal.
+        if base!=nil{if err=base.spendFile(len(raw));err!=nil{return nil,nil,err}}
+        digest:=""
+        if !archived||base!=nil{digest=externalSHA(raw)}
+        if !archived&&digest!=pin.LocalSourceSHA[logical]{return nil,nil,fmt.Errorf("different exact diagnostic local source bytes")}
         f,e:=parser.ParseFile(l.c.fs,filepath.Join(root,filepath.FromSlash(logical)),raw,parser.ParseComments|parser.SkipObjectResolution)
         if e!=nil{return nil,nil,e}
         if f.Name.Name!=row.Name{return nil,nil,fmt.Errorf("different checked diagnostic package name")}
@@ -150,14 +160,52 @@ func typedIRArchiveDiagnosticSourceOwner(root string,profile typedIRGoEnvironmen
         p.Files=append(p.Files,f)
         captures[f]=typedIRArchiveDiagnosticPhysicalFile{logical,raw}
         l.captured[f]=raw
+        if base!=nil{cachedFileSHA[f]=digest}
     }
     return p,captures,nil
 }
 
 func typedIRArchiveDiagnosticSourceDeclarationFor(l *typedIRLoader,p *Package,f *ast.File,
     physical typedIRArchiveDiagnosticPhysicalFile,d *ast.FuncDecl,main string)(typedIRArchiveDiagnosticSourceDeclaration,error){
-    fail:=func()(typedIRArchiveDiagnosticSourceDeclaration,error){return typedIRArchiveDiagnosticSourceDeclaration{},fmt.Errorf("unproved exact checked source-only declaration")}
-    if p==nil||p.Type==nil||p.Info==nil||p.State!=2||d==nil||d.Name==nil{return fail()}
+    return typedIRArchiveDiagnosticSourceDeclarationWithReceipt(l,p,f,physical,d,main,"",nil,nil)
+}
+
+// The ordinary checked census keeps its existing hashes and type text.
+// Focused diagnostics supply a once-authenticated file digest and bounded
+// span/type work, rather than rehashing a whole file for each declaration.
+func typedIRArchiveDiagnosticSourceDeclarationWithReceipt(l *typedIRLoader,p *Package,f *ast.File,
+    physical typedIRArchiveDiagnosticPhysicalFile,d *ast.FuncDecl,main,fileSHA string,
+    spend func(int)error,render func(types.Type)(string,error))(typedIRArchiveDiagnosticSourceDeclaration,error){
+    identity,err:=typedIRArchiveDiagnosticSourceDeclarationIdentity(l,p,f,physical,d,main,fileSHA)
+    if err!=nil{return typedIRArchiveDiagnosticSourceDeclaration{},err}
+    row:=identity.row
+    if spend!=nil{if err=spend(row.End-row.Start);err!=nil{return typedIRArchiveDiagnosticSourceDeclaration{},err}}
+    if row.GoSHA256==""{row.GoSHA256=externalSHA(physical.raw)}
+    row.DeclarationSHA256=externalSHA(physical.raw[row.Start:row.End])
+    if render==nil{row.Signature=typedIRDiagnosticTypeDisplay(identity.signature)}else{
+        row.Signature,err=render(identity.signature);if err!=nil{return typedIRArchiveDiagnosticSourceDeclaration{},err}
+    }
+    if d.Body!=nil{
+        lo,hi:=identity.bodyLo,identity.bodyHi
+        if spend!=nil{if err=spend(hi-lo);err!=nil{return typedIRArchiveDiagnosticSourceDeclaration{},err}}
+        row.BodySHA256=externalSHA(physical.raw[lo:hi])
+    }
+    return row,nil
+}
+
+type typedIRArchiveDeclarationIdentity struct {
+    row typedIRArchiveDiagnosticSourceDeclaration
+    signature *types.Signature
+    bodyLo,bodyHi int
+}
+
+// A checked identity has exact owner, declaration object, role and
+// physical coordinates. It does not hash or render a signature merely
+// to locate an unvisited declaration in a focused owner's index.
+func typedIRArchiveDiagnosticSourceDeclarationIdentity(l *typedIRLoader,p *Package,f *ast.File,
+    physical typedIRArchiveDiagnosticPhysicalFile,d *ast.FuncDecl,main,fileSHA string)(typedIRArchiveDeclarationIdentity,error){
+    fail:=func()(typedIRArchiveDeclarationIdentity,error){return typedIRArchiveDeclarationIdentity{},fmt.Errorf("unproved exact checked source-only declaration")}
+    if l==nil||l.c==nil||l.c.fs==nil||p==nil||p.Type==nil||p.Info==nil||p.State!=2||f==nil||d==nil||d.Name==nil{return fail()}
     origin,ok:=p.Info.Defs[d.Name].(*types.Func)
     if !ok||origin==nil||origin.Origin()!=origin||origin.Pkg()!=p.Type||origin.Name()!=d.Name.Name||origin.Pos()!=d.Name.Pos(){return fail()}
     sig,ok:=origin.Type().(*types.Signature);if !ok{return fail()}
@@ -170,8 +218,8 @@ func typedIRArchiveDiagnosticSourceDeclarationFor(l *typedIRLoader,p *Package,f 
     pos:=l.c.fs.PositionFor(d.Name.Pos(),false)
     if pos.Line<1||pos.Column<1{return fail()}
     row:=typedIRArchiveDiagnosticSourceDeclaration{Function:name,Role:"function",Generic:typedIRParamLen(sig.TypeParams())!=0||typedIRParamLen(sig.RecvTypeParams())!=0,
-        GoFile:physical.logical,GoSHA256:externalSHA(physical.raw),GoFileVersion:p.Info.FileVersions[f],DeclarationSHA256:externalSHA(physical.raw[start:end]),
-        Signature:typedIRDiagnosticTypeDisplay(sig),Start:start,End:end,Line:pos.Line,Column:pos.Column,Status:"source_checked_unprobed"}
+        GoFile:physical.logical,GoSHA256:fileSHA,GoFileVersion:p.Info.FileVersions[f],
+        Start:start,End:end,Line:pos.Line,Column:pos.Column,Status:"source_checked_unprobed"}
     if sig.Recv()!=nil{
         if d.Recv==nil{return fail()}
         recv:=types.Unalias(sig.Recv().Type())
@@ -191,15 +239,17 @@ func typedIRArchiveDiagnosticSourceDeclarationFor(l *typedIRLoader,p *Package,f 
         row.ID=fmt.Sprintf("go.source-region/v1:%s#%s:%d",pkg,physical.logical,start)
         if name=="_"{row.Role="blank"}
     }
+    out:=typedIRArchiveDeclarationIdentity{signature:sig}
     if d.Body==nil{
         row.Role="bodyless"
         row.Status="bodyless_source_checked_unprobed"
     }else{
         lo,hi:=tf.Offset(d.Body.Pos()),tf.Offset(d.Body.End())
         if lo<start||hi<=lo||hi>end{return fail()}
-        row.BodySHA256=externalSHA(physical.raw[lo:hi])
+        out.bodyLo,out.bodyHi=lo,hi
     }
-    return row,nil
+    out.row=row
+    return out,nil
 }
 
 // Rejoin the actually imported opaque package objects to the pinned
@@ -255,7 +305,13 @@ func(q *typedIRArchiveDiagnosticOpaqueProof) verify(p *types.Package)error{
 func typedIRArchiveDiagnosticCheckSource(root string,profile typedIRGoEnvironment,rows map[string]typedIRSelectedListPackage,
     source map[string]bool,planned map[string]typedIRArchivedModulePin,direct map[string][]string,pin typedIRArchivedGraphPin,
     modules map[string]*typedIRArchivedModuleSnapshot,failedModules map[string]error,main string)*typedIRArchiveDiagnosticCheckedSource{
-    report,_:=typedIRArchiveCheckedSourceRegistry(root,profile,rows,source,planned,direct,pin,modules,failedModules,main)
+    return typedIRArchiveDiagnosticCheckSourceWithCensus(root,profile,rows,source,planned,direct,pin,modules,failedModules,main,false,"",false)
+}
+
+func typedIRArchiveDiagnosticCheckSourceWithCensus(root string,profile typedIRGoEnvironment,rows map[string]typedIRSelectedListPackage,
+    source map[string]bool,planned map[string]typedIRArchivedModulePin,direct map[string][]string,pin typedIRArchivedGraphPin,
+    modules map[string]*typedIRArchivedModuleSnapshot,failedModules map[string]error,main string,censusOnly bool,focus string,localBody bool)*typedIRArchiveDiagnosticCheckedSource{
+    report,_:=typedIRArchiveCheckedSourceRegistryWithCensus(root,profile,rows,source,planned,direct,pin,modules,failedModules,main,censusOnly,focus,localBody)
     return report
 }
 
@@ -267,10 +323,27 @@ func typedIRArchiveDiagnosticCheckSource(root string,profile typedIRGoEnvironmen
 func typedIRArchiveCheckedSourceRegistry(root string,profile typedIRGoEnvironment,rows map[string]typedIRSelectedListPackage,
     source map[string]bool,planned map[string]typedIRArchivedModulePin,direct map[string][]string,pin typedIRArchivedGraphPin,
     modules map[string]*typedIRArchivedModuleSnapshot,failedModules map[string]error,main string)(result *typedIRArchiveDiagnosticCheckedSource,registry *typedIRLoader){
-    result=&typedIRArchiveDiagnosticCheckedSource{Schema:"go2rust-archive-diagnostic-checked-source/v1",Packages:[]typedIRArchiveDiagnosticSourcePackage{}}
+    return typedIRArchiveCheckedSourceRegistryWithCensus(root,profile,rows,source,planned,direct,pin,modules,failedModules,main,false,"",false)
+}
+
+func typedIRArchiveCheckedSourceRegistryWithCensus(root string,profile typedIRGoEnvironment,rows map[string]typedIRSelectedListPackage,
+    source map[string]bool,planned map[string]typedIRArchivedModulePin,direct map[string][]string,pin typedIRArchivedGraphPin,
+    modules map[string]*typedIRArchivedModuleSnapshot,failedModules map[string]error,main string,censusOnly bool,focus string,localBody bool)(result *typedIRArchiveDiagnosticCheckedSource,registry *typedIRLoader){
+    result=&typedIRArchiveDiagnosticCheckedSource{Schema:"go2rust-archive-diagnostic-checked-source/v1",CensusOnly:censusOnly,Packages:[]typedIRArchiveDiagnosticSourcePackage{}}
+    var base *typedIRArchiveFocusedBaseBudget
+    var cachedFileSHA map[*ast.File]string
+    if censusOnly&&focus!=""{
+        base=&typedIRArchiveFocusedBaseBudget{}
+        cachedFileSHA=map[*ast.File]string{}
+        defer func(){if result!=nil{work:=base.work;result.FocusedBaseWork=&work}}()
+    }
+    refuseBase:=func(err error)*typedIRArchiveDiagnosticCheckedSource{
+        return &typedIRArchiveDiagnosticCheckedSource{Schema:"go2rust-archive-diagnostic-checked-source/v1",CensusOnly:censusOnly,
+            Failure:err.Error(),Packages:[]typedIRArchiveDiagnosticSourcePackage{}}
+    }
     // No incomplete scratch escapes if a source-only checker itself cannot
     // form the census. The ordinary first refusal is owned by the caller.
-    defer func(){if r:=recover();r!=nil{registry=nil;result=&typedIRArchiveDiagnosticCheckedSource{Schema:"go2rust-archive-diagnostic-checked-source/v1",Failure:"independent source checker interrupted",Packages:[]typedIRArchiveDiagnosticSourcePackage{}}}}()
+    defer func(){if r:=recover();r!=nil{registry=nil;result=&typedIRArchiveDiagnosticCheckedSource{Schema:"go2rust-archive-diagnostic-checked-source/v1",CensusOnly:censusOnly,Failure:"independent source checker interrupted",Packages:[]typedIRArchiveDiagnosticSourcePackage{}}}}()
     c:=&Compiler{root:root,fs:token.NewFileSet(),pkgs:map[string]*Package{},files:map[string][]byte{},workspaceOff:true}
     l:=&typedIRLoader{c:c,sizes:types.SizesFor("gc","amd64"),captured:map[*ast.File][]byte{},archivedImplicitLanguage:map[*Package]string{}}
     l.external=importer.ForCompiler(c.fs,"gc",func(n string)(io.ReadCloser,error){
@@ -290,12 +363,22 @@ func typedIRArchiveCheckedSourceRegistry(root string,profile typedIRGoEnvironmen
         entries[name]=item
         authority:=planned[name]
         if failure:=failedModules[authority.Path];failure!=nil{item.Status="blocked_by_module";item.Failure=failure.Error();continue}
-        p,files,err:=typedIRArchiveDiagnosticSourceOwner(root,profile,row,authority,modules[authority.Path],pin,direct[name],l)
-        if err!=nil{item.Status="source_refused";item.Failure=err.Error();continue}
+        p,files,err:=typedIRArchiveDiagnosticSourceOwner(root,profile,row,authority,modules[authority.Path],pin,direct[name],l,base,cachedFileSHA)
+        if err!=nil{
+            if _,limit:=err.(*typedIRArchiveFocusedBaseLimit);limit{return refuseBase(err),nil}
+            item.Status="source_refused";item.Failure=err.Error();continue
+        }
         if c.pkgs[name]!=nil{item.Status="source_refused";item.Failure="duplicate selected diagnostic source owner";continue}
         c.pkgs[name]=p;physical[name]=files
         for _,f:=range p.Files{
-            v:=files[f];item.Sources=append(item.Sources,typedIRArchiveDiagnosticSourceFile{v.logical,externalSHA(v.raw),len(v.raw)})
+            v:=files[f]
+            digest:=""
+            if base!=nil{
+                digest=cachedFileSHA[f]
+                if digest==""{return refuseBase(fmt.Errorf("missing focused base checked parser digest")),nil}
+                if err:=base.spendFileRow(v.logical,digest);err!=nil{return refuseBase(err),nil}
+            }else{digest=externalSHA(v.raw)}
+            item.Sources=append(item.Sources,typedIRArchiveDiagnosticSourceFile{v.logical,digest,len(v.raw)})
         }
     }
     // A failed selected source owner never falls back to export data.
@@ -339,8 +422,17 @@ func typedIRArchiveCheckedSourceRegistry(root string,profile typedIRGoEnvironmen
             rows:=[]typedIRArchiveDiagnosticSourceDeclaration{};ids:=map[string]bool{}
             for _,f:=range owner.Files{for _,node:=range f.Decls{
                 decl,ok:=node.(*ast.FuncDecl);if !ok{continue}
-                row,e:=typedIRArchiveDiagnosticSourceDeclarationFor(l,owner,f,physical[name][f],decl,main)
+                var row typedIRArchiveDiagnosticSourceDeclaration
+                var e error
+                if base==nil{row,e=typedIRArchiveDiagnosticSourceDeclarationFor(l,owner,f,physical[name][f],decl,main)
+                }else{
+                    digest:=cachedFileSHA[f]
+                    if digest==""{return refuseBase(fmt.Errorf("missing focused base checked parser digest")),nil}
+                    row,e=typedIRArchiveDiagnosticSourceDeclarationWithReceipt(l,owner,f,physical[name][f],decl,main,digest,base.spendHash,base.typeText)
+                    if _,bounded:=e.(*typedIRArchiveFocusedBaseLimit);bounded{return refuseBase(e),nil}
+                }
                 if e!=nil||ids[row.ID]{item.Status="source_typechecked_declaration_census_refused";item.Failure="different exact checked source-only declaration census";valid=false;break}
+                if base!=nil{if err:=base.spendRow(row);err!=nil{return refuseBase(err),nil}}
                 ids[row.ID]=true;rows=append(rows,row)
             };if !valid{break}}
             if valid{
@@ -356,6 +448,12 @@ func typedIRArchiveCheckedSourceRegistry(root string,profile typedIRGoEnvironmen
     }
     for _,name:=range names{if item:=entries[name];item!=nil{result.Packages=append(result.Packages,*item)}}
     result.Complete=true
+    // A census-only receipt deliberately has no graph claims and never
+    // returns a checked registry to any source-ownership acquisition.
+    if censusOnly{
+        if focus!=""{result.FocusedSourceCalls=typedIRArchiveDiagnosticFocusCalls(l,rows,entries,physical,cachedFileSHA,main,focus,localBody)}
+        return result,nil
+    }
     result.SourceCalls=typedIRArchiveDiagnosticCallSites(l,entries,physical,main)
     result.SourceReferences=typedIRArchiveDiagnosticReferenceCensus(l,entries,physical,main)
     result.StartupRoots=typedIRArchiveDiagnosticStartupRootCensus(l,profile,rows,direct,entries,physical,main)

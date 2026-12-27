@@ -93,6 +93,15 @@ func buildTypedIRInstanceGraphWithArchiveCutObservation(order []*Package,roots [
 // expansion. Only the actual ordinary program preparation may explicitly
 // carry this matching ordinary-program eligibility, not a source policy.
 func buildTypedIRInstanceGraphWithOrdinaryProgram(order []*Package,roots []typedIRRoot,manual *typedIRManualPlan,sourceProgram *IRProgram,cut *typedIROwnedV11GraphObservation,ordinaryProgram *IRProgram)(*typedIRInstanceGraph,error) {
+ return buildTypedIRInstanceGraphWithFocusedLocal(order,roots,manual,sourceProgram,cut,ordinaryProgram,nil)
+}
+
+// Only the explicitly private, non-emitting focused diagnostic scope
+// can build this separate single-root graph with no startup expansion.
+func buildTypedIRInstanceGraphWithFocusedLocal(order []*Package,roots []typedIRRoot,manual *typedIRManualPlan,sourceProgram *IRProgram,cut *typedIROwnedV11GraphObservation,ordinaryProgram *IRProgram,focused *typedIRArchiveFocusLocalScope)(*typedIRInstanceGraph,error) {
+ if focused!=nil&&(manual!=nil||sourceProgram!=nil||cut!=nil||ordinaryProgram!=nil||!focused.matches(order,roots)){
+  return nil,fmt.Errorf("different actual private focused local body diagnostic graph")
+ }
  if ordinaryProgram!=nil{
   if !typedIRCheckedConstantEarlyReturnOrdinaryProgram(ordinaryProgram)||manual!=nil||sourceProgram!=nil||cut!=nil||
    len(order)!=len(ordinaryProgram.InitPackages){
@@ -197,6 +206,14 @@ func buildTypedIRInstanceGraphWithOrdinaryProgram(order []*Package,roots []typed
 			return nil,fmt.Errorf("instance graph: missing or duplicate typed package")
 		}
 		q.packages[p.Type]=p
+        if focused!=nil{
+            d,fn:=focused.root.decl,focused.root.origin
+            if p!=focused.root.owner||p.Info.Defs[d.Name]!=fn||fn.Origin()!=fn{return nil,fmt.Errorf("different actual focused local declaration")}
+            q.decls[fn]=typedIRDeclaration{p,d}
+            if err:=q.collectTemplateLocalTypes(p,d,fn);err!=nil{return nil,err}
+            if err:=q.collectLexicalOwnersIn(p,d);err!=nil{return nil,err}
+            continue
+        }
 		for _,f:=range p.Files {
 			for _,raw:=range f.Decls {
 				d,ok:=raw.(*ast.FuncDecl)
@@ -257,7 +274,7 @@ func buildTypedIRInstanceGraphWithOrdinaryProgram(order []*Package,roots []typed
  // Only the separately labeled source-only entry diagnostic can
  // omit startup expansion. The whole-program observation and every
  // ordinary graph still queue every actual original startup root.
- if cut==nil||!cut.entryOnly{
+ if focused==nil&&(cut==nil||!cut.entryOnly){
 	for _,p:=range q.order {
         selectedInitializer:=len(p.Info.InitOrder)!=0
         if cut!=nil&&cut.retainedStartup!=nil{

@@ -122,8 +122,11 @@ func typedIRLoopFresh(p *Package,n ast.Node)(bool,error) {
 }
 
 func(q *typedIRInstanceGraph) collectLexicalOwners(p *Package,f *ast.File) error {
-	parent:=parentNodes(f)
-	for n:=range ast.Preorder(f) {
+    return q.collectLexicalOwnersIn(p,f)
+}
+func(q *typedIRInstanceGraph) collectLexicalOwnersIn(p *Package,root ast.Node) error {
+	parent:=parentNodes(root)
+	for n:=range ast.Preorder(root) {
 		switch x:=n.(type) {
 		case *ast.FuncDecl,*ast.FuncLit:
 			q.lexicalParent[n]=typedIRNearestOwner(parent,n)
