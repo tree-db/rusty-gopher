@@ -102,6 +102,7 @@ type typedIRArchiveLocalFragmentObservation struct{
     Receipt *typedIRFocusedLocalFragmentReceipt `json:"receipt,omitempty"`
     MethodReceipt *typedIRFocusedLocalMethodFragmentReceipt `json:"method_receipt,omitempty"`
     SearchMethodReceipt *typedIRFocusedLocalSearchMethodFragmentReceipt `json:"search_method_receipt,omitempty"`
+    MutationMethodReceipt *typedIRFocusedLocalMutationMethodFragmentReceipt `json:"mutation_method_receipt,omitempty"`
 }
 type typedIRArchiveDiagnosticLocalBodyReport struct {
     Schema string `json:"schema"`
@@ -1053,7 +1054,7 @@ func typedIRArchiveDiagnosticLocalBodySelected(l *typedIRLoader,rows map[string]
     out.Status="local_ir_checked"
     if fragment{
         if mutation!=nil{
-            out.Fragment=&typedIRArchiveLocalFragmentObservation{Status:"refused",Failure:"focused receiver mutation is verified local IR only"}
+            out.Fragment=typedIRObserveFocusedLocalMutationMethodFragment(l,entries,p,bindings,frame,root,scope,focus,out,budget)
         }else if endianAppend!=nil{
             out.Fragment=&typedIRArchiveLocalFragmentObservation{Status:"refused",Failure:"focused endian append is verified local IR only"}
         }else if methodOwner!=nil{

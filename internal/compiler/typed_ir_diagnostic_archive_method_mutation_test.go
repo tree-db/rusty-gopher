@@ -4,6 +4,8 @@ import (
     "encoding/json"
     "os"
     "path/filepath"
+    "reflect"
+    "regexp"
     "runtime"
     "strings"
     "testing"
@@ -160,13 +162,33 @@ func(h *ResetOwner) WrongZero(){if h==nil{return};h.Code=1}
     ordinals:=[]int{1,2,3,4}
     verify(run("reset",owner+"Reset",false),fields,types,ordinals)
     verify(run("named-reset",named+"Reset",false),[]string{"Code","Values"},[]string{"example.test/base.NamedCount","example.test/base.NamedSlice"},[]int{0,1})
-    fragment:=run("reset-fragment-not-granted",owner+"Reset",true)
-    verify(fragment,fields,types,ordinals)
-    if fragment.Fragment==nil||fragment.Fragment.Status!="refused"||
-        !strings.Contains(fragment.Fragment.Failure,"verified local IR only")||fragment.Fragment.Receipt!=nil||
-        fragment.Fragment.MethodReceipt!=nil||fragment.Fragment.SearchMethodReceipt!=nil{
-        t.Fatal("receiver mutation acquired a source emission grant")
+    // Source-only fresh fragment gate. The prior local source proof
+    // remains independently tested above; no native/Rust execution here.
+    verifyFragment:=func(local *typedIRArchiveDiagnosticLocalBodyReport,writes int,views int){
+        t.Helper()
+        fragment:=local.Fragment
+        if fragment==nil||fragment.Status!="fragment_rendered"||fragment.Failure!=""||fragment.Receipt!=nil||
+            fragment.MethodReceipt!=nil||fragment.SearchMethodReceipt!=nil||fragment.MutationMethodReceipt==nil{
+            t.Fatalf("different actual private mutation fragment outcome: %+v",fragment)
+        }
+        r:=fragment.MutationMethodReceipt
+        first,rest,ok:=strings.Cut(r.Rust,"\n")
+        signature:="^pub fn "+regexp.QuoteMeta(r.RustSymbol)+`\(mut [A-Za-z_][A-Za-z0-9_]*: `+regexp.QuoteMeta(r.Receiver.RustType)+`\) -> \(\) \{$`
+        if !ok||rest==""||!regexp.MustCompile(signature).MatchString(first)||!strings.HasPrefix(r.Receiver.RustType,"crate::go_memory::Ptr<")||
+            len(r.Params)!=0||len(r.Results)!=0||r.Declaration!=*local.Declaration||r.StartupAuthority||r.ApplicationAuthority||
+            !reflect.DeepEqual(r.Mutation,*local.MethodMutation)||len(r.Mutation.Writes)!=writes||
+            r.RustSHA256!=externalSHA([]byte(r.Rust))||r.TypesRustSHA256!=externalSHA([]byte(r.TypesRust))||
+            len(r.Records)==0||len(r.RuntimeAssets)==0||len(r.MetadataOnlyTypes)!=0||
+            strings.Count(r.Rust,".view(")!=views||strings.Count(r.Rust,".store(")<writes{
+            t.Fatalf("different exact checked private mutation source/ABI/assets: %+v",r)
+        }
     }
+    fragment:=run("reset-fragment",owner+"Reset",true)
+    verify(fragment,fields,types,ordinals)
+    verifyFragment(fragment,4,3)
+    namedFragment:=run("named-reset-fragment",named+"Reset",true)
+    verify(namedFragment,[]string{"Code","Values"},[]string{"example.test/base.NamedCount","example.test/base.NamedSlice"},[]int{0,1})
+    verifyFragment(namedFragment,2,1)
     for _,method:=range []string{"NoGuard","WrongGuard","WrongHigh","WrongFull","CrossField","Address","Backing","Duplicate","WrongZero"}{
         adjacent:=run(method,owner+method,false)
         if adjacent.Status!="refused"||adjacent.Failure==""||adjacent.MethodMutation!=nil||adjacent.StartupExpanded||adjacent.EmissionAuthority||
