@@ -4,11 +4,12 @@ import (
  "go/token"
 )
 
-// Only an actual immediately invoked function literal with a complete
-// checked explicit data ABI and either no environment or a separately
-// proved private lexical cell environment belongs to this receipt.
-// Retained, escaping, spawned and opaque callable origins keep their
-// previous independent boundaries. This source/IR evidence is cached
+// Only actual checked function literal callsites with a complete data
+// ABI belong to this receipt. Immediate forms may have no environment
+// or separately proved private lexical cells; the separate immutable
+// local retained form is capture-free and materializes its results.
+// Escaping, spawned and opaque callable origins keep their independent
+// boundaries. This source/IR evidence is cached
 // for one immutable region-planning transaction, not itself a grant
 // of either ordinary or shared representation.
 type typedIRRegionImmediateClosureEffects struct{
@@ -19,6 +20,7 @@ type typedIRRegionImmediateClosureEffects struct{
  captures map[*IRFunction]typedIRRegionImmediateCaptureReceipt
  captureOwners map[IRSymbolID]*IRFunction
  captureLocals map[*IRFunction]map[IRSymbolID]bool
+ retained map[*IRFunction]*typedIRRetainedLocalCallableReceipt
  files *typedIRRecursiveMethodFileIndex
  indices map[*IRFunction]*typedIRStaticCallableIndex
 }
@@ -27,9 +29,12 @@ func prepareTypedIRRegionImmediateClosures(b *typedIRInstanceBindings)(*typedIRR
  p:=b.Program
  result:=&typedIRRegionImmediateClosureEffects{bindings:b,edges:map[typedIRParentRegionSite]*IRFunction{},
   invocations:map[typedIRParentRegionSite]*IRFunction{},targets:map[*IRFunction]bool{},indices:map[*IRFunction]*typedIRStaticCallableIndex{},
-  captures:map[*IRFunction]typedIRRegionImmediateCaptureReceipt{},captureOwners:map[IRSymbolID]*IRFunction{},captureLocals:map[*IRFunction]map[IRSymbolID]bool{}}
+  captures:map[*IRFunction]typedIRRegionImmediateCaptureReceipt{},captureOwners:map[IRSymbolID]*IRFunction{},captureLocals:map[*IRFunction]map[IRSymbolID]bool{},
+  retained:map[*IRFunction]*typedIRRetainedLocalCallableReceipt{}}
+ var retainedCensus *typedIRRetainedMethodCensus
  for _,f:=range p.Functions{
   if f==nil||p.Function(f.Symbol)!=f||len(f.Blocks)<2||f.Entry==0||int(f.Entry)>=len(f.Blocks){return nil,false}
+  var retainedFrame *typedIRRetainedMethodFrame
   for _,block:=range f.Blocks[1:]{for j,ctor:=range block.Instrs{
    if ctor.Op!=IRMakeClosure{continue}
    if f.Closure!=0||f.InitOwner||f.Decl==nil||f.Body==nil||ctor.Closure==0||ctor.Instance!=f.Instance||
@@ -47,6 +52,24 @@ func prepareTypedIRRegionImmediateClosures(b *typedIRInstanceBindings)(*typedIRR
    value:=ctor.Results[0];formation:=typedIRStaticCallablePosition{block.ID,j}
    if ix.positions[value]!=formation||!ix.instructionAt(formation,ctor){return nil,false}
    use:=ix.base.uses[value]
+   if use.forbidden{
+    if retainedFrame==nil{
+     if retainedCensus==nil{retainedCensus=newTypedIRRetainedMethodCensus(p)}
+     retainedFrame=newTypedIRRetainedMethodFrame(ix,retainedCensus)
+     if retainedFrame==nil{return nil,false}
+    }
+    receipt,ok:=retainedFrame.proveLocalCallable(ctor,formation,typedIRRetainedCapturefreeLiteralConstructor,typedIRRetainedCapturefreeLiteralInvocation)
+    if !ok||receipt==nil||receipt.owner!=f||receipt.target==nil||result.targets[receipt.target]||
+       receipt.formation!=formation||len(receipt.sites)!=len(receipt.calls)+1||len(receipt.calls)==0{return nil,false}
+    target:=receipt.target
+    for k,site:=range receipt.sites{
+     if result.edges[site]!=nil||result.invocations[site]!=nil{return nil,false}
+     result.edges[site]=target
+     if k!=0{result.invocations[site]=target}
+    }
+    result.retained[target]=receipt;result.targets[target]=true
+    continue
+   }
    invocation:=typedIRStaticCallablePosition{use.block,use.index};call:=use.consumer
    if use.forbidden||use.calls!=1||invocation.block!=formation.block||!ix.dominates(formation,invocation)||
       !ix.instructionAt(invocation,call)||call.Op!=IRCall||call.Callee!=value||call.Ellipsis||
