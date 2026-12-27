@@ -46,6 +46,48 @@ func(x *typedIRRetainedFormalTransferIndex) directSendContext(index *typedIRStat
  return x.directResultContext(index,ce).send
 }
 
+// Recover the required actual checked destination directly from the
+// original source consumer, before consulting any physical result
+// conversion. A moved or missing conversion cannot define its own
+// contextual assignment requirement. Interface representation
+// boxing remains independently owned by the existing ordinary plan.
+func typedIRRetainedCheckedResultDestination(proof *typedIRExplicitReceiverStorage,context typedIRRetainedFormalResultConsumer)types.Type{
+ if proof==nil||context.operand==nil{return nil}
+ if stmt:=context.send;stmt!=nil{
+  if context.literal!=nil||stmt.Value!=context.operand{return nil}
+  actual:=proof.actual(stmt.Chan)
+  if actual==nil{return nil}
+  channel,ok:=types.Unalias(actual).Underlying().(*types.Chan)
+  if !ok||channel.Dir()==types.RecvOnly{return nil};return channel.Elem()
+ }
+ literal:=context.literal
+ if literal==nil{return nil}
+ actual:=proof.actual(literal)
+ if actual==nil{return nil}
+ var destination types.Type
+ for j,el:=range literal.Elts{
+  operand:=el
+  if keyed,ok:=el.(*ast.KeyValueExpr);ok{operand=keyed.Value}
+  if operand!=context.operand{continue}
+  if destination!=nil{return nil}
+  switch aggregate:=types.Unalias(actual).Underlying().(type){
+  case *types.Slice:destination=aggregate.Elem()
+  case *types.Array:destination=aggregate.Elem()
+  case *types.Map:destination=aggregate.Elem() // a typed requirement only, not structural/box authority
+  case *types.Struct:
+   ordinal:=j
+   if keyed,ok:=el.(*ast.KeyValueExpr);ok{
+    var proved bool;ordinal,proved=proof.literalField(literal,keyed.Key,aggregate)
+    if !proved{return nil}
+   }
+   if ordinal<0||ordinal>=aggregate.NumFields(){return nil}
+   destination=aggregate.Field(ordinal).Type()
+  default:return nil
+  }
+ }
+ return destination
+}
+
 // Discover the actual first source operand producer rather than a
 // guessed span boundary. The subsequent complete checked footprint
 // must own every physical row up to the actual value.
@@ -102,6 +144,35 @@ func(x *typedIRRetainedFormalTransferIndex) addDirectPostResultConversion(index 
   conversionSpan=index.p.SpanNode(context.operand)
   if conversionSpan.File!=call.Span.File||conversionSpan.Start>call.Span.Start||conversionSpan.End<call.Span.End{return false}
  }
+ p,f,b,source:=index.p,index.f,index.bindings,index.base.source
+ proof:=&typedIRExplicitReceiverStorage{b:b,p:p,f:f,index:index,source:source,
+  activeValues:map[IRValueID]bool{},activePlaces:map[IRPlaceID]bool{},operandBlock:invocation.block}
+ var checkedDestination types.Type
+ if context.operand!=nil{
+  checkedDestination=typedIRRetainedCheckedResultDestination(proof,context)
+  actual:=proof.actual(context.operand)
+  if checkedDestination==nil||actual==nil||len(call.Results)!=1||sig.Results().Len()!=1||
+     !typedIRMethodSiteIdentical(actual,sig.Results().At(0).Type())||!types.AssignableTo(actual,checkedDestination){return false}
+  // Only ordinary data-to-data implicit assignments need this
+  // IRConvert custody. Existing ordinary interface boxes retain
+  // their separate representation proof, not this authority.
+  if typedIRRegionImmediateMethodData(actual)&&typedIRRegionImmediateMethodData(checkedDestination){
+   frame:=x.frame(f);result:=call.Results[0]
+   if frame==nil||frame.index!=index||frame.census==nil{return false}
+   if !types.Identical(actual,checkedDestination){
+    if frame.nonInput[result]||len(frame.inputUses[result])!=1||frame.inputUses[result][0]!=conversionAt||
+       conversionAt.index>=len(block.Instrs)||block.Instrs[conversionAt.index].Op!=IRConvert||
+       block.Instrs[conversionAt.index].Span!=conversionSpan{return false}
+   }else{
+    // The checked assignment has identical types, so a physical
+    // conversion of its actual result is not an implicit assignment
+    // owned by this context, wherever that row has been placed.
+    for _,at:=range frame.inputUses[result]{
+     op,ok:=frame.instruction(at);if !ok||op.Op==IRConvert{return false}
+    }
+   }
+  }
+ }
  if conversionAt.index>=len(block.Instrs){return true}
  conversion:=block.Instrs[conversionAt.index]
  if conversion.Op!=IRConvert{return true}
@@ -114,7 +185,6 @@ func(x *typedIRRetainedFormalTransferIndex) addDirectPostResultConversion(index 
  if context.operand==nil||(context.send==nil)==(context.literal==nil)||len(call.Results)!=1||sig.Results().Len()!=1||
     len(conversion.Inputs)!=1||conversion.Inputs[0]!=call.Results[0]||len(conversion.Results)!=1||
     len(conversion.Places)!=0||conversion.Symbol!=0||!typedIRRetainedPlainLocalEffect(conversion)||expected[conversionAt]{return false}
- p,f,b,source:=index.p,index.f,index.bindings,index.base.source
  frame:=x.frame(f)
  result,converted:=call.Results[0],conversion.Results[0]
  if frame==nil||frame.index!=index||frame.census==nil||frame.nonInput[result]||frame.nonInput[converted]||
@@ -123,9 +193,8 @@ func(x *typedIRRetainedFormalTransferIndex) addDirectPostResultConversion(index 
  consumerAt:=frame.inputUses[converted][0]
  consumer,ok:=frame.instruction(consumerAt)
  if !ok||consumerAt.block!=invocation.block||!index.dominates(conversionAt,consumerAt){return false}
- proof:=&typedIRExplicitReceiverStorage{b:b,p:p,f:f,index:index,source:source,
-  activeValues:map[IRValueID]bool{},activePlaces:map[IRPlaceID]bool{},operandBlock:invocation.block}
  want:=typedIRMethodSiteValueType(p,f,converted)
+ if !typedIRMethodSiteIdentical(checkedDestination,want){return false}
  assignment,actual,ok:=proof.checkedAssignmentRoot(context.operand,conversionSpan,converted,want,consumerAt)
  if !ok||assignment!=result||!types.Identical(actual,sig.Results().At(0).Type())||
     types.Identical(actual,want)||!types.AssignableTo(actual,want)||

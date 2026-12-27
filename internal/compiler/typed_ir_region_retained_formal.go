@@ -16,11 +16,14 @@ type typedIRRetainedFormalTransfer struct{
  formal IRSymbolID
  argument int
  graph *typedIRRetainedCallableStorageGraph
+ group *typedIRRetainedFormalTransferGroup
+ sourceUse *ast.Ident
 }
 type typedIRRetainedFormalTransferIndex struct{
  bindings *typedIRInstanceBindings
  frame func(*IRFunction)*typedIRRetainedMethodFrame
- references map[IRSymbolID][]typedIRParentRegionSite
+ references map[IRSymbolID]map[typedIRParentRegionSite]bool
+ groups map[*IRFunction]*typedIRRetainedFormalTransferGroup
  argumentRows map[*IRFunction][]typedIRRetainedFormalArgumentOccurrence
  resultContexts map[*IRFunction]map[*ast.CallExpr]typedIRRetainedFormalResultConsumer
  attempted,valid bool
@@ -28,23 +31,26 @@ type typedIRRetainedFormalTransferIndex struct{
 
 // The complete physical reference census is independent of the
 // graph's traversal order and cached once in its immutable region
-// transaction. A selected private helper has exactly one real direct
-// site, never another reference or worker launch.
-func(x *typedIRRetainedFormalTransferIndex) soleReference(target *IRFunction,site typedIRParentRegionSite)bool{
+// transaction. Membership alone never grants a formal; all actual
+// references must later be accounted for by the complete direct group.
+func(x *typedIRRetainedFormalTransferIndex) actualReference(target *IRFunction,site typedIRParentRegionSite)bool{
  if x==nil||x.bindings==nil||x.bindings.Program==nil||target==nil{return false}
  p:=x.bindings.Program
  if !x.attempted{
   x.attempted=true
-  rows:=map[IRSymbolID][]typedIRParentRegionSite{}
+  rows:=map[IRSymbolID]map[typedIRParentRegionSite]bool{}
   for _,f:=range p.Functions{
-   if f==nil||p.Function(f.Symbol)!=f{return false}
+   if f==nil||p.Function(f.Symbol)!=f||len(f.Blocks)<2{return false}
    for k,block:=range f.Blocks[1:]{
     if block.ID!=IRBlockID(k+1){return false}
     for j,i:=range block.Instrs{
      if i.Symbol==0{continue}
      if int(i.Symbol)>=len(p.Symbols)||p.Symbols[i.Symbol].ID!=i.Symbol{return false}
      if p.Symbols[i.Symbol].Kind==IRSymbolFunc{
-      rows[i.Symbol]=append(rows[i.Symbol],typedIRParentRegionSite{f,block.ID,j})
+      site:=typedIRParentRegionSite{f,block.ID,j}
+      if rows[i.Symbol]==nil{rows[i.Symbol]=map[typedIRParentRegionSite]bool{}}
+      if rows[i.Symbol][site]{return false}
+      rows[i.Symbol][site]=true
      }
     }
    }
@@ -52,8 +58,7 @@ func(x *typedIRRetainedFormalTransferIndex) soleReference(target *IRFunction,sit
   x.references=rows;x.valid=true
  }
  if !x.valid||p.Function(target.Symbol)!=target{return false}
- refs:=x.references[target.Symbol]
- return len(refs)==1&&refs[0]==site
+ return x.references[target.Symbol][site]
 }
 
 // For an unchanged direct source callable with a real ABI parameter,
@@ -139,9 +144,8 @@ func(x *typedIRRetainedFormalTransferIndex) prove(caller *typedIRRetainedMethodF
  origin,ok:=source.Info.Uses[helperID].(*types.Func)
  if !ok||origin==nil||origin.Exported()||origin.Pkg()!=source.Type||origin.Parent()!=source.Type.Scope()||
     source.Info.Defs[helper.Decl.Name]!=origin{return fail()}
- lexical:=caller.census.checkedUses(source,origin)
  site:=typedIRParentRegionSite{f,invocation.block,invocation.index}
- if len(lexical)!=1||lexical[0]!=helperID||!x.soleReference(helper,site){return fail()}
+ if !x.actualReference(helper,site){return fail()}
  ident,ok:=ast.Unparen(actualCall.Args[argument]).(*ast.Ident)
  if !ok||source.Info.Uses[ident]!=object||p.SpanNode(ident)!=load.Span{return fail()}
  // The first-operand receipt retains its original lower bound and
@@ -166,11 +170,7 @@ func(x *typedIRRetainedFormalTransferIndex) prove(caller *typedIRRetainedMethodF
   // this common physical tail. The indirect receipt remains distinct.
   if !typedIRCheckedSameBlockInvocationConversionTail(ix,previous,invocation,converted,call){return fail()}
  }else if !x.orderedDirectArguments(ix,actualCall,call,helperSig,argument,position,invocation){return fail()}
- frame:=x.frame(helper)
- if frame==nil||frame.census!=caller.census{return fail()}
- formal,ok:=x.formalRoot(frame,sig,argument)
- if !ok||formal==nil{return fail()}
- graph,ok:=frame.walkCallableStorage(formal,target,sig,typedIRRetainedMaterializedInvocation,nil)
- if !ok||graph==nil||graph.transfer!=nil||len(graph.storage)==0||len(graph.calls)==0{return fail()}
- return &typedIRRetainedFormalTransfer{caller:f,helper:helper,load:position,call:invocation,formal:formal.slot,argument:argument,graph:graph},ident,true
+ edge,ok:=x.registerDirectGroup(caller,helper,target,sig,source,origin,helperID,argument,position,invocation)
+ if !ok||edge==nil{return fail()}
+ return edge,ident,true
 }

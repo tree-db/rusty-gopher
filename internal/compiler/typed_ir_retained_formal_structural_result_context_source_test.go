@@ -192,9 +192,95 @@ func main(){
     reject("wrong original wrapper conversion span")
     restore()
    }
+   if tc.name=="slice-first"{
+    // Both the original post-call assignment and the following
+    // alternate slice load are independent physical SSA producers
+    // consumed by the later literal. Shift only their order and
+    // give the conversion the enclosing literal's valid span. The
+    // selected source still requires its actual contextual result
+    // conversion: it cannot disappear outside bare/wrapper census.
+    other:=ix.positions[consumer.Inputs[1]]
+    if other.block!=convertAt.block||other.index!=convertAt.index+1||other.index>=consumerAt.index{
+     t.Fatal("actual consecutive independent next literal operand missing")
+    }
+    row:=block.Instrs[other.index]
+    if row.Op!=IRLoad||len(row.Results)!=1||row.Results[0]!=consumer.Inputs[1]||len(row.Inputs)!=0{
+     t.Fatal("actual independent evaluated alternative load differs")
+    }
+    moved:=conversion;moved.Span=p.SpanNode(context.literal)
+    // Restore both physical rows even if the adverse proof reports.
+    restoreMove:=func(){block.Instrs[convertAt.index]=conversion;block.Instrs[other.index]=row};defer restoreMove()
+    block.Instrs[convertAt.index]=row
+    block.Instrs[other.index]=moved
+    changed:=newTypedIRStaticCallableIndex(b,entry,newTypedIRRecursiveMethodFileIndex(p))
+    if changed==nil||!typedIRCheckedSameBlockInvocationConversionTail(changed,edge.load,edge.call,nil,call){
+     t.Fatal("actual original direct arguments/tail must remain exact under result mutation")
+    }
+    first:=changed.positions[call.Inputs[0]]
+    rows:=map[typedIRStaticCallablePosition]bool{first:true,edge.load:true,edge.call:true}
+    oldWindow:=&typedIRRetainedFormalTransferIndex{bindings:b}
+    if !oldWindow.completeDirectArgumentRows(changed,p.SpanNode(context.operand),rows){
+     t.Fatal("actual original bare/wrapper span roster would already reject moved conversion")
+    }
+    reject("moved contextual conversion with enclosing source span")
+    restoreMove()
+   }
    if e:=verifyTypedIR(p);e!=nil{t.Fatal("actual original checked source did not restore",e)}
    inspect()
   })
+ }
+}
+
+// The exact checked source may require no implicit assignment at
+// all. Preserve the existing selected formal call receipt when its
+// named result already has the original structural element type.
+func TestTypedIRRetainedSameTypedLiteralResultNeedsNoConversion(t *testing.T){
+ p,b,_:=typedIRCheckedParentDynamicRegionCommand(t,`package main
+type Result []int
+type Ledger struct{ Rows Result }
+func(l Ledger) Add(n int) Result{l.Rows[0]+=n;return l.Rows}
+func apply(n int,f func(int) Result) Result{return f(n)}
+func worker(out chan any){out<-uint16(6)}
+func main(){
+ old:=Result{2,3}
+ alternate:=Result{8,9}
+ owner:=Ledger{Rows:old}
+ root:=owner.Add
+ copied:=root
+ out:=make(chan any,1);go worker(out)
+ pair:=[]Result{(apply(5,copied)),alternate}
+ println(pair[0][0],pair[1][0],old[0],(<-out).(uint16))
+}
+`)
+ entry:=p.Function(p.Entry)
+ if entry==nil{t.Fatal("actual ordinary caller missing")}
+ closures,ok:=prepareTypedIRRegionImmediateClosures(b)
+ if !ok||closures==nil{t.Fatal("actual no-literal callable inventory missing")}
+ edges,targets,ok:=typedIRRegionImmediateMethodsWithClosures(b,closures)
+ if !ok||len(edges)!=2||len(targets)!=1||len(closures.retainedMethodCopies)!=1{
+  t.Fatal("identical checked structural destination should preserve original selected formal source receipt")
+ }
+ var edge *typedIRRetainedFormalTransfer
+ for _,receipt:=range closures.retainedMethodCopies{if receipt!=nil{edge=receipt.transfer}}
+ if edge==nil||edge.caller!=entry||edge.argument!=1{t.Fatal("actual retained later formal call missing")}
+ call:=entry.Blocks[edge.call.block].Instrs[edge.call.index]
+ index:=newTypedIRStaticCallableIndex(b,entry,newTypedIRRecursiveMethodFileIndex(p))
+ if index==nil||len(call.Results)!=1{t.Fatal("actual selected result index missing")}
+ expr,source,_,ok:=index.base.sourceLookup(call.Span,func(e ast.Expr)bool{_,yes:=e.(*ast.CallExpr);return yes})
+ if !ok||source!=index.base.source{t.Fatal("actual selected checked original invocation missing")}
+ x:=&typedIRRetainedFormalTransferIndex{bindings:b}
+ context:=x.directResultContext(index,expr.(*ast.CallExpr))
+ if context.literal==nil||context.operand==nil||p.SpanNode(context.operand)==call.Span{
+  t.Fatal("actual original parenthesized literal operand differs")
+ }
+ frame:=newTypedIRRetainedMethodFrame(index,newTypedIRRetainedMethodCensus(p))
+ if frame==nil||len(frame.inputUses[call.Results[0]])!=1{t.Fatal("actual unique direct literal result consumer missing")}
+ consumer,ok:=frame.instruction(frame.inputUses[call.Results[0]][0])
+ literalType,yes:=types.Unalias(source.Info.TypeOf(context.literal)).Underlying().(*types.Slice)
+ if !ok||!yes||consumer.Op!=IRComposite||len(consumer.Inputs)!=2||consumer.Inputs[0]!=call.Results[0]||
+    !types.Identical(literalType.Elem(),source.Info.TypeOf(context.operand))||
+    !types.Identical(literalType.Elem(),typedIRMethodSiteValueType(p,entry,call.Results[0])){
+  t.Fatal("actual identical original type and result consumed directly without contextual conversion differs")
  }
 }
 
