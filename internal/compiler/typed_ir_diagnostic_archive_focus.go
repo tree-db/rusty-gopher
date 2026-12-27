@@ -42,6 +42,7 @@ type typedIRArchiveDiagnosticFocusedCalls struct {
     TypeDisplayBudgetBytes int `json:"type_display_budget_bytes"`
     ReceiptBudgetBytes int `json:"receipt_budget_bytes"`
     LocalBodyRequested bool `json:"local_body_requested,omitempty"`
+    LocalFragmentRequested bool `json:"local_fragment_requested,omitempty"`
     LocalBody *typedIRArchiveDiagnosticLocalBodyReport `json:"local_body,omitempty"`
 }
 
@@ -74,10 +75,10 @@ type typedIRArchiveFocusIndex struct {
 }
 
 func typedIRArchiveDiagnosticFocusCalls(l *typedIRLoader,rows map[string]typedIRSelectedListPackage,entries map[string]*typedIRArchiveDiagnosticSourcePackage,
-    physical map[string]map[*ast.File]typedIRArchiveDiagnosticPhysicalFile,cachedFileSHA map[*ast.File]string,main,root string,localBody bool)(out *typedIRArchiveDiagnosticFocusedCalls){
+    physical map[string]map[*ast.File]typedIRArchiveDiagnosticPhysicalFile,cachedFileSHA map[*ast.File]string,main,root string,localBody,fragment bool,fragmentProfile *typedIRStockProfile)(out *typedIRArchiveDiagnosticFocusedCalls){
     makeReport:=func()*typedIRArchiveDiagnosticFocusedCalls{
         return &typedIRArchiveDiagnosticFocusedCalls{Schema:"go2rust-archive-diagnostic-focused-source-calls/v1",
-            Root:root,Status:"incomplete",LocalBodyRequested:localBody,Bodies:[]typedIRArchiveDiagnosticSourceDeclaration{},Sites:[]typedIRArchiveDiagnosticFocusedCall{}}
+            Root:root,Status:"incomplete",LocalBodyRequested:localBody,LocalFragmentRequested:fragment,Bodies:[]typedIRArchiveDiagnosticSourceDeclaration{},Sites:[]typedIRArchiveDiagnosticFocusedCall{}}
     }
     out=makeReport()
     budget:=&typedIRArchiveFocusBudget{}
@@ -261,7 +262,7 @@ func typedIRArchiveDiagnosticFocusCalls(l *typedIRLoader,rows map[string]typedIR
     }
     out.Status="complete_static_census"
     out.Complete=true
-    if localBody{out.LocalBody=typedIRArchiveDiagnosticLocalBody(l,rows,entries,start,idx,out,budget)}
+    if localBody{out.LocalBody=typedIRArchiveDiagnosticLocalBody(l,rows,entries,start,idx,out,budget,fragment,fragmentProfile)}
     copyBudget(out)
     return out
 }
