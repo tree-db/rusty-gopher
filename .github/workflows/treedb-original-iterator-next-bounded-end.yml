@@ -1,0 +1,132 @@
+name: Original generated Iterator.Next bounded exclusive-end fresh native and Rust parity
+on:
+  pull_request:
+    paths:
+      - 'scripts/verify/qualify-original-iterator-next-bounded-end.py'
+      - 'testdata/typed_ir/treedb_original_iterator_next_bounded_end/native_next_probe.go'
+      - 'testdata/typed_ir/treedb_original_iterator_next_bounded_end/rust_next_adapter.template.rs'
+      - '.github/workflows/treedb-original-iterator-next-bounded-end.yml'
+permissions:
+  contents: read
+  actions: read
+jobs:
+  checked_live:
+    name: Fresh original whole Iterator.Next bounded exclusive-end state parity
+    if: ${{ github.head_ref == 'coverage/m-original-iterator-next-bounded-end' && github.base_ref == 'frozen/m-original-iterator-next-bounded-end-55496fea' && github.event.pull_request.head.repo.full_name == github.repository }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          persist-credentials: false
+          fetch-depth: 2
+      - name: Authenticate exact frozen candidate event and new live scope
+        shell: bash
+        env:
+          EVENT_HEAD: ${{ github.event.pull_request.head.sha }}
+          EVENT_BASE: ${{ github.event.pull_request.base.sha }}
+        run: |
+          set -euo pipefail
+          test "$EVENT_BASE" = 55496fea2cb7acfa3f94d717c4d359a65bc4d0ce
+          test "$(git --no-replace-objects rev-parse HEAD)" = "$GITHUB_SHA"
+          test "$(git --no-replace-objects rev-parse HEAD^1)" = "$EVENT_BASE"
+          test "$(git --no-replace-objects rev-parse HEAD^2)" = "$EVENT_HEAD"
+          test "$(git --no-replace-objects rev-parse "$EVENT_BASE^{tree}")" = 82226339eb8569cd8194756c04cae936977aae25
+          test "$(git --no-replace-objects rev-parse 'HEAD^{tree}')" = "$(git --no-replace-objects rev-parse "$EVENT_HEAD^{tree}")"
+          expected="$(printf '%s\n' \
+            'scripts/verify/qualify-original-iterator-next-bounded-end.py' \
+            'testdata/typed_ir/treedb_original_iterator_next_bounded_end/native_next_probe.go' \
+            'testdata/typed_ir/treedb_original_iterator_next_bounded_end/rust_next_adapter.template.rs' \
+            '.github/workflows/treedb-original-iterator-next-bounded-end.yml' | LC_ALL=C sort)"
+          test "$(git diff --name-only --no-renames "$EVENT_BASE" "$EVENT_HEAD" | LC_ALL=C sort)" = "$expected"
+          test -z "$(git status --porcelain --untracked-files=all)"
+          printf '%s\n' "$expected" | while IFS= read -r path; do
+            test "$(git hash-object -- "$path")" = "$(git --no-replace-objects rev-parse "$EVENT_HEAD:$path")"
+          done
+      - uses: ./.github/actions/toolchain
+      - name: Build exact fresh compiler for private original source only
+        shell: bash
+        env:
+          GOENV: 'off'
+          GOWORK: 'off'
+          GOFLAGS: ''
+          GOEXPERIMENT: ''
+          GOOS: linux
+          GOARCH: amd64
+          GOAMD64: v1
+          GOTOOLCHAIN: local
+          GOTELEMETRY: 'off'
+          CGO_ENABLED: '0'
+          GOPROXY: 'off'
+          GONOPROXY: none
+          GOSUMDB: 'off'
+          GOVCS: '*:off'
+        run: |
+          set -euo pipefail
+          test "$(go env GOVERSION)" = 'go1.26.3'
+          go build -trimpath -buildvcs=false -o "$RUNNER_TEMP/iterator-next-bounded-end-compiler" .
+          test -z "$(git status --porcelain=v1 --untracked-files=all)"
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          repository: tree-db/treedb
+          ref: 2981ed978647a4c197912596e2581eec663cd9fd
+          path: .ci-inputs/original-iterator-next-bounded-end
+          persist-credentials: false
+          fetch-depth: 1
+          submodules: false
+          lfs: false
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          repository: minio/minlz-rs
+          ref: 46b55a4e86b79c6a11a69af23345277524996004
+          path: .ci-inputs/original-iterator-next-minlz
+          persist-credentials: false
+      - name: Fresh actual whole original generated Next source and improved physical custody
+        shell: bash
+        run: |
+          set -euo pipefail
+          proof="$RUNNER_TEMP/iterator-next-bounded-end-source"
+          python3 -IB scripts/verify/qualify-treedb-iterator-next-private-root-fragment.py \
+            --source "$(realpath .ci-inputs/original-iterator-next-bounded-end)" \
+            --compiler "$(realpath "$RUNNER_TEMP/iterator-next-bounded-end-compiler")" \
+            --go "$(realpath "$(command -v go)")" --compiler-source "$(realpath .)" \
+            --rustc "$(realpath "$(rustup which rustc)")" --out "$proof" --source-only-fragment
+          test -f "$proof/RESULT.json"
+      - name: Acquire exact earlier approved frozen synthetic DB input only
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          archive="$RUNNER_TEMP/iterator-next-bounded-end-writer.zip"
+          test ! -e "$archive"
+          curl --fail --location --silent --show-error --proto '=https' --proto-redir '=https' \
+            -H "Authorization: Bearer $GH_TOKEN" \
+            'https://api.github.com/repos/tree-db/rusty-gopher/actions/artifacts/17790590179/zip' -o "$archive"
+          test "$(wc -c < "$archive")" = 23347868
+          printf '%s  %s\n' 90b15a64a47f676f4ae3be940fef336cb9b2964acbdbce39c5e725b89998a9c6 "$archive" | sha256sum --check --strict
+      - name: Actual original native Next first, then same generated whole root in Go-free Rust D/R
+        shell: bash
+        run: |
+          set -euo pipefail
+          python3 -IB scripts/verify/qualify-original-iterator-next-bounded-end.py \
+            --repo "$(realpath .)" \
+            --original "$(realpath .ci-inputs/original-iterator-next-bounded-end)" \
+            --source-dir "$RUNNER_TEMP/iterator-next-bounded-end-source" \
+            --minlz "$(realpath .ci-inputs/original-iterator-next-minlz)" \
+            --writer "$RUNNER_TEMP/iterator-next-bounded-end-writer.zip" \
+            --go-tool "$(realpath "$(command -v go)")" \
+            --work "$RUNNER_TEMP/original iterator next bounded end work"
+      - name: Retain only fresh proof and exact actual streams; never publish old archive or executables
+        if: always()
+        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f
+        with:
+          name: original-iterator-next-bounded-end-live
+          retention-days: 14
+          if-no-files-found: warn
+          path: |
+            ${{ runner.temp }}/iterator-next-bounded-end-source/RESULT.json
+            ${{ runner.temp }}/iterator-next-bounded-end-source/diagnostics.json
+            ${{ runner.temp }}/iterator-next-bounded-end-source/translate.stdout
+            ${{ runner.temp }}/iterator-next-bounded-end-source/translate.stderr
+            ${{ runner.temp }}/original iterator next bounded end work/proof/*
