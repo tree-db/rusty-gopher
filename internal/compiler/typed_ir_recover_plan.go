@@ -38,7 +38,7 @@ type typedIRRecoverPlan struct{
 type typedIRRecoverFrame struct{
  calls,callbacks,funcTargets []*IRFunction
  literals []*IRFunction
- recoverSites,panicSites,divisionSites,sliceIndexSites []typedIRRecoverSite
+ recoverSites,panicSites,divisionSites,sliceIndexSites,sliceViewSites []typedIRRecoverSite
  nilSites,callNilSites []typedIRRecoverSite
  defers int
 }
@@ -481,6 +481,13 @@ func prepareTypedIRRecover(p *IRProgram,q *typedIRInterfacePlanner)*typedIRRecov
                 if sliceIndexes.headerSites[k]{continue}
              }
              if pl.Kind!=IRPlaceSymbol||!typedIRRecoverSame(p,pl.Type,f.Values[i.Results[0]].Type){return nil}
+          case IRSliceView:
+             if sliceIndexes==nil{return nil}
+             if _,ok:=sliceIndexes.views[k];!ok{return nil}
+             frame.sliceViewSites=append(frame.sliceViewSites,k)
+          case IRLen,IRCap:
+             if sliceIndexes==nil{return nil}
+             if _,ok:=sliceIndexes.observations[k];!ok{return nil}
           case IRMake:
              if sliceIndexes==nil||sliceIndexes.makeSite!=k{return nil}
           case IRStore:
@@ -616,7 +623,7 @@ func prepareTypedIRRecover(p *IRProgram,q *typedIRInterfacePlanner)*typedIRRecov
  walk=func(f *IRFunction)bool{
     if active[f]||frames[f]==nil{return false}
     if done[f]{return true};active[f]=true;a:=frames[f]
-    v:=len(a.panicSites)!=0||len(a.divisionSites)!=0||len(a.sliceIndexSites)!=0||len(a.nilSites)!=0||len(a.callNilSites)!=0
+    v:=len(a.panicSites)!=0||len(a.divisionSites)!=0||len(a.sliceIndexSites)!=0||len(a.sliceViewSites)!=0||len(a.nilSites)!=0||len(a.callNilSites)!=0
     edges:=append(append(append(append([]*IRFunction(nil),a.calls...),a.callbacks...),a.literals...),a.funcTargets...)
     for _,x:=range edges{if !walk(x){return false};v=v||may[x]}
     delete(active,f);done[f]=true;may[f]=v;return true
@@ -697,6 +704,21 @@ func(e irRustEmitter) recoverInstruction(i IRInstr)(string,bool,error){
  if s.program!=e.p||e.fn==nil||e.p.Function(e.fn.Symbol)!=e.fn{return bad()}
  k:=s.site(e)
  if s.sliceIndexes!=nil{
+   if _,ok:=s.sliceIndexes.observations[k];ok{
+      if !s.sliceIndexes.matchesView(e.p,k,i,true){return bad()}
+      return "",false,nil // ordinary len/cap on the exact checked view
+   }
+   if _,ok:=s.sliceIndexes.views[k];ok{
+      if !s.sliceIndexes.matchesView(e.p,k,i,false){return bad()}
+      base:="("+e.value(i.Inputs[0])+")"
+      lo,hi:="0i64",base+".len()";offset:=1
+      if i.BoundMask&1!=0{v,err:=e.memoryIndex(i.Inputs[offset]);if err!=nil{return "",true,err};lo=v;offset++}
+      if i.BoundMask&2!=0{v,err:=e.memoryIndex(i.Inputs[offset]);if err!=nil{return "",true,err};hi=v}
+      view,handled,err:=e.memorySliceView(i);if err!=nil{return "",true,err};if !handled{return bad()}
+      // Go's actual two-index slice checks high against capacity first,
+      // then low against high. Omitted high samples the live length.
+      return "{ let go_recover_low = "+lo+"; let go_recover_high = "+hi+"; let go_recover_cap = "+base+".cap(); "+e.value(i.Results[0])+" = if go_recover_high < 0 || go_recover_high > go_recover_cap { crate::go_recover::recover_slice_high_out_of_range(go_recover_high, go_recover_cap) } else if go_recover_low < 0 || go_recover_low > go_recover_high { crate::go_recover::recover_slice_low_out_of_range(go_recover_low, go_recover_high) } else { "+view+" }; }\\n",true,nil
+   }
    if old,ok:=s.sliceIndexes.sites[k];ok{
       if !s.sliceIndexes.matches(e.p,k,i){return bad()}
       idx,err:=e.memoryIndex(old.place.Index);if err!=nil{return "",true,err}
