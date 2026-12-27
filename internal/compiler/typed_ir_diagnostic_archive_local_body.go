@@ -294,7 +294,7 @@ func typedIRArchiveDiagnosticLocalBody(l *typedIRLoader,rows map[string]typedIRS
         p.Entry!=0||len(p.InitPackages)!=0||p.Packages[1].InitFunction!=0||len(p.Packages[1].InitFuncs)!=0{
         return fail("different actual one-body non-startup diagnostic shell")
     }
-    scratch:=&typedIRBodyDiagnosticScratch{p:p,b:bindings}
+    scratch:=&typedIRBodyDiagnosticScratch{p:p,b:bindings,focusedExtent:scope}
     result,err:=scratch.probe(root.origin)
     if err!=nil{return fail(err.Error())}
     if result.failure!=nil{return fail(result.stage+": "+result.failure.Error())}
@@ -302,7 +302,7 @@ func typedIRArchiveDiagnosticLocalBody(l *typedIRLoader,rows map[string]typedIRS
     if result.stage!="local_ir_checked"||result.bindings!=bindings||len(result.frames)!=1||frame!=p.Functions[0]||
         result.frames[0]!=frame||frame.Decl!=root.decl||frame.Body!=root.decl.Body||frame.Receiver!=0||frame.InitOwner||
         p.Entry!=0||len(p.InitPackages)!=0||p.Packages[1].InitFunction!=0{return fail("different actual locally verified root body")}
-    if len(frame.Blocks)>257||len(frame.Values)>8193||len(frame.Places)>8193{return fail("focused local typed IR extent exceeds bound")}
+    if e:=typedIRFocusedLocalExtent(frame);e!=nil{return fail(e.Error())}
     spanRow:=func(span IRSpan)(typedIRArchiveLocalIRSpan,error){
         if span.File==0{return typedIRArchiveLocalIRSpan{},nil}
         if span.File!=p.fileIDs[root.file]||span.Start<root.row.Start||span.End<span.Start||span.End>root.row.End{

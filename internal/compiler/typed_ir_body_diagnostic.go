@@ -24,6 +24,7 @@ type typedIRBodyDiagnosticScratch struct {
 	p *IRProgram
 	b *typedIRInstanceBindings
 	concrete *typedIRDiagnosticConcreteRoot
+	focusedExtent *typedIRArchiveFocusLocalScope // exact disposable one-root bound before verify
 	used bool
 }
 
@@ -185,6 +186,8 @@ func(s *typedIRBodyDiagnosticScratch) probeWithConcrete(origin *types.Func,concr
 	s.p,s.b=nil,nil
 	selected:=s.concrete
 	s.concrete=nil
+	focused:=s.focusedExtent
+	s.focusedExtent=nil
 	if (selected==nil)!=(concrete==nil)||concrete!=nil&&
 		(selected.program!=concrete.program||selected.decl.origin!=concrete.decl.origin||
 			selected.decl.ID!=concrete.decl.ID||selected.row.Instance!=concrete.row.Instance||
@@ -265,6 +268,12 @@ func(s *typedIRBodyDiagnosticScratch) probeWithConcrete(origin *types.Func,concr
 	if len(frames)==0||frames[0].fn!=root{
 		return result,fmt.Errorf("missing exact original diagnostic frame order")
 	}
+	if focused!=nil&&(concrete!=nil||focused.program!=p||focused.root==nil||
+		focused.root.owner==nil||focused.root.origin!=origin||focused.root.decl!=root.Decl||
+		p.SourcePackage(root.Package)!=focused.root.owner||p.Entry!=0||len(p.InitPackages)!=0||
+		len(p.Functions)!=1||len(frames)!=1){
+		return result,fmt.Errorf("different actual focused local extent owner")
+	}
 	// Only the existing typed source failure is recoverable here. A
 	// backend invariant panic is not reclassified as an unsupported
 	// user function. Never continue mutating this scratch after a fault.
@@ -284,6 +293,13 @@ func(s *typedIRBodyDiagnosticScratch) probeWithConcrete(origin *types.Func,concr
 		lowering=true
 		if err:=lowerIRFunction(p,b,frame.fn);err!=nil{return result,err}
 		lowering=false
+		// The focused diagnostic cap must precede the shared verifier's
+		// dominator allocation, not merely bound the later JSON receipt.
+		if focused!=nil{
+			if e:=typedIRFocusedLocalExtent(frame.fn);e!=nil{
+				return typedIRBodyDiagnosticResult{stage:"extent",failure:e,span:frame.span,frameSpan:frame.span},nil
+			}
+		}
 		if err:=verifyTypedIRFunction(p,frame.fn);err!=nil{
 			if failure,ok:=err.(*irRustError);ok{
 				return typedIRBodyDiagnosticResult{stage:"verify",failure:failure,
@@ -295,4 +311,20 @@ func(s *typedIRBodyDiagnosticScratch) probeWithConcrete(origin *types.Func,concr
 	verified:=make([]*IRFunction,0,len(frames))
 	for _,frame:=range frames{verified=append(verified,frame.fn)}
 	return typedIRBodyDiagnosticResult{stage:"local_ir_checked",frameSpan:frames[0].span,function:root,frames:verified,bindings:b},nil
+}
+
+
+// The optional focused local diagnostic has four physical IR bounds.
+// Count actual lowered rows (sentinels excluded) before verification;
+// ordinary scratch callers never receive this additional restriction.
+func typedIRFocusedLocalExtent(f *IRFunction)error{
+    if f==nil||len(f.Blocks)==0||len(f.Blocks)>257{return fmt.Errorf("focused local typed IR block extent exceeds bound")}
+    if len(f.Values)==0||len(f.Values)>8193{return fmt.Errorf("focused local typed IR value extent exceeds bound")}
+    if len(f.Places)==0||len(f.Places)>8193{return fmt.Errorf("focused local typed IR place extent exceeds bound")}
+    total:=0
+    for _,block:=range f.Blocks[1:]{
+        if len(block.Instrs)>8192-total{return fmt.Errorf("focused local typed IR instruction extent exceeds bound")}
+        total+=len(block.Instrs)
+    }
+    return nil
 }
