@@ -37,7 +37,7 @@ func typedIRReadableGlobalOriginBounded(fn *IRFunction)bool{
 }
 
 func captureTypedIRReadableGlobalOrigin(p *IRProgram,fn *IRFunction){
- if p==nil||p.Compiler==nil||fn==nil||fn.readableGlobalOrigin!=nil||fn.Decl==nil||fn.Body==nil||fn.Decl.Body!=fn.Body||
+ if p==nil||p.Compiler==nil||!p.Compiler.typedIRReadableLocals||!p.Compiler.typedIRReadableModules||fn==nil||fn.readableGlobalOrigin!=nil||fn.Decl==nil||fn.Body==nil||fn.Decl.Body!=fn.Body||
   fn.InitOwner||fn.Closure!=0||fn.Receiver!=0||fn.ManualAdapter!=0||fn.localResource!=nil||
   fn.RangeDeferOwner!=0||len(fn.Places)>512{return}
  hasGlobal:=false

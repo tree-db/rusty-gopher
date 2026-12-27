@@ -45,11 +45,11 @@ func readableStraightActualSource(t *testing.T,source string)*IRProgram{
 func readableStraightActualOutput(t *testing.T,source string,locals,modules bool)(*IRProgram,*typedIRReadableModulePlan){
  t.Helper()
  p:=readableStraightActualSource(t,source)
+ p.Compiler.typedIRReadableLocals=locals
+ p.Compiler.typedIRReadableModules=modules
  bindings,planner:=typedIRLocalReusablePrepare(t,p)
  plan,err:=planTypedIRReadableModules(p,bindings,nil,nil)
  if err!=nil||plan==nil{t.Fatal("actual checked declaration ownership plan",err)}
- p.Compiler.typedIRReadableLocals=locals
- p.Compiler.typedIRReadableModules=modules
  if err:=emitTypedIR(p,planner);err!=nil{t.Fatal("actual ordinary source emission",err)}
  if p.readableModulePlan!=nil{t.Fatal("temporary readable module plan leaked")}
  return p,plan

@@ -40,8 +40,12 @@ func main(){println(Adjust(2),Poison(7),Escaped(9),Compound(1));Tuple();Converte
  p:=programs[3];owner:=owners[3]
  for _,other:=range programs[:3]{
   if !bytes.Equal(other.Compiler.files["go2rust-manifest.json"],p.Compiler.files["go2rust-manifest.json"]){t.Fatal("presentation changed actual source ownership")}
+  for _,fn:=range other.Functions{
+   if fn!=nil&&fn.readableGlobalOrigin!=nil{t.Fatal("disabled combined profile retained a global origin snapshot",fn.Symbol)}
+  }
  }
  fn:=readableStraightActualFunction(t,p,"Adjust")
+ if !fn.readableGlobalOrigin.valid(p,fn){t.Fatal("missing actual combined original global snapshot")}
  pkg:=p.SourcePackage(fn.Package)
  if pkg==nil||pkg.Type==nil{t.Fatal("missing actual checked package")}
  ids:=make(map[string]IRSymbolID)
