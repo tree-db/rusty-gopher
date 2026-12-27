@@ -257,13 +257,14 @@ func typedIRRecoverSampledScalarValues(p *IRProgram,caller *IRFunction,key typed
  return true
 }
 
-// Only the exact checked concrete integer quotient, using two source
-// scalar operands directly sampled in source order. No other trap or
-// dynamic panic payload is inferred from a physical arithmetic opcode.
+// Only exact checked concrete integer division operations (quotient or
+// remainder), using two source scalar operands directly sampled in source
+// order. Both have Go's divide-by-zero language panic; the actual checked
+// token remains independently bound to its ordinary arithmetic semantics.
 func typedIRRecoverIntegerDivision(p *IRProgram,key typedIRRecoverSite,i IRInstr)bool{
  f:=key.owner
  if p==nil||f==nil||f.InitOwner||f.Closure!=0||f.Body==nil||f.Decl==nil||f.Decl.Name==nil||f.Decl.Name.Name=="init"||
-    f.Package==0||int(f.Package)>=len(p.Packages)||i.Op!=IRBinary||i.Token!=token.QUO||
+    f.Package==0||int(f.Package)>=len(p.Packages)||i.Op!=IRBinary||(i.Token!=token.QUO&&i.Token!=token.REM)||
     len(i.Inputs)!=2||len(i.Results)!=1||len(i.Places)!=0||i.Symbol!=0||i.Callee!=0||
     !typedIRRecoverExactInstruction(p,key,i)||i.Inputs[0]==i.Inputs[1]{return false}
  // Explicit init declarations have ordinary IRFunction shells; the
@@ -284,7 +285,7 @@ func typedIRRecoverIntegerDivision(p *IRProgram,key typedIRRecoverSite,i IRInstr
     if b,ok:=n.(*ast.BinaryExpr);ok&&p.SpanNode(b)==i.Span{source=b;count++}
     return true
  })
- if count!=1||source.Op!=token.QUO||!types.Identical(pkg.Info.TypeOf(source),actual){return false}
+ if count!=1||source.Op!=i.Token||!types.Identical(pkg.Info.TypeOf(source),actual){return false}
  return typedIRRecoverSampledScalars(p,f,key,i,[]ast.Expr{source.X,source.Y},[]types.Type{actual,actual})
 }
 
@@ -509,7 +510,7 @@ func prepareTypedIRRecover(p *IRProgram,q *typedIRInterfacePlanner)*typedIRRecov
           case IRBinary:
              if len(i.Inputs)!=2||len(i.Results)!=1||!scalar(i.Inputs)||!scalar(i.Results){return nil}
              switch i.Token{case token.ADD,token.SUB,token.MUL,token.AND,token.OR,token.XOR,token.AND_NOT,token.LAND,token.LOR,token.EQL,token.NEQ,token.LSS,token.LEQ,token.GTR,token.GEQ:
-             case token.QUO:
+             case token.QUO,token.REM:
                 if !typedIRRecoverIntegerDivision(p,k,i){return nil}
                 frame.divisionSites=append(frame.divisionSites,k);s.divisions[k]=typedIRRecoverCopiedInstruction(i)
              default:return nil}
@@ -733,7 +734,7 @@ func(e irRustEmitter) recoverInstruction(i IRInstr)(string,bool,error){
  }
  if old,ok:=s.divisions[k];ok{
     if !reflect.DeepEqual(old,i)||!typedIRRecoverIntegerDivision(e.p,k,i){return bad()}
-    expr,err:=e.binary(token.QUO,i.Inputs[0],i.Inputs[1]);if err!=nil{return "",true,err}
+    expr,err:=e.binary(i.Token,i.Inputs[0],i.Inputs[1]);if err!=nil{return "",true,err}
     return e.value(i.Results[0])+" = if "+e.value(i.Inputs[1])+" == 0 { crate::go_recover::recover_integer_divide_by_zero() } else { "+expr+" };\n",true,nil
  }
  if literal,ok:=s.formations[k];ok&&i.Op==IRMakeClosure{
