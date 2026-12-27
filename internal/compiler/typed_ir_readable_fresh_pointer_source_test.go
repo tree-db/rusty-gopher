@@ -35,9 +35,9 @@ func main(){println(Record(3,true),Record(-2,false),Scalar(7),Alias(4),Rebind(8)
   if !bytes.Equal(prior.Compiler.files["go2rust-manifest.json"],p.Compiler.files["go2rust-manifest.json"]){t.Fatal("different actual source ownership")}
  }
  for _,row:=range []struct{name string;region,emitted bool}{
-  // The memory emitter entry gate still retains dispatcher even
-  // with a separately authenticated internal pointer region proof.
-  {"Record",true,false},{"Scalar",true,true},{"Alias",false,false},{"Rebind",false,false},{"Address",false,false},{"Escape",false,false},
+  // Only the separately authenticated memory region changes
+  // control syntax. All other pointer cases retain dispatcher.
+  {"Record",true,true},{"Scalar",true,true},{"Alias",false,false},{"Rebind",false,false},{"Address",false,false},{"Escape",false,false},
  }{
   fn:=readableStraightActualFunction(t,p,row.name)
   body:=readableStraightFunctionText(t,p,fn)
@@ -71,7 +71,8 @@ func main(){println(Record(3,true),Record(-2,false),Scalar(7),Alias(4),Rebind(8)
  plan:=typedIRReadableRegions(p,fn,owner)
  condition:=false
  if plan!=nil{for _,event:=range plan.events{if event.kind==typedIRReadableRegionIf{condition=true}}}
- if !condition{t.Fatal("missing actual internal checked pointer conditional region")}
+ if !condition||plan.pointer==nil||!plan.pointer.identityValid(p,fn,owner){t.Fatal("missing actual checked pointer conditional region")}
+ readablePointerMemoryExpected(t,programs[1],readableStraightActualFunction(t,programs[1],"Record"),p,fn,owner,plan)
  origin:=fn.readableGlobalOrigin
  pkg:=p.SourcePackage(fn.Package)
  var selector *ast.SelectorExpr
@@ -136,4 +137,28 @@ func main(){println(Record(3,true),Record(-2,false),Scalar(7),Alias(4),Rebind(8)
  refused=!origin.valid(p,fn)&&!allowed&&fresh==nil&&!receipt.valid(p,fn,owner,dom)&&typedIRReadableRegions(p,fn,owner)==nil
  fn.Places[second].Base=oldBase
  if verification!=nil||!refused||!receipt.valid(p,fn,owner,dom){t.Fatal("different physical pointer use retained authority",verification)}
+}
+
+// Independent exact memory-body oracle: only the validated control
+// syntax is replaced from actual local-name ordinary dispatcher text.
+// The one independently mapped self-package qualifier may differ;
+// all prelude, operation, copy/drop and return bytes must match.
+func readablePointerMemoryExpected(t *testing.T,baseline *IRProgram,oldFn *IRFunction,p *IRProgram,fn *IRFunction,owner *typedIRReadableModulePlan,plan *typedIRReadableRegionPlan){
+ t.Helper()
+ if plan==nil||plan.pointer==nil||!plan.pointer.identityValid(p,fn,owner){t.Fatal("missing exact checked pointer region identity")}
+ local:=readableStraightFunctionText(t,baseline,oldFn)
+ combined:=readableStraightFunctionText(t,p,fn)
+ want:=readableRegionsExpected(t,local,fn,plan)
+ oldEmitter,newEmitter:=irRustEmitter{p:baseline},irRustEmitter{p:p}
+ alias:=owner.packages[fn.Package]
+ if alias==""||oldEmitter.unqualified(oldFn.Symbol)!=newEmitter.unqualified(fn.Symbol){t.Fatal("different actual self module/ABI")}
+ oldPrefix,newPrefix:="crate::"+oldEmitter.packageName(oldFn.Package)+"::","crate::"+alias+"::"
+ if oldPrefix!=newPrefix{
+  count:=strings.Count(want,oldPrefix)
+  if strings.Count(want,newPrefix)!=0||strings.Count(combined,oldPrefix)!=0||strings.Count(combined,newPrefix)!=count{
+   t.Fatal("different actual known self-module qualification count",oldPrefix,newPrefix,count)
+  }
+  want=strings.ReplaceAll(want,oldPrefix,newPrefix)
+ }
+ if combined!=want{t.Fatalf("actual memory body differs beyond exact checked control presentation: %s\nwant %s",combined,want)}
 }

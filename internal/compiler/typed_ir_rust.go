@@ -713,14 +713,26 @@ func(e irRustEmitter) functionWithCapsuleEmissions(fn *IRFunction,capture *typed
 	// Checked structured admission changes presentation only, using
 	// the actual ordinary body and return renderer below. The proved
 	// region stream is exclusive to the combined readable layout.
-	structured:=e.readableLocals&&e.p.readableModulePlan!=nil&&!e.memoryUsesPlaces()&&e.sharedPointers==nil&&e.recoverPlan==nil&&
+	structured:=e.readableLocals&&e.p.readableModulePlan!=nil&&e.sharedPointers==nil&&e.recoverPlan==nil&&
 		e.negativeShift==nil&&!e.functionHasDefer()&&capture==nil&&external==nil&&capsule==nil&&e.archiveLibrary==nil&&
 		e.archiveRunnable==nil&&e.privateAppend==nil&&e.privateAppendPhases==nil&&e.ordinaryResource==nil
 	var regions *typedIRReadableRegionPlan
 	if structured{
-		regions=typedIRReadableRegions(e.p,fn,e.p.readableModulePlan)
-		e.readableSSA=planTypedIRReadableSSA(e.p,fn,regions)
-		e.readableSlots=planTypedIRReadableLocalSlots(e.p,fn,e.p.readableModulePlan,regions)
+		if !e.memoryUsesPlaces(){
+			regions=typedIRReadableRegions(e.p,fn,e.p.readableModulePlan)
+			e.readableSSA=planTypedIRReadableSSA(e.p,fn,regions)
+			e.readableSlots=planTypedIRReadableLocalSlots(e.p,fn,e.p.readableModulePlan,regions)
+		}else if origin:=fn.readableGlobalOrigin;origin!=nil&&origin.pointer{
+			// Only the exact validated fresh local pointer region
+			// may change memory control presentation. Keep the entire
+			// ordinary memory prelude and every value/local slot;
+			// no lexical SSA or local declaration relocation here.
+			candidate:=typedIRReadableRegions(e.p,fn,e.p.readableModulePlan)
+			if candidate!=nil&&candidate.program==e.p&&candidate.owner==fn&&candidate.moduleOwner==e.p.readableModulePlan&&
+				candidate.pointer!=nil&&candidate.pointer.identityValid(e.p,fn,e.p.readableModulePlan){
+				regions=candidate
+			}
+		}
 	}
 	localPreludeStart:=b.Len()
 	var localPrelude []typedIRReadableLocalPreludeRow

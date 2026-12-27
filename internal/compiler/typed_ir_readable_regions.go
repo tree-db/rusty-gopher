@@ -35,6 +35,7 @@ type typedIRReadableRegionPlan struct{
  owner *IRFunction
  dominators *typedIRReadableAncestors // exact original physical CFG, after full proof
  moduleOwner *typedIRReadableModulePlan
+ pointer *typedIRReadablePointerReceipt // exact validated acyclic memory region only
 }
 
 type typedIRReadableCFG struct{
@@ -584,5 +585,6 @@ func typedIRReadableRegions(p *IRProgram,fn *IRFunction,ownership *typedIRReadab
  if !typedIRReadableValidateRegions(fn,q,post,plan){return nil}
  plan.program,plan.owner,plan.moduleOwner=p,fn,ownership
  plan.dominators=dom
+ plan.pointer=q.pointer
  return plan
 }
