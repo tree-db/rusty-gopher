@@ -43,6 +43,7 @@ type typedIRPutUvarintFrameIndex struct{
     sites map[typedIRPutUvarintSite]bool
     guardChecked bool
     guard *typedIRPutUvarintGuardProof
+    suffix *typedIRPutUvarintSuffixProof
 }
 
 // Capture the whole checked body once, including every nested call's
