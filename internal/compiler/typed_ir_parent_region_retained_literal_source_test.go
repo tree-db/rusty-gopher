@@ -99,15 +99,29 @@ func TestTypedIRRetainedCapturefreeLiteralParitySource(t *testing.T){
     t.Fatal("actual materialized result not stored in its distinct caller alias")
    };callStores[name]=uses[0]
   }
-  defs:=map[IRValueID]IRInstr{}
-  for _,block:=range target.Blocks[1:]{for _,i:=range block.Instrs{for _,v:=range i.Results{defs[v]=i}}}
+  defs:=map[IRValueID]IRInstr{};positions:=map[IRValueID]typedIRStaticCallablePosition{}
+  for _,block:=range target.Blocks[1:]{for j,i:=range block.Instrs{for _,v:=range i.Results{
+   if positions[v].block!=0{t.Fatal("duplicate actual target producer")}
+   defs[v]=i;positions[v]=typedIRStaticCallablePosition{block.ID,j}
+  }}}
   produce:=func(v IRValueID)(IRInstr,bool){i,ok:=defs[v];return i,ok}
   writes,returns:=0,0
   for _,block:=range target.Blocks[1:]{
-   for _,i:=range block.Instrs{if i.Op==IRStore&&len(i.Places)==1&&target.Places[i.Places[0]].Kind==IRPlaceIndex{
+   for j,i:=range block.Instrs{if i.Op==IRStore&&len(i.Places)==1&&target.Places[i.Places[0]].Kind==IRPlaceIndex{
+    at:=typedIRStaticCallablePosition{block.ID,j}
     root,key:=indexed(target,i.Places[0],produce);val,ok:=produce(i.Inputs[0])
     if root!=target.Params[0]||key!=wantedKey||!ok||val.Op!=IRBinary||val.Token!=wantedToken||len(val.Inputs)!=2{
      t.Fatal("actual distinct same-signature slice mutation differs",mode)
+    }
+    // Compound assignment must read its exact old indexed Place,
+    // not a constant or another equal-typed key. Both actual operands
+    // precede their arithmetic producer, which precedes this store.
+    old,ok:=produce(val.Inputs[0])
+    if !ok||old.Op!=IRLoad||len(old.Places)!=1||old.Places[0]!=i.Places[0]||old.Span!=i.Span||val.Span!=i.Span||
+       !typedIRStaticCallableDominates(target,positions[val.Inputs[0]],positions[i.Inputs[0]])||
+       !typedIRStaticCallableDominates(target,positions[val.Inputs[1]],positions[i.Inputs[0]])||
+       !typedIRStaticCallableDominates(target,positions[i.Inputs[0]],at){
+     t.Fatal("actual retained literal did not update its previous same slice element",mode)
     }
     d,ok:=produce(val.Inputs[1]);if !ok||d.Op!=IRLoad||len(d.Places)!=1||target.Places[d.Places[0]].Symbol!=target.Params[1]{
      t.Fatal("actual distinct arithmetic scalar source differs")
@@ -148,7 +162,19 @@ func TestTypedIRRetainedCapturefreeLiteralParitySource(t *testing.T){
    }else if pl.Kind==IRPlaceIndex{
     id,key:=indexed(entry,i.Places[0],ix.producer);name:=""
     if id==slots["a"]&&key==1{name="a"};if id==slots["b"]&&key==0{name="b"}
-    if name!=""{if mutations[name].block!=0{t.Fatal("duplicate actual caller alias write")};mutations[name]=at}
+    if name!=""{
+     val,ok:=ix.producer(i.Inputs[0])
+     if !ok||val.Op!=IRBinary||val.Token!=token.ADD||len(val.Inputs)!=2||val.Span!=i.Span{t.Fatal("actual caller alias arithmetic missing",name)}
+     old,ok:=ix.producer(val.Inputs[0]);delta,dok:=ix.producer(val.Inputs[1])
+     if !ok||!dok||old.Op!=IRLoad||len(old.Places)!=1||old.Places[0]!=i.Places[0]||old.Span!=i.Span||
+        delta.Op!=IRConst||delta.Constant==nil||!ix.dominates(ix.positions[val.Inputs[0]],ix.positions[i.Inputs[0]])||
+        !ix.dominates(ix.positions[val.Inputs[1]],ix.positions[i.Inputs[0]])||!ix.dominates(ix.positions[i.Inputs[0]],at){
+      t.Fatal("actual caller mutation did not read old same indexed alias",name)
+     }
+     d,ok:=constant.Int64Val(delta.Constant);want:=int64(1);if name=="b"{want=2}
+     if !ok||d!=want||mutations[name].block!=0{t.Fatal("actual distinct caller alias mutation delta differs",name)}
+     mutations[name]=at
+    }
    }
   }
   if i.Op==IRCall&&i.Symbol!=0&&p.Symbols[i.Symbol].Object==types.Universe.Lookup("println"){
