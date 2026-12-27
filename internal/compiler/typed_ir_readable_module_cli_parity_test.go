@@ -50,6 +50,7 @@ type typedIRReadableNamingParityFixture struct{
  packages map[string]string
  expectedStderr string
  retainedNative *typedIRReadableRetainedNativeObservation
+ canonicalStockFmt bool // fresh ordinary stock formatter, exact independently selected assets
  verifySources func(*testing.T,func(string,string)[]byte,string,string)
 }
 
@@ -203,6 +204,7 @@ func sequence(yield func(int)bool){
 
 func typedIRReadableNamingCurrentCLIParity(t *testing.T,fixture typedIRReadableNamingParityFixture){
  t.Helper()
+ if fixture.canonicalStockFmt&&fixture.retainedNative!=nil{t.Fatal("fresh stock qualification cannot claim retained native authority")}
  if (fixture.layout!="readable-modules"&&fixture.layout!="readable")||fixture.verifySources==nil||len(fixture.aliases)==0||
   (fixture.sourceLoader==nil&&(len(fixture.source)<2||len(fixture.packages)!=len(fixture.source)-1))||
   (fixture.sourceLoader!=nil&&(fixture.source!=nil||len(fixture.packages)==0)){
@@ -456,7 +458,7 @@ func typedIRReadableNamingCurrentCLIParity(t *testing.T,fixture typedIRReadableN
     t.Fatal("different actual canonical emitted channel runtime")
    }
   }
-  if retained:=fixture.retainedNative;retained!=nil&&retained.canonicalStockFmt{
+  if fixture.canonicalStockFmt||(fixture.retainedNative!=nil&&fixture.retainedNative.canonicalStockFmt){
    // This exact stock formatter command adds the independently
    // selected iter private startup and no-work receipts, never
    // arbitrary generated extras. Compare canonical checked asset
@@ -484,14 +486,25 @@ func typedIRReadableNamingCurrentCLIParity(t *testing.T,fixture typedIRReadableN
     if err=emitTypedIR(checked,planner);err!=nil{t.Fatal("actual retained stock fmt canonical asset emission",err)}
     return checked.Compiler.files
    }()
-   // The actual checked formatter's stock private iter initializer
-   // is selected; this source has no separate no-work import edge
-   // receipt. Its independently prepared absence and the physical
-   // census must agree, never silently admit an optional extra.
-   const absentNoop="go2rust-stock-noop-init.json"
-   if _,exists:=assets[absentNoop];exists{t.Fatal("unexpected independently prepared stock no-work receipt")}
-   if _,exists:=before[absentNoop];exists{t.Fatal("unexpected actual stock no-work receipt")}
-   for _,asset:=range []string{"src/go_iter_startup.rs","go2rust-stock-iter-init.json"}{
+   // The retained all-thirteen source proved exact no-work absence.
+   // A distinct fresh stock source can select only the same explicit
+   // stock receipt when independently prepared, never an arbitrary
+   // optional generated extra. Exact bytes and roster still follow.
+   const noop="go2rust-stock-noop-init.json"
+   canonical:=[]string{"src/go_iter_startup.rs","go2rust-stock-iter-init.json"}
+   if _,exists:=assets[noop];exists{
+    if !fixture.canonicalStockFmt{t.Fatal("unexpected independently prepared retained stock no-work receipt")}
+    canonical=append(canonical,noop)
+   }else if _,exists:=before[noop];exists{t.Fatal("unexpected actual stock no-work receipt")}
+   const complexAsset="src/go_complex_scalar.rs"
+   if want,exists:=assets[complexAsset];exists{
+    if !fixture.canonicalStockFmt||!bytes.Equal(want,[]byte(typedIRComplexScalarRuntime))||
+     bytes.Count(readFile(crate,"src/main.rs"),[]byte("mod go_complex_scalar;\n"))!=1{
+     t.Fatal("different independently selected ordinary complex runtime")
+    }
+    canonical=append(canonical,complexAsset)
+   }else if _,exists:=before[complexAsset];exists{t.Fatal("unexpected actual ordinary complex runtime")}
+   for _,asset:=range canonical{
     addExpected(asset)
     want,got:=assets[asset],readFile(crate,asset)
     if len(want)==0||!bytes.Equal(got,want){
@@ -601,7 +614,7 @@ func typedIRReadableNamingCurrentCLIParity(t *testing.T,fixture typedIRReadableN
     ok,err:=typedIRBitsDepInfoHasMain(dep,crate,binary,filepath.Join(crate,filepath.FromSlash(path)))
     if err!=nil||!ok{t.Fatalf("missing exact linked generated prerequisite %s: %v",path,err)}
    }
-   if fixture.retainedNative!=nil{
+   if fixture.retainedNative!=nil||fixture.canonicalStockFmt{
     dependencies,err:=typedIRBitsDepInfoSelectedPrerequisites(dep,crate,binary)
     if err!=nil{t.Fatal("different retained generated command dep-info",err)}
     exact:=map[string]bool{}
@@ -617,9 +630,13 @@ func typedIRReadableNamingCurrentCLIParity(t *testing.T,fixture typedIRReadableN
      delete(exact,path)
     }
     if len(exact)!=0{t.Fatal("omitted exact retained generated source dependencies",exact)}
-    runtimeAsset:="src/go_channel.rs"
-    if fixture.retainedNative.canonicalStockFmt{runtimeAsset="src/go_iter_startup.rs"}
-    t.Logf("retained native continuation fresh layout=%s profile=%s exact physical generated Rust prerequisite count=%d; canonical runtime %s SHA256=%x; counterpart SHA256=%x",filepath.Base(crate),profile,len(dependencies),runtimeAsset,sha256.Sum256(readFile(crate,runtimeAsset)),sha256.Sum256(readFile(crate,"src/go/"+strings.TrimSuffix(fixture.retainedNative.sourcePath,".go")+".rs")))
+    if fixture.retainedNative!=nil{
+     runtimeAsset:="src/go_channel.rs"
+     if fixture.retainedNative.canonicalStockFmt{runtimeAsset="src/go_iter_startup.rs"}
+     t.Logf("retained native continuation fresh layout=%s profile=%s exact physical generated Rust prerequisite count=%d; canonical runtime %s SHA256=%x; counterpart SHA256=%x",filepath.Base(crate),profile,len(dependencies),runtimeAsset,sha256.Sum256(readFile(crate,runtimeAsset)),sha256.Sum256(readFile(crate,"src/go/"+strings.TrimSuffix(fixture.retainedNative.sourcePath,".go")+".rs")))
+    }else{
+     t.Logf("fresh stock formatter layout=%s profile=%s exact physical generated Rust prerequisite count=%d; canonical iter startup SHA256=%x",filepath.Base(crate),profile,len(dependencies),sha256.Sum256(readFile(crate,"src/go_iter_startup.rs")))
+    }
    }
    if entries,err:=os.ReadDir(empty);err!=nil||len(entries)!=0{t.Fatal("Rust run cwd not empty")}
    stdout,stderr:=run("actual generated command "+profile,empty,runEnv,0,10*time.Second,binary)
