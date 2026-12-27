@@ -2,6 +2,7 @@ package compiler
 
 import (
     "go/ast"
+    "go/constant"
     "go/parser"
     "go/token"
     "go/types"
@@ -11,7 +12,7 @@ import (
     "testing"
 )
 
-func typedIRStringsRawSourceTestProgram(t *testing.T,source string)(*IRProgram,*types.Package){
+func typedIRStringsRawSourceTestProgram(t *testing.T,source string)(*IRProgram,*typedIRInstanceBindings,*types.Package){
     t.Helper()
     typedIRMathPureTestProfile(t)
     dir:=t.TempDir()
@@ -23,12 +24,15 @@ func typedIRStringsRawSourceTestProgram(t *testing.T,source string)(*IRProgram,*
     var actual *types.Package
     for _,dep:=range p.SourcePackage(1).Type.Imports(){if dep.Path()=="strings"{actual=dep}}
     if actual==nil{t.Fatal("missing actual selected strings import")}
-    typedIRMathPureTestLower(t,p)
-    return p,actual
+    b,err:=prepareTypedIRReachableFunctions(p)
+    if err!=nil{t.Fatal(err)}
+    if err=lowerTypedIRInstances(p,b);err!=nil{t.Fatal(err)}
+    if err=verifyTypedIR(p);err!=nil{t.Fatal(err)}
+    return p,b,actual
 }
 
 func TestTypedIRStringsRawProjectedSourceReceipt(t *testing.T){
-    p,actual:=typedIRStringsRawSourceTestProgram(t,`package main
+    p,b,actual:=typedIRStringsRawSourceTestProgram(t,`package main
 import "strings"
 type label string
 func last[T ~string](s T,c byte)int{return strings.LastIndexByte(string(s),c)}
@@ -39,8 +43,8 @@ func row(s,p string,c byte){
 }
 func main(){row("a\\x00b\\xffa","b",0xff)}
 `)
-    receipt,err:=authenticateTypedIRStringsRawSource(p,actual)
-    if err!=nil||receipt==nil||receipt.program!=p||receipt.profile!=p.StockProfile||receipt.stock!=actual{
+    receipt,err:=authenticateTypedIRStringsRawSource(p,b,actual)
+    if err!=nil||receipt==nil||receipt.program!=p||receipt.profile!=p.StockProfile||receipt.bindings!=b||receipt.stock!=actual{
         t.Fatal("different actual source-only receipt",err)
     }
     if len(receipt.owners)!=1||receipt.owners[p.SourcePackage(1).Type]!=6||len(receipt.sites)!=6{
@@ -51,19 +55,35 @@ func main(){row("a\\x00b\\xffa","b",0xff)}
     for _,site:=range receipt.sites{
         i:=site.fn.Blocks[site.block].Instrs[site.instruction]
         if i.Symbol!=site.symbol{t.Fatal("different actual source site symbol")}
-        op,err:=typedIRStringsRawSourceCall(p,actual,site.fn,i)
+        op,err:=typedIRStringsRawSourceCall(p,b,actual,site.fn,i)
         if err!=nil||op.name!=site.name{t.Fatal("different actual checked direct call",err)}
         expected[op.name]--
         if len(i.Results)==0{discarded++}
-        wrong:=i;wrong.Op=IRFuncRef
-        if _,err:=typedIRStringsRawSourceCall(p,actual,site.fn,wrong);err==nil{t.Fatal("retained raw strings callable acquired a direct source proof")}
-        wrong=i;wrong.Inputs=append(append([]IRValueID(nil),i.Inputs...),0)
-        if _,err:=typedIRStringsRawSourceCall(p,actual,site.fn,wrong);err==nil{t.Fatal("wrong raw strings arity admitted")}
+        for name,mutate:=range map[string]func(*IRInstr){
+            "retained":func(x *IRInstr){x.Op=IRFuncRef},
+            "declaring receiver":func(x *IRInstr){x.DeclaringReceiver=x.Type},
+            "operator":func(x *IRInstr){x.Token=token.ADD},
+            "constant":func(x *IRInstr){x.Constant=constant.MakeInt64(1)},
+            "bound mask":func(x *IRInstr){x.BoundMask=1},
+            "composite keys":func(x *IRInstr){x.CompositeKeys=[][]int{{0}}},
+            "select cases":func(x *IRInstr){x.SelectCases=[]IRSelectionCase{{}}},
+            "select default":func(x *IRInstr){x.SelectDefault=true},
+            "tuple index":func(x *IRInstr){x.Index=1},
+            "missing instance":func(x *IRInstr){x.Instance=0},
+            "local instance":func(x *IRInstr){x.Instance=site.fn.Instance},
+        }{
+            wrong:=i;mutate(&wrong)
+            if _,err:=typedIRStringsRawSourceCall(p,b,actual,site.fn,wrong);err==nil{t.Fatal("malformed raw strings direct source site admitted",name)}
+        }
+        fabricatedFrame:=*site.fn
+        if _,err:=typedIRStringsRawSourceCall(p,b,actual,&fabricatedFrame,i);err==nil{t.Fatal("fabricated frame admitted")}
+        wrong:=i;wrong.Inputs=append(append([]IRValueID(nil),i.Inputs...),0)
+        if _,err:=typedIRStringsRawSourceCall(p,b,actual,site.fn,wrong);err==nil{t.Fatal("wrong raw strings arity admitted")}
         wrong=i;wrong.Results=append(append([]IRValueID(nil),i.Results...),0,0)
-        if _,err:=typedIRStringsRawSourceCall(p,actual,site.fn,wrong);err==nil{t.Fatal("wrong raw strings result arity admitted")}
+        if _,err:=typedIRStringsRawSourceCall(p,b,actual,site.fn,wrong);err==nil{t.Fatal("wrong raw strings result arity admitted")}
         if op.second==types.Uint8{
             wrong=i;wrong.Inputs=append([]IRValueID(nil),i.Inputs...);wrong.Inputs[1]=wrong.Inputs[0]
-            if _,err:=typedIRStringsRawSourceCall(p,actual,site.fn,wrong);err==nil{t.Fatal("wrong raw strings byte operand admitted")}
+            if _,err:=typedIRStringsRawSourceCall(p,b,actual,site.fn,wrong);err==nil{t.Fatal("wrong raw strings byte operand admitted")}
         }
     }
     for name,count:=range expected{if count!=0{t.Fatal("different actual direct root census",name,count)}}
@@ -84,16 +104,16 @@ func main(){row("a\\x00b\\xffa","b",0xff)}
     for _,path:=range []string{"strings","internal/stringslite","internal/bytealg","internal/cpu","io","iter","sync","unsafe"}{
         if !seen[path]{t.Fatal("missing actual selected dependency metadata census",path)}
     }
-    if _,err:=authenticateTypedIRStringsRawSource(p,types.NewPackage("strings","strings"));err==nil{t.Fatal("fabricated stock package acquired source receipt")}
+    if _,err:=authenticateTypedIRStringsRawSource(p,b,types.NewPackage("strings","strings"));err==nil{t.Fatal("fabricated stock package acquired source receipt")}
 }
 
 func TestTypedIRStringsRawProjectedSourceRejectsMixedAPIs(t *testing.T){
-    p,actual:=typedIRStringsRawSourceTestProgram(t,`package main
+    p,b,actual:=typedIRStringsRawSourceTestProgram(t,`package main
 import "strings"
 func row(s,p string){println(strings.HasPrefix(s,p),strings.TrimSpace(s))}
 func main(){row(" a "," ")}
 `)
-    if _,err:=authenticateTypedIRStringsRawSource(p,actual);err==nil||!strings.Contains(err.Error(),"different checked direct raw strings call"){
+    if _,err:=authenticateTypedIRStringsRawSource(p,b,actual);err==nil||!strings.Contains(err.Error(),"different checked direct raw strings call"){
         t.Fatal("unprojected strings API acquired a source receipt",err)
     }
 }
@@ -141,8 +161,11 @@ TEXT indexbytebody<>(SB), NOSPLIT, $0
 CMPB internal∕cpu·X86+const_offsetX86HasAVX2(SB), $1
 `
     if !typedIRStringsRawIndexByteAssembly([]byte(selected)){t.Fatal("different exact selected source symbol and CPU-read census")}
+    compact:=strings.Replace(selected,"·IndexByteString(SB), NOSPLIT, $0-32","·IndexByteString(SB),NOSPLIT,$0-32",1)
+    if !typedIRStringsRawIndexByteAssembly([]byte(compact)){t.Fatal("different compact source-symbol delimiter census")}
     for _,bad:=range []string{
         strings.Replace(selected,"const_offsetX86HasAVX2","otherCPUField",1),
+        strings.Replace(selected,"·IndexByteString(SB)","·IndexByteString<ABIInternal>(SB)",1),
         selected+"\nMOVQ unrelated(SB), AX\n",
         selected+"\nTEXT ·Unrelated(SB), NOSPLIT, $0\n",
     }{

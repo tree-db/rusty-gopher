@@ -27,6 +27,7 @@ type typedIRStringsRawSourceSite struct{
 type typedIRStringsRawSourceReceipt struct{
     program *IRProgram
     profile *typedIRStockProfile
+    bindings *typedIRInstanceBindings
     stock *types.Package
     owners map[*types.Package]int
     sites []typedIRStringsRawSourceSite
@@ -60,15 +61,29 @@ func typedIRStringsRawTwoArgSignature(fn *types.Func,second,result types.BasicKi
         types.Identical(sig.Params().At(1).Type(),types.Typ[second])&&types.Identical(sig.Results().At(0).Type(),types.Typ[result])
 }
 
-func typedIRStringsRawSourceCall(p *IRProgram,stock *types.Package,f *IRFunction,i IRInstr)(typedIRStringsRawSourceOp,error){
+func typedIRStringsRawSourceCall(p *IRProgram,b *typedIRInstanceBindings,stock *types.Package,f *IRFunction,i IRInstr)(typedIRStringsRawSourceOp,error){
     bad:=func()(typedIRStringsRawSourceOp,error){return typedIRStringsRawSourceOp{},fmt.Errorf("different checked direct raw strings call")}
-    if p==nil||stock==nil||f==nil||i.Symbol==0||int(i.Symbol)>=len(p.Symbols){return bad()}
+    if p==nil||b==nil||b.Program!=p||b.Graph==nil||stock==nil||f==nil||f.Symbol==0||int(f.Symbol)>=len(p.Symbols)||p.Function(f.Symbol)!=f||
+        i.Symbol==0||int(i.Symbol)>=len(p.Symbols){return bad()}
+    source:=p.SourcePackage(f.Package)
+    if source==nil||source.Type==nil||p.packageIDs[source.Type]==0{return bad()}
+    if f.Closure!=0{
+        frame:=b.Graph.Closure(f.Closure)
+        if frame==nil||frame.Package!=source||b.closures[f.Closure]!=f.Symbol{return bad()}
+    }else{
+        if f.Instance==0{return bad()}
+        frame:=b.Graph.Instance(f.Instance)
+        if frame==nil||frame.External||frame.Package!=source||b.functions[f.Instance]!=f.Symbol{return bad()}
+    }
     symbol:=p.Symbols[i.Symbol]
     obj,_:=symbol.Object.(*types.Func)
     op,ok:=typedIRStringsRawSignature(obj)
     if !ok||obj.Pkg()!=stock||!symbol.External||i.Op!=IRCall||i.Callee!=0||i.Receiver!=IRReceiverNone||
-        i.Closure!=0||i.Spread||i.Ellipsis||len(i.Places)!=0||len(i.FieldPath)!=0||len(i.Inputs)!=2||len(i.Results)>1||
+        i.Closure!=0||i.DeclaringReceiver!=0||i.Spread||i.Ellipsis||i.BoundMask!=0||len(i.CompositeKeys)!=0||
+        i.Token!=token.ILLEGAL||i.Constant!=nil||i.Index!=0||len(i.SelectCases)!=0||i.SelectDefault||
+        len(i.Places)!=0||len(i.FieldPath)!=0||len(i.Inputs)!=2||len(i.Results)>1||
         i.Type==0||int(i.Type)>=len(p.Types)||p.Types[i.Type].Go==nil{return bad()}
+    if err:=checkTypedIRStockExternalInstance(p,b,i);err!=nil{return bad()}
     declaration,callable:=typedIRStockFunctionSignatures(obj,p.Types[i.Type].Go)
     if declaration==nil||callable==nil||!types.Identical(declaration,callable){return bad()}
     match:=func(id IRValueID,kind types.BasicKind)bool{
@@ -77,8 +92,6 @@ func typedIRStringsRawSourceCall(p *IRProgram,stock *types.Package,f *IRFunction
         return t!=0&&int(t)<len(p.Types)&&p.Types[t].Go!=nil&&types.Identical(p.Types[t].Go,types.Typ[kind])
     }
     if !match(i.Inputs[0],types.String)||!match(i.Inputs[1],op.second)||len(i.Results)==1&&!match(i.Results[0],op.result){return bad()}
-    source:=p.SourcePackage(f.Package)
-    if source==nil||source.Type==nil||p.packageIDs[source.Type]==0{return bad()}
     for _,dep:=range source.Type.Imports(){if dep==stock{return op,nil}}
     return bad()
 }
@@ -178,21 +191,26 @@ func typedIRStringsRawSelectedFiles(profile *typedIRStockProfile)(*token.FileSet
 // the specific private native leaf. This is not assembly lowering,
 // an executable equivalence proof, or an authority for another symbol.
 func typedIRStringsRawIndexByteAssembly(raw []byte)bool{
-    texts:=map[string]bool{"·IndexByte(SB),":true,"·IndexByteString(SB),":true,"indexbytebody<>(SB),":true}
+    texts:=map[string]bool{"·IndexByte(SB)":true,"·IndexByteString(SB)":true,"indexbytebody<>(SB)":true}
     jumps,cpuReads:=0,0
     for _,line:=range strings.Split(string(raw),"\n"){
         if !strings.Contains(line,"(SB)"){continue}
-        fields:=strings.Fields(line)
-        if len(fields)<2{return false}
-        switch fields[0]{
+        line=strings.TrimSpace(line)
+        split:=strings.IndexAny(line," \t")
+        if split<1{return false}
+        op,rest:=line[:split],strings.TrimSpace(line[split:])
+        switch op{
         case "TEXT":
-            if !texts[fields[1]]{return false}
-            delete(texts,fields[1])
+            symbol,flags,ok:=strings.Cut(rest,",")
+            symbol=strings.TrimSpace(symbol)
+            if !ok||strings.TrimSpace(flags)==""||!texts[symbol]{return false}
+            delete(texts,symbol)
         case "JMP":
-            if len(fields)!=2||fields[1]!="indexbytebody<>(SB)"{return false}
+            if rest!="indexbytebody<>(SB)"{return false}
             jumps++
         case "CMPB":
-            if len(fields)!=3||fields[1]!="internal∕cpu·X86+const_offsetX86HasAVX2(SB),"||fields[2]!="$1"{return false}
+            lhs,rhs,ok:=strings.Cut(rest,",")
+            if !ok||strings.TrimSpace(lhs)!="internal∕cpu·X86+const_offsetX86HasAVX2(SB)"||strings.TrimSpace(rhs)!="$1"{return false}
             cpuReads++
         default:return false
         }
@@ -430,14 +448,14 @@ func typedIRStringsRawMetadata(profile *typedIRStockProfile)([]string,error){
     return census,nil
 }
 
-func authenticateTypedIRStringsRawSource(p *IRProgram,actual *types.Package)(*typedIRStringsRawSourceReceipt,error){
+func authenticateTypedIRStringsRawSource(p *IRProgram,b *typedIRInstanceBindings,actual *types.Package)(*typedIRStringsRawSourceReceipt,error){
     bad:=func(reason string)(*typedIRStringsRawSourceReceipt,error){return nil,fmt.Errorf("raw strings source evidence: %s",reason)}
-    if p==nil||p.StockProfile==nil||actual==nil||actual.Path()!="strings"||actual.Name()!="strings"||!actual.Complete()||
+    if p==nil||b==nil||b.Program!=p||b.Graph==nil||p.StockProfile==nil||actual==nil||actual.Path()!="strings"||actual.Name()!="strings"||!actual.Complete()||
         p.packageIDs[actual]!=0||!p.StockPaths["strings"]||p.GoSizes==nil||p.IntBits!=64||!typedIRMathPureOrdinaryCommand(p,p.StockProfile){return bad("requires actual ordinary checked stock command")}
     profile:=p.StockProfile
     if profile.GoVersion!="go1.26.3"||profile.GoOS!="linux"||profile.GoArch!="amd64"||profile.GoAMD64!="v1"||profile.GoFlags!=""||profile.GoExperiment!=""||
         os.Getenv("GOCOMPILEDEBUG")!=""||os.Getenv("GOEXPERIMENT")!=""||p.GoSizes.Sizeof(types.Typ[types.Int])!=8||p.GoSizes.Sizeof(types.Typ[types.Uint8])!=1{return bad("different pinned default Go profile")}
-    receipt:=&typedIRStringsRawSourceReceipt{program:p,profile:profile,stock:actual,owners:map[*types.Package]int{}}
+    receipt:=&typedIRStringsRawSourceReceipt{program:p,profile:profile,bindings:b,stock:actual,owners:map[*types.Package]int{}}
     for _,row:=range p.Packages[1:]{
         if row.Source==nil||row.Source.Type==nil{return bad("missing actual source import row")}
         for _,dep:=range row.Source.Type.Imports(){
@@ -458,12 +476,18 @@ func authenticateTypedIRStringsRawSource(p *IRProgram,actual *types.Package)(*ty
         }
     }
     for _,f:=range p.Functions{
+        if f==nil||f.Symbol==0||int(f.Symbol)>=len(p.Symbols)||p.Function(f.Symbol)!=f||f.Entry==0||int(f.Entry)>=len(f.Blocks){return bad("different actual source frame")}
         for bi,block:=range f.Blocks{
+            if bi==0{if len(block.Instrs)!=0{return bad("unexpected sentinel block instructions")};continue}
+            if block.ID!=IRBlockID(bi){return bad("different actual source block identity")}
             for ii,i:=range block.Instrs{
-                if i.Symbol==0||int(i.Symbol)>=len(p.Symbols){continue}
-                obj:=p.Symbols[i.Symbol].Object
-                if obj==nil||obj.Pkg()!=actual{continue}
-                op,err:=typedIRStringsRawSourceCall(p,actual,f,i)
+                if i.Symbol==0{continue}
+                if int(i.Symbol)>=len(p.Symbols){return bad("invalid actual source instruction symbol")}
+                row:=p.Symbols[i.Symbol]
+                obj:=row.Object
+                if obj==nil{if row.External{return bad("missing actual external instruction object")};continue}
+                if obj.Pkg()!=actual{continue}
+                op,err:=typedIRStringsRawSourceCall(p,b,actual,f,i)
                 if err!=nil{return nil,err}
                 source:=p.SourcePackage(f.Package).Type
                 if _,ok:=receipt.owners[source];!ok{return bad("unowned direct source call")}
