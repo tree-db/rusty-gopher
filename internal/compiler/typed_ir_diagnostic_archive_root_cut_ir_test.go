@@ -254,7 +254,7 @@ type Cursor struct { value int }
 func check(v int) error {return nil}
 func (c *Cursor) Advance(){
     err:=check(c.value)
-    if err!=nil{panic("private cut error")}
+    if err!=nil{panic("private crate::fake::literal")}
     c.value=1
 }
 func New() *Cursor {return &Cursor{}}
@@ -306,6 +306,76 @@ func New() *Cursor {return &Cursor{}}
         t.Fatalf("different direct error/panic/field-write source fragment: %+v",frag)
     }
     compileWork:=filepath.Join(work,"neutral direct error compile workspace with spaces")
+    if e=os.Mkdir(compileWork,0700);e!=nil{t.Fatal(e)}
+    compileNeutralArchiveRootCutFragment(t,compileWork,frag)
+}
+
+func TestTypedIRArchiveRootCutArrayEqualityProjectionCompile(t *testing.T){
+    if runtime.Version()!="go1.26.3"||runtime.GOOS!="linux"||runtime.GOARCH!="amd64"{t.Skip("requires pinned Linux archive source selection")}
+    archiveTestProfile(t)
+    const source=`package base
+type Item struct{ X,Y int }
+type Cursor struct{ A,B [1]Item; Items []Item }
+func (c *Cursor) observe(equal bool,x int){}
+func (c *Cursor) Advance(){
+    top:=&c.Items[len(c.Items)-1]
+    equal:=c.A==c.B
+    c.observe(equal,top.X)
+}
+func New() *Cursor{return &Cursor{}}
+`
+    app:=archiveTestMakeFixture(t,archiveTestVariation{
+        base:source,
+        middle:"package middle\nimport \"example.test/base\"\nfunc Value() {base.New().Advance()}\n",
+        main:"package main\nimport \"example.test/middle\"\nfunc main(){middle.Value()}\n",
+    })
+    const root="go.method/v1:example.test/base#Cursor.Advance"
+    const cut="go.method/v1:example.test/base#Cursor.observe"
+    work,e:=filepath.EvalSymlinks(t.TempDir());if e!=nil{t.Fatal(e)}
+    out,diagnostics:=filepath.Join(work,"generated"),filepath.Join(work,"proof.json")
+    args:=[]string{"go2rust","translate","--backend","typed-ir","--source",app,"--package",".","--tests","omit","--postprocess","none","--out",out,
+        "--diagnostics",diagnostics,"--diagnostic-scope","selected","--archive-source-module-limit","24","--archive-admission-census-only",
+        "--archive-admission-focus",root,"--archive-admission-focus-cut-local-ir","--archive-admission-focus-cut-fragment"}
+    oldArgs:=os.Args;defer func(){os.Args=oldArgs}();os.Args=args
+    log,e:=os.Create(filepath.Join(work,"stderr"));if e!=nil{t.Fatal(e)}
+    oldStderr:=os.Stderr;got:=0
+    func(){os.Stderr=log;defer func(){os.Stderr=oldStderr}();got=Run()}()
+    if e=log.Close();e!=nil{t.Fatal(e)}
+    raw,e:=os.ReadFile(filepath.Join(work,"stderr"));if e!=nil{t.Fatal(e)}
+    var reject Reject
+    if got!=2||json.Unmarshal(raw,&reject)!=nil||reject.Code!="typed-ir-source"||reject.Detail!="explicit root cuts-only checked source report stop"{t.Fatalf("different clean opt-in stop: %d %s",got,raw)}
+    if _,e=os.Lstat(out);!os.IsNotExist(e){t.Fatal("neutral direct cut emitted a project")}
+    raw,e=os.ReadFile(diagnostics);if e!=nil{t.Fatal(e)}
+    var report typedIRDiagnosticReport
+    if e=json.Unmarshal(raw,&report);e!=nil{t.Fatal(e)}
+    admission:=report.ArchiveAdmission
+    if admission==nil||!admission.Complete||admission.TypecheckStarted||!admission.DiagnosticFocusCutsOnlyStop||
+        !admission.DiagnosticFocusCutLocalIR||!admission.DiagnosticFocusCutFragment||report.Stage!="source"||report.GraphState!="not_built"||
+        len(report.Functions)!=0||len(report.OverrideCandidates)!=0||report.NormalFailure!=reject{t.Fatal("neutral direct cut acquired ordinary authority")}
+    checked:=admission.DiagnosticCheckedSource
+    if checked==nil||!checked.Complete||!checked.CensusOnly{t.Fatal("missing neutral checked source")}
+    focus:=checked.FocusedSourceCalls
+    if focus==nil||!focus.CompleteRootCutCensus||focus.Complete||focus.Status!="complete_root_cut_census"||
+        len(focus.CutDeclarations)!=1||focus.CutDeclarations[0].ID!=cut{t.Fatalf("different actual checked array equality cut census: %+v",focus)}
+    ir:=focus.RootCutLocalIR
+    if ir==nil||ir.Status!="local_ir_checked"||ir.Root!=root||ir.StartupExpanded||ir.EmissionAuthority||ir.ProviderAuthority||
+        ir.Alias==nil||len(ir.Calls)!=1||ir.Calls[0].Declaration.ID!=cut{t.Fatalf("different actual checked array equality root: %+v",ir)}
+    frag:=ir.Fragment
+    if frag==nil||frag.Status!="fragment_rendered"||!frag.FullRootControl||frag.FullGoLayout||frag.ApplicationAuthority||frag.CutImplementationAuthority||
+        len(frag.Cuts)!=1||len(frag.Writes)!=0{t.Fatalf("different actual generated array equality projection: %+v",frag)}
+    itemCount:=0
+    for _,row:=range frag.Records{
+        if row.GoType!="example.test/base.Item"{continue}
+        itemCount++
+        if len(row.Fields)!=2||row.Disposition!="root_field_projection"||
+            row.Fields[0].Ordinal!=0||row.Fields[0].GoName!="X"||row.Fields[0].Disposition!="root_projected"||
+            row.Fields[1].Ordinal!=1||row.Fields[1].GoName!="Y"||row.Fields[1].Disposition!="root_projected"||
+            !strings.Contains(frag.TypesRust,"pub "+row.Fields[1].RustName+":")||!strings.Contains(frag.Rust,row.Fields[1].RustName){
+            t.Fatalf("missing recursively demanded nonselected equality field: %+v",row)
+        }
+    }
+    if itemCount!=1{t.Fatal("different unique projected nested array equality record")}
+    compileWork:=filepath.Join(work,"neutral array equality compile workspace with spaces")
     if e=os.Mkdir(compileWork,0700);e!=nil{t.Fatal(e)}
     compileNeutralArchiveRootCutFragment(t,compileWork,frag)
 }
