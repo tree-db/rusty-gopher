@@ -162,6 +162,7 @@ func(i *typedIRInterfaceInventory) finishWithDiagnostics(diagnostics *typedIRDia
         if err!=nil{return nil,err}
         if q.guardedResourceWrap==nil{return nil,fmt.Errorf("missing actual explicit guarded resource wrap proof")}
     }
+    sprintPhase:=newTypedIRDirectSprintPhase(q)
     for pendingIndex,pending:=range i.pending{
         f:=pending.function
         if f==nil||pending.block<0||pending.block>=len(f.Blocks)||
@@ -180,7 +181,7 @@ func(i *typedIRInterfaceInventory) finishWithDiagnostics(diagnostics *typedIRDia
             }
             if plan!=nil{
                 q.demandStandardMethods(plan)
-                if err:=q.withNativeReturnFamilyProof(func()error{return q.proveNativeFmtDomain(f,op,plan)});err!=nil{
+                if err:=q.withNativeReturnFamilyProof(func()error{return q.proveNativeFmtDomainWithSprintPhase(f,op,plan,sprintPhase)});err!=nil{
                     if diagnostics!=nil{diagnostics.noteInterfaceFmtFailure(i,pendingIndex,err)}
                     return nil,err
                 }

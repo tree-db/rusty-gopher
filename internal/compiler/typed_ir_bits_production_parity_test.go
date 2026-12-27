@@ -82,6 +82,13 @@ func TestTypedIRBitsWideProductionParity(t *testing.T){
 // module/source and native observation count, not expected result bytes.
 func typedIRNumericProductionParity(t *testing.T,module,source string,rows int){
     t.Helper()
+    typedIRNumericProductionParityStreams(t,module,source,rows,"")
+}
+
+// The same production/physical custody route for a fresh program that
+// intentionally observes native stdout as well as guarded stderr rows.
+func typedIRNumericProductionParityStreams(t *testing.T,module,source string,rows int,expectedStdout string){
+    t.Helper()
     if runtime.GOOS!="linux"||runtime.GOARCH!="amd64"||runtime.Version()!="go1.26.3"{
         t.Skip("ordinary production stock profile requires Go 1.26.3 Linux/amd64")
     }
@@ -176,7 +183,7 @@ func typedIRNumericProductionParity(t *testing.T,module,source string,rows int){
         return stdout.Bytes(),stderr.Bytes()
     }
     nativeOut,nativeErr:=run(native)
-    if len(nativeOut)!=0||bytes.Count(nativeErr,[]byte{'\n'})!=rows{t.Fatalf("unexpected observed native streams: %q / %q",nativeOut,nativeErr)}
+    if !bytes.Equal(nativeOut,[]byte(expectedStdout))||bytes.Count(nativeErr,[]byte{'\n'})!=rows{t.Fatalf("unexpected observed native streams: %q / %q",nativeOut,nativeErr)}
     if status:=runTypedIR(fixture,".",generated,"none","","omit");status!=0{t.Fatalf("actual production typed-ir route returned %d",status)}
     manifest:=filepath.Join(generated,"Cargo.toml")
     generatedMain:=filepath.Join(generated,"src","go","main.rs")
