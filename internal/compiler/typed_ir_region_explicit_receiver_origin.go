@@ -173,8 +173,16 @@ func(c *typedIRExplicitOriginCorridor) recordEdge(f *IRFunction,id IRBlockID)boo
 // private temporary and arm identities. This pass is only custody of
 // those successful rows/edges in their complete execution corridor.
 func(c *typedIRExplicitOriginCorridor) complete(index *typedIRStaticCallableIndex,frame *typedIRRetainedMethodFrame,constructor,invocation typedIRStaticCallablePosition)bool{
+ return c.completeFromBoundary(index,frame,constructor,invocation,false)
+}
+
+// Only an independently discovered original first physical operand
+// may have the virtual boundary immediately before actual row zero.
+// Existing explicit constructor-based callers keep their real bound.
+func(c *typedIRExplicitOriginCorridor) completeFromBoundary(index *typedIRStaticCallableIndex,frame *typedIRRetainedMethodFrame,constructor,invocation typedIRStaticCallablePosition,firstVirtual bool)bool{
  if c==nil||index==nil||index.f==nil||frame==nil||frame.index!=index||
-    constructor.block==0||invocation.block==0||!frame.dominates(constructor,invocation){return false}
+    constructor.block==0||invocation.block==0||!frame.dominates(constructor,invocation)||
+    constructor.index<0&&(!firstVirtual||constructor.index!=-1||!c.rows[typedIRStaticCallablePosition{constructor.block,0}]){return false}
  f:=index.f
  seen:=map[IRBlockID]bool{};usedRows:=map[typedIRStaticCallablePosition]bool{};usedEdges:=map[IRBlockID]bool{}
  todo:=[]IRBlockID{constructor.block};reached:=false
@@ -183,7 +191,7 @@ func(c *typedIRExplicitOriginCorridor) complete(index *typedIRStaticCallableInde
   if id==0||int(id)>=len(f.Blocks)||f.Blocks[id].ID!=id||!frame.once(id){return false}
   if seen[id]{continue};seen[id]=true
   block:=f.Blocks[id];from,to:=0,len(block.Instrs)
-  if id==constructor.block{from=constructor.index+1;if constructor.index<0||constructor.index>=len(block.Instrs){return false}}
+  if id==constructor.block{from=constructor.index+1;if constructor.index>=len(block.Instrs){return false}}
   if id==invocation.block{to=invocation.index;if to<0||to>=len(block.Instrs){return false}}
   if from<0||to<from||to>len(block.Instrs){return false}
   for j:=from;j<to;j++{

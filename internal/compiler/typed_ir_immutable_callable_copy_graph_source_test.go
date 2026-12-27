@@ -334,6 +334,27 @@ func main(){m:=map[int]int{1:4};out:=make(chan any,1);go worker(out);m[1]++;prin
  for _,row:=range rows{t.Run(row.name,func(t *testing.T){
   p,b,q:=typedIRCheckedParentDynamicRegionCommand(t,row.source)
   closures,ok:=prepareTypedIRRegionImmediateClosures(b)
+  if row.name=="copied-formal-escape"{
+   // This unchanged legal source is now the intentionally admitted
+   // first callable literal transfer, not an escaping consumer.
+   if !ok||closures==nil||len(closures.retained)!=1{t.Fatal("actual formerly refused copied literal formal missing")}
+   entry:=p.Function(p.Entry);region:=prepareTypedIRParentRegion(p,q,true)
+   if entry==nil||region==nil{t.Fatal("actual copied literal formal lost ordinary region")}
+   for target,receipt:=range closures.retained{
+    if target==nil||receipt==nil||receipt.owner!=entry||receipt.method||receipt.target!=target||
+       len(receipt.storage)!=2||receipt.storage[1].from!=receipt.storage[0].slot||receipt.transfer==nil||
+       !region.owns(target)||!region.slot(entry,receipt.storage[0].slot)||!region.slot(entry,receipt.storage[1].slot){
+     t.Fatal("actual copied origin/transfer ordinary custody differs")
+    }
+    edge:=receipt.transfer
+    if edge.helper==nil||len(edge.helper.Params)!=2||edge.argument!=0||edge.formal!=edge.helper.Params[0]||
+       edge.graph==nil||len(edge.graph.calls)!=1||!region.owns(edge.helper){t.Fatal("actual copied literal helper ABI/terminal differs")}
+   }
+   plan,e:=prepareTypedIRSharedPointers(p,q)
+   if e!=nil||plan==nil||plan.region==nil{t.Fatal("actual copied literal formal shared cut differs",e)}
+   if e:=emitTypedIR(p,q);e!=nil{t.Fatal(e)}
+   return
+  }
   if row.method{
    if !ok||closures==nil{t.Fatal("actual independent no-closure roster differs")}
    methods,targets,pass:=typedIRRegionImmediateMethodsWithClosures(b,closures)
