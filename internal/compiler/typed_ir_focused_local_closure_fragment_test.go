@@ -125,6 +125,7 @@ func (o *FragmentOwner) Pass(key uint8,fn func(FragmentValue)error)error{
     }
     for path:=range required{if !seen[path]{t.Fatal("missing exact runtime source asset")}}
     if !seen["go_fmt_scalar.rs"]{t.Fatal("missing exact interface formatting dependency")}
+    typedIRRunNeutralClosureRuntime(t,work,source,r)
 }
 
 func TestTypedIRFocusedClosureCanonicalErrorNilSite(t *testing.T){
