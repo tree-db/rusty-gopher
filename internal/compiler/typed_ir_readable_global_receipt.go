@@ -185,6 +185,15 @@ func typedIRReadableGlobalRHS(p *IRProgram,fn *IRFunction,info *types.Info,expr 
 
 func typedIRReadableScalarSourceRHS(p *IRProgram,fn *IRFunction,info *types.Info,expr ast.Expr,id IRValueID,
  defs map[IRValueID]typedIRReadableGlobalDefinition,duplicate,seen map[IRValueID]bool,divisor func(IRInstr)bool)([]typedIRReadableGlobalInputProof,bool){
+ return typedIRReadableScalarSourceRHSWithField(p,fn,info,expr,id,defs,duplicate,seen,divisor,nil)
+}
+
+// Only a separately authenticated exact physical field load can
+// bypass the old direct-symbol load leaf. All older source callers
+// supply nil, and scalar operands/operators remain unchanged.
+func typedIRReadableScalarSourceRHSWithField(p *IRProgram,fn *IRFunction,info *types.Info,expr ast.Expr,id IRValueID,
+ defs map[IRValueID]typedIRReadableGlobalDefinition,duplicate,seen map[IRValueID]bool,divisor func(IRInstr)bool,
+ field func(*ast.SelectorExpr,typedIRReadableGlobalInputProof)bool)([]typedIRReadableGlobalInputProof,bool){
  var proofs []typedIRReadableGlobalInputProof
  var visit func(ast.Expr,IRValueID,int)bool
  visit=func(expr ast.Expr,id IRValueID,depth int)bool{
@@ -215,6 +224,10 @@ func typedIRReadableScalarSourceRHS(p *IRProgram,fn *IRFunction,info *types.Info
     placeID:=producer.Places[0]
     if placeID==0||int(placeID)>=len(fn.Places){return false}
     proof.loadSymbol,proof.loadObject=fn.Places[placeID].Symbol,object
+   case *ast.SelectorExpr:
+    if field==nil||producer.Op!=IRLoad||producer.Type!=value.Type||producer.Span!=value.Span||
+     len(producer.Results)!=1||producer.Results[0]!=id||len(producer.Inputs)!=0||len(producer.Places)!=1||!field(source,proof){return false}
+    proofs=append(proofs,proof);return true
    case *ast.UnaryExpr:
     if producer.Op!=IRUnary||producer.Token!=source.Op||len(producer.Inputs)!=1||
      !visit(source.X,producer.Inputs[0],depth+1){return false}
