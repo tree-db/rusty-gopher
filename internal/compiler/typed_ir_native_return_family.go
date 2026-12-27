@@ -222,6 +222,7 @@ func typedIRNativeReturnedClosedEffects(q *typedIRInterfacePlanner)error{
         if !checked[id]{known[id]=contains(p.Types[id].Go,map[types.Type]bool{});checked[id]=true}
         return known[id]
     }
+    var sprintPhase *typedIRDirectSprintPhase
     for _,f:=range p.Functions{
         if f==nil{return fmt.Errorf(unsupported)}
         for _,block:=range f.Blocks{for _,op:=range block.Instrs{
@@ -241,14 +242,30 @@ func typedIRNativeReturnedClosedEffects(q *typedIRInterfacePlanner)error{
                 }
                 if external&&hasInput{
                     plan,err:=q.standardInterfaceCall(op.Symbol)
-                    if err!=nil||plan==nil||(plan.kind!=typedIRStdPrint&&plan.kind!=typedIRStdPrintln)||
+                    if err!=nil||plan==nil||
                         op.Callee!=0||op.Receiver!=IRReceiverNone||checkTypedIRStockExternalInstance(p,q.familyBindings,op)!=nil{
                         return irUnsupported(op.Span,unsupported+": unproved opaque interface operation")
                     }
-                    // Only the already admitted direct formatter can
-                    // receive the interface in this first profile; the
-                    // actual fmt proof and stock owner still validate
-                    // its operands normally in the same transaction.
+                    switch plan.kind{
+                    case typedIRStdPrint,typedIRStdPrintln:
+                        // The existing direct formatter and stock
+                        // transaction still validate its actual operands.
+                    case typedIRStdSprint:
+                        // Only the separately checked direct predeclared
+                        // scalar pack is non-aliasing with any returned
+                        // native interface. No formatter receipt or stock
+                        // use is issued by this closed-effects check.
+                        if sprintPhase==nil{sprintPhase=newTypedIRDirectSprintPhase(q)}
+                        if sprintPhase==nil||!q.directSprintSiteWithPhase(f,op,sprintPhase){
+                            return irUnsupported(op.Span,unsupported+": unproved opaque interface operation")
+                        }
+                        proof,e:=sprintPhase.domain(q,f,plan)
+                        if e!=nil||proof.directSprintPack(op)!=nil{
+                            return irUnsupported(op.Span,unsupported+": unproved opaque interface operation")
+                        }
+                    default:
+                        return irUnsupported(op.Span,unsupported+": unproved opaque interface operation")
+                    }
                 }
             case IRMethodRef,IRDefer:
                 if external&&hasInput||op.Op==IRDefer&&op.Callee!=0{

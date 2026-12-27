@@ -3,6 +3,7 @@ package compiler
 import (
     _ "embed"
     "fmt"
+    "go/ast"
     "go/types"
     "strings"
 )
@@ -29,6 +30,7 @@ const (
     typedIRStdErrorUnwrap
     typedIRStdErrorIs
     typedIRStdErrorJoin
+    typedIRStdSprint
 )
 type typedIRStdCallPlan struct{
     kind typedIRStdCallKind
@@ -187,6 +189,10 @@ func (q *typedIRInterfacePlanner) standardInterfaceCall(id IRSymbolID)(*typedIRS
         case "Println":p.kind=typedIRStdPrintln
         case "Printf":p.kind=typedIRStdPrintf
         case "Sprintf":p.kind=typedIRStdSprintf
+        case "Sprint":
+            actual,err:=q.actualStockPackage("fmt");if err!=nil{return nil,err}
+            if actual!=pkg||!pkg.Complete()||fn.Origin()!=fn{return nil,fmt.Errorf("different actual canonical fmt.Sprint declaration")}
+            p.kind=typedIRStdSprint
         case "Errorf":p.kind=typedIRStdErrorf
         default:return nil,nil
         }
@@ -195,7 +201,7 @@ func (q *typedIRInterfacePlanner) standardInterfaceCall(id IRSymbolID)(*typedIRS
         if p.kind==typedIRStdPrintf||p.kind==typedIRStdSprintf||p.kind==typedIRStdErrorf{
             params=append([]types.Type{types.Typ[types.String]},params...)
         }
-        if p.kind==typedIRStdSprintf{results=[]types.Type{types.Typ[types.String]}}
+        if p.kind==typedIRStdSprintf||p.kind==typedIRStdSprint{results=[]types.Type{types.Typ[types.String]}}
         if p.kind==typedIRStdErrorf{
             results=[]types.Type{errType}
             key,err:=q.nativeSingleErrorUnwrapMethod();if err!=nil{return nil,err}
@@ -377,6 +383,17 @@ func (e *irRustEmitter) interfaceStandardCall(i IRInstr)(string,bool,error){
             return "",true,fmt.Errorf("native fmt print requires the checked []any argument")
         }
         call=fmt.Sprintf("crate::go_interface_std::print_discard(&(%s).to_vec(),%t,crate::go_interface_std::FormatKeys { error: %s, stringer: %s, formatter: %s }).expect(\"unsupported Go default formatter\")",args[0],plan.kind==typedIRStdPrintln,irStdMethod(plan.errorMethod),irStdMethod(plan.stringer),irStdMethod(plan.formatter))
+    case typedIRStdSprint:
+        if e.interfaces.stock==nil||!e.interfaces.stock.matches(e.p,e.interfaces)||len(i.Inputs)!=1{
+            return "",true,fmt.Errorf("missing actual direct ordinary fmt.Sprint call receipt")
+        }
+        site:=typedIRFmtSite{fn:e.fn,format:0,pack:i.Inputs[0],symbol:i.Symbol}
+        if _,ok:=e.interfaces.fmtPieces[site];!ok{return "",true,fmt.Errorf("missing checked actual direct fmt.Sprint pack")}
+        // Recheck the same immutable actual direct scalar pack, not
+        // an inferred callback family or standalone import grant.
+        if err:=e.interfaces.proveNativeFmtDomainWithSprintPhase(e.fn,i,plan,e.sprintPhase);err!=nil{return "",true,err}
+        keys:=fmt.Sprintf("crate::go_interface_std::FormatKeys { error: %s, stringer: %s, formatter: %s }",irStdMethod(plan.errorMethod),irStdMethod(plan.stringer),irStdMethod(plan.formatter))
+        call="crate::go_interface_std::print_bytes(&("+args[0]+").to_vec(),false,"+keys+").expect(\"checked direct Go fmt.Sprint domain\")"
     case typedIRStdPrintf,typedIRStdSprintf:
         if len(i.Inputs)!=2{return "",true,fmt.Errorf("typed fmt format requires actual string and packed []any")}
         site:=typedIRFmtSite{fn:e.fn,format:i.Inputs[0],pack:i.Inputs[1],symbol:i.Symbol}
@@ -466,19 +483,96 @@ type typedIRFmtDomain struct {
     definite map[IRValueID]bool
     spec *typedIRFmtSpec
 }
-func (q *typedIRInterfacePlanner) proveNativeFmtDomain(fn *IRFunction,i IRInstr,plan *typedIRStdCallPlan)error{
-    errorf:=plan.kind==typedIRStdErrorf
-    formatted:=plan.kind==typedIRStdPrintf||plan.kind==typedIRStdSprintf||errorf
-    if !formatted&&plan.kind!=typedIRStdPrint&&plan.kind!=typedIRStdPrintln{return nil}
-    if formatted{
-        if len(i.Inputs)!=2||(plan.kind==typedIRStdPrintf&&len(i.Results)!=0)||
-            ((plan.kind==typedIRStdSprintf||errorf)&&len(i.Results)>1){
-            return fmt.Errorf("native formatted fmt call has unsupported actual argument/result shape")
-        }
-    }else if len(i.Inputs)!=1||len(i.Results)!=0{
-        return fmt.Errorf("native fmt print requires the actual packed variadic slice and discarded return")
+// Sprint is a distinct direct ordinary operation, not a permission
+// to forward a []any header or invoke arbitrary formatting callbacks.
+// Check the actual source call, canonical external instance, exact
+// variadic signature and string result each time the site is joined.
+func(q *typedIRInterfacePlanner) directSprintSite(f *IRFunction,i IRInstr)bool{
+    return q.directSprintSiteWithPhase(f,i,nil)
+}
+func(q *typedIRInterfacePlanner) directSprintSiteWithPhase(f *IRFunction,i IRInstr,phase *typedIRDirectSprintPhase)bool{
+    if q==nil||q.program==nil||q.familyBindings==nil||q.familyBindings.Program!=q.program||
+        !typedIRMathPureOrdinaryCommand(q.program,q.program.StockProfile)||f==nil||q.program.Function(f.Symbol)!=f||
+        i.Op!=IRCall||i.Symbol==0||int(i.Symbol)>=len(q.program.Symbols)||i.Callee!=0||i.Closure!=0||
+        i.Receiver!=IRReceiverNone||i.DeclaringReceiver!=0||len(i.FieldPath)!=0||len(i.Places)!=0||
+        i.Ellipsis||i.Spread||i.Token!=0||len(i.Inputs)!=1||len(i.Results)>1||
+        len(i.SelectCases)!=0||i.SelectDefault||i.Index!=0||i.BoundMask!=0||i.Constant!=nil||len(i.CompositeKeys)!=0{return false}
+    p,b:=q.program,q.familyBindings
+    actual,err:=q.actualStockPackage("fmt")
+    row:=p.Symbols[i.Symbol]
+    fn,ok:=row.Object.(*types.Func)
+    if err!=nil||actual==nil||!actual.Complete()||!ok||fn==nil||fn.Pkg()!=actual||fn.Origin()!=fn||
+        actual.Scope().Lookup("Sprint")!=fn||checkTypedIRStockExternalInstance(p,b,i)!=nil{return false}
+    sig,ok:=fn.Type().(*types.Signature)
+    packType:=types.NewSlice(types.Universe.Lookup("any").Type())
+    if !ok||!irStdSignature(sig,true,[]types.Type{packType},[]types.Type{types.Typ[types.String]})||
+        !typedIRMethodSiteIdentical(typedIRMethodSiteType(p,i.Type),sig)||
+        !typedIRMethodSiteIdentical(typedIRMethodSiteValueType(p,f,i.Inputs[0]),packType){return false}
+    if len(i.Results)==1&&!typedIRMethodSiteIdentical(typedIRMethodSiteValueType(p,f,i.Results[0]),types.Typ[types.String]){return false}
+    source:=p.SourcePackage(f.Package)
+    if source==nil||source.Type==nil||source.Info==nil{return false}
+    imported:=false
+    for _,dep:=range source.Type.Imports(){if dep==actual{imported=true}}
+    if !imported{return false}
+    accept:=func(x ast.Expr)bool{
+        call,yes:=ast.Unparen(x).(*ast.CallExpr)
+        if !yes||call.Ellipsis.IsValid(){return false}
+        ref,yes:=b.Graph.Resolve(f.Instance,call.Fun)
+        return yes&&ref.Kind==typedIRDirectFunction&&ref.Instance==i.Instance&&ref.Origin==fn&&
+            ref.Signature!=nil&&types.Identical(ref.Signature,sig)
     }
-    proof:=&typedIRFmtDomain{q:q,fn:fn,plan:plan,defs:map[IRValueID]IRInstr{},uses:map[IRValueID]int{},
+    var expr ast.Expr
+    if phase!=nil{expr,_,_,ok=phase.sourceLookup(q,f,i.Span,accept)}else{expr,_,_,ok=typedIRWorkerLocalSource(b,f,i.Span,accept)}
+    return ok&&expr!=nil
+}
+
+// Existing plain format packing is shared, but Sprint's first direct
+// scope is explicitly limited to predeclared integer, bool and string
+// boxes. Named types, interface forwarding, spread and callbacks are
+// not admitted by extending the canonical operation table.
+func(d *typedIRFmtDomain) directSprintPack(call IRInstr)error{
+    v:=call.Inputs[0]
+    values,err:=d.packedValues(v);if err!=nil{return err}
+    p:=d.q.program
+    plain:=func(i IRInstr)bool{
+        return i.Symbol==0&&i.Callee==0&&i.Instance==0&&i.Closure==0&&i.Receiver==IRReceiverNone&&
+            i.DeclaringReceiver==0&&len(i.FieldPath)==0&&len(i.Places)==0&&!i.Spread&&!i.Ellipsis&&
+            i.Token==0&&i.Constant==nil&&i.BoundMask==0&&len(i.SelectCases)==0&&!i.SelectDefault&&i.Span==call.Span
+    }
+    pack:=d.defs[v]
+    anyType:=types.Universe.Lookup("any").Type()
+    if !plain(pack)||len(pack.Results)!=1||pack.Results[0]!=v||d.uses[v]!=1||
+        !typedIRMethodSiteIdentical(typedIRMethodSiteType(p,pack.Type),types.NewSlice(anyType)){
+        return fmt.Errorf("fmt.Sprint requires its actual private typed variadic pack")
+    }
+    if pack.Op==IRZero&&(len(pack.Inputs)!=0||pack.Index!=0||len(pack.CompositeKeys)!=0){
+        return fmt.Errorf("fmt.Sprint requires its actual value-only empty variadic pack")
+    }
+    for _,id:=range values{
+        box,ok:=d.defs[id]
+        if !ok||box.Op!=IRBox||!plain(box)||box.Index!=0||len(box.CompositeKeys)!=0||
+            len(box.Inputs)!=1||len(box.Results)!=1||box.Results[0]!=id||d.uses[id]!=1||
+            !typedIRMethodSiteIdentical(typedIRMethodSiteType(p,box.Type),anyType){
+            return fmt.Errorf("fmt.Sprint currently requires direct typed scalar variadic boxes")
+        }
+        actual,err:=irInterfaceValueType(p,d.fn,box.Inputs[0]);if err!=nil{return err}
+        if actual==nil{return fmt.Errorf("missing checked fmt.Sprint direct scalar operand")}
+        basic,ok:=types.Unalias(actual).(*types.Basic)
+        if !ok{return fmt.Errorf("fmt.Sprint currently requires predeclared scalar operands")}
+        switch basic.Kind(){
+        case types.Bool,types.String,types.Int,types.Int8,types.Int16,types.Int32,types.Int64,types.Uint,types.Uint8,types.Uint16,types.Uint32,types.Uint64:
+        default:return fmt.Errorf("fmt.Sprint currently requires predeclared scalar operands")
+        }
+        if err:=d.value(id);err!=nil{return err}
+    }
+    return nil
+}
+
+// The existing complete physical formatter census. Ordinary formatter
+// calls still construct it independently; only the new direct Sprint
+// path may share it within one immutable verified phase.
+func(q *typedIRInterfacePlanner) nativeFmtDomainCensus(fn *IRFunction)(*typedIRFmtDomain,error){
+    proof:=&typedIRFmtDomain{q:q,fn:fn,defs:map[IRValueID]IRInstr{},uses:map[IRValueID]int{},
         locals:map[IRSymbolID]bool{},escaped:map[IRSymbolID]bool{},writes:map[IRSymbolID][]IRValueID{},active:map[IRValueID]bool{},definite:map[IRValueID]bool{}}
     for _,local:=range fn.Locals{proof.locals[local]=true}
     for _,id:=range append(append(append([]IRSymbolID{},fn.Params...),fn.Results...),fn.Captures...){
@@ -500,13 +594,13 @@ func (q *typedIRInterfacePlanner) proveNativeFmtDomain(fn *IRFunction,i IRInstr,
             for _,v:=range op.Inputs{proof.uses[v]++}
             if op.Callee!=0{proof.uses[op.Callee]++}
             for _,v:=range op.Results{
-                if _,exists:=proof.defs[v];exists{return fmt.Errorf("native fmt proof found nonunique typed value producer")}
+                if _,exists:=proof.defs[v];exists{return nil,fmt.Errorf("native fmt proof found nonunique typed value producer")}
                 proof.defs[v]=op
             }
             if op.Op==IRStore{
-                if len(op.Places)!=len(op.Inputs){return fmt.Errorf("native fmt proof found malformed typed store")}
+                if len(op.Places)!=len(op.Inputs){return nil,fmt.Errorf("native fmt proof found malformed typed store")}
                 for j,id:=range op.Places{
-                    if id==0||int(id)>=len(fn.Places){return fmt.Errorf("native fmt proof found invalid store place")}
+                    if id==0||int(id)>=len(fn.Places){return nil,fmt.Errorf("native fmt proof found invalid store place")}
                     place:=fn.Places[id]
                     if place.Kind==IRPlaceSymbol{proof.writes[place.Symbol]=append(proof.writes[place.Symbol],op.Inputs[j]);assigned[place.Symbol]=true}
                 }
@@ -521,7 +615,7 @@ func (q *typedIRInterfacePlanner) proveNativeFmtDomain(fn *IRFunction,i IRInstr,
             }
             if op.Op==IRAddress||op.Op==IRMakeClosure||op.Op==IRDefer{
                 for _,id:=range op.Places{
-                    if id==0||int(id)>=len(fn.Places){return fmt.Errorf("native fmt proof found invalid escaped place")}
+                    if id==0||int(id)>=len(fn.Places){return nil,fmt.Errorf("native fmt proof found invalid escaped place")}
                     place:=fn.Places[id]
                     if place.Kind==IRPlaceSymbol{proof.escaped[place.Symbol]=true}
                 }
@@ -537,8 +631,36 @@ func (q *typedIRInterfacePlanner) proveNativeFmtDomain(fn *IRFunction,i IRInstr,
             }
         }
     }
+    return proof,nil
+}
+
+func (q *typedIRInterfacePlanner) proveNativeFmtDomain(fn *IRFunction,i IRInstr,plan *typedIRStdCallPlan)error{
+    return q.proveNativeFmtDomainWithSprintPhase(fn,i,plan,nil)
+}
+func(q *typedIRInterfacePlanner) proveNativeFmtDomainWithSprintPhase(fn *IRFunction,i IRInstr,plan *typedIRStdCallPlan,phase *typedIRDirectSprintPhase)error{
+    errorf:=plan.kind==typedIRStdErrorf
+    formatted:=plan.kind==typedIRStdPrintf||plan.kind==typedIRStdSprintf||errorf
+    sprint:=plan.kind==typedIRStdSprint
+    if !formatted&&!sprint&&plan.kind!=typedIRStdPrint&&plan.kind!=typedIRStdPrintln{return nil}
+    if sprint{
+        if !q.directSprintSiteWithPhase(fn,i,phase){return fmt.Errorf("fmt.Sprint currently requires a checked direct ordinary nonspread call")}
+    }else if formatted{
+        if len(i.Inputs)!=2||(plan.kind==typedIRStdPrintf&&len(i.Results)!=0)||
+            ((plan.kind==typedIRStdSprintf||errorf)&&len(i.Results)>1){
+            return fmt.Errorf("native formatted fmt call has unsupported actual argument/result shape")
+        }
+    }else if len(i.Inputs)!=1||len(i.Results)!=0{
+        return fmt.Errorf("native fmt print requires the actual packed variadic slice and discarded return")
+    }
+    var proof *typedIRFmtDomain
+    var err error
+    if sprint&&phase!=nil{proof,err=phase.domain(q,fn,plan)}else{
+        proof,err=q.nativeFmtDomainCensus(fn)
+        if err==nil{proof.plan=plan}
+    }
+    if err!=nil{return err}
     if !formatted{
-        if err:=proof.packed(i.Inputs[0]);err!=nil{return err}
+        if sprint{if err:=proof.directSprintPack(i);err!=nil{return err}}else if err:=proof.packed(i.Inputs[0]);err!=nil{return err}
         if q.fmtPieces==nil{q.fmtPieces=make(map[typedIRFmtSite][]typedIRFmtPiece)}
         // Presence is an actual admitted plain formatting site even
         // though there are no directive pieces. Native testing uses
