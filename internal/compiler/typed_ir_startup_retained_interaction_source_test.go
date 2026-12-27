@@ -115,6 +115,8 @@ func TestTypedIRStartupRetainedLiteralInteractionParitySource(t *testing.T){
   }}}
   produce:=func(v IRValueID)(IRInstr,bool){i,ok:=defs[v];return i,ok}
   writes,returns:=0,0
+  var oldAt,storeAt,returnedAt,returnAt typedIRStaticCallablePosition
+  var oldValue,returnedValue IRValueID
   for _,block:=range target.Blocks[1:]{
    for j,i:=range block.Instrs{if i.Op==IRStore&&len(i.Places)==1&&target.Places[i.Places[0]].Kind==IRPlaceIndex{
     root,key:=indexed(target,i.Places[0],produce);at:=typedIRStaticCallablePosition{block.ID,j}
@@ -126,11 +128,13 @@ func TestTypedIRStartupRetainedLiteralInteractionParitySource(t *testing.T){
        !typedIRStaticCallableDominates(target,positions[val.Inputs[0]],positions[i.Inputs[0]])||
        !typedIRStaticCallableDominates(target,positions[val.Inputs[1]],positions[i.Inputs[0]])||
        !typedIRStaticCallableDominates(target,positions[i.Inputs[0]],at){t.Fatal("actual previous same-place element/scalar producer order differs")}
-    writes++
+    writes++;storeAt=at;oldValue=val.Inputs[0];oldAt=positions[oldValue]
    }}
    if block.Term.Kind==IRReturn{
     returns++;if block.Term.UseResultSlots||len(block.Term.Inputs)!=1{t.Fatal("actual materialized return missing")}
-    v,ok:=produce(block.Term.Inputs[0]);if !ok||len(v.Places)!=1{t.Fatal("actual materialized map result source missing")}
+    returnedValue=block.Term.Inputs[0];returnedAt=positions[returnedValue]
+    returnAt=typedIRStaticCallablePosition{block.ID,len(block.Instrs)}
+    v,ok:=produce(returnedValue);if !ok||len(v.Places)!=1{t.Fatal("actual materialized map result source missing")}
     if mapResult{
      if v.Op!=IRLoad||target.Places[v.Places[0]].Kind!=IRPlaceSymbol||target.Places[v.Places[0]].Symbol!=target.Params[0]{
       t.Fatal("actual retained target did not return original map header")
@@ -141,7 +145,18 @@ func TestTypedIRStartupRetainedLiteralInteractionParitySource(t *testing.T){
     }
    }
   }
-  if writes!=1||returns!=1{t.Fatal("actual distinct target mutation and result roster differs")}
+  if writes!=1||returns!=1||!typedIRStaticCallableDominates(target,returnedAt,returnAt){t.Fatal("actual distinct target mutation and materialized return producer roster differs")}
+  if !mapResult{
+   // Actual startup reports are values, not aliases. The independent
+   // returned lookup must be after the indexed write and before its
+   // physical return terminator; the real old operand fails that
+   // same chronology even though it has the identical map/key.
+   postUpdate:=func(at typedIRStaticCallablePosition)bool{
+    return typedIRStaticCallableDominates(target,storeAt,at)&&typedIRStaticCallableDominates(target,at,returnAt)
+   }
+   if returnedValue==oldValue||!typedIRStaticCallableDominates(target,oldAt,storeAt)||
+      !postUpdate(returnedAt)||postUpdate(oldAt){t.Fatal("actual startup result did not read post-update map element; stale operand would pass")}
+  }
  }
  checkArgs:=func(owner *IRFunction,ix *typedIRStaticCallableIndex,call IRInstr,delta int64){
   if len(call.Inputs)!=2||len(call.Results)!=1{t.Fatal("actual materialized ordinary map/delta ABI differs")}
