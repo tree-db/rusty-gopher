@@ -9,7 +9,7 @@ import (
 
 // New presentation receipts do not extend the scalar type class used
 // by lexical SSA or local declaration relocation. Keep all original
-// string storage and ordinary instructions, including clone/drop order.
+// string and float storage and ordinary instructions, including clone/drop order.
 type typedIRReadableExtraReceipt struct {
  program *IRProgram
  function *IRFunction
@@ -18,6 +18,8 @@ type typedIRReadableExtraReceipt struct {
  stringValues map[IRValueID]bool
  expressions map[IRSpan]ast.Expr
  remainders map[IRSpan]typedIRReadableRemainderProof
+ divisions map[IRSpan]typedIRReadableRemainderProof
+ float *typedIRReadableFloatCastReceipt
 }
 
 type typedIRReadableRemainderProof struct{
@@ -26,6 +28,7 @@ type typedIRReadableRemainderProof struct{
  producerBlock IRBlockID
  producerIndex int
  value constant.Value
+ operator token.Token
 }
 
 type typedIRReadableExtraDefinition struct{
@@ -39,6 +42,15 @@ func typedIRReadableExactString(p *IRProgram,id IRTypeID)bool{
   types.Identical(p.Types[id].Go,types.Typ[types.String])
 }
 
+func(r *typedIRReadableExtraReceipt) floatParam(p *IRProgram,fn *IRFunction,id IRSymbolID)bool{
+ return r!=nil&&r.float.param(p,fn,id)
+}
+func(r *typedIRReadableExtraReceipt) floatValue(p *IRProgram,fn *IRFunction,id IRValueID)bool{
+ return r!=nil&&r.float.value(p,fn,id)
+}
+func typedIRReadableConstantDivisorOperation(op IRInstr)bool{
+ return op.Op==IRBinary&&(op.Token==token.REM||op.Token==token.QUO)
+}
 func typedIRReadableExactInteger(p *IRProgram,id IRTypeID)bool{
  if !typedIRReadableScalarType(p,id){return false}
  b,ok:=p.Types[id].Go.Underlying().(*types.Basic)
@@ -77,10 +89,10 @@ func typedIRReadableExtras(p *IRProgram,fn *IRFunction,owner *typedIRReadableMod
   owner.declarations[fn.Decl]!=fn.File||fn.Decl.Body!=fn.Body||fn.Decl.Type==nil||fn.Symbol==0||int(fn.Symbol)>=len(p.Symbols)||len(fn.Values)==0||len(fn.Blocks)==0{return nil,false}
  need:=false
  for _,group:=range [][]IRSymbolID{fn.Params,fn.Results,fn.Locals}{
-  for _,id:=range group{if id!=0&&int(id)<len(p.Symbols)&&typedIRReadableExactString(p,p.Symbols[id].Type){need=true}}
+  for _,id:=range group{if id!=0&&int(id)<len(p.Symbols)&&(typedIRReadableExactString(p,p.Symbols[id].Type)||typedIRReadableExactFloat64(p,p.Symbols[id].Type)){need=true}}
  }
- for _,v:=range fn.Values[1:]{if typedIRReadableExactString(p,v.Type){need=true}}
- for _,block:=range fn.Blocks[1:]{for _,op:=range block.Instrs{if op.Op==IRBinary&&op.Token==token.REM{need=true}}}
+ for _,v:=range fn.Values[1:]{if typedIRReadableExactString(p,v.Type)||typedIRReadableExactFloat64(p,v.Type){need=true}}
+ for _,block:=range fn.Blocks[1:]{for _,op:=range block.Instrs{if typedIRReadableConstantDivisorOperation(op){need=true}}}
  if !need{return nil,true}
  pkg:=p.SourcePackage(fn.Package)
  if pkg==nil||pkg.Info==nil||fn.Decl.Name==nil{return nil,false}
@@ -90,7 +102,9 @@ func typedIRReadableExtras(p *IRProgram,fn *IRFunction,owner *typedIRReadableMod
  if !ok||sig.Params().Len()!=len(fn.Params)||sig.Results().Len()!=len(fn.Results){return nil,false}
  r:=&typedIRReadableExtraReceipt{program:p,function:fn,owner:owner,
   stringParams:make(map[IRSymbolID]types.Object),stringValues:make(map[IRValueID]bool),
-  expressions:make(map[IRSpan]ast.Expr),remainders:make(map[IRSpan]typedIRReadableRemainderProof)}
+  expressions:make(map[IRSpan]ast.Expr),remainders:make(map[IRSpan]typedIRReadableRemainderProof),divisions:make(map[IRSpan]typedIRReadableRemainderProof)}
+ r.float,ok=typedIRReadableFloatCasts(p,fn,owner)
+ if !ok{return nil,false}
  named:=make(map[types.Object]bool)
  if fn.Decl.Type.Params!=nil{
   for _,field:=range fn.Decl.Type.Params.List{for _,name:=range field.Names{if obj:=pkg.Info.Defs[name];obj!=nil{named[obj]=true}}}
@@ -120,7 +134,7 @@ func typedIRReadableExtras(p *IRProgram,fn *IRFunction,owner *typedIRReadableMod
  duplicate:=make(map[IRValueID]bool)
  for _,block:=range fn.Blocks[1:]{
   for index,op:=range block.Instrs{
-   if op.Op==IRBinary&&op.Token==token.REM{
+   if typedIRReadableConstantDivisorOperation(op){
     if len(op.Inputs)!=2||op.Span.File!=fn.File||op.Span.Start>=op.Span.End||op.Inputs[1]==0||int(op.Inputs[1])>=len(fn.Values){return nil,false}
     wanted[op.Span]=true
     wanted[fn.Values[op.Inputs[1]].Span]=true
@@ -144,11 +158,13 @@ func typedIRReadableExtras(p *IRProgram,fn *IRFunction,owner *typedIRReadableMod
  if !valid||len(r.expressions)!=len(wanted){return nil,false}
  for _,block:=range fn.Blocks[1:]{
   for _,op:=range block.Instrs{
-   if op.Op!=IRBinary||op.Token!=token.REM{continue}
-   if _,exists:=r.remainders[op.Span];exists{return nil,false}
+   if !typedIRReadableConstantDivisorOperation(op){continue}
+   target:=r.remainders
+   if op.Token==token.QUO{target=r.divisions}
+   if _,exists:=target[op.Span];exists{return nil,false}
    proof,ok:=typedIRReadableRemainderReceipt(p,fn,pkg.Info,r,op,defs,duplicate)
    if !ok{return nil,false}
-   r.remainders[op.Span]=proof
+   target[op.Span]=proof
   }
  }
  return r,true
@@ -156,11 +172,11 @@ func typedIRReadableExtras(p *IRProgram,fn *IRFunction,owner *typedIRReadableMod
 
 func typedIRReadableRemainderReceipt(p *IRProgram,fn *IRFunction,info *types.Info,r *typedIRReadableExtraReceipt,op IRInstr,defs map[IRValueID]typedIRReadableExtraDefinition,duplicate map[IRValueID]bool)(typedIRReadableRemainderProof,bool){
  var no typedIRReadableRemainderProof
- if len(op.Inputs)!=2||len(op.Results)!=1||!typedIRReadableExactInteger(p,op.Type){return no,false}
+ if !typedIRReadableConstantDivisorOperation(op)||len(op.Inputs)!=2||len(op.Results)!=1||!typedIRReadableExactInteger(p,op.Type){return no,false}
  result:=op.Results[0]
  if result==0||int(result)>=len(fn.Values)||fn.Values[result].ID!=result||fn.Values[result].Type!=op.Type||fn.Values[result].Span!=op.Span{return no,false}
  expr,ok:=r.expressions[op.Span].(*ast.BinaryExpr)
- if !ok||expr.Op!=token.REM||!typedIRReadableCallSameType(info.TypeOf(expr),p.Types[op.Type].Go){return no,false}
+ if !ok||expr.Op!=op.Token||!typedIRReadableCallSameType(info.TypeOf(expr),p.Types[op.Type].Go){return no,false}
  for j,src:=range []ast.Expr{expr.X,expr.Y}{
   id:=op.Inputs[j]
   if id==0||int(id)>=len(fn.Values){return no,false}
@@ -176,16 +192,21 @@ func typedIRReadableRemainderReceipt(p *IRProgram,fn *IRFunction,info *types.Inf
   !found||duplicate[id]||producer.Op!=IRConst||len(producer.Results)!=1||producer.Results[0]!=id||
   producer.Type!=op.Type||producer.Span!=fn.Values[id].Span||producer.Constant==nil||
   producer.Constant.Kind()!=constant.Int||!constant.Compare(producer.Constant,token.EQL,checked.Value){return no,false}
- return typedIRReadableRemainderProof{op.Type,op.Inputs[0],id,result,definition.block,definition.index,checked.Value},true
+ return typedIRReadableRemainderProof{op.Type,op.Inputs[0],id,result,definition.block,definition.index,checked.Value,op.Token},true
 }
 
 // The actual original divisor definition is checked again at use;
 // no span-only or stale receipt can authorize another physical operand.
 func(r *typedIRReadableExtraReceipt) remainderAllowed(p *IRProgram,fn *IRFunction,op IRInstr)bool{
- if r==nil||r.program!=p||r.function!=fn||op.Op!=IRBinary||op.Token!=token.REM||
+ return op.Token==token.REM&&r.constantDivisorAllowed(p,fn,op)
+}
+func(r *typedIRReadableExtraReceipt) constantDivisorAllowed(p *IRProgram,fn *IRFunction,op IRInstr)bool{
+ if r==nil||r.program!=p||r.function!=fn||!typedIRReadableConstantDivisorOperation(op)||
   len(op.Inputs)!=2||len(op.Results)!=1{return false}
- proof,ok:=r.remainders[op.Span]
- if !ok||proof.typ!=op.Type||proof.left!=op.Inputs[0]||proof.right!=op.Inputs[1]||proof.result!=op.Results[0]||
+ target:=r.remainders
+ if op.Token==token.QUO{target=r.divisions}
+ proof,ok:=target[op.Span]
+ if !ok||proof.operator!=op.Token||proof.typ!=op.Type||proof.left!=op.Inputs[0]||proof.right!=op.Inputs[1]||proof.result!=op.Results[0]||
   proof.right==0||int(proof.right)>=len(fn.Values)||proof.producerBlock==0||int(proof.producerBlock)>=len(fn.Blocks)||
   proof.producerIndex<0||proof.producerIndex>=len(fn.Blocks[proof.producerBlock].Instrs){return false}
  producer:=fn.Blocks[proof.producerBlock].Instrs[proof.producerIndex]
