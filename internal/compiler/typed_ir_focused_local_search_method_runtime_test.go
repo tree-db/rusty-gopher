@@ -199,15 +199,11 @@ func typedIRPrepareNeutralFragmentRuntime(t *testing.T,workspace,leaf string)*ty
         t.Log("neutral generated runtime qualification unavailable: "+reason)
         return nil // checked source/report assertions still run locally
     }
-    rustc,err:=exec.LookPath("rustc")
-    if err!=nil{return unavailable("missing actual rustc")}
-    if rustup,e:=exec.LookPath("rustup");e==nil{
-        selected,stderr,err:=typedIRNeutralFragmentTool(t,workspace,os.Environ(),rustup,"which","rustc")
-        if err!=nil||len(stderr)!=0{return unavailable("missing actual selected Rust toolchain")}
-        rustc=strings.TrimSpace(string(selected))
-    }
-    rustc,err=filepath.EvalSymlinks(rustc)
-    if err!=nil||!filepath.IsAbs(rustc){return unavailable("different physical Rust compiler")}
+    pathRustc,_:=exec.LookPath("rustc")
+    rustup,_:=exec.LookPath("rustup")
+    var rustupInfo os.FileInfo
+    if rustup!=""{rustupInfo,_=os.Stat(rustup)}
+    var err error
     root:=filepath.Join(workspace,leaf)
     if err=os.Mkdir(root,0700);err!=nil{t.Fatal(err)}
     private:=filepath.Join(root,"linker-tools")
@@ -223,10 +219,26 @@ func typedIRPrepareNeutralFragmentRuntime(t *testing.T,workspace,leaf string)*ty
     }
     if _,err=os.Lstat(filepath.Join(private,"go"));!os.IsNotExist(err){t.Fatal("different exact Go-free linker PATH")}
     rustEnv:=typedIRNeutralFragmentEnv(map[string]string{"PATH":private,"LC_ALL":"C","TZ":"UTC"})
-    version,stderr,err:=typedIRNeutralFragmentTool(t,root,rustEnv,rustc,"--version")
-    if err!=nil||len(stderr)!=0||!bytes.HasPrefix(version,[]byte("rustc 1.93.1 ")){
-        return unavailable("requires actual pinned Rust 1.93.1")
+    pinned:=func(candidate string)(string,bool){
+        if candidate==""{return "",false}
+        actual,e:=filepath.EvalSymlinks(candidate)
+        if e!=nil||!filepath.IsAbs(actual){return "",false}
+        info,e:=os.Stat(actual)
+        if e!=nil||!info.Mode().IsRegular()||info.Mode().Perm()&0111==0||
+            rustupInfo!=nil&&os.SameFile(info,rustupInfo){return "",false}
+        version,stderr,e:=typedIRNeutralFragmentTool(t,root,rustEnv,actual,"--version")
+        if e!=nil||len(stderr)!=0||!bytes.HasPrefix(version,[]byte("rustc 1.93.1 ")){return "",false}
+        return actual,true
     }
+    // A pinned standalone compiler on PATH is already the desired
+    // physical executable. Reject a symlink/hardlink rustup proxy and
+    // resolve through rustup only if the direct compiler is unavailable.
+    rustc,ok:=pinned(pathRustc)
+    if !ok&&rustup!=""{
+        selected,stderr,e:=typedIRNeutralFragmentTool(t,workspace,os.Environ(),rustup,"which","rustc")
+        if e==nil&&len(stderr)==0{rustc,ok=pinned(strings.TrimSpace(string(selected)))}
+    }
+    if !ok{return unavailable("requires actual pinned Rust 1.93.1")}
     return &typedIRNeutralFragmentRuntime{root:root,rustc:rustc,cc:tools["cc"],rustEnv:rustEnv,private:private,linkTools:tools,linkPins:pins}
 }
 
