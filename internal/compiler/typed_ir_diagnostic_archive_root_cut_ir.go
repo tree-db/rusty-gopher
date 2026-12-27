@@ -696,10 +696,15 @@ func(s *typedIRArchiveFocusRootCutPlan) verifiedIR(p *IRProgram,b *typedIRInstan
     if len(out.Calls)==0{return fail("missing physical checked cut roster")}
     usedReadPlaces:=map[IRPlaceID]bool{}
     usedErrorPlaces:=map[IRPlaceID]bool{}
+    readOnlyPlaces:=map[IRPlaceID]bool{}
+    readOnlySymbols:=map[IRSymbolID]bool{f.Receiver:true}
+    for id:=range readPlaces{readOnlyPlaces[id]=true}
+    for id:=range errorPlaces{readOnlyPlaces[id]=true;symbol:=f.Places[id].Symbol;if symbol==0{return fail("missing actual imported read-only symbol")};readOnlySymbols[symbol]=true}
     var readValueUses map[IRValueID]int
     var errorReturnParents map[ast.Node]ast.Node
     if len(errorPlaces)!=0{readValueUses=typedIRArchiveRootCutValueUses(f);errorReturnParents=typedIRArchiveRootCutParents(s.root.decl.Body)}
     for _,block:=range f.Blocks[1:]{for at,op:=range block.Instrs{
+        if e:=typedIRArchiveRootCutReadOnlyStorage(f,op,readOnlyPlaces,readOnlySymbols);e!=nil{return fail(e.Error())}
         for _,id:=range op.Places{
             if readPlaces[id]!=nil||errorPlaces[id].object!=nil{
                 if op.Op!=IRLoad||len(op.Places)!=1||len(op.Inputs)!=0||len(op.Results)!=1||op.Results[0]==0||int(op.Results[0])>=len(f.Values){return fail("unproved read-only place use")}

@@ -113,8 +113,10 @@ func typedIRFocusedRootCutNamedErrorReturnProof(p *IRProgram,f *IRFunction,plan 
         resultStores:=0
         declareAt:=-1
         for at,op:=range block.Instrs{
-            if op.Op==IRDeclare&&op.Symbol==resultSymbol{
-                if block.ID!=f.Entry||op.Span!=declSpan||op.Type!=resultType||declareAt>=0{return fail("exact actual named error zero declaration")}
+            targets,e:=typedIRArchiveRootCutStorageTargets(f,op);if e!=nil{return fail(e.Error())}
+            for _,target:=range targets{
+                if target.Symbol!=resultSymbol||target.Place!=0{continue}
+                if op.Op!=IRDeclare||op.Symbol!=resultSymbol||block.ID!=f.Entry||op.Span!=declSpan||op.Type!=resultType||declareAt>=0||len(op.Inputs)!=0||len(op.Places)!=0||len(op.Results)!=0{return fail("exact actual named error zero declaration")}
                 declareAt=at;declarations++
             }
             for _,id:=range op.Places{
@@ -170,6 +172,8 @@ func typedIRFocusedRootCutNamedErrorReturnProof(p *IRProgram,f *IRFunction,plan 
     for j,slot:=range slots{loaded[j]=slot+".load()"}
     expectedReturn:="return "+irResultType(loaded)+";"
     storePrefix:="("+errSlot+").store("
+    rebindPrefix:=errSlot+" = "
+    expectedRebind:=rebindPrefix+"crate::go_memory::Place::new(<crate::go_root_cut_abi::RootCutError>::default());"
     expectedStore:=func(v IRValueID)string{return fmt.Sprintf("%s(t_%d).clone());",storePrefix,v)}
     expectedNil:=func(v IRValueID)string{return fmt.Sprintf("t_%d = crate::go_root_cut_abi::RootCutError::Nil;",v)}
     blocks:=map[IRBlockID][]string{}
@@ -185,7 +189,7 @@ func typedIRFocusedRootCutNamedErrorReturnProof(p *IRProgram,f *IRFunction,plan 
                 blocks[block]=[]string{};continue
             }
         }
-        if block!=0{blocks[block]=append(blocks[block],line)}else if (strings.Contains(line,storePrefix)||strings.Contains(line,errSlot+".store("))||strings.HasPrefix(line,"return "){return fail()}
+        if block!=0{blocks[block]=append(blocks[block],line)}else if (strings.Contains(line,storePrefix)||strings.Contains(line,errSlot+".store("))||strings.HasPrefix(line,rebindPrefix)||strings.HasPrefix(line,"return "){return fail()}
     }
     if len(blocks)!=blockCount{return fail()}
     rows:=map[IRBlockID]typedIRFocusedRootCutErrorReturn{}
@@ -194,7 +198,7 @@ func typedIRFocusedRootCutNamedErrorReturnProof(p *IRProgram,f *IRFunction,plan 
     for id,lines:=range blocks{
         row,ok:=rows[id]
         expected:=[]string{}
-        if id==proof.InitialBlock{expected=append(expected,expectedNil(initial),expectedStore(initial))}
+        if id==proof.InitialBlock{expected=append(expected,expectedRebind,expectedNil(initial),expectedStore(initial))}
         if ok{
             produce:=""
             switch row.Kind{
@@ -206,7 +210,7 @@ func typedIRFocusedRootCutNamedErrorReturnProof(p *IRProgram,f *IRFunction,plan 
         }
         actual:=[]string{}
         for _,line:=range lines{
-            if (strings.Contains(line,storePrefix)||strings.Contains(line,errSlot+".store("))||strings.HasPrefix(line,"return "){actual=append(actual,line);continue}
+            if (strings.Contains(line,storePrefix)||strings.Contains(line,errSlot+".store("))||strings.HasPrefix(line,rebindPrefix)||strings.HasPrefix(line,"return "){actual=append(actual,line);continue}
             for _,target:=range expected{
                 if strings.HasPrefix(target,"t_"){prefix,_,found:=strings.Cut(target," = ");if found&&strings.HasPrefix(line,prefix+" = "){actual=append(actual,line);break}}
             }

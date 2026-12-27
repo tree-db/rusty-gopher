@@ -116,7 +116,7 @@ func Value(){var c Cursor; _,_=c.Probe(0)}
             expectedReturn:="return ("+ordered[0]+".load(), "+ordered[1]+".load());"
             wrongReturn:="return ("+ordered[0]+".load(), crate::go_root_cut_abi::RootCutError::Nil);"
             wrongStore:=fmt.Sprintf("(%s).store((t_%d).clone());",ordered[1],cutValue)
-            for _,change:=range [][2]string{{expectedReturn,wrongReturn},{wrongStore,fmt.Sprintf("(%s).store((t_%d).clone());",ordered[1],initial)}}{
+            for _,change:=range [][2]string{{expectedReturn,wrongReturn},{wrongStore,fmt.Sprintf("(%s).store((t_%d).clone());",ordered[1],initial)},{wrongStore,wrongStore+"\n"+ordered[1]+" = crate::go_memory::Place::new(<crate::go_root_cut_abi::RootCutError>::default());"}}{
                 lines:=strings.Split(frag.Rust,"\n");inBlock:=false;changedCount:=0
                 for i,line:=range lines{
                     trim:=strings.TrimSpace(line)

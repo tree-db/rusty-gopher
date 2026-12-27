@@ -244,6 +244,74 @@ func main(){var c Carrier;_,_=named(&c);_,_=unnamed(&c)}
             verifyErr:=verifyTypedIR(p);accepted:=prove()
             block.Instrs=before
             if verifyErr!=nil||accepted||!prove()||verifyTypedIR(p)!=nil{t.Fatal("verifier-valid later named result overwrite retained read authority",verifyErr)}
+            // Both ordinary zeroing forms can write the result slot
+            // while leaving the original authenticated load/store use.
+            for _,zero:=range []IRInstr{
+                {Op:IRZero,Symbol:f.Results[1],Type:f.Places[rightPlace].Type,Span:p.SpanNode(expr)},
+                {Op:IRZero,Places:[]IRPlaceID{rightPlace},Type:f.Places[rightPlace].Type,Span:p.SpanNode(expr)},
+            }{
+                block.Instrs=append(before,zero)
+                verifyErr,accepted=verifyTypedIR(p),prove()
+                block.Instrs=before
+                if verifyErr!=nil||accepted||!prove()||verifyTypedIR(p)!=nil{t.Fatal("verifier-valid later direct/placed named zero retained read authority",verifyErr)}
+            }
+
         }
     })}
 }
+
+ // A real ordinary checked global/read-only field sample gives the
+ // target census an independently verified physical symbol/place,
+ // not an invented provider. The private imported-source fixture
+ // separately authenticates actual imported read-only source identity.
+ func TestTypedIRArchiveRootCutReadOnlyStorageTargetForms(t *testing.T){
+    const source=`package main
+var sentinel error
+type Carrier struct { N int }
+func read()error{return sentinel}
+func(c *Carrier) field()int{return c.N}
+func main(){var c Carrier;_ = read();_ = c.field()}
+`
+    p:=diagnosticCheckedCommand(t,source)
+    b,e:=prepareTypedIRReachableFunctions(p);if e!=nil{t.Fatal(e)}
+    if e=lowerTypedIRInstances(p,b);e!=nil{t.Fatal(e)}
+    if e=verifyTypedIR(p);e!=nil{t.Fatal(e)}
+    for _,name:=range []string{"read","field"}{t.Run(name,func(t *testing.T){
+        var f *IRFunction
+        for _,x:=range p.Functions{if p.Symbols[x.Symbol].Name==name{if f!=nil{t.Fatal("different unique checked frame")};f=x}}
+        if f==nil||f.Body==nil||f.Decl==nil{t.Fatal("missing actual checked ordinary frame")}
+        var block *IRBlock;var place IRPlaceID
+        for j:=1;j<len(f.Blocks);j++{for _,op:=range f.Blocks[j].Instrs{
+            if op.Op!=IRLoad||len(op.Places)!=1{continue}
+            pl:=f.Places[op.Places[0]]
+            if (name=="read"&&pl.Kind==IRPlaceSymbol&&pl.Symbol!=0&&p.Symbols[pl.Symbol].Global)||(name=="field"&&pl.Kind==IRPlaceField){
+                if block!=nil{t.Fatal("different unique actual read-only target")};block=&f.Blocks[j];place=pl.ID
+            }
+        }}
+        if block==nil||place==0||block.Term.Kind!=IRReturn{t.Fatal("missing actual sampled readonly storage")}
+        pl:=f.Places[place]
+        var prove func()bool
+        if name=="read"{
+            slots:=map[IRPlaceID]bool{place:true};symbols:=map[IRSymbolID]bool{pl.Symbol:true}
+            prove=func()bool{for _,op:=range block.Instrs{if typedIRArchiveRootCutReadOnlyStorage(f,op,slots,symbols)!=nil{return false}};return true}
+        }else{
+            var selector *ast.SelectorExpr
+            ast.Inspect(f.Body,func(n ast.Node)bool{if x,ok:=n.(*ast.SelectorExpr);ok{if selector!=nil{t.Fatal("different unique actual checked field")};selector=x};return true})
+            if selector==nil||p.SpanNode(selector)!=pl.Span{t.Fatal("different source/physical field read")}
+            sel:=p.SourcePackage(f.Package).Info.Selections[selector];obj,ok:=sel.Obj().(*types.Var);if !ok{t.Fatal("different actual checked field object")}
+            plan:=&typedIRArchiveFocusRootCutPlan{root:&typedIRArchiveFocusDecl{decl:f.Decl},fields:map[*ast.SelectorExpr]typedIRArchiveRootCutField{selector:{expr:selector,field:obj,ordinal:sel.Index()[0]}}}
+            local:=&typedIRArchiveRootCutIRReport{Fields:[]typedIRArchiveRootCutFieldRow{{Place:place}}}
+            prove=func()bool{writes,e:=typedIRFocusedRootCutWrites(p,f,plan,local);return e==nil&&len(writes)==0}
+        }
+        if !prove(){t.Fatal("actual checked read-only storage refused")}
+        before:=block.Instrs
+        cases:=[]IRInstr{{Op:IRZero,Places:[]IRPlaceID{place},Type:pl.Type,Span:pl.Span}}
+        if name=="read"{cases=append(cases,IRInstr{Op:IRZero,Symbol:pl.Symbol,Type:pl.Type,Span:pl.Span})}
+        for _,zero:=range cases{
+            block.Instrs=append(before,zero)
+            verified,accepted:=verifyTypedIR(p),prove()
+            block.Instrs=before
+            if verified!=nil||accepted||!prove()||verifyTypedIR(p)!=nil{t.Fatal("verifier-valid readonly target zero retained authority",verified)}
+        }
+    })}
+ }

@@ -195,6 +195,34 @@ func typedIRArchiveRootCutValueUses(f *IRFunction)map[IRValueID]int{
     return uses
 }
 
+
+ // Actual ordinary Rust storage-writing forms. A value-only zero has
+ // no target; declaration/zero can address an existing storage place
+ // or symbol, while store uses its exact physical place roster.
+ // This is a target census, not a grant for a write or alias effect.
+ type typedIRArchiveRootCutStorageTarget struct{
+    Place IRPlaceID
+    Symbol IRSymbolID
+ }
+ func typedIRArchiveRootCutStorageTargets(f *IRFunction,op IRInstr)([]typedIRArchiveRootCutStorageTarget,error){
+    if f==nil{return nil,fmt.Errorf("missing actual typed storage owner")}
+    switch op.Op{case IRStore,IRDeclare,IRZero:default:return nil,nil}
+    out:=[]typedIRArchiveRootCutStorageTarget{}
+    if op.Symbol!=0{out=append(out,typedIRArchiveRootCutStorageTarget{Symbol:op.Symbol})}
+    for _,id:=range op.Places{
+        if id==0||int(id)>=len(f.Places)||f.Places[id].ID!=id{return nil,fmt.Errorf("different actual typed storage target place")}
+        pl:=f.Places[id];target:=typedIRArchiveRootCutStorageTarget{Place:id}
+        if pl.Kind==IRPlaceSymbol{if pl.Symbol==0{return nil,fmt.Errorf("missing actual typed symbol storage target")};target.Symbol=pl.Symbol}
+        out=append(out,target)
+    }
+    return out,nil
+ }
+ func typedIRArchiveRootCutReadOnlyStorage(f *IRFunction,op IRInstr,places map[IRPlaceID]bool,symbols map[IRSymbolID]bool)error{
+    targets,e:=typedIRArchiveRootCutStorageTargets(f,op);if e!=nil{return e}
+    for _,target:=range targets{if target.Place!=0&&places[target.Place]||target.Symbol!=0&&symbols[target.Symbol]{return fmt.Errorf("unproved read-only storage target write")}}
+    return nil
+ }
+
 func typedIRArchiveRootCutReturnedReadPhysical(p *IRProgram,f *IRFunction,sig *types.Signature,expr ast.Expr,
     blockID IRBlockID,at int,value IRValueID,uses map[IRValueID]int,parents map[ast.Node]ast.Node)error{
     fail:=func()error{return fmt.Errorf("different actual direct imported read source return value")}
@@ -229,16 +257,16 @@ func typedIRArchiveRootCutReturnedReadPhysical(p *IRProgram,f *IRFunction,sig *t
         p.Symbols[symbol].Type!=f.Values[value].Type{return fail()}
     count:=0
     for j,op:=range block.Instrs{
-        if op.Op!=IRStore{continue}
-        for k,id:=range op.Places{
-            if id==0||int(id)>=len(f.Places){return fail()}
-            slot:=f.Places[id]
-            if slot.Kind!=IRPlaceSymbol||slot.Symbol!=symbol{continue}
+        targets,e:=typedIRArchiveRootCutStorageTargets(f,op);if e!=nil{return fail()}
+        for _,target:=range targets{
+            if target.Symbol!=symbol{continue}
             // A prior initialization/assignment can precede evaluation
             // of the returned read. Every later write to this same
             // result slot must be the one exact return-source store.
             if j<=at{if op.Span==block.Term.Span{return fail()};continue}
-            if op.Span!=block.Term.Span||k!=0||len(op.Places)!=1||len(op.Inputs)!=1||op.Inputs[0]!=value||len(op.Results)!=0||
+            if op.Op!=IRStore||target.Place==0||op.Symbol!=0||len(op.Places)!=1||op.Places[0]!=target.Place{return fail()}
+            slot:=f.Places[target.Place]
+            if op.Span!=block.Term.Span||len(op.Inputs)!=1||op.Inputs[0]!=value||len(op.Results)!=0||
                 slot.Span!=block.Term.Span||slot.Type!=f.Values[value].Type||slot.Parent!=0||slot.Base!=0||slot.Index!=0||len(slot.Field)!=0{return fail()}
             count++
         }

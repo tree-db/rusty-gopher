@@ -180,6 +180,8 @@ func typedIRFocusedRootCutWrites(p *IRProgram,f *IRFunction,plan *typedIRArchive
     seen:=map[*ast.SelectorExpr]bool{}
     rows:=[]typedIRFocusedRootCutWrite{}
     for _,b:=range f.Blocks[1:]{for i,op:=range b.Instrs{
+        targets,e:=typedIRArchiveRootCutStorageTargets(f,op);if e!=nil{return fail()}
+        for _,target:=range targets{if target.Place!=0{if _,ok:=fields[target.Place];ok&&op.Op!=IRStore{return fail()}}}
         if op.Op!=IRStore{continue}
         for j,place:=range op.Places{
             field,ok:=fields[place];if !ok{continue}
