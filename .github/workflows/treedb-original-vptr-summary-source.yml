@@ -1,0 +1,84 @@
+name: Original TreeDB ValuePtr summary checked source
+on:
+  pull_request:
+    paths:
+      - '.github/workflows/treedb-original-vptr-summary-source.yml'
+      - 'internal/compiler/typed_ir_original_vptr_summary_source_test.go'
+permissions:
+  contents: read
+jobs:
+  checked_source:
+    if: github.repository == 'tree-db/rusty-gopher' && github.event.pull_request.head.repo.full_name == 'tree-db/rusty-gopher' && github.base_ref == 'qualification/original-vptr-summary-source-e23482' && github.head_ref == 'dot/original-vptr-summary-source-dec27'
+    name: Original ValuePtr summary selected source-only
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    env:
+      GOENV: "off"
+      GOWORK: "off"
+      GOTOOLCHAIN: local
+      GOOS: linux
+      GOARCH: amd64
+      GOAMD64: v1
+      CGO_ENABLED: "0"
+      GOFLAGS: ""
+      GOEXPERIMENT: ""
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          ref: ${{ github.event.pull_request.head.sha }}
+          fetch-depth: 2
+          persist-credentials: false
+      - name: Verify exact frozen source-only event and changed paths
+        shell: bash
+        env:
+          EXPECTED_HEAD: ${{ github.event.pull_request.head.sha }}
+          EXPECTED_BASE: ${{ github.event.pull_request.base.sha }}
+        run: |
+          set -euo pipefail
+          test "$EXPECTED_BASE" = e23482497809076c7396827aae434dbbf6368e06
+          test "$(git --no-replace-objects rev-parse HEAD)" = "$EXPECTED_HEAD"
+          test "$(git --no-replace-objects rev-list --parents -n 1 HEAD)" = "$EXPECTED_HEAD $EXPECTED_BASE"
+          test "$(git --no-replace-objects rev-parse "$EXPECTED_BASE^{tree}")" = 8fa2014c34321842433180495caa6665e49f3774
+          test "$(git --no-replace-objects rev-parse 'HEAD^{tree}')" = "$(git --no-replace-objects rev-parse "$EXPECTED_HEAD^{tree}")"
+          test "$(git --no-replace-objects diff --name-status --no-renames "$EXPECTED_BASE" "$EXPECTED_HEAD")" = "$(printf 'A\t.github/workflows/treedb-original-vptr-summary-source.yml\nA\tinternal/compiler/typed_ir_original_vptr_summary_source_test.go')"
+          test -z "$(git --no-replace-objects status --porcelain --untracked-files=normal)"
+      - uses: actions/setup-go@924ae3a1cded613372ab5595356fb5720e22ba16
+        with:
+          go-version: '1.26.3'
+          check-latest: false
+          cache: false
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          repository: tree-db/treedb
+          ref: 2981ed978647a4c197912596e2581eec663cd9fd
+          path: .ci-inputs/original-vptr-summary-source
+          persist-credentials: false
+      - name: Cache only actual selected checked source dependencies
+        working-directory: .ci-inputs/original-vptr-summary-source
+        env:
+          GOPROXY: https://proxy.golang.org
+          GONOPROXY: none
+          GOSUMDB: sum.golang.org
+          GOVCS: "*:off"
+          GOPRIVATE: ""
+        run: |
+          set -euo pipefail
+          test "$(git --no-replace-objects rev-parse HEAD)" = 2981ed978647a4c197912596e2581eec663cd9fd
+          test "$(git --no-replace-objects rev-parse 'HEAD^{tree}')" = 71db458e2a0bdf346cfcc62423a7fa4d40a7d608
+          test "$(git --no-replace-objects hash-object go.mod)" = 01d10380cb96f256d108836a4a5dce102752068d
+          test "$(git --no-replace-objects hash-object go.sum)" = fe7fef4db2959524b6e3cd89c721a31c540924ea
+          test "$(git --no-replace-objects hash-object internal/valuelog/vptr_summary.go)" = 0b2720966b72bc39300b9f573d246348a455c1a4
+          test "$(go env GOVERSION)" = go1.26.3
+          go list -mod=readonly -deps ./internal/valuelog >/dev/null
+          test -z "$(git --no-replace-objects status --porcelain --untracked-files=normal)"
+      - name: Check actual original declarations (no original application or Rust build)
+        shell: bash
+        env:
+          GOPROXY: "off"
+          GONOPROXY: "none"
+          GOSUMDB: "off"
+          GOVCS: "*:off"
+          RUSTY_GOPHER_ORIGINAL_VPTR_SUMMARY_SOURCE: ${{ github.workspace }}/.ci-inputs/original-vptr-summary-source
+        run: |
+          set -euo pipefail
+          go test -count=1 -v ./internal/compiler -run '^TestTypedIRActualOriginalVptrSummarySource$'
