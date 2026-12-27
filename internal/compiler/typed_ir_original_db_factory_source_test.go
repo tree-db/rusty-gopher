@@ -6,6 +6,8 @@ import (
     "go/ast"
     "go/types"
     "reflect"
+    "os"
+    "strings"
 )
 
 type typedIRActualOriginalDBFactoryEvidence struct {
@@ -13,6 +15,7 @@ type typedIRActualOriginalDBFactoryEvidence struct {
     PriorDescriptorSHA256 string `json:"prior_descriptor_sha256"`
     AuthoredManifestSHA256 string `json:"authored_manifest_sha256"`
     Candidate *typedIROwnedForwardedFactoryCandidate `json:"candidate"`
+    Rendered *typedIROwnedForwardedFactoryRendered `json:"rendered,omitempty"`
 }
 
 // Actual independent source author and prior descriptor join, not an
@@ -54,8 +57,10 @@ func typedIRActualOriginalDBFactorySource(p *IRProgram,profile *typedIROwnedBool
         otherLower:=methods(tree,directions[1-i].name)
         if origin==nil||lower==nil||otherLower==nil||otherLower==lower{return fail("distinct actual direction methods")}
         matches:=0
+        var priorRow typedIROwnedV11AdapterSpec
+        var priorDescriptor typedIROwnedArchiveLibraryOperation
         for j,row:=range manifest.Adapters{
-            if row.ID!=d.id{continue};matches++
+            if row.ID!=d.id{continue};matches++;priorRow=row
             if row.Mode!="derive_interface"||row.Owner!="parent"||row.ResultPolicy!="selected_concrete_with_runtime_guard"||
                 row.ABISHA256!=d.priorABI||row.GoSHA256!="3f07c20009144a8a7d7e374b6f2476afefa46247f0db5d0f75b7502cda505761"||
                 row.DeclarationSHA256!=d.declSHA||row.BodySHA256!=d.bodySHA||profile.Rows[j].Active||
@@ -65,7 +70,7 @@ func typedIRActualOriginalDBFactorySource(p *IRProgram,profile *typedIROwnedBool
             if decl==nil||decl.origin!=origin||!reflect.DeepEqual(actual,row){return fail("different actual checked source operation")}
             old:=0
             for _,op:=range library.Operations{
-                if op.Declaration==d.id{old++;if op.ABISHA256!=d.priorABI||op.Hand!=row.Hand||op.StateAccess!="owner_read_derive"{return fail("different prior checked state-access descriptor")}}
+                if op.Declaration==d.id{old++;priorDescriptor=op;if op.ABISHA256!=d.priorABI||op.Hand!=row.Hand||op.StateAccess!="owner_read_derive"{return fail("different prior checked state-access descriptor")}}
             }
             if old!=1{return fail("missing unique actual prior descriptor")}
         }
@@ -94,8 +99,43 @@ func typedIRActualOriginalDBFactorySource(p *IRProgram,profile *typedIROwnedBool
         if err==nil||got!=nil{return fail("accepted reversed actual original bound operands")}
         restored,e:=typedIROwnedForwardedFactorySourceFor(p,contract,"closed",errorRoot,treeField,lower)
         if e!=nil||!reflect.DeepEqual(candidate,restored){return fail("different restored actual source candidate")}
-        evidence=append(evidence,typedIRActualOriginalDBFactoryEvidence{d.priorABI,librarySHA,profile.AuthoredSourceSHA256,candidate})
+        var rendered *typedIROwnedForwardedFactoryRendered
+        if os.Getenv("RUSTY_GOPHER_ORIGINAL_DB_FACTORY_GENERATED_SOURCE")=="1"{
+            wrapper:="generated_iterator"
+            if i==1{wrapper="generated_reverse_iterator"}
+            names:=typedIROwnedForwardedFactoryRenderNames{Wrapper:wrapper,ParentHandle:"Parent",ChildHandle:"Child",RootRole:"RootRole",
+                HandModule:"hand_operations",ClosedObserver:"observe_factory_closed",SelectedClassObserver:"admit_factory_selected_class",LowerFactory:priorDescriptor.Hand}
+            rendered,e=typedIROwnedForwardedFactoryRenderFor(p,contract,"closed",errorRoot,treeField,lower,priorRow,priorDescriptor,manifest.ErrorRoots[0],names)
+            if e!=nil{return nil,e}
+            if rendered==nil||rendered.ExecutableOwnerAdmission||!reflect.DeepEqual(rendered.Checked,candidate)||
+                !rendered.NeedsIndependentRetainedFreshBoundAdmission||!rendered.NeedsIndependentPublicInterfaceBox||
+                !rendered.NeedsIndependentOriginalErrorIdentity||!rendered.NeedsIndependentLiveOwnerAndClass{return fail("different actual private source generated candidate obligations")}
+            body:=rendered.Rust
+            nilAt:=strings.Index(body,"ReceiverErrorPolicy { nil: Some(RootRole::ErrClosed), retired: Some(RootRole::ErrClosed) }")
+            closedAt:=strings.Index(body,"if crate::hand_operations::observe_factory_closed(state) { return Outcome::SourceError(RootRole::ErrClosed); }")
+            classAt:=strings.Index(body,"if !crate::hand_operations::admit_factory_selected_class(state)")
+            startAt:=strings.Index(body,"let start = start.as_option();")
+            endAt:=strings.Index(body,"let end = end.as_option();")
+            lowerAt:=strings.Index(body,"match crate::hand_operations::"+priorDescriptor.Hand+"(state, start, end)")
+            if nilAt<0||closedAt<=nilAt||classAt<=closedAt||startAt<=classAt||endAt<=startAt||lowerAt<=endAt||
+                strings.Count(body,"65536usize")!=2||
+                !strings.Contains(body,"Outcome::SourceError(_) => Outcome::Unsupported(LocalResourceOperationFault::Unsupported(\"lower source error outside original nil-error factory tail\"))")||
+                strings.Contains(body,"Slice<u8>")||strings.Contains(body,"InterfaceValue")||!strings.Contains(body,"-> Outcome<Child, RootRole>"){
+                return fail("different actual source-selected guarded private renderer body")
+            }
+            wrong:=priorRow;wrong.ByteInputs=append([]typedIROwnedV11ByteInput(nil),priorRow.ByteInputs...)
+            wrong.ByteInputs[0].Mode="synchronous_readonly"
+            if got,e:=typedIROwnedForwardedFactoryRenderFor(p,contract,"closed",errorRoot,treeField,lower,wrong,priorDescriptor,manifest.ErrorRoots[0],names);e==nil||got!=nil{return fail("accepted changed retained fresh bound authority")}
+            badDescriptor:=priorDescriptor;badDescriptor.StateAccess="owner_read"
+            if got,e:=typedIROwnedForwardedFactoryRenderFor(p,contract,"closed",errorRoot,treeField,lower,priorRow,badDescriptor,manifest.ErrorRoots[0],names);e==nil||got!=nil{return fail("accepted wrong prior state access")}
+            badRoot:=manifest.ErrorRoots[0];badRoot.RHSSHA256=strings.Repeat("0",64)
+            if got,e:=typedIROwnedForwardedFactoryRenderFor(p,contract,"closed",errorRoot,treeField,lower,priorRow,priorDescriptor,badRoot,names);e==nil||got!=nil{return fail("accepted wrong original error root source")}
+            badNames:=names;badNames.LowerFactory=otherLower.Name()
+            if got,e:=typedIROwnedForwardedFactoryRenderFor(p,contract,"closed",errorRoot,treeField,lower,priorRow,priorDescriptor,manifest.ErrorRoots[0],badNames);e==nil||got!=nil{return fail("accepted wrong direction-specific explicit lower")}
+        }
+        evidence=append(evidence,typedIRActualOriginalDBFactoryEvidence{d.priorABI,librarySHA,profile.AuthoredSourceSHA256,candidate,rendered})
     }
     if evidence[0].Candidate.CandidateABI==evidence[1].Candidate.CandidateABI{return fail("conflated forward and reverse generated candidate identities")}
+    if os.Getenv("RUSTY_GOPHER_ORIGINAL_DB_FACTORY_GENERATED_SOURCE")=="1"&&(evidence[0].Rendered.GeneratedABI==evidence[1].Rendered.GeneratedABI||evidence[0].Rendered.SelectedLowerABI==evidence[1].Rendered.SelectedLowerABI){return fail("conflated generated direction ABI")}
     return json.Marshal(evidence)
 }

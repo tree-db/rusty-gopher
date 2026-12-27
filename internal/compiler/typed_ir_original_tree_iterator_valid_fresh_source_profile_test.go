@@ -215,9 +215,13 @@ func TestTypedIRActualOriginalIteratorValidFreshSourceProfile(t *testing.T){
         priorKeyCopyReceipt,valueCopyReceipt=typedIRCheckActualOriginalValueCopyMutableSource(t,p,intentRaw,profile,pinned(owned+"library-adapters.json","f8c90c3d76c2c91a54883c245f549c1285aba2baf1dc3c1a1c22fa7562aefc23"))
     }
     var factoryReceipt []byte
+    var factorySummary []typedIRActualOriginalDBFactoryEvidence
     if os.Getenv("RUSTY_GOPHER_ORIGINAL_DB_FACTORY_CHECKED_SOURCE")=="1"{
         factoryReceipt,err=typedIRActualOriginalDBFactorySource(p,profile,pinned(owned+"library-adapters.json","f8c90c3d76c2c91a54883c245f549c1285aba2baf1dc3c1a1c22fa7562aefc23"))
         if err!=nil{sourceFailure("checked_forwarded_factory_source",report,err)}
+        factoryReceipt=append(append([]byte(nil),factoryReceipt...),'\n')
+        if err=json.Unmarshal(factoryReceipt,&factorySummary);err!=nil||len(factorySummary)!=2{sourceFailure("checked_factory_receipt_framing",report,fmt.Errorf("different exact two factory receipt rows: %v",err))}
+        for _,row:=range factorySummary{if row.Candidate==nil||row.Candidate.Factory==nil||row.Candidate.Factory.Inventory==nil{sourceFailure("checked_factory_receipt_framing",report,fmt.Errorf("missing actual framed factory source evidence"))}}
     }
     // Same source transaction, altered receipts cannot silently drop or
     // reclassify retained rows or claim an active hand/generated dual role.
@@ -348,7 +352,11 @@ func TestTypedIRActualOriginalIteratorValidFreshSourceProfile(t *testing.T){
     write("source-authored-manifest.json",authoredRaw)
     stagedAuthored,err:=os.ReadFile(filepath.Join(stage,"source-authored-manifest.json"));if err!=nil{sourceFailure("staged_authored_manifest",report,err)}
     if !bytes.Equal(stagedAuthored,authoredRaw){sourceFailure("staged_authored_manifest",report,fmt.Errorf("different physical staged authored manifest bytes"))}
-    if len(factoryReceipt)!=0{write("forwarded-factory-source.json",append(append([]byte(nil),factoryReceipt...),'\n'))}
+    if len(factoryReceipt)!=0{
+        write("forwarded-factory-source.json",factoryReceipt)
+        stagedFactory,stageErr:=os.ReadFile(filepath.Join(stage,"forwarded-factory-source.json"))
+        if stageErr!=nil||!bytes.Equal(stagedFactory,factoryReceipt){sourceFailure("staged_forwarded_factory_receipt",report,fmt.Errorf("different exact physical factory receipt: %v",stageErr))}
+    }
     if err=p.checkSourceSnapshot();err!=nil{sourceFailure("final_source_snapshot",report,err)}
     if err:=check();err!=nil{sourceFailure("final_checkout_custody",report,err)}
     // The output is still the initially empty exclusive refusal
@@ -359,7 +367,14 @@ func TestTypedIRActualOriginalIteratorValidFreshSourceProfile(t *testing.T){
         if mkdirErr:=os.Mkdir(output,0700);mkdirErr!=nil{t.Fatalf("restore refusal output after candidate publication failed: %v %v",err,mkdirErr)}
         sourceFailure("publish_candidate",report,err)
     }
-    if len(factoryReceipt)!=0{t.Logf("ACTUAL checked original DB forward/reverse factory source-only receipt SHA256=%s; independent guard/class/owner/error obligations remain; no active hand or app",typedIRManualDigest(factoryReceipt))}
+    if len(factoryReceipt)!=0{
+        t.Logf("ACTUAL checked original DB forward/reverse exact published factory receipt SHA256=%s bytes=%d; independent guard/class/owner/error obligations remain; no active hand or app",typedIRManualDigest(factoryReceipt),len(factoryReceipt))
+        for _,row:=range factorySummary{
+            c:=row.Candidate
+            t.Logf("ACTUAL checked original factory source=%s lower=%s public=%s selected=%s alternatives=%v",c.Declaration,c.ForwardedDeclaration,c.PublicInterface,c.Factory.SelectedConcrete,c.Factory.Inventory.ConcreteAlternatives)
+            if row.Rendered!=nil{t.Logf("ACTUAL private generated factory source ABI=%s closed observation ABI=%s class observation ABI=%s selected hand lower ABI=%s candidate body SHA256=%s; no executable owner/interface/error admission",row.Rendered.GeneratedABI,row.Rendered.ClosedObservationABI,row.Rendered.ClassObservationABI,row.Rendered.SelectedLowerABI,typedIRManualDigest([]byte(row.Rendered.Rust)))}
+        }
+    }
     if len(priorKeyCopyReceipt)!=0&&len(valueCopyReceipt)!=0{
         t.Logf("ACTUAL preserved original KeyCopy source-only receipt=%s (no original app or lower behavior executed)",priorKeyCopyReceipt)
         t.Logf("ACTUAL checked original ValueCopy source-only mutable lower receipt=%s (no original app or lower behavior executed)",valueCopyReceipt)
