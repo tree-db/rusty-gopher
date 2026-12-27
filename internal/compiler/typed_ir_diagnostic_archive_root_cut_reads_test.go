@@ -169,3 +169,81 @@ func main(){probe([]byte{1,2},0,0)}
     for ptrs[boolID]!=nil&&ptrs[boolID].Op==IRConvert{boolID=ptrs[boolID].Inputs[0]}
     mutate(boolID,func(op *IRInstr){if op.Op!=IRConst||op.Constant==nil||op.Constant.Kind()!=constant.Bool||!constant.BoolVal(op.Constant){t.Fatal("different actual canonical bool constant")};op.Constant=constant.MakeBool(false)},proveCut)
 }
+
+// Independently sample a real checked source selector returned through
+// both ordinary result modes. The archived imported-variable source
+// fixture above separately proves origin custody; this neutral frame
+// exercises the same direct source/physical return join without a
+// fabricated imported object or a new active external provider.
+func TestTypedIRArchiveRootCutReturnedReadIdentity(t *testing.T){
+    const source=`package main
+type Carrier struct { Err error }
+func named(c *Carrier)(left error,right error){return nil,c.Err}
+func unnamed(c *Carrier)(error,error){return nil,c.Err}
+func main(){var c Carrier;_,_=named(&c);_,_=unnamed(&c)}
+`
+    p:=diagnosticCheckedCommand(t,source)
+    b,e:=prepareTypedIRReachableFunctions(p);if e!=nil{t.Fatal(e)}
+    if e=lowerTypedIRInstances(p,b);e!=nil{t.Fatal(e)}
+    if e=verifyTypedIR(p);e!=nil{t.Fatal(e)}
+    for _,label:=range []string{"named","unnamed"}{t.Run(label,func(t *testing.T){
+        var f *IRFunction
+        for _,candidate:=range p.Functions{if p.Symbols[candidate.Symbol].Name==label{if f!=nil{t.Fatal("duplicate actual root")};f=candidate}}
+        if f==nil||f.Decl==nil||f.Body==nil{t.Fatal("missing actual ordinary frame")}
+        info:=p.SourcePackage(f.Package).Info
+        checked,ok:=info.Defs[f.Decl.Name].(*types.Func);if !ok{t.Fatal("missing checked actual original signature")}
+        sig:=checked.Type().(*types.Signature)
+        var expr *ast.SelectorExpr
+        ast.Inspect(f.Body,func(node ast.Node)bool{
+            if x,ok:=node.(*ast.SelectorExpr);ok{if expr!=nil{t.Fatal("duplicate actual read source")};expr=x}
+            return true
+        })
+        if expr==nil{t.Fatal("missing actual ordinary selector return")}
+        var block *IRBlock
+        at:=-1;var value IRValueID
+        for j:=1;j<len(f.Blocks);j++{for k,op:=range f.Blocks[j].Instrs{
+            if op.Op==IRLoad&&op.Span==p.SpanNode(expr)&&len(op.Results)==1{
+                if block!=nil{t.Fatal("duplicate actual read producer")};block=&f.Blocks[j];at=k;value=op.Results[0]
+            }
+        }}
+        if block==nil||block.Term.Kind!=IRReturn||value==0{t.Fatal("missing actual direct return producer")}
+        var left,right *IRValueID
+        var rightPlace IRPlaceID
+        if label=="named"{
+            if !block.Term.UseResultSlots||len(block.Term.Inputs)!=0||len(f.Results)!=2{t.Fatal("different actual named result shape")}
+            for j:=range block.Instrs{op:=&block.Instrs[j];if op.Op!=IRStore||len(op.Places)!=1||len(op.Inputs)!=1{continue}
+                pl:=f.Places[op.Places[0]]
+                if pl.Kind!=IRPlaceSymbol||op.Span!=block.Term.Span{continue}
+                if pl.Symbol==f.Results[0]{left=&op.Inputs[0]}
+                if pl.Symbol==f.Results[1]{right=&op.Inputs[0];rightPlace=pl.ID}
+            }
+        }else{
+            if block.Term.UseResultSlots||len(block.Term.Inputs)!=2{t.Fatal("different actual unnamed result shape")}
+            left,right=&block.Term.Inputs[0],&block.Term.Inputs[1]
+        }
+        if left==nil||right==nil||*right!=value||*left==value||*left==0||
+            !types.Identical(p.Types[f.Values[*left].Type].Go,p.Types[f.Values[value].Type].Go){t.Fatal("missing actual same-typed returned value control")}
+        parents:=typedIRArchiveRootCutParents(f.Body)
+        prove:=func()bool{return typedIRArchiveRootCutReturnedReadPhysical(p,f,sig,expr,block.ID,at,value,typedIRArchiveRootCutValueUses(f),parents)==nil}
+        if !prove(){t.Fatal("actual checked direct return source refused")}
+        mutate:=func(slot *IRValueID,replacement IRValueID){
+            old:=*slot;*slot=replacement
+            verifyErr:=verifyTypedIR(p);accepted:=prove()
+            *slot=old
+            if verifyErr!=nil||accepted||!prove()||verifyTypedIR(p)!=nil{t.Fatal("verifier-valid changed or duplicate returned read retained authority",verifyErr)}
+        }
+        mutate(right,*left) // the original read remains physically present, but is no longer returned
+        mutate(left,value) // duplicate same-typed read use, original return still consumes it
+        if label=="named"{
+            if rightPlace==0{t.Fatal("missing actual returned named slot")}
+            // Keep the actual read and its unique original authenticated
+            // store. A later same-typed overwrite with a different source
+            // span would otherwise invalidate the returned-value claim.
+            before:=block.Instrs
+            block.Instrs=append(block.Instrs,IRInstr{Op:IRStore,Places:[]IRPlaceID{rightPlace},Inputs:[]IRValueID{*left},Span:p.SpanNode(expr)})
+            verifyErr:=verifyTypedIR(p);accepted:=prove()
+            block.Instrs=before
+            if verifyErr!=nil||accepted||!prove()||verifyTypedIR(p)!=nil{t.Fatal("verifier-valid later named result overwrite retained read authority",verifyErr)}
+        }
+    })}
+}

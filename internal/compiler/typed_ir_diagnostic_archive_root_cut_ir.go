@@ -696,6 +696,9 @@ func(s *typedIRArchiveFocusRootCutPlan) verifiedIR(p *IRProgram,b *typedIRInstan
     if len(out.Calls)==0{return fail("missing physical checked cut roster")}
     usedReadPlaces:=map[IRPlaceID]bool{}
     usedErrorPlaces:=map[IRPlaceID]bool{}
+    var readValueUses map[IRValueID]int
+    var errorReturnParents map[ast.Node]ast.Node
+    if len(errorPlaces)!=0{readValueUses=typedIRArchiveRootCutValueUses(f);errorReturnParents=typedIRArchiveRootCutParents(s.root.decl.Body)}
     for _,block:=range f.Blocks[1:]{for at,op:=range block.Instrs{
         for _,id:=range op.Places{
             if readPlaces[id]!=nil||errorPlaces[id].object!=nil{
@@ -718,6 +721,8 @@ func(s *typedIRArchiveFocusRootCutPlan) verifiedIR(p *IRProgram,b *typedIRInstan
                     pl:=f.Places[id]
                     v:=op.Results[0]
                     if usedErrorPlaces[id]||op.Span!=pl.Span||f.Values[v].Span!=pl.Span||f.Values[v].Type!=pl.Type{return fail("different actual direct imported error load")}
+                    sig,ok:=s.root.origin.Type().(*types.Signature);if !ok{return fail("different actual checked root result signature")}
+                    if e:=typedIRArchiveRootCutReturnedReadPhysical(p,f,sig,read.expr,block.ID,at,v,readValueUses,errorReturnParents);e!=nil{return fail(e.Error())}
                     sp,e:=spanRow(pl.Span);if e!=nil{return fail(e.Error())}
                     if e=budget.spendReceipt(4,read.declaration.Package,read.declaration.Name,read.declaration.GoFile,read.declaration.GoSHA256,read.declaration.DeclarationSHA256,read.declaration.Type);e!=nil{return fail(e.Error())}
                     out.ErrorReads=append(out.ErrorReads,typedIRArchiveRootCutErrorReadRow{Declaration:read.declaration,Span:sp,Place:id,Symbol:pl.Symbol,Value:v,Block:block.ID,Instruction:at})

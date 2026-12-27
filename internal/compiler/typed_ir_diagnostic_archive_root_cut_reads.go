@@ -178,3 +178,71 @@ func typedIRArchiveRootCutReadIndexPhysical(p *IRProgram,f *IRFunction,info *typ
     if _,e=typedIRArchiveRootCutArgument(p,f,info,expr.Index,pl.Index,points,fields,block,after,at);e!=nil{return e}
     return nil
 }
+
+// The direct source return role is independent from global/error
+// identity. An authenticated load earns a structural returned-value
+// receipt only when its unique physical use is that exact source
+// result, not a verifier-compatible replacement or duplicate use.
+func typedIRArchiveRootCutValueUses(f *IRFunction)map[IRValueID]int{
+    uses:=map[IRValueID]int{}
+    if f==nil{return uses}
+    add:=func(v IRValueID){if v!=0{uses[v]++}}
+    for _,pl:=range f.Places[1:]{add(pl.Base);add(pl.Index)}
+    for _,block:=range f.Blocks[1:]{
+        for _,v:=range block.Term.Inputs{add(v)}
+        for _,op:=range block.Instrs{add(op.Callee);for _,v:=range op.Inputs{add(v)}}
+    }
+    return uses
+}
+
+func typedIRArchiveRootCutReturnedReadPhysical(p *IRProgram,f *IRFunction,sig *types.Signature,expr ast.Expr,
+    blockID IRBlockID,at int,value IRValueID,uses map[IRValueID]int,parents map[ast.Node]ast.Node)error{
+    fail:=func()error{return fmt.Errorf("different actual direct imported read source return value")}
+    if p==nil||f==nil||sig==nil||expr==nil||blockID==0||int(blockID)>=len(f.Blocks)||value==0||int(value)>=len(f.Values)||
+        uses[value]!=1||sig.Results().Len()!=len(f.Results){return fail()}
+    block:=f.Blocks[blockID]
+    if block.ID!=blockID||at<0||at>=len(block.Instrs){return fail()}
+    load:=block.Instrs[at]
+    if load.Op!=IRLoad||len(load.Results)!=1||load.Results[0]!=value||load.Span!=p.SpanNode(expr){return fail()}
+    node:=ast.Node(expr)
+    for{
+        paren,ok:=parents[node].(*ast.ParenExpr);if !ok{break}
+        if paren.X!=node{return fail()};node=paren
+    }
+    ret,ok:=parents[node].(*ast.ReturnStmt)
+    if !ok||len(ret.Results)!=sig.Results().Len()||block.Term.Kind!=IRReturn||block.Term.Span!=p.SpanNode(ret){return fail()}
+    ordinal:=-1
+    for j,e:=range ret.Results{if ast.Node(e)==node{if ordinal>=0{return fail()};ordinal=j}}
+    errorName:=types.Universe.Lookup("error")
+    if ordinal<0||errorName==nil||!types.Identical(sig.Results().At(ordinal).Type(),errorName.Type())||
+        f.Values[value].Type==0||int(f.Values[value].Type)>=len(p.Types)||
+        !types.Identical(p.Types[f.Values[value].Type].Go,errorName.Type()){return fail()}
+    named:=sig.Results().At(ordinal).Name()!=""
+    for j:=0;j<sig.Results().Len();j++{if (sig.Results().At(j).Name()!="")!=named{return fail()}}
+    if !named{
+        if block.Term.UseResultSlots||len(block.Term.Inputs)!=sig.Results().Len()||block.Term.Inputs[ordinal]!=value{return fail()}
+        return nil
+    }
+    if !block.Term.UseResultSlots||len(block.Term.Inputs)!=0||sig.Results().At(ordinal).Name()=="_"{return fail()}
+    symbol:=f.Results[ordinal]
+    if symbol==0||int(symbol)>=len(p.Symbols)||p.Symbols[symbol].Object!=sig.Results().At(ordinal)||p.Symbols[symbol].Global||p.Symbols[symbol].External||
+        p.Symbols[symbol].Type!=f.Values[value].Type{return fail()}
+    count:=0
+    for j,op:=range block.Instrs{
+        if op.Op!=IRStore{continue}
+        for k,id:=range op.Places{
+            if id==0||int(id)>=len(f.Places){return fail()}
+            slot:=f.Places[id]
+            if slot.Kind!=IRPlaceSymbol||slot.Symbol!=symbol{continue}
+            // A prior initialization/assignment can precede evaluation
+            // of the returned read. Every later write to this same
+            // result slot must be the one exact return-source store.
+            if j<=at{if op.Span==block.Term.Span{return fail()};continue}
+            if op.Span!=block.Term.Span||k!=0||len(op.Places)!=1||len(op.Inputs)!=1||op.Inputs[0]!=value||len(op.Results)!=0||
+                slot.Span!=block.Term.Span||slot.Type!=f.Values[value].Type||slot.Parent!=0||slot.Base!=0||slot.Index!=0||len(slot.Field)!=0{return fail()}
+            count++
+        }
+    }
+    if count!=1{return fail()}
+    return nil
+}
