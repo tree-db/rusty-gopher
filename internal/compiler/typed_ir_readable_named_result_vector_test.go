@@ -1,0 +1,89 @@
+package compiler
+
+import(
+ "bytes"
+ "strings"
+ "testing"
+)
+
+// Generic ordered named scalar result vectors. Cross detects incorrect
+// interleaving of result stores with the second sampled RHS.
+func TestTypedIRReadableOrderedNamedScalarResultsActualSource(t *testing.T){
+ const source=`package main
+func Cross()(a,b int){return b+1,a+2}
+func Mixed(flag bool,n int)(a int,b bool){if flag{return n+1,false};return n-1,true}
+func Triple(n int,flag bool)(a int,b bool,c int){return n,flag,n+1}
+func Mark(n int)int{print(n);return n}
+func PairEffect(n int)(a,b int){return Mark(n+1),Mark(n+2)}
+func Bare(n int)(a,b int){a=n;b=n+1;return}
+func Assigned(n int)(a,b int){a=n;b=n+1;return b,a}
+func Tuple()(a,b int){return Cross()}
+func FloatPair(n int)(a int,b float64){return n,2.5}
+func main(){x,y:=Cross();println(x,y);m,k:=Mixed(true,4);println(m,k);a,b,c:=Triple(3,true);println(a,b,c);x,y=PairEffect(3);println(x,y);x,y=Bare(5);println(x,y);x,y=Assigned(6);println(x,y);x,y=Tuple();println(x,y);z,f:=FloatPair(2);println(z,f)}
+`
+ profiles:=[]struct{locals,modules bool}{{false,false},{true,false},{false,true},{true,true}}
+ var programs []*IRProgram
+ var owners []*typedIRReadableModulePlan
+ for _,profile:=range profiles{
+  p,owner:=readableStraightActualOutput(t,source,profile.locals,profile.modules)
+  if len(p.Compiler.files["go2rust-manifest.json"])==0{t.Fatal("missing actual source ownership")}
+  programs=append(programs,p);owners=append(owners,owner)
+ }
+ p,owner:=programs[3],owners[3]
+ for _,prior:=range programs[:3]{
+  if !bytes.Equal(prior.Compiler.files["go2rust-manifest.json"],p.Compiler.files["go2rust-manifest.json"]){t.Fatal("actual source ownership changed")}
+ }
+ for _,row:=range []struct{name string;slots,returns int}{
+  {"Cross",2,1},{"Mixed",2,2},{"Triple",3,1},{"PairEffect",2,1},{"Bare",0,0},{"Assigned",0,0},{"Tuple",0,0},{"FloatPair",0,0},
+ }{
+  fn:=readableStraightActualFunction(t,p,row.name)
+  r:=typedIRReadableNamedResultReceiptFor(p,fn)
+  region:=typedIRReadableRegions(p,fn,owner)
+  if (r!=nil)!=(row.slots!=0)||(region!=nil)!=(row.slots!=0){t.Fatal("different actual named scalar vector scope",row.name,r!=nil,region!=nil)}
+  if r!=nil&&(len(r.symbols)!=row.slots||len(r.terms)!=row.returns||!r.valid(p,fn)){t.Fatal("different actual ordered result/source census",row.name)}
+  body:=readableStraightFunctionText(t,p,fn)
+  if strings.Contains(body,"match pc {")== (row.slots!=0)||readableLocalRawControl(body){t.Fatal("different actual combined presentation",row.name,body)}
+  for _,prior:=range programs[:3]{
+   raw:=readableStraightFunctionText(t,prior,readableStraightActualFunction(t,prior,row.name))
+   if !strings.Contains(raw,"match pc {")||readableLocalRawControl(raw){t.Fatal("different actual default/separate presentation",row.name)}
+  }
+ }
+ fn:=readableStraightActualFunction(t,p,"Cross")
+ receipt:=typedIRReadableNamedResultReceiptFor(p,fn)
+ if receipt==nil||len(receipt.terms)!=1||len(fn.Results)!=2{t.Fatal("missing actual crossed result receipt")}
+ var ret IRBlockID
+ for id:=range receipt.terms{ret=id}
+ block:=&fn.Blocks[ret]
+ old:=block.Instrs
+ firstStore:=len(old)-2
+ if firstStore<1||old[firstStore].Op!=IRStore||old[firstStore+1].Op!=IRStore{t.Fatal("missing actual ordered result store suffix")}
+ // Find the second RHS read of the first original checked result.
+ loadIndex,firstDef:=-1,-1
+ for index,op:=range old[:firstStore]{
+  if op.Op==IRLoad&&len(op.Places)==1&&op.Places[0]!=0&&int(op.Places[0])<len(fn.Places)&&fn.Places[op.Places[0]].Symbol==fn.Results[0]{
+   if loadIndex>=0{t.Fatal("multiple actual second RHS loads")};loadIndex=index
+  }
+  for _,id:=range op.Results{if id==old[firstStore].Inputs[0]{firstDef=index}}
+ }
+ if firstDef<0||loadIndex<=firstDef||loadIndex>=firstStore{t.Fatal("missing actual staged crossed RHS order")}
+ // Keep each operation and SSA identity, but perform the first write
+ // before sampling the other original result. This is verifier-valid,
+ // not valid source simultaneous evaluation.
+ moved:=append([]IRInstr(nil),old[:loadIndex]...)
+ moved=append(moved,old[firstStore]);moved=append(moved,old[loadIndex:firstStore]...)
+ moved=append(moved,old[firstStore+1:]...)
+ block.Instrs=moved
+ verification:=verifyTypedIR(p)
+ refused:=!receipt.valid(p,fn)&&typedIRReadableNamedResultReceiptFor(p,fn)==nil&&typedIRReadableRegions(p,fn,owner)==nil
+ block.Instrs=old
+ if verification!=nil||!refused||!receipt.valid(p,fn)||typedIRReadableRegions(p,fn,owner)==nil{
+  t.Fatal("interleaved sampled result store was not independently refused",verification)
+ }
+ block.Instrs[firstStore],block.Instrs[firstStore+1]=block.Instrs[firstStore+1],block.Instrs[firstStore]
+ verification=verifyTypedIR(p)
+ refused=!receipt.valid(p,fn)&&typedIRReadableNamedResultReceiptFor(p,fn)==nil&&typedIRReadableRegions(p,fn,owner)==nil
+ block.Instrs[firstStore],block.Instrs[firstStore+1]=block.Instrs[firstStore+1],block.Instrs[firstStore]
+ if verification!=nil||!refused||!receipt.valid(p,fn)||typedIRReadableRegions(p,fn,owner)==nil{
+  t.Fatal("swapped result-store order retained authority",verification)
+ }
+}
