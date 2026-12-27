@@ -2,9 +2,11 @@ package compiler
 
 import(
  "encoding/json"
+ "go/ast"
  "os"
  "path/filepath"
  "runtime"
+ "slices"
  "strings"
  "testing"
 )
@@ -88,7 +90,7 @@ func Build(dst []byte,a uint32,b uint64) []byte {
    }
    r:=local.FunctionClosure
    if local.Status!="local_function_closure_checked"||r==nil||local.StartupExpanded||local.EmissionAuthority||local.Fragment!=nil||r.StartupAuthority||r.EmissionAuthority||
-      len(r.Bodies)!=2||len(r.StockCalls)!=2||len(r.Constants)!=1{t.Fatalf("different actual finite source/IR receipt: %+v",local)}
+      len(r.Bodies)!=2||len(r.StockCalls)!=2||len(r.Constants)!=1||len(r.ArgumentSources)!=3{t.Fatalf("different actual finite source/IR receipt: %+v",local)}
    root,child:=r.Bodies[0],r.Bodies[1]
    if root.Declaration!=focus.Bodies[0]||child.Declaration!=focus.Bodies[1]||root.Instance==0||child.Instance==0||
       root.Instance==child.Instance||root.Symbol==child.Symbol||root.Entry==0||child.Entry==0||
@@ -96,6 +98,12 @@ func Build(dst []byte,a uint32,b uint64) []byte {
       root.Operations["call"]!=1||root.Operations["append"]!=1||child.Operations["call"]!=2||child.Operations["method_ref"]!=2||
       child.Operations["make"]!=1||child.Operations["copy"]!=1||child.Operations["slice_view"]!=3||len(child.Branches)!=1||len(child.Returns)!=1{
     t.Fatalf("different actual finite direct function/byte operations: %+v",r)
+   }
+   for i,a:=range r.ArgumentSources{
+    frame,block,index,values:=root.Instance,r.DirectCall.Block,r.DirectCall.Index,r.DirectCall.Inputs
+    if i>0{stock:=r.StockCalls[i-1];frame,block,index,values=stock.Frame,stock.Block,stock.Index,stock.Inputs}
+    if a.Frame!=frame||a.Block!=block||a.Index!=index||!slices.Equal(a.Values,values)||len(a.Sources)!=len(values){t.Fatal("different exact checked argument source receipt")}
+    for j,s:=range a.Sources{if !s.Known||s.End<=s.Start||j>0&&s.Start<a.Sources[j-1].End{t.Fatal("different actual ordered source argument spans")}}
    }
    first,second:=r.StockCalls[0],r.StockCalls[1]
    if first.Frame!=child.Instance||second.Frame!=child.Instance||first.Little||!second.Little||first.Width!=4||second.Width!=8||
@@ -106,5 +114,57 @@ func Build(dst []byte,a uint32,b uint64) []byte {
     t.Fatalf("different exact canonical stock/immutable constant receipts: %+v",r)
    }
   })
+ }
+}
+
+// Structural type verification intentionally accepts either ordering of
+// two dominating same-typed SSA operands. The source proof must not.
+func TestTypedIRFiniteByteArgumentCustodyRejectsSameTypeSwaps(t *testing.T){
+ const src=`package main
+func sink(dst,left,right []byte,a,b uint32) []byte { return dst }
+func caller(dst []byte,a,b uint32) []byte {
+ return sink(dst,dst[:2],dst[2:4],a,b)
+}
+func main(){ _=caller([]byte{1,2,3,4},1,2) }
+`
+ p:=diagnosticCheckedCommand(t,src)
+ b,e:=prepareTypedIRReachableFunctions(p);if e!=nil{t.Fatal(e)}
+ var f *IRFunction
+ for _,frame:=range p.Functions{if frame.Decl!=nil&&frame.Decl.Name.Name=="caller"{if f!=nil{t.Fatal("duplicate checked caller frame")};f=frame}}
+ if f==nil||!typedIRDiagnosticPristine(f){t.Fatal("missing original checked caller shell")}
+ if e=lowerIRFunction(p,b,f);e!=nil{t.Fatal(e)}
+ if e=verifyTypedIRFunction(p,f);e!=nil{t.Fatal(e)}
+ var call *ast.CallExpr
+ ast.Inspect(f.Body,func(n ast.Node)bool{if x,ok:=n.(*ast.CallExpr);ok{if call!=nil{t.Fatal("unexpected original source call")};call=x};return true})
+ if call==nil{t.Fatal("missing exact checked source call")}
+ get:=func(frame *IRFunction)(typedIRArchiveClosureOp,map[IRValueID]typedIRArchiveClosureOp){
+  var point typedIRArchiveClosureOp;producers:=map[IRValueID]typedIRArchiveClosureOp{}
+  for i:=1;i<len(frame.Blocks);i++{block:=&frame.Blocks[i];for j:=range block.Instrs{
+   op:=&block.Instrs[j];row:=typedIRArchiveClosureOp{block:block.ID,index:j,row:op}
+   if op.Op==IRCall&&op.Span==p.SpanNode(call){if point.row!=nil{t.Fatal("duplicate actual checked call")};point=row}
+   for _,id:=range op.Results{if producers[id].row!=nil{t.Fatal("duplicate actual SSA producer")};producers[id]=row}
+  }}
+  if point.row==nil||len(point.row.Inputs)!=5{t.Fatal("missing exact original physical argument census")}
+  return point,producers
+ }
+ point,producers:=get(f)
+ owner:=p.SourcePackage(f.Package)
+ spans,e:=typedIRArchiveCrossVerifyArguments(p,b,f,owner,call,point,producers)
+ if e!=nil||len(spans)!=5{t.Fatalf("actual checked source operand proof refused: %v",e)}
+ for _,pair:=range [][2]int{{1,2},{3,4}}{
+  copied:=*f
+  copied.Blocks=append([]IRBlock(nil),f.Blocks...)
+  block:=&copied.Blocks[point.block]
+  block.Instrs=append([]IRInstr(nil),block.Instrs...)
+  op:=&block.Instrs[point.index]
+  op.Inputs=append([]IRValueID(nil),op.Inputs...)
+  i,j:=pair[0],pair[1]
+  op.Inputs[i],op.Inputs[j]=op.Inputs[j],op.Inputs[i]
+  if e=verifyTypedIRFunction(p,&copied);e!=nil{t.Fatalf("same-type swapped receipt is not ordinary typed IR: %v",e)}
+  swapped,defs:=get(&copied)
+  if result,e:=typedIRArchiveCrossVerifyArguments(p,b,&copied,owner,call,swapped,defs);e==nil||result!=nil||
+      !strings.Contains(e.Error(),"different original argument physical producer/source order"){
+   t.Fatalf("same-type swapped source operand not specifically refused: %+v %v",result,e)
+  }
  }
 }

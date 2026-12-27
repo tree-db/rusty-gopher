@@ -445,12 +445,20 @@ type typedIRArchiveCrossFunctionConstantReceipt struct{
  Start, End int
  Use typedIRArchiveLocalIRSpan
 }
+type typedIRArchiveCrossFunctionArgumentReceipt struct{
+ Frame IRInstanceID `json:"frame"`
+ Block IRBlockID `json:"block"`
+ Index int `json:"index"`
+ Values []IRValueID `json:"values"`
+ Sources []typedIRArchiveLocalIRSpan `json:"sources"`
+}
 type typedIRArchiveLocalFunctionClosureReport struct{
  Schema string `json:"schema"`
  Bodies []typedIRArchiveCrossFunctionFrame `json:"bodies"`
  DirectCall typedIRArchiveLocalClosureCall `json:"direct_call"`
  StockCalls []typedIRArchiveCrossFunctionStockReceipt `json:"stock_calls"`
  Constants []typedIRArchiveCrossFunctionConstantReceipt `json:"constants"`
+ ArgumentSources []typedIRArchiveCrossFunctionArgumentReceipt `json:"argument_sources"`
  StartupAuthority bool `json:"startup_authority"`
  EmissionAuthority bool `json:"emission_authority"`
 }
@@ -525,7 +533,7 @@ func typedIRArchiveDiagnosticLocalFunctionClosure(l *typedIRLoader,rows map[stri
  }
  for _,f:=range frames{if e=verifyTypedIRFunction(p,f);e!=nil{return fail("finite two-owner ordinary local verifier: "+e.Error())}}
  result:=&typedIRArchiveLocalFunctionClosureReport{Schema:"go2rust-archive-diagnostic-focused-two-owner-functions/v1",Bodies:[]typedIRArchiveCrossFunctionFrame{},
-  StockCalls:[]typedIRArchiveCrossFunctionStockReceipt{},Constants:[]typedIRArchiveCrossFunctionConstantReceipt{}}
+  StockCalls:[]typedIRArchiveCrossFunctionStockReceipt{},Constants:[]typedIRArchiveCrossFunctionConstantReceipt{},ArgumentSources:[]typedIRArchiveCrossFunctionArgumentReceipt{}}
  for _,d:=range reg.declarations{
   body,err:=typedIRArchiveCrossFunctionFrameReceipt(p,b,frames[d.origin],frames[reg.declarations[1].origin],source[d.origin],result,budget)
   if err!=nil{return fail(err.Error())}
@@ -693,6 +701,14 @@ func typedIRArchiveCrossFunctionFrameReceipt(p *IRProgram,b *typedIRInstanceBind
  // Source-site order comes from the actual checked AST, never Go map order.
  ordered:=[]*ast.CallExpr{}
  ast.Inspect(d.decl.Body,func(n ast.Node)bool{if call,ok:=n.(*ast.CallExpr);ok{ordered=append(ordered,call)};return true})
+ addArguments:=func(call *ast.CallExpr,point typedIRArchiveClosureOp)error{
+  spans,e:=typedIRArchiveCrossVerifyArguments(p,b,f,d.owner,call,point,producers)
+  if e!=nil{return e}
+  if e=budget.spendReceipt(len(spans)+len(point.row.Inputs));e!=nil{return e}
+  result.ArgumentSources=append(result.ArgumentSources,typedIRArchiveCrossFunctionArgumentReceipt{Frame:f.Instance,Block:point.block,Index:point.index,
+   Values:append([]IRValueID{},point.row.Inputs...),Sources:spans})
+  return nil
+ }
  for _,call:=range ordered{
   edge,ok:=source.calls[call];if !ok{return fail("missing original checked call")}
   s:=p.SpanNode(call)
@@ -702,6 +718,7 @@ func typedIRArchiveCrossFunctionFrameReceipt(p *IRProgram,b *typedIRInstanceBind
       point.row.Receiver!=IRReceiverNone||point.row.Ellipsis||len(point.row.Inputs)!=len(target.Params)||
       !typedIRArchiveFocusCrossByteSlice(valueType(resultID(point)))||result.DirectCall.Target!=0{return fail("different actual direct local call")}
    for j,id:=range point.row.Inputs{if !types.Identical(valueType(id),actualType(p.Symbols[target.Params[j]].Type)){return fail("different actual direct local operand type")}}
+   if e:=addArguments(call,point);e!=nil{return nil,e}
    signature,e:=budget.typeText(d.owner.Info.TypeOf(call.Fun));if e!=nil{return nil,e};span,e:=spanRow(s);if e!=nil{return nil,e}
    if e=budget.spendReceipt(len(point.row.Inputs),signature);e!=nil{return nil,e}
    result.DirectCall=typedIRArchiveLocalClosureCall{Source:span,Block:point.block,Index:point.index,Inputs:append([]IRValueID{},point.row.Inputs...),Result:resultID(point),
@@ -720,6 +737,7 @@ func typedIRArchiveCrossFunctionFrameReceipt(p *IRProgram,b *typedIRInstanceBind
       inst==nil||!inst.External||inst.Origin!=stock.method.method||b.functions[method.row.Instance]!=method.row.Symbol||
       !types.Identical(inst.Signature,stock.method.signature){return fail("different actual canonical stock place/method/instance identity")}
    for j,id:=range point.row.Inputs{if !types.Identical(valueType(id),stock.method.signature.Params().At(j).Type()){return fail("different canonical endian operand type")}}
+   if e:=addArguments(call,point);e!=nil{return nil,e}
    fs:=edge.Site
    if e=budget.spendReceipt(len(point.row.Inputs)+len(fs.Selection),fs.Owner,fs.Kind,fs.Invocation,fs.Target,fs.Package,fs.Name,fs.GoFile,fs.GoSHA256,fs.SHA256,fs.Receiver);e!=nil{return nil,e}
    result.StockCalls=append(result.StockCalls,typedIRArchiveCrossFunctionStockReceipt{Site:fs,Frame:f.Instance,ReceiverPlace:place,ReceiverValue:resultID(global),ReceiverSymbol:loadSite.symbol,
@@ -744,4 +762,115 @@ func typedIRArchiveCrossFunctionFrameReceipt(p *IRProgram,b *typedIRInstanceBind
   result.Constants=append(result.Constants,typedIRArchiveCrossFunctionConstantReceipt{Owner:d.row.ID,Name:c.object.Name(),SHA256:c.sha,Value:value,Start:c.start,End:c.end,Use:span})
  }
  return out,nil
+}
+
+// Exact actual checked argument expressions are rejoined with the
+// already verified ordinary frame's physical producers. This is a
+// bounded source receipt, not a renderer/provider/startup grant.
+func typedIRArchiveCrossVerifyArguments(p *IRProgram,b *typedIRInstanceBindings,f *IRFunction,owner *Package,
+ call *ast.CallExpr,point typedIRArchiveClosureOp,producers map[IRValueID]typedIRArchiveClosureOp)([]typedIRArchiveLocalIRSpan,error){
+ fail:=func(reason string)([]typedIRArchiveLocalIRSpan,error){return nil,fmt.Errorf("finite checked argument source: %s",reason)}
+ if p==nil||b==nil||b.Program!=p||f==nil||owner==nil||owner.Info==nil||call==nil||point.row==nil||
+    point.row.Op!=IRCall||point.row.Span!=p.SpanNode(call)||call.Ellipsis.IsValid()||
+    len(call.Args)!=len(point.row.Inputs)||len(call.Args)>8||f.Instance==0||p.SourcePackage(f.Package)!=owner{
+  return fail("different actual checked source/physical call")
+ }
+ expectedType:=func(expr ast.Expr)types.Type{return owner.Info.TypeOf(expr)}
+ physicalType:=func(id IRValueID)types.Type{
+  if id==0||int(id)>=len(f.Values)||f.Values[id].ID!=id{return nil}
+  t:=f.Values[id].Type;if t==0||int(t)>=len(p.Types)||p.Types[t].ID!=t{return nil};return p.Types[t].Go
+ }
+ exactSpan:=func(s IRSpan,expr ast.Expr)bool{return s.File==f.File&&(s==p.SpanNode(expr)||s==p.SpanNode(ast.Unparen(expr)))}
+ before:=func(a,z typedIRArchiveClosureOp)bool{return a.row!=nil&&z.row!=nil&&a.block==z.block&&a.index<z.index}
+ work:=0
+ var visit func(ast.Expr,IRValueID,typedIRArchiveClosureOp,int)error
+ visit=func(original ast.Expr,id IRValueID,consumer typedIRArchiveClosureOp,depth int)error{
+  work++;if work>1024||depth>64{return fmt.Errorf("bounded actual checked argument operand extent")}
+  expr:=ast.Unparen(original);if expr==nil{return fmt.Errorf("missing checked argument expression")}
+  want,got:=expectedType(expr),physicalType(id)
+  op:=producers[id]
+  if want==nil||got==nil||op.row==nil||len(op.row.Results)!=1||op.row.Results[0]!=id||!before(op,consumer)||
+     !exactSpan(op.row.Span,original){return fmt.Errorf("different original argument physical producer/source order")}
+  // A defaulted or contextually typed primitive constant is permitted
+  // only with its actual exact checker value and actual physical type.
+  tv:=owner.Info.Types[expr]
+  if tv.Value!=nil{
+   if !types.Identical(want,got)&&!types.AssignableTo(want,got){return fmt.Errorf("different original constant operand type")}
+   if op.row.Op!=IRConst||op.row.Constant==nil||op.row.Constant.Kind()!=tv.Value.Kind()||
+      len(op.row.Inputs)!=0||len(op.row.Places)!=0||!constant.Compare(op.row.Constant,token.EQL,tv.Value){
+    return fmt.Errorf("different actual original checked constant producer")
+   }
+   return nil
+  }
+  if !types.Identical(want,got){return fmt.Errorf("different exact checked argument operand type")}
+  noProjection:=func(place IRPlace)bool{return place.Parent==0&&len(place.Field)==0}
+  visitInputs:=func(args []ast.Expr)error{
+   if len(args)!=len(op.row.Inputs)||len(op.row.Places)!=0{return fmt.Errorf("different actual checked argument input arity")}
+   var previous typedIRArchiveClosureOp
+   for j,arg:=range args{
+    if j>0&&!before(previous,producers[op.row.Inputs[j]]){return fmt.Errorf("different original checked operand evaluation order")}
+    if err:=visit(arg,op.row.Inputs[j],op,depth+1);err!=nil{return err}
+    previous=producers[op.row.Inputs[j]]
+   }
+   return nil
+  }
+  switch expr:=expr.(type){
+  case *ast.Ident:
+   variable,ok:=owner.Info.Uses[expr].(*types.Var)
+   if !ok||variable==nil||op.row.Op!=IRLoad||len(op.row.Places)!=1||len(op.row.Inputs)!=0{return fmt.Errorf("different actual checked lexical argument load")}
+   slot:=b.locals[f.Instance][variable]
+   pl:=op.row.Places[0]
+   if slot==0||int(slot)>=len(p.Symbols)||pl==0||int(pl)>=len(f.Places){return fmt.Errorf("missing exact existing lexical argument slot")}
+   symbol,place:=p.Symbols[slot],f.Places[pl]
+   if symbol.Object!=variable||symbol.Kind!=IRSymbolVar||symbol.Global||symbol.External||symbol.Package!=f.Package||
+      place.Symbol!=slot||place.Kind!=IRPlaceSymbol||place.Type!=symbol.Type||!noProjection(place)||place.Base!=0||place.Index!=0||
+      !exactSpan(place.Span,original){return fmt.Errorf("different original checked lexical slot/source identity")}
+  case *ast.BinaryExpr:
+   if op.row.Op!=IRBinary||op.row.Token!=expr.Op||expr.Op==token.LAND||expr.Op==token.LOR{return fmt.Errorf("different supported checked binary argument operator")}
+   return visitInputs([]ast.Expr{expr.X,expr.Y})
+  case *ast.UnaryExpr:
+   if op.row.Op!=IRUnary||op.row.Token!=expr.Op{return fmt.Errorf("different supported checked unary argument operator")}
+   return visitInputs([]ast.Expr{expr.X})
+  case *ast.SliceExpr:
+   if op.row.Op!=IRSliceView||!typedIRArchiveFocusCrossByteSlice(want){return fmt.Errorf("different actual checked argument slice descriptor")}
+   args:=[]ast.Expr{expr.X}
+   mask:=uint8(0)
+   for j,bound:=range []ast.Expr{expr.Low,expr.High,expr.Max}{if bound!=nil{mask|=1<<uint(j);args=append(args,bound)}}
+   if op.row.BoundMask!=mask||expr.Slice3!=(mask&4!=0){return fmt.Errorf("different exact checked argument slice bounds")}
+   return visitInputs(args)
+  case *ast.IndexExpr:
+   if op.row.Op!=IRLoad||len(op.row.Places)!=1||len(op.row.Inputs)!=0{return fmt.Errorf("different checked slice argument element load")}
+   pl:=op.row.Places[0];if pl==0||int(pl)>=len(f.Places){return fmt.Errorf("missing checked argument index place")}
+   place:=f.Places[pl]
+   if place.Kind!=IRPlaceIndex||place.Symbol!=0||!noProjection(place)||!exactSpan(place.Span,original)||
+      !before(producers[place.Base],producers[place.Index]){return fmt.Errorf("different actual checked argument slice index place")}
+   if e:=visit(expr.X,place.Base,op,depth+1);e!=nil{return e}
+   return visit(expr.Index,place.Index,op,depth+1)
+  case *ast.CallExpr:
+   if expr.Ellipsis.IsValid(){return fmt.Errorf("unsupported checked spread inside source argument")}
+   if owner.Info.Types[expr.Fun].IsType(){
+    if op.row.Op!=IRConvert||len(expr.Args)!=1{return fmt.Errorf("different exact checked argument conversion")}
+    return visitInputs(expr.Args)
+   }
+   ident,ok:=ast.Unparen(expr.Fun).(*ast.Ident);if !ok{return fmt.Errorf("unsupported checked nested source argument callable")}
+   actual:=owner.Info.Uses[ident]
+   kind,ok:=map[string]IROp{"len":IRLen,"cap":IRCap}[ident.Name]
+   if !ok||actual!=types.Universe.Lookup(ident.Name)||op.row.Op!=kind||op.row.Symbol==0||
+      int(op.row.Symbol)>=len(p.Symbols)||p.Symbols[op.row.Symbol].Object!=actual{return fmt.Errorf("different canonical checked nested length argument")}
+   return visitInputs(expr.Args)
+  default:return fmt.Errorf("unsupported checked source argument expression")
+  }
+  return nil
+ }
+ spans:=[]typedIRArchiveLocalIRSpan{}
+ var previous typedIRArchiveClosureOp
+ for j,arg:=range call.Args{
+  id:=point.row.Inputs[j]
+  if j>0&&!before(previous,producers[id]){return fail("different checked source argument evaluation order")}
+  if err:=visit(arg,id,point,0);err!=nil{return fail(err.Error())}
+  previous=producers[id]
+  s:=p.SpanNode(arg);if s.File!=f.File{return fail("different actual argument owner file")}
+  spans=append(spans,typedIRArchiveLocalIRSpan{Known:true,Start:s.Start,End:s.End})
+ }
+ return spans,nil
 }
