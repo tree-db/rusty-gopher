@@ -186,6 +186,11 @@ func main(){
         sites[key]=site{actualSig,arg}
         return true
     })
+    numeric,ok:=pkg.Type.Scope().Lookup("numeric").(*types.Func)
+    if !ok||numeric.Pkg()!=pkg.Type{t.Fatal("missing actual checked numeric descriptor caller")}
+    numericSig,ok:=numeric.Type().(*types.Signature)
+    if !ok||numericSig.Params().Len()!=1{t.Fatal("different actual numeric descriptor caller")}
+    dataParameter:=numericSig.Params().At(0)
     if viewObject==nil||aliasObject==nil||viewSpan.File==0||!types.Identical(viewObject.Type(),aliasObject.Type())||plain!=3||named!=1||rawStrings!=1||len(sites)!=5{
         t.Fatal("different actual source descriptor/sort site census",plain,named,rawStrings,len(sites))
     }
@@ -213,6 +218,39 @@ func main(){
             if loaded==nil||loaded.Op!=IRLoad||len(loaded.Places)!=1||loaded.Places[0]==0||int(loaded.Places[0])>=len(f.Places)||viewed==nil||len(viewed.Results)!=1{
                 t.Fatal("missing actual sampled subview descriptor producer")
             }
+            // The actual same-span view must retain the checked base
+            // parameter and both original constant value operands;
+            // a source span alone would not catch a wrong lower bound.
+            producer:=func(id IRValueID)*IRInstr{
+                var found *IRInstr
+                for _,cb:=range f.Blocks{for j:=range cb.Instrs{candidate:=&cb.Instrs[j];for _,v:=range candidate.Results{
+                    if v==id{if found!=nil{return nil};found=candidate}
+                }}}
+                return found
+            }
+            exactView:=func(candidate IRInstr)bool{
+                if candidate.Op!=IRSliceView||candidate.BoundMask!=3||len(candidate.Places)!=0||len(candidate.Inputs)!=3||len(candidate.Results)!=1{return false}
+                base:=producer(candidate.Inputs[0])
+                if base==nil||base.Op!=IRLoad||len(base.Places)!=1||base.Places[0]==0||int(base.Places[0])>=len(f.Places){return false}
+                basePlace:=f.Places[base.Places[0]]
+                if basePlace.Kind!=IRPlaceSymbol||basePlace.Symbol==0||int(basePlace.Symbol)>=len(p.Symbols)||p.Symbols[basePlace.Symbol].Object!=dataParameter{return false}
+                for j,want:=range []string{"1","4"}{
+                    value:=candidate.Inputs[j+1]
+                    bound:=producer(value)
+                    if bound==nil||bound.Op!=IRConst||bound.Constant==nil||bound.Constant.ExactString()!=want||
+                        len(bound.Inputs)!=0||len(bound.Places)!=0||len(bound.Results)!=1||bound.Results[0]!=value||
+                        value==0||int(value)>=len(f.Values)||f.Values[value].Type==0||int(f.Values[value].Type)>=len(p.Types)||
+                        !types.Identical(p.Types[f.Values[value].Type].Go,types.Typ[types.Int]){return false}
+                }
+                return true
+            }
+            if !exactView(*viewed){t.Fatal("different actual lowered original Sort subview operands")}
+            wrong:=*viewed;wrong.Inputs=append([]IRValueID(nil),viewed.Inputs...);wrong.Inputs[1]=wrong.Inputs[2]
+            if exactView(wrong){t.Fatal("wrong lower bound mistaken for checked Sort subview")}
+            wrong=*viewed;wrong.BoundMask=2
+            if exactView(wrong){t.Fatal("missing lower bound mistaken for checked Sort subview")}
+            wrong=*viewed;wrong.Inputs=append([]IRValueID(nil),viewed.Inputs...);wrong.Inputs[0]=v
+            if exactView(wrong){t.Fatal("wrong local base mistaken for checked Sort subview")}
             place:=f.Places[loaded.Places[0]]
             if place.Kind!=IRPlaceSymbol||place.Symbol==0||int(place.Symbol)>=len(p.Symbols)||p.Symbols[place.Symbol].Object!=viewObject{t.Fatal("different actual loaded view symbol")}
             stores:=0
