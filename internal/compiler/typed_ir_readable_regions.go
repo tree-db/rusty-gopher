@@ -166,19 +166,25 @@ func(a *typedIRReadableAncestors)lca(x,y IRBlockID)IRBlockID{
 
 // Exact definition ownership and dominance for every actual use. An
 // untyped condition remains usable only at its authenticated branch.
-func typedIRReadableRegionValues(p *IRProgram,fn *IRFunction,q *typedIRReadableCFG,dom *typedIRReadableAncestors,slots map[IRSymbolID]bool)bool{
+func typedIRReadableRegionValues(p *IRProgram,fn *IRFunction,q *typedIRReadableCFG,dom *typedIRReadableAncestors,slots map[IRSymbolID]bool,ownership *typedIRReadableModulePlan)bool{
+ calls,ok:=typedIRReadableCallSites(p,fn,ownership)
+ if !ok{return false}
  type definition struct{block IRBlockID;instruction int}
  defs:=make([]definition,len(fn.Values))
  for index:=1;index<len(fn.Blocks);index++{
   block:=fn.Blocks[index]
   for i,op:=range block.Instrs{
-   if !typedIRReadableScalarInstructionShape(p,fn,block.ID,op,slots,q.branchOnly){return false}
+   if op.Op==IRCall{
+    if !typedIRReadableCallInstruction(p,fn,ownership,op,calls[op.Span]){return false}
+    delete(calls,op.Span)
+   }else if !typedIRReadableScalarInstructionShape(p,fn,block.ID,op,slots,q.branchOnly){return false}
    for _,id:=range op.Results{
     if id==0||int(id)>=len(defs)||defs[id].block!=0{return false}
     defs[id]=definition{block.ID,i}
    }
   }
  }
+ if len(calls)!=0{return false}
  for _,d:=range defs[1:]{if d.block==0{return false}}
  use:=func(id IRValueID,block IRBlockID,index int,branch bool)bool{
   if id==0||int(id)>=len(defs){return false}
@@ -515,13 +521,13 @@ func typedIRReadableRegions(p *IRProgram,fn *IRFunction,ownership *typedIRReadab
  slots,ok:=typedIRReadableScalarBody(p,fn,ownership,q.branchOnly)
  if !ok||!typedIRReadableBranchSources(p,fn,q.branchOnly){return nil}
  if !typedIRReadableTopological(q,fn.Entry){
-  plan:=typedIRReadableLoopRegions(p,fn,q,slots)
+  plan:=typedIRReadableLoopRegions(p,fn,q,slots,ownership)
   if plan!=nil{plan.program,plan.owner=p,fn}
   return plan
  }
  dom:=typedIRReadableAncestorTree(q,false)
  post:=typedIRReadableAncestorTree(q,true)
- if dom==nil||post==nil||!typedIRReadableRegionValues(p,fn,q,dom,slots){return nil}
+ if dom==nil||post==nil||!typedIRReadableRegionValues(p,fn,q,dom,slots,ownership){return nil}
  plan:=typedIRReadableBuildRegions(fn,q,post)
  if !typedIRReadableValidateRegions(fn,q,post,plan){return nil}
  plan.program,plan.owner=p,fn

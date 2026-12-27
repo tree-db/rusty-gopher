@@ -915,11 +915,12 @@ func Fallback(n int64)int64{return Snapshot(n,2)}
    if !strings.Contains(snapshot,"wrapping_add(")||!strings.Contains(snapshot,"wrapping_sub(")||!strings.Contains(snapshot,"wrapping_mul("){
     t.Fatal("actual SSA parallel assignment arithmetic changed")
    }
-   for _,crate:=range []string{plain,readable}{
-    body:=function(readFile(crate,"src/go/ops/control.rs"),"Fallback")
-    if !strings.Contains(body,"match pc {")||!strings.Contains(body,"let mut t_")||strings.Contains(body,"let t_"){
-     t.Fatal("ordinary actual effectful fallback changed SSA presentation")
-    }
+   oldCall:=function(readFile(plain,"src/go/ops/control.rs"),"Fallback")
+   newCall:=function(readFile(readable,"src/go/ops/control.rs"),"Fallback")
+   if !strings.Contains(oldCall,"match pc {")||!strings.Contains(oldCall,"let mut t_")||strings.Contains(oldCall,"let t_")||
+    strings.Contains(newCall,"match pc {")||!strings.Contains(newCall,"let mut t_")||!strings.Contains(newCall,"let t_")||
+    !regexp.MustCompile("crate::ops::s_[0-9]+_g_Snapshot\\b").MatchString(newCall){
+    t.Fatal("actual direct call result/argument SSA presentation changed outside admitted scope",newCall)
    }
    main:=readFile(readable,"src/go/main.rs")
    for _,name:=range []string{"Snapshot","Wrap","Branch","Loop","Fallback"}{

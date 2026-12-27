@@ -547,11 +547,11 @@ func typedIRReadableVerifyLoopProjections(fn *IRFunction,q *typedIRReadableCFG,o
  return count==len(fn.Blocks)-1&&edges==wantEdges
 }
 
-func typedIRReadableLoopRegions(p *IRProgram,fn *IRFunction,q *typedIRReadableCFG,slots map[IRSymbolID]bool)*typedIRReadableRegionPlan{
+func typedIRReadableLoopRegions(p *IRProgram,fn *IRFunction,q *typedIRReadableCFG,slots map[IRSymbolID]bool,ownership *typedIRReadableModulePlan)*typedIRReadableRegionPlan{
  rpo:=typedIRReadableRPO(q,fn.Entry)
  if rpo==nil{return nil}
  dom:=typedIRReadableCyclicDominators(q,rpo)
- if dom==nil||!typedIRReadableRegionValues(p,fn,q,dom,slots){return nil}
+ if dom==nil||!typedIRReadableRegionValues(p,fn,q,dom,slots,ownership){return nil}
  owner,groups:=typedIRReadableSCCs(q,rpo)
  if owner==nil{return nil}
  post:=typedIRReadableCyclicPostdominators(q)

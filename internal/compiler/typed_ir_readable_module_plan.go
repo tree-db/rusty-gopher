@@ -19,6 +19,7 @@ import (
 // paths, checked symbol identity or unqualified ABI.
 type typedIRReadableModulePlan struct {
 	program *IRProgram
+	bindings *typedIRInstanceBindings // exact checked readonly source-call graph
 	packages map[IRPackageID]string
 	files map[IRFileID]string
 	declarations map[*ast.FuncDecl]IRFileID // immutable actual checked source roster
@@ -169,7 +170,7 @@ func planTypedIRReadableModules(p *IRProgram, bindings *typedIRInstanceBindings,
 		bindings==nil||bindings.Program!=p||bindings.Graph==nil{
 		return nil,fmt.Errorf("readable module plan requires checked source packages")
 	}
-	plan:=&typedIRReadableModulePlan{program:p,packages:make(map[IRPackageID]string),files:make(map[IRFileID]string),declarations:make(map[*ast.FuncDecl]IRFileID)}
+	plan:=&typedIRReadableModulePlan{program:p,bindings:bindings,packages:make(map[IRPackageID]string),files:make(map[IRFileID]string),declarations:make(map[*ast.FuncDecl]IRFileID)}
 	usedRoots:=make(map[string]bool)
 	for _,n:=range reservedRoots{usedRoots[n]=true}
 	physical:=typedIRReadableModulePaths{files:make(map[string]bool),dirs:make(map[string]bool),explicitCounterparts:make(map[string]bool)}

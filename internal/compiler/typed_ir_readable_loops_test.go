@@ -115,9 +115,10 @@ func TestTypedIRReadableNaturalLoopActualSource(t *testing.T){
    t.Fatalf("actual loop body differs beyond proved control events: %s\nwant: %s",combined,want)
   }
  }
- for _,name:=range []string{"nested","multiExit","outsideEntry","corridorCycle","main"}{
+ assertReadableDirectStructured(t,p,owners[3],"main")
+ for _,name:=range []string{"nested","multiExit","outsideEntry","corridorCycle"}{
   fn:=readableStraightActualFunction(t,p,name)
-  if typedIRReadableRegions(p,fn,owners[3])!=nil{t.Fatal("unsupported nested/multi-exit or effectful region admitted",name)}
+  if typedIRReadableRegions(p,fn,owners[3])!=nil{t.Fatal("unsupported nested/multi-exit or corridor region admitted",name)}
   if body:=readableStraightFunctionText(t,p,fn);!strings.Contains(body,"match pc {"){t.Fatal("unsupported actual loop lost dispatcher",name)}
  }
  // The exact Go continue target is the real post block, not a Rust
