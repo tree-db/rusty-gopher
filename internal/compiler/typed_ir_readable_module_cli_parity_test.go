@@ -461,17 +461,49 @@ func typedIRReadableNamingCurrentCLIParity(t *testing.T,fixture typedIRReadableN
    // selected iter private startup and no-work receipts, never
    // arbitrary generated extras. Compare canonical checked asset
    // emission against both physically generated CLI layouts.
-   checked,err:=loadTypedIR(input,".","omit")
-   if err!=nil||checked==nil||checked.Compiler==nil{t.Fatal("actual retained stock fmt source graph",err)}
-   checked.Compiler.typedIRReadableLocals=crate==readable
-   checked.Compiler.typedIRReadableModules=crate==readable
-   planner,stock,err:=typedIRErrorsJoinPrepareOrdinary(checked)
-   if err!=nil||planner==nil||stock==nil||!stock.matches(checked,planner)||stock.iterStartup==nil{t.Fatal("actual retained stock fmt prepared startup",err)}
-   if err=emitTypedIR(checked,planner);err!=nil{t.Fatal("actual retained stock fmt canonical asset emission",err)}
+   assets:=func()map[string][]byte{
+    // This test is sequential. Match the exact production CLI's
+    // environment rather than the ambient Go test process profile;
+    // restore all variables even on an independent source failure.
+    original:=os.Environ()
+    apply:=func(env []string){
+     os.Clearenv()
+     for _,entry:=range env{
+      name,value,ok:=strings.Cut(entry,"=")
+      if !ok||os.Setenv(name,value)!=nil{t.Fatal("cannot apply exact retained stock qualification environment",name)}
+     }
+    }
+    defer apply(original)
+    apply(goEnv)
+    checked,err:=loadTypedIR(input,".","omit")
+    if err!=nil||checked==nil||checked.Compiler==nil{t.Fatal("actual retained stock fmt source graph",err)}
+    checked.Compiler.typedIRReadableLocals=crate==readable
+    checked.Compiler.typedIRReadableModules=crate==readable
+    planner,stock,err:=typedIRErrorsJoinPrepareOrdinary(checked)
+    if err!=nil||planner==nil||stock==nil||!stock.matches(checked,planner)||stock.iterStartup==nil{t.Fatal("actual retained stock fmt prepared startup",err)}
+    if err=emitTypedIR(checked,planner);err!=nil{t.Fatal("actual retained stock fmt canonical asset emission",err)}
+    return checked.Compiler.files
+   }()
    for _,asset:=range []string{"src/go_iter_startup.rs","go2rust-stock-iter-init.json","go2rust-stock-noop-init.json"}{
     addExpected(asset)
-    want:=checked.Compiler.files[asset]
-    if len(want)==0||!bytes.Equal(readFile(crate,asset),want){t.Fatal("different actual retained canonical stock startup asset",asset)}
+    want,got:=assets[asset],readFile(crate,asset)
+    if len(want)==0||!bytes.Equal(got,want){
+     // Diagnostic only: retain strict complete-byte equality and
+     // identify the first actual JSON field/byte difference, rather
+     // than normalize or silently admit a distinct stock receipt.
+     field:="raw"
+     x,y:=want,got
+     var expectedFields,actualFields map[string]json.RawMessage
+     if json.Unmarshal(want,&expectedFields)==nil&&json.Unmarshal(got,&actualFields)==nil{
+      for _,key:=range []string{"schema","go_version","goos","goarch","effective_goflags","packages","direct_import_edges"}{
+       if !bytes.Equal(expectedFields[key],actualFields[key]){field,x,y=key,expectedFields[key],actualFields[key];break}
+      }
+     }
+     at:=0;for at<len(x)&&at<len(y)&&x[at]==y[at]{at++}
+     left:=at-48;if left<0{left=0}
+     endX,endY:=at+96,at+96;if endX>len(x){endX=len(x)};if endY>len(y){endY=len(y)}
+     t.Fatalf("different actual retained canonical stock startup asset %s field=%s byte=%d expected_len=%d actual_len=%d expected=%q actual=%q",asset,field,at,len(x),len(y),x[left:endX],y[left:endY])
+    }
    }
    rootBytes:=readFile(crate,"src/main.rs")
    if bytes.Count(rootBytes,[]byte("mod go_iter_startup;\n"))!=1||bytes.Count(rootBytes,[]byte("crate::go_iter_startup::initialize();\n"))!=1{
