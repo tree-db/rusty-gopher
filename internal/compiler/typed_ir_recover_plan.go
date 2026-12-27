@@ -258,9 +258,14 @@ func typedIRRecoverSampledScalars(p *IRProgram,caller *IRFunction,key typedIRRec
 // dynamic panic payload is inferred from a physical arithmetic opcode.
 func typedIRRecoverIntegerDivision(p *IRProgram,key typedIRRecoverSite,i IRInstr)bool{
  f:=key.owner
- if p==nil||f==nil||f.InitOwner||f.Closure!=0||f.Body==nil||i.Op!=IRBinary||i.Token!=token.QUO||
+ if p==nil||f==nil||f.InitOwner||f.Closure!=0||f.Body==nil||f.Decl==nil||f.Decl.Name==nil||f.Decl.Name.Name=="init"||
+    f.Package==0||int(f.Package)>=len(p.Packages)||i.Op!=IRBinary||i.Token!=token.QUO||
     len(i.Inputs)!=2||len(i.Results)!=1||len(i.Places)!=0||i.Symbol!=0||i.Callee!=0||
     !typedIRRecoverExactInstruction(p,key,i)||i.Inputs[0]==i.Inputs[1]{return false}
+ // Explicit init declarations have ordinary IRFunction shells; the
+ // synthetic package initializer alone carries InitOwner. Both source
+ // and the package's actual startup roster must exclude this site.
+ for _,startup:=range p.Packages[f.Package].InitFuncs{if startup==f.Symbol||p.Function(startup)==f{return false}}
  result:=i.Results[0]
  if result==0||int(result)>=len(f.Values)||f.Values[result].ID!=result||
     i.Type==0||int(i.Type)>=len(p.Types)||f.Values[result].Type!=i.Type||f.Values[result].Span!=i.Span{return false}
@@ -618,6 +623,10 @@ func prepareTypedIRRecover(p *IRProgram,q *typedIRInterfacePlanner)*typedIRRecov
  // or replacement from a directly deferred literal. Named deferred
  // callbacks and their transitive callees must still be trap-free.
  if len(s.divisions)!=0{
+    // An explicit init could also reach a quotient transitively before
+    // the ordinary recovery context is established. No such startup
+    // graph is granted by this first bounded arithmetic profile.
+    for _,pkg:=range p.Packages[1:]{if len(pkg.InitFuncs)!=0{return nil}}
     if replacement||len(s.literals)!=0||len(s.nilCalls)!=0{return nil}
     for _,a:=range frames{if len(a.nilSites)!=0{return nil}}
  }
