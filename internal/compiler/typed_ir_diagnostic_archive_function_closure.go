@@ -778,6 +778,24 @@ func typedIRArchiveCrossFunctionFrameReceipt(p *IRProgram,b *typedIRInstanceBind
  return out,nil
 }
 
+// Source-only adjacent extensions are recognized by exact checked
+// source objects. The private fragment renderer uses this same
+// classification as a fail-closed fence: source proof is not emission.
+func typedIRArchiveCrossArgumentExtensions(owner *Package,call *ast.CallExpr)(directNil,nestedEffect bool){
+ if owner==nil||owner.Info==nil||call==nil{return false,false}
+ for _,arg:=range call.Args{
+  if ident,ok:=ast.Unparen(arg).(*ast.Ident);ok&&owner.Info.Uses[ident]==types.Universe.Lookup("nil"){directNil=true}
+  ast.Inspect(arg,func(n ast.Node)bool{
+   if nested,ok:=n.(*ast.CallExpr);ok{
+    if ident,ok:=ast.Unparen(nested.Fun).(*ast.Ident);ok&&owner.Info.Uses[ident]==types.Universe.Lookup(ident.Name){
+     switch ident.Name{case "make","copy","append":nestedEffect=true}
+    }
+   };return true
+  })
+ }
+ return directNil,nestedEffect
+}
+
 // Exact actual checked argument expressions are rejoined with the
 // already verified ordinary frame's physical producers. This is a
 // bounded source receipt, not a renderer/provider/startup grant.
@@ -796,15 +814,42 @@ func typedIRArchiveCrossVerifyArguments(p *IRProgram,b *typedIRInstanceBindings,
  }
  exactSpan:=func(s IRSpan,expr ast.Expr)bool{return s.File==f.File&&(s==p.SpanNode(expr)||s==p.SpanNode(ast.Unparen(expr)))}
  before:=func(a,z typedIRArchiveClosureOp)bool{return a.row!=nil&&z.row!=nil&&a.block==z.block&&a.index<z.index}
+ // New nested allocation/copy/spread calls can have effects. The
+ // old pure profile keeps its existing producer-order checks; when
+ // an actual canonical effectful nested builtin occurs, require each
+ // recursively visited producer to be after the preceding sibling's
+ // result, including hidden descriptor loads and bound operands.
+ _,strictNested:=typedIRArchiveCrossArgumentExtensions(owner,call)
  work:=0
- var visit func(ast.Expr,IRValueID,typedIRArchiveClosureOp,int)error
- visit=func(original ast.Expr,id IRValueID,consumer typedIRArchiveClosureOp,depth int)error{
+ var visit func(ast.Expr,IRValueID,typedIRArchiveClosureOp,int,int)error
+ visit=func(original ast.Expr,id IRValueID,consumer typedIRArchiveClosureOp,depth,lowerBound int)error{
   work++;if work>1024||depth>64{return fmt.Errorf("bounded actual checked argument operand extent")}
   expr:=ast.Unparen(original);if expr==nil{return fmt.Errorf("missing checked argument expression")}
   want,got:=expectedType(expr),physicalType(id)
   op:=producers[id]
   if want==nil||got==nil||op.row==nil||len(op.row.Results)!=1||op.row.Results[0]!=id||!before(op,consumer)||
      !exactSpan(op.row.Span,original){return fmt.Errorf("different original argument physical producer/source order")}
+  if strictNested&&lowerBound>=0&&op.index<=lowerBound{return fmt.Errorf("different checked nested argument subtree evaluation order")}
+  // Only a direct contextual literal of the actual predeclared nil
+  // object can acquire the byte-slice zero receipt. The checked outer
+  // call signature supplies the exact context; no nested nil or
+  // nil-comparison/short-circuit semantics are enabled here.
+  if ident,ok:=expr.(*ast.Ident);ok&&owner.Info.Uses[ident]==types.Universe.Lookup("nil"){
+   if depth!=0||!types.Identical(want,types.Typ[types.UntypedNil])||!typedIRArchiveFocusCrossByteSlice(got){
+    return fmt.Errorf("different exact direct contextual byte slice nil")
+   }
+   slot:=-1
+   for j,arg:=range call.Args{if original==arg{if slot!=-1{return fmt.Errorf("duplicate direct nil argument source")};slot=j}}
+   sig,ok:=owner.Info.TypeOf(call.Fun).(*types.Signature)
+   if !ok||sig.Variadic()||slot<0||sig.Params()==nil||sig.Params().Len()!=len(call.Args)||
+      !types.Identical(sig.Params().At(slot).Type(),got)||!types.AssignableTo(want,got)||
+      op.row.Op!=IRZero||op.row.Type!=f.Values[id].Type||len(op.row.Inputs)!=0||len(op.row.Places)!=0||op.row.Constant!=nil||
+      op.row.Symbol!=0||op.row.Callee!=0||op.row.Instance!=0||op.row.Closure!=0||op.row.Receiver!=IRReceiverNone||op.row.DeclaringReceiver!=0||
+      len(op.row.FieldPath)!=0||len(op.row.CompositeKeys)!=0||len(op.row.SelectCases)!=0||op.row.Spread||op.row.Ellipsis{
+    return fmt.Errorf("different exact checked contextual nil zero producer")
+   }
+   return nil
+  }
   // A defaulted or contextually typed primitive constant is permitted
   // only with its actual exact checker value and actual physical type.
   tv:=owner.Info.Types[expr]
@@ -821,10 +866,11 @@ func typedIRArchiveCrossVerifyArguments(p *IRProgram,b *typedIRInstanceBindings,
   visitInputs:=func(args []ast.Expr)error{
    if len(args)!=len(op.row.Inputs)||len(op.row.Places)!=0{return fmt.Errorf("different actual checked argument input arity")}
    var previous typedIRArchiveClosureOp
+   bound:=lowerBound
    for j,arg:=range args{
     if j>0&&!before(previous,producers[op.row.Inputs[j]]){return fmt.Errorf("different original checked operand evaluation order")}
-    if err:=visit(arg,op.row.Inputs[j],op,depth+1);err!=nil{return err}
-    previous=producers[op.row.Inputs[j]]
+    if err:=visit(arg,op.row.Inputs[j],op,depth+1,bound);err!=nil{return err}
+    previous=producers[op.row.Inputs[j]];bound=previous.index
    }
    return nil
   }
@@ -858,16 +904,54 @@ func typedIRArchiveCrossVerifyArguments(p *IRProgram,b *typedIRInstanceBindings,
    place:=f.Places[pl]
    if place.Kind!=IRPlaceIndex||place.Symbol!=0||!noProjection(place)||!exactSpan(place.Span,original)||
       !before(producers[place.Base],producers[place.Index]){return fmt.Errorf("different actual checked argument slice index place")}
-   if e:=visit(expr.X,place.Base,op,depth+1);e!=nil{return e}
-   return visit(expr.Index,place.Index,op,depth+1)
+   if e:=visit(expr.X,place.Base,op,depth+1,lowerBound);e!=nil{return e}
+   return visit(expr.Index,place.Index,op,depth+1,producers[place.Base].index)
   case *ast.CallExpr:
-   if expr.Ellipsis.IsValid(){return fmt.Errorf("unsupported checked spread inside source argument")}
    if owner.Info.Types[expr.Fun].IsType(){
+    if expr.Ellipsis.IsValid(){return fmt.Errorf("unsupported checked spread inside source argument")}
     if op.row.Op!=IRConvert||len(expr.Args)!=1{return fmt.Errorf("different exact checked argument conversion")}
     return visitInputs(expr.Args)
    }
    ident,ok:=ast.Unparen(expr.Fun).(*ast.Ident);if !ok{return fmt.Errorf("unsupported checked nested source argument callable")}
    actual:=owner.Info.Uses[ident]
+   // The actual canonical nested byte operations use their ordinary
+   // checked physical op. No calls through aliases, non-byte/string
+   // spread, unproved receiver or unrelated aggregate are admitted.
+   if kind,ok:=map[string]IROp{"make":IRMake,"copy":IRCopy,"append":IRAppend}[ident.Name];ok{
+    if actual!=types.Universe.Lookup(ident.Name)||op.row.Op!=kind||op.row.Symbol==0||
+       int(op.row.Symbol)>=len(p.Symbols)||p.Symbols[op.row.Symbol].Object!=actual||
+       op.row.Type!=f.Values[id].Type||len(op.row.Places)!=0||op.row.Constant!=nil||
+       op.row.Callee!=0||op.row.Instance!=0||op.row.Closure!=0||op.row.Receiver!=IRReceiverNone||op.row.DeclaringReceiver!=0||
+       len(op.row.FieldPath)!=0||len(op.row.CompositeKeys)!=0||len(op.row.SelectCases)!=0||op.row.Ellipsis||
+       op.row.Spread!=expr.Ellipsis.IsValid(){return fmt.Errorf("different canonical checked nested byte builtin credential")}
+    switch kind{
+    case IRMake:
+     if op.row.Spread||!typedIRArchiveFocusCrossByteSlice(got)||len(expr.Args)<2||len(expr.Args)>3||
+        !owner.Info.Types[expr.Args[0]].IsType()||!types.Identical(expectedType(expr.Args[0]),got){
+      return fmt.Errorf("different exact nested byte allocation type/arity")
+     }
+     for _,arg:=range expr.Args[1:]{
+      t:=expectedType(arg);tv:=owner.Info.Types[ast.Unparen(arg)]
+      if !types.Identical(t,types.Typ[types.Int])&&!(types.Identical(t,types.Typ[types.UntypedInt])&&tv.Value!=nil&&tv.Value.Kind()==constant.Int){
+       return fmt.Errorf("different exact nested byte allocation length type")
+      }
+     }
+     return visitInputs(expr.Args[1:])
+    case IRCopy:
+     if op.row.Spread||!types.Identical(got,types.Typ[types.Int])||len(expr.Args)!=2||
+        !typedIRArchiveFocusCrossByteSlice(expectedType(expr.Args[0]))||!typedIRArchiveFocusCrossByteSlice(expectedType(expr.Args[1])){
+      return fmt.Errorf("different exact nested byte copy source/result")
+     }
+     return visitInputs(expr.Args)
+    case IRAppend:
+     if !op.row.Spread||!typedIRArchiveFocusCrossByteSlice(got)||len(expr.Args)!=2||
+        !typedIRArchiveFocusCrossByteSlice(expectedType(expr.Args[0]))||!typedIRArchiveFocusCrossByteSlice(expectedType(expr.Args[1])){
+      return fmt.Errorf("different exact nested byte slice spread source/result")
+     }
+     return visitInputs(expr.Args)
+    }
+   }
+   if expr.Ellipsis.IsValid(){return fmt.Errorf("unsupported checked spread inside source argument")}
    kind,ok:=map[string]IROp{"len":IRLen,"cap":IRCap}[ident.Name]
    if !ok||actual!=types.Universe.Lookup(ident.Name)||op.row.Op!=kind||op.row.Symbol==0||
       int(op.row.Symbol)>=len(p.Symbols)||p.Symbols[op.row.Symbol].Object!=actual{return fmt.Errorf("different canonical checked nested length argument")}
@@ -881,7 +965,8 @@ func typedIRArchiveCrossVerifyArguments(p *IRProgram,b *typedIRInstanceBindings,
  for j,arg:=range call.Args{
   id:=point.row.Inputs[j]
   if j>0&&!before(previous,producers[id]){return fail("different checked source argument evaluation order")}
-  if err:=visit(arg,id,point,0);err!=nil{return fail(err.Error())}
+  bound:=-1;if j>0{bound=previous.index}
+  if err:=visit(arg,id,point,0,bound);err!=nil{return fail(err.Error())}
   previous=producers[id]
   s:=p.SpanNode(arg);if s.File!=f.File{return fail("different actual argument owner file")}
   spans=append(spans,typedIRArchiveLocalIRSpan{Known:true,Start:s.Start,End:s.End})

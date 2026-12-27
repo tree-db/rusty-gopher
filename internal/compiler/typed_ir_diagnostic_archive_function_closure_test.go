@@ -49,9 +49,17 @@ func Build(dst []byte,a uint32,b uint64) []byte {
  oldArgs:=os.Args;defer func(){os.Args=oldArgs}()
  for _,tc:=range []struct{name,parent,child,reason string;fragment bool}{
   {"accepted",parent,child,"",false},
+  {"nested_nil",strings.Replace(parent,"child.Build(dst,a,b)","child.Build(nil,a,b)",1),child,"",false},
+  {"nested_make",strings.Replace(parent,"child.Build(dst,a,b)","child.Build(make([]byte,len(dst),cap(dst)),a,b)",1),child,"",false},
+  {"nested_spread",strings.Replace(parent,"child.Build(dst,a,b)","child.Build(append(dst,dst...),a,b)",1),child,"",false},
+  {"nested_copy",strings.Replace(parent,"child.Build(dst,a,b)","child.Build(dst,uint32(copy(dst,dst)),b)",1),child,"",false},
   {"constant_string_len",parent,strings.Replace(child,"base:=len(dst)","var n int=len(string(\"\\xc3\\xa9\"))\n base:=len(dst)+n-n",1),"",false},
   {"fragment_refused",parent,child,"source-only",true},
   {"fragment_heap",parent,child,"",true},
+  {"fragment_heap_nested_nil",strings.Replace(parent,"child.Build(dst,a,b)","child.Build(nil,a,b)",1),child,"",true},
+  {"fragment_heap_nested_make",strings.Replace(parent,"child.Build(dst,a,b)","child.Build(make([]byte,len(dst),cap(dst)),a,b)",1),child,"",true},
+  {"fragment_heap_nested_spread",strings.Replace(parent,"child.Build(dst,a,b)","child.Build(append(dst,dst...),a,b)",1),child,"",true},
+  {"fragment_heap_nested_copy",strings.Replace(parent,"child.Build(dst,a,b)","child.Build(dst,uint32(copy(dst,dst)),b)",1),child,"",true},
   {"fragment_heap_clean",parent,child,"",true},
   {"foreign_value",parent,strings.Replace(child,"func Build(","var Extra byte=1\nfunc Build(",1),"unregistered global or foreign value",false},
   {"stock_alias",parent,strings.Replace(strings.Replace(child,"func Build(","var Alias=binary.BigEndian\nfunc Build(",1),"binary.BigEndian.PutUint32","Alias.PutUint32",1),"canonical qualified owner",false},
@@ -92,7 +100,9 @@ func Build(dst []byte,a uint32,b uint64) []byte {
     t.Fatal("different exact source/ordinary graph distinction")
    }
    focus:=a.DiagnosticCheckedSource.FocusedSourceCalls
-   wantSites:=8;if tc.name=="constant_string_len"{wantSites=10}
+   variant:=strings.TrimPrefix(tc.name,"fragment_heap_")
+   wantSites:=8
+   switch variant{case "constant_string_len","nested_copy":wantSites=10;case "nested_make":wantSites=11;case "nested_spread":wantSites=9}
    if focus==nil||!focus.Complete||focus.Root!=id||len(focus.Bodies)!=2||
       focus.Bodies[1].ID!="go.func/v1:example.test/base/child#Build"||len(focus.Sites)!=wantSites||focus.LocalBody==nil{t.Fatalf("different exact checked finite source focus: %+v",focus)}
    local:=focus.LocalBody
@@ -105,10 +115,11 @@ func Build(dst []byte,a uint32,b uint64) []byte {
    if local.Status!="local_function_closure_checked"||r==nil||local.StartupExpanded||local.EmissionAuthority||!heap&&local.Fragment!=nil||r.StartupAuthority||r.EmissionAuthority||
       len(r.Bodies)!=2||len(r.StockCalls)!=2||len(r.Constants)!=1||len(r.ArgumentSources)!=3{t.Fatalf("different actual finite source/IR receipt: %+v",local)}
    root,child:=r.Bodies[0],r.Bodies[1]
+   rootAppend:=1;if variant=="nested_spread"{rootAppend=2}
    if root.Declaration!=focus.Bodies[0]||child.Declaration!=focus.Bodies[1]||root.Instance==0||child.Instance==0||
       root.Instance==child.Instance||root.Symbol==child.Symbol||root.Entry==0||child.Entry==0||
       len(root.FormalRows)!=3||len(child.FormalRows)!=3||r.DirectCall.Target!=child.Instance||r.DirectCall.TargetSymbol!=child.Symbol||
-      root.Operations["call"]!=1||root.Operations["append"]!=1||child.Operations["call"]!=2||child.Operations["method_ref"]!=2||
+      root.Operations["call"]!=1||root.Operations["append"]!=rootAppend||child.Operations["call"]!=2||child.Operations["method_ref"]!=2||
       child.Operations["make"]!=1||child.Operations["copy"]!=1||child.Operations["slice_view"]!=3||len(child.Branches)!=1||len(child.Returns)!=1{
     t.Fatalf("different actual finite direct function/byte operations: %+v",r)
    }
@@ -117,9 +128,33 @@ func Build(dst []byte,a uint32,b uint64) []byte {
    // typed string. The existing byte-string arm must handle this type.
    var tagValue IRValueID
    for _,op:=range root.InstructionRows{if op.Op=="append"&&op.Spread&&len(op.Inputs)==2{
-    if tagValue!=0{t.Fatal("duplicate actual checked string spread")}
-    tagValue=op.Inputs[1]
+    for _,v:=range root.ValueRows{if v.ID==op.Inputs[1]&&v.Type=="untyped string"{
+     if tagValue!=0{t.Fatal("duplicate actual checked string spread")}
+     tagValue=op.Inputs[1]
+    }}
    }}
+   // These are actual two-owner source receipts, not only the direct
+   // operand helper fixture. Distinguish each nested producer at the
+   // physical direct child argument slot.
+   if strings.HasPrefix(variant,"nested_"){
+    slot:=0;want:=""
+    switch variant{case "nested_nil":want="zero";case "nested_make":want="make";case "nested_spread":want="append";case "nested_copy":slot=1;want="convert"}
+    if want==""{t.Fatal("unknown qualified nested source variant")}
+    producers:=map[IRValueID]typedIRArchiveLocalIRInstruction{}
+    for _,op:=range root.InstructionRows{for _,id:=range op.Results{if _,ok:=producers[id];ok{t.Fatal("duplicate actual nested producer")};producers[id]=op}}
+    actual:=producers[r.DirectCall.Inputs[slot]]
+    if actual.Op!=want||!actual.Span.Known{t.Fatalf("different actual checked cross-owner nested producer: %+v",actual)}
+    switch variant{
+    case "nested_nil":
+     if len(actual.Inputs)!=0||len(actual.Places)!=0{t.Fatal("different actual contextual zero receipt")}
+    case "nested_make":
+     if len(actual.Inputs)!=2||producers[actual.Inputs[0]].Op!="len"||producers[actual.Inputs[1]].Op!="cap"{t.Fatal("different actual nested allocation extent")}
+    case "nested_spread":
+     if !actual.Spread||len(actual.Inputs)!=2||actual.Inputs[0]==actual.Inputs[1]{t.Fatal("different actual nested spread operands")}
+    case "nested_copy":
+     if len(actual.Inputs)!=1||producers[actual.Inputs[0]].Op!="copy"{t.Fatal("different checked nested copy conversion")}
+    }
+   }
    checkedTag:=0
    for _,v:=range root.ValueRows{if v.ID==tagValue&&v.Type=="untyped string"{checkedTag++}}
    if tagValue==0||checkedTag!=1{t.Fatal("different actual checked untyped string append operand")}
@@ -147,6 +182,15 @@ func Build(dst []byte,a uint32,b uint64) []byte {
      }
     }
     if folded!=1||child.Operations["len"]!=1{t.Fatal("different actual folded typed constant string byte length or dynamic length preservation")}
+   }
+   if strings.HasPrefix(tc.name,"fragment_heap_nested_"){
+    if a.DiagnosticLocalFragmentAppendProfile!=heapMode||!a.DiagnosticLocalFragment||local.Fragment==nil||
+       local.Fragment.Status!="refused"||!strings.Contains(local.Fragment.Failure,"new checked nested/direct nil argument profile is source-only")||
+       local.Fragment.FunctionClosureReceipt!=nil||local.Fragment.Receipt!=nil||local.Fragment.MethodReceipt!=nil||local.Fragment.SearchMethodReceipt!=nil||
+       local.Fragment.EndianAppendReceipt!=nil||local.Fragment.ClosureReceipt!=nil{
+      t.Fatalf("new source-only argument acquired a private renderer receipt: %+v",local.Fragment)
+    }
+    return
    }
    if heap{
     if a.DiagnosticLocalFragmentAppendProfile!=heapMode||!a.DiagnosticLocalFragment||local.Fragment==nil||

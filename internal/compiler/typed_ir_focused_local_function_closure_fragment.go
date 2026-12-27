@@ -166,7 +166,19 @@ func emitTypedIRFocusedLocalFunctionClosureFragment(l *typedIRLoader,reg *typedI
  rf,cf:=frames[reg.root.origin],frames[reg.declarations[1].origin]
  rs,cs:=source[reg.root.origin],source[reg.declarations[1].origin]
  if rf==nil||cf==nil||rf==cf||rf.Package==cf.Package||rs==nil||cs==nil||rs.direct==nil||cs.direct!=nil||
-    len(rs.stocks)!=0||len(cs.stocks)!=2||len(rs.constants)!=1||len(cs.constants)!=0||
+    rs.decl==nil||cs.decl==nil||rs.decl.owner==nil||cs.decl.owner==nil{return fail("different finite two-owner string-append/stock byte grammar")}
+ // The expanded argument proof is source-only. Neither contextual
+ // direct nil nor nested effectful byte builtins may acquire the
+ // existing pure renderer capability merely by passing that proof.
+ if nilArg,effect:=typedIRArchiveCrossArgumentExtensions(rs.decl.owner,rs.direct);nilArg||effect{
+  return fail("new checked nested/direct nil argument profile is source-only")
+ }
+ for call:=range cs.stocks{
+  if nilArg,effect:=typedIRArchiveCrossArgumentExtensions(cs.decl.owner,call);nilArg||effect{
+   return fail("new checked nested/direct nil argument profile is source-only")
+  }
+ }
+ if len(rs.stocks)!=0||len(cs.stocks)!=2||len(rs.constants)!=1||len(cs.constants)!=0||
     proof.DirectCall.Target!=cf.Instance||proof.DirectCall.TargetSymbol!=cf.Symbol||
     proof.Bodies[0].Operations["append"]!=1||proof.Bodies[1].Operations["append"]!=0||
     proof.Constants[0].Owner!=reg.root.row.ID{
