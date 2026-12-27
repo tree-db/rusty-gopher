@@ -4,12 +4,94 @@ import (
     "fmt"
     "go/ast"
     "go/constant"
+    "go/parser"
     "go/token"
     "go/types"
     "math"
     "path/filepath"
+    "strings"
     "testing"
 )
+
+// Prove the selected bit-word data flow by actual checker identity,
+// not just the presence of a final conversion or a similarly named x.
+// This is a source-test predicate, not a provider or native proof.
+func typedIRLdexpCheckedBitWord(pkg *types.Package,info *types.Info,fn *types.Func,decl *ast.FuncDecl)(*types.Var,*types.Var,bool){
+    bad:=func()(*types.Var,*types.Var,bool){return nil,nil,false}
+    if pkg==nil||info==nil||fn==nil||decl==nil||decl.Body==nil||info.Defs[decl.Name]!=fn||fn.Pkg()!=pkg{return bad()}
+    sig,ok:=fn.Type().(*types.Signature)
+    if !ok||sig.Params().Len()!=2||!types.Identical(sig.Params().At(0).Type(),types.Typ[types.Float64])||
+        !types.Identical(sig.Params().At(1).Type(),types.Typ[types.Int]){return bad()}
+    fraction,exponent:=sig.Params().At(0),sig.Params().At(1)
+    uses:=func(expr ast.Expr,obj types.Object)bool{id,ok:=expr.(*ast.Ident);return ok&&obj!=nil&&info.Uses[id]==obj}
+    callee:=func(expr ast.Expr,obj types.Object,arity int)(*ast.CallExpr,bool){
+        call,ok:=expr.(*ast.CallExpr)
+        return call,ok&&uses(call.Fun,obj)&&len(call.Args)==arity&&!call.Ellipsis.IsValid()
+    }
+    var normalExp,word *types.Var
+    var wordDef *ast.AssignStmt
+    for _,stmt:=range decl.Body.List{
+        a,ok:=stmt.(*ast.AssignStmt)
+        if !ok||a.Tok!=token.DEFINE||len(a.Rhs)!=1{continue}
+        if call,ok:=callee(a.Rhs[0],pkg.Scope().Lookup("normalize"),1);ok{
+            if normalExp!=nil||word!=nil||len(a.Lhs)!=2||!uses(a.Lhs[0],fraction)||!uses(call.Args[0],fraction){return bad()}
+            id,ok:=a.Lhs[1].(*ast.Ident);if !ok{return bad()}
+            normalExp,ok=info.Defs[id].(*types.Var)
+            if !ok||normalExp.Pkg()!=pkg||normalExp.Parent()==pkg.Scope()||!types.Identical(normalExp.Type(),types.Typ[types.Int]){return bad()}
+        }
+        if call,ok:=callee(a.Rhs[0],pkg.Scope().Lookup("Float64bits"),1);ok{
+            if word!=nil||normalExp==nil||len(a.Lhs)!=1||!uses(call.Args[0],fraction){return bad()}
+            id,ok:=a.Lhs[0].(*ast.Ident);if !ok{return bad()}
+            word,ok=info.Defs[id].(*types.Var)
+            if !ok||word.Pkg()!=pkg||word.Parent()==pkg.Scope()||!types.Identical(word.Type(),types.Typ[types.Uint64]){return bad()}
+            wordDef=a
+        }
+    }
+    if normalExp==nil||word==nil||wordDef==nil||len(decl.Body.List)<3{return bad()}
+    list:=decl.Body.List
+    assignment:=func(stmt ast.Stmt,op token.Token)(*ast.AssignStmt,bool){
+        a,ok:=stmt.(*ast.AssignStmt)
+        return a,ok&&a.Tok==op&&len(a.Lhs)==1&&len(a.Rhs)==1&&uses(a.Lhs[0],word)
+    }
+    clear,ok:=assignment(list[len(list)-3],token.AND_NOT_ASSIGN)
+    if !ok{return bad()}
+    set,ok:=assignment(list[len(list)-2],token.OR_ASSIGN)
+    if !ok||wordDef.Pos()>=clear.Pos(){return bad()}
+    cleared,ok:=clear.Rhs[0].(*ast.BinaryExpr)
+    if !ok||cleared.Op!=token.SHL||!uses(cleared.X,pkg.Scope().Lookup("mask"))||!uses(cleared.Y,pkg.Scope().Lookup("shift")){return bad()}
+    inserted,ok:=set.Rhs[0].(*ast.BinaryExpr)
+    if !ok||inserted.Op!=token.SHL||!uses(inserted.Y,pkg.Scope().Lookup("shift")){return bad()}
+    conv,ok:=callee(inserted.X,types.Universe.Lookup("uint64"),1)
+    if !ok{return bad()}
+    biased,ok:=conv.Args[0].(*ast.BinaryExpr)
+    if !ok||biased.Op!=token.ADD||!uses(biased.X,exponent)||!uses(biased.Y,pkg.Scope().Lookup("bias")){return bad()}
+    ret,ok:=list[len(list)-1].(*ast.ReturnStmt)
+    if !ok||len(ret.Results)!=1{return bad()}
+    mul,ok:=ret.Results[0].(*ast.BinaryExpr)
+    if !ok||mul.Op!=token.MUL{return bad()}
+    final,ok:=callee(mul.Y,pkg.Scope().Lookup("Float64frombits"),1)
+    if !ok||!uses(final.Args[0],word){return bad()}
+    // No other assignment, increment or address-taking of this word
+    // can replace the checked clear/insert path.
+    good:=true
+    ast.Inspect(decl.Body,func(n ast.Node)bool{
+        if !good{return false}
+        switch x:=n.(type){
+        case *ast.AssignStmt:
+            for _,lhs:=range x.Lhs{
+                id,ok:=lhs.(*ast.Ident)
+                if ok&&(info.Uses[id]==word||info.Defs[id]==word)&&x!=wordDef&&x!=clear&&x!=set{good=false}
+            }
+        case *ast.IncDecStmt:
+            if uses(x.X,word){good=false}
+        case *ast.UnaryExpr:
+            if x.Op==token.AND&&uses(x.X,word){good=false}
+        }
+        return good
+    })
+    if !good{return bad()}
+    return normalExp,word,true
+}
 
 // Source characterization only. This test does not add Ldexp to the
 // provider, emit a target, execute the native function, or grant the
@@ -125,6 +207,8 @@ func main(){row(0.375,-14)}
         t.Fatal("different checked selected Ldexp forwarding targets")
     }
 
+    normalExp,bitWord,ok:=typedIRLdexpCheckedBitWord(pkg,info,selected,body)
+    if !ok{t.Fatal("different selected Ldexp normalized bit-word data flow")}
     expected:=map[string]bool{"normalize":true,"IsInf":true,"IsNaN":true,"Float64bits":true,"Copysign":true,"Inf":true,"Float64frombits":true}
     sig:=selected.Type().(*types.Signature)
     exp:=sig.Params().At(1)
@@ -175,7 +259,7 @@ func main(){row(0.375,-14)}
         t.Fatal("different Ldexp source closure/addition/threshold census",expected,len(adds),thresholds)
     }
     e,ok:=adds[0].(*ast.Ident)
-    if !ok||e.Name!="e"||!types.Identical(info.TypeOf(e),types.Typ[types.Int]){t.Fatal("different first signed normalization adjustment")}
+    if !ok||info.Uses[e]!=normalExp||!types.Identical(info.TypeOf(e),types.Typ[types.Int]){t.Fatal("different first signed normalization adjustment")}
     subtract,ok:=adds[1].(*ast.BinaryExpr)
     if !ok||subtract.Op!=token.SUB{t.Fatal("different exponent field adjustment")}
     mask,ok:=subtract.X.(*ast.BinaryExpr)
@@ -188,7 +272,8 @@ func main(){row(0.375,-14)}
     shift,okShift:=call.Args[0].(*ast.BinaryExpr)
     if !ok||info.Uses[conversion]!=types.Universe.Lookup("int")||!okShift||shift.Op!=token.SHR{t.Fatal("different checked signed exponent extraction")}
     shiftID,ok:=shift.Y.(*ast.Ident)
-    if !ok||info.Uses[shiftID]!=pkg.Scope().Lookup("shift"){t.Fatal("different checked exponent shift")}
+    wordID,wordOK:=shift.X.(*ast.Ident)
+    if !ok||info.Uses[shiftID]!=pkg.Scope().Lookup("shift")||!wordOK||info.Uses[wordID]!=bitWord{t.Fatal("different checked exponent shift/bit word")}
     for name,want:=range map[string]string{"shift":"52","mask":"2047","bias":"1023"}{
         c,ok:=pkg.Scope().Lookup(name).(*types.Const)
         if !ok||c.Val().ExactString()!=want{t.Fatal("different actual exponent constant",name)}
@@ -205,7 +290,8 @@ func main(){row(0.375,-14)}
     rounded,okCall:=product.Y.(*ast.CallExpr)
     if !ok||info.Uses[m]!=multiplierVar||!okCall||len(rounded.Args)!=1{t.Fatal("different exact final subnormal multiplication operands")}
     bits,ok:=rounded.Fun.(*ast.Ident)
-    if !ok||info.Uses[bits]!=pkg.Scope().Lookup("Float64frombits"){t.Fatal("different checked final bit construction")}
+    finalWord,wordOK:=rounded.Args[0].(*ast.Ident)
+    if !ok||info.Uses[bits]!=pkg.Scope().Lookup("Float64frombits")||!wordOK||info.Uses[finalWord]!=bitWord{t.Fatal("different checked final bit construction")}
     special,ok:=body.Body.List[0].(*ast.SwitchStmt)
     if !ok||special.Init!=nil||special.Tag!=nil||len(special.Body.List)!=2{t.Fatal("different selected special-value switch")}
     for _,stmt:=range special.Body.List{
@@ -252,4 +338,58 @@ func main(){row(0.375,-14)}
     zero:=info.Types[unchanged.Results[1]].Value
     if !ok||info.Uses[id]!=nsig.Params().At(0)||zero==nil||zero.ExactString()!="0"{t.Fatal("different selected unchanged normalization value")}
     t.Log("selected Ldexp source: false architecture branch; exact pure-source roots; signed 64-bit exponent additions, IEEE exponent constants and subnormal scaling checked")
+}
+
+func TestTypedIRMathLdexpBitWordSourceBoundaries(t *testing.T){
+    // Synthetic checked source for the structural predicate only.
+    // No math implementation is assembled, emitted or executed.
+    const source=`package evidence
+const mask=2047
+const shift=52
+const bias=1023
+func normalize(f float64)(float64,int){return f,0}
+func Float64bits(f float64)uint64{return 0}
+func Float64frombits(b uint64)float64{return 0}
+func ldexp(frac float64,exp int)float64{
+    frac,e:=normalize(frac)
+    exp+=e
+    x:=Float64bits(frac)
+    exp+=int(x>>shift)&mask-bias
+    var m float64=1
+    x &^= mask << shift
+    x |= uint64(exp+bias) << shift
+    return m*Float64frombits(x)
+}
+`
+    for _,tc:=range []struct{name,from,to string;want bool}{
+        {"connected_word","","",true},
+        {"constant_return","Float64frombits(x)","Float64frombits(0)",false},
+        {"counterfeit_word","x &^= mask << shift","other:=x; x &^= mask << shift",false},
+        {"different_exponent","uint64(exp+bias)","uint64(e+bias)",false},
+        {"different_clear","x &^= mask << shift","x &^= mask",false},
+        {"intervening_write","return m*Float64frombits(x)","x=0; return m*Float64frombits(x)",false},
+        {"different_normalized_input","Float64bits(frac)","Float64bits(0)",false},
+    }{
+        t.Run(tc.name,func(t *testing.T){
+            code:=source
+            if tc.from!=""{
+                if strings.Count(code,tc.from)!=1{t.Fatal("different source mutation target")}
+                code=strings.Replace(code,tc.from,tc.to,1)
+            }
+            if tc.name=="counterfeit_word"{code=strings.Replace(code,"Float64frombits(x)","Float64frombits(other)",1)}
+            fs:=token.NewFileSet()
+            file,err:=parser.ParseFile(fs,"source.go",code,parser.SkipObjectResolution)
+            if err!=nil{t.Fatal(err)}
+            info:=typedIRMathPureInfo()
+            conf:=types.Config{}
+            pkg,err:=conf.Check("example.invalid/ldexp-word-evidence",fs,[]*ast.File{file},info)
+            if err!=nil{t.Fatal(err)}
+            fn,ok:=pkg.Scope().Lookup("ldexp").(*types.Func)
+            if !ok{t.Fatal("missing synthetic checked function")}
+            var decl *ast.FuncDecl
+            for _,d:=range file.Decls{if f,ok:=d.(*ast.FuncDecl);ok&&info.Defs[f.Name]==fn{decl=f}}
+            _,_,got:=typedIRLdexpCheckedBitWord(pkg,info,fn,decl)
+            if got!=tc.want{t.Fatal("different checked bit-word source proof",got,tc.want)}
+        })
+    }
 }
