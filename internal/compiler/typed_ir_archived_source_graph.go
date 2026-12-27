@@ -235,6 +235,20 @@ func checkTypedIRArchivedSourceGraphWithOwnedIntent(root string,profile typedIRG
     pin typedIRArchivedGraphPin,reports ...*typedIRArchiveAdmissionReport)(*typedIRArchivedGraph,error){
     return checkTypedIRArchivedSourceGraphWithPolicies(root,profile,input,pin,false,true,reports...)
 }
+// Keep the existing source-admission limits and cache-only profile
+// intact. Report the actual failed condition instead of conflating a
+// selected graph size refusal with a Go profile refusal. The counts
+// are observations only: this helper grants no source or emit owner.
+func typedIRArchivedSourceAdmissionLimits(profile typedIRGoEnvironment,packageRows,modulePins int)error{
+    if !typedIRDependencyCapsuleProfile(profile){
+        return fmt.Errorf("archived source checker requires the fixed ordinary cached Go profile (profile accepted=false; selected package rows=%d; external module pins=%d)",packageRows,modulePins)
+    }
+    if packageRows<=0||packageRows>512||modulePins<=0||modulePins>8{
+        return fmt.Errorf("archived source checker selected graph outside fixed admission limits (profile accepted=true; selected package rows=%d, allowed 1..512; external module pins=%d, allowed 1..8)",packageRows,modulePins)
+    }
+    return nil
+}
+
 func checkTypedIRArchivedSourceGraphWithPolicies(root string,profile typedIRGoEnvironment,input []typedIRSelectedListPackage,
     pin typedIRArchivedGraphPin,resource,owned bool,reports ...*typedIRArchiveAdmissionReport)(out *typedIRArchivedGraph,failure error){
     if resource&&owned{return nil,fmt.Errorf("different explicit archive source policies")}
@@ -244,9 +258,8 @@ func checkTypedIRArchivedSourceGraphWithPolicies(root string,profile typedIRGoEn
 	defer func(){
 		if admission!=nil&&admission.Schema!=""&&failure!=nil{admission.NormalFailure=failure.Error()}
 	}()
-	if !typedIRDependencyCapsuleProfile(profile) || len(input) == 0 || len(input) > 512 ||
-		len(pin.Modules) == 0 || len(pin.Modules) > 8 {
-		return nil, fmt.Errorf("archived source checker requires the fixed ordinary cached Go profile")
+	if err:=typedIRArchivedSourceAdmissionLimits(profile,len(input),len(pin.Modules));err!=nil{
+		return nil,err
 	}
 	if q, e := filepath.EvalSymlinks(root); e != nil || q != root {
 		return nil, fmt.Errorf("different canonical archived source command root")
