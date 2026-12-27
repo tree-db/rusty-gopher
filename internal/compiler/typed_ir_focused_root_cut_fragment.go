@@ -327,7 +327,7 @@ func(q *typedIRFocusedRootCutTypeProjection) checkedRecordSource(id IRTypeID)(st
     start,end:=tf.Offset(result.Pos()),tf.Offset(result.End())
     if start<0||end<=start||end>len(raw.raw){return fail()}
     sha:=externalSHA(raw.raw);matches:=0
-    for _,row:=range q.entries[obj.Pkg().Path()].Sources{if row.GoFile==raw.logical&&row.GoSHA256==sha{matches++}}
+    for _,row:=range q.entries[obj.Pkg().Path()].Sources{if row.GoFile==raw.logical&&row.SHA256==sha&&row.Bytes==len(raw.raw){matches++}}
     if matches!=1{return fail()}
     return raw.logical,sha,start,end,externalSHA(raw.raw[start:end]),nil
 }
