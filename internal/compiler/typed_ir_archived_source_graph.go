@@ -521,12 +521,20 @@ func checkTypedIRArchivedSourceGraphWithModuleLimit(root string,profile typedIRG
 	}
 	if admission!=nil{admission.Complete=true}
 	if first!=nil{
-		if admission!=nil{admission.DiagnosticCheckedSource=typedIRArchiveDiagnosticCheckSourceWithCensus(root,profile,rows,source,planned,direct,pin,result.capturedModules,failedModules,main,admission.DiagnosticCensusOnly,admission.DiagnosticFocus,admission.DiagnosticLocalBody)}
+		if admission!=nil{admission.DiagnosticCheckedSource=typedIRArchiveDiagnosticCheckSourceWithCensus(root,profile,rows,source,planned,direct,pin,result.capturedModules,failedModules,main,admission.DiagnosticCensusOnly,admission.DiagnosticFocus,admission.DiagnosticLocalBody,admission.DiagnosticFocusCutsOnly)}
 		return nil,first
 	}
 	if len(localFiles) != len(pin.LocalSourceSHA) {
 		return nil, fmt.Errorf("local archived graph source manifest not exact")
 	}
+	if admission!=nil&&admission.DiagnosticFocusCutsOnly{
+        // Root cuts-only is explicitly report-only even on clean source
+        // preflight. No ordinary checker graph, startup or emission is
+        // available to this new opt-in mode.
+        admission.DiagnosticCheckedSource=typedIRArchiveDiagnosticCheckSourceWithCensus(root,profile,rows,source,planned,direct,pin,result.capturedModules,failedModules,main,admission.DiagnosticCensusOnly,admission.DiagnosticFocus,admission.DiagnosticLocalBody,admission.DiagnosticFocusCutsOnly)
+        admission.DiagnosticFocusCutsOnlyStop=true
+        return nil,fmt.Errorf("explicit root cuts-only checked source report stop")
+    }
 	if admission!=nil{admission.TypecheckStarted=true}
 	l.external = importer.ForCompiler(c.fs, "gc", func(n string) (io.ReadCloser, error) {
 		if source[n] || !filepath.IsAbs(rows[n].Export) {

@@ -13,7 +13,7 @@ import (
     "sort"
 )
 
-type typedIRDiagnosticOptions struct { Path, Scope string; ArchiveModuleLimit typedIRArchiveModuleLimit; ArchiveCensusOnly bool; ArchiveFocus string; ArchiveLocalBody bool }
+type typedIRDiagnosticOptions struct { Path, Scope string; ArchiveModuleLimit typedIRArchiveModuleLimit; ArchiveCensusOnly bool; ArchiveFocus string; ArchiveLocalBody bool; ArchiveFocusCutsOnly bool }
 
 type typedIRDiagnosticFailure struct {
     Stage string `json:"stage"`
@@ -129,6 +129,7 @@ func prepareTypedIRDiagnostics(src,out string,opts typedIRDiagnosticOptions)(*ty
     if opts.ArchiveCensusOnly&&opts.ArchiveModuleLimit==0{return nil,fmt.Errorf("archive admission census-only reporting requires the explicit expanded selected archive source profile")}
     if opts.ArchiveFocus!=""&&(!opts.ArchiveCensusOnly||!typedIRArchiveDiagnosticFocusID(opts.ArchiveFocus)){return nil,fmt.Errorf("focused archive source calls require census-only reporting and an exact checked declaration ID")}
     if opts.ArchiveLocalBody&&opts.ArchiveFocus==""{return nil,fmt.Errorf("archive local body diagnostics require an exact focused declaration")}
+    if opts.ArchiveFocusCutsOnly&&(opts.ArchiveFocus==""||opts.ArchiveLocalBody||opts.Path==""){return nil,fmt.Errorf("archive root cuts require an exact focus without local body diagnostics")}
     if opts.Path==""{return nil,nil}
     if opts.Scope!="reachable"&&opts.Scope!="selected"{
         return nil,fmt.Errorf("diagnostic scope must be reachable or selected")

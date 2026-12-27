@@ -32,6 +32,9 @@ const FocusPackageConst=7
 func FocusPackageConstBody() int { return FocusPackageConst }
 type FocusReceiver struct{}
 func (FocusReceiver) Read() int { return 1 }
+type FocusMutable struct{ n int }
+func (m *FocusMutable) bump(v int){m.n+=v}
+func (m *FocusMutable) Advance(v int){m.n++;m.bump(v);if m.n>2{m.bump(1)}}
 func FocusRoot(f func() int) int {
     var buf [binary.MaxVarintLen64]byte
     a:=binary.PutUvarint(buf[:],300)
@@ -63,13 +66,16 @@ func FocusRoot(f func() int) int {
     work,e:=filepath.EvalSymlinks(t.TempDir());if e!=nil{t.Fatal(e)}
     oldArgs:=os.Args;defer func(){os.Args=oldArgs}()
     const prefix="go.func/v1:example.test/base#"
-    run:=func(name,root string,compact,local bool)(Reject,*typedIRArchiveDiagnosticFocusedCalls){
+    run:=func(name,root string,compact,local bool,rootCuts ...bool)(Reject,*typedIRArchiveDiagnosticFocusedCalls){
         t.Helper()
+        cuts:=len(rootCuts)==1&&rootCuts[0]
+        if len(rootCuts)>1{t.Fatal("invalid test root cuts option")}
         out,diagnostics:=filepath.Join(work,name),filepath.Join(work,name+".json")
         args:=[]string{"go2rust","translate","--backend","typed-ir","--source",app,"--package",".","--tests","omit","--postprocess","none","--out",out,
             "--diagnostics",diagnostics,"--diagnostic-scope","selected","--archive-source-module-limit","24","--archive-admission-focus",root}
         if compact{args=append(args,"--archive-admission-census-only")}
         if local{args=append(args,"--archive-admission-local-body")}
+        if cuts{args=append(args,"--archive-admission-focus-cuts-only")}
         os.Args=args
         log,e:=os.Create(filepath.Join(work,name+".stderr"));if e!=nil{t.Fatal(e)}
         oldStderr:=os.Stderr;got:=0
@@ -79,6 +85,11 @@ func FocusRoot(f func() int) int {
         var reject Reject
         if got!=2||json.Unmarshal(raw,&reject)!=nil||reject.Code!="typed-ir-source"{t.Fatalf("different actual focus source refusal: %d %s",got,raw)}
         if _,e=os.Lstat(out);!os.IsNotExist(e){t.Fatal("focused source-only report emitted a project")}
+        if cuts&&local{
+            if !strings.Contains(reject.Detail,"without local body diagnostics"){t.Fatal("root cuts accepted incompatible local IR")}
+            if _,e=os.Lstat(diagnostics);!os.IsNotExist(e){t.Fatal("invalid root cuts emitted a report")}
+            return reject,nil
+        }
         if !compact{
             if !strings.Contains(reject.Detail,"requires census-only reporting"){t.Fatalf("unscoped focus not refused: %+v",reject)}
             if _,e=os.Lstat(diagnostics);!os.IsNotExist(e){t.Fatal("invalid focus created a report")}
@@ -88,7 +99,7 @@ func FocusRoot(f func() int) int {
         var report typedIRDiagnosticReport
         if e=json.Unmarshal(reportRaw,&report);e!=nil{t.Fatal(e)}
         admission:=report.ArchiveAdmission
-        if admission==nil||!admission.Complete||admission.TypecheckStarted||!admission.DiagnosticCensusOnly||admission.DiagnosticFocus!=root||admission.DiagnosticLocalBody!=local||
+        if admission==nil||!admission.Complete||admission.TypecheckStarted||!admission.DiagnosticCensusOnly||admission.DiagnosticFocus!=root||admission.DiagnosticLocalBody!=local||admission.DiagnosticFocusCutsOnly!=cuts||admission.DiagnosticFocusCutsOnlyStop||
             admission.ArchiveModuleLimit!=24||report.NormalFailure!=reject||report.Stage!="source"||report.GraphState!="not_built"||
             len(report.Functions)!=0||len(report.OverrideCandidates)!=0||!strings.Contains(reject.Detail,"focus_extra.go"){
             t.Fatal("focused source report acquired other graph/source authority")
@@ -99,7 +110,7 @@ func FocusRoot(f func() int) int {
             t.Fatal("focused reporting changed actual compact checker completeness or optional graphs")
         }
         focus:=checked.FocusedSourceCalls
-        if focus.Schema!="go2rust-archive-diagnostic-focused-source-calls/v1"||focus.Root!=root||focus.LocalBodyRequested!=local{
+        if focus.Schema!="go2rust-archive-diagnostic-focused-source-calls/v1"||focus.Root!=root||focus.LocalBodyRequested!=local||focus.RootCutsOnly!=cuts||(!cuts&&(focus.CompleteRootCutCensus||len(focus.CutDeclarations)!=0)){
             t.Fatal("different actual focused declaration identity")
         }
         baseWork:=checked.FocusedBaseWork
@@ -161,6 +172,41 @@ func FocusRoot(f func() int) int {
     limited,wide:=run("bounded",prefix+"FocusWide0",true,false)
     if first!=limited||wide.Complete||wide.Status!="incomplete"||!strings.Contains(wide.Failure,"body budget exceeded")||
         len(wide.Bodies)!=0||len(wide.Sites)!=0{t.Fatal("bounded focus reported a partial graph as complete")}
+    // Same checked source and disabled startup, but explicit root cuts
+    // retain one body and immediate checked callable declarations. This
+    // is not a complete transitive source census or a local IR grant.
+    run("invalid-cuts-local",prefix+"FocusRoot",true,true,true)
+    run("invalid-cuts-compact",prefix+"FocusRoot",false,false,true)
+    sameCuts,cut:=run("root-cuts",prefix+"FocusRoot",true,false,true)
+    if first!=sameCuts||cut.Complete||!cut.CompleteRootCutCensus||cut.Status!="complete_root_cut_census"||cut.Failure!=""||
+        len(cut.Bodies)!=1||cut.Bodies[0]!=focus.Bodies[0]||len(cut.Sites)!=7||len(cut.CutDeclarations)!=4||cut.LocalBody!=nil{t.Fatalf("different exact explicitly bounded root cuts %+v",cut)}
+    byID:=map[string]typedIRArchiveDiagnosticSourceDeclaration{}
+    for _,d:=range cut.CutDeclarations{if byID[d.ID].ID!=""||d.Signature==""||d.DeclarationSHA256==""||d.BodySHA256==""{t.Fatal("different actual checked root cut declaration")};byID[d.ID]=d}
+    for _,edge:=range cut.Sites{
+        expected:=false
+        for _,prior:=range focus.Sites{if edge.Site.Owner==prefix+"FocusRoot"&&edge.Site.Start==prior.Site.Start&&edge.Site.End==prior.Site.End&&edge.Site.SHA256==prior.Site.SHA256{
+            if edge.Site.Target==prefix+"FocusLeaf"{expected=prior.Boundary==""&&edge.Boundary=="explicit_root_cut"&&byID[edge.Site.Target]==focus.Bodies[1]}else{expected=edge.Boundary==prior.Boundary}
+        }}
+        if !expected||(edge.Site.Target!=""&&byID[edge.Site.Target].ID!=edge.Site.Target){t.Fatal("different actual immediate source boundary")}
+    }
+    sameCuts,wideCut:=run("wide-root-cut",prefix+"FocusWide0",true,false,true)
+    if first!=sameCuts||wideCut.Complete||!wideCut.CompleteRootCutCensus||len(wideCut.Bodies)!=1||len(wideCut.Sites)!=1||len(wideCut.CutDeclarations)!=1||
+        wideCut.Sites[0].Boundary!="explicit_root_cut"||wideCut.Sites[0].Site.Target!=prefix+"FocusWide1"||wideCut.CutDeclarations[0].ID!=prefix+"FocusWide1"{t.Fatal("root cut expanded the actual wide transitive chain")}
+    mutableID:="go.method/v1:example.test/base#FocusMutable.Advance"
+    bumpID:="go.method/v1:example.test/base#FocusMutable.bump"
+    sameCuts,mutable:=run("mutable-root-cut",mutableID,true,false,true)
+    if first!=sameCuts||mutable.Complete||!mutable.CompleteRootCutCensus||len(mutable.Bodies)!=1||mutable.Bodies[0].ID!=mutableID||mutable.Bodies[0].Role!="method"||
+        len(mutable.Sites)!=2||len(mutable.CutDeclarations)!=1||mutable.CutDeclarations[0].ID!=bumpID||mutable.CutDeclarations[0].Signature==""||mutable.LocalBody!=nil{t.Fatal("actual mutable method root cut not retained")}
+    calls:=map[string]bool{}
+    for _,edge:=range mutable.Sites{
+        site:=edge.Site
+        if site.Owner!=mutableID||site.Target!=bumpID||site.Kind!="direct_method"||edge.Boundary!="explicit_root_cut"||site.Receiver==""||len(site.Selection)!=1||
+            site.GoSHA256!=externalSHA([]byte(source))||site.SHA256!=externalSHA([]byte(source[site.Start:site.End])){t.Fatal("different actual checked mutable method call")}
+        calls[source[site.Start:site.End]]=true
+    }
+    if len(calls)!=2||!calls["m.bump(v)"]||!calls["m.bump(1)"]{t.Fatal("different exact mutable root call source census")}
+    _,missingCut:=run("missing-root-cut",prefix+"MissingFocusRoot",true,false,true)
+    if missingCut.Complete||missingCut.CompleteRootCutCensus||missingCut.Status!="root_unavailable"||len(missingCut.Bodies)+len(missingCut.Sites)+len(missingCut.CutDeclarations)!=0{t.Fatal("unavailable root cut reported partial source")}
     large,largeFocus:=run("large-receiver",prefix+"FocusLargeReceiver",true,false)
     if first!=large||largeFocus.Complete||largeFocus.Status!="incomplete"||!strings.Contains(largeFocus.Failure,"type display exceeds bound")||
         len(largeFocus.Bodies)!=0||len(largeFocus.Sites)!=0{t.Fatal("large receiver was rendered beyond focus budget")}
@@ -263,4 +309,45 @@ func TestTypedIRArchiveFocusWorkBudget(t *testing.T){
     }
     if e:=base.spendHash(2*typedIRArchiveFocusedBaseFileMax);e!=nil{t.Fatal(e)}
     if e:=base.spendHash(1);e==nil||base.work.HashBytes!=typedIRArchiveFocusedBaseHashMax{t.Fatal("focused base declaration/body hash cap failed")}
+}
+
+func TestTypedIRArchiveRootCutsOnlyCleanSourceStop(t *testing.T){
+    if runtime.Version()!="go1.26.3"||runtime.GOOS!="linux"||runtime.GOARCH!="amd64"{t.Skip("requires pinned Linux archive source selection")}
+    archiveTestProfile(t)
+    app:=archiveTestMakeFixture(t,archiveTestVariation{
+        base:"package base\nfunc Leaf(v int) int{return v+1}\nfunc Root(v int) int{return Leaf(v)}\n",
+        middle:"package middle\nimport \"example.test/base\"\nfunc Value() int{return base.Root(8)}\n",
+        main:"package main\nimport \"example.test/middle\"\nfunc main(){println(middle.Value())}\n",
+    })
+    work,e:=filepath.EvalSymlinks(t.TempDir());if e!=nil{t.Fatal(e)}
+    out,diagnostics:=filepath.Join(work,"generated"),filepath.Join(work,"proof.json")
+    const root="go.func/v1:example.test/base#Root"
+    const leaf="go.func/v1:example.test/base#Leaf"
+    args:=[]string{"go2rust","translate","--backend","typed-ir","--source",app,"--package",".","--tests","omit","--postprocess","none","--out",out,
+        "--diagnostics",diagnostics,"--diagnostic-scope","selected","--archive-source-module-limit","24","--archive-admission-census-only",
+        "--archive-admission-focus",root,"--archive-admission-focus-cuts-only"}
+    oldArgs:=os.Args;defer func(){os.Args=oldArgs}();os.Args=args
+    log,e:=os.Create(filepath.Join(work,"stderr"));if e!=nil{t.Fatal(e)}
+    oldStderr:=os.Stderr;got:=0
+    func(){os.Stderr=log;defer func(){os.Stderr=oldStderr}();got=Run()}()
+    if e=log.Close();e!=nil{t.Fatal(e)}
+    raw,e:=os.ReadFile(filepath.Join(work,"stderr"));if e!=nil{t.Fatal(e)}
+    var reject Reject
+    if got!=2||json.Unmarshal(raw,&reject)!=nil||reject.Code!="typed-ir-source"||reject.Detail!="explicit root cuts-only checked source report stop"{t.Fatalf("different clean opt-in stop: %d %s",got,raw)}
+    if _,e=os.Lstat(out);!os.IsNotExist(e){t.Fatal("clean root cuts-only emitted a project")}
+    raw,e=os.ReadFile(diagnostics);if e!=nil{t.Fatal(e)}
+    var report typedIRDiagnosticReport
+    if e=json.Unmarshal(raw,&report);e!=nil{t.Fatal(e)}
+    admission:=report.ArchiveAdmission
+    if admission==nil||!admission.Complete||admission.TypecheckStarted||!admission.DiagnosticCensusOnly||admission.DiagnosticFocus!=root||
+       !admission.DiagnosticFocusCutsOnly||!admission.DiagnosticFocusCutsOnlyStop||admission.DiagnosticLocalBody||report.NormalFailure!=reject||
+       report.Stage!="source"||report.GraphState!="not_built"||len(report.Functions)!=0||len(report.OverrideCandidates)!=0{t.Fatal("clean root cut obtained ordinary graph or emission authority")}
+    for _,m:=range admission.Modules{if m.Status!="manifest_authenticated"{t.Fatal("clean fixture did not authenticate module",m.Status)}}
+    for _,p:=range admission.Packages{if p.Status!="source_preflight_checked"{t.Fatal("clean fixture had an ordinary preflight refusal",p.Status)}}
+    checked:=admission.DiagnosticCheckedSource
+    if checked==nil||!checked.Complete||!checked.CensusOnly||checked.SourceCalls!=nil||checked.SourceReferences!=nil||checked.StartupRoots!=nil{t.Fatal("clean stop omitted exact independent checked source")}
+    focus:=checked.FocusedSourceCalls
+    if focus==nil||!focus.RootCutsOnly||focus.Complete||!focus.CompleteRootCutCensus||focus.Status!="complete_root_cut_census"||focus.Failure!=""||focus.LocalBody!=nil||
+        len(focus.Bodies)!=1||focus.Bodies[0].ID!=root||len(focus.Sites)!=1||focus.Sites[0].Site.Owner!=root||focus.Sites[0].Site.Target!=leaf||focus.Sites[0].Boundary!="explicit_root_cut"||
+        len(focus.CutDeclarations)!=1||focus.CutDeclarations[0].ID!=leaf||focus.CutDeclarations[0].Signature==""{t.Fatal("clean stop lacks exact checked root and callable cut")}
 }
