@@ -134,11 +134,8 @@ func main(){i,b:=slices.BinarySearch([]string{"a","z"},"z");println(i,b)}
 import "slices"
 func main(){f:=slices.BinarySearch[[]uint32,uint32];i,b:=f([]uint32{3,5},5);println(i,b)}
 `,"stock BinarySearch requires an actual direct numeric call"},
-        {"callback",`package main
-import "slices"
-func cmp(a,b int)int{if a<b{return -1};if a>b{return 1};return 0}
-func main(){i,b:=slices.BinarySearchFunc([]int{3,5},5,cmp);println(i,b)}
-`,"typed-ir external package initialization not yet lowered: slices"},
+        // Homogeneous direct BinarySearchFunc is now independently
+        // covered as an admitted operation by the dedicated source test.
     }
     for _,tc:=range cases{t.Run(tc.name,func(t *testing.T){
         dir:=typedIRScalarBinarySearchFixture(t,tc.source)

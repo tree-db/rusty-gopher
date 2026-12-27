@@ -24,6 +24,8 @@ type typedIRSlicesSortCall struct {
 	params    [2]IRTypeID
 	elem      IRTypeID
 	binarySearch bool
+	binarySearchFunc bool
+	callback IRTypeID
 	basic types.BasicKind // only for the direct scalar BinarySearch operation
 }
 
@@ -35,6 +37,8 @@ type preparedTypedIRSlicesSort struct {
 	sourceSpec typedIRStockInventorySpec
 	calls     map[IRSymbolID]typedIRSlicesSortCall
 	usedBy    map[*IRFunction]map[IRSymbolID]bool
+	callbackFrames map[*IRFunction]*typedIRSlicesSearchFuncFrame
+	callbackSites map[*IRFunction]map[IRSpan]typedIRSlicesSearchFuncSite
 }
 
 func (p *preparedTypedIRSlicesSort) used() bool {
@@ -49,7 +53,7 @@ func typedIRSlicesSortCandidate(s *preparedTypedIRStock, id IRSymbolID) (*types.
 	row := p.Symbols[id]
 	fn, _ := row.Object.(*types.Func)
 	if fn == nil || fn.Pkg() == nil || fn.Pkg().Path() != "slices" ||
-		(fn.Name() != "SortFunc" && fn.Name() != "BinarySearch") || !p.StockPaths[fn.Pkg().Path()] || p.packageIDs[fn.Pkg()] != 0 {
+		(fn.Name() != "SortFunc" && fn.Name() != "BinarySearch" && fn.Name() != "BinarySearchFunc") || !p.StockPaths[fn.Pkg().Path()] || p.packageIDs[fn.Pkg()] != 0 {
 		return nil, nil
 	}
 	stock, err := s.owner.actualStockPackage("slices")
@@ -71,6 +75,7 @@ func typedIRSlicesSortActual(s *preparedTypedIRStock,
 	i IRInstr, fn *types.Func) (typedIRSlicesSortCall, error) {
 	var out typedIRSlicesSortCall
 	if fn.Name()=="BinarySearch" { return typedIRSlicesBinarySearchActual(s,i,fn) }
+	if fn.Name()=="BinarySearchFunc" { return typedIRSlicesBinarySearchFuncActual(s,i,fn) }
 	p := s.program
 	row := p.Symbols[i.Symbol]
 	if err := s.checkExternalInstance(i); err != nil {
@@ -221,6 +226,15 @@ func (p *preparedTypedIRSlicesSort) checkSite(f *IRFunction, i IRInstr,
 	if !found || p.owner != c.origin.Pkg() {
 		return fmt.Errorf("stock SortFunc lacks actual direct source import")
 	}
+	if c.binarySearchFunc{
+        frame:=p.callbackFrames[f]
+        expected,ok:=p.callbackSites[f][i.Span]
+        if frame==nil||!ok{return fmt.Errorf("missing prepared actual BinarySearchFunc callback site")}
+        actual,err:=frame.check(s,c,i)
+        if err!=nil{return err}
+        if actual!=expected{return fmt.Errorf("different prepared actual BinarySearchFunc callback site")}
+        return nil
+    }
 	if c.binarySearch{
         if i.Op!=IRCall||i.Token!=0||i.Constant!=nil||i.BoundMask!=0||len(i.CompositeKeys)!=0||len(i.SelectCases)!=0||i.SelectDefault||i.Index!=0||
             len(i.Inputs)!=2||(len(i.Results)!=0&&len(i.Results)!=2){
@@ -278,7 +292,7 @@ func scanTypedIRSlicesSort(s *preparedTypedIRStock,
 		return nil, fmt.Errorf("missing actual stock SortFunc transaction")
 	}
 	p := &preparedTypedIRSlicesSort{stock: s, calls: map[IRSymbolID]typedIRSlicesSortCall{},
-		usedBy: map[*IRFunction]map[IRSymbolID]bool{}}
+		usedBy: map[*IRFunction]map[IRSymbolID]bool{},callbackFrames:map[*IRFunction]*typedIRSlicesSearchFuncFrame{},callbackSites:map[*IRFunction]map[IRSpan]typedIRSlicesSearchFuncSite{}}
 	for _, f := range s.program.Functions {
 		if f == nil || len(f.Blocks) == 0 {
 			return nil, fmt.Errorf("missing concrete function during stock SortFunc preparation")
@@ -302,6 +316,19 @@ func scanTypedIRSlicesSort(s *preparedTypedIRStock,
 				if previous, exists := p.calls[i.Symbol]; exists && previous != c {
 					return nil, irUnsupported(i.Span, "different stock SortFunc instance for same symbol")
 				}
+				if c.binarySearchFunc{
+                    frame:=p.callbackFrames[f]
+                    if frame==nil{
+                        frame,err=typedIRSlicesSearchFuncFrameIndex(s.program,f)
+                        if err!=nil{return nil,irUnsupported(i.Span,"%s",err)}
+                        p.callbackFrames[f]=frame
+                        p.callbackSites[f]=map[IRSpan]typedIRSlicesSearchFuncSite{}
+                    }
+                    if _,exists:=p.callbackSites[f][i.Span];exists{return nil,irUnsupported(i.Span,"duplicate prepared actual BinarySearchFunc site")}
+                    proof,err:=frame.check(s,c,i)
+                    if err!=nil{return nil,irUnsupported(i.Span,"%s",err)}
+                    p.callbackSites[f][i.Span]=proof
+                }
 				if err := p.checkSite(f, i, c); err != nil {
 					return nil, irUnsupported(i.Span, "%s", err)
 				}
@@ -343,7 +370,7 @@ func scanTypedIRSlicesSort(s *preparedTypedIRStock,
 			return nil, err
 		}
 		p.inventory = inventory
-		for _,call:=range p.calls{if call.binarySearch{
+		for _,call:=range p.calls{if call.binarySearch&&!call.binarySearchFunc{
 			p.cmpInventory,err=authenticateTypedIRStockInventory(s.profile,typedIRStockCmpSourceSpec())
 			if err!=nil{return nil,err};break
 		}}
@@ -424,10 +451,15 @@ func (p *preparedTypedIRSlicesSort) recheck(s *preparedTypedIRStock) error {
 	}
 	if next.owner != p.owner || next.used() != p.used() ||
 		len(next.calls) != len(p.calls) || len(next.usedBy) != len(p.usedBy) ||
+        len(next.callbackSites)!=len(p.callbackSites)||len(next.callbackFrames)!=len(p.callbackFrames)||
 		(p.used() && !p.inventory.same(next.inventory)) ||
         (p.cmpInventory==nil)!=(next.cmpInventory==nil) || (p.cmpInventory!=nil&&!p.cmpInventory.same(next.cmpInventory)) {
 		return fmt.Errorf("different final stock SortFunc source or call ledger")
 	}
+	for f,sites:=range p.callbackSites{
+        if len(next.callbackSites[f])!=len(sites){return fmt.Errorf("different final actual BinarySearchFunc site roster")}
+        for span,site:=range sites{if next.callbackSites[f][span]!=site{return fmt.Errorf("different final actual BinarySearchFunc comparator receipt")}}
+    }
 	for symbol, call := range p.calls {
 		if next.calls[symbol] != call {
 			return fmt.Errorf("different final stock SortFunc concrete plan")
@@ -448,6 +480,7 @@ func (p *preparedTypedIRSlicesSort) recheck(s *preparedTypedIRStock) error {
 
 func (p *preparedTypedIRSlicesSort) callExpr(e irRustEmitter,
 	c typedIRSlicesSortCall, args []string) (string, error) {
+	if c.binarySearchFunc{return typedIRSlicesBinarySearchFuncExpr(args)}
 	if len(args) != 2 {
 		return "", fmt.Errorf("different stock SortFunc actual argument arity")
 	}
@@ -490,6 +523,7 @@ func (p *preparedTypedIRSlicesSort) instruction(e irRustEmitter, i IRInstr) (str
 	switch i.Op {
 	case IRCall:
 		args := []string{"(" + e.value(i.Inputs[0]) + ").clone()", "(" + e.value(i.Inputs[1]) + ").clone()"}
+        if c.binarySearchFunc{args=append(args,"("+e.value(i.Inputs[2])+").clone()")}
 		expr, err := p.callExpr(e, c, args)
 		if err != nil {
 			return "", true, err
