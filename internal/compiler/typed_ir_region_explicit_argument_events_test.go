@@ -57,7 +57,7 @@ func main(){
   arg:=sourceCall.Args[1]
   root,ok:=proof.sameBlockArgumentRoot(arg,sourceCall,op.Inputs[1],typedIRMethodSiteValueType(p,entry,op.Inputs[1]),invocation)
   if !ok{return nil,false}
-  x:=&typedIRExplicitArgumentFootprint{index:index,source:p.SpanNode(arg),after:index.positions[op.Inputs[0]],
+  x:=&typedIRExplicitArgumentFootprint{index:index,source:p.SpanNode(arg),after:index.positions[op.Inputs[0]],end:index.positions[root],
    seenValues:map[IRValueID]bool{},seenPlaces:map[IRPlaceID]map[typedIRStaticCallablePosition]bool{},
    events:map[ast.Expr]typedIRStaticCallablePosition{}}
   return x,x.value(root,invocation,0)
@@ -134,5 +134,124 @@ func main(){
   clean,ok:=typedIRRegionImmediateExplicitMethod(b,entry,row.call,newIndex())
   if !ok||clean==nil{t.Fatal("actual original event order receipt lost",name)}
  }
+ // Keep the right helper physically present and fully valid, but
+ // remove its only result dependency. A backward graph built from
+ // left+left now observes just one source event.
+ row:=rows["siblings"]
+ cleanFootprint,ok:=footprint(newIndex(),row.call,row.edge.source)
+ if !ok||cleanFootprint==nil{t.Fatal("actual clean source dependency receipt missing")}
+ end:=cleanFootprint.end;block:=&entry.Blocks[end.block]
+ originalBinary:=block.Instrs[end.index]
+ leftValue:=entry.Blocks[row.leftAt.block].Instrs[row.leftAt.index].Results[0]
+ rightValue:=entry.Blocks[row.rightAt.block].Instrs[row.rightAt.index].Results[0]
+ if originalBinary.Op!=IRBinary||originalBinary.Token!=token.ADD||len(originalBinary.Inputs)!=2||
+    originalBinary.Inputs[0]!=leftValue||originalBinary.Inputs[1]!=rightValue{
+  t.Fatal("actual original sibling result is not the expected checked independent addition")
+ }
+ omitted:=originalBinary;omitted.Inputs=[]IRValueID{leftValue,leftValue}
+ block.Instrs[end.index]=omitted
+ restoreMissing:=func(){block.Instrs[end.index]=originalBinary}
+ if e:=verifyTypedIR(p);e!=nil{restoreMissing();t.Fatal("omitted event dependency must remain verifier-valid",e)}
+ missingIndex:=newIndex()
+ missing,ok:=footprint(missingIndex,row.call,row.edge.source)
+ if !ok||missing==nil||len(missing.events)!=1||missing.events[row.left].block==0||
+    missing.events[row.right].block!=0||
+    len(missingIndex.explicitArgumentEventOccurrences()[p.SpanNode(row.right)])!=1{
+  restoreMissing();t.Fatal("omitted source sibling must remain physical but outside old producer receipt")
+ }
+ if missing.orderedEffects(row.edge.source.Args[1]){restoreMissing();t.Fatal("missing expected source sibling accepted")}
+ edge,admitted:=typedIRRegionImmediateExplicitMethod(b,entry,row.call,missingIndex)
+ restoreMissing()
+ if admitted||edge!=nil{t.Fatal("missing expected source effect gained explicit method authority")}
+ if e:=verifyTypedIR(p);e!=nil{t.Fatal("missing sibling restoration failed",e)}
+ if edge,ok:=typedIRRegionImmediateExplicitMethod(b,entry,row.call,newIndex());!ok||edge==nil{t.Fatal("clean sibling receipt lost after restoration")}
+
+ // A cloned result-discarded invocation can execute the original
+ // checked left helper a second time without introducing a new
+ // producer or modifying any backward argument dependency.
+ block=&entry.Blocks[row.leftAt.block]
+ originalInstructions:=block.Instrs
+ duplicate:=originalInstructions[row.leftAt.index];duplicate.Results=nil
+ if target,ok:=typedIRRegionDirectTarget(b,entry,duplicate);!ok||target==nil||target.Decl==nil||target.Decl.Name.Name!="left"{
+  t.Fatal("actual discarded duplicate helper must retain its checked original target")
+ }
+ at:=row.rightAt.index
+ modified:=append([]IRInstr(nil),originalInstructions[:at]...)
+ modified=append(modified,duplicate)
+ modified=append(modified,originalInstructions[at:]...)
+ block.Instrs=modified
+ restoreExtra:=func(){block.Instrs=originalInstructions}
+ if e:=verifyTypedIR(p);e!=nil{restoreExtra();t.Fatal("extra resultless source event must remain verifier-valid",e)}
+ extraIndex:=newIndex()
+ extra,ok:=footprint(extraIndex,row.call,row.edge.source)
+ if !ok||extra==nil||len(extra.events)!=2||!extraIndex.dominates(extra.events[row.left],extra.events[row.right])||
+    len(extraIndex.explicitArgumentEventOccurrences()[p.SpanNode(row.left)])!=2{
+  restoreExtra();t.Fatal("extra effect must remain outside an otherwise complete ordered dependency receipt")
+ }
+ if extra.orderedEffects(row.edge.source.Args[1]){restoreExtra();t.Fatal("duplicate physical source effect accepted")}
+ edge,admitted=typedIRRegionImmediateExplicitMethod(b,entry,row.call,extraIndex)
+ restoreExtra()
+ if admitted||edge!=nil{t.Fatal("extra discarded invocation gained explicit method authority")}
+ if e:=verifyTypedIR(p);e!=nil{t.Fatal("extra event restoration failed",e)}
+ if edge,ok:=typedIRRegionImmediateExplicitMethod(b,entry,row.call,newIndex());!ok||edge==nil{t.Fatal("clean sibling receipt lost after duplicate restoration")}
+ if err:=emitTypedIR(p,q);err!=nil{t.Fatal(err)}
+}
+
+// Type conversion syntax and genuine checker-folded builtin expression
+// trees are not runtime calls. Check both a real nested call under a
+// conversion and an argument with no evaluated runtime call at all.
+func TestTypedIRExplicitSameArgumentCheckedSourceCensus(t *testing.T){
+ p,b,q:=typedIRCheckedParentDynamicRegionCommand(t,`package main
+type Ledger struct{ Rows map[int]int }
+var trace=map[int]int{1:0}
+func makeLedger()Ledger{return Ledger{Rows:map[int]int{1:2}}}
+func left()int{trace[1]++;return 3}
+func(l Ledger) Add(n int)int{l.Rows[1]+=n;return l.Rows[1]}
+func worker(out chan any){out<-uint16(6)}
+func main(){
+ out:=make(chan any,1);go worker(out)
+ first:=Ledger.Add(makeLedger(),int(left())+len([2]int{1,2}))
+ second:=Ledger.Add(makeLedger(),len([3]int{1,2,3}))
+ println(first,second,trace[1],(<-out).(uint16))
+}
+`)
+ entry:=p.Function(p.Entry)
+ ix:=newTypedIRStaticCallableIndex(b,entry,newTypedIRRecursiveMethodFileIndex(p))
+ if entry==nil||ix==nil{t.Fatal("actual complete original frame missing")}
+ edges,targets,ok:=typedIRRegionImmediateMethods(b)
+ if !ok||len(edges)!=4||len(targets)!=1{t.Fatal("actual two complete explicit method calls missing")}
+ seen:=map[int]bool{}
+ for _,block:=range entry.Blocks[1:]{for _,op:=range block.Instrs{
+  if op.Op!=IRCall||op.Callee==0{continue}
+  edge,ok:=typedIRRegionImmediateExplicitMethod(b,entry,op,ix)
+  if !ok||edge==nil||len(edge.source.Args)!=2{t.Fatal("checked original explicit method source missing")}
+  arg:=edge.source.Args[1]
+  proof:=&typedIRExplicitReceiverStorage{b:b,p:p,f:entry,index:ix,source:ix.base.source}
+  root,ok:=proof.sameBlockArgumentRoot(arg,edge.source,op.Inputs[1],typedIRMethodSiteValueType(p,entry,op.Inputs[1]),edge.invocation)
+  if !ok{t.Fatal("actual independent argument root missing")}
+  x:=&typedIRExplicitArgumentFootprint{index:ix,source:p.SpanNode(arg),after:ix.positions[op.Inputs[0]],end:ix.positions[root],
+   seenValues:map[IRValueID]bool{},seenPlaces:map[IRPlaceID]map[typedIRStaticCallablePosition]bool{}}
+  if !x.value(root,edge.invocation,0)||!x.orderedEffects(arg){t.Fatal("source conversion/folded expression census refused")}
+  folded,converted,semantic:=0,0,0
+  ast.Inspect(arg,func(n ast.Node)bool{
+   call,ok:=n.(*ast.CallExpr);if !ok{return true}
+   if tv:=ix.base.source.Info.Types[call];tv.Value!=nil{
+    folded++
+    if len(ix.explicitArgumentEventOccurrences()[p.SpanNode(call)])!=0{t.Fatal("checker-folded source has a physical runtime event")}
+   }else if ix.base.source.Info.Types[call.Fun].IsType(){
+    converted++
+    if len(ix.explicitArgumentEventOccurrences()[p.SpanNode(call)])!=0{t.Fatal("checked conversion has a physical call event")}
+   }else{
+    semantic++
+    if _,ok:=x.events[call];!ok{t.Fatal("real evaluated source call omitted")}
+   }
+   return true
+  })
+  if folded!=1||converted!=semantic||semantic!=len(x.events)||semantic>1||seen[semantic]{
+   t.Fatal("actual folded/converted/evaluated source roster differs",folded,converted,semantic,len(x.events))
+  }
+  seen[semantic]=true
+ }}
+ if !seen[0]||!seen[1]{t.Fatal("both genuine checked zero- and one-event cases missing")}
  if err:=emitTypedIR(p,q);err!=nil{t.Fatal(err)}
 }
