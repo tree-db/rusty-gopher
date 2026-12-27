@@ -33,7 +33,7 @@ jobs:
           test "$(git rev-parse HEAD^2)" = "$EVENT_HEAD"
           test "$(git rev-parse HEAD^{tree})" = "$(git rev-parse "$EVENT_HEAD^{tree}")"
           test "$(git diff --name-only --no-renames HEAD^1 HEAD | LC_ALL=C sort)" = "$(printf '%s\n' '.github/workflows/treedb-nativewire-uvarint-source-probe.yml' 'scripts/verify/qualify-treedb-nativewire-uvarint-source.py' | LC_ALL=C sort)"
-          test "$(git hash-object scripts/verify/qualify-treedb-nativewire-uvarint-source.py)" = '10baf6a1af5d19c2d55509452a425a84474c7606'
+          test "$(git hash-object scripts/verify/qualify-treedb-nativewire-uvarint-source.py)" = '270dd2f182da57a9d4d867a568aca71471e00db7'
           test -z "$(git status --porcelain=v1 --untracked-files=all)"
       - name: Build only the exact Go compiler
         shell: bash

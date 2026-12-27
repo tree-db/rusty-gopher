@@ -257,10 +257,28 @@ def main():
         report["profile_command"] = save(version, out, "profile")
         need(version.returncode == 0, "actual Go profile unavailable")
         profile = json.loads(version.stdout)
-        need(profile == {"GOVERSION": "go1.26.3", "GOOS": "linux", "GOARCH": "amd64",
-                         "GOAMD64": "v1", "CGO_ENABLED": "0", "GOTOOLCHAIN": "local",
-                         "GOPROXY": "off", "GOSUMDB": "off", "GOWORK": "off", "GOENV": "off"},
-             "different actual ordinary cache-only profile")
+        expected_profile = {"GOVERSION": "go1.26.3", "GOOS": "linux", "GOARCH": "amd64",
+                            "GOAMD64": "v1", "CGO_ENABLED": "0", "GOTOOLCHAIN": "local",
+                            "GOPROXY": "off", "GOSUMDB": "off", "GOWORK": "off", "GOENV": "off"}
+        need(isinstance(profile, dict), "different actual profile JSON shape")
+        # Measurement-only: preserve strict equality and the exact
+        # requested configuration. Expose only the fixed public profile
+        # fields; never print an unexpected path, URL, or other value.
+        def public_profile_value(key, value):
+            if value is None:
+                return None
+            if key in {"GOPROXY", "GOSUMDB", "GOWORK", "GOENV"}:
+                return value if value in ("", "off") else "<non-off-value>"
+            if not isinstance(value, str) or not re.fullmatch(r"[A-Za-z0-9_.+-]{0,40}", value):
+                return "<noncanonical-value>"
+            return value
+        observed = {key: public_profile_value(key, profile.get(key)) for key in expected_profile}
+        report["profile_observed"] = observed
+        report["profile_expected"] = expected_profile
+        report["profile_unexpected_key_count"] = len(set(profile) - set(expected_profile))
+        need(profile == expected_profile, "different actual ordinary cache-only profile: " +
+             json.dumps({"expected": expected_profile, "observed": observed,
+                         "unexpected_key_count": report["profile_unexpected_key_count"]}, sort_keys=True))
         report["profile"] = profile
         # The compiler always keeps its cache-only policy. Only this
         # separately authorized setup obtains pinned module source from
