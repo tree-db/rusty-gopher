@@ -134,8 +134,12 @@ func prepareTypedIRFocusedMethodBinarySearch(p *IRProgram,b *typedIRInstanceBind
     })
     if source==nil||multiple||len(source.Args)!=2{return fail("different exact original call span")}
     info:=root.owner.Info
-    obj,sel,id,kind:=typedIRArchiveDiagnosticCallObject(info,source.Fun)
-    if obj!=fn||sel!=nil||id==nil||kind!="direct_function"||info.Uses[id]!=fn{return fail("different exact checked source callable")}
+    obj,sel,generic,kind:=typedIRArchiveDiagnosticCallObject(info,source.Fun)
+    var id *ast.Ident
+    funExpr:=ast.Unparen(source.Fun)
+    switch x:=funExpr.(type){case *ast.IndexExpr:funExpr=ast.Unparen(x.X);case *ast.IndexListExpr:funExpr=ast.Unparen(x.X)}
+    switch x:=funExpr.(type){case *ast.Ident:id=x;case *ast.SelectorExpr:id=x.Sel}
+    if obj!=fn||sel!=nil||!generic||id==nil||kind!="direct_function"||info.Uses[id]!=fn{return fail("different exact checked source callable")}
     actualInst,ok:=info.Instances[id]
     instance:=b.Graph.Instance(call.Instance)
     if !ok||instance==nil||actualInst.TypeArgs==nil||actualInst.TypeArgs.Len()!=2||len(instance.Args)!=2||
