@@ -56,11 +56,17 @@ def _dep_rules(raw):
 
 def run_ordinary_command_parity(
     root, cli, go_env, rust_env, cargo, work, check, *,
-    fixture, expected_stderr, markers, linked_runtime,
+    fixture, expected_stderr, markers, linked_runtime, append_profile=None,
 ):
     """Build two complete generated profiles and compare with one new native command."""
     check(re.fullmatch(r"[a-z0-9-]+", fixture) is not None,
           "invalid ordinary command fixture name")
+    # The optional explicit heap-capacity profile uses the existing
+    # checked SDK receipt and matching native compiler oracle flag.
+    # Default current callers retain exactly their former command.
+    heap_mode = "go1.26.3-linux-amd64-v1-heap"
+    heap_flag = "-gcflags=all=-d=variablemakethreshold=0"
+    check(append_profile in (None, heap_mode), "unsupported ordinary parity append profile")
     work = work.resolve(strict=True)
     original = root / "tooling/ci/testdata" / fixture
     check(original.is_dir() and not original.is_symlink()
@@ -98,9 +104,10 @@ def run_ordinary_command_parity(
               f"{result.stderr[-2500:]!r} {result.stdout[-1500:]!r}")
         return result
 
+    profile_args = [] if append_profile is None else ["--append-profile", append_profile]
     invoke([cli, "translate", "--backend", "typed-ir", "--source", source,
             "--package", ".", "--out", generated, "--tests", "omit",
-            "--postprocess", "none"], source, env, 120)
+            "--postprocess", "none", *profile_args], source, env, 120)
     check(generated.is_dir() and not generated.is_symlink()
           and generated.resolve(strict=True) == generated,
           "different actual ordinary generated crate")
@@ -110,6 +117,34 @@ def run_ordinary_command_parity(
           "incomplete actual ordinary generated crate")
     check(all(p.name not in {"build.rs", ".cargo"} for p in generated.rglob("*")),
           "unexpected generated build script or Cargo config")
+    if append_profile is not None:
+        receipt_path = generated / "go2rust-append-profile.json"
+        check(receipt_path.is_file() and not receipt_path.is_symlink()
+              and receipt_path.resolve(strict=True) == receipt_path,
+              "missing actual explicit ordinary heap profile receipt")
+        receipt = json.loads(receipt_path.read_bytes())
+        required_sources = {
+            "runtime/slice.go", "runtime/msize.go", "runtime/malloc.go",
+            "internal/runtime/gc/sizeclasses.go", "internal/runtime/gc/malloc.go",
+            "cmd/compile/internal/ssagen/ssa.go", "cmd/compile/internal/base/flag.go",
+        }
+        check(set(receipt) == {"profile", "oracle_go_flag", "go_source_sha256"}
+              and receipt["profile"] == append_profile
+              and receipt["oracle_go_flag"] == heap_flag
+              and set(receipt["go_source_sha256"]) == required_sources,
+              "different explicit ordinary heap profile source and oracle receipt")
+        go_profile = json.loads(invoke(
+            ["go", "env", "-json", "GOVERSION", "GOOS", "GOARCH", "GOAMD64",
+             "GOEXPERIMENT", "GOFLAGS", "GOROOT"], source, env, 120).stdout)
+        check({k: go_profile[k] for k in ("GOVERSION", "GOOS", "GOARCH",
+                                         "GOAMD64", "GOEXPERIMENT", "GOFLAGS")}
+              == {"GOVERSION": "go1.26.3", "GOOS": "linux", "GOARCH": "amd64",
+                  "GOAMD64": "v1", "GOEXPERIMENT": "", "GOFLAGS": ""},
+              "different actual native heap oracle environment")
+        go_src = Path(go_profile["GOROOT"]) / "src"
+        check(all(hashlib.sha256((go_src / rel).read_bytes()).hexdigest() == digest
+                  for rel, digest in receipt["go_source_sha256"].items()),
+              "actual Go SDK source differs from generated append-profile receipt")
     mapping = json.loads((generated / "go2rust-manifest.json").read_bytes())
     ir = json.loads((generated / "go2rust-typed-ir.json").read_bytes())
     rows = mapping["files"]
@@ -237,7 +272,8 @@ def run_ordinary_command_parity(
         check(census(generated) == emitted, "generated crate changed during build/run")
 
     native = where / "native"
-    invoke(["go", "build", "-buildvcs=false", "-trimpath", "-o", native, "."],
+    native_profile_flags = [] if append_profile is None else [heap_flag]
+    invoke(["go", "build", "-buildvcs=false", "-trimpath", *native_profile_flags, "-o", native, "."],
            source, env, 120)
     check(native.is_file() and not native.is_symlink() and native.resolve(strict=True) == native,
           "different actual native Go command")
@@ -248,6 +284,9 @@ def run_ordinary_command_parity(
     check_cargo_custody()
     check(census(original) == before and census(source) == before and census(generated) == emitted,
           "ordinary parity changed original, copied source or generated crate")
+    if append_profile is not None:
+        print(f"{fixture}: actual SDK receipt {emitted['go2rust-append-profile.json']} "
+              f"explicit profile {append_profile}, native oracle flag {heap_flag}", flush=True)
     print(f"{fixture}: fresh source SHA256 {before['main.go']}; Rust counterpart SHA256 "
           f"{emitted[row['rust']]}; Go and Go-free Rust debug/release matched exact "
           f"status/stdout/stderr {expected!r} (native run once)", flush=True)

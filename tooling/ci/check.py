@@ -495,6 +495,14 @@ def parity(cli):
                                  "std::thread::spawn(move ||"),
                         linked_runtime=("src/go_callable.rs", "src/go_memory.rs",
                                         "src/go_shared_empty_interface.rs", "src/go_shared_memory.rs"))
+        ordinary_parity(ROOT, cli, env, native, tools/"cargo", w, check,
+                        fixture="ordinary-workerless-entry-record-header-aggregate-parity",
+                        append_profile="go1.26.3-linux-amd64-v1-heap",
+                        expected_stderr=b"2 4 4 0 2 2 3 3 77 99 4\n0 2 200 99\n0 3 300 4\n0 9 900 6\n2 4 400 5\n2 8 800 7\n",
+                        markers=("crate::go_callable::Func<", "crate::go_memory::Place<",
+                                 "crate::go_memory::Slice<u32>", "qualified_heap_capacity"),
+                        linked_runtime=("src/go_callable.rs", "src/go_memory.rs",
+                                        "src/go_interface.rs", "src/go_interface_std.rs"))
 
 
 def initialized_library_public_guide_smoke(cli, go_env, rust_env, cargo, work):
