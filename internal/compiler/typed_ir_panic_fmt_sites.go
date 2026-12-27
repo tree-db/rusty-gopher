@@ -127,7 +127,11 @@ func prepareTypedIRPanicFmtReceipt(p *IRProgram,q *typedIRInterfacePlanner,b *ty
             }
             key:=typedIRPanicFmtSiteKey{f,block.ID,j}
             if _,exists:=r.calls[key];exists{return nil,false}
-            r.calls[key]=typedIRRegionCloneInstruction(i)
+            snapshot:=typedIRRegionCloneInstruction(i)
+            // Exact raw site identity distinguishes absent composite metadata
+            // from a nonnil empty key roster, even for a direct call.
+            if i.CompositeKeys==nil{snapshot.CompositeKeys=nil}
+            r.calls[key]=snapshot
             active[src.Type]=true
         }}
     }

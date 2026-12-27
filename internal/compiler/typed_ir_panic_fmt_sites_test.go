@@ -4,6 +4,7 @@ import (
     "go/types"
     "os"
     "path/filepath"
+    "reflect"
     "strings"
     "testing"
 )
@@ -80,6 +81,24 @@ func check(bad bool){if bad{fmt.Printf("actual result: `+row.format+`\n",history
                     !proof.active[frames["add"]]||!proof.active[frames["collect"]]||!proof.active[frames["render"]]{
                     t.Fatal("different exact mixed format leaf/entered context receipt")
                 }
+                nilKeys:=0
+                for site,saved:=range proof.fmtReceipt.calls{
+                    actual:=site.f.Blocks[site.block].Instrs[site.index]
+                    if !reflect.DeepEqual(saved,actual)||!proof.fmtReceipt.allows(p,q,b,site.f,site.block,site.index,actual){
+                        t.Fatal("unchanged raw format site lost exact receipt")
+                    }
+                    if actual.CompositeKeys==nil{
+                        nilKeys++
+                        changed:=actual;changed.CompositeKeys=make([][]int,0)
+                        site.f.Blocks[site.block].Instrs[site.index]=changed
+                        admitted:=proof.fmtReceipt.allows(p,q,b,site.f,site.block,site.index,changed)
+                        site.f.Blocks[site.block].Instrs[site.index]=actual
+                        if admitted||!proof.fmtReceipt.allows(p,q,b,site.f,site.block,site.index,actual){
+                            t.Fatal("nil/empty physical composite metadata identity changed")
+                        }
+                    }
+                }
+                if nilKeys==0{t.Fatal("no actual nil metadata site")}
                 if !proof.fmtReceipt.allows(p,q,b,owner,printfSite.block,printfSite.index,printfOp){t.Fatal("actual physical Printf receipt missing")}
                 wrong:=printfOp;wrong.Span=panicOp.Span
                 if proof.fmtReceipt.allows(p,q,b,owner,printfSite.block,printfSite.index,wrong)||
