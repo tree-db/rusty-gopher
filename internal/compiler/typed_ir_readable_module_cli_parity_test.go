@@ -484,7 +484,14 @@ func typedIRReadableNamingCurrentCLIParity(t *testing.T,fixture typedIRReadableN
     if err=emitTypedIR(checked,planner);err!=nil{t.Fatal("actual retained stock fmt canonical asset emission",err)}
     return checked.Compiler.files
    }()
-   for _,asset:=range []string{"src/go_iter_startup.rs","go2rust-stock-iter-init.json","go2rust-stock-noop-init.json"}{
+   // The actual checked formatter's stock private iter initializer
+   // is selected; this source has no separate no-work import edge
+   // receipt. Its independently prepared absence and the physical
+   // census must agree, never silently admit an optional extra.
+   const absentNoop="go2rust-stock-noop-init.json"
+   if _,exists:=assets[absentNoop];exists{t.Fatal("unexpected independently prepared stock no-work receipt")}
+   if _,exists:=before[absentNoop];exists{t.Fatal("unexpected actual stock no-work receipt")}
+   for _,asset:=range []string{"src/go_iter_startup.rs","go2rust-stock-iter-init.json"}{
     addExpected(asset)
     want,got:=assets[asset],readFile(crate,asset)
     if len(want)==0||!bytes.Equal(got,want){
