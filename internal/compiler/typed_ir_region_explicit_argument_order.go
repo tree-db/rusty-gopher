@@ -149,7 +149,7 @@ func typedIRExplicitSameBlockArgumentEvents(index *typedIRStaticCallableIndex,ar
  return footprint.value(root,invocation,0)&&footprint.orderedEffects(arg)
 }
 
-func typedIRExplicitSameBlockArgumentTail(index *typedIRStaticCallableIndex,previous,invocation typedIRStaticCallablePosition)bool{
+func typedIRExplicitSameBlockArgumentTail(index *typedIRStaticCallableIndex,previous,invocation typedIRStaticCallablePosition,converted []IRValueID)bool{
  if index==nil||index.f==nil||previous.block!=invocation.block||!index.dominates(previous,invocation)||
     int(invocation.block)>=len(index.f.Blocks)||previous.index<0||invocation.index>=len(index.f.Blocks[invocation.block].Instrs){return false}
  // The original arguments have already been authenticated. The
@@ -160,12 +160,20 @@ func typedIRExplicitSameBlockArgumentTail(index *typedIRStaticCallableIndex,prev
  // by dominating the call.
  invoke:=index.f.Blocks[invocation.block].Instrs[invocation.index]
  if invoke.Op!=IRCall||invoke.Callee==0{return false}
- next:=previous.index+1
  for _,id:=range invoke.Inputs{
+  if index.definitions[id]!=1||!index.dominates(index.positions[id],invocation){return false}
+ }
+ // These are precisely the deferred conversion result IDs identified
+ // by the checked original argument origins, not an inference from
+ // which call inputs happen to be produced in the tail. A hoisted
+ // otherwise-authentic conversion is still required here.
+ next:=previous.index+1
+ input:=0
+ for _,id:=range converted{
+  for input<len(invoke.Inputs)&&invoke.Inputs[input]!=id{input++}
+  if input==len(invoke.Inputs){return false};input++
   at:=index.positions[id]
-  if index.definitions[id]!=1||!index.dominates(at,invocation){return false}
-  if at.block!=invocation.block||at.index<=previous.index{continue}
-  if at.index!=next||at.index>=invocation.index{return false}
+  if at.block!=invocation.block||at.index!=next||at.index>=invocation.index{return false}
   conversion,ok:=index.producer(id)
   if !ok||conversion.Op!=IRConvert||conversion.Symbol!=0||!typedIRRetainedPlainLocalEffect(conversion)||
      len(conversion.Inputs)!=1||len(conversion.Results)!=1||conversion.Results[0]!=id||
@@ -186,12 +194,14 @@ func typedIRRegionExplicitSameBlockArguments(b *typedIRInstanceBindings,f *IRFun
  previous:=index.positions[call.Inputs[0]]
  if previous.block!=invocation.block||!index.dominates(constructor,previous)||!index.dominates(previous,invocation)||
     !typedIRExplicitSameBlockArgumentEvents(index,ce.Args[0],call.Inputs[0],constructor,invocation){return false}
+ var converted []IRValueID
  for j:=1;j<len(ce.Args);j++{
   arg:=ce.Args[j]
   root,ok:=proof.sameBlockArgumentRoot(arg,ce,call.Inputs[j],sig.Params().At(j).Type(),invocation)
   if !ok{return false}
   if !typedIRExplicitSameBlockArgumentEvents(index,arg,root,previous,invocation){return false}
+  if root!=call.Inputs[j]{converted=append(converted,call.Inputs[j])}
   previous=index.positions[root]
  }
- return typedIRExplicitSameBlockArgumentTail(index,previous,invocation)
+ return typedIRExplicitSameBlockArgumentTail(index,previous,invocation,converted)
 }

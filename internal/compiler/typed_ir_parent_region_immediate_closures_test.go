@@ -423,7 +423,7 @@ func main(){
  }
  footprint,ok:=freshFootprint(index,arg,root,formation,invocation)
  if !ok||len(footprint.events)!=0||len(footprint.physicalProducers)!=3||
-    !footprint.orderedEffects(arg)||!typedIRExplicitSameBlockArgumentTail(index,rootAt,invocation){
+    !footprint.orderedEffects(arg)||!typedIRExplicitSameBlockArgumentTail(index,rootAt,invocation,nil){
   t.Fatal("actual original three physical producer occurrences and zero source events must pass")
  }
  inject:=func(at typedIRStaticCallablePosition)(IRValueID,func()){
@@ -480,7 +480,7 @@ func main(){
     x.physicalProducers[insertedAt]||!mutant.dominates(mutant.positions[root],insertedAt)||!mutant.dominates(insertedAt,invoke){
   restore();t.Fatal("complete original argument window must remain valid despite the extra tail instruction")
  }
- if typedIRExplicitSameBlockArgumentTail(mutant,mutant.positions[root],invoke){
+ if typedIRExplicitSameBlockArgumentTail(mutant,mutant.positions[root],invoke,nil){
   restore();t.Fatal("exact original argument-to-call tail accepted an unaccounted binary")
  }
  bad,admitted=prepareTypedIRRegionImmediateClosures(b)

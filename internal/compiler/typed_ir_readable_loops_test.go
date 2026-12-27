@@ -110,7 +110,8 @@ func TestTypedIRReadableNaturalLoopActualSource(t *testing.T){
    }
   }
   local:=readableStraightFunctionText(t,programs[1],readableStraightActualFunction(t,programs[1],row.name))
-  if want:=readableRegionsExpected(t,local,fn,plan);combined!=want{
+  want:=readableSSAExpected(t,p,fn,plan,readableRegionsExpected(t,local,fn,plan),combined)
+  if combined!=want{
    t.Fatalf("actual loop body differs beyond proved control events: %s\nwant: %s",combined,want)
   }
  }
@@ -399,7 +400,8 @@ func TestTypedIRReadableUniqueLatchSharedTailActualSource(t *testing.T){
    }
   }
   local:=readableStraightFunctionText(t,programs[1],readableStraightActualFunction(t,programs[1],name))
-  if want:=readableRegionsExpected(t,local,fn,plan);combined!=want{
+  want:=readableSSAExpected(t,p,fn,plan,readableRegionsExpected(t,local,fn,plan),combined)
+  if combined!=want{
    t.Fatalf("actual labeled loop differs beyond checked control events: %s\nwant: %s",combined,want)
   }
  }

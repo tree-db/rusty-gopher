@@ -136,7 +136,8 @@ func TestTypedIRReadableGeneralRegionActualSource(t *testing.T){
    }
   }
   local:=readableStraightFunctionText(t,programs[1],readableStraightActualFunction(t,programs[1],row.name))
-  if want:=readableRegionsExpected(t,local,fn,plan);combined!=want{
+  want:=readableSSAExpected(t,p,fn,plan,readableRegionsExpected(t,local,fn,plan),combined)
+  if combined!=want{
    t.Fatalf("actual general body differs outside checked branch/jump syntax: %s\nwant: %s",combined,want)
   }
  }

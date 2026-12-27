@@ -223,6 +223,7 @@ func typedIRRegionExplicitCrossBlockArguments(b *typedIRInstanceBindings,f *IRFu
  proof:=&typedIRExplicitReceiverStorage{b:b,p:b.Program,f:f,index:index,source:source,activeValues:map[IRValueID]bool{},activePlaces:map[IRPlaceID]bool{},
   authenticated:receipt.rows,corridor:receipt}
  previous:=constructor
+ var converted []IRValueID
  for j,arg:=range ce.Args{
   value:=call.Inputs[j]
   proof.after=previous
@@ -231,12 +232,13 @@ func typedIRRegionExplicitCrossBlockArguments(b *typedIRInstanceBindings,f *IRFu
   at:=index.positions[original]
   if !flow.frame.once(at.block)||!flow.frame.dominates(previous,at){return false}
   if previous.block==at.block&&!typedIRExplicitSameBlockArgumentEvents(index,arg,original,previous,invocation){return false}
+  if original!=value{converted=append(converted,value)}
   previous=at
  }
  // The exact final original checked root and the outer invocation
  // share the actual final lowering block. No additional CFG path or
  // unrelated effect can be silently placed after that root.
- return typedIRExplicitSameBlockArgumentTail(index,previous,invocation)&&receipt.complete(index,flow.frame,constructor,invocation)
+ return typedIRExplicitSameBlockArgumentTail(index,previous,invocation,converted)&&receipt.complete(index,flow.frame,constructor,invocation)
 }
 
 // The common Go lowerer evaluates the left expression, declares and

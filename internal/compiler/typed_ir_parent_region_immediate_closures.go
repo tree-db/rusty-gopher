@@ -68,6 +68,7 @@ func prepareTypedIRRegionImmediateClosures(b *typedIRInstanceBindings)(*typedIRR
    // after that constructor, using the existing bounded value-origin
    // and contextual-assignment proofs rather than signature authority.
    previous:=formation
+   var converted []IRValueID
    proof:=&typedIRExplicitReceiverStorage{b:b,p:p,f:f,index:ix,source:ix.base.source,
     activeValues:map[IRValueID]bool{},activePlaces:map[IRPlaceID]bool{}}
    for k,arg:=range edge.sourceCall.Args{
@@ -75,9 +76,10 @@ func prepareTypedIRRegionImmediateClosures(b *typedIRInstanceBindings)(*typedIRR
     original,ok:=proof.assignedValue(arg,p.SpanNode(edge.sourceCall),call.Inputs[k],sig.Params().At(k).Type(),invocation,0,true)
     if !ok||!ix.dominates(previous,ix.positions[original])||
        !typedIRExplicitSameBlockArgumentEvents(ix,arg,original,previous,invocation){return nil,false}
+    if original!=call.Inputs[k]{converted=append(converted,call.Inputs[k])}
     previous=ix.positions[original]
    }
-   if !typedIRExplicitSameBlockArgumentTail(ix,previous,invocation){return nil,false}
+   if !typedIRExplicitSameBlockArgumentTail(ix,previous,invocation,converted){return nil,false}
    a:=typedIRParentRegionSite{f,formation.block,formation.index}
    z:=typedIRParentRegionSite{f,invocation.block,invocation.index}
    if result.edges[a]!=nil||result.edges[z]!=nil||result.invocations[z]!=nil{return nil,false}

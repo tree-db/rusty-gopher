@@ -143,7 +143,7 @@ func main(){
  converted,ok:=ix.producer(cross.op.Inputs[1]);final:=ix.positions[roots[2]]
  if !ok||converted.Op!=IRConvert||len(converted.Inputs)!=1||converted.Inputs[0]!=roots[1]||
     converted.Span!=cross.op.Span||!ix.dominates(final,ix.positions[cross.op.Inputs[1]])||
-    !typedIRExplicitSameBlockArgumentTail(ix,final,cross.edge.invocation){
+    !typedIRExplicitSameBlockArgumentTail(ix,final,cross.edge.invocation,[]IRValueID{cross.op.Inputs[1]}){
   t.Fatal("actual checked deferred contextual conversion tail was not preserved")
  }
 
@@ -241,12 +241,78 @@ func main(){
     !mutant.dominates(mutant.positions[recovered[2]],invoke){
   restore();t.Fatal("all prior original checked source argument receipts must still pass")
  }
- if typedIRExplicitSameBlockArgumentTail(mutant,mutant.positions[recovered[2]],invoke){
+ if typedIRExplicitSameBlockArgumentTail(mutant,mutant.positions[recovered[2]],invoke,[]IRValueID{cross.op.Inputs[1]}){
   restore();t.Fatal("cross-block final argument tail accepted unaccounted effect")
  }
  bad,admitted=typedIRRegionImmediateExplicitMethod(b,entry,cross.op,mutant)
  restore()
  if admitted||bad!=nil{t.Fatal("unrelated store after final original argument gained ordinary authority")}
+ reprove()
+
+ // Hoist the one actual checked contextual conversion of the earlier
+ // slice argument, unchanged, into its original evaluation block.
+ // Exact source conversion provenance and whole physical corridor
+ // membership alone are insufficient: this deferred assignment must
+ // remain after the final original argument, as the lowerer emits it.
+ ix=newIndex();roots,ok=origins(ix,3)
+ if !ok||len(roots)!=3||roots[1]==cross.op.Inputs[1]{t.Fatal("actual original contextual conversion missing")}
+ deferred:=cross.op.Inputs[1]
+ moveOp,ok:=ix.producer(deferred)
+ fromAt,toAt:=ix.positions[deferred],ix.positions[roots[1]]
+ _,invoke=bounds(ix,cross)
+ if !ok||moveOp.Op!=IRConvert||len(moveOp.Inputs)!=1||moveOp.Inputs[0]!=roots[1]||
+    len(moveOp.Results)!=1||moveOp.Results[0]!=deferred||moveOp.Span!=cross.op.Span||
+    fromAt.block!=invoke.block||toAt.block==invoke.block||!ix.dominates(toAt,fromAt)||
+    !ix.dominates(ix.positions[roots[2]],fromAt)||!ix.dominates(fromAt,invoke){
+  t.Fatal("actual deferred conversion physical placement differs")
+ }
+ moveFrom,moveTo:=&entry.Blocks[fromAt.block],&entry.Blocks[toAt.block]
+ originalFrom,originalTo:=moveFrom.Instrs,moveTo.Instrs
+ removed:=append([]IRInstr(nil),originalFrom[:fromAt.index]...)
+ removed=append(removed,originalFrom[fromAt.index+1:]...)
+ inserted:=append([]IRInstr(nil),originalTo[:toAt.index+1]...)
+ inserted=append(inserted,moveOp);inserted=append(inserted,originalTo[toAt.index+1:]...)
+ moveFrom.Instrs,moveTo.Instrs=removed,inserted
+ restore=func(){moveFrom.Instrs,moveTo.Instrs=originalFrom,originalTo}
+ if e:=verifyTypedIR(p);e!=nil{restore();t.Fatal("hoisted otherwise authentic conversion must remain verifier-valid",e)}
+ mutant=newIndex();recovered,ok=origins(mutant,3)
+ newCtor,newInvoke:=bounds(mutant,cross)
+ hoistedAt,last:=mutant.positions[deferred],mutant.positions[roots[2]]
+ if !ok||len(recovered)!=3||recovered[0]!=roots[0]||recovered[1]!=roots[1]||recovered[2]!=roots[2]||
+    hoistedAt.block!=toAt.block||hoistedAt.index!=mutant.positions[roots[1]].index+1||
+    !mutant.dominates(hoistedAt,newInvoke)||last.block!=newInvoke.block||newInvoke.index!=last.index+1{
+  restore();t.Fatal("prior exact source origins must survive an actual moved conversion and now-empty invocation tail")
+ }
+ // The previous complete physical/CFG receipt still sees the
+ // authenticated conversion as a valid row in this corridor.
+ receipt:=&typedIRExplicitOriginCorridor{rows:map[typedIRStaticCallablePosition]bool{},edges:map[IRBlockID]IRTerminator{}}
+ originProof:=&typedIRExplicitReceiverStorage{b:b,p:p,f:entry,index:mutant,source:mutant.base.source,
+  activeValues:map[IRValueID]bool{},activePlaces:map[IRPlaceID]bool{},authenticated:receipt.rows,corridor:receipt}
+ sig:=typedIRSignatureWithoutReceiver(typedIRMethodSiteType(p,cross.op.Type))
+ prior:=newCtor;deferredIDs:=[]IRValueID{}
+ if sig==nil||sig.Params().Len()!=len(cross.op.Inputs){restore();t.Fatal("actual checked method signature missing")}
+ for k,arg:=range cross.edge.source.Args{
+  originProof.after=prior
+  original,ok:=originProof.assignedValue(arg,p.SpanNode(cross.edge.source),cross.op.Inputs[k],sig.Params().At(k).Type(),newInvoke,0,true)
+  if !ok||original!=roots[k]{restore();t.Fatal("original checked operand/conversion source must remain authentic")}
+  at:=mutant.positions[original]
+  if prior.block==at.block&&!typedIRExplicitSameBlockArgumentEvents(mutant,arg,original,prior,newInvoke){
+   restore();t.Fatal("original local operand event window must remain authentic")
+  }
+  if original!=cross.op.Inputs[k]{deferredIDs=append(deferredIDs,cross.op.Inputs[k])}
+  prior=at
+ }
+ mutantFlow:=mutant.explicitOriginFlow(nil,nil)
+ if mutantFlow==nil||len(deferredIDs)!=1||deferredIDs[0]!=deferred||
+    !receipt.complete(mutant,mutantFlow.frame,newCtor,newInvoke){
+  restore();t.Fatal("prior exact contextual/source corridor receipts must still pass")
+ }
+ if typedIRExplicitSameBlockArgumentTail(mutant,last,newInvoke,deferredIDs){
+  restore();t.Fatal("the exact expected deferred assignment tail accepted a hoisted conversion")
+ }
+ bad,admitted=typedIRRegionImmediateExplicitMethod(b,entry,cross.op,mutant)
+ restore()
+ if admitted||bad!=nil{t.Fatal("hoisted original contextual conversion gained explicit method authority")}
  reprove()
  if err:=emitTypedIR(p,q);err!=nil{t.Fatal(err)}
 }
@@ -446,7 +512,7 @@ func main(){
  if e:=verifyTypedIR(p);e!=nil{restore();t.Fatal("unrelated pre-declaration write must remain verifier-valid",e)}
  mutant:=newIndex();recovered,ok:=originalRoots(mutant,cross);_,newInvoke:=bounds(mutant,cross)
  if !ok||len(recovered)!=3||recovered[2]!=roots[2]||
-    !typedIRExplicitSameBlockArgumentTail(mutant,mutant.positions[recovered[2]],newInvoke){
+    !typedIRExplicitSameBlockArgumentTail(mutant,mutant.positions[recovered[2]],newInvoke,[]IRValueID{cross.op.Inputs[1]}){
   restore();t.Fatal("previous original operand/diamond/tail receipts must still pass before full corridor custody")
  }
  bad,admitted:=typedIRRegionImmediateExplicitMethod(b,entry,cross.op,mutant)
@@ -483,7 +549,7 @@ func main(){
  if e:=verifyTypedIR(p);e!=nil{restore();t.Fatal("extra side-return branch must remain verifier-valid typed IR",e)}
  mutant=newIndex();recovered,ok=originalRoots(mutant,cross);newCtor,newInvoke:=bounds(mutant,cross)
  if !ok||len(recovered)!=3||recovered[2]!=roots[2]||!mutant.dominates(newCtor,newInvoke)||
-    !typedIRExplicitSameBlockArgumentTail(mutant,mutant.positions[recovered[2]],newInvoke){
+    !typedIRExplicitSameBlockArgumentTail(mutant,mutant.positions[recovered[2]],newInvoke,[]IRValueID{cross.op.Inputs[1]}){
   restore();t.Fatal("old dominator/operand/tail proof must still succeed on the original surviving path")
  }
  mutantFlow:=mutant.explicitOriginFlow(nil,nil)
