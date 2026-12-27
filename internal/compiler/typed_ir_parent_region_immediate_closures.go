@@ -36,9 +36,23 @@ func prepareTypedIRRegionImmediateClosures(b *typedIRInstanceBindings)(*typedIRR
   retained:map[*IRFunction]*typedIRRetainedLocalCallableReceipt{},
   retainedMethodCopies:map[typedIRParentRegionSite]*typedIRRetainedLocalCallableReceipt{}}
  var retainedCensus *typedIRRetainedMethodCensus
+ retainedFrames:=map[*IRFunction]*typedIRRetainedMethodFrame{}
+ getFrame:=func(f *IRFunction)*typedIRRetainedMethodFrame{
+  if old:=retainedFrames[f];old!=nil{return old}
+  if result.files==nil{result.files=newTypedIRRecursiveMethodFileIndex(p)}
+  ix:=result.indices[f]
+  if ix==nil{
+   ix=newTypedIRStaticCallableIndex(b,f,result.files)
+   if ix==nil{return nil};result.indices[f]=ix
+  }
+  if retainedCensus==nil{retainedCensus=newTypedIRRetainedMethodCensus(p)}
+  frame:=newTypedIRRetainedMethodFrame(ix,retainedCensus)
+  if frame!=nil{retainedFrames[f]=frame}
+  return frame
+ }
+ transfer:=&typedIRRetainedFormalTransferIndex{bindings:b,frame:getFrame,literal:true}
  for _,f:=range p.Functions{
   if f==nil||p.Function(f.Symbol)!=f||len(f.Blocks)<2||f.Entry==0||int(f.Entry)>=len(f.Blocks){return nil,false}
-  var retainedFrame *typedIRRetainedMethodFrame
   for _,block:=range f.Blocks[1:]{for j,ctor:=range block.Instrs{
    if ctor.Op!=IRMakeClosure{continue}
    if f.Closure!=0||f.InitOwner||f.Decl==nil||f.Body==nil||ctor.Closure==0||ctor.Instance!=f.Instance||
@@ -57,17 +71,27 @@ func prepareTypedIRRegionImmediateClosures(b *typedIRInstanceBindings)(*typedIRR
    if ix.positions[value]!=formation||!ix.instructionAt(formation,ctor){return nil,false}
    use:=ix.base.uses[value]
    if use.forbidden{
-    if retainedFrame==nil{
-     if retainedCensus==nil{retainedCensus=newTypedIRRetainedMethodCensus(p)}
-     retainedFrame=newTypedIRRetainedMethodFrame(ix,retainedCensus)
-     if retainedFrame==nil{return nil,false}
-    }
-    receipt,ok:=retainedFrame.proveLocalCallable(ctor,formation,typedIRRetainedCapturefreeLiteralConstructor,typedIRRetainedCapturefreeLiteralInvocation)
-    if !ok||receipt==nil||receipt.owner!=f||receipt.target==nil||result.targets[receipt.target]||
-       receipt.formation!=formation||len(receipt.sites)!=len(receipt.calls)+1||len(receipt.calls)==0{return nil,false}
+    retainedFrame:=getFrame(f)
+    if retainedFrame==nil{return nil,false}
+    receipt,ok:=retainedFrame.proveLocalCallableWithTransfer(ctor,formation,typedIRRetainedCapturefreeLiteralConstructor,typedIRRetainedCapturefreeLiteralInvocation,transfer)
+    if !ok||receipt==nil||receipt.method||receipt.owner!=f||receipt.target==nil||result.targets[receipt.target]||
+       receipt.formation!=formation{return nil,false}
     target:=receipt.target
-    for k,site:=range receipt.sites{
-     if result.edges[site]!=nil||result.invocations[site]!=nil{return nil,false}
+    count:=len(receipt.calls)+1
+    ownSites:=receipt.sites
+    if edge:=receipt.transfer;edge!=nil{
+     // Retain the real direct helper edge as a direct call. Only its
+     // independently authenticated terminal calls select this literal.
+     group:=edge.group
+     if group==nil||group.graph==nil||edge.graph!=group.graph||group.target!=target||group.helper!=edge.helper||
+        len(group.graph.calls)==0||len(receipt.sites)!=count+len(group.graph.calls){return nil,false}
+     for k,pos:=range group.graph.calls{
+      if receipt.sites[count+k]!=(typedIRParentRegionSite{group.helper,pos.block,pos.index}){return nil,false}
+     }
+     ownSites=receipt.sites[:count]
+    }else if len(receipt.calls)==0||len(receipt.sites)!=count{return nil,false}
+    for k,site:=range ownSites{
+     if site.f!=f||result.edges[site]!=nil||result.invocations[site]!=nil{return nil,false}
      result.edges[site]=target
      if k!=0{result.invocations[site]=target}
     }
@@ -126,6 +150,20 @@ func prepareTypedIRRegionImmediateClosures(b *typedIRInstanceBindings)(*typedIRR
    if result.edges[a]!=nil||result.edges[z]!=nil||result.invocations[z]!=nil{return nil,false}
    result.edges[a]=target;result.edges[z]=target;result.invocations[z]=target;result.targets[target]=true
   }}
+ }
+ if !transfer.completeDirectGroups(){return nil,false}
+ // Publish helper terminals only after the exact physical and lexical
+ // incoming census is complete. Early samples cannot borrow a target.
+ for _,group:=range transfer.groups{
+  if group==nil||group.graph==nil||group.target==nil||len(group.incoming)!=1||
+     !result.targets[group.target]{return nil,false}
+  receipt:=result.retained[group.target]
+  if receipt==nil||receipt.method||receipt.transfer==nil||receipt.transfer.group!=group{return nil,false}
+  for _,pos:=range group.graph.calls{
+   site:=typedIRParentRegionSite{group.helper,pos.block,pos.index}
+   if result.edges[site]!=nil||result.invocations[site]!=nil{return nil,false}
+   result.edges[site]=group.target;result.invocations[site]=group.target
+  }
  }
  if !result.completeCaptureCensus(){return nil,false}
  return result,true
