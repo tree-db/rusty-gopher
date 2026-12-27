@@ -424,24 +424,40 @@ func typedIRRecoverIndexSites(p *IRProgram,q *typedIRInterfacePlanner)(map[typed
 }
 
 func prepareTypedIRRecover(p *IRProgram,q *typedIRInterfacePlanner)*typedIRRecoverPlan{
+ return prepareTypedIRRecoverObserved(p,q,nil)
+}
+
+// Failure-only diagnostic for the same bounded planner. Normal callers
+// supply no observer. It records the current proof stage and physical
+// row, without publishing a partial plan or modifying any admission.
+func prepareTypedIRRecoverObserved(p *IRProgram,q *typedIRInterfacePlanner,note func(string)) (result *typedIRRecoverPlan){
+ stage,detail:="program",""
+ observedFrame:=IRSymbolID(0);observedBlock:=IRBlockID(0);observedIndex:=-1
+ if note!=nil{defer func(){
+  if result==nil{note(fmt.Sprintf("%s: frame=%d block=%d row=%d %s",stage,observedFrame,observedBlock,observedIndex,detail))}
+ }()}
  if p==nil{return nil}
  trigger:=false
  for _,f:=range p.Functions{if f!=nil{for _,block:=range f.Blocks{for _,i:=range block.Instrs{
     if i.Op==IRCall&&i.Symbol!=0&&int(i.Symbol)<len(p.Symbols)&&p.Symbols[i.Symbol].Object==types.Universe.Lookup("recover"){trigger=true}
  }}}}
  if !trigger{return nil}
+ stage="ordinary ownership/profile"
  if !typedIRChannelOrdinaryOwnership(p)||p.Entry==0||p.Function(p.Entry)==nil||p.IntBits!=64||
     p.StockProfile==nil||p.StockProfile.GoVersion!="go1.26.3"||p.StockProfile.GoOS!="linux"||p.StockProfile.GoArch!="amd64"||
     p.StockProfile.GoFlags!=""||p.StockProfile.GoExperiment!=""||p.StockProfile.GoAMD64!="v1"||
     len(p.TestRoots)!=0||p.TestingPackage!=nil||p.TestingType!=nil||p.ownedV7!=nil||
     q==nil||q.program!=p||q.stock==nil||!q.stock.matches(p,q)||q.familyBindings==nil||q.familyBindings.Program!=p||
     q.inventoryPending||len(p.Packages)<2{return nil}
+ stage="exact stock index provider roster"
  indexSites,ok:=typedIRRecoverIndexSites(p,q);if !ok{return nil}
+ stage="exact slice index/view roster"
  sliceIndexes,ok:=typedIRRecoverSliceIndexes(p);if !ok||sliceIndexes!=nil&&len(indexSites)!=0{return nil}
  s:=&typedIRRecoverPlan{program:p,sliceIndexes:sliceIndexes,literals:map[*IRFunction]typedIRRecoverLiteral{},formations:map[typedIRRecoverSite]typedIRRecoverLiteral{},registrations:map[typedIRRecoverSite]typedIRRecoverLiteral{},literalValues:map[*IRFunction]map[IRValueID]bool{},recoverCalls:map[typedIRRecoverSite]IRInstr{},panicCalls:map[typedIRRecoverSite]IRInstr{},defers:map[typedIRRecoverSite]IRInstr{},nilCalls:map[typedIRRecoverSite]IRInstr{},divisions:map[typedIRRecoverSite]IRInstr{},shifts:map[typedIRRecoverSite]IRInstr{},named:map[*IRFunction]bool{},namedRegistrations:map[typedIRRecoverSite]*IRFunction{},errorProjections:map[*IRFunction]*typedIRRecoverErrorProjection{},errorProjectionSites:map[typedIRRecoverSite]*typedIRRecoverErrorProjection{}}
  frames:=map[*IRFunction]*typedIRRecoverFrame{}
  pendingErrorProjections:=map[*IRFunction]*typedIRRecoverErrorProjection{}
  typ:=func(id IRTypeID)types.Type{if id==0||int(id)>=len(p.Types)||p.Types[id].ID!=id{return nil};return p.Types[id].Go}
+ stage="global scalar or exact slice ownership"
  for _,row:=range p.Symbols[1:]{
     if row.Kind==IRSymbolVar&&(row.Global||row.External){
        if row.External||!typedIRRecoverScalar(typ(row.Type))&&(sliceIndexes==nil||row.ID!=sliceIndexes.global||row.Type!=sliceIndexes.typ){return nil}
@@ -450,13 +466,21 @@ func prepareTypedIRRecover(p *IRProgram,q *typedIRInterfacePlanner)*typedIRRecov
     }
  }
  for _,f:=range p.Functions{
+    stage,detail="actual frame shell",""
+    observedFrame,observedBlock,observedIndex=0,0,-1
+    if f!=nil{observedFrame=f.Symbol}
     if f==nil||f.Symbol==0||p.Function(f.Symbol)!=f||f.Receiver!=0||len(f.Results)!=0||len(f.Captures)!=0||len(f.CapturedCells)!=0||
        f.RangeDeferOwner!=0||f.ManualAdapter!=0||f.localResource!=nil||f.Entry==0||int(f.Entry)>=len(f.Blocks)||
        (!f.InitOwner&&f.Body==nil)||(!f.InitOwner&&f.Closure==0&&(f.Decl==nil||f.Decl.Recv!=nil||f.Decl.Type==nil||f.Decl.Type.TypeParams!=nil&&f.Decl.Type.TypeParams.NumFields()!=0)){return nil}
     frame:=&typedIRRecoverFrame{};frames[f]=frame
-    projection,ok:=typedIRRecoverErrorProjectionCandidate(p,q,f)
+    stage="exact checked private error projection"
+    var projection *typedIRRecoverErrorProjection;var ok bool
+    if note==nil{projection,ok=typedIRRecoverErrorProjectionCandidate(p,q,f)}else{
+       projection,ok=typedIRRecoverErrorProjectionCandidateObserved(p,q,f,func(s string){detail=s})
+    }
     if !ok{return nil}
     if projection!=nil{pendingErrorProjections[f]=projection}
+    stage,detail="typed formal/local roster",""
     locals:=map[IRSymbolID]bool{}
     for _,id:=range f.Params{if id==0||int(id)>=len(p.Symbols)||!typedIRRecoverScalar(typ(p.Symbols[id].Type)){return nil};locals[id]=true}
     for _,id:=range f.Locals{
@@ -467,6 +491,7 @@ func prepareTypedIRRecover(p *IRProgram,q *typedIRInterfacePlanner)*typedIRRecov
     valueType:=func(id IRValueID)types.Type{
        if id==0||int(id)>=len(f.Values)||f.Values[id].ID!=id{return nil};return typ(f.Values[id].Type)
     }
+    stage="typed physical value roster"
     for j,v:=range f.Values{
        if j==0{continue}
        t:=valueType(v.ID)
@@ -483,10 +508,13 @@ func prepareTypedIRRecover(p *IRProgram,q *typedIRInterfacePlanner)*typedIRRecov
        row:=p.Symbols[x.Symbol]
        return x,row.Kind==IRSymbolVar&&!row.External&&typedIRRecoverSame(p,row.Type,x.Type)&&(locals[x.Symbol]||row.Global&&(typedIRRecoverScalar(typ(row.Type))||sliceIndexes!=nil&&x.Symbol==sliceIndexes.global&&x.Type==sliceIndexes.typ))
     }
+    stage="physical local/global place roster"
     for j,x:=range f.Places{if j!=0{if _,ok:=place(x.ID);!ok||x.ID!=IRPlaceID(j){return nil}}}
     defs:=map[IRValueID]typedIRRecoverSite{}
     uses:=map[IRValueID][]typedIRRecoverSite{}
     for _,block:=range f.Blocks[1:]{
+       stage="physical block/terminator"
+       observedBlock,observedIndex=block.ID,-1
        if block.ID==0||int(block.ID)>=len(f.Blocks){return nil}
        switch block.Term.Kind{
        case IRJump,IRUnreachable:
@@ -499,6 +527,8 @@ func prepareTypedIRRecover(p *IRProgram,q *typedIRInterfacePlanner)*typedIRRecov
        default:return nil
        }
        for j,i:=range block.Instrs{
+          stage="physical instruction metadata/definitions/uses"
+          observedIndex=j
           k:=typedIRRecoverSite{f,block.ID,j}
           // Only the independently checked exact direct two-index view
           // may carry source bound metadata in this recovery plan.
@@ -512,6 +542,7 @@ func prepareTypedIRRecover(p *IRProgram,q *typedIRInterfacePlanner)*typedIRRecov
           for _,id:=range i.Places{if _,ok:=place(id);!ok{return nil}}
           if i.Symbol!=0&&int(i.Symbol)>=len(p.Symbols){return nil}
           scalar:=func(vs []IRValueID)bool{for _,v:=range vs{if !typedIRRecoverScalar(valueType(v)){return false}};return true}
+          stage="physical instruction opcode/source receipt"
           switch i.Op{
           case IRConst:
              if len(i.Results)!=1||!scalar(i.Results)||i.Constant==nil||len(i.Inputs)!=0{return nil}
@@ -623,9 +654,13 @@ func prepareTypedIRRecover(p *IRProgram,q *typedIRInterfacePlanner)*typedIRRecov
           }
        }
     }
+    stage="complete physical definition roster"
+    observedBlock,observedIndex=0,-1
     for j,v:=range f.Values{if j!=0{if _,ok:=defs[v.ID];!ok{return nil}}}
+    stage="indirect deferred literal or nil-call formation"
     for _,block:=range f.Blocks[1:]{for j,d:=range block.Instrs{
        if d.Op!=IRDefer||d.Callee==0{continue}
+       observedBlock,observedIndex=block.ID,j
        reg:=typedIRRecoverSite{f,block.ID,j};form,ok:=defs[d.Callee];if !ok{return nil}
        i:=f.Blocks[form.block].Instrs[form.index]
        if i.Op==IRMakeClosure{
@@ -644,7 +679,9 @@ func prepareTypedIRRecover(p *IRProgram,q *typedIRInterfacePlanner)*typedIRRecov
           frame.nilSites=append(frame.nilSites,reg)
        }
     }}
+    stage="ordinary indirect nil-call source"
     for _,call:=range frame.callNilSites{
+       observedBlock,observedIndex=call.block,call.index
        d:=f.Blocks[call.block].Instrs[call.index]
        form,ok:=defs[d.Callee];if !ok||form.owner!=f{return nil}
        i:=f.Blocks[form.block].Instrs[form.index]
@@ -653,14 +690,22 @@ func prepareTypedIRRecover(p *IRProgram,q *typedIRInterfacePlanner)*typedIRRecov
        if !typedIRRecoverOrdinaryIndirectSource(p,q,f,d){return nil}
     }
     // No literal formation can be used in an ordinary callable slot.
+    stage="complete literal formation census"
     for _,block:=range f.Blocks[1:]{for j,i:=range block.Instrs{if i.Op==IRMakeClosure{if _,ok:=s.formations[typedIRRecoverSite{f,block.ID,j}];!ok{return nil}}}}
  }
- if len(indexSites)!=0||!typedIRRecoverNamedContexts(p,q,s,frames,pendingErrorProjections)||
-    !typedIRRecoverGrantErrorProjections(p,s,frames,pendingErrorProjections){return nil}
+ observedFrame,observedBlock,observedIndex=0,0,-1
+ stage="complete stock provider use census"
+ if len(indexSites)!=0{return nil}
+ stage="whole named callback source/registration contexts"
+ if !typedIRRecoverNamedContexts(p,q,s,frames,pendingErrorProjections){return nil}
+ stage="closed named runtime-error owner/projection grants"
+ if !typedIRRecoverGrantErrorProjections(p,s,frames,pendingErrorProjections){return nil}
  // All closure shells belong to one exact nonescaping literal formation;
  // all ordinary directly deferred/formed nil-capable targets are verified
  // trap-free and have no recover access or their own defer queue.
+ stage="complete ordinary deferred target and literal ownership"
  for f,a:=range frames{
+    observedFrame=f.Symbol
     if f.Closure!=0{if _,ok:=s.literals[f];!ok{return nil}}
     for _,target:=range append(append([]*IRFunction(nil),a.callbacks...),a.funcTargets...){
        b:=frames[target];if b==nil||len(b.recoverSites)!=0&&!s.named[target]||b.defers!=0{return nil}
@@ -680,13 +725,16 @@ func prepareTypedIRRecover(p *IRProgram,q *typedIRInterfacePlanner)*typedIRRecov
     for _,x:=range edges{if !walk(x){return false};v=v||may[x]}
     delete(active,f);done[f]=true;may[f]=v;return true
  }
- for f:=range frames{if !walk(f){return nil}}
+ stage="complete acyclic invocation/trap graph"
+ for f:=range frames{observedFrame=f.Symbol;if !walk(f){return nil}}
+ observedFrame=0
  // A recovered panic replaced by a fresh literal can retain the older
  // panic in the fatal runtime transcript. Go separately detects re-panic
  // by actual interface representation identity, not by string bytes.
  // This profile cannot reconstruct that identity; prove distinct checked
  // constant strings for all potential chained markers and no reentered
  // replacement registration. Nil-call markers are a different Go type.
+ stage="literal replacement registration/once-only proof"
  replacement:=false
  for f,literal:=range s.literals{
     if len(frames[f].panicSites)==0{continue}
@@ -698,6 +746,7 @@ func prepareTypedIRRecover(p *IRProgram,q *typedIRInterfacePlanner)*typedIRRecov
  // deferred callbacks and their callees are trap-free; the separately
  // source/queue-proved error observer may begin its own fresh string
  // guard only after direct recovery consumed a runtime error (or none).
+ stage="bounded arithmetic profile/startup exclusions"
  if len(s.divisions)!=0||len(s.shifts)!=0{
     // An explicit init could also reach a guarded trap transitively before
     // the ordinary recovery context is established. No such startup
@@ -706,6 +755,7 @@ func prepareTypedIRRecover(p *IRProgram,q *typedIRInterfacePlanner)*typedIRRecov
     if replacement||len(s.literals)!=0||len(s.nilCalls)!=0{return nil}
     for _,a:=range frames{if len(a.nilSites)!=0{return nil}}
  }
+ stage="bounded negative shift SDK/profile"
  if len(s.shifts)!=0{
     // This separate signed shift profile adds only its own typed Go
     // panic class. Reuse the actual pinned runtime panicshift source
@@ -714,10 +764,12 @@ func prepareTypedIRRecover(p *IRProgram,q *typedIRInterfacePlanner)*typedIRRecov
     pkg:=p.SourcePackage(1)
     if pkg==nil||pkg.Type==nil||pkg.Info==nil||len(pkg.Type.Imports())!=0||len(pkg.Info.InitOrder)!=0||len(p.Packages[1].InitOrder)!=0{return nil}
  }
+ stage="bounded slice index/view profile"
  if sliceIndexes!=nil{
     if replacement||len(s.divisions)!=0||len(s.shifts)!=0||len(s.literals)!=0||len(s.nilCalls)!=0{return nil}
     for _,a:=range frames{if len(a.nilSites)!=0{return nil}}
  }
+ stage="distinct literal replacement markers"
  if replacement{
     values:=map[string]bool{}
     for site,i:=range s.panicCalls{
@@ -730,7 +782,9 @@ func prepareTypedIRRecover(p *IRProgram,q *typedIRInterfacePlanner)*typedIRRecov
        if values[str]{return nil};values[str]=true
     }
  }
+ stage="callback/callee trap and registration restrictions"
  for f,a:=range frames{
+    observedFrame=f.Symbol
     for _,target:=range a.callbacks{if may[target]&&!s.errorGuardCallback(f,target){return nil}}
     for _,target:=range a.funcTargets{if may[target]{return nil}}
     if s.errorProjections[f]!=nil{
@@ -758,6 +812,8 @@ func prepareTypedIRRecover(p *IRProgram,q *typedIRInterfacePlanner)*typedIRRecov
        // that no signal escapes the completed recovery.
     }
  }
+ stage="whole nil-signal safety"
+ observedFrame,observedBlock,observedIndex=0,0,-1
  if !typedIRRecoverNilSignalSafe(p,q,s,frames){return nil}
  return s
 }

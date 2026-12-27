@@ -209,7 +209,11 @@ func typedIRRecoverErrorProjectionCandidateObserved(p *IRProgram,q *typedIRInter
  if recoverOp.Callee!=0||len(recoverOp.Inputs)!=0||len(recoverOp.Results)!=1||!typedIRRecoveryObservationType(typ(recoverOp.Results[0]))||
     !typedIRRecoverBuiltinSource(p,f,recoverOp,types.Universe.Lookup("recover"))||
     len(storeOp.Inputs)!=1||storeOp.Inputs[0]!=recoverOp.Results[0]||len(storeOp.Results)!=0||!typedIRRecoverDominates(f,recovery,store)||
-    nilOp.Token!=token.EQL&&nilOp.Token!=token.NEQ||len(nilOp.Results)!=1||!same(typ(nilOp.Results[0]),types.Typ[types.Bool]){return fail()}
+    nilOp.Token!=token.EQL&&nilOp.Token!=token.NEQ||len(nilOp.Results)!=1{return fail()}
+ stage="exact predeclared nil test Boolean type"
+ nilType:=typ(nilOp.Results[0])
+ if !same(nilType,types.Typ[types.Bool])&&!same(nilType,types.Typ[types.UntypedBool])||
+    nilOp.Type==0||int(nilOp.Type)>=len(p.Types)||!same(p.Types[nilOp.Type].Go,nilType){return fail()}
  stage="actual whole observation loads"
  assertLoad,nilLoad:=defs[a.Inputs[0]],defs[nilOp.Inputs[0]]
  assertLoadOp,ok:=opAt(assertLoad);nilLoadOp,yes:=opAt(nilLoad)
@@ -256,7 +260,7 @@ func typedIRRecoverErrorProjectionCandidateObserved(p *IRProgram,q *typedIRInter
  })
  if bound==nil||binding==nil||bindCount!=1||guard==nil||guardCount!=1||nilID==nil||nilID==assertID||usesCount!=2||
     declOp.Span!=p.SpanNode(binding)||storeOp.Span!=p.SpanNode(binding)||
-    p.SpanNode(nilID)!=nilLoadOp.Span{return fail()}
+    p.SpanNode(nilID)!=nilLoadOp.Span||!same(source.Info.TypeOf(guard.Cond),nilType){return fail()}
  stage="actual original nil test branch"
  term:=f.Blocks[nilTest.block].Term
  if term.Kind!=IRBranch||term.UseResultSlots||len(term.Inputs)!=1||term.Inputs[0]!=nilOp.Results[0]||

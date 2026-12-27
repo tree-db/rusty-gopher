@@ -51,12 +51,13 @@ func TestTypedIRNamedRuntimeErrorProjectionSource(t *testing.T){
  structural,ok:=typedIRRecoverProjectionReach(candidate.owner,nilBlock,0,0,nil)
  if !ok{t.Fatal("actual structural nil-side CFG unavailable")}
  t.Logf("actual original nil edge structural reach to assertion: %t; exact checked no-return source projection admitted",structural[candidate.assertion.block])
- plan:=prepareTypedIRRecover(p,q)
+ var wholeStage string
+ plan:=prepareTypedIRRecoverObserved(p,q,func(detail string){wholeStage=detail})
  if plan==nil||len(plan.errorProjections)!=1||len(plan.errorProjectionSites)!=2||len(plan.named)!=1||
     len(plan.namedRegistrations)!=1||len(plan.recoverCalls)!=1||len(plan.divisions)!=1||len(plan.panicCalls)!=2||
     len(plan.literals)!=0||len(plan.nilCalls)!=0{
   typedIRNamedRuntimeErrorPhysicalDiagnostic(t,p,q,candidate.owner)
-  t.Fatal("actual whole named registration/runtime-owner plan missing after exact source projection succeeded")
+  t.Fatalf("actual whole named registration/runtime-owner plan missing after exact source projection succeeded: %s",wholeStage)
  }
  var owner *IRFunction;var proof *typedIRRecoverErrorProjection
  for f,r:=range plan.errorProjections{owner,proof=f,r}
