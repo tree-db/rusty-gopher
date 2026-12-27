@@ -176,15 +176,16 @@ func typedIROwnedFactoryAlternateGateCoverage(p *IRProgram,f *typedIROwnedV11Fac
         sig,ok:=n.origin.Type().(*types.Signature);if !ok{return fail("actual selected forwarding signature")}
         for j:=0;j<sig.Results().Len();j++{if sig.Results().At(j).Name()!=""{return fail("unnamed forwarding result custody")}}
         nodes[row.ID]=n
-        problem:=false
+        problem,async:=false,false
         ast.Inspect(n.decl.Body,func(v ast.Node)bool{
-            switch v.(type){case *ast.FuncLit,*ast.DeferStmt:problem=true;return false}
+            switch v.(type){case *ast.GoStmt:async=true;return false;case *ast.FuncLit,*ast.DeferStmt:problem=true;return false}
             ret,ok:=v.(*ast.ReturnStmt);if !ok{return true}
             sp:=p.Span(n.file,ret)
             if sp.File==0||actual[sp].ret!=nil{problem=true;return false}
             actual[sp]=typedIROwnedFactoryActualReturn{node:n,ret:ret}
             return true
         })
+        if async{return fail("actual forwarding chain without asynchronous calls")}
         if problem{return fail("unique nonnested actual source returns without deferred result effects")}
     }
     gate:=nodes[f.RootGate.Declaration.ID]
@@ -538,23 +539,13 @@ func typedIROwnedFactoryRootInputFor(p *IRProgram, f *typedIROwnedV11FactorySour
         problem:=""
         strict:=ancestors[n.row.ID]&&n.origin!=entry
         allowedReceiverUses:=map[*ast.Ident]bool{}
-        directReceiverMethods:=map[*ast.SelectorExpr]bool{}
         if strict{ast.Inspect(n.decl.Body,func(x ast.Node)bool{
-            if call,ok:=x.(*ast.CallExpr);ok{
-                target,sel:=typedIROwnedFactoryTarget(info,call)
-                if target!=nil&&sel!=nil&&typedIROwnedLifecycleLocal(info,sel.X,recv){
-                    selection:=info.Selections[sel]
-                    if selection!=nil&&selection.Kind()==types.MethodVal&&selection.Obj()==target&&info.Uses[sel.Sel]==target{directReceiverMethods[sel]=true}
-                }
-            }
             if sel,ok:=x.(*ast.SelectorExpr);ok{if id:=localID(info,sel.X,recv);id!=nil{
                 allowedReceiverUses[id]=true
                 if !rootField(info,sel,recv){unprovedReceiverSelections[sel]=true}
             }}
             return true
-        })
-        for sel:=range directReceiverMethods{delete(unprovedReceiverSelections,sel)}
-        }
+        })}
         ast.Inspect(n.decl.Body,func(x ast.Node)bool{
             if problem!=""{return false}
             // No direct replacement, address-taking, or root-field store
@@ -630,8 +621,14 @@ func typedIROwnedFactoryRootInputFor(p *IRProgram, f *typedIROwnedV11FactorySour
     for _,origin:=range []*types.Func{getter,spec.Loader}{
         if origin==nil{continue}
         n,e:=typedIROwnedFactoryNodeFor(p,origin);if e!=nil{return nil,e}
-        problem:=false
-        ast.Inspect(n.decl.Body,func(x ast.Node)bool{if problem{return false};if sel,ok:=x.(*ast.SelectorExpr);ok&&!collectRef(n.pkg.Info,sel){problem=true};return !problem})
+        problem,async:=false,false
+        ast.Inspect(n.decl.Body,func(x ast.Node)bool{
+            if problem||async{return false}
+            if _,ok:=x.(*ast.GoStmt);ok{async=true;return false}
+            if sel,ok:=x.(*ast.SelectorExpr);ok&&!collectRef(n.pkg.Info,sel){problem=true}
+            return !problem
+        })
+        if async{return fail("actual root dependency without asynchronous calls")}
         if problem{return fail("different actual selected method reference identity")}
     }
     // Every actual source reference to a selected factory or root
@@ -640,6 +637,10 @@ func typedIROwnedFactoryRootInputFor(p *IRProgram, f *typedIROwnedV11FactorySour
     // while the valid direct gate site remains present.
     if len(selectedMethodRefs)!=len(checkedDirectMethodRefs){return fail("unproved selected factory method reference")}
     for ref:=range selectedMethodRefs{if !checkedDirectMethodRefs[ref]{return fail("unproved selected factory method reference")}}
+    // No arbitrary direct method can clear a strict receiver use. Only
+    // an independently validated existing forwarding edge or the exact
+    // selected loader has the actual source role required here.
+    for sel:=range checkedDirectMethodRefs{delete(unprovedReceiverSelections,sel)}
     if len(unprovedReceiverSelections)!=0{return fail("unproved receiver-derived field or method access in gate corridor")}
     if len(actualFieldReads)!=len(qualifiedFieldReads){return fail("unproved direct root field use in gate corridor")}
     for a:=range actualFieldReads{if !qualifiedFieldReads[a]{return fail("unproved direct root field use in gate corridor")}}
