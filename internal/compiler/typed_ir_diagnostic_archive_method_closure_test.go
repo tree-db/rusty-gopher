@@ -18,6 +18,11 @@ func TestTypedIRArchiveDiagnosticFocusedTwoMethodClosure(t *testing.T){
     archiveTestProfile(t)
     source:=
 `package base
+import "unsafe"
+// This unentered source marker forces the ordinary archive preflight
+// refusal, as the existing focused-source fixture does. No unsafe body
+// is part of either checked method or executed.
+func ClosureUnenteredUnsafe(p *byte) unsafe.Pointer { return unsafe.Pointer(p) }
 type ClosureValue struct { parts [2]uint32; valid bool }
 type ClosureEntry struct { tag uint8; data []ClosureValue }
 type ClosureOwner struct { pad bool; records []ClosureEntry }
