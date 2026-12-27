@@ -7,8 +7,9 @@ import (
 	"go/types"
 )
 
-// The exact canonical stock SortFunc provider. No user source body,
-// name, fixture or comparator shape selects this operation. Its Go
+// The exact canonical stock ordered-slices provider. Existing SortFunc
+// and direct numeric BinarySearch have distinct checked operations.
+// No user source body, fixture or comparator shape selects them. Its Go
 // function and concrete instance are independently checked before
 // the already authorized stock source implementation is bound.
 //
@@ -22,12 +23,15 @@ type typedIRSlicesSortCall struct {
 	signature IRTypeID
 	params    [2]IRTypeID
 	elem      IRTypeID
+	binarySearch bool
+	basic types.BasicKind // only for the direct scalar BinarySearch operation
 }
 
 type preparedTypedIRSlicesSort struct {
 	stock     *preparedTypedIRStock
 	owner     *types.Package
 	inventory *typedIRStockInventoryReceipt
+	cmpInventory *typedIRStockInventoryReceipt // direct scalar search's exact cmp dependency
 	sourceSpec typedIRStockInventorySpec
 	calls     map[IRSymbolID]typedIRSlicesSortCall
 	usedBy    map[*IRFunction]map[IRSymbolID]bool
@@ -45,7 +49,7 @@ func typedIRSlicesSortCandidate(s *preparedTypedIRStock, id IRSymbolID) (*types.
 	row := p.Symbols[id]
 	fn, _ := row.Object.(*types.Func)
 	if fn == nil || fn.Pkg() == nil || fn.Pkg().Path() != "slices" ||
-		fn.Name() != "SortFunc" || !p.StockPaths[fn.Pkg().Path()] || p.packageIDs[fn.Pkg()] != 0 {
+		(fn.Name() != "SortFunc" && fn.Name() != "BinarySearch") || !p.StockPaths[fn.Pkg().Path()] || p.packageIDs[fn.Pkg()] != 0 {
 		return nil, nil
 	}
 	stock, err := s.owner.actualStockPackage("slices")
@@ -53,7 +57,7 @@ func typedIRSlicesSortCandidate(s *preparedTypedIRStock, id IRSymbolID) (*types.
 		return nil, err
 	}
 	if stock == nil || stock != fn.Pkg() || !stock.Complete() ||
-		stock.Scope().Lookup("SortFunc") != fn || fn.Origin() != fn ||
+		stock.Scope().Lookup(fn.Name()) != fn || fn.Origin() != fn ||
 		row.ID != id || row.Kind != IRSymbolFunc || !row.External {
 		return nil, fmt.Errorf("stock SortFunc lacks its actual canonical checked declaration")
 	}
@@ -66,6 +70,7 @@ func typedIRSlicesSortCandidate(s *preparedTypedIRStock, id IRSymbolID) (*types.
 func typedIRSlicesSortActual(s *preparedTypedIRStock,
 	i IRInstr, fn *types.Func) (typedIRSlicesSortCall, error) {
 	var out typedIRSlicesSortCall
+	if fn.Name()=="BinarySearch" { return typedIRSlicesBinarySearchActual(s,i,fn) }
 	p := s.program
 	row := p.Symbols[i.Symbol]
 	if err := s.checkExternalInstance(i); err != nil {
@@ -133,6 +138,61 @@ func typedIRSlicesSortActual(s *preparedTypedIRStock,
 	return out, nil
 }
 
+// The new operation is bounded to direct ordinary numeric calls. The
+// existing SortFunc callable/retained scope is left unchanged.
+func typedIRSlicesBinarySearchActual(s *preparedTypedIRStock,i IRInstr,fn *types.Func)(typedIRSlicesSortCall,error){
+    var out typedIRSlicesSortCall
+    p:=s.program
+    row:=p.Symbols[i.Symbol]
+    if !typedIRMathPureOrdinaryCommand(p,s.profile)||p.IntBits!=64||p.GoSizes==nil||p.GoSizes.Sizeof(types.Typ[types.Int])!=8||row.Type==0||int(row.Type)>=len(p.Types){
+        return out,fmt.Errorf("stock BinarySearch needs its actual ordinary checked 64-bit command profile")
+    }
+    if err:=s.checkExternalInstance(i);err!=nil{return out,err}
+    declared,sig:=typedIRStockFunctionSignatures(fn,p.Types[row.Type].Go)
+    if declared==nil||sig==nil||declared.Variadic()||sig.Variadic()||typedIRParamLen(declared.TypeParams())!=2||typedIRParamLen(sig.TypeParams())!=0||
+        declared.Params().Len()!=2||sig.Params().Len()!=2||declared.Results().Len()!=2||sig.Results().Len()!=2||
+        !types.Identical(declared.Params().At(0).Type(),declared.TypeParams().At(0))||
+        !types.Identical(declared.Params().At(1).Type(),declared.TypeParams().At(1))||
+        !types.Identical(declared.Results().At(0).Type(),types.Typ[types.Int])||!types.Identical(declared.Results().At(1).Type(),types.Typ[types.Bool])||
+        !types.Identical(sig.Results().At(0).Type(),types.Typ[types.Int])||!types.Identical(sig.Results().At(1).Type(),types.Typ[types.Bool]){
+        return out,fmt.Errorf("different exact stock BinarySearch callable signature")
+    }
+    // The checked constraint, not export-data's potentially incomplete
+    // Imports enumeration, identifies the canonical cmp dependency.
+    ordered,ok:=types.Unalias(declared.TypeParams().At(1).Constraint()).(*types.Named)
+    if !ok||ordered.Obj()==nil||ordered.Obj().Pkg()==nil||ordered.Obj().Pkg().Path()!="cmp"||ordered.Obj().Name()!="Ordered"||
+        ordered.Obj().Pkg().Scope().Lookup("Ordered")!=ordered.Obj(){
+        return out,fmt.Errorf("different stock BinarySearch checked cmp.Ordered constraint")
+    }
+    sliceType:=sig.Params().At(0).Type()
+    slice,ok:=sliceType.Underlying().(*types.Slice)
+    if !ok||!types.Identical(sig.Params().At(1).Type(),slice.Elem()){
+        return out,fmt.Errorf("stock BinarySearch requires its actual same-element slice and target")
+    }
+    elem:=slice.Elem()
+    basic,ok:=elem.Underlying().(*types.Basic)
+    if !ok{return out,fmt.Errorf("stock BinarySearch requires a checked numeric scalar")}
+    switch basic.Kind(){
+    case types.Int,types.Int8,types.Int16,types.Int32,types.Int64,types.Uint,types.Uint8,types.Uint16,types.Uint32,types.Uint64,types.Float32,types.Float64:
+    default:return out,fmt.Errorf("stock BinarySearch requires a checked numeric scalar")
+    }
+    args:=[]types.Type{sliceType,elem}
+    instance:=s.bindings.Graph.Instance(i.Instance)
+    if instance==nil||len(instance.Args)!=2{return out,fmt.Errorf("stock BinarySearch lacks both checked type arguments")}
+    dict:=newTypedIRSubstitution(types.NewContext(),nil)
+    for j,arg:=range args{
+        if !types.Identical(instance.Args[j],arg){return out,fmt.Errorf("stock BinarySearch checked type argument differs")}
+        if _,err:=dict.Type(arg);err!=nil{return out,err}
+    }
+    actual,err:=types.Instantiate(types.NewContext(),declared,args,true)
+    if err!=nil||!types.Identical(actual,sig){return out,fmt.Errorf("stock BinarySearch concrete instantiation differs: %v",err)}
+    out=typedIRSlicesSortCall{symbol:i.Symbol,instance:i.Instance,origin:fn,signature:row.Type,binarySearch:true,basic:basic.Kind()}
+    for j:=range out.params{out.params[j],err=typedIRSlicesExistingType(p,sig.Params().At(j).Type());if err!=nil{return typedIRSlicesSortCall{},err}}
+    out.elem,err=typedIRSlicesExistingType(p,elem)
+    if err!=nil{return typedIRSlicesSortCall{},err}
+    return out,nil
+}
+
 func (p *preparedTypedIRSlicesSort) checkSite(f *IRFunction, i IRInstr,
 	c typedIRSlicesSortCall) error {
 	s := p.stock
@@ -161,6 +221,20 @@ func (p *preparedTypedIRSlicesSort) checkSite(f *IRFunction, i IRInstr,
 	if !found || p.owner != c.origin.Pkg() {
 		return fmt.Errorf("stock SortFunc lacks actual direct source import")
 	}
+	if c.binarySearch{
+        if i.Op!=IRCall||i.Token!=0||i.Constant!=nil||i.BoundMask!=0||len(i.CompositeKeys)!=0||len(i.SelectCases)!=0||i.SelectDefault||i.Index!=0||
+            len(i.Inputs)!=2||(len(i.Results)!=0&&len(i.Results)!=2){
+            return fmt.Errorf("stock BinarySearch requires an actual direct numeric call with two or discarded results")
+        }
+        for j,id:=range i.Inputs{t,err:=typedIRSlicesValueType(f,id);if err!=nil{return err};if !typedIRSlicesSameType(program,t,c.params[j]){return fmt.Errorf("stock BinarySearch operand differs from checked formal")}}
+        for j,id:=range i.Results{
+            t,err:=typedIRSlicesValueType(f,id);if err!=nil{return err}
+            if t==0||int(t)>=len(program.Types)||program.Types[t].Go==nil||!types.Identical(program.Types[t].Go,[]types.Type{types.Typ[types.Int],types.Typ[types.Bool]}[j]){
+                return fmt.Errorf("stock BinarySearch result differs from checked int,bool")
+            }
+        }
+        return nil
+    }
 	switch i.Op {
 	case IRCall:
 		if len(i.Inputs) != len(c.params) || len(i.Results) != 0 {
@@ -269,6 +343,10 @@ func scanTypedIRSlicesSort(s *preparedTypedIRStock,
 			return nil, err
 		}
 		p.inventory = inventory
+		for _,call:=range p.calls{if call.binarySearch{
+			p.cmpInventory,err=authenticateTypedIRStockInventory(s.profile,typedIRStockCmpSourceSpec())
+			if err!=nil{return nil,err};break
+		}}
 	}
 	return p, nil
 }
@@ -346,7 +424,8 @@ func (p *preparedTypedIRSlicesSort) recheck(s *preparedTypedIRStock) error {
 	}
 	if next.owner != p.owner || next.used() != p.used() ||
 		len(next.calls) != len(p.calls) || len(next.usedBy) != len(p.usedBy) ||
-		(p.used() && !p.inventory.same(next.inventory)) {
+		(p.used() && !p.inventory.same(next.inventory)) ||
+        (p.cmpInventory==nil)!=(next.cmpInventory==nil) || (p.cmpInventory!=nil&&!p.cmpInventory.same(next.cmpInventory)) {
 		return fmt.Errorf("different final stock SortFunc source or call ledger")
 	}
 	for symbol, call := range p.calls {
@@ -372,6 +451,20 @@ func (p *preparedTypedIRSlicesSort) callExpr(e irRustEmitter,
 	if len(args) != 2 {
 		return "", fmt.Errorf("different stock SortFunc actual argument arity")
 	}
+	if c.binarySearch{
+        // Sample the checked descriptor and target exactly once. The
+        // lower-bound midpoint cannot overflow (0 <= lo <= hi <= len).
+        // The same Go ordered scalar comparator places all NaNs first,
+        // unlike Rust total_cmp. Final Go equality treats signed zeros
+        // as equal and both NaNs as found. No arbitrary callback enters.
+        less,err:=typedIRNativeOrderedCompareExpr(c.basic,"_g_search_slice.get(_g_search_h)","_g_search_target.clone()",true)
+        if err!=nil{return "",err}
+        final:="_g_search_slice.get(_g_search_lo) == _g_search_target"
+        if c.basic==types.Float32||c.basic==types.Float64{
+            final+=" || (_g_search_slice.get(_g_search_lo).is_nan() && _g_search_target.is_nan())"
+        }
+        return "{ let _g_search_slice = "+args[0]+"; let _g_search_target = "+args[1]+"; let _g_search_n = _g_search_slice.len(); let mut _g_search_lo: i64 = 0; let mut _g_search_hi = _g_search_n; while _g_search_lo < _g_search_hi { let _g_search_h = _g_search_lo + (_g_search_hi - _g_search_lo) / 2; if "+less+" { _g_search_lo = _g_search_h + 1; } else { _g_search_hi = _g_search_h; } } (_g_search_lo, _g_search_lo < _g_search_n && ("+final+")) }",nil
+    }
 	rt, err := e.rustType(c.elem)
 	if err != nil {
 		return "", err
@@ -439,5 +532,9 @@ func (p *preparedTypedIRSlicesSort) assets(s *preparedTypedIRStock,
 	if !bytes.Equal(sharedLicense, typedIRSlicesEqualLicense) {
 		return nil, fmt.Errorf("different shared Go license for native stock SortFunc")
 	}
-	return typedIRSlicesSortRuntime, nil
+	// A direct scalar search is inline Rust; only actual SortFunc
+    // usage needs the existing native SortFunc module. The final source
+    // and call-ledger revalidation above is required in either case.
+    for _,call:=range p.calls{if !call.binarySearch{return typedIRSlicesSortRuntime,nil}}
+    return nil,nil
 }
