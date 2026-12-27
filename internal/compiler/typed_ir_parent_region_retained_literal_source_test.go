@@ -51,6 +51,7 @@ func TestTypedIRRetainedCapturefreeLiteralParitySource(t *testing.T){
  }
  targets:=map[string]*IRFunction{}
  callStores:=map[string]typedIRStaticCallablePosition{}
+ callInvocations:=map[string]typedIRStaticCallablePosition{}
  for target,receipt:=range proof.retained{
   if receipt==nil||receipt.owner!=entry||receipt.target!=target||len(receipt.loads)!=2||len(receipt.calls)!=2||
      len(receipt.sites)!=3||!r.slot(entry,receipt.slot)||!r.owns(target)||len(target.Captures)+len(target.CapturedCells)!=0{
@@ -92,12 +93,14 @@ func TestTypedIRRetainedCapturefreeLiteralParitySource(t *testing.T){
       delta.Op!=IRConst||delta.Constant==nil{t.Fatal("actual repeated call argument alias/scalar differs")}
    n,ok:=constant.Int64Val(delta.Constant);name:=""
    if mode=="add"{if n==3{name="a"}else if n==4{name="c"}}else{if n==2{name="b"}else if n==3{name="d"}}
-   if !ok||name==""||callStores[name].block!=0{t.Fatal("actual distinct target and delta roster differs",mode,n)}
+   if !ok||name==""||callStores[name].block!=0||callInvocations[name].block!=0{
+    t.Fatal("actual distinct target and delta roster differs",mode,n)
+   }
    uses:=frame.inputUses[call.Results[0]];if len(uses)!=1||frame.nonInput[call.Results[0]]{t.Fatal("actual materialized alias result store missing")}
    save,ok:=frame.instruction(uses[0]);if !ok||save.Op!=IRStore||len(save.Places)!=1||
       entry.Places[save.Places[0]].Symbol!=slots[name]||!ix.dominates(invoke,uses[0]){
     t.Fatal("actual materialized result not stored in its distinct caller alias")
-   };callStores[name]=uses[0]
+   };callStores[name]=uses[0];callInvocations[name]=invoke
   }
   defs:=map[IRValueID]IRInstr{};positions:=map[IRValueID]typedIRStaticCallablePosition{}
   for _,block:=range target.Blocks[1:]{for j,i:=range block.Instrs{for _,v:=range i.Results{
@@ -138,9 +141,14 @@ func TestTypedIRRetainedCapturefreeLiteralParitySource(t *testing.T){
  }
  if targets["add"]==nil||targets["multiply"]==nil||targets["add"]==targets["multiply"]||
     !types.Identical(directFamilySignature(p,targets["add"].Signature),directFamilySignature(p,targets["multiply"].Signature))||
-    len(callStores)!=4{t.Fatal("actual two distinct equal-signature target identities missing")}
+    len(callStores)!=4||len(callInvocations)!=4{t.Fatal("actual two distinct equal-signature target identities missing")}
  chronology:=[]string{"a","b","c","d"}
- for k:=1;k<len(chronology);k++{if !ix.dominates(callStores[chronology[k-1]],callStores[chronology[k]]){t.Fatal("actual alias calls not in checked order")}}
+ for k,name:=range chronology{
+  if !ix.dominates(callInvocations[name],callStores[name])||
+     k!=0&&!ix.dominates(callStores[chronology[k-1]],callInvocations[name]){
+   t.Fatal("actual alias mutating calls/results not in checked order",name)
+  }
+ }
  snapshots:=map[string]typedIRStaticCallablePosition{};mutations:=map[string]typedIRStaticCallablePosition{};var printAt typedIRStaticCallablePosition
  workers,prints:=0,0
  for _,block:=range entry.Blocks[1:]{for j,i:=range block.Instrs{
@@ -191,8 +199,12 @@ func TestTypedIRRetainedCapturefreeLiteralParitySource(t *testing.T){
    v,ok:=ix.producer(i.Inputs[14]);if !ok||v.Op!=IRTypeAssert||len(v.Inputs)!=1||r.value(entry,v.Inputs[0]){t.Fatal("actual independent shared result missing")}
   }
  }}
- if workers!=1||prints!=1||len(snapshots)!=4||len(mutations)!=2||!ix.dominates(snapshots["first"],callStores["b"])||
-    !ix.dominates(snapshots["second"],callStores["c"])||!ix.dominates(snapshots["third"],callStores["d"])||
+ // Each new mutation occurs at its actual invocation, not when its
+ // alias result is saved. The materialized intermediate snapshots must
+ // precede the next invocation itself; a late result store is not a
+ // proof of the earlier sample.
+ if workers!=1||prints!=1||len(snapshots)!=4||len(mutations)!=2||!ix.dominates(snapshots["first"],callInvocations["b"])||
+    !ix.dominates(snapshots["second"],callInvocations["c"])||!ix.dominates(snapshots["third"],callInvocations["d"])||
     !ix.dominates(snapshots["fourth"],mutations["a"])||!ix.dominates(mutations["a"],mutations["b"])||!ix.dominates(mutations["b"],printAt){
   t.Fatal("actual ordered independent alias sample/write/observation roster differs")
  }
