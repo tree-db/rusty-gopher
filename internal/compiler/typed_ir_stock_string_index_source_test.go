@@ -69,6 +69,10 @@ func main(){
         if _,handled,err:=s.instruction(emitter,wrong);!handled||err==nil{t.Fatal("retained strings.Index admitted")}
     }
     if discarded!=1{t.Fatal("different actual direct/discarded call roster",discarded)}
+    root:=s.source.selections[0].root
+    if err:=authenticateTypedIRBytesSearchSelection(p.StockProfile,&typedIRBytesSourceProfile{root:root,bytealgDir:filepath.Join(root,"src","internal","bytealg")});err==nil{
+        t.Fatal("old byte-slice search admitted missing actual bytes owner directory")
+    }
     receipt:=s.source;s.source=nil
     owner:=s.sites[0].source.Type
     ownsWithout:=q.ownsStandardImport(owner,s.origin.Pkg())
@@ -92,5 +96,21 @@ func main(){
     if len(raw)==0||!strings.Contains(string(raw),"__rg_needle.is_empty()")||
         !strings.Contains(string(raw),"__rg_start+__rg_needle.len()")||len(p.Compiler.files["go2rust-manifest.json"])==0{
         t.Fatal("missing actual generated checked raw-string Index source counterpart")
+    }
+}
+
+func TestTypedIRImportOnlyStringIndexMustBeInactive(t *testing.T){
+    p:=&IRProgram{}
+    q:=&typedIRInterfacePlanner{program:p}
+    stock:=&preparedTypedIRStock{program:p,owner:q}
+    q.stock=stock
+    owners,err:=typedIRImportOnlyKnownProviders(p,q)
+    if err!=nil||len(owners)!=2||owners[0].role!="interface"||owners[0].owner!=q||owners[1].role!="stock"||owners[1].owner!=stock{
+        t.Fatalf("different fixed capsule inactive string Index census: %v %v",owners,err)
+    }
+    stock.stringIndex=&typedIRStringIndexProvider{}
+    if owners,err=typedIRImportOnlyKnownProviders(p,q);err==nil||owners!=nil||
+        !strings.Contains(err.Error(),"strings.Index provider is outside dependency capsule scope"){
+        t.Fatalf("active ordinary strings.Index provider was not refused: %v %v",owners,err)
     }
 }

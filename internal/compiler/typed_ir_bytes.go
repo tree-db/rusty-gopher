@@ -128,7 +128,7 @@ func authenticateTypedIRBytesSearchSDKHeaders(root string)error{
 }
 
 func authenticateTypedIRBytesSearchSelection(profile *typedIRStockProfile,source *typedIRBytesSourceProfile)error{
-    if source==nil{return fmt.Errorf("byte search requires the pinned ordinary Go source profile")}
+    if source==nil||source.dir==""{return fmt.Errorf("byte search requires the pinned ordinary Go source profile")}
     return authenticateTypedIRByteSearchDependencySelection(profile,source.root,source.bytealgDir,source.dir)
 }
 
