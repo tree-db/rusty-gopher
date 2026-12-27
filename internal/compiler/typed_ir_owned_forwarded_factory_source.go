@@ -437,6 +437,8 @@ func typedIROwnedFactoryRootInputFor(p *IRProgram, f *typedIROwnedV11FactorySour
         return len(set)==0
     }
     qualifiedFieldReads:=map[*ast.SelectorExpr]bool{}
+    selectedMethodRefs:=map[*ast.SelectorExpr]bool{}
+    checkedDirectMethodRefs:=map[*ast.SelectorExpr]bool{}
     loaded:=func(n typedIROwnedFactoryNode,call *ast.CallExpr,rootArg ast.Expr,recv *types.Var)(string,bool){
         if spec.Loader==nil||len(n.decl.Body.List)!=3{return "",false}
         info:=n.pkg.Info
@@ -465,7 +467,10 @@ func typedIROwnedFactoryRootInputFor(p *IRProgram, f *typedIROwnedV11FactorySour
         if check==nil||!typedIROwnedLifecycleZero(info,cmp.Y,errVar.Type()){return "",false}
         r,ok:=iff.Body.List[0].(*ast.ReturnStmt);if !ok||len(r.Results)!=2||!typedIROwnedLifecycleZero(info,r.Results[0],gs.Results().At(0).Type())||!exactUses(info,errVar,check,localID(info,r.Results[1],errVar)){return "",false}
         ret,ok:=n.decl.Body.List[2].(*ast.ReturnStmt);if !ok||len(ret.Results)!=1||ast.Unparen(ret.Results[0])!=call{return "",false}
-        sha,e:=typedIRManualMaintenanceRegionSHA(p,n.file,lc);return sha,e==nil
+        sha,e:=typedIRManualMaintenanceRegionSHA(p,n.file,lc)
+        if e!=nil{return "",false}
+        checkedDirectMethodRefs[sel]=true
+        return sha,true
     }
     // Only forwarding ancestors of the gate must preserve their exact
     // receiver and root operand corridor. Other selected construction
@@ -495,6 +500,20 @@ func typedIROwnedFactoryRootInputFor(p *IRProgram, f *typedIROwnedV11FactorySour
                 found:=false
                 ast.Inspect(e,func(z ast.Node)bool{if sel,ok:=z.(*ast.SelectorExpr);ok&&rootField(info,sel,recv){found=true};return !found})
                 return found
+            }
+            if sel,ok:=x.(*ast.SelectorExpr);ok{
+                // Join both resolved selector identity maps for any
+                // selected method reference. The actual direct-call
+                // resolver alone is not a complete reference census.
+                selectedRole:=func(fn *types.Func)bool{return fn!=nil&&(byFunc[fn.Origin()]!=""||(spec.Loader!=nil&&fn.Origin()==spec.Loader))}
+                use,_:=info.Uses[sel.Sel].(*types.Func)
+                selection:=info.Selections[sel]
+                var fn *types.Func
+                if selection!=nil{fn,_=selection.Obj().(*types.Func)}
+                if selectedRole(use)||selectedRole(fn){
+                    if selection==nil||use==nil||fn==nil||use.Origin()!=fn.Origin(){problem="different actual selected method reference identity";return false}
+                    selectedMethodRefs[sel]=true
+                }
             }
             if strict{
                 if id,ok:=x.(*ast.Ident);ok&&info.Uses[id]==recv&&!allowedReceiverUses[id]{problem="unproved lower receiver alias or escape";return false}
@@ -539,10 +558,17 @@ func typedIROwnedFactoryRootInputFor(p *IRProgram, f *typedIROwnedV11FactorySour
             }
             if span.File==0||census[span].Call.Target!=""{problem="unique actual forwarding span";return false}
             census[span]=row
+            checkedDirectMethodRefs[sel]=true
             return true
         })
         if problem!=""{return fail(problem)}
     }
+    // Every actual source reference to a selected factory or root
+    // loader method object must be its validated direct call selector.
+    // A method value/expression can otherwise bypass a direct call census
+    // while the valid direct gate site remains present.
+    if len(selectedMethodRefs)!=len(checkedDirectMethodRefs){return fail("unproved selected factory method reference")}
+    for ref:=range selectedMethodRefs{if !checkedDirectMethodRefs[ref]{return fail("unproved selected factory method reference")}}
     if len(actualFieldReads)!=len(qualifiedFieldReads){return fail("unproved direct root field use in gate corridor")}
     for a:=range actualFieldReads{if !qualifiedFieldReads[a]{return fail("unproved direct root field use in gate corridor")}}
     if len(addresses)!=len(rootArguments){return fail("unproved direct root field address use")}

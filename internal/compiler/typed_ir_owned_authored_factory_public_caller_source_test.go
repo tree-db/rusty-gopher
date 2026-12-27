@@ -278,6 +278,8 @@ func (tr *Tree) cursor(start,end []byte) Wide {
         t.Fatal("intermediate-only changed source chain must change candidate ABI",e)
     }
     for _,bad:=range []struct{source,reason string}{
+        {strings.Replace(string(cursorBytes),"    alternate,err:=tr.alternate(&tr.root)","    gate:=tr.alternate; _,_=gate(&Root{kind:AlternateClass})\n    alternate,err:=tr.alternate(&tr.root)",1),"unproved selected factory method reference"},
+        {strings.Replace(string(cursorBytes),"    alternate,err:=tr.alternate(&tr.root)","    _=(*Tree).alternate\n    alternate,err:=tr.alternate(&tr.root)",1),"unproved selected factory method reference"},
         {strings.Replace(string(cursorBytes),"&tr.root","&Root{kind:AlternateClass}",1),"different checked direct root field"},
         {strings.Replace(string(cursorBytes),"&tr.root","&tr.otherRoot",1),"different checked direct root field"},
         {strings.Replace(string(cursorBytes),"tr.alternate(&tr.root)","tr.other.alternate(&tr.other.root)",1),"different actual lower receiver"},
@@ -315,6 +317,10 @@ func (tr *Tree) loadRoot(dst *Root,id uint64,a,b bool) error { dst.kind=int(id);
         if err=os.WriteFile(cursorFile,[]byte(bad),0600);err!=nil{t.Fatal(err)}
         if candidate,projection,render,e:=freshFactory();e==nil||candidate!=nil||projection!=nil||render!=nil||!strings.Contains(e.Error(),"different checked root loader corridor"){t.Fatal("wrong loader source accepted or wrong refusal",e)}
     }
+    extraLoad:=strings.Replace(loadedSource,"    alternate,err:=tr.loadedAlternate()","    var other Root; loader:=tr.loadRoot; _=loader(&other,tr.otherPageID,true,true)\n    alternate,err:=tr.loadedAlternate()",1)
+    if extraLoad==loadedSource{t.Fatal("missing loader method-value control anchor")}
+    if err=os.WriteFile(cursorFile,[]byte(extraLoad),0600);err!=nil{t.Fatal(err)}
+    if candidate,projection,render,e:=freshFactory();e==nil||candidate!=nil||projection!=nil||render!=nil||!strings.Contains(e.Error(),"unproved selected factory method reference"){t.Fatal("unproved selected bound loader reference accepted",e)}
     loadedMode=false
     if err=os.WriteFile(cursorFile,cursorBytes,0600);err!=nil{t.Fatal(err)}
     // The actual class accessor is in a separate source file and is not
