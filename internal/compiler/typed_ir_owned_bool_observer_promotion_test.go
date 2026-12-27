@@ -43,8 +43,8 @@ func TestTypedIROwnedBoolObserverPromotionSource(t *testing.T){
 	stillHand:=[]byte("pub(crate) fn observations(c:&Cursor)->(bool,bool) { (c.core.current(),c.core.clean()) }\n")
 	qualified:=append(append([]byte(nil),oldHand...),stillHand...)
 	reader:=[]byte("existing internal cursor valid guard retained\n")
-	lower:=typedIROwnedBoolObserverLowerInput{QualifiedHand:qualified,QualifiedReader:reader,RemovedHand:oldHand,
-		ExpectedQualifiedHandSHA256:typedIRManualDigest(qualified),ExpectedReaderSHA256:typedIRManualDigest(reader),ExpectedRemovedHandSHA256:typedIRManualDigest(oldHand),
+	lower:=typedIROwnedBoolObserverLowerInput{OriginalHand:oldHand,QualifiedHand:qualified,QualifiedReader:reader,RemovedHand:oldHand,
+		ExpectedOriginalHandSHA256:typedIRManualDigest(oldHand),ExpectedQualifiedHandSHA256:typedIRManualDigest(qualified),ExpectedReaderSHA256:typedIRManualDigest(reader),ExpectedRemovedHandSHA256:typedIRManualDigest(oldHand),
 		ExpectedGeneratedABI:generated.GeneratedABI,ExpectedSnapshotABI:generated.SnapshotABI}
 	check:=func(in fixture,row typedIROwnedV11AdapterSpec,d typedIROwnedArchiveLibraryOperation,l typedIROwnedBoolObserverLowerInput)(*typedIROwnedBoolObserverPromotion,error){
 		return typedIROwnedBoolObserverPromotionFor(in.pkg,in.p.Compiler.fs,in.source,in.root,in.fn,row,[]typedIROwnedArchiveLibraryOperation{d},"generated_healthy","Child","crate::hand_operations::observations",l)
@@ -81,4 +81,33 @@ func TestTypedIROwnedBoolObserverPromotionSource(t *testing.T){
 	if r,e:=check(f,prior,descriptor,l);e==nil||r!=nil{t.Fatal("prior source ABI substituted for lower snapshot ABI")}
 	l=lower;l.RemovedHand=stillHand;l.ExpectedRemovedHandSHA256=typedIRManualDigest(stillHand)
 	if r,e:=check(f,prior,descriptor,l);e==nil||r!=nil{t.Fatal("removed separately retained snapshot instead of old hand wrapper")}
+    // A separately self-pinned qualified file may not replace authored
+    // bytes. The only source composition is an append to the exact original.
+    l=lower;l.QualifiedHand=append([]byte("// unrelated prefix\n"),lower.QualifiedHand...);l.ExpectedQualifiedHandSHA256=typedIRManualDigest(l.QualifiedHand)
+    if r,e:=check(f,prior,descriptor,l);e==nil||r!=nil{t.Fatal("unrelated qualified hand source passed independent original custody")}
+    // The old exact byte fragment is hidden inside a nested comment; the
+    // actual wrapper is formatted differently. Both pins are recomputed.
+    ghost:=append([]byte("/* outer /* nested */\n"),oldHand...)
+    ghost=append(ghost,[]byte("*/\npub(crate) fn\nvalid(c:&Cursor)->bool { c.core.valid() }\n")...)
+    l=lower;l.OriginalHand=ghost;l.ExpectedOriginalHandSHA256=typedIRManualDigest(ghost)
+    l.QualifiedHand=append(append([]byte(nil),ghost...),stillHand...);l.ExpectedQualifiedHandSHA256=typedIRManualDigest(l.QualifiedHand)
+    if r,e:=check(f,prior,descriptor,l);e==nil||r!=nil{t.Fatal("comment-shaped old wrapper retired instead of actual item")}
+    // Direct module path and exact physical alias/import namespace are
+    // separately bound even though the checked Go ABI remains unchanged.
+    for _,names:=range [][3]string{{"checked_derived_read","Child","crate::hand_operations::observations"},{"generated_healthy","OtherChild","crate::hand_operations::observations"},{"generated_healthy","Child","crate::hand_operations::nested::observations"}}{
+        if r,e:=typedIROwnedBoolObserverPromotionFor(f.pkg,f.p.Compiler.fs,f.source,f.root,f.fn,prior,[]typedIROwnedArchiveLibraryOperation{descriptor},names[0],names[1],names[2],lower);e==nil||r!=nil{t.Fatal("unbound physical module namespace accepted",names)}
+    }
+    // The lexical helper can see the real item despite nested comments,
+    // literal braces and a lifetime in an unrelated function. It refuses
+    // top-level macros, attributes, glob imports and raw target aliases.
+    prefix:=[]byte("/* fake pub(crate) fn valid() -> bool {false} /* nested */ */\nfn helper<'a>(v:&'a str)->&'a str { let _=r###\"pub(crate) fn valid(){ } \"###;v }\n")
+    physical:=append(append([]byte(nil),prefix...),qualified...)
+    lo,hi,e:=typedIROwnedHandRustItem(physical,"valid",true)
+    if e!=nil||lo!=len(prefix)||!bytes.Equal(physical[lo:hi],bytes.TrimRight(oldHand,"\n")){t.Fatal("different actual lexical item extent",lo,hi,e)}
+    for _,bad:=range []string{"include!(\"other.rs\");\n","#[cfg(any())]\n","use other::*;\n","extern \"C\" {fn valid();}\n"}{
+        if _,_,e:=typedIROwnedHandRustItem(append([]byte(bad),qualified...),"valid",true);e==nil{t.Fatal("ambiguous top-level Rust scope accepted",bad)}
+    }
+    rawName:=bytes.Replace(qualified,[]byte("fn valid("),[]byte("fn r#valid("),1)
+    if _,_,e:=typedIROwnedHandRustItem(rawName,"valid",true);e==nil{t.Fatal("unapproved raw target identifier")}
+
 }

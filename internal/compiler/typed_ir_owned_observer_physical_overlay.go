@@ -2,7 +2,6 @@ package compiler
 
 import (
     "bytes"
-    "encoding/json"
     "fmt"
     "path"
     "reflect"
@@ -57,16 +56,22 @@ func typedIROwnedObserverPhysicalOverlayFor(p *IRProgram,intentRaw []byte,
         profile==nil||profile.Candidate==nil||profile.SourceReport==nil||profile.ExecutableOwnerAdmission||
         profile.Schema!="go2rust-owned-observer-candidate-source-profile/v1"||
         profile.AuthoredSourceSHA256!=profile.SourceReport.ManifestSHA256||profile.CompleteHandAssetVerification||profile.IntentSHA256!=typedIRManualDigest(intentRaw){return fail("actual fresh non-executable source author and profile")}
-    var intent typedIROwnedV11Manifest
-    if err:=json.Unmarshal(intentRaw,&intent);err!=nil{return nil,err}
-    rows,err:=typedIROwnedBoolObserverFreshProfileRows(intent,profile.AuthoredSource,profile.SourceReport,profile.Candidate)
-    if err!=nil||!reflect.DeepEqual(rows,profile.Rows){return fail("exact independently checked complete source ownership roster")}
     c:=profile.Candidate
     if c.Generated==nil||c.Generated.Declaration!=c.PriorSource.ID||c.OriginalGeneratedCandidate==false||c.OldOriginalHandExecutable||
         !c.NeedsIndependentAuthoredOwnerAdmission||c.SnapshotProvider.HasOriginalGoDeclaration||
         !c.SnapshotProvider.NeedsIndependentLiveOwnerSnapshot{return fail("distinct generated candidate and separate snapshot")}
+    // Reauthor the complete actual source program and rederive the selected
+    // candidate from its immutable private physical inputs. The supplied
+    // report and roster are not independent authority for a different p.
+    priorRoster:=append(append([]typedIROwnedArchiveLibraryOperation(nil),c.UnchangedPriorDescriptorCustody...),c.PriorDescriptor)
+    fresh,_,err:=typedIROwnedBoolObserverFreshProfileFor(p,intentRaw,priorRoster,c.PriorSource.ID,c.Generated.Wrapper,c.Generated.Child,c.Generated.Snapshot,c.lowerInput)
+    if err!=nil||fresh==nil||!reflect.DeepEqual(fresh.AuthoredSource,profile.AuthoredSource)||
+        fresh.AuthoredSourceSHA256!=profile.AuthoredSourceSHA256||!reflect.DeepEqual(fresh.Rows,profile.Rows)||
+        !reflect.DeepEqual(fresh.SourceReport,profile.SourceReport)||!reflect.DeepEqual(fresh.Candidate,c){return fail("independently reauthored actual complete source and candidate roster")}
+    c=fresh.Candidate
+    rows:=fresh.Rows
     var source *typedIRDiagnosticDeclaration
-    for _,obs:=range profile.SourceReport.Operations{if obs.ID==c.PriorSource.ID{if source!=nil{return fail("duplicate checked selected declaration")};source=obs.Source}}
+    for _,obs:=range fresh.SourceReport.Operations{if obs.ID==c.PriorSource.ID{if source!=nil{return fail("duplicate checked selected declaration")};source=obs.Source}}
     if source==nil||source.origin==nil||source.decl==nil||source.decl.Body==nil||source.origin.Name()!=c.PriorSource.Function||
         !typedIRManualRelative(source.GoFile,".go")||source.GoFile!=c.PriorSource.GoFile{return fail("exact selected checked physical source declaration")}
     decl,body:=p.SpanNode(source.decl),p.SpanNode(source.decl.Body)
@@ -108,7 +113,9 @@ func typedIROwnedObserverPhysicalOverlayFor(p *IRProgram,intentRaw []byte,
         }
     }
     if handModule==""||readerModule==handModule||original[readerModule].Module!=readerModule||!typedIROwnedLifecycleRustIdent(m.Resource.State)||!typedIROwnedLifecycleRustIdent(m.Child.State)||
-        !strings.HasPrefix(c.SnapshotProvider.RustFunction,"crate::"+handModule+"::"){return fail("exact independently named snapshot owner module")}
+        c.Generated.Child!="Child"||c.Generated.Snapshot!=c.SnapshotProvider.RustFunction{return fail("exact independently named snapshot owner module")}
+    snapshotParts:=strings.Split(c.SnapshotProvider.RustFunction,"::")
+    if len(snapshotParts)!=3||snapshotParts[0]!="crate"||snapshotParts[1]!=handModule||!typedIROwnedLifecycleRustIdent(snapshotParts[2]){return fail("exact direct module snapshot binding")}
     if replacement.Module==handModule||replacement.Module==readerModule||original[replacement.Module].Module!=replacement.Module||
         !typedIRManualCanonicalDigest(replacement.OriginalSHA256)||!typedIRManualCanonicalDigest(replacement.CandidateSHA256)||
         replacement.OriginalSHA256==replacement.CandidateSHA256{return fail("independent exact changed retained asset disposition")}
@@ -121,8 +128,10 @@ func typedIROwnedObserverPhysicalOverlayFor(p *IRProgram,intentRaw []byte,
         }
         delete(original,a.Module)
         if a.Module==handModule{
-            if seenHand||!bytes.Equal(a.Candidate,c.handSource)||a.CandidateSHA256!=c.SnapshotProvider.CandidateHandSHA256||
-                bytes.Contains(a.Candidate,[]byte("pub(crate) fn "+c.PriorSource.Hand+"(")){return fail("exact retired public hand observer and separate snapshot")}
+            if seenHand||!bytes.Equal(a.Original,c.lowerInput.OriginalHand)||row.RustSHA256!=c.SnapshotProvider.OriginalHandSHA256||
+                !bytes.Equal(a.Candidate,c.handSource)||a.CandidateSHA256!=c.SnapshotProvider.CandidateHandSHA256{return fail("exact authored original and retired public hand observer with separate snapshot")}
+            if _,_,err:=typedIROwnedHandRustItem(a.Candidate,c.PriorSource.Hand,false);err!=nil{return nil,err}
+            if _,_,err:=typedIROwnedHandRustItem(a.Candidate,snapshotParts[2],true);err!=nil{return nil,err}
             seenHand=true
         }
         if a.Module==readerModule{

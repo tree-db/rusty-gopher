@@ -4,6 +4,9 @@ import (
     "encoding/json"
     "go/ast"
     "go/types"
+    "os"
+    "path/filepath"
+    "reflect"
     "strings"
     "testing"
 )
@@ -24,7 +27,6 @@ type View interface { Healthy() bool }
 var ErrClosed=errors.New("closed")
 func Open(c Config)(*Parent,error){return &Parent{},nil}
 func (p *Parent) Get(k []byte)([]byte,error){return nil,nil}
-func (p *Parent) Has(k []byte)(bool,error){return false,nil}
 func (p *Parent) Derive(start,end []byte)(View,error){return &Child{},nil}
 func (p *Parent) Close()error{return nil}
 func (c *Child) Healthy()bool{return c.visible && c.failure==nil}
@@ -43,6 +45,8 @@ func main(){}
         base:"package base\nconst Marker = 1\n",
         middle:"package middle\nimport \"example.test/base\"\nconst SelectedMarker = base.Marker\n",
     })
+    retainedSource:=[]byte("package main\nfunc (p *Parent) Has(k []byte)(bool,error){return false,nil}\n")
+    if err:=os.WriteFile(filepath.Join(root,"retained.go"),retainedSource,0600);err!=nil{t.Fatal(err)}
     p,err:=loadTypedIROwnedArchiveAuthor(root,".")
     if err!=nil||p==nil{t.Fatal("actual neutral source author selection",err)}
     const pkgPath="example.test/authored-mutable"
@@ -58,17 +62,21 @@ func main(){}
     snapshotHand:=[]byte("pub(crate) fn observations(c:&Cursor)->(bool,bool) { (c.core.current(),c.core.clean()) }\n")
     hand:=append(append([]byte(nil),oldHand...),snapshotHand...)
     reader:=[]byte("neutral source-only reader provenance\n")
+    originalHandPin:=typedIRManualDigest(oldHand)
     handPin:=typedIRManualDigest(hand)
+    readerPin:=typedIRManualDigest(reader)
+    auxiliaryOriginal,auxiliaryCandidate:=[]byte("retained auxiliary original source\n"),[]byte("explicit separately updated auxiliary source\n")
+    auxiliaryPin:=typedIRManualDigest(auxiliaryOriginal)
     cargoPin:=typedIRManualDigest([]byte("neutral source-only Cargo provenance"))
     lockPin:=typedIRManualDigest([]byte("neutral source-only lock provenance"))
-    lower:=typedIROwnedBoolObserverLowerInput{QualifiedHand:hand,QualifiedReader:reader,RemovedHand:oldHand,
-        ExpectedQualifiedHandSHA256:handPin,ExpectedReaderSHA256:typedIRManualDigest(reader),ExpectedRemovedHandSHA256:typedIRManualDigest(oldHand),
+    lower:=typedIROwnedBoolObserverLowerInput{OriginalHand:oldHand,QualifiedHand:hand,QualifiedReader:reader,RemovedHand:oldHand,
+        ExpectedOriginalHandSHA256:originalHandPin,ExpectedQualifiedHandSHA256:handPin,ExpectedReaderSHA256:readerPin,ExpectedRemovedHandSHA256:typedIRManualDigest(oldHand),
         ExpectedGeneratedABI:generated.GeneratedABI,ExpectedSnapshotABI:generated.SnapshotABI}
     sourcePin:=typedIRManualDigest(source)
     m:=typedIROwnedV11Manifest{Schema:typedIROwnedV11Schema,SourcePolicy:typedIROwnedV11SourcePolicy,
-        Resource:typedIROwnedV7ResourceSpec{Package:pkgPath,Type:"Parent",GoFile:"same.go",GoSHA256:sourcePin,RustFile:"hand.rs",RustSHA256:handPin,State:"ParentState"},
+        Resource:typedIROwnedV7ResourceSpec{Package:pkgPath,Type:"Parent",GoFile:"same.go",GoSHA256:sourcePin,RustFile:"hand.rs",RustSHA256:originalHandPin,State:"ParentState"},
         Child:typedIROwnedV10ChildSpec{Package:pkgPath,Type:"Child",GoFile:"same.go",GoSHA256:sourcePin,State:"ChildState"},
-        HandAssets:[]typedIROwnedV11HandAsset{{RustFile:"hand.rs",RustSHA256:handPin,Module:"hand_operations"}},
+        HandAssets:[]typedIROwnedV11HandAsset{{RustFile:"hand.rs",RustSHA256:originalHandPin,Module:"hand_operations"},{RustFile:"reader.rs",RustSHA256:readerPin,Module:"reader"},{RustFile:"auxiliary.rs",RustSHA256:auxiliaryPin,Module:"auxiliary"}},
         Cargo:typedIROwnedV11CargoInput{ManifestFile:"Cargo.toml",ManifestSHA256:cargoPin,LockFile:"Cargo.lock",LockSHA256:lockPin},
         ErrorRoots:[]typedIROwnedV7RootSpec{{Variable:"ErrClosed",GoFile:"same.go",GoSHA256:sourcePin}}}
     visible:=[]typedIROwnedV11ByteInput{{Parameter:0,Mode:"synchronous_readonly",Maximum:16}}
@@ -90,7 +98,9 @@ func main(){}
     for _,r:=range rows{
         exact,decl,e:=typedIROwnedV11CheckedOperation(p,owner,child,typedIROwnedV11AdapterSpec{Owner:r.owner,Function:r.name,Mode:r.mode,Hand:r.hand,ResultPolicy:r.result,ProjectedFields:r.fields,ByteInputs:r.inputs})
         if e!=nil||decl==nil{t.Fatalf("actual neutral checked operation %s/%s: %v",r.owner,r.name,e)}
-        if exact.GoFile!="same.go"||exact.GoSHA256!=sourcePin{t.Fatal("different neutral source file")}
+        wantFile,wantSHA:="same.go",sourcePin
+        if r.name=="Has"{wantFile,wantSHA="retained.go",typedIRManualDigest(retainedSource)}
+        if exact.GoFile!=wantFile||exact.GoSHA256!=wantSHA{t.Fatal("different neutral source file")}
         if r.hand!=""{descriptors=append(descriptors,typedIROwnedArchiveLibraryOperation{Declaration:exact.ID,ABISHA256:exact.ABISHA256,Hand:r.hand,StateAccess:r.access})}
         switch r.name{case "Healthy":selectedID=exact.ID;case "Copy":copyID=exact.ID;case "UnsafeValue":viewID=exact.ID}
         // Only the actual checked stable source pins are carried into the
@@ -129,4 +139,44 @@ func main(){}
     if got,e:=check(wrongProfile,wrongRaw);got!=nil||e==nil||!strings.Contains(e.Error(),"explicit independently authenticated mutable child access"){
         t.Fatalf("adjacent matching-but-read-only descriptor acquired mutable effect: %v",e)
     }
+    // Exercise the full physical overlay from the real authored profile.
+    // All fixtures are source-only; no Rust compiler or historical product.
+    replacement:=typedIROwnedObserverOverlayReplacement{Module:"auxiliary",OriginalSHA256:auxiliaryPin,CandidateSHA256:typedIRManualDigest(auxiliaryCandidate)}
+    assets:=[]typedIROwnedObserverOverlayAsset{
+        {Module:"hand_operations",Original:oldHand,Candidate:snapshotHand,CandidateSHA256:typedIRManualDigest(snapshotHand)},
+        {Module:"reader",Original:reader,Candidate:reader,CandidateSHA256:readerPin},
+        {Module:"auxiliary",Original:auxiliaryOriginal,Candidate:auxiliaryCandidate,CandidateSHA256:replacement.CandidateSHA256},
+    }
+    template:=[]byte("neutral independent Cargo template provenance\n")
+    overlay:=func(current *IRProgram,profile *typedIROwnedBoolObserverFreshProfile,inputs []typedIROwnedObserverOverlayAsset)(*typedIROwnedObserverPhysicalOverlay,error){
+        return typedIROwnedObserverPhysicalOverlayFor(current,intentRaw,profile,inputs,"reader",replacement,template,typedIRManualDigest(template))
+    }
+    physical,err:=overlay(p,profile,assets)
+    if err!=nil||physical==nil||!physical.OriginalHandSourceBytesVerified||physical.ExecutableOwnerAdmission||
+        physical.SnapshotProvider.OriginalHandSHA256!=originalHandPin||!strings.Contains(string(physical.files["src/go/same.rs"]),"type Child=DerivedHandle<")||!strings.Contains(string(physical.files["src/go/same.rs"]),"pub(crate) fn generated_healthy(receiver: &Child)"){t.Fatal("actual checked source physical overlay",err)}
+    // Recomputed candidate self-hash cannot change source ownership.
+    bad:=*profile;badCandidate:=*profile.Candidate;badGenerated:=*badCandidate.Generated
+    badGenerated.Rust+="\n// foreign candidate source\n"
+    badCandidate.Generated=&badGenerated;badCandidate.GeneratedSourceSHA256=typedIRManualDigest([]byte(badGenerated.Rust+badCandidate.CallerRust));bad.Candidate=&badCandidate
+    if got,e:=overlay(p,&bad,assets);e==nil||got!=nil{t.Fatal("foreign candidate body with recomputed digest")}
+    // Independently checked p2 has identical selected observer source but
+    // a changed retained method in a different physical source file.
+    changedSource:=[]byte("package main\nfunc (p *Parent) Has(k []byte)(bool,error){return true,nil}\n")
+    if err:=os.WriteFile(filepath.Join(root,"retained.go"),changedSource,0600);err!=nil{t.Fatal(err)}
+    p2,err:=loadTypedIROwnedArchiveAuthor(root,".")
+    if err!=nil||p2==nil{t.Fatal("actual changed adjacent source author",err)}
+    owner2,err:=typedIROwnedV11CheckedNamed(p2,pkgPath,"Parent");if err!=nil{t.Fatal(err)}
+    child2,err:=typedIROwnedV11CheckedNamed(p2,pkgPath,"Child");if err!=nil{t.Fatal(err)}
+    selected2,_,err:=typedIROwnedV11CheckedOperation(p2,owner2,child2,profile.Candidate.PriorSource)
+    if err!=nil||!reflect.DeepEqual(selected2,profile.Candidate.PriorSource){t.Fatal("different unchanged observer source in adjacent actual graph",err)}
+    retainedChecks:=0
+    for _,r:=range profile.AuthoredSource.Adapters{
+        if r.Function!="Has"{continue}
+        _,actual,e:=typedIROwnedV11CheckedOperation(p2,owner2,child2,r)
+        if e==nil||actual==nil||actual.GoFile!="retained.go"||actual.GoSHA256!=typedIRManualDigest(changedSource)||actual.BodySHA256==r.BodySHA256{t.Fatal("missing changed actual retained source",e)}
+        retainedChecks++
+    }
+    if retainedChecks!=1{t.Fatal("missing unique retained source control")}
+    if got,e:=overlay(p2,profile,assets);e==nil||got!=nil||!strings.Contains(e.Error(),"independently reauthored actual complete source"){t.Fatal("stale full roster on a different checked program",e)}
+
 }

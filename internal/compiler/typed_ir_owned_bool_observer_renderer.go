@@ -13,6 +13,7 @@ import (
 )
 
 type typedIROwnedBoolObserverCandidate struct {
+	Wrapper,Child,Snapshot string
 	Declaration string
 	FileSHA256 string
 	DeclarationSHA256 string
@@ -108,7 +109,7 @@ func typedIROwnedBoolObserverCandidateFor(pkg *Package, fs *token.FileSet, captu
 }
 `,wrapper,child,snapshot)
 	return &typedIROwnedBoolObserverCandidate{
-		Declaration:id,FileSHA256:typedIRManualDigest(content),DeclarationSHA256:typedIRManualDigest(content[lo:hi]),BodySHA256:typedIRManualDigest(content[bl:bh]),GoVersion:lang,
+		Wrapper:wrapper,Child:child,Snapshot:snapshot,Declaration:id,FileSHA256:typedIRManualDigest(content),DeclarationSHA256:typedIRManualDigest(content[lo:hi]),BodySHA256:typedIRManualDigest(content[bl:bh]),GoVersion:lang,
 		GeneratedABI:generated,RetainedABI:retained,SnapshotABI:typedIRManualDigest(snap),
 		BoolOrdinal:bi,ErrorOrdinal:ei,BoolField:bf.Name(),ErrorField:ef.Name(),Rust:out,NeedsIndependentLiveOwnerSnapshot:true,
 	},nil

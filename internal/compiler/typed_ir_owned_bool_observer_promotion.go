@@ -30,6 +30,7 @@ type typedIROwnedBoolObserverPromotion struct {
 	OriginalGeneratedCandidate bool
 	NeedsIndependentAuthoredOwnerAdmission bool
 	handSource,readerSource []byte
+	lowerInput typedIROwnedBoolObserverLowerInput
 }
 
 type typedIROwnedBoolObserverSnapshotProvider struct {
@@ -40,6 +41,7 @@ type typedIROwnedBoolObserverSnapshotProvider struct {
 	OwnerNominal string
 	BoolOrdinal,ErrorOrdinal int
 	BoolField,ErrorField string
+	OriginalHandSHA256 string
 	QualifiedHandSHA256 string
 	CandidateHandSHA256 string
 	RemovedHandSHA256 string
@@ -48,12 +50,13 @@ type typedIROwnedBoolObserverSnapshotProvider struct {
 	NeedsIndependentLiveOwnerSnapshot bool
 }
 
-// Exact separately authenticated handwritten source composition. Removing
-// one already identified hand-function span is not a Rust body recognizer
-// or a new provider admission. The prior qualified source pins must match.
+// Exact source-only hand composition: the independently pinned qualified
+// input may append source to the complete authored original, never replace
+// original bytes. The old direct function item is proved lexically before
+// removal. No Rust body/effect or executable provider is admitted.
 type typedIROwnedBoolObserverLowerInput struct {
-	QualifiedHand,QualifiedReader,RemovedHand []byte
-	ExpectedQualifiedHandSHA256,ExpectedReaderSHA256,ExpectedRemovedHandSHA256 string
+	OriginalHand,QualifiedHand,QualifiedReader,RemovedHand []byte
+	ExpectedOriginalHandSHA256,ExpectedQualifiedHandSHA256,ExpectedReaderSHA256,ExpectedRemovedHandSHA256 string
 	ExpectedGeneratedABI,ExpectedSnapshotABI string
 }
 
@@ -99,7 +102,9 @@ func typedIROwnedBoolObserverPromotionFor(pkg *Package,fs *token.FileSet,capture
 	origin *types.Func,prior typedIROwnedV11AdapterSpec,priorRoster []typedIROwnedArchiveLibraryOperation,
 	wrapper,child,snapshot string,lower typedIROwnedBoolObserverLowerInput)(*typedIROwnedBoolObserverPromotion,error){
 	fail:=func(detail string)(*typedIROwnedBoolObserverPromotion,error){return nil,fmt.Errorf("unproved source-only observer promotion: %s",detail)}
-	if wrapper=="invoke"||!typedIROwnedLifecycleRustIdent(prior.Hand){return fail("prior hand and generated callable identity")}
+	if !typedIROwnedLifecycleWrapperRole(wrapper)||child!="Child"||!typedIROwnedLifecycleRustIdent(prior.Hand){return fail("exact supported generated wrapper and Child carrier identity")}
+	for _,name:=range []string{"invoke","checked_derived_read","Child","RootRole","DerivedHandle","Outcome","ReceiverErrorPolicy","LocalResourceOperationFault"}{if wrapper==name{return fail("generated wrapper collides with physical module role")}}
+	parts:=strings.Split(snapshot,"::");if len(parts)!=3||parts[0]!="crate"||!typedIROwnedLifecycleRustIdent(parts[1])||!typedIROwnedLifecycleRustIdent(parts[2]){return fail("exact direct module snapshot binding")}
 	var descriptor typedIROwnedArchiveLibraryOperation
 	unchanged:=[]typedIROwnedArchiveLibraryOperation{}
 	seen:=map[string]bool{}
@@ -135,20 +140,31 @@ func typedIROwnedBoolObserverPromotionFor(pkg *Package,fs *token.FileSet,capture
 	prior.ABISHA256=oldABI
 	if oldABI==current.GeneratedABI||oldABI==current.RetainedABI||oldABI==current.SnapshotABI||
 		current.GeneratedABI!=lower.ExpectedGeneratedABI||current.SnapshotABI!=lower.ExpectedSnapshotABI{return fail("distinct exact generated and snapshot ABIs")}
-	if len(lower.QualifiedHand)==0||len(lower.QualifiedReader)==0||len(lower.RemovedHand)==0||
+	if len(lower.OriginalHand)==0||len(lower.QualifiedHand)==0||len(lower.QualifiedReader)==0||len(lower.RemovedHand)==0||
+		typedIRManualDigest(lower.OriginalHand)!=lower.ExpectedOriginalHandSHA256||!bytes.HasPrefix(lower.QualifiedHand,lower.OriginalHand)||
 		typedIRManualDigest(lower.QualifiedHand)!=lower.ExpectedQualifiedHandSHA256||
 		typedIRManualDigest(lower.QualifiedReader)!=lower.ExpectedReaderSHA256||
 		typedIRManualDigest(lower.RemovedHand)!=lower.ExpectedRemovedHandSHA256{return fail("independent qualified handwritten source pins")}
-	oldHead:=[]byte("pub(crate) fn "+prior.Hand+"(")
-	parts:=strings.Split(snapshot,"::");snapName:=parts[len(parts)-1]
-	snapshotHead:=[]byte("pub(crate) fn "+snapName+"(")
-	// Exact known one-function source span only. No lexical parsing or
-	// removal of other handwritten code is inferred from a function name.
-	if snapName==prior.Hand||!bytes.HasPrefix(lower.RemovedHand,oldHead)||!bytes.HasSuffix(lower.RemovedHand,[]byte("}\n"))||
-		bytes.Count(lower.RemovedHand,[]byte("pub(crate) fn "))!=1||bytes.Count(lower.QualifiedHand,lower.RemovedHand)!=1||
-		bytes.Count(lower.QualifiedHand,oldHead)!=1||bytes.Count(lower.QualifiedHand,snapshotHead)!=1{return fail("one separately authenticated old hand span and one snapshot function")}
-	hand:=bytes.Replace(lower.QualifiedHand,lower.RemovedHand,nil,1)
-	if bytes.Contains(hand,oldHead)||bytes.Count(hand,snapshotHead)!=1{return fail("old hand wrapper is not an active candidate provider")}
+	snapName:=parts[2]
+	if snapName==prior.Hand{return fail("distinct snapshot and original hand item")}
+	oldStart,oldEnd,err:=typedIROwnedHandRustItem(lower.OriginalHand,prior.Hand,true)
+	if err!=nil{return nil,err}
+	start,end,err:=typedIROwnedHandRustItem(lower.QualifiedHand,prior.Hand,true)
+	if err!=nil{return nil,err}
+	if start!=oldStart||end!=oldEnd||len(lower.RemovedHand)<end-start||start+len(lower.RemovedHand)>len(lower.OriginalHand)||
+		!bytes.Equal(lower.OriginalHand[start:start+len(lower.RemovedHand)],lower.RemovedHand)||
+		!bytes.Equal(lower.QualifiedHand[start:start+len(lower.RemovedHand)],lower.RemovedHand)||
+		len(bytes.TrimSpace(lower.RemovedHand[end-start:]))!=0{return fail("exact actual module-scope original item and pinned trailing whitespace")}
+	if _,_,err=typedIROwnedHandRustItem(lower.QualifiedHand,snapName,true);err!=nil{return nil,err}
+	hand:=append(append([]byte(nil),lower.QualifiedHand[:start]...),lower.QualifiedHand[start+len(lower.RemovedHand):]...)
+	if _,_,err=typedIROwnedHandRustItem(hand,prior.Hand,false);err!=nil{return nil,err}
+	if _,_,err=typedIROwnedHandRustItem(hand,snapName,true);err!=nil{return nil,err}
+	// Keep private physical bytes normalised to immutable copies so a
+	// later overlay can independently reauthor and recheck this transaction.
+	lower.OriginalHand=bytes.Clone(lower.OriginalHand)
+	lower.QualifiedHand=bytes.Clone(lower.QualifiedHand)
+	lower.QualifiedReader=bytes.Clone(lower.QualifiedReader)
+	lower.RemovedHand=bytes.Clone(lower.RemovedHand)
 	caller:=fmt.Sprintf(`pub(crate) fn invoke(receiver: %s) -> bool {
     match %s(&receiver) {
         Outcome::Success(value) => value,
@@ -160,7 +176,7 @@ func typedIROwnedBoolObserverPromotionFor(pkg *Package,fs *token.FileSet,capture
 	snap:=typedIROwnedBoolObserverSnapshotProvider{
 		ContractID:"go2rust.owned-bool-observer-snapshot/v1:"+current.SnapshotABI,SnapshotABI:current.SnapshotABI,
 		RustFunction:snapshot,StateAccess:descriptor.StateAccess,OwnerNominal:nominal.ID,BoolOrdinal:current.BoolOrdinal,ErrorOrdinal:current.ErrorOrdinal,
-		BoolField:current.BoolField,ErrorField:current.ErrorField,QualifiedHandSHA256:lower.ExpectedQualifiedHandSHA256,
+		BoolField:current.BoolField,ErrorField:current.ErrorField,OriginalHandSHA256:lower.ExpectedOriginalHandSHA256,QualifiedHandSHA256:lower.ExpectedQualifiedHandSHA256,
 		CandidateHandSHA256:typedIRManualDigest(hand),RemovedHandSHA256:lower.ExpectedRemovedHandSHA256,ReaderSHA256:lower.ExpectedReaderSHA256,
 		HasOriginalGoDeclaration:false,NeedsIndependentLiveOwnerSnapshot:true,
 	}
@@ -168,5 +184,5 @@ func typedIROwnedBoolObserverPromotionFor(pkg *Package,fs *token.FileSet,capture
 		Generated:current,CallerRust:caller,CallerRustSHA256:typedIRManualDigest([]byte(caller)),
 		GeneratedSourceSHA256:typedIRManualDigest([]byte(current.Rust+caller)),SnapshotProvider:snap,
 		OldOriginalHandExecutable:false,OriginalGeneratedCandidate:true,NeedsIndependentAuthoredOwnerAdmission:true,
-		handSource:hand,readerSource:append([]byte(nil),lower.QualifiedReader...)},nil
+		handSource:hand,readerSource:append([]byte(nil),lower.QualifiedReader...),lowerInput:lower},nil
 }

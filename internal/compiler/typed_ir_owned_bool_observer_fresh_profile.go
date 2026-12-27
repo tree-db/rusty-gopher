@@ -149,6 +149,7 @@ func typedIROwnedBoolObserverFreshProfileFor(p *IRProgram,intentRaw []byte,
         id:=p.fileIDs[f];if id==0||int(id)>=len(p.Files)||p.Files[id].AST!=f||p.Files[id].Package!=p.packageIDs[pkg.Type]{return nil,report,fmt.Errorf("different physical checked child parser source")}
         captured[f]=p.Files[id].Source
     }
+    if lower.ExpectedOriginalHandSHA256!=authored.Resource.RustSHA256||typedIRManualDigest(lower.OriginalHand)!=authored.Resource.RustSHA256{return nil,report,fmt.Errorf("different actual authored original hand source digest")}
     promotion,err:=typedIROwnedBoolObserverPromotionFor(pkg,p.Compiler.fs,captured,p.Compiler.root,origin,prior,priorRoster,wrapper,child,snapshot,lower)
     if err!=nil{return nil,report,err}
     rows,err:=typedIROwnedBoolObserverFreshProfileRows(intent,authored,report,promotion)
