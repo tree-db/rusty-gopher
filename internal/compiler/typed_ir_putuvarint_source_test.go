@@ -166,7 +166,7 @@ func main(){println(n)}
     }
     if _,err:=os.Lstat(out);!os.IsNotExist(err){t.Fatal("unexpected partial initializer output",err)}
 
-    const need="canonical binary PutUvarint requires a proved sufficient explicit constant-bounds byte slice view"
+    const need="canonical binary PutUvarint requires a proved sufficient byte slice view or exact whole-formal length guard"
     cases:=[]struct{name,body,detail string}{
         {"short-typed-dynamic",`package main
 import "encoding/binary"
