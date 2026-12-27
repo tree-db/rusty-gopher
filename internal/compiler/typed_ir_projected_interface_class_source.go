@@ -5,6 +5,7 @@ package compiler
 import (
     "fmt"
     "go/ast"
+    "go/constant"
     "go/token"
     "go/types"
 )
@@ -245,12 +246,12 @@ func typedIRProjectedClassSourceFor(p *IRProgram,q *typedIRInterfacePlanner,spec
         return fail("actual constructor class sample and fresh child-to-owner keyed value custody")
     }
     term:=ctor.Blocks[ownerIR.b].Term
-    if term.Kind!=IRReturn||term.Span!=p.SpanNode(ret)||len(term.Inputs)!=1||term.Inputs[0]!=ownerIR.op.Results[0]||
+    if term.Kind!=IRReturn||term.UseResultSlots||term.Span!=p.SpanNode(ret)||len(term.Inputs)!=1||term.Inputs[0]!=ownerIR.op.Results[0]||
         !typedIRArchivedOwnerProjectionOneUse(ctor,term.Inputs[0],typedIRArchivedOwnerProjectionUse{ownerIR.b,len(ctor.Blocks[ownerIR.b].Instrs),"term",0}){
         return fail("actual fresh owner constructor returns its original allocation")
     }
     scope:=typedIRProjectedClassIRScope{p:p,q:q,roles:roles,spec:spec,receipt:receipt,entry:entry,ctor:ctor,parent:parent.frame,lower:lower.frame,
-        sourceMethods:sourceMethods,child:childIR.op.Results[0],owner:ownerIR.op.Results[0]}
+        sourceMethods:sourceMethods,classFormal:formalIndex,child:childIR.op.Results[0],owner:ownerIR.op.Results[0]}
     if e=scope.audit();e!=nil{return nil,e}
     if e=p.checkSourceSnapshot();e!=nil{return nil,e}
     return &typedIRProjectedClassSourceReceipt{projection:receipt,discriminator:spec.AlternateFlag,constructorFormal:formal,
@@ -265,6 +266,7 @@ type typedIRProjectedClassIRScope struct{
     receipt *typedIRProjectedInterfaceSourceReceipt
     entry,ctor,parent,lower *IRFunction
     sourceMethods map[*types.Func]bool
+    classFormal int
     child,owner IRValueID
 }
 func(s typedIRProjectedClassIRScope) audit()error{
@@ -274,6 +276,39 @@ func(s typedIRProjectedClassIRScope) audit()error{
         return fail("actual related global carrier")
     }}
     b:=s.q.familyBindings
+    // Go creates a symbol-table row for every signature result, even
+    // an anonymous direct return with no physical local storage. Admit
+    // only this original constructor's inert result metadata, after
+    // the actual fresh allocation/direct return receipt above.
+    constructorSig,ok:=s.spec.Constructor.Type().(*types.Signature)
+    constructorInstance:=b.Graph.Instance(s.ctor.Instance)
+    if !ok||constructorSig.Results().Len()!=1||constructorInstance==nil||constructorInstance.Origin!=s.spec.Constructor||
+        constructorInstance.Signature==nil||constructorInstance.Signature.Results().Len()!=1||len(s.ctor.Results)!=1{
+        return fail("actual sole checked constructor result metadata")
+    }
+    resultObject:=constructorSig.Results().At(0)
+    inertResult:=s.ctor.Results[0]
+    if resultObject.Name()!=""||constructorInstance.Signature.Results().At(0)!=resultObject||
+        inertResult==0||int(inertResult)>=len(p.Symbols)||b.locals[s.ctor.Instance][resultObject]!=inertResult||
+        p.Symbols[inertResult].ID!=inertResult||p.Symbols[inertResult].Kind!=IRSymbolVar||
+        p.Symbols[inertResult].Object!=resultObject||p.Symbols[inertResult].Name!=""||p.Symbols[inertResult].Global||
+        r.pointer(typedIRArchivedOwnerProjectionType(p,p.Symbols[inertResult].Type))!=r.owner{
+        return fail("actual original anonymous inert constructor result metadata")
+    }
+    for _,frame:=range p.Functions{
+        if frame==nil||frame.Receiver==inertResult||frame.Symbol==inertResult||frame.RangeDeferOwner==inertResult{
+            return fail("unproved constructor result metadata owner")
+        }
+        for _,id:=range append(append(append(append([]IRSymbolID(nil),frame.Locals...),frame.Params...),frame.Captures...),frame.CapturedCells...){
+            if id==inertResult{return fail("constructor result metadata has storage or capture roster")}
+        }
+        if frame!=s.ctor{for _,id:=range frame.Results{if id==inertResult{return fail("constructor result metadata appears in another frame")}}}
+        for _,place:=range frame.Places[1:]{if place.Symbol==inertResult{return fail("constructor result metadata has a physical place")}}
+        for _,bb:=range frame.Blocks[1:]{
+            if frame==s.ctor&&bb.Term.UseResultSlots{return fail("constructor result metadata has result-slot return")}
+            for _,op:=range bb.Instrs{if op.Symbol==inertResult{return fail("constructor result metadata has a physical symbol operation")}}
+        }
+    }
     type point struct{block IRBlockID;index int;op IRInstr}
     for _,f:=range p.Functions{
         if f==nil{return fail("actual complete ordinary frame roster")}
@@ -325,6 +360,14 @@ func(s typedIRProjectedClassIRScope) audit()error{
                 ref.ReceiverMode!=typedIRPointerReceiver||len(ref.ReceiverPath)!=0||ref.ReceiverBase==nil||
                 ast.Unparen(ref.ReceiverBase)!=ast.Unparen(selector.X)||inst==nil||inst.Origin!=origin||
                 inst.Signature==nil||inst.Signature.Recv()==nil||ref.Signature==nil||ref.Signature.Variadic(){return false}
+            if f==s.entry{
+                base,ok:=ast.Unparen(selector.X).(*ast.Ident)
+                if !ok||len(receiver.op.Places)!=1{return false}
+                object,ok:=pkg.Info.Uses[base].(*types.Var)
+                place:=f.Places[receiver.op.Places[0]]
+                if !ok||place.Kind!=IRPlaceSymbol||place.Symbol==0||p.Symbols[place.Symbol].Object!=object||
+                    b.locals[f.Instance][object]!=place.Symbol||p.Symbols[place.Symbol].Global{return false}
+            }
             receiverType:=types.NewPointer(role)
             sig:=ref.Signature
             if !typedIRArchivedOwnerProjectionSame(ref.ReceiverType,receiverType)||
@@ -362,6 +405,46 @@ func(s typedIRProjectedClassIRScope) audit()error{
                 }
             }}
         }
+        entryOwnerSource:=func(store IRInstr,slot IRSymbolID,producer point)bool{
+            if f!=s.entry||f.Body==nil{return false}
+            pkg:=p.SourcePackage(f.Package)
+            if pkg==nil||pkg.Info==nil{return false}
+            object,ok:=p.Symbols[slot].Object.(*types.Var)
+            if !ok||b.locals[f.Instance][object]!=slot||p.Symbols[slot].Global{return false}
+            matched:=0
+            ast.Inspect(f.Body,func(n ast.Node)bool{
+                if n==nil{return false}
+                if _,ok:=n.(*ast.FuncLit);ok{return false}
+                if p.SpanNode(n)!=store.Span{return true}
+                var names []ast.Expr
+                var values []ast.Expr
+                var implicitZero bool
+                switch x:=n.(type){
+                case *ast.AssignStmt:
+                    if x.Tok!=token.DEFINE&&x.Tok!=token.ASSIGN{return true}
+                    names=x.Lhs;values=x.Rhs
+                case *ast.ValueSpec:
+                    for _,id:=range x.Names{names=append(names,id)}
+                    values=x.Values;implicitZero=len(values)==0
+                default:return true
+                }
+                for j,name:=range names{
+                    id,ok:=ast.Unparen(name).(*ast.Ident)
+                    if !ok||pkg.Info.Defs[id]!=object&&pkg.Info.Uses[id]!=object{continue}
+                    if implicitZero{
+                        if producer.op.Op==IRZero&&producer.op.Span==store.Span{matched++}
+                        continue
+                    }
+                    // Each selected constructor has exactly one result;
+                    // no source tuple expression can lend a different slot.
+                    if len(names)!=len(values)||producer.op.Op!=IRCall{continue}
+                    call,ok:=ast.Unparen(values[j]).(*ast.CallExpr)
+                    if ok&&p.SpanNode(call)==producer.op.Span{matched++}
+                }
+                return true
+            })
+            return matched==1
+        }
         ownerSlots:=map[IRSymbolID]int{}
         ownerDecls:=map[IRSymbolID]int{}
         ownerObjects:=map[*types.Var]IRSymbolID{}
@@ -372,7 +455,8 @@ func(s typedIRProjectedClassIRScope) audit()error{
             if symbol==0||int(symbol)>=len(p.Symbols){return fail("actual frame symbol roster")}
             typ:=typedIRArchivedOwnerProjectionType(p,p.Symbols[symbol].Type)
             if !r.related(typ){continue}
-            if f!=s.entry||r.pointer(typ)!=r.owner||p.Symbols[symbol].Global{return fail("unproved related local/parameter/capture")}
+            if f==s.ctor&&symbol==inertResult{continue}
+            if f!=s.entry||r.pointer(typ)!=r.owner||p.Symbols[symbol].Global{return fail(fmt.Sprintf("unproved related local/parameter/capture: frame symbol=%d instance=%d related symbol=%d checked=%v",f.Symbol,f.Instance,symbol,typ))}
             obj,ok:=p.Symbols[symbol].Object.(*types.Var)
             if !ok||ownerObjects[obj]!=0{return fail("actual unique entry owner local object")}
             if _,duplicate:=ownerSlots[symbol];duplicate{return fail("captured or duplicate actual owner local")}
@@ -460,10 +544,11 @@ func(s typedIRProjectedClassIRScope) audit()error{
                     symbol:=f.Places[id].Symbol
                     if _,ok:=ownerSlots[symbol];!ok||len(op.Inputs)!=1{return fail("related pointer replacement")}
                     ownerSlots[symbol]++
-                    producer:=rows[op.Inputs[0]].op
-                    if producer.Op!=IRZero&&(producer.Op!=IRCall||producer.Symbol!=s.ctor.Symbol||producer.Instance!=s.ctor.Instance){
+                    producer,defined:=rows[op.Inputs[0]]
+                    if !defined||producer.op.Op!=IRZero&&(producer.op.Op!=IRCall||producer.op.Symbol!=s.ctor.Symbol||producer.op.Instance!=s.ctor.Instance){
                         return fail("unproved entry-owner pointer alias/store")
                     }
+                    if !entryOwnerSource(op,symbol,producer){return fail("actual source owner initialization destination and corresponding RHS")}
                 }
             }
             if field:=fields[id];field.field!=nil{
@@ -516,16 +601,38 @@ func(s typedIRProjectedClassIRScope) audit()error{
                         return fail("unproved owner construction call")
                     }
                     found:=0
+                    var sourceCall *ast.CallExpr
                     ast.Inspect(f.Body,func(n ast.Node)bool{
                         if _,ok:=n.(*ast.FuncLit);ok{return false}
                         call,ok:=n.(*ast.CallExpr)
                         if ok&&p.SpanNode(call)==def.op.Span{
                             ref,ok:=b.Graph.Resolve(f.Instance,call.Fun)
-                            if ok&&ref.Kind==typedIRDirectFunction&&ref.Origin==s.spec.Constructor&&ref.Instance==s.ctor.Instance{found++}
+                            if ok&&ref.Kind==typedIRDirectFunction&&ref.Origin==s.spec.Constructor&&ref.Instance==s.ctor.Instance{found++;sourceCall=call}
                         }
                         return true
                     })
-                    if found!=1{return fail("unproved checked original owner construction call")}
+                    if found!=1||sourceCall==nil{return fail("unproved checked original owner construction call")}
+                    // The discriminator is an actual checked source
+                    // constant in this bounded neutral receipt. Do not
+                    // infer its class from another same-typed argument.
+                    pkg:=p.SourcePackage(f.Package)
+                    if pkg==nil||pkg.Info==nil||sourceCall.Ellipsis.IsValid()||
+                        len(sourceCall.Args)!=constructorSig.Params().Len()||len(def.op.Inputs)!=constructorSig.Params().Len()||
+                        s.classFormal<0||s.classFormal>=len(sourceCall.Args){return fail("actual source constructor discriminator operand")}
+                    for j,v:=range def.op.Inputs{if !typedIRArchivedOwnerProjectionSame(typedIRArchivedOwnerProjectionValueType(p,f,v),constructorSig.Params().At(j).Type()){
+                        return fail("actual checked owner constructor argument type")
+                    }}
+                    arg:=ast.Unparen(sourceCall.Args[s.classFormal])
+                    checked,ok:=pkg.Info.Types[arg]
+                    v:=def.op.Inputs[s.classFormal];sample,defined:=rows[v]
+                    if !ok||checked.Value==nil||checked.Value.Kind()!=constant.Bool||!defined||
+                        sample.block!=def.block||sample.index>=def.index||sample.op.Op!=IRConst||
+                        len(sample.op.Results)!=1||sample.op.Results[0]!=v||len(sample.op.Inputs)!=0||len(sample.op.Places)!=0||sample.op.Symbol!=0||
+                        !typedIRArchivedOwnerProjectionSame(typedIRArchivedOwnerProjectionType(p,sample.op.Type),constructorSig.Params().At(s.classFormal).Type())||
+                        sample.op.Constant==nil||sample.op.Constant.Kind()!=constant.Bool||constant.BoolVal(sample.op.Constant)!=constant.BoolVal(checked.Value)||
+                        sample.op.Span!=p.SpanNode(arg)||!typedIRArchivedOwnerProjectionOneUse(f,v,typedIRArchivedOwnerProjectionUse{def.block,def.index,"input",0}){
+                        return fail("actual original checked constructor discriminator operand")
+                    }
                 }
             case IRLoad:
                 if len(def.op.Places)!=1||len(def.op.Results)!=1||len(def.op.Inputs)!=0||def.op.Symbol!=0||

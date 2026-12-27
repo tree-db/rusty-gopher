@@ -94,6 +94,15 @@ func main(){
     b:=q.familyBindings
     ctor:=p.Function(b.functions[b.Graph.byOrigin[constructor][0]])
     if ctor==nil{t.Fatal("actual constructor frame")}
+    // An anonymous signature row is not a physical owner slot.
+    if len(ctor.Results)!=1||p.Symbols[ctor.Results[0]].Object!=constructor.Type().(*types.Signature).Results().At(0)||
+        p.Symbols[ctor.Results[0]].Name!=""{t.Fatal("actual original anonymous ctor result row")}
+    savedLocals:=ctor.Locals
+    ctor.Locals=append(append([]IRSymbolID(nil),savedLocals...),ctor.Results[0])
+    badResult,badResultErr:=typedIRProjectedClassSourceFor(p,q,spec,formal)
+    ctor.Locals=savedLocals
+    if badResult!=nil||badResultErr==nil{t.Fatal("constructor signature row cannot also name physical storage",badResult,badResultErr)}
+    if e:=verifyTypedIR(p);e!=nil{t.Fatal("restored actual anonymous ctor result metadata",e)}
     checkMutation:=func(label,want string,mutate func()func()){
         t.Helper()
         undo:=mutate();defer undo()
@@ -102,6 +111,57 @@ func main(){
             t.Fatal(label,"actual structurally valid mutation must refuse",r,e)
         }
     }
+    // The checked constructor argument, corresponding source local
+    // assignment, and original wrapper receiver must remain one
+    // independently authenticated chain even when types coincide.
+    var calls []*IRInstr
+    var stores []*IRInstr
+    for bi:=range entry.Blocks{for at:=range entry.Blocks[bi].Instrs{
+        op:=&entry.Blocks[bi].Instrs[at]
+        if op.Op==IRCall&&op.Symbol==ctor.Symbol&&op.Instance==ctor.Instance{
+            calls=append(calls,op)
+        }
+    }}
+    if len(calls)!=2||len(calls[0].Inputs)!=3||len(calls[1].Inputs)!=3||
+        len(calls[0].Results)!=1||len(calls[1].Results)!=1{t.Fatal("actual two source constructor sites")}
+    for _,call:=range calls{
+        var found *IRInstr
+        for bi:=range entry.Blocks{for at:=range entry.Blocks[bi].Instrs{
+            op:=&entry.Blocks[bi].Instrs[at]
+            if op.Op==IRStore&&len(op.Places)==1&&len(op.Inputs)==1&&op.Inputs[0]==call.Results[0]{
+                if found!=nil{t.Fatal("duplicate actual constructor destination")}
+                found=op
+            }
+        }}
+        if found==nil{t.Fatal("missing actual constructor destination")}
+        stores=append(stores,found)
+    }
+    if stores[0].Places[0]==stores[1].Places[0]{t.Fatal("actual distinct source owner destination slots")}
+    checkMutation("swap actual constructor boolean operands","original checked constructor discriminator operand",func()func(){
+        op:=calls[0];op.Inputs[1],op.Inputs[2]=op.Inputs[2],op.Inputs[1]
+        return func(){op.Inputs[1],op.Inputs[2]=op.Inputs[2],op.Inputs[1]}
+    })
+    checkMutation("swap actual owner constructor store destinations","source owner initialization destination",func()func(){
+        stores[0].Places[0],stores[1].Places[0]=stores[1].Places[0],stores[0].Places[0]
+        return func(){stores[0].Places[0],stores[1].Places[0]=stores[1].Places[0],stores[0].Places[0]}
+    })
+    checkMutation("redirect actual bound wrapper receiver","unproved related aggregate/callable value",func()func(){
+        var sample *IRInstr
+        for bi:=range entry.Blocks{for at:=range entry.Blocks[bi].Instrs{
+            op:=&entry.Blocks[bi].Instrs[at]
+            if op.Op!=IRMethodRef||op.Instance!=b.Graph.byOrigin[spec.Wrapper][0]||len(op.Inputs)!=1{continue}
+            for bj:=range entry.Blocks{for j:=range entry.Blocks[bj].Instrs{
+                load:=&entry.Blocks[bj].Instrs[j]
+                if load.Op==IRLoad&&len(load.Places)==1&&len(load.Results)==1&&load.Results[0]==op.Inputs[0]&&
+                    entry.Places[load.Places[0]].Symbol==entry.Places[stores[0].Places[0]].Symbol{
+                    if sample==nil{sample=load}
+                }
+            }}
+        }}
+        if sample==nil{t.Fatal("actual bound receiver of first original owner")}
+        saved:=sample.Places[0];sample.Places[0]=stores[1].Places[0]
+        return func(){sample.Places[0]=saved}
+    })
     checkMutation("wrong immutable class initializer","class sample and fresh child",func()func(){
         for bi:=range ctor.Blocks{for j:=range ctor.Blocks[bi].Instrs{
             op:=&ctor.Blocks[bi].Instrs[j]
