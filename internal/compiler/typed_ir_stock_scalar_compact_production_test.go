@@ -116,7 +116,7 @@ func main(){
     raw,err:=os.ReadFile(filepath.Join(out,"src","go","main.rs"))
     if err!=nil{t.Fatal(err)}
     generated:=string(raw)
-    for _,want:=range []string{"_g_compact_view.len()","_g_compact_view.get(_g_compact_kept) == _g_compact_view.get(_g_compact_kept - 1)","_g_compact_value != _g_compact_view.get(_g_compact_read - 1)","_g_compact_view.set(_g_compact_kept, _g_compact_value)","_g_compact_view.set(_g_compact_clear, 0)","_g_compact_view.set(_g_compact_clear, false)","_g_compact_view.set(_g_compact_clear, 0.0)","_g_compact_view.set(_g_compact_clear, ::std::vec::Vec::new())","_g_compact_view.view(None, Some(_g_compact_kept as usize), None)"}{
+    for _,want:=range []string{"_g_compact_view.len()","_g_compact_view.get(_g_compact_kept) == _g_compact_view.get(_g_compact_kept - 1)","_g_compact_value != _g_compact_view.get(_g_compact_read - 1)","_g_compact_view.set(_g_compact_kept, _g_compact_value)","_g_compact_view.set(_g_compact_clear, 0)","_g_compact_view.set(_g_compact_clear, false)","_g_compact_view.set(_g_compact_clear, 0.0)","_g_compact_view.set(_g_compact_clear, ::std::vec::Vec::new())","_g_compact_view.view(None, Some(_g_compact_kept), None)"}{
         if !strings.Contains(generated,want){t.Fatalf("actual direct scalar Compact source lacks %q",want)}
     }
     if strings.Contains(generated,"go_slices_sort::sort_func"){t.Fatal("direct Compact-only source emitted unrelated callback sort")}
@@ -142,7 +142,7 @@ func main(){
     if status:=runTypedIR(mixed,".",out,"none","","omit");status!=0{t.Fatal("actual mixed scalar Sort/binary/comparable/SortFunc source emission",status)}
     raw,err:=os.ReadFile(filepath.Join(out,"src","go","main.rs"))
     if err!=nil{t.Fatal(err)}
-    for _,want:=range []string{"_g_compact_view.view(None, Some(_g_compact_kept as usize), None)","_g_scalar_sort_values.sort_unstable()","while _g_search_lo < _g_search_hi","while _g_linear_i < _g_linear_n","go_slices_sort::sort_func"}{
+    for _,want:=range []string{"_g_compact_view.view(None, Some(_g_compact_kept), None)","_g_scalar_sort_values.sort_unstable()","while _g_search_lo < _g_search_hi","while _g_linear_i < _g_linear_n","go_slices_sort::sort_func"}{
         if !strings.Contains(string(raw),want){t.Fatalf("actual mixed source lacks independently supported %q",want)}
     }
     if _,err:=os.Stat(filepath.Join(out,"src","go_slices_sort.rs"));err!=nil{t.Fatal("actual mixed source lost existing SortFunc asset",err)}
