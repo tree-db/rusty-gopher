@@ -1011,6 +1011,7 @@ func Run() (exit int) {
 	archiveAdmissionFocus := f.String("archive-admission-focus","","bounded checked-source direct call census rooted at an exact stable declaration ID")
 	archiveAdmissionFocusCutsOnly := f.Bool("archive-admission-focus-cuts-only",false,"check only the actual root source body and immediate call-cut signatures")
 	archiveAdmissionFocusCutFragment := f.Bool("archive-admission-focus-cut-fragment",false,"render a verified private root using a checked cut trait and projected records; no application or cut implementation")
+	archiveAdmissionFocusRootObservation := f.Bool("archive-admission-focus-root-observation",false,"observe a bounded receiverless mutable-formal root using verified ordinary IR and unexpanded checked cuts; no emission or startup")
 	archiveAdmissionFocusCutLocalIR := f.Bool("archive-admission-focus-cut-local-ir",false,"lower and verify only the actual root with explicit unexpanded checked cut signatures; no startup or emission")
 	archiveAdmissionLocalBody := f.Bool("archive-admission-local-body",false,"verify one focused ordinary checked source body in disposable local typed IR without startup or emission")
 	archiveAdmissionLocalFragment := f.Bool("archive-admission-local-fragment",false,"report a separately proved private local function fragment only, never ordinary project or startup emission")
@@ -1092,6 +1093,7 @@ func Run() (exit int) {
 		if option.Name=="native-init-evidence"{nativeEvidenceSpecified=true}
 	})
 	if *archiveAdmissionFocusCutFragment&&!*archiveAdmissionFocusCutLocalIR{fail("typed-ir-source","archive root cut fragment requires exact private root IR")}
+	if *archiveAdmissionFocusRootObservation&&(!archiveFocusSpecified||*archiveAdmissionLocalBody||*archiveAdmissionLocalFragment||*archiveAdmissionFocusCutsOnly||*archiveAdmissionFocusCutLocalIR||*archiveAdmissionFocusCutFragment){fail("typed-ir-source","archive root observation requires exact focus and exclusive report-only observation mode")}
 	if (*archiveAdmissionFocusCutsOnly||*archiveAdmissionFocusCutLocalIR)&&(!archiveFocusSpecified||*archiveAdmissionLocalBody||*archiveAdmissionLocalFragment||(*archiveAdmissionFocusCutsOnly&&*archiveAdmissionFocusCutLocalIR)){fail("typed-ir-source","archive root cuts require an exact focus without local body diagnostics and one cut mode")}
 	if *archiveAdmissionLocalBody&&!archiveFocusSpecified{fail("typed-ir-source","archive-admission-local-body requires an exact focused declaration ID")}
 	if *archiveAdmissionLocalFragment&&!*archiveAdmissionLocalBody{fail("typed-ir-source","archive-admission-local-fragment requires exact focused local body verification")}
@@ -1157,7 +1159,7 @@ func Run() (exit int) {
 		})
 		return runTypedIRWithOrdinaryResourcesLayout(*src,*selector,*out,*mode,*appendProfile,*tests,*externalManualAdapters,*dependencyCapsules,*nativeInitEvidence,
 			typedIRMaintenanceOptions{Enabled:*manualMaintain,Previous:*manualPrevious,Candidate:*manualCandidate,PreviousLedgerSHA256:*manualPreviousLedgerSHA,DependencyReview:*manualDependencyReview},
-			typedIRDiagnosticOptions{Path:*diagnosticReport,Scope:*diagnosticScope,ArchiveModuleLimit:typedIRArchiveModuleLimit(*archiveSourceModuleLimit),ArchiveCensusOnly:*archiveAdmissionCensusOnly,ArchiveFocus:*archiveAdmissionFocus,ArchiveLocalBody:*archiveAdmissionLocalBody,ArchiveLocalFragment:*archiveAdmissionLocalFragment,ArchiveFocusCutsOnly:*archiveAdmissionFocusCutsOnly,ArchiveFocusCutLocalIR:*archiveAdmissionFocusCutLocalIR,ArchiveFocusCutFragment:*archiveAdmissionFocusCutFragment},*rustSourceMap,*selectedSourceDispositions,*ordinaryLocalResources,readableLocals,readableModules,*manualAdapters)
+			typedIRDiagnosticOptions{Path:*diagnosticReport,Scope:*diagnosticScope,ArchiveModuleLimit:typedIRArchiveModuleLimit(*archiveSourceModuleLimit),ArchiveCensusOnly:*archiveAdmissionCensusOnly,ArchiveFocus:*archiveAdmissionFocus,ArchiveLocalBody:*archiveAdmissionLocalBody,ArchiveLocalFragment:*archiveAdmissionLocalFragment,ArchiveFocusCutsOnly:*archiveAdmissionFocusCutsOnly,ArchiveFocusCutLocalIR:*archiveAdmissionFocusCutLocalIR,ArchiveFocusCutFragment:*archiveAdmissionFocusCutFragment,ArchiveFocusRootObservation:*archiveAdmissionFocusRootObservation},*rustSourceMap,*selectedSourceDispositions,*ordinaryLocalResources,readableLocals,readableModules,*manualAdapters)
 	}
 	if *backend != "legacy" { fail("backend", "expected legacy or typed-ir") }
 	if entryFile != "" {

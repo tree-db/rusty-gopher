@@ -44,6 +44,7 @@ type typedIRArchiveAdmissionReport struct{
     DiagnosticFocus string `json:"diagnostic_focus,omitempty"`
     DiagnosticFocusCutsOnly bool `json:"diagnostic_focus_cuts_only,omitempty"`
     DiagnosticFocusCutFragment bool `json:"diagnostic_focus_cut_fragment,omitempty"`
+    DiagnosticFocusRootObservation bool `json:"diagnostic_focus_root_observation,omitempty"`
     DiagnosticFocusCutLocalIR bool `json:"diagnostic_focus_cut_local_ir,omitempty"`
     DiagnosticFocusCutsOnlyStop bool `json:"diagnostic_focus_cuts_only_stop,omitempty"`
     DiagnosticLocalBody bool `json:"diagnostic_local_body,omitempty"`

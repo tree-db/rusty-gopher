@@ -219,6 +219,7 @@ type typedIRArchiveFocusLocalScope struct {
     root *typedIRArchiveFocusDecl
     methodClosure *typedIRArchiveFocusMethodClosure // exact alternate two-method source-only diagnostic
     rootCuts *typedIRArchiveFocusRootCutPlan // exact private one-body cut shell
+    rootObservation *typedIRArchiveFocusRootObservationPlan // diagnostic-only receiverless root
 }
 func(s *typedIRArchiveFocusLocalScope)matches(order []*Package,roots []typedIRRoot)bool{
     if s==nil||s.program==nil||s.root==nil||s.root.owner==nil||s.root.owner.Info==nil||
@@ -234,7 +235,8 @@ func(s *typedIRArchiveFocusLocalScope)matches(order []*Package,roots []typedIRRo
     }
     _,_,err:=typedIRArchiveFocusLocalSignature(s.root)
     return err==nil&&(s.methodClosure==nil||s.methodClosure.matches(s.root))&&
-        (s.rootCuts==nil||s.methodClosure==nil&&s.rootCuts.matchesRoot(s.root))
+        (s.rootCuts==nil||s.methodClosure==nil&&s.rootCuts.matchesRoot(s.root))&&
+        (s.rootObservation==nil||s.rootCuts==nil&&s.methodClosure==nil&&s.rootObservation.matchesRoot(s.root))
 }
 func(s *typedIRArchiveFocusLocalScope) checkedDeclarations()[]*typedIRArchiveFocusDecl{
     if s.methodClosure!=nil{return []*typedIRArchiveFocusDecl{s.root,s.methodClosure.child}}
@@ -244,7 +246,7 @@ func(s *typedIRArchiveFocusLocalScope) checkedDeclarations()[]*typedIRArchiveFoc
 // The focused method probe may consume only this exact private
 // nonstartup graph, never a fabricated ordinary concrete root.
 func(s *typedIRArchiveFocusLocalScope)matchesBoundMethod(p *IRProgram,b *typedIRInstanceBindings,origin *types.Func)bool{
-    if s==nil||s.methodClosure!=nil||s.program!=p||p==nil||b==nil||b.Program!=p||b.Graph==nil||s.root==nil||s.root.origin!=origin||
+    if s==nil||s.methodClosure!=nil||s.rootObservation!=nil||s.program!=p||p==nil||b==nil||b.Program!=p||b.Graph==nil||s.root==nil||s.root.origin!=origin||
         p.Entry!=0||len(p.InitPackages)!=0||len(p.Functions)!=1||len(p.Packages)!=2||
         p.SourcePackage(1)!=s.root.owner||len(p.Files)!=2||p.Files[1].AST!=s.root.file||
         p.manualPlan!=nil||p.archiveSource!=nil||p.externalPlan!=nil||
