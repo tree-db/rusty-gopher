@@ -130,6 +130,10 @@ func typedIRActualOriginalDBFactorySource(p *IRProgram,profile *typedIROwnedBool
             if got,e:=typedIROwnedForwardedFactoryRenderFor(p,contract,"closed",errorRoot,treeField,lower,priorRow,badDescriptor,manifest.ErrorRoots[0],names);e==nil||got!=nil{return fail("accepted wrong prior state access")}
             badRoot:=manifest.ErrorRoots[0];badRoot.RHSSHA256=strings.Repeat("0",64)
             if got,e:=typedIROwnedForwardedFactoryRenderFor(p,contract,"closed",errorRoot,treeField,lower,priorRow,priorDescriptor,badRoot,names);e==nil||got!=nil{return fail("accepted wrong original error root source")}
+            for _,reserved:=range []string{"construct_derived_resource","Some"}{
+                bad:=names;bad.Wrapper=reserved
+                if got,e:=typedIROwnedForwardedFactoryRenderFor(p,contract,"closed",errorRoot,treeField,lower,priorRow,priorDescriptor,manifest.ErrorRoots[0],bad);e==nil||got!=nil{return fail("accepted generated wrapper shadowing lifecycle/prelude")}
+            }
             badNames:=names;badNames.LowerFactory=otherLower.Name()
             if got,e:=typedIROwnedForwardedFactoryRenderFor(p,contract,"closed",errorRoot,treeField,lower,priorRow,priorDescriptor,manifest.ErrorRoots[0],badNames);e==nil||got!=nil{return fail("accepted wrong direction-specific explicit lower")}
         }

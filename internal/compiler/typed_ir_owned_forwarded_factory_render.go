@@ -64,7 +64,8 @@ func typedIROwnedForwardedFactoryRenderFor(p *IRProgram,contract *typedIROwnedLi
     for j,input:=range prior.ByteInputs{
         if input.Parameter!=j||input.Mode!="retained_fresh_bound"||input.Maximum<=0||input.Maximum>64*1024*1024{return fail("exact ordered retained fresh bounds")}
     }
-    for _,name:=range []string{names.Wrapper,names.ParentHandle,names.ChildHandle,names.RootRole,names.HandModule,names.ClosedObserver,names.SelectedClassObserver,names.LowerFactory,rootSpec.Variable}{
+    if !typedIROwnedLifecycleWrapperRole(names.Wrapper){return fail("exact nonshadowing generated wrapper role")}
+    for _,name:=range []string{names.ParentHandle,names.ChildHandle,names.RootRole,names.HandModule,names.ClosedObserver,names.SelectedClassObserver,names.LowerFactory,rootSpec.Variable}{
         if !typedIROwnedLifecycleRustIdent(name){return fail("explicit valid Rust candidate symbol")}
     }
     if names.ClosedObserver==names.SelectedClassObserver||names.ClosedObserver==names.LowerFactory||names.SelectedClassObserver==names.LowerFactory||
