@@ -111,6 +111,14 @@ func typedIROwnedV11Signature(p *IRProgram,sig *types.Signature,owner,child *typ
  return []any{"checked_resource_signature",recv,params,results},nil
 }
 
+// The stable v11 encoding can be compared by independent checked-source
+// candidates. Computing this digest does not grant a source cut.
+func typedIROwnedV11OperationABI(id string,shape any,row typedIROwnedV11AdapterSpec)(string,error){
+ raw,err:=json.Marshal([]any{"go2rust-owned-archive-cut-abi/v1",id,shape,row.Mode,row.ResultPolicy,row.ProjectedFields,row.ByteInputs})
+ if err!=nil{return "",err}
+ return typedIRManualDigest(raw),nil
+}
+
 func typedIROwnedV11CheckedOperation(p *IRProgram,owner,child *types.Named,row typedIROwnedV11AdapterSpec)(typedIROwnedV11AdapterSpec,*typedIRDiagnosticDeclaration,error){
  fail:=func(detail string)(typedIROwnedV11AdapterSpec,*typedIRDiagnosticDeclaration,error){return row,nil,fmt.Errorf("%s",detail)}
  n:=owner;if row.Owner=="child"{n=child}else if row.Owner!="parent"{return fail("invalid explicit operation owner")}
@@ -184,9 +192,8 @@ func typedIROwnedV11CheckedOperation(p *IRProgram,owner,child *types.Named,row t
    return row,&source,fmt.Errorf("declared byte-input mode differs from actual []byte formal")
   }
  }
- raw,err:=json.Marshal([]any{"go2rust-owned-archive-cut-abi/v1",source.ID,shape,row.Mode,row.ResultPolicy,row.ProjectedFields,row.ByteInputs})
+ abi,err:=typedIROwnedV11OperationABI(source.ID,shape,row)
  if err!=nil{return row,&source,err}
- abi:=typedIRManualDigest(raw)
  if !typedIROwnedV11Pinned(row.ABISHA256,abi){return row,&source,fmt.Errorf("different actual checked ABI pin")}
  row.ID,row.GoFile,row.GoSHA256,row.DeclarationSHA256,row.BodySHA256,row.ABISHA256=source.ID,source.GoFile,source.GoSHA256,source.DeclarationSHA256,source.BodySHA256,abi
  return row,&source,nil
