@@ -245,3 +245,67 @@ func TestTypedIRArchiveRootCutFinalDeclarationBudget(t *testing.T){
     if e==nil||!strings.Contains(e.Error(),"same final physical original root declaration")||
         typedIRFocusedRootCutFinalDeclaration(l,root,&typedIRArchiveFocusBudget{})!=nil{t.Fatal("different actual declaration mismatch/refusal restore",e)}
 }
+
+func TestTypedIRArchiveRootCutDirectErrorCompile(t *testing.T){
+    if runtime.Version()!="go1.26.3"||runtime.GOOS!="linux"||runtime.GOARCH!="amd64"{t.Skip("requires pinned Linux archive source selection")}
+    archiveTestProfile(t)
+    const source=`package base
+type Cursor struct { value int }
+func check(v int) error {return nil}
+func (c *Cursor) Advance(){
+    err:=check(c.value)
+    if err!=nil{panic("private cut error")}
+    c.value=1
+}
+func New() *Cursor {return &Cursor{}}
+`
+    app:=archiveTestMakeFixture(t,archiveTestVariation{
+        base:source,
+        middle:"package middle\nimport \"example.test/base\"\nfunc Value() {base.New().Advance()}\n",
+        main:"package main\nimport \"example.test/middle\"\nfunc main(){middle.Value()}\n",
+    })
+    const root="go.method/v1:example.test/base#Cursor.Advance"
+    const cut="go.func/v1:example.test/base#check"
+    work,e:=filepath.EvalSymlinks(t.TempDir());if e!=nil{t.Fatal(e)}
+    out,diagnostics:=filepath.Join(work,"generated"),filepath.Join(work,"proof.json")
+    args:=[]string{"go2rust","translate","--backend","typed-ir","--source",app,"--package",".","--tests","omit","--postprocess","none","--out",out,
+        "--diagnostics",diagnostics,"--diagnostic-scope","selected","--archive-source-module-limit","24","--archive-admission-census-only",
+        "--archive-admission-focus",root,"--archive-admission-focus-cut-local-ir","--archive-admission-focus-cut-fragment"}
+    oldArgs:=os.Args;defer func(){os.Args=oldArgs}();os.Args=args
+    log,e:=os.Create(filepath.Join(work,"stderr"));if e!=nil{t.Fatal(e)}
+    oldStderr:=os.Stderr;got:=0
+    func(){os.Stderr=log;defer func(){os.Stderr=oldStderr}();got=Run()}()
+    if e=log.Close();e!=nil{t.Fatal(e)}
+    raw,e:=os.ReadFile(filepath.Join(work,"stderr"));if e!=nil{t.Fatal(e)}
+    var reject Reject
+    if got!=2||json.Unmarshal(raw,&reject)!=nil||reject.Code!="typed-ir-source"||reject.Detail!="explicit root cuts-only checked source report stop"{t.Fatalf("different clean opt-in stop: %d %s",got,raw)}
+    if _,e=os.Lstat(out);!os.IsNotExist(e){t.Fatal("neutral direct cut emitted a project")}
+    raw,e=os.ReadFile(diagnostics);if e!=nil{t.Fatal(e)}
+    var report typedIRDiagnosticReport
+    if e=json.Unmarshal(raw,&report);e!=nil{t.Fatal(e)}
+    admission:=report.ArchiveAdmission
+    if admission==nil||!admission.Complete||admission.TypecheckStarted||!admission.DiagnosticFocusCutsOnlyStop||
+        !admission.DiagnosticFocusCutLocalIR||!admission.DiagnosticFocusCutFragment||report.Stage!="source"||report.GraphState!="not_built"||
+        len(report.Functions)!=0||len(report.OverrideCandidates)!=0||report.NormalFailure!=reject{t.Fatal("neutral direct cut acquired ordinary authority")}
+    checked:=admission.DiagnosticCheckedSource
+    if checked==nil||!checked.Complete||!checked.CensusOnly{t.Fatal("missing neutral checked source")}
+    focus:=checked.FocusedSourceCalls
+    if focus==nil||!focus.CompleteRootCutCensus||focus.Complete||focus.Status!="complete_root_cut_census"||len(focus.Sites)!=2||
+        len(focus.CutDeclarations)!=1||focus.CutDeclarations[0].ID!=cut||focus.CutDeclarations[0].Signature!="func(v int) error"{t.Fatalf("different direct checked function census: %+v",focus)}
+    ir:=focus.RootCutLocalIR
+    if ir==nil||ir.Status!="local_ir_checked"||ir.Root!=root||ir.StartupExpanded||ir.EmissionAuthority||ir.ProviderAuthority||
+        ir.Operations["is_nil"]!=1||ir.Operations["method_ref"]!=0||len(ir.Calls)!=1||ir.Calls[0].Declaration.ID!=cut||ir.Calls[0].MethodValue!=0{
+        t.Fatalf("different actual neutral direct/error IR: %+v",ir)
+    }
+    frag:=ir.Fragment
+    if frag==nil||frag.Status!="fragment_rendered"||!frag.FullRootControl||frag.FullGoLayout||frag.ApplicationAuthority||frag.CutImplementationAuthority||
+        !frag.ErrorNilnessOnly||frag.ExplicitUnsupportedPanicEdges!=1||len(frag.Cuts)!=1||len(frag.Writes)!=1||
+        frag.Cuts[0].Receiver!=nil||frag.Cuts[0].Calls!=1||len(frag.Cuts[0].Results)!=1||
+        frag.Cuts[0].Results[0].RustType!="crate::go_root_cut_abi::RootCutError"||!frag.Cuts[0].NeedsIndependentImplementation||
+        !strings.Contains(frag.Rust,".is_nil()")||!strings.Contains(frag.Rust,"unsupported private checked Go panic edge"){
+        t.Fatalf("different direct error/panic/field-write source fragment: %+v",frag)
+    }
+    compileWork:=filepath.Join(work,"neutral direct error compile workspace with spaces")
+    if e=os.Mkdir(compileWork,0700);e!=nil{t.Fatal(e)}
+    compileNeutralArchiveRootCutFragment(t,compileWork,frag)
+}
