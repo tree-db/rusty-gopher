@@ -49,11 +49,9 @@ func main() {
     if profile==nil||profile.GoVersion!="go1.26.3"||profile.GoOS!="linux"||profile.GoArch!="amd64"||profile.GoAMD64!="v1"||profile.GoFlags!=""||profile.GoExperiment!=""||p.GoSizes==nil||p.GoSizes.Sizeof(types.Typ[types.Int])!=8||p.IntBits!=64{t.Fatal("different actual selected Go profile")}
     pkg:=p.SourcePackage(1)
     if pkg==nil||pkg.Type==nil{t.Fatal("missing actual source package")}
-    var stock,cmp *types.Package
+    var stock *types.Package
     for _,dep:=range pkg.Type.Imports(){if dep.Path()=="slices"{stock=dep}}
     if stock==nil||!stock.Complete()||!p.StockPaths["slices"]{t.Fatal("missing actual checked slices import")}
-    for _,dep:=range stock.Imports(){if dep.Path()=="cmp"{cmp=dep}}
-    if cmp==nil||!cmp.Complete(){t.Fatal("missing actual checked cmp dependency")}
     fn,ok:=stock.Scope().Lookup("BinarySearch").(*types.Func)
     if !ok||fn.Pkg()!=stock||fn.Parent()!=stock.Scope()||fn.Origin()!=fn{t.Fatal("missing actual canonical BinarySearch")}
     declared,ok:=fn.Type().(*types.Signature)
@@ -64,6 +62,11 @@ func main() {
         !types.Identical(declared.Results().At(1).Type(),types.Typ[types.Bool]){
         t.Fatal("different canonical generic declaration signature")
     }
+    // Export-data imports need not enumerate a complete transitive
+    // source-import list. Use the actual checked declaration constraint
+    // object instead; selected cmp source custody is separately below.
+    ordered,ok:=types.Unalias(declared.TypeParams().At(1).Constraint()).(*types.Named)
+    if !ok||ordered.Obj()==nil||ordered.Obj().Pkg()==nil||ordered.Obj().Pkg().Path()!="cmp"||ordered.Obj().Name()!="Ordered"||ordered.Obj().Pkg().Scope().Lookup("Ordered")!=ordered.Obj(){t.Fatal("different actual checked cmp.Ordered constraint",declared.TypeParams().At(1).Constraint())}
 
     // Pin only the selected two relevant source files for this
     // characterization; this is not a complete package-effect receipt.
