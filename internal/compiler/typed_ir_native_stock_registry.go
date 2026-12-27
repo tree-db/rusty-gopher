@@ -73,6 +73,7 @@ type preparedTypedIRStock struct {
     bits *typedIRBitsProvider
     mathPure *typedIRMathPureProvider
     bytesProvider *typedIRBytesProvider
+    stringIndex *typedIRStringIndexProvider
     varints *typedIRVarintProvider
     utf8 *typedIRUTF8Provider
     processExit *typedIRProcessExitProvider
@@ -125,6 +126,11 @@ func mergeTypedIRStockIterDependencies(groups ...[]typedIRStockIterDependency)([
 }
 
 func prepareTypedIRStock(q *typedIRInterfacePlanner,b *typedIRInstanceBindings)(*preparedTypedIRStock,error){
+    return prepareTypedIRStockWithStringIndexDiscovery(q,b,false)
+}
+
+// Only the ordinary dynamic-root loop may defer the final Index source census.
+func prepareTypedIRStockWithStringIndexDiscovery(q *typedIRInterfacePlanner,b *typedIRInstanceBindings,discovery bool)(*preparedTypedIRStock,error){
     if q==nil||q.program==nil||q.inventoryPending||b==nil||b.Program!=q.program||b.Graph==nil||
         q.program.StockProfile==nil||len(q.program.Packages)==0||q.stock!=nil{
         return nil,fmt.Errorf("missing or repeated typed stock preparation for the actual concrete graph")
@@ -169,6 +175,8 @@ func prepareTypedIRStock(q *typedIRInterfacePlanner,b *typedIRInstanceBindings)(
     // root pass adds bodies the loader creates a new q and transaction.
     if err:=q.prepareStandardEndian(profile,b);err!=nil{return nil,err}
     if err:=q.prepareNativeStringReader(b);err!=nil{return nil,err}
+    s.stringIndex,startupErr=prepareTypedIRStringIndexProvider(q,b,discovery)
+    if startupErr!=nil{return nil,startupErr}
     var err error
     q.nativeNumError,err=s.prepareNumErrors();if err!=nil{return nil,err}
     var bitsProfile *typedIRBitsSourceProfile
@@ -247,6 +255,10 @@ func prepareTypedIRStock(q *typedIRInterfacePlanner,b *typedIRInstanceBindings)(
                         if err=s.checkExternalInstance(i);err!=nil{return nil,err}
                         if err=q.recordStandardUse(f.Package,i.Symbol);err!=nil{return nil,err}
                     }
+                }
+                if s.stringIndex!=nil&&s.stringIndex.matchesSymbol(i.Symbol){
+                    if err=s.checkExternalInstance(i);err!=nil{return nil,err}
+                    if err=q.recordStandardUse(f.Package,i.Symbol);err!=nil{return nil,err}
                 }
                 if s.varints!=nil&&s.varints.matchesSymbol(i.Symbol){
                     obj:=s.varints.symbol(i.Symbol)
@@ -368,6 +380,9 @@ func(e irRustEmitter) stockInstruction(i IRInstr)(string,bool,error){
     if s.bytesProvider!=nil{
         if code,handled,err:=s.bytesProvider.instruction(e,i);handled||err!=nil{return code,handled,err}
     }
+    if s.stringIndex!=nil{
+        if code,handled,err:=s.stringIndex.instruction(e,i);handled||err!=nil{return code,handled,err}
+    }
     if s.varints!=nil{
         if code,handled,err:=s.varints.instruction(e,i);handled||err!=nil{return code,handled,err}
     }
@@ -469,6 +484,9 @@ func(s *preparedTypedIRStock) appendAssets(p *IRProgram,q *typedIRInterfacePlann
         if previous==nil||current.root!=previous.root||current.dir!=previous.dir||current.bytealgDir!=previous.bytealgDir{
             return fmt.Errorf("different prepared bytes/bytealg source owner")
         }
+    }
+    if s.stringIndex!=nil{
+        if err:=s.stringIndex.revalidate();err!=nil{return err}
     }
     if s.varints!=nil&&len(s.varints.owners)!=0{
         current,err:=authenticateTypedIRVarintSource(s.profile)

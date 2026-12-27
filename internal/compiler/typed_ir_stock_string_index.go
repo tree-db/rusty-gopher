@@ -1,0 +1,484 @@
+package compiler
+
+// Canonical stock strings.Index on checked ordinary direct call sites.
+// The selected source and the import's private initialization proof
+// are independent of the value-semantic raw-byte lowering. No other
+// string operation, retained function, or stock state is authorized.
+
+import (
+    "fmt"
+    "go/ast"
+    "go/token"
+    "go/types"
+    "os"
+    "path/filepath"
+    "reflect"
+)
+
+type typedIRStringIndexSource struct {
+    program *IRProgram
+    stock *types.Package
+    profile *typedIRStockProfile
+    selections [2]typedIRMathPureSelection
+}
+
+func typedIRStringIndexPins()map[string]string{
+    return map[string]string{
+        "builder.go":"02370c56ffbd50bbe8e8ab02f8cc0a0ecf934f02981aeb9a85b025daffdb428b",
+        "clone.go":"5c18eb3b45b7d9ae63d0cc43f9e337c077de05dd47fd5a1ea49dafeb7e1b862b",
+        "compare.go":"af4e0fa7dfe63018d9808f89a4c511eeb8d773bd6f3b030f1c9592a1e0de7a85",
+        "iter.go":"067603fe06f2cec8ec607f9c9d469493901820f76af7f9e3e51136824fe8b04a",
+        "reader.go":"cceec92b1c65a8b3b2b5fc2991ea0a54b1bf6c5fb75981de5fa91c7b2dadbb6d",
+        "replace.go":"fbe8467c532ea7e5cdb848577423c4f218cbe2776907fb5c8c091006c786cdba",
+        "search.go":"4fdef1f79f6e854789d9140b17ce2c2bbdbf0d4067a801e42607cf7877698cd1",
+        "strings.go":"ba9478be775d11b6956c828ebf870a8f8e7b7318ee382834f1e741f02d1336ef",
+    }
+}
+
+func typedIRStringIndexSignature(fn *types.Func)bool{
+    if fn==nil||fn.Origin()!=fn||fn.Name()!="Index"||fn.Pkg()==nil||fn.Pkg().Scope().Lookup("Index")!=fn{return false}
+    sig,ok:=fn.Type().(*types.Signature)
+    return ok&&sig.Recv()==nil&&typedIRParamLen(sig.TypeParams())==0&&typedIRParamLen(sig.RecvTypeParams())==0&&
+        irStdSignature(sig,false,[]types.Type{types.Typ[types.String],types.Typ[types.String]},[]types.Type{types.Typ[types.Int]})
+}
+
+// Same actual installed Go selection as the ordinary loader. The
+// string and stringslite source bodies are independently checked;
+// the private bytealg and CPU implementations retain their existing
+// exact physical selection/header receipts. Their platform dispatch
+// does not change the observable first exact byte match.
+func authenticateTypedIRStringIndexSource(p *IRProgram,actual *types.Package)(*typedIRStringIndexSource,error){
+    bad:=func(reason string)(*typedIRStringIndexSource,error){return nil,fmt.Errorf("stock strings.Index source: %s",reason)}
+    if p==nil||p.StockProfile==nil||p.Compiler==nil||p.Compiler.ext==nil||p.GoSizes==nil||
+        actual==nil||actual.Path()!="strings"||actual.Name()!="strings"||!actual.Complete()||
+        p.packageIDs[actual]!=0||!p.StockPaths["strings"]||p.IntBits!=64||
+        p.GoSizes.Sizeof(types.Typ[types.Int])!=8||p.GoSizes.Sizeof(types.Typ[types.Uint8])!=1{return bad("different actual ordinary stock owner or integer width")}
+    profile:=p.StockProfile
+    if !typedIRMathPureOrdinaryCommand(p,profile)||profile.GoVersion!="go1.26.3"||profile.GoOS!="linux"||profile.GoArch!="amd64"||
+        profile.GoAMD64!="v1"||profile.GoFlags!=""||profile.GoExperiment!=""||os.Getenv("GOCOMPILEDEBUG")!=""||os.Getenv("GOEXPERIMENT")!=""{
+        return bad("different actual selected ordinary stock profile")
+    }
+    result:=&typedIRStringIndexSource{program:p,stock:actual,profile:profile}
+    fs:=token.NewFileSet()
+    paths:=[]string{"internal/stringslite","strings"}
+    pinMaps:=[]map[string]string{
+        {"strings.go":"764f3227e30300d0227b8c971aa718032232aa16370535476dd8e7e830fa4985"},typedIRStringIndexPins()}
+    selected:=map[string][]*ast.File{}
+    for j,path:=range paths{
+        files,receipt,err:=typedIRMathPureSelected(profile,path,pinMaps[j],fs)
+        if err!=nil{return nil,err}
+        result.selections[j]=receipt
+        selected[path]=files
+        if receipt.root!=result.selections[0].root{return bad("different selected dependency SDK root")}
+    }
+    root:=result.selections[0].root
+    if err:=authenticateTypedIRByteSearchDependencySelection(profile,root,filepath.Join(root,"src","internal","bytealg"),"");err!=nil{return nil,err}
+    imports:=map[string][]string{
+        "internal/cpu":{"unsafe"},
+        "internal/bytealg":{"internal/cpu","unsafe"},
+        "internal/stringslite":{"internal/bytealg","unsafe"},
+        "strings":{"errors","internal/abi","internal/bytealg","internal/stringslite","io","iter","math/bits","sync","unicode","unicode/utf8","unsafe"},
+    }
+    for _,path:=range []string{"internal/cpu","internal/bytealg","internal/stringslite","strings"}{
+        meta:=profile.packages[path]
+        if !typedIRStockInventorySameSet(meta.Imports,imports[path]){return bad("different selected direct imports: "+path)}
+        for from,to:=range meta.ImportMap{if from!=to{return bad("remapped selected dependency: "+path)}}
+    }
+    // Dependencies not reached by the projected Index computation
+    // are checked export objects from this same selected metadata,
+    // not substitutes for arbitrary library calls or startup.
+    exports:=map[string]*types.Package{"unsafe":types.Unsafe}
+    imported:=func(path string)(*types.Package,error){
+        if pkg:=exports[path];pkg!=nil{return pkg,nil}
+        meta,ok:=profile.packages[path]
+        if !ok||!meta.Standard||!meta.Goroot||meta.ImportPath!=path||meta.ForTest!=""||meta.Export==""{
+            return nil,fmt.Errorf("missing selected stock export: %s",path)
+        }
+        pkg,err:=p.Compiler.ext.Import(path)
+        if err!=nil{return nil,err}
+        if pkg==nil||pkg.Path()!=path||!pkg.Complete()||p.packageIDs[pkg]!=0{return nil,fmt.Errorf("different actual stock export: %s",path)}
+        exports[path]=pkg;return pkg,nil
+    }
+    infos:=map[string]*types.Info{}
+    checked:=map[string]*types.Package{}
+    for _,path:=range []string{"internal/stringslite","strings"}{
+        info:=typedIRMathPureInfo()
+        conf:=types.Config{GoVersion:"go1.26",Sizes:p.GoSizes,Importer:typedIRMathPureImporter(func(dep string)(*types.Package,error){
+            if pkg:=checked[dep];pkg!=nil{return pkg,nil}
+            return imported(dep)
+        })}
+        pkg,err:=conf.Check(path,fs,selected[path],info)
+        if err!=nil{return bad(err.Error())}
+        deps:=[]string{}
+        for _,d:=range pkg.Imports(){deps=append(deps,d.Path())}
+        if !typedIRStockInventorySameSet(deps,imports[path]){return bad("different checked source dependencies: "+path)}
+        infos[path]=info;checked[path]=pkg
+    }
+    stockSource,lite:=checked["strings"],checked["internal/stringslite"]
+    si,li:=infos["strings"],infos["internal/stringslite"]
+    // No explicit init functions are admitted by selected(). The
+    // public strings owner has exactly its private constant bitmap;
+    // stringslite has no variable initialization. Neither projection
+    // enters any other public strings declaration.
+    if len(si.InitOrder)!=1||len(li.InitOrder)!=0{return bad("different selected private initializer census")}
+    init:=si.InitOrder[0]
+    bitmap,ok:=stockSource.Scope().Lookup("asciiSpace").(*types.Var)
+    if !ok||bitmap==nil||bitmap.Exported()||len(init.Lhs)!=1||init.Lhs[0]!=bitmap||!typedIRMathPureConstantInit(si,init.Rhs){
+        return bad("different selected private constant initializer")
+    }
+    for _,pkg:=range []*types.Package{stockSource,lite,actual}{
+        for _,name:=range pkg.Scope().Names(){if v,ok:=pkg.Scope().Lookup(name).(*types.Var);ok&&v.Exported(){return bad("unexpected exported string state")}}
+    }
+    public,_:=stockSource.Scope().Lookup("Index").(*types.Func)
+    external,_:=actual.Scope().Lookup("Index").(*types.Func)
+    internal,_:=lite.Scope().Lookup("Index").(*types.Func)
+    indexByte,_:=lite.Scope().Lookup("IndexByte").(*types.Func)
+    if !typedIRStringIndexSignature(public)||!typedIRStringIndexSignature(external)||!typedIRStringIndexSignature(internal)||
+        !types.Identical(public.Type(),external.Type())||indexByte==nil{return bad("different checked source/actual Index signatures")}
+    exactDecl:=func(path string,owner *types.Func,info *types.Info)*ast.FuncDecl{
+        var match *ast.FuncDecl
+        for _,file:=range selected[path]{for _,raw:=range file.Decls{
+            if fn,ok:=raw.(*ast.FuncDecl);ok&&info.Defs[fn.Name]==owner{
+                if match!=nil||fn.Recv!=nil||fn.Body==nil{return nil}
+                match=fn
+            }
+        }}
+        return match
+    }
+    wrapper:=exactDecl("strings",public,si)
+    body:=exactDecl("internal/stringslite",internal,li)
+    byteWrapper:=exactDecl("internal/stringslite",indexByte,li)
+    if wrapper==nil||body==nil||byteWrapper==nil||len(wrapper.Body.List)!=1||len(byteWrapper.Body.List)!=1{return bad("different actual selected wrapper/body")}
+    directReturn:=func(d *ast.FuncDecl,info *types.Info,fn,target *types.Func)bool{
+        ret,ok:=d.Body.List[0].(*ast.ReturnStmt);if !ok||len(ret.Results)!=1{return false}
+        call,ok:=ast.Unparen(ret.Results[0]).(*ast.CallExpr);if !ok||call.Ellipsis.IsValid(){return false}
+        selector,ok:=ast.Unparen(call.Fun).(*ast.SelectorExpr)
+        if !ok||info.Selections[selector]!=nil||info.Uses[selector.Sel]!=target{return false}
+        sig:=fn.Type().(*types.Signature)
+        if len(call.Args)!=sig.Params().Len(){return false}
+        for j,arg:=range call.Args{id,ok:=ast.Unparen(arg).(*ast.Ident);if !ok||info.Uses[id]!=sig.Params().At(j){return false}}
+        return true
+    }
+    alg:=exports["internal/bytealg"]
+    if alg==nil{return bad("missing actual checked bytealg owner")}
+    byteTarget,_:=alg.Scope().Lookup("IndexByteString").(*types.Func)
+    if byteTarget==nil||!directReturn(wrapper,si,public,internal)||!directReturn(byteWrapper,li,indexByte,byteTarget){
+        return bad("different exact checked public/internal delegation")
+    }
+    // The pinned internal body uses local data, Universe len, its
+    // exact IndexByte wrapper, and only the selected private bytealg
+    // search/dispatch objects. No arbitrary state or other helper
+    // gets authority. The Rust scan projects platform dispatch away.
+    permitted:=map[string]bool{"IndexString":true,"MaxLen":true,"MaxBruteForce":true,"Cutover":true,"IndexRabinKarp":true}
+    seen:=map[string]bool{}
+    valid:=true
+    ast.Inspect(body.Body,func(n ast.Node)bool{
+        if !valid{return false}
+        switch n.(type){case *ast.FuncLit,*ast.GoStmt,*ast.DeferStmt:valid=false;return false}
+        id,ok:=n.(*ast.Ident);if !ok{return true}
+        obj:=li.Uses[id]
+        if obj==nil{return true}
+        if obj.Pkg()==nil{return true}
+        if obj.Pkg()==lite{
+            if obj.Parent()==lite.Scope(){if obj!=indexByte{valid=false}else{seen["IndexByte"]=true}}
+            return valid
+        }
+        if _,pkgName:=obj.(*types.PkgName);pkgName{return true}
+        if obj.Pkg()!=alg||!permitted[obj.Name()]||alg.Scope().Lookup(obj.Name())!=obj{valid=false;return false}
+        seen[obj.Name()]=true;return true
+    })
+    if !valid||!seen["IndexByte"]||len(seen)!=len(permitted)+1{return bad("different checked internal raw-byte dependency roster")}
+    return result,nil
+}
+
+type typedIRStringIndexProvider struct{
+    program *IRProgram
+    bindings *typedIRInstanceBindings
+    origin *types.Func
+    source *typedIRStringIndexSource
+    owners map[*types.Package]bool
+    sites []*typedIRCheckedExternalFunctionSite
+    unrooted map[*ast.Ident]*ast.CallExpr
+    checkedUses map[*ast.Ident]bool
+    preparedFunctions,preparedInstances int
+    sealed bool
+}
+
+func(s *typedIRStringIndexProvider) symbol(id IRSymbolID)types.Object{
+    if s==nil||s.program==nil||id==0||int(id)>=len(s.program.Symbols){return nil}
+    return s.program.Symbols[id].Object
+}
+func(s *typedIRStringIndexProvider) matchesSymbol(id IRSymbolID)bool{
+    return s!=nil&&s.origin!=nil&&s.symbol(id)==s.origin
+}
+func(s *typedIRStringIndexProvider) owns(source,dep *types.Package)bool{
+    return s!=nil&&s.sealed&&s.source!=nil&&s.source.program==s.program&&s.source.profile==s.program.StockProfile&&
+        s.origin!=nil&&dep==s.origin.Pkg()&&s.source.stock==dep&&s.owners[source]
+}
+
+// Join the two sampled physical argument rows back to the actual
+// source expression spans and checked raw-string types. This narrow
+// direct root does not admit multi-result forwarding or hidden
+// assignment conversion.
+func(s *typedIRStringIndexProvider) checkedSite(f *IRFunction,block IRBlockID,index int)(*typedIRCheckedExternalFunctionSite,error){
+    site,err:=typedIRCheckedDirectDependencyFunctionCall(s.bindings,f,block,index,s.origin)
+    if err!=nil{return nil,err}
+    op:=site.instruction
+    if len(site.expression.Args)!=2||len(op.Inputs)!=2{return nil,irUnsupported(op.Span,"different direct strings.Index source arguments")}
+    for j,arg:=range site.expression.Args{
+        expr:=ast.Unparen(arg)
+        actual:=site.source.Info.TypeOf(expr)
+        if actual==nil||!types.Identical(actual,types.Typ[types.String])&&!types.Identical(actual,types.Typ[types.UntypedString]){
+            return nil,irUnsupported(op.Span,"different checked raw-string source argument")
+        }
+        span:=f.Values[op.Inputs[j]].Span
+        if span!=s.program.SpanNode(arg)&&span!=s.program.SpanNode(expr){
+            return nil,irUnsupported(op.Span,"different actual strings.Index operand provenance")
+        }
+    }
+    return site,nil
+}
+
+// A checked use outside the expanded instance graph is not a generated
+// operation. Permit only an exact direct call in an unreferenced,
+// unexported ordinary named declaration belonging to a live Index owner.
+// Retained values, nested closures, go/defer, methods, generic origins,
+// init and all other stock uses remain outside this narrow receipt.
+func(s *typedIRStringIndexProvider) unrootedDirectUses()map[*ast.Ident]*ast.CallExpr{
+    result:=map[*ast.Ident]*ast.CallExpr{}
+    if s==nil||s.program==nil||s.bindings==nil||s.bindings.Program!=s.program||s.bindings.Graph==nil{return result}
+    g:=s.bindings.Graph
+    if g.expanded!=len(g.instances){return result}
+    referenced:=map[*types.Func]bool{}
+    physical:=map[*types.Func]bool{}
+    for _,pkg:=range s.program.Packages[1:]{
+        if pkg.Source==nil||pkg.Source.Info==nil{return map[*ast.Ident]*ast.CallExpr{}}
+        for _,obj:=range pkg.Source.Info.Uses{
+            if fn,ok:=obj.(*types.Func);ok&&fn!=nil{referenced[fn.Origin()]=true}
+        }
+    }
+    for _,f:=range s.program.Functions{
+        if fn,ok:=s.symbol(f.Symbol).(*types.Func);ok&&fn!=nil{physical[fn.Origin()]=true}
+    }
+    for _,instance:=range g.instances{
+        if instance==nil{return map[*ast.Ident]*ast.CallExpr{}}
+        if instance.Origin==nil{if instance.InitOwner{continue};return map[*ast.Ident]*ast.CallExpr{}}
+        physical[instance.Origin.Origin()]=true
+    }
+    for fn,decl:=range g.decls{
+        if fn==nil||fn.Origin()!=fn||fn.Exported()||fn.Name()=="init"||fn.Name()=="main"||
+            referenced[fn]||physical[fn]||len(g.byOrigin[fn])!=0||
+            decl.p==nil||decl.p.Type!=fn.Pkg()||!s.owners[decl.p.Type]||g.packages[fn.Pkg()]!=decl.p||
+            decl.p.Info==nil||decl.decl==nil||decl.decl.Recv!=nil||decl.decl.Body==nil||decl.p.Info.Defs[decl.decl.Name]!=fn{continue}
+        sig,ok:=fn.Type().(*types.Signature)
+        if !ok||sig.Recv()!=nil||typedIRParamLen(sig.TypeParams())!=0||typedIRParamLen(sig.RecvTypeParams())!=0{continue}
+        for use,call:=range s.directDeclUses(decl){result[use]=call}
+    }
+    return result
+}
+
+// Exact checked direct Index source uses within a single original
+// declaration. Neither the unrooted receipt nor provisional discovery
+// accepts a retained use, nested literal, go or defer.
+func(s *typedIRStringIndexProvider) directDeclUses(decl typedIRDeclaration)map[*ast.Ident]*ast.CallExpr{
+    info:=decl.p.Info
+    valid:=true
+    sites:=map[*ast.Ident]*ast.CallExpr{}
+    ast.Inspect(decl.decl.Body,func(n ast.Node)bool{
+        if !valid{return false}
+        switch n.(type){case *ast.FuncLit,*ast.GoStmt,*ast.DeferStmt:valid=false;return false}
+        call,ok:=n.(*ast.CallExpr)
+        if !ok{return true}
+        var use *ast.Ident
+        switch target:=ast.Unparen(call.Fun).(type){
+        case *ast.Ident:
+            use=target
+        case *ast.SelectorExpr:
+            if info.Selections[target]!=nil{return true}
+            qualifier,ok:=ast.Unparen(target.X).(*ast.Ident)
+            if !ok{return true}
+            pkg,ok:=info.Uses[qualifier].(*types.PkgName)
+            if !ok||pkg.Imported()!=s.origin.Pkg(){return true}
+            use=target.Sel
+        }
+        if use==nil||info.Uses[use]!=s.origin{return true}
+        if call.Ellipsis.IsValid()||len(call.Args)!=2||!types.Identical(info.TypeOf(call.Fun),s.origin.Type())||
+            !types.Identical(info.TypeOf(call),types.Typ[types.Int]){valid=false;return false}
+        for _,arg:=range call.Args{
+            t:=info.TypeOf(ast.Unparen(arg))
+            if t==nil||!types.Identical(t,types.Typ[types.String])&&!types.Identical(t,types.Typ[types.UntypedString]){valid=false;return false}
+        }
+        sites[use]=call
+        return true
+    })
+    if !valid{return nil}
+    return sites
+}
+
+// This receipt is only a temporary allowance to reach the existing
+// ordinary dynamic-method discovery pass. It does not own any import,
+// emit a call or classify an unused method as reachable.
+func(s *typedIRStringIndexProvider) deferredMethodUses()map[*ast.Ident]*ast.CallExpr{
+    result:=map[*ast.Ident]*ast.CallExpr{}
+    if s==nil||s.program==nil||s.bindings==nil||s.bindings.Program!=s.program||s.bindings.Graph==nil{return result}
+    g:=s.bindings.Graph
+    if g.expanded!=len(g.instances){return result}
+    physical:=map[*types.Func]bool{}
+    for _,f:=range s.program.Functions{
+        if f==nil{return map[*ast.Ident]*ast.CallExpr{}}
+        if fn,ok:=s.symbol(f.Symbol).(*types.Func);ok&&fn!=nil{physical[fn.Origin()]=true}
+    }
+    for _,instance:=range g.instances{
+        if instance==nil{return map[*ast.Ident]*ast.CallExpr{}}
+        if instance.Origin==nil{if instance.InitOwner{continue};return map[*ast.Ident]*ast.CallExpr{}}
+        physical[instance.Origin.Origin()]=true
+    }
+    for fn,decl:=range g.decls{
+        if fn==nil||fn.Origin()!=fn||physical[fn]||len(g.byOrigin[fn])!=0||
+            decl.p==nil||decl.p.Type!=fn.Pkg()||!s.owners[decl.p.Type]||g.packages[fn.Pkg()]!=decl.p||
+            decl.p.Info==nil||decl.decl==nil||decl.decl.Recv==nil||decl.decl.Body==nil||decl.p.Info.Defs[decl.decl.Name]!=fn{continue}
+        sig,ok:=fn.Type().(*types.Signature)
+        if !ok||sig.Recv()==nil||typedIRParamLen(sig.TypeParams())!=0||typedIRParamLen(sig.RecvTypeParams())!=0{continue}
+        for use,call:=range s.directDeclUses(decl){result[use]=call}
+    }
+    return result
+}
+
+// Rejoin all selected source uses; provisional method sites can never
+// participate in final ownership and must disappear on graph growth.
+func(s *typedIRStringIndexProvider) checkSourceUses(checked map[*ast.Ident]bool,unrooted,deferred map[*ast.Ident]*ast.CallExpr)error{
+    for _,pkg:=range s.program.Packages[1:]{
+        if pkg.Source==nil||pkg.Source.Info==nil{return fmt.Errorf("missing actual strings caller source")}
+        for ident,obj:=range pkg.Source.Info.Uses{
+            if obj!=nil&&obj.Pkg()==s.origin.Pkg(){
+                if obj!=s.origin||!checked[ident]&&unrooted[ident]==nil&&deferred[ident]==nil{return irUnsupported(s.program.SpanNode(ident),"unproved checked source strings use")}
+            }
+        }
+    }
+    return nil
+}
+
+func(s *typedIRStringIndexProvider) sealSourceUses()error{
+    if s==nil{return nil}
+    if s.bindings==nil||s.bindings.Program!=s.program||s.bindings.Graph==nil||
+        len(s.program.Functions)!=s.preparedFunctions||len(s.bindings.Graph.instances)!=s.preparedInstances||
+        s.bindings.Graph.expanded!=s.preparedInstances{return fmt.Errorf("different actual final strings.Index graph")}
+    actualUses:=map[*ast.Ident]bool{}
+    for _,site:=range s.sites{
+        actual,err:=s.checkedSite(site.caller,site.block,site.index)
+        if err!=nil{return err}
+        if !site.same(actual){return fmt.Errorf("changed actual final strings.Index call site")}
+        var use *ast.Ident
+        switch fun:=ast.Unparen(actual.expression.Fun).(type){case *ast.Ident:use=fun;case *ast.SelectorExpr:use=fun.Sel}
+        if use==nil||actual.source.Info.Uses[use]!=s.origin{return fmt.Errorf("different actual final strings.Index source use")}
+        actualUses[use]=true
+    }
+    if !reflect.DeepEqual(s.checkedUses,actualUses){return fmt.Errorf("different complete actual final strings.Index physical use census")}
+    if err:=s.checkSourceUses(actualUses,s.unrooted,nil);err!=nil{return err}
+    if !reflect.DeepEqual(s.unrooted,s.unrootedDirectUses()){return fmt.Errorf("changed actual unrooted strings.Index source use")}
+    s.sealed=true
+    return nil
+}
+
+func prepareTypedIRStringIndexProvider(q *typedIRInterfacePlanner,b *typedIRInstanceBindings,discovery bool)(*typedIRStringIndexProvider,error){
+    p:=q.program
+    var origin *types.Func
+    // Do not change the existing Reader-only provider or empty import
+    // treatment. Activate only on an actual physical Index operation.
+    for _,f:=range p.Functions{for _,block:=range f.Blocks[1:]{for _,op:=range block.Instrs{
+        if op.Symbol==0||int(op.Symbol)>=len(p.Symbols){continue}
+        fn,_:=p.Symbols[op.Symbol].Object.(*types.Func)
+        if fn==nil||fn.Pkg()==nil||fn.Pkg().Path()!="strings"||fn.Name()!="Index"||!p.Symbols[op.Symbol].External{continue}
+        if origin!=nil&&origin!=fn{return nil,fmt.Errorf("different actual stock Index origin")}
+        origin=fn
+    }}}
+    if origin==nil{return nil,nil}
+    actual,err:=q.actualStockPackage("strings")
+    if err!=nil{return nil,err}
+    if actual!=origin.Pkg()||!typedIRStringIndexSignature(origin){return nil,fmt.Errorf("different canonical stock strings.Index")}
+    source,err:=authenticateTypedIRStringIndexSource(p,actual)
+    if err!=nil{return nil,err}
+    s:=&typedIRStringIndexProvider{program:p,bindings:b,origin:origin,source:source,owners:map[*types.Package]bool{}}
+    // No arbitrary mixed strings authority in this first route.
+    // Existing Reader-only remains untouched above. Every physical
+    // use and original checked source object must be this exact Index.
+    for _,t:=range p.Types[1:]{
+        switch v:=t.Go.(type){
+        case *types.Named:if v.Obj()!=nil&&v.Obj().Pkg()==actual{return nil,fmt.Errorf("unproved strings stock named storage")}
+        case *types.Alias:if v.Obj()!=nil&&v.Obj().Pkg()==actual{return nil,fmt.Errorf("unproved strings stock alias storage")}
+        }
+    }
+    checkedUses:=map[*ast.Ident]bool{}
+    for _,f:=range p.Functions{
+        for _,place:=range f.Places[1:]{if obj:=s.symbol(place.Symbol);obj!=nil&&obj.Pkg()==actual{return nil,irUnsupported(place.Span,"unproved strings stock state")}}
+        for _,block:=range f.Blocks[1:]{for j,op:=range block.Instrs{
+            obj:=s.symbol(op.Symbol)
+            if obj==nil||obj.Pkg()!=actual{continue}
+            if obj!=origin{return nil,irUnsupported(op.Span,"unproved mixed strings stock operation")}
+            site,err:=s.checkedSite(f,block.ID,j)
+            if err!=nil{return nil,err}
+            var use *ast.Ident
+            switch fun:=ast.Unparen(site.expression.Fun).(type){case *ast.Ident:use=fun;case *ast.SelectorExpr:use=fun.Sel}
+            if use==nil||site.source.Info.Uses[use]!=origin{return nil,irUnsupported(op.Span,"different actual strings.Index checked source use")}
+            checkedUses[use]=true
+            s.sites=append(s.sites,site)
+            s.owners[site.source.Type]=true
+        }}
+    }
+    s.unrooted=s.unrootedDirectUses()
+    s.checkedUses=checkedUses
+    s.preparedFunctions=len(p.Functions)
+    s.preparedInstances=len(b.Graph.instances)
+    var deferred map[*ast.Ident]*ast.CallExpr
+    if discovery{deferred=s.deferredMethodUses()}
+    if err:=s.checkSourceUses(checkedUses,s.unrooted,deferred);err!=nil{return nil,err}
+    if !discovery{if err:=s.sealSourceUses();err!=nil{return nil,err}}
+    if len(s.sites)==0{return nil,fmt.Errorf("no actual direct strings.Index sites")}
+    return s,nil
+}
+
+func(s *typedIRStringIndexProvider) revalidate()error{
+    if s==nil{return nil}
+    if !s.sealed{return fmt.Errorf("pending actual strings.Index source census")}
+    if err:=s.sealSourceUses();err!=nil{return err}
+    current,err:=authenticateTypedIRStringIndexSource(s.program,s.source.stock)
+    if err!=nil{return err}
+    if *current!=*s.source{return fmt.Errorf("changed actual prepared strings.Index source")}
+    for _,site:=range s.sites{
+        actual,err:=s.checkedSite(site.caller,site.block,site.index)
+        if err!=nil{return err}
+        if !site.same(actual){return fmt.Errorf("changed actual prepared strings.Index call site")}
+    }
+    if !reflect.DeepEqual(s.unrooted,s.unrootedDirectUses()){return fmt.Errorf("changed actual unrooted strings.Index source use")}
+    return nil
+}
+
+func(s *typedIRStringIndexProvider) instruction(e irRustEmitter,i IRInstr)(string,bool,error){
+    if !s.matchesSymbol(i.Symbol){return "",false,nil}
+    if s.program!=e.p||e.fn==nil{return "",true,fmt.Errorf("different actual strings.Index provider graph")}
+    var found *typedIRCheckedExternalFunctionSite
+    for _,site:=range s.sites{
+        if site.caller==e.fn&&reflect.DeepEqual(site.instruction,i){if found!=nil{return "",true,fmt.Errorf("duplicate actual strings.Index site")};found=site}
+    }
+    if found==nil||!s.owns(found.source.Type,s.origin.Pkg()){return "",true,irUnsupported(i.Span,"missing prepared strings.Index source site")}
+    actual,err:=s.checkedSite(found.caller,found.block,found.index)
+    if err!=nil{return "",true,err}
+    if !found.same(actual){return "",true,irUnsupported(i.Span,"changed actual strings.Index site")}
+    for _,v:=range i.Inputs{
+        t,err:=e.valueType(v);if err!=nil{return "",true,err}
+        rust,err:=e.rustType(t);if err!=nil{return "",true,err}
+        if rust!="Vec<u8>"{return "",true,irUnsupported(i.Span,"different raw Go string carrier")}
+    }
+    if len(i.Results)==1{
+        t,err:=e.valueType(i.Results[0]);if err!=nil{return "",true,err}
+        rust,err:=e.rustType(t);if err!=nil{return "",true,err}
+        if rust!="i64"{return "",true,irUnsupported(i.Span,"different Go int result carrier")}
+    }
+    // Values were already evaluated by Go lowering. Borrow immutable
+    // byte strings, guard lengths before subtraction and search left
+    // to right. No UTF-8, allocation, locale, or private CPU behavior.
+    expr:=fmt.Sprintf("{ let __rg_hay = &(%s); let __rg_needle = &(%s); if __rg_needle.is_empty() { 0i64 } else if __rg_hay.len() < __rg_needle.len() { -1i64 } else { let mut __rg_found = -1i64; for __rg_start in 0..=(__rg_hay.len()-__rg_needle.len()) { if &__rg_hay[__rg_start..__rg_start+__rg_needle.len()] == __rg_needle.as_slice() { __rg_found = __rg_start as i64; break; } } __rg_found } }",e.value(i.Inputs[0]),e.value(i.Inputs[1]))
+    if len(i.Results)==0{return "let _ = "+expr+";\n",true,nil}
+    return e.value(i.Results[0])+" = "+expr+";\n",true,nil
+}
+

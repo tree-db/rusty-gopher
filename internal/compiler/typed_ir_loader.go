@@ -1061,7 +1061,7 @@ func runTypedIRWithOrdinaryResourcesLayout(src,selector,out,mode,appendProfile,t
 		if err!=nil{typedIRReport(program,err)}
 		if diagnosticTxn!=nil{diagnosticTxn.stage="stock"}
 		progress.phase("graph.stock_providers")
-		if _,err=prepareTypedIRStock(interfaces,bindings);err!=nil{typedIRReport(program,err)}
+		if _,err=prepareTypedIRStockWithStringIndexDiscovery(interfaces,bindings,true);err!=nil{typedIRReport(program,err)}
 		if len(program.TestRoots)!=0{
 			// The actual opaque testing provider shares D's typed scalar
 			// formatter proof and must contribute demanded methods before
