@@ -1,0 +1,42 @@
+package tree
+
+import "fmt"
+
+// Actual original unexported ensureScratch, same live state across selected
+// operations. Only descriptor geometry, bytes and alias identity observed.
+func RGObserveEnsureScratch() []string {
+    rows:=[]string{}
+    dump:=func(b []byte)string{return fmt.Sprintf("%t/%d/%d/%x",b==nil,len(b),cap(b),b)}
+    same:=func(a,b []byte)bool{return len(a)>0&&len(b)>0&&&a[0]==&b[0]}
+    observe:=func(name string,s *combinedLeafKeyState,size int){
+        prior:=s.keyScratch
+        old:=append([]byte(nil),prior...)
+        var out []byte
+        bad:=false
+        func(){defer func(){if recover()!=nil{bad=true}}();out=s.ensureScratch(size)}()
+        aliases:=same(out,s.keyScratch)
+        reused:=same(prior,s.keyScratch)
+        // A live output write distinguishes real shared backing from a
+        // same-byte descriptor copy. Keep an independently owned old copy.
+        if len(out)>0{out[0]=0x7e}
+        rows=append(rows,fmt.Sprintf("%s\t%d\t%t\t%s\t%s\t%s\t%t/%t\t%x/%x",name,size,bad,dump(prior),dump(out),dump(s.keyScratch),aliases,reused,old,prior))
+    }
+    var s combinedLeafKeyState
+    observe("nil-zero",&s,0)
+    s.fixedScratch=true
+    observe("nil-fixed",&s,1)
+    s.fixedScratch=false
+    observe("nil-grow",&s,3)
+    observe("grown-zero",&s,0)
+    full:=[]byte{11,22,33,44,55}
+    s.keyScratch=full[:2]
+    observe("reuse-grow",&s,4)
+    observe("reuse-shrink",&s,1)
+    observe("replace-grow",&s,6)
+    observe("negative",&s,-1)
+    s.fixedScratch=true
+    observe("fixed-reuse",&s,4)
+    observe("fixed-reject",&s,7)
+    observe("fixed-zero",&s,0)
+    return rows
+}
