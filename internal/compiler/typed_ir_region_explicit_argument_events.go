@@ -151,20 +151,13 @@ func(x *typedIRStaticCallableIndex) explicitArgumentEventOccurrences()map[IRSpan
  return x.argumentEventOccurrences
 }
 
-func(x *typedIRExplicitArgumentFootprint) orderedEffects(arg ast.Expr)bool{
- return x.orderedEffectsFromActualBoundary(arg,false)
-}
-
-// Only a separately discovered first physical argument may use
-// the position immediately before row zero. The complete producer
-// window must still account for every row from zero to its actual end.
-// The old receiver/callee-bounded entry point continues to require a
-// real prior instruction.
-func(x *typedIRExplicitArgumentFootprint) orderedEffectsFromActualBoundary(arg ast.Expr,first bool)bool{
- if arg==nil||x.index==nil||x.index.base==nil||x.index.base.source==nil||x.index.base.source.Info==nil||
-    x.index.f==nil||x.after.block!=x.end.block||x.end.block==0||int(x.end.block)>=len(x.index.f.Blocks)||
-    x.after.index<0&&(!first||x.after.index!=-1)||x.end.index>=len(x.index.f.Blocks[x.end.block].Instrs)||!x.index.dominates(x.after,x.end){return false}
- index:=x.index;source:=index.base.source
+// Enumerate original checked runtime events independently of the
+// physical lowering. The checked CFG caller explicitly owns the actual
+// short-circuit branch and structural rows; same-block callers retain
+// precisely the old refusal of nonconstant conditional evaluation.
+func typedIRExplicitCheckedArgumentEvents(index *typedIRStaticCallableIndex,arg ast.Expr,allowShortCircuit bool)([]typedIRExplicitArgumentEvent,bool){
+ if index==nil||index.base==nil||index.base.source==nil||index.base.source.Info==nil||arg==nil{return nil,false}
+ source:=index.base.source
  expected:=[]typedIRExplicitArgumentEvent{}
  // Checked source evaluation postorder. Calls/receives in evaluated
  // children precede their enclosing invocation; independent siblings
@@ -178,7 +171,7 @@ func(x *typedIRExplicitArgumentFootprint) orderedEffectsFromActualBoundary(arg a
   if expr,ok:=node.(ast.Expr);ok{
    if tv:=source.Info.Types[expr];tv.Value!=nil||tv.IsType(){return true}
    if binary,ok:=expr.(*ast.BinaryExpr);ok&&(binary.Op==token.LAND||binary.Op==token.LOR){
-    return false // nonconstant short circuit requires the existing cross-block proof
+    if !allowShortCircuit{return false} // only the actual checked CFG route can admit this
    }
   }
   first,good:=true,true
@@ -196,7 +189,26 @@ func(x *typedIRExplicitArgumentFootprint) orderedEffectsFromActualBoundary(arg a
   }
   return true
  }
- if !visit(arg,0)||len(expected)!=len(x.events){return false}
+ if !visit(arg,0){return nil,false};return expected,true
+
+}
+
+func(x *typedIRExplicitArgumentFootprint) orderedEffects(arg ast.Expr)bool{
+ return x.orderedEffectsFromActualBoundary(arg,false)
+}
+
+// Only a separately discovered first physical argument may use
+// the position immediately before row zero. The complete producer
+// window must still account for every row from zero to its actual end.
+// The old receiver/callee-bounded entry point continues to require a
+// real prior instruction.
+func(x *typedIRExplicitArgumentFootprint) orderedEffectsFromActualBoundary(arg ast.Expr,first bool)bool{
+ if arg==nil||x.index==nil||x.index.base==nil||x.index.base.source==nil||x.index.base.source.Info==nil||
+    x.index.f==nil||x.after.block!=x.end.block||x.end.block==0||int(x.end.block)>=len(x.index.f.Blocks)||
+    x.after.index<0&&(!first||x.after.index!=-1)||x.end.index>=len(x.index.f.Blocks[x.end.block].Instrs)||!x.index.dominates(x.after,x.end){return false}
+ index:=x.index
+ expected,ok:=typedIRExplicitCheckedArgumentEvents(index,arg,false)
+ if !ok||len(expected)!=len(x.events){return false}
  occurrences:=index.explicitArgumentEventOccurrences()
  physical:=map[typedIRStaticCallablePosition]bool{}
  previous:=x.after

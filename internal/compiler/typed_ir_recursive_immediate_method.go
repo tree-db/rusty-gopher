@@ -166,6 +166,7 @@ type typedIRRecursiveMethodIndex struct{
     source *Package
     parent *typedIRInstance
     expressions map[IRSpan][]ast.Expr
+    sourceFile IRFileID // exact file of the independently checked source owner for this receipt
     frame map[ast.Expr]bool
     discardedCalls map[*ast.CallExpr]int
     uses map[IRValueID]typedIRRecursiveMethodUse
@@ -187,7 +188,20 @@ func newTypedIRRecursiveMethodIndex(b *typedIRInstanceBindings,p *IRProgram,f *I
     if declarations!=1{return nil}
     spans:=files.expressions(p,f.File)
     if spans==nil{return nil}
-    x:=&typedIRRecursiveMethodIndex{p:p,f:f,source:source,parent:inst,expressions:spans,
+    return newTypedIRCheckedMethodExpressionIndex(b,p,f,source,inst,spans,[]ast.Node{f.Body},f.File)
+}
+
+// Reuse only the immutable source-frame and physical producer census
+// after its caller has independently authenticated the exact source
+// owner. The original recursive ordinary-declaration entry point
+// above retains all of its stricter graph/file/ABI eligibility checks.
+// The bound method fallback supplies its own checked actual roots,
+// including a literal/range/startup owner if the original static
+// method receipt already selected that real source frame.
+func newTypedIRCheckedMethodExpressionIndex(b *typedIRInstanceBindings,p *IRProgram,f *IRFunction,source *Package,inst *typedIRInstance,spans map[IRSpan][]ast.Expr,roots []ast.Node,file IRFileID)*typedIRRecursiveMethodIndex{
+    if b==nil||p==nil||b.Program!=p||f==nil||source==nil||source.Info==nil||inst==nil||spans==nil||
+        file==0||int(file)>=len(p.Files)||len(roots)==0||p.Function(f.Symbol)!=f{return nil}
+    x:=&typedIRRecursiveMethodIndex{p:p,f:f,source:source,parent:inst,expressions:spans,sourceFile:file,
         frame:map[ast.Expr]bool{},discardedCalls:map[*ast.CallExpr]int{},
         uses:map[IRValueID]typedIRRecursiveMethodUse{},producers:map[IRValueID]typedIRRecursiveMethodProducer{}}
     // Match typedIRMethodSiteInFrame for an actual ordinary declaration:
@@ -208,7 +222,7 @@ func newTypedIRRecursiveMethodIndex(b *typedIRInstanceBindings,p *IRProgram,f *I
             return true
         })
     }
-    frame(f.Body)
+    for _,root:=range roots{if root!=nil{frame(root)}}
     forbid:=func(v IRValueID){
         if v==0{return}
         u:=x.uses[v];u.forbidden=true;x.uses[v]=u
@@ -232,7 +246,9 @@ func newTypedIRRecursiveMethodIndex(b *typedIRInstanceBindings,p *IRProgram,f *I
 }
 
 func(x *typedIRRecursiveMethodIndex) sourceLookup(span IRSpan,accept func(ast.Expr)bool)(ast.Expr,*Package,*typedIRInstance,bool){
-    if x==nil||x.f==nil||accept==nil||span.File!=x.f.File{return nil,nil,nil,false}
+    if x==nil||x.f==nil||accept==nil{return nil,nil,nil,false}
+    file:=x.sourceFile;if file==0{file=x.f.File}
+    if span.File!=file{return nil,nil,nil,false}
     var found ast.Expr
     count:=0
     for _,e:=range x.expressions[span]{

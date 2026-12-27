@@ -151,6 +151,7 @@ type typedIRExplicitOriginFlow struct{
 type typedIRExplicitOriginCorridor struct{
  rows map[typedIRStaticCallablePosition]bool
  edges map[IRBlockID]IRTerminator
+ structural map[typedIRStaticCallablePosition]bool // optional exact proved temporary rows
 }
 func typedIRExplicitOriginTermSame(a,b IRTerminator)bool{
  return a.Kind==b.Kind&&a.UseResultSlots==b.UseResultSlots&&a.Span==b.Span&&
@@ -363,8 +364,59 @@ func(x *typedIRExplicitReceiverStorage) shortCircuit(expr *ast.BinaryExpr,load I
   // admitting any instruction simply because it lies in a diamond.
   if parentReceipt==nil{return false}
   for pos:=range rhsReceipt{parentReceipt[pos]=true}
-  for _,pos:=range []typedIRStaticCallablePosition{declAt,zeroAt,initAt,skipAt,rhsAt}{parentReceipt[pos]=true}
+  for _,pos:=range []typedIRStaticCallablePosition{declAt,zeroAt,initAt,skipAt,rhsAt}{
+   parentReceipt[pos]=true
+   if x.corridor.structural!=nil{x.corridor.structural[pos]=true}
+  }
   for _,id:=range []IRBlockID{declAt.block,skip,rhs}{if !x.corridor.recordEdge(x.f,id){return false}}
  }
+ return true
+}
+
+// The checked receiver uses the same authenticated origin/diamond
+// ledger as existing explicit operands. Structural stores are only
+// those exact private temporary rows already independently proved by
+// shortCircuit, never an opcode allowlist.
+func newTypedIRReceiverOriginCorridor()*typedIRExplicitOriginCorridor{
+ return &typedIRExplicitOriginCorridor{rows:map[typedIRStaticCallablePosition]bool{},
+  edges:map[IRBlockID]IRTerminator{},structural:map[typedIRStaticCallablePosition]bool{}}
+}
+
+func(c *typedIRExplicitOriginCorridor) checkedReceiverEvents(ix *typedIRStaticCallableIndex,expr ast.Expr)bool{
+ if c==nil||ix==nil||len(c.edges)==0{return false}
+ expected,ok:=typedIRExplicitCheckedArgumentEvents(ix,expr,true)
+ if !ok{return false}
+ occurrences:=ix.explicitArgumentEventOccurrences()
+ owned:=map[typedIRStaticCallablePosition]bool{}
+ positions:=make([]typedIRStaticCallablePosition,0,len(expected))
+ for _,event:=range expected{
+  rows:=occurrences[ix.p.SpanNode(event.expr)]
+  if len(rows)!=1{return false}
+  at:=rows[0]
+  if !c.rows[at]||c.structural[at]||owned[at]||!event.matches(ix,ix.f.Blocks[at.block].Instrs[at.index]){return false}
+  owned[at]=true;positions=append(positions,at)
+ }
+ for at:=range c.rows{
+  op:=ix.f.Blocks[at.block].Instrs[at.index]
+  if typedIRExplicitArgumentEventOperation(op.Op)&&!owned[at]&&!c.structural[at]{return false}
+ }
+ // Source evaluation order must hold along every actual acyclic
+ // expression path; an unchosen short-circuit arm need not dominate
+ // later source events. The complete corridor already authenticated
+ // every traversed edge and exact branch orientation.
+ reaches:=func(from,to IRBlockID)bool{
+  seen:=map[IRBlockID]bool{};todo:=[]IRBlockID{from}
+  for len(todo)>0{
+   id:=todo[len(todo)-1];todo=todo[:len(todo)-1]
+   if id==to{return true};if seen[id]{continue};seen[id]=true
+   if term,ok:=c.edges[id];ok{todo=append(todo,term.Targets...)}
+  }
+  return false
+ }
+ for j,later:=range positions{for _,earlier:=range positions[:j]{
+  if earlier.block==later.block{
+   if earlier.index>=later.index{return false}
+  }else if reaches(later.block,earlier.block){return false}
+ }}
  return true
 }

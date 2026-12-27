@@ -816,7 +816,11 @@ func prepareTypedIRParentRegionCandidateWithMethods(p *IRProgram,q *typedIRInter
  for site,target:=range closures.edges{
   if !ordinaryMethodSite(site,target)||target.Closure==0||!closures.capturesTarget(target){return nil}
   if capture:=closures.captures[target];capture.owner!=nil{
-   if capture.owner!=site.f||!mixed[capture.owner]{return nil}
+   // A foreign certified terminal is an invocation of this
+   // actual private literal, not a capture storage owner. The mixed
+   // original entry and its exact selected nonshared slots remain
+   // independently fixed; no other foreign effect site gains access.
+   if !mixed[capture.owner]||capture.owner!=site.f&&!closures.exactCapturedFormalTerminal(site,target){return nil}
    for _,id:=range capture.slots{if slotOwners[id]!=capture.owner||slotNode[id]==0||shared[find(slotNode[id])]{return nil}}
   }
  }
@@ -863,8 +867,15 @@ func prepareTypedIRParentRegionCandidateWithMethods(p *IRProgram,q *typedIRInter
      edge.graph.transfer!=nil||len(edge.graph.storage)==0||len(edge.graph.calls)==0||
      len(edge.graph.calls)!=len(edge.graph.loads)||len(sites)!=len(edge.graph.calls)||
      mixed[edge.helper]||!ordinary[edge.helper]||!ordinary[target]{return false}
-  if !method&&(target.Closure==0||len(target.Captures)+len(target.CapturedCells)!=0||
-     len(edge.group.incoming)!=1||edge.argument!=0){return false}
+  if !method&&(target.Closure==0||len(target.CapturedCells)!=0||
+     len(edge.group.incoming)!=1||edge.argument!=0||edge.capturedLiteral!=(len(target.Captures)!=0)){return false}
+  if edge.capturedLiteral{
+   receipt:=closures.directLiteralFormals[target]
+   capture:=closures.captures[target]
+   if method||fromLocal||!edge.directLiteral||!edge.helperMethod||!mixed[owner]||
+      receipt==nil||!receipt.captured||receipt.transfer!=edge||receipt.owner!=owner||capture.owner!=owner||
+      !closures.capturesTarget(target)||len(capture.slots)==0{return false}
+  }
    // This is the real direct helper edge, independently ordinary.
    // The transferred function value retains its original target only
    // at actual terminal invocations inside the private helper.
@@ -872,18 +883,37 @@ func prepareTypedIRParentRegionCandidateWithMethods(p *IRProgram,q *typedIRInter
    site:=typedIRParentRegionSite{owner,edge.call.block,edge.call.index}
    direct:=calls[site]
    load,loadOK:=physicalCallableSite(owner,edge.load);call,callOK:=physicalCallableSite(owner,edge.call)
-   if !loadOK||!callOK||len(load.Results)!=1||call.Op!=IRCall||call.Callee!=0||
-      call.Symbol!=helper.Symbol||edge.argument<0||edge.argument>=len(call.Inputs)||call.Inputs[edge.argument]!=load.Results[0]||
-      len(direct)!=1||direct[0]!=helper||methodEdges[site]!=nil||closures.edges[site]!=nil||
+   if !loadOK||!callOK||len(load.Results)!=1||call.Op!=IRCall||
+      edge.argument<0||edge.argument>=len(call.Inputs)||call.Inputs[edge.argument]!=load.Results[0]||
+      len(direct)!=1||direct[0]!=helper||closures.edges[site]!=nil||
       !ordinaryMethodSite(site,helper)||edge.formal==0||edge.argument>=len(helper.Params)||helper.Params[edge.argument]!=edge.formal{return false}
+   reference:=typedIRParentRegionSite{owner,edge.reference.block,edge.reference.index}
+   if edge.helperMethod{
+    ctor,ok:=physicalCallableSite(owner,edge.reference)
+    if method||fromLocal||!edge.directLiteral||!ok||helper.Receiver==0||
+       ctor.Op!=IRMethodRef||ctor.Symbol!=helper.Symbol||len(ctor.Results)!=1||len(ctor.Inputs)!=1||
+       call.Callee!=ctor.Results[0]||call.Symbol!=0||methodEdges[reference]!=helper||methodEdges[site]!=helper||
+       closures.edges[reference]!=nil||!ordinaryMethodSite(reference,helper){return false}
+   }else if reference!=site||call.Callee!=0||call.Symbol!=helper.Symbol||methodEdges[site]!=nil{return false}
    if edge.directLiteral{
     if method||fromLocal||load.Op!=IRMakeClosure||load.Symbol!=target.Symbol||load.Closure!=target.Closure||
-       len(load.Inputs)+len(load.Places)!=0||closures.edges[typedIRParentRegionSite{owner,edge.load.block,edge.load.index}]!=target{return false}
+       len(load.Inputs)!=0||len(load.Places)!=len(target.Captures)||closures.edges[typedIRParentRegionSite{owner,edge.load.block,edge.load.index}]!=target{return false}
     node:=valueNodes[owner][load.Results[0]]
     if mixed[owner]&&(node==0||shared[find(node)]){return false}
-   }else if !fromLocal||load.Op!=IRLoad{return false}
+    if edge.capturedLiteral{
+     capture:=closures.captures[target]
+     for k,slot:=range capture.slots{
+      place:=load.Places[k]
+      if place==0||int(place)>=len(owner.Places)||slotNode[slot]==0||slotOwners[slot]!=owner||
+         placeNodes[owner][place]==0||shared[find(slotNode[slot])]||shared[find(placeNodes[owner][place])]{return false}
+      pl:=owner.Places[place]
+      if pl.Kind!=IRPlaceSymbol||pl.Symbol!=slot||pl.Parent!=0||pl.Base!=0||pl.Index!=0||len(pl.Field)!=0||
+         !closures.capturedBy(target,slot){return false}
+     }
+    }
+   }else if edge.capturedLiteral||!fromLocal||load.Op!=IRLoad{return false}
    group:=edge.group
-   if group.incoming[site]!=edge{return false}
+   if group.incoming[reference]!=edge||group.helperMethod!=edge.helperMethod{return false}
    incoming:=formalGroups[group]
    if incoming==nil{
     // Shared helper storage is one checked physical graph, even
@@ -919,7 +949,7 @@ func prepareTypedIRParentRegionCandidateWithMethods(p *IRProgram,q *typedIRInter
      helperSeen[row.slot]=loads
     }
    }
-   if incoming[site]{return false};incoming[site]=true
+   if incoming[reference]{return false};incoming[reference]=true
    for k,pos:=range graph.calls{
     site:=typedIRParentRegionSite{helper,pos.block,pos.index}
     call,ok:=physicalCallableSite(helper,pos);load,loadOK:=physicalCallableSite(helper,graph.loads[k])
@@ -927,7 +957,8 @@ func prepareTypedIRParentRegionCandidateWithMethods(p *IRProgram,q *typedIRInter
        !ok||!loadOK||call.Op!=IRCall||call.Callee==0||load.Op!=IRLoad||len(load.Results)!=1||call.Callee!=load.Results[0]{return false}
     if method{
      if methodEdges[site]!=target||closures.invocations[site]!=nil{return false}
-    }else if closures.invocations[site]!=target||closures.edges[site]!=target||methodEdges[site]!=nil{return false}
+    }else if closures.invocations[site]!=target||closures.edges[site]!=target||methodEdges[site]!=nil||
+      edge.capturedLiteral&&!closures.exactCapturedFormalTerminal(site,target){return false}
    }
   return true
  }
@@ -982,8 +1013,9 @@ func prepareTypedIRParentRegionCandidateWithMethods(p *IRProgram,q *typedIRInter
  // survive the ordinary cut before the shared helper formal graph.
  for target,receipt:=range closures.directLiteralFormals{
   if receipt==nil||receipt.target!=target||receipt.owner==nil||target==nil||target.Closure==0||
-     len(target.Captures)+len(target.CapturedCells)!=0||closures.retained[target]!=nil||
-     receipt.transfer==nil||!receipt.transfer.directLiteral||receipt.transfer.load!=receipt.formation||
+     len(target.CapturedCells)!=0||receipt.captured!=(len(target.Captures)!=0)||closures.retained[target]!=nil||
+     receipt.transfer==nil||!receipt.transfer.directLiteral||receipt.transfer.capturedLiteral!=receipt.captured||
+     receipt.transfer.load!=receipt.formation||
      len(receipt.sites)==0{return nil}
   owner:=receipt.owner;formation:=typedIRParentRegionSite{owner,receipt.formation.block,receipt.formation.index}
   if receipt.sites[0]!=formation||closures.edges[formation]!=target||closures.invocations[formation]!=nil||
@@ -1117,16 +1149,34 @@ func prepareTypedIRParentRegionCandidateWithMethods(p *IRProgram,q *typedIRInter
  // against the final mixed representation, just as for local origins.
  for target,receipt:=range closures.directLiteralFormals{
   owner,edge:=receipt.owner,receipt.transfer
-  if !r.owns(target)||edge==nil||!edge.directLiteral||!r.owns(edge.helper)||r.mixed[edge.helper]{return nil}
-  if !mixed[owner]{if !r.owns(owner){return nil};continue}
+  if !r.owns(target)||edge==nil||!edge.directLiteral||edge.capturedLiteral!=receipt.captured||
+     !r.owns(edge.helper)||r.mixed[edge.helper]{return nil}
+  if !mixed[owner]{if receipt.captured||!r.owns(owner){return nil};continue}
   form,ok:=physicalCallableSite(owner,receipt.formation)
   call,callOK:=physicalCallableSite(owner,edge.call)
   if !ok||!callOK||form.Op!=IRMakeClosure||len(form.Results)!=1||
      !r.at(owner,receipt.formation.block,receipt.formation.index,form)||!r.value(owner,form.Results[0])||
      r.immediateClosureTarget(owner,receipt.formation.block,receipt.formation.index,form)!=target||
-     call.Op!=IRCall||call.Callee!=0||call.Symbol!=edge.helper.Symbol||
-     !r.at(owner,edge.call.block,edge.call.index,call)||edge.argument<0||edge.argument>=len(call.Inputs)||
+     call.Op!=IRCall||!r.at(owner,edge.call.block,edge.call.index,call)||edge.argument<0||edge.argument>=len(call.Inputs)||
      call.Inputs[edge.argument]!=form.Results[0]||!r.value(owner,call.Inputs[edge.argument]){return nil}
+  if receipt.captured{
+   capture:=r.closureCaptures[target]
+   if capture.owner!=owner||len(form.Places)!=len(capture.slots)||len(capture.slots)==0{return nil}
+   for k,slot:=range capture.slots{
+    place:=form.Places[k]
+    if !r.ordinaryCaptureSlot(owner,slot)||!r.place(owner,place)||place==0||int(place)>=len(owner.Places)||
+       owner.Places[place].Symbol!=slot||!capture.set[slot]{return nil}
+   }
+  }
+  if edge.helperMethod{
+   method,ok:=physicalCallableSite(owner,edge.reference)
+   if !ok||method.Op!=IRMethodRef||method.Symbol!=edge.helper.Symbol||len(method.Results)!=1||len(method.Inputs)!=1||
+      call.Callee!=method.Results[0]||call.Symbol!=0||
+      !r.at(owner,edge.reference.block,edge.reference.index,method)||
+      !r.value(owner,method.Results[0])||!r.value(owner,method.Inputs[0])||
+      r.immediateMethodTarget(owner,edge.reference.block,edge.reference.index,method)!=edge.helper||
+      r.immediateMethodTarget(owner,edge.call.block,edge.call.index,call)!=edge.helper{return nil}
+  }else if call.Callee!=0||call.Symbol!=edge.helper.Symbol{return nil}
  }
  for f:=range ordinary{
   for _,ids:=range [][]IRSymbolID{f.Params,f.Results}{for _,id:=range ids{if !sameValue(p.Symbols[id].Type){material=true}}}

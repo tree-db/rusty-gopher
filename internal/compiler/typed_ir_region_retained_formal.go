@@ -3,6 +3,7 @@ package compiler
 import (
  "go/ast"
  "go/types"
+ "slices"
 )
 
 // The new edge transfers an already sampled local callable value into
@@ -13,12 +14,15 @@ import (
 type typedIRRetainedFormalTransfer struct{
  caller,helper *IRFunction
  load,call typedIRStaticCallablePosition
+ reference typedIRStaticCallablePosition // actual helper source reference; same as real call for receiverless functions
+ helperMethod bool
  formal IRSymbolID
  argument int
  graph *typedIRRetainedCallableStorageGraph
  group *typedIRRetainedFormalTransferGroup
  sourceUse *ast.Ident
  directLiteral bool // actual constructor operand, never a fake local load
+ capturedLiteral bool // exact private direct captured constructor, never a retained slot
 }
 type typedIRRetainedFormalTransferIndex struct{
  bindings *typedIRInstanceBindings
@@ -71,10 +75,27 @@ func(x *typedIRRetainedFormalTransferIndex) actualReference(target *IRFunction,s
 // Actual parameter identity, original lexical source and whole
 // frame census must agree before the storage graph may read it.
 func(x *typedIRRetainedFormalTransferIndex) formalRoot(frame *typedIRRetainedMethodFrame,sig *types.Signature,argument int)(*typedIRRetainedSlotInitialization,bool){
+ return x.formalRootWithReceiver(frame,sig,argument,false)
+}
+
+// The independently authenticated concrete method helper has a real
+// distinct receiver ABI symbol, outside the visible Params roster.
+func(x *typedIRRetainedFormalTransferIndex) formalRootWithReceiver(frame *typedIRRetainedMethodFrame,sig *types.Signature,argument int,method bool)(*typedIRRetainedSlotInitialization,bool){
  if x==nil||frame==nil||frame.index==nil||frame.census==nil||sig==nil{return nil,false}
  ix:=frame.index;b,p,f:=ix.bindings,ix.p,ix.f
- if b!=x.bindings||f==nil||argument<0||argument>=len(f.Params)||f.Receiver!=0||f.InitOwner||f.Closure!=0||f.Decl==nil||
+ if b!=x.bindings||f==nil||argument<0||argument>=len(f.Params)||(f.Receiver!=0)!=method||f.InitOwner||f.Closure!=0||f.Decl==nil||
     f.Decl.Type==nil||f.Decl.Type.Params==nil||len(f.Captures)+len(f.CapturedCells)!=0{return nil,false}
+ if method{
+  if f.Receiver==0||int(f.Receiver)>=len(p.Symbols)||f.Receiver==f.Params[argument]||
+     f.Decl.Recv==nil||len(f.Decl.Recv.List)!=1||len(f.Decl.Recv.List[0].Names)!=1||
+     ix.base.source==nil||ix.base.source.Info==nil{return nil,false}
+  receiver:=p.Symbols[f.Receiver];def:=f.Decl.Recv.List[0].Names[0]
+  object,ok:=receiver.Object.(*types.Var);row:=frame.census.rows[f.Receiver]
+  if !ok||object==nil||ix.base.source.Info.Defs[def]!=object||b.locals[f.Instance][object]!=f.Receiver||
+     receiver.ID!=f.Receiver||receiver.Kind!=IRSymbolVar||receiver.Global||receiver.External||
+     !row.prohibited||row.locals!=0||row.owner!=nil||row.physical!=f||row.foreign||
+     len(frame.symbolEffects[f.Receiver])!=0{return nil,false}
+ }
  // The selected actual argument index belongs to the flattened
  // checked declaration, including grouped data names. Match its
  // original formal object rather than borrowing another same-type
@@ -111,7 +132,7 @@ func(x *typedIRRetainedFormalTransferIndex) formalRoot(frame *typedIRRetainedMet
 // complete original producer order and a physical source-occurrence
 // census for the whole actual same-block invocation.
 func(x *typedIRRetainedFormalTransferIndex) prove(caller *typedIRRetainedMethodFrame,object types.Object,target *IRFunction,sig *types.Signature,load IRInstr,position typedIRStaticCallablePosition)(*typedIRRetainedFormalTransfer,*ast.Ident,bool){
- return x.proveDirectOrigin(caller,object,nil,target,sig,load,position)
+ return x.proveDirectOrigin(caller,object,nil,target,sig,load,position,nil)
 }
 
 // The original source constructor and its exact no-environment Graph
@@ -119,30 +140,46 @@ func(x *typedIRRetainedFormalTransferIndex) prove(caller *typedIRRetainedMethodF
 // not a sampled local load and never creates an artificial local slot.
 func(x *typedIRRetainedFormalTransferIndex) proveLiteralOperand(caller *typedIRRetainedMethodFrame,literal *ast.FuncLit,target *IRFunction,sig *types.Signature,ctor IRInstr,position typedIRStaticCallablePosition)(*typedIRRetainedFormalTransfer,bool){
  if literal==nil{return nil,false}
- edge,_,ok:=x.proveDirectOrigin(caller,nil,literal,target,sig,ctor,position)
+ edge,_,ok:=x.proveDirectOrigin(caller,nil,literal,target,sig,ctor,position,nil)
  return edge,ok
 }
 
-func(x *typedIRRetainedFormalTransferIndex) proveDirectOrigin(caller *typedIRRetainedMethodFrame,object types.Object,literal *ast.FuncLit,target *IRFunction,sig *types.Signature,load IRInstr,position typedIRStaticCallablePosition)(*typedIRRetainedFormalTransfer,*ast.Ident,bool){
+// A captured direct literal has a separately checked private lexical
+// cell receipt. The only new helper form is a concrete sampled method
+// with its immutable first visible formal. No stored or escaping
+// capture value acquires the existing independent no-environment mode.
+func(x *typedIRRetainedFormalTransferIndex) proveCapturedLiteralOperand(caller *typedIRRetainedMethodFrame,literal *ast.FuncLit,target *IRFunction,sig *types.Signature,ctor IRInstr,position typedIRStaticCallablePosition,capture typedIRRegionImmediateCaptureReceipt)(*typedIRRetainedFormalTransfer,bool){
+ if literal==nil||capture.owner==nil{return nil,false}
+ edge,_,ok:=x.proveDirectOrigin(caller,nil,literal,target,sig,ctor,position,&capture)
+ return edge,ok
+}
+
+func(x *typedIRRetainedFormalTransferIndex) proveDirectOrigin(caller *typedIRRetainedMethodFrame,object types.Object,literal *ast.FuncLit,target *IRFunction,sig *types.Signature,load IRInstr,position typedIRStaticCallablePosition,capture *typedIRRegionImmediateCaptureReceipt)(*typedIRRetainedFormalTransfer,*ast.Ident,bool){
  fail:=func()(*typedIRRetainedFormalTransfer,*ast.Ident,bool){return nil,nil,false}
  if x==nil||x.frame==nil||caller==nil||caller.index==nil||caller.census==nil||target==nil||sig==nil||
     sig.Results().Len()==0||len(load.Results)!=1{return fail()}
  if literal!=nil{
-  if !x.literal||object!=nil||load.Op!=IRMakeClosure||len(load.Inputs)+len(load.Places)!=0||
+  if !x.literal||object!=nil||load.Op!=IRMakeClosure||len(load.Inputs)!=0||(capture!=nil)!=(len(load.Places)!=0)||
      load.Symbol!=target.Symbol||load.Closure==0||load.Closure!=target.Closure{return fail()}
- }else if object==nil||load.Op!=IRLoad||len(load.Places)!=1{return fail()}
+ }else if capture!=nil||object==nil||load.Op!=IRLoad||len(load.Places)!=1{return fail()}
  ix:=caller.index;b,p,f:=ix.bindings,ix.p,ix.f
  if b!=x.bindings||f==nil||p.Function(target.Symbol)!=target||f.Closure!=0||f.InitOwner||
     f.Decl==nil||f.Decl.Name==nil||f.Receiver==0&&f.Decl.Name.Name=="init"||f.Package==0||int(f.Package)>=len(p.Packages){return fail()}
  if x.literal{
-  // The caller's actual independently checked no-environment literal
-  // construction has already been proved. Rejoin the actual Graph
+  // The caller's actual independently checked literal construction
+  // has already been proved. Private cells are separately authenticated. Rejoin the actual Graph
   // target rather than selecting any same-signature callable.
   if b.Graph==nil||target.Receiver!=0||target.Closure==0||target.Instance!=f.Instance||
-     target.Package!=f.Package||target.InitOwner||len(target.Captures)+len(target.CapturedCells)!=0{return fail()}
+     target.Package!=f.Package||target.InitOwner||len(target.CapturedCells)!=0||
+     (capture!=nil)!=(len(target.Captures)!=0){return fail()}
+  if capture!=nil{
+   if literal==nil||capture.owner!=f||len(capture.set)!=len(target.Captures)||
+      !slices.Equal(capture.slots,target.Captures)||len(load.Places)!=len(capture.slots){return fail()}
+   for _,slot:=range capture.slots{if !capture.set[slot]{return fail()}}
+  }
   closure:=b.Graph.Closure(target.Closure)
   if closure==nil||closure.Literal==nil||closure.Range!=nil||closure.Parent!=0||
-     closure.Instance!=f.Instance||closure.Literal.Body!=target.Body||len(closure.Captures)!=0||
+     closure.Instance!=f.Instance||closure.Literal.Body!=target.Body||len(closure.Captures)!=len(target.Captures)||
      b.closures[closure.ID]!=target.Symbol||literal!=nil&&(closure.Literal!=literal||p.SpanNode(literal)!=load.Span){return fail()}
  }else if target.Receiver==0||target.Closure!=0{return fail()}
  for _,startup:=range p.Packages[f.Package].InitFuncs{if p.Function(startup)==f{return fail()}}
@@ -150,7 +187,7 @@ func(x *typedIRRetainedFormalTransferIndex) proveDirectOrigin(caller *typedIRRet
  if len(uses)!=1||caller.nonInput[v]||ix.base.uses[v].calls!=0||!ix.base.uses[v].forbidden||
     ix.definitions[v]!=1||ix.positions[v]!=position||!ix.instructionAt(position,load){return fail()}
  invocation:=uses[0];call,ok:=caller.instruction(invocation)
- if !ok||x.literal&&invocation.block!=position.block||!caller.once(position.block)||!caller.once(invocation.block)||!ix.dominates(position,invocation)||call.Op!=IRCall||call.Callee!=0||call.Ellipsis||
+ if !ok||x.literal&&invocation.block!=position.block||!caller.once(position.block)||!caller.once(invocation.block)||!ix.dominates(position,invocation)||call.Op!=IRCall||call.Ellipsis||
     len(call.Inputs)==0||!typedIRMethodSiteIdentical(typedIRMethodSiteValueType(p,f,v),sig){return fail()}
  argument:=-1
  for k,input:=range call.Inputs{if input==v{if argument>=0{return fail()};argument=k}}
@@ -158,14 +195,47 @@ func(x *typedIRRetainedFormalTransferIndex) proveDirectOrigin(caller *typedIRRet
  // helper with the already sampled literal as its first operand.
  // Other positions/context families retain the separate old boundary.
  if argument<0||x.literal&&argument!=0{return fail()}
- helper,ok:=typedIRRegionDirectTarget(b,f,call)
- if !ok||helper==nil||helper==f||helper==target||helper.Receiver!=0||helper.Closure!=0||helper.InitOwner||helper.Package!=f.Package||
+ // Receiver-method helper support is a separate exact direct literal
+ // operand route, not permission for arbitrary indirect helpers.
+ helperMethod:=call.Callee!=0
+ if capture!=nil&&!helperMethod{return fail()}
+ reference:=invocation
+ var helper *IRFunction
+ var actualMethod *typedIRStaticCallableEdge
+ if helperMethod{
+  if !x.literal||literal==nil||argument!=0{return fail()}
+  var err error
+  actualMethod,err=typedIRCheckedStaticCallableEdgeWithIndex(b,f,call,ix)
+  if err!=nil||actualMethod==nil||actualMethod.ref.Kind!=typedIRBoundMethod||actualMethod.ref.DynamicInterface||
+     actualMethod.target==nil||actualMethod.sourceCall==nil||
+     actualMethod.callBlock!=invocation.block||actualMethod.callIndex!=invocation.index{return fail()}
+  helper=actualMethod.target
+  reference=typedIRStaticCallablePosition{actualMethod.constructorBlock,actualMethod.constructorIndex}
+  constructor,ok:=caller.instruction(reference)
+  // Exact sampled receiver precedes the first visible literal.
+  // This initial scope admits no intervening unowned source stage.
+  if !ok||constructor.Op!=IRMethodRef||constructor.Symbol!=helper.Symbol||
+     len(constructor.Results)!=1||constructor.Results[0]!=call.Callee||len(constructor.Inputs)!=1||
+     reference.block!=position.block||reference.index+1!=position.index||!caller.once(reference.block)||
+     !ix.dominates(reference,position)||len(constructor.FieldPath)!=0||
+     helper.Receiver==0||int(helper.Receiver)>=len(p.Symbols)||
+     !typedIRRegionImmediateMethodData(typedIRMethodSiteType(p,p.Symbols[helper.Receiver].Type)){return fail()}
+  // The shared checked static method receipt above now owns the
+  // exact receiver source value/Place and complete physical sample
+  // evaluation window. The literal transfer keeps its separate
+  // actual callback formation, argument and helper formal proof.
+ }else{
+  var ok bool;helper,ok=typedIRRegionDirectTarget(b,f,call)
+  if !ok{return fail()}
+ }
+ if helper==nil||helper==f||helper==target||(helper.Receiver!=0)!=helperMethod||helper.Closure!=0||helper.InitOwner||helper.Package!=f.Package||
     helper.Decl==nil||helper.Decl.Name==nil||helper.Decl.Name.Name=="init"||len(helper.Captures)+len(helper.CapturedCells)!=0{return fail()}
  helperSig:=directFamilySignature(p,helper.Signature)
  if helperSig==nil||helperSig.Recv()!=nil||helperSig.Variadic()||helperSig.Params().Len()==0||helperSig.Results().Len()==0||
     len(helper.Params)!=helperSig.Params().Len()||len(helper.Results)!=helperSig.Results().Len()||
     len(call.Inputs)!=helperSig.Params().Len()||len(call.Results)!=helperSig.Results().Len()||
-    !types.Identical(helperSig.Params().At(argument).Type(),sig){return fail()}
+    !types.Identical(helperSig.Params().At(argument).Type(),sig)||
+    helperMethod&&!types.Identical(actualMethod.ref.Signature,helperSig){return fail()}
  for k:=0;k<helperSig.Params().Len();k++{if k!=argument&&!typedIRRegionImmediateMethodData(helperSig.Params().At(k).Type()){return fail()}}
  for k:=0;k<helperSig.Results().Len();k++{if !typedIRRegionImmediateMethodData(helperSig.Results().At(k).Type()){return fail()}}
  for _,res:=range call.Results{if ix.definitions[res]!=1||ix.positions[res]!=invocation{return fail()}}
@@ -175,12 +245,22 @@ func(x *typedIRRetainedFormalTransferIndex) proveDirectOrigin(caller *typedIRRet
  if actualCall.Ellipsis.IsValid()||len(actualCall.Args)!=len(call.Inputs){return fail()}
  fun:=ast.Unparen(actualCall.Fun)
  switch e:=fun.(type){case *ast.IndexExpr:fun=ast.Unparen(e.X);case *ast.IndexListExpr:fun=ast.Unparen(e.X)}
- helperID,ok:=fun.(*ast.Ident)
- if !ok{return fail()}
+ var helperID *ast.Ident
+ if helperMethod{
+  selector,ok:=fun.(*ast.SelectorExpr)
+  if !ok||actualMethod.sourceCall!=actualCall{return fail()}
+  selection:=source.Info.Selections[selector]
+  if selection==nil||selection.Kind()!=types.MethodVal||len(selection.Index())!=1||
+     selection.Obj()!=actualMethod.ref.Origin{return fail()}
+  helperID=selector.Sel
+ }else{
+  var ok bool;helperID,ok=fun.(*ast.Ident)
+  if !ok{return fail()}
+ }
  origin,ok:=source.Info.Uses[helperID].(*types.Func)
- if !ok||origin==nil||origin.Exported()||origin.Pkg()!=source.Type||origin.Parent()!=source.Type.Scope()||
-    source.Info.Defs[helper.Decl.Name]!=origin{return fail()}
- site:=typedIRParentRegionSite{f,invocation.block,invocation.index}
+ if !ok||origin==nil||origin.Exported()||origin.Pkg()!=source.Type||
+    !helperMethod&&origin.Parent()!=source.Type.Scope()||source.Info.Defs[helper.Decl.Name]!=origin{return fail()}
+ site:=typedIRParentRegionSite{f,reference.block,reference.index}
  if !x.actualReference(helper,site){return fail()}
  var ident *ast.Ident
  if literal!=nil{
@@ -201,8 +281,14 @@ func(x *typedIRRetainedFormalTransferIndex) proveDirectOrigin(caller *typedIRRet
   }
  }
  if !proved&&(x.literal||!x.orderedCrossBlockDirectArguments(caller,actualCall,call,helperSig,argument,position,invocation)){return fail()}
- edge,ok:=x.registerDirectGroup(caller,helper,target,sig,source,origin,helperID,argument,position,invocation)
+ edge,ok:=x.registerDirectGroup(caller,helper,target,sig,source,origin,helperID,argument,position,invocation,reference,helperMethod)
  if !ok||edge==nil{return fail()}
  edge.directLiteral=literal!=nil
+ if capture!=nil{
+  if !edge.directLiteral||!edge.helperMethod||edge.group==nil||edge.group.frame==nil||edge.graph==nil{return fail()}
+  for _,pos:=range edge.graph.calls{if !edge.group.frame.once(pos.block){return fail()}}
+  edge.capturedLiteral=true
+ }
  return edge,ident,true
 }
+

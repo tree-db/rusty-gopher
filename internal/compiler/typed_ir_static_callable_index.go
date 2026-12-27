@@ -1,6 +1,9 @@
 package compiler
 
-import "reflect"
+import (
+ "go/ast"
+ "reflect"
+)
 
 // Reuse the checked file/frame index used by the ordinary recursive
 // immediate-method proof. Add only the physical producer positions and
@@ -18,6 +21,8 @@ type typedIRStaticCallableIndex struct{
  explicitOrigins *typedIRExplicitOriginFlow
  explicitOriginsAttempted bool
  argumentEventOccurrences map[IRSpan][]typedIRStaticCallablePosition
+ sourceChronology []typedIRCheckedSourceOccurrence // immutable indexed actual rows/terminators
+ sourceChronologyBuilt bool
 }
 
 func newTypedIRStaticCallableIndex(b *typedIRInstanceBindings,f *IRFunction,files *typedIRRecursiveMethodFileIndex)*typedIRStaticCallableIndex{
@@ -25,7 +30,36 @@ func newTypedIRStaticCallableIndex(b *typedIRInstanceBindings,f *IRFunction,file
     len(f.Blocks[0].Instrs)!=0||len(f.Blocks[0].Term.Inputs)!=0||len(f.Blocks[0].Term.Targets)!=0{return nil}
  p:=b.Program
  base:=newTypedIRRecursiveMethodIndex(b,p,f,files)
- if base==nil{return nil}
+ return newTypedIRStaticCallableIndexFromCheckedBase(b,f,base)
+}
+
+// The legacy unindexed static method edge has already authenticated
+// its actual source selection and concrete body. Rejoin independently
+// the original checker source roots before building the same physical
+// producer/CFG index, including a real literal/range/init owner if that
+// source method site belongs there. Never fabricate an ordinary frame
+// or borrow an unrelated file or source root for receiver custody.
+func newTypedIRBoundReceiverStaticCallableIndex(b *typedIRInstanceBindings,f *IRFunction,source *Package,parent *typedIRInstance,selector *ast.SelectorExpr)*typedIRStaticCallableIndex{
+ if b==nil||b.Program==nil||b.Graph==nil||f==nil||source==nil||source.Info==nil||parent==nil||selector==nil{return nil}
+ p:=b.Program
+ actual,inst,roots:=typedIRMethodSiteSourceRoots(b,f)
+ owner,checkedParent:=typedIRMethodSiteSourceOwner(b,f,selector)
+ if actual!=source||inst!=parent||owner!=source||checkedParent!=parent||len(roots)==0{return nil}
+ span:=p.SpanNode(selector)
+ if span.File==0||int(span.File)>=len(p.Files){return nil}
+ file:=p.Files[span.File]
+ if file.ID!=span.File||file.Package!=f.Package||file.AST==nil||file.Source==nil||p.fileIDs[file.AST]!=span.File{return nil}
+ files:=newTypedIRRecursiveMethodFileIndex(p)
+ spans:=files.expressions(p,span.File)
+ base:=newTypedIRCheckedMethodExpressionIndex(b,p,f,source,parent,spans,roots,span.File)
+ return newTypedIRStaticCallableIndexFromCheckedBase(b,f,base)
+}
+
+func newTypedIRStaticCallableIndexFromCheckedBase(b *typedIRInstanceBindings,f *IRFunction,base *typedIRRecursiveMethodIndex)*typedIRStaticCallableIndex{
+ if b==nil||b.Program==nil||f==nil||base==nil||base.p!=b.Program||base.f!=f||
+    b.Program.Function(f.Symbol)!=f||len(f.Blocks)<2||f.Blocks[0].ID!=0||
+    len(f.Blocks[0].Instrs)!=0||len(f.Blocks[0].Term.Inputs)!=0||len(f.Blocks[0].Term.Targets)!=0{return nil}
+ p:=b.Program
  reachable,ok:=typedIRStaticCallableReach(f,0);if !ok{return nil}
  x:=&typedIRStaticCallableIndex{bindings:b,p:p,f:f,base:base,definitions:map[IRValueID]int{},
   positions:map[IRValueID]typedIRStaticCallablePosition{},reachable:reachable,domination:map[[2]IRBlockID]bool{}}

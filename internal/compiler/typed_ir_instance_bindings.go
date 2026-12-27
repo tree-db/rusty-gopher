@@ -19,6 +19,7 @@ type typedIRInstanceBindings struct {
 	interfaceMethods []typedIRInterfaceMethodSymbol
 	methodSites map[*IRFunction]map[IRValueID]*typedIRCheckedMethodSite
 	workerLocalMethodSites map[*IRFunction]map[IRValueID]*typedIRCheckedMethodSite // distinct generated worker-local source custody
+	receiverChronology map[*IRFunction]*typedIRLoweredReceiverChronology // original immutable selected bound-method lowering custody
 	rangeReturnOwners map[*IRFunction]*typedIRRangeReturnPlan
 	rangeReturnFrames map[IRClosureID]*typedIRRangeReturnFrame
 	rangeDeferOwners map[*IRFunction]*typedIRRangeDeferPlan
