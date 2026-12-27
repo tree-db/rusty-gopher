@@ -126,7 +126,8 @@ func TestTypedIRReadableStraightSingleBlockActualSource(t *testing.T){
  if typedIRReadableStraightBlock(emitted[3],choose,ownership[3])||typedIRReadableTerminalIf(emitted[3],choose,ownership[3])==nil{
   t.Fatal("actual early return should use the distinct terminal conditional proof")
  }
- for _,name:=range []string{"quotient","callOther","named","fromGlobal","dereference","main"}{
+ assertReadableDirectStructured(t,emitted[3],ownership[3],"callOther")
+ for _,name:=range []string{"quotient","named","fromGlobal","dereference","main"}{
   fn:=readableStraightActualFunction(t,emitted[3],name)
   if typedIRReadableStraightBlock(emitted[3],fn,ownership[3]){t.Fatalf("unsupported-to-straight actual source admitted: %s",name)}
   if text:=readableStraightFunctionText(t,emitted[3],fn);!strings.Contains(text,"match pc {"){
