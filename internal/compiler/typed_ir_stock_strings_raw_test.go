@@ -33,7 +33,7 @@ func row(raw,edge string,c byte){
     strings.LastIndexByte(raw,c)
     println(seek(label(raw),c))
 }
-func main(){row("\\xffx\\x00x","x",0)}
+func main(){row("\xffx\x00x","x",0)}
 `
     p,b,actual:=typedIRStringsRawSourceTestProgram(t,source)
     q,err:=prepareTypedIRStringsRawProvider(p,b)
@@ -94,7 +94,7 @@ func main(){row("\\xffx\\x00x","x",0)}
 func TestTypedIRStringsRawProviderLeavesReaderOnlyUnchanged(t *testing.T){
     const source=`package main
 import "strings"
-func main(){r:=strings.NewReader("r\\x00z");println(r.Len())}
+func main(){r:=strings.NewReader("r\x00z");println(r.Len())}
 `
     p,b,_:=typedIRStringsRawSourceTestProgram(t,source)
     q,err:=prepareTypedIRStringsRawProvider(p,b)
