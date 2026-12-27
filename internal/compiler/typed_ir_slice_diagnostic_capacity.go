@@ -230,6 +230,47 @@ func(q *typedIRSliceDiagnosticCapacityProof) descriptorSlot(id IRPlaceID,ty IRTy
 func typedIRDiagnosticGlobalHeaderPlace(x IRPlace,sym IRSymbolID,ty IRTypeID)bool{
  return x.Kind==IRPlaceSymbol&&x.Symbol==sym&&x.Type==ty&&x.Parent==0&&x.Base==0&&x.Index==0&&len(x.Field)==0
 }
+// A checked synthetic initializer pair must execute on every normal
+// startup completion path, not merely occur in an ordered block. The
+// actual original checker InitOrder/make/unique store proof is separate.
+// This bounded acyclic CFG handles checked short-circuit joins while
+// rejecting unreachable pairs, bypass returns and any reentry.
+func typedIRDiagnosticInitializerGuaranteedPair(f *IRFunction,block IRBlockID,makeIndex,storeIndex int)bool{
+ if f==nil||!f.InitOwner||f.Entry==0||int(f.Entry)>=len(f.Blocks)||block==0||int(block)>=len(f.Blocks)||len(f.Blocks)>4096||
+    f.Blocks[block].ID!=block||makeIndex<0||makeIndex>=storeIndex||storeIndex>=len(f.Blocks[block].Instrs){return false}
+ makeOp,store:=f.Blocks[block].Instrs[makeIndex],f.Blocks[block].Instrs[storeIndex]
+ if makeOp.Op!=IRMake||store.Op!=IRStore||len(makeOp.Results)!=1||len(store.Inputs)!=1||
+    makeOp.Results[0]!=store.Inputs[0]{return false}
+ type state struct{id IRBlockID;passed bool}
+ active:=map[IRBlockID]bool{}
+ done:=map[state]bool{}
+ reachedPair,returned:=false,false
+ var walk func(IRBlockID,bool)bool
+ walk=func(id IRBlockID,passed bool)bool{
+    if id==0||int(id)>=len(f.Blocks)||f.Blocks[id].ID!=id||active[id]{return false}
+    if id==block{if passed{return false};passed=true;reachedPair=true}
+    key:=state{id,passed}
+    if done[key]{return true}
+    active[id]=true
+    term:=f.Blocks[id].Term
+    if term.UseResultSlots{return false}
+    switch term.Kind{
+    case IRReturn:
+        if len(term.Inputs)!=0||len(term.Targets)!=0||!passed{return false}
+        returned=true
+    case IRJump:
+        if len(term.Inputs)!=0||len(term.Targets)!=1||!walk(term.Targets[0],passed){return false}
+    case IRBranch:
+        if len(term.Inputs)!=1||len(term.Targets)!=2{return false}
+        for _,target:=range term.Targets{if !walk(target,passed){return false}}
+    default:return false
+    }
+    delete(active,id);done[key]=true
+    return true
+ }
+ return walk(f.Entry,false)&&reachedPair&&returned
+}
+
 func(q *typedIRSliceDiagnosticCapacityProof) globalDescriptor(sym IRSymbol,ty IRTypeID)bool{
  e,p:=q.e,q.e.p
  if sym.Package==0||int(sym.Package)>=len(p.Packages){return false}
@@ -345,7 +386,7 @@ func(q *typedIRSliceDiagnosticCapacityProof) globalDescriptor(sym IRSymbol,ty IR
     if op.Op==IRMake&&len(op.Results)==1&&op.Results[0]==v{makeIndex=k}
     if op.Op==IRConst&&len(op.Results)==1{constIndices[op.Results[0]]=k}
  }
- if makeIndex<0{return false}
+ if !typedIRDiagnosticInitializerGuaranteedPair(initfn,storeBlock,makeIndex,storeIndex){return false}
  previous:=-1
  for j,id:=range makeOp.Inputs{
     k,ok:=constIndices[id];if !ok||k<=previous||k>=makeIndex{return false};previous=k
