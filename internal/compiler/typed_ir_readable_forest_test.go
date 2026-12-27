@@ -62,7 +62,7 @@ func TestTypedIRReadableNestedForestActualSource(t *testing.T){
  for _,other:=range programs[:3]{
   if !bytes.Equal(p.Compiler.files["go2rust-manifest.json"],other.Compiler.files["go2rust-manifest.json"]){t.Fatal("nested presentation changed source manifest")}
  }
- for _,row:=range []struct{name string;loops int}{{"nestedLocal",2},{"siblings",3}}{
+ for _,row:=range []struct{name string;loops int}{{"nestedLocal",2},{"siblings",3},{"cross",2}}{
   fn:=readableStraightActualFunction(t,p,row.name)
   plan:=typedIRReadableRegions(p,fn,owners[3])
   if plan==nil{t.Fatalf("actual nested forest not admitted: %s blocks=%+v",row.name,fn.Blocks)}
@@ -93,9 +93,9 @@ func TestTypedIRReadableNestedForestActualSource(t *testing.T){
   want:=readableSSAExpected(t,p,fn,plan,readableRegionsExpected(t,local,fn,plan),combined)
   if combined!=want{t.Fatalf("nested body differs beyond checked region and declaration placement: %s\nwant %s",combined,want)}
  }
- for _,name:=range []string{"cross","innerReturn"}{
+ for _,name:=range []string{"innerReturn"}{
   fn:=readableStraightActualFunction(t,p,name)
-  if typedIRReadableRegions(p,fn,owners[3])!=nil||!strings.Contains(readableStraightFunctionText(t,p,fn),"match pc {"){t.Fatal("unsupported cross-level control or child return admitted",name)}
+  if typedIRReadableRegions(p,fn,owners[3])!=nil||!strings.Contains(readableStraightFunctionText(t,p,fn),"match pc {"){t.Fatal("unsupported child return admitted",name)}
  }
  fn:=readableStraightActualFunction(t,p,"nestedLocal")
  plan:=typedIRReadableRegions(p,fn,owners[3])
@@ -152,8 +152,8 @@ func TestTypedIRReadableNestedForestProjectionControls(t *testing.T){
  budget,ok:=typedIRReadableGraphWorkBudget(q)
  if !ok{t.Fatal("missing graph work budget")}
  exhausted:=uint64(0)
- if typedIRReadableNaturalForest(fn,q,dom,post,groups,outer,owner,&exhausted)!=nil{t.Fatal("exhausted forest work admitted")}
- f:=typedIRReadableNaturalForest(fn,q,dom,post,groups,outer,owner,&budget)
+ if typedIRReadableNaturalForest(fn,q,dom,post,groups,outer,owner,typedIRReadableNamedForestSources(p,fn,q,dom),&exhausted)!=nil{t.Fatal("exhausted forest work admitted")}
+ f:=typedIRReadableNaturalForest(fn,q,dom,post,groups,outer,owner,typedIRReadableNamedForestSources(p,fn,q,dom),&budget)
  if f==nil||len(f.roots)!=1||len(f.order)!=2{t.Fatal("different actual nested natural membership")}
  for _,h:=range f.order{
   loop:=f.loops[h]
@@ -168,7 +168,7 @@ func TestTypedIRReadableNestedForestProjectionControls(t *testing.T){
  plan:=typedIRReadableBuildRegionGraph(op.graph,typedIRReadableAncestorTree(op.graph.cfg,true))
  verify:=func()bool{
   fresh,ok:=typedIRReadableGraphWorkBudget(q)
-  return ok&&typedIRReadableVerifyForest(fn,q,f,op,plan,&fresh)
+  return ok&&typedIRReadableVerifyForest(p,fn,q,dom,f,op,plan,&fresh)
  }
  if !verify(){t.Fatal("actual ordinary projection failed custody")}
  child:=f.loops[f.order[0]]
