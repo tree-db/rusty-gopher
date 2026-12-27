@@ -3,6 +3,7 @@ package compiler
 import (
     "bytes"
     "encoding/json"
+    "fmt"
     "os"
     "os/exec"
     "path/filepath"
@@ -19,30 +20,36 @@ func TestTypedIRActualOriginalIteratorValidFreshSourceProfile(t *testing.T){
     if input==""{return}
     root,err:=filepath.Abs(input);if err!=nil{t.Fatal(err)}
     if actual,err:=filepath.EvalSymlinks(root);err!=nil||actual!=root{t.Fatalf("noncanonical original source checkout %s: %v",root,err)}
-    git:=func(args ...string)string{
-        t.Helper();cmd:=exec.Command("git",append([]string{"--no-replace-objects"},args...)...);cmd.Dir=root
-        out,err:=cmd.CombinedOutput();if err!=nil{t.Fatalf("actual original source git %v: %s %v",args,out,err)}
-        return strings.TrimSpace(string(out))
+    gitResult:=func(args ...string)(string,error){
+        cmd:=exec.Command("git",append([]string{"--no-replace-objects"},args...)...);cmd.Dir=root
+        out,err:=cmd.CombinedOutput();if err!=nil{return "",fmt.Errorf("actual original source git %v: %s %w",args,out,err)}
+        return strings.TrimSpace(string(out)),nil
     }
+    git:=func(args ...string)string{t.Helper();out,err:=gitResult(args...);if err!=nil{t.Fatal(err)};return out}
     const sourceCommand="cmd/rustygopher_source_author_valid/main.go"
     const selector="./cmd/rustygopher_source_author_valid"
     const commandSource="package main\n\nimport \"treedb.dev/readonly\"\n\nvar _ = readonly.Open\n\nfunc main() {}\n"
-    check:=func(){
-        t.Helper()
-        if git("rev-parse","HEAD")!="2981ed978647a4c197912596e2581eec663cd9fd"||
-            git("rev-parse","HEAD^{tree}")!="71db458e2a0bdf346cfcc62423a7fa4d40a7d608"||
-            git("diff","--name-only","HEAD","--")!=""||
-            git("status","--porcelain","--untracked-files=all")!="?? "+sourceCommand||
-            git("hash-object","readonly/readonly.go")!="8d2b6110f98e4edb55a2738f88da854d61927257"||
-            git("hash-object","internal/tree/iterator.go")!="0daf56a8bc0835e5df32a244012a0c8a42bc054b"||
-            git("hash-object","go.mod")!="01d10380cb96f256d108836a4a5dce102752068d"||
-            git("hash-object","go.sum")!="fe7fef4db2959524b6e3cd89c721a31c540924ea"{t.Fatal("different pinned original source or unique neutral selector")}
+    check:=func()error{
+        for _,row:=range []struct{args []string;want string}{
+            {[]string{"rev-parse","HEAD"},"2981ed978647a4c197912596e2581eec663cd9fd"},
+            {[]string{"rev-parse","HEAD^{tree}"},"71db458e2a0bdf346cfcc62423a7fa4d40a7d608"},
+            {[]string{"diff","--name-only","HEAD","--"},""},
+            {[]string{"status","--porcelain","--untracked-files=all"},"?? "+sourceCommand},
+            {[]string{"hash-object","readonly/readonly.go"},"8d2b6110f98e4edb55a2738f88da854d61927257"},
+            {[]string{"hash-object","internal/tree/iterator.go"},"0daf56a8bc0835e5df32a244012a0c8a42bc054b"},
+            {[]string{"hash-object","go.mod"},"01d10380cb96f256d108836a4a5dce102752068d"},
+            {[]string{"hash-object","go.sum"},"fe7fef4db2959524b6e3cd89c721a31c540924ea"},
+        }{
+            got,err:=gitResult(row.args...);if err!=nil{return err}
+            if got!=row.want{return fmt.Errorf("different pinned original source or unique neutral selector: git %v got %q want %q",row.args,got,row.want)}
+        }
         file:=filepath.Join(root,sourceCommand)
-        actual,err:=filepath.EvalSymlinks(file);if err!=nil||actual!=file{t.Fatal("different exact neutral source selector",err)}
-        info,err:=os.Lstat(file);if err!=nil||!info.Mode().IsRegular(){t.Fatal("nonregular neutral source selector",err)}
-        raw,err:=os.ReadFile(file);if err!=nil||string(raw)!=commandSource{t.Fatal("different exact neutral source selector bytes",err)}
+        actual,err:=filepath.EvalSymlinks(file);if err!=nil||actual!=file{return fmt.Errorf("different exact neutral source selector: %v",err)}
+        info,err:=os.Lstat(file);if err!=nil||!info.Mode().IsRegular(){return fmt.Errorf("nonregular neutral source selector: %v",err)}
+        raw,err:=os.ReadFile(file);if err!=nil||string(raw)!=commandSource{return fmt.Errorf("different exact neutral source selector bytes: %v",err)}
+        return nil
     }
-    check()
+    if err:=check();err!=nil{t.Fatal(err)}
     envRaw,err:=typedIRGoOutput(root,"env","-json","GOVERSION","GOOS","GOARCH","GOAMD64","CGO_ENABLED","GOFLAGS","GOEXPERIMENT","GOMOD","GOWORK","GOENV","GOPROXY","GONOPROXY","GOSUMDB","GOVCS","GOCACHE")
     if err!=nil{t.Fatal(err)}
     var env map[string]string
@@ -61,11 +68,20 @@ func TestTypedIRActualOriginalIteratorValidFreshSourceProfile(t *testing.T){
         n,err:=file.Write(data);closeErr:=file.Close();if n!=len(data)||err!=nil||closeErr!=nil{t.Fatal("incomplete actual source proof",err,closeErr)}
     }
     emitJSON:=func(name string,value any){t.Helper();raw,err:=json.MarshalIndent(value,"","  ");if err!=nil{t.Fatal(err)};write(name,append(raw,'\n'))}
-    sourceFailure:=func(report *typedIROwnedV11AuthorReport,err error){
+    type sourceRefusalReceipt struct{Stage,Detail string;Report *typedIROwnedV11AuthorReport}
+    writeRefusal:=func(directory,stage string,report *typedIROwnedV11AuthorReport,cause error)error{
+        raw,err:=json.MarshalIndent(sourceRefusalReceipt{stage,cause.Error(),report},"","  ");if err!=nil{return err}
+        raw=append(raw,'\n')
+        file,err:=os.OpenFile(filepath.Join(directory,"source-refusal.json"),os.O_WRONLY|os.O_CREATE|os.O_EXCL,0600);if err!=nil{return err}
+        count,err:=file.Write(raw);closeErr:=file.Close()
+        if err!=nil||closeErr!=nil||count!=len(raw){return fmt.Errorf("incomplete source refusal metadata: %v %v",err,closeErr)}
+        return nil
+    }
+    sourceFailure:=func(stage string,report *typedIROwnedV11AuthorReport,err error){
         t.Helper()
-        emitJSON("source-refusal.json",struct{Stage,Detail string;Report *typedIROwnedV11AuthorReport}{"fresh_checked_source_author",err.Error(),report})
-        check()
-        t.Fatalf("actual fresh original source-only author refused: %v",err)
+        if writeErr:=writeRefusal(output,stage,report,err);writeErr!=nil{t.Fatalf("retain actual source refusal %s: %v (original: %v)",stage,writeErr,err)}
+        if stage!="final_checkout_custody"{if checkErr:=check();checkErr!=nil{t.Logf("additional original checkout custody refusal: %v",checkErr)}}
+        t.Fatalf("actual fresh original source-only author refused at %s: %v",stage,err)
     }
 
 	repo,err:=filepath.Abs("../..");if err!=nil{t.Fatal(err)}
@@ -117,7 +133,7 @@ func TestTypedIRActualOriginalIteratorValidFreshSourceProfile(t *testing.T){
 	}
 
     p,err:=loadTypedIROwnedArchiveAuthor(root,selector)
-    if err!=nil{sourceFailure(nil,err)}
+    if err!=nil{sourceFailure("checked_source_acquisition",nil,err)}
     if p==nil||p.Compiler==nil||p.archiveSource==nil||!p.archiveSource.ownedAuthor{t.Fatal("different actual source-author graph")}
     selectedSource:=0;seen:=map[string]bool{}
     for _,f:=range p.Files[1:]{
@@ -135,7 +151,7 @@ func TestTypedIRActualOriginalIteratorValidFreshSourceProfile(t *testing.T){
     const selectedID="go.method/v1:treedb.dev/internal/tree#Iterator.Valid"
     profile,report,err:=typedIROwnedBoolObserverFreshProfileFor(p,intentRaw,library.Operations,selectedID,
         "generated_iterator_valid","Child","crate::hand_operations::valid_observations",lower)
-    if err!=nil{sourceFailure(report,err)}
+    if err!=nil{sourceFailure("checked_source_author",report,err)}
     if profile==nil||profile.Candidate==nil||profile.AuthoredSourceSHA256!=library.ResourceManifestSHA256||len(profile.Rows)!=17||len(report.Operations)!=17||
         profile.CompleteHandAssetVerification||profile.ExecutableOwnerAdmission{t.Fatal("different actual fresh source-only ownership profile")}
     promotion:=profile.Candidate
@@ -190,7 +206,7 @@ func TestTypedIRActualOriginalIteratorValidFreshSourceProfile(t *testing.T){
     })
     validate("conflicting original hand and generated ownership",func(_ *typedIROwnedV11Manifest,_ *typedIROwnedV11AuthorReport,c *typedIROwnedBoolObserverPromotion){c.OldOriginalHandExecutable=true})
     validate("conflated original generated and snapshot ABI",func(_ *typedIROwnedV11Manifest,_ *typedIROwnedV11AuthorReport,c *typedIROwnedBoolObserverPromotion){c.SnapshotProvider.SnapshotABI=c.Generated.GeneratedABI})
-    if err=p.checkSourceSnapshot();err!=nil{t.Fatalf("changed actual fresh checked source author snapshot: %v",err)}
+    if err=p.checkSourceSnapshot();err!=nil{sourceFailure("final_source_snapshot",report,err)}
     // Independently recover the complete original eight hand-source
     // bytes from current tracked source, not historical archive members.
     const fixture="testdata/typed_ir/"
@@ -220,7 +236,7 @@ func TestTypedIRActualOriginalIteratorValidFreshSourceProfile(t *testing.T){
     cargoTemplate:=pinned(owned+"Cargo.library.toml",cargoSHA)
     replacement:=typedIROwnedObserverOverlayReplacement{Module:"vlog_read",OriginalSHA256:"56b27e3092dc5bfd0d8f06824c185c1db39de71c1ba2ffea1f564368f2af3f71",CandidateSHA256:"05fd498359d174cd3f2d2fba3f45d5d6dceb1bf20288f6d0f3b3898157340a9b"}
     overlay,err:=typedIROwnedObserverPhysicalOverlayFor(p,intentRaw,profile,assets,"reader",replacement,cargoTemplate,cargoSHA)
-    if err!=nil{sourceFailure(report,err)}
+    if err!=nil{sourceFailure("physical_source_overlay",report,err)}
     const rustPath="src/go/internal/tree/iterator.rs"
     if overlay==nil||overlay.Declaration!=selectedID||overlay.GeneratedBody.Path!=rustPath||overlay.CallerBoundary.Path!=rustPath||
         overlay.OriginalDeclaration.Path!="internal/tree/iterator.go"||overlay.OriginalBody.Path!="internal/tree/iterator.go"||
@@ -229,11 +245,11 @@ func TestTypedIRActualOriginalIteratorValidFreshSourceProfile(t *testing.T){
         len(overlay.ActivationBlockers)!=4||len(overlay.Rows)!=17||len(overlay.Files)!=10||len(overlay.files)!=10{
         t.Fatal("different complete candidate-only source ownership/physical output")
     }
-    generated:=overlay.files[rustPath]
-    if overlay.GeneratedBody.Start<0||overlay.GeneratedBody.End>len(generated)||overlay.CallerBoundary.Start!=overlay.GeneratedBody.End||
-        overlay.CallerBoundary.End!=len(generated)||
-        string(generated[overlay.GeneratedBody.Start:overlay.GeneratedBody.End])!=promotion.Generated.Rust||
-        string(generated[overlay.CallerBoundary.Start:overlay.CallerBoundary.End])!=promotion.CallerRust||
+    generatedBytes:=overlay.files[rustPath]
+    if overlay.GeneratedBody.Start<0||overlay.GeneratedBody.End>len(generatedBytes)||overlay.CallerBoundary.Start!=overlay.GeneratedBody.End||
+        overlay.CallerBoundary.End!=len(generatedBytes)||
+        string(generatedBytes[overlay.GeneratedBody.Start:overlay.GeneratedBody.End])!=promotion.Generated.Rust||
+        string(generatedBytes[overlay.CallerBoundary.Start:overlay.CallerBoundary.End])!=promotion.CallerRust||
         !bytes.Equal(overlay.files["src/hand_operations.rs"],promotion.handSource)||
         !bytes.Equal(overlay.files["src/reader.rs"],promotion.readerSource)||
         !bytes.Equal(overlay.files["src/vlog_read.rs"],currentVlog)||!bytes.Equal(overlay.files["Cargo.library.template.toml"],cargoTemplate){
@@ -262,7 +278,19 @@ func TestTypedIRActualOriginalIteratorValidFreshSourceProfile(t *testing.T){
         if err!=nil||!bytes.Equal(actual,overlay.files[f.Path]){t.Fatal("different physically written candidate source",f.Path,err)}
     }
 
-    check()
+    if err:=check();err!=nil{sourceFailure("final_checkout_custody",report,err)}
+    // Exercise exactly the refusal writer for both final custody stages
+    // in isolated output directories, without changing the pinned source.
+    for _,stage:=range []string{"final_source_snapshot","final_checkout_custody"}{
+        folder:=t.TempDir();cause:=fmt.Errorf("synthetic refusal writer control for %s",stage)
+        if err:=writeRefusal(folder,stage,report,cause);err!=nil{t.Fatal(err)}
+        raw,err:=os.ReadFile(filepath.Join(folder,"source-refusal.json"));if err!=nil{t.Fatal(err)}
+        var refusal sourceRefusalReceipt
+        if err=json.Unmarshal(raw,&refusal);err!=nil||refusal.Stage!=stage||refusal.Detail!=cause.Error()||
+            refusal.Report==nil||refusal.Report.ManifestSHA256!=report.ManifestSHA256||len(refusal.Report.Operations)!=len(report.Operations){
+            t.Fatal("different retained final custody source refusal writer control",stage,err)
+        }
+    }
     emitJSON("source-authored-candidate-profile.json",profile)
     t.Logf("fresh actual original source author manifest=%s operations=17 historical hand descriptor ABI matches=13 retained nonactivated=16 selected Valid generated ABI=%s independent non-Go snapshot ABI=%s source-only; complete 8 original hand source bytes, physical generated original counterpart %s, 10 output files; no active owner/Cargo.lock/ordinary archive/application",
         profile.AuthoredSourceSHA256,promotion.Generated.GeneratedABI,promotion.SnapshotProvider.SnapshotABI,rustPath)
