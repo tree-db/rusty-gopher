@@ -17,6 +17,7 @@ type typedIRArchiveRootObservationCall struct {
     edge typedIRArchiveDiagnosticFocusedCall
     origin *types.Func
     selection *types.Selection
+    discardedResults bool // exact checked result-bearing call used as an expression statement
 }
 type typedIRArchiveRootObservationGlobal struct {
     object types.Object
@@ -174,6 +175,7 @@ func typedIRArchiveFocusRootObservationSource(l *typedIRLoader,rows map[string]t
         sites[key]=edge
     }
     callNames:=map[*ast.Ident]types.Object{}
+    discardedCalls:=map[*ast.CallExpr]bool{}
     stockReceivers:=map[*ast.Ident]types.Object{}
     matched:=map[[2]int]bool{}
     usedTargets:=map[*types.Func]bool{}
@@ -193,6 +195,10 @@ func typedIRArchiveFocusRootObservationSource(l *typedIRLoader,rows map[string]t
                 if v.IsField()||v.Pkg()!=root.owner.Type||v.Parent()==root.owner.Type.Scope(){problem="different checked local source object";return false}
                 plan.locals[v]=true
             }
+        case *ast.ExprStmt:
+            // The directly sampled expression-statement call, not any
+            // result-producing argument nested within it, is discarded.
+            if call,ok:=ast.Unparen(x.X).(*ast.CallExpr);ok{discardedCalls[call]=true}
         case *ast.CallExpr:
             if l.c.fs.File(x.Pos())!=tf||l.c.fs.File(x.End())!=tf{problem="different physical root call file";return false}
             lo,hi:=tf.Offset(x.Pos()),tf.Offset(x.End());key:=[2]int{lo,hi}
@@ -224,7 +230,10 @@ func typedIRArchiveFocusRootObservationSource(l *typedIRLoader,rows map[string]t
                 if sel!=nil{meth:=ast.Unparen(x.Fun).(*ast.SelectorExpr);rec:=ast.Unparen(meth.X).(*ast.SelectorExpr);stockReceivers[rec.Sel]=info.Uses[rec.Sel];plan.stockReceivers[info.Uses[rec.Sel]]=true}
                 plan.targets[fn]=nil
             }else if d:=plan.targets[fn];d==nil||d.row.ID!=edge.Site.Target{problem="different exact checked direct cut";return false}
-            row.origin=fn;plan.calls[x]=row;usedTargets[fn]=true;checkedTypes=append(checkedTypes,fn.Type())
+            signature,ok:=fn.Type().(*types.Signature)
+            if !ok{problem="different checked root callable signature";return false}
+            row.origin=fn;row.discardedResults=discardedCalls[x]&&signature.Results().Len()>0
+            plan.calls[x]=row;usedTargets[fn]=true;checkedTypes=append(checkedTypes,fn.Type())
         }
         return true
     })

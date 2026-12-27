@@ -19,6 +19,7 @@ var Corrupt=errors.New("bad")
 type Item struct{ Value uint32; Key uint16 }
 type Summary struct{ K uint8; Values []Item; IDs []uint32 }
 func (s *Summary) Reset(){s.K=0;s.Values=s.Values[:0];s.IDs=s.IDs[:0]}
+func (s *Summary) Mark(v bool) bool { if v{s.K=9};return v }
 func Check(data []byte) uint32 { return uint32(len(data)) }
 func Decode(k uint8, plain []byte, dst *Summary) error {
     if dst==nil{return errors.New("nil")}
@@ -38,6 +39,14 @@ func Decode(k uint8, plain []byte, dst *Summary) error {
     return nil
 }
 func NoErrorCut(plain []byte,dst *Summary) error {dst.Reset();dst.K=uint8(binary.LittleEndian.Uint16(plain));return nil}
+func Discarded(plain []byte,dst *Summary,a,b bool) error {
+    if dst==nil{return Corrupt}
+    if Check(plain)==0{return Corrupt}
+    Check(plain[:])
+    if !dst.Mark(a){return Corrupt}
+    dst.Mark(a && b)
+    return nil
+}
 func BadDynamic(dst *Summary, fn func()) {dst.Reset();fn()}
 func BadAddress(dst *Summary) {dst.Reset();p:=&dst.K;*p=1}
 func BadSDK(dst *Summary,b []byte){dst.Reset();binary.LittleEndian.PutUint32(b,0)}
@@ -48,7 +57,7 @@ func BadRoot(dst *Summary,other *Summary){dst.Reset();other.Reset()}
         middle:"package middle\nimport \"example.test/base\"\nfunc Value() {var dst base.Summary; _=base.Decode(1,nil,&dst)}\n",
         main:"package main\nimport \"example.test/middle\"\nfunc main(){middle.Value()}\n",
     })
-    for _,probe:=range []struct{name,reason string;fragment bool}{{"Decode","",false},{"Decode","",true},{"NoErrorCut","",true},{"BadDynamic","",false},{"BadAddress","address",false},{"BadSDK","opaque SDK",false},{"BadRoot","one checked nominal pointer formal",false}}{
+    for _,probe:=range []struct{name,reason string;fragment bool}{{"Decode","",false},{"Decode","",true},{"NoErrorCut","",true},{"Discarded","",false},{"Discarded","",true},{"BadDynamic","",false},{"BadAddress","address",false},{"BadSDK","opaque SDK",false},{"BadRoot","one checked nominal pointer formal",false}}{
         label:=probe.name;if probe.fragment{label+="-fragment"}
         t.Run(label,func(t *testing.T){
             root:="go.func/v1:example.test/base#"+probe.name
@@ -83,6 +92,10 @@ func BadRoot(dst *Summary,other *Summary){dst.Reset();other.Reset()}
             ir:=focus.RootObservation
             if probe.name=="NoErrorCut"{
                 if ir==nil||ir.Status!="local_ir_observed"||ir.Fragment==nil||ir.Fragment.Status!="refused"||ir.Fragment.Receipt!=nil||!strings.Contains(ir.Fragment.Failure,"one exact caller-owned error source")||ir.EmissionAuthority{t.Fatalf("different actual renderer-only adjacent refusal: %+v",ir)}
+                return
+            }
+            if probe.name=="Discarded"{
+                verifyTypedIRRootObservationDiscarded(t,source,ir,focus,probe.fragment)
                 return
             }
             if probe.name!="Decode"{
@@ -159,4 +172,98 @@ func verifyTypedIRRootObservationNeutralFragment(t *testing.T,ir *typedIRArchive
     assets:=map[string]bool{}
     for _,row:=range r.RuntimeSources{if assets[row.Path]||externalSHA([]byte(row.Source))!=row.SHA256{t.Fatal("different actual private runtime source bytes")};assets[row.Path]=true}
     for _,path:=range []string{"go_memory.rs","go_callable.rs","go_interface.rs","go_interface_std.rs","go_fmt_scalar.rs"}{if !assets[path]{t.Fatal("missing exact private runtime source",path)}}
+}
+
+func verifyTypedIRRootObservationDiscarded(t *testing.T,source string,ir *typedIRArchiveRootObservationIRReport,focus *typedIRArchiveDiagnosticFocusedCalls,fragment bool){
+    t.Helper()
+    if ir==nil||ir.Status!="local_ir_observed"||!focus.CompleteRootCutCensus||len(focus.CutDeclarations)!=2||len(ir.Calls)!=4||
+        ir.StartupExpanded||ir.EmissionAuthority||ir.ProviderAuthority||ir.CutImplementationAuthority||ir.ExecutionAuthority||ir.MutableFormal==0||
+        len(ir.InstructionRows)!=ir.Instructions||len(ir.Terminators)!=ir.Blocks{t.Fatalf("different actual discarded/cross-block private observation: %+v",ir)}
+    points:=map[IRValueID]typedIRArchiveRootObservationIRInstruction{}
+    for _,op:=range ir.InstructionRows{for _,v:=range op.Results{
+        if _,exists:=points[v];exists{t.Fatal("duplicate observed SSA producer")};points[v]=op
+    }}
+    graph:=map[IRBlockID][]IRBlockID{}
+    for _,term:=range ir.Terminators{if _,exists:=graph[term.Block];exists{t.Fatal("duplicate observed CFG block")};graph[term.Block]=term.Targets}
+    reaches:=func(want,omit IRBlockID)bool{
+        work:=[]IRBlockID{ir.Entry};seen:=map[IRBlockID]bool{}
+        for len(work)>0{
+            block:=work[len(work)-1];work=work[:len(work)-1]
+            if block==omit||seen[block]{continue}
+            next,ok:=graph[block];if !ok{t.Fatal("different observed CFG edge")}
+            if block==want{return true};seen[block]=true;work=append(work,next...)
+        }
+        return false
+    }
+    seen:=map[string]bool{}
+    for _,call:=range ir.Calls{
+        if call.Cut==nil||call.Instance==0||call.Symbol==0||call.Source.Target!=call.Cut.ID||
+            call.Source.Start<0||call.Source.End>len(source)||call.Source.Start>=call.Source.End{t.Fatal("different actual checked source cut")}
+        raw:=source[call.Source.Start:call.Source.End];if seen[raw]{t.Fatal("duplicate actual source call")};seen[raw]=true
+        discarded,cross,bound:=false,false,false
+        switch raw{
+        case "Check(plain)":
+        case "Check(plain[:])":discarded=true
+        case "dst.Mark(a)":bound=true
+        case "dst.Mark(a && b)":discarded=true;cross=true;bound=true
+        default:t.Fatal("unexpected actual source call",raw)
+        }
+        results:=1;if discarded{results=0}
+        if call.DiscardedResults!=discarded||call.CrossBlockMethod!=cross||len(call.Results)!=results||
+            len(call.Inputs)!=1{t.Fatalf("different actual source-role/result/bound census: %s %+v",raw,call)}
+        if !bound{
+            if call.Source.Kind!="direct_function"||call.MethodValue!=0||call.ReceiverValue!=0{t.Fatal("different exact direct checked cut")}
+            continue
+        }
+        if call.Source.Kind!="direct_method"||call.MethodValue==0||call.ReceiverValue==0{t.Fatal("missing actual sampled method")}
+        method,ok:=points[call.MethodValue];sample,ok2:=points[call.ReceiverValue]
+        if !ok||!ok2||method.Op!="method_ref"||sample.Op!="load"||len(method.Inputs)!=1||method.Inputs[0]!=call.ReceiverValue||
+            sample.Block!=method.Block||sample.Index>=method.Index||len(sample.Places)!=1||sample.Places[0]==0||
+            int(sample.Places[0])>len(ir.PlaceRows)||ir.PlaceRows[sample.Places[0]-1].Symbol!=ir.MutableFormal{
+            t.Fatal("different sampled root formal before method producer")
+        }
+        if cross{
+            if method.Block==call.Block||!reaches(method.Block,0)||!reaches(call.Block,0)||reaches(call.Block,method.Block){
+                t.Fatal("different actual sampled producer dominance across argument CFG")
+            }
+        }else if method.Block!=call.Block||method.Index>=call.Instruction{t.Fatal("different exact same-block sampled producer order")}
+    }
+    if len(seen)!=4{t.Fatal("incomplete actual checked direct/bound source roster")}
+    if fragment{
+        if ir.Fragment==nil||ir.Fragment.Status!="refused"||ir.Fragment.Receipt!=nil||
+            !strings.Contains(ir.Fragment.Failure,"observed discarded result or cross-block bound call is diagnostic-only"){
+            t.Fatalf("different explicit diagnostic-only fragment refusal: %+v",ir.Fragment)
+        }
+    }else if ir.Fragment!=nil{t.Fatal("discarded/cross-block observation-only emitted fragment")}
+}
+
+// Pure bounded geometry controls complement the real checked source
+// and independently reconstructed CFG above. These are not executable
+// IR or a second ordinary verifier test.
+func TestTypedIRRootObservationCallSourceRoleAndDominanceGeometry(t *testing.T){
+    for _,row:=range []struct{declared,actual int;discarded,want bool}{
+        {0,0,false,true},{1,1,false,true},{2,2,false,true},{1,0,true,true},{2,0,true,true},
+        {1,0,false,false},{1,1,true,false},{0,0,true,false},{2,1,false,false},{-1,0,false,false},
+    }{if typedIRRootObservationResultArity(row.declared,row.actual,row.discarded)!=row.want{t.Fatalf("different exact checked role arity: %+v",row)}}
+    instr:=[]IRInstr{{Op:IRZero},{Op:IRZero}}
+    f:=&IRFunction{Entry:1,Blocks:[]IRBlock{
+        {},
+        {ID:1,Term:IRTerminator{Kind:IRJump,Targets:[]IRBlockID{2}}},
+        {ID:2,Instrs:instr,Term:IRTerminator{Kind:IRBranch,Targets:[]IRBlockID{3,4}}},
+        {ID:3,Term:IRTerminator{Kind:IRJump,Targets:[]IRBlockID{5}}},
+        {ID:4,Term:IRTerminator{Kind:IRJump,Targets:[]IRBlockID{5}}},
+        {ID:5,Instrs:instr,Term:IRTerminator{Kind:IRReturn}},
+        {ID:6,Instrs:instr,Term:IRTerminator{Kind:IRReturn}},
+    }}
+    producer:=typedIRArchiveRootCutProducer{block:2,index:0}
+    if !typedIRRootObservationProducerDominates(f,producer,5,0)||!typedIRRootObservationProducerDominates(f,producer,2,1)||
+        typedIRRootObservationProducerDominates(f,typedIRArchiveRootCutProducer{block:2,index:1},2,0)||
+        typedIRRootObservationProducerDominates(f,typedIRArchiveRootCutProducer{block:6,index:0},5,0){
+        t.Fatal("different actual bounded dominance geometry")
+    }
+    f.Blocks[1].Term.Kind=IRBranch;f.Blocks[1].Term.Targets=[]IRBlockID{2,4}
+    if typedIRRootObservationProducerDominates(f,producer,5,0){t.Fatal("accepted entry-to-use path bypassing sampled method")}
+    f.Blocks[1].Term.Kind=IRJump;f.Blocks[1].Term.Targets=[]IRBlockID{2}
+    f.Blocks[3].Term.Targets=[]IRBlockID{9}
+    if typedIRRootObservationProducerDominates(f,producer,5,0){t.Fatal("accepted invalid CFG target")}
 }

@@ -18,6 +18,8 @@ type typedIRArchiveRootObservationIRCall struct{
     Instruction int `json:"instruction"`
     MethodValue IRValueID `json:"method_value,omitempty"`
     ReceiverValue IRValueID `json:"receiver_value,omitempty"`
+    DiscardedResults bool `json:"discarded_results,omitempty"`
+    CrossBlockMethod bool `json:"cross_block_method,omitempty"`
     Inputs []IRValueID `json:"inputs"`
     Results []IRValueID `json:"results"`
 }
@@ -74,6 +76,44 @@ type typedIRArchiveRootObservationIRReport struct{
     InstructionRows []typedIRArchiveRootObservationIRInstruction `json:"instruction_rows"`
     Terminators []typedIRArchiveRootObservationIRTerm `json:"terminators"`
     Fragment *typedIRFocusedRootObservationFragmentObservation `json:"fragment,omitempty"`
+}
+
+// The independently checked AST role is the only authority to omit
+// result IDs. A genuine result-bearing expression statement has no
+// physical result IDs; all other typed calls retain exact result arity.
+func typedIRRootObservationResultArity(declared,actual int,discarded bool)bool{
+    if declared<0||actual<0{return false}
+    if discarded{return declared>0&&actual==0}
+    return actual==declared
+}
+
+// The ordinary verifier already checks SSA dominance. For this separate
+// source/receiver rejoin, independently require a bounded actual CFG
+// path from entry to both producer and use and no path that bypasses
+// the producer block. A same-block use retains exact instruction order.
+func typedIRRootObservationProducerDominates(f *IRFunction,producer typedIRArchiveRootCutProducer,block IRBlockID,index int)bool{
+    if f==nil||len(f.Blocks)<=1||len(f.Blocks)>257{return false}
+    valid:=func(id IRBlockID)bool{return id>0&&int(id)<len(f.Blocks)&&f.Blocks[id].ID==id}
+    if !valid(f.Entry)||!valid(producer.block)||!valid(block)||producer.index<0||producer.index>=len(f.Blocks[producer.block].Instrs)||
+        index<0||index>=len(f.Blocks[block].Instrs){return false}
+    if producer.block==block{return producer.index<index}
+    for n:=1;n<len(f.Blocks);n++{
+        b:=f.Blocks[n]
+        if b.ID!=IRBlockID(n)||len(b.Term.Targets)>2{return false}
+        for _,to:=range b.Term.Targets{if !valid(to){return false}}
+    }
+    reaches:=func(target,omit IRBlockID)bool{
+        visited:=make([]bool,len(f.Blocks));work:=[]IRBlockID{f.Entry}
+        for len(work)>0{
+            next:=work[len(work)-1];work=work[:len(work)-1]
+            if next==omit||visited[next]{continue}
+            if next==target{return true}
+            visited[next]=true
+            work=append(work,f.Blocks[next].Term.Targets...)
+        }
+        return false
+    }
+    return reaches(producer.block,0)&&reaches(block,0)&&!reaches(block,producer.block)
 }
 
 func(s *typedIRArchiveFocusRootObservationPlan) verifiedIR(p *IRProgram,b *typedIRInstanceBindings,f *IRFunction,budget *typedIRArchiveFocusBudget)(*typedIRArchiveRootObservationIRReport,error){
@@ -142,11 +182,12 @@ func(s *typedIRArchiveFocusRootObservationPlan) verifiedIR(p *IRProgram,b *typed
         fn:=row.origin;ref,ok:=b.Graph.Resolve(f.Instance,row.source.Fun)
         if !ok||ref.Origin!=fn||ref.Instance!=instances[fn]||ref.Signature==nil||ref.DynamicInterface||
             !types.Identical(ref.Signature,fn.Type())||!same(op.Type,ref.Signature)||op.Ellipsis||op.Spread||
-            len(op.Places)!=0||len(op.Inputs)!=ref.Signature.Params().Len()||len(op.Results)!=ref.Signature.Results().Len(){return fail("different actual root call signature")}
+            len(op.Places)!=0||len(op.Inputs)!=ref.Signature.Params().Len(){return fail("different actual root call signature")}
+        if !typedIRRootObservationResultArity(ref.Signature.Results().Len(),len(op.Results),row.discardedResults){return fail("different actual root call result arity/source role")}
         for j,id:=range op.Inputs{if !types.Identical(value(id),ref.Signature.Params().At(j).Type()){return fail("different actual root call input ABI")}}
         for j,id:=range op.Results{if !types.Identical(value(id),ref.Signature.Results().At(j).Type()){return fail("different actual root call result ABI")}}
         receipt:=typedIRArchiveRootObservationIRCall{Source:row.edge.Site,Instance:ref.Instance,Symbol:symbols[fn],Block:block.ID,Instruction:i,
-            Inputs:append([]IRValueID{},op.Inputs...),Results:append([]IRValueID{},op.Results...)}
+            Inputs:append([]IRValueID{},op.Inputs...),Results:append([]IRValueID{},op.Results...),DiscardedResults:row.discardedResults}
         if cut:=s.targets[fn];cut!=nil{declaration:=cut.row;receipt.Cut=&declaration}
         if ref.Kind==typedIRDirectFunction{
             if op.Symbol!=symbols[fn]||op.Instance!=ref.Instance||op.Callee!=0||row.selection!=nil{return fail("different exact direct root call")}
@@ -154,12 +195,12 @@ func(s *typedIRArchiveFocusRootObservationPlan) verifiedIR(p *IRProgram,b *typed
             if op.Symbol!=0||op.Instance!=0||op.Callee==0||usedMethods[op.Callee]||ref.Selection!=row.selection||ref.Selection==nil||
                 !typedIRArchiveClosureSelectionMatches(ref.Selection,row.edge.Site)||len(ref.ReceiverPath)!=0{return fail("different exact bound root call")}
             method,ok:=points[op.Callee]
-            if !ok||method.block!=block.ID||method.index>=i||method.op.Op!=IRMethodRef||method.op.Symbol!=symbols[fn]||method.op.Instance!=ref.Instance||
+            if !ok||!typedIRRootObservationProducerDominates(f,method,block.ID,i)||method.op.Op!=IRMethodRef||method.op.Symbol!=symbols[fn]||method.op.Instance!=ref.Instance||
                 method.op.Span!=p.SpanNode(row.source.Fun)||len(method.op.FieldPath)!=0||len(method.op.Inputs)!=1||len(method.op.Results)!=1||
                 method.op.Results[0]!=op.Callee||!same(method.op.Type,ref.Signature){return fail("different actual sampled bound callable")}
             receiver:=method.op.Inputs[0];sample,ok:=points[receiver]
             actual:=fn.Type().(*types.Signature).Recv()
-            if !ok||sample.block!=block.ID||sample.index>=method.index||actual==nil||
+            if !ok||sample.block!=method.block||sample.index>=method.index||actual==nil||
                 !types.Identical(ref.DeclaredReceiver,actual.Type())||!types.Identical(value(receiver),actual.Type())||
                 sample.op.Op!=IRLoad||len(sample.op.Places)!=1||sample.op.Places[0]==0||int(sample.op.Places[0])>=len(f.Places){return fail("different actual sampled bound receiver")}
             place:=f.Places[sample.op.Places[0]]
@@ -174,7 +215,7 @@ func(s *typedIRArchiveFocusRootObservationPlan) verifiedIR(p *IRProgram,b *typed
                 source,ok:=ast.Unparen(ref.ReceiverBase).(*ast.Ident)
                 if !ok||s.root.owner.Info.Uses[source]!=s.formal{return fail("different checked pointer formal receiver source")}
             }
-            usedMethods[op.Callee]=true;receipt.MethodValue=op.Callee;receipt.ReceiverValue=receiver
+            usedMethods[op.Callee]=true;receipt.MethodValue=op.Callee;receipt.ReceiverValue=receiver;receipt.CrossBlockMethod=method.block!=block.ID
         }else{return fail("unproved actual root callable kind")}
         usedCalls[row.source]=true
         if e:=budget.spendReceipt(len(op.Inputs)+len(op.Results),row.edge.Site.SHA256);e!=nil{return fail(e.Error())}

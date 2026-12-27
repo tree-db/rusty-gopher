@@ -428,6 +428,9 @@ func typedIREmitFocusedRootObservationFragment(l *typedIRLoader,rows map[string]
     if !reflect.DeepEqual(fresh,source){return fail("different reauthenticated checked root/cut/source objects")}
     actual,err:=fresh.verifiedIR(p,b,f,budget);if err!=nil{return nil,err}
     if !reflect.DeepEqual(actual,proof){return fail("different exact existing verified root observation")}
+    for _,call:=range actual.Calls{
+        if call.DiscardedResults||call.CrossBlockMethod{return fail("observed discarded result or cross-block bound call is diagnostic-only")}
+    }
     // This disposable private receiver/call adapter uses the canonical
     // endian object matcher only at sealed sites. It never installs
     // an ordinary provider or starts the original package.
