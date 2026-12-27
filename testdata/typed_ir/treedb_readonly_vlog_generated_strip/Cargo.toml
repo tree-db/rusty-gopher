@@ -1,0 +1,11 @@
+[package]
+name = "rg_valuelog_strip_fragment"
+version = "0.1.0"
+edition = "2021"
+publish = false
+
+[lib]
+path = "lib.rs"
+
+[features]
+observe_calls = []

@@ -63,7 +63,9 @@ fn run()->Result<(),String>{
         Err(ReadFault::Host(LocalInventoryReadFault::Owner(LocalInventoryFault::Closed)))) {
         return Err("closed actual shared owner remained readable".into());
     }
-    eprintln!("actual local VLog owned reads 608 records across checksum true/false");
+    let generated_calls=rg_valuelog_strip_fragment::observed_calls();
+    if generated_calls!=8{return Err(format!("different actual generated trailer strip calls: {generated_calls}"));}
+    eprintln!("actual local VLog owned reads 608 records across checksum true/false; generated trailer strip calls {generated_calls}");
     Ok(())
 }
 fn main()->ExitCode{

@@ -1,0 +1,103 @@
+name: Actual retained 597 VLog grouped read via exact generated trailer strip
+on:
+  pull_request:
+    paths:
+      - '.github/workflows/treedb-original597-vlog-generated-strip.yml'
+      - 'scripts/verify/qualify-treedb-original597-vlog-generated-strip.py'
+      - 'testdata/typed_ir/treedb_readonly_vlog_generated_strip/**'
+      - 'testdata/typed_ir/treedb_readonly_vlog_owned_read/**'
+permissions:
+  contents: read
+  actions: read
+concurrency:
+  group: original597-vlog-generated-strip-${{ github.event.pull_request.number }}
+  cancel-in-progress: false
+jobs:
+  grouped-generated-strip:
+    name: Optional / actual 304 grouped original VLog records both checksum modes via generated strip
+    if: ${{ github.head_ref == 'generic/original597-vlog-generated-strip' && github.base_ref == 'generic/frozen-original597-vlog-generated-strip-base-1a7a5' && github.event.pull_request.head.repo.full_name == github.repository }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 35
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          persist-credentials: false
+          fetch-depth: 2
+      - name: Authenticate exact durable generated source and bounded grouped bridge
+        shell: bash
+        env:
+          EVENT_HEAD: ${{ github.event.pull_request.head.sha }}
+        run: |
+          set -euo pipefail
+          export GIT_NO_REPLACE_OBJECTS=1
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          test "$(git rev-parse HEAD^1)" = '1a7a5ca6bc6e9fe2b958300f4396c60b812718db'
+          test "$(git rev-parse HEAD^1^{tree})" = '8d7535cbb26ff2fa3afc01cf9f62ae3e0e12a87d'
+          test "$(git rev-parse HEAD^2)" = "$EVENT_HEAD"
+          test "$(git rev-parse HEAD^{tree})" = "$(git rev-parse "$EVENT_HEAD^{tree}")"
+          test "$(git diff --name-only --no-renames HEAD^1 HEAD | LC_ALL=C sort)" = "$(printf '%s\n' '.github/workflows/treedb-original597-vlog-generated-strip.yml' 'scripts/verify/qualify-treedb-original597-vlog-generated-strip.py' 'testdata/typed_ir/treedb_readonly_vlog_generated_strip/Cargo.toml' 'testdata/typed_ir/treedb_readonly_vlog_generated_strip/RUNTIME-QUALIFICATION.json' 'testdata/typed_ir/treedb_readonly_vlog_generated_strip/lib.rs' 'testdata/typed_ir/treedb_readonly_vlog_owned_read/main.rs' 'testdata/typed_ir/treedb_readonly_vlog_owned_read/vlog_read.rs' | LC_ALL=C sort)"
+          test "$(git hash-object testdata/typed_ir/treedb_readonly_vlog_generated_strip/Cargo.toml)" = 'd1172b1a7aa609ed7638cb98800e11e45485fa67'
+          test "$(git hash-object testdata/typed_ir/treedb_readonly_vlog_generated_strip/lib.rs)" = 'c7ef99acd255031c5190858e05cea9cb46db88dd'
+          test "$(git hash-object testdata/typed_ir/treedb_readonly_vlog_generated_strip/RUNTIME-QUALIFICATION.json)" = '764bb4f34b51aeaef576e53f0cadebf60664bab3'
+          test "$(git hash-object testdata/typed_ir/treedb_readonly_vlog_owned_read/vlog_read.rs)" = 'df8fdfccd869b67030793241594290d39ba20307'
+          test "$(git hash-object testdata/typed_ir/treedb_readonly_vlog_owned_read/main.rs)" = 'b7e8a379a5cd04723de59acfc589d794efb1a08d'
+          test "$(git hash-object scripts/verify/qualify-treedb-original597-vlog-generated-strip.py)" = 'dae325ac4b8864ce2bb51abe643d83abbf99f15f'
+          test "$(git hash-object scripts/verify/qualify-treedb-original597-vlog-owned-read.py)" = '5fbd9829c2563cc6388d6343a0ad45403a496e85'
+          test -z "$(git status --porcelain=v1 --untracked-files=all)"
+      - name: Fetch only exact retained original codec/corpus and owned-file evidence
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          tmp="$RUNNER_TEMP"
+          fetch_exact() {
+            local id="$1" bytes="$2" sha="$3" out="$4"
+            test ! -e "$out"
+            curl --silent --show-error --fail --location --max-redirs 1 --retry 0 --max-time 900 --max-filesize "$bytes" --noproxy '*' \
+              --proto '=https' --proto-redir '=https' -H "Authorization: Bearer $GH_TOKEN" \
+              --header 'Accept: application/vnd.github+json' --header 'X-GitHub-Api-Version: 2022-11-28' \
+              --output "$out.partial" "https://api.github.com/repos/tree-db/rusty-gopher/actions/artifacts/$id/zip"
+            test "$(wc -c < "$out.partial")" = "$bytes"
+            printf '%s  %s\n' "$sha" "$out.partial" | sha256sum --strict --check
+            mv "$out.partial" "$out"; chmod 0444 "$out"
+          }
+          fetch_exact 17848944184 4943159 '13c847bc110695d607cfe4bc1006b31f8faa4e1093cdf78375ca7d650e1a86c4' "$tmp/retained-original597-dict0-codec.zip"
+          fetch_exact 17850711087 66538 '257dcf027417eb5012ac13438f63d2b1e4bd936f18c5f448d67d6c8221e95012' "$tmp/retained-original597-owned-file-read.zip"
+      - name: Install exact Rust tools, no source compiler
+        shell: bash
+        run: |
+          set -euo pipefail
+          rustup toolchain install 1.93.1 --profile minimal --no-self-update
+      - name: Build and run actual new Go-free Rust grouped reader in both profiles
+        id: proof
+        shell: bash
+        run: |
+          set -euo pipefail
+          proof="$RUNNER_TEMP/original597-vlog-generated-strip-proof"
+          python3 -IB scripts/verify/qualify-treedb-original597-vlog-generated-strip.py \
+            --repository "$GITHUB_WORKSPACE" --evidence "$proof" \
+            --codec-artifact "$RUNNER_TEMP/retained-original597-dict0-codec.zip" \
+            --read-artifact "$RUNNER_TEMP/retained-original597-owned-file-read.zip"
+          test -f "$proof/RESULT.json"
+          test ! -e "$proof/STOP.json"
+          test -z "$(git status --porcelain=v1 --untracked-files=all)"
+      - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f
+        if: always()
+        with:
+          name: original597-vlog-generated-strip-diagnostics
+          retention-days: 14
+          if-no-files-found: warn
+          path: |
+            ${{ runner.temp }}/original597-vlog-generated-strip-proof/STOP.json
+            ${{ runner.temp }}/original597-vlog-generated-strip-proof/RESULT.json
+            ${{ runner.temp }}/original597-vlog-generated-strip-proof/*.status.json
+            ${{ runner.temp }}/original597-vlog-generated-strip-proof/*.stderr
+      - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f
+        if: ${{ success() && steps.proof.outcome == 'success' }}
+        with:
+          name: original597-vlog-generated-strip-proof
+          retention-days: 14
+          if-no-files-found: error
+          path: ${{ runner.temp }}/original597-vlog-generated-strip-proof/**
+          include-hidden-files: true

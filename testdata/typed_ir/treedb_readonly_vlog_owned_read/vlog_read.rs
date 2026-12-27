@@ -33,6 +33,7 @@ pub(crate) enum ReadFault {
     Zstd(std::io::Error),
     Host(LocalInventoryReadFault),
     DifferentOwnerMetadata,
+    GeneratedTrailerBridge(rg_valuelog_strip_fragment::StripFault),
     CheckpointFrontier,
 }
 
@@ -137,10 +138,13 @@ fn grouped(body:&[u8],ptr:ReadPtr,allow_compact:bool,max_record:i64,go_max_int:u
     if flags&!5!=0 {return Err(ReadFault::Corrupt);}
     let mut payload=&body[header_end..];
     if flags&4!=0 {
-        if payload.len()<4 {return Err(ReadFault::Corrupt);}
-        let trailer_len=le32(&payload[payload.len()-4..])? as usize;
-        if trailer_len==0 || trailer_len>payload.len()-4 {return Err(ReadFault::Corrupt);}
-        payload=&payload[..payload.len()-4-trailer_len];
+        let useful=rg_valuelog_strip_fragment::strip_payload_len(payload,flags)
+            .map_err(|fault|match fault {
+                rg_valuelog_strip_fragment::StripFault::Corrupt=>ReadFault::Corrupt,
+                other=>ReadFault::GeneratedTrailerBridge(other),
+            })?;
+        payload=payload.get(..useful).ok_or(ReadFault::GeneratedTrailerBridge(
+            rg_valuelog_strip_fragment::StripFault::Contract))?;
     }
     if payload.is_empty() && raw_len!=0 {return Err(ReadFault::Corrupt);}
     let decoded;
@@ -261,6 +265,20 @@ mod grouped_read_tests {
         let unsupported=frame(1,1,2,0,&[1],&[0,1],b"x");
         assert!(matches!(grouped(&unsupported,ptr(GROUPED),false,MAX,MAXINT,MAX as usize),
             Err(ReadFault::UnsupportedProfile{codec_id:2,dict_id:0})));
+    }
+    #[test]
+    fn generated_trailer_bridge_exact_malformed_and_flag_scope(){
+        for malformed in [&b""[..],&b"abc"[..],&b"x\x00\x00\x00\x00"[..],
+                          &b"x\x02\x00\x00\x00"[..],&b"\xff\xff\xff\xff"[..]]{
+            let body=frame(1,4,0,0,&[1],&[0,1],malformed);
+            assert!(matches!(grouped(&body,ptr(GROUPED),false,MAX,MAXINT,MAX as usize),Err(ReadFault::Corrupt)));
+        }
+        let summary_only=frame(1,4,0,0,&[1],&[0,0],b"z\x01\x00\x00\x00");
+        assert_eq!(grouped(&summary_only,ptr(GROUPED),false,MAX,MAXINT,MAX as usize).unwrap(),Vec::<u8>::new());
+        let clear=frame(1,0,0,0,&[1],&[0,5],b"z\x01\x00\x00\x00");
+        assert_eq!(grouped(&clear,ptr(GROUPED),false,MAX,MAXINT,MAX as usize).unwrap(),b"z\x01\x00\x00\x00".to_vec());
+        let unknown=frame(1,0x84,0,0,&[1],&[0,1],b"xz\x01\x00\x00\x00");
+        assert!(matches!(grouped(&unknown,ptr(GROUPED),false,MAX,MAXINT,MAX as usize),Err(ReadFault::Corrupt)));
     }
     #[test]
     fn actual_host_checksum_flag_hint_and_subindex_error_classes() {
