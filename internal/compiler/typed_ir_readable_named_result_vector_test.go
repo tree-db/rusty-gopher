@@ -3,6 +3,7 @@ package compiler
 import(
  "bytes"
  "go/ast"
+ "go/constant"
  "go/token"
  "strings"
  "testing"
@@ -18,6 +19,7 @@ func Triple(n int,flag bool)(a int,b bool,c int){return n,flag,n+1}
 func Folded(n int)(a,b int){return n+(1+2),3*4}
 func Unary(n int,flag bool)(a int,b bool){return -n,!flag}
 func FoldedUnary(n int)(a,b int){return n+(-2),-(3*4)}
+func Unevaluated(n int)(a,b int){return len([1]int{-n}),len([2]int{n+1,n*2})}
 func Mark(n int)int{print(n);return n}
 func PairEffect(n int)(a,b int){return Mark(n+1),Mark(n+2)}
 func First()int{print(1);return 2}
@@ -30,7 +32,7 @@ func Bare(n int)(a,b int){a=n;b=n+1;return}
 func Assigned(n int)(a,b int){a=n;b=n+1;return b,a}
 func Tuple()(a,b int){return Cross()}
 func FloatPair(n int)(a int,b float64){return n,2.5}
-func main(){x,y:=Cross();println(x,y);m,k:=Mixed(true,4);println(m,k);a,b,c:=Triple(3,true);println(a,b,c);x,y=PairEffect(3);println(x,y);x,y=NestedEffect();println(x,y);x,y=Preceding();println(x,y);s,q:=Short(true);println(s,q);x,y=Bare(5);println(x,y);x,y=Assigned(6);println(x,y);x,y=Folded(2);println(x,y);x,y=FoldedUnary(3);println(x,y);m,k=Unary(3,true);println(m,k);x,y=Tuple();println(x,y);z,f:=FloatPair(2);println(z,f)}
+func main(){x,y:=Cross();println(x,y);m,k:=Mixed(true,4);println(m,k);a,b,c:=Triple(3,true);println(a,b,c);x,y=PairEffect(3);println(x,y);x,y=NestedEffect();println(x,y);x,y=Preceding();println(x,y);s,q:=Short(true);println(s,q);x,y=Bare(5);println(x,y);x,y=Assigned(6);println(x,y);x,y=Folded(2);println(x,y);x,y=FoldedUnary(3);println(x,y);x,y=Unevaluated(3);println(x,y);m,k=Unary(3,true);println(m,k);x,y=Tuple();println(x,y);z,f:=FloatPair(2);println(z,f)}
 `
  profiles:=[]struct{locals,modules bool}{{false,false},{true,false},{false,true},{true,true}}
  var programs []*IRProgram
@@ -45,7 +47,7 @@ func main(){x,y:=Cross();println(x,y);m,k:=Mixed(true,4);println(m,k);a,b,c:=Tri
   if !bytes.Equal(prior.Compiler.files["go2rust-manifest.json"],p.Compiler.files["go2rust-manifest.json"]){t.Fatal("actual source ownership changed")}
  }
  for _,row:=range []struct{name string;slots,returns int}{
-  {"Cross",2,1},{"Mixed",2,2},{"Triple",3,1},{"Folded",2,1},{"Unary",2,1},{"FoldedUnary",2,1},{"PairEffect",2,1},{"NestedEffect",2,1},{"Preceding",2,1},{"Short",0,0},{"Bare",0,0},{"Assigned",0,0},{"Tuple",0,0},{"FloatPair",0,0},
+  {"Cross",2,1},{"Mixed",2,2},{"Triple",3,1},{"Folded",2,1},{"Unary",2,1},{"FoldedUnary",2,1},{"Unevaluated",2,1},{"PairEffect",2,1},{"NestedEffect",2,1},{"Preceding",2,1},{"Short",0,0},{"Bare",0,0},{"Assigned",0,0},{"Tuple",0,0},{"FloatPair",0,0},
  }{
   fn:=readableStraightActualFunction(t,p,row.name)
   r:=typedIRReadableNamedResultReceiptFor(p,fn)
@@ -211,6 +213,64 @@ func main(){x,y:=Cross();println(x,y);m,k:=Mixed(true,4);println(m,k);a,b,c:=Tri
  refused=!unaryFn.readableGlobalOrigin.valid(p,unaryFn)&&typedIRReadableNamedResultSourceReceiptFor(p,unaryFn)==nil&&typedIRReadableNamedResultReceiptFor(p,unaryFn)==nil&&typedIRReadableRegions(p,unaryFn,owner)==nil
  unaryBlock.Instrs[unaryIndex].Token=token.SUB
  if verification!=nil||!refused||!unaryReceipt.valid(p,unaryFn)||typedIRReadableRegions(p,unaryFn,owner)==nil{t.Fatal("different physical unary token retained authority",verification)}
+ // Checked len(array expression) is constant even though its
+ // unevaluated element source arithmetic is not. Authenticate the
+ // actual checked parent folds against their physical constants.
+ unused:=readableStraightActualFunction(t,p,"Unevaluated")
+ unusedReceipt:=typedIRReadableNamedResultReceiptFor(p,unused)
+ unusedPkg:=p.SourcePackage(unused.Package)
+ if unusedReceipt==nil||unusedPkg==nil||unusedPkg.Info==nil{t.Fatal("missing actual unevaluated operand source receipt")}
+ var foldedReturn *ast.ReturnStmt
+ ast.Inspect(unused.Body,func(node ast.Node)bool{
+  if ret,ok:=node.(*ast.ReturnStmt);ok{if foldedReturn!=nil{t.Fatal("multiple actual folded returns")};foldedReturn=ret}
+  return true
+ })
+ if foldedReturn==nil||len(foldedReturn.Results)!=2{t.Fatal("missing actual folded result operands")}
+ var firstFold *ast.CallExpr
+ for position,expr:=range foldedReturn.Results{
+  call,ok:=ast.Unparen(expr).(*ast.CallExpr)
+  if !ok{t.Fatal("different checked folded len source")}
+  checked,known:=unusedPkg.Info.Types[call]
+  expected:=constant.MakeInt64(int64(position+1))
+  if !known||checked.Type==nil||checked.Value==nil||checked.Value.Kind()!=constant.Int||!constant.Compare(checked.Value,token.EQL,expected){
+   t.Fatal("different checked constant parent")
+  }
+  nested:=0
+  ast.Inspect(call,func(node ast.Node)bool{
+   switch n:=node.(type){
+   case *ast.UnaryExpr:
+    tv,known:=unusedPkg.Info.Types[n];if !known||tv.Type==nil||tv.Value!=nil{t.Fatal("different actual unevaluated unary child")};nested++
+   case *ast.BinaryExpr:
+    tv,known:=unusedPkg.Info.Types[n];if !known||tv.Type==nil||tv.Value!=nil{t.Fatal("different actual unevaluated binary child")};nested++
+   }
+   return true
+  })
+  if nested!=position+1{t.Fatal("different actual unevaluated operator census",nested)}
+  sourceSpan:=p.Span(unused.File,call)
+  actual:=0
+  for _,block:=range unused.Blocks{
+   for _,op:=range block.Instrs{
+    if op.Op==IRConst&&op.Span==sourceSpan{
+     if op.Constant==nil||op.Constant.Kind()!=constant.Int||!constant.Compare(op.Constant,token.EQL,expected){t.Fatal("different actual folded IR constant")}
+     actual++
+    }
+   }
+  }
+  if actual!=1{t.Fatal("missing exact actual folded physical parent")}
+  if position==0{firstFold=call}
+ }
+ // Pruning is not a broad syntax exemption: change only the checked
+ // constant parent value while leaving all physical IR and AST
+ // occurrence addresses intact, and the source receipt must refuse.
+ previous:=unusedPkg.Info.Types[firstFold]
+ different:=previous;different.Value=constant.MakeInt64(3)
+ unusedPkg.Info.Types[firstFold]=different
+ physicalUnchanged=unused.readableGlobalOrigin.valid(p,unused)
+ refused=typedIRReadableNamedResultSourceReceiptFor(p,unused)==nil&&typedIRReadableNamedResultReceiptFor(p,unused)==nil&&!unusedReceipt.valid(p,unused)
+ unusedPkg.Info.Types[firstFold]=previous
+ if !physicalUnchanged||!refused||!unusedReceipt.valid(p,unused)||typedIRReadableRegions(p,unused,owner)==nil{
+  t.Fatal("different checked folded parent retained source authority")
+ }
  // Now the effectful calls are nested below arithmetic, so their
  // relative order can change without changing the final RHS def order.
  nested:=readableStraightActualFunction(t,p,"NestedEffect")
