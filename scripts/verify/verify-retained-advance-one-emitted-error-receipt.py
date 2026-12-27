@@ -76,9 +76,12 @@ def verify_emitted_returns(local,fragment):
     for original_line in raw.splitlines():
         line=original_line.strip()
         if not line:continue
-        match=__import__("re").fullmatch(r"(\\d+) => \\{",line)
-        if match:
-            block=int(match[1]);need(1<=block<=local["blocks"] and block not in blocks,"different actual generated root block labels");blocks[block]=[];continue
+        if line.endswith(" => {"):
+            label=line.removesuffix(" => {")
+            if label.isascii() and label.isdecimal():
+                block=int(label)
+                need(label==str(block) and 1<=block<=local["blocks"] and block not in blocks,"different actual canonical generated root block label")
+                blocks[block]=[];continue
         if line=="_ => {":block=None;continue
         if block is None:
             need("("+err+").store(" not in line and err+".store(" not in line and not line.startswith("return "),"unproved generated return/slot store outside root frame")
