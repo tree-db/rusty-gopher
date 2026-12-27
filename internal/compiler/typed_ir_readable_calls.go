@@ -44,7 +44,7 @@ func typedIRReadableCallSites(p *IRProgram,fn *IRFunction,owner *typedIRReadable
   if statement,ok:=node.(*ast.ExprStmt);ok{
    if call,ok:=ast.Unparen(statement.X).(*ast.CallExpr);ok{discarded[call]=true}
   }
-  if a,ok:=node.(*ast.AssignStmt);ok&&a.Tok==token.ASSIGN&&len(a.Rhs)==1{
+  if a,ok:=node.(*ast.AssignStmt);ok&&(a.Tok==token.ASSIGN||a.Tok==token.DEFINE)&&len(a.Rhs)==1{
    if call,ok:=ast.Unparen(a.Rhs[0]).(*ast.CallExpr);ok{assignments[call]=a}
   }
   call,ok:=node.(*ast.CallExpr)

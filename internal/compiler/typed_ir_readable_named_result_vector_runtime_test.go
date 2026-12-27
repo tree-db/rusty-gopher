@@ -53,7 +53,7 @@ func main(){
    }
    const path="src/go/main.rs"
    oldRaw,newRaw:=readFile(plain,path),readFile(readable,path)
-   for _,row:=range []struct{name string;structured bool}{{"Cross",true},{"Mixed",true},{"Triple",true},{"PairEffect",true},{"NestedEffect",true},{"Preceding",true},{"Short",false},{"Bare",false},{"main",false}}{
+   for _,row:=range []struct{name string;structured bool}{{"Cross",true},{"Mixed",true},{"Triple",true},{"PairEffect",true},{"NestedEffect",true},{"Preceding",true},{"Short",false},{"Bare",false},{"main",true}}{
     a,old:=function(oldRaw,row.name);b,now:=function(newRaw,row.name)
     if a!=b||!strings.Contains(old,"match pc {")||strings.Contains(now,"match pc {")==row.structured||
      readableLocalRawControl(now){t.Fatal("different actual ordered named result presentation",row.name,now)}
