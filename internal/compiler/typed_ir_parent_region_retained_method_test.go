@@ -70,13 +70,13 @@ func(t Till) Add(k int)int{t.Rows[2]+=k;return t.Rows[2]}
 func worker(out chan any){out<-uint16(7)}
 func main(){t:=Till{Rows:map[int]int{2:4}};op:=t.Add;copyOp:=op;out:=make(chan any,1);go worker(out);println(copyOp(3),(<-out).(uint16))}
 `,2,true,true},
-  {"actual-callable-argument-held",`package main
+  {"actual-stored-callable-private-formal",`package main
 type Till struct{ Rows map[int]int }
 func(t Till) Add(k int)int{t.Rows[2]+=k;return t.Rows[2]}
 func apply(op func(int)int)int{return op(2)}
 func worker(out chan any){out<-uint16(7)}
 func main(){t:=Till{Rows:map[int]int{2:4}};op:=t.Add;out:=make(chan any,1);go worker(out);println(apply(op),(<-out).(uint16))}
-`,0,false,true},
+`,2,true,true},
   {"actual-loop-reentered-method-initializer-held",`package main
 type Till struct{ Rows map[int]int }
 func(t Till) Add(k int)int{t.Rows[2]+=k;return t.Rows[2]}
@@ -101,6 +101,21 @@ func main(){p:=new(Count);q:=new(Count);local:=map[int]int{1:3};op:=q.Add;out:=m
   edges,targets,ok:=typedIRRegionImmediateMethods(b)
   if ok!=(row.edges!=0)||len(edges)!=row.edges{t.Fatal("actual retained/immediate formation and complete call effect roster differs",ok,len(edges))}
   region:=prepareTypedIRParentRegion(p,q,row.empty)
+  var transferred *typedIRRetainedLocalCallableReceipt
+  if row.name=="actual-stored-callable-private-formal"{
+   closures,ok:=prepareTypedIRRegionImmediateClosures(b)
+   if !ok||closures==nil{t.Fatal("actual separate closure inventory differs")}
+   actual,selected,ok:=typedIRRegionImmediateMethodsWithClosures(b,closures)
+   if !ok||len(actual)!=2||len(selected)!=1||len(closures.retainedMethodCopies)!=1||region==nil{t.Fatal("actual formerly refused private formal transfer missing")}
+   for site,receipt:=range closures.retainedMethodCopies{
+    if receipt==nil||receipt.transfer==nil||actual[site]!=receipt.target||edges[site]!=receipt.target||
+       len(receipt.storage)!=1||len(receipt.calls)!=0||len(receipt.transfer.graph.storage)!=1||
+       !receipt.transfer.graph.storage[0].formal||len(receipt.transfer.graph.calls)!=1{
+     t.Fatal("actual singleton stored-root to immutable private formal graph differs")
+    }
+    transferred=receipt
+   }
+  }
   retainedCalls,retainedFormations,discardedCalls,crossBlockCalls,parenthesizedInit,parenthesizedCall:=0,0,0,0,0,0
   files:=newTypedIRRecursiveMethodFileIndex(p);census:=newTypedIRRetainedMethodCensus(p)
   for _,f:=range p.Functions{
@@ -109,6 +124,31 @@ func main(){p:=new(Count);q:=new(Count);local:=map[int]int{1:3};op:=q.Add;out:=m
    for _,block:=range f.Blocks[1:]{for j,i:=range block.Instrs{
     site:=typedIRParentRegionSite{f,block.ID,j}
     if frame!=nil&&i.Op==IRMethodRef&&len(i.Results)==1&&index.base.uses[i.Results[0]].forbidden{
+     if row.name=="actual-stored-callable-private-formal"{
+      if transferred==nil||transferred.owner!=f||transferred.formation!=(typedIRStaticCallablePosition{block.ID,j})||
+         edges[site]!=transferred.target||!region.owns(transferred.target)||!region.slot(f,transferred.slot){
+       t.Fatal("actual original bound method sample or private source slot differs")
+      }
+      edge:=transferred.transfer;helper:=edge.helper
+      if helper==nil||len(helper.Params)==0||edge.graph==nil||len(edge.graph.storage)!=1||len(edge.graph.calls)!=1{
+       t.Fatal("actual private helper formal receipt absent")
+      }
+      call:=f.Blocks[edge.call.block].Instrs[edge.call.index]
+      formal:=edge.graph.storage[0]
+      at:=edge.graph.calls[0];callee:=helper.Blocks[at.block].Instrs[at.index]
+      if helper==nil||helper.Decl==nil||helper.Decl.Name.Name!="apply"||!region.owns(helper)||edge.formal!=helper.Params[0]||
+         formal.slot!=edge.formal||call.Op!=IRCall||call.Callee!=0||call.Symbol!=helper.Symbol||
+         !region.at(f,edge.call.block,edge.call.index,call)||callee.Op!=IRCall||callee.Callee==0||
+         edges[typedIRParentRegionSite{helper,at.block,at.index}]!=transferred.target{
+       t.Fatal("actual real private helper transfer and original terminal target differ")
+      }
+      // The old local-only receipt remains separate from a complete
+      // region transaction carrying a verified formal transfer.
+      if local,_,pass:=frame.prove(i,typedIRStaticCallablePosition{block.ID,j});pass||local!=nil{
+       t.Fatal("local-only source receipt must not infer cross-frame formal authority")
+      }
+      retainedFormations++;retainedCalls++;continue
+     }
      target,sites,pass:=frame.prove(i,typedIRStaticCallablePosition{block.ID,j})
      if row.edges!=0{
       if !pass||target==nil||len(sites)<2||edges[site]!=target||!targets[target]{t.Fatal("exact retained storage receipt missing")}
