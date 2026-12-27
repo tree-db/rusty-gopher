@@ -24,9 +24,12 @@ def git_blob(raw):
 def run_source_census(config,matcher):
     expected={"root_id","root_role","root_signature","decl_start","decl_end","decl_sha256","body_sha256","decl_blob",
               "command","command_bytes","wrapper","wrapper_bytes","sites","cuts","stock_source_pins","outcome_prefix","compiler_parent"}
-    require(isinstance(config,dict) and set(config) in (expected,expected|{"observe_root"}) and callable(matcher),"different exact shared source-census interface")
-    observe=config.get("observe_root",False)
-    require(type(observe) is bool,"different explicit root observation mode")
+    require(isinstance(config,dict) and set(config) in (expected,expected|{"observe_root"},expected|{"observe_root","emit_root"},expected|{"observe_root","emit_root","report_schema"}) and callable(matcher),"different exact shared source-census interface")
+    observe=config.get("observe_root",False);emit=config.get("emit_root",False)
+    require(type(observe) is bool and type(emit) is bool and (not emit or observe),"different explicit root observation mode")
+    report_schema=config.get("report_schema")
+    require(report_schema is None or isinstance(report_schema,str) and re.fullmatch(r"rg-[a-z0-9-]+/v[1-9][0-9]*",report_schema) is not None,
+            "different explicit witness report schema")
     role=config["root_role"];ident=config["root_id"];signature=config["root_signature"]
     require(role in ("function","method") and isinstance(ident,str) and
             re.fullmatch(r"go[.](?:func|method)/v1:treedb[.]dev/internal/valuelog#[A-Za-z0-9_.]+",ident) is not None and
@@ -77,13 +80,21 @@ def run_source_census(config,matcher):
     replace(BASE_COMMAND_TOKEN,token,5)
     replace(BASE_DECL_BLOB,config["decl_blob"],1)
     replace("original_summary_decoder",prefix,3)
+    if report_schema is not None:
+        replace("rg-fresh-original-valuelog-summary-decoder-root-cut/v1",report_schema,1)
     if observe:
-        replace("--archive-admission-focus-cuts-only","--archive-admission-focus-root-observation",1)
-        replace('not admission.get("diagnostic_local_body") and admission.get("diagnostic_focus_cuts_only") is True and admission.get("typecheck_started") is False',
-                'not admission.get("diagnostic_local_body") and not admission.get("diagnostic_focus_cuts_only") and admission.get("diagnostic_focus_root_observation") is True and not admission.get("diagnostic_focus_cut_local_ir") and not admission.get("diagnostic_focus_cut_fragment") and admission.get("typecheck_started") is False',1)
-        replace('if focus and focus["complete"]:','if focus and focus["complete"] and focus.get("root_observation",{}).get("verified_cfg") is True:',1)
-        replace("complete_immediate_checked_source_cuts_only","private_ordinary_tuple_observed",2)
-        replace("source_boundary_observed_no_complete_root_cuts","private_ordinary_tuple_not_observed",1)
+        route='"--archive-admission-focus-root-observation"'
+        if emit:route+=', "--archive-admission-focus-cut-fragment"'
+        replace('"--archive-admission-focus-cuts-only"',route,1)
+        checked_flags='not admission.get("diagnostic_local_body") and not admission.get("diagnostic_focus_cuts_only") and admission.get("diagnostic_focus_root_observation") is True and not admission.get("diagnostic_focus_cut_local_ir") and '
+        checked_flags+=('admission.get("diagnostic_focus_cut_fragment") is True' if emit else 'not admission.get("diagnostic_focus_cut_fragment")')
+        checked_flags+=' and admission.get("typecheck_started") is False'
+        replace('not admission.get("diagnostic_local_body") and admission.get("diagnostic_focus_cuts_only") is True and admission.get("typecheck_started") is False',checked_flags,1)
+        success='if focus and focus["complete"] and focus.get("root_observation",{}).get("verified_cfg") is True'
+        if emit:success+=' and focus.get("root_fragment",{}).get("status")=="fragment_rendered"'
+        replace('if focus and focus["complete"]:',success+':',1)
+        replace("complete_immediate_checked_source_cuts_only","private_root_fragment_rendered_no_execution" if emit else "private_ordinary_tuple_observed",2)
+        replace("source_boundary_observed_no_complete_root_cuts","private_root_fragment_not_observed" if emit else "private_ordinary_tuple_not_observed",1)
     replace("different exact pinned original decoder declaration/body","different exact pinned selected root declaration/body",1)
     if role=="method":replace('row.get("role")=="function"','row.get("role")=="method"',1)
     if wrapper is None:replace(" and Path(WRAPPER).name in valuelog_go_files","",1)

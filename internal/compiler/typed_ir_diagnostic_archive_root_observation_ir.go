@@ -342,10 +342,6 @@ func typedIRArchiveDiagnosticRootObservationIR(l *typedIRLoader, rows map[string
         p.Entry!=0||len(p.InitPackages)!=0||p.Packages[1].InitFunction!=0{return fail("different actual locally verified root observation body")}
     r,err:=plan.verifiedIR(p,bindings,frame,budget)
     if err!=nil{return fail(err.Error())}
-    if fragment{
-        if r.ReadOnlyTuple!=nil{r.Fragment=&typedIRFocusedRootObservationFragmentObservation{Status:"refused",Failure:"read-only slice tuple observation is source and physical IR only"}}else{
-            r.Fragment=typedIRObserveFocusedRootObservationFragment(l,rows,entries,physical,p,bindings,frame,plan,focus,cutRefs,r,profile,budget)
-        }
-    }
+    if fragment{r.Fragment=typedIRObserveFocusedRootObservationFragment(l,rows,entries,physical,p,bindings,frame,plan,focus,cutRefs,r,profile,budget)}
     return r
 }

@@ -6,6 +6,7 @@ import (
     "os"
     "path/filepath"
     "runtime"
+    "reflect"
     "slices"
     "strings"
     "testing"
@@ -51,9 +52,9 @@ func BadSwap(data []byte,n int,mode byte)([]byte,[]byte,error){
         main:"package main\nimport \"example.test/middle\"\nfunc main(){middle.Value()}\n",
     })
     for _,probe:=range []struct{name,reason string;fragment bool}{
-        {"Named","",false},{"Unnamed","",false},{"Named","",true},
+        {"Named","",false},{"Unnamed","",false},{"Named","",true},{"Unnamed","",true},
         {"BadWrite","bounded guard and returned direct tuple",false},
-        {"BadOrder","direct ordered tuple call arguments",false},
+        {"BadOrder","direct ordered tuple call arguments",false},{"BadOrder","direct ordered tuple call arguments",true},
         {"BadGuard","checked lower bound comparison",false},
         {"BadSwap","bounded guard and returned direct tuple",false},
     }{
@@ -111,7 +112,7 @@ func BadSwap(data []byte,n int,mode byte)([]byte,[]byte,error){
                 t.Fatalf("different actual typed short-circuit and direct tuple receipt: %+v",proof)
             }
             if probe.fragment{
-                if ir.Fragment==nil||ir.Fragment.Status!="refused"||ir.Fragment.Receipt!=nil||ir.Fragment.Failure!="read-only slice tuple observation is source and physical IR only"{t.Fatal("new source-only tuple profile obtained renderer authority")}
+                verifyTypedIRReadOnlyTupleNeutralFragment(t,ir)
             }else if ir.Fragment!=nil{t.Fatal("observation-only obtained renderer receipt")}
         })
     }
@@ -177,4 +178,52 @@ func main(){_,_,_=named(nil,nil,true);_,_,_=unnamed(nil,nil,false)}
         if e:=verifyTypedIRFunction(p,&copied);e!=nil{t.Fatalf("copied same-typed return swap is not ordinary verifier-valid: %v",e)}
         if typedIRReadOnlyTupleReturnValues(&copied,block,sourceSpan,expected,named){t.Fatal("same-typed swapped result obtained ordered return receipt")}
     })}
+}
+
+func verifyTypedIRReadOnlyTupleNeutralFragment(t *testing.T,ir *typedIRArchiveRootObservationIRReport){
+    t.Helper()
+    f:=ir.Fragment
+    if f==nil||f.Status!="fragment_rendered"||f.Failure!=""||f.Receipt==nil{t.Fatalf("different actual read-only tuple fragment: %+v",f)}
+    r:=f.Receipt
+    const slice="crate::go_memory::Slice<u8>"
+    const errType="crate::go_interface::InterfaceValue"
+    const tuple="("+slice+", "+slice+", "+errType+")"
+    if r.Schema!="go2rust-focused-root-observation-fragment/v1"||r.Declaration!=*ir.Declaration||r.StartupAuthority||r.ApplicationAuthority||
+        r.ProviderAuthority||r.CutImplementationAuthority||r.ExecutionAuthority||r.MutableFormalIndex!=-1||!reflect.DeepEqual(r.ReadOnlyTuple,ir.ReadOnlyTuple)||
+        len(r.Params)!=3||r.Params[0].RustType!=slice||r.Params[1].RustType!="i64"||r.Params[2].RustType!="u8"||
+        len(r.Results)!=3||r.Results[0].RustType!=slice||r.Results[1].RustType!=slice||r.Results[2].RustType!=errType||r.Results[2].GoType!="error"||
+        r.CallerError.RustType!=errType||r.CallerError.GoType!="error"||r.CallerErrorParameter!="_g_observed_caller_error"||
+        r.CallerErrorSource!="Rejected"||r.CallerErrorLoads!=1||r.CallerErrorSDKSourceSHA256!="865b9cce008bf68d4d2cc4146455a9c5692756bbe57be29ee1ef0de345dafe1e"||
+        len(r.Cuts)!=1||len(r.EndianSites)!=0||len(r.Records)!=0||r.TypesRust!=""||len(r.StockSourceSHA256)!=0||
+        len(r.StockSelectedGoFiles)!=0||len(r.StockCompiledGoFiles)!=0||r.TypesRustSHA256!=externalSHA([]byte(r.TypesRust))||
+        r.RustSHA256!=externalSHA([]byte(r.Rust))||r.CutTraitSHA256!=externalSHA([]byte(r.CutTraitRust)){
+        t.Fatalf("different actual root tuple ABI/source/authority: %+v",r)
+    }
+    cut:=r.Cuts[0]
+    if cut.Declaration==nil||cut.Key!="go.func/v1:example.test/base#Cut"||cut.Receiver!=nil||cut.Calls!=1||cut.Instance!=ir.Calls[0].Instance||
+        cut.Symbol!=ir.Calls[0].Symbol||!cut.NeedsIndependentImplementation||len(cut.Params)!=2||cut.Params[0].RustType!=slice||
+        cut.Params[1].RustType!="u8"||!reflect.DeepEqual(cut.Results,r.Results)||
+        !strings.Contains(r.CutTraitRust,"fn "+cut.RustName+"(arg0: "+slice+", arg1: u8) -> "+tuple+";"){
+        t.Fatal("different exact typed direct tuple cut")
+    }
+    code,e:=typedIRRustCodeOnly(r.Rust);if e!=nil{t.Fatal(e)}
+    if !strings.HasPrefix(code,"pub fn "+r.RustSymbol+"<Cut: crate::go_root_observation_abi::RootCuts>(")||
+        !strings.Contains(code,"_g_observed_caller_error: "+errType+") -> "+tuple+" {")||
+        strings.Count(code,"Cut::"+cut.RustName+"(")!=1||strings.Count(code,"_g_observed_caller_error.clone()")!=1||
+        strings.Contains(code,"crate::go_memory_types::")||strings.Contains(code,"crate::go_callable::"){
+        t.Fatal("different actual generic read-only tuple source renderer")
+    }
+    if len(r.Metadata)!=1||len(r.Metadata[0].Counts)!=1||r.Metadata[0].Counts["len"]!=1||len(r.Metadata[0].Symbols)!=1{
+        t.Fatal("different actual canonical len metadata-only receipt")
+    }
+    assets:=map[string]bool{}
+    for _,asset:=range r.RuntimeSources{
+        if assets[asset.Path]||asset.SHA256!=externalSHA([]byte(asset.Source)){t.Fatal("different exact tuple runtime source")}
+        assets[asset.Path]=true
+    }
+    for _,name:=range []string{"go_memory.rs","go_callable.rs","go_interface.rs","go_interface_std.rs","go_fmt_scalar.rs"}{
+        if !assets[name]{t.Fatal("missing exact tuple runtime source",name)};delete(assets,name)
+    }
+    if strings.Contains(code,"crate::typed_ir_runtime::"){if !assets["typed_ir_runtime.rs"]{t.Fatal("missing exact primitive runtime")};delete(assets,"typed_ir_runtime.rs")}
+    if len(assets)!=0{t.Fatal("unexpected exact tuple runtime source",assets)}
 }

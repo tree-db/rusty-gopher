@@ -62,6 +62,8 @@ type typedIRFocusedRootObservationFragmentReceipt struct{
     Params []typedIRFocusedMethodFragmentABI `json:"params"`
     Results []typedIRFocusedMethodFragmentABI `json:"results"`
     MutableFormalIndex int `json:"mutable_formal_index"`
+    ReadOnlyTuple *typedIRArchiveReadOnlyTupleReceipt `json:"read_only_tuple,omitempty"`
+    CallerErrorSDKSourceSHA256 string `json:"caller_error_sdk_source_sha256,omitempty"`
     CallerError typedIRFocusedMethodFragmentABI `json:"caller_error_abi"`
     CallerErrorParameter string `json:"caller_error_parameter"`
     CallerErrorSource string `json:"caller_error_source"`
@@ -113,7 +115,8 @@ func(c *typedIRFocusedRootObservationFragment)matches(e irRustEmitter)bool{
         c.errorObject!=nil&&c.source.globals[c.errorObject].kind=="caller_owned_error_source_cut"&&
         c.p.Entry==0&&len(c.p.InitPackages)==0&&len(c.p.TestRoots)==0&&len(c.p.Functions)==1&&c.p.Functions[0]==c.f&&
         c.f.Decl==c.source.root.decl&&c.f.Body==c.source.root.decl.Body&&c.f.Receiver==0&&!c.f.InitOwner&&
-        c.p.StockProfile==nil&&len(c.p.StockPaths)==1&&c.p.StockPaths["encoding/binary"]
+        c.p.StockProfile==nil&&((c.source.readOnlyTuple==nil&&c.proof.ReadOnlyTuple==nil&&len(c.p.StockPaths)==1&&c.p.StockPaths["encoding/binary"])||
+            (c.source.readOnlyTuple!=nil&&c.proof.ReadOnlyTuple!=nil&&len(c.p.StockPaths)==0))
 }
 func(c *typedIRFocusedRootObservationFragment)parameter(e irRustEmitter)(string,error){
     if !c.matches(e)||c.parameterAdded{return "",fmt.Errorf("different exact root observation caller error parameter")}
@@ -180,11 +183,59 @@ func typedIRRootObservationStockInventory(profile *typedIRStockProfile)(*typedIR
     return receipt,named,nil
 }
 
+// The explicit root observation may need canonical binary stock source
+// (the existing mutable profile) or only the checked errors factory
+// source (the read-only tuple). Do not fabricate an encoding/binary
+// import or install an ordinary provider when the latter is selected.
+func typedIRFocusedRootObservationSourceProfile(env typedIRGoEnvironment,rows map[string]typedIRSelectedListPackage)*typedIRStockProfile{
+    if !typedIRDependencyCapsuleProfile(env){return nil}
+    profile:=typedIRFocusedLocalFragmentProfile(env,rows)
+    row,ok:=rows["errors"]
+    if !ok||!row.Standard||!row.Goroot||row.ImportPath!="errors"{return profile}
+    if profile==nil{
+        profile=&typedIRStockProfile{GoRoot:env.GOROOT,GoVersion:env.GOVERSION,GoOS:env.GOOS,GoArch:env.GOARCH,
+            GoFlags:env.GOFLAGS,GoAMD64:env.GOAMD64,GoExperiment:env.GOEXPERIMENT,
+            packages:map[string]GoPackage{},compiledGoFiles:map[string][]string{}}
+    }
+    profile.packages["errors"]=row.GoPackage
+    profile.compiledGoFiles["errors"]=append([]string(nil),row.CompiledGoFiles...)
+    return profile
+}
+
+// The read-only tuple has no stock invocation. The caller-owned error
+// identity is supplied explicitly, never initialized here. Reauthenticate
+// only its actual canonical checked SDK source, not an endian provider.
+func typedIRRootObservationTupleErrorSource(profile *typedIRStockProfile,rows map[string]typedIRSelectedListPackage)(string,error){
+    fail:=func()(string,error){return "",fmt.Errorf("different exact selected read-only tuple caller error source")}
+    row,ok:=rows["errors"]
+    if profile==nil||profile.GoVersion!="go1.26.3"||profile.GoOS!="linux"||profile.GoArch!="amd64"||profile.GoAMD64!="v1"||
+        profile.GoFlags!=""||profile.GoExperiment!=""||!filepath.IsAbs(profile.GoRoot)||
+        !ok||row.ImportPath!="errors"||!row.Standard||!row.Goroot{return fail()}
+    root,err:=filepath.EvalSymlinks(profile.GoRoot);if err!=nil||root!=profile.GoRoot{return fail()}
+    dir:=filepath.Join(root,"src","errors")
+    actualDir,err:=filepath.EvalSymlinks(row.Dir);if err!=nil||actualDir!=dir{return fail()}
+    pkg,ok:=profile.packages["errors"];if !ok||!pkg.Standard||!pkg.Goroot||pkg.ImportPath!="errors"||pkg.Name!="errors"||pkg.ForTest!=""||pkg.Export==""||!filepath.IsAbs(pkg.Dir){return fail()}
+    profileDir,err:=filepath.EvalSymlinks(pkg.Dir);if err!=nil||profileDir!=dir{return fail()}
+    selected,err:=typedIRStockInventoryNames(dir,row.GoFiles,false);if err!=nil{return "",err}
+    profileSelected,err:=typedIRStockInventoryNames(dir,pkg.GoFiles,false);if err!=nil{return "",err}
+    compiled,err:=typedIRStockInventoryNames(dir,profile.compiledGoFiles["errors"],true);if err!=nil{return "",err}
+    if !typedIRStockInventorySameSet(selected,profileSelected)||!typedIRStockInventorySameSet(profileSelected,compiled)||!slices.Contains(selected,"errors.go"){return fail()}
+    path:=filepath.Join(dir,"errors.go")
+    physical,err:=filepath.EvalSymlinks(path);if err!=nil||physical!=path{return fail()}
+    info,err:=os.Lstat(path);if err!=nil||!info.Mode().IsRegular()||info.Size()<=0||info.Size()>1<<20{return fail()}
+    raw,err:=os.ReadFile(path);if err!=nil{return "",err}
+    const expected="865b9cce008bf68d4d2cc4146455a9c5692756bbe57be29ee1ef0de345dafe1e"
+    if externalSHA(raw)!=expected{return fail()}
+    return expected,nil
+}
+
 func typedIRRootObservationDataTypes(l *typedIRLoader,entries map[string]*typedIRArchiveDiagnosticSourcePackage,p *IRProgram,f *IRFunction,source *typedIRArchiveFocusRootObservationPlan,
     stockOwners []types.Type)([]typedIRFocusedRootObservationBuiltinMetadata,error){
     fail:=func(reason string)([]typedIRFocusedRootObservationBuiltinMetadata,error){return nil,fmt.Errorf("unproved private root observation ABI/data types: %s",reason)}
-    if l==nil||p==nil||f==nil||source==nil||source.formal==nil||p.IntBits!=64||len(p.Types)>256{return fail("different bounded checked concrete type roster")}
-    rootPtr:=source.formal.Type();errorType:=types.Universe.Lookup("error").Type()
+    if l==nil||p==nil||f==nil||source==nil||p.IntBits!=64||len(p.Types)>256{return fail("different bounded checked concrete type roster")}
+    tuple:=source.readOnlyTuple!=nil
+    if tuple&&(source.formal!=nil||len(stockOwners)!=0)||!tuple&&source.formal==nil{return fail("different bounded checked concrete type roster")}
+    var rootPtr types.Type;if source.formal!=nil{rootPtr=source.formal.Type()};errorType:=types.Universe.Lookup("error").Type()
     owners:=map[*types.Package]bool{};seen:=map[types.Type]uint8{};work:=0
     stock:=func(t types.Type)bool{
         for _,allowed:=range stockOwners{if types.Identical(t,allowed)||types.Identical(t,allowed.Underlying()){return true}}
@@ -195,6 +246,12 @@ func typedIRRootObservationDataTypes(l *typedIRLoader,entries map[string]*typedI
         work++;if t==nil||work>4096||depth>48{return false}
         t=types.Unalias(t)
         if types.Identical(t,errorType)||types.Identical(t,errorType.Underlying())||stock(t){return true}
+        if tuple{
+            if types.Identical(t,types.NewSlice(types.Typ[types.Uint8])){return true}
+            if results,ok:=t.(*types.Tuple);ok{return types.Identical(results,source.readOnlyTuple.signature.Results())}
+            if b,ok:=t.(*types.Basic);ok{switch b.Kind(){case types.Bool,types.UntypedBool,types.Int,types.UntypedInt,types.Uint8,types.UntypedNil:return true}}
+            return false
+        }
         if ptr,ok:=t.(*types.Pointer);ok{return types.Identical(t,rootPtr)&&visit(ptr.Elem(),depth+1)}
         if seen[t]!=0{return seen[t]==2};seen[t]=1
         switch x:=t.(type){
@@ -220,10 +277,11 @@ func typedIRRootObservationDataTypes(l *typedIRLoader,entries map[string]*typedI
         }
         seen[t]=2;return true
     }
-    if !visit(rootPtr,0){return fail("different complete nominal pointer formal")}
+    if !tuple&&!visit(rootPtr,0){return fail("different complete nominal pointer formal")}
     allowedSig:=[]types.Type{source.root.origin.Type()}
     for fn:=range source.targets{allowedSig=append(allowedSig,fn.Type())}
     builtins:=map[string]IROp{"len":IRLen,"cap":IRCap,"make":IRMake}
+    if tuple{builtins=map[string]IROp{"len":IRLen}}
     metadata:=[]typedIRFocusedRootObservationBuiltinMetadata{}
     sourceSites:=map[IRSpan]typedIRArchiveRootObservationCall{}
     for call,row:=range source.calls{if row.edge.Site.Kind=="builtin"{sourceSites[p.SpanNode(call)]=row}}
@@ -387,11 +445,15 @@ func typedIRNewFocusedRootObservationRenderScope(p *IRProgram,b *typedIRInstance
         if op.Op==IRLoad&&len(op.Places)==1{
             pl:=f.Places[op.Places[0]]
             if pl.Kind==IRPlaceSymbol&&pl.Symbol!=0&&p.Symbols[pl.Symbol].Object==cap.errorObject{
+                if source.readOnlyTuple!=nil&&(proof.ReadOnlyTuple==nil||block.ID!=proof.ReadOnlyTuple.InvalidReturn||op.Span!=p.SpanNode(source.readOnlyTuple.invalid.Results[2])){return fail("different read-only invalid-path caller error source load")}
                 if !errorSites[op.Span]||usedErrorSites[op.Span]||pl.Span!=op.Span||!track(block.ID,i,typedIRFocusedRootObservationSite{kind:4}){return fail("different exact caller error source load")};usedErrorSites[op.Span]=true;errorLoads++
             }
         }
     }}
-    if len(endian)==0||len(cuts)==0||errorLoads==0||len(usedErrorSites)!=len(errorSites)||!cap.matches(emitter){return fail("complete exact site/stock/cut/caller error roster")}
+    if source.readOnlyTuple!=nil{
+        if proof.ReadOnlyTuple==nil||len(endian)!=0||len(stockOwners)!=0||len(cuts)!=1||errorLoads!=1||len(errorSites)!=1{return fail("complete exact read-only tuple direct cut and caller error roster")}
+    }else if len(endian)==0{return fail("complete exact site/stock/cut/caller error roster")}
+    if len(cuts)==0||errorLoads==0||len(usedErrorSites)!=len(errorSites)||!cap.matches(emitter){return fail("complete exact site/stock/cut/caller error roster")}
     sortedCuts:=[]typedIRFocusedRootObservationCut{}
     keys,names:=map[string]bool{},map[string]bool{}
     for _,cut:=range cuts{if keys[cut.Key]||names[cut.RustName]{return fail("duplicate stable caller cut identity")};keys[cut.Key]=true;names[cut.RustName]=true;sortedCuts=append(sortedCuts,*cut)}
@@ -420,7 +482,12 @@ func typedIREmitFocusedRootObservationFragment(l *typedIRLoader,rows map[string]
         len(root.raw.raw)>8<<20||!bytes.Equal(p.Files[f.File].Source,root.raw.raw)||externalSHA(root.raw.raw)!=root.fileSHA{return fail("different actual checked root source")}
     instance:=b.Graph.Instance(f.Instance)
     if instance==nil||instance.External||instance.Origin!=root.origin||instance.Decl!=root.decl||b.functions[f.Instance]!=f.Symbol{return fail("different actual checked root instance")}
-    inventory,stockSHA,err:=typedIRRootObservationStockInventory(profile);if err!=nil{return nil,err}
+    tuple:=source.readOnlyTuple!=nil
+    if tuple!=(proof.ReadOnlyTuple!=nil){return fail("different actual read-only tuple proof mode")}
+    var inventory *typedIRStockInventoryReceipt;stockSHA:=map[string]string{};tupleErrorSHA:=""
+    var err error
+    if tuple{tupleErrorSHA,err=typedIRRootObservationTupleErrorSource(profile,rows)}else{inventory,stockSHA,err=typedIRRootObservationStockInventory(profile)}
+    if err!=nil{return nil,err}
     if err=typedIRFocusedLocalExtent(f);err!=nil{return nil,err}
     if err=verifyTypedIRFunction(p,f);err!=nil{return nil,err}
     fresh,err:=typedIRArchiveFocusRootObservationSource(l,rows,entries,physical,root,focus,cutRefs,budget)
@@ -435,13 +502,16 @@ func typedIREmitFocusedRootObservationFragment(l *typedIRLoader,rows map[string]
     // endian object matcher only at sealed sites. It never installs
     // an ordinary provider or starts the original package.
     originalStockPaths:=p.StockPaths
-    p.StockPaths=map[string]bool{"encoding/binary":true}
+    if !tuple{p.StockPaths=map[string]bool{"encoding/binary":true}}
     defer func(){p.StockPaths=originalStockPaths}()
     cap,cuts,endian,stockOwners,errorLoads,err:=typedIRNewFocusedRootObservationRenderScope(p,b,f,fresh,proof,budget)
     if err!=nil{return nil,err}
     metadata,err:=typedIRRootObservationDataTypes(l,entries,p,f,fresh,stockOwners);if err!=nil{return nil,err}
     emitter:=irRustEmitter{p:p,fn:f,focusedRootObservation:cap}
-    records,typesRust,err:=typedIRRenderFocusedNominalRecords(emitter,p,budget);if err!=nil{return nil,err}
+    records:=[]typedIRFocusedMethodFragmentRecord{};typesRust:=""
+    if tuple{
+        for j:=1;j<len(p.Types);j++{if shape,ok:=emitter.memoryShape(IRTypeID(j));ok&&shape.Kind==IRTypeStruct{return fail("read-only tuple has unexpected concrete record demand")}}
+    }else{records,typesRust,err=typedIRRenderFocusedNominalRecords(emitter,p,budget);if err!=nil{return nil,err}}
     abi:=func(id IRSymbolID)(typedIRFocusedMethodFragmentABI,error){
         if id==0||int(id)>=len(p.Symbols){return typedIRFocusedMethodFragmentABI{},fmt.Errorf("different root ABI symbol")}
         t:=p.Symbols[id].Type
@@ -453,7 +523,12 @@ func typedIREmitFocusedRootObservationFragment(l *typedIRLoader,rows map[string]
     params,results:=[]typedIRFocusedMethodFragmentABI{},[]typedIRFocusedMethodFragmentABI{}
     for _,id:=range f.Params{x,e:=abi(id);if e!=nil{return nil,e};params=append(params,x)}
     for _,id:=range f.Results{x,e:=abi(id);if e!=nil{return nil,e};results=append(results,x)}
-    if fresh.formalIndex<0||fresh.formalIndex>=len(params)||f.Params[fresh.formalIndex]!=proof.MutableFormal||
+    if tuple{
+        if fresh.formalIndex!=-1||proof.MutableFormal!=0||len(params)!=3||len(results)!=3||len(cuts)!=1||len(cuts[0].Params)!=2||len(cuts[0].Results)!=3||cuts[0].Receiver!=nil||
+            params[0].RustType!="crate::go_memory::Slice<u8>"||params[1].RustType!="i64"||params[2].RustType!="u8"||
+            results[0].RustType!="crate::go_memory::Slice<u8>"||results[1].RustType!="crate::go_memory::Slice<u8>"||results[2].GoType!="error"||results[2].RustType!="crate::go_interface::InterfaceValue"||
+            cuts[0].Params[0].RustType!=params[0].RustType||cuts[0].Params[1].RustType!=params[2].RustType||!reflect.DeepEqual(cuts[0].Results,results){return fail("different actual ordered read-only tuple/caller cut runtime ABI")}
+    }else if fresh.formalIndex<0||fresh.formalIndex>=len(params)||f.Params[fresh.formalIndex]!=proof.MutableFormal||
         !strings.HasPrefix(params[fresh.formalIndex].RustType,"crate::go_memory::Ptr<")||len(results)!=1||
         results[0].GoType!="error"||results[0].RustType!="crate::go_interface::InterfaceValue"{return fail("different actual mutable formal/canonical error runtime ABI")}
     var trait strings.Builder
@@ -468,22 +543,31 @@ func typedIREmitFocusedRootObservationFragment(l *typedIRLoader,rows map[string]
     trait.WriteString("}\n")
     typeCount:=len(p.Types);symbol:=emitter.unqualified(f.Symbol)
     raw,err:=emitter.function(f);if err!=nil{return nil,err}
+    code,codeTypes,codeTrait:=raw,typesRust,trait.String()
+    if tuple{
+        code,err=typedIRRustCodeOnly(raw);if err!=nil{return nil,err}
+        codeTypes,err=typedIRRustCodeOnly(typesRust);if err!=nil{return nil,err}
+        codeTrait,err=typedIRRustCodeOnly(trait.String());if err!=nil{return nil,err}
+    }
     if !cap.parameterAdded||len(cap.seen)!=len(cap.sites)||len(p.Types)!=typeCount||len(raw)==0||len(raw)>128<<10||trait.Len()>16<<10||
         !strings.HasPrefix(raw,"pub fn "+symbol+"<Cut: crate::go_root_observation_abi::RootCuts>(")||
-        strings.Count(raw,typedIRRootObservationCallerError+".clone()")!=errorLoads{return fail("different complete ordinary root renderer and exact site census")}
-    for _,cut:=range cuts{if strings.Count(raw,"Cut::"+cut.RustName+"(")!=cut.Calls{return fail("different exact emitted unexpanded cut invocation count")}}
+        strings.Count(code,typedIRRootObservationCallerError+".clone()")!=errorLoads{return fail("different complete ordinary root renderer and exact site census")}
+    for _,cut:=range cuts{if strings.Count(code,"Cut::"+cut.RustName+"(")!=cut.Calls{return fail("different exact emitted unexpanded cut invocation count")}}
     endianCounts:=map[string]int{}
     for _,site:=range endian{order:="be";if site.Little{order="le"};marker:=fmt.Sprintf("u%d::from_%s_bytes(",site.Width*8,order);endianCounts[marker]++}
-    for marker,count:=range endianCounts{if strings.Count(raw,marker)!=count{return fail("different complete emitted canonical endian site count")}}
+    for marker,count:=range endianCounts{if strings.Count(code,marker)!=count{return fail("different complete emitted canonical endian site count")}}
     primitive:=false;required:=map[string]bool{}
-    for _,m:=range regexp.MustCompile(`crate::([a-zA-Z_][a-zA-Z0-9_]*)::`).FindAllStringSubmatch(raw+typesRust+trait.String(),-1){
+    for _,m:=range regexp.MustCompile(`crate::([a-zA-Z_][a-zA-Z0-9_]*)::`).FindAllStringSubmatch(code+codeTypes+codeTrait,-1){
         switch m[1]{
         case "go_memory","go_memory_types","go_callable","go_interface","go_root_observation_abi":required[m[1]]=true
         case "typed_ir_runtime":primitive=true
         default:return fail("unexpected private ordinary renderer module "+m[1])
         }
     }
-    for _,name:=range []string{"go_memory","go_memory_types","go_callable","go_interface","go_root_observation_abi"}{if !required[name]{return fail("missing actual private runtime or cut module "+name)}}
+    if tuple{
+        for _,name:=range []string{"go_memory","go_interface","go_root_observation_abi"}{if !required[name]{return fail("missing actual read-only tuple runtime or cut module "+name)}}
+        if required["go_memory_types"]||required["go_callable"]{return fail("unexpected read-only tuple direct record/callback runtime demand")}
+    }else{for _,name:=range []string{"go_memory","go_memory_types","go_callable","go_interface","go_root_observation_abi"}{if !required[name]{return fail("missing actual private runtime or cut module "+name)}}}
     formatter,err:=typedIRFmtRuntimeAssets(l.c);if err!=nil{return nil,err}
     assets:=[]struct{path string;raw []byte}{{"go_memory.rs",[]byte(genericMemoryRuntime)},{"go_callable.rs",typedIRCallableRuntime()},
         {"go_interface.rs",typedIRInterfaceRuntime},{"go_interface_std.rs",typedIRInterfaceStdRuntime},{"go_fmt_scalar.rs",formatter}}
@@ -494,8 +578,12 @@ func typedIREmitFocusedRootObservationFragment(l *typedIRLoader,rows map[string]
         if err=budget.spendReceipt(1,item.path,hash,string(item.raw));err!=nil{return nil,err}
         runtime=append(runtime,typedIRFocusedRootObservationRuntimeSource{Path:item.path,SHA256:hash,Source:string(item.raw)})
     }
-    again,stockAgain,err:=typedIRRootObservationStockInventory(profile);if err!=nil{return nil,err}
-    if !inventory.same(again)||!reflect.DeepEqual(stockSHA,stockAgain){return fail("different final actual pinned SDK source inventory")}
+    if tuple{
+        again,e:=typedIRRootObservationTupleErrorSource(profile,rows);if e!=nil{return nil,e};if again!=tupleErrorSHA{return fail("different final actual read-only tuple error SDK source")}
+    }else{
+        again,stockAgain,e:=typedIRRootObservationStockInventory(profile);if e!=nil{return nil,e}
+        if !inventory.same(again)||!reflect.DeepEqual(stockSHA,stockAgain){return fail("different final actual pinned SDK source inventory")}
+    }
     if err=typedIRFocusedLocalExtent(f);err!=nil{return nil,err}
     if err=verifyTypedIRFunction(p,f);err!=nil{return nil,err}
     if err=budget.spendHash(len(root.raw.raw));err!=nil{return nil,err}
@@ -504,13 +592,17 @@ func typedIREmitFocusedRootObservationFragment(l *typedIRLoader,rows map[string]
     if !reflect.DeepEqual(finalSource,fresh){return fail("different final actual checked root/cut source")}
     finalProof,e:=finalSource.verifiedIR(p,b,f,budget);if e!=nil{return nil,e}
     if !reflect.DeepEqual(finalProof,proof){return fail("different final actual verified physical root")}
-    if err=budget.spendReceipt(0,raw,typesRust,trait.String(),symbol,inventory.goOrder,inventory.compiledOrder);err!=nil{return nil,err}
+    selected,compiled:=[]string{},[]string{}
+    goOrder,compiledOrder:="",""
+    if inventory!=nil{goOrder,compiledOrder=inventory.goOrder,inventory.compiledOrder;selected=strings.Split(goOrder,"\x00");compiled=strings.Split(compiledOrder,"\x00")}
+    if err=budget.spendReceipt(0,raw,typesRust,trait.String(),symbol,goOrder,compiledOrder);err!=nil{return nil,err}
+    if tuple{if err=budget.spendReceipt(0,tupleErrorSHA);err!=nil{return nil,err}}
     return &typedIRFocusedRootObservationFragmentReceipt{Schema:"go2rust-focused-root-observation-fragment/v1",Declaration:root.row,
         RustSymbol:symbol,Rust:raw,RustSHA256:externalSHA([]byte(raw)),TypesRust:typesRust,TypesRustSHA256:externalSHA([]byte(typesRust)),
         CutTraitRust:trait.String(),CutTraitSHA256:externalSHA([]byte(trait.String())),Params:params,Results:results,MutableFormalIndex:fresh.formalIndex,
         CallerError:typedIRFocusedMethodFragmentABI{GoType:"error",RustType:"crate::go_interface::InterfaceValue"},CallerErrorParameter:typedIRRootObservationCallerError,
         CallerErrorSource:cap.errorObject.Name(),CallerErrorLoads:errorLoads,Cuts:cuts,EndianSites:endian,Records:records,Metadata:metadata,StockSourceSHA256:stockSHA,
-        StockSelectedGoFiles:strings.Split(inventory.goOrder,"\x00"),StockCompiledGoFiles:strings.Split(inventory.compiledOrder,"\x00"),RuntimeSources:runtime},nil
+        ReadOnlyTuple:proof.ReadOnlyTuple,CallerErrorSDKSourceSHA256:tupleErrorSHA,StockSelectedGoFiles:selected,StockCompiledGoFiles:compiled,RuntimeSources:runtime},nil
 }
 func typedIRObserveFocusedRootObservationFragment(l *typedIRLoader,rows map[string]typedIRSelectedListPackage,entries map[string]*typedIRArchiveDiagnosticSourcePackage,
     physical map[string]map[*ast.File]typedIRArchiveDiagnosticPhysicalFile,p *IRProgram,b *typedIRInstanceBindings,f *IRFunction,
