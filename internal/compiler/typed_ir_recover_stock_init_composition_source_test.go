@@ -127,10 +127,21 @@ func main(){guarded(0,4);guarded(-1,3);println(strings.Index("y","x"))}
             }else if indexPlaces!=0||views!=1||observations!=1{t.Fatal("different direct checked descriptor view/observation shape")}
             indexSites,indexOK:=typedIRRecoverIndexSites(p,q)
             slicePlan,sliceOK:=typedIRRecoverSliceIndexes(p)
-            if indexOK||indexSites!=nil||sliceOK||slicePlan!=nil||prepareTypedIRRecover(p,q)!=nil{
-                t.Fatal("old composition fence no longer independently refuses")
+            if indexOK||indexSites!=nil||sliceOK||slicePlan!=nil{
+                t.Fatal("old independent stock/slice fences no longer refuse")
             }
-            t.Logf("verified fresh combined %s: stock sites=%d, source init=%d, init packages=%d, global descriptor proof=true, physical init const/make/store=%d/%d/%d, direct index/view/observation=%d/%d/%d; old stock/slice/recovery gates=false/false/false",
+            // This historical measured frontier uses a three-argument
+            // initializer in both cases. The new combined profile
+            // admits the already checked view, while retaining the
+            // existing direct-index three-argument restriction.
+            plan:=prepareTypedIRRecover(p,q)
+            if test.name=="direct_index"{
+                if plan!=nil{t.Fatal("three-argument direct-index recovery unexpectedly admitted")}
+            }else if plan==nil||plan.combinedInit==nil||!plan.combinedInit.matches(p,q)||plan.sliceIndexes==nil||
+               plan.sliceIndexes.combinedInit!=plan.combinedInit||len(plan.sliceIndexes.views)!=1||len(plan.sliceIndexes.sites)!=0{
+                t.Fatal("new exact combined view-only recovery receipt refused")
+            }
+            t.Logf("verified fresh combined %s: stock sites=%d, source init=%d, init packages=%d, global descriptor proof=true, physical init const/make/store=%d/%d/%d, direct index/view/observation=%d/%d/%d; old stock/slice gates=false/false; composed recovery view-only as expected",
                 test.name,len(provider.sites),len(pkg.InitOrder),len(p.InitPackages),opCounts[IRConst],opCounts[IRMake],opCounts[IRStore],indexPlaces,views,observations)
         })
     }
