@@ -188,6 +188,39 @@ func TestTypedIRExplicitMethodCheckedOriginParitySource(t *testing.T){
   }
   bad:=op;bad.Inputs=[]IRValueID{left};return replace(row.rhsStore,bad)
  })
+ rejected("unaccounted-path-specific-rhs-store","second",func()func(){
+  row:=calls["second"];pos:=row.rhsStore;old:=entry.Blocks[pos.block].Instrs
+  store:=old[pos.index]
+  if store.Op!=IRStore||pos.index!=len(old)-1||len(store.Inputs)!=1||len(store.Places)!=1{
+   t.Fatal("actual final checked RHS store missing")
+  }
+  value:=store.Inputs[0];var unrelated IRPlaceID
+  for _,place:=range entry.Places{
+   if place.Kind==IRPlaceSymbol&&place.Symbol==slots["no"]&&
+      types.Identical(typedIRMethodSiteType(p,place.Type),typedIRMethodSiteValueType(p,entry,value)){
+    unrelated=place.ID;break
+   }
+  }
+  if unrelated==0||entry.Places[unrelated].Symbol==entry.Places[store.Places[0]].Symbol{
+   t.Fatal("actual unrelated same-typed checked bool storage missing")
+  }
+  inserted:=IRInstr{Op:IRStore,Inputs:[]IRValueID{value},Places:[]IRPlaceID{unrelated},Span:store.Span}
+  patched:=append([]IRInstr(nil),old[:pos.index]...)
+  patched=append(patched,inserted,store)
+  entry.Blocks[pos.block].Instrs=patched
+  restore:=func(){entry.Blocks[pos.block].Instrs=old}
+  if e:=verifyTypedIR(p);e!=nil{restore();t.Fatal("extra unrelated RHS store must remain valid physical IR",e)}
+  mutant:=newIndex()
+  binary,ok:=ast.Unparen(row.edge.source.Args[1]).(*ast.BinaryExpr)
+  proof:=&typedIRExplicitReceiverStorage{b:b,p:p,f:entry,index:mutant,source:source,
+   activeValues:map[IRValueID]bool{},activePlaces:map[IRPlaceID]bool{},
+   after:mutant.positions[row.op.Inputs[0]],operandBlock:pos.block}
+  final:=typedIRStaticCallablePosition{pos.block,pos.index+1}
+  if !ok||!proof.value(binary.Y,value,typedIRMethodSiteValueType(p,entry,value),final,0,true){
+   restore();t.Fatal("original RHS operand must remain independently authentic despite added unrelated effect")
+  }
+  return restore
+ })
  rejected("invocation-block-reentry-without-constructor","second",func()func(){
   id:=calls["second"].edge.invocation.block;old:=entry.Blocks[id].Term
   if id==calls["second"].edge.constructor.block||old.Kind!=IRBranch||len(old.Targets)!=2{t.Fatal("actual distinct subsequent argument branch missing")}

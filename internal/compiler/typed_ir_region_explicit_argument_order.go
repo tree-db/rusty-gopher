@@ -14,41 +14,67 @@ import (
 // assignment conversions at the whole call span. Follow such a
 // conversion back to the original evaluated source value so its later
 // placement cannot conceal an earlier out-of-order evaluation.
-func(x *typedIRExplicitReceiverStorage) sameBlockArgumentRoot(expr ast.Expr,call *ast.CallExpr,id IRValueID,want types.Type,invocation typedIRStaticCallablePosition)(IRValueID,bool){
- if expr==nil||call==nil||want==nil||id==0{return 0,false}
+func(x *typedIRExplicitReceiverStorage) checkedAssignmentRoot(expr ast.Expr,conversionSpan IRSpan,id IRValueID,want types.Type,before typedIRStaticCallablePosition)(IRValueID,types.Type,bool){
+ fail:=func()(IRValueID,types.Type,bool){return 0,nil,false}
+ if expr==nil||want==nil||id==0{return fail()}
  actual:=x.actual(expr)
- if actual==nil||!typedIRMethodSiteIdentical(typedIRMethodSiteValueType(x.p,x.f,id),want){return 0,false}
+ if actual==nil||!typedIRMethodSiteIdentical(typedIRMethodSiteValueType(x.p,x.f,id),want){return fail()}
  op,ok:=x.index.producer(id);at:=x.index.positions[id]
- if !ok||len(op.Results)!=1||op.Results[0]!=id||!x.index.dominates(at,invocation){return 0,false}
+ if !ok||len(op.Results)!=1||op.Results[0]!=id||!x.index.dominates(at,before)||
+    x.operandBlock!=0&&x.operandBlock!=at.block{return fail()}
  if x.span(expr,op.Span){
-  if typedIRMethodSiteIdentical(actual,want){return id,true}
-  if !types.AssignableTo(actual,want){return 0,false}
+  if typedIRMethodSiteIdentical(actual,want){return id,want,true}
+  if !types.AssignableTo(actual,want){return fail()}
   // Contextual nil and constants may already have the destination
-  // type at their checked original source span. They still have no
-  // evaluated child, and their actual lowered origin is explicit.
+  // type at their checked original source span.
   if source,ok:=ast.Unparen(expr).(*ast.Ident);ok&&x.source.Info.Uses[source]==types.Universe.Lookup("nil"){
-   valid:=typedIRMethodSiteIdentical(actual,types.Typ[types.UntypedNil])&&
-    op.Op==IRZero&&op.Symbol==0&&typedIRRetainedPlainLocalEffect(op)&&len(op.Inputs)+len(op.Places)==0&&
-    typedIRMethodSiteIdentical(typedIRMethodSiteType(x.p,op.Type),want)
-   return id,valid
+   if !typedIRMethodSiteIdentical(actual,types.Typ[types.UntypedNil])||op.Op!=IRZero||op.Symbol!=0||
+      !typedIRRetainedPlainLocalEffect(op)||len(op.Inputs)+len(op.Places)!=0||
+      !typedIRMethodSiteIdentical(typedIRMethodSiteType(x.p,op.Type),want){return fail()}
+   return id,want,true
   }
   v:=x.source.Info.Types[ast.Unparen(expr)].Value
   basic,isBasic:=types.Unalias(actual).Underlying().(*types.Basic)
-  plain:=op;plain.Constant=nil
-  valid:=isBasic&&basic.Info()&types.IsUntyped!=0&&v!=nil&&v.Kind()!=constant.Unknown&&op.Op==IRConst&&op.Constant!=nil&&
-   v.Kind()==op.Constant.Kind()&&constant.Compare(v,token.EQL,op.Constant)&&typedIRRetainedPlainLocalEffect(plain)&&
-   op.Symbol==0&&len(op.Inputs)+len(op.Places)==0&&typedIRMethodSiteIdentical(typedIRMethodSiteType(x.p,op.Type),want)
-  return id,valid
+  if isBasic&&basic.Info()&types.IsUntyped!=0&&v!=nil&&v.Kind()!=constant.Unknown&&op.Op==IRConst{
+   plain:=op;plain.Constant=nil
+   if op.Constant==nil||v.Kind()!=op.Constant.Kind()||!constant.Compare(v,token.EQL,op.Constant)||
+      !typedIRRetainedPlainLocalEffect(plain)||op.Symbol!=0||len(op.Inputs)+len(op.Places)!=0||
+      !typedIRMethodSiteIdentical(typedIRMethodSiteType(x.p,op.Type),want){return fail()}
+   return id,want,true
+  }
  }
- if op.Op!=IRConvert||op.Symbol!=0||!typedIRRetainedPlainLocalEffect(op)||
-    op.Span!=x.p.SpanNode(call)||len(op.Inputs)!=1||len(op.Places)!=0||
+ // A checked implicit assignment has an exact context-specific span:
+ // the entire call at argument conversion, the original operand at
+ // a composite field/element or map key. No other conversion is
+ // authenticated by this proof.
+ if conversionSpan.File==0||op.Op!=IRConvert||op.Symbol!=0||!typedIRRetainedPlainLocalEffect(op)||
+    op.Span!=conversionSpan||len(op.Inputs)!=1||len(op.Places)!=0||
     !typedIRMethodSiteIdentical(typedIRMethodSiteType(x.p,op.Type),want)||
-    typedIRMethodSiteIdentical(actual,want)||!types.AssignableTo(actual,want){return 0,false}
+    typedIRMethodSiteIdentical(actual,want)||!types.AssignableTo(actual,want){return fail()}
  original:=op.Inputs[0];producer,ok:=x.index.producer(original)
  if !ok||len(producer.Results)!=1||producer.Results[0]!=original||!x.span(expr,producer.Span)||
     !typedIRMethodSiteIdentical(typedIRMethodSiteValueType(x.p,x.f,original),actual)||
-    !x.index.dominates(x.index.positions[original],at){return 0,false}
+    !x.index.dominates(x.index.positions[original],at){return fail()}
+ return original,actual,true
+}
+
+// Complete the original value origin independently of any checked
+// contextual assignment conversion and record that actual conversion
+// as a successful physical occurrence only with a proved source input.
+func(x *typedIRExplicitReceiverStorage) assignedValue(expr ast.Expr,span IRSpan,id IRValueID,want types.Type,before typedIRStaticCallablePosition,depth int,computed bool)(IRValueID,bool){
+ original,actual,ok:=x.checkedAssignmentRoot(expr,span,id,want,before)
+ if !ok{return 0,false}
+ limit:=before
+ if original!=id{limit=x.index.positions[id]}
+ if !x.value(expr,original,actual,limit,depth,computed){return 0,false}
+ if original!=id&&x.authenticated!=nil{x.authenticated[x.index.positions[id]]=true}
  return original,true
+}
+
+func(x *typedIRExplicitReceiverStorage) sameBlockArgumentRoot(expr ast.Expr,call *ast.CallExpr,id IRValueID,want types.Type,invocation typedIRStaticCallablePosition)(IRValueID,bool){
+ if call==nil{return 0,false}
+ root,_,ok:=x.checkedAssignmentRoot(expr,x.p.SpanNode(call),id,want,invocation)
+ return root,ok
 }
 
 // Every actual evaluated operand contributing to a later same-block

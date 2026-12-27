@@ -22,6 +22,7 @@ type typedIRExplicitReceiverStorage struct{
  activePlaces map[IRPlaceID]bool
  after typedIRStaticCallablePosition // all evaluated origins follow the checked constructor/previous argument
  operandBlock IRBlockID // exact simple short-circuit arm, zero for ordinary origin
+ authenticated map[typedIRStaticCallablePosition]bool // optional exact successful physical operand receipt
 }
 func typedIRRegionExplicitReceiverStorage(b *typedIRInstanceBindings,f *IRFunction,index *typedIRStaticCallableIndex,source *Package,expr ast.Expr,value IRValueID,want types.Type,constructor,invocation typedIRStaticCallablePosition)bool{
  if b==nil||b.Program==nil||b.Graph==nil||f==nil||index==nil||!index.matches(b,f)||source==nil||source!=index.base.source||
@@ -50,13 +51,14 @@ func(x *typedIRExplicitReceiverStorage) symbol(expr *ast.Ident,id IRPlaceID,want
  if row.Global{return x.p.symbolIDs[object]==slot}
  return x.b.locals[x.f.Instance][object]==slot
 }
-func(x *typedIRExplicitReceiverStorage) value(expr ast.Expr,id IRValueID,want types.Type,before typedIRStaticCallablePosition,depth int,computed bool)bool{
+func(x *typedIRExplicitReceiverStorage) value(expr ast.Expr,id IRValueID,want types.Type,before typedIRStaticCallablePosition,depth int,computed bool)(proved bool){
  if expr==nil||want==nil||depth>64||id==0||x.activeValues[id]||
     !typedIRMethodSiteIdentical(typedIRMethodSiteValueType(x.p,x.f,id),want){return false}
  x.activeValues[id]=true;defer delete(x.activeValues,id)
  op,ok:=x.index.producer(id);at:=x.index.positions[id]
  if !ok||len(op.Results)!=1||op.Results[0]!=id||!x.index.dominates(at,before)||!x.span(expr,op.Span)||
     x.after.block!=0&&!x.index.dominates(x.after,at)||x.operandBlock!=0&&x.operandBlock!=at.block{return false}
+ if receipt:=x.authenticated;receipt!=nil{defer func(){if proved{receipt[at]=true}}()}
  // IRCall.Type is its checked callable signature, not its result
  // value type. The direct-call branch independently rechecks that
  // signature, the actual result and every source operand below.
@@ -134,14 +136,8 @@ func(x *typedIRExplicitReceiverStorage) mapKey(expr ast.Expr,id IRValueID,key ty
     !types.Identical(shape,types.Unalias(key).Underlying())||!types.AssignableTo(source,key)||
     !typedIRMethodSiteIdentical(typedIRMethodSiteValueType(x.p,x.f,id),key){return false}
  x.activeValues[id]=true;defer delete(x.activeValues,id)
- op,ok:=x.index.producer(id);at:=x.index.positions[id]
- if !ok||op.Op!=IRConvert||!typedIRRetainedPlainLocalEffect(op)||op.Symbol!=0||
-    len(op.Results)!=1||op.Results[0]!=id||len(op.Inputs)!=1||len(op.Places)!=0||
-    !x.span(expr,op.Span)||!x.index.dominates(at,before)||
-    x.after.block!=0&&!x.index.dominates(x.after,at)||x.operandBlock!=0&&x.operandBlock!=at.block||
-    !typedIRMethodSiteIdentical(typedIRMethodSiteType(x.p,op.Type),key)||
-    !typedIRMethodSiteIdentical(typedIRMethodSiteValueType(x.p,x.f,op.Inputs[0]),source){return false}
- return x.value(expr,op.Inputs[0],source,at,depth+1,false)
+ original,ok:=x.assignedValue(expr,x.p.SpanNode(expr),id,key,before,depth+1,false)
+ return ok&&original!=id
 }
 func(x *typedIRExplicitReceiverStorage) derefEnd(expr ast.Expr,node ast.Expr,id IRPlaceID,pointer types.Type,before typedIRStaticCallablePosition,depth int)(typedIRStaticCallablePosition,bool){
  fail:=func()(typedIRStaticCallablePosition,bool){return typedIRStaticCallablePosition{},false}

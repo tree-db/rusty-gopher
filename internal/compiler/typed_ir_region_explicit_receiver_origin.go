@@ -75,7 +75,7 @@ func(x *typedIRExplicitReceiverStorage) composite(literal *ast.CompositeLit,addr
    if !x.index.dominates(previous,pos){return false}
    x.after=previous
   }
-  if !x.value(source,value,want,at,depth+1,false){return false}
+  if _,ok:=x.assignedValue(source,x.p.SpanNode(source),value,want,at,depth+1,false);!ok{return false}
   previous=pos;return true
  }
  seen:=map[int]bool{}
@@ -164,10 +164,12 @@ func typedIRRegionExplicitCrossBlockArguments(b *typedIRInstanceBindings,f *IRFu
  proof:=&typedIRExplicitReceiverStorage{b:b,p:b.Program,f:f,index:index,source:source,activeValues:map[IRValueID]bool{},activePlaces:map[IRPlaceID]bool{}}
  previous:=constructor
  for j,arg:=range ce.Args{
-  value:=call.Inputs[j];at:=index.positions[value]
+  value:=call.Inputs[j]
   proof.after=previous
-  if !flow.frame.once(at.block)||!flow.frame.dominates(previous,at)||
-     !proof.value(arg,value,sig.Params().At(j).Type(),invocation,0,true){return false}
+  original,ok:=proof.assignedValue(arg,b.Program.SpanNode(ce),value,sig.Params().At(j).Type(),invocation,0,true)
+  if !ok{return false}
+  at:=index.positions[original]
+  if !flow.frame.once(at.block)||!flow.frame.dominates(previous,at){return false}
   previous=at
  }
  return flow.frame.dominates(previous,invocation)
@@ -243,7 +245,18 @@ func(x *typedIRExplicitReceiverStorage) shortCircuit(expr *ast.BinaryExpr,load I
  if !ok||zero.Op!=IRZero||zero.Symbol!=0||!typedIRRetainedPlainLocalEffect(zero)||len(zero.Inputs)+len(zero.Places)!=0||
     len(zero.Results)!=1||zero.Results[0]!=init.Inputs[0]||!x.span(expr,zero.Span)||
     !typedIRMethodSiteIdentical(typedIRMethodSiteType(x.p,zero.Type),want)||!frame.dominates(declAt,zeroAt)||!frame.dominates(zeroAt,initAt)||
-    skipStore.Inputs[0]!=left||!x.value(expr.Y,rhsStore.Inputs[0],want,rhsAt,depth+1,true){return false}
+    skipStore.Inputs[0]!=left{return false}
+ // Every physical RHS instruction must belong to the successful
+ // original operand receipt, apart from its exact final temporary
+ // store checked above. Authentic operand value/dominance alone
+ // cannot hide an unrelated path-specific store or other effect.
+ parentReceipt:=x.authenticated
+ rhsReceipt:=map[typedIRStaticCallablePosition]bool{}
+ x.authenticated=rhsReceipt
+ proved:=x.value(expr.Y,rhsStore.Inputs[0],want,rhsAt,depth+1,true)
+ x.authenticated=parentReceipt
+ if !proved||len(rhsReceipt)!=rhsAt.index{return false}
+ for j:=0;j<rhsAt.index;j++{if !rhsReceipt[typedIRStaticCallablePosition{rhs,j}]{return false}}
  for _,id:=range []IRBlockID{skip,rhs}{
   jump:=x.f.Blocks[id].Term
   if jump.Kind!=IRJump||jump.UseResultSlots||len(jump.Inputs)!=0||len(jump.Targets)!=1||jump.Targets[0]!=at.block||!x.span(expr,jump.Span){return false}
