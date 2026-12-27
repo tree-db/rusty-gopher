@@ -438,7 +438,7 @@ func(s *preparedTypedIRStock) appendAssets(p *IRProgram,q *typedIRInterfacePlann
     if s.sorts!=nil&&s.sorts.used(){
         if s.iterStartup==nil{return fmt.Errorf("missing final SortFunc startup action")}
         body,err:=s.sorts.assets(s,out["LICENSE-Go"]);if err!=nil{return err}
-        if err:=add("go_slices_sort",body);err!=nil{return err}
+        if len(body)!=0{if err:=add("go_slices_sort",body);err!=nil{return err}}
     }
     if q.nativeNumError!=nil{
         if err:=q.nativeNumError.revalidate();err!=nil{return err}
