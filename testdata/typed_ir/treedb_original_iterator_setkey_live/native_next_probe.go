@@ -1,0 +1,57 @@
+package main
+
+import (
+ "crypto/sha256"
+ "fmt"
+ "os"
+ "treedb.dev/internal/tree"
+ "treedb.dev/readonly"
+)
+func die(detail string) { fmt.Fprintln(os.Stderr, detail); os.Exit(1) }
+func observe(it *tree.Iterator, index int, initial bool, key string) {
+ s:=it.RustyGopherObserveNext()
+ if !it.Valid() || it.Error()!=nil || string(s.CurrentKey)!=key || string(s.LeafKey)!=key ||
+  s.Root!=9 || s.StackLen!=2 || s.StackCap!=16 || s.StackIndex!=index || s.LeafIndex!=uint16(index) ||
+  s.LeafCount!=160 || !s.LeafValid || !s.LeafKeyValid || !s.PackedPtr || s.FixedScratch ||
+  !s.Valid || s.PrefetchArmed != !initial || s.Reverse || s.IncludeTombstones || !s.EndNil || !s.ErrorNil ||
+  !s.ValNil || s.ValOK || s.Mode!=0 || s.LeafEndBound != -1 || s.LeafSamePageSteps!=0 ||
+  s.ValueOffset!=0 || s.ValueLength!=0 || s.ValueFileID!=0 { die("unsupported actual original restart crossing snapshot") }
+ // Only this immutable byte copy escapes the private source observer; no
+ // original borrowing/ownership contract is asserted for the full cursor.
+ fmt.Fprintf(os.Stderr,"index %d key=%x leafkey=%x root=%d stack=%d/%d/%d ref=%d/%d/%d/%d/%d/%d data=%d/%x\n",
+  index,s.CurrentKey,s.LeafKey,s.Root,s.StackLen,s.StackCap,s.StackIndex,s.RefKind,s.RefPage,s.LogFileID,s.LogOffset,s.LogHint,s.LogSubIndex,len(s.Data),sha256.Sum256(s.Data))
+ fmt.Fprintf(os.Stderr,"leaf %d/%d layout=%d/%d/%d/%d/%d keyrange=%d/%d scratch=%d/%d state=%t/%t/%t/%t/%t flags=%d/%d\n",
+  s.LeafIndex,s.LeafCount,s.ValDirStart,s.FlagsStart,s.PrefixStart,s.HeaderEnd,s.KeysBlobBase,s.KeyStart,s.KeyEnd,s.ScratchLen,s.ScratchCap,
+  s.LeafValid,s.LeafKeyValid,s.PackedPtr,s.KeyInScratch,s.FixedScratch,s.CurrentFlags,s.LeafFlags)
+ fmt.Fprintf(os.Stderr,"iterator %t/%t/%t/%t/%t/%t ptr=%t val=%t/%t mode=%d bound=%d/%d valueptr=%d/%d/%d\n",
+  s.Valid,s.PrefetchArmed,s.Reverse,s.IncludeTombstones,s.EndNil,s.ErrorNil,s.PtrOK,s.ValOK,s.ValNil,s.Mode,s.LeafEndBound,s.LeafSamePageSteps,s.ValueOffset,s.ValueLength,s.ValueFileID)
+ alias,current,capacity,keyLength:=it.RustyGopherObserveSetKeyAlias()
+ if !alias||!current||!capacity||keyLength!=10||(index==16&&s.KeyInScratch)||(index==17&&!s.KeyInScratch){die("different actual live setKey alias/restart scope")}
+ fmt.Fprintf(os.Stderr,"alias %t/%t/%t len=%d\n",alias,current,capacity,keyLength)
+}
+func main() {
+ if len(os.Args)!=2 { die("expected exact frozen synthetic database") }
+ db,err:=readonly.Open(readonly.Options{Dir:os.Args[1],VerifyChecksums:true})
+ if err!=nil || db==nil { die("unproved actual original readonly owner") }
+ defer db.Close()
+ result,err:=db.Iterator([]byte("alpha/0014"),nil)
+ it,ok:=result.(*tree.Iterator)
+ if err!=nil || !ok || it==nil { die(fmt.Sprintf("different actual selected concrete: %T",result)) }
+ defer it.Close()
+ start:=it.RustyGopherObserveNext().StackIndex
+ if start<12||start>15 {die("different independently observed initial restart corridor")}
+ saved:=make([][]byte,0,6)
+ keys:=make([]string,0,6)
+ var prior string
+ for index:=start;index<=17;index++ {
+  if !it.Valid(){die("premature actual original restart exhaustion")}
+  key:=string(it.KeyCopy(nil))
+  if len(key)!=10||(index==start&&key!="alpha/0014")||(index>start&&key<=prior){die("different actual selected ordered key")}
+  observe(it,index,index==start,key)
+  saved=append(saved,it.KeyCopy(nil));keys=append(keys,key);prior=key
+  if index<17{it.Next()}
+ }
+ fmt.Fprint(os.Stderr,"saved")
+ for i,key:=range saved{if len(key)!=10||string(key)!=keys[i]{die("different saved owned key")};fmt.Fprintf(os.Stderr," %x",key)}
+ fmt.Fprintln(os.Stderr)
+}
