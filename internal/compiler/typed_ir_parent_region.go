@@ -895,9 +895,9 @@ func prepareTypedIRParentRegionCandidateWithMethods(p *IRProgram,q *typedIRInter
    fromLocal:=false
    for _,loads:=range seen{if loads[edge.load]{fromLocal=true}}
    if !fromLocal||!loadOK||!callOK||load.Op!=IRLoad||len(load.Results)!=1||call.Op!=IRCall||call.Callee!=0||
-      call.Symbol!=helper.Symbol||len(call.Inputs)==0||call.Inputs[0]!=load.Results[0]||
+      call.Symbol!=helper.Symbol||edge.argument<0||edge.argument>=len(call.Inputs)||call.Inputs[edge.argument]!=load.Results[0]||
       len(direct)!=1||direct[0]!=helper||methodEdges[site]!=nil||closures.edges[site]!=nil||
-      !ordinaryMethodSite(site,helper)||edge.formal==0||len(helper.Params)==0||helper.Params[0]!=edge.formal{return nil}
+      !ordinaryMethodSite(site,helper)||edge.formal==0||edge.argument>=len(helper.Params)||helper.Params[edge.argument]!=edge.formal{return nil}
    helperSeen:=map[IRSymbolID]map[typedIRStaticCallablePosition]bool{}
    for k,row:=range graph.storage{
     if row.slot==0||ownedCallableSlots[row.slot]||len(row.loads)==0{return nil}
@@ -1012,7 +1012,8 @@ func prepareTypedIRParentRegionCandidateWithMethods(p *IRProgram,q *typedIRInter
    if mixed[owner]{
     call,ok:=physicalCallableSite(owner,edge.call);load,loadOK:=physicalCallableSite(owner,edge.load)
     if !ok||!loadOK||!r.at(owner,edge.call.block,edge.call.index,call)||!r.at(owner,edge.load.block,edge.load.index,load)||
-       len(call.Inputs)==0||len(load.Results)!=1||call.Inputs[0]!=load.Results[0]||!r.value(owner,call.Inputs[0]){return nil}
+       edge.argument<0||edge.argument>=len(call.Inputs)||len(load.Results)!=1||
+       call.Inputs[edge.argument]!=load.Results[0]||!r.value(owner,call.Inputs[edge.argument]){return nil}
    }
   }
   if !mixed[owner]{if !r.owns(owner){return nil};continue}

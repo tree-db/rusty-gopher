@@ -14,12 +14,14 @@ type typedIRRetainedFormalTransfer struct{
  caller,helper *IRFunction
  load,call typedIRStaticCallablePosition
  formal IRSymbolID
+ argument int
  graph *typedIRRetainedCallableStorageGraph
 }
 type typedIRRetainedFormalTransferIndex struct{
  bindings *typedIRInstanceBindings
  frame func(*IRFunction)*typedIRRetainedMethodFrame
  references map[IRSymbolID][]typedIRParentRegionSite
+ argumentRows map[*IRFunction][]typedIRRetainedFormalArgumentOccurrence
  attempted,valid bool
 }
 
@@ -57,17 +59,32 @@ func(x *typedIRRetainedFormalTransferIndex) soleReference(target *IRFunction,sit
 // this is an independently owned formal, not a newly declared local.
 // Actual parameter identity, original lexical source and whole
 // frame census must agree before the storage graph may read it.
-func(x *typedIRRetainedFormalTransferIndex) formalRoot(frame *typedIRRetainedMethodFrame,sig *types.Signature)(*typedIRRetainedSlotInitialization,bool){
+func(x *typedIRRetainedFormalTransferIndex) formalRoot(frame *typedIRRetainedMethodFrame,sig *types.Signature,argument int)(*typedIRRetainedSlotInitialization,bool){
  if x==nil||frame==nil||frame.index==nil||frame.census==nil||sig==nil{return nil,false}
  ix:=frame.index;b,p,f:=ix.bindings,ix.p,ix.f
- if b!=x.bindings||f==nil||len(f.Params)==0||f.Receiver!=0||f.InitOwner||f.Closure!=0||f.Decl==nil||
-    f.Decl.Type==nil||f.Decl.Type.Params==nil||len(f.Decl.Type.Params.List)==0||len(f.Decl.Type.Params.List[0].Names)==0||
-    len(f.Captures)+len(f.CapturedCells)!=0{return nil,false}
- id:=f.Params[0]
+ if b!=x.bindings||f==nil||argument<0||argument>=len(f.Params)||f.Receiver!=0||f.InitOwner||f.Closure!=0||f.Decl==nil||
+    f.Decl.Type==nil||f.Decl.Type.Params==nil||len(f.Captures)+len(f.CapturedCells)!=0{return nil,false}
+ // The selected actual argument index belongs to the flattened
+ // checked declaration, including grouped data names. Match its
+ // original formal object rather than borrowing another same-type
+ // ABI slot or assuming a particular source parameter position.
+ var def *ast.Ident
+ count:=0
+ for _,field:=range f.Decl.Type.Params.List{
+  if field==nil||field.Type==nil{return nil,false}
+  if len(field.Names)==0{count++;continue}
+  for _,name:=range field.Names{
+   if name==nil{return nil,false}
+   if count==argument{def=name}
+   count++
+  }
+ }
+ if count!=len(f.Params)||def==nil||def.Name=="_"{return nil,false}
+ id:=f.Params[argument]
  if id==0||int(id)>=len(p.Symbols)||len(frame.symbolEffects[id])!=0{return nil,false}
  sy:=p.Symbols[id];row:=frame.census.rows[id]
  object,ok:=sy.Object.(*types.Var)
- source:=ix.base.source;def:=f.Decl.Type.Params.List[0].Names[0]
+ source:=ix.base.source
  if !ok||object==nil||source==nil||source.Info==nil||source.Info.Defs[def]!=object||b.locals[f.Instance][object]!=id||
     sy.ID!=id||sy.Kind!=IRSymbolVar||sy.Global||sy.External||!row.prohibited||row.locals!=0||row.owner!=nil||row.physical!=f||row.foreign{
   return nil,false
@@ -77,12 +94,11 @@ func(x *typedIRRetainedFormalTransferIndex) formalRoot(frame *typedIRRetainedMet
  return &typedIRRetainedSlotInitialization{slot:id,object:object,actual:actual,formal:true},true
 }
 
-// Initially a non-reentered direct helper site transfers the immutable
-// callable as its first actual operand/formal. The already proved
-// local load is the real evaluation
-// lower bound for all remaining ordinary data arguments in the same
-// block. Earlier argument positions and cross-block transfer require
-// their own complete call corridor proof, not a guessed start span.
+// One non-reentered direct helper site transfers the immutable
+// callable as one actual operand/formal. Preserve the independently
+// checked first-operand path; a later operand additionally requires
+// complete original producer order and a physical source-occurrence
+// census for the whole actual same-block invocation.
 func(x *typedIRRetainedFormalTransferIndex) prove(caller *typedIRRetainedMethodFrame,object types.Object,target *IRFunction,sig *types.Signature,load IRInstr,position typedIRStaticCallablePosition)(*typedIRRetainedFormalTransfer,*ast.Ident,bool){
  fail:=func()(*typedIRRetainedFormalTransfer,*ast.Ident,bool){return nil,nil,false}
  if x==nil||x.frame==nil||caller==nil||caller.index==nil||caller.census==nil||object==nil||target==nil||sig==nil||
@@ -96,7 +112,10 @@ func(x *typedIRRetainedFormalTransferIndex) prove(caller *typedIRRetainedMethodF
     ix.definitions[v]!=1||ix.positions[v]!=position||!ix.instructionAt(position,load){return fail()}
  invocation:=uses[0];call,ok:=caller.instruction(invocation)
  if !ok||invocation.block!=position.block||!caller.once(invocation.block)||!ix.dominates(position,invocation)||call.Op!=IRCall||call.Callee!=0||call.Ellipsis||
-    len(call.Inputs)==0||call.Inputs[0]!=v||!typedIRMethodSiteIdentical(typedIRMethodSiteValueType(p,f,v),sig){return fail()}
+    len(call.Inputs)==0||!typedIRMethodSiteIdentical(typedIRMethodSiteValueType(p,f,v),sig){return fail()}
+ argument:=-1
+ for k,input:=range call.Inputs{if input==v{if argument>=0{return fail()};argument=k}}
+ if argument<0{return fail()}
  helper,ok:=typedIRRegionDirectTarget(b,f,call)
  if !ok||helper==nil||helper==f||helper==target||helper.Receiver!=0||helper.Closure!=0||helper.InitOwner||helper.Package!=f.Package||
     helper.Decl==nil||helper.Decl.Name==nil||helper.Decl.Name.Name=="init"||len(helper.Captures)+len(helper.CapturedCells)!=0{return fail()}
@@ -104,8 +123,8 @@ func(x *typedIRRetainedFormalTransferIndex) prove(caller *typedIRRetainedMethodF
  if helperSig==nil||helperSig.Recv()!=nil||helperSig.Variadic()||helperSig.Params().Len()==0||helperSig.Results().Len()==0||
     len(helper.Params)!=helperSig.Params().Len()||len(helper.Results)!=helperSig.Results().Len()||
     len(call.Inputs)!=helperSig.Params().Len()||len(call.Results)!=helperSig.Results().Len()||
-    !types.Identical(helperSig.Params().At(0).Type(),sig){return fail()}
- for k:=1;k<helperSig.Params().Len();k++{if !typedIRRegionImmediateMethodData(helperSig.Params().At(k).Type()){return fail()}}
+    !types.Identical(helperSig.Params().At(argument).Type(),sig){return fail()}
+ for k:=0;k<helperSig.Params().Len();k++{if k!=argument&&!typedIRRegionImmediateMethodData(helperSig.Params().At(k).Type()){return fail()}}
  for k:=0;k<helperSig.Results().Len();k++{if !typedIRRegionImmediateMethodData(helperSig.Results().At(k).Type()){return fail()}}
  for _,res:=range call.Results{if ix.definitions[res]!=1||ix.positions[res]!=invocation{return fail()}}
  expr,source,_,ok:=ix.base.sourceLookup(call.Span,func(e ast.Expr)bool{_,yes:=e.(*ast.CallExpr);return yes})
@@ -122,30 +141,35 @@ func(x *typedIRRetainedFormalTransferIndex) prove(caller *typedIRRetainedMethodF
  lexical:=caller.census.checkedUses(source,origin)
  site:=typedIRParentRegionSite{f,invocation.block,invocation.index}
  if len(lexical)!=1||lexical[0]!=helperID||!x.soleReference(helper,site){return fail()}
- ident,ok:=ast.Unparen(actualCall.Args[0]).(*ast.Ident)
+ ident,ok:=ast.Unparen(actualCall.Args[argument]).(*ast.Ident)
  if !ok||source.Info.Uses[ident]!=object||p.SpanNode(ident)!=load.Span{return fail()}
- // All later data expressions and their physical evaluation rows
- // belong to this exact direct call, not merely the same signature.
- previous:=position
- var converted []IRValueID
- proof:=&typedIRExplicitReceiverStorage{b:b,p:p,f:f,index:ix,source:source,
-  activeValues:map[IRValueID]bool{},activePlaces:map[IRPlaceID]bool{}}
- for k:=1;k<len(actualCall.Args);k++{
-  proof.after=previous;proof.operandBlock=position.block
-  original,ok:=proof.assignedValue(actualCall.Args[k],p.SpanNode(actualCall),call.Inputs[k],helperSig.Params().At(k).Type(),invocation,0,true)
-  if !ok||!ix.dominates(previous,ix.positions[original])||
-     !typedIRExplicitSameBlockArgumentEvents(ix,actualCall.Args[k],original,previous,invocation){return fail()}
-  if original!=call.Inputs[k]{converted=append(converted,call.Inputs[k])}
-  previous=ix.positions[original]
- }
- // Only the independently checked direct helper above can reach
- // this common physical tail. The indirect receipt remains distinct.
- if !typedIRCheckedSameBlockInvocationConversionTail(ix,previous,invocation,converted,call){return fail()}
+ // The first-operand receipt retains its original lower bound and
+ // exact later windows. The new later-operand route must independently
+ // discover and prove the complete actual source argument corridor.
+ if argument==0{
+  // All later data expressions and their physical evaluation rows
+  // belong to this exact direct call, not merely the same signature.
+  previous:=position
+  var converted []IRValueID
+  proof:=&typedIRExplicitReceiverStorage{b:b,p:p,f:f,index:ix,source:source,
+   activeValues:map[IRValueID]bool{},activePlaces:map[IRPlaceID]bool{}}
+  for k:=1;k<len(actualCall.Args);k++{
+   proof.after=previous;proof.operandBlock=position.block
+   original,ok:=proof.assignedValue(actualCall.Args[k],p.SpanNode(actualCall),call.Inputs[k],helperSig.Params().At(k).Type(),invocation,0,true)
+   if !ok||!ix.dominates(previous,ix.positions[original])||
+      !typedIRExplicitSameBlockArgumentEvents(ix,actualCall.Args[k],original,previous,invocation){return fail()}
+   if original!=call.Inputs[k]{converted=append(converted,call.Inputs[k])}
+   previous=ix.positions[original]
+  }
+  // Only the independently checked direct helper above can reach
+  // this common physical tail. The indirect receipt remains distinct.
+  if !typedIRCheckedSameBlockInvocationConversionTail(ix,previous,invocation,converted,call){return fail()}
+ }else if !x.orderedDirectArguments(ix,actualCall,call,helperSig,argument,position,invocation){return fail()}
  frame:=x.frame(helper)
  if frame==nil||frame.census!=caller.census{return fail()}
- formal,ok:=x.formalRoot(frame,sig)
+ formal,ok:=x.formalRoot(frame,sig,argument)
  if !ok||formal==nil{return fail()}
  graph,ok:=frame.walkCallableStorage(formal,target,sig,typedIRRetainedMaterializedInvocation,nil)
  if !ok||graph==nil||graph.transfer!=nil||len(graph.storage)==0||len(graph.calls)==0{return fail()}
- return &typedIRRetainedFormalTransfer{caller:f,helper:helper,load:position,call:invocation,formal:formal.slot,graph:graph},ident,true
+ return &typedIRRetainedFormalTransfer{caller:f,helper:helper,load:position,call:invocation,formal:formal.slot,argument:argument,graph:graph},ident,true
 }
