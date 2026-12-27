@@ -106,6 +106,31 @@ func TestTypedIRUntouchedOfficialDeferEnteredFmtSource(t *testing.T) {
     raw:=string(p.Compiler.files["src/go/main.rs"])
     if strings.Count(raw,"std::process::exit(2)")!=2||strings.Count(raw,"crate::go_interface_std::print_bytes(")!=2||
         strings.Count(raw,"crate::go_fmt_scalar::print_discard(")!=2||!strings.Contains(raw,"crate::typed_ir_goexit::with_defers"){t.Fatal("different actual emitted official fmt/defer/assertion source")}
+    // Check the physical registrations, not just the presence of a
+    // defer region wrapper. The target comes from the actual already
+    // checked direct registration above, never an arbitrary text match.
+    naming:=irRustEmitter{p:p}
+    for key,op:=range deferSites{
+        frame,target:=key.f,p.Function(op.Symbol)
+        marker:="pub fn "+naming.unqualified(frame.Symbol)+"("
+        if strings.Count(raw,marker)!=1{t.Fatal("actual unique emitted defer helper missing")}
+        body:=raw[strings.Index(raw,marker):]
+        if next:=strings.Index(body,"\npub fn ");next>=0{body=body[:next]}
+        const push="go_deferred.push(Box::new(move || {\n"
+        if strings.Count(body,"crate::typed_ir_goexit::with_defers")!=1||strings.Count(body,push)!=1{
+            t.Fatal("actual helper must own exactly one emitted defer registration",frame.Symbol)
+        }
+        tail:=body[strings.Index(body,push)+len(push):]
+        end:=strings.Index(tail,"\n}));")
+        if end<0{t.Fatal("actual defer queue closure termination missing",frame.Symbol)}
+        queued:=tail[:end]
+        targetCall:="let _ = "+naming.symbol(target.Symbol)+"("
+        if strings.Count(queued,targetCall)!=1||strings.Count(body,targetCall)!=1{
+            t.Fatal("actual emitted queue target differs from checked registration",frame.Symbol,target.Symbol)
+        }
+        other:=frames["addInt"];if other==target{other=frames["addDotDotDot"]}
+        if strings.Contains(queued,naming.symbol(other.Symbol)+"("){t.Fatal("actual queue invokes another helper target")}
+    }
     var manifest struct{Schema,Backend string; Files []Entry}
     if data:=p.Compiler.files["go2rust-manifest.json"];len(data)==0||json.Unmarshal(data,&manifest)!=nil||
         manifest.Schema!="go2rust-manifest/v1"||manifest.Backend!="typed-ir"||len(manifest.Files)!=1{t.Fatal("different actual source manifest")}
