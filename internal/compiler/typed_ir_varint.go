@@ -2,7 +2,8 @@ package compiler
 
 // Generic direct native stock encoding/binary.Uvarint and Varint, and
 // PutUvarint only on an independently proved sufficient sampled slice
-// or exact checked whole-formal length guard.
+// or exact checked whole-formal length guard, and AppendUvarint only
+// under a checked immutable whole-formal spare-capacity guard.
 // The same binary source authenticator owns these exact sites, not
 // arbitrary other binary functions or mutating/streaming varint APIs.
 
@@ -58,6 +59,7 @@ func authenticateTypedIRVarintSource(profile *typedIRStockProfile)(*typedIRVarin
 type typedIRVarintOperation struct {
     signed bool
     put bool
+    appendU bool
     value types.Type
 }
 
@@ -73,6 +75,7 @@ func typedIRVarintSignature(fn *types.Func)(typedIRVarintOperation,bool,error){
     case "Uvarint":op.value=types.Typ[types.Uint64]
     case "Varint":op.signed,op.value=true,types.Typ[types.Int64]
     case "PutUvarint":op.put,op.value=true,types.Typ[types.Uint64]
+    case "AppendUvarint":op.appendU,op.value=true,types.Typ[types.Uint64]
     default:return op,false,nil
     }
     sig,ok:=fn.Type().(*types.Signature)
@@ -85,6 +88,12 @@ func typedIRVarintSignature(fn *types.Func)(typedIRVarintOperation,bool,error){
             !types.Identical(sig.Params().At(0).Type(),byts)||!types.Identical(sig.Params().At(1).Type(),op.value)||
             !types.Identical(sig.Results().At(0).Type(),types.Typ[types.Int]){
             return op,true,fmt.Errorf("canonical binary PutUvarint signature differs")
+        }
+    }else if op.appendU{
+        if sig.Params().Len()!=2||sig.Results().Len()!=1||
+            !types.Identical(sig.Params().At(0).Type(),byts)||!types.Identical(sig.Params().At(1).Type(),op.value)||
+            !types.Identical(sig.Results().At(0).Type(),byts){
+            return op,true,fmt.Errorf("canonical binary AppendUvarint signature differs")
         }
     }else if sig.Params().Len()!=1||sig.Results().Len()!=2||
         !types.Identical(sig.Params().At(0).Type(),byts)||
@@ -131,7 +140,7 @@ func(q *typedIRVarintProvider) checkCall(f *IRFunction,block IRBlockID,index int
     if err!=nil{return op,err}
     byts:=types.NewSlice(types.Typ[types.Uint8])
     inputs,results:=1,2
-    if op.put{inputs,results=2,1}
+    if op.put||op.appendU{inputs,results=2,1}
     if !ok||fn.Pkg()!=q.stock||i.Op!=IRCall||i.Callee!=0||i.Receiver!=IRReceiverNone||
         i.Closure!=0||i.Spread||i.Ellipsis||len(i.Places)!=0||len(i.FieldPath)!=0||
         len(i.Inputs)!=inputs||(len(i.Results)!=0&&len(i.Results)!=results)||
@@ -142,6 +151,15 @@ func(q *typedIRVarintProvider) checkCall(f *IRFunction,block IRBlockID,index int
     declaration,callable:=typedIRStockFunctionSignatures(fn,q.program.Types[i.Type].Go)
     if declaration==nil||callable==nil||!types.Identical(declaration,callable){
         return op,irUnsupported(i.Span,"canonical binary varint callable signature differs")
+    }
+    if op.appendU{
+        if len(i.Results)!=1||!q.valueMatches(f,i.Inputs[1],op.value)||!q.valueMatches(f,i.Results[0],byts){
+            return op,irUnsupported(i.Span,"canonical binary AppendUvarint scalar argument or result differs")
+        }
+        if !q.appendSufficientGuard(f,block,index,i,fn){
+            return op,irUnsupported(i.Span,"canonical binary AppendUvarint requires a proved exact immutable whole-formal spare-capacity guard")
+        }
+        return op,nil
     }
     if op.put{
         if !q.valueMatches(f,i.Inputs[1],op.value)||
@@ -188,9 +206,12 @@ func prepareTypedIRVarintProvider(p *IRProgram,profile *typedIRStockProfile)(*ty
             fn,_:=q.symbol(i.Symbol).(*types.Func)
             op,_,err:=typedIRVarintSignature(fn)
             if err!=nil{return nil,err}
-            if op.put&&i.Op==IRCall&&q.putIndexes[f]==nil{
+            if (op.put||op.appendU)&&i.Op==IRCall&&q.putIndexes[f]==nil{
                 frame,err:=q.newPutFrameIndex(f,fn)
-                if err!=nil{return nil,irUnsupported(i.Span,err.Error())}
+                if err!=nil{
+                    if op.appendU{return nil,irUnsupported(i.Span,"canonical binary AppendUvarint requires a proved exact immutable whole-formal spare-capacity guard")}
+                    return nil,irUnsupported(i.Span,err.Error())
+                }
                 q.putIndexes[f]=frame
             }
             if _,err:=q.checkCall(f,block.ID,index,i);err!=nil{return nil,err}
@@ -233,6 +254,21 @@ func(q *typedIRVarintProvider) instruction(e irRustEmitter,i IRInstr)(string,boo
     input,err:=e.valueType(i.Inputs[0]);if err!=nil{return "",true,err}
     rust,err:=e.rustType(input);if err!=nil{return "",true,err}
     if rust!="crate::go_memory::Slice<u8>"{return "",true,irUnsupported(i.Span,"binary varint input differs from actual byte slice representation")}
+    if op.appendU{
+        scalar,err:=e.valueType(i.Inputs[1]);if err!=nil{return "",true,err}
+        rt,err:=e.rustType(scalar);if err!=nil{return "",true,err}
+        result,err:=e.valueType(i.Results[0]);if err!=nil{return "",true,err}
+        resultRust,err:=e.rustType(result);if err!=nil{return "",true,err}
+        if rt!="u64"||resultRust!="crate::go_memory::Slice<u8>"{
+            return "",true,irUnsupported(i.Span,"binary AppendUvarint scalar or result Rust type differs")
+        }
+        // The exact checked guard proves room for every one of at
+        // most ten original stock byte appends. Clone only the header;
+        // append_values writes the existing backing in order and
+        // extends only the returned descriptor, never its capacity.
+        expression:=fmt.Sprintf("{ let mut __rg_append_varint_buf = (%s).clone(); let mut __rg_append_varint_x = %s; while __rg_append_varint_x >= 0x80u64 { __rg_append_varint_buf = __rg_append_varint_buf.append_values(vec![(__rg_append_varint_x as u8) | 0x80u8], |_, _| panic!(\"checked ordinary no-growth append proof reached growth\")); __rg_append_varint_x >>= 7; } __rg_append_varint_buf.append_values(vec![__rg_append_varint_x as u8], |_, _| panic!(\"checked ordinary no-growth append proof reached growth\")) }",e.value(i.Inputs[0]),e.value(i.Inputs[1]))
+        return e.value(i.Results[0])+" = "+expression+";\n",true,nil
+    }
     if op.put{
         scalar,err:=e.valueType(i.Inputs[1]);if err!=nil{return "",true,err}
         rt,err:=e.rustType(scalar);if err!=nil{return "",true,err}
