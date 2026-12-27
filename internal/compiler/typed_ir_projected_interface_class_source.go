@@ -423,7 +423,10 @@ func(s typedIRProjectedClassIRScope) audit()error{
             typ:=typedIRArchivedOwnerProjectionType(p,value.Type)
             role:=r.pointer(typ)
             if role==nil{
-                if r.related(typ){return fail("unproved related aggregate/callable value")}
+                if r.related(typ){
+                    producer,defined:=rows[value.ID]
+                    return fail(fmt.Sprintf("unproved related aggregate/callable value: frame symbol=%d instance=%d value=%d type=%d checked=%v defined=%t producer=%v span=%+v",f.Symbol,f.Instance,value.ID,value.Type,typ,defined,producer.op.Op,producer.op.Span))
+                }
                 continue
             }
             if !knownFrame{return fail("unproved related source frame")}
