@@ -18,8 +18,8 @@ func TestTypedIROwnedBoolObserverPromotionSource(t *testing.T){
 		t.Helper()
 		root:=t.TempDir()
 		files:=map[string]string{"go.mod":"module example.test/observer-promotion\n\ngo 1.26.0\n",
-			"types.go":"package main\ntype Parent struct { marker int }\ntype Child struct { visible bool; failure error; "+other+" bool }\n",
-			"main.go":"package main\nfunc (c *Child) Healthy() bool { return c.visible && c.failure == nil }\nfunc (c *Child) Shadow() bool { return c.visible && c.failure == nil }\nfunc main(){ c:=Child{visible:true};println(c.Healthy(),c.Shadow()) }\n"}
+			"types.go":"package main\ntype Parent struct { marker int }\ntype Child struct { visible bool; failure error; "+other+" bool; key []byte }\n",
+			"main.go":"package main\nfunc (c *Child) Healthy() bool { return c.visible && c.failure == nil }\nfunc (c *Child) Shadow() bool { return c.visible && c.failure == nil }\nfunc (c *Child) KeyCopy(dst []byte) []byte { v:=c.UnsafeKey(); if v==nil{return nil};return append(dst[:0],v...) }\nfunc (c *Child) UnsafeKey() []byte { if c.key==nil{return nil}; return c.key }\nfunc main(){ c:=Child{visible:true};println(c.Healthy(),c.Shadow()) }\n"}
 		for name,content:=range files{if err:=os.WriteFile(filepath.Join(root,name),[]byte(content),0600);err!=nil{t.Fatal(err)}}
 		p,err:=loadTypedIR(root,".","omit");if err!=nil||p==nil{t.Fatal(err)}
 		pkg:=p.SourcePackage(p.Function(p.Entry).Package)
@@ -111,5 +111,26 @@ func TestTypedIROwnedBoolObserverPromotionSource(t *testing.T){
     }
     rawName:=bytes.Replace(qualified,[]byte("fn valid("),[]byte("fn r#valid("),1)
     if _,_,e:=typedIROwnedHandRustItem(rawName,"valid",true);e==nil{t.Fatal("unapproved raw target identifier")}
+
+    // A separately pinned function already in the complete authored hand
+    // module cannot be relabelled a new independent snapshot provider.
+    existing:=lower
+    existing.OriginalHand=qualified
+    existing.ExpectedOriginalHandSHA256=typedIRManualDigest(qualified)
+    if got,e:=check(f,prior,descriptor,existing);e==nil||got!=nil{t.Fatal("accepted existing retained function as new snapshot")}
+    shadow,_,e:=typedIROwnedV11CheckedOperation(f.p,f.owner,f.child,typedIROwnedV11AdapterSpec{Owner:"child",Function:"Shadow",Mode:"observe_scalar",Hand:"observations",ResultPolicy:"scalar"})
+    if e!=nil{t.Fatal("actual independent retained method source",e)}
+    shadowDescriptor:=typedIROwnedArchiveLibraryOperation{Declaration:shadow.ID,ABISHA256:shadow.ABISHA256,Hand:shadow.Hand,StateAccess:"parent_read_child_read"}
+    if got,e:=typedIROwnedBoolObserverPromotionFor(f.pkg,f.p.Compiler.fs,f.source,f.root,f.fn,prior,[]typedIROwnedArchiveLibraryOperation{descriptor,shadowDescriptor},"generated_healthy","Child","crate::hand_operations::observations",lower);e==nil||got!=nil{t.Fatal("accepted prior retained source descriptor hand role as new snapshot")}
+    // Actual direct read-only checked byte-copy source must reject the
+    // same shared runtime namespace helper collision as the mutable path.
+    copyMember:=types.NewMethodSet(types.NewPointer(f.child)).Lookup(f.pkg.Type,"KeyCopy")
+    if copyMember==nil{t.Fatal("missing exact direct byte copy source")}
+    copyOrigin,ok:=copyMember.Obj().(*types.Func);if !ok{t.Fatal("different actual direct byte copy declaration")}
+    direct,e:=typedIROwnedByteCopyCandidateFor(f.pkg,f.p.Compiler.fs,f.source,copyOrigin,"generated_key_copy","Child","crate::hand_operations::unsafe_key")
+    if e!=nil||direct==nil{t.Fatal("actual valid direct byte-copy candidate",e)}
+    for _,name:=range []string{"checked_derived_read","checked_derived_write"}{
+        if got,e:=typedIROwnedByteCopyCandidateFor(f.pkg,f.p.Compiler.fs,f.source,copyOrigin,name,"Child","crate::hand_operations::unsafe_key");e==nil||got!=nil{t.Fatal("direct copy wrapper shadowed a runtime helper",name)}
+    }
 
 }
