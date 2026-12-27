@@ -1,0 +1,86 @@
+name: Retained original valuelog trailer-strip emitted fragment source verification
+on:
+  pull_request:
+    paths:
+      - '.github/workflows/treedb-valuelog-summary-trailer-strip-fragment-artifact-verification.yml'
+      - 'scripts/verify/verify-treedb-valuelog-summary-trailer-strip-fragment-artifact.py'
+permissions:
+  contents: read
+  actions: read
+concurrency:
+  group: valuelog-summary-trailer-strip-retained-fragment-${{ github.event.pull_request.number }}
+  cancel-in-progress: false
+jobs:
+  retained-original-strip-fragment:
+    name: Optional / retained original valuelog trailer-strip emitted fragment source
+    if: ${{ github.head_ref == 'generic/treedb-valuelog-summary-trailer-strip-fragment-artifact-verification' && github.base_ref == 'generic/frozen-valuelog-strip-retained-base-1af27' && github.event.pull_request.head.repo.full_name == github.repository }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          persist-credentials: false
+          fetch-depth: 2
+      - name: Authenticate actual first retained source proof and exact successor
+        shell: bash
+        env:
+          EVENT_HEAD: ${{ github.event.pull_request.head.sha }}
+        run: |
+          set -euo pipefail
+          export GIT_NO_REPLACE_OBJECTS=1
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          test "$(git rev-parse HEAD^1)" = '1af27b2c68678ff18c79113fa772d33de1284e19'
+          test "$(git rev-parse HEAD^1^{tree})" = '8b1b108503a2e17ef67ca9b340054a5152e876c3'
+          test "$(git rev-parse HEAD^2)" = "$EVENT_HEAD"
+          test "$(git rev-parse HEAD^{tree})" = "$(git rev-parse "$EVENT_HEAD^{tree}")"
+          test "$(git diff --name-only --no-renames HEAD^1 HEAD | LC_ALL=C sort)" = "$(printf '%s\n' '.github/workflows/treedb-valuelog-summary-trailer-strip-fragment-artifact-verification.yml' 'scripts/verify/verify-treedb-valuelog-summary-trailer-strip-fragment-artifact.py' | LC_ALL=C sort)"
+          test "$(git hash-object scripts/verify/verify-treedb-valuelog-summary-trailer-strip-fragment-artifact.py)" = '43337fe3e05a9199b8037ecb967eec9983c705c9'
+          test "$(git hash-object scripts/verify/qualify-treedb-valuelog-summary-trailer-strip-fragment-source.py)" = 'd7a3f5909598cc0d6eed9933b41c688bcefbe22f'
+          test -z "$(git status --porcelain=v1 --untracked-files=all)"
+      - uses: ./.github/actions/toolchain
+      - name: Retrieve only exact first measured diagnostic bytes
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          artifact="$RUNNER_TEMP/valuelog-summary-trailer-strip-first-diagnostics.zip"
+          test ! -e "$artifact"
+          curl --fail --silent --show-error --location --max-time 180 \
+            -H "Authorization: Bearer $GH_TOKEN" -H 'Accept: application/vnd.github+json' \
+            'https://api.github.com/repos/tree-db/rusty-gopher/actions/artifacts/17988864814/zip' -o "$artifact"
+          test "$(wc -c < "$artifact")" = 1495447
+          test "$(sha256sum "$artifact" | cut -d ' ' -f 1)" = '8b4183087e372b6720774dff994760cfb731239379343e3e28d9b8a04c988305'
+      - name: Recheck retained diagnostics and installed pinned public SDK source only
+        id: verify
+        shell: bash
+        run: |
+          set -euo pipefail
+          export GOENV=off GOWORK=off GOFLAGS= GOEXPERIMENT= GOTOOLCHAIN=local GOTELEMETRY=off GOPROXY=off
+          test "$(go env GOVERSION)" = 'go1.26.3'
+          go_root="$(realpath "$(go env GOROOT)")"
+          proof="$RUNNER_TEMP/valuelog-summary-trailer-strip-retained-fragment"
+          test ! -e "$proof"
+          python3 -IB scripts/verify/verify-treedb-valuelog-summary-trailer-strip-fragment-artifact.py \
+            --artifact "$(realpath "$RUNNER_TEMP/valuelog-summary-trailer-strip-first-diagnostics.zip")" \
+            --go-root "$go_root" --out "$proof"
+          test -f "$proof/RESULT.json"
+          test -f "$proof/fragment-proof/endian-read-fragment.json"
+          test -z "$(git status --porcelain=v1 --untracked-files=all)"
+      - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f
+        if: ${{ success() && steps.verify.outcome == 'success' }}
+        with:
+          name: retained-original-valuelog-summary-trailer-strip-fragment-source-proof
+          retention-days: 14
+          if-no-files-found: error
+          path: |
+            ${{ runner.temp }}/valuelog-summary-trailer-strip-retained-fragment/RESULT.json
+            ${{ runner.temp }}/valuelog-summary-trailer-strip-retained-fragment/diagnostics.json
+            ${{ runner.temp }}/valuelog-summary-trailer-strip-retained-fragment/fragment-proof/
+      - name: Preserve bounded exact public generated source bundle
+        if: ${{ success() && steps.verify.outcome == 'success' }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          python3 -IB scripts/verify/qualify-treedb-valuelog-summary-trailer-strip-fragment-source.py \
+            --export-retained-public-source-bundle "$RUNNER_TEMP/valuelog-summary-trailer-strip-retained-fragment"
