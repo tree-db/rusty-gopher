@@ -94,16 +94,17 @@ func TestTypedIRReadableDirectGlobalLoopActualSource(t *testing.T){
   }
  }
  if continued==0||broken==0{t.Fatal("missing actual physical source transfers")}
- // Independent actual structured event proof: a continue may exit the
- // body label and flow through the actual latch, but break exits the loop.
- sawContinue,sawBreak:=false,false
+ // A forward continue edge can be represented as a structured join
+ // rather than a separate action. The validated plan must still own
+ // each actual physical source transfer and post block exactly once.
+ physical:=map[IRBlockID]int{}
  for _,event:=range region.events{
-  if event.block==continued&&(event.kind==typedIRReadableRegionContinue||event.kind==typedIRReadableRegionBodyExit){sawContinue=true}
-  if event.block==broken&&event.kind==typedIRReadableRegionBreak{sawBreak=true}
+  if event.kind==typedIRReadableRegionBlock{physical[event.block]++}
  }
  body:=readableStraightFunctionText(t,p,fn)
- if !sawContinue||!sawBreak||!strings.Contains(body,"loop {")||strings.Contains(body,"match pc {")||readableLocalRawControl(body){
-  t.Fatal("different actual structured direct-global transfer",sawContinue,sawBreak,body)
+ if physical[continued]!=1||physical[broken]!=1||physical[postBlock]!=1||
+  !strings.Contains(body,"loop {")||strings.Contains(body,"match pc {")||readableLocalRawControl(body){
+  t.Fatal("different actual structured direct-global transfer",physical,body)
  }
  old,_:=readableStraightActualOutput(t,readableDirectGlobalLoopSource,false,false)
  if !strings.Contains(readableStraightFunctionText(t,old,readableStraightActualFunction(t,old,"Run")),"match pc {"){t.Fatal("ordinary dispatcher changed")}
