@@ -39,6 +39,8 @@ func (g *Gate) Open(x,y int)(View,error){
 func main(){
     a,b:=NewGate(20,false),NewGate(40,true)
     first,e:=a.Open(3,4)
+    var distractor View
+    *(&distractor)=nil
     println(first!=nil,e==nil,first.Value())
     second,e:=b.Open(5,6)
     println(second!=nil,e==nil,second.Value())
@@ -140,6 +142,67 @@ func main(){
             }
         }
         t.Fatal("actual selected guard sentinel");return func(){}
+    })
+    // An unrelated address/indirect write exists between the original
+    // wrapper store and the first consumer. Redirect that existing
+    // actual pointer sample to the same-typed first-result local:
+    // ordinary structural verification still succeeds but the source
+    // receipt must refuse the possible local clobber.
+    mainFrame:=p.Function(p.Entry)
+    if mainFrame==nil{t.Fatal("actual ordinary caller frame")}
+    var firstSymbol,distractorSymbol IRSymbolID
+    for _,id:=range mainFrame.Locals{
+        obj,ok:=p.Symbols[id].Object.(*types.Var)
+        if !ok{continue}
+        switch obj.Name(){case "first":firstSymbol=id;case "distractor":distractorSymbol=id}
+    }
+    if firstSymbol==0||distractorSymbol==0||firstSymbol==distractorSymbol||
+        !types.Identical(p.Symbols[firstSymbol].Object.Type(),p.Symbols[distractorSymbol].Object.Type()){
+        t.Fatal("actual distinct same-typed checked source locals")
+    }
+    var firstPlace IRPlaceID
+    for _,place:=range mainFrame.Places[1:]{if place.Kind==IRPlaceSymbol&&place.Symbol==firstSymbol{
+        firstPlace=place.ID;break
+    }}
+    if firstPlace==0{t.Fatal("actual first caller result slot")}
+    var address *IRInstr
+    var addressBlock IRBlockID
+    var addressAt int
+    for bi:=range mainFrame.Blocks{
+        bb:=&mainFrame.Blocks[bi]
+        for at:=range bb.Instrs{
+            op:=&bb.Instrs[at]
+            if op.Op==IRAddress&&len(op.Places)==1&&len(op.Results)==1{
+                place:=mainFrame.Places[op.Places[0]]
+                if place.Kind==IRPlaceSymbol&&place.Symbol==distractorSymbol{
+                    if address!=nil{t.Fatal("duplicate actual unrelated address sample")}
+                    address,addressBlock,addressAt=op,bb.ID,at
+                }
+            }
+        }
+    }
+    if address==nil{t.Fatal("actual unrelated pointer sample")}
+    var indirectStore *IRInstr
+    for at:=addressAt+1;at<len(mainFrame.Blocks[addressBlock].Instrs);at++{
+        op:=&mainFrame.Blocks[addressBlock].Instrs[at]
+        if op.Op==IRStore&&len(op.Places)==1&&len(op.Inputs)==1{
+            place:=mainFrame.Places[op.Places[0]]
+            if place.Kind==IRPlaceDeref&&place.Base==address.Results[0]{
+                if indirectStore!=nil{t.Fatal("duplicate actual unrelated indirect store")}
+                indirectStore=op
+            }
+        }
+    }
+    if indirectStore==nil{t.Fatal("actual unrelated pointer write")}
+    checkMutation("redirect intervening pointer write","IR address-taken caller local",func()func(){
+        saved:=address.Places[0];address.Places[0]=firstPlace
+        return func(){address.Places[0]=saved}
+    })
+    checkMutation("add caller result to intervening multi-store","multi-destination",func()func(){
+        places,inputs:=indirectStore.Places,indirectStore.Inputs
+        indirectStore.Places=append(append([]IRPlaceID(nil),places...),firstPlace)
+        indirectStore.Inputs=append(append([]IRValueID(nil),inputs...),inputs[0])
+        return func(){indirectStore.Places=places;indirectStore.Inputs=inputs}
     })
     // The original verified source receipt is reconstructed after each
     // mutation has been restored. No retained acceptance token survives.

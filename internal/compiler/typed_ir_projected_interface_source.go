@@ -523,6 +523,89 @@ func typedIRProjectedInterfaceLowerIR(f *typedIRProjectedInterfaceFrame,spec typ
     return selected,alternate,nil
 }
 
+// Prove only a private whole local whose address is never observed
+// and which is never captured. Without that premise a direct store
+// census cannot exclude an intervening indirect write through an alias.
+func typedIRProjectedInterfaceCallerStore(p *IRProgram,f *IRFunction,info *types.Info,local *types.Var,symbol IRSymbolID,block IRBlockID,before int)(int,IRValueID,error){
+    fail:=func(reason string)(int,IRValueID,error){return -1,0,fmt.Errorf("projected interface actual caller store custody: %s",reason)}
+    if p==nil||f==nil||f.Body==nil||info==nil||local==nil||symbol==0||int(symbol)>=len(p.Symbols)||
+        p.Symbols[symbol].Global||p.Symbols[symbol].Object!=local||block==0||int(block)>=len(f.Blocks)||
+        before<0||before>=len(f.Blocks[block].Instrs){return fail("actual whole local")}
+    count:=0
+    for _,id:=range f.Locals{
+        if id==0||int(id)>=len(p.Symbols){return fail("actual local symbol roster")}
+        if p.Symbols[id].Object==local{if id!=symbol{return fail("different physical symbol for same checked local")};count++}
+    }
+    if count!=1{return fail("unique actual frame-owned local")}
+    for _,list:=range [][]IRSymbolID{f.Captures,f.CapturedCells,f.Params,f.Results,[]IRSymbolID{f.Receiver}}{
+        for _,id:=range list{
+            if id==symbol||(id!=0&&int(id)<len(p.Symbols)&&p.Symbols[id].Object==local){
+                return fail("captured or non-private caller local")
+            }
+        }
+    }
+    sourceAddress,sourceCapture:=false,false
+    ast.Inspect(f.Body,func(n ast.Node)bool{
+        switch x:=n.(type){
+        case *ast.UnaryExpr:
+            if x.Op==token.AND&&typedIROwnedLifecycleLocal(info,x.X,local){sourceAddress=true}
+        case *ast.FuncLit:
+            ast.Inspect(x.Body,func(node ast.Node)bool{
+                if id,ok:=node.(*ast.Ident);ok&&info.Uses[id]==local{sourceCapture=true}
+                return true
+            })
+            return false
+        }
+        return true
+    })
+    if sourceAddress||sourceCapture{return fail("actual source address-taken or captured caller local")}
+    // Every place ancestry is inspected. No aggregate projection of
+    // the whole interface slot is admitted, nor a second symbol for
+    // the same checked local. Other unrelated private slots may exist.
+    roots:=map[IRPlaceID]bool{}
+    for _,place:=range f.Places[1:]{
+        if place.Kind!=IRPlaceSymbol||place.Symbol==0||int(place.Symbol)>=len(p.Symbols)||
+            p.Symbols[place.Symbol].Object!=local{continue}
+        if place.Symbol!=symbol||place.Parent!=0||place.Base!=0||place.Index!=0||len(place.Field)!=0||
+            !typedIRArchivedOwnerProjectionSame(typedIRArchivedOwnerProjectionType(p,place.Type),local.Type()){
+            return fail("actual canonical whole local place")
+        }
+        roots[place.ID]=true
+    }
+    if len(roots)==0{return fail("missing actual whole local places")}
+    for _,place:=range f.Places[1:]{
+        seen:=map[IRPlaceID]bool{}
+        for parent:=place.Parent;parent!=0;parent=f.Places[parent].Parent{
+            if int(parent)>=len(f.Places)||seen[parent]{return fail("malformed actual place ancestry")}
+            if roots[parent]{return fail("projected caller local place")}
+            seen[parent]=true
+        }
+    }
+    storeAt,declareAt:=-1,-1
+    declared:=0
+    var written IRValueID
+    for _,bb:=range f.Blocks[1:]{for j,i:=range bb.Instrs{
+        if i.Op==IRDeclare&&i.Symbol==symbol{
+            declared++
+            if bb.ID==block{declareAt=j}
+        }
+        for _,place:=range i.Places{
+            if !roots[place]{continue}
+            switch i.Op{
+            case IRLoad:
+                if len(i.Places)!=1||len(i.Inputs)!=0||len(i.Results)!=1{return fail("unexpected caller local load")}
+            case IRStore:
+                if len(i.Places)!=1||len(i.Inputs)!=1||len(i.Results)!=0{return fail("multi-destination or malformed caller local store")}
+                if bb.ID==block&&j<before{storeAt=j;written=i.Inputs[0]}
+            case IRAddress:return fail("actual IR address-taken caller local")
+            default:return fail("unclassified physical caller local place use")
+            }
+        }
+    }}
+    if declared!=1||declareAt<0||storeAt<=declareAt||written==0{return fail("actual same-block declaration and reaching direct store before receiver")}
+    return storeAt,written,nil
+}
+
 func typedIRProjectedInterfaceAdapters(p *IRProgram,q *typedIRInterfacePlanner,public types.Type,wrapper IRSymbolID,alternatives ...*typedIRProjectedInterfaceAlternative)error{
     fail:=func(reason string)error{return fmt.Errorf("projected interface actual caller/adapter: %s",reason)}
     wrapperFrame:=p.Function(wrapper)
@@ -573,15 +656,8 @@ func typedIRProjectedInterfaceAdapters(p *IRProgram,q *typedIRInterfacePlanner,p
             if slot.Kind!=IRPlaceSymbol||slot.Symbol==0||p.Symbols[slot.Symbol].Object!=local||p.Symbols[slot.Symbol].Global{
                 return fail("actual same checked public local result slot")
             }
-            storeAt:=-1
-            var written IRValueID
-            for j:=0;j<read.i;j++{
-                i:=bb.Instrs[j]
-                if i.Op!=IRStore||len(i.Places)!=1||len(i.Inputs)!=1{continue}
-                place:=f.Places[i.Places[0]]
-                if place.Kind==IRPlaceSymbol&&place.Symbol==slot.Symbol{storeAt=j;written=i.Inputs[0]}
-            }
-            if storeAt<0{return fail("actual unique reaching same-block store before consumer")}
+            storeAt,written,e:=typedIRProjectedInterfaceCallerStore(p,f,pkg.Info,local,slot.Symbol,bb.ID,read.i)
+            if e!=nil{return e}
             made:=rows[written]
             if made.b!=bb.ID||made.i>=storeAt||made.op.Op!=IRCall||len(made.op.Results)!=2||
                 made.op.Results[0]!=written||made.op.Callee==0||made.op.Instance!=0||made.op.Symbol!=0{
