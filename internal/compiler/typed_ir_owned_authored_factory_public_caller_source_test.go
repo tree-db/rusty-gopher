@@ -1,0 +1,203 @@
+package compiler
+
+import (
+    "go/types"
+    "reflect"
+    "strings"
+    "testing"
+)
+
+// A fresh actual repository-local checked source-author graph (not a
+// historical original module or runtime). It proves two private factory
+// candidates, both actual source-returned concrete method rosters, and a
+// selected-only direct public local caller. No executable owner, interface
+// box, class, lower effect, error identity or lifetime is admitted.
+func TestTypedIROwnedAuthoredFactoryAndSelectedPublicCallerSource(t *testing.T){
+    archiveTestProfile(t)
+    source:=[]byte(`package main
+import ("errors"; "sync/atomic"; "example.test/middle")
+var _ = middle.SelectedMarker
+type Config struct{ Dir string }
+type Parent struct { closed atomic.Bool; tree *Tree; other *Tree }
+type Root struct { kind int }
+func (r *Root) Kind() int { return r.kind }
+const AlternateClass=7
+type Tree struct { root Root }
+type Public interface {
+    Valid() bool
+    KeyCopy([]byte) []byte
+    ValueCopy([]byte) []byte
+    Next()
+    Error() error
+}
+type Wide interface {
+    Valid() bool
+    KeyCopy([]byte) []byte
+    ValueCopy([]byte) []byte
+    Next()
+    Error() error
+    UnsafeKey() []byte
+}
+type Cursor struct { visible bool; failure error; key []byte }
+func (c *Cursor) Valid() bool { return c.visible&&c.failure==nil }
+func (c *Cursor) KeyCopy(dst []byte) []byte { v:=c.UnsafeKey(); if v==nil{return nil};return append(dst[:0],v...) }
+func (c *Cursor) ValueCopy(dst []byte) []byte { return append(dst[:0],c.key...) }
+func (c *Cursor) Next() { c.visible=false }
+func (c *Cursor) Error() error { return c.failure }
+func (c *Cursor) UnsafeKey() []byte { if c.key==nil{return nil};return c.key }
+func (c *Cursor) Close() error { return nil }
+type otherCursor struct { key []byte }
+func (c *otherCursor) Valid() bool{return false}
+func (c *otherCursor) KeyCopy(dst []byte) []byte{return append(dst[:0],c.key...)}
+func (c *otherCursor) ValueCopy(dst []byte) []byte{return append(dst[:0],c.key...)}
+func (c *otherCursor) Next(){}
+func (c *otherCursor) Error() error{return nil}
+func (c *otherCursor) UnsafeKey() []byte{return c.key}
+func (tr *Tree) alternate(root *Root) (*otherCursor,error) {
+    if root.Kind()!=AlternateClass { return nil,nil }
+    return &otherCursor{},nil
+}
+func (tr *Tree) cursor(start,end []byte) Wide {
+    alternate,err:=tr.alternate(&tr.root)
+    if err==nil&&alternate!=nil {return alternate}
+    return &Cursor{visible:true,key:start}
+}
+func (tr *Tree) Iterator(start,end []byte) Wide { return tr.cursor(start,end) }
+func (tr *Tree) ReverseIterator(start,end []byte) Wide { return tr.cursor(start,end) }
+var ErrClosed=errors.New("closed")
+func Open(c Config)(*Parent,error){return &Parent{},nil}
+func (p *Parent) Get(k []byte)([]byte,error){return nil,nil}
+func (p *Parent) Has(k []byte)(bool,error){return false,nil}
+func (p *Parent) Iterator(start,end []byte)(Public,error) {
+    if p==nil||p.closed.Load(){return nil,ErrClosed}
+    return p.tree.Iterator(start,end),nil
+}
+func (p *Parent) ReverseIterator(start,end []byte)(Public,error) {
+    if p==nil||p.closed.Load(){return nil,ErrClosed}
+    return p.tree.ReverseIterator(start,end),nil
+}
+func (p *Parent) Close()error{return nil}
+func observe_public(it Public)(bool,[]byte,bool,bool){
+    initial:=it.Valid()
+    key:=it.KeyCopy(nil)
+    it.Next()
+    return initial,key,it.Valid(),it.Error()==nil
+}
+func main(){}
+`)
+    root:=archiveTestMakeFixture(t,archiveTestVariation{mainModule:"example.test/owned-factory-caller",main:string(source),
+        base:"package base\nconst Marker = 1\n",middle:"package middle\nimport \"example.test/base\"\nconst SelectedMarker = base.Marker\n"})
+    p,err:=loadTypedIROwnedArchiveAuthor(root,".")
+    if err!=nil||p==nil{t.Fatal("fresh neutral actual checked source author",err)}
+    const path="example.test/owned-factory-caller"
+    owner,err:=typedIROwnedV11CheckedNamed(p,path,"Parent");if err!=nil{t.Fatal(err)}
+    child,err:=typedIROwnedV11CheckedNamed(p,path,"Cursor");if err!=nil{t.Fatal(err)}
+    alternate,err:=typedIROwnedV11CheckedNamed(p,path,"otherCursor");if err!=nil{t.Fatal(err)}
+    tree,err:=typedIROwnedV11CheckedNamed(p,path,"Tree");if err!=nil{t.Fatal(err)}
+    pkg:=p.SourcePackage(p.packageIDs[owner.Obj().Pkg()])
+    if pkg==nil||pkg.Type!=owner.Obj().Pkg(){t.Fatal("actual neutral source package")}
+    record:=owner.Underlying().(*types.Struct)
+    treeField,otherField:=record.Field(1),record.Field(2)
+    if treeField.Name()!="tree"||otherField.Name()!="other"||!types.Identical(treeField.Type(),otherField.Type()){t.Fatal("actual same-typed neutral fields")}
+    rootError,ok:=pkg.Type.Scope().Lookup("ErrClosed").(*types.Var);if !ok{t.Fatal("actual neutral error root")}
+    observe,ok:=pkg.Type.Scope().Lookup("observe_public").(*types.Func);if !ok{t.Fatal("actual neutral local caller")}
+    sourcePin:=typedIRManualDigest(source)
+    handPin:=typedIRManualDigest([]byte("neutral source-only hand provenance"))
+    cargoPin:=typedIRManualDigest([]byte("neutral source-only Cargo provenance"))
+    lockPin:=typedIRManualDigest([]byte("neutral source-only lock provenance"))
+    m:=typedIROwnedV11Manifest{Schema:typedIROwnedV11Schema,SourcePolicy:typedIROwnedV11SourcePolicy,
+        Resource:typedIROwnedV7ResourceSpec{Package:path,Type:"Parent",GoFile:"same.go",GoSHA256:sourcePin,RustFile:"hand.rs",RustSHA256:handPin,State:"ParentState"},
+        Child:typedIROwnedV10ChildSpec{Package:path,Type:"Cursor",GoFile:"same.go",GoSHA256:sourcePin,State:"ChildState"},
+        HandAssets:[]typedIROwnedV11HandAsset{{RustFile:"hand.rs",RustSHA256:handPin,Module:"hand_operations"}},
+        Cargo:typedIROwnedV11CargoInput{ManifestFile:"Cargo.toml",ManifestSHA256:cargoPin,LockFile:"Cargo.lock",LockSHA256:lockPin},
+        ErrorRoots:[]typedIROwnedV7RootSpec{{Variable:"ErrClosed",GoFile:"same.go",GoSHA256:sourcePin}}}
+    visible:=[]typedIROwnedV11ByteInput{{Parameter:0,Mode:"synchronous_readonly",Maximum:16}}
+    retained:=[]typedIROwnedV11ByteInput{{Parameter:0,Mode:"retained_fresh_bound",Maximum:16},{Parameter:1,Mode:"retained_fresh_bound",Maximum:16}}
+    rows:=[]struct{owner,name,mode,hand,result,access string; fields []typedIROwnedProjectionFieldSpec; inputs []typedIROwnedV11ByteInput}{
+        {"parent","Open","construct_owned_projected","open_fields","owned_pointer","construct_owner",[]typedIROwnedProjectionFieldSpec{{Name:"Dir",Mode:"raw_string_bytes"}},nil},
+        {"parent","Get","read_owned_observed","get","observer_owned_bytes","owner_read",nil,visible},
+        {"parent","Has","read_scalar_error","has","scalar_error","owner_read",nil,visible},
+        {"parent","Iterator","derive_interface","iterator","selected_concrete_with_runtime_guard","owner_read_derive",nil,retained},
+        {"parent","ReverseIterator","derive_interface","reverse_iterator","selected_concrete_with_runtime_guard","owner_read_derive",nil,retained},
+        {"parent","Close","retire_idempotent_checked","close_parent","source_error_roots","owner_retire",nil,nil},
+        {"child","Valid","observe_scalar","valid","scalar","parent_read_child_read",nil,nil},
+        {"child","Next","operate_void","next","void","parent_read_child_write",nil,nil},
+        {"child","Error","observe_error","error","source_error_roots","parent_read_child_read",nil,nil},
+        {"child","KeyCopy","generated_method","","original_generated_owned_copy","",nil,nil},
+        {"child","ValueCopy","generated_method","","original_generated_owned_copy","",nil,nil},
+        {"child","UnsafeKey","read_view_single","unsafe_key","transient_readonly_observer","parent_read_child_read",nil,nil},
+        {"child","Close","retire_checked","close_child","source_error_roots","child_retire",nil,nil},
+    }
+    descriptors:=map[string]typedIROwnedArchiveLibraryOperation{}
+    for _,r:=range rows{
+        checked,decl,e:=typedIROwnedV11CheckedOperation(p,owner,child,typedIROwnedV11AdapterSpec{Owner:r.owner,Function:r.name,Mode:r.mode,Hand:r.hand,
+            ResultPolicy:r.result,ProjectedFields:r.fields,ByteInputs:r.inputs})
+        if e!=nil||decl==nil||checked.GoFile!="same.go"||checked.GoSHA256!=sourcePin{t.Fatalf("actual neutral operation %s/%s: %v",r.owner,r.name,e)}
+        if r.hand!=""{descriptors[checked.ID]=typedIROwnedArchiveLibraryOperation{Declaration:checked.ID,ABISHA256:checked.ABISHA256,Hand:r.hand,StateAccess:r.access}}
+        checked.ABISHA256=""
+        m.Adapters=append(m.Adapters,checked)
+    }
+    authored,report:=typedIROwnedV11Author(p,m)
+    if report==nil||len(report.Refusals)!=0||len(authored.Adapters)!=len(rows){t.Fatalf("actual neutral source author refusal %+v",report)}
+    methods:=func(n *types.Named,name string)*types.Func{
+        t.Helper();x:=types.NewMethodSet(types.NewPointer(n)).Lookup(n.Obj().Pkg(),name)
+        if x==nil||len(x.Index())!=1{t.Fatal("missing exact neutral method",name)}
+        f,ok:=x.Obj().(*types.Func);if !ok{t.Fatal("different exact neutral method",name)};return f
+    }
+    classes:=[]*types.Named{child,alternate}
+    directions:=[]string{"Iterator","ReverseIterator"}
+    var projections []*typedIROwnedFactoryPublicProjection
+    for i,d:=range directions{
+        origin,lower:=methods(owner,d),methods(tree,d)
+        contract,e:=typedIROwnedLifecycleContractFor(p,owner,origin,"derive_owned_interface",child);if e!=nil{t.Fatal(e)}
+        candidate,e:=typedIROwnedForwardedFactorySourceFor(p,contract,"closed",rootError,treeField,lower)
+        if e!=nil||candidate==nil||candidate.FieldOrdinal!=1||!reflect.DeepEqual(candidate.ArgumentOrdinals,[]int{0,1})||
+            candidate.PublicInterface!=path+"#Public"||candidate.LowerInterface!=path+"#Wide"||
+            candidate.Factory.SelectedConcrete!=path+"#Cursor"||candidate.Factory.ExcludedClassValue!="7"||
+            len(candidate.Factory.Inventory.ConcreteAlternatives)!=2||candidate.Factory.Inventory.OwnershipAuthority||
+            !candidate.NeedsIndependentFactoryAdmission||!candidate.NeedsIndependentOwnerGuard||
+            !candidate.NeedsIndependentLiveParentChild||!candidate.NeedsIndependentErrorIdentity{t.Fatalf("actual neutral directional factory source %s: %v",d,e)}
+        var prior typedIROwnedV11AdapterSpec
+        count:=0
+        for _,r:=range authored.Adapters{if r.ID==candidate.Declaration{prior=r;count++}}
+        if count!=1||descriptors[prior.ID].ABISHA256!=prior.ABISHA256{t.Fatal("actual prior authored factory source row",d)}
+        names:=typedIROwnedForwardedFactoryRenderNames{Wrapper:"generated_"+strings.ToLower(d),ParentHandle:"Parent",ChildHandle:"Child",
+            RootRole:"RootRole",HandModule:"hand_operations",ClosedObserver:"observe_closed",SelectedClassObserver:"admit_class",LowerFactory:prior.Hand}
+        rendered,e:=typedIROwnedForwardedFactoryRenderFor(p,contract,"closed",rootError,treeField,lower,prior,descriptors[prior.ID],authored.ErrorRoots[0],names)
+        if e!=nil||rendered==nil||rendered.ExecutableOwnerAdmission||!reflect.DeepEqual(rendered.Checked,candidate)||
+            !rendered.NeedsIndependentRetainedFreshBoundAdmission||!rendered.NeedsIndependentPublicInterfaceBox||
+            !rendered.NeedsIndependentOriginalErrorIdentity||!rendered.NeedsIndependentLiveOwnerAndClass||
+            !strings.Contains(rendered.Rust,"admit_class(state)")||!strings.Contains(rendered.Rust,"crate::hand_operations::"+prior.Hand+"(state, start, end)"){t.Fatalf("actual private neutral render %s: %v",d,e)}
+        projection,e:=typedIROwnedFactoryPublicProjectionFor(p,contract,"closed",rootError,treeField,lower,classes)
+        if e!=nil||projection==nil||len(projection.Public.Members)!=5||len(projection.Lower.Members)!=6||len(projection.Classes)!=2||
+            !projection.NeedsIndependentPublicBox||!projection.NeedsIndependentLiveClass||!projection.NeedsIndependentMemberABIAndEffects||!projection.NeedsIndependentErrorAndLifetime{
+            t.Fatalf("actual neutral checked class/public source %s: %v",d,e)
+        }
+        projections=append(projections,projection)
+        for _,bad:=range []struct{field *types.Var;fn *types.Func}{{otherField,lower},{treeField,methods(tree,directions[1-i])}}{
+            if got,e:=typedIROwnedForwardedFactorySourceFor(p,contract,"closed",rootError,bad.field,bad.fn);e==nil||got!=nil{t.Fatal("same-typed wrong neutral source field/direction")}
+        }
+        if got,e:=typedIROwnedFactoryPublicProjectionFor(p,contract,"closed",rootError,treeField,lower,[]*types.Named{child});e==nil||got!=nil{t.Fatal("omitted actual alternate source class")}
+    }
+    if len(projections)!=2||projections[0].ProjectionABI==projections[1].ProjectionABI||!reflect.DeepEqual(projections[0].Classes,projections[1].Classes){t.Fatal("actual neutral distinct direction/same class roster")}
+    roles:=typedIROwnedSelectedPublicCallerRoles{"Valid","KeyCopy","Next","Error"}
+    caller,err:=typedIROwnedSelectedPublicCallerFor(p,authored,observe,roles)
+    if err!=nil||caller==nil||caller.PublicInterface!=path+"#Public"||caller.SelectedConcrete!=path+"#Cursor"||len(caller.Members)!=4||
+        caller.GeneralInterfaceBox||caller.ErrorField!="failure"||caller.ErrorOrdinal!=1||!caller.NeedsIndependentLiveSelectedClass||
+        !caller.NeedsIndependentMemberImplementations||!caller.NeedsIndependentErrorNilObservation{t.Fatal("actual checked neutral selected-only public caller",err)}
+    rust,err:=typedIROwnedSelectedPublicCallerRust(caller,typedIROwnedSelectedPublicRenderNames{"readonly_candidate","cursor_candidate","hand_operations","generated_valid","generated_copy","next","error"})
+    if err!=nil||!strings.Contains(rust,"crate::cursor_candidate::generated_copy(&it.child, Slice::default(), classes)")||
+        !strings.Contains(rust,"checked_derived_write(&it.child, policy(), policy(), crate::hand_operations::next)")||
+        !strings.Contains(rust,"checked_derived_read(&it.child, policy(), policy(), crate::hand_operations::error)")||
+        strings.Contains(rust,"InterfaceValue"){t.Fatal("actual neutral private selected source caller render",err)}
+    wrong:=roles;wrong.Copy="ValueCopy"
+    if got,e:=typedIROwnedSelectedPublicCallerFor(p,authored,observe,wrong);e==nil||got!=nil{t.Fatal("same-signature wrong actual neutral source member")}
+    _,_,decl,err:=typedIROwnedLifecycleSource(p,observe);if err!=nil{t.Fatal(err)}
+    decl.Body.List[1],decl.Body.List[2]=decl.Body.List[2],decl.Body.List[1]
+    got,e:=typedIROwnedSelectedPublicCallerFor(p,authored,observe,roles)
+    decl.Body.List[1],decl.Body.List[2]=decl.Body.List[2],decl.Body.List[1]
+    if e==nil||got!=nil{t.Fatal("changed actual neutral copy/move order")}
+    restored,err:=typedIROwnedSelectedPublicCallerFor(p,authored,observe,roles)
+    if err!=nil||!reflect.DeepEqual(restored,caller){t.Fatal("different restored actual neutral source caller",err)}
+    if err=p.checkSourceSnapshot();err!=nil{t.Fatal(err)}
+}
