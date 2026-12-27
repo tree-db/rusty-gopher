@@ -66,12 +66,30 @@ type typedIRArchiveDonorModJSON struct{
     Tool []struct{Path string}
     Ignore []struct{Path string}
 }
-func(p *typedIRArchiveDonorManifestParser) parse(raw []byte,want typedIRArchivedModulePin)(*typedIRArchiveDonorManifestReceipt,error){
+// Complete the expanded parser attempt after all validation and cleanup.
+// A command that exited before its context deadline is not sufficient to
+// certify a successful result returned after the aggregate deadline.
+func typedIRArchiveCompleteParserAttempt(work *typedIRArchiveWorkBudget,started,deadline,completed time.Time,successful bool)error{
+    if work==nil{return nil}
+    elapsed:=completed.Sub(started)
+    work.parserSpend(elapsed)
+    if successful&&(elapsed<0||!completed.Before(deadline)){return fmt.Errorf("expanded archive aggregate donor parser time budget exceeded")}
+    return nil
+}
+func(p *typedIRArchiveDonorManifestParser) parse(raw []byte,want typedIRArchivedModulePin)(receipt *typedIRArchiveDonorManifestReceipt,failure error){
     if p==nil||len(raw)>int(typedIRArchiveGoModMax){return nil,fmt.Errorf("missing bounded authenticated donor manifest")}
     started:=time.Now()
     if p.work!=nil{
         if p.work.parserTimeout()<=0{return nil,fmt.Errorf("expanded archive aggregate donor parser time budget exceeded")}
-        defer func(){p.work.parserSpend(time.Since(started))}()
+        deadline:=started.Add(p.work.parserRemaining)
+        // Registered before subsequent cleanup defers, so this successful
+        // receipt remains withheld until the complete attempt is bounded.
+        defer func(){
+            if err:=typedIRArchiveCompleteParserAttempt(p.work,started,deadline,time.Now(),failure==nil&&receipt!=nil);err!=nil{
+                receipt=nil
+                failure=err
+            }
+        }()
     }
     work,err:=os.MkdirTemp(p.temp,"go2rust-archive-manifest-")
     if err!=nil{return nil,err}
