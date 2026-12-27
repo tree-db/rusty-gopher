@@ -1,0 +1,131 @@
+package compiler
+
+import (
+    "encoding/json"
+    "go/token"
+    "go/types"
+    "os"
+    "path/filepath"
+    "runtime"
+    "strings"
+    "testing"
+)
+
+// Actual selected private receiverless roots. The old local-body
+// report stays unchanged without explicit primitive source rendering.
+func TestTypedIRArchiveFocusedPrimitiveReadFragment(t *testing.T){
+    if runtime.Version()!="go1.26.3"||runtime.GOOS!="linux"||runtime.GOARCH!="amd64"{t.Skip("requires pinned Linux archive source")}
+    archiveTestProfile(t)
+    const source=`package base
+import "unsafe"
+func PrimitiveReadUnenteredUnsafe(p *byte) unsafe.Pointer{return unsafe.Pointer(p)}
+func ReadWord(b []byte,off int) uint16 { _=b[off+1]; return uint16(b[off]) | uint16(b[off+1])<<8 }
+func ReadMask(x []uint16,pos int) uint32 { _=x[pos+2]; return uint32(x[pos]) ^ (uint32(x[pos+2])<<16) }
+func Dynamic(b []byte,off,shift int) uint16 { _=b[off+1]; return uint16(b[off])<<shift }
+func Store(b []byte,off int) uint16 { _=b[off+1]; b[off]=1; return uint16(b[off]) }
+func Local(b []byte,off int) uint16 { _=b[off+1]; x:=b[off]; return uint16(x) }
+func NoDiscard(b []byte,off int) uint16 { return uint16(b[off]) }
+func Address(b []byte,off int) uint16 { _=b[off+1]; return uint16(*(&b[off])) }
+func primitiveReadPrivateNeutralHelper(b []byte,off int) uint16 { return uint16(b[off]) }
+func Call(b []byte,off int) uint16 { _=b[off+1]; return primitiveReadPrivateNeutralHelper(b,off) }
+`
+    app:=archiveTestMakeFixture(t,archiveTestVariation{base:archiveTestBase,main:archiveTestMain,baseMembers:[]archiveTestMember{{"primitive_read.go",source}}})
+    work,e:=filepath.EvalSymlinks(t.TempDir());if e!=nil{t.Fatal(e)}
+    oldArgs:=os.Args;defer func(){os.Args=oldArgs}()
+    run:=func(name,method string,fragment bool)*typedIRArchiveDiagnosticLocalBodyReport{
+        t.Helper()
+        out,diagnostics:=filepath.Join(work,name),filepath.Join(work,name+".json")
+        root:="go.func/v1:example.test/base#"+method
+        args:=[]string{"go2rust","translate","--backend","typed-ir","--source",app,"--package",".","--tests","omit","--postprocess","none","--out",out,
+            "--diagnostics",diagnostics,"--diagnostic-scope","selected","--archive-source-module-limit","24","--archive-admission-census-only",
+            "--archive-admission-focus",root,"--archive-admission-local-body"}
+        if fragment{args=append(args,"--archive-admission-local-fragment")}
+        os.Args=args
+        log,e:=os.Create(filepath.Join(work,name+".stderr"));if e!=nil{t.Fatal(e)}
+        oldStderr:=os.Stderr;got:=0
+        func(){os.Stderr=log;defer func(){os.Stderr=oldStderr}();got=Run()}()
+        if e=log.Close();e!=nil{t.Fatal(e)}
+        raw,e:=os.ReadFile(filepath.Join(work,name+".stderr"));if e!=nil{t.Fatal(e)}
+        var reject Reject
+        if got!=2||json.Unmarshal(raw,&reject)!=nil||reject.Code!="typed-ir-source"{t.Fatalf("different actual source-only stop %d %s",got,raw)}
+        if _,e=os.Lstat(out);!os.IsNotExist(e){t.Fatal("private primitive read emitted ordinary project")}
+        raw,e=os.ReadFile(diagnostics);if e!=nil{t.Fatal(e)}
+        var report typedIRDiagnosticReport
+        if e=json.Unmarshal(raw,&report);e!=nil{t.Fatal(e)}
+        admission:=report.ArchiveAdmission
+        if admission==nil||!admission.Complete||admission.TypecheckStarted||!admission.DiagnosticCensusOnly||admission.DiagnosticFocus!=root||
+            !admission.DiagnosticLocalBody||admission.DiagnosticLocalFragment!=fragment||
+            report.NormalFailure!=reject||report.Stage!="source"||report.GraphState!="not_built"||len(report.Functions)!=0||len(report.OverrideCandidates)!=0{
+            t.Fatal("source-only route acquired ordinary graph authority")}
+        checked:=admission.DiagnosticCheckedSource
+        if checked==nil||!checked.Complete||!checked.CensusOnly||checked.FocusedSourceCalls==nil{t.Fatal("missing actual selected checked source")}
+        focus:=checked.FocusedSourceCalls
+        if focus.Root!=root||!focus.LocalBodyRequested{t.Fatal("different actual focused body")};return focus.LocalBody
+    }
+    for _,method:=range []string{"ReadWord","ReadMask"}{
+        local:=run(method,method,true)
+        if local==nil||local.Status!="local_ir_checked"||local.StartupExpanded||local.EmissionAuthority||len(local.Calls)!=0||
+            local.Fragment==nil||local.Fragment.Status!="fragment_rendered"||local.Fragment.PrimitiveReadReceipt==nil||
+            local.Fragment.Receipt!=nil||local.Fragment.MethodReceipt!=nil||local.Fragment.SearchMethodReceipt!=nil{
+            t.Fatalf("different actual primitive read source fragment %s: %+v",method,local)}
+        frag:=local.Fragment.PrimitiveReadReceipt
+        if len(frag.Params)!=2||len(frag.Results)!=1||frag.Proof.DiscardedReadCount!=1||len(frag.Proof.Rows)!=3||
+            !frag.Proof.Rows[0].Discarded||frag.Proof.Rows[1].Discarded||frag.Proof.Rows[2].Discarded||
+            frag.Proof.ReturnValue==0||frag.StartupAuthority||frag.ApplicationAuthority||frag.PanicIdentityAuthority||
+            frag.RustSHA256!=externalSHA([]byte(frag.Rust))||frag.RuntimeMemorySHA256!=externalSHA([]byte(genericMemoryRuntime))||
+            !strings.HasPrefix(frag.Rust,"pub fn "+frag.RustSymbol+"("){
+            t.Fatal("different exact actual retained primitive source ABI/read coverage")}
+        binary,constants:=0,0
+        for _,op:=range local.InstructionRows{
+            if op.Op=="binary"{if op.Token==""{t.Fatal("missing actual scoped binary token")};binary++}
+            if op.Op=="const"{if op.ScalarConstant==""{t.Fatal("missing actual scoped integer constant")};constants++}
+        }
+        if binary==0||constants==0{t.Fatal("missing actual scoped scalar receipt")}
+    }
+    plain:=run("plain","ReadWord",false)
+    if plain==nil||plain.Status!="local_ir_checked"||plain.Fragment!=nil{t.Fatal("changed default source-only route")}
+    for _,op:=range plain.InstructionRows{if op.Token!=""||op.ScalarConstant!=""{t.Fatal("unexpected new default receiverless scalar metadata")}}
+    for _,method:=range []string{"Dynamic","Store","Local","NoDiscard","Address","Call"}{
+        local:=run("bad-"+method,method,true)
+        if local!=nil&&local.Fragment!=nil&&local.Fragment.PrimitiveReadReceipt!=nil{t.Fatal("unproved adjacent primitive read fragment admitted",method)}
+    }
+}
+
+// Actual ordinary typed IR is used only to exercise the independent
+// source/physical credential (no generated code is compiled or run).
+func TestTypedIRFocusedPrimitiveReadPhysicalIdentity(t *testing.T){
+    const source=`package main
+func read(b []byte,off int) uint16{_=b[off+1];return uint16(b[off])|uint16(b[off+1])<<8}
+func main(){println(read([]byte{1,2},0))}
+`
+    p:=diagnosticCheckedCommand(t,source)
+    b,e:=prepareTypedIRReachableFunctions(p);if e!=nil{t.Fatal(e)}
+    if e=lowerTypedIRInstances(p,b);e!=nil{t.Fatal(e)}
+    if e=verifyTypedIR(p);e!=nil{t.Fatal(e)}
+    var f *IRFunction
+    for _,candidate:=range p.Functions{if p.Symbols[candidate.Symbol].Name=="read"{if f!=nil{t.Fatal("duplicate actual read")};f=candidate}}
+    if f==nil||f.Decl==nil||f.Body==nil{t.Fatal("missing actual checked read root")}
+    info:=p.SourcePackage(f.Package).Info;fn,ok:=info.Defs[f.Decl.Name].(*types.Func)
+    if !ok{t.Fatal("missing checked actual read signature")}
+    plan:=typedIRFocusedPrimitiveReadAST(info,fn.Type().(*types.Signature),f.Body)
+    if plan==nil{t.Fatal("actual checked primitive read source refused")}
+    prove:=func()(*typedIRFocusedPrimitiveReadProof,error){return typedIRFocusedPrimitiveReadPhysical(p,f,info,plan)}
+    positive,e:=prove();if e!=nil||positive==nil||len(positive.Rows)!=3||!positive.Rows[0].Discarded{t.Fatalf("actual physical primitive reads refused: %+v %v",positive,e)}
+    var or,discardAdd *IRInstr
+    block:=&f.Blocks[1]
+    for j:=range block.Instrs{
+        op:=&block.Instrs[j]
+        if op.Op==IRBinary&&op.Token==token.OR{if or!=nil{t.Fatal("duplicate actual typed OR")};or=op}
+        if j<positive.Rows[0].Instruction&&op.Op==IRBinary&&op.Token==token.ADD{if discardAdd!=nil{t.Fatal("duplicate actual discarded index add")};discardAdd=op}
+    }
+    if or==nil||discardAdd==nil||len(or.Inputs)!=2||!types.Identical(p.Types[f.Values[or.Inputs[0]].Type].Go,p.Types[f.Values[or.Inputs[1]].Type].Go){t.Fatal("missing actual same-type bit/discard controls")}
+    mutate:=func(op *IRInstr,change func(*IRInstr)){
+        old:=*op;old.Inputs=append([]IRValueID(nil),op.Inputs...)
+        change(op);verifyErr:=verifyTypedIR(p);proof,err:=prove()
+        *op=old;restored,restoreErr:=prove()
+        if verifyErr!=nil||err==nil||proof!=nil||restoreErr!=nil||restored==nil||verifyTypedIR(p)!=nil{t.Fatal("verifier-valid altered primitive source operand not refused/restored",verifyErr)}
+    }
+    mutate(or,func(op *IRInstr){op.Token=token.XOR})
+    mutate(or,func(op *IRInstr){op.Inputs=append([]IRValueID(nil),op.Inputs[1],op.Inputs[0])})
+    mutate(discardAdd,func(op *IRInstr){op.Token=token.SUB})
+}

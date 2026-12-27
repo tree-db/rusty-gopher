@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
-"""Fresh actual original getUint16LEAt private receiverless local IR attempt, diagnostic only.
+"""Fresh actual original getUint16LEAt private receiverless emitted source, diagnostic only.
 Use exact immutable selected-source setup/roster helpers; independently pin the original receiverless root, two conversions and three indexed source reads, including the discarded bounds read.
-No ordinary startup, emission, native application or Rust execution.
+No ordinary startup, native application, Rust compilation or execution. Explicit private generated source only.
 """
 import argparse
 from collections import Counter
@@ -145,6 +145,64 @@ def verified_read_ir(local,raw):
     return {"indexed_reads":rows,"converted_values":[lo["results"][0],hi["results"][0]],"shift_value":shifted["results"][0],"returned_value":combined["results"][0],
             "discarded_bounds_access_structurally_retained":True,"panic_identity_or_runtime":False}
 
+def verify_primitive_fragment(local,root,physical_rows):
+    outer=local["fragment"]
+    if outer["status"]=="refused":
+        need(isinstance(outer.get("failure"),str) and outer["failure"] and not outer.get("primitive_read_receipt"),"refused private renderer invented source")
+        return {"status":"refused","reason":outer["failure"]}
+    need(outer["status"]=="fragment_rendered" and not outer.get("failure") and not outer.get("receipt") and not outer.get("method_receipt") and not outer.get("search_method_receipt"),
+         "different explicit no-stock receiverless source fragment scope")
+    frag=outer["primitive_read_receipt"];proof=frag["primitive_read_proof"]
+    need(frag["declaration"]==root and frag["startup_authority"] is False and frag["application_authority"] is False and frag["panic_identity_authority"] is False and
+         frag["compiler_memory_runtime_sha256"]=="5257aadd85c53147559d9b7577afa280a0b8da36c96d17300e4ae3cd87154523" and
+         proof["discarded_read_count"]==1 and proof["return_value"]==physical_rows["returned_value"] and len(proof["reads"])==3 and
+         len(frag["params"])==2 and len(frag["results"])==1 and frag["params"][0]["go_type"] in ("[]byte","[]uint8") and
+         frag["params"][0]["rust_type"]=="crate::go_memory::Slice<u8>" and frag["params"][1]=={"go_type":"int","rust_type":"i64"} and
+         frag["results"]==[{"go_type":"uint16","rust_type":"u16"}] and re.fullmatch(r"s_[0-9]+_g_getUint16LEAt",frag["rust_symbol"]),
+         "different exact actual no-stock primitive fragment ABI/runtime/scope")
+    places={r["id"]:r for r in local["place_rows"]}
+    for j,(row,wanted) in enumerate(zip(proof["reads"],physical_rows["indexed_reads"])):
+        expect={"known":True,"go_start":wanted["source"]["go_start"],"go_end":wanted["source"]["go_end"]}
+        need(row["span"]==expect and row["place"]==wanted["place"] and row["value"]==wanted["value"] and
+             row["block"]==wanted["block"] and row["instruction"]==wanted["instruction"] and row["discarded"]==(j==0) and
+             row["base"]==places[row["place"]]["base"] and row["index"]==places[row["place"]]["index"],
+             "different complete actual emitted source read binding")
+    args=[f"mut v_{item['symbol']}_g_{item['name']}: "+abi["rust_type"] for item,abi in zip(local["formal_rows"],frag["params"])]
+    signature="pub fn "+frag["rust_symbol"]+"("+", ".join(args)+") -> u16 {\n"
+    def verify_emitted(raw,digest):
+        need(isinstance(raw,str) and 0<len(raw.encode())<=65536 and sha(raw.encode())==digest and raw.startswith(signature),
+             "different exact emitted private read signature/text")
+        lines=[line for line in raw.split("\n") if line.strip()]
+        position=-1
+        for row in proof["reads"]:
+            expected=f"t_{row['value']} = ((t_{row['base']}).index_place(i64::try_from(t_{row['index']}.clone()).unwrap_or(-1))).load();"
+            need(lines.count(expected)==1 and lines.index(expected)>position,"different exact ordered actual emitted slice read, including discarded access")
+            position=lines.index(expected)
+        need(raw.count(".index_place(")==3 and ".store(" not in raw and
+             lines.count(f"return t_{proof['return_value']}.clone();")==1 and
+             set(re.findall(r"crate::([A-Za-z0-9_]+)::",raw))=={"go_memory"},
+             "different complete actual emitted readonly source/root return/module scope")
+        lo,hi=physical_rows["converted_values"];shift=physical_rows["shift_value"];returned=physical_rows["returned_value"]
+        need(lines.count(f"t_{lo} = (t_{proof['reads'][1]['value']} as u16);")==1 and lines.count(f"t_{hi} = (t_{proof['reads'][2]['value']} as u16);")==1 and
+             lines.count(f"t_{returned} = (t_{lo} | t_{shift});")==1,"different actual emitted checked conversion/or source operands")
+        op=next(r for r in local["instruction_rows"] if shift in r["results"])
+        count=op["inputs"][1];shift_lines=[line for line in lines if line.startswith(f"t_{shift} = ")]
+        need(len(shift_lines)==1 and f"t_{hi} << (t_{count} as u32)" in shift_lines[0] and
+             f"(t_{count} as u128) >= (u16::BITS as u128)" in shift_lines[0],"different actual emitted checked shift/count/width")
+    raw=frag["rust_fragment"];verify_emitted(raw,frag["rust_sha256"])
+    discarded=proof["reads"][0]
+    wanted=f"t_{discarded['value']} = ((t_{discarded['base']}).index_place(i64::try_from(t_{discarded['index']}.clone()).unwrap_or(-1))).load();"
+    removed=raw.replace(wanted,f"t_{discarded['value']} = 0u8;",1)
+    need(removed!=raw,"missing actual emitted discarded-read mutation oracle")
+    try:verify_emitted(removed,sha(removed.encode()))
+    except ProbeError:pass
+    else:raise ProbeError("accepted missing actual discarded bounds read with recomputed source digest")
+    verify_emitted(raw,frag["rust_sha256"])
+    return {"status":"fragment_rendered","rust_symbol":frag["rust_symbol"],"rust_sha256":frag["rust_sha256"],
+            "runtime_memory_sha256":frag["compiler_memory_runtime_sha256"],"reads":proof["reads"],
+            "return_value":proof["return_value"],"discarded_read_control":"same_digest_recomputed_missing_read_refused",
+            "startup_authority":False,"application_authority":False,"panic_identity_authority":False}
+
 def observe_get16(diagnostics,reject,selection,receipt,report,source):
     typed,digest=bounded_json(diagnostics,extent_report=report)
     report["diagnostics_sha256"]=digest;report["compiler_stage"]=typed.get("stage")
@@ -156,7 +214,7 @@ def observe_get16(diagnostics,reject,selection,receipt,report,source):
     need(admission["schema"]=="go2rust-archive-source-admission/v1" and admission["source_preflight_complete"] is True and
         admission["normal_failure"]==reject["detail"] and admission["archive_module_limit"]==24 and
         admission["diagnostic_census_only"] is True and admission["diagnostic_focus"]==ORIGINAL_ID and
-        admission["diagnostic_local_body"] is True and not admission.get("diagnostic_local_fragment") and
+        admission["diagnostic_local_body"] is True and admission["diagnostic_local_fragment"] is True and
         not admission.get("diagnostic_focus_cuts_only") and not admission.get("diagnostic_focus_cut_local_ir") and
         not admission.get("diagnostic_focus_cut_fragment") and admission["typecheck_started"] is False and
         admission["selected_package_rows"]==selection["package_count"] and admission["external_module_pins"]==selection["external_module_count"] and
@@ -193,7 +251,7 @@ def observe_get16(diagnostics,reject,selection,receipt,report,source):
             decls[row["id"]]=row
     raw=physical(source/ORIGINAL).read_bytes()
     focus=checked["focused_source_calls"]
-    need(focus["root"]==ORIGINAL_ID and focus["local_body_requested"] is True and not focus.get("root_cuts_only") and not focus.get("root_cut_local_ir_requested") and
+    need(focus["root"]==ORIGINAL_ID and focus["local_body_requested"] is True and focus["local_fragment_requested"] is True and not focus.get("root_cuts_only") and not focus.get("root_cut_local_ir_requested") and
          not focus.get("root_cut_fragment_requested"),"different exact actual receiverless local body source route")
     root=None
     if ORIGINAL_ID in decls:
@@ -215,13 +273,13 @@ def observe_get16(diagnostics,reject,selection,receipt,report,source):
     report["focus"]={"status":focus["status"],"complete":True,"bodies":1,"sites":focus["sites"]}
     local=focus["local_body"]
     need(local["schema"]=="go2rust-archive-diagnostic-focused-local-ir/v1" and local["root"]==ORIGINAL_ID and local["declaration"]==root and
-         local["startup_expanded"] is False and local["emission_authority"] is False and not local.get("fragment"),
+         local["startup_expanded"] is False and local["emission_authority"] is False and isinstance(local.get("fragment"),dict),
          "different actual receiverless local structural authority")
     report["local_status"]=local["status"];report["local_failure"]=local.get("failure")
     if local["status"]=="refused":
         need(isinstance(local["failure"],str) and local["failure"] and
              all(local.get(k,0)==0 for k in ("blocks","instructions","values","places")) and
-             all(not local.get(k) for k in ("operations","calls","formal_rows","value_rows","place_rows","instruction_rows","returns")),
+             all(not local.get(k) for k in ("operations","calls","formal_rows","value_rows","place_rows","instruction_rows","returns")) and local["fragment"]["status"]=="blocked_by_local_ir",
              "refused local root invented physical rows")
         return "original_get16_local_ir_refused"
     need(local["status"]=="local_ir_checked" and not local.get("failure") and all(type(local[k]) is int and 0<local[k] for k in ("blocks","instructions","values","places")) and
@@ -230,7 +288,8 @@ def observe_get16(diagnostics,reject,selection,receipt,report,source):
          "different complete actual verified receiverless local structural receipt")
     report["local_ir"]={k:local[k] for k in ("blocks","instructions","values","places","operations")}
     report["physical_read_receipts"]=verified_read_ir(local,raw)
-    return "original_get16_local_ir_checked_no_emission"
+    report["fragment"]=verify_primitive_fragment(local,root,report["physical_read_receipts"])
+    return "original_get16_private_fragment_rendered" if report["fragment"]["status"]=="fragment_rendered" else "original_get16_private_fragment_refused"
 
 def main():
     parser = argparse.ArgumentParser()
@@ -246,7 +305,7 @@ def main():
     need(out.is_absolute() and out.parent.resolve(strict=True) == out.parent and
          not out.exists() and not out.is_relative_to(source), "output must be fresh, physical, and outside original checkout")
     out.mkdir(mode=0o700)
-    report = {"schema": "rg-fresh-original-get16-private-local-ir/v1",
+    report = {"schema": "rg-fresh-original-get16-private-fragment/v1",
               "compiler_sha256": sha(compiler.read_bytes()),
               "native_original_executed": False, "rust_application_built_or_executed": False,
               "outcome": "incomplete"}
@@ -371,7 +430,7 @@ def main():
         translated = call([compiler, "translate", "--source", source, "--package", "./cmd/rg-iterator-next-source-probe",
                            "--backend", "typed-ir", "--tests", "omit", "--postprocess", "none",
                            "--out", project, "--diagnostics", diagnostics, "--diagnostic-scope", "selected",
-                           "--archive-source-module-limit", "24", "--archive-admission-census-only", "--archive-admission-focus", ORIGINAL_ID, "--archive-admission-local-body", "--rust-source-map"], source, env, 1200)
+                           "--archive-source-module-limit", "24", "--archive-admission-census-only", "--archive-admission-focus", ORIGINAL_ID, "--archive-admission-local-body", "--archive-admission-local-fragment", "--rust-source-map"], source, env, 1200)
         report["compiler"] = save(translated, out, "translate")
         full_custody(source, receipt)
         need(verify_selected_local_tree(source, report["selection"]["local_source_pins"]) == report["selected_local_tree"],
@@ -383,13 +442,13 @@ def main():
         full_custody(source,receipt)
         need(verify_selected_local_tree(source,report["selection"]["local_source_pins"])==report["selected_local_tree"],
             "changed actual selected source after private root observation")
-        return 0
+        return int(report["outcome"]!="original_get16_private_fragment_rendered")
     except (ProbeError,OSError,ValueError,KeyError,subprocess.TimeoutExpired,zipfile.BadZipFile,RuntimeError) as error:
         report["outcome"]="probe_integrity_or_operation_failure";report["first_reason"]=str(error)
         return exit_code
     finally:
         result=out/"RESULT.json";result.write_text(json.dumps(report,sort_keys=True,indent=2)+"\n")
         print(json.dumps({k:report.get(k) for k in ("outcome","first_reason","first_reject","compiler_stage","diagnostics_sha256",
-            "checked_source","focus","local_status","local_failure","local_ir","source_index_extents","physical_read_receipts","selected_local_tree","native_original_executed","rust_application_built_or_executed")}
+            "checked_source","focus","local_status","local_failure","local_ir","source_index_extents","physical_read_receipts","fragment","selected_local_tree","native_original_executed","rust_application_built_or_executed")}
             |{"result_sha256":sha(result.read_bytes())},sort_keys=True))
 if __name__=="__main__":sys.exit(main())
