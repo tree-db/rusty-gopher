@@ -284,6 +284,121 @@ func main(){
  }
 }
 
+// Go gives an inner pointer-elided literal the checked pointer type;
+// the lowerer finds its concrete element layout before binding keyed
+// fields. Preserve a same-typed direct result under that existing
+// source route, including the original instantiated field identity.
+// A converted pointer-elided aggregate remains outside the separate
+// structural result-conversion representation proof.
+func TestTypedIRRetainedPointerElidedLiteralDestination(t *testing.T){
+ for _,tc:=range []struct{name,rowType string;converted bool}{
+  {"identical-pointer-elided-field","Result",false},
+  {"converted-pointer-elided-field","[]int",true},
+ }{
+  t.Run(tc.name,func(t *testing.T){
+   p,b,_:=typedIRCheckedParentDynamicRegionCommand(t,`package main
+type Result []int
+type Row[T any] struct{ Pad int; Value T }
+type Ledger struct{ Rows Result }
+func(l Ledger) Add(n int) Result{l.Rows[0]+=n;return l.Rows}
+func apply(n int,f func(int) Result) Result{return f(n)}
+func worker(out chan any){out<-uint16(6)}
+func main(){
+ old:=Result{2,3}
+ owner:=Ledger{Rows:old}
+ root:=owner.Add
+ copied:=root
+ out:=make(chan any,1);go worker(out)
+ pair:=[]*Row[`+tc.rowType+`]{{Value:(apply(5,copied))}}
+ println(pair[0].Value[0],old[0],(<-out).(uint16))
+}
+`)
+   entry:=p.Function(p.Entry)
+   if entry==nil{t.Fatal("actual original caller missing")}
+   index:=newTypedIRStaticCallableIndex(b,entry,newTypedIRRecursiveMethodFileIndex(p))
+   if index==nil{t.Fatal("actual checked caller index missing")}
+   var call IRInstr
+   var invocation typedIRStaticCallablePosition
+   for _,block:=range entry.Blocks[1:]{for j,op:=range block.Instrs{
+    if op.Op!=IRCall||op.Callee!=0{continue}
+    target,ok:=typedIRRegionDirectTarget(b,entry,op)
+    if !ok||target==nil||target.Decl==nil||target.Decl.Name.Name!="apply"{continue}
+    if invocation.block!=0{t.Fatal("actual unique selected invocation differs")}
+    call=op;invocation=typedIRStaticCallablePosition{block.ID,j}
+   }}
+   if invocation.block==0||len(call.Results)!=1||len(call.Inputs)!=2{t.Fatal("actual direct helper result missing")}
+   expr,source,_,ok:=index.base.sourceLookup(call.Span,func(e ast.Expr)bool{_,yes:=e.(*ast.CallExpr);return yes})
+   if !ok||source!=index.base.source{t.Fatal("actual original checked invocation missing")}
+   ce:=expr.(*ast.CallExpr)
+   x:=&typedIRRetainedFormalTransferIndex{bindings:b}
+   context:=x.directResultContext(index,ce)
+   if context.literal==nil||context.operand==nil||ast.Unparen(context.operand)!=ce||len(context.literal.Elts)!=1||
+      p.SpanNode(context.operand)==call.Span{t.Fatal("actual original keyed pointer-elided source operand missing")}
+   keyed,ok:=context.literal.Elts[0].(*ast.KeyValueExpr)
+   if !ok||keyed.Value!=context.operand{t.Fatal("actual keyed literal operand differs")}
+   key,ok:=ast.Unparen(keyed.Key).(*ast.Ident)
+   if !ok{t.Fatal("actual checked field key missing")}
+   object,ok:=source.Info.Uses[key].(*types.Var)
+   if !ok||object==nil||!object.IsField(){t.Fatal("actual original checked field object missing")}
+   proof:=&typedIRExplicitReceiverStorage{b:b,p:p,f:entry,index:index,source:source,
+    activeValues:map[IRValueID]bool{},activePlaces:map[IRPlaceID]bool{},operandBlock:invocation.block}
+   originalPointer,ok:=types.Unalias(source.Info.TypeOf(context.literal)).Underlying().(*types.Pointer)
+   concretePointer,yes:=types.Unalias(proof.actual(context.literal)).Underlying().(*types.Pointer)
+   if !ok||!yes{t.Fatal("actual original/concrete checker pointer-elided literal types differ")}
+   original,ok:=types.Unalias(originalPointer.Elem()).Underlying().(*types.Struct)
+   concrete,yes:=types.Unalias(concretePointer.Elem()).Underlying().(*types.Struct)
+   if !ok||!yes||original.NumFields()!=2||concrete.NumFields()!=2||
+      original.Field(1)!=object&&original.Field(1).Origin()!=object.Origin(){
+    t.Fatal("actual checked original instantiated field layout/object differs")
+   }
+   ordinal,ok:=proof.literalField(context.literal,keyed.Key,concrete)
+   destination:=typedIRRetainedCheckedResultDestination(proof,context)
+   if !ok||ordinal!=1||!typedIRMethodSiteIdentical(destination,concrete.Field(1).Type()){
+    t.Fatal("actual checked keyed pointer-elided concrete destination differs")
+   }
+   result:=call.Results[0]
+   actual:=typedIRMethodSiteValueType(p,entry,result)
+   if types.Identical(actual,destination)==tc.converted||!types.AssignableTo(actual,destination){
+    t.Fatal("actual original direct result assignment requirement differs")
+   }
+   frame:=newTypedIRRetainedMethodFrame(index,newTypedIRRetainedMethodCensus(p))
+   if frame==nil||len(frame.inputUses[result])!=1{t.Fatal("actual unique original result use differs")}
+   consumerAt:=frame.inputUses[result][0]
+   value:=result
+   if tc.converted{
+    convert,ok:=frame.instruction(consumerAt)
+    if !ok||convert.Op!=IRConvert||convert.Span!=p.SpanNode(context.operand)||len(convert.Inputs)!=1||
+       convert.Inputs[0]!=result||len(convert.Results)!=1||len(frame.inputUses[convert.Results[0]])!=1{
+     t.Fatal("actual adjacent unsupported pointer-elided contextual conversion differs")
+    }
+    value=convert.Results[0];consumerAt=frame.inputUses[value][0]
+   }
+   consumer,ok:=frame.instruction(consumerAt)
+   if !ok||consumer.Op!=IRComposite||consumer.Span!=p.SpanNode(context.literal)||len(consumer.Results)!=1||
+      len(consumer.Inputs)!=1||consumer.Inputs[0]!=value||len(consumer.CompositeKeys)!=1||
+      len(consumer.CompositeKeys[0])!=1||consumer.CompositeKeys[0][0]!=1||
+      !typedIRMethodSiteIdentical(typedIRMethodSiteValueType(p,entry,consumer.Results[0]),proof.actual(context.literal)){
+    t.Fatal("actual indexed pointer-elided IRComposite selected original field differs")
+   }
+   closures,ok:=prepareTypedIRRegionImmediateClosures(b)
+   if !ok||closures==nil{t.Fatal("actual independent closure source inventory missing")}
+   edges,targets,accepted:=typedIRRegionImmediateMethodsWithClosures(b,closures)
+   if tc.converted{
+    if accepted||edges!=nil||targets!=nil{t.Fatal("converted pointer-elided representation unexpectedly granted")};return
+   }
+   if !accepted||len(edges)!=2||len(targets)!=1||len(closures.retainedMethodCopies)!=1{
+    t.Fatal("actual identical-typed pointer-elided literal should preserve the old direct result source route")
+   }
+   for _,receipt:=range closures.retainedMethodCopies{
+    if receipt==nil||receipt.transfer==nil||receipt.transfer.call!=invocation||receipt.transfer.argument!=1||
+       len(receipt.storage)!=2||receipt.transfer.graph==nil||len(receipt.transfer.graph.calls)!=1{
+     t.Fatal("actual unchanged independently retained callable/formal receipt differs")
+    }
+   }
+  })
+ }
+}
+
 // A distinct ordinary positive command has independently ordered
 // other literal operand calls before and after the actual selected
 // direct call and its parenthesized contextual assignment. It keeps

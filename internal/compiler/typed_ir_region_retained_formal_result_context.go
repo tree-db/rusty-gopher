@@ -64,6 +64,12 @@ func typedIRRetainedCheckedResultDestination(proof *typedIRExplicitReceiverStora
  if literal==nil{return nil}
  actual:=proof.actual(literal)
  if actual==nil{return nil}
+ // The actual Go checker assigns a pointer type to a pointer-
+ // elided nested literal. The lowerer recovers the concrete
+ // element layout before selecting field/index destinations.
+ // This is only that checked destination lookup: the existing
+ // structural result-conversion proof still owns representation.
+ if pointer,ok:=types.Unalias(actual).Underlying().(*types.Pointer);ok{actual=pointer.Elem()}
  var destination types.Type
  for j,el:=range literal.Elts{
   operand:=el

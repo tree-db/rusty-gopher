@@ -36,6 +36,10 @@ func(x *typedIRExplicitReceiverStorage) literalField(literal *ast.CompositeLit,k
  if found!=-1{return found,true}
  original:=x.source.Info.TypeOf(literal)
  if original==nil{return 0,false}
+ // The checker's original nested literal may be pointer-elided,
+ // exactly as the concrete lowering type. Recover its original
+ // field layout before matching the checked key after substitution.
+ if pointer,ok:=types.Unalias(original).Underlying().(*types.Pointer);ok{original=pointer.Elem()}
  template,ok:=types.Unalias(original).Underlying().(*types.Struct)
  if !ok||template.NumFields()!=record.NumFields(){return 0,false}
  for j:=0;j<template.NumFields();j++{
