@@ -307,7 +307,7 @@ func(q *typedIRFocusedRootCutTypeProjection) demand(id IRTypeID,whole bool)error
     return fail()
 }
 
-func(q *typedIRFocusedRootCutTypeProjection) checkedRecordSource(id IRTypeID)(string,string,int,int,string,error){
+func(q *typedIRFocusedRootCutTypeProjection) checkedRecordSource(id IRTypeID,budget *typedIRArchiveFocusBudget)(string,string,int,int,string,error){
     fail:=func()(string,string,int,int,string,error){return "","",0,0,"",fmt.Errorf("different actual projected record source %d",id)}
     typ,ok:=types.Unalias(q.p.Types[id].Go).(*types.Named);if !ok||!q.checkedNamed(typ){return fail()}
     obj:=typ.Obj();owner:=q.l.c.pkgs[obj.Pkg().Path()]
@@ -326,6 +326,9 @@ func(q *typedIRFocusedRootCutTypeProjection) checkedRecordSource(id IRTypeID)(st
     if !ok||tf==nil||tf.Size()!=len(raw.raw)||len(raw.raw)>8<<20{return fail()}
     start,end:=tf.Offset(result.Pos()),tf.Offset(result.End())
     if start<0||end<=start||end>len(raw.raw){return fail()}
+    if budget==nil{return fail()}
+    if err:=budget.spendHash(len(raw.raw));err!=nil{return "","",0,0,"",err}
+    if err:=budget.spendHash(end-start);err!=nil{return "","",0,0,"",err}
     sha:=externalSHA(raw.raw);matches:=0
     for _,row:=range q.entries[obj.Pkg().Path()].Sources{if row.GoFile==raw.logical&&row.SHA256==sha&&row.Bytes==len(raw.raw){matches++}}
     if matches!=1{return fail()}
@@ -345,7 +348,7 @@ func(q *typedIRFocusedRootCutTypeProjection) renderRecords(budget *typedIRArchiv
         canonical,ok3:=shape.Go.Underlying().(*types.Struct)
         if !ok||!ok2||!ok3||shape.Kind!=IRTypeStruct||actual.NumFields()!=len(shape.Fields)||canonical.NumFields()!=len(shape.Fields)||
             !types.Identical(actual,canonical){return fail()}
-        file,sha,start,end,decl,e:=q.checkedRecordSource(id);if e!=nil{return "",nil,e}
+        file,sha,start,end,decl,e:=q.checkedRecordSource(id,budget);if e!=nil{return "",nil,e}
         goText,e:=budget.typeText(q.p.Types[id].Go);if e!=nil{return "",nil,e}
         record:=typedIRFocusedRootCutRecord{Type:id,GoType:goText,GoFile:file,GoSHA256:sha,GoStart:start,GoEnd:end,DeclarationSHA256:decl,RustName:q.e.memoryRecordName(id),
             Disposition:"root_field_projection",Fields:[]typedIRFocusedRootCutField{}}
@@ -377,6 +380,21 @@ func(q *typedIRFocusedRootCutTypeProjection) renderRecords(budget *typedIRArchiv
         rows=append(rows,record)
     }
     return raw.String(),rows,nil
+}
+
+// Recheck the actual source declaration under the same remaining budget
+// as the completed root render. A budget refusal is not a source mismatch.
+func typedIRFocusedRootCutFinalDeclaration(l *typedIRLoader,root *typedIRArchiveFocusDecl,budget *typedIRArchiveFocusBudget)error{
+    fail:=func(reason string)error{return fmt.Errorf("unproved private root-cut Rust fragment: %s",reason)}
+    if l==nil||root==nil||root.owner==nil||budget==nil{return fail("same final physical original root declaration")}
+    if err:=budget.spendHash(len(root.raw.raw));err!=nil{return err}
+    againFileSHA:=externalSHA(root.raw.raw)
+    if againFileSHA!=root.fileSHA{return fail("same final physical original root file")}
+    again,err:=typedIRArchiveDiagnosticSourceDeclarationWithReceipt(l,root.owner,root.file,root.raw,root.decl,root.owner.ImportPath,
+        againFileSHA,budget.spendHash,budget.typeText)
+    if err!=nil{return err}
+    if again!=root.row{return fail("same final physical original root declaration")}
+    return nil
 }
 
 func typedIREmitFocusedRootCutFragment(l *typedIRLoader,entries map[string]*typedIRArchiveDiagnosticSourcePackage,
@@ -562,8 +580,7 @@ func typedIREmitFocusedRootCutFragment(l *typedIRLoader,entries map[string]*type
     raw,err:=e.function(f);if err!=nil{return nil,err}
     if len(raw)==0||len(raw)>128<<10||!strings.HasPrefix(raw,"pub fn "+e.unqualified(f.Symbol)+"<Cut: crate::go_root_cut_abi::RootCuts>(")||
         len(r.rendered)!=len(r.cutCalls)+len(r.methodRefs)+len(r.panicSites)+len(r.errorNilSites){return fail("exact complete private root control and typed cut rendering")}
-    again,err:=typedIRArchiveDiagnosticSourceDeclarationFor(l,plan.root.owner,plan.root.file,plan.root.raw,plan.root.decl,plan.root.owner.ImportPath)
-    if err!=nil||again!=plan.root.row{return fail("same final physical original root declaration")}
+    if err:=typedIRFocusedRootCutFinalDeclaration(l,plan.root,budget);err!=nil{return nil,err}
     // Explicitly bind only the ordinary runtime modules actually
     // referenced by generated body, projected types and trait.
     combined:=raw+typesRust+trait.String()

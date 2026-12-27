@@ -8,6 +8,7 @@ import (
     "os"
     "path/filepath"
     "runtime"
+    "strings"
     "testing"
 )
 
@@ -207,4 +208,40 @@ func main(){ c:=Cursor{stack:make([]Frame,2)};c.next() }
     verifyErr:=verifyTypedIR(p);accepted:=prove()==nil
     indexOp.Token=saved;points[indexValue]=before
     if verifyErr!=nil||accepted||prove()!=nil||verifyTypedIR(p)!=nil{t.Fatal("verifier-valid changed alias operator not refused/restored",verifyErr)}
+}
+
+func TestTypedIRArchiveRootCutFinalDeclarationBudget(t *testing.T){
+    actual:=diagnosticCheckedCommand(t,"package main\nfunc probe(v int) int{return v+1}\nfunc main(){println(probe(0))}\n")
+    owner:=actual.SourcePackage(1);origin:=diagnosticOrigin(t,actual,"probe")
+    if owner==nil||len(owner.Files)!=1||len(actual.Files)!=2{t.Fatal("different actual checked root budget owner")}
+    file:=owner.Files[0];var decl *ast.FuncDecl
+    for _,node:=range file.Decls{if d,ok:=node.(*ast.FuncDecl);ok&&owner.Info.Defs[d.Name]==origin{decl=d}}
+    if decl==nil||decl.Body==nil{t.Fatal("missing actual checked budget root declaration")}
+    raw:=typedIRArchiveDiagnosticPhysicalFile{actual.Files[1].Path,actual.Files[1].Source}
+    l:=&typedIRLoader{c:actual.Compiler}
+    row,e:=typedIRArchiveDiagnosticSourceDeclarationFor(l,owner,file,raw,decl,owner.ImportPath)
+    if e!=nil{t.Fatal("actual checked budget declaration",e)}
+    root:=&typedIRArchiveFocusDecl{owner:owner,file:file,decl:decl,origin:origin,raw:raw,fileSHA:row.GoSHA256,row:row}
+    // The whole file passes; independent declaration/body hashes or the
+    // checked source signature exhaust the remaining budget.
+    declBytes:=row.End-row.Start
+    bodyBytes:=int(decl.Body.End()-decl.Body.Pos())
+    if declBytes<=1||bodyBytes<=1{t.Fatal("different actual budget source extent")}
+    for _,probe:=range []struct{name,reason string;budget typedIRArchiveFocusBudget;charged int}{
+        {"declaration","focused checked source hash bytes exceed bound",typedIRArchiveFocusBudget{hashBytes:typedIRArchiveFocusHashMax-len(raw.raw)-declBytes+1},len(raw.raw)},
+        {"body","focused checked source hash bytes exceed bound",typedIRArchiveFocusBudget{hashBytes:typedIRArchiveFocusHashMax-len(raw.raw)-declBytes-bodyBytes+1},len(raw.raw)+declBytes},
+        {"signature","focused checked type display exceeds bound",typedIRArchiveFocusBudget{typeBytes:typedIRArchiveFocusTypeBudgetMax-1},len(raw.raw)+declBytes},
+    }{
+        t.Run(probe.name,func(t *testing.T){
+            before:=probe.budget.hashBytes
+            if e:=typedIRFocusedRootCutFinalDeclaration(l,root,&probe.budget);e==nil||e.Error()!=probe.reason||
+                probe.budget.hashBytes-before!=probe.charged{t.Fatalf("different actual budget refusal or charging: %v",e)}
+        })
+    }
+    if e=typedIRFocusedRootCutFinalDeclaration(l,root,&typedIRArchiveFocusBudget{});e!=nil{t.Fatal("actual adequate-budget root recheck",e)}
+    root.row.Signature+=" changed"
+    e=typedIRFocusedRootCutFinalDeclaration(l,root,&typedIRArchiveFocusBudget{})
+    root.row=row
+    if e==nil||!strings.Contains(e.Error(),"same final physical original root declaration")||
+        typedIRFocusedRootCutFinalDeclaration(l,root,&typedIRArchiveFocusBudget{})!=nil{t.Fatal("different actual declaration mismatch/refusal restore",e)}
 }
