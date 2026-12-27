@@ -81,14 +81,19 @@ func typedIRReadableBranchSources(p *IRProgram,fn *IRFunction,branchOnly map[IRV
  if len(branchOnly)==0{return true}
  pkg:=p.SourcePackage(fn.Package)
  if pkg==nil||pkg.Info==nil{return false}
- source:=make(map[IRSpan]*ast.IfStmt)
+ source:=make(map[IRSpan]ast.Expr)
  valid:=true
  ast.Inspect(fn.Body,func(n ast.Node)bool{
   if _,ok:=n.(*ast.FuncLit);ok{return false}
-  if q,ok:=n.(*ast.IfStmt);ok{
-   span:=p.Span(fn.File,q)
+  var condition ast.Expr
+  switch q:=n.(type){
+  case *ast.IfStmt:condition=q.Cond
+  case *ast.ForStmt:condition=q.Cond
+  }
+  if condition!=nil{
+   span:=p.Span(fn.File,n)
    if source[span]!=nil{valid=false;return false}
-   source[span]=q
+   source[span]=condition
   }
   return valid
  })
@@ -99,7 +104,7 @@ func typedIRReadableBranchSources(p *IRProgram,fn *IRFunction,branchOnly map[IRV
   q:=source[entry.Term.Span]
   delete(source,entry.Term.Span)
   if q==nil||!typedIRReadableUntypedBool(p,value.Type){return false}
-  expr,ok:=ast.Unparen(q.Cond).(*ast.BinaryExpr)
+  expr,ok:=ast.Unparen(q).(*ast.BinaryExpr)
   if !ok||!typedIRReadableComparison(expr.Op)||p.Span(fn.File,expr)!=value.Span||
    pkg.Info.TypeOf(expr)==nil||!types.Identical(pkg.Info.TypeOf(expr),p.Types[value.Type].Go){return false}
   producers:=0
