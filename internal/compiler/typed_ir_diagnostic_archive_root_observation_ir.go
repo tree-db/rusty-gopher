@@ -62,6 +62,7 @@ type typedIRArchiveRootObservationIRReport struct{
     ExecutionAuthority bool `json:"execution_authority"`
     Entry IRBlockID `json:"entry"`
     MutableFormal IRSymbolID `json:"mutable_formal"`
+    ReadOnlyTuple *typedIRArchiveReadOnlyTupleReceipt `json:"read_only_tuple,omitempty"`
     TypeRows int `json:"type_rows"`
     Blocks int `json:"blocks"`
     Instructions int `json:"instructions"`
@@ -150,7 +151,8 @@ func(s *typedIRArchiveFocusRootObservationPlan) verifiedIR(p *IRProgram,b *typed
         if e=budget.spendReceipt(0,row.Name,display);e!=nil{return fail(e.Error())}
         out.FormalRows=append(out.FormalRows,typedIRArchiveLocalIRFormal{Index:j,Symbol:id,Name:row.Name,Type:display,Span:span})
     }
-    if out.MutableFormal==0{return fail("missing actual mutable formal symbol")}
+    if out.MutableFormal==0&&s.readOnlyTuple==nil{return fail("missing actual mutable formal symbol")}
+    if out.MutableFormal!=0&&s.readOnlyTuple!=nil{return fail("read-only tuple unexpectedly has mutable formal authority")}
     for _,g:=range s.globals{
         display,e:=budget.typeText(g.object.Type());if e!=nil{return fail(e.Error())}
         if e=budget.spendReceipt(0,g.object.Name(),g.kind,display,g.logical,g.hash);e!=nil{return fail(e.Error())}
@@ -285,6 +287,11 @@ func(s *typedIRArchiveFocusRootObservationPlan) verifiedIR(p *IRProgram,b *typed
         if e=budget.spendReceipt(len(block.Term.Inputs)+len(block.Term.Targets));e!=nil{return fail(e.Error())}
         out.Terminators=append(out.Terminators,typedIRArchiveRootObservationIRTerm{Block:block.ID,Kind:block.Term.Kind,Inputs:append([]IRValueID{},block.Term.Inputs...),Targets:append([]IRBlockID{},block.Term.Targets...),UseResultSlots:block.Term.UseResultSlots,Span:span})
     }
+    if s.readOnlyTuple!=nil{
+        tuple,err:=verifiedReadOnlyTupleIR(p,f,s.readOnlyTuple,out);if err!=nil{return fail(err.Error())}
+        if err=budget.spendReceipt(len(tuple.InvalidValues)+len(tuple.ReturnedValues)+len(tuple.ResultSlots));err!=nil{return fail(err.Error())}
+        out.ReadOnlyTuple=tuple
+    }
     return out,nil
 }
 
@@ -335,6 +342,10 @@ func typedIRArchiveDiagnosticRootObservationIR(l *typedIRLoader, rows map[string
         p.Entry!=0||len(p.InitPackages)!=0||p.Packages[1].InitFunction!=0{return fail("different actual locally verified root observation body")}
     r,err:=plan.verifiedIR(p,bindings,frame,budget)
     if err!=nil{return fail(err.Error())}
-    if fragment{r.Fragment=typedIRObserveFocusedRootObservationFragment(l,rows,entries,physical,p,bindings,frame,plan,focus,cutRefs,r,profile,budget)}
+    if fragment{
+        if r.ReadOnlyTuple!=nil{r.Fragment=&typedIRFocusedRootObservationFragmentObservation{Status:"refused",Failure:"read-only slice tuple observation is source and physical IR only"}}else{
+            r.Fragment=typedIRObserveFocusedRootObservationFragment(l,rows,entries,physical,p,bindings,frame,plan,focus,cutRefs,r,profile,budget)
+        }
+    }
     return r
 }

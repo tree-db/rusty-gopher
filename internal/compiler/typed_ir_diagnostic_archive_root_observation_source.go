@@ -32,6 +32,7 @@ type typedIRArchiveFocusRootObservationPlan struct {
     focus *typedIRArchiveDiagnosticFocusedCalls
     formal *types.Var
     formalIndex int
+    readOnlyTuple *typedIRArchiveReadOnlyTupleSource
     targets map[*types.Func]*typedIRArchiveFocusDecl // nil only for exact checked opaque SDK target
     calls map[*ast.CallExpr]typedIRArchiveRootObservationCall
     globals map[types.Object]typedIRArchiveRootObservationGlobal
@@ -147,7 +148,7 @@ func typedIRArchiveFocusRootObservationSource(l *typedIRLoader,rows map[string]t
         if _,ok:=named.Underlying().(*types.Struct);!ok{return fail("one checked nominal record pointer formal")}
         plan.formal=v;plan.formalIndex=i
     }
-    if plan.formal==nil{return fail("one checked nominal record pointer formal")}
+    if plan.formal==nil&&!typedIRArchiveReadOnlyTupleSignature(sig){return fail("one checked nominal record pointer formal")}
     for i:=0;i<sig.Results().Len();i++{v:=sig.Results().At(i);plan.locals[v]=true}
     checkedTypes:=[]types.Type{sig}
     for _,row:=range focus.CutDeclarations{
@@ -265,13 +266,18 @@ func typedIRArchiveFocusRootObservationSource(l *typedIRLoader,rows map[string]t
     })
     if problem!=""{return fail(problem)}
     if e:=typedIRArchiveRootCutTypeExtent(checkedTypes);e!=nil{return fail(e.Error())}
+    if plan.formal==nil{
+        tuple,err:=typedIRArchiveCheckReadOnlyTupleSource(plan,sig);if err!=nil{return fail(err.Error())};plan.readOnlyTuple=tuple
+    }
     return plan,nil
 }
 
 func(p *typedIRArchiveFocusRootObservationPlan) matchesRoot(root *typedIRArchiveFocusDecl)bool{
-    if p==nil||root==nil||p.root!=root||p.focus==nil||p.formal==nil||p.formalIndex<0||len(p.targets)==0||len(p.calls)==0{return false}
+    if p==nil||root==nil||p.root!=root||p.focus==nil||len(p.targets)==0||len(p.calls)==0{return false}
     sig,owner,e:=typedIRArchiveFocusLocalSignature(root)
-    return e==nil&&owner==nil&&sig.Recv()==nil&&p.formalIndex<sig.Params().Len()&&sig.Params().At(p.formalIndex)==p.formal
+    if e!=nil||owner!=nil||sig==nil||sig.Recv()!=nil{return false}
+    if p.readOnlyTuple!=nil{return p.formal==nil&&p.formalIndex==-1&&p.readOnlyTuple.signature==sig&&typedIRArchiveReadOnlyTupleSignature(sig)}
+    return p.formal!=nil&&p.formalIndex>=0&&p.formalIndex<sig.Params().Len()&&sig.Params().At(p.formalIndex)==p.formal
 }
 func(p *typedIRArchiveFocusRootObservationPlan) matchesGraph(q *typedIRInstanceGraph,root *typedIRArchiveFocusDecl)bool{
     if !p.matchesRoot(root)||q==nil||len(q.decls)!=1||len(q.initOwners)!=0||len(q.closures)!=0||
