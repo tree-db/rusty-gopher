@@ -255,7 +255,7 @@ var report int
 func init(){f:=func(m map[int]int)int{return m[1]};report=f(ledger)}
 func worker(out chan any){out<-uint16(5)}
 func main(){out:=make(chan any,1);go worker(out);println(report,ledger[1],(<-out).(uint16))}
-`,false},
+`,true},
   {"discarded-startup-result",`package main
 var ledger=map[int]int{1:3}
 func init(){func(m map[int]int)int{m[1]++;return m[1]}(ledger)}
@@ -274,6 +274,19 @@ func main(){out:=make(chan any,1);go worker(out);println(report,ledger[1],(<-out
   p,b,q:=typedIRCheckedParentDynamicRegionCommand(t,row.source)
   got,ok:=prepareTypedIRRegionImmediateClosures(b)
   if ok!=row.literalCertified||ok&&got==nil||!ok&&got!=nil{t.Fatal("actual independent literal source boundary differs",ok)}
+  if row.name=="retained-startup-callable"{
+   // Source-local retained no-environment certification is independent
+   // of the much narrower direct immediate startup traversal. Even the
+   // actual now-proved local slot in explicit init may not enter it.
+   if got==nil||len(got.retained)!=1||len(got.targets)!=1{t.Fatal("actual retained startup local source receipt missing")}
+   for target,receipt:=range got.retained{
+    if receipt==nil||receipt.owner==nil||receipt.owner.Decl==nil||receipt.owner.Decl.Name.Name!="init"||
+       receipt.target!=target||receipt.slot==0||p.Symbols[receipt.slot].Object==nil||p.Symbols[receipt.slot].Object.Name()!="f"||
+       len(receipt.loads)!=1||len(receipt.calls)!=1||len(target.Captures)+len(target.CapturedCells)!=0{
+     t.Fatal("actual retained startup source slot/target differs")
+    }
+   }
+  }
   evidence:=&typedIRRegionMethodEvidence{}
   if startup,ok:=evidence.resolveStartup(b);ok||startup!=nil{t.Fatal("unproved startup scope obtained no-worker receipt")}
   if prepareTypedIRParentRegion(p,q,true)!=nil{t.Fatal("unproved startup scope obtained ordinary region")}

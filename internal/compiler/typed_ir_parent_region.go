@@ -806,10 +806,12 @@ func prepareTypedIRParentRegionCandidateWithMethods(p *IRProgram,q *typedIRInter
   }
  }
  for _,row:=range explicit{if len(row)!=0{return nil}}
- // Each complete immediate closure receipt has exactly one formation
- // and invocation. Both sites, the original lexical body and every
- // authenticated captured cell must independently survive the ordinary
- // cut; a common visible argument layout grants no callable authority.
+ // Each complete checked closure receipt has one formation and its
+ // exact actual invocation(s). Every such site, the original lexical
+ // body and each authenticated captured cell must independently
+ // survive the ordinary cut; no common visible argument layout grants
+ // callable authority. Retained no-environment slots have the separate
+ // declaration/store/load ownership fence below.
  for site,target:=range closures.edges{
   if !ordinaryMethodSite(site,target)||target.Closure==0||!closures.capturesTarget(target){return nil}
   if capture:=closures.captures[target];capture.owner!=nil{
@@ -825,6 +827,26 @@ func prepareTypedIRParentRegionCandidateWithMethods(p *IRProgram,q *typedIRInter
    target:=receipt.target
    if target==nil||closures.edges[site]!=target||!ordinaryMethodSite(site,target)||!ordinary[site.f]||mixed[site.f]||
       !typedIRRegionStartupSiteActual(p,site,receipt){return nil}
+  }
+ }
+ // The generic local callable source proof accounts for declaration,
+ // initializing store and every physical load, not just its effect
+ // edges. Independently require these storage operations and their
+ // whole local slot to remain ordinary, too. A wholly ordinary owner
+ // has no mixed-frame slot nodes; it must survive in its entirety.
+ for target,receipt:=range closures.retained{
+  if receipt==nil||receipt.owner==nil||receipt.target!=target||!ordinary[target]||
+     receipt.slot==0||len(receipt.loads)==0||len(receipt.loads)!=len(receipt.calls)||
+     len(receipt.sites)!=len(receipt.calls)+1{return nil}
+  owner:=receipt.owner
+  if mixed[owner]&&(slotOwners[receipt.slot]!=owner||slotNode[receipt.slot]==0||shared[find(slotNode[receipt.slot])]){return nil}
+  for _,pos:=range append([]typedIRStaticCallablePosition{receipt.declaration,receipt.store},receipt.loads...){
+   site:=typedIRParentRegionSite{owner,pos.block,pos.index}
+   if !ordinaryMethodSite(site,target){return nil}
+  }
+  for _,pos:=range receipt.calls{
+   site:=typedIRParentRegionSite{owner,pos.block,pos.index}
+   if closures.invocations[site]!=target||!ordinaryMethodSite(site,target){return nil}
   }
  }
  // The ordinary BoxBuilder emits every demanded adapter for a concrete
@@ -892,6 +914,34 @@ func prepareTypedIRParentRegionCandidateWithMethods(p *IRProgram,q *typedIRInter
   if target:=closures.edges[site];target!=nil{if !r.owns(target){return nil};r.closureSites[site]=target}
   if targets:=dynamic.edges[site];len(targets)!=0{r.dynamicSites[site]=slices.Clone(targets)}
   if typedIRRegionChannelBoxMaterial(p,q,site.f,i){material=true}
+ }
+ // Consume the same exact retained local custody in the final mixed
+ // ordinary renderer selection. No slot, load, constructor or direct
+ // invocation may obtain only shared representation after demotion.
+ for target,receipt:=range closures.retained{
+  owner:=receipt.owner
+  if !r.owns(target){return nil}
+  if !mixed[owner]{if !r.owns(owner){return nil};continue}
+  if !r.slot(owner,receipt.slot){return nil}
+  positions:=append([]typedIRStaticCallablePosition{receipt.formation,receipt.declaration,receipt.store},receipt.loads...)
+  positions=append(positions,receipt.calls...)
+  for _,pos:=range positions{
+   site:=typedIRParentRegionSite{owner,pos.block,pos.index};i,ok:=ins[site]
+   if !ok||!r.at(owner,pos.block,pos.index,i){return nil}
+   switch i.Op{
+   case IRMakeClosure,IRLoad:
+    if len(i.Results)!=1||!r.value(owner,i.Results[0]){return nil}
+    if i.Op==IRMakeClosure&&r.immediateClosureTarget(owner,pos.block,pos.index,i)!=target{return nil}
+    if i.Op==IRLoad&&(len(i.Places)!=1||!r.place(owner,i.Places[0])){return nil}
+   case IRStore:
+    if len(i.Inputs)!=1||len(i.Places)!=1||!r.value(owner,i.Inputs[0])||!r.place(owner,i.Places[0]){return nil}
+   case IRDeclare:
+    if i.Symbol!=receipt.slot{return nil}
+   case IRCall:
+    if i.Callee==0||!r.value(owner,i.Callee)||r.immediateClosureTarget(owner,pos.block,pos.index,i)!=target{return nil}
+   default:return nil
+   }
+  }
  }
  for f:=range ordinary{
   for _,ids:=range [][]IRSymbolID{f.Params,f.Results}{for _,id:=range ids{if !sameValue(p.Symbols[id].Type){material=true}}}

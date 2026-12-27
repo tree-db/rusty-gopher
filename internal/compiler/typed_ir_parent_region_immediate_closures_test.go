@@ -191,10 +191,10 @@ func main(){m:=map[int]int{1:2};out:=make(chan any,1);go worker(out);x:=func()in
 func worker(out chan any){out<-uint16(6)}
 func main(){m:=map[int]int{1:2};out:=make(chan any,1);go worker(out);apply:=func()int{m[1]++;return m[1]};println(apply(),(<-out).(uint16))}
 `,false,0,false},
-  {"retained-capture-free-callable-stays-held",`package main
+  {"retained-capture-free-whole-local-now-certified",`package main
 func worker(out chan any){out<-uint16(6)}
 func main(){m:=map[int]int{1:2};out:=make(chan any,1);go worker(out);apply:=func(v map[int]int)int{return v[1]};println(apply(m),(<-out).(uint16))}
-`,false,0,false},
+`,true,1,true},
   {"actual-worker-closure-target-cannot-use-common-scalar-abi",`package main
 func worker(out chan any){out<-uint16(func(v int)int{return v+1}(2))}
 func main(){m:=map[int]int{1:2};out:=make(chan any,1);go worker(out);x:=func(v map[int]int)int{return v[1]}(m);println(x,(<-out).(uint16))}
@@ -216,7 +216,19 @@ func main(){m:=map[int]int{1:2};out:=make(chan any,1);go worker(out);x:=func(v m
   plan,e:=prepareTypedIRSharedPointers(p,q)
   if row.ordinary{
    entry:=p.Function(p.Entry)
-   if e!=nil||plan==nil||plan.region==nil||entry==nil||len(entry.CapturedCells)!=1||
+   if row.name=="retained-capture-free-whole-local-now-certified"{
+    if e!=nil||plan==nil||plan.region==nil||entry==nil||len(entry.CapturedCells)!=0||len(got.retained)!=1{
+     t.Fatal("original exact retained capture-free local did not gain separately checked ordinary custody",e)
+    }
+    for target,receipt:=range got.retained{
+     if receipt==nil||receipt.owner!=entry||receipt.target!=target||receipt.slot==0||len(receipt.loads)!=1||len(receipt.calls)!=1||
+        p.Symbols[receipt.slot].Object==nil||p.Symbols[receipt.slot].Object.Name()!="apply"||
+        !r.slot(entry,receipt.slot)||!plan.region.slot(entry,receipt.slot)||!r.owns(target)||!plan.region.owns(target)||
+        len(target.Captures)+len(target.CapturedCells)!=0{
+      t.Fatal("original exact retained callable source slot/target ownership missing")
+     }
+    }
+   }else if e!=nil||plan==nil||plan.region==nil||entry==nil||len(entry.CapturedCells)!=1||
       !r.slot(entry,entry.CapturedCells[0])||!plan.region.slot(entry,entry.CapturedCells[0]){
     t.Fatal("original exact private captured map did not retain ordinary cell custody",e)
    }
