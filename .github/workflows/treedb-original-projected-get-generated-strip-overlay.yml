@@ -1,0 +1,108 @@
+name: Full bounded original projected Get reader with generated strip hand overlay
+on:
+  pull_request:
+    paths:
+      - '.github/workflows/treedb-original-projected-get-generated-strip-overlay.yml'
+      - 'scripts/verify/qualify-treedb-original-projected-get-generated-strip-overlay.py'
+      - 'testdata/typed_ir/treedb_readonly_original_projected_get_strip/vlog_read.rs'
+permissions:
+  contents: read
+  actions: read
+concurrency:
+  group: original-projected-get-generated-strip-overlay-${{ github.event.pull_request.number }}
+  cancel-in-progress: false
+jobs:
+  projected-get-generated-strip-overlay:
+    name: Optional / original 597-key retained projected Get hybrid full transcript via generated strip
+    if: ${{ github.head_ref == 'generic/original-projected-get-generated-strip-overlay' && github.base_ref == 'generic/frozen-original-projected-get-strip-base-321bd' && github.event.pull_request.head.repo.full_name == github.repository }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          persist-credentials: false
+          fetch-depth: 2
+      - name: Authenticate exact prior actual grouped qualification and new finite hand overlay recipe
+        shell: bash
+        env:
+          EVENT_HEAD: ${{ github.event.pull_request.head.sha }}
+        run: |
+          set -euo pipefail
+          export GIT_NO_REPLACE_OBJECTS=1
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          test "$(git rev-parse HEAD^1)" = '321bdad62f95aa1163ecdb1ae3f61ad9f1cbe922'
+          test "$(git rev-parse HEAD^1^{tree})" = 'e02ac799ea85f54255ab9c5fb80b31d12a889fe4'
+          test "$(git rev-parse HEAD^2)" = "$EVENT_HEAD"
+          test "$(git rev-parse HEAD^{tree})" = "$(git rev-parse "$EVENT_HEAD^{tree}")"
+          test "$(git diff --name-only --no-renames HEAD^1 HEAD | LC_ALL=C sort)" = "$(printf '%s\n' '.github/workflows/treedb-original-projected-get-generated-strip-overlay.yml' 'scripts/verify/qualify-treedb-original-projected-get-generated-strip-overlay.py' 'testdata/typed_ir/treedb_readonly_original_projected_get_strip/vlog_read.rs' | LC_ALL=C sort)"
+          test "$(git hash-object scripts/verify/qualify-treedb-original-projected-get-generated-strip-overlay.py)" = '0b3f3f3c8f467b6299a552d554fdabff2bba23bd'
+          test "$(git hash-object testdata/typed_ir/treedb_readonly_original_projected_get_strip/vlog_read.rs)" = '346aca9a630147a96a815ba357cc846e90d59f96'
+          test "$(git hash-object scripts/verify/verify-treedb-original-projected-get-rust.py)" = '11d6286692c5b0c2bda012308e814a0f2e2c6ca2'
+          test "$(git hash-object testdata/typed_ir/treedb_readonly_original_projected_get/vlog_read.rs)" = 'a82e47e99b2bcd911486d1127670474aa315b22e'
+          test -z "$(git status --porcelain=v1 --untracked-files=all)"
+      - name: Fetch only exact authorized retained source/native/DB/dependency evidence
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          tmp="$RUNNER_TEMP"
+          fetch_exact() {
+            local id="$1" bytes="$2" sha="$3" out="$4"
+            test ! -e "$out"
+            curl --silent --show-error --fail --location --max-redirs 1 --retry 0 --max-time 900 --max-filesize "$bytes" --noproxy '*' \
+              --proto '=https' --proto-redir '=https' -H "Authorization: Bearer $GH_TOKEN" \
+              --header 'Accept: application/vnd.github+json' --header 'X-GitHub-Api-Version: 2022-11-28' \
+              --output "$out.partial" "https://api.github.com/repos/tree-db/rusty-gopher/actions/artifacts/$id/zip"
+            test "$(wc -c < "$out.partial")" = "$bytes"
+            printf '%s  %s\n' "$sha" "$out.partial" | sha256sum --strict --check
+            mv "$out.partial" "$out"; chmod 0444 "$out"
+          }
+          fetch_exact 17891632358 185070312 '4de8d82a5c3d951fd6460f09a9db8a5cfb927c65d28b7d3933f53999c93c01a6' "$tmp/retained-original-projected-get-source.zip"
+          fetch_exact 17892195777 10229651 '6e193d15a3b6d58cb41b6fb41930420ac67c2a0747fd67298e928f2828991edc' "$tmp/retained-original-projected-get-runtime.zip"
+          fetch_exact 17848944184 4943159 '13c847bc110695d607cfe4bc1006b31f8faa4e1093cdf78375ca7d650e1a86c4' "$tmp/retained-original597-dict0-codec.zip"
+          fetch_exact 17792242242 2258282 '51a58da132c4f72c5c4a4e7357c91aab2e9b5bb4086ceb718aad4855abe94918' "$tmp/retained-original597-sha2-custody.zip"
+          fetch_exact 17852943000 1487847 '3e9731bae0fa9198a678926a211fb06f22dc2640e602aba150f5bde379ad961c' "$tmp/retained-treedb-bounded-reader.zip"
+          fetch_exact 17847394750 73612657 'ceb5af461c62d5996dee7e213cd7f70a7bc7052dc9bc23a5e1f185a450155ba4' "$tmp/retained-treedb-original597-full-native-reference.zip"
+          fetch_exact 17790590179 23347868 '90b15a64a47f676f4ae3be940fef336cb9b2964acbdbce39c5e725b89998a9c6' "$tmp/retained-original597-frozen-writer.zip"
+      - name: Install pinned Rust only
+        shell: bash
+        run: rustup toolchain install 1.93.1 --profile minimal --no-self-update
+      - name: Authenticate prior emitted source, compose exact new hand overlay, build/run fresh Rust D/R
+        id: proof
+        shell: bash
+        run: |
+          set -euo pipefail
+          tmp="$RUNNER_TEMP"
+          proof="$tmp/original-projected-get-generated-strip-overlay-proof"
+          python3 -IB scripts/verify/qualify-treedb-original-projected-get-generated-strip-overlay.py \
+            --repository "$GITHUB_WORKSPACE" --evidence "$proof" \
+            --source-artifact "$tmp/retained-original-projected-get-source.zip" \
+            --prior-runtime-artifact "$tmp/retained-original-projected-get-runtime.zip" \
+            --codec-artifact "$tmp/retained-original597-dict0-codec.zip" \
+            --sha-artifact "$tmp/retained-original597-sha2-custody.zip" \
+            --reader-artifact "$tmp/retained-treedb-bounded-reader.zip" \
+            --native-artifact "$tmp/retained-treedb-original597-full-native-reference.zip" \
+            --writer-artifact "$tmp/retained-original597-frozen-writer.zip"
+          test -f "$proof/RESULT.json"
+          test ! -e "$proof/STOP.json"
+          test -z "$(git status --porcelain=v1 --untracked-files=all)"
+      - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f
+        if: always()
+        with:
+          name: original-projected-get-generated-strip-overlay-diagnostics
+          retention-days: 14
+          if-no-files-found: warn
+          path: |
+            ${{ runner.temp }}/original-projected-get-generated-strip-overlay-proof/STOP.json
+            ${{ runner.temp }}/original-projected-get-generated-strip-overlay-proof/RESULT.json
+            ${{ runner.temp }}/original-projected-get-generated-strip-overlay-proof/*.status.json
+            ${{ runner.temp }}/original-projected-get-generated-strip-overlay-proof/*.stderr
+      - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f
+        if: ${{ success() && steps.proof.outcome == 'success' }}
+        with:
+          name: original-projected-get-generated-strip-overlay-proof
+          retention-days: 14
+          if-no-files-found: error
+          path: ${{ runner.temp }}/original-projected-get-generated-strip-overlay-proof/**
+          include-hidden-files: true
