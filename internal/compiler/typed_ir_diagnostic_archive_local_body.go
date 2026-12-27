@@ -747,8 +747,18 @@ func typedIRArchiveDiagnosticLocalBody(l *typedIRLoader,rows map[string]typedIRS
     for _,place:=range frame.Places[1:]{
         name:=""
         if place.Kind==IRPlaceSymbol{
-            if place.Symbol==0||int(place.Symbol)>=len(p.Symbols)||p.Symbols[place.Symbol].Global{return fail("focused local IR acquired global storage")}
-            name=p.Symbols[place.Symbol].Name
+            if place.Symbol==0||int(place.Symbol)>=len(p.Symbols){return fail("focused local IR acquired global storage")}
+            symbol:=p.Symbols[place.Symbol]
+            if symbol.Global{
+                // The only exception is the actual already authenticated
+                // canonical stateless stock value load's exact physical
+                // place. It remains external and is never a local slot,
+                // source initializer or ordinary provider authorization.
+                if endianAppend==nil||out.EndianAppend==nil||place.ID!=out.EndianAppend.StockReceiverPlace||
+                    !symbol.External||symbol.Object!=endianAppend.endian||place.Type!=symbol.Type||
+                    place.Span!=p.SpanNode(endianAppend.endianValue){return fail("focused local IR acquired global storage")}
+            }
+            name=symbol.Name
         }
         display,e:=typeName(place.Type);if e!=nil{return fail(e.Error())}
         span,e:=spanRow(place.Span);if e!=nil{return fail(e.Error())}

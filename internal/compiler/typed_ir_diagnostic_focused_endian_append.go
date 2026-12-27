@@ -52,6 +52,7 @@ type typedIRArchiveLocalEndianAppendReceipt struct {
     StockOwner string `json:"stock_owner"`
     StockMethod string `json:"stock_method"`
     StockSelection []int `json:"stock_selection"`
+    StockReceiverPlace IRPlaceID `json:"stock_receiver_place"`
     StockReceiverValue IRValueID `json:"stock_receiver_value"`
     StockCallableValue IRValueID `json:"stock_callable_value"`
     StockInstance IRInstanceID `json:"stock_instance"`
@@ -336,10 +337,10 @@ func (source *typedIRArchiveFocusEndianAppendSource) checkedIR(p *IRProgram,b *t
         return x.op.Results[0]
     }
     before:=func(a,b typedIRArchiveFocusEndianAppendOp)bool{return a.op!=nil&&b.op!=nil&&a.block==b.block&&a.index<b.index}
-    load:=func(id IRValueID,symbol IRSymbolID,node ast.Node,consumer typedIRArchiveFocusEndianAppendOp)bool{
+    load:=func(id IRValueID,symbol IRSymbolID,node ast.Expr,consumer typedIRArchiveFocusEndianAppendOp)bool{
         v:=producers[id]
         return v.op!=nil&&v.op.Op==IRLoad&&len(v.op.Inputs)==0&&len(v.op.Results)==1&&v.op.Results[0]==id&&
-            len(v.op.Places)==1&&placeSlot(v.op.Places[0],symbol)&&matchesSpan(v.op,node)&&before(v,consumer)
+            len(v.op.Places)==1&&placeSlot(v.op.Places[0],symbol)&&matchesSpan(v.op,ast.Unparen(node))&&before(v,consumer)
     }
     first,ok:=get(IRAppend,source.firstAppend)
     final,finalOK:=get(IRAppend,source.finalAppend)
@@ -388,7 +389,7 @@ func (source *typedIRArchiveFocusEndianAppendSource) checkedIR(p *IRProgram,b *t
         methodRef.op.Receiver!=IRReceiverCopy||methodRef.op.DeclaringReceiver!=0||len(methodRef.op.FieldPath)!=0||
         methodRef.op.Instance==0||len(methodRef.op.Inputs)!=1||methodRef.op.Inputs[0]!=result(global)||
         !valueType(result(global),source.endian.Type())||!valueType(result(methodRef),source.bound)||
-        !matchesSpan(methodRef.op,source.methodSelector)||!before(global,methodRef)||!before(methodRef,view)||
+        !matchesSpan(methodRef.op,source.call.Fun)||!before(global,methodRef)||!before(methodRef,view)||
         call.op.Symbol!=0||call.op.Instance!=0||call.op.Receiver!=IRReceiverNone||call.op.Callee!=result(methodRef)||
         len(call.op.Results)!=0||len(call.op.Inputs)!=2||call.op.Inputs[0]!=result(view)||call.op.Ellipsis||
         !before(view,call)||!before(call,finalView){return fail("different actual sampled canonical stock method invocation")}
@@ -401,7 +402,7 @@ func (source *typedIRArchiveFocusEndianAppendSource) checkedIR(p *IRProgram,b *t
     // checked qualified value source, not a copied local variable.
     if len(global.op.Places)!=1||global.op.Places[0]==0||int(global.op.Places[0])>=len(f.Places)||
         f.Places[global.op.Places[0]].Span!=p.SpanNode(source.endianValue)||
-        global.op.Span!=p.SpanNode(source.methodSelector){return fail("different exact checked stock receiver source")}
+        global.op.Span!=p.SpanNode(source.call.Fun){return fail("different exact checked stock receiver source")}
     scalar,ok:=get(IRConvert,source.scalar)
     scalarLen,lenOK:=get(IRLen,source.scalarLen)
     guardLen,guardOK:=get(IRLen,source.guard)
@@ -444,7 +445,7 @@ func (source *typedIRArchiveFocusEndianAppendSource) checkedIR(p *IRProgram,b *t
             if t.Span==p.SpanNode(source.emptyReturn)&&earlyReturn==0{
                 v:=producers[t.Inputs[0]]
                 if v.op==nil||v.op.Op!=IRLoad||len(v.op.Places)!=1||!placeSlot(v.op.Places[0],dst)||
-                    v.block!=block.ID||!matchesSpan(v.op,source.emptyReturn.Results[0])||!valueType(t.Inputs[0],byteSlice){
+                    v.block!=block.ID||!matchesSpan(v.op,ast.Unparen(source.emptyReturn.Results[0]))||!valueType(t.Inputs[0],byteSlice){
                     return fail("early return is not actual original destination descriptor")
                 };earlyLoad=v;earlyReturn=block.ID
             }else if t.Span==p.SpanNode(source.finalReturn)&&finalReturn==0&&block.ID==final.block&&t.Inputs[0]==result(final){
@@ -503,7 +504,7 @@ func (source *typedIRArchiveFocusEndianAppendSource) checkedIR(p *IRProgram,b *t
         ConstantUse:typedIRArchiveLocalIRSpan{Known:true,Start:constUse.Start,End:constUse.End},
         BufferSymbol:buffer,DestinationSymbol:dst,TrailerSymbol:trailer,Width:source.width,
         StockOwner:source.endian.Name(),StockMethod:source.method.Name(),StockSelection:append([]int(nil),source.selection.Index()...),
-        StockReceiverValue:result(global),StockCallableValue:result(methodRef),StockInstance:methodRef.op.Instance,
+        StockReceiverPlace:global.op.Places[0],StockReceiverValue:result(global),StockCallableValue:result(methodRef),StockInstance:methodRef.op.Instance,
         PutView:result(view),PutScalar:result(scalar),FinalView:result(finalView),FirstAppendResult:result(first),
         FinalAppendResult:result(final),ReturnBlock:finalReturn,EmptyReturnBlock:earlyReturn},nil
 }

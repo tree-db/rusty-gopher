@@ -25,6 +25,12 @@ func TestTypedIRFocusedEndianAppendLocalReportOnly(t *testing.T){
 `
     renamed:=func(name string)string{return strings.Replace(positive,"JoinBytes(",name+"(",1)}
     other:=strings.ReplaceAll(strings.ReplaceAll(strings.ReplaceAll(renamed("Big16"),"[Extent]","[SmallExtent]"),"LittleEndian.PutUint32","BigEndian.PutUint16"),"uint32(len(b))","uint16(len(b))")
+    paren:=renamed("Parenthesized")
+    paren=strings.ReplaceAll(paren,"len(b)","len((b))")
+    paren=strings.Replace(paren,"return a","return (a)",1)
+    paren=strings.Replace(paren,"append(a,b...)","append((a),(b)...)",1)
+    paren=strings.Replace(paren,"append(a,fixed[:]...)","append((a),fixed[:]...)",1)
+    paren=strings.Replace(paren,"binary.LittleEndian.PutUint32","(binary.LittleEndian.PutUint32)",1)
     derived:=strings.Replace(renamed("Derived"),"uint32(len(b))","uint32(len(b)+1)",1)
     alias:=strings.Replace(renamed("AliasReceiver"),"binary.LittleEndian.PutUint32","OwnerAlias.PutUint32",1)
     literal:=strings.Replace(renamed("LiteralExtent"),"[Extent]","[4]",1)
@@ -36,7 +42,9 @@ import "encoding/binary"
 const Extent = 4
 const SmallExtent = 2
 var OwnerAlias = binary.LittleEndian
-`+positive+other+derived+alias+literal+narrow+scalarAppend+indirect
+//go:noinline
+func UnenteredSourceOnlyBoundary() {}
+`+positive+other+paren+derived+alias+literal+narrow+scalarAppend+indirect
     workspace,e:=filepath.EvalSymlinks(t.TempDir());if e!=nil{t.Fatal(e)}
     oldArgs:=os.Args;defer func(){os.Args=oldArgs}()
     for _,tc:=range []struct{
@@ -44,6 +52,7 @@ var OwnerAlias = binary.LittleEndian
     }{
         {"valid","JoinBytes",true,false,4,"Extent","LittleEndian","PutUint32",""},
         {"big16","Big16",true,false,2,"SmallExtent","BigEndian","PutUint16",""},
+        {"parenthesized","Parenthesized",true,false,4,"Extent","LittleEndian","PutUint32",""},
         {"no_emission","JoinBytes",true,true,4,"Extent","LittleEndian","PutUint32",""},
         {"derived","Derived",false,false,0,"","","","stock scalar is not exact original trailer length conversion"},
         {"alias","AliasReceiver",false,false,0,"","","","stock value is not a canonical qualified owner"},
@@ -66,7 +75,10 @@ var OwnerAlias = binary.LittleEndian
         if e=log.Close();e!=nil{t.Fatal(e)}
         raw,e:=os.ReadFile(filepath.Join(workspace,tc.name+".stderr"));if e!=nil{t.Fatal(e)}
         var reject Reject
-        if code!=2||json.Unmarshal(raw,&reject)!=nil||reject.Code!="typed-ir-source"{t.Fatalf("different report-only source result: %d %s",code,raw)}
+        if code!=2||json.Unmarshal(raw,&reject)!=nil||reject.Code!="typed-ir-source"||
+            !strings.Contains(reject.Detail,"unproved selected source directive"){
+            t.Fatalf("different report-only source result: %d %s",code,raw)
+        }
         if _,e=os.Lstat(out);!os.IsNotExist(e){t.Fatal("focused endian append emitted ordinary output")}
         raw,e=os.ReadFile(diag);if e!=nil{t.Fatal(e)}
         var report typedIRDiagnosticReport
@@ -93,7 +105,7 @@ var OwnerAlias = binary.LittleEndian
             proof.StockOwner!=tc.owner||proof.StockMethod!=tc.method||len(proof.StockSelection)!=1||
             proof.ConstantDeclarationEnd<=proof.ConstantDeclarationStart||!proof.ConstantUse.Known||
             proof.ConstantDeclarationSHA256!=externalSHA([]byte(tc.constant+" = "+map[int64]string{2:"2",4:"4"}[tc.width]))||
-            proof.BufferSymbol==0||proof.DestinationSymbol==0||proof.TrailerSymbol==0||proof.StockReceiverValue==0||
+            proof.BufferSymbol==0||proof.DestinationSymbol==0||proof.TrailerSymbol==0||proof.StockReceiverPlace==0||proof.StockReceiverValue==0||
             proof.StockCallableValue==0||proof.StockInstance==0||proof.PutView==0||proof.PutScalar==0||proof.FinalView==0||
             proof.PutView==proof.FinalView||proof.FirstAppendResult==0||proof.FinalAppendResult==0||
             proof.FirstAppendResult==proof.FinalAppendResult||proof.ReturnBlock==0||proof.EmptyReturnBlock==0||
@@ -101,6 +113,17 @@ var OwnerAlias = binary.LittleEndian
             local.Operations["slice_view"]!=2||local.Operations["call"]!=1||len(local.Returns)!=2||len(local.Branches)!=1{
             t.Fatalf("different exact verified byte/endian local report: %+v proof=%+v",local,proof)
         }
+        ownerPlaces,ownerLoads:=0,0
+        for _,place:=range local.PlaceRows{
+            if place.ID==proof.StockReceiverPlace&&place.Kind=="symbol"&&place.Symbol!=0&&place.Name==tc.owner&&place.Span.Known{
+                ownerPlaces++
+            }
+        }
+        for _,row:=range local.InstructionRows{
+            if row.Op=="load"&&len(row.Places)==1&&row.Places[0]==proof.StockReceiverPlace&&
+                len(row.Results)==1&&row.Results[0]==proof.StockReceiverValue{ownerLoads++}
+        }
+        if ownerPlaces!=1||ownerLoads!=1{t.Fatal("missing exact authenticated canonical stock place/load reporting")}
         call:=local.Calls[0]
         if call.Site.Package!="encoding/binary"||call.Site.Name!=tc.method||call.Site.Indirect||len(call.Site.Selection)!=1||
             call.Site.Selection[0]!=proof.StockSelection[0]||call.Instance!=proof.StockInstance||len(call.Inputs)!=2||
