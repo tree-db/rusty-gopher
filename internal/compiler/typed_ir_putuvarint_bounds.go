@@ -41,6 +41,8 @@ type typedIRPutUvarintFrameIndex struct{
     sourceDigest [sha256.Size]byte     // immutable structural body receipt
     producers map[IRValueID]typedIRPutUvarintPoint
     sites map[typedIRPutUvarintSite]bool
+    guardChecked bool
+    guard *typedIRPutUvarintGuardProof
 }
 
 // Capture the whole checked body once, including every nested call's
@@ -141,6 +143,7 @@ func(x *typedIRPutUvarintFrameIndex) producer(v IRValueID)(typedIRPutUvarintPoin
 func(q *typedIRVarintProvider) recheckPutIndexes()error{
     if q==nil||q.program==nil{return fmt.Errorf("missing final binary PutUvarint index owner")}
     if len(q.putIndexes)==0{return nil}
+    if !q.recheckPutGuardOwners(){return fmt.Errorf("different actual sealed binary PutUvarint guard ownership census")}
     current:=map[*IRFunction]bool{}
     for _,f:=range q.program.Functions{current[f]=true}
     for f,index:=range q.putIndexes{

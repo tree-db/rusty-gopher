@@ -1,7 +1,8 @@
 package compiler
 
 // Generic direct native stock encoding/binary.Uvarint and Varint, and
-// PutUvarint only on an independently proved sufficient sampled slice.
+// PutUvarint only on an independently proved sufficient sampled slice
+// or exact checked whole-formal length guard.
 // The same binary source authenticator owns these exact sites, not
 // arbitrary other binary functions or mutating/streaming varint APIs.
 
@@ -100,6 +101,7 @@ type typedIRVarintProvider struct {
     profile *typedIRVarintSourceProfile
     owners map[*types.Package]bool
     putIndexes map[*IRFunction]*typedIRPutUvarintFrameIndex
+    putGuardOwners map[IRSymbolID]typedIRPutUvarintGuardOwner
 }
 
 func(q *typedIRVarintProvider) symbol(id IRSymbolID)types.Object{
@@ -146,8 +148,8 @@ func(q *typedIRVarintProvider) checkCall(f *IRFunction,block IRBlockID,index int
             len(i.Results)==1&&!q.valueMatches(f,i.Results[0],types.Typ[types.Int]){
             return op,irUnsupported(i.Span,"canonical binary PutUvarint scalar argument or result differs")
         }
-        if !q.putSufficientView(f,block,index,i,fn){
-            return op,irUnsupported(i.Span,"canonical binary PutUvarint requires a proved sufficient explicit constant-bounds byte slice view")
+        if !q.putSufficientView(f,block,index,i,fn)&&!q.putSufficientGuard(f,block,index,i,fn){
+            return op,irUnsupported(i.Span,"canonical binary PutUvarint requires a proved sufficient byte slice view or exact whole-formal length guard")
         }
         return op,nil
     }
