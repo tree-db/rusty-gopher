@@ -176,8 +176,14 @@ func typedIRRecoverSliceIndexesWithInit(p *IRProgram,combined *typedIRRecoverCom
        }else if !plan.headerSites[site]||inputUses[v]!=0||baseUses[v]!=1{return nil,false}
     }
  }
+ // Both actual source-joined read-only observations can coexist only
+ // under the already checked two-argument canonical initializer. Each
+ // header has the independent index or immediate view/len-cap use
+ // census above. The three-argument initializer retains its view-only
+ // fence, so this composition does not expand the index capacity lane.
+ mixed:=len(plan.views)!=0&&len(plan.sites)!=0
  if plan.makeSite.owner==nil||plan.storeSite.owner!=initfn||len(plan.sites)+len(plan.views)==0||
-    len(plan.views)!=0&&len(plan.sites)!=0||len(call.Args)==3&&len(plan.views)==0||
+    mixed&&len(call.Args)!=2||len(call.Args)==3&&len(plan.views)==0||
     plan.makeSite.block!=plan.storeSite.block||
     !typedIRDiagnosticInitializerGuaranteedPair(initfn,plan.makeSite.block,plan.makeSite.index,plan.storeSite.index){return nil,false}
  m:=initfn.Blocks[plan.makeSite.block].Instrs[plan.makeSite.index]
