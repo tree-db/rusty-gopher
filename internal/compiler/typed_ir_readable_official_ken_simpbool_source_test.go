@@ -133,7 +133,7 @@ func TestTypedIRUntouchedOfficialKenSimpboolReadableBoundary(t *testing.T){
  for _,place:=range fn.Places[1:]{
   index,known:=sourceField[place.Span]
   if place.Kind!=IRPlaceField||!known{continue}
-  if fieldPlaces[place.Span]||len(place.Field)!=1||place.Field[0]!=index||!typedIRReadableScalarType(p,place.Type)||
+  if fieldPlaces[place.Span]||len(place.Field)!=1||place.Field[0]!=index||!types.Identical(typedIRReadableCallType(p,place.Type),boolean)||
    place.Parent==0||int(place.Parent)>=len(fn.Places)||fn.Places[place.Parent].Kind!=IRPlaceDeref{
    t.Fatal("different actual checked pointer field place")
   }
@@ -143,11 +143,12 @@ func TestTypedIRUntouchedOfficialKenSimpboolReadableBoundary(t *testing.T){
   if block.Term.Kind==IRBranch{
    if expr:=sourceLogical[block.Term.Span];expr!=nil{
     if physicalLogical[block.Term.Span]||len(block.Term.Inputs)!=1||len(block.Term.Targets)!=2||
-     !typedIRReadableScalarType(p,fn.Values[block.Term.Inputs[0]].Type){t.Fatal("different actual typed logical split")}
+     !types.Identical(typedIRReadableCallType(p,fn.Values[block.Term.Inputs[0]].Type),boolean){t.Fatal("different actual typed logical split")}
     physicalLogical[block.Term.Span]=true
    }
    if sourceIf[block.Term.Span]!=nil{
-    if physicalIf[block.Term.Span]||len(block.Term.Inputs)!=1||len(block.Term.Targets)!=2{
+    if physicalIf[block.Term.Span]||len(block.Term.Inputs)!=1||len(block.Term.Targets)!=2||
+     !types.Identical(typedIRReadableCallType(p,fn.Values[block.Term.Inputs[0]].Type),boolean){
      t.Fatal("different actual original condition branch")
     }
     physicalIf[block.Term.Span]=true
@@ -162,11 +163,15 @@ func TestTypedIRUntouchedOfficialKenSimpboolReadableBoundary(t *testing.T){
     physicalNew++
    }
    if op.Op==IRDeclare&&sourceLogical[op.Span]!=nil{
-    if !slots[op.Symbol]||logicalSlots[op.Symbol]{t.Fatal("different actual typed logical temporary")}
+    if !slots[op.Symbol]||logicalSlots[op.Symbol]||!types.Identical(typedIRReadableCallType(p,p.Symbols[op.Symbol].Type),boolean)||
+     !types.Identical(typedIRReadableCallType(p,op.Type),boolean){t.Fatal("different actual exact typed logical temporary")}
     logicalSlots[op.Symbol]=true
    }
    if op.Op==IRUnary&&sourceUnary[op.Span]!=nil{
-    if physicalUnary[op.Span]||op.Token!=token.NOT||len(op.Inputs)!=1||len(op.Results)!=1||!typedIRReadableScalarType(p,op.Type){
+    if physicalUnary[op.Span]||op.Token!=token.NOT||len(op.Inputs)!=1||len(op.Results)!=1||
+     !types.Identical(typedIRReadableCallType(p,op.Type),boolean)||
+     !types.Identical(typedIRReadableCallType(p,fn.Values[op.Inputs[0]].Type),boolean)||
+     !types.Identical(typedIRReadableCallType(p,fn.Values[op.Results[0]].Type),boolean){
      t.Fatal("different actual checked bool negation producer")
     }
     physicalUnary[op.Span]=true
@@ -375,9 +380,41 @@ func TestTypedIRUntouchedOfficialKenSimpboolReadableBoundary(t *testing.T){
  if receipt,allowed:=typedIRReadableLogicalConditions(p,fn,owner,graph,nil);!allowed||receipt!=nil{
   t.Fatal("unexpected new untyped logical authority for actual typed bool")
  }
- if typedIRReadableRegions(p,fn,owner)!=nil{t.Fatal("unexpected whole readable pointer-field admission")}
- for _,actual:=range programs{
-  body:=readableStraightFunctionText(t,actual,readableStraightActualFunction(t,actual,"main"))
-  if !strings.Contains(body,"match pc {")||readableLocalRawControl(body){t.Fatal("different actual whole source fallback",body)}
+ instructions,operands:=0,0
+ for _,place:=range fn.Places{operands+=len(place.Field)}
+ for _,block:=range fn.Blocks{
+  instructions+=len(block.Instrs);operands+=len(block.Term.Inputs)+len(block.Term.Targets)
+  for _,op:=range block.Instrs{operands+=len(op.Inputs)+len(op.Results)+len(op.Places)}
+ }
+ // Exact actual graph extent, including sentinel rows. The independent
+ // pointer-only capture cap must not enlarge the historical scalar one.
+ if len(fn.Blocks)!=230||len(fn.Values)!=291||len(fn.Places)!=192||instructions!=491||operands!=1158{
+  t.Fatal("different actual original pointer graph extent",len(fn.Blocks),len(fn.Values),len(fn.Places),instructions,operands)
+ }
+ if typedIRReadableGlobalOriginBounded(fn)||!typedIRReadablePointerOriginBounded(fn)||
+  fn.readableGlobalOrigin==nil||!fn.readableGlobalOrigin.pointer||!fn.readableGlobalOrigin.valid(p,fn){
+  t.Fatal("different separate bounded original pointer capture")
+ }
+ pointerReceipt,allowed:=typedIRReadablePointers(p,fn,owner)
+ if !allowed||pointerReceipt==nil||!pointerReceipt.valid(p,fn,owner,dom)||pointerReceipt.symbol!=pointerID||
+  len(pointerReceipt.places)!=33||len(pointerReceipt.values)!=12||len(pointerReceipt.ops)!=25||
+  len(pointerReceipt.inputUses)!=2||len(pointerReceipt.loads)!=10||len(pointerReceipt.fields)!=10{
+  t.Fatal("different exact original pointer presentation receipt")
+ }
+ if oldStorage,ok:=typedIRReadablePresentationStorage(p,fn,nil,nil,nil);ok||oldStorage!=nil{
+  t.Fatal("unexpected old scalar-only pointer storage grant")
+ }
+ if storage,ok:=typedIRReadablePresentationStoragePointers(p,fn,nil,nil,nil,pointerReceipt);!ok||!storage[pointerID]{
+  t.Fatal("missing exact new pointer storage grant")
+ }
+ if typedIRReadableRegions(p,fn,owner)==nil{t.Fatal("missing actual whole readable pointer-field admission")}
+ for index,actual:=range programs{
+  actualFn:=readableStraightActualFunction(t,actual,"main")
+  body:=readableStraightFunctionText(t,actual,actualFn)
+  if strings.Contains(body,"match pc {")!=(index!=3)||readableLocalRawControl(body){
+   t.Fatal("different actual whole source presentation",body)
+  }
+  if index!=3&&actualFn.readableGlobalOrigin!=nil{t.Fatal("unexpected default/single original pointer snapshot")}
+  if index==3&&strings.Count(body,"if t_")!=76{t.Fatal("different actual whole original bool condition markers",body)}
  }
 }

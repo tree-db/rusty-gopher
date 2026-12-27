@@ -22,7 +22,12 @@ func typedIRReadablePresentationBodyGlobals(p *IRProgram,fn *IRFunction,plan *ty
 }
 
 func typedIRReadablePresentationBodyLogical(p *IRProgram,fn *IRFunction,plan *typedIRReadableModulePlan,branchOnly map[IRValueID]IRBlockID,extra *typedIRReadableExtraReceipt,globals *typedIRReadableGlobalReceipt,logical *typedIRReadableLogicalReceipt)(map[IRSymbolID]bool,bool){
- if extra!=nil&&!extra.valid(p,fn,plan)||globals!=nil&&!globals.valid(p,fn,plan)||logical!=nil&&!logical.identityValid(p,fn,plan){return nil,false}
+ return typedIRReadablePresentationBodyPointers(p,fn,plan,branchOnly,extra,globals,logical,nil)
+}
+
+func typedIRReadablePresentationBodyPointers(p *IRProgram,fn *IRFunction,plan *typedIRReadableModulePlan,branchOnly map[IRValueID]IRBlockID,extra *typedIRReadableExtraReceipt,globals *typedIRReadableGlobalReceipt,logical *typedIRReadableLogicalReceipt,pointer *typedIRReadablePointerReceipt)(map[IRSymbolID]bool,bool){
+ if extra!=nil&&!extra.valid(p,fn,plan)||globals!=nil&&!globals.valid(p,fn,plan)||logical!=nil&&!logical.identityValid(p,fn,plan)||
+  pointer!=nil&&!pointer.identityValid(p,fn,plan){return nil,false}
  if p==nil||p.Compiler==nil||p.Compiler.fs==nil||plan==nil||plan.program!=p||fn==nil||fn.Symbol==0||
   int(fn.Symbol)>=len(p.Symbols)||p.Function(fn.Symbol)!=fn||
   fn.Instance==0||fn.Closure!=0||fn.InitOwner||fn.Receiver!=0||fn.ManualAdapter!=0||fn.localResource!=nil||
@@ -46,25 +51,38 @@ func typedIRReadablePresentationBodyLogical(p *IRProgram,fn *IRFunction,plan *ty
  }
  // The immutable source-roster plan already authenticates decl→file.
  for index:=1;index<len(fn.Blocks);index++{if fn.Blocks[index].ID!=IRBlockID(index){return nil,false}}
+ slots,ok:=typedIRReadablePresentationStoragePointers(p,fn,extra,globals,logical,pointer)
+ if !ok{return nil,false}
+ for index:=1;index<len(fn.Values);index++{
+  value:=fn.Values[index]
+  if value.ID!=IRValueID(index){return nil,false}
+  if !typedIRReadableScalarType(p,value.Type)&&!extra.stringValue(p,fn,value.ID)&&!extra.floatValue(p,fn,value.ID)&&!logical.value(p,fn,value.ID)&&!pointer.value(p,fn,value.ID)&&!(branchOnly[value.ID]!=0&&typedIRReadableUntypedBool(p,value.Type)){return nil,false}
+ }
+ return slots,true
+}
+
+// Separate storage custody from value/use custody. The caller has
+// already authenticated the checked function and optional receipts.
+func typedIRReadablePresentationStorage(p *IRProgram,fn *IRFunction,extra *typedIRReadableExtraReceipt,globals *typedIRReadableGlobalReceipt,logical *typedIRReadableLogicalReceipt)(map[IRSymbolID]bool,bool){
+ return typedIRReadablePresentationStoragePointers(p,fn,extra,globals,logical,nil)
+}
+
+func typedIRReadablePresentationStoragePointers(p *IRProgram,fn *IRFunction,extra *typedIRReadableExtraReceipt,globals *typedIRReadableGlobalReceipt,logical *typedIRReadableLogicalReceipt,pointer *typedIRReadablePointerReceipt)(map[IRSymbolID]bool,bool){
  slots:=make(map[IRSymbolID]bool)
  for _,group:=range [][]IRSymbolID{fn.Params,fn.Results,fn.Locals}{
   for _,id:=range group{
    if id==0||int(id)>=len(p.Symbols){return nil,false}
    s:=p.Symbols[id]
-   if s.ID!=id||s.Kind!=IRSymbolVar||s.Package!=fn.Package||s.Global||s.External||!typedIRReadableScalarType(p,s.Type)&&!extra.stringParam(p,fn,id)&&!extra.floatParam(p,fn,id)&&!logical.slot(p,fn,id){return nil,false}
+   if s.ID!=id||s.Kind!=IRSymbolVar||s.Package!=fn.Package||s.Global||s.External||!typedIRReadableScalarType(p,s.Type)&&!extra.stringParam(p,fn,id)&&!extra.floatParam(p,fn,id)&&!logical.slot(p,fn,id)&&!pointer.slot(p,fn,id){return nil,false}
    slots[id]=true
   }
  }
  for index:=1;index<len(fn.Places);index++{
   place:=fn.Places[index]
+  if pointer.place(p,fn,IRPlaceID(index)){continue}
   if place.ID!=IRPlaceID(index)||place.Kind!=IRPlaceSymbol||!slots[place.Symbol]&&!globals.place(p,fn,place.ID)||
    place.Parent!=0||place.Base!=0||place.Index!=0||len(place.Field)!=0||
    !typedIRReadableScalarType(p,place.Type)&&!extra.stringParam(p,fn,place.Symbol)&&!extra.floatParam(p,fn,place.Symbol)&&!logical.place(p,fn,place.ID)||p.Symbols[place.Symbol].Type!=place.Type{return nil,false}
- }
- for index:=1;index<len(fn.Values);index++{
-  value:=fn.Values[index]
-  if value.ID!=IRValueID(index){return nil,false}
-  if !typedIRReadableScalarType(p,value.Type)&&!extra.stringValue(p,fn,value.ID)&&!extra.floatValue(p,fn,value.ID)&&!logical.value(p,fn,value.ID)&&!(branchOnly[value.ID]!=0&&typedIRReadableUntypedBool(p,value.Type)){return nil,false}
  }
  return slots,true
 }

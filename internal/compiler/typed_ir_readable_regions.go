@@ -42,6 +42,7 @@ type typedIRReadableCFG struct{
  globals *typedIRReadableGlobalReceipt // exact optional original global places; not local declaration slots
  named *typedIRReadableNamedResultReceipt // exact original named result return slots, not SSA inputs
  logical *typedIRReadableLogicalReceipt // exact original hidden untyped logical condition slots and uses
+ pointer *typedIRReadablePointerReceipt // exact fresh local scalar-record pointer only
  exit IRBlockID
  successors,predecessors [][]IRBlockID
  order []IRBlockID
@@ -182,6 +183,7 @@ func typedIRReadableRegionValues(p *IRProgram,fn *IRFunction,q *typedIRReadableC
  if q.extra!=nil&&q.extra.localDivisors!=nil&&!q.extra.localDivisors.valid(p,fn,ownership,dom){return false}
  if q.extra!=nil&&q.extra.literalPanics!=nil&&!q.extra.literalPanics.valid(p,fn,ownership){return false}
  if q.logical!=nil&&!q.logical.valid(p,fn,ownership,q,q.extra){return false}
+ if q.pointer!=nil&&!q.pointer.valid(p,fn,ownership,dom){return false}
  calls,ok:=typedIRReadableCallSites(p,fn,ownership)
  if !ok{return false}
  type definition struct{block IRBlockID;instruction int}
@@ -191,7 +193,9 @@ func typedIRReadableRegionValues(p *IRProgram,fn *IRFunction,q *typedIRReadableC
   block:=fn.Blocks[index]
   for i,op:=range block.Instrs{
    if !typedIRReadableGlobalInstruction(p,fn,ownership,q.globals,block.ID,i,op){return false}
-   if q.logical.owns(block.ID,i){
+   if q.pointer.owns(block.ID,i){
+    if q.logical.owns(block.ID,i)||!q.pointer.instruction(p,fn,block.ID,i,op){return false}
+   }else if q.logical.owns(block.ID,i){
     if !q.logical.instruction(p,fn,block.ID,i,op){return false}
    }else if op.Op==IRCall{
     if len(op.Results)>1{
@@ -214,7 +218,9 @@ func typedIRReadableRegionValues(p *IRProgram,fn *IRFunction,q *typedIRReadableC
  for _,d:=range defs[1:]{if d.block==0{return false}}
  use:=func(id IRValueID,block IRBlockID,index int,branch bool)bool{
   if id==0||int(id)>=len(defs){return false}
-  if q.logical.value(p,fn,id){
+  if q.pointer.value(p,fn,id){
+   if q.logical.value(p,fn,id)||!q.pointer.use(p,fn,id,block,index,branch){return false}
+  }else if q.logical.value(p,fn,id){
    if !q.logical.use(p,fn,id,block,index,branch){return false}
   }else if owner:=q.branchOnly[id];owner!=0&&(!branch||owner!=block){return false}
   d:=defs[id]
@@ -559,9 +565,14 @@ func typedIRReadableRegions(p *IRProgram,fn *IRFunction,ownership *typedIRReadab
  logical,ok:=typedIRReadableLogicalConditions(p,fn,ownership,q,extra)
  if !ok{return nil}
  q.logical=logical
- slots,ok:=typedIRReadablePresentationBodyLogical(p,fn,ownership,q.branchOnly,extra,globals,logical)
+ pointer,ok:=typedIRReadablePointers(p,fn,ownership)
+ if !ok{return nil}
+ q.pointer=pointer
+ slots,ok:=typedIRReadablePresentationBodyPointers(p,fn,ownership,q.branchOnly,extra,globals,logical,pointer)
  if !ok||!typedIRReadableBranchSourcesWithLogical(p,fn,q.branchOnly,logical){return nil}
  if !typedIRReadableTopological(q,fn.Entry){
+  // Initial pointer receipt is bounded acyclic source only.
+  if pointer!=nil{return nil}
   plan:=typedIRReadableLoopRegions(p,fn,q,slots,ownership)
   if plan!=nil{plan.program,plan.owner,plan.moduleOwner=p,fn,ownership}
   return plan

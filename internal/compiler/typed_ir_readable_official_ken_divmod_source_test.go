@@ -291,8 +291,11 @@ func TestTypedIRUntouchedOfficialKenDivmodReadableBoundary(t *testing.T){
  if typedIRReadableBranchSources(p,fn,graph.branchOnly){t.Fatal("unexpected existing source-only branch admission of logical joins")}
  globals,ok:=typedIRReadableGlobals(p,fn,owner)
  if !ok{t.Fatal("unexpected unrelated global boundary")}
+ if slots,allowed:=typedIRReadablePresentationStorage(p,fn,extra,globals,nil);allowed||slots!=nil{
+  t.Fatal("unexpected prior independent scalar storage admission of untyped logical temporaries")
+ }
  if slots,allowed:=typedIRReadablePresentationBodyGlobals(p,fn,owner,graph.branchOnly,extra,globals);allowed||slots!=nil{
-  t.Fatal("unexpected existing scalar storage admission of untyped logical temporaries")
+  t.Fatal("unexpected existing whole scalar body admission of untyped logical temporaries")
  }
  if extra.literalPanics==nil||len(extra.literalPanics.calls)!=39||!extra.literalPanics.valid(p,fn,owner){t.Fatal("different scoped actual literal panic receipt census")}
  panicAllowed,printAllowed:=0,0
@@ -326,6 +329,11 @@ func TestTypedIRUntouchedOfficialKenDivmodReadableBoundary(t *testing.T){
  }
  if !typedIRReadableBranchSourcesWithLogical(p,fn,graph.branchOnly,logical){
   t.Fatal("different actual independently authenticated logical branch source")
+ }
+ if admitted,allowed:=typedIRReadablePresentationStorage(p,fn,extra,globals,logical);!allowed||admitted==nil{
+  t.Fatal("different actual exact logical storage receipt")
+ }else{
+  for id:=range logical.slots{if !admitted[id]{t.Fatal("missing actual logical hidden slot",id)}}
  }
  if slots,allowed:=typedIRReadablePresentationBodyLogical(p,fn,owner,graph.branchOnly,extra,globals,logical);!allowed||slots==nil{
   t.Fatal("different actual scoped logical storage presentation")
