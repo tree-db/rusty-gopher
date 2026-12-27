@@ -34,7 +34,7 @@ func main(){println(Use(3),Same(4),Use3(1),Short(3),Blank(5),Indirect(6));a,b:=T
  for _,prior:=range programs[:3]{
   if !bytes.Equal(prior.Compiler.files["go2rust-manifest.json"],p.Compiler.files["go2rust-manifest.json"]){t.Fatal("different source manifest")}
  }
- for _,row:=range []struct{name string;count int}{{"Use",2},{"Same",2},{"Use3",3},{"Short",0},{"Blank",0},{"Tuple",0},{"Indirect",0}}{
+ for _,row:=range []struct{name string;count int}{{"Use",2},{"Same",2},{"Use3",3},{"Short",2},{"Blank",0},{"Tuple",0},{"Indirect",0}}{
   fn:=readableStraightActualFunction(t,p,row.name)
   region:=typedIRReadableRegions(p,fn,owner)
   body:=readableStraightFunctionText(t,p,fn)
