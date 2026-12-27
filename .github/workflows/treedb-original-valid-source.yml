@@ -1,0 +1,63 @@
+name: Original TreeDB Iterator.Valid checked source candidate
+on:
+  pull_request:
+    paths:
+      - '.github/workflows/treedb-original-valid-source.yml'
+      - 'internal/compiler/typed_ir_owned_bool_observer_renderer.go'
+      - 'internal/compiler/typed_ir_original_tree_iterator_valid_source_test.go'
+permissions:
+  contents: read
+jobs:
+  checked_source:
+    name: Original Iterator.Valid source-only candidate
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    env:
+      GOENV: "off"
+      GOWORK: "off"
+      GOTOOLCHAIN: local
+      GOOS: linux
+      GOARCH: amd64
+      GOAMD64: v1
+      CGO_ENABLED: "0"
+      GOFLAGS: ""
+      GOEXPERIMENT: ""
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@924ae3a1cded613372ab5595356fb5720e22ba16
+        with:
+          go-version: '1.26.3'
+          check-latest: false
+          cache: false
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          repository: tree-db/treedb
+          ref: 2981ed978647a4c197912596e2581eec663cd9fd
+          path: .ci-inputs/original-valid-source
+          persist-credentials: false
+      - name: Cache only actual selected checked source dependencies
+        working-directory: .ci-inputs/original-valid-source
+        env:
+          GOPROXY: https://proxy.golang.org
+          GONOPROXY: none
+          GOSUMDB: sum.golang.org
+          GOVCS: "*:off"
+          GOPRIVATE: ""
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = 2981ed978647a4c197912596e2581eec663cd9fd
+          test "$(git rev-parse 'HEAD^{tree}')" = 71db458e2a0bdf346cfcc62423a7fa4d40a7d608
+          test "$(git hash-object go.mod)" = 01d10380cb96f256d108836a4a5dce102752068d
+          test "$(git hash-object go.sum)" = fe7fef4db2959524b6e3cd89c721a31c540924ea
+          test "$(go env GOVERSION)" = go1.26.3
+          go list -mod=readonly -deps ./internal/tree >/dev/null
+          test -z "$(git status --porcelain --untracked-files=normal)"
+      - name: Check original source and generate candidate text (no original application or Rust build)
+        shell: bash
+        env:
+          RUSTY_GOPHER_ORIGINAL_VALID_SOURCE: ${{ github.workspace }}/.ci-inputs/original-valid-source
+        run: |
+          set -euo pipefail
+          go test -count=1 -v ./internal/compiler -run '^TestTypedIRActualOriginalIteratorValidSource$'
