@@ -130,6 +130,7 @@ type typedIRArchiveDiagnosticLocalBodyReport struct {
     MethodClosure *typedIRArchiveLocalMethodClosureReport `json:"method_closure,omitempty"`
     closureSymbolCustody *typedIRArchiveClosureSymbolCustody // private checked objects, never serialized
     EndianAppend *typedIRArchiveLocalEndianAppendReceipt `json:"endian_append,omitempty"`
+    MethodMutation *typedIRArchiveLocalMethodMutationReport `json:"method_mutation,omitempty"`
 }
 
 // The same focused private graph can root either an original
@@ -291,6 +292,8 @@ func typedIRArchiveDiagnosticLocalBodySelected(l *typedIRLoader,rows map[string]
     if focus.VisitedNodes<=0||focus.VisitedNodes>4096||root.row.End-root.row.Start>64<<10{return fail("focused local source body exceeds bound")}
     sig,methodOwner,signatureErr:=typedIRArchiveFocusLocalSignature(root)
     if signatureErr!=nil{return fail(signatureErr.Error())}
+    var mutation *typedIRArchiveFocusMethodMutation
+    if methodOwner!=nil&&childSelection==nil{mutation=typedIRArchiveFocusMethodResetSource(root,focus)}
     info:=root.owner.Info
     std:=map[string]*types.Package{}
     checkStock:=func(pkg *types.Package)bool{
@@ -509,7 +512,9 @@ func typedIRArchiveDiagnosticLocalBodySelected(l *typedIRLoader,rows map[string]
                 field,i,ok:=directReceiverField(x)
                 var indexed *typedIRArchiveFocusLocalIndexedField
                 if ok{
-                    if !fieldRead(x,field){problem="local body has an unproved direct receiver field selection";return false}
+                    if !fieldRead(x,field)&&!mutation.admitsField(x,field,i){
+                        problem="local body has an unproved direct receiver field selection";return false
+                    }
                 }else{
                     field,i,indexed,ok=indexedReceiverField(x)
                     if !ok{problem="local body has an unproved direct receiver field selection";return false}
@@ -718,6 +723,18 @@ func typedIRArchiveDiagnosticLocalBodySelected(l *typedIRLoader,rows map[string]
                 producers[id]=op
             }
         }}
+    }
+    mutationStores:=map[typedIRArchiveMutationSite]IRPlaceID{}
+    if mutation!=nil{
+        proof,e:=typedIRArchiveVerifyMethodResetMutation(p,frame,mutation,budget)
+        if e!=nil{return fail(e.Error())}
+        if proof==nil||len(proof.Writes)!=len(mutation.writes){return fail("missing exact verified receiver mutation receipt")}
+        for _,write:=range proof.Writes{
+            site:=typedIRArchiveMutationSite{write.StoreBlock,write.StoreIndex}
+            if mutationStores[site]!=0||write.DestinationPlace==0{return fail("different exact receiver mutation destination inventory")}
+            mutationStores[site]=write.DestinationPlace
+        }
+        out.MethodMutation=proof
     }
     fieldSeen:=map[[2]int]bool{}
     indexOnlyRangePlaces:=map[IRPlaceID]bool{}
@@ -951,7 +968,12 @@ func typedIRArchiveDiagnosticLocalBodySelected(l *typedIRLoader,rows map[string]
                 for _,id:=range op.Places{
                     if id==0||int(id)>=len(frame.Places){return fail("different verified method store/address place")}
                     place:=frame.Places[id]
-                    if place.Kind==IRPlaceField||place.Kind==IRPlaceDeref||receiverIndexPlaces[place.ID]||place.Symbol==frame.Receiver{return fail("focused method acquired receiver mutation or address")}
+                    if place.Kind==IRPlaceField||place.Kind==IRPlaceDeref||receiverIndexPlaces[place.ID]||place.Symbol==frame.Receiver{
+                        if op.Op==IRStore&&len(op.Places)==1&&place.Kind==IRPlaceField&&mutationStores[typedIRArchiveMutationSite{block.ID,index}]==id{
+                            continue // actual source and complete physical mutation proof above
+                        }
+                        return fail("focused method acquired receiver mutation or address")
+                    }
                 }
             }
             if scalarConstant!=""{if e=budget.spendReceipt(0,scalarConstant);e!=nil{return fail(e.Error())}}
@@ -1030,7 +1052,9 @@ func typedIRArchiveDiagnosticLocalBodySelected(l *typedIRLoader,rows map[string]
     }
     out.Status="local_ir_checked"
     if fragment{
-        if endianAppend!=nil{
+        if mutation!=nil{
+            out.Fragment=&typedIRArchiveLocalFragmentObservation{Status:"refused",Failure:"focused receiver mutation is verified local IR only"}
+        }else if endianAppend!=nil{
             out.Fragment=&typedIRArchiveLocalFragmentObservation{Status:"refused",Failure:"focused endian append is verified local IR only"}
         }else if methodOwner!=nil{
             if len(out.Calls)==0{
