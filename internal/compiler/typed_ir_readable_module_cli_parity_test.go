@@ -931,3 +931,120 @@ func Fallback(n int64)int64{return Snapshot(n,2)}
   },
  })
 }
+
+// Distinct whole-command witness: effectful direct scalar calls across
+// physical regions and packages, sampled argument order, and both
+// void and discarded-result direct calls in the ordinary Go/Rust ABI.
+func TestTypedIRReadableDirectCallCurrentCLIParity(t *testing.T){
+ const module="example.test/call_order_live"
+ source:=map[string]string{
+  "go.mod":"module "+module+"\n\ngo 1.26.0\n",
+  "main.go":`package main
+import e "example.test/call_order_live/ops"
+func effect(n int64)int64{return e.Touch(n)}
+func collect(flag bool,n int64)int64{
+ a:=effect(n)
+ e.Note(a)
+ if flag{a+=effect(2)}else{a-=effect(3)}
+ return a+effect(4)
+}
+func loop(n int64)int64{
+ var sum int64
+ for i:=int64(0);i<n;i++{
+  if i==1{continue}
+  sum+=effect(i+5)
+ }
+ return sum
+}
+func pair(a,b int64)int64{return a*10+b}
+func discard(n int64){e.Touch(n)}
+func main(){
+ a:=collect(true,1)
+ b:=collect(false,5)
+ l:=loop(3)
+ d:=pair(effect(9),effect(0))
+ discard(8)
+ println(a,b,l,d,e.Final())
+ e.Emit(9)
+}
+`,
+  "ops/effects.go":`package effects
+var history int64
+func Touch(n int64)int64{history=history*10+n;print(n);return n+1}
+func Final()int64{return history}
+func Note(n int64){print(-n)}
+func Emit(n int64){print(n);println(n+1)}
+`,
+ }
+ aliases:=map[string]string{module:"call_order_live",module+"/ops":"effects"}
+ packages:=map[string]string{"main.go":module,"ops/effects.go":module+"/ops"}
+ typedIRReadableNamingCurrentCLIParity(t,typedIRReadableNamingParityFixture{
+  layout:"readable",source:source,aliases:aliases,packages:packages,
+  expectedStderr:"1-2245-6345790810 7 14 101 12453457908\n910\n",
+  verifySources:func(t *testing.T,readFile func(string,string)[]byte,plain,readable string){
+   t.Helper()
+   function:=func(raw []byte,name string)string{
+    marker:=regexp.MustCompile("(?m)^pub fn s_[0-9]+_g_"+regexp.QuoteMeta(name)+"\\(")
+    matches:=marker.FindAllIndex(raw,-1)
+    if len(matches)!=1{t.Fatalf("different actual direct-call function %s",name)}
+    body:=string(raw[matches[0][0]:])
+    if next:=strings.Index(body,"\npub fn ");next>=0{body=body[:next]}
+    return body
+   }
+   mainPath,effectsPath:="src/go/main.rs","src/go/ops/effects.rs"
+   for _,row:=range []struct{name,path string}{{"effect",mainPath},{"collect",mainPath},{"loop",mainPath},{"pair",mainPath},{"discard",mainPath},{"main",mainPath},{"Note",effectsPath},{"Emit",effectsPath}}{
+    old:=function(readFile(plain,row.path),row.name)
+    now:=function(readFile(readable,row.path),row.name)
+    if !strings.Contains(old,"match pc {")||strings.Contains(now,"match pc {")||readableLocalRawControl(now){
+     t.Fatalf("different actual default/structured effectful presentation %s: %s",row.name,now)
+    }
+   }
+   for _,name:=range []string{"Touch","Final"}{
+    for _,crate:=range []string{plain,readable}{
+     if !strings.Contains(function(readFile(crate,effectsPath),name),"match pc {"){
+      t.Fatal("global effectful callee lost ordinary fallback",name)
+     }
+    }
+   }
+   effect:=function(readFile(readable,mainPath),"effect")
+   result:=regexp.MustCompile("(?m)^t_([0-9]+) = crate::effects::s_[0-9]+_g_Touch\\(").FindAllStringSubmatch(effect,-1)
+   if len(result)!=1||strings.Count(effect,"\nlet mut t_"+result[0][1]+": i64 = ")!=1||
+    strings.Contains(effect,"\nlet t_"+result[0][1]+": "){
+    t.Fatal("actual direct call result did not retain mutable assignment",effect)
+   }
+   discarded:=function(readFile(readable,mainPath),"discard")
+   if len(regexp.MustCompile("(?m)^let _ = crate::effects::s_[0-9]+_g_Touch\\(").FindAllString(discarded,-1))!=1{
+    t.Fatal("actual source-dropped scalar result was not one ordinary direct call",discarded)
+   }
+   marker:=func(pkg,name string)*regexp.Regexp{
+    return regexp.MustCompile("crate::"+regexp.QuoteMeta(pkg)+"::s_[0-9]+_g_"+regexp.QuoteMeta(name)+"\\(")
+   }
+   call:=marker("call_order_live","effect")
+   collect:=function(readFile(readable,mainPath),"collect")
+   loop:=function(readFile(readable,mainPath),"loop")
+   branchCalls:=call.FindAllStringIndex(collect,-1)
+   note:=marker("effects","Note").FindAllStringIndex(collect,-1)
+   if len(branchCalls)!=4||len(note)!=1||branchCalls[0][0]>=note[0][0]||note[0][0]>=branchCalls[1][0]||
+    !strings.Contains(collect,"if t_")||len(call.FindAllStringIndex(loop,-1))!=1||
+    !strings.Contains(loop,"loop {")||!strings.Contains(loop,"continue;"){
+    t.Fatal("actual entry/void/branch or loop direct effect census differs",collect,loop)
+   }
+   main:=function(readFile(readable,mainPath),"main")
+   samples:=call.FindAllStringIndex(main,-1)
+   paired:=marker("call_order_live","pair").FindStringIndex(main)
+   dropped:=marker("call_order_live","discard").FindStringIndex(main)
+   total:=marker("effects","Final").FindStringIndex(main)
+   emitted:=marker("effects","Emit").FindStringIndex(main)
+   output:=strings.Index(main,"crate::typed_ir_runtime::write_bytes(&output);")
+   if len(samples)!=2||paired==nil||dropped==nil||total==nil||emitted==nil||
+    samples[0][0]>=samples[1][0]||samples[1][0]>=paired[0]||paired[0]>=dropped[0]||
+    dropped[0]>=total[0]||total[0]>=output||output>=emitted[0]{
+    t.Fatal("actual nested direct operands, discard, print, and void call order changed",main)
+   }
+   noteBody:=function(readFile(readable,effectsPath),"Note")
+   emit:=function(readFile(readable,effectsPath),"Emit")
+   if strings.Count(noteBody,"crate::typed_ir_runtime::write_bytes(&output);")!=1||
+    strings.Count(emit,"crate::typed_ir_runtime::write_bytes(&output);")!=2{t.Fatal("actual void effect lost print/println",noteBody,emit)}
+  },
+ })
+}
