@@ -23,15 +23,22 @@ type typedIRRecoverErrorProjection struct{
 // Unlike ordinary block dominance, assertion custody needs dominance
 // by the actual selected nonnil EDGE, not merely by a nearby source
 // guard block. A bypass of that edge may not reach the projection.
-// This initial exact observation corridor is acyclic and all physical
-// terminators are already required by the whole recovery plan.
-func typedIRRecoverProjectionReach(f *IRFunction,start,skipFrom,skipTo IRBlockID)(map[IRBlockID]bool,bool){
+// This initial exact observation corridor is acyclic. A checked
+// predeclared String panic lowered as the final physical instruction
+// has no normal continuation even when the generic IR still carries
+// its structural jump. Only the independently verified exact panic
+// roster below may terminate such an effective execution path.
+func typedIRRecoverProjectionReach(f *IRFunction,start,skipFrom,skipTo IRBlockID,stops map[IRBlockID]typedIRRecoverSite)(map[IRBlockID]bool,bool){
  if f==nil||start==0||int(start)>=len(f.Blocks){return nil,false}
  seen:=map[IRBlockID]bool{};todo:=[]IRBlockID{start}
  for len(todo)!=0{
   id:=todo[len(todo)-1];todo=todo[:len(todo)-1]
   if id==0||int(id)>=len(f.Blocks)||f.Blocks[id].ID!=id{return nil,false}
   if seen[id]{continue};seen[id]=true
+  if stop,ok:=stops[id];ok{
+   if stop.owner!=f||stop.block!=id||stop.index!=len(f.Blocks[id].Instrs)-1{return nil,false}
+   continue
+  }
   for _,to:=range f.Blocks[id].Term.Targets{
    if to==0||int(to)>=len(f.Blocks){return nil,false}
    if id==skipFrom&&to==skipTo{continue}
@@ -59,17 +66,23 @@ func typedIRRecoverProjectionAcyclic(f *IRFunction)bool{
 }
 
 func typedIRRecoverErrorProjectionCandidate(p *IRProgram,q *typedIRInterfacePlanner,f *IRFunction)(*typedIRRecoverErrorProjection,bool){
- fail:=func()(*typedIRRecoverErrorProjection,bool){return nil,false}
+ return typedIRRecoverErrorProjectionCandidateObserved(p,q,f,nil)
+}
+func typedIRRecoverErrorProjectionCandidateObserved(p *IRProgram,q *typedIRInterfacePlanner,f *IRFunction,note func(string))(*typedIRRecoverErrorProjection,bool){
+ stage:="actual frame"
+ fail:=func()(*typedIRRecoverErrorProjection,bool){if note!=nil{note(stage)};return nil,false}
  if p==nil||f==nil||p.Function(f.Symbol)!=f{return fail()}
  var asserts,methods []typedIRRecoverSite
  for _,block:=range f.Blocks[1:]{for j,i:=range block.Instrs{
   at:=typedIRRecoverSite{f,block.ID,j}
   switch i.Op{case IRTypeAssert:asserts=append(asserts,at);case IRCallInterface:methods=append(methods,at)}
  }}
+ stage="interface projection roster"
  if len(asserts)==0&&len(methods)==0{return nil,true}
  if len(asserts)!=1||len(methods)!=1||q==nil||q.familyBindings==nil||q.familyBindings.Program!=p||
     q.familyBindings.Graph==nil||f.InitOwner||f.Closure!=0||f.Receiver!=0||f.Decl==nil||f.Body==nil||f.Decl.Body!=f.Body||
     !typedIRRecoverProjectionAcyclic(f){return fail()}
+ stage="checked source frame"
  source:=p.SourcePackage(f.Package)
  if source==nil||source.Type==nil||source.Info==nil{return fail()}
  errType:=types.Universe.Lookup("error").Type()
@@ -92,6 +105,7 @@ func typedIRRecoverErrorProjectionCandidate(p *IRProgram,q *typedIRInterfacePlan
   if at.owner!=f||at.block==0||int(at.block)>=len(f.Blocks)||at.index<0||at.index>=len(f.Blocks[at.block].Instrs){return IRInstr{},false}
   return f.Blocks[at.block].Instrs[at.index],true
  }
+ stage="exact physical assertion and Error call"
  assertion,errorCall:=asserts[0],methods[0]
  a,ok:=opAt(assertion);c,yes:=opAt(errorCall)
  if !ok||!yes||a.Op!=IRTypeAssert||a.Callee!=0||a.Symbol!=0||len(a.Inputs)!=1||len(a.Results)!=1||len(a.Places)!=0||
@@ -104,6 +118,7 @@ func typedIRRecoverErrorProjectionCandidate(p *IRProgram,q *typedIRInterfacePlan
  // The exact checked original source is an ordinary Error method
  // invocation on that very one-result assertion, never a stored
  // unrelated interface or a signature-matched method substitute.
+ stage="actual checked source assertion/Error selection"
  call:=typedIRRecoverSourceCall(p,f,c,false)
  if call==nil||len(call.Args)!=0||call.Ellipsis.IsValid(){return fail()}
  sel,ok:=ast.Unparen(call.Fun).(*ast.SelectorExpr)
@@ -121,6 +136,7 @@ func typedIRRecoverErrorProjectionCandidate(p *IRProgram,q *typedIRInterfacePlan
     ref.Signature==nil||ref.Signature.Params().Len()!=0||ref.Signature.Results().Len()!=1||
     !same(ref.Signature.Results().At(0).Type(),types.Typ[types.String])||
     c.Type==0||int(c.Type)>=len(p.Types)||!same(p.Types[c.Type].Go,ref.Signature){return fail()}
+ stage="original observation object"
  assertID,ok:=ast.Unparen(checkedAssert.X).(*ast.Ident)
  if !ok{return fail()}
  object,ok:=source.Info.Uses[assertID].(*types.Var)
@@ -128,6 +144,7 @@ func typedIRRecoverErrorProjectionCandidate(p *IRProgram,q *typedIRInterfacePlan
  // Actual closed local and value roster. Nothing else can inherit the
  // special observation or error ABI. Only ordinary whole local loads/
  // stores participate; no pointer, projection, interface box or alias.
+ stage="all actual observation locals/places"
  slot:=IRSymbolID(0)
  for _,id:=range f.Locals{
   t:=symbolType(id)
@@ -149,9 +166,10 @@ func typedIRRecoverErrorProjectionCandidate(p *IRProgram,q *typedIRInterfacePlan
   if pl.Symbol==slot&&!whole(pl.ID){return fail()}
   for _,v:=range []IRValueID{pl.Base,pl.Index}{if typedIRRecoveryObservationType(typ(v))||isError(typ(v)){return fail()}}
  }
+ stage="complete physical definition/use and observe roster"
  defs:=map[IRValueID]typedIRRecoverSite{}
  uses:=map[IRValueID][]typedIRRecoverSite{}
- var recoveries,stores,loads,nils []typedIRRecoverSite
+ var recoveries,stores,loads,nils,panics []typedIRRecoverSite
  declarations:=0
  var declaration typedIRRecoverSite
  for _,block:=range f.Blocks[1:]{
@@ -169,13 +187,17 @@ func typedIRRecoverErrorProjectionCandidate(p *IRProgram,q *typedIRInterfacePlan
     if i.Op!=IRDeclare||len(i.Inputs)+len(i.Results)+len(i.Places)!=0{return fail()}
     declarations++;declaration=at
    }
-   if i.Op==IRCall&&i.Symbol!=0&&int(i.Symbol)<len(p.Symbols)&&p.Symbols[i.Symbol].Object==types.Universe.Lookup("recover"){
-    recoveries=append(recoveries,at)
+   if i.Op==IRCall&&i.Symbol!=0&&int(i.Symbol)<len(p.Symbols){
+    switch p.Symbols[i.Symbol].Object{
+    case types.Universe.Lookup("recover"):recoveries=append(recoveries,at)
+    case types.Universe.Lookup("panic"):panics=append(panics,at)
+    }
    }
    if i.Op==IRIsNil&&len(i.Inputs)==1&&typedIRRecoveryObservationType(typ(i.Inputs[0])){nils=append(nils,at)}
   }
  }
  if declarations!=1||len(recoveries)!=1||len(stores)!=1||len(loads)!=2||len(nils)!=1{return fail()}
+ stage="exact recover declaration/store chronology"
  recovery,store,nilTest:=recoveries[0],stores[0],nils[0]
  recoverOp,_:=opAt(recovery);declOp,_:=opAt(declaration);storeOp,_:=opAt(store);nilOp,_:=opAt(nilTest)
  // The actual inferred short assignment has one contiguous recover,
@@ -188,6 +210,7 @@ func typedIRRecoverErrorProjectionCandidate(p *IRProgram,q *typedIRInterfacePlan
     !typedIRRecoverBuiltinSource(p,f,recoverOp,types.Universe.Lookup("recover"))||
     len(storeOp.Inputs)!=1||storeOp.Inputs[0]!=recoverOp.Results[0]||len(storeOp.Results)!=0||!typedIRRecoverDominates(f,recovery,store)||
     nilOp.Token!=token.EQL&&nilOp.Token!=token.NEQ||len(nilOp.Results)!=1||!same(typ(nilOp.Results[0]),types.Typ[types.Bool]){return fail()}
+ stage="actual whole observation loads"
  assertLoad,nilLoad:=defs[a.Inputs[0]],defs[nilOp.Inputs[0]]
  assertLoadOp,ok:=opAt(assertLoad);nilLoadOp,yes:=opAt(nilLoad)
  if !ok||!yes||assertLoad==nilLoad||assertLoadOp.Op!=IRLoad||nilLoadOp.Op!=IRLoad||
@@ -195,6 +218,7 @@ func typedIRRecoverErrorProjectionCandidate(p *IRProgram,q *typedIRInterfacePlan
     len(assertLoadOp.Results)!=1||assertLoadOp.Results[0]!=a.Inputs[0]||len(nilLoadOp.Results)!=1||nilLoadOp.Results[0]!=nilOp.Inputs[0]||
     len(assertLoadOp.Inputs)!=0||len(nilLoadOp.Inputs)!=0||!typedIRRecoverDominates(f,store,assertLoad)||!typedIRRecoverDominates(f,store,nilLoad)||
     !typedIRRecoverDominates(f,assertLoad,assertion)||!typedIRRecoverDominates(f,nilLoad,nilTest)||p.SpanNode(assertID)!=assertLoadOp.Span{return fail()}
+ stage="sole actual SSA and type custody"
  oneUse:=func(v IRValueID,want typedIRRecoverSite)bool{return len(uses[v])==1&&uses[v][0]==want}
  if !oneUse(recoverOp.Results[0],store)||!oneUse(a.Inputs[0],assertion)||!oneUse(nilOp.Inputs[0],nilTest)||
     !oneUse(a.Results[0],errorCall)||!oneUse(nilOp.Results[0],typedIRRecoverSite{f,nilTest.block,-1}){return fail()}
@@ -206,6 +230,7 @@ func typedIRRecoverErrorProjectionCandidate(p *IRProgram,q *typedIRInterfacePlan
  // exact checked original recover() and observation object. The
  // physical branch must be the original IfStmt's condition, not just
  // some dominating same-type Boolean or another object's nil check.
+ stage="exact original source binding/nil guard"
  recoverCall:=typedIRRecoverSourceCall(p,f,recoverOp,false)
  if recoverCall==nil{return fail()}
  var bound *ast.Ident;var binding *ast.AssignStmt;var guard *ast.IfStmt;var nilID *ast.Ident
@@ -232,16 +257,41 @@ func typedIRRecoverErrorProjectionCandidate(p *IRProgram,q *typedIRInterfacePlan
  if bound==nil||binding==nil||bindCount!=1||guard==nil||guardCount!=1||nilID==nil||nilID==assertID||usesCount!=2||
     declOp.Span!=p.SpanNode(binding)||storeOp.Span!=p.SpanNode(binding)||
     p.SpanNode(nilID)!=nilLoadOp.Span{return fail()}
+ stage="actual original nil test branch"
  term:=f.Blocks[nilTest.block].Term
  if term.Kind!=IRBranch||term.UseResultSlots||len(term.Inputs)!=1||term.Inputs[0]!=nilOp.Results[0]||
     len(term.Targets)!=2||term.Targets[0]==term.Targets[1]||term.Span!=p.SpanNode(guard)||
     !typedIRRecoverDominates(f,recovery,nilTest)||!typedIRRecoverDominates(f,nilTest,assertion){return fail()}
  nilEdge,nonnull:=term.Targets[0],term.Targets[1]
  if nilOp.Token==token.NEQ{nilEdge,nonnull=nonnull,nilEdge}
- reach,ok:=typedIRRecoverProjectionReach(f,f.Entry,0,0)
- without,yes:=typedIRRecoverProjectionReach(f,f.Entry,nilTest.block,nonnull)
- nilReach,nok:=typedIRRecoverProjectionReach(f,nilEdge,0,0)
- fromNonNil,eok:=typedIRRecoverProjectionReach(f,nonnull,0,0)
+ // A direct checked predeclared String panic is exactly the existing
+ // recover_string_panic -> ! renderer operation. The generic lowerer
+ // can retain a structural jump after it; no normal execution takes
+ // that edge. Authenticate its actual source and final physical
+ // position before omitting it from the effective continuation graph.
+ // No ordinary call, arbitrary trap, earlier own panic or later row
+ // receives this authority. The complete recovery plan rechecks the
+ // same panic source/tuple and consumed-or-absent registration context.
+ stage="exact direct checked String panic no-return sites"
+ stops:=map[IRBlockID]typedIRRecoverSite{}
+ for _,site:=range panics{
+  op,ok:=opAt(site)
+  if !ok||op.Op!=IRCall||op.Symbol==0||int(op.Symbol)>=len(p.Symbols)||
+     p.Symbols[op.Symbol].Object!=types.Universe.Lookup("panic")||op.Callee!=0||len(op.Inputs)!=1||len(op.Results)!=0||len(op.Places)!=0||
+     (!same(typ(op.Inputs[0]),types.Typ[types.String])&&!same(typ(op.Inputs[0]),types.Typ[types.UntypedString]))||
+     !typedIRRecoverBuiltinSource(p,f,op,types.Universe.Lookup("panic"))||
+     site.index!=len(f.Blocks[site.block].Instrs)-1||!typedIRRecoverDominates(f,recovery,site)||stops[site.block].owner!=nil{return fail()}
+  t:=f.Blocks[site.block].Term
+  if t.UseResultSlots||len(t.Inputs)!=0||
+     t.Kind!=IRJump&&t.Kind!=IRUnreachable&&t.Kind!=IRReturn||
+     t.Kind==IRJump&&len(t.Targets)!=1||t.Kind!=IRJump&&len(t.Targets)!=0{return fail()}
+  stops[site.block]=site
+ }
+ stage="effective original nonnil guard edge dominance"
+ reach,ok:=typedIRRecoverProjectionReach(f,f.Entry,0,0,stops)
+ without,yes:=typedIRRecoverProjectionReach(f,f.Entry,nilTest.block,nonnull,stops)
+ nilReach,nok:=typedIRRecoverProjectionReach(f,nilEdge,0,0,stops)
+ fromNonNil,eok:=typedIRRecoverProjectionReach(f,nonnull,0,0,stops)
  if !ok||!yes||!nok||!eok||!reach[nilTest.block]||!reach[assertion.block]||!reach[errorCall.block]||
     without[assertion.block]||without[errorCall.block]||nilReach[assertion.block]||nilReach[errorCall.block]||
     !fromNonNil[assertion.block]||!fromNonNil[errorCall.block]{return fail()}

@@ -30,10 +30,26 @@ func TestTypedIRNamedRuntimeErrorProjectionSource(t *testing.T){
   t.Fatal("different planned original runtime-error observer command",err)
  }
  p,q:=typedIRNamedRuntimeErrorProjectionCommand(t,string(raw))
+ var candidate *typedIRRecoverErrorProjection;var stage string
+ for _,f:=range p.Functions{
+  if f!=nil&&f.Decl!=nil&&f.Decl.Name.Name=="observe"{
+   var ok bool
+   candidate,ok=typedIRRecoverErrorProjectionCandidateObserved(p,q,f,func(detail string){stage=detail})
+   if !ok||candidate==nil{t.Fatalf("actual original named error projection source gate refused at %s",stage)}
+  }
+ }
+ if candidate==nil{t.Fatal("actual original observer source frame absent")}
+ actualTerm:=candidate.owner.Blocks[candidate.nilTest.block].Term
+ nilBlock:=actualTerm.Targets[0]
+ actualNil:=candidate.owner.Blocks[candidate.nilTest.block].Instrs[candidate.nilTest.index]
+ if actualNil.Token==token.NEQ{nilBlock=actualTerm.Targets[1]}
+ structural,ok:=typedIRRecoverProjectionReach(candidate.owner,nilBlock,0,0,nil)
+ if !ok{t.Fatal("actual structural nil-side CFG unavailable")}
+ t.Logf("actual original nil edge structural reach to assertion: %t; exact checked no-return source projection admitted",structural[candidate.assertion.block])
  plan:=prepareTypedIRRecover(p,q)
  if plan==nil||len(plan.errorProjections)!=1||len(plan.errorProjectionSites)!=2||len(plan.named)!=1||
     len(plan.namedRegistrations)!=1||len(plan.recoverCalls)!=1||len(plan.divisions)!=1||len(plan.panicCalls)!=2||
-    len(plan.literals)!=0||len(plan.nilCalls)!=0{t.Fatal("actual scoped private named runtime-error plan missing")}
+    len(plan.literals)!=0||len(plan.nilCalls)!=0{t.Fatal("actual whole named registration/runtime-owner plan missing after exact source projection succeeded")}
  var owner *IRFunction;var proof *typedIRRecoverErrorProjection
  for f,r:=range plan.errorProjections{owner,proof=f,r}
  if owner==nil||proof==nil||owner.Decl==nil||owner.Decl.Name.Name!="observe"||proof.owner!=owner||
