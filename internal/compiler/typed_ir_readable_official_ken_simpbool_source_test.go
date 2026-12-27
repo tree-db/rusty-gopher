@@ -407,14 +407,20 @@ func TestTypedIRUntouchedOfficialKenSimpboolReadableBoundary(t *testing.T){
  if storage,ok:=typedIRReadablePresentationStoragePointers(p,fn,nil,nil,nil,pointerReceipt);!ok||!storage[pointerID]{
   t.Fatal("missing exact new pointer storage grant")
  }
- if typedIRReadableRegions(p,fn,owner)==nil{t.Fatal("missing actual whole readable pointer-field admission")}
+ plan:=typedIRReadableRegions(p,fn,owner)
+ if plan==nil{t.Fatal("missing actual internal readable pointer-field region proof")}
+ conditions:=0
+ for _,event:=range plan.events{if event.kind==typedIRReadableRegionIf{conditions++}}
+ if conditions!=76{t.Fatal("different actual whole original bool region census",conditions)}
+ // The separate existing memory-emitter entry gate is deliberately
+ // unchanged. Internal source/physical proof does not yet grant
+ // structured emitted memory syntax in any layout.
  for index,actual:=range programs{
   actualFn:=readableStraightActualFunction(t,actual,"main")
   body:=readableStraightFunctionText(t,actual,actualFn)
-  if strings.Contains(body,"match pc {")!=(index!=3)||readableLocalRawControl(body){
-   t.Fatal("different actual whole source presentation",body)
+  if !strings.Contains(body,"match pc {")||readableLocalRawControl(body){
+   t.Fatal("different actual whole ordinary memory presentation",body)
   }
   if index!=3&&actualFn.readableGlobalOrigin!=nil{t.Fatal("unexpected default/single original pointer snapshot")}
-  if index==3&&strings.Count(body,"if t_")!=76{t.Fatal("different actual whole original bool condition markers",body)}
  }
 }

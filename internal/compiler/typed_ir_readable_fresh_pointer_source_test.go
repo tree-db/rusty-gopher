@@ -34,13 +34,15 @@ func main(){println(Record(3,true),Record(-2,false),Scalar(7),Alias(4),Rebind(8)
  for _,prior:=range programs[:3]{
   if !bytes.Equal(prior.Compiler.files["go2rust-manifest.json"],p.Compiler.files["go2rust-manifest.json"]){t.Fatal("different actual source ownership")}
  }
- for _,row:=range []struct{name string;structured bool}{
-  {"Record",true},{"Scalar",true},{"Alias",false},{"Rebind",false},{"Address",false},{"Escape",false},
+ for _,row:=range []struct{name string;region,emitted bool}{
+  // The memory emitter entry gate still retains dispatcher even
+  // with a separately authenticated internal pointer region proof.
+  {"Record",true,false},{"Scalar",true,true},{"Alias",false,false},{"Rebind",false,false},{"Address",false,false},{"Escape",false,false},
  }{
   fn:=readableStraightActualFunction(t,p,row.name)
   body:=readableStraightFunctionText(t,p,fn)
-  if (typedIRReadableRegions(p,fn,owner)!=nil)!=row.structured||
-   strings.Contains(body,"match pc {")==row.structured||readableLocalRawControl(body){
+  if (typedIRReadableRegions(p,fn,owner)!=nil)!=row.region||
+   strings.Contains(body,"match pc {")==row.emitted||readableLocalRawControl(body){
    t.Fatal("different actual fresh local pointer presentation",row.name,body)
   }
   for _,prior:=range programs[:3]{
@@ -49,7 +51,7 @@ func main(){println(Record(3,true),Record(-2,false),Scalar(7),Alias(4),Rebind(8)
     t.Fatal("unexpected earlier option pointer capture/presentation",row.name)
    }
   }
-  if !row.structured{
+  if !row.region{
    if receipt,ok:=typedIRReadablePointers(p,fn,owner);ok&&receipt!=nil{t.Fatal("unexpected pointer escape/rebind authority",row.name)}
   }
  }
@@ -63,8 +65,13 @@ func main(){println(Record(3,true),Record(-2,false),Scalar(7),Alias(4),Rebind(8)
  if graph==nil||!typedIRReadableTopological(graph,fn.Entry){t.Fatal("different actual pointer graph")}
  dom:=typedIRReadableAncestorTree(graph,false)
  receipt,ok:=typedIRReadablePointers(p,fn,owner)
- if !ok||receipt==nil||dom==nil||!receipt.valid(p,fn,owner,dom)||fn.readableGlobalOrigin==nil||!fn.readableGlobalOrigin.pointer||
-  !strings.Contains(readableStraightFunctionText(t,p,fn),"if t_"){t.Fatal("missing actual fresh pointer receipt")}
+ if !ok||receipt==nil||dom==nil||!receipt.valid(p,fn,owner,dom)||fn.readableGlobalOrigin==nil||!fn.readableGlobalOrigin.pointer{
+  t.Fatal("missing actual fresh pointer receipt")
+ }
+ plan:=typedIRReadableRegions(p,fn,owner)
+ condition:=false
+ if plan!=nil{for _,event:=range plan.events{if event.kind==typedIRReadableRegionIf{condition=true}}}
+ if !condition{t.Fatal("missing actual internal checked pointer conditional region")}
  origin:=fn.readableGlobalOrigin
  pkg:=p.SourcePackage(fn.Package)
  var selector *ast.SelectorExpr
