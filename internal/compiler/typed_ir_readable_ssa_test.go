@@ -142,7 +142,11 @@ func TestTypedIRReadableSSAActualSingleCapture(t *testing.T){
 }
 
 func TestTypedIRReadableSSALatchLexicalBoundary(t *testing.T){
- p,owner:=readableStraightActualOutput(t,readableLatchSource,true,true)
+ p:=readableStraightActualSource(t,readableLatchSource)
+ bindings,interfaces:=typedIRLocalReusablePrepare(t,p)
+ owner,err:=planTypedIRReadableModules(p,bindings,nil,nil)
+ if err!=nil||owner==nil{t.Fatal("missing actual declaration owner",err)}
+ p.Compiler.typedIRReadableLocals=true
  fn:=readableStraightActualFunction(t,p,"early")
  region:=typedIRReadableRegions(p,fn,owner)
  if region==nil{t.Fatal("missing actual unique-latch proof")}
@@ -179,6 +183,45 @@ func TestTypedIRReadableSSALatchLexicalBoundary(t *testing.T){
  if modifiedRegion==nil{t.Fatal("actual dominating CFG use unexpectedly refused")}
  modified:=planTypedIRReadableSSA(p,fn,modifiedRegion)
  if modified==nil||modified.bindings[value].eligible{t.Fatal("body-local definition incorrectly declared before out-of-scope latch use")}
+ // Exercise the actual function renderer before restoring the changed
+ // input. The only altered checked operand is the real latch use above.
+ // The old local-readable dispatcher provides the independent byte
+ // oracle for each original instruction, including that latch use.
+ statics,err:=prepareTypedIRReadableStaticNames(p)
+ if err!=nil{t.Fatal("actual readable static reservation",err)}
+ emitter:=irRustEmitter{p:p,interfaces:interfaces,readableLocals:true,readableStatics:statics}
+ baseline,err:=emitter.function(fn)
+ if err!=nil{t.Fatal("actual mutated dispatcher emission",err)}
+ p.Compiler.typedIRReadableModules=true
+ p.readableModulePlan=owner
+ actual,err:=emitter.function(fn)
+ p.readableModulePlan=nil
+ if err!=nil{t.Fatal("actual mutated structured emission",err)}
+ name:=fmt.Sprintf("t_%d",value)
+ if strings.Contains(actual,"match pc {")||
+  strings.Count(actual,"\nlet mut "+name+": ")!=1||
+  strings.Count(actual,"\n"+name+" = ")!=1||
+  strings.Contains(actual,"\nlet "+name+": "){
+  t.Fatal("actual cross-latch use lost its original mutable declaration/assignment",actual)
+ }
+ // The same emitted function must still promote another eligible
+ // definition; blanket disabling of SSA is not an acceptable fallback.
+ other:=false
+ for id,row:=range modified.bindings{
+  if id!=value&&row.eligible&&strings.Count(actual,fmt.Sprintf("\nlet t_%d: ",id))==1{other=true;break}
+ }
+ if !other{t.Fatal("actual cross-latch fallback disabled unrelated immutable definitions",actual)}
+ // The independent region reconstruction places the complete real
+ // latch block immediately after closing the labeled body. Its actual
+ // mutated operand appears in the unchanged expression from baseline.
+ end,latchEvent:=-1,-1
+ for index,event:=range modifiedRegion.events{
+  if event.kind==typedIRReadableRegionBodyEnd{end=index}
+  if event.kind==typedIRReadableRegionBlock&&event.block==latch{latchEvent=index}
+ }
+ if end<0||latchEvent!=end+1{t.Fatal("actual mutated latch lost its lexical body boundary")}
+ want:=readableSSAExpected(t,p,fn,modifiedRegion,readableRegionsExpected(t,baseline,fn,modifiedRegion),actual)
+ if actual!=want{t.Fatalf("actual cross-latch body/assignment order changed: %s\nwant: %s",actual,want)}
  fn.Blocks[latch].Instrs[postIndex].Inputs=before
  restoredRegion:=typedIRReadableRegions(p,fn,owner)
  restored:=planTypedIRReadableSSA(p,fn,restoredRegion)
