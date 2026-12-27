@@ -14,6 +14,7 @@ type typedIRDirectSprintPhase struct {
     bindings *typedIRInstanceBindings
     files *typedIRRecursiveMethodFileIndex
     frames map[*IRFunction]*typedIRDirectSprintFrame
+    forwarded *typedIRForwardedSprintIndex // lazy immutable whole caller census, only explicit forwarding
 }
 type typedIRDirectSprintFrame struct {
     source *Package
