@@ -53,6 +53,7 @@ func Build(dst []byte,a uint32,b uint64) []byte {
   {"fragment_refused",parent,child,"source-only",true},
   {"fragment_heap",parent,child,"",true},
   {"fragment_heap_clean",parent,child,"",true},
+  {"fragment_heap_code_literal",strings.Replace(parent,`"bounded-neutral"`,`"crate::example::.append_values("`,1),child,"",true},
   {"foreign_value",parent,strings.Replace(child,"func Build(","var Extra byte=1\nfunc Build(",1),"unregistered global or foreign value",false},
   {"stock_alias",parent,strings.Replace(strings.Replace(child,"func Build(","var Alias=binary.BigEndian\nfunc Build(",1),"binary.BigEndian.PutUint32","Alias.PutUint32",1),"canonical qualified owner",false},
   {"package_string_not_literal",strings.Replace(parent,`"bounded-neutral"`,`"bounded-"+"neutral"`,1),child,"same-file immutable literal",false},
@@ -129,12 +130,13 @@ func Build(dst []byte,a uint32,b uint64) []byte {
     if a.Frame!=frame||a.Block!=block||a.Index!=index||!slices.Equal(a.Values,values)||len(a.Sources)!=len(values){t.Fatal("different exact checked argument source receipt")}
     for j,s:=range a.Sources{if !s.Known||s.End<=s.Start||j>0&&s.Start<a.Sources[j-1].End{t.Fatal("different actual ordered source argument spans")}}
    }
+   wantTag:=`"bounded-neutral"`;if tc.name=="fragment_heap_code_literal"{wantTag=`"crate::example::.append_values("`}
    first,second:=r.StockCalls[0],r.StockCalls[1]
    if first.Frame!=child.Instance||second.Frame!=child.Instance||first.Little||!second.Little||first.Width!=4||second.Width!=8||
       first.Instance==second.Instance||first.ReceiverPlace==second.ReceiverPlace||first.Callable==second.Callable||
       first.Site.Name!="PutUint32"||second.Site.Name!="PutUint64"||first.Site.Indirect||second.Site.Indirect||
       len(first.Inputs)!=2||len(second.Inputs)!=2||len(first.Site.Selection)!=1||len(second.Site.Selection)!=1||
-      first.Site.Selection[0]!=4||second.Site.Selection[0]!=7||r.Constants[0].Name!="suffix"||r.Constants[0].Value!=`"bounded-neutral"`{
+      first.Site.Selection[0]!=4||second.Site.Selection[0]!=7||r.Constants[0].Name!="suffix"||r.Constants[0].Value!=wantTag{
     t.Fatalf("different exact canonical stock/immutable constant receipts: %+v",r)
    }
    if tc.name=="constant_string_len"{
@@ -184,8 +186,13 @@ func Build(dst []byte,a uint32,b uint64) []byte {
       t.Fatalf("different actual ordinary private function ABI: %+v",body)
      }
     }
-    if aBody.PackageModule==bBody.PackageModule||strings.Count(aBody.Rust,"crate::"+bBody.PackageModule+"::"+bBody.Symbol+"(")!=1||
-       strings.Count(aBody.Rust,".append_values(")!=1||strings.Count(bBody.Rust,".to_be_bytes()")!=1||strings.Count(bBody.Rust,".to_le_bytes()")!=1{
+    aCode,e:=typedIRRustCodeOnly(aBody.Rust);if e!=nil{t.Fatal(e)}
+    bCode,e:=typedIRRustCodeOnly(bBody.Rust);if e!=nil{t.Fatal(e)}
+    if tc.name=="fragment_heap_code_literal"&&(!strings.Contains(aBody.Rust,"crate::example::.append_values(")||strings.Contains(aCode,"crate::example::")||strings.Count(aBody.Rust,".append_values(")!=2){
+     t.Fatal("missing actual code-like byte literal or counterfeit code survived")
+    }
+    if aBody.PackageModule==bBody.PackageModule||strings.Count(aCode,"crate::"+bBody.PackageModule+"::"+bBody.Symbol+"(")!=1||
+       strings.Count(aCode,".append_values(")!=1||strings.Count(bCode,".to_be_bytes()")!=1||strings.Count(bCode,".to_le_bytes()")!=1{
      t.Fatal("different actual two-owner ordinary Rust renderer")
     }
     assets:=map[string]string{}

@@ -308,15 +308,16 @@ func emitTypedIRFocusedLocalFunctionClosureFragment(l *typedIRLoader,reg *typedI
   row.Result,err=abi(f.Results[0],s.sig.Results().At(0));if err!=nil{return nil,err}
   raw,e:=emitter.function(f);if e!=nil{return nil,e}
   if len(raw)==0||len(raw)>128<<10||!strings.HasPrefix(raw,"pub fn "+row.Symbol+"("){return fail("different actual ordinary function fragment")}
-  for _,match:=range regexp.MustCompile(`crate::([a-zA-Z_][a-zA-Z0-9_]*)::`).FindAllStringSubmatch(raw,-1){
+  code,e:=typedIRRustCodeOnly(raw);if e!=nil{return nil,e}
+  for _,match:=range regexp.MustCompile(`crate::([a-zA-Z_][a-zA-Z0-9_]*)::`).FindAllStringSubmatch(code,-1){
    name:=match[1]
    if name=="typed_ir_runtime"{useRuntime=true;continue}
    if !modules[name]&&!(f==rf&&name==childModule){return fail("unexpected ordinary renderer module "+name)}
   }
   if f==rf{
-   if strings.Count(raw,"crate::"+childModule+"::"+childSymbol+"(")!=1||strings.Count(raw,".append_values(")!=1||
-      strings.Count(raw,"crate::go_memory::qualified_heap_capacity")!=1{return fail("different actual cross-owner call/string append renderer")}
-  }else if strings.Count(raw,".to_le_bytes()")!=little||strings.Count(raw,".to_be_bytes()")!=big||strings.Contains(raw,"qualified_heap_capacity"){
+   if strings.Count(code,"crate::"+childModule+"::"+childSymbol+"(")!=1||strings.Count(code,".append_values(")!=1||
+      strings.Count(code,"crate::go_memory::qualified_heap_capacity")!=1{return fail("different actual cross-owner call/string append renderer")}
+  }else if strings.Count(code,".to_le_bytes()")!=little||strings.Count(code,".to_be_bytes()")!=big||strings.Contains(code,"qualified_heap_capacity"){
    return fail("different actual canonical stock byte renderer")
   }
   row.Rust,row.SHA256=raw,externalSHA([]byte(raw))
