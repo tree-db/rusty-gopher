@@ -30,7 +30,7 @@ type typedIRRegionImmediateClosureEffects struct{
  indices map[*IRFunction]*typedIRStaticCallableIndex
 }
 
-// A directly transferred no-environment literal is an SSA constructor
+// A directly transferred literal is an SSA constructor
 // operand, not an immutable local slot. Its separate source receipt
 // rejoins the same complete private helper formal storage graph.
 type typedIRDirectLiteralFormalReceipt struct{
@@ -38,6 +38,7 @@ type typedIRDirectLiteralFormalReceipt struct{
  formation typedIRStaticCallablePosition
  transfer *typedIRRetainedFormalTransfer
  sites []typedIRParentRegionSite
+ captured bool // only exact direct receiver-helper private lexical cell mode
 }
 
 func prepareTypedIRRegionImmediateClosures(b *typedIRInstanceBindings)(*typedIRRegionImmediateClosureEffects,bool){
@@ -99,14 +100,26 @@ func prepareTypedIRRegionImmediateClosures(b *typedIRInstanceBindings)(*typedIRR
       literal:=expr.(*ast.FuncLit)
       actual,err:=b.Graph.ActualType(f.Instance,source.Info.Types[literal].Type)
       if err!=nil||actual==nil{return nil,false}
-      target,sig,ok:=typedIRRetainedCapturefreeLiteralConstructor(retainedFrame,ctor,formation,literal,actual)
+      captured:=len(ctor.Places)!=0
+      // Private captured operands have exactly the independently
+      // proved concrete receiver method helper route. No stored
+      // captured literal or receiverless helper inherits this mode.
+      if captured&&actualCall.Callee==0{return nil,false}
+      target,sig,ok:=typedIRRetainedLiteralConstructor(retainedFrame,ctor,formation,literal,actual,captured)
       if !ok||target==nil||sig==nil||result.targets[target]{return nil,false}
-      edge,ok:=transfer.proveLiteralOperand(retainedFrame,literal,target,sig,ctor,formation)
-      if !ok||edge==nil||!edge.directLiteral||edge.load!=formation||edge.call!=positions[0]||
+      var edge *typedIRRetainedFormalTransfer
+      if captured{
+       closure:=b.Graph.Closure(ctor.Closure)
+       if closure==nil||!result.addCaptureReceipt(f,target,closure,ctor)||!result.capturesTarget(target){return nil,false}
+       edge,ok=transfer.proveCapturedLiteralOperand(retainedFrame,literal,target,sig,ctor,formation,result.captures[target])
+      }else{
+       edge,ok=transfer.proveLiteralOperand(retainedFrame,literal,target,sig,ctor,formation)
+      }
+      if !ok||edge==nil||!edge.directLiteral||edge.capturedLiteral!=captured||edge.load!=formation||edge.call!=positions[0]||
          edge.group==nil||edge.graph==nil||len(edge.graph.calls)==0{return nil,false}
       site:=typedIRParentRegionSite{f,formation.block,formation.index}
       if result.edges[site]!=nil||result.invocations[site]!=nil{return nil,false}
-      receipt:=&typedIRDirectLiteralFormalReceipt{owner:f,target:target,formation:formation,transfer:edge,sites:[]typedIRParentRegionSite{site}}
+      receipt:=&typedIRDirectLiteralFormalReceipt{owner:f,target:target,formation:formation,transfer:edge,sites:[]typedIRParentRegionSite{site},captured:captured}
       for _,pos:=range edge.graph.calls{receipt.sites=append(receipt.sites,typedIRParentRegionSite{edge.helper,pos.block,pos.index})}
       result.directLiteralFormals[target]=receipt;result.targets[target]=true;result.edges[site]=target
       continue
@@ -198,7 +211,8 @@ func prepareTypedIRRegionImmediateClosures(b *typedIRInstanceBindings)(*typedIRR
      !result.targets[group.target]{return nil,false}
   retained,direct:=result.retained[group.target],result.directLiteralFormals[group.target]
   if direct!=nil{
-   if retained!=nil||direct.transfer==nil||!direct.transfer.directLiteral||direct.transfer.group!=group{return nil,false}
+   if retained!=nil||direct.transfer==nil||!direct.transfer.directLiteral||direct.transfer.capturedLiteral!=direct.captured||direct.transfer.group!=group||
+      direct.captured&&(!direct.transfer.helperMethod||!result.capturesTarget(group.target)){return nil,false}
   }else if retained==nil||retained.method||retained.transfer==nil||retained.transfer.directLiteral||retained.transfer.group!=group{return nil,false}
   for _,pos:=range group.graph.calls{
    site:=typedIRParentRegionSite{group.helper,pos.block,pos.index}

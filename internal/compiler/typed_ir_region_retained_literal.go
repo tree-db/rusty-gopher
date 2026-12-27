@@ -10,12 +10,20 @@ import (
 // authenticates storage and every actual load/call; equal visible
 // signatures alone do not select this original target.
 func typedIRRetainedCapturefreeLiteralConstructor(x *typedIRRetainedMethodFrame,ctor IRInstr,position typedIRStaticCallablePosition,rhs ast.Expr,actual types.Type)(*IRFunction,*types.Signature,bool){
+ return typedIRRetainedLiteralConstructor(x,ctor,position,rhs,actual,false)
+}
+
+// The captured mode is used only by the exact SSA direct receiver
+// helper operand path. It owns the actual checked literal/body and
+// visible signature, not private cell admission: the existing complete
+// capture-owner receipt separately authenticates every actual cell.
+func typedIRRetainedLiteralConstructor(x *typedIRRetainedMethodFrame,ctor IRInstr,position typedIRStaticCallablePosition,rhs ast.Expr,actual types.Type,captured bool)(*IRFunction,*types.Signature,bool){
  fail:=func()(*IRFunction,*types.Signature,bool){return nil,nil,false}
  if x==nil||x.index==nil{return fail()}
  ix:=x.index;b,p,f:=ix.bindings,ix.p,ix.f
  if b==nil||p==nil||f==nil||f.Closure!=0||f.InitOwner||f.Decl==nil||f.Body==nil||
     ctor.Op!=IRMakeClosure||ctor.Symbol==0||ctor.Closure==0||ctor.Instance!=f.Instance||
-    len(ctor.Inputs)+len(ctor.Places)!=0||len(ctor.Results)!=1||ctor.Callee!=0||ctor.Receiver!=IRReceiverNone||ctor.DeclaringReceiver!=0||
+    len(ctor.Inputs)!=0||captured!=(len(ctor.Places)!=0)||len(ctor.Results)!=1||ctor.Callee!=0||ctor.Receiver!=IRReceiverNone||ctor.DeclaringReceiver!=0||
     len(ctor.FieldPath)!=0||ctor.Spread||ctor.Ellipsis||ctor.BoundMask!=0||len(ctor.CompositeKeys)!=0||
     ctor.Token!=0||ctor.Constant!=nil||ctor.Index!=0||len(ctor.SelectCases)!=0||ctor.SelectDefault||
     !ix.instructionAt(position,ctor){return fail()}
@@ -30,7 +38,8 @@ func typedIRRetainedCapturefreeLiteralConstructor(x *typedIRRetainedMethodFrame,
     closure.Package!=source||closure.Signature==nil||target==nil||target.Package!=f.Package||
     target.Closure!=ctor.Closure||target.Instance!=ctor.Instance||target.Receiver!=0||target.InitOwner||
     b.closures[closure.ID]!=target.Symbol||target.Body!=lit.Body||!typedIRStaticCallableFamilyBody(b,target)||
-    len(closure.Captures)+len(target.Captures)+len(target.CapturedCells)!=0{return fail()}
+    len(target.CapturedCells)!=0||len(closure.Captures)!=len(target.Captures)||
+    len(target.Captures)!=len(ctor.Places)||captured!=(len(target.Captures)!=0){return fail()}
  sig:=directFamilySignature(p,target.Signature);ctorSig:=directFamilySignature(p,ctor.Type)
  valueSig:=typedIRSignatureWithoutReceiver(typedIRMethodSiteValueType(p,f,ctor.Results[0]))
  if sig==nil||ctorSig==nil||valueSig==nil||sig.Recv()!=nil||sig.Variadic()||sig.Results().Len()==0||
