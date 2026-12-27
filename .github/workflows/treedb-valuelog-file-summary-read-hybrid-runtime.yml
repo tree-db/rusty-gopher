@@ -1,0 +1,127 @@
+name: Retained original File summary read native versus generated Rust hybrid
+on:
+  pull_request:
+    paths:
+      - '.github/workflows/treedb-valuelog-file-summary-read-hybrid-runtime.yml'
+      - 'scripts/verify/qualify-treedb-valuelog-file-summary-read-hybrid-runtime.py'
+permissions:
+  contents: read
+  actions: read
+concurrency:
+  group: valuelog-file-summary-read-hybrid-runtime-${{ github.event.pull_request.number }}
+  cancel-in-progress: false
+jobs:
+  retained-file-hybrid:
+    name: Optional / retained original File native versus generated Split Decoder Reset Rust
+    if: ${{ github.head_ref == 'generic/treedb-valuelog-file-summary-read-hybrid-runtime' && github.base_ref == 'generic/frozen-valuelog-file-summary-read-hybrid-runtime-base-bfb139a1' && github.event.pull_request.head.repo.full_name == github.repository }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          persist-credentials: false
+          fetch-depth: 2
+      - name: Authenticate exact already qualified retained native File reference and new Rust-only verifier
+        shell: bash
+        env:
+          EVENT_HEAD: ${{ github.event.pull_request.head.sha }}
+        run: |
+          set -euo pipefail
+          export GIT_NO_REPLACE_OBJECTS=1
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          test "$(git rev-parse HEAD^1)" = 'bfb139a19f8c6d53bbf65d66189a6cd43dba1b9f'
+          test "$(git rev-parse HEAD^1^{tree})" = 'd01e26047d4d7aa5be20af16f16f42987f5a30ef'
+          test "$(git rev-parse HEAD^2)" = "$EVENT_HEAD"
+          test "$(git rev-parse HEAD^{tree})" = "$(git rev-parse "$EVENT_HEAD^{tree}")"
+          test "$(git diff --name-only --no-renames HEAD^1 HEAD | LC_ALL=C sort)" = "$(printf '%s\n' '.github/workflows/treedb-valuelog-file-summary-read-hybrid-runtime.yml' 'scripts/verify/qualify-treedb-valuelog-file-summary-read-hybrid-runtime.py' | LC_ALL=C sort)"
+          test "$(git hash-object scripts/verify/qualify-treedb-valuelog-file-summary-read-hybrid-runtime.py)" = '19622dba02be6b87b25f11bab9959d405615fc4a'
+          test "$(git hash-object scripts/verify/qualify-treedb-valuelog-file-summary-read-native-reference.py)" = 'eb8510a12a3491d13abec4197e02d6cea8a43c8a'
+          test -z "$(git status --porcelain=v1 --untracked-files=all)"
+      - name: Retrieve only the exact retained native, writer and generated Split artifacts
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          native="$RUNNER_TEMP/file-summary-retained-native.zip"
+          writer="$RUNNER_TEMP/file-summary-authentic-writer.zip"
+          split="$RUNNER_TEMP/file-summary-generated-split.zip"
+          test ! -e "$native" && test ! -e "$writer" && test ! -e "$split"
+          curl --fail --silent --show-error --location --max-time 180 \
+            -H "Authorization: Bearer $GH_TOKEN" -H 'Accept: application/vnd.github+json' \
+            'https://api.github.com/repos/tree-db/rusty-gopher/actions/artifacts/18001985664/zip' -o "$native"
+          test "$(wc -c < "$native")" = 27913
+          test "$(sha256sum "$native" | cut -d ' ' -f 1)" = '52e81dd20cdb94a025f0426ced5ba852db2978230686ea0298327c848067969d'
+          curl --fail --silent --show-error --location --max-time 180 \
+            -H "Authorization: Bearer $GH_TOKEN" -H 'Accept: application/vnd.github+json' \
+            'https://api.github.com/repos/tree-db/rusty-gopher/actions/artifacts/17790590179/zip' -o "$writer"
+          test "$(wc -c < "$writer")" = 23347868
+          test "$(sha256sum "$writer" | cut -d ' ' -f 1)" = '90b15a64a47f676f4ae3be940fef336cb9b2964acbdbce39c5e725b89998a9c6'
+          curl --fail --silent --show-error --location --max-time 180 \
+            -H "Authorization: Bearer $GH_TOKEN" -H 'Accept: application/vnd.github+json' \
+            'https://api.github.com/repos/tree-db/rusty-gopher/actions/artifacts/18001893127/zip' -o "$split"
+          test "$(wc -c < "$split")" = 1599540
+          test "$(sha256sum "$split" | cut -d ' ' -f 1)" = '1639499f5feeb3ab2da8349fea863f0fa0ba687bac916fdf71e430ed5e9eca31'
+      - name: Read exact durable generated Decoder and Reset source custody
+        uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          ref: '6f8a2ddef653b5923f474cffc67757ad07bc3a37'
+          persist-credentials: false
+          fetch-depth: 1
+          submodules: false
+          lfs: false
+          path: retained-decoder-source
+      - name: Read exact durable generated Strip source custody
+        uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          ref: '321bdad62f95aa1163ecdb1ae3f61ad9f1cbe922'
+          persist-credentials: false
+          fetch-depth: 1
+          submodules: false
+          lfs: false
+          path: retained-strip-source
+      - name: Read exact durable generated Split source custody
+        uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          ref: '4e79de27e54e0ffb251e9569861d6437887b572e'
+          persist-credentials: false
+          fetch-depth: 1
+          submodules: false
+          lfs: false
+          path: retained-split-source
+      - name: Install only pinned direct Rust toolchain
+        shell: bash
+        run: |
+          set -euo pipefail
+          rustup toolchain install 1.93.1 --profile minimal --no-self-update
+          test "$(rustup run 1.93.1 rustc --version | cut -d ' ' -f 2)" = 1.93.1
+      - name: Compile and run the actual generated File summary hybrid Rust D/R against exact retained native
+        id: proof
+        shell: bash
+        run: |
+          set -euo pipefail
+          proof="$RUNNER_TEMP/file-summary-hybrid-reference"
+          test ! -e "$proof"
+          python3 -IB scripts/verify/qualify-treedb-valuelog-file-summary-read-hybrid-runtime.py \
+            --native "$(realpath "$RUNNER_TEMP/file-summary-retained-native.zip")" \
+            --writer "$(realpath "$RUNNER_TEMP/file-summary-authentic-writer.zip")" \
+            --split "$(realpath "$RUNNER_TEMP/file-summary-generated-split.zip")" \
+            --decoder-source "$(realpath retained-decoder-source)" --strip-source "$(realpath retained-strip-source)" \
+            --split-source "$(realpath retained-split-source)" \
+            --rustc "$(realpath "$(rustup which --toolchain 1.93.1 rustc)")" --out "$proof"
+          test -f "$proof/RESULT.json"
+      - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f
+        if: always()
+        with:
+          name: original-file-summary-generated-hybrid-reference
+          retention-days: 14
+          if-no-files-found: warn
+          path: |
+            ${{ runner.temp }}/file-summary-hybrid-reference/RESULT.json
+            ${{ runner.temp }}/file-summary-hybrid-reference/PLAN.json
+            ${{ runner.temp }}/file-summary-hybrid-reference/*.request.json
+            ${{ runner.temp }}/file-summary-hybrid-reference/*.stdout
+            ${{ runner.temp }}/file-summary-hybrid-reference/*.stderr
+            ${{ runner.temp }}/file-summary-hybrid-reference/*.d
+            ${{ runner.temp }}/file-summary-hybrid-reference/*-calls.json
+            ${{ runner.temp }}/file-summary-hybrid-reference/public-source-bundle.json
