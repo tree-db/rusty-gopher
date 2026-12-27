@@ -38,6 +38,11 @@ type typedIRArchiveDiagnosticFocusedCalls struct {
     IndexedOwners int `json:"indexed_owners"`
     IndexedDeclarations int `json:"indexed_declarations"`
     VisitedNodes int `json:"visited_nodes"`
+    HashBytes int `json:"hash_bytes"`
+    TypeDisplayBudgetBytes int `json:"type_display_budget_bytes"`
+    ReceiptBudgetBytes int `json:"receipt_budget_bytes"`
+    LocalBodyRequested bool `json:"local_body_requested,omitempty"`
+    LocalBody *typedIRArchiveDiagnosticLocalBodyReport `json:"local_body,omitempty"`
 }
 
 func typedIRArchiveDiagnosticFocusOwner(id string)(string,bool){
@@ -57,27 +62,35 @@ type typedIRArchiveFocusDecl struct {
     decl *ast.FuncDecl
     origin *types.Func
     raw typedIRArchiveDiagnosticPhysicalFile
+    fileSHA string
     row typedIRArchiveDiagnosticSourceDeclaration
 }
 
+type typedIRArchiveFocusFile struct {raw typedIRArchiveDiagnosticPhysicalFile; sha string}
 type typedIRArchiveFocusIndex struct {
+    files map[*ast.File]typedIRArchiveFocusFile
     byID map[string]*typedIRArchiveFocusDecl
     byOrigin map[*types.Func]*typedIRArchiveFocusDecl
 }
 
-func typedIRArchiveDiagnosticFocusCalls(l *typedIRLoader,entries map[string]*typedIRArchiveDiagnosticSourcePackage,
-    physical map[string]map[*ast.File]typedIRArchiveDiagnosticPhysicalFile,main,root string)(out *typedIRArchiveDiagnosticFocusedCalls){
+func typedIRArchiveDiagnosticFocusCalls(l *typedIRLoader,rows map[string]typedIRSelectedListPackage,entries map[string]*typedIRArchiveDiagnosticSourcePackage,
+    physical map[string]map[*ast.File]typedIRArchiveDiagnosticPhysicalFile,main,root string,localBody bool)(out *typedIRArchiveDiagnosticFocusedCalls){
     makeReport:=func()*typedIRArchiveDiagnosticFocusedCalls{
         return &typedIRArchiveDiagnosticFocusedCalls{Schema:"go2rust-archive-diagnostic-focused-source-calls/v1",
-            Root:root,Status:"incomplete",Bodies:[]typedIRArchiveDiagnosticSourceDeclaration{},Sites:[]typedIRArchiveDiagnosticFocusedCall{}}
+            Root:root,Status:"incomplete",LocalBodyRequested:localBody,Bodies:[]typedIRArchiveDiagnosticSourceDeclaration{},Sites:[]typedIRArchiveDiagnosticFocusedCall{}}
     }
     out=makeReport()
+    budget:=&typedIRArchiveFocusBudget{}
+    copyBudget:=func(r *typedIRArchiveDiagnosticFocusedCalls){
+        r.HashBytes=budget.hashBytes;r.TypeDisplayBudgetBytes=budget.typeBytes;r.ReceiptBudgetBytes=budget.receiptBytes
+    }
     // Incomplete or structurally interrupted work has no partial graph
     // presented as a complete census; actual package/declaration census is
     // separately retained in the containing compact receipt.
     fail:=func(status,reason string)*typedIRArchiveDiagnosticFocusedCalls{
         r:=makeReport();r.Status=status;r.Failure=reason
         r.IndexedOwners=out.IndexedOwners;r.IndexedDeclarations=out.IndexedDeclarations;r.VisitedNodes=out.VisitedNodes
+        copyBudget(r)
         return r
     }
     defer func(){if recover()!=nil{out=fail("incomplete","independent focused checked-source census interrupted")}}()
@@ -105,26 +118,38 @@ func typedIRArchiveDiagnosticFocusCalls(l *typedIRLoader,entries map[string]*typ
             if row.ID==""||expected[row.ID].ID!=""{return nil,fmt.Errorf("duplicate checked focus declaration row")}
             expected[row.ID]=row
         }
-        idx:=&typedIRArchiveFocusIndex{byID:map[string]*typedIRArchiveFocusDecl{},byOrigin:map[*types.Func]*typedIRArchiveFocusDecl{}}
+        exactFiles:=map[string]typedIRArchiveDiagnosticSourceFile{}
+        for _,row:=range item.Sources{
+            if row.GoFile==""||exactFiles[row.GoFile].GoFile!=""{return nil,fmt.Errorf("duplicate actual checked focus file")}
+            exactFiles[row.GoFile]=row
+        }
+        idx:=&typedIRArchiveFocusIndex{files:map[*ast.File]typedIRArchiveFocusFile{},byID:map[string]*typedIRArchiveFocusDecl{},byOrigin:map[*types.Func]*typedIRArchiveFocusDecl{}}
         for _,f:=range p.Files{
             if f==nil||len(f.Decls)>typedIRArchiveFocusMaxIndexDecls-indexedDeclNodes{return nil,fmt.Errorf("focused checked source declaration index budget exceeded")}
             indexedDeclNodes+=len(f.Decls)
             raw,found:=physical[name][f]
             tf:=l.c.fs.File(f.Pos())
-            if !found||tf==nil||tf.Size()!=len(raw.raw){return nil,fmt.Errorf("different actual checked focus source file")}
+            wantFile:=exactFiles[raw.logical]
+            if !found||tf==nil||tf.Size()!=len(raw.raw)||wantFile.GoFile==""||wantFile.Bytes!=len(raw.raw){return nil,fmt.Errorf("different actual checked focus source file")}
+            if err:=budget.spendHash(len(raw.raw));err!=nil{return nil,err}
+            fileSHA:=externalSHA(raw.raw)
+            if fileSHA!=wantFile.SHA256{return nil,fmt.Errorf("different actual checked focus source file digest")}
+            delete(exactFiles,raw.logical)
+            idx.files[f]=typedIRArchiveFocusFile{raw:raw,sha:fileSHA}
             for _,node:=range f.Decls{
                 d,ok:=node.(*ast.FuncDecl);if !ok{continue}
-                row,e:=typedIRArchiveDiagnosticSourceDeclarationFor(l,p,f,raw,d,main)
+                row,e:=typedIRArchiveDiagnosticSourceDeclarationWithReceipt(l,p,f,raw,d,main,fileSHA,budget.spendHash,budget.typeText)
+                if e!=nil{return nil,e}
                 fn,valid:=p.Info.Defs[d.Name].(*types.Func)
-                if e!=nil||!valid||fn==nil||fn.Origin()!=fn||fn.Pkg()!=p.Type||
+                if !valid||fn==nil||fn.Origin()!=fn||fn.Pkg()!=p.Type||
                     expected[row.ID].ID==""||expected[row.ID]!=row||idx.byID[row.ID]!=nil||idx.byOrigin[fn]!=nil{
                     return nil,fmt.Errorf("different actual checked focus declaration origin")
                 }
-                point:=&typedIRArchiveFocusDecl{owner:p,file:f,decl:d,origin:fn,raw:raw,row:row}
+                point:=&typedIRArchiveFocusDecl{owner:p,file:f,decl:d,origin:fn,raw:raw,fileSHA:fileSHA,row:row}
                 idx.byID[row.ID]=point;idx.byOrigin[fn]=point;delete(expected,row.ID)
             }
         }
-        if len(expected)!=0{return nil,fmt.Errorf("incomplete actual checked focus declaration index")}
+        if len(expected)!=0||len(exactFiles)!=0{return nil,fmt.Errorf("incomplete actual checked focus declaration index")}
         indexes[name]=idx
         return idx,nil
     }
@@ -140,9 +165,11 @@ func typedIRArchiveDiagnosticFocusCalls(l *typedIRLoader,entries map[string]*typ
     for len(queue)!=0{
         current:=queue[0];queue=queue[1:]
         if len(out.Bodies)>=typedIRArchiveFocusMaxBodies{return fail("incomplete","focused checked source body budget exceeded")}
+        if err:=budget.spendReceipt(0,current.row.ID,current.row.Function,current.row.Role,current.row.GoFile,current.row.GoSHA256,current.row.GoFileVersion,
+            current.row.DeclarationSHA256,current.row.BodySHA256,current.row.Signature,current.row.Status);err!=nil{return fail("incomplete",err.Error())}
         out.Bodies=append(out.Bodies,current.row)
         tf:=l.c.fs.File(current.file.Pos())
-        fileSHA:=externalSHA(current.raw.raw)
+        fileSHA:=current.fileSHA
         if tf==nil||tf.Size()!=len(current.raw.raw)||fileSHA!=current.row.GoSHA256{
             return fail("incomplete","different actual focused body source identity")
         }
@@ -171,6 +198,7 @@ func typedIRArchiveDiagnosticFocusCalls(l *typedIRLoader,entries map[string]*typ
             if lo<0||hi<=lo||hi>len(current.raw.raw){problem="invalid focused checked source call extent";return false}
             key:=fmt.Sprintf("%s:%d:%d",current.raw.logical,lo,hi)
             if seenSites[key]{problem="duplicate physical focused source call";return false};seenSites[key]=true
+            if err:=budget.spendHash(hi-lo);err!=nil{problem=err.Error();return false}
             obj,sel,generic,kind:=typedIRArchiveDiagnosticCallObject(current.owner.Info,call.Fun)
             row:=typedIRArchiveDiagnosticSourceCall{Owner:current.row.ID,Kind:kind,Invocation:"call",Generic:generic,
                 ClosureDepth:closureDepth,GoFile:current.raw.logical,GoSHA256:fileSHA,Start:lo,End:hi,SHA256:externalSHA(current.raw.raw[lo:hi])}
@@ -178,7 +206,11 @@ func typedIRArchiveDiagnosticFocusCalls(l *typedIRLoader,entries map[string]*typ
             case *ast.GoStmt:if x.Call==call{row.Invocation="go"}
             case *ast.DeferStmt:if x.Call==call{row.Invocation="defer"}
             }
-            if sel!=nil{row.Receiver=typedIRDiagnosticTypeDisplay(sel.Recv());row.Selection=append([]int(nil),sel.Index()...);row.Indirect=sel.Indirect()}
+            if sel!=nil{
+                if len(sel.Index())>128{problem="focused checked receiver selection exceeds bound";return false}
+                receiver,err:=budget.typeText(sel.Recv());if err!=nil{problem=err.Error();return false}
+                row.Receiver=receiver;row.Selection=append([]int(nil),sel.Index()...);row.Indirect=sel.Indirect()
+            }
             if obj!=nil{if obj.Pkg()!=nil{row.Package=obj.Pkg().Path()};row.Name=obj.Name()}
             boundary:=""
             switch kind{
@@ -208,6 +240,8 @@ func typedIRArchiveDiagnosticFocusCalls(l *typedIRLoader,entries map[string]*typ
                 if closureDepth!=0{boundary="nested_closure"}
             default:boundary=kind
             }
+            if err:=budget.spendReceipt(len(row.Selection),row.Owner,row.Kind,row.Invocation,row.Target,row.Package,row.Name,row.Receiver,
+                row.GoFile,row.GoSHA256,row.SHA256,boundary);err!=nil{problem=err.Error();return false}
             out.Sites=append(out.Sites,typedIRArchiveDiagnosticFocusedCall{Site:row,Boundary:boundary})
             return true
         })
@@ -216,5 +250,7 @@ func typedIRArchiveDiagnosticFocusCalls(l *typedIRLoader,entries map[string]*typ
     }
     out.Status="complete_static_census"
     out.Complete=true
+    if localBody{out.LocalBody=typedIRArchiveDiagnosticLocalBody(l,rows,entries,start,idx,out,budget)}
+    copyBudget(out)
     return out
 }
