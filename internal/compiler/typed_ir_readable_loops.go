@@ -562,7 +562,7 @@ func typedIRReadableLoopRegions(p *IRProgram,fn *IRFunction,q *typedIRReadableCF
   if loop==nil{continue}
   count++
   loop.projection=typedIRReadableCutLoop(fn,q,owner,loop)
-  if loop.projection==nil{return nil}
+  if loop.projection==nil{return typedIRReadableNestedRegions(fn,q,dom,post,groups,loops,owner)}
   graph:=loop.projection.graph
   post:=typedIRReadableAncestorTree(graph.cfg,true)
   if post==nil{return nil}
