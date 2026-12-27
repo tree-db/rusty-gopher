@@ -98,7 +98,7 @@ func typedIROwnedByteCopyCandidateFor(pkg *Package, fs *token.FileSet, captured 
     generated,err:=json.Marshal([]any{"go2rust.owned-byte-copy-observer/v1",ownerID,id,[]any{"[]uint8"},[]any{"[]uint8"},"nil-or-sufficient-capacity",growthProfile});if err!=nil{return nil,err}
     snap,err:=json.Marshal([]any{"go2rust.owned-byte-copy-snapshot/v1",ownerID,viewID,[]any{ord,fo.Name(),"optional-checked-readonly-byte-view"}});if err!=nil{return nil,err}
     out:=fmt.Sprintf(`pub(crate) fn %s(receiver: &%s, dst: Slice<u8>, classes: &[usize]) -> Outcome<Slice<u8>, RootRole> {
-    let sampled = checked_derived_read(receiver,
+    let sampled: Outcome<Option<Vec<u8>>, RootRole> = checked_derived_read(receiver,
         ReceiverErrorPolicy { nil: None, retired: None },
         ReceiverErrorPolicy { nil: None, retired: None },
         |parent, state| match %s(parent, state) {

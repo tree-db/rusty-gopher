@@ -113,18 +113,17 @@ def restore_original_checkout(original):
     selector.unlink();selector.parent.rmdir()
     source_pin(original,ORIGINAL,ORIGINAL_TREE)
 
-def native_pair(repo,original,work,db,proof,env):
+def native_pair(repo,original,work,db,proof,env,*,fixture=FIXTURE,native=NATIVE,module="treedb.dev/invoke-pair-probe",binary_name="native-original-invoke-pair",expected=EXPECTED,tag="native-original-live-pair"):
     root=work/"native";root.mkdir()
     original_mod=physical(original/"go.mod")
     require(blob(original_mod)=="01d10380cb96f256d108836a4a5dce102752068d" and
         original_mod.startswith(b"module treedb.dev\n"),"different original mod pin")
     sum_bytes=physical(original/"go.sum")
     require(blob(sum_bytes)=="fe7fef4db2959524b6e3cd89c721a31c540924ea","different original sum pin")
-    module="treedb.dev/invoke-pair-probe"
     mod=original_mod.replace(b"module treedb.dev\n",("module "+module+"\n").encode(),1)
     mod+=b"\nrequire treedb.dev v0.0.0\nreplace treedb.dev => "+json.dumps(str(original)).encode()+b"\n"
     write(root/"go.mod",mod);write(root/"go.sum",sum_bytes)
-    native_source=tracked(repo,FIXTURE+NATIVE)
+    native_source=tracked(repo,fixture+native)
     write(root/"main.go",native_source);write(proof/"fresh-native-pair-source.go",native_source)
     before=census(root)
     listed=run(proof,"native-selected-source",["go","list","-mod=readonly","-deps","-compiled","-json","."],root,env)
@@ -150,12 +149,12 @@ def native_pair(repo,original,work,db,proof,env):
             raw=tracked(original,rel);local[name].append({"path":rel,"blob":blob(raw),"pin":pin(raw)})
     require("treedb.dev/readonly" in local and "treedb.dev/internal/tree" in local,"missing actual original selected native sources")
     jsonfile(proof/"native-original-local-source-custody.json",local)
-    binary=work/"native-original-invoke-pair"
+    binary=work/binary_name
     run(proof,"native-build",["go","build","-mod=readonly","-trimpath","-buildvcs=false","-o",binary,"."],root,env)
     source_pin(original,ORIGINAL,ORIGINAL_TREE)
     require(census(root)==before and binary.is_file() and os.access(binary,os.X_OK),"different native pair source/binary")
     binary_pin=pin(physical(binary));check_db(db)
-    run(proof,"native-original-live-pair",[binary,db],root,env,timeout=60,expect=(b"",EXPECTED))
+    run(proof,tag,[binary,db],root,env,timeout=60,expect=(b"",expected))
     check_db(db);source_pin(original,ORIGINAL,ORIGINAL_TREE)
     require(pin(physical(binary))==binary_pin and census(root)==before,"changed native pair binary/source")
     return binary_pin
@@ -194,7 +193,7 @@ def rust_pair(repo,overlay,minlz,original,work,db,proof):
     write(proof/"actual-Cargo.toml",manifest)
     write(proof/"fresh-rust-pair-source.rs",rust_source)
     write(proof/"actual-generated-original.rs",generated)
-    for name in ("physical-source-overlay.json","source-authored-candidate-profile.json"):
+    for name in ("physical-source-overlay.json","source-authored-candidate-profile.json","source-authored-manifest.json"):
         write(proof/name,physical(stage_proof/name))
     cargo,env,target_dir,vendor,registry,actual,licenses,lock=shared.prepare_rust_build(crate,minlz,work,proof,ROOT_NAME)
     before=census(crate);vendor_before=census(vendor)

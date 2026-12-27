@@ -327,6 +327,18 @@ func TestTypedIRActualOriginalIteratorValidFreshSourceProfile(t *testing.T){
         }
     }
     emitJSON("source-authored-candidate-profile.json",profile)
+    // Preserve the exact independently hashed source-author bytes, not
+    // a second caller-supplied digest string. Stage with the candidate and
+    // publish only after both final source custody checks.
+    authoredRaw,err:=json.MarshalIndent(profile.AuthoredSource,"","  ")
+    if err!=nil{sourceFailure("staged_authored_manifest",report,err)}
+    authoredRaw=append(authoredRaw,'\n')
+    if typedIRManualDigest(authoredRaw)!=profile.AuthoredSourceSHA256||profile.AuthoredSourceSHA256!=library.ResourceManifestSHA256{
+        sourceFailure("staged_authored_manifest",report,fmt.Errorf("different actual authored manifest bytes"))
+    }
+    write("source-authored-manifest.json",authoredRaw)
+    stagedAuthored,err:=os.ReadFile(filepath.Join(stage,"source-authored-manifest.json"));if err!=nil{sourceFailure("staged_authored_manifest",report,err)}
+    if !bytes.Equal(stagedAuthored,authoredRaw){sourceFailure("staged_authored_manifest",report,fmt.Errorf("different physical staged authored manifest bytes"))}
     if err=p.checkSourceSnapshot();err!=nil{sourceFailure("final_source_snapshot",report,err)}
     if err:=check();err!=nil{sourceFailure("final_checkout_custody",report,err)}
     // The output is still the initially empty exclusive refusal

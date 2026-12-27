@@ -40,6 +40,7 @@ func TestTypedIROwnedByteCopyCandidateSource(t *testing.T){
     if err!=nil{t.Fatal(err)}
     if p.Declaration!="go.method/v1:example.test/neutral#Cursor.KeyCopy"||p.ViewDeclaration!="go.method/v1:example.test/neutral#Cursor.UnsafeKey"||p.ViewOrdinal!=1||p.ViewField!="key"||p.GeneratedABI==p.SnapshotABI||!p.NeedsIndependentLiveOwnerSnapshot||!p.NeedsQualifiedByteGrowth||p.ByteGrowthProfile!="independent-go1.26.3-linux-amd64-v1-stock-byte-heap-classes"||
        !strings.Contains(p.Rust,"crate::hand_operations::snapshot(parent, state)")||
+       !strings.Contains(p.Rust,"let sampled: Outcome<Option<Vec<u8>>, RootRole> = checked_derived_read(")||
        !strings.Contains(p.Rust,"Outcome::Success(None) => Outcome::Success(Slice::default())")||
        !strings.Contains(p.Rust,"dst.view(None, Some(0), None).append_values(values")||
        !strings.Contains(p.Rust,"qualified_heap_capacity(old, new_len, 1, false, classes)"){t.Fatalf("different byte-copy source receipt: %+v",p)}
