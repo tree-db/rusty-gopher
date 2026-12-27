@@ -82,10 +82,15 @@ func readableRegionsExpected(t *testing.T,local string,fn *IRFunction,plan *type
   case typedIRReadableRegionIf:fmt.Fprintf(&out,"if t_%d {\n",fn.Blocks[event.block].Term.Inputs[0])
   case typedIRReadableRegionElse:out.WriteString("} else {\n")
   case typedIRReadableRegionEnd:out.WriteString("}\n")
-  case typedIRReadableRegionLoop:out.WriteString("loop {\n")
+  case typedIRReadableRegionLoop:
+   if event.label!=0{fmt.Fprintf(&out,"'rg_loop_%d: loop {\n",event.label)}else{out.WriteString("loop {\n")}
   case typedIRReadableRegionLoopEnd:out.WriteString("}\n")
   case typedIRReadableRegionContinue:out.WriteString("continue;\n")
-  case typedIRReadableRegionBreak:out.WriteString("break;\n")
+  case typedIRReadableRegionBreak:
+   if event.label!=0{fmt.Fprintf(&out,"break 'rg_loop_%d;\n",event.label)}else{out.WriteString("break;\n")}
+  case typedIRReadableRegionBody:fmt.Fprintf(&out,"'rg_body_%d: {\n",event.block)
+  case typedIRReadableRegionBodyEnd:out.WriteString("}\n")
+  case typedIRReadableRegionBodyExit:fmt.Fprintf(&out,"break 'rg_body_%d;\n",event.label)
   default:t.Fatal("unknown actual checked event")
   }
  }

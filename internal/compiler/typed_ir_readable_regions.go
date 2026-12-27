@@ -17,13 +17,17 @@ const (
  typedIRReadableRegionLoopEnd
  typedIRReadableRegionContinue
  typedIRReadableRegionBreak
+ typedIRReadableRegionBody
+ typedIRReadableRegionBodyEnd
+ typedIRReadableRegionBodyExit
 )
 type typedIRReadableRegionEvent struct{
  kind typedIRReadableRegionEventKind
  block IRBlockID
  join IRBlockID // analysis graph immediate postdominator (If only)
  target IRBlockID // actual edge target (Continue/Break only)
- edge int // actual successor ordinal (Continue/Break only)
+ edge int // actual successor ordinal (Continue/Break/BodyExit only)
+ label IRBlockID // actual loop header for a checked BodyExit
 }
 type typedIRReadableRegionPlan struct{events []typedIRReadableRegionEvent}
 
@@ -211,6 +215,7 @@ type typedIRReadableRegionGraph struct{
  entry IRBlockID
  nodes []typedIRReadableRegionNode
  cutBody bool // only a verified natural-loop body may escape a local join
+ latchBody bool // unique-latch body with authenticated labeled exits
 }
 func typedIRReadableActualRegionNode(block IRBlock)typedIRReadableRegionNode{
  node:=typedIRReadableRegionNode{
@@ -233,12 +238,26 @@ type typedIRReadableRegionJoins struct{
  strict,continued *typedIRReadableAncestors
  continuing []bool
  graph *typedIRReadableRegionGraph
+ budget uint64
+ stampsLeft,stampsRight []uint64
+ generation uint64
+ rank []int
 }
 func typedIRReadableRegionJoinPolicy(g *typedIRReadableRegionGraph,strict *typedIRReadableAncestors)*typedIRReadableRegionJoins{
  if strict==nil{return nil}
  policy:=&typedIRReadableRegionJoins{strict:strict,graph:g}
  if !g.cutBody{return policy}
  q:=g.cfg
+ if g.latchBody{
+  budget,ok:=typedIRReadableGraphWorkBudget(q)
+  if !ok{return nil}
+  policy.budget=budget
+  policy.stampsLeft=make([]uint64,len(g.nodes))
+  policy.stampsRight=make([]uint64,len(g.nodes))
+  policy.rank=make([]int,len(g.nodes))
+  for index,id:=range q.order{policy.rank[id]=index}
+  return policy
+ }
  reach:=make([]bool,len(g.nodes))
  for position:=len(q.order)-1;position>=0;position--{
   id:=q.order[position]
@@ -276,6 +295,45 @@ func typedIRReadableRegionJoinPolicy(g *typedIRReadableRegionGraph,strict *typed
  return policy
 }
 
+// Find an earliest real common reachable continuation inside the
+// enclosing region. This is only a candidate: the independent region
+// walk must still own every physical block and edge, or refuse. Stop
+// exploration at the enclosing stop and every exact action terminal.
+// Both traversal directions share a graph-sized work budget; no full
+// per-branch allocation or unbounded quadratic reachability table.
+func(p *typedIRReadableRegionJoins)latchJoin(id,stop IRBlockID)IRBlockID{
+ q:=p.graph.cfg
+ targets:=q.successors[id]
+ if len(targets)!=2||p.generation==^uint64(0){return 0}
+ p.generation++
+ generation:=p.generation
+ spend:=func()bool{if p.budget==0{return false};p.budget--;return true}
+ best:=IRBlockID(0)
+ walk:=func(start IRBlockID,stamps []uint64,second bool)bool{
+  stack:=[]IRBlockID{start}
+  for len(stack)!=0{
+   node:=stack[len(stack)-1];stack=stack[:len(stack)-1]
+   if stamps[node]==generation{continue}
+   if !spend(){return false}
+   stamps[node]=generation
+   if second&&p.stampsLeft[node]==generation&&
+    (node==stop||p.graph.nodes[node].event.kind==typedIRReadableRegionBlock){
+    if best==0||p.rank[node]<p.rank[best]{best=node}
+   }
+   if node==stop||node==q.exit||p.graph.nodes[node].terminal{continue}
+   for _,to:=range q.successors[node]{
+    if !spend(){return false}
+    if stamps[to]!=generation{stack=append(stack,to)}
+   }
+  }
+  return true
+ }
+ if !walk(targets[0],p.stampsLeft,false)||!walk(targets[1],p.stampsRight,true){return 0}
+ if best==0{best=stop} // independent walk proves each arm reaches it or an exact escape
+ if best==id{return 0}
+ return best
+}
+
 // A candidate join's continuing paths must meet the enclosing continuing
 // stop. Break-only paths may terminate before that stop. Every proposed
 // path is still checked by the region walker and the independent event
@@ -287,6 +345,7 @@ func(p *typedIRReadableRegionJoins)join(id,stop IRBlockID)IRBlockID{
   if join==0||join==id||p.strict.lca(join,stop)!=stop{return 0}
   return join
  }
+ if p.graph.latchBody{return p.latchJoin(id,stop)}
  targets:=q.successors[id]
  if len(targets)!=2{return 0}
  left,right:=p.continuing[targets[0]],p.continuing[targets[1]]
@@ -311,7 +370,9 @@ func(p *typedIRReadableRegionJoins)join(id,stop IRBlockID)IRBlockID{
 }
 func typedIRReadableTerminalEscapes(g *typedIRReadableRegionGraph,node typedIRReadableRegionNode,stop IRBlockID)bool{
  if stop==g.cfg.exit{return true}
- return g.cutBody&&(node.event.kind==typedIRReadableRegionContinue||node.event.kind==typedIRReadableRegionBreak)
+ if !g.cutBody{return false}
+ if g.latchBody{return node.event.kind==typedIRReadableRegionBodyExit||node.event.kind==typedIRReadableRegionBreak}
+ return node.event.kind==typedIRReadableRegionContinue||node.event.kind==typedIRReadableRegionBreak
 }
 
 type typedIRReadableRegionTask struct{

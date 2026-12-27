@@ -2,6 +2,7 @@ package compiler
 
 import (
  "bytes"
+ "fmt"
  "go/ast"
  "go/token"
  "strings"
@@ -293,4 +294,152 @@ func TestTypedIRReadableNaturalLoopDominanceBudget(t *testing.T){
    t.Fatal("normal graph-size budget refused ordinary natural loop")
   }
  }
+}
+
+const readableLatchSource=`package main
+func early(a,b bool,n int)int{
+ x:=0
+ for i:=0;i<n;i++{
+  if a{if b{continue};x++}else{x--}
+  x+=2
+ }
+ return x
+}
+func noPost(a,b bool,n int)int{
+ x:=0
+ for n>0{
+  n--
+  if a{if b{continue};x++}else{x--}
+  x+=2
+ }
+ return x
+}
+func main(){println(early(true,true,3),early(false,false,3),noPost(true,false,3))}
+`
+
+func TestTypedIRReadableUniqueLatchSharedTailActualSource(t *testing.T){
+ profiles:=[]struct{locals,modules bool}{{false,false},{true,false},{false,true},{true,true}}
+ var programs []*IRProgram
+ var owners []*typedIRReadableModulePlan
+ for _,profile:=range profiles{
+  p,owner:=readableStraightActualOutput(t,readableLatchSource,profile.locals,profile.modules)
+  programs=append(programs,p);owners=append(owners,owner)
+ }
+ p:=programs[3]
+ for _,other:=range programs[:3]{
+  if !bytes.Equal(p.Compiler.files["go2rust-manifest.json"],other.Compiler.files["go2rust-manifest.json"]){
+   t.Fatal("latch presentation changed checked source manifest")
+  }
+ }
+ for _,name:=range []string{"early","noPost"}{
+  fn:=readableStraightActualFunction(t,p,name)
+  plan:=typedIRReadableRegions(p,fn,owners[3])
+  if plan==nil{t.Fatalf("actual unique latch shared tail not admitted: %s blocks=%+v",name,fn.Blocks)}
+  var sourceContinue,tail IRBlockID
+  ast.Inspect(fn.Body,func(n ast.Node)bool{
+   switch stmt:=n.(type){
+   case *ast.BranchStmt:
+    if stmt.Tok==token.CONTINUE{
+     for _,block:=range fn.Blocks[1:]{if block.Term.Kind==IRJump&&block.Term.Span==p.Span(fn.File,stmt){sourceContinue=block.ID}}
+    }
+   case *ast.AssignStmt:
+    if stmt.Tok!=token.ADD_ASSIGN||len(stmt.Rhs)!=1{return true}
+    rhs,ok:=stmt.Rhs[0].(*ast.BasicLit)
+    if !ok||rhs.Value!="2"{return true}
+    for _,block:=range fn.Blocks[1:]{
+     for _,op:=range block.Instrs{if op.Span==p.Span(fn.File,stmt){tail=block.ID}}
+    }
+   }
+   return true
+  })
+  if sourceContinue==0||tail==0{t.Fatal("missing actual source continue/shared tail",name)}
+  latch:=fn.Blocks[sourceContinue].Term.Targets[0]
+  if fn.Blocks[latch].Term.Kind!=IRJump||len(fn.Blocks[latch].Term.Targets)!=1{t.Fatal("different actual latch",name)}
+  header:=fn.Blocks[latch].Term.Targets[0]
+  if (name=="early"&&len(fn.Blocks[latch].Instrs)==0)||(name=="noPost"&&len(fn.Blocks[latch].Instrs)!=0){
+   t.Fatal("different actual explicit-post/empty-latch source",name)
+  }
+  enter,bodyEnd,earlyExit,tailEvent,latchEvent,backedge:=-1,-1,-1,-1,-1,-1
+  countTail,countLatch,blockCount:=0,0,0
+  for i,event:=range plan.events{
+   switch event.kind{
+   case typedIRReadableRegionBody:
+    if event.block!=header||enter!=-1{t.Fatal("different actual labeled body")}
+    enter=i
+   case typedIRReadableRegionBodyEnd:bodyEnd=i
+   case typedIRReadableRegionBlock:
+    blockCount++
+    if event.block==tail{countTail++;tailEvent=i}
+    if event.block==latch{countLatch++;latchEvent=i}
+   case typedIRReadableRegionBodyExit:
+    if event.block==sourceContinue{
+     if event.target!=latch||event.label!=header{t.Fatal("source continue escaped wrong actual body")}
+     earlyExit=i
+    }
+   case typedIRReadableRegionContinue:
+    if event.block!=latch||event.target!=header{t.Fatal("different actual latch backedge")}
+    backedge=i
+   }
+  }
+  if blockCount!=len(fn.Blocks)-1||countTail!=1||countLatch!=1||enter<0||
+   earlyExit<=enter||tailEvent<=earlyExit||bodyEnd<=tailEvent||latchEvent!=bodyEnd+1||backedge!=latchEvent+1{
+   t.Fatal("shared tail duplicated or actual continue/post order changed",name,enter,earlyExit,tailEvent,bodyEnd,latchEvent,backedge)
+  }
+  combined:=readableStraightFunctionText(t,p,fn)
+  loopLabel:=fmt.Sprintf("'rg_loop_%d",header)
+  bodyLabel:=fmt.Sprintf("'rg_body_%d",header)
+  if strings.Contains(combined,"match pc {")||!strings.Contains(combined,loopLabel+": loop {")||
+   !strings.Contains(combined,bodyLabel+": {")||!strings.Contains(combined,"break "+bodyLabel+";")||
+   !strings.Contains(combined,"break "+loopLabel+";")||readableLocalRawControl(combined){
+   t.Fatal("different actual labeled natural-loop output",name,combined)
+  }
+  for _,ordinary:=range programs[:3]{
+   if body:=readableStraightFunctionText(t,ordinary,readableStraightActualFunction(t,ordinary,name));!strings.Contains(body,"match pc {"){
+    t.Fatal("default/separate layout changed actual loop output",name)
+   }
+  }
+  local:=readableStraightFunctionText(t,programs[1],readableStraightActualFunction(t,programs[1],name))
+  if want:=readableRegionsExpected(t,local,fn,plan);combined!=want{
+   t.Fatalf("actual labeled loop differs beyond checked control events: %s\nwant: %s",combined,want)
+  }
+ }
+}
+
+func TestTypedIRReadableUniqueLatchActionCustody(t *testing.T){
+ p,_:=readableStraightActualOutput(t,readableLatchSource,true,true)
+ fn:=readableStraightActualFunction(t,p,"early")
+ q:=typedIRReadablePhysicalGraph(p,fn)
+ if q==nil{t.Fatal("missing actual latch CFG")}
+ rpo:=typedIRReadableRPO(q,fn.Entry)
+ dom,post:=typedIRReadableCyclicDominators(q,rpo),typedIRReadableCyclicPostdominators(q)
+ if dom==nil||post==nil{t.Fatal("missing actual latch dominance")}
+ components,groups:=typedIRReadableSCCs(q,rpo)
+ loops,owner:=typedIRReadableDiscoverLoops(q,dom,post,fn.Entry,components,groups)
+ if loops==nil{t.Fatal("missing actual latch region")}
+ var loop *typedIRReadableLoop
+ for _,item:=range loops{if item!=nil{if loop!=nil{t.Fatal("different actual latch region count")};loop=item}}
+ if loop==nil||!typedIRReadableTryLatchBody(fn,q,owner,loop){t.Fatal("missing actual unique latch body proof")}
+ outer:=typedIRReadableContractLoops(fn,q,owner,loops)
+ if outer==nil||!typedIRReadableVerifyLoopProjections(fn,q,owner,loops,outer){t.Fatal("missing actual labeled projection custody")}
+ graph:=loop.projection.graph
+ var action IRBlockID
+ for id,node:=range graph.nodes{if node.event.kind==typedIRReadableRegionBodyExit{action=IRBlockID(id);break}}
+ if action==0{t.Fatal("missing actual body-exit action")}
+ original:=graph.nodes[action].event
+ graph.nodes[action].event.label=loop.exit
+ if typedIRReadableVerifyLoopProjections(fn,q,owner,loops,outer){t.Fatal("foreign actual body label admitted")}
+ graph.nodes[action].event=original
+ if !typedIRReadableVerifyLoopProjections(fn,q,owner,loops,outer){t.Fatal("restored actual latch projection refused")}
+ bodyPost:=typedIRReadableAncestorTree(graph.cfg,true)
+ if bodyPost==nil{t.Fatal("missing actual latch body postdominance")}
+ policy:=typedIRReadableRegionJoinPolicy(graph,bodyPost)
+ if policy==nil{t.Fatal("missing bounded latch join policy")}
+ policy.budget=0
+ for id,node:=range graph.nodes{
+  if node.branch!=0{
+   if policy.join(IRBlockID(id),graph.cfg.exit)!=0{t.Fatal("exhausted actual latch join work budget admitted")}
+   return
+  }
+ }
+ t.Fatal("missing actual latch body branch")
 }

@@ -26,21 +26,24 @@ func typedIRReadableRPO(q *typedIRReadableCFG,entry IRBlockID)[]IRBlockID{
 // Iterative RPO immediate dominators on the actual graph, not the
 // graph obtained by cutting loop backedges. Reject failure to converge
 // or an inconsistent fixed point; the normal dispatcher remains valid.
-func typedIRReadableCyclicDominators(q *typedIRReadableCFG,rpo []IRBlockID)*typedIRReadableAncestors{
- if q==nil{return nil}
- // Bound total predecessor/parent-walk work for both solving and final
- // verification. Exhaustion changes only readable admission, never
- // ordinary translation or its existing program-counter fallback.
+// Shared graph-scale work bound; exhaustion changes only optional
+// readable admission, never the ordinary program-counter renderer.
+func typedIRReadableGraphWorkBudget(q *typedIRReadableCFG)(uint64,bool){
+ if q==nil{return 0,false}
  const max=^uint64(0)
  work:=uint64(len(q.successors))
  for _,targets:=range q.successors{
   count:=uint64(len(targets))
-  if work>max-count{return nil}
+  if work>max-count{return 0,false}
   work+=count
  }
  scale:=uint64(bits.Len(uint(len(q.successors))))*8
- if scale==0||work>max/scale{return nil}
- budget:=work*scale
+ if scale==0||work>max/scale{return 0,false}
+ return work*scale,true
+}
+func typedIRReadableCyclicDominators(q *typedIRReadableCFG,rpo []IRBlockID)*typedIRReadableAncestors{
+ budget,ok:=typedIRReadableGraphWorkBudget(q)
+ if !ok{return nil}
  return typedIRReadableCyclicDominatorsWithBudget(q,rpo,&budget)
 }
 
@@ -131,6 +134,8 @@ type typedIRReadableLoop struct{
  members []IRBlockID
  projection *typedIRReadableLoopProjection
  plan *typedIRReadableRegionPlan
+ latch IRBlockID // optional unique real backedge block factored after body
+ bodyPlan *typedIRReadableRegionPlan
 }
 
 // Whole-actual-graph reverse dominance supplies effective continuation
@@ -281,6 +286,75 @@ func typedIRReadableCutLoop(fn *IRFunction,q *typedIRReadableCFG,owner []int,loo
  return p
 }
 
+// A unique actual backedge jump block is a structural latch. When the
+// direct cut-body proof cannot express shared fallthrough before it,
+// model each incoming actual edge as a distinct labeled body escape.
+// The real latch remains one physical block, executed after that body.
+func typedIRReadableTryLatchBody(fn *IRFunction,q *typedIRReadableCFG,owner []int,loop *typedIRReadableLoop)bool{
+ var latch IRBlockID
+ for _,id:=range loop.members{
+  for _,to:=range q.successors[id]{
+   if to==loop.header{
+    if latch!=0{return false}
+    latch=id
+   }
+  }
+ }
+ if latch==0||latch==loop.header||fn.Blocks[latch].Term.Kind!=IRJump||
+  len(q.successors[latch])!=1||q.successors[latch][0]!=loop.header{return false}
+ p:=newTypedIRReadableLoopProjection()
+ p.graph.cutBody=true
+ p.graph.latchBody=true
+ for _,id:=range loop.members{
+  if id!=latch{p.physical[id]=p.add(typedIRReadableActualRegionNode(fn.Blocks[id]))}
+ }
+ p.graph.entry=p.physical[loop.header]
+ var actions []IRBlockID
+ for _,id:=range loop.members{
+  if id==latch{continue}
+  for ordinal,to:=range q.successors[id]{
+   target:=p.physical[to]
+   var kind typedIRReadableRegionEventKind
+   var label IRBlockID
+   if to==latch{
+    kind=typedIRReadableRegionBodyExit
+    label=loop.header
+   }else if owner[to]!=loop.component{
+    if to!=loop.exit{return false}
+    kind=typedIRReadableRegionBreak
+    label=loop.header
+   }else if to==loop.header{return false}
+   if kind!=0{
+    target=p.add(typedIRReadableRegionNode{
+     event:typedIRReadableRegionEvent{kind:kind,block:id,target:to,edge:ordinal,label:label},
+     terminal:true,
+    })
+    actions=append(actions,target)
+   }
+   if !p.edge(p.physical[id],target){return false}
+  }
+ }
+ if len(actions)==0{return false}
+ p.graph.cfg.exit=p.add(typedIRReadableRegionNode{})
+ for _,id:=range actions{if !p.edge(id,p.graph.cfg.exit){return false}}
+ if !typedIRReadableTopological(p.graph.cfg,p.graph.entry){return false}
+ post:=typedIRReadableAncestorTree(p.graph.cfg,true)
+ if post==nil{return false}
+ body:=typedIRReadableBuildRegionGraph(p.graph,post)
+ if !typedIRReadableValidateRegionGraph(p.graph,post,body){return false}
+ events:=[]typedIRReadableRegionEvent{{kind:typedIRReadableRegionBody,block:loop.header}}
+ events=append(events,body.events...)
+ events=append(events,
+  typedIRReadableRegionEvent{kind:typedIRReadableRegionBodyEnd,block:loop.header},
+  typedIRReadableRegionEvent{kind:typedIRReadableRegionBlock,block:latch},
+  typedIRReadableRegionEvent{kind:typedIRReadableRegionContinue,block:latch,target:loop.header})
+ loop.latch=latch
+ loop.bodyPlan=body
+ loop.projection=p
+ loop.plan=&typedIRReadableRegionPlan{events:events}
+ return true
+}
+
 func typedIRReadableContractLoops(fn *IRFunction,q *typedIRReadableCFG,owner []int,loops []*typedIRReadableLoop)*typedIRReadableLoopProjection{
  p:=newTypedIRReadableLoopProjection()
  for _,block:=range fn.Blocks[1:]{
@@ -288,7 +362,9 @@ func typedIRReadableContractLoops(fn *IRFunction,q *typedIRReadableCFG,owner []i
   if loop==nil{
    p.physical[block.ID]=p.add(typedIRReadableActualRegionNode(block))
   }else if block.ID==loop.header{
-   events:=[]typedIRReadableRegionEvent{{kind:typedIRReadableRegionLoop,block:loop.header}}
+   open:=typedIRReadableRegionEvent{kind:typedIRReadableRegionLoop,block:loop.header}
+   if loop.latch!=0{open.label=loop.header}
+   events:=[]typedIRReadableRegionEvent{open}
    events=append(events,loop.plan.events...)
    events=append(events,typedIRReadableRegionEvent{kind:typedIRReadableRegionLoopEnd,block:loop.header})
    p.physical[loop.header]=p.add(typedIRReadableRegionNode{expanded:events,loopHeader:loop.header})
@@ -384,9 +460,11 @@ func typedIRReadableVerifyLoopProjections(fn *IRFunction,q *typedIRReadableCFG,o
   }else if id==loop.header{
    if physical==0||int(physical)>=len(outer.graph.nodes){return false}
    node:=outer.graph.nodes[physical]
+   open:=typedIRReadableRegionEvent{kind:typedIRReadableRegionLoop,block:id}
+   if loop.latch!=0{open.label=id}
    if node.loopHeader!=id||node.event!=(typedIRReadableRegionEvent{})||node.terminal||node.branch!=0||
     len(node.expanded)!=len(loop.plan.events)+2||
-    node.expanded[0]!=(typedIRReadableRegionEvent{kind:typedIRReadableRegionLoop,block:id})||
+    node.expanded[0]!=open||
     node.expanded[len(node.expanded)-1]!=(typedIRReadableRegionEvent{kind:typedIRReadableRegionLoopEnd,block:id}){return false}
    for i,event:=range loop.plan.events{if node.expanded[i+1]!=event{return false}}
    targets:=outer.graph.cfg.successors[physical]
@@ -399,8 +477,35 @@ func typedIRReadableVerifyLoopProjections(fn *IRFunction,q *typedIRReadableCFG,o
   if loop==nil{continue}
   p:=loop.projection
   actions:=make(map[IRBlockID]bool)
-  if !typedIRReadableProjectionEnvelope(p)||!p.graph.cutBody||len(p.physical)!=len(loop.members)||p.graph.entry!=p.physical[loop.header]{return false}
+  if !typedIRReadableProjectionEnvelope(p)||!p.graph.cutBody||p.graph.entry!=p.physical[loop.header]{return false}
+  memberCount:=len(loop.members)
+  if loop.latch!=0{
+   latch:=loop.latch
+   if !p.graph.latchBody||loop.bodyPlan==nil||latch==loop.header||int(latch)>=len(fn.Blocks)||
+    owner[latch]!=loop.component||p.physical[latch]!=0||fn.Blocks[latch].Term.Kind!=IRJump||
+    len(q.successors[latch])!=1||q.successors[latch][0]!=loop.header||!mark(latch){return false}
+   countBackedges:=0
+   for _,id:=range loop.members{
+    for _,to:=range q.successors[id]{
+     if to==loop.header{if id!=latch{return false};countBackedges++}
+    }
+   }
+   if countBackedges!=1{return false}
+   post:=typedIRReadableAncestorTree(p.graph.cfg,true)
+   if post==nil||!typedIRReadableValidateRegionGraph(p.graph,post,loop.bodyPlan){return false}
+   events:=loop.plan.events
+   n:=len(events)
+   if n!=len(loop.bodyPlan.events)+4||
+    events[0]!=(typedIRReadableRegionEvent{kind:typedIRReadableRegionBody,block:loop.header})||
+    events[n-3]!=(typedIRReadableRegionEvent{kind:typedIRReadableRegionBodyEnd,block:loop.header})||
+    events[n-2]!=(typedIRReadableRegionEvent{kind:typedIRReadableRegionBlock,block:latch})||
+    events[n-1]!=(typedIRReadableRegionEvent{kind:typedIRReadableRegionContinue,block:latch,target:loop.header}){return false}
+   for i,event:=range loop.bodyPlan.events{if events[i+1]!=event{return false}}
+   memberCount--
+  }else if p.graph.latchBody||loop.bodyPlan!=nil{return false}
+  if len(p.physical)!=memberCount{return false}
   for _,id:=range loop.members{
+   if id==loop.latch{continue}
    physical:=p.physical[id]
    if owner[id]!=loop.component||physical==0||int(physical)>=len(p.graph.nodes)||
     !mark(id)||!typedIRReadableSameActualNode(fn.Blocks[id],p.graph.nodes[physical]){return false}
@@ -409,10 +514,18 @@ func typedIRReadableVerifyLoopProjections(fn *IRFunction,q *typedIRReadableCFG,o
    for ordinal,to:=range q.successors[id]{
     target:=targets[ordinal]
     var kind typedIRReadableRegionEventKind
-    if owner[to]!=loop.component{
+    var label IRBlockID
+    if loop.latch!=0&&to==loop.latch{
+     kind=typedIRReadableRegionBodyExit
+     label=loop.header
+    }else if owner[to]!=loop.component{
      if to!=loop.exit{return false}
      kind=typedIRReadableRegionBreak
-    }else if to==loop.header{kind=typedIRReadableRegionContinue}
+     if loop.latch!=0{label=loop.header}
+    }else if to==loop.header{
+     if loop.latch!=0{return false}
+     kind=typedIRReadableRegionContinue
+    }
     if kind==0{
      if target!=p.physical[to]||target==0{return false}
      continue
@@ -421,13 +534,13 @@ func typedIRReadableVerifyLoopProjections(fn *IRFunction,q *typedIRReadableCFG,o
     actions[target]=true
     action:=p.graph.nodes[target]
     next:=p.graph.cfg.successors[target]
-    if action.event!=(typedIRReadableRegionEvent{kind:kind,block:id,target:to,edge:ordinal})||
+    if action.event!=(typedIRReadableRegionEvent{kind:kind,block:id,target:to,edge:ordinal,label:label})||
      !action.terminal||action.branch!=0||action.loopHeader!=0||len(action.expanded)!=0||
      len(next)!=1||next[0]!=p.graph.cfg.exit||len(p.graph.cfg.predecessors[target])!=1||
      p.graph.cfg.predecessors[target][0]!=physical{return false}
    }
   }
-  if len(p.graph.nodes)!=len(loop.members)+len(actions)+2{return false}
+  if len(p.graph.nodes)!=memberCount+len(actions)+2{return false}
  }
  wantEdges:=0
  for _,targets:=range q.successors{wantEdges+=len(targets)}
@@ -454,7 +567,7 @@ func typedIRReadableLoopRegions(p *IRProgram,fn *IRFunction,q *typedIRReadableCF
   post:=typedIRReadableAncestorTree(graph.cfg,true)
   if post==nil{return nil}
   loop.plan=typedIRReadableBuildRegionGraph(graph,post)
-  if !typedIRReadableValidateRegionGraph(graph,post,loop.plan){return nil}
+  if !typedIRReadableValidateRegionGraph(graph,post,loop.plan)&&!typedIRReadableTryLatchBody(fn,q,owner,loop){return nil}
  }
  if count==0{return nil}
  outer:=typedIRReadableContractLoops(fn,q,owner,loops)
