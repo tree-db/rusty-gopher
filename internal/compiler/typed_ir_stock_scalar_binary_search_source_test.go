@@ -120,19 +120,13 @@ func main() {
     })
     if lowerBoundLoop!=1||lessCalls!=1||nanCalls!=2{t.Fatal("different pinned lower-bound/equality source geometry",lowerBoundLoop,lessCalls,nanCalls)}
 
-    // Independently check authored sites against the *actual loaded*
-    // slices package object. Concrete inferred and explicit arguments
-    // must match the callable, source identity, and two result kinds.
-    fs:=token.NewFileSet()
-    authored,err:=parser.ParseFile(fs,filepath.Join(dir,"main.go"),source,parser.SkipObjectResolution)
-    if err!=nil{t.Fatal(err)}
-    info:=&types.Info{Types:map[ast.Expr]types.TypeAndValue{},Uses:map[*ast.Ident]types.Object{},Defs:map[*ast.Ident]types.Object{},Instances:map[*ast.Ident]types.Instance{}}
-    checker:=types.Config{GoVersion:"go1.23",Sizes:p.GoSizes,Importer:typedIRMathPureImporter(func(path string)(*types.Package,error){
-        if path=="slices"{return stock,nil};return nil,fmt.Errorf("unexpected authored import %s",path)
-    })}
-    local,err:=checker.Check(pkg.Type.Path(),fs,[]*ast.File{authored},info)
-    if err!=nil{t.Fatal(err)}
-    word,words:=local.Scope().Lookup("Word").Type(),local.Scope().Lookup("Words").Type()
+    // Use the very same actual checked source objects and type
+    // identities as lowering, including defined slice/element names.
+    info:=pkg.Info
+    if info==nil||len(pkg.Files)!=1{t.Fatal("missing actual checked source information")}
+    wordObj,wordsObj:=pkg.Type.Scope().Lookup("Word"),pkg.Type.Scope().Lookup("Words")
+    if wordObj==nil||wordsObj==nil{t.Fatal("missing actual checked Word/Words declarations")}
+    word,words:=wordObj.Type(),wordsObj.Type()
     wantArgs:=[][]types.Type{{types.NewSlice(types.Typ[types.Uint32]),types.Typ[types.Uint32]},{words,word},{types.NewSlice(types.Typ[types.Float64]),types.Typ[types.Float64]}}
     counts:=[]int{0,0,0}
     for id,instance:=range info.Instances{
@@ -153,6 +147,47 @@ func main() {
         if !found{t.Fatal("unexpected actual source instantiation",instance.TypeArgs)}
     }
     if counts[0]!=2||counts[1]!=1||counts[2]!=1{t.Fatal("different authored direct scalar site census",counts)}
+    // Bind each direct checked call expression to its exact original
+    // source file and byte-span, and retain its checked result arity.
+    // Source expressions are not interchangeable merely because their
+    // external instantiated symbol and aggregate counts coincide.
+    file:=pkg.Files[0]
+    var fileID IRFileID
+    for j:=1;j<len(p.Files);j++{
+        if p.Files[j].AST==file{
+            if fileID!=0||p.Files[j].ID!=IRFileID(j)||p.Files[j].Package!=1||string(p.Files[j].Source)!=source{t.Fatal("different actual parsed source custody")}
+            fileID=p.Files[j].ID
+        }
+    }
+    if fileID==0||p.Compiler==nil||p.Compiler.fs==nil{t.Fatal("missing actual parsed source row")}
+    tf:=p.Compiler.fs.File(file.Pos())
+    if tf==nil{t.Fatal("missing actual parsed source token file")}
+    type sourceSite struct{signature *types.Signature; results int}
+    sites:=map[IRSpan]sourceSite{}
+    addSite:=func(e ast.Expr,results int){
+        call,ok:=e.(*ast.CallExpr);if !ok{return}
+        fun:=call.Fun
+        switch x:=fun.(type){case *ast.IndexExpr:fun=x.X;case *ast.IndexListExpr:fun=x.X}
+        sel,ok:=fun.(*ast.SelectorExpr)
+        if !ok||info.Uses[sel.Sel]!=fn{return}
+        inst,ok:=info.Instances[sel.Sel]
+        sig,okSig:=info.TypeOf(call.Fun).(*types.Signature)
+        if !ok||!okSig||!types.Identical(inst.Type,sig)||!types.Identical(info.TypeOf(call),sig.Results())||
+            call.Pos()<file.Pos()||call.End()>file.End()||p.Compiler.fs.File(call.Pos())!=tf||p.Compiler.fs.File(call.End())!=tf{
+            t.Fatal("different actual checked source call signature or span")
+        }
+        key:=IRSpan{File:fileID,Start:tf.Offset(call.Pos()),End:tf.Offset(call.End())}
+        if _,exists:=sites[key];exists{t.Fatal("duplicate actual checked source site",key)}
+        sites[key]=sourceSite{sig,results}
+    }
+    ast.Inspect(file,func(n ast.Node)bool{
+        switch x:=n.(type){
+        case *ast.AssignStmt:if len(x.Rhs)==1&&len(x.Lhs)==2{addSite(x.Rhs[0],2)}
+        case *ast.ExprStmt:addSite(x.X,0)
+        }
+        return true
+    })
+    if len(sites)!=4{t.Fatal("different actual source call-site census",len(sites))}
     b,err:=prepareTypedIRReachableFunctions(p)
     if err!=nil{t.Fatal("actual ordinary reachable preparation refusal:",err)}
     if err=lowerTypedIRInstances(p,b);err!=nil{t.Fatal("actual ordinary lower refusal:",err)}
@@ -165,9 +200,15 @@ func main() {
         if err:=checkTypedIRStockExternalInstance(p,b,i);err!=nil{t.Fatal(err)}
         sig:=typedIRStockCallableSignature(p.Types[i.Type].Go)
         if sig==nil||sig.Params().Len()!=2||sig.Results().Len()!=2||!types.Identical(sig.Results().At(0).Type(),types.Typ[types.Int])||!types.Identical(sig.Results().At(1).Type(),types.Typ[types.Bool]){t.Fatal("different actual concrete IR callable")}
+        expected,ok:=sites[i.Span]
+        if !ok||!types.Identical(expected.signature,sig)||len(i.Results)!=expected.results{t.Fatal("missing/mismatched actual source call-site IR binding",i.Span,len(i.Results),expected)}
+        for j,id:=range i.Results{
+            if id==0||int(id)>=len(f.Values)||f.Values[id].Type==0||int(f.Values[id].Type)>=len(p.Types)||!types.Identical(p.Types[f.Values[id].Type].Go,sig.Results().At(j).Type()){t.Fatal("different actual multi-result IR value type",j,id)}
+        }
+        delete(sites,i.Span)
         switch len(i.Results){case 0:discard++;case 2:live++;default:t.Fatal("different actual multi-result IR arity",len(i.Results))}
     }}}
-    if live!=3||discard!=1{t.Fatal("different actual lowered scalar call census",live,discard)}
+    if live!=3||discard!=1||len(sites)!=0{t.Fatal("different actual lowered scalar call census",live,discard,sites)}
     // A normal typed emission attempt only. It may become supported in
     // a later compiler; record that as a capability change rather than
     // preserving a test-specific refusal as a permanent requirement.
@@ -177,7 +218,7 @@ func main() {
         if v==nil{return}
         refusal,ok:=v.(Reject)
         if !ok{panic(v)}
-        if refusal.Code!="typed-ir-unsupported"||refusal.Detail==""{t.Fatalf("different actual source diagnostic: %+v",refusal)}
+        if refusal.Code!="typed-ir-unsupported"||refusal.Detail!="typed-ir external package initialization not yet lowered: slices"{t.Fatalf("different actual source diagnostic: %+v",refusal)}
         t.Logf("actual ordinary source emission refusal after exact typed scalar call census: %+v",refusal)
     }()
     status:=runTypedIR(dir,".",output,"none","","omit")
