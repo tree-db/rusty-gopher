@@ -345,14 +345,14 @@ def run_actual_overlay(ctx,legacy):
     native_kept={}
     with zipfile.ZipFile(io.BytesIO(nd.regular(a.native_artifact,legacy["NATIVE_ZIP"]))) as z:
         raw_rows=nd.archive_rows(z,4428)
-        for name,pin in (
+        for name,expected_member in (
             ("reader-proof/native-reference.stdout",(0,sha(b""))),
             ("reader-proof/native-reference.stderr",(2013481,"ccf628c3001d7c48982834a12beb255959be9d7256223966bfd00417796e6363")),
             ("expected-reference.tsv",(316975,"7225013b1b75a151eb10541c787c5aeda1ab2cf8b60720bd5f305d9c814bbedd")),
             ("reader-proof/process-receipt.json",(928886,"51c4d2888558075c4556232e815e27397806551aa71bf3250869d80d1ebc94ac")),("reader-proof/process.request.json",None),("reader-proof/process.status.json",None),
             ("reader-proof/process.stdout",None),("reader-proof/process.stderr",None),("FULL-READONLY-INPUT-FREEZE.json",None),
         ):
-            data=nd.member(z,raw_rows,name,pin);native_kept[name]=data;nd.write(proof/"retained-native"/name,data)
+            data=nd.member(z,raw_rows,name,expected_member);native_kept[name]=data;nd.write(proof/"retained-native"/name,data)
     old_receipt=json.loads(native_kept["reader-proof/process-receipt.json"])
     old_request=json.loads(native_kept["reader-proof/process.request.json"])
     old_status=json.loads(native_kept["reader-proof/process.status.json"])
@@ -489,15 +489,41 @@ def run_actual_overlay(ctx,legacy):
     nd.emit(proof/"RESULT.json",result)
     print(json.dumps(result,sort_keys=True))
 
+def verify_first_failed_overlay(archive):
+    expected=(107657,"a910084ed569aef8a9fabf8fd552c89f80f2891c76db054867bd2806909b7d65")
+    with checked_archive(archive,expected) as z:
+        rows=index_archive(z)
+        stop=json.loads(member(z,rows,"STOP.json"))
+        req(stop=={"phase":"actual_go_free_bounded_original_runnable_build_and_detached_run_debug_release",
+                   "reason":"'NoneType' object is not callable","source_compiler_reexecuted":False,"native_reexecution":False}
+            and "RESULT.json" not in rows,"different actual retained first qualification failure")
+        statuses={}
+        for stage in ("debug-fresh-upper-width-controls","debug-runnable-build"):
+            status=json.loads(member(z,rows,stage+".status.json"))
+            req(status.get("exit")==0 and status.get("stdout",{}).get("bytes",0)>0 and status.get("stderr",{}).get("bytes",0)>=0,
+                "different actual retained completed first Rust build/test status")
+            stderr=member(z,rows,stage+".stderr",status["stderr"])
+            req(pin(stderr)==status["stderr"],"different retained exact first build/test stderr")
+            statuses[stage]=status
+        req(not any(n.endswith("-detached-original-reader.status.json") for n in rows) and
+            not any(n.startswith("release-") and n.endswith(".status.json") for n in rows),
+            "different prior actual execution frontier (no previous runtime or release expected)")
+    return {"artifact":{"id":17993126619,"bytes":expected[0],"sha256":expected[1]},"actual_stop":stop,
+            "completed_debug_build_and_test_statuses":statuses,"prior_debug_runtime_executed":False,
+            "prior_release_build_or_run":False,"old_source_compiler_or_native_reexecuted":False}
+
 def main():
     global PHASE,PROOF
     p=argparse.ArgumentParser(description=__doc__)
-    for n in ("repository","source-artifact","prior-runtime-artifact","codec-artifact","sha-artifact","reader-artifact","native-artifact","writer-artifact","evidence"):
+    for n in ("repository","source-artifact","prior-runtime-artifact","prior-failed-overlay-artifact","codec-artifact","sha-artifact","reader-artifact","native-artifact","writer-artifact","evidence"):
         p.add_argument("--"+n,type=Path,required=True)
     a=p.parse_args();repo=a.repository.resolve(strict=True);proof=a.evidence
     req(sys.platform=="linux" and os.uname().machine=="x86_64" and proof.is_absolute() and
         proof.parent.resolve(strict=True)==proof.parent and not proof.exists() and repo not in proof.parents,"different fresh bounded hybrid successor profile")
     PROOF=proof
+    PHASE="authenticate_actual_first_failed_overlay_frontier"
+    failure=verify_first_failed_overlay(a.prior_failed_overlay_artifact)
+    print(json.dumps({"retained_first_overlay_failure":failure},sort_keys=True))
     PHASE="restore_exact_prior_emitted_source_and_actual_runtime_receipts"
     retained=proof.with_name(proof.name+"-prior-source")
     req(not retained.exists() and not retained.is_symlink(),"different fresh prior source restore path")
@@ -510,6 +536,7 @@ def main():
     ctx=legacy["prepare_frozen_runtime_inputs"](a)
     primary,ownership,assets=legacy["validate_actual_runnable_source"](source,ctx.census,PRIMARY_SHA,OWNERSHIP_SHA,
                                                     projected=True,projected_get=True,get_hand_pins=PRIOR_HAND)
+    emit(proof/"RETAINED-FIRST-OVERLAY-FAILURE.json",failure)
     write(proof/"RETAINED-PRIOR-SOURCE-RESULT.json",raw(retained/"SOURCE-RESULT.json"))
     write(proof/"RETAINED-PRIOR-RUNTIME-RESULT.json",raw(retained/"PRIOR-RUNTIME-RESULT.json"))
     PHASE="explicit_finite_hand_overlay_and_one_local_library"
@@ -522,4 +549,4 @@ if __name__=="__main__":
             subprocess.TimeoutExpired,zipfile.BadZipFile) as e:
         if PROOF is not None and PROOF.is_dir():
             emit(PROOF/"STOP.json",{"phase":PHASE,"reason":str(e),"source_compiler_reexecuted":False,"native_reexecution":False})
-        print("STOP: "+str(e),file=sys.stderr);raise SystemExit(1)
+        print("STOP ["+PHASE+"]: "+str(e),file=sys.stderr);raise SystemExit(1)

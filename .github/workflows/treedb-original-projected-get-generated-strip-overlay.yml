@@ -21,7 +21,7 @@ jobs:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
         with:
           persist-credentials: false
-          fetch-depth: 2
+          fetch-depth: 3
       - name: Authenticate exact prior actual grouped qualification and new finite hand overlay recipe
         shell: bash
         env:
@@ -33,9 +33,11 @@ jobs:
           test "$(git rev-parse HEAD^1)" = '321bdad62f95aa1163ecdb1ae3f61ad9f1cbe922'
           test "$(git rev-parse HEAD^1^{tree})" = 'e02ac799ea85f54255ab9c5fb80b31d12a889fe4'
           test "$(git rev-parse HEAD^2)" = "$EVENT_HEAD"
+          test "$(git rev-parse HEAD^2^1)" = 'b2a1f61a8aa200d76b4968818b7404c79bc2059f'
+          test "$(git rev-parse HEAD^2^1^{tree})" = '9d3da8e72cc1d25da47cf8091e1911f40e8e1376'
           test "$(git rev-parse HEAD^{tree})" = "$(git rev-parse "$EVENT_HEAD^{tree}")"
           test "$(git diff --name-only --no-renames HEAD^1 HEAD | LC_ALL=C sort)" = "$(printf '%s\n' '.github/workflows/treedb-original-projected-get-generated-strip-overlay.yml' 'scripts/verify/qualify-treedb-original-projected-get-generated-strip-overlay.py' 'testdata/typed_ir/treedb_readonly_original_projected_get_strip/vlog_read.rs' | LC_ALL=C sort)"
-          test "$(git hash-object scripts/verify/qualify-treedb-original-projected-get-generated-strip-overlay.py)" = '0b3f3f3c8f467b6299a552d554fdabff2bba23bd'
+          test "$(git hash-object scripts/verify/qualify-treedb-original-projected-get-generated-strip-overlay.py)" = '4208a110063364b0478c8d457283db757aabf5ec'
           test "$(git hash-object testdata/typed_ir/treedb_readonly_original_projected_get_strip/vlog_read.rs)" = '346aca9a630147a96a815ba357cc846e90d59f96'
           test "$(git hash-object scripts/verify/verify-treedb-original-projected-get-rust.py)" = '11d6286692c5b0c2bda012308e814a0f2e2c6ca2'
           test "$(git hash-object testdata/typed_ir/treedb_readonly_original_projected_get/vlog_read.rs)" = 'a82e47e99b2bcd911486d1127670474aa315b22e'
@@ -58,6 +60,7 @@ jobs:
             printf '%s  %s\n' "$sha" "$out.partial" | sha256sum --strict --check
             mv "$out.partial" "$out"; chmod 0444 "$out"
           }
+          fetch_exact 17993126619 107657 'a910084ed569aef8a9fabf8fd552c89f80f2891c76db054867bd2806909b7d65' "$tmp/retained-first-overlay-failure.zip"
           fetch_exact 17891632358 185070312 '4de8d82a5c3d951fd6460f09a9db8a5cfb927c65d28b7d3933f53999c93c01a6' "$tmp/retained-original-projected-get-source.zip"
           fetch_exact 17892195777 10229651 '6e193d15a3b6d58cb41b6fb41930420ac67c2a0747fd67298e928f2828991edc' "$tmp/retained-original-projected-get-runtime.zip"
           fetch_exact 17848944184 4943159 '13c847bc110695d607cfe4bc1006b31f8faa4e1093cdf78375ca7d650e1a86c4' "$tmp/retained-original597-dict0-codec.zip"
@@ -79,6 +82,7 @@ jobs:
             --repository "$GITHUB_WORKSPACE" --evidence "$proof" \
             --source-artifact "$tmp/retained-original-projected-get-source.zip" \
             --prior-runtime-artifact "$tmp/retained-original-projected-get-runtime.zip" \
+            --prior-failed-overlay-artifact "$tmp/retained-first-overlay-failure.zip" \
             --codec-artifact "$tmp/retained-original597-dict0-codec.zip" \
             --sha-artifact "$tmp/retained-original597-sha2-custody.zip" \
             --reader-artifact "$tmp/retained-treedb-bounded-reader.zip" \
