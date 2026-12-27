@@ -167,6 +167,7 @@ type typedIRRecursiveMethodIndex struct{
     parent *typedIRInstance
     expressions map[IRSpan][]ast.Expr
     frame map[ast.Expr]bool
+    discardedCalls map[*ast.CallExpr]int
     uses map[IRValueID]typedIRRecursiveMethodUse
     producers map[IRValueID]typedIRRecursiveMethodProducer
 }
@@ -187,7 +188,8 @@ func newTypedIRRecursiveMethodIndex(b *typedIRInstanceBindings,p *IRProgram,f *I
     spans:=files.expressions(p,f.File)
     if spans==nil{return nil}
     x:=&typedIRRecursiveMethodIndex{p:p,f:f,source:source,parent:inst,expressions:spans,
-        frame:map[ast.Expr]bool{},uses:map[IRValueID]typedIRRecursiveMethodUse{},producers:map[IRValueID]typedIRRecursiveMethodProducer{}}
+        frame:map[ast.Expr]bool{},discardedCalls:map[*ast.CallExpr]int{},
+        uses:map[IRValueID]typedIRRecursiveMethodUse{},producers:map[IRValueID]typedIRRecursiveMethodProducer{}}
     // Match typedIRMethodSiteInFrame for an actual ordinary declaration:
     // record the expression itself before skipping a nested closure;
     // a lifted range callback body belongs to its own frame.
@@ -197,6 +199,8 @@ func newTypedIRRecursiveMethodIndex(b *typedIRInstanceBindings,p *IRProgram,f *I
             if n==nil{return false}
             if e,ok:=n.(ast.Expr);ok{x.frame[e]=true}
             switch q:=n.(type){
+            case *ast.ExprStmt:
+                if call,ok:=ast.Unparen(q.X).(*ast.CallExpr);ok{x.discardedCalls[call]++}
             case *ast.FuncLit:return false
             case *ast.RangeStmt:
                 if b.Graph.RangeClosure(f.Instance,q)!=nil{frame(q.X);return false}
