@@ -178,6 +178,7 @@ func(a *typedIRReadableAncestors)lca(x,y IRBlockID)IRBlockID{
 // untyped condition remains usable only at its authenticated branch.
 func typedIRReadableRegionValues(p *IRProgram,fn *IRFunction,q *typedIRReadableCFG,dom *typedIRReadableAncestors,slots map[IRSymbolID]bool,ownership *typedIRReadableModulePlan)bool{
  if q.extra!=nil&&(!q.extra.valid(p,fn,ownership)||q.extra.float!=nil&&!q.extra.float.valid(p,fn,ownership))||q.globals!=nil&&!q.globals.valid(p,fn,ownership)||q.named!=nil&&!q.named.valid(p,fn){return false}
+ if q.extra!=nil&&q.extra.localDivisors!=nil&&!q.extra.localDivisors.valid(p,fn,ownership,dom){return false}
  calls,ok:=typedIRReadableCallSites(p,fn,ownership)
  if !ok{return false}
  type definition struct{block IRBlockID;instruction int}
@@ -197,7 +198,7 @@ func typedIRReadableRegionValues(p *IRProgram,fn *IRFunction,q *typedIRReadableC
     if q.extra==nil||!q.extra.float.instruction(p,fn,block.ID,i,op){return false}
    }else if typedIRReadableStringOperation(p,fn,op){
     if !typedIRReadableStringInstruction(p,fn,q.extra,op){return false}
-   }else if !typedIRReadableScalarInstructionReceipt(p,fn,block.ID,op,slots,q.branchOnly,q.extra.constantDivisorAllowed(p,fn,op)){return false}
+   }else if !typedIRReadableScalarInstructionReceipt(p,fn,block.ID,op,slots,q.branchOnly,q.extra.divisorAllowed(p,fn,op)){return false}
    for _,id:=range op.Results{
     if id==0||int(id)>=len(defs)||defs[id].block!=0{return false}
     defs[id]=definition{block.ID,i}

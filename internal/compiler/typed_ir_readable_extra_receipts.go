@@ -20,6 +20,7 @@ type typedIRReadableExtraReceipt struct {
  remainders map[IRSpan]typedIRReadableRemainderProof
  divisions map[IRSpan]typedIRReadableRemainderProof
  float *typedIRReadableFloatCastReceipt
+ localDivisors *typedIRReadableLocalDivisorReceipt
 }
 
 type typedIRReadableRemainderProof struct{
@@ -156,16 +157,23 @@ func typedIRReadableExtras(p *IRProgram,fn *IRFunction,owner *typedIRReadableMod
   return true
  })
  if !valid||len(r.expressions)!=len(wanted){return nil,false}
+ var localOps []IRInstr
+ seenDivisors:=make(map[IRSpan]bool)
  for _,block:=range fn.Blocks[1:]{
   for _,op:=range block.Instrs{
    if !typedIRReadableConstantDivisorOperation(op){continue}
+   if seenDivisors[op.Span]{return nil,false};seenDivisors[op.Span]=true
    target:=r.remainders
    if op.Token==token.QUO{target=r.divisions}
    if _,exists:=target[op.Span];exists{return nil,false}
    proof,ok:=typedIRReadableRemainderReceipt(p,fn,pkg.Info,r,op,defs,duplicate)
-   if !ok{return nil,false}
+   if !ok{localOps=append(localOps,op);continue}
    target[op.Span]=proof
   }
+ }
+ if len(localOps)!=0{
+  r.localDivisors,ok=typedIRReadableLocalDivisors(p,fn,owner,pkg.Info,r.expressions,defs,duplicate,localOps)
+  if !ok{return nil,false}
  }
  return r,true
 }
@@ -199,6 +207,11 @@ func typedIRReadableRemainderReceipt(p *IRProgram,fn *IRFunction,info *types.Inf
 // no span-only or stale receipt can authorize another physical operand.
 func(r *typedIRReadableExtraReceipt) remainderAllowed(p *IRProgram,fn *IRFunction,op IRInstr)bool{
  return op.Token==token.REM&&r.constantDivisorAllowed(p,fn,op)
+}
+// RegionValues first validates every local initializer against the
+// actual CFG; only then may this exact operator occurrence be used.
+func(r *typedIRReadableExtraReceipt) divisorAllowed(p *IRProgram,fn *IRFunction,op IRInstr)bool{
+ return r.constantDivisorAllowed(p,fn,op)||r!=nil&&r.localDivisors.allows(p,fn,op)
 }
 func(r *typedIRReadableExtraReceipt) constantDivisorAllowed(p *IRProgram,fn *IRFunction,op IRInstr)bool{
  if r==nil||r.program!=p||r.function!=fn||!typedIRReadableConstantDivisorOperation(op)||
