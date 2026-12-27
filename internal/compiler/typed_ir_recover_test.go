@@ -86,7 +86,7 @@ func main(){f:=note;defer f();defer f();defer func(){println(recover()==nil)}()}
   {"named-deferred-recover",`package main
 func note(){println(recover()==nil)}
 func main(){defer note()}
-`,false,false},
+`,true,false},
   {"escaped-literal",`package main
 func main(){f:=func(){println(recover()==nil)};defer f()}
 `,false,false},
@@ -134,7 +134,7 @@ func main(){f:=((func(){recover()}));defer f()}
   {"named-bare-deferred-recover",`package main
 func f(){recover()}
 func main(){defer f()}
-`,false,false},
+`,true,false},
   {"escaped-replacement-history",`package main
 func note(){println(7)}
 func f(){
@@ -198,7 +198,7 @@ func main(){defer note()}
    plan:=prepareTypedIRRecover(p,q)
    if (plan!=nil)!=row.qualified{t.Fatalf("unexpected actual bounded recovery profile: %t",plan!=nil)}
    if row.qualified{
-    if len(plan.literals)==0||len(plan.recoverCalls)==0||len(plan.defers)==0{t.Fatal("missing actual lexical recovery ownership")}
+    if len(plan.literals)+len(plan.named)==0||len(plan.recoverCalls)==0||len(plan.defers)==0{t.Fatal("missing actual lexical recovery ownership")}
     for site,literal:=range plan.formations{
      actual:=site.owner.Blocks[site.block].Instrs[site.index]
      e:=irRustEmitter{p:p,fn:site.owner,interfaces:q,recoverPlan:plan,block:site.block,instructionIndex:site.index}
@@ -218,14 +218,16 @@ func main(){defer note()}
      e:=irRustEmitter{p:p,fn:site.owner,interfaces:q,recoverPlan:plan,block:site.block,instructionIndex:site.index}
      code,handled,err:=e.recoverInstruction(actual)
      if err!=nil||!handled{t.Fatalf("missing actual recover renderer: %v",err)}
-     _,direct:=plan.literals[site.owner]
+     direct:=plan.directContext(site.owner)
      if direct!=strings.Contains(code,"observe_recovery(go_recovery)")||!direct&&!strings.Contains(code,"observe_no_recovery()"){t.Fatal("ordinary recover received direct permission or direct literal lost it")}
      if row.name=="bare-direct-recover"&&(len(actual.Results)!=0||!strings.Contains(code,"let _ = crate::go_recover::observe_recovery(go_recovery)")){t.Fatal("bare recovery call did not discard its one-shot observation")}
 
     }
     if err=emitTypedIR(p,q);err!=nil{t.Fatal(err)}
     mapped:=string(p.Compiler.files["src/go/program.rs"]);main:=string(p.Compiler.files["src/main.rs"])
-    for _,mark:=range []string{"RecoveryLiteral::formed()","RecoverySlot","observe_recovery(go_recovery)","with_recover_defers"}{
+    marks:=[]string{"RecoverySlot","observe_recovery(go_recovery)","with_recover_defers"}
+    if len(plan.literals)!=0{marks=append(marks,"RecoveryLiteral::formed()")}
+    for _,mark:=range marks{
      if !strings.Contains(mapped,mark){t.Fatalf("missing actual recovery emission %s",mark)}
     }
     if row.name=="sampled-nil-and-nonnil"&&(!strings.Contains(mapped,"recover_nil_call")||!strings.Contains(mapped,".call_or(")){t.Fatal("nil deferred call did not use actual sampled callable and typed marker")}

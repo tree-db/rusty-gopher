@@ -91,10 +91,63 @@ func(x *typedIRRetainedFormalTransferIndex) completeDirectGroups()bool{
  return true
 }
 
+// Derive the real synchronous invocation adjacency from the
+// already complete, independently checked parent effect-site roster.
+// A box or callable formation owns its concrete target for the
+// ordinary cut, but does not itself invoke that body. Retain every
+// ownership edge in the caller's original calls/out/DSU transaction;
+// only this multi-incoming recursion fence uses invocation sites.
+// The prior separate worker launch/ownership cut remains unchanged.
+func typedIRRetainedMultiFormalInvocationsNonrecursive(p *IRProgram,calls map[typedIRParentRegionSite][]*IRFunction,closures *typedIRRegionImmediateClosureEffects)bool{
+ if p==nil||closures==nil{return false}
+ multi:=false
+ for _,receipt:=range closures.retainedMethodCopies{
+  if receipt==nil{return false}
+  if edge:=receipt.transfer;edge!=nil{
+   if edge.group==nil{return false}
+   if len(edge.group.incoming)>1{multi=true}
+  }
+ }
+ if !multi{return true}
+ if len(calls)==0{return false}
+ invocation:=map[*IRFunction][]*IRFunction{}
+ for site,targets:=range calls{
+  f:=site.f
+  if f==nil||p.Function(f.Symbol)!=f||site.b==0||int(site.b)>=len(f.Blocks)||
+     f.Blocks[site.b].ID!=site.b||site.j<0||site.j>=len(f.Blocks[site.b].Instrs)||len(targets)==0{return false}
+  op:=f.Blocks[site.b].Instrs[site.j]
+  seen:=map[*IRFunction]bool{}
+  for _,target:=range targets{
+   if target==nil||p.Function(target.Symbol)!=target||seen[target]{return false}
+   seen[target]=true
+  }
+  switch op.Op{
+  case IRCall:
+   if len(targets)!=1||op.Callee==0&&(op.Symbol==0||p.Function(op.Symbol)!=targets[0]){return false}
+   // A direct target or original checked indirect terminal
+   // invocation was established by the parent effect scan.
+  case IRCallInterface:
+   if op.Symbol==0||op.Callee!=0||op.Receiver!=IRReceiverInterface{return false}
+   // The parent dynamic receipt owns the exact finite concrete
+   // invocation target set, not every demanded adapter.
+  case IRBox:
+   // Demand-bearing concrete adapter registration is not a call.
+   continue
+  case IRMethodRef,IRMakeClosure:
+   if len(targets)!=1{return false}
+   // Evaluation of constructor operands was already lowered as
+   // its own physical checked operations, not target invocation.
+   continue
+  default:return false
+  }
+  invocation[f]=append(invocation[f],targets...)
+ }
+ return typedIRRetainedMultiFormalNonrecursive(p,invocation,closures)
+}
+
 // A multi-incoming group's actual caller frames and its helper may
-// not be recursive. The parent region has already reconstructed all
-// actual direct, checked method/literal and dynamic target edges.
-// Inspect that finite graph once (iterative SCCs), not a search from
+// not be recursive. The caller supplies the independently resolved finite invocation
+// graph. Inspect it once (iterative SCCs), not a search from
 // every callsite. Singleton receipts keep their existing scope.
 func typedIRRetainedMultiFormalNonrecursive(p *IRProgram,out map[*IRFunction][]*IRFunction,closures *typedIRRegionImmediateClosureEffects)bool{
  if p==nil||closures==nil{return false}
