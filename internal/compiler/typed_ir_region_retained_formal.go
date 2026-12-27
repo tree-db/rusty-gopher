@@ -227,20 +227,30 @@ func(x *typedIRRetainedFormalTransferIndex) proveDirectOrigin(caller *typedIRRet
  fun:=ast.Unparen(actualCall.Fun)
  switch e:=fun.(type){case *ast.IndexExpr:fun=ast.Unparen(e.X);case *ast.IndexListExpr:fun=ast.Unparen(e.X)}
  var helperID *ast.Ident
+ var origin *types.Func
  if helperMethod{
   selector,ok:=fun.(*ast.SelectorExpr)
   if !ok||actualMethod.sourceCall!=actualCall{return fail()}
   selection:=source.Info.Selections[selector]
-  if selection==nil||selection.Kind()!=types.MethodVal||len(selection.Index())!=1||
-     selection.Obj()!=actualMethod.ref.Origin{return fail()}
+  if selection==nil||selection!=actualMethod.ref.Selection||selection.Kind()!=types.MethodVal||len(selection.Index())!=1{return fail()}
+  selected,ok:=selection.Obj().(*types.Func)
+  origin=actualMethod.ref.Origin
+  inst:=b.Graph.Instance(helper.Instance)
+  if !ok||selected==nil||origin==nil||origin.Origin()!=origin||selected.Origin()!=origin||
+     inst==nil||inst.Origin!=origin||inst.Decl!=helper.Decl||inst.Signature==nil||inst.Signature.Recv()==nil||
+     helper.Symbol==0||int(helper.Symbol)>=len(p.Symbols)||p.Symbols[helper.Symbol].Object!=origin||
+     !typedIRMethodSiteIdentical(inst.Signature.Recv().Type(),actualMethod.ref.DeclaredReceiver)||
+     !types.Identical(typedIRSignatureWithoutReceiver(inst.Signature),helperSig){return fail()}
   helperID=selector.Sel
  }else{
   var ok bool;helperID,ok=fun.(*ast.Ident)
   if !ok{return fail()}
+  origin,ok=source.Info.Uses[helperID].(*types.Func)
+  if !ok{return fail()}
  }
- origin,ok:=source.Info.Uses[helperID].(*types.Func)
- if !ok||origin==nil||origin.Exported()||origin.Pkg()!=source.Type||
-    !helperMethod&&origin.Parent()!=source.Type.Scope()||source.Info.Defs[helper.Decl.Name]!=origin{return fail()}
+ if origin==nil||origin.Exported()||origin.Pkg()!=source.Type||
+    !helperMethod&&origin.Parent()!=source.Type.Scope()||source.Info.Defs[helper.Decl.Name]!=origin||
+    !typedIRRetainedFormalSourceUseMatches(source,helperID,origin,helperMethod){return fail()}
  site:=typedIRParentRegionSite{f,reference.block,reference.index}
  if !x.actualReference(helper,site){return fail()}
  var ident *ast.Ident
