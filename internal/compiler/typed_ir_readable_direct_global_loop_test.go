@@ -84,13 +84,35 @@ func TestTypedIRReadableDirectGlobalLoopActualSource(t *testing.T){
   reads[ids["total"]]!=6||stores[ids["total"]]!=3||reads[ids["posts"]]!=3||stores[ids["posts"]]!=2{
   t.Fatal("different actual direct-global body/post read/store census",postStores,bodyStores,reads,stores)
  }
+ // Independently identify the actual condition's false successor
+ // from the checked ForStmt/condition rather than from the break jump.
+ if loop.Cond==nil{t.Fatal("missing actual checked loop condition")}
+ loopSpan,conditionSpan:=p.Span(fn.File,loop),p.Span(fn.File,ast.Unparen(loop.Cond))
+ var header,exit IRBlockID
+ for _,block:=range fn.Blocks[1:]{
+  term:=block.Term
+  if term.Kind!=IRBranch||term.Span!=loopSpan{continue}
+  if header!=0||len(term.Inputs)!=1||len(term.Targets)!=2||term.Targets[0]==term.Targets[1]{t.Fatal("different actual loop condition branch")}
+  input:=term.Inputs[0]
+  if input==0||int(input)>=len(fn.Values)||fn.Values[input].ID!=input||fn.Values[input].Span!=conditionSpan||
+   fn.Values[input].Type==0||int(fn.Values[input].Type)>=len(p.Types)||
+   !types.Identical(p.Types[fn.Values[input].Type].Go,pkg.Info.TypeOf(ast.Unparen(loop.Cond))){t.Fatal("different actual checked condition operand")}
+  header,exit=block.ID,term.Targets[1]
+ }
+ if header==0||exit==0||int(exit)>=len(fn.Blocks)||fn.Blocks[exit].ID!=exit||exit==header||exit==postBlock{
+  t.Fatal("missing independent actual loop exit")
+ }
+ postTerm:=fn.Blocks[postBlock].Term
+ if postTerm.Kind!=IRJump||len(postTerm.Targets)!=1||postTerm.Targets[0]!=header||postTerm.Span!=loopSpan{
+  t.Fatal("actual global post does not return to original condition")
+ }
  var continued,broken IRBlockID
  for _,block:=range fn.Blocks[1:]{
   term:=block.Term
   if term.Span==loopContinue||term.Span==loopBreak{
    if term.Kind!=IRJump||len(term.Targets)!=1||len(term.Inputs)!=0{t.Fatal("different actual loop transfer",term)}
    if term.Span==loopContinue{if continued!=0||term.Targets[0]!=postBlock{t.Fatal("continue does not target actual global post")};continued=block.ID}
-   if term.Span==loopBreak{if broken!=0||term.Targets[0]==postBlock{t.Fatal("break targets global post")};broken=block.ID}
+   if term.Span==loopBreak{if broken!=0||term.Targets[0]!=exit{t.Fatal("break does not target independently checked loop exit")};broken=block.ID}
   }
  }
  if continued==0||broken==0{t.Fatal("missing actual physical source transfers")}
@@ -102,7 +124,7 @@ func TestTypedIRReadableDirectGlobalLoopActualSource(t *testing.T){
   if event.kind==typedIRReadableRegionBlock{physical[event.block]++}
  }
  body:=readableStraightFunctionText(t,p,fn)
- if physical[continued]!=1||physical[broken]!=1||physical[postBlock]!=1||
+ if physical[continued]!=1||physical[broken]!=1||physical[postBlock]!=1||physical[exit]!=1||
   !strings.Contains(body,"loop {")||strings.Contains(body,"match pc {")||readableLocalRawControl(body){
   t.Fatal("different actual structured direct-global transfer",physical,body)
  }
