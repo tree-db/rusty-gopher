@@ -87,9 +87,10 @@ func(x *typedIRExplicitReceiverStorage) sameBlockArgumentRoot(expr ast.Expr,call
 type typedIRExplicitArgumentFootprint struct{
  index *typedIRStaticCallableIndex
  source IRSpan
- after typedIRStaticCallablePosition
+ after,end typedIRStaticCallablePosition
  seenValues map[IRValueID]bool
  seenPlaces map[IRPlaceID]map[typedIRStaticCallablePosition]bool
+ events map[ast.Expr]typedIRStaticCallablePosition
 }
 func(x *typedIRExplicitArgumentFootprint) contains(span IRSpan)bool{
  return x.source.File!=0&&span.File==x.source.File&&span.Start>=x.source.Start&&span.End<=x.source.End&&span.Start<span.End
@@ -109,6 +110,7 @@ func(x *typedIRExplicitArgumentFootprint) value(id IRValueID,before typedIRStati
  for _,row:=range op.SelectCases{
   if !x.value(row.Channel,at,depth+1)||row.Send!=0&&!x.value(row.Send,at,depth+1){return false}
  }
+ if !x.recordEffect(op,at){return false}
  x.seenValues[id]=true;return true
 }
 func(x *typedIRExplicitArgumentFootprint) place(id IRPlaceID,before typedIRStaticCallablePosition,depth int)bool{
@@ -133,15 +135,22 @@ func typedIRRegionExplicitSameBlockArguments(b *typedIRInstanceBindings,f *IRFun
  // storage/value-origin proof, including all recursive evaluation
  // before that final receiver result and after the constructor.
  previous:=index.positions[call.Inputs[0]]
- if !index.dominates(constructor,previous)||!index.dominates(previous,invocation){return false}
+ if previous.block!=invocation.block||!index.dominates(constructor,previous)||!index.dominates(previous,invocation){return false}
  for j:=1;j<len(ce.Args);j++{
   arg:=ce.Args[j]
   root,ok:=proof.sameBlockArgumentRoot(arg,ce,call.Inputs[j],sig.Params().At(j).Type(),invocation)
   if !ok{return false}
-  footprint:=&typedIRExplicitArgumentFootprint{index:index,source:b.Program.SpanNode(arg),after:previous,
-   seenValues:map[IRValueID]bool{},seenPlaces:map[IRPlaceID]map[typedIRStaticCallablePosition]bool{}}
-  if !footprint.value(root,invocation,0){return false}
+  footprint:=&typedIRExplicitArgumentFootprint{index:index,source:b.Program.SpanNode(arg),after:previous,end:index.positions[root],
+   seenValues:map[IRValueID]bool{},seenPlaces:map[IRPlaceID]map[typedIRStaticCallablePosition]bool{},
+   events:map[ast.Expr]typedIRStaticCallablePosition{}}
+  if !footprint.value(root,invocation,0)||!footprint.orderedEffects(arg){return false}
   previous=index.positions[root]
  }
- return index.dominates(previous,invocation)
+ if !index.dominates(previous,invocation){return false}
+ // The original arguments are already sampled. Only their ordinary
+ // checked contextual assignment conversions can remain before the call.
+ for j:=previous.index+1;j<invocation.index;j++{
+  if typedIRExplicitArgumentEventOperation(f.Blocks[invocation.block].Instrs[j].Op){return false}
+ }
+ return true
 }
