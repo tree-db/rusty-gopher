@@ -1,0 +1,194 @@
+{
+  "schema": "rg-original-valuelog-split-generated-source-custody/v1",
+  "original": {
+    "repo": "tree-db/treedb",
+    "commit": "2981ed978647a4c197912596e2581eec663cd9fd",
+    "tree": "71db458e2a0bdf346cfcc62423a7fa4d40a7d608",
+    "declaration": {
+      "body_sha256": "25092442a5eb7fe233d99fdaadaaad1ba9a92ad6fa4b3a9875dd4baec42bcc2a",
+      "column": 6,
+      "declaration_sha256": "e09c45265207de2ec7be85eeaf2a954e2f3e5c2b6bb75093dadd7f1d504a5b6b",
+      "function": "splitFrameSummaryTrailer",
+      "generic": false,
+      "go_end": 4792,
+      "go_file": "internal/valuelog/vptr_summary.go",
+      "go_file_version": "go1.26.0",
+      "go_sha256": "912da1c1cfa8077cecf6336849b09ee5135d139a2703a0b446c2da3177396b04",
+      "go_signature": "func(body []byte, prefixLen int, flags byte) (framePayload []byte, summaryEnvelope []byte, err error)",
+      "go_start": 4528,
+      "id": "go.func/v1:treedb.dev/internal/valuelog#splitFrameSummaryTrailer",
+      "line": 145,
+      "role": "function",
+      "status": "source_checked_unprobed"
+    }
+  },
+  "source_candidate": {
+    "repo": "tree-db/rusty-gopher",
+    "pr": 1893,
+    "head": "c6d2d1d3dbe4a37835fe312677cbe91f94c0d443",
+    "tree": "20c80689e89357a48bfbebffc65a7eb70f4e7389",
+    "run": 52176320952,
+    "job": 161343084060,
+    "result_sha256": "d756382e4a1793000dd65d9d87d5d0a3c14d3ad76291d9aff4b4ad8d3fbbbf74",
+    "diagnostics": {
+      "bytes": 10120346,
+      "sha256": "dd29aec70f4d52ea5a33bc453e11f9fac65b47d645be8f5c5f7e909ba267aea6"
+    },
+    "artifact": {
+      "id": 18001893127,
+      "bytes": 1599540,
+      "sha256": "1639499f5feeb3ab2da8349fea863f0fa0ba687bac916fdf71e430ed5e9eca31"
+    },
+    "public_manifest_chunks": 58,
+    "public_manifest_sha256": "1369674da5ab1529955fcab7ead1b79eb3cc2c2ae5646c60a9d4f58af5725d11"
+  },
+  "generated": {
+    "symbol": "s_1_g_splitFrameSummaryTrailer",
+    "cut": {
+      "calls": 1,
+      "declaration": {
+        "body_sha256": "fc10c9b1634124e526c1e0baa19d453bf8efddedf410a51f4a47e09ed45641ab",
+        "column": 6,
+        "declaration_sha256": "196b2dbbe60804d53a284a1fb1522e66beb05dbb99f9a41bf7e29ac054619804",
+        "function": "stripFrameSummaryTrailerBytes",
+        "generic": false,
+        "go_end": 4403,
+        "go_file": "internal/valuelog/vptr_summary.go",
+        "go_file_version": "go1.26.0",
+        "go_sha256": "912da1c1cfa8077cecf6336849b09ee5135d139a2703a0b446c2da3177396b04",
+        "go_signature": "func(afterPrefix []byte, flags byte) (framePayload []byte, summaryEnvelope []byte, err error)",
+        "go_start": 3683,
+        "id": "go.func/v1:treedb.dev/internal/valuelog#stripFrameSummaryTrailerBytes",
+        "line": 125,
+        "role": "function",
+        "status": "source_checked_unprobed"
+      },
+      "instance": 2,
+      "needs_independent_implementation": true,
+      "params": [
+        {
+          "go_type": "[]byte",
+          "rust_type": "crate::go_memory::Slice<u8>"
+        },
+        {
+          "go_type": "byte",
+          "rust_type": "u8"
+        }
+      ],
+      "results": [
+        {
+          "go_type": "[]byte",
+          "rust_type": "crate::go_memory::Slice<u8>"
+        },
+        {
+          "go_type": "[]byte",
+          "rust_type": "crate::go_memory::Slice<u8>"
+        },
+        {
+          "go_type": "error",
+          "rust_type": "crate::go_interface::InterfaceValue"
+        }
+      ],
+      "rust_name": "cut_g_stripFrameSummaryTrailerBytes_e25a218b35a242c3",
+      "source": {
+        "call_sha256": "ce6da57a64c109b17d254a67002b102b96cfbd67bef03efe2958fb15bcdcf259",
+        "go_end": 4790,
+        "go_file": "internal/valuelog/vptr_summary.go",
+        "go_sha256": "912da1c1cfa8077cecf6336849b09ee5135d139a2703a0b446c2da3177396b04",
+        "go_start": 4736,
+        "invocation": "call",
+        "kind": "direct_function",
+        "owner": "go.func/v1:treedb.dev/internal/valuelog#splitFrameSummaryTrailer",
+        "target": "go.func/v1:treedb.dev/internal/valuelog#stripFrameSummaryTrailerBytes",
+        "target_name": "stripFrameSummaryTrailerBytes",
+        "target_package": "treedb.dev/internal/valuelog"
+      },
+      "stable_cut_key": "go.func/v1:treedb.dev/internal/valuelog#stripFrameSummaryTrailerBytes",
+      "symbol": 11
+    },
+    "params": [
+      {
+        "go_type": "[]byte",
+        "rust_type": "crate::go_memory::Slice<u8>"
+      },
+      {
+        "go_type": "int",
+        "rust_type": "i64"
+      },
+      {
+        "go_type": "byte",
+        "rust_type": "u8"
+      }
+    ],
+    "results": [
+      {
+        "go_type": "[]byte",
+        "rust_type": "crate::go_memory::Slice<u8>"
+      },
+      {
+        "go_type": "[]byte",
+        "rust_type": "crate::go_memory::Slice<u8>"
+      },
+      {
+        "go_type": "error",
+        "rust_type": "crate::go_interface::InterfaceValue"
+      }
+    ],
+    "files": {
+      "split.rs": {
+        "bytes": 4561,
+        "sha256": "12fd9e0bb88d02118961d3fd589dfa2bbd193e5e73f7f197d8342f275949833b",
+        "git_blob": "0fa69f605b30b1b4e8d3278c0c93529626c137dc"
+      },
+      "go_root_observation_abi.rs": {
+        "bytes": 237,
+        "sha256": "1fda83be3143cbe9f8892e04217d0cbe8dec6b67d6d97bd0e75e182b8ebbe142",
+        "git_blob": "b658c10e2f94eab3e51c265f0405e1a4d08d33d6"
+      },
+      "split-fragment.json": {
+        "bytes": 175714,
+        "sha256": "1369674da5ab1529955fcab7ead1b79eb3cc2c2ae5646c60a9d4f58af5725d11",
+        "git_blob": "554914e8edb7c959b0a22b1c500fa4e12156975f"
+      },
+      "go_memory.rs": {
+        "bytes": 29410,
+        "sha256": "5257aadd85c53147559d9b7577afa280a0b8da36c96d17300e4ae3cd87154523",
+        "git_blob": "9a2453b43cde07f10468294e8a01f75e20b13665"
+      },
+      "go_callable.rs": {
+        "bytes": 4908,
+        "sha256": "c762a4579af4355b5392d1b4ba2e1aa5988bc5bfdd454cc69955a17d41544a90",
+        "git_blob": "eb70fa53d8757686ca6398009ed34cc52bdaedf8"
+      },
+      "go_interface.rs": {
+        "bytes": 21738,
+        "sha256": "eff8c93f03585f9ab54bbb17414e7659bb4145c8df1ea8c3514c06166db5639a",
+        "git_blob": "af8651238c34a06ff19e25f8313a81b87d888fc0"
+      },
+      "go_interface_std.rs": {
+        "bytes": 27581,
+        "sha256": "8539d18acc30ee3c24755a7226fb1a6b1487a903f87783f80df5ec790c75e3e5",
+        "git_blob": "fbbc13def0fa79fd3367a53cf229d666fe9194c7"
+      },
+      "go_fmt_scalar.rs": {
+        "bytes": 77657,
+        "sha256": "4062d482d4a9953328e8ea13237871a3b87ceb3bddfc32afe29a3c3a258a897c",
+        "git_blob": "aab5f29a7e08f4bcfd2824632f51aba789e54b7f"
+      }
+    }
+  },
+  "retained_strip": {
+    "prior_pr": 1773,
+    "head": "1a7a5ca6bc6e9fe2b958300f4396c60b812718db",
+    "generated_method_sha256": "832e5dafd99133ce5078745021896f1541b03c285976ce84e293d78a2c954b40",
+    "provenance_git_blob": "f124a7929306ec8ff3f4f09ef654ee7109180ced"
+  },
+  "scope": {
+    "generated_public_sources_exact": true,
+    "raw_zip_durable": false,
+    "original_application_or_startup_executed": false,
+    "source_compiler_reexecuted": false,
+    "native_or_rust_execution_claim": false,
+    "notes": "Exact public generated assets reconstructed from independently validated source log chunks. This manifest records source custody only; the separate qualifying isolated split→strip runtime reports actual parity if successful. Raw diagnostic ZIP is subject to retention."
+  }
+}
