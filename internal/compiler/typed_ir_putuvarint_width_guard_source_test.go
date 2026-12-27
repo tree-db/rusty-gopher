@@ -439,8 +439,47 @@ func main(){
             live:=&hf.Blocks[b.ID].Instrs[j]
             prior:=live.Constant;live.Constant=constant.MakeUint64(129)
             finalErr:=q.recheckPutIndexes()
+
+            // Keep the post-seal rejection above, but independently
+            // exercise the first proof with this verifier-valid IR
+            // mismatch already present and no cached helper receipt.
+            verifyErr:=verifyTypedIRFunction(p,hf)
+            _,sourceStillExact:=typedIRPutUvarintWidthSourceShape(helper.frame.owner,hf,helper.original)
+            initial:=*q
+            initial.putIndexes=map[*IRFunction]*typedIRPutUvarintFrameIndex{}
+            initial.putGuardOwners=nil
+            initial.putWidthHelpers=nil
+            initialHelper,initialAccepted:=initial.provePutWidthHelper(hf,helper.frame.owner,helper.original)
+            callersRejected:=0
+            var firstProofErr error
+            for caller,priorFrame:=range q.putIndexes{
+                fresh:=*q
+                fresh.putIndexes=map[*IRFunction]*typedIRPutUvarintFrameIndex{}
+                fresh.putGuardOwners=nil
+                fresh.putWidthHelpers=nil
+                index,indexErr:=fresh.newPutFrameIndex(caller,priorFrame.canonical)
+                if indexErr!=nil||index==nil||len(index.sites)!=1{
+                    firstProofErr=fmt.Errorf("new actual caller frame index: %v",indexErr);break
+                }
+                fresh.putIndexes[caller]=index
+                for site:=range index.sites{
+                    _,callErr:=fresh.checkCall(caller,site.block,site.index,caller.Blocks[site.block].Instrs[site.index])
+                    saved,attempted:=fresh.putWidthHelpers[hf]
+                    if callErr==nil||!attempted||saved!=nil||
+                        !strings.Contains(callErr.Error(),"requires a proved sufficient byte slice view or exact whole-formal length guard"){
+                        firstProofErr=fmt.Errorf("fresh actual caller proof/cache: %v attempted=%t",callErr,attempted);break
+                    }
+                    callersRejected++
+                }
+                if firstProofErr!=nil{break}
+            }
             live.Constant=prior
             if finalErr==nil||!strings.Contains(finalErr.Error(),"width helper index"){t.Fatal("changed sealed actual helper threshold accepted",finalErr)}
+            if verifyErr!=nil||!sourceStillExact||initialAccepted||initialHelper!=nil||firstProofErr!=nil||
+                callersRejected!=len(q.putIndexes){
+                t.Fatal("changed source-consistent verifier-valid threshold accepted by initial width proof",
+                    verifyErr,sourceStillExact,initialAccepted,firstProofErr,callersRejected)
+            }
             changed=true;break
         }
     }
