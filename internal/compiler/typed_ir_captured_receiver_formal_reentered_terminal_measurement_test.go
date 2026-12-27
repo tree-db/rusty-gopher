@@ -212,18 +212,18 @@ func main(){
  if fp.Kind!=IRPlaceField||len(fp.Field)!=1||fp.Field[0]!=0||fp.Parent==0{t.Fatal("actual receiver data projection differs")}
  pp:=helper.Places[fp.Parent];base,ok:=hi.producer(pp.Base)
  if pp.Kind!=IRPlaceDeref||!ok||base.Op!=IRLoad||len(base.Places)!=1||!whole(helper,base.Places[0],helper.Receiver){t.Fatal("actual receiver data root differs")}
- stores,loopStores,returns:=0,0,0
+ stores,loopStores,helperReturns:=0,0,0
  for _,block:=range helper.Blocks[1:]{
   for j,op:=range block.Instrs{if op.Op==IRStore&&len(op.Places)==1&&whole(helper,op.Places[0],result){
    stores++;if len(op.Inputs)!=1{t.Fatal("actual result store arity differs")}
    if op.Inputs[0]==terminal.Results[0]{loopStores++;if block.ID!=at.block||j<=at.index{t.Fatal("actual terminal result store order differs")}}
   }}
   if block.Term.Kind==IRReturn{
-   returns++;if len(block.Term.Inputs)!=1{t.Fatal("actual sole helper return arity differs")}
+   helperReturns++;if len(block.Term.Inputs)!=1{t.Fatal("actual sole helper return arity differs")}
    op,ok:=hi.producer(block.Term.Inputs[0]);if !ok||op.Op!=IRLoad||len(op.Places)!=1||!whole(helper,op.Places[0],result){t.Fatal("actual returned loop result slot differs")}
   }
  }
- if stores!=2||loopStores!=1||returns!=1{t.Fatal("actual initial/result recurrence/return roster differs",stores,loopStores,returns)}
+ if stores!=2||loopStores!=1||helperReturns!=1{t.Fatal("actual initial/result recurrence/return roster differs",stores,loopStores,helperReturns)}
  type observed struct{pos typedIRStaticCallablePosition;value IRValueID;place IRPlaceID}
  countStore,scratchStore,scratchIndex,dataIndex:=observed{},observed{},observed{},observed{}
  // Use actual captured target producers independently of the
