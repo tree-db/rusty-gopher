@@ -47,7 +47,7 @@ func typedIRReadablePresentationBodyGlobals(p *IRProgram,fn *IRFunction,plan *ty
   for _,id:=range group{
    if id==0||int(id)>=len(p.Symbols){return nil,false}
    s:=p.Symbols[id]
-   if s.ID!=id||s.Kind!=IRSymbolVar||s.Package!=fn.Package||s.Global||s.External||!typedIRReadableScalarType(p,s.Type)&&!extra.stringParam(p,fn,id){return nil,false}
+   if s.ID!=id||s.Kind!=IRSymbolVar||s.Package!=fn.Package||s.Global||s.External||!typedIRReadableScalarType(p,s.Type)&&!extra.stringParam(p,fn,id)&&!extra.floatParam(p,fn,id){return nil,false}
    slots[id]=true
   }
  }
@@ -55,12 +55,12 @@ func typedIRReadablePresentationBodyGlobals(p *IRProgram,fn *IRFunction,plan *ty
   place:=fn.Places[index]
   if place.ID!=IRPlaceID(index)||place.Kind!=IRPlaceSymbol||!slots[place.Symbol]&&!globals.place(p,fn,place.ID)||
    place.Parent!=0||place.Base!=0||place.Index!=0||len(place.Field)!=0||
-   !typedIRReadableScalarType(p,place.Type)&&!extra.stringParam(p,fn,place.Symbol)||p.Symbols[place.Symbol].Type!=place.Type{return nil,false}
+   !typedIRReadableScalarType(p,place.Type)&&!extra.stringParam(p,fn,place.Symbol)&&!extra.floatParam(p,fn,place.Symbol)||p.Symbols[place.Symbol].Type!=place.Type{return nil,false}
  }
  for index:=1;index<len(fn.Values);index++{
   value:=fn.Values[index]
   if value.ID!=IRValueID(index){return nil,false}
-  if !typedIRReadableScalarType(p,value.Type)&&!extra.stringValue(p,fn,value.ID)&&!(branchOnly[value.ID]!=0&&typedIRReadableUntypedBool(p,value.Type)){return nil,false}
+  if !typedIRReadableScalarType(p,value.Type)&&!extra.stringValue(p,fn,value.ID)&&!extra.floatValue(p,fn,value.ID)&&!(branchOnly[value.ID]!=0&&typedIRReadableUntypedBool(p,value.Type)){return nil,false}
  }
  return slots,true
 }
@@ -184,7 +184,7 @@ func typedIRReadableScalarInstructionReceipt(p *IRProgram,fn *IRFunction,blockID
    switch i.Token{
    case token.ADD,token.SUB,token.MUL,token.AND,token.OR,token.XOR,token.AND_NOT,
     token.EQL,token.NEQ,token.LSS,token.LEQ,token.GTR,token.GEQ:
-   case token.REM:if !remainder{return false}
+   case token.REM,token.QUO:if !remainder{return false}
    default:return false
    }
   default:return false // calls, traps, effects and other objects keep the existing renderer
