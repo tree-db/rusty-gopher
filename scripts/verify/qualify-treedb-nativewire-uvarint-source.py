@@ -257,9 +257,11 @@ def main():
         report["profile_command"] = save(version, out, "profile")
         need(version.returncode == 0, "actual Go profile unavailable")
         profile = json.loads(version.stdout)
+        # Go 1.26.3 envcmd reports cfg.EnvFile() as an empty path when
+        # the process GOENV is explicitly off; the launch env above stays off.
         expected_profile = {"GOVERSION": "go1.26.3", "GOOS": "linux", "GOARCH": "amd64",
                             "GOAMD64": "v1", "CGO_ENABLED": "0", "GOTOOLCHAIN": "local",
-                            "GOPROXY": "off", "GOSUMDB": "off", "GOWORK": "off", "GOENV": "off"}
+                            "GOPROXY": "off", "GOSUMDB": "off", "GOWORK": "off", "GOENV": ""}
         need(isinstance(profile, dict), "different actual profile JSON shape")
         # Measurement-only: preserve strict equality and the exact
         # requested configuration. Expose only the fixed public profile
