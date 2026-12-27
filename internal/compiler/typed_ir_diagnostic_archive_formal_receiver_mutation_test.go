@@ -2,6 +2,7 @@ package compiler
 
 import (
     "encoding/json"
+    "fmt"
     "go/ast"
     "go/constant"
     "go/types"
@@ -85,6 +86,29 @@ func main(){var h *Owner;h.Set(1,2,nil)}
     if first==nil||first.Status!="fragment_rendered"||first.FormalMutationMethodReceipt==nil||first.Failure!=""{
         t.Fatalf("actual unchanged fragment entry refused: %+v",first)
     }
+    // Independent emitted body evidence must bind the actual source and
+    // physical SSA, not a recomputed digest of arbitrary Rust text.
+    rendered:=first.FormalMutationMethodReceipt
+    verifyRendered:=func(raw string)error{return typedIRVerifyRenderedFormalMutationBody(p,f,positive,
+        raw,externalSHA([]byte(raw)),rendered.RustSymbol,rendered.Receiver,rendered.Params,rendered.Results)}
+    if e:=verifyRendered(rendered.Rust);e!=nil{t.Fatal("actual verified rendered body refused",e)}
+    split:=strings.IndexByte(rendered.Rust,'\n')
+    if split<0{t.Fatal("missing actual method signature")}
+    noOp:=rendered.Rust[:split+1]+"}\n"
+    if externalSHA([]byte(noOp))==rendered.RustSHA256||verifyRendered(noOp)==nil{
+        t.Fatal("accepted same-signature no-op with independently recomputed hash")
+    }
+    left,right:=positive.Writes[0],positive.Writes[1]
+    a,bvalue:=fmt.Sprintf(".store(t_%d.clone());",left.StoredValue),fmt.Sprintf(".store(t_%d.clone());",right.StoredValue)
+    if left.StoredValue==right.StoredValue||!types.Identical(p.Types[f.Values[left.StoredValue].Type].Go,p.Types[f.Values[right.StoredValue].Type].Go)||
+        strings.Count(rendered.Rust,a)!=1||strings.Count(rendered.Rust,bvalue)!=1{
+        t.Fatal("missing actual independently sampled same-type emitted stores")
+    }
+    swapped:=strings.Replace(rendered.Rust,a,".store(__formal_swap_control__);",1)
+    swapped=strings.Replace(swapped,bvalue,a,1)
+    swapped=strings.Replace(swapped,".store(__formal_swap_control__);",bvalue,1)
+    if swapped==rendered.Rust||verifyRendered(swapped)==nil{t.Fatal("accepted actual same-type emitted SSA store swap")}
+    if e:=verifyRendered(rendered.Rust);e!=nil{t.Fatal("restored actual generated method did not verify",e)}
     refuseFragment:=func(label string){
         t.Helper()
         got:=fragment()

@@ -8,6 +8,7 @@ import (
     "go/ast"
     "go/types"
     "reflect"
+    "strings"
 )
 
 type typedIRFocusedLocalFormalMutationMethodFragmentReceipt struct{
@@ -65,6 +66,78 @@ func typedIRFocusedFormalReceiverProof(l *typedIRLoader,root *typedIRArchiveFocu
     return row,nil
 }
 
+// This deliberately narrow ordinary emitted body receipt does not invoke
+// the ordinary function/instruction/place renderer again. The verified
+// straight-line physical formal-mutation credential determines the only
+// admitted receiver samples, formal loads, canonical bool producer,
+// field stores and return. Type/zero formatting and identifier spelling
+// reuse the canonical representation helpers; operation lines are
+// independently reconstructed here rather than accepted by raw digest.
+func typedIRVerifyRenderedFormalMutationBody(p *IRProgram,f *IRFunction,proof *typedIRArchiveLocalFormalReceiverMutationReport,
+    rust,rustSHA,symbol string,receiver typedIRFocusedMethodFragmentABI,params,results []typedIRFocusedMethodFragmentABI)error{
+    fail:=func(reason string)error{return fmt.Errorf("different complete private formal mutation rendered body: %s",reason)}
+    if p==nil||f==nil||proof==nil||f.Symbol==0||int(f.Symbol)>=len(p.Symbols)||f.Receiver==0||len(f.Params)==0||
+        len(f.Params)>32||len(params)!=len(f.Params)||len(f.Results)!=0||len(results)!=0||len(f.Locals)!=0||
+        len(f.Captures)!=0||len(f.Blocks)!=2||f.Entry!=1||proof.FinalReturnBlock!=f.Entry||len(proof.Writes)==0||len(proof.Writes)>32||
+        len(rust)==0||len(rust)>64<<10||externalSHA([]byte(rust))!=rustSHA{return fail("exact bounded verified frame and emitted bytes")}
+    if symbol!=fmt.Sprintf("s_%d_%s",f.Symbol,name(p.Symbols[f.Symbol].Name)){return fail("exact actual Rust symbol")}
+    emitter:=irRustEmitter{p:p,fn:f}
+    slot:=func(id IRSymbolID)(string,error){
+        if id==0||int(id)>=len(p.Symbols)||p.Symbols[id].Global{return "",fail("exact actual local slot")}
+        return fmt.Sprintf("v_%d_%s",id,name(p.Symbols[id].Name)),nil
+    }
+    ids:=append([]IRSymbolID{f.Receiver},f.Params...)
+    abis:=append([]typedIRFocusedMethodFragmentABI{receiver},params...)
+    arguments:=[]string{}
+    slotInitializers:=[]string{}
+    for j,id:=range ids{
+        v,e:=slot(id);if e!=nil{return e}
+        typ,e:=emitter.rustType(p.Symbols[id].Type);if e!=nil{return e}
+        if typ!=abis[j].RustType{return fail("exact actual typed argument")}
+        arguments=append(arguments,"mut "+v+": "+typ)
+        slotInitializers=append(slotInitializers,"let mut "+v+" = "+emitter.slotCarrier(id)+"::new("+v+");\n")
+    }
+    var expected strings.Builder
+    fmt.Fprintf(&expected,"pub fn %s(%s) -> () {\n",symbol,strings.Join(arguments,", "))
+    for _,row:=range slotInitializers{expected.WriteString(row)}
+    for _,value:=range f.Values[1:]{
+        typ,e:=emitter.rustType(value.Type);if e!=nil{return e}
+        zero,e:=emitter.zero(value.Type);if e!=nil{return e}
+        fmt.Fprintf(&expected,"let mut t_%d: %s = %s;\n",value.ID,typ,zero)
+    }
+    expected.WriteString("let mut pc: u32 = 1;\nloop {\nmatch pc {\n1 => {\n")
+    recv,e:=slot(f.Receiver);if e!=nil{return e}
+    prior:=-1
+    for _,row:=range proof.Writes{
+        if row.StoreBlock!=f.Entry||row.StoreIndex<=prior||row.StoreIndex>=len(f.Blocks[f.Entry].Instrs)||
+            row.ReceiverValue==0||row.SampledValue==0||row.StoredValue==0||row.FieldOrdinal<0||
+            int(row.ReceiverValue)>=len(f.Values)||int(row.SampledValue)>=len(f.Values)||int(row.StoredValue)>=len(f.Values){return fail("exact actual ordered verified store rows")}
+        store:=f.Blocks[f.Entry].Instrs[row.StoreIndex]
+        if store.Op!=IRStore||len(store.Places)!=1||store.Places[0]!=row.DestinationPlace||
+            len(store.Inputs)!=1||store.Inputs[0]!=row.StoredValue{return fail("exact actual verified physical destination and sampled value")}
+        prior=row.StoreIndex
+        fmt.Fprintf(&expected,"t_%d = (%s).load();\n",row.ReceiverValue,recv)
+        switch row.Kind{
+        case "sampled_formal":
+            if row.FormalIndex==nil||*row.FormalIndex<0||*row.FormalIndex>=len(f.Params)||row.FormalSymbol!=f.Params[*row.FormalIndex]||
+                row.SampledValue!=row.StoredValue{return fail("exact actual sampled formal RHS")}
+            formal,e:=slot(row.FormalSymbol);if e!=nil{return e}
+            fmt.Fprintf(&expected,"t_%d = (%s).load();\n",row.SampledValue,formal)
+        case "canonical_boolean_constant":
+            if row.Boolean==nil{return fail("exact actual bool RHS")}
+            fmt.Fprintf(&expected,"t_%d = %t;\n",row.SampledValue,*row.Boolean)
+            if row.SampledValue!=row.StoredValue{fmt.Fprintf(&expected,"t_%d = t_%d.clone();\n",row.StoredValue,row.SampledValue)}
+        default:return fail("exact checked source producer kind")
+        }
+        field:=fmt.Sprintf("f_%d_%s",row.FieldOrdinal,name(row.Field))
+        fmt.Fprintf(&expected,"(((t_%d).deref_place()).field(%d, |v| &v.%s, |v| &mut v.%s)).store(t_%d.clone());\n",
+            row.ReceiverValue,row.FieldOrdinal,field,field,row.StoredValue)
+    }
+    expected.WriteString("return ();\n}\n_ => unreachable!(\"invalid Go IR program counter\"),\n}\n}\n}\n")
+    if rust!=expected.String(){return fail("exact complete checked signature, sampled slots, ordered receiver stores and return")}
+    return nil
+}
+
 func typedIREmitFocusedLocalFormalMutationMethodFragment(l *typedIRLoader,entries map[string]*typedIRArchiveDiagnosticSourcePackage,
     p *IRProgram,b *typedIRInstanceBindings,f *IRFunction,root *typedIRArchiveFocusDecl,scope *typedIRArchiveFocusLocalScope,
     focus *typedIRArchiveDiagnosticFocusedCalls,local *typedIRArchiveDiagnosticLocalBodyReport,budget *typedIRArchiveFocusBudget)(*typedIRFocusedLocalFormalMutationMethodFragmentReceipt,error){
@@ -117,6 +190,7 @@ func typedIREmitFocusedLocalFormalMutationMethodFragment(l *typedIRLoader,entrie
     data,err:=typedIRRenderFocusedMethodFragment(l,p,f,root,row,nil,metadata,budget)
     if err!=nil{return nil,err}
     if len(data.Params)!=sig.Params().Len()||len(data.Results)!=0{return fail("different exact generated sampled formal void pointer-method ABI")}
+    if err=typedIRVerifyRenderedFormalMutationBody(p,f,actual,data.Rust,data.RustSHA256,data.RustSymbol,data.Receiver,data.Params,data.Results);err!=nil{return nil,err}
     receiverProof,err:=typedIRFocusedFormalReceiverProof(l,root,owner,budget);if err!=nil{return nil,err}
     return &typedIRFocusedLocalFormalMutationMethodFragmentReceipt{Declaration:row,RustSymbol:data.RustSymbol,Rust:data.Rust,
         RustSHA256:data.RustSHA256,TypesRust:data.TypesRust,TypesRustSHA256:data.TypesRustSHA256,
