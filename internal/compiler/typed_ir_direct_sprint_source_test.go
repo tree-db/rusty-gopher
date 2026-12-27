@@ -159,7 +159,8 @@ func main(){saved:=fmt.Sprint;println(saved(1))}
 
  
 // Source membership is compared against the old exact lookup in all
-// three original frame-owner forms. No emission or application here.
+// original frame-owner forms, including lifted range bodies. No
+// emission or application here.
 func TestTypedIRDirectSprintIndexedSourceOwners(t *testing.T){
     typedIRErrorsJoinRequireOrdinaryProfile(t,false)
     dir:=t.TempDir()
@@ -167,7 +168,13 @@ func TestTypedIRDirectSprintIndexedSourceOwners(t *testing.T){
 import "fmt"
 var seed=fmt.Sprint(1)
 func ordinary()string{return fmt.Sprint(2)}
-func main(){f:=func()string{return fmt.Sprint(3)};println(seed,ordinary(),f())}
+func each(yield func(int)bool){if !yield(1){return}}
+func iterator(label string)func(func(int)bool){return each}
+func main(){
+    f:=func()string{return fmt.Sprint(3)}
+    println(seed,ordinary(),f())
+    for v:=range iterator(fmt.Sprint(4)){println(v,fmt.Sprint(5))}
+}
 `
     for name,data:=range map[string]string{"go.mod":"module example.test/ordinary-sprint-source-owners\n\ngo 1.23\n","main.go":source}{
         if err:=os.WriteFile(filepath.Join(dir,name),[]byte(data),0600);err!=nil{t.Fatal(err)}
@@ -179,8 +186,17 @@ func main(){f:=func()string{return fmt.Sprint(3)};println(seed,ordinary(),f())}
     phase:=newTypedIRDirectSprintPhase(q);if phase==nil{t.Fatal("actual source owner index")}
     type site struct{f *IRFunction;span IRSpan;expr ast.Expr}
     var sites []site
-    ordinary,init,closure:=0,0,0
+    ordinary,init,closure,rangeBody:=0,0,0,0
     var initSite site
+    entry:=p.Function(p.Entry)
+    if entry==nil||entry.Body==nil{t.Fatal("actual ordinary entry body")}
+    var sourceRange *ast.RangeStmt
+    for _,stmt:=range entry.Body.List{if r,ok:=stmt.(*ast.RangeStmt);ok{if sourceRange!=nil{t.Fatal("duplicate actual range statement")};sourceRange=r}}
+    if sourceRange==nil{t.Fatal("actual range source")}
+    factory,ok:=ast.Unparen(sourceRange.X).(*ast.CallExpr)
+    if !ok||len(factory.Args)!=1{t.Fatal("actual iterator factory expression")}
+    iteratorArg:=ast.Unparen(factory.Args[0])
+    var iteratorSite,rangeSite site
     for _,f:=range p.Functions{for _,block:=range f.Blocks{for _,op:=range block.Instrs{
         if op.Op!=IRCall||op.Symbol==0||int(op.Symbol)>=len(p.Symbols){continue}
         fn,ok:=p.Symbols[op.Symbol].Object.(*types.Func)
@@ -197,11 +213,27 @@ func main(){f:=func()string{return fmt.Sprint(3)};println(seed,ordinary(),f())}
         }
         row:=site{f,op.Span,old};sites=append(sites,row)
         switch{case f.InitOwner:init++;initSite=row
-        case f.Closure!=0:closure++
-        default:ordinary++}
+        case f.Closure!=0:
+            g:=b.Graph.Closure(f.Closure)
+            if g==nil{t.Fatal("actual original closure source")}
+            if g.Range!=nil{
+                if g.Range!=sourceRange||f.Body!=sourceRange.Body{t.Fatal("different actual lifted range body")}
+                rangeBody++;rangeSite=row
+            }else{closure++}
+        default:
+            ordinary++
+            if f==entry&&old==iteratorArg{iteratorSite=row}
+        }
     }}}
-    if ordinary!=1||init!=1||closure!=1||len(phase.frames)!=3||len(phase.files.files)!=1{
-        t.Fatal("actual source frame coverage",ordinary,init,closure,len(phase.frames),len(phase.files.files))
+    if ordinary!=2||init!=1||closure!=1||rangeBody!=1||len(phase.frames)!=5||len(phase.files.files)!=1||iteratorSite.f!=entry||rangeSite.f==nil||rangeSite.f==entry{
+        t.Fatal("actual source frame coverage",ordinary,init,closure,rangeBody,len(phase.frames),len(phase.files.files))
+    }
+    // The iterator argument belongs to the enclosing frame; the
+    // actual range-body call belongs only to the lifted callback.
+    for _,pair:=range []struct{row site;other *IRFunction}{{iteratorSite,rangeSite.f},{rangeSite,entry}}{
+        accept:=func(x ast.Expr)bool{return x==pair.row.expr}
+        if _,_,_,old:=typedIRWorkerLocalSource(b,pair.other,pair.row.span,accept);old{t.Fatal("original wrong range frame accepted")}
+        if _,_,_,indexed:=phase.sourceLookup(q,pair.other,pair.row.span,accept);indexed{t.Fatal("indexed wrong range frame accepted")}
     }
     for _,row:=range sites{for _,other:=range sites{
         if row.f==other.f{continue}
