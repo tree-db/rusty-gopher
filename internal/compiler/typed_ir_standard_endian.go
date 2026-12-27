@@ -158,6 +158,14 @@ func typedIREndianPlanSite(p *IRProgram,bindings *typedIRInstanceBindings,f *IRF
 // Authenticate the complete stock binary source files for the same local
 // Go driver used by this generic compiler. No arbitrary package with a
 // path/name collision qualifies. No claim about the other binary APIs.
+func typedIREndianSourceFiles()[]struct{file,sum string}{
+    return []struct{file,sum string}{
+        {"binary.go","fc4fab16ee184c5eaafb75c2e2b8728c9dd04228f96ec8d394c9d3110f9c91df"},
+        {"native_endian_big.go","cc0412aa902ef8de399d5ba772663cc8a3eed50716584fbec004d1259eceabf8"},
+        {"native_endian_little.go","b031ac2a0198ad9091aba55eaea935b258fac69e2025502aa3d50f194c12918f"},
+        {"varint.go","8dfcb2f0eb8b854d275a0f8facff7ce68b206a56e7d3a3bde0a379c2433f5726"},
+    }
+}
 func typedIREndianStockProfile(profile *typedIRStockProfile)error{
     if profile==nil||profile.GoVersion!="go1.26.3"||!filepath.IsAbs(profile.GoRoot){return fmt.Errorf("typed binary endian requires the selected pinned Go 1.26.3 stock package")}
     dir:=filepath.Join(profile.GoRoot,"src","encoding","binary")
@@ -169,12 +177,7 @@ func typedIREndianStockProfile(profile *typedIRStockProfile)error{
             return fmt.Errorf("unexpected stock binary production source: %s",name)
         }
     }
-    for _,source:=range []struct{file,sum string}{
-        {"binary.go","fc4fab16ee184c5eaafb75c2e2b8728c9dd04228f96ec8d394c9d3110f9c91df"},
-        {"native_endian_big.go","cc0412aa902ef8de399d5ba772663cc8a3eed50716584fbec004d1259eceabf8"},
-        {"native_endian_little.go","b031ac2a0198ad9091aba55eaea935b258fac69e2025502aa3d50f194c12918f"},
-        {"varint.go","8dfcb2f0eb8b854d275a0f8facff7ce68b206a56e7d3a3bde0a379c2433f5726"},
-    }{
+    for _,source:=range typedIREndianSourceFiles(){
         data,err:=os.ReadFile(filepath.Join(dir,source.file))
         if err!=nil||fmt.Sprintf("%x",sha256.Sum256(data))!=source.sum{return fmt.Errorf("typed binary stock source differs: %s",source.file)}
     }

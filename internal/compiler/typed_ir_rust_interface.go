@@ -329,10 +329,33 @@ func (e *irRustEmitter) interfaceBoxExpression(plan *typedIRInterfaceBox,source 
 // declared by the shared Rust emitter. The possibly panicking checks
 // are still actual dynamic operations; exact Go panic/recover text and
 // unwinding are a separate generic runtime integration.
+// The static nil test uses the canonical ordinary interface carrier;
+// unlike boxing, assertions and dispatch it needs no dynamic plan.
+func (e *irRustEmitter) interfaceNilInstruction(i IRInstr)(string,bool,error){
+    if len(i.Inputs)!=1||len(i.Results)!=1{return "",false,nil}
+    t,err:=irInterfaceValueType(e.p,e.fn,i.Inputs[0]);if err!=nil{return "",true,err}
+    if _,iface:=typedIRRuntimeInterface(t);!iface{return "",false,nil}
+    if i.Token!=token.EQL&&i.Token!=token.NEQ{return "",true,fmt.Errorf("malformed typed interface nil comparison")}
+    expr:="("+e.value(i.Inputs[0])+").is_nil()"
+    if i.Token==token.NEQ{expr="!("+expr+")"}
+    return e.value(i.Results[0])+" = "+expr+";",true,nil
+}
 func (e *irRustEmitter) interfaceInstruction(i IRInstr)(string,bool,error){
     if code,handled,err:=e.sharedInterfaceInstruction(i);handled||err!=nil{return code,handled,err}
     valueType:=func(v IRValueID)(types.Type,error){return irInterfaceValueType(e.p,e.fn,v)}
-    if e.interfaces==nil{return "",false,nil}
+    if e.interfaces==nil{
+        if n:=e.focusedClosureNilPredicate;n!=nil&&e.fn==n.frame&&i.Op==IRIsNil{
+            if n.rendered||!n.matches(e.p,e.fn,e.block,e.instructionIndex,i){
+                return "",true,fmt.Errorf("different exact private closure canonical error nil render site")
+            }
+            code,handled,err:=e.interfaceNilInstruction(i)
+            if err!=nil{return "",true,err}
+            if !handled||code==""{return "",true,fmt.Errorf("missing exact private closure interface nil rendering")}
+            n.rendered=true
+            return code,true,nil
+        }
+        return "",false,nil
+    }
     q:=e.interfaces
     switch i.Op{
     case IRCall:
@@ -467,13 +490,7 @@ func (e *irRustEmitter) interfaceInstruction(i IRInstr)(string,bool,error){
         expr:=fmt.Sprintf("{ let bound = (%s).bind_method::<%s,%s>(crate::go_interface::MethodKey(%d)).expect(\"Go interface method binding\"); crate::go_callable::Func::<%s,%s>::new(move |args: %s| -> %s { bound.call(args) }) }",e.value(i.Inputs[0]),a,r,plan.Method,a,r,a,r)
         return e.value(i.Results[0])+" = "+expr+";",true,nil
     case IRIsNil:
-        if len(i.Inputs)!=1||len(i.Results)!=1{return "",false,nil}
-        t,err:=valueType(i.Inputs[0]);if err!=nil{return "",true,err}
-        if _,iface:=typedIRRuntimeInterface(t);!iface{return "",false,nil}
-        if i.Token!=token.EQL&&i.Token!=token.NEQ{return "",true,fmt.Errorf("malformed typed interface nil comparison")}
-        expr:="("+e.value(i.Inputs[0])+").is_nil()"
-        if i.Token==token.NEQ{expr="!("+expr+")"}
-        return e.value(i.Results[0])+" = "+expr+";",true,nil
+        return e.interfaceNilInstruction(i)
     case IRBinary:
         if i.Token!=token.EQL && i.Token!=token.NEQ{return "",false,nil}
         if len(i.Inputs)!=2||len(i.Results)!=1{return "",false,nil}
