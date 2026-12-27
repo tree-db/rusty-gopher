@@ -127,6 +127,29 @@ func(x *typedIRExplicitArgumentFootprint) place(id IRPlaceID,before typedIRStati
  x.seenPlaces[id][before]=true;return true
 }
 
+// Both explicit method arguments and literal closure arguments use
+// their already authenticated original source value. This additional
+// receipt compares the complete same-block source and physical event
+// window rather than granting any new value origin or callable effect.
+func typedIRExplicitSameBlockArgumentEvents(index *typedIRStaticCallableIndex,arg ast.Expr,root IRValueID,after,invocation typedIRStaticCallablePosition)bool{
+ if index==nil||index.p==nil||index.f==nil||arg==nil||root==0||after.block!=invocation.block{return false}
+ footprint:=&typedIRExplicitArgumentFootprint{index:index,source:index.p.SpanNode(arg),after:after,end:index.positions[root],
+  seenValues:map[IRValueID]bool{},seenPlaces:map[IRPlaceID]map[typedIRStaticCallablePosition]bool{},
+  events:map[ast.Expr]typedIRStaticCallablePosition{}}
+ return footprint.value(root,invocation,0)&&footprint.orderedEffects(arg)
+}
+
+func typedIRExplicitSameBlockArgumentTail(index *typedIRStaticCallableIndex,previous,invocation typedIRStaticCallablePosition)bool{
+ if index==nil||index.f==nil||previous.block!=invocation.block||!index.dominates(previous,invocation)||
+    int(invocation.block)>=len(index.f.Blocks)||previous.index<0||invocation.index>=len(index.f.Blocks[invocation.block].Instrs){return false}
+ // The original arguments are already sampled. Only their ordinary
+ // checked contextual assignment conversions can remain before the call.
+ for j:=previous.index+1;j<invocation.index;j++{
+  if typedIRExplicitArgumentEventOperation(index.f.Blocks[invocation.block].Instrs[j].Op){return false}
+ }
+ return true
+}
+
 func typedIRRegionExplicitSameBlockArguments(b *typedIRInstanceBindings,f *IRFunction,index *typedIRStaticCallableIndex,source *Package,ce *ast.CallExpr,call IRInstr,sig *types.Signature,constructor,invocation typedIRStaticCallablePosition)bool{
  if b==nil||index==nil||source==nil||ce==nil||sig==nil||len(call.Inputs)==0||
     len(ce.Args)!=len(call.Inputs)||len(call.Inputs)!=sig.Params().Len()||constructor.block!=invocation.block{return false}
@@ -140,17 +163,8 @@ func typedIRRegionExplicitSameBlockArguments(b *typedIRInstanceBindings,f *IRFun
   arg:=ce.Args[j]
   root,ok:=proof.sameBlockArgumentRoot(arg,ce,call.Inputs[j],sig.Params().At(j).Type(),invocation)
   if !ok{return false}
-  footprint:=&typedIRExplicitArgumentFootprint{index:index,source:b.Program.SpanNode(arg),after:previous,end:index.positions[root],
-   seenValues:map[IRValueID]bool{},seenPlaces:map[IRPlaceID]map[typedIRStaticCallablePosition]bool{},
-   events:map[ast.Expr]typedIRStaticCallablePosition{}}
-  if !footprint.value(root,invocation,0)||!footprint.orderedEffects(arg){return false}
+  if !typedIRExplicitSameBlockArgumentEvents(index,arg,root,previous,invocation){return false}
   previous=index.positions[root]
  }
- if !index.dominates(previous,invocation){return false}
- // The original arguments are already sampled. Only their ordinary
- // checked contextual assignment conversions can remain before the call.
- for j:=previous.index+1;j<invocation.index;j++{
-  if typedIRExplicitArgumentEventOperation(f.Blocks[invocation.block].Instrs[j].Op){return false}
- }
- return true
+ return typedIRExplicitSameBlockArgumentTail(index,previous,invocation)
 }
