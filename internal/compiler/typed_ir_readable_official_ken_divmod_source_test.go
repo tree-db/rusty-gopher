@@ -36,15 +36,25 @@ func TestTypedIRUntouchedOfficialKenDivmodReadableBoundary(t *testing.T){
  physicalSource:=make(map[IRSpan]*ast.BinaryExpr)
  short:=make(map[IRSpan]*ast.BinaryExpr)
  ifSites:=make(map[IRSpan]IRSpan)
+ ifPanic:=make(map[IRSpan]IRSpan)
  expressions:=make(map[IRSpan]ast.Expr)
  panicSource:=make(map[IRSpan]*ast.CallExpr)
  ast.Inspect(fn.Body,func(node ast.Node)bool{
   if _,literal:=node.(*ast.FuncLit);literal{return false}
   switch e:=node.(type){
   case *ast.IfStmt:
-   if logic,ok:=ast.Unparen(e.Cond).(*ast.BinaryExpr);ok&&logic.Op==token.LOR&&pkg.Info.Types[logic].Value==nil{
-    ifSites[p.Span(fn.File,logic)]=p.Span(fn.File,e)
+   logic,ok:=ast.Unparen(e.Cond).(*ast.BinaryExpr)
+   if !ok||logic.Op!=token.LOR||e.Else!=nil||e.Body==nil{t.Fatal("different actual official IfStmt source")}
+   span:=p.Span(fn.File,e)
+   if pkg.Info.Types[logic].Value==nil{ifSites[p.Span(fn.File,logic)]=span}
+   for _,statement:=range e.Body.List{
+    expr,ok:=statement.(*ast.ExprStmt);if !ok{continue}
+    call,ok:=ast.Unparen(expr.X).(*ast.CallExpr)
+    if !ok||typedIRReadableCallObject(pkg.Info,call.Fun)!=types.Universe.Lookup("panic"){continue}
+    if ifPanic[span].File!=0{t.Fatal("multiple actual source panic statements in IfStmt")}
+    ifPanic[span]=p.Span(fn.File,call)
    }
+   if ifPanic[span].File==0{t.Fatal("missing exact checked source panic in true body")}
   case *ast.CallExpr:
    if typedIRReadableCallObject(pkg.Info,e.Fun)==types.Universe.Lookup("panic"){
     if len(e.Args)!=1{t.Fatal("different actual panic operand")}
@@ -68,7 +78,7 @@ func TestTypedIRUntouchedOfficialKenDivmodReadableBoundary(t *testing.T){
   return true
  })
  if census[token.QUO]!=78||census[token.REM]!=78||census[token.LOR]!=39||
-  folded[token.QUO]!=8||folded[token.REM]!=8||folded[token.LOR]!=4||len(short)!=35||len(ifSites)!=35||len(panicSource)!=39{
+  folded[token.QUO]!=8||folded[token.REM]!=8||folded[token.LOR]!=4||len(short)!=35||len(ifSites)!=35||len(ifPanic)!=39||len(panicSource)!=39{
   t.Fatal("different exact checked official source census",census,folded,len(short),len(panicSource))
  }
  // Independent exact source/physical definition join for each divisor.
@@ -84,7 +94,7 @@ func TestTypedIRUntouchedOfficialKenDivmodReadableBoundary(t *testing.T){
  }
  receipt:=&typedIRReadableExtraReceipt{program:p,function:fn,owner:owner,expressions:expressions}
  constants,dynamic:=make(map[token.Token]int),make(map[token.Token]int)
- type arithmeticSite struct{block IRBlockID;index int;operator token.Token}
+ type arithmeticSite struct{block IRBlockID;index int;operator token.Token;result IRValueID}
  arithmetic:=make(map[IRSpan]arithmeticSite)
  for _,block:=range fn.Blocks[1:]{
   for index,op:=range block.Instrs{
@@ -93,7 +103,7 @@ func TestTypedIRUntouchedOfficialKenDivmodReadableBoundary(t *testing.T){
    if e==nil||e.Op!=op.Token||len(op.Inputs)!=2||len(op.Results)!=1||!typedIRReadableExactInteger(p,op.Type)||
     !types.Identical(pkg.Info.TypeOf(e),p.Types[op.Type].Go){t.Fatal("different actual binary IR source custody",op)}
    delete(physicalSource,op.Span)
-   arithmetic[op.Span]=arithmeticSite{block.ID,index,op.Token}
+   arithmetic[op.Span]=arithmeticSite{block.ID,index,op.Token,op.Results[0]}
    for j,operand:=range []ast.Expr{e.X,e.Y}{
     id:=op.Inputs[j]
     if id==0||int(id)>=len(fn.Values)||fn.Values[id].ID!=id||fn.Values[id].Span!=p.Span(fn.File,ast.Unparen(operand))||fn.Values[id].Type!=op.Type{
@@ -157,7 +167,7 @@ func TestTypedIRUntouchedOfficialKenDivmodReadableBoundary(t *testing.T){
    arith,ok:=ast.Unparen(cmp.X).(*ast.BinaryExpr)
    if !ok||arith.Op!=want{t.Fatal("different exact original OR arithmetic operand")}
    at,known:=arithmetic[p.Span(fn.File,arith)]
-   if !known||at.operator!=want||at.block!=edge.ID||at.index>=def.index{
+   if !known||at.operator!=want||at.block!=edge.ID||at.index>=def.index||at.result!=op.Inputs[0]{
     t.Fatal("OR arithmetic did not execute solely in its original edge before comparison",at)
    }
   }
@@ -223,6 +233,26 @@ func TestTypedIRUntouchedOfficialKenDivmodReadableBoundary(t *testing.T){
  if len(short)!=0||len(ifSites)!=0||len(logicalSlots)!=35||len(logicalBranchValues)!=70{
   t.Fatal("missing actual OR source/physical/type control",len(short),len(ifSites),len(logicalSlots),len(logicalBranchValues))
  }
+ // For every actual source IfStmt (including the four folded ideal
+ // conditions), the true physical edge owns its exact source panic
+ // call, and the false physical edge cannot own it.
+ for _,block:=range fn.Blocks[1:]{
+  term:=block.Term
+  expected:=ifPanic[term.Span]
+  if term.Kind!=IRBranch||expected.File==0{continue}
+  if len(term.Targets)!=2||term.Targets[0]==term.Targets[1]{t.Fatal("different actual source IfStmt edge targets")}
+  count:=func(id IRBlockID)int{
+   n:=0
+   for _,op:=range fn.Blocks[id].Instrs{
+    if op.Op==IRCall&&op.Span==expected&&op.Symbol!=0&&int(op.Symbol)<len(p.Symbols)&&
+     p.Symbols[op.Symbol].Object==types.Universe.Lookup("panic"){n++}
+   }
+   return n
+  }
+  if count(term.Targets[0])!=1||count(term.Targets[1])!=0{t.Fatal("different actual source IfStmt panic edge",term.Span)}
+  delete(ifPanic,term.Span)
+ }
+ if len(ifPanic)!=0{t.Fatal("missing actual checked IfStmt panic edge census",len(ifPanic))}
  sites,ok:=typedIRReadableCallSites(p,fn,owner)
  if !ok{t.Fatal("missing actual checked call roster")}
  for _,block:=range fn.Blocks[1:]{
@@ -286,12 +316,24 @@ func TestTypedIRUntouchedOfficialKenDivmodReadableBoundary(t *testing.T){
    if typedIRReadableConstantDivisorOperation(op)&&!extra.divisorAllowed(p,fn,op){t.Fatal("missing actual exact official divisor receipt")}
   }
  }
- // The literal string call receipt is now separately checked; the
- // independently measured logical storage/control boundary remains.
- if typedIRReadableRegions(p,fn,owner)!=nil{t.Fatal("unexpected whole readable region beyond scoped divisor support")}
- for _,actual:=range programs{
+ // The prior scalar/branch-only gates remain conservative above.
+ // Only the separately exact original logical condition receipt gains
+ // the hidden slots, physical values and branch/store use authority.
+ logical,ok:=typedIRReadableLogicalConditions(p,fn,owner,graph,extra)
+ if !ok||logical==nil||!logical.valid(p,fn,owner,graph,extra)||len(logical.slots)!=35||
+  len(logical.places)!=70||len(logical.values)!=140||len(logical.ops)!=280||len(logical.uses)!=175||len(logical.branches)!=70{
+  t.Fatal("different exact original logical receipt census")
+ }
+ if !typedIRReadableBranchSourcesWithLogical(p,fn,graph.branchOnly,logical){
+  t.Fatal("different actual independently authenticated logical branch source")
+ }
+ if slots,allowed:=typedIRReadablePresentationBodyLogical(p,fn,owner,graph.branchOnly,extra,globals,logical);!allowed||slots==nil{
+  t.Fatal("different actual scoped logical storage presentation")
+ }
+ if typedIRReadableRegions(p,fn,owner)==nil{t.Fatal("remaining whole readable region boundary")}
+ for index,actual:=range programs{
   function:=readableStraightActualFunction(t,actual,"main")
   body:=readableStraightFunctionText(t,actual,function)
-  if !strings.Contains(body,"match pc {")||readableLocalRawControl(body){t.Fatal("different retained physical layout",body)}
+  if strings.Contains(body,"match pc {")!=(index!=3)||readableLocalRawControl(body){t.Fatal("different actual whole source layout",body)}
  }
 }

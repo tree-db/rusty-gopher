@@ -18,7 +18,11 @@ func typedIRReadablePresentationBody(p *IRProgram,fn *IRFunction,plan *typedIRRe
 }
 
 func typedIRReadablePresentationBodyGlobals(p *IRProgram,fn *IRFunction,plan *typedIRReadableModulePlan,branchOnly map[IRValueID]IRBlockID,extra *typedIRReadableExtraReceipt,globals *typedIRReadableGlobalReceipt)(map[IRSymbolID]bool,bool){
- if extra!=nil&&!extra.valid(p,fn,plan)||globals!=nil&&!globals.valid(p,fn,plan){return nil,false}
+ return typedIRReadablePresentationBodyLogical(p,fn,plan,branchOnly,extra,globals,nil)
+}
+
+func typedIRReadablePresentationBodyLogical(p *IRProgram,fn *IRFunction,plan *typedIRReadableModulePlan,branchOnly map[IRValueID]IRBlockID,extra *typedIRReadableExtraReceipt,globals *typedIRReadableGlobalReceipt,logical *typedIRReadableLogicalReceipt)(map[IRSymbolID]bool,bool){
+ if extra!=nil&&!extra.valid(p,fn,plan)||globals!=nil&&!globals.valid(p,fn,plan)||logical!=nil&&!logical.identityValid(p,fn,plan){return nil,false}
  if p==nil||p.Compiler==nil||p.Compiler.fs==nil||plan==nil||plan.program!=p||fn==nil||fn.Symbol==0||
   int(fn.Symbol)>=len(p.Symbols)||p.Function(fn.Symbol)!=fn||
   fn.Instance==0||fn.Closure!=0||fn.InitOwner||fn.Receiver!=0||fn.ManualAdapter!=0||fn.localResource!=nil||
@@ -47,7 +51,7 @@ func typedIRReadablePresentationBodyGlobals(p *IRProgram,fn *IRFunction,plan *ty
   for _,id:=range group{
    if id==0||int(id)>=len(p.Symbols){return nil,false}
    s:=p.Symbols[id]
-   if s.ID!=id||s.Kind!=IRSymbolVar||s.Package!=fn.Package||s.Global||s.External||!typedIRReadableScalarType(p,s.Type)&&!extra.stringParam(p,fn,id)&&!extra.floatParam(p,fn,id){return nil,false}
+   if s.ID!=id||s.Kind!=IRSymbolVar||s.Package!=fn.Package||s.Global||s.External||!typedIRReadableScalarType(p,s.Type)&&!extra.stringParam(p,fn,id)&&!extra.floatParam(p,fn,id)&&!logical.slot(p,fn,id){return nil,false}
    slots[id]=true
   }
  }
@@ -55,12 +59,12 @@ func typedIRReadablePresentationBodyGlobals(p *IRProgram,fn *IRFunction,plan *ty
   place:=fn.Places[index]
   if place.ID!=IRPlaceID(index)||place.Kind!=IRPlaceSymbol||!slots[place.Symbol]&&!globals.place(p,fn,place.ID)||
    place.Parent!=0||place.Base!=0||place.Index!=0||len(place.Field)!=0||
-   !typedIRReadableScalarType(p,place.Type)&&!extra.stringParam(p,fn,place.Symbol)&&!extra.floatParam(p,fn,place.Symbol)||p.Symbols[place.Symbol].Type!=place.Type{return nil,false}
+   !typedIRReadableScalarType(p,place.Type)&&!extra.stringParam(p,fn,place.Symbol)&&!extra.floatParam(p,fn,place.Symbol)&&!logical.place(p,fn,place.ID)||p.Symbols[place.Symbol].Type!=place.Type{return nil,false}
  }
  for index:=1;index<len(fn.Values);index++{
   value:=fn.Values[index]
   if value.ID!=IRValueID(index){return nil,false}
-  if !typedIRReadableScalarType(p,value.Type)&&!extra.stringValue(p,fn,value.ID)&&!extra.floatValue(p,fn,value.ID)&&!(branchOnly[value.ID]!=0&&typedIRReadableUntypedBool(p,value.Type)){return nil,false}
+  if !typedIRReadableScalarType(p,value.Type)&&!extra.stringValue(p,fn,value.ID)&&!extra.floatValue(p,fn,value.ID)&&!logical.value(p,fn,value.ID)&&!(branchOnly[value.ID]!=0&&typedIRReadableUntypedBool(p,value.Type)){return nil,false}
  }
  return slots,true
 }
@@ -87,6 +91,19 @@ func typedIRReadableComparison(tok token.Token)bool{
 
 // Authenticate each untyped comparison against a single actual source
 // index for this function. Never descend into another callable body.
+// Keep the previous single-branch receipt for every unrelated value;
+// only the separately authenticated logical split/join branches are
+// removed from that older source classification.
+func typedIRReadableBranchSourcesWithLogical(p *IRProgram,fn *IRFunction,branchOnly map[IRValueID]IRBlockID,logical *typedIRReadableLogicalReceipt)bool{
+ if logical==nil{return typedIRReadableBranchSources(p,fn,branchOnly)}
+ single:=make(map[IRValueID]IRBlockID)
+ for id,block:=range branchOnly{
+  if logical.branch(p,fn,id,block){continue}
+  single[id]=block
+ }
+ return typedIRReadableBranchSources(p,fn,single)
+}
+
 func typedIRReadableBranchSources(p *IRProgram,fn *IRFunction,branchOnly map[IRValueID]IRBlockID)bool{
  if len(branchOnly)==0{return true}
  pkg:=p.SourcePackage(fn.Package)

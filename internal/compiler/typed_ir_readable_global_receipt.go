@@ -145,6 +145,13 @@ func typedIRReadableGlobalInstruction(p *IRProgram,fn *IRFunction,owner *typedIR
 }
 
 func typedIRReadableGlobalInputValid(p *IRProgram,fn *IRFunction,proof typedIRReadableGlobalInputProof)bool{
+ return typedIRReadableScalarSourceInputValid(p,fn,proof,nil)
+}
+
+// The ordinary global receipt retains the nil divisor policy. A
+// separately checked logical operand may reuse an already-authenticated
+// exact local/constant divisor operation in its source producer tree.
+func typedIRReadableScalarSourceInputValid(p *IRProgram,fn *IRFunction,proof typedIRReadableGlobalInputProof,divisor func(IRInstr)bool)bool{
  if proof.value==0||int(proof.value)>=len(fn.Values)||proof.producerBlock==0||int(proof.producerBlock)>=len(fn.Blocks)||
   proof.producerIndex<0||proof.producerIndex>=len(fn.Blocks[proof.producerBlock].Instrs){return false}
  value:=fn.Values[proof.value]
@@ -152,7 +159,7 @@ func typedIRReadableGlobalInputValid(p *IRProgram,fn *IRFunction,proof typedIRRe
  if value.ID!=proof.value||value.Type!=proof.typ||value.Span!=proof.span||producer.Op!=proof.producerKind||
   producer.Span!=proof.span||len(producer.Results)!=1||producer.Results[0]!=proof.value||producer.Type!=proof.typ||
   producer.Token!=proof.token||!slices.Equal(producer.Inputs,proof.inputs)||!slices.Equal(producer.Places,proof.places)||
-  !typedIRReadableScalarInstructionShape(p,fn,proof.producerBlock,producer,nil,nil){return false}
+  !typedIRReadableScalarInstructionReceipt(p,fn,proof.producerBlock,producer,nil,nil,divisor!=nil&&divisor(producer)){return false}
  if proof.constant!=nil{return producer.Op==IRConst&&producer.Constant!=nil&&producer.Constant.Kind()==proof.constant.Kind()&&constant.Compare(producer.Constant,token.EQL,proof.constant)}
  if proof.loadObject!=nil{
   if producer.Op!=IRLoad||len(producer.Places)!=1||proof.loadSymbol==0||int(proof.loadSymbol)>=len(p.Symbols){return false}
@@ -173,6 +180,11 @@ func typedIRReadableGlobalInputValid(p *IRProgram,fn *IRFunction,proof typedIRRe
 // retain dispatcher until separately proved.
 func typedIRReadableGlobalRHS(p *IRProgram,fn *IRFunction,info *types.Info,expr ast.Expr,id IRValueID,
  defs map[IRValueID]typedIRReadableGlobalDefinition,duplicate,seen map[IRValueID]bool)([]typedIRReadableGlobalInputProof,bool){
+ return typedIRReadableScalarSourceRHS(p,fn,info,expr,id,defs,duplicate,seen,nil)
+}
+
+func typedIRReadableScalarSourceRHS(p *IRProgram,fn *IRFunction,info *types.Info,expr ast.Expr,id IRValueID,
+ defs map[IRValueID]typedIRReadableGlobalDefinition,duplicate,seen map[IRValueID]bool,divisor func(IRInstr)bool)([]typedIRReadableGlobalInputProof,bool){
  var proofs []typedIRReadableGlobalInputProof
  var visit func(ast.Expr,IRValueID,int)bool
  visit=func(expr ast.Expr,id IRValueID,depth int)bool{
@@ -212,7 +224,7 @@ func typedIRReadableGlobalRHS(p *IRProgram,fn *IRFunction,info *types.Info,expr 
    default:return false
    }
   }
-  if !typedIRReadableGlobalInputValid(p,fn,proof){return false}
+  if !typedIRReadableScalarSourceInputValid(p,fn,proof,divisor){return false}
   proofs=append(proofs,proof)
   return true
  }

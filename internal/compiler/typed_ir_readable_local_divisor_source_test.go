@@ -19,12 +19,13 @@ func Width(n int8)int8{var d int8=-1;return n/d}
 func Unsigned(n uint16)uint16{var d uint16=3;return n%d}
 func Mixed(n int)int{var d int=3;return n/d+n%2}
 func Loop(n int)int{var d int=3;sum:=0;for i:=0;i<n;i++{sum+=i/d};return sum}
+func Joined(n int,flag bool)int{var d int=3;if flag{n=n+1};return n/d}
 func Writable(n int)int{var d int=3;d=2;return n/d}
 func Parameter(n,d int)int{return n/d}
 func Zero(n int)int{var d int=0;return n/d}
 func Conditional(n int,flag bool)int{var d int;if flag{d=3};return n/d}
 func Address(n int)int{var d int=3;p:=&d;*p=2;return n/d}
-func main(){println(Quotient(8),Remainder(-8),Width(-128),Unsigned(8),Mixed(5),Loop(5));println(Writable(8),Parameter(8,2),Conditional(8,true),Address(8),Zero(8))}
+func main(){println(Quotient(8),Remainder(-8),Width(-128),Unsigned(8),Mixed(5),Loop(5),Joined(8,true),Joined(8,false));println(Writable(8),Parameter(8,2),Conditional(8,true),Address(8),Zero(8))}
 `
  profiles:=[]struct{locals,modules bool}{{false,false},{true,false},{false,true},{true,true}}
  var programs []*IRProgram
@@ -40,7 +41,7 @@ func main(){println(Quotient(8),Remainder(-8),Width(-128),Unsigned(8),Mixed(5),L
  }
  for _,row:=range []struct{name,operator string;allowed bool}{
   {"Quotient","wrapping_div(",true},{"Remainder","wrapping_rem(",true},{"Width","wrapping_div(",true},{"Unsigned","wrapping_rem(",true},
-  {"Mixed","wrapping_div(",true},{"Loop","wrapping_div(",true},
+  {"Mixed","wrapping_div(",true},{"Loop","wrapping_div(",true},{"Joined","wrapping_div(",true},
   {"Writable","",false},{"Parameter","",false},{"Zero","",false},{"Conditional","",false},{"Address","",false},
  }{
   fn:=readableStraightActualFunction(t,p,row.name)
@@ -120,5 +121,55 @@ func main(){println(Quotient(8),Remainder(-8),Width(-128),Unsigned(8),Mixed(5),L
  pkg.Info.Types[initializer]=previous
  if verification!=nil||!refused||!receipt.valid(p,fn,owner,dom)||typedIRReadableRegions(p,fn,owner)==nil{
   t.Fatal("changed checked source initializer retained authority",verification)
+ }
+ // Distinct actual CFG dominance control: the original initializer
+ // sequence is source-correct and physically intact, but moved to one
+ // branch arm while the original divisor read remains after the join.
+ // Source/physical structural admission alone must not suffice.
+ joined:=readableStraightActualFunction(t,p,"Joined")
+ joinedExtra,ok:=typedIRReadableExtras(p,joined,owner)
+ joinedGraph:=typedIRReadablePhysicalGraph(p,joined)
+ if !ok||joinedExtra==nil||joinedExtra.localDivisors==nil||joinedGraph==nil||!typedIRReadableTopological(joinedGraph,joined.Entry){
+  t.Fatal("missing actual joined local divisor source proof")
+ }
+ joinedDom:=typedIRReadableAncestorTree(joinedGraph,false)
+ joinedReceipt:=joinedExtra.localDivisors
+ if !joinedReceipt.valid(p,joined,owner,joinedDom)||len(joinedReceipt.inits)!=1||len(joinedReceipt.reads)!=1{
+  t.Fatal("different original joined divisor dominance")
+ }
+ for _,row:=range joinedReceipt.inits{init=row}
+ for _,row:=range joinedReceipt.reads{read=row}
+ start:=&joined.Blocks[init.storeBlock]
+ if init.storeBlock==read.block||start.Term.Kind!=IRBranch||len(start.Term.Targets)!=2||
+  start.Term.Targets[0]==read.block||start.Term.Targets[0]==start.Term.Targets[1]{
+  t.Fatal("different actual joined source branch shape")
+ }
+ arm:=&joined.Blocks[start.Term.Targets[0]]
+ ci:=-1
+ for index,op:=range start.Instrs{
+  if op.Op==IRConst&&len(op.Results)==1&&op.Results[0]==init.valueID{
+   if ci>=0{t.Fatal("duplicate joined initializer producer")};ci=index
+  }
+ }
+ if ci<0||ci+1!=init.declareIndex||init.declareIndex+1!=init.storeIndex||
+  start.Instrs[init.declareIndex].Op!=IRDeclare||start.Instrs[init.storeIndex].Op!=IRStore{
+  t.Fatal("different actual original contiguous initializer")
+ }
+ // Move the exact original producer/declaration/store together;
+ // their existing source identities and operand ordering stay intact.
+ originalStart,originalArm:=start.Instrs,arm.Instrs
+ movedInit:=append([]IRInstr(nil),originalStart[ci:init.storeIndex+1]...)
+ start.Instrs=append(append([]IRInstr(nil),originalStart[:ci]...),originalStart[init.storeIndex+1:]...)
+ arm.Instrs=append(movedInit,originalArm...)
+ verification=verifyTypedIR(p)
+ staged,ok=typedIRReadableExtras(p,joined,owner)
+ mutatedGraph:=typedIRReadablePhysicalGraph(p,joined)
+ var mutatedDom *typedIRReadableAncestors
+ if mutatedGraph!=nil&&typedIRReadableTopological(mutatedGraph,joined.Entry){mutatedDom=typedIRReadableAncestorTree(mutatedGraph,false)}
+ refused=verification==nil&&ok&&staged!=nil&&staged.localDivisors!=nil&&mutatedDom!=nil&&
+  !staged.localDivisors.valid(p,joined,owner,mutatedDom)&&!joinedReceipt.valid(p,joined,owner,mutatedDom)&&typedIRReadableRegions(p,joined,owner)==nil
+ start.Instrs,arm.Instrs=originalStart,originalArm
+ if !refused||!joinedReceipt.valid(p,joined,owner,joinedDom)||typedIRReadableRegions(p,joined,owner)==nil{
+  t.Fatal("bypassed actual initializer retained authority or failed independent structural proof",verification)
  }
 }

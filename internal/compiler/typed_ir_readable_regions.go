@@ -41,6 +41,7 @@ type typedIRReadableCFG struct{
  extra *typedIRReadableExtraReceipt // immutable actual source/physical receipt, never projected as code
  globals *typedIRReadableGlobalReceipt // exact optional original global places; not local declaration slots
  named *typedIRReadableNamedResultReceipt // exact original named result return slots, not SSA inputs
+ logical *typedIRReadableLogicalReceipt // exact original hidden untyped logical condition slots and uses
  exit IRBlockID
  successors,predecessors [][]IRBlockID
  order []IRBlockID
@@ -180,6 +181,7 @@ func typedIRReadableRegionValues(p *IRProgram,fn *IRFunction,q *typedIRReadableC
  if q.extra!=nil&&(!q.extra.valid(p,fn,ownership)||q.extra.float!=nil&&!q.extra.float.valid(p,fn,ownership))||q.globals!=nil&&!q.globals.valid(p,fn,ownership)||q.named!=nil&&!q.named.valid(p,fn){return false}
  if q.extra!=nil&&q.extra.localDivisors!=nil&&!q.extra.localDivisors.valid(p,fn,ownership,dom){return false}
  if q.extra!=nil&&q.extra.literalPanics!=nil&&!q.extra.literalPanics.valid(p,fn,ownership){return false}
+ if q.logical!=nil&&!q.logical.valid(p,fn,ownership,q,q.extra){return false}
  calls,ok:=typedIRReadableCallSites(p,fn,ownership)
  if !ok{return false}
  type definition struct{block IRBlockID;instruction int}
@@ -189,7 +191,9 @@ func typedIRReadableRegionValues(p *IRProgram,fn *IRFunction,q *typedIRReadableC
   block:=fn.Blocks[index]
   for i,op:=range block.Instrs{
    if !typedIRReadableGlobalInstruction(p,fn,ownership,q.globals,block.ID,i,op){return false}
-   if op.Op==IRCall{
+   if q.logical.owns(block.ID,i){
+    if !q.logical.instruction(p,fn,block.ID,i,op){return false}
+   }else if op.Op==IRCall{
     if len(op.Results)>1{
      if vectorUses==nil{vectorUses=typedIRReadableVectorCallUses(p,fn);if vectorUses==nil{return false}}
      if !typedIRReadableVectorCallAssignment(p,fn,ownership,block,i,calls[op.Span],q.extra,slots,vectorUses){return false}
@@ -210,7 +214,9 @@ func typedIRReadableRegionValues(p *IRProgram,fn *IRFunction,q *typedIRReadableC
  for _,d:=range defs[1:]{if d.block==0{return false}}
  use:=func(id IRValueID,block IRBlockID,index int,branch bool)bool{
   if id==0||int(id)>=len(defs){return false}
-  if owner:=q.branchOnly[id];owner!=0&&(!branch||owner!=block){return false}
+  if q.logical.value(p,fn,id){
+   if !q.logical.use(p,fn,id,block,index,branch){return false}
+  }else if owner:=q.branchOnly[id];owner!=0&&(!branch||owner!=block){return false}
   d:=defs[id]
   if d.block==block{return d.instruction<index}
   return dom.lca(d.block,block)==d.block
@@ -550,8 +556,11 @@ func typedIRReadableRegions(p *IRProgram,fn *IRFunction,ownership *typedIRReadab
  globals,ok:=typedIRReadableGlobals(p,fn,ownership)
  if !ok{return nil}
  q.globals=globals
- slots,ok:=typedIRReadablePresentationBodyGlobals(p,fn,ownership,q.branchOnly,extra,globals)
- if !ok||!typedIRReadableBranchSources(p,fn,q.branchOnly){return nil}
+ logical,ok:=typedIRReadableLogicalConditions(p,fn,ownership,q,extra)
+ if !ok{return nil}
+ q.logical=logical
+ slots,ok:=typedIRReadablePresentationBodyLogical(p,fn,ownership,q.branchOnly,extra,globals,logical)
+ if !ok||!typedIRReadableBranchSourcesWithLogical(p,fn,q.branchOnly,logical){return nil}
  if !typedIRReadableTopological(q,fn.Entry){
   plan:=typedIRReadableLoopRegions(p,fn,q,slots,ownership)
   if plan!=nil{plan.program,plan.owner,plan.moduleOwner=p,fn,ownership}
