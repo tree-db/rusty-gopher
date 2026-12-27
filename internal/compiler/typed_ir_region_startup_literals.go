@@ -21,21 +21,26 @@ type typedIRRegionStartupReceipt struct{
 }
 
 func(r *typedIRRegionStartupReceipt) matches(p *IRProgram,b *typedIRInstanceBindings)bool{
- return r!=nil&&r.complete&&p!=nil&&b!=nil&&b.Program==p&&b.Graph!=nil&&r.program==p&&r.bindings==b&&
-  (r.strict&&len(r.sites)==0&&r.walk==nil||!r.strict&&len(r.sites)!=0&&r.walk!=nil&&len(r.walk.roots)!=0&&len(r.walk.frames)!=0)
+ if r==nil||!r.complete||p==nil||b==nil||b.Program!=p||b.Graph==nil||r.program!=p||r.bindings!=b{return false}
+ if r.strict{return len(r.sites)==0&&r.walk==nil}
+ if len(r.sites)==0||r.walk==nil||len(r.walk.roots)==0||len(r.walk.frames)==0||len(r.walk.resolved)<len(r.sites){return false}
+ for site,row:=range r.sites{if row.target==nil||r.walk.resolved[site]!=row.target{return false}}
+ return true
 }
 
 // Snapshot the complete reached startup graph during the alternate
 // walk, including ordered real roots, DFS frame identity/order, each
-// actual row/terminator, direct edge, Value and Place. The old strict
+// actual row/terminator, resolved target at each real formation/call
+// site, Value and Place. The old strict
 // entry points do not allocate or record this census.
 type typedIRRegionStartupWalkCensus struct{
  roots []IRSymbolID
  order []*IRFunction
  frames map[*IRFunction]*IRFunction
+ resolved map[typedIRParentRegionSite]*IRFunction
 }
 func newTypedIRRegionStartupWalkCensus()*typedIRRegionStartupWalkCensus{
- return &typedIRRegionStartupWalkCensus{frames:map[*IRFunction]*IRFunction{}}
+ return &typedIRRegionStartupWalkCensus{frames:map[*IRFunction]*IRFunction{},resolved:map[typedIRParentRegionSite]*IRFunction{}}
 }
 func typedIRRegionStartupCloneBlock(block IRBlock)IRBlock{
  out:=block
@@ -59,9 +64,25 @@ func(c *typedIRRegionStartupWalkCensus) recordBlock(f *IRFunction,block IRBlock)
  if copy==nil||int(block.ID)!=len(copy.Blocks){return false}
  copy.Blocks=append(copy.Blocks,typedIRRegionStartupCloneBlock(block));return true
 }
+// A target may already have been reached through another edge. Record
+// the actual resolved target at every physical site, not just its first
+// visit; independent replay must compare exact target identity per site.
+func(c *typedIRRegionStartupWalkCensus) recordTarget(f *IRFunction,block IRBlockID,j int,target *IRFunction)bool{
+ if c==nil||f==nil||target==nil||c.resolved==nil{return false}
+ copy:=c.frames[f]
+ if copy==nil||block==0||int(block)>=len(copy.Blocks)||copy.Blocks[block].ID!=block||
+    j<0||j>=len(copy.Blocks[block].Instrs){return false}
+ switch copy.Blocks[block].Instrs[j].Op{case IRMakeClosure,IRCall:default:return false}
+ site:=typedIRParentRegionSite{f,block,j}
+ if _,exists:=c.resolved[site];exists{return false}
+ c.resolved[site]=target
+ return true
+}
 func(c *typedIRRegionStartupWalkCensus) equal(other *typedIRRegionStartupWalkCensus)bool{
- if c==nil||other==nil||!slices.Equal(c.roots,other.roots)||!slices.Equal(c.order,other.order)||len(c.frames)!=len(other.frames){return false}
+ if c==nil||other==nil||!slices.Equal(c.roots,other.roots)||!slices.Equal(c.order,other.order)||
+    len(c.frames)!=len(other.frames)||len(c.resolved)!=len(other.resolved){return false}
  for _,f:=range c.order{if c.frames[f]==nil||!reflect.DeepEqual(c.frames[f],other.frames[f]){return false}}
+ for site,target:=range c.resolved{if target==nil||other.resolved[site]!=target{return false}}
  return true
 }
 

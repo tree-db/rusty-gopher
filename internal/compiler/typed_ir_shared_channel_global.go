@@ -56,6 +56,7 @@ func typedIRStartupNoWorkersWalk(p *IRProgram,regionComplex bool,literal typedIR
                     if op.Op==IRMakeClosure{
                         if op.Symbol!=target.Symbol||op.Closure!=target.Closure||len(op.Inputs)+len(op.Places)!=0||len(op.Results)!=1{return false}
                     }else if op.Symbol!=0||op.Closure!=0||op.Receiver!=IRReceiverNone||len(op.Results)!=len(target.Results){return false}
+                    if audit!=nil&&!audit.recordTarget(f,block.ID,j,target){return false}
                     if !visit(target){return false}
                     continue
                 }
@@ -81,7 +82,9 @@ func typedIRStartupNoWorkersWalk(p *IRProgram,regionComplex bool,literal typedIR
                         }
                     }else{
                         target:=p.Function(op.Symbol)
-                        if s.Kind!=IRSymbolFunc||s.External||target==nil||target.Receiver!=0||target.Instance!=op.Instance||!visit(target){return false}
+                        if s.Kind!=IRSymbolFunc||s.External||target==nil||target.Receiver!=0||target.Instance!=op.Instance{return false}
+                        if audit!=nil&&!audit.recordTarget(f,block.ID,j,target){return false}
+                        if !visit(target){return false}
                     }
                 default:return false
                 }

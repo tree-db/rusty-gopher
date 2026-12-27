@@ -9,6 +9,7 @@ import (
  "go/types"
  "os"
  "path/filepath"
+ "reflect"
  "slices"
  "strings"
  "testing"
@@ -38,7 +39,8 @@ func TestTypedIRStartupImmediateLiteralParitySource(t *testing.T){
  startup,ok:=evidence.resolveStartup(b)
  if !ok||startup==nil||startup.strict||len(startup.sites)!=4||!startup.matches(p,b)||
     evidence.closures==nil||len(evidence.closures.targets)!=2||startup.walk==nil||
-    !slices.Equal(startup.walk.roots,[]IRSymbolID{pkg.InitFunction,pkg.InitFuncs[0]})||len(startup.walk.frames)!=5||len(startup.walk.order)!=5{
+    !slices.Equal(startup.walk.roots,[]IRSymbolID{pkg.InitFunction,pkg.InitFuncs[0]})||len(startup.walk.frames)!=5||len(startup.walk.order)!=5||
+    len(startup.walk.resolved)!=5{
   t.Fatal("actual alternate exact source/no-worker startup receipt missing")
  }
  again,ok:=evidence.resolveStartup(b)
@@ -80,9 +82,11 @@ func TestTypedIRStartupImmediateLiteralParitySource(t *testing.T){
      len(i.Inputs)+len(i.Results)!=0{t.Fatal("actual checked direct startup helper missing")}
   directs++;helper=target;helperAt=typedIRStaticCallablePosition{block.ID,j}
  }}
- if directs!=1||helper==nil{t.Fatal("actual sole startup helper edge missing")}
+ if directs!=1||helper==nil||startup.walk.resolved[typedIRParentRegionSite{initRoot,helperAt.block,helperAt.index}]!=helper{
+  t.Fatal("actual sole resolved startup helper edge missing")
+ }
  type shape struct{owner *IRFunction;report IRSymbolID;token token.Token;delta int64}
- var oneSite typedIRParentRegionSite
+ var oneSite,helperInvocation typedIRParentRegionSite
  var targetOrder []*IRFunction
  var helperStore typedIRStaticCallablePosition
  for _,want:=range []shape{{initRoot,slots["firstReport"],token.ADD,4},{helper,slots["secondReport"],token.MUL,3}}{
@@ -104,7 +108,9 @@ func TestTypedIRStartupImmediateLiteralParitySource(t *testing.T){
   if !ok||g==nil||g.Literal!=literal||target.Closure!=ctor.Closure||target.Body!=literal.Body||
      len(g.Captures)+len(target.Captures)+len(target.CapturedCells)!=0||!r.owns(target)||
      r.startupLiteralTarget(owner,form.block,form.index,ctor)!=target||
-     r.startupLiteralTarget(owner,invoke.block,invoke.index,call)!=target{
+     r.startupLiteralTarget(owner,invoke.block,invoke.index,call)!=target||
+     startup.walk.resolved[typedIRParentRegionSite{owner,form.block,form.index}]!=target||
+     startup.walk.resolved[typedIRParentRegionSite{owner,invoke.block,invoke.index}]!=target{
    t.Fatal("actual final ordinary startup formation/invocation/target custody differs")
   }
   targetOrder=append(targetOrder,target)
@@ -146,7 +152,7 @@ func TestTypedIRStartupImmediateLiteralParitySource(t *testing.T){
   }}
   if writes!=1||returns!=1||stores!=1{t.Fatal("actual startup effect/result roster differs")}
   if owner==initRoot&&!ix.dominates(storeAt,helperAt){t.Fatal("actual initializer result store must precede helper invocation")}
-  if owner==helper{helperStore=storeAt}
+  if owner==helper{helperStore=storeAt;helperInvocation=typedIRParentRegionSite{owner,invoke.block,invoke.index}}
  }
  if len(targetOrder)!=2||targetOrder[0]==targetOrder[1]||!slices.Equal(startup.walk.order,[]*IRFunction{synthetic,initRoot,targetOrder[0],helper,targetOrder[1]}){
   t.Fatal("actual complete ordered startup root/direct/literal walk differs")
@@ -158,6 +164,32 @@ func TestTypedIRStartupImmediateLiteralParitySource(t *testing.T){
  if typedIRRegionStartupNoWorkersWithRegion(p,r){r.startupLiterals[oneSite]=saved;t.Fatal("startup walk passed missing final literal receipt")}
  r.startupLiterals[oneSite]=saved
  if !typedIRRegionStartupNoWorkersWithRegion(p,r){t.Fatal("original exact startup walk did not restore")}
+ // Reaching both targets at their formation is not a receipt for
+ // the distinct invocation edges. Swap only the helper invocation
+ // target to the already visited other same-signature ordinary target.
+ // All physical IR and original first-visit/row snapshots remain real.
+ if helperInvocation.f!=helper||helperInvocation.b==0||int(helperInvocation.b)>=len(helper.Blocks)||
+    helperInvocation.j<0||helperInvocation.j>=len(helper.Blocks[helperInvocation.b].Instrs){t.Fatal("actual helper literal invocation missing")}
+ original:=r.startupLiterals[helperInvocation];actualCall:=helper.Blocks[helperInvocation.b].Instrs[helperInvocation.j]
+ if original.target!=targetOrder[1]||actualCall.Op!=IRCall||actualCall.Callee==0||
+    !types.Identical(directFamilySignature(p,targetOrder[0].Signature),directFamilySignature(p,targetOrder[1].Signature))||
+    !r.owns(targetOrder[0])||!r.owns(targetOrder[1]){t.Fatal("actual independent same-signature literal alternatives missing")}
+ changedTarget:=original;changedTarget.target=targetOrder[0]
+ restoreTarget:=func(){r.startupLiterals[helperInvocation]=original};defer restoreTarget()
+ r.startupLiterals[helperInvocation]=changedTarget
+ bare:=func(f *IRFunction,block IRBlockID,j int,i IRInstr)*IRFunction{return r.startupLiteralTarget(f,block,j,i)}
+ if verifyTypedIR(p)!=nil||r.startupLiteralTarget(helper,helperInvocation.b,helperInvocation.j,actualCall)!=targetOrder[0]||
+    !typedIRStartupNoWorkersWalk(p,true,bare,nil){t.Fatal("changed invocation target must still pass old row/ownership/first-visit walk")}
+ wrong:=newTypedIRRegionStartupWalkCensus()
+ if !typedIRStartupNoWorkersWalk(p,true,bare,wrong)||!slices.Equal(wrong.roots,startup.walk.roots)||
+    !slices.Equal(wrong.order,startup.walk.order)||len(wrong.frames)!=len(startup.walk.frames)||
+    len(wrong.resolved)!=len(startup.walk.resolved)||wrong.resolved[helperInvocation]!=targetOrder[0]||
+    startup.walk.resolved[helperInvocation]!=targetOrder[1]{t.Fatal("actual target-only replay difference not isolated")}
+ for _,f:=range wrong.order{if !reflect.DeepEqual(wrong.frames[f],startup.walk.frames[f]){t.Fatal("target-only mutation changed physical frame snapshots")}}
+ for site,target:=range wrong.resolved{if site!=helperInvocation&&target!=startup.walk.resolved[site]{t.Fatal("target-only mutation changed another resolved site")}}
+ if typedIRRegionStartupNoWorkersWithRegion(p,r){t.Fatal("final exact startup replay accepted wrong invocation target")}
+ restoreTarget()
+ if !typedIRRegionStartupNoWorkersWithRegion(p,r){t.Fatal("original exact resolved startup target did not restore")}
  // The final startup graph is not just the literal rows. An extra
  // otherwise verifier-valid ordinary report store after the helper
  // call preserves every checked literal row and the no-worker whitelist
@@ -171,7 +203,6 @@ func TestTypedIRStartupImmediateLiteralParitySource(t *testing.T){
  restore:=func(){helper.Blocks[helperStore.block].Instrs=before};defer restore()
  helper.Blocks[helperStore.block].Instrs=changed
  if err:=verifyTypedIR(p);err!=nil{t.Fatal("changed reached startup graph must remain verifier-valid",err)}
- bare:=func(f *IRFunction,block IRBlockID,j int,i IRInstr)*IRFunction{return r.startupLiteralTarget(f,block,j,i)}
  if !typedIRStartupNoWorkersWalk(p,true,bare,nil){t.Fatal("changed graph no longer preserves exact literal rows and old whitelist")}
  if typedIRRegionStartupNoWorkersWithRegion(p,r){t.Fatal("final startup walk accepted changed covered nonliteral effect")}
  restore()
