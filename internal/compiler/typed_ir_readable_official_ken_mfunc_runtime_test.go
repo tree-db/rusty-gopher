@@ -31,9 +31,9 @@ func TestTypedIRUntouchedOfficialKenMfuncCurrentCLIParity(t *testing.T){
    if oldABI!=newABI||!strings.Contains(old,"match pc {")||strings.Contains(now,"match pc {")||
     !strings.Contains(now,"return (")||readableLocalRawControl(now){t.Fatal("different actual official ordered named vector body",now)}
    a,oldMain:=function(oldRaw,"main");b,newMain:=function(newRaw,"main")
-   if a!=b||!strings.Contains(oldMain,"match pc {")||!strings.Contains(newMain,"match pc {")||
+   if a!=b||!strings.Contains(oldMain,"match pc {")||strings.Contains(newMain,"match pc {")||
     strings.Count(newMain,"crate::official_ken_mfunc::"+newABI+"(")!=1||readableLocalRawControl(newMain){
-    t.Fatal("different actual retained tuple-call fallback",newMain)
+    t.Fatal("different actual structured tuple-call assignment",newMain)
    }
   },
  })

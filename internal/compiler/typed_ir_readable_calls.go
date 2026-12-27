@@ -12,6 +12,7 @@ import(
 type typedIRReadableCallSite struct{
  call *ast.CallExpr
  discarded bool
+ assignment *ast.AssignStmt // exact parent of a sole RHS call, not a tuple return
 }
 
 // Index only spans of actual physical IRCall instructions. This is a
@@ -35,6 +36,7 @@ func typedIRReadableCallSites(p *IRProgram,fn *IRFunction,owner *typedIRReadable
   binding.Origin!=p.Symbols[fn.Symbol].Object||binding.External||len(binding.Args)!=0{return nil,false}
  sites:=make(map[IRSpan]typedIRReadableCallSite,len(wanted))
  discarded:=make(map[*ast.CallExpr]bool)
+ assignments:=make(map[*ast.CallExpr]*ast.AssignStmt)
  valid:=true
  ast.Inspect(fn.Body,func(node ast.Node)bool{
   if !valid{return false}
@@ -42,12 +44,15 @@ func typedIRReadableCallSites(p *IRProgram,fn *IRFunction,owner *typedIRReadable
   if statement,ok:=node.(*ast.ExprStmt);ok{
    if call,ok:=ast.Unparen(statement.X).(*ast.CallExpr);ok{discarded[call]=true}
   }
+  if a,ok:=node.(*ast.AssignStmt);ok&&a.Tok==token.ASSIGN&&len(a.Rhs)==1{
+   if call,ok:=ast.Unparen(a.Rhs[0]).(*ast.CallExpr);ok{assignments[call]=a}
+  }
   call,ok:=node.(*ast.CallExpr)
   if !ok{return true}
   span:=p.Span(fn.File,call)
   if !wanted[span]{return true}
   if sites[span].call!=nil{valid=false;return false}
-  sites[span]=typedIRReadableCallSite{call:call,discarded:discarded[call]}
+  sites[span]=typedIRReadableCallSite{call:call,discarded:discarded[call],assignment:assignments[call]}
   return true
  })
  return sites,valid&&len(sites)==len(wanted)
@@ -85,11 +90,13 @@ func typedIRReadableCallValueReceipt(p *IRProgram,fn *IRFunction,id IRValueID,sp
 
 func typedIRReadableCallSameType(a,b types.Type)bool{return a!=nil&&b!=nil&&types.Identical(a,b)}
 
-func typedIRReadableCallSignature(sig *types.Signature)bool{
+func typedIRReadableCallSignature(sig *types.Signature)bool{return typedIRReadableCallSignatureArity(sig,1)}
+
+func typedIRReadableCallSignatureArity(sig *types.Signature,maxResults int)bool{
  return sig!=nil&&sig.Recv()==nil&&!sig.Variadic()&&
   (sig.TypeParams()==nil||sig.TypeParams().Len()==0)&&
   (sig.RecvTypeParams()==nil||sig.RecvTypeParams().Len()==0)&&
-  sig.Results().Len()<=1
+  sig.Results().Len()<=maxResults
 }
 
 func typedIRReadableCallTarget(p *IRProgram,owner *typedIRReadableModulePlan,fn *IRFunction,op IRInstr,site *ast.CallExpr,object *types.Func)*types.Signature{
@@ -97,12 +104,16 @@ func typedIRReadableCallTarget(p *IRProgram,owner *typedIRReadableModulePlan,fn 
 }
 
 func typedIRReadableCallTargetReceipt(p *IRProgram,owner *typedIRReadableModulePlan,fn *IRFunction,op IRInstr,site *ast.CallExpr,object *types.Func,allowString bool)*types.Signature{
+ return typedIRReadableCallTargetArity(p,owner,fn,op,site,object,allowString,1)
+}
+
+func typedIRReadableCallTargetArity(p *IRProgram,owner *typedIRReadableModulePlan,fn *IRFunction,op IRInstr,site *ast.CallExpr,object *types.Func,allowString bool,maxResults int)*types.Signature{
  b:=owner.bindings
  ref,known:=b.Graph.Resolve(fn.Instance,site.Fun)
  if !known||ref.Kind!=typedIRDirectFunction||ref.Instance==0||ref.Instance!=op.Instance||
   ref.Origin!=object||object.Origin()!=object||ref.Closure!=0||ref.Selection!=nil||ref.ReceiverMode!=0||
   ref.ReceiverBase!=nil||ref.ReceiverType!=nil||ref.DeclaredReceiver!=nil||len(ref.ReceiverPath)!=0||
-  ref.Indirect||ref.DynamicInterface||!typedIRReadableCallSignature(ref.Signature)||
+  ref.Indirect||ref.DynamicInterface||!typedIRReadableCallSignatureArity(ref.Signature,maxResults)||
   b.functions[op.Instance]!=op.Symbol{return nil}
  actual:=b.Graph.Instance(op.Instance)
  target:=p.Function(op.Symbol)
@@ -141,6 +152,13 @@ func typedIRReadableCallInstruction(p *IRProgram,fn *IRFunction,owner *typedIRRe
 }
 
 func typedIRReadableCallInstructionReceipt(p *IRProgram,fn *IRFunction,owner *typedIRReadableModulePlan,op IRInstr,site typedIRReadableCallSite,extra *typedIRReadableExtraReceipt)bool{
+ return typedIRReadableCallInstructionArity(p,fn,owner,op,site,extra,1)
+}
+
+// A larger arity is available only to the independent actual assignment
+// proof, not to the ordinary single/discarded call path.
+func typedIRReadableCallInstructionArity(p *IRProgram,fn *IRFunction,owner *typedIRReadableModulePlan,op IRInstr,site typedIRReadableCallSite,extra *typedIRReadableExtraReceipt,maxResults int)bool{
+ if maxResults>1&&(site.assignment==nil||site.discarded||len(op.Results)!=maxResults){return false}
  if extra!=nil&&!extra.valid(p,fn,owner){return false}
  call:=site.call
  if p==nil||fn==nil||call==nil||owner==nil||owner.program!=p||owner.bindings==nil||owner.bindings.Program!=p||owner.bindings.Graph==nil||op.Op!=IRCall||p.Span(fn.File,call)!=op.Span||
@@ -155,6 +173,7 @@ func typedIRReadableCallInstructionReceipt(p *IRProgram,fn *IRFunction,owner *ty
  if object==nil||symbol.ID!=op.Symbol||symbol.Object!=object||symbol.External{return false}
  switch checked:=object.(type){
  case *types.Builtin:
+  if maxResults!=1{return false}
   name:=checked.Name()
   if checked!=types.Universe.Lookup(name)||symbol.Kind!=IRSymbolBuiltin||
    (name!="print"&&name!="println"&&name!="panic")||op.Instance!=0||!site.discarded||len(op.Results)!=0||
@@ -179,7 +198,7 @@ func typedIRReadableCallInstructionReceipt(p *IRProgram,fn *IRFunction,owner *ty
    if name=="panic"&&!types.Identical(actual,types.Typ[types.Int]){return false}
   }
  case *types.Func:
-  sig:=typedIRReadableCallTargetReceipt(p,owner,fn,op,call,checked,extra!=nil)
+  sig:=typedIRReadableCallTargetArity(p,owner,fn,op,call,checked,extra!=nil,maxResults)
   if sig==nil||len(op.Inputs)!=sig.Params().Len(){return false}
   for j,arg:=range call.Args{
    actual:=typedIRReadableCallValueReceipt(p,fn,op.Inputs[j],p.Span(fn.File,ast.Unparen(arg)),extra)
@@ -197,8 +216,10 @@ func typedIRReadableCallInstructionReceipt(p *IRProgram,fn *IRFunction,owner *ty
     if !ok||basic.Info()&types.IsUntyped!=0||basic.Info()&(types.IsInteger|types.IsBoolean)==0{return false}
    }
   }else{
-   if sig.Results().Len()!=1||len(op.Results)!=1||
-    !typedIRReadableCallSameType(typedIRReadableCallValue(p,fn,op.Results[0],op.Span),sig.Results().At(0).Type()){return false}
+   if sig.Results().Len()!=maxResults||len(op.Results)!=maxResults{return false}
+   for i,id:=range op.Results{
+    if !typedIRReadableCallSameType(typedIRReadableCallValue(p,fn,id,op.Span),sig.Results().At(i).Type()){return false}
+   }
   }
  default:return false
  }

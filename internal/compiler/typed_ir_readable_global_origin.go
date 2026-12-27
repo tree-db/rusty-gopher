@@ -7,7 +7,7 @@ import (
 )
 
 // Shared optional original physical-body receipt for checked global
-// scalar places and scalar named result vectors. Its historical global
+// scalar places, scalar named result vectors and scalar vector calls. Its historical global
 // name is retained for existing users. Capture at original checked body
 // lowering, never a later graph pass or presentation planner.
 type typedIRReadableGlobalOrigin struct{
@@ -82,9 +82,10 @@ func captureTypedIRReadableGlobalOrigin(p *IRProgram,fn *IRFunction){
    hasGlobal=true;break
   }
  }
- if !hasGlobal&&len(fn.Results)<=1{return}
+ vectorCall:=!hasGlobal&&typedIRReadableVectorCallOriginCandidate(fn)
+ if !hasGlobal&&!vectorCall&&len(fn.Results)<=1{return}
  if !typedIRReadableGlobalOriginBounded(fn){return}
- if !hasGlobal&&!typedIRReadableNamedVectorOriginCandidate(p,fn){return}
+ if !hasGlobal&&!vectorCall&&!typedIRReadableNamedVectorOriginCandidate(p,fn){return}
  // Own every mutable physical slice. AST and constant values are
  // original checked identities; nested nonempty aggregate slices refuse.
  body:=*fn
