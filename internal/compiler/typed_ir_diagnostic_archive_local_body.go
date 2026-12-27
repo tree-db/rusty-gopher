@@ -99,6 +99,7 @@ type typedIRArchiveLocalFragmentObservation struct{
     Failure string `json:"failure,omitempty"`
     Receipt *typedIRFocusedLocalFragmentReceipt `json:"receipt,omitempty"`
     MethodReceipt *typedIRFocusedLocalMethodFragmentReceipt `json:"method_receipt,omitempty"`
+    SearchMethodReceipt *typedIRFocusedLocalSearchMethodFragmentReceipt `json:"search_method_receipt,omitempty"`
 }
 type typedIRArchiveDiagnosticLocalBodyReport struct {
     Schema string `json:"schema"`
@@ -940,7 +941,11 @@ func typedIRArchiveDiagnosticLocalBody(l *typedIRLoader,rows map[string]typedIRS
     out.Status="local_ir_checked"
     if fragment{
         if methodOwner!=nil{
-            out.Fragment=typedIRObserveFocusedLocalMethodFragment(l,entries,p,bindings,frame,root,scope,out,budget)
+            if len(out.Calls)==0{
+                out.Fragment=typedIRObserveFocusedLocalMethodFragment(l,entries,p,bindings,frame,root,scope,out,budget)
+            }else{
+                out.Fragment=typedIRObserveFocusedLocalSearchMethodFragment(l,entries,p,bindings,frame,root,scope,out,fragmentProfile,budget)
+            }
         }else{
             out.Fragment=typedIRObserveFocusedLocalFragment(p,bindings,frame,root,fragmentProfile,budget)
         }

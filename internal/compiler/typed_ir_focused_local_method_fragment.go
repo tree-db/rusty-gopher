@@ -39,6 +39,7 @@ type typedIRFocusedMethodFragmentMetadataType struct{
     Type IRTypeID `json:"type_id"`
     CanonicalLenSymbols []IRSymbolID `json:"canonical_len_symbols"`
     CanonicalLenUses int `json:"canonical_len_uses"`
+    CanonicalMapLenUses int `json:"canonical_map_len_uses,omitempty"`
 }
 type typedIRFocusedLocalMethodFragmentReceipt struct{
     Declaration typedIRArchiveDiagnosticSourceDeclaration `json:"declaration"`
@@ -104,6 +105,9 @@ func typedIRFocusedMethodInvalidMetadataDemand(p *IRProgram,f *IRFunction,id IRT
 }
 
 func typedIRFocusedMethodInvalidLenMetadata(p *IRProgram,f *IRFunction,root *typedIRArchiveFocusDecl,id IRTypeID)(typedIRFocusedMethodFragmentMetadataType,error){
+    return typedIRFocusedMethodInvalidLenMetadataWithMap(p,f,root,id,nil)
+}
+func typedIRFocusedMethodInvalidLenMetadataWithMap(p *IRProgram,f *IRFunction,root *typedIRArchiveFocusDecl,id IRTypeID,mapFormal *types.Var)(typedIRFocusedMethodFragmentMetadataType,error){
     out:=typedIRFocusedMethodFragmentMetadataType{Type:id,CanonicalLenSymbols:[]IRSymbolID{}}
     symbols,err:=typedIRFocusedMethodInvalidMetadataDemand(p,f,id)
     if err!=nil{return out,err}
@@ -112,13 +116,29 @@ func typedIRFocusedMethodInvalidLenMetadata(p *IRProgram,f *IRFunction,root *typ
     }
     info:=root.owner.Info
     sites:=map[IRSpan]types.Type{}
+    mapSites:=map[IRSpan]*ast.Ident{}
+    mapSymbol:=IRSymbolID(0)
+    if mapFormal!=nil{
+        if !types.Identical(mapFormal.Type(),types.NewMap(types.Typ[types.Uint32],types.NewStruct(nil,nil)))||len(f.Params)!=2||
+            f.Params[1]==0||int(f.Params[1])>=len(p.Symbols)||p.Symbols[f.Params[1]].Object!=mapFormal{
+            return out,fmt.Errorf("different exact private len map formal")
+        }
+        mapSymbol=f.Params[1]
+    }
     ast.Inspect(root.decl.Body,func(node ast.Node)bool{
         call,ok:=node.(*ast.CallExpr);if !ok{return true}
         name,ok:=ast.Unparen(call.Fun).(*ast.Ident)
         if !ok||info.Uses[name]!=types.Universe.Lookup("len"){return true}
         if len(call.Args)!=1||call.Ellipsis.IsValid()||!types.Identical(info.TypeOf(call),types.Typ[types.Int]){return true}
         t:=info.TypeOf(call.Args[0])
-        if t!=nil{if _,ok:=t.Underlying().(*types.Slice);ok{sites[p.Span(f.File,call)]=t}}
+        if t!=nil{
+            span:=p.Span(f.File,call)
+            if _,ok:=t.Underlying().(*types.Slice);ok{sites[span]=t}
+            if mapFormal!=nil&&types.Identical(t,mapFormal.Type()){
+                arg,ok:=ast.Unparen(call.Args[0]).(*ast.Ident)
+                if ok&&info.Uses[arg]==mapFormal{sites[span]=t;mapSites[span]=arg}
+            }
+        }
         return true
     })
     allowed:=map[IRSymbolID]bool{};for _,symbol:=range symbols{allowed[symbol]=true}
@@ -134,6 +154,24 @@ func typedIRFocusedMethodInvalidLenMetadata(p *IRProgram,f *IRFunction,root *typ
         input,result:=f.Values[op.Inputs[0]],f.Values[op.Results[0]]
         if input.Type==0||int(input.Type)>=len(p.Types)||result.Type!=op.Type||
             !types.Identical(p.Types[input.Type].Go,source){return out,fmt.Errorf("different actual checked len operand/result type")}
+        if arg:=mapSites[op.Span];arg!=nil{
+            // The private map extension is only the actual immutable
+            // map formal loaded into this physical len operand.
+            count:=0
+            for _,candidate:=range block.Instrs{
+                for _,result:=range candidate.Results{if result==op.Inputs[0]{
+                    if candidate.Op!=IRLoad||candidate.Span!=p.Span(f.File,arg)||len(candidate.Places)!=1||
+                        candidate.Places[0]==0||int(candidate.Places[0])>=len(f.Places){return out,fmt.Errorf("different actual len map operand load")}
+                    slot:=f.Places[candidate.Places[0]]
+                    if slot.Kind!=IRPlaceSymbol||slot.Symbol!=mapSymbol||slot.Type!=p.Symbols[mapSymbol].Type{
+                        return out,fmt.Errorf("different actual len map formal slot")
+                    }
+                    count++
+                }}
+            }
+            if count!=1{return out,fmt.Errorf("missing unique actual len map formal load")}
+            out.CanonicalMapLenUses++
+        }
         seen[op.Span]=true;out.CanonicalLenUses++
     }}
     if len(seen)!=len(sites){return out,fmt.Errorf("incomplete actual checked len metadata census")}
@@ -149,6 +187,15 @@ func typedIRFocusedMethodInvalidLenMetadata(p *IRProgram,f *IRFunction,root *typ
 func typedIRFocusedMethodFragmentDataTypes(l *typedIRLoader,entries map[string]*typedIRArchiveDiagnosticSourcePackage,
     p *IRProgram,f *IRFunction,root *typedIRArchiveFocusDecl,receiver types.Type,signature IRTypeID,
     metadata *[]typedIRFocusedMethodFragmentMetadataType)error{
+    return typedIRFocusedMethodSearchDataTypes(l,entries,p,f,root,receiver,signature,metadata,nil,nil)
+}
+
+// The optional search proof permits only its standalone actual map
+// formal and one verified []uint32 range state; receiver record grammar
+// remains exactly no-map.
+func typedIRFocusedMethodSearchDataTypes(l *typedIRLoader,entries map[string]*typedIRArchiveDiagnosticSourcePackage,
+    p *IRProgram,f *IRFunction,root *typedIRArchiveFocusDecl,receiver types.Type,signature IRTypeID,
+    metadata *[]typedIRFocusedMethodFragmentMetadataType,search *typedIRFocusedMethodBinarySearch,mapFormal *types.Var)error{
     if l==nil||p==nil||f==nil||root==nil||metadata==nil||l.c!=p.Compiler||l.sizes==nil||p.GoSizes==nil||
         l.sizes.Sizeof(types.Typ[types.Int])!=8||p.GoSizes.Sizeof(types.Typ[types.Int])!=8||p.IntBits!=64||
         len(p.Types)<=1||len(p.Types)>256{return fmt.Errorf("different bounded checked method type graph")}
@@ -199,33 +246,52 @@ func typedIRFocusedMethodFragmentDataTypes(l *typedIRLoader,entries map[string]*
         return true
     }
     if !visit(receiver,0,true){return fmt.Errorf("unproved complete checked receiver record type")}
+    if search!=nil&&(search.program!=p||mapFormal==nil||
+        !types.Identical(mapFormal.Type(),types.NewMap(types.Typ[types.Uint32],types.NewStruct(nil,nil)))){
+        return fmt.Errorf("different exact private search method map formal")
+    }
+    countMap,countRange:=0,0
+    actualType:=func(id IRTypeID,want types.Type)bool{
+        return id!=0&&int(id)<len(p.Types)&&p.Types[id].Go!=nil&&types.Identical(p.Types[id].Go,want)
+    }
     for j:=1;j<len(p.Types);j++{
         row:=p.Types[j]
-        if row.ID!=IRTypeID(j)||row.Go==nil{return fmt.Errorf("different actual private method IR type")}
+        if row.ID!=IRTypeID(j){return fmt.Errorf("different actual private method IR type")}
+        if row.Go==nil{
+            if search==nil||row.Kind!=IRTypeRangeState||
+                !actualType(row.RangeSource,types.NewSlice(types.Typ[types.Uint32]))||
+                !actualType(row.RangeKey,types.Typ[types.Int])||!actualType(row.RangeValue,types.Typ[types.Uint32]){
+                return fmt.Errorf("different actual private method IR type")
+            }
+            countRange++;continue
+        }
+        if search!=nil&&types.Identical(row.Go,mapFormal.Type()){
+            if row.Kind!=IRTypeMap||!actualType(row.Key,types.Typ[types.Uint32])||
+                !actualType(row.Elem,types.NewStruct(nil,nil)){return fmt.Errorf("different actual private map type")}
+            countMap++;continue
+        }
         // A function's canonical signature is metadata, not a stored
         // callable. No operation of this fragment can form a callable.
         if row.Kind==IRTypeSignature{
-            if row.ID!=signature{return fmt.Errorf("different actual private method signature metadata")}
+            if row.ID!=signature&&(search==nil||row.ID!=search.plan.signature){return fmt.Errorf("different actual private method signature metadata")}
             continue
         }
         if row.Go==types.Typ[types.Invalid]{
-            evidence,err:=typedIRFocusedMethodInvalidLenMetadata(p,f,root,row.ID)
+            evidence,err:=typedIRFocusedMethodInvalidLenMetadataWithMap(p,f,root,row.ID,mapFormal)
             if err!=nil{return err}
             *metadata=append(*metadata,evidence)
             continue
         }
         if !visit(row.Go,0,types.Identical(row.Go,receiver)){return fmt.Errorf("unproved private method concrete data type %d",row.ID)}
     }
+    if search!=nil&&(countMap!=1||countRange!=1){return fmt.Errorf("different exact standalone private map/range type census")}
     return nil
 }
 
+
 // Count repeated by-value layout edges, not merely distinct checked
-// types. The ordinary record renderer's Sizeof/Alignof/pointer-data
-// queries can revisit a shared child on each field. Memoize the
-// expanded cost (charging it every time it is referenced), cap the
-// aggregate across all emitted record declarations, and refuse before
-// invoking layout. Pointer/slice descriptors are fixed layout leaves;
-// arrays conservatively count their by-value elements.
+// types. Memoize expanded cost, charge each referenced occurrence, and
+// cap the aggregate before invoking ordinary record layout.
 func typedIRFocusedMethodExpandedLayoutWork(roots []types.Type)error{
     const limit=8192
     memo:=map[types.Type]int{}
@@ -392,9 +458,34 @@ func typedIREmitFocusedLocalMethodFragment(l *typedIRLoader,entries map[string]*
         if place.Kind==IRPlaceSymbol&&(place.Symbol==0||int(place.Symbol)>=len(p.Symbols)||
             p.Symbols[place.Symbol].Global||p.Symbols[place.Symbol].External){return fail("private method acquired nonlocal storage")}
     }
+    data,err:=typedIRRenderFocusedMethodFragment(l,p,f,root,row,nil,metadata,budget)
+    if err!=nil{return nil,err}
+    return &typedIRFocusedLocalMethodFragmentReceipt{Declaration:row,RustSymbol:data.RustSymbol,Rust:data.Rust,
+        RustSHA256:data.RustSHA256,TypesRust:data.TypesRust,TypesRustSHA256:data.TypesRustSHA256,
+        Receiver:data.Receiver,Params:data.Params,Results:data.Results,Records:data.Records,RuntimeAssets:data.RuntimeAssets,
+        MetadataOnlyTypes:metadata,ReturnedReceiverDescriptor:alias},nil
+}
+
+// Shared rendering data is not a capability: callers must prove the exact
+// no-stock alias or canonical private search method separately before use.
+type typedIRFocusedMethodFragmentRenderData struct {
+    RustSymbol string `json:"rust_symbol"`
+    Rust string `json:"rust_fragment"`
+    RustSHA256 string `json:"rust_sha256"`
+    TypesRust string `json:"rust_types"`
+    TypesRustSHA256 string `json:"rust_types_sha256"`
+    Receiver typedIRFocusedMethodFragmentABI `json:"receiver"`
+    Params []typedIRFocusedMethodFragmentABI `json:"params"`
+    Results []typedIRFocusedMethodFragmentABI `json:"results"`
+    Records []typedIRFocusedMethodFragmentRecord `json:"records"`
+    RuntimeAssets []typedIRFocusedMethodFragmentAsset `json:"runtime_assets"`
+}
+func typedIRRenderFocusedMethodFragment(l *typedIRLoader,p *IRProgram,f *IRFunction,root *typedIRArchiveFocusDecl,
+    row typedIRArchiveDiagnosticSourceDeclaration,search *typedIRFocusedMethodBinarySearch,metadata []typedIRFocusedMethodFragmentMetadataType,budget *typedIRArchiveFocusBudget)(*typedIRFocusedMethodFragmentRenderData,error){
+    fail:=func(reason string)(*typedIRFocusedMethodFragmentRenderData,error){return nil,fmt.Errorf("unproved private method rendering: %s",reason)}
     // Ordinary typed record declarations and the ordinary function
     // renderer run in this disposable scope, not the ordinary emitter.
-    emitter:=irRustEmitter{p:p}
+    emitter:=irRustEmitter{p:p,focusedMethodBinarySearch:search}
     recordIDs:=[]IRTypeID{}
     layoutRoots:=[]types.Type{}
     for j:=1;j<len(p.Types);j++{
@@ -404,7 +495,7 @@ func typedIREmitFocusedLocalMethodFragment(l *typedIRLoader,entries map[string]*
         recordIDs=append(recordIDs,id);layoutRoots=append(layoutRoots,p.Types[id].Go)
     }
     if len(recordIDs)==0{return fail("missing complete generated receiver record roster")}
-    if err=typedIRFocusedMethodExpandedLayoutWork(layoutRoots);err!=nil{return nil,err}
+    if err:=typedIRFocusedMethodExpandedLayoutWork(layoutRoots);err!=nil{return nil,err}
     recordRows:=[]typedIRFocusedMethodFragmentRecord{}
     var typesRust strings.Builder
     for _,id:=range recordIDs{
@@ -453,12 +544,18 @@ func typedIREmitFocusedLocalMethodFragment(l *typedIRLoader,entries map[string]*
         return typedIRFocusedMethodFragmentABI{GoType:goText,RustType:rt},nil
     }
     recv,err:=abi(f.Receiver);if err!=nil{return nil,err}
-    formal,err:=abi(f.Params[0]);if err!=nil{return nil,err}
-    res,err:=abi(f.Results[0]);if err!=nil{return nil,err}
+    formals:=[]typedIRFocusedMethodFragmentABI{}
+    for _,id:=range f.Params{formal,e:=abi(id);if e!=nil{return nil,e};formals=append(formals,formal)}
+    results:=[]typedIRFocusedMethodFragmentABI{}
+    for _,id:=range f.Results{res,e:=abi(id);if e!=nil{return nil,e};results=append(results,res)}
     raw,err:=emitter.function(f)
     if err!=nil{return nil,err}
     if len(raw)==0||len(raw)>64<<10||!strings.HasPrefix(raw,"pub fn "+emitter.unqualified(f.Symbol)+"("){
         return fail("complete bounded ordinary method function renderer")
+    }
+    if search!=nil{
+        if !search.rendered{return fail("missing exact private search render occurrence")}
+        if err=search.recheck();err!=nil{return nil,err}
     }
     again,err:=typedIRArchiveDiagnosticSourceDeclarationFor(l,root.owner,root.file,root.raw,root.decl,root.owner.ImportPath)
     if err!=nil||again!=row||externalSHA(root.raw.raw)!=root.fileSHA{return fail("same final physical checked method")}
@@ -467,6 +564,7 @@ func typedIREmitFocusedLocalMethodFragment(l *typedIRLoader,entries map[string]*
     // a fragment cannot silently demand an unrelated runtime asset.
     assetText:=raw+typesRust.String()
     needsPrimitive:=false
+    needsMap:=false
     for at:=0; ;{
         j:=strings.Index(assetText[at:],"crate::")
         if j<0{break}
@@ -478,6 +576,7 @@ func typedIREmitFocusedLocalMethodFragment(l *typedIRLoader,entries map[string]*
         switch module{
         case "go_memory","go_memory_types":
         case "typed_ir_runtime":needsPrimitive=true
+        case "go_map":if search==nil{return fail("no-stock method acquired map module")};needsMap=true
         default:return fail("unproved generated fragment module reference")
         }
         at+=end+2
@@ -485,15 +584,19 @@ func typedIREmitFocusedLocalMethodFragment(l *typedIRLoader,entries map[string]*
     assets:=[]typedIRFocusedMethodFragmentAsset{{Path:"go_memory.rs",SHA256:externalSHA([]byte(genericMemoryRuntime))}}
     if needsPrimitive{assets=append(assets,typedIRFocusedMethodFragmentAsset{
         Path:"typed_ir_runtime.rs",SHA256:externalSHA([]byte(typedIRRustRuntime))})}
+    if needsMap{assets=append(assets,typedIRFocusedMethodFragmentAsset{Path:"go_map.rs",SHA256:externalSHA([]byte(genericMapRuntime))})}
     rustSymbol,rustSHA,typesSHA:=emitter.unqualified(f.Symbol),externalSHA([]byte(raw)),externalSHA([]byte(typesRust.String()))
     if err=budget.spendReceipt(6,row.ID,row.Function,row.Role,row.GoFile,row.GoSHA256,row.GoFileVersion,
         row.DeclarationSHA256,row.BodySHA256,row.Signature,row.Status,raw,rustSymbol,rustSHA,typesSHA);err!=nil{return nil,err}
     for _,asset:=range assets{if err=budget.spendReceipt(0,asset.Path,asset.SHA256);err!=nil{return nil,err}}
-    for _,meta:=range metadata{if err=budget.spendReceipt(2+len(meta.CanonicalLenSymbols));err!=nil{return nil,err}}
-    return &typedIRFocusedLocalMethodFragmentReceipt{Declaration:row,RustSymbol:rustSymbol,Rust:raw,
+    for _,meta:=range metadata{
+        rows:=2+len(meta.CanonicalLenSymbols)
+        if search!=nil&&meta.CanonicalMapLenUses!=0{rows++}
+        if err=budget.spendReceipt(rows);err!=nil{return nil,err}
+    }
+    return &typedIRFocusedMethodFragmentRenderData{RustSymbol:rustSymbol,Rust:raw,
         RustSHA256:rustSHA,TypesRust:typesRust.String(),TypesRustSHA256:typesSHA,
-        Receiver:recv,Params:[]typedIRFocusedMethodFragmentABI{formal},Results:[]typedIRFocusedMethodFragmentABI{res},
-        Records:recordRows,RuntimeAssets:assets,MetadataOnlyTypes:metadata,ReturnedReceiverDescriptor:alias},nil
+        Receiver:recv,Params:formals,Results:results,Records:recordRows,RuntimeAssets:assets},nil
 }
 
 func typedIRObserveFocusedLocalMethodFragment(l *typedIRLoader,entries map[string]*typedIRArchiveDiagnosticSourcePackage,
