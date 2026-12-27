@@ -647,6 +647,11 @@ func typedIREmitFocusedRootCutFragment(l *typedIRLoader,entries map[string]*type
     raw,err:=e.function(f);if err!=nil{return nil,err}
     if len(raw)==0||len(raw)>128<<10||!strings.HasPrefix(raw,"pub fn "+e.unqualified(f.Symbol)+"<Cut: crate::go_root_cut_abi::RootCuts>(")||
         len(r.rendered)!=len(r.cutCalls)+len(r.methodRefs)+len(r.panicSites)+len(r.errorNilSites)+len(r.errorReadSites){return fail("exact complete private root control and typed cut rendering")}
+    if namedErrorResult!=nil{
+        slots:=make([]string,len(f.Results));for j,id:=range f.Results{slots[j]=e.local(id)}
+        initial:=f.Blocks[namedErrorResult.InitialBlock].Instrs[namedErrorResult.InitialStore].Inputs[0]
+        if err:=typedIRFocusedRootCutRenderedErrorReturns(raw,externalSHA([]byte(raw)),namedErrorResult,slots,initial,len(f.Blocks)-1);err!=nil{return nil,err}
+    }
     if err:=typedIRFocusedRootCutFinalDeclaration(l,plan.root,budget);err!=nil{return nil,err}
     // Explicitly bind only the ordinary runtime modules actually
     // referenced by generated body, projected types and trait.

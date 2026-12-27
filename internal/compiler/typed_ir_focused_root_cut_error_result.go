@@ -8,6 +8,8 @@ import (
     "fmt"
     "go/ast"
     "go/types"
+    "strconv"
+    "strings"
 )
 
 type typedIRFocusedRootCutErrorReturn struct{
@@ -153,4 +155,64 @@ func typedIRFocusedRootCutNamedErrorReturnProof(p *IRProgram,f *IRFunction,plan 
     }
     if declarations!=1||initialStores!=1||len(seen)!=len(returns)||len(proof.Returns)!=len(returns){return fail("complete actual initial/named error return store census")}
     return proof,nil
+}
+
+ // Rejoin the physical named slot return proof to the actual rendered
+ // frame, rather than taking the presence of cut calls as return proof.
+ // Whitespace-only separators have no bearing on the ordered statements.
+ func typedIRFocusedRootCutRenderedErrorReturns(raw,sha string,proof *typedIRFocusedRootCutNamedErrorResult,slots []string,initial IRValueID,blockCount int)error{
+    fail:=func()error{return fmt.Errorf("different actual rendered named error return slot and sampled value")}
+    if proof==nil||len(raw)==0||len(raw)>128<<10||externalSHA([]byte(raw))!=sha||len(slots)==0||proof.ResultIndex!=len(slots)-1||
+        initial==0||blockCount<=0||len(proof.Returns)==0{return fail()}
+    errSlot:=slots[proof.ResultIndex]
+    for _,slot:=range slots{if slot==""||strings.ContainsAny(slot," \t\r\n().;"){return fail()}}
+    loaded:=make([]string,len(slots))
+    for j,slot:=range slots{loaded[j]=slot+".load()"}
+    expectedReturn:="return "+irResultType(loaded)+";"
+    storePrefix:="("+errSlot+").store("
+    expectedStore:=func(v IRValueID)string{return fmt.Sprintf("%s(t_%d).clone());",storePrefix,v)}
+    expectedNil:=func(v IRValueID)string{return fmt.Sprintf("t_%d = crate::go_root_cut_abi::RootCutError::Nil;",v)}
+    blocks:=map[IRBlockID][]string{}
+    var block IRBlockID
+    for _,line:=range strings.Split(raw,"\n"){
+        line=strings.TrimSpace(line)
+        if line==""{continue}
+        if strings.HasSuffix(line," => {"){
+            leading:=strings.TrimSuffix(line," => {")
+            if leading=="_"{block=0;continue}
+            n,e:=strconv.Atoi(leading);if e==nil{
+                block=IRBlockID(n);if n<=0||n>blockCount||blocks[block]!=nil{return fail()}
+                blocks[block]=[]string{};continue
+            }
+        }
+        if block!=0{blocks[block]=append(blocks[block],line)}else if (strings.Contains(line,storePrefix)||strings.Contains(line,errSlot+".store("))||strings.HasPrefix(line,"return "){return fail()}
+    }
+    if len(blocks)!=blockCount{return fail()}
+    rows:=map[IRBlockID]typedIRFocusedRootCutErrorReturn{}
+    for _,row:=range proof.Returns{if row.Block==0||row.ResultSymbol!=proof.Symbol||row.Value==0||blocks[row.Block]==nil||rows[row.Block].Value!=0{return fail()};rows[row.Block]=row}
+    if blocks[proof.InitialBlock]==nil{return fail()}
+    for id,lines:=range blocks{
+        row,ok:=rows[id]
+        expected:=[]string{}
+        if id==proof.InitialBlock{expected=append(expected,expectedNil(initial),expectedStore(initial))}
+        if ok{
+            produce:=""
+            switch row.Kind{
+            case "canonical_nil":if row.ErrorReadSymbol!=0{return fail()};produce=expectedNil(row.Value)
+            case "independent_error_read":if row.ErrorReadSymbol==0{return fail()};produce=fmt.Sprintf("t_%d = Cut::read_error_%d();",row.Value,row.ErrorReadSymbol)
+            default:return fail()
+            }
+            expected=append(expected,produce,expectedStore(row.Value),expectedReturn)
+        }
+        actual:=[]string{}
+        for _,line:=range lines{
+            if (strings.Contains(line,storePrefix)||strings.Contains(line,errSlot+".store("))||strings.HasPrefix(line,"return "){actual=append(actual,line);continue}
+            for _,target:=range expected{
+                if strings.HasPrefix(target,"t_"){prefix,_,found:=strings.Cut(target," = ");if found&&strings.HasPrefix(line,prefix+" = "){actual=append(actual,line);break}}
+            }
+        }
+        if len(actual)!=len(expected){return fail()}
+        for j:=range expected{if actual[j]!=expected[j]{return fail()}}
+    }
+    return nil
 }

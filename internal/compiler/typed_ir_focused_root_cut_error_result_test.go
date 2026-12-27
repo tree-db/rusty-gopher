@@ -2,6 +2,7 @@ package compiler
 
 import (
     "encoding/json"
+    "fmt"
     "os"
     "path/filepath"
     "runtime"
@@ -94,6 +95,37 @@ func Value(){var c Cursor; _,_=c.Probe(0)}
                     t.Fatal("different actual physical named result store receipt")}
                 if ret.Kind=="canonical_nil"&&ret.ErrorReadSymbol!=0||ret.Kind=="independent_error_read"&&ret.ErrorReadSymbol!=ir.ErrorReads[0].Symbol{
                     t.Fatal("different actual error source return origin")}
+            }
+            var initial IRValueID
+            slots:=map[string]string{}
+            for _,op:=range ir.InstructionRows{
+                if op.Block==result.InitialBlock&&op.Index==result.InitialStore&&op.Op=="store"&&len(op.Inputs)==1{initial=op.Inputs[0]}
+            }
+            for _,pl:=range ir.PlaceRows{
+                if pl.Name=="v"||pl.Name=="err"{
+                    candidate:=fmt.Sprintf("v_%d_%s",pl.Symbol,name(pl.Name))
+                    if pl.Symbol==0||slots[pl.Name]!=""&&slots[pl.Name]!=candidate{t.Fatal("different actual neutral result symbol")}
+                    slots[pl.Name]=candidate
+                }
+            }
+            ordered:=[]string{slots["v"],slots["err"]}
+            if e:=typedIRFocusedRootCutRenderedErrorReturns(frag.Rust,frag.RustSHA256,result,ordered,initial,ir.Blocks);e!=nil{t.Fatal(e)}
+            var cutValue IRValueID
+            var cutBlock IRBlockID
+            for _,ret:=range result.Returns{if ret.Kind=="independent_error_read"{cutValue=ret.Value;cutBlock=ret.Block}}
+            expectedReturn:="return ("+ordered[0]+".load(), "+ordered[1]+".load());"
+            wrongReturn:="return ("+ordered[0]+".load(), crate::go_root_cut_abi::RootCutError::Nil);"
+            wrongStore:=fmt.Sprintf("(%s).store((t_%d).clone());",ordered[1],cutValue)
+            for _,change:=range [][2]string{{expectedReturn,wrongReturn},{wrongStore,fmt.Sprintf("(%s).store((t_%d).clone());",ordered[1],initial)}}{
+                lines:=strings.Split(frag.Rust,"\n");inBlock:=false;changedCount:=0
+                for i,line:=range lines{
+                    trim:=strings.TrimSpace(line)
+                    if strings.HasSuffix(trim," => {"){inBlock=trim==fmt.Sprintf("%d => {",cutBlock)}
+                    if inBlock&&trim==change[0]{lines[i]=strings.Replace(line,change[0],change[1],1);changedCount++}
+                }
+                if changedCount!=1{t.Fatal("missing unique actual emitted error-read return/store mutation source")}
+                changed:=strings.Join(lines,"\n")
+                if e:=typedIRFocusedRootCutRenderedErrorReturns(changed,externalSHA([]byte(changed)),result,ordered,initial,ir.Blocks);e==nil{t.Fatal("wrong emitted named error return/store was accepted")}
             }
             cut:=frag.ErrorReadCuts[0]
             if kinds["canonical_nil"]!=1||kinds["independent_error_read"]!=1||cut.Calls!=1||cut.Symbol!=ir.ErrorReads[0].Symbol||
