@@ -286,10 +286,15 @@ func(s *typedIRBodyDiagnosticScratch) probeWithFocusedMethod(origin *types.Func,
 	if len(frames)==0||frames[0].fn!=root{
 		return result,fmt.Errorf("missing exact original diagnostic frame order")
 	}
-	if extentScope!=nil&&(concrete!=nil||extentScope.program!=p||extentScope.root==nil||
+	expectedFocusedFrames:=1
+    if extentScope!=nil&&extentScope.rootCallback!=nil{
+        if !extentScope.rootCallback.matchesGraph(b.Graph,extentScope.root){return result,fmt.Errorf("different actual focused callback extent graph")}
+        expectedFocusedFrames=2
+    }
+    if extentScope!=nil&&(concrete!=nil||extentScope.program!=p||extentScope.root==nil||
 		extentScope.root.owner==nil||extentScope.root.origin!=origin||extentScope.root.decl!=root.Decl||
 		p.SourcePackage(root.Package)!=extentScope.root.owner||p.Entry!=0||len(p.InitPackages)!=0||
-		len(p.Functions)!=1||len(frames)!=1){
+		len(p.Functions)!=expectedFocusedFrames||len(frames)!=expectedFocusedFrames){
 		return result,fmt.Errorf("different actual focused local extent owner")
 	}
 	// Only the existing typed source failure is recoverable here. A

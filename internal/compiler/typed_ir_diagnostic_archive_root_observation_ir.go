@@ -62,6 +62,7 @@ type typedIRArchiveRootObservationIRReport struct{
     ExecutionAuthority bool `json:"execution_authority"`
     Entry IRBlockID `json:"entry"`
     MutableFormal IRSymbolID `json:"mutable_formal"`
+    RootCallback *typedIRArchiveRootCallbackReceipt `json:"root_callback,omitempty"`
     ReadOnlyTuple *typedIRArchiveReadOnlyTupleReceipt `json:"read_only_tuple,omitempty"`
     TypeRows int `json:"type_rows"`
     Blocks int `json:"blocks"`
@@ -306,7 +307,13 @@ func typedIRArchiveDiagnosticRootObservationIR(l *typedIRLoader, rows map[string
     defer func(){if recover()!=nil{out=fail("independent root observation typed IR diagnostic interrupted")}}()
     if l==nil||l.c==nil||l.sizes==nil||root==nil||idx==nil||budget==nil||idx.byID[root.row.ID]!=root||idx.byOrigin[root.origin]!=root{return fail("different checked root observation root")}
     decl:=root.row;out.Declaration=&decl
-    plan,err:=typedIRArchiveFocusRootObservationSource(l,rows,entries,physical,root,focus,cutRefs,budget)
+    var plan *typedIRArchiveFocusRootObservationPlan
+    var callback *typedIRArchiveFocusRootCallbackPlan
+    var err error
+    if typedIRArchiveRootCallbackRequested(focus){
+        if fragment{return fail("focused root callback is source-only; no fragment authority")}
+        callback,err=typedIRArchiveRootCallbackSource(l,root,focus,cutRefs,budget)
+    }else{plan,err=typedIRArchiveFocusRootObservationSource(l,rows,entries,physical,root,focus,cutRefs,budget)}
     if err!=nil{return fail(err.Error())}
     width:=l.sizes.Sizeof(types.Typ[types.Int])*8
     if width!=32&&width!=64{return fail("different local checker target width")}
@@ -324,22 +331,24 @@ func typedIRArchiveDiagnosticRootObservationIR(l *typedIRLoader, rows map[string
     p.Files=append(p.Files,IRFile{ID:1,Package:1,Path:file.raw.logical,
         Physical:l.c.fs.PositionFor(root.file.Pos(),false).Filename,Source:bytes.Clone(file.raw.raw),AST:root.file})
     p.Packages[1].Files=[]IRFileID{1}
-    scope:=&typedIRArchiveFocusLocalScope{program:p,root:root,rootObservation:plan}
+    scope:=&typedIRArchiveFocusLocalScope{program:p,root:root,rootObservation:plan,rootCallback:callback}
     graph,err:=buildTypedIRInstanceGraphWithFocusedLocal([]*Package{root.owner},[]typedIRRoot{{Func:root.origin}},nil,nil,nil,nil,scope)
     if err!=nil{return fail("focused root observation checked instance graph: "+err.Error())}
-    if !plan.matchesGraph(graph,root){return fail("different actual root and cut instance graph")}
+    if (callback==nil&&!plan.matchesGraph(graph,root))||(callback!=nil&&!callback.matchesGraph(graph,root)){return fail("different actual root and cut instance graph")}
     bindings,err:=newTypedIRInstanceBindings(p,graph);if err!=nil{return fail(err.Error())}
     if err=bindings.AddConcreteBodies();err!=nil{return fail(err.Error())}
-    if len(p.Functions)!=1||p.Functions[0].Decl!=root.decl||p.Functions[0].Body!=root.decl.Body||
+    expectedFrames:=1;if callback!=nil{expectedFrames=2}
+    if len(p.Functions)!=expectedFrames||p.Functions[0].Decl!=root.decl||p.Functions[0].Body!=root.decl.Body||
         p.Entry!=0||len(p.InitPackages)!=0||p.Packages[1].InitFunction!=0||len(p.Packages[1].InitFuncs)!=0{return fail("different actual one-body root observation shell")}
     scratch:=&typedIRBodyDiagnosticScratch{p:p,b:bindings,focusedExtent:scope}
     result,err:=scratch.probe(root.origin)
     if err!=nil{return fail(err.Error())}
     if result.failure!=nil{return fail(result.stage+": "+result.failure.Error())}
     frame:=result.function
-    if result.stage!="local_ir_checked"||result.bindings!=bindings||len(result.frames)!=1||frame!=p.Functions[0]||
+    if result.stage!="local_ir_checked"||result.bindings!=bindings||len(result.frames)!=expectedFrames||frame!=p.Functions[0]||
         result.frames[0]!=frame||frame.Decl!=root.decl||frame.Body!=root.decl.Body||frame.Receiver!=0||frame.InitOwner||
         p.Entry!=0||len(p.InitPackages)!=0||p.Packages[1].InitFunction!=0{return fail("different actual locally verified root observation body")}
+    if callback!=nil{r,e:=callback.verifiedIR(p,bindings,result,budget);if e!=nil{return fail(e.Error())};return r}
     r,err:=plan.verifiedIR(p,bindings,frame,budget)
     if err!=nil{return fail(err.Error())}
     if fragment{r.Fragment=typedIRObserveFocusedRootObservationFragment(l,rows,entries,physical,p,bindings,frame,plan,focus,cutRefs,r,profile,budget)}

@@ -8,12 +8,13 @@ import (
  "path/filepath"
  "runtime"
  "slices"
+ "strings"
  "testing"
 )
 
 // Separate actual source-only frontier: a complete private immediate source
-// cut retains the literal and nested append site ancestry; today's one-body
-// root observation independently refuses it. The identical declaration text
+// cut retains the literal and nested append site ancestry; the bounded private
+// callback observation checks both actual frames without rendering them. The identical declaration text
 // also traverses the ordinary checked lowering route, establishing the real
 // concrete callback method, literal instance, capture cells and append/store
 // producers without granting their private-cut emission or execution.
@@ -85,8 +86,40 @@ func Gather(w Walker,dst *State) error{
   outer.Site.Receiver!="example.test/base.Walker"||!slices.Equal(outer.Site.Selection,[]int{0})||outer.Site.Indirect{t.Fatal("different actual bound caller-owned method source",outer)}
  for _,edge:=range focus.Sites[1:]{if edge.Site.Kind!="builtin"||edge.Site.Name!="append"||edge.Site.ClosureDepth!=1||edge.Boundary!="nested_closure"{t.Fatal("different nested callback source operation",edge)}}
  ir:=focus.RootObservation
- if ir==nil||ir.Status!="refused"||ir.Failure!="focused root observation source: exact ordinary root source site"||ir.Fragment!=nil||
-  ir.StartupExpanded||ir.EmissionAuthority||ir.ProviderAuthority||ir.CutImplementationAuthority||ir.ExecutionAuthority{t.Fatalf("different exact private callback first refusal: %+v",ir)}
+ if ir==nil||ir.Status!="local_callback_ir_observed"||ir.Failure!=""||ir.Fragment!=nil||ir.RootCallback==nil||
+  ir.StartupExpanded||ir.EmissionAuthority||ir.ProviderAuthority||ir.CutImplementationAuthority||ir.ExecutionAuthority{t.Fatalf("different exact private callback source-only receipt: %+v",ir)}
+ if cb:=ir.RootCallback;cb.Cut!=cut||cb.Instance==0||cb.Closure==0||cb.RootSymbol==0||cb.ClosureSymbol==0||cb.RootSymbol==cb.ClosureSymbol||
+  cb.RootOperations==0||cb.ClosureOperations==0||cb.SourceTerminals!=1||len(cb.CaptureSlots)!=2||cb.CaptureSlots[0]==cb.CaptureSlots[1]||len(cb.AppendValues)!=2||cb.AppendValues[0]==cb.AppendValues[1]{t.Fatalf("different actual private callback frame/slots: %+v",cb)}
+
+
+ // Independent adjacent source and explicit fragment requests. The
+ // escape-like local alias is legal Go but is outside the exact cut contract.
+ for _,tc:=range []struct{name,body string; fragment bool; reason string}{
+  {"fragment",declarations,true,"focused root callback is source-only; no fragment authority"},
+  {"aliased_callback",strings.Replace(declarations,"for _,v:=range w.Values{","saved:=fn; _=saved; for _,v:=range w.Values{",1),false,"focused root callback source: exact synchronous nonescaping guarded callback formal uses"},
+ }{
+  fixture:=archiveTestMakeFixture(t,archiveTestVariation{base:"package base\n"+tc.body,
+   middle:"package middle\nimport \"example.test/base\"\nfunc Value(){var state base.State;_ = base.Gather(base.Walker{},&state)}\n",
+   main:"package main\nimport \"example.test/middle\"\nfunc main(){middle.Value()}\n"})
+  where:=filepath.Join(work,tc.name);if e=os.Mkdir(where,0700);e!=nil{t.Fatal(e)}
+  dst,proof:=filepath.Join(where,"generated"),filepath.Join(where,"proof.json")
+  os.Args=[]string{"go2rust","translate","--backend","typed-ir","--source",fixture,"--package",".","--tests","omit","--postprocess","none","--out",dst,
+   "--diagnostics",proof,"--diagnostic-scope","selected","--archive-source-module-limit","24","--archive-admission-census-only","--archive-admission-focus",rootID,"--archive-admission-focus-root-observation"}
+  if tc.fragment{os.Args=append(os.Args,"--archive-admission-focus-cut-fragment")}
+  lf,err:=os.Create(filepath.Join(where,"stderr"));if err!=nil{t.Fatal(err)}
+  func(){os.Stderr=lf;defer func(){os.Stderr=oldStderr}();got=Run()}()
+  if err=lf.Close();err!=nil{t.Fatal(err)}
+  if got!=2{t.Fatal("unexpected adjacent source report result",tc.name,got)}
+  if _,err=os.Lstat(dst);!os.IsNotExist(err){t.Fatal("adjacent callback emitted project",tc.name)}
+  raw,err:=os.ReadFile(proof);if err!=nil{t.Fatal(err)}
+  var adjacent typedIRDiagnosticReport;if err=json.Unmarshal(raw,&adjacent);err!=nil{t.Fatal(err)}
+  ad:=adjacent.ArchiveAdmission
+  if ad==nil||ad.TypecheckStarted||ad.DiagnosticCheckedSource==nil||ad.DiagnosticCheckedSource.FocusedSourceCalls==nil||
+   adjacent.GraphState!="not_built"||adjacent.Emission!=nil||len(adjacent.Functions)!=0{t.Fatal("different adjacent source-only boundary",tc.name)}
+  refused:=ad.DiagnosticCheckedSource.FocusedSourceCalls.RootObservation
+  if refused==nil||refused.Status!="refused"||refused.Failure!=tc.reason||refused.RootCallback!=nil||refused.Fragment!=nil{t.Fatalf("different %s callback refusal: %+v",tc.name,refused)}
+ }
+ os.Args=args
 
  ordinarySource:="package main\n"+declarations+"\nfunc main(){var state State;_ = Gather(Walker{Values:[]Value{{1,2}}},&state)}\n"
  p,b,_:=typedIRCheckedParentDynamicRegionCommand(t,ordinarySource)
@@ -201,5 +234,5 @@ func Gather(w Walker,dst *State) error{
   if !ok||source.Info.Uses[id]!=p.Symbols[formal].Object{t.Fatal("different exact ordinary source callback formal")}
  }}
  if count!=1{t.Fatal("different complete ordinary callback terminal count")}
- t.Log("actual private checked immediate method+two nested append source rows; private one-body IR refused exact callback ancestry; separate verified ordinary graph actual bound method, closure, two captured shared cells and ordered append/store producers, one sampled synchronous formal terminal; no fragment or runtime")
+ t.Log("actual private checked immediate method+two nested append source rows; private two-frame IR observed exact callback ancestry; separate verified ordinary graph actual bound method, closure, two captured shared cells and ordered append/store producers, one sampled synchronous formal terminal; no fragment or runtime")
 }
