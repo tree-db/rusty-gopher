@@ -1,6 +1,7 @@
 package compiler
 
 import (
+    "bytes"
     "crypto/sha1"
     "fmt"
     "go/ast"
@@ -9,6 +10,7 @@ import (
     "go/types"
     "os"
     "path/filepath"
+    "strings"
     "testing"
 )
 
@@ -194,6 +196,16 @@ func main(){
     b,err:=prepareTypedIRReachableFunctions(p);if err!=nil{t.Fatal("actual comparable reachability",err)}
     if err=lowerTypedIRInstances(p,b);err!=nil{t.Fatal("actual comparable lowering",err)}
     if err=verifyTypedIR(p);err!=nil{t.Fatal("actual comparable verification",err)}
+    // Initial neutral observation on 813b1f50: actual source/IR checks
+    // passed and ordinary emission returned 0 (not the hypothesized
+    // refusal). Qualify the existing native provider, not a new one.
+    inventory,err:=collectTypedIRInterfaceInventory(p,b)
+    if err!=nil{t.Fatal(err)}
+    q,err:=inventory.finishWithDiagnostics(nil)
+    if err!=nil{t.Fatal(err)}
+    prepared,err:=prepareTypedIRStock(q,b)
+    if err!=nil{t.Fatal(err)}
+    if prepared.slices==nil||prepared.slices.program!=p||len(prepared.slices.calls)!=6{t.Fatal("different existing actual Equal receipt")}
     live,discard:=0,0
     for _,f:=range p.Functions{for _,block:=range f.Blocks{for _,i:=range block.Instrs{
         if i.Symbol==0||int(i.Symbol)>=len(p.Symbols){continue}
@@ -205,6 +217,9 @@ func main(){
             t.Fatal("different actual comparable direct IR site",i.Span)
         }
         if err:=checkTypedIRStockExternalInstance(p,b,i);err!=nil{t.Fatal(err)}
+        actual:=prepared.slices.calls[i.Symbol]
+        if actual==nil||actual.kind!=typedIRSlicesEqual||actual.instance!=i.Instance||!prepared.slices.usedBy[f][i.Symbol]{t.Fatal("missing actual existing Equal owner for checked site")}
+        if err:=prepared.slices.validate(f,i,actual);err!=nil{t.Fatal(err)}
         for j,id:=range i.Inputs{if id==0||int(id)>=len(f.Values)||f.Values[id].Type==0||int(f.Values[id].Type)>=len(p.Types)||
             !types.Identical(p.Types[f.Values[id].Type].Go,expected.sig.Params().At(j).Type()){t.Fatal("different actual comparable input type")}}
         for j,id:=range i.Results{if id==0||int(id)>=len(f.Values)||f.Values[id].Type==0||int(f.Values[id].Type)>=len(p.Types)||
@@ -213,15 +228,21 @@ func main(){
         delete(sites,i.Span)
     }}}
     if len(sites)!=0||live!=7||discard!=1{t.Fatal("different actual comparable direct IR census",live,discard,sites)}
-    // Measure the normal typed source boundary. Unexpected admission
-    // or a different refusal is a changed capability, not a reason
-    // to synthesize the hoped-for diagnostic.
-    defer func(){
-        value:=recover();if value==nil{return}
-        refusal,ok:=value.(Reject);if !ok{panic(value)}
-        if refusal.Code!="typed-ir-unsupported"||refusal.Detail!="typed-ir external package initialization not yet lowered: slices"{t.Fatalf("different actual comparable source refusal: %+v",refusal)}
-        t.Logf("actual comparable Equal source refusal: %+v",refusal)
-    }()
-    status:=runTypedIR(dir,".",filepath.Join(t.TempDir(),"generated"),"none","","omit")
-    t.Fatalf("ordinary comparable Equal source emission returned %d; reassess actual boundary",status)
+    out:=filepath.Join(t.TempDir(),"generated")
+    if status:=runTypedIR(dir,".",out,"none","","omit");status!=0{t.Fatal("existing ordinary Equal source emission",status)}
+    generated,err:=os.ReadFile(filepath.Join(out,"src","go","main.rs"))
+    if err!=nil{t.Fatal(err)}
+    if count:=strings.Count(string(generated),"go_slices_equal::equal_by(");count!=8{t.Fatal("different actual ordinary Equal emitted call count",count)}
+    asset,err:=os.ReadFile(filepath.Join(out,"src","go_slices_equal.rs"))
+    if err!=nil{t.Fatal(err)}
+    if !bytes.Equal(asset,typedIRSlicesEqualRuntime){t.Fatal("different actual emitted existing Equal helper")}
+    // Confirm existing helper's actual length gate and ordered pair
+    // reads. This is static source evidence, not application parity.
+    want:=[]string{"let n = left.len();","if n != right.len()","for i in 0..n","let a = left.get(i);","let b = right.get(i);","if !equal(a, b)"}
+    remaining:=string(asset)
+    for _,token:=range want{
+        pos:=strings.Index(remaining,token)
+        if pos<0{t.Fatal("existing Equal helper lacks ordered source fragment",token)}
+        remaining=remaining[pos+len(token):]
+    }
 }
