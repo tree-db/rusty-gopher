@@ -1,0 +1,155 @@
+name: Original selected concrete Domain fresh retained descriptor witness
+on:
+  pull_request:
+    paths:
+      - '.github/workflows/treedb-original-domain-observer-live.yml'
+      - 'internal/compiler/typed_ir_owned_retained_bounds_source.go'
+      - 'internal/compiler/typed_ir_owned_retained_bounds_render.go'
+      - 'internal/compiler/typed_ir_owned_retained_bounds_source_test.go'
+      - 'scripts/verify/qualify-original-domain-observer-live.py'
+      - 'testdata/typed_ir/treedb_original_domain_observer_component/rust_domain_main.rs'
+      - 'testdata/typed_ir/treedb_original_domain_observer_component/reader_domain.rs'
+      - 'testdata/typed_ir/treedb_original_domain_observer_component/hand_domain.rs'
+permissions:
+  contents: read
+  actions: read
+jobs:
+  checked_live:
+    name: Fresh Domain source-bound descriptor native and Go-free Rust parity
+    if: ${{ github.head_ref == 'coverage/m-original-domain-observer-live' && github.base_ref == 'frozen/m-original-domain-observer-live-3671' && github.event.pull_request.head.repo.full_name == github.repository }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 70
+    env:
+      GOENV: "off"
+      GOWORK: "off"
+      GOTOOLCHAIN: local
+      GOOS: linux
+      GOARCH: amd64
+      GOAMD64: v1
+      CGO_ENABLED: "0"
+      GOFLAGS: ""
+      GOEXPERIMENT: ""
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          persist-credentials: false
+          fetch-depth: 2
+      - name: Authenticate exact frozen event and distinct live source scope
+        shell: bash
+        env:
+          EVENT_HEAD: ${{ github.event.pull_request.head.sha }}
+          EVENT_BASE: ${{ github.event.pull_request.base.sha }}
+        run: |
+          set -euo pipefail
+          test "$EVENT_BASE" = 3671c9c647845706366367e139d209fc1d092e02
+          test "$(git --no-replace-objects rev-parse HEAD)" = "$GITHUB_SHA"
+          test "$(git --no-replace-objects rev-parse HEAD^1)" = "$EVENT_BASE"
+          test "$(git --no-replace-objects rev-parse HEAD^2)" = "$EVENT_HEAD"
+          test "$(git --no-replace-objects rev-parse "$EVENT_BASE^{tree}")" = 4872d9edad21c1dff0e6c129e3e2f863a32a0503
+          test "$(git --no-replace-objects rev-parse 'HEAD^{tree}')" = "$(git --no-replace-objects rev-parse "$EVENT_HEAD^{tree}")"
+          expected="$(printf '%s\n' \
+            .github/workflows/treedb-original-domain-observer-live.yml \
+            internal/compiler/typed_ir_owned_retained_bounds_source.go \
+            internal/compiler/typed_ir_owned_retained_bounds_render.go \
+            internal/compiler/typed_ir_owned_retained_bounds_source_test.go \
+            scripts/verify/qualify-original-domain-observer-live.py \
+            testdata/typed_ir/treedb_original_domain_observer_component/rust_domain_main.rs \
+            testdata/typed_ir/treedb_original_domain_observer_component/reader_domain.rs \
+            testdata/typed_ir/treedb_original_domain_observer_component/hand_domain.rs | LC_ALL=C sort)"
+          test "$(git diff --name-only --no-renames "$EVENT_BASE" "$EVENT_HEAD" | LC_ALL=C sort)" = "$expected"
+          test -z "$(git status --porcelain --untracked-files=all)"
+          printf '%s\n' "$expected" | while IFS= read -r path; do
+            test "$(git hash-object -- "$path")" = "$(git rev-parse "$EVENT_HEAD:$path")"
+          done
+      - uses: ./.github/actions/toolchain
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          repository: tree-db/treedb
+          ref: 2981ed978647a4c197912596e2581eec663cd9fd
+          path: .ci-inputs/original-domain-observer-live
+          persist-credentials: false
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          repository: minio/minlz-rs
+          ref: 46b55a4e86b79c6a11a69af23345277524996004
+          path: .ci-inputs/original-domain-observer-live-minlz
+          persist-credentials: false
+      - name: Pin original and add exact one fresh checked concrete Domain selector
+        working-directory: .ci-inputs/original-domain-observer-live
+        env:
+          GOPROXY: https://proxy.golang.org
+          GONOPROXY: none
+          GOSUMDB: sum.golang.org
+          GOVCS: "*:off"
+          GOPRIVATE: ""
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = 2981ed978647a4c197912596e2581eec663cd9fd
+          test "$(git rev-parse 'HEAD^{tree}')" = 71db458e2a0bdf346cfcc62423a7fa4d40a7d608
+          test "$(git hash-object go.mod)" = 01d10380cb96f256d108836a4a5dce102752068d
+          test "$(git hash-object go.sum)" = fe7fef4db2959524b6e3cd89c721a31c540924ea
+          test -z "$(git status --porcelain --untracked-files=all)"
+          test ! -e cmd/rustygopher_source_author_valid
+          mkdir cmd/rustygopher_source_author_valid
+          cp "$GITHUB_WORKSPACE/testdata/typed_ir/treedb_original_domain_observer_component/native_domain_probe.go" cmd/rustygopher_source_author_valid/main.go
+          printf '%s  %s\n' 949e275f2aaa04fa639b31a08d5650d32973419624a6063d09318e0477f2f5fc cmd/rustygopher_source_author_valid/main.go | sha256sum --check --strict
+          test "$(git status --porcelain --untracked-files=all)" = '?? cmd/rustygopher_source_author_valid/main.go'
+          go list -mod=readonly -deps ./cmd/rustygopher_source_author_valid >/dev/null
+          test "$(git status --porcelain --untracked-files=all)" = '?? cmd/rustygopher_source_author_valid/main.go'
+      - name: Actual source-selected concrete Domain and exact source custody
+        shell: bash
+        env:
+          GOPROXY: off
+          GONOPROXY: none
+          GOSUMDB: off
+          GOVCS: "*:off"
+          GOPRIVATE: ""
+          RUSTY_GOPHER_ORIGINAL_DB_FACTORY_CHECKED_SOURCE: "1"
+          RUSTY_GOPHER_ORIGINAL_DB_FACTORY_GENERATED_SOURCE: "1"
+          RUSTY_GOPHER_ORIGINAL_DB_FACTORY_PUBLIC_PROJECTION: "1"
+          RUSTY_GOPHER_ORIGINAL_DOMAIN_SOURCE: "1"
+          RUSTY_GOPHER_ORIGINAL_VALID_FRESH_SOURCE: ${{ github.workspace }}/.ci-inputs/original-domain-observer-live
+          RUSTY_GOPHER_ORIGINAL_VALID_FRESH_PROOF: ${{ runner.temp }}/original-domain-observer-live-owner-source
+        run: |
+          set -euo pipefail
+          go test -count=1 -json ./internal/compiler -run '^TestTypedIRActualOriginalIteratorValidFreshSourceProfile$' | tee "$RUNNER_TEMP/original-domain-observer-live-source.jsonl"
+      - name: Acquire exact earlier approved frozen synthetic DB input only
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          archive="$RUNNER_TEMP/original-domain-observer-live-writer.zip"
+          test ! -e "$archive"
+          curl --fail --location --silent --show-error --proto '=https' --proto-redir '=https' \
+            -H "Authorization: Bearer $GH_TOKEN" \
+            'https://api.github.com/repos/tree-db/rusty-gopher/actions/artifacts/17790590179/zip' -o "$archive"
+          test "$(wc -c < "$archive")" = 23347868
+          printf '%s  %s\n' 90b15a64a47f676f4ae3be940fef336cb9b2964acbdbce39c5e725b89998a9c6 "$archive" | sha256sum --check --strict
+      - name: New actual Domain native first then exact selected Rust debug and release
+        shell: bash
+        run: |
+          set -euo pipefail
+          python3 -IB scripts/verify/qualify-original-domain-observer-live.py \
+            --repo "$GITHUB_WORKSPACE" \
+            --original "$GITHUB_WORKSPACE/.ci-inputs/original-domain-observer-live" \
+            --overlay "$RUNNER_TEMP/original-domain-observer-live-owner-source" \
+            --minlz "$GITHUB_WORKSPACE/.ci-inputs/original-domain-observer-live-minlz" \
+            --writer "$RUNNER_TEMP/original-domain-observer-live-writer.zip" \
+            --source-json "$RUNNER_TEMP/original-domain-observer-live-source.jsonl" \
+            --work "$RUNNER_TEMP/original domain observer work"
+      - name: Retain only fresh source custody/status/streams and actual linked source proofs
+        if: always()
+        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f
+        with:
+          name: original-domain-observer-live-live
+          path: |
+            ${{ runner.temp }}/original-domain-observer-live-source.jsonl
+            ${{ runner.temp }}/original-domain-observer-live-owner-source/source-refusal.json
+            ${{ runner.temp }}/original-domain-observer-live-owner-source/physical-source-overlay.json
+            ${{ runner.temp }}/original-domain-observer-live-owner-source/source-authored-candidate-profile.json
+            ${{ runner.temp }}/original-domain-observer-live-owner-source/source-authored-manifest.json
+            ${{ runner.temp }}/original-domain-observer-live-owner-source/forwarded-factory-source.json
+            ${{ runner.temp }}/original-domain-observer-live-owner-source/selected-domain-observer-source.json
+            ${{ runner.temp }}/original domain observer work/proof/*
+          if-no-files-found: error

@@ -36,9 +36,9 @@ func main(){}
     fields:=[2]*types.Var{field.Field(0),field.Field(1)}
     proof,err:=typedIROwnedRetainedBoundsSourceFor(p,child,method,caller,fields)
     if err!=nil||proof==nil||proof.FullSliceReturnAdmission||!proof.NeedsIndependentLiveOwner||!proof.NeedsIndependentRetainedDescriptorObservation||
-        !proof.NeedsIndependentRawStringBytes||!reflect.DeepEqual(proof.Fields,[]typedIROwnedRetainedBoundsField{{"lower",0},{"upper",1}}){t.Fatal("actual neutral source-only nonescaping observer",err)}
-    names:=typedIROwnedRetainedBoundsNames{"generated_bounds_observer","Child","RootRole","hand_operations","observe_retained_bounds"}
-    binding:=typedIROwnedRetainedBoundsBinding{ObserverABI:proof.ObserverABI,QualifiedSymbol:"crate::hand_operations::observe_retained_bounds",Maximum:16}
+        !proof.NeedsIndependentSourceBoundInputReceipt||!proof.NeedsIndependentRawStringBytes||!reflect.DeepEqual(proof.Fields,[]typedIROwnedRetainedBoundsField{{"lower",0},{"upper",1}}){t.Fatal("actual neutral source-only nonescaping observer",err)}
+    names:=typedIROwnedRetainedBoundsNames{"generated_bounds_observer","Child","RootRole","hand_operations","observe_retained_bounds","RetainedBoundInputReceipt"}
+    binding:=typedIROwnedRetainedBoundsBinding{ObserverABI:proof.ObserverABI,QualifiedSymbol:"crate::hand_operations::observe_retained_bounds",QualifiedInputReceipt:"crate::hand_operations::RetainedBoundInputReceipt",Maximum:16}
     digest,err:=typedIROwnedRetainedBoundsBindingSHA(binding);if err!=nil{t.Fatal(err)}
     rendered,err:=typedIROwnedRetainedBoundsRust(proof,names,binding,digest)
     if err!=nil||rendered==nil||rendered.GeneratedABI==proof.SourceABI||rendered.GeneratedABI==proof.ObserverABI||
@@ -48,6 +48,8 @@ func main(){}
     }
     wrongNames:=names;wrongNames.Snapshot="other_observe"
     if got,e:=typedIROwnedRetainedBoundsRust(proof,wrongNames,binding,digest);e==nil||got!=nil{t.Fatal("unbound observer symbol")}
+    wrongReceipt:=names;wrongReceipt.InputReceipt="OtherInputReceipt"
+    if got,e:=typedIROwnedRetainedBoundsRust(proof,wrongReceipt,binding,digest);e==nil||got!=nil{t.Fatal("unbound observer input receipt type")}
     if got,e:=typedIROwnedRetainedBoundsSourceFor(p,child,method,caller,[2]*types.Var{field.Field(0),field.Field(2)});e==nil||got!=nil{t.Fatal("same typed wrong original retained field")}
     _,_,md,e:=typedIROwnedLifecycleSource(p,method);if e!=nil{t.Fatal(e)}
     ret:=md.Body.List[0].(*ast.ReturnStmt);ret.Results[0],ret.Results[1]=ret.Results[1],ret.Results[0]
@@ -94,7 +96,7 @@ func typedIRActualOriginalRetainedBoundsSource(p *IRProgram,profile *typedIROwne
         source.Method.DeclarationSHA256!="e0a7d4d8fe20d3af84d77e6810fdba7bfbe5dc7652c458951cd535607d0d8e17"||
         source.Method.BodySHA256!="e0630c3c0686503099161c694f7d089fe45a85215e3dbe59c9beed9febb7b089"||
         source.Caller.GoSHA256!=typedIRActualOriginalDomainNativeSHA||source.Caller.DeclarationSHA256!="bbad911eb1c0bd96749fe235ca89f150aa965cb03763bfe8ab8ef9939177f7bb"||source.Caller.BodySHA256!="776744657d277b708e8420e450222af02c2a4be4a3fb9464018904d6cfd8950c"||
-        source.FullSliceReturnAdmission||!source.NeedsIndependentRetainedDescriptorObservation{return fail("exact original method and distinct observer source pins")}
+        source.FullSliceReturnAdmission||!source.NeedsIndependentRetainedDescriptorObservation||!source.NeedsIndependentSourceBoundInputReceipt{return fail("exact original method and distinct observer source pins")}
     for _,factory:=range factories{
         if factory.Projection==nil||factory.Rendered==nil||factory.Rendered.ExecutableOwnerAdmission||
             factory.Projection.Lower.Nominal!="treedb.dev/internal/iterator#UnsafeIterator"||len(factory.Projection.Lower.Members)!=14||
@@ -110,8 +112,8 @@ func typedIRActualOriginalRetainedBoundsSource(p *IRProgram,profile *typedIROwne
         }
         if selectedCount!=1||methodCount!=1{return fail("missing exact wider-only selected method")}
     }
-    names:=typedIROwnedRetainedBoundsNames{"generated_bounds_observer","Child","RootRole","hand_operations","observe_retained_bounds"}
-    binding:=typedIROwnedRetainedBoundsBinding{ObserverABI:source.ObserverABI,QualifiedSymbol:"crate::hand_operations::observe_retained_bounds",Maximum:65536}
+    names:=typedIROwnedRetainedBoundsNames{"generated_bounds_observer","Child","RootRole","hand_operations","observe_retained_bounds","RetainedBoundInputReceipt"}
+    binding:=typedIROwnedRetainedBoundsBinding{ObserverABI:source.ObserverABI,QualifiedSymbol:"crate::hand_operations::observe_retained_bounds",QualifiedInputReceipt:"crate::hand_operations::RetainedBoundInputReceipt",Maximum:65536}
     digest,err:=typedIROwnedRetainedBoundsBindingSHA(binding);if err!=nil{return nil,err}
     rendered,err:=typedIROwnedRetainedBoundsRust(source,names,binding,digest);if err!=nil{return nil,err}
     return json.Marshal(rendered)

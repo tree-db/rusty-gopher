@@ -24,6 +24,7 @@ type typedIROwnedRetainedBoundsSource struct {
     ObserverABI string `json:"observer_abi"`
     NeedsIndependentLiveOwner bool `json:"needs_independent_live_owner"`
     NeedsIndependentRetainedDescriptorObservation bool `json:"needs_independent_retained_descriptor_observation"`
+    NeedsIndependentSourceBoundInputReceipt bool `json:"needs_independent_source_bound_input_receipt"`
     NeedsIndependentRawStringBytes bool `json:"needs_independent_raw_string_bytes"`
     FullSliceReturnAdmission bool `json:"full_slice_return_admission"`
 }
@@ -103,10 +104,10 @@ func typedIROwnedRetainedBoundsSourceFor(p *IRProgram,selected *types.Named,meth
     raw,err:=json.Marshal([]any{"go2rust-checked-original-retained-bound-fields/v1",nominal,original.ID,original.DeclarationSHA256,original.BodySHA256,
         callerRow.ID,callerRow.DeclarationSHA256,callerRow.BodySHA256,fieldRows})
     if err!=nil{return nil,err};sourceABI:=typedIRManualDigest(raw)
-    raw,err=json.Marshal([]any{"go2rust-private-retained-bound-observation/v1",sourceABI,fieldRows,
-        "checked_derived_read->Outcome<(Option<(owned_bytes,source_cap)>,Option<(owned_bytes,source_cap)>)>"})
+    raw,err=json.Marshal([]any{"go2rust-private-retained-bound-observation/v2",sourceABI,fieldRows,
+        "checked_derived_read+independent_source_bound_input_receipt->Outcome<(Option<(owned_bytes,source_cap)>,Option<(owned_bytes,source_cap)>)>"})
     if err!=nil{return nil,err}
     if err=p.checkSourceSnapshot();err!=nil{return nil,err}
     return &typedIROwnedRetainedBoundsSource{SelectedConcrete:nominal,Method:original,Caller:callerRow,Fields:fieldRows,SourceABI:sourceABI,
-        ObserverABI:typedIRManualDigest(raw),NeedsIndependentLiveOwner:true,NeedsIndependentRetainedDescriptorObservation:true,NeedsIndependentRawStringBytes:true},nil
+        ObserverABI:typedIRManualDigest(raw),NeedsIndependentLiveOwner:true,NeedsIndependentRetainedDescriptorObservation:true,NeedsIndependentSourceBoundInputReceipt:true,NeedsIndependentRawStringBytes:true},nil
 }
