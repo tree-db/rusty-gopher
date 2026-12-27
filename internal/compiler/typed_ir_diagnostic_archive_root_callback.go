@@ -62,28 +62,11 @@ func typedIRArchiveRootCallbackSource(l *typedIRLoader,root *typedIRArchiveFocus
  if !ok||st.NumFields()==0||st.NumFields()>16{return fail("bounded callback value record")}
  if !typedIRArchiveFocusReferenceFreeRangeElement(n){return fail("bounded reference-free callback value record")}
  checked,e:=budget.typeText(cs);if e!=nil||checked!=row.Signature{return fail("actual checked cut signature")}
+ terminals,e:=typedIRArchiveCallbackCutTerminals(cut,cs,cb);if e!=nil{return fail(e.Error())}
  info:=root.owner.Info
- parents:=parentNodes(cut.decl.Body)
- terminals:=0;nodes:=0;bad:=false
+ parents:=parentNodes(root.decl.Body)
+ bad:=false
  identObject:=func(x ast.Expr,o types.Object)bool{id,ok:=ast.Unparen(x).(*ast.Ident);return ok&&info.Uses[id]==o}
- ast.Inspect(cut.decl.Body,func(node ast.Node)bool{
-  if bad{return false};if node==nil{return true};nodes++;if nodes>4096{bad=true;return false}
-  switch node.(type){case *ast.FuncLit,*ast.GoStmt,*ast.DeferStmt,*ast.SendStmt,*ast.SelectStmt:bad=true;return false}
-  id,ok:=node.(*ast.Ident);if !ok||info.Uses[id]!=cs.Params().At(0){return true}
-  call,ok:=parents[id].(*ast.CallExpr)
-  if !ok||call.Fun!=id||len(call.Args)!=1||call.Ellipsis.IsValid()||!types.Identical(info.TypeOf(call.Args[0]),cb.Params().At(0).Type()){bad=true;return false}
-  assign,ok:=parents[call].(*ast.AssignStmt)
-  if !ok||assign.Tok!=token.DEFINE||len(assign.Lhs)!=1||len(assign.Rhs)!=1||assign.Rhs[0]!=call{bad=true;return false}
-  name,ok:=assign.Lhs[0].(*ast.Ident);if !ok{bad=true;return false};errObj:=info.Defs[name]
-  guard,ok:=parents[assign].(*ast.IfStmt)
-  if !ok||guard.Init!=assign||guard.Else!=nil||len(guard.Body.List)!=1||errObj==nil||!types.Identical(errObj.Type(),errorType){bad=true;return false}
-  cond,ok:=ast.Unparen(guard.Cond).(*ast.BinaryExpr)
-  ret,rok:=guard.Body.List[0].(*ast.ReturnStmt)
-  if !ok||cond.Op!=token.NEQ||!identObject(cond.X,errObj)||!identObject(cond.Y,types.Universe.Lookup("nil"))||
-   !rok||len(ret.Results)!=1||!identObject(ret.Results[0],errObj){bad=true;return false}
-  terminals++;return true
- })
- if bad||terminals<1||terminals>16{return fail("exact synchronous nonescaping guarded callback formal uses")}
  tf:=l.c.fs.File(root.file.Pos());if tf==nil||tf.Size()!=len(root.raw.raw){return fail("exact root physical file")}
  sites:=map[[2]int]typedIRArchiveDiagnosticFocusedCall{}
  for _,edge:=range focus.Sites{
@@ -235,13 +218,63 @@ func(s *typedIRArchiveFocusRootCallbackPlan) verifiedIR(p *IRProgram,b *typedIRI
    cl.Captures[j].Var!=v||!cl.Captures[j].SharedCell{return fail("different actual source captured slice cell")}
   slots[v]=id
  }
+ out:=&typedIRArchiveRootCallbackReceipt{Cut:s.cut.row,Instance:ref.Instance,Closure:body.Closure,RootSymbol:root.Symbol,ClosureSymbol:body.Symbol,
+  RootOperations:rootCount,ClosureOperations:closureCount,SourceTerminals:s.terminals}
+ captureSlots,appendValues,e:=s.verifiedAppendStores(p,body,slots);if e!=nil{return fail(e.Error())}
+ out.CaptureSlots=captureSlots;out.AppendValues=appendValues
+ if e:=budget.spendReceipt(4,s.root.row.ID,s.cut.row.ID);e!=nil{return fail(e.Error())}
+ return &typedIRArchiveRootObservationIRReport{Schema:"go2rust-archive-diagnostic-root-observation/v1",Root:s.root.row.ID,Declaration:&s.root.row,
+  Status:"local_callback_ir_observed",RootCallback:out},nil
+}
+
+// Same independently checked synchronous nonescaping formal-use contract
+// for local and cross-owner caller cuts. No cut body is lowered here.
+func typedIRArchiveCallbackCutTerminals(cut *typedIRArchiveFocusDecl,cs,cb *types.Signature)(int,error){
+ if cut==nil||cut.owner==nil||cut.owner.Info==nil||cut.decl==nil||cut.decl.Body==nil||cs==nil||cb==nil||cs.Params().Len()!=1||cb.Params().Len()!=1{return 0,fmt.Errorf("exact synchronous nonescaping guarded callback formal uses")}
+ errorType:=types.Universe.Lookup("error").Type()
+ info:=cut.owner.Info
+ bounded:=0
+ for range ast.Preorder(cut.decl.Body){bounded++;if bounded>4096{return 0,fmt.Errorf("exact synchronous nonescaping guarded callback formal uses")}}
+ parents:=parentNodes(cut.decl.Body)
+ terminals:=0;nodes:=0;bad:=false
+ identObject:=func(x ast.Expr,o types.Object)bool{id,ok:=ast.Unparen(x).(*ast.Ident);return ok&&info.Uses[id]==o}
+ ast.Inspect(cut.decl.Body,func(node ast.Node)bool{
+  if bad{return false};if node==nil{return true};nodes++;if nodes>4096{bad=true;return false}
+  switch node.(type){case *ast.FuncLit,*ast.GoStmt,*ast.DeferStmt,*ast.SendStmt,*ast.SelectStmt:bad=true;return false}
+  id,ok:=node.(*ast.Ident);if !ok||info.Uses[id]!=cs.Params().At(0){return true}
+  call,ok:=parents[id].(*ast.CallExpr)
+  if !ok||call.Fun!=id||len(call.Args)!=1||call.Ellipsis.IsValid()||!types.Identical(info.TypeOf(call.Args[0]),cb.Params().At(0).Type()){bad=true;return false}
+  assign,ok:=parents[call].(*ast.AssignStmt)
+  if !ok||assign.Tok!=token.DEFINE||len(assign.Lhs)!=1||len(assign.Rhs)!=1||assign.Rhs[0]!=call{bad=true;return false}
+  name,ok:=assign.Lhs[0].(*ast.Ident);if !ok{bad=true;return false};errObj:=info.Defs[name]
+  guard,ok:=parents[assign].(*ast.IfStmt)
+  if !ok||guard.Init!=assign||guard.Else!=nil||len(guard.Body.List)!=1||errObj==nil||!types.Identical(errObj.Type(),errorType){bad=true;return false}
+  cond,ok:=ast.Unparen(guard.Cond).(*ast.BinaryExpr)
+  ret,rok:=guard.Body.List[0].(*ast.ReturnStmt)
+  if !ok||cond.Op!=token.NEQ||!identObject(cond.X,errObj)||!identObject(cond.Y,types.Universe.Lookup("nil"))||
+   !rok||len(ret.Results)!=1||!identObject(ret.Results[0],errObj){bad=true;return false}
+  terminals++;return true
+ })
+ if bad||terminals<1||terminals>16{return 0,fmt.Errorf("exact synchronous nonescaping guarded callback formal uses")}
+ return terminals,nil
+}
+
+// The ordinary verified closure frame must write each exact sampled
+// header through the checked append and its same-slot store. This is
+// shared by the narrow and broader nonemitting callback observations.
+func(s *typedIRArchiveFocusRootCallbackPlan) verifiedAppendStores(p *IRProgram,body *IRFunction,slots map[*types.Var]IRSymbolID)([]IRSymbolID,[]IRValueID,error){
+ fail:=func(reason string)([]IRSymbolID,[]IRValueID,error){return nil,nil,fmt.Errorf("%s",reason)}
+ type point struct{block IRBlockID;index int;op IRInstr}
+ whole:=func(f *IRFunction,id IRPlaceID,slot IRSymbolID)bool{
+  if id==0||int(id)>=len(f.Places){return false};x:=f.Places[id]
+  return x.ID==id&&x.Kind==IRPlaceSymbol&&x.Symbol==slot&&x.Parent==0&&x.Base==0&&x.Index==0&&len(x.Field)==0
+ }
  producers:=map[IRValueID]point{}
  for _,block:=range body.Blocks[1:]{for j,op:=range block.Instrs{for _,v:=range op.Results{
   if _,dup:=producers[v];dup{return fail("duplicate actual closure value")};producers[v]=point{block.ID,j,op}
  }}}
- out:=&typedIRArchiveRootCallbackReceipt{Cut:s.cut.row,Instance:ref.Instance,Closure:body.Closure,RootSymbol:root.Symbol,ClosureSymbol:body.Symbol,
-  RootOperations:rootCount,ClosureOperations:closureCount,SourceTerminals:s.terminals}
  stores:=map[IRSymbolID]point{}
+ operandStarts:=map[IRSymbolID]point{}
  totalAppends:=0
  for _,block:=range body.Blocks[1:]{for j,op:=range block.Instrs{
   if op.Op==IRAppend{totalAppends++}
@@ -271,15 +304,14 @@ func(s *typedIRArchiveFocusRootCallbackPlan) verifiedIR(p *IRProgram,b *typedIRI
    if selected==nil||pl.Kind!=IRPlaceField||!slices.Equal(pl.Field,selected.Index())||!whole(body,pl.Parent,body.Params[0]){return fail("different record source field place")}
   default:return fail("different appended source operand")
   }
-  stores[slot]=point{block.ID,j,op}
+  stores[slot]=point{block.ID,j,op};operandStarts[slot]=base
  }}
  if totalAppends!=2||len(stores)!=2{return fail("complete captured source append/store roster")}
+ captureSlots:=[]IRSymbolID{};appendValues:=[]IRValueID{}
  for j,v:=range s.captures{
   slot:=slots[v];st:=stores[slot]
-  if j>0{before:=stores[slots[s.captures[j-1]]];if before.block!=st.block||before.index>=st.index{return fail("different actual captured append source order")}}
-  out.CaptureSlots=append(out.CaptureSlots,slot);out.AppendValues=append(out.AppendValues,st.op.Inputs[0])
+  if j>0{before:=stores[slots[s.captures[j-1]]];next:=operandStarts[slot];if before.block!=st.block||before.block!=next.block||before.index>=next.index||before.index>=st.index{return fail("different actual captured append operand/source order")}}
+  captureSlots=append(captureSlots,slot);appendValues=append(appendValues,st.op.Inputs[0])
  }
- if e:=budget.spendReceipt(4,s.root.row.ID,s.cut.row.ID);e!=nil{return fail(e.Error())}
- return &typedIRArchiveRootObservationIRReport{Schema:"go2rust-archive-diagnostic-root-observation/v1",Root:s.root.row.ID,Declaration:&s.root.row,
-  Status:"local_callback_ir_observed",RootCallback:out},nil
+ return captureSlots,appendValues,nil
 }

@@ -291,6 +291,10 @@ func(s *typedIRBodyDiagnosticScratch) probeWithFocusedMethod(origin *types.Func,
         if !extentScope.rootCallback.matchesGraph(b.Graph,extentScope.root){return result,fmt.Errorf("different actual focused callback extent graph")}
         expectedFocusedFrames=2
     }
+    if extentScope!=nil&&extentScope.rootCallbackBroad!=nil{
+        if !extentScope.rootCallbackBroad.matchesGraph(b.Graph,extentScope.root){return result,fmt.Errorf("different actual broad focused callback extent graph")}
+        expectedFocusedFrames=2
+    }
     if extentScope!=nil&&(concrete!=nil||extentScope.program!=p||extentScope.root==nil||
 		extentScope.root.owner==nil||extentScope.root.origin!=origin||extentScope.root.decl!=root.Decl||
 		p.SourcePackage(root.Package)!=extentScope.root.owner||p.Entry!=0||len(p.InitPackages)!=0||

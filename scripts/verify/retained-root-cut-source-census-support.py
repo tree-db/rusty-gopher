@@ -24,9 +24,11 @@ def git_blob(raw):
 def run_source_census(config,matcher):
     expected={"root_id","root_role","root_signature","decl_start","decl_end","decl_sha256","body_sha256","decl_blob",
               "command","command_bytes","wrapper","wrapper_bytes","sites","cuts","stock_source_pins","outcome_prefix","compiler_parent"}
-    require(isinstance(config,dict) and set(config) in (expected,expected|{"observe_root"},expected|{"observe_root","emit_root"},expected|{"observe_root","emit_root","report_schema"}) and callable(matcher),"different exact shared source-census interface")
+    require(isinstance(config,dict) and set(config) in (expected,expected|{"observe_root"},expected|{"observe_root","emit_root"},expected|{"observe_root","emit_root","report_schema"},expected|{"observe_root","emit_root","report_schema","observation_kind"}) and callable(matcher),"different exact shared source-census interface")
     observe=config.get("observe_root",False);emit=config.get("emit_root",False)
     require(type(observe) is bool and type(emit) is bool and (not emit or observe),"different explicit root observation mode")
+    observation_kind=config.get("observation_kind","tuple")
+    require(observation_kind in ("tuple","callback") and (observation_kind=="tuple" or observe and not emit),"different explicit root observation kind")
     report_schema=config.get("report_schema")
     require(report_schema is None or isinstance(report_schema,str) and re.fullmatch(r"rg-[a-z0-9-]+/v[1-9][0-9]*",report_schema) is not None,
             "different explicit witness report schema")
@@ -93,8 +95,8 @@ def run_source_census(config,matcher):
         success='if focus and focus["complete"] and focus.get("root_observation",{}).get("verified_cfg") is True'
         if emit:success+=' and focus.get("root_fragment",{}).get("status")=="fragment_rendered"'
         replace('if focus and focus["complete"]:',success+':',1)
-        replace("complete_immediate_checked_source_cuts_only","private_root_fragment_rendered_no_execution" if emit else "private_ordinary_tuple_observed",2)
-        replace("source_boundary_observed_no_complete_root_cuts","private_root_fragment_not_observed" if emit else "private_ordinary_tuple_not_observed",1)
+        replace("complete_immediate_checked_source_cuts_only","private_root_fragment_rendered_no_execution" if emit else "private_ordinary_"+observation_kind+"_observed",2)
+        replace("source_boundary_observed_no_complete_root_cuts","private_root_fragment_not_observed" if emit else "private_ordinary_"+observation_kind+"_not_observed",1)
     replace("different exact pinned original decoder declaration/body","different exact pinned selected root declaration/body",1)
     if role=="method":replace('row.get("role")=="function"','row.get("role")=="method"',1)
     if wrapper is None:replace(" and Path(WRAPPER).name in valuelog_go_files","",1)
