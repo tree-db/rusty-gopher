@@ -29,6 +29,7 @@ type typedIROwnedForwardedFactoryCandidate struct {
     ForwardSpan IRSpan `json:"forward_span"`
     ForwardSHA256 string `json:"forward_sha256"`
     RootClassMethod typedIRDiagnosticDeclaration `json:"checked_root_class_method_source"`
+    RootClassField typedIROwnedFactoryClassFieldReceipt `json:"checked_root_class_field"`
     FactoryChainSHA256 string `json:"factory_chain_sha256"`
     RootInput *typedIROwnedFactoryRootInputReceipt `json:"checked_root_input"`
     CandidateABI string `json:"candidate_abi"`
@@ -105,9 +106,9 @@ func typedIROwnedForwardedFactorySourceFor(p *IRProgram, contract *typedIROwnedL
     }
     coverage,err:=typedIROwnedFactoryAlternateGateCoverage(p,factory)
     if err!=nil{return nil,err}
-    rootProof,err:=typedIROwnedFactoryRootInputFor(p,factory,now.Origin,lower,rootInput)
+    classSource,classField,err:=typedIROwnedFactoryRootClassMethodSource(p,factory)
     if err!=nil{return nil,err}
-    classSource,err:=typedIROwnedFactoryRootClassMethodSource(p,factory)
+    rootProof,err:=typedIROwnedFactoryRootInputFor(p,factory,now.Origin,lower,rootInput,classSource.origin)
     if err!=nil{return nil,err}
     span:=p.Span(file,ret)
     sha,err:=typedIRManualMaintenanceRegionSHA(p,file,ret)
@@ -123,10 +124,10 @@ func typedIROwnedForwardedFactorySourceFor(p *IRProgram, contract *typedIROwnedL
     chain,err:=json.Marshal([]any{factory.Inventory.Declarations,factory.Inventory.Returns,factory.Inventory.Calls})
     if err!=nil{return nil,err}
     chainSHA:=typedIRManualDigest(chain)
-    raw,err:=json.Marshal([]any{"go2rust-checked-forwarded-interface-factory-source/v5",now.ABI,guard.ABISHA256,
+    raw,err:=json.Marshal([]any{"go2rust-checked-forwarded-interface-factory-source/v6",now.ABI,guard.ABISHA256,
         lowerNode.row.ID,lowerNode.row.BodySHA256,idx,[]int{0,1},publicID,lowerID,
         factory.RootGate.Declaration.ID,factory.RootGate.Declaration.BodySHA256,factory.RootGate.RootMethod,
-        factory.RootGate.GuardSHA256,factory.RootGate.RootParameter,factory.RootGate.ExcludedClass,factory.ExcludedClassValue,coverage,chainSHA,classSource.ID,classSource.GoSHA256,classSource.DeclarationSHA256,classSource.BodySHA256,rootProof})
+        factory.RootGate.GuardSHA256,factory.RootGate.RootParameter,factory.RootGate.ExcludedClass,factory.ExcludedClassValue,coverage,chainSHA,classSource.ID,classSource.GoSHA256,classSource.DeclarationSHA256,classSource.BodySHA256,classField,rootProof})
     if err!=nil{return nil,err}
     if err=p.checkSourceSnapshot();err!=nil{return nil,err}
     return &typedIROwnedForwardedFactoryCandidate{Declaration:now.Declaration.ID,SourceABI:now.ABI,
@@ -134,7 +135,7 @@ func typedIROwnedForwardedFactorySourceFor(p *IRProgram, contract *typedIROwnedL
         ForwardedDeclaration:lowerNode.row.ID,ForwardedBodySHA256:lowerNode.row.BodySHA256,Field:field.Name(),FieldOrdinal:idx,
         ArgumentOrdinals:[]int{0,1},PublicInterface:publicID,
         LowerInterface:lowerID,Guard:guard,Factory:factory,
-        ForwardSpan:span,ForwardSHA256:sha,RootClassMethod:classSource,RootInput:rootProof,FactoryChainSHA256:chainSHA,CandidateABI:typedIRManualDigest(raw),AlternateGateProof:coverage,NeedsIndependentOwnerGuard:true,
+        ForwardSpan:span,ForwardSHA256:sha,RootClassMethod:classSource,RootClassField:classField,RootInput:rootProof,FactoryChainSHA256:chainSHA,CandidateABI:typedIRManualDigest(raw),AlternateGateProof:coverage,NeedsIndependentOwnerGuard:true,
         NeedsIndependentFactoryAdmission:true,NeedsIndependentLiveParentChild:true,NeedsIndependentErrorIdentity:true},nil
 }
 
@@ -341,19 +342,54 @@ func typedIROwnedFactoryAlternateGateCoverage(p *IRProgram,f *typedIROwnedV11Fac
 // The integer-returning root accessor is outside the interface-return
 // forwarding inventory. Rejoin its actual checked source body directly
 // from the same proved original guard, not a separately supplied name.
-func typedIROwnedFactoryRootClassMethodSource(p *IRProgram,f *typedIROwnedV11FactorySourceObservation)(typedIRDiagnosticDeclaration,error){
-    fail:=func()(typedIRDiagnosticDeclaration,error){return typedIRDiagnosticDeclaration{},fmt.Errorf("unproved checked original root class accessor source")}
+type typedIROwnedFactoryClassFieldReceipt struct {
+    Owner string `json:"owner"`
+    OwnerDeclarationSHA256 string `json:"owner_declaration_sha256"`
+    Field string `json:"field"`
+    Ordinal int `json:"ordinal"`
+    Type string `json:"type"`
+}
+func typedIROwnedFactoryRootClassMethodSource(p *IRProgram,f *typedIROwnedV11FactorySourceObservation)(typedIRDiagnosticDeclaration,typedIROwnedFactoryClassFieldReceipt,error){
+    fail:=func()(typedIRDiagnosticDeclaration,typedIROwnedFactoryClassFieldReceipt,error){return typedIRDiagnosticDeclaration{},typedIROwnedFactoryClassFieldReceipt{},fmt.Errorf("unproved checked original root class accessor source")}
     if p==nil||f==nil||f.RootGate==nil||f.RootGate.Declaration.origin==nil{return fail()}
-    gate,err:=typedIROwnedFactoryNodeFor(p,f.RootGate.Declaration.origin);if err!=nil{return typedIRDiagnosticDeclaration{},err}
+    gate,err:=typedIROwnedFactoryNodeFor(p,f.RootGate.Declaration.origin);if err!=nil{return typedIRDiagnosticDeclaration{},typedIROwnedFactoryClassFieldReceipt{},err}
     if gate.row.ID!=f.RootGate.Declaration.ID||len(gate.decl.Body.List)==0||p.Span(gate.file,gate.decl.Body.List[0])!=f.RootGate.Guard{return fail()}
     stmt,ok:=gate.decl.Body.List[0].(*ast.IfStmt);if !ok{return fail()}
     bin,ok:=ast.Unparen(stmt.Cond).(*ast.BinaryExpr);if !ok||bin.Op!=token.NEQ{return fail()}
     call,ok:=ast.Unparen(bin.X).(*ast.CallExpr);if !ok||call.Ellipsis.IsValid()||len(call.Args)!=0{return fail()}
     target,sel:=typedIROwnedFactoryTarget(gate.pkg.Info,call);if target==nil||sel==nil{return fail()}
-    getter,err:=typedIROwnedFactoryNodeFor(p,target);if err!=nil{return typedIRDiagnosticDeclaration{},err}
+    getter,err:=typedIROwnedFactoryNodeFor(p,target);if err!=nil{return typedIRDiagnosticDeclaration{},typedIROwnedFactoryClassFieldReceipt{},err}
     if getter.row.ID!=f.RootGate.RootMethod||getter.row.origin!=target||getter.row.BodySHA256==""||
         !typedIRManualCanonicalDigest(getter.row.GoSHA256)||!typedIRManualCanonicalDigest(getter.row.DeclarationSHA256)||!typedIRManualCanonicalDigest(getter.row.BodySHA256){return fail()}
-    return getter.row,nil
+    // No transitive dependency is silently inferred from a method body
+    // hash. This bounded class observer is one actual receiver field,
+    // not a computed value, package constant, call, or opaque read.
+    sig,ok:=target.Type().(*types.Signature)
+    if !ok||sig.Recv()==nil||sig.Params().Len()!=0||sig.Results().Len()!=1||len(getter.decl.Body.List)!=1{return fail()}
+    owner,ownerID,ok:=typedIROwnedFactoryConcrete(sig.Recv().Type())
+    if !ok||owner.Obj().Pkg()!=getter.pkg.Type{return fail()}
+    record,ok:=owner.Underlying().(*types.Struct);if !ok{return fail()}
+    ret,ok:=getter.decl.Body.List[0].(*ast.ReturnStmt);if !ok||len(ret.Results)!=1{return fail()}
+    fieldExpr,ok:=ast.Unparen(ret.Results[0]).(*ast.SelectorExpr)
+    if !ok||!typedIROwnedLifecycleLocal(getter.pkg.Info,fieldExpr.X,sig.Recv()){return fail()}
+    selection:=getter.pkg.Info.Selections[fieldExpr]
+    if selection==nil||selection.Kind()!=types.FieldVal||len(selection.Index())!=1||
+        !types.Identical(selection.Recv(),sig.Recv().Type()){return fail()}
+    field,ok:=selection.Obj().(*types.Var);ordinal:=selection.Index()[0]
+    if !ok||!field.IsField()||field.Embedded()||ordinal<0||ordinal>=record.NumFields()||record.Field(ordinal)!=field||
+        getter.pkg.Info.Uses[fieldExpr.Sel]!=field||!types.Identical(getter.pkg.Info.TypeOf(fieldExpr),field.Type())||
+        !types.Identical(field.Type(),sig.Results().At(0).Type()){return fail()}
+    basic,ok:=field.Type().Underlying().(*types.Basic);if !ok||basic.Info()&types.IsInteger==0{return fail()}
+    ownerSHA:=""
+    for _,file:=range getter.pkg.Files{for _,decl:=range file.Decls{if g,ok:=decl.(*ast.GenDecl);ok{for _,raw:=range g.Specs{
+        if ts,ok:=raw.(*ast.TypeSpec);ok&&getter.pkg.Info.Defs[ts.Name]==owner.Obj(){
+            if ownerSHA!=""{return fail()}
+            ownerSHA,err=typedIRManualMaintenanceRegionSHA(p,p.fileIDs[file],ts);if err!=nil{return typedIRDiagnosticDeclaration{},typedIROwnedFactoryClassFieldReceipt{},err}
+        }
+    }}}}
+    if !typedIRManualCanonicalDigest(ownerSHA){return fail()}
+    return getter.row,typedIROwnedFactoryClassFieldReceipt{Owner:ownerID,OwnerDeclarationSHA256:ownerSHA,Field:field.Name(),Ordinal:ordinal,
+        Type:types.TypeString(field.Type(),func(p *types.Package)string{return p.Path()})},nil
 }
 
 // The caller independently selects the checked root field and optional
@@ -380,9 +416,9 @@ type typedIROwnedFactoryRootInputReceipt struct {
     NeedsIndependentRootLoadEffect bool `json:"needs_independent_root_load_effect"`
 }
 
-func typedIROwnedFactoryRootInputFor(p *IRProgram, f *typedIROwnedV11FactorySourceObservation, entry,lower *types.Func,spec typedIROwnedFactoryRootInputSpec)(*typedIROwnedFactoryRootInputReceipt,error){
+func typedIROwnedFactoryRootInputFor(p *IRProgram, f *typedIROwnedV11FactorySourceObservation, entry,lower *types.Func,spec typedIROwnedFactoryRootInputSpec,getter *types.Func)(*typedIROwnedFactoryRootInputReceipt,error){
     fail:=func(reason string)(*typedIROwnedFactoryRootInputReceipt,error){return nil,fmt.Errorf("unproved checked original factory root input: %s",reason)}
-    if p==nil||f==nil||f.Inventory==nil||f.RootGate==nil||entry==nil||lower==nil||spec.Field==nil{return fail("actual root source roles")}
+    if p==nil||f==nil||f.Inventory==nil||f.RootGate==nil||entry==nil||lower==nil||spec.Field==nil||getter==nil{return fail("actual root source roles")}
     ls,ok:=lower.Type().(*types.Signature);if !ok||ls.Recv()==nil{return fail("actual lower owner receiver")}
     owner,ownerID,ok:=typedIROwnedFactoryConcrete(ls.Recv().Type());if !ok{return fail("actual named lower owner")}
     st,ok:=owner.Underlying().(*types.Struct);if !ok{return fail("actual checked lower owner record")}
@@ -472,6 +508,18 @@ func typedIROwnedFactoryRootInputFor(p *IRProgram, f *typedIROwnedV11FactorySour
         checkedDirectMethodRefs[sel]=true
         return sha,true
     }
+    selectedRole:=func(fn *types.Func)bool{return fn!=nil&&(byFunc[fn.Origin()]!=""||(spec.Loader!=nil&&fn.Origin()==spec.Loader))}
+    collectRef:=func(info *types.Info,sel *ast.SelectorExpr)bool{
+        use,_:=info.Uses[sel.Sel].(*types.Func)
+        selection:=info.Selections[sel]
+        var fn *types.Func
+        if selection!=nil{fn,_=selection.Obj().(*types.Func)}
+        if selectedRole(use)||selectedRole(fn){
+            if selection==nil||use==nil||fn==nil||use.Origin()!=fn.Origin(){return false}
+            selectedMethodRefs[sel]=true
+        }
+        return true
+    }
     // Only forwarding ancestors of the gate must preserve their exact
     // receiver and root operand corridor. Other selected construction
     // helpers may retain the owner in the returned handle; their effects
@@ -481,6 +529,7 @@ func typedIROwnedFactoryRootInputFor(p *IRProgram, f *typedIROwnedV11FactorySour
     delete(ancestors,gate.row.ID)
     census:=map[IRSpan]typedIROwnedFactoryRootInputEdge{}
     actualFieldReads:=map[*ast.SelectorExpr]bool{}
+    unprovedReceiverSelections:=map[*ast.SelectorExpr]bool{}
     gateCalls,entryCalls:=0,0
     addresses:=map[*ast.UnaryExpr]bool{}
     rootArguments:=map[*ast.UnaryExpr]bool{}
@@ -489,7 +538,23 @@ func typedIROwnedFactoryRootInputFor(p *IRProgram, f *typedIROwnedV11FactorySour
         problem:=""
         strict:=ancestors[n.row.ID]&&n.origin!=entry
         allowedReceiverUses:=map[*ast.Ident]bool{}
-        if strict{ast.Inspect(n.decl.Body,func(x ast.Node)bool{if sel,ok:=x.(*ast.SelectorExpr);ok{if id:=localID(info,sel.X,recv);id!=nil{allowedReceiverUses[id]=true}};return true})}
+        directReceiverMethods:=map[*ast.SelectorExpr]bool{}
+        if strict{ast.Inspect(n.decl.Body,func(x ast.Node)bool{
+            if call,ok:=x.(*ast.CallExpr);ok{
+                target,sel:=typedIROwnedFactoryTarget(info,call)
+                if target!=nil&&sel!=nil&&typedIROwnedLifecycleLocal(info,sel.X,recv){
+                    selection:=info.Selections[sel]
+                    if selection!=nil&&selection.Kind()==types.MethodVal&&selection.Obj()==target&&info.Uses[sel.Sel]==target{directReceiverMethods[sel]=true}
+                }
+            }
+            if sel,ok:=x.(*ast.SelectorExpr);ok{if id:=localID(info,sel.X,recv);id!=nil{
+                allowedReceiverUses[id]=true
+                if !rootField(info,sel,recv){unprovedReceiverSelections[sel]=true}
+            }}
+            return true
+        })
+        for sel:=range directReceiverMethods{delete(unprovedReceiverSelections,sel)}
+        }
         ast.Inspect(n.decl.Body,func(x ast.Node)bool{
             if problem!=""{return false}
             // No direct replacement, address-taking, or root-field store
@@ -498,23 +563,19 @@ func typedIROwnedFactoryRootInputFor(p *IRProgram, f *typedIROwnedV11FactorySour
             invalidWrite:=func(e ast.Expr)bool{
                 if typedIROwnedLifecycleLocal(info,e,recv){return true}
                 found:=false
-                ast.Inspect(e,func(z ast.Node)bool{if sel,ok:=z.(*ast.SelectorExpr);ok&&rootField(info,sel,recv){found=true};return !found})
+                ast.Inspect(e,func(z ast.Node)bool{
+                    if sel,ok:=z.(*ast.SelectorExpr);ok{
+                        if rootField(info,sel,recv){found=true}
+                        // An owner-typed field write can traverse an alias
+                        // to the original receiver, even when it does not
+                        // start with its direct source identifier.
+                        if strict&&info.TypeOf(sel.X)!=nil&&(types.Identical(info.TypeOf(sel.X),recv.Type())||types.Identical(info.TypeOf(sel.X),owner)){found=true}
+                    }
+                    return !found
+                })
                 return found
             }
-            if sel,ok:=x.(*ast.SelectorExpr);ok{
-                // Join both resolved selector identity maps for any
-                // selected method reference. The actual direct-call
-                // resolver alone is not a complete reference census.
-                selectedRole:=func(fn *types.Func)bool{return fn!=nil&&(byFunc[fn.Origin()]!=""||(spec.Loader!=nil&&fn.Origin()==spec.Loader))}
-                use,_:=info.Uses[sel.Sel].(*types.Func)
-                selection:=info.Selections[sel]
-                var fn *types.Func
-                if selection!=nil{fn,_=selection.Obj().(*types.Func)}
-                if selectedRole(use)||selectedRole(fn){
-                    if selection==nil||use==nil||fn==nil||use.Origin()!=fn.Origin(){problem="different actual selected method reference identity";return false}
-                    selectedMethodRefs[sel]=true
-                }
-            }
+            if sel,ok:=x.(*ast.SelectorExpr);ok&&!collectRef(info,sel){problem="different actual selected method reference identity";return false}
             if strict{
                 if id,ok:=x.(*ast.Ident);ok&&info.Uses[id]==recv&&!allowedReceiverUses[id]{problem="unproved lower receiver alias or escape";return false}
                 if sel,ok:=x.(*ast.SelectorExpr);ok&&rootField(info,sel,recv){actualFieldReads[sel]=true}
@@ -563,12 +624,23 @@ func typedIROwnedFactoryRootInputFor(p *IRProgram, f *typedIROwnedV11FactorySour
         })
         if problem!=""{return fail(problem)}
     }
+    // Both source-digest-bound dependencies are outside the forwarding
+    // inventory. Census their references only; never add call edges or
+    // give the loader/observer another forwarding capability.
+    for _,origin:=range []*types.Func{getter,spec.Loader}{
+        if origin==nil{continue}
+        n,e:=typedIROwnedFactoryNodeFor(p,origin);if e!=nil{return nil,e}
+        problem:=false
+        ast.Inspect(n.decl.Body,func(x ast.Node)bool{if problem{return false};if sel,ok:=x.(*ast.SelectorExpr);ok&&!collectRef(n.pkg.Info,sel){problem=true};return !problem})
+        if problem{return fail("different actual selected method reference identity")}
+    }
     // Every actual source reference to a selected factory or root
     // loader method object must be its validated direct call selector.
     // A method value/expression can otherwise bypass a direct call census
     // while the valid direct gate site remains present.
     if len(selectedMethodRefs)!=len(checkedDirectMethodRefs){return fail("unproved selected factory method reference")}
     for ref:=range selectedMethodRefs{if !checkedDirectMethodRefs[ref]{return fail("unproved selected factory method reference")}}
+    if len(unprovedReceiverSelections)!=0{return fail("unproved receiver-derived field or method access in gate corridor")}
     if len(actualFieldReads)!=len(qualifiedFieldReads){return fail("unproved direct root field use in gate corridor")}
     for a:=range actualFieldReads{if !qualifiedFieldReads[a]{return fail("unproved direct root field use in gate corridor")}}
     if len(addresses)!=len(rootArguments){return fail("unproved direct root field address use")}

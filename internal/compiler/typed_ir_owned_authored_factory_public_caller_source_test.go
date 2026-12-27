@@ -22,7 +22,7 @@ import ("errors"; "sync/atomic"; "example.test/middle")
 var _ = middle.SelectedMarker
 type Config struct{ Dir string }
 type Parent struct { closed atomic.Bool; tree *Tree; other *Tree }
-type Root struct { kind int }
+type Root struct { kind int; otherKind int }
 type Tree struct { root Root; opaque Wide; otherRoot Root; other *Tree; rootPageID uint64; otherPageID uint64 }
 type Public interface {
     Valid() bool
@@ -286,6 +286,9 @@ func (tr *Tree) cursor(start,end []byte) Wide {
         {strings.Replace(string(cursorBytes),"    alternate,err:=tr.alternate(&tr.root)","    tr=&Tree{}\n    alternate,err:=tr.alternate(&tr.root)",1),"changed lower receiver/root field"},
         {strings.Replace(string(cursorBytes),"    alternate,err:=tr.alternate(&tr.root)","    alias:=tr;alias.root=Root{kind:AlternateClass}\n    alternate,err:=tr.alternate(&tr.root)",1),"unproved lower receiver alias or escape"},
         {strings.Replace(string(cursorBytes),"    alternate,err:=tr.alternate(&tr.root)","    tr.root.kind=AlternateClass\n    alternate,err:=tr.alternate(&tr.root)",1),"changed lower receiver/root field"},
+        {strings.Replace(string(cursorBytes),"    alternate,err:=tr.alternate(&tr.root)","    tr.other.root.kind=AlternateClass\n    alternate,err:=tr.alternate(&tr.root)",1),"changed lower receiver/root field"},
+        {strings.Replace(string(cursorBytes),"    alternate,err:=tr.alternate(&tr.root)","    alias:=tr.other;alias.root.kind=AlternateClass\n    alternate,err:=tr.alternate(&tr.root)",1),"changed lower receiver/root field"},
+        {strings.Replace(string(cursorBytes),"    alternate,err:=tr.alternate(&tr.root)","    alias:=&tr.other.root;alias.kind=AlternateClass\n    alternate,err:=tr.alternate(&tr.root)",1),"unproved receiver-derived field or method access"},
         {strings.Replace(string(cursorBytes),"    alternate,err:=tr.alternate(&tr.root)","    tr.root=Root{kind:AlternateClass}\n    alternate,err:=tr.alternate(&tr.root)",1),"changed lower receiver/root field"},
         {strings.Replace(string(cursorBytes),"    alternate,err:=tr.alternate(&tr.root)","    if len(start)==1{return tr.opaque}\n    alternate,err:=tr.alternate(&tr.root)",1),"complete actual resolved return source roster"},
         {strings.Replace(string(cursorBytes),"    alternate,err:=tr.alternate(&tr.root)","    if len(start)==1{return &otherCursor{}}\n    alternate,err:=tr.alternate(&tr.root)",1),"alternate return not proved"},
@@ -321,21 +324,44 @@ func (tr *Tree) loadRoot(dst *Root,id uint64,a,b bool) error { dst.kind=int(id);
     if extraLoad==loadedSource{t.Fatal("missing loader method-value control anchor")}
     if err=os.WriteFile(cursorFile,[]byte(extraLoad),0600);err!=nil{t.Fatal(err)}
     if candidate,projection,render,e:=freshFactory();e==nil||candidate!=nil||projection!=nil||render!=nil||!strings.Contains(e.Error(),"unproved selected factory method reference"){t.Fatal("unproved selected bound loader reference accepted",e)}
+    // The source-digest-bound loader is not a forwarding declaration,
+    // but selected factory references in its actual body still cannot
+    // bypass the independent selected-reference census.
+    loaderMethodValue:=strings.Replace(loadedSource,"{ dst.kind=int(id);return nil }","{ selected:=tr.alternate;_ = selected;dst.kind=int(id);return nil }",1)
+    if loaderMethodValue==loadedSource{t.Fatal("missing loader-body selected method control")}
+    if err=os.WriteFile(cursorFile,[]byte(loaderMethodValue),0600);err!=nil{t.Fatal(err)}
+    if candidate,projection,render,e:=freshFactory();e==nil||candidate!=nil||projection!=nil||render!=nil||!strings.Contains(e.Error(),"unproved selected factory method reference"){t.Fatal("selected method in loader body not refused",e)}
     loadedMode=false
     if err=os.WriteFile(cursorFile,cursorBytes,0600);err!=nil{t.Fatal(err)}
     // The actual class accessor is in a separate source file and is not
     // in the interface-returning forwarding inventory. Only its body
     // changes; the checked class gate and complete chain stay identical.
-    changedGetter:=[]byte("package main\nfunc (r *Root) Kind() int { return r.kind+1 }\n")
+    changedGetter:=[]byte("package main\nfunc (r *Root) Kind() int { return r.otherKind }\n")
     if err=os.WriteFile(getterFile,changedGetter,0600);err!=nil{t.Fatal(err)}
     changed,changedProjection,changedRender,e=freshFactory()
     if e!=nil||changed==nil||changed.RootClassMethod.ID!=candidates[0].RootClassMethod.ID||
-        changed.RootClassMethod.BodySHA256==candidates[0].RootClassMethod.BodySHA256||
+        changed.RootClassMethod.BodySHA256==candidates[0].RootClassMethod.BodySHA256||changed.RootClassField.Field!="otherKind"||changed.RootClassField.Ordinal!=1||
+        changed.RootClassField.Type!="int"||changed.RootClassField.OwnerDeclarationSHA256!=candidates[0].RootClassField.OwnerDeclarationSHA256||
         changed.FactoryChainSHA256!=candidates[0].FactoryChainSHA256||changed.Factory.RootGate.GuardSHA256!=candidates[0].Factory.RootGate.GuardSHA256||
         changed.CandidateABI==candidates[0].CandidateABI||changedProjection==nil||changedProjection.ProjectionABI==projections[0].ProjectionABI||
         changedRender==nil||changedRender.ClassObservationABI==renders[0].ClassObservationABI{
         t.Fatal("accessor body-only edit must change source and class-observer ABI",e)
     }
+    // The actual getter's separate checked direct-field contract also
+    // refuses a selected method reference inside its own source body.
+    getterMethodValue:=[]byte("package main\nfunc (r *Root) Kind() int { selected:=(*Tree).alternate;_ = selected;return r.kind }\n")
+    if err=os.WriteFile(getterFile,getterMethodValue,0600);err!=nil{t.Fatal(err)}
+    if candidate,projection,render,e:=freshFactory();e==nil||candidate!=nil||projection!=nil||render!=nil||!strings.Contains(e.Error(),"unproved checked original root class accessor source"){t.Fatal("selected method in class accessor source accepted",e)}
+    // The same accessor source with a separately changed checked constant
+    // dependency must never issue a direct-field source/ABI credential.
+    dependentGetter:=[]byte("package main\nfunc (r *Root) Kind() int { return r.kind+ClassOffset }\n")
+    if err=os.WriteFile(getterFile,dependentGetter,0600);err!=nil{t.Fatal(err)}
+    offsetFile:=filepath.Join(root,"class_offset.go")
+    for _,offset:=range []string{"0","1"}{
+        if err=os.WriteFile(offsetFile,[]byte("package main\nconst ClassOffset="+offset+"\n"),0600);err!=nil{t.Fatal(err)}
+        if candidate,projection,render,e:=freshFactory();e==nil||candidate!=nil||projection!=nil||render!=nil||!strings.Contains(e.Error(),"unproved checked original root class accessor source"){t.Fatal("unbound checked cross-file class accessor dependency",e)}
+    }
+    if err=os.Remove(offsetFile);err!=nil{t.Fatal(err)}
     if err=os.WriteFile(getterFile,getterBytes,0600);err!=nil{t.Fatal(err)}
     restoredFactory,restoredProjection,restoredRender,e:=freshFactory()
     if e!=nil||restoredFactory==nil||restoredFactory.CandidateABI!=projections[0].FactorySourceABI||restoredProjection==nil||restoredProjection.ProjectionABI!=projections[0].ProjectionABI||restoredRender==nil||restoredRender.ClassObservationABI!=renders[0].ClassObservationABI{t.Fatal("restored fresh factory source",e)}
