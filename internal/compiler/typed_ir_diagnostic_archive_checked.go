@@ -68,6 +68,7 @@ type typedIRArchiveDiagnosticCheckedSource struct{
     SourceCalls *typedIRArchiveDiagnosticSourceCalls `json:"source_calls,omitempty"`
     SourceReferences *typedIRArchiveDiagnosticSourceReferences `json:"source_references,omitempty"`
     StartupRoots *typedIRArchiveDiagnosticStartupRoots `json:"startup_roots,omitempty"`
+    FocusedSourceCalls *typedIRArchiveDiagnosticFocusedCalls `json:"focused_source_calls,omitempty"`
 }
 
 type typedIRArchiveDiagnosticPhysicalFile struct{
@@ -256,13 +257,13 @@ func(q *typedIRArchiveDiagnosticOpaqueProof) verify(p *types.Package)error{
 func typedIRArchiveDiagnosticCheckSource(root string,profile typedIRGoEnvironment,rows map[string]typedIRSelectedListPackage,
     source map[string]bool,planned map[string]typedIRArchivedModulePin,direct map[string][]string,pin typedIRArchivedGraphPin,
     modules map[string]*typedIRArchivedModuleSnapshot,failedModules map[string]error,main string)*typedIRArchiveDiagnosticCheckedSource{
-    return typedIRArchiveDiagnosticCheckSourceWithCensus(root,profile,rows,source,planned,direct,pin,modules,failedModules,main,false)
+    return typedIRArchiveDiagnosticCheckSourceWithCensus(root,profile,rows,source,planned,direct,pin,modules,failedModules,main,false,"")
 }
 
 func typedIRArchiveDiagnosticCheckSourceWithCensus(root string,profile typedIRGoEnvironment,rows map[string]typedIRSelectedListPackage,
     source map[string]bool,planned map[string]typedIRArchivedModulePin,direct map[string][]string,pin typedIRArchivedGraphPin,
-    modules map[string]*typedIRArchivedModuleSnapshot,failedModules map[string]error,main string,censusOnly bool)*typedIRArchiveDiagnosticCheckedSource{
-    report,_:=typedIRArchiveCheckedSourceRegistryWithCensus(root,profile,rows,source,planned,direct,pin,modules,failedModules,main,censusOnly)
+    modules map[string]*typedIRArchivedModuleSnapshot,failedModules map[string]error,main string,censusOnly bool,focus string)*typedIRArchiveDiagnosticCheckedSource{
+    report,_:=typedIRArchiveCheckedSourceRegistryWithCensus(root,profile,rows,source,planned,direct,pin,modules,failedModules,main,censusOnly,focus)
     return report
 }
 
@@ -274,12 +275,12 @@ func typedIRArchiveDiagnosticCheckSourceWithCensus(root string,profile typedIRGo
 func typedIRArchiveCheckedSourceRegistry(root string,profile typedIRGoEnvironment,rows map[string]typedIRSelectedListPackage,
     source map[string]bool,planned map[string]typedIRArchivedModulePin,direct map[string][]string,pin typedIRArchivedGraphPin,
     modules map[string]*typedIRArchivedModuleSnapshot,failedModules map[string]error,main string)(result *typedIRArchiveDiagnosticCheckedSource,registry *typedIRLoader){
-    return typedIRArchiveCheckedSourceRegistryWithCensus(root,profile,rows,source,planned,direct,pin,modules,failedModules,main,false)
+    return typedIRArchiveCheckedSourceRegistryWithCensus(root,profile,rows,source,planned,direct,pin,modules,failedModules,main,false,"")
 }
 
 func typedIRArchiveCheckedSourceRegistryWithCensus(root string,profile typedIRGoEnvironment,rows map[string]typedIRSelectedListPackage,
     source map[string]bool,planned map[string]typedIRArchivedModulePin,direct map[string][]string,pin typedIRArchivedGraphPin,
-    modules map[string]*typedIRArchivedModuleSnapshot,failedModules map[string]error,main string,censusOnly bool)(result *typedIRArchiveDiagnosticCheckedSource,registry *typedIRLoader){
+    modules map[string]*typedIRArchivedModuleSnapshot,failedModules map[string]error,main string,censusOnly bool,focus string)(result *typedIRArchiveDiagnosticCheckedSource,registry *typedIRLoader){
     result=&typedIRArchiveDiagnosticCheckedSource{Schema:"go2rust-archive-diagnostic-checked-source/v1",CensusOnly:censusOnly,Packages:[]typedIRArchiveDiagnosticSourcePackage{}}
     // No incomplete scratch escapes if a source-only checker itself cannot
     // form the census. The ordinary first refusal is owned by the caller.
@@ -371,7 +372,10 @@ func typedIRArchiveCheckedSourceRegistryWithCensus(root string,profile typedIRGo
     result.Complete=true
     // A census-only receipt deliberately has no graph claims and never
     // returns a checked registry to any source-ownership acquisition.
-    if censusOnly{return result,nil}
+    if censusOnly{
+        if focus!=""{result.FocusedSourceCalls=typedIRArchiveDiagnosticFocusCalls(l,entries,physical,main,focus)}
+        return result,nil
+    }
     result.SourceCalls=typedIRArchiveDiagnosticCallSites(l,entries,physical,main)
     result.SourceReferences=typedIRArchiveDiagnosticReferenceCensus(l,entries,physical,main)
     result.StartupRoots=typedIRArchiveDiagnosticStartupRootCensus(l,profile,rows,direct,entries,physical,main)

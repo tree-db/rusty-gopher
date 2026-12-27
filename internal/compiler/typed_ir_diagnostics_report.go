@@ -13,7 +13,7 @@ import (
     "sort"
 )
 
-type typedIRDiagnosticOptions struct { Path, Scope string; ArchiveModuleLimit typedIRArchiveModuleLimit; ArchiveCensusOnly bool }
+type typedIRDiagnosticOptions struct { Path, Scope string; ArchiveModuleLimit typedIRArchiveModuleLimit; ArchiveCensusOnly bool; ArchiveFocus string }
 
 type typedIRDiagnosticFailure struct {
     Stage string `json:"stage"`
@@ -127,6 +127,7 @@ func prepareTypedIRDiagnostics(src,out string,opts typedIRDiagnosticOptions)(*ty
     if _,err:=opts.ArchiveModuleLimit.effective();err!=nil{return nil,err}
     if opts.ArchiveModuleLimit!=0&&(opts.Path==""||opts.Scope!="selected"){return nil,fmt.Errorf("expanded archive source requires selected ordinary diagnostics")}
     if opts.ArchiveCensusOnly&&opts.ArchiveModuleLimit==0{return nil,fmt.Errorf("archive admission census-only reporting requires the explicit expanded selected archive source profile")}
+    if opts.ArchiveFocus!=""&&(!opts.ArchiveCensusOnly||!typedIRArchiveDiagnosticFocusID(opts.ArchiveFocus)){return nil,fmt.Errorf("focused archive source calls require census-only reporting and an exact checked declaration ID")}
     if opts.Path==""{return nil,nil}
     if opts.Scope!="reachable"&&opts.Scope!="selected"{
         return nil,fmt.Errorf("diagnostic scope must be reachable or selected")
@@ -351,6 +352,7 @@ func(t *typedIRDiagnosticTxn) report(normal Reject)typedIRDiagnosticReport{
         t.checkArchivePaths()==nil&&typedIRRecheckMaintenanceModules(t.root,&t.modules)==nil{
         r.ArchiveAdmission=a
         if a.DiagnosticCensusOnly{r.Limits=append(r.Limits,"Explicit archive admission census-only reporting omits optional independent checked-source calls, references and startup roots; it grants no source, IR, provider or emission authority.")}
+        if a.DiagnosticFocus!=""{r.Limits=append(r.Limits,"Focused checked-source calls traverse bounded direct checked non-generic bodies only; opaque, dynamic, closure and unavailable targets remain explicit boundaries. No startup or runtime reachability proof.")}
         r.Limits=append(r.Limits,"Archive source admission is the independently measured normal preflight of this actual selected module/package roster. Module-blocked owners are not source checked; selected foreign metadata is observation only. Its optional separate diagnostic_checked_source census can identify actual Go-typechecked declarations, not IR or Rust compilation, and does not grant provider or manual authority.")
     }
     if err:=t.snapshot();err!=nil{

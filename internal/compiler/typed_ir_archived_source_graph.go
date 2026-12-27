@@ -521,7 +521,7 @@ func checkTypedIRArchivedSourceGraphWithModuleLimit(root string,profile typedIRG
 	}
 	if admission!=nil{admission.Complete=true}
 	if first!=nil{
-		if admission!=nil{admission.DiagnosticCheckedSource=typedIRArchiveDiagnosticCheckSourceWithCensus(root,profile,rows,source,planned,direct,pin,result.capturedModules,failedModules,main,admission.DiagnosticCensusOnly)}
+		if admission!=nil{admission.DiagnosticCheckedSource=typedIRArchiveDiagnosticCheckSourceWithCensus(root,profile,rows,source,planned,direct,pin,result.capturedModules,failedModules,main,admission.DiagnosticCensusOnly,admission.DiagnosticFocus)}
 		return nil,first
 	}
 	if len(localFiles) != len(pin.LocalSourceSHA) {
