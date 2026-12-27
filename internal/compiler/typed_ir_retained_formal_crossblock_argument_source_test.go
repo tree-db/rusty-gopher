@@ -20,11 +20,19 @@ import (
 // original ordinary retained source receipt, with the checked
 // branch orientation preserved.
 func TestTypedIRRetainedFormalShortCircuitArguments(t *testing.T){
- for _,tc:=range []struct{name,formal,args string;data,callable int;token token.Token; constants [2]int64; flags [2]bool}{
-  {"later-callable-after-and","ok bool,f func(int)int","tick(marks,1,false)&&tick(marks,2,true),copied",0,1,token.LAND,[2]int64{1,2},[2]bool{false,true}},
-  {"first-callable-before-or","f func(int)int,ok bool","copied,tick(marks,3,true)||tick(marks,4,false)",1,0,token.LOR,[2]int64{3,4},[2]bool{true,false}},
+ for _,tc:=range []struct{name,formal,args string;data,callable int;token token.Token; constants [2]int64; flags [2]bool;rowZero bool}{
+  {"later-callable-after-and","ok bool,f func(int)int","tick(marks,1,false)&&tick(marks,2,true),copied",0,1,token.LAND,[2]int64{1,2},[2]bool{false,true},false},
+  {"first-callable-before-or","f func(int)int,ok bool","copied,tick(marks,3,true)||tick(marks,4,false)",1,0,token.LOR,[2]int64{3,4},[2]bool{true,false},false},
+  {"later-callable-real-row-zero","ok bool,f func(int)int","tick(marks,5,true)&&tick(marks,6,false),copied",0,1,token.LAND,[2]int64{5,6},[2]bool{true,false},true},
  }{
   t.Run(tc.name,func(t *testing.T){
+   invokeSource:="result:=apply("+tc.args+")\n println(result,old[0],marks[1],(<-out).(uint16))"
+   if tc.rowZero{
+    // Branch into a genuinely separate non-reentered block. A bare
+    // println argument introduces no result-local declaration before
+    // the earliest independently checked operand producer.
+    invokeSource="if old[0]>0{println(apply("+tc.args+"))}\n println(old[0],marks[1],(<-out).(uint16))"
+   }
    p,b,_:=typedIRCheckedParentDynamicRegionCommand(t,`package main
 type Counter struct{ Rows []int }
 func(c Counter) Add(n int)int{c.Rows[0]+=n;return c.Rows[0]}
@@ -45,8 +53,7 @@ func main(){
  root:=c.Add
  copied:=root
  out:=make(chan any,1);go worker(out)
- result:=apply(`+tc.args+`)
- println(result,old[0],marks[1],(<-out).(uint16))
+ `+invokeSource+`
 }
 `)
    entry:=p.Function(p.Entry)
@@ -187,7 +194,8 @@ func main(){
    }
    // Discover the actual earliest evaluated original left operand
    // producer from its existing complete checked graph. The boundary
-   // is a real preceding physical instruction, not a source guess.
+   // is a real preceding physical instruction, except the genuine
+   // row-zero case whose checked first producer has no predecessor.
    footprint:=typedIRCheckedArgumentProducerFootprint(ix,binary.X,leftValue,typedIRStaticCallablePosition{decl.block,-1},invoke)
    if footprint==nil||len(footprint.physicalProducers)==0{t.Fatal("actual original left source producer footprint missing")}
    earliest:=footprint.end.index
@@ -196,7 +204,19 @@ func main(){
     if pos.index<earliest{earliest=pos.index}
    }
    boundary:=typedIRStaticCallablePosition{decl.block,earliest-1}
-   if boundary.index<0{t.Fatal("actual real preceding instruction boundary missing")}
+   if tc.rowZero{
+    first:=typedIRStaticCallablePosition{decl.block,0}
+    if earliest!=0||boundary.index!=-1||decl.block==entry.Entry||!frame.once(decl.block)||
+       !footprint.physicalProducers[first]||len(branch.Instrs)==0||
+       branch.Instrs[0].Op!=IRLoad||len(branch.Instrs[0].Results)!=1{
+     t.Fatal("actual first argument producer is not physical row zero in a distinct non-reentered block")
+    }
+    originalLeft,ok:=ix.producer(leftValue)
+    if !ok||len(originalLeft.Inputs)!=3||ix.positions[originalLeft.Inputs[0]]!=first||
+       branch.Instrs[0].Results[0]!=originalLeft.Inputs[0]{
+     t.Fatal("actual row-zero source audit-map producer must be used by the checked first operand")
+    }
+   }else if boundary.index<0{t.Fatal("actual real preceding instruction boundary missing")}
    footprint.after=boundary
    if !footprint.orderedEffectsFromActualBoundary(binary.X,true)||ix.explicitOriginFlow(nil,frame)==nil{
     t.Fatal("actual left physical/event order and existing checked CFG proof missing")
@@ -219,7 +239,7 @@ func main(){
     corridor.rows[sampled]=true // independently authenticated whole immutable source load above
     previous=sampled
    }
-   if !corridor.complete(ix,frame,boundary,invoke)||
+   if !corridor.completeFromBoundary(ix,frame,boundary,invoke,tc.rowZero)||
       !typedIRCheckedSameBlockInvocationConversionTail(ix,previous,invoke,nil,call){
     t.Fatal("actual independently complete all-path checked expression corridor and original invocation tail differs")
    }

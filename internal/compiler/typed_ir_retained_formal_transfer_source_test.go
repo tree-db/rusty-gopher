@@ -429,18 +429,32 @@ func main(){m:=map[int]int{1:4};out:=make(chan any,1);go worker(out);m[1]++;prin
    if sites!=1{t.Fatal("actual repeated transfer must have exactly one physical incoming direct site")}
   }
   closures,ok:=prepareTypedIRRegionImmediateClosures(b)
-  if row.name=="later-callable-formal"{
-   // This exact previously refused legal source is the intentional
-   // new later-position scope, not a relaxation of adjacent boundaries.
+  if row.name=="later-callable-formal"||row.name=="cross-block-transfer-arguments"{
+   // These exact previously refused legal sources are the intentional
+   // later-position or crossed expression scope, not a relaxation of
+   // adjacent boundaries.
+   argument:=1
+   if row.name=="cross-block-transfer-arguments"{argument=0}
    if !ok||closures==nil{t.Fatal("actual ordinary later callable source inventory missing")}
    edges,targets,good:=typedIRRegionImmediateMethodsWithClosures(b,closures)
    if !good||len(edges)!=2||len(targets)!=1||len(closures.retainedMethodCopies)!=1{
     t.Fatal("actual later callable origin and checked terminal edge differ")
    }
    for _,receipt:=range closures.retainedMethodCopies{
-    if receipt==nil||receipt.transfer==nil||receipt.transfer.argument!=1||
+    if receipt==nil||receipt.transfer==nil||receipt.transfer.argument!=argument||
        receipt.transfer.helper==nil||len(receipt.transfer.helper.Params)!=2||
-       receipt.transfer.formal!=receipt.transfer.helper.Params[1]{t.Fatal("actual checked later formal ABI identity differs")}
+       receipt.transfer.formal!=receipt.transfer.helper.Params[argument]{t.Fatal("actual checked original formal ABI identity differs")}
+    if row.name=="cross-block-transfer-arguments"{
+     edge:=receipt.transfer
+     owner:=p.Function(p.Entry)
+     if receipt.owner!=owner||edge.load.block==edge.call.block||
+        edge.load.block==0||edge.call.block==0{t.Fatal("actual existing first callable crosses the checked short-circuit argument")}
+     index:=newTypedIRStaticCallableIndex(b,owner,newTypedIRRecursiveMethodFileIndex(p))
+     call:=owner.Blocks[edge.call.block].Instrs[edge.call.index]
+     if index==nil||!index.dominates(edge.load,edge.call)||len(call.Inputs)!=2||
+        index.positions[call.Inputs[0]]!=edge.load||index.positions[call.Inputs[1]].block!=edge.call.block||
+        index.positions[call.Inputs[1]].index!=0{t.Fatal("actual existing first callable and real merged boolean evaluation differ")}
+    }
    }
    plan,e:=prepareTypedIRSharedPointers(p,q)
    if e!=nil||plan==nil||plan.region==nil||!plan.emptyInterface{t.Fatal("actual later formal ordinary/shared ownership missing",e)}
