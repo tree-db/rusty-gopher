@@ -197,10 +197,18 @@ def predict_native(repo,root,writer,selected):
     actual_ids=sorted({p["FileID"] for x in logical for p in x["Arena"]})
     need(actual_ids==[0x80000001],"different actual ordinary summary file IDs")
     index=regular(root/"index.db")
+    def valid_page(b,id):
+        return len(b)==4096 and struct.unpack_from("<Q",b)[0]==id and zlib.crc32(b[:8]+bytes(4)+b[12:])==struct.unpack_from("<I",b,8)[0]
     def page(id):
-        b=index[id*4096:(id+1)*4096];need(len(b)==4096 and struct.unpack_from("<Q",b)[0]==id and zlib.crc32(b[:8]+b"\\0"*4+b[12:])==struct.unpack_from("<I",b,8)[0],"different actual index page ID/CRC")
+        b=index[id*4096:(id+1)*4096];need(valid_page(b,id),"different actual index page ID/CRC")
         return b
-    root_record=page(selected["root"][2]);need(struct.unpack_from("<QQ",root_record,48)==tuple(selected["root"][3:5]),"different physical selected root records")
+    root_id=selected["root"][2];root_record=page(root_id)
+    need(struct.unpack_from("<QQ",root_record,48)==tuple(selected["root"][3:5]),"different physical selected root records")
+    corrupt=bytearray(root_record);corrupt[-1]^=1
+    page_crc_controls={"actual_selected_page_valid":valid_page(root_record,root_id),
+                       "copied_corrupted_page_refused":not valid_page(bytes(corrupt),root_id),
+                       "copied_wrong_lane_refused":zlib.crc32(root_record[:8]+bytes([92,48])*4+root_record[12:])!=struct.unpack_from("<I",root_record,8)[0]}
+    need(all(page_crc_controls.values()),"different independent copied page CRC controls")
     # The independently retained selected root evidence gives actual primary
     # user/system roots. Report actual system-root physical type/count rather
     # than assuming empty system content; exact expected ordinary set uses
@@ -213,7 +221,7 @@ def predict_native(repo,root,writer,selected):
     # system root there are no extra roots/records; the exact 298 count
     # independently distinguishes four summary reads from 597 payload rows.
     return {"expected_ordinary_file_ids":actual_ids,"nested_value_pointer_rows":sum(len(x["Arena"]) for x in logical),
-            "physical_summary_pointers":[len(x["Arena"]) for x in logical],"empty_system_root":empty_system,"expected_summary_records_if_empty_system":298 if empty_system else None,"system_root_page":{"type":struct.unpack_from("<H",system,12)[0],"count":struct.unpack_from("<H",system,14)[0],"pin":pin(system)},
+            "physical_summary_pointers":[len(x["Arena"]) for x in logical],"index_page_crc_controls":page_crc_controls,"empty_system_root":empty_system,"expected_summary_records_if_empty_system":298 if empty_system else None,"system_root_page":{"type":struct.unpack_from("<H",system,12)[0],"count":struct.unpack_from("<H",system,14)[0],"pin":pin(system)},
             "actual_prior_stored_children":selected["children"],"primary_leaf_file_excluded_by_original_collectors":0xff800001}
 def verify_actual(raw,prediction):
     actual=[json.loads(line) for line in raw.splitlines()]

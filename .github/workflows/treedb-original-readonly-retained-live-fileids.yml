@@ -34,7 +34,7 @@ jobs:
           test "$(git rev-parse HEAD^2)" = "$EVENT_HEAD"
           test "$(git rev-parse HEAD^{tree})" = "$(git rev-parse "$EVENT_HEAD^{tree}")"
           test "$(git diff --name-only --no-renames HEAD^1 HEAD | LC_ALL=C sort)" = "$(printf '%s\n' '.github/workflows/treedb-original-readonly-retained-live-fileids.yml' 'scripts/verify/qualify-treedb-original-readonly-retained-live-fileids.py' | LC_ALL=C sort)"
-          test "$(git hash-object scripts/verify/qualify-treedb-original-readonly-retained-live-fileids.py)" = 'a48021aac983645ea61e24b6d09c9186f950bd5c'
+          test "$(git hash-object scripts/verify/qualify-treedb-original-readonly-retained-live-fileids.py)" = '0c6738483a656a07c848805e3750eb200f628b82'
           test "$(git hash-object docs/evidence/treedb-valuelog-file-summary-hybrid-2026-12-27/PROVENANCE.json)" = '108517986d0e37ebf7b94ecc85226b7170154414'
           test "$(git hash-object scripts/verify/capture-treedb-original597-full-readonly-native.py)" = 'a8b594fd781bad939a1a7baef6a7ea90dde18294'
           test "$(git hash-object scripts/verify/capture-treedb-root-record-native-baseline.py)" = '0e6065af563178dba168a7ecb86dc03d52263f78'
