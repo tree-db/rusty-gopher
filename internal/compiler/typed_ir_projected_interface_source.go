@@ -288,6 +288,18 @@ func typedIRProjectedInterfaceSourceFor(p *IRProgram,q *typedIRInterfacePlanner,
         NeedsIndependentOwnerAndClassAdmission:true,program:p,planner:q},nil
 }
 
+// The actual renderer uses the instruction carrier and storage form,
+// not merely the SSA result table. Authenticate both before issuing
+// a source receipt.
+func typedIRProjectedInterfaceBoxTarget(p *IRProgram,op IRInstr,result IRValueID,target types.Type)bool{
+    return op.Op==IRBox&&len(op.Results)==1&&op.Results[0]==result&&len(op.Inputs)==1&&op.Symbol==0&&len(op.Places)==0&&
+        typedIRArchivedOwnerProjectionSame(typedIRArchivedOwnerProjectionType(p,op.Type),target)
+}
+func typedIRProjectedInterfaceValueZero(p *IRProgram,op IRInstr,result IRValueID,target types.Type)bool{
+    return op.Op==IRZero&&len(op.Results)==1&&op.Results[0]==result&&len(op.Inputs)==0&&op.Symbol==0&&len(op.Places)==0&&
+        typedIRArchivedOwnerProjectionSame(typedIRArchivedOwnerProjectionType(p,op.Type),target)
+}
+
 func typedIRProjectedInterfaceParentIR(f *typedIRProjectedInterfaceFrame,spec typedIRProjectedInterfaceSourceSpec,guard *ast.IfStmt,or,nilCmp *ast.BinaryExpr,guarded,ret *ast.ReturnStmt,
     delegate *typedIRArchivedOwnerProjectionIRCall,public,wide,errType types.Type)(IRBlockID,IRBlockID,error){
     fail:=func(reason string)(IRBlockID,IRBlockID,error){return 0,0,fmt.Errorf("projected interface parent IR: %s",reason)}
@@ -334,9 +346,19 @@ func typedIRProjectedInterfaceParentIR(f *typedIRProjectedInterfaceFrame,spec ty
     for _,use:=range leftUses{if !wantLeft[use]{return fail("unexpected nil test consumer")};delete(wantLeft,use)}
     mark(typedIRArchivedOwnerProjectionActualInstr{skip,0,a});mark(typedIRArchivedOwnerProjectionActualInstr{rhs,closed.i+1,z})
     tmp:=frame.Places[a.Places[0]]
-    if tmp.Kind!=IRPlaceSymbol||tmp.Symbol==0||p.Symbols[tmp.Symbol].Global||
+    if tmp.Kind!=IRPlaceSymbol||tmp.Symbol==0||int(tmp.Symbol)>=len(p.Symbols)||
         !typedIRArchivedOwnerProjectionSame(typedIRArchivedOwnerProjectionType(p,tmp.Type),types.Typ[types.Bool]){
         return fail("actual ordinary local boolean temporary")
+    }
+    tempRow:=p.Symbols[tmp.Symbol];localCount:=0
+    for _,id:=range frame.Locals{if id==tmp.Symbol{localCount++}}
+    if tempRow.Global||tempRow.Object!=nil||tempRow.Kind!=IRSymbolVar||tempRow.Package!=frame.Package||
+        tempRow.Span!=p.SpanNode(or)||tempRow.Name!=fmt.Sprintf("tmp_%d",tmp.Symbol)||localCount!=1||
+        !typedIRArchivedOwnerProjectionSame(typedIRArchivedOwnerProjectionType(p,tempRow.Type),types.Typ[types.Bool]){
+        return fail("actual fresh generated OR temporary with no source object")
+    }
+    for _,group:=range [][]IRSymbolID{frame.Params,frame.Results,frame.Captures,frame.CapturedCells,[]IRSymbolID{frame.Receiver}}{
+        for _,id:=range group{if id==tmp.Symbol{return fail("actual fresh generated OR temporary is not a source frame slot")}}
     }
     declared,zeroed,initialized:=-1,-1,-1
     for j,op:=range frame.Blocks[nilTest.b].Instrs{
@@ -344,13 +366,15 @@ func typedIRProjectedInterfaceParentIR(f *typedIRProjectedInterfaceFrame,spec ty
         if op.Span!=p.SpanNode(or){return fail("unexpected original instruction before nil branch")}
         switch op.Op{
         case IRDeclare:
-            if declared!=-1||op.Symbol!=tmp.Symbol||!typedIRArchivedOwnerProjectionSame(typedIRArchivedOwnerProjectionType(p,op.Type),types.Typ[types.Bool]){
+            if declared!=-1||op.Symbol!=tmp.Symbol||len(op.Inputs)!=0||len(op.Results)!=0||len(op.Places)!=0||
+                !typedIRArchivedOwnerProjectionSame(typedIRArchivedOwnerProjectionType(p,op.Type),types.Typ[types.Bool]){
                 return fail("actual OR temporary declaration")
             }
             declared=j
         case IRZero:
-            if zeroed!=-1||len(op.Results)!=1||!typedIRArchivedOwnerProjectionSame(typedIRArchivedOwnerProjectionValueType(p,frame,op.Results[0]),types.Typ[types.Bool]){
-                return fail("actual OR temporary zero")
+            if zeroed!=-1||len(op.Results)!=1||!typedIRProjectedInterfaceValueZero(p,op,op.Results[0],types.Typ[types.Bool])||
+                !typedIRArchivedOwnerProjectionSame(typedIRArchivedOwnerProjectionValueType(p,frame,op.Results[0]),types.Typ[types.Bool]){
+                return fail("actual pure OR temporary zero")
             }
             zeroed=j
         case IRStore:
@@ -387,6 +411,8 @@ func typedIRProjectedInterfaceParentIR(f *typedIRProjectedInterfaceFrame,spec ty
         return fail("actual original failure return")
     }
     pubZero,errorBox:=f.rows[failure.Inputs[0]],f.rows[failure.Inputs[1]]
+    if !typedIRProjectedInterfaceValueZero(p,pubZero.op,failure.Inputs[0],public){return fail("actual pure public return zero")}
+    if !typedIRProjectedInterfaceBoxTarget(p,errorBox.op,failure.Inputs[1],errType){return fail("actual error box instruction target")}
     if pubZero.b!=yes||errorBox.b!=yes||pubZero.op.Op!=IRZero||errorBox.op.Op!=IRBox||len(errorBox.op.Inputs)!=1||
         !typedIRArchivedOwnerProjectionSame(typedIRArchivedOwnerProjectionValueType(p,frame,failure.Inputs[0]),public)||
         !typedIRArchivedOwnerProjectionSame(typedIRArchivedOwnerProjectionValueType(p,frame,failure.Inputs[1]),errType){
@@ -405,6 +431,8 @@ func typedIRProjectedInterfaceParentIR(f *typedIRProjectedInterfaceFrame,spec ty
     db:=delegate.Call.Block;out:=frame.Blocks[db].Term
     if out.Kind!=IRReturn||out.UseResultSlots||out.Span!=p.SpanNode(ret)||len(out.Inputs)!=2{return fail("actual original successful return")}
     rebox,nilErr:=f.rows[out.Inputs[0]],f.rows[out.Inputs[1]]
+    if !typedIRProjectedInterfaceBoxTarget(p,rebox.op,out.Inputs[0],public){return fail("actual public box instruction target")}
+    if !typedIRProjectedInterfaceValueZero(p,nilErr.op,out.Inputs[1],errType){return fail("actual pure nil error return zero")}
     if rebox.b!=db||nilErr.b!=db||rebox.i<=delegate.Call.Instruction||nilErr.i<=delegate.Call.Instruction||
         rebox.op.Op!=IRBox||len(rebox.op.Inputs)!=1||rebox.op.Inputs[0]!=delegate.Results[0]||nilErr.op.Op!=IRZero||
         !typedIRArchivedOwnerProjectionSame(typedIRArchivedOwnerProjectionValueType(p,frame,out.Inputs[0]),public)||
@@ -461,6 +489,9 @@ func typedIRProjectedInterfaceLowerIR(f *typedIRProjectedInterfaceFrame,spec typ
         if !ok||!rok||record.NumFields()!=sig.Params().Len()+1||len(literal.Elts)!=record.NumFields()||
             len(frame.Params)!=sig.Params().Len(){return bad("actual closed source constructor for parent and unchanged formals")}
         ctor,e:=f.sourceOp(address,IRComposite);if e!=nil{return empty,e};mark(ctor)
+        if !typedIRArchivedOwnerProjectionSame(typedIRArchivedOwnerProjectionType(p,ctor.op.Type),types.NewPointer(n)){
+            return bad("actual concrete pointer allocation instruction type")
+        }
         if len(ctor.op.Results)!=1||len(ctor.op.Inputs)!=len(literal.Elts)||len(ctor.op.CompositeKeys)!=len(literal.Elts)||
             !typedIRArchivedOwnerProjectionSame(typedIRArchivedOwnerProjectionValueType(p,frame,ctor.op.Results[0]),types.NewPointer(n))||
             !typedIRProjectedInterfaceEmptyPath(frame,target,ctor.b){return bad("actual expected branch reaches only selected constructor")}
@@ -503,6 +534,7 @@ func typedIRProjectedInterfaceLowerIR(f *typedIRProjectedInterfaceFrame,spec typ
             return bad("actual original alternative return")
         }
         box:=f.rows[term.Inputs[0]];mark(box)
+        if !typedIRProjectedInterfaceBoxTarget(p,box.op,term.Inputs[0],wide){return bad("actual wide box instruction target")}
         if box.b!=ctor.b||box.i<=ctor.i||box.op.Op!=IRBox||len(box.op.Inputs)!=1||box.op.Inputs[0]!=ctor.op.Results[0]||
             !typedIRArchivedOwnerProjectionSame(typedIRArchivedOwnerProjectionValueType(p,frame,term.Inputs[0]),wide)||
             !typedIRArchivedOwnerProjectionOneUse(frame,ctor.op.Results[0],typedIRArchivedOwnerProjectionUse{box.b,box.i,"input",0})||
@@ -585,7 +617,12 @@ func typedIRProjectedInterfaceCallerStore(p *IRProgram,f *IRFunction,info *types
     declared:=0
     var written IRValueID
     for _,bb:=range f.Blocks[1:]{for j,i:=range bb.Instrs{
-        if i.Op==IRDeclare&&i.Symbol==symbol{
+        if i.Symbol==symbol{
+            if i.Op!=IRDeclare{return fail("unaccounted symbol-based caller local operation")}
+            if len(i.Inputs)!=0||len(i.Results)!=0||len(i.Places)!=0||
+                !typedIRArchivedOwnerProjectionSame(typedIRArchivedOwnerProjectionType(p,i.Type),local.Type()){
+                return fail("unexpected actual caller local declaration form")
+            }
             declared++
             if bb.ID==block{declareAt=j}
         }
@@ -637,6 +674,15 @@ func typedIRProjectedInterfaceAdapters(p *IRProgram,q *typedIRInterfacePlanner,p
             m,e:=irInterfaceMethodObject(p,op.Symbol);if e!=nil{return e}
             plan,e:=q.MethodFor(public,m);if e!=nil{return e}
             if plan.Method==0||!q.demanded[plan.Method]{return fail("actual demanded public method key")}
+            if plan.Signature==nil||len(op.Inputs)!=1+plan.Signature.Params().Len()||len(op.Results)!=plan.Signature.Results().Len(){
+                return fail("actual public method consumer argument and result arity")
+            }
+            for j,v:=range op.Inputs[1:]{if !typedIRArchivedOwnerProjectionSame(typedIRArchivedOwnerProjectionValueType(p,f,v),plan.Signature.Params().At(j).Type()){
+                return fail("actual public method consumer argument type")
+            }}
+            for j,v:=range op.Results{if !typedIRArchivedOwnerProjectionSame(typedIRArchivedOwnerProjectionValueType(p,f,v),plan.Signature.Results().At(j).Type()){
+                return fail("actual public method consumer result type")
+            }}
             if old:=methods[plan.Method];old!=nil&&old!=m{return fail("different same-key checked public method")}
             methods[plan.Method]=m
             consumer,e:=sourceCall(op.Span);if e!=nil{return e}

@@ -20,35 +20,35 @@ func (Status) Error() string {return "inactive"}
 type View interface { Value() int }
 type Full interface { View; Extra() int }
 type Machine struct { serial int; reverse bool }
-type Forward struct { parent *Machine; x,y int }
-type Reverse struct { y int; parent *Machine; x int }
+type Forward struct { parent *Machine; x,y int; flag bool }
+type Reverse struct { y int; parent *Machine; x int; flag bool }
 func (x *Forward) Value() int {return x.parent.serial + 2*x.x + x.y}
 func (x *Forward) Extra() int {return x.y}
 func (x *Reverse) Value() int {return x.parent.serial - 2*x.x - x.y}
 func (x *Reverse) Extra() int {return x.x}
-func (m *Machine) Build(x,y int) Full {
-    if m.reverse {return &Reverse{y:y,parent:m,x:x}}
-    return &Forward{parent:m,x:x,y:y}
+func (m *Machine) Build(x,y int,flag bool) Full {
+    if m.reverse {return &Reverse{y:y,parent:m,x:x,flag:flag}}
+    return &Forward{parent:m,x:x,y:y,flag:flag}
 }
 type Gate struct { stopped bool; machine *Machine }
 func NewGate(serial int,reverse bool) *Gate {return &Gate{machine:&Machine{serial:serial,reverse:reverse}}}
-func (g *Gate) Open(x,y int)(View,error){
+func (g *Gate) Open(x,y int,flag bool)(View,error){
     if g==nil||g.stopped {return nil,Status(7)}
-    return g.machine.Build(x,y),nil
+    return g.machine.Build(x,y,flag),nil
 }
 func main(){
     a,b:=NewGate(20,false),NewGate(40,true)
-    first,e:=a.Open(3,4)
+    first,e:=a.Open(3,4,true)
     var distractor View
     *(&distractor)=nil
     println(first!=nil,e==nil,first.Value())
-    second,e:=b.Open(5,6)
+    second,e:=b.Open(5,6,false)
     println(second!=nil,e==nil,second.Value())
     a.stopped=true
-    first,e=a.Open(7,8)
+    first,e=a.Open(7,8,true)
     println(first==nil,e!=nil)
     var absent *Gate
-    second,e=absent.Open(9,10)
+    second,e=absent.Open(9,10,false)
     println(second==nil,e!=nil)
 }
 `
@@ -91,9 +91,10 @@ func main(){
     }
     fr,rr:=forward.Underlying().(*types.Struct),reverse.Underlying().(*types.Struct)
     if receipt.Selected.ParentField!=fr.Field(0)||receipt.Alternate.ParentField!=rr.Field(1)||
-        len(receipt.Selected.FormalFields)!=2||len(receipt.Alternate.FormalFields)!=2||
+        len(receipt.Selected.FormalFields)!=3||len(receipt.Alternate.FormalFields)!=3||
         receipt.Selected.FormalFields[0]!=fr.Field(1)||receipt.Selected.FormalFields[1]!=fr.Field(2)||
-        receipt.Alternate.FormalFields[0]!=rr.Field(2)||receipt.Alternate.FormalFields[1]!=rr.Field(0){
+        receipt.Alternate.FormalFields[0]!=rr.Field(2)||receipt.Alternate.FormalFields[1]!=rr.Field(0)||
+        receipt.Selected.FormalFields[2]!=fr.Field(3)||receipt.Alternate.FormalFields[2]!=rr.Field(3){
         t.Fatal("actual original owner and distinct keyed formal mapping",receipt)
     }
     if v:=receipt.Selected.AdapterSymbols;len(v)!=1{t.Fatal("actual selected method adapter")}
@@ -126,7 +127,7 @@ func main(){
     checkMutation("swap original formals","constructor operand",func()func(){
         for at:=range lower.Blocks[receipt.Selected.Block].Instrs{
             op:=&lower.Blocks[receipt.Selected.Block].Instrs[at]
-            if op.Op==IRComposite&&len(op.Inputs)==3{
+            if op.Op==IRComposite&&len(op.Inputs)==4{
                 op.Inputs[1],op.Inputs[2]=op.Inputs[2],op.Inputs[1]
                 return func(){op.Inputs[1],op.Inputs[2]=op.Inputs[2],op.Inputs[1]}
             }
@@ -143,6 +144,100 @@ func main(){
         }
         t.Fatal("actual selected guard sentinel");return func(){}
     })
+    // Redirect only the actual compiler OR temporary declaration
+    // and place symbols to the real same-typed forwarded bool formal.
+    // The generic verifier accepts frame-owned symbols; the semantic
+    // receipt must refuse modifying the source formal before sampling.
+    if len(parent.Params)!=3||!types.Identical(p.Symbols[parent.Params[2]].Object.Type(),types.Typ[types.Bool]){
+        t.Fatal("actual forwarded bool formal")
+    }
+    checkMutation("source formal substituted for OR temporary","fresh generated OR temporary",func()func(){
+        var decl *IRInstr
+        for at:=range parent.Blocks[parent.Entry].Instrs{
+            op:=&parent.Blocks[parent.Entry].Instrs[at]
+            if op.Op==IRDeclare&&op.Symbol!=0&&p.Symbols[op.Symbol].Object==nil{
+                if decl!=nil{t.Fatal("actual unique OR generated temp declaration")}
+                decl=op
+            }
+        }
+        if decl==nil{t.Fatal("actual OR generated local")}
+        saved:=decl.Symbol
+        var slots []IRPlaceID
+        for i:=range parent.Places{
+            place:=&parent.Places[i]
+            if place.Kind==IRPlaceSymbol&&place.Symbol==saved{slots=append(slots,place.ID);place.Symbol=parent.Params[2]}
+        }
+        if len(slots)==0{t.Fatal("actual OR temp places")}
+        decl.Symbol=parent.Params[2]
+        return func(){decl.Symbol=saved;for _,id:=range slots{parent.Places[id].Symbol=saved}}
+    })
+    checkMutation("OR initialization storage zero","pure OR temporary zero",func()func(){
+        for at:=range parent.Blocks[parent.Entry].Instrs{
+            op:=&parent.Blocks[parent.Entry].Instrs[at]
+            if op.Op==IRZero&&len(op.Results)==1&&types.Identical(p.Types[parent.Values[op.Results[0]].Type].Go,types.Typ[types.Bool]){
+                saved:=op.Symbol;op.Symbol=parent.Params[2]
+                return func(){op.Symbol=saved}
+            }
+        }
+        t.Fatal("actual OR boolean value-only zero")
+        return func(){}
+    })
+    // Actual renderer targets are separate from the result table:
+    // mutate each instruction Type without changing its SSA result.
+    targetType:=func(wantType types.Type)IRTypeID{
+        for _,row:=range p.Types{if row.ID!=0&&row.Go!=nil&&types.Identical(row.Go,wantType){return row.ID}}
+        t.Fatal("existing actual type row",wantType);return 0
+    }
+    valueProducer:=func(f *IRFunction,v IRValueID)*IRInstr{
+        var found *IRInstr
+        for bi:=range f.Blocks{for at:=range f.Blocks[bi].Instrs{
+            op:=&f.Blocks[bi].Instrs[at]
+            for _,out:=range op.Results{if out==v{
+                if found!=nil{t.Fatal("actual unique value producer",v)}
+                found=op
+            }}
+        }}
+        if found==nil{t.Fatal("actual producer missing",v)}
+        return found
+    }
+    publicType:=targetType(named("View"))
+    wideType:=targetType(named("Full"))
+    errorType:=targetType(types.Universe.Lookup("error").Type())
+    failureTerm,successTerm:=parent.Blocks[receipt.GuardReturn].Term,parent.Blocks[receipt.DelegatedReturn].Term
+    for _,row:=range []struct{label,want string;f *IRFunction;v IRValueID;wrong IRTypeID}{
+        {"guard error box target","error box instruction target",parent,failureTerm.Inputs[1],publicType},
+        {"success public box target","public box instruction target",parent,successTerm.Inputs[0],wideType},
+        {"selected wide box target","wide box instruction target",lower,receipt.Selected.Box,publicType},
+        {"alternate wide box target","wide box instruction target",lower,receipt.Alternate.Box,errorType},
+    }{
+        checkMutation(row.label,row.want,func()func(){
+            op:=valueProducer(row.f,row.v)
+            if op.Op!=IRBox||op.Type==row.wrong{t.Fatal("actual box target to mutate",op)}
+            saved:=op.Type;op.Type=row.wrong
+            return func(){op.Type=saved}
+        })
+    }
+    for _,alt:=range []typedIRProjectedInterfaceAlternative{receipt.Selected,receipt.Alternate}{
+        checkMutation("candidate pointer allocation type","concrete pointer allocation instruction type",func()func(){
+            box:=valueProducer(lower,alt.Box)
+            ctor:=valueProducer(lower,box.Inputs[0])
+            wrong:=targetType(alt.Concrete)
+            if ctor.Op!=IRComposite||ctor.Type==wrong{t.Fatal("actual pointer allocation instruction")}
+            saved:=ctor.Type;ctor.Type=wrong
+            return func(){ctor.Type=saved}
+        })
+    }
+    for _,row:=range []struct{label,want string;v IRValueID}{
+        {"guard zero storage destination","pure public return zero",failureTerm.Inputs[0]},
+        {"success zero storage destination","pure nil error return zero",successTerm.Inputs[1]},
+    }{
+        checkMutation(row.label,row.want,func()func(){
+            op:=valueProducer(parent,row.v)
+            if op.Op!=IRZero||op.Symbol!=0{t.Fatal("actual pure return zero")}
+            op.Symbol=parent.Params[2]
+            return func(){op.Symbol=0}
+        })
+    }
     // An unrelated address/indirect write exists between the original
     // wrapper store and the first consumer. Redirect that existing
     // actual pointer sample to the same-typed first-result local:
@@ -203,6 +298,34 @@ func main(){
         indirectStore.Places=append(append([]IRPlaceID(nil),places...),firstPlace)
         indirectStore.Inputs=append(append([]IRValueID(nil),inputs...),inputs[0])
         return func(){indirectStore.Places=places;indirectStore.Inputs=inputs}
+    })
+    checkMutation("symbol-form zero clobbers caller result","unaccounted symbol-based caller local operation",func()func(){
+        bb:=&mainFrame.Blocks[addressBlock]
+        saved:=bb.Instrs
+        zero:=IRInstr{Op:IRZero,Symbol:firstSymbol,Type:p.Symbols[firstSymbol].Type,Span:address.Span}
+        next:=append(append([]IRInstr(nil),saved[:addressAt]...),zero)
+        bb.Instrs=append(next,saved[addressAt:]...)
+        return func(){bb.Instrs=saved}
+    })
+    checkMutation("extra actual public method argument","public method consumer argument and result arity",func()func(){
+        var scalar IRValueID
+        for bi:=range mainFrame.Blocks{
+            bb:=&mainFrame.Blocks[bi]
+            for at:=range bb.Instrs{
+                op:=&bb.Instrs[at]
+                if op.Op==IRConst&&len(op.Results)==1&&types.Identical(p.Types[mainFrame.Values[op.Results[0]].Type].Go,types.Typ[types.Int]){
+                    scalar=op.Results[0]
+                }
+                if op.Op==IRCallInterface&&scalar!=0{
+                    saved:=op.Inputs
+                    op.Inputs=append(append([]IRValueID(nil),saved...),scalar)
+                    return func(){op.Inputs=saved}
+                }
+            }
+            scalar=0
+        }
+        t.Fatal("actual same-block integer and public method call")
+        return func(){}
     })
     // The original verified source receipt is reconstructed after each
     // mutation has been restored. No retained acceptance token survives.
