@@ -24,6 +24,8 @@ type typedIRSlicesSortCall struct {
 	params    [2]IRTypeID
 	elem      IRTypeID
 	binarySearch bool
+	scalarSort bool
+	linearSearch typedIRSlicesLinearSearch
 	basic types.BasicKind // only for the direct scalar BinarySearch operation
 }
 
@@ -49,7 +51,7 @@ func typedIRSlicesSortCandidate(s *preparedTypedIRStock, id IRSymbolID) (*types.
 	row := p.Symbols[id]
 	fn, _ := row.Object.(*types.Func)
 	if fn == nil || fn.Pkg() == nil || fn.Pkg().Path() != "slices" ||
-		(fn.Name() != "SortFunc" && fn.Name() != "BinarySearch") || !p.StockPaths[fn.Pkg().Path()] || p.packageIDs[fn.Pkg()] != 0 {
+		(fn.Name() != "SortFunc" && fn.Name() != "BinarySearch" && fn.Name() != "Index" && fn.Name() != "Contains" && fn.Name() != "Sort") || !p.StockPaths[fn.Pkg().Path()] || p.packageIDs[fn.Pkg()] != 0 {
 		return nil, nil
 	}
 	stock, err := s.owner.actualStockPackage("slices")
@@ -71,6 +73,8 @@ func typedIRSlicesSortActual(s *preparedTypedIRStock,
 	i IRInstr, fn *types.Func) (typedIRSlicesSortCall, error) {
 	var out typedIRSlicesSortCall
 	if fn.Name()=="BinarySearch" { return typedIRSlicesBinarySearchActual(s,i,fn) }
+	if fn.Name()=="Index"||fn.Name()=="Contains"{return typedIRSlicesLinearSearchActual(s,i,fn)}
+	if fn.Name()=="Sort"{return typedIRSlicesScalarSortActual(s,i,fn)}
 	p := s.program
 	row := p.Symbols[i.Symbol]
 	if err := s.checkExternalInstance(i); err != nil {
@@ -225,6 +229,8 @@ func (p *preparedTypedIRSlicesSort) checkSite(f *IRFunction, i IRInstr,
 	if !found || p.owner != c.origin.Pkg() {
 		return fmt.Errorf("stock SortFunc lacks actual direct source import")
 	}
+	if c.scalarSort{return typedIRSlicesScalarSortSite(program,f,i,c)}
+	if c.linearSearch!=0{return typedIRSlicesLinearSearchSite(program,f,i,c)}
 	if c.binarySearch{
         if i.Op!=IRCall||i.Token!=0||i.Constant!=nil||i.BoundMask!=0||len(i.CompositeKeys)!=0||len(i.SelectCases)!=0||i.SelectDefault||i.Index!=0||
             len(i.Inputs)!=2||(len(i.Results)!=0&&len(i.Results)!=2){
@@ -347,7 +353,7 @@ func scanTypedIRSlicesSort(s *preparedTypedIRStock,
 			return nil, err
 		}
 		p.inventory = inventory
-		for _,call:=range p.calls{if call.binarySearch{
+		for _,call:=range p.calls{if call.binarySearch||call.scalarSort{
 			p.cmpInventory,err=authenticateTypedIRStockInventory(s.profile,typedIRStockCmpSourceSpec())
 			if err!=nil{return nil,err};break
 		}}
@@ -452,9 +458,11 @@ func (p *preparedTypedIRSlicesSort) recheck(s *preparedTypedIRStock) error {
 
 func (p *preparedTypedIRSlicesSort) callExpr(e irRustEmitter,
 	c typedIRSlicesSortCall, args []string) (string, error) {
+	if c.scalarSort{return typedIRSlicesScalarSortExpr(args)}
 	if len(args) != 2 {
 		return "", fmt.Errorf("different stock SortFunc actual argument arity")
 	}
+	if c.linearSearch!=0{return typedIRSlicesLinearSearchExpr(c,args)}
 	if c.binarySearch{
         // Sample the checked descriptor and target exactly once. The
         // lower-bound midpoint cannot overflow (0 <= lo <= hi <= len).
@@ -493,7 +501,8 @@ func (p *preparedTypedIRSlicesSort) instruction(e irRustEmitter, i IRInstr) (str
 	}
 	switch i.Op {
 	case IRCall:
-		args := []string{"(" + e.value(i.Inputs[0]) + ").clone()", "(" + e.value(i.Inputs[1]) + ").clone()"}
+		args := []string{"(" + e.value(i.Inputs[0]) + ").clone()"}
+		if !c.scalarSort{args=append(args,"("+e.value(i.Inputs[1])+").clone()")}
 		expr, err := p.callExpr(e, c, args)
 		if err != nil {
 			return "", true, err
@@ -539,6 +548,6 @@ func (p *preparedTypedIRSlicesSort) assets(s *preparedTypedIRStock,
 	// A direct scalar search is inline Rust; only actual SortFunc
     // usage needs the existing native SortFunc module. The final source
     // and call-ledger revalidation above is required in either case.
-    for _,call:=range p.calls{if !call.binarySearch{return typedIRSlicesSortRuntime,nil}}
+    for _,call:=range p.calls{if !call.binarySearch&&!call.scalarSort&&call.linearSearch==0{return typedIRSlicesSortRuntime,nil}}
     return nil,nil
 }

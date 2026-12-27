@@ -561,6 +561,12 @@ func(d *typedIRFmtDomain) directSprintPack(call IRInstr)error{
         if !ok{return fmt.Errorf("fmt.Sprint currently requires predeclared scalar operands")}
         switch basic.Kind(){
         case types.Bool,types.String,types.Int,types.Int8,types.Int16,types.Int32,types.Int64,types.Uint,types.Uint8,types.Uint16,types.Uint32,types.Uint64:
+        case types.Uintptr:
+            // Ordinary numeric uintptr only, with the actual checked
+            // word-size proof. This grants no pointer conversion.
+            if p.IntBits!=64||p.GoSizes==nil||p.GoSizes.Sizeof(types.Typ[types.Uintptr])!=8||p.GoSizes.Sizeof(actual)!=8{
+                return fmt.Errorf("fmt.Sprint requires checked 64-bit numeric uintptr")
+            }
         default:return fmt.Errorf("fmt.Sprint currently requires predeclared scalar operands")
         }
         if err:=d.value(id);err!=nil{return err}
