@@ -182,12 +182,16 @@ func typedIRReadableRegionValues(p *IRProgram,fn *IRFunction,q *typedIRReadableC
  if !ok{return false}
  type definition struct{block IRBlockID;instruction int}
  defs:=make([]definition,len(fn.Values))
+ var vectorUses []uint16 // lazily authenticated once per actual body
  for index:=1;index<len(fn.Blocks);index++{
   block:=fn.Blocks[index]
   for i,op:=range block.Instrs{
    if !typedIRReadableGlobalInstruction(p,fn,ownership,q.globals,block.ID,i,op){return false}
    if op.Op==IRCall{
-    if !typedIRReadableCallInstructionReceipt(p,fn,ownership,op,calls[op.Span],q.extra){return false}
+    if len(op.Results)>1{
+     if vectorUses==nil{vectorUses=typedIRReadableVectorCallUses(p,fn);if vectorUses==nil{return false}}
+     if !typedIRReadableVectorCallAssignment(p,fn,ownership,block,i,calls[op.Span],q.extra,slots,vectorUses){return false}
+    }else if !typedIRReadableCallInstructionReceipt(p,fn,ownership,op,calls[op.Span],q.extra){return false}
     delete(calls,op.Span)
    }else if typedIRReadableFloatOperation(p,fn,op){
     if q.extra==nil||!q.extra.float.instruction(p,fn,block.ID,i,op){return false}
