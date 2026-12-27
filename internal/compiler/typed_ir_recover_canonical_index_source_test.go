@@ -72,4 +72,17 @@ func main(){normal();crash();println(strings.Index("a\xffb","\xffb"))}
   t.Fatal("different actual independently valid local startup source control",e)
  }
  if prepareTypedIRRecover(startup,sq)!=nil{t.Fatal("unproved local initialization acquired imported recovery authority")}
+ // Independently isolate checked package-variable initialization:
+ // no explicit init function and no additional canonical stock site.
+ variable:=typedIRStringIndexTestProgram(t,source+"\nvar startupScalar int=7\n")
+ vq,vs,e:=typedIRErrorsJoinPrepareOrdinary(variable)
+ if e!=nil||vq==nil||vs==nil||vs.stringIndex==nil||!vs.stringIndex.sealed||
+    len(variable.Packages)!=2||len(variable.Packages[1].InitFuncs)!=0||
+    len(variable.Packages[1].Source.Info.InitOrder)!=1||len(vs.stringIndex.sites)!=2{
+  t.Fatal("different actual independently valid package initializer source control",e)
+ }
+ if !vs.stringIndex.owns(variable.Packages[1].Source.Type,vs.stringIndex.origin.Pkg())||
+    prepareTypedIRRecover(variable,vq)!=nil{
+  t.Fatal("checked package-variable initialization acquired imported recovery authority")
+ }
 }
