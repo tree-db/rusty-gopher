@@ -219,7 +219,7 @@ func typedIRRecoverNamedArguments(p *IRProgram,caller *IRFunction,key typedIRRec
   if !typedIRRecoverScalar(actual)||v==0||int(v)>=len(caller.Values){return false}
   value:=caller.Values[v]
   arg:=call.Args[j];tv,ok:=pkg.Info.Types[arg]
-  span:=p.SpanNode(arg)
+  span:=p.SpanNode(ast.Unparen(arg))
   if !ok||tv.Type==nil||!types.AssignableTo(tv.Type,actual)||span.File==0||span.End<=span.Start||
      value.ID!=v||value.Type==0||int(value.Type)>=len(p.Types)||!types.Identical(p.Types[value.Type].Go,actual)||value.Span!=span{return false}
   producer:=block.Instrs[key.index-len(i.Inputs)+j]

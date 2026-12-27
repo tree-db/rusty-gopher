@@ -15,7 +15,7 @@ func TestTypedIRNamedDeferredRecoverySource(t *testing.T){
  {"direct-sampled",`package main
 func noContext(){println(recover()==nil)}
 func observe(a,b int,label string){noContext();r:=recover();println(label,a,b,r!=nil)}
-func normal(){n:=3;defer observe(n,4,"normal");n=9}
+func normal(){n:=3;defer observe((n),(4),"normal");n=9}
 func crash(){n:=5;defer observe(n,6,"older");n=7;defer observe(n,8,"newer");n=10;panic("stop")}
 func main(){normal();crash();println(11)}
 `,true},
