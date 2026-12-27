@@ -1,0 +1,698 @@
+package compiler
+
+// Private checked root-cut method input only. The direct cut target
+// declarations remain actual checked source objects, not fake bodies,
+// manual adapters or stock providers. A disposable root can be locally
+// lowered while every cut remains deliberately unexpanded.
+import (
+    "bytes"
+    "fmt"
+    "go/ast"
+    "go/token"
+    "go/types"
+)
+
+type typedIRArchiveRootCutCall struct{
+    call *ast.CallExpr
+    site typedIRArchiveDiagnosticFocusedCall
+    target *typedIRArchiveFocusDecl
+}
+type typedIRArchiveRootCutField struct{
+    expr *ast.SelectorExpr
+    field *types.Var
+    ordinal int
+    receiver *typedIRArchiveReceiverFieldSource
+    base types.Type
+}
+type typedIRArchiveRootCutAlias struct{
+    local *types.Var
+    index *ast.IndexExpr
+    address *ast.UnaryExpr
+}
+type typedIRArchiveFocusRootCutPlan struct{
+    root *typedIRArchiveFocusDecl
+    focus *typedIRArchiveDiagnosticFocusedCalls
+    targets map[*types.Func]*typedIRArchiveFocusDecl
+    calls map[*ast.CallExpr]typedIRArchiveRootCutCall
+    fields map[*ast.SelectorExpr]typedIRArchiveRootCutField
+    alias *typedIRArchiveRootCutAlias
+}
+
+// Bound the actual represented checked Go type graph before the
+// ordinary TypeID interner can recursively materialize layout. This
+// is independent of text-display budgets and not a runtime/layout grant.
+func typedIRArchiveRootCutTypeExtent(typesToCheck []types.Type)error{
+    seen:=map[types.Type]bool{}
+    fields:=0
+    var visit func(types.Type,int)error
+    visit=func(t types.Type,depth int)error{
+        if t==nil{return fmt.Errorf("missing checked root-cut type")}
+        t=types.Unalias(t)
+        if seen[t]{return nil}
+        if depth>128||len(seen)>=4096{return fmt.Errorf("focused root-cut type extent exceeds bound")}
+        seen[t]=true
+        child:=func(t types.Type)error{return visit(t,depth+1)}
+        tuple:=func(t *types.Tuple)error{
+            if t==nil{return nil}
+            if t.Len()>65536-fields{return fmt.Errorf("focused root-cut field extent exceeds bound")}
+            fields+=t.Len()
+            for i:=0;i<t.Len();i++{if e:=child(t.At(i).Type());e!=nil{return e}}
+            return nil
+        }
+        switch x:=t.(type){
+        case *types.Basic:if x.Kind()==types.Invalid{return fmt.Errorf("invalid checked root-cut basic type")}
+        case *types.Named:return child(x.Underlying())
+        case *types.Pointer:return child(x.Elem())
+        case *types.Slice:return child(x.Elem())
+        case *types.Array:return child(x.Elem())
+        case *types.Map:if e:=child(x.Key());e!=nil{return e};return child(x.Elem())
+        case *types.Chan:return child(x.Elem())
+        case *types.Struct:
+            if x.NumFields()>65536-fields{return fmt.Errorf("focused root-cut field extent exceeds bound")}
+            fields+=x.NumFields()
+            for i:=0;i<x.NumFields();i++{if e:=child(x.Field(i).Type());e!=nil{return e}}
+        case *types.Tuple:return tuple(x)
+        case *types.Signature:
+            if x.Recv()!=nil{if e:=child(x.Recv().Type());e!=nil{return e}}
+            if e:=tuple(x.Params());e!=nil{return e};return tuple(x.Results())
+        case *types.Interface: // TypeID retains the actual Go interface identity, not an expanded method record.
+        default:return fmt.Errorf("unproved focused root-cut type shape")
+        }
+        return nil
+    }
+    for _,t:=range typesToCheck{if e:=visit(t,0);e!=nil{return e}}
+    return nil
+}
+
+func typedIRArchiveFocusRootCutSource(l *typedIRLoader,entries map[string]*typedIRArchiveDiagnosticSourcePackage,
+    root *typedIRArchiveFocusDecl,focus *typedIRArchiveDiagnosticFocusedCalls,
+    cutRefs map[string]*typedIRArchiveFocusDecl,budget *typedIRArchiveFocusBudget)(*typedIRArchiveFocusRootCutPlan,error){
+    fail:=func(reason string)(*typedIRArchiveFocusRootCutPlan,error){return nil,fmt.Errorf("focused root-cut method source: %s",reason)}
+    if l==nil||l.c==nil||l.c.fs==nil||root==nil||budget==nil||focus==nil||
+        !focus.RootCutsOnly||!focus.CompleteRootCutCensus||focus.Complete||focus.Status!="complete_root_cut_census"||
+        focus.Root!=root.row.ID||len(focus.Bodies)!=1||focus.Bodies[0]!=root.row||len(focus.CutDeclarations)!=len(cutRefs)||
+        len(cutRefs)==0||len(cutRefs)>32||len(focus.Sites)>128||focus.VisitedNodes<=0||focus.VisitedNodes>4096||
+        root.row.End-root.row.Start>64<<10{return fail("exact bounded checked root and cut receipt")}
+    sig,owner,e:=typedIRArchiveFocusLocalSignature(root)
+    if e!=nil||sig==nil||owner==nil||sig.Recv()==nil||sig.Variadic(){return fail("ordinary checked pointer receiver")}
+    plan:=&typedIRArchiveFocusRootCutPlan{root:root,focus:focus,targets:map[*types.Func]*typedIRArchiveFocusDecl{},calls:map[*ast.CallExpr]typedIRArchiveRootCutCall{},fields:map[*ast.SelectorExpr]typedIRArchiveRootCutField{}}
+    typesToCheck:=[]types.Type{sig}
+    for _,row:=range focus.CutDeclarations{
+        n:=cutRefs[row.ID]
+        if n==nil||n.row!=row||n.origin==nil||n.origin.Origin()!=n.origin||n.origin==root.origin||n.owner==nil||n.owner.Type==nil||
+            n.owner.Info==nil||n.owner.Info.Defs[n.decl.Name]!=n.origin||n.origin.Pkg()!=n.owner.Type||
+            row.Generic||row.Status!="source_checked_unprobed"||n.decl.Body==nil||plan.targets[n.origin]!=nil{return fail("exact ordinary checked unexpanded source cut declaration")}
+        cs,ok:=n.origin.Type().(*types.Signature)
+        if !ok||cs.Variadic()||typedIRParamLen(cs.TypeParams())!=0||typedIRParamLen(cs.RecvTypeParams())!=0{return fail("exact nongeneric cut signature")}
+        shown,e:=budget.typeText(cs)
+        if e!=nil||shown!=row.Signature{return fail("different actual checked cut signature")}
+        typesToCheck=append(typesToCheck,cs)
+        plan.targets[n.origin]=n
+    }
+    tf:=l.c.fs.File(root.file.Pos())
+    if tf==nil||tf.Size()!=len(root.raw.raw){return fail("different actual root physical file")}
+    at:=func(n ast.Node)[2]int{return [2]int{tf.Offset(n.Pos()),tf.Offset(n.End())}}
+    sites:=map[[2]int]typedIRArchiveDiagnosticFocusedCall{}
+    for _,edge:=range focus.Sites{
+        s:=edge.Site;key:=[2]int{s.Start,s.End}
+        if s.Owner!=root.row.ID||s.GoFile!=root.row.GoFile||s.GoSHA256!=root.fileSHA||s.Invocation!="call"||
+            s.Generic||s.ClosureDepth!=0||s.Start<root.row.Start||s.End<=s.Start||s.End>root.row.End||sites[key].Site.Owner!=""{return fail("exact ordinary root source site")}
+        switch s.Kind{
+        case "direct_method","direct_function":if edge.Boundary!="explicit_root_cut"||cutRefs[s.Target]==nil{return fail("exact checked direct source cut")}
+        case "builtin","conversion":if edge.Boundary!=""||s.Target!=""{return fail("ordinary builtin or conversion source")}
+        default:return fail("unproved dynamic/opaque root call effect")
+        }
+        sites[key]=edge
+    }
+    info:=root.owner.Info
+    locals:=map[*types.Var]bool{sig.Recv():true}
+    for _,tuple:=range []*types.Tuple{sig.Params(),sig.Results()}{for i:=0;i<tuple.Len();i++{locals[tuple.At(i)]=true}}
+    callNames:=map[*ast.Ident]types.Object{}
+    fieldNames:=map[*ast.Ident]*types.Var{}
+    matched:=map[[2]int]bool{}
+    usedCuts:=map[*types.Func]bool{}
+    aliasUses:=map[*ast.Ident]bool{}
+    receiverUses:=map[*ast.Ident]bool{}
+    problem:=""
+    // First collect actual source declarations, the complete source call
+    // census and direct/nested field selection identities independently.
+    ast.Inspect(root.decl.Body,func(n ast.Node)bool{
+        if n==nil||problem!=""{return problem==""}
+        if x,ok:=n.(ast.Expr);ok{if tv,exists:=info.Types[x];exists&&tv.Type!=nil{typesToCheck=append(typesToCheck,tv.Type)}}
+        switch x:=n.(type){
+        case *ast.FuncLit,*ast.GoStmt,*ast.DeferStmt,*ast.SendStmt,*ast.SelectStmt,*ast.RangeStmt,*ast.ForStmt,*ast.TypeSwitchStmt,*ast.SwitchStmt:
+            problem="unproved root source control or callback";return false
+        case *ast.Ident:
+            if v,ok:=info.Defs[x].(*types.Var);ok&&v!=nil&&x.Name!="_"{
+                if v.IsField()||v.Pkg()!=root.owner.Type||v.Parent()==root.owner.Type.Scope(){problem="different checked local source object";return false}
+                locals[v]=true
+            }
+        case *ast.CallExpr:
+            key:=at(x);edge,ok:=sites[key]
+            if !ok||matched[key]||l.c.fs.File(x.Pos())!=tf||l.c.fs.File(x.End())!=tf||externalSHA(root.raw.raw[key[0]:key[1]])!=edge.Site.SHA256{
+                problem="different physical root call source";return false
+            }
+            matched[key]=true
+            obj,sel,generic,kind:=typedIRArchiveDiagnosticCallObject(info,x.Fun)
+            if generic||kind!=edge.Site.Kind||x.Ellipsis.IsValid(){problem="different checked root call shape";return false}
+            plan.calls[x]=typedIRArchiveRootCutCall{call:x,site:edge}
+            if kind=="conversion"{return true}
+            var ident *ast.Ident
+            switch f:=ast.Unparen(x.Fun).(type){case *ast.Ident:ident=f;case *ast.SelectorExpr:ident=f.Sel}
+            if ident==nil||obj==nil||info.Uses[ident]!=obj||callNames[ident]!=nil{problem="different actual root callable source object";return false}
+            callNames[ident]=obj
+            if kind=="builtin"{
+                if obj.Parent()!=types.Universe||types.Universe.Lookup(obj.Name())!=obj||edge.Site.Name!=obj.Name(){problem="different actual root builtin";return false}
+                return true
+            }
+            fn,ok:=obj.(*types.Func);if !ok||fn.Origin()!=fn{problem="unproved checked root-cut callable";return false}
+            target:=plan.targets[fn]
+            if target==nil||target.row.ID!=edge.Site.Target||edge.Site.Name!=fn.Name()||
+                edge.Site.Package!=fn.Pkg().Path(){problem="different checked direct cut target";return false}
+            if kind=="direct_method"{
+                if !typedIRArchiveClosureSelectionMatches(sel,edge.Site)||sel.Obj()!=fn{problem="different actual direct cut selection";return false}
+                text,e:=budget.typeText(sel.Recv());if e!=nil||text!=edge.Site.Receiver{problem="different actual cut source receiver";return false}
+            }else if sel!=nil||edge.Site.Receiver!=""||len(edge.Site.Selection)!=0{problem="different direct function cut";return false}
+            plan.calls[x]=typedIRArchiveRootCutCall{call:x,site:edge,target:target}
+            usedCuts[fn]=true
+        case *ast.SelectorExpr:
+            sel:=info.Selections[x]
+            if sel==nil||sel.Kind()!=types.FieldVal{return true}
+            field,ok:=sel.Obj().(*types.Var)
+            base:=types.Unalias(info.TypeOf(x.X))
+            if ptr,ok:=base.(*types.Pointer);ok{base=types.Unalias(ptr.Elem())}
+            record,recordOK:=base.Underlying().(*types.Struct)
+            if !ok||!recordOK||field.Embedded()||len(sel.Index())!=1||sel.Index()[0]<0||sel.Index()[0]>=record.NumFields()||
+                record.Field(sel.Index()[0])!=field||info.Uses[x.Sel]!=field||!types.Identical(info.TypeOf(x),field.Type())||
+                !types.Identical(info.TypeOf(x.X),sel.Recv()){problem="different actual checked direct field source";return false}
+            fs:=typedIRArchiveRootCutField{expr:x,field:field,ordinal:sel.Index()[0],base:base}
+            if id,ok:=ast.Unparen(x.X).(*ast.Ident);ok&&info.Uses[id]==sig.Recv(){
+                fs.receiver,e=typedIRArchiveCheckedDirectReceiverFieldSource(root,x)
+                if e!=nil{problem=e.Error();return false}
+            }
+            plan.fields[x]=fs;fieldNames[x.Sel]=field
+        case *ast.AssignStmt:
+            if x.Tok!=token.DEFINE||len(x.Lhs)!=1||len(x.Rhs)!=1{return true}
+            addr,ok:=ast.Unparen(x.Rhs[0]).(*ast.UnaryExpr);if !ok||addr.Op!=token.AND{return true}
+            index,ok:=ast.Unparen(addr.X).(*ast.IndexExpr);if !ok{problem="unproved root address source";return false}
+            id,ok:=x.Lhs[0].(*ast.Ident);if !ok{problem="unproved root local alias";return false}
+            v,ok:=info.Defs[id].(*types.Var)
+            slice,ok2:=types.Unalias(info.TypeOf(index.X)).Underlying().(*types.Slice)
+            if !ok||!ok2||plan.alias!=nil||!types.Identical(v.Type(),types.NewPointer(slice.Elem())){problem="different exact root slice element alias";return false}
+            plan.alias=&typedIRArchiveRootCutAlias{local:v,index:index,address:addr}
+        case *ast.CompositeLit:
+            _,named:=types.Unalias(info.TypeOf(x)).(*types.Named)
+            _,record:=info.TypeOf(x).Underlying().(*types.Struct)
+            if len(x.Elts)!=0||!named||!record{problem="unproved nonzero or nonrecord root composite source";return false}
+        }
+        return problem==""
+    })
+    if problem!=""||len(matched)!=len(sites)||len(usedCuts)!=len(plan.targets){if problem==""{problem="incomplete exact root source call census"};return fail(problem)}
+    if plan.alias!=nil{
+        sel,ok:=ast.Unparen(plan.alias.index.X).(*ast.SelectorExpr)
+        fs:=plan.fields[sel]
+        if !ok||fs.receiver==nil{return fail("root alias not rooted in checked direct receiver slice")}
+    }
+    for sel,field:=range plan.fields{
+        switch base:=ast.Unparen(sel.X).(type){
+        case *ast.Ident:
+            if field.receiver!=nil{receiverUses[base]=true}else{
+                if plan.alias==nil||info.Uses[base]!=plan.alias.local{return fail("unproved checked field receiver path")}
+                aliasUses[base]=true
+            }
+        case *ast.SelectorExpr:if plan.fields[base].field==nil{return fail("unproved checked nested field receiver path")}
+        default:return fail("unproved checked field source operand")
+        }
+    }
+    for call,row:=range plan.calls{
+        if row.target==nil||row.site.Site.Kind!="direct_method"{continue}
+        if sel,ok:=ast.Unparen(call.Fun).(*ast.SelectorExpr);ok{if id,ok:=ast.Unparen(sel.X).(*ast.Ident);ok&&info.Uses[id]==sig.Recv(){receiverUses[id]=true}}
+    }
+    actualPackage:=func(pkg *types.Package)bool{
+        if pkg==nil{return false}
+        n:=l.c.pkgs[pkg.Path()]
+        item:=entries[pkg.Path()]
+        return n!=nil&&n.Type==pkg&&n.Info!=nil&&n.State==2&&item!=nil&&item.Status=="source_typechecked"
+    }
+    ast.Inspect(root.decl.Body,func(n ast.Node)bool{
+        if n==nil||problem!=""{return problem==""}
+        if a,ok:=n.(*ast.UnaryExpr);ok&&a.Op==token.AND&&(plan.alias==nil||a!=plan.alias.address){problem="unproved root address use";return false}
+        if x,ok:=n.(*ast.IndexExpr);ok&&(plan.alias==nil||x!=plan.alias.index){problem="unproved root index use";return false}
+        id,ok:=n.(*ast.Ident);if !ok||id.Name=="_"||info.Defs[id]!=nil{return true}
+        obj:=info.Uses[id]
+        switch v:=obj.(type){
+        case *types.Var:
+            if v==sig.Recv()&&!receiverUses[id]{problem="unproved root receiver value escape"}else if plan.alias!=nil&&v==plan.alias.local&&!aliasUses[id]{problem="unproved root local alias escape"}else if !locals[v]&&fieldNames[id]!=v{problem="unproved root nonlocal variable"}
+        case *types.Func,*types.Builtin:
+            if callNames[id]!=obj{problem="unproved root callable value"}
+        case *types.Const:
+            if v.Pkg()==nil{if types.Universe.Lookup(v.Name())!=v{problem="unproved root predeclared constant"}}else if !actualPackage(v.Pkg())||v.Parent()!=v.Pkg().Scope()||v.Pkg().Scope().Lookup(v.Name())!=v||v.Val()==nil{problem="unproved root package constant"}
+        case *types.TypeName:
+            if v.Pkg()==nil{if types.Universe.Lookup(v.Name())!=v{problem="unproved root predeclared type"}}else if !actualPackage(v.Pkg())||v.Parent()!=v.Pkg().Scope()||v.Pkg().Scope().Lookup(v.Name())!=v{problem="unproved root package type"}
+        case *types.PkgName:if !actualPackage(v.Imported()){problem="unproved root source import"}
+        case *types.Nil:if v!=types.Universe.Lookup("nil"){problem="different canonical root nil"}
+        default:problem="unproved root lexical source object"
+        }
+        return problem==""
+    })
+    if problem!=""{return fail(problem)}
+    if e:=typedIRArchiveRootCutTypeExtent(typesToCheck);e!=nil{return fail(e.Error())}
+    return plan,nil
+}
+
+func(s *typedIRArchiveFocusRootCutPlan) matchesRoot(root *typedIRArchiveFocusDecl)bool{
+    if s==nil||s.root!=root||root==nil||s.focus==nil||s.focus.Root!=root.row.ID||len(s.targets)==0{return false}
+    _,owner,e:=typedIRArchiveFocusLocalSignature(root);return e==nil&&owner!=nil
+}
+func typedIRRootCutSignatureEqual(actual,expected *types.Signature)bool{
+    if actual==nil||expected==nil||!types.Identical(actual,expected)||(actual.Recv()==nil)!=(expected.Recv()==nil){return false}
+    return actual.Recv()==nil||types.Identical(actual.Recv().Type(),expected.Recv().Type())
+}
+
+// The same existing root-only graph naturally interns the checked cut
+// declarations as unexpanded instances. No provider is installed or
+// fictitious body registered; even same-package cut symbols retain their
+// actual local source object's original symbol identity.
+func(s *typedIRArchiveFocusRootCutPlan) matchesGraph(q *typedIRInstanceGraph,root *typedIRArchiveFocusDecl)bool{
+    if !s.matchesRoot(root)||q==nil||len(q.decls)!=1||len(q.initOwners)!=0||len(q.closures)!=0||
+        len(q.instances)!=len(s.targets)+1||q.expanded!=len(q.instances){return false}
+    seen:=map[*types.Func]bool{}
+    for _,x:=range q.Instances(){
+        if x==nil||x.Origin==nil||seen[x.Origin]||len(x.Args)!=0||x.InitOwner||x.Manual!=nil||x.LocalResource!=nil{return false}
+        seen[x.Origin]=true
+        original,ok:=x.Origin.Type().(*types.Signature)
+        if !ok||!typedIRRootCutSignatureEqual(x.Signature,original){return false}
+        if x.Origin==root.origin{
+            if x.External||x.Decl!=root.decl||x.Package!=root.owner{return false}
+        }else{
+            n:=s.targets[x.Origin]
+            if n==nil||!x.External||x.Decl!=nil||x.Package!=q.packages[x.Origin.Pkg()]{return false}
+        }
+    }
+    return seen[root.origin]&&len(seen)==len(s.targets)+1
+}
+
+
+// A typed call ABI does not by itself bind two equal-typed operands to
+// their original Go expressions. Rejoin every admitted scalar/field
+// argument to its actual source-sampled local/field/constant/conversion
+// producer in the same block, strictly after the preceding sample.
+// This is private source/IR evidence, not source-store/effect authority.
+type typedIRArchiveRootCutProducer struct{op IRInstr; block IRBlockID; index int}
+func typedIRArchiveRootCutArgument(p *IRProgram,f *IRFunction,info *types.Info,
+    expr ast.Expr,id IRValueID,points map[IRValueID]typedIRArchiveRootCutProducer,
+    fields map[IRPlaceID]typedIRArchiveRootCutField,block IRBlockID,after,before int)(int,error){
+    fail:=func()(int,error){return -1,fmt.Errorf("different checked source root-cut argument producer or order")}
+    if p==nil||f==nil||info==nil||expr==nil||id==0||int(id)>=len(f.Values){return fail()}
+    x:=ast.Unparen(expr)
+    point,ok:=points[id]
+    sp:=p.SpanNode(x)
+    row:=f.Values[id]
+    if !ok||point.block!=block||point.index<=after||point.index>=before||row.ID!=id||row.Type==0||int(row.Type)>=len(p.Types)||
+        !types.Identical(p.Types[row.Type].Go,info.TypeOf(x))||point.op.Span!=sp||row.Span!=sp||
+        len(point.op.Results)!=1||point.op.Results[0]!=id{return fail()}
+    op:=point.op
+    switch n:=x.(type){
+    case *ast.Ident:
+        object:=info.Uses[n]
+        if _,ok:=object.(*types.Var);!ok||op.Op!=IRLoad||len(op.Places)!=1||len(op.Inputs)!=0||
+            op.Places[0]==0||int(op.Places[0])>=len(f.Places){return fail()}
+        slot:=f.Places[op.Places[0]]
+        if slot.Kind!=IRPlaceSymbol||slot.Span!=sp||slot.Symbol==0||int(slot.Symbol)>=len(p.Symbols)||
+            p.Symbols[slot.Symbol].Object!=object||slot.Type!=row.Type{return fail()}
+    case *ast.SelectorExpr:
+        if op.Op!=IRLoad||len(op.Places)!=1||len(op.Inputs)!=0||op.Places[0]==0||int(op.Places[0])>=len(f.Places)||
+            fields[op.Places[0]].expr!=n{return fail()}
+        slot:=f.Places[op.Places[0]]
+        if slot.Span!=sp||slot.Type!=row.Type||slot.Parent==0||int(slot.Parent)>=len(f.Places){return fail()}
+        parent:=f.Places[slot.Parent]
+        // The bounded checked direct receiver or local alias base is
+        // sampled before this argument's field load, not an earlier
+        // argument or the receiver's own sampled callable.
+        if parent.Kind!=IRPlaceDeref||parent.Base==0{return fail()}
+        base,ok:=points[parent.Base]
+        if !ok||base.block!=block||base.index<=after||base.index>=point.index{return fail()}
+    case *ast.CallExpr:
+        tv,ok:=info.Types[n.Fun]
+        if !ok||!tv.IsType()||len(n.Args)!=1||n.Ellipsis.IsValid()||op.Op!=IRConvert||len(op.Inputs)!=1||len(op.Places)!=0{return fail()}
+        if _,e:=typedIRArchiveRootCutArgument(p,f,info,n.Args[0],op.Inputs[0],points,fields,block,after,point.index);e!=nil{return fail()}
+    case *ast.BasicLit:
+        tv,ok:=info.Types[n]
+        if !ok||tv.Value==nil||op.Op!=IRConst||op.Constant==nil||op.Constant.Kind()!=tv.Value.Kind()||
+            op.Constant.ExactString()!=tv.Value.ExactString()||len(op.Places)!=0||len(op.Inputs)!=0{return fail()}
+    default:return fail()
+    }
+    return point.index,nil
+}
+
+type typedIRArchiveRootCutIRCallRow struct{
+    Declaration typedIRArchiveDiagnosticSourceDeclaration `json:"declaration"`
+    Site typedIRArchiveDiagnosticSourceCall `json:"site"`
+    Instance IRInstanceID `json:"instance"`
+    Symbol IRSymbolID `json:"symbol"`
+    Block IRBlockID `json:"block"`
+    Instruction int `json:"instruction"`
+    MethodValue IRValueID `json:"method_value,omitempty"`
+    ReceiverValue IRValueID `json:"receiver_value,omitempty"`
+    Inputs []IRValueID `json:"inputs"`
+    Results []IRValueID `json:"results"`
+}
+type typedIRArchiveRootCutFieldRow struct{
+    Span typedIRArchiveLocalIRSpan `json:"source_span"`
+    Name string `json:"name"`
+    Ordinal int `json:"ordinal"`
+    Type string `json:"go_type"`
+    Place IRPlaceID `json:"place"`
+    Parent IRPlaceID `json:"parent"`
+    DirectReceiver bool `json:"direct_receiver"`
+}
+type typedIRArchiveRootCutAliasRow struct{
+    IndexPlace IRPlaceID `json:"index_place"`
+    AddressValue IRValueID `json:"address_value"`
+    Local IRSymbolID `json:"local"`
+}
+type typedIRArchiveRootCutIRReport struct{
+    Schema string `json:"schema"`
+    Root string `json:"root"`
+    Status string `json:"status"`
+    Failure string `json:"failure,omitempty"`
+    Declaration *typedIRArchiveDiagnosticSourceDeclaration `json:"declaration,omitempty"`
+    StartupExpanded bool `json:"startup_expanded"`
+    EmissionAuthority bool `json:"emission_authority"`
+    ProviderAuthority bool `json:"provider_authority"`
+    TypeRows int `json:"type_rows"`
+    Blocks int `json:"blocks"`
+    Instructions int `json:"instructions"`
+    Values int `json:"values"`
+    Places int `json:"places"`
+    Operations map[string]int `json:"operations"`
+    Calls []typedIRArchiveRootCutIRCallRow `json:"calls"`
+    Fields []typedIRArchiveRootCutFieldRow `json:"fields"`
+    Alias *typedIRArchiveRootCutAliasRow `json:"slice_element_alias,omitempty"`
+    FormalRows []typedIRArchiveLocalIRFormal `json:"formal_rows"`
+    ValueRows []typedIRArchiveLocalIRValue `json:"value_rows"`
+    PlaceRows []typedIRArchiveLocalIRPlace `json:"place_rows"`
+    InstructionRows []typedIRArchiveLocalIRInstruction `json:"instruction_rows"`
+    Returns []typedIRArchiveLocalIRReturn `json:"returns"`
+}
+
+// Rejoin the physical ordinary typed IR to the actual root source and
+// independently checked cut signatures. The cut symbol may have a
+// local source package or an external symbol table row, but it never
+// has an IRFunction body or active provider in this private program.
+func(s *typedIRArchiveFocusRootCutPlan) verifiedIR(p *IRProgram,b *typedIRInstanceBindings,f *IRFunction,budget *typedIRArchiveFocusBudget)(*typedIRArchiveRootCutIRReport,error){
+    fail:=func(reason string)(*typedIRArchiveRootCutIRReport,error){return nil,fmt.Errorf("focused root-cut method physical IR: %s",reason)}
+    if s==nil||p==nil||b==nil||b.Program!=p||f==nil||budget==nil||!s.matchesGraph(b.Graph,s.root)||
+        p.Entry!=0||len(p.InitPackages)!=0||len(p.Functions)!=1||p.Functions[0]!=f||p.Function(f.Symbol)!=f||
+        f.Decl!=s.root.decl||f.Body!=s.root.decl.Body||f.Receiver==0||f.InitOwner||f.Closure!=0||
+        len(p.Types)>4097||len(p.Symbols)>8193||typedIRFocusedLocalExtent(f)!=nil{return fail("exact bounded verified private root")}
+    goType:=func(id IRTypeID)types.Type{
+        if id==0||int(id)>=len(p.Types)||p.Types[id].ID!=id{return nil};return p.Types[id].Go
+    }
+    same:=func(id IRTypeID,want types.Type)bool{actual:=goType(id);return actual!=nil&&want!=nil&&types.Identical(actual,want)}
+    value:=func(id IRValueID)types.Type{
+        if id==0||int(id)>=len(f.Values)||f.Values[id].ID!=id{return nil};return goType(f.Values[id].Type)
+    }
+    spanRow:=func(sp IRSpan)(typedIRArchiveLocalIRSpan,error){
+        if sp.File==0{return typedIRArchiveLocalIRSpan{},nil}
+        if sp.File!=f.File||sp.Start<s.root.row.Start||sp.End<sp.Start||sp.End>s.root.row.End{return typedIRArchiveLocalIRSpan{},fmt.Errorf("different actual root-cut IR source span")}
+        return typedIRArchiveLocalIRSpan{Known:true,Start:sp.Start,End:sp.End},nil
+    }
+    typeName:=func(id IRTypeID)(string,error){
+        if id==0||int(id)>=len(p.Types)||p.Types[id].ID!=id||goType(id)==nil{return "",fmt.Errorf("different checked root-cut IR Go type")}
+        return budget.typeText(goType(id))
+    }
+    out:=&typedIRArchiveRootCutIRReport{Schema:"go2rust-archive-diagnostic-root-cut-local-ir/v1",Root:s.root.row.ID,Status:"local_ir_checked",Declaration:&s.root.row,
+        TypeRows:len(p.Types)-1,Blocks:len(f.Blocks)-1,Values:len(f.Values)-1,Places:len(f.Places)-1,Operations:map[string]int{},
+        Calls:[]typedIRArchiveRootCutIRCallRow{},Fields:[]typedIRArchiveRootCutFieldRow{},FormalRows:[]typedIRArchiveLocalIRFormal{},ValueRows:[]typedIRArchiveLocalIRValue{},
+        PlaceRows:[]typedIRArchiveLocalIRPlace{},InstructionRows:[]typedIRArchiveLocalIRInstruction{},Returns:[]typedIRArchiveLocalIRReturn{}}
+    producer:=map[IRValueID]IRInstr{}
+    points:=map[IRValueID]typedIRArchiveRootCutProducer{}
+    for _,block:=range f.Blocks[1:]{for at,op:=range block.Instrs{
+        for _,id:=range op.Results{
+            if _,exists:=producer[id];exists{return fail("duplicate typed producer")}
+            producer[id]=op;points[id]=typedIRArchiveRootCutProducer{op:op,block:block.ID,index:at}
+        }
+    }}
+    fields:=map[IRSpan]typedIRArchiveRootCutField{}
+    for node,row:=range s.fields{
+        sp:=p.SpanNode(node)
+        if sp.File!=f.File||sp.End<=sp.Start||fields[sp].field!=nil{return fail("unique checked field source span")}
+        fields[sp]=row
+    }
+    verifiedFields:=map[IRPlaceID]typedIRArchiveRootCutField{}
+    seenFields:=map[IRSpan]bool{}
+    usedDeref:=map[IRPlaceID]bool{}
+    var aliasIndex IRPlaceID
+    for _,pl:=range f.Places[1:]{
+        switch pl.Kind{
+        case IRPlaceSymbol:
+            if pl.Symbol==0||int(pl.Symbol)>=len(p.Symbols)||p.Symbols[pl.Symbol].Global||p.Symbols[pl.Symbol].External{return fail("unproved root nonlocal storage")}
+        case IRPlaceBlank,IRPlaceDeref:
+        case IRPlaceField:
+            fs,ok:=fields[pl.Span]
+            if !ok||len(pl.Field)!=1||pl.Field[0]!=fs.ordinal||pl.Symbol!=0||pl.Index!=0||pl.Base!=0||
+                pl.Parent==0||int(pl.Parent)>=len(f.Places)||!same(pl.Type,fs.field.Type()){return fail("different actual checked field place")}
+            parent:=f.Places[pl.Parent]
+            if !same(parent.Type,fs.base){return fail("different checked parent field storage type")}
+            if fs.receiver!=nil{
+                proof,e:=typedIRArchiveCheckedDirectReceiverFieldPhysical(p,f,fs.receiver,pl.ID,producer)
+                if e!=nil{return fail(e.Error())};usedDeref[proof.Deref]=true
+            }else{switch x:=ast.Unparen(fs.expr.X).(type){
+            case *ast.SelectorExpr:
+                prior,ok:=verifiedFields[parent.ID]
+                if !ok||prior.expr!=x||parent.Span!=p.SpanNode(x){return fail("different verified nested field storage")}
+            case *ast.Ident:
+                if s.alias==nil||s.root.owner.Info.Uses[x]!=s.alias.local||parent.Kind!=IRPlaceDeref||parent.Span!=pl.Span||parent.Base==0||
+                    !types.Identical(value(parent.Base),s.alias.local.Type()){return fail("different actual checked local slice-element alias receiver")}
+                op,ok:=producer[parent.Base]
+                if !ok||op.Op!=IRLoad||op.Span!=p.SpanNode(x)||len(op.Places)!=1||len(op.Results)!=1||op.Results[0]!=parent.Base||
+                    op.Places[0]==0||int(op.Places[0])>=len(f.Places){return fail("different actual alias load")}
+                slot:=f.Places[op.Places[0]]
+                if slot.Kind!=IRPlaceSymbol||slot.Symbol==0||int(slot.Symbol)>=len(p.Symbols)||p.Symbols[slot.Symbol].Object!=s.alias.local||
+                    slot.Span!=p.SpanNode(x)||!same(slot.Type,s.alias.local.Type()){return fail("different actual alias storage object")}
+                usedDeref[parent.ID]=true
+            default:return fail("unproved physical field receiver")
+            }}
+            verifiedFields[pl.ID]=fs;seenFields[pl.Span]=true
+            span,e:=spanRow(pl.Span);if e!=nil{return fail(e.Error())}
+            display,e:=typeName(pl.Type);if e!=nil{return fail(e.Error())}
+            if e=budget.spendReceipt(0,fs.field.Name(),display);e!=nil{return fail(e.Error())}
+            out.Fields=append(out.Fields,typedIRArchiveRootCutFieldRow{Span:span,Name:fs.field.Name(),Ordinal:fs.ordinal,Type:display,Place:pl.ID,Parent:pl.Parent,DirectReceiver:fs.receiver!=nil})
+        case IRPlaceIndex:
+            if s.alias==nil||aliasIndex!=0||pl.Span!=p.SpanNode(s.alias.index)||pl.Parent!=0||pl.Symbol!=0||len(pl.Field)!=0||pl.Base==0||pl.Index==0||
+                !same(pl.Type,s.root.owner.Info.TypeOf(s.alias.index))||!types.Identical(value(pl.Base),s.root.owner.Info.TypeOf(s.alias.index.X))||
+                !types.Identical(value(pl.Index),s.root.owner.Info.TypeOf(s.alias.index.Index)){return fail("different actual root slice element place")}
+            op,ok:=producer[pl.Base]
+            if !ok||op.Op!=IRLoad||op.Span!=p.SpanNode(s.alias.index.X)||len(op.Places)!=1||len(op.Results)!=1||op.Results[0]!=pl.Base||
+                verifiedFields[op.Places[0]].receiver==nil||f.Places[op.Places[0]].Span!=p.SpanNode(s.alias.index.X)||
+                f.Values[pl.Index].Span!=p.SpanNode(s.alias.index.Index){return fail("different checked slice/index evaluation")}
+            aliasIndex=pl.ID
+        default:return fail("unproved root place kind")
+        }
+    }
+    if len(seenFields)!=len(fields){return fail("missing actual checked field place coverage")}
+    for _,pl:=range f.Places[1:]{if pl.Kind==IRPlaceDeref&&!usedDeref[pl.ID]{return fail("unproved root pointer dereference place")}}
+    if (s.alias==nil)!=(aliasIndex==0){return fail("different exact root alias index roster")}
+    sourceCalls:=map[IRSpan]typedIRArchiveRootCutCall{}
+    for call,row:=range s.calls{sp:=p.SpanNode(call);if sourceCalls[sp].call!=nil{return fail("duplicate actual root call span")};sourceCalls[sp]=row}
+    cutSymbols:=map[*types.Func]IRSymbolID{}
+    cutIDs:=map[*types.Func]IRInstanceID{}
+    for fn:=range s.targets{
+        id,ok:=b.Graph.concreteOrigin(fn,nil);if !ok{return fail("missing actual cut graph instance")}
+        symbol,e:=b.FunctionSymbol(id);if e!=nil{return fail(e.Error())}
+        if symbol==0||int(symbol)>=len(p.Symbols)||p.Function(symbol)!=nil||p.Symbols[symbol].Object!=fn||
+            p.Symbols[symbol].Kind!=IRSymbolFunc||!same(p.Symbols[symbol].Type,fn.Type())||
+            p.Symbols[symbol].External!=(p.packageIDs[fn.Pkg()]==0){return fail("different unexpanded actual cut symbol")}
+        cutSymbols[fn]=symbol;cutIDs[fn]=id
+    }
+    usedCalls:=map[*ast.CallExpr]bool{}
+    usedMethodValues:=map[IRValueID]bool{}
+    usedAddresses:=map[IRValueID]bool{}
+    var aliasAddress IRValueID
+    aliasStores:=0
+    // First authenticate exact call-cut ABI and implicit receiver
+    // address formations. Then ensure no other address/callable effect.
+    for _,block:=range f.Blocks[1:]{for i,op:=range block.Instrs{
+        if op.Op==IRAddress&&s.alias!=nil&&op.Span==p.SpanNode(s.alias.address){
+            if aliasAddress!=0||len(op.Places)!=1||op.Places[0]!=aliasIndex||len(op.Results)!=1||
+                !types.Identical(value(op.Results[0]),s.alias.local.Type()){return fail("different actual explicit stack-element address")}
+            aliasAddress=op.Results[0];usedAddresses[aliasAddress]=true
+        }
+        if op.Op!=IRCall{continue}
+        row,ok:=sourceCalls[op.Span]
+        if !ok{return fail("unproved physical root call")}
+        if row.target==nil{
+            if row.site.Site.Kind!="builtin"||op.Symbol==0||int(op.Symbol)>=len(p.Symbols)||p.Symbols[op.Symbol].Object!=types.Universe.Lookup(row.site.Site.Name)||op.Callee!=0{return fail("different root builtin call")}
+            continue
+        }
+        if usedCalls[row.call]{return fail("duplicate actual cut call")}
+        usedCalls[row.call]=true
+        target:=row.target.origin
+        ref,ok:=b.Graph.Resolve(f.Instance,row.call.Fun)
+        if !ok||ref.Origin!=target||ref.Instance!=cutIDs[target]||ref.Signature==nil||ref.DynamicInterface||
+            !types.Identical(ref.Signature,target.Type())||!same(op.Type,ref.Signature)||op.Ellipsis||op.Spread||
+            len(op.Places)!=0||len(op.Inputs)!=ref.Signature.Params().Len()||len(op.Results)!=ref.Signature.Results().Len(){return fail("different actual cut call/signature")}
+        for j,id:=range op.Inputs{if !types.Identical(value(id),ref.Signature.Params().At(j).Type()){return fail("different cut argument ABI")}}
+        for j,id:=range op.Results{if !types.Identical(value(id),ref.Signature.Results().At(j).Type()){return fail("different cut result ABI")}}
+        after:=-1
+        receipt:=typedIRArchiveRootCutIRCallRow{Declaration:row.target.row,Site:row.site.Site,Instance:ref.Instance,Symbol:cutSymbols[target],Block:block.ID,Instruction:i,
+            Inputs:append([]IRValueID{},op.Inputs...),Results:append([]IRValueID{},op.Results...)}
+        if ref.Kind==typedIRDirectFunction{
+            if op.Symbol!=cutSymbols[target]||op.Instance!=ref.Instance||op.Callee!=0{return fail("different direct cut function symbol")}
+        }else if ref.Kind==typedIRBoundMethod{
+            if op.Symbol!=0||op.Instance!=0||op.Callee==0||usedMethodValues[op.Callee]||ref.Selection==nil||!typedIRArchiveClosureSelectionMatches(ref.Selection,row.site.Site)||
+                ref.ReceiverMode!=typedIRPointerReceiver||len(ref.ReceiverPath)!=0{return fail("different actual concrete method cut invocation")}
+            method,ok:=producer[op.Callee]
+            if !ok||method.Op!=IRMethodRef||method.Symbol!=cutSymbols[target]||method.Instance!=ref.Instance||
+                method.Span!=p.SpanNode(row.call.Fun)||method.Receiver!=IRReceiverPointer||len(method.FieldPath)!=0||len(method.Inputs)!=1||
+                len(method.Results)!=1||method.Results[0]!=op.Callee||!same(method.Type,ref.Signature){return fail("different actual sampled method cut callable")}
+            recv:=method.Inputs[0]
+            sig:=target.Type().(*types.Signature)
+            if sig.Recv()==nil||!types.Identical(ref.DeclaredReceiver,sig.Recv().Type())||!types.Identical(value(recv),sig.Recv().Type()){
+                return fail("different actual selected cut receiver ABI")
+            }
+            recvOp,ok:=producer[recv];if !ok{return fail("missing cut receiver producer")}
+            if fs,ok:=ast.Unparen(ref.ReceiverBase).(*ast.SelectorExpr);ok{
+                if recvOp.Op!=IRAddress||len(recvOp.Places)!=1||verifiedFields[recvOp.Places[0]].expr!=fs||
+                    recvOp.Span!=p.SpanNode(row.call.Fun)||len(recvOp.Results)!=1||recvOp.Results[0]!=recv{return fail("different actual implicit cut receiver address")}
+                usedAddresses[recv]=true
+            }else{
+                id,ok:=ast.Unparen(ref.ReceiverBase).(*ast.Ident)
+                if !ok||s.root.owner.Info.Uses[id]!=s.root.origin.Type().(*types.Signature).Recv()||recvOp.Op!=IRLoad||len(recvOp.Places)!=1||
+                    recvOp.Places[0]==0||int(recvOp.Places[0])>=len(f.Places)||f.Places[recvOp.Places[0]].Kind!=IRPlaceSymbol||
+                    f.Places[recvOp.Places[0]].Symbol!=f.Receiver||f.Places[recvOp.Places[0]].Span!=p.SpanNode(id){return fail("different actual root pointer cut receiver")}
+            }
+            sample,ok:=points[op.Callee]
+            sampledReceiver,recvOK:=points[recv]
+            if !ok||!recvOK||sample.block!=block.ID||sampledReceiver.block!=block.ID||sampledReceiver.index>=sample.index||sample.index>=i{return fail("different sampled method receiver/call order")}
+            after=sample.index
+            usedMethodValues[op.Callee]=true;receipt.MethodValue=op.Callee;receipt.ReceiverValue=recv
+        }else{return fail("unproved actual cut callable kind")}
+        if len(row.call.Args)!=len(op.Inputs){return fail("different explicit cut input arity")}
+        for j,arg:=range row.call.Args{var e error;after,e=typedIRArchiveRootCutArgument(p,f,s.root.owner.Info,arg,op.Inputs[j],points,verifiedFields,block.ID,after,i);if e!=nil{return fail(e.Error())}}
+        if e:=budget.spendReceipt(len(op.Inputs)+len(op.Results),receipt.Declaration.ID,receipt.Site.SHA256);e!=nil{return fail(e.Error())}
+        out.Calls=append(out.Calls,receipt)
+    }}
+    for call,row:=range s.calls{if row.target!=nil&&!usedCalls[call]{return fail("missing physical checked cut call")}}
+    if len(out.Calls)==0{return fail("missing physical checked cut roster")}
+    for _,block:=range f.Blocks[1:]{for _,op:=range block.Instrs{
+        switch op.Op{
+        case IRAddress:
+            if len(op.Results)!=1||!usedAddresses[op.Results[0]]{return fail("unproved physical root address effect")}
+        case IRMethodRef:
+            if len(op.Results)!=1||!usedMethodValues[op.Results[0]]{return fail("unproved physical root method value")}
+        case IRCallInterface,IRMakeClosure,IRFuncRef,IRGo,IRGoMethod,IRGoClosure,IRGoIndirect,IRDefer,IRManualInvoke,IRManualLocalResourceInvoke:
+            return fail("unproved physical root callable effect")
+        case IRStore:
+            for j,id:=range op.Places{
+                pl:=f.Places[id]
+                if pl.Kind==IRPlaceSymbol{
+                    if pl.Symbol==f.Receiver{return fail("unproved root receiver reassignment")}
+                    if s.alias!=nil&&p.Symbols[pl.Symbol].Object==s.alias.local{
+                        if j>=len(op.Inputs)||aliasAddress==0||op.Inputs[j]!=aliasAddress{return fail("different source slice-element alias store")}
+                        aliasStores++
+                        out.Alias=&typedIRArchiveRootCutAliasRow{IndexPlace:aliasIndex,AddressValue:aliasAddress,Local:pl.Symbol}
+                    }
+                }else if pl.Kind==IRPlaceField{
+                    if verifiedFields[id].field==nil{return fail("unproved checked field store")}
+                }else if pl.Kind!=IRPlaceBlank{return fail("unproved root store target")}
+            }
+        }
+    }}
+    if s.alias!=nil&&aliasStores!=1{return fail("different exact source alias storage roster")}
+    // Retain actual typed physical rows for the next source emitter;
+    // the receipt is not an executable program or a normalized AST.
+    for j,id:=range append([]IRSymbolID{f.Receiver},f.Params...){
+        row:=p.Symbols[id];display,e:=typeName(row.Type);if e!=nil{return fail(e.Error())}
+        span,e:=spanRow(row.Span);if e!=nil{return fail(e.Error())}
+        if e=budget.spendReceipt(0,row.Name,display);e!=nil{return fail(e.Error())}
+        out.FormalRows=append(out.FormalRows,typedIRArchiveLocalIRFormal{Index:j-1,Symbol:id,Name:row.Name,Type:display,Span:span})
+    }
+    for _,v:=range f.Values[1:]{
+        display,e:=typeName(v.Type);if e!=nil{return fail(e.Error())}
+        span,e:=spanRow(v.Span);if e!=nil{return fail(e.Error())}
+        if e=budget.spendReceipt(0,display);e!=nil{return fail(e.Error())}
+        out.ValueRows=append(out.ValueRows,typedIRArchiveLocalIRValue{ID:v.ID,Type:display,Span:span})
+    }
+    for _,pl:=range f.Places[1:]{
+        display,e:=typeName(pl.Type);if e!=nil{return fail(e.Error())}
+        span,e:=spanRow(pl.Span);if e!=nil{return fail(e.Error())}
+        name:="";if pl.Symbol!=0{name=p.Symbols[pl.Symbol].Name}
+        kind:=typedIRArchiveLocalPlaceName(pl.Kind)
+        if e=budget.spendReceipt(0,kind,display,name);e!=nil{return fail(e.Error())}
+        out.PlaceRows=append(out.PlaceRows,typedIRArchiveLocalIRPlace{ID:pl.ID,Kind:kind,Type:display,Symbol:pl.Symbol,Name:name,Parent:pl.Parent,Base:pl.Base,Index:pl.Index,Field:append([]int(nil),pl.Field...),Span:span})
+    }
+    for _,block:=range f.Blocks[1:]{
+        for i,op:=range block.Instrs{
+            out.Instructions++;kind:=typedIRArchiveLocalOpName(op.Op)
+            switch op.Op{case IRAddress:kind="address";case IRMethodRef:kind="method_ref";case IRComposite:kind="composite"}
+            out.Operations[kind]++
+            display,name:="","";var e error
+            if op.Type!=0{display,e=typeName(op.Type);if e!=nil{return fail(e.Error())}}
+            if op.Symbol!=0{name=p.Symbols[op.Symbol].Name}
+            span,e:=spanRow(op.Span);if e!=nil{return fail(e.Error())}
+            tokenText,valueText:="","";if op.Token!=token.ILLEGAL{tokenText=op.Token.String()};if op.Constant!=nil{valueText=op.Constant.ExactString()}
+            if e=budget.spendReceipt(len(op.Inputs)+len(op.Results)+len(op.Places)+len(op.FieldPath),kind,display,name,tokenText,valueText);e!=nil{return fail(e.Error())}
+            out.InstructionRows=append(out.InstructionRows,typedIRArchiveLocalIRInstruction{Block:block.ID,Index:i,Op:kind,Type:display,Symbol:op.Symbol,Name:name,
+                Inputs:append([]IRValueID{},op.Inputs...),Results:append([]IRValueID{},op.Results...),Places:append([]IRPlaceID{},op.Places...),BoundMask:op.BoundMask,
+                Token:tokenText,ScalarConstant:valueText,Instance:op.Instance,Callee:op.Callee,Spread:op.Spread,FieldPath:append([]int(nil),op.FieldPath...),Span:span})
+        }
+        if block.Term.Kind==IRReturn{
+            span,e:=spanRow(block.Term.Span);if e!=nil{return fail(e.Error())}
+            if e=budget.spendReceipt(len(block.Term.Inputs));e!=nil{return fail(e.Error())}
+            out.Returns=append(out.Returns,typedIRArchiveLocalIRReturn{Block:block.ID,Inputs:append([]IRValueID{},block.Term.Inputs...),UseResultSlots:block.Term.UseResultSlots,Span:span})
+        }
+    }
+    return out,nil
+}
+
+func typedIRArchiveDiagnosticRootCutLocalIR(l *typedIRLoader, entries map[string]*typedIRArchiveDiagnosticSourcePackage,
+    root *typedIRArchiveFocusDecl, idx *typedIRArchiveFocusIndex, focus *typedIRArchiveDiagnosticFocusedCalls,
+    cutRefs map[string]*typedIRArchiveFocusDecl, budget *typedIRArchiveFocusBudget)(out *typedIRArchiveRootCutIRReport){
+    out=&typedIRArchiveRootCutIRReport{Schema:"go2rust-archive-diagnostic-root-cut-local-ir/v1",Status:"refused"}
+    if root!=nil{out.Root=root.row.ID}
+    fail:=func(reason string)*typedIRArchiveRootCutIRReport{
+        return &typedIRArchiveRootCutIRReport{Schema:out.Schema,Root:out.Root,Declaration:out.Declaration,Status:"refused",Failure:reason}
+    }
+    defer func(){if recover()!=nil{out=fail("independent root-cut typed IR diagnostic interrupted")}}()
+    if l==nil||l.c==nil||l.sizes==nil||root==nil||idx==nil||budget==nil||idx.byID[root.row.ID]!=root||idx.byOrigin[root.origin]!=root{return fail("different checked root-cut root")}
+    decl:=root.row;out.Declaration=&decl
+    plan,err:=typedIRArchiveFocusRootCutSource(l,entries,root,focus,cutRefs,budget)
+    if err!=nil{return fail(err.Error())}
+    width:=l.sizes.Sizeof(types.Typ[types.Int])*8
+    if width!=32&&width!=64{return fail("different local checker target width")}
+    p:=&IRProgram{Compiler:l.c,Packages:make([]IRPackage,2),Files:make([]IRFile,1),Types:make([]IRType,1),
+        Symbols:make([]IRSymbol,1),IntBits:int(width),GoSizes:l.sizes,StockPaths:map[string]bool{},
+        packageIDs:map[*types.Package]IRPackageID{root.owner.Type:1},fileIDs:map[*ast.File]IRFileID{},
+        symbolIDs:map[types.Object]IRSymbolID{},funcBySymbol:map[IRSymbolID]*IRFunction{}}
+    if len(root.owner.Info.InitOrder)>4096{return fail("focused root-cut checked initializer metadata exceeds bound")}
+    p.Packages[1]=IRPackage{ID:1,Path:root.owner.ImportPath,Name:root.owner.Name,Source:root.owner,
+        InitOrder:append([]*types.Initializer(nil),root.owner.Info.InitOrder...)}
+    file,ok:=idx.files[root.file]
+    if !ok||root.file==nil||file.raw.logical!=root.raw.logical||file.sha!=root.fileSHA||
+        len(file.raw.raw)>8<<20||!bytes.Equal(file.raw.raw,root.raw.raw){return fail("different actual focused root-cut checked source file")}
+    p.fileIDs[root.file]=1
+    p.Files=append(p.Files,IRFile{ID:1,Package:1,Path:file.raw.logical,
+        Physical:l.c.fs.PositionFor(root.file.Pos(),false).Filename,Source:bytes.Clone(file.raw.raw),AST:root.file})
+    p.Packages[1].Files=[]IRFileID{1}
+    scope:=&typedIRArchiveFocusLocalScope{program:p,root:root,rootCuts:plan}
+    graph,err:=buildTypedIRInstanceGraphWithFocusedLocal([]*Package{root.owner},[]typedIRRoot{{Func:root.origin}},nil,nil,nil,nil,scope)
+    if err!=nil{return fail("focused root-cut checked instance graph: "+err.Error())}
+    if !plan.matchesGraph(graph,root){return fail("different actual root and cut instance graph")}
+    bindings,err:=newTypedIRInstanceBindings(p,graph);if err!=nil{return fail(err.Error())}
+    if err=bindings.AddConcreteBodies();err!=nil{return fail(err.Error())}
+    if len(p.Functions)!=1||p.Functions[0].Decl!=root.decl||p.Functions[0].Body!=root.decl.Body||
+        p.Entry!=0||len(p.InitPackages)!=0||p.Packages[1].InitFunction!=0||len(p.Packages[1].InitFuncs)!=0{return fail("different actual one-body root-cut shell")}
+    scratch:=&typedIRBodyDiagnosticScratch{p:p,b:bindings,focusedExtent:scope}
+    result,err:=scratch.probeFocusedMethod(scope)
+    if err!=nil{return fail(err.Error())}
+    if result.failure!=nil{return fail(result.stage+": "+result.failure.Error())}
+    frame:=result.function
+    if result.stage!="local_ir_checked"||result.bindings!=bindings||len(result.frames)!=1||frame!=p.Functions[0]||
+        result.frames[0]!=frame||frame.Decl!=root.decl||frame.Body!=root.decl.Body||frame.Receiver==0||frame.InitOwner||
+        p.Entry!=0||len(p.InitPackages)!=0||p.Packages[1].InitFunction!=0{return fail("different actual locally verified root-cut body")}
+    r,err:=plan.verifiedIR(p,bindings,frame,budget)
+    if err!=nil{return fail(err.Error())}
+    return r
+}

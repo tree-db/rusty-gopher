@@ -218,6 +218,7 @@ type typedIRArchiveFocusLocalScope struct {
     program *IRProgram
     root *typedIRArchiveFocusDecl
     methodClosure *typedIRArchiveFocusMethodClosure // exact alternate two-method source-only diagnostic
+    rootCuts *typedIRArchiveFocusRootCutPlan // exact private one-body cut shell
 }
 func(s *typedIRArchiveFocusLocalScope)matches(order []*Package,roots []typedIRRoot)bool{
     if s==nil||s.program==nil||s.root==nil||s.root.owner==nil||s.root.owner.Info==nil||
@@ -232,7 +233,8 @@ func(s *typedIRArchiveFocusLocalScope)matches(order []*Package,roots []typedIRRo
         return false
     }
     _,_,err:=typedIRArchiveFocusLocalSignature(s.root)
-    return err==nil&&(s.methodClosure==nil||s.methodClosure.matches(s.root))
+    return err==nil&&(s.methodClosure==nil||s.methodClosure.matches(s.root))&&
+        (s.rootCuts==nil||s.methodClosure==nil&&s.rootCuts.matchesRoot(s.root))
 }
 func(s *typedIRArchiveFocusLocalScope) checkedDeclarations()[]*typedIRArchiveFocusDecl{
     if s.methodClosure!=nil{return []*typedIRArchiveFocusDecl{s.root,s.methodClosure.child}}
@@ -250,7 +252,8 @@ func(s *typedIRArchiveFocusLocalScope)matchesBoundMethod(p *IRProgram,b *typedIR
         len(b.Graph.decls)!=1||b.Graph.expanded!=len(b.Graph.instances){return false}
     _,owner,e:=typedIRArchiveFocusLocalSignature(s.root)
     decl,ok:=b.Graph.decls[origin]
-    return e==nil&&owner!=nil&&ok&&decl.p==s.root.owner&&decl.decl==s.root.decl
+    return e==nil&&owner!=nil&&ok&&decl.p==s.root.owner&&decl.decl==s.root.decl&&
+        (s.rootCuts==nil||s.rootCuts.matchesGraph(b.Graph,s.root))
 }
 
 func typedIRArchiveDiagnosticLocalBody(l *typedIRLoader,rows map[string]typedIRSelectedListPackage,entries map[string]*typedIRArchiveDiagnosticSourcePackage,

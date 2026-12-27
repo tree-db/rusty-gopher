@@ -521,13 +521,18 @@ func checkTypedIRArchivedSourceGraphWithModuleLimit(root string,profile typedIRG
 	}
 	if admission!=nil{admission.Complete=true}
 	if first!=nil{
-		if admission!=nil{admission.DiagnosticCheckedSource=typedIRArchiveDiagnosticCheckSourceWithCensus(root,profile,rows,source,planned,direct,pin,result.capturedModules,failedModules,main,admission.DiagnosticCensusOnly,admission.DiagnosticFocus,admission.DiagnosticLocalBody,admission.DiagnosticLocalFragment)}
+		if admission!=nil{admission.DiagnosticCheckedSource=typedIRArchiveDiagnosticCheckSourceWithCensus(root,profile,rows,source,planned,direct,pin,result.capturedModules,failedModules,main,admission.DiagnosticCensusOnly,admission.DiagnosticFocus,admission.DiagnosticLocalBody,admission.DiagnosticLocalFragment,admission.DiagnosticFocusCutsOnly,admission.DiagnosticFocusCutLocalIR)}
 		return nil,first
 	}
 	if len(localFiles) != len(pin.LocalSourceSHA) {
 		return nil, fmt.Errorf("local archived graph source manifest not exact")
 	}
-	if admission!=nil&&admission.DiagnosticLocalFragment{
+	if admission!=nil&&(admission.DiagnosticFocusCutsOnly||admission.DiagnosticFocusCutLocalIR){
+        admission.DiagnosticCheckedSource=typedIRArchiveDiagnosticCheckSourceWithCensus(root,profile,rows,source,planned,direct,pin,result.capturedModules,failedModules,main,admission.DiagnosticCensusOnly,admission.DiagnosticFocus,admission.DiagnosticLocalBody,admission.DiagnosticLocalFragment,admission.DiagnosticFocusCutsOnly,admission.DiagnosticFocusCutLocalIR)
+        admission.DiagnosticFocusCutsOnlyStop=true
+        return nil,fmt.Errorf("explicit root cuts-only checked source report stop")
+    }
+    if admission!=nil&&admission.DiagnosticLocalFragment{
 		admission.DiagnosticCheckedSource=typedIRArchiveDiagnosticCheckSourceWithCensus(root,profile,rows,source,planned,direct,pin,result.capturedModules,failedModules,main,admission.DiagnosticCensusOnly,admission.DiagnosticFocus,admission.DiagnosticLocalBody,true)
 		admission.DiagnosticFragmentOnlyStop=true
 		return nil,fmt.Errorf("explicit focused local fragment report-only observation; normal source preflight complete")
