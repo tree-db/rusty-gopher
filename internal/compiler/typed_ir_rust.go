@@ -59,6 +59,7 @@ type irRustEmitter struct {
 	focusedLocalFragment *typedIRFocusedLocalFragment // explicit one-root fragment capability only
 	focusedMethodBinarySearch *typedIRFocusedMethodBinarySearch // exact private method direct call only
 	focusedEndianAppend *typedIRFocusedLocalEndianAppend // exact private stock load/method only
+	focusedEndianRead *typedIRFocusedLocalEndianRead // exact private stock read and caller-owned error sites only
 	focusedClosureNilPredicate *typedIRFocusedClosureNilPredicate // exact private root canonical error nil site only
 	block IRBlockID
 	instructionIndex int
@@ -533,6 +534,9 @@ func(e irRustEmitter) instruction(i IRInstr)(string,error){
 	if e.focusedEndianAppend!=nil{
 		code,handled,err:=e.focusedEndianAppend.instruction(e,i);if err!=nil{return "",irUnsupported(i.Span,"%s",err)};if handled{return code+"\n",nil}
 	}
+	if e.focusedEndianRead!=nil{
+		code,handled,err:=e.focusedEndianRead.instruction(e,i);if err!=nil{return "",irUnsupported(i.Span,"%s",err)};if handled{return code+"\n",nil}
+	}
 	if e.focusedMethodBinarySearch!=nil{
 		code,handled,err:=e.focusedMethodBinarySearch.instruction(e,i);if err!=nil{return "",irUnsupported(i.Span,"%s",err)};if handled{return code+"\n",nil}
 	}
@@ -695,6 +699,9 @@ func(e irRustEmitter) functionWithCapsuleEmissions(fn *IRFunction,capture *typed
 		s,err:=e.symbolRow(id);if err!=nil{return "",err}
 		rt,err:=e.rustType(s.Type);if err!=nil{return "",irUnsupported(s.Span,"%s",err)}
 		params=append(params,"mut "+e.local(id)+": "+rt);seen[id]=true
+	}
+	if e.focusedEndianRead!=nil{
+		param,err:=e.focusedEndianRead.parameter(e.p,fn);if err!=nil{return "",err};params=append(params,param)
 	}
 	if e.recoverPlan.directContext(fn){params=append(params,"go_recovery: &mut crate::go_recover::RecoverySlot")}
 	rets:=[]string{}
