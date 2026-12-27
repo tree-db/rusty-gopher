@@ -131,14 +131,14 @@ func main(){defer observe(4)}
     start:=init.Entry
     if start==0||int(start)>=len(originalBlocks)||len(originalBlocks)!=2||originalBlocks[start].Term.Kind!=IRReturn||
        len(originalBlocks[start].Term.Inputs)!=0||len(originalBlocks[start].Term.Targets)!=0||
-       !typedIRDiagnosticInitializerEntryPair(init,s.makeSite.block,s.makeSite.index,s.storeSite.index){t.Fatal("different actual simple initializer entry custody")}
+       !typedIRDiagnosticInitializerGuaranteedPair(init,s.makeSite.block,s.makeSite.index,s.storeSite.index){t.Fatal("different actual simple initializer entry custody")}
     shifted:=append([]IRBlock(nil),originalBlocks...)
     unreachable:=originalBlocks[start];unreachable.ID=IRBlockID(len(shifted))
     shifted[start].Instrs=nil
     shifted=append(shifted,unreachable);init.Blocks=shifted
     changedErr=verifyTypedIR(p);accepted=prepareTypedIRRecover(p,q)!=nil
     _,_,atUseErr=e.recoverInstruction(old.instruction)
-    entryAccepted:=typedIRDiagnosticInitializerEntryPair(init,unreachable.ID,s.makeSite.index,s.storeSite.index)
+    entryAccepted:=typedIRDiagnosticInitializerGuaranteedPair(init,unreachable.ID,s.makeSite.index,s.storeSite.index)
     owner:=irRustEmitter{p:p,fn:init};capacity:=newTypedIRSliceDiagnosticCapacityProof(owner)
     commonAccepted:=capacity.globalDescriptor(p.Symbols[s.global],s.typ)
     init.Blocks=originalBlocks
