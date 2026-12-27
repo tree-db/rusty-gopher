@@ -136,7 +136,7 @@ func TestTypedIRActualOriginalIteratorValidFreshSourceProfile(t *testing.T){
     profile,report,err:=typedIROwnedBoolObserverFreshProfileFor(p,intentRaw,library.Operations,selectedID,
         "generated_iterator_valid","Child","crate::hand_operations::valid_observations",lower)
     if err!=nil{sourceFailure(report,err)}
-    if profile==nil||profile.Candidate==nil||len(profile.Rows)!=17||len(report.Operations)!=17||
+    if profile==nil||profile.Candidate==nil||profile.AuthoredSourceSHA256!=library.ResourceManifestSHA256||len(profile.Rows)!=17||len(report.Operations)!=17||
         profile.CompleteHandAssetVerification||profile.ExecutableOwnerAdmission{t.Fatal("different actual fresh source-only ownership profile")}
     promotion:=profile.Candidate
     if !promotion.PriorAuthoredIntent||promotion.PriorSource.ABISHA256!="16a8c9fff26d13865e341647dc24549660047c15ba9ba875f63639374685180f"||
@@ -191,11 +191,79 @@ func TestTypedIRActualOriginalIteratorValidFreshSourceProfile(t *testing.T){
     validate("conflicting original hand and generated ownership",func(_ *typedIROwnedV11Manifest,_ *typedIROwnedV11AuthorReport,c *typedIROwnedBoolObserverPromotion){c.OldOriginalHandExecutable=true})
     validate("conflated original generated and snapshot ABI",func(_ *typedIROwnedV11Manifest,_ *typedIROwnedV11AuthorReport,c *typedIROwnedBoolObserverPromotion){c.SnapshotProvider.SnapshotABI=c.Generated.GeneratedABI})
     if err=p.checkSourceSnapshot();err!=nil{t.Fatalf("changed actual fresh checked source author snapshot: %v",err)}
+    // Independently recover the complete original eight hand-source
+    // bytes from current tracked source, not historical archive members.
+    const fixture="testdata/typed_ir/"
+    const runtime="internal/compiler/runtime/"
+    originalHand:=pinned(owned+"hand_operations.rs","729bd6142e1ecec4cc9585ea4e91781746cb0507735678facc14bed060e7e7ac")
+    originalReader:=pinned(owned+"reader.rs","34927b9670b71e191c08cae96063860dba4e9d13ce9b55dc7dc7f73bb488b8a9")
+    originalVlog:=pinned(fixture+"treedb_readonly_vlog_owned_read/vlog_read.rs","56b27e3092dc5bfd0d8f06824c185c1db39de71c1ba2ffea1f564368f2af3f71")
+    currentVlog:=pinned(projected+"vlog_read.rs","05fd498359d174cd3f2d2fba3f45d5d6dceb1bf20288f6d0f3b3898157340a9b")
+    inventory:=append(pinned(runtime+"go_native_local_inventory.rs","f7b22ba1119296fa431b136c628b93dca1662a9cda1411b2e8b6abdd2654b3b6"),
+        pinned(runtime+"go_native_local_inventory_read.rs","7ca24a5c9ee6fafff5f4526b14eb94c82fe8d5e823e22458fc80a9255fc043d9")...)
+    assets:=[]typedIROwnedObserverOverlayAsset{
+        {Module:"hand_operations",Original:originalHand,Candidate:promotion.handSource,CandidateSHA256:"3d9b8255f50a5ea18aa3b2c1017b217ab6cc8cc12ab49847c5174640b738dc9d"},
+        {Module:"reader",Original:originalReader,Candidate:promotion.readerSource,CandidateSHA256:"95b03f2ce25c453dfb27e84231ad77c0a91e823b02ef03e48e6b6cf7aae615a7"},
+        {Module:"vlog_read",Original:originalVlog,Candidate:currentVlog,CandidateSHA256:"05fd498359d174cd3f2d2fba3f45d5d6dceb1bf20288f6d0f3b3898157340a9b"},
+        {Module:"go_native_local_inventory",Original:inventory,Candidate:inventory,CandidateSHA256:"ddce459b8edfb6ee41828bed2c9c48b370a6cc86524d46bb90f6891d4156c40f"},
+    }
+    for _,row:=range []struct{module,file,sha string}{
+        {"codec",fixture+"treedb_readonly_codec_dict0/codec.rs","15a2277e8537a34915a109bec97e27c6ab3991b9bd92aa014e2f771cf1c1c527"},
+        {"leaf_read",fixture+"treedb_readonly_stored_leaf_read/leaf_read.rs","9f8456d00e5cf54c23610f31387c527fe74d52ca78f79136b71cb53c50271120"},
+        {"root_read",fixture+"treedb_readonly_selected_root/root_read.rs","4c0e22db5c70b71a33d25033cf083a1cf36ae6091ca14d84382f440f4ef3fc9e"},
+        {"root_v1",fixture+"treedb_readonly_public_bounded/root_v1.rs","874f0d340a9a60aa23e560934755a3cdd720866f644f0cf8fbb864e3184633c1"},
+    }{
+        data:=pinned(row.file,row.sha)
+        assets=append(assets,typedIROwnedObserverOverlayAsset{Module:row.module,Original:data,Candidate:data,CandidateSHA256:row.sha})
+    }
+    cargoSHA:="9623497bc846da1b210925a985c812d76ff01dacf92a2b5750889652d5410e2d"
+    cargoTemplate:=pinned(owned+"Cargo.library.toml",cargoSHA)
+    replacement:=typedIROwnedObserverOverlayReplacement{Module:"vlog_read",OriginalSHA256:"56b27e3092dc5bfd0d8f06824c185c1db39de71c1ba2ffea1f564368f2af3f71",CandidateSHA256:"05fd498359d174cd3f2d2fba3f45d5d6dceb1bf20288f6d0f3b3898157340a9b"}
+    overlay,err:=typedIROwnedObserverPhysicalOverlayFor(p,intentRaw,profile,assets,"reader",replacement,cargoTemplate,cargoSHA)
+    if err!=nil{sourceFailure(report,err)}
+    const rustPath="src/go/internal/tree/iterator.rs"
+    if overlay==nil||overlay.Declaration!=selectedID||overlay.GeneratedBody.Path!=rustPath||overlay.CallerBoundary.Path!=rustPath||
+        overlay.OriginalDeclaration.Path!="internal/tree/iterator.go"||overlay.OriginalBody.Path!="internal/tree/iterator.go"||
+        overlay.AuthoredSourceSHA256!=profile.AuthoredSourceSHA256||overlay.OriginalABI!=promotion.PriorSource.ABISHA256||overlay.GeneratedABI!=lower.ExpectedGeneratedABI||
+        overlay.SnapshotABI!=lower.ExpectedSnapshotABI||!overlay.OriginalHandSourceBytesVerified||overlay.ExecutableOwnerAdmission||overlay.CargoLockAuthored||
+        len(overlay.ActivationBlockers)!=4||len(overlay.Rows)!=17||len(overlay.Files)!=10||len(overlay.files)!=10{
+        t.Fatal("different complete candidate-only source ownership/physical output")
+    }
+    generated:=overlay.files[rustPath]
+    if overlay.GeneratedBody.Start<0||overlay.GeneratedBody.End>len(generated)||overlay.CallerBoundary.Start!=overlay.GeneratedBody.End||
+        overlay.CallerBoundary.End!=len(generated)||
+        string(generated[overlay.GeneratedBody.Start:overlay.GeneratedBody.End])!=promotion.Generated.Rust||
+        string(generated[overlay.CallerBoundary.Start:overlay.CallerBoundary.End])!=promotion.CallerRust||
+        !bytes.Equal(overlay.files["src/hand_operations.rs"],promotion.handSource)||
+        !bytes.Equal(overlay.files["src/reader.rs"],promotion.readerSource)||
+        !bytes.Equal(overlay.files["src/vlog_read.rs"],currentVlog)||!bytes.Equal(overlay.files["Cargo.library.template.toml"],cargoTemplate){
+        t.Fatal("different exact generated original source/caller/hand source bytes")
+    }
+    for _,f:=range overlay.Files{if data:=overlay.files[f.Path];len(data)!=f.Bytes||typedIRManualDigest(data)!=f.SHA256{t.Fatal("different actual candidate output source custody")}}
+    for _,row:=range []struct{label string;mutate func([]typedIROwnedObserverOverlayAsset)[]typedIROwnedObserverOverlayAsset}{
+        {"missing hand asset",func(a []typedIROwnedObserverOverlayAsset)[]typedIROwnedObserverOverlayAsset{return a[:len(a)-1]}},
+        {"duplicate hand asset",func(a []typedIROwnedObserverOverlayAsset)[]typedIROwnedObserverOverlayAsset{a[1]=a[0];return a}},
+        {"altered original bytes",func(a []typedIROwnedObserverOverlayAsset)[]typedIROwnedObserverOverlayAsset{a[0].Original=append(append([]byte(nil),a[0].Original...),byte(' '));return a}},
+        {"changed unchanged retained source and recomputed candidate digest",func(a []typedIROwnedObserverOverlayAsset)[]typedIROwnedObserverOverlayAsset{a[3].Candidate=append(append([]byte(nil),a[3].Candidate...),byte(' '));a[3].CandidateSHA256=typedIRManualDigest(a[3].Candidate);return a}},
+        {"changed explicit replacement and recomputed candidate digest",func(a []typedIROwnedObserverOverlayAsset)[]typedIROwnedObserverOverlayAsset{a[2].Candidate=append(append([]byte(nil),a[2].Candidate...),byte(' '));a[2].CandidateSHA256=typedIRManualDigest(a[2].Candidate);return a}},
+        {"candidate restores old hand bytes",func(a []typedIROwnedObserverOverlayAsset)[]typedIROwnedObserverOverlayAsset{a[0].Candidate=a[0].Original;a[0].CandidateSHA256=typedIRManualDigest(a[0].Candidate);return a}},
+    }{
+        if _,err:=typedIROwnedObserverPhysicalOverlayFor(p,intentRaw,profile,row.mutate(append([]typedIROwnedObserverOverlayAsset(nil),assets...)),"reader",replacement,cargoTemplate,cargoSHA);err==nil{
+            t.Fatalf("accepted altered physical source ownership %s",row.label)
+        }
+    }
+    emitJSON("physical-source-overlay.json",overlay)
+    for _,f:=range overlay.Files{
+        parent:=filepath.Dir(filepath.Join(output,filepath.FromSlash(f.Path)))
+        if err:=os.MkdirAll(parent,0700);err!=nil{t.Fatal(err)}
+        if actual,err:=filepath.EvalSymlinks(parent);err!=nil||actual!=parent{t.Fatal("noncanonical physical source overlay output parent",err)}
+        write(filepath.FromSlash(f.Path),overlay.files[f.Path])
+        actual,err:=os.ReadFile(filepath.Join(output,filepath.FromSlash(f.Path)))
+        if err!=nil||!bytes.Equal(actual,overlay.files[f.Path]){t.Fatal("different physically written candidate source",f.Path,err)}
+    }
+
     check()
     emitJSON("source-authored-candidate-profile.json",profile)
-    write("generated_valid.rs",[]byte(promotion.Generated.Rust+promotion.CallerRust))
-    write("hand_operations.rs",promotion.handSource)
-    write("reader.rs",promotion.readerSource)
-    t.Logf("fresh actual original source author manifest=%s operations=17 historical hand descriptor ABI matches=13 retained nonactivated=16 selected Valid generated ABI=%s independent non-Go snapshot ABI=%s source-only; no full asset check, no owner/ordinary archive activation or application execution",
-        profile.AuthoredSourceSHA256,promotion.Generated.GeneratedABI,promotion.SnapshotProvider.SnapshotABI)
+    t.Logf("fresh actual original source author manifest=%s operations=17 historical hand descriptor ABI matches=13 retained nonactivated=16 selected Valid generated ABI=%s independent non-Go snapshot ABI=%s source-only; complete 8 original hand source bytes, physical generated original counterpart %s, 10 output files; no active owner/Cargo.lock/ordinary archive/application",
+        profile.AuthoredSourceSHA256,promotion.Generated.GeneratedABI,promotion.SnapshotProvider.SnapshotABI,rustPath)
 }
