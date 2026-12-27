@@ -1,0 +1,92 @@
+name: Fresh same-inode original sealed read-only reachability
+on:
+  pull_request:
+    paths:
+      - '.github/workflows/treedb-fresh-same-inode-original-readonly-reachability.yml'
+      - 'scripts/verify/qualify-treedb-fresh-same-inode-original-readonly-reachability.py'
+permissions:
+  contents: read
+  actions: read
+concurrency:
+  group: fresh-same-inode-original-readonly-reachability-${{ github.event.pull_request.number }}
+  cancel-in-progress: false
+jobs:
+  fresh-sealed-reachability:
+    name: Optional / fresh same-inode original sealed reachability
+    if: ${{ github.head_ref == 'generic/treedb-fresh-same-inode-original-readonly-reachability' && github.base_ref == 'generic/frozen-fresh-same-inode-reachability-base-06d3acea' && github.event.pull_request.head.repo.full_name == github.repository }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          persist-credentials: false
+          fetch-depth: 2
+      - name: Authenticate exact prior root parsing/build-only definitions and two additions
+        shell: bash
+        env:
+          EVENT_HEAD: ${{ github.event.pull_request.head.sha }}
+        run: |
+          set -euo pipefail
+          export GIT_NO_REPLACE_OBJECTS=1
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          test "$(git rev-parse HEAD^1)" = '06d3acea121a97ee08113a66ac1a27d6bfb52756'
+          test "$(git rev-parse HEAD^1^{tree})" = '45b3ee08fa01a2bb6d657542567e82418d46aa29'
+          test "$(git rev-parse HEAD^2)" = "$EVENT_HEAD"
+          test "$(git rev-parse HEAD^{tree})" = "$(git rev-parse "$EVENT_HEAD^{tree}")"
+          test "$(git diff --name-only --no-renames HEAD^1 HEAD | LC_ALL=C sort)" = "$(printf '%s\n' '.github/workflows/treedb-fresh-same-inode-original-readonly-reachability.yml' 'scripts/verify/qualify-treedb-fresh-same-inode-original-readonly-reachability.py' | LC_ALL=C sort)"
+          test "$(git hash-object scripts/verify/qualify-treedb-fresh-same-inode-original-readonly-reachability.py)" = '508cd836a8236c9cad2a7e68ce5c622474ad6a20'
+          test "$(git hash-object docs/evidence/treedb-valuelog-file-summary-hybrid-2026-12-27/PROVENANCE.json)" = '108517986d0e37ebf7b94ecc85226b7170154414'
+          test "$(git hash-object scripts/verify/capture-treedb-original597-full-readonly-native.py)" = 'a8b594fd781bad939a1a7baef6a7ea90dde18294'
+          test "$(git hash-object scripts/verify/capture-treedb-root-record-native-baseline.py)" = '0e6065af563178dba168a7ecb86dc03d52263f78'
+          test "$(git hash-object scripts/verify/qualify-treedb-valuelog-file-summary-read-native-reference.py)" = 'eb8510a12a3491d13abec4197e02d6cea8a43c8a'
+          test "$(git hash-object scripts/verify/qualify-treedb-valuelog-file-summary-read-hybrid-runtime.py)" = 'aa9971d9db6748df6a3e01b47a62b9cec6afa095'
+          test "$(git hash-object scripts/verify/qualify-treedb-original-readonly-retained-live-fileids.py)" = '0c6738483a656a07c848805e3750eb200f628b82'
+          test "$(git hash-object scripts/verify/inspect-treedb-original-readonly-reachability-first-native.py)" = '42fdca67b64049f1ecc4b0f7e9478da385c71ed2'
+          test "$(git hash-object scripts/verify/qualify-treedb-durable-root-physical-identity-inspection.py)" = '1a86c6da607c13dcef2af2ac67afaf515ce558fa'
+          test -z "$(git status --porcelain=v1 --untracked-files=all)"
+      - uses: actions/setup-go@924ae3a1cded613372ab5595356fb5720e22ba16
+        with:
+          go-version: '1.26.3'
+          check-latest: false
+          cache: false
+      - name: Check out exact pinned original source
+        uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          repository: tree-db/treedb
+          ref: '2981ed978647a4c197912596e2581eec663cd9fd'
+          persist-credentials: false
+          fetch-depth: 1
+          submodules: false
+          lfs: false
+          path: original-fresh-sealed-reachability-source
+      - name: Run one distinct fresh writer and one same-physical-file readonly Collect
+        shell: bash
+        run: |
+          set -euo pipefail
+          export GIT_NO_REPLACE_OBJECTS=1
+          source="$(realpath original-fresh-sealed-reachability-source)"
+          test "$(git -C "$source" rev-parse HEAD)" = '2981ed978647a4c197912596e2581eec663cd9fd'
+          test "$(git -C "$source" rev-parse HEAD^{tree})" = '71db458e2a0bdf346cfcc62423a7fa4d40a7d608'
+          test -z "$(git -C "$source" status --porcelain=v1 --untracked-files=all)"
+          test "$(id -u)" -ne 0
+          test "$(go env GOVERSION)" = go1.26.3
+          proof="$RUNNER_TEMP/fresh-same-inode-reachability-proof"
+          test ! -e "$proof"
+          python3 -IB scripts/verify/qualify-treedb-fresh-same-inode-original-readonly-reachability.py \
+            --source "$source" --go "$(realpath "$(command -v go)")" --out "$proof"
+          test -f "$proof/RESULT.json"
+      - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f
+        if: always()
+        with:
+          name: fresh-same-inode-reachability-proof
+          retention-days: 14
+          if-no-files-found: warn
+          path: |
+            ${{ runner.temp }}/fresh-same-inode-reachability-proof/RESULT.json
+            ${{ runner.temp }}/fresh-same-inode-reachability-proof/SEALED-CENSUS.json
+            ${{ runner.temp }}/fresh-same-inode-reachability-proof/PHYSICAL-CANDIDATES.json
+            ${{ runner.temp }}/fresh-same-inode-reachability-proof/INPUT-RECEIPT.json
+            ${{ runner.temp }}/fresh-same-inode-reachability-proof/*.request.json
+            ${{ runner.temp }}/fresh-same-inode-reachability-proof/*.status.json
+            ${{ runner.temp }}/fresh-same-inode-reachability-proof/*.stdout
+            ${{ runner.temp }}/fresh-same-inode-reachability-proof/*.stderr
