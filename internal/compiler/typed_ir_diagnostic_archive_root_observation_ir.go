@@ -73,6 +73,7 @@ type typedIRArchiveRootObservationIRReport struct{
     PlaceRows []typedIRArchiveLocalIRPlace `json:"place_rows"`
     InstructionRows []typedIRArchiveRootObservationIRInstruction `json:"instruction_rows"`
     Terminators []typedIRArchiveRootObservationIRTerm `json:"terminators"`
+    Fragment *typedIRFocusedRootObservationFragmentObservation `json:"fragment,omitempty"`
 }
 
 func(s *typedIRArchiveFocusRootObservationPlan) verifiedIR(p *IRProgram,b *typedIRInstanceBindings,f *IRFunction,budget *typedIRArchiveFocusBudget)(*typedIRArchiveRootObservationIRReport,error){
@@ -248,7 +249,7 @@ func(s *typedIRArchiveFocusRootObservationPlan) verifiedIR(p *IRProgram,b *typed
 
 func typedIRArchiveDiagnosticRootObservationIR(l *typedIRLoader, rows map[string]typedIRSelectedListPackage, entries map[string]*typedIRArchiveDiagnosticSourcePackage,
     physical map[string]map[*ast.File]typedIRArchiveDiagnosticPhysicalFile,root *typedIRArchiveFocusDecl, idx *typedIRArchiveFocusIndex, focus *typedIRArchiveDiagnosticFocusedCalls,
-    cutRefs map[string]*typedIRArchiveFocusDecl, budget *typedIRArchiveFocusBudget)(out *typedIRArchiveRootObservationIRReport){
+    cutRefs map[string]*typedIRArchiveFocusDecl, budget *typedIRArchiveFocusBudget,fragment bool,profile *typedIRStockProfile)(out *typedIRArchiveRootObservationIRReport){
     out=&typedIRArchiveRootObservationIRReport{Schema:"go2rust-archive-diagnostic-root-observation/v1",Status:"refused"}
     if root!=nil{out.Root=root.row.ID}
     fail:=func(reason string)*typedIRArchiveRootObservationIRReport{
@@ -293,5 +294,6 @@ func typedIRArchiveDiagnosticRootObservationIR(l *typedIRLoader, rows map[string
         p.Entry!=0||len(p.InitPackages)!=0||p.Packages[1].InitFunction!=0{return fail("different actual locally verified root observation body")}
     r,err:=plan.verifiedIR(p,bindings,frame,budget)
     if err!=nil{return fail(err.Error())}
+    if fragment{r.Fragment=typedIRObserveFocusedRootObservationFragment(l,rows,entries,physical,p,bindings,frame,plan,focus,cutRefs,r,profile,budget)}
     return r
 }

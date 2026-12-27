@@ -58,6 +58,7 @@ type irRustEmitter struct {
 	privateAppendStart int
 	focusedLocalFragment *typedIRFocusedLocalFragment // explicit one-root fragment capability only
 	focusedMethodBinarySearch *typedIRFocusedMethodBinarySearch // exact private method direct call only
+	focusedRootObservation *typedIRFocusedRootObservationFragment // explicit disposable receiverless nominal root and exact typed cuts
 	focusedRootCutFragment *typedIRFocusedRootCutFragment // explicit disposable root and independently typed cut trait only
 	block IRBlockID
 	instructionIndex int
@@ -534,6 +535,9 @@ func(e irRustEmitter) instruction(i IRInstr)(string,error){
 	if e.focusedMethodBinarySearch!=nil{
 		code,handled,err:=e.focusedMethodBinarySearch.instruction(e,i);if err!=nil{return "",irUnsupported(i.Span,"%s",err)};if handled{return code+"\n",nil}
 	}
+	if e.focusedRootObservation!=nil{
+		code,handled,err:=e.focusedRootObservation.instruction(e,i);if err!=nil{return "",irUnsupported(i.Span,"%s",err)};if handled{return code+"\n",nil}
+	}
 	if e.focusedRootCutFragment!=nil{
 		code,handled,err:=e.focusedRootCutFragment.instruction(e,i);if err!=nil{return "",irUnsupported(i.Span,"%s",err)};if handled{return code+"\n",nil}
 	}
@@ -704,6 +708,12 @@ func(e irRustEmitter) functionWithCapsuleEmissions(fn *IRFunction,capture *typed
 		rt,err:=e.rustType(s.Type);if err!=nil{return "",irUnsupported(s.Span,"%s",err)};rets=append(rets,rt)
 	}
 	generic:=""
+	if e.focusedRootObservation!=nil{
+		if e.focusedRootCutFragment!=nil{return "",fmt.Errorf("conflicting private root rendering scopes")}
+		parameter,err:=e.focusedRootObservation.parameter(e);if err!=nil{return "",err}
+		params=append(params,parameter)
+		generic="<Cut: crate::go_root_observation_abi::RootCuts>"
+	}
 	if e.focusedRootCutFragment!=nil{
 		if !e.focusedRootCutFragment.matches(e){return "",fmt.Errorf("different actual private root-cut rendering signature")}
 		generic="<Cut: crate::go_root_cut_abi::RootCuts>"

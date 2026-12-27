@@ -453,7 +453,9 @@ func typedIRArchiveCheckedSourceRegistryWithCensus(root string,profile typedIRGo
     if censusOnly{
         if focus!=""{
             var fragmentProfile *typedIRStockProfile
-            if fragment{
+            if len(cutModes)>3&&cutModes[3]&&cutModes[2]{
+                fragmentProfile=typedIRFocusedLocalFragmentProfile(profile,rows)
+            }else if fragment{
                 if strings.HasPrefix(focus,"go.method/v1:"){
                     fragmentProfile=typedIRFocusedMethodSearchProfile(profile,rows)
                 }else{

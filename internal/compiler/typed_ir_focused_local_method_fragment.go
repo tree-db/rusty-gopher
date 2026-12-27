@@ -66,8 +66,14 @@ type typedIRFocusedLocalMethodFragmentReceipt struct{
 // marker. Exclude only this exact nondemanded metadata type after a
 // complete physical type/symbol census; never render an invalid value.
 func typedIRFocusedMethodInvalidMetadataDemand(p *IRProgram,f *IRFunction,id IRTypeID)([]IRSymbolID,error){
+    return typedIRFocusedInvalidMetadataDemand(p,f,id,map[string]IROp{"len":IRLen})
+}
+
+func typedIRFocusedInvalidMetadataDemand(p *IRProgram,f *IRFunction,id IRTypeID,ops map[string]IROp)([]IRSymbolID,error){
     fail:=func(reason string)([]IRSymbolID,error){return nil,fmt.Errorf("invalid method metadata type %d: %s",id,reason)}
     if p==nil||f==nil||id==0||int(id)>=len(p.Types)||len(p.Symbols)==0||len(f.Values)==0||len(f.Places)==0||len(f.Blocks)==0{return fail("different actual metadata type")}
+    if len(ops)==0{return fail("missing canonical builtin metadata opcode set")}
+    for name,op:=range ops{if (name!="len"||op!=IRLen)&&(name!="cap"||op!=IRCap)&&(name!="make"||op!=IRMake){return fail("different canonical builtin metadata opcode")}}
     row:=p.Types[id]
     if row.ID!=id||row.Kind!=IRTypeBasic||row.Basic!=types.Invalid||row.Go!=types.Typ[types.Invalid]{
         return fail("not canonical Go invalid metadata")
@@ -89,16 +95,17 @@ func typedIRFocusedMethodInvalidMetadataDemand(p *IRProgram,f *IRFunction,id IRT
     for _,value:=range f.Values[1:]{if value.Type==id{return fail("demanded runtime value")}}
     for _,place:=range f.Places[1:]{if place.Type==id||demandedSymbol(place.Symbol){return fail("demanded runtime place")}}
     symbols:=[]IRSymbolID{}
-    allowed:=map[IRSymbolID]bool{}
+    allowed:=map[IRSymbolID]IROp{}
     for _,symbol:=range p.Symbols[1:]{
         if symbol.Type!=id{continue}
-        if symbol.ID==0||symbol.Kind!=IRSymbolBuiltin||symbol.Name!="len"||symbol.Object!=types.Universe.Lookup("len")||
+        opcode,ok:=ops[symbol.Name]
+        if !ok||symbol.ID==0||symbol.Kind!=IRSymbolBuiltin||symbol.Object!=types.Universe.Lookup(symbol.Name)||
             symbol.Object.Type()!=row.Go||symbol.Global||symbol.External{return fail(fmt.Sprintf("noncanonical invalid symbol metadata %d %s kind %d",symbol.ID,symbol.Name,symbol.Kind))}
-        symbols=append(symbols,symbol.ID);allowed[symbol.ID]=true
+        symbols=append(symbols,symbol.ID);allowed[symbol.ID]=opcode
     }
     for _,block:=range f.Blocks[1:]{for _,op:=range block.Instrs{
         if op.Type==id||op.DeclaringReceiver==id{return fail("demanded physical instruction type")}
-        if demandedSymbol(op.Symbol)&&(op.Op!=IRLen||!allowed[op.Symbol]){return fail("demanded non-len operation symbol")}
+        if demandedSymbol(op.Symbol)&&op.Op!=allowed[op.Symbol]{return fail("demanded non-len operation symbol")}
         if len(op.SelectCases)!=0{return fail("unproved physical select metadata")}
     }}
     return symbols,nil
@@ -480,12 +487,10 @@ type typedIRFocusedMethodFragmentRenderData struct {
     Records []typedIRFocusedMethodFragmentRecord `json:"records"`
     RuntimeAssets []typedIRFocusedMethodFragmentAsset `json:"runtime_assets"`
 }
-func typedIRRenderFocusedMethodFragment(l *typedIRLoader,p *IRProgram,f *IRFunction,root *typedIRArchiveFocusDecl,
-    row typedIRArchiveDiagnosticSourceDeclaration,search *typedIRFocusedMethodBinarySearch,metadata []typedIRFocusedMethodFragmentMetadataType,budget *typedIRArchiveFocusBudget)(*typedIRFocusedMethodFragmentRenderData,error){
-    fail:=func(reason string)(*typedIRFocusedMethodFragmentRenderData,error){return nil,fmt.Errorf("unproved private method rendering: %s",reason)}
-    // Ordinary typed record declarations and the ordinary function
-    // renderer run in this disposable scope, not the ordinary emitter.
-    emitter:=irRustEmitter{p:p,focusedMethodBinarySearch:search}
+// Shared pure nominal record serialization; callers must establish their own
+// exact private source/IR render authority before invoking it.
+func typedIRRenderFocusedNominalRecords(emitter irRustEmitter,p *IRProgram,budget *typedIRArchiveFocusBudget)([]typedIRFocusedMethodFragmentRecord,string,error){
+    if p==nil||budget==nil||emitter.p!=p{return nil,"",fmt.Errorf("different actual private nominal record program")}
     recordIDs:=[]IRTypeID{}
     layoutRoots:=[]types.Type{}
     for j:=1;j<len(p.Types);j++{
@@ -494,20 +499,20 @@ func typedIRRenderFocusedMethodFragment(l *typedIRLoader,p *IRProgram,f *IRFunct
         if !ok||shape.Kind!=IRTypeStruct{continue}
         recordIDs=append(recordIDs,id);layoutRoots=append(layoutRoots,p.Types[id].Go)
     }
-    if len(recordIDs)==0{return fail("missing complete generated receiver record roster")}
-    if err:=typedIRFocusedMethodExpandedLayoutWork(layoutRoots);err!=nil{return nil,err}
+    if len(recordIDs)==0{return nil,"",fmt.Errorf("unproved private method rendering: %s","missing complete generated receiver record roster")}
+    if err:=typedIRFocusedMethodExpandedLayoutWork(layoutRoots);err!=nil{return nil,"",err}
     recordRows:=[]typedIRFocusedMethodFragmentRecord{}
     var typesRust strings.Builder
     for _,id:=range recordIDs{
         shape,ok:=emitter.memoryShape(id)
-        if !ok||shape.Kind!=IRTypeStruct||shape.Go==nil{return fail("different actual canonical record shape")}
+        if !ok||shape.Kind!=IRTypeStruct||shape.Go==nil{return nil,"",fmt.Errorf("unproved private method rendering: %s","different actual canonical record shape")}
         actual,ok:=p.Types[id].Go.Underlying().(*types.Struct)
-        if !ok{return fail("different checked record type")}
+        if !ok{return nil,"",fmt.Errorf("unproved private method rendering: %s","different checked record type")}
         canonical,ok:=shape.Go.Underlying().(*types.Struct)
         if !ok||!types.Identical(actual,canonical)||actual.NumFields()!=len(shape.Fields)||canonical.NumFields()!=len(shape.Fields){
-            return fail("different checked record/canonical layout roster")
+            return nil,"",fmt.Errorf("unproved private method rendering: %s","different checked record/canonical layout roster")
         }
-        goText,err:=budget.typeText(p.Types[id].Go);if err!=nil{return nil,err}
+        goText,err:=budget.typeText(p.Types[id].Go);if err!=nil{return nil,"",err}
         record:=typedIRFocusedMethodFragmentRecord{Type:id,GoType:goText,RustName:emitter.memoryRecordName(id),
             Fields:[]typedIRFocusedMethodFragmentField{}}
         if named,ok:=types.Unalias(p.Types[id].Go).(*types.Named);ok&&named.Obj()!=nil&&named.Obj().Pkg()!=nil{record.GoOwner=named.Obj().Pkg().Path()}
@@ -520,20 +525,31 @@ func typedIRRenderFocusedMethodFragment(l *typedIRLoader,p *IRProgram,f *IRFunct
                 field.Type==0||int(field.Type)>=len(p.Types)||p.Types[field.Type].Go==nil||
                 !types.Identical(p.Types[field.Type].Go,canonicalField.Type())||
                 goField.Name()!=canonicalField.Name()||goField.Embedded()!=canonicalField.Embedded()||actual.Tag(k)!=canonical.Tag(k)||
-                !types.Identical(goField.Type(),canonicalField.Type()){return fail("different exact checked record field")}
-            goText,err:=budget.typeText(goField.Type());if err!=nil{return nil,err}
-            rt,err:=emitter.rustType(field.Type);if err!=nil{return nil,err}
+                !types.Identical(goField.Type(),canonicalField.Type()){return nil,"",fmt.Errorf("unproved private method rendering: %s","different exact checked record field")}
+            goText,err:=budget.typeText(goField.Type());if err!=nil{return nil,"",err}
+            rt,err:=emitter.rustType(field.Type);if err!=nil{return nil,"",err}
             item:=typedIRFocusedMethodFragmentField{Ordinal:k,GoName:goField.Name(),GoType:goText,RustName:emitter.memoryFieldName(k,field.Name),RustType:rt}
-            if err=budget.spendReceipt(1,item.GoName,item.GoType,item.RustName,item.RustType);err!=nil{return nil,err}
+            if err=budget.spendReceipt(1,item.GoName,item.GoType,item.RustName,item.RustType);err!=nil{return nil,"",err}
             record.Fields=append(record.Fields,item)
         }
         decl,handled,err:=emitter.memoryRecordDecl(id)
-        if err!=nil{return nil,err}
-        if !handled||decl==""||typesRust.Len()+len(decl)+1>64<<10{return fail("different bounded generated record declaration")}
+        if err!=nil{return nil,"",err}
+        if !handled||decl==""||typesRust.Len()+len(decl)+1>64<<10{return nil,"",fmt.Errorf("unproved private method rendering: %s","different bounded generated record declaration")}
         record.RustSHA256=externalSHA([]byte(decl))
-        if err=budget.spendReceipt(1,record.GoType,record.GoOwner,record.RustName,record.RustSHA256,decl,"\n");err!=nil{return nil,err}
+        if err=budget.spendReceipt(1,record.GoType,record.GoOwner,record.RustName,record.RustSHA256,decl,"\n");err!=nil{return nil,"",err}
         recordRows=append(recordRows,record);typesRust.WriteString(decl);typesRust.WriteByte('\n')
     }
+    return recordRows,typesRust.String(),nil
+}
+
+func typedIRRenderFocusedMethodFragment(l *typedIRLoader,p *IRProgram,f *IRFunction,root *typedIRArchiveFocusDecl,
+    row typedIRArchiveDiagnosticSourceDeclaration,search *typedIRFocusedMethodBinarySearch,metadata []typedIRFocusedMethodFragmentMetadataType,budget *typedIRArchiveFocusBudget)(*typedIRFocusedMethodFragmentRenderData,error){
+    fail:=func(reason string)(*typedIRFocusedMethodFragmentRenderData,error){return nil,fmt.Errorf("unproved private method rendering: %s",reason)}
+    // Ordinary typed record declarations and the ordinary function
+    // renderer run in this disposable scope, not the ordinary emitter.
+    emitter:=irRustEmitter{p:p,focusedMethodBinarySearch:search}
+    recordRows,typesRust,err:=typedIRRenderFocusedNominalRecords(emitter,p,budget)
+    if err!=nil{return nil,err}
     abi:=func(id IRSymbolID)(typedIRFocusedMethodFragmentABI,error){
         if id==0||int(id)>=len(p.Symbols){return typedIRFocusedMethodFragmentABI{},fmt.Errorf("different checked method ABI symbol")}
         typ:=p.Symbols[id].Type
@@ -562,7 +578,7 @@ func typedIRRenderFocusedMethodFragment(l *typedIRLoader,p *IRProgram,f *IRFunct
     // The actual typed operations/type graph above authorize this
     // rendering. Separately census its generated module references so
     // a fragment cannot silently demand an unrelated runtime asset.
-    assetText:=raw+typesRust.String()
+    assetText:=raw+typesRust
     needsPrimitive:=false
     needsMap:=false
     for at:=0; ;{
@@ -585,7 +601,7 @@ func typedIRRenderFocusedMethodFragment(l *typedIRLoader,p *IRProgram,f *IRFunct
     if needsPrimitive{assets=append(assets,typedIRFocusedMethodFragmentAsset{
         Path:"typed_ir_runtime.rs",SHA256:externalSHA([]byte(typedIRRustRuntime))})}
     if needsMap{assets=append(assets,typedIRFocusedMethodFragmentAsset{Path:"go_map.rs",SHA256:externalSHA([]byte(genericMapRuntime))})}
-    rustSymbol,rustSHA,typesSHA:=emitter.unqualified(f.Symbol),externalSHA([]byte(raw)),externalSHA([]byte(typesRust.String()))
+    rustSymbol,rustSHA,typesSHA:=emitter.unqualified(f.Symbol),externalSHA([]byte(raw)),externalSHA([]byte(typesRust))
     if err=budget.spendReceipt(6,row.ID,row.Function,row.Role,row.GoFile,row.GoSHA256,row.GoFileVersion,
         row.DeclarationSHA256,row.BodySHA256,row.Signature,row.Status,raw,rustSymbol,rustSHA,typesSHA);err!=nil{return nil,err}
     for _,asset:=range assets{if err=budget.spendReceipt(0,asset.Path,asset.SHA256);err!=nil{return nil,err}}
@@ -595,7 +611,7 @@ func typedIRRenderFocusedMethodFragment(l *typedIRLoader,p *IRProgram,f *IRFunct
         if err=budget.spendReceipt(rows);err!=nil{return nil,err}
     }
     return &typedIRFocusedMethodFragmentRenderData{RustSymbol:rustSymbol,Rust:raw,
-        RustSHA256:rustSHA,TypesRust:typesRust.String(),TypesRustSHA256:typesSHA,
+        RustSHA256:rustSHA,TypesRust:typesRust,TypesRustSHA256:typesSHA,
         Receiver:recv,Params:formals,Results:results,Records:recordRows,RuntimeAssets:assets},nil
 }
 

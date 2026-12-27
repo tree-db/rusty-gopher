@@ -125,23 +125,30 @@ func (r *typedIRFocusedRootCutFragment) instruction(e irRustEmitter,i IRInstr)(s
         if i.Token==token.NEQ{expr="!"+expr}
         raw,err:=e.callableAssign(i,expr);return raw,true,err
     }
+    if isMethod{return typedIRRenderVerifiedCutBinding(e,i,method.abi,true)}
+    return typedIRRenderVerifiedCutBinding(e,i,call.abi,false)
+}
+
+// Shared pure Rust syntax for an already authenticated typed cut.
+// Each private capability performs its own exact source/site/ABI proof.
+func typedIRRenderVerifiedCutBinding(e irRustEmitter,i IRInstr,abi typedIRFocusedRootCutABI,isMethod bool)(string,bool,error){
     if isMethod{
         sig,err:=e.callableResultSignature(i);if err!=nil{return "",true,err}
         args,pattern,err:=e.callableClosureArgs(sig);if err!=nil{return "",true,err}
-        if len(i.Inputs)!=1||method.abi.Receiver==nil||i.Symbol!=method.abi.Symbol||i.Instance!=method.abi.Instance{return "",true,fmt.Errorf("different actual typed cut method")}
+        if len(i.Inputs)!=1||abi.Receiver==nil||i.Symbol!=abi.Symbol||i.Instance!=abi.Instance{return "",true,fmt.Errorf("different actual typed cut method")}
         receiver:="_g_receiver"
-        target:="Cut::"+method.abi.RustName+"("+strings.Join(append([]string{receiver+".clone()"},args...),", ")+")"
+        target:="Cut::"+abi.RustName+"("+strings.Join(append([]string{receiver+".clone()"},args...),", ")+")"
         expr:="{ let "+receiver+" = "+e.value(i.Inputs[0])+".clone(); crate::go_callable::Func::new(move |"+pattern+"| "+target+") }"
         raw,err:=e.callableAssign(i,expr);return raw,true,err
     }
     if i.Op!=IRCall{return "",true,fmt.Errorf("different actual typed cut invocation")}
-    if call.abi.Receiver!=nil{
+    if abi.Receiver!=nil{
         raw,err:=e.callableIndirect(i);return raw,true,err
     }
-    if i.Symbol!=call.abi.Symbol||i.Instance!=call.abi.Instance{return "",true,fmt.Errorf("different exact direct cut instance")}
+    if i.Symbol!=abi.Symbol||i.Instance!=abi.Instance{return "",true,fmt.Errorf("different exact direct cut instance")}
     args:=[]string{}
     for _,v:=range i.Inputs{args=append(args,e.value(v)+".clone()")}
-    raw,err:=e.callableAssign(i,"Cut::"+call.abi.RustName+"("+strings.Join(args,", ")+")")
+    raw,err:=e.callableAssign(i,"Cut::"+abi.RustName+"("+strings.Join(args,", ")+")")
     return raw,true,err
 }
 
