@@ -3,6 +3,7 @@ package compiler
 import(
  "bytes"
  "go/ast"
+ "go/token"
  "strings"
  "testing"
 )
@@ -14,6 +15,7 @@ func TestTypedIRReadableOrderedNamedScalarResultsActualSource(t *testing.T){
 func Cross()(a,b int){return b+1,a+2}
 func Mixed(flag bool,n int)(a int,b bool){if flag{return n+1,false};return n-1,true}
 func Triple(n int,flag bool)(a int,b bool,c int){return n,flag,n+1}
+func Folded(n int)(a,b int){return n+(1+2),3*4}
 func Mark(n int)int{print(n);return n}
 func PairEffect(n int)(a,b int){return Mark(n+1),Mark(n+2)}
 func First()int{print(1);return 2}
@@ -26,7 +28,7 @@ func Bare(n int)(a,b int){a=n;b=n+1;return}
 func Assigned(n int)(a,b int){a=n;b=n+1;return b,a}
 func Tuple()(a,b int){return Cross()}
 func FloatPair(n int)(a int,b float64){return n,2.5}
-func main(){x,y:=Cross();println(x,y);m,k:=Mixed(true,4);println(m,k);a,b,c:=Triple(3,true);println(a,b,c);x,y=PairEffect(3);println(x,y);x,y=NestedEffect();println(x,y);x,y=Preceding();println(x,y);s,q:=Short(true);println(s,q);x,y=Bare(5);println(x,y);x,y=Assigned(6);println(x,y);x,y=Tuple();println(x,y);z,f:=FloatPair(2);println(z,f)}
+func main(){x,y:=Cross();println(x,y);m,k:=Mixed(true,4);println(m,k);a,b,c:=Triple(3,true);println(a,b,c);x,y=PairEffect(3);println(x,y);x,y=NestedEffect();println(x,y);x,y=Preceding();println(x,y);s,q:=Short(true);println(s,q);x,y=Bare(5);println(x,y);x,y=Assigned(6);println(x,y);x,y=Folded(2);println(x,y);x,y=Tuple();println(x,y);z,f:=FloatPair(2);println(z,f)}
 `
  profiles:=[]struct{locals,modules bool}{{false,false},{true,false},{false,true},{true,true}}
  var programs []*IRProgram
@@ -41,7 +43,7 @@ func main(){x,y:=Cross();println(x,y);m,k:=Mixed(true,4);println(m,k);a,b,c:=Tri
   if !bytes.Equal(prior.Compiler.files["go2rust-manifest.json"],p.Compiler.files["go2rust-manifest.json"]){t.Fatal("actual source ownership changed")}
  }
  for _,row:=range []struct{name string;slots,returns int}{
-  {"Cross",2,1},{"Mixed",2,2},{"Triple",3,1},{"PairEffect",2,1},{"NestedEffect",2,1},{"Preceding",2,1},{"Short",0,0},{"Bare",0,0},{"Assigned",0,0},{"Tuple",0,0},{"FloatPair",0,0},
+  {"Cross",2,1},{"Mixed",2,2},{"Triple",3,1},{"Folded",2,1},{"PairEffect",2,1},{"NestedEffect",2,1},{"Preceding",2,1},{"Short",0,0},{"Bare",0,0},{"Assigned",0,0},{"Tuple",0,0},{"FloatPair",0,0},
  }{
   fn:=readableStraightActualFunction(t,p,row.name)
   r:=typedIRReadableNamedResultReceiptFor(p,fn)
@@ -145,6 +147,32 @@ func main(){x,y:=Cross();println(x,y);m,k:=Mixed(true,4);println(m,k);a,b,c:=Tri
  refused=typedIRReadableNamedResultReceiptFor(p,fn)==nil&&typedIRReadableNamedResultSourceReceiptFor(p,fn)==nil
  returned.Results[0],returned.Results[1]=returned.Results[1],returned.Results[0]
  if !physicalUnchanged||!refused||!receipt.valid(p,fn){t.Fatal("source-only crossed operands were not independently refused")}
+ // The checked AST operator may be changed in an adverse test while
+ // every physical instruction and source span remains intact. The
+ // independent source receipt must bind its exact operator.
+ binary,ok:=ast.Unparen(returned.Results[0]).(*ast.BinaryExpr)
+ if !ok||binary.Op!=token.ADD{t.Fatal("missing actual crossed checked addition")}
+ binary.Op=token.SUB
+ physicalUnchanged=fn.readableGlobalOrigin.valid(p,fn)
+ refused=typedIRReadableNamedResultReceiptFor(p,fn)==nil&&typedIRReadableNamedResultSourceReceiptFor(p,fn)==nil&&!receipt.valid(p,fn)
+ binary.Op=token.ADD
+ if !physicalUnchanged||!refused||!receipt.valid(p,fn){t.Fatal("changed checked binary operator retained authority")}
+ // Conversely a same-typed physical token mutation remains
+ // verifier-valid but cannot pass even the independent source receipt.
+ sourceSpan:=p.Span(fn.File,binary)
+ operatorIndex:=-1
+ for index,op:=range block.Instrs[:firstStore]{
+  if op.Op==IRBinary&&op.Span==sourceSpan{
+   if operatorIndex>=0||op.Token!=token.ADD{t.Fatal("different actual crossed physical operator")}
+   operatorIndex=index
+  }
+ }
+ if operatorIndex<0{t.Fatal("missing actual crossed physical addition")}
+ block.Instrs[operatorIndex].Token=token.SUB
+ verification=verifyTypedIR(p)
+ refused=!fn.readableGlobalOrigin.valid(p,fn)&&typedIRReadableNamedResultSourceReceiptFor(p,fn)==nil&&typedIRReadableNamedResultReceiptFor(p,fn)==nil&&typedIRReadableRegions(p,fn,owner)==nil
+ block.Instrs[operatorIndex].Token=token.ADD
+ if verification!=nil||!refused||!receipt.valid(p,fn)||typedIRReadableRegions(p,fn,owner)==nil{t.Fatal("different physical binary operator retained authority",verification)}
  // Now the effectful calls are nested below arithmetic, so their
  // relative order can change without changing the final RHS def order.
  nested:=readableStraightActualFunction(t,p,"NestedEffect")

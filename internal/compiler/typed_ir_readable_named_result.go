@@ -207,6 +207,7 @@ func typedIRReadableNamedResultOperands(p *IRProgram,fn *IRFunction,info *types.
   if scope.File!=fn.File||scope.Start>=scope.End{return false}
   contains:=func(span IRSpan)bool{return span.File==scope.File&&span.Start>=scope.Start&&span.End<=scope.End&&span.Start<span.End}
   idents:=map[IRSpan]*ast.Ident{}
+  binaryOperators:=map[IRSpan]token.Token{}
   // Use the existing checked source expression postorder: nested call
   // arguments precede their actual call, and operands stay source ordered.
   if !typedIRReadableGlobalSourcePostorder(expr,func(n ast.Node)bool{
@@ -216,6 +217,16 @@ func typedIRReadableNamedResultOperands(p *IRProgram,fn *IRFunction,info *types.
     // A merge-block temporary load is not proof of a same-block
     // evaluated short-circuit expression.
     if x.Op==token.LAND||x.Op==token.LOR{return false}
+    // A folded checked constant is represented by IRConst, not an
+    // invented physical binary operation. All other checked binary
+    // expressions must have their exact original operator producer.
+    tv,known:=info.Types[x]
+    if !known||tv.Type==nil{return false}
+    if tv.Value==nil{
+     span:=p.Span(fn.File,x)
+     if !contains(span)||binaryOperators[span]!=token.ILLEGAL{return false}
+     binaryOperators[span]=x.Op
+    }
    case *ast.Ident:
     span:=p.Span(fn.File,x)
     if idents[span]!=nil{return false}
@@ -257,6 +268,11 @@ func typedIRReadableNamedResultOperands(p *IRProgram,fn *IRFunction,info *types.
      place.Type!=value.Type||place.Span!=op.Span||p.Symbols[place.Symbol].Type!=value.Type||
      place.Parent!=0||place.Base!=0||place.Index!=0||len(place.Field)!=0{return false}
    }
+   if op.Op==IRBinary{
+    expected,known:=binaryOperators[op.Span]
+    if !known||expected!=op.Token{return false}
+    delete(binaryOperators,op.Span)
+   }
    if op.Op==IRCall{
     if _,exists:=actualCalls[op.Span];exists{return false}
     actualCalls[op.Span]=def.index
@@ -264,6 +280,7 @@ func typedIRReadableNamedResultOperands(p *IRProgram,fn *IRFunction,info *types.
    if len(op.Inputs)>maxWork-work-len(stack){return false}
    stack=append(stack,op.Inputs...)
   }
+  if len(binaryOperators)!=0{return false}
  }
  // Every actual instruction in the evaluated RHS corridor must be
  // owned by those source operands. No preceding discarded call, local
