@@ -8,7 +8,7 @@ import(
 
 // A distinct cross-package command observes the original tuple call
 // exactly once, ordered local tuple stores, repeated destinations, and
-// loop admission. Short declaration remains the ordinary fallback.
+// loop and checked short declaration admission.
 func TestTypedIRReadableDirectScalarVectorAssignmentsCurrentCLIParity(t *testing.T){
  const module="example.test/direct_scalar_vector_call"
  typedIRReadableNamingCurrentCLIParity(t,typedIRReadableNamingParityFixture{
@@ -46,7 +46,7 @@ func main(){println(Use(3));println(Repeat(4));Mixed(true,5);Mixed(false,7);prin
     a,old:=fn(oldRaw,name);b,now:=fn(newRaw,name)
     target:="Pair";if name=="Mixed"{target="Mixed"}
     calls:=regexp.MustCompile("crate::pair::s_[0-9]+_g_"+target+"\\(")
-    if a!=b||!strings.Contains(old,"match pc {")||strings.Contains(now,"match pc {")!=(name=="Short")||
+    if a!=b||!strings.Contains(old,"match pc {")||strings.Contains(now,"match pc {")||
      len(calls.FindAllStringIndex(now,-1))!=1||readableLocalRawControl(now){t.Fatal("different actual vector caller presentation",name,now)}
     if name=="Loop"&&!strings.Contains(now,"loop {"){t.Fatal("missing actual structured vector call loop",now)}
    }
