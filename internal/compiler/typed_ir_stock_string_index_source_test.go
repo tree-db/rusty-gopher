@@ -2,6 +2,7 @@ package compiler
 
 import (
     "go/types"
+    "fmt"
     "os"
     "path/filepath"
     "strings"
@@ -154,6 +155,70 @@ func another(a,b string)int{return dormant(a,b)}`,
             p:=typedIRStringIndexTestProgram(t,prefix+source)
             _,_,err:=typedIRErrorsJoinPrepareOrdinary(p)
             if err==nil||!strings.Contains(err.Error(),"unproved checked source strings use"){t.Fatal("unproved dormant source acquired authority",err)}
+        })
+    }
+}
+
+func TestTypedIRStockStringIndexDynamicMethodDiscovery(t *testing.T){
+    const prefix=`package main
+import ("errors"; "strings")
+type wrapped struct { inner error }
+func (w wrapped) Error() string{return "wrapped"}
+`
+    const callback=`
+func (w wrapped) Unwrap() error {
+    if strings.Index("raw\xffa","\xff")==3 {return w.inner}
+    return nil
+}
+`
+    const main=`
+func main(){
+    target:=errors.New("target")
+    var source error=wrapped{inner:target}
+    println(strings.Index("ababa","ba"))
+    println(errors.Unwrap(source)==target)
+}
+`
+    p:=typedIRStringIndexTestProgram(t,prefix+callback+main)
+    sawPending,sawPhysical:=false,false
+    q,stock,err:=typedIRErrorsJoinPrepareOrdinaryObserved(p,func(q *typedIRInterfacePlanner,stock *preparedTypedIRStock)error{
+        s:=stock.stringIndex
+        if s==nil||s.sealed{return fmt.Errorf("missing actual provisional Index receipt")}
+        for owner:=range s.owners{
+            if q.ownsStandardImport(owner,s.origin.Pkg())||s.owns(owner,s.origin.Pkg()){return fmt.Errorf("pending Index receipt acquired import authority")}
+        }
+        first:=s.sites[0]
+        if _,handled,e:=s.instruction(irRustEmitter{p:p,fn:first.caller},first.instruction);!handled||e==nil{
+            return fmt.Errorf("pending Index receipt acquired emission authority")
+        }
+        if len(s.sites)==1&&len(s.deferredMethodUses())==1{
+            if s.sealSourceUses()==nil{return fmt.Errorf("unmaterialized method acquired final Index census")}
+            sawPending=true
+        }else if len(s.sites)==2&&len(s.deferredMethodUses())==0{
+            for _,site:=range s.sites{
+                if site.caller.Decl!=nil&&site.caller.Decl.Name.Name=="Unwrap"&&site.caller.Receiver!=0{sawPhysical=true}
+            }
+        }else{return fmt.Errorf("different actual Index dynamic expansion census")}
+        return nil
+    })
+    if err!=nil||q==nil||stock==nil||stock.stringIndex==nil{t.Fatal("actual checked errors.Unwrap dynamic Index source",err)}
+    s:=stock.stringIndex
+    if !sawPending||!sawPhysical||!s.sealed||len(s.sites)!=2||len(s.unrooted)!=0{
+        t.Fatal("missing actual provisional-to-physical dynamic method proof",sawPending,sawPhysical)
+    }
+    if len(q.methodSymbols)==0{t.Fatal("missing actual final bound dynamic method table")}
+    if err:=s.revalidate();err!=nil{t.Fatal(err)}
+    if err:=emitTypedIR(p,q);err!=nil{t.Fatal("actual sealed dynamic Index source emission",err)}
+    raw:=string(p.Compiler.files["src/go/main.rs"])
+    if strings.Count(raw,"__rg_needle.is_empty()")!=2{t.Fatal("different actual generated Index dynamic source sites")}
+    for name,extra:=range map[string]string{
+        "unrooted-method":`func (w wrapped) Unused() int{return strings.Index("a","a")}`,
+        "unrooted-retained":`func (w wrapped) Unused() {f:=strings.Index;_=f}`,
+    }{
+        t.Run(name,func(t *testing.T){
+            other:=typedIRStringIndexTestProgram(t,prefix+callback+main+extra)
+            _,_,e:=typedIRErrorsJoinPrepareOrdinary(other)
+            if e==nil||!strings.Contains(e.Error(),"unproved checked source strings use"){t.Fatal("unmaterialized method acquired final Index authority",e)}
         })
     }
 }

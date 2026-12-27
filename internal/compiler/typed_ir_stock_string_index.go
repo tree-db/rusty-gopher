@@ -199,6 +199,9 @@ type typedIRStringIndexProvider struct{
     owners map[*types.Package]bool
     sites []*typedIRCheckedExternalFunctionSite
     unrooted map[*ast.Ident]*ast.CallExpr
+    checkedUses map[*ast.Ident]bool
+    preparedFunctions,preparedInstances int
+    sealed bool
 }
 
 func(s *typedIRStringIndexProvider) symbol(id IRSymbolID)types.Object{
@@ -209,7 +212,7 @@ func(s *typedIRStringIndexProvider) matchesSymbol(id IRSymbolID)bool{
     return s!=nil&&s.origin!=nil&&s.symbol(id)==s.origin
 }
 func(s *typedIRStringIndexProvider) owns(source,dep *types.Package)bool{
-    return s!=nil&&s.source!=nil&&s.source.program==s.program&&s.source.profile==s.program.StockProfile&&
+    return s!=nil&&s.sealed&&s.source!=nil&&s.source.program==s.program&&s.source.profile==s.program.StockProfile&&
         s.origin!=nil&&dep==s.origin.Pkg()&&s.source.stock==dep&&s.owners[source]
 }
 
@@ -269,42 +272,115 @@ func(s *typedIRStringIndexProvider) unrootedDirectUses()map[*ast.Ident]*ast.Call
             decl.p.Info==nil||decl.decl==nil||decl.decl.Recv!=nil||decl.decl.Body==nil||decl.p.Info.Defs[decl.decl.Name]!=fn{continue}
         sig,ok:=fn.Type().(*types.Signature)
         if !ok||sig.Recv()!=nil||typedIRParamLen(sig.TypeParams())!=0||typedIRParamLen(sig.RecvTypeParams())!=0{continue}
-        info:=decl.p.Info
-        valid:=true
-        sites:=map[*ast.Ident]*ast.CallExpr{}
-        ast.Inspect(decl.decl.Body,func(n ast.Node)bool{
-            if !valid{return false}
-            switch n.(type){case *ast.FuncLit,*ast.GoStmt,*ast.DeferStmt:valid=false;return false}
-            call,ok:=n.(*ast.CallExpr)
-            if !ok{return true}
-            var use *ast.Ident
-            switch target:=ast.Unparen(call.Fun).(type){
-            case *ast.Ident:
-                use=target
-            case *ast.SelectorExpr:
-                if info.Selections[target]!=nil{return true}
-                qualifier,ok:=ast.Unparen(target.X).(*ast.Ident)
-                if !ok{return true}
-                pkg,ok:=info.Uses[qualifier].(*types.PkgName)
-                if !ok||pkg.Imported()!=s.origin.Pkg(){return true}
-                use=target.Sel
-            }
-            if use==nil||info.Uses[use]!=s.origin{return true}
-            if call.Ellipsis.IsValid()||len(call.Args)!=2||!types.Identical(info.TypeOf(call.Fun),s.origin.Type())||
-                !types.Identical(info.TypeOf(call),types.Typ[types.Int]){valid=false;return false}
-            for _,arg:=range call.Args{
-                t:=info.TypeOf(ast.Unparen(arg))
-                if t==nil||!types.Identical(t,types.Typ[types.String])&&!types.Identical(t,types.Typ[types.UntypedString]){valid=false;return false}
-            }
-            sites[use]=call
-            return true
-        })
-        if valid{for use,call:=range sites{result[use]=call}}
+        for use,call:=range s.directDeclUses(decl){result[use]=call}
     }
     return result
 }
 
-func prepareTypedIRStringIndexProvider(q *typedIRInterfacePlanner,b *typedIRInstanceBindings)(*typedIRStringIndexProvider,error){
+// Exact checked direct Index source uses within a single original
+// declaration. Neither the unrooted receipt nor provisional discovery
+// accepts a retained use, nested literal, go or defer.
+func(s *typedIRStringIndexProvider) directDeclUses(decl typedIRDeclaration)map[*ast.Ident]*ast.CallExpr{
+    info:=decl.p.Info
+    valid:=true
+    sites:=map[*ast.Ident]*ast.CallExpr{}
+    ast.Inspect(decl.decl.Body,func(n ast.Node)bool{
+        if !valid{return false}
+        switch n.(type){case *ast.FuncLit,*ast.GoStmt,*ast.DeferStmt:valid=false;return false}
+        call,ok:=n.(*ast.CallExpr)
+        if !ok{return true}
+        var use *ast.Ident
+        switch target:=ast.Unparen(call.Fun).(type){
+        case *ast.Ident:
+            use=target
+        case *ast.SelectorExpr:
+            if info.Selections[target]!=nil{return true}
+            qualifier,ok:=ast.Unparen(target.X).(*ast.Ident)
+            if !ok{return true}
+            pkg,ok:=info.Uses[qualifier].(*types.PkgName)
+            if !ok||pkg.Imported()!=s.origin.Pkg(){return true}
+            use=target.Sel
+        }
+        if use==nil||info.Uses[use]!=s.origin{return true}
+        if call.Ellipsis.IsValid()||len(call.Args)!=2||!types.Identical(info.TypeOf(call.Fun),s.origin.Type())||
+            !types.Identical(info.TypeOf(call),types.Typ[types.Int]){valid=false;return false}
+        for _,arg:=range call.Args{
+            t:=info.TypeOf(ast.Unparen(arg))
+            if t==nil||!types.Identical(t,types.Typ[types.String])&&!types.Identical(t,types.Typ[types.UntypedString]){valid=false;return false}
+        }
+        sites[use]=call
+        return true
+    })
+    if !valid{return nil}
+    return sites
+}
+
+// This receipt is only a temporary allowance to reach the existing
+// ordinary dynamic-method discovery pass. It does not own any import,
+// emit a call or classify an unused method as reachable.
+func(s *typedIRStringIndexProvider) deferredMethodUses()map[*ast.Ident]*ast.CallExpr{
+    result:=map[*ast.Ident]*ast.CallExpr{}
+    if s==nil||s.program==nil||s.bindings==nil||s.bindings.Program!=s.program||s.bindings.Graph==nil{return result}
+    g:=s.bindings.Graph
+    if g.expanded!=len(g.instances){return result}
+    physical:=map[*types.Func]bool{}
+    for _,f:=range s.program.Functions{
+        if f==nil{return map[*ast.Ident]*ast.CallExpr{}}
+        if fn,ok:=s.symbol(f.Symbol).(*types.Func);ok&&fn!=nil{physical[fn.Origin()]=true}
+    }
+    for _,instance:=range g.instances{
+        if instance==nil{return map[*ast.Ident]*ast.CallExpr{}}
+        if instance.Origin==nil{if instance.InitOwner{continue};return map[*ast.Ident]*ast.CallExpr{}}
+        physical[instance.Origin.Origin()]=true
+    }
+    for fn,decl:=range g.decls{
+        if fn==nil||fn.Origin()!=fn||physical[fn]||len(g.byOrigin[fn])!=0||
+            decl.p==nil||decl.p.Type!=fn.Pkg()||!s.owners[decl.p.Type]||g.packages[fn.Pkg()]!=decl.p||
+            decl.p.Info==nil||decl.decl==nil||decl.decl.Recv==nil||decl.decl.Body==nil||decl.p.Info.Defs[decl.decl.Name]!=fn{continue}
+        sig,ok:=fn.Type().(*types.Signature)
+        if !ok||sig.Recv()==nil||typedIRParamLen(sig.TypeParams())!=0||typedIRParamLen(sig.RecvTypeParams())!=0{continue}
+        for use,call:=range s.directDeclUses(decl){result[use]=call}
+    }
+    return result
+}
+
+// Rejoin all selected source uses; provisional method sites can never
+// participate in final ownership and must disappear on graph growth.
+func(s *typedIRStringIndexProvider) checkSourceUses(checked map[*ast.Ident]bool,unrooted,deferred map[*ast.Ident]*ast.CallExpr)error{
+    for _,pkg:=range s.program.Packages[1:]{
+        if pkg.Source==nil||pkg.Source.Info==nil{return fmt.Errorf("missing actual strings caller source")}
+        for ident,obj:=range pkg.Source.Info.Uses{
+            if obj!=nil&&obj.Pkg()==s.origin.Pkg(){
+                if obj!=s.origin||!checked[ident]&&unrooted[ident]==nil&&deferred[ident]==nil{return irUnsupported(s.program.SpanNode(ident),"unproved checked source strings use")}
+            }
+        }
+    }
+    return nil
+}
+
+func(s *typedIRStringIndexProvider) sealSourceUses()error{
+    if s==nil{return nil}
+    if s.bindings==nil||s.bindings.Program!=s.program||s.bindings.Graph==nil||
+        len(s.program.Functions)!=s.preparedFunctions||len(s.bindings.Graph.instances)!=s.preparedInstances||
+        s.bindings.Graph.expanded!=s.preparedInstances{return fmt.Errorf("different actual final strings.Index graph")}
+    actualUses:=map[*ast.Ident]bool{}
+    for _,site:=range s.sites{
+        actual,err:=s.checkedSite(site.caller,site.block,site.index)
+        if err!=nil{return err}
+        if !site.same(actual){return fmt.Errorf("changed actual final strings.Index call site")}
+        var use *ast.Ident
+        switch fun:=ast.Unparen(actual.expression.Fun).(type){case *ast.Ident:use=fun;case *ast.SelectorExpr:use=fun.Sel}
+        if use==nil||actual.source.Info.Uses[use]!=s.origin{return fmt.Errorf("different actual final strings.Index source use")}
+        actualUses[use]=true
+    }
+    if !reflect.DeepEqual(s.checkedUses,actualUses){return fmt.Errorf("different complete actual final strings.Index physical use census")}
+    if err:=s.checkSourceUses(actualUses,s.unrooted,nil);err!=nil{return err}
+    if !reflect.DeepEqual(s.unrooted,s.unrootedDirectUses()){return fmt.Errorf("changed actual unrooted strings.Index source use")}
+    s.sealed=true
+    return nil
+}
+
+func prepareTypedIRStringIndexProvider(q *typedIRInterfacePlanner,b *typedIRInstanceBindings,discovery bool)(*typedIRStringIndexProvider,error){
     p:=q.program
     var origin *types.Func
     // Do not change the existing Reader-only provider or empty import
@@ -350,20 +426,21 @@ func prepareTypedIRStringIndexProvider(q *typedIRInterfacePlanner,b *typedIRInst
         }}
     }
     s.unrooted=s.unrootedDirectUses()
-    for _,pkg:=range p.Packages[1:]{
-        if pkg.Source==nil||pkg.Source.Info==nil{return nil,fmt.Errorf("missing actual strings caller source")}
-        for ident,obj:=range pkg.Source.Info.Uses{
-            if obj!=nil&&obj.Pkg()==actual{
-                if obj!=origin||!checkedUses[ident]&&s.unrooted[ident]==nil{return nil,irUnsupported(p.SpanNode(ident),"unproved checked source strings use")}
-            }
-        }
-    }
+    s.checkedUses=checkedUses
+    s.preparedFunctions=len(p.Functions)
+    s.preparedInstances=len(b.Graph.instances)
+    var deferred map[*ast.Ident]*ast.CallExpr
+    if discovery{deferred=s.deferredMethodUses()}
+    if err:=s.checkSourceUses(checkedUses,s.unrooted,deferred);err!=nil{return nil,err}
+    if !discovery{if err:=s.sealSourceUses();err!=nil{return nil,err}}
     if len(s.sites)==0{return nil,fmt.Errorf("no actual direct strings.Index sites")}
     return s,nil
 }
 
 func(s *typedIRStringIndexProvider) revalidate()error{
     if s==nil{return nil}
+    if !s.sealed{return fmt.Errorf("pending actual strings.Index source census")}
+    if err:=s.sealSourceUses();err!=nil{return err}
     current,err:=authenticateTypedIRStringIndexSource(s.program,s.source.stock)
     if err!=nil{return err}
     if *current!=*s.source{return fmt.Errorf("changed actual prepared strings.Index source")}

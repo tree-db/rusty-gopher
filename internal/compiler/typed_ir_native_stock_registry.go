@@ -126,6 +126,11 @@ func mergeTypedIRStockIterDependencies(groups ...[]typedIRStockIterDependency)([
 }
 
 func prepareTypedIRStock(q *typedIRInterfacePlanner,b *typedIRInstanceBindings)(*preparedTypedIRStock,error){
+    return prepareTypedIRStockWithStringIndexDiscovery(q,b,false)
+}
+
+// Only the ordinary dynamic-root loop may defer the final Index source census.
+func prepareTypedIRStockWithStringIndexDiscovery(q *typedIRInterfacePlanner,b *typedIRInstanceBindings,discovery bool)(*preparedTypedIRStock,error){
     if q==nil||q.program==nil||q.inventoryPending||b==nil||b.Program!=q.program||b.Graph==nil||
         q.program.StockProfile==nil||len(q.program.Packages)==0||q.stock!=nil{
         return nil,fmt.Errorf("missing or repeated typed stock preparation for the actual concrete graph")
@@ -170,7 +175,7 @@ func prepareTypedIRStock(q *typedIRInterfacePlanner,b *typedIRInstanceBindings)(
     // root pass adds bodies the loader creates a new q and transaction.
     if err:=q.prepareStandardEndian(profile,b);err!=nil{return nil,err}
     if err:=q.prepareNativeStringReader(b);err!=nil{return nil,err}
-    s.stringIndex,startupErr=prepareTypedIRStringIndexProvider(q,b)
+    s.stringIndex,startupErr=prepareTypedIRStringIndexProvider(q,b,discovery)
     if startupErr!=nil{return nil,startupErr}
     var err error
     q.nativeNumError,err=s.prepareNumErrors();if err!=nil{return nil,err}
