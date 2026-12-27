@@ -47,6 +47,7 @@ var OwnerAlias = binary.LittleEndian
 func UnenteredSourceOnlyBoundary() {}
 `+positive+other+paren+derived+alias+literal+narrow+scalarAppend+indirect
     workspace,e:=filepath.EvalSymlinks(t.TempDir());if e!=nil{t.Fatal(e)}
+    runtimeProof:=typedIRPrepareNeutralEndianRuntime(t,workspace,positive,other)
     oldArgs:=os.Args;defer func(){os.Args=oldArgs}()
     for _,tc:=range []struct{
         name,root string;accept,fragment bool;width int64;constant,owner,method,reason string
@@ -165,6 +166,7 @@ func UnenteredSourceOnlyBoundary() {}
             symbols:=0
             for _,p:=range local.PlaceRows{if p.ID==r.StockReceiverPlace&&p.Symbol==r.StockReceiverSymbol&&p.Kind=="symbol"{symbols++}}
             if symbols!=1||len(r.RuntimeAssets)<2||r.RuntimeAssets[0].SHA256!=externalSHA([]byte(genericMemoryRuntime))||r.RuntimeAssets[1].SHA256!=externalSHA(typedIRCallableRuntime()){t.Fatal("different actual stock symbol or runtime asset custody")}
+            if runtimeProof!=nil{runtimeProof.runEndian(t,tc.name,r,tc.width,tc.owner)}
         }else if tc.fragment{
             if local.Fragment==nil||local.Fragment.Status!="refused"||local.Fragment.Receipt!=nil||local.Fragment.MethodReceipt!=nil||
                 local.Fragment.SearchMethodReceipt!=nil||local.Fragment.EndianAppendReceipt!=nil||local.Fragment.Failure!="focused endian append is verified local IR only"{
