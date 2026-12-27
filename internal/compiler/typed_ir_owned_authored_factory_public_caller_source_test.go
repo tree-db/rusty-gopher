@@ -23,7 +23,7 @@ var _ = middle.SelectedMarker
 type Config struct{ Dir string }
 type Parent struct { closed atomic.Bool; tree *Tree; other *Tree }
 type Root struct { kind int }
-type Tree struct { root Root; opaque Wide }
+type Tree struct { root Root; opaque Wide; otherRoot Root; other *Tree; rootPageID uint64; otherPageID uint64 }
 type Public interface {
     Valid() bool
     KeyCopy([]byte) []byte
@@ -162,6 +162,7 @@ func (tr *Tree) cursor(start,end []byte) Wide {
         if x==nil||len(x.Index())!=1{t.Fatal("missing exact neutral method",name)}
         f,ok:=x.Obj().(*types.Func);if !ok{t.Fatal("different exact neutral method",name)};return f
     }
+    directRoot:=typedIROwnedFactoryRootInputSpec{Field:tree.Underlying().(*types.Struct).Field(0)}
     classes:=[]*types.Named{child,alternate}
     directions:=[]string{"Iterator","ReverseIterator"}
     var projections []*typedIROwnedFactoryPublicProjection
@@ -170,7 +171,7 @@ func (tr *Tree) cursor(start,end []byte) Wide {
     for i,d:=range directions{
         origin,lower:=methods(owner,d),methods(tree,d)
         contract,e:=typedIROwnedLifecycleContractFor(p,owner,origin,"derive_owned_interface",child);if e!=nil{t.Fatal(e)}
-        candidate,e:=typedIROwnedForwardedFactorySourceFor(p,contract,"closed",rootError,treeField,lower)
+        candidate,e:=typedIROwnedForwardedFactorySourceFor(p,contract,"closed",rootError,treeField,lower,directRoot)
         if e!=nil||candidate==nil||candidate.FieldOrdinal!=1||!reflect.DeepEqual(candidate.ArgumentOrdinals,[]int{0,1})||
             candidate.PublicInterface!=path+"#Public"||candidate.LowerInterface!=path+"#Wide"||
             candidate.Factory.SelectedConcrete!=path+"#Cursor"||candidate.Factory.ExcludedClassValue!="7"||
@@ -184,7 +185,7 @@ func (tr *Tree) cursor(start,end []byte) Wide {
         if count!=1||descriptors[prior.ID].ABISHA256!=prior.ABISHA256{t.Fatal("actual prior authored factory source row",d)}
         names:=typedIROwnedForwardedFactoryRenderNames{Wrapper:"generated_"+strings.ToLower(d),ParentHandle:"Parent",ChildHandle:"Child",
             RootRole:"RootRole",HandModule:"hand_operations",ClosedObserver:"observe_closed",SelectedClassObserver:"admit_class",LowerFactory:prior.Hand}
-        rendered,e:=typedIROwnedForwardedFactoryRenderFor(p,contract,"closed",rootError,treeField,lower,prior,descriptors[prior.ID],authored.ErrorRoots[0],names,binding)
+        rendered,e:=typedIROwnedForwardedFactoryRenderFor(p,contract,"closed",rootError,treeField,lower,directRoot,prior,descriptors[prior.ID],authored.ErrorRoots[0],names,binding)
         if e!=nil||rendered==nil||rendered.ExecutableOwnerAdmission||!reflect.DeepEqual(rendered.Checked,candidate)||
             !rendered.NeedsIndependentRetainedFreshBoundAdmission||!rendered.NeedsIndependentPublicInterfaceBox||
             !rendered.NeedsIndependentOriginalErrorIdentity||!rendered.NeedsIndependentLiveOwnerAndClass||
@@ -195,19 +196,19 @@ func (tr *Tree) cursor(start,end []byte) Wide {
         wrongPrior,wrongDescriptor,wrongNames:=prior,descriptors[prior.ID],names
         otherHand:="reverse_iterator";if prior.Hand==otherHand{otherHand="iterator"}
         wrongPrior.Hand=otherHand;wrongDescriptor.Hand=otherHand;wrongNames.LowerFactory=otherHand
-        if got,e:=typedIROwnedForwardedFactoryRenderFor(p,contract,"closed",rootError,treeField,lower,wrongPrior,wrongDescriptor,authored.ErrorRoots[0],wrongNames,binding);e==nil||got!=nil{t.Fatal("unbound matching hand names")}
+        if got,e:=typedIROwnedForwardedFactoryRenderFor(p,contract,"closed",rootError,treeField,lower,directRoot,wrongPrior,wrongDescriptor,authored.ErrorRoots[0],wrongNames,binding);e==nil||got!=nil{t.Fatal("unbound matching hand names")}
         wrongModule:=names;wrongModule.HandModule="other_hand"
-        if got,e:=typedIROwnedForwardedFactoryRenderFor(p,contract,"closed",rootError,treeField,lower,prior,descriptors[prior.ID],authored.ErrorRoots[0],wrongModule,binding);e==nil||got!=nil{t.Fatal("unbound matching hand name in another module")}
-        projection,e:=typedIROwnedFactoryPublicProjectionFor(p,contract,"closed",rootError,treeField,lower,classes)
+        if got,e:=typedIROwnedForwardedFactoryRenderFor(p,contract,"closed",rootError,treeField,lower,directRoot,prior,descriptors[prior.ID],authored.ErrorRoots[0],wrongModule,binding);e==nil||got!=nil{t.Fatal("unbound matching hand name in another module")}
+        projection,e:=typedIROwnedFactoryPublicProjectionFor(p,contract,"closed",rootError,treeField,lower,directRoot,classes)
         if e!=nil||projection==nil||len(projection.Public.Members)!=5||len(projection.Lower.Members)!=6||len(projection.Classes)!=2||
             !projection.NeedsIndependentPublicBox||!projection.NeedsIndependentLiveClass||!projection.NeedsIndependentMemberABIAndEffects||!projection.NeedsIndependentErrorAndLifetime{
             t.Fatalf("actual neutral checked class/public source %s: %v",d,e)
         }
         projections=append(projections,projection)
         for _,bad:=range []struct{field *types.Var;fn *types.Func}{{otherField,lower},{treeField,methods(tree,directions[1-i])}}{
-            if got,e:=typedIROwnedForwardedFactorySourceFor(p,contract,"closed",rootError,bad.field,bad.fn);e==nil||got!=nil{t.Fatal("same-typed wrong neutral source field/direction")}
+            if got,e:=typedIROwnedForwardedFactorySourceFor(p,contract,"closed",rootError,bad.field,bad.fn,directRoot);e==nil||got!=nil{t.Fatal("same-typed wrong neutral source field/direction")}
         }
-        if got,e:=typedIROwnedFactoryPublicProjectionFor(p,contract,"closed",rootError,treeField,lower,[]*types.Named{child});e==nil||got!=nil{t.Fatal("omitted actual alternate source class")}
+        if got,e:=typedIROwnedFactoryPublicProjectionFor(p,contract,"closed",rootError,treeField,lower,directRoot,[]*types.Named{child});e==nil||got!=nil{t.Fatal("omitted actual alternate source class")}
     }
     if len(projections)!=2||projections[0].ProjectionABI==projections[1].ProjectionABI||!reflect.DeepEqual(projections[0].Classes,projections[1].Classes){t.Fatal("actual neutral distinct direction/same class roster")}
     roles:=typedIROwnedSelectedPublicCallerRoles{"Valid","KeyCopy","Next","Error"}
@@ -241,6 +242,7 @@ func (tr *Tree) cursor(start,end []byte) Wide {
     if err!=nil||!reflect.DeepEqual(restored,caller){t.Fatal("different restored actual neutral source caller",err)}
     if err=p.checkSourceSnapshot();err!=nil{t.Fatal(err)}
     // Each alternative is freshly typechecked from a new source graph.
+    loadedMode:=false
     freshFactory:=func()(*typedIROwnedForwardedFactoryCandidate,*typedIROwnedFactoryPublicProjection,*typedIROwnedForwardedFactoryRendered,error){
         q,e:=loadTypedIROwnedArchiveAuthor(root,".");if e!=nil{return nil,nil,nil,e}
         o,e:=typedIROwnedV11CheckedNamed(q,path,"Parent");if e!=nil{return nil,nil,nil,e}
@@ -252,12 +254,14 @@ func (tr *Tree) cursor(start,end []byte) Wide {
         rootError:=qp.Type.Scope().Lookup("ErrClosed").(*types.Var)
         field:=o.Underlying().(*types.Struct).Field(1)
         lower:=methods(tr,"Iterator")
-        candidate,e:=typedIROwnedForwardedFactorySourceFor(q,contract,"closed",rootError,field,lower)
+        rootInput:=typedIROwnedFactoryRootInputSpec{Field:tr.Underlying().(*types.Struct).Field(0)}
+        if loadedMode{rootInput.Field=tr.Underlying().(*types.Struct).Field(4);rootInput.Loader=methods(tr,"loadRoot")}
+        candidate,e:=typedIROwnedForwardedFactorySourceFor(q,contract,"closed",rootError,field,lower,rootInput)
         if e!=nil{return nil,nil,nil,e}
-        projection,e:=typedIROwnedFactoryPublicProjectionFor(q,contract,"closed",rootError,field,lower,[]*types.Named{c,alt})
+        projection,e:=typedIROwnedFactoryPublicProjectionFor(q,contract,"closed",rootError,field,lower,rootInput,[]*types.Named{c,alt})
         if e!=nil{return nil,nil,nil,e}
         prior,descriptor,names:=renders[0].PriorSource,renders[0].PriorDescriptor,renders[0].Names
-        rendered,e:=typedIROwnedForwardedFactoryRenderFor(q,contract,"closed",rootError,field,lower,prior,descriptor,authored.ErrorRoots[0],names,binding)
+        rendered,e:=typedIROwnedForwardedFactoryRenderFor(q,contract,"closed",rootError,field,lower,rootInput,prior,descriptor,authored.ErrorRoots[0],names,binding)
         return candidate,projection,rendered,e
     }
     if err=os.WriteFile(gateFile,[]byte("package main\nconst AlternateClass=8\n"),0600);err!=nil{t.Fatal(err)}
@@ -274,6 +278,13 @@ func (tr *Tree) cursor(start,end []byte) Wide {
         t.Fatal("intermediate-only changed source chain must change candidate ABI",e)
     }
     for _,bad:=range []struct{source,reason string}{
+        {strings.Replace(string(cursorBytes),"&tr.root","&Root{kind:AlternateClass}",1),"different checked direct root field"},
+        {strings.Replace(string(cursorBytes),"&tr.root","&tr.otherRoot",1),"different checked direct root field"},
+        {strings.Replace(string(cursorBytes),"tr.alternate(&tr.root)","tr.other.alternate(&tr.other.root)",1),"different actual lower receiver"},
+        {strings.Replace(string(cursorBytes),"    alternate,err:=tr.alternate(&tr.root)","    tr=&Tree{}\n    alternate,err:=tr.alternate(&tr.root)",1),"changed lower receiver/root field"},
+        {strings.Replace(string(cursorBytes),"    alternate,err:=tr.alternate(&tr.root)","    alias:=tr;alias.root=Root{kind:AlternateClass}\n    alternate,err:=tr.alternate(&tr.root)",1),"unproved lower receiver alias or escape"},
+        {strings.Replace(string(cursorBytes),"    alternate,err:=tr.alternate(&tr.root)","    tr.root.kind=AlternateClass\n    alternate,err:=tr.alternate(&tr.root)",1),"changed lower receiver/root field"},
+        {strings.Replace(string(cursorBytes),"    alternate,err:=tr.alternate(&tr.root)","    tr.root=Root{kind:AlternateClass}\n    alternate,err:=tr.alternate(&tr.root)",1),"changed lower receiver/root field"},
         {strings.Replace(string(cursorBytes),"    alternate,err:=tr.alternate(&tr.root)","    if len(start)==1{return tr.opaque}\n    alternate,err:=tr.alternate(&tr.root)",1),"complete actual resolved return source roster"},
         {strings.Replace(string(cursorBytes),"    alternate,err:=tr.alternate(&tr.root)","    if len(start)==1{return &otherCursor{}}\n    alternate,err:=tr.alternate(&tr.root)",1),"alternate return not proved"},
         {strings.Replace(string(cursorBytes),"func (tr *Tree) cursor(start,end []byte) Wide {","func forceAlternate(out *Wide){*out=&otherCursor{}}\nfunc (tr *Tree) cursor(start,end []byte) (result Wide) {\n    defer forceAlternate(&result)",1),"unnamed forwarding result custody"},
@@ -283,6 +294,27 @@ func (tr *Tree) cursor(start,end []byte) Wide {
         if err=os.WriteFile(cursorFile,[]byte(bad.source),0600);err!=nil{t.Fatal(err)}
         if candidate,projection,render,e:=freshFactory();e==nil||candidate!=nil||projection!=nil||render!=nil||!strings.Contains(e.Error(),bad.reason){t.Fatal("unproved fresh alternate source accepted or wrong refusal",e)}
     }
+    if err=os.WriteFile(cursorFile,cursorBytes,0600);err!=nil{t.Fatal(err)}
+    // Distinct freshly checked loader corridor. The exact checked body is
+    // source custody only, not a grant of the loader effect.
+    loadedSource:=strings.Replace(string(cursorBytes),"tr.alternate(&tr.root)","tr.loadedAlternate()",1)+
+        `\nfunc (tr *Tree) loadedAlternate() (*otherCursor,error) {
+    var root Root
+    if err:=tr.loadRoot(&root,tr.rootPageID,true,true);err!=nil{return nil,err}
+    return tr.alternate(&root)
+}
+func (tr *Tree) loadRoot(dst *Root,id uint64,a,b bool) error { dst.kind=int(id);return nil }
+`
+    loadedMode=true
+    if err=os.WriteFile(cursorFile,[]byte(loadedSource),0600);err!=nil{t.Fatal(err)}
+    loaded,_,_,err:=freshFactory()
+    if err!=nil||loaded==nil||loaded.RootInput==nil||loaded.RootInput.FieldOrdinal!=4||loaded.RootInput.Loader==nil||!loaded.RootInput.NeedsIndependentRootLoadEffect||loaded.CandidateABI==candidates[0].CandidateABI{t.Fatal("actual explicitly selected loader corridor",err)}
+    for _,bad:=range []string{strings.Replace(loadedSource,"tr.rootPageID","tr.otherPageID",1),strings.Replace(loadedSource,"tr.rootPageID,true,true","99,true,true",1),strings.Replace(loadedSource,"tr.rootPageID,true,true","tr.rootPageID,false,true",1),strings.Replace(loadedSource,"tr.loadRoot(&root","tr.other.loadRoot(&root",1)}{
+        if bad==loadedSource{t.Fatal("missing distinct adverse loader source anchor")}
+        if err=os.WriteFile(cursorFile,[]byte(bad),0600);err!=nil{t.Fatal(err)}
+        if candidate,projection,render,e:=freshFactory();e==nil||candidate!=nil||projection!=nil||render!=nil||!strings.Contains(e.Error(),"different checked root loader corridor"){t.Fatal("wrong loader source accepted or wrong refusal",e)}
+    }
+    loadedMode=false
     if err=os.WriteFile(cursorFile,cursorBytes,0600);err!=nil{t.Fatal(err)}
     // The actual class accessor is in a separate source file and is not
     // in the interface-returning forwarding inventory. Only its body

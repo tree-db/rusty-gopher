@@ -100,9 +100,9 @@ type typedIROwnedFactoryPublicProjection struct {
 // census before checking both interfaces and every direct concrete method.
 // Public method shapes have no receiver/body/effect or runtime-box authority.
 func typedIROwnedFactoryPublicProjectionFor(p *IRProgram,contract *typedIROwnedLifecycleContract,closed string,
-    errorRoot,field *types.Var,lower *types.Func,classes []*types.Named)(*typedIROwnedFactoryPublicProjection,error){
+    errorRoot,field *types.Var,lower *types.Func,rootInput typedIROwnedFactoryRootInputSpec,classes []*types.Named)(*typedIROwnedFactoryPublicProjection,error){
     fail:=func(reason string)(*typedIROwnedFactoryPublicProjection,error){return nil,fmt.Errorf("unproved checked owned factory public projection: %s",reason)}
-    source,err:=typedIROwnedForwardedFactorySourceFor(p,contract,closed,errorRoot,field,lower)
+    source,err:=typedIROwnedForwardedFactorySourceFor(p,contract,closed,errorRoot,field,lower,rootInput)
     if err!=nil{return nil,err}
     if source.Factory==nil||source.Factory.Inventory==nil||source.Factory.Inventory.OwnershipAuthority||
         !source.Factory.RequiresActualRuntimeRootClass||!source.Factory.RequiresActualCursorLifetime||!source.Factory.Inventory.RequiresRuntimeAlternativeExclusion{return fail("missing independent selected class and lifetime")}

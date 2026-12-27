@@ -52,10 +52,10 @@ type typedIROwnedForwardedFactoryRendered struct {
 }
 
 func typedIROwnedForwardedFactoryRenderFor(p *IRProgram,contract *typedIROwnedLifecycleContract,closed string,
-    errorRoot,field *types.Var,lower *types.Func,prior typedIROwnedV11AdapterSpec,descriptor typedIROwnedArchiveLibraryOperation,
+    errorRoot,field *types.Var,lower *types.Func,rootInput typedIROwnedFactoryRootInputSpec,prior typedIROwnedV11AdapterSpec,descriptor typedIROwnedArchiveLibraryOperation,
     rootSpec typedIROwnedV7RootSpec,names typedIROwnedForwardedFactoryRenderNames,binding typedIROwnedForwardedFactoryBinding)(*typedIROwnedForwardedFactoryRendered,error){
     fail:=func(reason string)(*typedIROwnedForwardedFactoryRendered,error){return nil,fmt.Errorf("unproved checked factory private render: %s",reason)}
-    source,err:=typedIROwnedForwardedFactorySourceFor(p,contract,closed,errorRoot,field,lower)
+    source,err:=typedIROwnedForwardedFactorySourceFor(p,contract,closed,errorRoot,field,lower,rootInput)
     if err!=nil{return nil,err}
     if prior.ID!=source.Declaration||prior.Owner!="parent"||prior.Mode!="derive_interface"||
         prior.ResultPolicy!="selected_concrete_with_runtime_guard"||prior.Hand==""||
@@ -125,7 +125,7 @@ func typedIROwnedForwardedFactoryRenderFor(p *IRProgram,contract *typedIROwnedLi
     if err!=nil{return nil,err}
     // These independently bound, non-Go class and lower inputs remain
     // separate from the checked original source declaration.
-    classABI,err:=digest("go2rust-forwarded-factory-class-observer/v2",source.Factory.RootGate.GuardSHA256,
+    classABI,err:=digest("go2rust-forwarded-factory-class-observer/v3",source.Factory.RootGate.GuardSHA256,
         source.Factory.RootGate.RootMethod,source.RootClassMethod.ID,source.RootClassMethod.GoSHA256,source.RootClassMethod.DeclarationSHA256,source.RootClassMethod.BodySHA256,source.CandidateABI,source.Factory.ExcludedClassValue,source.Factory.SelectedConcrete,
         source.Factory.Inventory.ConcreteAlternatives,hand+names.SelectedClassObserver)
     if err!=nil{return nil,err}

@@ -7,6 +7,7 @@ import (
     "encoding/json"
     "fmt"
     "go/ast"
+    "go/constant"
     "go/token"
     "go/types"
 )
@@ -29,6 +30,7 @@ type typedIROwnedForwardedFactoryCandidate struct {
     ForwardSHA256 string `json:"forward_sha256"`
     RootClassMethod typedIRDiagnosticDeclaration `json:"checked_root_class_method_source"`
     FactoryChainSHA256 string `json:"factory_chain_sha256"`
+    RootInput *typedIROwnedFactoryRootInputReceipt `json:"checked_root_input"`
     CandidateABI string `json:"candidate_abi"`
     AlternateGateProof []typedIROwnedFactoryAlternateReturnProof `json:"alternate_gate_proof"`
     NeedsIndependentOwnerGuard bool `json:"needs_independent_owner_guard"`
@@ -37,7 +39,7 @@ type typedIROwnedForwardedFactoryCandidate struct {
     NeedsIndependentErrorIdentity bool `json:"needs_independent_error_identity"`
 }
 
-func typedIROwnedForwardedFactorySourceFor(p *IRProgram, contract *typedIROwnedLifecycleContract, closed string, errorRoot, field *types.Var, lower *types.Func)(*typedIROwnedForwardedFactoryCandidate,error){
+func typedIROwnedForwardedFactorySourceFor(p *IRProgram, contract *typedIROwnedLifecycleContract, closed string, errorRoot, field *types.Var, lower *types.Func, rootInput typedIROwnedFactoryRootInputSpec)(*typedIROwnedForwardedFactoryCandidate,error){
     fail:=func(reason string)(*typedIROwnedForwardedFactoryCandidate,error){return nil,fmt.Errorf("unproved checked forwarded interface factory: %s",reason)}
     if p==nil||contract==nil||contract.Mode!="derive_owned_interface"||contract.Owner==nil||contract.Origin==nil||contract.Derived==nil||
         field==nil||field.Embedded()||field.Exported()||lower==nil||errorRoot==nil{return fail("exact selected source owner, child, field, lower and error root")}
@@ -103,6 +105,8 @@ func typedIROwnedForwardedFactorySourceFor(p *IRProgram, contract *typedIROwnedL
     }
     coverage,err:=typedIROwnedFactoryAlternateGateCoverage(p,factory)
     if err!=nil{return nil,err}
+    rootProof,err:=typedIROwnedFactoryRootInputFor(p,factory,now.Origin,lower,rootInput)
+    if err!=nil{return nil,err}
     classSource,err:=typedIROwnedFactoryRootClassMethodSource(p,factory)
     if err!=nil{return nil,err}
     span:=p.Span(file,ret)
@@ -119,10 +123,10 @@ func typedIROwnedForwardedFactorySourceFor(p *IRProgram, contract *typedIROwnedL
     chain,err:=json.Marshal([]any{factory.Inventory.Declarations,factory.Inventory.Returns,factory.Inventory.Calls})
     if err!=nil{return nil,err}
     chainSHA:=typedIRManualDigest(chain)
-    raw,err:=json.Marshal([]any{"go2rust-checked-forwarded-interface-factory-source/v4",now.ABI,guard.ABISHA256,
+    raw,err:=json.Marshal([]any{"go2rust-checked-forwarded-interface-factory-source/v5",now.ABI,guard.ABISHA256,
         lowerNode.row.ID,lowerNode.row.BodySHA256,idx,[]int{0,1},publicID,lowerID,
         factory.RootGate.Declaration.ID,factory.RootGate.Declaration.BodySHA256,factory.RootGate.RootMethod,
-        factory.RootGate.GuardSHA256,factory.RootGate.RootParameter,factory.RootGate.ExcludedClass,factory.ExcludedClassValue,coverage,chainSHA,classSource.ID,classSource.GoSHA256,classSource.DeclarationSHA256,classSource.BodySHA256})
+        factory.RootGate.GuardSHA256,factory.RootGate.RootParameter,factory.RootGate.ExcludedClass,factory.ExcludedClassValue,coverage,chainSHA,classSource.ID,classSource.GoSHA256,classSource.DeclarationSHA256,classSource.BodySHA256,rootProof})
     if err!=nil{return nil,err}
     if err=p.checkSourceSnapshot();err!=nil{return nil,err}
     return &typedIROwnedForwardedFactoryCandidate{Declaration:now.Declaration.ID,SourceABI:now.ABI,
@@ -130,7 +134,7 @@ func typedIROwnedForwardedFactorySourceFor(p *IRProgram, contract *typedIROwnedL
         ForwardedDeclaration:lowerNode.row.ID,ForwardedBodySHA256:lowerNode.row.BodySHA256,Field:field.Name(),FieldOrdinal:idx,
         ArgumentOrdinals:[]int{0,1},PublicInterface:publicID,
         LowerInterface:lowerID,Guard:guard,Factory:factory,
-        ForwardSpan:span,ForwardSHA256:sha,RootClassMethod:classSource,FactoryChainSHA256:chainSHA,CandidateABI:typedIRManualDigest(raw),AlternateGateProof:coverage,NeedsIndependentOwnerGuard:true,
+        ForwardSpan:span,ForwardSHA256:sha,RootClassMethod:classSource,RootInput:rootProof,FactoryChainSHA256:chainSHA,CandidateABI:typedIRManualDigest(raw),AlternateGateProof:coverage,NeedsIndependentOwnerGuard:true,
         NeedsIndependentFactoryAdmission:true,NeedsIndependentLiveParentChild:true,NeedsIndependentErrorIdentity:true},nil
 }
 
@@ -350,4 +354,204 @@ func typedIROwnedFactoryRootClassMethodSource(p *IRProgram,f *typedIROwnedV11Fac
     if getter.row.ID!=f.RootGate.RootMethod||getter.row.origin!=target||getter.row.BodySHA256==""||
         !typedIRManualCanonicalDigest(getter.row.GoSHA256)||!typedIRManualCanonicalDigest(getter.row.DeclarationSHA256)||!typedIRManualCanonicalDigest(getter.row.BodySHA256){return fail()}
     return getter.row,nil
+}
+
+// The caller independently selects the checked root field and optional
+// checked loader declaration. Names are not recognized as semantic roles.
+// A loader's exact source is custody, not proof of its runtime effects.
+type typedIROwnedFactoryRootInputSpec struct {
+    Field *types.Var
+    Loader *types.Func
+}
+type typedIROwnedFactoryRootInputEdge struct {
+    Call typedIROwnedFactoryCall `json:"call"`
+    Kind string `json:"kind"`
+    ArgumentSHA256 string `json:"root_argument_sha256,omitempty"`
+    LoadCallSHA256 string `json:"load_call_sha256,omitempty"`
+}
+type typedIROwnedFactoryRootInputReceipt struct {
+    Owner string `json:"owner"`
+    Field string `json:"field"`
+    FieldOrdinal int `json:"field_ordinal"`
+    FieldType string `json:"field_type"`
+    OwnerDeclarationSHA256 string `json:"owner_declaration_sha256"`
+    Loader *typedIRDiagnosticDeclaration `json:"loader,omitempty"`
+    Edges []typedIROwnedFactoryRootInputEdge `json:"edges"`
+    NeedsIndependentRootLoadEffect bool `json:"needs_independent_root_load_effect"`
+}
+
+func typedIROwnedFactoryRootInputFor(p *IRProgram, f *typedIROwnedV11FactorySourceObservation, entry,lower *types.Func,spec typedIROwnedFactoryRootInputSpec)(*typedIROwnedFactoryRootInputReceipt,error){
+    fail:=func(reason string)(*typedIROwnedFactoryRootInputReceipt,error){return nil,fmt.Errorf("unproved checked original factory root input: %s",reason)}
+    if p==nil||f==nil||f.Inventory==nil||f.RootGate==nil||entry==nil||lower==nil||spec.Field==nil{return fail("actual root source roles")}
+    ls,ok:=lower.Type().(*types.Signature);if !ok||ls.Recv()==nil{return fail("actual lower owner receiver")}
+    owner,ownerID,ok:=typedIROwnedFactoryConcrete(ls.Recv().Type());if !ok{return fail("actual named lower owner")}
+    st,ok:=owner.Underlying().(*types.Struct);if !ok{return fail("actual checked lower owner record")}
+    ordinal:=-1
+    for i:=0;i<st.NumFields();i++{if st.Field(i)==spec.Field{ordinal=i}}
+    if ordinal<0||spec.Field.Embedded()||spec.Field.Pkg()!=owner.Obj().Pkg()||p.packageIDs[owner.Obj().Pkg()]==0{return fail("independently selected direct checked root field")}
+    ownerPkg:=p.SourcePackage(p.packageIDs[owner.Obj().Pkg()]);if ownerPkg==nil||ownerPkg.Info==nil{return fail("actual owner source package")}
+    ownerSHA:=""
+    for _,file:=range ownerPkg.Files{for _,decl:=range file.Decls{if g,ok:=decl.(*ast.GenDecl);ok{for _,raw:=range g.Specs{if ts,ok:=raw.(*ast.TypeSpec);ok&&ownerPkg.Info.Defs[ts.Name]==owner.Obj(){if ownerSHA!=""{return fail("unique checked owner declaration")};var e error;ownerSHA,e=typedIRManualMaintenanceRegionSHA(p,p.fileIDs[file],ts);if e!=nil{return nil,e}}}}}}
+    if ownerSHA==""{return fail("checked owner declaration source")}
+    out:=&typedIROwnedFactoryRootInputReceipt{OwnerDeclarationSHA256:ownerSHA,Owner:ownerID,Field:spec.Field.Name(),FieldOrdinal:ordinal,FieldType:types.TypeString(spec.Field.Type(),func(p *types.Package)string{return p.Path()})}
+    if spec.Loader!=nil{
+        n,e:=typedIROwnedFactoryNodeFor(p,spec.Loader);if e!=nil{return nil,e}
+        sig,ok:=spec.Loader.Type().(*types.Signature)
+        if !ok||sig.Recv()==nil||!types.Identical(sig.Recv().Type(),ls.Recv().Type())||sig.Variadic()||sig.Params().Len()<2||sig.Results().Len()!=1||
+            !types.Identical(sig.Results().At(0).Type(),types.Universe.Lookup("error").Type())||!types.Identical(sig.Params().At(1).Type(),spec.Field.Type()){return fail("actual checked root loader signature")}
+        out.Loader=&n.row
+        out.NeedsIndependentRootLoadEffect=true
+    }
+    nodes:=map[string]typedIROwnedFactoryNode{}
+    byFunc:=map[*types.Func]string{}
+    for _,row:=range f.Inventory.Declarations{
+        if row.origin==nil||byFunc[row.origin]!=""{return fail("unique exact actual chain declaration")}
+        n,e:=typedIROwnedFactoryNodeFor(p,row.origin);if e!=nil{return nil,e}
+        if n.row.ID!=row.ID||n.row.BodySHA256!=row.BodySHA256||n.decl!=row.decl{return fail("different checked chain declaration")}
+        sig:=row.origin.Type().(*types.Signature)
+        if sig.Recv()==nil||(row.origin!=entry&&!types.Identical(sig.Recv().Type(),ls.Recv().Type())){return fail("one actual lower owner along forwarding chain")}
+        nodes[row.ID]=n;byFunc[row.origin]=row.ID
+    }
+    if byFunc[entry]==""||byFunc[lower]==""||nodes[f.RootGate.Declaration.ID].origin==nil{return fail("complete actual root chain")}
+    gate:=nodes[f.RootGate.Declaration.ID]
+    gs:=gate.origin.Type().(*types.Signature)
+    if f.RootGate.RootParameter<0||f.RootGate.RootParameter>=gs.Params().Len(){return fail("actual gate root parameter")}
+    rootType:=gs.Params().At(f.RootGate.RootParameter).Type()
+    address:=func(e ast.Expr)ast.Expr{
+        if u,ok:=ast.Unparen(e).(*ast.UnaryExpr);ok&&u.Op==token.AND{return ast.Unparen(u.X)};return nil
+    }
+    rootField:=func(info *types.Info,e ast.Expr,recv *types.Var)bool{
+        if e==nil{return false}
+        sel,ok:=ast.Unparen(e).(*ast.SelectorExpr);if !ok||!typedIROwnedLifecycleLocal(info,sel.X,recv){return false}
+        v:=info.Selections[sel]
+        return v!=nil&&v.Kind()==types.FieldVal&&v.Obj()==spec.Field&&len(v.Index())==1&&v.Index()[0]==ordinal&&types.Identical(v.Recv(),recv.Type())&&types.Identical(info.TypeOf(sel),spec.Field.Type())
+    }
+    localID:=func(info *types.Info,e ast.Expr,v *types.Var)*ast.Ident{
+        if e==nil{return nil}
+        id,ok:=ast.Unparen(e).(*ast.Ident);if ok&&info.Uses[id]==v{return id};return nil
+    }
+    exactUses:=func(info *types.Info,v *types.Var,expected ...*ast.Ident)bool{
+        set:=map[*ast.Ident]bool{}
+        for _,id:=range expected{if id==nil||set[id]{return false};set[id]=true}
+        for id,obj:=range info.Uses{if obj==v{if !set[id]{return false};delete(set,id)}}
+        return len(set)==0
+    }
+    qualifiedFieldReads:=map[*ast.SelectorExpr]bool{}
+    loaded:=func(n typedIROwnedFactoryNode,call *ast.CallExpr,rootArg ast.Expr,recv *types.Var)(string,bool){
+        if spec.Loader==nil||len(n.decl.Body.List)!=3{return "",false}
+        info:=n.pkg.Info
+        ds,ok:=n.decl.Body.List[0].(*ast.DeclStmt);if !ok{return "",false}
+        gd,ok:=ds.Decl.(*ast.GenDecl);if !ok||gd.Tok!=token.VAR||len(gd.Specs)!=1{return "",false}
+        vs,ok:=gd.Specs[0].(*ast.ValueSpec);if !ok||len(vs.Names)!=1||len(vs.Values)!=0||vs.Type==nil{return "",false}
+        root,ok:=info.Defs[vs.Names[0]].(*types.Var);if !ok||!types.Identical(types.NewPointer(root.Type()),rootType){return "",false}
+        rootUse:=localID(info,address(rootArg),root);if rootUse==nil{return "",false}
+        iff,ok:=n.decl.Body.List[1].(*ast.IfStmt);if !ok||iff.Else!=nil||iff.Body==nil||len(iff.Body.List)!=1{return "",false}
+        bind,ok:=iff.Init.(*ast.AssignStmt);if !ok||bind.Tok!=token.DEFINE||len(bind.Lhs)!=1||len(bind.Rhs)!=1{return "",false}
+        errName,ok:=bind.Lhs[0].(*ast.Ident);if !ok{return "",false}
+        errVar,ok:=info.Defs[errName].(*types.Var);if !ok||!types.Identical(errVar.Type(),types.Universe.Lookup("error").Type()){return "",false}
+        lc,ok:=ast.Unparen(bind.Rhs[0]).(*ast.CallExpr);if !ok||lc.Ellipsis.IsValid(){return "",false}
+        fn,sel:=typedIROwnedFactoryTarget(info,lc)
+        if fn!=spec.Loader||sel==nil||!typedIROwnedLifecycleLocal(info,sel.X,recv){return "",false}
+        sig:=fn.Type().(*types.Signature)
+        if len(lc.Args)!=sig.Params().Len()||len(lc.Args)<2||!types.Identical(sig.Params().At(0).Type(),rootType){return "",false}
+        output:=localID(info,address(lc.Args[0]),root)
+        if output==nil||!rootField(info,lc.Args[1],recv)||!exactUses(info,root,output,rootUse){return "",false}
+        qualifiedFieldReads[ast.Unparen(lc.Args[1]).(*ast.SelectorExpr)]=true
+        // The narrowly selected loader's remaining arguments must be
+        // checked constant booleans, not arbitrary additional effects.
+        for i,a:=range lc.Args[2:]{v:=info.Types[a];if v.Value==nil||v.Value.Kind()!=constant.Bool||!constant.BoolVal(v.Value)||!types.Identical(sig.Params().At(i+2).Type(),types.Typ[types.Bool]){return "",false}}
+        cmp,ok:=ast.Unparen(iff.Cond).(*ast.BinaryExpr);if !ok||cmp.Op!=token.NEQ{return "",false}
+        check:=localID(info,cmp.X,errVar)
+        if check==nil||!typedIROwnedLifecycleZero(info,cmp.Y,errVar.Type()){return "",false}
+        r,ok:=iff.Body.List[0].(*ast.ReturnStmt);if !ok||len(r.Results)!=2||!typedIROwnedLifecycleZero(info,r.Results[0],gs.Results().At(0).Type())||!exactUses(info,errVar,check,localID(info,r.Results[1],errVar)){return "",false}
+        ret,ok:=n.decl.Body.List[2].(*ast.ReturnStmt);if !ok||len(ret.Results)!=1||ast.Unparen(ret.Results[0])!=call{return "",false}
+        sha,e:=typedIRManualMaintenanceRegionSHA(p,n.file,lc);return sha,e==nil
+    }
+    // Only forwarding ancestors of the gate must preserve their exact
+    // receiver and root operand corridor. Other selected construction
+    // helpers may retain the owner in the returned handle; their effects
+    // remain separately unadmitted.
+    ancestors:=map[string]bool{gate.row.ID:true}
+    for more:=true;more;{more=false;for _,edge:=range f.Inventory.Calls{if ancestors[edge.Target]&&!ancestors[edge.Declaration]{ancestors[edge.Declaration]=true;more=true}}}
+    delete(ancestors,gate.row.ID)
+    census:=map[IRSpan]typedIROwnedFactoryRootInputEdge{}
+    actualFieldReads:=map[*ast.SelectorExpr]bool{}
+    gateCalls,entryCalls:=0,0
+    addresses:=map[*ast.UnaryExpr]bool{}
+    rootArguments:=map[*ast.UnaryExpr]bool{}
+    for _,n:=range nodes{
+        sig:=n.origin.Type().(*types.Signature);recv:=sig.Recv();info:=n.pkg.Info
+        problem:=""
+        strict:=ancestors[n.row.ID]&&n.origin!=entry
+        allowedReceiverUses:=map[*ast.Ident]bool{}
+        if strict{ast.Inspect(n.decl.Body,func(x ast.Node)bool{if sel,ok:=x.(*ast.SelectorExpr);ok{if id:=localID(info,sel.X,recv);id!=nil{allowedReceiverUses[id]=true}};return true})}
+        ast.Inspect(n.decl.Body,func(x ast.Node)bool{
+            if problem!=""{return false}
+            // No direct replacement, address-taking, or root-field store
+            // in this source corridor. Other dynamic owner/loader effects
+            // remain explicitly outside the source-only receipt.
+            invalidWrite:=func(e ast.Expr)bool{
+                if typedIROwnedLifecycleLocal(info,e,recv){return true}
+                found:=false
+                ast.Inspect(e,func(z ast.Node)bool{if sel,ok:=z.(*ast.SelectorExpr);ok&&rootField(info,sel,recv){found=true};return !found})
+                return found
+            }
+            if strict{
+                if id,ok:=x.(*ast.Ident);ok&&info.Uses[id]==recv&&!allowedReceiverUses[id]{problem="unproved lower receiver alias or escape";return false}
+                if sel,ok:=x.(*ast.SelectorExpr);ok&&rootField(info,sel,recv){actualFieldReads[sel]=true}
+            }
+            if n.origin!=entry{
+                switch v:=x.(type){
+                case *ast.AssignStmt:for _,e:=range v.Lhs{if invalidWrite(e){problem="changed lower receiver/root field";return false}}
+                case *ast.IncDecStmt:if invalidWrite(v.X){problem="changed lower receiver/root field";return false}
+                case *ast.RangeStmt:if v.Tok==token.ASSIGN&&((v.Key!=nil&&invalidWrite(v.Key))||(v.Value!=nil&&invalidWrite(v.Value))){problem="changed lower receiver/root field";return false}
+                case *ast.UnaryExpr:if v.Op==token.AND{if typedIROwnedLifecycleLocal(info,v.X,recv){problem="address of lower receiver";return false};if rootField(info,v.X,recv){addresses[v]=true}}
+                }
+            }
+            call,ok:=x.(*ast.CallExpr);if !ok{return true}
+            target,sel:=typedIROwnedFactoryTarget(info,call);dst:=byFunc[target]
+            if dst==""{return true}
+            if sel==nil||call.Ellipsis.IsValid(){problem="direct actual forwarding call";return false}
+            sha,e:=typedIRManualMaintenanceRegionSHA(p,n.file,call);if e!=nil{problem=e.Error();return false}
+            span:=p.Span(n.file,call)
+            row:=typedIROwnedFactoryRootInputEdge{Call:typedIROwnedFactoryCall{Declaration:n.row.ID,Target:dst,Span:span,SHA256:sha},Kind:"same_receiver"}
+            row.Call.ReceiverField,_=typedIROwnedFactoryField(info,sel.X,n.origin)
+            if n.origin==entry{
+                if target!=lower||row.Call.ReceiverField==""{problem="different actual owner forwarding edge";return false}
+                row.Kind="owner_field";entryCalls++
+            }else if !typedIROwnedLifecycleLocal(info,sel.X,recv){problem="different actual lower receiver";return false}
+            if dst==gate.row.ID{
+                i:=f.RootGate.RootParameter
+                if i>=len(call.Args)||!types.Identical(info.TypeOf(call.Args[i]),rootType){problem="actual gate root argument";return false}
+                arg:=call.Args[i]
+                if spec.Loader==nil{
+                    if !rootField(info,arg,recv)&&!rootField(info,address(arg),recv){problem="different checked direct root field";return false}
+                    row.Kind="direct_root_field"
+                    fieldExpr:=ast.Unparen(arg);if address(arg)!=nil{fieldExpr=address(arg)}
+                    qualifiedFieldReads[fieldExpr.(*ast.SelectorExpr)]=true
+                    if addr,ok:=ast.Unparen(arg).(*ast.UnaryExpr);ok&&addr.Op==token.AND{rootArguments[addr]=true}
+                }else{
+                    loadSHA,ok:=loaded(n,call,arg,recv);if !ok{problem="different checked root loader corridor";return false}
+                    row.Kind="loaded_root_field";row.LoadCallSHA256=loadSHA
+                }
+                row.ArgumentSHA256,e=typedIRManualMaintenanceRegionSHA(p,n.file,arg);if e!=nil{problem=e.Error();return false}
+                gateCalls++
+            }
+            if span.File==0||census[span].Call.Target!=""{problem="unique actual forwarding span";return false}
+            census[span]=row
+            return true
+        })
+        if problem!=""{return fail(problem)}
+    }
+    if len(actualFieldReads)!=len(qualifiedFieldReads){return fail("unproved direct root field use in gate corridor")}
+    for a:=range actualFieldReads{if !qualifiedFieldReads[a]{return fail("unproved direct root field use in gate corridor")}}
+    if len(addresses)!=len(rootArguments){return fail("unproved direct root field address use")}
+    for a:=range addresses{if !rootArguments[a]{return fail("unproved direct root field address use")}}
+    if entryCalls!=1||gateCalls==0||len(census)!=len(f.Inventory.Calls){return fail("complete actual root input edge roster")}
+    for _,edge:=range f.Inventory.Calls{
+        row,ok:=census[edge.Span];if !ok||row.Call!=edge{return fail("different actual forwarding call inventory")}
+        out.Edges=append(out.Edges,row);delete(census,edge.Span)
+    }
+    if len(census)!=0{return fail("unrecorded actual forwarding call")}
+    return out,nil
 }

@@ -50,6 +50,11 @@ func typedIRActualOriginalDBFactorySource(p *IRProgram,profile *typedIROwnedBool
         if sel==nil||len(sel.Index())!=1{return nil}
         f,_:=sel.Obj().(*types.Func);return f
     }
+    treeStruct,ok:=tree.Underlying().(*types.Struct);if !ok||treeStruct.NumFields()<17{return fail("actual tree root field roster")}
+    rootField,wrongRootField:=treeStruct.Field(15),treeStruct.Field(16)
+    if rootField.Name()!="rootPageID"||wrongRootField.Name()!="pageLimit"||!types.Identical(rootField.Type(),wrongRootField.Type()){return fail("actual distinct same-typed tree root fields")}
+    rootSpec:=typedIROwnedFactoryRootInputSpec{Field:rootField,Loader:methods(tree,"loadNodeViewWithLoadKindInto")}
+    if rootSpec.Loader==nil{return fail("actual selected loader")}
     type direction struct{name,id,priorABI,declSHA,bodySHA string}
     directions:=[]direction{
         {"Iterator","go.method/v1:treedb.dev/readonly#DB.Iterator","98ab6fe2264694e1cccea71c879ad04ec7d4f85ad35a2217fc7908894d4bf31f","0ab673ece9a7c081cae46537c7b23d9e85617711420c2f6e5b66e2673daec7a1","83767c560fdc6539f360ce17ce0ae74b0c3dcf19be520e9440515a61cf42e5e5"},
@@ -80,7 +85,7 @@ func typedIRActualOriginalDBFactorySource(p *IRProgram,profile *typedIROwnedBool
         }
         if matches!=1{return fail("missing unique actual source row")}
         contract,e:=typedIROwnedLifecycleContractFor(p,owner,origin,"derive_owned_interface",child);if e!=nil{return nil,e}
-        candidate,e:=typedIROwnedForwardedFactorySourceFor(p,contract,"closed",errorRoot,treeField,lower);if e!=nil{return nil,e}
+        candidate,e:=typedIROwnedForwardedFactorySourceFor(p,contract,"closed",errorRoot,treeField,lower,rootSpec);if e!=nil{return nil,e}
         if candidate.Declaration!=d.id||candidate.DeclarationSHA256!=d.declSHA||candidate.BodySHA256!=d.bodySHA||
             candidate.ForwardedDeclaration!="go.method/v1:treedb.dev/internal/tree#Tree."+d.name||candidate.FieldOrdinal!=3||
             candidate.PublicInterface!="treedb.dev/engine/iterator#Iterator"||len(candidate.Factory.Inventory.ConcreteAlternatives)<2||
@@ -89,10 +94,13 @@ func typedIRActualOriginalDBFactorySource(p *IRProgram,profile *typedIROwnedBool
             candidate.SourceABI==d.priorABI||candidate.CandidateABI==d.priorABI||candidate.CandidateABI==candidate.SourceABI||
             !candidate.Guard.RequiresSequentialCaller||candidate.Guard.SourceError!="treedb.dev/readonly#ErrClosed"||
             !candidate.NeedsIndependentOwnerGuard||!candidate.NeedsIndependentFactoryAdmission||!candidate.NeedsIndependentLiveParentChild||!candidate.NeedsIndependentErrorIdentity{return fail("different exact candidate ABI and inactive obligations")}
+        if candidate.RootInput==nil||candidate.RootInput.FieldOrdinal!=15||!candidate.RootInput.NeedsIndependentRootLoadEffect||candidate.RootInput.Loader==nil||candidate.RootInput.Loader.GoSHA256!="ea6b6690eb6969d6dc8e35c9ef2229cafb3a520bdb84e02781983af6f4c0a097"||candidate.RootInput.Loader.DeclarationSHA256!="21384cdbed421f20ab04b28b9d2e559cc07f091e1a2998ea67016fb0b9666141"||candidate.RootInput.Loader.BodySHA256!="aac2b997299c16715e15c0cc6216b14fd5cf7313573e544b464b236d1b06947a"{return fail("actual selected root-load source receipt")}
+        wrongRoot:=rootSpec;wrongRoot.Field=wrongRootField
+        if got,err:=typedIROwnedForwardedFactorySourceFor(p,contract,"closed",errorRoot,treeField,lower,wrongRoot);err==nil||got!=nil{return fail("accepted actual same-typed unrelated root field")}
         // Actual same-typed direction and field substitutions are rejected
         // even when the result signature is identical.
         for _,other:=range []struct{f *types.Var;m *types.Func}{{treeField,otherLower},{sysField,lower}}{
-            if got,err:=typedIROwnedForwardedFactorySourceFor(p,contract,"closed",errorRoot,other.f,other.m);err==nil||got!=nil{return fail("accepted wrong checked same-typed field/direction")}
+            if got,err:=typedIROwnedForwardedFactorySourceFor(p,contract,"closed",errorRoot,other.f,other.m,rootSpec);err==nil||got!=nil{return fail("accepted wrong checked same-typed field/direction")}
         }
         // Swap the two same-typed source formal expressions in the actual
         // checked AST. Restore before any source state can be published.
@@ -100,10 +108,10 @@ func typedIRActualOriginalDBFactorySource(p *IRProgram,profile *typedIROwnedBool
         ret:=decl.Body.List[1].(*ast.ReturnStmt)
         call:=ast.Unparen(ret.Results[0]).(*ast.CallExpr)
         call.Args[0],call.Args[1]=call.Args[1],call.Args[0]
-        got,err:=typedIROwnedForwardedFactorySourceFor(p,contract,"closed",errorRoot,treeField,lower)
+        got,err:=typedIROwnedForwardedFactorySourceFor(p,contract,"closed",errorRoot,treeField,lower,rootSpec)
         call.Args[0],call.Args[1]=call.Args[1],call.Args[0]
         if err==nil||got!=nil{return fail("accepted reversed actual original bound operands")}
-        restored,e:=typedIROwnedForwardedFactorySourceFor(p,contract,"closed",errorRoot,treeField,lower)
+        restored,e:=typedIROwnedForwardedFactorySourceFor(p,contract,"closed",errorRoot,treeField,lower,rootSpec)
         if e!=nil||!reflect.DeepEqual(candidate,restored){return fail("different restored actual source candidate")}
         var rendered *typedIROwnedForwardedFactoryRendered
         if os.Getenv("RUSTY_GOPHER_ORIGINAL_DB_FACTORY_GENERATED_SOURCE")=="1"{
@@ -111,7 +119,7 @@ func typedIRActualOriginalDBFactorySource(p *IRProgram,profile *typedIROwnedBool
             if i==1{wrapper="generated_reverse_iterator"}
             names:=typedIROwnedForwardedFactoryRenderNames{Wrapper:wrapper,ParentHandle:"Parent",ChildHandle:"Child",RootRole:"RootRole",
                 HandModule:"hand_operations",ClosedObserver:"observe_factory_closed",SelectedClassObserver:"admit_factory_selected_class",LowerFactory:priorDescriptor.Hand}
-            rendered,e=typedIROwnedForwardedFactoryRenderFor(p,contract,"closed",errorRoot,treeField,lower,priorRow,priorDescriptor,manifest.ErrorRoots[0],names,binding)
+            rendered,e=typedIROwnedForwardedFactoryRenderFor(p,contract,"closed",errorRoot,treeField,lower,rootSpec,priorRow,priorDescriptor,manifest.ErrorRoots[0],names,binding)
             if e!=nil{return nil,e}
             if rendered==nil||rendered.ExecutableOwnerAdmission||!reflect.DeepEqual(rendered.Checked,candidate)||
                 !rendered.NeedsIndependentRetainedFreshBoundAdmission||!rendered.NeedsIndependentPublicInterfaceBox||
@@ -131,26 +139,26 @@ func typedIRActualOriginalDBFactorySource(p *IRProgram,profile *typedIROwnedBool
             }
             wrong:=priorRow;wrong.ByteInputs=append([]typedIROwnedV11ByteInput(nil),priorRow.ByteInputs...)
             wrong.ByteInputs[0].Mode="synchronous_readonly"
-            if got,e:=typedIROwnedForwardedFactoryRenderFor(p,contract,"closed",errorRoot,treeField,lower,wrong,priorDescriptor,manifest.ErrorRoots[0],names,binding);e==nil||got!=nil{return fail("accepted changed retained fresh bound authority")}
+            if got,e:=typedIROwnedForwardedFactoryRenderFor(p,contract,"closed",errorRoot,treeField,lower,rootSpec,wrong,priorDescriptor,manifest.ErrorRoots[0],names,binding);e==nil||got!=nil{return fail("accepted changed retained fresh bound authority")}
             badDescriptor:=priorDescriptor;badDescriptor.StateAccess="owner_read"
-            if got,e:=typedIROwnedForwardedFactoryRenderFor(p,contract,"closed",errorRoot,treeField,lower,priorRow,badDescriptor,manifest.ErrorRoots[0],names,binding);e==nil||got!=nil{return fail("accepted wrong prior state access")}
+            if got,e:=typedIROwnedForwardedFactoryRenderFor(p,contract,"closed",errorRoot,treeField,lower,rootSpec,priorRow,badDescriptor,manifest.ErrorRoots[0],names,binding);e==nil||got!=nil{return fail("accepted wrong prior state access")}
             badRoot:=manifest.ErrorRoots[0];badRoot.RHSSHA256=strings.Repeat("0",64)
-            if got,e:=typedIROwnedForwardedFactoryRenderFor(p,contract,"closed",errorRoot,treeField,lower,priorRow,priorDescriptor,badRoot,names,binding);e==nil||got!=nil{return fail("accepted wrong original error root source")}
+            if got,e:=typedIROwnedForwardedFactoryRenderFor(p,contract,"closed",errorRoot,treeField,lower,rootSpec,priorRow,priorDescriptor,badRoot,names,binding);e==nil||got!=nil{return fail("accepted wrong original error root source")}
             for _,reserved:=range []string{"construct_derived_resource","Some"}{
                 bad:=names;bad.Wrapper=reserved
-                if got,e:=typedIROwnedForwardedFactoryRenderFor(p,contract,"closed",errorRoot,treeField,lower,priorRow,priorDescriptor,manifest.ErrorRoots[0],bad,binding);e==nil||got!=nil{return fail("accepted generated wrapper shadowing lifecycle/prelude")}
+                if got,e:=typedIROwnedForwardedFactoryRenderFor(p,contract,"closed",errorRoot,treeField,lower,rootSpec,priorRow,priorDescriptor,manifest.ErrorRoots[0],bad,binding);e==nil||got!=nil{return fail("accepted generated wrapper shadowing lifecycle/prelude")}
             }
             badNames:=names;badNames.LowerFactory=otherLower.Name()
-            if got,e:=typedIROwnedForwardedFactoryRenderFor(p,contract,"closed",errorRoot,treeField,lower,priorRow,priorDescriptor,manifest.ErrorRoots[0],badNames,binding);e==nil||got!=nil{return fail("accepted wrong direction-specific explicit lower")}
+            if got,e:=typedIROwnedForwardedFactoryRenderFor(p,contract,"closed",errorRoot,treeField,lower,rootSpec,priorRow,priorDescriptor,manifest.ErrorRoots[0],badNames,binding);e==nil||got!=nil{return fail("accepted wrong direction-specific explicit lower")}
             wrongModule:=names;wrongModule.HandModule="other_hand"
-            if got,e:=typedIROwnedForwardedFactoryRenderFor(p,contract,"closed",errorRoot,treeField,lower,priorRow,priorDescriptor,manifest.ErrorRoots[0],wrongModule,binding);e==nil||got!=nil{return fail("unbound wrong hand module")}
+            if got,e:=typedIROwnedForwardedFactoryRenderFor(p,contract,"closed",errorRoot,treeField,lower,rootSpec,priorRow,priorDescriptor,manifest.ErrorRoots[0],wrongModule,binding);e==nil||got!=nil{return fail("unbound wrong hand module")}
         }
         var projection *typedIROwnedFactoryPublicProjection
         if os.Getenv("RUSTY_GOPHER_ORIGINAL_DB_FACTORY_PUBLIC_PROJECTION")=="1"{
             alternate,e:=typedIROwnedV11CheckedNamed(p,"treedb.dev/internal/tree","primaryIterator")
             if e!=nil{return nil,e}
             classes:=[]*types.Named{child,alternate}
-            projection,e=typedIROwnedFactoryPublicProjectionFor(p,contract,"closed",errorRoot,treeField,lower,classes)
+            projection,e=typedIROwnedFactoryPublicProjectionFor(p,contract,"closed",errorRoot,treeField,lower,rootSpec,classes)
             if e!=nil{return nil,e}
             if projection==nil||projection.FactorySourceABI!=candidate.CandidateABI||
                 projection.Public.Nominal!="treedb.dev/engine/iterator#Iterator"||projection.Lower.Nominal!="treedb.dev/internal/iterator#UnsafeIterator"||
@@ -175,10 +183,10 @@ func typedIRActualOriginalDBFactorySource(p *IRProgram,profile *typedIROwnedBool
             }
             if selectedClasses!=1{return fail("missing unique selected class")}
             // Input ordering cannot alter the stable returned-class inventory.
-            reverse,e:=typedIROwnedFactoryPublicProjectionFor(p,contract,"closed",errorRoot,treeField,lower,[]*types.Named{alternate,child})
+            reverse,e:=typedIROwnedFactoryPublicProjectionFor(p,contract,"closed",errorRoot,treeField,lower,rootSpec,[]*types.Named{alternate,child})
             if e!=nil||!reflect.DeepEqual(projection,reverse){return fail("different class order canonical projection")}
             for _,wrong:=range [][]*types.Named{{child},{child,child},{child,tree},{alternate,alternate}}{
-                if got,e:=typedIROwnedFactoryPublicProjectionFor(p,contract,"closed",errorRoot,treeField,lower,wrong);e==nil||got!=nil{return fail("accepted missing, duplicate or unrelated actual concrete class")}
+                if got,e:=typedIROwnedFactoryPublicProjectionFor(p,contract,"closed",errorRoot,treeField,lower,rootSpec,wrong);e==nil||got!=nil{return fail("accepted missing, duplicate or unrelated actual concrete class")}
             }
             publicNamed:=types.Unalias(contract.Origin.Type().(*types.Signature).Results().At(0).Type()).(*types.Named)
             _,publicMethods,e:=typedIROwnedFactoryInterfaceSourceFor(p,publicNamed);if e!=nil{return nil,e}
@@ -189,10 +197,10 @@ func typedIRActualOriginalDBFactorySource(p *IRProgram,profile *typedIROwnedBool
             for id,obj:=range pubPkg.Info.Defs{if obj==key{if keyID!=nil{return fail("duplicate original public source key identifier")};keyID=id}}
             if keyID==nil{return fail("missing exact actual source key identifier")}
             pubPkg.Info.Defs[keyID]=value
-            got,e:=typedIROwnedFactoryPublicProjectionFor(p,contract,"closed",errorRoot,treeField,lower,classes)
+            got,e:=typedIROwnedFactoryPublicProjectionFor(p,contract,"closed",errorRoot,treeField,lower,rootSpec,classes)
             pubPkg.Info.Defs[keyID]=key
             if e==nil||got!=nil{return fail("accepted substituted same-signature actual public method source")}
-            recovered,e:=typedIROwnedFactoryPublicProjectionFor(p,contract,"closed",errorRoot,treeField,lower,classes)
+            recovered,e:=typedIROwnedFactoryPublicProjectionFor(p,contract,"closed",errorRoot,treeField,lower,rootSpec,classes)
             if e!=nil||!reflect.DeepEqual(projection,recovered){return fail("different restored exact public projection")}
         }
         evidence=append(evidence,typedIRActualOriginalDBFactoryEvidence{d.priorABI,librarySHA,profile.AuthoredSourceSHA256,candidate,rendered,projection})
