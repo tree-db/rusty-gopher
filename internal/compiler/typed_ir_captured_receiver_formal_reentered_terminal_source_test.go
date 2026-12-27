@@ -479,18 +479,15 @@ func(r *Runner) apply(op func([]int,int)[]int,a int)[]int{
  for i:=0;i<a;i++{result=alias(result,i)}
  return result
 }
-func run(n int)int{
- r:=&Runner{rows:[]int{5}};count:=1
- result:=r.apply(func(v []int,d int)[]int{
-  if d<0{count+=run(d)}
-  count+=d;v[0]+=count;return v
- },3)
- return result[0]+n
-}
 func worker(out chan any){out<-uint16(21)}
 func main(){
+ r:=&Runner{rows:[]int{5}};count:=1
+ result:=r.apply(func(v []int,d int)[]int{
+  if d<0{main()}
+  count+=d;v[0]+=count;return v
+ },3)
  out:=make(chan any,1);go worker(out)
- println(run(1),(<-out).(uint16))
+ println(result[0],(<-out).(uint16))
 }
 `)
  got,ok:=prepareTypedIRRegionImmediateClosures(b)
@@ -498,12 +495,12 @@ func main(){
  sites:=map[typedIRParentRegionSite][]*IRFunction{}
  without:=map[typedIRParentRegionSite][]*IRFunction{}
  for target,receipt:=range got.directLiteralFormals{
-  if target==nil||receipt==nil||!receipt.captured||receipt.owner==nil||receipt.owner==p.Function(p.Entry)||
+  if target==nil||receipt==nil||!receipt.captured||receipt.owner==nil||receipt.owner!=p.Function(p.Entry)||
      receipt.transfer==nil||receipt.transfer.helper==nil||len(receipt.transfer.repeatedCapturedTerminals)!=1{
    t.Fatal("actual recursive original owner/helper/literal repeated receipt differs")
   }
   owner,edge:=receipt.owner,receipt.transfer;helper:=edge.helper
-  if owner.Decl==nil||owner.Decl.Name.Name!="run"||helper.Receiver==0||target.Closure==0{
+  if owner.Decl==nil||owner.Decl.Name.Name!="main"||helper.Receiver==0||target.Closure==0{
    t.Fatal("actual checked distinct recursive source bodies missing")
   }
   ix:=got.indices[owner]
