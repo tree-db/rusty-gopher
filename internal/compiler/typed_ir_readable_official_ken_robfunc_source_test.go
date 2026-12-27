@@ -27,7 +27,7 @@ func TestTypedIRUntouchedOfficialKenRobfuncReadableSourceCensus(t *testing.T){
  }
  for _,row:=range []struct{name string;structured bool;params,results int}{
   {"assertequal",true,3,0},{"f1",true,0,0},{"f2",true,1,0},{"f3",true,2,1},
-  {"f4",false,3,1},{"f5",true,1,1},{"f6",true,1,1},{"f7",false,1,2},
+  {"f4",true,3,1},{"f5",true,1,1},{"f6",true,1,1},{"f7",false,1,2},
   {"f8",false,1,2},{"f9",false,1,2},{"m10",false,2,1},{"main",false,0,0},
  }{
   fn:=readableStraightActualFunction(t,p,row.name)

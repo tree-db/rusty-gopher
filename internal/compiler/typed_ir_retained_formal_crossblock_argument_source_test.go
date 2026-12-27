@@ -282,6 +282,46 @@ func main(){
    restore()
    if e:=verifyTypedIR(p);e!=nil{t.Fatal("actual original complete source IR did not restore",e)}
    inspect()
+   if tc.callable==0{
+    // Move the independently identified original immutable callable
+    // load onto the wrong side of this exact short-circuit merge.
+    // Retain the physical result, span, place and real call input.
+    // Its new position is still a valid SSA predecessor of the
+    // invocation, not an invalid missing/duplicate producer mutant.
+    if sampled.block==mergeAt.block||sampled.index<0||mergeAt.index!=0||load.Op!=IRLoad||len(load.Results)!=1||
+       load.Results[0]!=call.Inputs[0]{t.Fatal("actual prior sampled callable movement controls missing")}
+    fromBlock,toBlock:=&entry.Blocks[sampled.block],&entry.Blocks[mergeAt.block]
+    originalFrom,originalTo:=fromBlock.Instrs,toBlock.Instrs
+    if sampled.index>=len(originalFrom)||mergeAt.index>=len(originalTo)||
+       !ix.instructionAt(sampled,load)||!ix.instructionAt(mergeAt,merged){
+     t.Fatal("actual independent source load and merge row differ before mutation")
+    }
+    moved:=originalFrom[sampled.index]
+    left:=append([]IRInstr(nil),originalFrom[:sampled.index]...)
+    left=append(left,originalFrom[sampled.index+1:]...)
+    right:=append([]IRInstr(nil),originalTo[:mergeAt.index+1]...)
+    right=append(right,moved);right=append(right,originalTo[mergeAt.index+1:]...)
+    fromBlock.Instrs,toBlock.Instrs=left,right
+    restoreLoad:=func(){fromBlock.Instrs,toBlock.Instrs=originalFrom,originalTo};defer restoreLoad()
+    if e:=verifyTypedIR(p);e!=nil{t.Fatal("actual wrong-side load must remain otherwise verifier-valid",e)}
+    fresh:=newTypedIRStaticCallableIndex(b,entry,newTypedIRRecursiveMethodFileIndex(p))
+    if fresh==nil{t.Fatal("actual mutated checked physical index missing")}
+    movedAt:=fresh.positions[moved.Results[0]]
+    boolAt:=fresh.positions[boolRoot]
+    callAt:=fresh.positions[call.Results[0]]
+    if movedAt!=(typedIRStaticCallablePosition{mergeAt.block,mergeAt.index+1})||
+       boolAt!=mergeAt||!fresh.dominates(boolAt,movedAt)||!fresh.dominates(movedAt,callAt)||
+       !fresh.instructionAt(movedAt,moved)||!fresh.instructionAt(callAt,call){
+     t.Fatal("actual wrong-side load must still dominate the exact unchanged invocation")
+    }
+    altered,ok:=prepareTypedIRRegionImmediateClosures(b)
+    if !ok||altered==nil{t.Fatal("unrelated closure source inventory changed")}
+    wrongEdges,wrongTargets,accepted:=typedIRRegionImmediateMethodsWithClosures(b,altered)
+    if accepted||wrongEdges!=nil||wrongTargets!=nil{t.Fatal("wrong-side sampled callable load acquired original ordered transfer receipt")}
+    restoreLoad()
+    if e:=verifyTypedIR(p);e!=nil{t.Fatal("actual original callable load did not restore",e)}
+    inspect()
+   }
   })
  }
 }

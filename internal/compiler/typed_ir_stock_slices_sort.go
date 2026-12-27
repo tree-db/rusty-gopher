@@ -155,7 +155,25 @@ func typedIRSlicesBinarySearchActual(s *preparedTypedIRStock,i IRInstr,fn *types
     if !typedIRMathPureOrdinaryCommand(p,s.profile)||p.IntBits!=64||p.GoSizes==nil||p.GoSizes.Sizeof(types.Typ[types.Int])!=8||row.Type==0||int(row.Type)>=len(p.Types){
         return out,fmt.Errorf("stock BinarySearch needs its actual ordinary checked 64-bit command profile")
     }
-    if err:=s.checkExternalInstance(i);err!=nil{return out,err}
+    return typedIRSlicesBinarySearchCheckedInstance(p,s.bindings,i,fn)
+}
+
+// The exact canonical instance shape is shared by the ordinary stock
+// transaction and a separately authenticated report-only private root.
+// It grants neither import nor startup authority; callers establish
+// their own actual owner/profile and physical call-site custody.
+func typedIRSlicesBinarySearchCheckedInstance(p *IRProgram,bindings *typedIRInstanceBindings,i IRInstr,fn *types.Func)(typedIRSlicesSortCall,error){
+    var out typedIRSlicesSortCall
+    if p==nil||bindings==nil||bindings.Program!=p||bindings.Graph==nil||
+        fn==nil||fn.Pkg()==nil||fn.Pkg().Path()!="slices"||fn.Name()!="BinarySearch"||
+        fn.Origin()!=fn||fn.Pkg().Scope().Lookup(fn.Name())!=fn||
+        i.Symbol==0||int(i.Symbol)>=len(p.Symbols)||p.Symbols[i.Symbol].Object!=fn||
+        p.IntBits!=64||p.GoSizes==nil||p.GoSizes.Sizeof(types.Typ[types.Int])!=8{
+        return out,fmt.Errorf("missing exact canonical checked BinarySearch instance")
+    }
+    row:=p.Symbols[i.Symbol]
+    if row.Type==0||int(row.Type)>=len(p.Types){return out,fmt.Errorf("missing exact BinarySearch callable type")}
+    if err:=checkTypedIRStockExternalInstance(p,bindings,i);err!=nil{return out,err}
     declared,sig:=typedIRStockFunctionSignatures(fn,p.Types[row.Type].Go)
     if declared==nil||sig==nil||declared.Variadic()||sig.Variadic()||typedIRParamLen(declared.TypeParams())!=2||typedIRParamLen(sig.TypeParams())!=0||
         declared.Params().Len()!=2||sig.Params().Len()!=2||declared.Results().Len()!=2||sig.Results().Len()!=2||
@@ -189,7 +207,7 @@ func typedIRSlicesBinarySearchActual(s *preparedTypedIRStock,i IRInstr,fn *types
     default:return out,fmt.Errorf("stock BinarySearch requires a checked numeric scalar")
     }
     args:=[]types.Type{sliceType,elem}
-    instance:=s.bindings.Graph.Instance(i.Instance)
+    instance:=bindings.Graph.Instance(i.Instance)
     if instance==nil||len(instance.Args)!=2{return out,fmt.Errorf("stock BinarySearch lacks both checked type arguments")}
     dict:=newTypedIRSubstitution(types.NewContext(),nil)
     for j,arg:=range args{
@@ -462,16 +480,8 @@ func (p *preparedTypedIRSlicesSort) recheck(s *preparedTypedIRStock) error {
 	return nil
 }
 
-func (p *preparedTypedIRSlicesSort) callExpr(e irRustEmitter,
-	c typedIRSlicesSortCall, args []string) (string, error) {
-	if c.scalarSort{return typedIRSlicesScalarSortExpr(args)}
-	if c.scalarCompact{return typedIRSlicesScalarCompactExpr(c,args)}
-	if c.scalarIsSorted{return typedIRSlicesScalarIsSortedExpr(c,args)}
-	if len(args) != 2 {
-		return "", fmt.Errorf("different stock SortFunc actual argument arity")
-	}
-	if c.linearSearch!=0{return typedIRSlicesLinearSearchExpr(c,args)}
-	if c.binarySearch{
+func typedIRSlicesBinarySearchExpr(c typedIRSlicesSortCall,args []string)(string,error){
+    if !c.binarySearch||len(args)!=2{return "",fmt.Errorf("different exact BinarySearch rendering plan")}
         // Sample the checked descriptor and target exactly once. The
         // lower-bound midpoint cannot overflow (0 <= lo <= hi <= len).
         // The same Go ordered scalar comparator places all NaNs first,
@@ -484,7 +494,19 @@ func (p *preparedTypedIRSlicesSort) callExpr(e irRustEmitter,
             final+=" || (_g_search_slice.get(_g_search_lo).is_nan() && _g_search_target.is_nan())"
         }
         return "{ let _g_search_slice = "+args[0]+"; let _g_search_target = "+args[1]+"; let _g_search_n = _g_search_slice.len(); let mut _g_search_lo: i64 = 0; let mut _g_search_hi = _g_search_n; while _g_search_lo < _g_search_hi { let _g_search_h = _g_search_lo + (_g_search_hi - _g_search_lo) / 2; if "+less+" { _g_search_lo = _g_search_h + 1; } else { _g_search_hi = _g_search_h; } } (_g_search_lo, _g_search_lo < _g_search_n && ("+final+")) }",nil
-    }
+
+}
+
+func (p *preparedTypedIRSlicesSort) callExpr(e irRustEmitter,
+	c typedIRSlicesSortCall, args []string) (string, error) {
+	if c.scalarSort{return typedIRSlicesScalarSortExpr(args)}
+	if c.scalarCompact{return typedIRSlicesScalarCompactExpr(c,args)}
+	if c.scalarIsSorted{return typedIRSlicesScalarIsSortedExpr(c,args)}
+	if len(args) != 2 {
+		return "", fmt.Errorf("different stock SortFunc actual argument arity")
+	}
+	if c.linearSearch!=0{return typedIRSlicesLinearSearchExpr(c,args)}
+    if c.binarySearch{return typedIRSlicesBinarySearchExpr(c,args)}
 	rt, err := e.rustType(c.elem)
 	if err != nil {
 		return "", err

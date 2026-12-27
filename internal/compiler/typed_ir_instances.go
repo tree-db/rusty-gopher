@@ -207,11 +207,15 @@ func buildTypedIRInstanceGraphWithFocusedLocal(order []*Package,roots []typedIRR
 		}
 		q.packages[p.Type]=p
         if focused!=nil{
-            d,fn:=focused.root.decl,focused.root.origin
-            if p!=focused.root.owner||p.Info.Defs[d.Name]!=fn||fn.Origin()!=fn{return nil,fmt.Errorf("different actual focused local declaration")}
-            q.decls[fn]=typedIRDeclaration{p,d}
-            if err:=q.collectTemplateLocalTypes(p,d,fn);err!=nil{return nil,err}
-            if err:=q.collectLexicalOwnersIn(p,d);err!=nil{return nil,err}
+            for _,selected:=range focused.checkedDeclarations(){
+                if selected==nil||selected.decl==nil||selected.origin==nil{return nil,fmt.Errorf("different actual focused local declaration")}
+                d,fn:=selected.decl,selected.origin
+                if p!=selected.owner||p.Info.Defs[d.Name]!=fn||fn.Origin()!=fn{return nil,fmt.Errorf("different actual focused local declaration")}
+                if _,exists:=q.decls[fn];exists{return nil,fmt.Errorf("duplicate actual focused local declaration")}
+                q.decls[fn]=typedIRDeclaration{p,d}
+                if err:=q.collectTemplateLocalTypes(p,d,fn);err!=nil{return nil,err}
+                if err:=q.collectLexicalOwnersIn(p,d);err!=nil{return nil,err}
+            }
             continue
         }
 		for _,f:=range p.Files {

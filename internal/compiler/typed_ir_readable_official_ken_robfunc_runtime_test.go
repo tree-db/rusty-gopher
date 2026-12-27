@@ -29,7 +29,7 @@ func TestTypedIRUntouchedOfficialKenRobfuncCurrentCLIParity(t *testing.T){
    const path="src/go/robfunc.rs"
    oldRaw,newRaw:=readFile(plain,path),readFile(readable,path)
    for _,row:=range []struct{name string;structured bool}{
-    {"assertequal",true},{"f1",true},{"f2",true},{"f3",true},{"f4",false},{"f5",true},
+    {"assertequal",true},{"f1",true},{"f2",true},{"f3",true},{"f4",true},{"f5",true},
     {"f6",true},{"f7",false},{"f8",false},{"f9",false},{"m10",false},{"main",false},
    }{
     a,old:=function(oldRaw,row.name);b,now:=function(newRaw,row.name)

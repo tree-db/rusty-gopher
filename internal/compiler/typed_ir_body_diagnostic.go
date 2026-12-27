@@ -175,10 +175,26 @@ func(s *typedIRBodyDiagnosticScratch) probeConcrete(root typedIRDiagnosticConcre
 	return s.probeWithConcrete(root.decl.origin,&root)
 }
 
-func(s *typedIRBodyDiagnosticScratch) probeWithConcrete(origin *types.Func,concrete *typedIRDiagnosticConcreteRoot)(result typedIRBodyDiagnosticResult,err error){
+func(s *typedIRBodyDiagnosticScratch) probeWithConcrete(origin *types.Func,concrete *typedIRDiagnosticConcreteRoot)(typedIRBodyDiagnosticResult,error){
+    return s.probeWithFocusedMethod(origin,concrete,nil)
+}
+
+// Only the existing private focused-local diagnostic scope can probe an
+// unowned method without an ordinary command/observed-instance receipt.
+func(s *typedIRBodyDiagnosticScratch) probeFocusedMethod(scope *typedIRArchiveFocusLocalScope)(typedIRBodyDiagnosticResult,error){
+    if s==nil||scope==nil||scope.root==nil||!scope.matchesBoundMethod(s.p,s.b,scope.root.origin)||
+        (s.focusedExtent!=nil&&s.focusedExtent!=scope){
+        return typedIRBodyDiagnosticResult{},fmt.Errorf("different exact focused local method scope")
+    }
+    s.focusedExtent=scope
+    return s.probeWithFocusedMethod(scope.root.origin,nil,scope)
+}
+
+func(s *typedIRBodyDiagnosticScratch) probeWithFocusedMethod(origin *types.Func,concrete *typedIRDiagnosticConcreteRoot,focused *typedIRArchiveFocusLocalScope)(result typedIRBodyDiagnosticResult,err error){
 	if s==nil||s.used||s.p==nil||s.b==nil||s.b.Program!=s.p||s.b.Graph==nil{
 		return result,fmt.Errorf("body diagnostic scratch is missing or already used")
 	}
+	if focused!=nil&&(concrete!=nil||!focused.matchesBoundMethod(s.p,s.b,origin)){return result,fmt.Errorf("different exact focused local method body")}
 	s.used=true
 	p,b:=s.p,s.b
 	// Only a successful result may retain the scratch graph. The
@@ -186,8 +202,9 @@ func(s *typedIRBodyDiagnosticScratch) probeWithConcrete(origin *types.Func,concr
 	s.p,s.b=nil,nil
 	selected:=s.concrete
 	s.concrete=nil
-	focused:=s.focusedExtent
+	extentScope:=s.focusedExtent
 	s.focusedExtent=nil
+	if focused!=nil&&extentScope!=focused{return result,fmt.Errorf("different actual focused method extent scope")}
 	if (selected==nil)!=(concrete==nil)||concrete!=nil&&
 		(selected.program!=concrete.program||selected.decl.origin!=concrete.decl.origin||
 			selected.decl.ID!=concrete.decl.ID||selected.row.Instance!=concrete.row.Instance||
@@ -203,8 +220,8 @@ func(s *typedIRBodyDiagnosticScratch) probeWithConcrete(origin *types.Func,concr
 	var args []types.Type
 	expectedSignature:=sig
 	if concrete==nil{
-		if sig.Recv()!=nil||typedIRParamLen(sig.TypeParams())!=0||typedIRParamLen(sig.RecvTypeParams())!=0{
-			return result,fmt.Errorf("body diagnostic requires an ordinary receiverless nongeneric declaration")
+		if (sig.Recv()!=nil)!=(focused!=nil)||typedIRParamLen(sig.TypeParams())!=0||typedIRParamLen(sig.RecvTypeParams())!=0{
+			return result,fmt.Errorf("body diagnostic requires an ordinary receiverless nongeneric declaration or exact focused local method")
 		}
 	}else{
 		if concrete.reason!=""||concrete.decl.origin!=origin||concrete.validate(concrete.program)!=nil{
@@ -226,6 +243,7 @@ func(s *typedIRBodyDiagnosticScratch) probeWithConcrete(origin *types.Func,concr
 		inst.Package.Info.Defs[root.Decl.Name]!=origin{
 		return result,fmt.Errorf("body diagnostic lacks the exact unowned original concrete body")
 	}
+	if focused!=nil&&!typedIRDiagnosticConcreteReceiver(p,root,inst){return result,fmt.Errorf("different focused local actual receiver identity")}
 	if concrete!=nil{
 		row,err:=typedIRDiagnosticInstanceForFunction(b,root)
 		if err!=nil||!typedIRDiagnosticConcreteReceiver(p,root,inst)||row.origin!=concrete.decl.origin||row.DeclarationID!=concrete.decl.ID||
@@ -268,9 +286,9 @@ func(s *typedIRBodyDiagnosticScratch) probeWithConcrete(origin *types.Func,concr
 	if len(frames)==0||frames[0].fn!=root{
 		return result,fmt.Errorf("missing exact original diagnostic frame order")
 	}
-	if focused!=nil&&(concrete!=nil||focused.program!=p||focused.root==nil||
-		focused.root.owner==nil||focused.root.origin!=origin||focused.root.decl!=root.Decl||
-		p.SourcePackage(root.Package)!=focused.root.owner||p.Entry!=0||len(p.InitPackages)!=0||
+	if extentScope!=nil&&(concrete!=nil||extentScope.program!=p||extentScope.root==nil||
+		extentScope.root.owner==nil||extentScope.root.origin!=origin||extentScope.root.decl!=root.Decl||
+		p.SourcePackage(root.Package)!=extentScope.root.owner||p.Entry!=0||len(p.InitPackages)!=0||
 		len(p.Functions)!=1||len(frames)!=1){
 		return result,fmt.Errorf("different actual focused local extent owner")
 	}
@@ -295,7 +313,7 @@ func(s *typedIRBodyDiagnosticScratch) probeWithConcrete(origin *types.Func,concr
 		lowering=false
 		// The focused diagnostic cap must precede the shared verifier's
 		// dominator allocation, not merely bound the later JSON receipt.
-		if focused!=nil{
+		if extentScope!=nil{
 			if e:=typedIRFocusedLocalExtent(frame.fn);e!=nil{
 				return typedIRBodyDiagnosticResult{stage:"extent",failure:e,span:frame.span,frameSpan:frame.span},nil
 			}
@@ -312,7 +330,6 @@ func(s *typedIRBodyDiagnosticScratch) probeWithConcrete(origin *types.Func,concr
 	for _,frame:=range frames{verified=append(verified,frame.fn)}
 	return typedIRBodyDiagnosticResult{stage:"local_ir_checked",frameSpan:frames[0].span,function:root,frames:verified,bindings:b},nil
 }
-
 
 // The optional focused local diagnostic has four physical IR bounds.
 // Count actual lowered rows (sentinels excluded) before verification;
