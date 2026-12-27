@@ -34,7 +34,7 @@ jobs:
           test "$(git rev-parse HEAD^2)" = "$EVENT_HEAD"
           test "$(git rev-parse HEAD^{tree})" = "$(git rev-parse "$EVENT_HEAD^{tree}")"
           test "$(git diff --name-only --no-renames HEAD^1 HEAD | LC_ALL=C sort)" = "$(printf '%s\n' '.github/workflows/treedb-valuelog-subindex-fragment-artifact-verification.yml' 'scripts/verify/verify-treedb-valuelog-subindex-fragment-artifact.py' | LC_ALL=C sort)"
-          test "$(git hash-object scripts/verify/verify-treedb-valuelog-subindex-fragment-artifact.py)" = '99d131ebd81a107a142e3137ddba205a067b9b49'
+          test "$(git hash-object scripts/verify/verify-treedb-valuelog-subindex-fragment-artifact.py)" = 'c1dfb053f30b8c7ae19e1c6790b3ddd40c467ecc'
           test "$(git hash-object scripts/verify/qualify-treedb-valuelog-subindex-fragment-source.py)" = 'dbefbe6f23c771280caaa40178a0cebf88838b3c'
           test -z "$(git status --porcelain=v1 --untracked-files=all)"
       - name: Retrieve only the exact finalized first original source artifact

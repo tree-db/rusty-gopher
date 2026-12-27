@@ -244,12 +244,17 @@ def verified_local_body_continuation(checked, receipt):
         need(length.get("inputs") == [result(load_place(direct[key]["id"]))] and value_by_id[result(length)]["type"] == "int",
              "length does not observe exact receiver slice descriptor")
     nil_branch = branch_for(result(receiver_nil))
+    first_field = direct[direct_spans[0]]
+    first_load = load_place(first_field["id"])
+    first_receiver_load = producers[place_by_id[first_field["parent"]]["base"]]
     empty = op_at("binary",2403,2422)
-    need(receiver_nil["block"] == 1 and not any(1 in row["targets"] for row in branches) and
-         not any(row["target"] == 1 for row in jumps) and nil_branch["targets"][1] == first_len["block"] and
+    need(receiver_nil["block"] == nil_branch["block"] == 1 and not any(1 in row["targets"] for row in branches) and
+         not any(row["target"] == 1 for row in jumps) and
+         nil_branch["targets"][1] == first_receiver_load["block"] == first_load["block"] == first_len["block"] == empty["block"] and
+         first_receiver_load["index"] < first_load["index"] < first_len["index"] < empty["index"] and
          empty.get("token") == "==" and empty["inputs"][0] == result(first_len) and
          producers.get(empty["inputs"][1], {}).get("scalar_constant") == "0",
-         "different initial receiver nil/empty short-circuit block and length predicate")
+         "different initial nil guard, protected Entries dereference/load order or length predicate")
     initial_branch = shared_join(result(receiver_nil), result(empty), nil_branch["targets"][0], nil_branch["targets"][1])
     hi_initial = one(stores_to("hi", result(initial_len)), "different initial hi slot")
     lo_initial = one([op for op in stores_to("lo") if len(op["inputs"]) == 1 and
@@ -336,6 +341,9 @@ def verified_local_body_continuation(checked, receipt):
             "operations": counts, "receiver": receiver, "formal_rows": formals, "branches": len(branches), "jumps": len(jumps),
             "direct_receiver_fields": 6, "nested_fields": 3, "midpoint_value": result(int_cast),
             "short_circuit_slot_types": join_slot_types,
+            "initial_nil_guard_load_order":{"condition_block":nil_branch["block"],"non_nil_block":first_len["block"],
+                "receiver_load_index":first_receiver_load["index"],"field_load_index":first_load["index"],
+                "length_index":first_len["index"],"empty_compare_index":empty["index"]},
             "returned_receiver_descriptor": alias, "startup_expanded": False, "emission_authority": False}
 
 
@@ -405,6 +413,36 @@ def wrong_join_type_control(checked, original):
     row["type"] = "int"
     return legacy.must_refuse(lambda: verified_local_body_continuation(wrong,original), "different checked joined declaration type")
 
+def hoisted_first_entries_load_control(checked, original):
+    wrong = copy.deepcopy(checked)
+    local = wrong["focused_source_calls"]["local_body"]
+    instructions = local["instruction_rows"]
+    places = {p["id"]:p for p in local["place_rows"]}
+    field = one([p for p in places.values() if p["kind"] == "field" and source_span(p,2407,2416)],
+                "missing actual first Entries field for adverse control")
+    load = one([op for op in instructions if op["op"] == "load" and op.get("places") == [field["id"]]],
+               "missing actual first Entries load for adverse control")
+    base = one([op for op in instructions if places[field["parent"]]["base"] in op.get("results",[])],
+               "missing actual first receiver base load for adverse control")
+    predicate = one([op for op in instructions if op["op"] == "is_nil" and source_span(op,2391,2399)],
+                    "missing receiver nil predicate for adverse control")
+    entry, old_rhs = predicate["block"], load["block"]
+    need(entry != old_rhs == base["block"] and base["index"] < load["index"],
+         "different actual protected first Entries load before mutation")
+    # Put both dependent loads at the end of the entry block, before its
+    # terminator. Keep producer IDs/operands, total counts and the actual
+    # branch/len location unchanged. The new nil dominator check, not
+    # merely the instruction-index census, must reject the counterfeit.
+    last = max(op["index"] for op in instructions if op["block"] == entry)
+    base["block"],base["index"] = entry,last+1
+    load["block"],load["index"] = entry,last+2
+    instructions.sort(key=lambda op:(op["block"],op["index"]))
+    next_index = {}
+    for row in instructions:
+        row["index"] = next_index.get(row["block"],0)
+        next_index[row["block"]] = row["index"]+1
+    return legacy.must_refuse(lambda: verified_local_body_continuation(wrong,original), "Entries dereference hoisted before receiver nil guard")
+
 def main():
     parser = argparse.ArgumentParser()
     parser.add_argument("--artifact",required=True)
@@ -433,6 +471,7 @@ def main():
         report["receipt_controls"] = legacy.verify_receipt_controls(out)
         result = legacy.verified_compiler_refusal(diagnostics,previous["first_reject"],previous["selection"],previous["original"],report)
         report["archive_admission"]["actual_receipt_controls"]["different_join_declaration_type"] = wrong_join_type_control(checked,previous["original"])
+        report["archive_admission"]["actual_receipt_controls"]["hoisted_first_entries_load"] = hoisted_first_entries_load_control(checked,previous["original"])
         require(result == "original_method_fragment_rendered_no_execution", "retained exact fragment not verified")
         report["outcome"] = "retained_original_method_fragment_verified_no_execution"
         code = 0
