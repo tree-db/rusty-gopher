@@ -21,7 +21,11 @@ func TestTypedIROrdinaryFmtLeafPanicDeferContextActualSource(t *testing.T){
 func main(){done();panic("finished")}`,false,true,true},
         {"active","%d",`func stop(){println(render(3));panic("finished")}
 func main(){defer record(6);stop()}`,true,true,false},
-        {"unproved-format","%v",`func done(){defer record(6);println(render(3))}
+        {"completed-default","%v",`func done(){defer record(6);println(render(3))}
+func main(){done();panic("finished")}`,false,true,true},
+        {"active-default","%v",`func stop(){println(render(3));panic("finished")}
+func main(){defer record(6);stop()}`,true,true,false},
+        {"unproved-format","%+v",`func done(){defer record(6);println(render(3))}
 func main(){done();panic("finished")}`,false,false,false},
     }{
         t.Run(row.name,func(t *testing.T){
