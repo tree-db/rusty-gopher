@@ -3,6 +3,7 @@ package compiler
 import(
  "bytes"
  "go/ast"
+ "go/types"
  "os"
  "path/filepath"
  "strings"
@@ -127,7 +128,50 @@ func TestTypedIRReadableStraightSingleBlockActualSource(t *testing.T){
   t.Fatal("actual early return should use the distinct terminal conditional proof")
  }
  assertReadableDirectStructured(t,emitted[3],ownership[3],"callOther")
- for _,name:=range []string{"quotient","named","fromGlobal","dereference","main"}{
+ // The original fromGlobal witness now has the separate exact
+ // checked scalar-global receipt. Keep the full single-block body
+ // oracle and normalize only its actual global module qualification.
+ {
+  p:=emitted[3];owner:=ownership[3]
+  fn:=readableStraightActualFunction(t,p,"fromGlobal")
+  if !typedIRReadableStraightBlock(p,fn,owner){t.Fatal("actual scalar global read did not structure")}
+  pkg:=p.SourcePackage(fn.Package)
+  if pkg==nil||pkg.Type==nil{t.Fatal("missing actual checked global read package")}
+  object,ok:=pkg.Type.Scope().Lookup("global").(*types.Var)
+  if !ok||object==nil{t.Fatal("missing actual checked global object")}
+  id:=p.symbolIDs[object]
+  receipt,ok:=typedIRReadableGlobals(p,fn,owner)
+  if id==0||owner.globalPresentation[id]==0||!ok||receipt==nil||len(receipt.operations)!=1{
+   t.Fatal("missing actual exact global read receipt")
+  }
+  for _,place:=range receipt.places{if place.symbol!=id{t.Fatal("different actual global place",place)}}
+  combined:=readableStraightFunctionText(t,p,fn)
+  if strings.Contains(combined,"match pc {")||readableLocalRawControl(combined){t.Fatal("actual combined global read retained dispatcher",combined)}
+  for _,other:=range emitted[:3]{
+   ordinary:=readableStraightFunctionText(t,other,readableStraightActualFunction(t,other,"fromGlobal"))
+   if !strings.Contains(ordinary,header)||!strings.Contains(ordinary,footer){t.Fatal("separate/default global read dispatcher changed")}
+  }
+  oldFn:=readableStraightActualFunction(t,emitted[1],"fromGlobal")
+  oldPkg:=emitted[1].SourcePackage(oldFn.Package)
+  if oldPkg==nil||oldPkg.Type==nil{t.Fatal("missing actual local-only checked package")}
+  oldObject,ok:=oldPkg.Type.Scope().Lookup("global").(*types.Var)
+  if !ok||oldObject==nil{t.Fatal("missing actual local-only checked global")}
+  oldID:=emitted[1].symbolIDs[oldObject]
+  oldEmitter,newEmitter:=irRustEmitter{p:emitted[1]},irRustEmitter{p:p}
+  alias:=owner.packages[fn.Package]
+  if oldID==0||alias==""||oldEmitter.unqualified(oldID)!=newEmitter.unqualified(id){t.Fatal("different actual global read ABI")}
+  oldPath:=oldEmitter.symbol(oldID)
+  newPath:="crate::"+alias+"::"+newEmitter.unqualified(id)
+  local:=readableStraightFunctionText(t,emitted[1],oldFn)
+  if strings.Count(local,header)!=1||strings.Count(local,footer)!=1{t.Fatal("different actual global read baseline shell")}
+  want:=strings.Replace(strings.Replace(local,header,"",1),footer,"",1)
+  want=readableSSAExpected(t,p,fn,typedIRReadableRegions(p,fn,owner),want,combined)
+  if oldPath==newPath||strings.Count(want,oldPath)!=1||strings.Count(want,newPath)!=0||
+   strings.Count(combined,newPath)!=1||strings.Count(combined,oldPath)!=0{t.Fatal("different actual single global read qualification")}
+  want=strings.Replace(want,oldPath,newPath,1)
+  if combined!=want{t.Fatalf("actual global straight body differs beyond checked presentation: %s\nwant: %s",combined,want)}
+ }
+ for _,name:=range []string{"quotient","named","dereference","main"}{
   fn:=readableStraightActualFunction(t,emitted[3],name)
   if typedIRReadableStraightBlock(emitted[3],fn,ownership[3]){t.Fatalf("unsupported-to-straight actual source admitted: %s",name)}
   if text:=readableStraightFunctionText(t,emitted[3],fn);!strings.Contains(text,"match pc {"){
