@@ -172,7 +172,10 @@ func typedIRRegionExplicitCrossBlockArguments(b *typedIRInstanceBindings,f *IRFu
   if !flow.frame.once(at.block)||!flow.frame.dominates(previous,at){return false}
   previous=at
  }
- return flow.frame.dominates(previous,invocation)
+ // The exact final original checked root and the outer invocation
+ // share the actual final lowering block. No additional CFG path or
+ // unrelated effect can be silently placed after that root.
+ return typedIRExplicitSameBlockArgumentTail(index,previous,invocation)
 }
 
 // The common Go lowerer evaluates the left expression, declares and
@@ -245,7 +248,11 @@ func(x *typedIRExplicitReceiverStorage) shortCircuit(expr *ast.BinaryExpr,load I
  if !ok||zero.Op!=IRZero||zero.Symbol!=0||!typedIRRetainedPlainLocalEffect(zero)||len(zero.Inputs)+len(zero.Places)!=0||
     len(zero.Results)!=1||zero.Results[0]!=init.Inputs[0]||!x.span(expr,zero.Span)||
     !typedIRMethodSiteIdentical(typedIRMethodSiteType(x.p,zero.Type),want)||!frame.dominates(declAt,zeroAt)||!frame.dominates(zeroAt,initAt)||
-    skipStore.Inputs[0]!=left{return false}
+    zeroAt.block!=declAt.block||initAt.block!=declAt.block||
+    zeroAt.index!=declAt.index+1||initAt.index!=zeroAt.index+1||skipStore.Inputs[0]!=left{return false}
+ // The exact checked temporary is declared, zeroed and initialized
+ // contiguously before the branch. Dominance alone would permit an
+ // unrelated instruction in this setup on both source paths.
  // Every physical RHS instruction must belong to the successful
  // original operand receipt, apart from its exact final temporary
  // store checked above. Authentic operand value/dominance alone
