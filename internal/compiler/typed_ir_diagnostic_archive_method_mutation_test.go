@@ -162,8 +162,8 @@ func(h *ResetOwner) WrongZero(){if h==nil{return};h.Code=1}
     ordinals:=[]int{1,2,3,4}
     verify(run("reset",owner+"Reset",false),fields,types,ordinals)
     verify(run("named-reset",named+"Reset",false),[]string{"Code","Values"},[]string{"example.test/base.NamedCount","example.test/base.NamedSlice"},[]int{0,1})
-    // Source-only fresh fragment gate. The prior local source proof
-    // remains independently tested above; no native/Rust execution here.
+    // Preserve the independent source fragment checks before the
+    // subsequent maintained native/Rust regression for both fixtures.
     verifyFragment:=func(local *typedIRArchiveDiagnosticLocalBodyReport,writes int,views int){
         t.Helper()
         fragment:=local.Fragment
@@ -189,6 +189,7 @@ func(h *ResetOwner) WrongZero(){if h==nil{return};h.Code=1}
     namedFragment:=run("named-reset-fragment",named+"Reset",true)
     verify(namedFragment,[]string{"Code","Values"},[]string{"example.test/base.NamedCount","example.test/base.NamedSlice"},[]int{0,1})
     verifyFragment(namedFragment,2,1)
+    typedIRRunNeutralResetRuntime(t,work,source,fragment.Fragment.MutationMethodReceipt,namedFragment.Fragment.MutationMethodReceipt)
     for _,method:=range []string{"NoGuard","WrongGuard","WrongHigh","WrongFull","CrossField","Address","Backing","Duplicate","WrongZero"}{
         adjacent:=run(method,owner+method,false)
         if adjacent.Status!="refused"||adjacent.Failure==""||adjacent.MethodMutation!=nil||adjacent.StartupExpanded||adjacent.EmissionAuthority||
