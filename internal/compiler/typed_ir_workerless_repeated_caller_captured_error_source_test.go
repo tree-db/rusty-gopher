@@ -2,6 +2,7 @@ package compiler
 
 import (
  "go/ast"
+ "go/constant"
  "go/token"
  "go/types"
  "testing"
@@ -209,10 +210,128 @@ func main(){
      owner.Info.Uses[nilID]!=types.Universe.Lookup("nil")||owner.Info.Uses[retID]!=errorObj{
    t.Fatal("actual original guard declaration/comparison/return error object differs")
   }
+  // Independently identify the enclosing real reverse ForStmt or
+  // original forward RangeStmt from its actual checked guard.
+  var reverseLoop *ast.ForStmt
+  var forwardLoop *ast.RangeStmt
+  contains:=func(body *ast.BlockStmt)bool{
+   found:=false;ast.Inspect(body,func(n ast.Node)bool{if n==guard{found=true};return true});return found
+  }
+  ast.Inspect(helper.Body,func(n ast.Node)bool{
+   switch x:=n.(type){case *ast.ForStmt:if contains(x.Body){if reverseLoop!=nil{t.Fatal("multiple actual reverse source loops")};reverseLoop=x}
+   case *ast.RangeStmt:if contains(x.Body){if forwardLoop!=nil{t.Fatal("multiple actual forward source loops")};forwardLoop=x}}
+   return true
+  })
+  if (reverseLoop==nil)==(forwardLoop==nil)||len(ce.Args)!=1{t.Fatal("actual one original reverse or forward callback loop required")}
+  // Source oracle only. Derive exact callback value and independently
+  // require nil continuation through the original checked loop control,
+  // rather than any graph cycle that could repeat a stale row.
+  type loopReceipt struct{header,post IRBlockID;argumentIndex IRValueID}
+  loopControl:=func(zi *typedIRStaticCallableIndex,zf *typedIRRetainedMethodFrame,no IRBlockID)(loopReceipt,bool){
+   fail:=func()(loopReceipt,bool){return loopReceipt{},false}
+   call,ok:=zf.instruction(at)
+   if !ok||call.Op!=IRCall||len(call.Inputs)!=1||call.Callee!=terminal.Callee{return fail()}
+   arg,ok:=zi.producer(call.Inputs[0])
+   if !ok||arg.Op!=IRLoad||len(arg.Places)!=1||arg.Span!=p.SpanNode(ce.Args[0])||!zf.dominates(zi.positions[call.Inputs[0]],at){return fail()}
+   // Exact receiver data slice load roots (concrete actual method
+   // selection, r.rows physical deref/field Place and receiver object).
+   rowsSource:=func(v IRValueID,expr ast.Expr)bool{
+    selected,ok:=ast.Unparen(expr).(*ast.SelectorExpr)
+    if !ok||selected.Sel.Name!="rows"{return false}
+    recv,ok:=ast.Unparen(selected.X).(*ast.Ident)
+    if !ok||owner.Info.Uses[recv]!=p.Symbols[helper.Receiver].Object{return false}
+    sel:=owner.Info.Selections[selected];op,ok:=zi.producer(v)
+    if sel==nil||sel.Kind()!=types.FieldVal||len(sel.Index())!=1||!ok||op.Op!=IRLoad||len(op.Places)!=1||op.Span!=p.SpanNode(selected){return false}
+    pl:=helper.Places[op.Places[0]]
+    if pl.Kind!=IRPlaceField||len(pl.Field)!=1||pl.Field[0]!=sel.Index()[0]||pl.Parent==0{return false}
+    base:=helper.Places[pl.Parent];sample,ok:=zi.producer(base.Base)
+    return base.Kind==IRPlaceDeref&&ok&&sample.Op==IRLoad&&len(sample.Places)==1&&whole(helper,sample.Places[0],helper.Receiver)
+   }
+   loadSlot:=func(v IRValueID,slot IRSymbolID)bool{
+    op,ok:=zi.producer(v);return ok&&op.Op==IRLoad&&len(op.Places)==1&&whole(helper,op.Places[0],slot)
+   }
+   number:=func(v IRValueID,want int64)bool{op,ok:=zi.producer(v);if !ok||op.Op!=IRConst||op.Constant==nil{return false};n,ok:=constant.Int64Val(op.Constant);return ok&&n==want}
+   jump:=func(from,to IRBlockID,span IRSpan)bool{
+    if from==0||to==0||int(from)>=len(helper.Blocks)||int(to)>=len(helper.Blocks){return false}
+    term:=helper.Blocks[from].Term
+    return term.Kind==IRJump&&len(term.Inputs)==0&&len(term.Targets)==1&&term.Targets[0]==to&&term.Span==span
+   }
+   // Ordinary lowered IfStmt with no Else: its non-returning no
+   // block has only a jump to the actual continuation block.
+   if no==0||int(no)>=len(helper.Blocks)||len(helper.Blocks[no].Instrs)!=0{return fail()}
+   noTerm:=helper.Blocks[no].Term
+   if noTerm.Kind!=IRJump||len(noTerm.Targets)!=1||noTerm.Span!=p.SpanNode(guard){return fail()}
+   continuation:=noTerm.Targets[0]
+   if continuation==0||continuation==at.block||int(continuation)>=len(helper.Blocks)||len(helper.Blocks[continuation].Instrs)!=0{return fail()}
+   if reverseLoop!=nil{
+    indexed,ok:=ast.Unparen(ce.Args[0]).(*ast.IndexExpr);if !ok{return fail()}
+    index,ok:=ast.Unparen(indexed.Index).(*ast.Ident);iSlot:=local(helper,"i")
+    if !ok||owner.Info.Uses[index]!=p.Symbols[iSlot].Object{return fail()}
+    pl:=helper.Places[arg.Places[0]]
+    if pl.Kind!=IRPlaceIndex||pl.Parent!=0||!rowsSource(pl.Base,indexed.X)||!loadSlot(pl.Index,iSlot){return fail()}
+    idxOp,_:=zi.producer(pl.Index)
+    if idxOp.Span!=p.SpanNode(index){return fail()}
+    check,ok:=reverseLoop.Cond.(*ast.BinaryExpr);post,yes:=reverseLoop.Post.(*ast.IncDecStmt)
+    if !ok||!yes||check.Op!=token.GEQ||post.Tok!=token.DEC{return fail()}
+    condID,cok:=ast.Unparen(check.X).(*ast.Ident);postID,pok:=ast.Unparen(post.X).(*ast.Ident)
+    if !cok||!pok||owner.Info.Uses[condID]!=p.Symbols[iSlot].Object||owner.Info.Uses[postID]!=p.Symbols[iSlot].Object{return fail()}
+    var result loopReceipt
+    result.argumentIndex=pl.Index
+    var postAt typedIRStaticCallablePosition
+    for _,block:=range helper.Blocks[1:]{
+     term:=block.Term
+     if term.Kind==IRBranch&&term.Span==p.SpanNode(reverseLoop)&&len(term.Inputs)==1&&len(term.Targets)==2{
+      op,ok:=zi.producer(term.Inputs[0])
+      if result.header!=0||!ok||op.Op!=IRBinary||op.Token!=token.GEQ||len(op.Inputs)!=2||op.Span!=p.SpanNode(check)||
+         !loadSlot(op.Inputs[0],iSlot)||!number(op.Inputs[1],0)||term.Targets[0]!=at.block||
+         term.Targets[1]==at.block||helper.Blocks[term.Targets[1]].Term.Kind!=IRReturn{return fail()}
+      result.header=block.ID
+     }
+     for j,op:=range block.Instrs{
+      if op.Op!=IRStore||op.Span!=p.SpanNode(post)||len(op.Places)!=1||!whole(helper,op.Places[0],iSlot)||len(op.Inputs)!=1{continue}
+      sub,ok:=zi.producer(op.Inputs[0])
+      if postAt.block!=0||!ok||sub.Op!=IRBinary||sub.Token!=token.SUB||len(sub.Inputs)!=2||
+         !loadSlot(sub.Inputs[0],iSlot)||!number(sub.Inputs[1],1)||sub.Span!=p.SpanNode(post){return fail()}
+      postAt=typedIRStaticCallablePosition{block.ID,j};result.post=block.ID
+     }
+    }
+    if result.header==0||result.post==0||postAt.index!=len(helper.Blocks[result.post].Instrs)-1||
+       !jump(continuation,result.post,p.SpanNode(reverseLoop))||!jump(result.post,result.header,p.SpanNode(reverseLoop)){return fail()}
+    return result,true
+   }
+   argID,ok:=ast.Unparen(ce.Args[0]).(*ast.Ident);rangeID,yes:=ast.Unparen(forwardLoop.Value).(*ast.Ident)
+   rowSlot:=local(helper,"v")
+   if !ok||!yes||owner.Info.Uses[argID]!=p.Symbols[rowSlot].Object||owner.Info.Defs[rangeID]!=p.Symbols[rowSlot].Object||
+      !whole(helper,arg.Places[0],rowSlot){return fail()}
+   var header IRBlockID;var rangeRow IRInstr;rangeAt:=typedIRStaticCallablePosition{}
+   for _,block:=range helper.Blocks[1:]{for j,op:=range block.Instrs{
+    if op.Op!=IRRangeNext||op.Span!=p.SpanNode(forwardLoop){continue}
+    if header!=0||len(op.Inputs)!=1||op.Index!=2||len(op.Results)!=3{return fail()}
+    state,ok:=zi.producer(op.Inputs[0])
+    if !ok||state.Op!=IRRangeInit||state.Span!=p.SpanNode(forwardLoop)||len(state.Inputs)!=1||
+       state.Index!=2||!rowsSource(state.Inputs[0],forwardLoop.X){return fail()}
+    term:=block.Term
+    if term.Kind!=IRBranch||len(term.Inputs)!=1||term.Inputs[0]!=op.Results[0]||len(term.Targets)!=2||
+       term.Targets[0]!=at.block||term.Targets[1]==at.block||helper.Blocks[term.Targets[1]].Term.Kind!=IRReturn||
+       term.Span!=p.SpanNode(forwardLoop){return fail()}
+    header=block.ID;rangeRow=op;rangeAt=typedIRStaticCallablePosition{block.ID,j}
+   }}
+   if header==0||!jump(continuation,header,p.SpanNode(forwardLoop))||!zf.dominates(rangeAt,at){return fail()}
+   stores:=0
+   for j,op:=range helper.Blocks[at.block].Instrs{
+    if op.Op==IRStore&&len(op.Places)==1&&whole(helper,op.Places[0],rowSlot){
+     if len(op.Inputs)!=1||op.Inputs[0]!=rangeRow.Results[2]||op.Span!=p.SpanNode(forwardLoop)||
+        !zf.dominates(typedIRStaticCallablePosition{at.block,j},zi.positions[call.Inputs[0]]){return fail()}
+     stores++
+    }
+   }
+   if stores!=1{return fail()}
+   return loopReceipt{header:header},true
+  }
   // Source oracle only: independently rebuild actual physical producers,
-  // exact comparison and branch result, true error return and false
-  // continuation to the same callback terminal, never another exit.
-  type errorFlowReceipt struct{comparison typedIRStaticCallablePosition;branch,yes,no IRBlockID}
+  // exact comparison and branch result, true error return and precise
+  // real loop-control nil successor.
+  type errorFlowReceipt struct{comparison typedIRStaticCallablePosition;branch,yes,no IRBlockID;loop loopReceipt}
   flow:=func()(errorFlowReceipt,bool){
    fail:=func()(errorFlowReceipt,bool){return errorFlowReceipt{},false}
    zi:=newTypedIRStaticCallableIndex(b,helper,files);zf:=newTypedIRRetainedMethodFrame(zi,census)
@@ -233,7 +352,7 @@ func main(){
      if term.Kind!=IRBranch||len(term.Inputs)!=1||term.Inputs[0]!=op.Results[0]||
         len(term.Targets)!=2||term.Targets[0]==term.Targets[1]||term.Span!=p.SpanNode(guard)||
         len(zf.inputUses[op.Results[0]])!=0||!zf.nonInput[op.Results[0]]{return fail()}
-     result=errorFlowReceipt{pos,block.ID,term.Targets[0],term.Targets[1]}
+     result=errorFlowReceipt{comparison:pos,branch:block.ID,yes:term.Targets[0],no:term.Targets[1]}
     }
     if block.Term.Kind==IRReturn&&len(block.Term.Inputs)==1{
      load,ok:=zi.producer(block.Term.Inputs[0])
@@ -249,21 +368,9 @@ func main(){
    if !ok||load.Op!=IRLoad||len(load.Places)!=1||!whole(helper,load.Places[0],errorSlot)||
       load.Span!=p.SpanNode(retID)||pos.block!=result.yes||!zf.dominates(errorStore,pos)||
       !zf.dominates(pos,typedIRStaticCallablePosition{result.yes,len(yesBlock.Instrs)}){return fail()}
-   // The false successor is a continuation, not the error return.
-   // Require a genuine actual reentry path to this same terminal,
-   // without passing the non-nil return or another early exit.
-   visited:=map[IRBlockID]bool{}
-   todo:=[]IRBlockID{result.no}
-   reaches:=false
-   for len(todo)>0{
-    next:=todo[len(todo)-1];todo=todo[:len(todo)-1]
-    if next==at.block{reaches=true;continue}
-    if next==0||int(next)>=len(helper.Blocks)||visited[next]||next==result.yes{continue}
-    visited[next]=true;nextBlock:=helper.Blocks[next]
-    if nextBlock.Term.Kind==IRReturn||nextBlock.Term.Kind==IRUnreachable{continue}
-    todo=append(todo,nextBlock.Term.Targets...)
-   }
-   if !reaches||helper.Blocks[result.no].Term.Kind!=IRJump{return fail()}
+   loop,ok:=loopControl(zi,zf,result.no)
+   if !ok{return fail()}
+   result.loop=loop
    return result,true
   }
   receipt,ok:=flow()
@@ -284,6 +391,22 @@ func main(){
   if _,ok:=flow();ok{t.Fatal("actual error flow oracle accepted swapped branch targets")}
   branch.Targets=originalTargets
   if err:=verifyTypedIR(p);err!=nil{t.Fatal(err)}
+  // The original nil branch cannot jump straight to the callback
+  // block, bypassing real iteration decrement or RangeNext.
+  noBranch:=&helper.Blocks[receipt.no].Term;priorNoTargets:=noBranch.Targets
+  noBranch.Targets=[]IRBlockID{at.block}
+  if err:=verifyTypedIR(p);err!=nil{t.Fatal("direct nil-to-callback bypass should remain verifier-valid",err)}
+  if _,ok:=flow();ok{t.Fatal("actual loop oracle accepted nil branch direct callback retry")}
+  noBranch.Targets=priorNoTargets
+  if err:=verifyTypedIR(p);err!=nil{t.Fatal(err)}
+  if receipt.loop.argumentIndex!=0{
+   terminalOp:=&helper.Blocks[at.block].Instrs[at.index];priorInputs:=terminalOp.Inputs
+   terminalOp.Inputs=[]IRValueID{receipt.loop.argumentIndex}
+   if err:=verifyTypedIR(p);err!=nil{t.Fatal("same-int reverse index substitution should remain verifier-valid",err)}
+   if _,ok:=flow();ok{t.Fatal("actual reverse argument oracle accepted index in place of record value")}
+   terminalOp.Inputs=priorInputs
+   if err:=verifyTypedIR(p);err!=nil{t.Fatal(err)}
+  }
   if restored,ok:=flow();!ok||restored!=receipt{t.Fatal("actual original error flow receipt not restored")}
  }
  lexical:=census.checkedUses(hi.base.source,obj)
@@ -320,6 +443,75 @@ func main(){
  if outerWrites!=1||headerWrites!=1||indexWrites!=1||boxedReturns!=1||nilReturns!=1{
   t.Fatal("actual callback independent mutation and nil/concrete error result roster differs",outerWrites,headerWrites,indexWrites,boxedReturns,nilReturns)
  }
+ // The actual callback Stop predicate has source identity and controls
+ // the exact boxed Stop versus typed nil return, independent of the
+ // helper's already authenticated propagation branch.
+ var stopGuard *ast.IfStmt;var stopSource,normalSource *ast.ReturnStmt
+ ast.Inspect(literal.Body,func(n ast.Node)bool{
+  if g,ok:=n.(*ast.IfStmt);ok{if stopGuard!=nil{t.Fatal("unexpected additional callback guard")};stopGuard=g}
+  return true
+ })
+ if stopGuard==nil||stopGuard.Init!=nil||stopGuard.Else!=nil||len(stopGuard.Body.List)!=1||len(literal.Body.List)==0{t.Fatal("actual source callback Stop branch differs")}
+ stopSource,ok=stopGuard.Body.List[0].(*ast.ReturnStmt)
+ normalSource,yes=literal.Body.List[len(literal.Body.List)-1].(*ast.ReturnStmt)
+ stopCheck,checkedOK:=stopGuard.Cond.(*ast.BinaryExpr)
+ if !ok||!yes||!checkedOK||stopCheck.Op!=token.EQL||len(target.Params)!=1||len(stopSource.Results)!=1||len(normalSource.Results)!=1{
+  t.Fatal("actual source callback comparison/returns differ")
+ }
+ stopValue,vok:=ast.Unparen(stopCheck.X).(*ast.Ident);nilID,nk:=ast.Unparen(normalSource.Results[0]).(*ast.Ident)
+ conversion,cv:=ast.Unparen(stopSource.Results[0]).(*ast.CallExpr)
+ stopObj:=source.Type.Scope().Lookup("Stop")
+ if !vok||source.Info.Uses[stopValue]!=p.Symbols[target.Params[0]].Object||!nk||source.Info.Uses[nilID]!=types.Universe.Lookup("nil")||
+    !cv||stopObj==nil||len(conversion.Args)!=1||!source.Info.Types[conversion.Fun].IsType()||
+    !types.Identical(source.Info.TypeOf(conversion.Fun),stopObj.Type()){
+  t.Fatal("actual original checked Stop conversion/nil/parameter object differs")
+ }
+ argument,ok:=ast.Unparen(conversion.Args[0]).(*ast.Ident)
+ constantValue:=source.Info.Types[stopCheck.Y].Value
+ if !ok||source.Info.Uses[argument]!=p.Symbols[target.Params[0]].Object||constantValue==nil{t.Fatal("actual checked Stop predicate/source conversion argument differs")}
+ five,ok:=constant.Int64Val(constantValue);if !ok||five!=5{t.Fatal("actual checked Stop constant differs")}
+ type stopReceipt struct{branch,yes,no IRBlockID}
+ stopFlow:=func()(stopReceipt,bool){
+  fail:=func()(stopReceipt,bool){return stopReceipt{},false}
+  var receipt stopReceipt
+  for _,block:=range target.Blocks[1:]{
+   term:=block.Term
+   if term.Kind!=IRBranch||term.Span!=p.SpanNode(stopGuard){continue}
+   if receipt.branch!=0||len(term.Inputs)!=1||len(term.Targets)!=2||term.Targets[0]==term.Targets[1]{return fail()}
+   condition:=defs[term.Inputs[0]]
+   if condition.Op!=IRBinary||condition.Token!=token.EQL||len(condition.Inputs)!=2||condition.Span!=p.SpanNode(stopCheck){return fail()}
+   param:=defs[condition.Inputs[0]];value:=defs[condition.Inputs[1]]
+   if param.Op!=IRLoad||len(param.Places)!=1||!whole(target,param.Places[0],target.Params[0])||param.Span!=p.SpanNode(stopValue)||
+      value.Op!=IRConst||value.Constant==nil||value.Span!=p.SpanNode(stopCheck.Y){return fail()}
+   n,ok:=constant.Int64Val(value.Constant);if !ok||n!=5{return fail()}
+   receipt=stopReceipt{block.ID,term.Targets[0],term.Targets[1]}
+  }
+  if receipt.branch==0||receipt.yes==0||receipt.no==0{return fail()}
+  yes:=target.Blocks[receipt.yes].Term
+  if yes.Kind!=IRReturn||len(yes.Inputs)!=1||yes.Span!=p.SpanNode(stopSource){return fail()}
+  boxed:=defs[yes.Inputs[0]]
+  if boxed.Op!=IRBox||len(boxed.Inputs)!=1||!types.Identical(typedIRMethodSiteValueType(p,target,boxed.Inputs[0]),stopObj.Type())||
+     !types.Identical(typedIRMethodSiteValueType(p,target,yes.Inputs[0]),errorType){return fail()}
+  converted:=defs[boxed.Inputs[0]]
+  if converted.Op!=IRConvert||len(converted.Inputs)!=1||converted.Span!=p.SpanNode(conversion){return fail()}
+  param:=defs[converted.Inputs[0]]
+  if param.Op!=IRLoad||len(param.Places)!=1||!whole(target,param.Places[0],target.Params[0])||param.Span!=p.SpanNode(argument){return fail()}
+  no:=target.Blocks[receipt.no].Term
+  if no.Kind!=IRJump||len(no.Targets)!=1||no.Span!=p.SpanNode(stopGuard)||no.Targets[0]==receipt.yes{return fail()}
+  normal:=target.Blocks[no.Targets[0]].Term
+  if normal.Kind!=IRReturn||len(normal.Inputs)!=1||normal.Span!=p.SpanNode(normalSource)||
+     defs[normal.Inputs[0]].Op!=IRZero||!types.Identical(typedIRMethodSiteValueType(p,target,normal.Inputs[0]),errorType){return fail()}
+  return receipt,true
+ }
+ stop,ok:=stopFlow()
+ if !ok{t.Fatal("actual callback predicate true boxed Stop and false nil continuation differ")}
+ targetBranch:=&target.Blocks[stop.branch].Term
+ actualTargets:=targetBranch.Targets;targetBranch.Targets=[]IRBlockID{stop.no,stop.yes}
+ if err:=verifyTypedIR(p);err!=nil{t.Fatal("swapped callback Stop/nil targets should remain verifier-valid",err)}
+ if _,ok:=stopFlow();ok{t.Fatal("actual callback Stop oracle accepted swapped true/false targets")}
+ targetBranch.Targets=actualTargets
+ if err:=verifyTypedIR(p);err!=nil{t.Fatal(err)}
+ if restored,ok:=stopFlow();!ok||restored!=stop{t.Fatal("actual original callback Stop branch receipt not restored")}
  oldAt:=typedIRStaticCallablePosition{};oldSeen,newSeen,totalSeen:=false,false,false
  for _,block:=range entry.Blocks[1:]{for j,op:=range block.Instrs{
   at:=typedIRStaticCallablePosition{block.ID,j}
