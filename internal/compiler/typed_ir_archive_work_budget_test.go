@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"runtime"
 	"strings"
@@ -152,4 +153,49 @@ func TestTypedIRExpandedOrdinaryArchiveSelectedSource(t *testing.T) {
 	if err=p.checkSourceSnapshot();err!=nil{t.Fatal(err)}
 	if len(p.Compiler.files)!=0{t.Fatal("source-only test wrote generated files")}
 	for _,name:=range []string{out,report}{if _,err=os.Lstat(name);!os.IsNotExist(err){t.Fatalf("source-only test published %s",name)}}
+}
+
+func TestTypedIRExpandedArchiveRejectsProfileBeforeGoList(t *testing.T) {
+	if runtime.Version()!="go1.26.3"||(runtime.GOOS!="linux"&&runtime.GOOS!="darwin"){t.Skip("ordinary archive source uses pinned local Go1.26.3 Unix SDK")}
+	archiveTestProfile(t)
+	realGo,err:=exec.LookPath("go");if err!=nil{t.Fatal(err)}
+	realGo,err=filepath.Abs(realGo);if err!=nil{t.Fatal(err)}
+	dir,err:=filepath.EvalSymlinks(t.TempDir());if err!=nil{t.Fatal(err)}
+	app,shim:=filepath.Join(dir,"app"),filepath.Join(dir,"shim")
+	for _,path:=range []string{app,shim}{if err=os.Mkdir(path,0700);err!=nil{t.Fatal(err)}}
+	write:=func(path,body string,mode os.FileMode){t.Helper();if err=os.WriteFile(path,[]byte(body),mode);err!=nil{t.Fatal(err)}}
+	write(filepath.Join(app,"go.mod"),"module example.test/early-refusal\n\ngo 1.26.3\n",0600)
+	write(filepath.Join(app,"main.go"),"package main\nfunc main(){}\n",0600)
+	config,trace:=filepath.Join(dir,"goenv"),filepath.Join(dir,"trace")
+	write(config,"",0600)
+	write(filepath.Join(shim,"go"),`#!/bin/sh
+printf '%s\n' "$1" >> "$RG_ARCHIVE_TRACE"
+case "$1" in
+env) exec "$RG_ARCHIVE_REAL_GO" "$@" ;;
+list) printf '%s\n' 'test launcher refuses package discovery' >&2; exit 87 ;;
+*) exit 88 ;;
+esac
+`,0700)
+	t.Setenv("GOENV",config)
+	t.Setenv("RG_ARCHIVE_TRACE",trace)
+	t.Setenv("RG_ARCHIVE_REAL_GO",realGo)
+	t.Setenv("PATH",shim+string(os.PathListSeparator)+os.Getenv("PATH"))
+	for _,limit:=range []typedIRArchiveModuleLimit{24,32}{
+		write(trace,"",0600)
+		out,report:=filepath.Join(dir,fmt.Sprintf("out%d",limit)),filepath.Join(dir,fmt.Sprintf("report%d.json",limit))
+		diagnostic,err:=prepareTypedIRDiagnostics(app,out,typedIRDiagnosticOptions{Path:report,Scope:"selected",ArchiveModuleLimit:limit})
+		if err!=nil{t.Fatal(err)}
+		p,err:=loadTypedIRWithOrdinaryArchiveIntent(app,".","omit","","","",false,nil,"","",true,diagnostic)
+		if p!=nil||err==nil||err.Error()!="expanded archive source requires actual fixed GOENV=off cache-only selection"{t.Fatalf("different early explicit profile refusal %d: %v",limit,err)}
+		raw,err:=os.ReadFile(trace)
+		if err!=nil||string(raw)!="env\n"{t.Fatalf("expanded profile invoked something other than the actual Go env probe: %v %q",err,raw)}
+		for _,path:=range []string{out,report}{if _,err=os.Lstat(path);!os.IsNotExist(err){t.Fatalf("early profile refusal published %s",path)}}
+	}
+	// The same ordinary default route is untouched. The fixture launcher
+	// refuses its list invocation before performing any package discovery.
+	write(trace,"",0600)
+	p,err:=loadTypedIRWithOrdinaryArchiveIntent(app,".","omit","","","",false,nil,"","",true)
+	if p!=nil||err==nil||!strings.Contains(err.Error(),"test launcher refuses package discovery"){t.Fatalf("default ordinary route changed: %v",err)}
+	raw,err:=os.ReadFile(trace)
+	if err!=nil||string(raw)!="env\nlist\n"{t.Fatalf("different default launcher trace: %v %q",err,raw)}
 }

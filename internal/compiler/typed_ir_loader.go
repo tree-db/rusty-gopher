@@ -441,6 +441,9 @@ func loadTypedIRWithOwnedArchiveIntentAndLibraryDiagnosticProfile(src,selector,t
 	if tests=="unit"{listArgs=append(listArgs,"-test")}
 	listArgs=append(listArgs,selector)
 	controlledArchiveDiscovery:=allowArchives&&typedIROrdinaryArchiveEligible(root,probe,environment)
+    if len(archiveDiagnostics)==1&&archiveDiagnostics[0]!=nil&&archiveDiagnostics[0].opts.ArchiveModuleLimit!=0&&!controlledArchiveDiscovery{
+        return nil,fmt.Errorf("expanded archive source requires actual fixed GOENV=off cache-only selection")
+    }
     if (archiveResource||ownedArchive)&&!controlledArchiveDiscovery{return nil,fmt.Errorf("explicit archived resource requires actual fixed GOENV=off cache-only selection")}
 	if controlledArchiveDiscovery&&maintenanceProfile{
 		// The archive's repeated source selections use exactly the
