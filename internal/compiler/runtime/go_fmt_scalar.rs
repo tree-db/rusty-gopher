@@ -381,7 +381,23 @@ pub fn argument(value:&InterfaceValue,spec:Spec,keys:FormatKeys)->Result<Vec<u8>
         (value.implements(&[keys.error])||value.implements(&[keys.stringer])){
         return render_text(&value.default_text(keys.error,keys.stringer,keys.formatter)?,scalar_spec);
     }
-    if let Some(atom)=value.scalar_atom(){return render_atom(atom,scalar_spec);}
+    if let Some(atom)=value.scalar_atom(){
+        // Pinned Go fmtString's default badVerb calls ordinary %v
+        // on the same sampled predeclared string. Preserve raw bytes.
+        if scalar_spec.flags==0&&scalar_spec.width.is_none()&&scalar_spec.precision.is_none()&&
+            matches!(scalar_spec.verb,b't'|b'b'|b'd'|b'o'|b'O'|b'c'|b'U'|b'f'|b'F'|b'e'|b'E'|b'g'|b'G')&&
+            value.dynamic_type().is_some_and(|t|t.name=="string"){
+            if let ScalarAtom::Text(ref bytes)=atom{
+                let mut out=b"%!".to_vec();
+                out.push(scalar_spec.verb);
+                out.extend_from_slice(b"(string=");
+                out.extend_from_slice(bytes);
+                out.push(b')');
+                return Ok(out);
+            }
+        }
+        return render_atom(atom,scalar_spec);
+    }
     if spec.ordinary_aggregate()||spec.byte_text()||spec.byte_decimal(){
         if let Some(rendered)=value.aggregate_render(spec){return rendered;}
     }
