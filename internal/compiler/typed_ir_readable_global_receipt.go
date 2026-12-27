@@ -170,9 +170,11 @@ func typedIRReadableGlobalInputValid(p *IRProgram,fn *IRFunction,proof typedIRRe
 func typedIRReadableGlobalRHS(p *IRProgram,fn *IRFunction,info *types.Info,expr ast.Expr,id IRValueID,
  defs map[IRValueID]typedIRReadableGlobalDefinition,duplicate,seen map[IRValueID]bool)([]typedIRReadableGlobalInputProof,bool){
  var proofs []typedIRReadableGlobalInputProof
- var visit func(ast.Expr,IRValueID)bool
- visit=func(expr ast.Expr,id IRValueID)bool{
-  if expr==nil||id==0||int(id)>=len(fn.Values)||duplicate[id]||seen[id]{return false}
+ var visit func(ast.Expr,IRValueID,int)bool
+ visit=func(expr ast.Expr,id IRValueID,depth int)bool{
+  // Optional readable presentation must not require unbounded source
+  // expression recursion; the ordinary renderer remains available.
+  if depth>64||expr==nil||id==0||int(id)>=len(fn.Values)||duplicate[id]||seen[id]{return false}
   seen[id]=true
   expr=ast.Unparen(expr)
   value:=fn.Values[id]
@@ -199,10 +201,10 @@ func typedIRReadableGlobalRHS(p *IRProgram,fn *IRFunction,info *types.Info,expr 
     proof.loadSymbol,proof.loadObject=fn.Places[placeID].Symbol,object
    case *ast.UnaryExpr:
     if producer.Op!=IRUnary||producer.Token!=source.Op||len(producer.Inputs)!=1||
-     !visit(source.X,producer.Inputs[0]){return false}
+     !visit(source.X,producer.Inputs[0],depth+1){return false}
    case *ast.BinaryExpr:
     if producer.Op!=IRBinary||producer.Token!=source.Op||len(producer.Inputs)!=2||
-     !visit(source.X,producer.Inputs[0])||!visit(source.Y,producer.Inputs[1]){return false}
+     !visit(source.X,producer.Inputs[0],depth+1)||!visit(source.Y,producer.Inputs[1],depth+1){return false}
    default:return false
    }
   }
@@ -210,7 +212,7 @@ func typedIRReadableGlobalRHS(p *IRProgram,fn *IRFunction,info *types.Info,expr 
   proofs=append(proofs,proof)
   return true
  }
- if !visit(expr,id){return nil,false}
+ if !visit(expr,id,0){return nil,false}
  return proofs,true
 }
 
