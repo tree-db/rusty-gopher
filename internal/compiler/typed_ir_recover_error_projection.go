@@ -14,7 +14,7 @@ import(
 // receipt, consumed only at these exact sites.
 type typedIRRecoverErrorProjection struct{
  owner *IRFunction
- recovery,store,nilLoad,nilTest,assertLoad,assertion,errorCall typedIRRecoverSite
+ recovery,declaration,store,nilLoad,nilTest,assertLoad,assertion,errorCall typedIRRecoverSite
  assertionOp,errorCallOp IRInstr
  slot IRSymbolID
  recoveryValue,errorValue,messageValue IRValueID
@@ -153,6 +153,7 @@ func typedIRRecoverErrorProjectionCandidate(p *IRProgram,q *typedIRInterfacePlan
  uses:=map[IRValueID][]typedIRRecoverSite{}
  var recoveries,stores,loads,nils []typedIRRecoverSite
  declarations:=0
+ var declaration typedIRRecoverSite
  for _,block:=range f.Blocks[1:]{
   for _,v:=range block.Term.Inputs{uses[v]=append(uses[v],typedIRRecoverSite{f,block.ID,-1})}
   for j,i:=range block.Instrs{
@@ -166,7 +167,7 @@ func typedIRRecoverErrorProjectionCandidate(p *IRProgram,q *typedIRInterfacePlan
    }}
    if i.Symbol==slot{
     if i.Op!=IRDeclare||len(i.Inputs)+len(i.Results)+len(i.Places)!=0{return fail()}
-    declarations++
+    declarations++;declaration=at
    }
    if i.Op==IRCall&&i.Symbol!=0&&int(i.Symbol)<len(p.Symbols)&&p.Symbols[i.Symbol].Object==types.Universe.Lookup("recover"){
     recoveries=append(recoveries,at)
@@ -176,7 +177,13 @@ func typedIRRecoverErrorProjectionCandidate(p *IRProgram,q *typedIRInterfacePlan
  }
  if declarations!=1||len(recoveries)!=1||len(stores)!=1||len(loads)!=2||len(nils)!=1{return fail()}
  recovery,store,nilTest:=recoveries[0],stores[0],nils[0]
- recoverOp,_:=opAt(recovery);storeOp,_:=opAt(store);nilOp,_:=opAt(nilTest)
+ recoverOp,_:=opAt(recovery);declOp,_:=opAt(declaration);storeOp,_:=opAt(store);nilOp,_:=opAt(nilTest)
+ // The actual inferred short assignment has one contiguous recover,
+ // declaration and store in original physical order. A same-source
+ // store followed by a resetting declaration is not its observation.
+ if recovery.block!=declaration.block||declaration.block!=store.block||recovery.index+1!=declaration.index||
+    declaration.index+1!=store.index||declOp.Op!=IRDeclare||declOp.Symbol!=slot||
+    declOp.Type==0||int(declOp.Type)>=len(p.Types)||!typedIRRecoveryObservationType(p.Types[declOp.Type].Go){return fail()}
  if recoverOp.Callee!=0||len(recoverOp.Inputs)!=0||len(recoverOp.Results)!=1||!typedIRRecoveryObservationType(typ(recoverOp.Results[0]))||
     !typedIRRecoverBuiltinSource(p,f,recoverOp,types.Universe.Lookup("recover"))||
     len(storeOp.Inputs)!=1||storeOp.Inputs[0]!=recoverOp.Results[0]||len(storeOp.Results)!=0||!typedIRRecoverDominates(f,recovery,store)||
@@ -201,7 +208,7 @@ func typedIRRecoverErrorProjectionCandidate(p *IRProgram,q *typedIRInterfacePlan
  // some dominating same-type Boolean or another object's nil check.
  recoverCall:=typedIRRecoverSourceCall(p,f,recoverOp,false)
  if recoverCall==nil{return fail()}
- var bound *ast.Ident;var guard *ast.IfStmt;var nilID *ast.Ident
+ var bound *ast.Ident;var binding *ast.AssignStmt;var guard *ast.IfStmt;var nilID *ast.Ident
  bindCount,guardCount,usesCount:=0,0,0
  ast.Inspect(f.Body,func(n ast.Node)bool{
   if _,nested:=n.(*ast.FuncLit);nested{return false}
@@ -210,7 +217,7 @@ func typedIRRecoverErrorProjectionCandidate(p *IRProgram,q *typedIRInterfacePlan
    if source.Info.Uses[x]==object{usesCount++}
   case *ast.AssignStmt:
    if x.Tok==token.DEFINE&&len(x.Lhs)==1&&len(x.Rhs)==1&&ast.Unparen(x.Rhs[0])==recoverCall{
-    if id,ok:=ast.Unparen(x.Lhs[0]).(*ast.Ident);ok&&source.Info.Defs[id]==object{bound=id;bindCount++}
+    if id,ok:=ast.Unparen(x.Lhs[0]).(*ast.Ident);ok&&source.Info.Defs[id]==object{bound=id;binding=x;bindCount++}
    }
   case *ast.IfStmt:
    condition,ok:=ast.Unparen(x.Cond).(*ast.BinaryExpr)
@@ -222,7 +229,8 @@ func typedIRRecoverErrorProjectionCandidate(p *IRProgram,q *typedIRInterfacePlan
   }
   return true
  })
- if bound==nil||bindCount!=1||guard==nil||guardCount!=1||nilID==nil||nilID==assertID||usesCount!=2||
+ if bound==nil||binding==nil||bindCount!=1||guard==nil||guardCount!=1||nilID==nil||nilID==assertID||usesCount!=2||
+    declOp.Span!=p.SpanNode(binding)||storeOp.Span!=p.SpanNode(binding)||
     p.SpanNode(nilID)!=nilLoadOp.Span{return fail()}
  term:=f.Blocks[nilTest.block].Term
  if term.Kind!=IRBranch||term.UseResultSlots||len(term.Inputs)!=1||term.Inputs[0]!=nilOp.Results[0]||
@@ -237,7 +245,7 @@ func typedIRRecoverErrorProjectionCandidate(p *IRProgram,q *typedIRInterfacePlan
  if !ok||!yes||!nok||!eok||!reach[nilTest.block]||!reach[assertion.block]||!reach[errorCall.block]||
     without[assertion.block]||without[errorCall.block]||nilReach[assertion.block]||nilReach[errorCall.block]||
     !fromNonNil[assertion.block]||!fromNonNil[errorCall.block]{return fail()}
- return &typedIRRecoverErrorProjection{owner:f,recovery:recovery,store:store,nilLoad:nilLoad,nilTest:nilTest,assertLoad:assertLoad,
+ return &typedIRRecoverErrorProjection{owner:f,recovery:recovery,declaration:declaration,store:store,nilLoad:nilLoad,nilTest:nilTest,assertLoad:assertLoad,
   assertion:assertion,errorCall:errorCall,assertionOp:typedIRRecoverCopiedInstruction(a),errorCallOp:typedIRRecoverCopiedInstruction(c),
   slot:slot,recoveryValue:recoverOp.Results[0],errorValue:a.Results[0],messageValue:c.Results[0]},true
 }
