@@ -3,6 +3,8 @@ package compiler
 import (
  "bytes"
  "fmt"
+ "go/ast"
+ "go/token"
  "strings"
  "testing"
 )
@@ -229,4 +231,88 @@ func TestTypedIRReadableSSALatchLexicalBoundary(t *testing.T){
  foreign:=*restoredRegion
  foreign.owner=readableStraightActualFunction(t,p,"noPost")
  if planTypedIRReadableSSA(p,fn,&foreign)!=nil{t.Fatal("foreign actual region owner granted SSA declaration")}
+}
+
+const readableSSASameDestinationSource=`package main
+func same(a,b int64)int64{a,a=b+1,a-1;return a}
+func main(){println(same(5,9))}
+`
+
+func TestTypedIRReadableSSASameDestinationOrder(t *testing.T){
+ local,_:=readableStraightActualOutput(t,readableSSASameDestinationSource,true,false)
+ p,owner:=readableStraightActualOutput(t,readableSSASameDestinationSource,true,true)
+ fn:=readableStraightActualFunction(t,p,"same")
+ region:=typedIRReadableRegions(p,fn,owner)
+ if region==nil||len(fn.Blocks)!=2||len(fn.Params)!=2{t.Fatal("missing actual straight same-destination function")}
+ pkg:=p.SourcePackage(fn.Package)
+ stmt,ok:=fn.Body.List[0].(*ast.AssignStmt)
+ if !ok||stmt.Tok!=token.ASSIGN||len(stmt.Lhs)!=2||len(stmt.Rhs)!=2{t.Fatal("different actual same-destination source")}
+ a,b:=fn.Params[0],fn.Params[1]
+ for _,left:=range stmt.Lhs{
+  id,ok:=left.(*ast.Ident)
+  if !ok||pkg.Info.Uses[id]!=p.Symbols[a].Object{t.Fatal("actual destination is not the same checked parameter")}
+ }
+ block:=fn.Blocks[fn.Entry]
+ var results [2]IRValueID
+ rhsAt:=[2]int{-1,-1}
+ operandAt:=[2]int{-1,-1}
+ constantAt:=[2]int{-1,-1}
+ var stores []int
+ isSlot:=func(place IRPlaceID,symbol IRSymbolID)bool{
+  return place!=0&&int(place)<len(fn.Places)&&fn.Places[place].Kind==IRPlaceSymbol&&fn.Places[place].Symbol==symbol
+ }
+ for index,op:=range block.Instrs{
+  for i,raw:=range stmt.Rhs{
+   expr,ok:=raw.(*ast.BinaryExpr)
+   if !ok{t.Fatal("different actual assignment operand")}
+   wantSlot,wantToken:=b,token.ADD
+   if i==1{wantSlot,wantToken=a,token.SUB}
+   ident,ok:=expr.X.(*ast.Ident)
+   if !ok||pkg.Info.Uses[ident]!=p.Symbols[wantSlot].Object||expr.Op!=wantToken{t.Fatal("different checked sampled RHS")}
+   if op.Op==IRBinary&&op.Span==p.Span(fn.File,expr){
+    if rhsAt[i]>=0||op.Token!=wantToken||len(op.Inputs)!=2||len(op.Results)!=1{t.Fatal("different actual sampled arithmetic")}
+    rhsAt[i],results[i]=index,op.Results[0]
+    for sourceIndex,source:=range block.Instrs[:index]{
+     if len(source.Results)!=1{continue}
+     if source.Results[0]==op.Inputs[0]{
+      if source.Op!=IRLoad||len(source.Places)!=1||!isSlot(source.Places[0],wantSlot){t.Fatal("different original slot load")}
+      operandAt[i]=sourceIndex
+     }
+     if source.Results[0]==op.Inputs[1]{
+      if source.Op!=IRConst||source.Constant==nil||source.Constant.ExactString()!="1"{t.Fatal("different original scalar RHS constant")}
+      constantAt[i]=sourceIndex
+     }
+    }
+   }
+  }
+  if op.Op==IRStore&&op.Span==p.Span(fn.File,stmt){
+   if len(op.Places)!=1||len(op.Inputs)!=1||!isSlot(op.Places[0],a){t.Fatal("different actual repeated destination store")}
+   stores=append(stores,index)
+  }
+ }
+ if len(stores)!=2||operandAt[0]<0||operandAt[1]<0||constantAt[0]<0||constantAt[1]<0||
+  rhsAt[0]<=operandAt[0]||rhsAt[1]<=operandAt[1]||rhsAt[0]<=constantAt[0]||rhsAt[1]<=constantAt[1]||
+  rhsAt[0]>=operandAt[1]||rhsAt[1]>=stores[0]||block.Instrs[stores[0]].Inputs[0]!=results[0]||
+  block.Instrs[stores[1]].Inputs[0]!=results[1]{t.Fatal("actual same-destination operands/stores lost Go order")}
+ if block.Term.Kind!=IRReturn||len(block.Term.Inputs)!=1{t.Fatal("different actual return")}
+ var resultLoad IRValueID
+ for _,op:=range block.Instrs[stores[1]+1:]{
+  if op.Op==IRLoad&&len(op.Places)==1&&isSlot(op.Places[0],a)&&len(op.Results)==1{resultLoad=op.Results[0]}
+ }
+ if resultLoad==0||resultLoad!=block.Term.Inputs[0]{t.Fatal("actual return did not read final repeated destination")}
+ actual:=readableStraightFunctionText(t,p,fn)
+ baseline:=readableStraightFunctionText(t,local,readableStraightActualFunction(t,local,"same"))
+ want:=readableSSAExpected(t,p,fn,region,readableRegionsExpected(t,baseline,fn,region),actual)
+ if actual!=want||strings.Contains(actual,"match pc {"){t.Fatal("actual same-destination body changed or retained dispatcher",actual)}
+ first:=fmt.Sprintf("\na = t_%d.clone();\n",results[0])
+ second:=fmt.Sprintf("\na = t_%d.clone();\n",results[1])
+ final:=fmt.Sprintf("\nlet t_%d: i64 = a.clone();\n",resultLoad)
+ if strings.Count(actual,first)!=1||strings.Count(actual,second)!=1||strings.Count(actual,final)!=1||
+  strings.Index(actual,first)>=strings.Index(actual,second)||strings.Index(actual,second)>=strings.Index(actual,final){
+  t.Fatal("actual repeated destination Rust store/return order changed",actual)
+ }
+ for _,id:=range results{
+  marker:=fmt.Sprintf("\nlet t_%d: i64 = ",id)
+  if strings.Count(actual,marker)!=1||strings.Index(actual,marker)>=strings.Index(actual,first){t.Fatal("actual RHS was not immutable and sampled before both stores",actual)}
+ }
 }
