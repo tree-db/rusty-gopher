@@ -326,7 +326,7 @@ func typedIRRecoverErrorOwner(p *IRProgram,frames map[*IRFunction]*typedIRRecove
   if len(a.recoverSites)!=0||len(a.panicSites)!=0||len(a.nilSites)!=0||len(a.callNilSites)!=0||len(a.literals)!=0||len(a.funcTargets)!=0{return false}
   if f==owner{if a.defers!=1||len(a.callbacks)!=1||a.callbacks[0]!=target{return false}
   }else if a.defers!=0||len(a.callbacks)!=0{return false}
-  have:=len(a.divisionSites)+len(a.shiftSites)+len(a.sliceIndexSites)+len(a.sliceViewSites)!=0
+  have:=len(a.divisionSites)+len(a.shiftSites)+len(a.sliceIndexSites)+len(a.sliceViewSites)+len(a.interfaceTrapSites)!=0
   for _,callee:=range a.calls{
    if !walk(callee){return false}
    have=have||traps[callee]
@@ -337,8 +337,33 @@ func typedIRRecoverErrorOwner(p *IRProgram,frames map[*IRFunction]*typedIRRecove
 }
 
 func typedIRRecoverGrantErrorProjections(p *IRProgram,s *typedIRRecoverPlan,frames map[*IRFunction]*typedIRRecoverFrame,pending map[*IRFunction]*typedIRRecoverErrorProjection)bool{
- if len(pending)==0{return true}
+ if len(pending)==0{return s==nil||len(s.interfaceFrames)==0}
  if p==nil||s==nil||s.program!=p||len(s.named)!=len(pending)||len(s.literals)!=0||len(s.nilCalls)!=0{return false}
+ // The bounded finite ordinary interface profile is available only
+ // with actual named runtime-error observation and a real closed
+ // trap-site roster. Each trap-bearing frame directly owns exactly
+ // one original named observation registration in this first scope.
+ // Trap-free adjacent finite data frames obtain no callback authority.
+ if len(s.interfaceFrames)!=0{
+  if len(s.interfaceTrapSites)==0{return false}
+  total:=0
+  for f,data:=range s.interfaceFrames{
+   frame:=frames[f]
+   if f==nil||p.Function(f.Symbol)!=f||data==nil||data.owner!=f||frame==nil||pending[f]!=nil||
+      len(frame.interfaceTrapSites)!=len(data.traps){return false}
+   total+=len(data.traps)
+   for _,site:=range frame.interfaceTrapSites{
+    trap:=data.traps[site]
+    if trap==nil||site.owner!=f||s.interfaceTrapSites[site]!=trap{return false}
+   }
+   if len(data.traps)==0{continue}
+   if frame.defers!=1||len(frame.callbacks)!=1||pending[frame.callbacks[0]]==nil{return false}
+   count:=0
+   for site,target:=range s.namedRegistrations{if site.owner==f&&target==frame.callbacks[0]{count++}}
+   if count!=1{return false}
+  }
+  if total!=len(s.interfaceTrapSites){return false}
+ }
  // While this bounded profile is active, no other frame receives
  // the private observation/error ABI. Previously admitted nil-only
  // profiles remain unchanged when the projection roster is empty.
@@ -348,18 +373,20 @@ func typedIRRecoverGrantErrorProjections(p *IRProgram,s *typedIRRecoverPlan,fram
   errType:=types.Universe.Lookup("error").Type()
   for _,id:=range f.Locals{
    if id==0||int(id)>=len(p.Symbols){return false};t:=p.Symbols[id].Type
-   if t==0||int(t)>=len(p.Types)||p.Types[t].Go==nil||typedIRRecoveryObservationType(p.Types[t].Go)||types.Identical(p.Types[t].Go,errType){return false}
+   if t==0||int(t)>=len(p.Types)||p.Types[t].Go==nil||types.Identical(p.Types[t].Go,errType)||
+      typedIRRecoveryObservationType(p.Types[t].Go)&&!typedIRRecoverInterfaceFrameLocal(s.interfaceFrames[f],id){return false}
   }
   for _,v:=range f.Values[1:]{
    t:=v.Type
-   if t==0||int(t)>=len(p.Types)||p.Types[t].Go==nil||typedIRRecoveryObservationType(p.Types[t].Go)||types.Identical(p.Types[t].Go,errType){return false}
+   if t==0||int(t)>=len(p.Types)||p.Types[t].Go==nil||types.Identical(p.Types[t].Go,errType)||
+      typedIRRecoveryObservationType(p.Types[t].Go)&&!typedIRRecoverInterfaceFrameType(s.interfaceFrames[f],v.ID){return false}
   }
  }
  for target,projection:=range pending{
   if projection==nil||projection.owner!=target||!s.named[target]||frames[target]==nil{return false}
   frame:=frames[target]
   if len(frame.recoverSites)!=1||frame.recoverSites[0]!=projection.recovery||frame.defers!=0||
-     len(frame.divisionSites)+len(frame.shiftSites)+len(frame.sliceIndexSites)+len(frame.sliceViewSites)!=0||
+     len(frame.divisionSites)+len(frame.shiftSites)+len(frame.sliceIndexSites)+len(frame.sliceViewSites)+len(frame.interfaceTrapSites)!=0||
      len(frame.nilSites)!=0||len(frame.callNilSites)!=0||len(frame.literals)!=0||len(frame.funcTargets)!=0{return false}
   for _,panicSite:=range frame.panicSites{
    if !typedIRRecoverDominates(target,projection.recovery,panicSite)||typedIRRecoverBlockReentered(target,panicSite.block){return false}

@@ -35,12 +35,15 @@ type typedIRRecoverPlan struct{
  namedRegistrations map[typedIRRecoverSite]*IRFunction
  errorProjections map[*IRFunction]*typedIRRecoverErrorProjection
  errorProjectionSites map[typedIRRecoverSite]*typedIRRecoverErrorProjection
+ interfaceFrames map[*IRFunction]*typedIRRecoverInterfaceFrame
+ interfaceTrapSites map[typedIRRecoverSite]*typedIRRecoverInterfaceTrap
  recoverCalls,panicCalls,defers,nilCalls,divisions,shifts map[typedIRRecoverSite]IRInstr
 }
 type typedIRRecoverFrame struct{
  calls,callbacks,funcTargets []*IRFunction
  literals []*IRFunction
  recoverSites,panicSites,divisionSites,shiftSites,sliceIndexSites,sliceViewSites []typedIRRecoverSite
+ interfaceTrapSites []typedIRRecoverSite
  nilSites,callNilSites []typedIRRecoverSite
  defers int
 }
@@ -453,7 +456,7 @@ func prepareTypedIRRecoverObserved(p *IRProgram,q *typedIRInterfacePlanner,note 
  indexSites,ok:=typedIRRecoverIndexSites(p,q);if !ok{return nil}
  stage="exact slice index/view roster"
  sliceIndexes,ok:=typedIRRecoverSliceIndexes(p);if !ok||sliceIndexes!=nil&&len(indexSites)!=0{return nil}
- s:=&typedIRRecoverPlan{program:p,sliceIndexes:sliceIndexes,literals:map[*IRFunction]typedIRRecoverLiteral{},formations:map[typedIRRecoverSite]typedIRRecoverLiteral{},registrations:map[typedIRRecoverSite]typedIRRecoverLiteral{},literalValues:map[*IRFunction]map[IRValueID]bool{},recoverCalls:map[typedIRRecoverSite]IRInstr{},panicCalls:map[typedIRRecoverSite]IRInstr{},defers:map[typedIRRecoverSite]IRInstr{},nilCalls:map[typedIRRecoverSite]IRInstr{},divisions:map[typedIRRecoverSite]IRInstr{},shifts:map[typedIRRecoverSite]IRInstr{},named:map[*IRFunction]bool{},namedRegistrations:map[typedIRRecoverSite]*IRFunction{},errorProjections:map[*IRFunction]*typedIRRecoverErrorProjection{},errorProjectionSites:map[typedIRRecoverSite]*typedIRRecoverErrorProjection{}}
+ s:=&typedIRRecoverPlan{program:p,sliceIndexes:sliceIndexes,literals:map[*IRFunction]typedIRRecoverLiteral{},formations:map[typedIRRecoverSite]typedIRRecoverLiteral{},registrations:map[typedIRRecoverSite]typedIRRecoverLiteral{},literalValues:map[*IRFunction]map[IRValueID]bool{},recoverCalls:map[typedIRRecoverSite]IRInstr{},panicCalls:map[typedIRRecoverSite]IRInstr{},defers:map[typedIRRecoverSite]IRInstr{},nilCalls:map[typedIRRecoverSite]IRInstr{},divisions:map[typedIRRecoverSite]IRInstr{},shifts:map[typedIRRecoverSite]IRInstr{},named:map[*IRFunction]bool{},namedRegistrations:map[typedIRRecoverSite]*IRFunction{},errorProjections:map[*IRFunction]*typedIRRecoverErrorProjection{},errorProjectionSites:map[typedIRRecoverSite]*typedIRRecoverErrorProjection{},interfaceFrames:map[*IRFunction]*typedIRRecoverInterfaceFrame{},interfaceTrapSites:map[typedIRRecoverSite]*typedIRRecoverInterfaceTrap{}}
  frames:=map[*IRFunction]*typedIRRecoverFrame{}
  pendingErrorProjections:=map[*IRFunction]*typedIRRecoverErrorProjection{}
  typ:=func(id IRTypeID)types.Type{if id==0||int(id)>=len(p.Types)||p.Types[id].ID!=id{return nil};return p.Types[id].Go}
@@ -473,19 +476,35 @@ func prepareTypedIRRecoverObserved(p *IRProgram,q *typedIRInterfacePlanner,note 
        f.RangeDeferOwner!=0||f.ManualAdapter!=0||f.localResource!=nil||f.Entry==0||int(f.Entry)>=len(f.Blocks)||
        (!f.InitOwner&&f.Body==nil)||(!f.InitOwner&&f.Closure==0&&(f.Decl==nil||f.Decl.Recv!=nil||f.Decl.Type==nil||f.Decl.Type.TypeParams!=nil&&f.Decl.Type.TypeParams.NumFields()!=0)){return nil}
     frame:=&typedIRRecoverFrame{};frames[f]=frame
-    stage="exact checked private error projection"
-    var projection *typedIRRecoverErrorProjection;var ok bool
-    if note==nil{projection,ok=typedIRRecoverErrorProjectionCandidate(p,q,f)}else{
-       projection,ok=typedIRRecoverErrorProjectionCandidateObserved(p,q,f,func(s string){detail=s})
-    }
+    stage,detail="exact finite ordinary interface trap/data source receipt",""
+    data,ok:=typedIRRecoverInterfaceDataFrame(p,q,f)
     if !ok{return nil}
-    if projection!=nil{pendingErrorProjections[f]=projection}
+    var projection *typedIRRecoverErrorProjection
+    if data==nil{
+       // An independently sealed finite ordinary data frame cannot
+       // contain a direct recover or dynamic method. Other frames
+       // continue through the original private callback gate unchanged.
+       stage="exact checked private error projection"
+       if note==nil{projection,ok=typedIRRecoverErrorProjectionCandidate(p,q,f)}else{
+          projection,ok=typedIRRecoverErrorProjectionCandidateObserved(p,q,f,func(s string){detail=s})
+       }
+       if !ok{return nil}
+       if projection!=nil{pendingErrorProjections[f]=projection}
+    }
+    if data!=nil{
+       if data.owner!=f||s.interfaceFrames[f]!=nil{return nil};s.interfaceFrames[f]=data
+       for site,trap:=range data.traps{
+          if trap==nil||trap.site!=site||site.owner!=f||s.interfaceTrapSites[site]!=nil||
+             !typedIRRecoverExactInstruction(p,site,trap.instruction){return nil}
+          s.interfaceTrapSites[site]=trap;frame.interfaceTrapSites=append(frame.interfaceTrapSites,site)
+       }
+    }
     stage,detail="typed formal/local roster",""
     locals:=map[IRSymbolID]bool{}
     for _,id:=range f.Params{if id==0||int(id)>=len(p.Symbols)||!typedIRRecoverScalar(typ(p.Symbols[id].Type)){return nil};locals[id]=true}
     for _,id:=range f.Locals{
        if id==0||int(id)>=len(p.Symbols){return nil};row:=p.Symbols[id];t:=typ(row.Type)
-       if row.Global||row.External||row.Kind!=IRSymbolVar||(!typedIRRecoverScalar(t)&&!typedIRRecoveryObservationType(t)&&!typedIRRecoverCallable(t)){return nil}
+       if row.Global||row.External||row.Kind!=IRSymbolVar||(!typedIRRecoverScalar(t)&&!typedIRRecoveryObservationType(t)&&!typedIRRecoverCallable(t)&&!typedIRRecoverInterfaceFrameLocal(data,id)){return nil}
        locals[id]=true
     }
     valueType:=func(id IRValueID)types.Type{
@@ -495,13 +514,14 @@ func prepareTypedIRRecoverObserved(p *IRProgram,q *typedIRInterfacePlanner,note 
     for j,v:=range f.Values{
        if j==0{continue}
        t:=valueType(v.ID)
-       if v.ID!=IRValueID(j)||(!typedIRRecoverScalar(t)&&!typedIRRecoveryObservationType(t)&&!typedIRRecoverCallable(t)&&!sliceIndexes.value(f,v.ID)&&
+       if v.ID!=IRValueID(j)||(!typedIRRecoverScalar(t)&&!typedIRRecoveryObservationType(t)&&!typedIRRecoverCallable(t)&&!sliceIndexes.value(f,v.ID)&&!typedIRRecoverInterfaceFrameType(data,v.ID)&&
           (projection==nil||projection.errorValue!=v.ID||t==nil||!types.Identical(t,types.Universe.Lookup("error").Type()))){return nil}
     }
     place:=func(id IRPlaceID)(IRPlace,bool){
        if id==0||int(id)>=len(f.Places){return IRPlace{},false}
        x:=f.Places[id]
        if sliceIndexes.place(f,id){return x,x.ID==id&&x.Kind==IRPlaceIndex}
+       if typedIRRecoverInterfaceFramePlace(data,x){return x,x.ID==id&&x.Kind==IRPlaceIndex}
        if x.ID!=id||x.Parent!=0||x.Base!=0||x.Index!=0||len(x.Field)!=0{return IRPlace{},false}
        if x.Kind==IRPlaceBlank{return x,x.Symbol==0}
        if x.Kind!=IRPlaceSymbol||x.Symbol==0||int(x.Symbol)>=len(p.Symbols){return IRPlace{},false}
@@ -543,6 +563,16 @@ func prepareTypedIRRecoverObserved(p *IRProgram,q *typedIRInterfacePlanner,note 
           if i.Symbol!=0&&int(i.Symbol)>=len(p.Symbols){return nil}
           scalar:=func(vs []IRValueID)bool{for _,v:=range vs{if !typedIRRecoverScalar(valueType(v)){return false}};return true}
           stage="physical instruction opcode/source receipt"
+          if data!=nil{
+             if _,owned:=data.operations[k];owned{
+                if !typedIRRecoverInterfaceFrameOperation(p,data,k,i){return nil}
+                // All exact special source/physical uses and any
+                // ordinary finite data operations were checked in
+                // the independent data receipt. Its marked ordinary
+                // operations retain the existing renderer.
+                continue
+             }
+          }
           switch i.Op{
           case IRConst:
              if len(i.Results)!=1||!scalar(i.Results)||i.Constant==nil||len(i.Inputs)!=0{return nil}
@@ -720,7 +750,7 @@ func prepareTypedIRRecoverObserved(p *IRProgram,q *typedIRInterfacePlanner,note 
  walk=func(f *IRFunction)bool{
     if active[f]||frames[f]==nil{return false}
     if done[f]{return true};active[f]=true;a:=frames[f]
-    v:=len(a.panicSites)!=0||len(a.divisionSites)!=0||len(a.shiftSites)!=0||len(a.sliceIndexSites)!=0||len(a.sliceViewSites)!=0||len(a.nilSites)!=0||len(a.callNilSites)!=0
+    v:=len(a.panicSites)!=0||len(a.divisionSites)!=0||len(a.shiftSites)!=0||len(a.sliceIndexSites)!=0||len(a.sliceViewSites)!=0||len(a.interfaceTrapSites)!=0||len(a.nilSites)!=0||len(a.callNilSites)!=0
     edges:=append(append(append(append([]*IRFunction(nil),a.calls...),a.callbacks...),a.literals...),a.funcTargets...)
     for _,x:=range edges{if !walk(x){return false};v=v||may[x]}
     delete(active,f);done[f]=true;may[f]=v;return true
@@ -827,6 +857,11 @@ func(e irRustEmitter) recoverInstruction(i IRInstr)(string,bool,error){
  k:=s.site(e)
  if s.errorProjectionSites[k]!=nil{
     code,err:=e.recoverErrorObservationInstruction(k,i)
+    return code,true,err
+ }
+ if s.interfaceTrapSites[k]!=nil{
+    if !typedIRRecoverInterfaceTrapCurrent(e.p,e.interfaces,s,k,i){return bad()}
+    code,err:=e.recoverInterfaceTrapInstruction(k,i)
     return code,true,err
  }
  if s.sliceIndexes!=nil{

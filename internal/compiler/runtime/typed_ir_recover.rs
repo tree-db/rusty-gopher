@@ -27,6 +27,9 @@ enum GoLanguagePanicKind {
     SliceIndexOutOfRange { index: i64, len: i64 },
     SliceHighOutOfRange { high: i64, cap: i64 },
     SliceLowOutOfRange { low: i64, high: i64 },
+    InterfaceAssertion { dynamic: &'static str, asserted: &'static str },
+    UncomparableEquality { dynamic: &'static str },
+    UnhashableMapKey { dynamic: &'static str },
     String(Vec<u8>),
 }
 
@@ -35,6 +38,9 @@ enum GoLanguagePanicKind {
 // happens only when a checked Error() projection (or fatal output) asks.
 #[derive(Clone, Copy)]
 enum RecoveryErrorKind {
+    InterfaceAssertion { dynamic: &'static str, asserted: &'static str },
+    UncomparableEquality { dynamic: &'static str },
+    UnhashableMapKey { dynamic: &'static str },
     NilCallable,
     IntegerDivideByZero,
     NegativeShift,
@@ -51,6 +57,9 @@ impl GoLanguagePanicKind {
             Self::SliceIndexOutOfRange { index, len } => RecoveryErrorKind::SliceIndexOutOfRange { index: *index, len: *len },
             Self::SliceHighOutOfRange { high, cap } => RecoveryErrorKind::SliceHighOutOfRange { high: *high, cap: *cap },
             Self::SliceLowOutOfRange { low, high } => RecoveryErrorKind::SliceLowOutOfRange { low: *low, high: *high },
+            Self::InterfaceAssertion { dynamic, asserted } => RecoveryErrorKind::InterfaceAssertion { dynamic: *dynamic, asserted: *asserted },
+            Self::UncomparableEquality { dynamic } => RecoveryErrorKind::UncomparableEquality { dynamic: *dynamic },
+            Self::UnhashableMapKey { dynamic } => RecoveryErrorKind::UnhashableMapKey { dynamic: *dynamic },
             Self::String(_) => return None,
         })
     }
@@ -60,6 +69,9 @@ impl RecoveryErrorKind {
     // and the unhandled Go language panic line.
     fn text(self) -> Vec<u8> {
         match self {
+            Self::InterfaceAssertion { dynamic, asserted } => format!("interface conversion: interface {{}} is {}, not {}", dynamic, asserted).into_bytes(),
+            Self::UncomparableEquality { dynamic } => format!("runtime error: comparing uncomparable type {}", dynamic).into_bytes(),
+            Self::UnhashableMapKey { dynamic } => format!("runtime error: hash of unhashable type {}", dynamic).into_bytes(),
             Self::NilCallable => b"runtime error: invalid memory address or nil pointer dereference".to_vec(),
             Self::IntegerDivideByZero => b"runtime error: integer divide by zero".to_vec(),
             Self::NegativeShift => b"runtime error: negative shift amount".to_vec(),
@@ -176,6 +188,18 @@ pub(crate) fn recover_slice_high_out_of_range<R>(high: i64, cap: i64) -> R {
 }
 pub(crate) fn recover_slice_low_out_of_range<R>(low: i64, high: i64) -> R {
     resume_unwind(Box::new(GoLanguagePanic::fresh(GoLanguagePanicKind::SliceLowOutOfRange { low, high })))
+}
+// These markers are reachable only at independently checked finite
+// dynamic-interface trap sites. The exact concrete Go type spelling
+// comes from the checked source proof, not Rust type_name or a catch.
+pub(crate) fn recover_interface_assertion(dynamic: &'static str, asserted: &'static str) -> ! {
+    resume_unwind(Box::new(GoLanguagePanic::fresh(GoLanguagePanicKind::InterfaceAssertion { dynamic, asserted })))
+}
+pub(crate) fn recover_uncomparable_equality(dynamic: &'static str) -> ! {
+    resume_unwind(Box::new(GoLanguagePanic::fresh(GoLanguagePanicKind::UncomparableEquality { dynamic })))
+}
+pub(crate) fn recover_unhashable_map_key(dynamic: &'static str) -> ! {
+    resume_unwind(Box::new(GoLanguagePanic::fresh(GoLanguagePanicKind::UnhashableMapKey { dynamic })))
 }
 pub(crate) fn recover_string_panic(bytes: Vec<u8>) -> ! {
     resume_unwind(Box::new(GoLanguagePanic::fresh(GoLanguagePanicKind::String(bytes))))

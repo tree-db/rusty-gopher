@@ -537,6 +537,16 @@ def parity(cli):
                                  "std::thread::spawn(move ||"),
                         linked_runtime=("src/go_callable.rs", "src/go_memory.rs",
                                         "src/go_shared_empty_interface.rs", "src/go_shared_memory.rs"))
+        ordinary_parity(ROOT, cli, env, native, tools/"cargo", w, check,
+                        fixture="ordinary-finite-interface-trap-recovery-parity",
+                        expected_stderr=b"17 true\n5\ninterface conversion: interface {} is int, not float32\nruntime error: comparing uncomparable type main.Packet\nruntime error: hash of unhashable type main.Packet\ncontinued 3\n",
+                        markers=("crate::go_recover::recover_interface_assertion(",
+                                 "crate::go_recover::recover_uncomparable_equality(",
+                                 "crate::go_recover::recover_unhashable_map_key(",
+                                 "crate::go_recover::RecoveryError", ".assert_error()",
+                                 ".error_text()", "observe_recovery(go_recovery)"),
+                        linked_runtime=("src/go_recover.rs", "src/go_interface.rs",
+                                        "src/go_map.rs", "src/go_memory.rs"))
 
 
 def initialized_library_public_guide_smoke(cli, go_env, rust_env, cargo, work):

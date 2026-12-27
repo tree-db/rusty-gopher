@@ -4,6 +4,8 @@ import (
     "fmt"
     "go/types"
     "reflect"
+    "go/token"
+    "strconv"
 )
 
 // Only an independently sealed callback frame may lower the exact Go
@@ -50,4 +52,61 @@ func(e irRustEmitter) recoverErrorObservationInstruction(k typedIRRecoverSite,i 
         return e.value(i.Results[0])+" = "+e.value(i.Inputs[0])+".error_text();\n",nil
     }
     return fail()
+}
+
+// The planner authenticates each finite dynamic object and its
+// evaluated operands. This emitter is only the final exact checked
+// site join to the same private runtime-error carrier; no general
+// interface identity, host panic conversion, or interface dispatch.
+func(e irRustEmitter) recoverInterfaceTrapInstruction(k typedIRRecoverSite,i IRInstr)(string,error){
+    fail:=func()(string,error){return "",fmt.Errorf("different exact prepared finite interface runtime-error trap")}
+    s:=e.recoverPlan
+    if s==nil||e.p==nil||e.fn==nil||s.program!=e.p||k.owner!=e.fn||s.site(e)!=k||
+        !typedIRRecoverExactInstruction(e.p,k,i){return fail()}
+    proof:=s.interfaceTrapSites[k]
+    if proof==nil||proof.site!=k||!reflect.DeepEqual(i,proof.instruction)||!typedIRRecoverExactInstruction(e.p,k,proof.instruction)||
+        proof.dynamic==nil{return fail()}
+    checkedName:=func(t types.Type,want string)(string,bool){
+        name,ok:=typedIRRecoverInterfaceTypeName(t)
+        if !ok||name==""||name!=want||len(name)>128{return "",false}
+        // Initial canonical runtime spellings are ASCII concrete basic
+        // and package-qualified nominal names. Avoid any host string
+        // escape or same-spelling different-scope assertion claim.
+        for _,ch:=range name{
+            if !(ch>='a'&&ch<='z'||ch>='A'&&ch<='Z'||ch>='0'&&ch<='9'||ch=='_'||ch=='.'){return "",false}
+        }
+        return strconv.Quote(name),true
+    }
+    dynamic,ok:=checkedName(proof.dynamic,proof.dynamicName);if !ok{return fail()}
+    any:=types.Universe.Lookup("any");if any==nil{return fail()}
+    typ:=func(v IRValueID)types.Type{
+        if v==0||int(v)>=len(e.fn.Values)||e.fn.Values[v].ID!=v{return nil}
+        id:=e.fn.Values[v].Type
+        if id==0||int(id)>=len(e.p.Types){return nil};return e.p.Types[id].Go
+    }
+    isAny:=func(v IRValueID)bool{return types.Identical(typ(v),any.Type())}
+    var expression string
+    switch proof.kind{
+    case typedIRRecoverInterfaceAssertion:
+        asserted,ok:=checkedName(proof.asserted,proof.assertedName)
+        if !ok||proof.dynamicName==proof.assertedName||types.Identical(proof.dynamic,proof.asserted)||i.Op!=IRTypeAssert||
+            len(i.Inputs)!=1||len(i.Results)!=1||len(i.Places)!=0||!isAny(i.Inputs[0])||!types.Identical(typ(i.Results[0]),proof.asserted){return fail()}
+        expression="crate::go_recover::recover_interface_assertion("+dynamic+", "+asserted+")"
+    case typedIRRecoverInterfaceEquality:
+        if proof.asserted!=nil||proof.assertedName!=""||types.Comparable(proof.dynamic)||i.Op!=IRBinary||
+            (i.Token!=token.EQL&&i.Token!=token.NEQ)||len(i.Inputs)!=2||len(i.Results)!=1||len(i.Places)!=0||
+            !isAny(i.Inputs[0])||!isAny(i.Inputs[1])||(!types.Identical(typ(i.Results[0]),types.Typ[types.Bool])&&!types.Identical(typ(i.Results[0]),types.Typ[types.UntypedBool])){return fail()}
+        expression="crate::go_recover::recover_uncomparable_equality("+dynamic+")"
+    case typedIRRecoverInterfaceMapKey:
+        if proof.asserted!=nil||proof.assertedName!=""||types.Comparable(proof.dynamic)||i.Op!=IRStore||
+            len(i.Places)!=1||len(i.Inputs)!=1||len(i.Results)!=0||i.Places[0]==0||int(i.Places[0])>=len(e.fn.Places){return fail()}
+        pl:=e.fn.Places[i.Places[0]]
+        base:=typ(pl.Base);if base==nil{return fail()}
+        m,ok:=types.Unalias(base).Underlying().(*types.Map)
+        if !ok||pl.Kind!=IRPlaceIndex||pl.Parent!=0||pl.Symbol!=0||len(pl.Field)!=0||
+            !types.Identical(m.Key(),any.Type())||!isAny(pl.Index)||!types.Identical(typ(i.Inputs[0]),m.Elem()){return fail()}
+        return "crate::go_recover::recover_unhashable_map_key("+dynamic+");\n",nil
+    default:return fail()
+    }
+    return e.value(i.Results[0])+" = "+expression+";\n",nil
 }
