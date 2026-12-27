@@ -204,15 +204,15 @@ func main(){
   if op.Op!=IRStore||len(op.Inputs)!=1||len(op.Places)!=1{continue}
   pl:=entry.Places[op.Places[0]];prod,ok:=ix.producer(op.Inputs[0])
   if !ok{t.Fatal("actual original caller store producer missing")}
-  if whole(op.Places[0],initial)&&prod.Op!=IRZero{
+  if whole(entry,op.Places[0],initial)&&prod.Op!=IRZero{
    if initialStore.block!=0||!loadValue(op.Inputs[0],leaf)||!frame.dominates(invocation,at){t.Fatal("actual initial local header saved in original caller differs")}
    initialStore=at
   }
-  if whole(op.Places[0],first){
+  if whole(entry,op.Places[0],first){
    if firstStore.block!=0||prod.Op!=IRLoad||len(prod.Places)!=1||!recordsIndex(prod.Places[0],0)||!frame.once(at.block){t.Fatal("actual copied entry record header sample differs")}
    firstStore=at
   }
-  if whole(op.Places[0],entries)&&prod.Op!=IRZero{
+  if whole(entry,op.Places[0],entries)&&prod.Op!=IRZero{
    if recordAppend.block!=0||prod.Op!=IRAppend||prod.Spread||len(prod.Inputs)!=2||len(prod.Results)!=1||!loadValue(prod.Inputs[0],entries)||!frame.dominates(invocation,at)||frame.once(at.block)||
       len(frame.inputUses[op.Inputs[0]])!=1||frame.inputUses[op.Inputs[0]][0]!=at||frame.nonInput[op.Inputs[0]]||!frame.dominates(ix.positions[op.Inputs[0]],at){t.Fatal("actual dynamic entries append header/store differs")}
    composite,ok:=ix.producer(prod.Inputs[1])
