@@ -1,0 +1,50 @@
+[
+  {
+    "go_owner": "treedb.dev/internal/valuelog",
+    "go_type": "treedb.dev/internal/valuelog.LeafFrameValuePtrSummary",
+    "new_record_sha256": "7648eb989937cde8d8d596ed5f16b258198bd71ae297f0e01048812fb4ab9dcc",
+    "new_rust_name": "Record_5",
+    "old_record_sha256": "2cf02f085fe92f3ddc4a95d052890e79e4c68ba7acecb3ef4f32bed5befa8fd2",
+    "old_rust_name": "Record_3"
+  },
+  {
+    "go_owner": "",
+    "go_type": "struct{K uint8; DistinctFileIDs []uint32; Entries []treedb.dev/internal/valuelog.LeafFrameValuePtrEntry; ptrArena []treedb.dev/engine/page.ValuePtr}",
+    "new_record_sha256": "e0e2af9207db9b372b1178687e2a87e31fa6f0f5b16f725c36deb532db4edfc7",
+    "new_rust_name": "Record_6",
+    "old_record_sha256": "2dd2a3f859b7f37fdd29c01b0a23b4a23defeb67c20412024700da0622021abc",
+    "old_rust_name": "Record_4"
+  },
+  {
+    "go_owner": "treedb.dev/internal/valuelog",
+    "go_type": "treedb.dev/internal/valuelog.LeafFrameValuePtrEntry",
+    "new_record_sha256": "70d087c7bb607dcad93a68ebb6bb09a335f8958c7a55d76fbe8bbddf1f618499",
+    "new_rust_name": "Record_10",
+    "old_record_sha256": "63fa5941bf72e864a30483a7cb303e8545304c392b2a4eed38856d91e13050bd",
+    "old_rust_name": "Record_9"
+  },
+  {
+    "go_owner": "",
+    "go_type": "struct{SubIndex uint8; Ptrs []treedb.dev/engine/page.ValuePtr}",
+    "new_record_sha256": "d01441026ebccfa21faba2c56ec563d682e200e156d4f308f5c48e79af7c7264",
+    "new_rust_name": "Record_11",
+    "old_record_sha256": "c2ac245c56e03ed65cba4d47bd9928184efc585f945ea8dae60acf991cf737ff",
+    "old_rust_name": "Record_10"
+  },
+  {
+    "go_owner": "treedb.dev/engine/page",
+    "go_type": "treedb.dev/engine/page.ValuePtr",
+    "new_record_sha256": "9a03bc82e08a3875777ee0b66356784264a02c7c6fb7afb1232da4bb92b04c1a",
+    "new_rust_name": "Record_13",
+    "old_record_sha256": "05513b245abd2fd95e3b540d34d11fe6c440b74e5fa625abfa718e1a670627ab",
+    "old_rust_name": "Record_12"
+  },
+  {
+    "go_owner": "",
+    "go_type": "struct{Offset uint64; Length uint32; FileID uint32}",
+    "new_record_sha256": "4f07f952bbef09f99e246302aafd3a4ae6ddc0942a4bd11801394f12b3a7bf87",
+    "new_rust_name": "Record_14",
+    "old_record_sha256": "9a03bc82e08a3875777ee0b66356784264a02c7c6fb7afb1232da4bb92b04c1a",
+    "old_rust_name": "Record_13"
+  }
+]

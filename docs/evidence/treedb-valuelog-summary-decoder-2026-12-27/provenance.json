@@ -1,0 +1,331 @@
+{
+  "schema": "rg-retained-generated-decoder-reset-runtime-provenance/v1",
+  "scope": "Exact public generated decoder source and unedited prior generated Reset source, verified nominal alias adapter and caller harness reconstructed from the successful original isolated native/Go-free Rust debug and release runtime witness. This directory preserves only source text and compact provenance, not any original database/trailer input bytes, raw artifact ZIP, full diagnostic streams, executables, raw runtime transcript or original application execution.",
+  "runtime_proof_pr": 1849,
+  "runtime_proof_head": "5c2c377c326b55575447e3527fe46073a8625a9b",
+  "runtime_proof_tree": "d0a66dfdb0d7176346c8f720b428c2da2163a348",
+  "runtime_job": 161315467829,
+  "runtime_run": 52167778909,
+  "runtime_artifact": {
+    "id": 17999316959,
+    "bytes": 133772,
+    "sha256": "2f2b1f062d10e2feff9a05bd093982f8ab676029f64eeef9bc99c8a35a5e60e1"
+  },
+  "decoder_source_pr": 1836,
+  "decoder_source_head": "e8eb08cdcfb069fc3950a9c293215e86ce0a980d",
+  "reset_source_head": "182d5add1321f60842963dc4dd10863191132906",
+  "original_source_commit": "2981ed978647a4c197912596e2581eec663cd9fd",
+  "original_source_tree": "71db458e2a0bdf346cfcc62423a7fa4d40a7d608",
+  "artifacts": {
+    "decoder": {
+      "bytes": 163265,
+      "id": 17998101742,
+      "sha256": "f3f3b47cb4a8c1e33be10e8c14bef2c5c2c0aaa964fbf85bde52103a850ae5d0"
+    },
+    "diagnostics": {
+      "bytes": 1529338,
+      "id": 17998265361,
+      "sha256": "af4ea4fac74c24c1ce32a44b362d41d8755c92f8cca34ef36e74d765f523987d"
+    },
+    "reset": {
+      "bytes": 1453258,
+      "id": 17987903191,
+      "sha256": "e4528ab49b183c6df1ee6b16344826d82633fdc3ef1f71275172296edfadb5f6"
+    },
+    "writer": {
+      "bytes": 23347868,
+      "id": 17790590179,
+      "sha256": "90b15a64a47f676f4ae3be940fef336cb9b2964acbdbce39c5e725b89998a9c6"
+    }
+  },
+  "actual_runtime": {
+    "outcome": "actual_original_decoder_and_generated_reset_isolated_native_rust_parity",
+    "cases": 27,
+    "expected": {
+      "bytes": 64479,
+      "rows": 57,
+      "sha256": "625642fef41f89bcac0eb2ee9144d1ca67eb92a8c5223f0439bec5197555e473"
+    },
+    "runs": {
+      "debug": {
+        "status": 0,
+        "stderr_bytes": 0,
+        "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+        "stdout_bytes": 64479,
+        "stdout_sha256": "625642fef41f89bcac0eb2ee9144d1ca67eb92a8c5223f0439bec5197555e473"
+      },
+      "native": {
+        "status": 0,
+        "stderr_bytes": 0,
+        "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+        "stdout_bytes": 64479,
+        "stdout_sha256": "625642fef41f89bcac0eb2ee9144d1ca67eb92a8c5223f0439bec5197555e473"
+      },
+      "release": {
+        "status": 0,
+        "stderr_bytes": 0,
+        "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+        "stdout_bytes": 64479,
+        "stdout_sha256": "625642fef41f89bcac0eb2ee9144d1ca67eb92a8c5223f0439bec5197555e473"
+      }
+    },
+    "rust_build_and_run_go_free_path": true
+  },
+  "input_custody": {
+    "freeze_sha256": "c973125e58d4b37eab8b3e1c01d2940e9e3d03adc1c173d72ac6f16839468005",
+    "member": "database/leaf_vlog/value-l255-000001.log",
+    "member_bytes": 12049,
+    "member_sha256": "fe079df09fa02985315da095f2067d469b9624071ae7478c9dc71e3432230fa4",
+    "records": [
+      {
+        "flags": 5,
+        "inner_ieee_crc_verified": true,
+        "k": 1,
+        "outer_ieee_crc_verified": true,
+        "record_bytes": 3590,
+        "record_offset": 0,
+        "trailer_bytes": 1121,
+        "trailer_sha256": "323cbf634dd2a18a046ed28fb21f293c2651ab15152cd7653d4590f15ac7830c"
+      },
+      {
+        "flags": 5,
+        "inner_ieee_crc_verified": true,
+        "k": 1,
+        "outer_ieee_crc_verified": true,
+        "record_bytes": 3078,
+        "record_offset": 3590,
+        "trailer_bytes": 1135,
+        "trailer_sha256": "403cf4cb6f8a0691f50f3c7fddaeccf87275ba74d77f25cf8ab83be275d35d48"
+      },
+      {
+        "flags": 5,
+        "inner_ieee_crc_verified": true,
+        "k": 1,
+        "outer_ieee_crc_verified": true,
+        "record_bytes": 3059,
+        "record_offset": 6668,
+        "trailer_bytes": 1121,
+        "trailer_sha256": "f8efb20c8b387aa4033861ebe15a103501c24d59fb9afc1c5f5e0bfddf30f9ca"
+      },
+      {
+        "flags": 5,
+        "inner_ieee_crc_verified": true,
+        "k": 1,
+        "outer_ieee_crc_verified": true,
+        "record_bytes": 2322,
+        "record_offset": 9727,
+        "trailer_bytes": 855,
+        "trailer_sha256": "b8c9095145b3469a5ec536a8b13884295ece7bb8492b72db351ae4629cfb1329"
+      }
+    ]
+  },
+  "alias_controls": {
+    "nominal_owner": true,
+    "normalized_field_abi": true,
+    "shape": true
+  },
+  "alias_map_file": "reset/alias-map.json",
+  "dep_info": {
+    "debug-decoder": {
+      "bytes": 2340,
+      "externs_explicit": [],
+      "externs_seen": [],
+      "sha256": "f237335155faf0683083484b601d0e9bd46ed2344b09119d508773b0f7efd44d",
+      "sources": [
+        "decoder.rs",
+        "go_callable.rs",
+        "go_fmt_scalar.rs",
+        "go_interface.rs",
+        "go_interface_std.rs",
+        "go_memory.rs",
+        "go_memory_types.rs",
+        "go_root_observation_abi.rs",
+        "lib.rs"
+      ],
+      "target": "libdecoder_types_runtime.rlib"
+    },
+    "debug-driver": {
+      "bytes": 344,
+      "externs_explicit": [
+        "libdecoder_types_runtime.rlib",
+        "libreset_adapter.rlib"
+      ],
+      "externs_seen": [],
+      "sha256": "f7f3b3b595ac6ba1da1d228821addec687da579cd006e2eb2e685d3e92447d49",
+      "sources": [
+        "main.rs"
+      ],
+      "target": "driver"
+    },
+    "debug-reset": {
+      "bytes": 574,
+      "externs_explicit": [
+        "libdecoder_types_runtime.rlib"
+      ],
+      "externs_seen": [],
+      "sha256": "7e901b68e58074e321a55cf13c11ce6a46c824ac45bbdd50cd54b486fe4f361d",
+      "sources": [
+        "lib.rs",
+        "reset.rs"
+      ],
+      "target": "libreset_adapter.rlib"
+    },
+    "release-decoder": {
+      "bytes": 2344,
+      "externs_explicit": [],
+      "externs_seen": [],
+      "sha256": "ed716fc0a70370b1cfe35e175b462578e69f383ca3134cab274399de25dffdd6",
+      "sources": [
+        "decoder.rs",
+        "go_callable.rs",
+        "go_fmt_scalar.rs",
+        "go_interface.rs",
+        "go_interface_std.rs",
+        "go_memory.rs",
+        "go_memory_types.rs",
+        "go_root_observation_abi.rs",
+        "lib.rs"
+      ],
+      "target": "libdecoder_types_runtime.rlib"
+    },
+    "release-driver": {
+      "bytes": 348,
+      "externs_explicit": [
+        "libdecoder_types_runtime.rlib",
+        "libreset_adapter.rlib"
+      ],
+      "externs_seen": [],
+      "sha256": "babf36a5b1c877a499633133e527f3d1cf8381e41c7c596a500658e4ebaa4678",
+      "sources": [
+        "main.rs"
+      ],
+      "target": "driver"
+    },
+    "release-reset": {
+      "bytes": 578,
+      "externs_explicit": [
+        "libdecoder_types_runtime.rlib"
+      ],
+      "externs_seen": [],
+      "sha256": "1837c500f9cab77bc658d9454c3ef1655f7eb1509965adcce8e6b41ce6cb8677",
+      "sources": [
+        "lib.rs",
+        "reset.rs"
+      ],
+      "target": "libreset_adapter.rlib"
+    }
+  },
+  "caller_cuts": {
+    "checksum": "real IEEE (native standard library / Rust independent bit recurrence), no accelerated original execution",
+    "error": "exact caller singleton and fresh error identities",
+    "page": "exact checked page.IsValueLogFileID source mask",
+    "reset": "exact retained generated Reset method via verified cross-crate nominal alias"
+  },
+  "source_compiler_invoked": false,
+  "original_writer_executed": false,
+  "original_reader_executed": false,
+  "original_application_executed": false,
+  "original_package_startup_executed": false,
+  "raw_zip_preserved": false,
+  "raw_database_preserved": false,
+  "raw_runtime_transcript_preserved": false,
+  "public_log_manifest_preserved_as_file": false,
+  "public_source_receipt": {
+    "schema": "rg-retained-public-fragment-bundle/v1",
+    "manifest_bytes": 497021,
+    "manifest_sha256": "e578d4915a150e02fbe20a686b07f1b3443eebd23c6beadd5dce7938253e5157",
+    "chunks": 162,
+    "chunk_bytes": 3072,
+    "independent_reconstruction": "Each contiguous offset, chunk digest, whole manifest digest and all sixteen individual UTF-8 source byte counts and hashes independently verified by two agents."
+  },
+  "generated_files": {
+    "decoder/decoder-fragment.json": {
+      "bytes": 238744,
+      "sha256": "4c258d52a6488cd622bfdaec6eaab3618d0bacc7f9751b8add366f26385e9a03",
+      "git_blob": "b45daed4de46d6d5e72494a7607092f621a6a147"
+    },
+    "decoder/decoder.rs": {
+      "bytes": 44850,
+      "sha256": "39ad113f0dbd44e46706d92e9034c6e6863398adf773f4769a9c5eea0862488a",
+      "git_blob": "a59d4ab9b98e45f7935077edb857aab30d1a3819"
+    },
+    "decoder/go_callable.rs": {
+      "bytes": 4908,
+      "sha256": "c762a4579af4355b5392d1b4ba2e1aa5988bc5bfdd454cc69955a17d41544a90",
+      "git_blob": "eb70fa53d8757686ca6398009ed34cc52bdaedf8"
+    },
+    "decoder/go_fmt_scalar.rs": {
+      "bytes": 77657,
+      "sha256": "4062d482d4a9953328e8ea13237871a3b87ceb3bddfc32afe29a3c3a258a897c",
+      "git_blob": "aab5f29a7e08f4bcfd2824632f51aba789e54b7f"
+    },
+    "decoder/go_interface.rs": {
+      "bytes": 21738,
+      "sha256": "eff8c93f03585f9ab54bbb17414e7659bb4145c8df1ea8c3514c06166db5639a",
+      "git_blob": "af8651238c34a06ff19e25f8313a81b87d888fc0"
+    },
+    "decoder/go_interface_std.rs": {
+      "bytes": 27581,
+      "sha256": "8539d18acc30ee3c24755a7226fb1a6b1487a903f87783f80df5ec790c75e3e5",
+      "git_blob": "fbbc13def0fa79fd3367a53cf229d666fe9194c7"
+    },
+    "decoder/go_memory.rs": {
+      "bytes": 29410,
+      "sha256": "5257aadd85c53147559d9b7577afa280a0b8da36c96d17300e4ae3cd87154523",
+      "git_blob": "9a2453b43cde07f10468294e8a01f75e20b13665"
+    },
+    "decoder/go_memory_types.rs": {
+      "bytes": 1538,
+      "sha256": "da1287e232fe9c314a6415939b6ce4411d10ad3493209d5c1933fc524c4e3925",
+      "git_blob": "48eb2fdd7330337e6e4ceb932b9b23203ab418d0"
+    },
+    "decoder/go_root_observation_abi.rs": {
+      "bytes": 380,
+      "sha256": "cab64351b602bb6fbf4b5c615a91f193193460cc900d1c7bb6b70046ec6be9ae",
+      "git_blob": "fdbec334396edd0c6b2a9fc9b8a47c43e881e984"
+    },
+    "decoder/lib.rs": {
+      "bytes": 186,
+      "sha256": "b2c710a59b48b4ac2216b6bb477da0fe6e5d567968ff5a4a1fa9a2ca697a4524",
+      "git_blob": "d111c2023d457d71aa6dba3cda26dfbacb4f54b8"
+    },
+    "driver/main.rs": {
+      "bytes": 6988,
+      "sha256": "13dbf23004ad21b19c392370135045bf018b55ab72775c18f8a1c1277ce545b7",
+      "git_blob": "ec3a021180031496b266b0c644385619be6cd447"
+    },
+    "reset/alias-map.json": {
+      "bytes": 2278,
+      "sha256": "9f1947d0200db4264f989f6bc84d08396c65cf7126df301d53ce4ec3ffe36fa1",
+      "git_blob": "12b5d9aa311d2f7291b89bd07b93516ded8ed6a4"
+    },
+    "reset/lib.rs": {
+      "bytes": 598,
+      "sha256": "54b7b4514c9ac2796570e10c6b86133d8fa68479c7d49bdcfe35863b8e0e805a",
+      "git_blob": "fb7d009910e61a16791e4c4ff89afb7b60e472b0"
+    },
+    "reset/old-types.rs": {
+      "bytes": 1369,
+      "sha256": "853b355f5fefd96c29a4775043601b856c7d22f3ee1eae2985f10140c367232e",
+      "git_blob": "fa61bc215dad2d42d7bb19de8cdeeadc82643413"
+    },
+    "reset/reset-fragment.json": {
+      "bytes": 15364,
+      "sha256": "a016ed51214ff0e017225377376576964762ae653c60c31ef121dfe4fc2cc85a",
+      "git_blob": "c45c3341e78438cb20e30e667c8ce7c80589b1a5"
+    },
+    "reset/reset.rs": {
+      "bytes": 3620,
+      "sha256": "7b2a01baffa47683106905f9b09b38a646e475f3f467c3cb03493aabb3bf736f",
+      "git_blob": "41d0485a32b8886cc18780819468283b610b7b09"
+    }
+  },
+  "normal_runtime_gate": {
+    "run": 52167778757,
+    "core_A_job": 161315468476,
+    "roots": 1108,
+    "skipped": 0,
+    "raw_timestamp": "2026-12-27T20:42:14.5928781Z",
+    "status": "all_applicable_success"
+  }
+}

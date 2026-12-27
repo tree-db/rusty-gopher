@@ -1,0 +1,350 @@
+{
+  "application_authority": false,
+  "declaration": {
+    "body_sha256": "83b9d3d72440dfb7912828b0b13cf950ca0de49c425e7f117f8fb0639cb420cf",
+    "column": 36,
+    "declaration_sha256": "6c0fe8ae001aa7be28ef85024e7f71f9caf6020a52b5c56d6e3cff7c209c98ef",
+    "function": "Reset",
+    "generic": false,
+    "go_end": 1580,
+    "go_file": "internal/valuelog/vptr_summary.go",
+    "go_file_version": "go1.26.0",
+    "go_sha256": "912da1c1cfa8077cecf6336849b09ee5135d139a2703a0b446c2da3177396b04",
+    "go_signature": "func()",
+    "go_start": 1399,
+    "id": "go.method/v1:treedb.dev/internal/valuelog#LeafFrameValuePtrSummary.Reset",
+    "line": 47,
+    "role": "method",
+    "status": "source_checked_unprobed"
+  },
+  "method_mutation": {
+    "emission_authority": false,
+    "final_return_block": 4,
+    "guard_block": 1,
+    "nil_guard": {
+      "go_end": 1456,
+      "go_start": 1448,
+      "known": true
+    },
+    "nil_predicate": 2,
+    "nil_return_block": 2,
+    "nonnil_target": 3,
+    "schema": "go2rust-archive-diagnostic-focused-receiver-mutation/v1",
+    "startup_authority": false,
+    "writes": [
+      {
+        "destination": {
+          "go_end": 1475,
+          "go_start": 1472,
+          "known": true
+        },
+        "destination_place": 4,
+        "field": "K",
+        "field_ordinal": 0,
+        "go_type": "uint8",
+        "kind": "scalar_zero",
+        "previous_source": {
+          "known": false
+        },
+        "receiver_value": 3,
+        "same_slice_header_base": false,
+        "source": {
+          "go_end": 1479,
+          "go_start": 1472,
+          "known": true
+        },
+        "store_block": 4,
+        "store_index": 2,
+        "stored_value": 4,
+        "zero_value": 4
+      },
+      {
+        "destination": {
+          "go_end": 1498,
+          "go_start": 1481,
+          "known": true
+        },
+        "destination_place": 7,
+        "field": "DistinctFileIDs",
+        "field_ordinal": 1,
+        "go_type": "[]uint32",
+        "kind": "same_slice_zero_length",
+        "previous_descriptor": 7,
+        "previous_place": 10,
+        "previous_source": {
+          "go_end": 1518,
+          "go_start": 1501,
+          "known": true
+        },
+        "receiver_value": 5,
+        "same_slice_header_base": true,
+        "source": {
+          "go_end": 1522,
+          "go_start": 1481,
+          "known": true
+        },
+        "store_block": 4,
+        "store_index": 8,
+        "stored_value": 9,
+        "zero_value": 8
+      },
+      {
+        "destination": {
+          "go_end": 1533,
+          "go_start": 1524,
+          "known": true
+        },
+        "destination_place": 13,
+        "field": "Entries",
+        "field_ordinal": 2,
+        "go_type": "[]treedb.dev/internal/valuelog.LeafFrameValuePtrEntry",
+        "kind": "same_slice_zero_length",
+        "previous_descriptor": 12,
+        "previous_place": 16,
+        "previous_source": {
+          "go_end": 1545,
+          "go_start": 1536,
+          "known": true
+        },
+        "receiver_value": 10,
+        "same_slice_header_base": true,
+        "source": {
+          "go_end": 1549,
+          "go_start": 1524,
+          "known": true
+        },
+        "store_block": 4,
+        "store_index": 14,
+        "stored_value": 14,
+        "zero_value": 13
+      },
+      {
+        "destination": {
+          "go_end": 1561,
+          "go_start": 1551,
+          "known": true
+        },
+        "destination_place": 19,
+        "field": "ptrArena",
+        "field_ordinal": 3,
+        "go_type": "[]treedb.dev/engine/page.ValuePtr",
+        "kind": "same_slice_zero_length",
+        "previous_descriptor": 17,
+        "previous_place": 22,
+        "previous_source": {
+          "go_end": 1574,
+          "go_start": 1564,
+          "known": true
+        },
+        "receiver_value": 15,
+        "same_slice_header_base": true,
+        "source": {
+          "go_end": 1578,
+          "go_start": 1551,
+          "known": true
+        },
+        "store_block": 4,
+        "store_index": 20,
+        "stored_value": 19,
+        "zero_value": 18
+      }
+    ]
+  },
+  "params": [],
+  "receiver": {
+    "go_type": "*treedb.dev/internal/valuelog.LeafFrameValuePtrSummary",
+    "rust_type": "crate::go_memory::Ptr<crate::go_memory_types::Record_3>"
+  },
+  "records": [
+    {
+      "fields": [
+        {
+          "go_name": "K",
+          "go_type": "uint8",
+          "ordinal": 0,
+          "rust_name": "f_0_g_K",
+          "rust_type": "u8"
+        },
+        {
+          "go_name": "DistinctFileIDs",
+          "go_type": "[]uint32",
+          "ordinal": 1,
+          "rust_name": "f_1_g_DistinctFileIDs",
+          "rust_type": "crate::go_memory::Slice<u32>"
+        },
+        {
+          "go_name": "Entries",
+          "go_type": "[]treedb.dev/internal/valuelog.LeafFrameValuePtrEntry",
+          "ordinal": 2,
+          "rust_name": "f_2_g_Entries",
+          "rust_type": "crate::go_memory::Slice<crate::go_memory_types::Record_9>"
+        },
+        {
+          "go_name": "ptrArena",
+          "go_type": "[]treedb.dev/engine/page.ValuePtr",
+          "ordinal": 3,
+          "rust_name": "f_3_g_ptrArena",
+          "rust_type": "crate::go_memory::Slice<crate::go_memory_types::Record_12>"
+        }
+      ],
+      "go_owner": "treedb.dev/internal/valuelog",
+      "go_type": "treedb.dev/internal/valuelog.LeafFrameValuePtrSummary",
+      "rust_name": "Record_3",
+      "rust_sha256": "2cf02f085fe92f3ddc4a95d052890e79e4c68ba7acecb3ef4f32bed5befa8fd2",
+      "type_id": 3
+    },
+    {
+      "fields": [
+        {
+          "go_name": "K",
+          "go_type": "uint8",
+          "ordinal": 0,
+          "rust_name": "f_0_g_K",
+          "rust_type": "u8"
+        },
+        {
+          "go_name": "DistinctFileIDs",
+          "go_type": "[]uint32",
+          "ordinal": 1,
+          "rust_name": "f_1_g_DistinctFileIDs",
+          "rust_type": "crate::go_memory::Slice<u32>"
+        },
+        {
+          "go_name": "Entries",
+          "go_type": "[]treedb.dev/internal/valuelog.LeafFrameValuePtrEntry",
+          "ordinal": 2,
+          "rust_name": "f_2_g_Entries",
+          "rust_type": "crate::go_memory::Slice<crate::go_memory_types::Record_9>"
+        },
+        {
+          "go_name": "ptrArena",
+          "go_type": "[]treedb.dev/engine/page.ValuePtr",
+          "ordinal": 3,
+          "rust_name": "f_3_g_ptrArena",
+          "rust_type": "crate::go_memory::Slice<crate::go_memory_types::Record_12>"
+        }
+      ],
+      "go_type": "struct{K uint8; DistinctFileIDs []uint32; Entries []treedb.dev/internal/valuelog.LeafFrameValuePtrEntry; ptrArena []treedb.dev/engine/page.ValuePtr}",
+      "rust_name": "Record_4",
+      "rust_sha256": "2dd2a3f859b7f37fdd29c01b0a23b4a23defeb67c20412024700da0622021abc",
+      "type_id": 4
+    },
+    {
+      "fields": [
+        {
+          "go_name": "SubIndex",
+          "go_type": "uint8",
+          "ordinal": 0,
+          "rust_name": "f_0_g_SubIndex",
+          "rust_type": "u8"
+        },
+        {
+          "go_name": "Ptrs",
+          "go_type": "[]treedb.dev/engine/page.ValuePtr",
+          "ordinal": 1,
+          "rust_name": "f_1_g_Ptrs",
+          "rust_type": "crate::go_memory::Slice<crate::go_memory_types::Record_12>"
+        }
+      ],
+      "go_owner": "treedb.dev/internal/valuelog",
+      "go_type": "treedb.dev/internal/valuelog.LeafFrameValuePtrEntry",
+      "rust_name": "Record_9",
+      "rust_sha256": "63fa5941bf72e864a30483a7cb303e8545304c392b2a4eed38856d91e13050bd",
+      "type_id": 9
+    },
+    {
+      "fields": [
+        {
+          "go_name": "SubIndex",
+          "go_type": "uint8",
+          "ordinal": 0,
+          "rust_name": "f_0_g_SubIndex",
+          "rust_type": "u8"
+        },
+        {
+          "go_name": "Ptrs",
+          "go_type": "[]treedb.dev/engine/page.ValuePtr",
+          "ordinal": 1,
+          "rust_name": "f_1_g_Ptrs",
+          "rust_type": "crate::go_memory::Slice<crate::go_memory_types::Record_12>"
+        }
+      ],
+      "go_type": "struct{SubIndex uint8; Ptrs []treedb.dev/engine/page.ValuePtr}",
+      "rust_name": "Record_10",
+      "rust_sha256": "c2ac245c56e03ed65cba4d47bd9928184efc585f945ea8dae60acf991cf737ff",
+      "type_id": 10
+    },
+    {
+      "fields": [
+        {
+          "go_name": "Offset",
+          "go_type": "uint64",
+          "ordinal": 0,
+          "rust_name": "f_0_g_Offset",
+          "rust_type": "u64"
+        },
+        {
+          "go_name": "Length",
+          "go_type": "uint32",
+          "ordinal": 1,
+          "rust_name": "f_1_g_Length",
+          "rust_type": "u32"
+        },
+        {
+          "go_name": "FileID",
+          "go_type": "uint32",
+          "ordinal": 2,
+          "rust_name": "f_2_g_FileID",
+          "rust_type": "u32"
+        }
+      ],
+      "go_owner": "treedb.dev/engine/page",
+      "go_type": "treedb.dev/engine/page.ValuePtr",
+      "rust_name": "Record_12",
+      "rust_sha256": "05513b245abd2fd95e3b540d34d11fe6c440b74e5fa625abfa718e1a670627ab",
+      "type_id": 12
+    },
+    {
+      "fields": [
+        {
+          "go_name": "Offset",
+          "go_type": "uint64",
+          "ordinal": 0,
+          "rust_name": "f_0_g_Offset",
+          "rust_type": "u64"
+        },
+        {
+          "go_name": "Length",
+          "go_type": "uint32",
+          "ordinal": 1,
+          "rust_name": "f_1_g_Length",
+          "rust_type": "u32"
+        },
+        {
+          "go_name": "FileID",
+          "go_type": "uint32",
+          "ordinal": 2,
+          "rust_name": "f_2_g_FileID",
+          "rust_type": "u32"
+        }
+      ],
+      "go_type": "struct{Offset uint64; Length uint32; FileID uint32}",
+      "rust_name": "Record_13",
+      "rust_sha256": "9a03bc82e08a3875777ee0b66356784264a02c7c6fb7afb1232da4bb92b04c1a",
+      "type_id": 13
+    }
+  ],
+  "results": [],
+  "runtime_assets": [
+    {
+      "path": "go_memory.rs",
+      "sha256": "5257aadd85c53147559d9b7577afa280a0b8da36c96d17300e4ae3cd87154523"
+    }
+  ],
+  "rust_fragment": "pub fn s_1_g_Reset(mut v_2_g_s: crate::go_memory::Ptr<crate::go_memory_types::Record_3>) -> () {\nlet mut v_2_g_s = crate::go_memory::Place::new(v_2_g_s);\nlet mut t_1: crate::go_memory::Ptr<crate::go_memory_types::Record_3> = <crate::go_memory::Ptr<crate::go_memory_types::Record_3>>::default();\nlet mut t_2: bool = false;\nlet mut t_3: crate::go_memory::Ptr<crate::go_memory_types::Record_3> = <crate::go_memory::Ptr<crate::go_memory_types::Record_3>>::default();\nlet mut t_4: u8 = 0;\nlet mut t_5: crate::go_memory::Ptr<crate::go_memory_types::Record_3> = <crate::go_memory::Ptr<crate::go_memory_types::Record_3>>::default();\nlet mut t_6: crate::go_memory::Ptr<crate::go_memory_types::Record_3> = <crate::go_memory::Ptr<crate::go_memory_types::Record_3>>::default();\nlet mut t_7: crate::go_memory::Slice<u32> = <crate::go_memory::Slice<u32>>::default();\nlet mut t_8: i64 = 0;\nlet mut t_9: crate::go_memory::Slice<u32> = <crate::go_memory::Slice<u32>>::default();\nlet mut t_10: crate::go_memory::Ptr<crate::go_memory_types::Record_3> = <crate::go_memory::Ptr<crate::go_memory_types::Record_3>>::default();\nlet mut t_11: crate::go_memory::Ptr<crate::go_memory_types::Record_3> = <crate::go_memory::Ptr<crate::go_memory_types::Record_3>>::default();\nlet mut t_12: crate::go_memory::Slice<crate::go_memory_types::Record_9> = <crate::go_memory::Slice<crate::go_memory_types::Record_9>>::default();\nlet mut t_13: i64 = 0;\nlet mut t_14: crate::go_memory::Slice<crate::go_memory_types::Record_9> = <crate::go_memory::Slice<crate::go_memory_types::Record_9>>::default();\nlet mut t_15: crate::go_memory::Ptr<crate::go_memory_types::Record_3> = <crate::go_memory::Ptr<crate::go_memory_types::Record_3>>::default();\nlet mut t_16: crate::go_memory::Ptr<crate::go_memory_types::Record_3> = <crate::go_memory::Ptr<crate::go_memory_types::Record_3>>::default();\nlet mut t_17: crate::go_memory::Slice<crate::go_memory_types::Record_12> = <crate::go_memory::Slice<crate::go_memory_types::Record_12>>::default();\nlet mut t_18: i64 = 0;\nlet mut t_19: crate::go_memory::Slice<crate::go_memory_types::Record_12> = <crate::go_memory::Slice<crate::go_memory_types::Record_12>>::default();\nlet mut pc: u32 = 1;\nloop {\nmatch pc {\n1 => {\nt_1 = (v_2_g_s).load();\n\nt_2 = (t_1).is_nil();\n\npc = if t_2 { 2 } else { 3 };\n}\n2 => {\nreturn ();\n}\n3 => {\npc = 4;\n}\n4 => {\nt_3 = (v_2_g_s).load();\n\nt_4 = (0u8);\n(((t_3).deref_place()).field(0, |v| &v.f_0_g_K, |v| &mut v.f_0_g_K)).store((t_4).clone());\n\nt_5 = (v_2_g_s).load();\n\nt_6 = (v_2_g_s).load();\n\nt_7 = (((t_6).deref_place()).field(1, |v| &v.f_1_g_DistinctFileIDs, |v| &mut v.f_1_g_DistinctFileIDs)).load();\n\nt_8 = (0i64);\nt_9 = (t_7).view(None, Some(i64::try_from(t_8.clone()).unwrap_or(-1)), None);\n\n(((t_5).deref_place()).field(1, |v| &v.f_1_g_DistinctFileIDs, |v| &mut v.f_1_g_DistinctFileIDs)).store((t_9).clone());\n\nt_10 = (v_2_g_s).load();\n\nt_11 = (v_2_g_s).load();\n\nt_12 = (((t_11).deref_place()).field(2, |v| &v.f_2_g_Entries, |v| &mut v.f_2_g_Entries)).load();\n\nt_13 = (0i64);\nt_14 = (t_12).view(None, Some(i64::try_from(t_13.clone()).unwrap_or(-1)), None);\n\n(((t_10).deref_place()).field(2, |v| &v.f_2_g_Entries, |v| &mut v.f_2_g_Entries)).store((t_14).clone());\n\nt_15 = (v_2_g_s).load();\n\nt_16 = (v_2_g_s).load();\n\nt_17 = (((t_16).deref_place()).field(3, |v| &v.f_3_g_ptrArena, |v| &mut v.f_3_g_ptrArena)).load();\n\nt_18 = (0i64);\nt_19 = (t_17).view(None, Some(i64::try_from(t_18.clone()).unwrap_or(-1)), None);\n\n(((t_15).deref_place()).field(3, |v| &v.f_3_g_ptrArena, |v| &mut v.f_3_g_ptrArena)).store((t_19).clone());\n\nreturn ();\n}\n_ => unreachable!(\"invalid Go IR program counter\"),\n}\n}\n}\n",
+  "rust_sha256": "7b2a01baffa47683106905f9b09b38a646e475f3f467c3cb03493aabb3bf736f",
+  "rust_symbol": "s_1_g_Reset",
+  "rust_types": "#[allow(non_camel_case_types)]\n#[derive(Clone, Default)]\npub struct Record_3 {\n    pub f_0_g_K: u8,\n    pub f_1_g_DistinctFileIDs: crate::go_memory::Slice<u32>,\n    pub f_2_g_Entries: crate::go_memory::Slice<crate::go_memory_types::Record_9>,\n    pub f_3_g_ptrArena: crate::go_memory::Slice<crate::go_memory_types::Record_12>,\n}\n\n#[allow(non_camel_case_types)]\n#[derive(Clone, Default)]\npub struct Record_4 {\n    pub f_0_g_K: u8,\n    pub f_1_g_DistinctFileIDs: crate::go_memory::Slice<u32>,\n    pub f_2_g_Entries: crate::go_memory::Slice<crate::go_memory_types::Record_9>,\n    pub f_3_g_ptrArena: crate::go_memory::Slice<crate::go_memory_types::Record_12>,\n}\n\n#[allow(non_camel_case_types)]\n#[derive(Clone, Default)]\npub struct Record_9 {\n    pub f_0_g_SubIndex: u8,\n    pub f_1_g_Ptrs: crate::go_memory::Slice<crate::go_memory_types::Record_12>,\n}\n\n#[allow(non_camel_case_types)]\n#[derive(Clone, Default)]\npub struct Record_10 {\n    pub f_0_g_SubIndex: u8,\n    pub f_1_g_Ptrs: crate::go_memory::Slice<crate::go_memory_types::Record_12>,\n}\n\n#[allow(non_camel_case_types)]\n#[derive(Clone, Default)]\npub struct Record_12 {\n    pub f_0_g_Offset: u64,\n    pub f_1_g_Length: u32,\n    pub f_2_g_FileID: u32,\n}\n\n#[allow(non_camel_case_types)]\n#[derive(Clone, Default)]\npub struct Record_13 {\n    pub f_0_g_Offset: u64,\n    pub f_1_g_Length: u32,\n    pub f_2_g_FileID: u32,\n}\n\n",
+  "rust_types_sha256": "853b355f5fefd96c29a4775043601b856c7d22f3ee1eae2985f10140c367232e",
+  "startup_authority": false
+}
