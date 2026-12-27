@@ -30,6 +30,52 @@ enum GoLanguagePanicKind {
     String(Vec<u8>),
 }
 
+// Copy only the closed runtime fault class and its exact parameters.
+// Ordinary nilness-only recovery allocates no error string; formatting
+// happens only when a checked Error() projection (or fatal output) asks.
+#[derive(Clone, Copy)]
+enum RecoveryErrorKind {
+    NilCallable,
+    IntegerDivideByZero,
+    NegativeShift,
+    SliceIndexOutOfRange { index: i64, len: i64 },
+    SliceHighOutOfRange { high: i64, cap: i64 },
+    SliceLowOutOfRange { low: i64, high: i64 },
+}
+impl GoLanguagePanicKind {
+    fn runtime_error_kind(&self) -> Option<RecoveryErrorKind> {
+        Some(match self {
+            Self::NilCallable => RecoveryErrorKind::NilCallable,
+            Self::IntegerDivideByZero => RecoveryErrorKind::IntegerDivideByZero,
+            Self::NegativeShift => RecoveryErrorKind::NegativeShift,
+            Self::SliceIndexOutOfRange { index, len } => RecoveryErrorKind::SliceIndexOutOfRange { index: *index, len: *len },
+            Self::SliceHighOutOfRange { high, cap } => RecoveryErrorKind::SliceHighOutOfRange { high: *high, cap: *cap },
+            Self::SliceLowOutOfRange { low, high } => RecoveryErrorKind::SliceLowOutOfRange { low: *low, high: *high },
+            Self::String(_) => return None,
+        })
+    }
+}
+impl RecoveryErrorKind {
+    // Same canonical presentation for the typed runtime Error method
+    // and the unhandled Go language panic line.
+    fn text(self) -> Vec<u8> {
+        match self {
+            Self::NilCallable => b"runtime error: invalid memory address or nil pointer dereference".to_vec(),
+            Self::IntegerDivideByZero => b"runtime error: integer divide by zero".to_vec(),
+            Self::NegativeShift => b"runtime error: negative shift amount".to_vec(),
+            Self::SliceIndexOutOfRange { index, len } => {
+                if index < 0 { format!("runtime error: index out of range [{}]", index).into_bytes() } else { format!("runtime error: index out of range [{}] with length {}", index, len).into_bytes() }
+            }
+            Self::SliceHighOutOfRange { high, cap } => {
+                if high < 0 { format!("runtime error: slice bounds out of range [:{}]", high).into_bytes() } else { format!("runtime error: slice bounds out of range [:{}] with capacity {}", high, cap).into_bytes() }
+            }
+            Self::SliceLowOutOfRange { low, high } => {
+                if low < 0 { format!("runtime error: slice bounds out of range [{}:]", low).into_bytes() } else { format!("runtime error: slice bounds out of range [{}:{}]", low, high).into_bytes() }
+            }
+        }
+    }
+}
+
 #[derive(Debug)]
 struct GoLanguagePanic {
     current: GoLanguagePanicKind,
@@ -41,27 +87,12 @@ impl GoLanguagePanic {
     }
     fn append_line(message: &mut Vec<u8>, kind: GoLanguagePanicKind, recovered: bool) {
         message.extend_from_slice(b"panic: ");
-        match kind {
-            GoLanguagePanicKind::NilCallable => message.extend_from_slice(b"runtime error: invalid memory address or nil pointer dereference"),
-            GoLanguagePanicKind::IntegerDivideByZero => message.extend_from_slice(b"runtime error: integer divide by zero"),
-            GoLanguagePanicKind::NegativeShift => message.extend_from_slice(b"runtime error: negative shift amount"),
-            GoLanguagePanicKind::SliceIndexOutOfRange { index, len } => {
-                let text = if index < 0 { format!("runtime error: index out of range [{}]", index) } else { format!("runtime error: index out of range [{}] with length {}", index, len) };
-                message.extend_from_slice(text.as_bytes());
-            }
-            GoLanguagePanicKind::SliceHighOutOfRange { high, cap } => {
-                let text = if high < 0 { format!("runtime error: slice bounds out of range [:{}]", high) } else { format!("runtime error: slice bounds out of range [:{}] with capacity {}", high, cap) };
-                message.extend_from_slice(text.as_bytes());
-            }
-            GoLanguagePanicKind::SliceLowOutOfRange { low, high } => {
-                let text = if low < 0 { format!("runtime error: slice bounds out of range [{}:]", low) } else { format!("runtime error: slice bounds out of range [{}:{}]", low, high) };
-                message.extend_from_slice(text.as_bytes());
-            }
-            GoLanguagePanicKind::String(bytes) => {
-                for byte in bytes {
-                    message.push(byte);
-                    if byte == b'\n' { message.push(b'\t'); }
-                }
+        if let Some(error) = kind.runtime_error_kind() {
+            message.extend_from_slice(&error.text());
+        } else if let GoLanguagePanicKind::String(bytes) = kind {
+            for byte in bytes {
+                message.push(byte);
+                if byte == b'\n' { message.push(b'\t'); }
             }
         }
         if recovered { message.extend_from_slice(b" [recovered]"); }
@@ -78,10 +109,32 @@ impl GoLanguagePanic {
     }
 }
 
+// Private finite runtime Error carrier. Default is uninitialized typed
+// storage, not a fabricated error object; only a checked recovery
+// assertion can produce the nonempty witness. No ordinary interface
+// equality, assertion to another type, or dynamic object identity.
 #[derive(Clone, Copy, Default)]
-pub(crate) struct RecoveryObservation(bool);
+pub(crate) struct RecoveryError(Option<RecoveryErrorKind>);
+impl RecoveryError {
+    pub(crate) fn error_text(&self) -> Vec<u8> {
+        self.0.expect("unproved uninitialized recovered error").text()
+    }
+}
+
+// Existing nilness-only plans continue to observe the same boolean.
+// A separately sealed callback payload profile may project a known
+// runtime error; an ordinary explicit string panic remains nonnil but
+// cannot masquerade as a runtime error assertion.
+#[derive(Clone, Copy, Default)]
+pub(crate) struct RecoveryObservation {
+    seen: bool,
+    error: Option<RecoveryError>,
+}
 impl RecoveryObservation {
-    pub(crate) fn is_nil(self) -> bool { !self.0 }
+    pub(crate) fn is_nil(&self) -> bool { !self.seen }
+    pub(crate) fn assert_error(&self) -> RecoveryError {
+        self.error.expect("unproved recovered runtime error assertion")
+    }
 }
 
 #[derive(Default)]
@@ -94,11 +147,12 @@ pub(crate) struct RecoverySlot {
 
 pub(crate) fn observe_recovery(slot: &mut RecoverySlot) -> RecoveryObservation {
     if let Some(known) = slot.active.take() {
+        let error = known.current.runtime_error_kind().map(|kind| RecoveryError(Some(kind)));
         slot.consumed = known.recovered;
         slot.consumed.push(known.current);
-        RecoveryObservation(true)
+        RecoveryObservation { seen: true, error }
     } else {
-        RecoveryObservation(false)
+        RecoveryObservation::default()
     }
 }
 pub(crate) fn observe_no_recovery() -> RecoveryObservation {

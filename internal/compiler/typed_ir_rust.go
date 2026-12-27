@@ -98,6 +98,7 @@ func (e irRustEmitter) rustType(id IRTypeID)(string,error){
  if code,handled,err:=typedIROwnedArchiveLibraryNominalType(e.archivedOwnedCarrierBinding(),e.p,id);handled||err!=nil{return code,err}
 	if code,handled,err:=e.testingType(id);handled||err!=nil{return code,err}
 	if e.recoverPlan.observation(e,id){return "crate::go_recover::RecoveryObservation",nil}
+	if e.recoverPlan.recoveryErrorType(e,id){return "crate::go_recover::RecoveryError",nil}
 	if code,handled,err:=e.interfaceType(id);handled||err!=nil{return code,err}
 	if code,handled,err:=e.callableType(id);handled||err!=nil{return code,err}
 	if code,handled,err:=e.seededRandType(id);handled||err!=nil{return code,err}
@@ -141,6 +142,7 @@ func irResultType(parts []string)string{
 func(e irRustEmitter) zero(id IRTypeID)(string,error){
 	if code,handled,err:=e.testingZero(id);handled||err!=nil{return code,err}
 	if e.recoverPlan.observation(e,id){return "crate::go_recover::RecoveryObservation::default()",nil}
+	if e.recoverPlan.recoveryErrorType(e,id){return "crate::go_recover::RecoveryError::default()",nil}
 	if code,handled,err:=e.interfaceZero(id);handled||err!=nil{return code,err}
 	if code,handled,err:=e.callableZero(id);handled||err!=nil{return code,err}
 	if code,handled,err:=e.seededRandZero(id);handled||err!=nil{return code,err}
