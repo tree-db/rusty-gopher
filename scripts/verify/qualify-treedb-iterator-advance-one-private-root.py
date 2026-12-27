@@ -2,7 +2,7 @@
 """Fresh actual original advanceOne private root IR attempt, diagnostic only.
 Use the earlier exact immutable selected-source setup/roster helpers,
 but independently pin this different root and its complete source sites.
-No ordinary startup, emission, native application or Rust execution.
+Private Rust source only when explicitly required; no ordinary startup, native application or Rust execution.
 """
 import argparse
 from collections import Counter
@@ -289,7 +289,169 @@ def check_graph_free_classification():
     except ProbeError:pass
     else:raise ProbeError("incomplete source refusal accepted invented graph")
  
-def observe_private_root(diagnostics,reject,selection,receipt,report,source):
+def verify_named_error_returns(ir,frag,source):
+    proof=frag.get("named_error_result")
+    need(isinstance(proof,dict) and proof["result_index"]==2 and proof["symbol"]>0 and proof["type_id"]>0 and proof["initial_block"]>0,
+         "different actual named error result slot")
+    symbol=proof["symbol"]
+    raw=physical(source/ORIGINAL).read_bytes()
+    start,end=PINS["advanceOne"][1:3]
+    returns={}
+    for match in re.finditer(rb"return (?:nil, 0, node\.ErrCorruptedNode|suffix, flags, nil|cur, flags, nil)",raw[start:end]):
+        x,y=start+match.start(),start+match.end()
+        expr=match.group().rsplit(b", ",1)[1]
+        returns[(x,y)]=(y-len(expr),y,"canonical_nil" if expr==b"nil" else "independent_error_read")
+    need(len(returns)==8,"different exact original return roster")
+    span=lambda x,y:{"known":True,"go_start":x,"go_end":y}
+    physical_rows={(r["block"],r["index"]):r for r in ir["instruction_rows"]}
+    places={r["id"]:r for r in ir["place_rows"]}
+    values={r["id"]:r for r in ir["value_rows"]}
+    points={v:r for r in ir["instruction_rows"] for v in r["results"]}
+    reads={(r["span"]["go_start"],r["span"]["go_end"]):r for r in ir["error_reads"]}
+    initial=(proof["initial_block"],proof["initial_store"])
+    initial_op=physical_rows[initial]
+    need(initial_op["op"]=="store" and initial_op["span"]==span(start,end) and len(initial_op["places"])==1 and
+         places[initial_op["places"][0]]["symbol"]==symbol and len(initial_op["inputs"])==1 and
+         points[initial_op["inputs"][0]]["op"]=="zero","different actual named error initial nil result storage")
+    expected_stores={initial};seen=set()
+    for row in proof["returns"]:
+        key=(row["source"]["go_start"],row["source"]["go_end"])
+        need(key in returns and key not in seen and row["source"]==span(*key),"different actual original return receipt")
+        seen.add(key);x,y,kind=returns[key];site=(row["block"],row["instruction"])
+        need(site not in expected_stores and row["kind"]==kind and row["error_source"]==span(x,y) and row["result_symbol"]==symbol,
+             "different exact explicit original error return")
+        expected_stores.add(site);op=physical_rows[site];pl=places[row["place"]];p=points[row["value"]]
+        need(op["span"]==row["source"] and op["op"]=="store" and op["inputs"]==[row["value"]] and op["places"]==[row["place"]] and
+             pl["kind"]=="symbol" and pl["symbol"]==symbol and pl["type"]=="error" and
+             values[row["value"]]["type"]=="error" and values[row["value"]]["span"]==row["error_source"] and p["span"]==row["error_source"] and
+             p["block"]==row["block"] and p["index"]<row["instruction"] and
+             any(r["block"]==row["block"] and r["span"]==row["source"] and r["use_result_slots"] and not r["inputs"] for r in ir["returns"]),
+             "different actual named error result physical store/producer/return")
+        if kind=="canonical_nil":need(p["op"]=="zero" and not row.get("error_read_symbol"),"different actual nil source return producer")
+        else:
+            read=reads[(x,y)]
+            need(p["op"]=="load" and read["symbol"]==row["error_read_symbol"] and read["value"]==row["value"] and
+                 (read["block"],read["instruction"])==(p["block"],p["index"]),"different actual independent error-read return producer")
+    actual_stores={(r["block"],r["index"]) for r in ir["instruction_rows"] if r["op"]=="store" and
+                   any(places[p]["kind"]=="symbol" and places[p].get("symbol")==symbol for p in r["places"])}
+    need(seen==set(returns) and actual_stores==expected_stores and len(ir["returns"])==8,"different complete actual named error slot/return census")
+
+def verify_advance_fragment(ir,cutmap,source,local_pins):
+    frag=ir.get("fragment")
+    need(isinstance(frag,dict) and frag.get("schema")=="go2rust-focused-root-cut-rust-fragment/v1" and frag.get("root")==ORIGINAL_ID and
+         frag.get("cut_implementation_authority") is False and frag.get("application_authority") is False and
+         frag.get("full_go_layout") is False,"different exact private fragment scope")
+    if frag.get("status")=="refused":
+        need(isinstance(frag.get("failure"),str) and frag["failure"] and not frag.get("rust_fragment") and not frag.get("cuts") and not frag.get("error_read_cuts") and not frag.get("named_error_result"),
+             "rejected source fragment presented as actual generated source")
+        return {"status":"refused","reason":frag["failure"]}
+    need(frag.get("status")=="fragment_rendered" and frag.get("full_root_control") is True and
+         frag.get("error_nilness_only") is True and frag.get("explicit_unsupported_panic_edges")==0 and not frag.get("failure"),
+         "different actual private root control or explicit unsupported edge contract")
+    for key,digest in (("rust_fragment","rust_sha256"),("rust_types","rust_types_sha256"),("cut_trait_rust","cut_trait_sha256")):
+        need(isinstance(frag.get(key),str) and 0<len(frag[key].encode())<=128*1024 and sha(frag[key].encode())==frag.get(digest),
+             "different actual generated source bytes: "+key)
+    need(re.fullmatch(r"s_[0-9]+_[A-Za-z0-9_]+",frag["rust_symbol"]) and
+         frag["rust_fragment"].startswith("pub fn "+frag["rust_symbol"]+"<Cut: crate::go_root_cut_abi::RootCuts>(") and
+         len(re.findall(r"(?m)^\d+ => \{$",frag["rust_fragment"]))==ir["blocks"] and
+         "unsupported private checked Go panic edge" not in frag["rust_fragment"],
+         "different complete actual ordinary rendered root control")
+    need(frag.get("receiver",{}).get("go_type")=="*treedb.dev/internal/tree.combinedLeafKeyState" and [x["go_type"] for x in frag.get("params",[])]==["uint16"] and [x["go_type"] for x in frag.get("results",[])]==["[]byte","byte","error"] and frag["results"][-1]["rust_type"]=="crate::go_root_cut_abi::RootCutError",
+         "different original checked root method ABI")
+    cuts=frag.get("cuts")
+    need(isinstance(cuts,list) and len(cuts)==3,"different generated hand cut trait roster")
+    actual_cuts={row["declaration"]["id"]:row for row in cuts}
+    need(set(actual_cuts)==set(cutmap),"different actual checked cut declaration identities")
+    need(sum(row["calls"] for row in cuts)==7,"different actual rendered cut use count")
+    common.verify_fragment_cuts(ir,actual_cuts)
+    for key,row in actual_cuts.items():
+        need(row["declaration"]==cutmap[key] and row["needs_independent_implementation"] is True and
+             re.fullmatch(r"cut_[0-9]+",row["rust_name"]) and
+             frag["rust_fragment"].count("Cut::"+row["rust_name"]+"(")==row["calls"] and
+             frag["cut_trait_rust"].count("fn "+row["rust_name"]+"(")==1,
+             "different actual generated trait ABI/call occurrence")
+        if key.startswith("go.method/"):
+            need(row.get("receiver",{}).get("go_type","").startswith("*"),"missing actual checked pointer receiver")
+        else:
+            need(not row.get("receiver"),"different actual direct function cut receiver")
+        for arg in ([row["receiver"]] if row.get("receiver") else [])+row["params"]+row["results"]:
+            need(arg.get("go_type") and arg.get("rust_type"),"missing actual typed cut ABI data")
+    expected_trait="#[derive(Clone, Copy, Default)]\npub enum RootCutError { #[default] Nil, NonNil }\nimpl RootCutError { pub fn is_nil(self) -> bool { matches!(self, Self::Nil) } }\npub trait RootCuts: 'static {\n"
+    need([row["symbol"] for row in cuts]==sorted(row["symbol"] for row in cuts),"unstable actual cut trait order")
+    for row in cuts:
+        args=(["receiver: "+row["receiver"]["rust_type"]] if row.get("receiver") else [])+[f"arg_{i}: "+arg["rust_type"] for i,arg in enumerate(row["params"])]
+        results=[arg["rust_type"] for arg in row["results"]]
+        ret="()" if not results else (results[0] if len(results)==1 else "("+", ".join(results)+")")
+        expected_trait+="    fn "+row["rust_name"]+"("+", ".join(args)+") -> "+ret+";\n"
+    error_cuts=frag.get("error_read_cuts",[])
+    need(len(error_cuts)==1,"different complete typed independent error-read trait")
+    ec=error_cuts[0];reads=ir["error_reads"]
+    need(len(reads)==4 and ec["calls"]==len(reads) and all(ec["declaration"]==r["declaration"] and ec["symbol"]==r["symbol"] for r in reads) and
+         ec["rust_name"]=="read_error_"+str(ec["symbol"]) and ec["needs_independent_implementation"] is True and ec["result"]==frag["results"][-1] and
+         frag["rust_fragment"].count("Cut::"+ec["rust_name"]+"()")==4,"different actual typed error-read cut")
+    expected_trait+="    fn "+ec["rust_name"]+"() -> "+ec["result"]["rust_type"]+";\n"
+    need(frag["cut_trait_rust"]==expected_trait+"}\n","different complete independently reconstructed typed cut trait")
+    verify_named_error_returns(ir,frag,source)
+    records=frag.get("records")
+    need(isinstance(records,list) and 0<len(records)<=64,"different actual projected record roster")
+    by_type={}
+    complete_records=[]
+    for row in records:
+        need(row["go_type"] not in by_type and row["go_file"] in local_pins and
+             row["go_sha256"]==local_pins[row["go_file"]] and
+             row["disposition"] in ("root_field_projection","complete_checked_data_record","opaque_cut_only") and
+             re.fullmatch(r"Record_[0-9]+",row["rust_name"]),
+             "different checked generated record identity")
+        common.verify_independent_record_type(source,row)
+        raw=common.under(source,row["go_file"]).read_bytes()
+        start,end=row["go_start"],row["go_end"]
+        need(sha(raw)==row["go_sha256"] and type(start) is int and type(end) is int and 0<=start<end<=len(raw) and
+             sha(raw[start:end])==row["declaration_sha256"],"different actual checked original type declaration bytes")
+        pattern=r"(?m)^#\[allow\(non_camel_case_types\)\]\n#\[derive\(Clone, Default\)\]\npub struct "+row["rust_name"]+r" \{\n(?:    [^\n]+\n)*\}\n"
+        matches=re.findall(pattern,frag["rust_types"])
+        need(len(matches)==1 and sha(matches[0].encode())==row["rust_sha256"],"different exact generated record declaration")
+        fields=row["fields"]
+        need(isinstance(fields,list) and [f["ordinal"] for f in fields]==list(range(len(fields))),"different original field ordinal roster")
+        for field in fields:
+            need(field.get("go_name") and field.get("go_type") and field["disposition"] in ("root_projected","complete_checked_data","omitted_nonobserved"),
+                 "different projected source field")
+            if field["disposition"]=="omitted_nonobserved":
+                need(not field.get("rust_name") and not field.get("rust_type"),"omitted source field received Rust representation")
+            else:
+                need(field.get("rust_name") and field.get("rust_type") and
+                     "    pub "+field["rust_name"]+": "+field["rust_type"]+",\n" in matches[0],"projected field absent from actual Rust")
+        rebuilt="#[allow(non_camel_case_types)]\n#[derive(Clone, Default)]\npub struct "+row["rust_name"]+" {\n"+"".join("    pub "+f["rust_name"]+": "+f["rust_type"]+",\n" for f in fields if f["disposition"]!="omitted_nonobserved")+"}\n"
+        need(matches[0]==rebuilt,"different exact record fields from independent projection roster")
+        complete_records.append(rebuilt+"\n")
+        if row["disposition"]=="complete_checked_data_record":
+            need(all(f["disposition"]=="complete_checked_data" for f in fields),"incomplete supposedly complete generated checked data record")
+        by_type[row["go_type"]]=row
+    need(set(by_type)=={"treedb.dev/internal/tree.combinedLeafKeyState","treedb.dev/engine/page.ChildRef","treedb.dev/engine/page.LogRecordRef"} and frag["rust_types"]=="".join(complete_records),"different complete independent record module roster")
+    places={r["id"]:r for r in ir["place_rows"]}
+    for field in ir["fields"]:
+        parent=places[field["parent"]]
+        record=by_type.get(parent["type"])
+        need(record is not None and 0<=field["ordinal"]<len(record["fields"]),"missing actual root field's generated source record")
+        rendered=record["fields"][field["ordinal"]]
+        need(rendered["go_name"]==field["name"] and rendered["go_type"]==field["go_type"] and
+             rendered["disposition"]!="omitted_nonobserved","actual root field absent from generated representation")
+    writes=frag.get("writes")
+    need(isinstance(writes,list) and len(writes)>0,"missing checked source projected writes")
+    common.verify_complete_projected_writes(ir,writes)
+    assets=frag.get("runtime_assets")
+    need(isinstance(assets,list) and {r["path"] for r in assets} in
+         ({"go_memory.rs","go_callable.rs"},{"go_memory.rs","go_callable.rs","typed_ir_runtime.rs"}) and
+         len({r["path"] for r in assets})==len(assets),"different ordinary Go-free runtime asset scope")
+    return {"status":"fragment_rendered","rust_symbol":frag["rust_symbol"],"rust_sha256":frag["rust_sha256"],
+            "rust_types_sha256":frag["rust_types_sha256"],"cut_trait_sha256":frag["cut_trait_sha256"],
+            "records":len(records),"projected_root_writes":len(writes),"cuts":len(cuts),"cut_calls":7, "error_read_calls":4, "named_error_returns":8,
+            "complete_data_records":sum(row["disposition"]=="complete_checked_data_record" for row in records),
+            "opaque_cut_records":sum(row["disposition"]=="opaque_cut_only" for row in records),
+            "runtime_assets":assets,"explicit_unsupported_panic_edges":0,"error_nilness_only":True,
+            "full_go_layout":False,"cut_implementation_authority":False,"application_authority":False}
+
+
+def observe_private_root(diagnostics,reject,selection,receipt,report,source,wanted_fragment=False):
     typed,digest=bounded_json(diagnostics,extent_report=report)
     report["diagnostics_sha256"]=digest;report["compiler_stage"]=typed.get("stage")
     need(typed["schema"]=="go2rust-typed-ir-diagnostics/v1" and typed["status"]=="failed" and typed["scope"]=="selected" and
@@ -302,7 +464,7 @@ def observe_private_root(diagnostics,reject,selection,receipt,report,source):
         admission["diagnostic_census_only"] is True and admission["diagnostic_focus"]==ORIGINAL_ID and
         not admission.get("diagnostic_local_body") and not admission.get("diagnostic_local_fragment") and
         not admission.get("diagnostic_focus_cuts_only") and admission["diagnostic_focus_cut_local_ir"] is True and
-        not admission.get("diagnostic_focus_cut_fragment") and admission["typecheck_started"] is False and
+        bool(admission.get("diagnostic_focus_cut_fragment"))==wanted_fragment and admission["typecheck_started"] is False and
         admission["selected_package_rows"]==selection["package_count"] and admission["external_module_pins"]==selection["external_module_count"] and
         admission["external_package_rows"]==selection["external_package_rows"],"different actual selected source preflight profile")
     verify_external_pins(admission["selected_source_input"],selection,receipt,diagnostic=True)
@@ -339,7 +501,7 @@ def observe_private_root(diagnostics,reject,selection,receipt,report,source):
     need(selection["local_source_pins"][ORIGINAL]==sha(raw),"different selected actual local original file")
     focus=checked["focused_source_calls"]
     need(focus["root"]==ORIGINAL_ID and focus["root_cuts_only"] is True and focus["root_cut_local_ir_requested"] is True and
-        not focus.get("root_cut_fragment_requested") and not focus.get("local_body_requested") and not focus.get("local_body") and
+        bool(focus.get("root_cut_fragment_requested"))==wanted_fragment and not focus.get("local_body_requested") and not focus.get("local_body") and
         focus["complete_direct_static_census"] is False,"different exact root-only IR route")
     sites,cuts=focus["sites"],focus.get("cut_declarations",[])
     root=None
@@ -385,7 +547,7 @@ def observe_private_root(diagnostics,reject,selection,receipt,report,source):
     need(actual_starts==list(expected) and cut_counts=={"getUint16LEAt":2,"ensureScratch":1,"setKey":4},"different complete actual direct root call census/order")
     local=focus["root_cut_local_ir"]
     need(local["schema"]=="go2rust-archive-diagnostic-root-cut-local-ir/v1" and local["root"]==ORIGINAL_ID and local["declaration"]==root and
-        local["startup_expanded"] is False and local["emission_authority"] is False and local["provider_authority"] is False and not local.get("fragment"),
+        local["startup_expanded"] is False and local["emission_authority"] is False and local["provider_authority"] is False and (wanted_fragment or not local.get("fragment")),
         "different actual private IR scope")
     report["focus"]={"status":focus["status"],"complete":True,"bodies":1,"sites":len(sites),"cut_declarations":cuts,
         "root_calls":sites,"cut_counts":dict(cut_counts),"transitive_graph_complete":False}
@@ -406,6 +568,9 @@ def observe_private_root(diagnostics,reject,selection,receipt,report,source):
         "different actual structural IR checked cut target census")
     report["local_ir"]={k:local[k] for k in ("type_rows","blocks","instructions","values","places","operations")}
     report["read_receipts"]=verify_read_receipts(source,selection,local,raw)
+    if wanted_fragment:
+        report["fragment"]=verify_advance_fragment(local,cutmap,source,selection["local_source_pins"])
+        return "original_advance_one_private_root_fragment_rendered" if report["fragment"]["status"]=="fragment_rendered" else "original_advance_one_private_root_fragment_refused"
     return "original_advance_one_private_root_ir_checked"
 
 def main():
@@ -415,7 +580,9 @@ def main():
     parser.add_argument("--go", required=True)
     parser.add_argument("--out", required=True)
     parser.add_argument("--require-ir", action="store_true", help="require genuinely verified private root IR rather than a measured refusal")
+    parser.add_argument("--require-fragment",action="store_true",help="require actual checked private generated Rust source; never compile or execute it")
     args = parser.parse_args()
+    need(not(args.require_ir and args.require_fragment),"select exactly one private qualification goal")
     source = physical(Path(args.source), directory=True)
     compiler = physical(Path(args.compiler))
     go = physical(Path(args.go))
@@ -548,7 +715,7 @@ def main():
         translated = call([compiler, "translate", "--source", source, "--package", "./cmd/rg-iterator-next-source-probe",
                            "--backend", "typed-ir", "--tests", "omit", "--postprocess", "none",
                            "--out", project, "--diagnostics", diagnostics, "--diagnostic-scope", "selected",
-                           "--archive-source-module-limit", "24", "--archive-admission-census-only", "--archive-admission-focus", ORIGINAL_ID, "--archive-admission-focus-cut-local-ir", "--rust-source-map"], source, env, 1200)
+                           "--archive-source-module-limit", "24", "--archive-admission-census-only", "--archive-admission-focus", ORIGINAL_ID, "--archive-admission-focus-cut-local-ir", *(["--archive-admission-focus-cut-fragment"] if args.require_fragment else []), "--rust-source-map"], source, env, 1200)
         report["compiler"] = save(translated, out, "translate")
         full_custody(source, receipt)
         need(verify_selected_local_tree(source, report["selection"]["local_source_pins"]) == report["selected_local_tree"],
@@ -556,17 +723,17 @@ def main():
         reject=first_reject(translated);report["first_reject"]=reject
         need(translated.returncode==2 and reject is not None and not project.exists() and not project.is_symlink(),
             "unexpected actual source-only private root attempt or partial ordinary output")
-        report["outcome"]=observe_private_root(diagnostics,reject,report["selection"],receipt,report,source)
+        report["outcome"]=observe_private_root(diagnostics,reject,report["selection"],receipt,report,source,args.require_fragment)
         full_custody(source,receipt)
         need(verify_selected_local_tree(source,report["selection"]["local_source_pins"])==report["selected_local_tree"],
             "changed actual selected source after private root observation")
-        return int(args.require_ir and report["outcome"]!="original_advance_one_private_root_ir_checked")
+        return int((args.require_ir and report["outcome"]!="original_advance_one_private_root_ir_checked") or (args.require_fragment and report["outcome"]!="original_advance_one_private_root_fragment_rendered"))
     except (ProbeError,OSError,ValueError,KeyError,subprocess.TimeoutExpired,zipfile.BadZipFile,RuntimeError) as error:
         report["outcome"]="probe_integrity_or_operation_failure";report["first_reason"]=str(error)
         return exit_code
     finally:
         result=out/"RESULT.json";result.write_text(json.dumps(report,sort_keys=True,indent=2)+"\n")
         print(json.dumps({k:report.get(k) for k in ("outcome","first_reason","first_reject","compiler_stage","diagnostics_sha256",
-            "checked_source","focus","local_status","local_failure","local_ir","read_receipts","selected_local_tree","native_original_executed","rust_application_built_or_executed")}
+            "checked_source","focus","local_status","local_failure","local_ir","read_receipts","fragment","selected_local_tree","native_original_executed","rust_application_built_or_executed")}
             |{"result_sha256":sha(result.read_bytes())},sort_keys=True))
 if __name__=="__main__":sys.exit(main())

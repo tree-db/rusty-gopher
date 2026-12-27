@@ -1,0 +1,100 @@
+name: Fresh actual original advanceOne private generated Rust source
+on:
+  pull_request:
+    paths:
+      - 'internal/compiler/typed_ir_focused_root_cut_fragment.go'
+      - 'internal/compiler/typed_ir_focused_root_cut_error_result.go'
+      - 'internal/compiler/typed_ir_focused_root_cut_error_result_test.go'
+      - 'scripts/verify/qualify-treedb-iterator-advance-one-private-root.py'
+      - '.github/workflows/treedb-iterator-advance-one-fragment.yml'
+permissions:
+  contents: read
+jobs:
+  checked_source:
+    name: Optional / actual original advanceOne checked private fragment
+    if: ${{ github.head_ref == 'coverage/m-original-leaf-advance-one-fragment' && github.base_ref == 'frozen/m-original-leaf-advance-one-fragment-972be9f0' && github.event.pull_request.head.repo.full_name == github.repository }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 70
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          persist-credentials: false
+          fetch-depth: 2
+      - name: Authenticate exact frozen source-only candidate
+        shell: bash
+        env:
+          EVENT_HEAD: ${{ github.event.pull_request.head.sha }}
+          EVENT_BASE: ${{ github.event.pull_request.base.sha }}
+        run: |
+          set -euo pipefail
+          test "$EVENT_BASE" = 972be9f07be56870365c432db25be29910bd92ab
+          test "$(git --no-replace-objects rev-parse HEAD)" = "$GITHUB_SHA"
+          test "$(git --no-replace-objects rev-parse HEAD^1)" = "$EVENT_BASE"
+          test "$(git --no-replace-objects rev-parse HEAD^2)" = "$EVENT_HEAD"
+          test "$(git --no-replace-objects rev-parse "$EVENT_BASE^{tree}")" = 79dca8a361bd511c994f4135ae5ab3dce2db143c
+          test "$(git --no-replace-objects rev-parse 'HEAD^{tree}')" = "$(git --no-replace-objects rev-parse "$EVENT_HEAD^{tree}")"
+          expected="$(printf '%s\n' \
+            'internal/compiler/typed_ir_focused_root_cut_fragment.go' \
+            'internal/compiler/typed_ir_focused_root_cut_error_result.go' \
+            'internal/compiler/typed_ir_focused_root_cut_error_result_test.go' \
+            'scripts/verify/qualify-treedb-iterator-advance-one-private-root.py' \
+            '.github/workflows/treedb-iterator-advance-one-fragment.yml' | LC_ALL=C sort)"
+          test "$(git diff --name-only --no-renames "$EVENT_BASE" "$EVENT_HEAD" | LC_ALL=C sort)" = "$expected"
+          test -z "$(git status --porcelain --untracked-files=all)"
+          printf '%s\n' "$expected" | while IFS= read -r path; do
+            test "$(git hash-object -- "$path")" = "$(git --no-replace-objects rev-parse "$EVENT_HEAD:$path")"
+          done
+      - uses: ./.github/actions/toolchain
+      - name: Build only the exact compiler for original source observation
+        shell: bash
+        env:
+          GOENV: 'off'
+          GOWORK: 'off'
+          GOFLAGS: ''
+          GOEXPERIMENT: ''
+          GOOS: linux
+          GOARCH: amd64
+          GOAMD64: v1
+          GOTOOLCHAIN: local
+          GOTELEMETRY: 'off'
+          CGO_ENABLED: '0'
+          GOPROXY: 'off'
+          GONOPROXY: none
+          GOSUMDB: 'off'
+          GOVCS: '*:off'
+        run: |
+          set -euo pipefail
+          test "$(go env GOVERSION)" = 'go1.26.3'
+          go build -trimpath -buildvcs=false -o "$RUNNER_TEMP/iterator-advance-one-source-compiler" .
+          test -z "$(git status --porcelain=v1 --untracked-files=all)"
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          repository: tree-db/treedb
+          ref: 2981ed978647a4c197912596e2581eec663cd9fd
+          persist-credentials: false
+          fetch-depth: 1
+          submodules: false
+          lfs: false
+          path: original-leaf-advance-one-source
+      - name: Fresh actual private advanceOne generated source only, no compilation or execution
+        shell: bash
+        run: |
+          set -euo pipefail
+          proof="$RUNNER_TEMP/iterator-advance-one-source-proof"
+          python3 -IB scripts/verify/qualify-treedb-iterator-advance-one-private-root.py \
+            --source "$(realpath original-leaf-advance-one-source)" \
+            --compiler "$(realpath "$RUNNER_TEMP/iterator-advance-one-source-compiler")" \
+            --go "$(realpath "$(command -v go)")" --out "$proof" --require-fragment
+          test -f "$proof/RESULT.json"
+      - name: Retain actual source-only proof, no old executable or DB
+        if: always()
+        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f
+        with:
+          name: original-leaf-advance-one-fragment
+          retention-days: 14
+          if-no-files-found: warn
+          path: |
+            ${{ runner.temp }}/iterator-advance-one-source-proof/RESULT.json
+            ${{ runner.temp }}/iterator-advance-one-source-proof/diagnostics.json
+            ${{ runner.temp }}/iterator-advance-one-source-proof/translate.stdout
+            ${{ runner.temp }}/iterator-advance-one-source-proof/translate.stderr
