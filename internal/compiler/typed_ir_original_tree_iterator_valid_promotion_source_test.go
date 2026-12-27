@@ -123,7 +123,8 @@ func TestTypedIRActualOriginalIteratorValidPromotionSource(t *testing.T){
 		file:=filepath.Join(repo,name)
 		actual,err:=filepath.EvalSymlinks(file);if err!=nil||actual!=file{t.Fatalf("noncanonical candidate asset %s",name)}
 		info,err:=os.Lstat(file);if err!=nil||!info.Mode().IsRegular(){t.Fatalf("nonregular candidate asset %s",name)}
-		content,err:=os.ReadFile(file);if err!=nil||typedIRManualDigest(content)!=digest{t.Fatalf("different exact prior asset %s",name)}
+		content,err:=os.ReadFile(file);if err!=nil{t.Fatalf("read exact prior asset %s: %v",name,err)}
+		if got:=typedIRManualDigest(content);got!=digest{t.Fatalf("different exact prior asset %s: expected SHA256 %s got %s (%d bytes)",name,digest,got,len(content))}
 		return content
 	}
 	const owned="testdata/typed_ir/treedb_readonly_original_owned_hybrid/"
@@ -141,7 +142,7 @@ func TestTypedIRActualOriginalIteratorValidPromotionSource(t *testing.T){
 		ResourceManifestSHA256 string `json:"resource_manifest_sha256"`
 		Operations []typedIROwnedArchiveLibraryOperation `json:"operations"`
 	}
-	if err=json.Unmarshal(pinned(owned+"library-adapters.json","f8c90c3d76c2c91a54883c245f549c1285aba2baf1dc3c1c22fa7562aefc23"),&library);err!=nil{t.Fatal(err)}
+	if err=json.Unmarshal(pinned(owned+"library-adapters.json","f8c90c3d76c2c91a54883c245f549c1285aba2baf1dc3c1a1c22fa7562aefc23"),&library);err!=nil{t.Fatal(err)}
 	if library.Schema!="go2rust-archived-owned-library/v1"||library.SourcePolicy!="compile-only-private-entry-no-startup-authority/v1"||
 		library.ResourceManifestFile!="adapters.json"||library.ResourceManifestSHA256!="8a42bf8f6b0f618e31ce8d55f83a2aa4ed0ed7236080c8c46e3d2a11df7ffecb"||
 		len(library.Operations)!=13{t.Fatal("different exact prior library descriptor custody")}
@@ -151,7 +152,7 @@ func TestTypedIRActualOriginalIteratorValidPromotionSource(t *testing.T){
 	if priorCount!=1||prior.ABISHA256!=""{t.Fatal("different exact un-authored intent declaration row")}
 	oldHand:=pinned(projected+"hand_operations.rs","22a770a77627e465972dad0c1081af3fceb28c5d18220d7a1ad78a949d361de8")
 	handExt:=pinned(live+"hand_observer.rs","f00655d831d3554adad0b5021eec4ff90c9cea89a5bd303627c6b9d9af2f0845")
-	oldReader:=pinned(projected+"reader.rs","21feb000745679441b40b4b65dab414e578a06c4ecd64e40fa93e2bae78a03b8e2")
+	oldReader:=pinned(projected+"reader.rs","21feb000745679441b40b4b2079f81f06248ff82f9f4f9173641a932f7138d16")
 	readerExt:=pinned(live+"reader_observer.rs","4df2130e2b27b603481d0ef023e8e1c106267d2b2168c5b6cab8e6eab2f65601")
 	removed:=[]byte("pub(crate) fn valid(_:&Database,c:&Cursor)->Outcome<bool,RootRole>{\n    Outcome::Success(c.core.valid())\n}\n")
 	lower:=typedIROwnedBoolObserverLowerInput{
