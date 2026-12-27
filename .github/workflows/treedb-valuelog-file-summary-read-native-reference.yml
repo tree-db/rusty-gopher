@@ -34,7 +34,7 @@ jobs:
           test "$(git rev-parse HEAD^2)" = "$EVENT_HEAD"
           test "$(git rev-parse HEAD^{tree})" = "$(git rev-parse "$EVENT_HEAD^{tree}")"
           test "$(git diff --name-only --no-renames HEAD^1 HEAD | LC_ALL=C sort)" = "$(printf '%s\n' '.github/workflows/treedb-valuelog-file-summary-read-native-reference.yml' 'scripts/verify/qualify-treedb-valuelog-file-summary-read-native-reference.py' | LC_ALL=C sort)"
-          test "$(git hash-object scripts/verify/qualify-treedb-valuelog-file-summary-read-native-reference.py)" = '2382b3f16352e64b70d1948c7962dfdfca14b609'
+          test "$(git hash-object scripts/verify/qualify-treedb-valuelog-file-summary-read-native-reference.py)" = 'eb8510a12a3491d13abec4197e02d6cea8a43c8a'
           test "$(git hash-object scripts/verify/qualify-treedb-valuelog-file-summary-read-root-cut-retained.py)" = '505c7c4297760ce58c13306c56ca7473eb2b0964'
           test "$(git hash-object scripts/verify/qualify-treedb-valuelog-file-summary-read-root-cut-source.py)" = '8fafa9b11653f9327c96be1efccca6ec2706812a'
           test "$(git hash-object scripts/verify/retained-root-cut-source-census-support.py)" = '544b7954a31bb38f027b6ed8c311f12a53eea46d'

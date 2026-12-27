@@ -84,8 +84,8 @@ def writer_records(path):
     need(pos==len(leaf),"different complete selected authentic leaf-log extent")
     return leaf,rows
 
-def plan_inputs(stage,leaf,records):
-    d=stage/"input";d.mkdir(mode=0o700)
+def plan_inputs(stage,private,leaf,records):
+    d=private/"input";d.mkdir(mode=0o700)
     raw=leaf[:records[0]["record_bytes"]]
     files={"authentic.log":leaf}
     def changed(label,offset,value):
@@ -135,8 +135,8 @@ def source_definitions(repo):
     old["ADDITIONS"]=ADDITIONS
     return old
 
-def native_profile(stage,source,go,old,receipt):
-    work=stage/"work";work.mkdir()
+def native_profile(stage,private,source,go,old,receipt):
+    work=private/"work";work.mkdir()
     for name in ("home","gopath","gocache","gomodcache","tmp"):(work/name).mkdir()
     env={"PATH":os.environ["PATH"],"HOME":str(work/"home"),"GOPATH":str(work/"gopath"),"GOCACHE":str(work/"gocache"),"GOMODCACHE":str(work/"gomodcache"),"TMPDIR":str(work/"tmp"),"GOTMPDIR":str(work/"tmp"),
          "GOENV":"off","GOWORK":"off","GOFLAGS":"","GOEXPERIMENT":"","GOOS":"linux","GOARCH":"amd64","GOAMD64":"v1","CGO_ENABLED":"0","GOTOOLCHAIN":"local","GOTELEMETRY":"off",
@@ -187,33 +187,35 @@ def main():
     p=argparse.ArgumentParser();p.add_argument("--writer",required=True);p.add_argument("--source",required=True);p.add_argument("--go",required=True);p.add_argument("--out",required=True);a=p.parse_args()
     repo=Path(__file__).resolve(strict=True).parents[2];source=Path(a.source);go=physical(Path(a.go));out=Path(a.out)
     need(source.is_absolute() and source.resolve(strict=True)==source and source.is_dir() and out.is_absolute() and out.parent.resolve(strict=True)==out.parent and not out.exists() and not out.is_relative_to(source),"different fresh native run scope")
-    stage=Path(tempfile.mkdtemp(prefix=".native-file-summary-read-",dir=out.parent));scope={"source_compiler_reexecuted":False,"original_writer_reexecuted":False,"rust_built_or_executed":False,"full_original_application_executed":False,"encrypted_branch_executed":False,"persisted_database_modified":False}
+    # Private native work, module cache and physical inputs are never inside
+    # the publication staging directory. Their read-only permissions remain
+    # intact; the isolated hosted runner owns their eventual cleanup.
+    stage=Path(tempfile.mkdtemp(prefix=".native-file-summary-read-",dir=out.parent));private=Path(tempfile.mkdtemp(prefix=".native-file-summary-private-",dir=out.parent));scope={"source_compiler_reexecuted":False,"original_writer_reexecuted":False,"rust_built_or_executed":False,"full_original_application_executed":False,"encrypted_branch_executed":False,"persisted_database_modified":False}
     native_started=False
     try:
-        leaf,physical_rows=writer_records(Path(a.writer));rows,inventory=plan_inputs(stage,leaf,physical_rows)
+        leaf,physical_rows=writer_records(Path(a.writer));rows,inventory=plan_inputs(stage,private,leaf,physical_rows)
         old=source_definitions(repo);receipt=old["original_receipt"](source);need(old["git"](source,"status","--porcelain=v1","--untracked-files=all")==b"","original not initially clean")
         need(not (source/COMMAND_PATH).parent.exists() and not (source/PROBE_PATH).exists(),"different fresh authored native source additions")
         (source/COMMAND_PATH).parent.mkdir()
         for name,raw in ADDITIONS.items():put(source/name,raw)
         old["full_custody"](source,receipt)
-        exe,env,toolchain=native_profile(stage,source,go,old,receipt)
+        exe,env,toolchain=native_profile(stage,private,source,go,old,receipt)
         # One bounded native actual original File API invocation only.
         native_started=True
-        r=run([exe,"PLAN.json"],stage,env,120);execution=save(stage,"native",r)
+        r=run([exe,stage/"PLAN.json"],private,env,120);execution=save(stage,"native",r)
         need(r.returncode==0 and not r.stderr and len(r.stdout)<=2<<20,"actual original native File run refused")
         observations=verify_native(rows,r.stdout)
         old["full_custody"](source,receipt)
-        need({p.name:pin(physical(p).read_bytes()) for p in (stage/"input").iterdir()}==inventory,"different immutable physical input bytes after native run")
+        need({p.name:pin(physical(p).read_bytes()) for p in (private/"input").iterdir()}==inventory,"different immutable physical input bytes after native run")
         result={"schema":"rg-original-file-summary-native-readonly-api/v1","outcome":"actual_original_file_summary_native_reference_only","parent":PARENT,"parent_tree":PARENT_TREE,"original":receipt,"authored_caller":{k:pin(v) for k,v in ADDITIONS.items()},"writer":{"id":WRITER[0],"bytes":WRITER[1],"sha256":WRITER[2]},"freeze":FREEZE_PIN,"leaf":LEAF_PIN,"physical_original_records":physical_rows,"caller_constructed_pointer_not_persisted_pointer_extraction":True,"synthetic_input_pins":inventory,"plan":pin((stage/"PLAN.json").read_bytes()),"toolchain":toolchain,"execution":execution,"observations":observations,"one_native_probe_process":True,"actual_original_file_method_calls":len(rows),**scope}
-        shutil.rmtree(stage/"work");shutil.rmtree(stage/"input")
+        expected={"PLAN.json",*{tag+"."+ext for tag in ("profile","cache","native-build","native") for ext in ("stdout","stderr")}}
+        need({p.name for p in stage.iterdir()}==expected and all(physical(p)==p for p in stage.iterdir()),"different exact bounded publication-only file roster")
         with (stage/"RESULT.json").open("x") as f:json.dump(result,f,indent=2,sort_keys=True);f.write("\n")
         result_sha=sha((stage/"RESULT.json").read_bytes());stage.rename(out);print(json.dumps({"result_sha256":result_sha,**result},sort_keys=True))
     except Exception as e:
         refused={"outcome":"actual_native_file_summary_refused","first_reason":str(e),"one_native_probe_process_started":native_started,**scope}
-        # Keep only bounded explicit diagnostic streams, never physical input bytes or private caches.
-        for directory in ("work","input"):
-            target=stage/directory
-            if target.exists():shutil.rmtree(target)
+        # The staging directory never contains physical inputs, private
+        # binaries or read-only module caches, even on failure.
         if not (stage/"RESULT.json").exists():put(stage/"RESULT.json",(json.dumps(refused,sort_keys=True)+"\n").encode())
         if not out.exists() and not out.is_symlink():stage.rename(out)
         print(json.dumps(refused,sort_keys=True));raise
