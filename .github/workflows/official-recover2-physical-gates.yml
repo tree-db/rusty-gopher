@@ -1,0 +1,31 @@
+name: Original official recover2 verified physical gates
+on:
+  pull_request:
+    paths:
+      - 'internal/compiler/typed_ir_official_recover2_physical_gates_test.go'
+      - '.github/workflows/official-recover2-physical-gates.yml'
+permissions:
+  contents: read
+jobs:
+  original_recover2_physical:
+    name: Optional / untouched official recover2 verified physical recovery gates
+    if: github.event.pull_request.head.repo.full_name == github.repository
+    runs-on: ubuntu-24.04
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@924ae3a1cded613372ab5595356fb5720e22ba16
+        with:
+          go-version: '1.26.3'
+          check-latest: false
+          cache: true
+          cache-dependency-path: go.mod
+      - name: Observe verified recovery gates and source operation groups without emission
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$(go env GOVERSION)" = go1.26.3
+          export RG_RECOVER2_PHYSICAL_REQUIRED=1
+          go test ./internal/compiler -run '^TestTypedIRUntouchedOfficialRecover2PhysicalGates$' -count=1 -v
