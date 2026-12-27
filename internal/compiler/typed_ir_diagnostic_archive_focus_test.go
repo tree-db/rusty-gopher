@@ -443,7 +443,7 @@ func FocusRoot(f func() int) int {
         if op.Op!="load"||len(op.Places)!=1{return ""}
         return ip[op.Places[0]].Name
     }
-    fields:=map[string]typedIRArchiveLocalIRPlace{}
+    indexedFields:=map[string]typedIRArchiveLocalIRPlace{}
     directFields:=0
     for _,p:=range ib.PlaceRows{
         if p.Kind!="field"{continue}
@@ -452,15 +452,15 @@ func FocusRoot(f func() int) int {
             if len(p.Field)!=1||p.Field[0]!=1{t.Fatal("actual receiver field ordinal differs")}
             directFields++
         }else{
-            if fields[text].ID!=0{t.Fatal("duplicate actual nested field")}
-            fields[text]=p
+            if indexedFields[text].ID!=0{t.Fatal("duplicate actual nested field")}
+            indexedFields[text]=p
         }
     }
-    if directFields!=6||len(fields)!=3{t.Fatal("actual nested receiver source field census differs")}
+    if directFields!=6||len(indexedFields)!=3{t.Fatal("actual nested receiver source field census differs")}
     for _,row:=range []struct{selector,index string;ordinal int}{
         {"h.records[mid].tag","mid",0},{"h.records[lo].tag","lo",0},{"h.records[lo].data","lo",1},
     }{
-        field:=fields[row.selector];place:=ip[field.Parent];baseLoad:=iv[place.Base]
+        field:=indexedFields[row.selector];place:=ip[field.Parent];baseLoad:=iv[place.Base]
         if field.ID==0||len(field.Field)!=1||field.Field[0]!=row.ordinal||place.Kind!="index"||
             textOf(place.Span)!="h.records["+row.index+"]"||loadName(place.Index)!=row.index||
             baseLoad.Op!="load"||len(baseLoad.Places)!=1||textOf(ip[baseLoad.Places[0]].Span)!="h.records"{
@@ -483,13 +483,13 @@ func FocusRoot(f func() int) int {
         len(mid.Inputs)!=1||mid.Inputs[0]!=shift.Results[0]||it[mid.Results[0]]!="int"{
         t.Fatal("actual lower-bound midpoint operation chain differs")
     }
-    stored:=func(value IRValueID,name string)bool{
+    indexedStored:=func(value IRValueID,name string)bool{
         for _,op:=range ib.InstructionRows{if op.Op=="store"&&len(op.Inputs)==1&&op.Inputs[0]==value&&len(op.Places)==1&&ip[op.Places[0]].Name==name{return true}}
         return false
     }
     loNext:=opAt("mid+1","binary")
-    if !stored(mid.Results[0],"mid")||loNext.Token!="+"||len(loNext.Inputs)!=2||loadName(loNext.Inputs[0])!="mid"||
-        iv[loNext.Inputs[1]].ScalarConstant!="1"||!stored(loNext.Results[0],"lo"){t.Fatal("actual midpoint/lo update slot provenance differs")}
+    if !indexedStored(mid.Results[0],"mid")||loNext.Token!="+"||len(loNext.Inputs)!=2||loadName(loNext.Inputs[0])!="mid"||
+        iv[loNext.Inputs[1]].ScalarConstant!="1"||!indexedStored(loNext.Results[0],"lo"){t.Fatal("actual midpoint/lo update slot provenance differs")}
     hiStored:=false
     for _,op:=range ib.InstructionRows{if op.Op=="store"&&len(op.Inputs)==1&&len(op.Places)==1&&ip[op.Places[0]].Name=="hi"&&loadName(op.Inputs[0])=="mid"{hiStored=true}}
     if !hiStored{t.Fatal("actual midpoint hi update slot provenance differs")}
@@ -499,8 +499,8 @@ func FocusRoot(f func() int) int {
     finalGuard:=opAt("lo<len(h.records)","binary")
     var tagLoad,descriptorLoad typedIRArchiveLocalIRInstruction
     for _,op:=range ib.InstructionRows{if op.Op=="load"&&len(op.Places)==1{
-        if op.Places[0]==fields["h.records[lo].tag"].ID{tagLoad=op}
-        if op.Places[0]==fields["h.records[lo].data"].ID{descriptorLoad=op}
+        if op.Places[0]==indexedFields["h.records[lo].tag"].ID{tagLoad=op}
+        if op.Places[0]==indexedFields["h.records[lo].data"].ID{descriptorLoad=op}
     }}
     guarded:=false
     for _,edge:=range ib.Branches{if len(edge.Inputs)==1&&edge.Inputs[0]==finalGuard.Results[0]&&len(edge.Targets)==2&&edge.Targets[0]==tagLoad.Block{guarded=true}}
@@ -509,7 +509,7 @@ func FocusRoot(f func() int) int {
     for _,ret:=range ib.Returns{if !ret.UseResultSlots&&len(ret.Inputs)==1&&ret.Inputs[0]==descriptorLoad.Results[0]{returned=true}}
     if !returned||len(ib.ReturnedReceiverDescriptors)!=1{t.Fatal("actual returned descriptor is not exact field load")}
     alias:=ib.ReturnedReceiverDescriptors[0]
-    returnField:=fields["h.records[lo].data"]
+    returnField:=indexedFields["h.records[lo].data"]
     rootLoad:=iv[ip[returnField.Parent].Base]
     if alias.Field!=returnField.ID||alias.Index!=returnField.Parent||alias.RootField!=rootLoad.Places[0]||
         alias.Descriptor!=descriptorLoad.Results[0]||textOf(alias.Source)!="h.records[lo].data"{
