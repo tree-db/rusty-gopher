@@ -248,6 +248,23 @@ def parity(cli):
                         linked_runtime=("src/go_memory.rs", "src/typed_ir_runtime.rs"))
 
         ordinary_parity(ROOT, cli, env, native, tools/"cargo", w, check,
+                        fixture="ordinary-putuvarint-suffix-guard-parity",
+                        expected_stderr=(
+                            b"suffix -9223372036854775808 -1 11 22 33 44 55 66 77 88 99 110 121 132 143 154\n"
+                            b"suffix -1 -1 11 22 33 44 55 66 77 88 99 110 121 132 143 154\n"
+                            b"suffix 0 2 128 1 33 44 55 66 77 88 99 110 121 132 143 154\n"
+                            b"suffix 2 3 11 22 129 128 1 66 77 88 99 110 121 132 143 154\n"
+                            b"suffix 4 10 11 22 33 44 255 255 255 255 255 255 255 255 255 1\n"
+                            b"suffix 5 -1 11 22 33 44 55 66 77 88 99 110 121 132 143 154\n"
+                            b"suffix 14 -1 11 22 33 44 55 66 77 88 99 110 121 132 143 154\n"
+                            b"suffix 15 -1 11 22 33 44 55 66 77 88 99 110 121 132 143 154\n"
+                            b"suffix 9223372036854775807 -1 11 22 33 44 55 66 77 88 99 110 121 132 143 154\n"
+                        ),
+                        markers=("let mut __rg_put_x =", "__rg_put_buf.set(__rg_put_i,",
+                                 "__rg_put_x >>= 7"),
+                        linked_runtime=("src/go_memory.rs", "src/typed_ir_runtime.rs"))
+
+        ordinary_parity(ROOT, cli, env, native, tools/"cargo", w, check,
                         fixture="parent-direct-method-expression-parity",
                         expected_stderr=b"9 22 22 7 7 14 7 14 7 14 8\n",
                         markers=("crate::go_callable::Func<",

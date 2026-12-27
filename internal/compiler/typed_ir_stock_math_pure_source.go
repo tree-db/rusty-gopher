@@ -195,6 +195,44 @@ func typedIRMathPureConstantInit(info *types.Info,e ast.Expr)bool{
     return true
 }
 
+// The selected ordinary Ldexp wrapper has an exact constant-false
+// architecture branch. Verify both checked targets and arguments but
+// grant only the actual entered private source dependency; the
+// architecture stub is deliberately not a projected source root.
+func typedIRMathPureLdexpFalseWrapper(pkg *types.Package,info *types.Info,d *ast.FuncDecl)bool{
+    if pkg==nil||info==nil||d==nil||d.Body==nil||len(d.Body.List)!=2{return false}
+    wrapper,ok:=pkg.Scope().Lookup("Ldexp").(*types.Func)
+    if !ok||info.Defs[d.Name]!=wrapper||wrapper.Pkg()!=pkg||d.Recv!=nil{return false}
+    selected,ok:=pkg.Scope().Lookup("ldexp").(*types.Func)
+    if !ok||selected.Pkg()!=pkg||!types.Identical(wrapper.Type(),selected.Type()){return false}
+    arch,ok:=pkg.Scope().Lookup("archLdexp").(*types.Func)
+    if !ok||arch.Pkg()!=pkg||!types.Identical(wrapper.Type(),arch.Type()){return false}
+    flag,ok:=pkg.Scope().Lookup("haveArchLdexp").(*types.Const)
+    if !ok||flag.Pkg()!=pkg||flag.Val().ExactString()!="false"{return false}
+    branch,ok:=d.Body.List[0].(*ast.IfStmt)
+    if !ok||branch.Init!=nil||branch.Else!=nil||len(branch.Body.List)!=1{return false}
+    cond,ok:=branch.Cond.(*ast.Ident)
+    if !ok||info.Uses[cond]!=flag||info.Types[cond].Value==nil||info.Types[cond].Value.ExactString()!="false"{return false}
+    sig,ok:=wrapper.Type().(*types.Signature)
+    if !ok||sig.Recv()!=nil||sig.Variadic()||typedIRParamLen(sig.TypeParams())!=0||typedIRParamLen(sig.RecvTypeParams())!=0||sig.Params().Len()!=2||sig.Results().Len()!=1||
+        !types.Identical(sig.Params().At(0).Type(),types.Typ[types.Float64])||!types.Identical(sig.Params().At(1).Type(),types.Typ[types.Int])||
+        !types.Identical(sig.Results().At(0).Type(),types.Typ[types.Float64]){return false}
+    returns:=func(stmt ast.Stmt,target *types.Func)bool{
+        ret,ok:=stmt.(*ast.ReturnStmt)
+        if !ok||len(ret.Results)!=1{return false}
+        call,ok:=ret.Results[0].(*ast.CallExpr)
+        if !ok||len(call.Args)!=2||call.Ellipsis.IsValid(){return false}
+        callee,ok:=call.Fun.(*ast.Ident)
+        if !ok||info.Uses[callee]!=target{return false}
+        for j,arg:=range call.Args{
+            id,ok:=arg.(*ast.Ident)
+            if !ok||info.Uses[id]!=sig.Params().At(j){return false}
+        }
+        return true
+    }
+    return returns(branch.Body.List[0],arch)&&returns(d.Body.List[1],selected)
+}
+
 // Proof of the specific projected pure stock roots. The math package's
 // only nonconstant initializer is the private read of CPU flags useFMA;
 // it is not a generic no-work package. That feature state and all
@@ -273,7 +311,7 @@ func authenticateTypedIRMathPureSource(p *IRProgram,actual *types.Package)(*type
     // These exact private dependencies are checked transitively
     // from the public scalar API roots. They are not callable provider
     // roots or export/admission authority.
-    privateArity:=map[string]int{"sqrt":1,"min":2,"max":2,"archMin":2,"archMax":2,"ilogb":1,"normalize":1}
+    privateArity:=map[string]int{"sqrt":1,"min":2,"max":2,"archMin":2,"archMax":2,"ilogb":1,"normalize":1,"ldexp":2}
     sourceRoots:=map[string]bool{}
     for name:=range roots{sourceRoots[name]=true}
     for name:=range privateArity{sourceRoots[name]=true}
@@ -308,12 +346,22 @@ func authenticateTypedIRMathPureSource(p *IRProgram,actual *types.Package)(*type
                     }
                 }
                 for n:=0;n<arity;n++{
-                    if !types.Identical(sig.Params().At(n).Type(),types.Typ[types.Float64]){
+                    kind:=types.Float64
+                    if name=="ldexp"&&n==1{kind=types.Int}
+                    if !types.Identical(sig.Params().At(n).Type(),types.Typ[kind]){
                         return bad("different checked private math dependency parameter: "+name)
                     }
                 }
             }
             seen[name]=true
+            if name=="Ldexp"{
+                flag:=mathPkg.Scope().Lookup("haveArchLdexp")
+                if flag==nil||fs.Position(flag.Pos()).Filename!=filepath.Join(result.selections[2].dir,"stubs.go")||
+                    fs.Position(fn.Name.Pos()).Filename!=filepath.Join(result.selections[2].dir,"ldexp.go")||
+                    !typedIRMathPureLdexpFalseWrapper(mathPkg,info,fn){return bad("different selected Ldexp false architecture wrapper")}
+                continue // entered ldexp root is checked independently below
+            }
+            if name=="ldexp"&&fs.Position(fn.Name.Pos()).Filename!=filepath.Join(result.selections[2].dir,"ldexp.go"){return bad("different selected private ldexp source")}
             if name=="archMin"||name=="archMax"{
                 // These exact private bodyless declarations are bound
                 // to the pinned selected dim_amd64.s symbols above.

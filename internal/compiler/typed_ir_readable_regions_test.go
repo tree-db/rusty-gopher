@@ -82,6 +82,15 @@ func readableRegionsExpected(t *testing.T,local string,fn *IRFunction,plan *type
   case typedIRReadableRegionIf:fmt.Fprintf(&out,"if t_%d {\n",fn.Blocks[event.block].Term.Inputs[0])
   case typedIRReadableRegionElse:out.WriteString("} else {\n")
   case typedIRReadableRegionEnd:out.WriteString("}\n")
+  case typedIRReadableRegionLoop:
+   if event.label!=0{fmt.Fprintf(&out,"'rg_loop_%d: loop {\n",event.label)}else{out.WriteString("loop {\n")}
+  case typedIRReadableRegionLoopEnd:out.WriteString("}\n")
+  case typedIRReadableRegionContinue:out.WriteString("continue;\n")
+  case typedIRReadableRegionBreak:
+   if event.label!=0{fmt.Fprintf(&out,"break 'rg_loop_%d;\n",event.label)}else{out.WriteString("break;\n")}
+  case typedIRReadableRegionBody:fmt.Fprintf(&out,"'rg_body_%d: {\n",event.block)
+  case typedIRReadableRegionBodyEnd:out.WriteString("}\n")
+  case typedIRReadableRegionBodyExit:fmt.Fprintf(&out,"break 'rg_body_%d;\n",event.label)
   default:t.Fatal("unknown actual checked event")
   }
  }
@@ -131,7 +140,12 @@ func TestTypedIRReadableGeneralRegionActualSource(t *testing.T){
    t.Fatalf("actual general body differs outside checked branch/jump syntax: %s\nwant: %s",combined,want)
   }
  }
- for _,name:=range []string{"cycle","tail","call","trap","main"}{
+ cycle:=readableStraightActualFunction(t,p,"cycle")
+ if typedIRReadableRegions(p,cycle,owners[3])==nil{t.Fatal("actual simple natural loop refused")}
+ if raw:=readableStraightFunctionText(t,p,cycle);strings.Contains(raw,"match pc {")||!strings.Contains(raw,"continue;")||!strings.Contains(raw,"break;"){
+  t.Fatal("actual simple natural loop lost structured control")
+ }
+ for _,name:=range []string{"tail","call","trap","main"}{
   fn:=readableStraightActualFunction(t,p,name)
   if typedIRReadableRegions(p,fn,owners[3])!=nil{t.Fatal("unsupported actual region admitted",name)}
   if body:=readableStraightFunctionText(t,p,fn);!strings.Contains(body,"match pc {"){t.Fatal("unsupported actual region lost dispatcher",name)}
