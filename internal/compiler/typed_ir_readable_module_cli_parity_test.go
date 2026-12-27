@@ -49,6 +49,7 @@ type typedIRReadableNamingParityFixture struct{
  aliases map[string]string
  packages map[string]string
  expectedStderr string
+ canonicalChannel bool // exact fresh channel runtime and selected source custody
  verifySources func(*testing.T,func(string,string)[]byte,string,string)
 }
 
@@ -410,6 +411,13 @@ func typedIRReadableNamingCurrentCLIParity(t *testing.T,fixture typedIRReadableN
    if expected[path]{t.Fatal("duplicate independent expected generated file",path)}
    expected[path]=true
   }
+  if fixture.canonicalChannel{
+   addExpected("src/go_channel.rs")
+   if !bytes.Equal(readFile(crate,"src/go_channel.rs"),[]byte(genericTypedChannelRuntime))||
+    bytes.Count(readFile(crate,"src/main.rs"),[]byte("mod go_channel;\n"))!=1{
+    t.Fatal("different actual canonical emitted channel runtime")
+   }
+  }
   for _,row:=range manifest.Files{addExpected(row.Rust)}
   wrappers:=legacyWrappers
   if crate==readable{wrappers=readableWrappers}
@@ -493,6 +501,24 @@ func typedIRReadableNamingCurrentCLIParity(t *testing.T,fixture typedIRReadableN
    for _,path:=range required{
     ok,err:=typedIRBitsDepInfoHasMain(dep,crate,binary,filepath.Join(crate,filepath.FromSlash(path)))
     if err!=nil||!ok{t.Fatalf("missing exact linked generated prerequisite %s: %v",path,err)}
+   }
+   if fixture.canonicalChannel{
+    dependencies,err:=typedIRBitsDepInfoSelectedPrerequisites(dep,crate,binary)
+    if err!=nil{t.Fatal("different fresh channel generated command dep-info",err)}
+    exact:=map[string]bool{}
+    for path:=range expected{
+     if strings.HasPrefix(path,"src/")&&strings.HasSuffix(path,".rs"){
+      exact[filepath.Join(crate,filepath.FromSlash(path))]=true
+     }
+    }
+    for _,path:=range dependencies{
+     if !exact[path]{t.Fatal("unexpected or duplicate fresh channel generated command prerequisite",path)}
+     if info,err:=os.Lstat(path);err!=nil||!info.Mode().IsRegular(){t.Fatal("nonphysical fresh channel generated command source",path)}
+     if actual,err:=filepath.EvalSymlinks(path);err!=nil||actual!=path{t.Fatal("different fresh channel generated source owner",path)}
+     delete(exact,path)
+    }
+    if len(exact)!=0{t.Fatal("omitted exact fresh channel generated source dependencies",exact)}
+    t.Logf("fresh channel layout=%s profile=%s physical linked Rust prerequisites=%d canonical channel SHA256=%x",filepath.Base(crate),profile,len(dependencies),sha256.Sum256(readFile(crate,"src/go_channel.rs")))
    }
    if entries,err:=os.ReadDir(empty);err!=nil||len(entries)!=0{t.Fatal("Rust run cwd not empty")}
    stdout,stderr:=run("actual generated command "+profile,empty,runEnv,0,10*time.Second,binary)

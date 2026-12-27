@@ -328,11 +328,17 @@ func typedIRNumericProductionParityCheckedSource(t *testing.T,module,source stri
 // unrelated targets. Paths can contain escaped separators and continued
 // lines; require the exact selected binary's own prerequisite rule.
 func typedIRBitsDepInfoHasMain(raw []byte,generated,binary,main string)(bool,error){
+    selected,err:=typedIRBitsDepInfoSelectedPrerequisites(raw,generated,binary)
+    if err!=nil{return false,err}
+    for _,path:=range selected{if path==main{return true,nil}}
+    return false,nil
+}
+func typedIRBitsDepInfoSelectedPrerequisites(raw []byte,generated,binary string)([]string,error){
     var word strings.Builder
     targets,prerequisites:=[]string{},[]string{}
     dependencySide:=false
     matches:=0
-    hasMain:=false
+    var selected []string
     flush:=func(){
         if word.Len()==0{return}
         value:=word.String();word.Reset()
@@ -349,7 +355,7 @@ func typedIRBitsDepInfoHasMain(raw []byte,generated,binary,main string)(bool,err
             for _,target:=range targets{
                 if normalize(target)!=binary{continue}
                 matches++
-                for _,prerequisite:=range prerequisites{if normalize(prerequisite)==main{hasMain=true}}
+                for _,prerequisite:=range prerequisites{selected=append(selected,normalize(prerequisite))}
             }
         }
         targets,prerequisites=nil,nil
@@ -359,7 +365,7 @@ func typedIRBitsDepInfoHasMain(raw []byte,generated,binary,main string)(bool,err
     for n:=0;n<len(raw);n++{
         switch raw[n]{
         case '\\':
-            if n+1>=len(raw){return false,fmt.Errorf("trailing Cargo dep-info escape")}
+            if n+1>=len(raw){return nil,fmt.Errorf("trailing Cargo dep-info escape")}
             n++
             if raw[n]=='\n'{flush();continue} // make continuation is a separator
             if raw[n]=='\r'&&n+1<len(raw)&&raw[n+1]=='\n'{n++;flush();continue}
@@ -369,19 +375,19 @@ func typedIRBitsDepInfoHasMain(raw []byte,generated,binary,main string)(bool,err
             // Makefile comment (including Cargo's env-dep metadata).
             for n+1<len(raw)&&raw[n+1]!='\n'{n++}
         case 0x24: // Makefile literal dollar must be doubled.
-            if n+1>=len(raw)||raw[n+1]!=0x24{return false,fmt.Errorf("unescaped variable in Cargo dep-info")}
+            if n+1>=len(raw)||raw[n+1]!=0x24{return nil,fmt.Errorf("unescaped variable in Cargo dep-info")}
             n++;word.WriteByte(0x24)
         case ' ', '\t', '\r':flush()
         case ':':
             if !dependencySide{flush();dependencySide=true}else{word.WriteByte(':')}
         case '\n':
-            if err:=finish();err!=nil{return false,err}
+            if err:=finish();err!=nil{return nil,err}
         default:word.WriteByte(raw[n])
         }
     }
-    if err:=finish();err!=nil{return false,err}
-    if matches!=1{return false,fmt.Errorf("expected one selected executable dep-info rule, found %d",matches)}
-    return hasMain,nil
+    if err:=finish();err!=nil{return nil,err}
+    if matches!=1{return nil,fmt.Errorf("expected one selected executable dep-info rule, found %d",matches)}
+    return selected,nil
 }
 
 func TestTypedIRBitsDepInfoSelectedRule(t *testing.T){
