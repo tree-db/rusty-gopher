@@ -201,6 +201,15 @@ func(x *typedIRRetainedFormalTransferIndex) proveDirectOrigin(caller *typedIRRet
      !ix.dominates(reference,position)||len(constructor.FieldPath)!=0||
      helper.Receiver==0||int(helper.Receiver)>=len(p.Symbols)||
      !typedIRRegionImmediateMethodData(typedIRMethodSiteType(p,p.Symbols[helper.Receiver].Type)){return fail()}
+  // The shared static formation receipt binds the actual method
+  // selection and ABI, but its original receiver source span alone
+  // cannot distinguish a physically substituted same-type root.
+  // Reuse the complete checked source value/place producer proof
+  // for this new helper route before consuming either callable.
+  receiverProof:=&typedIRExplicitReceiverStorage{b:b,p:p,f:f,index:ix,source:ix.base.source,
+    activeValues:map[IRValueID]bool{},activePlaces:map[IRPlaceID]bool{},operandBlock:reference.block}
+  if actualMethod.ref.ReceiverBase==nil||actualMethod.ref.DeclaredReceiver==nil||
+     !receiverProof.value(actualMethod.ref.ReceiverBase,constructor.Inputs[0],actualMethod.ref.DeclaredReceiver,reference,0,true){return fail()}
  }else{
   var ok bool;helper,ok=typedIRRegionDirectTarget(b,f,call)
   if !ok{return fail()}
