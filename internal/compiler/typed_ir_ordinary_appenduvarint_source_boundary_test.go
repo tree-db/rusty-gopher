@@ -305,6 +305,23 @@ func main(){println(spare(),tight())}
         refusal.Line<=0||refusal.Column<=0||filepath.Base(refusal.Path)!="main.go"{
         t.Fatalf("different actual first append boundary: %v %s",err,stderr.String())
     }
+    // Tie the structured refusal to an independently checked canonical
+    // append call's actual source position; the adjacent read is not
+    // an acceptable first refusal even if other text mentions append.
+    appendLocation:=false
+    for _,f:=range p.Functions{
+        row:=rows[f.Decl]
+        if row==nil{continue}
+        if f.File==0||int(f.File)>=len(p.Files){t.Fatal("missing actual append source file")}
+        path:=p.Files[f.File].Path
+        appendPos:=p.Compiler.fs.PositionFor(row.appendCall.Pos(),false)
+        readPos:=p.Compiler.fs.PositionFor(row.readCall.Pos(),false)
+        if appendPos.Line==refusal.Line&&appendPos.Column==refusal.Column&&path==refusal.Path{appendLocation=true}
+        if readPos.Line==refusal.Line&&readPos.Column==refusal.Column&&path==refusal.Path{
+            t.Fatal("adjacent read mistaken for actual append refusal",readPos)
+        }
+    }
+    if !appendLocation{t.Fatalf("refusal is not at either actual canonical append source call: %s:%d:%d",refusal.Path,refusal.Line,refusal.Column)}
     if _,err=os.Lstat(out);!os.IsNotExist(err){t.Fatal("unexpected published Rust output",err)}
     for path,body:=range files{
         raw,e:=os.ReadFile(filepath.Join(source,path));if e!=nil||string(raw)!=body{t.Fatal("source changed",path,e)}
