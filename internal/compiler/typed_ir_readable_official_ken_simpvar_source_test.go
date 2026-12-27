@@ -3,6 +3,7 @@ package compiler
 import (
  "bytes"
  "go/ast"
+ "go/token"
  "go/types"
  "strings"
  "testing"
@@ -72,6 +73,42 @@ func TestTypedIRUntouchedOfficialKenSimpvarReadableBoundary(t *testing.T){
   ids[localX]=id
  }
  if len(ids)!=3||ids[globalX]==0||ids[globalY]==0||ids[localX]==0||ids[globalX]==ids[localX]{t.Fatal("different checked global/local object roster",ids)}
+ // Join every explicit source access to its own physical operation.
+ // A per-symbol aggregate count would not catch two exchanged places.
+ type operand struct{span IRSpan;object types.Object}
+ expectedReads:=make(map[IRSpan]types.Object)
+ expectedStores:=make(map[IRSpan][]operand)
+ writesOnly:=make(map[IRSpan]bool)
+ ast.Inspect(fn.Body,func(n ast.Node)bool{
+  if _,lit:=n.(*ast.FuncLit);lit{return false}
+  if stmt,ok:=n.(*ast.AssignStmt);ok{
+   for _,lhs:=range stmt.Lhs{
+    ident,ok:=ast.Unparen(lhs).(*ast.Ident)
+    if !ok{continue}
+    object:=pkg.Info.Uses[ident]
+    if ids[object]==0{continue}
+    if stmt.Tok!=token.ASSIGN{t.Fatal("different actual checked simple assignment",stmt.Tok)}
+    span:=p.Span(fn.File,ident)
+    if object!=sourceObjects[span]||writesOnly[span]{t.Fatal("different actual checked assignment operand")}
+    writesOnly[span]=true
+    statement:=p.Span(fn.File,stmt)
+    expectedStores[statement]=append(expectedStores[statement],operand{span,object})
+   }
+  }
+  if ident,ok:=n.(*ast.Ident);ok{
+   object:=pkg.Info.Uses[ident]
+   if ids[object]!=0{
+    span:=p.Span(fn.File,ident)
+    if object!=sourceObjects[span]||expectedReads[span]!=nil{t.Fatal("different actual checked use operand")}
+    expectedReads[span]=object
+   }
+  }
+  return true
+ })
+ for span:=range writesOnly{
+  if expectedReads[span]==nil{t.Fatal("missing actual assignment source use")}
+  delete(expectedReads,span)
+ }
  places:=make(map[IRPlaceID]IRSymbolID)
  for j:=1;j<len(fn.Places);j++{
   place:=fn.Places[j]
@@ -95,7 +132,10 @@ func TestTypedIRUntouchedOfficialKenSimpvarReadableBoundary(t *testing.T){
     id:=places[place]
     if id==0{continue}
     switch op.Op{
-    case IRLoad:reads[id]++
+    case IRLoad:
+     if len(op.Places)!=1||op.Span!=fn.Places[place].Span||expectedReads[op.Span]!=p.Symbols[id].Object{t.Fatal("actual load differs from checked source read operand",op)}
+     delete(expectedReads,op.Span)
+     reads[id]++
     case IRStore:
      writes[id]++
      if fn.Places[place].Span==localDeclSpan{
@@ -103,6 +143,10 @@ func TestTypedIRUntouchedOfficialKenSimpvarReadableBoundary(t *testing.T){
        len(zeroDefs[op.Inputs[0]])!=1||zeroDefs[op.Inputs[0]][0].Span!=localDeclSpan||
        zeroDefs[op.Inputs[0]][0].Type!=fn.Places[place].Type{t.Fatal("different actual checked declaration zero-init store",op)}
       localInitWrites++
+     }else{
+      operands:=expectedStores[op.Span]
+      if len(operands)==0||operands[0].span!=fn.Places[place].Span||operands[0].object!=p.Symbols[id].Object{t.Fatal("actual store differs from checked ordered source assignment operand",op)}
+      if len(operands)==1{delete(expectedStores,op.Span)}else{expectedStores[op.Span]=operands[1:]}
      }
     case IRDeclare,IRZero:if id!=ids[localX]{t.Fatal("unexpected function-owned global initialization")}
     default:t.Fatal("unexpected actual global/shadow storage operation",op)
@@ -116,6 +160,7 @@ func TestTypedIRUntouchedOfficialKenSimpvarReadableBoundary(t *testing.T){
    }
   }
  }
+ if len(expectedReads)!=0||len(expectedStores)!=0{t.Fatal("unconsumed actual checked source read/store operands",expectedReads,expectedStores)}
  if panics!=1||reads[ids[globalX]]!=3||reads[ids[globalY]]!=1||reads[ids[localX]]!=1||
   writes[ids[globalX]]!=2||writes[ids[globalY]]!=2||writes[ids[localX]]!=2||localInitWrites!=1{t.Fatal("different actual physical read/store census",reads,writes,localInitWrites)}
  q:=typedIRReadablePhysicalGraph(p,fn)
