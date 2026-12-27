@@ -136,8 +136,53 @@ func typedIRRetainedPlainLocalEffect(i IRInstr)bool{
 // may execute repeatedly after the one stable sample; the sample and
 // slot themselves may not be reinitialized or reentered.
 func(x *typedIRRetainedMethodFrame) prove(ctor IRInstr,position typedIRStaticCallablePosition)(*IRFunction,[]typedIRParentRegionSite,bool){
- fail:=func()(*IRFunction,[]typedIRParentRegionSite,bool){return nil,nil,false}
- if x==nil||x.index==nil||!typedIRCheckedMethodInstructionShape(ctor)||len(ctor.SelectCases)!=0||ctor.SelectDefault{return fail()}
+ if x==nil||x.index==nil||!typedIRCheckedMethodInstructionShape(ctor)||len(ctor.SelectCases)!=0||ctor.SelectDefault{return nil,nil,false}
+ receipt,ok:=x.proveLocalCallable(ctor,position,typedIRRetainedBoundMethodConstructor,nil)
+ if !ok||receipt==nil{return nil,nil,false}
+ return receipt.target,receipt.sites,true
+}
+
+// Constructor-specific authority is separate from complete immutable
+// local storage/use custody. The previous bound-method source/sampling
+// proof is retained literally; the new capture-free literal supplies its
+// own actual source constructor and stronger per-invocation proof.
+type typedIRRetainedConstructorProof func(*typedIRRetainedMethodFrame,IRInstr,typedIRStaticCallablePosition,ast.Expr,types.Type)(*IRFunction,*types.Signature,bool)
+type typedIRRetainedInvocationProof func(*typedIRRetainedMethodFrame,*IRFunction,*types.Signature,*ast.CallExpr,IRInstr,typedIRStaticCallablePosition,typedIRStaticCallablePosition)bool
+type typedIRRetainedLocalCallableReceipt struct{
+ owner,target *IRFunction
+ slot IRSymbolID
+ formation,declaration,store typedIRStaticCallablePosition
+ loads,calls []typedIRStaticCallablePosition
+ sites []typedIRParentRegionSite
+}
+
+func typedIRRetainedBoundMethodConstructor(x *typedIRRetainedMethodFrame,ctor IRInstr,position typedIRStaticCallablePosition,rhs ast.Expr,actual types.Type)(*IRFunction,*types.Signature,bool){
+ fail:=func()(*IRFunction,*types.Signature,bool){return nil,nil,false}
+ index:=x.index;b,p,f:=index.bindings,index.p,index.f;source:=index.base.source;result:=ctor.Results[0]
+ // The retained constructor must itself satisfy the exact independent
+ // checked frozen method formation and ordinary direct sampling proof.
+ target,sig,err:=typedIRWorkerLocalMethodWithLookups(b,f,ctor,index.base.sourceLookup,index.base.resultLookup)
+ if err!=nil||target==nil||sig==nil||sig.Variadic()||target.Package!=f.Package||
+    !typedIRStaticCallableFamilyBody(b,target)||target.Receiver==0||int(target.Receiver)>=len(p.Symbols)||
+    target.Closure!=0||len(target.Captures)+len(target.CapturedCells)!=0||
+    !typedIRMethodSiteIdentical(actual,sig)||!typedIRMethodSiteIdentical(typedIRMethodSiteValueType(p,f,result),sig)||
+    !typedIRRegionImmediateMethodData(typedIRMethodSiteType(p,p.Symbols[target.Receiver].Type)){return fail()}
+ for _,tuple:=range []*types.Tuple{sig.Params(),sig.Results()}{for j:=0;j<tuple.Len();j++{if !typedIRRegionImmediateMethodData(tuple.At(j).Type()){return fail()}}}
+ expr,owner,parent,ok:=index.base.sourceLookup(ctor.Span,func(e ast.Expr)bool{return e==rhs})
+ if !ok||owner!=source||parent==nil{return fail()}
+ sel,ok:=expr.(*ast.SelectorExpr)
+ if !ok{return fail()}
+ ref,ok:=b.Graph.Resolve(f.Instance,sel)
+ if !ok||ref.DynamicInterface||ref.Signature==nil||!types.Identical(ref.Signature,sig)||
+    !typedIRStaticCallableMethodFormation(b,f,target,source,parent,sel,ref,ctor,position,index.definitions,x.dominates,index){return fail()}
+ return target,sig,true
+}
+
+// All original checked local declaration, complete place/use census,
+// actual load/sole invocation signature and CFG dominance conditions.
+func(x *typedIRRetainedMethodFrame) proveLocalCallable(ctor IRInstr,position typedIRStaticCallablePosition,constructor typedIRRetainedConstructorProof,invocationProof typedIRRetainedInvocationProof)(*typedIRRetainedLocalCallableReceipt,bool){
+ fail:=func()(*typedIRRetainedLocalCallableReceipt,bool){return nil,false}
+ if x==nil||x.index==nil||constructor==nil||len(ctor.Results)!=1||ctor.Results[0]==0||len(ctor.SelectCases)!=0||ctor.SelectDefault{return fail()}
  index:=x.index;b,p,f:=index.bindings,index.p,index.f
  result:=ctor.Results[0]
  if !index.instructionAt(position,ctor)||index.positions[result]!=position||index.definitions[result]!=1||
@@ -164,22 +209,8 @@ func(x *typedIRRetainedMethodFrame) prove(ctor IRInstr,position typedIRStaticCal
  def,ok:=decl.Lhs[0].(*ast.Ident)
  if !ok||rhs==nil||source.Info.Defs[def]!=object||p.SpanNode(decl)!=store.Span||p.SpanNode(rhs)!=ctor.Span||
     root.Span!=p.SpanNode(def){return fail()}
- // The retained constructor must itself satisfy the exact independent
- // checked frozen method formation and ordinary direct sampling proof.
- target,sig,err:=typedIRWorkerLocalMethodWithLookups(b,f,ctor,index.base.sourceLookup,index.base.resultLookup)
- if err!=nil||target==nil||sig==nil||sig.Variadic()||target.Package!=f.Package||
-    !typedIRStaticCallableFamilyBody(b,target)||target.Receiver==0||int(target.Receiver)>=len(p.Symbols)||
-    target.Closure!=0||len(target.Captures)+len(target.CapturedCells)!=0||
-    !typedIRMethodSiteIdentical(actual,sig)||!typedIRMethodSiteIdentical(typedIRMethodSiteValueType(p,f,result),sig)||
-    !typedIRRegionImmediateMethodData(typedIRMethodSiteType(p,p.Symbols[target.Receiver].Type)){return fail()}
- for _,tuple:=range []*types.Tuple{sig.Params(),sig.Results()}{for j:=0;j<tuple.Len();j++{if !typedIRRegionImmediateMethodData(tuple.At(j).Type()){return fail()}}}
- expr,owner,parent,ok:=index.base.sourceLookup(ctor.Span,func(e ast.Expr)bool{return e==rhs})
- if !ok||owner!=source||parent==nil{return fail()}
- sel,ok:=expr.(*ast.SelectorExpr)
- if !ok{return fail()}
- ref,ok:=b.Graph.Resolve(f.Instance,sel)
- if !ok||ref.DynamicInterface||ref.Signature==nil||!types.Identical(ref.Signature,sig)||
-    !typedIRStaticCallableMethodFormation(b,f,target,source,parent,sel,ref,ctor,position,index.definitions,x.dominates,index){return fail()}
+ target,sig,ok:=constructor(x,ctor,position,rhs,actual)
+ if !ok||target==nil||sig==nil{return fail()}
  effects:=x.symbolEffects[slot]
  if len(effects)!=1{return fail()}
  declare,ok:=x.instruction(effects[0])
@@ -188,6 +219,7 @@ func(x *typedIRRetainedMethodFrame) prove(ctor IRInstr,position typedIRStaticCal
     effects[0].block!=storePos.block||!x.dominates(effects[0],storePos){return fail()}
  seenSource:=map[*ast.Ident]bool{}
  sites:=[]typedIRParentRegionSite{{f,position.block,position.index}}
+ var loads,invocations []typedIRStaticCallablePosition
  stores:=0
  for _,id:=range x.roots[slot]{
   if id==0||int(id)>=len(f.Places)||x.projected[id]||len(x.placeUses[id])!=1{return fail()}
@@ -216,11 +248,14 @@ func(x *typedIRRetainedMethodFrame) prove(ctor IRInstr,position typedIRStaticCal
   callExpr:=ce.(*ast.CallExpr)
   ident,ok:=ast.Unparen(callExpr.Fun).(*ast.Ident)
   if !ok||seenSource[ident]||source.Info.Uses[ident]!=object||p.SpanNode(ident)!=op.Span||pl.Span!=op.Span{return fail()}
+  if invocationProof!=nil&&!invocationProof(x,target,sig,callExpr,call,at,invocation){return fail()}
   seenSource[ident]=true
+  loads=append(loads,at);invocations=append(invocations,invocation)
   sites=append(sites,typedIRParentRegionSite{f,invocation.block,invocation.index})
  }
  uses:=x.census.checkedUses(source,object)
  if stores!=1||len(sites)<2||len(uses)!=len(seenSource){return fail()}
  for _,id:=range uses{if !seenSource[id]{return fail()}}
- return target,sites,true
+ return &typedIRRetainedLocalCallableReceipt{owner:f,target:target,slot:slot,formation:position,declaration:effects[0],store:storePos,
+  loads:loads,calls:invocations,sites:sites},true
 }
