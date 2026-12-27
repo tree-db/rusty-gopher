@@ -1,0 +1,78 @@
+name: Original synthetic 597 fixture input-only deterministic archive metadata
+on:
+  pull_request:
+    paths:
+      - '.github/workflows/treedb-original597-db-archive-metadata.yml'
+      - 'testdata/treedb_original_597_native_writer/prepare_db_archive_metadata.py'
+permissions:
+  contents: read
+  actions: read
+jobs:
+  input_only:
+    name: Prepare exact deterministic DB-only archive and verify metadata only
+    if: ${{ github.head_ref == 'coverage/m-original597-db-archive-metadata' && github.base_ref == 'frozen/m-original597-input-archive-8e4589' && github.event.pull_request.head.repo.full_name == github.repository }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          persist-credentials: false
+          fetch-depth: 2
+      - name: Authenticate exact frozen source and narrow inspection scope
+        shell: bash
+        env:
+          EVENT_HEAD: ${{ github.event.pull_request.head.sha }}
+          EVENT_BASE: ${{ github.event.pull_request.base.sha }}
+        run: |
+          set -euo pipefail
+          test "$EVENT_BASE" = 8e458979f7b6254b00d8e6873edc14531ad5f304
+          test "$(git --no-replace-objects rev-parse HEAD)" = "$GITHUB_SHA"
+          test "$(git --no-replace-objects rev-parse HEAD^1)" = "$EVENT_BASE"
+          test "$(git --no-replace-objects rev-parse HEAD^2)" = "$EVENT_HEAD"
+          test "$(git --no-replace-objects rev-parse "$EVENT_BASE^{tree}")" = 95ba2d7ef92a939aa4e2ac8c751321ed329d15bb
+          test "$(git --no-replace-objects rev-parse 'HEAD^{tree}')" = "$(git --no-replace-objects rev-parse "$EVENT_HEAD^{tree}")"
+          expected="$(printf '%s\n' \
+            .github/workflows/treedb-original597-db-archive-metadata.yml \
+            testdata/treedb_original_597_native_writer/prepare_db_archive_metadata.py | LC_ALL=C sort)"
+          test "$(git diff --name-only --no-renames "$EVENT_BASE" "$EVENT_HEAD" | LC_ALL=C sort)" = "$expected"
+          test -z "$(git status --porcelain --untracked-files=all)"
+          printf '%s\n' "$expected" | while IFS= read -r path; do
+            test "$(git hash-object -- "$path")" = "$(git rev-parse "$EVENT_HEAD:$path")"
+          done
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          repository: tree-db/treedb
+          ref: 2981ed978647a4c197912596e2581eec663cd9fd
+          path: .ci-inputs/original597-db-inspection-source
+          persist-credentials: false
+      - name: Acquire exact previously approved synthetic writer artifact input only
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          archive="$RUNNER_TEMP/original597-inspection-writer.zip"
+          test ! -e "$archive"
+          curl --fail --location --silent --show-error --proto '=https' --proto-redir '=https' \
+            -H "Authorization: Bearer $GH_TOKEN" \
+            'https://api.github.com/repos/tree-db/rusty-gopher/actions/artifacts/17790590179/zip' -o "$archive"
+          test "$(wc -c < "$archive")" = 23347868
+          printf '%s  %s\n' 90b15a64a47f676f4ae3be940fef336cb9b2964acbdbce39c5e725b89998a9c6 "$archive" | sha256sum --check --strict
+      - name: Check original input and prepare/roundtrip exact deterministic DB-only archive
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$(git hash-object testdata/treedb_original_597_native_writer/inspect_db_input.py)" = 87eb6c99291a889d59e73220c353d4465e25bbfd
+          python3 -IB testdata/treedb_original_597_native_writer/prepare_db_archive_metadata.py \
+            --archive "$RUNNER_TEMP/original597-inspection-writer.zip" \
+            --original "$GITHUB_WORKSPACE/.ci-inputs/original597-db-inspection-source" \
+            --work "$RUNNER_TEMP/original597-db-inspection-work" \
+            --proof "$RUNNER_TEMP/original597-db-inspection-proof"
+      - name: Retain only archive metadata and provenance (no database payload, executable or archive)
+        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f
+        with:
+          name: original597-synthetic-db-archive-metadata
+          path: |
+            ${{ runner.temp }}/original597-db-inspection-proof/synthetic-db-input-inspection.json
+            ${{ runner.temp }}/original597-db-inspection-proof/database-archive-metadata.json
+          if-no-files-found: error
