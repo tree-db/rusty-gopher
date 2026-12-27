@@ -78,6 +78,22 @@ func TestTypedIRUntouchedOfficialKenSimpfunReadableSource(t *testing.T){
   }
   local:=readableStraightFunctionText(t,programs[1],readableStraightActualFunction(t,programs[1],row.name))
   want:=readableSSAExpected(t,p,fn,plan,readableRegionsExpected(t,local,fn,plan),combined)
+  if row.direct==1{
+   // Only the independently owned target module qualifier may differ
+   // between the local-name baseline and combined layout. Keep the
+   // exact checked unqualified function identity and all other bytes.
+   legacyTarget:=readableStraightActualFunction(t,programs[1],"fun")
+   legacyEmitter:=irRustEmitter{p:programs[1]}
+   readableEmitter:=irRustEmitter{p:p}
+   oldABI,newABI:=legacyEmitter.unqualified(legacyTarget.Symbol),readableEmitter.unqualified(target.Symbol)
+   alias:=owners[3].packages[target.Package]
+   if oldABI!=newABI||alias==""{t.Fatal("different actual checked direct target ABI/owner")}
+   oldCall:="crate::"+legacyEmitter.packageName(legacyTarget.Package)+"::"+oldABI+"("
+   newCall:="crate::"+alias+"::"+newABI+"("
+   if oldCall==newCall||strings.Count(want,oldCall)!=1||strings.Count(want,newCall)!=0||
+    strings.Count(combined,newCall)!=1||strings.Count(combined,oldCall)!=0{t.Fatal("different actual single checked direct target qualifier",oldCall,newCall)}
+   want=strings.Replace(want,oldCall,newCall,1)
+  }
   if combined!=want{t.Fatalf("official function body differs beyond checked presentation: %s\nwant %s",combined,want)}
  }
 }
