@@ -8,11 +8,11 @@ import (
  "testing"
 )
 
-// First whole-command qualification for the original ordinary buffered
-// two-arm select and nil-channel/default behavior. The original checks
-// both eager send RHS evaluations even when an arm is not selected.
-// This frozen witness does not grant arbitrary scheduler authority.
-func TestTypedIRUntouchedOfficialChanSelectWholeCommandParity(t *testing.T) {
+// Retained-native continuation for the original ordinary buffered two-arm
+// select and nil-channel/default behavior. First witness #1909 admitted both
+// layouts and passed native status/empty streams before the exact generated
+// roster blocked Rust compilation. No native rerun or scheduler grant.
+func TestTypedIRUntouchedOfficialChanSelectRetainedNativeParity(t *testing.T) {
  const module = "example.test/official_chan_select"
  typedIRReadableNamingCurrentCLIParity(t, typedIRReadableNamingParityFixture{
   layout: "readable",
@@ -48,6 +48,7 @@ func TestTypedIRUntouchedOfficialChanSelectWholeCommandParity(t *testing.T) {
   aliases:map[string]string{module:"official_chan_select"},
   packages:map[string]string{"select.go":module},
   expectedStderr:"",
+  retainedNative:&typedIRReadableRetainedNativeObservation{jobID:161356696038,head:"95de92dc74da15d9f9088efc513bf67aa42ef64d",sourcePath:"select.go",sourceSHA256:"0e24f058be8f05ab8fe63d5c6d99903a70c7802e1004287294ce5a0d199a75e9",status:0,stdout:"",stderr:"",canonicalChannel:true},
   verifySources:func(t *testing.T,readFile func(string,string)[]byte,plain,readable string){
    for _,dir:=range []string{plain,readable}{
     raw:=readFile(dir,"src/go/select.rs")
