@@ -128,13 +128,21 @@ func authenticateTypedIRBytesSearchSDKHeaders(root string)error{
 }
 
 func authenticateTypedIRBytesSearchSelection(profile *typedIRStockProfile,source *typedIRBytesSourceProfile)error{
-    if profile==nil||source==nil||profile.GoVersion!="go1.26.3"||profile.GoOS!="linux"||
+    if source==nil{return fmt.Errorf("byte search requires the pinned ordinary Go source profile")}
+    return authenticateTypedIRByteSearchDependencySelection(profile,source.root,source.bytealgDir,source.dir)
+}
+
+// Exact common private byte-search dependency selection. The bytes
+// caller also independently requires its complete selected bytes
+// owner; another raw-byte provider must supply its own owner proof.
+func authenticateTypedIRByteSearchDependencySelection(profile *typedIRStockProfile,rootPin,bytealgDir,bytesDir string)error{
+    if profile==nil||profile.GoVersion!="go1.26.3"||profile.GoOS!="linux"||
         profile.GoArch!="amd64"||profile.GoAMD64!="v1"||profile.GoFlags!=""||profile.GoExperiment!=""||
         os.Getenv("GOCOMPILEDEBUG")!=""||os.Getenv("GOEXPERIMENT")!=""{
         return fmt.Errorf("byte search requires the pinned ordinary Go source profile")
     }
     root,err:=filepath.EvalSymlinks(profile.GoRoot)
-    if err!=nil||root!=source.root{return fmt.Errorf("byte search source root differs")}
+    if err!=nil||root!=rootPin{return fmt.Errorf("byte search source root differs")}
     if err:=authenticateTypedIRBytesSearchSDKHeaders(root);err!=nil{return err}
     pins:=map[string]string{
         "bytealg.go":"d13371f1998de1505505052cfdf98f27e7bd8840ce5aa4736235ec3f629a9ba1",
@@ -156,10 +164,11 @@ func authenticateTypedIRBytesSearchSelection(profile *typedIRStockProfile,source
     for name:=range pins{
         if filepath.Ext(name)==".s"{bytealgAsm=append(bytealgAsm,name)}else{bytealgGo=append(bytealgGo,name)}
     }
-    for _,row:=range []struct{path,dir string;goFiles,asmFiles []string}{
-        {"bytes",source.dir,[]string{"bytes.go","buffer.go","reader.go","iter.go"},nil},
-        {"internal/bytealg",source.bytealgDir,bytealgGo,bytealgAsm},
-    }{
+    type selectedRow struct{path,dir string;goFiles,asmFiles []string}
+    selectedRows:=[]selectedRow{}
+    if bytesDir!=""{selectedRows=append(selectedRows,selectedRow{"bytes",bytesDir,[]string{"bytes.go","buffer.go","reader.go","iter.go"},nil})}
+    selectedRows=append(selectedRows,selectedRow{"internal/bytealg",bytealgDir,bytealgGo,bytealgAsm})
+    for _,row:=range selectedRows{
         meta,ok:=profile.packages[row.path]
         if !ok||!meta.Goroot||!meta.Standard||meta.ImportPath!=row.path||meta.Name!=filepath.Base(row.path)||meta.ForTest!=""||meta.Export==""{
             return fmt.Errorf("missing actual byte search source metadata: %s",row.path)
@@ -184,7 +193,7 @@ func authenticateTypedIRBytesSearchSelection(profile *typedIRStockProfile,source
         return fmt.Errorf("different actual byte search bytealg dependencies")
     }
     for name,digest:=range pins{
-        if err:=typedIRBytesPinnedFile(source.bytealgDir,name,digest);err!=nil{return err}
+        if err:=typedIRBytesPinnedFile(bytealgDir,name,digest);err!=nil{return err}
     }
     // The existing exact CPU source checker supplies source custody
     // independently of whether the user's command imports Math. It is
@@ -195,7 +204,7 @@ func authenticateTypedIRBytesSearchSelection(profile *typedIRStockProfile,source
     }
     _,selected,err:=typedIRMathPureSelected(profile,"internal/cpu",typedIRMathPurePins()["internal/cpu"],token.NewFileSet())
     if err!=nil{return fmt.Errorf("byte search CPU selected source: %w",err)}
-    if selected.root!=source.root||selected.dir!=filepath.Join(source.root,"src","internal","cpu"){
+    if selected.root!=rootPin||selected.dir!=filepath.Join(rootPin,"src","internal","cpu"){
         return fmt.Errorf("byte search CPU dependency directory differs")
     }
     return nil
