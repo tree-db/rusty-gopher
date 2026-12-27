@@ -260,7 +260,7 @@ func typedIRRecoverNamedContexts(p *IRProgram,q *typedIRInterfacePlanner,s *type
   frame:=frames[target]
   if target==nil||target.Decl==nil||target.Body==nil||target.Decl.Body!=target.Body||target.InitOwner||target.Closure!=0||target.Receiver!=0||
      len(target.Results)!=0||len(frame.panicSites)!=0||frame.defers!=0||len(frame.nilSites)!=0||len(frame.callNilSites)!=0||len(frame.literals)!=0||
-     target.Symbol==0||int(target.Symbol)>=len(p.Symbols){return false}
+     target.Symbol==0||target.Symbol==p.Entry||int(target.Symbol)>=len(p.Symbols){return false}
   obj,ok:=p.Symbols[target.Symbol].Object.(*types.Func)
   pkg:=p.SourcePackage(target.Package)
   if !ok||obj==nil||obj.Origin()!=obj||obj.Exported()||pkg==nil||pkg.Type==nil||pkg.Info==nil||
