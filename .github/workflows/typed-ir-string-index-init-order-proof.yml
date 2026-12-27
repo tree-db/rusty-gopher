@@ -1,0 +1,158 @@
+name: Ordinary strings.Index sibling startup order
+on:
+  pull_request:
+    types: [opened]
+    paths:
+      - '.github/workflows/typed-ir-string-index-init-order-proof.yml'
+      - 'scripts/verify/verify-index-init-order.py'
+permissions:
+  contents: read
+jobs:
+  observe:
+    name: Optional / strings.Index exact baseline reorder and guarded refusal
+    if: >-
+      ${{ github.repository == 'tree-db/rusty-gopher' &&
+          !github.event.repository.private &&
+          github.event.pull_request.draft &&
+          github.event.pull_request.head.repo.full_name == github.repository &&
+          github.event.pull_request.head.ref == 'dot/strings-index-init-order-proof-5206826c' &&
+          github.event.pull_request.base.ref == 'main' &&
+          github.event.pull_request.base.sha == '5206826c880a0355ca2295413a61747080418033' &&
+          github.run_attempt == '1' }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    env:
+      GOTOOLCHAIN: local
+      GOENV: 'off'
+      GOWORK: 'off'
+      GOFLAGS: ''
+      GOPROXY: 'off'
+      GONOPROXY: none
+      GOSUMDB: 'off'
+      GOVCS: '*:off'
+      GOTELEMETRY: 'off'
+      GOOS: linux
+      GOARCH: amd64
+      GOAMD64: v1
+      CGO_ENABLED: '0'
+      GOMAXPROCS: '2'
+      GOEXPERIMENT: ''
+      GODEBUG: ''
+      GOFIPS140: 'off'
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          fetch-depth: 4
+          persist-credentials: false
+          lfs: false
+          submodules: false
+      - name: Bind both compiler trees and the two evidence-only additions
+        shell: bash
+        env:
+          EVENT_HEAD: ${{ github.event.pull_request.head.sha }}
+        run: |
+          set -euo pipefail
+          root="$(realpath "$RUNNER_TEMP")/index-init-order-proof"
+          mkdir -m 700 "$root"
+          base=5206826c880a0355ca2295413a61747080418033
+          tree=3fdda3c86951be03fc0ba494a415bbcb076fbad2
+          rawparents() { git cat-file commit "$1" | sed -n '1,/^$/s/^parent //p'; }
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          test "$(rawparents "$GITHUB_SHA")" = "$(printf '%s\n%s' "$base" "$EVENT_HEAD")"
+          test "$(git rev-parse "$base^{tree}")" = "$tree"
+          guard="$(rawparents "$EVENT_HEAD")"
+          [[ "$guard" =~ ^[0-9a-f]{40}$ ]]
+          test "$(rawparents "$guard")" = "$base"
+          test "$(git rev-parse 'HEAD^{tree}')" = "$(git rev-parse "$EVENT_HEAD^{tree}")"
+          path1='internal/compiler/typed_ir_stock_string_index.go'
+          path2='internal/compiler/typed_ir_stock_string_index_startup_scope_test.go'
+          test "$(git diff --name-only --no-renames "$base" "$guard" | LC_ALL=C sort)" = \
+            "$(printf '%s\n' "$path1" "$path2" | LC_ALL=C sort)"
+          test "$(git ls-tree "$guard" "$path1")" = "$(printf '100644 blob 4c1040bf0166143fb4938c8267845b5b5d70a935\t%s' "$path1")"
+          test "$(git ls-tree "$guard" "$path2")" = "$(printf '100644 blob cb68d270cac1b1885ae3661664a0e67ffdd92b48\t%s' "$path2")"
+          test "$(git diff --name-status --no-renames "$guard" HEAD)" = "$(printf 'A\t%s\n' \
+            '.github/workflows/typed-ir-string-index-init-order-proof.yml' \
+            'scripts/verify/verify-index-init-order.py')"
+          printf '%s  %s\n' '8c53b806251b3b98e767b8b70a437955d6e00be8cf4a435edf0bf415db107b35' scripts/verify/verify-index-init-order.py | sha256sum --strict --check
+          test -z "$(git status --porcelain=v1 --untracked-files=all)"
+          printf '%s\n' "$guard" > "$root/guard.txt"
+          printf 'run=%s\nattempt=%s\nbaseline=%s\nbaseline_tree=%s\nguard=%s\nguard_tree=%s\nproof_head=%s\ncheckout=%s\nproof_tree=%s\n' \
+            "$GITHUB_RUN_ID" "$GITHUB_RUN_ATTEMPT" "$base" "$tree" "$guard" \
+            "$(git rev-parse "$guard^{tree}")" "$EVENT_HEAD" "$GITHUB_SHA" "$(git rev-parse 'HEAD^{tree}')" \
+            > "$root/provenance.txt"
+      - uses: ./.github/actions/toolchain
+      - name: Build detached stock-identical baseline and reviewed guard
+        shell: bash
+        run: |
+          set -euo pipefail
+          root="$(realpath "$RUNNER_TEMP")/index-init-order-proof"
+          base=5206826c880a0355ca2295413a61747080418033
+          guard="$(cat "$root/guard.txt")"
+          test "$(go version)" = 'go version go1.26.3 linux/amd64'
+          test "$(go env GOOS GOARCH GOAMD64 CGO_ENABLED | paste -sd : -)" = 'linux:amd64:v1:0'
+          for mode in baseline guard; do
+            sha="$base"
+            [ "$mode" != guard ] || sha="$guard"
+            git worktree add --detach "$root/$mode-tree" "$sha"
+            (
+              cd "$root/$mode-tree"
+              test -z "$(git status --porcelain=v1 --untracked-files=all)"
+              test "$(git rev-parse HEAD)" = "$sha"
+              go build -p=2 -mod=readonly -trimpath -buildvcs=true -o "$root/$mode-cli" .
+              test -z "$(git status --porcelain=v1 --untracked-files=all)"
+            )
+            go version -m "$root/$mode-cli" | tee "$root/$mode-buildinfo.txt"
+            grep -Fx "$(printf '\tbuild\tvcs.revision=%s' "$sha")" "$root/$mode-buildinfo.txt"
+            grep -Fx "$(printf '\tbuild\tvcs.modified=false')" "$root/$mode-buildinfo.txt"
+            sha256sum "$root/$mode-cli" | tee -a "$root/provenance.txt"
+          done
+      - name: Run exact neutral Go/Rust differential and guard refusal
+        shell: bash
+        run: |
+          set -euo pipefail
+          root="$(realpath "$RUNNER_TEMP")/index-init-order-proof"
+          go="$(command -v go)"
+          cargo="$(rustup which --toolchain 1.93.1 cargo)"
+          rustc="$(rustup which --toolchain 1.93.1 rustc)"
+          runner=scripts/verify/verify-index-init-order.py
+          printf '%s  %s\n' '8c53b806251b3b98e767b8b70a437955d6e00be8cf4a435edf0bf415db107b35' "$runner" | sha256sum --strict --check
+          digest() { sha256sum "$1" | cut -d ' ' -f 1; }
+          python3 -IB "$runner" --compiler "$root/baseline-cli" \
+            --compiler-sha "$(digest "$root/baseline-cli")" --go "$go" \
+            --cargo "$cargo" --rustc "$rustc" --out "$root/baseline-proof" --expect reorder
+          python3 -IB "$runner" --compiler "$root/guard-cli" \
+            --compiler-sha "$(digest "$root/guard-cli")" --go "$go" \
+            --cargo "$cargo" --rustc "$rustc" --out "$root/guard-proof" --expect refusal \
+            --refusal-code typed-ir-unsupported \
+            --refusal-detail 'stock strings.Index source: multiple local source packages require stock initialization order proof'
+          test -z "$(git status --porcelain=v1 --untracked-files=all)"
+      - name: Verify guarded first-party exact startup scope controls
+        shell: bash
+        run: |
+          set -euo pipefail
+          root="$(realpath "$RUNNER_TEMP")/index-init-order-proof"
+          cd "$root/guard-tree"
+          go test -p=2 -mod=readonly -count=1 -v ./internal/compiler \
+            -run '^TestTypedIRStockStringIndexStartupScopeCLI$' | tee "$root/guard-go-test.txt"
+          grep -F -- '--- PASS: TestTypedIRStockStringIndexStartupScopeCLI/one-local-index ' "$root/guard-go-test.txt"
+          grep -F -- '--- PASS: TestTypedIRStockStringIndexStartupScopeCLI/ordinary-siblings-without-index ' "$root/guard-go-test.txt"
+          grep -F -- '--- PASS: TestTypedIRStockStringIndexStartupScopeCLI/siblings-with-index ' "$root/guard-go-test.txt"
+          test -z "$(git status --porcelain=v1 --untracked-files=all)"
+      - name: Retain phase receipts, source and raw byte evidence
+        if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f
+        with:
+          name: index-init-order-${{ github.run_id }}-${{ github.run_attempt }}-${{ github.sha }}
+          retention-days: 7
+          if-no-files-found: ignore
+          path: |
+            ${{ runner.temp }}/index-init-order-proof/*.txt
+            ${{ runner.temp }}/index-init-order-proof/*-proof/*.json
+            ${{ runner.temp }}/index-init-order-proof/*-proof/*.status
+            ${{ runner.temp }}/index-init-order-proof/*-proof/*.stdout
+            ${{ runner.temp }}/index-init-order-proof/*-proof/*.stderr
+            ${{ runner.temp }}/index-init-order-proof/*-proof/*.d
+            ${{ runner.temp }}/index-init-order-proof/*-proof/source/**
+            ${{ runner.temp }}/index-init-order-proof/baseline-proof/generated/Cargo.*
+            ${{ runner.temp }}/index-init-order-proof/baseline-proof/generated/go2rust-*.json
+            ${{ runner.temp }}/index-init-order-proof/baseline-proof/generated/src/**/*.rs
