@@ -79,7 +79,10 @@ func New() *Cursor { return &Cursor{} }
             proof:=ir.ReceiverDescriptor
             if ir.Status!="local_ir_checked"||proof==nil||proof.EmissionAuthority||proof.Conditions<2||proof.DescriptorStores!=2||proof.Returns<2||
                 len(ir.Calls)!=0||ir.Operations["make"]!=1||ir.Operations["store"]!=2||len(ir.InstructionRows)!=ir.Instructions||ir.Fragment==nil||
-                ir.Fragment.Status!="fragment_rendered"||ir.Fragment.Failure!=""||!ir.Fragment.FullRootControl||ir.Fragment.FullGoLayout||ir.Fragment.ApplicationAuthority||ir.Fragment.CutImplementationAuthority||\n                len(ir.Fragment.Cuts)!=0||ir.Fragment.CutTraitRust!=""||ir.Fragment.CutTraitSHA256!=""||len(ir.Fragment.Writes)!=2||\n                ir.Fragment.RustSHA256!=externalSHA([]byte(ir.Fragment.Rust))||ir.Fragment.TypesRustSHA256!=externalSHA([]byte(ir.Fragment.TypesRust))||\n                !strings.Contains(ir.Fragment.Rust,".view(None, Some(")||!strings.Contains(ir.Fragment.Rust,".cap()")||strings.Contains(ir.Fragment.Rust,"RootCuts"){
+                ir.Fragment.Status!="fragment_rendered"||ir.Fragment.Failure!=""||!ir.Fragment.FullRootControl||ir.Fragment.FullGoLayout||ir.Fragment.ApplicationAuthority||ir.Fragment.CutImplementationAuthority||
+                len(ir.Fragment.Cuts)!=0||ir.Fragment.CutTraitRust!=""||ir.Fragment.CutTraitSHA256!=""||len(ir.Fragment.Writes)!=2||
+                ir.Fragment.RustSHA256!=externalSHA([]byte(ir.Fragment.Rust))||ir.Fragment.TypesRustSHA256!=externalSHA([]byte(ir.Fragment.TypesRust))||
+                !strings.Contains(ir.Fragment.Rust,".view(None, Some(")||!strings.Contains(ir.Fragment.Rust,".cap()")||strings.Contains(ir.Fragment.Rust,"RootCuts"){
                 t.Fatalf("different actual verified no-cut structural descriptor IR: %+v",ir)
             }
         })
