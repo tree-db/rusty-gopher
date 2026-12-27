@@ -7,6 +7,8 @@ package compiler
 import (
     "bytes"
     "fmt"
+    "go/token"
+    "go/types"
     "reflect"
 )
 
@@ -47,11 +49,74 @@ type typedIRFocusedClosureTypeScope struct{
     child *IRFunction
 }
 type typedIRFocusedClosureRenderScope struct{
+    nilPredicate *typedIRFocusedClosureNilPredicate
     child *IRFunction
     source *typedIRArchiveFocusDecl
     renderedChild typedIRFocusedClosureFragmentBody
     packageModule string
     runtimeSources []typedIRFocusedClosureRuntimeSource
+}
+
+// Exact private capability for the sole checked canonical error nil
+// comparison in the verified root. It does not create an interface
+// planner, box, asserted type, method selection, or ordinary provider.
+type typedIRFocusedClosureNilPredicate struct{
+    program *IRProgram
+    frame *IRFunction
+    block IRBlockID
+    index int
+    source IRSpan
+    input,result IRValueID
+    resultType IRTypeID
+    rendered bool
+}
+func (n *typedIRFocusedClosureNilPredicate) matches(p *IRProgram,f *IRFunction,block IRBlockID,index int,i IRInstr)bool{
+    if n==nil||p==nil||f==nil||n.program!=p||n.frame!=f||p.Entry!=0||p.Function(f.Symbol)!=f||
+        n.source.File!=f.File||n.source.End<=n.source.Start||block!=n.block||index!=n.index||block==0||int(block)>=len(f.Blocks)||f.Blocks[block].ID!=block||
+        index<0||index>=len(f.Blocks[block].Instrs)||n.input==0||n.result==0||n.input==n.result||
+        int(n.input)>=len(f.Values)||int(n.result)>=len(f.Values)||f.Values[n.input].ID!=n.input||f.Values[n.result].ID!=n.result{
+        return false
+    }
+    actualType:=func(id IRTypeID)types.Type{
+        if id==0||int(id)>=len(p.Types)||p.Types[id].ID!=id{return nil}
+        return p.Types[id].Go
+    }
+    operand,result:=actualType(f.Values[n.input].Type),actualType(f.Values[n.result].Type)
+    if operand==nil||result==nil||!types.Identical(operand,types.Universe.Lookup("error").Type())||
+        (!types.Identical(result,types.Typ[types.Bool])&&!types.Identical(result,types.Typ[types.UntypedBool]))||
+        f.Values[n.result].Type!=n.resultType{return false}
+    exact:=func(op IRInstr)bool{
+        return op.Op==IRIsNil&&op.Span==n.source&&op.Token==token.NEQ&&op.Type==n.resultType&&
+            len(op.Inputs)==1&&op.Inputs[0]==n.input&&len(op.Results)==1&&op.Results[0]==n.result&&len(op.Places)==0&&
+            op.Symbol==0&&op.Callee==0&&op.Instance==0&&op.Closure==0&&op.Receiver==IRReceiverNone&&op.DeclaringReceiver==0&&
+            len(op.FieldPath)==0&&!op.Spread&&!op.Ellipsis&&op.BoundMask==0&&len(op.CompositeKeys)==0&&op.Constant==nil&&
+            op.Index==0&&len(op.SelectCases)==0&&!op.SelectDefault
+    }
+    return exact(i)&&exact(f.Blocks[block].Instrs[index])
+}
+func newTypedIRFocusedClosureNilPredicate(p *IRProgram,f *IRFunction,c *typedIRArchiveFocusMethodClosure,
+    detail *typedIRArchiveLocalMethodClosureReport)(*typedIRFocusedClosureNilPredicate,error){
+    fail:=func()(*typedIRFocusedClosureNilPredicate,error){return nil,fmt.Errorf("different exact private closure canonical error nil predicate")}
+    if p==nil||f==nil||c==nil||!c.matches(c.root)||c.predicate==nil||f.Decl!=c.root.decl||detail==nil||
+        detail.Error.PredicateBlock==0||detail.Error.Predicate==0{return fail()}
+    span:=p.SpanNode(c.predicate)
+    if span.File!=f.File||span.End<=span.Start{return fail()}
+    var n *typedIRFocusedClosureNilPredicate
+    for _,block:=range f.Blocks[1:]{for index,op:=range block.Instrs{
+        if op.Op!=IRIsNil{continue}
+        if n!=nil||block.ID!=detail.Error.PredicateBlock||len(op.Inputs)!=1||len(op.Results)!=1||op.Results[0]!=detail.Error.Predicate||
+            op.Span!=span{return fail()}
+        n=&typedIRFocusedClosureNilPredicate{program:p,frame:f,block:block.ID,index:index,source:span,
+            input:op.Inputs[0],result:op.Results[0],resultType:op.Type}
+        if !n.matches(p,f,block.ID,index,op){return fail()}
+    }}
+    if n==nil{return fail()}
+    return n,nil
+}
+func(n *typedIRFocusedClosureNilPredicate) recheck()bool{
+    if n==nil||!n.rendered||n.frame==nil||n.block==0||int(n.block)>=len(n.frame.Blocks)||n.index<0||
+        n.index>=len(n.frame.Blocks[n.block].Instrs){return false}
+    return n.matches(n.program,n.frame,n.block,n.index,n.frame.Blocks[n.block].Instrs[n.index])
 }
 
 func typedIRObserveFocusedLocalClosureFragment(l *typedIRLoader,entries map[string]*typedIRArchiveDiagnosticSourcePackage,
@@ -138,7 +203,8 @@ func typedIREmitFocusedLocalClosureFragment(l *typedIRLoader,entries map[string]
     if e=typedIRFocusedMethodDataTypes(l,entries,p,root,c.root,c.rootSig.Recv().Type(),root.Signature,&metadata,nil,nil,typeScope);e!=nil{
         return nil,e
     }
-    renderScope:=&typedIRFocusedClosureRenderScope{child:child,source:c.child}
+    nilPredicate,e:=newTypedIRFocusedClosureNilPredicate(p,root,c,detail);if e!=nil{return nil,e}
+    renderScope:=&typedIRFocusedClosureRenderScope{child:child,source:c.child,nilPredicate:nilPredicate}
     data,e:=typedIRRenderFocusedMethodFragmentWithClosure(l,p,root,c.root,c.root.row,nil,metadata,budget,renderScope)
     if e!=nil{return nil,e}
     if data==nil||renderScope.packageModule==""||renderScope.renderedChild.RustSymbol==""||len(renderScope.runtimeSources)<5{

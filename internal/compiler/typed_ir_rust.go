@@ -57,6 +57,7 @@ type irRustEmitter struct {
 	privateAppendStart int
 	focusedLocalFragment *typedIRFocusedLocalFragment // explicit one-root fragment capability only
 	focusedMethodBinarySearch *typedIRFocusedMethodBinarySearch // exact private method direct call only
+	focusedClosureNilPredicate *typedIRFocusedClosureNilPredicate // exact private root canonical error nil site only
 	block IRBlockID
 	instructionIndex int
 }

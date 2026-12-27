@@ -2,6 +2,8 @@ package compiler
 
 import (
     "encoding/json"
+    "go/token"
+    "go/types"
     "os"
     "path/filepath"
     "runtime"
@@ -123,4 +125,41 @@ func (o *FragmentOwner) Pass(key uint8,fn func(FragmentValue)error)error{
     }
     for path:=range required{if !seen[path]{t.Fatal("missing exact runtime source asset")}}
     if !seen["go_fmt_scalar.rs"]{t.Fatal("missing exact interface formatting dependency")}
+}
+
+func TestTypedIRFocusedClosureCanonicalErrorNilSite(t *testing.T){
+    // Pure physical capability adversaries; the report test above
+    // independently proves/lowers the actual source, not this fixture.
+    errorType:=types.Universe.Lookup("error").Type()
+    span:=IRSpan{File:1,Start:10,End:20}
+    op:=IRInstr{Op:IRIsNil,Token:token.NEQ,Inputs:[]IRValueID{1},Results:[]IRValueID{2},Type:2,Span:span}
+    f:=&IRFunction{Symbol:1,File:1,Entry:1,Values:[]IRValue{{},{ID:1,Type:1},{ID:2,Type:2}},
+        Blocks:[]IRBlock{{},{ID:1,Instrs:[]IRInstr{op}}}}
+    p:=&IRProgram{Types:[]IRType{{},{ID:1,Kind:IRTypeNamed,Go:errorType},{ID:2,Kind:IRTypeBasic,Basic:types.Bool,Go:types.Typ[types.Bool]}},
+        funcBySymbol:map[IRSymbolID]*IRFunction{1:f}}
+    n:=&typedIRFocusedClosureNilPredicate{program:p,frame:f,block:1,index:0,source:span,input:1,result:2,resultType:2}
+    if !n.matches(p,f,1,0,op){t.Fatal("exact private canonical error nil site refused")}
+    wrongFrame:=*f
+    if n.matches(p,&wrongFrame,1,0,op)||n.matches(p,f,1,1,op){t.Fatal("different frame or instruction site admitted")}
+    for _,wrong:=range []IRInstr{
+        {Op:IRIsNil,Token:token.EQL,Inputs:[]IRValueID{1},Results:[]IRValueID{2},Type:2,Span:span},
+        {Op:IRIsNil,Token:token.NEQ,Inputs:[]IRValueID{2},Results:[]IRValueID{2},Type:2,Span:span},
+        {Op:IRIsNil,Token:token.NEQ,Inputs:[]IRValueID{1},Results:[]IRValueID{2},Type:2,Span:span,Spread:true},
+    }{if n.matches(p,f,1,0,wrong){t.Fatal("different exact nil token/operand/metadata admitted")}}
+    p.Types[1].Go=types.NewPointer(types.Typ[types.Int])
+    if n.matches(p,f,1,0,op){t.Fatal("different actual non-error operand admitted")}
+    p.Types[1].Go=errorType
+    p.Types[2].Go=types.Typ[types.Int]
+    if n.matches(p,f,1,0,op){t.Fatal("different actual nonboolean result admitted")}
+    p.Types[2].Go=types.Typ[types.UntypedBool]
+    if !n.matches(p,f,1,0,op){t.Fatal("actual checked untyped bool nil result refused")}
+    p.Types[2].Go=types.Typ[types.Bool]
+    ordinary:=irRustEmitter{p:p,fn:f,block:1,instructionIndex:0}
+    if _,handled,e:=ordinary.interfaceInstruction(op);handled||e!=nil{t.Fatal("nil plan without private capability changed ordinary route")}
+    emitter:=ordinary;emitter.focusedClosureNilPredicate=n
+    text,handled,e:=emitter.interfaceInstruction(op)
+    if e!=nil||!handled||!strings.Contains(text,".is_nil()")||!n.recheck(){t.Fatalf("different exact private nil render: %q %v",text,e)}
+    if _,handled,e=emitter.interfaceInstruction(op);!handled||e==nil{t.Fatal("duplicate private nil render accepted")}
+    f.Blocks[1].Instrs[0].Token=token.EQL
+    if n.recheck(){t.Fatal("different actual final physical predicate accepted")}
 }

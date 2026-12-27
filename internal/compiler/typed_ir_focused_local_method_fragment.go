@@ -535,6 +535,11 @@ func typedIRRenderFocusedMethodFragmentWithClosure(l *typedIRLoader,p *IRProgram
     // Ordinary typed record declarations and the ordinary function
     // renderer run in this disposable scope, not the ordinary emitter.
     emitter:=irRustEmitter{p:p,focusedMethodBinarySearch:search}
+    if closure!=nil{
+        n:=closure.nilPredicate
+        if n==nil||n.program!=p||n.frame!=f||n.rendered{return fail("different exact private closure nil render capability")}
+        emitter.focusedClosureNilPredicate=n
+    }
     recordIDs:=[]IRTypeID{}
     layoutRoots:=[]types.Type{}
     for j:=1;j<len(p.Types);j++{
@@ -622,6 +627,7 @@ func typedIRRenderFocusedMethodFragmentWithClosure(l *typedIRLoader,p *IRProgram
         again,e:=typedIRArchiveDiagnosticSourceDeclarationFor(l,closure.source.owner,closure.source.file,closure.source.raw,closure.source.decl,closure.source.owner.ImportPath)
         if e!=nil||again!=childABI.Declaration||externalSHA(closure.source.raw.raw)!=closure.source.fileSHA{return fail("same final physical checked child method")}
         if e=budget.spendReceipt(4,childABI.Declaration.ID,childABI.Declaration.Signature,childABI.RustSymbol,childABI.RustSHA256,childRust);e!=nil{return nil,e}
+        if !closure.nilPredicate.recheck(){return fail("missing exact private closure canonical error nil render occurrence")}
     }
     if search!=nil{
         if !search.rendered{return fail("missing exact private search render occurrence")}
