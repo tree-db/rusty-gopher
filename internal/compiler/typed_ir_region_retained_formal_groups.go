@@ -105,19 +105,13 @@ func(x *typedIRRetainedFormalTransferIndex) completeDirectGroups()bool{
 // A box or callable formation owns its concrete target for the
 // ordinary cut, but does not itself invoke that body. Retain every
 // ownership edge in the caller's original calls/out/DSU transaction;
-// only this multi-incoming recursion fence uses invocation sites.
+// the multi-incoming and repeated-captured recursion fences use actual invocation sites.
 // The prior separate worker launch/ownership cut remains unchanged.
 func typedIRRetainedMultiFormalInvocationsNonrecursive(p *IRProgram,calls map[typedIRParentRegionSite][]*IRFunction,closures *typedIRRegionImmediateClosureEffects)bool{
  if p==nil||closures==nil{return false}
- multi:=false
- for _,receipt:=range closures.retainedMethodCopies{
-  if receipt==nil{return false}
-  if edge:=receipt.transfer;edge!=nil{
-   if edge.group==nil{return false}
-   if len(edge.group.incoming)>1{multi=true}
-  }
- }
- if !multi{return true}
+ needed,ok:=typedIRRetainedInvocationNonrecursiveNeeded(closures)
+ if !ok{return false}
+ if len(needed)==0{return true}
  if len(calls)==0{return false}
  invocation:=map[*IRFunction][]*IRFunction{}
  for site,targets:=range calls{
@@ -151,23 +145,47 @@ func typedIRRetainedMultiFormalInvocationsNonrecursive(p *IRProgram,calls map[ty
   }
   invocation[f]=append(invocation[f],targets...)
  }
- return typedIRRetainedMultiFormalNonrecursive(p,invocation,closures)
+ return typedIRRetainedInvocationNonrecursive(p,invocation,needed)
 }
 
-// A multi-incoming group's actual caller frames and its helper may
-// not be recursive. The caller supplies the independently resolved finite invocation
-// graph. Inspect it once (iterative SCCs), not a search from
-// every callsite. Singleton receipts keep their existing scope.
-func typedIRRetainedMultiFormalNonrecursive(p *IRProgram,out map[*IRFunction][]*IRFunction,closures *typedIRRegionImmediateClosureEffects)bool{
- if p==nil||closures==nil{return false}
+// Only a genuine multi-incoming retained method group or genuine
+// repeated captured terminal extends the inter-frame recursion
+// fence. For the repeated captured mode the original lexical owner,
+// private helper, and literal target all remain nonrecursive.
+func typedIRRetainedInvocationNonrecursiveNeeded(closures *typedIRRegionImmediateClosureEffects)(map[*IRFunction]bool,bool){
+ if closures==nil{return nil,false}
  needed:=map[*IRFunction]bool{}
  for _,receipt:=range closures.retainedMethodCopies{
-  if receipt==nil{return false}
+  if receipt==nil{return nil,false}
   if edge:=receipt.transfer;edge!=nil{
-   if edge.group==nil{return false}
+   if edge.group==nil{return nil,false}
    if len(edge.group.incoming)>1{needed[edge.caller]=true;needed[edge.helper]=true}
   }
  }
+ for target,receipt:=range closures.directLiteralFormals{
+  if receipt==nil||receipt.transfer==nil{return nil,false}
+  edge:=receipt.transfer
+  if len(edge.repeatedCapturedTerminals)==0{continue}
+  if !receipt.captured||!edge.capturedLiteral||!edge.directLiteral||!edge.helperMethod||
+     target==nil||receipt.target!=target||receipt.owner==nil||edge.caller!=receipt.owner||edge.helper==nil||
+     edge.group==nil||edge.group.helper!=edge.helper||edge.group.target!=target||
+     len(edge.group.incoming)!=1{return nil,false}
+  needed[receipt.owner]=true;needed[edge.helper]=true;needed[target]=true
+ }
+ return needed,true
+}
+
+// Preserve the existing direct graph query API. Both selected
+// families use the same actual synchronous invocation SCC solver.
+func typedIRRetainedMultiFormalNonrecursive(p *IRProgram,out map[*IRFunction][]*IRFunction,closures *typedIRRegionImmediateClosureEffects)bool{
+ needed,ok:=typedIRRetainedInvocationNonrecursiveNeeded(closures)
+ return p!=nil&&ok&&typedIRRetainedInvocationNonrecursive(p,out,needed)
+}
+
+// The independently resolved finite invocation graph is examined
+// once (iterative SCCs), never a search per terminal.
+func typedIRRetainedInvocationNonrecursive(p *IRProgram,out map[*IRFunction][]*IRFunction,needed map[*IRFunction]bool)bool{
+ if p==nil||needed==nil{return false}
  if len(needed)==0{return true}
  known:=map[*IRFunction]bool{}
  reverse:=map[*IRFunction][]*IRFunction{}

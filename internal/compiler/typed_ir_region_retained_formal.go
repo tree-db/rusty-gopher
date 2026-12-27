@@ -23,6 +23,7 @@ type typedIRRetainedFormalTransfer struct{
  sourceUse *ast.Ident
  directLiteral bool // actual constructor operand, never a fake local load
  capturedLiteral bool // exact private direct captured constructor, never a retained slot
+ repeatedCapturedTerminals map[typedIRStaticCallablePosition]bool // exact stable terminal CFG reentry, not caller/formation reentry
 }
 type typedIRRetainedFormalTransferIndex struct{
  bindings *typedIRInstanceBindings
@@ -286,9 +287,89 @@ func(x *typedIRRetainedFormalTransferIndex) proveDirectOrigin(caller *typedIRRet
  edge.directLiteral=literal!=nil
  if capture!=nil{
   if !edge.directLiteral||!edge.helperMethod||edge.group==nil||edge.group.frame==nil||edge.graph==nil{return fail()}
-  for _,pos:=range edge.graph.calls{if !edge.group.frame.once(pos.block){return fail()}}
+  repeated,ok:=typedIRCapturedFormalTerminalReentry(edge)
+  if !ok{return fail()}
+  edge.repeatedCapturedTerminals=repeated
   edge.capturedLiteral=true
  }
  return edge,ident,true
 }
 
+
+// Reentered terminal calls are a distinct private captured-formal
+// scope. The original caller formation still executes once, the
+// existing independently authenticated immutable formal/copy
+// graph has no other terminal target or escape, and every local
+// slot initialization remains outside reentry and dominates its
+// own loads. This retains the same captured cell objects across
+// repeated invocations, never a repeated constructor or slot store.
+// The final ordinary region independently fences inter-frame
+// recursive reentry using the actual synchronous invocation SCC.
+func typedIRCapturedFormalTerminalReentry(edge *typedIRRetainedFormalTransfer)(map[typedIRStaticCallablePosition]bool,bool){
+ fail:=func()(map[typedIRStaticCallablePosition]bool,bool){return nil,false}
+ if edge==nil||!edge.directLiteral||!edge.helperMethod||edge.group==nil||edge.group.frame==nil||
+    edge.graph==nil||edge.graph.transfer!=nil||edge.graph!=edge.group.graph||edge.helper!=edge.group.helper||
+    edge.group.frame.index==nil||edge.group.frame.index.f!=edge.helper||edge.helper==nil||
+    edge.formal==0||edge.formal!=edge.group.formal||len(edge.graph.calls)==0||
+    len(edge.graph.calls)!=len(edge.graph.loads){return fail()}
+ frame:=edge.group.frame
+ g:=frame.graph()
+ if g==nil{return fail()}
+ repeated:=map[typedIRStaticCallablePosition]bool{}
+ for k,at:=range edge.graph.calls{
+  loadAt:=edge.graph.loads[k]
+  if !g.reachable(at.block)||!g.reachable(loadAt.block)||!frame.dominates(loadAt,at){return fail()}
+  if frame.once(at.block){continue}
+  if !g.cyclic[at.block]||repeated[at]{return fail()}
+  repeated[at]=true
+ }
+ // Exactly preserve the prior nonreentered-terminal receipt.
+ if len(repeated)==0{return nil,true}
+ if !g.once(edge.helper.Entry)||len(edge.graph.storage)==0{return fail()}
+ slots:=map[IRSymbolID]bool{}
+ terminalLoads:=map[typedIRStaticCallablePosition]bool{}
+ for _,row:=range edge.graph.storage{
+  if row.slot==0||slots[row.slot]||len(row.loads)==0{return fail()}
+  if row.formal{
+   if row.slot!=edge.formal||row.from!=0||row.declaration.block!=0||row.store.block!=0||
+      row.sample.block!=0||len(frame.symbolEffects[row.slot])!=0{return fail()}
+  }else{
+   if row.from==0||!slots[row.from]||!frame.census.owns(edge.helper,row.slot)||
+      !g.once(row.declaration.block)||!g.once(row.store.block)||!frame.dominates(row.declaration,row.store)||
+      row.sample.block!=row.store.block||!frame.dominates(row.sample,row.store){return fail()}
+   effects:=frame.symbolEffects[row.slot]
+   if len(effects)!=1||effects[0]!=row.declaration{return fail()}
+   decl,ok:=frame.instruction(row.declaration);store,yes:=frame.instruction(row.store)
+   sample,have:=frame.instruction(row.sample)
+   if !ok||!yes||!have||decl.Op!=IRDeclare||decl.Symbol!=row.slot||store.Op!=IRStore||
+      len(store.Places)!=1||len(store.Inputs)!=1||sample.Op!=IRLoad||len(sample.Results)!=1||len(sample.Places)!=1||
+      store.Inputs[0]!=sample.Results[0]||frame.nonInput[sample.Results[0]]||
+      len(frame.inputUses[sample.Results[0]])!=1||frame.inputUses[sample.Results[0]][0]!=row.store{return fail()}
+   id,from:=store.Places[0],sample.Places[0]
+   if id==0||from==0||int(id)>=len(edge.helper.Places)||int(from)>=len(edge.helper.Places){return fail()}
+   pl,src:=edge.helper.Places[id],edge.helper.Places[from]
+   if pl.Kind!=IRPlaceSymbol||pl.Symbol!=row.slot||pl.Parent!=0||pl.Base!=0||pl.Index!=0||len(pl.Field)!=0||
+      src.Kind!=IRPlaceSymbol||src.Symbol!=row.from||src.Parent!=0||src.Base!=0||src.Index!=0||len(src.Field)!=0{return fail()}
+  }
+  slots[row.slot]=true
+  for _,at:=range row.loads{
+   if !g.reachable(at.block)||!row.formal&&!frame.dominates(row.store,at)||terminalLoads[at]{return fail()}
+   load,ok:=frame.instruction(at)
+   if !ok||load.Op!=IRLoad||len(load.Places)!=1||len(load.Results)!=1{return fail()}
+   id:=load.Places[0];if id==0||int(id)>=len(edge.helper.Places){return fail()}
+   pl:=edge.helper.Places[id]
+   if pl.Kind!=IRPlaceSymbol||pl.Symbol!=row.slot||pl.Parent!=0||pl.Base!=0||pl.Index!=0||len(pl.Field)!=0{return fail()}
+   terminalLoads[at]=true
+  }
+ }
+ if !slots[edge.formal]{return fail()}
+ for k,at:=range edge.graph.calls{
+  if !repeated[at]{continue}
+  loadAt:=edge.graph.loads[k]
+  load,ok:=frame.instruction(loadAt);call,yes:=frame.instruction(at)
+  if !terminalLoads[loadAt]||!ok||!yes||load.Op!=IRLoad||len(load.Results)!=1||
+     call.Op!=IRCall||call.Callee!=load.Results[0]||len(call.Results)==0||
+     loadAt.block!=at.block||!frame.dominates(loadAt,at){return fail()}
+ }
+ return repeated,true
+}
