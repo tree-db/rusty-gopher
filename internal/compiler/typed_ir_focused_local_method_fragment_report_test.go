@@ -2,6 +2,7 @@ package compiler
 
 import (
     "encoding/json"
+    "go/types"
     "os"
     "path/filepath"
     "runtime"
@@ -106,8 +107,38 @@ type Item struct{ Key uint32; Weight uint16 }
                 t.Fatalf("different complete generated nominal field %s: %+v",row.goType,field)
             }}
         }
+        if len(r.MetadataOnlyTypes)!=1||r.MetadataOnlyTypes[0].Type==0||
+            len(r.MetadataOnlyTypes[0].CanonicalLenSymbols)!=1||r.MetadataOnlyTypes[0].CanonicalLenUses!=3{
+            t.Fatalf("different actual canonical len-only metadata census: %+v",r.MetadataOnlyTypes)
+        }
         if len(r.RuntimeAssets)<1||r.RuntimeAssets[0].Path!="go_memory.rs"||r.RuntimeAssets[0].SHA256!=externalSHA([]byte(genericMemoryRuntime)){
             t.Fatal("different actual method runtime asset receipt")
         }
     })}
+}
+
+// Pure demand-census adversaries, never malformed inputs to the
+// verifier or renderer. The source test above provides the actual
+// checked Go builtin/IRLen/operand/result credential.
+func TestTypedIRFocusedMethodInvalidMetadataDemand(t *testing.T){
+    p:=&IRProgram{Types:[]IRType{{},{ID:1,Go:types.Typ[types.Invalid],Kind:IRTypeBasic,Basic:types.Invalid},
+        {ID:2,Go:types.Typ[types.Int],Kind:IRTypeBasic,Basic:types.Int}},
+        Symbols:[]IRSymbol{{},{ID:1,Name:"len",Object:types.Universe.Lookup("len"),Type:1,Kind:IRSymbolBuiltin}}}
+    f:=&IRFunction{Values:make([]IRValue,1),Places:make([]IRPlace,1),Blocks:[]IRBlock{{},
+        {ID:1,Instrs:[]IRInstr{{Op:IRLen,Symbol:1,Type:2}}}}}
+    if symbols,e:=typedIRFocusedMethodInvalidMetadataDemand(p,f,1);e!=nil||len(symbols)!=1||symbols[0]!=1{
+        t.Fatal("canonical nondemanded builtin metadata census differs",symbols,e)
+    }
+    refuse:=func(name string,mutate func(),restore func()){
+        t.Helper();mutate()
+        if _,e:=typedIRFocusedMethodInvalidMetadataDemand(p,f,1);e==nil{t.Fatal("accepted demanded invalid metadata",name)}
+        restore()
+    }
+    refuse("value",func(){f.Values=append(f.Values,IRValue{ID:1,Type:1})},func(){f.Values=f.Values[:1]})
+    refuse("place",func(){f.Places=append(f.Places,IRPlace{ID:1,Type:1})},func(){f.Places=f.Places[:1]})
+    refuse("local",func(){f.Locals=[]IRSymbolID{1}},func(){f.Locals=nil})
+    refuse("signature",func(){f.Signature=1},func(){f.Signature=0})
+    refuse("type edge",func(){p.Types[2].Elem=1},func(){p.Types[2].Elem=0})
+    refuse("instruction type",func(){f.Blocks[1].Instrs[0].Type=1},func(){f.Blocks[1].Instrs[0].Type=2})
+    refuse("non-len",func(){f.Blocks[1].Instrs[0].Op=IRLoad},func(){f.Blocks[1].Instrs[0].Op=IRLen})
 }

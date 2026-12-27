@@ -7,6 +7,7 @@ package compiler
 import (
     "bytes"
     "fmt"
+    "go/ast"
     "go/types"
     "strings"
 )
@@ -34,6 +35,11 @@ type typedIRFocusedMethodFragmentAsset struct{
     Path string `json:"path"`
     SHA256 string `json:"sha256"`
 }
+type typedIRFocusedMethodFragmentMetadataType struct{
+    Type IRTypeID `json:"type_id"`
+    CanonicalLenSymbols []IRSymbolID `json:"canonical_len_symbols"`
+    CanonicalLenUses int `json:"canonical_len_uses"`
+}
 type typedIRFocusedLocalMethodFragmentReceipt struct{
     Declaration typedIRArchiveDiagnosticSourceDeclaration `json:"declaration"`
     RustSymbol string `json:"rust_symbol"`
@@ -46,9 +52,93 @@ type typedIRFocusedLocalMethodFragmentReceipt struct{
     Results []typedIRFocusedMethodFragmentABI `json:"results"`
     Records []typedIRFocusedMethodFragmentRecord `json:"records"`
     RuntimeAssets []typedIRFocusedMethodFragmentAsset `json:"runtime_assets"`
+    MetadataOnlyTypes []typedIRFocusedMethodFragmentMetadataType `json:"metadata_only_types,omitempty"`
     ReturnedReceiverDescriptor typedIRArchiveLocalIRReturnedReceiverDescriptor `json:"returned_receiver_descriptor"`
     StartupAuthority bool `json:"startup_authority"`
     ApplicationAuthority bool `json:"application_authority"`
+}
+
+// The ordinary lowerer interns the canonical len builtin's
+// go/types Invalid marker as its symbol metadata, even though IRLen
+// carries an actual typed slice operand and int result. The ordinary
+// memory renderer consumes those physical types, not the builtin's
+// marker. Exclude only this exact nondemanded metadata type after a
+// complete physical type/symbol census; never render an invalid value.
+func typedIRFocusedMethodInvalidMetadataDemand(p *IRProgram,f *IRFunction,id IRTypeID)([]IRSymbolID,error){
+    fail:=func(reason string)([]IRSymbolID,error){return nil,fmt.Errorf("invalid method metadata type %d: %s",id,reason)}
+    if p==nil||f==nil||id==0||int(id)>=len(p.Types)||len(p.Symbols)==0||len(f.Values)==0||len(f.Places)==0||len(f.Blocks)==0{return fail("different actual metadata type")}
+    row:=p.Types[id]
+    if row.ID!=id||row.Kind!=IRTypeBasic||row.Basic!=types.Invalid||row.Go!=types.Typ[types.Invalid]{
+        return fail("not canonical Go invalid metadata")
+    }
+    for _,typ:=range p.Types[1:]{
+        if typ.Underlying==id||typ.Elem==id||typ.Key==id||typ.Receiver==id||typ.RangeSource==id||typ.RangeKey==id||typ.RangeValue==id{return fail("demanded type component")}
+        for _,t:=range typ.Params{if t==id{return fail("demanded signature parameter")}}
+        for _,t:=range typ.Results{if t==id{return fail("demanded signature result")}}
+        for _,field:=range typ.Fields{if field.Type==id{return fail("demanded record/tuple field")}}
+    }
+    if f.Signature==id{return fail("demanded method signature")}
+    demandedSymbol:=func(symbol IRSymbolID)bool{
+        return symbol!=0&&int(symbol)<len(p.Symbols)&&p.Symbols[symbol].Type==id
+    }
+    for _,symbol:=range []IRSymbolID{f.Symbol,f.Receiver,f.RangeDeferOwner}{if demandedSymbol(symbol){return fail("demanded method symbol")}}
+    for _,group:=range [][]IRSymbolID{f.Params,f.Results,f.Locals,f.Captures,f.CapturedCells}{
+        for _,symbol:=range group{if demandedSymbol(symbol){return fail("demanded method storage symbol")}}
+    }
+    for _,value:=range f.Values[1:]{if value.Type==id{return fail("demanded runtime value")}}
+    for _,place:=range f.Places[1:]{if place.Type==id||demandedSymbol(place.Symbol){return fail("demanded runtime place")}}
+    symbols:=[]IRSymbolID{}
+    allowed:=map[IRSymbolID]bool{}
+    for _,symbol:=range p.Symbols[1:]{
+        if symbol.Type!=id{continue}
+        if symbol.ID==0||symbol.Kind!=IRSymbolBuiltin||symbol.Name!="len"||symbol.Object!=types.Universe.Lookup("len")||
+            symbol.Object.Type()!=row.Go||symbol.Global||symbol.External{return fail(fmt.Sprintf("noncanonical invalid symbol metadata %d %s kind %d",symbol.ID,symbol.Name,symbol.Kind))}
+        symbols=append(symbols,symbol.ID);allowed[symbol.ID]=true
+    }
+    for _,block:=range f.Blocks[1:]{for _,op:=range block.Instrs{
+        if op.Type==id||op.DeclaringReceiver==id{return fail("demanded physical instruction type")}
+        if demandedSymbol(op.Symbol)&&(op.Op!=IRLen||!allowed[op.Symbol]){return fail("demanded non-len operation symbol")}
+        if len(op.SelectCases)!=0{return fail("unproved physical select metadata")}
+    }}
+    return symbols,nil
+}
+
+func typedIRFocusedMethodInvalidLenMetadata(p *IRProgram,f *IRFunction,root *typedIRArchiveFocusDecl,id IRTypeID)(typedIRFocusedMethodFragmentMetadataType,error){
+    out:=typedIRFocusedMethodFragmentMetadataType{Type:id,CanonicalLenSymbols:[]IRSymbolID{}}
+    symbols,err:=typedIRFocusedMethodInvalidMetadataDemand(p,f,id)
+    if err!=nil{return out,err}
+    if root==nil||root.owner==nil||root.owner.Info==nil||root.decl==nil||root.decl.Body==nil||f.File==0{
+        return out,fmt.Errorf("missing actual invalid len source metadata owner")
+    }
+    info:=root.owner.Info
+    sites:=map[IRSpan]types.Type{}
+    ast.Inspect(root.decl.Body,func(node ast.Node)bool{
+        call,ok:=node.(*ast.CallExpr);if !ok{return true}
+        name,ok:=ast.Unparen(call.Fun).(*ast.Ident)
+        if !ok||info.Uses[name]!=types.Universe.Lookup("len"){return true}
+        if len(call.Args)!=1||call.Ellipsis.IsValid()||!types.Identical(info.TypeOf(call),types.Typ[types.Int]){return true}
+        t:=info.TypeOf(call.Args[0])
+        if t!=nil{if _,ok:=t.Underlying().(*types.Slice);ok{sites[p.Span(f.File,call)]=t}}
+        return true
+    })
+    allowed:=map[IRSymbolID]bool{};for _,symbol:=range symbols{allowed[symbol]=true}
+    seen:=map[IRSpan]bool{}
+    for _,block:=range f.Blocks[1:]{for _,op:=range block.Instrs{
+        if !allowed[op.Symbol]{continue}
+        source,ok:=sites[op.Span]
+        if !ok||seen[op.Span]||op.Op!=IRLen||len(op.Inputs)!=1||len(op.Results)!=1||op.Type==0||int(op.Type)>=len(p.Types)||
+            !types.Identical(p.Types[op.Type].Go,types.Typ[types.Int])||
+            op.Inputs[0]==0||int(op.Inputs[0])>=len(f.Values)||op.Results[0]==0||int(op.Results[0])>=len(f.Values){
+            return out,fmt.Errorf("different actual checked len metadata operation")
+        }
+        input,result:=f.Values[op.Inputs[0]],f.Values[op.Results[0]]
+        if input.Type==0||int(input.Type)>=len(p.Types)||result.Type!=op.Type||
+            !types.Identical(p.Types[input.Type].Go,source){return out,fmt.Errorf("different actual checked len operand/result type")}
+        seen[op.Span]=true;out.CanonicalLenUses++
+    }}
+    if len(seen)!=len(sites){return out,fmt.Errorf("incomplete actual checked len metadata census")}
+    out.CanonicalLenSymbols=append(out.CanonicalLenSymbols,symbols...)
+    return out,nil
 }
 
 // The complete checked receiver record, including every unobserved
@@ -57,8 +147,9 @@ type typedIRFocusedLocalMethodFragmentReceipt struct{
 // not a projection of the receiver and does not grant construction or
 // emission for arbitrary Go types.
 func typedIRFocusedMethodFragmentDataTypes(l *typedIRLoader,entries map[string]*typedIRArchiveDiagnosticSourcePackage,
-    p *IRProgram,receiver types.Type,signature IRTypeID)error{
-    if l==nil||p==nil||l.c!=p.Compiler||l.sizes==nil||p.GoSizes==nil||
+    p *IRProgram,f *IRFunction,root *typedIRArchiveFocusDecl,receiver types.Type,signature IRTypeID,
+    metadata *[]typedIRFocusedMethodFragmentMetadataType)error{
+    if l==nil||p==nil||f==nil||root==nil||metadata==nil||l.c!=p.Compiler||l.sizes==nil||p.GoSizes==nil||
         l.sizes.Sizeof(types.Typ[types.Int])!=8||p.GoSizes.Sizeof(types.Typ[types.Int])!=8||p.IntBits!=64||
         len(p.Types)<=1||len(p.Types)>256{return fmt.Errorf("different bounded checked method type graph")}
     owners:=map[*types.Package]bool{}
@@ -117,6 +208,12 @@ func typedIRFocusedMethodFragmentDataTypes(l *typedIRLoader,entries map[string]*
             if row.ID!=signature{return fmt.Errorf("different actual private method signature metadata")}
             continue
         }
+        if row.Go==types.Typ[types.Invalid]{
+            evidence,err:=typedIRFocusedMethodInvalidLenMetadata(p,f,root,row.ID)
+            if err!=nil{return err}
+            *metadata=append(*metadata,evidence)
+            continue
+        }
         if !visit(row.Go,0,types.Identical(row.Go,receiver)){return fmt.Errorf("unproved private method concrete data type %s",typedIRDiagnosticTypeDisplay(row.Go))}
     }
     return nil
@@ -160,7 +257,8 @@ func typedIREmitFocusedLocalMethodFragment(l *typedIRLoader,entries map[string]*
     if err!=nil||row!=root.row{return fail("same actual complete checked method declaration")}
     if err=typedIRFocusedLocalExtent(f);err!=nil{return nil,err}
     if err=verifyTypedIRFunction(p,f);err!=nil{return nil,err}
-    if err=typedIRFocusedMethodFragmentDataTypes(l,entries,p,sig.Recv().Type(),f.Signature);err!=nil{return nil,err}
+    metadata:=[]typedIRFocusedMethodFragmentMetadataType{}
+    if err=typedIRFocusedMethodFragmentDataTypes(l,entries,p,f,root,sig.Recv().Type(),f.Signature,&metadata);err!=nil{return nil,err}
     // No stock, dynamic or deferred call, address formation, or
     // mutable projected storage enters this fragment. Verify its exact
     // returned descriptor dataflow again against the actual frame.
@@ -317,7 +415,7 @@ func typedIREmitFocusedLocalMethodFragment(l *typedIRLoader,entries map[string]*
     return &typedIRFocusedLocalMethodFragmentReceipt{Declaration:row,RustSymbol:emitter.unqualified(f.Symbol),Rust:raw,
         RustSHA256:externalSHA([]byte(raw)),TypesRust:typesRust.String(),TypesRustSHA256:externalSHA([]byte(typesRust.String())),
         Receiver:recv,Params:[]typedIRFocusedMethodFragmentABI{formal},Results:[]typedIRFocusedMethodFragmentABI{res},
-        Records:recordRows,RuntimeAssets:assets,ReturnedReceiverDescriptor:alias},nil
+        Records:recordRows,RuntimeAssets:assets,MetadataOnlyTypes:metadata,ReturnedReceiverDescriptor:alias},nil
 }
 
 func typedIRObserveFocusedLocalMethodFragment(l *typedIRLoader,entries map[string]*typedIRArchiveDiagnosticSourcePackage,
@@ -341,5 +439,6 @@ func typedIRObserveFocusedLocalMethodFragment(l *typedIRLoader,entries map[strin
         }
     }
     for _,asset:=range receipt.RuntimeAssets{if err=budget.spendReceipt(0,asset.Path,asset.SHA256);err!=nil{return refuse(err.Error())}}
+    for _,meta:=range receipt.MetadataOnlyTypes{if err=budget.spendReceipt(2+len(meta.CanonicalLenSymbols));err!=nil{return refuse(err.Error())}}
     return &typedIRArchiveLocalFragmentObservation{Status:"fragment_rendered",MethodReceipt:receipt}
 }
