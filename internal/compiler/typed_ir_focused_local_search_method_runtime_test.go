@@ -32,6 +32,7 @@ var rows=[]caseRow{
  {"last-hit",2,4294967295,nil,true},{"search-miss",2,7,nil,false},
  {"empty-map-wildcard",2,0,[]uint32{},false},{"empty-map-single-hit",2,5,[]uint32{},false},
  {"map-overrides-miss",2,7,[]uint32{8},true},{"map-overrides-hit",2,5,[]uint32{7},false},
+ {"map-index-zero-hit",2,7,[]uint32{5},true},{"map-cap-tail-miss",2,5,[]uint32{90},false},
  {"map-multiple-hit",2,0,[]uint32{0,4294967295},true},{"map-multiple-miss",2,4294967295,[]uint32{0,7},false},
 }
 func snapshot(h *base.SearchTable,keys map[uint32]struct{}) string {
@@ -102,6 +103,8 @@ fn main(){
  Row{name:"empty-map-single-hit",mode:2,target:5,keys:Some(&[]),want:false},
  Row{name:"map-overrides-miss",mode:2,target:7,keys:Some(&[8]),want:true},
  Row{name:"map-overrides-hit",mode:2,target:5,keys:Some(&[7]),want:false},
+ Row{name:"map-index-zero-hit",mode:2,target:7,keys:Some(&[5]),want:true},
+ Row{name:"map-cap-tail-miss",mode:2,target:5,keys:Some(&[90]),want:false},
  Row{name:"map-multiple-hit",mode:2,target:0,keys:Some(&[0,4294967295]),want:true},
  Row{name:"map-multiple-miss",mode:2,target:4294967295,keys:Some(&[0,7]),want:false},
  ];
@@ -120,8 +123,8 @@ fn main(){
 }
 `
 var typedIRNeutralSearchExpected=map[string]string{
-    "valid":"valid/nil-receiver false true\nvalid/nil-receiver-map false true\nvalid/nil-ids false true\nvalid/allocated-empty-ids false true\nvalid/wildcard true true\nvalid/index-zero-nonzero true true\nvalid/middle-hit true true\nvalid/last-hit true true\nvalid/search-miss false true\nvalid/empty-map-wildcard false true\nvalid/empty-map-single-hit false true\nvalid/map-overrides-miss true true\nvalid/map-overrides-hit false true\nvalid/map-multiple-hit true true\nvalid/map-multiple-miss false true\n",
-    "explicit":"explicit/nil-receiver false true\nexplicit/nil-receiver-map false true\nexplicit/nil-ids false true\nexplicit/allocated-empty-ids false true\nexplicit/wildcard true true\nexplicit/index-zero-nonzero true true\nexplicit/middle-hit true true\nexplicit/last-hit true true\nexplicit/search-miss false true\nexplicit/empty-map-wildcard false true\nexplicit/empty-map-single-hit false true\nexplicit/map-overrides-miss true true\nexplicit/map-overrides-hit false true\nexplicit/map-multiple-hit true true\nexplicit/map-multiple-miss false true\n",
+    "valid":"valid/nil-receiver false true\nvalid/nil-receiver-map false true\nvalid/nil-ids false true\nvalid/allocated-empty-ids false true\nvalid/wildcard true true\nvalid/index-zero-nonzero true true\nvalid/middle-hit true true\nvalid/last-hit true true\nvalid/search-miss false true\nvalid/empty-map-wildcard false true\nvalid/empty-map-single-hit false true\nvalid/map-overrides-miss true true\nvalid/map-overrides-hit false true\nvalid/map-index-zero-hit true true\nvalid/map-cap-tail-miss false true\nvalid/map-multiple-hit true true\nvalid/map-multiple-miss false true\n",
+    "explicit":"explicit/nil-receiver false true\nexplicit/nil-receiver-map false true\nexplicit/nil-ids false true\nexplicit/allocated-empty-ids false true\nexplicit/wildcard true true\nexplicit/index-zero-nonzero true true\nexplicit/middle-hit true true\nexplicit/last-hit true true\nexplicit/search-miss false true\nexplicit/empty-map-wildcard false true\nexplicit/empty-map-single-hit false true\nexplicit/map-overrides-miss true true\nexplicit/map-overrides-hit false true\nexplicit/map-index-zero-hit true true\nexplicit/map-cap-tail-miss false true\nexplicit/map-multiple-hit true true\nexplicit/map-multiple-miss false true\n",
 }
 
 type typedIRNeutralSearchRuntime struct{
@@ -249,7 +252,7 @@ func typedIRPrepareNeutralSearchRuntime(t *testing.T,workspace,moduleSource,item
     if typedIRNeutralSearchBinary(t,binary)!=pin{t.Fatal("different native executable custody")}
     rows:=map[string][]byte{"valid":bytes.Clone(stdout[:len(typedIRNeutralSearchExpected["valid"])]),
         "explicit":bytes.Clone(stdout[len(typedIRNeutralSearchExpected["valid"]):])}
-    t.Logf("actual isolated neutral native: 30 rows, %d bytes, SHA %s",len(stdout),externalSHA(stdout))
+    t.Logf("actual isolated neutral native: 34 rows, %d bytes, SHA %s",len(stdout),externalSHA(stdout))
     return &typedIRNeutralSearchRuntime{root:root,rustc:rustc,cc:tools["cc"],rustEnv:rustEnv,nativeRows:rows,
         nativeRoot:native,nativeBinary:binary,nativePin:pin,nativeFiles:files,private:private,linkTools:tools,linkPins:pins}
 }
@@ -358,6 +361,6 @@ func(q *typedIRNeutralSearchRuntime)run(t *testing.T,label string,r *typedIRFocu
             if err!=nil||actual!=path||typedIRNeutralSearchBinary(t,path)!=q.linkPins[name]{t.Fatal("different actual private linker tool custody",name)}
         }
         if _,err:=os.Lstat(filepath.Join(q.private,"go"));!os.IsNotExist(err){t.Fatal("unexpected Go in private Rust PATH")}
-        t.Logf("actual generated neutral %s %s parity: 15 rows, %d bytes SHA %s",label,profile.name,len(stdout),externalSHA(stdout))
+        t.Logf("actual generated neutral %s %s parity: 17 rows, %d bytes SHA %s",label,profile.name,len(stdout),externalSHA(stdout))
     }
 }
