@@ -1,0 +1,126 @@
+{
+  "schema": "rg-retained-generated-two-owner-byte-source-provenance/v1",
+  "source_proof_head": "3b7936096621443e294d8adb66adef82e296b4a5",
+  "source_proof_tree": "d158b54bd5cdff1eb3a9618e2fe88075f6969f05",
+  "source_compiler_parent": "ef6f941842c1e9471236bfb581fd10ec83fa3873",
+  "source_proof_pr": 1815,
+  "source_run": 52159330850,
+  "source_job": 161288312464,
+  "artifact_id": 17995387572,
+  "artifact_bytes": 1481534,
+  "artifact_sha256": "f6889ebcaeb300509d9e5715aef2404e9f4e53447d5e2c030383ba0db128b5fe",
+  "source_result_sha256": "c1456baaa1c706ce8d8bc7ae21a80f404d3678f23e7f28c36a1fbb86f672600f",
+  "diagnostics_bytes": 10016420,
+  "diagnostics_sha256": "e4bde59c14f3e4a145683d317a7f89d9b5c26ea31bd24babba06432f4cb85837",
+  "raw_zip_preserved": false,
+  "generated_files": {
+    "child.rs": {
+      "bytes": 7333,
+      "sha256": "014f540e46d23d8094a87533ce15c9c575b5ff05575153d696acd82e306f01dd"
+    },
+    "fragment.json": {
+      "bytes": 16959,
+      "sha256": "69c73eae163dba879289ffe0b091489ad99f340a4db322858bc680dbabb310e7"
+    },
+    "go_callable.rs": {
+      "bytes": 4908,
+      "sha256": "c762a4579af4355b5392d1b4ba2e1aa5988bc5bfdd454cc69955a17d41544a90"
+    },
+    "go_memory.rs": {
+      "bytes": 29410,
+      "sha256": "5257aadd85c53147559d9b7577afa280a0b8da36c96d17300e4ae3cd87154523"
+    },
+    "go_memory_types.rs": {
+      "bytes": 82,
+      "sha256": "d55f942bc32dc99a9f8659001dbfbe5ef20050f4fadeb5ba48d2bd36ab56f2e1"
+    },
+    "heap-profile.json": {
+      "bytes": 850,
+      "sha256": "f58518d4f11c8faade3aeb6788e9462f19a6c48799ca4206756e9efb924472c6"
+    },
+    "public-source-bundle.json": {
+      "bytes": 53913,
+      "sha256": "2056e5cc998802c2dfcba684e83a1bcc9657526390a81dc3d0c53f8cca434022"
+    },
+    "root.rs": {
+      "bytes": 1859,
+      "sha256": "472ea30cd5cd9e4c9ed7b738aa05396dc569dc7e06aa6dfed5542ffb0a06b732"
+    }
+  },
+  "public_manifest_chunk_count": 18,
+  "public_manifest_sha256": "2056e5cc998802c2dfcba684e83a1bcc9657526390a81dc3d0c53f8cca434022",
+  "source_only_outcome": "original_two_owner_byte_functions_fragment_rendered_no_execution",
+  "source_compiler_original_app_executed": false,
+  "source_compiler_native_executed": false,
+  "source_compiler_rust_executed": false,
+  "original_source": {
+    "commit": "2981ed978647a4c197912596e2581eec663cd9fd",
+    "tree": "71db458e2a0bdf346cfcc62423a7fa4d40a7d608",
+    "root": {
+      "body_sha256": "78174d1b23e3c5bb206abff186808893e4c8f120a7651e28f309a46910d0f5ed",
+      "column": 6,
+      "declaration_sha256": "4f522d7eb0ace54c6b6fa88a13c3f0091152e2ed56eacec456ecf803efa6c9de",
+      "function": "appendValueLogSummaryAAD",
+      "generic": false,
+      "go_end": 3456,
+      "go_file": "internal/valuelog/vptr_summary.go",
+      "go_file_version": "go1.26.0",
+      "go_sha256": "912da1c1cfa8077cecf6336849b09ee5135d139a2703a0b446c2da3177396b04",
+      "go_signature": "func(dst []byte, fileID uint32, frameOffset uint64) []byte",
+      "go_start": 3265,
+      "id": "go.func/v1:treedb.dev/internal/valuelog#appendValueLogSummaryAAD",
+      "line": 117,
+      "role": "function",
+      "status": "source_checked_unprobed"
+    },
+    "child": {
+      "body_sha256": "70dcafb5106aa8baf45af7c4296e55f91721d18d2b9b736d5ad27b32e452e2f5",
+      "column": 6,
+      "declaration_sha256": "156505ea470ce59ef01d846bb3d1b472eb06bef718c045a7ec8fd1b49d156a2d",
+      "function": "AppendValueLogAAD",
+      "generic": false,
+      "go_end": 8958,
+      "go_file": "internal/crypto/frame_cipher.go",
+      "go_file_version": "go1.26.0",
+      "go_sha256": "0d3629842b4307a12b7acb6ccd69c2bea62b5a44b5f4ef5bb0cd9ab2584a22c1",
+      "go_signature": "func(dst []byte, fileID uint32, frameOffset uint64) []byte",
+      "go_start": 8527,
+      "id": "go.func/v1:treedb.dev/internal/crypto#AppendValueLogAAD",
+      "line": 299,
+      "role": "function",
+      "status": "source_checked_unprobed"
+    },
+    "constant": {
+      "End": 318,
+      "Name": "valuePtrSummaryAADTag",
+      "Owner": "go.func/v1:treedb.dev/internal/valuelog#appendValueLogSummaryAAD",
+      "SHA256": "b8bb4d8a85ab0347b3046b03bd49dcd323e9bfd64636a18660c5410b9a04b91e",
+      "Start": 273,
+      "Use": {
+        "go_end": 3450,
+        "go_start": 3429,
+        "known": true
+      },
+      "Value": "\"vptr-summary-v1\""
+    }
+  },
+  "selected_local_tree": {
+    "roster_sha256": "55c5fb1b050f40536d66cc6a06e495a462001e967bdff9b189c45bc169df8875",
+    "selected_local_files": 317,
+    "tracked_files": 315,
+    "tracked_source_bytes": 4334205
+  },
+  "checked": {
+    "owners": 74,
+    "declarations": 10539
+  },
+  "scope": "Exact public generated source bytes reconstructed from successful source job's bounded digest-verified chunks. This directory preserves generated text, manifest, and runtime source assets, not the original raw ZIP, native executable, full diagnostics, or a reproduction of application execution. Runtime qualification is a separate artifact-only step; this provenance does not claim runtime parity.",
+  "normal_source_gate": {
+    "run": 52159330745,
+    "core_A_job": 161288313014,
+    "core_A_go_test_roots": 1127,
+    "core_A_skipped": 0,
+    "status": "all_applicable_success",
+    "raw_line": "2026-12-27T19:31:06.2164616Z 1127 Go test roots passed; 0 skipped"
+  }
+}

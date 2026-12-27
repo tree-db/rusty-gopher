@@ -1,0 +1,204 @@
+{
+  "application_authority": false,
+  "bodies": [
+    {
+      "declaration": {
+        "body_sha256": "78174d1b23e3c5bb206abff186808893e4c8f120a7651e28f309a46910d0f5ed",
+        "column": 6,
+        "declaration_sha256": "4f522d7eb0ace54c6b6fa88a13c3f0091152e2ed56eacec456ecf803efa6c9de",
+        "function": "appendValueLogSummaryAAD",
+        "generic": false,
+        "go_end": 3456,
+        "go_file": "internal/valuelog/vptr_summary.go",
+        "go_file_version": "go1.26.0",
+        "go_sha256": "912da1c1cfa8077cecf6336849b09ee5135d139a2703a0b446c2da3177396b04",
+        "go_signature": "func(dst []byte, fileID uint32, frameOffset uint64) []byte",
+        "go_start": 3265,
+        "id": "go.func/v1:treedb.dev/internal/valuelog#appendValueLogSummaryAAD",
+        "line": 117,
+        "role": "function",
+        "status": "source_checked_unprobed"
+      },
+      "package_module": "ir_pkg_2_g_valuelog",
+      "params": [
+        {
+          "go_name": "dst",
+          "go_type": "[]byte",
+          "rust_type": "crate::go_memory::Slice<u8>"
+        },
+        {
+          "go_name": "fileID",
+          "go_type": "uint32",
+          "rust_type": "u32"
+        },
+        {
+          "go_name": "frameOffset",
+          "go_type": "uint64",
+          "rust_type": "u64"
+        }
+      ],
+      "result": {
+        "go_name": "",
+        "go_type": "[]byte",
+        "rust_type": "crate::go_memory::Slice<u8>"
+      },
+      "rust_fragment": "pub fn s_1_g_appendValueLogSummaryAAD(mut v_2_g_dst: crate::go_memory::Slice<u8>, mut v_3_g_fileID: u32, mut v_4_g_frameOffset: u64) -> crate::go_memory::Slice<u8> {\nlet mut v_2_g_dst = crate::go_memory::Place::new(v_2_g_dst);\nlet mut v_3_g_fileID = crate::go_memory::Place::new(v_3_g_fileID);\nlet mut v_4_g_frameOffset = crate::go_memory::Place::new(v_4_g_frameOffset);\nlet mut v_5_g_: crate::go_memory::Place<crate::go_memory::Slice<u8>> = crate::go_memory::Place::new(<crate::go_memory::Slice<u8>>::default());\nlet mut t_1: crate::go_memory::Slice<u8> = <crate::go_memory::Slice<u8>>::default();\nlet mut t_2: u32 = 0;\nlet mut t_3: u64 = 0;\nlet mut t_4: crate::go_memory::Slice<u8> = <crate::go_memory::Slice<u8>>::default();\nlet mut t_5: crate::go_memory::Slice<u8> = <crate::go_memory::Slice<u8>>::default();\nlet mut t_6: Vec<u8> = Vec::new();\nlet mut t_7: crate::go_memory::Slice<u8> = <crate::go_memory::Slice<u8>>::default();\nlet mut pc: u32 = 1;\nloop {\nmatch pc {\n1 => {\nt_1 = (v_2_g_dst).load();\n\nt_2 = (v_3_g_fileID).load();\n\nt_3 = (v_4_g_frameOffset).load();\n\nt_4 = crate::ir_pkg_1_g_crypto::s_6_g_AppendValueLogAAD(t_1.clone(), t_2.clone(), t_3.clone());\n(v_2_g_dst).store((t_4).clone());\n\nt_5 = (v_2_g_dst).load();\n\nt_6 = b\"vptr-summary-v1\".to_vec();\nt_7 = (t_5).clone().append_values((t_6).clone(), |old, new_len| crate::go_memory::qualified_heap_capacity(old, new_len, 1, false, &[0, 8, 16, 24, 32, 48, 64, 80, 96, 112, 128, 144, 160, 176, 192, 208, 224, 240, 256, 288, 320, 352, 384, 416, 448, 480, 512, 576, 640, 704, 768, 896, 1024, 1152, 1280, 1408, 1536, 1792, 2048, 2304, 2688, 3072, 3200, 3456, 4096, 4864, 5376, 6144, 6528, 6784, 6912, 8192, 9472, 9728, 10240, 10880, 12288, 13568, 14336, 16384, 18432, 19072, 20480, 21760, 24576, 27264, 28672, 32768]));\n\nreturn t_7.clone();\n}\n_ => unreachable!(\"invalid Go IR program counter\"),\n}\n}\n}\n",
+      "rust_sha256": "472ea30cd5cd9e4c9ed7b738aa05396dc569dc7e06aa6dfed5542ffb0a06b732",
+      "rust_symbol": "s_1_g_appendValueLogSummaryAAD"
+    },
+    {
+      "declaration": {
+        "body_sha256": "70dcafb5106aa8baf45af7c4296e55f91721d18d2b9b736d5ad27b32e452e2f5",
+        "column": 6,
+        "declaration_sha256": "156505ea470ce59ef01d846bb3d1b472eb06bef718c045a7ec8fd1b49d156a2d",
+        "function": "AppendValueLogAAD",
+        "generic": false,
+        "go_end": 8958,
+        "go_file": "internal/crypto/frame_cipher.go",
+        "go_file_version": "go1.26.0",
+        "go_sha256": "0d3629842b4307a12b7acb6ccd69c2bea62b5a44b5f4ef5bb0cd9ab2584a22c1",
+        "go_signature": "func(dst []byte, fileID uint32, frameOffset uint64) []byte",
+        "go_start": 8527,
+        "id": "go.func/v1:treedb.dev/internal/crypto#AppendValueLogAAD",
+        "line": 299,
+        "role": "function",
+        "status": "source_checked_unprobed"
+      },
+      "package_module": "ir_pkg_1_g_crypto",
+      "params": [
+        {
+          "go_name": "dst",
+          "go_type": "[]byte",
+          "rust_type": "crate::go_memory::Slice<u8>"
+        },
+        {
+          "go_name": "fileID",
+          "go_type": "uint32",
+          "rust_type": "u32"
+        },
+        {
+          "go_name": "frameOffset",
+          "go_type": "uint64",
+          "rust_type": "u64"
+        }
+      ],
+      "result": {
+        "go_name": "",
+        "go_type": "[]byte",
+        "rust_type": "crate::go_memory::Slice<u8>"
+      },
+      "rust_fragment": "pub fn s_6_g_AppendValueLogAAD(mut v_7_g_dst: crate::go_memory::Slice<u8>, mut v_8_g_fileID: u32, mut v_9_g_frameOffset: u64) -> crate::go_memory::Slice<u8> {\nlet mut v_7_g_dst = crate::go_memory::Place::new(v_7_g_dst);\nlet mut v_8_g_fileID = crate::go_memory::Place::new(v_8_g_fileID);\nlet mut v_9_g_frameOffset = crate::go_memory::Place::new(v_9_g_frameOffset);\nlet mut v_10_g_: crate::go_memory::Place<crate::go_memory::Slice<u8>> = crate::go_memory::Place::new(<crate::go_memory::Slice<u8>>::default());\nlet mut v_12_g_base: crate::go_memory::Place<i64> = crate::go_memory::Place::new(0);\nlet mut v_15_g_grown: crate::go_memory::Place<crate::go_memory::Slice<u8>> = crate::go_memory::Place::new(<crate::go_memory::Slice<u8>>::default());\nlet mut t_1: crate::go_memory::Slice<u8> = <crate::go_memory::Slice<u8>>::default();\nlet mut t_2: i64 = 0;\nlet mut t_3: crate::go_memory::Slice<u8> = <crate::go_memory::Slice<u8>>::default();\nlet mut t_4: i64 = 0;\nlet mut t_5: i64 = 0;\nlet mut t_6: i64 = 0;\nlet mut t_7: i64 = 0;\nlet mut t_8: bool = false;\nlet mut t_9: i64 = 0;\nlet mut t_10: i64 = 0;\nlet mut t_11: i64 = 0;\nlet mut t_12: i64 = 0;\nlet mut t_13: crate::go_memory::Slice<u8> = <crate::go_memory::Slice<u8>>::default();\nlet mut t_14: crate::go_memory::Slice<u8> = <crate::go_memory::Slice<u8>>::default();\nlet mut t_15: crate::go_memory::Slice<u8> = <crate::go_memory::Slice<u8>>::default();\nlet mut t_16: crate::go_memory::Slice<u8> = <crate::go_memory::Slice<u8>>::default();\nlet mut t_17: crate::go_memory::Slice<u8> = <crate::go_memory::Slice<u8>>::default();\nlet mut t_18: i64 = 0;\nlet mut t_19: i64 = 0;\nlet mut t_20: i64 = 0;\nlet mut t_21: crate::go_memory::Slice<u8> = <crate::go_memory::Slice<u8>>::default();\nlet mut t_22: crate::go_memory::Slice<u8> = <crate::go_memory::Slice<u8>>::default();\nlet mut t_23: i64 = 0;\nlet mut t_24: i64 = 0;\nlet mut t_25: i64 = 0;\nlet mut t_26: u8 = 0;\nlet mut t_27: crate::go_memory::Slice<u8> = <crate::go_memory::Slice<u8>>::default();\nlet mut t_28: i64 = 0;\nlet mut t_29: i64 = 0;\nlet mut t_30: i64 = 0;\nlet mut t_31: u8 = 0;\nlet mut t_32: crate::go_memory::Slice<u8> = <crate::go_memory::Slice<u8>>::default();\nlet mut t_33: i64 = 0;\nlet mut t_34: i64 = 0;\nlet mut t_35: i64 = 0;\nlet mut t_36: u8 = 0;\nlet mut t_37: crate::go_memory::Slice<u8> = <crate::go_memory::Slice<u8>>::default();\nlet mut t_38: i64 = 0;\nlet mut t_39: i64 = 0;\nlet mut t_40: i64 = 0;\nlet mut t_41: u8 = 0;\nlet mut t_42: crate::go_memory_types::Record_11 = <crate::go_memory_types::Record_11>::default();\nlet mut t_43: crate::go_callable::Func<(crate::go_memory::Slice<u8>, u32), ()> = crate::go_callable::Func::default();\nlet mut t_44: crate::go_memory::Slice<u8> = <crate::go_memory::Slice<u8>>::default();\nlet mut t_45: i64 = 0;\nlet mut t_46: i64 = 0;\nlet mut t_47: i64 = 0;\nlet mut t_48: i64 = 0;\nlet mut t_49: i64 = 0;\nlet mut t_50: i64 = 0;\nlet mut t_51: crate::go_memory::Slice<u8> = <crate::go_memory::Slice<u8>>::default();\nlet mut t_52: u32 = 0;\nlet mut t_53: crate::go_memory_types::Record_11 = <crate::go_memory_types::Record_11>::default();\nlet mut t_54: crate::go_callable::Func<(crate::go_memory::Slice<u8>, u64), ()> = crate::go_callable::Func::default();\nlet mut t_55: crate::go_memory::Slice<u8> = <crate::go_memory::Slice<u8>>::default();\nlet mut t_56: i64 = 0;\nlet mut t_57: i64 = 0;\nlet mut t_58: i64 = 0;\nlet mut t_59: i64 = 0;\nlet mut t_60: i64 = 0;\nlet mut t_61: i64 = 0;\nlet mut t_62: crate::go_memory::Slice<u8> = <crate::go_memory::Slice<u8>>::default();\nlet mut t_63: u64 = 0;\nlet mut t_64: crate::go_memory::Slice<u8> = <crate::go_memory::Slice<u8>>::default();\nlet mut pc: u32 = 1;\nloop {\nmatch pc {\n1 => {\nt_1 = (v_7_g_dst).load();\n\nt_2 = (t_1).len();\n\nv_12_g_base = crate::go_memory::Place::new(<i64>::default());\n\n(v_12_g_base).store((t_2).clone());\n\nt_3 = (v_7_g_dst).load();\n\nt_4 = (t_3).cap();\n\nt_5 = (v_12_g_base).load();\n\nt_6 = (16i64);\nt_7 = t_5.wrapping_add(t_6);\nt_8 = (t_4 < t_7);\npc = if t_8 { 2 } else { 3 };\n}\n2 => {\nt_9 = (v_12_g_base).load();\n\nt_10 = (v_12_g_base).load();\n\nt_11 = (16i64);\nt_12 = t_10.wrapping_add(t_11);\nt_13 = crate::go_memory::Slice::make(i64::try_from(t_9.clone()).unwrap_or(-1), i64::try_from(t_12.clone()).unwrap_or(-1));\n\nv_15_g_grown = crate::go_memory::Place::new(<crate::go_memory::Slice<u8>>::default());\n\n(v_15_g_grown).store((t_13).clone());\n\nt_14 = (v_15_g_grown).load();\n\nt_15 = (v_7_g_dst).load();\n\nlet _ = (t_14).copy_from(&(t_15));\n\nt_16 = (v_15_g_grown).load();\n\n(v_7_g_dst).store((t_16).clone());\n\npc = 4;\n}\n3 => {\npc = 4;\n}\n4 => {\nt_17 = (v_7_g_dst).load();\n\nt_18 = (v_12_g_base).load();\n\nt_19 = (16i64);\nt_20 = t_18.wrapping_add(t_19);\nt_21 = (t_17).view(None, Some(i64::try_from(t_20.clone()).unwrap_or(-1)), None);\n\n(v_7_g_dst).store((t_21).clone());\n\nt_22 = (v_7_g_dst).load();\n\nt_23 = (v_12_g_base).load();\n\nt_24 = (0i64);\nt_25 = t_23.wrapping_add(t_24);\nt_26 = (118u8);\n((t_22).index_place(i64::try_from(t_25.clone()).unwrap_or(-1))).store((t_26).clone());\n\nt_27 = (v_7_g_dst).load();\n\nt_28 = (v_12_g_base).load();\n\nt_29 = (1i64);\nt_30 = t_28.wrapping_add(t_29);\nt_31 = (108u8);\n((t_27).index_place(i64::try_from(t_30.clone()).unwrap_or(-1))).store((t_31).clone());\n\nt_32 = (v_7_g_dst).load();\n\nt_33 = (v_12_g_base).load();\n\nt_34 = (2i64);\nt_35 = t_33.wrapping_add(t_34);\nt_36 = (111u8);\n((t_32).index_place(i64::try_from(t_35.clone()).unwrap_or(-1))).store((t_36).clone());\n\nt_37 = (v_7_g_dst).load();\n\nt_38 = (v_12_g_base).load();\n\nt_39 = (3i64);\nt_40 = t_38.wrapping_add(t_39);\nt_41 = (103u8);\n((t_37).index_place(i64::try_from(t_40.clone()).unwrap_or(-1))).store((t_41).clone());\n\nt_42 = <crate::go_memory_types::Record_11>::default();\n\nt_43 = { let receiver = (t_42).clone(); crate::go_callable::Func::<(crate::go_memory::Slice<u8>, u32,),()>::new(move |args: (crate::go_memory::Slice<u8>, u32,)| -> () { let _ = &receiver; let _ = args.0.get(3); let bytes = args.1.to_le_bytes(); for (i, byte) in bytes.into_iter().enumerate() { args.0.set(i as i64, byte); } }) };\n\nt_44 = (v_7_g_dst).load();\n\nt_45 = (v_12_g_base).load();\n\nt_46 = (4i64);\nt_47 = t_45.wrapping_add(t_46);\nt_48 = (v_12_g_base).load();\n\nt_49 = (8i64);\nt_50 = t_48.wrapping_add(t_49);\nt_51 = (t_44).view(Some(i64::try_from(t_47.clone()).unwrap_or(-1)), Some(i64::try_from(t_50.clone()).unwrap_or(-1)), None);\n\nt_52 = (v_8_g_fileID).load();\n\nlet _ = t_43.call_or((t_51.clone(), t_52.clone()), crate::go_callable::nil_call);\n\nt_53 = <crate::go_memory_types::Record_11>::default();\n\nt_54 = { let receiver = (t_53).clone(); crate::go_callable::Func::<(crate::go_memory::Slice<u8>, u64,),()>::new(move |args: (crate::go_memory::Slice<u8>, u64,)| -> () { let _ = &receiver; let _ = args.0.get(7); let bytes = args.1.to_le_bytes(); for (i, byte) in bytes.into_iter().enumerate() { args.0.set(i as i64, byte); } }) };\n\nt_55 = (v_7_g_dst).load();\n\nt_56 = (v_12_g_base).load();\n\nt_57 = (8i64);\nt_58 = t_56.wrapping_add(t_57);\nt_59 = (v_12_g_base).load();\n\nt_60 = (16i64);\nt_61 = t_59.wrapping_add(t_60);\nt_62 = (t_55).view(Some(i64::try_from(t_58.clone()).unwrap_or(-1)), Some(i64::try_from(t_61.clone()).unwrap_or(-1)), None);\n\nt_63 = (v_9_g_frameOffset).load();\n\nlet _ = t_54.call_or((t_62.clone(), t_63.clone()), crate::go_callable::nil_call);\n\nt_64 = (v_7_g_dst).load();\n\nreturn t_64.clone();\n}\n_ => unreachable!(\"invalid Go IR program counter\"),\n}\n}\n}\n",
+      "rust_sha256": "014f540e46d23d8094a87533ce15c9c575b5ff05575153d696acd82e306f01dd",
+      "rust_symbol": "s_6_g_AppendValueLogAAD"
+    }
+  ],
+  "heap_profile": "go1.26.3-linux-amd64-v1-heap",
+  "heap_receipt": "{\n  \"profile\": \"go1.26.3-linux-amd64-v1-heap\",\n  \"oracle_go_flag\": \"-gcflags=all=-d=variablemakethreshold=0\",\n  \"go_source_sha256\": {\n    \"cmd/compile/internal/base/flag.go\": \"796554ec94a3b6eae434ba0cacb4b5cf74c15b6323c593e71e4c818b44015c73\",\n    \"cmd/compile/internal/ssagen/ssa.go\": \"d83c6e8be402c91de44bd628edf3246478d4dc67ac08a11593c034e39355adbe\",\n    \"internal/runtime/gc/malloc.go\": \"889e4ee48345fd246b261a9352a0f8b9deb2c595ab59629c0ca70f7eaf06462c\",\n    \"internal/runtime/gc/sizeclasses.go\": \"7626b00bbb416c25c5279b29aa73a072d74ace3444e58b178a6ff855a2deec2c\",\n    \"runtime/malloc.go\": \"67e74184452cc6cb5bedee04fbbd6f395822e1cffbb4f91ad4a484796d7f021f\",\n    \"runtime/msize.go\": \"0164d15295726608812842b429e241f553a314985a7c6aa48cb1ad24346a52dd\",\n    \"runtime/slice.go\": \"90e3cf05f3c055780fe5b8b9b1cdda27dbc5a4956c49c152fd8935b0c96375e0\"\n  }\n}\n",
+  "heap_receipt_sha256": "f58518d4f11c8faade3aeb6788e9462f19a6c48799ca4206756e9efb924472c6",
+  "records": [
+    {
+      "go_owner": "encoding/binary",
+      "go_type": "encoding/binary.littleEndian",
+      "rust_name": "Record_11",
+      "rust_sha256": "d55f942bc32dc99a9f8659001dbfbe5ef20050f4fadeb5ba48d2bd36ab56f2e1"
+    }
+  ],
+  "runtime_assets": [
+    {
+      "path": "go_memory.rs",
+      "sha256": "5257aadd85c53147559d9b7577afa280a0b8da36c96d17300e4ae3cd87154523"
+    },
+    {
+      "path": "go_callable.rs",
+      "sha256": "c762a4579af4355b5392d1b4ba2e1aa5988bc5bfdd454cc69955a17d41544a90"
+    }
+  ],
+  "rust_types": "#[allow(non_camel_case_types)]\n#[derive(Clone, Default)]\npub struct Record_11 {\n}\n",
+  "rust_types_sha256": "d55f942bc32dc99a9f8659001dbfbe5ef20050f4fadeb5ba48d2bd36ab56f2e1",
+  "schema": "go2rust-focused-private-two-owner-byte-fragment/v1",
+  "startup_authority": false,
+  "stock_calls": [
+    {
+      "block": 4,
+      "callable": 43,
+      "frame": 2,
+      "index": 41,
+      "inputs": [
+        51,
+        52
+      ],
+      "instance": 3,
+      "little": true,
+      "receiver_place": 27,
+      "receiver_symbol": 19,
+      "receiver_value": 42,
+      "site": {
+        "call_sha256": "ffe00f6ee160115aa9def4492b0ea09408ee3bfed4bd5ac3bdbd24c7b09c4ccc",
+        "go_end": 8879,
+        "go_file": "internal/crypto/frame_cipher.go",
+        "go_sha256": "0d3629842b4307a12b7acb6ccd69c2bea62b5a44b5f4ef5bb0cd9ab2584a22c1",
+        "go_start": 8822,
+        "invocation": "call",
+        "kind": "opaque_callable",
+        "owner": "go.func/v1:treedb.dev/internal/crypto#AppendValueLogAAD",
+        "receiver": "encoding/binary.littleEndian",
+        "selection": [
+          4
+        ],
+        "target_name": "PutUint32",
+        "target_package": "encoding/binary"
+      },
+      "symbol": 18,
+      "width": 4
+    },
+    {
+      "block": 4,
+      "callable": 54,
+      "frame": 2,
+      "index": 53,
+      "inputs": [
+        62,
+        63
+      ],
+      "instance": 4,
+      "little": true,
+      "receiver_place": 32,
+      "receiver_symbol": 19,
+      "receiver_value": 53,
+      "site": {
+        "call_sha256": "39c3e79831777ebf947ca588a4d035b169b3864cb21865e3b8b357690f5b38fd",
+        "go_end": 8944,
+        "go_file": "internal/crypto/frame_cipher.go",
+        "go_sha256": "0d3629842b4307a12b7acb6ccd69c2bea62b5a44b5f4ef5bb0cd9ab2584a22c1",
+        "go_start": 8881,
+        "invocation": "call",
+        "kind": "opaque_callable",
+        "owner": "go.func/v1:treedb.dev/internal/crypto#AppendValueLogAAD",
+        "receiver": "encoding/binary.littleEndian",
+        "selection": [
+          7
+        ],
+        "target_name": "PutUint64",
+        "target_package": "encoding/binary"
+      },
+      "symbol": 20,
+      "width": 8
+    }
+  ],
+  "stock_compiled_go_files": [
+    "binary.go",
+    "native_endian_little.go",
+    "varint.go"
+  ],
+  "stock_selected_go_files": [
+    "binary.go",
+    "native_endian_little.go",
+    "varint.go"
+  ],
+  "stock_source_sha256": {
+    "binary.go": "fc4fab16ee184c5eaafb75c2e2b8728c9dd04228f96ec8d394c9d3110f9c91df",
+    "native_endian_big.go": "cc0412aa902ef8de399d5ba772663cc8a3eed50716584fbec004d1259eceabf8",
+    "native_endian_little.go": "b031ac2a0198ad9091aba55eaea935b258fac69e2025502aa3d50f194c12918f",
+    "varint.go": "8dfcb2f0eb8b854d275a0f8facff7ce68b206a56e7d3a3bde0a379c2433f5726"
+  }
+}
