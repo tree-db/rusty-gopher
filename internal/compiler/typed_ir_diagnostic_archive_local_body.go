@@ -130,6 +130,7 @@ type typedIRArchiveDiagnosticLocalBodyReport struct {
     ReturnedReceiverDescriptors []typedIRArchiveLocalIRReturnedReceiverDescriptor `json:"returned_receiver_descriptors,omitempty"`
     Fragment *typedIRArchiveLocalFragmentObservation `json:"fragment,omitempty"`
     MethodClosure *typedIRArchiveLocalMethodClosureReport `json:"method_closure,omitempty"`
+    FunctionClosure *typedIRArchiveLocalFunctionClosureReport `json:"function_closure,omitempty"`
     closureSymbolCustody *typedIRArchiveClosureSymbolCustody // private checked objects, never serialized
     EndianAppend *typedIRArchiveLocalEndianAppendReceipt `json:"endian_append,omitempty"`
 }
@@ -220,8 +221,10 @@ type typedIRArchiveFocusLocalScope struct {
     program *IRProgram
     root *typedIRArchiveFocusDecl
     methodClosure *typedIRArchiveFocusMethodClosure // exact alternate two-method source-only diagnostic
+    ownerRegistry *typedIRArchiveFocusOwnerRegistry // finite checked cross-owner function source-only diagnostic
 }
 func(s *typedIRArchiveFocusLocalScope)matches(order []*Package,roots []typedIRRoot)bool{
+    if s!=nil&&s.ownerRegistry!=nil{return s.ownerRegistry.matches(s,order,roots)}
     if s==nil||s.program==nil||s.root==nil||s.root.owner==nil||s.root.owner.Info==nil||
         s.root.decl==nil||s.root.decl.Body==nil||s.root.origin==nil||
         len(order)!=1||order[0]!=s.root.owner||len(roots)!=1||roots[0].Func!=s.root.origin||len(roots[0].TypeArgs)!=0||
@@ -237,6 +240,7 @@ func(s *typedIRArchiveFocusLocalScope)matches(order []*Package,roots []typedIRRo
     return err==nil&&(s.methodClosure==nil||s.methodClosure.matches(s.root))
 }
 func(s *typedIRArchiveFocusLocalScope) checkedDeclarations()[]*typedIRArchiveFocusDecl{
+    if s.ownerRegistry!=nil{return s.ownerRegistry.declarations}
     if s.methodClosure!=nil{return []*typedIRArchiveFocusDecl{s.root,s.methodClosure.child}}
     return []*typedIRArchiveFocusDecl{s.root}
 }
@@ -244,7 +248,7 @@ func(s *typedIRArchiveFocusLocalScope) checkedDeclarations()[]*typedIRArchiveFoc
 // The focused method probe may consume only this exact private
 // nonstartup graph, never a fabricated ordinary concrete root.
 func(s *typedIRArchiveFocusLocalScope)matchesBoundMethod(p *IRProgram,b *typedIRInstanceBindings,origin *types.Func)bool{
-    if s==nil||s.methodClosure!=nil||s.program!=p||p==nil||b==nil||b.Program!=p||b.Graph==nil||s.root==nil||s.root.origin!=origin||
+    if s==nil||s.methodClosure!=nil||s.ownerRegistry!=nil||s.program!=p||p==nil||b==nil||b.Program!=p||b.Graph==nil||s.root==nil||s.root.origin!=origin||
         p.Entry!=0||len(p.InitPackages)!=0||len(p.Functions)!=1||len(p.Packages)!=2||
         p.SourcePackage(1)!=s.root.owner||len(p.Files)!=2||p.Files[1].AST!=s.root.file||
         p.manualPlan!=nil||p.archiveSource!=nil||p.externalPlan!=nil||
