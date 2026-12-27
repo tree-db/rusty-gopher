@@ -480,7 +480,7 @@ def verified_focus(checked, receipt):
             "opaque_call_start": ORIGINAL_CALL_START, "opaque_call_end": ORIGINAL_CALL_END}
 
 
-def verified_local_body(checked, receipt):
+def checked_local_body_identity(checked, receipt):
     focus = checked.get("focused_source_calls") or {}
     local = focus.get("local_body")
     need(isinstance(local, dict) and local.get("schema") == "go2rust-archive-diagnostic-focused-local-ir/v1" and
@@ -647,6 +647,13 @@ def verified_local_body(checked, receipt):
         need(len(stores) == 1 and stores[0]["inputs"] == [found] and
              stores[0]["block"] == call["block"] == ins["block"] == found_return["block"] and
              call["index"] < stores[0]["index"] < ins["index"], "found result not uniquely stored and returned in order")
+    # Return only authenticated basic identities; this is not a complete
+    # CFG or original source result. The actual caller always requires
+    # the explicit full verified_local_body wrapper below.
+    return (local, branches, returns, value_by_id, instructions, producers, load_slot, field_read, place_by_id, formal_symbols, counts, call, ranges, receiver_nil, map_nil, slot_place, next_row, from_local_slot, lookup, receiver, formals, stock, found_return)
+
+def verified_local_body(checked, receipt):
+    (local, branches, returns, value_by_id, instructions, producers, load_slot, field_read, place_by_id, formal_symbols, counts, call, ranges, receiver_nil, map_nil, slot_place, next_row, from_local_slot, lookup, receiver, formals, stock, found_return) = checked_local_body_identity(checked, receipt)
     # Independently authenticate the complete actual method CFG, ordered
     # short-circuit source fields, typed len operands/guards and every
     # literal/dynamic return. This is evidence validation only.
@@ -1201,8 +1208,12 @@ def verify_receipt_controls(proof):
              "branches": [{"block": j+2, "inputs": [v], "targets": [1, 5]} for j, v in enumerate([7, 8, 10, 14])],
              "returns": [{"block": 1, "inputs": [5], "use_result_slots": False, "span": span(2016, 2028)}]}
     def check_local(row):
-        return verified_local_body(dict(checked, focused_source_calls=dict(focus, local_body=row)), receipt)
-    need(check_local(local)["checked"], "valid synthetic method receipt control rejected")
+        return checked_local_body_identity(dict(checked, focused_source_calls=dict(focus, local_body=row)), receipt)
+    need(bool(check_local(local)), "valid synthetic method identity receipt control rejected")
+    # This deliberately small, synthetic receipt must not satisfy the
+    # original full CFG proof or be substituted for a measured result.
+    incomplete_cfg = must_refuse(lambda: verified_local_body(dict(checked, focused_source_calls=dict(focus, local_body=local)), receipt),
+                                 "incomplete synthetic CFG cannot qualify original")
     wrong_recv = must_refuse(lambda: check_local(dict(local, receiver=dict(local["receiver"], symbol=99))), "wrong receiver symbol")
     wrong_type_arg = must_refuse(lambda: check_local(dict(local, calls=[dict(local["calls"][0], type_args=["[]uint64", "uint64"])])),
                                  "wrong generic type arguments")
@@ -1214,6 +1225,7 @@ def verify_receipt_controls(proof):
                                                            operations=dict(counts, store=1))), "extra map index store")
     return {"local_pin_identity": pins, "full_checked_row_identity": row_mismatch,
             "generic_opaque_edge_identity": edge_mismatch, "local_ir_refusal_not_qualification": incomplete,
+            "synthetic_identity_not_full_cfg": incomplete_cfg,
             "receiver_symbol_identity": wrong_recv, "generic_instance_type_arguments": wrong_type_arg,
             "receiver_store_refusal": wrong_store, "map_store_refusal": wrong_map_store}
 
