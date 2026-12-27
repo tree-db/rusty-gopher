@@ -1,0 +1,88 @@
+name: Durable public generated iterator movement source and exact Get16 operand provenance
+on:
+  pull_request:
+    paths:
+      - 'evidence/treedb-iterator-fifth-movement/advance_generated.rs'
+      - 'evidence/treedb-iterator-fifth-movement/ensure_generated.rs'
+      - 'evidence/treedb-iterator-fifth-movement/get16_generated.rs'
+      - 'evidence/treedb-iterator-fifth-movement/go_advance_cut_abi.rs'
+      - 'evidence/treedb-iterator-fifth-movement/go_advance_types.rs'
+      - 'evidence/treedb-iterator-fifth-movement/go_ensure_types.rs'
+      - 'evidence/treedb-iterator-fifth-movement/go_memory_types.rs'
+      - 'evidence/treedb-iterator-fifth-movement/go_root_cut_abi.rs'
+      - 'evidence/treedb-iterator-fifth-movement/go_setkey_types.rs'
+      - 'evidence/treedb-iterator-fifth-movement/next_adapter.rs'
+      - 'evidence/treedb-iterator-fifth-movement/root.rs'
+      - 'evidence/treedb-iterator-fifth-movement/setkey_generated.rs'
+      - 'evidence/treedb-iterator-fifth-movement/manifest.json'
+      - 'scripts/verify/verify-durable-iterator-get16-off-proof.py'
+      - '.github/workflows/treedb-durable-iterator-public-source.yml'
+permissions:
+  contents: read
+  actions: read
+jobs:
+  durable_source:
+    name: Verify exact durable public source snapshot and retained off-formal proof, no execution
+    if: ${{ github.head_ref == 'coverage/m-fifth-durable-public-source' && github.base_ref == 'frozen/m-fifth-durable-public-source-26654300' && github.event.pull_request.head.repo.full_name == github.repository }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          persist-credentials: false
+          fetch-depth: 2
+      - name: Authenticate exact source-only durable snapshot candidate
+        shell: bash
+        env:
+          EVENT_HEAD: ${{ github.event.pull_request.head.sha }}
+          EVENT_BASE: ${{ github.event.pull_request.base.sha }}
+        run: |
+          set -euo pipefail
+          test "$EVENT_BASE" = 2665430029b0bdb6e25b94d60fe57fb61512b2f2
+          test "$(git --no-replace-objects rev-parse HEAD)" = "$GITHUB_SHA"
+          test "$(git --no-replace-objects rev-parse HEAD^1)" = "$EVENT_BASE"
+          test "$(git --no-replace-objects rev-parse HEAD^2)" = "$EVENT_HEAD"
+          test "$(git --no-replace-objects rev-parse "$EVENT_BASE^{tree}")" = 6327f05b42f24346b4259d484b9b0639a1324cf3
+          test "$(git --no-replace-objects rev-parse 'HEAD^{tree}')" = "$(git --no-replace-objects rev-parse "$EVENT_HEAD^{tree}")"
+          expected="$(printf '%s\n' \
+            'evidence/treedb-iterator-fifth-movement/advance_generated.rs' \
+            'evidence/treedb-iterator-fifth-movement/ensure_generated.rs' \
+            'evidence/treedb-iterator-fifth-movement/get16_generated.rs' \
+            'evidence/treedb-iterator-fifth-movement/go_advance_cut_abi.rs' \
+            'evidence/treedb-iterator-fifth-movement/go_advance_types.rs' \
+            'evidence/treedb-iterator-fifth-movement/go_ensure_types.rs' \
+            'evidence/treedb-iterator-fifth-movement/go_memory_types.rs' \
+            'evidence/treedb-iterator-fifth-movement/go_root_cut_abi.rs' \
+            'evidence/treedb-iterator-fifth-movement/go_setkey_types.rs' \
+            'evidence/treedb-iterator-fifth-movement/next_adapter.rs' \
+            'evidence/treedb-iterator-fifth-movement/root.rs' \
+            'evidence/treedb-iterator-fifth-movement/setkey_generated.rs' \
+            'evidence/treedb-iterator-fifth-movement/manifest.json' \
+            'scripts/verify/verify-durable-iterator-get16-off-proof.py' \
+            '.github/workflows/treedb-durable-iterator-public-source.yml' | LC_ALL=C sort)"
+          test "$(git diff --name-only --no-renames "$EVENT_BASE" "$EVENT_HEAD" | LC_ALL=C sort)" = "$expected"
+          test -z "$(git status --porcelain --untracked-files=all)"
+          printf '%s\n' "$expected" | while IFS= read -r path; do
+            test "$(git hash-object -- "$path")" = "$(git --no-replace-objects rev-parse "$EVENT_HEAD:$path")"
+          done
+      - name: Read exact already qualified evidence archive for compact typed source proof only
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          archive="$RUNNER_TEMP/qualified-fifth-source.zip"
+          test ! -e "$archive"
+          curl --fail --location --silent --show-error --proto '=https' --proto-redir '=https' \
+            -H "Authorization: Bearer $GH_TOKEN" \
+            'https://api.github.com/repos/tree-db/rusty-gopher/actions/artifacts/18004185590/zip' -o "$archive"
+          test "$(wc -c < "$archive")" = 872483
+          printf '%s  %s\n' 9c3604af2808cb9bcd44cfdb85945b374182ffe386db3f5e4bcc4cc7a3ed3159 "$archive" | sha256sum --check --strict
+      - name: Verify durable source and copied off-formal controls (no compiler or program execution)
+        shell: bash
+        run: |
+          set -euo pipefail
+          python3 -IB scripts/verify/verify-durable-iterator-get16-off-proof.py \
+            --archive "$RUNNER_TEMP/qualified-fifth-source.zip" \
+            --source "$(realpath evidence/treedb-iterator-fifth-movement)"
+          test -z "$(git status --porcelain --untracked-files=all)"
