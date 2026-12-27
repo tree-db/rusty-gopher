@@ -27,20 +27,20 @@ func alternate(e Entry,target Needle)int{
     return 0
 }
 func direct(data Entries,target Needle){
-    i,b:=slices.BinarySearchFunc(data,target,compare)
+    i,b:=slices.BinarySearchFunc(data,target,((compare)))
     println(i,b,trace)
     slices.BinarySearchFunc(data,target,compare)
     j,c:=slices.BinarySearchFunc(data,target,alternate)
     println(j,c,trace)
 }
 func local(data []Entry,target int64){
-    cmp:=func(e Entry,target int64)int{
+    cmp:=((func(e Entry,target int64)int{
         trace=trace*29+e.Mark
         if int64(e.Code)<target{return -1}
         if int64(e.Code)>target{return 1}
         return 0
-    }
-    i,b:=slices.BinarySearchFunc(data,target,cmp)
+    }))
+    i,b:=slices.BinarySearchFunc(data,target,((cmp)))
     println(i,b,trace)
 }
 func main(){

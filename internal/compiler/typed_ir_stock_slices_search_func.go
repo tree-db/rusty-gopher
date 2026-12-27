@@ -248,6 +248,9 @@ func(frame *typedIRSlicesSearchFuncFrame) constructor(s *preparedTypedIRStock,c 
     }
     actualType,err:=typedIRSlicesValueType(frame.function,i.Results[0])
     if err!=nil||!typedIRSlicesSameType(p,actualType,c.callback)||!typedIRSlicesSameType(p,i.Type,c.callback){return fmt.Errorf("different actual callback constructor result type")}
+    // Ordinary lowering emits the underlying expression, not the
+    // outer parenthesized wrapper. Bind the same checked inner span.
+    expr=ast.Unparen(expr)
     span,ok:=frame.sourceSpan(expr)
     ref,resolved:=s.bindings.Graph.Resolve(frame.function.Instance,expr)
     if !ok||span!=i.Span||!resolved||ref.ReceiverMode!=typedIRNoReceiver||ref.Signature==nil||!types.Identical(ref.Signature,typedIRStockCallableSignature(p.Types[c.callback].Go)){return fmt.Errorf("different actual checked BinarySearchFunc comparator constructor source")}
@@ -330,7 +333,7 @@ func(frame *typedIRSlicesSearchFuncFrame) check(s *preparedTypedIRStock,c typedI
         if !ok||source==nil||variable.Pkg()!=source.Type||!frame.local[symbol]||s.bindings.locals[f.Instance][variable]!=symbol{return result,fmt.Errorf("different actual local BinarySearchFunc callback slot")}
         if frame.captured[symbol]||s.bindings.Graph.CapturedCell(f.Instance,variable){return result,fmt.Errorf("stock BinarySearchFunc callback slot must not be captured")}
         arg,ok:=ast.Unparen(comparatorExpr).(*ast.Ident)
-        argSpan,spanOK:=frame.sourceSpan(comparatorExpr)
+        argSpan,spanOK:=frame.sourceSpan(ast.Unparen(comparatorExpr))
         if !ok||!spanOK||argSpan!=callback.Span||source.Info==nil||source.Info.Uses[arg]!=variable{
             return result,fmt.Errorf("different actual source use of BinarySearchFunc callback slot")
         }
