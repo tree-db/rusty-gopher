@@ -6,6 +6,7 @@ import (
     "go/constant"
     "go/token"
     "go/types"
+    "slices"
 )
 
 type typedIRArchiveScalarStockPhysicalRow struct{
@@ -119,15 +120,15 @@ func(s *typedIRArchiveFocusScalarStockSource) checkedIR(p *IRProgram,b *typedIRI
             if e!=nil{return nil,e};row.GuardBranch,row.GuardTrue=guard,yes
             row.Symbol,row.Instance,row.ReceiverPlace,row.ReceiverValue,row.Callable=ref.op.Symbol,ref.op.Instance,place.ID,id,op.Callee
             out.globals[place.ID]=true
-            out.endian[typedIRFocusedScalarStockSite{recv.block,recv.index}]=copyOpExact(recv.op)
-            out.endian[typedIRFocusedScalarStockSite{ref.block,ref.index}]=copyOpExact(ref.op)
+            out.endian[typedIRFocusedScalarStockSite{recv.block,recv.index}]=typedIRScalarStockCopyOpExact(recv.op)
+            out.endian[typedIRFocusedScalarStockSite{ref.block,ref.index}]=typedIRScalarStockCopyOpExact(ref.op)
             after=ref.index
         }else{
             if op.Callee!=0||op.Symbol==0||int(op.Symbol)>=len(p.Symbols)||p.Symbols[op.Symbol].Object!=source.fn||
                 !p.Symbols[op.Symbol].External||op.Instance==0{return fail("different canonical checked direct lexical call")}
             if e:=checkTypedIRStockExternalInstance(p,b,op);e!=nil{return nil,e}
             row.Symbol,row.Instance=op.Symbol,op.Instance
-            out.lexical[typedIRFocusedScalarStockSite{block.ID,j}]=copyOpExact(op)
+            out.lexical[typedIRFocusedScalarStockSite{block.ID,j}]=typedIRScalarStockCopyOpExact(op)
         }
         for i,arg:=range source.call.Args{
             var e error
@@ -218,7 +219,8 @@ func typedIRScalarStockGuardPhysical(p *IRProgram,f *IRFunction,info *types.Info
             if !prove(x.X,left,sourceBranch,len(f.Blocks[sourceBranch].Instrs),depth+1){return false}
             rhs,skip:=term.Targets[0],term.Targets[1]
             var right IRValueID;var rightBlock IRBlockID;rightAt:=-1
-            declares,stores,skips:=0,0,0
+            declares,stores,skips,inits:=0,0,0,0
+            declareAt:=-1
             for _,b:=range f.Blocks[1:]{for j,op:=range b.Instrs{
                 direct:=op.Symbol==place.Symbol
                 via:=false
@@ -226,10 +228,25 @@ func typedIRScalarStockGuardPhysical(p *IRProgram,f *IRFunction,info *types.Info
                 if !direct&&!via{continue}
                 switch op.Op{
                 case IRDeclare:
-                    if !direct||via||b.ID!=sourceBranch||op.Span!=span||len(op.Places)!=0||len(op.Inputs)!=0||len(op.Results)!=0{return false}
-                    declares++
+                    if !direct||via||b.ID!=sourceBranch||op.Span!=span||op.Type!=place.Type||len(op.Places)!=0||len(op.Inputs)!=0||len(op.Results)!=0||declares!=0{return false}
+                    declares++;declareAt=j
                 case IRStore:
-                    if direct||len(op.Places)!=1||op.Places[0]!=place.ID||len(op.Inputs)!=1||len(op.Results)!=0||op.Span!=span{return false}
+                    if direct||len(op.Places)!=1||len(op.Inputs)!=1||len(op.Results)!=0||op.Span!=span{return false}
+                    if b.ID==sourceBranch{
+                        // temporary() uses declare(), which creates an
+                        // independent same-symbol place and writes the
+                        // actual zero before returning the branch place.
+                        pid:=op.Places[0];if pid==0||int(pid)>=len(f.Places)||pid==place.ID||declares!=1||j!=declareAt+2||inits!=0{return false}
+                        initial:=f.Places[pid];z:=op.Inputs[0];zero,ok:=points[z]
+                        if initial.Kind!=IRPlaceSymbol||initial.Symbol!=place.Symbol||initial.Type!=place.Type||initial.Span!=span||
+                            initial.Parent!=0||initial.Base!=0||initial.Index!=0||len(initial.Field)!=0||!ok||zero.block!=b.ID||zero.index!=declareAt+1||
+                            zero.op.Op!=IRZero||zero.op.Span!=span||zero.op.Symbol!=0||len(zero.op.Places)!=0||len(zero.op.Inputs)!=0||
+                            len(zero.op.Results)!=1||zero.op.Results[0]!=z||z==0||int(z)>=len(f.Values)||f.Values[z].Type!=place.Type{return false}
+                        count:=0
+                        for _,bb:=range f.Blocks[1:]{for _,value:=range bb.Term.Inputs{if value==z{count++}};for _,ii:=range bb.Instrs{for _,value:=range ii.Inputs{if value==z{count++}};if ii.Callee==z{count++}}}
+                        if count!=1{return false};inits++;continue
+                    }
+                    if op.Places[0]!=place.ID{return false}
                     stores++
                     if b.ID==skip{
                         if op.Inputs[0]!=left{return false};skips++
@@ -241,7 +258,7 @@ func typedIRScalarStockGuardPhysical(p *IRProgram,f *IRFunction,info *types.Info
                 case IRZero,IRAddress:return false
                 }
             }}
-            if declares!=1||stores!=2||skips!=1||right==0||rightBlock==skip||!valid(rightBlock)||rightAt<0||
+            if declares!=1||inits!=1||stores!=2||skips!=1||right==0||rightBlock==skip||!valid(rightBlock)||rightAt<0||
                 !dominatedEdge(sourceBranch,0,rightBlock)||reach(rhs,skip,0,0,-1)||reach(rhs,block,rightBlock,0,-1)||
                 !prove(x.Y,right,rightBlock,rightAt,depth+1){return false}
             jumpTo:=func(id IRBlockID)bool{t:=f.Blocks[id].Term;return t.Kind==IRJump&&t.Span==span&&len(t.Inputs)==0&&len(t.Targets)==1&&t.Targets[0]==block}
@@ -268,4 +285,15 @@ func typedIRScalarStockGuardPhysical(p *IRProgram,f *IRFunction,info *types.Info
     block:=f.Blocks[id];condition:=block.Term.Inputs[0]
     if !prove(guard.Cond,condition,id,len(block.Instrs),0)||!dominatedEdge(id,0,callBlock){return fail()}
     return id,block.Term.Targets[0],nil
+}
+
+// Retain exact nil/empty/ordered operand vectors independently of
+// the mutable verified frame. This profile already refuses all
+// aggregate and select metadata before any instruction is copied.
+func typedIRScalarStockCopyOpExact(i IRInstr)IRInstr{
+    i.Inputs=slices.Clone(i.Inputs)
+    i.Results=slices.Clone(i.Results)
+    i.Places=slices.Clone(i.Places)
+    i.FieldPath=slices.Clone(i.FieldPath)
+    return i
 }
