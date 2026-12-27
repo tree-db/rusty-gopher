@@ -108,40 +108,88 @@ type typedIRReadableLoop struct{
  plan *typedIRReadableRegionPlan
 }
 
-// Single actual entry, dominating header and one external exit target.
-// Disjoint SCCs can be composed in the outer DAG. A nested SCC whose
-// inner cycle remains after cutting the header edges is not admitted.
-func typedIRReadableDiscoverLoops(q *typedIRReadableCFG,dom *typedIRReadableAncestors,entry IRBlockID,owner []int,groups [][]IRBlockID)[]*typedIRReadableLoop{
+// Whole-actual-graph reverse dominance supplies effective continuation
+// evidence; every actual node must reach the virtual return exit.
+func typedIRReadableCyclicPostdominators(q *typedIRReadableCFG)*typedIRReadableAncestors{
+ reverse:=&typedIRReadableCFG{successors:q.predecessors,predecessors:q.successors}
+ rpo:=typedIRReadableRPO(reverse,q.exit)
+ if rpo==nil{return nil}
+ return typedIRReadableCyclicDominators(reverse,rpo)
+}
+
+// One effective real exit may have multiple physical exit edges (a
+// source break often lowers to its own real jump block). Absorb only
+// exclusively header-dominated acyclic singleton exit corridors up to
+// their common actual postdominator. The expanded region must have no
+// outside entries except its original header and no other exit target.
+func typedIRReadableDiscoverLoops(q *typedIRReadableCFG,dom,post *typedIRReadableAncestors,entry IRBlockID,sccOwner []int,groups [][]IRBlockID)([]*typedIRReadableLoop,[]int){
+ if post==nil{return nil,nil}
+ owner:=append([]int(nil),sccOwner...)
  loops:=make([]*typedIRReadableLoop,len(groups))
+ cyclic:=make([]bool,len(groups))
  for component,members:=range groups[1:]{
   component++
-  cyclic:=len(members)>1
+  cyclic[component]=len(members)>1
   if len(members)==1{
-   for _,to:=range q.successors[members[0]]{if to==members[0]{cyclic=true}}
+   for _,to:=range q.successors[members[0]]{if to==members[0]{cyclic[component]=true}}
   }
-  if !cyclic{continue}
-  loop:=&typedIRReadableLoop{component:component,members:members}
-  if owner[entry]==component{loop.header=entry}
+ }
+ for component,members:=range groups[1:]{
+  component++
+  if !cyclic[component]{continue}
+  loop:=&typedIRReadableLoop{component:component,members:append([]IRBlockID(nil),members...)}
+  if sccOwner[entry]==component{loop.header=entry}
+  var outgoing []IRBlockID
   for _,id:=range members{
-   if id==q.exit{return nil}
+   if id==q.exit{return nil,nil}
    for _,pred:=range q.predecessors[id]{
-    if owner[pred]!=component{
-     if loop.header!=0&&loop.header!=id{return nil}
+    if sccOwner[pred]!=component{
+     if loop.header!=0&&loop.header!=id{return nil,nil}
      loop.header=id
     }
    }
    for _,to:=range q.successors[id]{
-    if owner[to]!=component{
-     if loop.exit!=0&&loop.exit!=to{return nil}
-     loop.exit=to
-    }
+    if sccOwner[to]!=component{outgoing=append(outgoing,to)}
    }
   }
-  if loop.header==0||loop.exit==0||loop.exit==q.exit{return nil}
-  for _,id:=range members{if dom.lca(loop.header,id)!=loop.header{return nil}}
+  if loop.header==0||len(outgoing)==0{return nil,nil}
+  join:=outgoing[0]
+  for _,to:=range outgoing[1:]{join=post.lca(join,to);if join==0{return nil,nil}}
+  if join==0||join==q.exit||sccOwner[join]==component{return nil,nil}
+  loop.exit=join
+  // Queue real corridor blocks only; no synthetic physical IR and
+  // no traversal across the common continuation or another SCC.
+  queue:=append([]IRBlockID(nil),outgoing...)
+  for cursor:=0;cursor<len(queue);cursor++{
+   id:=queue[cursor]
+   if id==join{continue}
+   if id==0||id==q.exit||int(id)>=len(sccOwner){return nil,nil}
+   original:=sccOwner[id]
+   if original==0||cyclic[original]||
+    dom.lca(loop.header,id)!=loop.header||post.lca(join,id)!=join{return nil,nil}
+   if owner[id]==component{continue}
+   if owner[id]!=original{return nil,nil} // another expanded region owns it
+   owner[id]=component
+   loop.members=append(loop.members,id)
+   queue=append(queue,q.successors[id]...)
+  }
+  for _,id:=range loop.members{
+   if dom.lca(loop.header,id)!=loop.header{return nil,nil}
+   if id!=loop.header{
+    for _,pred:=range q.predecessors[id]{if owner[pred]!=component{return nil,nil}}
+   }
+   for _,to:=range q.successors[id]{
+    if owner[to]!=component&&to!=loop.exit{return nil,nil}
+   }
+  }
   loops[component]=loop
  }
- return loops
+ // A later region must never claim an earlier region's continuation.
+ for _,loop:=range loops{
+  if loop==nil{continue}
+  if owner[loop.exit]!=sccOwner[loop.exit]{return nil,nil}
+ }
+ return loops,owner
 }
 
 // Each projected node has a distinct analysis ID. Physical, contracted
@@ -367,7 +415,8 @@ func typedIRReadableLoopRegions(p *IRProgram,fn *IRFunction,q *typedIRReadableCF
  if dom==nil||!typedIRReadableRegionValues(p,fn,q,dom,slots){return nil}
  owner,groups:=typedIRReadableSCCs(q,rpo)
  if owner==nil{return nil}
- loops:=typedIRReadableDiscoverLoops(q,dom,fn.Entry,owner,groups)
+ post:=typedIRReadableCyclicPostdominators(q)
+ loops,owner:=typedIRReadableDiscoverLoops(q,dom,post,fn.Entry,owner,groups)
  if loops==nil{return nil}
  count:=0
  for _,loop:=range loops{
@@ -384,9 +433,9 @@ func typedIRReadableLoopRegions(p *IRProgram,fn *IRFunction,q *typedIRReadableCF
  if count==0{return nil}
  outer:=typedIRReadableContractLoops(fn,q,owner,loops)
  if outer==nil||!typedIRReadableVerifyLoopProjections(fn,q,owner,loops,outer){return nil}
- post:=typedIRReadableAncestorTree(outer.graph.cfg,true)
- if post==nil{return nil}
- result:=typedIRReadableBuildRegionGraph(outer.graph,post)
- if !typedIRReadableValidateRegionGraph(outer.graph,post,result){return nil}
+ outerPost:=typedIRReadableAncestorTree(outer.graph.cfg,true)
+ if outerPost==nil{return nil}
+ result:=typedIRReadableBuildRegionGraph(outer.graph,outerPost)
+ if !typedIRReadableValidateRegionGraph(outer.graph,outerPost,result){return nil}
  return result
 }

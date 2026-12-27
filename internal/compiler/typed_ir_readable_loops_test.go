@@ -45,7 +45,26 @@ func multiExit(n int)int{
  for n>0{if n==2{return n};n--}
  return n+1
 }
-func main(){println(count(7),while(3),disjoint(4),nested(3),multiExit(4))}
+func outsideEntry(n int)int{
+ sum:=0
+ if n<0{goto corridor}
+ for n>0{if n==2{goto corridor};n--}
+ goto done
+ corridor:
+ sum+=n
+ done:
+ return sum
+}
+func corridorCycle(n int)int{
+ sum:=0
+ for n>0{if n==2{goto corridor};n--}
+ goto done
+ corridor:
+ for n>0{sum+=n;n--}
+ done:
+ return sum
+}
+func main(){println(count(7),while(3),disjoint(4),nested(3),multiExit(4),outsideEntry(2),corridorCycle(2))}
 `
 
 func TestTypedIRReadableNaturalLoopActualSource(t *testing.T){
@@ -94,7 +113,7 @@ func TestTypedIRReadableNaturalLoopActualSource(t *testing.T){
    t.Fatalf("actual loop body differs beyond proved control events: %s\nwant: %s",combined,want)
   }
  }
- for _,name:=range []string{"nested","multiExit","main"}{
+ for _,name:=range []string{"nested","multiExit","outsideEntry","corridorCycle","main"}{
   fn:=readableStraightActualFunction(t,p,name)
   if typedIRReadableRegions(p,fn,owners[3])!=nil{t.Fatal("unsupported nested/multi-exit or effectful region admitted",name)}
   if body:=readableStraightFunctionText(t,p,fn);!strings.Contains(body,"match pc {"){t.Fatal("unsupported actual loop lost dispatcher",name)}
@@ -148,12 +167,25 @@ func TestTypedIRReadableNaturalLoopProjectionControls(t *testing.T){
  rpo:=typedIRReadableRPO(q,fn.Entry)
  dom:=typedIRReadableCyclicDominators(q,rpo)
  if dom==nil{t.Fatal("missing actual cyclic dominance")}
- components,groups:=typedIRReadableSCCs(q,rpo)
- loops:=typedIRReadableDiscoverLoops(q,dom,fn.Entry,components,groups)
+ original,groups:=typedIRReadableSCCs(q,rpo)
+ actualPost:=typedIRReadableCyclicPostdominators(q)
+ loops,components:=typedIRReadableDiscoverLoops(q,dom,actualPost,fn.Entry,original,groups)
  if loops==nil{t.Fatal("missing actual natural loop ownership")}
  var loop *typedIRReadableLoop
  for _,item:=range loops{if item!=nil{if loop!=nil{t.Fatal("different actual counted loop count")};loop=item}}
  if loop==nil{t.Fatal("missing actual counted SCC")}
+ // The real explicit break owns a physical jump block outside the
+ // cyclic SCC but inside the proven effective-exit corridor.
+ var sourceBreak IRBlockID
+ ast.Inspect(fn.Body,func(n ast.Node)bool{
+  stmt,ok:=n.(*ast.BranchStmt)
+  if ok&&stmt.Tok==token.BREAK{
+   for _,block:=range fn.Blocks[1:]{if block.Term.Kind==IRJump&&block.Term.Span==p.Span(fn.File,stmt){sourceBreak=block.ID}}
+  }
+  return true
+ })
+ if sourceBreak==0||original[sourceBreak]==loop.component||components[sourceBreak]!=loop.component||
+  fn.Blocks[sourceBreak].Term.Targets[0]!=loop.exit{t.Fatal("actual physical break corridor was not authenticated")}
  loop.projection=typedIRReadableCutLoop(fn,q,components,loop)
  if loop.projection==nil{t.Fatal("missing actual cut loop DAG")}
  graph:=loop.projection.graph
@@ -190,4 +222,24 @@ func TestTypedIRReadableNaturalLoopProjectionControls(t *testing.T){
  if typedIRReadableRegions(p,fn,owner)!=nil{t.Fatal("non-dominating loop-only SSA value admitted at exit")}
  fn.Blocks[loop.exit].Term.Inputs=before
  if typedIRReadableRegions(p,fn,owner)==nil{t.Fatal("restored actual natural loop refused")}
+}
+
+// Actual checked graphs with a common continuation do not grant
+// ownership of a corridor that has a foreign entry or another cycle.
+func TestTypedIRReadableNaturalLoopCorridorControls(t *testing.T){
+ p,owner:=readableStraightActualOutput(t,readableLoopsSource,true,true)
+ for _,name:=range []string{"outsideEntry","corridorCycle","multiExit"}{
+  fn:=readableStraightActualFunction(t,p,name)
+  q:=typedIRReadablePhysicalGraph(p,fn)
+  if q==nil{t.Fatal("missing actual reachable corridor graph",name)}
+  rpo:=typedIRReadableRPO(q,fn.Entry)
+  dom:=typedIRReadableCyclicDominators(q,rpo)
+  post:=typedIRReadableCyclicPostdominators(q)
+  if dom==nil||post==nil{t.Fatal("missing actual corridor dominance",name)}
+  components,groups:=typedIRReadableSCCs(q,rpo)
+  if loops,_:=typedIRReadableDiscoverLoops(q,dom,post,fn.Entry,components,groups);loops!=nil{
+   t.Fatal("foreign-entry/cyclic/multiple-return exit corridor admitted",name)
+  }
+  if typedIRReadableRegions(p,fn,owner)!=nil{t.Fatal("unsupported actual corridor structured",name)}
+ }
 }
