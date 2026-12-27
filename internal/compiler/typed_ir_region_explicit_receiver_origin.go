@@ -314,24 +314,27 @@ func(x *typedIRExplicitReceiverStorage) shortCircuit(expr *ast.BinaryExpr,load I
  if loads!=1||len(stores)!=3{return false}
  branch:=x.f.Blocks[declAt.block];term:=branch.Term
  if term.Kind!=IRBranch||term.UseResultSlots||len(term.Inputs)!=1||len(term.Targets)!=2||!x.span(expr,term.Span){return false}
- rhs,skip:=term.Targets[0],term.Targets[1]
- if expr.Op==token.LOR{rhs,skip=skip,rhs}
- if rhs==skip||rhs==at.block||skip==at.block||rhs==declAt.block||skip==declAt.block||
-    !frame.once(rhs)||!frame.once(skip)||!flow.incoming(rhs,declAt.block)||!flow.incoming(skip,declAt.block)||!flow.incoming(at.block,rhs,skip)||
-    !frame.dominates(declAt,typedIRStaticCallablePosition{rhs,0})||!frame.dominates(declAt,typedIRStaticCallablePosition{skip,0}){return false}
+ rhsEntry,skip:=term.Targets[0],term.Targets[1]
+ if expr.Op==token.LOR{rhsEntry,skip=skip,rhsEntry}
+ // A genuine expression CFG is never authorized through the ordinary
+ // single-block operand route. Its independently checked arm receipt
+ // below may itself contain further source short-circuit diamonds.
+ if x.operandBlock!=0{return false}
+ if rhsEntry==skip||rhsEntry==at.block||skip==at.block||rhsEntry==declAt.block||skip==declAt.block||
+    !frame.once(rhsEntry)||!frame.once(skip)||!flow.incoming(rhsEntry,declAt.block)||!flow.incoming(skip,declAt.block)||
+    !frame.dominates(declAt,typedIRStaticCallablePosition{rhsEntry,0})||!frame.dominates(declAt,typedIRStaticCallablePosition{skip,0}){return false}
  left:=term.Inputs[0]
- // The narrow first checked diamond has simple operand evaluations in
- // precisely the original condition/RHS blocks, not hoisted or
- // borrowed from another arm. Every recursive evaluation must also
- // follow the constructor/previous argument bound on this proof.
- originalBlock:=x.operandBlock;defer func(){x.operandBlock=originalBlock}()
- if originalBlock!=0&&originalBlock!=declAt.block{return false}
- x.operandBlock=declAt.block
- if !x.value(expr.X,left,want,declAt,depth+1,true){return false}
- x.operandBlock=rhs
- initAt,skipAt,rhsAt:=stores[declAt.block],stores[skip],stores[rhs]
- if initAt.block==0||skipAt.block==0||rhsAt.block==0||!frame.dominates(declAt,initAt)||
-    initAt.index!=len(branch.Instrs)-1||skipAt.index!=0||len(x.f.Blocks[skip].Instrs)!=1||rhsAt.index!=len(x.f.Blocks[rhs].Instrs)-1{return false}
+ initAt,skipAt:=stores[declAt.block],stores[skip]
+ // The third store is the actual RHS *exit*. It may be the same
+ // block as RHS entry, or the independently verified join of a
+ // nested operand. Do not identify it by adjacency or a block ID.
+ var rhsAt typedIRStaticCallablePosition
+ for block,pos:=range stores{if block!=declAt.block&&block!=skip{if rhsAt.block!=0{return false};rhsAt=pos}}
+ if initAt.block==0||skipAt.block==0||rhsAt.block==0||rhsAt.block==at.block||
+    !frame.once(rhsAt.block)||!flow.incoming(at.block,rhsAt.block,skip)||
+    !frame.dominates(typedIRStaticCallablePosition{rhsEntry,0},rhsAt)||
+    !frame.dominates(declAt,initAt)||initAt.index!=len(branch.Instrs)-1||
+    skipAt.index!=0||len(x.f.Blocks[skip].Instrs)!=1||rhsAt.index!=len(x.f.Blocks[rhsAt.block].Instrs)-1{return false}
  init,_:=frame.instruction(initAt);skipStore,_:=frame.instruction(skipAt);rhsStore,_:=frame.instruction(rhsAt)
  zero,ok:=x.index.producer(init.Inputs[0]);zeroAt:=x.index.positions[init.Inputs[0]]
  if !ok||zero.Op!=IRZero||zero.Symbol!=0||!typedIRRetainedPlainLocalEffect(zero)||len(zero.Inputs)+len(zero.Places)!=0||
@@ -342,34 +345,75 @@ func(x *typedIRExplicitReceiverStorage) shortCircuit(expr *ast.BinaryExpr,load I
  // The exact checked temporary is declared, zeroed and initialized
  // contiguously before the branch. Dominance alone would permit an
  // unrelated instruction in this setup on both source paths.
- // Every physical RHS instruction must belong to the successful
- // original operand receipt, apart from its exact final temporary
- // store checked above. Authentic operand value/dominance alone
- // cannot hide an unrelated path-specific store or other effect.
- parentReceipt:=x.authenticated
- rhsReceipt:=map[typedIRStaticCallablePosition]bool{}
- x.authenticated=rhsReceipt
- proved:=x.value(expr.Y,rhsStore.Inputs[0],want,rhsAt,depth+1,true)
- x.authenticated=parentReceipt
- if !proved||len(rhsReceipt)!=rhsAt.index{return false}
- for j:=0;j<rhsAt.index;j++{if !rhsReceipt[typedIRStaticCallablePosition{rhs,j}]{return false}}
- for _,id:=range []IRBlockID{skip,rhs}{
+ // Both original checked operands own their own complete source/SSA
+ // corridors. The RHS starts exactly at the selected original branch
+ // entry; the LHS starts at its independently discovered first real
+ // producer. Every recursive operand still follows the external
+ // constructor/previous-argument bound on this proof.
+ leftReceipt,ok:=x.shortCircuitOperand(expr.X,left,want,declAt,0,frame,depth+1)
+ if !ok{return false}
+ rightReceipt,ok:=x.shortCircuitOperand(expr.Y,rhsStore.Inputs[0],want,rhsAt,rhsEntry,frame,depth+1)
+ if !ok{return false}
+ // The final RHS store is independently matched to the exact source
+ // value just proved at its actual exit. The other arm writes the
+ // same original LHS sample, never a guessed constant or stale value.
+ if rhsStore.Inputs[0]==0{return false}
+ for _,id:=range []IRBlockID{skip,rhsAt.block}{
   jump:=x.f.Blocks[id].Term
   if jump.Kind!=IRJump||jump.UseResultSlots||len(jump.Inputs)!=0||len(jump.Targets)!=1||jump.Targets[0]!=at.block||!x.span(expr,jump.Span){return false}
  }
  if x.corridor!=nil{
-  // All these concrete structural rows have just been proved, as
-  // have both source operands and the exact physical RHS receipt.
-  // Preserve them in the enclosing origin receipt rather than
-  // admitting any instruction simply because it lies in a diamond.
-  if parentReceipt==nil{return false}
-  for pos:=range rhsReceipt{parentReceipt[pos]=true}
+  // Only actual disjoint original operand receipts and these exact
+  // structural rows/edges join the enclosing proof. The complete
+  // outer corridor and source event roster still run independently.
+  if x.authenticated==nil||!typedIRMergeShortCircuitOperand(x.corridor,leftReceipt)||
+     !typedIRMergeShortCircuitOperand(x.corridor,rightReceipt){return false}
+  for _,child:=range []*typedIRExplicitOriginCorridor{leftReceipt,rightReceipt}{
+   for pos:=range child.rows{if !x.authenticated[pos]{return false}}
+  }
   for _,pos:=range []typedIRStaticCallablePosition{declAt,zeroAt,initAt,skipAt,rhsAt}{
-   parentReceipt[pos]=true
+   if x.authenticated[pos]{return false}
+   x.authenticated[pos]=true
    if x.corridor.structural!=nil{x.corridor.structural[pos]=true}
   }
-  for _,id:=range []IRBlockID{declAt.block,skip,rhs}{if !x.corridor.recordEdge(x.f,id){return false}}
+  for _,id:=range []IRBlockID{declAt.block,skip,rhsAt.block}{
+   if _,exists:=x.corridor.edges[id];exists||!x.corridor.recordEdge(x.f,id){return false}
+  }
  }
+ return true
+}
+
+// Prove a recursively evaluated operand in its own exact physical
+// transaction. Its source identity/value/Place/effects remain the
+// ordinary checked proof. The only added authority is the separately
+// complete nonreentered CFG whose end is the actual source consumer,
+// not an assumed direct predecessor of that consumer.
+func(x *typedIRExplicitReceiverStorage) shortCircuitOperand(expr ast.Expr,id IRValueID,want types.Type,before typedIRStaticCallablePosition,entry IRBlockID,frame *typedIRRetainedMethodFrame,depth int)(*typedIRExplicitOriginCorridor,bool){
+ if x==nil||frame==nil||frame.index!=x.index||depth>64{return nil,false}
+ child:=newTypedIRReceiverOriginCorridor()
+ oldRows,oldCorridor,oldBlock,oldAfter:=x.authenticated,x.corridor,x.operandBlock,x.after
+ x.authenticated,x.corridor,x.operandBlock=child.rows,child,0
+ proved:=x.value(expr,id,want,before,depth+1,true)
+ x.authenticated,x.corridor,x.operandBlock,x.after=oldRows,oldCorridor,oldBlock,oldAfter
+ if !proved{return nil,false}
+ first,ok:=typedIRRetainedFirstCrossBlockOperand(frame,child)
+ if !ok||entry!=0&&(first.block!=entry||first.index!=0)||
+    x.after.block!=0&&!frame.dominates(x.after,first){return nil,false}
+ boundary:=typedIRStaticCallablePosition{first.block,first.index-1}
+ if !child.completeFromBoundary(x.index,frame,boundary,before,boundary.index==-1)||
+    len(child.edges)!=0&&!child.checkedReceiverEvents(x.index,expr){return nil,false}
+ return child,true
+}
+func typedIRMergeShortCircuitOperand(parent,child *typedIRExplicitOriginCorridor)bool{
+ if parent==nil||child==nil||parent.rows==nil||parent.edges==nil{return false}
+ for pos:=range child.rows{if parent.rows[pos]{return false};parent.rows[pos]=true}
+ for id,term:=range child.edges{
+  if _,exists:=parent.edges[id];exists{return false}
+  parent.edges[id]=term
+ }
+ if parent.structural!=nil{for pos:=range child.structural{
+  if !child.rows[pos]||parent.structural[pos]{return false};parent.structural[pos]=true
+ }}
  return true
 }
 

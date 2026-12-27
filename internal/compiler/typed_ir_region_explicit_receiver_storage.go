@@ -92,6 +92,17 @@ func(x *typedIRExplicitReceiverStorage) value(expr ast.Expr,id IRValueID,want ty
  }
  switch a:=bare.(type){
  case *ast.CompositeLit:return x.composite(a,false,op,want,at,depth+1)
+ case *ast.UnaryExpr:
+  // Logical negation retains the checked Boolean source type even
+  // when its sole original operand is a complete checked expression
+  // CFG with a private join-load. Other unary operators remain on
+  // their existing independently authenticated receiver routes.
+  basic,ok:=types.Unalias(want).Underlying().(*types.Basic)
+  if !ok||basic.Info()&types.IsBoolean==0||basic.Info()&types.IsUntyped!=0||
+     a.Op!=token.NOT||op.Op!=IRUnary||op.Token!=token.NOT||op.Symbol!=0||len(op.Inputs)!=1||len(op.Places)!=0||
+     !typedIRMethodSiteIdentical(x.actual(a.X),want){return false}
+  plain:=op;plain.Token=token.ILLEGAL
+  return typedIRRetainedPlainLocalEffect(plain)&&x.value(a.X,op.Inputs[0],want,at,depth+1,true)
  case *ast.BinaryExpr:
   if a.Op==token.LAND||a.Op==token.LOR{return x.shortCircuit(a,op,want,at,depth+1)}
   return x.integerBinaryValue(a,op,want,at,depth+1)
