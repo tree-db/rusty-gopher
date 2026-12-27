@@ -1,6 +1,7 @@
 package compiler
 
 import (
+ "go/ast"
  "go/constant"
  "go/token"
  "go/types"
@@ -12,7 +13,7 @@ import (
 // round up in Go while the ordinary literal-backed conversion does not.
 // This initial proof is per sampled descriptor, not a global ban on
 // unrelated conversions. Only actual checked, closed same-frame origins
-// participate; indirect/header aliases, unknown calls, globals, captures,
+// participate; indirect/header aliases, unknown calls, unproved globals, captures,
 // aggregate loads and unqualified growth remain unsupported.
 type typedIRSliceDiagnosticCapacityProof struct {
 	e irRustEmitter
@@ -20,6 +21,7 @@ type typedIRSliceDiagnosticCapacityProof struct {
 	counts map[IRValueID]int
 	state map[IRValueID]uint8 // 1 visiting, 2 proved, 3 refused
 	lengthState,scalarState map[IRValueID]uint8
+ globalState map[IRSymbolID]uint8
 }
 func(e irRustEmitter) sliceDiagnosticCapacity(id IRValueID)bool{
 	if e.p==nil||e.fn==nil||e.p.archiveSource!=nil||e.p.manualPlan!=nil||
@@ -39,6 +41,7 @@ func(e irRustEmitter) sliceDiagnosticCapacity(id IRValueID)bool{
 		if f==nil{continue}
 		owner:=e;owner.fn=f
 		fq:=newTypedIRSliceDiagnosticCapacityProof(owner)
+        fq.globalState=q.globalState
 		for index,block:=range f.Blocks{
 			if index==0{continue}
 			for _,i:=range block.Instrs{
@@ -111,7 +114,7 @@ func(e irRustEmitter) sliceDiagnosticCapacity(id IRValueID)bool{
 	return true
 }
 func newTypedIRSliceDiagnosticCapacityProof(e irRustEmitter)*typedIRSliceDiagnosticCapacityProof{
-	q:=&typedIRSliceDiagnosticCapacityProof{e:e,defs:map[IRValueID]IRInstr{},counts:map[IRValueID]int{},state:map[IRValueID]uint8{},lengthState:map[IRValueID]uint8{},scalarState:map[IRValueID]uint8{}}
+	q:=&typedIRSliceDiagnosticCapacityProof{e:e,defs:map[IRValueID]IRInstr{},counts:map[IRValueID]int{},state:map[IRValueID]uint8{},lengthState:map[IRValueID]uint8{},scalarState:map[IRValueID]uint8{},globalState:map[IRSymbolID]uint8{}}
 	for index,block:=range e.fn.Blocks{
 		if index==0{continue}
 		for _,i:=range block.Instrs{
@@ -148,7 +151,7 @@ func(q *typedIRSliceDiagnosticCapacityProof) prove(id IRValueID)bool{
 	case IRComposite:
 		return len(i.Places)==0&&i.Index>=0&&len(i.CompositeKeys)==len(i.Inputs)
 	case IRLoad:
-		return len(i.Inputs)==0&&len(i.Places)==1&&q.localSlot(i.Places[0],ty,0)
+		return len(i.Inputs)==0&&len(i.Places)==1&&q.descriptorSlot(i.Places[0],ty,0)
 	case IRSliceView:
 		if i.BoundMask&^7!=0||i.BoundMask&4!=0&&i.BoundMask&2==0{return false}
 		boundCount:=0
@@ -205,6 +208,154 @@ func(q *typedIRSliceDiagnosticCapacityProof) sameSlice(id IRValueID,ty IRTypeID)
 	ar,err:=e.rustType(from);if err!=nil{return false}
 	br,err:=e.rustType(ty);return err==nil&&ar==br
 }
+// The first global descriptor cut is a checked constant-size make in the
+// ordinary package initializer and a complete immutable-header census.
+// This proves equal descriptor capacity, not ownership of the elements or
+// validity of later slice bounds. Scalar global bounds remain unsupported.
+func(q *typedIRSliceDiagnosticCapacityProof) descriptorSlot(id IRPlaceID,ty IRTypeID,mode uint8)bool{
+ e:=q.e
+ if id==0||int(id)>=len(e.fn.Places){return false}
+ x:=e.fn.Places[id]
+ sym,err:=e.symbolRow(x.Symbol)
+ if err!=nil||!sym.Global{return q.localSlot(id,ty,mode)}
+ if mode>1||!typedIRDiagnosticGlobalHeaderPlace(x,sym.ID,ty)||sym.Type!=ty||
+    sym.Kind!=IRSymbolVar||sym.External||e.fn.Package!=sym.Package{return false}
+ if q.globalState==nil{q.globalState=map[IRSymbolID]uint8{}}
+ switch q.globalState[sym.ID]{case 2:return true;case 1,3:return false}
+ q.globalState[sym.ID]=1
+ ok:=q.globalDescriptor(sym,ty)
+ if ok{q.globalState[sym.ID]=2}else{q.globalState[sym.ID]=3}
+ return ok
+}
+func typedIRDiagnosticGlobalHeaderPlace(x IRPlace,sym IRSymbolID,ty IRTypeID)bool{
+ return x.Kind==IRPlaceSymbol&&x.Symbol==sym&&x.Type==ty&&x.Parent==0&&x.Base==0&&x.Index==0&&len(x.Field)==0
+}
+func(q *typedIRSliceDiagnosticCapacityProof) globalDescriptor(sym IRSymbol,ty IRTypeID)bool{
+ e,p:=q.e,q.e.p
+ if sym.Package==0||int(sym.Package)>=len(p.Packages){return false}
+ pkg:=p.Packages[sym.Package]
+ src:=p.SourcePackage(sym.Package)
+ object,ok:=sym.Object.(*types.Var)
+ row,err:=e.typ(ty)
+ base,berr:=e.base(ty)
+ if !ok||object==nil||src==nil||src.Info==nil||src.Type==nil||object.Pkg()!=src.Type||
+    src.Type.Scope().Lookup(object.Name())!=object||p.symbolIDs[object]!=sym.ID||
+    err!=nil||row.Go==nil||!types.Identical(row.Go,object.Type())||berr!=nil||base.Kind!=IRTypeSlice{return false}
+ count:=0
+ for _,id:=range pkg.Globals{if id==sym.ID{count++}}
+ if count!=1{return false}
+ count=0
+ for _,id:=range p.InitPackages{if id==sym.Package{count++}}
+ if count!=1{return false}
+ initfn:=p.Function(pkg.InitFunction)
+ if initfn==nil||!initfn.InitOwner||initfn.Package!=sym.Package{return false}
+ // Join the exact original checker InitOrder to the IR package's
+ // initializer roster. No lexical initializer guess or source name match.
+ if len(pkg.InitOrder)!=len(src.Info.InitOrder){return false}
+ var init *types.Initializer
+ for i,r:=range src.Info.InitOrder{
+    if r==nil||r!=pkg.InitOrder[i]||r.Rhs==nil{return false}
+    for _,v:=range r.Lhs{if v==object{
+        if init!=nil||len(r.Lhs)!=1{return false};init=r
+    }}
+ }
+ if init==nil{return false}
+ call,ok:=init.Rhs.(*ast.CallExpr)
+ if !ok||call.Ellipsis.IsValid()||(len(call.Args)!=2&&len(call.Args)!=3){return false}
+ name,ok:=ast.Unparen(call.Fun).(*ast.Ident)
+ if !ok||src.Info.Uses[name]!=types.Universe.Lookup("make"){return false}
+ tv,ok:=src.Info.Types[call.Args[0]]
+ if !ok||!tv.IsType()||tv.Type==nil||!types.Identical(tv.Type,object.Type())||
+    !types.Identical(src.Info.TypeOf(call),object.Type()){return false}
+ bounds:=make([]constant.Value,0,2)
+ for _,arg:=range call.Args[1:]{
+    v:=src.Info.Types[arg].Value
+    if v==nil||v.Kind()!=constant.Int||constant.Sign(v)<0{return false}
+    bounds=append(bounds,v)
+ }
+ if len(bounds)==2&&constant.Compare(bounds[1],token.LSS,bounds[0]){return false}
+ span:=p.SpanNode(call)
+ if span.File==0||span.End<=span.Start{return false}
+ // Complete source use inventory, including unentered declarations:
+ // absent/foreign/ambiguous physical counterparts conservatively refuse.
+ uses:=map[IRSpan]bool{}
+ for _,owner:=range p.Packages{
+    if owner.Source==nil||owner.Source.Info==nil{continue}
+    for id,o:=range owner.Source.Info.Uses{
+        if o!=object{continue}
+        sp:=p.SpanNode(id)
+        if owner.ID!=sym.Package||sp.File==0||sp.End<=sp.Start||uses[sp]{return false}
+        uses[sp]=true
+    }
+ }
+ var store IRInstr
+ var storeBlock IRBlockID
+ storeIndex:=-1
+ stores:=0
+ for _,f:=range p.Functions{
+    if f==nil{continue}
+    if f.Receiver==sym.ID{return false}
+    for _,set:=range [][]IRSymbolID{f.Params,f.Results,f.Locals,f.Captures,f.CapturedCells}{
+        for _,id:=range set{if id==sym.ID{return false}}
+    }
+    roots:=map[IRPlaceID]bool{}
+    for j,x:=range f.Places{
+        if j==0||x.Symbol!=sym.ID{continue}
+        if !typedIRDiagnosticGlobalHeaderPlace(x,sym.ID,ty)||x.ID!=IRPlaceID(j)||f.Package!=sym.Package{return false}
+        roots[x.ID]=true
+    }
+    for j,x:=range f.Places{if j!=0&&roots[x.Parent]{return false}}
+    seen:=map[IRPlaceID]bool{}
+    for _,block:=range f.Blocks[1:]{for oi,op:=range block.Instrs{
+        switch op.Op{case IRGo,IRGoMethod,IRGoClosure,IRGoIndirect:return false}
+        if op.Symbol==sym.ID{return false}
+        for _,id:=range op.Places{
+            if !roots[id]{continue}
+            if len(op.Places)!=1||seen[id]{return false}
+            seen[id]=true
+            x:=f.Places[id]
+            switch op.Op{
+            case IRStore:
+                if f!=initfn||op.Span!=span||x.Span!=span||len(op.Inputs)!=1||len(op.Results)!=0{return false}
+                stores++;store=op;storeBlock=block.ID;storeIndex=oi
+            case IRLoad:
+                if f.InitOwner||f.Closure!=0||f.Receiver!=0||f.Decl==nil||f.Decl.Body==nil||f.Body!=nil&&f.Body!=f.Decl.Body||
+                    op.Span!=x.Span||!uses[op.Span]||len(op.Inputs)!=0||len(op.Results)!=1||op.Type!=ty{return false}
+                body:=p.SpanNode(f.Decl.Body)
+                if body.File!=op.Span.File||op.Span.Start<body.Start||op.Span.End>body.End{return false}
+                if op.Results[0]==0||int(op.Results[0])>=len(f.Values)||f.Values[op.Results[0]].Type!=ty{return false}
+                delete(uses,op.Span)
+            default:return false
+            }
+        }
+    }}
+    if len(seen)!=len(roots){return false}
+ }
+ if stores!=1||len(uses)!=0||storeBlock==0||int(storeBlock)>=len(initfn.Blocks)||storeIndex<0||storeIndex>=len(initfn.Blocks[storeBlock].Instrs){return false}
+ owner:=e;owner.fn=initfn
+ iq:=newTypedIRSliceDiagnosticCapacityProof(owner)
+ iq.globalState=q.globalState
+ v:=store.Inputs[0]
+ makeOp:=iq.defs[v]
+ if iq.counts[v]!=1||makeOp.Op!=IRMake||makeOp.Span!=span||makeOp.Type!=ty||
+    len(makeOp.Inputs)!=len(bounds)||len(makeOp.Results)!=1||makeOp.Results[0]!=v{return false}
+ makeIndex:=-1
+ constIndices:=map[IRValueID]int{}
+ for k,op:=range initfn.Blocks[storeBlock].Instrs[:storeIndex]{
+    if op.Op==IRMake&&len(op.Results)==1&&op.Results[0]==v{makeIndex=k}
+    if op.Op==IRConst&&len(op.Results)==1{constIndices[op.Results[0]]=k}
+ }
+ if makeIndex<0{return false}
+ previous:=-1
+ for j,id:=range makeOp.Inputs{
+    k,ok:=constIndices[id];if !ok||k<=previous||k>=makeIndex{return false};previous=k
+    c:=iq.defs[id]
+    if iq.counts[id]!=1||c.Op!=IRConst||c.Span!=p.SpanNode(call.Args[j+1])||
+        c.Constant==nil||c.Constant.Kind()!=constant.Int||!constant.Compare(c.Constant,token.EQL,bounds[j]){return false}
+ }
+ return iq.value(v)
+}
+
 func(q *typedIRSliceDiagnosticCapacityProof) localSlot(place IRPlaceID,ty IRTypeID,mode uint8)bool{
 	e:=q.e
 	if place==0||int(place)>=len(e.fn.Places){return false}
@@ -358,7 +509,7 @@ func(q *typedIRSliceDiagnosticCapacityProof) lengthProve(id IRValueID)bool{
 	i:=q.defs[id];if i.Type!=ty||len(i.Results)!=1||i.Results[0]!=id{return false}
 	switch i.Op{
 	case IRLoad:
-		return len(i.Inputs)==0&&len(i.Places)==1&&q.localSlot(i.Places[0],ty,1)
+		return len(i.Inputs)==0&&len(i.Places)==1&&q.descriptorSlot(i.Places[0],ty,1)
 	case IRSliceView:
 		// With both high and max omitted, Go and Rust use the
 		// original len as high. A proved equal low therefore
