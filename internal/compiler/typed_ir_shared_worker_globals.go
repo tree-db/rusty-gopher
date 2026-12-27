@@ -39,7 +39,7 @@ func prepareTypedIRWorkerGlobalsWithRegion(p *IRProgram,q *typedIRInterfacePlann
     for _,s:=range p.Symbols[1:]{if s.Kind==IRSymbolVar&&(s.Global||s.External)&&!m.ordinaryGlobal(s.ID)&&!calls.ordinaryGlobal(s.ID)&&!calls.blankGlobal(s.ID)&&!m.blankGlobal(s.ID)&&!region.globalSlot(s.ID)&&!region.blankGlobal(s.ID){has=true;break}}
     if !has{return nil,true}
     if len(p.Packages)!=2||p.Entry==0||q==nil||q.program!=p||q.stock==nil||!q.stock.matches(p,q)||q.familyBindings==nil||q.familyBindings.Graph==nil||p.checkSourceSnapshot()!=nil{return nil,false}
-    if region.globalScope(){if !typedIRRegionStartupNoWorkers(p){return nil,false}}else if !typedIRSharedChannelStartupNoWorkers(p){return nil,false}
+    if region.globalScope(){if !typedIRRegionStartupNoWorkersWithRegion(p,region){return nil,false}}else if !typedIRSharedChannelStartupNoWorkers(p){return nil,false}
     entry:=p.Function(p.Entry)
     if entry==nil||entry.Decl==nil||entry.Body==nil||entry.Package!=1{return nil,false}
     owner:=p.SourcePackage(1)
