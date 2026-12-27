@@ -1,0 +1,58 @@
+name: Preserve exact qualified public generated iterator movement source
+on:
+  pull_request:
+    paths:
+      - 'scripts/verify/extract-qualified-iterator-movement-source.py'
+      - '.github/workflows/treedb-durable-iterator-movement-source.yml'
+permissions:
+  contents: read
+  actions: read
+jobs:
+  source_only:
+    name: Extract exact public generated source and compact provenance, no execution
+    if: ${{ github.head_ref == 'coverage/m-fifth-durable-source-extraction' && github.base_ref == 'frozen/m-fifth-durable-source-extraction-26654300' && github.event.pull_request.head.repo.full_name == github.repository }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          persist-credentials: false
+          fetch-depth: 2
+      - name: Authenticate exact two-leaf extraction candidate
+        shell: bash
+        env:
+          EVENT_HEAD: ${{ github.event.pull_request.head.sha }}
+          EVENT_BASE: ${{ github.event.pull_request.base.sha }}
+        run: |
+          set -euo pipefail
+          test "$EVENT_BASE" = 2665430029b0bdb6e25b94d60fe57fb61512b2f2
+          test "$(git --no-replace-objects rev-parse HEAD)" = "$GITHUB_SHA"
+          test "$(git --no-replace-objects rev-parse HEAD^1)" = "$EVENT_BASE"
+          test "$(git --no-replace-objects rev-parse HEAD^2)" = "$EVENT_HEAD"
+          test "$(git --no-replace-objects rev-parse "$EVENT_BASE^{tree}")" = 6327f05b42f24346b4259d484b9b0639a1324cf3
+          test "$(git --no-replace-objects rev-parse 'HEAD^{tree}')" = "$(git --no-replace-objects rev-parse "$EVENT_HEAD^{tree}")"
+          expected="$(printf '%s\n' 'scripts/verify/extract-qualified-iterator-movement-source.py' '.github/workflows/treedb-durable-iterator-movement-source.yml' | LC_ALL=C sort)"
+          test "$(git diff --name-only --no-renames "$EVENT_BASE" "$EVENT_HEAD" | LC_ALL=C sort)" = "$expected"
+          test -z "$(git status --porcelain --untracked-files=all)"
+          printf '%s\n' "$expected" | while IFS= read -r path; do
+            test "$(git hash-object -- "$path")" = "$(git --no-replace-objects rev-parse "$EVENT_HEAD:$path")"
+          done
+      - name: Authenticate qualified source-only evidence archive
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          archive="$RUNNER_TEMP/qualified-fifth-source.zip"
+          test ! -e "$archive"
+          curl --fail --location --silent --show-error --proto '=https' --proto-redir '=https' \
+            -H "Authorization: Bearer $GH_TOKEN" \
+            'https://api.github.com/repos/tree-db/rusty-gopher/actions/artifacts/18004185590/zip' -o "$archive"
+          test "$(wc -c < "$archive")" = 872483
+          printf '%s  %s\n' 9c3604af2808cb9bcd44cfdb85945b374182ffe386db3f5e4bcc4cc7a3ed3159 "$archive" | sha256sum --check --strict
+      - name: Emit only 12 source files and compact independently joined provenance
+        shell: bash
+        run: |
+          set -euo pipefail
+          python3 -IB scripts/verify/extract-qualified-iterator-movement-source.py --archive "$RUNNER_TEMP/qualified-fifth-source.zip"
+          test -z "$(git status --porcelain --untracked-files=all)"
