@@ -2,6 +2,7 @@ package compiler
 
 import (
  "bytes"
+ "go/ast"
  "go/token"
  "go/types"
  "strings"
@@ -152,6 +153,28 @@ func main(){println(Adjust(2),Poison(7),Escaped(9),Compound(1));Tuple();Converte
  freshRefused=!freshOK&&typedIRReadableRegions(p,fn,owner)==nil
  binary.Token=oldToken
  if !staleRefused||!freshRefused||typedIRReadableRegions(p,fn,owner)==nil{t.Fatal("actual RHS operator mutation did not fail closed")}
+
+ // Mutate only the actual checked source token, not its node, source
+ // interval, physical operation or type tables. The physical receipt
+ // must still match; the separate fresh checked-source proof must fail.
+ var sourceBinary *ast.BinaryExpr
+ ast.Inspect(fn.Body,func(n ast.Node)bool{
+  if _,lit:=n.(*ast.FuncLit);lit{return false}
+  if expr,ok:=n.(*ast.BinaryExpr);ok&&p.Span(fn.File,expr)==binary.Span{
+   if sourceBinary!=nil{t.Fatal("multiple actual source RHS binary expressions")}
+   sourceBinary=expr
+  }
+  return true
+ })
+ if sourceBinary==nil||sourceBinary.Op!=oldToken||!fn.readableGlobalOrigin.valid(p,fn){t.Fatal("missing original checked RHS source token")}
+ sourceBinary.Op=token.SUB
+ physicalUnchanged:=fn.readableGlobalOrigin.valid(p,fn)
+ _,freshOK=typedIRReadableGlobals(p,fn,owner)
+ sourceOnlyRefused:=!freshOK&&typedIRReadableRegions(p,fn,owner)==nil
+ sourceBinary.Op=oldToken
+ if !physicalUnchanged||!sourceOnlyRefused||!fn.readableGlobalOrigin.valid(p,fn)||typedIRReadableRegions(p,fn,owner)==nil{
+  t.Fatal("checked source-only RHS token mutation was not independently refused")
+ }
 
  // The original checked store precedes its later global read in the
  // same physical block. Moving just those two operations preserves

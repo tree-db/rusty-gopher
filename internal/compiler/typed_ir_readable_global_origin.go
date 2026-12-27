@@ -69,9 +69,10 @@ func captureTypedIRReadableGlobalOrigin(p *IRProgram,fn *IRFunction){
  fn.readableGlobalOrigin=&typedIRReadableGlobalOrigin{program:p,function:fn,body:body}
 }
 
-// Recheck the original body at admission, not per instruction.
+// Recheck the original physical IR at admission, not per instruction.
 // Every physical instruction and terminator edge is compared, including
-// guard producers, without authorizing a different function or source.
+// guard producers and exact source-owner pointers. This is not an AST
+// fingerprint: the global receipt separately checks the live checked source.
 func(o *typedIRReadableGlobalOrigin) valid(p *IRProgram,fn *IRFunction)bool{
  if o==nil||fn==nil||o.program!=p||o.function!=fn||fn.readableGlobalOrigin!=o||
   fn.Decl!=o.body.Decl||fn.Body!=o.body.Body||!typedIRReadableGlobalOriginBounded(fn){return false}
