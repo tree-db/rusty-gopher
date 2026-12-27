@@ -1,0 +1,99 @@
+name: Original bounded File summary API native reference
+on:
+  pull_request:
+    paths:
+      - '.github/workflows/treedb-valuelog-file-summary-read-native-reference.yml'
+      - 'scripts/verify/qualify-treedb-valuelog-file-summary-read-native-reference.py'
+permissions:
+  contents: read
+  actions: read
+concurrency:
+  group: valuelog-file-summary-read-native-reference-${{ github.event.pull_request.number }}
+  cancel-in-progress: false
+jobs:
+  native-file-summary-reference:
+    name: Optional / original bounded File summary native reference
+    if: ${{ github.head_ref == 'generic/treedb-valuelog-file-summary-read-native-reference' && github.base_ref == 'generic/frozen-valuelog-file-summary-read-native-reference-base-88669134' && github.event.pull_request.head.repo.full_name == github.repository }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          persist-credentials: false
+          fetch-depth: 2
+      - name: Authenticate exact prior witness and only retained verifier additions
+        shell: bash
+        env:
+          EVENT_HEAD: ${{ github.event.pull_request.head.sha }}
+        run: |
+          set -euo pipefail
+          export GIT_NO_REPLACE_OBJECTS=1
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          test "$(git rev-parse HEAD^1)" = '88669134af64ca6e4fc0580e05b175888c812217'
+          test "$(git rev-parse HEAD^1^{tree})" = '660b398cb6d5f8a743acf1829bf4a7626fca4f95'
+          test "$(git rev-parse HEAD^2)" = "$EVENT_HEAD"
+          test "$(git rev-parse HEAD^{tree})" = "$(git rev-parse "$EVENT_HEAD^{tree}")"
+          test "$(git diff --name-only --no-renames HEAD^1 HEAD | LC_ALL=C sort)" = "$(printf '%s\n' '.github/workflows/treedb-valuelog-file-summary-read-native-reference.yml' 'scripts/verify/qualify-treedb-valuelog-file-summary-read-native-reference.py' | LC_ALL=C sort)"
+          test "$(git hash-object scripts/verify/qualify-treedb-valuelog-file-summary-read-native-reference.py)" = '2382b3f16352e64b70d1948c7962dfdfca14b609'
+          test "$(git hash-object scripts/verify/qualify-treedb-valuelog-file-summary-read-root-cut-retained.py)" = '505c7c4297760ce58c13306c56ca7473eb2b0964'
+          test "$(git hash-object scripts/verify/qualify-treedb-valuelog-file-summary-read-root-cut-source.py)" = '8fafa9b11653f9327c96be1efccca6ec2706812a'
+          test "$(git hash-object scripts/verify/retained-root-cut-source-census-support.py)" = '544b7954a31bb38f027b6ed8c311f12a53eea46d'
+          test "$(git hash-object scripts/verify/qualify-treedb-valuelog-summary-decoder-root-cut-source.py)" = 'dcffcdf72ff1ffd09c18cbfa6bb14ff7d26cba01'
+          test -z "$(git status --porcelain=v1 --untracked-files=all)"
+      - name: Retrieve only the exact authentic historical writer artifact
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          artifact="$RUNNER_TEMP/file-summary-authentic-writer.zip"
+          test ! -e "$artifact"
+          curl --fail --silent --show-error --location --max-time 180 \
+            -H "Authorization: Bearer $GH_TOKEN" -H 'Accept: application/vnd.github+json' \
+            'https://api.github.com/repos/tree-db/rusty-gopher/actions/artifacts/17790590179/zip' -o "$artifact"
+          test "$(wc -c < "$artifact")" = 23347868
+          test "$(sha256sum "$artifact" | cut -d ' ' -f 1)" = '90b15a64a47f676f4ae3be940fef336cb9b2964acbdbce39c5e725b89998a9c6'
+      - uses: actions/setup-go@924ae3a1cded613372ab5595356fb5720e22ba16
+        with:
+          go-version: '1.26.3'
+          check-latest: false
+          cache: false
+      - name: Check out exact pinned original source
+        uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          repository: tree-db/treedb
+          ref: '2981ed978647a4c197912596e2581eec663cd9fd'
+          persist-credentials: false
+          fetch-depth: 1
+          submodules: false
+          lfs: false
+          path: original-file-summary-native-source
+      - name: Build and run one original File API native caller on read-only authentic and isolated derived inputs
+        id: proof
+        shell: bash
+        run: |
+          set -euo pipefail
+          proof="$RUNNER_TEMP/file-summary-native-reference"
+          test ! -e "$proof"
+          test "$(go env GOVERSION)" = go1.26.3
+          python3 -IB scripts/verify/qualify-treedb-valuelog-file-summary-read-native-reference.py \
+            --writer "$(realpath "$RUNNER_TEMP/file-summary-authentic-writer.zip")" \
+            --source "$(realpath original-file-summary-native-source)" --go "$(realpath "$(command -v go)")" --out "$proof"
+          test -f "$proof/RESULT.json"
+      - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f
+        if: always()
+        with:
+          name: original-file-summary-native-reference
+          retention-days: 14
+          if-no-files-found: warn
+          path: |
+            ${{ runner.temp }}/file-summary-native-reference/RESULT.json
+            ${{ runner.temp }}/file-summary-native-reference/PLAN.json
+            ${{ runner.temp }}/file-summary-native-reference/profile.stdout
+            ${{ runner.temp }}/file-summary-native-reference/profile.stderr
+            ${{ runner.temp }}/file-summary-native-reference/cache.stdout
+            ${{ runner.temp }}/file-summary-native-reference/cache.stderr
+            ${{ runner.temp }}/file-summary-native-reference/native-build.stdout
+            ${{ runner.temp }}/file-summary-native-reference/native-build.stderr
+            ${{ runner.temp }}/file-summary-native-reference/native.stdout
+            ${{ runner.temp }}/file-summary-native-reference/native.stderr
