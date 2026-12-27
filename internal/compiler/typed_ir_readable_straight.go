@@ -2,6 +2,7 @@ package compiler
 
 import (
  "go/ast"
+ "go/constant"
  "go/token"
  "go/types"
 )
@@ -104,14 +105,25 @@ func typedIRReadableBranchSources(p *IRProgram,fn *IRFunction,branchOnly map[IRV
   q:=source[entry.Term.Span]
   delete(source,entry.Term.Span)
   if q==nil||!typedIRReadableUntypedBool(p,value.Type){return false}
-  expr,ok:=ast.Unparen(q).(*ast.BinaryExpr)
-  if !ok||!typedIRReadableComparison(expr.Op)||p.Span(fn.File,expr)!=value.Span||
-   pkg.Info.TypeOf(expr)==nil||!types.Identical(pkg.Info.TypeOf(expr),p.Types[value.Type].Go){return false}
+  expr:=ast.Unparen(q)
+  if p.Span(fn.File,expr)!=value.Span||pkg.Info.TypeOf(expr)==nil||
+   !types.Identical(pkg.Info.TypeOf(expr),p.Types[value.Type].Go){return false}
+  // The checker may fold a boolean condition (including a comparison)
+  // into an exact untyped constant. Keep the same branch-only authority
+  // as a checked comparison, never generalize its value to other uses.
+  tv,known:=pkg.Info.Types[expr]
+  checkedConstant:=known&&tv.Value!=nil&&tv.Value.Kind()==constant.Bool
+  comparison,comparisonOK:=expr.(*ast.BinaryExpr)
+  if !checkedConstant&&(!comparisonOK||!typedIRReadableComparison(comparison.Op)){return false}
   producers:=0
   for _,i:=range entry.Instrs{
    for _,result:=range i.Results{
     if result!=id{continue}
-    if i.Op!=IRBinary||i.Token!=expr.Op||i.Type!=value.Type||i.Span!=value.Span||len(i.Results)!=1{return false}
+    if i.Type!=value.Type||i.Span!=value.Span||len(i.Results)!=1{return false}
+    if checkedConstant{
+     if i.Op!=IRConst||i.Constant==nil||i.Constant.Kind()!=constant.Bool||
+      constant.BoolVal(i.Constant)!=constant.BoolVal(tv.Value){return false}
+    }else if i.Op!=IRBinary||i.Token!=comparison.Op{return false}
     producers++
    }
   }
@@ -127,7 +139,8 @@ func typedIRReadableScalarInstructionShape(p *IRProgram,fn *IRFunction,blockID I
    len(i.FieldPath)!=0||i.Spread||i.Ellipsis||i.BoundMask!=0||len(i.CompositeKeys)!=0||
    len(i.SelectCases)!=0||i.SelectDefault||i.Index!=0||
    i.Type!=0&&!typedIRReadableScalarType(p,i.Type)&&!(len(i.Results)==1&&branchOnly[i.Results[0]]==blockID&&
-    i.Op==IRBinary&&typedIRReadableComparison(i.Token)&&typedIRReadableUntypedBool(p,i.Type))||
+    typedIRReadableUntypedBool(p,i.Type)&&(i.Op==IRBinary&&typedIRReadableComparison(i.Token)||
+     i.Op==IRConst&&i.Constant!=nil&&i.Constant.Kind()==constant.Bool))||
    i.Op!=IRConst&&i.Constant!=nil{return false}
   for _,id:=range i.Places{if id==0||int(id)>=len(fn.Places){return false}}
   ni,nr,np:=len(i.Inputs),len(i.Results),len(i.Places)
