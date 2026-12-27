@@ -69,7 +69,7 @@ func TestTypedIROrdinaryPutUvarintExactWidthGuardSource(t *testing.T){
         raw,e:=os.ReadFile(path);if e!=nil{t.Fatal(e)}
         text:=string(raw)
         body:=func(source string)(string,string){
-            pattern:=regexp.MustCompile("(?m)^pub fn (s_[0-9]+_"+source+")\\(")
+            pattern:=regexp.MustCompile("(?m)^pub fn (s_[0-9]+_"+regexp.QuoteMeta(name(source))+")\\(")
             matches:=pattern.FindAllStringSubmatchIndex(text,-1)
             if len(matches)!=1{t.Fatalf("nonunique actual emitted function %s",source)}
             r:=matches[0]
