@@ -24,6 +24,7 @@ type typedIROwnedSelectedPublicCallerSource struct {
     Members []typedIROwnedV11InterfaceMember `json:"members"`
     ErrorField string `json:"error_field"`
     ErrorOrdinal int `json:"error_ordinal"`
+    ErrorNilSnapshotABI string `json:"error_nil_snapshot_abi"`
     CallerABI string `json:"caller_abi"`
     NeedsIndependentLiveSelectedClass bool `json:"needs_independent_live_selected_class"`
     NeedsIndependentMemberImplementations bool `json:"needs_independent_member_implementations"`
@@ -114,8 +115,11 @@ func typedIROwnedSelectedPublicCallerFor(p *IRProgram,manifest typedIROwnedV11Ma
     out:=&typedIROwnedSelectedPublicCallerSource{Declaration:row.ID,DeclarationSHA256:row.DeclarationSHA256,BodySHA256:row.BodySHA256,
         GoSHA256:row.GoSHA256,PublicInterface:roster.Target.ID,SelectedConcrete:roster.Child.ID,Members:source,ErrorField:field.Name(),ErrorOrdinal:ordinal,
         NeedsIndependentLiveSelectedClass:true,NeedsIndependentMemberImplementations:true,NeedsIndependentErrorNilObservation:true}
-    raw,err:=json.Marshal([]any{"go2rust-checked-selected-public-caller/v1",out.Declaration,out.DeclarationSHA256,out.BodySHA256,
-        out.PublicInterface,out.SelectedConcrete,out.Members,out.ErrorField,out.ErrorOrdinal})
+    observer,err:=json.Marshal([]any{"go2rust-private-error-interface-nil-observation/v1",out.SelectedConcrete,
+        source[3].ConcreteID,source[3].ABISHA256,source[3].Source.BodySHA256,out.ErrorField,out.ErrorOrdinal,"checked_read->Outcome<bool>"})
+    if err!=nil{return nil,err};out.ErrorNilSnapshotABI=typedIRManualDigest(observer)
+    raw,err:=json.Marshal([]any{"go2rust-checked-selected-public-caller/v2",out.Declaration,out.DeclarationSHA256,out.BodySHA256,
+        out.PublicInterface,out.SelectedConcrete,out.Members,out.ErrorField,out.ErrorOrdinal,out.ErrorNilSnapshotABI})
     if err!=nil{return nil,err};out.CallerABI=typedIRManualDigest(raw)
     if err=p.checkSourceSnapshot();err!=nil{return nil,err}
     return out,nil
@@ -123,21 +127,21 @@ func typedIROwnedSelectedPublicCallerFor(p *IRProgram,manifest typedIROwnedV11Ma
 
 type typedIROwnedSelectedPublicRenderNames struct {
     ChildModule, IteratorModule, HandModule string
-    ValidWrapper, CopyWrapper, AdvanceHand, ErrorHand string
+    ValidWrapper, CopyWrapper, AdvanceHand, ErrorNilObserver string
 }
 
 // This rendering is only a private selected-successful-child carrier;
 // it has no nil/dynamic equality/type assertion/escape or general method
 // table. The caller and selected child must be independently admitted.
-func typedIROwnedSelectedPublicCallerRust(s *typedIROwnedSelectedPublicCallerSource,n typedIROwnedSelectedPublicRenderNames)(string,error){
+func typedIROwnedSelectedPublicCallerRust(s *typedIROwnedSelectedPublicCallerSource,n typedIROwnedSelectedPublicRenderNames,errorNilABI string)(string,error){
     fail:=func()(string,error){return "",fmt.Errorf("unproved private selected public caller rendering")}
     if s==nil||s.GeneralInterfaceBox||!s.NeedsIndependentLiveSelectedClass||!s.NeedsIndependentMemberImplementations||
-        !s.NeedsIndependentErrorNilObservation||len(s.Members)!=4{return fail()}
-    for _,v:=range []string{n.ChildModule,n.IteratorModule,n.HandModule,n.ValidWrapper,n.CopyWrapper,n.AdvanceHand,n.ErrorHand}{
+        !s.NeedsIndependentErrorNilObservation||!typedIRManualCanonicalDigest(errorNilABI)||errorNilABI!=s.ErrorNilSnapshotABI||len(s.Members)!=4{return fail()}
+    for _,v:=range []string{n.ChildModule,n.IteratorModule,n.HandModule,n.ValidWrapper,n.CopyWrapper,n.AdvanceHand,n.ErrorNilObserver}{
         if !typedIROwnedLifecycleRustIdent(v){return fail()}
     }
     if n.ChildModule==n.IteratorModule||n.ChildModule==n.HandModule||n.IteratorModule==n.HandModule||
-        n.ValidWrapper==n.CopyWrapper||n.AdvanceHand==n.ErrorHand{return fail()}
+        n.ValidWrapper==n.CopyWrapper||n.AdvanceHand==n.ErrorNilObserver{return fail()}
     return fmt.Sprintf(`use crate::%s::Child;
 use crate::generated_resource::RootRole;
 use crate::go_memory::Slice;
@@ -173,12 +177,12 @@ pub(crate) fn observe_public(it: &SelectedPublic, classes: &[usize]) -> Outcome<
         Outcome::Unsupported(fault) => return Outcome::Unsupported(fault),
     };
     let error_nil = match checked_derived_read(&it.child, policy(), policy(), crate::%s::%s) {
-        Outcome::Success(()) => true,
+        Outcome::Success(value) => value,
         Outcome::SourceError(_) => return unproved(),
         Outcome::Unsupported(fault) => return Outcome::Unsupported(fault),
     };
     Outcome::Success((initial, key, after, error_nil))
 }
 `,n.ChildModule,n.IteratorModule,n.ValidWrapper,n.IteratorModule,n.CopyWrapper,n.HandModule,n.AdvanceHand,
-        n.IteratorModule,n.ValidWrapper,n.HandModule,n.ErrorHand),nil
+        n.IteratorModule,n.ValidWrapper,n.HandModule,n.ErrorNilObserver),nil
 }

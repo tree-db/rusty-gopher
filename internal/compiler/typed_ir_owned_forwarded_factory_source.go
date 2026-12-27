@@ -7,6 +7,7 @@ import (
     "encoding/json"
     "fmt"
     "go/ast"
+    "go/token"
     "go/types"
 )
 
@@ -27,6 +28,7 @@ type typedIROwnedForwardedFactoryCandidate struct {
     ForwardSpan IRSpan `json:"forward_span"`
     ForwardSHA256 string `json:"forward_sha256"`
     CandidateABI string `json:"candidate_abi"`
+    AlternateGateProof []typedIROwnedFactoryAlternateReturnProof `json:"alternate_gate_proof"`
     NeedsIndependentOwnerGuard bool `json:"needs_independent_owner_guard"`
     NeedsIndependentFactoryAdmission bool `json:"needs_independent_factory_admission"`
     NeedsIndependentLiveParentChild bool `json:"needs_independent_live_parent_child"`
@@ -97,6 +99,8 @@ func typedIROwnedForwardedFactorySourceFor(p *IRProgram, contract *typedIROwnedL
         !factory.RequiresActualRuntimeRootClass||!factory.RequiresActualCursorLifetime||!factory.Inventory.RequiresRuntimeAlternativeExclusion{
         return fail("missing separate actual class/lifetime obligation")
     }
+    coverage,err:=typedIROwnedFactoryAlternateGateCoverage(p,factory)
+    if err!=nil{return nil,err}
     span:=p.Span(file,ret)
     sha,err:=typedIRManualMaintenanceRegionSHA(p,file,ret)
     if err!=nil{return nil,err}
@@ -108,8 +112,10 @@ func typedIROwnedForwardedFactorySourceFor(p *IRProgram, contract *typedIROwnedL
     publicID,ok:=typedIROwnedLifecycleNominal(publicNamed);if !ok{return fail("exact public interface identity")}
     lowerNamed,ok:=types.Unalias(lowerResult).(*types.Named);if !ok{return fail("exact named lower interface")}
     lowerID,ok:=typedIROwnedLifecycleNominal(lowerNamed);if !ok||lowerID==publicID{return fail("exact distinct lower interface identity")}
-    raw,err:=json.Marshal([]any{"go2rust-checked-forwarded-interface-factory-source/v1",now.ABI,guard.ABISHA256,
-        lowerNode.row.ID,lowerNode.row.BodySHA256,idx,[]int{0,1},publicID,lowerID})
+    raw,err:=json.Marshal([]any{"go2rust-checked-forwarded-interface-factory-source/v2",now.ABI,guard.ABISHA256,
+        lowerNode.row.ID,lowerNode.row.BodySHA256,idx,[]int{0,1},publicID,lowerID,
+        factory.RootGate.Declaration.ID,factory.RootGate.Declaration.BodySHA256,factory.RootGate.RootMethod,
+        factory.RootGate.GuardSHA256,factory.RootGate.RootParameter,factory.RootGate.ExcludedClass,factory.ExcludedClassValue,coverage})
     if err!=nil{return nil,err}
     if err=p.checkSourceSnapshot();err!=nil{return nil,err}
     return &typedIROwnedForwardedFactoryCandidate{Declaration:now.Declaration.ID,SourceABI:now.ABI,
@@ -117,6 +123,201 @@ func typedIROwnedForwardedFactorySourceFor(p *IRProgram, contract *typedIROwnedL
         ForwardedDeclaration:lowerNode.row.ID,ForwardedBodySHA256:lowerNode.row.BodySHA256,Field:field.Name(),FieldOrdinal:idx,
         ArgumentOrdinals:[]int{0,1},PublicInterface:publicID,
         LowerInterface:lowerID,Guard:guard,Factory:factory,
-        ForwardSpan:span,ForwardSHA256:sha,CandidateABI:typedIRManualDigest(raw),NeedsIndependentOwnerGuard:true,
+        ForwardSpan:span,ForwardSHA256:sha,CandidateABI:typedIRManualDigest(raw),AlternateGateProof:coverage,NeedsIndependentOwnerGuard:true,
         NeedsIndependentFactoryAdmission:true,NeedsIndependentLiveParentChild:true,NeedsIndependentErrorIdentity:true},nil
+}
+
+// Checked prior source class exclusion, not live root identity. Every
+// alternate-return expression must be covered by the exact first gate
+// through a direct tuple forwarding chain or an immutable local whose
+// nonnil path is independently proved. No arbitrary interface value,
+// indirect result, nested closure, or other alternate source is admitted.
+type typedIROwnedFactoryAlternateReturnProof struct {
+    Declaration string `json:"declaration"`
+    ReturnSHA256 string `json:"return_sha256"`
+    Kind string `json:"kind"`
+    Target string `json:"target,omitempty"`
+}
+
+type typedIROwnedFactoryActualReturn struct {
+    node typedIROwnedFactoryNode
+    ret *ast.ReturnStmt
+    row typedIROwnedFactoryReturn
+}
+
+func typedIROwnedFactoryAlternateGateCoverage(p *IRProgram,f *typedIROwnedV11FactorySourceObservation)([]typedIROwnedFactoryAlternateReturnProof,error){
+    fail:=func(reason string)([]typedIROwnedFactoryAlternateReturnProof,error){return nil,fmt.Errorf("unproved complete original alternate gate source: %s",reason)}
+    if p==nil||f==nil||f.Inventory==nil||f.RootGate==nil||f.Inventory.OwnershipAuthority||f.Inventory.NestedClosures!=0||
+        len(f.Inventory.ConcreteAlternatives)!=2||!f.RootGate.RequiresIndependentRuntimeRootProof||f.ExcludedClassValue==""{return fail("exact closed two-class source roster and independent root gate")}
+    alternate:=""
+    for _,id:=range f.Inventory.ConcreteAlternatives{if id!=f.SelectedConcrete{if alternate!=""{return fail("unique alternate class")};alternate=id}}
+    if alternate==""{return fail("actual distinct alternate class")}
+    nodes:=map[string]typedIROwnedFactoryNode{}
+    actual:=map[IRSpan]typedIROwnedFactoryActualReturn{}
+    for _,row:=range f.Inventory.Declarations{
+        if row.origin==nil||nodes[row.ID].origin!=nil{return fail("unique actual source chain declaration")}
+        n,err:=typedIROwnedFactoryNodeFor(p,row.origin);if err!=nil{return nil,err}
+        if n.row.ID!=row.ID||n.row.BodySHA256!=row.BodySHA256||n.decl!=row.decl{return fail("different actual source chain declaration")}
+        nodes[row.ID]=n
+        problem:=false
+        ast.Inspect(n.decl.Body,func(v ast.Node)bool{
+            if _,closure:=v.(*ast.FuncLit);closure{problem=true;return false}
+            ret,ok:=v.(*ast.ReturnStmt);if !ok{return true}
+            sp:=p.Span(n.file,ret)
+            if sp.File==0||actual[sp].ret!=nil{problem=true;return false}
+            actual[sp]=typedIROwnedFactoryActualReturn{node:n,ret:ret}
+            return true
+        })
+        if problem{return fail("unique nonnested actual source returns")}
+    }
+    gate:=nodes[f.RootGate.Declaration.ID]
+    if gate.origin==nil||gate.decl!=f.RootGate.Declaration.decl||gate.row.BodySHA256!=f.RootGate.Declaration.BodySHA256||
+        len(gate.decl.Body.List)==0||p.Span(gate.file,gate.decl.Body.List[0])!=f.RootGate.Guard{return fail("exact first source root-class guard")}
+    guardSHA,err:=typedIRManualMaintenanceRegionSHA(p,gate.file,gate.decl.Body.List[0])
+    if err!=nil||guardSHA!=f.RootGate.GuardSHA256{return fail("exact checked first root guard digest")}
+    tupleAlternate:=func(n typedIROwnedFactoryNode)bool{
+        if n.origin==nil{return false}
+        sig,ok:=n.origin.Type().(*types.Signature);if !ok||sig.Results().Len()!=2{return false}
+        _,id,ok:=typedIROwnedFactoryConcrete(sig.Results().At(0).Type())
+        return ok&&id==alternate&&types.Identical(sig.Results().At(1).Type(),types.Universe.Lookup("error").Type())
+    }
+    if !tupleAlternate(gate){return fail("root-gated helper returns exact alternate pointer/error tuple")}
+    byID:=map[string][]typedIROwnedFactoryActualReturn{}
+    ordered:=[]typedIROwnedFactoryActualReturn{}
+    for _,row:=range f.Inventory.Returns{
+        x,ok:=actual[row.Span]
+        if !ok||x.node.row.ID!=row.Declaration||row.Kind=="opaque"{return fail("complete actual resolved return source roster")}
+        switch row.Kind{
+        case "nil","selected_forward","concrete","concrete_tuple":
+        default:return fail("unknown actual source return kind")
+        }
+        if row.Concrete!=""&&row.Concrete!=alternate&&row.Concrete!=f.SelectedConcrete{return fail("different actual return class")}
+        sha,e:=typedIRManualMaintenanceRegionSHA(p,x.node.file,x.ret);if e!=nil||sha!=row.SHA256{return fail("different actual return source digest")}
+        x.row=row
+        if row.Kind=="selected_forward"{
+            if len(x.ret.Results)==0{return fail("missing actual direct forwarding return")}
+            call,ok:=ast.Unparen(x.ret.Results[0]).(*ast.CallExpr)
+            if !ok{return fail("actual direct forwarding return")}
+            fn,_:=typedIROwnedFactoryTarget(x.node.pkg.Info,call)
+            if nodes[row.Target].origin==nil||fn!=nodes[row.Target].origin{return fail("different actual direct forwarding target")}
+        }
+        delete(actual,row.Span)
+        byID[row.Declaration]=append(byID[row.Declaration],x)
+        ordered=append(ordered,x)
+    }
+    if len(actual)!=0{return fail("missing complete actual return inventory")}
+    // Fixed point only over concrete pointer/error tuple helpers. A
+    // direct tuple forward preserves the gated nil pointer and nil error;
+    // it is not a conversion of typed nil to an interface.
+    tupleForward:=func(x typedIROwnedFactoryActualReturn)string{
+        if x.row.Kind!="concrete_tuple"||x.row.Concrete!=alternate||len(x.ret.Results)!=1||!tupleAlternate(x.node){return ""}
+        call,ok:=ast.Unparen(x.ret.Results[0]).(*ast.CallExpr);if !ok||call.Ellipsis.IsValid(){return ""}
+        dst:=nodes[x.row.Target]
+        fn,_:=typedIROwnedFactoryTarget(x.node.pkg.Info,call)
+        if !tupleAlternate(dst)||fn!=dst.origin{return ""}
+        return dst.row.ID
+    }
+    proved:=map[string]bool{gate.row.ID:true}
+    for more:=true;more;{
+        more=false
+        for id,n:=range nodes{
+            if proved[id]||!tupleAlternate(n)||len(byID[id])==0{continue}
+            all,forward:=true,false
+            for _,x:=range byID[id]{
+                if x.row.Kind=="nil"{continue}
+                to:=tupleForward(x)
+                if to==""||!proved[to]{all=false;break};forward=true
+            }
+            if all&&forward{proved[id]=true;more=true}
+        }
+    }
+    nonNilIdent:=func(info *types.Info,e ast.Expr,v *types.Var,op token.Token)*ast.Ident{
+        b,ok:=ast.Unparen(e).(*ast.BinaryExpr);if !ok||b.Op!=op{return nil}
+        pick:=func(a,b ast.Expr)*ast.Ident{
+            id,ok:=ast.Unparen(a).(*ast.Ident)
+            nilID,nilOK:=ast.Unparen(b).(*ast.Ident)
+            if ok&&info.Uses[id]==v&&nilOK&&info.Uses[nilID]==types.Universe.Lookup("nil"){return id};return nil
+        }
+        if id:=pick(b.X,b.Y);id!=nil{return id};return pick(b.Y,b.X)
+    }
+    localProof:=func(x typedIROwnedFactoryActualReturn)(string,bool){
+        if x.row.Kind!="concrete"||x.row.Concrete!=alternate||len(x.ret.Results)!=1{return "",false}
+        sig:=x.node.origin.Type().(*types.Signature)
+        if sig.Results().Len()!=1{return "",false}
+        if _,ok:=sig.Results().At(0).Type().Underlying().(*types.Interface);!ok{return "",false}
+        id,ok:=ast.Unparen(x.ret.Results[0]).(*ast.Ident);if !ok{return "",false}
+        info:=x.node.pkg.Info
+        object,ok:=info.Uses[id].(*types.Var);if !ok{return "",false}
+        _,class,ok:=typedIROwnedFactoryConcrete(object.Type());if !ok||class!=alternate{return "",false}
+        var bind *ast.AssignStmt
+        var errVar *types.Var
+        var guard *ast.IfStmt
+        producer:=""
+        ambiguous:=false
+        ast.Inspect(x.node.decl.Body,func(n ast.Node)bool{
+            switch v:=n.(type){
+            case *ast.AssignStmt:
+                if v.Tok!=token.DEFINE||len(v.Lhs)!=2||len(v.Rhs)!=1{return true}
+                first,ok:=v.Lhs[0].(*ast.Ident);if !ok||info.Defs[first]!=object{return true}
+                if bind!=nil{ambiguous=true;return false}
+                second,ok:=v.Lhs[1].(*ast.Ident);if !ok{ambiguous=true;return false}
+                errVar,ok=info.Defs[second].(*types.Var)
+                call,callOK:=ast.Unparen(v.Rhs[0]).(*ast.CallExpr)
+                if !ok||errVar==nil||!types.Identical(errVar.Type(),types.Universe.Lookup("error").Type())||!callOK||call.Ellipsis.IsValid(){ambiguous=true;return false}
+                fn,_:=typedIROwnedFactoryTarget(info,call)
+                for name,n:=range nodes{if n.origin==fn&&proved[name]{if producer!=""{ambiguous=true;return false};producer=name}}
+                if producer==""{ambiguous=true;return false}
+                bind=v
+            case *ast.IfStmt:
+                for _,stmt:=range v.Body.List{if stmt==x.ret{if guard!=nil{ambiguous=true;return false};guard=v}}
+            }
+            return true
+        })
+        if ambiguous||bind==nil||guard==nil||errVar==nil||guard.Else!=nil||
+            (guard.Init!=nil&&guard.Init!=bind)||(guard.Init==nil&&bind.Pos()>=guard.Pos()){return "",false}
+        var test *ast.Ident
+        if len(guard.Body.List)==1&&guard.Body.List[0]==x.ret{
+            test=nonNilIdent(info,guard.Cond,object,token.NEQ)
+            if test==nil{b,ok:=ast.Unparen(guard.Cond).(*ast.BinaryExpr)
+                if !ok||b.Op!=token.LAND{return "",false}
+                if nonNilIdent(info,b.X,errVar,token.EQL)!=nil{test=nonNilIdent(info,b.Y,object,token.NEQ)}else if nonNilIdent(info,b.Y,errVar,token.EQL)!=nil{test=nonNilIdent(info,b.X,object,token.NEQ)}
+            }
+        }else if guard.Init==bind&&len(guard.Body.List)==2&&guard.Body.List[1]==x.ret{
+            b,ok:=ast.Unparen(guard.Cond).(*ast.BinaryExpr);if !ok||b.Op!=token.LOR{return "",false}
+            if nonNilIdent(info,b.X,errVar,token.NEQ)!=nil{test=nonNilIdent(info,b.Y,object,token.NEQ)}else if nonNilIdent(info,b.Y,errVar,token.NEQ)!=nil{test=nonNilIdent(info,b.X,object,token.NEQ)}
+            inner,ok:=guard.Body.List[0].(*ast.IfStmt)
+            if !ok||inner.Init!=nil||inner.Else!=nil||len(inner.Body.List)==0||nonNilIdent(info,inner.Cond,errVar,token.NEQ)==nil{return "",false}
+            // The error-true branch exits by a direct selected concrete
+            // return; intermediate statements are plain assignments, no
+            // alternate control transfer or conditional fallthrough.
+            for _,stmt:=range inner.Body.List[:len(inner.Body.List)-1]{
+                a,ok:=stmt.(*ast.AssignStmt);if !ok||a.Tok!=token.ASSIGN{return "",false}
+            }
+            exit,ok:=inner.Body.List[len(inner.Body.List)-1].(*ast.ReturnStmt)
+            if !ok||len(exit.Results)!=1{return "",false}
+            _,class,ok:=typedIROwnedFactoryConcrete(info.TypeOf(exit.Results[0]))
+            if !ok||class!=f.SelectedConcrete{return "",false}
+        }else{return "",false}
+        if test==nil||test==id{return "",false}
+        count:=0
+        for use,v:=range info.Uses{if v==object{if use!=test&&use!=id{return "",false};count++}}
+        return producer,count==2
+    }
+    proofs:=[]typedIROwnedFactoryAlternateReturnProof{}
+    for _,x:=range ordered{
+        if x.row.Concrete!=alternate{continue}
+        row:=typedIROwnedFactoryAlternateReturnProof{Declaration:x.row.Declaration,ReturnSHA256:x.row.SHA256}
+        if x.row.Declaration==gate.row.ID{
+            row.Kind="first_root_gate"
+        }else if proved[x.row.Declaration]{
+            row.Kind="concrete_tuple_gate_forward";row.Target=tupleForward(x)
+            if row.Target==""{return fail("different actual gated tuple return")}
+        }else{
+            to,ok:=localProof(x);if !ok{return fail("alternate return not proved by exact gated helper and nonnil local source")}
+            row.Kind="direct_gated_local_nonnil";row.Target=to
+        }
+        proofs=append(proofs,row)
+    }
+    if len(proofs)==0{return fail("actual alternate returns")}
+    return proofs,nil
 }

@@ -1,7 +1,10 @@
 package compiler
 
 import (
+    "encoding/json"
     "go/types"
+    "os"
+    "path/filepath"
     "reflect"
     "strings"
     "testing"
@@ -21,7 +24,6 @@ type Config struct{ Dir string }
 type Parent struct { closed atomic.Bool; tree *Tree; other *Tree }
 type Root struct { kind int }
 func (r *Root) Kind() int { return r.kind }
-const AlternateClass=7
 type Tree struct { root Root }
 type Public interface {
     Valid() bool
@@ -87,6 +89,9 @@ func main(){}
 `)
     root:=archiveTestMakeFixture(t,archiveTestVariation{mainModule:"example.test/owned-factory-caller",main:string(source),
         base:"package base\nconst Marker = 1\n",middle:"package middle\nimport \"example.test/base\"\nconst SelectedMarker = base.Marker\n"})
+    gateFile:=filepath.Join(root,"gate_class.go")
+    gateBytes:=[]byte("package main\nconst AlternateClass=7\n")
+    if err:=os.WriteFile(gateFile,gateBytes,0600);err!=nil{t.Fatal(err)}
     p,err:=loadTypedIROwnedArchiveAuthor(root,".")
     if err!=nil||p==nil{t.Fatal("fresh neutral actual checked source author",err)}
     const path="example.test/owned-factory-caller"
@@ -139,6 +144,13 @@ func main(){}
     }
     authored,report:=typedIROwnedV11Author(p,m)
     if report==nil||len(report.Refusals)!=0||len(authored.Adapters)!=len(rows){t.Fatalf("actual neutral source author refusal %+v",report)}
+    rawManifest,err:=json.MarshalIndent(authored,"","  ");if err!=nil{t.Fatal(err)}
+    rawManifest=append(rawManifest,'\n')
+    library:=typedIROwnedArchiveLibrarySpec{Schema:typedIROwnedArchiveLibrarySchema,SourcePolicy:typedIROwnedArchiveLibraryPolicy,
+        ResourceManifestFile:"adapters.json",ResourceManifestSHA256:typedIRManualDigest(rawManifest),CargoLibraryFile:"Cargo.toml",CargoLibrarySHA256:cargoPin,NilCopyMaximum:16}
+    for _,r:=range authored.Adapters{if r.Hand!=""{library.Operations=append(library.Operations,descriptors[r.ID])}}
+    rawLibrary,err:=json.Marshal(library);if err!=nil{t.Fatal(err)}
+    binding:=typedIROwnedForwardedFactoryBinding{Manifest:rawManifest,Library:rawLibrary,ManifestSHA256:typedIRManualDigest(rawManifest),LibrarySHA256:typedIRManualDigest(rawLibrary)}
     methods:=func(n *types.Named,name string)*types.Func{
         t.Helper();x:=types.NewMethodSet(types.NewPointer(n)).Lookup(n.Obj().Pkg(),name)
         if x==nil||len(x.Index())!=1{t.Fatal("missing exact neutral method",name)}
@@ -163,11 +175,17 @@ func main(){}
         if count!=1||descriptors[prior.ID].ABISHA256!=prior.ABISHA256{t.Fatal("actual prior authored factory source row",d)}
         names:=typedIROwnedForwardedFactoryRenderNames{Wrapper:"generated_"+strings.ToLower(d),ParentHandle:"Parent",ChildHandle:"Child",
             RootRole:"RootRole",HandModule:"hand_operations",ClosedObserver:"observe_closed",SelectedClassObserver:"admit_class",LowerFactory:prior.Hand}
-        rendered,e:=typedIROwnedForwardedFactoryRenderFor(p,contract,"closed",rootError,treeField,lower,prior,descriptors[prior.ID],authored.ErrorRoots[0],names)
+        rendered,e:=typedIROwnedForwardedFactoryRenderFor(p,contract,"closed",rootError,treeField,lower,prior,descriptors[prior.ID],authored.ErrorRoots[0],names,binding)
         if e!=nil||rendered==nil||rendered.ExecutableOwnerAdmission||!reflect.DeepEqual(rendered.Checked,candidate)||
             !rendered.NeedsIndependentRetainedFreshBoundAdmission||!rendered.NeedsIndependentPublicInterfaceBox||
             !rendered.NeedsIndependentOriginalErrorIdentity||!rendered.NeedsIndependentLiveOwnerAndClass||
-            !strings.Contains(rendered.Rust,"admit_class(state)")||!strings.Contains(rendered.Rust,"crate::hand_operations::"+prior.Hand+"(state, start, end)"){t.Fatalf("actual private neutral render %s: %v",d,e)}
+            rendered.PriorManifestSHA256!=binding.ManifestSHA256||rendered.PriorLibrarySHA256!=binding.LibrarySHA256||
+            len(candidate.AlternateGateProof)==0||!strings.Contains(rendered.Rust,"admit_class(state)")||!strings.Contains(rendered.Rust,"crate::hand_operations::"+prior.Hand+"(state, start, end)"){t.Fatalf("actual private neutral render %s: %v",d,e)}
+        // Three matching caller strings are not independent authorization.
+        wrongPrior,wrongDescriptor,wrongNames:=prior,descriptors[prior.ID],names
+        otherHand:="reverse_iterator";if prior.Hand==otherHand{otherHand="iterator"}
+        wrongPrior.Hand=otherHand;wrongDescriptor.Hand=otherHand;wrongNames.LowerFactory=otherHand
+        if got,e:=typedIROwnedForwardedFactoryRenderFor(p,contract,"closed",rootError,treeField,lower,wrongPrior,wrongDescriptor,authored.ErrorRoots[0],wrongNames,binding);e==nil||got!=nil{t.Fatal("unbound matching hand names")}
         projection,e:=typedIROwnedFactoryPublicProjectionFor(p,contract,"closed",rootError,treeField,lower,classes)
         if e!=nil||projection==nil||len(projection.Public.Members)!=5||len(projection.Lower.Members)!=6||len(projection.Classes)!=2||
             !projection.NeedsIndependentPublicBox||!projection.NeedsIndependentLiveClass||!projection.NeedsIndependentMemberABIAndEffects||!projection.NeedsIndependentErrorAndLifetime{
@@ -185,11 +203,13 @@ func main(){}
     if err!=nil||caller==nil||caller.PublicInterface!=path+"#Public"||caller.SelectedConcrete!=path+"#Cursor"||len(caller.Members)!=4||
         caller.GeneralInterfaceBox||caller.ErrorField!="failure"||caller.ErrorOrdinal!=1||!caller.NeedsIndependentLiveSelectedClass||
         !caller.NeedsIndependentMemberImplementations||!caller.NeedsIndependentErrorNilObservation{t.Fatal("actual checked neutral selected-only public caller",err)}
-    rust,err:=typedIROwnedSelectedPublicCallerRust(caller,typedIROwnedSelectedPublicRenderNames{"readonly_candidate","cursor_candidate","hand_operations","generated_valid","generated_copy","next","error"})
+    rust,err:=typedIROwnedSelectedPublicCallerRust(caller,typedIROwnedSelectedPublicRenderNames{"readonly_candidate","cursor_candidate","hand_operations","generated_valid","generated_copy","next","observe_error_nil"},caller.ErrorNilSnapshotABI)
     if err!=nil||!strings.Contains(rust,"crate::cursor_candidate::generated_copy(&it.child, Slice::default(), classes)")||
         !strings.Contains(rust,"checked_derived_write(&it.child, policy(), policy(), crate::hand_operations::next)")||
-        !strings.Contains(rust,"checked_derived_read(&it.child, policy(), policy(), crate::hand_operations::error)")||
+        !strings.Contains(rust,"checked_derived_read(&it.child, policy(), policy(), crate::hand_operations::observe_error_nil)")||!strings.Contains(rust,"let error_nil = match")||!strings.Contains(rust,"Outcome::Success(value) => value,")||strings.Contains(rust,"Outcome::Success(()) => true")||
         strings.Contains(rust,"InterfaceValue"){t.Fatal("actual neutral private selected source caller render",err)}
+    if !typedIRManualCanonicalDigest(caller.ErrorNilSnapshotABI)||caller.ErrorNilSnapshotABI==caller.Members[3].ABISHA256{t.Fatal("distinct private nilness observer ABI")}
+    if got,e:=typedIROwnedSelectedPublicCallerRust(caller,typedIROwnedSelectedPublicRenderNames{"readonly_candidate","cursor_candidate","hand_operations","generated_valid","generated_copy","next","observe_error_nil"},caller.Members[3].ABISHA256);e==nil||got!=""{t.Fatal("old Error ABI cannot bind independent nilness observer")}
     wrong:=roles;wrong.Copy="ValueCopy"
     if got,e:=typedIROwnedSelectedPublicCallerFor(p,authored,observe,wrong);e==nil||got!=nil{t.Fatal("same-signature wrong actual neutral source member")}
     _,_,decl,err:=typedIROwnedLifecycleSource(p,observe);if err!=nil{t.Fatal(err)}
@@ -200,4 +220,29 @@ func main(){}
     restored,err:=typedIROwnedSelectedPublicCallerFor(p,authored,observe,roles)
     if err!=nil||!reflect.DeepEqual(restored,caller){t.Fatal("different restored actual neutral source caller",err)}
     if err=p.checkSourceSnapshot();err!=nil{t.Fatal(err)}
+    // Each alternative is freshly typechecked from a new source graph.
+    freshFactory:=func()(*typedIROwnedForwardedFactoryCandidate,error){
+        q,e:=loadTypedIROwnedArchiveAuthor(root,".");if e!=nil{return nil,e}
+        o,e:=typedIROwnedV11CheckedNamed(q,path,"Parent");if e!=nil{return nil,e}
+        c,e:=typedIROwnedV11CheckedNamed(q,path,"Cursor");if e!=nil{return nil,e}
+        tr,e:=typedIROwnedV11CheckedNamed(q,path,"Tree");if e!=nil{return nil,e}
+        contract,e:=typedIROwnedLifecycleContractFor(q,o,methods(o,"Iterator"),"derive_owned_interface",c);if e!=nil{return nil,e}
+        qp:=q.SourcePackage(q.packageIDs[o.Obj().Pkg()])
+        return typedIROwnedForwardedFactorySourceFor(q,contract,"closed",qp.Type.Scope().Lookup("ErrClosed").(*types.Var),o.Underlying().(*types.Struct).Field(1),methods(tr,"Iterator"))
+    }
+    if err=os.WriteFile(gateFile,[]byte("package main\nconst AlternateClass=8\n"),0600);err!=nil{t.Fatal(err)}
+    changed,e:=freshFactory()
+    if e!=nil||changed==nil||changed.Factory.ExcludedClassValue!="8"||changed.CandidateABI==projections[0].FactorySourceABI{t.Fatal("fresh excluded class value changes candidate ABI",e)}
+    if err=os.WriteFile(gateFile,gateBytes,0600);err!=nil{t.Fatal(err)}
+    for _,bad:=range []string{
+        strings.Replace(strings.Replace(string(source),"type Tree struct { root Root }","type Tree struct { root Root; opaque Wide }",1),"    alternate,err:=tr.alternate(&tr.root)","    if len(start)==1{return tr.opaque}\n    alternate,err:=tr.alternate(&tr.root)",1),
+        strings.Replace(string(source),"    alternate,err:=tr.alternate(&tr.root)","    if len(start)==1{return &otherCursor{}}\n    alternate,err:=tr.alternate(&tr.root)",1),
+    }{
+        if bad==string(source){t.Fatal("neutral adverse source anchor")}
+        if err=os.WriteFile(filepath.Join(root,"same.go"),[]byte(bad),0600);err!=nil{t.Fatal(err)}
+        if candidate,e:=freshFactory();e==nil||candidate!=nil{t.Fatal("unproved fresh alternate source accepted")}
+    }
+    if err=os.WriteFile(filepath.Join(root,"same.go"),source,0600);err!=nil{t.Fatal(err)}
+    restoredFactory,e:=freshFactory()
+    if e!=nil||restoredFactory==nil||restoredFactory.CandidateABI!=projections[0].FactorySourceABI{t.Fatal("restored fresh factory source",e)}
 }
