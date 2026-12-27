@@ -314,7 +314,7 @@ func(e irRustEmitter) binary(op token.Token,left,right IRValueID)(string,error){
 		case token.AND,token.OR,token.XOR:return "("+a+" "+op.String()+" "+b+")",nil
 		case token.AND_NOT:return "("+a+" & !"+b+")",nil
 		case token.SHL,token.SHR:
-			rtName,err:=e.rustType(lt);if err!=nil{return "",err}
+			nonnegative,err:=e.integerShiftNonnegative(op,lt,a,b);if err!=nil{return "",err}
 			check:=""
 			if e.isSigned(rt){
 				marker,err:=e.negativeShift.marker(e.p,e.fn,e.block,e.instructionIndex,op,left,right)
@@ -323,16 +323,24 @@ func(e irRustEmitter) binary(op token.Token,left,right IRValueID)(string,error){
 					check="if "+b+" < 0 { panic!(\"negative Go shift count\"); } "
 				}
 			}
-			large:="0"
-			if op==token.SHR&&e.isSigned(lt){large="if "+a+" < 0 { -1 } else { 0 }"}
-			return "{ "+check+"if ("+b+" as u128) >= ("+rtName+"::BITS as u128) { "+large+" } else { "+
-				a+" "+op.String()+" ("+b+" as u32) } }",nil
+			return "{ "+check+nonnegative+" }",nil
 		}
 	}
 	if e.isFloat(lt){
 		switch op{case token.ADD,token.SUB,token.MUL,token.QUO:return "("+a+" "+op.String()+" "+b+")",nil}
 	}
 	return "",fmt.Errorf("typed-ir binary operator %s on this type not yet lowered",op)
+}
+// The ordinary shift result for a nonnegative count, shared with the
+// separately checked recovery guard. The existing ordinary negative-count
+// marker/panic still prefixes this exact expression at its original site.
+func(e irRustEmitter) integerShiftNonnegative(op token.Token,lt IRTypeID,a,b string)(string,error){
+	if op!=token.SHL&&op!=token.SHR{return "",fmt.Errorf("different ordinary nonnegative shift operator")}
+	rtName,err:=e.rustType(lt);if err!=nil{return "",err}
+	large:="0"
+	if op==token.SHR&&e.isSigned(lt){large="if "+a+" < 0 { -1 } else { 0 }"}
+	return "if ("+b+" as u128) >= ("+rtName+"::BITS as u128) { "+large+" } else { "+
+		a+" "+op.String()+" ("+b+" as u32) }",nil
 }
 func(e irRustEmitter) convert(from,to IRTypeID,x string)(string,error){
 	a,err:=e.rustType(from);if err!=nil{return "",err}

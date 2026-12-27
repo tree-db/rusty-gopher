@@ -23,6 +23,7 @@ impl RecoveryLiteral {
 enum GoLanguagePanicKind {
     NilCallable,
     IntegerDivideByZero,
+    NegativeShift,
     SliceIndexOutOfRange { index: i64, len: i64 },
     SliceHighOutOfRange { high: i64, cap: i64 },
     SliceLowOutOfRange { low: i64, high: i64 },
@@ -43,6 +44,7 @@ impl GoLanguagePanic {
         match kind {
             GoLanguagePanicKind::NilCallable => message.extend_from_slice(b"runtime error: invalid memory address or nil pointer dereference"),
             GoLanguagePanicKind::IntegerDivideByZero => message.extend_from_slice(b"runtime error: integer divide by zero"),
+            GoLanguagePanicKind::NegativeShift => message.extend_from_slice(b"runtime error: negative shift amount"),
             GoLanguagePanicKind::SliceIndexOutOfRange { index, len } => {
                 let text = if index < 0 { format!("runtime error: index out of range [{}]", index) } else { format!("runtime error: index out of range [{}] with length {}", index, len) };
                 message.extend_from_slice(text.as_bytes());
@@ -108,6 +110,9 @@ pub(crate) fn recover_nil_call<R>() -> R {
 }
 pub(crate) fn recover_integer_divide_by_zero<R>() -> R {
     resume_unwind(Box::new(GoLanguagePanic::fresh(GoLanguagePanicKind::IntegerDivideByZero)))
+}
+pub(crate) fn recover_negative_shift<R>() -> R {
+    resume_unwind(Box::new(GoLanguagePanic::fresh(GoLanguagePanicKind::NegativeShift)))
 }
 pub(crate) fn recover_slice_index_out_of_range<R>(index: i64, len: i64) -> R {
     resume_unwind(Box::new(GoLanguagePanic::fresh(GoLanguagePanicKind::SliceIndexOutOfRange { index, len })))
