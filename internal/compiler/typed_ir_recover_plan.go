@@ -27,6 +27,7 @@ type typedIRRecoverLiteral struct{
 }
 type typedIRRecoverPlan struct{
  program *IRProgram
+ sliceIndexes *typedIRRecoverSliceIndexPlan
  literals map[*IRFunction]typedIRRecoverLiteral
  formations,registrations map[typedIRRecoverSite]typedIRRecoverLiteral
  literalValues map[*IRFunction]map[IRValueID]bool
@@ -37,7 +38,7 @@ type typedIRRecoverPlan struct{
 type typedIRRecoverFrame struct{
  calls,callbacks,funcTargets []*IRFunction
  literals []*IRFunction
- recoverSites,panicSites,divisionSites []typedIRRecoverSite
+ recoverSites,panicSites,divisionSites,sliceIndexSites []typedIRRecoverSite
  nilSites,callNilSites []typedIRRecoverSite
  defers int
 }
@@ -215,13 +216,16 @@ func typedIRRecoverNamedArguments(p *IRProgram,caller *IRFunction,key typedIRRec
 }
 
 func typedIRRecoverSampledScalars(p *IRProgram,caller *IRFunction,key typedIRRecoverSite,i IRInstr,args []ast.Expr,expected []types.Type)bool{
+ return typedIRRecoverSampledScalarValues(p,caller,key,i.Inputs,args,expected)
+}
+func typedIRRecoverSampledScalarValues(p *IRProgram,caller *IRFunction,key typedIRRecoverSite,inputs []IRValueID,args []ast.Expr,expected []types.Type)bool{
  if p==nil||caller==nil||caller!=key.owner||len(args)!=len(expected)||
-    len(i.Inputs)!=len(args)||key.block==0||int(key.block)>=len(caller.Blocks)||key.index<len(i.Inputs){return false}
+    len(inputs)!=len(args)||key.block==0||int(key.block)>=len(caller.Blocks)||key.index<len(inputs){return false}
  pkg:=p.SourcePackage(caller.Package)
  if pkg==nil||pkg.Info==nil{return false}
  block:=caller.Blocks[key.block]
  if key.index>=len(block.Instrs){return false}
- for j,v:=range i.Inputs{
+ for j,v:=range inputs{
   actual:=expected[j]
   if !typedIRRecoverScalar(actual)||v==0||int(v)>=len(caller.Values){return false}
   value:=caller.Values[v]
@@ -229,7 +233,7 @@ func typedIRRecoverSampledScalars(p *IRProgram,caller *IRFunction,key typedIRRec
   span:=p.SpanNode(ast.Unparen(arg))
   if !ok||tv.Type==nil||!types.AssignableTo(tv.Type,actual)||span.File==0||span.End<=span.Start||
      value.ID!=v||value.Type==0||int(value.Type)>=len(p.Types)||!types.Identical(p.Types[value.Type].Go,actual)||value.Span!=span{return false}
-  producer:=block.Instrs[key.index-len(i.Inputs)+j]
+  producer:=block.Instrs[key.index-len(inputs)+j]
   if producer.Span!=span||producer.Type!=value.Type||len(producer.Results)!=1||producer.Results[0]!=v||
      len(producer.Inputs)!=0||producer.Symbol!=0||producer.Callee!=0{return false}
   count:=0
@@ -399,12 +403,13 @@ func prepareTypedIRRecover(p *IRProgram,q *typedIRInterfacePlanner)*typedIRRecov
     q==nil||q.program!=p||q.stock==nil||!q.stock.matches(p,q)||q.familyBindings==nil||q.familyBindings.Program!=p||
     q.inventoryPending||len(p.Packages)<2{return nil}
  indexSites,ok:=typedIRRecoverIndexSites(p,q);if !ok{return nil}
- s:=&typedIRRecoverPlan{program:p,literals:map[*IRFunction]typedIRRecoverLiteral{},formations:map[typedIRRecoverSite]typedIRRecoverLiteral{},registrations:map[typedIRRecoverSite]typedIRRecoverLiteral{},literalValues:map[*IRFunction]map[IRValueID]bool{},recoverCalls:map[typedIRRecoverSite]IRInstr{},panicCalls:map[typedIRRecoverSite]IRInstr{},defers:map[typedIRRecoverSite]IRInstr{},nilCalls:map[typedIRRecoverSite]IRInstr{},divisions:map[typedIRRecoverSite]IRInstr{},named:map[*IRFunction]bool{},namedRegistrations:map[typedIRRecoverSite]*IRFunction{}}
+ sliceIndexes,ok:=typedIRRecoverSliceIndexes(p);if !ok||sliceIndexes!=nil&&len(indexSites)!=0{return nil}
+ s:=&typedIRRecoverPlan{program:p,sliceIndexes:sliceIndexes,literals:map[*IRFunction]typedIRRecoverLiteral{},formations:map[typedIRRecoverSite]typedIRRecoverLiteral{},registrations:map[typedIRRecoverSite]typedIRRecoverLiteral{},literalValues:map[*IRFunction]map[IRValueID]bool{},recoverCalls:map[typedIRRecoverSite]IRInstr{},panicCalls:map[typedIRRecoverSite]IRInstr{},defers:map[typedIRRecoverSite]IRInstr{},nilCalls:map[typedIRRecoverSite]IRInstr{},divisions:map[typedIRRecoverSite]IRInstr{},named:map[*IRFunction]bool{},namedRegistrations:map[typedIRRecoverSite]*IRFunction{}}
  frames:=map[*IRFunction]*typedIRRecoverFrame{}
  typ:=func(id IRTypeID)types.Type{if id==0||int(id)>=len(p.Types)||p.Types[id].ID!=id{return nil};return p.Types[id].Go}
  for _,row:=range p.Symbols[1:]{
     if row.Kind==IRSymbolVar&&(row.Global||row.External){
-       if row.External||!typedIRRecoverScalar(typ(row.Type)){return nil}
+       if row.External||!typedIRRecoverScalar(typ(row.Type))&&(sliceIndexes==nil||row.ID!=sliceIndexes.global||row.Type!=sliceIndexes.typ){return nil}
        v,ok:=row.Object.(*types.Var);pkg:=p.SourcePackage(row.Package)
        if !ok||pkg==nil||pkg.Type==nil||v.Pkg()!=pkg.Type||v.Parent()!=pkg.Type.Scope()||!types.Identical(v.Type(),typ(row.Type)){return nil}
     }
@@ -427,16 +432,17 @@ func prepareTypedIRRecover(p *IRProgram,q *typedIRInterfacePlanner)*typedIRRecov
     for j,v:=range f.Values{
        if j==0{continue}
        t:=valueType(v.ID)
-       if v.ID!=IRValueID(j)||(!typedIRRecoverScalar(t)&&!typedIRRecoveryObservationType(t)&&!typedIRRecoverCallable(t)){return nil}
+       if v.ID!=IRValueID(j)||(!typedIRRecoverScalar(t)&&!typedIRRecoveryObservationType(t)&&!typedIRRecoverCallable(t)&&!sliceIndexes.value(f,v.ID)){return nil}
     }
     place:=func(id IRPlaceID)(IRPlace,bool){
        if id==0||int(id)>=len(f.Places){return IRPlace{},false}
        x:=f.Places[id]
+       if sliceIndexes.place(f,id){return x,x.ID==id&&x.Kind==IRPlaceIndex}
        if x.ID!=id||x.Parent!=0||x.Base!=0||x.Index!=0||len(x.Field)!=0{return IRPlace{},false}
        if x.Kind==IRPlaceBlank{return x,x.Symbol==0}
        if x.Kind!=IRPlaceSymbol||x.Symbol==0||int(x.Symbol)>=len(p.Symbols){return IRPlace{},false}
        row:=p.Symbols[x.Symbol]
-       return x,row.Kind==IRSymbolVar&&!row.External&&typedIRRecoverSame(p,row.Type,x.Type)&&(locals[x.Symbol]||row.Global&&typedIRRecoverScalar(typ(row.Type)))
+       return x,row.Kind==IRSymbolVar&&!row.External&&typedIRRecoverSame(p,row.Type,x.Type)&&(locals[x.Symbol]||row.Global&&(typedIRRecoverScalar(typ(row.Type))||sliceIndexes!=nil&&x.Symbol==sliceIndexes.global&&x.Type==sliceIndexes.typ))
     }
     for j,x:=range f.Places{if j!=0{if _,ok:=place(x.ID);!ok||x.ID!=IRPlaceID(j){return nil}}}
     defs:=map[IRValueID]typedIRRecoverSite{}
@@ -469,11 +475,20 @@ func prepareTypedIRRecover(p *IRProgram,q *typedIRInterfacePlanner)*typedIRRecov
              if len(i.Inputs)!=0||i.Callee!=0{return nil}
           case IRLoad:
              if len(i.Places)!=1||len(i.Results)!=1||len(i.Inputs)!=0{return nil}
-             pl,_:=place(i.Places[0]);if pl.Kind!=IRPlaceSymbol||!typedIRRecoverSame(p,pl.Type,f.Values[i.Results[0]].Type){return nil}
+             pl,_:=place(i.Places[0])
+             if sliceIndexes!=nil{
+                if _,ok:=sliceIndexes.sites[k];ok{frame.sliceIndexSites=append(frame.sliceIndexSites,k);continue}
+                if sliceIndexes.headerSites[k]{continue}
+             }
+             if pl.Kind!=IRPlaceSymbol||!typedIRRecoverSame(p,pl.Type,f.Values[i.Results[0]].Type){return nil}
+          case IRMake:
+             if sliceIndexes==nil||sliceIndexes.makeSite!=k{return nil}
           case IRStore:
              if len(i.Places)!=len(i.Inputs)||len(i.Results)!=0{return nil}
+             if sliceIndexes!=nil&&sliceIndexes.storeSite==k{continue}
              for n,id:=range i.Places{
                 pl,_:=place(id);t:=valueType(i.Inputs[n])
+                if pl.Kind==IRPlaceIndex||sliceIndexes!=nil&&pl.Symbol==sliceIndexes.global{return nil}
                 if pl.Kind==IRPlaceBlank{if !typedIRRecoverScalar(t){return nil};continue}
                 if !typedIRRecoverSame(p,pl.Type,f.Values[i.Inputs[n]].Type){return nil}
              }
@@ -601,7 +616,7 @@ func prepareTypedIRRecover(p *IRProgram,q *typedIRInterfacePlanner)*typedIRRecov
  walk=func(f *IRFunction)bool{
     if active[f]||frames[f]==nil{return false}
     if done[f]{return true};active[f]=true;a:=frames[f]
-    v:=len(a.panicSites)!=0||len(a.divisionSites)!=0||len(a.nilSites)!=0||len(a.callNilSites)!=0
+    v:=len(a.panicSites)!=0||len(a.divisionSites)!=0||len(a.sliceIndexSites)!=0||len(a.nilSites)!=0||len(a.callNilSites)!=0
     edges:=append(append(append(append([]*IRFunction(nil),a.calls...),a.callbacks...),a.literals...),a.funcTargets...)
     for _,x:=range edges{if !walk(x){return false};v=v||may[x]}
     delete(active,f);done[f]=true;may[f]=v;return true
@@ -628,6 +643,10 @@ func prepareTypedIRRecover(p *IRProgram,q *typedIRInterfacePlanner)*typedIRRecov
     // graph is granted by this first bounded arithmetic profile.
     for _,pkg:=range p.Packages[1:]{if len(pkg.InitFuncs)!=0{return nil}}
     if replacement||len(s.literals)!=0||len(s.nilCalls)!=0{return nil}
+    for _,a:=range frames{if len(a.nilSites)!=0{return nil}}
+ }
+ if sliceIndexes!=nil{
+    if replacement||len(s.divisions)!=0||len(s.literals)!=0||len(s.nilCalls)!=0{return nil}
     for _,a:=range frames{if len(a.nilSites)!=0{return nil}}
  }
  if replacement{
@@ -677,6 +696,15 @@ func(e irRustEmitter) recoverInstruction(i IRInstr)(string,bool,error){
  bad:=func()(string,bool,error){return "",true,fmt.Errorf("different prepared bounded recover instruction")}
  if s.program!=e.p||e.fn==nil||e.p.Function(e.fn.Symbol)!=e.fn{return bad()}
  k:=s.site(e)
+ if s.sliceIndexes!=nil{
+   if old,ok:=s.sliceIndexes.sites[k];ok{
+      if !s.sliceIndexes.matches(e.p,k,i){return bad()}
+      idx,err:=e.memoryIndex(old.place.Index);if err!=nil{return "",true,err}
+      value,handled,err:=e.memoryPlaceLoad(old.place.ID);if err!=nil{return "",true,err};if !handled{return bad()}
+      length:="("+e.value(old.place.Base)+").len()"
+      return "{ let go_recover_index = "+idx+"; let go_recover_len = "+length+"; "+e.value(i.Results[0])+" = if go_recover_index < 0 || go_recover_index >= go_recover_len { crate::go_recover::recover_slice_index_out_of_range(go_recover_index, go_recover_len) } else { "+value+" }; }\n",true,nil
+   }
+ }
  if old,ok:=s.divisions[k];ok{
     if !reflect.DeepEqual(old,i)||!typedIRRecoverIntegerDivision(e.p,k,i){return bad()}
     expr,err:=e.binary(token.QUO,i.Inputs[0],i.Inputs[1]);if err!=nil{return "",true,err}
