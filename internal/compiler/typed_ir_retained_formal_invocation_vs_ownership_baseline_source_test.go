@@ -13,8 +13,8 @@ import (
 // new region/adapter authority.
 func TestTypedIRRetainedMultiFormalInvocationVersusOwnershipBaseline(t *testing.T){
  for _,dispatchA:=range []bool{false,true}{
-  name,boxedUse:="adapter-registration-only","_ = dormant"
-  if dispatchA{name,boxedUse="actual-dispatch-cycle","extra = dormant.Current()"}
+  name,boxedUse:="adapter-registration-only","_ = Strategy(A{N:7})"
+  if dispatchA{name,boxedUse="actual-dispatch-cycle","extra = Strategy(A{N:7}).Current()"}
   t.Run(name,func(t *testing.T){
    p,b,q:=typedIRCheckedParentDynamicRegionCommand(t,`package main
 type Strategy interface { Current() int }
@@ -28,7 +28,6 @@ func (a A) Current() int {
 }
 func (b B) Current() int{return b.N}
 func fromOrdinary(owner Ledger, n int) int {
- var dormant Strategy=A{N:7}
  extra:=0
  `+boxedUse+`
  root:=owner.Add
@@ -43,8 +42,7 @@ func main(){
  root:=owner.Add
  copied:=root
  second:=apply(6,copied)
- var active Strategy=B{N:9}
- println(first,second,active.Current(),(<-out).(uint16))
+ println(first,second,Strategy(B{N:9}).Current(),(<-out).(uint16))
 }
 `)
    entry:=p.Function(p.Entry)
@@ -78,10 +76,18 @@ func main(){
    // Resolve actual demanded adapter metadata separately from the
    // concrete finite tags at every real interface invocation.
    origins:=prepareTypedIRParentDynamicOrigins(p,q)
+   if origins==nil{t.Fatal("actual dynamic origin planner unavailable before adapter target proof")}
    dynamic,ok:=prepareTypedIRRegionDynamicEffects(b,q)
-   if origins==nil||!ok||dynamic==nil||len(dynamic.targets)!=2{
-    t.Fatal("actual dynamic planner did not establish independently checked adapter targets and concrete origins")
+   if !ok||dynamic==nil{
+    for _,f:=range p.Functions{for _,block:=range f.Blocks[1:]{for _,op:=range block.Instrs{
+     if op.Op==IRCallInterface&&len(op.Inputs)>0{
+      node:=origins.node(f,op.Inputs[0]);row:=origins.rows[node]
+      t.Log("actual pre-effect interface receiver origins",f.Symbol,op.Inputs[0],origins.possible(node),"has row",row!=nil)
+     }
+    }}}
+    t.Fatal("actual existing dynamic adapter/effect planner unavailable after origins")
    }
+   if len(dynamic.targets)!=2{t.Fatal("actual demanded adapter target roster count differs",len(dynamic.targets))}
    src:=p.SourcePackage(1)
    a,bType:=src.Type.Scope().Lookup("A"),src.Type.Scope().Lookup("B")
    if a==nil||bType==nil{t.Fatal("actual distinct checked concrete types missing")}
