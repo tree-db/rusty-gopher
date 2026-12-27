@@ -188,7 +188,8 @@ func TestTypedIRUntouchedOfficialKenSimpboolReadableBoundary(t *testing.T){
  // the one explicitly allocated local record pointer. This is a test
  // census, not an added production admission or renderer.
  var pointerID IRSymbolID
- var declaration,assignment IRSpan
+ var declaration,declarationName,assignment IRSpan
+ sourceReceivers:=make(map[IRSpan]IRSpan)
  allowedUses:=make(map[*ast.Ident]bool)
  sourceWrites:=make(map[IRSpan]bool)
  ast.Inspect(fn.Body,func(node ast.Node)bool{
@@ -197,7 +198,7 @@ func TestTypedIRUntouchedOfficialKenSimpboolReadableBoundary(t *testing.T){
    for _,id:=range e.Names{
     if pkg.Info.Defs[id]!=pointer{continue}
     if declaration.File!=0||len(e.Names)!=1||len(e.Values)!=0{t.Fatal("different explicit pointer declaration")}
-    declaration=p.Span(fn.File,e)
+    declaration=p.Span(fn.File,e);declarationName=p.Span(fn.File,id)
    }
   case *ast.AssignStmt:
    if e.Tok!=token.ASSIGN||len(e.Lhs)!=1||len(e.Rhs)!=1{return true}
@@ -213,7 +214,9 @@ func TestTypedIRUntouchedOfficialKenSimpboolReadableBoundary(t *testing.T){
     }
    }
   case *ast.SelectorExpr:
-   if id,ok:=ast.Unparen(e.X).(*ast.Ident);ok&&pkg.Info.Uses[id]==pointer{allowedUses[id]=true}
+   if id,ok:=ast.Unparen(e.X).(*ast.Ident);ok&&pkg.Info.Uses[id]==pointer{
+    allowedUses[id]=true;sourceReceivers[p.Span(fn.File,e)]=p.Span(fn.File,id)
+   }
   }
   return true
  })
@@ -225,7 +228,7 @@ func TestTypedIRUntouchedOfficialKenSimpboolReadableBoundary(t *testing.T){
   }
   return true
  })
- if declaration.File!=fn.File||assignment.File!=fn.File||len(allowedUses)!=11||sourceUses!=11||len(sourceWrites)!=3{
+ if declaration.File!=fn.File||declarationName.File!=fn.File||assignment.File!=fn.File||len(sourceReceivers)!=10||len(allowedUses)!=11||sourceUses!=11||len(sourceWrites)!=3{
   t.Fatal("different actual pointer source use census",sourceUses,len(sourceWrites))
  }
  for _,id:=range fn.Locals{
@@ -302,10 +305,20 @@ func TestTypedIRUntouchedOfficialKenSimpboolReadableBoundary(t *testing.T){
   }
   for _,v:=range block.Term.Inputs{uses[v]++}
  }
- if declared.block==0||len(stores)!=2||len(loads)!=10||len(rootPlaces)!=12||len(fields)!=10||len(derefs)!=10{
+ if declared.block==0||len(stores)!=2||len(loads)!=10||len(rootPlaces)!=13||len(fields)!=10||len(derefs)!=10{
   t.Fatal("different actual pointer place/instruction census",len(stores),len(loads),len(rootPlaces),len(fields),len(derefs))
  }
- for id:=range rootPlaces{if rootUses[id]!=1{t.Fatal("different actual root place use",id)}}
+ unusedDeclarationPlace:=0
+ for id:=range rootPlaces{
+  // Ordinary no-initializer declarations first form the checked
+  // identifier place and then form a separate ValueSpec zero-store
+  // place. The former must remain exactly unused, not generic spare.
+  if fn.Places[id].Span==declarationName{
+   if rootUses[id]!=0{t.Fatal("unexpected use of declaration identifier place")}
+   unusedDeclarationPlace++
+  }else if rootUses[id]!=1{t.Fatal("different actual root place use",id)}
+ }
+ if unusedDeclarationPlace!=1{t.Fatal("different exact unused declaration identifier place count")}
  for id:=range fields{if fieldUses[id]!=1{t.Fatal("different actual field place use",id)}}
  var zeroStore,newStore occurrence
  for _,store:=range stores{
@@ -342,7 +355,7 @@ func TestTypedIRUntouchedOfficialKenSimpboolReadableBoundary(t *testing.T){
   d:=fn.Places[id]
   load,found:=loaded[d.Base]
   if d.Kind!=IRPlaceDeref||!found||d.Parent!=0||d.Index!=0||len(d.Field)!=0||
-   load.op.Span!=d.Span||rootUses[load.op.Places[0]]!=1||
+   load.op.Span!=sourceReceivers[d.Span]||fn.Places[load.op.Places[0]].Span!=load.op.Span||rootUses[load.op.Places[0]]!=1||
    !types.Identical(typedIRReadableCallType(p,d.Type),ptr.Elem()){
    t.Fatal("different actual sole-use deref pointer place")
   }
