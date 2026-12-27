@@ -67,8 +67,9 @@ def go_checks(cli, race=False):
     if race:
         base["CGO_ENABLED"] = "1"
     args = ["go", "test", "-buildvcs=false", "-count=1", "-json"]
+    test_env = {**base, "RUSTY_GOPHER_REQUIRE_NEUTRAL_FRAGMENT_RUST": "1"}
     rows = [json.loads(line) for line in run(*(args + (["-race"] if race else []) + pkgs),
-                                            env=base, capture=True).splitlines()]
+                                            env=test_env, capture=True).splitlines()]
     skipped = [f"{r['Package']}/{r['Test']}" for r in rows
                if r["Action"] == "skip" and "Test" in r]
     passed = [r for r in rows if r["Action"] == "pass" and "Test" in r and "/" not in r["Test"]]
