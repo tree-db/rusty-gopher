@@ -156,7 +156,7 @@ func lowerIRFunction(p *IRProgram,b *typedIRInstanceBindings,f *IRFunction)error
     }
     if f.InitOwner{l.packageInitializer()
     }else if callback!=nil{l.rangeBody(callback)
-    }else{l.body(origin,body)}
+    }else{l.body(origin,body);captureTypedIRReadableGlobalOrigin(p,f)}
     return nil
 }
 

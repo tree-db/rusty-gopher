@@ -260,6 +260,7 @@ type IRFunction struct {
 	Places []IRPlace
 	Blocks []IRBlock
 	Entry IRBlockID
+	readableGlobalOrigin *typedIRReadableGlobalOrigin // optional original checked physical body for readable global presentation
 }
 
 func (f *IRFunction) NewValue(t IRTypeID, span IRSpan) IRValueID {

@@ -39,6 +39,7 @@ type typedIRReadableRegionPlan struct{
 
 type typedIRReadableCFG struct{
  extra *typedIRReadableExtraReceipt // immutable actual source/physical receipt, never projected as code
+ globals *typedIRReadableGlobalReceipt // exact optional original global places; not local declaration slots
  exit IRBlockID
  successors,predecessors [][]IRBlockID
  order []IRBlockID
@@ -170,7 +171,7 @@ func(a *typedIRReadableAncestors)lca(x,y IRBlockID)IRBlockID{
 // Exact definition ownership and dominance for every actual use. An
 // untyped condition remains usable only at its authenticated branch.
 func typedIRReadableRegionValues(p *IRProgram,fn *IRFunction,q *typedIRReadableCFG,dom *typedIRReadableAncestors,slots map[IRSymbolID]bool,ownership *typedIRReadableModulePlan)bool{
- if q.extra!=nil&&!q.extra.valid(p,fn,ownership){return false}
+ if q.extra!=nil&&!q.extra.valid(p,fn,ownership)||q.globals!=nil&&!q.globals.valid(p,fn,ownership){return false}
  calls,ok:=typedIRReadableCallSites(p,fn,ownership)
  if !ok{return false}
  type definition struct{block IRBlockID;instruction int}
@@ -178,6 +179,7 @@ func typedIRReadableRegionValues(p *IRProgram,fn *IRFunction,q *typedIRReadableC
  for index:=1;index<len(fn.Blocks);index++{
   block:=fn.Blocks[index]
   for i,op:=range block.Instrs{
+   if !typedIRReadableGlobalInstruction(p,fn,ownership,q.globals,block.ID,i,op){return false}
    if op.Op==IRCall{
     if !typedIRReadableCallInstructionReceipt(p,fn,ownership,op,calls[op.Span],q.extra){return false}
     delete(calls,op.Span)
@@ -531,7 +533,10 @@ func typedIRReadableRegions(p *IRProgram,fn *IRFunction,ownership *typedIRReadab
  extra,ok:=typedIRReadableExtras(p,fn,ownership)
  if !ok{return nil}
  q.extra=extra
- slots,ok:=typedIRReadablePresentationBody(p,fn,ownership,q.branchOnly,extra)
+ globals,ok:=typedIRReadableGlobals(p,fn,ownership)
+ if !ok{return nil}
+ q.globals=globals
+ slots,ok:=typedIRReadablePresentationBodyGlobals(p,fn,ownership,q.branchOnly,extra,globals)
  if !ok||!typedIRReadableBranchSources(p,fn,q.branchOnly){return nil}
  if !typedIRReadableTopological(q,fn.Entry){
   plan:=typedIRReadableLoopRegions(p,fn,q,slots,ownership)
