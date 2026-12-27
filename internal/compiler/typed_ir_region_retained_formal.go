@@ -22,6 +22,10 @@ type typedIRRetainedFormalTransfer struct{
 type typedIRRetainedFormalTransferIndex struct{
  bindings *typedIRInstanceBindings
  frame func(*IRFunction)*typedIRRetainedMethodFrame
+ // Only an independently authenticated retained capture-free literal
+ // transaction selects the literal family. The existing method path
+ // keeps its own default source/target and incoming group semantics.
+ literal bool
  references map[IRSymbolID]map[typedIRParentRegionSite]bool
  groups map[*IRFunction]*typedIRRetainedFormalTransferGroup
  argumentRows map[*IRFunction][]typedIRRetainedFormalArgumentOccurrence
@@ -110,18 +114,32 @@ func(x *typedIRRetainedFormalTransferIndex) prove(caller *typedIRRetainedMethodF
  if x==nil||x.frame==nil||caller==nil||caller.index==nil||caller.census==nil||object==nil||target==nil||sig==nil||
     sig.Results().Len()==0||load.Op!=IRLoad||len(load.Results)!=1||len(load.Places)!=1{return fail()}
  ix:=caller.index;b,p,f:=ix.bindings,ix.p,ix.f
- if b!=x.bindings||f==nil||p.Function(target.Symbol)!=target||target.Receiver==0||target.Closure!=0||f.Closure!=0||f.InitOwner||
+ if b!=x.bindings||f==nil||p.Function(target.Symbol)!=target||f.Closure!=0||f.InitOwner||
     f.Decl==nil||f.Decl.Name==nil||f.Receiver==0&&f.Decl.Name.Name=="init"||f.Package==0||int(f.Package)>=len(p.Packages){return fail()}
+ if x.literal{
+  // The caller's actual independently checked no-environment literal
+  // construction has already been proved. Rejoin the actual Graph
+  // target rather than selecting any same-signature callable.
+  if b.Graph==nil||target.Receiver!=0||target.Closure==0||target.Instance!=f.Instance||
+     target.Package!=f.Package||target.InitOwner||len(target.Captures)+len(target.CapturedCells)!=0{return fail()}
+  closure:=b.Graph.Closure(target.Closure)
+  if closure==nil||closure.Literal==nil||closure.Range!=nil||closure.Parent!=0||
+     closure.Instance!=f.Instance||closure.Literal.Body!=target.Body||len(closure.Captures)!=0||
+     b.closures[closure.ID]!=target.Symbol{return fail()}
+ }else if target.Receiver==0||target.Closure!=0{return fail()}
  for _,startup:=range p.Packages[f.Package].InitFuncs{if p.Function(startup)==f{return fail()}}
  v:=load.Results[0];uses:=caller.inputUses[v]
  if len(uses)!=1||caller.nonInput[v]||ix.base.uses[v].calls!=0||!ix.base.uses[v].forbidden||
     ix.definitions[v]!=1||ix.positions[v]!=position||!ix.instructionAt(position,load){return fail()}
  invocation:=uses[0];call,ok:=caller.instruction(invocation)
- if !ok||!caller.once(position.block)||!caller.once(invocation.block)||!ix.dominates(position,invocation)||call.Op!=IRCall||call.Callee!=0||call.Ellipsis||
+ if !ok||x.literal&&invocation.block!=position.block||!caller.once(position.block)||!caller.once(invocation.block)||!ix.dominates(position,invocation)||call.Op!=IRCall||call.Callee!=0||call.Ellipsis||
     len(call.Inputs)==0||!typedIRMethodSiteIdentical(typedIRMethodSiteValueType(p,f,v),sig){return fail()}
  argument:=-1
  for k,input:=range call.Inputs{if input==v{if argument>=0{return fail()};argument=k}}
- if argument<0{return fail()}
+ // First literal scope is one independently checked actual direct
+ // helper with the already sampled literal as its first operand.
+ // Other positions/context families retain the separate old boundary.
+ if argument<0||x.literal&&argument!=0{return fail()}
  helper,ok:=typedIRRegionDirectTarget(b,f,call)
  if !ok||helper==nil||helper==f||helper==target||helper.Receiver!=0||helper.Closure!=0||helper.InitOwner||helper.Package!=f.Package||
     helper.Decl==nil||helper.Decl.Name==nil||helper.Decl.Name.Name=="init"||len(helper.Captures)+len(helper.CapturedCells)!=0{return fail()}
@@ -159,7 +177,7 @@ func(x *typedIRRetainedFormalTransferIndex) prove(caller *typedIRRetainedMethodF
    proved=x.orderedDirectArguments(ix,actualCall,call,helperSig,argument,position,invocation)
   }
  }
- if !proved&&!x.orderedCrossBlockDirectArguments(caller,actualCall,call,helperSig,argument,position,invocation){return fail()}
+ if !proved&&(x.literal||!x.orderedCrossBlockDirectArguments(caller,actualCall,call,helperSig,argument,position,invocation)){return fail()}
  edge,ok:=x.registerDirectGroup(caller,helper,target,sig,source,origin,helperID,argument,position,invocation)
  if !ok||edge==nil{return fail()}
  return edge,ident,true

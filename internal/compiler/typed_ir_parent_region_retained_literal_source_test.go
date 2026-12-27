@@ -266,7 +266,7 @@ func main(){rows:=[]int{2};f:=func(v []int)[]int{return v};f=func(v []int)[]int{
 func worker(out chan any){out<-uint16(5)}
 func apply(f func([]int)[]int,v []int)[]int{return f(v)}
 func main(){rows:=[]int{2};f:=func(v []int)[]int{v[0]++;return v};out:=make(chan any,1);go worker(out);println(apply(f,rows)[0],(<-out).(uint16))}
-`,false},
+`,true},
   {"capturing-retained",`package main
 func worker(out chan any){out<-uint16(5)}
 func main(){rows:=[]int{2};f:=func()[]int{rows[0]++;return rows};out:=make(chan any,1);go worker(out);println(f()[0],(<-out).(uint16))}
@@ -289,6 +289,24 @@ func main(){m:=map[int]int{1:4};out:=make(chan any,1);go worker(out);m[1]++;prin
   got,ok:=prepareTypedIRRegionImmediateClosures(b)
   if ok!=row.sourceCertified||ok&&(got==nil||len(got.retained)!=1)||!ok&&got!=nil{
    t.Fatal("actual independent retained source boundary differs",ok)
+  }
+  if row.name=="escape-formal"{
+   // Preserve this original legal source as a positive for the
+   // newly checked singleton direct private literal formal.
+   entry:=p.Function(p.Entry);region:=prepareTypedIRParentRegion(p,q,true)
+   if got==nil||len(got.retained)!=1||entry==nil||region==nil{t.Fatal("actual formerly refused direct retained literal formal region missing")}
+   for target,receipt:=range got.retained{
+    if receipt==nil||receipt.method||receipt.owner!=entry||receipt.target!=target||
+       len(receipt.storage)!=1||len(receipt.calls)!=0||receipt.transfer==nil||
+       !region.slot(entry,receipt.slot)||!region.owns(target){t.Fatal("actual independently retained singleton literal custody differs")}
+    edge:=receipt.transfer
+    if edge.helper==nil||edge.argument!=0||len(edge.helper.Params)!=2||edge.formal!=edge.helper.Params[0]||
+       edge.graph==nil||len(edge.graph.calls)!=1||!region.owns(edge.helper){t.Fatal("actual independent direct helper literal ABI/terminal differs")}
+   }
+   plan,e:=prepareTypedIRSharedPointers(p,q)
+   if e!=nil||plan==nil||plan.region==nil{t.Fatal("actual direct retained literal formal ordinary/shared carrier differs",e)}
+   if e:=emitTypedIR(p,q);e!=nil{t.Fatal(e)}
+   return
   }
   if row.name=="copy"{
    if got==nil||len(got.retained)!=1{t.Fatal("actual formerly refused copied literal graph missing")}

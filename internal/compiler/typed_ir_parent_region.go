@@ -836,7 +836,8 @@ func prepareTypedIRParentRegionCandidateWithMethods(p *IRProgram,q *typedIRInter
  // distinct formation so separate samples of one target cannot mix.
  var retainedStorage []*typedIRRetainedLocalCallableReceipt
  for target,receipt:=range closures.retained{
-  if receipt==nil||receipt.method||receipt.transfer!=nil||receipt.target!=target{return nil}
+  if receipt==nil||receipt.method||receipt.target!=target{return nil}
+  if receipt.transfer!=nil&&(target==nil||target.Closure==0||len(target.Captures)+len(target.CapturedCells)!=0){return nil}
   retainedStorage=append(retainedStorage,receipt)
  }
  for site,receipt:=range closures.retainedMethodCopies{
@@ -858,11 +859,13 @@ func prepareTypedIRParentRegionCandidateWithMethods(p *IRProgram,q *typedIRInter
   helperCalls:=0
   if edge:=receipt.transfer;edge!=nil{
    group:=edge.group
-   if !receipt.method||edge.caller!=owner||edge.helper==nil||edge.helper==owner||edge.helper==target||
+   if edge.caller!=owner||edge.helper==nil||edge.helper==owner||edge.helper==target||
       group==nil||group.graph==nil||group.helper!=edge.helper||group.target!=target||group.graph!=edge.graph||
       group.formal!=edge.formal||group.argument!=edge.argument||len(group.incoming)==0||
       edge.graph.transfer!=nil||len(edge.graph.storage)==0||len(edge.graph.calls)==0||
       len(edge.graph.calls)!=len(edge.graph.loads)||mixed[edge.helper]||!ordinary[edge.helper]{return nil}
+   if !receipt.method&&(target.Closure==0||len(target.Captures)+len(target.CapturedCells)!=0||
+      closures.retained[target]!=receipt||len(group.incoming)!=1||edge.argument!=0){return nil}
    helperCalls=len(edge.graph.calls)
   }
   if len(receipt.calls)+helperCalls==0||len(receipt.sites)!=len(receipt.calls)+helperCalls+1{return nil}
@@ -944,8 +947,11 @@ func prepareTypedIRParentRegionCandidateWithMethods(p *IRProgram,q *typedIRInter
    for k,pos:=range graph.calls{
     site:=typedIRParentRegionSite{helper,pos.block,pos.index}
     call,ok:=physicalCallableSite(helper,pos);load,loadOK:=physicalCallableSite(helper,graph.loads[k])
-    if receipt.sites[1+len(receipt.calls)+k]!=site||methodEdges[site]!=target||!ordinaryMethodSite(site,target)||
+    if receipt.sites[1+len(receipt.calls)+k]!=site||!ordinaryMethodSite(site,target)||
        !ok||!loadOK||call.Op!=IRCall||call.Callee==0||load.Op!=IRLoad||len(load.Results)!=1||call.Callee!=load.Results[0]{return nil}
+    if receipt.method{
+     if methodEdges[site]!=target||closures.invocations[site]!=nil{return nil}
+    }else if closures.invocations[site]!=target||closures.edges[site]!=target||methodEdges[site]!=nil{return nil}
    }
   }
  }
