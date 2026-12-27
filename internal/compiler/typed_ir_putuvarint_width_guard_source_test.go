@@ -7,6 +7,7 @@ import (
     "go/ast"
     "go/constant"
     "go/token"
+    "go/types"
     "regexp"
     "os"
     "os/exec"
@@ -190,11 +191,13 @@ func TestTypedIROrdinaryPutUvarintExactWidthGuardIndexReused(t *testing.T){
     if err!=nil||!filepath.IsAbs(root){t.Fatal("private physical source root",err)}
     const name="measurewidth"
     source:="package main\nimport \"encoding/binary\"\n"+
+        "var widthWitness int\nfunc observeWidth(n int){widthWitness=n}\n"+
         strings.ReplaceAll(typedIRPutWidthTestHelper+typedIRPutWidthTestCaller+
             strings.Replace(typedIRPutWidthTestCaller,"func write(","func writeagain(",1),"WIDTH",name)+`
 func main(){
     dst:=make([]byte,6)
     println(write(dst,5,127),writeagain(dst,4,128))
+    observeWidth(7)
 }
 `
     if err=os.WriteFile(filepath.Join(root,"go.mod"),[]byte("module example.test/widthguardindex\n\ngo 1.23\n"),0600);err!=nil{t.Fatal(err)}
@@ -226,6 +229,28 @@ func main(){
     for _,h:=range q.putWidthHelpers{helper=h}
     if helper==nil||helper.frame==nil{t.Fatal("actual checked helper receipt")}
     if err=q.recheckPutIndexes();err!=nil{t.Fatal("initial actual width indices",err)}
+    // An actual unrelated checked package global and actual ordinary
+    // source store supply the type/physical-shaped mutation witness.
+    local:=p.SourcePackage(p.Symbols[p.Entry].Package)
+    if local==nil||local.Type==nil{t.Fatal("actual local source package")}
+    witness:=local.Type.Scope().Lookup("widthWitness")
+    observer:=local.Type.Scope().Lookup("observeWidth")
+    var global IRSymbolID
+    var storeSpan IRSpan
+    foundStore:=false
+    for _,f:=range p.Functions{
+        if f.Symbol==0||int(f.Symbol)>=len(p.Symbols)||p.Symbols[f.Symbol].Object!=observer{continue}
+        for _,b:=range f.Blocks[1:]{for _,i:=range b.Instrs{
+            if i.Op!=IRStore||len(i.Places)!=1||i.Places[0]==0||int(i.Places[0])>=len(f.Places){continue}
+            place:=f.Places[i.Places[0]]
+            if place.Kind!=IRPlaceSymbol||place.Symbol==0||int(place.Symbol)>=len(p.Symbols){continue}
+            row:=p.Symbols[place.Symbol]
+            if row.Object!=witness||!row.Global{continue}
+            if foundStore{t.Fatal("duplicate actual unrelated checked global store")}
+            foundStore=true;global=place.Symbol;storeSpan=i.Span
+        }}
+    }
+    if witness==nil||observer==nil||!foundStore||global==0{t.Fatal("missing actual unrelated global store")}
     for f,frame:=range q.putIndexes{
         if frame==nil||frame.suffix==nil||frame.suffix.helper!=helper||len(frame.sites)!=1||
             len(frame.suffix.falseBlocks)<2||frame.suffix.scalar.id==0{t.Fatal("actual exact caller receipt")}
@@ -238,6 +263,54 @@ func main(){
                 t.Fatal("actual shared semantic width proof not reused",err)
             }
         }
+        // Insert a verifier-valid unrelated store before constructing
+        // a new actual index. A post-index mutation alone would only
+        // exercise the already established snapshot comparison.
+        entryTerm:=f.Blocks[original.entry].Term
+        if entryTerm.Kind!=IRBranch||len(entryTerm.Inputs)!=1{t.Fatal("actual first guard")}
+        cmp,ok:=frame.producer(entryTerm.Inputs[0])
+        if !ok||len(cmp.op.Inputs)!=2{t.Fatal("actual first guard zero")}
+        zero:=cmp.op.Inputs[1]
+        zp,ok:=frame.producer(zero)
+        if !ok||zp.op.Op!=IRConst||zp.op.Constant==nil||!q.valueMatches(f,zero,types.Typ[types.Int]){
+            t.Fatal("actual dominating typed zero for mutation")
+        }
+        z,ok:=constant.Int64Val(zp.op.Constant)
+        if !ok||z!=0{t.Fatal("actual dominating zero value")}
+        for _,id:=range []IRBlockID{original.entry,original.inner,site.block}{
+            priorPlaces:=f.Places
+            priorRows:=f.Blocks[id].Instrs
+            newPlace:=IRPlaceID(len(priorPlaces))
+            extraPlace:=IRPlace{ID:newPlace,Kind:IRPlaceSymbol,Symbol:global,Type:p.Symbols[global].Type,Span:storeSpan}
+            f.Places=append(append([]IRPlace(nil),priorPlaces...),extraPlace)
+            extra:=IRInstr{Op:IRStore,Inputs:[]IRValueID{zero},Places:[]IRPlaceID{newPlace},Span:storeSpan}
+            insert:=len(priorRows)
+            if id==site.block{insert=site.index}
+            f.Blocks[id].Instrs=append(append(append([]IRInstr(nil),priorRows[:insert]...),extra),priorRows[insert:]...)
+            verifyErr:=verifyTypedIRFunction(p,f)
+            fresh:=*q
+            fresh.putIndexes=map[*IRFunction]*typedIRPutUvarintFrameIndex{}
+            fresh.putGuardOwners=nil
+            fresh.putWidthHelpers=nil
+            index,indexErr:=fresh.newPutFrameIndex(f,frame.canonical)
+            var proofErr error
+            if indexErr==nil&&index!=nil&&len(index.sites)==1{
+                fresh.putIndexes[f]=index
+                for actual:=range index.sites{
+                    _,proofErr=fresh.checkCall(f,actual.block,actual.index,f.Blocks[actual.block].Instrs[actual.index])
+                }
+            }
+            f.Blocks[id].Instrs=priorRows
+            f.Places=priorPlaces
+            if verifyErr!=nil||indexErr!=nil||index==nil||len(index.sites)!=1||proofErr==nil||
+                !strings.Contains(proofErr.Error(),"requires a proved sufficient byte slice view or exact whole-formal length guard"){
+                t.Fatal("initial verifier-valid extra physical store not rejected by exact width proof",id,verifyErr,indexErr,proofErr)
+            }
+            if err=verifyTypedIRFunction(p,f);err!=nil{t.Fatal("restored actual caller IR",err)}
+            if _,err=q.checkCall(f,site.block,site.index,call);err!=nil{t.Fatal("restored actual caller proof",err)}
+            if err=q.recheckPutIndexes();err!=nil{t.Fatal("restored actual index",err)}
+        }
+
         for _,id:=range []IRBlockID{original.entry,original.inner}{
             term:=&f.Blocks[id].Term
             if term.Kind!=IRBranch||len(term.Targets)!=2||term.Targets[1]==site.block{t.Fatal("actual distinct false edge")}

@@ -189,6 +189,19 @@ func typedIRPutUvarintSuffixScalarFormal(p *IRProgram,f *IRFunction,owner *Packa
     return result,result.valid(p,f)
 }
 
+// The width-specific caller's checked source contains only the
+// matched guard and direct return expressions on these paths. Seal
+// the entire physical instruction sequence, not just its relevant
+// SSA uses, before an initial receipt can admit the call.
+func typedIRPutUvarintExactWidthSequence(frame *typedIRPutUvarintFrameIndex,block IRBlockID,points ...typedIRPutUvarintPoint)bool{
+    if frame==nil||frame.function==nil||block==0||int(block)>=len(frame.function.Blocks)||int(block)>=len(frame.actual.Blocks)||
+        len(frame.function.Blocks[block].Instrs)!=len(points)||len(frame.actual.Blocks[block].Instrs)!=len(points){return false}
+    for j,point:=range points{
+        if point.block!=block||point.index!=j||!frame.physical(point){return false}
+    }
+    return true
+}
+
 // The exact width-specific false routes follow only empty jumps into
 // the same checked original return -1, not into any guard or Put block.
 func(q *typedIRVarintProvider) putWidthFalsePaths(frame *typedIRPutUvarintFrameIndex,shape typedIRPutUvarintSuffixSource,outer,inner,call IRBlockID,starts []IRBlockID)([]IRBlockID,typedIRPutUvarintPoint,bool){
@@ -492,6 +505,9 @@ func(q *typedIRVarintProvider) provePutSufficientSuffix(frame *typedIRPutUvarint
     if helper!=nil{
         exact,yes:=wholeLoad(call.Inputs[1],shape.putArg,scalarSlot)
         if !yes||exact.block!=scalar.block||exact.index!=scalar.index{return false}
+        if !typedIRPutUvarintExactWidthSequence(frame,f.Entry,outerPos,zero,outerCmp)||
+            !typedIRPutUvarintExactWidthSequence(frame,innerID,lengthBase,length,subtractPos,subtract,widthValue,bound,innerCmp)||
+            !typedIRPutUvarintExactWidthSequence(frame,at.block,viewBase,viewPos,view,scalar,at){return false}
     }
     // Complete actual slot use census: two descriptor loads, three
     // position loads and, in the width scope, two scalar loads alone.
