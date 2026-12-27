@@ -708,7 +708,7 @@ func(e irRustEmitter) functionWithCapsuleEmissions(fn *IRFunction,capture *typed
 	if fn.Entry==0||int(fn.Entry)>=len(fn.Blocks){return "",fmt.Errorf("invalid IR entry")}
 	// Checked structured admission changes presentation only, using
 	// the actual ordinary body and return renderer below. The proved
-	// acyclic region stream is exclusive to the combined readable layout.
+	// checked region stream is exclusive to the combined readable layout.
 	structured:=e.readableLocals&&e.p.readableModulePlan!=nil&&!e.memoryUsesPlaces()&&e.sharedPointers==nil&&e.recoverPlan==nil&&
 		e.negativeShift==nil&&!e.functionHasDefer()&&capture==nil&&external==nil&&capsule==nil&&e.archiveLibrary==nil&&
 		e.archiveRunnable==nil&&e.privateAppend==nil&&e.privateAppendPhases==nil&&e.ordinaryResource==nil
@@ -741,6 +741,10 @@ func(e irRustEmitter) functionWithCapsuleEmissions(fn *IRFunction,capture *typed
 				fmt.Fprintf(&b,"if %s {\n",e.value(fn.Blocks[event.block].Term.Inputs[0]));continue
 			case typedIRReadableRegionElse:b.WriteString("} else {\n");continue
 			case typedIRReadableRegionEnd:b.WriteString("}\n");continue
+			case typedIRReadableRegionLoop:b.WriteString("loop {\n");continue
+			case typedIRReadableRegionLoopEnd:b.WriteString("}\n");continue
+			case typedIRReadableRegionContinue:b.WriteString("continue;\n");continue
+			case typedIRReadableRegionBreak:b.WriteString("break;\n");continue
 			default:return "",fmt.Errorf("invalid checked readable region event")
 			}
 		}

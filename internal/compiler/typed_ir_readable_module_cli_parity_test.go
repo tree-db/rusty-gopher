@@ -689,11 +689,15 @@ func Both(a,b int64)int64{if a>b{return a}else{return b}}
      t.Fatalf("different actual default/structured general function %s: %s",name,after)
     }
    }
-   for _,name:=range []string{"Cycle","Both"}{
-    if !strings.Contains(function(readFile(plain,"src/go/ops/fallback.rs"),name),"match pc {")||
-     !strings.Contains(function(readFile(readable,"src/go/ops/fallback.rs"),name),"match pc {"){
-     t.Fatal("ordinary actual cycle/tail fallback dispatcher removed",name)
-    }
+   oldCycle:=function(readFile(plain,"src/go/ops/fallback.rs"),"Cycle")
+   newCycle:=function(readFile(readable,"src/go/ops/fallback.rs"),"Cycle")
+   if !strings.Contains(oldCycle,"match pc {")||strings.Contains(newCycle,"match pc {")||
+    !strings.Contains(newCycle,"continue;")||!strings.Contains(newCycle,"break;"){
+    t.Fatal("actual natural loop did not use structured control")
+   }
+   if !strings.Contains(function(readFile(plain,"src/go/ops/fallback.rs"),"Both"),"match pc {")||
+    !strings.Contains(function(readFile(readable,"src/go/ops/fallback.rs"),"Both"),"match pc {"){
+    t.Fatal("ordinary actual unreachable-tail fallback dispatcher removed")
    }
    main:=readFile(readable,"src/go/main.rs")
    for _,name:=range []string{"Branches","Serial","Cycle","Both"}{
