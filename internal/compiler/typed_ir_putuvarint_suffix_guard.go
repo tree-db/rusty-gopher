@@ -271,11 +271,18 @@ func(s *typedIRPutUvarintSuffixProof) physical(q *typedIRVarintProvider,frame *t
     return true
 }
 
+func typedIRPutUvarintSuffixCanonicalSelector(owner *Package,source *ast.CallExpr,fn *types.Func)bool{
+    if owner==nil||owner.Info==nil||source==nil||fn==nil{return false}
+    selector,ok:=ast.Unparen(source.Fun).(*ast.SelectorExpr)
+    return ok&&owner.Info.Selections[selector]==nil&&owner.Info.Uses[selector.Sel]==fn
+}
+
 // Once at final publication, rejoin the actual checked Go binding
 // observations used by the new width proof, not only its unchanged AST.
 func(s *typedIRPutUvarintSuffixProof) recheckWidthSource(q *typedIRVarintProvider,frame *typedIRPutUvarintFrameIndex)bool{
     if s==nil||s.helper==nil||q==nil||q.program==nil||frame==nil{return false}
     f:=frame.function
+    if !typedIRPutUvarintSuffixCanonicalSelector(frame.owner,s.source,frame.canonical){return false}
     shape,ok:=typedIRPutUvarintSuffixShape(frame.owner,f,s.source)
     if !ok||shape.widthCall==nil||shape.widthFn!=s.helper.original||shape.scalar!=s.scalar.original{return false}
     dst,pos,ok:=typedIRPutUvarintSuffixFormals(q.program,f,frame.owner,shape)
@@ -336,8 +343,7 @@ func(q *typedIRVarintProvider) provePutSufficientSuffix(frame *typedIRPutUvarint
     if owner==nil||owner.Info==nil||owner.Type==nil{return false}
     source:=frame.sourceCalls[call.Span]
     if source==nil||p.Span(f.File,source)!=call.Span{return false}
-    selection,ok:=ast.Unparen(source.Fun).(*ast.SelectorExpr)
-    if !ok||owner.Info.Selections[selection]!=nil||owner.Info.Uses[selection.Sel]!=fn{return false}
+    if !typedIRPutUvarintSuffixCanonicalSelector(owner,source,fn){return false}
     shape,ok:=typedIRPutUvarintSuffixShape(owner,f,source)
     if !ok{return false}
     dst,pos,ok:=typedIRPutUvarintSuffixFormals(p,f,owner,shape)

@@ -260,6 +260,28 @@ func main(){
             t.Fatal("changed checked width caller binding accepted",finalErr)
         }
         if err=q.recheckPutIndexes();err!=nil{t.Fatal("restored actual checked caller binding",err)}
+
+        selector,ok:=ast.Unparen(original.source.Fun).(*ast.SelectorExpr)
+        if !ok||frame.owner.Info.Selections[selector]!=nil||uses[selector.Sel]!=frame.canonical{
+            t.Fatal("actual original canonical stock selector")
+        }
+        priorSelector:=uses[selector.Sel]
+        // Change only the checked binding, with the same AST and IR.
+        // An actual different checked local function is not the stock Put.
+        uses[selector.Sel]=helper.original
+        finalErr=q.recheckPutIndexes()
+        uses[selector.Sel]=priorSelector
+        if finalErr==nil||!strings.Contains(finalErr.Error(),"width caller source"){
+            t.Fatal("different actual stock Put selector binding accepted",finalErr)
+        }
+        if err=q.recheckPutIndexes();err!=nil{t.Fatal("restored actual stock Put selector",err)}
+        delete(uses,selector.Sel)
+        finalErr=q.recheckPutIndexes()
+        uses[selector.Sel]=priorSelector
+        if finalErr==nil||!strings.Contains(finalErr.Error(),"width caller source"){
+            t.Fatal("missing actual stock Put selector binding accepted",finalErr)
+        }
+        if err=q.recheckPutIndexes();err!=nil{t.Fatal("restored actual stock Put selector binding",err)}
     }
 
     hf:=helper.frame.function
