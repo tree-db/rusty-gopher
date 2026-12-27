@@ -1,0 +1,100 @@
+name: Inspect authenticated durable root physical identity candidates
+on:
+  pull_request:
+    paths:
+      - '.github/workflows/treedb-durable-root-physical-identity-inspection.yml'
+      - 'scripts/verify/qualify-treedb-durable-root-physical-identity-inspection.py'
+permissions:
+  contents: read
+  actions: read
+concurrency:
+  group: durable-root-physical-identity-inspection-${{ github.event.pull_request.number }}
+  cancel-in-progress: false
+jobs:
+  retained-root-identity:
+    name: Optional / retained durable root physical identity inspection
+    if: ${{ github.head_ref == 'generic/treedb-durable-root-physical-identity-inspection' && github.base_ref == 'generic/frozen-durable-root-physical-identity-base-40e325d8' && github.event.pull_request.head.repo.full_name == github.repository }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          persist-credentials: false
+          fetch-depth: 2
+      - name: Authenticate exact retained inspection source and additive paths
+        shell: bash
+        env:
+          EVENT_HEAD: ${{ github.event.pull_request.head.sha }}
+        run: |
+          set -euo pipefail
+          export GIT_NO_REPLACE_OBJECTS=1
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          test "$(git rev-parse HEAD^1)" = '40e325d82a384f6e06eeee1115f6f0da10757fd6'
+          test "$(git rev-parse HEAD^1^{tree})" = 'c5c91f05122fa2b326c0b10cdfe6dbb915bccfc5'
+          test "$(git rev-parse HEAD^2)" = "$EVENT_HEAD"
+          test "$(git rev-parse HEAD^{tree})" = "$(git rev-parse "$EVENT_HEAD^{tree}")"
+          test "$(git diff --name-only --no-renames HEAD^1 HEAD | LC_ALL=C sort)" = "$(printf '%s\n' '.github/workflows/treedb-durable-root-physical-identity-inspection.yml' 'scripts/verify/qualify-treedb-durable-root-physical-identity-inspection.py' | LC_ALL=C sort)"
+          test "$(git hash-object scripts/verify/qualify-treedb-durable-root-physical-identity-inspection.py)" = '1a86c6da607c13dcef2af2ac67afaf515ce558fa'
+          test "$(git hash-object docs/evidence/treedb-valuelog-file-summary-hybrid-2026-12-27/PROVENANCE.json)" = '108517986d0e37ebf7b94ecc85226b7170154414'
+          test "$(git hash-object scripts/verify/capture-treedb-original597-full-readonly-native.py)" = 'a8b594fd781bad939a1a7baef6a7ea90dde18294'
+          test "$(git hash-object scripts/verify/capture-treedb-root-record-native-baseline.py)" = '0e6065af563178dba168a7ecb86dc03d52263f78'
+          test "$(git hash-object scripts/verify/qualify-treedb-valuelog-file-summary-read-native-reference.py)" = 'eb8510a12a3491d13abec4197e02d6cea8a43c8a'
+          test "$(git hash-object scripts/verify/qualify-treedb-valuelog-file-summary-read-hybrid-runtime.py)" = 'aa9971d9db6748df6a3e01b47a62b9cec6afa095'
+          test "$(git hash-object scripts/verify/qualify-treedb-original-readonly-retained-live-fileids.py)" = '0c6738483a656a07c848805e3750eb200f628b82'
+          test "$(git hash-object scripts/verify/inspect-treedb-original-readonly-reachability-first-native.py)" = '42fdca67b64049f1ecc4b0f7e9478da385c71ed2'
+          test -z "$(git status --porcelain=v1 --untracked-files=all)"
+      - name: Retrieve exact historical writer, selected-root proof and actual canonical output only
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          for record in \
+            '17790590179 23347868 90b15a64a47f676f4ae3be940fef336cb9b2964acbdbce39c5e725b89998a9c6 writer' \
+            '17850994220 278433 835787b7e776a5e4728588337599e40b7aba2f56cf5d0783f0cf5025f80c4a4c selected-root' \
+            '18005863512 11047 16e9a2e9fd0802d138ae9a493631924e41aab1cb60efa07540922dcc92918edd canonical'; do
+            read -r aid extent digest name <<< "$record"
+            artifact="$RUNNER_TEMP/reachability-$name.zip"
+            test ! -e "$artifact"
+            curl --fail --silent --show-error --location --max-redirs 1 --retry 0 --max-time 180 --max-filesize "$extent" --noproxy '*' \
+              --proto '=https' --proto-redir '=https' -H "Authorization: Bearer $GH_TOKEN" -H 'Accept: application/vnd.github+json' \
+              "https://api.github.com/repos/tree-db/rusty-gopher/actions/artifacts/$aid/zip" -o "$artifact.partial"
+            test "$(wc -c < "$artifact.partial")" = "$extent"
+            test "$(sha256sum "$artifact.partial" | cut -d ' ' -f 1)" = "$digest"
+            mv "$artifact.partial" "$artifact"; chmod 0444 "$artifact"
+          done
+      - name: Check out exact pinned original source
+        uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          repository: tree-db/treedb
+          ref: '2981ed978647a4c197912596e2581eec663cd9fd'
+          persist-credentials: false
+          fetch-depth: 1
+          submodules: false
+          lfs: false
+          path: original-durable-root-identity-source
+      - name: Inspect authenticated persisted root records only
+        shell: bash
+        run: |
+          set -euo pipefail
+          export GIT_NO_REPLACE_OBJECTS=1
+          source="$(realpath original-durable-root-identity-source)"
+          test "$(git -C "$source" rev-parse HEAD)" = '2981ed978647a4c197912596e2581eec663cd9fd'
+          test "$(git -C "$source" rev-parse HEAD^{tree})" = '71db458e2a0bdf346cfcc62423a7fa4d40a7d608'
+          test -z "$(git -C "$source" status --porcelain=v1 --untracked-files=all)"
+          proof="$RUNNER_TEMP/retained-durable-root-identity-proof"
+          test ! -e "$proof"
+          python3 -IB scripts/verify/qualify-treedb-durable-root-physical-identity-inspection.py \
+            --repo "$(realpath .)" --original "$source" \
+            --writer "$(realpath "$RUNNER_TEMP/reachability-writer.zip")" \
+            --selected-root "$(realpath "$RUNNER_TEMP/reachability-selected-root.zip")" \
+            --canonical "$(realpath "$RUNNER_TEMP/reachability-canonical.zip")" --out "$proof"
+          test -f "$proof/RESULT.json"
+          test -z "$(git -C "$source" status --porcelain=v1 --untracked-files=all)"
+      - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f
+        if: success()
+        with:
+          name: retained-durable-root-identity-proof
+          retention-days: 14
+          if-no-files-found: error
+          path: ${{ runner.temp }}/retained-durable-root-identity-proof/RESULT.json
