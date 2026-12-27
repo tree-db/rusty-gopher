@@ -5,6 +5,7 @@ import (
  "go/ast"
  "go/constant"
  "go/format"
+ "go/token"
  "go/types"
  "maps"
  "reflect"
@@ -174,6 +175,50 @@ func(l *irASTLower) rememberLoweredReceiverOperand(n ast.Node,ref typedIRCallabl
   typ:ref.DeclaredReceiver,addressable:addressable,begin:begin,place:place,value:value,sampled:sampled,objects:objects,selections:selections,syntax:syntax,checked:checked}
 }
 
+// Original complete source-root custody is distinct from exact
+// receiver expression custody. Root pointers alone do not detect
+// moving original sibling statements in a mutable BlockStmt.List.
+// Keep both ordered actual node identities/positions and original
+// syntax, including explicit nil range key/value roots.
+type typedIRLoweredReceiverRootNode struct{
+ node ast.Node
+ pos,end token.Pos
+}
+type typedIRLoweredReceiverRootSnapshot struct{
+ root ast.Node
+ nodes []typedIRLoweredReceiverRootNode
+ syntax []byte
+}
+func typedIRLoweredReceiverRootSnapshots(p *IRProgram,roots []ast.Node)([]typedIRLoweredReceiverRootSnapshot,bool){
+ if p==nil||p.Compiler==nil||p.Compiler.fs==nil||len(roots)==0{return nil,false}
+ result:=make([]typedIRLoweredReceiverRootSnapshot,0,len(roots))
+ for _,root:=range roots{
+  row:=typedIRLoweredReceiverRootSnapshot{root:root}
+  if root!=nil{
+   var out bytes.Buffer
+   if err:=format.Node(&out,p.Compiler.fs,root);err!=nil||out.Len()==0{return nil,false}
+   row.syntax=bytes.Clone(out.Bytes())
+   ast.Inspect(root,func(node ast.Node)bool{
+    if node==nil{return false}
+    row.nodes=append(row.nodes,typedIRLoweredReceiverRootNode{node:node,pos:node.Pos(),end:node.End()})
+    return true
+   })
+   if len(row.nodes)==0{return nil,false}
+  }
+  result=append(result,row)
+ }
+ return result,true
+}
+func typedIRLoweredReceiverRootSnapshotsMatch(p *IRProgram,roots []ast.Node,saved []typedIRLoweredReceiverRootSnapshot)bool{
+ actual,ok:=typedIRLoweredReceiverRootSnapshots(p,roots)
+ if !ok||len(actual)!=len(saved){return false}
+ for j,row:=range actual{
+  prior:=saved[j]
+  if row.root!=prior.root||!slices.Equal(row.nodes,prior.nodes)||!bytes.Equal(row.syntax,prior.syntax){return false}
+ }
+ return true
+}
+
 type typedIRLoweredReceiverChronology struct{
  program *IRProgram
  bindings *typedIRInstanceBindings
@@ -182,6 +227,7 @@ type typedIRLoweredReceiverChronology struct{
  source *Package
  info *types.Info
  roots []ast.Node
+ rootSnapshots []typedIRLoweredReceiverRootSnapshot
  sites map[IRValueID]typedIRLoweredReceiverSite
  body IRFunction
  symbols map[IRSymbolID]IRSymbol
@@ -231,8 +277,10 @@ func(l *irASTLower) sealLoweredReceiverChronology(){
  if b.Program!=p||b.Graph==nil||p.Function(f.Symbol)!=f||len(f.Blocks)<2||len(f.Places)==0||b.receiverChronology[f]!=nil{return}
  source,inst,roots:=typedIRMethodSiteSourceRoots(b,f)
  if source==nil||source!=l.p||inst==nil||source.Info==nil||len(roots)==0{return}
+ rootSnapshots,ok:=typedIRLoweredReceiverRootSnapshots(p,roots)
+ if !ok{return}
  o:=&typedIRLoweredReceiverChronology{program:p,bindings:b,function:f,instance:inst,source:source,info:source.Info,
-  roots:slices.Clone(roots),sites:map[IRValueID]typedIRLoweredReceiverSite{},symbols:map[IRSymbolID]IRSymbol{}}
+  roots:slices.Clone(roots),rootSnapshots:rootSnapshots,sites:map[IRValueID]typedIRLoweredReceiverSite{},symbols:map[IRSymbolID]IRSymbol{}}
  rememberSymbol:=func(id IRSymbolID)bool{
   if id==0{return true}
   if int(id)>=len(p.Symbols)||p.Symbols[id].ID!=id{return false}
@@ -289,13 +337,91 @@ func typedIRCheckedLoweredReceiverPhysicalChronology(ix *typedIRStaticCallableIn
 // not the originally evaluated source expression.
 func typedIRCheckedLoweredReceiverChronology(ix *typedIRStaticCallableIndex,selected ast.Expr,ref typedIRCallableRef,ctor IRInstr,formation typedIRStaticCallablePosition)bool{
  if !typedIRCheckedLoweredReceiverPhysicalChronology(ix,selected,ref,ctor,formation){return false}
- snapshot:=ix.bindings.receiverChronology[ix.f].sites[ctor.Results[0]].source
+ sealed:=ix.bindings.receiverChronology[ix.f]
+ if !typedIRLoweredReceiverRootSnapshotsMatch(ix.p,sealed.roots,sealed.rootSnapshots){return false}
+ snapshot:=sealed.sites[ctor.Results[0]].source
  if snapshot.objects==nil||snapshot.selections==nil||len(snapshot.syntax)==0||snapshot.checked==nil{return false}
  expr:=ref.ReceiverBase;source:=ix.base.source
  objects,selections:=typedIRLoweredReceiverSourceObjects(source.Info,expr)
  if !maps.Equal(objects,snapshot.objects)||!maps.Equal(selections,snapshot.selections){return false}
  syntax,metadata,ok:=typedIRLoweredReceiverSyntax(ix.p,source.Info,expr)
  return ok&&bytes.Equal(syntax,snapshot.syntax)&&maps.Equal(metadata,snapshot.checked)
+}
+
+// Clone only original frozen chronology evidence for the disposable
+// formatter diagnostic graph/program. Never reseal changed live IR,
+// re-read changed source into a receipt, or inherit original mutable
+// map/slice storage. Shared AST, checked checker objects and lowered
+// functions are read-only identities of this exact diagnostic fork.
+func typedIRCloneLoweredReceiverChronologyForFork(old,next *typedIRInstanceBindings)(map[*IRFunction]*typedIRLoweredReceiverChronology,bool){
+ fail:=func()(map[*IRFunction]*typedIRLoweredReceiverChronology,bool){return nil,false}
+ if old==nil||next==nil||old==next||old.Program==nil||next.Program==nil||old.Program==next.Program||
+    old.Graph==nil||next.Graph==nil||old.Graph==next.Graph{return fail()}
+ result:=map[*IRFunction]*typedIRLoweredReceiverChronology{}
+ cloneSource:=func(snapshot typedIRLoweredReceiverSourceSnapshot)typedIRLoweredReceiverSourceSnapshot{
+  return typedIRLoweredReceiverSourceSnapshot{objects:maps.Clone(snapshot.objects),selections:maps.Clone(snapshot.selections),
+   syntax:bytes.Clone(snapshot.syntax),checked:maps.Clone(snapshot.checked)}
+ }
+ for f,saved:=range old.receiverChronology{
+  if f==nil||saved==nil||saved.program!=old.Program||saved.bindings!=old||saved.function!=f||
+     saved.instance==nil||old.Graph.Instance(saved.instance.ID)!=saved.instance||
+     old.Program.Function(f.Symbol)!=f||next.Program.Function(f.Symbol)!=f{return fail()}
+  source,instance,roots:=typedIRMethodSiteSourceRoots(old,f)
+  freshSource,freshInstance,freshRoots:=typedIRMethodSiteSourceRoots(next,f)
+  if source==nil||source.Info==nil||source!=saved.source||saved.info!=source.Info||instance!=saved.instance||
+     !slices.Equal(roots,saved.roots)||!typedIRLoweredReceiverRootSnapshotsMatch(old.Program,roots,saved.rootSnapshots)||
+     freshSource!=source||freshInstance==nil||freshInstance!=next.Graph.Instance(instance.ID)||freshInstance.ID!=instance.ID||
+     freshInstance.Origin!=instance.Origin||freshInstance.Decl!=instance.Decl||!slices.Equal(freshRoots,roots){return fail()}
+  physical:=*f;physical.readableGlobalOrigin=nil
+  if !reflect.DeepEqual(physical,saved.body){return fail()}
+  for id,symbol:=range saved.symbols{
+   if id==0||int(id)>=len(old.Program.Symbols)||int(id)>=len(next.Program.Symbols)||
+      old.Program.Symbols[id]!=symbol||next.Program.Symbols[id]!=symbol{return fail()}
+  }
+  copied:=*saved
+  copied.program=next.Program;copied.bindings=next;copied.instance=freshInstance
+  copied.roots=slices.Clone(saved.roots)
+  copied.rootSnapshots=slices.Clone(saved.rootSnapshots)
+  for k,row:=range copied.rootSnapshots{
+   copied.rootSnapshots[k].nodes=slices.Clone(row.nodes)
+   copied.rootSnapshots[k].syntax=bytes.Clone(row.syntax)
+  }
+  copied.body=typedIRInterfaceInventoryCloneBody(&saved.body)
+  copied.symbols=maps.Clone(saved.symbols)
+  copied.sites=map[IRValueID]typedIRLoweredReceiverSite{}
+  for value,row:=range saved.sites{
+   at:=row.position
+   if value==0||row.value!=value||row.expression==nil||row.selector==nil||ast.Unparen(row.expression)!=row.selector||
+      row.ref.ReceiverBase==nil||row.selector.X!=row.ref.ReceiverBase||source.Info.Selections[row.selector]!=row.ref.Selection||
+      at.block==0||int(at.block)>=len(f.Blocks)||at.index<0||at.index>=len(f.Blocks[at.block].Instrs){return fail()}
+   op:=f.Blocks[at.block].Instrs[at.index]
+   if op.Op!=IRMethodRef||len(op.Results)!=1||op.Results[0]!=value||len(op.Inputs)!=1||op.Inputs[0]!=row.receiver{return fail()}
+   snapshot:=row.source
+   objects,selections:=typedIRLoweredReceiverSourceObjects(source.Info,row.ref.ReceiverBase)
+   syntax,metadata,ok:=typedIRLoweredReceiverSyntax(old.Program,source.Info,row.ref.ReceiverBase)
+   if !ok||snapshot.objects==nil||snapshot.selections==nil||len(snapshot.syntax)==0||snapshot.checked==nil||
+      !maps.Equal(objects,snapshot.objects)||!maps.Equal(selections,snapshot.selections)||
+      !bytes.Equal(syntax,snapshot.syntax)||!maps.Equal(metadata,snapshot.checked){return fail()}
+   row.ref=typedIRMethodSiteCloneRef(row.ref)
+   row.source=cloneSource(snapshot)
+   if row.operand.sampled!=0{
+    if row.operand.sampled!=row.receiver||row.operand.selector!=row.expression||row.operand.expression!=row.ref.ReceiverBase||
+       !maps.Equal(row.operand.objects,snapshot.objects)||!maps.Equal(row.operand.selections,snapshot.selections)||
+       !bytes.Equal(row.operand.syntax,snapshot.syntax)||!maps.Equal(row.operand.checked,snapshot.checked){return fail()}
+    // Where an independently proved actual original operand exists,
+    // preserve its separately real root geometry and share only the
+    // new fork's immutable source snapshot storage.
+    row.operand.objects=row.source.objects;row.operand.selections=row.source.selections
+    row.operand.syntax=row.source.syntax;row.operand.checked=row.source.checked
+   }else{
+    row.operand.objects=maps.Clone(row.operand.objects);row.operand.selections=maps.Clone(row.operand.selections)
+    row.operand.syntax=bytes.Clone(row.operand.syntax);row.operand.checked=maps.Clone(row.operand.checked)
+   }
+   copied.sites[value]=row
+  }
+  result[f]=&copied
+ }
+ return result,true
 }
 
 // Rejoin the actual original source operand (not merely a same-span

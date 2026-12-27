@@ -317,6 +317,40 @@ func main(){
  if typedIRBoundSampledReceiverSourceStorage(fresh,row.ref,row.form,newForm){t.Fatal("whole original receiver window accepted before its prior source reassignment")}
  if edges,targets,ok:=typedIRRegionImmediateMethods(b);ok||edges!=nil||targets!=nil{t.Fatal("whole receiver hoist acquired ordinary method authority")}
  restore();if err:=verifyTypedIR(p);err!=nil{t.Fatal(err)};inspect()
+
+ // Separately change only the existing original AST statement order
+ // inside the same root BlockStmt, without moving any physical IR,
+ // changing a receiver subtree, or inventing a new source node.
+ statements:=slices.Clone(entry.Body.List)
+ assignmentIndex,selectedIndex:=-1,-1
+ var selected ast.Expr
+ candidate,owner,_,ok:=ix.base.sourceLookup(row.form.Span,func(e ast.Expr)bool{
+  s,ok:=ast.Unparen(e).(*ast.SelectorExpr)
+  return ok&&s.X==row.ref.ReceiverBase&&source.Info.Selections[s]==row.ref.Selection
+ })
+ if !ok||owner!=source{t.Fatal("actual original selected receiver statement missing")};selected=candidate
+ for j,stmt:=range statements{
+  if stmt==assignment{assignmentIndex=j}
+  inside:=false;ast.Inspect(stmt,func(n ast.Node)bool{if n==selected{inside=true};return true})
+  if inside{if selectedIndex>=0{t.Fatal("duplicate original selected receiver statement")};selectedIndex=j}
+ }
+ if assignmentIndex<0||selectedIndex!=assignmentIndex+1{t.Fatal("actual original adjacent reassignment/receiver statement order missing")}
+ changedStatements:=slices.Clone(statements)
+ changedStatements[assignmentIndex],changedStatements[selectedIndex]=changedStatements[selectedIndex],changedStatements[assignmentIndex]
+ entry.Body.List=changedStatements
+ restoreStatements:=func(){entry.Body.List=statements};defer restoreStatements()
+ if err:=verifyTypedIR(p);err!=nil{t.Fatal("AST-only original statement order adversary must preserve physical verifier",err)}
+ fresh=newTypedIRStaticCallableIndex(b,entry,files)
+ if fresh==nil||entry.Body.List[assignmentIndex]!=statements[selectedIndex]||entry.Body.List[selectedIndex]!=assignment||
+    !typedIRCheckedLoweredReceiverPhysicalChronology(fresh,selected,row.ref,row.form,row.at){
+  t.Fatal("actual source-only statement move changed original receiver subtree or physical chronology")
+ }
+ if typedIRCheckedLoweredReceiverChronology(fresh,selected,row.ref,row.form,row.at)||
+    typedIRBoundSampledReceiverSourceStorage(fresh,row.ref,row.form,row.at){
+  t.Fatal("actual changed original AST statement order acquired receiver authority")
+ }
+ if edges,targets,ok:=typedIRRegionImmediateMethods(b);ok||edges!=nil||targets!=nil{t.Fatal("changed original AST statement order acquired whole method authority")}
+ restoreStatements();if err:=verifyTypedIR(p);err!=nil{t.Fatal(err)};inspect()
 }
 
 // Actual post-lowering source counterfactuals. The original selected
