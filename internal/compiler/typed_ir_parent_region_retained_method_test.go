@@ -64,12 +64,12 @@ func(t Till) Add(k int)int{t.Rows[2]+=k;return t.Rows[2]}
 func worker(out chan any){out<-uint16(7)}
 func main(){t:=Till{Rows:map[int]int{2:4}};other:=Till{Rows:map[int]int{2:9}};op:=t.Add;op=other.Add;out:=make(chan any,1);go worker(out);println(op(3),(<-out).(uint16))}
 `,0,false,true},
-  {"copied-local-callable-held",`package main
+  {"copied-local-callable",`package main
 type Till struct{ Rows map[int]int }
 func(t Till) Add(k int)int{t.Rows[2]+=k;return t.Rows[2]}
 func worker(out chan any){out<-uint16(7)}
 func main(){t:=Till{Rows:map[int]int{2:4}};op:=t.Add;copyOp:=op;out:=make(chan any,1);go worker(out);println(copyOp(3),(<-out).(uint16))}
-`,0,false,true},
+`,2,true,true},
   {"actual-callable-argument-held",`package main
 type Till struct{ Rows map[int]int }
 func(t Till) Add(k int)int{t.Rows[2]+=k;return t.Rows[2]}
@@ -113,6 +113,19 @@ func main(){p:=new(Count);q:=new(Count);local:=map[int]int{1:3};op:=q.Add;out:=m
      if row.edges!=0{
       if !pass||target==nil||len(sites)<2||edges[site]!=target||!targets[target]{t.Fatal("exact retained storage receipt missing")}
       retainedFormations++
+      if row.name=="copied-local-callable"{
+       graph,ok:=frame.proveMethod(i,typedIRStaticCallablePosition{block.ID,j})
+       if !ok||graph==nil||len(graph.storage)!=2||len(graph.calls)!=1||len(graph.loads)!=1||
+          graph.storage[0].from!=0||graph.storage[1].from!=graph.storage[0].slot||
+          p.Symbols[graph.storage[0].slot].Object.Name()!="op"||p.Symbols[graph.storage[1].slot].Object.Name()!="copyOp"||
+          !region.slot(f,graph.storage[0].slot)||!region.slot(f,graph.storage[1].slot){
+        t.Fatal("actual formerly refused copied bound method did not retain exact private graph and ordinary storage")
+       }
+       load,ok:=frame.instruction(graph.loads[0])
+       if !ok||load.Op!=IRLoad||len(load.Places)!=1||f.Places[load.Places[0]].Symbol!=graph.storage[1].slot{
+        t.Fatal("actual formerly refused copied call did not invoke destination slot")
+       }
+      }
       if row.name=="parenthesized-method-value-initializer"{
        uses:=frame.inputUses[i.Results[0]]
        if len(uses)!=1{t.Fatal("actual parenthesized initializer store missing")}

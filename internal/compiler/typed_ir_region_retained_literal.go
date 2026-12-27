@@ -50,6 +50,14 @@ func typedIRRetainedCapturefreeLiteralConstructor(x *typedIRRetainedMethodFrame,
 // verifier already authenticated this call's source local object and
 // sole actual callee use; this proof grants no other indirect origin.
 func typedIRRetainedCapturefreeLiteralInvocation(x *typedIRRetainedMethodFrame,target *IRFunction,sig *types.Signature,sourceCall *ast.CallExpr,call IRInstr,load,invocation typedIRStaticCallablePosition)bool{
+ return typedIRRetainedMaterializedInvocation(x,target,sig,sourceCall,call,load,invocation)
+}
+
+// The argument corridor is independent of how the already checked
+// callable was formed. Copied bound methods use it only for their new
+// materialized terminal calls; existing singleton methods keep their
+// separately qualified direct invocation proof.
+func typedIRRetainedMaterializedInvocation(x *typedIRRetainedMethodFrame,target *IRFunction,sig *types.Signature,sourceCall *ast.CallExpr,call IRInstr,load,invocation typedIRStaticCallablePosition)bool{
  if x==nil||x.index==nil||target==nil||sig==nil||sourceCall==nil||sig.Results().Len()==0||
     len(call.Results)!=sig.Results().Len()||len(call.Inputs)!=sig.Params().Len()||
     len(sourceCall.Args)!=sig.Params().Len()||sourceCall.Ellipsis.IsValid()||call.Ellipsis||

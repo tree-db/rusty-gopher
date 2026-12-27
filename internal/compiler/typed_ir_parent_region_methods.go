@@ -40,6 +40,8 @@ func typedIRRegionImmediateMethodsWithClosures(b *typedIRInstanceBindings,closur
  fail:=func()(map[typedIRParentRegionSite]*IRFunction,map[*IRFunction]bool,bool){return nil,nil,false}
  if b==nil||b.Program==nil||b.Graph==nil||closures!=nil&&closures.bindings!=b{return fail()}
  p:=b.Program;edges:=map[typedIRParentRegionSite]*IRFunction{};targets:=map[*IRFunction]bool{}
+ var methodCopies map[typedIRParentRegionSite]*typedIRRetainedLocalCallableReceipt
+ if closures!=nil{methodCopies=map[typedIRParentRegionSite]*typedIRRetainedLocalCallableReceipt{}}
  var files *typedIRRecursiveMethodFileIndex
  if closures!=nil&&closures.files!=nil{files=closures.files}else{files=newTypedIRRecursiveMethodFileIndex(p)}
  var retainedCensus *typedIRRetainedMethodCensus
@@ -65,10 +67,17 @@ func typedIRRegionImmediateMethodsWithClosures(b *typedIRInstanceBindings,closur
     retained=newTypedIRRetainedMethodFrame(index,retainedCensus)
     if retained==nil{return fail()}
    }
-   target,sites,ok:=retained.prove(i,typedIRStaticCallablePosition{block.ID,j})
-   if !ok||target==nil||len(sites)<2{return fail()}
-   for _,site:=range sites{if edges[site]!=nil{return fail()};edges[site]=target}
+   formation:=typedIRStaticCallablePosition{block.ID,j}
+   receipt,ok:=retained.proveMethod(i,formation)
+   if !ok||receipt==nil||receipt.target==nil||len(receipt.sites)<2||receipt.formation!=formation{return fail()}
+   target:=receipt.target
+   for _,site:=range receipt.sites{if edges[site]!=nil{return fail()};edges[site]=target}
    targets[target]=true
+   if closures!=nil&&len(receipt.storage)>1{
+    site:=typedIRParentRegionSite{f,formation.block,formation.index}
+    if methodCopies[site]!=nil{return fail()}
+    methodCopies[site]=receipt
+   }
   }}
   for _,block:=range f.Blocks[1:]{for j,i:=range block.Instrs{
    if i.Op!=IRCall||i.Callee==0{continue}
@@ -137,6 +146,7 @@ func typedIRRegionImmediateMethodsWithClosures(b *typedIRInstanceBindings,closur
  for _,f:=range p.Functions{for _,block:=range f.Blocks[1:]{for j,i:=range block.Instrs{
   if i.Op==IRMethodRef&&edges[typedIRParentRegionSite{f,block.ID,j}]==nil{return fail()}
  }}}
+ if closures!=nil{closures.retainedMethodCopies=methodCopies}
  return edges,targets,true
 }
 
