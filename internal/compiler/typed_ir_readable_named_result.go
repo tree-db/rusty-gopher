@@ -31,7 +31,14 @@ func typedIRReadableNamedResultReceiptFor(p *IRProgram,fn *IRFunction)*typedIRRe
  if !ok||sig.Recv()!=nil||sig.Results().Len()!=1{return nil}
  object:=sig.Results().At(0)
  id:=fn.Results[0]
- if id==0||int(id)>=len(p.Symbols)||object.Name()==""||p.symbolIDs[object]!=id{return nil}
+ if id==0||int(id)>=len(p.Symbols)||object.Name()==""{return nil}
+ // These are concrete function-local instance symbols, not the global
+ // object-to-symbol index. Authenticate the checked object and exact
+ // unique result/local slot in its actual owner instead.
+ localCount:=0
+ for _,local:=range fn.Locals{if local==id{localCount++}}
+ for _,param:=range fn.Params{if param==id{return nil}}
+ if localCount!=1{return nil}
  checked:=false
  for _,field:=range fn.Decl.Type.Results.List{
   for _,name:=range field.Names{
