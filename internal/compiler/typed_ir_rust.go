@@ -26,6 +26,7 @@ type irRustEmitter struct {
 	readableStatics *typedIRReadableStaticNames // one immutable actual package census per emission
 	localTemplate *typedIRReadableLocalTemplate // one actual ordinary function only
 	readableSSA *typedIRReadableSSAPlan // optional exact actual function SSA declarations
+	readableSlots *typedIRReadableLocalSlotPlan // optional actual source-local declarations
 	interfaces *typedIRInterfacePlanner
 	sharedPointers *typedIRSharedPointerPlan // exact ordinary whole-entered typed pointer carrier
 	parentHeader bool // exact SSA temporary, slot, or instruction has ordinary Go interface representation
@@ -549,7 +550,10 @@ func(e irRustEmitter) instruction(i IRInstr)(string,error){
 			s,err:=e.symbolRow(i.Symbol);if err!=nil{return "",err}
 			z,err:=e.zero(s.Type);if err!=nil{return "",irUnsupported(i.Span,"%s",err)}
 			if s.Global{return e.symbol(s.ID)+".with(|v| v.store("+z+"));\n",nil}
-			return e.local(s.ID)+" = "+z+";\n",nil
+			name:=e.local(s.ID)
+			baseline:=name+" = "+z+";\n"
+			if i.Op==IRDeclare&&e.readableSlots!=nil{e.readableSlots.observe(e.fn,e.block,e.instructionIndex,i,name,z,baseline)}
+			return baseline,nil
 		}
 		if len(i.Results)==1{t,_:=e.valueType(i.Results[0]);z,err:=e.zero(t);if err!=nil{return "",err};return single(z)}
 		return "",irUnsupported(i.Span,"zero/declare requires typed storage or value")
@@ -634,6 +638,7 @@ func(e irRustEmitter) functionWithEmissions(fn *IRFunction,capture *typedIRManua
 func(e irRustEmitter) functionWithCapsuleEmissions(fn *IRFunction,capture *typedIRManualInitEmission,external *typedIRExternalCallEmission,capsule *typedIRDependencyCapsuleCallEmission)(string,error){
 	e.fn=fn
 	e.readableSSA=nil
+	e.readableSlots=nil
 	if e.readableLocals {
 		if e.localTemplate!=nil||capture!=nil||external!=nil||capsule!=nil||e.archiveLibrary!=nil||e.archiveRunnable!=nil||
 			e.privateAppend!=nil||e.privateAppendPhases!=nil||e.ordinaryResource!=nil{
@@ -691,17 +696,6 @@ func(e irRustEmitter) functionWithCapsuleEmissions(fn *IRFunction,capture *typed
 		init,handled,err:=e.memorySlotInit(id,e.local(id));if err!=nil{return "",err}
 		if handled{fmt.Fprintf(&b,"let mut %s = %s;\n",e.local(id),init)}
 	}
-	for _,id:=range append(append([]IRSymbolID(nil),fn.Results...),fn.Locals...){
-		if seen[id]{continue};seen[id]=true
-		s,err:=e.symbolRow(id);if err!=nil{return "",err}
-		if s.Global{return "",irUnsupported(s.Span,"global in local declaration table")}
-		local:=e;local.parentHeader=e.sharedPointers.headers().slot(id)
-        if e.sharedPointers!=nil&&e.sharedPointers.region.slot(fn,id){local=local.parentOrdinaryRegion()}
-		rt,err:=local.rustType(s.Type);if err!=nil{return "",irUnsupported(s.Span,"%s",err)}
-		z,err:=local.zero(s.Type);if err!=nil{return "",irUnsupported(s.Span,"%s",err)}
-		init,handled,err:=local.memorySlotInit(id,z);if err!=nil{return "",err}
-		if handled{fmt.Fprintf(&b,"let mut %s: %s<%s> = %s;\n",e.local(id),local.slotCarrier(id),rt,init)}else{fmt.Fprintf(&b,"let mut %s: %s = %s;\n",e.local(id),rt,z)}
-	}
 	// Checked structured admission changes presentation only, using
 	// the actual ordinary body and return renderer below. The proved
 	// region stream is exclusive to the combined readable layout.
@@ -712,6 +706,27 @@ func(e irRustEmitter) functionWithCapsuleEmissions(fn *IRFunction,capture *typed
 	if structured{
 		regions=typedIRReadableRegions(e.p,fn,e.p.readableModulePlan)
 		e.readableSSA=planTypedIRReadableSSA(e.p,fn,regions)
+		e.readableSlots=planTypedIRReadableLocalSlots(e.p,fn,e.p.readableModulePlan,regions)
+	}
+	localPreludeStart:=b.Len()
+	var localPrelude []typedIRReadableLocalPreludeRow
+	for _,id:=range append(append([]IRSymbolID(nil),fn.Results...),fn.Locals...){
+		if seen[id]{continue};seen[id]=true
+		s,err:=e.symbolRow(id);if err!=nil{return "",err}
+		if s.Global{return "",irUnsupported(s.Span,"global in local declaration table")}
+		local:=e;local.parentHeader=e.sharedPointers.headers().slot(id)
+        if e.sharedPointers!=nil&&e.sharedPointers.region.slot(fn,id){local=local.parentOrdinaryRegion()}
+		rt,err:=local.rustType(s.Type);if err!=nil{return "",irUnsupported(s.Span,"%s",err)}
+		z,err:=local.zero(s.Type);if err!=nil{return "",irUnsupported(s.Span,"%s",err)}
+		init,handled,err:=local.memorySlotInit(id,z);if err!=nil{return "",err}
+		if e.readableSlots!=nil&&!handled&&e.readableSlots.prepare(id,rt,z){
+			// Do not issue a template occurrence for a potentially removed row.
+			localPrelude=append(localPrelude,typedIRReadableLocalPreludeRow{id:id})
+			continue
+		}
+		var row string
+		if handled{row=fmt.Sprintf("let mut %s: %s<%s> = %s;\n",e.local(id),local.slotCarrier(id),rt,init)}else{row=fmt.Sprintf("let mut %s: %s = %s;\n",e.local(id),rt,z)}
+		if e.readableSlots!=nil{localPrelude=append(localPrelude,typedIRReadableLocalPreludeRow{id:id,text:row})}else{b.WriteString(row)}
 	}
 	preludeStart:=b.Len()
 	var valuePrelude []string
@@ -775,6 +790,7 @@ func(e irRustEmitter) functionWithCapsuleEmissions(fn *IRFunction,capture *typed
 			start:=b.Len()
 			e.block,e.instructionIndex=block.ID,index
 			if e.readableSSA!=nil{e.readableSSA.begin(fn,block.ID,index,i)}
+			if e.readableSlots!=nil{e.readableSlots.begin(fn,block.ID,index,i)}
 			local:=e;local.parentHeader=e.sharedPointers.headers().site(fn,block.ID,index,i.Op)
             if e.sharedPointers!=nil&&e.sharedPointers.region.at(fn,block.ID,index,i){local=local.parentOrdinaryRegion()}
 			if e.p.boundedSpreadAppend!=nil{local.boundedAppendBlock,local.boundedAppendIndex,local.boundedAppendSite=block.ID,index,true}
@@ -786,6 +802,7 @@ func(e irRustEmitter) functionWithCapsuleEmissions(fn *IRFunction,capture *typed
                 return "",err
             }
 			if e.readableSSA!=nil{x=e.readableSSA.finish(fn,block.ID,index,i,x)}
+			if e.readableSlots!=nil{x=e.readableSlots.finish(fn,block.ID,index,i,x)}
 			b.WriteString(x)
 			if e.privateAppend!=nil{
 				if err:=e.privateAppend.record(e,block.ID,index,i,start,x);err!=nil{return "",err}
@@ -828,6 +845,11 @@ func(e irRustEmitter) functionWithCapsuleEmissions(fn *IRFunction,capture *typed
 	if e.readableSSA!=nil{
 		var err error
 		raw,err=e.readableSSA.assemble(raw,preludeStart,valuePrelude)
+		if err!=nil{return "",err}
+	}
+	if e.readableSlots!=nil{
+		var err error
+		raw,err=e.readableSlots.assemble(raw,localPreludeStart,localPrelude,e.local)
 		if err!=nil{return "",err}
 	}
 	if e.localTemplate!=nil{return e.localTemplate.finish(e.p,fn,raw)}
