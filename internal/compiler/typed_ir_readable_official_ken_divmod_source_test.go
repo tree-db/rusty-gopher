@@ -125,6 +125,10 @@ func TestTypedIRUntouchedOfficialKenDivmodReadableBoundary(t *testing.T){
  if len(physicalSource)!=0||constants[token.QUO]!=10||constants[token.REM]!=10||dynamic[token.QUO]!=60||dynamic[token.REM]!=60{
   t.Fatal("different physical constant/dynamic division census",len(physicalSource),constants,dynamic)
  }
+ // Record the checked source logical slot and both original branch
+ // values separately from the earlier divisor receipt and edge census.
+ logicalSlots:=make(map[IRSymbolID]IRTypeID)
+ logicalBranchValues:=make(map[IRValueID]IRBlockID)
  // Actual logical OR controls: exact checked X comparison and its
  // quotient execute before the branch; true skips the complete RHS,
  // false owns the exact checked Y comparison and remainder before its
@@ -176,16 +180,49 @@ func TestTypedIRUntouchedOfficialKenDivmodReadableBoundary(t *testing.T){
   if placeID==0||int(placeID)>=len(fn.Places){t.Fatal("missing OR physical temporary place")}
   place:=fn.Places[placeID]
   if place.Kind!=IRPlaceSymbol||place.Symbol==0||int(place.Symbol)>=len(p.Symbols)||p.Symbols[place.Symbol].Object!=nil{t.Fatal("different actual OR hidden temporary")}
+  if logicalSlots[place.Symbol]!=0||!typedIRReadableUntypedBool(p,place.Type)||
+   !typedIRReadableCallSameType(pkg.Info.TypeOf(logic),p.Types[place.Type].Go)||p.Symbols[place.Symbol].Type!=place.Type{
+   t.Fatal("different actual checked logical temporary type",pkg.Info.TypeOf(logic),p.Types[place.Type].Go)
+  }
+  logicalSlots[place.Symbol]=place.Type
+  for j,id:=range []IRValueID{term.Inputs[0],second.Inputs[0]}{
+   expr:=logic.X;if j==1{expr=logic.Y}
+   if id==0||int(id)>=len(fn.Values)||!typedIRReadableUntypedBool(p,fn.Values[id].Type)||
+    !typedIRReadableCallSameType(pkg.Info.TypeOf(ast.Unparen(expr)),p.Types[fn.Values[id].Type].Go){
+    t.Fatal("different actual checked OR side boolean type",j)
+   }
+  }
+  if logicalBranchValues[term.Inputs[0]]!=0{t.Fatal("duplicate actual logical split condition")}
+  logicalBranchValues[term.Inputs[0]]=block.ID
+  // The lowerer also declares/zero-initializes this exact hidden local
+  // before the real split; the two edge stores do not fabricate it.
+  declared,initialized:=0,0
+  for index,op:=range block.Instrs{
+   if op.Op==IRDeclare&&op.Symbol==place.Symbol{
+    if op.Span!=term.Span||op.Type!=place.Type{t.Fatal("different actual logical declare")};declared++
+   }
+   if op.Op!=IRStore||len(op.Places)!=1||op.Places[0]==0||int(op.Places[0])>=len(fn.Places)||fn.Places[op.Places[0]].Symbol!=place.Symbol{continue}
+   if op.Span!=term.Span||len(op.Inputs)!=1||duplicates[op.Inputs[0]]{t.Fatal("different actual logical initializer store")}
+   def,known:=defs[op.Inputs[0]]
+   if !known||def.block!=block.ID||def.index>=index||def.instruction.Op!=IRZero||def.instruction.Type!=place.Type||def.instruction.Span!=term.Span{t.Fatal("different actual logical zero producer")}
+   initialized++
+  }
+  if declared!=1||initialized!=1{t.Fatal("different actual logical initialization census",declared,initialized)}
   done:=fn.Blocks[skip.Term.Targets[0]]
   joined:=IRValueID(0)
   for _,i:=range done.Instrs{if i.Op==IRLoad&&i.Span==term.Span&&len(i.Places)==1&&i.Places[0]==placeID{
    if joined!=0||len(i.Results)!=1{t.Fatal("different actual OR joined load")};joined=i.Results[0]
   }}
-  if joined==0||done.Term.Kind!=IRBranch||len(done.Term.Inputs)!=1||done.Term.Inputs[0]!=joined||
+  if joined==0||int(joined)>=len(fn.Values)||fn.Values[joined].Type!=place.Type||fn.Values[joined].Span!=term.Span||
+   done.Term.Kind!=IRBranch||len(done.Term.Inputs)!=1||done.Term.Inputs[0]!=joined||
    done.Term.Span!=ifSites[term.Span]{t.Fatal("different actual IfStmt branch-use of joined OR value")}
+  if logicalBranchValues[joined]!=0{t.Fatal("duplicate actual logical join condition")}
+  logicalBranchValues[joined]=done.ID
   delete(short,term.Span);delete(ifSites,term.Span)
  }
- if len(short)!=0||len(ifSites)!=0{t.Fatal("missing actual OR source/physical control",len(short),len(ifSites))}
+ if len(short)!=0||len(ifSites)!=0||len(logicalSlots)!=35||len(logicalBranchValues)!=70{
+  t.Fatal("missing actual OR source/physical/type control",len(short),len(ifSites),len(logicalSlots),len(logicalBranchValues))
+ }
  sites,ok:=typedIRReadableCallSites(p,fn,owner)
  if !ok{t.Fatal("missing actual checked call roster")}
  for _,block:=range fn.Blocks[1:]{
@@ -216,6 +253,33 @@ func TestTypedIRUntouchedOfficialKenDivmodReadableBoundary(t *testing.T){
  if graph==nil||!typedIRReadableTopological(graph,fn.Entry){t.Fatal("different actual acyclic official physical graph")}
  dom:=typedIRReadableAncestorTree(graph,false)
  if !extra.localDivisors.valid(p,fn,owner,dom){t.Fatal("actual checked local initializers do not dominate divisor reads")}
+ // Independent actual checked type/branch gates, not a requested
+ // feature grant. The old single-branch-only exception cannot own a
+ // logical temporary used by both branches and physical stores.
+ if len(graph.branchOnly)!=74{t.Fatal("different actual untyped boolean branch-only census",len(graph.branchOnly))}
+ for id,block:=range logicalBranchValues{if graph.branchOnly[id]!=block{t.Fatal("different actual logical branch-only ownership",id)}}
+ if typedIRReadableBranchSources(p,fn,graph.branchOnly){t.Fatal("unexpected existing source-only branch admission of logical joins")}
+ globals,ok:=typedIRReadableGlobals(p,fn,owner)
+ if !ok{t.Fatal("unexpected unrelated global boundary")}
+ if slots,allowed:=typedIRReadablePresentationBodyGlobals(p,fn,owner,graph.branchOnly,extra,globals);allowed||slots!=nil{
+  t.Fatal("unexpected existing scalar storage admission of untyped logical temporaries")
+ }
+ panicRefused,printAllowed:=0,0
+ for _,block:=range fn.Blocks[1:]{
+  for _,op:=range block.Instrs{
+   if op.Op!=IRCall{continue}
+   site:=sites[op.Span]
+   object:=typedIRReadableCallObject(pkg.Info,site.call.Fun)
+   switch object{
+   case types.Universe.Lookup("panic"):
+    if typedIRReadableCallInstructionReceipt(p,fn,owner,op,site,extra){t.Fatal("unexpected existing literal string panic presentation grant")};panicRefused++
+   case types.Universe.Lookup("println"):
+    if !typedIRReadableCallInstructionReceipt(p,fn,owner,op,site,extra){t.Fatal("different adjacent existing typed println receipt")};printAllowed++
+   default:t.Fatal("different actual official call roster",object)
+   }
+  }
+ }
+ if panicRefused!=39||printAllowed!=39{t.Fatal("different actual isolated call-receipt census",panicRefused,printAllowed)}
  for _,block:=range fn.Blocks[1:]{
   for _,op:=range block.Instrs{
    if typedIRReadableConstantDivisorOperation(op)&&!extra.divisorAllowed(p,fn,op){t.Fatal("missing actual exact official divisor receipt")}
