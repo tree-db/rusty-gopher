@@ -43,6 +43,29 @@ def main():
         member="proof/get16-source/retained-diagnostics.json"
         rows=z.infolist()
         need(len(rows)==len({r.filename for r in rows})==98 and member in {r.filename for r in rows},"different exact actual retained source proof member roster")
+        # Each durable file is joined directly to its authenticated archive
+        # member, not just to a simultaneously supplied manifest.
+        retained={}
+        for name in NAMES:
+            source_member=("proof/materialized-hand-adapter.rs" if name=="next_adapter.rs" else "rust-live/src/"+name)
+            need(source_member in {r.filename for r in rows},"missing exact authenticated public source member")
+            source_info=z.getinfo(source_member)
+            need(not source_info.is_dir() and not(source_info.flag_bits&1) and 0<source_info.file_size<=128<<10,"different bounded public source member")
+            retained[name]=z.read(source_member)
+            need(len(retained[name])==source_info.file_size,"different exact public source member extent")
+        def verify_public(candidate,pins):
+            need(set(candidate)==set(pins)==set(retained)==set(NAMES) and
+                all(pin(candidate[name])==pins[name] and candidate[name]==retained[name] for name in NAMES),
+                "different directly authenticated public source bytes")
+        verify_public(raw,manifest["linked_public_source"])
+        # A changed non-Get16 source and a recomputed manifest pin must
+        # still fail the immutable archive equality, not the hash check.
+        forged={**raw,"root.rs":raw["root.rs"]+b"\\n"}
+        forged_pins={**manifest["linked_public_source"],"root.rs":pin(forged["root.rs"])}
+        try:verify_public(forged,forged_pins)
+        except ValueError:pass
+        else:raise ValueError("accepted copied source and recomputed public manifest pin")
+        verify_public(raw,manifest["linked_public_source"])
         info=z.getinfo(member);need(not info.is_dir() and not(info.flag_bits&1) and 0<info.file_size<=8<<20,"different bounded prior public checked source receipt")
         data=z.read(member)
     need(len(data)==info.file_size,"different actual bounded member extent in the exact immutable authenticated ZIP")
@@ -101,5 +124,5 @@ def main():
         else:raise ValueError("accepted copied wrong emitted off sampling with recomputed digest")
     verify(source,SOURCE_SHA)
     print("RG_DURABLE_GET16_OFF_PROOF "+json.dumps({"source_sha256":SOURCE_SHA,"checked_diagnostics_sha256":actual_diagnostics_sha,"checks":checks,
-        "copied_recomputed_zero_loads_refused":2,"public_source_files_verified":len(NAMES),"compiler_native_rust_executed":False},sort_keys=True),flush=True)
+        "copied_recomputed_zero_loads_refused":2,"public_source_files_verified":len(NAMES),"copied_public_source_recomputed_manifest_refused":True,"compiler_native_rust_executed":False},sort_keys=True),flush=True)
 if __name__=="__main__":main()
