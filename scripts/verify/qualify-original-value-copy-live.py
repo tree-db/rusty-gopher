@@ -13,6 +13,7 @@ import os
 from pathlib import Path
 import re
 import shutil
+import sys
 
 FOLDER=Path(__file__).resolve(strict=True).parent
 spec=importlib.util.spec_from_file_location("owned_key_copy_qualified_source_helpers",FOLDER/"owned-observer-copy-source.py")
@@ -45,13 +46,40 @@ CHOICES=(
     b"inline 10 16 1bd71daad41b84dbbbd7d7c7e358d1a961c234bf584f8816b098eb7fcaa1fbb0\ncompressed 500 512 3a1f768ab3f29f0252a14418ae62a268c34d197514cee98abab81f13198de980\npointer 512 1024 3 1024 1298593bd0f79ff0afcab1c3010a61c97f45b21be827a31b01b04e5df3d3ae44 165\nalias 171 165 c8dbf9175399f71e5a62ae604d89c147e8a0e0caf81355fdb2dc7d4e32458a7e 1298593bd0f79ff0afcab1c3010a61c97f45b21be827a31b01b04e5df3d3ae44\nempty true true 0 0 false 90 90\nsaved 1bd71daad41b84dbbbd7d7c7e358d1a961c234bf584f8816b098eb7fcaa1fbb0 3a1f768ab3f29f0252a14418ae62a268c34d197514cee98abab81f13198de980 c8dbf9175399f71e5a62ae604d89c147e8a0e0caf81355fdb2dc7d4e32458a7e 1298593bd0f79ff0afcab1c3010a61c97f45b21be827a31b01b04e5df3d3ae44 171 165\n",
 )
 
+def checked_source_events(raw):
+    events=[json.loads(line) for line in raw.splitlines()]
+    pkg=[r for r in events if r.get("Package")==PACKAGE and not r.get("Test")]
+    rows=[r for r in events if r.get("Package")==PACKAGE and r.get("Test")==TEST]
+    require(sum(r.get("Action")=="start" for r in pkg)==1 and pkg[0].get("Action")=="start" and
+        sum(r.get("Action")=="pass" for r in pkg)==1 and pkg[-1].get("Action")=="pass" and
+        not any(r.get("Action") in ("fail","skip") for r in pkg) and
+        sum(r.get("Action")=="run" for r in rows)==1 and rows[0].get("Action")=="run" and
+        sum(r.get("Action")=="pass" for r in rows)==1 and rows[-1].get("Action")=="pass" and
+        not any(r.get("Action") in ("fail","skip") for r in rows) and not any(r.get("Action")=="fail" for r in events),
+        "different actual source-only ValueCopy source test/package outcome")
+    require(events.index(pkg[0])<events.index(rows[0]) and events.index(pkg[-1])>events.index(rows[-1]),
+        "different actual ordered source package/test completion")
+    return rows
+
+def check_receipt_events():
+    # Pure complete package/test framing control, no original source or app.
+    start={"Package":PACKAGE,"Action":"start"}
+    run={"Package":PACKAGE,"Test":TEST,"Action":"run"}
+    test_pass={"Package":PACKAGE,"Test":TEST,"Action":"pass"}
+    package_pass={"Package":PACKAGE,"Action":"pass"}
+    encode=lambda rows:("\n".join(json.dumps(r) for r in rows)+"\n").encode()
+    require(checked_source_events(encode([start,run,test_pass,package_pass]))==[run,test_pass],
+        "different complete source package framing control")
+    for rows in ([start,run,test_pass],[start,run,test_pass,{"Package":PACKAGE,"Action":"fail"}],
+                 [start,start,run,test_pass,package_pass],[start,run,test_pass,package_pass,package_pass],
+                 [run,test_pass,package_pass]):
+        try: checked_source_events(encode(rows))
+        except ValueError: continue
+        raise ValueError("accepted truncated or contradictory source package completion")
+
 def checked_receipts(source_json,proof):
     raw=physical(source_json)
-    events=[json.loads(line) for line in raw.splitlines()]
-    rows=[r for r in events if r.get("Package")==PACKAGE and r.get("Test")==TEST]
-    require(sum(r.get("Action")=="run" for r in rows)==1 and sum(r.get("Action")=="pass" for r in rows)==1 and
-        not any(r.get("Action") in ("fail","skip") for r in rows) and not any(r.get("Action")=="fail" for r in events),
-        "different actual source-only ValueCopy source test outcome")
+    rows=checked_source_events(raw)
     text="".join(r["Output"] for r in rows if r.get("Action")=="output")
     def receipt(label):
         lines=[line for line in text.splitlines() if label in line]
@@ -123,9 +151,12 @@ def compose_value_source(repo,overlay,copied,stage,stage_proof,proof,receipts,cl
     return generated
 
 def main():
+    if sys.argv[1:]==["--check-receipt-events"]:
+        check_receipt_events();print("PASS exact source package/test receipt completion");return
     p=argparse.ArgumentParser(description=__doc__)
     for name in ("repo","original","overlay","minlz","writer","source-json","work"):p.add_argument("--"+name,type=Path,required=True)
     a=p.parse_args()
+    check_receipt_events()
     for path in (a.repo,a.original,a.overlay,a.minlz):
         require(path.is_absolute() and path.resolve(strict=True)==path and path.is_dir(),"different actual canonical source path")
     require(a.work.is_absolute() and not a.work.exists() and a.work.parent.resolve(strict=True)==a.work.parent,"different fresh ValueCopy output")

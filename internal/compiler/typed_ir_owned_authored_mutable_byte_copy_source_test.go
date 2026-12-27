@@ -4,8 +4,6 @@ import (
     "encoding/json"
     "go/ast"
     "go/types"
-    "os"
-    "path/filepath"
     "strings"
     "testing"
 )
@@ -15,9 +13,10 @@ import (
 // Exercise the real authored mutable lower including its explicit access
 // descriptor, not a synthetic lower receipt supplied directly to renderer.
 func TestTypedIROwnedAuthoredMutableByteCopySource(t *testing.T){
-    root:=t.TempDir()
+    archiveTestProfile(t)
     source:=[]byte(`package main
-import "errors"
+import ("errors"; "example.test/middle")
+var _ = middle.SelectedMarker
 type Config struct { Dir string }
 type Parent struct { marker int }
 type Child struct { visible bool; failure error; value []byte }
@@ -34,8 +33,16 @@ func (c *Child) Copy(dst []byte)[]byte{ v:=c.UnsafeValue(); if v==nil{return nil
 func (c *Child) Close()error{return nil}
 func main(){}
 `)
-    if err:=os.WriteFile(filepath.Join(root,"go.mod"),[]byte("module example.test/authored-mutable\n\ngo 1.26.0\n"),0600);err!=nil{t.Fatal(err)}
-    if err:=os.WriteFile(filepath.Join(root,"main.go"),source,0600);err!=nil{t.Fatal(err)}
+    // The actual archive-owned source author requires a genuine selected
+    // versioned external module graph. Reuse the normal repository-local
+    // file proxy fixture; Go computes real go.sum/archive receipts. The
+    // tiny donor data is inert and neither network nor replacement is used.
+    root:=archiveTestMakeFixture(t,archiveTestVariation{
+        mainModule:"example.test/authored-mutable",
+        main:string(source),
+        base:"package base\nconst Marker = 1\n",
+        middle:"package middle\nimport \"example.test/base\"\nconst SelectedMarker = base.Marker\n",
+    })
     p,err:=loadTypedIROwnedArchiveAuthor(root,".")
     if err!=nil||p==nil{t.Fatal("actual neutral source author selection",err)}
     const pkgPath="example.test/authored-mutable"
@@ -59,11 +66,11 @@ func main(){}
         ExpectedGeneratedABI:generated.GeneratedABI,ExpectedSnapshotABI:generated.SnapshotABI}
     sourcePin:=typedIRManualDigest(source)
     m:=typedIROwnedV11Manifest{Schema:typedIROwnedV11Schema,SourcePolicy:typedIROwnedV11SourcePolicy,
-        Resource:typedIROwnedV7ResourceSpec{Package:pkgPath,Type:"Parent",GoFile:"main.go",GoSHA256:sourcePin,RustFile:"hand.rs",RustSHA256:handPin,State:"ParentState"},
-        Child:typedIROwnedV10ChildSpec{Package:pkgPath,Type:"Child",GoFile:"main.go",GoSHA256:sourcePin,State:"ChildState"},
+        Resource:typedIROwnedV7ResourceSpec{Package:pkgPath,Type:"Parent",GoFile:"same.go",GoSHA256:sourcePin,RustFile:"hand.rs",RustSHA256:handPin,State:"ParentState"},
+        Child:typedIROwnedV10ChildSpec{Package:pkgPath,Type:"Child",GoFile:"same.go",GoSHA256:sourcePin,State:"ChildState"},
         HandAssets:[]typedIROwnedV11HandAsset{{RustFile:"hand.rs",RustSHA256:handPin,Module:"hand_operations"}},
         Cargo:typedIROwnedV11CargoInput{ManifestFile:"Cargo.toml",ManifestSHA256:cargoPin,LockFile:"Cargo.lock",LockSHA256:lockPin},
-        ErrorRoots:[]typedIROwnedV7RootSpec{{Variable:"ErrClosed",GoFile:"main.go",GoSHA256:sourcePin}}}
+        ErrorRoots:[]typedIROwnedV7RootSpec{{Variable:"ErrClosed",GoFile:"same.go",GoSHA256:sourcePin}}}
     visible:=[]typedIROwnedV11ByteInput{{Parameter:0,Mode:"synchronous_readonly",Maximum:16}}
     retained:=[]typedIROwnedV11ByteInput{{Parameter:0,Mode:"retained_fresh_bound",Maximum:16},{Parameter:1,Mode:"retained_fresh_bound",Maximum:16}}
     type rowSpec struct{owner,name,mode,hand,result,access string;fields []typedIROwnedProjectionFieldSpec;inputs []typedIROwnedV11ByteInput}
@@ -83,7 +90,7 @@ func main(){}
     for _,r:=range rows{
         exact,decl,e:=typedIROwnedV11CheckedOperation(p,owner,child,typedIROwnedV11AdapterSpec{Owner:r.owner,Function:r.name,Mode:r.mode,Hand:r.hand,ResultPolicy:r.result,ProjectedFields:r.fields,ByteInputs:r.inputs})
         if e!=nil||decl==nil{t.Fatalf("actual neutral checked operation %s/%s: %v",r.owner,r.name,e)}
-        if exact.GoFile!="main.go"||exact.GoSHA256!=sourcePin{t.Fatal("different neutral source file")}
+        if exact.GoFile!="same.go"||exact.GoSHA256!=sourcePin{t.Fatal("different neutral source file")}
         if r.hand!=""{descriptors=append(descriptors,typedIROwnedArchiveLibraryOperation{Declaration:exact.ID,ABISHA256:exact.ABISHA256,Hand:r.hand,StateAccess:r.access})}
         switch r.name{case "Healthy":selectedID=exact.ID;case "Copy":copyID=exact.ID;case "UnsafeValue":viewID=exact.ID}
         // Only the actual checked stable source pins are carried into the

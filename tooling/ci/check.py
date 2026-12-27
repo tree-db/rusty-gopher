@@ -76,6 +76,7 @@ def go_checks(cli, race=False):
             check(not shutil.which("go", path=str(tools)), "Go present in standalone pure control PATH")
             run(python, "-IB", script, "--check-toml-paths", env={**base, "PATH": str(tools)})
             run(python, "-IB", ROOT / "scripts/verify/qualify-original-value-copy-live.py", "--help", env={**base, "PATH": str(tools)})
+            run(python, "-IB", ROOT / "scripts/verify/qualify-original-value-copy-live.py", "--check-receipt-events", env={**base, "PATH": str(tools)})
         run(python, "-IB", script, "--check-go-module-path", env=base)
         run("go", "build", "-trimpath", "-buildvcs=false", "-o", cli, ".", env=base)
         run("go", "vet", *pkgs, env=base)
