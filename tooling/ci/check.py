@@ -7,6 +7,7 @@ from pathlib import Path
 import re
 import shutil
 import subprocess
+import sys
 import tempfile
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -62,6 +63,19 @@ def go_checks(cli, race=False):
     check(run("go", "version", env=base, capture=True).strip() ==
           b"go version go1.26.3 linux/amd64", "wrong qualification Go toolchain")
     if not race:
+        # The standalone component controls must not acquire a hidden Go
+        # dependency; only the separate pure Go module path check has Go.
+        python = Path(sys.executable).resolve(strict=True)
+        git_tool = Path(shutil.which("git") or "").resolve(strict=True)
+        check(python.is_file() and os.access(python, os.X_OK) and git_tool.is_file() and
+              os.access(git_tool, os.X_OK), "missing actual pure control tools")
+        script = ROOT / "scripts/verify/qualify-original-valid-source-owner-compile.py"
+        with tempfile.TemporaryDirectory(prefix="owned-component-go-free-") as tmp:
+            tools = Path(tmp).resolve(strict=True)
+            (tools / "git").symlink_to(git_tool)
+            check(not shutil.which("go", path=str(tools)), "Go present in standalone pure control PATH")
+            run(python, "-IB", script, "--check-toml-paths", env={**base, "PATH": str(tools)})
+        run(python, "-IB", script, "--check-go-module-path", env=base)
         run("go", "build", "-trimpath", "-buildvcs=false", "-o", cli, ".", env=base)
         run("go", "vet", *pkgs, env=base)
     if race:
