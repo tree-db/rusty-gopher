@@ -101,7 +101,7 @@ def main():
         trait_relocated=member("proof/relocated-advance-trait.rs",128<<10)
         advance_alias=member("proof/checked-advance-record-aliases.rs",128<<10)
         advance=json.loads(member("proof/advance-shared-record-abi.json"))
-        compile_result=json.loads(member("proof/retained-advance-compile-result.json"))
+        compile_result=json.loads(member("proof/retained-advance-compile-result.json"))["private_compile"]
         need(adv["original"]==manifest["source_pins"]["advance"] and
             sha(advance_original)==adv["original"]["rust_sha256"]==compile_result["source_pins"]["root.rs"] and
             sha(trait_original)==adv["original"]["cut_trait_sha256"]==compile_result["source_pins"]["go_root_cut_abi.rs"] and
