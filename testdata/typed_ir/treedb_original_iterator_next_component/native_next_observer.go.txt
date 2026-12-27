@@ -1,0 +1,42 @@
+package tree
+
+// RustyGopherNextWitness is a separately selected, read-only diagnostic
+// observer. Copies escaping byte data; no original method body is modified.
+type RustyGopherNextWitness struct {
+ Root, RefPage, LogOffset uint64
+ LogFileID, LogHint uint32
+ LogSubIndex uint16
+ RefKind uint8
+ StackLen, StackCap, StackIndex int
+ LeafCount, LeafIndex uint16
+ ValDirStart, FlagsStart, PrefixStart, HeaderEnd, KeysBlobBase int
+ KeyStart, KeyEnd, ScratchLen, ScratchCap int
+ LeafValid, LeafKeyValid, PackedPtr, KeyInScratch, FixedScratch bool
+ Valid, PrefetchArmed, Reverse, IncludeTombstones, EndNil, ErrorNil bool
+ PtrOK, ValOK, ValNil bool
+ LeafEndBound, LeafSamePageSteps int
+ Mode, CurrentFlags, LeafFlags uint8
+ ValueOffset uint64
+ ValueLength, ValueFileID uint32
+ Data, LeafKey, CurrentKey []byte
+}
+
+func (it *Iterator) RustyGopherObserveNext() RustyGopherNextWitness {
+ if it == nil || it.tree == nil || len(it.stack) == 0 { panic("unsupported witness observer scope") }
+ top := &it.stack[len(it.stack)-1]
+ s := &it.leafState
+ return RustyGopherNextWitness{
+  Root: it.tree.rootPageID, RefPage:s.ref.Page, RefKind:uint8(s.ref.Kind),
+  LogOffset:s.ref.Log.Offset, LogFileID:s.ref.Log.FileID, LogHint:s.ref.Log.RecordLengthHint, LogSubIndex:s.ref.Log.SubIndex,
+  StackLen:len(it.stack), StackCap:cap(it.stack), StackIndex:top.Index,
+  LeafCount:s.count, LeafIndex:s.index, ValDirStart:s.valDirStart, FlagsStart:s.flagsStart,
+  PrefixStart:s.prefixStart, HeaderEnd:s.headerEnd, KeysBlobBase:s.keysBlobBase, KeyStart:s.keyStart, KeyEnd:s.keyEnd,
+  ScratchLen:len(s.keyScratch), ScratchCap:cap(s.keyScratch),
+  LeafValid:s.valid, LeafKeyValid:s.keyValid, PackedPtr:s.packedPtr, KeyInScratch:s.keyInScratch, FixedScratch:s.fixedScratch,
+  Valid:it.valid, PrefetchArmed:it.prefetchArmed, Reverse:it.reverse, IncludeTombstones:it.includeTombstones, EndNil:it.end==nil, ErrorNil:it.err==nil,
+  PtrOK:it.ptrOK, ValOK:it.valOK, ValNil:it.currVal==nil, LeafEndBound:it.leafEndBound, LeafSamePageSteps:it.leafSamePageSteps,
+  Mode:uint8(it.mode), CurrentFlags:it.flags, LeafFlags:s.flags,
+  ValueOffset:it.currPtr.Offset, ValueLength:it.currPtr.Length, ValueFileID:it.currPtr.FileID,
+  Data:append([]byte(nil),s.data...), LeafKey:append([]byte(nil),s.key...), CurrentKey:append([]byte(nil),it.currKey...),
+ }
+}

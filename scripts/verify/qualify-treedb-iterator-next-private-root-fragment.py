@@ -516,6 +516,84 @@ def independently_pinned_cut_controls(cuts, roster, source):
         raise ProbeError("independent cut pin accepted consistent forged "+key)
 
 
+NEXT_RECORD_PINS={
+    "treedb.dev/internal/tree.Iterator":("internal/tree/iterator.go","0daf56a8bc0835e5df32a244012a0c8a42bc054b",11198,12892),
+    "treedb.dev/internal/tree.CursorItem":("internal/tree/iterator.go","0daf56a8bc0835e5df32a244012a0c8a42bc054b",191,313),
+    "treedb.dev/internal/tree.combinedLeafKeyState":("internal/tree/iterator.go","0daf56a8bc0835e5df32a244012a0c8a42bc054b",2532,2931),
+    "treedb.dev/internal/node.Node":("internal/node/node.go","19d2e66ed14bf807759a152419c17c4abf7fd0e1",3446,4190),
+    "treedb.dev/internal/node.leafEntryLayout":("internal/node/leaf.go","913593ff4c8dfe486f62f51879f3d9b9e090bce6",389,575),
+    "treedb.dev/internal/node.internalBaseDeltaMeta":("internal/node/internal.go","f3ebd9cdf7f7e7d7653923ffbf76af00a9cdb659",86,232),
+    "treedb.dev/engine/page.ChildRef":("engine/page/child_ref.go","b67896ef0819271935013d5bd0bf0ca0c1935eeb",1278,1348),
+    "treedb.dev/engine/page.LogRecordRef":("engine/page/child_ref.go","b67896ef0819271935013d5bd0bf0ca0c1935eeb",781,1035),
+    "treedb.dev/engine/page.ValuePtr":("engine/page/page.go","fa4c8cffe1867a3d27013114be62233a4c87cce7",2142,2206),
+}
+
+def verify_independent_record_type(source,row):
+    name=row["go_type"]
+    need(name in NEXT_RECORD_PINS,"unrecognized actual original projected type")
+    path,blob,start,end=NEXT_RECORD_PINS[name]
+    raw=under(source,path).read_bytes()
+    exact_name=name.rsplit(".",1)[1].encode()
+    need(row["go_file"]==path and row["go_start"]==start and row["go_end"]==end and git_blob(raw)==blob and
+         raw[start-6:start]==b"\ntype " and raw[start:end].startswith(exact_name+b" struct {") and
+         raw[end-1:end+1]==b"}\n" and raw.count(b"\ntype "+exact_name+b" struct {")==1 and
+         sha(raw[start:end])==row["declaration_sha256"],"different independently pinned actual Go TypeSpec identity")
+
+def verify_fragment_cuts(ir,actual_cuts):
+    values={r["id"]:r for r in ir["value_rows"]}
+    by_id={key:[] for key in actual_cuts}
+    for call in ir["calls"]:
+        ident=call["site"]["target"]
+        need(ident in by_id,"physical cut outside generated typed ABI")
+        by_id[ident].append(call)
+    for key,rows in by_id.items():
+        row=actual_cuts[key]
+        need(rows and len(rows)==row["calls"] and row["rust_name"]=="cut_"+str(row["symbol"]),
+             "different physical cut roster/count")
+        for call in rows:
+            need(call["symbol"]==row["symbol"] and call["instance"]==row["instance"] and call["declaration"]==row["declaration"] and
+                 [values[v]["type"] for v in call["inputs"]]==[arg["go_type"] for arg in row["params"]] and
+                 [values[v]["type"] for v in call["results"]]==[arg["go_type"] for arg in row["results"]],
+                 "different actual physical cut ABI")
+            if call.get("receiver_value"):
+                need(row.get("receiver",{}).get("go_type")==values[call["receiver_value"]]["type"],
+                     "different actual physical cut receiver type")
+            else:need(not row.get("receiver"),"unexpected physical cut receiver")
+
+def verify_complete_projected_writes(ir,writes):
+    physical={(r["block"],r["index"]):r for r in ir["instruction_rows"]}
+    fields={r["place"]:r for r in ir["fields"]}
+    need(len(fields)==len(ir["fields"]),"duplicate actual verified field place")
+    expected={(r["block"],r["index"]) for r in ir["instruction_rows"] if r["op"]=="store" and any(place in fields for place in r["places"])}
+    observed=set()
+    for row in writes:
+        site=(row["block"],row["instruction"]);op=physical.get(site);field=row["field"]
+        need(site not in observed and op is not None and op["op"]=="store" and op["inputs"]==[row["value"]] and op["places"]==[field["place"]] and
+             fields.get(field["place"])==field and op["span"]==row["source_span"],"different or duplicate actual projected source write")
+        observed.add(site)
+    need(observed==expected,"incomplete actual projected field write census")
+
+def check_fragment_custody_controls(ir,actual_cuts,source,records,writes):
+    def rejects(call):
+        try:call()
+        except ProbeError:return
+        raise ProbeError("accepted forged projected fragment receipt")
+    # Two valid distinct TypeSpec spans in the same exact source file;
+    # forged declaration bytes and hash are fully self-consistent.
+    first=next(row for row in records if row["go_type"]=="treedb.dev/internal/tree.Iterator")
+    second=next(row for row in records if row["go_type"]=="treedb.dev/internal/tree.CursorItem")
+    forged=dict(first)
+    for key in ("go_start","go_end","declaration_sha256"):forged[key]=second[key]
+    rejects(lambda:verify_independent_record_type(source,forged))
+    rejects(lambda:verify_complete_projected_writes(ir,writes[:-1]))
+    rejects(lambda:verify_complete_projected_writes(ir,writes+[writes[-1]]))
+    key=next(iter(actual_cuts))
+    forged=dict(actual_cuts);forged[key]=dict(actual_cuts[key],symbol=actual_cuts[key]["symbol"]+10000,rust_name="cut_"+str(actual_cuts[key]["symbol"]+10000))
+    rejects(lambda:verify_fragment_cuts(ir,forged))
+    key=next(k for k,row in actual_cuts.items() if row["params"])
+    forged=dict(actual_cuts);forged[key]=dict(actual_cuts[key],params=[dict(actual_cuts[key]["params"][0],go_type="bool")]+actual_cuts[key]["params"][1:])
+    rejects(lambda:verify_fragment_cuts(ir,forged))
+
 def verify_root_fragment(ir,cutmap,source,local_pins):
     frag=ir.get("fragment")
     need(isinstance(frag,dict) and frag.get("schema")=="go2rust-focused-root-cut-rust-fragment/v1" and frag.get("root")==ORIGINAL_ID and
@@ -543,6 +621,7 @@ def verify_root_fragment(ir,cutmap,source,local_pins):
     actual_cuts={row["declaration"]["id"]:row for row in cuts}
     need(set(actual_cuts)==set(cutmap),"different actual checked cut declaration identities")
     need(sum(row["calls"] for row in cuts)==6,"different actual rendered cut use count")
+    verify_fragment_cuts(ir,actual_cuts)
     for key,row in actual_cuts.items():
         need(row["declaration"]==cutmap[key] and row["needs_independent_implementation"] is True and
              re.fullmatch(r"cut_[0-9]+",row["rust_name"]) and
@@ -573,6 +652,7 @@ def verify_root_fragment(ir,cutmap,source,local_pins):
              row["disposition"] in ("root_field_projection","complete_checked_data_record","opaque_cut_only") and
              re.fullmatch(r"Record_[0-9]+",row["rust_name"]),
              "different checked generated record identity")
+        verify_independent_record_type(source,row)
         raw=under(source,row["go_file"]).read_bytes()
         start,end=row["go_start"],row["go_end"]
         need(sha(raw)==row["go_sha256"] and type(start) is int and type(end) is int and 0<=start<end<=len(raw) and
@@ -596,7 +676,7 @@ def verify_root_fragment(ir,cutmap,source,local_pins):
         if row["disposition"]=="complete_checked_data_record":
             need(all(f["disposition"]=="complete_checked_data" for f in fields),"incomplete supposedly complete generated checked data record")
         by_type[row["go_type"]]=row
-    need(frag["rust_types"]=="".join(complete_records),"different complete independent record module roster")
+    need(set(by_type)==set(NEXT_RECORD_PINS) and frag["rust_types"]=="".join(complete_records),"different complete independent record module roster")
     places={r["id"]:r for r in ir["place_rows"]}
     for field in ir["fields"]:
         parent=places[field["parent"]]
@@ -607,12 +687,8 @@ def verify_root_fragment(ir,cutmap,source,local_pins):
              rendered["disposition"]!="omitted_nonobserved","actual root field absent from generated representation")
     writes=frag.get("writes")
     need(isinstance(writes,list) and len(writes)>0,"missing checked source projected writes")
-    physical={(r["block"],r["index"]):r for r in ir["instruction_rows"]}
-    fields={r["place"]:r for r in ir["fields"]}
-    for row in writes:
-        op=physical.get((row["block"],row["instruction"]));field=row["field"]
-        need(op is not None and op["op"]=="store" and op["inputs"]==[row["value"]] and op["places"]==[field["place"]] and
-             fields.get(field["place"])==field and op["span"]==row["source_span"],"different actual projected source write")
+    verify_complete_projected_writes(ir,writes)
+    check_fragment_custody_controls(ir,actual_cuts,source,records,writes)
     assets=frag.get("runtime_assets")
     need(isinstance(assets,list) and {r["path"] for r in assets} in
          ({"go_memory.rs","go_callable.rs"},{"go_memory.rs","go_callable.rs","typed_ir_runtime.rs"}) and
@@ -1035,6 +1111,7 @@ def main():
     parser.add_argument("--out", required=True)
     parser.add_argument("--compiler-source", required=True)
     parser.add_argument("--rustc", required=True)
+    parser.add_argument("--source-only-fragment", action="store_true", help="verify fresh private source fragment without compiling the refusal carrier")
     args = parser.parse_args()
     source = physical(Path(args.source), directory=True)
     compiler = physical(Path(args.compiler))
@@ -1185,6 +1262,11 @@ def main():
                 typed,actual_digest=bounded_json(diagnostics)
                 need(actual_digest==report["diagnostics_sha256"],"different final source fragment receipt bytes")
                 fragment=typed["archive_source_admission"]["diagnostic_checked_source"]["focused_source_calls"]["root_cut_local_ir"]["fragment"]
+                if args.source_only_fragment:
+                    full_custody(source,receipt)
+                    need(verify_selected_local_tree(source,report["selection"]["local_source_pins"])==report["selected_local_tree"],"original source changed during source-only private fragment")
+                    exit_code=0
+                    return exit_code
                 report["private_compile"]={}
                 compile_private_fragment(fragment,compiler_source,rustc,out,env,report["private_compile"])
                 full_custody(source,receipt)
