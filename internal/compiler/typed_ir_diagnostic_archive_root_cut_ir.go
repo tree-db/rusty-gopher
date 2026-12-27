@@ -853,7 +853,7 @@ func typedIRArchiveDiagnosticRootCutLocalIR(l *typedIRLoader, entries map[string
     r,err:=plan.verifiedIR(p,bindings,frame,budget)
     if err!=nil{return fail(err.Error())}
     if fragment{
-        if plan.descriptor!=nil{r.Fragment=&typedIRFocusedRootCutFragmentReceipt{Schema:"go2rust-focused-root-cut-rust-fragment/v1",Root:root.row.ID,Status:"refused",Failure:"checked no-cut receiver descriptor private IR is structural only"}}else{
+        if plan.descriptor!=nil{r.Fragment=typedIRObserveFocusedRootDescriptorFragment(l,entries,physical,p,bindings,frame,plan,r,budget)}else{
             r.Fragment=typedIRObserveFocusedRootCutFragment(l,entries,physical,p,bindings,frame,plan,r,budget)
         }
     }

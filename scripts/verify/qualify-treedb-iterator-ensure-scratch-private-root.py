@@ -2,7 +2,7 @@
 """Fresh actual original ensureScratch checked no-cut receiver descriptor IR, diagnostic only.
 Use the earlier exact immutable selected-source setup/roster helpers,
 but independently pin this different root and its complete source sites.
-No ordinary startup, emission, native application or Rust execution.
+Only private ordinary Rust source emission; no startup, native application or Rust execution.
 """
 import argparse
 from collections import Counter
@@ -69,6 +69,70 @@ def expected_sites(raw,root):
     need(len(spans)==2,"different exact independent original call site count")
     return dict(sorted(spans.items()))
 
+def verify_descriptor_fragment(local,descriptor,places,values):
+    frag=local["fragment"]
+    need(frag["status"]=="fragment_rendered" and frag["root"]==ORIGINAL_ID and frag["full_root_control"] is True and
+         frag["full_go_layout"] is False and frag["application_authority"] is False and frag["cut_implementation_authority"] is False and
+         not frag.get("cuts") and not frag.get("cut_trait_rust") and not frag.get("cut_trait_sha256") and not frag.get("error_read_cuts") and
+         frag["explicit_unsupported_panic_edges"]==0 and frag["error_nilness_only"] is False and
+         frag["receiver"]["go_type"]=="*treedb.dev/internal/tree.combinedLeafKeyState" and
+         frag["params"]==[{"go_type":"int","rust_type":"i64"}] and len(frag["results"])==1 and
+         frag["results"][0]["go_type"] in ("[]byte","[]uint8") and frag["results"][0]["rust_type"]=="crate::go_memory::Slice<u8>",
+         "different actual private ordinary descriptor source/ABI scope")
+    rust=frag["rust_fragment"];types=frag["rust_types"]
+    need(sha(rust.encode())==frag["rust_sha256"] and sha(types.encode())==frag["rust_types_sha256"] and
+         len(frag["records"])==1 and frag["records"][0]["go_type"]=="treedb.dev/internal/tree.combinedLeafKeyState" and
+         {row["path"] for row in frag["runtime_assets"]}=={"go_memory.rs"} and
+         set(re.findall(r"crate::([A-Za-z0-9_]+)::",rust+types))=={"go_memory","go_memory_types"},
+         "different actual ordinary descriptor source/record/runtime asset roster")
+    field_by_place={r["place"]:r for r in local["fields"]}
+    expected=[]
+    def mark(value,text):expected.append(f"t_{value} = "+text+";")
+    def index(value):return f"i64::try_from(t_{value}.clone()).unwrap_or(-1)"
+    for op in local["instruction_rows"]:
+        kind=op["op"];inputs=op["inputs"];results=op["results"]
+        if kind=="cap":mark(results[0],f"(t_{inputs[0]}).cap()")
+        if kind=="make":
+            need(len(inputs)==1,"different actual source length-only make")
+            n=index(inputs[0]);mark(results[0],f"crate::go_memory::Slice::make({n}, {n})")
+        if kind=="slice_view":
+            need(len(inputs)==2 and op["bound_mask"]==2,"different actual high-only descriptor view")
+            mark(results[0],f"(t_{inputs[0]}).view(None, Some({index(inputs[1])}), None)")
+        if kind=="store":
+            field=field_by_place[op["places"][0]]
+            parent=places[places[field["place"]]["parent"]]
+            name=f"f_{field['ordinal']}_g_{field['name']}"
+            projection=f"((t_{parent['base']}).deref_place()).field({field['ordinal']}, |v| &v.{name}, |v| &mut v.{name})"
+            expected.append(f"({projection}).store((t_{inputs[0]}).clone());")
+        if kind=="binary":
+            need(op["token"] in ("==","<"),"different actual original scalar comparison")
+            mark(results[0],f"(t_{inputs[0]} {op['token']} t_{inputs[1]})")
+    for row in local["returns"]:
+        expected.append(f"return t_{row['inputs'][0]}.clone();")
+    need(len(expected)==10 and len(frag["writes"])==2,"different complete actual significant descriptor emitted source roster")
+    for role,write in zip(sorted((r for r in descriptor["rows"] if r["role"]=="field_write"),key=lambda r:(r["block"],r["instruction"])),
+                          sorted(frag["writes"],key=lambda r:(r["block"],r["instruction"]))):
+        need(write["block"]==role["block"] and write["instruction"]==role["instruction"] and write["value"]==role["value"] and
+             write["field"]==field_by_place[role["place"]],"different actual emitted descriptor write source and physical binding")
+    def check(raw,digest):
+        need(sha(raw.encode())==digest and raw.startswith("pub fn "+frag["rust_symbol"]+"(") and "RootCuts" not in raw,"different exact ordinary emitted descriptor text")
+        lines=[line.strip() for line in raw.splitlines() if line.strip()]
+        need(all(lines.count(line)==1 for line in expected) and
+             raw.count(".store(")==2 and raw.count(".view(")==1 and raw.count(".cap()")==1 and
+             raw.count("return t_")==3 and raw.count("crate::go_memory::Slice::make(")==2,
+             "different actual complete emitted descriptor operation and return census")
+    check(rust,frag["rust_sha256"])
+    store=next(line for line in expected if ".store(" in line)
+    mutated=rust.replace(store,"",1)
+    need(mutated!=rust,"missing actual emitted copied descriptor store oracle")
+    try:check(mutated,sha(mutated.encode()))
+    except ProbeError:pass
+    else:raise ProbeError("accepted omitted descriptor store with recomputed emitted digest")
+    check(rust,frag["rust_sha256"])
+    return {"rust_symbol":frag["rust_symbol"],"rust_sha256":frag["rust_sha256"],"rust_types_sha256":frag["rust_types_sha256"],
+            "writes":frag["writes"],"records":frag["records"],"runtime_assets":frag["runtime_assets"],
+            "full_root_control":True,"cut_trait":False,"copied_omitted_store_refused":True}
+
 def observe_private_root(diagnostics,reject,selection,receipt,report,source):
     typed,digest=bounded_json(diagnostics,extent_report=report)
     report["diagnostics_sha256"]=digest;report["compiler_stage"]=typed.get("stage")
@@ -82,7 +146,7 @@ def observe_private_root(diagnostics,reject,selection,receipt,report,source):
         admission["diagnostic_census_only"] is True and admission["diagnostic_focus"]==ORIGINAL_ID and
         not admission.get("diagnostic_local_body") and not admission.get("diagnostic_local_fragment") and
         not admission.get("diagnostic_focus_cuts_only") and admission["diagnostic_focus_cut_local_ir"] is True and
-        not admission.get("diagnostic_focus_cut_fragment") and admission["typecheck_started"] is False and
+        admission["diagnostic_focus_cut_fragment"] is True and admission["typecheck_started"] is False and
         admission["selected_package_rows"]==selection["package_count"] and admission["external_module_pins"]==selection["external_module_count"] and
         admission["external_package_rows"]==selection["external_package_rows"],"different actual selected source preflight profile")
     verify_external_pins(admission["selected_source_input"],selection,receipt,diagnostic=True)
@@ -105,7 +169,11 @@ def observe_private_root(diagnostics,reject,selection,receipt,report,source):
     else:need(first is not None and first["failure"]==reject["detail"],"different actual first ordered preflight refusal")
     checked=admission["diagnostic_checked_source"]
     rows=verify_compact_checked_census(checked,selection)
-    need(checked["diagnostic_roster_complete"] is True,"actual selected checked roster incomplete")
+    if not checked["diagnostic_roster_complete"]:
+        need(isinstance(checked.get("failure"),str) and checked["failure"] and not checked.get("focused_source_calls") and not rows,
+             "incomplete compact checked source invented focus payload")
+        report["checked_source"]={"complete":False,"failure":checked["failure"]}
+        return "original_ensure_scratch_checked_source_refused"
     decls={}
     for pkg in rows:
         for row in pkg.get("declarations",[]):
@@ -115,7 +183,7 @@ def observe_private_root(diagnostics,reject,selection,receipt,report,source):
     need(selection["local_source_pins"][ORIGINAL]==sha(raw),"different selected actual local original file")
     focus=checked["focused_source_calls"]
     need(focus["root"]==ORIGINAL_ID and focus["root_cuts_only"] is True and focus["root_cut_local_ir_requested"] is True and
-        not focus.get("root_cut_fragment_requested") and not focus.get("local_body_requested") and not focus.get("local_body") and
+        focus["root_cut_fragment_requested"] is True and not focus.get("local_body_requested") and not focus.get("local_body") and
         focus["complete_direct_static_census"] is False,"different exact root-only IR route")
     sites,cuts=focus["sites"],focus.get("cut_declarations",[])
     report["checked_source"]={"packages":checked["typechecked_packages"],"declarations":checked["checked_declarations"]}
@@ -146,7 +214,7 @@ def observe_private_root(diagnostics,reject,selection,receipt,report,source):
     need(actual_starts==list(expected) and not cut_counts,"different complete actual direct root call census/order")
     local=focus["root_cut_local_ir"]
     need(local["schema"]=="go2rust-archive-diagnostic-root-cut-local-ir/v1" and local["root"]==ORIGINAL_ID and local["declaration"]==root and
-        local["startup_expanded"] is False and local["emission_authority"] is False and local["provider_authority"] is False and not local.get("fragment"),
+        local["startup_expanded"] is False and local["emission_authority"] is False and local["provider_authority"] is False,
         "different actual private IR scope")
     report["focus"]={"status":focus["status"],"complete":True,"bodies":1,"sites":len(sites),"cut_declarations":cuts,
         "root_calls":sites,"cut_counts":dict(cut_counts),"transitive_graph_complete":False}
@@ -207,7 +275,8 @@ def observe_private_root(diagnostics,reject,selection,receipt,report,source):
     report["local_ir"]["returns"]=local["returns"]
     report["local_ir"]["slice_and_store_rows"]=[r for r in local["instruction_rows"] if r["op"] in ("store","slice_view","make","cap")]
     report["local_ir"]["fields"]=local["fields"]
-    return "original_ensure_scratch_private_root_ir_checked"
+    report["fragment"]=verify_descriptor_fragment(local,descriptor,places,values)
+    return "original_ensure_scratch_private_fragment_rendered"
 
 def main():
     parser = argparse.ArgumentParser()
@@ -223,7 +292,7 @@ def main():
     need(out.is_absolute() and out.parent.resolve(strict=True) == out.parent and
          not out.exists() and not out.is_relative_to(source), "output must be fresh, physical, and outside original checkout")
     out.mkdir(mode=0o700)
-    report = {"schema": "rg-fresh-original-ensure-scratch-private-root-ir/v1",
+    report = {"schema": "rg-fresh-original-ensure-scratch-private-fragment/v1",
               "compiler_sha256": sha(compiler.read_bytes()),
               "native_original_executed": False, "rust_application_built_or_executed": False,
               "outcome": "incomplete"}
@@ -347,7 +416,7 @@ def main():
         translated = call([compiler, "translate", "--source", source, "--package", "./cmd/rg-iterator-next-source-probe",
                            "--backend", "typed-ir", "--tests", "omit", "--postprocess", "none",
                            "--out", project, "--diagnostics", diagnostics, "--diagnostic-scope", "selected",
-                           "--archive-source-module-limit", "24", "--archive-admission-census-only", "--archive-admission-focus", ORIGINAL_ID, "--archive-admission-focus-cut-local-ir", "--rust-source-map"], source, env, 1200)
+                           "--archive-source-module-limit", "24", "--archive-admission-census-only", "--archive-admission-focus", ORIGINAL_ID, "--archive-admission-focus-cut-local-ir", "--archive-admission-focus-cut-fragment", "--rust-source-map"], source, env, 1200)
         report["compiler"] = save(translated, out, "translate")
         full_custody(source, receipt)
         need(verify_selected_local_tree(source, report["selection"]["local_source_pins"]) == report["selected_local_tree"],
@@ -359,13 +428,13 @@ def main():
         full_custody(source,receipt)
         need(verify_selected_local_tree(source,report["selection"]["local_source_pins"])==report["selected_local_tree"],
             "changed actual selected source after private root observation")
-        return int(report["outcome"]!="original_ensure_scratch_private_root_ir_checked")
+        return int(report["outcome"]!="original_ensure_scratch_private_fragment_rendered")
     except (ProbeError,OSError,ValueError,KeyError,subprocess.TimeoutExpired,zipfile.BadZipFile,RuntimeError) as error:
         report["outcome"]="probe_integrity_or_operation_failure";report["first_reason"]=str(error)
         return exit_code
     finally:
         result=out/"RESULT.json";result.write_text(json.dumps(report,sort_keys=True,indent=2)+"\n")
         print(json.dumps({k:report.get(k) for k in ("outcome","first_reason","first_reject","compiler_stage","diagnostics_sha256",
-            "checked_source","focus","local_status","local_failure","local_ir","descriptor_proof","selected_local_tree","native_original_executed","rust_application_built_or_executed")}
+            "checked_source","focus","local_status","local_failure","local_ir","descriptor_proof","fragment","selected_local_tree","native_original_executed","rust_application_built_or_executed")}
             |{"result_sha256":sha(result.read_bytes())},sort_keys=True))
 if __name__=="__main__":sys.exit(main())
