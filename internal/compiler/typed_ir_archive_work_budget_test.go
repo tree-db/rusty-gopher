@@ -283,3 +283,63 @@ func TestTypedIRExpandedArchiveZIPTailQuota(t *testing.T) {
 		t.Fatalf("exhausted tail quota did not refuse before underlying read: %v",err)
 	}
 }
+
+func TestTypedIRExpandedArchiveInventoryWorkPrecharge(t *testing.T){
+	work:=newTypedIRArchiveWorkBudget(24)
+	work.extractedPaths=2
+	archive:=&typedIRArchivedModuleSnapshot{work:work,members:map[string]typedIRArchivedMember{
+		"chosen.go":{captured:true,source:[]byte("package chosen\n")},
+		"inert.txt":{},
+	}}
+	row:=typedIRSelectedListPackage{GoPackage:GoPackage{ImportPath:"example.test/chosen",GoFiles:[]string{"chosen.go"}},CompiledGoFiles:[]string{"/sealed/chosen.go"}}
+	got,err:=typedIRArchiveSelectedGoInventory("/sealed",row,archive,"")
+	if err!=nil||len(got)!=1||work.extractedPaths!=0{t.Fatalf("different actual inventory scan debit: %v",err)}
+	// A second legitimate preflight in the same diagnostic transaction
+	// must refuse before repeating the authenticated member-map traversal.
+	got,err=typedIRArchiveSelectedGoInventory("/sealed",row,archive,"")
+	if got!=nil||err==nil||!strings.Contains(err.Error(),"extracted path work budget exceeded (requested=2; remaining=0)")||work.extractedPaths!=0{
+		t.Fatalf("exhausted inventory work was reused: %v",err)
+	}
+	defaultArchive:=&typedIRArchivedModuleSnapshot{members:archive.members}
+	if got,err=typedIRArchiveSelectedGoInventory("/sealed",row,defaultArchive,"");err!=nil||len(got)!=1{t.Fatalf("default inventory changed: %v",err)}
+}
+
+func TestTypedIRExpandedArchiveConfinedAncestorWork(t *testing.T){
+	if runtime.GOOS!="linux"&&runtime.GOOS!="darwin"{t.Skip("confined archive source uses Unix file handles")}
+	if cost,err:=typedIRArchiveConfinedOpenCost("a/b/c");err!=nil||cost!=13{t.Fatalf("relative ancestor cost: %d %v",cost,err)}
+	const module="example.test/deep@v1.0.0"
+	const nested="a/b/c/d/e/f/g/h"
+	sub:=module+"/"+nested
+	cache,err:=filepath.EvalSymlinks(t.TempDir());if err!=nil{t.Fatal(err)}
+	directory:=filepath.Join(cache,filepath.FromSlash(sub))
+	if err=os.MkdirAll(directory,0700);err!=nil{t.Fatal(err)}
+	const source="package deep\nfunc Value()int{return 1}\n"
+	if err=os.WriteFile(filepath.Join(directory,"value.go"),[]byte(source),0600);err!=nil{t.Fatal(err)}
+	raw:=archiveStreamTestZIP(t,[]archiveStreamTestEntry{
+		{module+"/go.mod","module example.test/deep\n",0},
+		{module+"/"+nested+"/value.go",source,0},
+	})
+	fresh:=func()(*typedIRArchivedModuleSnapshot,*typedIRArchiveWorkBudget){
+		t.Helper()
+		work:=newTypedIRArchiveWorkBudget(24)
+		snapshot,_,err:=typedIRArchiveStreamModuleWithBudget(bytes.NewReader(raw),int64(len(raw)),module+"/",map[string]bool{nested:true},typedIRArchiveSelectedBytesMax,work)
+		if err!=nil{t.Fatal(err)}
+		return snapshot,work
+	}
+	dirCost,err:=typedIRArchiveConfinedOpenCost(sub);if err!=nil{t.Fatal(err)}
+	fileCost,err:=typedIRArchiveConfinedOpenCost(sub+"/value.go");if err!=nil{t.Fatal(err)}
+	// The old linear tree inventory and two directory row reads total
+	// eight units, insufficient for even the first actual confined open.
+	snapshot,work:=fresh()
+	work.extractedPaths=8
+	want:=fmt.Sprintf("extracted path work budget exceeded (requested=%d; remaining=2)",dirCost)
+	if err=snapshot.verifySubtree(cache,sub,nested+"/");err==nil||!strings.Contains(err.Error(),want)||
+		work.extractedPaths!=2||len(snapshot.verifiedRoots)!=0{t.Fatalf("confined lookup was not refused before work: %v",err)}
+	// A fresh independent valid transaction can verify the exact same
+	// ordinary physical subtree when every ancestor traversal is charged.
+	snapshot,work=fresh()
+	work.extractedPaths=8+2*dirCost+fileCost
+	if err=snapshot.verifySubtree(cache,sub,nested+"/");err!=nil||work.extractedPaths!=0||len(snapshot.verifiedRoots)!=1{
+		t.Fatalf("different exact confined deep subtree work: %v (remaining %d)",err,work.extractedPaths)
+	}
+}

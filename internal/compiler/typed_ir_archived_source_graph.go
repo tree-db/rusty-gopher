@@ -105,6 +105,7 @@ func typedIRArchivedMembersWithBudget(cache string, p typedIRArchivedModulePin, 
 		modBound=member.size
 		if err:=work.spend("cached module manifest bytes",modBound+1);err!=nil{return snapshot,err}
 	}
+	if err:=typedIRArchiveChargeConfinedOpen(work,base+".mod","ZIP path work");err!=nil{return snapshot,err}
 	mod,e:=externalSourceReadCache(cache,base+".mod",modBound)
 	if e!=nil||!found||!member.captured||!bytes.Equal(mod,member.source)||
 		wholeExternalHash1(map[string]string{"go.mod":externalSHA(mod)})!=p.GoModSum{

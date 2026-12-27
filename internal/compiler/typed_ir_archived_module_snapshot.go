@@ -238,8 +238,27 @@ func typedIRArchiveStreamModuleWithBudget(r io.ReaderAt,zipBytes int64,prefix st
 func typedIRArchiveReadModule(cache,rel,prefix string,dirs map[string]bool,remaining int64)(*typedIRArchivedModuleSnapshot,string,error){
     return typedIRArchiveReadModuleWithBudget(cache,rel,prefix,dirs,remaining,nil)
 }
+// externalSourceOpenAt checks each ancestor prefix, then the complete
+// leaf twice (Lstat and OpenFile), with four fixed root/leaf checks.
+// Charge the relative component traversals conservatively before the
+// confined operation. Bound depth before the triangular arithmetic.
+func typedIRArchiveConfinedOpenCost(rel string)(int64,error){
+    ancestors:=strings.Count(rel,"/")
+    if ancestors>=typedIRArchiveDirectoryNodesMax{return 0,fmt.Errorf("expanded archive relative path exceeds confined lookup work bound")}
+    depth:=int64(ancestors)+1
+    return depth*(depth-1)/2+2*depth+4,nil
+}
+func typedIRArchiveChargeConfinedOpen(work *typedIRArchiveWorkBudget,rel,category string)error{
+    if work==nil{return nil}
+    cost,err:=typedIRArchiveConfinedOpenCost(rel);if err!=nil{return err}
+    return work.spend(category,cost)
+}
+func typedIRArchiveOpenCacheWithBudget(cache,rel string,directory bool,work *typedIRArchiveWorkBudget,category string)(*os.File,os.FileInfo,error){
+    if err:=typedIRArchiveChargeConfinedOpen(work,rel,category);err!=nil{return nil,nil,err}
+    return typedIRArchiveOpenCache(cache,rel,directory)
+}
 func typedIRArchiveReadModuleWithBudget(cache,rel,prefix string,dirs map[string]bool,remaining int64,work *typedIRArchiveWorkBudget)(*typedIRArchivedModuleSnapshot,string,error){
-    file,info,err:=typedIRArchiveOpenCache(cache,rel,false)
+    file,info,err:=typedIRArchiveOpenCacheWithBudget(cache,rel,false,work,"ZIP path work")
     if err!=nil{return nil,"",err}
     defer file.Close()
     if info.Size()<0||info.Size()>typedIRArchiveZipMax{
@@ -281,7 +300,10 @@ func (d *typedIRArchiveExpectedDir) add(name string,member typedIRArchivedMember
     return true
 }
 func typedIRArchiveVerifyExtractedMember(cache,rel string,want typedIRArchivedMember)error{
-    file,info,err:=typedIRArchiveOpenCache(cache,rel,false)
+    return typedIRArchiveVerifyExtractedMemberWithBudget(cache,rel,want,nil)
+}
+func typedIRArchiveVerifyExtractedMemberWithBudget(cache,rel string,want typedIRArchivedMember,work *typedIRArchiveWorkBudget)error{
+    file,info,err:=typedIRArchiveOpenCacheWithBudget(cache,rel,false,work,"extracted path work")
     if err!=nil{return err}
     defer file.Close()
     if info.Size()!=want.size{return fmt.Errorf("different extracted archive member size")}
@@ -302,7 +324,7 @@ func(d *typedIRArchiveExpectedDir) verify(cache,sub string)error{
 func(d *typedIRArchiveExpectedDir) verifyWithBudget(cache,sub string,work *typedIRArchiveWorkBudget)error{
     count:=len(d.dirs)+len(d.files)
     if err:=work.spend("extracted path work",int64(count)+1);err!=nil{return err}
-    dir,info,err:=typedIRArchiveOpenCache(cache,sub,true)
+    dir,info,err:=typedIRArchiveOpenCacheWithBudget(cache,sub,true,work,"extracted path work")
     if err!=nil{return err}
     entries,err:=dir.ReadDir(count+1)
     after,statErr:=dir.Stat()
@@ -324,7 +346,7 @@ func(d *typedIRArchiveExpectedDir) verifyWithBudget(cache,sub string,work *typed
         want,ok:=d.files[name]
         if !ok||!entry.Type().IsRegular(){return fmt.Errorf("unexpected or non-regular extracted archive member")}
         if err:=work.spend("extracted member bytes",want.size+1);err!=nil{return err}
-        if err:=typedIRArchiveVerifyExtractedMember(cache,rel,want);err!=nil{
+        if err:=typedIRArchiveVerifyExtractedMemberWithBudget(cache,rel,want,work);err!=nil{
             return fmt.Errorf("archived extracted package bytes differ: %s: %w",rel,err)
         }
     }
@@ -332,7 +354,7 @@ func(d *typedIRArchiveExpectedDir) verifyWithBudget(cache,sub string,work *typed
     // Avoid holding one descriptor per nested path, but reject a
     // directory identity/inventory change during source custody.
     if err:=work.spend("extracted path work",int64(count)+1);err!=nil{return err}
-    again,finalInfo,err:=typedIRArchiveOpenCache(cache,sub,true)
+    again,finalInfo,err:=typedIRArchiveOpenCacheWithBudget(cache,sub,true,work,"extracted path work")
     if err!=nil{return err}
     finalEntries,readErr:=again.ReadDir(count+1)
     finalClose:=again.Close()

@@ -27,13 +27,8 @@ func TestTypedIRExpandedArchiveSourcePackageCountBounds(t *testing.T) {
 	}
 }
 
-func TestTypedIRExpandedArchiveSelectedManyOwnerPackages(t *testing.T) {
-	if runtime.Version()!="go1.26.3"||(runtime.GOOS!="linux"&&runtime.GOOS!="darwin"){t.Skip("ordinary archive source uses pinned local Go1.26.3 Unix SDK")}
-	archiveTestProfile(t)
-	// A fresh, tiny, authored source-only graph. Its seven exact modules
-	// fit the old module cap, but one owner exceeds the old sixteen-package
-	// count and the total external package count exceeds its implied 128.
-	// No app is built/run by this test, and no foreign effects are granted.
+func expandedArchiveManyOwnerFixture(t *testing.T,counts []int)string{
+	t.Helper()
 	v:=archiveTestVariation{
 		base:"package base\nfunc Value()int{return 3}\n",
 		middle:"package middle\nimport \"example.test/base\"\nfunc Value()int{return base.Value()+1}\n",
@@ -41,7 +36,7 @@ func TestTypedIRExpandedArchiveSelectedManyOwnerPackages(t *testing.T) {
 	imports:=[]string{"\"example.test/middle\""}
 	statements:=[]string{"_=middle.Value()"}
 	var requirements []string
-	for i,count:=range []int{34,26,26,26,26}{
+	for i,count:=range counts{
 		modulePath:=fmt.Sprintf("example.test/group%d",i)
 		requirements=append(requirements,modulePath+" v1.0.0")
 		donor:=archiveTestModule{path:modulePath,language:"1.26.3"}
@@ -56,7 +51,16 @@ func TestTypedIRExpandedArchiveSelectedManyOwnerPackages(t *testing.T) {
 	}
 	v.main="package main\nimport (\n"+strings.Join(imports,"\n")+"\n)\nfunc main(){\n"+strings.Join(statements,"\n")+"\n}\n"
 	v.mainManifestExtra="\nrequire (\n"+strings.Join(requirements,"\n")+"\n)\n"
-	app:=archiveTestMakeFixture(t,v)
+	return archiveTestMakeFixture(t,v)
+}
+
+func TestTypedIRExpandedArchiveSelectedManyOwnerPackages(t *testing.T) {
+	if runtime.Version()!="go1.26.3"||(runtime.GOOS!="linux"&&runtime.GOOS!="darwin"){t.Skip("ordinary archive source uses pinned local Go1.26.3 Unix SDK")}
+	archiveTestProfile(t)
+	// A fresh, tiny authored source-only graph. Its seven exact modules
+	// fit the old module cap, but one owner exceeds the old sixteen-package
+	// count and the total external package count exceeds its implied 128.
+	app:=expandedArchiveManyOwnerFixture(t,[]int{34,26,26,26,26})
 	if p,err:=loadTypedIRWithOrdinaryArchiveIntent(app,".","omit","","","",false,nil,"","",true);p!=nil||err==nil||err.Error()!="invalid archived source module selection"{t.Fatalf("default per-owner archive count changed: %v",err)}
 	dir,err:=filepath.EvalSymlinks(t.TempDir());if err!=nil{t.Fatal(err)}
 	out,report:=filepath.Join(dir,"out"),filepath.Join(dir,"source.json")
@@ -94,4 +98,26 @@ func TestTypedIRExpandedArchiveSelectedManyOwnerPackages(t *testing.T) {
 	if err!=nil||json.Unmarshal(raw,&receipt)!=nil||receipt.ArchiveSourceModuleLimit!=24||len(receipt.Modules)!=7{t.Fatalf("expanded owner source receipt missing exact profile: %v",err)}
 	if len(p.Compiler.files)!=0{t.Fatal("source-only archive selection wrote generated files")}
 	for _,path:=range []string{out,report}{if _,err=os.Lstat(path);!os.IsNotExist(err){t.Fatalf("source-only fixture published %s",path)}}
+}
+
+func TestTypedIRExpandedArchiveSelectedAggregateRefusal(t *testing.T){
+	if runtime.Version()!="go1.26.3"||(runtime.GOOS!="linux"&&runtime.GOOS!="darwin"){t.Skip("ordinary archive source uses pinned local Go1.26.3 Unix SDK")}
+	archiveTestProfile(t)
+	// Distinct valid authored source graph: seven modules, 193 external
+	// package rows (largest owner39), so every per-owner and module count
+	// fits the explicit profile but the aggregate selected-package bound.
+	app:=expandedArchiveManyOwnerFixture(t,[]int{39,38,38,38,38})
+	dir,err:=filepath.EvalSymlinks(t.TempDir());if err!=nil{t.Fatal(err)}
+	out,report:=filepath.Join(dir,"out"),filepath.Join(dir,"source.json")
+	diagnostic,err:=prepareTypedIRDiagnostics(app,out,typedIRDiagnosticOptions{Path:report,Scope:"selected",ArchiveModuleLimit:24})
+	if err!=nil{t.Fatal(err)}
+	p,err:=loadTypedIRWithOrdinaryArchiveIntent(app,".","omit","","","",false,nil,"","",true,diagnostic)
+	if p!=nil||err==nil{t.Fatal("actual aggregate193 source graph was not refused")}
+	var external,total,modules int
+	n,scanErr:=fmt.Sscanf(err.Error(),"expanded archived source selected external package rows=%d, allowed 1..192 (selected package rows=%d; external module pins=%d)",&external,&total,&modules)
+	if scanErr!=nil||n!=3||external!=193||modules!=7||total<194||total>512{t.Fatalf("different actual aggregate source count refusal: %v (%v)",err,scanErr)}
+	if diagnostic.archiveAdmission==nil||diagnostic.archiveAdmission.Schema!=""||diagnostic.archiveAdmission.Complete||len(diagnostic.archiveAdmission.Modules)!=0{
+		t.Fatal("aggregate count refusal began archive admission")
+	}
+	for _,path:=range []string{out,report}{if _,err=os.Lstat(path);!os.IsNotExist(err){t.Fatalf("aggregate source refusal published %s",path)}}
 }
