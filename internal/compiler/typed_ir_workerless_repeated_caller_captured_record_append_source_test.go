@@ -215,18 +215,102 @@ func main(){
    }
   }}
   if errorSlot==0{t.Fatal("actual original terminal error short store missing")}
-  nilChecks,earlyReturns:=0,0
-  for _,block:=range helper.Blocks[1:]{
-   for j,op:=range block.Instrs{if op.Op==IRIsNil&&len(op.Inputs)==1{
-    load,ok:=hi.producer(op.Inputs[0])
-    if ok&&load.Op==IRLoad&&len(load.Places)==1&&whole(helper,load.Places[0],errorSlot)&&hf.dominates(errorStore,typedIRStaticCallablePosition{block.ID,j}){nilChecks++}
-   }}
-   if block.Term.Kind==IRReturn&&len(block.Term.Inputs)==1{
-    load,ok:=hi.producer(block.Term.Inputs[0])
-    if ok&&load.Op==IRLoad&&len(load.Places)==1&&whole(helper,load.Places[0],errorSlot)&&hf.dominates(errorStore,typedIRStaticCallablePosition{block.ID,len(block.Instrs)}){earlyReturns++}
-   }
+  // Rejoin the actual original IfStmt, its checked short error
+  // declaration, non-nil comparison, and original returned source id.
+  var guard *ast.IfStmt
+  ast.Inspect(helper.Body,func(n ast.Node)bool{
+   x,ok:=n.(*ast.IfStmt)
+   if !ok{return true}
+   init,ok:=x.Init.(*ast.AssignStmt)
+   if !ok||len(init.Rhs)!=1||init.Rhs[0]!=ce{return true}
+   if guard!=nil{t.Fatal("duplicate actual callback error guard")};guard=x;return true
+  })
+  if guard==nil||guard.Else!=nil||len(guard.Body.List)!=1{t.Fatal("actual original callback error guard source missing")}
+  init,ok:=guard.Init.(*ast.AssignStmt);condition,yes:=guard.Cond.(*ast.BinaryExpr);returned,rk:=guard.Body.List[0].(*ast.ReturnStmt)
+  if !ok||init.Tok!=token.DEFINE||len(init.Lhs)!=1||!yes||condition.Op!=token.NEQ||!rk||len(returned.Results)!=1{t.Fatal("actual original callback error guard source shape differs")}
+  declared,ok:=ast.Unparen(init.Lhs[0]).(*ast.Ident);checked,yes:=ast.Unparen(condition.X).(*ast.Ident)
+  nilID,nk:=ast.Unparen(condition.Y).(*ast.Ident);retID,rk:=ast.Unparen(returned.Results[0]).(*ast.Ident)
+  errorObj:=p.Symbols[errorSlot].Object
+  if !ok||!yes||!nk||!rk||owner.Info.Defs[declared]!=errorObj||owner.Info.Uses[checked]!=errorObj||
+     owner.Info.Uses[nilID]!=types.Universe.Lookup("nil")||owner.Info.Uses[retID]!=errorObj{
+   t.Fatal("actual original guard declaration/comparison/return error object differs")
   }
-  if nilChecks!=1||earlyReturns!=1{t.Fatal("actual error nil check and propagating early return custody differs")}
+  // Source oracle only: independently rebuild actual physical producers,
+  // exact comparison and branch result, true error return and false
+  // continuation to the same callback terminal, never another exit.
+  type errorFlowReceipt struct{comparison typedIRStaticCallablePosition;branch,yes,no IRBlockID}
+  flow:=func()(errorFlowReceipt,bool){
+   fail:=func()(errorFlowReceipt,bool){return errorFlowReceipt{},false}
+   zi:=newTypedIRStaticCallableIndex(b,helper,files);zf:=newTypedIRRetainedMethodFrame(zi,census)
+   if zi==nil||zf==nil{return fail()}
+   var result errorFlowReceipt
+   reads,returns:=0,0
+   for _,block:=range helper.Blocks[1:]{
+    for j,op:=range block.Instrs{
+     if op.Op!=IRIsNil||len(op.Inputs)!=1{continue}
+     pos:=typedIRStaticCallablePosition{block.ID,j}
+     load,ok:=zi.producer(op.Inputs[0])
+     if !ok||load.Op!=IRLoad||len(load.Places)!=1||!whole(helper,load.Places[0],errorSlot){continue}
+     reads++
+     if op.Token!=token.NEQ||len(op.Results)!=1||op.Span!=p.SpanNode(condition)||
+        load.Span!=p.SpanNode(checked)||!zf.dominates(errorStore,zi.positions[op.Inputs[0]])||
+        !zf.dominates(zi.positions[op.Inputs[0]],pos){return fail()}
+     term:=block.Term
+     if term.Kind!=IRBranch||len(term.Inputs)!=1||term.Inputs[0]!=op.Results[0]||
+        len(term.Targets)!=2||term.Targets[0]==term.Targets[1]||term.Span!=p.SpanNode(guard)||
+        len(zf.inputUses[op.Results[0]])!=0||!zf.nonInput[op.Results[0]]{return fail()}
+     result=errorFlowReceipt{pos,block.ID,term.Targets[0],term.Targets[1]}
+    }
+    if block.Term.Kind==IRReturn&&len(block.Term.Inputs)==1{
+     load,ok:=zi.producer(block.Term.Inputs[0])
+     if ok&&load.Op==IRLoad&&len(load.Places)==1&&whole(helper,load.Places[0],errorSlot){
+      returns++
+     }
+    }
+   }
+   if reads!=1||returns!=1||result.yes==0||result.no==0||result.yes==at.block||result.no==at.block{return fail()}
+   yesBlock:=helper.Blocks[result.yes];term:=yesBlock.Term
+   if term.Kind!=IRReturn||len(term.Inputs)!=1||term.UseResultSlots||term.Span!=p.SpanNode(returned){return fail()}
+   load,ok:=zi.producer(term.Inputs[0]);pos:=zi.positions[term.Inputs[0]]
+   if !ok||load.Op!=IRLoad||len(load.Places)!=1||!whole(helper,load.Places[0],errorSlot)||
+      load.Span!=p.SpanNode(retID)||pos.block!=result.yes||!zf.dominates(errorStore,pos)||
+      !zf.dominates(pos,typedIRStaticCallablePosition{result.yes,len(yesBlock.Instrs)}){return fail()}
+   // The false successor is a continuation, not the error return.
+   // Require a genuine actual reentry path to this same terminal,
+   // without passing the non-nil return or another early exit.
+   visited:=map[IRBlockID]bool{}
+   todo:=[]IRBlockID{result.no}
+   reaches:=false
+   for len(todo)>0{
+    next:=todo[len(todo)-1];todo=todo[:len(todo)-1]
+    if next==at.block{reaches=true;continue}
+    if next==0||int(next)>=len(helper.Blocks)||visited[next]||next==result.yes{continue}
+    visited[next]=true;nextBlock:=helper.Blocks[next]
+    if nextBlock.Term.Kind==IRReturn||nextBlock.Term.Kind==IRUnreachable{continue}
+    todo=append(todo,nextBlock.Term.Targets...)
+   }
+   if !reaches||helper.Blocks[result.no].Term.Kind!=IRJump{return fail()}
+   return result,true
+  }
+  receipt,ok:=flow()
+  if !ok{t.Fatal("actual physical non-nil branch returns stored callback error and false loop continuation differs")}
+  // Two verifier-valid source-oracle controls; the existing source
+  // and original data SSA are deliberately not rewritten. Both
+  // changes would have passed the previous independent counts.
+  comparison:=&helper.Blocks[receipt.comparison.block].Instrs[receipt.comparison.index]
+  oldToken:=comparison.Token;comparison.Token=token.EQL
+  if err:=verifyTypedIR(p);err!=nil{t.Fatal("changed nil comparator polarity should remain verifier-valid",err)}
+  if _,ok:=flow();ok{t.Fatal("actual error flow oracle accepted opposite nil comparison")}
+  comparison.Token=oldToken
+  if err:=verifyTypedIR(p);err!=nil{t.Fatal(err)}
+  branch:=&helper.Blocks[receipt.branch].Term
+  originalTargets:=branch.Targets
+  branch.Targets=[]IRBlockID{receipt.no,receipt.yes}
+  if err:=verifyTypedIR(p);err!=nil{t.Fatal("swapped nil/error branch targets should remain verifier-valid",err)}
+  if _,ok:=flow();ok{t.Fatal("actual error flow oracle accepted swapped branch targets")}
+  branch.Targets=originalTargets
+  if err:=verifyTypedIR(p);err!=nil{t.Fatal(err)}
+  if restored,ok:=flow();!ok||restored!=receipt{t.Fatal("actual original error flow receipt not restored")}
  }
  lexical:=census.checkedUses(hi.base.source,obj)
  if len(terminals)!=2||len(uses)!=2||len(lexical)!=2||!uses[lexical[0]]||!uses[lexical[1]]||lexical[0]==lexical[1]{
