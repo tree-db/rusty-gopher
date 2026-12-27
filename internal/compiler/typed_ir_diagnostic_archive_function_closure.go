@@ -464,7 +464,7 @@ type typedIRArchiveLocalFunctionClosureReport struct{
 }
 func typedIRArchiveDiagnosticLocalFunctionClosure(l *typedIRLoader,rows map[string]typedIRSelectedListPackage,
  entries map[string]*typedIRArchiveDiagnosticSourcePackage,root *typedIRArchiveFocusDecl,indexes map[string]*typedIRArchiveFocusIndex,
- focus *typedIRArchiveDiagnosticFocusedCalls,budget *typedIRArchiveFocusBudget,fragment bool,appendProfile ...string)(out *typedIRArchiveDiagnosticLocalBodyReport){
+ focus *typedIRArchiveDiagnosticFocusedCalls,budget *typedIRArchiveFocusBudget,main string,fragment bool,fragmentProfile *typedIRStockProfile,appendProfile ...string)(out *typedIRArchiveDiagnosticLocalBodyReport){
  makeReport:=func(status,reason string)*typedIRArchiveDiagnosticLocalBodyReport{
   report:=&typedIRArchiveDiagnosticLocalBodyReport{Schema:"go2rust-archive-diagnostic-focused-local-ir/v1",Status:status,Failure:reason,
    Operations:map[string]int{},Calls:[]typedIRArchiveDiagnosticLocalBodyCall{},FormalRows:[]typedIRArchiveLocalIRFormal{},
@@ -480,7 +480,8 @@ func typedIRArchiveDiagnosticLocalFunctionClosure(l *typedIRLoader,rows map[stri
    out=fail("independent focused two-owner local proof did not complete")
   }
  }}()
- if fragment||len(appendProfile)>1||len(appendProfile)==1&&appendProfile[0]!=""{return fail("finite two-owner local body is source-only")}
+ emitRequested:=fragment&&len(appendProfile)==1&&appendProfile[0]==heapMode&&fragmentProfile!=nil&&main!=""
+ if !emitRequested&&(fragment||len(appendProfile)>1||len(appendProfile)==1&&appendProfile[0]!=""){return fail("finite two-owner local body is source-only without explicit validated heap profile")}
  reg,e:=newTypedIRArchiveFocusOwnerRegistry(l,root,indexes,focus);if e!=nil{return fail(e.Error())}
  p:=reg.program
  source:=map[*types.Func]*typedIRArchiveFocusCrossBody{}
@@ -542,6 +543,7 @@ func typedIRArchiveDiagnosticLocalFunctionClosure(l *typedIRLoader,rows map[stri
  if result.DirectCall.Target==0||len(result.Bodies)!=2{return fail("incomplete actual finite direct call receipt")}
  out=makeReport("local_function_closure_checked","")
  out.FunctionClosure=result
+ if emitRequested{out.Fragment=typedIRObserveFocusedLocalFunctionClosureFragment(l,reg,b,frames,source,result,fragmentProfile,appendProfile[0],main,budget)}
  return out
 }
 func typedIRArchiveCrossFunctionFrameReceipt(p *IRProgram,b *typedIRInstanceBindings,f,target *IRFunction,source *typedIRArchiveFocusCrossBody,
@@ -744,6 +746,18 @@ func typedIRArchiveCrossFunctionFrameReceipt(p *IRProgram,b *typedIRInstanceBind
     Callable:resultID(method),Symbol:method.row.Symbol,Instance:method.row.Instance,Block:point.block,Index:point.index,Inputs:append([]IRValueID{},point.row.Inputs...),Width:stock.method.width,Little:stock.owner.little})
    matchedCalls++;matchedMethods++;matchedGlobals++
   }else if edge.Site.Kind=="builtin"{
+   // The actual checker can fold len(typed constant string) before
+   // ordinary builtin lowering. Authenticate the exact checked byte
+   // length and physical IRConst rather than inventing a dynamic IRLen.
+   tv:=d.owner.Info.Types[call]
+   if edge.Site.Name=="len"&&tv.Value!=nil{
+    if len(call.Args)!=1{return fail("different checked folded string length")}
+    point,ok:=find(IRConst,s)
+    if !ok||!typedIRArchiveCrossFoldedStringLength(tv,d.owner.Info.Types[call.Args[0]],s,*point.row,valueType(resultID(point))){
+     return fail("different exact checked/physical folded string length constant")
+    }
+    continue
+   }
    kind,ok:=map[string]IROp{"len":IRLen,"cap":IRCap,"make":IRMake,"copy":IRCopy,"append":IRAppend}[edge.Site.Name];if !ok{return fail("unregistered source builtin")}
    point,ok:=find(kind,s)
    if !ok||point.row.Symbol==0||int(point.row.Symbol)>=len(p.Symbols)||p.Symbols[point.row.Symbol].Object!=types.Universe.Lookup(edge.Site.Name){return fail("different actual canonical source builtin operation")}
@@ -873,4 +887,21 @@ func typedIRArchiveCrossVerifyArguments(p *IRProgram,b *typedIRInstanceBindings,
   spans=append(spans,typedIRArchiveLocalIRSpan{Known:true,Start:s.Start,End:s.End})
  }
  return spans,nil
+}
+
+// Only the already source-identified canonical len of an actual checked
+// typed constant string may use this receipt. The ordinary dynamic len
+// path still needs the original Universe builtin and IRLen.
+func typedIRArchiveCrossFoldedStringLength(tv,arg types.TypeAndValue,span IRSpan,op IRInstr,result types.Type)bool{
+ if tv.Type==nil||tv.Value==nil||tv.Value.Kind()!=constant.Int||!types.Identical(tv.Type,types.Typ[types.Int])||
+    arg.Type==nil||arg.Value==nil||arg.Value.Kind()!=constant.String||!types.Identical(arg.Type,types.Typ[types.String])||
+    result==nil||!types.Identical(result,types.Typ[types.Int])||span.File==0||span.End<=span.Start||op.Span!=span||
+    op.Op!=IRConst||op.Constant==nil||op.Constant.Kind()!=constant.Int||len(op.Results)!=1||op.Results[0]==0||
+    len(op.Inputs)!=0||len(op.Places)!=0||op.Symbol!=0||op.Callee!=0||op.Instance!=0||op.Closure!=0||op.Receiver!=IRReceiverNone||op.DeclaringReceiver!=0||
+    len(op.FieldPath)!=0||len(op.CompositeKeys)!=0||len(op.SelectCases)!=0||op.Spread||op.Ellipsis{
+  return false
+ }
+ raw:=constant.StringVal(arg.Value)
+ n,ok:=constant.Int64Val(tv.Value)
+ return ok&&len(raw)<=1024&&n==int64(len(raw))&&constant.Compare(op.Constant,token.EQL,tv.Value)
 }

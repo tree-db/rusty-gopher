@@ -104,6 +104,7 @@ type typedIRArchiveLocalFragmentObservation struct{
     SearchMethodReceipt *typedIRFocusedLocalSearchMethodFragmentReceipt `json:"search_method_receipt,omitempty"`
     EndianAppendReceipt *typedIRFocusedLocalEndianAppendFragmentReceipt `json:"endian_append_receipt,omitempty"`
     ClosureReceipt *typedIRFocusedLocalClosureFragmentReceipt `json:"closure_receipt,omitempty"`
+    FunctionClosureReceipt *typedIRFocusedLocalFunctionClosureFragmentReceipt `json:"function_closure_receipt,omitempty"`
 }
 type typedIRArchiveDiagnosticLocalBodyReport struct {
     Schema string `json:"schema"`

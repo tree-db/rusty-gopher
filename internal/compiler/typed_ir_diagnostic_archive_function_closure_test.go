@@ -3,9 +3,12 @@ package compiler
 import(
  "encoding/json"
  "go/ast"
+ "go/constant"
+ "go/types"
  "os"
  "path/filepath"
  "runtime"
+ "reflect"
  "slices"
  "strings"
  "testing"
@@ -46,42 +49,52 @@ func Build(dst []byte,a uint32,b uint64) []byte {
  oldArgs:=os.Args;defer func(){os.Args=oldArgs}()
  for _,tc:=range []struct{name,parent,child,reason string;fragment bool}{
   {"accepted",parent,child,"",false},
+  {"constant_string_len",parent,strings.Replace(child,"base:=len(dst)","var n int=len(string(\"\\xc3\\xa9\"))\n base:=len(dst)+n-n",1),"",false},
   {"fragment_refused",parent,child,"source-only",true},
+  {"fragment_heap",parent,child,"",true},
+  {"fragment_heap_clean",parent,child,"",true},
   {"foreign_value",parent,strings.Replace(child,"func Build(","var Extra byte=1\nfunc Build(",1),"unregistered global or foreign value",false},
   {"stock_alias",parent,strings.Replace(strings.Replace(child,"func Build(","var Alias=binary.BigEndian\nfunc Build(",1),"binary.BigEndian.PutUint32","Alias.PutUint32",1),"canonical qualified owner",false},
   {"package_string_not_literal",strings.Replace(parent,`"bounded-neutral"`,`"bounded-"+"neutral"`,1),child,"same-file immutable literal",false},
  }{
   t.Run(tc.name,func(t *testing.T){
    childText:=tc.child
+   heap:=strings.HasPrefix(tc.name,"fragment_heap")
+   clean:=tc.name=="fragment_heap_clean"
+   parentText:=tc.parent;if clean{parentText=strings.Replace(parentText,"//go:noinline\n","",1)}
    if tc.name=="foreign_value"{childText=strings.Replace(childText,"dst[base]='q'","dst[base]=Extra",1)}
    app:=archiveTestMakeFixture(t,archiveTestVariation{base:archiveTestBase,main:archiveTestMain,
-    baseMembers:[]archiveTestMember{{"cross_owner_root.go",tc.parent},{"child/child.go",childText}}})
+    baseMembers:[]archiveTestMember{{"cross_owner_root.go",parentText},{"child/child.go",childText}}})
    out,diag:=filepath.Join(workspace,tc.name),filepath.Join(workspace,tc.name+".json")
    id:="go.func/v1:example.test/base#Join"
    os.Args=[]string{"go2rust","translate","--backend","typed-ir","--source",app,"--package",".","--tests","omit","--postprocess","none","--out",out,
     "--diagnostics",diag,"--diagnostic-scope","selected","--archive-source-module-limit","24",
     "--archive-admission-census-only","--archive-admission-focus",id,"--archive-admission-local-body"}
    if tc.fragment{os.Args=append(os.Args,"--archive-admission-local-fragment")}
+   if heap{os.Args=append(os.Args,"--archive-admission-local-fragment-append-profile",heapMode)}
    log,e:=os.Create(filepath.Join(workspace,tc.name+".stderr"));if e!=nil{t.Fatal(e)}
    oldStderr:=os.Stderr;code:=0
    func(){os.Stderr=log;defer func(){os.Stderr=oldStderr}();code=Run()}()
    if e=log.Close();e!=nil{t.Fatal(e)}
    raw,e:=os.ReadFile(filepath.Join(workspace,tc.name+".stderr"));if e!=nil{t.Fatal(e)}
    var reject Reject
-   if code!=2||json.Unmarshal(raw,&reject)!=nil||reject.Code!="typed-ir-source"||!strings.Contains(reject.Detail,"unproved selected source directive"){
+   reason:="unproved selected source directive"
+   if clean{reason="explicit focused local fragment report-only observation; normal source preflight complete"}
+   if code!=2||json.Unmarshal(raw,&reject)!=nil||reject.Code!="typed-ir-source"||!strings.Contains(reject.Detail,reason){
     t.Fatalf("different report-only normal refusal: %d %s",code,raw)
    }
    if _,e=os.Lstat(out);!os.IsNotExist(e){t.Fatal("private function proof emitted a project")}
    raw,e=os.ReadFile(diag);if e!=nil{t.Fatal(e)}
    var report typedIRDiagnosticReport;if e=json.Unmarshal(raw,&report);e!=nil{t.Fatal(e)}
    a:=report.ArchiveAdmission
-   if a==nil||!a.Complete||a.TypecheckStarted||a.NormalFailure!=reject.Detail||a.DiagnosticCheckedSource==nil||
+   if a==nil||!a.Complete||a.TypecheckStarted||a.DiagnosticFragmentOnlyStop!=clean||a.NormalFailure!=reject.Detail||a.DiagnosticCheckedSource==nil||
       !a.DiagnosticCheckedSource.Complete||report.GraphState!="not_built"||len(report.Functions)!=0||len(report.OverrideCandidates)!=0||report.Emission!=nil{
     t.Fatal("different exact source/ordinary graph distinction")
    }
    focus:=a.DiagnosticCheckedSource.FocusedSourceCalls
+   wantSites:=8;if tc.name=="constant_string_len"{wantSites=10}
    if focus==nil||!focus.Complete||focus.Root!=id||len(focus.Bodies)!=2||
-      focus.Bodies[1].ID!="go.func/v1:example.test/base/child#Build"||len(focus.Sites)!=8||focus.LocalBody==nil{t.Fatalf("different exact checked finite source focus: %+v",focus)}
+      focus.Bodies[1].ID!="go.func/v1:example.test/base/child#Build"||len(focus.Sites)!=wantSites||focus.LocalBody==nil{t.Fatalf("different exact checked finite source focus: %+v",focus)}
    local:=focus.LocalBody
    if tc.reason!=""{
     if local.Status!="refused"||local.FunctionClosure!=nil||!strings.Contains(local.Failure,tc.reason){
@@ -89,7 +102,7 @@ func Build(dst []byte,a uint32,b uint64) []byte {
     };return
    }
    r:=local.FunctionClosure
-   if local.Status!="local_function_closure_checked"||r==nil||local.StartupExpanded||local.EmissionAuthority||local.Fragment!=nil||r.StartupAuthority||r.EmissionAuthority||
+   if local.Status!="local_function_closure_checked"||r==nil||local.StartupExpanded||local.EmissionAuthority||!heap&&local.Fragment!=nil||r.StartupAuthority||r.EmissionAuthority||
       len(r.Bodies)!=2||len(r.StockCalls)!=2||len(r.Constants)!=1||len(r.ArgumentSources)!=3{t.Fatalf("different actual finite source/IR receipt: %+v",local)}
    root,child:=r.Bodies[0],r.Bodies[1]
    if root.Declaration!=focus.Bodies[0]||child.Declaration!=focus.Bodies[1]||root.Instance==0||child.Instance==0||
@@ -112,6 +125,65 @@ func Build(dst []byte,a uint32,b uint64) []byte {
       len(first.Inputs)!=2||len(second.Inputs)!=2||len(first.Site.Selection)!=1||len(second.Site.Selection)!=1||
       first.Site.Selection[0]!=4||second.Site.Selection[0]!=7||r.Constants[0].Name!="suffix"||r.Constants[0].Value!=`"bounded-neutral"`{
     t.Fatalf("different exact canonical stock/immutable constant receipts: %+v",r)
+   }
+   if tc.name=="constant_string_len"{
+    folded:=0
+    for _,edge:=range focus.Sites{
+     if edge.Site.Kind!="builtin"||edge.Site.Name!="len"||edge.Site.SHA256!=externalSHA([]byte(`len(string("\xc3\xa9"))`)){continue}
+     for _,op:=range child.InstructionRows{
+      if op.Op=="const"&&op.Span.Known&&op.Span.Start==edge.Site.Start&&op.Span.End==edge.Site.End&&op.ScalarConstant=="2"&&
+         len(op.Inputs)==0&&len(op.Places)==0&&op.Symbol==0&&len(op.Results)==1{folded++}
+     }
+    }
+    if folded!=1||child.Operations["len"]!=1{t.Fatal("different actual folded typed constant string byte length or dynamic length preservation")}
+   }
+   if heap{
+    if a.DiagnosticLocalFragmentAppendProfile!=heapMode||!a.DiagnosticLocalFragment||local.Fragment==nil||
+       local.Fragment.Status!="fragment_rendered"||local.Fragment.Failure!=""||local.Fragment.FunctionClosureReceipt==nil||
+       local.Fragment.Receipt!=nil||local.Fragment.MethodReceipt!=nil||local.Fragment.SearchMethodReceipt!=nil||
+       local.Fragment.EndianAppendReceipt!=nil||local.Fragment.ClosureReceipt!=nil{
+     t.Fatalf("different exact report-only private two-owner fragment observation: %+v",local.Fragment)
+    }
+    emitted:=local.Fragment.FunctionClosureReceipt
+    if emitted.Schema!="go2rust-focused-private-two-owner-byte-fragment/v1"||emitted.StartupAuthority||emitted.ApplicationAuthority||
+       len(emitted.Bodies)!=2||len(emitted.Records)!=2||!reflect.DeepEqual(emitted.StockCalls,r.StockCalls)||
+       emitted.HeapProfile!=heapMode||emitted.HeapReceipt==""||emitted.HeapReceiptSHA256!=externalSHA([]byte(emitted.HeapReceipt))||
+       emitted.TypesRustSHA256!=externalSHA([]byte(emitted.TypesRust))||len(emitted.StockSources)!=len(typedIREndianSourceFiles()){
+     t.Fatalf("different actual complete emitted source/stock/heap custody: %+v",emitted)
+    }
+    for _,x:=range typedIREndianSourceFiles(){if emitted.StockSources[x.file]!=x.sum{t.Fatal("different exact stock source hash")}}
+    if !typedIRStockInventorySameSet(emitted.StockSelectedGoFiles,[]string{"binary.go","native_endian_little.go","varint.go"})||
+       !typedIRStockInventorySameSet(emitted.StockCompiledGoFiles,emitted.StockSelectedGoFiles){t.Fatal("different exact selected stock source roster")}
+    var heapProof struct{Profile string `json:"profile"`;Flag string `json:"oracle_go_flag"`;Sources map[string]string `json:"go_source_sha256"`}
+    if json.Unmarshal([]byte(emitted.HeapReceipt),&heapProof)!=nil||heapProof.Profile!=heapMode||heapProof.Flag!=heapBuildFlag||
+       !reflect.DeepEqual(heapProof.Sources,heapSources){t.Fatal("different actual authenticated heap source receipt")}
+    wantTypes:=map[string]bool{"encoding/binary.bigEndian":true,"encoding/binary.littleEndian":true}
+    names:=map[string]bool{}
+    for _,record:=range emitted.Records{
+     if !wantTypes[record.GoType]||record.GoOwner!="encoding/binary"||record.RustName==""||names[record.RustName]{t.Fatal("different actual nominal stock record roster")}
+     delete(wantTypes,record.GoType);names[record.RustName]=true
+     raw:="#[allow(non_camel_case_types)]\n#[derive(Clone, Default)]\npub struct "+record.RustName+" {\n}\n"
+     if record.RustSHA256!=externalSHA([]byte(raw))||!strings.Contains(emitted.TypesRust,raw){t.Fatal("different actual empty nominal stock record renderer")}
+    }
+    aBody,bBody:=emitted.Bodies[0],emitted.Bodies[1]
+    for i,body:=range emitted.Bodies{
+     if body.Declaration!=focus.Bodies[i]||body.PackageModule==""||body.Symbol==""||body.SHA256!=externalSHA([]byte(body.Rust))||
+        !strings.HasPrefix(body.Rust,"pub fn "+body.Symbol+"(")||len(body.Params)!=3||body.Result.RustType!="crate::go_memory::Slice<u8>"||
+        body.Params[0].RustType!="crate::go_memory::Slice<u8>"||body.Params[1].RustType!="u32"||body.Params[2].RustType!="u64"{
+      t.Fatalf("different actual ordinary private function ABI: %+v",body)
+     }
+    }
+    if aBody.PackageModule==bBody.PackageModule||strings.Count(aBody.Rust,"crate::"+bBody.PackageModule+"::"+bBody.Symbol+"(")!=1||
+       strings.Count(aBody.Rust,".append_values(")!=1||strings.Count(bBody.Rust,".to_be_bytes()")!=1||strings.Count(bBody.Rust,".to_le_bytes()")!=1{
+     t.Fatal("different actual two-owner ordinary Rust renderer")
+    }
+    assets:=map[string]string{}
+    for _,asset:=range emitted.RuntimeAssets{if _,ok:=assets[asset.Path];ok{t.Fatal("duplicate actual runtime asset")};assets[asset.Path]=asset.SHA256}
+    if assets["go_memory.rs"]!=externalSHA([]byte(genericMemoryRuntime))||assets["go_callable.rs"]!=externalSHA(typedIRCallableRuntime()){
+     t.Fatal("different actual ordinary runtime assets")
+    }
+    delete(assets,"go_memory.rs");delete(assets,"go_callable.rs")
+    for path,hash:=range assets{if path!="typed_ir_runtime.rs"||hash!=externalSHA([]byte(typedIRRustRuntime)){t.Fatal("unregistered actual runtime asset")}}
    }
   })
  }
@@ -166,5 +238,49 @@ func main(){ _=caller([]byte{1,2,3,4},1,2) }
       !strings.Contains(e.Error(),"different original argument physical producer/source order"){
    t.Fatalf("same-type swapped source operand not specifically refused: %+v %v",result,e)
   }
+ }
+}
+
+// The actual checked folded source is ordinary valid typed IR. Copies
+// with a wrong value, result type, source extent, or extra operand
+// cannot acquire the private folded-length receipt.
+func TestTypedIRFiniteByteFoldedStringLengthCustody(t *testing.T){
+ const src=`package main
+func original() int { var n int=len(string("\xc3\xa9"));return n }
+func main(){ _=original() }
+`
+ p:=diagnosticCheckedCommand(t,src)
+ b,e:=prepareTypedIRReachableFunctions(p);if e!=nil{t.Fatal(e)}
+ var f *IRFunction
+ for _,frame:=range p.Functions{if frame.Decl!=nil&&frame.Decl.Name.Name=="original"{f=frame}}
+ if f==nil||!typedIRDiagnosticPristine(f){t.Fatal("missing actual checked folded fixture shell")}
+ if e=lowerIRFunction(p,b,f);e!=nil{t.Fatal(e)}
+ if e=verifyTypedIRFunction(p,f);e!=nil{t.Fatal(e)}
+ owner:=p.SourcePackage(f.Package)
+ var call *ast.CallExpr
+ ast.Inspect(f.Body,func(n ast.Node)bool{if x,ok:=n.(*ast.CallExpr);ok{
+  if id,ok:=x.Fun.(*ast.Ident);ok&&owner.Info.Uses[id]==types.Universe.Lookup("len"){call=x}
+ };return true})
+ if call==nil||len(call.Args)!=1{t.Fatal("missing actual canonical checked length source")}
+ span:=p.SpanNode(call)
+ var op *IRInstr
+ for i:=1;i<len(f.Blocks);i++{for j:=range f.Blocks[i].Instrs{
+  x:=&f.Blocks[i].Instrs[j]
+  if x.Op==IRConst&&x.Span==span{if op!=nil{t.Fatal("duplicate actual folded value")};op=x}
+ }}
+ if op==nil||len(op.Results)!=1{t.Fatal("missing actual folded checked IR constant")}
+ actualType:=p.Types[f.Values[op.Results[0]].Type].Go
+ tv,arg:=owner.Info.Types[call],owner.Info.Types[call.Args[0]]
+ if !typedIRArchiveCrossFoldedStringLength(tv,arg,span,*op,actualType){t.Fatal("actual checked two-byte string length receipt refused")}
+ wrongValue:=*op;wrongValue.Constant=constant.MakeInt64(1)
+ wrongSource:=*op;wrongSource.Span.Start++
+ wrongInput:=*op;wrongInput.Inputs=[]IRValueID{op.Results[0]}
+ wrongChecked:=arg;wrongChecked.Value=nil
+ if typedIRArchiveCrossFoldedStringLength(tv,arg,span,wrongValue,actualType)||
+    typedIRArchiveCrossFoldedStringLength(tv,arg,span,wrongSource,actualType)||
+    typedIRArchiveCrossFoldedStringLength(tv,arg,span,wrongInput,actualType)||
+    typedIRArchiveCrossFoldedStringLength(tv,arg,span,*op,types.Typ[types.Uint32])||
+    typedIRArchiveCrossFoldedStringLength(tv,wrongChecked,span,*op,actualType){
+  t.Fatal("different checked value/type/source/operand accepted folded receipt")
  }
 }
