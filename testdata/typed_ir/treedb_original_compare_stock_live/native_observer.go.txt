@@ -1,0 +1,4 @@
+package tree
+
+// Exact original unexported checked comparator, no equivalent hand body.
+func RustyGopherCompareWitness(a,b []byte)int{return compareTreeKey(a,b)}
