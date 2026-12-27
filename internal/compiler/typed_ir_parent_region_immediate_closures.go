@@ -1,7 +1,6 @@
 package compiler
 
 import (
- "go/ast"
  "go/token"
 )
 
