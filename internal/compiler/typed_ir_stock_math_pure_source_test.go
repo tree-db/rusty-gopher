@@ -95,7 +95,7 @@ func row(bits uint64,narrow uint32,k int){
     println(math.Float64bits(math.Nextafter(x, -1)),math.Float32bits(math.Nextafter32(y, -1)))
     println(math.Float64bits(math.Min(x, 1.25)),math.Float64bits(math.Max(x, -1.25)))
     println(math.Float64bits(math.Logb(x)),math.Ilogb(x))
-    println(math.Float64bits(math.Ldexp(x,k)))
+    println(math.Float64bits(math.Ldexp(x,k)),math.Float64bits(math.Mod(x,-1.25)))
     math.Abs(x)
 }
 func main(){row(0xfff8000000000042,0x80000000,-3)}
@@ -132,7 +132,7 @@ func main(){row(0xfff8000000000042,0x80000000,-3)}
         }
     }
     for name:=range typedIRMathPureRootNames(){if seen[name]==0{t.Fatal("missing actual checked API use",name)}}
-    if len(seen)!=20||discarded!=1{t.Fatal("different checked direct-call census",seen,discarded)}
+    if len(seen)!=21||discarded!=1{t.Fatal("different checked direct-call census",seen,discarded)}
     if err=q.revalidate();err!=nil{t.Fatal("final exact source receipt",err)}
     // Actual full production CLI/registry emission (not a runtime run).
     out:=filepath.Join(t.TempDir(),"generated")
@@ -140,7 +140,7 @@ func main(){row(0xfff8000000000042,0x80000000,-3)}
     raw,err:=os.ReadFile(filepath.Join(out,"src","go","main.rs"))
     if err!=nil{t.Fatal(err)}
     emitted:=string(raw)
-    for _,want:=range []string{".to_bits()","f32::from_bits(","f64::from_bits(","0x7ff8000000000001u64","0x7fffffffffffffffu64","0x8000000000000000u64",".sqrt()",".round()","0x0008000000000000u64","0xfff8000000000000u64","0x4330000000000000u64","0x3fe0000000000000u64",".next_up()",".next_down()","0x7fc00000u32",".min(",".max(","__rg_xbits & __rg_ybits","__rg_xbits | __rg_ybits",".leading_zeros()","-1011i64","-2147483648i64","2147483647i64",".wrapping_add(-52i64)",".wrapping_add(53i64)","-1075i64","-1022i64","9007199254740992.0f64"}{
+    for _,want:=range []string{".to_bits()","f32::from_bits(","f64::from_bits(","0x7ff8000000000001u64","0x7fffffffffffffffu64","0x8000000000000000u64",".sqrt()",".round()","0x0008000000000000u64","0xfff8000000000000u64","0x4330000000000000u64","0x3fe0000000000000u64",".next_up()",".next_down()","0x7fc00000u32",".min(",".max(","__rg_xbits & __rg_ybits","__rg_xbits | __rg_ybits",".leading_zeros()","-1011i64","-2147483648i64","2147483647i64",".wrapping_add(-52i64)",".wrapping_add(53i64)","-1075i64","-1022i64","9007199254740992.0f64","% f64::from_bits(__rg_yabs)","__rg_yabs == 0","__rg_yabs > 0x7ff0000000000000u64"}{
         if !strings.Contains(emitted,want){t.Fatalf("actual pure math Rust lacks %q",want)}
     }
     if strings.Contains(emitted,"unsafe"){t.Fatal("actual mapped Go counterpart contains unexpected unsafe")}
@@ -154,6 +154,12 @@ func main(){println(math.Floor(4.25))}
 `)
     typedIRMathPureTestLower(t,p)
     if _,err:=prepareTypedIRMathPureProvider(p,p.StockProfile);err==nil{t.Fatal("unknown Math API admitted")}
+    p,_,_=typedIRMathPureTestProgram(t,`package main
+import "math"
+func main(){f,e:=math.Frexp(1.25);println(f,e)}
+`)
+    typedIRMathPureTestLower(t,p)
+    if _,err:=prepareTypedIRMathPureProvider(p,p.StockProfile);err==nil{t.Fatal("transitive-only Frexp source acquired external operation authority")}
     p,_,actual:=typedIRMathPureTestProgram(t,`package main
 import "math"
 func main(){println(math.Pi)}
@@ -249,6 +255,51 @@ func Ldexp(x float64,e int)float64{
                 if f,ok:=d.(*ast.FuncDecl);ok&&f.Name.Name=="Ldexp"{wrapper=f}
             }
             if got:=typedIRMathPureLdexpFalseWrapper(pkg,info,wrapper);got!=tc.want{t.Fatal("different checked selected false wrapper proof",got,tc.want)}
+        })
+    }
+}
+
+func TestTypedIRMathPureModFrexpFalseWrapperSourceBoundaries(t *testing.T){
+    const source=`package neutral
+const haveArchMod=false
+const haveArchFrexp=false
+func archMod(x,y float64)float64{return x}
+func mod(x,y float64)float64{return x}
+func archFrexp(x float64)(float64,int){return x,0}
+func frexp(x float64)(float64,int){return x,0}
+func Mod(x,y float64)float64{
+    if haveArchMod {return archMod(x,y)}
+    return mod(x,y)
+}
+func Frexp(x float64)(float64,int){
+    if haveArchFrexp {return archFrexp(x)}
+    return frexp(x)
+}
+`
+    for _,tc:=range []struct{name,from,to string;mod,frexp bool}{
+        {"both_false","","",true,true},
+        {"mod_true","haveArchMod=false","haveArchMod=true",false,true},
+        {"frexp_true","haveArchFrexp=false","haveArchFrexp=true",true,false},
+        {"mod_wrong_entered","return mod(x,y)","return archMod(x,y)",false,true},
+        {"frexp_wrong_arg","return frexp(x)","return frexp(x+1)",true,false},
+    }{
+        t.Run(tc.name,func(t *testing.T){
+            code:=source
+            if tc.from!=""{
+                if strings.Count(code,tc.from)!=1{t.Fatal("different checked wrapper mutation site")}
+                code=strings.Replace(code,tc.from,tc.to,1)
+            }
+            fs:=token.NewFileSet()
+            file,err:=parser.ParseFile(fs,"source.go",code,parser.SkipObjectResolution)
+            if err!=nil{t.Fatal(err)}
+            info:=typedIRMathPureInfo()
+            cfg:=types.Config{}
+            pkg,err:=cfg.Check("example.invalid/mod-source-wrapper",fs,[]*ast.File{file},info)
+            if err!=nil{t.Fatal(err)}
+            wrappers:=map[string]*ast.FuncDecl{}
+            for _,d:=range file.Decls{if f,ok:=d.(*ast.FuncDecl);ok{wrappers[f.Name.Name]=f}}
+            if got:=typedIRMathPureCheckedFalseWrapper(pkg,info,wrappers["Mod"],"Mod");got!=tc.mod{t.Fatal("different selected Mod source wrapper",got,tc.mod)}
+            if got:=typedIRMathPureCheckedFalseWrapper(pkg,info,wrappers["Frexp"],"Frexp");got!=tc.frexp{t.Fatal("different selected Frexp source wrapper",got,tc.frexp)}
         })
     }
 }

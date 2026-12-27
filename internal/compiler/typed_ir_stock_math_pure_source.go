@@ -195,33 +195,51 @@ func typedIRMathPureConstantInit(info *types.Info,e ast.Expr)bool{
     return true
 }
 
-// The selected ordinary Ldexp wrapper has an exact constant-false
-// architecture branch. Verify both checked targets and arguments but
-// grant only the actual entered private source dependency; the
-// architecture stub is deliberately not a projected source root.
-func typedIRMathPureLdexpFalseWrapper(pkg *types.Package,info *types.Info,d *ast.FuncDecl)bool{
-    if pkg==nil||info==nil||d==nil||d.Body==nil||len(d.Body.List)!=2{return false}
-    wrapper,ok:=pkg.Scope().Lookup("Ldexp").(*types.Func)
+// Exact closed descriptors for the selected constant-false architecture
+// wrappers. Frexp is a source-only transitive dependency of Mod; the
+// operation registry deliberately does not grant external Frexp calls.
+type typedIRMathPureFalseWrapperSpec struct{
+    public,entered,arch,flag,file string
+    params,results []types.BasicKind
+}
+func typedIRMathPureFalseWrapperSpecFor(name string)(typedIRMathPureFalseWrapperSpec,bool){
+    f,i:=types.Float64,types.Int
+    switch name{
+    case "Ldexp":return typedIRMathPureFalseWrapperSpec{"Ldexp","ldexp","archLdexp","haveArchLdexp","ldexp.go",[]types.BasicKind{f,i},[]types.BasicKind{f}},true
+    case "Mod":return typedIRMathPureFalseWrapperSpec{"Mod","mod","archMod","haveArchMod","mod.go",[]types.BasicKind{f,f},[]types.BasicKind{f}},true
+    case "Frexp":return typedIRMathPureFalseWrapperSpec{"Frexp","frexp","archFrexp","haveArchFrexp","frexp.go",[]types.BasicKind{f},[]types.BasicKind{f,i}},true
+    }
+    return typedIRMathPureFalseWrapperSpec{},false
+}
+
+// Verify both actual checked target objects and arguments, but grant
+// only the entered private source dependency. The false architecture
+// stub is not a projected source root and its body is never admitted.
+func typedIRMathPureCheckedFalseWrapper(pkg *types.Package,info *types.Info,d *ast.FuncDecl,name string)bool{
+    spec,ok:=typedIRMathPureFalseWrapperSpecFor(name)
+    if !ok||pkg==nil||info==nil||d==nil||d.Body==nil||len(d.Body.List)!=2{return false}
+    wrapper,ok:=pkg.Scope().Lookup(spec.public).(*types.Func)
     if !ok||info.Defs[d.Name]!=wrapper||wrapper.Pkg()!=pkg||d.Recv!=nil{return false}
-    selected,ok:=pkg.Scope().Lookup("ldexp").(*types.Func)
+    selected,ok:=pkg.Scope().Lookup(spec.entered).(*types.Func)
     if !ok||selected.Pkg()!=pkg||!types.Identical(wrapper.Type(),selected.Type()){return false}
-    arch,ok:=pkg.Scope().Lookup("archLdexp").(*types.Func)
+    arch,ok:=pkg.Scope().Lookup(spec.arch).(*types.Func)
     if !ok||arch.Pkg()!=pkg||!types.Identical(wrapper.Type(),arch.Type()){return false}
-    flag,ok:=pkg.Scope().Lookup("haveArchLdexp").(*types.Const)
+    flag,ok:=pkg.Scope().Lookup(spec.flag).(*types.Const)
     if !ok||flag.Pkg()!=pkg||flag.Val().ExactString()!="false"{return false}
     branch,ok:=d.Body.List[0].(*ast.IfStmt)
     if !ok||branch.Init!=nil||branch.Else!=nil||len(branch.Body.List)!=1{return false}
     cond,ok:=branch.Cond.(*ast.Ident)
     if !ok||info.Uses[cond]!=flag||info.Types[cond].Value==nil||info.Types[cond].Value.ExactString()!="false"{return false}
     sig,ok:=wrapper.Type().(*types.Signature)
-    if !ok||sig.Recv()!=nil||sig.Variadic()||typedIRParamLen(sig.TypeParams())!=0||typedIRParamLen(sig.RecvTypeParams())!=0||sig.Params().Len()!=2||sig.Results().Len()!=1||
-        !types.Identical(sig.Params().At(0).Type(),types.Typ[types.Float64])||!types.Identical(sig.Params().At(1).Type(),types.Typ[types.Int])||
-        !types.Identical(sig.Results().At(0).Type(),types.Typ[types.Float64]){return false}
+    if !ok||sig.Recv()!=nil||sig.Variadic()||typedIRParamLen(sig.TypeParams())!=0||typedIRParamLen(sig.RecvTypeParams())!=0||
+        sig.Params().Len()!=len(spec.params)||sig.Results().Len()!=len(spec.results){return false}
+    for j,kind:=range spec.params{if !types.Identical(sig.Params().At(j).Type(),types.Typ[kind]){return false}}
+    for j,kind:=range spec.results{if !types.Identical(sig.Results().At(j).Type(),types.Typ[kind]){return false}}
     returns:=func(stmt ast.Stmt,target *types.Func)bool{
         ret,ok:=stmt.(*ast.ReturnStmt)
         if !ok||len(ret.Results)!=1{return false}
         call,ok:=ret.Results[0].(*ast.CallExpr)
-        if !ok||len(call.Args)!=2||call.Ellipsis.IsValid(){return false}
+        if !ok||len(call.Args)!=len(spec.params)||call.Ellipsis.IsValid(){return false}
         callee,ok:=call.Fun.(*ast.Ident)
         if !ok||info.Uses[callee]!=target{return false}
         for j,arg:=range call.Args{
@@ -231,6 +249,9 @@ func typedIRMathPureLdexpFalseWrapper(pkg *types.Package,info *types.Info,d *ast
         return true
     }
     return returns(branch.Body.List[0],arch)&&returns(d.Body.List[1],selected)
+}
+func typedIRMathPureLdexpFalseWrapper(pkg *types.Package,info *types.Info,d *ast.FuncDecl)bool{
+    return typedIRMathPureCheckedFalseWrapper(pkg,info,d,"Ldexp")
 }
 
 // Proof of the specific projected pure stock roots. The math package's
@@ -311,10 +332,12 @@ func authenticateTypedIRMathPureSource(p *IRProgram,actual *types.Package)(*type
     // These exact private dependencies are checked transitively
     // from the public scalar API roots. They are not callable provider
     // roots or export/admission authority.
-    privateArity:=map[string]int{"sqrt":1,"min":2,"max":2,"archMin":2,"archMax":2,"ilogb":1,"normalize":1,"ldexp":2}
+    privateArity:=map[string]int{"sqrt":1,"min":2,"max":2,"archMin":2,"archMax":2,"ilogb":1,"normalize":1,"ldexp":2,"mod":2,"frexp":1}
     sourceRoots:=map[string]bool{}
     for name:=range roots{sourceRoots[name]=true}
     for name:=range privateArity{sourceRoots[name]=true}
+    // Exact source-only wrapper dependency; not an operation root.
+    sourceRoots["Frexp"]=true
     for _,name:=range []string{"haveArchMin","haveArchMax"}{
         selected,ok:=mathPkg.Scope().Lookup(name).(*types.Const)
         if !ok||selected.Val().ExactString()!="true"{return bad("different pinned Min/Max implementation selection: "+name)}
@@ -334,7 +357,7 @@ func authenticateTypedIRMathPureSource(p *IRProgram,actual *types.Package)(*type
                 results:=[]types.BasicKind{types.Float64}
                 switch name{
                 case "ilogb":results=[]types.BasicKind{types.Int}
-                case "normalize":results=[]types.BasicKind{types.Float64,types.Int}
+                case "normalize","frexp":results=[]types.BasicKind{types.Float64,types.Int}
                 }
                 if !ok||sig.Recv()!=nil||sig.Variadic()||typedIRParamLen(sig.RecvTypeParams())!=0||
                     typedIRParamLen(sig.TypeParams())!=0||sig.Params().Len()!=arity||sig.Results().Len()!=len(results){
@@ -354,14 +377,17 @@ func authenticateTypedIRMathPureSource(p *IRProgram,actual *types.Package)(*type
                 }
             }
             seen[name]=true
-            if name=="Ldexp"{
-                flag:=mathPkg.Scope().Lookup("haveArchLdexp")
+            if spec,selectedWrapper:=typedIRMathPureFalseWrapperSpecFor(name);selectedWrapper{
+                flag:=mathPkg.Scope().Lookup(spec.flag)
+                sourceExport,actualExport:=mathPkg.Scope().Lookup(name),actual.Scope().Lookup(name)
                 if flag==nil||fs.Position(flag.Pos()).Filename!=filepath.Join(result.selections[2].dir,"stubs.go")||
-                    fs.Position(fn.Name.Pos()).Filename!=filepath.Join(result.selections[2].dir,"ldexp.go")||
-                    !typedIRMathPureLdexpFalseWrapper(mathPkg,info,fn){return bad("different selected Ldexp false architecture wrapper")}
-                continue // entered ldexp root is checked independently below
+                    fs.Position(fn.Name.Pos()).Filename!=filepath.Join(result.selections[2].dir,spec.file)||
+                    sourceExport==nil||actualExport==nil||!types.Identical(sourceExport.Type(),actualExport.Type())||
+                    !typedIRMathPureCheckedFalseWrapper(mathPkg,info,fn,name){return bad("different selected false architecture wrapper: "+name)}
+                continue // entered private root is checked independently
             }
-            if name=="ldexp"&&fs.Position(fn.Name.Pos()).Filename!=filepath.Join(result.selections[2].dir,"ldexp.go"){return bad("different selected private ldexp source")}
+            if source,ok:=map[string]string{"ldexp":"ldexp.go","mod":"mod.go","frexp":"frexp.go"}[name];ok&&
+                fs.Position(fn.Name.Pos()).Filename!=filepath.Join(result.selections[2].dir,source){return bad("different selected private source: "+name)}
             if name=="archMin"||name=="archMax"{
                 // These exact private bodyless declarations are bound
                 // to the pinned selected dim_amd64.s symbols above.
