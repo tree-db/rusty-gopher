@@ -62,6 +62,7 @@ func main(){}
     snapshotHand:=[]byte("pub(crate) fn observations(c:&Cursor)->(bool,bool) { (c.core.current(),c.core.clean()) }\n")
     hand:=append(append([]byte(nil),oldHand...),snapshotHand...)
     reader:=[]byte("neutral source-only reader provenance\n")
+    qualifiedReader:=append(append([]byte(nil),reader...),[]byte("separately pinned appended reader observation\n")...)
     originalHandPin:=typedIRManualDigest(oldHand)
     handPin:=typedIRManualDigest(hand)
     readerPin:=typedIRManualDigest(reader)
@@ -69,8 +70,8 @@ func main(){}
     auxiliaryPin:=typedIRManualDigest(auxiliaryOriginal)
     cargoPin:=typedIRManualDigest([]byte("neutral source-only Cargo provenance"))
     lockPin:=typedIRManualDigest([]byte("neutral source-only lock provenance"))
-    lower:=typedIROwnedBoolObserverLowerInput{OriginalHand:oldHand,QualifiedHand:hand,QualifiedReader:reader,RemovedHand:oldHand,
-        ExpectedOriginalHandSHA256:originalHandPin,ExpectedQualifiedHandSHA256:handPin,ExpectedReaderSHA256:readerPin,ExpectedRemovedHandSHA256:typedIRManualDigest(oldHand),
+    lower:=typedIROwnedBoolObserverLowerInput{OriginalHand:oldHand,QualifiedHand:hand,OriginalReader:reader,QualifiedReader:qualifiedReader,RemovedHand:oldHand,
+        ExpectedOriginalHandSHA256:originalHandPin,ExpectedQualifiedHandSHA256:handPin,ExpectedOriginalReaderSHA256:readerPin,ExpectedReaderSHA256:typedIRManualDigest(qualifiedReader),ExpectedRemovedHandSHA256:typedIRManualDigest(oldHand),
         ExpectedGeneratedABI:generated.GeneratedABI,ExpectedSnapshotABI:generated.SnapshotABI}
     sourcePin:=typedIRManualDigest(source)
     m:=typedIROwnedV11Manifest{Schema:typedIROwnedV11Schema,SourcePolicy:typedIROwnedV11SourcePolicy,
@@ -139,12 +140,19 @@ func main(){}
     if got,e:=check(wrongProfile,wrongRaw);got!=nil||e==nil||!strings.Contains(e.Error(),"explicit independently authenticated mutable child access"){
         t.Fatalf("adjacent matching-but-read-only descriptor acquired mutable effect: %v",e)
     }
+    // A forged retained sibling access is invalid even with the exact
+    // actual ABI/hand and complete source roster.
+    forgedSibling:=append([]typedIROwnedArchiveLibraryOperation(nil),descriptors...)
+    siblings:=0
+    for j,d:=range forgedSibling{if d.Hand=="get"{forgedSibling[j].StateAccess="child_retire";siblings++}}
+    if siblings!=1{t.Fatal("missing unique checked sibling access control")}
+    if got,_,e:=typedIROwnedBoolObserverFreshProfileFor(p,intentRaw,forgedSibling,selectedID,"generated_healthy","Child","crate::hand_operations::observations",lower);e==nil||got!=nil||!strings.Contains(e.Error(),"prior descriptor ABI or state access"){t.Fatal("forged retained sibling source descriptor custody",e)}
     // Exercise the full physical overlay from the real authored profile.
     // All fixtures are source-only; no Rust compiler or historical product.
     replacement:=typedIROwnedObserverOverlayReplacement{Module:"auxiliary",OriginalSHA256:auxiliaryPin,CandidateSHA256:typedIRManualDigest(auxiliaryCandidate)}
     assets:=[]typedIROwnedObserverOverlayAsset{
         {Module:"hand_operations",Original:oldHand,Candidate:snapshotHand,CandidateSHA256:typedIRManualDigest(snapshotHand)},
-        {Module:"reader",Original:reader,Candidate:reader,CandidateSHA256:readerPin},
+        {Module:"reader",Original:reader,Candidate:qualifiedReader,CandidateSHA256:typedIRManualDigest(qualifiedReader)},
         {Module:"auxiliary",Original:auxiliaryOriginal,Candidate:auxiliaryCandidate,CandidateSHA256:replacement.CandidateSHA256},
     }
     template:=[]byte("neutral independent Cargo template provenance\n")
@@ -153,7 +161,13 @@ func main(){}
     }
     physical,err:=overlay(p,profile,assets)
     if err!=nil||physical==nil||!physical.OriginalHandSourceBytesVerified||physical.ExecutableOwnerAdmission||
-        physical.SnapshotProvider.OriginalHandSHA256!=originalHandPin||!strings.Contains(string(physical.files["src/go/same.rs"]),"type Child=DerivedHandle<")||!strings.Contains(string(physical.files["src/go/same.rs"]),"pub(crate) fn generated_healthy(receiver: &Child)"){t.Fatal("actual checked source physical overlay",err)}
+        physical.SnapshotProvider.OriginalHandSHA256!=originalHandPin||physical.SnapshotProvider.OriginalReaderSHA256!=readerPin||!strings.Contains(string(physical.files["src/go/same.rs"]),"type Child=DerivedHandle<")||!strings.Contains(string(physical.files["src/go/same.rs"]),"pub(crate) fn generated_healthy(receiver: &Child)"){t.Fatal("actual checked source physical overlay",err)}
+    // An internally self-consistent qualified reader prefix is not
+    // authority for a different authored physical reader original.
+    foreignReader:=lower;foreignReader.OriginalReader=reader[:len(reader)-1];foreignReader.ExpectedOriginalReaderSHA256=typedIRManualDigest(foreignReader.OriginalReader)
+    wrongReader,_,e:=typedIROwnedBoolObserverFreshProfileFor(p,intentRaw,descriptors,selectedID,"generated_healthy","Child","crate::hand_operations::observations",foreignReader)
+    if e!=nil||wrongReader==nil{t.Fatal("missing internally consistent but unauthenticated reader prefix control",e)}
+    if got,e:=overlay(p,wrongReader,assets);e==nil||got!=nil||!strings.Contains(e.Error(),"authored original and independently pinned qualified reader"){t.Fatal("wrong original reader acquired physical asset custody",e)}
     // Recomputed candidate self-hash cannot change source ownership.
     bad:=*profile;badCandidate:=*profile.Candidate;badGenerated:=*badCandidate.Generated
     badGenerated.Rust+="\n// foreign candidate source\n"

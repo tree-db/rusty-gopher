@@ -98,7 +98,9 @@ func typedIROwnedHandRustItem(raw []byte,name string,present bool)(int,int,error
     for i,t:=range tokens{
         if t.depth==0&&t.text=="extern"{return fail()}
         if t.depth==0&&t.text=="use"{
-            for j:=i+1;j<len(tokens);j++{if tokens[j].text==";"&&tokens[j].depth==0{break};if tokens[j].text=="*"{return fail()}}
+            terminal:=false
+            for j:=i+1;j<len(tokens);j++{if tokens[j].text==";"&&tokens[j].depth==0{terminal=true;break};if tokens[j].text=="*"||tokens[j].text==name{return fail()}}
+            if !terminal{return fail()}
         }
         if t.depth==0&&t.text==name{
             if found>=0{return fail()};found=i

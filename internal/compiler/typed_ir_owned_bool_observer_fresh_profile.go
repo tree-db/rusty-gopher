@@ -92,7 +92,7 @@ func typedIROwnedBoolObserverFreshProfileRows(intent,authored typedIROwnedV11Man
         if row.Hand==""{
             if had||row.Mode!="generated_method"{return fail("unexpected prior hand descriptor on generated source row")}
         }else{
-            if !had||d.Hand!=row.Hand||d.ABISHA256!=row.ABISHA256{return fail("different newly authored prior descriptor ABI")}
+            if !had||d.Hand!=row.Hand||d.ABISHA256!=row.ABISHA256||!typedIROwnedArchiveLibraryOperationMode(row,d.StateAccess){return fail("different newly authored prior descriptor ABI or state access")}
             delete(descriptors,row.ID)
         }
         effective:=typedIROwnedBoolObserverFreshProfileRow{Source:row,Disposition:"retained_source_only_nonactivated"}

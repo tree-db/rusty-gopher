@@ -135,7 +135,7 @@ func typedIROwnedObserverPhysicalOverlayFor(p *IRProgram,intentRaw []byte,
             seenHand=true
         }
         if a.Module==readerModule{
-            if seenReader||!bytes.Equal(a.Candidate,c.readerSource)||a.CandidateSHA256!=c.SnapshotProvider.ReaderSHA256{return fail("exact independently pinned reader source module")};seenReader=true
+            if seenReader||!bytes.Equal(a.Original,c.lowerInput.OriginalReader)||row.RustSHA256!=c.SnapshotProvider.OriginalReaderSHA256||!bytes.Equal(a.Candidate,c.readerSource)||a.CandidateSHA256!=c.SnapshotProvider.ReaderSHA256{return fail("exact authored original and independently pinned qualified reader source module")};seenReader=true
         }
         if a.Module==replacement.Module{
             if seenReplacement||row.RustSHA256!=replacement.OriginalSHA256||a.CandidateSHA256!=replacement.CandidateSHA256||

@@ -43,8 +43,8 @@ func TestTypedIROwnedBoolObserverPromotionSource(t *testing.T){
 	stillHand:=[]byte("pub(crate) fn observations(c:&Cursor)->(bool,bool) { (c.core.current(),c.core.clean()) }\n")
 	qualified:=append(append([]byte(nil),oldHand...),stillHand...)
 	reader:=[]byte("existing internal cursor valid guard retained\n")
-	lower:=typedIROwnedBoolObserverLowerInput{OriginalHand:oldHand,QualifiedHand:qualified,QualifiedReader:reader,RemovedHand:oldHand,
-		ExpectedOriginalHandSHA256:typedIRManualDigest(oldHand),ExpectedQualifiedHandSHA256:typedIRManualDigest(qualified),ExpectedReaderSHA256:typedIRManualDigest(reader),ExpectedRemovedHandSHA256:typedIRManualDigest(oldHand),
+	lower:=typedIROwnedBoolObserverLowerInput{OriginalHand:oldHand,QualifiedHand:qualified,OriginalReader:reader,QualifiedReader:reader,RemovedHand:oldHand,
+		ExpectedOriginalHandSHA256:typedIRManualDigest(oldHand),ExpectedQualifiedHandSHA256:typedIRManualDigest(qualified),ExpectedOriginalReaderSHA256:typedIRManualDigest(reader),ExpectedReaderSHA256:typedIRManualDigest(reader),ExpectedRemovedHandSHA256:typedIRManualDigest(oldHand),
 		ExpectedGeneratedABI:generated.GeneratedABI,ExpectedSnapshotABI:generated.SnapshotABI}
 	check:=func(in fixture,row typedIROwnedV11AdapterSpec,d typedIROwnedArchiveLibraryOperation,l typedIROwnedBoolObserverLowerInput)(*typedIROwnedBoolObserverPromotion,error){
 		return typedIROwnedBoolObserverPromotionFor(in.pkg,in.p.Compiler.fs,in.source,in.root,in.fn,row,[]typedIROwnedArchiveLibraryOperation{d},"generated_healthy","Child","crate::hand_operations::observations",l)
@@ -85,6 +85,8 @@ func TestTypedIROwnedBoolObserverPromotionSource(t *testing.T){
     // bytes. The only source composition is an append to the exact original.
     l=lower;l.QualifiedHand=append([]byte("// unrelated prefix\n"),lower.QualifiedHand...);l.ExpectedQualifiedHandSHA256=typedIRManualDigest(l.QualifiedHand)
     if r,e:=check(f,prior,descriptor,l);e==nil||r!=nil{t.Fatal("unrelated qualified hand source passed independent original custody")}
+    l=lower;l.QualifiedReader=append([]byte("// unrelated reader prefix\n"),lower.QualifiedReader...);l.ExpectedReaderSHA256=typedIRManualDigest(l.QualifiedReader)
+    if r,e:=check(f,prior,descriptor,l);e==nil||r!=nil{t.Fatal("unrelated qualified reader source passed independent original custody")}
     // The old exact byte fragment is hidden inside a nested comment; the
     // actual wrapper is formatted differently. Both pins are recomputed.
     ghost:=append([]byte("/* outer /* nested */\n"),oldHand...)
@@ -104,7 +106,7 @@ func TestTypedIROwnedBoolObserverPromotionSource(t *testing.T){
     physical:=append(append([]byte(nil),prefix...),qualified...)
     lo,hi,e:=typedIROwnedHandRustItem(physical,"valid",true)
     if e!=nil||lo!=len(prefix)||!bytes.Equal(physical[lo:hi],bytes.TrimRight(oldHand,"\n")){t.Fatal("different actual lexical item extent",lo,hi,e)}
-    for _,bad:=range []string{"include!(\"other.rs\");\n","#[cfg(any())]\n","use other::*;\n","extern \"C\" {fn valid();}\n"}{
+    for _,bad:=range []string{"include!(\"other.rs\");\n","#[cfg(any())]\n","use other::*;\n","pub use other::{valid};\n","pub use other::{different as valid};\n","extern \"C\" {fn valid();}\n"}{
         if _,_,e:=typedIROwnedHandRustItem(append([]byte(bad),qualified...),"valid",true);e==nil{t.Fatal("ambiguous top-level Rust scope accepted",bad)}
     }
     rawName:=bytes.Replace(qualified,[]byte("fn valid("),[]byte("fn r#valid("),1)

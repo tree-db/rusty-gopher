@@ -45,6 +45,7 @@ type typedIROwnedBoolObserverSnapshotProvider struct {
 	QualifiedHandSHA256 string
 	CandidateHandSHA256 string
 	RemovedHandSHA256 string
+	OriginalReaderSHA256 string
 	ReaderSHA256 string
 	HasOriginalGoDeclaration bool
 	NeedsIndependentLiveOwnerSnapshot bool
@@ -55,8 +56,8 @@ type typedIROwnedBoolObserverSnapshotProvider struct {
 // original bytes. The old direct function item is proved lexically before
 // removal. No Rust body/effect or executable provider is admitted.
 type typedIROwnedBoolObserverLowerInput struct {
-	OriginalHand,QualifiedHand,QualifiedReader,RemovedHand []byte
-	ExpectedOriginalHandSHA256,ExpectedQualifiedHandSHA256,ExpectedReaderSHA256,ExpectedRemovedHandSHA256 string
+	OriginalHand,QualifiedHand,OriginalReader,QualifiedReader,RemovedHand []byte
+	ExpectedOriginalHandSHA256,ExpectedQualifiedHandSHA256,ExpectedOriginalReaderSHA256,ExpectedReaderSHA256,ExpectedRemovedHandSHA256 string
 	ExpectedGeneratedABI,ExpectedSnapshotABI string
 }
 
@@ -140,7 +141,8 @@ func typedIROwnedBoolObserverPromotionFor(pkg *Package,fs *token.FileSet,capture
 	prior.ABISHA256=oldABI
 	if oldABI==current.GeneratedABI||oldABI==current.RetainedABI||oldABI==current.SnapshotABI||
 		current.GeneratedABI!=lower.ExpectedGeneratedABI||current.SnapshotABI!=lower.ExpectedSnapshotABI{return fail("distinct exact generated and snapshot ABIs")}
-	if len(lower.OriginalHand)==0||len(lower.QualifiedHand)==0||len(lower.QualifiedReader)==0||len(lower.RemovedHand)==0||
+	if len(lower.OriginalHand)==0||len(lower.QualifiedHand)==0||len(lower.OriginalReader)==0||len(lower.QualifiedReader)==0||len(lower.RemovedHand)==0||
+		typedIRManualDigest(lower.OriginalReader)!=lower.ExpectedOriginalReaderSHA256||!bytes.HasPrefix(lower.QualifiedReader,lower.OriginalReader)||
 		typedIRManualDigest(lower.OriginalHand)!=lower.ExpectedOriginalHandSHA256||!bytes.HasPrefix(lower.QualifiedHand,lower.OriginalHand)||
 		typedIRManualDigest(lower.QualifiedHand)!=lower.ExpectedQualifiedHandSHA256||
 		typedIRManualDigest(lower.QualifiedReader)!=lower.ExpectedReaderSHA256||
@@ -163,6 +165,7 @@ func typedIROwnedBoolObserverPromotionFor(pkg *Package,fs *token.FileSet,capture
 	// later overlay can independently reauthor and recheck this transaction.
 	lower.OriginalHand=bytes.Clone(lower.OriginalHand)
 	lower.QualifiedHand=bytes.Clone(lower.QualifiedHand)
+	lower.OriginalReader=bytes.Clone(lower.OriginalReader)
 	lower.QualifiedReader=bytes.Clone(lower.QualifiedReader)
 	lower.RemovedHand=bytes.Clone(lower.RemovedHand)
 	caller:=fmt.Sprintf(`pub(crate) fn invoke(receiver: %s) -> bool {
@@ -177,7 +180,7 @@ func typedIROwnedBoolObserverPromotionFor(pkg *Package,fs *token.FileSet,capture
 		ContractID:"go2rust.owned-bool-observer-snapshot/v1:"+current.SnapshotABI,SnapshotABI:current.SnapshotABI,
 		RustFunction:snapshot,StateAccess:descriptor.StateAccess,OwnerNominal:nominal.ID,BoolOrdinal:current.BoolOrdinal,ErrorOrdinal:current.ErrorOrdinal,
 		BoolField:current.BoolField,ErrorField:current.ErrorField,OriginalHandSHA256:lower.ExpectedOriginalHandSHA256,QualifiedHandSHA256:lower.ExpectedQualifiedHandSHA256,
-		CandidateHandSHA256:typedIRManualDigest(hand),RemovedHandSHA256:lower.ExpectedRemovedHandSHA256,ReaderSHA256:lower.ExpectedReaderSHA256,
+		CandidateHandSHA256:typedIRManualDigest(hand),RemovedHandSHA256:lower.ExpectedRemovedHandSHA256,OriginalReaderSHA256:lower.ExpectedOriginalReaderSHA256,ReaderSHA256:lower.ExpectedReaderSHA256,
 		HasOriginalGoDeclaration:false,NeedsIndependentLiveOwnerSnapshot:true,
 	}
 	return &typedIROwnedBoolObserverPromotion{PriorSource:prior,PriorDescriptor:descriptor,UnchangedPriorDescriptorCustody:unchanged,PriorNominal:nominal,PriorAuthoredIntent:authored,
