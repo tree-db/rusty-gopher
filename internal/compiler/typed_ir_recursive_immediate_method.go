@@ -168,7 +168,6 @@ type typedIRRecursiveMethodIndex struct{
     expressions map[IRSpan][]ast.Expr
     sourceFile IRFileID // exact file of the independently checked source owner for this receipt
     frame map[ast.Expr]bool
-    sourceRoots []ast.Node // exact independently authenticated frame roots
     discardedCalls map[*ast.CallExpr]int
     uses map[IRValueID]typedIRRecursiveMethodUse
     producers map[IRValueID]typedIRRecursiveMethodProducer
@@ -203,7 +202,7 @@ func newTypedIRCheckedMethodExpressionIndex(b *typedIRInstanceBindings,p *IRProg
     if b==nil||p==nil||b.Program!=p||f==nil||source==nil||source.Info==nil||inst==nil||spans==nil||
         file==0||int(file)>=len(p.Files)||len(roots)==0||p.Function(f.Symbol)!=f{return nil}
     x:=&typedIRRecursiveMethodIndex{p:p,f:f,source:source,parent:inst,expressions:spans,sourceFile:file,
-        frame:map[ast.Expr]bool{},sourceRoots:append([]ast.Node(nil),roots...),discardedCalls:map[*ast.CallExpr]int{},
+        frame:map[ast.Expr]bool{},discardedCalls:map[*ast.CallExpr]int{},
         uses:map[IRValueID]typedIRRecursiveMethodUse{},producers:map[IRValueID]typedIRRecursiveMethodProducer{}}
     // Match typedIRMethodSiteInFrame for an actual ordinary declaration:
     // record the expression itself before skipping a nested closure;

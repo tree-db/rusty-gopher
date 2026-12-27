@@ -58,7 +58,7 @@ func typedIRBoundSampledReceiverSourceStorage(ix *typedIRStaticCallableIndex,ref
   if !prove(newProof(receipt.rows,receipt,0,boundary))||len(receipt.edges)==0||!receipt.rows[first]||
      !receipt.completeFromBoundary(ix,flow.frame,boundary,formation,boundary.index==-1)||
      !receipt.checkedReceiverEvents(ix,expr)||!typedIRBoundReceiverExactSourceRows(ix,expr,formation,receipt.rows){return false}
-  return typedIRCheckedSourceEvaluationChronology(ix,selector,first,formation,true)
+  return typedIRCheckedLoweredReceiverChronology(ix,selector,ref,ctor,formation)
  }
  // Discover the first actual authenticated producer. No source
  // expression span or guessed row index is used as a window bound.
@@ -90,7 +90,7 @@ func typedIRBoundSampledReceiverSourceStorage(ix *typedIRStaticCallableIndex,ref
  // available only for a real first producer at physical row zero.
  return footprint.orderedEffectsFromActualBoundary(expr,first.index==0)&&
   typedIRBoundReceiverExactSourceRows(ix,expr,formation,actualRows)&&
-  typedIRCheckedSourceEvaluationChronology(ix,selector,first,formation,false)
+  typedIRCheckedLoweredReceiverChronology(ix,selector,ref,ctor,formation)
 }
 
 // Independently account for every actual physical occurrence belonging

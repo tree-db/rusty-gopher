@@ -2,7 +2,9 @@ package compiler
 
 import (
  "go/ast"
- "go/token"
+ "go/types"
+ "reflect"
+ "slices"
  "sort"
 )
 
@@ -48,185 +50,109 @@ func(ix *typedIRStaticCallableIndex) checkedSourceOccurrences(span IRSpan)[]type
  return result
 }
 
-// The same independently authenticated frame roots used by the method
-// lookup delimit the real AST path to this original selector. A nested
-// literal or lifted range body is not a statement of the current frame.
-func typedIRCheckedSourceEvaluationPath(ix *typedIRStaticCallableIndex,selected ast.Expr)([]ast.Node,bool){
- if ix==nil||ix.base==nil||ix.bindings==nil||ix.bindings.Graph==nil||selected==nil||!ix.base.frame[selected]{return nil,false}
- var result []ast.Node
- hits:=0;gotoSeen:=false
- var walk func(ast.Node,[]ast.Node,int)
- walk=func(node ast.Node,path []ast.Node,depth int){
-  if node==nil||depth>256{return}
-  path=append(path,node)
-  if node==selected{hits++;result=append([]ast.Node(nil),path...)}
-  switch q:=node.(type){
-  case *ast.BranchStmt:
-   if q.Tok==token.GOTO{gotoSeen=true}
-  case *ast.FuncLit:return
-  case *ast.RangeStmt:
-   if ix.bindings.Graph.RangeClosure(ix.f.Instance,q)!=nil{walk(q.X,path,depth+1);return}
-  }
-  first:=true
-  ast.Inspect(node,func(child ast.Node)bool{
-   if child==nil{return false}
-   if first{first=false;return true}
-   walk(child,path,depth+1);return false
-  })
- }
- for _,root:=range ix.base.sourceRoots{walk(root,nil,0)}
- // Lexical sibling sequencing is not an execution proof for arbitrary
- // source goto. No new receiver receipt for that unproved context.
- return result,hits==1&&!gotoSeen
+// This private chronology receipt is sealed by the real common source
+// lowerer, not by a later static analysis of mutable IR. It independently
+// preserves original checked source identity and complete physical frame
+// ordering. It does not prove arbitrary receiver value, storage, target
+// semantics, or effects: the existing source-origin/physical operand
+// verifier must still independently authorize the selected receiver.
+type typedIRLoweredReceiverSite struct{
+ expression ast.Expr
+ selector *ast.SelectorExpr
+ ref typedIRCallableRef
+ position typedIRStaticCallablePosition
+ value,receiver IRValueID
+}
+type typedIRLoweredReceiverChronology struct{
+ program *IRProgram
+ bindings *typedIRInstanceBindings
+ function *IRFunction
+ instance *typedIRInstance
+ source *Package
+ info *types.Info
+ roots []ast.Node
+ sites map[IRValueID]typedIRLoweredReceiverSite
+ body IRFunction
+ symbols map[IRSymbolID]IRSymbol
 }
 
-// Anchor the checked receiver to its original enclosing evaluation.
-// Complete receiver-producer custody alone would accept a whole
-// contiguous formation moved earlier than an independent source store
-// or call. On sequential checked statement lists, all actual sibling
-// rows/terminators are earlier or later source custody; for evaluated
-// expression siblings use the independent checked runtime-event
-// identities, not lexical byte order of deferred conversions.
-func typedIRCheckedSourceEvaluationChronology(ix *typedIRStaticCallableIndex,selected ast.Expr,first,formation typedIRStaticCallablePosition,acyclic bool)bool{
- path,ok:=typedIRCheckedSourceEvaluationPath(ix,selected)
- if !ok||len(path)==0||!ix.dominates(first,formation){return false}
- // When this is the genuinely non-reentered checked expression CFG,
- // a later physical path cannot visit an earlier source sibling. For
- // an ordinary same-block receiver in a surrounding loop, a return to
- // its enclosing statement on a different iteration is not itself a
- // contradictory order. Same-block and actual dominance still bind the
- // original straight-line ordering.
- reaches:=func(from,to IRBlockID)bool{
-  if from==to{return true}
-  seen:=map[IRBlockID]bool{};todo:=[]IRBlockID{from}
-  for len(todo)>0{
-   id:=todo[len(todo)-1];todo=todo[:len(todo)-1]
-   if id==to{return true}
-   if seen[id]||id==0||int(id)>=len(ix.f.Blocks){continue};seen[id]=true
-   todo=append(todo,ix.f.Blocks[id].Term.Targets...)
-  }
-  return false
+// Record the actual checked source selection at its original
+// physical constructor, before any later planning or graph expansion.
+func(l *irASTLower) rememberLoweredReceiverChronology(n ast.Expr,ref typedIRCallableRef,result IRValueID){
+ if l==nil||l.binding==nil||l.fn==nil||l.program==nil||l.p==nil||l.p.Info==nil||
+    ref.Kind!=typedIRBoundMethod||ref.DynamicInterface||ref.Origin==nil||ref.Selection==nil||
+    ref.ReceiverBase==nil||ref.Signature==nil||result==0{return}
+ selector,ok:=ast.Unparen(n).(*ast.SelectorExpr)
+ if !ok||selector.X!=ref.ReceiverBase||l.p.Info.Selections[selector]!=ref.Selection{return}
+ block:=l.current();at:=typedIRStaticCallablePosition{l.cur,len(block.Instrs)-1}
+ if at.index<0{return}
+ i:=block.Instrs[at.index]
+ if i.Op!=IRMethodRef||i.Span!=l.program.SpanNode(n)||len(i.Results)!=1||i.Results[0]!=result||
+    len(i.Inputs)!=1||i.Inputs[0]==0{return}
+ if l.receiverChronologySites==nil{l.receiverChronologySites=map[IRValueID]typedIRLoweredReceiverSite{}}
+ if _,exists:=l.receiverChronologySites[result];exists{l.receiverChronologyInvalid=true;return}
+ ref.ReceiverPath=slices.Clone(ref.ReceiverPath)
+ l.receiverChronologySites[result]=typedIRLoweredReceiverSite{expression:n,selector:selector,ref:ref,position:at,value:result,receiver:i.Inputs[0]}
+}
+
+// The successful original checked body is sealed once, after its
+// actual source lowering. The existing common interface inventory
+// owns a complete nested-slice physical clone helper; reuse that
+// representation, but retain our different source origin/owner and
+// never reconstruct or reseal the receipt from later mutable IR.
+func(l *irASTLower) sealLoweredReceiverChronology(){
+ if l==nil||l.binding==nil||l.program==nil||l.fn==nil||l.receiverChronologyInvalid||len(l.receiverChronologySites)==0{return}
+ b,p,f:=l.binding,l.program,l.fn
+ if b.Program!=p||b.Graph==nil||p.Function(f.Symbol)!=f||len(f.Blocks)<2||len(f.Places)==0||b.receiverChronology[f]!=nil{return}
+ source,inst,roots:=typedIRMethodSiteSourceRoots(b,f)
+ if source==nil||source!=l.p||inst==nil||source.Info==nil||len(roots)==0{return}
+ o:=&typedIRLoweredReceiverChronology{program:p,bindings:b,function:f,instance:inst,source:source,info:source.Info,
+  roots:slices.Clone(roots),sites:map[IRValueID]typedIRLoweredReceiverSite{},symbols:map[IRSymbolID]IRSymbol{}}
+ rememberSymbol:=func(id IRSymbolID)bool{
+  if id==0{return true}
+  if int(id)>=len(p.Symbols)||p.Symbols[id].ID!=id{return false}
+  o.symbols[id]=p.Symbols[id];return true
  }
- position:=func(at typedIRStaticCallablePosition,earlier bool)bool{
-  if !ix.reachable[at.block]{return true}
-  if earlier{
-   if at.block==first.block{return at.index<first.index}
-   return !ix.dominates(first,at)&&(!acyclic||!reaches(first.block,at.block))
-  }
-  if at.block==formation.block{return at.index>formation.index}
-  return !ix.dominates(at,formation)&&(!acyclic||!reaches(at.block,formation.block))
+ if !rememberSymbol(f.Symbol)||!rememberSymbol(f.Receiver){return}
+ for _,ids:=range [][]IRSymbolID{f.Params,f.Results,f.Locals,f.Captures,f.CapturedCells}{for _,id:=range ids{if !rememberSymbol(id){return}}}
+ for _,place:=range f.Places[1:]{if !rememberSymbol(place.Symbol){return}}
+ for _,block:=range f.Blocks[1:]{for _,op:=range block.Instrs{if !rememberSymbol(op.Symbol){return}}}
+ for value,row:=range l.receiverChronologySites{
+  at:=row.position
+  if at.block==0||int(at.block)>=len(f.Blocks)||at.index<0||at.index>=len(f.Blocks[at.block].Instrs){return}
+  i:=f.Blocks[at.block].Instrs[at.index]
+  if i.Op!=IRMethodRef||len(i.Results)!=1||i.Results[0]!=value||len(i.Inputs)!=1||i.Inputs[0]!=row.receiver{return}
+  o.sites[value]=row
  }
- statement:=func(node ast.Stmt,earlier bool)bool{
-  if node==nil{return true}
-  span:=ix.p.SpanNode(node)
-  if span.File==0||span.File!=ix.base.sourceFile{return false}
-  rows:=ix.checkedSourceOccurrences(span)
-  for _,row:=range rows{if !position(row.pos,earlier){return false}}
-  // The actual ordinary lowering emits one source-assignment store
-  // for each nonblank LHS, at the checked whole statement span. This
-  // independent anchor cannot disappear simply because the receiver
-  // producer has moved intact or carries the desired source span.
-  if assignment,ok:=node.(*ast.AssignStmt);ok{
-   expected:=0
-   for _,lhs:=range assignment.Lhs{
-    if id,ok:=ast.Unparen(lhs).(*ast.Ident);ok&&id.Name=="_"{continue}
-    expected++
-   }
-   stores:=0
-   for _,row:=range rows{if !row.term&&row.op==IRStore&&row.span==span{stores++}}
-   if stores!=expected{return false}
-  }
-  return true
- }
- statements:=func(list []ast.Stmt,child ast.Node)bool{
-  at:=-1
-  for j,node:=range list{if node==child{if at!=-1{return false};at=j}}
-  if at==-1{return true}
-  for j,node:=range list{if j!=at&&!statement(node,j<at){return false}}
-  return true
- }
- expression:=func(expr ast.Expr,earlier bool)bool{
-  if expr==nil{return true}
-  events,ok:=typedIRExplicitCheckedArgumentEvents(ix,expr,true)
-  if !ok{return false}
-  occurrences:=ix.explicitArgumentEventOccurrences()
-  for _,event:=range events{
-   rows:=occurrences[ix.p.SpanNode(event.expr)]
-   if len(rows)!=1{return false}
-   at:=rows[0]
-   if !event.matches(ix,ix.f.Blocks[at.block].Instrs[at.index])||!position(at,earlier){return false}
-  }
-  return true
- }
- expressions:=func(list []ast.Expr,child ast.Node)bool{
-  at:=-1
-  for j,node:=range list{if node==child{if at!=-1{return false};at=j}}
-  if at==-1{return true}
-  for j,node:=range list{if j!=at&&!expression(node,j<at){return false}}
-  return true
- }
- // Synthetic initializer roots have the actual checked Go InitOrder,
- // not file lexical order. Compare all represented earlier/later
- // initializer source occurrences, across source files, independently
- // of the sampled receiver window. A lifted range body has its own
- // actual lexical root (other range operands are synthetic custody).
- if ix.f.InitOwner{
-  rootIndex:=-1
-  for j,root:=range ix.base.sourceRoots{if root==path[0]{if rootIndex!=-1{return false};rootIndex=j}}
-  if rootIndex<0{return false}
-  for j,root:=range ix.base.sourceRoots{if j!=rootIndex{
-   for _,row:=range ix.checkedSourceOccurrences(ix.p.SpanNode(root)){if !position(row.pos,j<rootIndex){return false}}
-  }}
- }else if len(ix.base.sourceRoots)>1&&path[0]!=ix.f.Body{return false}
- for k:=1;k<len(path);k++{
-  parent,child:=path[k-1],path[k]
-  switch q:=parent.(type){
-  case *ast.BlockStmt:
-   // Switch/select clause lists are alternatives, not sequential
-   // sibling statements. Each actual selected clause body has its
-   // own independent lexical statement list below.
-   switch child.(type){case *ast.CaseClause,*ast.CommClause:default:if !statements(q.List,child){return false}}
-  case *ast.CaseClause:if !statements(q.Body,child){return false}
-  case *ast.CommClause:
-   if !statements(q.Body,child){return false}
-   if child!=q.Comm&&!statement(q.Comm,true){return false}
-  case *ast.CallExpr:
-   operands:=append([]ast.Expr{q.Fun},q.Args...)
-   if !expressions(operands,child){return false}
-  case *ast.BinaryExpr:
-   if !expressions([]ast.Expr{q.X,q.Y},child){return false}
-  case *ast.IndexExpr:
-   if !expressions([]ast.Expr{q.X,q.Index},child){return false}
-  case *ast.SliceExpr:
-   if !expressions([]ast.Expr{q.X,q.Low,q.High,q.Max},child){return false}
-  case *ast.CompositeLit:
-   if !expressions(q.Elts,child){return false}
-  case *ast.KeyValueExpr:
-   if !expressions([]ast.Expr{q.Key,q.Value},child){return false}
-  case *ast.ReturnStmt:
-   if !expressions(q.Results,child){return false}
-  case *ast.ValueSpec:
-   if !expressions(q.Values,child){return false}
-  case *ast.AssignStmt:
-   // The actual lowerer stages left-side place operands, then
-   // evaluates source right sides, then performs assignment stores.
-   // Compare their checked runtime events, not delayed writes.
-   operands:=append(append([]ast.Expr(nil),q.Lhs...),q.Rhs...)
-   if !expressions(operands,child){return false}
-  case *ast.SendStmt:
-   if !expressions([]ast.Expr{q.Chan,q.Value},child){return false}
-  case *ast.IfStmt:
-   if child!=q.Init&&!statement(q.Init,true){return false}
-   if (child==q.Body||child==q.Else)&&!expression(q.Cond,true){return false}
-  case *ast.ForStmt:
-   if child!=q.Init&&!statement(q.Init,true){return false}
-   if (child==q.Body||child==q.Post)&&!expression(q.Cond,true){return false}
-  case *ast.RangeStmt:
-   if child==q.Body&&!expression(q.X,true){return false}
-  case *ast.SwitchStmt:
-   if child!=q.Init&&!statement(q.Init,true){return false}
-   if child==q.Body&&!expression(q.Tag,true){return false}
-  }
- }
- return true
+ o.body=typedIRInterfaceInventoryCloneBody(f)
+ // Presentation-specific metadata is not part of physical lowering
+ // chronology and cannot invalidate an otherwise identical body.
+ o.body.readableGlobalOrigin=nil
+ if b.receiverChronology==nil{b.receiverChronology=map[*IRFunction]*typedIRLoweredReceiverChronology{}}
+ b.receiverChronology[f]=o
+}
+
+// Rejoin the selected receiver to original source and the complete
+// original frame physical chronology. Independent receiver value/Place
+// and source-event proofs still run; this is the additional protection
+// against an intact local receiver window or a surrounding source store,
+// declaration, or conditional edge moved after real checked lowering.
+func typedIRCheckedLoweredReceiverChronology(ix *typedIRStaticCallableIndex,selected ast.Expr,ref typedIRCallableRef,ctor IRInstr,formation typedIRStaticCallablePosition)bool{
+ if ix==nil||ix.bindings==nil||ix.bindings.Graph==nil||ix.p==nil||ix.f==nil||ix.base==nil||selected==nil||
+    !ix.matches(ix.bindings,ix.f)||len(ctor.Results)!=1||len(ctor.Inputs)!=1||!ix.instructionAt(formation,ctor){return false}
+ b,p,f:=ix.bindings,ix.p,ix.f
+ o:=b.receiverChronology[f]
+ if o==nil||o.bindings!=b||o.program!=p||o.function!=f||o.instance!=b.Graph.Instance(f.Instance)||
+    o.source==nil||o.source!=ix.base.source||o.info==nil||o.info!=ix.base.source.Info||!ix.base.frame[selected]{return false}
+ source,inst,roots:=typedIRMethodSiteSourceRoots(b,f)
+ if source!=o.source||inst!=o.instance||!slices.Equal(roots,o.roots){return false}
+ row,ok:=o.sites[ctor.Results[0]]
+ if !ok||row.value!=ctor.Results[0]||row.receiver!=ctor.Inputs[0]||row.position!=formation||
+    row.expression!=selected||row.selector!=ast.Unparen(selected)||source.Info.Selections[row.selector]!=ref.Selection||
+    !typedIRSameBoundMethodRef(row.ref,ref){return false}
+ actual,ok:=b.Graph.Resolve(f.Instance,row.selector)
+ if !ok||!typedIRSameBoundMethodRef(actual,row.ref){return false}
+ for id,saved:=range o.symbols{if id==0||int(id)>=len(p.Symbols)||p.Symbols[id]!=saved{return false}}
+ physical:=*f;physical.readableGlobalOrigin=nil
+ return reflect.DeepEqual(physical,o.body)
 }

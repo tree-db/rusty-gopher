@@ -38,6 +38,8 @@ type irASTLower struct {
     placeTypes map[IRPlaceID]types.Type
     labels map[*types.Label]IRBlockID
     frames []irLowerFrame
+    receiverChronologySites map[IRValueID]typedIRLoweredReceiverSite
+    receiverChronologyInvalid bool
 }
 
 // Lower every checked function, in the deterministic program order. A
@@ -152,11 +154,13 @@ func lowerIRFunction(p *IRProgram,b *typedIRInstanceBindings,f *IRFunction)error
         // Retain the source interval receipt and omit no reachable tail.
         l.ret(proof.returned)
         if _,e:=typedIRCheckedConstantEarlyReturnIRFor(p,b,f);e!=nil{return e}
+        l.sealLoweredReceiverChronology()
         return nil
     }
     if f.InitOwner{l.packageInitializer()
     }else if callback!=nil{l.rangeBody(callback)
     }else{l.body(origin,body);captureTypedIRReadableGlobalOrigin(p,f)}
+    l.sealLoweredReceiverChronology()
     return nil
 }
 

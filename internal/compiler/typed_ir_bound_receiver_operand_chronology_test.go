@@ -3,6 +3,7 @@ package compiler
 import (
  "go/ast"
  "go/token"
+ "slices"
  "testing"
 )
 
@@ -245,4 +246,200 @@ func main(){
  if typedIRBoundSampledReceiverSourceStorage(fresh,row.ref,row.form,newForm){t.Fatal("whole original receiver window accepted before its prior source reassignment")}
  if edges,targets,ok:=typedIRRegionImmediateMethods(b);ok||edges!=nil||targets!=nil{t.Fatal("whole receiver hoist acquired ordinary method authority")}
  restore();if err:=verifyTypedIR(p);err!=nil{t.Fatal(err)};inspect()
+}
+
+// Actual post-lowering source counterfactuals. The original selected
+// receiver proof remains a real checked same-block source value/Place
+// after each local move; the new immutable lowering chronology receipt
+// independently recognizes that the original enclosing checked body
+// was modified. No claim that structural IR verification by itself can
+// classify source semantics or that every legal adjacent storage shape
+// is newly admitted by the ordinary region.
+func TestTypedIRBoundReceiverOriginalLoweringContextChronology(t *testing.T){
+ const prefix=`package main
+type Word int
+func(w Word) Read()int{return int(w)}
+func bump(w *Word)int{*w+=5;return int(*w)}
+func worker(out chan any){out<-uint16(21)}
+`
+ sources:=[]struct{name,source string}{
+  {"enclosing-multi-assignment",prefix+`func main(){
+ out:=make(chan any,1);go worker(out)
+ w:=Word(10);var f func()int
+ w,f=Word(2),w.Read
+ println(f(),w,(<-out).(uint16))
+}
+`},
+  {"grouped-var-spec",prefix+`func main(){
+ out:=make(chan any,1);go worker(out)
+ w:=Word(10)
+ var (
+  _ = bump(&w)
+  f = w.Read
+ )
+ println(f(),w,(<-out).(uint16))
+}
+`},
+  {"earlier-source-stores-same-formation",prefix+`func main(){
+ out:=make(chan any,1);go worker(out)
+ w:=Word(10)
+ w,w=Word(2),Word(3)
+ f:=w.Read
+ println(f(),w,(<-out).(uint16))
+}
+`},
+  {"switch-no-match-probe",`package main
+type Probe struct{trace []int}
+func(p Probe) Read()int{p.trace[0]++;return p.trace[0]}
+func gate()int{return 0}
+func worker(out chan any){out<-uint16(21)}
+func main(){
+ out:=make(chan any,1);go worker(out)
+ w:=Probe{trace:[]int{0}}
+ switch 0{case gate(),w.Read():}
+ println(w.trace[0],(<-out).(uint16))
+}
+`},
+ }
+ for _,tc:=range sources{t.Run(tc.name,func(t *testing.T){
+  p,b,_:=typedIRCheckedParentDynamicRegionCommand(t,tc.source)
+  entry:=p.Function(p.Entry);files:=newTypedIRRecursiveMethodFileIndex(p)
+  ix:=newTypedIRStaticCallableIndex(b,entry,files)
+  if entry==nil||ix==nil{t.Fatal("actual original checked method source frame missing")}
+  rows:=typedIRBoundOperandSourceTestSites(t,p,b,entry,ix)
+  if len(rows)!=1{t.Fatal("actual one source method formation expected")}
+  row:=rows[0]
+  lookup:=func(index *typedIRStaticCallableIndex)(ast.Expr,bool){
+   e,owner,_,ok:=index.base.sourceLookup(row.form.Span,func(expr ast.Expr)bool{
+    sel,yes:=ast.Unparen(expr).(*ast.SelectorExpr)
+    return yes&&sel.X==row.ref.ReceiverBase&&index.base.source.Info.Selections[sel]==row.ref.Selection
+   });return e,ok&&owner==index.base.source
+  }
+  selected,ok:=lookup(ix)
+  if !ok||!typedIRCheckedLoweredReceiverChronology(ix,selected,row.ref,row.form,row.at){
+   t.Fatal("actual immutable original receiver body/source chronology absent")
+  }
+  // Snapshot the complete actual physical row slices separately for
+  // exact restoration. Each mutant below moves real instructions and
+  // retains their original SSA values, types and original source spans.
+  original:=map[IRBlockID][]IRInstr{}
+  save:=func(id IRBlockID){if original[id]==nil{original[id]=slices.Clone(entry.Blocks[id].Instrs)}}
+  restore:=func(){for id,ins:=range original{entry.Blocks[id].Instrs=ins}}
+  defer restore()
+  switch tc.name{
+  case "enclosing-multi-assignment","earlier-source-stores-same-formation":
+   var assignment *ast.AssignStmt
+   ast.Inspect(entry.Body,func(n ast.Node)bool{
+    a,ok:=n.(*ast.AssignStmt)
+    if ok&&a.Tok==token.ASSIGN&&len(a.Lhs)==2&&len(a.Rhs)==2{
+     if assignment!=nil{t.Fatal("duplicate original multi-assignment")};assignment=a
+    };return true
+   })
+   if assignment==nil{t.Fatal("actual original multi-assignment missing")}
+   var stores []typedIRStaticCallablePosition
+   for _,physical:=range ix.checkedSourceOccurrences(p.SpanNode(assignment)){
+    if !physical.term&&physical.op==IRStore&&physical.span==p.SpanNode(assignment){stores=append(stores,physical.pos)}
+   }
+   if len(stores)!=2||stores[0].block!=row.at.block||stores[1].block!=row.at.block{
+    t.Fatal("actual two original independent assignment store rows missing")
+   }
+   if stores[0].index>stores[1].index{stores[0],stores[1]=stores[1],stores[0]}
+   block:=&entry.Blocks[row.at.block];save(block.ID);ins:=original[block.ID]
+   first,last:=stores[0].index,stores[1].index
+   lhs,ok:=ast.Unparen(assignment.Lhs[0]).(*ast.Ident);if !ok{t.Fatal("actual original source assignment target missing")}
+   object:=ix.base.source.Info.Uses[lhs]
+   op:=ins[first]
+   if len(op.Inputs)!=1||len(op.Places)!=1||p.Symbols[entry.Places[op.Places[0]].Symbol].Object!=object{
+    t.Fatal("actual selected original assignment store root differs")
+   }
+   if tc.name=="enclosing-multi-assignment"{
+    if first<=row.at.index||!ix.dominates(ix.positions[op.Inputs[0]],row.sampled){t.Fatal("actual original no-write-before-receiver staging missing")}
+    moved:=append([]IRInstr(nil),ins[:row.sampled.index]...)
+    moved=append(moved,op);moved=append(moved,ins[row.sampled.index:first]...);moved=append(moved,ins[first+1:]...)
+    block.Instrs=moved
+   }else{
+    // Two original stores to the same checked source object execute
+    // after both RHS operands. Reverse only these independent valid
+    // writes, leaving receiver producer and formation at exactly the
+    // original physical positions. This requires whole body custody,
+    // not merely a snapshot of the MethodRef's own row number.
+    second:=ins[last]
+    if last>=row.sampled.index||len(second.Inputs)!=1||len(second.Places)!=1||
+       entry.Places[second.Places[0]].Symbol!=entry.Places[op.Places[0]].Symbol||
+       op.Inputs[0]==second.Inputs[0]||!ix.dominates(ix.positions[second.Inputs[0]],stores[0]){
+     t.Fatal("actual same-symbol two original ordered writes differ")
+    }
+    changed:=slices.Clone(ins);changed[first],changed[last]=changed[last],changed[first];block.Instrs=changed
+   }
+  case "grouped-var-spec":
+   var bump *ast.CallExpr
+   ast.Inspect(entry.Body,func(n ast.Node)bool{
+    ce,ok:=n.(*ast.CallExpr)
+    if ok{if id,yes:=ast.Unparen(ce.Fun).(*ast.Ident);yes&&id.Name=="bump"{if bump!=nil{t.Fatal("duplicate bump")};bump=ce}}
+    return true
+   })
+   if bump==nil{t.Fatal("actual original preceding var spec invocation missing")}
+   var at typedIRStaticCallablePosition
+   for _,physical:=range ix.checkedSourceOccurrences(p.SpanNode(bump)){
+    if !physical.term&&physical.op==IRCall&&physical.span==p.SpanNode(bump){
+     if at.block!=0{t.Fatal("duplicate original preceding spec actual call")};at=physical.pos
+    }
+   }
+   if at.block!=row.at.block||at.index>=row.sampled.index{t.Fatal("actual preceding var spec and receiver order differs")}
+   block:=&entry.Blocks[at.block];save(block.ID);ins:=original[block.ID]
+   moved:=append([]IRInstr(nil),ins[row.sampled.index:row.at.index+1]...)
+   changed:=append([]IRInstr(nil),ins[:at.index]...)
+   changed=append(changed,moved...);changed=append(changed,ins[at.index:row.sampled.index]...);changed=append(changed,ins[row.at.index+1:]...)
+   block.Instrs=changed
+  case "switch-no-match-probe":
+   use:=ix.base.uses[row.form.Results[0]]
+   if use.forbidden||use.calls!=1||use.block!=row.at.block||use.index!=row.at.index+1||len(use.consumer.Inputs)!=0{
+    t.Fatal("actual original second probe's no-argument MethodRef and invocation differ")
+   }
+   var preceding IRBlockID
+   for _,block:=range entry.Blocks[1:]{
+    term:=block.Term
+    if term.Kind==IRBranch&&len(term.Targets)==2&&term.Targets[1]==row.at.block{
+     if preceding!=0{t.Fatal("duplicate preceding switch no-match edge")};preceding=block.ID
+    }
+   }
+   if preceding==0||preceding==row.at.block{t.Fatal("actual preceding no-match switch probe missing")}
+   save(preceding);save(row.at.block)
+   first,second:=original[preceding],original[row.at.block]
+   moved:=slices.Clone(second[row.sampled.index:use.index+1])
+   entry.Blocks[preceding].Instrs=append(slices.Clone(first),moved...)
+   entry.Blocks[row.at.block].Instrs=append(slices.Clone(second[:row.sampled.index]),second[use.index+1:]...)
+  default:t.Fatal("unexpected chronology test")
+  }
+  if err:=verifyTypedIR(p);err!=nil{t.Fatal("actual source-context adversary must remain verifier-valid",err)}
+  fresh:=newTypedIRStaticCallableIndex(b,entry,files)
+  if fresh==nil{t.Fatal("actual displaced source frame missing")}
+  form:=fresh.positions[row.form.Results[0]];at:=fresh.positions[row.form.Inputs[0]]
+  sample,ok:=fresh.producer(row.form.Inputs[0]);expr,sourceOK:=lookup(fresh)
+  if !ok||!sourceOK||expr!=selected||!fresh.instructionAt(form,row.form)||sample.Op!=IRLoad||len(sample.Places)!=1||
+     at.block!=form.block||at.index+1!=form.index{
+   t.Fatal("actual source receiver and MethodRef window did not remain intact")
+  }
+  proved:=map[typedIRStaticCallablePosition]bool{}
+  proof:=&typedIRExplicitReceiverStorage{b:b,p:p,f:entry,index:fresh,source:fresh.base.source,operandBlock:at.block,
+   activeValues:map[IRValueID]bool{},activePlaces:map[IRPlaceID]bool{},authenticated:proved}
+  if !proof.place(row.ref.ReceiverBase,sample.Places[0],row.ref.DeclaredReceiver,at,0){t.Fatal("actual original receiver source Place should independently remain valid")}
+  proved[at]=true
+  if len(proved)!=1||!typedIRBoundReceiverExactSourceRows(fresh,row.ref.ReceiverBase,form,proved){
+   t.Fatal("actual unchanged direct receiver producer/source footprint differs")
+  }
+  if tc.name=="earlier-source-stores-same-formation"&&form!=row.at{t.Fatal("actual whole-body control unexpectedly moves the MethodRef formation")}
+  if typedIRCheckedLoweredReceiverChronology(fresh,expr,row.ref,row.form,form)||
+     typedIRBoundSampledReceiverSourceStorage(fresh,row.ref,row.form,form){
+   t.Fatal("changed enclosing original source lowering chronology gained receiver authority")
+  }
+  restore();if err:=verifyTypedIR(p);err!=nil{t.Fatal(err)}
+  restored:=newTypedIRStaticCallableIndex(b,entry,files)
+  if restored==nil{t.Fatal("restored actual checked source frame missing")}
+  originalSource,ok:=lookup(restored)
+  if !ok||!typedIRCheckedLoweredReceiverChronology(restored,originalSource,row.ref,row.form,row.at)||
+     !typedIRBoundSampledReceiverSourceStorage(restored,row.ref,row.form,row.at){
+   t.Fatal("actual original whole-body source chronology did not restore")
+  }
+ })}
 }
