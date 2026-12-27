@@ -16,6 +16,8 @@ func Cross()(a,b int){return b+1,a+2}
 func Mixed(flag bool,n int)(a int,b bool){if flag{return n+1,false};return n-1,true}
 func Triple(n int,flag bool)(a int,b bool,c int){return n,flag,n+1}
 func Folded(n int)(a,b int){return n+(1+2),3*4}
+func Unary(n int,flag bool)(a int,b bool){return -n,!flag}
+func FoldedUnary(n int)(a,b int){return n+(-2),-(3*4)}
 func Mark(n int)int{print(n);return n}
 func PairEffect(n int)(a,b int){return Mark(n+1),Mark(n+2)}
 func First()int{print(1);return 2}
@@ -28,7 +30,7 @@ func Bare(n int)(a,b int){a=n;b=n+1;return}
 func Assigned(n int)(a,b int){a=n;b=n+1;return b,a}
 func Tuple()(a,b int){return Cross()}
 func FloatPair(n int)(a int,b float64){return n,2.5}
-func main(){x,y:=Cross();println(x,y);m,k:=Mixed(true,4);println(m,k);a,b,c:=Triple(3,true);println(a,b,c);x,y=PairEffect(3);println(x,y);x,y=NestedEffect();println(x,y);x,y=Preceding();println(x,y);s,q:=Short(true);println(s,q);x,y=Bare(5);println(x,y);x,y=Assigned(6);println(x,y);x,y=Folded(2);println(x,y);x,y=Tuple();println(x,y);z,f:=FloatPair(2);println(z,f)}
+func main(){x,y:=Cross();println(x,y);m,k:=Mixed(true,4);println(m,k);a,b,c:=Triple(3,true);println(a,b,c);x,y=PairEffect(3);println(x,y);x,y=NestedEffect();println(x,y);x,y=Preceding();println(x,y);s,q:=Short(true);println(s,q);x,y=Bare(5);println(x,y);x,y=Assigned(6);println(x,y);x,y=Folded(2);println(x,y);x,y=FoldedUnary(3);println(x,y);m,k=Unary(3,true);println(m,k);x,y=Tuple();println(x,y);z,f:=FloatPair(2);println(z,f)}
 `
  profiles:=[]struct{locals,modules bool}{{false,false},{true,false},{false,true},{true,true}}
  var programs []*IRProgram
@@ -43,7 +45,7 @@ func main(){x,y:=Cross();println(x,y);m,k:=Mixed(true,4);println(m,k);a,b,c:=Tri
   if !bytes.Equal(prior.Compiler.files["go2rust-manifest.json"],p.Compiler.files["go2rust-manifest.json"]){t.Fatal("actual source ownership changed")}
  }
  for _,row:=range []struct{name string;slots,returns int}{
-  {"Cross",2,1},{"Mixed",2,2},{"Triple",3,1},{"Folded",2,1},{"PairEffect",2,1},{"NestedEffect",2,1},{"Preceding",2,1},{"Short",0,0},{"Bare",0,0},{"Assigned",0,0},{"Tuple",0,0},{"FloatPair",0,0},
+  {"Cross",2,1},{"Mixed",2,2},{"Triple",3,1},{"Folded",2,1},{"Unary",2,1},{"FoldedUnary",2,1},{"PairEffect",2,1},{"NestedEffect",2,1},{"Preceding",2,1},{"Short",0,0},{"Bare",0,0},{"Assigned",0,0},{"Tuple",0,0},{"FloatPair",0,0},
  }{
   fn:=readableStraightActualFunction(t,p,row.name)
   r:=typedIRReadableNamedResultReceiptFor(p,fn)
@@ -173,6 +175,42 @@ func main(){x,y:=Cross();println(x,y);m,k:=Mixed(true,4);println(m,k);a,b,c:=Tri
  refused=!fn.readableGlobalOrigin.valid(p,fn)&&typedIRReadableNamedResultSourceReceiptFor(p,fn)==nil&&typedIRReadableNamedResultReceiptFor(p,fn)==nil&&typedIRReadableRegions(p,fn,owner)==nil
  block.Instrs[operatorIndex].Token=token.ADD
  if verification!=nil||!refused||!receipt.valid(p,fn)||typedIRReadableRegions(p,fn,owner)==nil{t.Fatal("different physical binary operator retained authority",verification)}
+ // The same checked operator join covers nonconstant scalar unary
+ // values. Source-only and physical-only same-typed +/- mutations
+ // are independently refused without changing the original source.
+ unaryFn:=readableStraightActualFunction(t,p,"Unary")
+ unaryReceipt:=typedIRReadableNamedResultReceiptFor(p,unaryFn)
+ if unaryReceipt==nil||len(unaryReceipt.terms)!=1{t.Fatal("missing actual unary vector receipt")}
+ var unaryReturn *ast.ReturnStmt
+ ast.Inspect(unaryFn.Body,func(node ast.Node)bool{
+  if r,ok:=node.(*ast.ReturnStmt);ok{if unaryReturn!=nil{t.Fatal("multiple actual unary returns")};unaryReturn=r}
+  return true
+ })
+ if unaryReturn==nil||len(unaryReturn.Results)!=2{t.Fatal("missing actual checked unary operands")}
+ checkedUnary,ok:=ast.Unparen(unaryReturn.Results[0]).(*ast.UnaryExpr)
+ if !ok||checkedUnary.Op!=token.SUB{t.Fatal("missing actual original checked unary negation")}
+ checkedUnary.Op=token.ADD
+ physicalUnchanged=unaryFn.readableGlobalOrigin.valid(p,unaryFn)
+ refused=typedIRReadableNamedResultSourceReceiptFor(p,unaryFn)==nil&&typedIRReadableNamedResultReceiptFor(p,unaryFn)==nil&&!unaryReceipt.valid(p,unaryFn)
+ checkedUnary.Op=token.SUB
+ if !physicalUnchanged||!refused||!unaryReceipt.valid(p,unaryFn){t.Fatal("different actual checked unary token retained authority")}
+ var unaryBlock *IRBlock
+ unaryIndex:=-1
+ unarySpan:=p.Span(unaryFn.File,checkedUnary)
+ for i:=range unaryFn.Blocks{
+  for index,op:=range unaryFn.Blocks[i].Instrs{
+   if op.Op==IRUnary&&op.Span==unarySpan{
+    if unaryBlock!=nil||op.Token!=token.SUB{t.Fatal("different actual physical unary negation")}
+    unaryBlock=&unaryFn.Blocks[i];unaryIndex=index
+   }
+  }
+ }
+ if unaryBlock==nil{t.Fatal("missing actual physical unary producer")}
+ unaryBlock.Instrs[unaryIndex].Token=token.ADD
+ verification=verifyTypedIR(p)
+ refused=!unaryFn.readableGlobalOrigin.valid(p,unaryFn)&&typedIRReadableNamedResultSourceReceiptFor(p,unaryFn)==nil&&typedIRReadableNamedResultReceiptFor(p,unaryFn)==nil&&typedIRReadableRegions(p,unaryFn,owner)==nil
+ unaryBlock.Instrs[unaryIndex].Token=token.SUB
+ if verification!=nil||!refused||!unaryReceipt.valid(p,unaryFn)||typedIRReadableRegions(p,unaryFn,owner)==nil{t.Fatal("different physical unary token retained authority",verification)}
  // Now the effectful calls are nested below arithmetic, so their
  // relative order can change without changing the final RHS def order.
  nested:=readableStraightActualFunction(t,p,"NestedEffect")
