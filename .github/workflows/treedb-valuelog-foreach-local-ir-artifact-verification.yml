@@ -1,0 +1,71 @@
+name: Retained valuelog ForEachSubIndexPtr local IR verification
+on:
+  pull_request:
+    paths:
+      - '.github/workflows/treedb-valuelog-foreach-local-ir-artifact-verification.yml'
+      - 'scripts/verify/verify-treedb-valuelog-foreach-local-ir-artifact.py'
+permissions:
+  contents: read
+  actions: read
+concurrency:
+  group: valuelog-foreach-local-ir-artifact-verification-${{ github.event.pull_request.number }}
+  cancel-in-progress: false
+jobs:
+  retained-local-ir-verification:
+    name: Optional / retained pinned valuelog ForEachSubIndexPtr local IR verification
+    if: ${{ github.head_ref == 'generic/treedb-valuelog-foreach-local-ir-artifact-verification' && github.event.pull_request.head.repo.full_name == github.repository }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          persist-credentials: false
+          fetch-depth: 2
+      - name: Authenticate exact prior source proof and artifact-only verifier
+        shell: bash
+        env:
+          EVENT_HEAD: ${{ github.event.pull_request.head.sha }}
+        run: |
+          set -euo pipefail
+          export GIT_NO_REPLACE_OBJECTS=1
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          test "$(git rev-parse HEAD^1)" = '3dc767ef5133004210a7abda8cdc620e73162148'
+          test "$(git rev-parse HEAD^1^{tree})" = 'b4cbe7d57565a6f5667bfe0d5c15202127f7082f'
+          test "$(git rev-parse HEAD^2)" = "$EVENT_HEAD"
+          test "$(git rev-parse HEAD^{tree})" = "$(git rev-parse "$EVENT_HEAD^{tree}")"
+          test "$(git diff --name-only --no-renames HEAD^1 HEAD | LC_ALL=C sort)" = "$(printf '%s\n' '.github/workflows/treedb-valuelog-foreach-local-ir-artifact-verification.yml' 'scripts/verify/verify-treedb-valuelog-foreach-local-ir-artifact.py' | LC_ALL=C sort)"
+          test "$(git hash-object scripts/verify/verify-treedb-valuelog-foreach-local-ir-artifact.py)" = '7f74b679c75d621ea6e77be8380457bbbc492609'
+          test "$(git hash-object scripts/verify/qualify-treedb-valuelog-foreach-local-ir.py)" = '528c3f714e64b864c7acd7ce50be2a73090a72cd'
+          test -z "$(git status --porcelain=v1 --untracked-files=all)"
+      - name: Retrieve only the exact finalized first original source artifact
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          artifact="$RUNNER_TEMP/valuelog-foreach-local-ir-source-first.zip"
+          test ! -e "$artifact"
+          curl --fail --silent --show-error --location --max-time 180 \
+            -H "Authorization: Bearer $GH_TOKEN" -H 'Accept: application/vnd.github+json' \
+            'https://api.github.com/repos/tree-db/rusty-gopher/actions/artifacts/17982357955/zip' \
+            -o "$artifact"
+          test "$(wc -c < "$artifact")" = 1437135
+          test "$(sha256sum "$artifact" | cut -d ' ' -f 1)" = '2fbc346fe8b1e891585fe24303d6f591fe5702117a88d72b9707c358c56adb9e'
+      - name: Verify only retained exact checked local diagnostics
+        shell: bash
+        run: |
+          set -euo pipefail
+          proof="$RUNNER_TEMP/valuelog-foreach-local-ir-verification"
+          test ! -e "$proof"
+          python3 -IB scripts/verify/verify-treedb-valuelog-foreach-local-ir-artifact.py \
+            --artifact "$(realpath "$RUNNER_TEMP/valuelog-foreach-local-ir-source-first.zip")" --out "$proof"
+          test -f "$proof/RESULT.json"
+      - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f
+        if: success()
+        with:
+          name: retained-original-valuelog-foreach-local-ir-verification
+          retention-days: 14
+          if-no-files-found: error
+          path: |
+            ${{ runner.temp }}/valuelog-foreach-local-ir-verification/RESULT.json
+            ${{ runner.temp }}/valuelog-foreach-local-ir-verification/diagnostics.json
