@@ -29,9 +29,9 @@ func worker(out chan any){out<-uint16(21)}
   expression:="("+shape.receiver+")"
   var use string
   switch mode{
-  case "bound":use:="result:="+expression+".Read(1);bound:=trace[0]"
-  case "stored":use:="keep:="+expression+".Read;bound:=trace[0];a=!a;result:=keep(1)"
-  case "explicit":use:="result:=Flag.Read("+expression+",1);bound:=trace[0]"
+  case "bound":use="result:="+expression+".Read(1);bound:=trace[0]"
+  case "stored":use="keep:="+expression+".Read;bound:=trace[0];a=!a;result:=keep(1)"
+  case "explicit":use="result:=Flag.Read("+expression+",1);bound:=trace[0]"
   }
   sourceText:=prefix+"func main(){trace:=[]int{0};"+shape.init+";"+use+
    ";out:=make(chan any,1);go worker(out);println(result,bound,trace[0],bool(a),bool(b),bool(c),(<-out).(uint16))}\n"
