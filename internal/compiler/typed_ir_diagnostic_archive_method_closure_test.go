@@ -188,3 +188,27 @@ func (p *Owner) C(){p.B()}
     row.Selection[0]++
     if typedIRArchiveClosureSelectionMatches(actual,row){t.Fatal("different exact selection index admitted")}
 }
+
+func TestTypedIRArchiveClosureSyntheticSymbolBijection(t *testing.T){
+    p:=&IRProgram{Symbols:make([]IRSymbol,3)}
+    frame:=&IRFunction{Package:1,File:1}
+    source:=IRSpan{File:1,Start:10,End:20}
+    actual:=p.NewTemp(frame,1,source)
+    old:=IRSymbolID(7)
+    span:=typedIRArchiveLocalIRSpan{Known:true,Start:10,End:20}
+    j:=&typedIRArchiveClosureSymbolRejoin{}
+    if e:=j.match(p,frame,old,"tmp_7",actual,span);e!=nil{t.Fatal(e)}
+    if e:=j.match(p,frame,old,"tmp_7",actual,span);e!=nil{t.Fatal("different same temporary correspondence",e)}
+    if e:=j.match(p,frame,8,"tmp_8",actual,span);e==nil{t.Fatal("two distinct old temporaries merged")}
+    another:=p.NewTemp(frame,1,source)
+    if e:=j.match(p,frame,old,"tmp_7",another,span);e==nil{t.Fatal("one prior temporary split")}
+    if e:=(&typedIRArchiveClosureSymbolRejoin{}).match(p,frame,old,"tmp_7",actual,typedIRArchiveLocalIRSpan{Known:true,Start:11,End:20});e==nil{
+        t.Fatal("wrong actual temporary source accepted")
+    }
+    pkg:=types.NewPackage("example.test/checked","checked")
+    obj:=types.NewVar(token.NoPos,pkg,"tmp_7",types.Typ[types.Int])
+    checked:=IRSymbolID(len(p.Symbols))
+    p.Symbols=append(p.Symbols,IRSymbol{ID:checked,Name:obj.Name(),Object:obj,Type:1,Package:1,Kind:IRSymbolVar,Span:source})
+    if e:=(&typedIRArchiveClosureSymbolRejoin{}).match(p,frame,old,"tmp_7",checked,span);e!=nil{t.Fatal(e)}
+    if e:=(&typedIRArchiveClosureSymbolRejoin{}).match(p,frame,8,"tmp_8",checked,span);e==nil{t.Fatal("source spelling treated as synthetic")}
+}

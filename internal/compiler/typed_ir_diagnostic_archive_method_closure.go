@@ -548,6 +548,44 @@ func typedIRArchiveVerifyMethodClosure(p *IRProgram,b *typedIRInstanceBindings,f
             NilReturnBlock:nb,NilReturnValue:nr.Inputs[0]}},nil
 }
 
+// The checked singleton and two-method graphs have separate symbol ID
+// spaces. Rejoin them bijectively; only compiler-created actual temporary
+// Vars have ID-derived names. Never normalize a checked source object
+// merely because its user-authored spelling resembles tmp_N.
+type typedIRArchiveClosureSymbolRejoin struct{
+    forward map[IRSymbolID]IRSymbolID
+    reverse map[IRSymbolID]IRSymbolID
+}
+func typedIRArchiveClosureRejoinSpan(f *IRFunction,s IRSpan)typedIRArchiveLocalIRSpan{
+    if s.File==0{return typedIRArchiveLocalIRSpan{}}
+    if s.File!=f.File{return typedIRArchiveLocalIRSpan{Known:true,Start:-1,End:-1}}
+    return typedIRArchiveLocalIRSpan{Known:true,Start:s.Start,End:s.End}
+}
+func (j *typedIRArchiveClosureSymbolRejoin) match(p *IRProgram,f *IRFunction,oldID IRSymbolID,oldName string,
+    newID IRSymbolID,source typedIRArchiveLocalIRSpan)error{
+    fail:=func(reason string)error{return fmt.Errorf("child symbol correspondence (%d,%d): %s",oldID,newID,reason)}
+    if oldID==0||newID==0{
+        if oldID==0&&newID==0&&oldName==""{return nil}
+        return fail("different absent symbol")
+    }
+    if j==nil||p==nil||f==nil||int(newID)>=len(p.Symbols)||p.Symbols[newID].ID!=newID{return fail("different actual symbol identity")}
+    actual:=p.Symbols[newID]
+    if actual.Object==nil{
+        if actual.Kind!=IRSymbolVar||actual.Global||actual.External||actual.Package!=f.Package||
+            actual.Name!=fmt.Sprintf("tmp_%d",newID)||oldName!=fmt.Sprintf("tmp_%d",oldID)||
+            !source.Known||typedIRArchiveClosureRejoinSpan(f,actual.Span)!=source{
+            return fail("different canonical compiler temporary origin/name/span")
+        }
+    }else if actual.Name!=oldName||actual.Object.Name()!=oldName{
+        return fail("different actual checked source object name")
+    }
+    if j.forward==nil{j.forward=map[IRSymbolID]IRSymbolID{};j.reverse=map[IRSymbolID]IRSymbolID{}}
+    if before:=j.forward[oldID];before!=0&&before!=newID{return fail("old symbol rejoined to two actual objects")}
+    if before:=j.reverse[newID];before!=0&&before!=oldID{return fail("distinct old symbols merged into one actual object")}
+    j.forward[oldID]=newID;j.reverse[newID]=oldID
+    return nil
+}
+
 // The child is independently locally proved first. Rejoin its actual physical
 // body in the new two-method graph; per-frame SSA/place/block IDs, source
 // spans, typed operations, and descriptor return remain exact. Instance-local
@@ -560,11 +598,8 @@ func typedIRArchiveClosureChildRejoin(p *IRProgram,f *IRFunction,proof *typedIRA
         len(proof.ReturnedReceiverDescriptors)!=1||proof.Receiver==nil||len(proof.FormalRows)!=1{
         return fail("receipt extent")
     }
-    span:=func(s IRSpan)typedIRArchiveLocalIRSpan{
-        if s.File==0{return typedIRArchiveLocalIRSpan{}}
-        if s.File!=f.File{return typedIRArchiveLocalIRSpan{Known:true,Start:-1,End:-1}}
-        return typedIRArchiveLocalIRSpan{Known:true,Start:s.Start,End:s.End}
-    }
+    span:=func(s IRSpan)typedIRArchiveLocalIRSpan{return typedIRArchiveClosureRejoinSpan(f,s)}
+    symbols:=&typedIRArchiveClosureSymbolRejoin{}
     display:=func(id IRTypeID)(string,error){
         if id==0||int(id)>=len(p.Types)||p.Types[id].ID!=id{return "",fail("type identity")}
         t:=p.Types[id]
@@ -582,29 +617,25 @@ func typedIRArchiveClosureChildRejoin(p *IRProgram,f *IRFunction,proof *typedIRA
         }
         return "range_state<"+names[0]+","+names[1]+","+names[2]+">",nil
     }
-    symbolName:=func(id IRSymbolID)(string,error){
-        if id==0{return "",nil}
-        if int(id)>=len(p.Symbols)||p.Symbols[id].ID!=id{return "",fail("symbol identity")}
-        return p.Symbols[id].Name,nil
-    }
     for i,value:=range f.Values[1:]{
         row:=proof.ValueRows[i];typ,e:=display(value.Type);if e!=nil{return e}
         if row.ID!=value.ID||row.Type!=typ||row.Span!=span(value.Span){return fail("typed value/source")}
     }
     for i,place:=range f.Places[1:]{
         row:=proof.PlaceRows[i];typ,e:=display(place.Type);if e!=nil{return e}
-        name:=""
         if place.Kind==IRPlaceSymbol{
             if place.Symbol==0||int(place.Symbol)>=len(p.Symbols)||p.Symbols[place.Symbol].Global{return fail("global storage")}
-            name,e=symbolName(place.Symbol);if e!=nil{return e}
-        }
+        }else if place.Symbol!=0||row.Symbol!=0{return fail("unexpected symbol on nonsymbol child place")}
+        if e:=symbols.match(p,f,row.Symbol,row.Name,place.Symbol,row.Span);e!=nil{return e}
         if p.Types[place.Type].Go==nil{return fail("synthetic place type")}
         array,ok:=types.Unalias(p.Types[place.Type].Go).Underlying().(*types.Array)
         if ok!=(row.ArrayLength!=nil)||ok&&array.Len()!=*row.ArrayLength||row.ID!=place.ID||
-            row.Type!=typ||row.Kind!=typedIRArchiveLocalPlaceName(place.Kind)||row.Name!=name||
+            row.Type!=typ||row.Kind!=typedIRArchiveLocalPlaceName(place.Kind)||
             row.Parent!=place.Parent||row.Base!=place.Base||row.Index!=place.Index||!slices.Equal(row.Field,place.Field)||
-            row.Span!=span(place.Span)||(row.Symbol==0)!=(place.Symbol==0){
-            return fail("typed source place/receiver ancestry")
+            row.Span!=span(place.Span){
+            return fail(fmt.Sprintf("typed source place %d/receiver ancestry: kind=%t type=%t span=%t parent/base/index=%t field=%t",
+                place.ID,row.Kind==typedIRArchiveLocalPlaceName(place.Kind),row.Type==typ,row.Span==span(place.Span),
+                row.Parent==place.Parent&&row.Base==place.Base&&row.Index==place.Index,slices.Equal(row.Field,place.Field)))
         }
     }
     instruction,branch,jump,ret:=0,0,0,0
@@ -614,7 +645,7 @@ func typedIRArchiveClosureChildRejoin(p *IRProgram,f *IRFunction,proof *typedIRA
             row:=proof.InstructionRows[instruction];instruction++
             typ:="";var e error
             if op.Type!=0{typ,e=display(op.Type);if e!=nil{return e}}
-            name,e:=symbolName(op.Symbol);if e!=nil{return e}
+            if e:=symbols.match(p,f,row.Symbol,row.Name,op.Symbol,row.Span);e!=nil{return e}
             tok,scalar:="",""
             if op.Token!=token.ILLEGAL{tok=op.Token.String()}
             if op.Op==IRConst&&op.Constant!=nil{
@@ -624,11 +655,11 @@ func typedIRArchiveClosureChildRejoin(p *IRProgram,f *IRFunction,proof *typedIRA
                 case constant.Bool:scalar=strconv.FormatBool(constant.BoolVal(op.Constant))
                 }
             }
-            if row.Block!=block.ID||row.Index!=index||row.Op!=typedIRArchiveLocalOpName(op.Op)||row.Type!=typ||row.Name!=name||
-                (row.Symbol==0)!=(op.Symbol==0)||!slices.Equal(row.Inputs,op.Inputs)||!slices.Equal(row.Results,op.Results)||
+            if row.Block!=block.ID||row.Index!=index||row.Op!=typedIRArchiveLocalOpName(op.Op)||row.Type!=typ||
+                !slices.Equal(row.Inputs,op.Inputs)||!slices.Equal(row.Results,op.Results)||
                 !slices.Equal(row.Places,op.Places)||row.BoundMask!=op.BoundMask||row.Token!=tok||row.ScalarConstant!=scalar||
                 row.Instance!=0||!slices.Equal(row.FieldPath,op.FieldPath)||row.Span!=span(op.Span){
-                return fail("typed operation/source/value/place")
+                return fail(fmt.Sprintf("typed operation/source/value/place at block %d instruction %d",block.ID,index))
             }
         }
         term:=block.Term
