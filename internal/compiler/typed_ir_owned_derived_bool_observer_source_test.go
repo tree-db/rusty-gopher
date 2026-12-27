@@ -4,6 +4,7 @@ import (
     "go/types"
     "os"
     "path/filepath"
+    "strings"
     "testing"
 )
 
@@ -19,6 +20,17 @@ type Observation interface { Healthy() bool }
 type Child struct { parent *Owner; visible bool; problem error; shadow bool; alternate error }
 func NewOwner(n int)(*Owner,error){return &Owner{serial:n},nil}
 func (p *Owner) Open(visible bool)(Observation,error){
+    var spare *Owner
+    _=spare
+    return &Child{parent:p,visible:visible},nil
+}
+func (p *Owner) Rebound(visible bool)(Observation,error){
+    p=nil
+    return &Child{parent:p,visible:visible},nil
+}
+func (p *Owner) Addressed(visible bool)(Observation,error){
+    slot:=&p
+    *slot=nil
     return &Child{parent:p,visible:visible},nil
 }
 func (c *Child) Healthy()bool{return c.visible&&c.problem==nil}
@@ -28,7 +40,9 @@ func main(){
     b,f:=NewOwner(7)
     x,g:=a.Open(true)
     y,h:=b.Open(false)
-    println(e==nil,f==nil,g==nil,h==nil,x.Healthy(),y.Healthy())
+    r,_:=a.Rebound(true)
+    s,_:=b.Addressed(false)
+    println(e==nil,f==nil,g==nil,h==nil,x.Healthy(),y.Healthy(),r.Healthy(),s.Healthy())
 }
 `
     for name,data:=range map[string]string{"go.mod":"module example.test/ordinary-owned-bool-observer\n\ngo 1.26.0\n","main.go":source}{
@@ -126,6 +140,52 @@ func main(){
             t.Fatal(label,"unproved source owner field binding admitted",got,e)
         }
     }
+    // The older object-name capture theorem accepts these legal
+    // source initializers; the incoming value receipt must not.
+    for _,name:=range []string{"Rebound","Addressed"}{
+        bad:=build(owner,method(owner,name),"derive_owned_interface",child)
+        got,e:=typedIROwnedLifecycleDirectParentCapture(p,bad)
+        if e!=nil||got!=record.Field(0){t.Fatal("actual source still names the original receiver",name,got,e)}
+        if observed,e:=typedIROwnedDerivedBoolObserverSource(p,q,ac,bad,ao,methods,fields);
+            observed!=nil||e==nil||!strings.Contains(e.Error(),"receiver source use outside exact incoming parent initializers"){
+            t.Fatal("actual reassigned/address-taken incoming receiver cannot certify",name,observed,e)
+        }
+    }
+    // A verifier-valid same-type physical load redirect also cannot
+    // turn a local nil pointer into the incoming original parent.
+    deriveFrame:=p.Function(deriveSymbol)
+    if deriveFrame==nil{t.Fatal("actual positive derive frame")}
+    var spare IRSymbolID
+    for _,id:=range deriveFrame.Locals{if obj,ok:=p.Symbols[id].Object.(*types.Var);ok&&obj.Name()=="spare"{spare=id}}
+    if spare==0{t.Fatal("actual same-typed private distractor")}
+    var sparePlace IRPlaceID
+    for _,place:=range deriveFrame.Places[1:]{if place.Kind==IRPlaceSymbol&&place.Symbol==spare{sparePlace=place.ID;break}}
+    var receiverLoad *IRInstr
+    for bi:=range deriveFrame.Blocks{for at:=range deriveFrame.Blocks[bi].Instrs{
+        op:=&deriveFrame.Blocks[bi].Instrs[at]
+        if op.Op==IRLoad&&len(op.Places)==1&&deriveFrame.Places[op.Places[0]].Symbol==deriveFrame.Receiver{
+            if receiverLoad!=nil{t.Fatal("actual sole original receiver load")}
+            receiverLoad=op
+        }
+    }}
+    if sparePlace==0||receiverLoad==nil{t.Fatal("actual checked incoming and distractor pointer places")}
+    saved:=receiverLoad.Places[0];receiverLoad.Places[0]=sparePlace
+    if e:=verifyTypedIR(p);e!=nil{receiverLoad.Places[0]=saved;t.Fatal("actual same-type physical mutation must remain verifier-valid",e)}
+    badPhysical,badErr:=typedIROwnedDerivedBoolObserverSource(p,q,ac,ad,ao,methods,fields)
+    receiverLoad.Places[0]=saved
+    if badPhysical!=nil||badErr==nil||!strings.Contains(badErr.Error(),"actual original parent receiver slot provenance"){
+        t.Fatal("actual physical substitute parent refused",badPhysical,badErr)
+    }
+    if e:=verifyTypedIR(p);e!=nil{t.Fatal("actual restored source frame",e)}
+    // Structural ancestry is likewise not a second approved receiver
+    // place. This deliberately malformed metadata control makes no
+    // verifier-valid claim; restore before the ordinary positive.
+    extra:=&deriveFrame.Places[sparePlace]
+    savedParent:=extra.Parent;extra.Parent=saved
+    badAncestry,ancestryErr:=typedIROwnedDerivedBoolObserverSource(p,q,ac,ad,ao,methods,fields)
+    extra.Parent=savedParent
+    if badAncestry!=nil||ancestryErr==nil{t.Fatal("alternate physical receiver place ancestry admitted",badAncestry,ancestryErr)}
+    if e:=verifyTypedIR(p);e!=nil{t.Fatal("actual restored source place ancestry",e)}
     wrong:=append([]typedIROwnedObserverFieldBinding(nil),fields...)
     wrong[0].Field=record.Field(3);wrong[0].Ordinal=3
     check("different same-typed bool source field",ac,ad,ao,methods,wrong)
