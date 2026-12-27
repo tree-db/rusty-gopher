@@ -239,7 +239,8 @@ func(m *typedIRReadableModuleEmission) finish(rootPath,root string,out map[strin
 	for path:=range out{if !expected[path]{assets=append(assets,path)}}
 	final,err:=planTypedIRReadableModules(m.program,m.bindings,runtimeNames,assets)
 	if err!=nil{return err}
-	if final.program!=m.program||m.plan.program!=m.program||!reflect.DeepEqual(final.declarations,m.plan.declarations)||
+	if final.program!=m.program||m.plan.program!=m.program||final.bindings!=m.bindings||m.plan.bindings!=m.bindings||
+		!reflect.DeepEqual(final.declarations,m.plan.declarations)||
 		!reflect.DeepEqual(final.packages,m.plan.packages)||!reflect.DeepEqual(final.files,m.plan.files){
 		return fmt.Errorf("actual generated asset inventory changes frozen readable module naming plan")
 	}

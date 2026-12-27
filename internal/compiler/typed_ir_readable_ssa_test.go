@@ -89,11 +89,7 @@ func TestTypedIRReadableSSAActualSource(t *testing.T){
   want:=readableSSAExpected(t,p,fn,region,readableRegionsExpected(t,local,fn,region),combined)
   if combined!=want{t.Fatalf("actual SSA changed bytes beyond typed single declarations: %s\nwant: %s",combined,want)}
  }
- fallback:=readableStraightActualFunction(t,p,"call")
- if typedIRReadableRegions(p,fallback,owners[3])!=nil{t.Fatal("effectful fallback unexpectedly admitted")}
- if body:=readableStraightFunctionText(t,p,fallback);!strings.Contains(body,"match pc {")||!strings.Contains(body,"let mut t_")||strings.Contains(body,"let t_"){
-  t.Fatal("effectful fallback changed SSA declaration presentation")
- }
+ assertReadableDirectStructured(t,p,owners[3],"call")
 }
 
 func TestTypedIRReadableSSAActualSingleCapture(t *testing.T){

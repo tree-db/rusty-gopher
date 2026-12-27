@@ -140,7 +140,8 @@ func TestTypedIRReadableTerminalIfActualSource(t *testing.T){
    t.Fatal("general structured conditional retained dispatch",name)
   }
  }
- for _,name:=range []string{"both","divideArm","callArm","main"}{
+ for _,name:=range []string{"callArm","main"}{assertReadableDirectStructured(t,p,plans[3],name)}
+ for _,name:=range []string{"both","divideArm"}{
   fn:=readableStraightActualFunction(t,p,name)
   if typedIRReadableRegions(p,fn,plans[3])!=nil{t.Fatal("unsupported conditional admitted",name)}
   if body:=readableStraightFunctionText(t,p,fn);!strings.Contains(body,"match pc {"){t.Fatal("unsupported conditional lost ordinary dispatch",name)}

@@ -146,7 +146,8 @@ func TestTypedIRReadableGeneralRegionActualSource(t *testing.T){
  if raw:=readableStraightFunctionText(t,p,cycle);strings.Contains(raw,"match pc {")||!strings.Contains(raw,"continue;")||!strings.Contains(raw,"break;"){
   t.Fatal("actual simple natural loop lost structured control")
  }
- for _,name:=range []string{"tail","call","trap","main"}{
+ for _,name:=range []string{"call","main"}{assertReadableDirectStructured(t,p,owners[3],name)}
+ for _,name:=range []string{"tail","trap"}{
   fn:=readableStraightActualFunction(t,p,name)
   if typedIRReadableRegions(p,fn,owners[3])!=nil{t.Fatal("unsupported actual region admitted",name)}
   if body:=readableStraightFunctionText(t,p,fn);!strings.Contains(body,"match pc {"){t.Fatal("unsupported actual region lost dispatcher",name)}
