@@ -112,6 +112,17 @@ func Build(dst []byte,a uint32,b uint64) []byte {
       child.Operations["make"]!=1||child.Operations["copy"]!=1||child.Operations["slice_view"]!=3||len(child.Branches)!=1||len(child.Returns)!=1{
     t.Fatalf("different actual finite direct function/byte operations: %+v",r)
    }
+   // The actual checked package tag reaches append as an untyped
+   // string constant, rather than a fabricated byte slice or coerced
+   // typed string. The existing byte-string arm must handle this type.
+   var tagValue IRValueID
+   for _,op:=range root.InstructionRows{if op.Op=="append"&&op.Spread&&len(op.Inputs)==2{
+    if tagValue!=0{t.Fatal("duplicate actual checked string spread")}
+    tagValue=op.Inputs[1]
+   }}
+   checkedTag:=0
+   for _,v:=range root.ValueRows{if v.ID==tagValue&&v.Type=="untyped string"{checkedTag++}}
+   if tagValue==0||checkedTag!=1{t.Fatal("different actual checked untyped string append operand")}
    for i,a:=range r.ArgumentSources{
     frame,block,index,values:=root.Instance,r.DirectCall.Block,r.DirectCall.Index,r.DirectCall.Inputs
     if i>0{stock:=r.StockCalls[i-1];frame,block,index,values=stock.Frame,stock.Block,stock.Index,stock.Inputs}
@@ -282,5 +293,69 @@ func main(){ _=original() }
     typedIRArchiveCrossFoldedStringLength(tv,arg,span,*op,types.Typ[types.Uint32])||
     typedIRArchiveCrossFoldedStringLength(tv,wrongChecked,span,*op,actualType){
   t.Fatal("different checked value/type/source/operand accepted folded receipt")
+ }
+}
+
+// The old heap admission and the byte-only special rule remain exact.
+// Both actual source frames are ordinarily typed/verified; the nonbyte
+// adverse case is a copied physical renderer boundary, not legal Go
+// source or a claim that the ordinary verifier accepts that copy.
+func TestTypedIRUntypedStringSpreadRetainsHeapAndByteGuards(t *testing.T){
+ if runtime.Version()!="go1.26.3"||runtime.GOOS!="linux"||runtime.GOARCH!="amd64"{t.Skip("requires pinned archive source/profile")}
+ archiveTestProfile(t)
+ const src=`package main
+const suffix="neutral"
+func bytesOnly(dst []byte) []byte { return append(dst,suffix...) }
+func wide(dst,tail []uint16) []uint16 { return append(dst,tail...) }
+func main(){ _=bytesOnly(nil);_=wide(nil,nil) }
+`
+ p:=diagnosticCheckedCommand(t,src)
+ b,e:=prepareTypedIRReachableFunctions(p);if e!=nil{t.Fatal(e)}
+ var byteFrame,wideFrame *IRFunction
+ for _,f:=range p.Functions{if f.Decl!=nil{
+  switch f.Decl.Name.Name{case "bytesOnly":byteFrame=f;case "wide":wideFrame=f}
+ }}
+ if byteFrame==nil||wideFrame==nil||p.Compiler.heapClasses!=""{t.Fatal("missing actual ordinary source/empty heap state")}
+ find:=func(f *IRFunction)typedIRArchiveClosureOp{
+  if !typedIRDiagnosticPristine(f){t.Fatal("different actual pristine checked source frame")}
+  if e:=lowerIRFunction(p,b,f);e!=nil{t.Fatal(e)}
+  if e:=verifyTypedIRFunction(p,f);e!=nil{t.Fatal(e)}
+  var point typedIRArchiveClosureOp
+  for i:=1;i<len(f.Blocks);i++{block:=&f.Blocks[i];for j:=range block.Instrs{
+   op:=&block.Instrs[j]
+   if op.Op==IRAppend{if point.row!=nil{t.Fatal("duplicate actual checked append")};point=typedIRArchiveClosureOp{block:block.ID,index:j,row:op}}
+  }}
+  if point.row==nil||!point.row.Spread||len(point.row.Inputs)!=2{t.Fatal("missing actual spread append")}
+  return point
+ }
+ bp,wp:=find(byteFrame),find(wideFrame)
+ stringType:=byteFrame.Values[bp.row.Inputs[1]].Type
+ if !types.Identical(p.Types[stringType].Go,types.Typ[types.UntypedString]){
+  t.Fatal("missing actual untyped string spread operand")
+ }
+ be:=irRustEmitter{p:p,fn:byteFrame,block:bp.block,instructionIndex:bp.index}
+ if _,handled,e:=be.memoryAppend(*bp.row);!handled||e==nil||!strings.Contains(e.Error(),"needs the authenticated Go target heap-growth profile"){
+  t.Fatalf("untyped string spread acquired an unproved default heap profile: %v",e)
+ }
+ raw,e:=typedIRGoOutput(p.Compiler.root,"env","-json","GOVERSION","GOOS","GOARCH","GOAMD64","GOEXPERIMENT","GOFLAGS","GOROOT","CGO_ENABLED")
+ var env map[string]string
+ if e!=nil||json.Unmarshal(raw,&env)!=nil{t.Fatalf("actual Go target profile unavailable: %v",e)}
+ classes,receipt,flag,root,e:=verifiedHeapProfileFromEnvironment(heapMode,env)
+ if e!=nil||classes==""||len(receipt)==0||flag!=heapBuildFlag{t.Fatalf("actual authenticated heap source unavailable: %v",e)}
+ p.Compiler.heapClasses,p.Compiler.heapGoRoot,p.Compiler.heapProfileName=classes,root,heapMode
+ defer func(){p.Compiler.heapClasses,p.Compiler.heapGoRoot,p.Compiler.heapProfileName="","",""}()
+ if code,handled,e:=be.memoryAppend(*bp.row);e!=nil||!handled||!strings.Contains(code,".append_values(")||
+    !strings.Contains(code,"qualified_heap_capacity"){
+  t.Fatalf("actual checked untyped byte string spread under pinned heap refused: %s %v",code,e)
+ }
+ we:=irRustEmitter{p:p,fn:wideFrame,block:wp.block,instructionIndex:wp.index}
+ if code,handled,e:=we.memoryAppend(*wp.row);e!=nil||!handled||!strings.Contains(code,".append_slice("){
+  t.Fatalf("existing actual nonbyte slice spread changed: %s %v",code,e)
+ }
+ copied:=*wideFrame;copied.Values=append([]IRValue(nil),wideFrame.Values...)
+ copied.Values[wp.row.Inputs[1]].Type=stringType
+ we.fn=&copied
+ if _,handled,e:=we.memoryAppend(*wp.row);!handled||e==nil||!strings.Contains(e.Error(),"append spread slice element mismatch"){
+  t.Fatalf("untyped string acquired nonbyte spread authority: %v",e)
  }
 }
