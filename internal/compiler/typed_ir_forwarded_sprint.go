@@ -272,14 +272,15 @@ func(phase *typedIRDirectSprintPhase) proveForwardedSprint(q *typedIRInterfacePl
             // each actual scalar box binds the original source operand.
             arg:=ast.Unparen(c.Args[j]);typ:=callerOwner.Info.TypeOf(arg)
             if typ==nil{return fail()}
-            // The source argument still belongs to the original checked
-            // expression. Only the actual caller instance may specialize
-            // that type; a common constraint or box type alone is not
-            // authority for a concrete scalar operand.
-            callerInstance:=b.Graph.Instance(pos.f.Instance)
-            if callerInstance==nil||callerInstance.Package!=callerOwner{return fail()}
-            if len(callerInstance.Args)!=0{
-                if callerInstance.External||callerInstance.InitOwner||callerInstance.Origin==nil||
+            // Already concrete source scalars retain the original proof,
+            // including an authenticated closure's independent literal.
+            // Only an actual checked type parameter needs specialization
+            // and the narrow named caller frame proof below; no closure
+            // gains new type-parameter substitution authority.
+            if _,needsSpecialization:=types.Unalias(typ).(*types.TypeParam);needsSpecialization{
+                callerInstance:=b.Graph.Instance(pos.f.Instance)
+                if callerInstance==nil||callerInstance.Package!=callerOwner||len(callerInstance.Args)==0||
+                    callerInstance.External||callerInstance.InitOwner||callerInstance.Origin==nil||
                     callerInstance.Decl==nil||pos.f.Decl!=callerInstance.Decl||
                     pos.f.Body!=callerInstance.Decl.Body||pos.f.Closure!=0||
                     b.functions[pos.f.Instance]!=pos.f.Symbol||

@@ -54,6 +54,7 @@ func main(){send[int](3);send[uint64](4);later[int](5);later[uint64](6);println(
     seen:=map[key]bool{}
     var mutationOwner *IRFunction;var mutationPosition typedIRForwardedSprintPosition
     var oldOperand,replacement IRValueID
+    var mutationCall IRInstr
     for pos:=range func()map[typedIRForwardedSprintPosition]bool{
         m:=map[typedIRForwardedSprintPosition]bool{}
         for _,pos:=range x.symbols[f.Symbol]{m[pos]=true};for _,pos:=range x.instances[f.Instance]{m[pos]=true}
@@ -99,19 +100,61 @@ func main(){send[int](3);send[uint64](4);later[int](5);later[uint64](6);println(
             t.Fatal("actual source span and original same-block producer order")
         }
         if name=="send"&&basic.Kind()==types.Uint64{
-            mutationOwner,mutationPosition=pos.f,boxPos;oldOperand,replacement=box.Inputs[0],second.Inputs[0]
+            mutationOwner,mutationPosition=pos.f,scalarPos;oldOperand,replacement=box.Inputs[0],second.Inputs[0];mutationCall=op
         }
     }
     if len(seen)!=4||mutationOwner==nil||oldOperand==0||replacement==0||oldOperand==replacement{t.Fatal("incomplete actual direct/deferred int/uint64 specializations")}
-    box:=&mutationOwner.Blocks[mutationPosition.block].Instrs[mutationPosition.index]
-    originalInputs:=box.Inputs
-    box.Inputs=[]IRValueID{replacement}
-    rejected:=newTypedIRDirectSprintPhase(q).proveForwardedSprint(q,f,site,plan)!=nil
-    box.Inputs=originalInputs
-    if !rejected||newTypedIRDirectSprintPhase(q).proveForwardedSprint(q,f,site,plan)!=nil{
-        t.Fatal("actual other scalar operand substituted or restored specialization refused")
+    // Proof-only type mutation. The original operand ID, producer
+    // position and original caller source span are unchanged, and the
+    // independently checked ordinary scalar pack must still pass.
+    producer:=&mutationOwner.Blocks[mutationPosition.block].Instrs[mutationPosition.index]
+    value:=&mutationOwner.Values[oldOperand]
+    originalProducer,originalValue:=producer.Type,value.Type
+    wrong:=mutationOwner.Values[replacement].Type
+    if originalProducer==0||originalProducer!=originalValue||wrong==0||wrong==originalValue||
+        len(producer.Results)!=1||producer.Results[0]!=oldOperand{t.Fatal("different actual forged scalar type control")}
+    originalSpan:=producer.Span
+    producer.Type,value.Type=wrong,wrong
+    badPhase:=newTypedIRDirectSprintPhase(q)
+    domain,domainErr:=badPhase.domain(q,mutationOwner,plan)
+    ordinaryPack:=domainErr==nil&&domain!=nil&&domain.directSprintPack(mutationCall)==nil
+    rejected:=badPhase.proveForwardedSprint(q,f,site,plan)!=nil
+    samePosition:=producer.Span==originalSpan&&len(producer.Results)==1&&producer.Results[0]==oldOperand
+    producer.Type,value.Type=originalProducer,originalValue
+    if !ordinaryPack||!samePosition||!rejected||newTypedIRDirectSprintPhase(q).proveForwardedSprint(q,f,site,plan)!=nil{
+        t.Fatal("same source/operand forged scalar type admitted or restored specialization refused",domainErr)
     }
     if err=emitTypedIR(p,q);err!=nil{t.Fatal("actual specialized caller source-only emission",err)}
+
+    // Already-concrete scalar source in an independently authenticated
+    // specialized closure retains the original scalar proof. This does
+    // not authorize type-parameter substitution in a closure frame.
+    p=load(t,prefix+`func send[T ~int](v T){func(){collect(1)}()}
+func main(){send[int](3);println(result)}
+`)
+    q,stock,err=typedIRErrorsJoinPrepareOrdinary(p)
+    if err!=nil||q==nil||stock==nil||q.familyBindings==nil{t.Fatal("actual concrete specialized closure preparation",err)}
+    f,site=getSite(t,p);plan,err=q.standardInterfaceCall(site.Symbol)
+    if err!=nil||plan==nil||plan.kind!=typedIRStdSprint{t.Fatal("actual closure retained helper plan",err)}
+    phase=newTypedIRDirectSprintPhase(q)
+    if err=phase.proveForwardedSprint(q,f,site,plan);err!=nil{t.Fatal("already concrete specialized closure source refused",err)}
+    x=phase.forwarded
+    closureSites:=0
+    for _,pos:=range x.symbols[f.Symbol]{
+        if pos.f.Closure==0{continue}
+        op,ok:=x.instruction(pos)
+        inst:=q.familyBindings.Graph.Instance(pos.f.Instance)
+        if !ok||op.Op!=IRCall||inst==nil||len(inst.Args)==0{t.Fatal("actual specialized closure invocation")}
+        expr,owner,_,ok:=phase.sourceLookup(q,pos.f,op.Span,func(e ast.Expr)bool{_,ok:=e.(*ast.CallExpr);return ok})
+        if !ok||owner!=inst.Package{t.Fatal("actual closure source custody")}
+        call:=expr.(*ast.CallExpr)
+        if len(call.Args)!=1||!types.Identical(types.Default(owner.Info.TypeOf(ast.Unparen(call.Args[0]))),types.Typ[types.Int]){
+            t.Fatal("actual already concrete closure scalar")
+        }
+        closureSites++
+    }
+    if closureSites!=1{t.Fatal("actual unique specialized closure source site",closureSites)}
+    if err=emitTypedIR(p,q);err!=nil{t.Fatal("actual retained concrete specialized closure source emission",err)}
 
     // A named actual type still lacks the direct private scalar pack
     // authority. Also keep the independent short-circuit join boundary.
@@ -122,6 +165,9 @@ func main(){send[Number](3);println(result)}
 `},
         {"short-circuit",`func send[T ~int](v T,a,b bool){collect(v,a&&b)}
 func main(){send[int](3,true,false);println(result)}
+`},
+        {"closure-type-parameter",`func send[T ~int](v T){func(){collect(T(1))}()}
+func main(){send[int](3);println(result)}
 `},
     }{
         t.Run(row.name,func(t *testing.T){
