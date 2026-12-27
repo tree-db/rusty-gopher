@@ -1,4 +1,4 @@
-name: Official recover2 checked source after canonical Index
+name: Official recover2 checked source after global slice descriptor capacity
 on:
   pull_request:
     paths:
@@ -8,8 +8,8 @@ permissions:
   contents: read
 jobs:
   checked_source:
-    if: github.repository == 'tree-db/rusty-gopher' && github.event.pull_request.head.repo.full_name == 'tree-db/rusty-gopher' && github.base_ref == 'frozen/h-recover2-after-index-204539' && github.head_ref == 'coverage/h-recover2-after-index-source'
-    name: Official recover2 source after Index
+    if: github.repository == 'tree-db/rusty-gopher' && github.event.pull_request.head.repo.full_name == 'tree-db/rusty-gopher' && github.base_ref == 'frozen/h-recover2-after-global-capacity-01db6c86' && github.head_ref == 'coverage/h-recover2-after-global-capacity-source'
+    name: Official recover2 source after global slice capacity
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     env:
@@ -37,11 +37,11 @@ jobs:
           EXPECTED_BASE: ${{ github.event.pull_request.base.sha }}
         run: |
           set -euo pipefail
-          test "$EXPECTED_BASE" = 204539ab41f10e56ad1c5e51a5f3dd42c090e40f
+          test "$EXPECTED_BASE" = 01db6c86bfac29ed6aeec2a4736d04f16e8909c4
           test "$(git --no-replace-objects rev-parse HEAD)" = "$EXPECTED_HEAD"
           test "$(git --no-replace-objects rev-list --parents -n 1 HEAD)" = "$EXPECTED_HEAD $EXPECTED_BASE"
-          test "$(git --no-replace-objects rev-parse "$EXPECTED_BASE^{tree}")" = 5ccbe4d6e9b9d9e0aeb5eaaaf2380fe63396b0ec
-          test "$(git --no-replace-objects diff --name-status --no-renames "$EXPECTED_BASE" "$EXPECTED_HEAD")" = "$(printf 'A\t.github/workflows/official-recover2-source.yml\nA\tinternal/compiler/typed_ir_official_recover2_source_test.go')"
+          test "$(git --no-replace-objects rev-parse "$EXPECTED_BASE^{tree}")" = eac0e65553dfcb67ba49d89b4064dab7c5741658
+          test "$(git --no-replace-objects diff --name-status --no-renames "$EXPECTED_BASE" "$EXPECTED_HEAD")" = "$(printf 'M\t.github/workflows/official-recover2-source.yml\nM\tinternal/compiler/typed_ir_official_recover2_source_test.go')"
           test -z "$(git --no-replace-objects status --porcelain --untracked-files=normal)"
       - uses: actions/setup-go@924ae3a1cded613372ab5595356fb5720e22ba16
         with:
@@ -53,4 +53,20 @@ jobs:
         run: |
           set -euo pipefail
           test "$(go env GOVERSION)" = go1.26.3
-          go test -count=1 -v ./internal/compiler -run '^TestTypedIR(UntouchedOfficialRecover2SourceAfterIndex|OfficialRecover2ExportPathCustody)$'
+          go test -count=1 -json ./internal/compiler -run '^TestTypedIR(UntouchedOfficialRecover2SourceAfterGlobalSliceCapacity|OfficialRecover2ExportPathCustody)$' | tee "$RUNNER_TEMP/recover2-source.jsonl"
+          python3 - "$RUNNER_TEMP/recover2-source.jsonl" <<'PY'
+          import json, sys
+          package = "example.invalid/go2rust/internal/compiler"
+          wanted = {"TestTypedIRUntouchedOfficialRecover2SourceAfterGlobalSliceCapacity",
+                    "TestTypedIROfficialRecover2ExportPathCustody"}
+          with open(sys.argv[1], encoding="utf-8") as fp:
+              events = [json.loads(line) for line in fp]
+          assert events and all(e.get("Package") == package for e in events)
+          package_events = [(i, e["Action"]) for i, e in enumerate(events) if not e.get("Test") and e["Action"] in {"start","pass","fail","skip","build-fail"}]
+          assert package_events == [(0, "start"), (len(events)-1, "pass")], package_events
+          for name in wanted:
+              actual = [e["Action"] for e in events if e.get("Test") == name and e["Action"] in {"run","pass","skip","fail"}]
+              assert actual == ["run","pass"], (name, actual)
+          assert not any(e.get("Action") in {"fail","skip","build-fail"} for e in events)
+          print("Actual both named source test runs and package terminal pass verified; no skip")
+          PY

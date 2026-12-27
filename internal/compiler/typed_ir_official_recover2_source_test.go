@@ -22,7 +22,7 @@ import (
 // This is an independent untouched-source diagnosis. The original
 // bounds, slice, assertion, dynamic equality/key and divide failures
 // remain unchanged; neither original command nor generated Rust is run.
-func TestTypedIRUntouchedOfficialRecover2SourceAfterIndex(t *testing.T) {
+func TestTypedIRUntouchedOfficialRecover2SourceAfterGlobalSliceCapacity(t *testing.T) {
     typedIRErrorsJoinRequireOrdinaryProfile(t,false)
     // Bind the source fixture to the same actual Go driver SDK selected
     // by the ordinary compiler, not only the test binary version.
@@ -213,10 +213,36 @@ func TestTypedIRUntouchedOfficialRecover2SourceAfterIndex(t *testing.T) {
     imported:=actualOwner.Type.Imports()[0]
     ownsStrings:=q.ownsStandardImport(actualOwner.Type,imported)
     if !ownsStrings||stock.stringIndex==nil||len(stock.stringIndex.sites)!=1{t.Fatal("different actual original production Index provider ownership")}
+    actualGlobal,ok:=actualOwner.Type.Scope().Lookup("x").(*types.Var)
+    if !ok||p.symbolIDs[actualGlobal]==0{t.Fatal("missing actual original production global slice object")}
+    views,proved:=0,0
+    for _,f:=range p.Functions{
+        if f==nil||f.Package!=entryFn.Package||f.Decl==nil{continue}
+        name:=f.Decl.Name.Name
+        if name!="test2"&&name!="test3"{continue}
+        original:=actualOwner.Info.Defs[f.Decl.Name]
+        if original==nil||actualOwner.Type.Scope().Lookup(name)!=original{t.Fatal("different actual original view owner")}
+        localViews:=0
+        for _,block:=range f.Blocks[1:]{for _,op:=range block.Instrs{
+            if op.Op!=IRSliceView{continue}
+            if len(op.Inputs)==0||len(op.Places)!=0||len(op.Results)!=1{t.Fatal("different actual original slice-backed view")}
+            e:=irRustEmitter{p:p,fn:f}
+            proof:=newTypedIRSliceDiagnosticCapacityProof(e)
+            load:=proof.defs[op.Inputs[0]]
+            if proof.counts[op.Inputs[0]]!=1||load.Op!=IRLoad||len(load.Places)!=1||load.Places[0]==0||int(load.Places[0])>=len(f.Places)||
+                f.Places[load.Places[0]].Symbol!=p.symbolIDs[actualGlobal]{t.Fatal("different actual original loaded global descriptor")}
+            views++;localViews++
+            equal:=e.sliceDiagnosticCapacity(op.Results[0])
+            if equal{proved++}
+            t.Logf("ACTUAL original checked global slice capacity owner=%s value=%d descriptor_equivalent=%t; original bounds never executed",name,op.Results[0],equal)
+        }}
+        if localViews!=1{t.Fatal("different original source view count",name,localViews)}
+    }
+    if views!=2{t.Fatal("different exact original source view roster",views)}
     recoverQualified:=prepareTypedIRRecover(p,q)!=nil
-    t.Logf("actual original recover2 production source-only ownership strings=%t bounded_recover=%t",ownsStrings,recoverQualified)
+    t.Logf("actual original recover2 production source-only ownership strings=%t global_descriptor_capacity=%d/%d bounded_recover=%t",ownsStrings,proved,views,recoverQualified)
     // Record the actual next source boundary after the separately
-    // qualified direct Index provider. Never infer recovery admission
+    // qualified direct Index and immutable global slice descriptor proofs. Never infer recovery admission
     // merely from startup ownership; the original seven failures are
     // still unexecuted. A successful output is source-only evidence.
     err=emitTypedIR(p,q)
