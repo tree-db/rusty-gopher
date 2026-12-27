@@ -10,8 +10,9 @@ import (
 )
 
 // Neutral actual checked source: exact generic direct numeric search,
-// read-only slice range and concrete map membership. No source body or
-// generated application is executed.
+// read-only slice range and concrete map membership. The ordinary
+// command remains report-only; a separate isolated neutral harness
+// compiles and exercises both positive actual private Rust receipts.
 func TestTypedIRFocusedLocalSearchMethodFragmentReportOnly(t *testing.T){
     if runtime.Version()!="go1.26.3"||runtime.GOOS!="linux"||runtime.GOARCH!="amd64"{t.Skip("requires pinned archive source/profile")}
     archiveTestProfile(t)
@@ -56,6 +57,7 @@ type WideTable struct{ Flag bool; IDs []uint64; Other []record.Item }
 type Item struct{ Key uint32; Weight uint16 }
 `
     workspace,e:=filepath.EvalSymlinks(t.TempDir());if e!=nil{t.Fatal(e)}
+    runtimeProof:=typedIRPrepareNeutralSearchRuntime(t,workspace,method,value)
     oldArgs:=os.Args;defer func(){os.Args=oldArgs}()
     for _,tc:=range []struct{name,root string;accept bool;call,reason string}{
         {"valid","SearchTable.Contains",true,inferredCall,""},
@@ -128,5 +130,6 @@ type Item struct{ Key uint32; Weight uint16 }
             r.MetadataOnlyTypes[0].CanonicalLenUses!=2||r.MetadataOnlyTypes[0].CanonicalMapLenUses!=1{
             t.Fatalf("different actual slice/map len metadata census: %+v",r.MetadataOnlyTypes)
         }
+        if runtimeProof!=nil{runtimeProof.run(t,tc.name,r)}
     })}
 }

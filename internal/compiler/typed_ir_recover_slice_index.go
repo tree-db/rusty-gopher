@@ -21,6 +21,7 @@ type typedIRRecoverSliceIndexPlan struct{
  makeSite,storeSite typedIRRecoverSite
  headerSites map[typedIRRecoverSite]bool
  sites map[typedIRRecoverSite]typedIRRecoverSliceIndexReceipt
+ views,observations map[typedIRRecoverSite]IRInstr
  values map[*IRFunction]map[IRValueID]bool
  places map[*IRFunction]map[IRPlaceID]bool
 }
@@ -54,16 +55,18 @@ func typedIRRecoverSliceIndexes(p *IRProgram)(*typedIRRecoverSliceIndexPlan,bool
  init:=pkg.InitOrder[0]
  if init==nil||len(init.Lhs)!=1||init.Lhs[0]!=obj{return nil,false}
  call,ok:=init.Rhs.(*ast.CallExpr)
- if !ok||len(call.Args)!=2{return nil,false}
- tv:=src.Info.Types[call.Args[1]]
- if tv.Value==nil||tv.Value.Kind()!=constant.Int{return nil,false}
- n,ok:=constant.Int64Val(tv.Value)
- if !ok||n<0||n>65536{return nil,false}
+ if !ok||(len(call.Args)!=2&&len(call.Args)!=3){return nil,false}
+ for _,arg:=range call.Args[1:]{
+    tv:=src.Info.Types[arg]
+    if tv.Value==nil||tv.Value.Kind()!=constant.Int{return nil,false}
+    n,ok:=constant.Int64Val(tv.Value)
+    if !ok||n<0||n>65536{return nil,false}
+ }
  initfn:=p.Function(pkg.InitFunction)
  if initfn==nil||!initfn.InitOwner{return nil,false}
  q:=newTypedIRSliceDiagnosticCapacityProof(irRustEmitter{p:p,fn:initfn})
  if !q.globalDescriptor(row,row.Type){return nil,false}
- plan:=&typedIRRecoverSliceIndexPlan{global:row.ID,typ:row.Type,headerSites:map[typedIRRecoverSite]bool{},sites:map[typedIRRecoverSite]typedIRRecoverSliceIndexReceipt{},values:map[*IRFunction]map[IRValueID]bool{},places:map[*IRFunction]map[IRPlaceID]bool{}}
+ plan:=&typedIRRecoverSliceIndexPlan{global:row.ID,typ:row.Type,headerSites:map[typedIRRecoverSite]bool{},sites:map[typedIRRecoverSite]typedIRRecoverSliceIndexReceipt{},views:map[typedIRRecoverSite]IRInstr{},observations:map[typedIRRecoverSite]IRInstr{},values:map[*IRFunction]map[IRValueID]bool{},places:map[*IRFunction]map[IRPlaceID]bool{}}
  // A complete physical value/place census, including uses embedded
  // in place metadata, terminators, and every ordinary operand.
  for _,f:=range p.Functions{
@@ -98,7 +101,7 @@ func typedIRRecoverSliceIndexes(p *IRProgram)(*typedIRRecoverSliceIndexPlan,bool
           case IRMake:
              if f!=initfn||i.Type!=row.Type||i.Symbol==0||int(i.Symbol)>=len(p.Symbols)||
                 p.Symbols[i.Symbol].Object!=types.Universe.Lookup("make")||plan.makeSite.owner!=nil||
-                len(i.Results)!=1||!values[i.Results[0]]||len(i.Inputs)!=1{return nil,false}
+                len(i.Results)!=1||!values[i.Results[0]]||len(i.Inputs)!=len(call.Args)-1{return nil,false}
              plan.makeSite=site
           case IRStore:
              for k,id:=range i.Places{
@@ -120,6 +123,27 @@ func typedIRRecoverSliceIndexes(p *IRProgram)(*typedIRRecoverSliceIndexPlan,bool
           }
        }
     }
+    // A direct checked two-index view is admitted only as the sole
+    // descriptor operand of an immediately following canonical len/cap.
+    // No local slice storage, transitive view, index, append or escaping
+    // descriptor is granted by this receipt.
+    viewHeaders,viewResults:=map[IRValueID]bool{},map[IRValueID]bool{}
+    for _,block:=range f.Blocks[1:]{for j,i:=range block.Instrs{
+       if i.Op!=IRSliceView||i.Type!=row.Type{continue}
+       k:=typedIRRecoverSite{f,block.ID,j}
+       if len(plan.views)>=32||i.BoundMask&^3!=0||len(i.Inputs)==0||len(i.Results)!=1||len(i.Places)!=0||
+          j+1>=len(block.Instrs){return nil,false}
+       base,result:=i.Inputs[0],i.Results[0]
+       header,known:=defs[base]
+       if !values[base]||!values[result]||!known||!plan.headerSites[header]||header.block!=k.block||
+          header.index+len(i.Inputs)!=k.index||inputUses[base]!=1||baseUses[base]!=0||
+          inputUses[result]!=1||baseUses[result]!=0||viewHeaders[base]||viewResults[result]{return nil,false}
+       for _,bound:=range i.Inputs[1:]{if inputUses[bound]!=1||baseUses[bound]!=0{return nil,false}}
+       obs:=block.Instrs[j+1];at:=typedIRRecoverSite{f,block.ID,j+1}
+       if !typedIRRecoverSliceViewSource(p,k,i,header,at,obs,row,sl){return nil,false}
+       plan.views[k]=typedIRRecoverCopiedInstruction(i);plan.observations[at]=typedIRRecoverCopiedInstruction(obs)
+       viewHeaders[base]=true;viewResults[result]=true
+    }}
     for j,x:=range f.Places{
        if j==0||!values[x.Base]{continue}
        if x.Kind!=IRPlaceIndex||x.Parent!=0||x.Symbol!=0||len(x.Field)!=0||
@@ -140,10 +164,15 @@ func typedIRRecoverSliceIndexes(p *IRProgram)(*typedIRRecoverSliceIndexPlan,bool
        site,ok:=defs[v];if !ok{return nil,false}
        if site==plan.makeSite{
           if inputUses[v]!=1||baseUses[v]!=0{return nil,false}
+       }else if viewHeaders[v]{
+          if !plan.headerSites[site]||inputUses[v]!=1||baseUses[v]!=0{return nil,false}
+       }else if viewResults[v]{
+          if _,ok:=plan.views[site];!ok||inputUses[v]!=1||baseUses[v]!=0{return nil,false}
        }else if !plan.headerSites[site]||inputUses[v]!=0||baseUses[v]!=1{return nil,false}
     }
  }
- if plan.makeSite.owner==nil||plan.storeSite.owner!=initfn||len(plan.sites)==0||
+ if plan.makeSite.owner==nil||plan.storeSite.owner!=initfn||len(plan.sites)+len(plan.views)==0||
+    len(plan.views)!=0&&len(plan.sites)!=0||len(call.Args)==3&&len(plan.views)==0||
     plan.makeSite.block!=plan.storeSite.block||
     !typedIRDiagnosticInitializerGuaranteedPair(initfn,plan.makeSite.block,plan.makeSite.index,plan.storeSite.index){return nil,false}
  m:=initfn.Blocks[plan.makeSite.block].Instrs[plan.makeSite.index]
@@ -181,5 +210,58 @@ func typedIRRecoverSliceIndexSource(p *IRProgram,site typedIRRecoverSite,i IRIns
 
 func(s *typedIRRecoverSliceIndexPlan) matches(p *IRProgram,k typedIRRecoverSite,i IRInstr)bool{
  if s==nil{return false};old,ok:=s.sites[k];if !ok||!reflect.DeepEqual(old.instruction,i){return false}
+ fresh,ok:=typedIRRecoverSliceIndexes(p);return ok&&fresh!=nil&&reflect.DeepEqual(s,fresh)
+}
+
+ // Two-index source view and its actual canonical observation are
+ // distinct checked AST occurrences; the source bounds retain their
+ // original order (Go low, high), including omissions.
+func typedIRRecoverSliceViewSource(p *IRProgram,site typedIRRecoverSite,i IRInstr,header,at typedIRRecoverSite,obs IRInstr,row IRSymbol,sl *types.Slice)bool{
+ f:=site.owner
+ if f==nil||f.InitOwner||f.Closure!=0||f.Decl==nil||f.Decl.Body==nil||f.Decl.Name==nil||
+    f.Decl.Name.Name=="init"||f.Body!=f.Decl.Body||!typedIRRecoverExactInstruction(p,site,i)||
+    !typedIRRecoverExactInstruction(p,at,obs)||obs.Op!=IRLen&&obs.Op!=IRCap||
+    i.Op!=IRSliceView||i.Symbol!=0||i.Callee!=0||i.BoundMask&^3!=0||len(i.Places)!=0||
+    len(i.Inputs)==0||len(i.Results)!=1||len(obs.Inputs)!=1||obs.Inputs[0]!=i.Results[0]||
+    len(obs.Results)!=1||len(obs.Places)!=0||obs.Callee!=0||obs.Symbol==0||int(obs.Symbol)>=len(p.Symbols){return false}
+ pkg:=p.SourcePackage(f.Package);if pkg==nil||pkg.Info==nil{return false}
+ var call *ast.CallExpr;count:=0
+ ast.Inspect(f.Decl.Body,func(n ast.Node)bool{
+    if _,nested:=n.(*ast.FuncLit);nested{return false}
+    if c,ok:=n.(*ast.CallExpr);ok&&p.SpanNode(c)==obs.Span{call=c;count++}
+    return true
+ })
+ if count!=1||call.Ellipsis.IsValid()||len(call.Args)!=1||!types.Identical(pkg.Info.TypeOf(call),types.Typ[types.Int]){return false}
+ fun,ok:=ast.Unparen(call.Fun).(*ast.Ident)
+ name:="len";if obs.Op==IRCap{name="cap"}
+ if !ok||pkg.Info.Uses[fun]!=types.Universe.Lookup(name)||p.Symbols[obs.Symbol].Object!=types.Universe.Lookup(name)||
+    obs.Type==0||int(obs.Type)>=len(p.Types)||!types.Identical(p.Types[obs.Type].Go,types.Typ[types.Int]){return false}
+ source,ok:=ast.Unparen(call.Args[0]).(*ast.SliceExpr)
+ if !ok||source.Slice3||source.Max!=nil||p.SpanNode(source)!=i.Span||!types.Identical(pkg.Info.TypeOf(source),sl){return false}
+ base,ok:=ast.Unparen(source.X).(*ast.Ident)
+ if !ok||pkg.Info.Uses[base]!=row.Object||!types.Identical(pkg.Info.TypeOf(source.X),sl){return false}
+ h:=f.Blocks[header.block].Instrs[header.index]
+ if h.Span!=p.SpanNode(base)||len(h.Results)!=1||h.Results[0]!=i.Inputs[0]{return false}
+ args:=[]ast.Expr{};expected:=[]types.Type{};mask:=uint8(0)
+ for j,bound:=range []ast.Expr{source.Low,source.High}{
+    if bound==nil{continue};mask|=1<<uint(j)
+    k:=len(args)+1;if k>=len(i.Inputs){return false}
+    id:=i.Inputs[k];if id==0||int(id)>=len(f.Values){return false}
+    v:=f.Values[id];if v.Type==0||int(v.Type)>=len(p.Types){return false}
+    actual:=p.Types[v.Type].Go
+    if !types.Identical(actual,types.Typ[types.Int])&&!types.Identical(actual,types.Typ[types.UntypedInt]){return false}
+    args=append(args,bound);expected=append(expected,actual)
+ }
+ if i.BoundMask!=mask||len(i.Inputs)!=len(args)+1||i.Type==0||int(i.Type)>=len(p.Types)||!types.Identical(p.Types[i.Type].Go,sl){return false}
+ for _,check:=range []struct{id IRValueID;ty IRTypeID;span IRSpan}{{i.Results[0],i.Type,i.Span},{obs.Results[0],obs.Type,obs.Span}}{
+    if check.id==0||int(check.id)>=len(f.Values){return false};v:=f.Values[check.id]
+    if v.ID!=check.id||v.Type!=check.ty||v.Span!=check.span{return false}
+ }
+ return typedIRRecoverSampledScalarValues(p,f,site,i.Inputs[1:],args,expected)
+}
+func(s *typedIRRecoverSliceIndexPlan) matchesView(p *IRProgram,k typedIRRecoverSite,i IRInstr,observation bool)bool{
+ if s==nil{return false}
+ old,ok:=s.views[k];if observation{old,ok=s.observations[k]}
+ if !ok||!reflect.DeepEqual(old,i){return false}
  fresh,ok:=typedIRRecoverSliceIndexes(p);return ok&&fresh!=nil&&reflect.DeepEqual(s,fresh)
 }
