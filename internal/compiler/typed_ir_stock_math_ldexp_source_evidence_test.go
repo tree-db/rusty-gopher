@@ -30,7 +30,8 @@ func typedIRLdexpCheckedBitWord(pkg *types.Package,info *types.Info,fn *types.Fu
     }
     var normalExp,word *types.Var
     var wordDef *ast.AssignStmt
-    for _,stmt:=range decl.Body.List{
+    normalIndex,wordIndex:=-1,-1
+    for index,stmt:=range decl.Body.List{
         a,ok:=stmt.(*ast.AssignStmt)
         if !ok||a.Tok!=token.DEFINE||len(a.Rhs)!=1{continue}
         if call,ok:=callee(a.Rhs[0],pkg.Scope().Lookup("normalize"),1);ok{
@@ -38,6 +39,7 @@ func typedIRLdexpCheckedBitWord(pkg *types.Package,info *types.Info,fn *types.Fu
             id,ok:=a.Lhs[1].(*ast.Ident);if !ok{return bad()}
             normalExp,ok=info.Defs[id].(*types.Var)
             if !ok||normalExp.Pkg()!=pkg||normalExp.Parent()==pkg.Scope()||!types.Identical(normalExp.Type(),types.Typ[types.Int]){return bad()}
+            normalIndex=index
         }
         if call,ok:=callee(a.Rhs[0],pkg.Scope().Lookup("Float64bits"),1);ok{
             if word!=nil||normalExp==nil||len(a.Lhs)!=1||!uses(call.Args[0],fraction){return bad()}
@@ -45,10 +47,15 @@ func typedIRLdexpCheckedBitWord(pkg *types.Package,info *types.Info,fn *types.Fu
             word,ok=info.Defs[id].(*types.Var)
             if !ok||word.Pkg()!=pkg||word.Parent()==pkg.Scope()||!types.Identical(word.Type(),types.Typ[types.Uint64]){return bad()}
             wordDef=a
+            wordIndex=index
         }
     }
-    if normalExp==nil||word==nil||wordDef==nil||len(decl.Body.List)<3{return bad()}
+    if normalExp==nil||word==nil||wordDef==nil||normalIndex<0||wordIndex!=normalIndex+2||len(decl.Body.List)<3{return bad()}
     list:=decl.Body.List
+    // The normalized fraction reaches Float64bits directly: the only
+    // intervening statement is the checked signed exponent adjustment.
+    adjust,ok:=list[normalIndex+1].(*ast.AssignStmt)
+    if !ok||adjust.Tok!=token.ADD_ASSIGN||len(adjust.Lhs)!=1||len(adjust.Rhs)!=1||!uses(adjust.Lhs[0],exponent)||!uses(adjust.Rhs[0],normalExp){return bad()}
     assignment:=func(stmt ast.Stmt,op token.Token)(*ast.AssignStmt,bool){
         a,ok:=stmt.(*ast.AssignStmt)
         return a,ok&&a.Tok==op&&len(a.Lhs)==1&&len(a.Rhs)==1&&uses(a.Lhs[0],word)
@@ -91,6 +98,113 @@ func typedIRLdexpCheckedBitWord(pkg *types.Package,info *types.Info,fn *types.Fu
     })
     if !good{return bad()}
     return normalExp,word,true
+}
+
+// The selected source's complete branch conditions and guarded returns
+// are part of the source test, not inferred from a callee/comparison
+// census. The actual local multiplier must reach the final product.
+func typedIRLdexpCheckedBranches(pkg *types.Package,info *types.Info,fn *types.Func,decl *ast.FuncDecl)(*types.Var,bool){
+    bad:=func()(*types.Var,bool){return nil,false}
+    if pkg==nil||info==nil||fn==nil||decl==nil||decl.Body==nil||info.Defs[decl.Name]!=fn||fn.Pkg()!=pkg||len(decl.Body.List)!=12{return bad()}
+    sig,ok:=fn.Type().(*types.Signature)
+    if !ok||sig.Params().Len()!=2||!types.Identical(sig.Params().At(0).Type(),types.Typ[types.Float64])||!types.Identical(sig.Params().At(1).Type(),types.Typ[types.Int]){return bad()}
+    frac,exp:=sig.Params().At(0),sig.Params().At(1)
+    list:=decl.Body.List
+    uses:=func(e ast.Expr,obj types.Object)bool{id,ok:=e.(*ast.Ident);return ok&&obj!=nil&&info.Uses[id]==obj}
+    literal:=func(e ast.Expr,want string)bool{v:=info.Types[e].Value;return v!=nil&&v.ExactString()==want}
+    comparison:=func(e ast.Expr,op token.Token,obj types.Object,want string)bool{
+        b,ok:=e.(*ast.BinaryExpr)
+        return ok&&b.Op==op&&uses(b.X,obj)&&literal(b.Y,want)
+    }
+    call:=func(e ast.Expr,name string,n int)(*ast.CallExpr,bool){
+        c,ok:=e.(*ast.CallExpr)
+        return c,ok&&uses(c.Fun,pkg.Scope().Lookup(name))&&len(c.Args)==n&&!c.Ellipsis.IsValid()
+    }
+    returned:=func(stmt ast.Stmt)(ast.Expr,bool){
+        r,ok:=stmt.(*ast.ReturnStmt)
+        if !ok||len(r.Results)!=1{return nil,false}
+        return r.Results[0],true
+    }
+    guard:=func(stmt ast.Stmt,op token.Token,obj types.Object,want string,n int)(*ast.IfStmt,bool){
+        q,ok:=stmt.(*ast.IfStmt)
+        return q,ok&&q.Init==nil&&q.Else==nil&&len(q.Body.List)==n&&comparison(q.Cond,op,obj,want)
+    }
+
+    special,ok:=list[0].(*ast.SwitchStmt)
+    if !ok||special.Init!=nil||special.Tag!=nil||len(special.Body.List)!=2{return bad()}
+    zero,ok:=special.Body.List[0].(*ast.CaseClause)
+    nonfinite,okOther:=special.Body.List[1].(*ast.CaseClause)
+    if !ok||!okOther||len(zero.List)!=1||len(nonfinite.List)!=1||len(zero.Body)!=1||len(nonfinite.Body)!=1||
+        !comparison(zero.List[0],token.EQL,frac,"0"){return bad()}
+    either,ok:=nonfinite.List[0].(*ast.BinaryExpr)
+    if !ok||either.Op!=token.LOR{return bad()}
+    inf,ok:=call(either.X,"IsInf",2)
+    nan,okNan:=call(either.Y,"IsNaN",1)
+    if !ok||!okNan||!uses(inf.Args[0],frac)||!literal(inf.Args[1],"0")||!uses(nan.Args[0],frac){return bad()}
+    for _,clause:=range []*ast.CaseClause{zero,nonfinite}{
+        value,ok:=returned(clause.Body[0])
+        if !ok||!uses(value,frac){return bad()}
+    }
+
+    under,ok:=guard(list[5],token.LSS,exp,"-1075",1)
+    if !ok{return bad()}
+    value,ok:=returned(under.Body.List[0])
+    if !ok{return bad()}
+    signedZero,ok:=call(value,"Copysign",2)
+    if !ok||!literal(signedZero.Args[0],"0")||!uses(signedZero.Args[1],frac){return bad()}
+    over,ok:=guard(list[6],token.GTR,exp,"1023",2)
+    if !ok{return bad()}
+    negative,ok:=guard(over.Body.List[0],token.LSS,frac,"0",1)
+    if !ok{return bad()}
+    infinity:=func(stmt ast.Stmt,sign string)bool{
+        value,ok:=returned(stmt);if !ok{return false}
+        c,ok:=call(value,"Inf",1)
+        return ok&&literal(c.Args[0],sign)
+    }
+    if !infinity(negative.Body.List[0],"-1")||!infinity(over.Body.List[1],"1"){return bad()}
+
+    declaration,ok:=list[7].(*ast.DeclStmt)
+    if !ok{return bad()}
+    g,ok:=declaration.Decl.(*ast.GenDecl)
+    if !ok||g.Tok!=token.VAR||len(g.Specs)!=1{return bad()}
+    v,ok:=g.Specs[0].(*ast.ValueSpec)
+    if !ok||len(v.Names)!=1||len(v.Values)!=1||!literal(v.Values[0],"1"){return bad()}
+    multiplier,ok:=info.Defs[v.Names[0]].(*types.Var)
+    if !ok||multiplier.Pkg()!=pkg||multiplier.Parent()==pkg.Scope()||!types.Identical(multiplier.Type(),types.Typ[types.Float64]){return bad()}
+    sub,ok:=guard(list[8],token.LSS,exp,"-1022",2)
+    if !ok{return bad()}
+    adjust,ok:=sub.Body.List[0].(*ast.AssignStmt)
+    if !ok||adjust.Tok!=token.ADD_ASSIGN||len(adjust.Lhs)!=1||len(adjust.Rhs)!=1||!uses(adjust.Lhs[0],exp)||!literal(adjust.Rhs[0],"53"){return bad()}
+    scale,ok:=sub.Body.List[1].(*ast.AssignStmt)
+    if !ok||scale.Tok!=token.ASSIGN||len(scale.Lhs)!=1||len(scale.Rhs)!=1||!uses(scale.Lhs[0],multiplier){return bad()}
+    ratio,ok:=ast.Unparen(scale.Rhs[0]).(*ast.BinaryExpr)
+    if !ok||ratio.Op!=token.QUO||!literal(ratio.X,"1"){return bad()}
+    denominator,ok:=ast.Unparen(ratio.Y).(*ast.BinaryExpr)
+    if !ok||denominator.Op!=token.SHL||!literal(denominator.X,"1")||!literal(denominator.Y,"53"){return bad()}
+    scaleValue:=info.Types[scale.Rhs[0]].Value
+    if scaleValue==nil{return bad()}
+    rounded,exact:=constant.Float64Val(scaleValue)
+    if !exact||rounded!=1.0/(1<<53){return bad()}
+    final,ok:=returned(list[11])
+    if !ok{return bad()}
+    product,ok:=final.(*ast.BinaryExpr)
+    if !ok||product.Op!=token.MUL||!uses(product.X,multiplier){return bad()}
+
+    good:=true
+    ast.Inspect(decl.Body,func(n ast.Node)bool{
+        if !good{return false}
+        switch a:=n.(type){
+        case *ast.AssignStmt:
+            for _,lhs:=range a.Lhs{if uses(lhs,multiplier)&&a!=scale{good=false}}
+        case *ast.IncDecStmt:
+            if uses(a.X,multiplier){good=false}
+        case *ast.UnaryExpr:
+            if a.Op==token.AND&&uses(a.X,multiplier){good=false}
+        }
+        return good
+    })
+    if !good{return bad()}
+    return multiplier,true
 }
 
 // Source characterization only. This test does not add Ldexp to the
@@ -209,6 +323,8 @@ func main(){row(0.375,-14)}
 
     normalExp,bitWord,ok:=typedIRLdexpCheckedBitWord(pkg,info,selected,body)
     if !ok{t.Fatal("different selected Ldexp normalized bit-word data flow")}
+    checkedMultiplier,ok:=typedIRLdexpCheckedBranches(pkg,info,selected,body)
+    if !ok{t.Fatal("different selected Ldexp special/overflow/underflow/subnormal branches")}
     expected:=map[string]bool{"normalize":true,"IsInf":true,"IsNaN":true,"Float64bits":true,"Copysign":true,"Inf":true,"Float64frombits":true}
     sig:=selected.Type().(*types.Signature)
     exp:=sig.Params().At(1)
@@ -279,7 +395,7 @@ func main(){row(0.375,-14)}
         if !ok||c.Val().ExactString()!=want{t.Fatal("different actual exponent constant",name)}
     }
     if value:=info.Types[adds[2]].Value;value==nil||value.ExactString()!="53"{t.Fatal("different subnormal exponent addition")}
-    if multiplier==nil||info.Types[multiplier].Value==nil{t.Fatal("missing actual selected subnormal scale constant")}
+    if multiplier==nil||multiplierVar!=checkedMultiplier||info.Types[multiplier].Value==nil{t.Fatal("missing actual selected subnormal scale constant")}
     value,_:=constant.Float64Val(info.Types[multiplier].Value)
     if value!=1.0/(1<<53){t.Fatal("different selected subnormal scale value",value)}
     last,ok:=body.Body.List[len(body.Body.List)-1].(*ast.ReturnStmt)
@@ -350,12 +466,23 @@ const bias=1023
 func normalize(f float64)(float64,int){return f,0}
 func Float64bits(f float64)uint64{return 0}
 func Float64frombits(b uint64)float64{return 0}
+func IsInf(x float64,sign int)bool{return false}
+func IsNaN(x float64)bool{return false}
+func Copysign(x,y float64)float64{return x}
+func Inf(sign int)float64{return 0}
 func ldexp(frac float64,exp int)float64{
+    switch {
+    case frac == 0: return frac
+    case IsInf(frac,0) || IsNaN(frac): return frac
+    }
     frac,e:=normalize(frac)
     exp+=e
     x:=Float64bits(frac)
     exp+=int(x>>shift)&mask-bias
+    if exp < -1075 {return Copysign(0,frac)}
+    if exp > 1023 {if frac < 0 {return Inf(-1)};return Inf(1)}
     var m float64=1
+    if exp < -1022 {exp+=53; m=1.0/(1<<53)}
     x &^= mask << shift
     x |= uint64(exp+bias) << shift
     return m*Float64frombits(x)
@@ -369,6 +496,13 @@ func ldexp(frac float64,exp int)float64{
         {"different_clear","x &^= mask << shift","x &^= mask",false},
         {"intervening_write","return m*Float64frombits(x)","x=0; return m*Float64frombits(x)",false},
         {"different_normalized_input","Float64bits(frac)","Float64bits(0)",false},
+        {"normalized_overwrite","x:=Float64bits(frac)","frac=0; x:=Float64bits(frac)",false},
+        {"disabled_subnormal","exp < -1022","exp < -1022 && false",false},
+        {"different_subnormal_multiplier","m=1.0/(1<<53)","m=1",false},
+        {"broadened_zero","case frac == 0","case true || frac == 0",false},
+        {"broadened_nonfinite","case IsInf(frac,0) || IsNaN(frac)","case true || IsInf(frac,0) || IsNaN(frac)",false},
+        {"wrong_underflow_zero","Copysign(0,frac)","Copysign(1,frac)",false},
+        {"wrong_negative_infinity","return Inf(-1)","return Inf(1)",false},
     }{
         t.Run(tc.name,func(t *testing.T){
             code:=source
@@ -388,7 +522,9 @@ func ldexp(frac float64,exp int)float64{
             if !ok{t.Fatal("missing synthetic checked function")}
             var decl *ast.FuncDecl
             for _,d:=range file.Decls{if f,ok:=d.(*ast.FuncDecl);ok&&info.Defs[f.Name]==fn{decl=f}}
-            _,_,got:=typedIRLdexpCheckedBitWord(pkg,info,fn,decl)
+            _,_,wordOK:=typedIRLdexpCheckedBitWord(pkg,info,fn,decl)
+            _,branchesOK:=typedIRLdexpCheckedBranches(pkg,info,fn,decl)
+            got:=wordOK&&branchesOK
             if got!=tc.want{t.Fatal("different checked bit-word source proof",got,tc.want)}
         })
     }
