@@ -65,6 +65,7 @@ func typedIRArchiveDiscoveryList(template *exec.Cmd,timeout time.Duration,stdout
     cmd:=exec.CommandContext(ctx,template.Path,template.Args[1:]...)
     cmd.Args=slices.Clone(template.Args);cmd.Env=slices.Clone(template.Env);cmd.Dir=template.Dir
     cmd.WaitDelay=2*time.Second
+    if err:=typedIRArchiveDiscoveryOwnProcessGroup(cmd);err!=nil{return nil,nil,err}
     var stdout,stderr typedIRArchiveDiscoveryBuffer
     stdout.limit=stdoutMax;stderr.limit=stderrMax
     stdout.cancel=cancel;stderr.cancel=cancel
