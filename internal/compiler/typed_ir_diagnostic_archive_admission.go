@@ -42,6 +42,10 @@ type typedIRArchiveAdmissionReport struct{
     TypecheckStarted bool `json:"typecheck_started"`
     DiagnosticCensusOnly bool `json:"diagnostic_census_only,omitempty"`
     DiagnosticFocus string `json:"diagnostic_focus,omitempty"`
+    DiagnosticFocusCutsOnly bool `json:"diagnostic_focus_cuts_only,omitempty"`
+    DiagnosticFocusCutFragment bool `json:"diagnostic_focus_cut_fragment,omitempty"`
+    DiagnosticFocusCutLocalIR bool `json:"diagnostic_focus_cut_local_ir,omitempty"`
+    DiagnosticFocusCutsOnlyStop bool `json:"diagnostic_focus_cuts_only_stop,omitempty"`
     DiagnosticLocalBody bool `json:"diagnostic_local_body,omitempty"`
     DiagnosticLocalFragment bool `json:"diagnostic_local_fragment,omitempty"`
     DiagnosticLocalFragmentAppendProfile string `json:"diagnostic_local_fragment_append_profile,omitempty"`
@@ -88,4 +92,16 @@ func(a *typedIRArchiveAdmissionReport) pkg(row typedIRSelectedListPackage,status
         XTestGoFiles:append([]string{},p.XTestGoFiles...),Foreign:foreign}
     if err!=nil{item.Failure=err.Error()}
     a.Packages=append(a.Packages,item)
+}
+
+// One explicit internal opt-in route. Omitted route retains the prior
+// ordinary checked source census, and the local fragment append profile
+// remains independently gated by its existing proof.
+type typedIRArchiveFocusRoute struct {
+    AppendProfile string
+    RootCutsOnly,RootCutLocalIR,RootCutFragment bool
+}
+func(a *typedIRArchiveAdmissionReport) focusRoute()typedIRArchiveFocusRoute{
+    return typedIRArchiveFocusRoute{AppendProfile:a.DiagnosticLocalFragmentAppendProfile,
+        RootCutsOnly:a.DiagnosticFocusCutsOnly,RootCutLocalIR:a.DiagnosticFocusCutLocalIR,RootCutFragment:a.DiagnosticFocusCutFragment}
 }

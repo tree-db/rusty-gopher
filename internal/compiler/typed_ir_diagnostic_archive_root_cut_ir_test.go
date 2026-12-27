@@ -1,0 +1,311 @@
+package compiler
+
+import (
+    "encoding/json"
+    "go/ast"
+    "go/token"
+    "go/types"
+    "os"
+    "path/filepath"
+    "runtime"
+    "strings"
+    "testing"
+)
+
+func TestTypedIRArchiveRootCutLocalIR(t *testing.T){
+    if runtime.Version()!="go1.26.3"||runtime.GOOS!="linux"||runtime.GOARCH!="amd64"{t.Skip("requires pinned Linux archive source selection")}
+    archiveTestProfile(t)
+    const source=`package base
+type frame struct {Index int}
+type state struct {n int}
+func (s *state) adjust(index int){s.n=index}
+type Cursor struct{stack []frame; active bool; state state}
+func (c *Cursor) load(){c.active=false}
+func (c *Cursor) Advance(){
+    if !c.active{return}
+    if len(c.stack)==0{return}
+    top:=&c.stack[len(c.stack)-1]
+    top.Index++
+    c.state.adjust(top.Index)
+    c.load()
+}
+func New() *Cursor {return &Cursor{}}
+`
+    app:=archiveTestMakeFixture(t,archiveTestVariation{
+        base:source,
+        middle:"package middle\nimport \"example.test/base\"\nfunc Value() {base.New().Advance()}\n",
+        main:"package main\nimport \"example.test/middle\"\nfunc main(){middle.Value()}\n",
+    })
+    const root="go.method/v1:example.test/base#Cursor.Advance"
+    const adjust="go.method/v1:example.test/base#state.adjust"
+    const load="go.method/v1:example.test/base#Cursor.load"
+    for _,probe:=range []struct{name,mode string; local,fragment bool}{{"cuts","--archive-admission-focus-cuts-only",false,false},{"ir","--archive-admission-focus-cut-local-ir",true,false},{"fragment","--archive-admission-focus-cut-local-ir",true,true}}{
+        t.Run(probe.name,func(t *testing.T){
+            work,e:=filepath.EvalSymlinks(t.TempDir());if e!=nil{t.Fatal(e)}
+            out,diagnostics:=filepath.Join(work,"generated"),filepath.Join(work,"proof.json")
+            args:=[]string{"go2rust","translate","--backend","typed-ir","--source",app,"--package",".","--tests","omit","--postprocess","none","--out",out,
+                "--diagnostics",diagnostics,"--diagnostic-scope","selected","--archive-source-module-limit","24","--archive-admission-census-only",
+                "--archive-admission-focus",root,probe.mode}
+            if probe.fragment{args=append(args,"--archive-admission-focus-cut-fragment")}
+            oldArgs:=os.Args;defer func(){os.Args=oldArgs}();os.Args=args
+            log,e:=os.Create(filepath.Join(work,"stderr"));if e!=nil{t.Fatal(e)}
+            oldStderr:=os.Stderr;got:=0
+            func(){os.Stderr=log;defer func(){os.Stderr=oldStderr}();got=Run()}()
+            if e=log.Close();e!=nil{t.Fatal(e)}
+            raw,e:=os.ReadFile(filepath.Join(work,"stderr"));if e!=nil{t.Fatal(e)}
+            var reject Reject
+            if got!=2||json.Unmarshal(raw,&reject)!=nil||reject.Code!="typed-ir-source"||reject.Detail!="explicit root cuts-only checked source report stop"{t.Fatalf("different clean opt-in stop: %d %s",got,raw)}
+            if _,e=os.Lstat(out);!os.IsNotExist(e){t.Fatal("clean root cut emitted a project")}
+            raw,e=os.ReadFile(diagnostics);if e!=nil{t.Fatal(e)}
+            var report typedIRDiagnosticReport
+            if e=json.Unmarshal(raw,&report);e!=nil{t.Fatal(e)}
+            admission:=report.ArchiveAdmission
+            if admission==nil||!admission.Complete||admission.TypecheckStarted||!admission.DiagnosticCensusOnly||admission.DiagnosticFocus!=root||
+                admission.DiagnosticFocusCutsOnly==probe.local||admission.DiagnosticFocusCutLocalIR!=probe.local||admission.DiagnosticFocusCutFragment!=probe.fragment||!admission.DiagnosticFocusCutsOnlyStop||
+                admission.DiagnosticLocalBody||admission.DiagnosticLocalFragment||report.NormalFailure!=reject||report.Stage!="source"||
+                report.GraphState!="not_built"||len(report.Functions)!=0||len(report.OverrideCandidates)!=0{t.Fatal("clean root cut obtained ordinary graph or emission authority")}
+            for _,m:=range admission.Modules{if m.Status!="manifest_authenticated"{t.Fatal("clean fixture did not authenticate module",m.Status)}}
+            for _,p:=range admission.Packages{if p.Status!="source_preflight_checked"{t.Fatal("clean fixture had an ordinary preflight refusal",p.Status)}}
+            checked:=admission.DiagnosticCheckedSource
+            if checked==nil||!checked.Complete||!checked.CensusOnly||checked.SourceCalls!=nil||checked.SourceReferences!=nil||checked.StartupRoots!=nil{t.Fatal("clean stop omitted exact independent checked source")}
+            focus:=checked.FocusedSourceCalls
+            if focus==nil||!focus.RootCutsOnly||focus.Complete||!focus.CompleteRootCutCensus||focus.Status!="complete_root_cut_census"||focus.Failure!=""||focus.LocalBody!=nil||
+                focus.RootCutLocalIRRequested!=probe.local||focus.RootCutFragmentRequested!=probe.fragment||len(focus.Bodies)!=1||focus.Bodies[0].ID!=root||len(focus.Sites)!=4||len(focus.CutDeclarations)!=2{t.Fatalf("different checked root cut census: %+v",focus)}
+            byID:=map[string]typedIRArchiveDiagnosticSourceDeclaration{}
+            for _,row:=range focus.CutDeclarations{byID[row.ID]=row}
+            if byID[adjust].Signature!="func(index int)"||byID[load].Signature!="func()"{t.Fatalf("different actual checked cut signatures: %+v",byID)}
+            if !probe.local{if focus.RootCutLocalIR!=nil{t.Fatal("cuts-only acquired private IR")};return}
+            ir:=focus.RootCutLocalIR
+            if ir==nil||ir.Status!="local_ir_checked"||ir.Root!=root||ir.Declaration==nil||*ir.Declaration!=focus.Bodies[0]||ir.StartupExpanded||ir.EmissionAuthority||ir.ProviderAuthority||
+                ir.Alias==nil||len(ir.Calls)!=2||ir.Operations["store"]<2||ir.Operations["method_ref"]!=2||len(ir.Fields)<5||len(ir.InstructionRows)!=ir.Instructions||
+                len(ir.ValueRows)!=ir.Values||len(ir.PlaceRows)!=ir.Places{t.Fatalf("different actual verified private root IR: %+v",ir)}
+            for _,call:=range ir.Calls{if call.Declaration!=byID[call.Site.Target]||call.Instance==0||call.Symbol==0||call.MethodValue==0||call.ReceiverValue==0{t.Fatal("unproved checked cut physical ABI")}}
+            if !probe.fragment{if ir.Fragment!=nil{t.Fatal("IR-only acquired fragment")};return}
+            frag:=ir.Fragment
+            if frag==nil||frag.Status!="fragment_rendered"||!frag.FullRootControl||frag.FullGoLayout||frag.CutImplementationAuthority||frag.ApplicationAuthority||
+                len(frag.Records)==0||len(frag.Cuts)!=2||len(frag.Writes)!=1||frag.RustSHA256!=externalSHA([]byte(frag.Rust))||frag.TypesRustSHA256!=externalSHA([]byte(frag.TypesRust))||frag.CutTraitSHA256!=externalSHA([]byte(frag.CutTraitRust)){
+                t.Fatalf("different actual private generated root fragment: %+v",frag)
+            }
+            for _,cut:=range frag.Cuts{if !cut.NeedsIndependentImplementation||cut.Receiver==nil||cut.Calls!=1{t.Fatal("different checked private cut trait")}}
+            compileWork:=filepath.Join(work,"neutral compile workspace with spaces")
+            if e:=os.Mkdir(compileWork,0700);e!=nil{t.Fatal(e)}
+            compileNeutralArchiveRootCutFragment(t,compileWork,frag)
+        })
+    }
+}
+
+func TestTypedIRArchiveRootCutArgumentIdentity(t *testing.T){
+    if runtime.Version()!="go1.26.3"||runtime.GOOS!="linux"||runtime.GOARCH!="amd64"{t.Skip("requires pinned Linux checked source")}
+    archiveTestProfile(t)
+    const source=`package main
+func sink(a,b []byte){println(len(a),len(b))}
+func probe(left,right []byte){sink(left,right)}
+func main(){var left,right []byte;probe(left,right)}
+`
+    p:=diagnosticCheckedCommand(t,source)
+    p.StockProfile=&typedIRStockProfile{GoRoot:runtime.GOROOT(),GoVersion:"go1.26.3",GoOS:"linux",GoArch:"amd64",GoAMD64:"v1"}
+    binding,e:=prepareTypedIRReachableFunctions(p);if e!=nil{t.Fatal(e)}
+    if e=lowerTypedIRInstances(p,binding);e!=nil{t.Fatal(e)}
+    if e=verifyTypedIR(p);e!=nil{t.Fatal(e)}
+    var f *IRFunction
+    for _,candidate:=range p.Functions{
+        if p.Symbols[candidate.Symbol].Name=="probe"{
+            if f!=nil{t.Fatal("different actual root")};f=candidate
+        }
+    }
+    if f==nil||f.Decl==nil||f.Body==nil{t.Fatal("missing actual checked root")}
+    info:=p.SourcePackage(f.Package).Info
+    var call *ast.CallExpr
+    ast.Inspect(f.Body,func(n ast.Node)bool{
+        if x,ok:=n.(*ast.CallExpr);ok{if call!=nil{t.Fatal("unexpected second call")};call=x}
+        return true
+    })
+    if call==nil||len(call.Args)!=2{t.Fatal("different actual original cut call")}
+    target,ok:=info.Uses[ast.Unparen(call.Fun).(*ast.Ident)].(*types.Func);if !ok||target.Name()!="sink"{t.Fatal("missing checked direct target")}
+    var cut *IRInstr;var block IRBlockID;at:=-1
+    points:=map[IRValueID]typedIRArchiveRootCutProducer{}
+    for j:=1;j<len(f.Blocks);j++{
+        b:=&f.Blocks[j]
+        for i:=range b.Instrs{
+            op:=&b.Instrs[i]
+            if op.Op==IRCall&&op.Symbol!=0&&int(op.Symbol)<len(p.Symbols)&&p.Symbols[op.Symbol].Object==target{
+                if op.Span!=p.SpanNode(call){t.Fatal("different actual direct target physical source span")}
+                if cut!=nil{t.Fatal("different actual cut instruction")};cut,block,at=op,b.ID,i
+            }
+            for _,v:=range op.Results{if _,found:=points[v];found{t.Fatal("repeated checked SSA result")};points[v]=typedIRArchiveRootCutProducer{op:*op,block:b.ID,index:i}}
+        }
+    }
+    if cut==nil||len(cut.Inputs)!=2||cut.Inputs[0]==cut.Inputs[1]{t.Fatal("missing actual same-type cut operands")}
+    prove:=func()bool{
+        after:=-1
+        for j,arg:=range call.Args{
+            var e error
+            after,e=typedIRArchiveRootCutArgument(p,f,info,arg,cut.Inputs[j],points,nil,block,after,at)
+            if e!=nil{return false}
+        }
+        return true
+    }
+    if !prove(){t.Fatal("actual direct source arguments failed independent identity check")}
+    saved:=cut.Inputs
+    cut.Inputs=[]IRValueID{saved[1],saved[0]}
+    verifyErr:=verifyTypedIR(p)
+    accepted:=prove()
+    cut.Inputs=saved
+    if verifyErr!=nil||accepted||!prove()||verifyTypedIR(p)!=nil{t.Fatal("verifier-valid equal-type cut swap was not independently refused and restored",verifyErr)}
+}
+
+func TestTypedIRArchiveRootCutAliasOperatorIdentity(t *testing.T){
+    const source=`package main
+type Frame struct{ Index int }
+type Cursor struct{ stack []Frame }
+func (c *Cursor) next(){ top:=&c.stack[len(c.stack)-1];top.Index++ }
+func main(){ c:=Cursor{stack:make([]Frame,2)};c.next() }
+`
+    p:=diagnosticCheckedCommand(t,source)
+    p.StockProfile=&typedIRStockProfile{GoRoot:runtime.GOROOT(),GoVersion:"go1.26.3",GoOS:"linux",GoArch:"amd64",GoAMD64:"v1"}
+    b,e:=prepareTypedIRReachableFunctions(p);if e!=nil{t.Fatal(e)}
+    if e=lowerTypedIRInstances(p,b);e!=nil{t.Fatal(e)}
+    if e=verifyTypedIR(p);e!=nil{t.Fatal(e)}
+    var f *IRFunction
+    for _,fn:=range p.Functions{if p.Symbols[fn.Symbol].Name=="next"{if f!=nil{t.Fatal("ambiguous actual method")};f=fn}}
+    if f==nil||f.Body==nil{t.Fatal("missing actual lowered method")}
+    info:=p.SourcePackage(f.Package).Info
+    var index *ast.IndexExpr
+    fieldNodes:=map[IRSpan]*ast.SelectorExpr{}
+    ast.Inspect(f.Body,func(n ast.Node)bool{
+        switch x:=n.(type){
+        case *ast.IndexExpr:if index!=nil{t.Fatal("ambiguous source index")};index=x
+        case *ast.SelectorExpr:
+            if sel:=info.Selections[x];sel!=nil&&sel.Kind()==types.FieldVal{fieldNodes[p.SpanNode(x)]=x}
+        }
+        return true
+    })
+    if index==nil{t.Fatal("missing original source index")}
+    fields:=map[IRPlaceID]typedIRArchiveRootCutField{}
+    var indexPlace IRPlaceID
+    for _,pl:=range f.Places[1:]{
+        if pl.Kind==IRPlaceField{
+            x:=fieldNodes[pl.Span];if x==nil{t.Fatal("different actual field source")}
+            sel:=info.Selections[x];field:=sel.Obj().(*types.Var)
+            fields[pl.ID]=typedIRArchiveRootCutField{expr:x,ordinal:sel.Index()[0],field:field}
+        }
+        if pl.Kind==IRPlaceIndex&&pl.Span==p.SpanNode(index){if indexPlace!=0{t.Fatal("ambiguous actual alias index")};indexPlace=pl.ID}
+    }
+    if indexPlace==0{t.Fatal("missing actual index place")}
+    indexValue:=f.Places[indexPlace].Index
+    points:=map[IRValueID]typedIRArchiveRootCutProducer{}
+    var indexOp *IRInstr;var address typedIRArchiveRootCutProducer
+    for j:=1;j<len(f.Blocks);j++{block:=&f.Blocks[j];for i:=range block.Instrs{
+        op:=&block.Instrs[i];pt:=typedIRArchiveRootCutProducer{op:*op,block:block.ID,index:i}
+        for _,id:=range op.Results{points[id]=pt;if id==indexValue{indexOp=op}}
+        if op.Op==IRAddress&&len(op.Places)==1&&op.Places[0]==indexPlace{address=pt}
+    }}
+    if indexOp==nil||indexOp.Op!=IRBinary||indexOp.Token!=token.SUB||address.op.Op!=IRAddress{t.Fatal("missing actual index subtraction/address")}
+    prove:=func()error{return typedIRArchiveRootCutAliasIndex(p,f,info,index,indexPlace,points,fields,address)}
+    if e=prove();e!=nil{t.Fatal("actual canonical last-element index",e)}
+    saved:=indexOp.Token;indexOp.Token=token.ADD
+    before:=points[indexValue];wrong:=before;wrong.op=*indexOp;points[indexValue]=wrong
+    verifyErr:=verifyTypedIR(p);accepted:=prove()==nil
+    indexOp.Token=saved;points[indexValue]=before
+    if verifyErr!=nil||accepted||prove()!=nil||verifyTypedIR(p)!=nil{t.Fatal("verifier-valid changed alias operator not refused/restored",verifyErr)}
+}
+
+func TestTypedIRArchiveRootCutFinalDeclarationBudget(t *testing.T){
+    actual:=diagnosticCheckedCommand(t,"package main\nfunc probe(v int) int{return v+1}\nfunc main(){println(probe(0))}\n")
+    owner:=actual.SourcePackage(1);origin:=diagnosticOrigin(t,actual,"probe")
+    if owner==nil||len(owner.Files)!=1||len(actual.Files)!=2{t.Fatal("different actual checked root budget owner")}
+    file:=owner.Files[0];var decl *ast.FuncDecl
+    for _,node:=range file.Decls{if d,ok:=node.(*ast.FuncDecl);ok&&owner.Info.Defs[d.Name]==origin{decl=d}}
+    if decl==nil||decl.Body==nil{t.Fatal("missing actual checked budget root declaration")}
+    raw:=typedIRArchiveDiagnosticPhysicalFile{actual.Files[1].Path,actual.Files[1].Source}
+    l:=&typedIRLoader{c:actual.Compiler}
+    row,e:=typedIRArchiveDiagnosticSourceDeclarationFor(l,owner,file,raw,decl,owner.ImportPath)
+    if e!=nil{t.Fatal("actual checked budget declaration",e)}
+    root:=&typedIRArchiveFocusDecl{owner:owner,file:file,decl:decl,origin:origin,raw:raw,fileSHA:row.GoSHA256,row:row}
+    // The whole file passes; independent declaration/body hashes or the
+    // checked source signature exhaust the remaining budget.
+    declBytes:=row.End-row.Start
+    bodyBytes:=int(decl.Body.End()-decl.Body.Pos())
+    if declBytes<=1||bodyBytes<=1{t.Fatal("different actual budget source extent")}
+    for _,probe:=range []struct{name,reason string;budget typedIRArchiveFocusBudget;charged int}{
+        {"declaration","focused checked source hash bytes exceed bound",typedIRArchiveFocusBudget{hashBytes:typedIRArchiveFocusHashMax-len(raw.raw)-declBytes+1},len(raw.raw)},
+        {"body","focused checked source hash bytes exceed bound",typedIRArchiveFocusBudget{hashBytes:typedIRArchiveFocusHashMax-len(raw.raw)-declBytes-bodyBytes+1},len(raw.raw)+declBytes},
+        {"signature","focused checked type display exceeds bound",typedIRArchiveFocusBudget{typeBytes:typedIRArchiveFocusTypeBudgetMax-1},len(raw.raw)+declBytes},
+    }{
+        t.Run(probe.name,func(t *testing.T){
+            before:=probe.budget.hashBytes
+            if e:=typedIRFocusedRootCutFinalDeclaration(l,root,&probe.budget);e==nil||e.Error()!=probe.reason||
+                probe.budget.hashBytes-before!=probe.charged{t.Fatalf("different actual budget refusal or charging: %v",e)}
+        })
+    }
+    if e=typedIRFocusedRootCutFinalDeclaration(l,root,&typedIRArchiveFocusBudget{});e!=nil{t.Fatal("actual adequate-budget root recheck",e)}
+    root.row.Signature+=" changed"
+    e=typedIRFocusedRootCutFinalDeclaration(l,root,&typedIRArchiveFocusBudget{})
+    root.row=row
+    if e==nil||!strings.Contains(e.Error(),"same final physical original root declaration")||
+        typedIRFocusedRootCutFinalDeclaration(l,root,&typedIRArchiveFocusBudget{})!=nil{t.Fatal("different actual declaration mismatch/refusal restore",e)}
+}
+
+func TestTypedIRArchiveRootCutDirectErrorCompile(t *testing.T){
+    if runtime.Version()!="go1.26.3"||runtime.GOOS!="linux"||runtime.GOARCH!="amd64"{t.Skip("requires pinned Linux archive source selection")}
+    archiveTestProfile(t)
+    const source=`package base
+type Cursor struct { value int }
+func check(v int) error {return nil}
+func (c *Cursor) Advance(){
+    err:=check(c.value)
+    if err!=nil{panic("private cut error")}
+    c.value=1
+}
+func New() *Cursor {return &Cursor{}}
+`
+    app:=archiveTestMakeFixture(t,archiveTestVariation{
+        base:source,
+        middle:"package middle\nimport \"example.test/base\"\nfunc Value() {base.New().Advance()}\n",
+        main:"package main\nimport \"example.test/middle\"\nfunc main(){middle.Value()}\n",
+    })
+    const root="go.method/v1:example.test/base#Cursor.Advance"
+    const cut="go.func/v1:example.test/base#check"
+    work,e:=filepath.EvalSymlinks(t.TempDir());if e!=nil{t.Fatal(e)}
+    out,diagnostics:=filepath.Join(work,"generated"),filepath.Join(work,"proof.json")
+    args:=[]string{"go2rust","translate","--backend","typed-ir","--source",app,"--package",".","--tests","omit","--postprocess","none","--out",out,
+        "--diagnostics",diagnostics,"--diagnostic-scope","selected","--archive-source-module-limit","24","--archive-admission-census-only",
+        "--archive-admission-focus",root,"--archive-admission-focus-cut-local-ir","--archive-admission-focus-cut-fragment"}
+    oldArgs:=os.Args;defer func(){os.Args=oldArgs}();os.Args=args
+    log,e:=os.Create(filepath.Join(work,"stderr"));if e!=nil{t.Fatal(e)}
+    oldStderr:=os.Stderr;got:=0
+    func(){os.Stderr=log;defer func(){os.Stderr=oldStderr}();got=Run()}()
+    if e=log.Close();e!=nil{t.Fatal(e)}
+    raw,e:=os.ReadFile(filepath.Join(work,"stderr"));if e!=nil{t.Fatal(e)}
+    var reject Reject
+    if got!=2||json.Unmarshal(raw,&reject)!=nil||reject.Code!="typed-ir-source"||reject.Detail!="explicit root cuts-only checked source report stop"{t.Fatalf("different clean opt-in stop: %d %s",got,raw)}
+    if _,e=os.Lstat(out);!os.IsNotExist(e){t.Fatal("neutral direct cut emitted a project")}
+    raw,e=os.ReadFile(diagnostics);if e!=nil{t.Fatal(e)}
+    var report typedIRDiagnosticReport
+    if e=json.Unmarshal(raw,&report);e!=nil{t.Fatal(e)}
+    admission:=report.ArchiveAdmission
+    if admission==nil||!admission.Complete||admission.TypecheckStarted||!admission.DiagnosticFocusCutsOnlyStop||
+        !admission.DiagnosticFocusCutLocalIR||!admission.DiagnosticFocusCutFragment||report.Stage!="source"||report.GraphState!="not_built"||
+        len(report.Functions)!=0||len(report.OverrideCandidates)!=0||report.NormalFailure!=reject{t.Fatal("neutral direct cut acquired ordinary authority")}
+    checked:=admission.DiagnosticCheckedSource
+    if checked==nil||!checked.Complete||!checked.CensusOnly{t.Fatal("missing neutral checked source")}
+    focus:=checked.FocusedSourceCalls
+    if focus==nil||!focus.CompleteRootCutCensus||focus.Complete||focus.Status!="complete_root_cut_census"||len(focus.Sites)!=2||
+        len(focus.CutDeclarations)!=1||focus.CutDeclarations[0].ID!=cut||focus.CutDeclarations[0].Signature!="func(v int) error"{t.Fatalf("different direct checked function census: %+v",focus)}
+    ir:=focus.RootCutLocalIR
+    if ir==nil||ir.Status!="local_ir_checked"||ir.Root!=root||ir.StartupExpanded||ir.EmissionAuthority||ir.ProviderAuthority||
+        ir.Operations["is_nil"]!=1||ir.Operations["method_ref"]!=0||len(ir.Calls)!=1||ir.Calls[0].Declaration.ID!=cut||ir.Calls[0].MethodValue!=0{
+        t.Fatalf("different actual neutral direct/error IR: %+v",ir)
+    }
+    frag:=ir.Fragment
+    if frag==nil||frag.Status!="fragment_rendered"||!frag.FullRootControl||frag.FullGoLayout||frag.ApplicationAuthority||frag.CutImplementationAuthority||
+        !frag.ErrorNilnessOnly||frag.ExplicitUnsupportedPanicEdges!=1||len(frag.Cuts)!=1||len(frag.Writes)!=1||
+        frag.Cuts[0].Receiver!=nil||frag.Cuts[0].Calls!=1||len(frag.Cuts[0].Results)!=1||
+        frag.Cuts[0].Results[0].RustType!="crate::go_root_cut_abi::RootCutError"||!frag.Cuts[0].NeedsIndependentImplementation||
+        !strings.Contains(frag.Rust,".is_nil()")||!strings.Contains(frag.Rust,"unsupported private checked Go panic edge"){
+        t.Fatalf("different direct error/panic/field-write source fragment: %+v",frag)
+    }
+    compileWork:=filepath.Join(work,"neutral direct error compile workspace with spaces")
+    if e=os.Mkdir(compileWork,0700);e!=nil{t.Fatal(e)}
+    compileNeutralArchiveRootCutFragment(t,compileWork,frag)
+}
