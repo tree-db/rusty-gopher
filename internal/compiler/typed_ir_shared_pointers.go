@@ -212,9 +212,12 @@ func validateTypedIRSharedCarrier(p *IRProgram,q *typedIRInterfacePlanner,empty 
     }
     for _,f:=range p.Functions {
         if parentCalls.owns(f)||region.owns(f){continue} // independently verified ordinary-renderer frame and boundary
+        // Pointer-only mode still has no shared closure environment.
+        // Only an exact final ordinary private owner roster can proceed
+        // to the complete disjoint per-slot census below.
         if f==nil || f.Symbol==0 || p.Function(f.Symbol)!=f || len(f.Blocks)<2 || f.Entry==0 || len(f.Values)==0 || len(f.Places)==0 ||
             f.ManualAdapter!=0 || f.localResource!=nil || f.RangeDeferOwner!=0 || f.Receiver!=0 ||
-            (!empty&&(f.Closure!=0||len(f.Captures)!=0||len(f.CapturedCells)!=0)) || f.Body==nil&&!f.InitOwner {
+            (!empty&&(f.Closure!=0||len(f.Captures)!=0||len(f.CapturedCells)!=region.ordinaryCaptureCount(f))) || f.Body==nil&&!f.InitOwner {
             return fail("unproved function, capture, method, or defer owner")
         }
         owner:=p.SourcePackage(f.Package)
