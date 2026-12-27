@@ -100,6 +100,7 @@ type typedIRArchiveLocalFragmentObservation struct{
     Receipt *typedIRFocusedLocalFragmentReceipt `json:"receipt,omitempty"`
     MethodReceipt *typedIRFocusedLocalMethodFragmentReceipt `json:"method_receipt,omitempty"`
     SearchMethodReceipt *typedIRFocusedLocalSearchMethodFragmentReceipt `json:"search_method_receipt,omitempty"`
+    ClosureReceipt *typedIRFocusedLocalClosureFragmentReceipt `json:"closure_receipt,omitempty"`
 }
 type typedIRArchiveDiagnosticLocalBodyReport struct {
     Schema string `json:"schema"`
@@ -252,7 +253,7 @@ func(s *typedIRArchiveFocusLocalScope)matchesBoundMethod(p *IRProgram,b *typedIR
 
 func typedIRArchiveDiagnosticLocalBody(l *typedIRLoader,rows map[string]typedIRSelectedListPackage,entries map[string]*typedIRArchiveDiagnosticSourcePackage,
     root *typedIRArchiveFocusDecl,idx *typedIRArchiveFocusIndex,focus *typedIRArchiveDiagnosticFocusedCalls,budget *typedIRArchiveFocusBudget,fragment bool,fragmentProfile *typedIRStockProfile)*typedIRArchiveDiagnosticLocalBodyReport{
-    if focus!=nil&&len(focus.Bodies)==2&&!fragment{return typedIRArchiveDiagnosticLocalMethodClosure(l,rows,entries,root,idx,focus,budget)}
+    if focus!=nil&&len(focus.Bodies)==2{return typedIRArchiveDiagnosticLocalMethodClosure(l,rows,entries,root,idx,focus,budget,fragment)}
     return typedIRArchiveDiagnosticLocalBodySelected(l,rows,entries,root,idx,focus,budget,fragment,fragmentProfile,nil)
 }
 func typedIRArchiveDiagnosticLocalBodySelected(l *typedIRLoader,rows map[string]typedIRSelectedListPackage,entries map[string]*typedIRArchiveDiagnosticSourcePackage,

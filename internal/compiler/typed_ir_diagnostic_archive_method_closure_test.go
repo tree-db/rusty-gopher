@@ -30,6 +30,9 @@ type ClosureOwner struct { pad bool; mode string; records []ClosureEntry }
 func (h *ClosureOwner) Lookup(needle uint8) []ClosureValue {
     if h==nil || len(h.records)==0 { return nil }
     if h.mode=="skip" {return nil}
+    scratch:=[]uint8{1:needle,0:2}
+    scratch=append(scratch,[]uint8{3}...)
+    if len(scratch)!=3 {return nil}
     lo,hi:=0,len(h.records)
     for lo<hi {
         mid:=int(uint(lo+hi)>>1)
@@ -144,6 +147,9 @@ func (h *ClosureRefOwner) Forward(i int, fn func(ClosureRef) error) error {
         len(c.ChildSourceProof.ReturnedReceiverDescriptors)!=1||c.ChildSourceProof.EmissionAuthority{
         t.Fatalf("different actual two-body source/callee proof: %+v",c)
     }
+    if c.ChildSourceProof.Operations[typedIRArchiveLocalOpName(IRComposite)]<2||c.ChildSourceProof.Operations[typedIRArchiveLocalOpName(IRAppend)]!=1{
+        t.Fatal("actual checked child composite/spread operation roster absent")
+    }
     direct,dynamic:=c.StaticCall,c.DynamicCall
     if direct.Dynamic||direct.Target!=c.Bodies[1].Instance||direct.TargetSymbol!=c.Bodies[1].Symbol||direct.Receiver==0||
         direct.Callee==0||direct.Result==0||dynamic.Dynamic!=true||dynamic.Target!=0||dynamic.TargetSymbol!=0||
@@ -153,13 +159,18 @@ func (h *ClosureRefOwner) Forward(i int, fn func(ClosureRef) error) error {
         c.Error.ErrorReturnBlock==c.Error.NilReturnBlock||c.Range.ContinueBlock!=dynamic.Block{
         t.Fatalf("different physical static/dynamic/range/error receipt: %+v",c)
     }
+    fragment:=run("fragment-not-granted",ownerPrefix+"Forward",true).LocalBody
+    if fragment.Status!="local_method_closure_checked"||fragment.MethodClosure==nil||fragment.Fragment==nil||
+        fragment.Fragment.Status!="refused"||!strings.Contains(fragment.Fragment.Failure,"unproved no-stock child operation")||
+        fragment.Fragment.ClosureReceipt!=nil||fragment.EmissionAuthority||fragment.StartupExpanded{
+        t.Fatalf("source-only child composite/spread unexpectedly acquired emission: %+v",fragment)
+    }
     for _,test:=range []struct{name,root,reason string;fragment bool}{
         {"wrong-return",ownerPrefix+"WrongReturn","error forwarding return",false},
         {"rebind",ownerPrefix+"Rebind","other statements",false},
         {"unproved-child",ownerPrefix+"UnprovedChild","child",false},
         {"wrong-key",ownerPrefix+"WrongKey","direct method range expression",false},
         {"reference-value",refPrefix+"Forward","reference-free slice iteration value",false},
-        {"fragment-not-granted",ownerPrefix+"Forward","one exact non-generic checked focus",true},
     }{
         got:=run(test.name,test.root,test.fragment).LocalBody
         if got.Status!="refused"||!strings.Contains(got.Failure,test.reason)||got.MethodClosure!=nil||got.EmissionAuthority||
@@ -262,4 +273,27 @@ func TestTypedIRArchiveClosureEntryAndConstantCustody(t *testing.T){
         typedIRArchiveClosureConstantsSame(nil,constant.MakeString("")){
         t.Fatal("different actual constant kind/value admitted")
     }
+}
+
+func TestTypedIRArchiveClosureInstructionMetadataCustody(t *testing.T){
+    composite:=IRInstr{Op:IRComposite,CompositeKeys:[][]int{{1},{0}},Index:2}
+    metadata,err:=typedIRArchiveClosureInstructionMetadataFor(composite)
+    if err!=nil||!metadata.same(composite){t.Fatalf("exact checked composite metadata refused: %v",err)}
+    composite.CompositeKeys[0][0]=0
+    if metadata.same(composite){t.Fatal("aliased changed keyed position accepted")}
+    original:=IRInstr{Op:IRComposite,CompositeKeys:[][]int{{1},{0}},Index:2}
+    if !metadata.same(original){t.Fatal("original independently copied positions lost")}
+    changed:=original;changed.Index=3
+    if metadata.same(changed){t.Fatal("different composite extent accepted")}
+    changed=original;changed.CompositeKeys=[][]int{{0},{1}}
+    if metadata.same(changed){t.Fatal("different keyed evaluation positions accepted")}
+    appendOp:=IRInstr{Op:IRAppend,Spread:true}
+    spread,err:=typedIRArchiveClosureInstructionMetadataFor(appendOp)
+    if err!=nil||!spread.same(appendOp){t.Fatalf("original spread metadata refused: %v",err)}
+    changed=appendOp;changed.Spread=false
+    if spread.same(changed){t.Fatal("different append spread accepted")}
+    changed=appendOp;changed.Ellipsis=true
+    if spread.same(changed){t.Fatal("different append ellipsis accepted")}
+    changed=appendOp;changed.SelectDefault=true
+    if spread.same(changed){t.Fatal("unproved select metadata accepted")}
 }

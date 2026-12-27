@@ -196,6 +196,12 @@ func typedIRFocusedMethodFragmentDataTypes(l *typedIRLoader,entries map[string]*
 func typedIRFocusedMethodSearchDataTypes(l *typedIRLoader,entries map[string]*typedIRArchiveDiagnosticSourcePackage,
     p *IRProgram,f *IRFunction,root *typedIRArchiveFocusDecl,receiver types.Type,signature IRTypeID,
     metadata *[]typedIRFocusedMethodFragmentMetadataType,search *typedIRFocusedMethodBinarySearch,mapFormal *types.Var)error{
+    return typedIRFocusedMethodDataTypes(l,entries,p,f,root,receiver,signature,metadata,search,mapFormal,nil)
+}
+func typedIRFocusedMethodDataTypes(l *typedIRLoader,entries map[string]*typedIRArchiveDiagnosticSourcePackage,
+    p *IRProgram,f *IRFunction,root *typedIRArchiveFocusDecl,receiver types.Type,signature IRTypeID,
+    metadata *[]typedIRFocusedMethodFragmentMetadataType,search *typedIRFocusedMethodBinarySearch,mapFormal *types.Var,
+    closure *typedIRFocusedClosureTypeScope)error{
     if l==nil||p==nil||f==nil||root==nil||metadata==nil||l.c!=p.Compiler||l.sizes==nil||p.GoSizes==nil||
         l.sizes.Sizeof(types.Typ[types.Int])!=8||p.GoSizes.Sizeof(types.Typ[types.Int])!=8||p.IntBits!=64||
         len(p.Types)<=1||len(p.Types)>256{return fmt.Errorf("different bounded checked method type graph")}
@@ -254,13 +260,38 @@ func typedIRFocusedMethodSearchDataTypes(l *typedIRLoader,entries map[string]*ty
     actualType:=func(id IRTypeID,want types.Type)bool{
         return id!=0&&int(id)<len(p.Types)&&p.Types[id].Go!=nil&&types.Identical(p.Types[id].Go,want)
     }
+    signatures:=map[IRTypeID]bool{}
+    var closureSlice,closureElement types.Type
+    var errorType,errorInterface types.Type
+    if closure!=nil{
+        if search!=nil||mapFormal!=nil||closure.proof==nil||closure.child==nil||closure.proof.root!=root||closure.child.Decl!=closure.proof.child.decl||
+            len(f.Params)!=2||f.Params[1]==0||int(f.Params[1])>=len(p.Symbols)||closure.child.Signature==0||!actualType(signature,closure.proof.rootSig)||!actualType(closure.child.Signature,closure.proof.childSig){
+            return fmt.Errorf("different exact private closure type profile")
+        }
+        c:=closure.proof
+        closureSlice=c.resultSlice;closureElement=c.resultSlice.Underlying().(*types.Slice).Elem()
+        errorType=types.Universe.Lookup("error").Type();errorInterface=errorType.Underlying()
+        signatures[signature]=true;signatures[closure.child.Signature]=true
+        callback:=p.Symbols[f.Params[1]].Type
+        if !actualType(callback,c.callbackSig){return fmt.Errorf("different actual closure callback type")}
+        signatures[callback]=true
+        found:=0
+        for _,block:=range f.Blocks[1:]{for _,op:=range block.Instrs{
+            if op.Op==IRMethodRef{
+                if !actualType(op.Type,c.boundSig){return fmt.Errorf("different actual closure bound signature")}
+                found++;signatures[op.Type]=true
+            }
+        }}
+        if found!=1{return fmt.Errorf("different actual closure bound signature census")}
+    }
     for j:=1;j<len(p.Types);j++{
         row:=p.Types[j]
         if row.ID!=IRTypeID(j){return fmt.Errorf("different actual private method IR type")}
         if row.Go==nil{
-            if search==nil||row.Kind!=IRTypeRangeState||
-                !actualType(row.RangeSource,types.NewSlice(types.Typ[types.Uint32]))||
-                !actualType(row.RangeKey,types.Typ[types.Int])||!actualType(row.RangeValue,types.Typ[types.Uint32]){
+            source,value:=types.Type(types.NewSlice(types.Typ[types.Uint32])),types.Type(types.Typ[types.Uint32])
+            if closure!=nil{source,value=closureSlice,closureElement}
+            if (search==nil&&closure==nil)||row.Kind!=IRTypeRangeState||
+                !actualType(row.RangeSource,source)||!actualType(row.RangeKey,types.Typ[types.Int])||!actualType(row.RangeValue,value){
                 return fmt.Errorf("different actual private method IR type")
             }
             countRange++;continue
@@ -273,18 +304,31 @@ func typedIRFocusedMethodSearchDataTypes(l *typedIRLoader,entries map[string]*ty
         // A function's canonical signature is metadata, not a stored
         // callable. No operation of this fragment can form a callable.
         if row.Kind==IRTypeSignature{
-            if row.ID!=signature&&(search==nil||row.ID!=search.plan.signature){return fmt.Errorf("different actual private method signature metadata")}
+            if closure!=nil{
+                if !signatures[row.ID]{return fmt.Errorf("different actual private closure callable/signature type")}
+            }else if row.ID!=signature&&(search==nil||row.ID!=search.plan.signature){return fmt.Errorf("different actual private method signature metadata")}
+            continue
+        }
+        if closure!=nil&&(row.Go==errorType||row.Go==errorInterface){
+            if row.Go==errorType&&(row.Kind!=IRTypeNamed||!actualType(row.Underlying,errorInterface))||
+                row.Go==errorInterface&&row.Kind!=IRTypeInterface{return fmt.Errorf("different actual canonical private error carrier")}
             continue
         }
         if row.Go==types.Typ[types.Invalid]{
             evidence,err:=typedIRFocusedMethodInvalidLenMetadataWithMap(p,f,root,row.ID,mapFormal)
             if err!=nil{return err}
+            if closure!=nil{
+                if evidence.CanonicalLenUses!=0||evidence.CanonicalMapLenUses!=0{return fmt.Errorf("closure root acquired builtin metadata operation")}
+                evidence,err=typedIRFocusedMethodInvalidLenMetadata(p,closure.child,closure.proof.child,row.ID)
+                if err!=nil{return err}
+            }
             *metadata=append(*metadata,evidence)
             continue
         }
         if !visit(row.Go,0,types.Identical(row.Go,receiver)){return fmt.Errorf("unproved private method concrete data type %d",row.ID)}
     }
     if search!=nil&&(countMap!=1||countRange!=1){return fmt.Errorf("different exact standalone private map/range type census")}
+    if closure!=nil&&(countMap!=0||countRange!=1){return fmt.Errorf("different exact private closure slice range type census")}
     return nil
 }
 
@@ -482,6 +526,11 @@ type typedIRFocusedMethodFragmentRenderData struct {
 }
 func typedIRRenderFocusedMethodFragment(l *typedIRLoader,p *IRProgram,f *IRFunction,root *typedIRArchiveFocusDecl,
     row typedIRArchiveDiagnosticSourceDeclaration,search *typedIRFocusedMethodBinarySearch,metadata []typedIRFocusedMethodFragmentMetadataType,budget *typedIRArchiveFocusBudget)(*typedIRFocusedMethodFragmentRenderData,error){
+    return typedIRRenderFocusedMethodFragmentWithClosure(l,p,f,root,row,search,metadata,budget,nil)
+}
+func typedIRRenderFocusedMethodFragmentWithClosure(l *typedIRLoader,p *IRProgram,f *IRFunction,root *typedIRArchiveFocusDecl,
+    row typedIRArchiveDiagnosticSourceDeclaration,search *typedIRFocusedMethodBinarySearch,metadata []typedIRFocusedMethodFragmentMetadataType,
+    budget *typedIRArchiveFocusBudget,closure *typedIRFocusedClosureRenderScope)(*typedIRFocusedMethodFragmentRenderData,error){
     fail:=func(reason string)(*typedIRFocusedMethodFragmentRenderData,error){return nil,fmt.Errorf("unproved private method rendering: %s",reason)}
     // Ordinary typed record declarations and the ordinary function
     // renderer run in this disposable scope, not the ordinary emitter.
@@ -553,6 +602,27 @@ func typedIRRenderFocusedMethodFragment(l *typedIRLoader,p *IRProgram,f *IRFunct
     if len(raw)==0||len(raw)>64<<10||!strings.HasPrefix(raw,"pub fn "+emitter.unqualified(f.Symbol)+"("){
         return fail("complete bounded ordinary method function renderer")
     }
+    var childRust string
+    var childABI typedIRFocusedClosureFragmentBody
+    if closure!=nil{
+        if search!=nil||closure.child==nil||closure.source==nil||p.Function(closure.child.Symbol)!=closure.child||closure.child==f||
+            closure.source.owner!=root.owner||closure.source.file!=root.file||closure.child.Decl!=closure.source.decl{
+            return fail("different exact private second method renderer frame")
+        }
+        childABI.Declaration=closure.source.row
+        childABI.Receiver,err=abi(closure.child.Receiver);if err!=nil{return nil,err}
+        childABI.Params=[]typedIRFocusedMethodFragmentABI{}
+        childABI.Results=[]typedIRFocusedMethodFragmentABI{}
+        for _,id:=range closure.child.Params{x,e:=abi(id);if e!=nil{return nil,e};childABI.Params=append(childABI.Params,x)}
+        for _,id:=range closure.child.Results{x,e:=abi(id);if e!=nil{return nil,e};childABI.Results=append(childABI.Results,x)}
+        childRust,err=emitter.function(closure.child);if err!=nil{return nil,err}
+        childABI.RustSymbol=emitter.unqualified(closure.child.Symbol)
+        if len(childRust)==0||len(childRust)>64<<10||!strings.HasPrefix(childRust,"pub fn "+childABI.RustSymbol+"("){return fail("complete bounded ordinary child method renderer")}
+        childABI.Rust=childRust;childABI.RustSHA256=externalSHA([]byte(childRust))
+        again,e:=typedIRArchiveDiagnosticSourceDeclarationFor(l,closure.source.owner,closure.source.file,closure.source.raw,closure.source.decl,closure.source.owner.ImportPath)
+        if e!=nil||again!=childABI.Declaration||externalSHA(closure.source.raw.raw)!=closure.source.fileSHA{return fail("same final physical checked child method")}
+        if e=budget.spendReceipt(4,childABI.Declaration.ID,childABI.Declaration.Signature,childABI.RustSymbol,childABI.RustSHA256,childRust);e!=nil{return nil,e}
+    }
     if search!=nil{
         if !search.rendered{return fail("missing exact private search render occurrence")}
         if err=search.recheck();err!=nil{return nil,err}
@@ -562,9 +632,12 @@ func typedIRRenderFocusedMethodFragment(l *typedIRLoader,p *IRProgram,f *IRFunct
     // The actual typed operations/type graph above authorize this
     // rendering. Separately census its generated module references so
     // a fragment cannot silently demand an unrelated runtime asset.
-    assetText:=raw+typesRust.String()
+    assetText:=raw+childRust+typesRust.String()
     needsPrimitive:=false
     needsMap:=false
+    needsCallable,needsInterface,needsChild:=false,false,false
+    packageModule:=""
+    if closure!=nil{packageModule=emitter.packageName(f.Package)}
     for at:=0; ;{
         j:=strings.Index(assetText[at:],"crate::")
         if j<0{break}
@@ -577,7 +650,13 @@ func typedIRRenderFocusedMethodFragment(l *typedIRLoader,p *IRProgram,f *IRFunct
         case "go_memory","go_memory_types":
         case "typed_ir_runtime":needsPrimitive=true
         case "go_map":if search==nil{return fail("no-stock method acquired map module")};needsMap=true
-        default:return fail("unproved generated fragment module reference")
+        case "go_callable":if closure==nil{return fail("singleton method acquired callable module")};needsCallable=true
+        case "go_interface":if closure==nil{return fail("singleton method acquired interface module")};needsInterface=true
+        default:
+            if closure==nil||module!=packageModule||module==""{return fail("unproved generated fragment module reference")}
+            entry:=tail[end+2:]
+            if !strings.HasPrefix(entry,childABI.RustSymbol+"("){return fail("unproved generated closure child function reference")}
+            needsChild=true
         }
         at+=end+2
     }
@@ -585,6 +664,32 @@ func typedIRRenderFocusedMethodFragment(l *typedIRLoader,p *IRProgram,f *IRFunct
     if needsPrimitive{assets=append(assets,typedIRFocusedMethodFragmentAsset{
         Path:"typed_ir_runtime.rs",SHA256:externalSHA([]byte(typedIRRustRuntime))})}
     if needsMap{assets=append(assets,typedIRFocusedMethodFragmentAsset{Path:"go_map.rs",SHA256:externalSHA([]byte(genericMapRuntime))})}
+    var runtimeSources []typedIRFocusedClosureRuntimeSource
+    if closure!=nil{
+        if !needsCallable||!needsInterface||!needsChild||needsMap{return fail("different required callable/interface/child runtime roster")}
+        // The ordinary interface carrier depends on the ordinary fmt
+        // runtime even though neither method formats or boxes a value.
+        // Retain exact materialized assets, not an incomplete raw template.
+        fmtAsset,e:=typedIRFmtRuntimeAssets(l.c);if e!=nil{return nil,e}
+        rawAssets:=[]struct{path string;raw []byte}{
+            {"go_memory.rs",[]byte(genericMemoryRuntime)},
+            {"go_callable.rs",typedIRCallableRuntime()},
+            {"go_interface.rs",typedIRInterfaceRuntime},
+            {"go_interface_std.rs",typedIRInterfaceStdRuntime},
+            {"go_fmt_scalar.rs",fmtAsset},
+        }
+        if needsPrimitive{rawAssets=append(rawAssets,struct{path string;raw []byte}{"typed_ir_runtime.rs",[]byte(typedIRRustRuntime)})}
+        assets=[]typedIRFocusedMethodFragmentAsset{}
+        total:=0
+        for _,asset:=range rawAssets{
+            if len(asset.raw)==0||len(asset.raw)>512<<10-total{return fail("bounded exact closure runtime asset extent")}
+            total+=len(asset.raw)
+            hash:=externalSHA(asset.raw)
+            if e=budget.spendReceipt(1,asset.path,hash,string(asset.raw));e!=nil{return nil,e}
+            runtimeSources=append(runtimeSources,typedIRFocusedClosureRuntimeSource{Path:asset.path,SHA256:hash,Source:string(asset.raw)})
+            assets=append(assets,typedIRFocusedMethodFragmentAsset{Path:asset.path,SHA256:hash})
+        }
+    }
     rustSymbol,rustSHA,typesSHA:=emitter.unqualified(f.Symbol),externalSHA([]byte(raw)),externalSHA([]byte(typesRust.String()))
     if err=budget.spendReceipt(6,row.ID,row.Function,row.Role,row.GoFile,row.GoSHA256,row.GoFileVersion,
         row.DeclarationSHA256,row.BodySHA256,row.Signature,row.Status,raw,rustSymbol,rustSHA,typesSHA);err!=nil{return nil,err}
@@ -594,6 +699,7 @@ func typedIRRenderFocusedMethodFragment(l *typedIRLoader,p *IRProgram,f *IRFunct
         if search!=nil&&meta.CanonicalMapLenUses!=0{rows++}
         if err=budget.spendReceipt(rows);err!=nil{return nil,err}
     }
+    if closure!=nil{closure.renderedChild=childABI;closure.packageModule=packageModule;closure.runtimeSources=runtimeSources}
     return &typedIRFocusedMethodFragmentRenderData{RustSymbol:rustSymbol,Rust:raw,
         RustSHA256:rustSHA,TypesRust:typesRust.String(),TypesRustSHA256:typesSHA,
         Receiver:recv,Params:formals,Results:results,Records:recordRows,RuntimeAssets:assets},nil
