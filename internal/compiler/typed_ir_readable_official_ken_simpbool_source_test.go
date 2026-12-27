@@ -123,6 +123,7 @@ func TestTypedIRUntouchedOfficialKenSimpboolReadableBoundary(t *testing.T){
  // storage authority. The pointer-field storage is separately refused.
  logicalSlots:=make(map[IRSymbolID]bool)
  physicalLogical:=make(map[IRSpan]bool)
+ var firstLogical IRBlockID
  physicalUnary:=make(map[IRSpan]bool)
  fieldPlaces:=make(map[IRSpan]bool)
  physicalIf:=make(map[IRSpan]bool)
@@ -144,6 +145,8 @@ func TestTypedIRUntouchedOfficialKenSimpboolReadableBoundary(t *testing.T){
    if expr:=sourceLogical[block.Term.Span];expr!=nil{
     if physicalLogical[block.Term.Span]||len(block.Term.Inputs)!=1||len(block.Term.Targets)!=2||
      !types.Identical(typedIRReadableCallType(p,fn.Values[block.Term.Inputs[0]].Type),boolean){t.Fatal("different actual typed logical split")}
+    if !readableOfficialTypedLogicalEdges(p,fn,block,expr,boolean){t.Fatal("different actual checked typed short-circuit edge orientation",expr.Op,block.ID)}
+    if firstLogical==0{firstLogical=block.ID}
     physicalLogical[block.Term.Span]=true
    }
    if sourceIf[block.Term.Span]!=nil{
@@ -423,4 +426,61 @@ func TestTypedIRUntouchedOfficialKenSimpboolReadableBoundary(t *testing.T){
   if index==3&&strings.Count(body,"if t_")!=76{t.Fatal("different actual whole original bool region markers",body)}
  }
  readablePointerMemoryExpected(t,programs[1],readableStraightActualFunction(t,programs[1],"main"),p,fn,owner,plan)
+ // Independent verifier-valid swap of the same actual targets leaves
+ // the physical graph's reachability unchanged. The checked source
+ // edge oracle itself must still reject the wrong RHS direction.
+ if firstLogical==0{t.Fatal("missing actual original logical edge control")}
+ split:=&fn.Blocks[firstLogical]
+ expr:=sourceLogical[split.Term.Span]
+ split.Term.Targets[0],split.Term.Targets[1]=split.Term.Targets[1],split.Term.Targets[0]
+ verification:=verifyTypedIR(p)
+ refused:=!readableOfficialTypedLogicalEdges(p,fn,*split,expr,boolean)
+ split.Term.Targets[0],split.Term.Targets[1]=split.Term.Targets[1],split.Term.Targets[0]
+ if verification!=nil||!refused||!readableOfficialTypedLogicalEdges(p,fn,*split,expr,boolean){
+  t.Fatal("typed source short-circuit orientation not independently distinguished",verification)
+ }
+}
+
+// Original typed bool short-circuit source-only physical edge oracle;
+// separate from the generic untyped logical receipt and no new grant.
+func readableOfficialTypedLogicalEdges(p *IRProgram,fn *IRFunction,block IRBlock,expr *ast.BinaryExpr,boolean types.Type)bool{
+ term:=block.Term
+ if expr==nil||expr.Op!=token.LAND&&expr.Op!=token.LOR||term.Kind!=IRBranch||len(term.Inputs)!=1||len(term.Targets)!=2||
+  term.Span!=p.Span(fn.File,expr)||term.Targets[0]==term.Targets[1]{return false}
+ validBlock:=func(id IRBlockID)bool{return id!=0&&int(id)<len(fn.Blocks)&&fn.Blocks[id].ID==id}
+ exactValue:=func(id IRValueID,source ast.Expr)bool{
+  return id!=0&&int(id)<len(fn.Values)&&fn.Values[id].ID==id&&
+   fn.Values[id].Span==p.Span(fn.File,ast.Unparen(source))&&types.Identical(typedIRReadableCallType(p,fn.Values[id].Type),boolean)
+ }
+ left:=term.Inputs[0]
+ if !exactValue(left,expr.X){return false}
+ skipID,rhsID:=term.Targets[0],term.Targets[1]
+ if expr.Op==token.LAND{skipID,rhsID=rhsID,skipID}
+ if !validBlock(skipID)||!validBlock(rhsID){return false}
+ skip,rhs:=fn.Blocks[skipID],fn.Blocks[rhsID]
+ if len(skip.Instrs)!=1||len(rhs.Instrs)<2||skip.Term.Kind!=IRJump||rhs.Term.Kind!=IRJump||
+  skip.Term.Span!=term.Span||rhs.Term.Span!=term.Span||len(skip.Term.Targets)!=1||len(rhs.Term.Targets)!=1||
+  skip.Term.Targets[0]!=rhs.Term.Targets[0]||!validBlock(skip.Term.Targets[0]){return false}
+ skipStore,rhsStore:=skip.Instrs[0],rhs.Instrs[len(rhs.Instrs)-1]
+ if skipStore.Op!=IRStore||rhsStore.Op!=IRStore||skipStore.Span!=term.Span||rhsStore.Span!=term.Span||
+  len(skipStore.Inputs)!=1||len(rhsStore.Inputs)!=1||len(skipStore.Places)!=1||len(rhsStore.Places)!=1||
+  skipStore.Inputs[0]!=left||skipStore.Places[0]!=rhsStore.Places[0]||skipStore.Inputs[0]==rhsStore.Inputs[0]||
+  !exactValue(rhsStore.Inputs[0],expr.Y){return false}
+ right:=rhsStore.Inputs[0]
+ definitions:=0
+ for _,op:=range rhs.Instrs[:len(rhs.Instrs)-1]{
+  for _,id:=range op.Results{
+   if id==right{
+    if op.Span!=p.Span(fn.File,ast.Unparen(expr.Y))||
+     !types.Identical(typedIRReadableCallType(p,op.Type),boolean){return false}
+    definitions++
+   }
+  }
+ }
+ if definitions!=1{return false}
+ joined:=fn.Blocks[skip.Term.Targets[0]]
+ if len(joined.Instrs)==0{return false}
+ load:=joined.Instrs[0]
+ return load.Op==IRLoad&&load.Span==term.Span&&len(load.Places)==1&&load.Places[0]==skipStore.Places[0]&&
+  len(load.Results)==1&&types.Identical(typedIRReadableCallType(p,load.Type),boolean)&&exactValue(load.Results[0],expr)
 }
