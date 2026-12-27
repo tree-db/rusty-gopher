@@ -210,7 +210,11 @@ func buildTypedIRInstanceGraphWithFocusedLocal(order []*Package,roots []typedIRR
             for _,selected:=range focused.checkedDeclarations(){
                 if selected==nil||selected.decl==nil||selected.origin==nil{return nil,fmt.Errorf("different actual focused local declaration")}
                 d,fn:=selected.decl,selected.origin
-                if p!=selected.owner||p.Info.Defs[d.Name]!=fn||fn.Origin()!=fn{return nil,fmt.Errorf("different actual focused local declaration")}
+                if p!=selected.owner{
+                    if focused.ownerRegistry==nil{return nil,fmt.Errorf("different actual focused local declaration")}
+                    continue // validated finite registry assigns each declaration only to its actual checked owner
+                }
+                if p.Info.Defs[d.Name]!=fn||fn.Origin()!=fn{return nil,fmt.Errorf("different actual focused local declaration")}
                 if _,exists:=q.decls[fn];exists{return nil,fmt.Errorf("duplicate actual focused local declaration")}
                 q.decls[fn]=typedIRDeclaration{p,d}
                 if err:=q.collectTemplateLocalTypes(p,d,fn);err!=nil{return nil,err}
@@ -232,6 +236,16 @@ func buildTypedIRInstanceGraphWithFocusedLocal(order []*Package,roots []typedIRR
 			if err:=q.collectLexicalOwners(p,f);err!=nil{return nil,err}
 		}
 	}
+    if focused!=nil&&focused.ownerRegistry!=nil{
+        selected:=focused.checkedDeclarations()
+        if len(q.decls)!=len(selected){return nil,fmt.Errorf("different finite focused declaration census")}
+        for _,row:=range selected{
+            actual,ok:=q.decls[row.origin]
+            if !ok||actual.p!=row.owner||actual.decl!=row.decl||q.packages[row.owner.Type]!=row.owner{
+                return nil,fmt.Errorf("different exact finite focused owner declaration")
+            }
+        }
+    }
 	if sourceProgram!=nil&&sourceProgram.selectedSourceDispositions!=nil{
 		for origin,receipt:=range sourceProgram.selectedSourceDispositions.bodylessOrigins{
 			d,ok:=q.decls[origin]

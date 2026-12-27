@@ -758,7 +758,7 @@ func (e irRustEmitter) memoryAppend(i IRInstr) (string, bool, error) {
 		if !valid || !valid2 {
 			return "", true, fmt.Errorf("typed memory: invalid append spread operand type")
 		}
-		if src.Kind == IRTypeBasic && src.Basic == types.String && e.memoryByteType(x.Elem) {
+		if src.Kind == IRTypeBasic && (src.Basic == types.String || src.Basic == types.UntypedString) && e.memoryByteType(x.Elem) {
 			return base + ".append_values((" + e.value(i.Inputs[1]) + ").clone(), " + grow + ")", true, nil
 		}
 		if src.Kind != IRTypeSlice || src.Elem != x.Elem {
