@@ -1,0 +1,88 @@
+package compiler
+
+import (
+ "go/token"
+)
+
+// Only an actual immediately invoked, capture-free function literal
+// with a complete checked explicit data ABI belongs to this receipt.
+// Retained, captured, spawned and opaque callable origins keep their
+// previous independent boundaries. This source/IR evidence is cached
+// for one immutable region-planning transaction, not itself a grant
+// of either ordinary or shared representation.
+type typedIRRegionImmediateClosureEffects struct{
+ bindings *typedIRInstanceBindings
+ edges map[typedIRParentRegionSite]*IRFunction
+ invocations map[typedIRParentRegionSite]*IRFunction
+ targets map[*IRFunction]bool
+ files *typedIRRecursiveMethodFileIndex
+ indices map[*IRFunction]*typedIRStaticCallableIndex
+}
+func prepareTypedIRRegionImmediateClosures(b *typedIRInstanceBindings)(*typedIRRegionImmediateClosureEffects,bool){
+ if b==nil||b.Program==nil||b.Graph==nil{return nil,false}
+ p:=b.Program
+ result:=&typedIRRegionImmediateClosureEffects{bindings:b,edges:map[typedIRParentRegionSite]*IRFunction{},
+  invocations:map[typedIRParentRegionSite]*IRFunction{},targets:map[*IRFunction]bool{},indices:map[*IRFunction]*typedIRStaticCallableIndex{}}
+ for _,f:=range p.Functions{
+  if f==nil||p.Function(f.Symbol)!=f||len(f.Blocks)<2||f.Entry==0||int(f.Entry)>=len(f.Blocks){return nil,false}
+  for _,block:=range f.Blocks[1:]{for j,ctor:=range block.Instrs{
+   if ctor.Op!=IRMakeClosure{continue}
+   if f.Closure!=0||f.InitOwner||f.Decl==nil||f.Body==nil||ctor.Closure==0||ctor.Instance!=f.Instance||
+      ctor.Callee!=0||ctor.Receiver!=IRReceiverNone||ctor.DeclaringReceiver!=0||len(ctor.FieldPath)!=0||
+      len(ctor.Inputs)!=0||len(ctor.Places)!=0||len(ctor.Results)!=1||ctor.Results[0]==0||
+      ctor.Spread||ctor.Ellipsis||ctor.BoundMask!=0||len(ctor.CompositeKeys)!=0||ctor.Token!=token.ILLEGAL||
+      ctor.Index!=0||ctor.Constant!=nil||len(ctor.SelectCases)!=0||ctor.SelectDefault{return nil,false}
+   if result.files==nil{result.files=newTypedIRRecursiveMethodFileIndex(p)}
+   ix:=result.indices[f]
+   if ix==nil{
+    ix=newTypedIRStaticCallableIndex(b,f,result.files)
+    if ix==nil{return nil,false}
+    result.indices[f]=ix
+   }
+   value:=ctor.Results[0];formation:=typedIRStaticCallablePosition{block.ID,j}
+   if ix.positions[value]!=formation||!ix.instructionAt(formation,ctor){return nil,false}
+   use:=ix.base.uses[value]
+   invocation:=typedIRStaticCallablePosition{use.block,use.index};call:=use.consumer
+   if use.forbidden||use.calls!=1||invocation.block!=formation.block||!ix.dominates(formation,invocation)||
+      !ix.instructionAt(invocation,call)||call.Op!=IRCall||call.Callee!=value||call.Ellipsis||
+      len(call.SelectCases)!=0||call.SelectDefault{return nil,false}
+   edge,err:=typedIRCheckedStaticCallableEdgeWithIndex(b,f,call,ix)
+   if err!=nil||edge==nil||edge.bindings!=b||edge.caller!=f||edge.sourceCall==nil||
+      edge.constructorBlock!=formation.block||edge.constructorIndex!=formation.index||
+      edge.callBlock!=invocation.block||edge.callIndex!=invocation.index||edge.ref.Kind!=typedIRClosureValue||
+      edge.target==nil{return nil,false}
+   target:=edge.target;closure:=b.Graph.Closure(ctor.Closure)
+   if target==f||target.Package!=f.Package||target.Receiver!=0||target.Closure!=ctor.Closure||
+      !typedIRStaticCallableFamilyBody(b,target)||len(target.Captures)+len(target.CapturedCells)!=0||
+      closure==nil||closure.Range!=nil||closure.Literal==nil||len(closure.Captures)!=0||
+      result.targets[target]||target.Symbol!=ctor.Symbol{return nil,false}
+   sig:=edge.ref.Signature
+   if sig==nil||sig.Recv()!=nil||sig.Variadic()||edge.sourceCall.Ellipsis.IsValid()||
+      len(edge.sourceCall.Args)!=sig.Params().Len()||len(call.Inputs)!=sig.Params().Len()||len(call.Results)!=sig.Results().Len(){
+    return nil,false
+   }
+   for k:=0;k<sig.Params().Len();k++{if !typedIRRegionImmediateMethodData(sig.Params().At(k).Type()){return nil,false}}
+   for k:=0;k<sig.Results().Len();k++{if !typedIRRegionImmediateMethodData(sig.Results().At(k).Type()){return nil,false}}
+   // The capture-free constructor samples no outer variable. All
+   // explicit actual arguments are checked original data evaluations
+   // after that constructor, using the existing bounded value-origin
+   // and contextual-assignment proofs rather than signature authority.
+   previous:=formation
+   proof:=&typedIRExplicitReceiverStorage{b:b,p:p,f:f,index:ix,source:ix.base.source,
+    activeValues:map[IRValueID]bool{},activePlaces:map[IRPlaceID]bool{}}
+   for k,arg:=range edge.sourceCall.Args{
+    proof.after=previous;proof.operandBlock=formation.block
+    original,ok:=proof.assignedValue(arg,p.SpanNode(edge.sourceCall),call.Inputs[k],sig.Params().At(k).Type(),invocation,0,true)
+    if !ok||!ix.dominates(previous,ix.positions[original])||
+       !typedIRExplicitSameBlockArgumentEvents(ix,arg,original,previous,invocation){return nil,false}
+    previous=ix.positions[original]
+   }
+   if !typedIRExplicitSameBlockArgumentTail(ix,previous,invocation){return nil,false}
+   a:=typedIRParentRegionSite{f,formation.block,formation.index}
+   z:=typedIRParentRegionSite{f,invocation.block,invocation.index}
+   if result.edges[a]!=nil||result.edges[z]!=nil||result.invocations[z]!=nil{return nil,false}
+   result.edges[a]=target;result.edges[z]=target;result.invocations[z]=target;result.targets[target]=true
+  }}
+ }
+ return result,true
+}

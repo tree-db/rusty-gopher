@@ -5,6 +5,7 @@ import (
  "go/constant"
  "go/token"
  "go/types"
+ "slices"
 )
 
 // The original checked nil expression can be assigned to the actual
@@ -125,6 +126,63 @@ type typedIRExplicitOriginFlow struct{
  frame *typedIRRetainedMethodFrame
  pred map[IRBlockID][]IRBlockID
 }
+// The actual selected expression corridor is authenticated by the
+// existing ordered original argument proof, not by proximity to the
+// invocation or an opcode allowlist. Each successful source origin
+// records physical producer rows; each fully proved short-circuit
+// diamond additionally records its exact structural rows and edges.
+type typedIRExplicitOriginCorridor struct{
+ rows map[typedIRStaticCallablePosition]bool
+ edges map[IRBlockID]IRTerminator
+}
+func typedIRExplicitOriginTermSame(a,b IRTerminator)bool{
+ return a.Kind==b.Kind&&a.UseResultSlots==b.UseResultSlots&&a.Span==b.Span&&
+  slices.Equal(a.Inputs,b.Inputs)&&slices.Equal(a.Targets,b.Targets)
+}
+func(c *typedIRExplicitOriginCorridor) recordEdge(f *IRFunction,id IRBlockID)bool{
+ if c==nil||c.edges==nil||f==nil||id==0||int(id)>=len(f.Blocks)||f.Blocks[id].ID!=id{return false}
+ actual:=f.Blocks[id].Term
+ if actual.Kind!=IRBranch&&actual.Kind!=IRJump{return false}
+ if old,ok:=c.edges[id];ok{return typedIRExplicitOriginTermSame(old,actual)}
+ actual.Inputs=slices.Clone(actual.Inputs);actual.Targets=slices.Clone(actual.Targets)
+ c.edges[id]=actual;return true
+}
+
+// Walk every actual path from immediately after the constructor to
+// the invocation, using only already source-proved expression edges.
+// Every intermediate physical row is accounted for; no other branch,
+// straight detour, side exit, invocation bypass or reentry is admitted.
+// The original source diamond proofs own the branch orientation,
+// private temporary and arm identities. This pass is only custody of
+// those successful rows/edges in their complete execution corridor.
+func(c *typedIRExplicitOriginCorridor) complete(index *typedIRStaticCallableIndex,frame *typedIRRetainedMethodFrame,constructor,invocation typedIRStaticCallablePosition)bool{
+ if c==nil||index==nil||index.f==nil||frame==nil||frame.index!=index||
+    constructor.block==0||invocation.block==0||!frame.dominates(constructor,invocation){return false}
+ f:=index.f
+ seen:=map[IRBlockID]bool{};usedRows:=map[typedIRStaticCallablePosition]bool{};usedEdges:=map[IRBlockID]bool{}
+ todo:=[]IRBlockID{constructor.block};reached:=false
+ for len(todo)!=0{
+  id:=todo[len(todo)-1];todo=todo[:len(todo)-1]
+  if id==0||int(id)>=len(f.Blocks)||f.Blocks[id].ID!=id||!frame.once(id){return false}
+  if seen[id]{continue};seen[id]=true
+  block:=f.Blocks[id];from,to:=0,len(block.Instrs)
+  if id==constructor.block{from=constructor.index+1;if constructor.index<0||constructor.index>=len(block.Instrs){return false}}
+  if id==invocation.block{to=invocation.index;if to<0||to>=len(block.Instrs){return false}}
+  if from<0||to<from||to>len(block.Instrs){return false}
+  for j:=from;j<to;j++{
+   at:=typedIRStaticCallablePosition{id,j}
+   if !c.rows[at]||usedRows[at]{return false}
+   usedRows[at]=true
+  }
+  if id==invocation.block{reached=true;continue}
+  expected,ok:=c.edges[id]
+  if !ok||!typedIRExplicitOriginTermSame(expected,block.Term){return false}
+  usedEdges[id]=true
+  todo=append(todo,block.Term.Targets...)
+ }
+ return reached&&len(usedRows)==len(c.rows)&&len(usedEdges)==len(c.edges)
+}
+
 func(index *typedIRStaticCallableIndex) explicitOriginFlow(census *typedIRRetainedMethodCensus,reusable *typedIRRetainedMethodFrame)*typedIRExplicitOriginFlow{
  if index==nil{return nil}
  if index.explicitOriginsAttempted{return index.explicitOrigins}
@@ -161,7 +219,9 @@ func typedIRRegionExplicitCrossBlockArguments(b *typedIRInstanceBindings,f *IRFu
  flow:=index.explicitOriginFlow(nil,nil)
  if flow==nil||!flow.frame.once(constructor.block)||!flow.frame.once(invocation.block)||
     !flow.frame.dominates(constructor,invocation)||len(ce.Args)!=len(call.Inputs)||len(call.Inputs)!=sig.Params().Len(){return false}
- proof:=&typedIRExplicitReceiverStorage{b:b,p:b.Program,f:f,index:index,source:source,activeValues:map[IRValueID]bool{},activePlaces:map[IRPlaceID]bool{}}
+ receipt:=&typedIRExplicitOriginCorridor{rows:map[typedIRStaticCallablePosition]bool{},edges:map[IRBlockID]IRTerminator{}}
+ proof:=&typedIRExplicitReceiverStorage{b:b,p:b.Program,f:f,index:index,source:source,activeValues:map[IRValueID]bool{},activePlaces:map[IRPlaceID]bool{},
+  authenticated:receipt.rows,corridor:receipt}
  previous:=constructor
  for j,arg:=range ce.Args{
   value:=call.Inputs[j]
@@ -170,9 +230,13 @@ func typedIRRegionExplicitCrossBlockArguments(b *typedIRInstanceBindings,f *IRFu
   if !ok{return false}
   at:=index.positions[original]
   if !flow.frame.once(at.block)||!flow.frame.dominates(previous,at){return false}
+  if previous.block==at.block&&!typedIRExplicitSameBlockArgumentEvents(index,arg,original,previous,invocation){return false}
   previous=at
  }
- return flow.frame.dominates(previous,invocation)
+ // The exact final original checked root and the outer invocation
+ // share the actual final lowering block. No additional CFG path or
+ // unrelated effect can be silently placed after that root.
+ return typedIRExplicitSameBlockArgumentTail(index,previous,invocation)&&receipt.complete(index,flow.frame,constructor,invocation)
 }
 
 // The common Go lowerer evaluates the left expression, declares and
@@ -245,7 +309,11 @@ func(x *typedIRExplicitReceiverStorage) shortCircuit(expr *ast.BinaryExpr,load I
  if !ok||zero.Op!=IRZero||zero.Symbol!=0||!typedIRRetainedPlainLocalEffect(zero)||len(zero.Inputs)+len(zero.Places)!=0||
     len(zero.Results)!=1||zero.Results[0]!=init.Inputs[0]||!x.span(expr,zero.Span)||
     !typedIRMethodSiteIdentical(typedIRMethodSiteType(x.p,zero.Type),want)||!frame.dominates(declAt,zeroAt)||!frame.dominates(zeroAt,initAt)||
-    skipStore.Inputs[0]!=left{return false}
+    zeroAt.block!=declAt.block||initAt.block!=declAt.block||
+    zeroAt.index!=declAt.index+1||initAt.index!=zeroAt.index+1||skipStore.Inputs[0]!=left{return false}
+ // The exact checked temporary is declared, zeroed and initialized
+ // contiguously before the branch. Dominance alone would permit an
+ // unrelated instruction in this setup on both source paths.
  // Every physical RHS instruction must belong to the successful
  // original operand receipt, apart from its exact final temporary
  // store checked above. Authentic operand value/dominance alone
@@ -260,6 +328,16 @@ func(x *typedIRExplicitReceiverStorage) shortCircuit(expr *ast.BinaryExpr,load I
  for _,id:=range []IRBlockID{skip,rhs}{
   jump:=x.f.Blocks[id].Term
   if jump.Kind!=IRJump||jump.UseResultSlots||len(jump.Inputs)!=0||len(jump.Targets)!=1||jump.Targets[0]!=at.block||!x.span(expr,jump.Span){return false}
+ }
+ if x.corridor!=nil{
+  // All these concrete structural rows have just been proved, as
+  // have both source operands and the exact physical RHS receipt.
+  // Preserve them in the enclosing origin receipt rather than
+  // admitting any instruction simply because it lies in a diamond.
+  if parentReceipt==nil{return false}
+  for pos:=range rhsReceipt{parentReceipt[pos]=true}
+  for _,pos:=range []typedIRStaticCallablePosition{declAt,zeroAt,initAt,skipAt,rhsAt}{parentReceipt[pos]=true}
+  for _,id:=range []IRBlockID{declAt.block,skip,rhs}{if !x.corridor.recordEdge(x.f,id){return false}}
  }
  return true
 }
