@@ -829,24 +829,47 @@ func prepareTypedIRParentRegionCandidateWithMethods(p *IRProgram,q *typedIRInter
       !typedIRRegionStartupSiteActual(p,site,receipt){return nil}
   }
  }
- // The generic local callable source proof accounts for declaration,
- // initializing store and every physical load, not just its effect
- // edges. Independently require these storage operations and their
- // whole local slot to remain ordinary, too. A wholly ordinary owner
- // has no mixed-frame slot nodes; it must survive in its entirety.
+ // Independently consume immutable local storage custody, not just
+ // constructor/call effect edges. Literal receipts are keyed by
+ // actual closure target, and copied bound-method receipts by their
+ // distinct formation so separate samples of one target cannot mix.
+ var retainedStorage []*typedIRRetainedLocalCallableReceipt
  for target,receipt:=range closures.retained{
-  if receipt==nil||receipt.owner==nil||receipt.target!=target||!ordinary[target]||
-     receipt.slot==0||len(receipt.loads)==0||len(receipt.loads)!=len(receipt.calls)||
-     len(receipt.sites)!=len(receipt.calls)+1{return nil}
-  owner:=receipt.owner
-  if mixed[owner]&&(slotOwners[receipt.slot]!=owner||slotNode[receipt.slot]==0||shared[find(slotNode[receipt.slot])]){return nil}
-  for _,pos:=range append([]typedIRStaticCallablePosition{receipt.declaration,receipt.store},receipt.loads...){
-   site:=typedIRParentRegionSite{owner,pos.block,pos.index}
-   if !ordinaryMethodSite(site,target){return nil}
+  if receipt==nil||receipt.method||receipt.target!=target{return nil}
+  retainedStorage=append(retainedStorage,receipt)
+ }
+ for site,receipt:=range closures.retainedMethodCopies{
+  if receipt==nil||!receipt.method||receipt.owner!=site.f||receipt.formation!=(typedIRStaticCallablePosition{site.b,site.j})||
+     len(receipt.storage)<2||methodEdges[site]!=receipt.target{return nil}
+  retainedStorage=append(retainedStorage,receipt)
+ }
+ ownedCallableSlots:=map[IRSymbolID]bool{}
+ for _,receipt:=range retainedStorage{
+  owner,target:=receipt.owner,receipt.target
+  if owner==nil||target==nil||!ordinary[target]||receipt.slot==0||len(receipt.loads)==0||
+     len(receipt.loads)!=len(receipt.calls)||len(receipt.sites)!=len(receipt.calls)+1||len(receipt.storage)==0{return nil}
+  formation:=typedIRParentRegionSite{owner,receipt.formation.block,receipt.formation.index}
+  if receipt.sites[0]!=formation||!ordinaryMethodSite(formation,target){return nil}
+  if receipt.method{if methodEdges[formation]!=target{return nil}}else if closures.edges[formation]!=target{return nil}
+  seen:=map[IRSymbolID]map[typedIRStaticCallablePosition]bool{}
+  for k,row:=range receipt.storage{
+   if row.slot==0||ownedCallableSlots[row.slot]||len(row.loads)==0{return nil}
+   if k==0{
+    if row.slot!=receipt.slot||row.from!=0||row.sample!=receipt.formation||row.declaration!=receipt.declaration||row.store!=receipt.store{return nil}
+   }else if row.from==0||!seen[row.from][row.sample]{return nil}
+   ownedCallableSlots[row.slot]=true
+   if mixed[owner]&&(slotOwners[row.slot]!=owner||slotNode[row.slot]==0||shared[find(slotNode[row.slot])]){return nil}
+   for _,pos:=range append([]typedIRStaticCallablePosition{row.declaration,row.store},row.loads...){
+    if !ordinaryMethodSite(typedIRParentRegionSite{owner,pos.block,pos.index},target){return nil}
+   }
+   loads:=map[typedIRStaticCallablePosition]bool{}
+   for _,pos:=range row.loads{if loads[pos]{return nil};loads[pos]=true}
+   seen[row.slot]=loads
   }
-  for _,pos:=range receipt.calls{
+  for k,pos:=range receipt.calls{
    site:=typedIRParentRegionSite{owner,pos.block,pos.index}
-   if closures.invocations[site]!=target||!ordinaryMethodSite(site,target){return nil}
+   if receipt.sites[k+1]!=site||!ordinaryMethodSite(site,target){return nil}
+   if receipt.method{if methodEdges[site]!=target{return nil}}else if closures.invocations[site]!=target{return nil}
   }
  }
  // The ordinary BoxBuilder emits every demanded adapter for a concrete
@@ -915,32 +938,42 @@ func prepareTypedIRParentRegionCandidateWithMethods(p *IRProgram,q *typedIRInter
   if targets:=dynamic.edges[site];len(targets)!=0{r.dynamicSites[site]=slices.Clone(targets)}
   if typedIRRegionChannelBoxMaterial(p,q,site.f,i){material=true}
  }
- // Consume the same exact retained local custody in the final mixed
- // ordinary renderer selection. No slot, load, constructor or direct
- // invocation may obtain only shared representation after demotion.
- for target,receipt:=range closures.retained{
-  owner:=receipt.owner
+ // Rejoin each actual ordinary storage row after the complete mixed
+ // partition is fixed. A copy load/store stays a real data operation,
+ // never a fabricated invocation of the shared original target.
+ for _,receipt:=range retainedStorage{
+  owner,target:=receipt.owner,receipt.target
   if !r.owns(target){return nil}
   if !mixed[owner]{if !r.owns(owner){return nil};continue}
-  if !r.slot(owner,receipt.slot){return nil}
-  positions:=append([]typedIRStaticCallablePosition{receipt.formation,receipt.declaration,receipt.store},receipt.loads...)
-  positions=append(positions,receipt.calls...)
-  for _,pos:=range positions{
-   site:=typedIRParentRegionSite{owner,pos.block,pos.index};i,ok:=ins[site]
-   if !ok||!r.at(owner,pos.block,pos.index,i){return nil}
-   switch i.Op{
-   case IRMakeClosure,IRLoad:
-    if len(i.Results)!=1||!r.value(owner,i.Results[0]){return nil}
-    if i.Op==IRMakeClosure&&r.immediateClosureTarget(owner,pos.block,pos.index,i)!=target{return nil}
-    if i.Op==IRLoad&&(len(i.Places)!=1||!r.place(owner,i.Places[0])){return nil}
-   case IRStore:
-    if len(i.Inputs)!=1||len(i.Places)!=1||!r.value(owner,i.Inputs[0])||!r.place(owner,i.Places[0]){return nil}
-   case IRDeclare:
-    if i.Symbol!=receipt.slot{return nil}
-   case IRCall:
-    if i.Callee==0||!r.value(owner,i.Callee)||r.immediateClosureTarget(owner,pos.block,pos.index,i)!=target{return nil}
-   default:return nil
+  actual:=func(pos typedIRStaticCallablePosition)(IRInstr,bool){
+   i,ok:=ins[typedIRParentRegionSite{owner,pos.block,pos.index}]
+   return i,ok&&r.at(owner,pos.block,pos.index,i)
+  }
+  exactTarget:=func(pos typedIRStaticCallablePosition,i IRInstr)bool{
+   if receipt.method{return r.immediateMethodTarget(owner,pos.block,pos.index,i)==target}
+   return r.immediateClosureTarget(owner,pos.block,pos.index,i)==target
+  }
+  form,ok:=actual(receipt.formation)
+  if !ok||len(form.Results)!=1||!r.value(owner,form.Results[0])||!exactTarget(receipt.formation,form)||
+     receipt.method&&form.Op!=IRMethodRef||!receipt.method&&form.Op!=IRMakeClosure{return nil}
+  for _,row:=range receipt.storage{
+   if !r.slot(owner,row.slot){return nil}
+   declare,ok:=actual(row.declaration)
+   if !ok||declare.Op!=IRDeclare||declare.Symbol!=row.slot{return nil}
+   whole:=func(id IRPlaceID)bool{
+    return id!=0&&int(id)<len(owner.Places)&&owner.Places[id].Kind==IRPlaceSymbol&&
+     owner.Places[id].Symbol==row.slot&&r.place(owner,id)
    }
+   store,ok:=actual(row.store)
+   if !ok||store.Op!=IRStore||len(store.Inputs)!=1||len(store.Places)!=1||!r.value(owner,store.Inputs[0])||!whole(store.Places[0]){return nil}
+   for _,pos:=range row.loads{
+    i,ok:=actual(pos)
+    if !ok||i.Op!=IRLoad||len(i.Results)!=1||!r.value(owner,i.Results[0])||len(i.Places)!=1||!whole(i.Places[0]){return nil}
+   }
+  }
+  for _,pos:=range receipt.calls{
+   i,ok:=actual(pos)
+   if !ok||i.Op!=IRCall||i.Callee==0||!r.value(owner,i.Callee)||!exactTarget(pos,i){return nil}
   }
  }
  for f:=range ordinary{

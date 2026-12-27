@@ -257,7 +257,7 @@ func TestTypedIRRetainedCapturefreeLiteralBoundaries(t *testing.T){
   {"copy",`package main
 func worker(out chan any){out<-uint16(5)}
 func main(){rows:=[]int{2};f:=func(v []int)[]int{v[0]++;return v};g:=f;out:=make(chan any,1);go worker(out);println(g(rows)[0],(<-out).(uint16))}
-`,false},
+`,true},
   {"rebind",`package main
 func worker(out chan any){out<-uint16(5)}
 func main(){rows:=[]int{2};f:=func(v []int)[]int{return v};f=func(v []int)[]int{v[0]++;return v};out:=make(chan any,1);go worker(out);println(f(rows)[0],(<-out).(uint16))}
@@ -289,6 +289,27 @@ func main(){m:=map[int]int{1:4};out:=make(chan any,1);go worker(out);m[1]++;prin
   got,ok:=prepareTypedIRRegionImmediateClosures(b)
   if ok!=row.sourceCertified||ok&&(got==nil||len(got.retained)!=1)||!ok&&got!=nil{
    t.Fatal("actual independent retained source boundary differs",ok)
+  }
+  if row.name=="copy"{
+   if got==nil||len(got.retained)!=1{t.Fatal("actual formerly refused copied literal graph missing")}
+   region:=prepareTypedIRParentRegion(p,q,true);if region==nil{t.Fatal("actual copied literal lost ordinary ownership")}
+   entry:=p.Function(p.Entry)
+   for target,receipt:=range got.retained{
+    if target==nil||receipt==nil||receipt.owner!=entry||receipt.target!=target||!region.owns(target)||
+       len(receipt.storage)!=2||len(receipt.calls)!=1||len(receipt.loads)!=1||receipt.storage[0].from!=0||
+       receipt.storage[1].from!=receipt.storage[0].slot||p.Symbols[receipt.storage[0].slot].Object.Name()!="f"||
+       p.Symbols[receipt.storage[1].slot].Object.Name()!="g"||!region.slot(entry,receipt.storage[0].slot)||!region.slot(entry,receipt.storage[1].slot){
+     t.Fatal("actual formerly refused copied literal origin or destination ordinary storage differs")
+    }
+    at:=receipt.loads[0];load:=entry.Blocks[at.block].Instrs[at.index]
+    if load.Op!=IRLoad||len(load.Places)!=1||entry.Places[load.Places[0]].Symbol!=receipt.storage[1].slot{
+     t.Fatal("actual formerly refused copied literal did not invoke its destination")
+    }
+   }
+   plan,e:=prepareTypedIRSharedPointers(p,q)
+   if e!=nil||plan==nil||plan.region==nil{t.Fatal("actual formerly refused copied literal mixed ordinary carrier differs",e)}
+   if e:=emitTypedIR(p,q);e!=nil{t.Fatal(e)}
+   return
   }
   if prepareTypedIRParentRegion(p,q,true)!=nil{t.Fatal("unproved or worker-retained callable gained ordinary parent region")}
   plan,_:=prepareTypedIRSharedPointers(p,q);if plan!=nil&&plan.region!=nil{t.Fatal("unproved or worker callable gained mixed ordinary carrier")}

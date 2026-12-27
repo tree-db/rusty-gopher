@@ -21,6 +21,9 @@ type typedIRRegionImmediateClosureEffects struct{
  captureOwners map[IRSymbolID]*IRFunction
  captureLocals map[*IRFunction]map[IRSymbolID]bool
  retained map[*IRFunction]*typedIRRetainedLocalCallableReceipt
+ // Method copies may share an actual method body but never a sampled
+ // receiver. Keep these graph receipts keyed by original formation.
+ retainedMethodCopies map[typedIRParentRegionSite]*typedIRRetainedLocalCallableReceipt
  files *typedIRRecursiveMethodFileIndex
  indices map[*IRFunction]*typedIRStaticCallableIndex
 }
@@ -30,7 +33,8 @@ func prepareTypedIRRegionImmediateClosures(b *typedIRInstanceBindings)(*typedIRR
  result:=&typedIRRegionImmediateClosureEffects{bindings:b,edges:map[typedIRParentRegionSite]*IRFunction{},
   invocations:map[typedIRParentRegionSite]*IRFunction{},targets:map[*IRFunction]bool{},indices:map[*IRFunction]*typedIRStaticCallableIndex{},
   captures:map[*IRFunction]typedIRRegionImmediateCaptureReceipt{},captureOwners:map[IRSymbolID]*IRFunction{},captureLocals:map[*IRFunction]map[IRSymbolID]bool{},
-  retained:map[*IRFunction]*typedIRRetainedLocalCallableReceipt{}}
+  retained:map[*IRFunction]*typedIRRetainedLocalCallableReceipt{},
+  retainedMethodCopies:map[typedIRParentRegionSite]*typedIRRetainedLocalCallableReceipt{}}
  var retainedCensus *typedIRRetainedMethodCensus
  for _,f:=range p.Functions{
   if f==nil||p.Function(f.Symbol)!=f||len(f.Blocks)<2||f.Entry==0||int(f.Entry)>=len(f.Blocks){return nil,false}
