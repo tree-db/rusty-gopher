@@ -1,0 +1,83 @@
+name: Retained original summary decoder private CFG observation verification
+on:
+  pull_request:
+    paths:
+      - '.github/workflows/treedb-valuelog-summary-decoder-root-observation-artifact.yml'
+      - 'scripts/verify/verify-treedb-valuelog-summary-decoder-root-observation-artifact.py'
+permissions:
+  contents: read
+  actions: read
+concurrency:
+  group: valuelog-summary-decoder-root-observation-artifact-${{ github.event.pull_request.number }}
+  cancel-in-progress: false
+jobs:
+  retained-root-observation:
+    name: Optional / retained original summary decoder verified private ordinary CFG
+    if: ${{ github.head_ref == 'generic/treedb-valuelog-summary-decoder-root-observation-artifact' && github.base_ref == 'generic/frozen-valuelog-summary-decoder-root-observation-artifact-base-36784fca' && github.event.pull_request.head.repo.full_name == github.repository }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          persist-credentials: false
+          fetch-depth: 2
+      - name: Authenticate exact prior witness and only retained verifier additions
+        shell: bash
+        env:
+          EVENT_HEAD: ${{ github.event.pull_request.head.sha }}
+        run: |
+          set -euo pipefail
+          export GIT_NO_REPLACE_OBJECTS=1
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          test "$(git rev-parse HEAD^1)" = '36784fca7938d86d392d0f89aaac09d2e524c62e'
+          test "$(git rev-parse HEAD^1^{tree})" = '6abcc83bbbc6e06e7aab29e439f7dbc8f767e5ed'
+          test "$(git rev-parse HEAD^2)" = "$EVENT_HEAD"
+          test "$(git rev-parse HEAD^{tree})" = "$(git rev-parse "$EVENT_HEAD^{tree}")"
+          test "$(git diff --name-only --no-renames HEAD^1 HEAD | LC_ALL=C sort)" = "$(printf '%s\n' '.github/workflows/treedb-valuelog-summary-decoder-root-observation-artifact.yml' 'scripts/verify/verify-treedb-valuelog-summary-decoder-root-observation-artifact.py' | LC_ALL=C sort)"
+          test "$(git hash-object scripts/verify/verify-treedb-valuelog-summary-decoder-root-observation-artifact.py)" = '06ee1f37592705ca407575726ada7e6b5a4b40b4'
+          test "$(git hash-object scripts/verify/qualify-treedb-valuelog-summary-decoder-root-observation.py)" = 'b8a729174d76a38a0ee345c52336633a524c2477'
+          test -z "$(git status --porcelain=v1 --untracked-files=all)"
+      - name: Retrieve only exact prior immutable diagnostic artifact
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          artifact="$RUNNER_TEMP/summary-decoder-root-observation-first.zip"
+          test ! -e "$artifact"
+          curl --fail --silent --show-error --location --max-time 180 \
+            -H "Authorization: Bearer $GH_TOKEN" -H 'Accept: application/vnd.github+json' \
+            'https://api.github.com/repos/tree-db/rusty-gopher/actions/artifacts/17996105461/zip' \
+            -o "$artifact"
+          test "$(wc -c < "$artifact")" = 1460104
+          test "$(sha256sum "$artifact" | cut -d ' ' -f 1)" = '83dc2ad36493145d4de4a3e441745f374fdc10843433f83644ca8eb3e8e1f55f'
+      - name: Check out exact pinned original source for byte custody only
+        uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          repository: tree-db/treedb
+          ref: '2981ed978647a4c197912596e2581eec663cd9fd'
+          persist-credentials: false
+          fetch-depth: 1
+          submodules: false
+          lfs: false
+          path: original-summary-decoder-observation-source
+      - name: Verify retained actual ordinary root CFG without compiler or source execution
+        id: proof
+        shell: bash
+        run: |
+          set -euo pipefail
+          proof="$RUNNER_TEMP/summary-decoder-root-observation-verified"
+          test ! -e "$proof"
+          python3 -IB scripts/verify/verify-treedb-valuelog-summary-decoder-root-observation-artifact.py \
+            --artifact "$(realpath "$RUNNER_TEMP/summary-decoder-root-observation-first.zip")" \
+            --source "$(realpath original-summary-decoder-observation-source)" --out "$proof"
+          test -f "$proof/RESULT.json"
+      - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f
+        if: ${{ steps.proof.outcome == 'success' }}
+        with:
+          name: retained-summary-decoder-root-observation-verified
+          retention-days: 14
+          if-no-files-found: error
+          path: |
+            ${{ runner.temp }}/summary-decoder-root-observation-verified/RESULT.json
+            ${{ runner.temp }}/summary-decoder-root-observation-verified/diagnostics.json
