@@ -1,0 +1,95 @@
+name: Retained actual original advanceOne private Go-free Rust compilation
+on:
+  pull_request:
+    paths:
+      - 'scripts/verify/qualify-retained-treedb-iterator-advance-one-fragment.py'
+      - '.github/workflows/treedb-iterator-advance-one-retained-compile.yml'
+permissions:
+  contents: read
+  actions: read
+jobs:
+  checked_source:
+    name: Optional / retained actual original advanceOne Go-free private root compilation
+    if: ${{ github.head_ref == 'coverage/m-original-leaf-advance-one-retained-compile' && github.base_ref == 'frozen/m-original-leaf-advance-one-retained-compile-586cd636' && github.event.pull_request.head.repo.full_name == github.repository }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 70
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          persist-credentials: false
+          fetch-depth: 2
+      - name: Authenticate exact two-path frozen retained-source compile candidate
+        shell: bash
+        env:
+          EVENT_HEAD: ${{ github.event.pull_request.head.sha }}
+          EVENT_BASE: ${{ github.event.pull_request.base.sha }}
+        run: |
+          set -euo pipefail
+          test "$EVENT_BASE" = 586cd6367ac1ad62b9130c540d518e66ebc5c007
+          test "$(git --no-replace-objects rev-parse HEAD)" = "$GITHUB_SHA"
+          test "$(git --no-replace-objects rev-parse HEAD^1)" = "$EVENT_BASE"
+          test "$(git --no-replace-objects rev-parse HEAD^2)" = "$EVENT_HEAD"
+          test "$(git --no-replace-objects rev-parse "$EVENT_BASE^{tree}")" = 256bb57107e71f1706c7eb3e3f1c1d22263060d7
+          test "$(git --no-replace-objects rev-parse 'HEAD^{tree}')" = "$(git --no-replace-objects rev-parse "$EVENT_HEAD^{tree}")"
+          expected="$(printf '%s\n' \
+            'scripts/verify/qualify-retained-treedb-iterator-advance-one-fragment.py' \
+            '.github/workflows/treedb-iterator-advance-one-retained-compile.yml' | LC_ALL=C sort)"
+          test "$(git diff --name-only --no-renames "$EVENT_BASE" "$EVENT_HEAD" | LC_ALL=C sort)" = "$expected"
+          test -z "$(git status --porcelain --untracked-files=all)"
+          printf '%s\n' "$expected" | while IFS= read -r path; do
+            test "$(git hash-object -- "$path")" = "$(git --no-replace-objects rev-parse "$EVENT_HEAD:$path")"
+          done
+      - name: Select only pinned Rust toolchain, no Go setup or compiler
+        shell: bash
+        run: |
+          set -euo pipefail
+          rustup toolchain install 1.93.1 --profile minimal --no-self-update
+          echo 'RUSTUP_TOOLCHAIN=1.93.1' >> "$GITHUB_ENV"
+          RUSTUP_TOOLCHAIN=1.93.1 rustup which rustc
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          repository: tree-db/treedb
+          ref: 2981ed978647a4c197912596e2581eec663cd9fd
+          persist-credentials: false
+          fetch-depth: 1
+          submodules: false
+          lfs: false
+          path: original-advance-one-retained-source
+      - name: Acquire exact qualified generated source receipt, never rerun source translation
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          archive="$RUNNER_TEMP/advance-one-retained-source.zip"
+          test ! -e "$archive"
+          curl --fail --location --silent --show-error --proto '=https' --proto-redir '=https' \
+            -H "Authorization: Bearer $GH_TOKEN" \
+            'https://api.github.com/repos/tree-db/rusty-gopher/actions/artifacts/17996550151/zip' -o "$archive"
+          test "$(wc -c < "$archive")" = 303460
+          printf '%s  %s\n' a7ae4b466c52782757cbabf361d55503090d950a93184ad859783dcf01f11a35 "$archive" | sha256sum --check --strict
+      - name: Compile exact retained whole root Rust debug and release with inert cuts, never execute
+        shell: bash
+        run: |
+          set -euo pipefail
+          proof="$RUNNER_TEMP/advance-one-retained-compile-proof"
+          python3 -IB scripts/verify/qualify-retained-treedb-iterator-advance-one-fragment.py \
+            --archive "$RUNNER_TEMP/advance-one-retained-source.zip" \
+            --source "$(realpath original-advance-one-retained-source)" \
+            --compiler-source "$(realpath .)" --rustc "$(realpath "$(rustup which rustc)")" --out "$proof"
+          test -f "$proof/RESULT.json"
+      - name: Retain new generated source and dependency receipts only, no executable or old archive
+        if: always()
+        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f
+        with:
+          name: original-advance-one-retained-compile
+          retention-days: 14
+          if-no-files-found: warn
+          path: |
+            ${{ runner.temp }}/advance-one-retained-compile-proof/RESULT.json
+            ${{ runner.temp }}/advance-one-retained-compile-proof/private-rust-src/*.rs
+            ${{ runner.temp }}/advance-one-retained-compile-proof/private-rust-build/*.d
+            ${{ runner.temp }}/advance-one-retained-compile-proof/rust-debug.stdout
+            ${{ runner.temp }}/advance-one-retained-compile-proof/rust-debug.stderr
+            ${{ runner.temp }}/advance-one-retained-compile-proof/rust-release.stdout
+            ${{ runner.temp }}/advance-one-retained-compile-proof/rust-release.stderr
