@@ -65,15 +65,31 @@ func TestTypedIRUntouchedOfficialKenRobfuncReadableSourceCensus(t *testing.T){
    })
    if len(returns)!=1{t.Fatal("different actual named return source census",row.name)}
    stores,terms:=0,0
-   stored:=make(map[IRSymbolID]bool)
+   initialized,stored:=make(map[IRSymbolID]bool),make(map[IRSymbolID]bool)
+   declSpan:=p.Span(fn.File,fn.Decl)
    for _,block:=range fn.Blocks[1:]{
-    for _,op:=range block.Instrs{
+    for opIndex,op:=range block.Instrs{
      if op.Op!=IRStore{continue}
      for _,placeID:=range op.Places{
       if placeID==0||int(placeID)>=len(fn.Places){t.Fatal("different actual store place")}
       place:=fn.Places[placeID]
       position,known:=ids[place.Symbol]
       if !known{continue}
+      if op.Span==declSpan{
+       // Named results are initialized at entry using the original
+       // function declaration span, separately from return expression stores.
+       if initialized[place.Symbol]||block.ID!=fn.Entry||opIndex<2||place.ID!=placeID||
+        place.Kind!=IRPlaceSymbol||place.Span!=declSpan||place.Type!=p.Symbols[place.Symbol].Type||
+        len(op.Places)!=1||len(op.Inputs)!=1||len(op.Results)!=0{t.Fatal("different named result initialization",row.name,op)}
+       decl,zero:=block.Instrs[opIndex-2],block.Instrs[opIndex-1]
+       input:=op.Inputs[0]
+       if decl.Op!=IRDeclare||decl.Symbol!=place.Symbol||decl.Type!=place.Type||decl.Span!=declSpan||
+        zero.Op!=IRZero||zero.Span!=declSpan||len(zero.Results)!=1||zero.Results[0]!=input||
+        input==0||int(input)>=len(fn.Values)||fn.Values[input].ID!=input||fn.Values[input].Type!=place.Type||
+        fn.Values[input].Span!=declSpan{t.Fatal("different original result zero producer",row.name,op)}
+       initialized[place.Symbol]=true
+       continue
+      }
       ret:=returns[op.Span]
       if ret==nil||len(ret.Results)!=row.results||stored[place.Symbol]||place.ID!=placeID||
        place.Kind!=IRPlaceSymbol||place.Span!=op.Span||place.Type!=p.Symbols[place.Symbol].Type||
@@ -89,7 +105,7 @@ func TestTypedIRUntouchedOfficialKenRobfuncReadableSourceCensus(t *testing.T){
      terms++
     }
    }
-   if stores!=row.results||terms!=1||typedIRReadablePhysicalGraph(p,fn)!=nil{t.Fatal("different actual named-result presentation boundary",row.name,stores,terms)}
+   if stores!=row.results||len(initialized)!=row.results||terms!=1||typedIRReadablePhysicalGraph(p,fn)!=nil{t.Fatal("different actual named-result presentation boundary",row.name,stores,terms)}
   }
   region:=typedIRReadableRegions(p,fn,owner)
   if (region!=nil)!=row.structured{t.Fatal("different actual structured function census",row.name,region!=nil)}
