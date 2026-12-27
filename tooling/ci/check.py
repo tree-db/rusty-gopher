@@ -396,6 +396,15 @@ def parity(cli):
                                  "std::thread::spawn(move ||"),
                         linked_runtime=("src/go_callable.rs", "src/go_memory.rs", "src/go_map.rs",
                                         "src/go_shared_empty_interface.rs", "src/go_shared_memory.rs"))
+        ordinary_parity(ROOT, cli, env, native, tools/"cargo", w, check,
+                        fixture="parent-immutable-callable-noninvoking-adapter-parity",
+                        expected_stderr=b"15 47 136 397 261 49 402 100 17 9\n",
+                        markers=("crate::go_interface::BoxBuilder", ".bind_method::<", ".method::<",
+                                 "crate::go_callable::Func<", "crate::go_map::Map<i64, i64>",
+                                 "crate::go_memory::Slice<i64>", "crate::go_shared_empty_interface::SharedInterface",
+                                 "std::thread::spawn(move ||"),
+                        linked_runtime=("src/go_interface.rs", "src/go_callable.rs", "src/go_memory.rs", "src/go_map.rs",
+                                        "src/go_shared_empty_interface.rs", "src/go_shared_memory.rs"))
 
 
 def initialized_library_public_guide_smoke(cli, go_env, rust_env, cargo, work):
