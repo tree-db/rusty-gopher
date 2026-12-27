@@ -26,18 +26,39 @@ func typedIRSharedChannelStartupNoWorkers(p *IRProgram)bool{return typedIRShared
 // complex operations only for the independently validated ordinary region.
 func typedIRRegionStartupNoWorkers(p *IRProgram)bool{return typedIRSharedChannelStartupNoWorkersMode(p,true)}
 func typedIRSharedChannelStartupNoWorkersMode(p *IRProgram,regionComplex bool)bool{
+    return typedIRStartupNoWorkersWalk(p,regionComplex,nil,nil)
+}
+
+// Keep the old strict entry points unchanged. The separate ordinary
+// region may supply an exact checked startup literal receipt, never a
+// signature-derived target or general indirect-call permission.
+func typedIRStartupNoWorkersWalk(p *IRProgram,regionComplex bool,literal typedIRStartupLiteralLookup,audit *typedIRRegionStartupWalkCensus)bool{
+    if literal!=nil&&!regionComplex||audit!=nil&&literal==nil{return false}
     seen:=map[IRSymbolID]bool{}
     var visit func(*IRFunction)bool
     visit=func(f *IRFunction)bool{
         if f==nil||f.Symbol==0||p.Function(f.Symbol)!=f||len(f.Blocks)<2||
             f.ManualAdapter!=0||f.localResource!=nil{return false}
         if seen[f.Symbol]{return true};seen[f.Symbol]=true
+        if audit!=nil&&!audit.recordFrame(f){return false}
         for _,block:=range f.Blocks[1:]{
+            if audit!=nil&&!audit.recordBlock(f,block){return false}
             switch block.Term.Kind{
             case IRJump,IRBranch,IRReturn,IRUnreachable:
             default:return false
             }
-            for _,op:=range block.Instrs{
+            for j,op:=range block.Instrs{
+                if op.Op==IRMakeClosure||op.Op==IRCall&&op.Callee!=0{
+                    if literal==nil{return false}
+                    target:=literal(f,block.ID,j,op)
+                    if target==nil||p.Function(target.Symbol)!=target||target.Closure==0||target.Receiver!=0||target.InitOwner||
+                        len(target.Captures)+len(target.CapturedCells)!=0||len(target.Results)==0{return false}
+                    if op.Op==IRMakeClosure{
+                        if op.Symbol!=target.Symbol||op.Closure!=target.Closure||len(op.Inputs)+len(op.Places)!=0||len(op.Results)!=1{return false}
+                    }else if op.Symbol!=0||op.Closure!=0||op.Receiver!=IRReceiverNone||len(op.Results)!=len(target.Results){return false}
+                    if !visit(target){return false}
+                    continue
+                }
                 switch op.Op{
                 case IRConst,IRDeclare,IRZero,IRLoad,IRStore,IRUnary,IRBinary,IRConvert,
                     IRTuple,IRExtract,IRAddress,IRSliceView,IRAppend,IRCopy,IRLen,IRCap,
@@ -70,8 +91,14 @@ func typedIRSharedChannelStartupNoWorkersMode(p *IRProgram,regionComplex bool)bo
     }
     for _,pkg:=range p.Packages[1:]{
         if len(pkg.InitOrder)!=0&&pkg.InitFunction==0{return false}
-        if pkg.InitFunction!=0&&!visit(p.Function(pkg.InitFunction)){return false}
-        for _,id:=range pkg.InitFuncs{if !visit(p.Function(id)){return false}}
+        if pkg.InitFunction!=0{
+            if audit!=nil{audit.roots=append(audit.roots,pkg.InitFunction)}
+            if !visit(p.Function(pkg.InitFunction)){return false}
+        }
+        for _,id:=range pkg.InitFuncs{
+            if audit!=nil{audit.roots=append(audit.roots,id)}
+            if !visit(p.Function(id)){return false}
+        }
     }
     return true
 }

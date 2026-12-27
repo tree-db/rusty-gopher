@@ -33,6 +33,8 @@ type typedIRParentRegion struct{
  closureCaptures map[*IRFunction]typedIRRegionImmediateCaptureReceipt
  captureOwners map[IRSymbolID]*IRFunction
  captureOwnerCounts map[*IRFunction]int
+ startupLiterals map[typedIRParentRegionSite]typedIRRegionStartupLiteralSite
+ startupWalk *typedIRRegionStartupWalkCensus
  dynamicSites map[typedIRParentRegionSite][]*IRFunction
  ordinaryRecords map[IRTypeID]bool
 }
@@ -547,11 +549,14 @@ func prepareTypedIRParentRegionCandidateWithMethods(p *IRProgram,q *typedIRInter
  b:=q.familyBindings;entry:=p.Function(p.Entry)
  if entry==nil||entry.Package!=1||entry.InitOwner||entry.Receiver!=0||entry.Body==nil||!typedIRParentEqualityProof(p,q,entry){return nil}
  src:=p.SourcePackage(1);if src==nil||src.Type==nil||src.Info==nil||!src.Type.Complete()||len(src.Type.Imports())!=0{return nil}
+ if evidence==nil{evidence=&typedIRRegionMethodEvidence{}}
  var globals *typedIRRegionGlobalCensus
+ var startup *typedIRRegionStartupReceipt
  hasGlobal:=len(p.Packages[1].Globals)+len(p.Packages[1].InitOrder)+len(p.Packages[1].InitFuncs)!=0
  for _,s:=range p.Symbols[1:]{if s.Kind==IRSymbolVar&&(s.Global||s.External){hasGlobal=true}}
  if hasGlobal{
-  var ok bool;globals,ok=typedIRRegionGlobalRoots(p,src,b);if !ok{return nil}
+  var ok bool;startup,ok=evidence.resolveStartup(b);if !ok||!startup.matches(p,b){return nil}
+  globals,ok=typedIRRegionGlobalRootsWithStartup(p,src,startup,b);if !ok{return nil}
  }
  mixed:=map[*IRFunction]bool{entry:true}
  if globals!=nil&&globals.init!=nil{
@@ -812,6 +817,16 @@ func prepareTypedIRParentRegionCandidateWithMethods(p *IRProgram,q *typedIRInter
    for _,id:=range capture.slots{if slotOwners[id]!=capture.owner||slotNode[id]==0||shared[find(slotNode[id])]{return nil}}
   }
  }
+ // The independent early startup proof merely fences reachable worker
+ // and opaque effects. Only now may its exact literal sites acquire
+ // final ordinary ownership, including ordinary declared startup helpers.
+ if startup!=nil{
+  for site,receipt:=range startup.sites{
+   target:=receipt.target
+   if target==nil||closures.edges[site]!=target||!ordinaryMethodSite(site,target)||!ordinary[site.f]||mixed[site.f]||
+      !typedIRRegionStartupSiteActual(p,site,receipt){return nil}
+  }
+ }
  // The ordinary BoxBuilder emits every demanded adapter for a concrete
  // dynamic descriptor, not only targets seen at a later call. All
  // actual demand-bearing box/call sites and every attached target must
@@ -824,7 +839,7 @@ func prepareTypedIRParentRegionCandidateWithMethods(p *IRProgram,q *typedIRInter
  r:=&typedIRParentRegion{p:p,entry:entry,functions:ordinary,mixed:mixed,slots:map[IRSymbolID]bool{},slotOwners:slotOwners,frameValues:map[*IRFunction]map[IRValueID]bool{},framePlaces:map[*IRFunction]map[IRPlaceID]bool{},
  globals:map[IRSymbolID]bool{},blankGlobals:map[IRSymbolID]bool{},sharedStartup:map[IRSymbolID]bool{},census:globals,
  sites:map[typedIRParentRegionSite]IRInstr{},methodSites:map[typedIRParentRegionSite]*IRFunction{},closureSites:map[typedIRParentRegionSite]*IRFunction{},
- closureCaptures:map[*IRFunction]typedIRRegionImmediateCaptureReceipt{},captureOwners:map[IRSymbolID]*IRFunction{},captureOwnerCounts:map[*IRFunction]int{},dynamicSites:map[typedIRParentRegionSite][]*IRFunction{},ordinaryRecords:map[IRTypeID]bool{}}
+ closureCaptures:map[*IRFunction]typedIRRegionImmediateCaptureReceipt{},captureOwners:map[IRSymbolID]*IRFunction{},captureOwnerCounts:map[*IRFunction]int{},startupLiterals:map[typedIRParentRegionSite]typedIRRegionStartupLiteralSite{},dynamicSites:map[typedIRParentRegionSite][]*IRFunction{},ordinaryRecords:map[IRTypeID]bool{}}
  // Local unused roots do not create a new grant. Package storage exists
  // even before its first load, so the independently complete package
  // census also seeds each root not connected to a shared effect.
@@ -863,6 +878,13 @@ func prepareTypedIRParentRegionCandidateWithMethods(p *IRProgram,q *typedIRInter
    r.captureOwners[id]=capture.owner;set[id]=true
   }
   r.closureCaptures[target]=typedIRRegionImmediateCaptureReceipt{owner:capture.owner,slots:slices.Clone(capture.slots),set:set}
+ }
+ if startup!=nil{
+  r.startupWalk=startup.walk
+  for site,receipt:=range startup.sites{
+   if !r.owns(site.f)||!r.owns(receipt.target)||!typedIRRegionStartupSiteActual(p,site,receipt){return nil}
+   r.startupLiterals[site]=typedIRRegionStartupLiteralSite{instruction:typedIRRegionCloneInstruction(receipt.instruction),target:receipt.target}
+  }
  }
  for site:=range ordinarySites{
   i:=ins[site];r.sites[site]=typedIRRegionCloneInstruction(i)
