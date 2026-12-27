@@ -1,0 +1,105 @@
+name: Retained original value-log summary decoder and generated Reset isolated runtime
+on:
+  pull_request:
+    paths:
+      - '.github/workflows/treedb-valuelog-summary-decoder-root-fragment-runtime.yml'
+      - 'scripts/verify/qualify-treedb-valuelog-summary-decoder-root-fragment-runtime.py'
+permissions:
+  contents: read
+  actions: read
+concurrency:
+  group: valuelog-summary-decoder-root-fragment-runtime-${{ github.event.pull_request.number }}
+  cancel-in-progress: false
+jobs:
+  retained-decoder:
+    name: Optional / retained original decoder and exact generated Reset isolated native/Rust parity
+    if: ${{ github.head_ref == 'generic/treedb-valuelog-summary-decoder-root-fragment-runtime' && github.event.pull_request.head.repo.full_name == github.repository }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 35
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          persist-credentials: false
+          fetch-depth: 2
+      - uses: ./.github/actions/toolchain
+      - name: Authenticate exact source-only proof parent and retained runtime harness
+        shell: bash
+        env:
+          EVENT_HEAD: ${{ github.event.pull_request.head.sha }}
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          test "$(git rev-parse HEAD^1)" = 'e8eb08cdcfb069fc3950a9c293215e86ce0a980d'
+          test "$(git rev-parse HEAD^1^{tree})" = '4339b0421c6d5a569aee9c8a2a7d360fdc9f2d88'
+          test "$(git rev-parse HEAD^2)" = "$EVENT_HEAD"
+          test "$(git rev-parse HEAD^{tree})" = "$(git rev-parse "$EVENT_HEAD^{tree}")"
+          test "$(git diff --name-only --no-renames HEAD^1 HEAD | LC_ALL=C sort)" = "$(printf '%s\n' '.github/workflows/treedb-valuelog-summary-decoder-root-fragment-runtime.yml' 'scripts/verify/qualify-treedb-valuelog-summary-decoder-root-fragment-runtime.py' | LC_ALL=C sort)"
+          test "$(git hash-object scripts/verify/qualify-treedb-valuelog-summary-decoder-root-fragment-runtime.py)" = 'a608d6f3e0cd0be35d8592489ed920ef511c7e09'
+          test "$(git hash-object scripts/verify/qualify-treedb-valuelog-summary-decoder-root-fragment.py)" = '14df84225eae9b0a56193c696dd3ce7357fd222b'
+          test -z "$(git status --porcelain=v1 --untracked-files=all)"
+      - name: Read only exact pinned original declaration source, no build or application
+        uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          repository: tree-db/treedb
+          ref: '2981ed978647a4c197912596e2581eec663cd9fd'
+          persist-credentials: false
+          fetch-depth: 1
+          submodules: false
+          lfs: false
+          path: retained-original-decoder-source
+      - name: Retrieve exact original source, diagnostics, generated Reset and writer input artifacts
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          fetch_pin() {
+            local name="$1" id="$2" bytes="$3" sha="$4" file="$RUNNER_TEMP/$1.zip"
+            test ! -e "$file"
+            curl --fail --silent --show-error --location --proto '=https' --proto-redir '=https' --max-time 240 \
+              -H "Authorization: Bearer $GH_TOKEN" -H 'Accept: application/vnd.github+json' \
+              "https://api.github.com/repos/tree-db/rusty-gopher/actions/artifacts/$id/zip" -o "$file"
+            test "$(wc -c < "$file")" = "$bytes"
+            test "$(sha256sum "$file" | cut -d ' ' -f 1)" = "$sha"
+          }
+          fetch_pin decoder-source 17998101742 163265 f3f3b47cb4a8c1e33be10e8c14bef2c5c2c0aaa964fbf85bde52103a850ae5d0
+          fetch_pin decoder-diagnostics 17998265361 1529338 af4ea4fac74c24c1ce32a44b362d41d8755c92f8cca34ef36e74d765f523987d
+          fetch_pin reset-source 17987903191 1453258 e4528ab49b183c6df1ee6b16344826d82633fdc3ef1f71275172296edfadb5f6
+          fetch_pin original-writer-input 17790590179 23347868 90b15a64a47f676f4ae3be940fef336cb9b2964acbdbce39c5e725b89998a9c6
+      - name: Verify original trailer custody, build and run only exact isolated native declarations and generated Rust
+        id: proof
+        shell: bash
+        run: |
+          set -euo pipefail
+          python3 -IB scripts/verify/qualify-treedb-valuelog-summary-decoder-root-fragment-runtime.py \
+            --decoder "$(realpath "$RUNNER_TEMP/decoder-source.zip")" \
+            --diagnostics "$(realpath "$RUNNER_TEMP/decoder-diagnostics.zip")" \
+            --reset "$(realpath "$RUNNER_TEMP/reset-source.zip")" \
+            --writer "$(realpath "$RUNNER_TEMP/original-writer-input.zip")" \
+            --original-source "$(realpath retained-original-decoder-source)" \
+            --go "$(realpath "$(command -v go)")" --rustc "$(realpath "$(rustup which rustc)")" \
+            --out "$RUNNER_TEMP/retained-decoder-runtime"
+      - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f
+        if: success() && steps.proof.outcome == 'success'
+        with:
+          name: retained-original-decoder-reset-runtime-proof
+          retention-days: 14
+          if-no-files-found: error
+          path: |
+            ${{ runner.temp }}/retained-decoder-runtime/RESULT.json
+            ${{ runner.temp }}/retained-decoder-runtime/public-source-bundle.json
+      - name: Export only successful exact public generated source bundle
+        if: success() && steps.proof.outcome == 'success'
+        shell: bash
+        run: |
+          set -euo pipefail
+          python3 -IB scripts/verify/qualify-treedb-valuelog-summary-decoder-root-fragment-runtime.py --export-public-source-bundle "$(realpath "$RUNNER_TEMP/retained-decoder-runtime")"
+      - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f
+        if: failure()
+        with:
+          name: retained-original-decoder-reset-runtime-failure-summary
+          retention-days: 14
+          if-no-files-found: warn
+          path: |
+            ${{ runner.temp }}/retained-decoder-runtime/RESULT.json
+            ${{ runner.temp }}/retained-decoder-runtime/build-*.stderr
