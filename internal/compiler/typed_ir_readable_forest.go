@@ -1,9 +1,6 @@
 package compiler
 
-import (
- "go/ast"
- "sort"
-)
+import "sort"
 
 // Natural-loop cores are derived solely from actual dominance backedges.
 // Child contraction is an analysis node, never a new physical IR block.
@@ -16,6 +13,8 @@ type typedIRReadableForestLoop struct{
  plan *typedIRReadableRegionPlan
  latch IRBlockID // actual direct-owned unique backedge block, optional
  bodyPlan *typedIRReadableRegionPlan
+ needLatch,needLabel bool // exact named ancestor transfers require these scopes
+ ancestorPost IRBlockID // child named continue target, not its own latch
 }
 
 type typedIRReadableForest struct{
@@ -24,6 +23,7 @@ type typedIRReadableForest struct{
  owner []IRBlockID // nearest physical owner, zero outside loops
  outside []IRBlockID
  roots []IRBlockID
+ named map[IRBlockID]typedIRReadableNamedJump
 }
 
 // Reuse the whole-physical-CFG work bound. An unusually complex forest
@@ -35,17 +35,9 @@ func typedIRReadableForestSpend(work *uint64)bool{
 }
 
 func typedIRReadableNaturalForest(fn *IRFunction,q *typedIRReadableCFG,dom,post *typedIRReadableAncestors,
- groups [][]IRBlockID,outer []*typedIRReadableLoop,outerOwner []int,work *uint64)*typedIRReadableForest{
- if fn==nil||q==nil||dom==nil||post==nil||work==nil{return nil}
- // Initial nested scope excludes named transfers; the original flat
- // solver remains available for previously supported named controls.
- labeled:=false
- ast.Inspect(fn.Body,func(n ast.Node)bool{
-  if branch,ok:=n.(*ast.BranchStmt);ok&&branch.Label!=nil{labeled=true}
-  return !labeled
- })
- if labeled{return nil}
- f:=&typedIRReadableForest{loops:make(map[IRBlockID]*typedIRReadableForestLoop),owner:make([]IRBlockID,len(q.successors))}
+ groups [][]IRBlockID,outer []*typedIRReadableLoop,outerOwner []int,named map[IRBlockID]typedIRReadableNamedJump,work *uint64)*typedIRReadableForest{
+ if fn==nil||q==nil||dom==nil||post==nil||work==nil||named==nil{return nil}
+ f:=&typedIRReadableForest{loops:make(map[IRBlockID]*typedIRReadableForestLoop),owner:make([]IRBlockID,len(q.successors)),named:named}
  cut:=&typedIRReadableCFG{exit:q.exit,successors:make([][]IRBlockID,len(q.successors)),predecessors:make([][]IRBlockID,len(q.successors))}
  back:=make(map[IRBlockID][]IRBlockID)
  for from:=IRBlockID(1);int(from)<len(q.successors);from++{
@@ -137,6 +129,34 @@ func typedIRReadableNaturalForest(fn *IRFunction,q *typedIRReadableCFG,dom,post 
  }
  if len(roots)!=len(f.roots){return nil}
  for _,h:=range f.roots{if !roots[h]{return nil}}
+ // An actual checked named branch has no normal child continuation.
+ // Initially absorb only its exclusive terminal physical block, with
+ // every actual predecessor in the immediate child's natural core.
+ // Do not invent an escape corridor or claim a sibling/ancestor body.
+ for id:=IRBlockID(1);id<q.exit;id++{
+  row,ok:=named[id]
+  if !ok{continue}
+  child,ancestor:=f.loops[row.child],f.loops[row.ancestor]
+  if !typedIRReadableForestSpend(work)||row.from!=id||child==nil||ancestor==nil||
+   child.parent!=ancestor.header||ancestor.parent!=0||child.core[id]||f.owner[id]!=ancestor.header||
+   dom.lca(child.header,id)!=child.header||len(q.predecessors[id])==0||
+   len(q.successors[id])!=1||q.successors[id][0]!=row.target{return nil}
+  for _,pred:=range q.predecessors[id]{
+   if !typedIRReadableForestSpend(work)||!child.core[pred]{return nil}
+  }
+  switch row.kind{
+  case typedIRReadableRegionBreak:
+   if row.target!=ancestor.exit{return nil}
+  case typedIRReadableRegionBodyExit:
+   if f.owner[row.target]!=ancestor.header||row.target==ancestor.header{return nil}
+   if child.ancestorPost!=0&&child.ancestorPost!=row.target{return nil}
+   child.ancestorPost=row.target
+   ancestor.needLatch=true
+  default:return nil
+  }
+  ancestor.needLabel=true
+  f.owner[id]=child.header
+ }
  // Child exits are real, parent-local common continuations. A dedicated
  // source break block can be an exclusive dominated corridor, not a
  // second independent exit. Never absorb a sibling or ancestor region.
@@ -147,6 +167,7 @@ func typedIRReadableNaturalForest(fn *IRFunction,q *typedIRReadableCFG,dom,post 
   for id:=range loop.core{
    for _,to:=range q.successors[id]{
     if !typedIRReadableForestSpend(work){return nil}
+    if row,ok:=named[to];ok&&row.child==h{continue}
     if !loop.core[to]{outgoing=append(outgoing,to)}
    }
   }
@@ -159,6 +180,19 @@ func typedIRReadableNaturalForest(fn *IRFunction,q *typedIRReadableCFG,dom,post 
   if join==0||join==q.exit||join==parent.header||!parent.core[join]||f.owner[join]!=parent.header{return nil}
   for _,to:=range q.successors[join]{if to==parent.header{return nil}}
   loop.exit=join
+  // Preserve the initial direct-child-to-parent-post boundary even
+  // when a source empty done block lies immediately before the actual
+  // ancestor latch. A named escape is distinct from a normal child
+  // continuation with its own actual parent work.
+  ancestorPost:=loop.ancestorPost
+  if ancestorPost!=0{
+   for id:=join;;{
+    if !typedIRReadableForestSpend(work)||id==ancestorPost{return nil}
+    if f.owner[id]!=parent.header||len(fn.Blocks[id].Instrs)!=0||fn.Blocks[id].Term.Kind!=IRJump||len(q.successors[id])!=1{break}
+    id=q.successors[id][0]
+    if id==0||id==q.exit{return nil}
+   }
+  }
   queue:=append([]IRBlockID(nil),outgoing...)
   for i:=0;i<len(queue);i++{
    if !typedIRReadableForestSpend(work){return nil}
@@ -214,7 +248,7 @@ func typedIRReadableForestLatch(fn *IRFunction,q *typedIRReadableCFG,f *typedIRR
 
 func typedIRReadableForestExpansion(loop *typedIRReadableForestLoop)[]typedIRReadableRegionEvent{
  open:=typedIRReadableRegionEvent{kind:typedIRReadableRegionLoop,block:loop.header}
- if loop.latch!=0{open.label=loop.header}
+ if loop.latch!=0||loop.needLabel{open.label=loop.header}
  events:=[]typedIRReadableRegionEvent{open}
  events=append(events,loop.plan.events...)
  return append(events,typedIRReadableRegionEvent{kind:typedIRReadableRegionLoopEnd,block:loop.header})
@@ -248,6 +282,11 @@ func typedIRReadableProjectForest(fn *IRFunction,q *typedIRReadableCFG,f *typedI
    var kind typedIRReadableRegionEventKind
    var label IRBlockID
    switch{
+   case f.named[id].from!=0:
+    row:=f.named[id]
+    if h!=row.child||ordinal!=0||to!=row.target{return nil}
+    kind,label=row.kind,row.ancestor
+    p.graph.ancestorEscapes=true
    case latch!=0&&to==latch:kind=typedIRReadableRegionBodyExit;label=h
    case h!=0&&to==h:
     if latch!=0{return nil}
@@ -284,9 +323,32 @@ func typedIRReadableProjectForest(fn *IRFunction,q *typedIRReadableCFG,f *typedI
 // Independent physical custody checks projected roles, exact original
 // successor ordinals, action terminals and recursive child expansions.
 // Synthetic child continuation edges never contribute original edges.
-func typedIRReadableVerifyForest(fn *IRFunction,q *typedIRReadableCFG,f *typedIRReadableForest,
+func typedIRReadableVerifyForest(p *IRProgram,fn *IRFunction,q *typedIRReadableCFG,dom *typedIRReadableAncestors,f *typedIRReadableForest,
  outer *typedIRReadableLoopProjection,outerPlan *typedIRReadableRegionPlan,work *uint64)bool{
  if !typedIRReadableActualEdges(fn,q){return false}
+ actual:=typedIRReadableNamedForestSources(p,fn,q,dom)
+ if actual==nil||len(actual)!=len(f.named){return false}
+ labels,latches:=make(map[IRBlockID]bool),make(map[IRBlockID]IRBlockID)
+ childPosts:=make(map[IRBlockID]IRBlockID)
+ for id,row:=range actual{
+  if f.named[id]!=row||f.owner[id]!=row.child{return false}
+  child,ancestor:=f.loops[row.child],f.loops[row.ancestor]
+  if child==nil||ancestor==nil||child.parent!=ancestor.header||ancestor.parent!=0||
+   child.core[id]||dom.lca(child.header,id)!=child.header||len(q.predecessors[id])==0||
+   len(q.successors[id])!=1||q.successors[id][0]!=row.target{return false}
+  for _,pred:=range q.predecessors[id]{if !typedIRReadableForestSpend(work)||!child.core[pred]{return false}}
+  labels[row.ancestor]=true
+  if row.kind==typedIRReadableRegionBodyExit{
+   if ancestor.latch!=row.target||latches[row.ancestor]!=0&&latches[row.ancestor]!=row.target{return false}
+   latches[row.ancestor]=row.target
+   if childPosts[row.child]!=0&&childPosts[row.child]!=row.target{return false}
+   childPosts[row.child]=row.target
+  }else if row.kind!=typedIRReadableRegionBreak||ancestor.exit!=row.target{return false}
+ }
+ for h,loop:=range f.loops{
+  if loop.needLabel!=labels[h]||loop.needLatch!=(latches[h]!=0)||loop.ancestorPost!=childPosts[h]{return false}
+ }
+ if !typedIRReadableVerifyNamedForestEvents(outerPlan,actual){return false}
  seen:=make([]bool,len(fn.Blocks))
  edges:=0
  for _,h:=range append(append([]IRBlockID(nil),f.order...),0){
@@ -321,6 +383,7 @@ func typedIRReadableVerifyForest(fn *IRFunction,q *typedIRReadableCFG,f *typedIR
   if !typedIRReadableProjectionEnvelope(p)||p.graph.cutBody!=(h!=0)||p.graph.latchBody!=(latch!=0)||
    p.graph.entry!=p.physical[entry]||len(p.physical)!=memberCount+len(children){return false}
   used:=make([]bool,len(p.graph.nodes))
+  namedEscape:=false
   used[0],used[p.graph.cfg.exit]=true,true
   take:=func(id IRBlockID)bool{
    if id==0||int(id)>=len(used)||used[id]{return false}
@@ -341,6 +404,11 @@ func typedIRReadableVerifyForest(fn *IRFunction,q *typedIRReadableCFG,f *typedIR
     var kind typedIRReadableRegionEventKind
     var label IRBlockID
     switch{
+    case f.named[id].from!=0:
+     row:=f.named[id]
+     if h!=row.child||ordinal!=0||to!=row.target{return false}
+     kind,label=row.kind,row.ancestor
+     namedEscape=true
     case latch!=0&&to==latch:kind=typedIRReadableRegionBodyExit;label=h
     case h!=0&&to==h:
      if latch!=0{return false}
@@ -370,7 +438,7 @@ func typedIRReadableVerifyForest(fn *IRFunction,q *typedIRReadableCFG,f *typedIR
    node:=p.graph.nodes[physical]
    events:=node.expanded
    open:=typedIRReadableRegionEvent{kind:typedIRReadableRegionLoop,block:child}
-   if loop.latch!=0{open.label=child}
+   if loop.latch!=0||loop.needLabel{open.label=child}
    if node.event!=(typedIRReadableRegionEvent{})||node.loopHeader!=child||node.branch!=0||node.terminal||
     len(events)!=len(loop.plan.events)+2||
     events[0]!=open||
@@ -381,6 +449,7 @@ func typedIRReadableVerifyForest(fn *IRFunction,q *typedIRReadableCFG,f *typedIR
    targets:=p.graph.cfg.successors[physical]
    if len(targets)!=1||targets[0]!=p.physical[loop.exit]||targets[0]==0||!typedIRReadableForestContinuation(f,loop){return false}
   }
+  if p.graph.ancestorEscapes!=namedEscape{return false}
   for _,ok:=range used{if !ok{return false}}
   post:=typedIRReadableAncestorTree(p.graph.cfg,true)
   if post==nil||!typedIRReadableValidateRegionGraph(p.graph,post,plan){return false}
@@ -401,7 +470,7 @@ func typedIRReadablePlanForestLoop(fn *IRFunction,q *typedIRReadableCFG,forest *
  post:=typedIRReadableAncestorTree(graph.cfg,true)
  if post==nil{return false}
  loop.plan=typedIRReadableBuildRegionGraph(graph,post)
- if !typedIRReadableValidateRegionGraph(graph,post,loop.plan){
+ if loop.needLatch||!typedIRReadableValidateRegionGraph(graph,post,loop.plan){
   latch:=typedIRReadableForestLatch(fn,q,forest,loop,budget)
   if latch==0{return false}
   loop.latch=latch
@@ -425,11 +494,12 @@ func typedIRReadablePlanForestLoop(fn *IRFunction,q *typedIRReadableCFG,forest *
  return true
 }
 
-func typedIRReadableNestedRegions(fn *IRFunction,q *typedIRReadableCFG,dom,post *typedIRReadableAncestors,
+func typedIRReadableNestedRegions(p *IRProgram,fn *IRFunction,q *typedIRReadableCFG,dom,post *typedIRReadableAncestors,
  groups [][]IRBlockID,outer []*typedIRReadableLoop,outerOwner []int)*typedIRReadableRegionPlan{
  budget,ok:=typedIRReadableGraphWorkBudget(q)
  if !ok{return nil}
- forest:=typedIRReadableNaturalForest(fn,q,dom,post,groups,outer,outerOwner,&budget)
+ named:=typedIRReadableNamedForestSources(p,fn,q,dom)
+ forest:=typedIRReadableNaturalForest(fn,q,dom,post,groups,outer,outerOwner,named,&budget)
  if forest==nil{return nil}
  // Explicit bottom-up order; no recursive host stack or synthetic
  // physical instructions. Prefer direct cut-body proof; factor only
@@ -441,7 +511,7 @@ func typedIRReadableNestedRegions(fn *IRFunction,q *typedIRReadableCFG,dom,post 
  outerPost:=typedIRReadableAncestorTree(graph.cfg,true)
  if outerPost==nil{return nil}
  plan:=typedIRReadableBuildRegionGraph(graph,outerPost)
- if !typedIRReadableVerifyForest(fn,q,forest,projection,plan,&budget){return nil}
+ if !typedIRReadableVerifyForest(p,fn,q,dom,forest,projection,plan,&budget){return nil}
  plan.dominators=dom
  return plan
 }

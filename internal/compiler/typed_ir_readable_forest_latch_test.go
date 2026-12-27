@@ -122,7 +122,7 @@ func TestTypedIRReadableNestedForestLatchActualSource(t *testing.T){
   }
  }
  named:=readableStraightActualFunction(t,p,"named")
- if typedIRReadableRegions(p,named,owners[3])!=nil||!strings.Contains(readableStraightFunctionText(t,p,named),"match pc {"){t.Fatal("named ancestor transfer lost fallback")}
+ if typedIRReadableRegions(p,named,owners[3])==nil||strings.Contains(readableStraightFunctionText(t,p,named),"match pc {"){t.Fatal("checked named ancestor transfer did not structure")}
 }
 
 func TestTypedIRReadableNestedForestLatchProjectionControls(t *testing.T){
@@ -137,7 +137,7 @@ func TestTypedIRReadableNestedForestLatchProjectionControls(t *testing.T){
  outer,owner:=typedIRReadableDiscoverLoops(q,dom,post,fn.Entry,roots,groups)
  budget,ok:=typedIRReadableGraphWorkBudget(q)
  if !ok{t.Fatal("missing graph work budget")}
- f:=typedIRReadableNaturalForest(fn,q,dom,post,groups,outer,owner,&budget)
+ f:=typedIRReadableNaturalForest(fn,q,dom,post,groups,outer,owner,typedIRReadableNamedForestSources(p,fn,q,dom),&budget)
  if f==nil||len(f.order)!=2{t.Fatal("different actual nested forest")}
  for _,h:=range f.order{
   if !typedIRReadablePlanForestLoop(fn,q,f,h,&budget)||f.loops[h].latch==0{t.Fatal("missing actual factored child/parent latch")}
@@ -147,7 +147,7 @@ func TestTypedIRReadableNestedForestLatchProjectionControls(t *testing.T){
  plan:=typedIRReadableBuildRegionGraph(op.graph,typedIRReadableAncestorTree(op.graph.cfg,true))
  verify:=func()bool{
   fresh,ok:=typedIRReadableGraphWorkBudget(q)
-  return ok&&typedIRReadableVerifyForest(fn,q,f,op,plan,&fresh)
+  return ok&&typedIRReadableVerifyForest(p,fn,q,dom,f,op,plan,&fresh)
  }
  if !verify(){t.Fatal("actual nested latch projection failed custody")}
  child:=f.loops[f.order[0]]

@@ -1248,8 +1248,9 @@ func Labeled(n,m int64)int64{
     }
    }
    labeled:=function(readFile(readable,path),"Labeled")
-   if !strings.Contains(labeled,"match pc {")||!strings.Contains(function(readFile(plain,path),"Labeled"),"match pc {"){
-    t.Fatal("actual named ancestor transfer lost its dispatcher",labeled)
+   if strings.Contains(labeled,"match pc {")||!strings.Contains(function(readFile(plain,path),"Labeled"),"match pc {")||
+    strings.Count(labeled,"loop {")!=2||!strings.Contains(labeled,"break 'rg_body_")||!strings.Contains(labeled,"break 'rg_loop_"){
+    t.Fatal("actual checked named ancestor transfer lacks its structured labels",labeled)
    }
   },
  })
