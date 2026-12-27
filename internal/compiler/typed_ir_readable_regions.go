@@ -33,6 +33,8 @@ type typedIRReadableRegionPlan struct{
  events []typedIRReadableRegionEvent
  program *IRProgram // set only after full actual CFG proof
  owner *IRFunction
+ dominators *typedIRReadableAncestors // exact original physical CFG, after full proof
+ moduleOwner *typedIRReadableModulePlan
 }
 
 type typedIRReadableCFG struct{
@@ -522,7 +524,7 @@ func typedIRReadableRegions(p *IRProgram,fn *IRFunction,ownership *typedIRReadab
  if !ok||!typedIRReadableBranchSources(p,fn,q.branchOnly){return nil}
  if !typedIRReadableTopological(q,fn.Entry){
   plan:=typedIRReadableLoopRegions(p,fn,q,slots,ownership)
-  if plan!=nil{plan.program,plan.owner=p,fn}
+  if plan!=nil{plan.program,plan.owner,plan.moduleOwner=p,fn,ownership}
   return plan
  }
  dom:=typedIRReadableAncestorTree(q,false)
@@ -530,6 +532,7 @@ func typedIRReadableRegions(p *IRProgram,fn *IRFunction,ownership *typedIRReadab
  if dom==nil||post==nil||!typedIRReadableRegionValues(p,fn,q,dom,slots,ownership){return nil}
  plan:=typedIRReadableBuildRegions(fn,q,post)
  if !typedIRReadableValidateRegions(fn,q,post,plan){return nil}
- plan.program,plan.owner=p,fn
+ plan.program,plan.owner,plan.moduleOwner=p,fn,ownership
+ plan.dominators=dom
  return plan
 }

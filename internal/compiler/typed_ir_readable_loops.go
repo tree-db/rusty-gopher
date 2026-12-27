@@ -576,5 +576,6 @@ func typedIRReadableLoopRegions(p *IRProgram,fn *IRFunction,q *typedIRReadableCF
  if outerPost==nil{return nil}
  result:=typedIRReadableBuildRegionGraph(outer.graph,outerPost)
  if !typedIRReadableValidateRegionGraph(outer.graph,outerPost,result){return nil}
+ result.dominators=dom
  return result
 }
