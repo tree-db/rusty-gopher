@@ -94,6 +94,9 @@ func (s *typedIROrdinaryArchivedSource) captureInputs() ([]byte, []byte, error) 
 }
 
 func (s *typedIROrdinaryArchivedSource) selectRows() ([]byte, []typedIRSelectedListPackage, error) {
+    return s.selectRowsWithMetadata(nil)
+}
+func (s *typedIROrdinaryArchivedSource) selectRowsWithMetadata(metadata []typedIRSelectedListPackage) ([]byte, []typedIRSelectedListPackage, error) {
 	raw, err := typedIRGoCommandOutput(typedIRFrozenGoCommand(s.probe, s.probe.Env, s.envArgs...), "env")
 	if err != nil {
 		return nil, nil, err
@@ -105,6 +108,14 @@ func (s *typedIROrdinaryArchivedSource) selectRows() ([]byte, []typedIRSelectedL
 	if wanted != s.env {
 		return nil, nil, fmt.Errorf("different actual archived ordinary toolchain/cache profile")
 	}
+    if s.moduleLimit!=0{
+        if metadata==nil{
+            _,metadata,err=typedIRArchiveExpandedMetadata(s.probe,s.probe.Env,s.listArgs,s.env,s.moduleLimit)
+            if err!=nil{return nil,nil,err}
+        }
+        return typedIRArchiveExpandedExport(s.probe,s.probe.Env,s.listArgs,s.env,s.moduleLimit,metadata)
+    }
+    if metadata!=nil{return nil,nil,fmt.Errorf("different expanded archive discovery metadata owner")}
 	raw, err = typedIRGoCommandOutput(typedIRFrozenGoCommand(s.probe, s.probe.Env, s.listArgs...), "list")
 	if err != nil {
 		return nil, nil, err
@@ -286,6 +297,10 @@ func prepareTypedIROrdinaryArchivedSourceWithOwnedIntent(root,dir string,probe *
 }
 func prepareTypedIROrdinaryArchivedSourceWithPolicies(root,dir string,probe *exec.Cmd,env typedIRGoEnvironment,args,listArgs []string,
     resource,owned,author bool,diagnostics ...*typedIRDiagnosticTxn)([]byte,*typedIROrdinaryArchivedSource,error){
+    return prepareTypedIROrdinaryArchivedSourceWithMetadata(root,dir,probe,env,args,listArgs,resource,owned,author,nil,diagnostics...)
+}
+func prepareTypedIROrdinaryArchivedSourceWithMetadata(root,dir string,probe *exec.Cmd,env typedIRGoEnvironment,args,listArgs []string,
+    resource,owned,author bool,metadata []typedIRSelectedListPackage,diagnostics ...*typedIRDiagnosticTxn)([]byte,*typedIROrdinaryArchivedSource,error){
     if resource&&owned||author&&!owned{return nil,nil,fmt.Errorf("different explicit archived source policies")}
 	if len(diagnostics)>1{return nil,nil,fmt.Errorf("different archive source admission diagnostic transaction")}
 	var limit typedIRArchiveModuleLimit
@@ -300,7 +315,7 @@ func prepareTypedIROrdinaryArchivedSourceWithPolicies(root,dir string,probe *exe
 	if err != nil {
 		return nil, nil, err
 	}
-	raw, rows, err := s.selectRows()
+	raw, rows, err := s.selectRowsWithMetadata(metadata)
 	s.rows = rows
 	if err != nil {
 		return nil, nil, err

@@ -441,7 +441,9 @@ func loadTypedIRWithOwnedArchiveIntentAndLibraryDiagnosticProfile(src,selector,t
 	if tests=="unit"{listArgs=append(listArgs,"-test")}
 	listArgs=append(listArgs,selector)
 	controlledArchiveDiscovery:=allowArchives&&typedIROrdinaryArchiveEligible(root,probe,environment)
-    if len(archiveDiagnostics)==1&&archiveDiagnostics[0]!=nil&&archiveDiagnostics[0].opts.ArchiveModuleLimit!=0&&!controlledArchiveDiscovery{
+    var expandedLimit typedIRArchiveModuleLimit
+    if len(archiveDiagnostics)==1&&archiveDiagnostics[0]!=nil{expandedLimit=archiveDiagnostics[0].opts.ArchiveModuleLimit}
+    if expandedLimit!=0&&!controlledArchiveDiscovery{
         return nil,fmt.Errorf("expanded archive source requires actual fixed GOENV=off cache-only selection")
     }
     if (archiveResource||ownedArchive)&&!controlledArchiveDiscovery{return nil,fmt.Errorf("explicit archived resource requires actual fixed GOENV=off cache-only selection")}
@@ -455,7 +457,11 @@ func loadTypedIRWithOwnedArchiveIntentAndLibraryDiagnosticProfile(src,selector,t
 	if controlledArchiveDiscovery&&len(archiveDiagnostics)==1&&archiveDiagnostics[0]!=nil{
 		if err=archiveDiagnostics[0].bindArchiveCache(environment.GOMODCACHE);err!=nil{return nil,err}
 	}
-	if fixedSourceProfile{
+    var expandedMetadata []typedIRSelectedListPackage
+    if expandedLimit!=0{
+        if fixedSourceProfile||archiveResource||ownedArchive{return nil,fmt.Errorf("different expanded ordinary archive source profile")}
+        raw,expandedMetadata,err=typedIRArchiveExpandedMetadata(probe,probe.Env,listArgs,environment,expandedLimit)
+    }else if fixedSourceProfile{
 		raw,err=typedIRGoCommandOutput(typedIRFrozenGoCommand(probe,frozenExternalEnv,listArgs...),"list")
 	}else if controlledArchiveDiscovery{
 		// No archive candidate can start from legacy ambient selection.
@@ -483,7 +489,9 @@ func loadTypedIRWithOwnedArchiveIntentAndLibraryDiagnosticProfile(src,selector,t
 	l:=&typedIRLoader{c:c,sizes:sizes,captured:map[*ast.File][]byte{}}
 	var archive *typedIROrdinaryArchivedSource
 	if controlledArchiveDiscovery&&typedIRArchivedRowsContainDependency(raw){
-		if ownedArchive{
+        if expandedLimit!=0{
+            raw,archive,err=prepareTypedIROrdinaryArchivedSourceWithMetadata(root,dir,probe,environment,envArgs,listArgs,false,false,false,expandedMetadata,archiveDiagnostics...)
+        }else if ownedArchive{
 			raw,archive,err=prepareTypedIROrdinaryArchivedSourceWithOwnedIntent(root,dir,probe,environment,envArgs,listArgs,author,archiveDiagnostics...)
 		}else{
 			raw,archive,err=prepareTypedIROrdinaryArchivedSourceWithResourceIntent(root,dir,probe,environment,envArgs,listArgs,archiveResource,archiveDiagnostics...)
