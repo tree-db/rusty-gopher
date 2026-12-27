@@ -137,16 +137,23 @@ func(x *typedIRExplicitArgumentFootprint) place(id IRPlaceID,before typedIRStati
 // receipt compares the complete same-block source and physical event
 // window rather than granting any new value origin or callable effect.
 func typedIRExplicitSameBlockArgumentEvents(index *typedIRStaticCallableIndex,arg ast.Expr,root IRValueID,after,invocation typedIRStaticCallablePosition)bool{
- if index==nil||index.p==nil||index.f==nil||arg==nil||root==0{return false}
+ footprint:=typedIRCheckedArgumentProducerFootprint(index,arg,root,after,invocation)
+ return footprint!=nil&&footprint.orderedEffects(arg)
+}
+
+// Build the complete checked original producer graph separately from
+// proving its exact contiguous physical window. Existing callers
+// immediately require that window as before; a checked direct caller
+// may discover its first original operand boundary from this graph.
+func typedIRCheckedArgumentProducerFootprint(index *typedIRStaticCallableIndex,arg ast.Expr,root IRValueID,after,invocation typedIRStaticCallablePosition)*typedIRExplicitArgumentFootprint{
+ if index==nil||index.p==nil||index.f==nil||arg==nil||root==0{return nil}
  end:=index.positions[root]
- // A locally evaluated argument can precede a later checked diamond.
- // The complete window itself still lies in one actual block, and its
- // original end must strictly dominate the authenticated invocation.
- if after.block!=end.block||!index.dominates(after,end)||!index.dominates(end,invocation){return false}
+ if after.block!=end.block||!index.dominates(after,end)||!index.dominates(end,invocation){return nil}
  footprint:=&typedIRExplicitArgumentFootprint{index:index,source:index.p.SpanNode(arg),after:after,end:end,
   seenValues:map[IRValueID]bool{},seenPlaces:map[IRPlaceID]map[typedIRStaticCallablePosition]bool{},
   events:map[ast.Expr]typedIRStaticCallablePosition{}}
- return footprint.value(root,invocation,0)&&footprint.orderedEffects(arg)
+ if !footprint.value(root,invocation,0){return nil}
+ return footprint
 }
 
 func typedIRExplicitSameBlockArgumentTail(index *typedIRStaticCallableIndex,previous,invocation typedIRStaticCallablePosition,converted []IRValueID)bool{

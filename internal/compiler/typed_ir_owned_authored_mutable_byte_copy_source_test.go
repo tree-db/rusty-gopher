@@ -130,6 +130,11 @@ func main(){}
         strings.Contains(proof.Rust,"checked_derived_read(")||!strings.Contains(proof.Rust,"crate::hand_operations::unsafe_value(parent, state)"){
         t.Fatalf("different actual neutral mutable byte-copy source receipt %v",err)
     }
+    for _,name:=range []string{"checked_derived_read","checked_derived_write"}{
+        if got,e:=typedIROwnedByteCopyCandidateForAuthoredMutableLower(p,intentRaw,profile,raw,typedIRManualDigest(raw),copyID,viewID,name,"Child");e==nil||got!=nil{
+            t.Fatal("authored mutable copy wrapper shadowed a runtime helper",name)
+        }
+    }
     wrong:=append([]typedIROwnedArchiveLibraryOperation(nil),descriptors...)
     changed:=0
     for j:=range wrong{if wrong[j].Declaration==viewID{wrong[j].StateAccess="parent_read_child_read";changed++}}

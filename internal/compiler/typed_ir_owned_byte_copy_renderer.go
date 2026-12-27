@@ -39,7 +39,7 @@ func typedIROwnedByteCopyCandidateFor(pkg *Package, fs *token.FileSet, captured 
 func typedIROwnedByteCopyCandidateForLower(pkg *Package, fs *token.FileSet, captured map[*ast.File][]byte, origin *types.Func, wrapper, child, snapshot string, lower *typedIROwnedByteCopyMutableLower)(*typedIROwnedByteCopyCandidate,error){
     fail:=func(detail string)(*typedIROwnedByteCopyCandidate,error){return nil,fmt.Errorf("unsupported checked owned byte-copy observer: %s",detail)}
     if pkg==nil||pkg.State!=2||pkg.Type==nil||!pkg.Type.Complete()||pkg.Info==nil||fs==nil||origin==nil||origin.Origin()!=origin||origin.Pkg()!=pkg.Type{return fail("checked package or method")}
-    if !typedIROwnedLifecycleRustIdent(wrapper)||!typedIROwnedLifecycleRustIdent(child)||!typedIROwnedLifecycleRustPath(snapshot){return fail("candidate Rust ABI names")}
+    if !typedIROwnedLifecycleWrapperRole(wrapper)||!typedIROwnedLifecycleRustIdent(child)||!typedIROwnedLifecycleRustPath(snapshot){return fail("candidate Rust ABI names")}
     byteSlice:=types.NewSlice(types.Typ[types.Uint8])
     sig,ok:=origin.Type().(*types.Signature)
     if !ok||sig.Recv()==nil||sig.Variadic()||typedIRParamLen(sig.TypeParams())!=0||typedIRParamLen(sig.RecvTypeParams())!=0||sig.Params().Len()!=1||sig.Results().Len()!=1||!types.Identical(sig.Params().At(0).Type(),byteSlice)||!types.Identical(sig.Results().At(0).Type(),byteSlice){return fail("byte-copy signature")}

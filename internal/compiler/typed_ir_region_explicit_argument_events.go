@@ -152,9 +152,18 @@ func(x *typedIRStaticCallableIndex) explicitArgumentEventOccurrences()map[IRSpan
 }
 
 func(x *typedIRExplicitArgumentFootprint) orderedEffects(arg ast.Expr)bool{
+ return x.orderedEffectsFromActualBoundary(arg,false)
+}
+
+// Only a separately discovered first physical argument may use
+// the position immediately before row zero. The complete producer
+// window must still account for every row from zero to its actual end.
+// The old receiver/callee-bounded entry point continues to require a
+// real prior instruction.
+func(x *typedIRExplicitArgumentFootprint) orderedEffectsFromActualBoundary(arg ast.Expr,first bool)bool{
  if arg==nil||x.index==nil||x.index.base==nil||x.index.base.source==nil||x.index.base.source.Info==nil||
     x.index.f==nil||x.after.block!=x.end.block||x.end.block==0||int(x.end.block)>=len(x.index.f.Blocks)||
-    x.after.index<0||x.end.index>=len(x.index.f.Blocks[x.end.block].Instrs)||!x.index.dominates(x.after,x.end){return false}
+    x.after.index<0&&(!first||x.after.index!=-1)||x.end.index>=len(x.index.f.Blocks[x.end.block].Instrs)||!x.index.dominates(x.after,x.end){return false}
  index:=x.index;source:=index.base.source
  expected:=[]typedIRExplicitArgumentEvent{}
  // Checked source evaluation postorder. Calls/receives in evaluated
