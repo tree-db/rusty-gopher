@@ -155,11 +155,18 @@ func typedIRArchiveStreamModule(r io.ReaderAt,zipBytes int64,prefix string,sourc
     return typedIRArchiveStreamModuleWithBudget(r,zipBytes,prefix,sourceDirs,remainingRetained,nil)
 }
 func typedIRArchiveStreamModuleWithBudget(r io.ReaderAt,zipBytes int64,prefix string,sourceDirs map[string]bool,
-    remainingRetained int64,work *typedIRArchiveWorkBudget)(*typedIRArchivedModuleSnapshot,string,error){
+    remainingRetained int64,work *typedIRArchiveWorkBudget)(result *typedIRArchivedModuleSnapshot,digest string,failure error){
     if r==nil||zipBytes<0||zipBytes>typedIRArchiveZipMax||remainingRetained<0||remainingRetained>typedIRArchiveSelectedBytesMax{
         return nil,"",fmt.Errorf("archived module ZIP exceeds bounded streaming profile")
     }
     if err:=work.spend("compressed ZIP bytes",zipBytes);err!=nil{return nil,"",err}
+    if work!=nil{
+        meter:=&typedIRArchiveReadMeter{reader:r,work:work}
+        r=meter
+        // archive/zip may wrap an underlying read error as a generic
+        // archive/CRC refusal. Retain the exact first aggregate refusal.
+        defer func(){if meter.failure!=nil{result=nil;digest="";failure=meter.failure}}()
+    }
     count,err:=typedIRArchiveBoundedZIPDirectoryWithBudget(r,zipBytes,work)
     if err!=nil{return nil,"",err}
     z,err:=zip.NewReader(r,zipBytes)

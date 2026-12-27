@@ -3,6 +3,7 @@ package compiler
 import (
 	"bytes"
 	"fmt"
+	"io"
 	"time"
 )
 
@@ -32,7 +33,7 @@ func (l typedIRArchiveModuleLimit) effective() (int, error) {
 // spend the same budget: no refund, reset, or transfer between categories.
 // The ordinary default path has no new accounting or behavior.
 type typedIRArchiveWorkBudget struct {
-	compressed, uncompressed, members, central, tail, paths, retained int64
+	compressed, compressedReads, uncompressed, members, central, tail, paths, retained int64
 	extractedBytes, extractedPaths, sumBytes, manifestBytes, parserOutput int64
 	parserRemaining time.Duration
 }
@@ -43,6 +44,7 @@ func newTypedIRArchiveWorkBudget(l typedIRArchiveModuleLimit) *typedIRArchiveWor
 	}
 	return &typedIRArchiveWorkBudget{
 		compressed: 8 * typedIRArchiveZipMax,
+		compressedReads: 8 * typedIRArchiveZipMax,
 		uncompressed: 8 * typedIRArchiveZipMax,
 		members: 8 * typedIRArchiveMemberMax,
 		central: 8 * typedIRArchiveDirectoryBytesMax,
@@ -66,6 +68,8 @@ func (b *typedIRArchiveWorkBudget) spend(kind string, n int64) error {
 	switch kind {
 	case "compressed ZIP bytes":
 		left = &b.compressed
+	case "compressed ZIP read bytes":
+		left = &b.compressedReads
 	case "uncompressed ZIP bytes":
 		left = &b.uncompressed
 	case "ZIP members":
@@ -128,4 +132,18 @@ func (o *typedIRArchiveParserOutput) Write(p []byte) (int,error) {
 	if len(p)>(256<<10)-o.body.Len(){o.failure=fmt.Errorf("archived donor parser output exceeds per-module bound");return 0,o.failure}
 	if err:=o.work.spend("donor parser output bytes",int64(len(p)));err!=nil{o.failure=err;return 0,err}
 	return o.body.Write(p)
+}
+
+// Account every actual compressed-reader request, including metadata probes
+// and repeated member reads. Reserve before the underlying call; no credit
+// is returned for partial reads, EOF, or later validation failure.
+type typedIRArchiveReadMeter struct {
+	reader io.ReaderAt
+	work *typedIRArchiveWorkBudget
+	failure error
+}
+func (m *typedIRArchiveReadMeter) ReadAt(dst []byte,off int64)(int,error){
+	if m.failure!=nil{return 0,m.failure}
+	if err:=m.work.spend("compressed ZIP read bytes",int64(len(dst)));err!=nil{m.failure=err;return 0,err}
+	return m.reader.ReadAt(dst,off)
 }

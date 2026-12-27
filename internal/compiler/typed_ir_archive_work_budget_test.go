@@ -32,14 +32,14 @@ func TestTypedIRExpandedArchiveAdmissionAndWorkBudgets(t *testing.T) {
 	}
 	if b:=newTypedIRArchiveWorkBudget(0);b!=nil{t.Fatal("default profile gained new work accounting")}
 	b:=newTypedIRArchiveWorkBudget(24)
-	if b.compressed!=8*typedIRArchiveZipMax||b.uncompressed!=8*typedIRArchiveZipMax||
+	if b.compressed!=8*typedIRArchiveZipMax||b.compressedReads!=8*typedIRArchiveZipMax||b.uncompressed!=8*typedIRArchiveZipMax||
 		b.members!=8*typedIRArchiveMemberMax||b.central!=8*typedIRArchiveDirectoryBytesMax||b.tail!=8*(65535+22)||
 		b.paths!=8*typedIRArchiveDirectoryNodesMax||b.retained!=typedIRArchiveSelectedBytesMax||
 		b.extractedBytes!=8*typedIRArchiveZipMax||b.extractedPaths!=8*typedIRArchiveDirectoryNodesMax||
 		b.sumBytes!=8*2*(1<<20)||b.manifestBytes!=8*typedIRArchiveGoModMax||b.parserOutput!=8*(256<<10)||b.parserRemaining!=80*time.Second{
 		t.Fatal("expanded aggregate budget differs from bounded prior work")
 	}
-	for _,kind:=range []string{"compressed ZIP bytes","uncompressed ZIP bytes","ZIP members","ZIP central directory bytes","ZIP end record bytes","ZIP path work","selected retained Go bytes","extracted member bytes","extracted path work","pinned checksum input bytes","cached module manifest bytes","donor parser output bytes"}{
+	for _,kind:=range []string{"compressed ZIP bytes","compressed ZIP read bytes","uncompressed ZIP bytes","ZIP members","ZIP central directory bytes","ZIP end record bytes","ZIP path work","selected retained Go bytes","extracted member bytes","extracted path work","pinned checksum input bytes","cached module manifest bytes","donor parser output bytes"}{
 		if err:=b.spend(kind,1);err!=nil{t.Fatal(err)}
 		if err:=b.spend(kind,-1);err==nil{t.Fatal("negative budget charge",kind)}
 		if err:=b.spend(kind,1<<62);err==nil{t.Fatal("oversized budget charge",kind)}
@@ -59,9 +59,10 @@ func TestTypedIRExpandedArchiveAdmissionAndWorkBudgets(t *testing.T) {
 	if n,err:=second.Write([]byte("y"));n!=0||err==nil||second.body.Len()!=0{t.Fatal("failed parser transaction refunded output",n,err)}
 }
 
-type expandedArchiveCountingReader struct{ *bytes.Reader; reads int }
+type expandedArchiveCountingReader struct{ *bytes.Reader; reads int; requested int64 }
 func(r *expandedArchiveCountingReader) ReadAt(dst []byte,off int64)(int,error){
 	r.reads++
+	r.requested+=int64(len(dst))
 	return r.Reader.ReadAt(dst,off)
 }
 
@@ -76,6 +77,19 @@ func TestTypedIRExpandedArchiveStreamChargesBeforeWork(t *testing.T) {
 	reader:=&expandedArchiveCountingReader{Reader:bytes.NewReader(raw)}
 	if _,_,err:=typedIRArchiveStreamModuleWithBudget(reader,int64(len(raw)),prefix,dirs,typedIRArchiveSelectedBytesMax,low);err==nil||!strings.Contains(err.Error(),"compressed ZIP bytes")||reader.reads!=0{
 		t.Fatalf("compressed budget did not refuse before first read: %v (%d reads)",err,reader.reads)
+	}
+	// A legitimate ZIP's preflight and archive reader make multiple
+	// requests. Charge the cumulative requested bytes, not file extent.
+	low=newTypedIRArchiveWorkBudget(24)
+	low.compressedReads=int64(len(raw))
+	reader=&expandedArchiveCountingReader{Reader:bytes.NewReader(raw)}
+	if _,_,err:=typedIRArchiveStreamModuleWithBudget(reader,int64(len(raw)),prefix,dirs,typedIRArchiveSelectedBytesMax,low);err==nil||!strings.Contains(err.Error(),"compressed ZIP read bytes")||reader.requested!=int64(len(raw))||low.compressedReads!=0{
+		t.Fatalf("actual cumulative ZIP reads escaped or refunded the budget: %v (%d requested)",err,reader.requested)
+	}
+	measured:=newTypedIRArchiveWorkBudget(24)
+	reader=&expandedArchiveCountingReader{Reader:bytes.NewReader(raw)}
+	if _,_,err:=typedIRArchiveStreamModuleWithBudget(reader,int64(len(raw)),prefix,dirs,typedIRArchiveSelectedBytesMax,measured);err!=nil||reader.requested<=int64(len(raw))||measured.compressedReads!=8*typedIRArchiveZipMax-reader.requested{
+		t.Fatalf("valid ZIP cumulative meter disagrees with actual ReaderAt: %v (%d requested)",err,reader.requested)
 	}
 	low=newTypedIRArchiveWorkBudget(24)
 	low.members=1
@@ -153,6 +167,36 @@ func TestTypedIRExpandedOrdinaryArchiveSelectedSource(t *testing.T) {
 	if err=p.checkSourceSnapshot();err!=nil{t.Fatal(err)}
 	if len(p.Compiler.files)!=0{t.Fatal("source-only test wrote generated files")}
 	for _,name:=range []string{out,report}{if _,err=os.Lstat(name);!os.IsNotExist(err){t.Fatalf("source-only test published %s",name)}}
+	// Exercise a real downstream compiler refusal on a fresh authored
+	// local body in the same exact 24-owner fixture. No Go/Rust application
+	// is run; only the compiler and its ordinary selected diagnostic path.
+	if runtime.GOOS!="linux"||runtime.GOARCH!="amd64"{return}
+	freshMain:=strings.Replace(v.main,"func main(){_=","func main(){lateArchiveRefusal(7);_=",1)
+	if freshMain==v.main{t.Fatal("missing distinct authored downstream source")}
+	freshMain+="\nfunc lateArchiveRefusal(n int) int { go println(n); return n }\n"
+	name:=filepath.Join(app,v.mainName())
+	if err=os.WriteFile(name,[]byte(freshMain),0600);err!=nil{t.Fatal(err)}
+	defer func(){if err:=os.WriteFile(name,[]byte(v.main),0600);err!=nil{t.Error(err)}}()
+	lateOut,lateReport:=filepath.Join(dir,"late-out"),filepath.Join(dir,"late-report.json")
+	oldArgs:=os.Args;defer func(){os.Args=oldArgs}()
+	os.Args=[]string{"go2rust","translate","--backend","typed-ir","--source",app,"--package",".","--tests","omit","--postprocess","none",
+		"--diagnostics",lateReport,"--diagnostic-scope","selected","--archive-source-module-limit","24","--out",lateOut}
+	if code:=Run();code!=2{t.Fatalf("different actual downstream expanded source refusal: %d",code)}
+	raw,err:=os.ReadFile(lateReport);if err!=nil{t.Fatal(err)}
+	var batch typedIRDiagnosticReport
+	if err=json.Unmarshal(raw,&batch);err!=nil{t.Fatal(err)}
+	if batch.Status!="failed"||batch.Scope!="selected"||batch.Stage!="lower"||batch.ArchiveAdmission!=nil||
+		batch.ArchivedSourceInput==nil||len(batch.ArchivedSourceInput.Modules)!=24||batch.ArchiveSourceModuleLimit!=24||
+		batch.GlobalFailure!=nil{t.Fatalf("different revalidated downstream archive profile receipt: %+v",batch)}
+	found:=false
+	for _,row:=range batch.Functions{
+		if row.ID=="go.func/v1:example.test/command#lateArchiveRefusal"&&row.Status=="direct_failure"&&row.GoFile==v.mainName()&&
+			row.Failure!=nil&&row.Failure.Path==v.mainName()&&row.Failure.Reject==batch.NormalFailure{found=true}
+	}
+	if !found{t.Fatal("missing actual located downstream source failure")}
+	if _,err=os.Lstat(lateOut);!os.IsNotExist(err){t.Fatal("downstream source failure published a crate")}
+	defaultReceipt,err:=json.Marshal(typedIRDiagnosticReport{ArchivedSourceInput:batch.ArchivedSourceInput})
+	if err!=nil||bytes.Contains(defaultReceipt,[]byte("\"archive_source_module_limit\"")){t.Fatal("default diagnostic receipt gained explicit profile field")}
 }
 
 func TestTypedIRExpandedArchiveRejectsProfileBeforeGoList(t *testing.T) {

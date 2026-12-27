@@ -57,6 +57,7 @@ type typedIRDiagnosticReport struct {
     Summary map[string]int `json:"summary"`
     SelectedSourceDispositionInput any `json:"selected_source_disposition_input,omitempty"` // actual checked source custody only, not a completed no-entry proof
     ArchivedSourceInput *typedIRArchivedGraphPin `json:"archived_source_input,omitempty"` // checked source only, not an executable or provider grant
+    ArchiveSourceModuleLimit int `json:"archive_source_module_limit,omitempty"` // actual revalidated expanded source profile, default omitted
     ArchiveAdmission *typedIRArchiveAdmissionReport `json:"archive_source_admission,omitempty"` // actual source preflight census, not checked type/IR coverage
     Emission *typedIRDiagnosticEmissionReport `json:"emission,omitempty"` // actual body-local Rust render results, not Cargo results
     InterfaceFmt *typedIRDiagnosticInterfaceFmtReport `json:"interface_fmt,omitempty"` // actual independent checked formatter domain sites, not provider or emission
@@ -377,6 +378,7 @@ func(t *typedIRDiagnosticTxn) report(normal Reject)typedIRDiagnosticReport{
         // copy provider authority or authorize swapping cache files.
         pin:=archive.pin
         r.ArchivedSourceInput=&pin
+        r.ArchiveSourceModuleLimit=int(archive.moduleLimit)
         r.Limits=append(r.Limits,"Archive module source was authenticated by the original checked graph. The cache is read-only custody; manual replacement candidates are not admitted under this profile.")
     }
     declarations,err:=typedIRDiagnosticDeclarations(t.program)
