@@ -46,6 +46,7 @@ func Build(dst []byte,a uint32,b uint64) []byte {
 }
 `
  workspace,e:=filepath.EvalSymlinks(t.TempDir());if e!=nil{t.Fatal(e)}
+ runtimeProof:=typedIRPrepareNeutralCrossOwnerRuntime(t,workspace,parent,child)
  oldArgs:=os.Args;defer func(){os.Args=oldArgs}()
  for _,tc:=range []struct{name,parent,child,reason string;fragment bool}{
   {"accepted",parent,child,"",false},
@@ -195,6 +196,7 @@ func Build(dst []byte,a uint32,b uint64) []byte {
     }
     delete(assets,"go_memory.rs");delete(assets,"go_callable.rs")
     for path,hash:=range assets{if path!="typed_ir_runtime.rs"||hash!=externalSHA([]byte(typedIRRustRuntime)){t.Fatal("unregistered actual runtime asset")}}
+    if runtimeProof!=nil{runtimeProof.runCrossOwner(t,tc.name,emitted)}
    }
   })
  }
