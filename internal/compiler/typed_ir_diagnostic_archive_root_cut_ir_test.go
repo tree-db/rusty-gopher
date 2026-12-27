@@ -86,6 +86,7 @@ func New() *Cursor {return &Cursor{}}
                 t.Fatalf("different actual private generated root fragment: %+v",frag)
             }
             for _,cut:=range frag.Cuts{if !cut.NeedsIndependentImplementation||cut.Receiver==nil||cut.Calls!=1{t.Fatal("different checked private cut trait")}}
+            compileNeutralArchiveRootCutFragment(t,work,frag)
         })
     }
 }
