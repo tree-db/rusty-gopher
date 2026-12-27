@@ -14,7 +14,9 @@ type typedIRArchiveModuleLimit int
 
 const (
 	typedIRArchiveDefaultModuleLimit = 8
-	typedIRArchiveExpandedPackageLimit = 8 * 16
+	typedIRArchiveDefaultOwnerPackageLimit = 16
+	typedIRArchiveExpandedOwnerPackageLimit = 40
+	typedIRArchiveExpandedPackageLimit = 192
 )
 
 func (l typedIRArchiveModuleLimit) effective() (int, error) {
@@ -26,6 +28,25 @@ func (l typedIRArchiveModuleLimit) effective() (int, error) {
 	default:
 		return 0, fmt.Errorf("archive source module limit must be explicitly 24 or 32")
 	}
+}
+
+// Expanded package-count metadata is a distinct bounded selection profile,
+// not a resource grant. Actual source/archive work remains metered by the
+// same original eight-module aggregate ceilings below.
+func (l typedIRArchiveModuleLimit) ownerPackageLimit() int {
+	if l==0{return typedIRArchiveDefaultOwnerPackageLimit}
+	return typedIRArchiveExpandedOwnerPackageLimit
+}
+func (l typedIRArchiveModuleLimit) permitsOwnerPackages(n int) bool {
+	if _,err:=l.effective();err!=nil{return false}
+	return n>=1&&n<=l.ownerPackageLimit()
+}
+func (l typedIRArchiveModuleLimit) permitsExternalPackages(n int) bool {
+	if _,err:=l.effective();err!=nil{return false}
+	// The original default aggregate is already implied by the exact
+	// eight-module and sixteen-package owner bounds.
+	if l==0{return n>=1&&n<=typedIRArchiveDefaultModuleLimit*typedIRArchiveDefaultOwnerPackageLimit}
+	return n>=1&&n<=typedIRArchiveExpandedPackageLimit
 }
 
 // An expanded transaction retains the original eight-module aggregate work

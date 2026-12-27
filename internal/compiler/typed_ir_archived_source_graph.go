@@ -319,9 +319,9 @@ func checkTypedIRArchivedSourceGraphWithModuleLimit(root string,profile typedIRG
 	modules := map[string]bool{}
 	externalPackages:=0
 	for _, m := range pin.Modules {
-		if len(m.Packages) == 0 || len(m.Packages) > 16 || modules[m.Path] {
-			if limit!=0&&(len(m.Packages)==0||len(m.Packages)>16){
-				return nil,fmt.Errorf("expanded archived source module %s selected package rows=%d, allowed 1..16 (selected package rows=%d; external module pins=%d)",m.Path,len(m.Packages),len(input),len(pin.Modules))
+		if !limit.permitsOwnerPackages(len(m.Packages)) || modules[m.Path] {
+			if limit!=0&&!limit.permitsOwnerPackages(len(m.Packages)){
+				return nil,fmt.Errorf("expanded archived source module %s selected package rows=%d, allowed 1..%d (selected package rows=%d; external module pins=%d)",m.Path,len(m.Packages),limit.ownerPackageLimit(),len(input),len(pin.Modules))
 			}
 			return nil, fmt.Errorf("invalid archived source module selection")
 		}
@@ -335,7 +335,7 @@ func checkTypedIRArchivedSourceGraphWithModuleLimit(root string,profile typedIRG
 			source[name] = true
 		}
 	}
-	if limit!=0&&externalPackages>typedIRArchiveExpandedPackageLimit{
+	if !limit.permitsExternalPackages(externalPackages){
 		return nil,fmt.Errorf("expanded archived source selected external package rows=%d, allowed 1..%d (selected package rows=%d; external module pins=%d)",externalPackages,typedIRArchiveExpandedPackageLimit,len(input),len(pin.Modules))
 	}
 	names := typedIRArchivedMapKeys(rows)
