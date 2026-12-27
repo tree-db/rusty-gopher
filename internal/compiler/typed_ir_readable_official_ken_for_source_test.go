@@ -70,15 +70,20 @@ func TestTypedIRUntouchedOfficialKenForReadableSource(t *testing.T){
     !types.Identical(typedIRReadableCallValue(p,fn,op.Inputs[0],p.Span(fn.File,ast.Unparen(call.Args[0]))),types.Typ[types.Int]){
     t.Fatalf("different actual scalar builtin panic IR: %+v",op)
    }
-   if typedIRReadableCallInstruction(p,fn,owners[3],op,site){t.Fatal("official builtin panic no longer occupies the predicted readable-call boundary")}
+   if !typedIRReadableCallInstruction(p,fn,owners[3],op,site){t.Fatal("official actual checked int panic still refused by readable-call receipt")}
   }
  }
  if found!=1{t.Fatal("different actual physical panic producer census",found)}
- if typedIRReadableRegionValues(p,fn,q,dom,slots,owners[3])||typedIRReadableRegions(p,fn,owners[3])!=nil{
-  t.Fatal("official checked panic assertion unexpectedly admitted to structured region")
- }
- for _,other:=range programs{
+ if !typedIRReadableRegionValues(p,fn,q,dom,slots,owners[3]){t.Fatal("official actual region still refused after checked call receipt")}
+ plan:=typedIRReadableRegions(p,fn,owners[3])
+ if plan==nil{t.Fatalf("official source passed call receipt but has another structured CFG boundary: blocks=%+v",fn.Blocks)}
+ combined:=readableStraightFunctionText(t,p,fn)
+ if strings.Contains(combined,"match pc {")||readableLocalRawControl(combined){t.Fatal("official actual counted loop/panic assertion did not structure",combined)}
+ for _,other:=range programs[:3]{
   actual:=readableStraightFunctionText(t,other,readableStraightActualFunction(t,other,"main"))
-  if !strings.Contains(actual,"match pc {")||readableLocalRawControl(actual){t.Fatal("official ordinary dispatcher did not survive readable fallback",actual)}
+  if !strings.Contains(actual,"match pc {")||readableLocalRawControl(actual){t.Fatal("official default/separate dispatcher changed",actual)}
  }
+ local:=readableStraightFunctionText(t,programs[1],readableStraightActualFunction(t,programs[1],"main"))
+ want:=readableSSAExpected(t,p,fn,plan,readableRegionsExpected(t,local,fn,plan),combined)
+ if combined!=want{t.Fatalf("official panic assertion body changed beyond checked presentation: %s\nwant %s",combined,want)}
 }
