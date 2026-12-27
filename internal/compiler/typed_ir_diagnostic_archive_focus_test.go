@@ -70,6 +70,24 @@ func (h *FocusLocalRangeReceiver) ValueOnly(fallback FocusRangeValue) FocusRange
     for _,v:=range h.values { return v }
     return fallback
 }
+type FocusIndexedRecord struct{ tag uint8; data []uint16 }
+type FocusIndexedOwner struct{ pad bool; records []FocusIndexedRecord }
+var FocusGlobalIndex int
+func (h *FocusIndexedOwner) Lookup(needle uint8) []uint16 {
+    if h==nil || len(h.records)==0 { return nil }
+    lo,hi:=0,len(h.records)
+    for lo<hi {
+        mid:=int(uint(lo+hi)>>1)
+        if h.records[mid].tag<needle { lo=mid+1 } else { hi=mid }
+    }
+    if lo<len(h.records) && h.records[lo].tag==needle { return h.records[lo].data }
+    return nil
+}
+func (h *FocusIndexedOwner) Mutate(i int) { h.records[i].tag=1 }
+func (h *FocusIndexedOwner) Address(i int) *uint8 { return &h.records[i].tag }
+func (h *FocusIndexedOwner) Whole(i int) FocusIndexedRecord { return h.records[i] }
+func (h *FocusIndexedOwner) AliasTemp(i int) []uint16 { v:=h.records[i].data; return v }
+func (h *FocusIndexedOwner) GlobalIndex() []uint16 { return h.records[FocusGlobalIndex].data }
 func FocusRoot(f func() int) int {
     var buf [binary.MaxVarintLen64]byte
     a:=binary.PutUvarint(buf[:],300)
@@ -405,6 +423,104 @@ func FocusRoot(f func() int) int {
     if r:=copyOnly.LocalBody;first!=same||r==nil||r.Status!="local_ir_checked"||r.Receiver==nil||r.EmissionAuthority||
         r.Operations["range_init"]!=1||r.Operations["range_next"]!=1{
         t.Fatalf("actual transitively reference-free receiver range value refused: %+v",r)
+    }
+    const indexedPrefix="go.method/v1:example.test/base#FocusIndexedOwner."
+    same,indexed:=run("focused-local-method-indexed-descriptor",indexedPrefix+"Lookup",true,true)
+    ib:=indexed.LocalBody
+    if first!=same||ib==nil||ib.Status!="local_ir_checked"||ib.EmissionAuthority||ib.StartupExpanded||ib.Receiver==nil||
+        len(ib.Calls)!=0||len(ib.Returns)!=3||len(ib.Jumps)==0||len(ib.Branches)==0{
+        t.Fatalf("different actual checked indexed receiver method: %+v",ib)
+    }
+    ip:=map[IRPlaceID]typedIRArchiveLocalIRPlace{}
+    iv:=map[IRValueID]typedIRArchiveLocalIRInstruction{}
+    it:=map[IRValueID]string{}
+    for _,p:=range ib.PlaceRows{ip[p.ID]=p}
+    for _,v:=range ib.ValueRows{it[v.ID]=v.Type}
+    for _,op:=range ib.InstructionRows{for _,id:=range op.Results{iv[id]=op}}
+    textOf:=func(span typedIRArchiveLocalIRSpan)string{if !span.Known{return ""};return source[span.Start:span.End]}
+    loadName:=func(id IRValueID)string{
+        op:=iv[id]
+        if op.Op!="load"||len(op.Places)!=1{return ""}
+        return ip[op.Places[0]].Name
+    }
+    fields:=map[string]typedIRArchiveLocalIRPlace{}
+    directFields:=0
+    for _,p:=range ib.PlaceRows{
+        if p.Kind!="field"{continue}
+        text:=textOf(p.Span)
+        if text=="h.records"{
+            if len(p.Field)!=1||p.Field[0]!=1{t.Fatal("actual receiver field ordinal differs")}
+            directFields++
+        }else{
+            if fields[text].ID!=0{t.Fatal("duplicate actual nested field")}
+            fields[text]=p
+        }
+    }
+    if directFields!=6||len(fields)!=3{t.Fatal("actual nested receiver source field census differs")}
+    for _,row:=range []struct{selector,index string;ordinal int}{
+        {"h.records[mid].tag","mid",0},{"h.records[lo].tag","lo",0},{"h.records[lo].data","lo",1},
+    }{
+        field:=fields[row.selector];place:=ip[field.Parent];baseLoad:=iv[place.Base]
+        if field.ID==0||len(field.Field)!=1||field.Field[0]!=row.ordinal||place.Kind!="index"||
+            textOf(place.Span)!="h.records["+row.index+"]"||loadName(place.Index)!=row.index||
+            baseLoad.Op!="load"||len(baseLoad.Places)!=1||textOf(ip[baseLoad.Places[0]].Span)!="h.records"{
+            t.Fatal("actual indexed field lacks checked receiver descriptor/index provenance",row.selector)
+        }
+    }
+    opAt:=func(text,kind string)typedIRArchiveLocalIRInstruction{
+        var found typedIRArchiveLocalIRInstruction
+        for _,op:=range ib.InstructionRows{if op.Op==kind&&textOf(op.Span)==text{
+            if found.Op!=""{t.Fatal("duplicate actual source operation",text,kind)}
+            found=op
+        }}
+        if found.Op==""{t.Fatal("missing actual source operation",text,kind)}
+        return found
+    }
+    plus:=opAt("lo+hi","binary");unsigned:=opAt("uint(lo+hi)","convert");shift:=opAt("uint(lo+hi)>>1","binary");mid:=opAt("int(uint(lo+hi)>>1)","convert")
+    if plus.Token!="+"||len(plus.Inputs)!=2||loadName(plus.Inputs[0])!="lo"||loadName(plus.Inputs[1])!="hi"||
+        len(unsigned.Inputs)!=1||unsigned.Inputs[0]!=plus.Results[0]||it[unsigned.Results[0]]!="uint"||
+        shift.Token!=">>"||len(shift.Inputs)!=2||shift.Inputs[0]!=unsigned.Results[0]||iv[shift.Inputs[1]].ScalarConstant!="1"||
+        len(mid.Inputs)!=1||mid.Inputs[0]!=shift.Results[0]||it[mid.Results[0]]!="int"{
+        t.Fatal("actual lower-bound midpoint operation chain differs")
+    }
+    stored:=func(value IRValueID,name string)bool{
+        for _,op:=range ib.InstructionRows{if op.Op=="store"&&len(op.Inputs)==1&&op.Inputs[0]==value&&len(op.Places)==1&&ip[op.Places[0]].Name==name{return true}}
+        return false
+    }
+    loNext:=opAt("mid+1","binary")
+    if !stored(mid.Results[0],"mid")||loNext.Token!="+"||len(loNext.Inputs)!=2||loadName(loNext.Inputs[0])!="mid"||
+        iv[loNext.Inputs[1]].ScalarConstant!="1"||!stored(loNext.Results[0],"lo"){t.Fatal("actual midpoint/lo update slot provenance differs")}
+    hiStored:=false
+    for _,op:=range ib.InstructionRows{if op.Op=="store"&&len(op.Inputs)==1&&len(op.Places)==1&&ip[op.Places[0]].Name=="hi"&&loadName(op.Inputs[0])=="mid"{hiStored=true}}
+    if !hiStored{t.Fatal("actual midpoint hi update slot provenance differs")}
+    loop:=opAt("lo<hi","binary");backedge:=false
+    for _,edge:=range ib.Jumps{if edge.Target==loop.Block&&edge.Block>loop.Block{backedge=true}}
+    if !backedge{t.Fatal("actual lower-bound loop backedge missing")}
+    finalGuard:=opAt("lo<len(h.records)","binary")
+    var tagLoad,descriptorLoad typedIRArchiveLocalIRInstruction
+    for _,op:=range ib.InstructionRows{if op.Op=="load"&&len(op.Places)==1{
+        if op.Places[0]==fields["h.records[lo].tag"].ID{tagLoad=op}
+        if op.Places[0]==fields["h.records[lo].data"].ID{descriptorLoad=op}
+    }}
+    guarded:=false
+    for _,edge:=range ib.Branches{if len(edge.Inputs)==1&&edge.Inputs[0]==finalGuard.Results[0]&&len(edge.Targets)==2&&edge.Targets[0]==tagLoad.Block{guarded=true}}
+    if !guarded||len(descriptorLoad.Results)!=1{t.Fatal("actual final short-circuit/returned descriptor path missing")}
+    returned:=false
+    for _,ret:=range ib.Returns{if !ret.UseResultSlots&&len(ret.Inputs)==1&&ret.Inputs[0]==descriptorLoad.Results[0]{returned=true}}
+    if !returned||len(ib.ReturnedReceiverDescriptors)!=1{t.Fatal("actual returned descriptor is not exact field load")}
+    alias:=ib.ReturnedReceiverDescriptors[0]
+    returnField:=fields["h.records[lo].data"]
+    rootLoad:=iv[ip[returnField.Parent].Base]
+    if alias.Field!=returnField.ID||alias.Index!=returnField.Parent||alias.RootField!=rootLoad.Places[0]||
+        alias.Descriptor!=descriptorLoad.Results[0]||textOf(alias.Source)!="h.records[lo].data"{
+        t.Fatal("actual returned receiver descriptor alias receipt lost exact source ancestry")
+    }
+    for _,name:=range []string{"Mutate","Address","Whole","AliasTemp","GlobalIndex"}{
+        same,refused:=run("focused-local-method-indexed-refuse-"+name,indexedPrefix+name,true,true)
+        r:=refused.LocalBody
+        if first!=same||r==nil||r.Status!="refused"||r.EmissionAuthority||r.Blocks!=0{
+            t.Fatalf("unproved indexed receiver alias path accepted %s: %+v",name,r)
+        }
     }
     for _,name:=range []string{"Write","Escape"}{
         same,refused:=run("focused-local-method-refuse-"+name,methodPrefix+name,true,true)
