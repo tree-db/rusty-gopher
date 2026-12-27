@@ -109,6 +109,40 @@ func(q *typedIRVarintProvider) putSufficientGuard(f *IRFunction,block IRBlockID,
     return frame.guard!=nil&&frame.guard.physical(q,frame,at)
 }
 
+// Every physical place parent edge is examined at most once. Because
+// the census covers the entire frame, a transitive descendant of the
+// guarded slot necessarily has an immediate guarded-slot child edge;
+// rejecting that edge suffices without rescanning any ancestor chain.
+func typedIRPutUvarintGuardPlaceAncestry(places []IRPlace,slot IRSymbolID)bool{
+    if slot==0||len(places)<2{return false}
+    zero:=places[0]
+    if zero.ID!=0||zero.Kind!=IRPlaceInvalid||zero.Type!=0||zero.Symbol!=0||
+        zero.Parent!=0||zero.Base!=0||zero.Index!=0||len(zero.Field)!=0{return false}
+    const visiting,done=1,2
+    state:=make([]uint8,len(places))
+    stack:=make([]IRPlaceID,0)
+    for start:=1;start<len(places);start++{
+        if state[start]==done{continue}
+        stack=stack[:0]
+        for id:=IRPlaceID(start);id!=0;{
+            if int(id)>=len(places){return false}
+            if state[id]==visiting{return false}
+            if state[id]==done{break}
+            place:=places[id]
+            if place.ID!=id||place.Kind<IRPlaceSymbol||place.Kind>IRPlaceDeref{return false}
+            if place.Symbol==slot&&(place.Kind!=IRPlaceSymbol||place.Parent!=0||
+                place.Base!=0||place.Index!=0||len(place.Field)!=0){return false}
+            parent:=place.Parent
+            if parent!=0&&(int(parent)>=len(places)||places[parent].Symbol==slot){return false}
+            state[id]=visiting
+            stack=append(stack,id)
+            id=parent
+        }
+        for _,id:=range stack{state[id]=done}
+    }
+    return true
+}
+
 // An independent ordinary whole-formal proof: a checked direct call
 // in the sole true successor of len(dst)>=10 may write a uint64
 // varint into that same immutable descriptor. The backing bytes remain
@@ -304,17 +338,7 @@ func(q *typedIRVarintProvider) provePutSufficientGuard(frame *typedIRPutUvarintF
     // slot use is outside the initial proof. The two exact loads alone
     // sample the header, so backing mutation cannot invalidate length.
     usesOfSlot:=0
-    for _,place:=range f.Places[1:]{
-        if place.Symbol==slot&&(place.Kind!=IRPlaceSymbol||place.Parent!=0||place.Base!=0||place.Index!=0||len(place.Field)!=0){
-            return false
-        }
-        for parent,seen:=place.Parent,0;parent!=0;seen++{
-            if seen>=len(f.Places)||int(parent)>=len(f.Places){return false}
-            prior:=f.Places[parent]
-            if prior.Symbol==slot{return false}
-            parent=prior.Parent
-        }
-    }
+    if !typedIRPutUvarintGuardPlaceAncestry(f.Places,slot){return false}
     for _,block:=range f.Blocks[1:]{
         for index,i:=range block.Instrs{
             if i.Symbol==slot{return false}

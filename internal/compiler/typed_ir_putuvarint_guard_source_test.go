@@ -171,8 +171,13 @@ func TestTypedIROrdinaryPutUvarintGuardIndexReused(t *testing.T){
     if err!=nil||!filepath.IsAbs(root){t.Fatal("private physical source root",err)}
     source:=`package main
 import "encoding/binary"
+type Leaf struct{number uint64}
+type Middle struct{Leaf}
+type Outer struct{Middle}
 func guarded(dst []byte,v uint64)int{
-    if len(dst)>=10{return binary.PutUvarint(dst,v)}
+    var holder Outer
+    holder.number=v
+    if len(dst)>=10{return binary.PutUvarint(dst,holder.number)}
     return 0
 }
 func observed()int{return 4}
@@ -218,6 +223,39 @@ func main(){println(guarded(make([]byte,12),300),observed())}
             }
         }
         if err=q.recheckPutIndexes();err!=nil{t.Fatal("initial actual guard recheck",err)}
+
+        // The ordinary promoted-field scalar inside this guarded
+        // frame makes a real linked ancestry chain unrelated to dst.
+        // Validate the linear census on those actual lowered places,
+        // then alter just the private child parent and restore.
+        if !typedIRPutUvarintGuardPlaceAncestry(f.Places,proof.slot){t.Fatal("actual promoted places rejected")}
+        var child IRPlaceID
+        for _,place:=range f.Places[1:]{
+            if place.Parent!=0&&int(place.Parent)<len(f.Places)&&f.Places[place.Parent].Parent!=0{
+                child=place.ID
+                break
+            }
+        }
+        if child==0||int(child)>=len(f.Places){t.Fatal("missing actual promoted field parent chain")}
+        priorParent:=f.Places[child].Parent
+        for _,invalid:=range []IRPlaceID{child,IRPlaceID(len(f.Places)),proof.guardLoad}{
+            f.Places[child].Parent=invalid
+            if typedIRPutUvarintGuardPlaceAncestry(f.Places,proof.slot){
+                t.Fatal("actual invalid place parent ancestry admitted",invalid)
+            }
+            f.Places[child].Parent=priorParent
+            if !typedIRPutUvarintGuardPlaceAncestry(f.Places,proof.slot){t.Fatal("restored actual place ancestry rejected")}
+        }
+        if typedIRPutUvarintGuardPlaceAncestry(f.Places[1:],proof.slot){t.Fatal("missing zero place sentinel admitted")}
+        originalKind:=f.Places[child].Kind
+        f.Places[child].Kind=IRPlaceInvalid
+        if typedIRPutUvarintGuardPlaceAncestry(f.Places,proof.slot){t.Fatal("invalid actual place kind admitted")}
+        f.Places[child].Kind=originalKind
+        originalID:=f.Places[child].ID
+        f.Places[child].ID=0
+        if typedIRPutUvarintGuardPlaceAncestry(f.Places,proof.slot){t.Fatal("changed actual place identity admitted")}
+        f.Places[child].ID=originalID
+        if err=q.recheckPutIndexes();err!=nil{t.Fatal("restored actual place ancestry receipt",err)}
 
         // A different actual frame must never acquire the selected
         // descriptor ID. Test the transaction-wide owner receipt, not
