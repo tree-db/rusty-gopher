@@ -25,7 +25,7 @@ func main(){
  out:=make(chan any,1);go worker(out)
  first:=Ledger.Add(makeLedger(),left()+right())
  second:=Ledger.Add(makeLedger(),wrap(left(),right()))
- third:=Ledger.Add(makeLedger(),copy(dst,src)+left()+right())
+ third:=Ledger.Add(makeLedger(),copy(dst,src)+(left()+right()))
  println(first,second,third,trace[1],dst[0],(<-out).(uint16))
 }
 `)
