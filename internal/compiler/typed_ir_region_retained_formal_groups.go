@@ -43,7 +43,10 @@ func(x *typedIRRetainedFormalTransferIndex) registerDirectGroup(caller *typedIRR
   group=&typedIRRetainedFormalTransferGroup{helper:helper,target:target,signature:sig,formal:formal.slot,argument:argument,
    frame:frame,source:source,origin:origin,graph:graph,incoming:map[typedIRParentRegionSite]*typedIRRetainedFormalTransfer{},lexical:map[*ast.Ident]bool{}}
   x.groups[helper]=group
- }else if group.helper!=helper||group.target!=target||group.frame!=frame||group.source!=source||group.origin!=origin||
+ // The initial no-environment literal family retains one actual
+ // incoming sample. Only the already checked method family admits a
+ // multi-incoming homogeneous target group.
+ }else if x.literal||group.helper!=helper||group.target!=target||group.frame!=frame||group.source!=source||group.origin!=origin||
     group.argument!=argument||group.formal!=helper.Params[argument]||!types.Identical(group.signature,sig)||group.graph==nil{
   return nil,false
  }
@@ -70,7 +73,7 @@ func(x *typedIRRetainedFormalTransferIndex) completeDirectGroups()bool{
      group.target==nil||p.Function(group.target.Symbol)!=group.target||
      group.frame==nil||group.frame.census==nil||group.source==nil||group.source.Info==nil||group.origin==nil||
      group.graph==nil||group.graph.transfer!=nil||len(group.graph.storage)==0||len(group.graph.calls)==0||
-     len(group.incoming)==0||len(group.lexical)!=len(group.incoming){return false}
+     len(group.incoming)==0||x.literal&&len(group.incoming)!=1||len(group.lexical)!=len(group.incoming){return false}
   refs:=x.references[helper.Symbol]
   if len(refs)!=len(group.incoming){return false}
   lexical:=group.frame.census.checkedUses(group.source,group.origin)

@@ -276,7 +276,8 @@ func(x *typedIRRetainedMethodFrame) proveLocalCallableWithTransfer(ctor IRInstr,
   method:ctor.Op==IRMethodRef,storage:g.storage,loads:g.loads,calls:g.calls,transfer:g.transfer}
  for _,pos:=range g.calls{receipt.sites=append(receipt.sites,typedIRParentRegionSite{f,pos.block,pos.index})}
  if g.transfer!=nil{
-  if !receipt.method||g.transfer.helper==nil||g.transfer.graph==nil{return fail()}
+  if transfer==nil||receipt.method==transfer.literal||!receipt.method&&ctor.Op!=IRMakeClosure||
+     g.transfer.helper==nil||g.transfer.graph==nil{return fail()}
   for _,pos:=range g.transfer.graph.calls{receipt.sites=append(receipt.sites,typedIRParentRegionSite{g.transfer.helper,pos.block,pos.index})}
  }
  return receipt,true
