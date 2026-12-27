@@ -233,6 +233,38 @@ def parity(cli):
                                  "__rg_put_x >>= 7"),
                         linked_runtime=("src/go_memory.rs", "src/typed_ir_runtime.rs"))
 
+        ordinary_parity(ROOT, cli, env, native, tools/"cargo", w, check,
+                        fixture="ordinary-putuvarint-whole-guard-parity",
+                        expected_stderr=(
+                            b"nil true -1\n"
+                            b"empty false -1\n"
+                            b"view 0 -1 17 34 201 202 203 204 205 206 207 208 209 210 211 68\n"
+                            b"view 9 -1 17 34 201 202 203 204 205 206 207 208 209 210 211 68\n"
+                            b"view 10 10 17 34 255 255 255 255 255 255 255 255 255 1 211 68\n"
+                            b"view 11 3 17 34 129 128 1 204 205 206 207 208 209 210 211 68\n"
+                        ),
+                        markers=("let mut __rg_put_x =", "__rg_put_buf.set(__rg_put_i,",
+                                 "__rg_put_x >>= 7"),
+                        linked_runtime=("src/go_memory.rs", "src/typed_ir_runtime.rs"))
+
+        ordinary_parity(ROOT, cli, env, native, tools/"cargo", w, check,
+                        fixture="parent-direct-method-expression-parity",
+                        expected_stderr=b"9 22 22 7 7 14 7 14 7 14 8\n",
+                        markers=("crate::go_callable::Func<",
+                                 "crate::go_map::Map<i64, i64>", "crate::go_memory::Slice<i64>",
+                                 "crate::go_shared_empty_interface::SharedInterface",
+                                 "std::thread::spawn(move ||"),
+                        linked_runtime=("src/go_callable.rs", "src/go_memory.rs", "src/go_map.rs",
+                                        "src/go_shared_empty_interface.rs", "src/go_shared_memory.rs"))
+        ordinary_parity(ROOT, cli, env, native, tools/"cargo", w, check,
+                        fixture="parent-direct-method-origin-parity",
+                        expected_stderr=b"0 -3 7 0 20 13 11 1 2 2 9\n",
+                        markers=("crate::go_callable::Func<",
+                                 "crate::go_map::Map<i64, i64>", "crate::go_memory::Slice<i64>",
+                                 "crate::go_shared_empty_interface::SharedInterface",
+                                 "std::thread::spawn(move ||"),
+                        linked_runtime=("src/go_callable.rs", "src/go_memory.rs", "src/go_map.rs",
+                                        "src/go_shared_empty_interface.rs", "src/go_shared_memory.rs"))
 
 
 def initialized_library_public_guide_smoke(cli, go_env, rust_env, cargo, work):

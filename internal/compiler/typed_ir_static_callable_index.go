@@ -15,6 +15,8 @@ type typedIRStaticCallableIndex struct{
  positions map[IRValueID]typedIRStaticCallablePosition
  reachable map[IRBlockID]bool
  domination map[[2]IRBlockID]bool
+ explicitOrigins *typedIRExplicitOriginFlow
+ explicitOriginsAttempted bool
 }
 
 func newTypedIRStaticCallableIndex(b *typedIRInstanceBindings,f *IRFunction,files *typedIRRecursiveMethodFileIndex)*typedIRStaticCallableIndex{
