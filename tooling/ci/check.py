@@ -265,6 +265,22 @@ def parity(cli):
                         linked_runtime=("src/go_memory.rs", "src/typed_ir_runtime.rs"))
 
         ordinary_parity(ROOT, cli, env, native, tools/"cargo", w, check,
+                        fixture="ordinary-appenduvarint-guard-parity",
+                        expected_stderr=(
+                            b"nil true true 0 0 0 0\n"
+                            b"empty false false 0 0 0 0\n"
+                            b"tight 4 4 4 4 11 22 33 44\n"
+                            b"spare9 4 13 4 13 1 2 3 4 5 6 7 8 9 10 11 12 13\n"
+                            b"exact10 2 12 12 12 11 22 255 255 255 255 255 255 255 255 255 1\n"
+                            b"shared-after 77 88 77 88 255 255 255 255 255 255 255 255 255 1\n"
+                            b"wide 2 14 5 14 15 25 35 129 128 1 75 85 95 105 115 125 135 145 155\n"
+                        ),
+                        markers=("let mut __rg_append_varint_buf =",
+                                 "__rg_append_varint_buf.append_values(vec![",
+                                 "__rg_append_varint_x >>= 7"),
+                        linked_runtime=("src/go_memory.rs", "src/typed_ir_runtime.rs"))
+
+        ordinary_parity(ROOT, cli, env, native, tools/"cargo", w, check,
                         fixture="parent-direct-method-expression-parity",
                         expected_stderr=b"9 22 22 7 7 14 7 14 7 14 8\n",
                         markers=("crate::go_callable::Func<",
