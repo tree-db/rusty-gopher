@@ -154,6 +154,12 @@ func(q *typedIRVarintProvider) recheckPutIndexes()error{
             !index.sourceUnchanged(){
             return fmt.Errorf("different actual sealed binary PutUvarint frame index")
         }
+        if index.suffix!=nil&&index.suffix.helper!=nil&&!index.suffix.recheckWidthSource(q,index){
+            return fmt.Errorf("different actual checked binary PutUvarint width caller source")
+        }
+    }
+    for f,helper:=range q.putWidthHelpers{
+        if !current[f]||!helper.recheck(q,f){return fmt.Errorf("different actual sealed binary PutUvarint width helper index")}
     }
     return nil
 }
