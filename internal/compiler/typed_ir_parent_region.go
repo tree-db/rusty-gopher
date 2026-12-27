@@ -30,6 +30,9 @@ type typedIRParentRegion struct{
  sites map[typedIRParentRegionSite]IRInstr
  methodSites map[typedIRParentRegionSite]*IRFunction
  closureSites map[typedIRParentRegionSite]*IRFunction
+ closureCaptures map[*IRFunction]typedIRRegionImmediateCaptureReceipt
+ captureOwners map[IRSymbolID]*IRFunction
+ captureOwnerCounts map[*IRFunction]int
  dynamicSites map[typedIRParentRegionSite][]*IRFunction
  ordinaryRecords map[IRTypeID]bool
 }
@@ -37,6 +40,8 @@ type typedIRParentRegionSite struct{f *IRFunction;b IRBlockID;j int}
 func(r *typedIRParentRegion) owns(f *IRFunction)bool{return r!=nil&&r.functions[f]}
 func(r *typedIRParentRegion) value(f *IRFunction,id IRValueID)bool{return r!=nil&&r.mixed[f]&&r.frameValues[f][id]}
 func(r *typedIRParentRegion) slot(f *IRFunction,id IRSymbolID)bool{return r!=nil&&r.mixed[f]&&r.slots[id]&&(r.slotOwners[id]==f||r.globals[id])}
+func(r *typedIRParentRegion) ordinaryCaptureSlot(f *IRFunction,id IRSymbolID)bool{return r!=nil&&f!=nil&&r.captureOwners[id]==f&&r.slot(f,id)}
+func(r *typedIRParentRegion) ordinaryCaptureCount(f *IRFunction)int{if r==nil{return 0};return r.captureOwnerCounts[f]}
 func(r *typedIRParentRegion) place(f *IRFunction,id IRPlaceID)bool{return r!=nil&&r.mixed[f]&&r.framePlaces[f][id]}
 func(r *typedIRParentRegion) globalSlot(id IRSymbolID)bool{return r!=nil&&r.globals[id]}
 func(r *typedIRParentRegion) blankGlobal(id IRSymbolID)bool{return r!=nil&&r.blankGlobals[id]}
@@ -64,12 +69,17 @@ func(r *typedIRParentRegion) immediateMethodTarget(f *IRFunction,b IRBlockID,j i
  return target
 }
 // The frozen-global validator may recognize only this exact ordinary
-// capture-free immediate literal site, never an arbitrary closure.
+// immediate literal site and its completely owned lexical cell roster,
+// never an arbitrary closure.
 func(r *typedIRParentRegion) immediateClosureTarget(f *IRFunction,b IRBlockID,j int,i IRInstr)*IRFunction{
  if !r.at(f,b,j,i)||i.Op!=IRMakeClosure&&(i.Op!=IRCall||i.Callee==0){return nil}
  target:=r.closureSites[typedIRParentRegionSite{f,b,j}]
  if target==nil||!r.owns(target)||r.p.Function(target.Symbol)!=target||target.Closure==0||target.Receiver!=0||
-    len(target.Captures)+len(target.CapturedCells)!=0{return nil}
+    len(target.CapturedCells)!=0{return nil}
+ capture:=r.closureCaptures[target]
+ if len(target.Captures)==0{if capture.owner!=nil{return nil};return target}
+ if capture.owner!=f||!slices.Equal(capture.slots,target.Captures)||len(capture.set)!=len(capture.slots){return nil}
+ for _,slot:=range capture.slots{if !capture.set[slot]||!r.slot(f,slot){return nil}}
  return target
 }
 // Dynamic method effects are a complete target set, not a single
@@ -584,8 +594,8 @@ func prepareTypedIRParentRegionCandidateWithMethods(p *IRProgram,q *typedIRInter
    case IRCall,IRMethodRef,IRMakeClosure:
     // A proved formation and actual invocation share the exact
     // callable SSA component, and both depend on the independently
-    // ordinary target. A separate capture-free closure certificate
-    // is the only additional admitted origin.
+    // ordinary target. A separate checked immediate closure certificate
+    // is the only additional admitted closure origin.
     target:=methodEdges[site]
     if closureTarget:=closures.edges[site];closureTarget!=nil{
      if target!=nil{return nil};target=closureTarget
@@ -621,8 +631,10 @@ func prepareTypedIRParentRegionCandidateWithMethods(p *IRProgram,q *typedIRInter
   return false
  }
  for f:=range parent{
+  // Only an independently certified immediate literal may acquire
+  // ordinary lexical capture parameters, never another captured frame.
   if mixed[f]||worker[f]||f.Receiver!=0&&!methodTargets[f]&&!dynamic.targets[f]||f.Closure!=0&&!closures.targets[f]||
-     !typedIRStaticCallableFamilyBody(b,f)||len(f.Captures)+len(f.CapturedCells)!=0||!typedIRParentEqualityProof(p,q,f)||frameBlocked(f){continue}
+     !typedIRStaticCallableFamilyBody(b,f)||!closures.capturesTarget(f)||!typedIRParentEqualityProof(p,q,f)||frameBlocked(f){continue}
   good:=true;for _,block:=range f.Blocks[1:]{for j,i:=range block.Instrs{if !ordinaryEffect(typedIRParentRegionSite{f,block.ID,j},i){good=false}}}
   if good{ordinary[f]=true}
  }
@@ -731,7 +743,14 @@ func prepareTypedIRParentRegionCandidateWithMethods(p *IRProgram,q *typedIRInter
    for id,node:=range valueNodes[f]{if blocked[f.Values[id].Type]{mark(node)}}
    for id,node:=range placeNodes[f]{if blocked[f.Places[id].Type]{mark(node)}}
   }
-  for _,f:=range p.Functions{for _,ids:=range [][]IRSymbolID{f.Captures,f.CapturedCells}{for _,id:=range ids{mark(slotNode[id])}}}
+  for _,f:=range p.Functions{
+   // The formation's actual captured Places already join the lexical
+   // slots with the sole callable component. Only a completely
+   // authenticated private roster may omit the old unconditional
+   // shared seed; a demoted target re-marks its cells on every retry.
+   for _,id:=range f.Captures{if !ordinary[f]||!closures.capturedBy(f,id){mark(slotNode[id])}}
+   for _,id:=range f.CapturedCells{if closures.captureOwners[id]!=f{mark(slotNode[id])}}
+  }
   for f:=range mixed{
    for _,ids:=range [][]IRSymbolID{f.Params,f.Results}{for _,id:=range ids{mark(slotNode[id])}}
    for _,block:=range f.Blocks[1:]{for _,id:=range block.Term.Inputs{if !validValue(f,id){return nil};mark(valueNodes[f][id])}}
@@ -782,13 +801,16 @@ func prepareTypedIRParentRegionCandidateWithMethods(p *IRProgram,q *typedIRInter
   }
  }
  for _,row:=range explicit{if len(row)!=0{return nil}}
- // The complete capture-free immediate closure source receipt has
- // exactly one formation and one invocation. Each of those physical
- // sites and the original lexical body must independently remain
- // ordinary. A common visible argument layout is not authority for
- // a callable header, and no captured cells are demoted here.
+ // Each complete immediate closure receipt has exactly one formation
+ // and invocation. Both sites, the original lexical body and every
+ // authenticated captured cell must independently survive the ordinary
+ // cut; a common visible argument layout grants no callable authority.
  for site,target:=range closures.edges{
-  if !ordinaryMethodSite(site,target)||target.Closure==0||len(target.Captures)+len(target.CapturedCells)!=0{return nil}
+  if !ordinaryMethodSite(site,target)||target.Closure==0||!closures.capturesTarget(target){return nil}
+  if capture:=closures.captures[target];capture.owner!=nil{
+   if capture.owner!=site.f||!mixed[capture.owner]{return nil}
+   for _,id:=range capture.slots{if slotOwners[id]!=capture.owner||slotNode[id]==0||shared[find(slotNode[id])]{return nil}}
+  }
  }
  // The ordinary BoxBuilder emits every demanded adapter for a concrete
  // dynamic descriptor, not only targets seen at a later call. All
@@ -802,7 +824,7 @@ func prepareTypedIRParentRegionCandidateWithMethods(p *IRProgram,q *typedIRInter
  r:=&typedIRParentRegion{p:p,entry:entry,functions:ordinary,mixed:mixed,slots:map[IRSymbolID]bool{},slotOwners:slotOwners,frameValues:map[*IRFunction]map[IRValueID]bool{},framePlaces:map[*IRFunction]map[IRPlaceID]bool{},
  globals:map[IRSymbolID]bool{},blankGlobals:map[IRSymbolID]bool{},sharedStartup:map[IRSymbolID]bool{},census:globals,
  sites:map[typedIRParentRegionSite]IRInstr{},methodSites:map[typedIRParentRegionSite]*IRFunction{},closureSites:map[typedIRParentRegionSite]*IRFunction{},
- dynamicSites:map[typedIRParentRegionSite][]*IRFunction{},ordinaryRecords:map[IRTypeID]bool{}}
+ closureCaptures:map[*IRFunction]typedIRRegionImmediateCaptureReceipt{},captureOwners:map[IRSymbolID]*IRFunction{},captureOwnerCounts:map[*IRFunction]int{},dynamicSites:map[typedIRParentRegionSite][]*IRFunction{},ordinaryRecords:map[IRTypeID]bool{}}
  // Local unused roots do not create a new grant. Package storage exists
  // even before its first load, so the independently complete package
  // census also seeds each root not connected to a shared effect.
@@ -831,6 +853,16 @@ func prepareTypedIRParentRegionCandidateWithMethods(p *IRProgram,q *typedIRInter
    if _,_,ok:=typedIRWorkerPlainGlobal(p,globals.roots[id].Type());!ok{return nil}
    if globals.startupRoot[id]{r.sharedStartup[id]=true}
   }
+ }
+ for target,capture:=range closures.captures{
+  if !r.owns(target)||capture.owner==nil||!closures.capturesTarget(target){return nil}
+  set:=map[IRSymbolID]bool{}
+  for _,id:=range capture.slots{
+   if !r.slot(capture.owner,id)||r.captureOwners[id]!=nil&&r.captureOwners[id]!=capture.owner{return nil}
+   if r.captureOwners[id]==nil{r.captureOwnerCounts[capture.owner]++}
+   r.captureOwners[id]=capture.owner;set[id]=true
+  }
+  r.closureCaptures[target]=typedIRRegionImmediateCaptureReceipt{owner:capture.owner,slots:slices.Clone(capture.slots),set:set}
  }
  for site:=range ordinarySites{
   i:=ins[site];r.sites[site]=typedIRRegionCloneInstruction(i)

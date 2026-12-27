@@ -166,7 +166,7 @@ func(e *typedIRRegionMethodEvidence) resolve(b *typedIRInstanceBindings)(map[typ
  return e.edges,e.targets,e.ok
 }
 
-// The parent-region candidate uses the separate checked capture-free
+// The parent-region candidate uses the separate checked immediate
 // closure inventory together with the unchanged method-only recipe.
 // Do not mix this cached transaction with a method-only caller.
 func(e *typedIRRegionMethodEvidence) resolveWithClosures(b *typedIRInstanceBindings)(map[typedIRParentRegionSite]*IRFunction,map[*IRFunction]bool,*typedIRRegionImmediateClosureEffects,bool){
