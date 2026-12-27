@@ -708,3 +708,140 @@ func Both(a,b int64)int64{if a>b{return a}else{return b}}
   },
  })
 }
+
+// Independent checked natural-loop command. Actual post counters make
+// continue/break chronology observable, including a nested labeled
+// fallback where the target loop's post must run exactly once.
+func TestTypedIRReadableNaturalLoopCurrentCLIParity(t *testing.T){
+ const module="example.test/loop_live"
+ source:=map[string]string{
+  "go.mod":"module "+module+"\n\ngo 1.26.0\n",
+  "main.go":`package main
+import "example.test/loop_live/ops"
+func main(){
+ println(ops.Count(0),ops.Count(2),ops.Count(3),ops.Count(5),ops.Count(7))
+ println(ops.Nested(0),ops.Nested(1),ops.Nested(2),ops.Nested(3),ops.Nested(4))
+ println(ops.Early(true,true,0),ops.Early(true,true,3),ops.Early(true,false,3),ops.Early(false,false,3),ops.NoPost(true,true,3),ops.NoPost(true,false,3),ops.NoPost(false,false,3))
+ println(ops.While(3),ops.Disjoint(4),ops.MultiExit(4),ops.MultiExit(1),ops.Irreducible(0),ops.Irreducible(1))
+}
+`,
+  "ops/loops.go":`package ops
+func Count(n int)int{
+ sum,posts,i:=0,0,0
+ for ;i<n;i,posts=i+1,posts+1{
+  if i==2{continue}
+  if i==5{break}
+  sum+=i
+ }
+ return sum*100+posts*10+i
+}
+func Early(a,b bool,n int)int{
+ x,posts,i:=0,0,0
+ for ;i<n;i,posts=i+1,posts+1{
+  if a{if b{continue};x++}else{x--}
+  x+=2
+ }
+ return x*100+posts*10+i
+}
+func NoPost(a,b bool,n int)int{
+ x:=0
+ for n>0{
+  n--
+  if a{if b{continue};x++}else{x--}
+  x+=2
+ }
+ return x
+}
+func While(n int)int{
+ sum:=n
+ for n>0{sum+=n;n--}
+ return sum
+}
+func Disjoint(n int)int{
+ sum:=0
+ for i:=0;i<n;i++{sum+=i}
+ for j:=n;j>0;j--{sum+=j}
+ return sum
+}
+`,
+  "ops/fallback.go":`package ops
+func Nested(n int)int{
+ sum,outerPost,innerPost:=0,0,0
+ outer:
+ for i:=0;i<n;i,outerPost=i+1,outerPost+1{
+  for j:=0;j<n;j,innerPost=j+1,innerPost+1{
+   sum+=10*i+j
+   if i==1{continue outer}
+   if i==2{if j==2{break outer}}
+  }
+ }
+ return sum*100+outerPost*10+innerPost
+}
+func MultiExit(n int)int{
+ for n>0{if n==2{return n};n--}
+ return n+1
+}
+func Irreducible(n int)int{
+ value:=0
+ if n>0{goto A}
+ B:
+ value+=2
+ if value>=5{goto Done}
+ A:
+ value++
+ if value<5{goto B}
+ Done:
+ return value
+}
+`,
+ }
+ aliases:=map[string]string{module:"loop_live",module+"/ops":"ops"}
+ packages:=map[string]string{"main.go":module,"ops/loops.go":module+"/ops","ops/fallback.go":module+"/ops"}
+ typedIRReadableNamingCurrentCLIParity(t,typedIRReadableNamingParityFixture{
+  layout:"readable",source:source,aliases:aliases,packages:packages,
+  expectedStderr:"0 122 133 855 855\n0 11 1122 7625 7926\n0 33 933 333 0 9 3\n9 16 2 1 5 6\n",
+  verifySources:func(t *testing.T,readFile func(string,string)[]byte,plain,readable string){
+   t.Helper()
+   function:=func(raw []byte,name string)string{
+    marker:=regexp.MustCompile("(?m)^pub fn s_[0-9]+_g_"+regexp.QuoteMeta(name)+"\\(")
+    matches:=marker.FindAllIndex(raw,-1)
+    if len(matches)!=1{t.Fatalf("different actual generated loop function %s",name)}
+    body:=string(raw[matches[0][0]:])
+    if next:=strings.Index(body,"\npub fn ");next>=0{body=body[:next]}
+    return body
+   }
+   old:=readFile(plain,"src/go/ops/loops.rs")
+   now:=readFile(readable,"src/go/ops/loops.rs")
+   for _,row:=range []struct{name string;loops,continues,breaks int}{{"Count",1,1,2},{"While",1,1,1},{"Disjoint",2,2,2}}{
+    before,after:=function(old,row.name),function(now,row.name)
+    if !strings.Contains(before,"match pc {")||strings.Contains(after,"match pc {")||
+     strings.Contains(after,"invalid Go IR program counter")||strings.Count(after,"loop {")!=row.loops||
+     strings.Count(after,"continue;")!=row.continues||strings.Count(after,"break;")!=row.breaks||readableLocalRawControl(after){
+     t.Fatalf("different actual default/structured natural loop %s: %s",row.name,after)
+    }
+   }
+   for _,name:=range []string{"Early","NoPost"}{
+    before,after:=function(old,name),function(now,name)
+    label:=regexp.MustCompile("'rg_loop_([0-9]+): loop \\{").FindStringSubmatch(after)
+    if !strings.Contains(before,"match pc {")||strings.Contains(after,"match pc {")||len(label)!=2||
+     !strings.Contains(after,"'rg_body_"+label[1]+": {")||
+     !strings.Contains(after,"break 'rg_body_"+label[1]+";")||
+     !strings.Contains(after,"break 'rg_loop_"+label[1]+";")||readableLocalRawControl(after){
+     t.Fatalf("different actual default/labeled unique latch %s: %s",name,after)
+    }
+   }
+   for _,name:=range []string{"Nested","MultiExit","Irreducible"}{
+    if !strings.Contains(function(readFile(plain,"src/go/ops/fallback.rs"),name),"match pc {")||
+     !strings.Contains(function(readFile(readable,"src/go/ops/fallback.rs"),name),"match pc {"){
+     t.Fatal("ordinary actual nested/multi-exit/irreducible fallback removed",name)
+    }
+   }
+   main:=readFile(readable,"src/go/main.rs")
+   for _,name:=range []string{"Count","Early","NoPost","While","Disjoint","Nested","MultiExit","Irreducible"}{
+    if !regexp.MustCompile("crate::ops::s_[0-9]+_g_"+regexp.QuoteMeta(name)+"\\b").Match(main){
+     t.Fatal("actual combined package call marker missing",name)
+    }
+   }
+  },
+ })
+}
