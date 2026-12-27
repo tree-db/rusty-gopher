@@ -18,6 +18,7 @@ type typedIRRetainedMethodCensus struct{
  p *IRProgram
  rows map[IRSymbolID]typedIRRetainedMethodSymbol
  uses map[*Package]map[types.Object][]*ast.Ident
+ methodOriginUses map[*Package]map[*types.Func][]*ast.Ident
 }
 func newTypedIRRetainedMethodCensus(p *IRProgram)*typedIRRetainedMethodCensus{
  if p==nil{return nil}
@@ -55,6 +56,27 @@ func(c *typedIRRetainedMethodCensus) checkedUses(source *Package,object types.Ob
   c.uses[source]=rows
  }
  return rows[object]
+}
+
+// Complete original method-declaration lexical use census is separate
+// from the raw object census used by slots and receiverless functions.
+// Instantiated selectors can carry distinct go/types.Func objects.
+func(c *typedIRRetainedMethodCensus) checkedMethodOriginUses(source *Package,origin *types.Func)[]*ast.Ident{
+ if c==nil||source==nil||source.Info==nil||origin==nil||origin.Origin()!=origin{return nil}
+ sig,ok:=origin.Type().(*types.Signature);if !ok||sig.Recv()==nil{return nil}
+ if c.methodOriginUses==nil{c.methodOriginUses=map[*Package]map[*types.Func][]*ast.Ident{}}
+ rows:=c.methodOriginUses[source]
+ if rows==nil{
+  rows=map[*types.Func][]*ast.Ident{}
+  for id,obj:=range source.Info.Uses{
+   method,ok:=obj.(*types.Func);if !ok||method==nil{continue}
+   declaration:=method.Origin();if declaration==nil{continue}
+   sig,ok:=declaration.Type().(*types.Signature);if !ok||sig.Recv()==nil{continue}
+   rows[declaration]=append(rows[declaration],id)
+  }
+  c.methodOriginUses[source]=rows
+ }
+ return rows[origin]
 }
 
 // Per-frame exact operand/place census reuses the indexed callable

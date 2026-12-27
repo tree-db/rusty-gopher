@@ -25,10 +25,23 @@ type typedIRRetainedFormalTransferGroup struct{
  lexical map[*ast.Ident]bool
 }
 
+// Receiver forms have already independently established the actual
+// concrete checked method target. Only their original lexical
+// method identity is normalized; receiverless source uses retain
+// the existing exact raw object contract.
+func typedIRRetainedFormalSourceUseMatches(source *Package,id *ast.Ident,origin *types.Func,method bool)bool{
+ if source==nil||source.Info==nil||id==nil||origin==nil{return false}
+ raw,ok:=source.Info.Uses[id].(*types.Func)
+ if !ok||raw==nil{return false}
+ if !method{return raw==origin}
+ sig,ok:=origin.Type().(*types.Signature)
+ return ok&&sig.Recv()!=nil&&origin.Origin()==origin&&raw.Origin()==origin
+}
+
 func(x *typedIRRetainedFormalTransferIndex) registerDirectGroup(caller *typedIRRetainedMethodFrame,helper,target *IRFunction,sig *types.Signature,source *Package,origin *types.Func,sourceUse *ast.Ident,argument int,load,invocation,reference typedIRStaticCallablePosition,helperMethod bool)(*typedIRRetainedFormalTransfer,bool){
  if x==nil||x.frame==nil||x.bindings==nil||caller==nil||caller.index==nil||caller.census==nil||
     caller.index.bindings!=x.bindings||helper==nil||target==nil||sig==nil||source==nil||source.Info==nil||
-    origin==nil||sourceUse==nil||source.Info.Uses[sourceUse]!=origin||argument<0||argument>=len(helper.Params){return nil,false}
+    origin==nil||sourceUse==nil||!typedIRRetainedFormalSourceUseMatches(source,sourceUse,origin,helperMethod)||argument<0||argument>=len(helper.Params){return nil,false}
  owner:=caller.index.f
  site:=typedIRParentRegionSite{owner,reference.block,reference.index}
  if owner==nil||!x.actualReference(helper,site){return nil,false}
@@ -69,6 +82,7 @@ func(x *typedIRRetainedFormalTransferIndex) registerDirectGroup(caller *typedIRR
 func(x *typedIRRetainedFormalTransferIndex) completeDirectGroups()bool{
  if x==nil||x.bindings==nil||x.bindings.Program==nil{return false}
  p:=x.bindings.Program
+ methodOrigins:=map[*types.Func]*IRFunction{}
  for helper,group:=range x.groups{
   if !x.attempted||!x.valid||helper==nil||group==nil||group.helper!=helper||p.Function(helper.Symbol)!=helper||
      group.target==nil||p.Function(group.target.Symbol)!=group.target||
@@ -78,9 +92,17 @@ func(x *typedIRRetainedFormalTransferIndex) completeDirectGroups()bool{
   refs:=x.references[helper.Symbol]
   if len(refs)!=len(group.incoming){return false}
   lexical:=group.frame.census.checkedUses(group.source,group.origin)
+  if group.helperMethod{
+   // Initial method-helper scope is one actual concrete instance per
+   // original method declaration, never a signature-only grant across
+   // separate instantiations or duplicated specialized source AST.
+   if previous:=methodOrigins[group.origin];previous!=nil&&previous!=helper{return false}
+   methodOrigins[group.origin]=helper
+   lexical=group.frame.census.checkedMethodOriginUses(group.source,group.origin)
+  }
   if len(lexical)!=len(group.lexical){return false}
   seen:=map[*ast.Ident]bool{}
-  for _,id:=range lexical{if id==nil||seen[id]||!group.lexical[id]{return false};seen[id]=true}
+  for _,id:=range lexical{if id==nil||seen[id]||!group.lexical[id]||!typedIRRetainedFormalSourceUseMatches(group.source,id,group.origin,group.helperMethod){return false};seen[id]=true}
   for site:=range refs{
    edge:=group.incoming[site]
    if edge==nil||edge.group!=group||edge.graph!=group.graph||edge.helper!=helper||edge.caller!=site.f||
