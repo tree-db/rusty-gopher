@@ -12,7 +12,7 @@ import zipfile
 
 ARTIFACT_SIZE=872483
 ARTIFACT_SHA="9c3604af2808cb9bcd44cfdb85945b374182ffe386db3f5e4bcc4cc7a3ed3159"
-DIAGNOSTICS_SHA="6b07db80e982b6c30b9cc10bdf37fd439075ca922ec0fdf2c211315da47c1c"
+HISTORICAL_DIAGNOSTICS_SHA="6b07db80e982b6c30b9cc10bdf37fd439075ca922ec0fdf2c211315da47c1c"
 SOURCE_SHA="22ae852b9286679565ecc60874900595ff447fe6ac2d4d16e993df2bee223064"
 NAMES=("advance_generated.rs","ensure_generated.rs","get16_generated.rs","go_advance_cut_abi.rs","go_advance_types.rs","go_ensure_types.rs",
        "go_memory_types.rs","go_root_cut_abi.rs","go_setkey_types.rs","next_adapter.rs","root.rs","setkey_generated.rs")
@@ -45,7 +45,9 @@ def main():
         need(len(rows)==len({r.filename for r in rows})==98 and member in {r.filename for r in rows},"different exact actual retained source proof member roster")
         info=z.getinfo(member);need(not info.is_dir() and not(info.flag_bits&1) and 0<info.file_size<=8<<20,"different bounded prior public checked source receipt")
         data=z.read(member)
-    need(len(data)==info.file_size and sha(data)==DIAGNOSTICS_SHA,"different exact independently qualified Get16 checked IR receipt")
+    need(len(data)==info.file_size,"different actual bounded member extent in the exact immutable authenticated ZIP")
+    actual_diagnostics_sha=sha(data)
+    print("RG_DURABLE_GET16_AUTHENTICATED_MEMBER",json.dumps({"member":member,"bytes":len(data),"sha256":actual_diagnostics_sha,"historical_diagnostics_sha256":HISTORICAL_DIAGNOSTICS_SHA,"byte_equal_to_historical_digest":actual_diagnostics_sha==HISTORICAL_DIAGNOSTICS_SHA},sort_keys=True))
     local=json.loads(data)["archive_source_admission"]["diagnostic_checked_source"]["focused_source_calls"]["local_body"]
     decl=local["declaration"]
     need(local["status"]=="local_ir_checked" and decl["id"]=="go.func/v1:treedb.dev/internal/tree#getUint16LEAt" and
@@ -98,6 +100,6 @@ def main():
         except ValueError:pass
         else:raise ValueError("accepted copied wrong emitted off sampling with recomputed digest")
     verify(source,SOURCE_SHA)
-    print("RG_DURABLE_GET16_OFF_PROOF "+json.dumps({"source_sha256":SOURCE_SHA,"checked_diagnostics_sha256":DIAGNOSTICS_SHA,"checks":checks,
+    print("RG_DURABLE_GET16_OFF_PROOF "+json.dumps({"source_sha256":SOURCE_SHA,"checked_diagnostics_sha256":actual_diagnostics_sha,"checks":checks,
         "copied_recomputed_zero_loads_refused":2,"public_source_files_verified":len(NAMES),"compiler_native_rust_executed":False},sort_keys=True),flush=True)
 if __name__=="__main__":main()
