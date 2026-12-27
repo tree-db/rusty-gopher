@@ -62,6 +62,8 @@ def go_checks(cli, race=False):
     check(run("go", "version", env=base, capture=True).strip() ==
           b"go version go1.26.3 linux/amd64", "wrong qualification Go toolchain")
     if not race:
+        run("python3", "-IB", ROOT / "scripts/verify/qualify-original-valid-source-owner-compile.py",
+            "--check-toml-paths", env=base)
         run("go", "build", "-trimpath", "-buildvcs=false", "-o", cli, ".", env=base)
         run("go", "vet", *pkgs, env=base)
     if race:

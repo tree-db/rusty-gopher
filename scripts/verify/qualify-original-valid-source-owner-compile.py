@@ -39,6 +39,22 @@ ROOT_NAME="original-valid-source-counterpart-compile"
 
 def require(ok,reason):
     if not ok: raise ValueError(reason)
+def toml_string(value):
+    # JSON and TOML basic-string escapes overlap for ASCII. Keep Unicode
+    # scalar values literal, rather than JSON's invalid surrogate pairs,
+    # and escape DEL (a raw TOML basic-string control character).
+    require(isinstance(value,str) and not any(0xD800<=ord(c)<=0xDFFF for c in value),"unrepresentable TOML path")
+    quoted=json.dumps(value,ensure_ascii=False).replace("\x7f","\\u007f")
+    require(tomllib.loads("value = "+quoted)["value"]==value,"different TOML path roundtrip")
+    return quoted
+def check_toml_paths():
+    samples=("/tmp/plain","/tmp/quote\"slash\\tab\t","/tmp/non-BMP-😀","/tmp/del\x7f")
+    for value in samples:
+        quoted=toml_string(value)
+        require(tomllib.loads("path = "+quoted)["path"]==value,"TOML path regression")
+    try:toml_string("invalid\ud800")
+    except ValueError:pass
+    else:raise ValueError("accepted invalid TOML surrogate path")
 def sha(b): return hashlib.sha256(b).hexdigest()
 def pin(b): return (len(b),sha(b))
 def physical(p):
@@ -214,7 +230,7 @@ fn checked_original_valid_owner_link_compiles_only(){
     newname=b'name = "'+ROOT_NAME.encode()+b'"'
     require(template.count(b'name = "treedb-readonly-dict0-probe"')==1 and template.count(b'"../minlz-source/crates/minlz"')==1,
         "different current dependency template markers")
-    manifest=template.replace(b'name = "treedb-readonly-dict0-probe"',newname).replace(b'"../minlz-source/crates/minlz"',json.dumps(str(minlz/"crates/minlz")).encode())
+    manifest=template.replace(b'name = "treedb-readonly-dict0-probe"',newname).replace(b'"../minlz-source/crates/minlz"',toml_string(str(minlz/"crates/minlz")).encode())
     write(crate/"Cargo.toml",manifest)
     write(proof/"physical-source-overlay.json",physical(overlay/"physical-source-overlay.json"))
     write(proof/"source-authored-candidate-profile.json",physical(overlay/"source-authored-candidate-profile.json"))
@@ -276,7 +292,7 @@ def prepare_rust_build(crate,minlz,work,proof,root_name):
         package=tomllib.loads(physical(directory/"Cargo.toml").decode())["package"]
         require(package["name"]+"-"+package["version"]==name and package.get("license"),"different actual registry manifest identity: "+name)
         licenses[name]=package["license"]
-    config=f'[source.crates-io]\nreplace-with = "vendored-sources"\n[source.vendored-sources]\ndirectory = {json.dumps(str(vendor))}\n[net]\noffline = true\n'
+    config=f'[source.crates-io]\nreplace-with = "vendored-sources"\n[source.vendored-sources]\ndirectory = {toml_string(str(vendor))}\n[net]\noffline = true\n'
     write(offline/"config.toml",config.encode())
     require(physical(crate/"Cargo.lock")==lock,"changed actual source lock after vendoring")
     env=dict(env,CARGO_HOME=str(offline),CARGO_NET_OFFLINE="true")
@@ -321,6 +337,10 @@ def compile_only(repo,overlay,minlz,work,proof):
             "generated":pin(generated),"binary":bp,"source_prerequisites":len(source_paths),"executed":False},sort_keys=True),flush=True,)
 
 def main():
+    # Pure path serialization self-test; no source input, toolchain or app.
+    if __import__("sys").argv[1:]==["--check-toml-paths"]:
+        check_toml_paths();print("PASS exact TOML path serialization");return
+    check_toml_paths()
     parser=argparse.ArgumentParser(description=__doc__)
     for name in ("repo","overlay","minlz","work","proof"):parser.add_argument("--"+name,type=Path,required=True)
     a=parser.parse_args()
