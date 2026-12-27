@@ -505,6 +505,24 @@ func main(){count:=1;out:=make(chan any,1);go worker(out)
  a:=apply(func(d int)int{count+=d;return count},3)
  println(a,count,(<-out).(uint16))}
 `},
+  {"reentered-caller-formation",prefix+`func main(){
+ r:=&Runner{rows:[]int{5}};count:=1;out:=make(chan any,1);go worker(out)
+ var a []int
+ for i:=0;i<2;i++{a=r.apply(func(v []int,d int)[]int{count+=d;v[0]+=count;return v},i)}
+ println(a[0],count,(<-out).(uint16))}
+`},
+  {"rebound-helper-formal-copy",`package main
+type Runner struct{rows []int}
+func(r *Runner) apply(op func([]int,int)[]int,a int)[]int{
+ alias:=op;result:=r.rows
+ for i:=0;i<a;i++{alias=op;result=alias(result,i)}
+ return result
+}
+func worker(out chan any){out<-uint16(21)}
+func main(){r:=&Runner{rows:[]int{5}};count:=1;out:=make(chan any,1);go worker(out)
+ a:=r.apply(func(v []int,d int)[]int{count+=d;v[0]+=count;return v},3)
+ println(a[0],count,(<-out).(uint16))}
+`},
   {"reentered-helper-terminal",`package main
 type Runner struct{rows []int}
 func(r *Runner) apply(op func([]int,int)[]int,a int)[]int{
@@ -567,6 +585,33 @@ func main(){r:=&Runner{rows:[]int{5}};count:=1;out:=make(chan any,1);go worker(o
   captured:=0
   for _,block:=range entry.Blocks[1:]{for _,op:=range block.Instrs{if op.Op==IRMakeClosure&&len(op.Places)!=0{captured++}}}
   if captured!=1{t.Fatal("actual adjacent captured source constructor missing")}
+  if row.name=="reentered-helper-terminal"{
+   // This exact original legal control is now supported only
+   // through the independently stable repeated terminal route.
+   // Leave the original source and all other refusals unchanged.
+   got,ok:=prepareTypedIRRegionImmediateClosures(b)
+   if !ok||got==nil||len(got.directLiteralFormals)!=1{t.Fatal("actual original repeated captured source receipt missing")}
+   for target,receipt:=range got.directLiteralFormals{
+    if target==nil||receipt==nil||!receipt.captured||receipt.owner!=entry||receipt.transfer==nil||
+       len(receipt.transfer.repeatedCapturedTerminals)!=1||receipt.transfer.group==nil||
+       receipt.transfer.group.frame==nil||receipt.transfer.helper==nil||!got.capturesTarget(target){
+     t.Fatal("actual original repeated captured owner/helper/terminal roster differs")
+    }
+    for pos:=range receipt.transfer.repeatedCapturedTerminals{
+     frame:=receipt.transfer.group.frame
+     if frame.once(pos.block)||!frame.graph().reachable(pos.block)||
+        !got.exactCapturedFormalTerminal(typedIRParentRegionSite{receipt.transfer.helper,pos.block,pos.index},target){
+      t.Fatal("actual original reentered terminal not independently stable")
+     }
+    }
+   }
+   plan,err:=prepareTypedIRSharedPointers(p,q)
+   if err!=nil||plan==nil||plan.region==nil||!plan.emptyInterface||plan.region.ordinaryCaptureCount(entry)!=1{
+    t.Fatal("actual original repeated terminal whole ordinary capture cut missing",err)
+   }
+   if err:=emitTypedIR(p,q);err!=nil{t.Fatal(err)}
+   return
+  }
   if got,ok:=prepareTypedIRRegionImmediateClosures(b);ok||got!=nil{
    t.Fatal("adjacent unproved captured transfer gained source authority")
   }

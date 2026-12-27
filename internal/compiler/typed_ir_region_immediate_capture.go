@@ -4,6 +4,7 @@ import (
  "go/ast"
  "go/token"
  "go/types"
+ "maps"
  "slices"
 )
 
@@ -232,8 +233,10 @@ func(c *typedIRRegionImmediateClosureEffects) completeCaptureCensus()bool{
  }
  for target,receipt:=range c.directLiteralFormals{
   if receipt==nil||receipt.transfer==nil{return false}
-  if !receipt.captured{if receipt.transfer.capturedLiteral{return false};continue}
+  if !receipt.captured{if receipt.transfer.capturedLiteral||len(receipt.transfer.repeatedCapturedTerminals)!=0{return false};continue}
   if target==nil||receipt.transfer.graph==nil||!c.capturesTarget(target)||len(target.Captures)==0||len(receipt.sites)!=1+len(receipt.transfer.graph.calls){return false}
+  repeated,ok:=typedIRCapturedFormalTerminalReentry(receipt.transfer)
+  if !ok||!maps.Equal(repeated,receipt.transfer.repeatedCapturedTerminals){return false}
   for k,site:=range receipt.sites{
    if c.edges[site]!=target||k!=0&&!c.exactCapturedFormalTerminal(site,target){return false}
   }
@@ -256,7 +259,10 @@ func(c *typedIRRegionImmediateClosureEffects) exactCapturedFormalTerminal(site t
  for k,pos:=range edge.graph.calls{if pos==at{
   frame:=edge.group.frame
   call,ok:=frame.instruction(at);load,yes:=frame.instruction(edge.graph.loads[k])
-  return receipt.sites[k+1]==site&&frame.once(at.block)&&ok&&yes&&call.Op==IRCall&&call.Callee!=0&&
+  once:=frame.once(at.block);repeated:=edge.repeatedCapturedTerminals[at]
+  if once==repeated{return false}
+  if repeated{g:=frame.graph();if g==nil||!g.reachable(at.block)||!g.cyclic[at.block]{return false}}
+  return receipt.sites[k+1]==site&&ok&&yes&&call.Op==IRCall&&call.Callee!=0&&
    len(call.Results)!=0&&load.Op==IRLoad&&len(load.Results)==1&&call.Callee==load.Results[0]&&frame.dominates(edge.graph.loads[k],at)
  }}
  return false
