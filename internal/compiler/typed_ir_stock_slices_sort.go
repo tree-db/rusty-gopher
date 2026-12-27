@@ -174,6 +174,10 @@ func typedIRSlicesBinarySearchActual(s *preparedTypedIRStock,i IRInstr,fn *types
     if !ok{return out,fmt.Errorf("stock BinarySearch requires a checked numeric scalar")}
     switch basic.Kind(){
     case types.Int,types.Int8,types.Int16,types.Int32,types.Int64,types.Uint,types.Uint8,types.Uint16,types.Uint32,types.Uint64,types.Float32,types.Float64:
+    case types.Uintptr:
+        // Numeric uintptr only, with the actual Go word-size evidence.
+        // No pointer conversion, address use or unsafe authority.
+        if p.GoSizes.Sizeof(types.Typ[types.Uintptr])!=8||p.GoSizes.Sizeof(elem)!=8{return out,fmt.Errorf("stock BinarySearch requires checked 64-bit uintptr")}
     default:return out,fmt.Errorf("stock BinarySearch requires a checked numeric scalar")
     }
     args:=[]types.Type{sliceType,elem}
