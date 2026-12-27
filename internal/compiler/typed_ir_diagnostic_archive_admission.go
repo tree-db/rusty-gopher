@@ -40,6 +40,9 @@ type typedIRArchiveAdmissionReport struct{
     ExternalModulePins int `json:"external_module_pins,omitempty"`
     ExternalPackageRows int `json:"external_package_rows,omitempty"`
     TypecheckStarted bool `json:"typecheck_started"`
+    DiagnosticCensusOnly bool `json:"diagnostic_census_only,omitempty"`
+    DiagnosticFocus string `json:"diagnostic_focus,omitempty"`
+    DiagnosticLocalBody bool `json:"diagnostic_local_body,omitempty"`
     DiagnosticCheckedSource *typedIRArchiveDiagnosticCheckedSource `json:"diagnostic_checked_source,omitempty"`
     OwnedSourcePolicy string `json:"owned_source_policy,omitempty"`
     OwnedSourceNativeInputs []typedIRArchivedOwnedNativePackage `json:"owned_source_native_inputs,omitempty"`
