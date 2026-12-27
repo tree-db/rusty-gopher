@@ -38,7 +38,7 @@ func SplitLittle(data []byte, flags uint8)(payload, envelope []byte, err error){
     return data[:end],data[end:len(data)-trailerWidth],nil
 }
 func SplitBig(src []byte, mode uint16)([]byte,[]byte,error){
-    if mode&largeMarker!=largeMarker{return src,nil,nil}
+    if mode&largeMarker!=largeMarker{return src,(nil),(nil)}
     if len(src)<smallWidth{return nil,nil,broken}
     size:=binary.BigEndian.Uint16(src[len(src)-smallWidth:])
     if uint64(size)+smallWidth>uint64(len(src)){return nil,nil,broken}

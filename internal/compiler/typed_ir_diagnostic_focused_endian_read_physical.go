@@ -201,7 +201,15 @@ func (source *typedIRArchiveFocusEndianReadSource) checkedIR(p *IRProgram,b *typ
         return found
     }
     single:=func(q typedIRArchiveFocusEndianAppendOp,id IRValueID)bool{
-        return q.op!=nil&&len(q.op.Results)==1&&q.op.Results[0]==id&&id!=0&&int(id)<len(f.Values)&&q.op.Type==f.Values[id].Type
+        if q.op==nil||len(q.op.Results)!=1||q.op.Results[0]!=id||id==0||int(id)>=len(f.Values){return false}
+        if q.op.Op==IRCall{
+            // Calls carry the actual bound callable signature in Type;
+            // the one evaluated result has that signature's result type.
+            signature,ok:=typeAt(q.op.Type).(*types.Signature)
+            return ok&&types.Identical(signature,source.bound)&&signature.Results().Len()==1&&
+                same(valueType(id),signature.Results().At(0).Type())
+        }
+        return q.op.Type==f.Values[id].Type
     }
     siteRow:=func(q typedIRArchiveFocusEndianAppendOp,value IRValueID,pid IRPlaceID)typedIRArchiveEndianReadPhysicalSite{
         return typedIRArchiveEndianReadPhysicalSite{Block:q.block,Index:q.index,Value:value,Place:pid}
@@ -210,6 +218,7 @@ func (source *typedIRArchiveFocusEndianReadSource) checkedIR(p *IRProgram,b *typ
     expression=func(node ast.Expr,id IRValueID,block IRBlockID,limit int,context ast.Node)(int,bool){
         no:=func()(int,bool){return -1,false}
         if node==nil{return no()}
+        originalNode:=node
         node=ast.Unparen(node)
         q:=producers[id];op:=q.op
         if op==nil||q.block!=block||q.index>=limit||!single(q,id)||usedOps[op]{return no()}
@@ -218,7 +227,7 @@ func (source *typedIRArchiveFocusEndianReadSource) checkedIR(p *IRProgram,b *typ
         nilLiteral:=false
         if ident,ok:=node.(*ast.Ident);ok{nilLiteral=info.Uses[ident]==types.Universe.Lookup("nil")}
         if nilLiteral{
-            if op.Op!=IRZero||op.Span!=p.SpanNode(node)||len(op.Inputs)!=0||len(op.Places)!=0||
+            if op.Op!=IRZero||op.Span!=p.SpanNode(originalNode)||len(op.Inputs)!=0||len(op.Places)!=0||
                 (!same(actual,byteSlice)&&!same(actual,errType))||!useOp(q){return no()}
             return q.index,true
         }
