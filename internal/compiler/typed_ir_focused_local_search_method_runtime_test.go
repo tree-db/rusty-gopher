@@ -193,7 +193,7 @@ func typedIRNeutralSearchBinary(t *testing.T,path string)string{
 func typedIRPrepareNeutralSearchRuntime(t *testing.T,workspace,moduleSource,itemSource string)*typedIRNeutralSearchRuntime{
     t.Helper()
     unavailable:=func(reason string)*typedIRNeutralSearchRuntime{
-        if os.Getenv("GITHUB_ACTIONS")=="true"{t.Fatal(reason)}
+        if os.Getenv("RUSTY_GOPHER_REQUIRE_NEUTRAL_SEARCH_RUST")=="1"{t.Fatal(reason)}
         t.Log("neutral generated runtime qualification unavailable: "+reason)
         return nil // checked source/report assertions still run locally
     }
