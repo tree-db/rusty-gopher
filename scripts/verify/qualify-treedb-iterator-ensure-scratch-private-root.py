@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Fresh actual original ensureScratch private root IR attempt, diagnostic only.
+"""Fresh actual original ensureScratch checked no-cut receiver descriptor IR, diagnostic only.
 Use the earlier exact immutable selected-source setup/roster helpers,
 but independently pin this different root and its complete source sites.
 No ordinary startup, emission, native application or Rust execution.
@@ -154,7 +154,7 @@ def observe_private_root(diagnostics,reject,selection,receipt,report,source):
     if local["status"]=="refused":
         need(isinstance(local["failure"],str) and local["failure"] and
             all(local[k]==0 for k in ("type_rows","blocks","instructions","values","places")) and
-            all(not local.get(k) for k in ("operations","calls","fields","formal_rows","value_rows","place_rows","instruction_rows","returns","slice_element_alias","read_indexes","error_reads")),
+            all(not local.get(k) for k in ("operations","calls","fields","formal_rows","value_rows","place_rows","instruction_rows","returns","slice_element_alias","read_indexes","error_reads","receiver_descriptor")),
             "refused private IR presented phantom physical rows")
         return "original_ensure_scratch_private_root_ir_refused"
     need(local["status"]=="local_ir_checked" and not local.get("failure") and all(type(local[k]) is int and 0<local[k] for k in ("type_rows","blocks","instructions","values","places")) and
@@ -163,10 +163,49 @@ def observe_private_root(diagnostics,reject,selection,receipt,report,source):
         "different actual independently bounded structural IR receipt")
     need(local["calls"]==[],
         "different actual structural IR checked cut target census")
+    descriptor=local["receiver_descriptor"]
+    need(descriptor["emission_authority"] is False and descriptor["source_operations"]==18 and descriptor["descriptor_stores"]==2 and
+         descriptor["conditions"]==3 and descriptor["returns"]==3 and len(descriptor["rows"])==24,
+         "different actual bounded receiver descriptor source operation census")
+    roles={"size_formal":b"size","integer_constant":b"0","integer_comparison":None,"field_read":None,"field_write":b"s.keyScratch",
+           "allocated_empty_descriptor":b"[]byte{}","nil_descriptor":b"nil","descriptor_capacity":b"cap(s.keyScratch)",
+           "allocate_descriptor":b"make([]byte, size)","resize_descriptor":b"s.keyScratch[:size]","conditional_branch":None,"return_descriptor":None}
+    counts=Counter(row["role"] for row in descriptor["rows"])
+    need(counts=={"size_formal":4,"integer_constant":1,"integer_comparison":2,"field_read":4,"field_write":2,
+                   "allocated_empty_descriptor":1,"nil_descriptor":1,"descriptor_capacity":1,"allocate_descriptor":1,"resize_descriptor":1,
+                   "conditional_branch":3,"return_descriptor":3},"different exact source descriptor role roster")
+    instruction={(r["block"],r["index"]):r for r in local["instruction_rows"]}
+    values={r["id"]:r for r in local["value_rows"]}
+    places={r["id"]:r for r in local["place_rows"]}
+    returns={r["block"]:r for r in local["returns"]}
+    seen=set()
+    for row in descriptor["rows"]:
+        span=row["source"];a,b=span["go_start"],span["go_end"];key=(a,b,row["role"])
+        need(span["known"] is True and root["go_start"]<=a<b<=root["go_end"] and key not in seen and row.get("value") in values,
+             "different actual independently selected descriptor extent and value")
+        seen.add(key);text=raw[a:b]
+        if roles[row["role"]] is not None:need(text==roles[row["role"]],"different independently pinned descriptor expression bytes")
+        if row["role"]=="integer_comparison":need(text in (b"size == 0",b"cap(s.keyScratch) < size"),"different actual checked original comparison")
+        if row["role"]=="field_read":need(text in (b"s.keyScratch",b"s.fixedScratch"),"different actual checked original direct field read")
+        if row["role"]=="conditional_branch":
+            need(text.startswith(b"if ") and (row["block"],row["instruction"]) not in instruction,"different actual checked original branch")
+        elif row["role"]=="return_descriptor":
+            need(text in (b"return []byte{}",b"return nil",b"return s.keyScratch") and returns[row["block"]]["inputs"]==[row["value"]] and
+                 returns[row["block"]]["use_result_slots"] is False,"different actual original sampled descriptor return")
+        else:
+            op=instruction[(row["block"],row["instruction"])]
+            if row["role"]=="field_write":
+                need(op["op"]=="store" and op["inputs"]==[row["value"]] and op["places"]==[row["place"]] and
+                     places[row["place"]]["span"]==span,"different actual original descriptor store")
+            else:
+                need(op["results"]==[row["value"]] and values[row["value"]]["span"]==span,"different actual sampled descriptor producer")
+    need(local["operations"].get("make")==1 and local["operations"].get("slice_view")==1 and local["operations"].get("cap")==1 and
+         local["operations"].get("store")==2 and local["operations"].get("composite")==1,"different independent physical descriptor operation census")
+    report["descriptor_proof"]=descriptor
     report["local_ir"]={k:local[k] for k in ("type_rows","blocks","instructions","values","places","operations")}
     report["local_ir"]["formal_rows"]=local["formal_rows"]
     report["local_ir"]["returns"]=local["returns"]
-    report["local_ir"]["slice_and_store_rows"]=[r for r in local["instruction_rows"] if r["op"] in ("store","slice_view","make_slice","cap")]
+    report["local_ir"]["slice_and_store_rows"]=[r for r in local["instruction_rows"] if r["op"] in ("store","slice_view","make","cap")]
     report["local_ir"]["fields"]=local["fields"]
     return "original_ensure_scratch_private_root_ir_checked"
 
@@ -320,13 +359,13 @@ def main():
         full_custody(source,receipt)
         need(verify_selected_local_tree(source,report["selection"]["local_source_pins"])==report["selected_local_tree"],
             "changed actual selected source after private root observation")
-        return 0
+        return int(report["outcome"]!="original_ensure_scratch_private_root_ir_checked")
     except (ProbeError,OSError,ValueError,KeyError,subprocess.TimeoutExpired,zipfile.BadZipFile,RuntimeError) as error:
         report["outcome"]="probe_integrity_or_operation_failure";report["first_reason"]=str(error)
         return exit_code
     finally:
         result=out/"RESULT.json";result.write_text(json.dumps(report,sort_keys=True,indent=2)+"\n")
         print(json.dumps({k:report.get(k) for k in ("outcome","first_reason","first_reject","compiler_stage","diagnostics_sha256",
-            "checked_source","focus","local_status","local_failure","local_ir","selected_local_tree","native_original_executed","rust_application_built_or_executed")}
+            "checked_source","focus","local_status","local_failure","local_ir","descriptor_proof","selected_local_tree","native_original_executed","rust_application_built_or_executed")}
             |{"result_sha256":sha(result.read_bytes())},sort_keys=True))
 if __name__=="__main__":sys.exit(main())
