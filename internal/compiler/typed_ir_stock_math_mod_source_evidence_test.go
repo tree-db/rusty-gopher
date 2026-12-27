@@ -33,7 +33,13 @@ func main(){row(-13.75,2.25)}
         []types.Type{types.Typ[types.Float64],types.Typ[types.Float64]},[]types.Type{types.Typ[types.Float64]}){
         t.Fatal("different actual checked Mod signature")
     }
-    sites,discarded:=0,0
+    source:=p.SourcePackage(1)
+    if source==nil||source.Type==nil{t.Fatal("missing actual ordinary source package")}
+    rowFn,rowOK:=source.Type.Scope().Lookup("row").(*types.Func)
+    residualFn,residualOK:=source.Type.Scope().Lookup("residual").(*types.Func)
+    named,namedOK:=source.Type.Scope().Lookup("value").(*types.TypeName)
+    if !rowOK||!residualOK||!namedOK||rowFn.Pkg()!=source.Type||residualFn.Pkg()!=source.Type||named.Pkg()!=source.Type{t.Fatal("different actual source declaration identities")}
+    rowResult,rowDiscard,residualResult:=0,0,0
     for _,f:=range p.Functions{for _,block:=range f.Blocks{for _,i:=range block.Instrs{
         if i.Symbol==0||int(i.Symbol)>=len(p.Symbols)||p.Symbols[i.Symbol].Object!=public{continue}
         if i.Op!=IRCall||i.Callee!=0||i.Receiver!=IRReceiverNone||len(i.Inputs)!=2||len(i.Results)>1||i.Type==0||int(i.Type)>=len(p.Types){
@@ -48,9 +54,23 @@ func main(){row(-13.75,2.25)}
             ty:=f.Values[id].Type
             if ty==0||int(ty)>=len(p.Types)||!types.Identical(p.Types[ty].Go,types.Typ[types.Float64]){t.Fatal("different actual Mod float carrier")}
         }
-        if len(i.Results)==0{discarded++};sites++
+        if f.Instance==0||f.Symbol==0||int(f.Symbol)>=len(p.Symbols)||p.Function(f.Symbol)!=f{t.Fatal("missing actual bound Mod caller frame")}
+        instance:=b.Graph.Instance(f.Instance)
+        if instance==nil||instance.External||instance.Package!=source||b.functions[f.Instance]!=f.Symbol||
+            f.Signature==0||int(f.Signature)>=len(p.Types)||instance.Signature==nil||p.Types[f.Signature].Go==nil||!types.Identical(instance.Signature,p.Types[f.Signature].Go){
+            t.Fatal("different actual concrete Mod caller frame")
+        }
+        switch instance.Origin{
+        case rowFn:
+            if len(instance.Args)!=0{t.Fatal("ordinary row acquired unexpected concrete type arguments")}
+            if len(i.Results)==0{rowDiscard++}else{rowResult++}
+        case residualFn:
+            if len(instance.Args)!=1||instance.Args[0]==nil||!types.Identical(instance.Args[0],named.Type())||len(i.Results)!=1{t.Fatal("different actual residual[value] Mod result site",instance.Args)}
+            residualResult++
+        default:t.Fatal("unexpected actual Mod caller instance",instance.Origin)
+        }
     }}}
-    if sites!=3||discarded!=1{t.Fatal("different actual direct/generic/discard Mod census",sites,discarded)}
+    if rowResult!=1||rowDiscard!=1||residualResult!=1{t.Fatal("different actual per-instance direct/generic/discard Mod census",rowResult,rowDiscard,residualResult)}
 
     // Existing pure Math source proof establishes the already-owned
     // leaf roots and normalize source. It is used only for physical
