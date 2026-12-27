@@ -28,6 +28,9 @@ type typedIRErrorsJoinSite struct {
 }
 
 func typedIRErrorsJoinPrepareOrdinary(p *IRProgram)(*typedIRInterfacePlanner,*preparedTypedIRStock,error){
+    return typedIRErrorsJoinPrepareOrdinaryObserved(p,nil)
+}
+func typedIRErrorsJoinPrepareOrdinaryObserved(p *IRProgram,observe func(*typedIRInterfacePlanner,*preparedTypedIRStock)error)(*typedIRInterfacePlanner,*preparedTypedIRStock,error){
     b,e:=prepareTypedIRReachableFunctions(p);if e!=nil||b==nil||b.Graph==nil{return nil,nil,fmt.Errorf("actual ordinary function graph: %v",e)}
     var planner *typedIRInterfacePlanner
     var stock *preparedTypedIRStock
@@ -45,7 +48,8 @@ func typedIRErrorsJoinPrepareOrdinary(p *IRProgram)(*typedIRInterfacePlanner,*pr
             continue
         }
         planner,e=inventory.finish();if e!=nil{return nil,nil,e}
-        stock,e=prepareTypedIRStock(planner,b);if e!=nil{return nil,nil,e}
+        stock,e=prepareTypedIRStockWithStringIndexDiscovery(planner,b,true);if e!=nil{return nil,nil,e}
+        if observe!=nil{if e=observe(planner,stock);e!=nil{return nil,nil,e}}
         roots,e=planner.dynamicMethodRoots();if e!=nil{return nil,nil,e}
         beforeInstances,beforeClosures=len(b.Graph.Instances()),len(b.Graph.Closures())
         if e=b.Graph.AddRoots(roots);e!=nil{return nil,nil,e}

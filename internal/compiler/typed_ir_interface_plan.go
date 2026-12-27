@@ -436,5 +436,10 @@ func (q *typedIRInterfacePlanner) bindDynamicMethods(b *typedIRInstanceBindings)
             q.methodSymbols[m.Selection]=sym
         }
     }
+    // A discovery-only String Index plan cannot own imports or emit
+    // until this actual final no-growth dynamic method table is bound.
+    if q.stock!=nil&&q.stock.stringIndex!=nil{
+        if err:=q.stock.stringIndex.sealSourceUses();err!=nil{return err}
+    }
     return nil
 }
