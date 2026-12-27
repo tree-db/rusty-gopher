@@ -142,3 +142,42 @@ func main(){println(guarded(nil,nil))}
     compare.Token=token.EQL
     if verifyErr!=nil||accepted||!prove()||verifyTypedIR(p)!=nil{t.Fatal("verifier-valid different guard comparison retained authority",verifyErr)}
 }
+
+func TestTypedIRFocusedScalarStockActualSelectedBytesProfile(t *testing.T){
+    if runtime.Version()!="go1.26.3"||runtime.GOOS!="linux"||runtime.GOARCH!="amd64"{t.Skip("requires pinned Linux archive source selection")}
+    p,_:=typedIRBytesBoundarySourceProgram(t,`package main
+import ("bytes";"encoding/binary")
+func main(){a:=[]byte{1,2};println(bytes.Compare(a,a),binary.LittleEndian.Uint16(a))}
+`)
+    actual:=p.StockProfile
+    if actual==nil{t.Fatal("missing actual ordinary selected stock source profile")}
+    env:=typedIRGoEnvironment{GOROOT:actual.GoRoot,GOVERSION:actual.GoVersion,GOOS:actual.GoOS,GOARCH:actual.GoArch,
+        GOAMD64:"v1",CGO_ENABLED:"0",GOFIPS140:"off",GOPROXY:"off",GONOPROXY:"none",GOSUMDB:"off",GOVCS:"*:off",
+        GOMODCACHE:t.TempDir(),GOCACHE:t.TempDir()}
+    rows:=map[string]typedIRSelectedListPackage{}
+    for _,name:=range []string{"encoding/binary","bytes","internal/bytealg"}{
+        pkg,ok:=actual.packages[name];if !ok{t.Fatal("missing actual selected stock source row",name)}
+        rows[name]=typedIRSelectedListPackage{GoPackage:pkg,CompiledGoFiles:append([]string(nil),actual.compiledGoFiles[name]...)}
+    }
+    profile:=typedIRFocusedLocalFragmentProfile(env,rows)
+    if profile==nil{t.Fatal("missing private selected stock metadata")}
+    if _,e:=authenticateTypedIRBytesSource(profile);e!=nil{t.Fatal("actual selected bytes metadata did not authenticate",e)}
+    for _,name:=range []string{"bytes","internal/bytealg"}{
+        selected:=rows[name]
+        delete(rows,name)
+        absent:=typedIRFocusedLocalFragmentProfile(env,rows)
+        if absent==nil{t.Fatal("endian-only private profile unexpectedly refused")}
+        if _,ok:=absent.packages[name];ok{t.Fatal("absent selected package metadata synthesized",name)}
+        if _,e:=authenticateTypedIRBytesSource(absent);e==nil{t.Fatal("incomplete selected bytes metadata authenticated",name)}
+        selected.Standard=false
+        rows[name]=selected
+        untrusted:=typedIRFocusedLocalFragmentProfile(env,rows)
+        if untrusted==nil{t.Fatal("endian-only private profile unexpectedly refused")}
+        if _,ok:=untrusted.packages[name];ok{t.Fatal("nonstandard selected metadata retained",name)}
+        if _,e:=authenticateTypedIRBytesSource(untrusted);e==nil{t.Fatal("nonstandard selected bytes metadata authenticated",name)}
+        selected.Standard=true
+        rows[name]=selected
+        restored:=typedIRFocusedLocalFragmentProfile(env,rows)
+        if _,e:=authenticateTypedIRBytesSource(restored);e!=nil{t.Fatal("restored exact selected metadata refused",name,e)}
+    }
+}
