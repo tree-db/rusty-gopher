@@ -93,7 +93,7 @@ func prepareTypedIRRegionImmediateClosures(b *typedIRInstanceBindings)(*typedIRR
     if positions:=retainedFrame.inputUses[value];len(positions)==1&&!retainedFrame.nonInput[value]{
      actualCall,exists:=retainedFrame.instruction(positions[0])
      if !exists{return nil,false}
-     if actualCall.Op==IRCall&&actualCall.Callee==0{
+     if actualCall.Op==IRCall{
       expr,source,_,ok:=ix.base.sourceLookup(ctor.Span,func(e ast.Expr)bool{_,yes:=e.(*ast.FuncLit);return yes})
       if !ok||source!=ix.base.source{return nil,false}
       literal:=expr.(*ast.FuncLit)

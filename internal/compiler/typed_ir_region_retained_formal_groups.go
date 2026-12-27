@@ -16,6 +16,7 @@ type typedIRRetainedFormalTransferGroup struct{
  signature *types.Signature
  formal IRSymbolID
  argument int
+ helperMethod bool
  frame *typedIRRetainedMethodFrame
  source *Package
  origin *types.Func
@@ -24,29 +25,29 @@ type typedIRRetainedFormalTransferGroup struct{
  lexical map[*ast.Ident]bool
 }
 
-func(x *typedIRRetainedFormalTransferIndex) registerDirectGroup(caller *typedIRRetainedMethodFrame,helper,target *IRFunction,sig *types.Signature,source *Package,origin *types.Func,sourceUse *ast.Ident,argument int,load,invocation typedIRStaticCallablePosition)(*typedIRRetainedFormalTransfer,bool){
+func(x *typedIRRetainedFormalTransferIndex) registerDirectGroup(caller *typedIRRetainedMethodFrame,helper,target *IRFunction,sig *types.Signature,source *Package,origin *types.Func,sourceUse *ast.Ident,argument int,load,invocation,reference typedIRStaticCallablePosition,helperMethod bool)(*typedIRRetainedFormalTransfer,bool){
  if x==nil||x.frame==nil||x.bindings==nil||caller==nil||caller.index==nil||caller.census==nil||
     caller.index.bindings!=x.bindings||helper==nil||target==nil||sig==nil||source==nil||source.Info==nil||
     origin==nil||sourceUse==nil||source.Info.Uses[sourceUse]!=origin||argument<0||argument>=len(helper.Params){return nil,false}
  owner:=caller.index.f
- site:=typedIRParentRegionSite{owner,invocation.block,invocation.index}
+ site:=typedIRParentRegionSite{owner,reference.block,reference.index}
  if owner==nil||!x.actualReference(helper,site){return nil,false}
  frame:=x.frame(helper)
  if frame==nil||frame.index==nil||frame.index.f!=helper||frame.census!=caller.census{return nil,false}
  if x.groups==nil{x.groups=map[*IRFunction]*typedIRRetainedFormalTransferGroup{}}
  group:=x.groups[helper]
  if group==nil{
-  formal,ok:=x.formalRoot(frame,sig,argument)
+  formal,ok:=x.formalRootWithReceiver(frame,sig,argument,helperMethod)
   if !ok||formal==nil{return nil,false}
   graph,ok:=frame.walkCallableStorage(formal,target,sig,typedIRRetainedMaterializedInvocation,nil)
   if !ok||graph==nil||graph.transfer!=nil||len(graph.storage)==0||len(graph.calls)==0{return nil,false}
-  group=&typedIRRetainedFormalTransferGroup{helper:helper,target:target,signature:sig,formal:formal.slot,argument:argument,
+  group=&typedIRRetainedFormalTransferGroup{helper:helper,target:target,signature:sig,formal:formal.slot,argument:argument,helperMethod:helperMethod,
    frame:frame,source:source,origin:origin,graph:graph,incoming:map[typedIRParentRegionSite]*typedIRRetainedFormalTransfer{},lexical:map[*ast.Ident]bool{}}
   x.groups[helper]=group
  // The initial no-environment literal family retains one actual
  // incoming sample. Only the already checked method family admits a
  // multi-incoming homogeneous target group.
- }else if x.literal||group.helper!=helper||group.target!=target||group.frame!=frame||group.source!=source||group.origin!=origin||
+ }else if x.literal||group.helperMethod!=helperMethod||group.helper!=helper||group.target!=target||group.frame!=frame||group.source!=source||group.origin!=origin||
     group.argument!=argument||group.formal!=helper.Params[argument]||!types.Identical(group.signature,sig)||group.graph==nil{
   return nil,false
  }
@@ -54,7 +55,7 @@ func(x *typedIRRetainedFormalTransferIndex) registerDirectGroup(caller *typedIRR
  // original lexical use in this first bounded group. Each source
  // identifier is the actual independently selected private helper use.
  if group.incoming[site]!=nil||group.lexical[sourceUse]{return nil,false}
- edge:=&typedIRRetainedFormalTransfer{caller:owner,helper:helper,load:load,call:invocation,
+ edge:=&typedIRRetainedFormalTransfer{caller:owner,helper:helper,load:load,call:invocation,reference:reference,helperMethod:helperMethod,
   formal:group.formal,argument:argument,graph:group.graph,group:group,sourceUse:sourceUse}
  group.incoming[site]=edge;group.lexical[sourceUse]=true
  return edge,true
@@ -84,11 +85,16 @@ func(x *typedIRRetainedFormalTransferIndex) completeDirectGroups()bool{
    edge:=group.incoming[site]
    if edge==nil||edge.group!=group||edge.graph!=group.graph||edge.helper!=helper||edge.caller!=site.f||
       edge.formal!=group.formal||edge.argument!=group.argument||edge.sourceUse==nil||!group.lexical[edge.sourceUse]||
-      edge.call!=(typedIRStaticCallablePosition{site.b,site.j})||site.f==nil||site.b==0||
-      int(site.b)>=len(site.f.Blocks)||site.f.Blocks[site.b].ID!=site.b||
+      edge.reference!=(typedIRStaticCallablePosition{site.b,site.j})||edge.helperMethod!=group.helperMethod||
+      site.f==nil||site.b==0||int(site.b)>=len(site.f.Blocks)||site.f.Blocks[site.b].ID!=site.b||
       site.j<0||site.j>=len(site.f.Blocks[site.b].Instrs){return false}
    i:=site.f.Blocks[site.b].Instrs[site.j]
-   if i.Op!=IRCall||i.Callee!=0||i.Symbol!=helper.Symbol{return false}
+   if edge.helperMethod{
+    if i.Op!=IRMethodRef||i.Symbol!=helper.Symbol||len(i.Results)!=1||
+       edge.call.block!=site.b||edge.call.index<0||edge.call.index>=len(site.f.Blocks[site.b].Instrs){return false}
+    call:=site.f.Blocks[edge.call.block].Instrs[edge.call.index]
+    if call.Op!=IRCall||call.Callee!=i.Results[0]||call.Symbol!=0{return false}
+   }else if edge.call!=edge.reference||i.Op!=IRCall||i.Callee!=0||i.Symbol!=helper.Symbol{return false}
   }
  }
  return true

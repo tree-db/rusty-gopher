@@ -92,7 +92,9 @@ func(x *typedIRExplicitReceiverStorage) value(expr ast.Expr,id IRValueID,want ty
  }
  switch a:=bare.(type){
  case *ast.CompositeLit:return x.composite(a,false,op,want,at,depth+1)
- case *ast.BinaryExpr:return x.shortCircuit(a,op,want,at,depth+1)
+ case *ast.BinaryExpr:
+  if a.Op==token.LAND||a.Op==token.LOR{return x.shortCircuit(a,op,want,at,depth+1)}
+  return x.integerBinaryValue(a,op,want,at,depth+1)
  case *ast.Ident,*ast.SelectorExpr,*ast.StarExpr,*ast.IndexExpr:
   expected:=IRLoad
   if i,ok:=a.(*ast.IndexExpr);ok{
@@ -102,6 +104,11 @@ func(x *typedIRExplicitReceiverStorage) value(expr ast.Expr,id IRValueID,want ty
   if op.Op!=expected||!typedIRRetainedPlainLocalEffect(op)||op.Symbol!=0||len(op.Inputs)!=0||len(op.Places)!=1{return false}
   return x.place(bare,op.Places[0],want,at,depth+1)
  case *ast.CallExpr:
+  // The canonical allocation builtin is a checked value producer,
+  // not a generated function call. Its type or initializer form is
+  // independently authenticated; the complete physical/source event
+  // window still accounts for the actual IRNew occurrence.
+  if op.Op==IRNew{return x.newBuiltinValue(a,op,want,at,depth+1)}
   // The existing direct generated helper proof independently binds a
   // computed *whole* receiver (not a storage projection) to its actual
   // source checked target. No opaque callable or storage fallback.
@@ -120,6 +127,87 @@ func(x *typedIRExplicitReceiverStorage) value(expr ast.Expr,id IRValueID,want ty
  }
  return false
 }
+// The actual ordinary integer expression uses the checked operator and
+// its two original sampled operands. The lowerer evaluates left then
+// right, contextualizes at most one ordinary operand (a shift keeps its
+// original integer count type), and only then emits the physical binary
+// result. Reuse the original source/assignment proof and retain this
+// ordering; a same-type SSA or commutative arithmetic substitution is
+// not an authenticated original source operand.
+func(x *typedIRExplicitReceiverStorage) integerBinaryValue(expr *ast.BinaryExpr,op IRInstr,want types.Type,at typedIRStaticCallablePosition,depth int)bool{
+ integer:=func(t types.Type)bool{if t==nil{return false};b,ok:=types.Unalias(t).Underlying().(*types.Basic);return ok&&b.Info()&types.IsInteger!=0}
+ if x==nil||expr==nil||depth>64||op.Op!=IRBinary||op.Token!=expr.Op||op.Symbol!=0||
+    len(op.Inputs)!=2||len(op.Results)!=1||len(op.Places)!=0||!integer(want){return false}
+ plain:=op;plain.Token=token.ILLEGAL
+ if !typedIRRetainedPlainLocalEffect(plain)||!typedIRMethodSiteIdentical(typedIRMethodSiteType(x.p,op.Type),want){return false}
+ switch expr.Op{
+ case token.ADD,token.SUB,token.MUL,token.QUO,token.REM,token.AND,token.OR,token.XOR,token.AND_NOT,token.SHL,token.SHR:
+ default:return false
+ }
+ rightType:=want
+ if expr.Op==token.SHL||expr.Op==token.SHR{
+  rightType=x.actual(expr.Y)
+  if !integer(rightType){return false}
+ }
+ exprs:=[]ast.Expr{expr.X,expr.Y};typesWant:=[]types.Type{want,rightType}
+ originalAfter:=x.after;defer func(){x.after=originalAfter}()
+ var roots []typedIRStaticCallablePosition
+ var converted []typedIRStaticCallablePosition
+ for k,arg:=range exprs{
+  actual:=x.actual(arg)
+  if !integer(actual){return false}
+  // Match the actual contextualBinary lowerer: nonshift operands
+  // differ only by the original unchecked/constant contextual type;
+  // a shift's real right operand is never normalized to the result.
+  if !typedIRMethodSiteIdentical(actual,typesWant[k])&&
+     (!irIsUntyped(actual)||!types.AssignableTo(actual,typesWant[k])){return false}
+  original,ok:=x.assignedValue(arg,x.p.SpanNode(arg),op.Inputs[k],typesWant[k],at,depth,true)
+  if !ok{return false}
+  physical:=x.index.positions[original]
+  if physical.block!=at.block||!x.index.dominates(physical,at)||
+     len(roots)!=0&&!x.index.dominates(roots[len(roots)-1],physical){return false}
+  roots=append(roots,physical);x.after=physical
+  if original!=op.Inputs[k]{converted=append(converted,x.index.positions[op.Inputs[k]])}
+ }
+ if len(converted)>1{return false}
+ // The existing source value/footprint receipt owns every physical
+ // original producer. Independently require any contextual conversion
+ // after both origin results and immediately before the binary op.
+ next:=roots[1].index+1
+ for _,p:=range converted{
+  if p.block!=at.block||p.index!=next{return false};next++
+ }
+ return next==at.index
+}
+
+// Go's checked new(T) has a syntactic type operand and zero evaluated
+// inputs; Go 1.26 new(expr) has exactly one original initializer whose
+// checked/default type is the pointee. Reuse the physical assignment
+// and source-value proof for that actual sampled initializer, not an
+// opcode/type-only allocation authority.
+func(x *typedIRExplicitReceiverStorage) newBuiltinValue(call *ast.CallExpr,op IRInstr,want types.Type,at typedIRStaticCallablePosition,depth int)bool{
+ if x==nil||call==nil||want==nil||depth>64||call.Ellipsis.IsValid()||len(call.Args)!=1||op.Op!=IRNew||
+    !typedIRRetainedPlainLocalEffect(op)||op.Symbol==0||int(op.Symbol)>=len(x.p.Symbols)||
+    len(op.Results)!=1||len(op.Places)!=0||!typedIRMethodSiteIdentical(typedIRMethodSiteType(x.p,op.Type),want){return false}
+ fun,ok:=ast.Unparen(call.Fun).(*ast.Ident)
+ if !ok{return false}
+ canonical:=types.Universe.Lookup("new")
+ row:=x.p.Symbols[op.Symbol]
+ if canonical==nil||x.source.Info.Uses[fun]!=canonical||row.Kind!=IRSymbolBuiltin||row.Object!=canonical{return false}
+ ptr,ok:=types.Unalias(want).Underlying().(*types.Pointer)
+ if !ok{return false}
+ arg:=ast.Unparen(call.Args[0]);tv,known:=x.source.Info.Types[arg]
+ if !known||tv.Type==nil{return false}
+ checked,err:=x.b.Graph.ActualType(x.f.Instance,tv.Type)
+ if err!=nil||checked==nil{return false}
+ if tv.IsType(){return len(op.Inputs)==0&&typedIRMethodSiteIdentical(checked,ptr.Elem())}
+ if !tv.IsValue()||len(op.Inputs)!=1{return false}
+ if irIsUntyped(checked){checked=types.Default(checked)}
+ if checked==nil||!typedIRMethodSiteIdentical(checked,ptr.Elem()){return false}
+ _,ok=x.assignedValue(call.Args[0],x.p.SpanNode(call.Args[0]),op.Inputs[0],ptr.Elem(),at,depth,true)
+ return ok
+}
+
 // Map indexing lowers an implicit assignment of the checked key. A
 // distinct defined array and its assignable unnamed array key have
 // equal underlying comparable shape, but the checked source object
@@ -177,7 +265,7 @@ func(x *typedIRExplicitReceiverStorage) placeEnd(expr ast.Expr,id IRPlaceID,want
  case *ast.SelectorExpr:
   selection:=x.source.Info.Selections[a]
   if selection==nil||selection.Kind()!=types.FieldVal||len(selection.Index())!=1||pl.Kind!=IRPlaceField||pl.Symbol!=0||pl.Index!=0||
-     len(pl.Field)!=1||pl.Field[0]!=selection.Index()[0]||pl.Parent==0||pl.Base!=0{return fail()}
+     len(pl.Field)!=1||pl.Field[0]!=selection.Index()[0]{return fail()}
   t:=x.actual(a.X);if t==nil{return fail()}
   recordType:=t
   ptr,indirect:=types.Unalias(t).Underlying().(*types.Pointer)
@@ -185,9 +273,18 @@ func(x *typedIRExplicitReceiverStorage) placeEnd(expr ast.Expr,id IRPlaceID,want
   record,ok:=types.Unalias(recordType).Underlying().(*types.Struct)
   if !ok||pl.Field[0]<0||pl.Field[0]>=record.NumFields()||record.Field(pl.Field[0]).Name()!=selection.Obj().Name()||
      !typedIRMethodSiteIdentical(record.Field(pl.Field[0]).Type(),want){return fail()}
-  if indirect{return x.derefEnd(a.X,a,pl.Parent,t,before,depth+1)}
-  if !x.source.Info.Types[ast.Unparen(a.X)].Addressable(){return fail()}
-  return x.placeEnd(a.X,pl.Parent,t,before,depth+1)
+  if indirect{
+   if pl.Parent==0||pl.Base!=0{return fail()}
+   return x.derefEnd(a.X,a,pl.Parent,t,before,depth+1)
+  }
+  if x.source.Info.Types[ast.Unparen(a.X)].Addressable(){
+   if pl.Parent==0||pl.Base!=0{return fail()}
+   return x.placeEnd(a.X,pl.Parent,t,before,depth+1)
+  }
+  // A temporary record is sampled as its actual checked aggregate
+  // SSA value. It is not a fabricated addressable parent Place.
+  if pl.Parent!=0||pl.Base==0||!x.value(a.X,pl.Base,t,before,depth+1,true){return fail()}
+  return x.index.positions[pl.Base],true
  case *ast.IndexExpr:
   if pl.Kind!=IRPlaceIndex||pl.Symbol!=0||len(pl.Field)!=0||pl.Index==0{return fail()}
   t:=x.actual(a.X);key:=typedIRMethodSiteValueType(x.p,x.f,pl.Index)
@@ -200,10 +297,18 @@ func(x *typedIRExplicitReceiverStorage) placeEnd(expr ast.Expr,id IRPlaceID,want
   baseEnd:=originalAfter;mapIndex:=false
   switch base:=types.Unalias(t).Underlying().(type){
   case *types.Array:
-   if !typedIRMethodSiteIdentical(base.Elem(),want)||!exactIntegerIndex()||pl.Parent==0||pl.Base!=0||
-      !x.source.Info.Types[ast.Unparen(a.X)].Addressable(){return fail()}
-   var ok bool;baseEnd,ok=x.placeEnd(a.X,pl.Parent,t,before,depth+1)
-   if !ok{return fail()}
+   if !typedIRMethodSiteIdentical(base.Elem(),want)||!exactIntegerIndex(){return fail()}
+   if x.source.Info.Types[ast.Unparen(a.X)].Addressable(){
+    if pl.Parent==0||pl.Base!=0{return fail()}
+    var ok bool;baseEnd,ok=x.placeEnd(a.X,pl.Parent,t,before,depth+1)
+    if !ok{return fail()}
+   }else{
+    // The actual temporary array base is evaluated before the
+    // index. Retain its independently checked source producer and
+    // the same strict later bound for the original index.
+    if pl.Parent!=0||pl.Base==0||!x.value(a.X,pl.Base,t,before,depth+1,true){return fail()}
+    baseEnd=x.index.positions[pl.Base]
+   }
   case *types.Pointer:
    arr,ok:=types.Unalias(base.Elem()).Underlying().(*types.Array)
    if !ok||!typedIRMethodSiteIdentical(arr.Elem(),want)||!exactIntegerIndex()||pl.Parent==0||pl.Base!=0{return fail()}
