@@ -276,7 +276,13 @@ func typedIRArchiveRootMapIRProof(s *typedIRArchiveFocusRootCutPlan,p *IRProgram
         len(mp.op.Places)!=0||!same(gt(mp.op.Type),ref.Signature)||!mark(mp){return fail("actual sampled pointer cut method")}
     methodMeta:=mp.op;methodMeta.Symbol=0;methodMeta.Instance=0;methodMeta.Receiver=IRReceiverNone;if !plainOp(methodMeta){return fail("exact physical cut method metadata")}
     recv:=mp.op.Inputs[0]
-    if _,ok:=loadVar(recv,ast.Unparen(m.method.X),m.elementLocal,false,cutRet,-1,mp.index);!ok{return fail("actual map element sampled receiver")}
+    // The ordinary checked bound-method lowerer samples its actual
+    // receiver place at the whole callable selector span; the place
+    // itself retains the direct element identifier source span.
+    recvPoint,ok:=exactPoint(recv,m.method,IRLoad,cutRet,-1,mp.index)
+    if !ok||!plainOp(recvPoint.op)||len(recvPoint.op.Inputs)!=0||len(recvPoint.op.Places)!=1||
+        !slot(recvPoint.op.Places[0],m.elementLocal,p.SpanNode(ast.Unparen(m.method.X)),false)||
+        !same(vt(recv),m.elementLocal.Type())||!mark(recvPoint){return fail("actual map element sampled receiver")}
     after=mp.index
     for j,x:=range m.cut.Args{
         n,ok:=loadVar(cp.op.Inputs[j],ast.Unparen(x),sig.Params().At(j),false,cutRet,after,cp.index)
