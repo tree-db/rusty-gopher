@@ -172,7 +172,14 @@ func main() {
     // a later compiler; record that as a capability change rather than
     // preserving a test-specific refusal as a permanent requirement.
     output:=filepath.Join(t.TempDir(),"generated")
+    defer func(){
+        v:=recover()
+        if v==nil{return}
+        refusal,ok:=v.(Reject)
+        if !ok{panic(v)}
+        if refusal.Code!="typed-ir-unsupported"||refusal.Detail==""{t.Fatalf("different actual source diagnostic: %+v",refusal)}
+        t.Logf("actual ordinary source emission refusal after exact typed scalar call census: %+v",refusal)
+    }()
     status:=runTypedIR(dir,".",output,"none","","omit")
-    if status==0{t.Fatal("ordinary scalar BinarySearch source emission now succeeds; reassess baseline")}
-    t.Log("actual ordinary source emission refused after exact typed scalar call census:",status,"no native or Rust application run")
+    t.Fatalf("ordinary scalar BinarySearch source emission did not return the expected typed compiler refusal: status %d",status)
 }
