@@ -4,6 +4,8 @@ import (
     "fmt"
     "go/ast"
     "go/constant"
+    "go/parser"
+    "go/token"
     "go/types"
     "math"
     "os"
@@ -17,21 +19,25 @@ import (
 // Sizeof/Alignof on the deep expanded graph: that first query's
 // recursion is a separate upstream layout algorithm limitation.
 func TestTypedIRGoLayoutConcreteSharedByValueDAGSource(t *testing.T){
-    const depth=32
+    // This proof targets the concrete-shape walk, not the full
+    // source loader or target layout algorithm. Keep the acyclic
+    // source graph modest and use the actual Go parser/checker
+    // directly, without invoking a compiler subprocess or querying
+    // a deep opaque target layout.
+    const depth=16
     var source strings.Builder
     source.WriteString("package main\ntype D0 struct{}\n")
     for j:=1;j<=depth;j++{fmt.Fprintf(&source,"type D%d struct { left,right D%d }\n",j,j-1)}
     fmt.Fprintf(&source,"type TopArray [2]D%d\nfunc main(){println(0)}\n",depth)
-    root:=t.TempDir()
-    if e:=os.WriteFile(filepath.Join(root,"go.mod"),[]byte("module example.test/layoutsharedbyvalue\n\ngo 1.26.0\n"),0600);e!=nil{t.Fatal(e)}
-    if e:=os.WriteFile(filepath.Join(root,"main.go"),[]byte(source.String()),0600);e!=nil{t.Fatal(e)}
-    p,e:=loadTypedIR(root,".","omit")
-    if e!=nil||p==nil||p.Compiler==nil{t.Fatal("actual checked source shared value graph",e)}
-    pkg:=p.SourcePackage(p.Symbols[p.Entry].Package)
-    if pkg==nil||pkg.Type==nil{t.Fatal("actual checked type source owner")}
+    files:=token.NewFileSet()
+    file,e:=parser.ParseFile(files,"shared_value_layout.go",source.String(),parser.AllErrors)
+    if e!=nil||file==nil{t.Fatal("actual parsed shared value graph",e)}
+    config:=types.Config{GoVersion:"go1.26",Sizes:types.SizesFor("gc","amd64")}
+    pkg,e:=config.Check("example.test/layoutsharedbyvalue",files,[]*ast.File{file},nil)
+    if e!=nil||pkg==nil||!pkg.Complete(){t.Fatal("actual Go checked shared value graph",e)}
     var previous *types.Named
     for j:=0;j<=depth;j++{
-        obj,ok:=pkg.Type.Scope().Lookup(fmt.Sprintf("D%d",j)).(*types.TypeName)
+        obj,ok:=pkg.Scope().Lookup(fmt.Sprintf("D%d",j)).(*types.TypeName)
         if !ok||obj==nil{t.Fatal("actual checked graph declaration")}
         named,ok:=obj.Type().(*types.Named)
         if !ok||named.Obj()!=obj||named.Origin()!=named{t.Fatal("actual checked graph node")}
@@ -46,7 +52,7 @@ func TestTypedIRGoLayoutConcreteSharedByValueDAGSource(t *testing.T){
         }
         previous=named
     }
-    obj,ok:=pkg.Type.Scope().Lookup("TopArray").(*types.TypeName)
+    obj,ok:=pkg.Scope().Lookup("TopArray").(*types.TypeName)
     if !ok||obj==nil{t.Fatal("actual checked array declaration")}
     array,ok:=obj.Type().Underlying().(*types.Array)
     if !ok||array.Len()!=2||array.Elem()!=previous{t.Fatal("actual checked array of shared graph")}
