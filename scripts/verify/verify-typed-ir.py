@@ -195,16 +195,23 @@ def test_executable(raw, target, mode, harness):
     return path
 
 
-def direct_rustc_test_sources(raw, dependency, executable, directory):
+def direct_rustc_test_sources(raw, dependency, executable, directory, *, source_root=None):
     # rustc 1.93.1 compiler/rustc_interface/src/passes.rs:
     # escape_dep_filename escapes spaces only (556-560), but each output
     # target is path.display() with no Make escaping (708-726). The fake
     # input targets are NOT link evidence. This is the direct rustc .d
-    # adjacent to a Cargo test artifact, not Cargo's root .d dialect.
+    # adjacent to a Cargo artifact, not Cargo's root .d dialect.
     if (dependency.resolve(strict=True) != dependency or not dependency.is_file()
             or dependency.is_symlink()):
         raise RuntimeError("missing physical direct rustc test dependency file")
     targets = {dependency, executable}
+    # Ordinary standalone tests retain their original crate containment.
+    # A separately verified local dependency may use a distinct copied
+    # source root while rustc relative spellings are still invocation-dir relative.
+    explicit_copy=source_root is not None
+    allowed=source_root if explicit_copy else directory
+    if explicit_copy and (not allowed.is_absolute() or allowed.resolve(strict=True)!=allowed or not allowed.is_dir()):
+        raise RuntimeError("different explicit copied direct rustc source root")
     if any(": " in str(t) or any(c in str(t) for c in "\r\n\0\t") for t in targets):
         raise RuntimeError("ambiguous direct rustc dep-info target path")
     def lexical_path(word):
@@ -237,7 +244,10 @@ def direct_rustc_test_sources(raw, dependency, executable, directory):
         for w in words:
             lexical = lexical_path(w)
             real = lexical.resolve(strict=True)
-            if real != lexical or not real.is_relative_to(directory) or not real.is_file():
+            raw=Path(w)
+            if not raw.is_absolute():raw=directory/raw
+            if (real != lexical or not real.is_relative_to(allowed) or not real.is_file() or
+                    (explicit_copy and raw.resolve(strict=True)!=lexical)):
                 raise RuntimeError("direct rustc test dependency is not an actual generated file")
             linked.add(real)
         return linked
@@ -251,10 +261,15 @@ def direct_rustc_test_sources(raw, dependency, executable, directory):
         target = lexical_path(lhs)
         if target not in targets:
             continue
+        if explicit_copy:
+            target_raw=Path(lhs)
+            if not target_raw.is_absolute():target_raw=directory/target_raw
+            if target_raw.resolve(strict=True)!=target or target.resolve(strict=True)!=target:
+                raise RuntimeError("different actual direct rustc artifact target path")
         if target in rules:
             raise RuntimeError("multiple direct rustc rules for one actual output")
         rules[target] = prerequisites(rhs)
-    # Require the rule for the actual linked test executable. Matching only
+    # Require the rule for the actual linked artifact. Matching only
     # the dep-info name, another artifact, or a union of fake rules is not
     # sufficient. When a dep-info target is present it must agree exactly.
     sources = rules.get(executable)

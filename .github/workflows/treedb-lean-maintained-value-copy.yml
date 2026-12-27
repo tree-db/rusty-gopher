@@ -1,0 +1,228 @@
+name: Maintained original ValueCopy recipe qualification
+on:
+  pull_request:
+    paths:
+      - '.github/workflows/treedb-lean-maintained-value-copy.yml'
+      - 'internal/compiler/typed_ir_original_tree_iterator_valid_fresh_source_profile_test.go'
+      - 'internal/compiler/typed_ir_original_tree_iterator_value_copy_source_test.go'
+      - 'internal/compiler/typed_ir_owned_authored_mutable_byte_copy_source_test.go'
+      - 'internal/compiler/typed_ir_owned_bool_observer_candidate_source_test.go'
+      - 'internal/compiler/typed_ir_owned_bool_observer_fresh_profile.go'
+      - 'internal/compiler/typed_ir_owned_bool_observer_promotion.go'
+      - 'internal/compiler/typed_ir_owned_bool_observer_promotion_test.go'
+      - 'internal/compiler/typed_ir_owned_bool_observer_renderer.go'
+      - 'internal/compiler/typed_ir_owned_byte_copy_candidate_source_test.go'
+      - 'internal/compiler/typed_ir_owned_byte_copy_mutable_lower.go'
+      - 'internal/compiler/typed_ir_owned_byte_copy_renderer.go'
+      - 'internal/compiler/typed_ir_owned_observer_physical_overlay.go'
+      - 'internal/compiler/typed_ir_owned_resource_v11_author.go'
+      - 'scripts/verify/owned-observer-component-custody.py'
+      - 'scripts/verify/owned-observer-copy-source.py'
+      - 'scripts/verify/owned-observer-native-input.py'
+      - 'scripts/verify/qualify-original-value-copy-live.py'
+      - 'scripts/verify/qualify-owned-observer-dependency-custody.py'
+      - 'scripts/verify/verify-typed-ir.py'
+      - 'testdata/typed_ir/treedb_original_iterator_valid_component/README.md'
+      - 'testdata/typed_ir/treedb_original_iterator_valid_component/hand_observer.rs'
+      - 'testdata/typed_ir/treedb_original_iterator_valid_component/reader_observer.rs'
+      - 'testdata/typed_ir/treedb_original_iterator_value_copy_component/native_value_copy_probe.go'
+      - 'testdata/typed_ir/treedb_original_iterator_value_copy_component/rust_value_copy_main.rs'
+      - 'tooling/ci/check.py'
+permissions:
+  contents: read
+  actions: read
+jobs:
+  checked_live:
+    name: Fresh maintained ValueCopy recipe native and Go-free Rust parity
+    if: ${{ github.head_ref == 'coverage/m-lean-maintained-value-copy' && github.base_ref == 'frozen/m-lean-maintained-value-copy-0964' && github.event.pull_request.head.repo.full_name == github.repository }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 70
+    env:
+      GOENV: "off"
+      GOWORK: "off"
+      GOTOOLCHAIN: local
+      GOOS: linux
+      GOARCH: amd64
+      GOAMD64: v1
+      CGO_ENABLED: "0"
+      GOFLAGS: ""
+      GOEXPERIMENT: ""
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          persist-credentials: false
+          fetch-depth: 2
+      - name: Authenticate exact frozen event and distinct live source scope
+        shell: bash
+        env:
+          EVENT_HEAD: ${{ github.event.pull_request.head.sha }}
+          EVENT_BASE: ${{ github.event.pull_request.base.sha }}
+        run: |
+          set -euo pipefail
+          test "$EVENT_BASE" = 096416611cb60f93ce05be433d8dff971cc2da6d
+          test "$(git --no-replace-objects rev-parse HEAD)" = "$GITHUB_SHA"
+          test "$(git --no-replace-objects rev-parse HEAD^1)" = "$EVENT_BASE"
+          test "$(git --no-replace-objects rev-parse HEAD^2)" = "$EVENT_HEAD"
+          test "$(git --no-replace-objects rev-parse "$EVENT_BASE^{tree}")" = 10a4c6007a2091791e3e873d4e8b8c3cb5ad16a5
+          test "$(git --no-replace-objects rev-parse 'HEAD^{tree}')" = "$(git --no-replace-objects rev-parse "$EVENT_HEAD^{tree}")"
+          expected="$(printf '%s\n' \
+            .github/workflows/treedb-lean-maintained-value-copy.yml \
+            internal/compiler/typed_ir_original_tree_iterator_valid_fresh_source_profile_test.go \
+            internal/compiler/typed_ir_original_tree_iterator_value_copy_source_test.go \
+            internal/compiler/typed_ir_owned_authored_mutable_byte_copy_source_test.go \
+            internal/compiler/typed_ir_owned_bool_observer_candidate_source_test.go \
+            internal/compiler/typed_ir_owned_bool_observer_fresh_profile.go \
+            internal/compiler/typed_ir_owned_bool_observer_promotion.go \
+            internal/compiler/typed_ir_owned_bool_observer_promotion_test.go \
+            internal/compiler/typed_ir_owned_bool_observer_renderer.go \
+            internal/compiler/typed_ir_owned_byte_copy_candidate_source_test.go \
+            internal/compiler/typed_ir_owned_byte_copy_mutable_lower.go \
+            internal/compiler/typed_ir_owned_byte_copy_renderer.go \
+            internal/compiler/typed_ir_owned_observer_physical_overlay.go \
+            internal/compiler/typed_ir_owned_resource_v11_author.go \
+            scripts/verify/owned-observer-component-custody.py \
+            scripts/verify/owned-observer-copy-source.py \
+            scripts/verify/owned-observer-native-input.py \
+            scripts/verify/qualify-original-value-copy-live.py \
+            scripts/verify/qualify-owned-observer-dependency-custody.py \
+            scripts/verify/verify-typed-ir.py \
+            testdata/typed_ir/treedb_original_iterator_valid_component/README.md \
+            testdata/typed_ir/treedb_original_iterator_valid_component/hand_observer.rs \
+            testdata/typed_ir/treedb_original_iterator_valid_component/reader_observer.rs \
+            testdata/typed_ir/treedb_original_iterator_value_copy_component/native_value_copy_probe.go \
+            testdata/typed_ir/treedb_original_iterator_value_copy_component/rust_value_copy_main.rs \
+            tooling/ci/check.py | LC_ALL=C sort)"
+          test "$(git diff --name-only --no-renames "$EVENT_BASE" "$EVENT_HEAD" | LC_ALL=C sort)" = "$expected"
+          test -z "$(git status --porcelain --untracked-files=all)"
+          printf '%s\n' "$expected" | while IFS= read -r path; do
+            test "$(git hash-object -- "$path")" = "$(git rev-parse "$EVENT_HEAD:$path")"
+          done
+      - uses: ./.github/actions/toolchain
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          repository: tree-db/treedb
+          ref: 2981ed978647a4c197912596e2581eec663cd9fd
+          path: .ci-inputs/original-value-copy
+          persist-credentials: false
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          repository: minio/minlz-rs
+          ref: 46b55a4e86b79c6a11a69af23345277524996004
+          path: .ci-inputs/original-value-copy-minlz
+          persist-credentials: false
+      - name: Pin original and add exact one fresh neutral source selector
+        working-directory: .ci-inputs/original-value-copy
+        env:
+          GOPROXY: https://proxy.golang.org
+          GONOPROXY: none
+          GOSUMDB: sum.golang.org
+          GOVCS: "*:off"
+          GOPRIVATE: ""
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = 2981ed978647a4c197912596e2581eec663cd9fd
+          test "$(git rev-parse 'HEAD^{tree}')" = 71db458e2a0bdf346cfcc62423a7fa4d40a7d608
+          test "$(git hash-object go.mod)" = 01d10380cb96f256d108836a4a5dce102752068d
+          test "$(git hash-object go.sum)" = fe7fef4db2959524b6e3cd89c721a31c540924ea
+          test -z "$(git status --porcelain --untracked-files=all)"
+          test ! -e cmd/rustygopher_source_author_valid
+          mkdir cmd/rustygopher_source_author_valid
+          printf 'package main\n\nimport "treedb.dev/readonly"\n\nvar _ = readonly.Open\n\nfunc main() {}\n' > cmd/rustygopher_source_author_valid/main.go
+          test "$(git status --porcelain --untracked-files=all)" = '?? cmd/rustygopher_source_author_valid/main.go'
+          go list -mod=readonly -deps ./cmd/rustygopher_source_author_valid >/dev/null
+          test "$(git status --porcelain --untracked-files=all)" = '?? cmd/rustygopher_source_author_valid/main.go'
+      - name: Actual original mutable lower and preserved prior source evidence, final custody before receipt
+        shell: bash
+        env:
+          GOPROXY: off
+          GONOPROXY: none
+          GOSUMDB: off
+          GOVCS: "*:off"
+          GOPRIVATE: ""
+          RUSTY_GOPHER_ORIGINAL_VALUE_COPY_CHECKED_SOURCE: "1"
+          RUSTY_GOPHER_ORIGINAL_VALID_FRESH_SOURCE: ${{ github.workspace }}/.ci-inputs/original-value-copy
+          RUSTY_GOPHER_ORIGINAL_VALID_FRESH_PROOF: ${{ runner.temp }}/original-value-copy-owner-source
+        run: |
+          set -euo pipefail
+          go test -count=1 ./internal/compiler -run '^TestTypedIROwnedAuthoredMutableByteCopySource '^TestTypedIRActualOriginalIteratorValidFreshSourceProfile$' | tee "$RUNNER_TEMP/original-value-copy-source.jsonl"
+      - name: Acquire exact earlier approved frozen synthetic DB input only
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          archive="$RUNNER_TEMP/original-value-copy-writer.zip"
+          test ! -e "$archive"
+          curl --fail --location --silent --show-error --proto '=https' --proto-redir '=https' \
+            -H "Authorization: Bearer $GH_TOKEN" \
+            'https://api.github.com/repos/tree-db/rusty-gopher/actions/artifacts/17790590179/zip' -o "$archive"
+          test "$(wc -c < "$archive")" = 23347868
+          printf '%s  %s\n' 90b15a64a47f676f4ae3be940fef336cb9b2964acbdbce39c5e725b89998a9c6 "$archive" | sha256sum --check --strict
+      - name: New native ValueCopy then exact observed native stream in Rust debug and release
+        shell: bash
+        run: |
+          set -euo pipefail
+          python3 -IB scripts/verify/qualify-original-value-copy-live.py \
+            --repo "$GITHUB_WORKSPACE" \
+            --original "$GITHUB_WORKSPACE/.ci-inputs/original-value-copy" \
+            --overlay "$RUNNER_TEMP/original-value-copy-owner-source" \
+            --minlz "$GITHUB_WORKSPACE/.ci-inputs/original-value-copy-minlz" \
+            --writer "$RUNNER_TEMP/original-value-copy-writer.zip" \
+            --source-json "$RUNNER_TEMP/original-value-copy-source.jsonl" \
+            --work "$RUNNER_TEMP/original value copy work"
+      - name: Retain only fresh source custody/status/streams and actual linked source proofs
+        if: always()
+        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f
+        with:
+          name: original-value-copy-live
+          path: |
+            ${{ runner.temp }}/original-value-copy-source.jsonl
+            ${{ runner.temp }}/original-value-copy-owner-source/source-refusal.json
+            ${{ runner.temp }}/original-value-copy-owner-source/physical-source-overlay.json
+            ${{ runner.temp }}/original-value-copy-owner-source/source-authored-candidate-profile.json
+            ${{ runner.temp }}/original-value-copy-owner-source/source-authored-manifest.json
+            ${{ runner.temp }}/original value copy work/proof/*
+          if-no-files-found: error
+
+          python3 -IB scripts/verify/owned-observer-component-custody.py --check-toml-paths
+          python3 -IB scripts/verify/owned-observer-component-custody.py --check-go-module-path
+          python3 -IB scripts/verify/qualify-original-value-copy-live.py --help
+          go test -count=1 -json ./internal/compiler -run '^TestTypedIRActualOriginalIteratorValidFreshSourceProfile$' | tee "$RUNNER_TEMP/original-value-copy-source.jsonl"
+      - name: Acquire exact earlier approved frozen synthetic DB input only
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          archive="$RUNNER_TEMP/original-value-copy-writer.zip"
+          test ! -e "$archive"
+          curl --fail --location --silent --show-error --proto '=https' --proto-redir '=https' \
+            -H "Authorization: Bearer $GH_TOKEN" \
+            'https://api.github.com/repos/tree-db/rusty-gopher/actions/artifacts/17790590179/zip' -o "$archive"
+          test "$(wc -c < "$archive")" = 23347868
+          printf '%s  %s\n' 90b15a64a47f676f4ae3be940fef336cb9b2964acbdbce39c5e725b89998a9c6 "$archive" | sha256sum --check --strict
+      - name: New native ValueCopy then exact observed native stream in Rust debug and release
+        shell: bash
+        run: |
+          set -euo pipefail
+          python3 -IB scripts/verify/qualify-original-value-copy-live.py \
+            --repo "$GITHUB_WORKSPACE" \
+            --original "$GITHUB_WORKSPACE/.ci-inputs/original-value-copy" \
+            --overlay "$RUNNER_TEMP/original-value-copy-owner-source" \
+            --minlz "$GITHUB_WORKSPACE/.ci-inputs/original-value-copy-minlz" \
+            --writer "$RUNNER_TEMP/original-value-copy-writer.zip" \
+            --source-json "$RUNNER_TEMP/original-value-copy-source.jsonl" \
+            --work "$RUNNER_TEMP/original value copy work"
+      - name: Retain only fresh source custody/status/streams and actual linked source proofs
+        if: always()
+        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f
+        with:
+          name: original-value-copy-live
+          path: |
+            ${{ runner.temp }}/original-value-copy-source.jsonl
+            ${{ runner.temp }}/original-value-copy-owner-source/source-refusal.json
+            ${{ runner.temp }}/original-value-copy-owner-source/physical-source-overlay.json
+            ${{ runner.temp }}/original-value-copy-owner-source/source-authored-candidate-profile.json
+            ${{ runner.temp }}/original-value-copy-owner-source/source-authored-manifest.json
+            ${{ runner.temp }}/original value copy work/proof/*
+          if-no-files-found: error
