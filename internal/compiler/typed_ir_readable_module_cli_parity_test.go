@@ -1148,3 +1148,109 @@ func Latched(a,b bool,n int64)int64{
   },
  })
 }
+
+// Distinct ordinary nested-loop witness: real side effects in each post
+// distinguish an inner continue from break and a named ancestor transfer.
+// Existing named-transfer dispatcher and prior fixture inputs remain intact.
+func TestTypedIRReadableNestedForestCurrentCLIParity(t *testing.T){
+ const module="example.test/forest_live"
+ source:=map[string]string{
+  "go.mod":"module "+module+"\n\ngo 1.26.0\n",
+  "main.go":`package main
+import "example.test/forest_live/ops"
+func main(){
+ println(ops.Sum(2,5))
+ println(ops.Sum(0,5))
+ println(ops.Sum(1,2))
+ println(ops.Pair(3),ops.Pair(0))
+ println(ops.Labeled(3,4))
+}
+`,
+  "ops/forest.go":`package ops
+func StepI(i int64)int64{println(100+i);return i+1}
+func StepJ(j int64)int64{println(10+j);return j+1}
+func Sum(n,m int64)int64{
+ var total int64
+ for i:=int64(0);i<n;i=StepI(i){
+  for j:=int64(0);j<m;j=StepJ(j){
+   if j==1{continue}
+   if j==3{break}
+   total+=i+j
+  }
+  total+=10
+ }
+ return total
+}
+func Pair(n int64)int64{
+ var total int64
+ for i:=int64(0);i<n;i++{
+  for j:=int64(0);j<n;j++{total+=j}
+  total+=20
+  for k:=n;k>0;k--{if k==2{continue};total+=i+k}
+  total++
+ }
+ return total
+}
+func Labeled(n,m int64)int64{
+ var total int64
+ outer:
+ for i:=int64(0);i<n;i=StepI(i){
+  for j:=int64(0);j<m;j=StepJ(j){
+   if j==1{continue outer}
+   if i==2{break outer}
+   total+=i+j
+  }
+  total+=20
+ }
+ return total
+}
+`,
+ }
+ aliases:=map[string]string{module:"forest_live",module+"/ops":"ops"}
+ packages:=map[string]string{"main.go":module,"ops/forest.go":module+"/ops"}
+ typedIRReadableNamingCurrentCLIParity(t,typedIRReadableNamingParityFixture{
+  layout:"readable",source:source,aliases:aliases,packages:packages,
+  expectedStderr:"10\n11\n12\n100\n10\n11\n12\n101\n26\n0\n10\n11\n100\n10\n90 0\n10\n100\n10\n101\n1\n",
+  verifySources:func(t *testing.T,readFile func(string,string)[]byte,plain,readable string){
+   t.Helper()
+   function:=func(raw []byte,name string)string{
+    marker:=regexp.MustCompile("(?m)^pub fn s_[0-9]+_g_"+regexp.QuoteMeta(name)+"\\(")
+    matches:=marker.FindAllIndex(raw,-1)
+    if len(matches)!=1{t.Fatalf("different actual forest function %s",name)}
+    body:=string(raw[matches[0][0]:])
+    if next:=strings.Index(body,"\npub fn ");next>=0{body=body[:next]}
+    return body
+   }
+   const path="src/go/ops/forest.rs"
+   for _,row:=range []struct{name string;loops int}{{"Sum",2},{"Pair",3}}{
+    old:=function(readFile(plain,path),row.name)
+    now:=function(readFile(readable,path),row.name)
+    if !strings.Contains(old,"match pc {")||strings.Contains(now,"match pc {")||
+     strings.Count(now,"loop {")!=row.loops||readableLocalRawControl(now){
+     t.Fatal("actual nested forest presentation changed",row.name,now)
+    }
+   }
+   sum:=function(readFile(readable,path),"Sum")
+   i:=regexp.MustCompile("crate::ops::s_[0-9]+_g_StepI\\(").FindAllStringIndex(sum,-1)
+   j:=regexp.MustCompile("crate::ops::s_[0-9]+_g_StepJ\\(").FindAllStringIndex(sum,-1)
+   loops:=regexp.MustCompile("loop \\{").FindAllStringIndex(sum,-1)
+   continues:=regexp.MustCompile("(?m)^continue;").FindAllStringIndex(sum,-1)
+   if len(i)!=1||len(j)!=1||len(loops)!=2||len(continues)!=2||
+    loops[0][0]>=loops[1][0]||loops[1][0]>=j[0][0]||
+    j[0][0]>=continues[0][0]||continues[0][0]>=i[0][0]||i[0][0]>=continues[1][0]||
+    !strings.Contains(sum,"break;"){
+    t.Fatal("actual child and parent post call/continue chronology differs",sum)
+   }
+   for _,name:=range []string{"StepI","StepJ"}{
+    body:=function(readFile(readable,path),name)
+    if strings.Contains(body,"match pc {")||strings.Count(body,"crate::typed_ir_runtime::write_bytes(&output);")!=1{
+     t.Fatal("actual post effect lost its single println",name,body)
+    }
+   }
+   labeled:=function(readFile(readable,path),"Labeled")
+   if !strings.Contains(labeled,"match pc {")||!strings.Contains(function(readFile(plain,path),"Labeled"),"match pc {"){
+    t.Fatal("actual named ancestor transfer lost its dispatcher",labeled)
+   }
+  },
+ })
+}
