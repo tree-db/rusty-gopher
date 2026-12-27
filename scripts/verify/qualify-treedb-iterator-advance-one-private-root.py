@@ -171,10 +171,11 @@ SITE_TEXT=[
 ]
 METHOD_GEOMETRY={"ensureScratch":2,"setKey":3}
 
-def independent_source(raw,decls):
+def independent_source(raw,decls,names=None):
     need(len(raw)==53600 and sha(raw)==FILE_SHA,"different actual original iterator source")
     checked={}
-    for name,(ident,start,end,decl_sha,body_sha,sig) in PINS.items():
+    for name in (PINS if names is None else names):
+        ident,start,end,decl_sha,body_sha,sig=PINS[name]
         data=raw[start:end]
         row=decls.get(ident)
         need(sha(data)==decl_sha and sha(data[data.index(b"{"):])==body_sha and row is not None and
@@ -202,6 +203,92 @@ def expected_sites(raw,root):
     need(len(spans)==21,"different exact independent original call site count")
     return dict(sorted(spans.items()))
 
+def verify_read_receipts(source,selection,local,raw):
+    node=physical(source/"internal/node/node.go").read_bytes()
+    node_sha="44d48f9ca5df72f54efdc028e602ed933a13f366de6eec4d9768ba71dc0a4c33"
+    decl_sha="fce3ae37f815b79cc814e36a0b50904ba1ead96b7967de761cb8e1f08bacfcc6"
+    need(len(node)==17532 and sha(node)==node_sha==selection["local_source_pins"]["internal/node/node.go"] and
+        common.git_blob(node)=="19d2e66ed14bf807759a152419c17c4abf7fd0e1" and sha(node[421:499])==decl_sha,
+        "different actual independently pinned original imported error declaration bytes")
+    expected_error={"package":"treedb.dev/internal/node","name":"ErrCorruptedNode","go_file":"internal/node/node.go",
+        "go_sha256":node_sha,"go_start":421,"go_end":499,"declaration_sha256":decl_sha,"go_type":"error"}
+    start,end=PINS["advanceOne"][1:3]
+    index_text=b"data[s.flagsStart+int(index)]"
+    index_start=raw.index(index_text,start,end)
+    error_text=b"node.ErrCorruptedNode";error_spans=[]
+    at=start
+    while True:
+        at=raw.find(error_text,at,end)
+        if at<0:break
+        error_spans.append((at,at+len(error_text)));at+=1
+    need(len(error_spans)==4,"different exact original imported error read site roster")
+    def validate(candidate):
+        places={r["id"]:r for r in candidate["place_rows"]}
+        values={r["id"]:r for r in candidate["value_rows"]}
+        ops={(r["block"],r["index"]):r for r in candidate["instruction_rows"]}
+        index_rows=candidate.get("read_indexes",[]);errors=candidate.get("error_reads",[])
+        need(len(index_rows)==1 and len(errors)==4,"different complete direct read source/physical roster")
+        def check_load(row,wanted_span):
+            sp={"known":True,"go_start":wanted_span[0],"go_end":wanted_span[1]}
+            place=places.get(row["place"]);value=values.get(row["value"]);op=ops.get((row["block"],row["instruction"]))
+            need(place is not None and value is not None and op is not None and row["span"]==sp and
+                place["span"]==sp and value["span"]==sp and op["span"]==sp and op["op"]=="load" and
+                op["places"]==[row["place"]] and op["results"]==[row["value"]] and not op["inputs"],
+                "different actual direct read physical load span/result or place")
+            need(sum(row["place"] in item["places"] for item in candidate["instruction_rows"])==1,
+                "different source-bound direct read has another physical use")
+            return place,value
+        read=index_rows[0];place,value=check_load(read,(index_start,index_start+len(index_text)))
+        need(place["kind"]=="index" and place.get("base")==read["base"] and place.get("index")==read["index"] and
+            read["base"] in values and read["index"] in values and place["type"]==value["type"]=="byte" and
+            read["base"]!=read["index"],"different actual typed direct primitive slice read place")
+        symbols=set()
+        for row,span in zip(sorted(errors,key=lambda r:r["span"]["go_start"]),error_spans):
+            place,value=check_load(row,span)
+            need(row["declaration"]==expected_error and place["kind"]=="symbol" and place["type"]==value["type"]=="error" and
+                place["symbol"]==row["symbol"] and row["symbol"]>0 and place.get("name")=="ErrCorruptedNode",
+                "different actual source-bound unexpanded imported error read")
+            symbols.add(row["symbol"])
+        need(len(symbols)==1,"different actual imported error object symbol identity")
+    validate(local)
+    for mode in ("missing_error_read","wrong_index_operand"):
+        forged=json.loads(json.dumps(local))
+        if mode=="missing_error_read":forged["error_reads"].pop()
+        else:forged["read_indexes"][0]["index"]=forged["read_indexes"][0]["base"]
+        try:validate(forged)
+        except ProbeError:pass
+        else:raise ProbeError("contradictory private read receipt accepted: "+mode)
+    validate(local)
+    return {"read_indexes":local["read_indexes"],"error_reads":local["error_reads"],"controls":["missing_error_read","wrong_index_operand"]}
+
+def graph_free_boundary(checked,focus,root):
+    if not checked["diagnostic_roster_complete"]:
+        need(not checked.get("focused_source_calls") and focus is None and isinstance(checked["failure"],str) and checked["failure"],
+            "incomplete checked source invented focus")
+        return "original_advance_one_checked_source_refused",{"status":"incomplete_checked_source_roster","failure":checked["failure"],"complete":False}
+    if not focus.get("complete_root_cut_census"):
+        need(focus["status"] in ("incomplete","root_unavailable") and isinstance(focus["failure"],str) and focus["failure"] and
+            focus["bodies"]==[] and focus["sites"]==[] and focus.get("cut_declarations",[])==[] and not focus.get("root_cut_local_ir"),
+            "incomplete focus invented root graph")
+        return "original_advance_one_root_focus_refused",{"status":focus["status"],"failure":focus["failure"],"complete":False,
+            "root_independently_source_checked":root is not None}
+    return None
+
+def check_graph_free_classification():
+    incomplete={"diagnostic_roster_complete":False,"failure":"neutral incomplete checked roster"}
+    complete={"diagnostic_roster_complete":True}
+    unavailable={"status":"root_unavailable","failure":"neutral unavailable root","bodies":[],"sites":[]}
+    got=graph_free_boundary(incomplete,None,None)
+    need(got[0]=="original_advance_one_checked_source_refused" and got[1]["failure"]==incomplete["failure"],
+        "different source-only incomplete diagnostic control")
+    got=graph_free_boundary(complete,unavailable,None)
+    need(got[0]=="original_advance_one_root_focus_refused" and not got[1]["root_independently_source_checked"],
+        "different source-only unavailable root control")
+    forged=dict(unavailable,bodies=[{}])
+    try:graph_free_boundary(complete,forged,None)
+    except ProbeError:pass
+    else:raise ProbeError("incomplete source refusal accepted invented graph")
+ 
 def observe_private_root(diagnostics,reject,selection,receipt,report,source):
     typed,digest=bounded_json(diagnostics,extent_report=report)
     report["diagnostics_sha256"]=digest;report["compiler_stage"]=typed.get("stage")
@@ -238,7 +325,11 @@ def observe_private_root(diagnostics,reject,selection,receipt,report,source):
     else:need(first is not None and first["failure"]==reject["detail"],"different actual first ordered preflight refusal")
     checked=admission["diagnostic_checked_source"]
     rows=verify_compact_checked_census(checked,selection)
-    need(checked["diagnostic_roster_complete"] is True,"actual selected checked roster incomplete")
+    report["checked_source"]={"packages":checked.get("typechecked_packages",0),"declarations":checked.get("checked_declarations",0),
+        "complete":checked["diagnostic_roster_complete"],"root":None}
+    if not checked["diagnostic_roster_complete"]:
+        outcome,report["focus"]=graph_free_boundary(checked,None,None)
+        return outcome
     decls={}
     for pkg in rows:
         for row in pkg.get("declarations",[]):
@@ -246,19 +337,21 @@ def observe_private_root(diagnostics,reject,selection,receipt,report,source):
             decls[row["id"]]=row
     raw=physical(source/ORIGINAL).read_bytes()
     need(selection["local_source_pins"][ORIGINAL]==sha(raw),"different selected actual local original file")
-    exact=independent_source(raw,decls);root=exact["advanceOne"]
     focus=checked["focused_source_calls"]
     need(focus["root"]==ORIGINAL_ID and focus["root_cuts_only"] is True and focus["root_cut_local_ir_requested"] is True and
         not focus.get("root_cut_fragment_requested") and not focus.get("local_body_requested") and not focus.get("local_body") and
         focus["complete_direct_static_census"] is False,"different exact root-only IR route")
     sites,cuts=focus["sites"],focus.get("cut_declarations",[])
-    report["checked_source"]={"packages":checked["typechecked_packages"],"declarations":checked["checked_declarations"],"root":root}
-    if not focus.get("complete_root_cut_census"):
-        need(focus["status"] in ("incomplete","root_unavailable") and focus["failure"] and
-            focus["bodies"]==[] and sites==[] and cuts==[] and not focus.get("root_cut_local_ir"),
-            "incomplete focus invented root graph")
-        report["focus"]={"status":focus["status"],"failure":focus["failure"],"complete":False}
-        return "original_advance_one_root_focus_refused"
+    root=None
+    if ORIGINAL_ID in decls:
+        root=independent_source(raw,decls,["advanceOne"])["advanceOne"]
+        report["checked_source"]["root"]=root
+    boundary=graph_free_boundary(checked,focus,root)
+    if boundary is not None:
+        outcome,report["focus"]=boundary
+        return outcome
+    need(root is not None,"complete root focus lacks independently checked declaration")
+    exact=independent_source(raw,decls)
     expected=expected_sites(raw,root)
     cutmap={r["id"]:r for r in cuts}
     need(focus["status"]=="complete_root_cut_census" and not focus.get("failure") and focus["bodies"]==[root] and
@@ -312,6 +405,7 @@ def observe_private_root(diagnostics,reject,selection,receipt,report,source):
     need(actual_calls==expected_calls and all(r["declaration"]==cutmap[r["site"]["target"]] for r in local["calls"]),
         "different actual structural IR checked cut target census")
     report["local_ir"]={k:local[k] for k in ("type_rows","blocks","instructions","values","places","operations")}
+    report["read_receipts"]=verify_read_receipts(source,selection,local,raw)
     return "original_advance_one_private_root_ir_checked"
 
 def main():
@@ -320,6 +414,7 @@ def main():
     parser.add_argument("--compiler", required=True)
     parser.add_argument("--go", required=True)
     parser.add_argument("--out", required=True)
+    parser.add_argument("--require-ir", action="store_true", help="require genuinely verified private root IR rather than a measured refusal")
     args = parser.parse_args()
     source = physical(Path(args.source), directory=True)
     compiler = physical(Path(args.compiler))
@@ -334,6 +429,7 @@ def main():
               "outcome": "incomplete"}
     exit_code = 1
     try:
+        check_graph_free_classification()
         receipt = original_receipt(source)
         need(git(source, "status", "--porcelain=v1", "--untracked-files=all") == b"", "original not initially clean")
         report["original"] = receipt
@@ -464,13 +560,13 @@ def main():
         full_custody(source,receipt)
         need(verify_selected_local_tree(source,report["selection"]["local_source_pins"])==report["selected_local_tree"],
             "changed actual selected source after private root observation")
-        return 0
+        return int(args.require_ir and report["outcome"]!="original_advance_one_private_root_ir_checked")
     except (ProbeError,OSError,ValueError,KeyError,subprocess.TimeoutExpired,zipfile.BadZipFile,RuntimeError) as error:
         report["outcome"]="probe_integrity_or_operation_failure";report["first_reason"]=str(error)
         return exit_code
     finally:
         result=out/"RESULT.json";result.write_text(json.dumps(report,sort_keys=True,indent=2)+"\n")
         print(json.dumps({k:report.get(k) for k in ("outcome","first_reason","first_reject","compiler_stage","diagnostics_sha256",
-            "checked_source","focus","local_status","local_failure","local_ir","selected_local_tree","native_original_executed","rust_application_built_or_executed")}
+            "checked_source","focus","local_status","local_failure","local_ir","read_receipts","selected_local_tree","native_original_executed","rust_application_built_or_executed")}
             |{"result_sha256":sha(result.read_bytes())},sort_keys=True))
 if __name__=="__main__":sys.exit(main())
