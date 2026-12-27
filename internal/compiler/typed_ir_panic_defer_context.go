@@ -85,9 +85,29 @@ func typedIRPanicCallableRoster(p *IRProgram,b *typedIRInstanceBindings)(map[*IR
 // generated identities with an identical underlying signature, even
 // those not stored in the observed variable. No points-to optimism.
 func prepareTypedIRPanicDeferContexts(p *IRProgram,b *typedIRInstanceBindings)(*typedIRPanicDeferContexts,bool){
+    return prepareTypedIRPanicDeferContextsWithPlanner(p,b,nil)
+}
+
+// A prepared callback-free direct fmt leaf can participate in the
+// entered source graph without adding any generated callback edge.
+// The import-free entry point above retains its original contract.
+// The ordinary emission transaction is the only caller supplying a
+// planner, and no imported operation is authorized by name alone.
+func prepareTypedIRPanicDeferContextsWithPlanner(p *IRProgram,b *typedIRInstanceBindings,q *typedIRInterfacePlanner)(*typedIRPanicDeferContexts,bool){
     if p==nil||p.ownedV7!=nil||p.archiveSource!=nil||typedIRHasGoSource(p)||verifyTypedIR(p)!=nil{return nil,false}
+    if q!=nil&&(b==nil||q.program!=p||q.inventoryPending||q.familyBindings!=b||
+        q.stock==nil||q.stock.bindings!=b||!q.stock.matches(p,q)){return nil,false}
+    fmtLeaves:=map[*types.Package]*types.Func{}
     for _,owner:=range p.Packages[1:]{
-        if owner.Source==nil||owner.Source.Type==nil||len(owner.Source.Type.Imports())!=0{return nil,false}
+        if owner.Source==nil||owner.Source.Type==nil{return nil,false}
+        source:=owner.Source.Type
+        for _,imported:=range source.Imports(){
+            if q==nil||imported==nil||fmtLeaves[source]!=nil||
+                !typedIRPlainPanicFmtLeaf(p,q,source,imported){return nil,false}
+            canonical,ok:=imported.Scope().Lookup("Sprintf").(*types.Func)
+            if !ok||canonical==nil||canonical.Pkg()!=imported||canonical.Origin()!=canonical{return nil,false}
+            fmtLeaves[source]=canonical
+        }
     }
     roster,ok:=typedIRPanicCallableRoster(p,b)
     if !ok{return nil,false}
@@ -142,6 +162,28 @@ func prepareTypedIRPanicDeferContexts(p *IRProgram,b *typedIRInstanceBindings)(*
                             i.Closure!=0||i.DeclaringReceiver!=0||len(i.FieldPath)!=0{return nil,false}
                         row:=p.Symbols[i.Symbol]
                         if builtin(row){if i.Instance!=0{return nil,false};continue}
+                        if row.External{
+                            source:=p.SourcePackage(f.Package)
+                            if q==nil||source==nil||source.Type==nil||i.Op!=IRCall||
+                                i.Spread||i.Ellipsis||len(i.Places)!=0||len(i.Inputs)!=2||len(i.Results)>1||
+                                q.stock.checkExternalInstance(i)!=nil{return nil,false}
+                            leaf:=fmtLeaves[source.Type]
+                            if leaf==nil||row.Object!=leaf{return nil,false}
+                            sig,ok:=leaf.Type().(*types.Signature)
+                            if !ok||!typedIRMethodSiteIdentical(typedIRMethodSiteType(p,i.Type),sig){return nil,false}
+                            expr,_,_,ok:=typedIRWorkerLocalSource(b,f,i.Span,func(x ast.Expr)bool{
+                                call,yes:=ast.Unparen(x).(*ast.CallExpr);if !yes||call.Ellipsis.IsValid(){return false}
+                                ref,yes:=b.Graph.Resolve(f.Instance,call.Fun)
+                                return yes&&ref.Kind==typedIRDirectFunction&&ref.Instance==i.Instance&&
+                                    ref.Origin==leaf&&ref.Signature!=nil&&types.Identical(ref.Signature,sig)
+                            })
+                            if !ok||expr==nil{return nil,false}
+                            // The same existing leaf proof checked this
+                            // exact physical direct call and all actual
+                            // packed operands. No generated callback edge.
+                            if _,ok:=q.fmtPieces[typedIRFmtSite{fn:f,format:i.Inputs[0],pack:i.Inputs[1],symbol:i.Symbol}];!ok{return nil,false}
+                            continue
+                        }
                         target:=p.Function(i.Symbol)
                         sig,exists:=roster[target]
                         if !exists||sig==nil||target.Closure!=0||target.Instance!=i.Instance||
@@ -245,7 +287,7 @@ func(t *typedIRPanicDeferContextTransaction) get(p *IRProgram,b *typedIRInstance
     if t==nil||p==nil||b==nil||t.program!=p||t.bindings!=b||b.Program!=p{return nil}
     if !t.attempted{
         t.attempted=true
-        if proof,ok:=prepareTypedIRPanicDeferContexts(p,b);ok&&proof!=nil&&proof.program==p{t.proof=proof}
+        if proof,ok:=prepareTypedIRPanicDeferContextsWithPlanner(p,b,t.planner);ok&&proof!=nil&&proof.program==p{t.proof=proof}
     }
     return t.proof
 }
