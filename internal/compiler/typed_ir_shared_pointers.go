@@ -222,9 +222,18 @@ func validateTypedIRSharedCarrier(p *IRProgram,q *typedIRInterfacePlanner,empty 
         if owner==nil||owner.Type==nil||!owners[owner.Type]||
             (literal&&(f.Decl!=nil||f.InitOwner||f.Closure==0))||
             (!literal&&!f.InitOwner&&(f.Decl==nil||f.Decl.Recv!=nil||f.Closure!=0||len(f.Captures)!=0)) {return fail("different actual generated function owner")}
-        captured:=map[IRSymbolID]bool{}
-        for _,id:=range f.CapturedCells{if captured[id]||!outer[f][id]||!slot(f,id){return fail("different actual immutable captured root")};captured[id]=true}
-        if len(captured)!=len(outer[f]){return fail("incomplete actual immutable captured root census")}
+        captured:=map[IRSymbolID]bool{};sharedCaptured,ordinaryCaptured:=0,0
+        for _,id:=range f.CapturedCells{
+            if captured[id]||!slot(f,id){return fail("different actual captured root")};captured[id]=true
+            // The independently checked ordinary private capture roster
+            // is disjoint from the existing immutable spawned roots.
+            if region.ordinaryCaptureSlot(f,id){
+                if outer[f][id]{return fail("captured root has both ordinary and spawned authority")}
+                ordinaryCaptured++;continue
+            }
+            if !outer[f][id]{return fail("different actual immutable captured root")};sharedCaptured++
+        }
+        if sharedCaptured!=len(outer[f])||ordinaryCaptured!=region.ordinaryCaptureCount(f){return fail("incomplete actual captured root census")}
         for _,id:=range f.Captures{if !literal||!slot(f,id){return fail("unproved spawned lexical capture carrier")}}
         for _,ids:=range [][]IRSymbolID{f.Params,f.Results,f.Locals} { for _,id:=range ids { if !slot(f,id) { return fail("unproved local storage carrier") } } }
         for _,v:=range f.Values[1:] { if v.ID==0 || (!parentMaps.value(f,v.ID)&&!plan.headers().value(f,v.ID)&&!region.value(f,v.ID)&&!checked(v.Type,false)) { return fail("unproved evaluated value carrier") } }

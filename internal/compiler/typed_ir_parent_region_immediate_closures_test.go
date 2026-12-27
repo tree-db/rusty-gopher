@@ -180,34 +180,47 @@ func TestTypedIRCaptureFreeImmediateClosureParitySource(t *testing.T){
 }
 
 func TestTypedIRCaptureFreeImmediateClosureRegionBoundaries(t *testing.T){
- rows:=[]struct{name,source string;certified bool;targets int}{
-  {"captured-parent-map-stays-held",`package main
+ rows:=[]struct{name,source string;certified bool;targets int;ordinary bool}{
+  // The original exact private parent map now has a complete lexical
+  // cell proof, rather than the previous conservative refusal.
+  {"captured-private-parent-map",`package main
 func worker(out chan any){out<-uint16(6)}
 func main(){m:=map[int]int{1:2};out:=make(chan any,1);go worker(out);x:=func()int{m[1]++;return m[1]}();println(x,(<-out).(uint16))}
-`,false,0},
+`,true,1,true},
+  {"retained-captured-callable-stays-held",`package main
+func worker(out chan any){out<-uint16(6)}
+func main(){m:=map[int]int{1:2};out:=make(chan any,1);go worker(out);apply:=func()int{m[1]++;return m[1]};println(apply(),(<-out).(uint16))}
+`,false,0,false},
   {"retained-capture-free-callable-stays-held",`package main
 func worker(out chan any){out<-uint16(6)}
 func main(){m:=map[int]int{1:2};out:=make(chan any,1);go worker(out);apply:=func(v map[int]int)int{return v[1]};println(apply(m),(<-out).(uint16))}
-`,false,0},
+`,false,0,false},
   {"actual-worker-closure-target-cannot-use-common-scalar-abi",`package main
 func worker(out chan any){out<-uint16(func(v int)int{return v+1}(2))}
 func main(){m:=map[int]int{1:2};out:=make(chan any,1);go worker(out);x:=func(v map[int]int)int{return v[1]}(m);println(x,(<-out).(uint16))}
-`,true,2},
+`,true,2,false},
   {"nested-literal-owner-stays-held",`package main
 func worker(out chan any){out<-uint16(6)}
 func main(){m:=map[int]int{1:2};out:=make(chan any,1);go worker(out);x:=func(v map[int]int)int{return func(w map[int]int)int{return w[1]}(v)}(m);println(x,(<-out).(uint16))}
-`,false,0},
+`,false,0,false},
  }
  for _,row:=range rows{t.Run(row.name,func(t *testing.T){
   p,b,q:=typedIRCheckedParentDynamicRegionCommand(t,row.source)
   got,ok:=prepareTypedIRRegionImmediateClosures(b)
-  if ok!=row.certified{t.Fatal("actual capture-free source certificate scope differs",ok)}
+  if ok!=row.certified{t.Fatal("actual immediate literal source certificate scope differs",ok)}
   if ok{
    if got==nil||len(got.targets)!=row.targets||len(got.edges)!=2*row.targets{t.Fatal("actual worker ordinary target certificate roster missing")}
   }else if got!=nil{t.Fatal("unproved closure returned partial authority")}
-  if r:=prepareTypedIRParentRegion(p,q,true);r!=nil{t.Fatal("unsupported or worker closure gained ordinary region authority")}
-  plan,_:=prepareTypedIRSharedPointers(p,q)
-  if plan!=nil&&plan.region!=nil{t.Fatal("unsupported or worker closure gained mixed ordinary carrier")}
+  r:=prepareTypedIRParentRegion(p,q,true)
+  if (r!=nil)!=row.ordinary{t.Fatal("actual ordinary closure region scope differs",row.name)}
+  plan,e:=prepareTypedIRSharedPointers(p,q)
+  if row.ordinary{
+   entry:=p.Function(p.Entry)
+   if e!=nil||plan==nil||plan.region==nil||entry==nil||len(entry.CapturedCells)!=1||
+      !r.slot(entry,entry.CapturedCells[0])||!plan.region.slot(entry,entry.CapturedCells[0]){
+    t.Fatal("original exact private captured map did not retain ordinary cell custody",e)
+   }
+  }else if plan!=nil&&plan.region!=nil{t.Fatal("unsupported or worker closure gained mixed ordinary carrier")}
  })}
 }
 

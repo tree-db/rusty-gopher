@@ -4,9 +4,10 @@ import (
  "go/token"
 )
 
-// Only an actual immediately invoked, capture-free function literal
-// with a complete checked explicit data ABI belongs to this receipt.
-// Retained, captured, spawned and opaque callable origins keep their
+// Only an actual immediately invoked function literal with a complete
+// checked explicit data ABI and either no environment or a separately
+// proved private lexical cell environment belongs to this receipt.
+// Retained, escaping, spawned and opaque callable origins keep their
 // previous independent boundaries. This source/IR evidence is cached
 // for one immutable region-planning transaction, not itself a grant
 // of either ordinary or shared representation.
@@ -15,6 +16,9 @@ type typedIRRegionImmediateClosureEffects struct{
  edges map[typedIRParentRegionSite]*IRFunction
  invocations map[typedIRParentRegionSite]*IRFunction
  targets map[*IRFunction]bool
+ captures map[*IRFunction]typedIRRegionImmediateCaptureReceipt
+ captureOwners map[IRSymbolID]*IRFunction
+ captureLocals map[*IRFunction]map[IRSymbolID]bool
  files *typedIRRecursiveMethodFileIndex
  indices map[*IRFunction]*typedIRStaticCallableIndex
 }
@@ -22,14 +26,15 @@ func prepareTypedIRRegionImmediateClosures(b *typedIRInstanceBindings)(*typedIRR
  if b==nil||b.Program==nil||b.Graph==nil{return nil,false}
  p:=b.Program
  result:=&typedIRRegionImmediateClosureEffects{bindings:b,edges:map[typedIRParentRegionSite]*IRFunction{},
-  invocations:map[typedIRParentRegionSite]*IRFunction{},targets:map[*IRFunction]bool{},indices:map[*IRFunction]*typedIRStaticCallableIndex{}}
+  invocations:map[typedIRParentRegionSite]*IRFunction{},targets:map[*IRFunction]bool{},indices:map[*IRFunction]*typedIRStaticCallableIndex{},
+  captures:map[*IRFunction]typedIRRegionImmediateCaptureReceipt{},captureOwners:map[IRSymbolID]*IRFunction{},captureLocals:map[*IRFunction]map[IRSymbolID]bool{}}
  for _,f:=range p.Functions{
   if f==nil||p.Function(f.Symbol)!=f||len(f.Blocks)<2||f.Entry==0||int(f.Entry)>=len(f.Blocks){return nil,false}
   for _,block:=range f.Blocks[1:]{for j,ctor:=range block.Instrs{
    if ctor.Op!=IRMakeClosure{continue}
    if f.Closure!=0||f.InitOwner||f.Decl==nil||f.Body==nil||ctor.Closure==0||ctor.Instance!=f.Instance||
       ctor.Callee!=0||ctor.Receiver!=IRReceiverNone||ctor.DeclaringReceiver!=0||len(ctor.FieldPath)!=0||
-      len(ctor.Inputs)!=0||len(ctor.Places)!=0||len(ctor.Results)!=1||ctor.Results[0]==0||
+      len(ctor.Inputs)!=0||len(ctor.Results)!=1||ctor.Results[0]==0||
       ctor.Spread||ctor.Ellipsis||ctor.BoundMask!=0||len(ctor.CompositeKeys)!=0||ctor.Token!=token.ILLEGAL||
       ctor.Index!=0||ctor.Constant!=nil||len(ctor.SelectCases)!=0||ctor.SelectDefault{return nil,false}
    if result.files==nil{result.files=newTypedIRRecursiveMethodFileIndex(p)}
@@ -53,9 +58,10 @@ func prepareTypedIRRegionImmediateClosures(b *typedIRInstanceBindings)(*typedIRR
       edge.target==nil{return nil,false}
    target:=edge.target;closure:=b.Graph.Closure(ctor.Closure)
    if target==f||target.Package!=f.Package||target.Receiver!=0||target.Closure!=ctor.Closure||
-      !typedIRStaticCallableFamilyBody(b,target)||len(target.Captures)+len(target.CapturedCells)!=0||
-      closure==nil||closure.Range!=nil||closure.Literal==nil||len(closure.Captures)!=0||
+      !typedIRStaticCallableFamilyBody(b,target)||len(target.CapturedCells)!=0||
+      closure==nil||closure.Range!=nil||closure.Literal==nil||len(closure.Captures)!=len(target.Captures)||
       result.targets[target]||target.Symbol!=ctor.Symbol{return nil,false}
+   if !result.addCaptureReceipt(f,target,closure,ctor){return nil,false}
    sig:=edge.ref.Signature
    if sig==nil||sig.Recv()!=nil||sig.Variadic()||edge.sourceCall.Ellipsis.IsValid()||
       len(edge.sourceCall.Args)!=sig.Params().Len()||len(call.Inputs)!=sig.Params().Len(){
@@ -66,8 +72,9 @@ func prepareTypedIRRegionImmediateClosures(b *typedIRInstanceBindings)(*typedIRR
    }else if len(call.Results)!=sig.Results().Len(){return nil,false}
    for k:=0;k<sig.Params().Len();k++{if !typedIRRegionImmediateMethodData(sig.Params().At(k).Type()){return nil,false}}
    for k:=0;k<sig.Results().Len();k++{if !typedIRRegionImmediateMethodData(sig.Results().At(k).Type()){return nil,false}}
-   // The capture-free constructor samples no outer variable. All
-   // explicit actual arguments are checked original data evaluations
+   // The certified constructor either has no environment or samples
+   // only whole private lexical cells. All explicit actual arguments
+   // are checked original data evaluations
    // after that constructor, using the existing bounded value-origin
    // and contextual-assignment proofs rather than signature authority.
    previous:=formation
@@ -89,5 +96,6 @@ func prepareTypedIRRegionImmediateClosures(b *typedIRInstanceBindings)(*typedIRR
    result.edges[a]=target;result.edges[z]=target;result.invocations[z]=target;result.targets[target]=true
   }}
  }
+ if !result.completeCaptureCensus(){return nil,false}
  return result,true
 }
