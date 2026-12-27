@@ -181,19 +181,29 @@ func main(){
    if typedIRRetainedMultiFormalInvocationsNonrecursive(p,sites,closures)==dispatchA{
     t.Fatal("actual checked site-roster invocation recursion fence differs from independently constructed graph")
    }
+   // Observe the actual region planner separately from the outer
+   // shared-carrier validation, whose own failure is not evidence
+   // for this source recursion boundary.
+   region:=prepareTypedIRParentRegion(p,q,true)
    plan,e:=prepareTypedIRSharedPointers(p,q)
    if dispatchA{
-    if plan!=nil&&plan.region!=nil{t.Fatal("actual true dynamic invocation recursion unexpectedly admitted")}
+    if region!=nil||plan!=nil&&plan.region!=nil{t.Fatal("actual true dynamic invocation recursion unexpectedly admitted by region planner")}
     return // genuine adjacent recursive source is never executed
    }
-   if e!=nil||plan==nil||plan.region==nil||!plan.emptyInterface||!plan.region.owns(wrapper)||
+   if region==nil||e!=nil||plan==nil||plan.region==nil||!plan.emptyInterface||!plan.region.owns(wrapper)||
       !plan.region.owns(helper)||!plan.region.owns(group.target)||!plan.region.owns(adapterA)||!plan.region.owns(adapterB){
     t.Fatal("actual ordinary owner graph and both demanded adapters must survive the invocation-only recursion fence",e)
    }
    for site,targets:=range dynamic.edges{
     op:=site.f.Blocks[site.b].Instrs[site.j]
-    if op.Op==IRBox&&(len(targets)!=1||!plan.region.at(site.f,site.b,site.j,op)){
-     t.Fatal("actual demanded box ownership was lost")
+    if op.Op==IRBox{
+     // Whole ordinary owners use the ordinary emitter directly;
+     // only mixed frames carry individual ordinary site receipts.
+     if len(targets)!=1||!plan.region.owns(targets[0])||
+        !(site.f==wrapper&&plan.region.owns(wrapper)&&!plan.region.mixed[wrapper]||
+          site.f==entry&&plan.region.mixed[entry]&&plan.region.at(entry,site.b,site.j,op)){
+      t.Fatal("actual demanded box whole-owner/mixed-site ownership was lost")
+     }
     }
     if op.Op==IRCallInterface&&(len(targets)!=1||targets[0]!=adapterB||!plan.region.dynamicCall(site.f,site.b,site.j,op)){
      t.Fatal("actual finite ordinary invocation target changed")
@@ -262,8 +272,10 @@ func TestTypedIRRetainedNoninvokingAdapterPlannedParitySource(t *testing.T){
   i:=site.f.Blocks[site.b].Instrs[site.j]
   if len(targets)!=1{t.Fatal("actual exact demanded/invoked adapter target not singleton")}
   if i.Op==IRBox{
-   if !(site.f==wrapper&&targets[0]==dormant||site.f==entry&&targets[0]==active)||
-      !plan.region.at(site.f,site.b,site.j,i){t.Fatal("actual independent adapter registration ownership differs")}
+   if !(site.f==wrapper&&targets[0]==dormant&&plan.region.owns(wrapper)&&!plan.region.mixed[wrapper]||
+        site.f==entry&&targets[0]==active&&plan.region.mixed[entry]&&plan.region.at(entry,site.b,site.j,i)){
+    t.Fatal("actual independent adapter registration whole-owner/mixed-site ownership differs")
+   }
    registrations++
   }else if i.Op==IRCallInterface{
    if site.f!=entry||targets[0]!=active||!plan.region.dynamicCall(site.f,site.b,site.j,i){
