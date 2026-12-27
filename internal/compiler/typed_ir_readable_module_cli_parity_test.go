@@ -845,3 +845,88 @@ func Irreducible(n int)int{
   },
  })
 }
+
+// Independent checked immutable-SSA command. Parallel assignments
+// preserve the evaluated operands and original store order; arithmetic
+// boundaries and branch/loop control remain native-Go equivalent.
+func TestTypedIRReadableSSACurrentCLIParity(t *testing.T){
+ const module="example.test/ssa_live"
+ source:=map[string]string{
+  "go.mod":"module "+module+"\n\ngo 1.26.0\n",
+  "main.go":`package main
+import "example.test/ssa_live/ops"
+func main(){
+ println(ops.Snapshot(3,8),ops.Snapshot(-4,6))
+ println(ops.Wrap(9223372036854775807),ops.Wrap(-9223372036854775808),ops.Wrap(5))
+ println(ops.Branch(5,true),ops.Branch(5,false),ops.Branch(-9223372036854775808,false))
+ println(ops.Loop(4),ops.Loop(0),ops.Fallback(3))
+}
+`,
+  "ops/scalar.go":`package ops
+func Snapshot(a,b int64)int64{
+ a,b=b+1,a-1
+ return a*100+b
+}
+func Wrap(a int64)int64{
+ saved:=a+1
+ a=-a
+ return saved-a
+}
+`,
+  "ops/control.go":`package ops
+func Branch(n int64,flag bool)int64{
+ x:=n
+ if flag{x+=2}else{x-=3}
+ return x*2
+}
+func Loop(n int64)int64{
+ var x int64
+ for n>0{x,n=x+n,n-1}
+ return x
+}
+func Fallback(n int64)int64{return Snapshot(n,2)}
+`,
+ }
+ aliases:=map[string]string{module:"ssa_live",module+"/ops":"ops"}
+ packages:=map[string]string{"main.go":module,"ops/scalar.go":module+"/ops","ops/control.go":module+"/ops"}
+ typedIRReadableNamingCurrentCLIParity(t,typedIRReadableNamingParityFixture{
+  layout:"readable",source:source,aliases:aliases,packages:packages,
+  expectedStderr:"902 695\n-1 1 11\n14 4 -6\n10 0 302\n",
+  verifySources:func(t *testing.T,readFile func(string,string)[]byte,plain,readable string){
+   t.Helper()
+   function:=func(raw []byte,name string)string{
+    marker:=regexp.MustCompile("(?m)^pub fn s_[0-9]+_g_"+regexp.QuoteMeta(name)+"\\(")
+    matches:=marker.FindAllIndex(raw,-1)
+    if len(matches)!=1{t.Fatalf("different actual generated SSA function %s",name)}
+    body:=string(raw[matches[0][0]:])
+    if next:=strings.Index(body,"\npub fn ");next>=0{body=body[:next]}
+    return body
+   }
+   for _,row:=range []struct{name,path string;straight bool}{{"Snapshot","src/go/ops/scalar.rs",true},{"Wrap","src/go/ops/scalar.rs",true},{"Branch","src/go/ops/control.rs",false},{"Loop","src/go/ops/control.rs",false}}{
+    old:=function(readFile(plain,row.path),row.name)
+    now:=function(readFile(readable,row.path),row.name)
+    if !strings.Contains(old,"match pc {")||!strings.Contains(old,"let mut t_")||strings.Contains(old,"let t_")||
+     strings.Contains(now,"match pc {")||!strings.Contains(now,"let t_")||
+     row.straight&&strings.Contains(now,"let mut t_")||readableLocalRawControl(now){
+     t.Fatalf("different actual default/scoped SSA output %s: %s",row.name,now)
+    }
+   }
+   snapshot:=function(readFile(readable,"src/go/ops/scalar.rs"),"Snapshot")
+   if !strings.Contains(snapshot,"wrapping_add(")||!strings.Contains(snapshot,"wrapping_sub(")||!strings.Contains(snapshot,"wrapping_mul("){
+    t.Fatal("actual SSA parallel assignment arithmetic changed")
+   }
+   for _,crate:=range []string{plain,readable}{
+    body:=function(readFile(crate,"src/go/ops/control.rs"),"Fallback")
+    if !strings.Contains(body,"match pc {")||!strings.Contains(body,"let mut t_")||strings.Contains(body,"let t_"){
+     t.Fatal("ordinary actual effectful fallback changed SSA presentation")
+    }
+   }
+   main:=readFile(readable,"src/go/main.rs")
+   for _,name:=range []string{"Snapshot","Wrap","Branch","Loop","Fallback"}{
+    if !regexp.MustCompile("crate::ops::s_[0-9]+_g_"+regexp.QuoteMeta(name)+"\\b").Match(main){
+     t.Fatal("actual combined package call marker missing",name)
+    }
+   }
+  },
+ })
+}
