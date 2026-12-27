@@ -44,6 +44,8 @@ type typedIRPutUvarintFrameIndex struct{
     guardChecked bool
     guard *typedIRPutUvarintGuardProof
     suffix *typedIRPutUvarintSuffixProof
+    appendGuardChecked bool
+    appendGuard *typedIRAppendUvarintGuardProof
 }
 
 // Capture the whole checked body once, including every nested call's
