@@ -72,8 +72,10 @@ func TestTypedIRUntouchedOfficialKenRobforReadableBoundary(t *testing.T){
  if actualCalls!=5||physicalRem!=1{t.Fatal("different actual physical direct call/remainder census",actualCalls,physicalRem)}
  for _,name:=range []string{"main","assertequal"}{
   fn:=readableStraightActualFunction(t,p,name)
-  q:=typedIRReadableGraph(p,fn)
-  if q==nil{t.Fatal("actual official CFG not admitted",name)}
+  q:=typedIRReadablePhysicalGraph(p,fn)
+  if q==nil{t.Fatal("actual official physical CFG not admitted",name)}
+  acyclic:=typedIRReadableTopological(q,fn.Entry)
+  if acyclic!=(name=="assertequal"){t.Fatal("different actual official cyclic/acyclic CFG",name,acyclic)}
   if _,ok:=typedIRReadableScalarBody(p,fn,owners[3],q.branchOnly);ok{t.Fatal("actual unsupported string type unexpectedly admitted",name)}
   if typedIRReadableRegions(p,fn,owners[3])!=nil{t.Fatal("unexpected structured presentation despite observed boundaries",name)}
   for _,profile:=range programs{
