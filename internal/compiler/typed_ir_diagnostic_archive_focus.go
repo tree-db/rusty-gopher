@@ -263,7 +263,11 @@ func typedIRArchiveDiagnosticFocusCalls(l *typedIRLoader,rows map[string]typedIR
     }
     out.Status="complete_static_census"
     out.Complete=true
-    if localBody{out.LocalBody=typedIRArchiveDiagnosticLocalBody(l,rows,entries,start,idx,out,budget,fragment,fragmentProfile,appendProfile...)}
+    if localBody{
+        if typedIRArchiveFocusCrossOwnerFunctionCandidate(start,out){
+            out.LocalBody=typedIRArchiveDiagnosticLocalFunctionClosure(l,rows,entries,start,indexes,out,budget,main,fragment,fragmentProfile,appendProfile...)
+        }else{out.LocalBody=typedIRArchiveDiagnosticLocalBody(l,rows,entries,start,idx,out,budget,fragment,fragmentProfile,appendProfile...)}
+    }
     copyBudget(out)
     return out
 }
