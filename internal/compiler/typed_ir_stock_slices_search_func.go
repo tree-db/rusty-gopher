@@ -13,6 +13,7 @@ import (
 // actual, source-bound local function or capture-free closure.
 type typedIRSlicesSearchFuncLoc struct{block,index int}
 type typedIRSlicesSearchFuncSlot struct{declare,store typedIRSlicesSearchFuncLoc; declarations,stores int; invalid bool}
+type typedIRSlicesSearchFuncInitializer struct{node ast.Node;name *ast.Ident;value ast.Expr}
 type typedIRSlicesSearchFuncFrame struct{
     program *IRProgram
     function *IRFunction
@@ -21,7 +22,7 @@ type typedIRSlicesSearchFuncFrame struct{
     slots map[IRSymbolID]typedIRSlicesSearchFuncSlot
     local,captured map[IRSymbolID]bool
     sourceCalls map[IRSpan]*ast.CallExpr
-    sourceAssignments map[IRSpan]*ast.AssignStmt
+    sourceInitializers map[IRSpan]typedIRSlicesSearchFuncInitializer
 }
 type typedIRSlicesSearchFuncSite struct{
     call,load,declare,store,constructor typedIRSlicesSearchFuncLoc
@@ -33,14 +34,14 @@ type typedIRSlicesSearchFuncSite struct{
     loadPlace,storePlace IRPlaceID
     sourceCall *ast.CallExpr
     sourceComparator ast.Expr
-    sourceInitializer *ast.AssignStmt
+    sourceInitializer ast.Node
     inputs [3]IRValueID
     results [2]IRValueID
     count int
 }
 func typedIRSlicesSearchFuncFrameIndex(p *IRProgram,f *IRFunction)(*typedIRSlicesSearchFuncFrame,error){
     if p==nil||f==nil||p.Function(f.Symbol)!=f{return nil,fmt.Errorf("missing actual BinarySearchFunc frame")}
-    frame:=&typedIRSlicesSearchFuncFrame{program:p,function:f,producers:map[IRValueID]typedIRSlicesSearchFuncLoc{},calls:map[IRSpan]typedIRSlicesSearchFuncLoc{},slots:map[IRSymbolID]typedIRSlicesSearchFuncSlot{},local:map[IRSymbolID]bool{},captured:map[IRSymbolID]bool{},sourceCalls:map[IRSpan]*ast.CallExpr{},sourceAssignments:map[IRSpan]*ast.AssignStmt{}}
+    frame:=&typedIRSlicesSearchFuncFrame{program:p,function:f,producers:map[IRValueID]typedIRSlicesSearchFuncLoc{},calls:map[IRSpan]typedIRSlicesSearchFuncLoc{},slots:map[IRSymbolID]typedIRSlicesSearchFuncSlot{},local:map[IRSymbolID]bool{},captured:map[IRSymbolID]bool{},sourceCalls:map[IRSpan]*ast.CallExpr{},sourceInitializers:map[IRSpan]typedIRSlicesSearchFuncInitializer{}}
     for _,id:=range f.Locals{frame.local[id]=true}
     for _,id:=range f.CapturedCells{frame.captured[id]=true}
     for _,id:=range f.Captures{frame.captured[id]=true}
@@ -48,6 +49,15 @@ func typedIRSlicesSearchFuncFrameIndex(p *IRProgram,f *IRFunction)(*typedIRSlice
         return nil,fmt.Errorf("stock BinarySearchFunc needs an actual ordinary source caller body")
     }
     var sourceErr error
+    // Normalize the two actual one-value declaration syntaxes into
+    // the same checked initializer ledger. No general assignment or
+    // default-zero var declaration acquires this receipt.
+    addInitializer:=func(node ast.Node,name *ast.Ident,value ast.Expr){
+        if sourceErr!=nil||name==nil||value==nil{return}
+        span,ok:=frame.sourceSpan(node);if !ok{sourceErr=fmt.Errorf("different actual callback initializer source span");return}
+        if _,exists:=frame.sourceInitializers[span];exists{sourceErr=fmt.Errorf("duplicate actual source initializer span");return}
+        frame.sourceInitializers[span]=typedIRSlicesSearchFuncInitializer{node,name,value}
+    }
     ast.Inspect(f.Body,func(node ast.Node)bool{
         if sourceErr!=nil{return false}
         switch x:=node.(type){
@@ -57,9 +67,13 @@ func typedIRSlicesSearchFuncFrameIndex(p *IRProgram,f *IRFunction)(*typedIRSlice
             if _,exists:=frame.sourceCalls[span];exists{sourceErr=fmt.Errorf("duplicate actual source call span");return false}
             frame.sourceCalls[span]=x
         case *ast.AssignStmt:
-            span,ok:=frame.sourceSpan(x);if !ok{sourceErr=fmt.Errorf("different actual callback assignment source span");return false}
-            if _,exists:=frame.sourceAssignments[span];exists{sourceErr=fmt.Errorf("duplicate actual source assignment span");return false}
-            frame.sourceAssignments[span]=x
+            if x.Tok==token.DEFINE&&len(x.Lhs)==1&&len(x.Rhs)==1{
+                if id,ok:=x.Lhs[0].(*ast.Ident);ok{addInitializer(x,id,x.Rhs[0])}
+            }
+        case *ast.GenDecl:
+            if x.Tok==token.VAR{for _,spec:=range x.Specs{
+                if value,ok:=spec.(*ast.ValueSpec);ok&&len(value.Names)==1&&len(value.Values)==1{addInitializer(value,value.Names[0],value.Values[0])}
+            }}
         }
         return true
     })
@@ -345,12 +359,11 @@ func(frame *typedIRSlicesSearchFuncFrame) check(s *preparedTypedIRStock,c typedI
         if declare==nil||slot.declare.block!=prod.block||slot.declare.index>=storeLoc.index||!typedIRSlicesSearchFuncPureSlotOp(p,f,declare,symbol,0)||store==nil||declare.Span!=store.Span{
             return result,fmt.Errorf("different actual BinarySearchFunc callback declaration")
         }
-        initializer:=frame.sourceAssignments[store.Span]
-        if initializer==nil||initializer.Tok!=token.DEFINE||len(initializer.Lhs)!=1||len(initializer.Rhs)!=1{return result,fmt.Errorf("stock BinarySearchFunc needs its actual single source callback initializer")}
-        lhs,ok:=initializer.Lhs[0].(*ast.Ident)
-        if !ok||source.Info.Defs[lhs]!=variable{return result,fmt.Errorf("different actual source callback initializer object")}
-        comparatorExpr=initializer.Rhs[0]
-        result.sourceInitializer=initializer
+        initializer,ok:=frame.sourceInitializers[store.Span]
+        if !ok||initializer.node==nil||initializer.name==nil||initializer.value==nil{return result,fmt.Errorf("stock BinarySearchFunc needs its actual single source callback initializer")}
+        if source.Info.Defs[initializer.name]!=variable{return result,fmt.Errorf("different actual source callback initializer object")}
+        comparatorExpr=initializer.value
+        result.sourceInitializer=initializer.node
         if store==nil||storeLoc.block!=prod.block||storeLoc.index>=prod.index||len(store.Places)!=1||len(store.Inputs)!=1||
             store.Places[0]==0||int(store.Places[0])>=len(f.Places)||f.Places[store.Places[0]].Kind!=IRPlaceSymbol||f.Places[store.Places[0]].Symbol!=symbol{
             return result,fmt.Errorf("stock BinarySearchFunc needs a unique same-block callback initialization")

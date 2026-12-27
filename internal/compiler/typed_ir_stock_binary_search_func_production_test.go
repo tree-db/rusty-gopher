@@ -43,9 +43,26 @@ func local(data []Entry,target int64){
     i,b:=slices.BinarySearchFunc(data,target,((cmp)))
     println(i,b,trace)
 }
+func varNamed(data Entries,target Needle){
+    var cmp = ((compare))
+    i,b:=slices.BinarySearchFunc(data,target,((cmp)))
+    println(i,b,trace)
+}
+func varLocal(data []Entry,target int64){
+    var cmp = ((func(e Entry,target int64)int{
+        trace=trace*31+e.Mark
+        if int64(e.Code)<target{return -1}
+        if int64(e.Code)>target{return 1}
+        return 0
+    }))
+    i,b:=slices.BinarySearchFunc(data,target,((cmp)))
+    println(i,b,trace)
+}
 func main(){
     direct(Entries{{Code:-11,Mark:5},{Code:6,Mark:7},{Code:6,Mark:11},{Code:15,Mark:13}},6)
     local([]Entry{{Code:-9,Mark:19},{Code:5,Mark:23},{Code:20,Mark:29}},7)
+    varNamed(Entries{{Code:1,Mark:31},{Code:7,Mark:37}},7)
+    varLocal([]Entry{{Code:3,Mark:41},{Code:9,Mark:43}},4)
 }
 `
 
@@ -65,7 +82,7 @@ func TestTypedIRStockHeterogeneousBinarySearchFuncActualSource(t *testing.T){
     stock,err:=prepareTypedIRStock(q,b)
     if err!=nil{t.Fatal(err)}
     if stock.sorts==nil||stock.sorts.inventory==nil||stock.sorts.cmpInventory!=nil||stock.iterStartup==nil||!stock.iterStartup.dueFor(1)||
-        len(stock.sorts.calls)!=2||len(stock.sorts.callbackFrames)!=2||len(stock.sorts.callbackSites)!=2{
+        len(stock.sorts.calls)!=2||len(stock.sorts.callbackFrames)!=4||len(stock.sorts.callbackSites)!=4{
         t.Fatal("different actual heterogeneous source/iter/comparator receipts")
     }
     source:=p.SourcePackage(1)
@@ -177,7 +194,7 @@ func TestTypedIRStockHeterogeneousBinarySearchFuncActualSource(t *testing.T){
             }
         }
     }
-    if live!=3||discard!=1||named!=3||local!=1||swapped!=3{t.Fatal("different actual heterogeneous comparator census",live,discard,named,local,swapped)}
+    if live!=5||discard!=1||named!=4||local!=2||swapped!=3{t.Fatal("different actual heterogeneous comparator census",live,discard,named,local,swapped)}
     if err:=stock.sorts.recheck(stock);err!=nil{t.Fatal("different final actual heterogeneous site proof",err)}
     out:=filepath.Join(t.TempDir(),"generated")
     if status:=runTypedIR(dir,".",out,"none","","omit");status!=0{t.Fatal("actual heterogeneous source emission",status)}
