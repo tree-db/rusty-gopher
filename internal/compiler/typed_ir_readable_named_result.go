@@ -2,6 +2,7 @@ package compiler
 
 import (
  "go/ast"
+ "go/token"
  "go/types"
  "slices"
 )
@@ -83,8 +84,7 @@ func typedIRReadableNamedResultReceiptFor(p *IRProgram,fn *IRFunction)*typedIRRe
  // Index actual definitions before inspecting any return block. The
  // existing CFG proof checks dominance across blocks; within a return
  // block every evaluated RHS must precede the first result-slot write.
- type definition struct{block IRBlockID;index int}
- defs:=make(map[IRValueID]definition)
+ defs:=make(map[IRValueID]typedIRReadableNamedResultDefinition)
  for bi:=1;bi<len(fn.Blocks);bi++{
   block:=fn.Blocks[bi]
   if block.ID!=IRBlockID(bi){return nil}
@@ -92,7 +92,7 @@ func typedIRReadableNamedResultReceiptFor(p *IRProgram,fn *IRFunction)*typedIRRe
    for _,id:=range op.Results{
     if id==0||int(id)>=len(fn.Values){return nil}
     if _,exists:=defs[id];exists{return nil}
-    defs[id]=definition{block.ID,index}
+    defs[id]=typedIRReadableNamedResultDefinition{block.ID,index}
    }
   }
  }
@@ -152,12 +152,98 @@ func typedIRReadableNamedResultReceiptFor(p *IRProgram,fn *IRFunction)*typedIRRe
     previous=def.index
    }
   }
+  if count>1&&!typedIRReadableNamedResultOperands(p,fn,pkg.Info,block,firstStore,expressions,defs){return nil}
   r.terms[block.ID]=term.Span
   delete(returns,term.Span)
  }
  if nextInit!=count||len(returns)!=0||len(r.terms)==0{return nil}
  for _,n:=range declares{if n!=1{return nil}}
  return r
+}
+
+
+// Actual source ordinal proof for the bounded multi-result profile.
+// The old single-result path does not acquire this additional scope.
+type typedIRReadableNamedResultDefinition struct{block IRBlockID;index int}
+
+func typedIRReadableNamedResultOperands(p *IRProgram,fn *IRFunction,info *types.Info,block IRBlock,firstStore int,expressions []ast.Expr,defs map[IRValueID]typedIRReadableNamedResultDefinition)bool{
+ const maxWork=4096
+ work:=0
+ expected:=[]IRSpan{}
+ actualCalls:=map[IRSpan]int{}
+ for position,expr:=range expressions{
+  scope:=p.Span(fn.File,expr)
+  if scope.File!=fn.File||scope.Start>=scope.End{return false}
+  contains:=func(span IRSpan)bool{return span.File==scope.File&&span.Start>=scope.Start&&span.End<=scope.End&&span.Start<span.End}
+  idents:=map[IRSpan]*ast.Ident{}
+  // Use the existing checked source expression postorder: nested call
+  // arguments precede their actual call, and operands stay source ordered.
+  if !typedIRReadableGlobalSourcePostorder(expr,func(n ast.Node)bool{
+   work++;if work>maxWork{return false}
+   switch x:=n.(type){
+   case *ast.BinaryExpr:
+    // A merge-block temporary load is not proof of a same-block
+    // evaluated short-circuit expression.
+    if x.Op==token.LAND||x.Op==token.LOR{return false}
+   case *ast.Ident:
+    span:=p.Span(fn.File,x)
+    if idents[span]!=nil{return false}
+    idents[span]=x
+   case *ast.CallExpr:
+    // Checked conversions or folded constants have no actual call.
+    if !info.Types[x.Fun].IsType()&&info.Types[x].Value==nil{
+     span:=p.Span(fn.File,x)
+     if !contains(span){return false}
+     expected=append(expected,span)
+    }
+   }
+   return true
+  }){return false}
+  store:=block.Instrs[firstStore+position]
+  stack:=[]IRValueID{store.Inputs[0]}
+  seen:=map[IRValueID]bool{}
+  for len(stack)!=0{
+   work++;if work>maxWork{return false}
+   last:=len(stack)-1;id:=stack[last];stack=stack[:last]
+   if seen[id]{continue}
+   seen[id]=true
+   def,known:=defs[id]
+   if id==0||int(id)>=len(fn.Values)||!known||def.block!=block.ID||def.index<0||def.index>=firstStore{return false}
+   value:=fn.Values[id]
+   op:=block.Instrs[def.index]
+   if value.ID!=id||len(op.Results)!=1||op.Results[0]!=id||op.Span!=value.Span||!contains(op.Span){return false}
+   if op.Op==IRLoad{
+    // Actual source variable load only, not a hidden merge temporary.
+    if len(op.Places)!=1||len(op.Inputs)!=0{return false}
+    placeID:=op.Places[0]
+    if placeID==0||int(placeID)>=len(fn.Places){return false}
+    place:=fn.Places[placeID];ident:=idents[op.Span]
+    object,ok:=info.Uses[ident].(*types.Var)
+    if ident==nil||!ok||object==nil||place.ID!=placeID||place.Kind!=IRPlaceSymbol||
+     place.Symbol==0||int(place.Symbol)>=len(p.Symbols)||p.Symbols[place.Symbol].Object!=object||
+     place.Type!=value.Type||place.Span!=op.Span||p.Symbols[place.Symbol].Type!=value.Type||
+     place.Parent!=0||place.Base!=0||place.Index!=0||len(place.Field)!=0{return false}
+   }
+   if op.Op==IRCall{
+    if _,exists:=actualCalls[op.Span];exists{return false}
+    actualCalls[op.Span]=def.index
+   }
+   if len(op.Inputs)>maxWork-work-len(stack){return false}
+   stack=append(stack,op.Inputs...)
+  }
+ }
+ // Existing checked call-site and SSA/CFG validation still apply.
+ // This independent actual dependency order cannot be inferred merely
+ // from the final arithmetic definitions or result-store suffix.
+ ordinal:=0
+ for index,op:=range block.Instrs[:firstStore]{
+  if op.Op!=IRCall{continue}
+  actual,known:=actualCalls[op.Span]
+  if !known{continue}
+  if actual!=index||ordinal>=len(expected)||expected[ordinal]!=op.Span{return false}
+  ordinal++
+ }
+ return ordinal==len(expected)&&len(actualCalls)==len(expected)
 }
 
 func(r *typedIRReadableNamedResultReceipt) valid(p *IRProgram,fn *IRFunction)bool{

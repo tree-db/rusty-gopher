@@ -15,11 +15,16 @@ func Mixed(flag bool,n int)(a int,b bool){if flag{return n+1,false};return n-1,t
 func Triple(n int,flag bool)(a int,b bool,c int){return n,flag,n+1}
 func Mark(n int)int{print(n);return n}
 func PairEffect(n int)(a,b int){return Mark(n+1),Mark(n+2)}
+func First()int{print(1);return 2}
+func Second()int{print(2);return 3}
+func FirstBool()bool{print(1);return true}
+func NestedEffect()(a,b int){return First()+1,Second()+2}
+func Short(flag bool)(a bool,b int){return flag&&FirstBool(),Second()}
 func Bare(n int)(a,b int){a=n;b=n+1;return}
 func Assigned(n int)(a,b int){a=n;b=n+1;return b,a}
 func Tuple()(a,b int){return Cross()}
 func FloatPair(n int)(a int,b float64){return n,2.5}
-func main(){x,y:=Cross();println(x,y);m,k:=Mixed(true,4);println(m,k);a,b,c:=Triple(3,true);println(a,b,c);x,y=PairEffect(3);println(x,y);x,y=Bare(5);println(x,y);x,y=Assigned(6);println(x,y);x,y=Tuple();println(x,y);z,f:=FloatPair(2);println(z,f)}
+func main(){x,y:=Cross();println(x,y);m,k:=Mixed(true,4);println(m,k);a,b,c:=Triple(3,true);println(a,b,c);x,y=PairEffect(3);println(x,y);x,y=NestedEffect();println(x,y);s,q:=Short(true);println(s,q);x,y=Bare(5);println(x,y);x,y=Assigned(6);println(x,y);x,y=Tuple();println(x,y);z,f:=FloatPair(2);println(z,f)}
 `
  profiles:=[]struct{locals,modules bool}{{false,false},{true,false},{false,true},{true,true}}
  var programs []*IRProgram
@@ -34,7 +39,7 @@ func main(){x,y:=Cross();println(x,y);m,k:=Mixed(true,4);println(m,k);a,b,c:=Tri
   if !bytes.Equal(prior.Compiler.files["go2rust-manifest.json"],p.Compiler.files["go2rust-manifest.json"]){t.Fatal("actual source ownership changed")}
  }
  for _,row:=range []struct{name string;slots,returns int}{
-  {"Cross",2,1},{"Mixed",2,2},{"Triple",3,1},{"PairEffect",2,1},{"Bare",0,0},{"Assigned",0,0},{"Tuple",0,0},{"FloatPair",0,0},
+  {"Cross",2,1},{"Mixed",2,2},{"Triple",3,1},{"PairEffect",2,1},{"NestedEffect",2,1},{"Short",0,0},{"Bare",0,0},{"Assigned",0,0},{"Tuple",0,0},{"FloatPair",0,0},
  }{
   fn:=readableStraightActualFunction(t,p,row.name)
   r:=typedIRReadableNamedResultReceiptFor(p,fn)
@@ -116,5 +121,41 @@ func main(){x,y:=Cross();println(x,y);m,k:=Mixed(true,4);println(m,k);a,b,c:=Tri
  effectBlock.Instrs=original
  if verification!=nil||!refused||!effectReceipt.valid(p,effect)||typedIRReadableRegions(p,effect,owner)==nil{
   t.Fatal("reversed actual effectful RHS evaluation retained authority",verification)
+ }
+ // Now the effectful calls are nested below arithmetic, so their
+ // relative order can change without changing the final RHS def order.
+ nested:=readableStraightActualFunction(t,p,"NestedEffect")
+ nestedReceipt:=typedIRReadableNamedResultReceiptFor(p,nested)
+ if nestedReceipt==nil||len(nestedReceipt.terms)!=1{t.Fatal("missing actual nested effect receipt")}
+ for id:=range nestedReceipt.terms{ret=id}
+ nestedBlock:=&nested.Blocks[ret]
+ original=nestedBlock.Instrs
+ first,second=-1,-1
+ for index,op:=range original{
+  if op.Op==IRCall{if first<0{first=index}else if second<0{second=index}else{t.Fatal("multiple nested actual calls")}}
+ }
+ if first<0||second<=first||second>=len(original)-2||len(original[first].Inputs)!=0||len(original[second].Inputs)!=0||
+  len(original[first].Results)!=1||len(original[second].Results)!=1{t.Fatal("missing actual nested zero-argument calls")}
+ orderedDefs:=func(ops []IRInstr)bool{
+  firstID,secondID:=ops[len(ops)-2].Inputs[0],ops[len(ops)-1].Inputs[0]
+  a,b:=-1,-1
+  for i,op:=range ops[:len(ops)-2]{
+   if op.Op!=IRBinary||len(op.Results)!=1{continue}
+   if op.Results[0]==firstID{a=i}
+   if op.Results[0]==secondID{b=i}
+  }
+  return a>=0&&b>a
+ }
+ reversed=append([]IRInstr(nil),original[:first]...)
+ reversed=append(reversed,original[second])
+ reversed=append(reversed,original[first:second]...)
+ reversed=append(reversed,original[second+1:]...)
+ if !orderedDefs(original)||!orderedDefs(reversed){t.Fatal("nested call mutation changed final arithmetic definition order")}
+ nestedBlock.Instrs=reversed
+ verification=verifyTypedIR(p)
+ refused=!nestedReceipt.valid(p,nested)&&typedIRReadableNamedResultReceiptFor(p,nested)==nil&&typedIRReadableRegions(p,nested,owner)==nil
+ nestedBlock.Instrs=original
+ if verification!=nil||!refused||!nestedReceipt.valid(p,nested)||typedIRReadableRegions(p,nested,owner)==nil{
+  t.Fatal("nested effectful call order was not independently refused",verification)
  }
 }
