@@ -399,6 +399,16 @@ func(x *typedIRExplicitReceiverStorage) shortCircuitOperand(expr ast.Expr,id IRV
  first,ok:=typedIRRetainedFirstCrossBlockOperand(frame,child)
  if !ok||entry!=0&&(first.block!=entry||first.index!=0)||
     x.after.block!=0&&!frame.dominates(x.after,first){return nil,false}
+ // Preserve the independently callable original *partial* same-block
+ // LHS source/diamond proof when no enclosing corridor is requested.
+ // It never grants an ordinary invocation: that caller separately
+ // demands full corridor custody, which rejects any intervening row.
+ // The selected RHS and all genuinely nested CFG receipts still need
+ // complete local paths even on this standalone query.
+ if oldCorridor==nil&&entry==0&&len(child.edges)==0&&first.block==before.block{
+  for pos:=range child.rows{if pos.block!=before.block||!frame.dominates(pos,before){return nil,false}}
+  return child,true
+ }
  boundary:=typedIRStaticCallablePosition{first.block,first.index-1}
  if !child.completeFromBoundary(x.index,frame,boundary,before,boundary.index==-1)||
     len(child.edges)!=0&&!child.checkedReceiverEvents(x.index,expr){return nil,false}
