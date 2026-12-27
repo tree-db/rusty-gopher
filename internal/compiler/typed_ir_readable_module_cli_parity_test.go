@@ -1048,3 +1048,103 @@ func Emit(n int64){print(n);println(n+1)}
   },
  })
 }
+
+// Distinct whole-command scalar local declaration witness: branch
+// shadowing with effects before initialization, zero each iteration,
+// and an actual labeled loop body with early continue.
+func TestTypedIRReadableLocalSlotsCurrentCLIParity(t *testing.T){
+ const module="example.test/local_slots_live"
+ source:=map[string]string{
+  "go.mod":"module "+module+"\n\ngo 1.26.0\n",
+  "main.go":`package main
+import "example.test/local_slots_live/ops"
+func main(){
+ a:=ops.Run(true,4)
+ b:=ops.Run(false,5)
+ println(a,b,ops.Latched(true,true,3),ops.Latched(true,false,3),ops.Latched(false,false,3))
+}
+`,
+  "ops/local.go":`package ops
+func Mark(n int64)int64{print(n);return n+1}
+func Run(flag bool,n int64)int64{
+ var total int64
+ condition:=flag
+ if condition{v:=Mark(n);total+=v}else{v:=Mark(n+1);total-=v}
+ for i:=int64(0);i<n;i++{
+  var iteration_value int64
+  iteration_value+=i
+  if iteration_value==1{continue}
+  total+=iteration_value
+ }
+ return total
+}
+func Latched(a,b bool,n int64)int64{
+ var total int64
+ for i:=int64(0);i<n;i++{
+  inside_value:=i+10
+  if a{if b{continue};total+=inside_value}else{total-=inside_value}
+  total+=2
+ }
+ return total
+}
+`,
+ }
+ aliases:=map[string]string{module:"local_slots_live",module+"/ops":"ops"}
+ packages:=map[string]string{"main.go":module,"ops/local.go":module+"/ops"}
+ typedIRReadableNamingCurrentCLIParity(t,typedIRReadableNamingParityFixture{
+  layout:"readable",source:source,aliases:aliases,packages:packages,
+  expectedStderr:"4610 2 0 39 -27\n",
+  verifySources:func(t *testing.T,readFile func(string,string)[]byte,plain,readable string){
+   t.Helper()
+   function:=func(raw []byte,name string)string{
+    marker:=regexp.MustCompile("(?m)^pub fn s_[0-9]+_g_"+regexp.QuoteMeta(name)+"\\(")
+    matches:=marker.FindAllIndex(raw,-1)
+    if len(matches)!=1{t.Fatalf("different actual local-slot function %s",name)}
+    body:=string(raw[matches[0][0]:])
+    if next:=strings.Index(body,"\npub fn ");next>=0{body=body[:next]}
+    return body
+   }
+   const opsPath="src/go/ops/local.rs"
+   for _,row:=range []struct{name,path string}{{"Run",opsPath},{"Latched",opsPath},{"Mark",opsPath},{"main","src/go/main.rs"}}{
+    old:=function(readFile(plain,row.path),row.name)
+    now:=function(readFile(readable,row.path),row.name)
+    if !strings.Contains(old,"match pc {")||strings.Contains(now,"match pc {")||readableLocalRawControl(now){
+     t.Fatal("actual scalar local-slot presentation changed outside structured combined",row.name,now)
+    }
+   }
+   run:=function(readFile(readable,opsPath),"Run")
+   sites:=regexp.MustCompile("(?m)^let mut (v(_[0-9]+)?): i64 = 0;").FindAllStringSubmatchIndex(run,-1)
+   calls:=regexp.MustCompile("crate::ops::s_[0-9]+_g_Mark\\(").FindAllStringIndex(run,-1)
+   branchAt:=strings.Index(run,"if t_")
+   elseAt:=strings.Index(run,"} else {")
+   if len(sites)!=2||len(calls)!=2||branchAt<0||elseAt<0||
+    run[sites[0][2]:sites[0][3]]==run[sites[1][2]:sites[1][3]]||
+    calls[0][0]<=branchAt||calls[0][0]>=sites[0][0]||sites[0][0]>=elseAt||
+    calls[1][0]<=elseAt||calls[1][0]>=sites[1][0]{
+    t.Fatal("actual distinct branch locals were declared before sampled direct calls or outside arms",run)
+   }
+   for i,site:=range sites{
+    name:=run[site[2]:site[3]]
+    store:=strings.Index(run,"\n"+name+" = t_")
+    if store<=site[0]||i==0&&store>=elseAt{t.Fatal("actual branch-local store moved before its declaration",run)}
+   }
+   loopAt:=strings.Index(run,"loop {")
+   iterAt:=strings.Index(run,"\nlet mut iteration_value: i64 = 0;\n")
+   conditionAt:=strings.Index(run,"\nlet mut condition: bool = false;\n")
+   initAt:=strings.Index(run,"\nlet mut i: i64 = 0;\n")
+   reset:="\ni = 0;\n"
+   if conditionAt<0||conditionAt>=branchAt||loopAt<0||iterAt<=loopAt||initAt<0||initAt>=loopAt||
+    strings.Count(run,reset)!=2||strings.Index(run,reset)>=loopAt||strings.LastIndex(run,reset)<=loopAt||
+    !strings.Contains(run,"continue;"){
+    t.Fatal("actual iteration-local zero or retained fresh-loop control slot changed",run)
+   }
+   latched:=function(readFile(readable,opsPath),"Latched")
+   label:=strings.Index(latched,"'rg_body_")
+   inside:=strings.Index(latched,"\nlet mut inside_value: i64 = 0;\n")
+   exit:=strings.Index(latched,"break 'rg_body_")
+   if label<0||inside<=label||exit<=inside||!strings.Contains(latched,"continue;"){
+    t.Fatal("actual body-local declaration escaped its labeled loop",latched)
+   }
+  },
+ })
+}

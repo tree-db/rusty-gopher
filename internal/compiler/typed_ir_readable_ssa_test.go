@@ -42,7 +42,7 @@ func readableSSAExpected(t *testing.T,p *IRProgram,fn *IRFunction,region *typedI
   want=strings.Replace(want,line,"",1)
   want=strings.Replace(want,assignment,declaration,1)
  }
- return want
+ return readableLocalSlotsExpected(t,p,fn,region,old,want,actual)
 }
 
 const readableSSASource=`package main
