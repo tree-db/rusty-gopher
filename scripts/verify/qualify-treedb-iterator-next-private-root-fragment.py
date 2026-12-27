@@ -682,21 +682,28 @@ def compile_private_fragment(fragment,compiler_source,rustc,out,env,proof):
          "different exact pinned Rust compiler")
     proof["rustc_version_sha256"]=sha(version.stdout)
     for mode,level,debug in (("debug","0","yes"),("release","3","no")):
-        library=build/("libnext_"+mode+".rlib")
-        dep=build/("next_"+mode+".d")
-        result=call([rustc,"--edition=2021","--crate-type=rlib","--crate-name=private_next_"+mode,
+        crate_name="private_next_"+mode
+        library=build/("lib"+crate_name+".rlib")
+        dep=build/(crate_name+".d")
+        result=call([rustc,"--edition=2021","--crate-type=rlib","--crate-name="+crate_name,
                      "-C","opt-level="+level,"-C","debug-assertions="+debug,
-                     "--emit=link="+str(library)+",dep-info="+str(dep),"lib.rs"],src,rust_env,240)
+                     "--out-dir",str(build),"--emit=link,dep-info","lib.rs"],src,rust_env,240)
         row={"mode":mode,"status":result.returncode,"command":save(result,out,"rust-"+mode),"executed":False}
         proof["modes"].append(row)
         need(result.returncode==0,"actual private generated Rust "+mode+" compile failed; see exact stderr")
         library=physical(library);dep=physical(dep)
         deptext=dep.read_text()
-        prefix=str(library)+":"
-        rules=[line[len(prefix):].split() for line in deptext.splitlines() if line.startswith(prefix)]
-        need(len(rules)==1,"missing unique actual private rustc library dep-info rule")
+        targets={str(library),str(dep)}
+        rules={}
+        for line in deptext.splitlines():
+            lhs,sep,rhs=line.partition(": ")
+            if not sep or lhs not in targets:continue
+            need(lhs not in rules,"duplicate actual private rustc output dep-info rule")
+            rules[lhs]=rhs.split(" ")
+        need(set(rules)==targets and rules[str(library)]==rules[str(dep)],
+             "missing or disagreeing actual private rustc output dep-info rules")
         observed=[]
-        for word in rules[0]:
+        for word in rules[str(library)]:
             name=Path(word);lexical=Path(os.path.abspath(name if name.is_absolute() else src/name))
             need(lexical.resolve(strict=True)==lexical and lexical.parent==src and lexical.is_file(),"unexpected private Rust source dependency")
             observed.append(lexical.name)
