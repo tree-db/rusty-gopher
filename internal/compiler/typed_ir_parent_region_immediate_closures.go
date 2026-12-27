@@ -1,6 +1,7 @@
 package compiler
 
 import (
+ "go/ast"
  "go/token"
 )
 
@@ -21,12 +22,24 @@ type typedIRRegionImmediateClosureEffects struct{
  captureOwners map[IRSymbolID]*IRFunction
  captureLocals map[*IRFunction]map[IRSymbolID]bool
  retained map[*IRFunction]*typedIRRetainedLocalCallableReceipt
+ directLiteralFormals map[*IRFunction]*typedIRDirectLiteralFormalReceipt
  // Method copies may share an actual method body but never a sampled
  // receiver. Keep these graph receipts keyed by original formation.
  retainedMethodCopies map[typedIRParentRegionSite]*typedIRRetainedLocalCallableReceipt
  files *typedIRRecursiveMethodFileIndex
  indices map[*IRFunction]*typedIRStaticCallableIndex
 }
+
+// A directly transferred no-environment literal is an SSA constructor
+// operand, not an immutable local slot. Its separate source receipt
+// rejoins the same complete private helper formal storage graph.
+type typedIRDirectLiteralFormalReceipt struct{
+ owner,target *IRFunction
+ formation typedIRStaticCallablePosition
+ transfer *typedIRRetainedFormalTransfer
+ sites []typedIRParentRegionSite
+}
+
 func prepareTypedIRRegionImmediateClosures(b *typedIRInstanceBindings)(*typedIRRegionImmediateClosureEffects,bool){
  if b==nil||b.Program==nil||b.Graph==nil{return nil,false}
  p:=b.Program
@@ -34,6 +47,7 @@ func prepareTypedIRRegionImmediateClosures(b *typedIRInstanceBindings)(*typedIRR
   invocations:map[typedIRParentRegionSite]*IRFunction{},targets:map[*IRFunction]bool{},indices:map[*IRFunction]*typedIRStaticCallableIndex{},
   captures:map[*IRFunction]typedIRRegionImmediateCaptureReceipt{},captureOwners:map[IRSymbolID]*IRFunction{},captureLocals:map[*IRFunction]map[IRSymbolID]bool{},
   retained:map[*IRFunction]*typedIRRetainedLocalCallableReceipt{},
+  directLiteralFormals:map[*IRFunction]*typedIRDirectLiteralFormalReceipt{},
   retainedMethodCopies:map[typedIRParentRegionSite]*typedIRRetainedLocalCallableReceipt{}}
  var retainedCensus *typedIRRetainedMethodCensus
  retainedFrames:=map[*IRFunction]*typedIRRetainedMethodFrame{}
@@ -73,6 +87,31 @@ func prepareTypedIRRegionImmediateClosures(b *typedIRInstanceBindings)(*typedIRR
    if use.forbidden{
     retainedFrame:=getFrame(f)
     if retainedFrame==nil{return nil,false}
+    // A direct call's actual first literal operand has a distinct
+    // formation receipt. Never try to counterfeit an initializing
+    // short-local store or fall back after an unproved direct origin.
+    if positions:=retainedFrame.inputUses[value];len(positions)==1&&!retainedFrame.nonInput[value]{
+     actualCall,exists:=retainedFrame.instruction(positions[0])
+     if !exists{return nil,false}
+     if actualCall.Op==IRCall&&actualCall.Callee==0{
+      expr,source,_,ok:=ix.base.sourceLookup(ctor.Span,func(e ast.Expr)bool{_,yes:=e.(*ast.FuncLit);return yes})
+      if !ok||source!=ix.base.source{return nil,false}
+      literal:=expr.(*ast.FuncLit)
+      actual,err:=b.Graph.ActualType(f.Instance,source.Info.Types[literal].Type)
+      if err!=nil||actual==nil{return nil,false}
+      target,sig,ok:=typedIRRetainedCapturefreeLiteralConstructor(retainedFrame,ctor,formation,literal,actual)
+      if !ok||target==nil||sig==nil||result.targets[target]{return nil,false}
+      edge,ok:=transfer.proveLiteralOperand(retainedFrame,literal,target,sig,ctor,formation)
+      if !ok||edge==nil||!edge.directLiteral||edge.load!=formation||edge.call!=positions[0]||
+         edge.group==nil||edge.graph==nil||len(edge.graph.calls)==0{return nil,false}
+      site:=typedIRParentRegionSite{f,formation.block,formation.index}
+      if result.edges[site]!=nil||result.invocations[site]!=nil{return nil,false}
+      receipt:=&typedIRDirectLiteralFormalReceipt{owner:f,target:target,formation:formation,transfer:edge,sites:[]typedIRParentRegionSite{site}}
+      for _,pos:=range edge.graph.calls{receipt.sites=append(receipt.sites,typedIRParentRegionSite{edge.helper,pos.block,pos.index})}
+      result.directLiteralFormals[target]=receipt;result.targets[target]=true;result.edges[site]=target
+      continue
+     }
+    }
     receipt,ok:=retainedFrame.proveLocalCallableWithTransfer(ctor,formation,typedIRRetainedCapturefreeLiteralConstructor,typedIRRetainedCapturefreeLiteralInvocation,transfer)
     if !ok||receipt==nil||receipt.method||receipt.owner!=f||receipt.target==nil||result.targets[receipt.target]||
        receipt.formation!=formation{return nil,false}
@@ -157,8 +196,10 @@ func prepareTypedIRRegionImmediateClosures(b *typedIRInstanceBindings)(*typedIRR
  for _,group:=range transfer.groups{
   if group==nil||group.graph==nil||group.target==nil||len(group.incoming)!=1||
      !result.targets[group.target]{return nil,false}
-  receipt:=result.retained[group.target]
-  if receipt==nil||receipt.method||receipt.transfer==nil||receipt.transfer.group!=group{return nil,false}
+  retained,direct:=result.retained[group.target],result.directLiteralFormals[group.target]
+  if direct!=nil{
+   if retained!=nil||direct.transfer==nil||!direct.transfer.directLiteral||direct.transfer.group!=group{return nil,false}
+  }else if retained==nil||retained.method||retained.transfer==nil||retained.transfer.directLiteral||retained.transfer.group!=group{return nil,false}
   for _,pos:=range group.graph.calls{
    site:=typedIRParentRegionSite{group.helper,pos.block,pos.index}
    if result.edges[site]!=nil||result.invocations[site]!=nil{return nil,false}

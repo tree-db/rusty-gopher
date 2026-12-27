@@ -18,6 +18,7 @@ type typedIRRetainedFormalTransfer struct{
  graph *typedIRRetainedCallableStorageGraph
  group *typedIRRetainedFormalTransferGroup
  sourceUse *ast.Ident
+ directLiteral bool // actual constructor operand, never a fake local load
 }
 type typedIRRetainedFormalTransferIndex struct{
  bindings *typedIRInstanceBindings
@@ -110,9 +111,26 @@ func(x *typedIRRetainedFormalTransferIndex) formalRoot(frame *typedIRRetainedMet
 // complete original producer order and a physical source-occurrence
 // census for the whole actual same-block invocation.
 func(x *typedIRRetainedFormalTransferIndex) prove(caller *typedIRRetainedMethodFrame,object types.Object,target *IRFunction,sig *types.Signature,load IRInstr,position typedIRStaticCallablePosition)(*typedIRRetainedFormalTransfer,*ast.Ident,bool){
+ return x.proveDirectOrigin(caller,object,nil,target,sig,load,position)
+}
+
+// The original source constructor and its exact no-environment Graph
+// target have been checked separately. The actual direct operand is
+// not a sampled local load and never creates an artificial local slot.
+func(x *typedIRRetainedFormalTransferIndex) proveLiteralOperand(caller *typedIRRetainedMethodFrame,literal *ast.FuncLit,target *IRFunction,sig *types.Signature,ctor IRInstr,position typedIRStaticCallablePosition)(*typedIRRetainedFormalTransfer,bool){
+ if literal==nil{return nil,false}
+ edge,_,ok:=x.proveDirectOrigin(caller,nil,literal,target,sig,ctor,position)
+ return edge,ok
+}
+
+func(x *typedIRRetainedFormalTransferIndex) proveDirectOrigin(caller *typedIRRetainedMethodFrame,object types.Object,literal *ast.FuncLit,target *IRFunction,sig *types.Signature,load IRInstr,position typedIRStaticCallablePosition)(*typedIRRetainedFormalTransfer,*ast.Ident,bool){
  fail:=func()(*typedIRRetainedFormalTransfer,*ast.Ident,bool){return nil,nil,false}
- if x==nil||x.frame==nil||caller==nil||caller.index==nil||caller.census==nil||object==nil||target==nil||sig==nil||
-    sig.Results().Len()==0||load.Op!=IRLoad||len(load.Results)!=1||len(load.Places)!=1{return fail()}
+ if x==nil||x.frame==nil||caller==nil||caller.index==nil||caller.census==nil||target==nil||sig==nil||
+    sig.Results().Len()==0||len(load.Results)!=1{return fail()}
+ if literal!=nil{
+  if !x.literal||object!=nil||load.Op!=IRMakeClosure||len(load.Inputs)+len(load.Places)!=0||
+     load.Symbol!=target.Symbol||load.Closure==0||load.Closure!=target.Closure{return fail()}
+ }else if object==nil||load.Op!=IRLoad||len(load.Places)!=1{return fail()}
  ix:=caller.index;b,p,f:=ix.bindings,ix.p,ix.f
  if b!=x.bindings||f==nil||p.Function(target.Symbol)!=target||f.Closure!=0||f.InitOwner||
     f.Decl==nil||f.Decl.Name==nil||f.Receiver==0&&f.Decl.Name.Name=="init"||f.Package==0||int(f.Package)>=len(p.Packages){return fail()}
@@ -125,7 +143,7 @@ func(x *typedIRRetainedFormalTransferIndex) prove(caller *typedIRRetainedMethodF
   closure:=b.Graph.Closure(target.Closure)
   if closure==nil||closure.Literal==nil||closure.Range!=nil||closure.Parent!=0||
      closure.Instance!=f.Instance||closure.Literal.Body!=target.Body||len(closure.Captures)!=0||
-     b.closures[closure.ID]!=target.Symbol{return fail()}
+     b.closures[closure.ID]!=target.Symbol||literal!=nil&&(closure.Literal!=literal||p.SpanNode(literal)!=load.Span){return fail()}
  }else if target.Receiver==0||target.Closure!=0{return fail()}
  for _,startup:=range p.Packages[f.Package].InitFuncs{if p.Function(startup)==f{return fail()}}
  v:=load.Results[0];uses:=caller.inputUses[v]
@@ -164,8 +182,13 @@ func(x *typedIRRetainedFormalTransferIndex) prove(caller *typedIRRetainedMethodF
     source.Info.Defs[helper.Decl.Name]!=origin{return fail()}
  site:=typedIRParentRegionSite{f,invocation.block,invocation.index}
  if !x.actualReference(helper,site){return fail()}
- ident,ok:=ast.Unparen(actualCall.Args[argument]).(*ast.Ident)
- if !ok||source.Info.Uses[ident]!=object||p.SpanNode(ident)!=load.Span{return fail()}
+ var ident *ast.Ident
+ if literal!=nil{
+  if ast.Unparen(actualCall.Args[argument])!=literal{return fail()}
+ }else{
+  var ok bool;ident,ok=ast.Unparen(actualCall.Args[argument]).(*ast.Ident)
+  if !ok||source.Info.Uses[ident]!=object||p.SpanNode(ident)!=load.Span{return fail()}
+ }
  // Preserve both independently checked same-block routes.
  // Only a separately complete actual expression CFG receipt can
  // authorize a genuine original cross-block data argument.
@@ -180,5 +203,6 @@ func(x *typedIRRetainedFormalTransferIndex) prove(caller *typedIRRetainedMethodF
  if !proved&&(x.literal||!x.orderedCrossBlockDirectArguments(caller,actualCall,call,helperSig,argument,position,invocation)){return fail()}
  edge,ok:=x.registerDirectGroup(caller,helper,target,sig,source,origin,helperID,argument,position,invocation)
  if !ok||edge==nil{return fail()}
+ edge.directLiteral=literal!=nil
  return edge,ident,true
 }
