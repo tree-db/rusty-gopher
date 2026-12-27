@@ -86,6 +86,7 @@ type typedIRFocusedRootObservationFragmentObservation struct{
     Status string `json:"status"`
     Failure string `json:"failure,omitempty"`
     Receipt *typedIRFocusedRootObservationFragmentReceipt `json:"receipt,omitempty"`
+    Callback *typedIRFocusedRootCallbackFragmentReceipt `json:"callback,omitempty"`
 }
 const typedIRRootObservationCallerError="_g_observed_caller_error"
 

@@ -298,7 +298,7 @@ func(s *typedIRArchiveFocusRootObservationPlan) verifiedIR(p *IRProgram,b *typed
 
 func typedIRArchiveDiagnosticRootObservationIR(l *typedIRLoader, rows map[string]typedIRSelectedListPackage, entries map[string]*typedIRArchiveDiagnosticSourcePackage,
     physical map[string]map[*ast.File]typedIRArchiveDiagnosticPhysicalFile,root *typedIRArchiveFocusDecl, idx *typedIRArchiveFocusIndex, focus *typedIRArchiveDiagnosticFocusedCalls,
-    cutRefs map[string]*typedIRArchiveFocusDecl, budget *typedIRArchiveFocusBudget,fragment bool,profile *typedIRStockProfile)(out *typedIRArchiveRootObservationIRReport){
+    cutRefs map[string]*typedIRArchiveFocusDecl, budget *typedIRArchiveFocusBudget,fragment bool,profile *typedIRStockProfile,appendProfile string)(out *typedIRArchiveRootObservationIRReport){
     out=&typedIRArchiveRootObservationIRReport{Schema:"go2rust-archive-diagnostic-root-observation/v1",Status:"refused"}
     if root!=nil{out.Root=root.row.ID}
     fail:=func(reason string)*typedIRArchiveRootObservationIRReport{
@@ -311,9 +311,10 @@ func typedIRArchiveDiagnosticRootObservationIR(l *typedIRLoader, rows map[string
     var callback *typedIRArchiveFocusRootCallbackPlan
     var err error
     if typedIRArchiveRootCallbackRequested(focus){
-        if fragment{return fail("focused root callback is source-only; no fragment authority")}
+        if fragment&&appendProfile==""{return fail("focused root callback is source-only; no fragment authority")}
+        if appendProfile!=""&&(!fragment||appendProfile!=heapMode||profile==nil){return fail("focused root callback requires exact explicit private heap fragment profile")}
         callback,err=typedIRArchiveRootCallbackSource(l,root,focus,cutRefs,budget)
-    }else{plan,err=typedIRArchiveFocusRootObservationSource(l,rows,entries,physical,root,focus,cutRefs,budget)}
+    }else{if appendProfile!=""{return fail("explicit private heap profile requires checked root callback")};plan,err=typedIRArchiveFocusRootObservationSource(l,rows,entries,physical,root,focus,cutRefs,budget)}
     if err!=nil{return fail(err.Error())}
     width:=l.sizes.Sizeof(types.Typ[types.Int])*8
     if width!=32&&width!=64{return fail("different local checker target width")}
@@ -348,7 +349,11 @@ func typedIRArchiveDiagnosticRootObservationIR(l *typedIRLoader, rows map[string
     if result.stage!="local_ir_checked"||result.bindings!=bindings||len(result.frames)!=expectedFrames||frame!=p.Functions[0]||
         result.frames[0]!=frame||frame.Decl!=root.decl||frame.Body!=root.decl.Body||frame.Receiver!=0||frame.InitOwner||
         p.Entry!=0||len(p.InitPackages)!=0||p.Packages[1].InitFunction!=0{return fail("different actual locally verified root observation body")}
-    if callback!=nil{r,e:=callback.verifiedIR(p,bindings,result,budget);if e!=nil{return fail(e.Error())};return r}
+    if callback!=nil{
+        r,e:=callback.verifiedIR(p,bindings,result,budget);if e!=nil{return fail(e.Error())}
+        if fragment{r.Fragment=typedIRObserveFocusedRootCallbackFragment(l,root,focus,cutRefs,p,bindings,result,callback,r,profile,appendProfile,budget)}
+        return r
+    }
     r,err:=plan.verifiedIR(p,bindings,frame,budget)
     if err!=nil{return fail(err.Error())}
     if fragment{r.Fragment=typedIRObserveFocusedRootObservationFragment(l,rows,entries,physical,p,bindings,frame,plan,focus,cutRefs,r,profile,budget)}

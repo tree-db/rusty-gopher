@@ -86,11 +86,10 @@ type typedIRArchiveFocusIndex struct {
 }
 
 func typedIRArchiveDiagnosticFocusCalls(l *typedIRLoader,rows map[string]typedIRSelectedListPackage,entries map[string]*typedIRArchiveDiagnosticSourcePackage,
-    physical map[string]map[*ast.File]typedIRArchiveDiagnosticPhysicalFile,cachedFileSHA map[*ast.File]string,main,root string,localBody,fragment bool,fragmentProfile *typedIRStockProfile,cutModes ...bool)(out *typedIRArchiveDiagnosticFocusedCalls){
-    cutsOnly:=len(cutModes)>0&&cutModes[0]
-    cutIR:=len(cutModes)>1&&cutModes[1]
-    cutFragment:=len(cutModes)>2&&cutModes[2]
-    observation:=len(cutModes)>3&&cutModes[3]
+    physical map[string]map[*ast.File]typedIRArchiveDiagnosticPhysicalFile,cachedFileSHA map[*ast.File]string,main,root string,localBody,fragment bool,fragmentProfile *typedIRStockProfile,routes ...typedIRArchiveFocusRoute)(out *typedIRArchiveDiagnosticFocusedCalls){
+    route:=typedIRArchiveFocusRoute{}
+    if len(routes)>0{route=routes[0]}
+    cutsOnly,cutIR,cutFragment,observation:=route.RootCutsOnly,route.RootCutLocalIR,route.RootCutFragment,route.RootObservation
     conflictingObservation:=observation&&(cutsOnly||cutIR||localBody||fragment)
     cutsOnly=cutsOnly||cutIR||observation
     makeReport:=func()*typedIRArchiveDiagnosticFocusedCalls{
@@ -112,6 +111,7 @@ func typedIRArchiveDiagnosticFocusCalls(l *typedIRLoader,rows map[string]typedIR
         return r
     }
     defer func(){if recover()!=nil{out=fail("incomplete","independent focused checked-source census interrupted")}}()
+    if len(routes)>1||route.AppendProfile!=""&&(!observation||!cutFragment||route.AppendProfile!=heapMode){return fail("incomplete","private append profile requires exact callback fragment")}
     if conflictingObservation{return fail("incomplete","archive root observation requires exclusive report-only mode")}
     if cutFragment&&!cutIR&&!observation{return fail("incomplete","private root cut fragment requires actual local IR")}
     if cutsOnly&&(localBody||fragment){return fail("incomplete","root cuts-only keeps local body diagnostics disabled")}
@@ -316,7 +316,7 @@ func typedIRArchiveDiagnosticFocusCalls(l *typedIRLoader,rows map[string]typedIR
         sort.Slice(out.CutDeclarations,func(i,j int)bool{return out.CutDeclarations[i].ID<out.CutDeclarations[j].ID})
         out.Status="complete_root_cut_census"
         out.CompleteRootCutCensus=true
-        if observation{out.RootObservation=typedIRArchiveDiagnosticRootObservationIR(l,rows,entries,physical,start,idx,out,cutRefs,budget,cutFragment,fragmentProfile)}
+        if observation{out.RootObservation=typedIRArchiveDiagnosticRootObservationIR(l,rows,entries,physical,start,idx,out,cutRefs,budget,cutFragment,fragmentProfile,route.AppendProfile)}
         if cutIR{out.RootCutLocalIR=typedIRArchiveDiagnosticRootCutLocalIR(l,entries,physical,start,idx,out,cutRefs,budget,cutFragment)}
         copyBudget(out)
         return out

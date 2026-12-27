@@ -310,8 +310,8 @@ func typedIRArchiveDiagnosticCheckSource(root string,profile typedIRGoEnvironmen
 
 func typedIRArchiveDiagnosticCheckSourceWithCensus(root string,profile typedIRGoEnvironment,rows map[string]typedIRSelectedListPackage,
     source map[string]bool,planned map[string]typedIRArchivedModulePin,direct map[string][]string,pin typedIRArchivedGraphPin,
-    modules map[string]*typedIRArchivedModuleSnapshot,failedModules map[string]error,main string,censusOnly bool,focus string,localBody,fragment bool,cutModes ...bool)*typedIRArchiveDiagnosticCheckedSource{
-    report,_:=typedIRArchiveCheckedSourceRegistryWithCensus(root,profile,rows,source,planned,direct,pin,modules,failedModules,main,censusOnly,focus,localBody,fragment,cutModes...)
+    modules map[string]*typedIRArchivedModuleSnapshot,failedModules map[string]error,main string,censusOnly bool,focus string,localBody,fragment bool,routes ...typedIRArchiveFocusRoute)*typedIRArchiveDiagnosticCheckedSource{
+    report,_:=typedIRArchiveCheckedSourceRegistryWithCensus(root,profile,rows,source,planned,direct,pin,modules,failedModules,main,censusOnly,focus,localBody,fragment,routes...)
     return report
 }
 
@@ -328,7 +328,7 @@ func typedIRArchiveCheckedSourceRegistry(root string,profile typedIRGoEnvironmen
 
 func typedIRArchiveCheckedSourceRegistryWithCensus(root string,profile typedIRGoEnvironment,rows map[string]typedIRSelectedListPackage,
     source map[string]bool,planned map[string]typedIRArchivedModulePin,direct map[string][]string,pin typedIRArchivedGraphPin,
-    modules map[string]*typedIRArchivedModuleSnapshot,failedModules map[string]error,main string,censusOnly bool,focus string,localBody,fragment bool,cutModes ...bool)(result *typedIRArchiveDiagnosticCheckedSource,registry *typedIRLoader){
+    modules map[string]*typedIRArchivedModuleSnapshot,failedModules map[string]error,main string,censusOnly bool,focus string,localBody,fragment bool,routes ...typedIRArchiveFocusRoute)(result *typedIRArchiveDiagnosticCheckedSource,registry *typedIRLoader){
     result=&typedIRArchiveDiagnosticCheckedSource{Schema:"go2rust-archive-diagnostic-checked-source/v1",CensusOnly:censusOnly,Packages:[]typedIRArchiveDiagnosticSourcePackage{}}
     var base *typedIRArchiveFocusedBaseBudget
     var cachedFileSHA map[*ast.File]string
@@ -453,8 +453,14 @@ func typedIRArchiveCheckedSourceRegistryWithCensus(root string,profile typedIRGo
     if censusOnly{
         if focus!=""{
             var fragmentProfile *typedIRStockProfile
-            if len(cutModes)>3&&cutModes[3]&&cutModes[2]{
+            route:=typedIRArchiveFocusRoute{}
+            if len(routes)>0{route=routes[0]}
+            if route.RootObservation&&route.RootCutFragment{
                 fragmentProfile=typedIRFocusedRootObservationSourceProfile(profile,rows)
+                if route.AppendProfile!=""&&fragmentProfile==nil&&typedIRDependencyCapsuleProfile(profile){
+                    fragmentProfile=&typedIRStockProfile{GoRoot:profile.GOROOT,GoVersion:profile.GOVERSION,GoOS:profile.GOOS,GoArch:profile.GOARCH,
+                        GoFlags:profile.GOFLAGS,GoAMD64:profile.GOAMD64,GoExperiment:profile.GOEXPERIMENT}
+                }
             }else if fragment{
                 if strings.HasPrefix(focus,"go.method/v1:"){
                     fragmentProfile=typedIRFocusedMethodSearchProfile(profile,rows)
@@ -462,7 +468,7 @@ func typedIRArchiveCheckedSourceRegistryWithCensus(root string,profile typedIRGo
                     fragmentProfile=typedIRFocusedLocalFragmentProfile(profile,rows)
                 }
             }
-            result.FocusedSourceCalls=typedIRArchiveDiagnosticFocusCalls(l,rows,entries,physical,cachedFileSHA,main,focus,localBody,fragment,fragmentProfile,cutModes...)
+            result.FocusedSourceCalls=typedIRArchiveDiagnosticFocusCalls(l,rows,entries,physical,cachedFileSHA,main,focus,localBody,fragment,fragmentProfile,routes...)
         }
         return result,nil
     }

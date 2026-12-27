@@ -1011,7 +1011,8 @@ func Run() (exit int) {
 	archiveAdmissionFocus := f.String("archive-admission-focus","","bounded checked-source direct call census rooted at an exact stable declaration ID")
 	archiveAdmissionFocusCutsOnly := f.Bool("archive-admission-focus-cuts-only",false,"check only the actual root source body and immediate call-cut signatures")
 	archiveAdmissionFocusCutFragment := f.Bool("archive-admission-focus-cut-fragment",false,"render a verified private root using a checked cut trait and projected records; no application or cut implementation")
-	archiveAdmissionFocusRootObservation := f.Bool("archive-admission-focus-root-observation",false,"observe a bounded receiverless mutable-formal root using verified ordinary IR and unexpanded checked cuts; no emission or startup")
+	archiveAdmissionFocusRootObservation := f.Bool("archive-admission-focus-root-observation",false,"observe a bounded receiverless root using verified ordinary IR and unexpanded checked cuts; no startup")
+	archiveAdmissionLocalFragmentAppendProfile:=f.String("archive-admission-local-fragment-append-profile","","explicit authenticated heap profile for a private checked root callback fragment")
 	archiveAdmissionFocusCutLocalIR := f.Bool("archive-admission-focus-cut-local-ir",false,"lower and verify only the actual root with explicit unexpanded checked cut signatures; no startup or emission")
 	archiveAdmissionLocalBody := f.Bool("archive-admission-local-body",false,"verify one focused ordinary checked source body in disposable local typed IR without startup or emission")
 	archiveAdmissionLocalFragment := f.Bool("archive-admission-local-fragment",false,"report a separately proved private local function fragment only, never ordinary project or startup emission")
@@ -1073,7 +1074,7 @@ func Run() (exit int) {
 	dependencyReviewSpecified:=false
 	capsulesSpecified,nativeEvidenceSpecified := false,false
 	diagnosticSpecified,diagnosticScopeSpecified := false,false
-	archiveSourceLimitSpecified,archiveFocusSpecified:=false,false
+	archiveSourceLimitSpecified,archiveFocusSpecified,archiveFragmentAppendSpecified:=false,false,false
 	selectedSourceSpecified,ordinaryResourceSpecified:=false,false
 	f.Visit(func(option *flag.Flag){
 		if option.Name=="manual-adapters"{manualSpecified=true}
@@ -1086,12 +1087,14 @@ func Run() (exit int) {
 		if option.Name=="diagnostic-scope"{diagnosticScopeSpecified=true}
 		if option.Name=="archive-source-module-limit"{archiveSourceLimitSpecified=true}
 		if option.Name=="archive-admission-focus"{archiveFocusSpecified=true}
+        if option.Name=="archive-admission-local-fragment-append-profile"{archiveFragmentAppendSpecified=true}
 		if option.Name=="source-dispositions"{selectedSourceSpecified=true}
 		if option.Name=="manual-local-resources"{ordinaryResourceSpecified=true}
 		if option.Name=="external-manual-adapters"{externalManualSpecified=true}
 		if option.Name=="manual-dependency-capsules"{capsulesSpecified=true}
 		if option.Name=="native-init-evidence"{nativeEvidenceSpecified=true}
 	})
+	if archiveFragmentAppendSpecified&&(!*archiveAdmissionFocusRootObservation||!*archiveAdmissionFocusCutFragment||*archiveAdmissionLocalFragmentAppendProfile!=heapMode||!strings.HasPrefix(*archiveAdmissionFocus,"go.func/v1:")){fail("typed-ir-source","archive-admission-local-fragment-append-profile requires exact receiverless private callback fragment and "+heapMode)}
 	if *archiveAdmissionFocusCutFragment&&!*archiveAdmissionFocusCutLocalIR&&!*archiveAdmissionFocusRootObservation{fail("typed-ir-source","archive root cut fragment requires exact private root IR")}
 	if *archiveAdmissionFocusRootObservation&&(!archiveFocusSpecified||*archiveAdmissionLocalBody||*archiveAdmissionLocalFragment||*archiveAdmissionFocusCutsOnly||*archiveAdmissionFocusCutLocalIR){fail("typed-ir-source","archive root observation requires exact focus and exclusive report-only observation mode")}
 	if (*archiveAdmissionFocusCutsOnly||*archiveAdmissionFocusCutLocalIR)&&(!archiveFocusSpecified||*archiveAdmissionLocalBody||*archiveAdmissionLocalFragment||(*archiveAdmissionFocusCutsOnly&&*archiveAdmissionFocusCutLocalIR)){fail("typed-ir-source","archive root cuts require an exact focus without local body diagnostics and one cut mode")}
@@ -1151,7 +1154,7 @@ func Run() (exit int) {
 		readableModules := *layout == "readable-modules" || *layout == "readable"
 		f.Visit(func(option *flag.Flag) {
 			switch option.Name {
-			case "source", "out", "package", "tests", "postprocess", "backend", "append-profile", "manual-adapters", "manual-maintain", "manual-previous", "manual-previous-ledger-sha256", "manual-candidate", "manual-dependency-review", "diagnostics", "diagnostic-scope", "archive-source-module-limit", "archive-admission-census-only", "archive-admission-focus", "archive-admission-local-body", "archive-admission-local-fragment", "archive-admission-focus-cuts-only", "archive-admission-focus-cut-local-ir", "archive-admission-focus-cut-fragment", "archive-admission-focus-root-observation", "rust-source-map", "source-dispositions", "manual-local-resources", "external-manual-adapters", "manual-dependency-capsules", "native-init-evidence":
+			case "source", "out", "package", "tests", "postprocess", "backend", "append-profile", "manual-adapters", "manual-maintain", "manual-previous", "manual-previous-ledger-sha256", "manual-candidate", "manual-dependency-review", "diagnostics", "diagnostic-scope", "archive-source-module-limit", "archive-admission-census-only", "archive-admission-focus", "archive-admission-local-body", "archive-admission-local-fragment", "archive-admission-local-fragment-append-profile", "archive-admission-focus-cuts-only", "archive-admission-focus-cut-local-ir", "archive-admission-focus-cut-fragment", "archive-admission-focus-root-observation", "rust-source-map", "source-dispositions", "manual-local-resources", "external-manual-adapters", "manual-dependency-capsules", "native-init-evidence":
 			case "rust-layout":
 				if !readableLocals&&!readableModules { fail("typed-ir", "typed-ir --rust-layout must be readable (combined), readable-locals or readable-modules when explicitly supplied") }
 			default: fail("typed-ir", "legacy-only option --"+option.Name+" is not available on this backend")
@@ -1159,7 +1162,7 @@ func Run() (exit int) {
 		})
 		return runTypedIRWithOrdinaryResourcesLayout(*src,*selector,*out,*mode,*appendProfile,*tests,*externalManualAdapters,*dependencyCapsules,*nativeInitEvidence,
 			typedIRMaintenanceOptions{Enabled:*manualMaintain,Previous:*manualPrevious,Candidate:*manualCandidate,PreviousLedgerSHA256:*manualPreviousLedgerSHA,DependencyReview:*manualDependencyReview},
-			typedIRDiagnosticOptions{Path:*diagnosticReport,Scope:*diagnosticScope,ArchiveModuleLimit:typedIRArchiveModuleLimit(*archiveSourceModuleLimit),ArchiveCensusOnly:*archiveAdmissionCensusOnly,ArchiveFocus:*archiveAdmissionFocus,ArchiveLocalBody:*archiveAdmissionLocalBody,ArchiveLocalFragment:*archiveAdmissionLocalFragment,ArchiveFocusCutsOnly:*archiveAdmissionFocusCutsOnly,ArchiveFocusCutLocalIR:*archiveAdmissionFocusCutLocalIR,ArchiveFocusCutFragment:*archiveAdmissionFocusCutFragment,ArchiveFocusRootObservation:*archiveAdmissionFocusRootObservation},*rustSourceMap,*selectedSourceDispositions,*ordinaryLocalResources,readableLocals,readableModules,*manualAdapters)
+			typedIRDiagnosticOptions{Path:*diagnosticReport,Scope:*diagnosticScope,ArchiveModuleLimit:typedIRArchiveModuleLimit(*archiveSourceModuleLimit),ArchiveCensusOnly:*archiveAdmissionCensusOnly,ArchiveFocus:*archiveAdmissionFocus,ArchiveLocalBody:*archiveAdmissionLocalBody,ArchiveLocalFragment:*archiveAdmissionLocalFragment,ArchiveFocusCutsOnly:*archiveAdmissionFocusCutsOnly,ArchiveFocusCutLocalIR:*archiveAdmissionFocusCutLocalIR,ArchiveFocusCutFragment:*archiveAdmissionFocusCutFragment,ArchiveFocusRootObservation:*archiveAdmissionFocusRootObservation,ArchiveLocalFragmentAppendProfile:*archiveAdmissionLocalFragmentAppendProfile},*rustSourceMap,*selectedSourceDispositions,*ordinaryLocalResources,readableLocals,readableModules,*manualAdapters)
 	}
 	if *backend != "legacy" { fail("backend", "expected legacy or typed-ir") }
 	if entryFile != "" {

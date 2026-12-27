@@ -45,6 +45,7 @@ type typedIRArchiveAdmissionReport struct{
     DiagnosticFocusCutsOnly bool `json:"diagnostic_focus_cuts_only,omitempty"`
     DiagnosticFocusCutFragment bool `json:"diagnostic_focus_cut_fragment,omitempty"`
     DiagnosticFocusRootObservation bool `json:"diagnostic_focus_root_observation,omitempty"`
+    DiagnosticLocalFragmentAppendProfile string `json:"diagnostic_local_fragment_append_profile,omitempty"`
     DiagnosticFocusCutLocalIR bool `json:"diagnostic_focus_cut_local_ir,omitempty"`
     DiagnosticFocusCutsOnlyStop bool `json:"diagnostic_focus_cuts_only_stop,omitempty"`
     DiagnosticLocalBody bool `json:"diagnostic_local_body,omitempty"`
@@ -92,4 +93,13 @@ func(a *typedIRArchiveAdmissionReport) pkg(row typedIRSelectedListPackage,status
         XTestGoFiles:append([]string{},p.XTestGoFiles...),Foreign:foreign}
     if err!=nil{item.Failure=err.Error()}
     a.Packages=append(a.Packages,item)
+}
+
+type typedIRArchiveFocusRoute struct {
+ AppendProfile string
+ RootCutsOnly,RootCutLocalIR,RootCutFragment,RootObservation bool
+}
+func(a *typedIRArchiveAdmissionReport) focusRoute()typedIRArchiveFocusRoute{
+ return typedIRArchiveFocusRoute{AppendProfile:a.DiagnosticLocalFragmentAppendProfile,RootCutsOnly:a.DiagnosticFocusCutsOnly,
+  RootCutLocalIR:a.DiagnosticFocusCutLocalIR,RootCutFragment:a.DiagnosticFocusCutFragment,RootObservation:a.DiagnosticFocusRootObservation}
 }

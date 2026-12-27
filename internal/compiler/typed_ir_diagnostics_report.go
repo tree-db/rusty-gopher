@@ -11,9 +11,10 @@ import (
     "os"
     "path/filepath"
     "sort"
+    "strings"
 )
 
-type typedIRDiagnosticOptions struct { Path, Scope string; ArchiveModuleLimit typedIRArchiveModuleLimit; ArchiveCensusOnly bool; ArchiveFocus string; ArchiveLocalBody bool; ArchiveLocalFragment bool; ArchiveFocusCutsOnly bool; ArchiveFocusCutLocalIR bool; ArchiveFocusCutFragment bool; ArchiveFocusRootObservation bool }
+type typedIRDiagnosticOptions struct { Path, Scope string; ArchiveModuleLimit typedIRArchiveModuleLimit; ArchiveCensusOnly bool; ArchiveFocus string; ArchiveLocalBody bool; ArchiveLocalFragment bool; ArchiveFocusCutsOnly bool; ArchiveFocusCutLocalIR bool; ArchiveFocusCutFragment bool; ArchiveFocusRootObservation bool; ArchiveLocalFragmentAppendProfile string }
 
 type typedIRDiagnosticFailure struct {
     Stage string `json:"stage"`
@@ -129,6 +130,7 @@ func prepareTypedIRDiagnostics(src,out string,opts typedIRDiagnosticOptions)(*ty
     if opts.ArchiveCensusOnly&&opts.ArchiveModuleLimit==0{return nil,fmt.Errorf("archive admission census-only reporting requires the explicit expanded selected archive source profile")}
     if opts.ArchiveFocus!=""&&(!opts.ArchiveCensusOnly||!typedIRArchiveDiagnosticFocusID(opts.ArchiveFocus)){return nil,fmt.Errorf("focused archive source calls require census-only reporting and an exact checked declaration ID")}
     if opts.ArchiveFocusCutFragment&&!opts.ArchiveFocusCutLocalIR&&!opts.ArchiveFocusRootObservation{return nil,fmt.Errorf("private root cut fragment requires exact local IR")}
+    if opts.ArchiveLocalFragmentAppendProfile!=""&&(!opts.ArchiveFocusRootObservation||!opts.ArchiveFocusCutFragment||opts.ArchiveLocalFragmentAppendProfile!=heapMode||!strings.HasPrefix(opts.ArchiveFocus,"go.func/v1:")){return nil,fmt.Errorf("archive profile requires exact private checked root callback fragment")}
     if opts.ArchiveFocusRootObservation&&(opts.ArchiveFocus==""||opts.ArchiveLocalBody||opts.ArchiveLocalFragment||opts.Path==""||opts.ArchiveFocusCutsOnly||opts.ArchiveFocusCutLocalIR){return nil,fmt.Errorf("archive root observation requires exact focus and exclusive report-only mode")}
     if (opts.ArchiveFocusCutsOnly||opts.ArchiveFocusCutLocalIR)&&(opts.ArchiveFocus==""||opts.ArchiveLocalBody||opts.ArchiveLocalFragment||opts.Path==""||(opts.ArchiveFocusCutsOnly&&opts.ArchiveFocusCutLocalIR)){return nil,fmt.Errorf("archive root cuts require exact focus and one report-only mode")}
     if opts.ArchiveLocalBody&&opts.ArchiveFocus==""{return nil,fmt.Errorf("archive local body diagnostics require an exact focused declaration")}
