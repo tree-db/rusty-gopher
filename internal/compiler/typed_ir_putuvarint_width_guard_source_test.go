@@ -277,16 +277,53 @@ func main(){
         }
         z,ok:=constant.Int64Val(zp.op.Constant)
         if !ok||z!=0{t.Fatal("actual dominating zero value")}
+        // Independently reconstruct the previous critical-use census
+        // before injecting a completely unrelated fresh SSA value.
+        // Using the existing zero as the store input would fail the
+        // old single-consumer proof and would not isolate row custody.
+        critical:=map[IRValueID]bool{}
+        for _,point:=range original.points{
+            for _,value:=range point.op.Results{critical[value]=true}
+        }
+        for _,value:=range call.Results{critical[value]=true}
+        priorUses:=map[IRValueID]typedIRPutUvarintSuffixUse{}
+        remember:=func(value IRValueID,use typedIRPutUvarintSuffixUse){
+            if !critical[value]{return}
+            if _,exists:=priorUses[value];exists{t.Fatal("unexpected duplicate prior critical use")}
+            priorUses[value]=use
+        }
+        for _,block:=range f.Blocks[1:]{
+            for j,i:=range block.Instrs{for k,value:=range i.Inputs{
+                remember(value,typedIRPutUvarintSuffixUse{block:block.ID,index:j,input:k})
+            }}
+            for k,value:=range block.Term.Inputs{
+                remember(value,typedIRPutUvarintSuffixUse{block:block.ID,input:k,term:true})
+            }
+        }
+        if len(priorUses)!=len(critical)||!typedIRPutUvarintSuffixUses(f,priorUses){t.Fatal("actual prior tracked use census")}
         for _,id:=range []IRBlockID{original.entry,original.inner,site.block}{
             priorPlaces:=f.Places
+            priorValues:=f.Values
             priorRows:=f.Blocks[id].Instrs
             newPlace:=IRPlaceID(len(priorPlaces))
+            newValue:=IRValueID(len(priorValues))
             extraPlace:=IRPlace{ID:newPlace,Kind:IRPlaceSymbol,Symbol:global,Type:p.Symbols[global].Type,Span:storeSpan}
             f.Places=append(append([]IRPlace(nil),priorPlaces...),extraPlace)
-            extra:=IRInstr{Op:IRStore,Inputs:[]IRValueID{zero},Places:[]IRPlaceID{newPlace},Span:storeSpan}
+            f.Values=append(append([]IRValue(nil),priorValues...),IRValue{ID:newValue,Type:f.Values[zero].Type,Span:storeSpan})
+            extraConst:=IRInstr{Op:IRConst,Results:[]IRValueID{newValue},Type:f.Values[zero].Type,Constant:constant.MakeInt64(7),Span:storeSpan}
+            extraStore:=IRInstr{Op:IRStore,Inputs:[]IRValueID{newValue},Places:[]IRPlaceID{newPlace},Span:storeSpan}
             insert:=len(priorRows)
             if id==site.block{insert=site.index}
-            f.Blocks[id].Instrs=append(append(append([]IRInstr(nil),priorRows[:insert]...),extra),priorRows[insert:]...)
+            f.Blocks[id].Instrs=append(append(append([]IRInstr(nil),priorRows[:insert]...),extraConst,extraStore),priorRows[insert:]...)
+            shifted:=map[IRValueID]typedIRPutUvarintSuffixUse{}
+            for value,use:=range priorUses{
+                if use.block==id&&!use.term&&use.index>=insert{use.index+=2}
+                shifted[value]=use
+            }
+            oldUsePass:=typedIRPutUvarintSuffixUses(f,shifted)
+            freshUsePass:=typedIRPutUvarintSuffixUses(f,map[IRValueID]typedIRPutUvarintSuffixUse{
+                newValue:{block:id,index:insert+1,input:0},
+            })
             verifyErr:=verifyTypedIRFunction(p,f)
             fresh:=*q
             fresh.putIndexes=map[*IRFunction]*typedIRPutUvarintFrameIndex{}
@@ -294,19 +331,35 @@ func main(){
             fresh.putWidthHelpers=nil
             index,indexErr:=fresh.newPutFrameIndex(f,frame.canonical)
             var proofErr error
+            allMatched,sequenceReject:=false,false
             if indexErr==nil&&index!=nil&&len(index.sites)==1{
                 fresh.putIndexes[f]=index
+                // All original matched points still exist at their
+                // actual shifted indices, but the complete sequence
+                // must specifically reject the two extra rows.
+                allMatched=true
+                var points []typedIRPutUvarintPoint
+                for j,i:=range priorRows{
+                    actual:=j
+                    if j>=insert{actual+=2}
+                    point:=typedIRPutUvarintPoint{block:id,index:actual,op:i}
+                    if !index.physical(point){allMatched=false}
+                    points=append(points,point)
+                }
+                sequenceReject=!typedIRPutUvarintExactWidthSequence(index,id,points...)
                 for actual:=range index.sites{
                     _,proofErr=fresh.checkCall(f,actual.block,actual.index,f.Blocks[actual.block].Instrs[actual.index])
                 }
             }
             f.Blocks[id].Instrs=priorRows
             f.Places=priorPlaces
-            if verifyErr!=nil||indexErr!=nil||index==nil||len(index.sites)!=1||proofErr==nil||
+            f.Values=priorValues
+            if !oldUsePass||!freshUsePass||!allMatched||!sequenceReject||verifyErr!=nil||indexErr!=nil||index==nil||len(index.sites)!=1||proofErr==nil||
                 !strings.Contains(proofErr.Error(),"requires a proved sufficient byte slice view or exact whole-formal length guard"){
-                t.Fatal("initial verifier-valid extra physical store not rejected by exact width proof",id,verifyErr,indexErr,proofErr)
+                t.Fatal("initial verifier-valid unrelated SSA/store not isolated by exact width sequence",id,oldUsePass,freshUsePass,allMatched,sequenceReject,verifyErr,indexErr,proofErr)
             }
             if err=verifyTypedIRFunction(p,f);err!=nil{t.Fatal("restored actual caller IR",err)}
+            if !typedIRPutUvarintSuffixUses(f,priorUses){t.Fatal("restored actual prior use census")}
             if _,err=q.checkCall(f,site.block,site.index,call);err!=nil{t.Fatal("restored actual caller proof",err)}
             if err=q.recheckPutIndexes();err!=nil{t.Fatal("restored actual index",err)}
         }
