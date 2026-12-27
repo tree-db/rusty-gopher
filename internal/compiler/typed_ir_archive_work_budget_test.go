@@ -33,11 +33,11 @@ func TestTypedIRExpandedArchiveAdmissionAndWorkBudgets(t *testing.T) {
 	if b:=newTypedIRArchiveWorkBudget(0);b!=nil{t.Fatal("default profile gained new work accounting")}
 	b:=newTypedIRArchiveWorkBudget(24)
 	if b.compressed!=8*typedIRArchiveZipMax||b.compressedReads!=8*typedIRArchiveZipMax||b.uncompressed!=8*typedIRArchiveZipMax||
-		b.members!=8*typedIRArchiveMemberMax||b.central!=8*typedIRArchiveDirectoryBytesMax||b.tail!=8*(65535+22)||
+		b.members!=8*typedIRArchiveMemberMax||b.central!=8*typedIRArchiveDirectoryBytesMax||b.tail!=24*typedIRArchiveZIPTailMax||
 		b.paths!=8*typedIRArchiveDirectoryNodesMax||b.retained!=typedIRArchiveSelectedBytesMax||
 		b.extractedBytes!=8*typedIRArchiveZipMax||b.extractedPaths!=8*typedIRArchiveDirectoryNodesMax||
 		b.sumBytes!=8*2*(1<<20)||b.manifestBytes!=8*typedIRArchiveGoModMax||b.parserOutput!=8*(256<<10)||b.parserRemaining!=80*time.Second{
-		t.Fatal("expanded aggregate budget differs from bounded prior work")
+		t.Fatal("expanded actual work quotas or explicit tail allowance differs")
 	}
 	for _,kind:=range []string{"compressed ZIP bytes","compressed ZIP read bytes","uncompressed ZIP bytes","ZIP members","ZIP central directory bytes","ZIP end record bytes","ZIP path work","selected retained Go bytes","extracted member bytes","extracted path work","pinned checksum input bytes","cached module manifest bytes","donor parser output bytes"}{
 		if err:=b.spend(kind,1);err!=nil{t.Fatal(err)}
@@ -45,6 +45,8 @@ func TestTypedIRExpandedArchiveAdmissionAndWorkBudgets(t *testing.T) {
 		if err:=b.spend(kind,1<<62);err==nil{t.Fatal("oversized budget charge",kind)}
 	}
 	if err:=b.spend("unknown",0);err==nil{t.Fatal("unknown budget category")}
+	if other:=newTypedIRArchiveWorkBudget(32);other.tail!=32*typedIRArchiveZIPTailMax||
+		other.compressedReads!=8*typedIRArchiveZipMax{t.Fatal("expanded32 tail bound or unchanged reader quota differs")}
 	if b.parserTimeout()!=10*time.Second{t.Fatal("per-donor deadline changed")}
 	b.parserSpend(79*time.Second)
 	if b.parserTimeout()!=time.Second{t.Fatal("cumulative parser time not retained")}
@@ -242,4 +244,42 @@ esac
 	if p!=nil||err==nil||!strings.Contains(err.Error(),"test launcher refuses package discovery"){t.Fatalf("default ordinary route changed: %v",err)}
 	raw,err:=os.ReadFile(trace)
 	if err!=nil||string(raw)!="env\nlist\n"{t.Fatalf("different default launcher trace: %v %q",err,raw)}
+}
+
+func TestTypedIRExpandedArchiveZIPTailQuota(t *testing.T) {
+	// Use ordinary valid authored ZIPs with an inert stored sidecar large
+	// enough to require the entire fixed EOCD search extent. No malformed
+	// archive or application is executed. The same explicit transaction
+	// charges one tail reservation for each successful archive preflight.
+	work:=newTypedIRArchiveWorkBudget(24)
+	var requested int64
+	makeArchive:=func(i int)([]byte,string){
+		owner:=fmt.Sprintf("example.test/tail%02d",i)
+		prefix:=owner+"@v1.0.0/"
+		raw:=archiveStreamTestZIP(t,[]archiveStreamTestEntry{
+			{prefix+"go.mod","module "+owner+"\n",0},
+			{prefix+"value.go","package tail\nfunc Value()int{return 1}\n",0},
+			{prefix+"asset.txt",strings.Repeat("x",70<<10),0},
+		})
+		if int64(len(raw))<=typedIRArchiveZIPTailMax{t.Fatal("valid archive did not fill fixed EOCD search tail")}
+		return raw,prefix
+	}
+	for i:=0;i<24;i++{
+		raw,prefix:=makeArchive(i)
+		reader:=&expandedArchiveCountingReader{Reader:bytes.NewReader(raw)}
+		if _,_,err:=typedIRArchiveStreamModuleWithBudget(reader,int64(len(raw)),prefix,map[string]bool{"":true},typedIRArchiveSelectedBytesMax,work);err!=nil{
+			t.Fatalf("explicit module tail %d unexpectedly refused: %v",i,err)
+		}
+		requested+=reader.requested
+		if work.tail!=int64(23-i)*typedIRArchiveZIPTailMax{t.Fatal("different exact serial tail debit")}
+	}
+	if work.tail!=0||work.compressedReads!=8*typedIRArchiveZipMax-requested{t.Fatal("tail quota altered actual cumulative reader budget")}
+	raw,prefix:=makeArchive(24)
+	reader:=&expandedArchiveCountingReader{Reader:bytes.NewReader(raw)}
+	physicalBefore,readBefore:=work.compressed,work.compressedReads
+	if _,_,err:=typedIRArchiveStreamModuleWithBudget(reader,int64(len(raw)),prefix,map[string]bool{"":true},typedIRArchiveSelectedBytesMax,work);
+		err==nil||!strings.Contains(err.Error(),"ZIP end record bytes budget exceeded (requested=65557; remaining=0)")||
+		reader.reads!=0||work.tail!=0||work.compressed!=physicalBefore-int64(len(raw))||work.compressedReads!=readBefore{
+		t.Fatalf("exhausted tail quota did not refuse before underlying read: %v",err)
+	}
 }

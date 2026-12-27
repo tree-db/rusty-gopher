@@ -25,6 +25,7 @@ import (
 const (
     typedIRArchiveZipMax int64 = 500<<20
     typedIRArchiveMemberMax = 4096
+    typedIRArchiveZIPTailMax int64 = 65535+22 // fixed physical EOCD search extent
     typedIRArchiveGoSourceMax int64 = 8<<20
     typedIRArchiveGoModMax int64 = 16<<10 // existing ordinary manifest bound
     typedIRArchiveLicenseMax int64 = 16<<20 // Go module ZIP bound
@@ -82,7 +83,7 @@ func typedIRArchiveBoundedZIPDirectory(r io.ReaderAt,size int64)(int,error){
 func typedIRArchiveBoundedZIPDirectoryWithBudget(r io.ReaderAt,size int64,work *typedIRArchiveWorkBudget)(int,error){
     if size<22{return 0,fmt.Errorf("truncated archived ZIP end record")}
     tail:=size
-    if tail>65535+22{tail=65535+22}
+    if tail>typedIRArchiveZIPTailMax{tail=typedIRArchiveZIPTailMax}
     if err:=work.spend("ZIP end record bytes",tail);err!=nil{return 0,err}
     end:=make([]byte,int(tail))
     if _,err:=r.ReadAt(end,size-tail);err!=nil{return 0,err}

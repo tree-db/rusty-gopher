@@ -49,10 +49,12 @@ func (l typedIRArchiveModuleLimit) permitsExternalPackages(n int) bool {
 	return n>=1&&n<=typedIRArchiveExpandedPackageLimit
 }
 
-// An expanded transaction retains the original eight-module aggregate work
-// ceilings, in addition to every original per-module cap. Failed attempts
-// spend the same budget: no refund, reset, or transfer between categories.
-// The ordinary default path has no new accounting or behavior.
+// An expanded transaction retains the original eight-module actual work
+// ceilings and every per-module cap. Only the serial nonretained fixed
+// EOCD allowance follows the independently bounded explicit module count;
+// actual ReaderAt work remains separately capped at the original ceiling.
+// Failed attempts spend the same budget: no refund, reset, or transfer
+// between categories. The ordinary default path has no new accounting.
 type typedIRArchiveWorkBudget struct {
 	compressed, compressedReads, uncompressed, members, central, tail, paths, retained int64
 	extractedBytes, extractedPaths, sumBytes, manifestBytes, parserOutput int64
@@ -69,7 +71,10 @@ func newTypedIRArchiveWorkBudget(l typedIRArchiveModuleLimit) *typedIRArchiveWor
 		uncompressed: 8 * typedIRArchiveZipMax,
 		members: 8 * typedIRArchiveMemberMax,
 		central: 8 * typedIRArchiveDirectoryBytesMax,
-		tail: 8 * (65535+22),
+		// The fixed, serial EOCD preflight may run once for each explicitly
+		// selected archive. Actual compressed read work remains separately
+		// bounded by the original eight-module ReaderAt budget.
+		tail: int64(l) * typedIRArchiveZIPTailMax,
 		paths: 8 * typedIRArchiveDirectoryNodesMax,
 		retained: typedIRArchiveSelectedBytesMax,
 		extractedBytes: 8 * typedIRArchiveZipMax,
@@ -117,7 +122,7 @@ func (b *typedIRArchiveWorkBudget) spend(kind string, n int64) error {
 		return fmt.Errorf("invalid expanded archive work budget category")
 	}
 	if n < 0 || n > *left {
-		return fmt.Errorf("expanded archive aggregate %s budget exceeded", kind)
+		return fmt.Errorf("expanded archive aggregate %s budget exceeded (requested=%d; remaining=%d)", kind,n,*left)
 	}
 	*left -= n
 	return nil
