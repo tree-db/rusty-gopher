@@ -34,6 +34,7 @@ type typedIRArchiveDonorManifestReceipt struct{
 type typedIRArchiveDonorManifestParser struct{
     root,temp,goTool string
     profile typedIRGoEnvironment
+    work *typedIRArchiveWorkBudget // expanded ordinary transaction only
 }
 func newTypedIRArchiveDonorManifestParser(root string,profile typedIRGoEnvironment)(*typedIRArchiveDonorManifestParser,error){
     if !typedIRDependencyCapsuleProfile(profile)||profile.GOENV!=""{return nil,fmt.Errorf("missing pinned archived donor module parser profile")}
@@ -65,14 +66,43 @@ type typedIRArchiveDonorModJSON struct{
     Tool []struct{Path string}
     Ignore []struct{Path string}
 }
-func(p *typedIRArchiveDonorManifestParser) parse(raw []byte,want typedIRArchivedModulePin)(*typedIRArchiveDonorManifestReceipt,error){
+// Complete the expanded parser attempt after all validation and cleanup.
+// A command that exited before its context deadline is not sufficient to
+// certify a successful result returned after the aggregate deadline.
+func typedIRArchiveCompleteParserAttempt(work *typedIRArchiveWorkBudget,started,deadline,completed time.Time,successful bool)error{
+    if work==nil{return nil}
+    elapsed:=completed.Sub(started)
+    work.parserSpend(elapsed)
+    if successful&&(elapsed<0||!completed.Before(deadline)){return fmt.Errorf("expanded archive aggregate donor parser time budget exceeded")}
+    return nil
+}
+func(p *typedIRArchiveDonorManifestParser) parse(raw []byte,want typedIRArchivedModulePin)(receipt *typedIRArchiveDonorManifestReceipt,failure error){
     if p==nil||len(raw)>int(typedIRArchiveGoModMax){return nil,fmt.Errorf("missing bounded authenticated donor manifest")}
+    started:=time.Now()
+    if p.work!=nil{
+        if p.work.parserTimeout()<=0{return nil,fmt.Errorf("expanded archive aggregate donor parser time budget exceeded")}
+        deadline:=started.Add(p.work.parserRemaining)
+        // Registered before subsequent cleanup defers, so this successful
+        // receipt remains withheld until the complete attempt is bounded.
+        defer func(){
+            if err:=typedIRArchiveCompleteParserAttempt(p.work,started,deadline,time.Now(),failure==nil&&receipt!=nil);err!=nil{
+                receipt=nil
+                failure=err
+            }
+        }()
+    }
     work,err:=os.MkdirTemp(p.temp,"go2rust-archive-manifest-")
     if err!=nil{return nil,err}
     defer os.RemoveAll(work)
     name:=filepath.Join(work,"go.mod")
     if err=os.WriteFile(name,raw,0400);err!=nil{return nil,err}
-    ctx,cancel:=context.WithTimeout(context.Background(),10*time.Second)
+    timeout:=10*time.Second
+    aggregateTimeout:=p.work!=nil&&p.work.parserRemaining<=10*time.Second
+    if p.work!=nil{
+        timeout=p.work.parserTimeout()-time.Since(started)
+        if timeout<=0{return nil,fmt.Errorf("expanded archive aggregate donor parser time budget exceeded")}
+    }
+    ctx,cancel:=context.WithTimeout(context.Background(),timeout)
     defer cancel()
     cmd:=exec.CommandContext(ctx,p.goTool,"mod","edit","-json",name)
     cmd.Dir=work
@@ -81,7 +111,15 @@ func(p *typedIRArchiveDonorManifestParser) parse(raw []byte,want typedIRArchived
         "GOENV=off","GO111MODULE=on","GOWORK=off","GOTOOLCHAIN=local","GOTELEMETRY=off","GOPROXY=off","GONOPROXY=none",
         "GOSUMDB=off","GOVCS=*:off","GOFLAGS=","GOOS=linux","GOARCH=amd64","GOAMD64=v1",
         "CGO_ENABLED=0","GOEXPERIMENT=","GODEBUG=","GOFIPS140=off","GOCACHEPROG="}
-    output,err:=cmd.Output()
+    var output []byte
+    if p.work==nil{output,err=cmd.Output()}else{
+        bounded:=&typedIRArchiveParserOutput{work:p.work}
+        cmd.Stdout=bounded
+        err=cmd.Run()
+        if bounded.failure!=nil{return nil,bounded.failure}
+        output=bounded.body.Bytes()
+    }
+    if err!=nil&&aggregateTimeout&&ctx.Err()==context.DeadlineExceeded{return nil,fmt.Errorf("expanded archive aggregate donor parser time budget exceeded")}
     if err!=nil||len(output)>256<<10{return nil,fmt.Errorf("pinned Go donor module parser refused syntax or extent")}
     current,err:=os.ReadFile(name)
     if err!=nil||!bytes.Equal(current,raw){return nil,fmt.Errorf("private donor module parser changed source input")}

@@ -35,6 +35,10 @@ type typedIRArchiveAdmissionReport struct{
     Packages []typedIRArchiveAdmissionPackage `json:"packages"`
     NormalFailure string `json:"normal_failure"`
     Complete bool `json:"source_preflight_complete"`
+    ArchiveModuleLimit int `json:"archive_module_limit,omitempty"`
+    SelectedPackageRows int `json:"selected_package_rows,omitempty"`
+    ExternalModulePins int `json:"external_module_pins,omitempty"`
+    ExternalPackageRows int `json:"external_package_rows,omitempty"`
     TypecheckStarted bool `json:"typecheck_started"`
     DiagnosticCheckedSource *typedIRArchiveDiagnosticCheckedSource `json:"diagnostic_checked_source,omitempty"`
     OwnedSourcePolicy string `json:"owned_source_policy,omitempty"`

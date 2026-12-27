@@ -46,9 +46,13 @@ type typedIRArchivedGraph struct {
 	runtimeRoots *typedIRArchivedRuntimeRoots
 	resourceForeign *typedIRArchivedResourceForeign // explicit resource v2 only
     ownedSource *typedIRArchivedOwnedSource // explicit owned archive source-only custody
+    moduleLimit typedIRArchiveModuleLimit // exact ordinary admission profile, zero default
 }
 
-func typedIRArchivedMembers(cache string, p typedIRArchivedModulePin, sum []byte, remainingRetained int64, parser *typedIRArchiveDonorManifestParser) (out *typedIRArchivedModuleSnapshot, err error) {
+func typedIRArchivedMembers(cache string, p typedIRArchivedModulePin, sum []byte, remainingRetained int64, parser *typedIRArchiveDonorManifestParser) (*typedIRArchivedModuleSnapshot,error) {
+    return typedIRArchivedMembersWithBudget(cache,p,sum,remainingRetained,parser,nil)
+}
+func typedIRArchivedMembersWithBudget(cache string, p typedIRArchivedModulePin, sum []byte, remainingRetained int64, parser *typedIRArchiveDonorManifestParser,work *typedIRArchiveWorkBudget) (out *typedIRArchivedModuleSnapshot, err error) {
 	// The shared legacy H1 helper may report a bounded original-input
 	// refusal. Streaming archive custody never changes its authority.
 	defer func() {
@@ -65,6 +69,7 @@ func typedIRArchivedMembers(cache string, p typedIRArchivedModulePin, sum []byte
 			version.Compare("go"+p.Language,"go1.26.3")>0) || !typedIRExternalSum(p.Sum) || !typedIRExternalSum(p.GoModSum) {
 		return nil, fmt.Errorf("invalid archived dependency identity")
 	}
+	if err:=work.spend("pinned checksum input bytes",2*int64(len(sum)));err!=nil{return nil,err}
 	for suffix, digest := range map[string]string{p.Version: p.Sum, p.Version + "/go.mod": p.GoModSum} {
 		count := 0
 		for _, line := range strings.Split(string(sum), "\n") {
@@ -89,12 +94,19 @@ func typedIRArchivedMembers(cache string, p typedIRArchivedModulePin, sum []byte
 		if !ok||!typedIRSelectedSourceRelative(rel){return nil,fmt.Errorf("invalid selected archived source directory: %s",pkg)}
 		dirs[rel]=true
 	}
-	snapshot,hash,e:=typedIRArchiveReadModule(cache,base+".zip",prefix,dirs,remainingRetained)
+	snapshot,hash,e:=typedIRArchiveReadModuleWithBudget(cache,base+".zip",prefix,dirs,remainingRetained,work)
 	if e!=nil{return nil,e}
 	if hash!=p.Sum{return nil,fmt.Errorf("archived dependency ZIP sum mismatch: %s",p.Path)}
 	snapshot.archiveH1=hash
-	mod,e:=externalSourceReadCache(cache,base+".mod",16<<10)
 	member,found:=snapshot.members["go.mod"]
+	modBound:=int64(16<<10)
+	if work!=nil{
+		if !found||!member.captured||member.size<0||member.size>modBound{return snapshot,fmt.Errorf("missing bounded archived dependency module file: %s",p.Path)}
+		modBound=member.size
+		if err:=work.spend("cached module manifest bytes",modBound+1);err!=nil{return snapshot,err}
+	}
+	if err:=typedIRArchiveChargeConfinedOpen(work,base+".mod","ZIP path work");err!=nil{return snapshot,err}
+	mod,e:=externalSourceReadCache(cache,base+".mod",modBound)
 	if e!=nil||!found||!member.captured||!bytes.Equal(mod,member.source)||
 		wholeExternalHash1(map[string]string{"go.mod":externalSHA(mod)})!=p.GoModSum{
 		return snapshot,fmt.Errorf("archived dependency Go language or module file mismatch: %s",p.Path)
@@ -235,19 +247,38 @@ func checkTypedIRArchivedSourceGraphWithOwnedIntent(root string,profile typedIRG
     pin typedIRArchivedGraphPin,reports ...*typedIRArchiveAdmissionReport)(*typedIRArchivedGraph,error){
     return checkTypedIRArchivedSourceGraphWithPolicies(root,profile,input,pin,false,true,reports...)
 }
+// Preserve exact default admission behavior. Explicit expanded requests get\n// distinct profile, graph-row and module-count refusal details.
+func typedIRArchivedSourceAdmissionLimits(profile typedIRGoEnvironment,packageRows,modulePins int,limit typedIRArchiveModuleLimit)error{
+    allowed,err:=limit.effective();if err!=nil{return err}
+    if limit==0{
+        if !typedIRDependencyCapsuleProfile(profile)||packageRows<1||packageRows>512||modulePins<1||modulePins>allowed{
+            return fmt.Errorf("archived source checker requires the fixed ordinary cached Go profile")
+        }
+        return nil
+    }
+    if !typedIRDependencyCapsuleProfile(profile){
+        return fmt.Errorf("archived source checker requires the fixed ordinary cached Go profile (profile accepted=false; selected package rows=%d; external module pins=%d)",packageRows,modulePins)
+    }
+    if packageRows<1||packageRows>512||modulePins<1||modulePins>allowed{
+        return fmt.Errorf("archived source checker selected graph outside fixed admission limits (profile accepted=true; selected package rows=%d, allowed 1..512; external module pins=%d, allowed 1..%d)",packageRows,modulePins,allowed)
+    }
+    return nil
+}
 func checkTypedIRArchivedSourceGraphWithPolicies(root string,profile typedIRGoEnvironment,input []typedIRSelectedListPackage,
-    pin typedIRArchivedGraphPin,resource,owned bool,reports ...*typedIRArchiveAdmissionReport)(out *typedIRArchivedGraph,failure error){
-    if resource&&owned{return nil,fmt.Errorf("different explicit archive source policies")}
+    pin typedIRArchivedGraphPin,resource,owned bool,reports ...*typedIRArchiveAdmissionReport)(*typedIRArchivedGraph,error){
+    return checkTypedIRArchivedSourceGraphWithModuleLimit(root,profile,input,pin,resource,owned,0,reports...)
+}
+func checkTypedIRArchivedSourceGraphWithModuleLimit(root string,profile typedIRGoEnvironment,input []typedIRSelectedListPackage,
+    pin typedIRArchivedGraphPin,resource,owned bool,limit typedIRArchiveModuleLimit,reports ...*typedIRArchiveAdmissionReport)(out *typedIRArchivedGraph,failure error){
+    if resource&&owned||limit!=0&&(resource||owned){return nil,fmt.Errorf("different explicit archive source policies")}
 	if len(reports)>1{return nil,fmt.Errorf("different archive source admission diagnostic transaction")}
 	var admission *typedIRArchiveAdmissionReport
 	if len(reports)==1{admission=reports[0]}
 	defer func(){
 		if admission!=nil&&admission.Schema!=""&&failure!=nil{admission.NormalFailure=failure.Error()}
 	}()
-	if !typedIRDependencyCapsuleProfile(profile) || len(input) == 0 || len(input) > 512 ||
-		len(pin.Modules) == 0 || len(pin.Modules) > 8 {
-		return nil, fmt.Errorf("archived source checker requires the fixed ordinary cached Go profile")
-	}
+	if err:=typedIRArchivedSourceAdmissionLimits(profile,len(input),len(pin.Modules),limit);err!=nil{return nil,err}
+	work:=newTypedIRArchiveWorkBudget(limit)
 	if q, e := filepath.EvalSymlinks(root); e != nil || q != root {
 		return nil, fmt.Errorf("different canonical archived source command root")
 	}
@@ -287,11 +318,16 @@ func checkTypedIRArchivedSourceGraphWithPolicies(root string,profile typedIRGoEn
 	}
 	planned := map[string]typedIRArchivedModulePin{}
 	modules := map[string]bool{}
+	externalPackages:=0
 	for _, m := range pin.Modules {
-		if len(m.Packages) == 0 || len(m.Packages) > 16 || modules[m.Path] {
+		if !limit.permitsOwnerPackages(len(m.Packages)) || modules[m.Path] {
+			if limit!=0&&!limit.permitsOwnerPackages(len(m.Packages)){
+				return nil,fmt.Errorf("expanded archived source module %s selected package rows=%d, allowed 1..%d (selected package rows=%d; external module pins=%d)",m.Path,len(m.Packages),limit.ownerPackageLimit(),len(input),len(pin.Modules))
+			}
 			return nil, fmt.Errorf("invalid archived source module selection")
 		}
 		modules[m.Path] = true
+		externalPackages+=len(m.Packages)
 		for _, name := range m.Packages {
 			if source[name] || rows[name].ImportPath != name {
 				return nil, fmt.Errorf("invalid or duplicate archived source owner: %s", name)
@@ -299,6 +335,9 @@ func checkTypedIRArchivedSourceGraphWithPolicies(root string,profile typedIRGoEn
 			planned[name] = m
 			source[name] = true
 		}
+	}
+	if !limit.permitsExternalPackages(externalPackages){
+		return nil,fmt.Errorf("expanded archived source selected external package rows=%d, allowed 1..%d (selected package rows=%d; external module pins=%d)",externalPackages,typedIRArchiveExpandedPackageLimit,len(input),len(pin.Modules))
 	}
 	names := typedIRArchivedMapKeys(rows)
 	sort.Strings(names)
@@ -324,7 +363,7 @@ func checkTypedIRArchivedSourceGraphWithPolicies(root string,profile typedIRGoEn
 	if err=typedIRAuthenticateArchivedRuntimeRoots(profile,rows,runtimeRoots);err!=nil{return nil,err}
 	c := &Compiler{root: root, fs: token.NewFileSet(), pkgs: map[string]*Package{}, files: map[string][]byte{}, workspaceOff: true}
 	l := &typedIRLoader{c: c, sizes: types.SizesFor("gc", "amd64"), captured: map[*ast.File][]byte{}, archivedImplicitLanguage: map[*Package]string{}}
-	result := &typedIRArchivedGraph{checker: l, main: main, capturedModules: map[string]*typedIRArchivedModuleSnapshot{}, defaultGODEBUG: rows[main].DefaultGODEBUG,runtimeRoots:runtimeRoots}
+	result := &typedIRArchivedGraph{checker: l, main: main, capturedModules: map[string]*typedIRArchivedModuleSnapshot{}, defaultGODEBUG: rows[main].DefaultGODEBUG,runtimeRoots:runtimeRoots,moduleLimit:limit}
 	if resource{
         if admission!=nil{return nil,fmt.Errorf("explicit archived resource transaction does not grant diagnostic authority")}
         result.resourceForeign,err=newTypedIRArchivedResourceForeign(c,profile)
@@ -332,12 +371,14 @@ func checkTypedIRArchivedSourceGraphWithPolicies(root string,profile typedIRGoEn
     }
 	manifestParser,err:=newTypedIRArchiveDonorManifestParser(root,profile)
 	if err!=nil{return nil,err}
+	manifestParser.work=work
 	admission.start(pin)
+	if admission!=nil&&limit!=0{admission.ArchiveModuleLimit=int(limit);admission.SelectedPackageRows=len(input);admission.ExternalModulePins=len(pin.Modules);admission.ExternalPackageRows=externalPackages}
 	var retained int64
 	var first error
 	failedModules:=map[string]error{}
 	for _,m:=range pin.Modules{
-		data,err:=typedIRArchivedMembers(profile.GOMODCACHE,m,sum,typedIRArchiveSelectedBytesMax-retained,manifestParser)
+		data,err:=typedIRArchivedMembersWithBudget(profile.GOMODCACHE,m,sum,typedIRArchiveSelectedBytesMax-retained,manifestParser,work)
 		admission.module(m,data,err)
 		if err!=nil{
 			if admission==nil{return nil,err}

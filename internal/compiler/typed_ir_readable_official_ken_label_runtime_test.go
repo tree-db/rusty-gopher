@@ -1,12 +1,7 @@
 package compiler
 
 import (
- "crypto/sha1"
- "fmt"
- "os"
- "path/filepath"
  "regexp"
- "runtime"
  "strings"
  "testing"
 )
@@ -15,18 +10,12 @@ import (
 // The only added input is the ordinary module envelope; label.go bytes
 // come from the authenticated Go test directory, never a transcription.
 func TestTypedIRUntouchedOfficialKenLabelCurrentCLIParity(t *testing.T){
- if runtime.Version()!="go1.26.3"{t.Skip("requires the pinned Go1.26.3 official test source")}
- raw,err:=os.ReadFile(filepath.Join(runtime.GOROOT(),"test","ken","label.go"))
- if err!=nil{t.Fatal("missing pinned official ken/label.go",err)}
- hash:=sha1.New()
- fmt.Fprintf(hash,"blob %d",len(raw))
- hash.Write([]byte{0})
- hash.Write(raw)
- if got:=fmt.Sprintf("%x",hash.Sum(nil));got!="fcb3e611d9d6a62ab3f9bb5fed3d7da035c4b3ca"{t.Fatal("different official source object",got)}
  const module="example.test/official_ken_label"
- source:=map[string]string{"go.mod":"module "+module+"\n\ngo 1.26.0\n","label.go":string(raw)}
  typedIRReadableNamingCurrentCLIParity(t,typedIRReadableNamingParityFixture{
-  layout:"readable",source:source,aliases:map[string]string{module:"official_ken_label"},
+  layout:"readable",sourceLoader:func(t *testing.T)map[string]string{
+   raw:=typedIRReadablePinnedOfficialSource(t,"ken/label.go","fcb3e611d9d6a62ab3f9bb5fed3d7da035c4b3ca")
+   return map[string]string{"go.mod":"module "+module+"\n\ngo 1.26.0\n","label.go":string(raw)}
+  },aliases:map[string]string{module:"official_ken_label"},
   packages:map[string]string{"label.go":module},expectedStderr:"",
   verifySources:func(t *testing.T,readFile func(string,string)[]byte,plain,readable string){
    t.Helper()

@@ -142,10 +142,13 @@ func typedIRReadableCallInstruction(p *IRProgram,fn *IRFunction,owner *typedIRRe
  if object==nil||symbol.ID!=op.Symbol||symbol.Object!=object||symbol.External{return false}
  switch checked:=object.(type){
  case *types.Builtin:
-  if checked!=types.Universe.Lookup(checked.Name())||symbol.Kind!=IRSymbolBuiltin||
-   (checked.Name()!="print"&&checked.Name()!="println")||op.Instance!=0||!site.discarded||len(op.Results)!=0{return false}
+  name:=checked.Name()
+  if checked!=types.Universe.Lookup(name)||symbol.Kind!=IRSymbolBuiltin||
+   (name!="print"&&name!="println"&&name!="panic")||op.Instance!=0||!site.discarded||len(op.Results)!=0||
+   name=="panic"&&len(call.Args)!=1{return false}
   // The checked builtin is a void operation. No non-scalar temporary
-  // is allowed; the ordinary lowerer may represent void by no TypeID
+  // or alternate panic/unwind operation is admitted. The ordinary
+  // lowerer may represent void by no TypeID
   // or its actual empty result tuple.
   typ:=pkg.Info.TypeOf(call)
   if typ==nil{
@@ -158,6 +161,9 @@ func typedIRReadableCallInstruction(p *IRProgram,fn *IRFunction,owner *typedIRRe
    actual:=typedIRReadableCallValue(p,fn,op.Inputs[j],p.Span(fn.File,ast.Unparen(arg)))
    source:=pkg.Info.TypeOf(arg)
    if actual==nil||source==nil||!typedIRReadableCallSameType(actual,types.Default(source)){return false}
+   // Preserve the ordinary already admitted panic renderer and its
+   // exact Go int operand only. Other panic forms retain dispatcher.
+   if name=="panic"&&!types.Identical(actual,types.Typ[types.Int]){return false}
   }
  case *types.Func:
   sig:=typedIRReadableCallTarget(p,owner,fn,op,call,checked)

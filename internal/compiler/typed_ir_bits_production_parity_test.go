@@ -3,6 +3,7 @@ package compiler
 import (
     "bufio"
     "bytes"
+    "context"
     "encoding/json"
     "fmt"
     "os"
@@ -11,6 +12,7 @@ import (
     "runtime"
     "strings"
     "testing"
+    "time"
 )
 
 // This fixture exercises the actual typed-IR CLI route and canonical stock
@@ -99,8 +101,31 @@ func typedIRNumericProductionParityExactStreams(t *testing.T,module,source,expec
     typedIRNumericProductionParityCheckedStreams(t,module,source,strings.Count(expectedStderr,"\n"),expectedStdout,&expectedStderr)
 }
 
-func typedIRNumericProductionParityCheckedStreams(t *testing.T,module,source string,rows int,expectedStdout string,exactStderr *string){
+// Optional, separately scoped fatal command observation. The existing
+// pinned normal-return callers retain their previous child environment,
+// source/build order, exact streams and exit-zero contract.
+type typedIRNumericFatalObservation struct{markers []string}
+
+func typedIRNumericProductionParityCheckedStreams(t *testing.T,module,source string,rows int,expectedStdout string,exactStderr *string,fatalOptions ...typedIRNumericFatalObservation){
     t.Helper()
+    typedIRNumericProductionParityCheckedSource(t,module,source,nil,rows,expectedStdout,exactStderr,fatalOptions...)
+}
+
+// Upstream SDK test inputs may be absent on otherwise compatible local
+// tool installations. Load the exact input only after every optional
+// native/Rust/link prerequisite has been checked, preserving old callers.
+func typedIRNumericProductionParityExactSource(t *testing.T,module string,loadSource func(*testing.T)string,expectedStdout,expectedStderr string){
+    t.Helper()
+    if loadSource==nil{t.Fatal("missing exact pinned source loader")}
+    typedIRNumericProductionParityCheckedSource(t,module,"",loadSource,strings.Count(expectedStderr,"\n"),expectedStdout,&expectedStderr)
+}
+
+func typedIRNumericProductionParityCheckedSource(t *testing.T,module,source string,loadSource func(*testing.T)string,rows int,expectedStdout string,exactStderr *string,fatalOptions ...typedIRNumericFatalObservation){
+    t.Helper()
+    fatal:=len(fatalOptions)==1
+    if len(fatalOptions)>1||fatal&&(exactStderr==nil||len(fatalOptions[0].markers)==0){t.Fatal("different exact fatal observation contract")}
+    expectedStatus:=0
+    if fatal{expectedStatus=2}
     if runtime.GOOS!="linux"||runtime.GOARCH!="amd64"||runtime.Version()!="go1.26.3"{
         t.Skip("ordinary production stock profile requires Go 1.26.3 Linux/amd64")
     }
@@ -175,11 +200,30 @@ func typedIRNumericProductionParityCheckedStreams(t *testing.T,module,source str
             if _,err:=os.Stat(filepath.Join(dir,"go"));!os.IsNotExist(err){t.Fatal("Go must be absent before native and Rust pair execution",dir,err)}
         }
     }
+    if loadSource!=nil{
+        if source!=""{t.Fatal("both static and lazy parity source supplied")}
+        source=loadSource(t)
+        if source==""{t.Fatal("empty exact pinned parity source")}
+    }
     // Build from fresh inputs with no expectations supplied to either program.
     mod:=[]byte("module "+module+"\n\ngo 1.23\n")
     mainSource:=[]byte(source)
     for name,data:=range map[string][]byte{"go.mod":mod,"main.go":mainSource}{
         if err:=os.WriteFile(filepath.Join(fixture,name),data,0600);err!=nil{t.Fatal(err)}
+    }
+    // For the explicitly scoped fatal command, prove actual ordinary
+    // translation and the selected emitted source before any application
+    // is executed. Normal-return callers keep their previous order.
+    translate:=func(){
+        t.Helper()
+        if status:=runTypedIR(fixture,".",generated,"none","","omit");status!=0{t.Fatalf("actual production typed-ir route returned %d",status)}
+    }
+    if fatal{
+        translate()
+        raw,err:=os.ReadFile(filepath.Join(generated,"src","go","main.rs"))
+        if err!=nil{t.Fatal("actual fresh fatal source counterpart",err)}
+        if bytes.Count(raw,[]byte("std::process::exit(2)"))!=1{t.Fatal("different actual sole plain fatal source exit")}
+        for _,marker:=range fatalOptions[0].markers{if !bytes.Contains(raw,[]byte(marker)){t.Fatal("missing actual fresh fatal source marker",marker)}}
     }
     native:=filepath.Join(root,"native")
     goBuild:=exec.Command(goTool,"build","-p=2","-mod=readonly","-trimpath","-buildvcs=false","-o",native,".")
@@ -188,16 +232,26 @@ func typedIRNumericProductionParityCheckedStreams(t *testing.T,module,source str
     run:=func(binary string)([]byte,[]byte){
         t.Helper()
         cmd:=exec.Command(binary)
+        if fatal{
+            ctx,cancel:=context.WithTimeout(context.Background(),12*time.Second);defer cancel()
+            cmd=exec.CommandContext(ctx,binary)
+        }
         cmd.Env=[]string{"PATH="+runtimePath,"HOME="+isolatedHome,"TMPDIR="+isolatedTmp,"LC_ALL=C","LANG=C"}
+        if fatal{cmd.Env=append(cmd.Env,"GOTRACEBACK=none")}
         var stdout,stderr bytes.Buffer
         cmd.Stdout=&stdout;cmd.Stderr=&stderr
-        if err:=cmd.Run();err!=nil{t.Fatalf("actual %s exit: %v: %s",binary,err,stderr.Bytes())}
+        err:=cmd.Run()
+        if fatal{
+            status:=0
+            if e,ok:=err.(*exec.ExitError);ok{status=e.ExitCode()}else if err!=nil{status=-1}
+            if status!=expectedStatus{t.Fatalf("actual %s exit %d expected %d: %v: %q / %q",binary,status,expectedStatus,err,stdout.Bytes(),stderr.Bytes())}
+        }else if err!=nil{t.Fatalf("actual %s exit: %v: %s",binary,err,stderr.Bytes())}
         return stdout.Bytes(),stderr.Bytes()
     }
     nativeOut,nativeErr:=run(native)
     if !bytes.Equal(nativeOut,[]byte(expectedStdout))||bytes.Count(nativeErr,[]byte{'\n'})!=rows{t.Fatalf("unexpected observed native streams: %q / %q",nativeOut,nativeErr)}
     if exactStderr!=nil&&!bytes.Equal(nativeErr,[]byte(*exactStderr)){t.Fatalf("different exact observed native stderr: %q",nativeErr)}
-    if status:=runTypedIR(fixture,".",generated,"none","","omit");status!=0{t.Fatalf("actual production typed-ir route returned %d",status)}
+    if !fatal{translate()}
     manifest:=filepath.Join(generated,"Cargo.toml")
     generatedMain:=filepath.Join(generated,"src","go","main.rs")
     for _,file:=range []string{manifest,filepath.Join(generated,"Cargo.lock"),generatedMain}{
@@ -267,7 +321,7 @@ func typedIRNumericProductionParityCheckedStreams(t *testing.T,module,source str
     for name,want:=range map[string][]byte{"go.mod":mod,"main.go":mainSource}{
         got,err:=os.ReadFile(filepath.Join(fixture,name));if err!=nil||!bytes.Equal(got,want){t.Fatal("fresh fixture changed",name,err)}
     }
-    t.Logf("actual production CLI native/debug/release exit 0 and %d matching fresh rows; Go-free isolated Cargo/runtime paths and exact generated counterpart linkage",rows)
+    t.Logf("actual production CLI native/debug/release exit %d and %d matching fresh rows; Go-free isolated Cargo/runtime paths and exact generated counterpart linkage",expectedStatus,rows)
 }
 
 // Parse Cargo's make-style dep-info, not a whitespace search over

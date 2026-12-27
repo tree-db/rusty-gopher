@@ -45,10 +45,29 @@ func TestTypedIRReadableModuleQualificationRosterControls(t *testing.T){
 type typedIRReadableNamingParityFixture struct{
  layout string
  source map[string]string
+ sourceLoader func(*testing.T)map[string]string // optional pinned input, after host eligibility
  aliases map[string]string
  packages map[string]string
  expectedStderr string
  verifySources func(*testing.T,func(string,string)[]byte,string,string)
+}
+
+func typedIRReadableNamingFixtureSource(t *testing.T,fixture typedIRReadableNamingParityFixture)map[string]string{
+ t.Helper()
+ source:=fixture.source
+ if fixture.sourceLoader!=nil{source=fixture.sourceLoader(t)}
+ if len(source)<2||len(fixture.packages)!=len(source)-1{t.Fatal("different actual readable source loader contract")}
+ return source
+}
+
+func TestTypedIRReadableNamingFixtureSourceControls(t *testing.T){
+ static:=map[string]string{"go.mod":"module example.test/fixture\n","main.go":"package main\n"}
+ packages:=map[string]string{"main.go":"example.test/fixture"}
+ got:=typedIRReadableNamingFixtureSource(t,typedIRReadableNamingParityFixture{source:static,packages:packages})
+ if len(got)!=len(static)||got["main.go"]!=static["main.go"]{t.Fatal("different static fixture input")}
+ calls:=0
+ got=typedIRReadableNamingFixtureSource(t,typedIRReadableNamingParityFixture{packages:packages,sourceLoader:func(*testing.T)map[string]string{calls++;return static}})
+ if calls!=1||len(got)!=len(static)||got["main.go"]!=static["main.go"]{t.Fatal("different lazy fixture input")}
 }
 
 // Existing independently qualified readable-module regression. Its
@@ -170,7 +189,9 @@ func sequence(yield func(int)bool){
 
 func typedIRReadableNamingCurrentCLIParity(t *testing.T,fixture typedIRReadableNamingParityFixture){
  t.Helper()
- if (fixture.layout!="readable-modules"&&fixture.layout!="readable")||fixture.verifySources==nil||len(fixture.source)<2||len(fixture.aliases)==0||len(fixture.packages)!=len(fixture.source)-1{
+ if (fixture.layout!="readable-modules"&&fixture.layout!="readable")||fixture.verifySources==nil||len(fixture.aliases)==0||
+  (fixture.sourceLoader==nil&&(len(fixture.source)<2||len(fixture.packages)!=len(fixture.source)-1))||
+  (fixture.sourceLoader!=nil&&(fixture.source!=nil||len(fixture.packages)==0)){
   t.Fatal("different ordinary readable fixture qualification contract")
  }
  if runtime.Version()!="go1.26.3"||runtime.GOOS!="linux"||runtime.GOARCH!="amd64"{
@@ -222,6 +243,10 @@ func typedIRReadableNamingCurrentCLIParity(t *testing.T,fixture typedIRReadableN
  if !bytes.Contains(version,[]byte("release: 1.93.1\n"))||!bytes.Contains(version,[]byte("host: x86_64-unknown-linux-gnu\n")){
   t.Fatal("different actual installed pinned Rust compiler profile")
  }
+ // Lazy upstream source loading is deliberately after all pinned
+ // host/Rust/link-tool eligibility checks above. Ordinary static
+ // fixtures still use precisely their original input maps.
+ source:=typedIRReadableNamingFixtureSource(t,fixture)
  goBin:=filepath.Join(runtime.GOROOT(),"bin","go")
  goCache:=os.Getenv("GOCACHE")
  if !filepath.IsAbs(goCache){raw,_:=run("normal Go cache",repo,os.Environ(),0,15*time.Second,goBin,"env","GOCACHE");goCache=strings.TrimSpace(string(raw))}
@@ -232,7 +257,6 @@ func typedIRReadableNamingCurrentCLIParity(t *testing.T,fixture typedIRReadableN
  compiler,native:=filepath.Join(work,"current-go2rust"),filepath.Join(work,"native")
  run("actual current production CLI build",repo,goEnv,0,120*time.Second,goBin,"build","-buildvcs=false","-trimpath","-o",compiler,".")
  if info,err:=os.Lstat(compiler);err!=nil||!info.Mode().IsRegular(){t.Fatal("missing actual freshly linked compiler")}
- source:=fixture.source
  for path,raw:=range source{
   dst:=filepath.Join(input,filepath.FromSlash(path))
   if err=os.MkdirAll(filepath.Dir(dst),0700);err!=nil{t.Fatal(err)}
