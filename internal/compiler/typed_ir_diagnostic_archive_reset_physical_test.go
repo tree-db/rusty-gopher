@@ -65,6 +65,30 @@ func main(){var h *Owner; h.Reset()}
     f:=result.function
     positive,e:=typedIRArchiveVerifyMethodResetMutation(p,f,mutation,&typedIRArchiveFocusBudget{})
     if e!=nil||positive==nil||len(positive.Writes)!=2{t.Fatalf("actual verified mutation refused: %+v %v",positive,e)}
+    // The fragment entry point receives the retained positive report
+    // reconstructed exclusively from the actual verified source/frame.
+    // Both later mutations reuse this report and a fresh bounded budget.
+    loader:=&typedIRLoader{c:actual.Compiler,sizes:actual.GoSizes}
+    entries:=map[string]*typedIRArchiveDiagnosticSourcePackage{owner.ImportPath:{Package:owner.ImportPath,Status:"source_typechecked"}}
+    total:=0;for _,block:=range f.Blocks[1:]{total+=len(block.Instrs)}
+    local:=&typedIRArchiveDiagnosticLocalBodyReport{Root:row.ID,Status:"local_ir_checked",Declaration:&row,
+        Blocks:len(f.Blocks)-1,Instructions:total,Values:len(f.Values)-1,Places:len(f.Places)-1,
+        Receiver:&typedIRArchiveLocalIRFormal{Symbol:f.Receiver},MethodMutation:positive}
+    fragment:=func()*typedIRArchiveLocalFragmentObservation{
+        return typedIRObserveFocusedLocalMutationMethodFragment(loader,entries,p,b,f,root,scope,focus,local,&typedIRArchiveFocusBudget{})
+    }
+    first:=fragment()
+    if first==nil||first.Status!="fragment_rendered"||first.MutationMethodReceipt==nil||first.Failure!=""{
+        t.Fatalf("actual unchanged fragment entry refused: %+v",first)
+    }
+    refuseFragment:=func(label string){
+        t.Helper()
+        got:=fragment()
+        if got==nil||got.Status!="refused"||got.Failure==""||got.MutationMethodReceipt!=nil||got.Receipt!=nil||
+            got.MethodReceipt!=nil||got.SearchMethodReceipt!=nil{
+            t.Fatalf("altered exact physical root retained fragment entry authority (%s): %+v",label,got)
+        }
+    }
     prior:=positive.Writes[1]
     if prior.Field!="IDs"||prior.FieldOrdinal!=1||prior.PreviousPlace==0||int(prior.PreviousPlace)>=len(f.Places)||
         f.Places[prior.PreviousPlace].Kind!=IRPlaceField||len(f.Places[prior.PreviousPlace].Field)!=1||
@@ -83,6 +107,7 @@ func main(){var h *Owner; h.Reset()}
     if got,e:=typedIRArchiveVerifyMethodResetMutation(p,f,mutation,&typedIRArchiveFocusBudget{});e==nil||got!=nil{
         t.Fatal("same-typed sibling descriptor substitution retained mutation authority")
     }
+    refuseFragment("same-type sibling descriptor")
     place.Field=before
     // Both original successors remain structurally legal but their
     // meaning with respect to the exact checked nil predicate changed.
@@ -96,8 +121,14 @@ func main(){var h *Owner; h.Reset()}
     if got,e:=typedIRArchiveVerifyMethodResetMutation(p,f,mutation,&typedIRArchiveFocusBudget{});e==nil||got!=nil{
         t.Fatal("swapped nil/nonnil branch retained mutation authority")
     }
+    refuseFragment("swapped nil successors")
     branch.Targets=targets
     if got,e:=typedIRArchiveVerifyMethodResetMutation(p,f,mutation,&typedIRArchiveFocusBudget{});e!=nil||got==nil{
         t.Fatal("restoring exact original frame did not restore checked mutation authority",e)
+    }
+    restored:=fragment()
+    if restored==nil||restored.Status!="fragment_rendered"||restored.MutationMethodReceipt==nil||
+        restored.MutationMethodReceipt.RustSHA256!=first.MutationMethodReceipt.RustSHA256{
+        t.Fatal("restoring exact original frame did not restore identical fragment authority")
     }
 }
