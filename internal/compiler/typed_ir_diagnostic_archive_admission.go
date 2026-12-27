@@ -44,6 +44,7 @@ type typedIRArchiveAdmissionReport struct{
     DiagnosticFocus string `json:"diagnostic_focus,omitempty"`
     DiagnosticLocalBody bool `json:"diagnostic_local_body,omitempty"`
     DiagnosticLocalFragment bool `json:"diagnostic_local_fragment,omitempty"`
+    DiagnosticLocalFragmentAppendProfile string `json:"diagnostic_local_fragment_append_profile,omitempty"`
     DiagnosticFragmentOnlyStop bool `json:"diagnostic_fragment_only_stop,omitempty"`
     DiagnosticCheckedSource *typedIRArchiveDiagnosticCheckedSource `json:"diagnostic_checked_source,omitempty"`
     OwnedSourcePolicy string `json:"owned_source_policy,omitempty"`

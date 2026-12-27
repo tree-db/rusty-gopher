@@ -102,6 +102,8 @@ type typedIRArchiveLocalFragmentObservation struct{
     Receipt *typedIRFocusedLocalFragmentReceipt `json:"receipt,omitempty"`
     MethodReceipt *typedIRFocusedLocalMethodFragmentReceipt `json:"method_receipt,omitempty"`
     SearchMethodReceipt *typedIRFocusedLocalSearchMethodFragmentReceipt `json:"search_method_receipt,omitempty"`
+    EndianAppendReceipt *typedIRFocusedLocalEndianAppendFragmentReceipt `json:"endian_append_receipt,omitempty"`
+    ClosureReceipt *typedIRFocusedLocalClosureFragmentReceipt `json:"closure_receipt,omitempty"`
 }
 type typedIRArchiveDiagnosticLocalBodyReport struct {
     Schema string `json:"schema"`
@@ -254,13 +256,13 @@ func(s *typedIRArchiveFocusLocalScope)matchesBoundMethod(p *IRProgram,b *typedIR
 }
 
 func typedIRArchiveDiagnosticLocalBody(l *typedIRLoader,rows map[string]typedIRSelectedListPackage,entries map[string]*typedIRArchiveDiagnosticSourcePackage,
-    root *typedIRArchiveFocusDecl,idx *typedIRArchiveFocusIndex,focus *typedIRArchiveDiagnosticFocusedCalls,budget *typedIRArchiveFocusBudget,fragment bool,fragmentProfile *typedIRStockProfile)*typedIRArchiveDiagnosticLocalBodyReport{
-    if focus!=nil&&len(focus.Bodies)==2&&!fragment{return typedIRArchiveDiagnosticLocalMethodClosure(l,rows,entries,root,idx,focus,budget)}
-    return typedIRArchiveDiagnosticLocalBodySelected(l,rows,entries,root,idx,focus,budget,fragment,fragmentProfile,nil)
+    root *typedIRArchiveFocusDecl,idx *typedIRArchiveFocusIndex,focus *typedIRArchiveDiagnosticFocusedCalls,budget *typedIRArchiveFocusBudget,fragment bool,fragmentProfile *typedIRStockProfile,appendProfile ...string)*typedIRArchiveDiagnosticLocalBodyReport{
+    if focus!=nil&&len(focus.Bodies)==2&&(len(appendProfile)==0||len(appendProfile)==1&&appendProfile[0]==""){return typedIRArchiveDiagnosticLocalMethodClosure(l,rows,entries,root,idx,focus,budget,fragment)}
+    return typedIRArchiveDiagnosticLocalBodySelected(l,rows,entries,root,idx,focus,budget,fragment,fragmentProfile,nil,appendProfile...)
 }
 func typedIRArchiveDiagnosticLocalBodySelected(l *typedIRLoader,rows map[string]typedIRSelectedListPackage,entries map[string]*typedIRArchiveDiagnosticSourcePackage,
     root *typedIRArchiveFocusDecl,idx *typedIRArchiveFocusIndex,focus *typedIRArchiveDiagnosticFocusedCalls,budget *typedIRArchiveFocusBudget,fragment bool,fragmentProfile *typedIRStockProfile,
-    childSelection *typedIRArchiveFocusMethodClosure)(out *typedIRArchiveDiagnosticLocalBodyReport){
+    childSelection *typedIRArchiveFocusMethodClosure,appendProfile ...string)(out *typedIRArchiveDiagnosticLocalBodyReport){
     out=&typedIRArchiveDiagnosticLocalBodyReport{Schema:"go2rust-archive-diagnostic-focused-local-ir/v1",Status:"refused",
         Operations:map[string]int{},Calls:[]typedIRArchiveDiagnosticLocalBodyCall{},FormalRows:[]typedIRArchiveLocalIRFormal{},ValueRows:[]typedIRArchiveLocalIRValue{},
         PlaceRows:[]typedIRArchiveLocalIRPlace{},InstructionRows:[]typedIRArchiveLocalIRInstruction{},Returns:[]typedIRArchiveLocalIRReturn{}}
@@ -1030,8 +1032,12 @@ func typedIRArchiveDiagnosticLocalBodySelected(l *typedIRLoader,rows map[string]
     }
     out.Status="local_ir_checked"
     if fragment{
-        if endianAppend!=nil{
-            out.Fragment=&typedIRArchiveLocalFragmentObservation{Status:"refused",Failure:"focused endian append is verified local IR only"}
+        if len(appendProfile)>1||len(appendProfile)==1&&appendProfile[0]!=""&&(appendProfile[0]!=heapMode||endianAppend==nil){
+            out.Fragment=&typedIRArchiveLocalFragmentObservation{Status:"refused",Failure:"explicit fragment append profile requires exact private endian append proof"}
+        }else if endianAppend!=nil{
+            if len(appendProfile)!=1||appendProfile[0]!=heapMode{out.Fragment=&typedIRArchiveLocalFragmentObservation{Status:"refused",Failure:"focused endian append is verified local IR only"}}else{
+                out.Fragment=typedIRObserveFocusedLocalEndianAppendFragment(p,bindings,frame,endianAppend,out.EndianAppend,fragmentProfile,appendProfile[0],idx.main,budget)
+            }
         }else if methodOwner!=nil{
             if len(out.Calls)==0{
                 out.Fragment=typedIRObserveFocusedLocalMethodFragment(l,entries,p,bindings,frame,root,scope,out,budget)
