@@ -136,6 +136,7 @@ func typedIRReadableNamedResultReceiptFor(p *IRProgram,fn *IRFunction)*typedIRRe
   }
   expressions:=returns[term.Span]
   if !term.UseResultSlots||len(term.Inputs)!=0||len(term.Targets)!=0||len(expressions)!=count||firstStore<0{return nil}
+  previous:=-1
   for position,expr:=range expressions{
    store:=block.Instrs[firstStore+position]
    if store.Span!=term.Span||!placeFor(store,position)||!valueFor(store.Inputs[0],p.Span(fn.File,expr),position){return nil}
@@ -143,6 +144,13 @@ func typedIRReadableNamedResultReceiptFor(p *IRProgram,fn *IRFunction)*typedIRRe
    if sourceType==nil||!types.AssignableTo(sourceType,sig.Results().At(position).Type()){return nil}
    def,known:=defs[store.Inputs[0]]
    if !known||def.block==block.ID&&def.index>=firstStore{return nil}
+   // Multiple explicit operands need one actual ordered sampling
+   // block in this bounded profile. A complex cross-block operand
+   // retains the old dispatcher; single-result dominance is unchanged.
+   if count>1{
+    if def.block!=block.ID||def.index<=previous{return nil}
+    previous=def.index
+   }
   }
   r.terms[block.ID]=term.Span
   delete(returns,term.Span)

@@ -86,4 +86,35 @@ func main(){x,y:=Cross();println(x,y);m,k:=Mixed(true,4);println(m,k);a,b,c:=Tri
  if verification!=nil||!refused||!receipt.valid(p,fn)||typedIRReadableRegions(p,fn,owner)==nil{
   t.Fatal("swapped result-store order retained authority",verification)
  }
+ // Preserve argument definitions, original result identities and final
+ // slot writes, but delay the first actual effectful RHS call until
+ // after the second. Both are still verifier-valid and sampled before
+ // the stores; the checked source operand order must refuse it.
+ effect:=readableStraightActualFunction(t,p,"PairEffect")
+ effectReceipt:=typedIRReadableNamedResultReceiptFor(p,effect)
+ if effectReceipt==nil||len(effectReceipt.terms)!=1{t.Fatal("missing actual effectful named result receipt")}
+ for id:=range effectReceipt.terms{ret=id}
+ effectBlock:=&effect.Blocks[ret]
+ original:=effectBlock.Instrs
+ first,second:=-1,-1
+ for index,op:=range original{
+  if op.Op==IRCall{if first<0{first=index}else if second<0{second=index}else{t.Fatal("multiple actual effectful calls")}}
+ }
+ if first<0||second<=first||second>=len(original)-2||
+  len(original[first].Results)!=1||len(original[second].Results)!=1||
+  original[len(original)-2].Inputs[0]!=original[first].Results[0]||
+  original[len(original)-1].Inputs[0]!=original[second].Results[0]{
+  t.Fatal("missing actual ordered effectful RHS call results")
+ }
+ reversed:=append([]IRInstr(nil),original[:first]...)
+ reversed=append(reversed,original[first+1:second+1]...)
+ reversed=append(reversed,original[first])
+ reversed=append(reversed,original[second+1:]...)
+ effectBlock.Instrs=reversed
+ verification=verifyTypedIR(p)
+ refused=!effectReceipt.valid(p,effect)&&typedIRReadableNamedResultReceiptFor(p,effect)==nil&&typedIRReadableRegions(p,effect,owner)==nil
+ effectBlock.Instrs=original
+ if verification!=nil||!refused||!effectReceipt.valid(p,effect)||typedIRReadableRegions(p,effect,owner)==nil{
+  t.Fatal("reversed actual effectful RHS evaluation retained authority",verification)
+ }
 }
