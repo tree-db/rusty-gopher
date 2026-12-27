@@ -1,0 +1,31 @@
+name: Original official recover2 source frontier
+on:
+  pull_request:
+    paths:
+      - 'internal/compiler/typed_ir_official_recover2_source_frontier_test.go'
+      - '.github/workflows/official-recover2-source-frontier.yml'
+permissions:
+  contents: read
+jobs:
+  original_recover2_source:
+    name: Optional / untouched official recover2 whole source frontier
+    if: github.event.pull_request.head.repo.full_name == github.repository
+    runs-on: ubuntu-24.04
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@924ae3a1cded613372ab5595356fb5720e22ba16
+        with:
+          go-version: '1.26.3'
+          check-latest: false
+          cache: true
+          cache-dependency-path: go.mod
+      - name: Independently checked untouched source and one ordinary compiler route
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$(go env GOVERSION)" = go1.26.3
+          export RG_RECOVER2_SOURCE_REQUIRED=1
+          go test ./internal/compiler -run '^TestTypedIRUntouchedOfficialRecover2SourceFrontier$' -count=1 -v
