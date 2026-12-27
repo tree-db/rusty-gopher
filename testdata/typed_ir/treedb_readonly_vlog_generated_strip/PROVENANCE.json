@@ -1,0 +1,112 @@
+{
+  "schema": "rg-original-valuelog-strip-generated-source-custody/v1",
+  "original": {
+    "repo": "tree-db/treedb",
+    "commit": "2981ed978647a4c197912596e2581eec663cd9fd",
+    "tree": "71db458e2a0bdf346cfcc62423a7fa4d40a7d608",
+    "declaration": {
+      "body_sha256": "fc10c9b1634124e526c1e0baa19d453bf8efddedf410a51f4a47e09ed45641ab",
+      "column": 6,
+      "declaration_sha256": "196b2dbbe60804d53a284a1fb1522e66beb05dbb99f9a41bf7e29ac054619804",
+      "function": "stripFrameSummaryTrailerBytes",
+      "generic": false,
+      "go_end": 4403,
+      "go_file": "internal/valuelog/vptr_summary.go",
+      "go_file_version": "go1.26.0",
+      "go_sha256": "912da1c1cfa8077cecf6336849b09ee5135d139a2703a0b446c2da3177396b04",
+      "go_signature": "func(afterPrefix []byte, flags byte) (framePayload []byte, summaryEnvelope []byte, err error)",
+      "go_start": 3683,
+      "id": "go.func/v1:treedb.dev/internal/valuelog#stripFrameSummaryTrailerBytes",
+      "line": 125,
+      "role": "function",
+      "status": "source_checked_unprobed"
+    }
+  },
+  "source_candidate": {
+    "repo": "tree-db/rusty-gopher",
+    "head": "1af27b2c68678ff18c79113fa772d33de1284e19",
+    "tree": "8b1b108503a2e17ef67ca9b340054a5152e876c3",
+    "pr": 1759,
+    "run": 52144745843,
+    "job": 161241619286,
+    "diagnostics": {
+      "bytes": 10175087,
+      "sha256": "e79924a94ed6da3931ad38728e95fe4a407884658ebbce8d322ef0dbe3c41ef5"
+    },
+    "first_verifier_failure": "different actual archive admission stage or profile counts"
+  },
+  "verified_retained_source": {
+    "head": "395fda481fb660bee4d6ee2048cee767bb4fbe90",
+    "tree": "af6f02b5bf463eda0cf1e16ba50e2e36854d9357",
+    "pr": 1763,
+    "run": 52145477651,
+    "job": 161243975288,
+    "result_sha256": "07f76b39112756b73aa4d1dd1e431f1cacb04fdee6148be2d19bc21af92e0095",
+    "proof_artifact": {
+      "id": 17990905277,
+      "bytes": 1548362,
+      "sha256": "d3bbc516252f4ef23d2d223aa25b5739d5409b84d292e3bf481d1c8de7ee849a"
+    },
+    "prior_artifact": {
+      "bytes": 1495447,
+      "id": 17988864814,
+      "sha256": "8b4183087e372b6720774dff994760cfb731239379343e3e28d9b8a04c988305"
+    },
+    "source_compiler_reexecuted": false,
+    "public_manifest_chunks": 61,
+    "public_manifest_sha256": "98ace95d3393050c225a12e5128b25325963e659eff4e6036627a8eae75912d1"
+  },
+  "generated": {
+    "symbol": "s_1_g_stripFrameSummaryTrailerBytes",
+    "files": {
+      "endian-read-fragment.json": {
+        "bytes": 184447,
+        "sha256": "98ace95d3393050c225a12e5128b25325963e659eff4e6036627a8eae75912d1",
+        "git_blob": "d6ab026a31887a4005b3976d3041f6888f81ea03"
+      },
+      "go_callable.rs": {
+        "bytes": 4908,
+        "sha256": "c762a4579af4355b5392d1b4ba2e1aa5988bc5bfdd454cc69955a17d41544a90",
+        "git_blob": "eb70fa53d8757686ca6398009ed34cc52bdaedf8"
+      },
+      "go_fmt_scalar.rs": {
+        "bytes": 77657,
+        "sha256": "4062d482d4a9953328e8ea13237871a3b87ceb3bddfc32afe29a3c3a258a897c",
+        "git_blob": "aab5f29a7e08f4bcfd2824632f51aba789e54b7f"
+      },
+      "go_interface.rs": {
+        "bytes": 21738,
+        "sha256": "eff8c93f03585f9ab54bbb17414e7659bb4145c8df1ea8c3514c06166db5639a",
+        "git_blob": "af8651238c34a06ff19e25f8313a81b87d888fc0"
+      },
+      "go_interface_std.rs": {
+        "bytes": 27581,
+        "sha256": "8539d18acc30ee3c24755a7226fb1a6b1487a903f87783f80df5ec790c75e3e5",
+        "git_blob": "fbbc13def0fa79fd3367a53cf229d666fe9194c7"
+      },
+      "go_memory.rs": {
+        "bytes": 29410,
+        "sha256": "5257aadd85c53147559d9b7577afa280a0b8da36c96d17300e4ae3cd87154523",
+        "git_blob": "9a2453b43cde07f10468294e8a01f75e20b13665"
+      },
+      "go_memory_types.rs": {
+        "bytes": 82,
+        "sha256": "d55f942bc32dc99a9f8659001dbfbe5ef20050f4fadeb5ba48d2bd36ab56f2e1",
+        "git_blob": "d5fa3af555807313d01c6f20c70a9f9031e1172e"
+      },
+      "method.rs": {
+        "bytes": 9013,
+        "sha256": "832e5dafd99133ce5078745021896f1541b03c285976ce84e293d78a2c954b40",
+        "git_blob": "44c3e446114f6296abcdb8c97ae8d5c11e70a202"
+      }
+    }
+  },
+  "scope": {
+    "ordinary_startup_authority": false,
+    "application_authority": false,
+    "native_or_rust_execution_claim": false,
+    "original_zip_durable": false,
+    "generated_public_sources_exact": true,
+    "notes": "Exact public generated asset bytes reconstructed from bounded validated manifest chunks; no hand-edited source. Raw diagnostic ZIPs are still subject to retention."
+  }
+}
