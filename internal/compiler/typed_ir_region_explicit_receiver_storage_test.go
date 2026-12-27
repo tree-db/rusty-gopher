@@ -277,21 +277,41 @@ func main(){
   originalPlace,otherPlace:=entry.Places[original.Places[0]],entry.Places[other.Places[0]]
   if originalPlace.Kind!=IRPlaceSymbol||otherPlace.Kind!=IRPlaceSymbol||originalPlace.Symbol!=slots["keyA"]||
      otherPlace.Symbol!=slots["keyAlternate"]||originalPlace.Type!=otherPlace.Type{t.Fatal("actual distinct original key storage missing")}
-  altPos:=fresh.positions[alt.Inputs[0]]
-  bad:=old;bad.Inputs=[]IRValueID{alt.Inputs[0]}
-  copiedLoad:=other;copiedLoad.Span=original.Span
-  copiedPlace:=otherPlace;copiedPlace.Span=originalPlace.Span
-  entry.Blocks[pos.block].Instrs[pos.index]=bad
-  entry.Blocks[altPos.block].Instrs[altPos.index]=copiedLoad
-  entry.Places[otherPlace.ID]=copiedPlace
-  // The actual destination conversion, type, source spans and
-  // dominance all still match; only its earlier key producer has
-  // the wrong checked original variable identity.
-  return func(){
-   entry.Blocks[pos.block].Instrs[pos.index]=old
-   entry.Blocks[altPos.block].Instrs[altPos.index]=other
-   entry.Places[otherPlace.ID]=otherPlace
+  // Preserve a valid full evaluation order even with the stronger
+  // recursive constructor boundary. Insert a fresh actual wrong-slot
+  // load after this call's own original key load and immediately
+  // before its conversion. The earlier alternate call still has its
+  // untouched original SSA definition and uses.
+  ctorAt:=fresh.positions[calls["arrayKeys[keyA]"].call.Callee]
+  originalAt:=fresh.positions[old.Inputs[0]]
+  if originalAt.block!=pos.block||!fresh.dominates(ctorAt,originalAt)||!fresh.dominates(originalAt,pos)||
+     !fresh.dominates(pos,calls["arrayKeys[keyA]"].receiverAt){
+   t.Fatal("actual original constructor/key/convert order differs")
   }
+  oldValues,oldPlaces,oldInstrs:=entry.Values,entry.Places,entry.Blocks[pos.block].Instrs
+  value:=entry.Values[old.Inputs[0]];value.ID=IRValueID(len(oldValues))
+  place:=originalPlace;place.ID=IRPlaceID(len(oldPlaces));place.Symbol=otherPlace.Symbol
+  copiedLoad:=original;copiedLoad.Results=[]IRValueID{value.ID};copiedLoad.Places=[]IRPlaceID{place.ID}
+  bad:=old;bad.Inputs=[]IRValueID{value.ID}
+  entry.Values=append(append([]IRValue(nil),oldValues...),value)
+  entry.Places=append(append([]IRPlace(nil),oldPlaces...),place)
+  patched:=append([]IRInstr(nil),oldInstrs[:pos.index]...)
+  patched=append(patched,copiedLoad,bad)
+  patched=append(patched,oldInstrs[pos.index+1:]...)
+  entry.Blocks[pos.block].Instrs=patched
+  restore:=func(){entry.Values=oldValues;entry.Places=oldPlaces;entry.Blocks[pos.block].Instrs=oldInstrs}
+  // This is a valid physical typed evaluation with otherwise exact
+  // source spans/types, not an invalid IR rejection. The source object
+  // rejoin, rather than an out-of-order or double-defined SSA value,
+  // must reject the wrong original checked key.
+  if err:=verifyTypedIR(p);err!=nil{restore();t.Fatal("wrong-slot mutant must still be valid physical IR",err)}
+  mutant:=newTypedIRStaticCallableIndex(b,entry,newTypedIRRecursiveMethodFileIndex(p))
+  if mutant==nil||mutant.definitions[value.ID]!=1||
+     !mutant.dominates(mutant.positions[calls["arrayKeys[keyA]"].call.Callee],mutant.positions[value.ID])||
+     !mutant.dominates(mutant.positions[value.ID],mutant.positions[wanted]){
+   restore();t.Fatal("wrong-slot mutant must retain exact constructor/conversion order")
+  }
+  return restore
  })
  repaired,targets,ok:=typedIRRegionImmediateMethods(b)
  if !ok||len(repaired)!=42||len(targets)!=2{t.Fatal("restored actual explicit effect roster differs")}

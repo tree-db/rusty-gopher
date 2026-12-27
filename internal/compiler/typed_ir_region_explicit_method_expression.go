@@ -29,7 +29,7 @@ func typedIRRegionImmediateExplicitMethod(b *typedIRInstanceBindings,f *IRFuncti
  invocation:=typedIRStaticCallablePosition{use.block,use.index}
  ctor,ok:=index.producer(v);position:=index.positions[v]
  if !ok||!index.instructionAt(invocation,call)||!index.instructionAt(position,ctor)||
-    position.block!=invocation.block||!index.dominates(position,invocation)||
+    !index.dominates(position,invocation)||
     ctor.Op!=IRMethodRef||ctor.Receiver!=IRReceiverExplicit||ctor.DeclaringReceiver!=0||
     ctor.Symbol==0||ctor.Instance==0||ctor.Type==0||ctor.Callee!=0||ctor.Closure!=0||
     len(ctor.Inputs)!=0||len(ctor.Results)!=1||ctor.Results[0]!=v||len(ctor.Places)!=0||len(ctor.FieldPath)!=0||
@@ -98,5 +98,11 @@ func typedIRRegionImmediateExplicitMethod(b *typedIRInstanceBindings,f *IRFuncti
  // an address operand and exact field/index/deref projections, rather
  // than accepting a same-typed physical place with its source span.
  if !typedIRRegionExplicitReceiverStorage(b,f,index,source,ce.Args[0],call.Inputs[0],ref.ReceiverType,position,invocation){return fail()}
+ // The direct expression may have a cross-block argument evaluation
+ // (e.g. && or ||). The old same-block path stays unchanged. Cross
+ // blocks require the actual non-reentered checked CFG and every
+ // original argument origin in its actual evaluation order.
+ if position.block!=invocation.block&&
+    !typedIRRegionExplicitCrossBlockArguments(b,f,index,source,ce,call,sig,position,invocation){return fail()}
  return &typedIRRegionExplicitMethodEdge{target:target,constructor:position,invocation:invocation,source:ce},true
 }

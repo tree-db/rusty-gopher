@@ -1,0 +1,252 @@
+package compiler
+
+import (
+ "go/ast"
+ "go/constant"
+ "go/token"
+ "go/types"
+)
+
+// The original checked nil expression can be assigned to the actual
+// explicit pointer formal without evaluating an operand. A typed
+// pointer variable (possibly nil) still follows its normal load/place.
+func(x *typedIRExplicitReceiverStorage) contextualNil(expr ast.Expr,want types.Type)bool{
+ if expr==nil||want==nil{return false}
+ id,ok:=ast.Unparen(expr).(*ast.Ident)
+ if !ok||x.source.Info.Uses[id]!=types.Universe.Lookup("nil")||
+    !typedIRMethodSiteIdentical(x.actual(id),types.Typ[types.UntypedNil]){return false}
+ _,pointer:=types.Unalias(want).Underlying().(*types.Pointer)
+ return pointer&&types.AssignableTo(types.Typ[types.UntypedNil],want)
+}
+
+// Authenticate the checked field object and concrete ordinal used by
+// lowering, including actual specialized struct field identity.
+func(x *typedIRExplicitReceiverStorage) literalField(literal *ast.CompositeLit,key ast.Expr,record *types.Struct)(int,bool){
+ id,ok:=ast.Unparen(key).(*ast.Ident)
+ if !ok{return 0,false}
+ object,ok:=x.source.Info.Uses[id].(*types.Var)
+ if !ok||object==nil||!object.IsField(){return 0,false}
+ found:=-1
+ for j:=0;j<record.NumFields();j++{
+  field:=record.Field(j)
+  if field!=object&&field.Origin()!=object.Origin(){continue}
+  if found!=-1{return 0,false};found=j
+ }
+ if found!=-1{return found,true}
+ original:=x.source.Info.TypeOf(literal)
+ if original==nil{return 0,false}
+ template,ok:=types.Unalias(original).Underlying().(*types.Struct)
+ if !ok||template.NumFields()!=record.NumFields(){return 0,false}
+ for j:=0;j<template.NumFields();j++{
+  source:=template.Field(j)
+  if source!=object&&source.Origin()!=object.Origin(){continue}
+  target:=record.Field(j)
+  concrete,e:=x.b.Graph.ActualType(x.f.Instance,source.Type())
+  if found!=-1||e!=nil||types.Id(source.Pkg(),source.Name())!=types.Id(target.Pkg(),target.Name())||
+     source.Embedded()!=target.Embedded()||template.Tag(j)!=record.Tag(j)||
+     !typedIRMethodSiteIdentical(concrete,target.Type()){return 0,false}
+  found=j
+ }
+ return found,found!=-1
+}
+
+// A fresh structural composite is not a load or an addressable place.
+// Rejoin the whole checked literal and each exact input in source order
+// to the lowerer's actual declared field/index roster. The existing
+// receiver and region ownership gates still authorize its data, not
+// this origin receipt. Map literals and unknown operand forms decline.
+func(x *typedIRExplicitReceiverStorage) composite(literal *ast.CompositeLit,address bool,op IRInstr,want types.Type,at typedIRStaticCallablePosition,depth int)bool{
+ if literal==nil||want==nil||depth>64||op.Op!=IRComposite||op.Symbol!=0||len(op.Places)!=0||
+    len(op.Inputs)!=len(literal.Elts)||len(op.CompositeKeys)!=len(literal.Elts){return false}
+ plain:=op;plain.CompositeKeys=nil;plain.Index=0
+ if !typedIRRetainedPlainLocalEffect(plain){return false}
+ actual:=x.actual(literal);if actual==nil{return false}
+ if address{
+  pointer,ok:=types.Unalias(want).Underlying().(*types.Pointer)
+  if !ok||!typedIRMethodSiteIdentical(pointer.Elem(),actual){return false}
+ }else if !typedIRMethodSiteIdentical(want,actual){return false}
+ if !typedIRRegionImmediateMethodData(want){return false}
+ var previous typedIRStaticCallablePosition
+ operand:=func(j,index int,source ast.Expr,want types.Type)bool{
+  if index<0||len(op.CompositeKeys[j])!=1||op.CompositeKeys[j][0]!=index{return false}
+  value:=op.Inputs[j];pos:=x.index.positions[value]
+  originalAfter:=x.after;defer func(){x.after=originalAfter}()
+  if j>0{
+   if !x.index.dominates(previous,pos){return false}
+   x.after=previous
+  }
+  if !x.value(source,value,want,at,depth+1,false){return false}
+  previous=pos;return true
+ }
+ seen:=map[int]bool{}
+ switch record:=types.Unalias(actual).Underlying().(type){
+ case *types.Struct:
+  if op.Index!=0{return false}
+  for j,el:=range literal.Elts{
+   index:=j;value:=el
+   if kv,ok:=el.(*ast.KeyValueExpr);ok{
+    var proved bool;index,proved=x.literalField(literal,kv.Key,record)
+    if !proved{return false};value=kv.Value
+   }
+   if index<0||index>=record.NumFields()||seen[index]||
+      !operand(j,index,value,record.Field(index).Type()){return false}
+   seen[index]=true
+  }
+  return true
+ case *types.Array:return x.sequenceComposite(literal,op,record.Elem(),record.Len(),operand)
+ case *types.Slice:return x.sequenceComposite(literal,op,record.Elem(),-1,operand)
+ }
+ return false
+}
+
+func(x *typedIRExplicitReceiverStorage) sequenceComposite(literal *ast.CompositeLit,op IRInstr,elem types.Type,limit int64,operand func(int,int,ast.Expr,types.Type)bool)bool{
+ next,extent:=int64(0),int64(0);seen:=map[int]bool{}
+ for j,el:=range literal.Elts{
+  index:=next;value:=el
+  if kv,ok:=el.(*ast.KeyValueExpr);ok{
+   c:=x.source.Info.Types[ast.Unparen(kv.Key)].Value
+   if c==nil{return false}
+   var exact bool;index,exact=constant.Int64Val(c)
+   if !exact{return false};value=kv.Value
+  }
+  if index<0||index==int64(^uint64(0)>>1)||int64(int(index))!=index||seen[int(index)]||
+     limit>=0&&index>=limit||!operand(j,int(index),value,elem){return false}
+  seen[int(index)]=true;next=index+1
+  if next>extent{extent=next}
+ }
+ return extent>=0&&int64(op.Index)==extent&&(limit<0||extent<=limit)
+}
+
+// Reuse the already complete program ownership and per-frame physical
+// slot-use/callable CFG censuses. Derive only the exact predecessor rows
+// needed to authenticate the source short-circuit diamond; cache within
+// this same immutable checked index, never across plans or frames.
+type typedIRExplicitOriginFlow struct{
+ frame *typedIRRetainedMethodFrame
+ pred map[IRBlockID][]IRBlockID
+}
+func(index *typedIRStaticCallableIndex) explicitOriginFlow(census *typedIRRetainedMethodCensus,reusable *typedIRRetainedMethodFrame)*typedIRExplicitOriginFlow{
+ if index==nil{return nil}
+ if index.explicitOriginsAttempted{return index.explicitOrigins}
+ index.explicitOriginsAttempted=true
+ if reusable==nil{
+  if census==nil{census=newTypedIRRetainedMethodCensus(index.p)}
+  reusable=newTypedIRRetainedMethodFrame(index,census)
+ }
+ if reusable==nil||reusable.index!=index||reusable.graph()==nil{return nil}
+ flow:=&typedIRExplicitOriginFlow{frame:reusable,pred:map[IRBlockID][]IRBlockID{}}
+ for _,block:=range index.f.Blocks[1:]{
+  for _,to:=range block.Term.Targets{
+   if to==0||int(to)>=len(index.f.Blocks)||index.f.Blocks[to].ID!=to{return nil}
+   flow.pred[to]=append(flow.pred[to],block.ID)
+  }
+ }
+ index.explicitOrigins=flow;return flow
+}
+func(x *typedIRExplicitOriginFlow) incoming(block IRBlockID,parents ...IRBlockID)bool{
+ actual:=x.pred[block]
+ if len(actual)!=len(parents){return false}
+ for _,id:=range parents{
+  count:=0;for _,p:=range actual{if p==id{count++}}
+  if count!=1{return false}
+ }
+ return true
+}
+
+// Only the existing explicit concrete expression receipt uses this
+// cross-block extension. An acyclic checked constructor/argument/call
+// corridor has actual ordered source argument origins. Cyclic or
+// unproved corridors remain outside this initial cross-block scope.
+func typedIRRegionExplicitCrossBlockArguments(b *typedIRInstanceBindings,f *IRFunction,index *typedIRStaticCallableIndex,source *Package,ce *ast.CallExpr,call IRInstr,sig *types.Signature,constructor,invocation typedIRStaticCallablePosition)bool{
+ flow:=index.explicitOriginFlow(nil,nil)
+ if flow==nil||!flow.frame.once(constructor.block)||!flow.frame.once(invocation.block)||
+    !flow.frame.dominates(constructor,invocation)||len(ce.Args)!=len(call.Inputs)||len(call.Inputs)!=sig.Params().Len(){return false}
+ proof:=&typedIRExplicitReceiverStorage{b:b,p:b.Program,f:f,index:index,source:source,activeValues:map[IRValueID]bool{},activePlaces:map[IRPlaceID]bool{}}
+ previous:=constructor
+ for j,arg:=range ce.Args{
+  value:=call.Inputs[j];at:=index.positions[value]
+  proof.after=previous
+  if !flow.frame.once(at.block)||!flow.frame.dominates(previous,at)||
+     !proof.value(arg,value,sig.Params().At(j).Type(),invocation,0,true){return false}
+  previous=at
+ }
+ return flow.frame.dominates(previous,invocation)
+}
+
+// The common Go lowerer evaluates the left expression, declares and
+// zeroes one private temporary, branches on the actual left value, and
+// writes exactly one of left/right before the sole checked join load.
+// Do not infer the origin of a short-circuit argument from its type or
+// a same-span load. Authenticate these actual source, slot and CFG rows.
+func(x *typedIRExplicitReceiverStorage) shortCircuit(expr *ast.BinaryExpr,load IRInstr,want types.Type,at typedIRStaticCallablePosition,depth int)bool{
+ if expr==nil||depth>64||expr.Op!=token.LAND&&expr.Op!=token.LOR||load.Op!=IRLoad||
+    !typedIRRetainedPlainLocalEffect(load)||load.Symbol!=0||len(load.Inputs)!=0||len(load.Places)!=1||at.index!=0{return false}
+ basic,ok:=types.Unalias(want).Underlying().(*types.Basic)
+ if !ok||basic.Info()&types.IsBoolean==0||basic.Info()&types.IsUntyped!=0{return false}
+ flow:=x.index.explicitOriginFlow(nil,nil)
+ if flow==nil||!flow.frame.once(at.block){return false}
+ frame:=flow.frame;plID:=load.Places[0]
+ if plID==0||int(plID)>=len(x.f.Places){return false}
+ slot:=x.f.Places[plID].Symbol
+ if !frame.census.owns(x.f,slot)||x.p.Symbols[slot].Object!=nil||!x.span(expr,x.p.Symbols[slot].Span)||
+    !typedIRMethodSiteIdentical(typedIRMethodSiteType(x.p,x.p.Symbols[slot].Type),want){return false}
+ decls:=frame.symbolEffects[slot]
+ if len(decls)!=1{return false}
+ declAt:=decls[0];decl,ok:=frame.instruction(declAt)
+ if !ok||decl.Op!=IRDeclare||decl.Symbol!=slot||!typedIRRetainedPlainLocalEffect(decl)||len(decl.Inputs)+len(decl.Results)+len(decl.Places)!=0||
+    !x.span(expr,decl.Span)||!typedIRMethodSiteIdentical(typedIRMethodSiteType(x.p,decl.Type),want)||
+    !frame.once(declAt.block)||!frame.dominates(declAt,at){return false}
+ stores:=map[IRBlockID]typedIRStaticCallablePosition{};loads:=0
+ for _,id:=range frame.roots[slot]{
+  if id==0||int(id)>=len(x.f.Places)||frame.projected[id]{return false}
+  pl:=x.f.Places[id]
+  if pl.ID!=id||pl.Symbol!=slot||pl.Kind!=IRPlaceSymbol||pl.Parent!=0||pl.Base!=0||pl.Index!=0||len(pl.Field)!=0||
+     !x.span(expr,pl.Span)||!typedIRMethodSiteIdentical(typedIRMethodSiteType(x.p,pl.Type),want){return false}
+  for _,pos:=range frame.placeUses[id]{
+   op,ok:=frame.instruction(pos)
+   if !ok||len(op.Places)!=1||op.Places[0]!=id||op.Symbol!=0||!typedIRRetainedPlainLocalEffect(op)||!x.span(expr,op.Span){return false}
+   switch op.Op{
+   case IRLoad:
+    if pos!=at||id!=plID||len(op.Inputs)!=0||len(op.Results)!=1{return false}
+    loads++
+   case IRStore:
+    if len(op.Inputs)!=1||len(op.Results)!=0||stores[pos.block].block!=0||
+       !typedIRMethodSiteIdentical(typedIRMethodSiteValueType(x.p,x.f,op.Inputs[0]),want){return false}
+    stores[pos.block]=pos
+   default:return false
+   }
+  }
+ }
+ if loads!=1||len(stores)!=3{return false}
+ branch:=x.f.Blocks[declAt.block];term:=branch.Term
+ if term.Kind!=IRBranch||term.UseResultSlots||len(term.Inputs)!=1||len(term.Targets)!=2||!x.span(expr,term.Span){return false}
+ rhs,skip:=term.Targets[0],term.Targets[1]
+ if expr.Op==token.LOR{rhs,skip=skip,rhs}
+ if rhs==skip||rhs==at.block||skip==at.block||rhs==declAt.block||skip==declAt.block||
+    !frame.once(rhs)||!frame.once(skip)||!flow.incoming(rhs,declAt.block)||!flow.incoming(skip,declAt.block)||!flow.incoming(at.block,rhs,skip)||
+    !frame.dominates(declAt,typedIRStaticCallablePosition{rhs,0})||!frame.dominates(declAt,typedIRStaticCallablePosition{skip,0}){return false}
+ left:=term.Inputs[0]
+ // The narrow first checked diamond has simple operand evaluations in
+ // precisely the original condition/RHS blocks, not hoisted or
+ // borrowed from another arm. Every recursive evaluation must also
+ // follow the constructor/previous argument bound on this proof.
+ originalBlock:=x.operandBlock;defer func(){x.operandBlock=originalBlock}()
+ if originalBlock!=0&&originalBlock!=declAt.block{return false}
+ x.operandBlock=declAt.block
+ if !x.value(expr.X,left,want,declAt,depth+1,true){return false}
+ x.operandBlock=rhs
+ initAt,skipAt,rhsAt:=stores[declAt.block],stores[skip],stores[rhs]
+ if initAt.block==0||skipAt.block==0||rhsAt.block==0||!frame.dominates(declAt,initAt)||
+    initAt.index!=len(branch.Instrs)-1||skipAt.index!=0||len(x.f.Blocks[skip].Instrs)!=1||rhsAt.index!=len(x.f.Blocks[rhs].Instrs)-1{return false}
+ init,_:=frame.instruction(initAt);skipStore,_:=frame.instruction(skipAt);rhsStore,_:=frame.instruction(rhsAt)
+ zero,ok:=x.index.producer(init.Inputs[0]);zeroAt:=x.index.positions[init.Inputs[0]]
+ if !ok||zero.Op!=IRZero||zero.Symbol!=0||!typedIRRetainedPlainLocalEffect(zero)||len(zero.Inputs)+len(zero.Places)!=0||
+    len(zero.Results)!=1||zero.Results[0]!=init.Inputs[0]||!x.span(expr,zero.Span)||
+    !typedIRMethodSiteIdentical(typedIRMethodSiteType(x.p,zero.Type),want)||!frame.dominates(declAt,zeroAt)||!frame.dominates(zeroAt,initAt)||
+    skipStore.Inputs[0]!=left||!x.value(expr.Y,rhsStore.Inputs[0],want,rhsAt,depth+1,true){return false}
+ for _,id:=range []IRBlockID{skip,rhs}{
+  jump:=x.f.Blocks[id].Term
+  if jump.Kind!=IRJump||jump.UseResultSlots||len(jump.Inputs)!=0||len(jump.Targets)!=1||jump.Targets[0]!=at.block||!x.span(expr,jump.Span){return false}
+ }
+ return true
+}

@@ -20,13 +20,15 @@ type typedIRExplicitReceiverStorage struct{
  source *Package
  activeValues map[IRValueID]bool
  activePlaces map[IRPlaceID]bool
+ after typedIRStaticCallablePosition // all evaluated origins follow the checked constructor/previous argument
+ operandBlock IRBlockID // exact simple short-circuit arm, zero for ordinary origin
 }
 func typedIRRegionExplicitReceiverStorage(b *typedIRInstanceBindings,f *IRFunction,index *typedIRStaticCallableIndex,source *Package,expr ast.Expr,value IRValueID,want types.Type,constructor,invocation typedIRStaticCallablePosition)bool{
  if b==nil||b.Program==nil||b.Graph==nil||f==nil||index==nil||!index.matches(b,f)||source==nil||source!=index.base.source||
     source.Info==nil||!index.dominates(constructor,index.positions[value]){return false}
  proof:=&typedIRExplicitReceiverStorage{b:b,p:b.Program,f:f,index:index,source:source,
-  activeValues:map[IRValueID]bool{},activePlaces:map[IRPlaceID]bool{}}
- if !typedIRMethodSiteIdentical(proof.actual(expr),want){return false}
+  activeValues:map[IRValueID]bool{},activePlaces:map[IRPlaceID]bool{},after:constructor}
+ if !typedIRMethodSiteIdentical(proof.actual(expr),want)&&!proof.contextualNil(expr,want){return false}
  return proof.value(expr,value,want,invocation,0,true)
 }
 func(x *typedIRExplicitReceiverStorage) actual(expr ast.Expr)types.Type{
@@ -53,7 +55,8 @@ func(x *typedIRExplicitReceiverStorage) value(expr ast.Expr,id IRValueID,want ty
     !typedIRMethodSiteIdentical(typedIRMethodSiteValueType(x.p,x.f,id),want){return false}
  x.activeValues[id]=true;defer delete(x.activeValues,id)
  op,ok:=x.index.producer(id);at:=x.index.positions[id]
- if !ok||len(op.Results)!=1||op.Results[0]!=id||!x.index.dominates(at,before)||!x.span(expr,op.Span){return false}
+ if !ok||len(op.Results)!=1||op.Results[0]!=id||!x.index.dominates(at,before)||!x.span(expr,op.Span)||
+    x.after.block!=0&&!x.index.dominates(x.after,at)||x.operandBlock!=0&&x.operandBlock!=at.block{return false}
  // IRCall.Type is its checked callable signature, not its result
  // value type. The direct-call branch independently rechecks that
  // signature, the actual result and every source operand below.
@@ -73,14 +76,20 @@ func(x *typedIRExplicitReceiverStorage) value(expr ast.Expr,id IRValueID,want ty
   return op.Op==IRConst&&typedIRRetainedPlainLocalEffect(plain)&&op.Constant!=nil&&v.Kind()!=constant.Unknown&&v.Kind()==op.Constant.Kind()&&
    len(op.Inputs)==0&&len(op.Places)==0&&op.Symbol==0&&constant.Compare(v,token.EQL,op.Constant)
  }
+ if x.contextualNil(expr,want){
+  return op.Op==IRZero&&typedIRRetainedPlainLocalEffect(op)&&op.Symbol==0&&len(op.Inputs)==0&&len(op.Places)==0
+ }
  if !typedIRMethodSiteIdentical(actual,want){return false}
  if u,ok:=bare.(*ast.UnaryExpr);ok&&u.Op==token.AND{
+  if literal,ok:=ast.Unparen(u.X).(*ast.CompositeLit);ok{return x.composite(literal,true,op,want,at,depth+1)}
   ptr,ok:=types.Unalias(want).(*types.Pointer)
   return ok&&op.Op==IRAddress&&typedIRRetainedPlainLocalEffect(op)&&op.Symbol==0&&len(op.Inputs)==0&&len(op.Places)==1&&
    x.source.Info.Types[ast.Unparen(u.X)].Addressable()&&
    x.place(u.X,op.Places[0],ptr.Elem(),at,depth+1)
  }
  switch a:=bare.(type){
+ case *ast.CompositeLit:return x.composite(a,false,op,want,at,depth+1)
+ case *ast.BinaryExpr:return x.shortCircuit(a,op,want,at,depth+1)
  case *ast.Ident,*ast.SelectorExpr,*ast.StarExpr,*ast.IndexExpr:
   expected:=IRLoad
   if i,ok:=a.(*ast.IndexExpr);ok{
@@ -98,9 +107,11 @@ func(x *typedIRExplicitReceiverStorage) value(expr ast.Expr,id IRValueID,want ty
   if !ok||expr!=a||owner!=x.source{return false}
   target,ok:=typedIRRegionDirectTarget(x.b,x.f,op)
   if !ok||target==nil||a.Ellipsis.IsValid()||len(a.Args)!=len(op.Inputs){return false}
+  originalAfter:=x.after;defer func(){x.after=originalAfter}()
   for j,arg:=range a.Args{
    actualType:=typedIRMethodSiteValueType(x.p,x.f,op.Inputs[j])
    if !x.value(arg,op.Inputs[j],actualType,at,depth+1,false){return false}
+   x.after=x.index.positions[op.Inputs[j]]
   }
   return true
  }
@@ -127,6 +138,7 @@ func(x *typedIRExplicitReceiverStorage) mapKey(expr ast.Expr,id IRValueID,key ty
  if !ok||op.Op!=IRConvert||!typedIRRetainedPlainLocalEffect(op)||op.Symbol!=0||
     len(op.Results)!=1||op.Results[0]!=id||len(op.Inputs)!=1||len(op.Places)!=0||
     !x.span(expr,op.Span)||!x.index.dominates(at,before)||
+    x.after.block!=0&&!x.index.dominates(x.after,at)||x.operandBlock!=0&&x.operandBlock!=at.block||
     !typedIRMethodSiteIdentical(typedIRMethodSiteType(x.p,op.Type),key)||
     !typedIRMethodSiteIdentical(typedIRMethodSiteValueType(x.p,x.f,op.Inputs[0]),source){return false}
  return x.value(expr,op.Inputs[0],source,at,depth+1,false)

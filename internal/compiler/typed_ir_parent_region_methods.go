@@ -72,6 +72,10 @@ func typedIRRegionImmediateMethods(b *typedIRInstanceBindings)(map[typedIRParent
    if index!=nil{
     ctor,ok:=index.producer(i.Callee)
     if ok&&ctor.Op==IRMethodRef&&ctor.Receiver==IRReceiverExplicit{
+     if index.positions[i.Callee].block!=block.ID{
+      if retainedCensus==nil{retainedCensus=newTypedIRRetainedMethodCensus(p)}
+      if index.explicitOriginFlow(retainedCensus,retained)==nil{return fail()}
+     }
      edge,ok:=typedIRRegionImmediateExplicitMethod(b,f,i,index)
      if !ok||edge==nil||edge.target==nil||edge.invocation!=(typedIRStaticCallablePosition{block.ID,j}){return fail()}
      formation:=typedIRParentRegionSite{f,edge.constructor.block,edge.constructor.index}
