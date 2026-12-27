@@ -618,7 +618,7 @@ func prepareTypedIRParentRegionCandidateWithMethods(p *IRProgram,q *typedIRInter
    }
   }}
  }
- if !typedIRRetainedMultiFormalNonrecursive(p,out,closures){return nil}
+ if !typedIRRetainedMultiFormalInvocationsNonrecursive(p,calls,closures){return nil}
  reach:=func(roots []*IRFunction)map[*IRFunction]bool{
   seen:=map[*IRFunction]bool{};todo:=append([]*IRFunction(nil),roots...)
   for len(todo)>0{f:=todo[len(todo)-1];todo=todo[:len(todo)-1];if !seen[f]{seen[f]=true;todo=append(todo,out[f]...)}}
