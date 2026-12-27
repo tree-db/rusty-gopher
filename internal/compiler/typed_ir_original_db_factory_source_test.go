@@ -1,0 +1,101 @@
+package compiler
+
+import (
+    "encoding/json"
+    "fmt"
+    "go/ast"
+    "go/types"
+    "reflect"
+)
+
+type typedIRActualOriginalDBFactoryEvidence struct {
+    PriorDescriptorABI string `json:"prior_descriptor_abi"`
+    PriorDescriptorSHA256 string `json:"prior_descriptor_sha256"`
+    AuthoredManifestSHA256 string `json:"authored_manifest_sha256"`
+    Candidate *typedIROwnedForwardedFactoryCandidate `json:"candidate"`
+}
+
+// Actual independent source author and prior descriptor join, not an
+// activated owner profile. The original checked source remains untouched.
+func typedIRActualOriginalDBFactorySource(p *IRProgram,profile *typedIROwnedBoolObserverFreshProfile,libraryRaw []byte)([]byte,error){
+    fail:=func(reason string)([]byte,error){return nil,fmt.Errorf("different actual original DB factory source: %s",reason)}
+    const librarySHA="f8c90c3d76c2c91a54883c245f549c1285aba2baf1dc3c1a1c22fa7562aefc23"
+    if p==nil||profile==nil||typedIRManualDigest(libraryRaw)!=librarySHA||profile.AuthoredSourceSHA256!="8a42bf8f6b0f618e31ce8d55f83a2aa4ed0ed7236080c8c46e3d2a11df7ffecb"||len(profile.Rows)!=17||
+        profile.ExecutableOwnerAdmission||profile.CompleteHandAssetVerification{return fail("exact nonactivated source author and historical descriptor")}
+    library,e:=typedIROwnedArchiveLibraryDecode(libraryRaw);if e!=nil{return nil,e}
+    if len(library.Operations)!=13{return fail("exact historical descriptor roster")}
+    manifest:=profile.AuthoredSource
+    owner,e:=typedIROwnedV11CheckedNamed(p,manifest.Resource.Package,manifest.Resource.Type);if e!=nil{return nil,e}
+    child,e:=typedIROwnedV11CheckedNamed(p,manifest.Child.Package,manifest.Child.Type);if e!=nil{return nil,e}
+    if owner.Obj().Pkg().Path()!="treedb.dev/readonly"||owner.Obj().Name()!="DB"||child.Obj().Pkg().Path()!="treedb.dev/internal/tree"||child.Obj().Name()!="Iterator"{return fail("exact source nominal owner and child")}
+    ownerStruct,ok:=owner.Underlying().(*types.Struct)
+    if !ok||ownerStruct.NumFields()<5{return fail("exact original owner fields")}
+    treeField:=ownerStruct.Field(3)
+    sysField:=ownerStruct.Field(4)
+    if treeField.Name()!="tree"||sysField.Name()!="sysTree"||!types.Identical(treeField.Type(),sysField.Type()){return fail("exact distinct same-typed original user/system tree fields")}
+    ptr,ok:=treeField.Type().(*types.Pointer);if !ok{return fail("actual tree pointer field")}
+    tree,ok:=ptr.Elem().(*types.Named)
+    if !ok||tree.Obj().Pkg().Path()!="treedb.dev/internal/tree"||tree.Obj().Name()!="Tree"{return fail("exact checked tree nominal")}
+    errorRoot,ok:=owner.Obj().Pkg().Scope().Lookup("ErrClosed").(*types.Var)
+    if !ok||len(manifest.ErrorRoots)!=1||manifest.ErrorRoots[0].Variable!="ErrClosed"{return fail("exact authored original ErrClosed source root")}
+    methods:=func(n *types.Named,name string)*types.Func{
+        sel:=types.NewMethodSet(types.NewPointer(n)).Lookup(n.Obj().Pkg(),name)
+        if sel==nil||len(sel.Index())!=1{return nil}
+        f,_:=sel.Obj().(*types.Func);return f
+    }
+    type direction struct{name,id,priorABI,declSHA,bodySHA string}
+    directions:=[]direction{
+        {"Iterator","go.method/v1:treedb.dev/readonly#DB.Iterator","98ab6fe2264694e1cccea71c879ad04ec7d4f85ad35a2217fc7908894d4bf31f","0ab673ece9a7c081cae46537c7b23d9e85617711420c2f6e5b66e2673daec7a1","83767c560fdc6539f360ce17ce0ae74b0c3dcf19be520e9440515a61cf42e5e5"},
+        {"ReverseIterator","go.method/v1:treedb.dev/readonly#DB.ReverseIterator","78879375b85447948cfbfd0c5f3ae68f9854a22cff0019bbb456f89e7935c53e","c443b9cf6afaccfffc8e13b56140ad91cddb0ff38e7b05c5e8b9ef74754c8c0f","53565fc9ed5d176734dace349f79f2bcea28d8f2b0a62ff32c5b2248918c1c64"},
+    }
+    evidence:=[]typedIRActualOriginalDBFactoryEvidence{}
+    for i,d:=range directions{
+        origin,lower:=methods(owner,d.name),methods(tree,d.name)
+        otherLower:=methods(tree,directions[1-i].name)
+        if origin==nil||lower==nil||otherLower==nil||otherLower==lower{return fail("distinct actual direction methods")}
+        matches:=0
+        for j,row:=range manifest.Adapters{
+            if row.ID!=d.id{continue};matches++
+            if row.Mode!="derive_interface"||row.Owner!="parent"||row.ResultPolicy!="selected_concrete_with_runtime_guard"||
+                row.ABISHA256!=d.priorABI||row.GoSHA256!="3f07c20009144a8a7d7e374b6f2476afefa46247f0db5d0f75b7502cda505761"||
+                row.DeclarationSHA256!=d.declSHA||row.BodySHA256!=d.bodySHA||profile.Rows[j].Active||
+                !reflect.DeepEqual(profile.Rows[j].Source,row)||profile.Rows[j].Disposition!="retained_source_only_nonactivated"{return fail("different exact authored inactive factory row")}
+            actual,decl,e:=typedIROwnedV11CheckedOperation(p,owner,child,row)
+            if e!=nil{return nil,e}
+            if decl==nil||decl.origin!=origin||!reflect.DeepEqual(actual,row){return fail("different actual checked source operation")}
+            old:=0
+            for _,op:=range library.Operations{
+                if op.Declaration==d.id{old++;if op.ABISHA256!=d.priorABI||op.Hand!=row.Hand||op.StateAccess!="owner_read_derive"{return fail("different prior checked state-access descriptor")}}
+            }
+            if old!=1{return fail("missing unique actual prior descriptor")}
+        }
+        if matches!=1{return fail("missing unique actual source row")}
+        contract,e:=typedIROwnedLifecycleContractFor(p,owner,origin,"derive_owned_interface",child);if e!=nil{return nil,e}
+        candidate,e:=typedIROwnedForwardedFactorySourceFor(p,contract,"closed",errorRoot,treeField,lower);if e!=nil{return nil,e}
+        if candidate.Declaration!=d.id||candidate.DeclarationSHA256!=d.declSHA||candidate.BodySHA256!=d.bodySHA||
+            candidate.ForwardedDeclaration!="go.method/v1:treedb.dev/internal/tree#Tree."+d.name||candidate.FieldOrdinal!=3||
+            candidate.PublicInterface!="treedb.dev/engine/iterator#Iterator"||len(candidate.Factory.Inventory.ConcreteAlternatives)<2||
+            candidate.SourceABI==d.priorABI||candidate.CandidateABI==d.priorABI||candidate.CandidateABI==candidate.SourceABI||
+            !candidate.Guard.RequiresSequentialCaller||candidate.Guard.SourceError!="treedb.dev/readonly#ErrClosed"||
+            !candidate.NeedsIndependentOwnerGuard||!candidate.NeedsIndependentFactoryAdmission||!candidate.NeedsIndependentLiveParentChild||!candidate.NeedsIndependentErrorIdentity{return fail("different exact candidate ABI and inactive obligations")}
+        // Actual same-typed direction and field substitutions are rejected
+        // even when the result signature is identical.
+        for _,other:=range []struct{f *types.Var;m *types.Func}{{treeField,otherLower},{sysField,lower}}{
+            if got,err:=typedIROwnedForwardedFactorySourceFor(p,contract,"closed",errorRoot,other.f,other.m);err==nil||got!=nil{return fail("accepted wrong checked same-typed field/direction")}
+        }
+        // Swap the two same-typed source formal expressions in the actual
+        // checked AST. Restore before any source state can be published.
+        _,_,decl,e:=typedIROwnedLifecycleSource(p,origin);if e!=nil{return nil,e}
+        ret:=decl.Body.List[1].(*ast.ReturnStmt)
+        call:=ast.Unparen(ret.Results[0]).(*ast.CallExpr)
+        call.Args[0],call.Args[1]=call.Args[1],call.Args[0]
+        got,err:=typedIROwnedForwardedFactorySourceFor(p,contract,"closed",errorRoot,treeField,lower)
+        call.Args[0],call.Args[1]=call.Args[1],call.Args[0]
+        if err==nil||got!=nil{return fail("accepted reversed actual original bound operands")}
+        restored,e:=typedIROwnedForwardedFactorySourceFor(p,contract,"closed",errorRoot,treeField,lower)
+        if e!=nil||!reflect.DeepEqual(candidate,restored){return fail("different restored actual source candidate")}
+        evidence=append(evidence,typedIRActualOriginalDBFactoryEvidence{d.priorABI,librarySHA,profile.AuthoredSourceSHA256,candidate})
+    }
+    if evidence[0].Candidate.CandidateABI==evidence[1].Candidate.CandidateABI{return fail("conflated forward and reverse generated candidate identities")}
+    return json.Marshal(evidence)
+}

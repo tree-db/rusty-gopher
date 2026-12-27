@@ -214,6 +214,11 @@ func TestTypedIRActualOriginalIteratorValidFreshSourceProfile(t *testing.T){
     if os.Getenv("RUSTY_GOPHER_ORIGINAL_VALUE_COPY_CHECKED_SOURCE")=="1"{
         priorKeyCopyReceipt,valueCopyReceipt=typedIRCheckActualOriginalValueCopyMutableSource(t,p,intentRaw,profile,pinned(owned+"library-adapters.json","f8c90c3d76c2c91a54883c245f549c1285aba2baf1dc3c1a1c22fa7562aefc23"))
     }
+    var factoryReceipt []byte
+    if os.Getenv("RUSTY_GOPHER_ORIGINAL_DB_FACTORY_CHECKED_SOURCE")=="1"{
+        factoryReceipt,err=typedIRActualOriginalDBFactorySource(p,profile,pinned(owned+"library-adapters.json","f8c90c3d76c2c91a54883c245f549c1285aba2baf1dc3c1a1c22fa7562aefc23"))
+        if err!=nil{sourceFailure("checked_forwarded_factory_source",report,err)}
+    }
     // Same source transaction, altered receipts cannot silently drop or
     // reclassify retained rows or claim an active hand/generated dual role.
     validate:=func(label string,mutate func(*typedIROwnedV11Manifest,*typedIROwnedV11AuthorReport,*typedIROwnedBoolObserverPromotion)){
@@ -343,6 +348,7 @@ func TestTypedIRActualOriginalIteratorValidFreshSourceProfile(t *testing.T){
     write("source-authored-manifest.json",authoredRaw)
     stagedAuthored,err:=os.ReadFile(filepath.Join(stage,"source-authored-manifest.json"));if err!=nil{sourceFailure("staged_authored_manifest",report,err)}
     if !bytes.Equal(stagedAuthored,authoredRaw){sourceFailure("staged_authored_manifest",report,fmt.Errorf("different physical staged authored manifest bytes"))}
+    if len(factoryReceipt)!=0{write("forwarded-factory-source.json",append(append([]byte(nil),factoryReceipt...),'\n'))}
     if err=p.checkSourceSnapshot();err!=nil{sourceFailure("final_source_snapshot",report,err)}
     if err:=check();err!=nil{sourceFailure("final_checkout_custody",report,err)}
     // The output is still the initially empty exclusive refusal
@@ -353,10 +359,11 @@ func TestTypedIRActualOriginalIteratorValidFreshSourceProfile(t *testing.T){
         if mkdirErr:=os.Mkdir(output,0700);mkdirErr!=nil{t.Fatalf("restore refusal output after candidate publication failed: %v %v",err,mkdirErr)}
         sourceFailure("publish_candidate",report,err)
     }
+    if len(factoryReceipt)!=0{t.Logf("ACTUAL checked original DB forward/reverse factory source-only receipt SHA256=%s; independent guard/class/owner/error obligations remain; no active hand or app",typedIRManualDigest(factoryReceipt))}
     if len(priorKeyCopyReceipt)!=0&&len(valueCopyReceipt)!=0{
         t.Logf("ACTUAL preserved original KeyCopy source-only receipt=%s (no original app or lower behavior executed)",priorKeyCopyReceipt)
         t.Logf("ACTUAL checked original ValueCopy source-only mutable lower receipt=%s (no original app or lower behavior executed)",valueCopyReceipt)
     }
-    t.Logf("fresh actual original source author manifest=%s operations=17 historical hand descriptor ABI matches=13 retained nonactivated=16 selected Valid generated ABI=%s independent non-Go snapshot ABI=%s source-only; complete 8 original hand source bytes, physical generated original counterpart %s, 10 output files; no active owner/Cargo.lock/ordinary archive/application",
+    t.Logf("fresh actual original source author manifest=%s operations=17 historical hand descriptor ABI matches=13 retained nonactivated=16 selected Valid generated ABI=%s independent non-Go snapshot ABI=%s source-only; complete 8 original hand source bytes, physical generated original counterpart %s, 10 base output files; no active owner/Cargo.lock/ordinary archive/application",
         profile.AuthoredSourceSHA256,promotion.Generated.GeneratedABI,promotion.SnapshotProvider.SnapshotABI,rustPath)
 }
