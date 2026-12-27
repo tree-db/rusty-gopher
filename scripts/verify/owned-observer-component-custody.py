@@ -200,6 +200,13 @@ def check_dependency_and_tool_paths():
             raise ValueError("accepted missing actual source/tool identity "+detail)
         rejects(lambda:parser.bound_dependency_sources((escaped(dependency)+": "+escaped(source)+"\n").encode(),dependency,executable,crate),"Cargo actual target")
         rejects(lambda:parser.direct_rustc_test_sources((str(dependency)+": "+escaped(source)+"\n").encode(),dependency,executable,crate),"direct rustc actual target")
+        # The separately copied local dependency is checked using the
+        # exact parser used by the live Next driver, not the older
+        # tracked working-copy ordinary parser.
+        copied_parser=types.ModuleType("owned_next_live_dependency_parsers")
+        parser_path="scripts/verify/owned-next-dependency-parsers.py"
+        parser_raw=tracked(repo,parser_path,"9880f1269d9fcbcbe62ec5fa1086f443fe6b3112")
+        exec(compile(parser_raw,str(repo/parser_path),"exec"),copied_parser.__dict__)
         copied=root/"copied dependency";copied.mkdir()
         copied_source=copied/"src file.rs";copied_source.write_bytes(b"// pure copied dependency grammar control\n")
         library=root/"linked library.rlib";library.write_bytes(b"never linked or run")
@@ -207,12 +214,12 @@ def check_dependency_and_tool_paths():
         relative=Path("..")/copied.name/copied_source.name
         library_raw=(str(dep_library)+": "+escaped(relative)+"\n"+str(library)+": "+escaped(relative)+"\n").encode()
         dep_library.write_bytes(library_raw)
-        require(parser.direct_rustc_test_sources(library_raw,dep_library,library,crate,source_root=copied)=={copied_source},
+        require(copied_parser.direct_rustc_test_sources(library_raw,dep_library,library,crate,source_root=copied)=={copied_source},
             "different exact copied dependency escaped-space source rule")
-        rejects(lambda:parser.direct_rustc_test_sources(library_raw,dep_library,library,crate),"copied prerequisite cannot enter ordinary crate scope")
-        rejects(lambda:parser.direct_rustc_test_sources((str(dep_library)+": "+escaped(relative)+"\n").encode(),dep_library,library,crate,source_root=copied),"copied actual linked library rule")
+        rejects(lambda:copied_parser.direct_rustc_test_sources(library_raw,dep_library,library,crate),"copied prerequisite cannot enter ordinary crate scope")
+        rejects(lambda:copied_parser.direct_rustc_test_sources((str(dep_library)+": "+escaped(relative)+"\n").encode(),dep_library,library,crate,source_root=copied),"copied actual linked library rule")
         outside=(str(dep_library)+": "+escaped(source)+"\n"+str(library)+": "+escaped(source)+"\n").encode()
-        rejects(lambda:parser.direct_rustc_test_sources(outside,dep_library,library,crate,source_root=copied),"copied source root escape")
+        rejects(lambda:copied_parser.direct_rustc_test_sources(outside,dep_library,library,crate,source_root=copied),"copied source root escape")
         require(verified_tool_command(executable,"list")==[executable,"list"] and verified_tool_command(executable,"build")==[executable,"build"],"different recorded absolute Go invocation")
         rejects(lambda:verified_tool_command(Path("relative-go"),"list"),"relative Go executable")
         # The local behavior check must exercise a tracked working edit,

@@ -1,19 +1,22 @@
 #!/usr/bin/env python3
 """Fresh real first-leaf Iterator.Next through whole generated private root.
 
-The native program runs today's unmodified original Next twice on one
-independently authenticated snapshot/DB. A separately copied observer file
+The previously measured native program ran unmodified original Next twice on one
+independently authenticated snapshot/DB. Its exact proof is retained; no native replay. A separately copied observer file
 only samples source state; Rust derives its own initial state from stored
 root/leaf bytes. The sole successful cut is scoped advanceOne; the remaining
 three cuts explicitly refuse. No old application or writer is extracted.
 """
 import argparse
 import importlib.util
+import io
 import json
 import os
 from pathlib import Path
 import re
 import shutil
+import stat
+import zipfile
 
 FOLDER=Path(__file__).resolve(strict=True).parent
 def sibling(name,file):
@@ -42,6 +45,119 @@ ASSETS={
     "internal/compiler/runtime/go_native_local_inventory.rs":"20cb02ab5f11d27518f82e910011be854871c818",
     "internal/compiler/runtime/go_native_local_inventory_read.rs":"b0c552acf3d445263cd81dc90884a6593b436673",
 }
+RETAINED_ARTIFACT=(584784,"ebb5db7a67202d1476a7c2789194243fb54347af7640ee0226e191eeeeb3bf20")
+RETAINED_NATIVE=(1259,"5436626abd2d0b88b14523b11483cb899455106628364c141ded9984f3d3bd29")
+RETAINED_SOURCE_RESULT="487a2f4eacad83dcdd3482e36ee347172f70d43417abe23be9abaabfa4fce86e"
+RETAINED_DIAGNOSTICS=(2167928,"c104320bfdd18555ff81c6760fc3d569ff144508e377c7afdb782869ebe4e5e1")
+RETAINED_PREFIX="original iterator next work/proof/"
+RETAINED_SOURCE_PREFIX="iterator-next-live-source/"
+RETAINED_PROOF={
+    "fresh-source-fragment-receipt.json",
+    "fresh-actual-private-root-ir.json",
+    "frozen-input.json",
+    "fresh-native-factory-source.go",
+    "native-original-source-snapshot.json",
+    "fresh-private-native-observer.go",
+    "native-diagnostic-observer-pin.json",
+    "native-original-local-source-custody.json",
+    "minlz-pinned-copied-source.json",
+    "materialized-hand-adapter.rs",
+    "hand-adapter-authority.json",
+    "actual-Cargo.toml",
+    "rust-exact-tools.json",
+    "rust-source-dependency-custody.json",
+    "fresh-Cargo.lock",
+    "minlz-debug.d",
+    "minlz-debug-linked-source.json",
+    "rust-debug.d",
+}
+RETAINED_PHASES=["native-discovery-source","native-snapshot-selected-source","native-build","native-original-next","rust-version","fresh-lock","fresh-vendor","rust-offline-metadata","rust-debug-build","rust-debug-next"]
+RETAINED_PROOF.update(tag+"."+kind for tag in RETAINED_PHASES for kind in ("stdout","stderr","status.json"))
+RETAINED_SOURCE={"RESULT.json","diagnostics.json","translate.stdout","translate.stderr"}
+
+def retained_native_receipt(repo,original,archive,proof):
+    data=physical(archive);require(pin(data)==RETAINED_ARTIFACT,"different exact retained actual native proof archive bytes")
+    with zipfile.ZipFile(io.BytesIO(data)) as z:
+        entries=z.infolist()
+        file_rows={r.filename:r for r in entries if not r.is_dir()}
+        expected={RETAINED_PREFIX+n for n in RETAINED_PROOF}|{RETAINED_SOURCE_PREFIX+n for n in RETAINED_SOURCE}
+        dirs={str(Path(n).parent)+"/" for n in expected}
+        dirs.update(("original iterator next work/","iterator-next-live-source/"))
+        require(len(file_rows)==52 and set(file_rows)==expected and len({r.filename for r in entries})==len(entries) and
+            all((r.filename in dirs if r.is_dir() else r.filename in expected) and not r.flag_bits&1 for r in entries) and
+            all(stat.S_IFMT(r.external_attr>>16) in (0,stat.S_IFREG) and 0<=r.file_size<=32*1024*1024 for r in file_rows.values()) and
+            sum(r.file_size for r in file_rows.values())<=128*1024*1024,
+            "different exact 52-file retained evidence roster, no executable or input extraction")
+        def take(name,source_file=False):
+            path=(RETAINED_SOURCE_PREFIX if source_file else RETAINED_PREFIX)+name
+            require(path in file_rows,"missing exact retained native proof member "+name)
+            value=z.read(file_rows[path]);require(len(value)==file_rows[path].file_size,"different complete retained evidence member "+name)
+            return value
+        result_raw=take("RESULT.json",True);diagnostics=take("diagnostics.json",True)
+        require(sha(result_raw)==RETAINED_SOURCE_RESULT and pin(diagnostics)==RETAINED_DIAGNOSTICS and
+            take("fresh-source-fragment-receipt.json")==result_raw,"different actual prior exact source-only receipt")
+        old_result=json.loads(result_raw);old_ir=json.loads(diagnostics)["archive_source_admission"]["diagnostic_checked_source"]["focused_source_calls"]["root_cut_local_ir"]
+        require(old_result["outcome"]=="original_next_private_root_fragment_rendered" and not old_result["native_original_executed"] and
+            not old_result["private_rust_fragment_compiled"] and old_result["original"]==source.original_receipt(original) and
+            all(old_ir["fragment"][k]==v for k,v in SOURCE_PINS.items()) and json.loads(take("fresh-actual-private-root-ir.json"))==old_ir,
+            "different actual prior original root source custody")
+        require(pin(take("frozen-input.json"))==old.FREEZE,"different exact prior native frozen DB receipt")
+        observer=take("fresh-private-native-observer.go");probe=take("fresh-native-factory-source.go")
+        require(observer==tracked(repo,FIXTURE+"native_next_observer.go.txt") and
+            probe==tracked(repo,FIXTURE+"native_next_probe.go"),"different actual retained prior observer and native command source")
+        obs_path="internal/tree/zz_rusty_gopher_next_witness.go"
+        require(json.loads(take("native-diagnostic-observer-pin.json"))=={"path":obs_path,"independent_added_source":True,"pin":list(pin(observer))},
+            "different actual retained separately added observer identity")
+        selected=json.loads(take("native-original-local-source-custody.json"))
+        manifest=json.loads(take("native-original-source-snapshot.json"))
+        entries=native.pinned_tree(original,old.ORIGINAL,old.ORIGINAL_TREE)
+        require(manifest["commit"]==old.ORIGINAL and manifest["tree"]==old.ORIGINAL_TREE and
+            "treedb.dev/readonly" in selected and "treedb.dev/internal/tree" in selected,"different retained immutable native original graph")
+        paths={"go.mod","go.sum",obs_path};dirs=set()
+        for package,row in selected.items():
+            require(package=="treedb.dev" or package.startswith("treedb.dev/"),"different retained selected source package")
+            directory=row["dir"];require(directory not in dirs,"different retained selected directory roster")
+            dirs.add(directory)
+            if directory!=".":native.safe_path(directory)
+            require(set(row["files"])==set(native.FILE_CATEGORIES) and row["files"]["GoFiles"]==row["files"]["CompiledGoFiles"] and
+                row["module"]["path"]=="treedb.dev","different retained actual selected compiled source")
+            for values in row["files"].values():
+                for path in values:native.safe_path(path);paths.add(path)
+        paths.update(name for name in entries if Path(name).parent.as_posix() in dirs)
+        require(set(manifest["files"])==paths and obs_path not in entries and
+            manifest["files"][obs_path]=={"git":shared.blob(observer),"pin":list(pin(observer)),"mode":0o400} and
+            len(paths)<=native.MAX_PATHS,"different retained native selected exact source roster")
+        extent=0
+        for name in sorted(paths-{obs_path}):
+            mode,kind,id_=entries[name]
+            require(kind=="blob" and mode in ("100644","100755"),"different actual original source mode")
+            size=int(native.git_bytes(original,"cat-file","-s",id_).strip())
+            require(0<=size<=native.MAX_FILE and extent+size<=native.MAX_BYTES,"retained native source byte budget exceeded")
+            raw=native.git_bytes(original,"cat-file","blob",id_);extent+=len(raw)
+            require(len(raw)==size and shared.blob(raw)==id_ and manifest["files"][name]=={
+                "git":id_,"pin":list(pin(raw)),"mode":0o500 if mode=="100755" else 0o400},
+                "different actual pinned Git bytes in retained native snapshot manifest")
+        def checked_phase(tag):
+            stdout,stderr=take(tag+".stdout"),take(tag+".stderr")
+            status=json.loads(take(tag+".status.json"))
+            require(status=={"exit":0,"stdout":list(pin(stdout)),"stderr":list(pin(stderr))},
+                "different actual retained status/stream custody "+tag)
+            return stdout,stderr
+        for tag in ("native-discovery-source","native-snapshot-selected-source","native-build"):checked_phase(tag)
+        stdout,stderr=checked_phase("native-original-next")
+        require(stdout==b"" and pin(stderr)==RETAINED_NATIVE,"different independently observed prior native exact stderr")
+        verify_native_output(stdout,stderr)
+        for name,data in (("retained-native.stdout",stdout),("retained-native.stderr",stderr),
+                          ("retained-native.status.json",take("native-original-next.status.json")),
+                          ("retained-native-snapshot.json",take("native-original-source-snapshot.json")),
+                          ("retained-native-selected.json",take("native-original-local-source-custody.json"))):
+            write(proof/name,data)
+    source_pin(original,old.ORIGINAL,old.ORIGINAL_TREE)
+    return stderr,{"artifact_id":17989774089,"run_id":52146285608,"job_id":161246573776,
+        "head":"a0a0f043f51f44485e8c534f10f30305aec9db94","artifact_pin":RETAINED_ARTIFACT,
+        "actual_native_status":0,"stdout":pin(stdout),"stderr":pin(stderr),"native_binary_hash_published":False,
+        "actual_native_execution_repeated":False,"prior_snapshot_files":len(paths),"actual_original_source_bytes":extent}
+
 def source_fragment(repo,original,source_dir,proof):
     diagnostics=physical(source_dir/"diagnostics.json")
     result=json.loads(physical(source_dir/"RESULT.json"))
@@ -141,6 +257,12 @@ def build_and_run(repo,original,minlz,work,db,proof,frag,native_stderr):
     reader=original_reader.replace(start,start[:-1]+guard,1).replace(marker,extension+marker,1)
     require(reader.replace(start[:-1]+guard,start,1).replace(extension+marker,marker,1)==original_reader,
         "different original storage input append/guard inverse")
+    original_segment_rule=physical(original/"engine/page/value_log.go")
+    require(shared.blob(original_segment_rule)=="ab4b274c28c386ede931f045b0a6dafb9d8bd70c" and
+        b"const valueLogFileIDMask uint32 = 0x80000000\n" in original_segment_rule and
+        b"func ValueLogSegmentID(id uint32) uint32 {\n\treturn id &^ valueLogFileIDMask\n}" in original_segment_rule and
+        exact["root_read.rs"].count(b"ReadPtr{file_id:file|0x80000000,offset,length}")==1,
+        "different exact original raw-segment/marked-read-pointer conversion")
     exact["reader.rs"]=reader
     exact["root.rs"]=frag["rust_fragment"].encode()
     exact["go_memory_types.rs"]=frag["rust_types"].encode()
@@ -210,7 +332,7 @@ def verify_native_output(stdout,stderr):
 
 def main():
     ap=argparse.ArgumentParser(description=__doc__)
-    for n in ("repo","original","source-dir","minlz","writer","work","go-tool"):ap.add_argument("--"+n,type=Path,required=True)
+    for n in ("repo","original","source-dir","minlz","writer","retained-native","work"):ap.add_argument("--"+n,type=Path,required=True)
     a=ap.parse_args();repo,original,source_dir,minlz=a.repo,a.original,a.source_dir,a.minlz
     for p in (repo,original,source_dir,minlz):require(p.is_absolute() and p.resolve(strict=True)==p and p.is_dir(),"different exact source directory")
     work=a.work;require(work.is_absolute() and work.parent.resolve(strict=True)==work.parent and not work.exists(),"different fresh private runtime path")
@@ -219,21 +341,15 @@ def main():
     db=work/"db";old.restore_db(a.writer,db,proof)
     profile=json.loads(physical(source_dir/"RESULT.json"))["profile"]
     require(profile["GOVERSION"]=="go1.26.3" and profile["GOOS"]=="linux" and profile["GOARCH"]=="amd64","different actual fresh native profile")
-    env={"PATH":os.environ["PATH"],"HOME":str(source_dir/"home"),"GOPATH":str(source_dir/"gopath"),
-         "GOCACHE":str(source_dir/"gocache"),"GOMODCACHE":str(source_dir/"gomodcache"),"TMPDIR":str(source_dir/"tmp"),"GOTMPDIR":str(source_dir/"tmp"),
-         "GOENV":"off","GOWORK":"off","GOFLAGS":"","GOEXPERIMENT":"","GOOS":"linux","GOARCH":"amd64","GOAMD64":"v1","CGO_ENABLED":"0",
-         "GOTOOLCHAIN":"local","GOTELEMETRY":"off","GOPROXY":"off","GONOPROXY":"none","GOSUMDB":"off","GOVCS":"*:off","GOPRIVATE":"",
-         "GONOSUMDB":"none","GOINSECURE":"","LC_ALL":"C","TZ":"UTC"}
-    go=a.go_tool;native.check_snapshot_inputs()
-    observer=tracked(repo,FIXTURE+"native_next_observer.go.txt")
-    native_pin=native.native_snapshot_probe(repo,original,work,db,proof,env,go,fixture=FIXTURE,native="native_next_probe.go",module="treedb.dev/next-witness",
-         binary_name="native-original-next",expected=None,tag="native-original-next",observer=("internal/tree/zz_rusty_gopher_next_witness.go",observer))
-    expected=verify_native_output(physical(proof/"native-original-next.stdout"),physical(proof/"native-original-next.stderr"))
-    print("ACTUAL NATIVE ORIGINAL NEXT:\n"+expected.decode(),end="",flush=True)
+    shared.check_dependency_and_tool_paths() # actual pure live parser controls, no native program
+    expected,native_receipt=retained_native_receipt(repo,original,a.retained_native,proof)
+    old.check_db(db)
+    jsonfile(proof/"retained-native-receipt.json",native_receipt)
+    print("RETAINED ACTUAL NATIVE ORIGINAL NEXT:\n"+expected.decode(),end="",flush=True)
     results=build_and_run(repo,original,minlz,work,db,proof,frag,expected)
     for mode in ("debug","release"):
         print("ACTUAL "+mode+" ORIGINAL NEXT:\n"+physical(proof/("rust-"+mode+"-next.stderr")).decode(),end="",flush=True)
-    result={"status":"PASS","native_binary":native_pin,"rust":results,"source_pins":SOURCE_PINS,"observations":expected.decode(),
+    result={"status":"PASS","retained_native":native_receipt,"rust":results,"source_pins":SOURCE_PINS,"observations":expected.decode(),
          "actual_original_root_generated":True,"native_source_immutable_git_snapshot":True,"source_observer_read_only":True,
          "selected_storage_root_precondition":[9,0x9083],"generated_root_traversal":False,
          "successful_cut":"combinedLeafKeyState.advanceOne","other_three_cuts_unentered":True,"old_writer_or_application_executed":False,

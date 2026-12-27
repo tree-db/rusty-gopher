@@ -13,5 +13,12 @@
             rows[1].key.as_slice()!=b"alpha/0001" || rows[2].key.as_slice()!=b"alpha/0002"{
             return Err(ReaderError::Unsupported("different actual first leaf key range"));
         }
-        Ok((child.pointer.file_id,child.pointer.offset,child.raw_hint,child.sub_index,raw))
+        // ReadPtr uses the value-log marker, whereas the original
+        // retained LogRecordRef.FileID is the raw segment identity.
+        // engine/page.ValueLogSegmentID at the pinned original source
+        // strips exactly bit 31; do not copy the marked transport ID.
+        if child.pointer.file_id&0x80000000==0 {
+            return Err(ReaderError::InvalidFormat);
+        }
+        Ok((child.pointer.file_id&0x7fffffff,child.pointer.offset,child.raw_hint,child.sub_index,raw))
     }

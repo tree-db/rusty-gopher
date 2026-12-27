@@ -528,6 +528,35 @@ NEXT_RECORD_PINS={
     "treedb.dev/engine/page.ValuePtr":("engine/page/page.go","fa4c8cffe1867a3d27013114be62233a4c87cce7",2142,2206),
 }
 
+def independent_record_fields(raw,qualified_name):
+    # The exact nine independently pinned source TypeSpecs are
+    # nongrouped named structs with one direct named field per line.
+    # Derive every source name and canonical Go type display from the
+    # actual byte spelling, using only their exact local/imported paths.
+    package=qualified_name.rsplit(".",1)[0]
+    aliases={"page":"treedb.dev/engine/page","node":"treedb.dev/internal/node","pager":"treedb.dev/internal/pager"}
+    builtins={"func","bool","byte","error","int","uint8","uint16","uint32","uint64"}
+    def qualify(match):
+        name=match.group()
+        if name in builtins:return name
+        if "." in name:
+            prefix,local=name.split(".",1)
+            need(prefix in aliases,"unexpected exact source record type qualifier")
+            return aliases[prefix]+"."+local
+        return package+"."+name
+    fields=[]
+    for line in raw.decode().splitlines()[1:-1]:
+        line=line.split("//",1)[0].strip()
+        if not line:continue
+        parts=line.split(None,1)
+        need(len(parts)==2 and re.fullmatch(r"[A-Za-z_][A-Za-z0-9_]*",parts[0]) and
+             re.fullmatch(r"[A-Za-z0-9_.*\[\](), ]+",parts[1]),
+             "different exact pinned direct source record field grammar")
+        spelling=re.sub(r"[A-Za-z_][A-Za-z0-9_]*(?:\.[A-Za-z_][A-Za-z0-9_]*)?",qualify,parts[1])
+        fields.append((parts[0],spelling))
+    need(fields and len({name for name,_ in fields})==len(fields),"different exact independent source field names")
+    return fields
+
 def verify_independent_record_type(source,row):
     name=row["go_type"]
     need(name in NEXT_RECORD_PINS,"unrecognized actual original projected type")
@@ -538,6 +567,25 @@ def verify_independent_record_type(source,row):
          raw[start-6:start]==b"\ntype " and raw[start:end].startswith(exact_name+b" struct {") and
          raw[end-1:end+1]==b"}\n" and raw.count(b"\ntype "+exact_name+b" struct {")==1 and
          sha(raw[start:end])==row["declaration_sha256"],"different independently pinned actual Go TypeSpec identity")
+    fields=independent_record_fields(raw[start:end],name)
+    need(fields==[(f["go_name"],f["go_type"]) for f in row["fields"]],"different complete independent original source record field roster")
+
+def verified_physical_method_receiver(ir,call):
+    # Bind the actual call callee to its unique physical method_ref
+    # producer and that producer's actual sampled receiver operand.
+    values={r["id"]:r for r in ir["value_rows"]}
+    physical={(r["block"],r["index"]):r for r in ir["instruction_rows"]}
+    op=physical.get((call["block"],call["instruction"]))
+    method=call.get("method_value");receiver=call.get("receiver_value")
+    producers=[row for row in ir["instruction_rows"] if method in row["results"]]
+    need(method in values and receiver in values and op is not None and op["op"]=="call" and
+         op.get("callee")==method and len(producers)==1,"different physical cut callable producer")
+    ref=producers[0]
+    need(ref["op"]=="method_ref" and ref["results"]==[method] and ref["inputs"]==[receiver] and
+         ref.get("symbol")==call["symbol"] and ref.get("instance")==call["instance"] and
+         ref["block"]==call["block"] and ref["index"]<call["instruction"],
+         "different actual physical sampled cut receiver operand")
+    return values[receiver]["type"]
 
 def verify_fragment_cuts(ir,actual_cuts):
     values={r["id"]:r for r in ir["value_rows"]}
@@ -556,15 +604,22 @@ def verify_fragment_cuts(ir,actual_cuts):
                  [values[v]["type"] for v in call["results"]]==[arg["go_type"] for arg in row["results"]],
                  "different actual physical cut ABI")
             if call.get("receiver_value"):
-                need(row.get("receiver",{}).get("go_type")==values[call["receiver_value"]]["type"],
+                need(row.get("receiver",{}).get("go_type")==verified_physical_method_receiver(ir,call),
                      "different actual physical cut receiver type")
             else:need(not row.get("receiver"),"unexpected physical cut receiver")
 
 def verify_complete_projected_writes(ir,writes):
     physical={(r["block"],r["index"]):r for r in ir["instruction_rows"]}
     fields={r["place"]:r for r in ir["fields"]}
-    need(len(fields)==len(ir["fields"]),"duplicate actual verified field place")
-    expected={(r["block"],r["index"]) for r in ir["instruction_rows"] if r["op"]=="store" and any(place in fields for place in r["places"])}
+    places={r["id"]:r for r in ir["place_rows"]}
+    actual_fields={p for p,row in places.items() if row["kind"]=="field"}
+    need(len(fields)==len(ir["fields"]) and set(fields)==actual_fields,"different complete actual physical field place set")
+    for p,row in fields.items():
+        place=places[p]
+        need(place["parent"]==row["parent"] and place["type"]==row["go_type"] and
+             place.get("field_path")==[row["ordinal"]] and place["span"]==row["source_span"],
+             "different actual physical field place metadata")
+    expected={(r["block"],r["index"]) for r in ir["instruction_rows"] if r["op"]=="store" and any(place in actual_fields for place in r["places"])}
     observed=set()
     for row in writes:
         site=(row["block"],row["instruction"]);op=physical.get(site);field=row["field"]
@@ -585,8 +640,22 @@ def check_fragment_custody_controls(ir,actual_cuts,source,records,writes):
     forged=dict(first)
     for key in ("go_start","go_end","declaration_sha256"):forged[key]=second[key]
     rejects(lambda:verify_independent_record_type(source,forged))
+    record=next(row for row in records if row["go_type"]=="treedb.dev/engine/page.ChildRef")
+    forged=dict(record,fields=record["fields"][:-1])
+    rust="#[allow(non_camel_case_types)]\n#[derive(Clone, Default)]\npub struct "+forged["rust_name"]+" {\n"+"".join(
+        "    pub "+f["rust_name"]+": "+f["rust_type"]+",\n" for f in forged["fields"] if f["disposition"]!="omitted_nonobserved")+"}\n"
+    forged["rust_sha256"]=sha(rust.encode())
+    rejects(lambda:verify_independent_record_type(source,forged))
     rejects(lambda:verify_complete_projected_writes(ir,writes[:-1]))
     rejects(lambda:verify_complete_projected_writes(ir,writes+[writes[-1]]))
+    hidden=writes[-1]["field"]["place"]
+    forged_ir=dict(ir,fields=[f for f in ir["fields"] if f["place"]!=hidden])
+    rejects(lambda:verify_complete_projected_writes(forged_ir,writes[:-1]))
+    values={r["id"]:r for r in ir["value_rows"]}
+    pair=next((call,v) for call in ir["calls"] if call.get("receiver_value") for v,row in values.items()
+              if v!=call["receiver_value"] and row["type"]==values[call["receiver_value"]]["type"])
+    call,wrong=pair;changed=dict(call,receiver_value=wrong)
+    rejects(lambda:verified_physical_method_receiver(ir,changed))
     key=next(iter(actual_cuts))
     forged=dict(actual_cuts);forged[key]=dict(actual_cuts[key],symbol=actual_cuts[key]["symbol"]+10000,rust_name="cut_"+str(actual_cuts[key]["symbol"]+10000))
     rejects(lambda:verify_fragment_cuts(ir,forged))
@@ -823,8 +892,7 @@ def verified_private_ir(focus,root,cutmap,root_sites,source,local_pins):
         need(call is not None and call["op"]=="call" and call["inputs"]==row["inputs"] and call["results"]==row["results"],
              "different actual cut physical instruction")
         if site["kind"]=="direct_method":
-            need(row.get("method_value") in values and row.get("receiver_value") in values and call.get("callee")==row["method_value"],
-                 "different actual method receiver/physical callable")
+            verified_physical_method_receiver(ir,row)
         else:
             need(call.get("instance")==row["instance"] and call.get("symbol")==row["symbol"] and not row.get("method_value"),
                  "different actual cut function symbol")

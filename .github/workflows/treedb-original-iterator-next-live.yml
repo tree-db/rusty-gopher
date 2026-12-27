@@ -1,4 +1,4 @@
-name: Original generated Iterator.Next first-leaf fresh native and Rust parity
+name: Original generated Iterator.Next first-leaf retained native and fresh Rust parity
 on:
   pull_request:
     paths:
@@ -20,7 +20,7 @@ permissions:
   actions: read
 jobs:
   checked_live:
-    name: Fresh original whole Iterator.Next first-leaf state parity
+    name: Retained actual native / fresh original whole Iterator.Next D/R parity
     if: ${{ github.head_ref == 'coverage/m-original-iterator-next-live' && github.base_ref == 'frozen/m-original-iterator-next-live-58ea9906' && github.event.pull_request.head.repo.full_name == github.repository }}
     runs-on: ubuntu-24.04
     timeout-minutes: 90
@@ -110,7 +110,7 @@ jobs:
             --go "$(realpath "$(command -v go)")" --compiler-source "$(realpath .)" \
             --rustc "$(realpath "$(rustup which rustc)")" --out "$proof" --source-only-fragment
           test -f "$proof/RESULT.json"
-      - name: Acquire exact earlier approved frozen synthetic DB input only
+      - name: Acquire exact approved DB input and prior native proof-only receipt
         shell: bash
         env:
           GH_TOKEN: ${{ github.token }}
@@ -123,7 +123,14 @@ jobs:
             'https://api.github.com/repos/tree-db/rusty-gopher/actions/artifacts/17790590179/zip' -o "$archive"
           test "$(wc -c < "$archive")" = 23347868
           printf '%s  %s\n' 90b15a64a47f676f4ae3be940fef336cb9b2964acbdbce39c5e725b89998a9c6 "$archive" | sha256sum --check --strict
-      - name: Actual original native Next first, then same generated whole root in Go-free Rust D/R
+          retained="$RUNNER_TEMP/iterator-next-retained-native-proof.zip"
+          test ! -e "$retained"
+          curl --fail --location --silent --show-error --proto '=https' --proto-redir '=https' \
+            -H "Authorization: Bearer $GH_TOKEN" \
+            'https://api.github.com/repos/tree-db/rusty-gopher/actions/artifacts/17989774089/zip' -o "$retained"
+          test "$(wc -c < "$retained")" = 584784
+          printf '%s  %s\n' ebb5db7a67202d1476a7c2789194243fb54347af7640ee0226e191eeeeb3bf20 "$retained" | sha256sum --check --strict
+      - name: Fresh generated whole root in Go-free Rust D/R against exact retained native proof, no native replay
         shell: bash
         run: |
           set -euo pipefail
@@ -133,7 +140,7 @@ jobs:
             --source-dir "$RUNNER_TEMP/iterator-next-live-source" \
             --minlz "$(realpath .ci-inputs/original-iterator-next-minlz)" \
             --writer "$RUNNER_TEMP/iterator-next-live-writer.zip" \
-            --go-tool "$(realpath "$(command -v go)")" \
+            --retained-native "$RUNNER_TEMP/iterator-next-retained-native-proof.zip" \
             --work "$RUNNER_TEMP/original iterator next work"
       - name: Retain only fresh proof and exact actual streams; never publish old archive or executables
         if: always()
