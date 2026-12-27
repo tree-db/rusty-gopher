@@ -109,22 +109,7 @@ jobs:
           RUSTY_GOPHER_ORIGINAL_VALID_FRESH_PROOF: ${{ runner.temp }}/original-domain-observer-owner-source
         run: |
           set -euo pipefail
-          go test -count=1 -json ./internal/compiler -run '^TestTypedIRActualOriginalIteratorValidFreshSourceProfile
-      - name: Retain only fresh checked source receipts or typed refusal
-        if: always()
-        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f
-        with:
-          name: original-domain-observer-source
-          path: |
-            ${{ runner.temp }}/original-domain-observer-source.jsonl
-            ${{ runner.temp }}/original-domain-observer-owner-source/source-refusal.json
-            ${{ runner.temp }}/original-domain-observer-owner-source/physical-source-overlay.json
-            ${{ runner.temp }}/original-domain-observer-owner-source/source-authored-candidate-profile.json
-            ${{ runner.temp }}/original-domain-observer-owner-source/source-authored-manifest.json
-            ${{ runner.temp }}/original-domain-observer-owner-source/forwarded-factory-source.json
-            ${{ runner.temp }}/original-domain-observer-owner-source/selected-domain-observer-source.json
-          if-no-files-found: error
- | tee "$RUNNER_TEMP/original-domain-observer-source.jsonl"
+          go test -count=1 -json ./internal/compiler -run '^TestTypedIRActualOriginalIteratorValidFreshSourceProfile$' | tee "$RUNNER_TEMP/original-domain-observer-source.jsonl"
           python3 -IB - "$RUNNER_TEMP/original-domain-observer-source.jsonl" "$RUSTY_GOPHER_ORIGINAL_VALID_FRESH_PROOF/selected-domain-observer-source.json" <<'PY'
           import hashlib,json,pathlib,sys
           events=[json.loads(line) for line in pathlib.Path(sys.argv[1]).read_bytes().splitlines()]
