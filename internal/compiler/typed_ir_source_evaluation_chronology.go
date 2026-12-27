@@ -67,6 +67,17 @@ type typedIRLoweredReceiverSite struct{
  position typedIRStaticCallablePosition
  value,receiver IRValueID
  operand typedIRLoweredReceiverOperand // actual source root directly sampled by selectedReceiver
+ source typedIRLoweredReceiverSourceSnapshot // source custody for every exact receiver route, never a Value/Place grant
+}
+
+// Common original evaluated expression source identity. The strict
+// structural and cross-block routes need the same immutable syntax
+// and checker metadata as the generic original-root route.
+type typedIRLoweredReceiverSourceSnapshot struct{
+ objects map[*ast.Ident]types.Object
+ selections map[*ast.SelectorExpr]*types.Selection
+ syntax []byte
+ checked map[ast.Expr]typedIRLoweredReceiverCheckedExpression
 }
 // The actual checked selectedReceiver path records the source root
 // it really lowered and the physical start of its evaluation. The
@@ -194,7 +205,19 @@ func(l *irASTLower) rememberLoweredReceiverChronology(n ast.Expr,ref typedIRCall
  ref.ReceiverPath=slices.Clone(ref.ReceiverPath)
  operand:=l.receiverChronologyOperands[i.Inputs[0]]
  if operand.sampled!=0&&(operand.selector!=n||operand.expression!=ref.ReceiverBase){l.receiverChronologyInvalid=true;return}
- l.receiverChronologySites[result]=typedIRLoweredReceiverSite{expression:n,selector:selector,ref:ref,position:at,value:result,receiver:i.Inputs[0],operand:operand}
+ // Reuse the original selectedReceiver snapshot where that exact
+ // Value/Place root exists. Otherwise bind only source syntax and
+ // checker identity here at the actual MethodRef formation. Such
+ // a source-only row cannot manufacture an original operand root.
+ snapshot:=typedIRLoweredReceiverSourceSnapshot{objects:operand.objects,selections:operand.selections,syntax:operand.syntax,checked:operand.checked}
+ if operand.sampled==0{
+  objects,selections:=typedIRLoweredReceiverSourceObjects(l.p.Info,ref.ReceiverBase)
+  syntax,checked,ok:=typedIRLoweredReceiverSyntax(l.program,l.p.Info,ref.ReceiverBase)
+  if !ok{return}
+  snapshot=typedIRLoweredReceiverSourceSnapshot{objects:objects,selections:selections,syntax:syntax,checked:checked}
+ }
+ if snapshot.objects==nil||snapshot.selections==nil||len(snapshot.syntax)==0||snapshot.checked==nil{return}
+ l.receiverChronologySites[result]=typedIRLoweredReceiverSite{expression:n,selector:selector,ref:ref,position:at,value:result,receiver:i.Inputs[0],operand:operand,source:snapshot}
 }
 
 // The successful original checked body is sealed once, after its
@@ -239,7 +262,7 @@ func(l *irASTLower) sealLoweredReceiverChronology(){
 // and source-event proofs still run; this is the additional protection
 // against an intact local receiver window or a surrounding source store,
 // declaration, or conditional edge moved after real checked lowering.
-func typedIRCheckedLoweredReceiverChronology(ix *typedIRStaticCallableIndex,selected ast.Expr,ref typedIRCallableRef,ctor IRInstr,formation typedIRStaticCallablePosition)bool{
+func typedIRCheckedLoweredReceiverPhysicalChronology(ix *typedIRStaticCallableIndex,selected ast.Expr,ref typedIRCallableRef,ctor IRInstr,formation typedIRStaticCallablePosition)bool{
  if ix==nil||ix.bindings==nil||ix.bindings.Graph==nil||ix.p==nil||ix.f==nil||ix.base==nil||selected==nil||
     !ix.matches(ix.bindings,ix.f)||len(ctor.Results)!=1||len(ctor.Inputs)!=1||!ix.instructionAt(formation,ctor){return false}
  b,p,f:=ix.bindings,ix.p,ix.f
@@ -259,6 +282,22 @@ func typedIRCheckedLoweredReceiverChronology(ix *typedIRStaticCallableIndex,sele
  return reflect.DeepEqual(physical,o.body)
 }
 
+// Every receipt route first rejoins the actual immutable physical
+// lowering chronology and the separately captured original receiver
+// expression syntax and checker metadata. A structurally valid pure
+// receiver mutation with a stale checker value or unchanged span is
+// not the originally evaluated source expression.
+func typedIRCheckedLoweredReceiverChronology(ix *typedIRStaticCallableIndex,selected ast.Expr,ref typedIRCallableRef,ctor IRInstr,formation typedIRStaticCallablePosition)bool{
+ if !typedIRCheckedLoweredReceiverPhysicalChronology(ix,selected,ref,ctor,formation){return false}
+ snapshot:=ix.bindings.receiverChronology[ix.f].sites[ctor.Results[0]].source
+ if snapshot.objects==nil||snapshot.selections==nil||len(snapshot.syntax)==0||snapshot.checked==nil{return false}
+ expr:=ref.ReceiverBase;source:=ix.base.source
+ objects,selections:=typedIRLoweredReceiverSourceObjects(source.Info,expr)
+ if !maps.Equal(objects,snapshot.objects)||!maps.Equal(selections,snapshot.selections){return false}
+ syntax,metadata,ok:=typedIRLoweredReceiverSyntax(ix.p,source.Info,expr)
+ return ok&&bytes.Equal(syntax,snapshot.syntax)&&maps.Equal(metadata,snapshot.checked)
+}
+
 // Rejoin the actual original source operand (not merely a same-span
 // result) to the independently original checked lowering transaction.
 // Only this real same-block boundary is supplied to the generic
@@ -272,10 +311,9 @@ func typedIRCheckedOriginalLoweredReceiverOperand(ix *typedIRStaticCallableIndex
     seen.begin.block!=formation.block||seen.begin.index<0||seen.begin.index>=formation.index||
     !typedIRMethodSiteIdentical(seen.typ,ref.DeclaredReceiver){return fail()}
  expr:=seen.expression;source:=ix.base.source
- objects,selections:=typedIRLoweredReceiverSourceObjects(source.Info,expr)
- if !maps.Equal(objects,seen.objects)||!maps.Equal(selections,seen.selections){return fail()}
- syntax,metadata,ok:=typedIRLoweredReceiverSyntax(ix.p,source.Info,expr)
- if !ok||!bytes.Equal(syntax,seen.syntax)||!maps.Equal(metadata,seen.checked){return fail()}
+ // The common chronology check already verifies the same exact
+ // snapshot retained by this original-root row. Independently
+ // retain the original Value/Place, actual type and geometry below.
  checked:=source.Info.TypeOf(ast.Unparen(expr));if checked==nil{return fail()}
  actual,err:=ix.bindings.Graph.ActualType(ix.f.Instance,checked)
  if err!=nil||!typedIRMethodSiteIdentical(actual,seen.typ)||

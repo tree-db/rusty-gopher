@@ -159,6 +159,77 @@ func main(){
  term:=branch.Term;badTerm:=term;badTerm.Targets=[]IRBlockID{term.Targets[1],term.Targets[0]};branch.Term=badTerm
  restoreTerm:=func(){branch.Term=term};defer restoreTerm()
  refuse(row);restoreTerm();if err:=verifyTypedIR(p);err!=nil{t.Fatal(err)};inspect()
+
+ // Independently exercise the structurally authenticated same-block
+ // receiver path, not the generic original-root fallback. Changing
+ // one same-width source literal leaves the cached checker constant,
+ // exact Place/SSA and physical body intact. The common original
+ // source syntax gate must nevertheless reject this source.
+ selectorFor:=func(index *typedIRStaticCallableIndex,row typedIRBoundOperandSourceTestSite)ast.Expr{
+  t.Helper();selected,owner,_,ok:=index.base.sourceLookup(row.form.Span,func(e ast.Expr)bool{
+   s,ok:=ast.Unparen(e).(*ast.SelectorExpr)
+   return ok&&s.X==row.ref.ReceiverBase&&index.base.source.Info.Selections[s]==row.ref.Selection
+  })
+  if !ok||owner!=index.base.source{t.Fatal("actual original selected receiver source missing")};return selected
+ }
+ var projected typedIRBoundOperandSourceTestSite
+ for _,candidate:=range arithmetic{
+  if _,ok:=ast.Unparen(candidate.ref.ReceiverBase).(*ast.IndexExpr);ok&&candidate.binary.Op==token.ADD{
+   if projected.at.block!=0{t.Fatal("duplicate actual projected receiver literal source")};projected=candidate
+  }
+ }
+ if projected.at.block==0||len(projected.sample.Places)!=1{t.Fatal("actual same-block structural projected receiver source missing")}
+ key,ok:=ast.Unparen(projected.binary.Y).(*ast.BasicLit)
+ if !ok||key.Kind!=token.INT||key.Value!="1"{t.Fatal("actual source index literal discriminator differs")}
+ savedKey:=key.Value;originalKey:=ix.base.source.Info.Types[key]
+ if originalKey.Value==nil||originalKey.Value.ExactString()!="1"{t.Fatal("actual checked original index literal missing")}
+ key.Value="2"
+ restoreKey:=func(){key.Value=savedKey};defer restoreKey()
+ if err:=verifyTypedIR(p);err!=nil{t.Fatal("same-width literal-only source change must preserve physical verifier",err)}
+ fresh:=newTypedIRStaticCallableIndex(b,entry,files)
+ if fresh==nil{t.Fatal("actual source-only mutated checked index missing")}
+ cached:=fresh.base.source.Info.Types[key]
+ if cached.Value==nil||cached.Value.ExactString()!="1"{t.Fatal("actual cached checker constant unexpectedly changed")}
+ provedRows:=map[typedIRStaticCallablePosition]bool{}
+ proof:=&typedIRExplicitReceiverStorage{b:b,p:p,f:entry,index:fresh,source:fresh.base.source,operandBlock:projected.at.block,
+  activeValues:map[IRValueID]bool{},activePlaces:map[IRPlaceID]bool{},authenticated:provedRows}
+ if !proof.place(projected.ref.ReceiverBase,projected.sample.Places[0],projected.ref.DeclaredReceiver,projected.sampled,0){
+  t.Fatal("actual old structural source value/Place proof did not retain cached physical index")
+ }
+ provedRows[projected.sampled]=true
+ selected:=selectorFor(fresh,projected)
+ if !typedIRBoundReceiverExactSourceRows(fresh,projected.ref.ReceiverBase,projected.at,provedRows)||
+    !typedIRCheckedLoweredReceiverPhysicalChronology(fresh,selected,projected.ref,projected.form,projected.at)||
+    typedIRCheckedLoweredReceiverChronology(fresh,selected,projected.ref,projected.form,projected.at){
+  t.Fatal("actual common source syntax receipt failed to distinguish the unchanged structural/physical receiver")
+ }
+ refuse(projected);restoreKey();if err:=verifyTypedIR(p);err!=nil{t.Fatal(err)};inspect()
+
+ // The original genuine short-circuit CFG route must also rejoin
+ // source syntax. The original checker object and physical condition
+ // remain identical when an evaluated identifier spelling changes.
+ row=logical[0]
+ operand,ok:=ast.Unparen(row.binary.Y).(*ast.Ident)
+ if !ok||operand.Name!="enabled"{t.Fatal("actual original short-circuit source identifier missing")}
+ savedName:=operand.Name;object:=ix.base.source.Info.Uses[operand]
+ if object==nil{t.Fatal("actual original short-circuit checker object missing")}
+ operand.Name="changed" // same-width AST-only source token
+ restoreName:=func(){operand.Name=savedName};defer restoreName()
+ if err:=verifyTypedIR(p);err!=nil{t.Fatal("unchanged physical short-circuit source token adversary must verify",err)}
+ fresh=newTypedIRStaticCallableIndex(b,entry,files)
+ if fresh==nil||fresh.base.source.Info.Uses[operand]!=object{t.Fatal("actual short-circuit cached checker object changed")}
+ discovery:=newTypedIRReceiverOriginCorridor()
+ cross:=&typedIRExplicitReceiverStorage{b:b,p:p,f:entry,index:fresh,source:fresh.base.source,
+  activeValues:map[IRValueID]bool{},activePlaces:map[IRPlaceID]bool{},authenticated:discovery.rows,corridor:discovery}
+ if !cross.value(row.ref.ReceiverBase,row.form.Inputs[0],row.ref.DeclaredReceiver,row.at,0,true)||len(discovery.edges)==0||!discovery.rows[row.sampled]{
+  t.Fatal("actual old independent structural CFG receiver proof did not retain original checker object")
+ }
+ selected=selectorFor(fresh,row)
+ if !typedIRCheckedLoweredReceiverPhysicalChronology(fresh,selected,row.ref,row.form,row.at)||
+    typedIRCheckedLoweredReceiverChronology(fresh,selected,row.ref,row.form,row.at){
+  t.Fatal("actual common source syntax receipt failed to distinguish unchanged structural CFG/physical source")
+ }
+ refuse(row);restoreName();if err:=verifyTypedIR(p);err!=nil{t.Fatal(err)};inspect()
 }
 
 // Moving the entire original receiver and MethodRef together, with

@@ -190,7 +190,7 @@ func main(){
  restoreSyntax:=func(){unarySource.Op=oldToken};defer restoreSyntax()
  if err:=verifyTypedIR(p);err!=nil{t.Fatal("unchanged physical body with source-only token adversary must remain verifier-valid",err)}
  changed:=newTypedIRStaticCallableIndex(b,entry,files)
- if changed==nil||!typedIRCheckedLoweredReceiverChronology(changed,unarySelector,unarySite.ref,unarySite.form,unarySite.at){
+ if changed==nil||!typedIRCheckedLoweredReceiverPhysicalChronology(changed,unarySelector,unarySite.ref,unarySite.form,unarySite.at){
   t.Fatal("actual syntax-only mutation unexpectedly changed immutable physical body/selected source identity")
  }
  original:=b.receiverChronology[entry].sites[unarySite.form.Results[0]].operand
@@ -199,6 +199,7 @@ func main(){
   t.Fatal("actual syntax-only mutation changed checked source object/selection controls")
  }
  if _,ok:=typedIRCheckedOriginalLoweredReceiverOperand(changed,unarySelector,unarySite.ref,unarySite.form,unarySite.at);ok||
+    typedIRCheckedLoweredReceiverChronology(changed,unarySelector,unarySite.ref,unarySite.form,unarySite.at)||
     typedIRBoundReceiverOriginalSameBlock(changed,unarySelector,unarySite.ref,unarySite.form,unarySite.at)||
     typedIRBoundSampledReceiverSourceStorage(changed,unarySite.ref,unarySite.form,unarySite.at){
   t.Fatal("changed source-only pure operator gained original checked receiver operand authority")
