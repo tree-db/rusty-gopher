@@ -190,6 +190,12 @@ func typedIRProjectedInterfaceSourceFor(p *IRProgram,q *typedIRInterfacePlanner,
         sig.Params().Len()==0||!types.Identical(sig.Params(),ls.Params())||
         sig.Results().Len()!=2||ls.Results().Len()!=1{return fail("actual unchanged nongeneric original formals and single lower interface result")}
     public,wide,errType:=sig.Results().At(0).Type(),ls.Results().At(0).Type(),types.Universe.Lookup("error").Type()
+    for _,typ:=range []types.Type{public,wide}{
+        n,ok:=types.Unalias(typ).(*types.Named)
+        if !ok||n.Origin()!=n||typedIRParamLen(n.TypeParams())!=0||n.TypeArgs()!=nil&&n.TypeArgs().Len()!=0{
+            return fail("initial direct nongeneric named public/wide interfaces only")
+        }
+    }
     pi,ok:=public.Underlying().(*types.Interface)
     wi,wok:=wide.Underlying().(*types.Interface)
     if !ok||!wok||!pi.IsMethodSet()||!wi.IsMethodSet()||types.Identical(wide,public)||
@@ -643,11 +649,68 @@ func typedIRProjectedInterfaceCallerStore(p *IRProgram,f *IRFunction,info *types
     return storeAt,written,nil
 }
 
+// Scope only actual blocks potentially entered from the ordinary
+// entry CFG. Exact constant boolean branches may narrow this structural
+// reachability; this is not an actual execution trace.
+func typedIRProjectedInterfaceEntryBlocks(f *IRFunction)map[IRBlockID]bool{
+    reached:=map[IRBlockID]bool{}
+    constants:=map[IRValueID]constant.Value{}
+    for _,bb:=range f.Blocks[1:]{for _,i:=range bb.Instrs{
+        if i.Op==IRConst&&len(i.Results)==1&&i.Constant!=nil&&i.Constant.Kind()==constant.Bool{constants[i.Results[0]]=i.Constant}
+    }}
+    todo:=[]IRBlockID{f.Entry}
+    for len(todo)!=0{
+        id:=todo[len(todo)-1];todo=todo[:len(todo)-1]
+        if id==0||int(id)>=len(f.Blocks)||reached[id]{continue}
+        reached[id]=true;term:=f.Blocks[id].Term
+        if term.Kind==IRBranch&&len(term.Inputs)==1&&len(term.Targets)==2{
+            if value:=constants[term.Inputs[0]];value!=nil{
+                if constant.BoolVal(value){todo=append(todo,term.Targets[0])}else{todo=append(todo,term.Targets[1])}
+                continue
+            }
+        }
+        todo=append(todo,term.Targets...)
+    }
+    return reached
+}
+func typedIRProjectedInterfacePublicMethodRef(p *IRProgram,f *IRFunction,i IRInstr,public types.Type)bool{
+    if i.Op!=IRMethodRef{return false}
+    if typedIRArchivedOwnerProjectionSame(typedIRArchivedOwnerProjectionType(p,i.DeclaringReceiver),public){return true}
+    if len(i.Inputs)==1&&typedIRArchivedOwnerProjectionSame(typedIRArchivedOwnerProjectionValueType(p,f,i.Inputs[0]),public){return true}
+    if len(i.Inputs)!=0||len(i.Results)!=1{return false}
+    t:=typedIRArchivedOwnerProjectionValueType(p,f,i.Results[0])
+    if t==nil{return false}
+    sig,ok:=t.Underlying().(*types.Signature)
+    if !ok||sig.Params().Len()==0{return false}
+    receiver:=sig.Params().At(0).Type()
+    if types.Identical(receiver,public){return true}
+    reached,e:=typedIRSelectedReceiver(receiver,i.FieldPath)
+    return e==nil&&typedIRArchivedOwnerProjectionSame(reached,public)
+}
+func typedIRProjectedInterfaceTupleAssignment(p *IRProgram,f *IRFunction,info *types.Info,call *ast.CallExpr,store IRInstr,local *types.Var)bool{
+    var assignment *ast.AssignStmt;assignments:=0
+    ast.Inspect(f.Body,func(n ast.Node)bool{
+        if _,ok:=n.(*ast.FuncLit);ok{return false}
+        if a,ok:=n.(*ast.AssignStmt);ok&&len(a.Rhs)==1&&a.Rhs[0]==call{assignment=a;assignments++}
+        return true
+    })
+    if assignments!=1||len(assignment.Lhs)!=2||store.Span!=p.SpanNode(assignment){return false}
+    lhs,ok:=ast.Unparen(assignment.Lhs[0]).(*ast.Ident)
+    return ok&&(info.Defs[lhs]==local||info.Uses[lhs]==local)
+}
+
 func typedIRProjectedInterfaceAdapters(p *IRProgram,q *typedIRInterfacePlanner,public types.Type,wrapper IRSymbolID,alternatives ...*typedIRProjectedInterfaceAlternative)error{
     fail:=func(reason string)error{return fmt.Errorf("projected interface actual caller/adapter: %s",reason)}
     wrapperFrame:=p.Function(wrapper)
     if wrapperFrame==nil||len(alternatives)!=2{return fail("actual original wrapper and two candidate classes")}
     b:=q.familyBindings;methods:=map[typedIRMethodID]*types.Func{}
+    originalWrapper:=b.Graph.Instance(wrapperFrame.Instance)
+    if originalWrapper==nil||originalWrapper.Signature==nil||originalWrapper.Signature.Recv()==nil||originalWrapper.Signature.Results().Len()!=2||
+        !types.Identical(originalWrapper.Signature.Results().At(0).Type(),public){return fail("actual wrapper checked signature")}
+    wrapperSig:=originalWrapper.Signature
+    entry:=p.Function(p.Entry)
+    if entry==nil{return fail("actual ordinary execution entry")}
+    reachable:=typedIRProjectedInterfaceEntryBlocks(entry)
     consumers:=0
     for _,f:=range p.Functions{
         if f==nil||f.Body==nil||f.Instance==0{continue}
@@ -668,13 +731,104 @@ func typedIRProjectedInterfaceAdapters(p *IRProgram,q *typedIRInterfacePlanner,p
             if count!=1{return nil,fail("actual unique checked caller source call")}
             return out,nil
         }
+        // Exact complete wrapper-result recipient slots, not every
+            // unrelated public interface slot in the source frame.
+        tracked:=map[IRSymbolID]*types.Var{}
+        wrapperResults:=map[IRValueID]bool{}
+        for _,bb:=range f.Blocks[1:]{for at,op:=range bb.Instrs{
+            if typedIRProjectedInterfacePublicMethodRef(p,f,op,public){
+                return fail("initial direct public consumer profile excludes related method values and expressions")
+            }
+            if op.Op==IRCall&&op.Symbol==wrapper{return fail("unproved direct wrapper recipient route")}
+            if op.Op!=IRMethodRef||op.Symbol!=wrapper{continue}
+            if f!=entry||!reachable[bb.ID]{return fail("wrapper caller is not structurally entry reachable in ordinary entry frame")}
+            if op.Instance!=wrapperFrame.Instance||len(op.Results)!=1||len(op.Inputs)!=1||
+                !typedIRArchivedOwnerProjectionSame(typedIRArchivedOwnerProjectionValueType(p,f,op.Inputs[0]),wrapperSig.Recv().Type()){
+                return fail("actual checked wrapper method value")
+            }
+            uses:=typedIRArchivedOwnerProjectionUses(f,op.Results[0])
+            if len(uses)!=1||uses[0].kind!="callee"||uses[0].b!=bb.ID||uses[0].i<=at{
+                return fail("unsupported retained or escaped wrapper method recipient")
+            }
+            invocation:=f.Blocks[uses[0].b].Instrs[uses[0].i]
+            if invocation.Op!=IRCall||invocation.Callee!=op.Results[0]||invocation.Instance!=0||invocation.Symbol!=0||
+                len(invocation.Inputs)!=wrapperSig.Params().Len()||len(invocation.Results)!=2{return fail("actual wrapper public tuple result")}
+            for j,v:=range invocation.Inputs{if !typedIRArchivedOwnerProjectionSame(typedIRArchivedOwnerProjectionValueType(p,f,v),wrapperSig.Params().At(j).Type()){
+                return fail("actual wrapper caller checked argument type")
+            }}
+            for j,v:=range invocation.Results{if !typedIRArchivedOwnerProjectionSame(typedIRArchivedOwnerProjectionValueType(p,f,v),wrapperSig.Results().At(j).Type()){
+                return fail("actual wrapper caller checked tuple result type")
+            }}
+            result:=invocation.Results[0]
+            resultUses:=typedIRArchivedOwnerProjectionUses(f,result)
+            if len(resultUses)!=1||resultUses[0].kind!="input"||resultUses[0].b!=bb.ID||resultUses[0].i<=uses[0].i{
+                return fail("unsupported wrapper public result escape")
+            }
+            write:=f.Blocks[resultUses[0].b].Instrs[resultUses[0].i]
+            if write.Op!=IRStore||len(write.Places)!=1||len(write.Inputs)!=1||write.Inputs[0]!=result{
+                return fail("actual direct wrapper first-result local store")
+            }
+            slot:=f.Places[write.Places[0]]
+            if slot.Kind!=IRPlaceSymbol||slot.Symbol==0||p.Symbols[slot.Symbol].Global{return fail("actual wrapper private local recipient")}
+            local,ok:=p.Symbols[slot.Symbol].Object.(*types.Var)
+            if !ok||!types.Identical(local.Type(),public){return fail("actual checked public local recipient")}
+            made,e:=sourceCall(invocation.Span);if e!=nil{return e}
+            ref,ok:=b.Graph.Resolve(f.Instance,made.Fun)
+            if !ok||ref.Instance!=wrapperFrame.Instance||ref.Kind!=typedIRBoundMethod||ref.DynamicInterface||
+                op.Span!=p.SpanNode(made.Fun)||!typedIRProjectedInterfaceTupleAssignment(p,f,pkg.Info,made,write,local){
+                return fail("actual original wrapper result assignment source")
+            }
+            tracked[slot.Symbol]=local;wrapperResults[result]=true
+        }}
+        loads:=map[IRSymbolID]int{}
+        for _,bb:=range f.Blocks[1:]{for at,op:=range bb.Instrs{
+            for _,place:=range op.Places{
+                slot:=f.Places[place]
+                local:=tracked[slot.Symbol]
+                if slot.Kind!=IRPlaceSymbol||local==nil{continue}
+                switch op.Op{
+                case IRStore:
+                    if len(op.Inputs)!=1||len(op.Places)!=1{return fail("multi-destination or malformed caller local store")}
+                    if !wrapperResults[op.Inputs[0]]{
+                        return fail("unsupported alternate wrapper recipient store")
+                    }
+                case IRLoad:
+                    if len(op.Results)!=1||len(op.Places)!=1||!reachable[bb.ID]{return fail("unsupported or disconnected wrapper recipient load")}
+                    if _,written,e:=typedIRProjectedInterfaceCallerStore(p,f,pkg.Info,local,slot.Symbol,bb.ID,at);e!=nil{return e}else if !wrapperResults[written]{
+                        return fail("actual wrapper recipient load must reach a wrapper result")
+                    }
+                    uses:=typedIRArchivedOwnerProjectionUses(f,op.Results[0])
+                    if len(uses)!=1||uses[0].kind!="input"||uses[0].b!=bb.ID||uses[0].i<=at{return fail("unsupported wrapper recipient value escape")}
+                    consumer:=f.Blocks[uses[0].b].Instrs[uses[0].i]
+                    if consumer.Op!=IRIsNil&&(consumer.Op!=IRCallInterface||len(consumer.Inputs)==0||consumer.Inputs[0]!=op.Results[0]){
+                        return fail("unsupported wrapper recipient beyond nil or direct public method")
+                    }
+                    loads[slot.Symbol]++
+                case IRAddress:return fail("IR address-taken caller local")
+                default:return fail("unsupported wrapper recipient other local operation")
+                }
+            }
+        }}
+        for symbol:=range tracked{if loads[symbol]==0{return fail("unobserved wrapper public local recipient")}}
         for _,bb:=range f.Blocks[1:]{for at,op:=range bb.Instrs{
             if op.Op!=IRCallInterface||len(op.Inputs)==0||
                 !typedIRArchivedOwnerProjectionSame(typedIRArchivedOwnerProjectionValueType(p,f,op.Inputs[0]),public){continue}
+            receiverRow:=rows[op.Inputs[0]]
+            if receiverRow.op.Op!=IRLoad||len(receiverRow.op.Places)!=1||tracked[f.Places[receiverRow.op.Places[0]].Symbol]==nil{continue}
+            if f!=entry||!reachable[bb.ID]{return fail("actual public consumer must be entry reachable")}
             m,e:=irInterfaceMethodObject(p,op.Symbol);if e!=nil{return e}
             plan,e:=q.MethodFor(public,m);if e!=nil{return e}
             if plan.Method==0||!q.demanded[plan.Method]{return fail("actual demanded public method key")}
-            if plan.Signature==nil||len(op.Inputs)!=1+plan.Signature.Params().Len()||len(op.Results)!=plan.Signature.Results().Len(){
+            consumer,e:=sourceCall(op.Span);if e!=nil{return e}
+            discarded:=false
+            if len(op.Results)==0{
+                ast.Inspect(f.Body,func(n ast.Node)bool{
+                    if _,ok:=n.(*ast.FuncLit);ok{return false}
+                    if stmt,ok:=n.(*ast.ExprStmt);ok&&ast.Unparen(stmt.X)==consumer{discarded=true}
+                    return true
+                })
+            }
+            if plan.Signature==nil||len(op.Inputs)!=1+plan.Signature.Params().Len()||(!discarded&&len(op.Results)!=plan.Signature.Results().Len()){
                 return fail("actual public method consumer argument and result arity")
             }
             for j,v:=range op.Inputs[1:]{if !typedIRArchivedOwnerProjectionSame(typedIRArchivedOwnerProjectionValueType(p,f,v),plan.Signature.Params().At(j).Type()){
@@ -685,7 +839,6 @@ func typedIRProjectedInterfaceAdapters(p *IRProgram,q *typedIRInterfacePlanner,p
             }}
             if old:=methods[plan.Method];old!=nil&&old!=m{return fail("different same-key checked public method")}
             methods[plan.Method]=m
-            consumer,e:=sourceCall(op.Span);if e!=nil{return e}
             sel,ok:=ast.Unparen(consumer.Fun).(*ast.SelectorExpr)
             if !ok{return fail("actual source public method call")}
             checked:=pkg.Info.Selections[sel]
@@ -719,16 +872,9 @@ func typedIRProjectedInterfaceAdapters(p *IRProgram,q *typedIRInterfacePlanner,p
             ref,ok:=b.Graph.Resolve(f.Instance,madeSource.Fun)
             if !ok||ref.Instance!=wrapperFrame.Instance||ref.Kind!=typedIRBoundMethod||ref.DynamicInterface||
                 methodRef.op.Span!=p.SpanNode(madeSource.Fun){return fail("actual checked original wrapper source resolution")}
-            var assignment *ast.AssignStmt;assignments:=0
-            ast.Inspect(f.Body,func(n ast.Node)bool{
-                if _,ok:=n.(*ast.FuncLit);ok{return false}
-                if a,ok:=n.(*ast.AssignStmt);ok&&len(a.Rhs)==1&&a.Rhs[0]==madeSource{assignment=a;assignments++}
-                return true
-            })
-            if assignments!=1||len(assignment.Lhs)!=2||
-                bb.Instrs[storeAt].Span!=p.SpanNode(assignment){return fail("actual caller original wrapper tuple assignment")}
-            lhs,ok:=ast.Unparen(assignment.Lhs[0]).(*ast.Ident)
-            if !ok||pkg.Info.Defs[lhs]!=local&&pkg.Info.Uses[lhs]!=local{return fail("actual original first result local used by public call")}
+            if !typedIRProjectedInterfaceTupleAssignment(p,f,pkg.Info,madeSource,bb.Instrs[storeAt],local){
+                return fail("actual original first result local used by public call")
+            }
             consumers++
         }}
     }
@@ -741,12 +887,26 @@ func typedIRProjectedInterfaceAdapters(p *IRProgram,q *typedIRInterfacePlanner,p
             if !types.Identical(d.Go,ptr){continue}
             found++
             if d.ID==0||!q.boxed[d.ID]{return fail("actual boxed candidate concrete dynamic type")}
+            pi:=public.Underlying().(*types.Interface)
+            for j:=0;j<pi.NumMethods();j++{
+                method:=pi.Method(j)
+                selected:=types.NewMethodSet(ptr).Lookup(method.Pkg(),method.Name())
+                if selected==nil||len(selected.Index())!=1||selected.Obj().(*types.Func).Origin()!=selected.Obj(){
+                    return fail("initial direct nonpromoted candidate public methods only")
+                }
+                count:=0
+                for _,row:=range d.Methods{if row.Method==selected.Obj(){
+                    count++
+                    if row.ID==0||q.demanded[row.ID]&&methods[row.ID]==nil{return fail("unaccounted demanded public method key")}
+                }}
+                if count!=1{return fail("actual candidate public method membership")}
+            }
             for _,row:=range d.Methods{
                 called:=methods[row.ID]
                 if called==nil{continue}
                 target:=types.NewMethodSet(ptr).Lookup(called.Pkg(),called.Name())
                 sym:=q.methodSymbols[row.Selection];body:=p.Function(sym)
-                if target==nil||target.Obj()!=row.Method||a.AdapterSymbols[row.ID]!=0||sym==0||body==nil||
+                if target==nil||len(target.Index())!=1||target.Obj()!=row.Method||a.AdapterSymbols[row.ID]!=0||sym==0||body==nil||
                     b.Graph.Instance(body.Instance)==nil||b.Graph.Instance(body.Instance).Origin!=row.Method||
                     body.ManualAdapter!=0||body.Body==nil||body.Closure!=0{return fail("actual candidate method adapter bound to concrete checked body")}
                 a.AdapterSymbols[row.ID]=sym

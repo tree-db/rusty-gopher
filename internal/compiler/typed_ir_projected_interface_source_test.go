@@ -42,6 +42,7 @@ func main(){
     var distractor View
     *(&distractor)=nil
     println(first!=nil,e==nil,first.Value())
+    first.Value()
     second,e:=b.Open(5,6,false)
     println(second!=nil,e==nil,second.Value())
     a.stopped=true
@@ -52,33 +53,8 @@ func main(){
     println(second==nil,e!=nil)
 }
 `
-    if e:=os.WriteFile(filepath.Join(root,"go.mod"),[]byte("module example.test/projectedinterfacereceipt\n\ngo 1.26.0\n"),0600);e!=nil{t.Fatal(e)}
-    if e:=os.WriteFile(filepath.Join(root,"main.go"),[]byte(source),0600);e!=nil{t.Fatal(e)}
-    p,e:=loadTypedIR(root,".","omit")
-    if e!=nil||p==nil{t.Fatal("actual neutral projected source",e)}
-    q,_,e:=typedIRErrorsJoinPrepareOrdinary(p)
-    if e!=nil||q==nil{t.Fatal("actual neutral ordinary graph fixed point",e)}
-    pkg:=p.SourcePackage(p.Symbols[p.Entry].Package)
-    if pkg==nil||pkg.Type==nil{t.Fatal("actual original source package")}
-    named:=func(name string)*types.Named{
-        obj,ok:=pkg.Type.Scope().Lookup(name).(*types.TypeName)
-        if !ok{t.Fatal("actual checked source type",name)}
-        n,ok:=obj.Type().(*types.Named)
-        if !ok{t.Fatal("actual checked source nominal",name)}
-        return n
-    }
-    method:=func(n *types.Named,name string)*types.Func{
-        s:=types.NewMethodSet(types.NewPointer(n)).Lookup(pkg.Type,name)
-        if s==nil{t.Fatal("actual checked method",name)}
-        return s.Obj().(*types.Func)
-    }
-    gate,machine,forward,reverse,status:=named("Gate"),named("Machine"),named("Forward"),named("Reverse"),named("Status")
-    gr,mr:=gate.Underlying().(*types.Struct),machine.Underlying().(*types.Struct)
-    constructor,ok:=pkg.Type.Scope().Lookup("NewGate").(*types.Func)
-    if !ok{t.Fatal("actual original owner constructor")}
-    spec:=typedIRProjectedInterfaceSourceSpec{Wrapper:method(gate,"Open"),Factory:method(machine,"Build"),
-        Constructor:constructor,Projection:gr.Field(1),Closed:gr.Field(0),AlternateFlag:mr.Field(1),
-        Selected:forward,Alternate:reverse,ErrorType:status,ErrorValue:constant.MakeInt64(7)}
+    p,q,spec:=typedIRProjectedInterfaceSourceFixture(t,root,source)
+    forward,reverse:=spec.Selected,spec.Alternate
     receipt,e:=typedIRProjectedInterfaceSourceFor(p,q,spec)
     if e!=nil||receipt==nil||receipt.program!=p||receipt.planner!=q||
         !receipt.NeedsIndependentOwnerAndClassAdmission||receipt.WrapperDeclaration==""||
@@ -332,4 +308,57 @@ func main(){
     if r,e:=typedIRProjectedInterfaceSourceFor(p,q,spec);e!=nil||r==nil||r.Selected.Box!=receipt.Selected.Box{
         t.Fatal("actual restored ordinary source-only proof",e,r)
     }
+    // The actual checked source family is retained; only client escape
+    // and structural entry reachability differ in these independent
+    // ordinary source/IR controls.
+    prefix:=source[:strings.Index(source,"func main(){")]
+    original:=source[strings.Index(source,"func main(){"):]
+    tail:=`a:=NewGate(20,false); first,e:=a.Open(3,4,true); println(first!=nil,e==nil,first.Value())`
+    for _,control:=range []struct{name,source,want string}{
+        {"detached helper",prefix+"func hidden(){"+tail+"}\nfunc main(){return;hidden()}","entry reachable"},
+        {"dead entry tail",prefix+"func main(){return;"+tail+"}","entry reachable"},
+        {"retained method",prefix+strings.Replace(original,"    first.Value()","    first.Value(); saved := first.Value; println(saved())",1),"method values and expressions"},
+        {"method expression",prefix+strings.Replace(original,"    first.Value()","    first.Value(); println(View.Value(first))",1),"method values and expressions"},
+        {"recipient alias",prefix+strings.Replace(original,"    first.Value()","    first.Value(); copied := first; println(copied.Value())",1),"recipient beyond nil or direct public method"},
+    }{
+        t.Run(control.name,func(t *testing.T){
+            p,q,spec:=typedIRProjectedInterfaceSourceFixture(t,t.TempDir(),control.source)
+            if r,e:=typedIRProjectedInterfaceSourceFor(p,q,spec);r!=nil||e==nil||!strings.Contains(e.Error(),control.want){
+                t.Fatal("actual unsupported checked caller custody",control.name,r,e)
+            }
+        })
+    }
+
+}
+
+func typedIRProjectedInterfaceSourceFixture(t *testing.T,root,source string)(*IRProgram,*typedIRInterfacePlanner,typedIRProjectedInterfaceSourceSpec){
+    t.Helper()
+    if e:=os.WriteFile(filepath.Join(root,"go.mod"),[]byte("module example.test/projectedinterfacereceipt\n\ngo 1.26.0\n"),0600);e!=nil{t.Fatal(e)}
+    if e:=os.WriteFile(filepath.Join(root,"main.go"),[]byte(source),0600);e!=nil{t.Fatal(e)}
+    p,e:=loadTypedIR(root,".","omit")
+    if e!=nil||p==nil{t.Fatal("actual neutral projected source",e)}
+    q,_,e:=typedIRErrorsJoinPrepareOrdinary(p)
+    if e!=nil||q==nil{t.Fatal("actual neutral ordinary graph fixed point",e)}
+    pkg:=p.SourcePackage(p.Symbols[p.Entry].Package)
+    if pkg==nil||pkg.Type==nil{t.Fatal("actual original source package")}
+    named:=func(name string)*types.Named{
+        obj,ok:=pkg.Type.Scope().Lookup(name).(*types.TypeName)
+        if !ok{t.Fatal("actual checked source type",name)}
+        n,ok:=obj.Type().(*types.Named)
+        if !ok{t.Fatal("actual checked source nominal",name)}
+        return n
+    }
+    method:=func(n *types.Named,name string)*types.Func{
+        s:=types.NewMethodSet(types.NewPointer(n)).Lookup(pkg.Type,name)
+        if s==nil{t.Fatal("actual checked method",name)}
+        return s.Obj().(*types.Func)
+    }
+    gate,machine,forward,reverse,status:=named("Gate"),named("Machine"),named("Forward"),named("Reverse"),named("Status")
+    gr,mr:=gate.Underlying().(*types.Struct),machine.Underlying().(*types.Struct)
+    constructor,ok:=pkg.Type.Scope().Lookup("NewGate").(*types.Func)
+    if !ok{t.Fatal("actual original owner constructor")}
+    spec:=typedIRProjectedInterfaceSourceSpec{Wrapper:method(gate,"Open"),Factory:method(machine,"Build"),
+        Constructor:constructor,Projection:gr.Field(1),Closed:gr.Field(0),AlternateFlag:mr.Field(1),
+        Selected:forward,Alternate:reverse,ErrorType:status,ErrorValue:constant.MakeInt64(7)}
+    return p,q,spec
 }
