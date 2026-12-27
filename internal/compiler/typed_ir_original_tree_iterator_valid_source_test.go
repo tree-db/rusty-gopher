@@ -2,6 +2,8 @@ package compiler
 
 import (
 	"bytes"
+	"crypto/sha1"
+	"fmt"
 	"encoding/json"
 	"go/ast"
 	"go/importer"
@@ -77,7 +79,7 @@ func TestTypedIRActualOriginalIteratorValidSource(t *testing.T){
 	if actual,err:=filepath.EvalSymlinks(root);err!=nil||actual!=root{t.Fatalf("noncanonical selected module %s: %v",root,err)}
 	command:=func(args ...string)string{
 		t.Helper()
-		cmd:=exec.Command("git",args...);cmd.Dir=root
+		cmd:=exec.Command("git",append([]string{"--no-replace-objects"},args...)...);cmd.Dir=root
 		out,err:=cmd.CombinedOutput();if err!=nil{t.Fatalf("selected source git %v: %s %v",args,out,err)}
 		return strings.TrimSpace(string(out))
 	}
@@ -137,6 +139,7 @@ func TestTypedIRActualOriginalIteratorValidSource(t *testing.T){
 		actual,err:=filepath.EvalSymlinks(physical);if err!=nil||actual!=physical||sourceFiles[physical]{t.Fatalf("different selected source %s: %v",physical,err)}
 		info,err:=os.Lstat(physical);if err!=nil||!info.Mode().IsRegular(){t.Fatalf("nonregular actual source %s: %v",physical,err)}
 		content,err:=os.ReadFile(physical);if err!=nil{t.Fatal(err)}
+		if !typedIRActualCapturedGitBlobMatches(content,command("rev-parse","HEAD:"+filepath.ToSlash(rel))){t.Fatalf("different actual captured parser source bytes %s",physical)}
 		f,err:=parser.ParseFile(c.fs,physical,content,parser.ParseComments|parser.SkipObjectResolution);if err!=nil{t.Fatal(err)}
 		p.Files=append(p.Files,f);l.captured[f]=content;sourceFiles[physical]=true
 	}
@@ -163,4 +166,39 @@ func TestTypedIRActualOriginalIteratorValidSource(t *testing.T){
 	checkPin()
 	receipt,err:=json.Marshal(candidate);if err!=nil{t.Fatal(err)}
 	t.Logf("checked source-only (Go export-data compilation, not original application execution) original method package=%s selected_files=%d commit=%s tree=%s source_blob=%s receipt=%s",path,len(compiled),commit,tree,sourceBlob,receipt)
+}
+
+// Bind the byte slice already captured for the parser, not a second read
+ // of the working-tree file or the index's possibly hidden change status.
+func typedIRActualCapturedGitBlobMatches(content []byte,expected string) bool {
+    blob:=append([]byte(fmt.Sprintf("blob %d\x00",len(content))),content...)
+    return fmt.Sprintf("%x",sha1.Sum(blob))==expected
+}
+
+func TestTypedIRActualCapturedGitBlobCustody(t *testing.T){
+    root:=t.TempDir()
+    command:=func(args ...string)string{
+        t.Helper()
+        cmd:=exec.Command("git",append([]string{"--no-replace-objects","-c","core.autocrlf=false","-c","commit.gpgsign=false"},args...)...)
+        cmd.Dir=root
+        out,err:=cmd.CombinedOutput();if err!=nil{t.Fatalf("neutral selected source git %v: %s %v",args,out,err)}
+        return strings.TrimSpace(string(out))
+    }
+    command("init","--quiet","--object-format=sha1")
+    filename:=filepath.Join(root,"selected.go")
+    original:=[]byte("package neutral\nvar value = 1\n")
+    altered:=[]byte("package neutral\nvar value = 2\n")
+    if err:=os.WriteFile(filename,original,0600);err!=nil{t.Fatal(err)}
+    command("add","--","selected.go")
+    command("-c","user.name=Source Custody","-c","user.email=source-custody@example.invalid","commit","--quiet","-m","neutral selected file")
+    expected:=command("rev-parse","HEAD:selected.go")
+    captured,err:=os.ReadFile(filename)
+    if err!=nil||!typedIRActualCapturedGitBlobMatches(captured,expected)||typedIRActualCapturedGitBlobMatches(altered,expected){t.Fatal("different neutral captured-byte pin control",err)}
+    command("update-index","--assume-unchanged","--","selected.go")
+    if err:=os.WriteFile(filename,altered,0600);err!=nil{t.Fatal(err)}
+    if command("status","--porcelain","--untracked-files=all")!=""{t.Fatal("neutral adjacent assume-unchanged control did not hide source edit")}
+    captured,err=os.ReadFile(filename)
+    if err!=nil||!bytes.Equal(captured,altered)||typedIRActualCapturedGitBlobMatches(captured,expected){
+        t.Fatal("accepted different captured parser source hidden by assume-unchanged",err)
+    }
 }

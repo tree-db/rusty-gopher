@@ -28,7 +28,7 @@ func TestTypedIRActualOriginalIteratorValidPromotionSource(t *testing.T){
 	if actual,err:=filepath.EvalSymlinks(root);err!=nil||actual!=root{t.Fatalf("noncanonical selected module %s: %v",root,err)}
 	command:=func(args ...string)string{
 		t.Helper()
-		cmd:=exec.Command("git",args...);cmd.Dir=root
+		cmd:=exec.Command("git",append([]string{"--no-replace-objects"},args...)...);cmd.Dir=root
 		out,err:=cmd.CombinedOutput();if err!=nil{t.Fatalf("selected source git %v: %s %v",args,out,err)}
 		return strings.TrimSpace(string(out))
 	}
@@ -88,6 +88,7 @@ func TestTypedIRActualOriginalIteratorValidPromotionSource(t *testing.T){
 		actual,err:=filepath.EvalSymlinks(physical);if err!=nil||actual!=physical||sourceFiles[physical]{t.Fatalf("different selected source %s: %v",physical,err)}
 		info,err:=os.Lstat(physical);if err!=nil||!info.Mode().IsRegular(){t.Fatalf("nonregular actual source %s: %v",physical,err)}
 		content,err:=os.ReadFile(physical);if err!=nil{t.Fatal(err)}
+		if !typedIRActualCapturedGitBlobMatches(content,command("rev-parse","HEAD:"+filepath.ToSlash(rel))){t.Fatalf("different actual captured parser source bytes %s",physical)}
 		f,err:=parser.ParseFile(c.fs,physical,content,parser.ParseComments|parser.SkipObjectResolution);if err!=nil{t.Fatal(err)}
 		p.Files=append(p.Files,f);l.captured[f]=content;sourceFiles[physical]=true
 	}
