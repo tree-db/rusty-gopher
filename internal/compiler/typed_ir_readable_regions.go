@@ -40,6 +40,7 @@ type typedIRReadableRegionPlan struct{
 type typedIRReadableCFG struct{
  extra *typedIRReadableExtraReceipt // immutable actual source/physical receipt, never projected as code
  globals *typedIRReadableGlobalReceipt // exact optional original global places; not local declaration slots
+ named *typedIRReadableNamedResultReceipt // exact original named result return slots, not SSA inputs
  exit IRBlockID
  successors,predecessors [][]IRBlockID
  order []IRBlockID
@@ -60,7 +61,11 @@ func typedIRReadablePhysicalGraph(p *IRProgram,fn *IRFunction)*typedIRReadableCF
   id:=IRBlockID(index)
   b:=fn.Blocks[index]
   t:=b.Term
-  if b.ID!=id||t.UseResultSlots{return nil}
+  if b.ID!=id{return nil}
+  if t.UseResultSlots{
+   if q.named==nil{q.named=typedIRReadableNamedResultReceiptFor(p,fn)}
+   if q.named==nil||q.named.terms[id]!=t.Span{return nil}
+  }
   var targets []IRBlockID
   switch t.Kind{
   case IRJump:
@@ -76,7 +81,8 @@ func typedIRReadablePhysicalGraph(p *IRProgram,fn *IRFunction)*typedIRReadableCF
    }
    targets=t.Targets
   case IRReturn:
-   if len(t.Targets)!=0||len(t.Inputs)!=len(fn.Results){return nil}
+   if len(t.Targets)!=0{return nil}
+   if t.UseResultSlots{if len(t.Inputs)!=0{return nil}}else if len(t.Inputs)!=len(fn.Results){return nil}
    targets=[]IRBlockID{q.exit}
   default:return nil
   }
@@ -171,7 +177,7 @@ func(a *typedIRReadableAncestors)lca(x,y IRBlockID)IRBlockID{
 // Exact definition ownership and dominance for every actual use. An
 // untyped condition remains usable only at its authenticated branch.
 func typedIRReadableRegionValues(p *IRProgram,fn *IRFunction,q *typedIRReadableCFG,dom *typedIRReadableAncestors,slots map[IRSymbolID]bool,ownership *typedIRReadableModulePlan)bool{
- if q.extra!=nil&&!q.extra.valid(p,fn,ownership)||q.globals!=nil&&!q.globals.valid(p,fn,ownership){return false}
+ if q.extra!=nil&&!q.extra.valid(p,fn,ownership)||q.globals!=nil&&!q.globals.valid(p,fn,ownership)||q.named!=nil&&!q.named.valid(p,fn){return false}
  calls,ok:=typedIRReadableCallSites(p,fn,ownership)
  if !ok{return false}
  type definition struct{block IRBlockID;instruction int}
