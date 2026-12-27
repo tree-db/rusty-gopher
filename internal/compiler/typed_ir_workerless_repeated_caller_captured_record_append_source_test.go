@@ -1,10 +1,13 @@
 package compiler
 
 import (
+ "encoding/json"
  "go/ast"
  "go/constant"
  "go/token"
  "go/types"
+ "os/exec"
+ "strings"
  "testing"
 )
 
@@ -12,7 +15,7 @@ import (
 // passed by value, two captured slice-header appends, and both error paths.
 // No worker or parent-region authority; source-only, no execution.
 func TestTypedIRWorkerlessRepeatedCallerCapturedRecordAppendOrdinarySource(t *testing.T){
- p,b,q:=typedIRCheckedParentDynamicRegionCommand(t,`package main
+ originalSource:=`package main
 type Datum struct{tag uint32;offset uint64;size uint32}
 type Stop uint32
 func(s Stop) Error()string{return "stop"}
@@ -51,7 +54,9 @@ func main(){
  }
  println(saved[0][0].tag,saved[0][1].tag,saved[1][0].tag,saved[1][1].tag,len(prior),prior[0],prior[1],len(tags),tags[0],tags[1],tags[2],tags[3])
 }
-`)
+`
+ inspect:=func(t *testing.T,explicit bool){
+ p,b,q:=typedIRCheckedParentDynamicRegionCommand(t,originalSource)
  entry:=p.Function(p.Entry);files:=newTypedIRRecursiveMethodFileIndex(p)
  census:=newTypedIRRetainedMethodCensus(p)
  ix:=newTypedIRStaticCallableIndex(b,entry,files);frame:=newTypedIRRetainedMethodFrame(ix,census)
@@ -416,10 +421,43 @@ func main(){
  if savedAt.block==0||priorAt.block==0||!frame.dominates(savedAt,priorAt)||!priorSeen||!tagsSeen||!savedSeen||!localSeen{
   t.Fatal("actual original caller saved per-iteration and old/new outer header observations differ")
  }
- // This source measurement deliberately uses the existing normal
- // workerless ordinary emission route, never borrowed parent-region
- // proof. Report an actual refusal if the source is not yet admitted.
+ // This source measurement deliberately uses the existing workerless
+ // ordinary route, never borrowed parent-region proof. The actual
+ // original default failed specifically at generic captured nil-slice
+ // growth, before any application. Preserve that expected refusal.
  plan,err:=prepareTypedIRSharedPointers(p,q)
  if err!=nil||plan!=nil&&plan.region!=nil{t.Fatal("actual workerless source did not remain outside shared parent region",err)}
- if err:=emitTypedIR(p,q);err!=nil{t.Fatal("actual workerless repeated caller/captured record append ordinary source emission refused",err)}
+ if p.Compiler==nil||p.Compiler.heapClasses!=""||p.Compiler.heapGoRoot!=""||p.Compiler.heapProfileName!=""||p.Compiler.heapNoInline{
+  t.Fatal("actual source helper unexpectedly granted heap-profile authority")
+ }
+ if !explicit{
+  err:=emitTypedIR(p,q)
+  if err==nil||!strings.Contains(err.Error(),"typed memory: append needs the authenticated Go target heap-growth profile"){
+   t.Fatal("actual default captured local/outer growing append boundary changed",err)
+  }
+  return
+ }
+ // Independently recheck the identical original source and physical
+ // program (the default failed emitter is never reused), then load
+ // the actual Go driver's environment and the native compiler's
+ // established exact SDK-source/size-class receipt. No synthesized
+ // allocator facts or default grant.
+ command:=exec.Command("go","env","-json","GOVERSION","GOOS","GOARCH","GOAMD64","GOEXPERIMENT","GOFLAGS","GOROOT","CGO_ENABLED")
+ command.Dir=p.Compiler.root
+ bytes,err:=command.Output()
+ if err!=nil{t.Fatal("actual Go driver heap-profile environment",err)}
+ var env map[string]string
+ if err=json.Unmarshal(bytes,&env);err!=nil{t.Fatal(err)}
+ classes,receipt,flag,root,err:=verifiedHeapProfileFromEnvironment(heapMode,env)
+ if err!=nil||classes==""||len(receipt)==0||flag!=heapBuildFlag||root==""||root!=p.StockProfile.GoRoot{
+  t.Fatal("actual explicit authenticated heap growth receipt failed",err)
+ }
+ p.Compiler.heapClasses=classes
+ p.Compiler.heapGoRoot=root
+ p.Compiler.heapProfileName=heapMode
+ p.Compiler.heapNoInline=false
+ if err:=emitTypedIR(p,q);err!=nil{t.Fatal("actual explicitly authenticated heap-profile captured record append ordinary source emission refused",err)}
+ }
+ t.Run("default-growing-append-refused",func(t *testing.T){inspect(t,false)})
+ t.Run("actual-explicit-heap-profile-ordinary-source",func(t *testing.T){inspect(t,true)})
 }
