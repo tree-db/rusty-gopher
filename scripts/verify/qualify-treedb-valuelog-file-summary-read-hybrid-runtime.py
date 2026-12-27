@@ -3,6 +3,7 @@
 No original Go source compiler/native/writer reexecution in this continuation.
 """
 import argparse
+import copy
 import hashlib
 import io
 import json
@@ -12,6 +13,8 @@ import re
 import shutil
 import stat
 import subprocess
+import struct
+import zlib
 import tempfile
 import zipfile
 
@@ -364,6 +367,18 @@ def compile_and_run(stage,private,rustc,groups,expected):
         for path,raw in files.items():need(physical(roots[role]/path).read_bytes()==raw,"different unchanged exact generated/caller source bytes")
     return {"version":v,"linker_tools":tools,"builds":builds,"runs":runs,"direct_rustc_dep_info":deps,"binaries":binaries,"actual_generated_call_and_io_census":actual_calls}
 
+def record_owner(row):
+    # Checked record JSON omits the owner for anonymous underlying
+    # struct records only. Never infer an owner for a missing named type.
+    name=row.get("go_type")
+    need(isinstance(name,str) and bool(name),"different exact checked record type")
+    if "go_owner" not in row:
+        need(name.startswith("struct{") and name.endswith("}"),"missing checked owner on named record")
+        return ""
+    owner=row["go_owner"]
+    need(isinstance(owner,str) and bool(owner) and name.startswith(owner+"."),"different exact checked named record owner")
+    return owner
+
 def verify_shared_aliases(decoder,dr,rr):
     old={x["rust_name"]:x for x in rr["records"]};new={x["rust_name"]:x for x in dr["records"]}
     aliases=json.loads(decoder["reset/alias-map.json"])
@@ -378,8 +393,8 @@ def verify_shared_aliases(decoder,dr,rr):
         return re.sub(r"crate::go_memory_types::(Record_[0-9]+)",field,t)
     for a in aliases:
         l=old[a["old_rust_name"]];r=new[a["new_rust_name"]]
-        need((l["go_owner"],l["go_type"],l["rust_sha256"])==(a["go_owner"],a["go_type"],a["old_record_sha256"]) and
-             (r["go_owner"],r["go_type"],r["rust_sha256"])==(a["go_owner"],a["go_type"],a["new_record_sha256"]) and len(l["fields"])==len(r["fields"]),
+        need((record_owner(l),l["go_type"],l["rust_sha256"])==(a["go_owner"],a["go_type"],a["old_record_sha256"]) and
+             (record_owner(r),r["go_type"],r["rust_sha256"])==(a["go_owner"],a["go_type"],a["new_record_sha256"]) and len(l["fields"])==len(r["fields"]),
              "different exact Go checked nominal/underlying alias identity")
         for x,y in zip(l["fields"],r["fields"]):
             need({**x,"rust_type":normalized(x["rust_type"])}==y,"different exact checked field ordinal/name/type alias")
@@ -394,6 +409,23 @@ def verify_shared_aliases(decoder,dr,rr):
         need(lib.count("pub type "+k+" = decoder_types_runtime::go_memory_types::"+v+";")==1,"different actual exact Reset alias source")
     return aliases
 
+def owner_controls(decoder,dr,rr):
+    # The actual retained anonymous records above are the positive
+    # omitempty cases. Named owner erasure must still fail independently.
+    adverse=copy.deepcopy(rr);named=next(x for x in adverse["records"] if x["rust_name"]=="Record_3")
+    need("go_owner" in named,"different actual named owner control")
+    del named["go_owner"]
+    try:verify_shared_aliases(decoder,dr,adverse)
+    except ValueError as e:need(str(e)=="missing checked owner on named record","different named alias owner negative")
+    else:raise ValueError("missing named Reset owner accepted")
+    adverse=copy.deepcopy(dr);named=next(x for x in adverse["records"] if x["rust_name"]=="Record_5")
+    need("go_owner" in named,"different actual named stable ABI owner control")
+    del named["go_owner"]
+    try:stable_summary_abi(adverse)
+    except ValueError as e:need(str(e)=="missing checked owner on named record","different named facade owner negative")
+    else:raise ValueError("missing named decoder owner accepted")
+    return {"missing_named_reset_owner_refused":True,"missing_named_decoder_owner_refused":True}
+
 def stable_summary_abi(dr):
     wanted={"Summary":("treedb.dev/internal/valuelog","treedb.dev/internal/valuelog.LeafFrameValuePtrSummary"),
             "Entry":("treedb.dev/internal/valuelog","treedb.dev/internal/valuelog.LeafFrameValuePtrEntry"),
@@ -402,10 +434,95 @@ def stable_summary_abi(dr):
            "pub use decoder_types_runtime::go_memory::{Ptr,Slice};",
            "pub use decoder_types_runtime::go_interface::InterfaceValue;"]
     for stable,identity in wanted.items():
-        rows=[x for x in dr["records"] if (x["go_owner"],x["go_type"])==identity]
+        rows=[x for x in dr["records"] if (record_owner(x),x["go_type"])==identity]
         need(len(rows)==1 and re.fullmatch(r"Record_[0-9]+",rows[0]["rust_name"]),"different exact stable checked nominal identity")
         lines.append("pub type "+stable+" = decoder_types_runtime::go_memory_types::"+rows[0]["rust_name"]+";")
     return ("\n".join(lines)+"\n").encode()
+
+def actual_trailer_logical(leaf,record):
+    # Direct independent bounded parse of the exact previously authenticated
+    # original summary format, no Go/native or generated decoder execution.
+    start=record["offset"];end=start+record["record_bytes"];body=leaf[start+20:end];k=record["k"]
+    need(k==1 and len(body)>4 and body[2]==k,"different exact selected authentic frame k")
+    extent=struct.unpack_from("<I",body,len(body)-4)[0];plain=body[-4-extent:-4]
+    need(pin(plain)==record["trailer"] and len(plain)>=8 and plain[0]==1 and zlib.crc32(plain[:-4])==struct.unpack_from("<I",plain,len(plain)-4)[0],
+         "different authentic summary trailer bytes/CRC")
+    end=len(plain)-4;entry_count=plain[1];distinct_count=struct.unpack_from("<H",plain,2)[0];off=4
+    need(0<entry_count<=k and distinct_count>0 and off+4*distinct_count<=end,"different authentic summary counts")
+    ids=list(struct.unpack_from("<"+"I"*distinct_count,plain,off));off+=4*distinct_count
+    need(all(x&0x80000000 for x in ids) and all(a<b for a,b in zip(ids,ids[1:])),"different authentic ordered distinct file IDs")
+    entries=[];arena=[];prev=-1
+    for _ in range(entry_count):
+        need(off+3<=end,"different authentic entry header extent")
+        sub=plain[off];cnt=struct.unpack_from("<H",plain,off+1)[0];off+=3
+        need(prev<sub<k and cnt>0 and off+cnt*14<=end,"different authentic ordered subindex/count/extent")
+        prev=sub;ptrs=[]
+        for _ in range(cnt):
+            idx,offset,length=struct.unpack_from("<HQI",plain,off);off+=14
+            need(idx<len(ids),"different authentic file index")
+            ptrs.append({"Offset":offset,"Length":length,"FileID":ids[idx]})
+        entries.append({"SubIndex":sub,"Ptrs":ptrs});arena.extend(ptrs)
+    need(off==end and len(entries)==entry_count and len(ids)==distinct_count,"different complete authentic logical summary extent")
+    return {"K":k,"IDs":ids,"Entries":entries,"Arena":arena}
+
+def observed_logical(s):
+    need(isinstance(s,dict) and set(s)=={"Nil","K","IDs","Entries","Arena"} and s["Nil"] is False and type(s["K"]) is int and s["K"]==1,"different retained successful native summary role")
+    def rows(d):
+        need(isinstance(d,dict) and set(d)=={"Nil","Len","Cap","Rows"} and d["Nil"] is False and
+             type(d["Len"]) is int and type(d["Cap"]) is int and isinstance(d["Rows"],list) and d["Len"]==len(d["Rows"]) and 0<=d["Len"]<=d["Cap"],
+             "different retained native descriptor row census")
+        return d["Rows"]
+    def pointers(d):
+        out=rows(d)
+        need(all(isinstance(x,dict) and set(x)=={"Offset","Length","FileID"} and all(type(x[n]) is int and 0<=x[n]<(1<<(64 if n=="Offset" else 32)) for n in x) for x in out),
+             "different retained native pointer row shape")
+        return out
+    ids=rows(s["IDs"]);need(all(type(x) is int and 0<=x<1<<32 for x in ids),"different retained native ID row shape")
+    entries=[]
+    for row in rows(s["Entries"]):
+        need(isinstance(row,dict) and set(row)=={"SubIndex","Ptrs"} and type(row["SubIndex"]) is int and 0<=row["SubIndex"]<=255,"different retained native entry row")
+        entries.append({"SubIndex":row["SubIndex"],"Ptrs":pointers(row["Ptrs"])})
+    return {"K":s["K"],"IDs":ids,"Entries":entries,"Arena":pointers(s["Arena"])}
+
+def verify_native_logical(rows,actual,expected,physical_rows):
+    need(len(rows)==len(actual)==90,"different exact retained native case extent")
+    by_offset={r["caller_constructed_pointer_offset"]:(i,r) for i,r in enumerate(physical_rows)}
+    counts={"fresh":0,"reuse":0,"omitted":0}
+    for plan,row in zip(rows,actual):
+        need(plan["label"]==row["Label"] and row["Found"] is plan["expect_found"],"different exact retained native case identity")
+        if not row["Found"]:continue
+        need(plan["path"]=="input/authentic.log" and plan["grouped"] is True and plan["offset"] in by_offset,"different retained authentic successful pointer")
+        i,record=by_offset[plan["offset"]]
+        if plan["label"].endswith("/actual-omitted-hint"):
+            role="omitted";need(i==0 and plan["hint"]==0,"different exact omitted hint case")
+        else:
+            m=re.search(r"/actual-([0-3])/(fresh|reuse)$",plan["label"]);need(m is not None and int(m.group(1))==i and plan["hint"]==record["caller_constructed_grouped_length_hint"],"different exact hinted source case")
+            role=m.group(2)
+        counts[role]+=1
+        need(observed_logical(row["After"])==expected[i],"different exact retained native logical summary: "+role)
+    need(counts=={"fresh":16,"reuse":16,"omitted":4},"different complete exact native successful comparison roster")
+    return counts
+
+def native_logical_proof(private,prior,rows,out):
+    leaf=physical(private/"input/authentic.log").read_bytes();records=prior["physical_original_records"]
+    expected=[actual_trailer_logical(leaf,r) for r in records]
+    actual=[json.loads(x) for x in out["native.stdout"].splitlines()]
+    counts=verify_native_logical(rows,actual,expected,records)
+    def adverse(role,mutate):
+        copied=copy.deepcopy(actual)
+        row=next(x for x in copied if x["Found"] and (x["Label"].endswith("/"+role) if role in ("fresh","reuse") else x["Label"].endswith("/actual-omitted-hint")))
+        mutate(row["After"])
+        try:verify_native_logical(rows,copied,expected,records)
+        except ValueError as e:need(str(e)=="different exact retained native logical summary: "+role,"different exact logical negative boundary")
+        else:raise ValueError("incorrect native summary logical control accepted")
+        return True
+    def stale_reuse(s):s["IDs"]["Rows"][0]^=1
+    def wrong_omitted(s):s["Entries"]["Rows"][0]["Ptrs"]["Rows"][0]["Length"]^=1
+    def empty_fresh(s):s["IDs"]["Rows"]=[];s["IDs"]["Len"]=0
+    return {"actual_success_rows":sum(counts.values()),"role_counts":counts,"logical_scope_excludes_capacity_but_raw_transcript_includes_it":True,
+            "physical_records":[{"record_offset":r["offset"],"ids":len(v["IDs"]),"entries":len(v["Entries"]),"pointers":len(v["Arena"]),
+             "logical_sha256":sha(json.dumps(v,sort_keys=True,separators=(",",":")).encode())} for r,v in zip(records,expected)],
+            "copied_controls":{"stale_reused_id":adverse("reuse",stale_reuse),"wrong_omitted_hint_pointer":adverse("omitted",wrong_omitted),"wrong_fresh_distinct_count":adverse("fresh",empty_fresh)}}
 
 def split_artifact(path):
     p=physical(path);raw=p.read_bytes()
@@ -509,6 +626,10 @@ def main():
     try:
         prior,retained=native_oracle(Path(a.native));ns=native_definitions(repo)
         rows,inventory=reproduce_inputs(ns,Path(a.writer),stage,private,prior,retained)
+        logical=native_logical_proof(private,prior,rows,retained)
+        logical_raw=(json.dumps(logical,indent=2,sort_keys=True)+"\n").encode()
+        put(stage/"native-logical-proof.json",logical_raw)
+        print(json.dumps({"retained_native_logical_proof":logical,"receipt":pin(logical_raw)},sort_keys=True),flush=True)
         split,sf,splitproof=split_artifact(Path(a.split))
         sg=github_source(Path(a.split_source),SPLIT_DURABLE_HEAD,SPLIT_DURABLE_REL,{**SPLIT_SOURCE_PINS,"PROVENANCE.json":SPLIT_PROVENANCE_PIN})
         need({n:sg[n] for n in SPLIT_SOURCE_PINS}==sf,"different exact durable Split Git versus authenticated prior artifact source bytes")
@@ -520,7 +641,7 @@ def main():
         sf={n:sg[n] for n in SPLIT_SOURCE_PINS}
         df=github_source(Path(a.decoder_source),DECODER_HEAD,DECODER_REL,DECODER_PINS)
         st=github_source(Path(a.strip_source),STRIP_HEAD,STRIP_REL,STRIP_PINS)
-        dr,rr,sr=common_assets(df,st,sf);aliases=verify_shared_aliases(df,dr,rr);cut_join=join_split_strip(split,sr)
+        dr,rr,sr=common_assets(df,st,sf);aliases=verify_shared_aliases(df,dr,rr);owner_adverse=owner_controls(df,dr,rr);cut_join=join_split_strip(split,sr)
         driver=DRIVER_TEMPLATE
         need(driver.count("@EXACT_AUTHENTICATED_PLAN_CASES@")==1,"different exact native plan driver seam")
         driver=driver.replace("@EXACT_AUTHENTICATED_PLAN_CASES@",plan_cases(rows,private))
@@ -533,10 +654,10 @@ def main():
           "driver":{"main.rs":driver.encode(),"file_adapter.rs":FILE_ADAPTER,"summary_abi.rs":stable_summary_abi(dr)}
         }
         proof={"schema":"rg-original-file-summary-retained-native-generated-hybrid-rust/v1","outcome":"incomplete","native_reference_head":NATIVE_HEAD,"native_reference_result_sha256":NATIVE_RESULT_SHA,
-               "native_oracle":{"artifact":{"id":NATIVE[0],"bytes":NATIVE[1],"sha256":NATIVE[2]},"plan":NATIVE_PLAN,"stdout":NATIVE_STDOUT,"observations":prior["observations"]},
+               "native_oracle":{"artifact":{"id":NATIVE[0],"bytes":NATIVE[1],"sha256":NATIVE[2]},"plan":NATIVE_PLAN,"stdout":NATIVE_STDOUT,"observations":prior["observations"],"independent_logical_trailer_comparison":logical},
                "actual_original_physical_records":prior["physical_original_records"],"original_pointer_values_caller_constructed":True,"reconstructed_immutable_inputs":inventory,
                "split_source_proof":splitproof,"split_durable_source":{"head":SPLIT_DURABLE_HEAD,"path":SPLIT_DURABLE_REL,"exact_artifact_equal":True,"provenance":pin(sg["PROVENANCE.json"])},"split_cut_join":cut_join,"decoder_source_head":DECODER_HEAD,"strip_source_head":STRIP_HEAD,"split_source_head":SPLIT_HEAD,
-               "reset_nominal_aliases":aliases,"source_groups":{role:{n:pin(raw) for n,raw in files.items()} for role,files in groups.items()},
+               "reset_nominal_aliases":aliases,"named_owner_controls":owner_adverse,"source_groups":{role:{n:pin(raw) for n,raw in files.items()} for role,files in groups.items()},
                "caller_cuts":{"crc":"independent IEEE bit recurrence, no accelerated original execution","page":"checked IsValueLogFileID source mask","error":"caller-owned stable singleton and fresh error identities","reset":"exact generated Reset through verified nominal aliases","strip":"exact generated Strip through verified direct Split cut"},
                "hand_boundary":"bounded sealed local File owned fd mmap/ReadAt/header and delimiter I/O; copied mmap body into common Go Slice; generated Split/Strip and Decoder/Reset",**scope}
         proof["rust"]=compile_and_run(stage,private,physical(Path(a.rustc)),groups,retained["native.stdout"])
