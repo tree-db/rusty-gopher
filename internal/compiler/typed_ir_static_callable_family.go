@@ -18,6 +18,7 @@ type typedIRStaticCallableEdge struct {
     bindings *typedIRInstanceBindings
     caller, target *IRFunction
     sourceCall *ast.CallExpr
+    discardedResults bool
     ref typedIRCallableRef
     constructorBlock, callBlock IRBlockID
     constructorIndex, callIndex int
@@ -180,6 +181,13 @@ func typedIRCheckedStaticCallableEdge(b *typedIRInstanceBindings,caller *IRFunct
     return typedIRCheckedStaticCallableEdgeWithIndex(b,caller,call,nil)
 }
 func typedIRCheckedStaticCallableEdgeWithIndex(b *typedIRInstanceBindings,caller *IRFunction,call IRInstr,index *typedIRStaticCallableIndex)(*typedIRStaticCallableEdge,error){
+    return typedIRCheckedStaticCallableEdgeWithResultMode(b,caller,call,index,false)
+}
+
+// Only the ordinary capture-free closure receipt may request the checked
+// statement-discard mode. The ordinary static result-family API above
+// retains its complete materialized-result requirement for every caller.
+func typedIRCheckedStaticCallableEdgeWithResultMode(b *typedIRInstanceBindings,caller *IRFunction,call IRInstr,index *typedIRStaticCallableIndex,allowClosureDiscard bool)(*typedIRStaticCallableEdge,error){
     fail:=func()(*typedIRStaticCallableEdge,error){return nil,fmt.Errorf("unproved actual static callable result edge")}
     if b==nil||b.Program==nil||b.Graph==nil||caller==nil||caller.Instance==0||
         b.Program.Function(caller.Symbol)!=caller||call.Op!=IRCall||call.Callee==0||
@@ -271,8 +279,19 @@ func typedIRCheckedStaticCallableEdgeWithIndex(b *typedIRInstanceBindings,caller
     if sig==nil||callable==nil||callSig==nil||valueSig==nil||
         !types.Identical(sig,ref.Signature)||!types.Identical(callable,sig)||
         !types.Identical(callSig,sig)||!types.Identical(valueSig,sig)||
-        len(call.Inputs)!=sig.Params().Len()||len(call.Results)!=sig.Results().Len()||
-        (call.Ellipsis&&!sig.Variadic()){return fail()}
+        len(call.Inputs)!=sig.Params().Len()||(call.Ellipsis&&!sig.Variadic()){return fail()}
+    discarded:=false
+    if len(call.Results)!=sig.Results().Len(){
+        // A checked expression statement evaluates the complete callable
+        // and arguments but the actual lowerer materializes no results.
+        // Zero results in any other source context confer no exception.
+        if !allowClosureDiscard||len(call.Results)!=0||sig.Results().Len()==0||
+            ctor.Op!=IRMakeClosure||len(ctor.Places)+len(target.Captures)+len(target.CapturedCells)!=0||
+            index==nil||!index.matches(b,caller)||!index.base.frame[sourceCall]||index.base.discardedCalls[sourceCall]!=1{
+            return fail()
+        }
+        discarded=true
+    }
     for j,id:=range call.Inputs{
         if definitionCount[id]!=1||!dominates(positions[id],invocation)||!typedIRMethodSiteIdentical(typedIRMethodSiteValueType(p,caller,id),sig.Params().At(j).Type()){return fail()}
     }
@@ -312,7 +331,7 @@ func typedIRCheckedStaticCallableEdgeWithIndex(b *typedIRInstanceBindings,caller
         }
     default:return fail()
     }
-    return &typedIRStaticCallableEdge{bindings:b,caller:caller,target:target,sourceCall:sourceCall,
+    return &typedIRStaticCallableEdge{bindings:b,caller:caller,target:target,sourceCall:sourceCall,discardedResults:discarded,
         ref:typedIRMethodSiteCloneRef(ref),constructorBlock:producer.block,callBlock:invocation.block,
         constructorIndex:producer.index,callIndex:invocation.index},nil
 }

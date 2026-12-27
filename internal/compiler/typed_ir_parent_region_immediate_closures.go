@@ -46,7 +46,7 @@ func prepareTypedIRRegionImmediateClosures(b *typedIRInstanceBindings)(*typedIRR
    if use.forbidden||use.calls!=1||invocation.block!=formation.block||!ix.dominates(formation,invocation)||
       !ix.instructionAt(invocation,call)||call.Op!=IRCall||call.Callee!=value||call.Ellipsis||
       len(call.SelectCases)!=0||call.SelectDefault{return nil,false}
-   edge,err:=typedIRCheckedStaticCallableEdgeWithIndex(b,f,call,ix)
+   edge,err:=typedIRCheckedStaticCallableEdgeWithResultMode(b,f,call,ix,true)
    if err!=nil||edge==nil||edge.bindings!=b||edge.caller!=f||edge.sourceCall==nil||
       edge.constructorBlock!=formation.block||edge.constructorIndex!=formation.index||
       edge.callBlock!=invocation.block||edge.callIndex!=invocation.index||edge.ref.Kind!=typedIRClosureValue||
@@ -58,9 +58,12 @@ func prepareTypedIRRegionImmediateClosures(b *typedIRInstanceBindings)(*typedIRR
       result.targets[target]||target.Symbol!=ctor.Symbol{return nil,false}
    sig:=edge.ref.Signature
    if sig==nil||sig.Recv()!=nil||sig.Variadic()||edge.sourceCall.Ellipsis.IsValid()||
-      len(edge.sourceCall.Args)!=sig.Params().Len()||len(call.Inputs)!=sig.Params().Len()||len(call.Results)!=sig.Results().Len(){
+      len(edge.sourceCall.Args)!=sig.Params().Len()||len(call.Inputs)!=sig.Params().Len(){
     return nil,false
    }
+   if edge.discardedResults{
+    if len(call.Results)!=0||sig.Results().Len()==0||!ix.base.frame[edge.sourceCall]||ix.base.discardedCalls[edge.sourceCall]!=1{return nil,false}
+   }else if len(call.Results)!=sig.Results().Len(){return nil,false}
    for k:=0;k<sig.Params().Len();k++{if !typedIRRegionImmediateMethodData(sig.Params().At(k).Type()){return nil,false}}
    for k:=0;k<sig.Results().Len();k++{if !typedIRRegionImmediateMethodData(sig.Results().At(k).Type()){return nil,false}}
    // The capture-free constructor samples no outer variable. All
