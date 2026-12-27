@@ -206,7 +206,7 @@ func prepareTypedIRStock(q *typedIRInterfacePlanner,b *typedIRInstanceBindings)(
     // operation-specific receiver/signature/operand checks.
     for _,f:=range p.Functions{
         for _,block:=range f.Blocks[1:]{
-            for _,i:=range block.Instrs{
+            for index,i:=range block.Instrs{
                 if err=s.bindDeferredFmt(f,i);err!=nil{return nil,err}
                 if s.runtimeTarget!=nil&&s.runtimeTarget.schedulerSymbol(i.Symbol){
                     if err=s.runtimeTarget.checkSchedulerCall(f,i);err!=nil{return nil,err}
@@ -254,7 +254,7 @@ func prepareTypedIRStock(q *typedIRInterfacePlanner,b *typedIRInstanceBindings)(
                     if obj==nil||source==nil||!s.varints.ownsStandardImport(source.Type,obj.Pkg()){
                         return nil,irUnsupported(i.Span,"missing prepared canonical binary varint import owner")
                     }
-                    if _,err=s.varints.checkCall(f,i);err!=nil{return nil,err}
+                    if _,err=s.varints.checkCall(f,block.ID,index,i);err!=nil{return nil,err}
                     if err=s.checkExternalInstance(i);err!=nil{return nil,err}
                     if err=q.recordStandardUse(f.Package,i.Symbol);err!=nil{return nil,err}
                 }
@@ -391,6 +391,9 @@ func(e irRustEmitter) stockInstruction(i IRInstr)(string,bool,error){
 // their own exact selected-source rechecks.
 func(s *preparedTypedIRStock) appendAssets(p *IRProgram,q *typedIRInterfacePlanner,root *strings.Builder,out map[string][]byte)error{
     if !s.matches(p,q){return fmt.Errorf("stock runtime assets have different prepared owner")}
+    // Recheck any indexed PutUvarint frames once at the final actual
+    // stock emission boundary, not by scanning once per call site.
+    if s.varints!=nil{if err:=s.varints.recheckPutIndexes();err!=nil{return err}}
     if err:=q.nativeReturned.revalidate(s);err!=nil{return err}
     if s.runtimeTarget==nil{return fmt.Errorf("missing actual runtime target constant receipt")}
     if err:=s.runtimeTarget.revalidate(p,s.profile);err!=nil{return err}

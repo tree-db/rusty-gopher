@@ -1,25 +1,24 @@
 package compiler
 
 import (
+ "go/ast"
  "go/token"
  "go/types"
 )
 
-// A deliberately small structural admission, not an alternate lowering.
-// The actual verified physical block owns every operation and immediate
-// return. Only plain scalar locals and total primitive operations are
-// admitted; anything else keeps the existing program-counter renderer.
-func typedIRReadableStraightBlock(p *IRProgram,fn *IRFunction,plan *typedIRReadableModulePlan)bool{
+// Shared checked source/slot/value admission for the small structured
+// readable forms. This is not an alternate lowering or operation set.
+func typedIRReadableScalarBody(p *IRProgram,fn *IRFunction,plan *typedIRReadableModulePlan,branchOnly map[IRValueID]IRBlockID)(map[IRSymbolID]bool,bool){
  if p==nil||p.Compiler==nil||p.Compiler.fs==nil||plan==nil||plan.program!=p||fn==nil||fn.Symbol==0||
   int(fn.Symbol)>=len(p.Symbols)||p.Function(fn.Symbol)!=fn||
   fn.Instance==0||fn.Closure!=0||fn.InitOwner||fn.Receiver!=0||fn.ManualAdapter!=0||fn.localResource!=nil||
   fn.RangeDeferOwner!=0||len(fn.Captures)!=0||len(fn.CapturedCells)!=0||
   fn.Decl==nil||plan.declarations[fn.Decl]!=fn.File||fn.Decl.Name==nil||fn.Decl.Recv!=nil||fn.Body==nil||fn.Decl.Body!=fn.Body||
   fn.Decl.Type==nil||fn.Decl.Type.TypeParams!=nil&&len(fn.Decl.Type.TypeParams.List)!=0||
-  fn.Entry!=1||len(fn.Blocks)!=2||fn.Blocks[0].ID!=0||len(fn.Blocks[0].Instrs)!=0||
-  fn.Blocks[0].Term.Kind!=IRTermInvalid||len(fn.Blocks[0].Term.Inputs)!=0||len(fn.Blocks[0].Term.Targets)!=0||fn.Blocks[0].Term.UseResultSlots||fn.Blocks[1].ID!=1||
+  fn.Entry!=1||len(fn.Blocks)<2||fn.Blocks[0].ID!=0||len(fn.Blocks[0].Instrs)!=0||
+  fn.Blocks[0].Term.Kind!=IRTermInvalid||len(fn.Blocks[0].Term.Inputs)!=0||len(fn.Blocks[0].Term.Targets)!=0||fn.Blocks[0].Term.UseResultSlots||
   len(fn.Values)==0||len(fn.Places)==0||fn.File==0||int(fn.File)>=len(p.Files){
-  return false
+  return nil,false
  }
  pkg:=p.SourcePackage(fn.Package)
  file:=p.Files[fn.File]
@@ -29,25 +28,16 @@ func typedIRReadableStraightBlock(p *IRProgram,fn *IRFunction,plan *typedIRReada
   !ok||object==nil||object.Pkg()!=pkg.Type||pkg.Info.Defs[fn.Decl.Name]!=object||
   symbol.ID!=fn.Symbol||symbol.Kind!=IRSymbolFunc||symbol.Package!=fn.Package||symbol.External||
   p.Compiler.fs.File(fn.Decl.Pos())==nil||p.Compiler.fs.File(fn.Decl.Pos())!=p.Compiler.fs.File(file.AST.Pos()){
-  return false
+  return nil,false
  }
- // The actual immutable module plan already established declaration
- // membership in the checked file in its single source-roster pass.
- block:=fn.Blocks[1]
- if block.Term.Kind!=IRReturn||block.Term.UseResultSlots||len(block.Term.Targets)!=0||len(block.Term.Inputs)!=len(fn.Results){return false}
- // No destructor-bearing Go values, untyped placeholders, or address
- // effects. Retain the original checked scalar width/type and operations.
- scalar:=func(id IRTypeID)bool{
-  if id==0||int(id)>=len(p.Types)||p.Types[id].ID!=id||p.Types[id].Go==nil{return false}
-  b,ok:=p.Types[id].Go.Underlying().(*types.Basic)
-  return ok&&b.Info()&types.IsUntyped==0&&b.Info()&(types.IsInteger|types.IsBoolean)!=0
- }
+ // The immutable source-roster plan already authenticates decl→file.
+ for index:=1;index<len(fn.Blocks);index++{if fn.Blocks[index].ID!=IRBlockID(index){return nil,false}}
  slots:=make(map[IRSymbolID]bool)
  for _,group:=range [][]IRSymbolID{fn.Params,fn.Results,fn.Locals}{
   for _,id:=range group{
-   if id==0||int(id)>=len(p.Symbols){return false}
+   if id==0||int(id)>=len(p.Symbols){return nil,false}
    s:=p.Symbols[id]
-   if s.ID!=id||s.Kind!=IRSymbolVar||s.Package!=fn.Package||s.Global||s.External||!scalar(s.Type){return false}
+   if s.ID!=id||s.Kind!=IRSymbolVar||s.Package!=fn.Package||s.Global||s.External||!typedIRReadableScalarType(p,s.Type){return nil,false}
    slots[id]=true
   }
  }
@@ -55,23 +45,86 @@ func typedIRReadableStraightBlock(p *IRProgram,fn *IRFunction,plan *typedIRReada
   place:=fn.Places[index]
   if place.ID!=IRPlaceID(index)||place.Kind!=IRPlaceSymbol||!slots[place.Symbol]||
    place.Parent!=0||place.Base!=0||place.Index!=0||len(place.Field)!=0||
-   !scalar(place.Type)||p.Symbols[place.Symbol].Type!=place.Type{return false}
+   !typedIRReadableScalarType(p,place.Type)||p.Symbols[place.Symbol].Type!=place.Type{return nil,false}
  }
  for index:=1;index<len(fn.Values);index++{
   value:=fn.Values[index]
-  if value.ID!=IRValueID(index)||!scalar(value.Type){return false}
+  if value.ID!=IRValueID(index){return nil,false}
+  if !typedIRReadableScalarType(p,value.Type)&&!(branchOnly[value.ID]!=0&&typedIRReadableUntypedBool(p,value.Type)){return nil,false}
  }
- // Current IR values have explicit definitions and places rather than
- // phi nodes. The straight renderer may not discard a tail block or
- // implicitly synthesize an instruction or value.
- seen:=make(map[IRValueID]bool)
- for _,i:=range block.Instrs{
+ return slots,true
+}
+
+// No destructor-bearing Go values, untyped placeholders or address
+// effects. Retain exact checked scalar width/types and existing operations.
+func typedIRReadableScalarType(p *IRProgram,id IRTypeID)bool{
+ if id==0||int(id)>=len(p.Types)||p.Types[id].ID!=id||p.Types[id].Go==nil{return false}
+ b,ok:=p.Types[id].Go.Underlying().(*types.Basic)
+ return ok&&b.Info()&types.IsUntyped==0&&b.Info()&(types.IsInteger|types.IsBoolean)!=0
+}
+
+// Go comparisons in conditions retain their actual checked untyped bool
+// type, which the ordinary Rust emitter already represents as bool.
+func typedIRReadableUntypedBool(p *IRProgram,id IRTypeID)bool{
+ return p!=nil&&id!=0&&int(id)<len(p.Types)&&p.Types[id].ID==id&&p.Types[id].Go!=nil&&
+  types.Identical(p.Types[id].Go,types.Typ[types.UntypedBool])
+}
+
+func typedIRReadableComparison(tok token.Token)bool{
+ switch tok{case token.EQL,token.NEQ,token.LSS,token.LEQ,token.GTR,token.GEQ:return true}
+ return false
+}
+
+// Authenticate each untyped comparison against a single actual source
+// index for this function. Never descend into another callable body.
+func typedIRReadableBranchSources(p *IRProgram,fn *IRFunction,branchOnly map[IRValueID]IRBlockID)bool{
+ if len(branchOnly)==0{return true}
+ pkg:=p.SourcePackage(fn.Package)
+ if pkg==nil||pkg.Info==nil{return false}
+ source:=make(map[IRSpan]*ast.IfStmt)
+ valid:=true
+ ast.Inspect(fn.Body,func(n ast.Node)bool{
+  if _,ok:=n.(*ast.FuncLit);ok{return false}
+  if q,ok:=n.(*ast.IfStmt);ok{
+   span:=p.Span(fn.File,q)
+   if source[span]!=nil{valid=false;return false}
+   source[span]=q
+  }
+  return valid
+ })
+ if !valid{return false}
+ for id,blockID:=range branchOnly{
+  entry:=fn.Blocks[blockID]
+  value:=fn.Values[id]
+  q:=source[entry.Term.Span]
+  delete(source,entry.Term.Span)
+  if q==nil||!typedIRReadableUntypedBool(p,value.Type){return false}
+  expr,ok:=ast.Unparen(q.Cond).(*ast.BinaryExpr)
+  if !ok||!typedIRReadableComparison(expr.Op)||p.Span(fn.File,expr)!=value.Span||
+   pkg.Info.TypeOf(expr)==nil||!types.Identical(pkg.Info.TypeOf(expr),p.Types[value.Type].Go){return false}
+  producers:=0
+  for _,i:=range entry.Instrs{
+   for _,result:=range i.Results{
+    if result!=id{continue}
+    if i.Op!=IRBinary||i.Token!=expr.Op||i.Type!=value.Type||i.Span!=value.Span||len(i.Results)!=1{return false}
+    producers++
+   }
+  }
+  if producers!=1{return false}
+ }
+ return true
+}
+
+// The original admitted instruction shapes are unchanged. Definition and
+// use dominance is authenticated independently for the complete actual CFG.
+func typedIRReadableScalarInstructionShape(p *IRProgram,fn *IRFunction,blockID IRBlockID,i IRInstr,slots map[IRSymbolID]bool,branchOnly map[IRValueID]IRBlockID)bool{
   if i.Callee!=0||i.Instance!=0||i.Closure!=0||i.Receiver!=0||i.DeclaringReceiver!=0||
    len(i.FieldPath)!=0||i.Spread||i.Ellipsis||i.BoundMask!=0||len(i.CompositeKeys)!=0||
    len(i.SelectCases)!=0||i.SelectDefault||i.Index!=0||
-   i.Type!=0&&!scalar(i.Type)||i.Op!=IRConst&&i.Constant!=nil{return false}
+   i.Type!=0&&!typedIRReadableScalarType(p,i.Type)&&!(len(i.Results)==1&&branchOnly[i.Results[0]]==blockID&&
+    i.Op==IRBinary&&typedIRReadableComparison(i.Token)&&typedIRReadableUntypedBool(p,i.Type))||
+   i.Op!=IRConst&&i.Constant!=nil{return false}
   for _,id:=range i.Places{if id==0||int(id)>=len(fn.Places){return false}}
-  for _,id:=range i.Inputs{if !seen[id]{return false}}
   ni,nr,np:=len(i.Inputs),len(i.Results),len(i.Places)
   if i.Op!=IRDeclare&&i.Op!=IRZero&&i.Symbol!=0{return false}
   if i.Op!=IRUnary&&i.Op!=IRBinary&&i.Token!=token.ILLEGAL{return false}
@@ -102,12 +155,5 @@ func typedIRReadableStraightBlock(p *IRProgram,fn *IRFunction,plan *typedIRReada
    }
   default:return false // calls, traps, effects and other objects keep the existing renderer
   }
-  for _,id:=range i.Results{
-   if id==0||int(id)>=len(fn.Values)||seen[id]{return false}
-   seen[id]=true
-  }
- }
- if len(seen)!=len(fn.Values)-1{return false}
- for _,id:=range block.Term.Inputs{if !seen[id]{return false}}
  return true
 }

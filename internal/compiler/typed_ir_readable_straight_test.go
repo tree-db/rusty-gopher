@@ -80,6 +80,12 @@ func readableStraightFunctionText(t *testing.T,p *IRProgram,fn *IRFunction)strin
  return body
 }
 
+// Compatibility view for the original single-block source regression.
+// The production emitter uses only the general region proof.
+func typedIRReadableStraightBlock(p *IRProgram,fn *IRFunction,plan *typedIRReadableModulePlan)bool{
+ return fn!=nil&&len(fn.Blocks)==2&&typedIRReadableRegions(p,fn,plan)!=nil
+}
+
 func TestTypedIRReadableStraightSingleBlockActualSource(t *testing.T){
  profiles:=[]struct{locals,modules bool}{
   {false,false},{true,false},{false,true},{true,true},
@@ -115,7 +121,11 @@ func TestTypedIRReadableStraightSingleBlockActualSource(t *testing.T){
   want:=strings.Replace(strings.Replace(local,header,"",1),footer,"",1)
   if combined!=want{t.Fatalf("actual straight body/return differs beyond dispatch shell: %s\nwant: %s",combined,want)}
  }
- for _,name:=range []string{"choose","quotient","callOther","named","fromGlobal","dereference","main"}{
+ choose:=readableStraightActualFunction(t,emitted[3],"choose")
+ if typedIRReadableStraightBlock(emitted[3],choose,ownership[3])||typedIRReadableTerminalIf(emitted[3],choose,ownership[3])==nil{
+  t.Fatal("actual early return should use the distinct terminal conditional proof")
+ }
+ for _,name:=range []string{"quotient","callOther","named","fromGlobal","dereference","main"}{
   fn:=readableStraightActualFunction(t,emitted[3],name)
   if typedIRReadableStraightBlock(emitted[3],fn,ownership[3]){t.Fatalf("unsupported-to-straight actual source admitted: %s",name)}
   if text:=readableStraightFunctionText(t,emitted[3],fn);!strings.Contains(text,"match pc {"){

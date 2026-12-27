@@ -540,13 +540,163 @@ func Quotient(a,b int64)int64{return a/b}
    }
    oldFallback:=readFile(plain,"src/go/ops/fallback.rs")
    nowFallback:=readFile(readable,"src/go/ops/fallback.rs")
-   for _,name:=range []string{"Choose","Quotient"}{
-    if !strings.Contains(function(oldFallback,name),"match pc {")||!strings.Contains(function(nowFallback,name),"match pc {"){
-     t.Fatal("ordinary actual fallback dispatcher removed",name)
-    }
+   choose:=function(nowFallback,"Choose")
+   if !strings.Contains(function(oldFallback,"Choose"),"match pc {")||strings.Contains(choose,"match pc {")||
+    !strings.Contains(choose,"if t_")||!strings.Contains(choose,"} else {"){
+    t.Fatal("actual terminal conditional presentation changed")
+   }
+   if !strings.Contains(function(oldFallback,"Quotient"),"match pc {")||!strings.Contains(function(nowFallback,"Quotient"),"match pc {"){
+    t.Fatal("ordinary actual quotient fallback dispatcher removed")
    }
    main:=readFile(readable,"src/go/main.rs")
    for _,name:=range []string{"Affine","Less","Invert","Choose","Quotient"}{
+    if !regexp.MustCompile("crate::ops::s_[0-9]+_g_"+regexp.QuoteMeta(name)+"\\b").Match(main){
+     t.Fatal("actual combined package call marker missing",name)
+    }
+   }
+  },
+ })
+}
+
+// Independent checked terminal conditional command. Exercise both actual
+// edge orders, typed and condition-only untyped boolean comparisons,
+// scalar wrap at the negative boundary, and unchanged legal fallbacks.
+func TestTypedIRReadableTerminalIfCurrentCLIParity(t *testing.T){
+ const module="example.test/terminal_live"
+ source:=map[string]string{
+  "go.mod":"module "+module+"\n\ngo 1.26.0\n",
+  "main.go":`package main
+import "example.test/terminal_live/ops"
+func main(){
+ println(ops.Early(3),ops.Early(-3),ops.Early(-9223372036854775808))
+ println(ops.Alternate(4,1),ops.Alternate(1,4),ops.Typed(true,5),ops.Typed(false,5))
+ println(ops.SharedJoin(2),ops.SharedJoin(-2),ops.Both(2,1),ops.Both(1,2))
+}
+`,
+  "ops/conditional.go":`package ops
+func Early(n int64)int64{if n>0{return n};return -n}
+func Alternate(a,b int64)int64{if a>b{a-=b}else{return b+a};return a*b}
+func Typed(flag bool,n int64)int64{if flag{return n};return -n}
+`,
+  "ops/fallback.go":`package ops
+func SharedJoin(n int64)int64{value:=n;if n>0{value+=2};return value}
+func Both(a,b int64)int64{if a>b{return a}else{return b}}
+`,
+ }
+ aliases:=map[string]string{module:"terminal_live",module+"/ops":"ops"}
+ packages:=map[string]string{"main.go":module,"ops/conditional.go":module+"/ops","ops/fallback.go":module+"/ops"}
+ typedIRReadableNamingCurrentCLIParity(t,typedIRReadableNamingParityFixture{
+  layout:"readable",source:source,aliases:aliases,packages:packages,
+  expectedStderr:"3 3 -9223372036854775808\n3 5 5 -5\n4 -2 2 2\n",
+  verifySources:func(t *testing.T,readFile func(string,string)[]byte,plain,readable string){
+   t.Helper()
+   function:=func(raw []byte,name string)string{
+    marker:=regexp.MustCompile("(?m)^pub fn s_[0-9]+_g_"+regexp.QuoteMeta(name)+"\\(")
+    matches:=marker.FindAllIndex(raw,-1)
+    if len(matches)!=1{t.Fatalf("different actual generated conditional function %s",name)}
+    body:=string(raw[matches[0][0]:])
+    if next:=strings.Index(body,"\npub fn ");next>=0{body=body[:next]}
+    return body
+   }
+   old:=readFile(plain,"src/go/ops/conditional.rs")
+   now:=readFile(readable,"src/go/ops/conditional.rs")
+   for _,name:=range []string{"Early","Alternate","Typed"}{
+    before,after:=function(old,name),function(now,name)
+    if !strings.Contains(before,"match pc {")||strings.Contains(after,"match pc {")||
+     strings.Contains(after,"invalid Go IR program counter")||!strings.Contains(after,"if t_")||
+     !strings.Contains(after,"} else {")||readableLocalRawControl(after){
+     t.Fatalf("different actual default/structured terminal function %s: %s",name,after)
+    }
+   }
+   oldJoin:=function(readFile(plain,"src/go/ops/fallback.rs"),"SharedJoin")
+   newJoin:=function(readFile(readable,"src/go/ops/fallback.rs"),"SharedJoin")
+   if !strings.Contains(oldJoin,"match pc {")||strings.Contains(newJoin,"match pc {")||
+    !strings.Contains(newJoin,"if t_")||!strings.Contains(newJoin,"} else {"){
+    t.Fatal("actual shared join did not use general acyclic structured region")
+   }
+   if !strings.Contains(function(readFile(plain,"src/go/ops/fallback.rs"),"Both"),"match pc {")||
+    !strings.Contains(function(readFile(readable,"src/go/ops/fallback.rs"),"Both"),"match pc {"){
+    t.Fatal("ordinary actual unreachable-tail fallback dispatcher removed")
+   }
+   main:=readFile(readable,"src/go/main.rs")
+   for _,name:=range []string{"Early","Alternate","Typed","SharedJoin","Both"}{
+    if !regexp.MustCompile("crate::ops::s_[0-9]+_g_"+regexp.QuoteMeta(name)+"\\b").Match(main){
+     t.Fatal("actual combined package call marker missing",name)
+    }
+   }
+  },
+ })
+}
+
+// Independent checked general acyclic region command. The prior four
+// maintained fixtures remain unchanged; this one exercises nested arms,
+// joins, sequential conditions and signed wrap plus legal fallback.
+func TestTypedIRReadableGeneralRegionCurrentCLIParity(t *testing.T){
+ const module="example.test/region_live"
+ source:=map[string]string{
+  "go.mod":"module "+module+"\n\ngo 1.26.0\n",
+  "main.go":`package main
+import "example.test/region_live/ops"
+func main(){
+ println(ops.Branches(4,2),ops.Branches(4,-2),ops.Branches(-4,2),ops.Branches(8,5),ops.Branches(8,-5),ops.Branches(9223372036854775807,1))
+ println(ops.Serial(true,4),ops.Serial(false,-4),ops.Serial(true,9),ops.Serial(false,12),ops.Serial(false,-9223372036854775808),ops.Serial(true,-2))
+ println(ops.Cycle(3),ops.Both(1,2))
+}
+`,
+  "ops/regions.go":`package ops
+func Branches(a,b int64)int64{
+ result:=a
+ if a>0{
+  if b>0{result+=b}else{result-=b}
+ }else{result=b}
+ if result>10{return result-1}
+ return result+1
+}
+func Serial(flag bool,n int64)int64{
+ if flag{n+=3}
+ if n<0{n=-n}
+ if n>9{n-=2}
+ return n
+}
+`,
+  "ops/fallback.go":`package ops
+func Cycle(n int64)int64{for n>0{n--};return n}
+func Both(a,b int64)int64{if a>b{return a}else{return b}}
+`,
+ }
+ aliases:=map[string]string{module:"region_live",module+"/ops":"ops"}
+ packages:=map[string]string{"main.go":module,"ops/regions.go":module+"/ops","ops/fallback.go":module+"/ops"}
+ typedIRReadableNamingCurrentCLIParity(t,typedIRReadableNamingParityFixture{
+  layout:"readable",source:source,aliases:aliases,packages:packages,
+  expectedStderr:"7 7 3 12 12 -9223372036854775807\n7 4 10 10 -9223372036854775808 1\n0 2\n",
+  verifySources:func(t *testing.T,readFile func(string,string)[]byte,plain,readable string){
+   t.Helper()
+   function:=func(raw []byte,name string)string{
+    marker:=regexp.MustCompile("(?m)^pub fn s_[0-9]+_g_"+regexp.QuoteMeta(name)+"\\(")
+    matches:=marker.FindAllIndex(raw,-1)
+    if len(matches)!=1{t.Fatalf("different actual generated region function %s",name)}
+    body:=string(raw[matches[0][0]:])
+    if next:=strings.Index(body,"\npub fn ");next>=0{body=body[:next]}
+    return body
+   }
+   old:=readFile(plain,"src/go/ops/regions.rs")
+   now:=readFile(readable,"src/go/ops/regions.rs")
+   for _,name:=range []string{"Branches","Serial"}{
+    before,after:=function(old,name),function(now,name)
+    if !strings.Contains(before,"match pc {")||strings.Contains(after,"match pc {")||
+     strings.Contains(after,"invalid Go IR program counter")||strings.Count(after,"if t_")!=3||
+     strings.Count(after,"} else {")!=3||readableLocalRawControl(after){
+     t.Fatalf("different actual default/structured general function %s: %s",name,after)
+    }
+   }
+   for _,name:=range []string{"Cycle","Both"}{
+    if !strings.Contains(function(readFile(plain,"src/go/ops/fallback.rs"),name),"match pc {")||
+     !strings.Contains(function(readFile(readable,"src/go/ops/fallback.rs"),name),"match pc {"){
+     t.Fatal("ordinary actual cycle/tail fallback dispatcher removed",name)
+    }
+   }
+   main:=readFile(readable,"src/go/main.rs")
+   for _,name:=range []string{"Branches","Serial","Cycle","Both"}{
     if !regexp.MustCompile("crate::ops::s_[0-9]+_g_"+regexp.QuoteMeta(name)+"\\b").Match(main){
      t.Fatal("actual combined package call marker missing",name)
     }

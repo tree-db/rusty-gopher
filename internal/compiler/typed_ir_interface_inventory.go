@@ -48,6 +48,7 @@ func typedIRInterfaceInventoryCloneInstruction(i IRInstr)IRInstr{
     out.Results=slices.Clone(i.Results)
     out.Places=slices.Clone(i.Places)
     out.FieldPath=slices.Clone(i.FieldPath)
+    out.SelectCases=slices.Clone(i.SelectCases)
     out.CompositeKeys=slices.Clone(i.CompositeKeys)
     for j,key:=range i.CompositeKeys{out.CompositeKeys[j]=slices.Clone(key)}
     return out
