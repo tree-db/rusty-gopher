@@ -66,6 +66,8 @@ type typedIRArchiveLocalIRInstruction struct {
     Token string `json:"token,omitempty"`
     ScalarConstant string `json:"scalar_constant,omitempty"`
     Instance IRInstanceID `json:"instance,omitempty"`
+    Callee IRValueID `json:"callee,omitempty"`
+    Spread bool `json:"spread,omitempty"`
     FieldPath []int `json:"field_path,omitempty"`
     Span typedIRArchiveLocalIRSpan `json:"span"`
 }
@@ -125,6 +127,7 @@ type typedIRArchiveDiagnosticLocalBodyReport struct {
     Jumps []typedIRArchiveLocalIRJump `json:"jumps,omitempty"`
     ReturnedReceiverDescriptors []typedIRArchiveLocalIRReturnedReceiverDescriptor `json:"returned_receiver_descriptors,omitempty"`
     Fragment *typedIRArchiveLocalFragmentObservation `json:"fragment,omitempty"`
+    EndianAppend *typedIRArchiveLocalEndianAppendReceipt `json:"endian_append,omitempty"`
 }
 
 // The same focused private graph can root either an original
@@ -288,6 +291,17 @@ func typedIRArchiveDiagnosticLocalBody(l *typedIRLoader,rows map[string]typedIRS
     for _,tuple:=range []*types.Tuple{sig.Params(),sig.Results()}{
         if tuple!=nil{for j:=0;j<tuple.Len();j++{localVars[tuple.At(j)]=true}}
     }
+    var endianAppend *typedIRArchiveFocusEndianAppendSource
+    if methodOwner==nil{
+        for _,edge:=range focus.Sites{
+            if edge.Site.Kind=="opaque_callable"&&(edge.Site.Receiver!=""||len(edge.Site.Selection)!=0){
+                var e error
+                endianAppend,e=typedIRArchiveFocusEndianAppendSourceFor(l,root,focus,sig,checkStock,budget)
+                if e!=nil{return fail(e.Error())}
+                break
+            }
+        }
+    }
     focusSites:=map[[2]int]typedIRArchiveDiagnosticFocusedCall{}
     for _,edge:=range focus.Sites{
         site:=edge.Site
@@ -298,7 +312,10 @@ func typedIRArchiveDiagnosticLocalBody(l *typedIRLoader,rows map[string]typedIRS
         }
         switch site.Kind{
         case "opaque_callable":
-            if edge.Boundary!="opaque_package"||site.Target!=""||site.Receiver!=""||len(site.Selection)!=0{return fail("local body requires direct canonical opaque stock call only")}
+            if edge.Boundary!="opaque_package"||site.Target!=""||
+                ((site.Receiver!=""||len(site.Selection)!=0)&&(endianAppend==nil||endianAppend.site!=[2]int{site.Start,site.End})){
+                return fail("local body requires direct canonical opaque stock call only")
+            }
         case "builtin","conversion":
             if site.Generic||edge.Boundary!=""{return fail("local body requires ordinary builtin or conversion")}
         default:return fail("local body has a non-ordinary focused call boundary")
@@ -469,6 +486,7 @@ func typedIRArchiveDiagnosticLocalBody(l *typedIRLoader,rows map[string]typedIRS
                 localConsts[v]=true
             }
         case *ast.SelectorExpr:
+            if endianAppend!=nil&&x==endianAppend.methodSelector{return true}
             if selection:=info.Selections[x];selection!=nil{
                 field,i,ok:=directReceiverField(x)
                 var indexed *typedIRArchiveFocusLocalIndexedField
@@ -490,6 +508,13 @@ func typedIRArchiveDiagnosticLocalBody(l *typedIRLoader,rows map[string]typedIRS
             edge,ok:=focusSites[key]
             if !ok||matched[key]{problem="different local focus call roster";return false};matched[key]=true
             obj,sel,generic,kind:=typedIRArchiveDiagnosticCallObject(info,x.Fun)
+            if endianAppend!=nil&&x==endianAppend.call{
+                id:=endianAppend.methodSelector.Sel
+                if obj!=endianAppend.method||sel!=endianAppend.selection||generic||kind!="direct_method"||
+                    callNames[id]!=nil||info.Uses[id]!=obj{problem="different exact focused canonical endian source call";return false}
+                callNames[id]=obj
+                return true
+            }
             if sel!=nil||generic!=edge.Site.Generic{problem="local body has method or different generic call site";return false}
             if kind=="conversion"{
                 if edge.Site.Kind!="conversion"{problem="different checked local conversion";return false}
@@ -543,13 +568,15 @@ func typedIRArchiveDiagnosticLocalBody(l *typedIRLoader,rows map[string]typedIRS
         obj:=info.Uses[id]
         switch v:=obj.(type){
         case *types.Var:
-            if v==sig.Recv(){if !receiverRead(id){problem="local body receiver escapes direct read profile"}}else if !localVars[v]&&fieldCalls[id]!=v{problem="local body references non-private variable"}
+            if v==sig.Recv(){if !receiverRead(id){problem="local body receiver escapes direct read profile"}}else if !localVars[v]&&fieldCalls[id]!=v&&
+                (endianAppend==nil||id!=endianAppend.endianValue.Sel||v!=endianAppend.endian){problem="local body references non-private variable"}
         case *types.Func,*types.Builtin:
             if callNames[id]!=obj{problem="local body references non-call function object"}
         case *types.Const:
             if v.Pkg()==nil{
                 if v.Parent()!=types.Universe||types.Universe.Lookup(v.Name())!=v{problem="local body references noncanonical predeclared constant"}
-            }else if !localConsts[v]&&!checkStock(v.Pkg()){problem="local body references non-stock package constant"}
+            }else if !localConsts[v]&&(endianAppend==nil||id!=endianAppend.lengthUse||v!=endianAppend.lengthConst)&&
+                !checkStock(v.Pkg()){problem="local body references non-stock package constant"}
         case *types.Nil:
             if v!=types.Universe.Lookup("nil"){problem="local body references noncanonical nil object"}
         case *types.TypeName:
@@ -593,6 +620,10 @@ func typedIRArchiveDiagnosticLocalBody(l *typedIRLoader,rows map[string]typedIRS
     for _,inst:=range graph.Instances(){
         if inst==nil||inst.InitOwner||inst.Manual!=nil{return fail("focused local graph acquired another source authority")}
         if !inst.External{if inst.Origin!=root.origin||inst.Decl!=root.decl{return fail("focused local graph acquired another body")}
+        }else if endianAppend!=nil&&inst.Origin==endianAppend.method{
+            if !checkStock(inst.Origin.Pkg())||len(inst.Args)!=0||!types.Identical(inst.Signature,inst.Origin.Type()){
+                return fail("different exact focused canonical endian graph instance")
+            }
         }else if inst.Origin==nil||!checkStock(inst.Origin.Pkg())||inst.Origin.Pkg().Scope().Lookup(inst.Origin.Name())!=inst.Origin{
             return fail("focused local graph acquired an unproved opaque call")
         }
@@ -613,6 +644,11 @@ func typedIRArchiveDiagnosticLocalBody(l *typedIRLoader,rows map[string]typedIRS
         result.frames[0]!=frame||frame.Decl!=root.decl||frame.Body!=root.decl.Body||(frame.Receiver!=0)!=(methodOwner!=nil)||frame.InitOwner||
         p.Entry!=0||len(p.InitPackages)!=0||p.Packages[1].InitFunction!=0{return fail("different actual locally verified root body")}
     if e:=typedIRFocusedLocalExtent(frame);e!=nil{return fail(e.Error())}
+    if endianAppend!=nil{
+        proof,e:=endianAppend.checkedIR(p,bindings,frame,budget)
+        if e!=nil{return fail(e.Error())}
+        out.EndianAppend=proof
+    }
     spanRow:=func(span IRSpan)(typedIRArchiveLocalIRSpan,error){
         if span.File==0{return typedIRArchiveLocalIRSpan{},nil}
         if span.File!=p.fileIDs[root.file]||span.Start<root.row.Start||span.End<span.Start||span.End>root.row.End{
@@ -852,6 +888,9 @@ func typedIRArchiveDiagnosticLocalBody(l *typedIRLoader,rows map[string]typedIRS
             out.Instructions++
             if out.Instructions>8192{return fail("focused local typed IR instruction extent exceeds bound")}
             kind:=typedIRArchiveLocalOpName(op.Op)
+            if endianAppend!=nil{
+                switch op.Op{case IRAppend:kind="append";case IRMethodRef:kind="method_ref"}
+            }
             out.Operations[kind]++
             display,name:="",""
             var e error
@@ -865,7 +904,10 @@ func typedIRArchiveDiagnosticLocalBody(l *typedIRLoader,rows map[string]typedIRS
             scalarConstant:=""
             var reportInstance IRInstanceID
             var reportField []int
-            if methodOwner!=nil{
+            var reportCallee IRValueID
+            reportSpread:=false
+            if endianAppend!=nil{reportCallee=op.Callee;reportSpread=op.Spread}
+            if methodOwner!=nil||endianAppend!=nil{
                 if op.Token!=token.ILLEGAL{tokenText=op.Token.String()}
                 if op.Op==IRConst&&op.Constant!=nil{
                     switch op.Constant.Kind(){
@@ -888,8 +930,24 @@ func typedIRArchiveDiagnosticLocalBody(l *typedIRLoader,rows map[string]typedIRS
             if e=budget.spendReceipt(len(op.Inputs)+len(op.Results)+len(op.Places)+len(reportField),kind,display,name,tokenText);e!=nil{return fail(e.Error())}
             out.InstructionRows=append(out.InstructionRows,typedIRArchiveLocalIRInstruction{Block:block.ID,Index:index,Op:kind,Type:display,
                 Symbol:op.Symbol,Name:name,Inputs:append([]IRValueID{},op.Inputs...),Results:append([]IRValueID{},op.Results...),
-                Places:append([]IRPlaceID{},op.Places...),BoundMask:op.BoundMask,Token:tokenText,ScalarConstant:scalarConstant,Instance:reportInstance,FieldPath:reportField,Span:span})
+                Places:append([]IRPlaceID{},op.Places...),BoundMask:op.BoundMask,Token:tokenText,ScalarConstant:scalarConstant,Instance:reportInstance,
+                Callee:reportCallee,Spread:reportSpread,FieldPath:reportField,Span:span})
             if op.Op!=IRCall{continue}
+            if endianAppend!=nil{
+                key:=[2]int{op.Span.Start,op.Span.End}
+                if key!=endianAppend.site||out.EndianAppend==nil||op.Callee!=out.EndianAppend.StockCallableValue||
+                    op.Span.File!=p.fileIDs[root.file]||len(out.Calls)!=0{return fail("different exact verified canonical endian call receipt")}
+                signature,e:=budget.typeText(endianAppend.bound);if e!=nil{return fail(e.Error())}
+                inputs,e:=typeNames(op.Inputs);if e!=nil{return fail(e.Error())}
+                results,e:=typeNames(op.Results);if e!=nil{return fail(e.Error())}
+                fs:=focusSites[key].Site
+                fields:=[]string{signature,fs.Owner,fs.Kind,fs.Invocation,fs.Target,fs.Package,fs.Name,fs.GoFile,fs.GoSHA256,fs.SHA256,fs.Receiver}
+                fields=append(fields,inputs...);fields=append(fields,results...)
+                if e=budget.spendReceipt(len(fs.Selection),fields...);e!=nil{return fail(e.Error())}
+                out.Calls=append(out.Calls,typedIRArchiveDiagnosticLocalBodyCall{Site:fs,Signature:signature,Inputs:inputs,Results:results,
+                    Instance:out.EndianAppend.StockInstance,TypeArgs:[]string{}})
+                continue
+            }
             if op.Symbol==0||int(op.Symbol)>=len(p.Symbols)||op.Callee!=0||op.Closure!=0||op.Receiver!=IRReceiverNone{return fail("focused local IR acquired indirect call")}
             if _,ok:=p.Symbols[op.Symbol].Object.(*types.Builtin);ok{continue}
             fn,ok:=p.Symbols[op.Symbol].Object.(*types.Func)
@@ -918,13 +976,13 @@ func typedIRArchiveDiagnosticLocalBody(l *typedIRLoader,rows map[string]typedIRS
             if e=budget.spendReceipt(0,fields...);e!=nil{return fail(e.Error())}
             out.Calls=append(out.Calls,typedIRArchiveDiagnosticLocalBodyCall{Site:fs,Signature:signature,Inputs:inputs,Results:results,Instance:actualInstance,TypeArgs:argNames})
         }
-        if methodOwner!=nil&&block.Term.Kind==IRJump{
+        if (methodOwner!=nil||endianAppend!=nil)&&block.Term.Kind==IRJump{
             span,e:=spanRow(block.Term.Span);if e!=nil{return fail(e.Error())}
             if len(block.Term.Inputs)!=0||len(block.Term.Targets)!=1{return fail("different verified local method jump")}
             if e=budget.spendReceipt(1);e!=nil{return fail(e.Error())}
             out.Jumps=append(out.Jumps,typedIRArchiveLocalIRJump{Block:block.ID,Target:block.Term.Targets[0],Span:span})
         }
-        if methodOwner!=nil&&block.Term.Kind==IRBranch{
+        if (methodOwner!=nil||endianAppend!=nil)&&block.Term.Kind==IRBranch{
             span,e:=spanRow(block.Term.Span);if e!=nil{return fail(e.Error())}
             if e=budget.spendReceipt(len(block.Term.Inputs)+len(block.Term.Targets));e!=nil{return fail(e.Error())}
             out.Branches=append(out.Branches,typedIRArchiveLocalIRBranch{Block:block.ID,Inputs:append([]IRValueID(nil),block.Term.Inputs...),Targets:append([]IRBlockID(nil),block.Term.Targets...),Span:span})
@@ -936,11 +994,13 @@ func typedIRArchiveDiagnosticLocalBody(l *typedIRLoader,rows map[string]typedIRS
                 UseResultSlots:block.Term.UseResultSlots,Span:span})
         }
     }
-    if len(seenCalls)!=len(stockCalls){return fail("incomplete verified local IR stock call inventory")}
+    if len(seenCalls)!=len(stockCalls)||(endianAppend!=nil&&len(out.Calls)!=1){return fail("incomplete verified local IR stock call inventory")}
     out.Blocks=len(frame.Blocks)-1;out.Values=len(frame.Values)-1;out.Places=len(frame.Places)-1
     out.Status="local_ir_checked"
     if fragment{
-        if methodOwner!=nil{
+        if endianAppend!=nil{
+            out.Fragment=&typedIRArchiveLocalFragmentObservation{Status:"refused",Failure:"focused endian append is verified local IR only"}
+        }else if methodOwner!=nil{
             if len(out.Calls)==0{
                 out.Fragment=typedIRObserveFocusedLocalMethodFragment(l,entries,p,bindings,frame,root,scope,out,budget)
             }else{
