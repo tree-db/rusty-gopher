@@ -1,0 +1,165 @@
+name: Original DB selected public two-key caller fresh real witness
+on:
+  pull_request:
+    paths:
+      - '.github/workflows/treedb-original-db-public-pair-live.yml'
+      - 'internal/compiler/typed_ir_owned_forwarded_factory_source.go'
+      - 'internal/compiler/typed_ir_owned_forwarded_factory_render.go'
+      - 'internal/compiler/typed_ir_owned_selected_public_caller.go'
+      - 'internal/compiler/typed_ir_owned_authored_factory_public_caller_source_test.go'
+      - 'internal/compiler/typed_ir_original_db_factory_source_test.go'
+      - 'internal/compiler/typed_ir_original_db_public_caller_source_test.go'
+      - 'internal/compiler/typed_ir_original_tree_iterator_valid_fresh_source_profile_test.go'
+      - 'scripts/verify/qualify-original-db-public-pair-live.py'
+      - 'testdata/typed_ir/treedb_original_db_public_pair_component/native_public_probe.go'
+      - 'testdata/typed_ir/treedb_original_db_public_pair_component/rust_public_main.rs'
+      - 'testdata/typed_ir/treedb_original_db_public_pair_component/reader_error_nil.rs'
+      - 'testdata/typed_ir/treedb_original_db_public_pair_component/hand_error_nil.rs'
+permissions:
+  contents: read
+  actions: read
+jobs:
+  checked_live:
+    name: Fresh selected public caller both two-key directional discrimination and exhaustion parity
+    if: ${{ github.head_ref == 'coverage/m-original-db-public-pair-live' && github.base_ref == 'frozen/m-original-db-public-pair-live-ee68' && github.event.pull_request.head.repo.full_name == github.repository }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 70
+    env:
+      GOENV: "off"
+      GOWORK: "off"
+      GOTOOLCHAIN: local
+      GOOS: linux
+      GOARCH: amd64
+      GOAMD64: v1
+      CGO_ENABLED: "0"
+      GOFLAGS: ""
+      GOEXPERIMENT: ""
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          persist-credentials: false
+          fetch-depth: 2
+      - name: Authenticate exact frozen event and distinct live source scope
+        shell: bash
+        env:
+          EVENT_HEAD: ${{ github.event.pull_request.head.sha }}
+          EVENT_BASE: ${{ github.event.pull_request.base.sha }}
+        run: |
+          set -euo pipefail
+          test "$EVENT_BASE" = ee68e3f8fd002df719fde698fd53fa778c0cd136
+          test "$(git --no-replace-objects rev-parse HEAD)" = "$GITHUB_SHA"
+          test "$(git --no-replace-objects rev-parse HEAD^1)" = "$EVENT_BASE"
+          test "$(git --no-replace-objects rev-parse HEAD^2)" = "$EVENT_HEAD"
+          test "$(git --no-replace-objects rev-parse "$EVENT_BASE^{tree}")" = de8e23acf16f3b0d136ab04c5eeb0a14ceee20f9
+          test "$(git --no-replace-objects rev-parse 'HEAD^{tree}')" = "$(git --no-replace-objects rev-parse "$EVENT_HEAD^{tree}")"
+          expected="$(printf '%s\n' \
+            .github/workflows/treedb-original-db-public-pair-live.yml \
+            internal/compiler/typed_ir_owned_forwarded_factory_source.go \
+            internal/compiler/typed_ir_owned_forwarded_factory_render.go \
+            internal/compiler/typed_ir_owned_selected_public_caller.go \
+            internal/compiler/typed_ir_owned_authored_factory_public_caller_source_test.go \
+            internal/compiler/typed_ir_original_db_factory_source_test.go \
+            internal/compiler/typed_ir_original_db_public_caller_source_test.go \
+            internal/compiler/typed_ir_original_tree_iterator_valid_fresh_source_profile_test.go \
+            scripts/verify/qualify-original-db-public-pair-live.py \
+            testdata/typed_ir/treedb_original_db_public_pair_component/native_public_probe.go \
+            testdata/typed_ir/treedb_original_db_public_pair_component/rust_public_main.rs \
+            testdata/typed_ir/treedb_original_db_public_pair_component/reader_error_nil.rs \
+            testdata/typed_ir/treedb_original_db_public_pair_component/hand_error_nil.rs | LC_ALL=C sort)"
+          test "$(git diff --name-only --no-renames "$EVENT_BASE" "$EVENT_HEAD" | LC_ALL=C sort)" = "$expected"
+          test -z "$(git status --porcelain --untracked-files=all)"
+          printf '%s\n' "$expected" | while IFS= read -r path; do
+            test "$(git hash-object -- "$path")" = "$(git rev-parse "$EVENT_HEAD:$path")"
+          done
+      - uses: ./.github/actions/toolchain
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          repository: tree-db/treedb
+          ref: 2981ed978647a4c197912596e2581eec663cd9fd
+          path: .ci-inputs/original-db-public-pair
+          persist-credentials: false
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          repository: minio/minlz-rs
+          ref: 46b55a4e86b79c6a11a69af23345277524996004
+          path: .ci-inputs/original-db-public-pair-minlz
+          persist-credentials: false
+      - name: Pin original and add exact one fresh checked public caller selector
+        working-directory: .ci-inputs/original-db-public-pair
+        env:
+          GOPROXY: https://proxy.golang.org
+          GONOPROXY: none
+          GOSUMDB: sum.golang.org
+          GOVCS: "*:off"
+          GOPRIVATE: ""
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = 2981ed978647a4c197912596e2581eec663cd9fd
+          test "$(git rev-parse 'HEAD^{tree}')" = 71db458e2a0bdf346cfcc62423a7fa4d40a7d608
+          test "$(git hash-object go.mod)" = 01d10380cb96f256d108836a4a5dce102752068d
+          test "$(git hash-object go.sum)" = fe7fef4db2959524b6e3cd89c721a31c540924ea
+          test -z "$(git status --porcelain --untracked-files=all)"
+          test ! -e cmd/rustygopher_source_author_valid
+          mkdir cmd/rustygopher_source_author_valid
+          cp "$GITHUB_WORKSPACE/testdata/typed_ir/treedb_original_db_public_pair_component/native_public_probe.go" cmd/rustygopher_source_author_valid/main.go
+          printf '%s  %s\n' 7a0a46d96feddfc19b43e7c9d27e1dc1cecee451b3faf9bcb2a348e9c4fb7fc2 cmd/rustygopher_source_author_valid/main.go | sha256sum --check --strict
+          test "$(git status --porcelain --untracked-files=all)" = '?? cmd/rustygopher_source_author_valid/main.go'
+          go list -mod=readonly -deps ./cmd/rustygopher_source_author_valid >/dev/null
+          test "$(git status --porcelain --untracked-files=all)" = '?? cmd/rustygopher_source_author_valid/main.go'
+      - name: Actual source-selected public caller, private factories and exact source custody
+        shell: bash
+        env:
+          GOPROXY: off
+          GONOPROXY: none
+          GOSUMDB: off
+          GOVCS: "*:off"
+          GOPRIVATE: ""
+          RUSTY_GOPHER_ORIGINAL_DB_FACTORY_CHECKED_SOURCE: "1"
+          RUSTY_GOPHER_ORIGINAL_DB_FACTORY_GENERATED_SOURCE: "1"
+          RUSTY_GOPHER_ORIGINAL_DB_FACTORY_PUBLIC_PROJECTION: "1"
+          RUSTY_GOPHER_ORIGINAL_DB_FACTORY_PUBLIC_CALLER: "1"
+          RUSTY_GOPHER_ORIGINAL_VALID_FRESH_SOURCE: ${{ github.workspace }}/.ci-inputs/original-db-public-pair
+          RUSTY_GOPHER_ORIGINAL_VALID_FRESH_PROOF: ${{ runner.temp }}/original-db-public-pair-owner-source
+        run: |
+          set -euo pipefail
+          go test -count=1 -json ./internal/compiler -run '^TestTypedIRActualOriginalIteratorValidFreshSourceProfile$' | tee "$RUNNER_TEMP/original-db-public-pair-source.jsonl"
+      - name: Acquire exact earlier approved frozen synthetic DB input only
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          archive="$RUNNER_TEMP/original-db-public-pair-writer.zip"
+          test ! -e "$archive"
+          curl --fail --location --silent --show-error --proto '=https' --proto-redir '=https' \
+            -H "Authorization: Bearer $GH_TOKEN" \
+            'https://api.github.com/repos/tree-db/rusty-gopher/actions/artifacts/17790590179/zip' -o "$archive"
+          test "$(wc -c < "$archive")" = 23347868
+          printf '%s  %s\n' 90b15a64a47f676f4ae3be940fef336cb9b2964acbdbce39c5e725b89998a9c6 "$archive" | sha256sum --check --strict
+      - name: New actual public native caller then exact selected Rust debug and release
+        shell: bash
+        run: |
+          set -euo pipefail
+          python3 -IB scripts/verify/qualify-original-db-public-pair-live.py \
+            --repo "$GITHUB_WORKSPACE" \
+            --original "$GITHUB_WORKSPACE/.ci-inputs/original-db-public-pair" \
+            --overlay "$RUNNER_TEMP/original-db-public-pair-owner-source" \
+            --minlz "$GITHUB_WORKSPACE/.ci-inputs/original-db-public-pair-minlz" \
+            --writer "$RUNNER_TEMP/original-db-public-pair-writer.zip" \
+            --source-json "$RUNNER_TEMP/original-db-public-pair-source.jsonl" \
+            --work "$RUNNER_TEMP/original db public pair work"
+      - name: Retain only fresh source custody/status/streams and actual linked source proofs
+        if: always()
+        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f
+        with:
+          name: original-db-public-pair-live
+          path: |
+            ${{ runner.temp }}/original-db-public-pair-source.jsonl
+            ${{ runner.temp }}/original-db-public-pair-owner-source/source-refusal.json
+            ${{ runner.temp }}/original-db-public-pair-owner-source/physical-source-overlay.json
+            ${{ runner.temp }}/original-db-public-pair-owner-source/source-authored-candidate-profile.json
+            ${{ runner.temp }}/original-db-public-pair-owner-source/source-authored-manifest.json
+            ${{ runner.temp }}/original-db-public-pair-owner-source/forwarded-factory-source.json
+            ${{ runner.temp }}/original-db-public-pair-owner-source/selected-public-caller-source.json
+            ${{ runner.temp }}/original db public pair work/proof/*
+          if-no-files-found: error

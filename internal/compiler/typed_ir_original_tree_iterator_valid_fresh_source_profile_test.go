@@ -31,7 +31,7 @@ func TestTypedIRActualOriginalIteratorValidFreshSourceProfile(t *testing.T){
     commandSource:="package main\n\nimport \"treedb.dev/readonly\"\n\nvar _ = readonly.Open\n\nfunc main() {}\n"
     publicCaller:=os.Getenv("RUSTY_GOPHER_ORIGINAL_DB_FACTORY_PUBLIC_CALLER")=="1"
     if publicCaller{
-        data,e:=os.ReadFile(filepath.Join("..","..","testdata/typed_ir/treedb_original_db_public_factory_caller_component/native_public_probe.go"))
+        data,e:=os.ReadFile(filepath.Join("..","..","testdata/typed_ir/treedb_original_db_public_pair_component/native_public_probe.go"))
         if e!=nil||typedIRManualDigest(data)!=typedIRActualPublicCallerNativeSHA{t.Fatal("different exact tracked fresh source caller selector",e)}
         commandSource=string(data)
     }

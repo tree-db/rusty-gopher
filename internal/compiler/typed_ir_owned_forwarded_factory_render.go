@@ -5,6 +5,7 @@ package compiler
 // owner, concrete class, retained bound, public interface box, or Go-error
 // identity. The separate non-Go lower symbols remain explicit obligations.
 import (
+    "bytes"
     "encoding/json"
     "fmt"
     "go/types"
@@ -23,7 +24,16 @@ type typedIROwnedForwardedFactoryRenderNames struct {
     LowerFactory string
 }
 
+// The caller must supply independently authorized prior manifest/library
+// pins, not hashes derived from the proposed replacement names.
+type typedIROwnedForwardedFactoryBinding struct {
+    Manifest, Library []byte
+    ManifestSHA256, LibrarySHA256 string
+}
+
 type typedIROwnedForwardedFactoryRendered struct {
+    PriorManifestSHA256 string `json:"prior_manifest_sha256"`
+    PriorLibrarySHA256 string `json:"prior_library_sha256"`
     Checked *typedIROwnedForwardedFactoryCandidate `json:"checked_source"`
     PriorSource typedIROwnedV11AdapterSpec `json:"prior_source"`
     PriorDescriptor typedIROwnedArchiveLibraryOperation `json:"prior_descriptor"`
@@ -43,7 +53,7 @@ type typedIROwnedForwardedFactoryRendered struct {
 
 func typedIROwnedForwardedFactoryRenderFor(p *IRProgram,contract *typedIROwnedLifecycleContract,closed string,
     errorRoot,field *types.Var,lower *types.Func,prior typedIROwnedV11AdapterSpec,descriptor typedIROwnedArchiveLibraryOperation,
-    rootSpec typedIROwnedV7RootSpec,names typedIROwnedForwardedFactoryRenderNames)(*typedIROwnedForwardedFactoryRendered,error){
+    rootSpec typedIROwnedV7RootSpec,names typedIROwnedForwardedFactoryRenderNames,binding typedIROwnedForwardedFactoryBinding)(*typedIROwnedForwardedFactoryRendered,error){
     fail:=func(reason string)(*typedIROwnedForwardedFactoryRendered,error){return nil,fmt.Errorf("unproved checked factory private render: %s",reason)}
     source,err:=typedIROwnedForwardedFactorySourceFor(p,contract,closed,errorRoot,field,lower)
     if err!=nil{return nil,err}
@@ -53,6 +63,41 @@ func typedIROwnedForwardedFactoryRenderFor(p *IRProgram,contract *typedIROwnedLi
         descriptor.StateAccess!="owner_read_derive"||len(prior.ByteInputs)!=2||names.LowerFactory!=descriptor.Hand{
         return fail("exact prior checked factory source/descriptor and retained bound contract")
     }
+    if !typedIRManualCanonicalDigest(binding.ManifestSHA256)||!typedIRManualCanonicalDigest(binding.LibrarySHA256)||
+        typedIRManualDigest(binding.Manifest)!=binding.ManifestSHA256||typedIRManualDigest(binding.Library)!=binding.LibrarySHA256{return fail("independently authorized prior source and library bytes")}
+    original,err:=typedIROwnedV11Decode(binding.Manifest);if err!=nil{return nil,err}
+    fresh,err:=typedIROwnedV11Decode(binding.Manifest);if err!=nil{return nil,err}
+    fresh,report:=typedIROwnedV11Author(p,fresh)
+    if report==nil||len(report.Refusals)!=0||!reflect.DeepEqual(original,fresh){return fail("exact complete reauthored prior source manifest")}
+    canonical,err:=json.MarshalIndent(fresh,"","  ");if err!=nil{return nil,err}
+    canonical=append(canonical,'\n')
+    if !bytes.Equal(canonical,binding.Manifest){return fail("exact canonical authored source bytes")}
+    library,err:=typedIROwnedArchiveLibraryDecode(binding.Library);if err!=nil{return nil,err}
+    if library.ResourceManifestSHA256!=binding.ManifestSHA256{return fail("exact authorized prior library manifest binding")}
+    // Require the complete authorized hand descriptor correspondence, not
+    // merely the selected declaration's identically spelled row.
+    authoredRows:=map[string]typedIROwnedV11AdapterSpec{}
+    for _,row:=range original.Adapters{if row.Hand!=""{authoredRows[row.ID]=row}}
+    if len(authoredRows)!=len(library.Operations){return fail("complete authorized hand descriptor roster")}
+    for _,row:=range library.Operations{
+        a,ok:=authoredRows[row.Declaration]
+        if !ok||a.Hand!=row.Hand||a.ABISHA256!=row.ABISHA256||!typedIROwnedArchiveLibraryOperationMode(a,row.StateAccess){return fail("actual authorized hand mode and ABI roster")}
+    }
+    // The independently authorized resource hand asset owns this module.
+    // An identically spelled operation in another module is not a match.
+    selectedModule:=""
+    for _,asset:=range original.HandAssets{
+        if asset.RustFile==original.Resource.RustFile&&asset.RustSHA256==original.Resource.RustSHA256{
+            if selectedModule!=""{return fail("unique authorized resource hand module")}
+            selectedModule=asset.Module
+        }
+    }
+    if selectedModule==""||names.HandModule!=selectedModule{return fail("actual independently authorized hand module")}
+    priorRows,descriptorRows,rootRows:=0,0,0
+    for _,row:=range original.Adapters{if row.ID==source.Declaration{if !reflect.DeepEqual(row,prior){return fail("actual authorized prior source row")};priorRows++}}
+    for _,row:=range library.Operations{if row.Declaration==source.Declaration{if row!=descriptor{return fail("actual authorized prior hand descriptor")};descriptorRows++}}
+    for _,row:=range original.ErrorRoots{if row.Variable==rootSpec.Variable{if row!=rootSpec{return fail("actual authorized prior error root")};rootRows++}}
+    if priorRows!=1||descriptorRows!=1||rootRows!=1{return fail("unique authorized prior source, hand and root rows")}
     now,decl,err:=typedIROwnedV11CheckedOperation(p,contract.Owner,contract.Derived,prior)
     if err!=nil{return nil,err}
     if decl==nil||decl.origin!=contract.Origin||!reflect.DeepEqual(now,prior){return fail("actual recomputed prior source operation")}
@@ -81,14 +126,14 @@ func typedIROwnedForwardedFactoryRenderFor(p *IRProgram,contract *typedIROwnedLi
     // These independently bound, non-Go class and lower inputs remain
     // separate from the checked original source declaration.
     classABI,err:=digest("go2rust-forwarded-factory-class-observer/v1",source.Factory.RootGate.GuardSHA256,
-        source.Factory.RootGate.RootMethod,source.Factory.ExcludedClassValue,source.Factory.SelectedConcrete,
+        source.Factory.RootGate.RootMethod,source.CandidateABI,source.Factory.ExcludedClassValue,source.Factory.SelectedConcrete,
         source.Factory.Inventory.ConcreteAlternatives,hand+names.SelectedClassObserver)
     if err!=nil{return nil,err}
     lowerABI,err:=digest("go2rust-forwarded-factory-selected-lower/v1",prior.ABISHA256,source.ForwardedDeclaration,
         source.ForwardedBodySHA256,source.Factory.SelectedConcrete,prior.ByteInputs,descriptor,hand+names.LowerFactory,classABI)
     if err!=nil{return nil,err}
     generatedABI,err:=digest("go2rust-forwarded-factory-private-render/v1",source.CandidateABI,source.PublicInterface,
-        source.Factory.SelectedConcrete,prior.ABISHA256,rootSpec,names,guardABI,classABI,lowerABI)
+        source.Factory.SelectedConcrete,prior.ABISHA256,rootSpec,names,guardABI,classABI,lowerABI,binding.ManifestSHA256,binding.LibrarySHA256)
     if err!=nil{return nil,err}
     seen:=map[string]bool{}
     for _,abi:=range []string{prior.ABISHA256,source.SourceABI,source.CandidateABI,guardABI,classABI,lowerABI,generatedABI}{
@@ -119,7 +164,7 @@ func typedIROwnedForwardedFactoryRenderFor(p *IRProgram,contract *typedIROwnedLi
         hand+names.SelectedClassObserver,prior.ByteInputs[0].Maximum,prior.ByteInputs[1].Maximum,hand+names.LowerFactory)
     if strings.Count(body,hand+names.LowerFactory+"(")!=1{return fail("one exact source-selected lower invocation")}
     if err=p.checkSourceSnapshot();err!=nil{return nil,err}
-    return &typedIROwnedForwardedFactoryRendered{Checked:source,PriorSource:prior,PriorDescriptor:descriptor,
+    return &typedIROwnedForwardedFactoryRendered{Checked:source,PriorSource:prior,PriorDescriptor:descriptor,PriorManifestSHA256:binding.ManifestSHA256,PriorLibrarySHA256:binding.LibrarySHA256,
         OriginalErrorRoot:rootSpec,Names:names,GeneratedABI:generatedABI,ClosedObservationABI:guardABI,
         ClassObservationABI:classABI,SelectedLowerABI:lowerABI,Rust:body,NeedsIndependentRetainedFreshBoundAdmission:true,
         NeedsIndependentPublicInterfaceBox:true,NeedsIndependentOriginalErrorIdentity:true,NeedsIndependentLiveOwnerAndClass:true},nil

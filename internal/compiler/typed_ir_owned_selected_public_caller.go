@@ -8,6 +8,7 @@ import (
     "go/ast"
     "go/token"
     "go/types"
+    "strings"
 )
 
 type typedIROwnedSelectedPublicCallerRoles struct {
@@ -22,8 +23,10 @@ type typedIROwnedSelectedPublicCallerSource struct {
     PublicInterface string `json:"public_interface"`
     SelectedConcrete string `json:"selected_concrete"`
     Members []typedIROwnedV11InterfaceMember `json:"members"`
+    Samples int `json:"samples"`
     ErrorField string `json:"error_field"`
     ErrorOrdinal int `json:"error_ordinal"`
+    ErrorNilSnapshotABI string `json:"error_nil_snapshot_abi"`
     CallerABI string `json:"caller_abi"`
     NeedsIndependentLiveSelectedClass bool `json:"needs_independent_live_selected_class"`
     NeedsIndependentMemberImplementations bool `json:"needs_independent_member_implementations"`
@@ -60,10 +63,13 @@ func typedIROwnedSelectedPublicCallerFor(p *IRProgram,manifest typedIROwnedV11Ma
     sig,ok:=origin.Type().(*types.Signature)
     bs:=types.NewSlice(types.Typ[types.Uint8]);boolean:=types.Typ[types.Bool]
     if row.origin!=origin||row.Generic||!ok||sig.Recv()!=nil||sig.Variadic()||sig.Params().Len()!=1||
-        !types.Identical(sig.Params().At(0).Type(),roster.target)||sig.Results().Len()!=4||
-        !types.Identical(sig.Results().At(0).Type(),boolean)||!types.Identical(sig.Results().At(1).Type(),bs)||
-        !types.Identical(sig.Results().At(2).Type(),boolean)||!types.Identical(sig.Results().At(3).Type(),boolean)||
-        len(decl.Body.List)!=4{return fail("exact local checked public caller signature and body")}
+        !types.Identical(sig.Params().At(0).Type(),roster.target){return fail("exact local checked public caller signature")}
+    samples:=(sig.Results().Len()-2)/2
+    if (samples!=1&&samples!=2)||sig.Results().Len()!=2*samples+2||len(decl.Body.List)!=3*samples+1||
+        !types.Identical(sig.Results().At(2*samples).Type(),boolean)||!types.Identical(sig.Results().At(2*samples+1).Type(),boolean){
+        return fail("exact bounded one or two local public caller sample signature and body")
+    }
+    for j:=0;j<samples;j++{if !types.Identical(sig.Results().At(2*j).Type(),boolean)||!types.Identical(sig.Results().At(2*j+1).Type(),bs){return fail("exact checked sampled bool/owned bytes result pair")}}
     recv:=sig.Params().At(0)
     callFor:=func(expr ast.Expr,role string,args int)(*ast.CallExpr,bool){
         call,ok:=ast.Unparen(expr).(*ast.CallExpr)
@@ -82,16 +88,24 @@ func typedIROwnedSelectedPublicCallerFor(p *IRProgram,manifest typedIROwnedV11Ma
         c,ok:=callFor(a.Rhs[0],role,args)
         return v,c,ok&&types.Identical(pkg.Info.TypeOf(c),result)
     }
-    initial,_,ok:=bind(decl.Body.List[0],roles.Valid,boolean,0);if !ok{return fail("actual first validity sample")}
-    owned,copyCall,ok:=bind(decl.Body.List[1],roles.Copy,bs,1)
-    if !ok||owned==initial||!isNil(copyCall.Args[0]){return fail("actual nil destination owned copy")}
-    advance,ok:=decl.Body.List[2].(*ast.ExprStmt);if !ok{return fail("actual direct discarded advance")}
-    if _,ok=callFor(advance.X,roles.Advance,0);!ok{return fail("actual direct discarded advance")}
-    ret,ok:=decl.Body.List[3].(*ast.ReturnStmt)
-    if !ok||len(ret.Results)!=4||!typedIROwnedLifecycleLocal(pkg.Info,ret.Results[0],initial)||
-        !typedIROwnedLifecycleLocal(pkg.Info,ret.Results[1],owned){return fail("actual original saved local return order")}
-    after,ok:=callFor(ret.Results[2],roles.Valid,0);if !ok||!types.Identical(pkg.Info.TypeOf(after),boolean){return fail("actual post-advance validity")}
-    cmp,ok:=ast.Unparen(ret.Results[3]).(*ast.BinaryExpr)
+    saved:=[]*types.Var{}
+    used:=map[*types.Var]bool{}
+    for j:=0;j<samples;j++{
+        initial,_,ok:=bind(decl.Body.List[3*j],roles.Valid,boolean,0)
+        if !ok||used[initial]{return fail("actual ordered validity sample")}
+        used[initial]=true
+        owned,copyCall,ok:=bind(decl.Body.List[3*j+1],roles.Copy,bs,1)
+        if !ok||used[owned]||!isNil(copyCall.Args[0]){return fail("actual ordered nil destination owned copy")}
+        used[owned]=true
+        advance,ok:=decl.Body.List[3*j+2].(*ast.ExprStmt);if !ok{return fail("actual direct discarded advance")}
+        if _,ok=callFor(advance.X,roles.Advance,0);!ok{return fail("actual direct discarded advance")}
+        saved=append(saved,initial,owned)
+    }
+    ret,ok:=decl.Body.List[3*samples].(*ast.ReturnStmt)
+    if !ok||len(ret.Results)!=len(saved)+2{return fail("actual original saved local return roster")}
+    for j,v:=range saved{if !typedIROwnedLifecycleLocal(pkg.Info,ret.Results[j],v){return fail("actual original saved local return order")}}
+    after,ok:=callFor(ret.Results[len(saved)],roles.Valid,0);if !ok||!types.Identical(pkg.Info.TypeOf(after),boolean){return fail("actual post-advance validity")}
+    cmp,ok:=ast.Unparen(ret.Results[len(saved)+1]).(*ast.BinaryExpr)
     if !ok||cmp.Op!=token.EQL||!isNil(cmp.Y){return fail("actual error-interface nil-only comparison")}
     ecall,ok:=callFor(cmp.X,roles.Error,0);if !ok||!types.Identical(pkg.Info.TypeOf(ecall),types.Universe.Lookup("error").Type()){return fail("actual error member")}
     // A nil-only observation is tied to the selected concrete Error
@@ -112,33 +126,59 @@ func typedIROwnedSelectedPublicCallerFor(p *IRProgram,manifest typedIROwnedV11Ma
     if !ok||!recOK||ordinal<0||ordinal>=record.NumFields()||record.Field(ordinal)!=field||
         !types.Identical(field.Type(),types.Universe.Lookup("error").Type()){return fail("exact selected concrete error field object")}
     out:=&typedIROwnedSelectedPublicCallerSource{Declaration:row.ID,DeclarationSHA256:row.DeclarationSHA256,BodySHA256:row.BodySHA256,
-        GoSHA256:row.GoSHA256,PublicInterface:roster.Target.ID,SelectedConcrete:roster.Child.ID,Members:source,ErrorField:field.Name(),ErrorOrdinal:ordinal,
+        GoSHA256:row.GoSHA256,PublicInterface:roster.Target.ID,SelectedConcrete:roster.Child.ID,Members:source,Samples:samples,ErrorField:field.Name(),ErrorOrdinal:ordinal,
         NeedsIndependentLiveSelectedClass:true,NeedsIndependentMemberImplementations:true,NeedsIndependentErrorNilObservation:true}
-    raw,err:=json.Marshal([]any{"go2rust-checked-selected-public-caller/v1",out.Declaration,out.DeclarationSHA256,out.BodySHA256,
-        out.PublicInterface,out.SelectedConcrete,out.Members,out.ErrorField,out.ErrorOrdinal})
+    observer,err:=json.Marshal([]any{"go2rust-private-error-interface-nil-observation/v1",out.SelectedConcrete,
+        source[3].ConcreteID,source[3].ABISHA256,source[3].Source.BodySHA256,out.ErrorField,out.ErrorOrdinal,"checked_read->Outcome<bool>"})
+    if err!=nil{return nil,err};out.ErrorNilSnapshotABI=typedIRManualDigest(observer)
+    parts:=[]any{"go2rust-checked-selected-public-caller/v2",out.Declaration,out.DeclarationSHA256,out.BodySHA256,
+        out.PublicInterface,out.SelectedConcrete,out.Members,out.ErrorField,out.ErrorOrdinal,out.ErrorNilSnapshotABI}
+    if samples==2{parts[0]="go2rust-checked-selected-public-caller/v3";parts=append(parts,samples)}
+    raw,err:=json.Marshal(parts)
     if err!=nil{return nil,err};out.CallerABI=typedIRManualDigest(raw)
     if err=p.checkSourceSnapshot();err!=nil{return nil,err}
     return out,nil
 }
 
+// An independently authorized private observer role is separate from the
+// source comparison ABI and later physical provider/effect admission.
+type typedIROwnedSelectedPublicErrorNilBinding struct {
+    SourceABI string
+    QualifiedSymbol string
+}
+
+func typedIROwnedSelectedPublicErrorNilBindingSHA(b typedIROwnedSelectedPublicErrorNilBinding)(string,error){
+    raw,err:=json.Marshal([]any{"go2rust-private-error-nil-observer-binding/v1",b.SourceABI,b.QualifiedSymbol})
+    if err!=nil{return "",err};return typedIRManualDigest(raw),nil
+}
+
 type typedIROwnedSelectedPublicRenderNames struct {
     ChildModule, IteratorModule, HandModule string
-    ValidWrapper, CopyWrapper, AdvanceHand, ErrorHand string
+    ValidWrapper, CopyWrapper, AdvanceHand, ErrorNilObserver string
 }
 
 // This rendering is only a private selected-successful-child carrier;
 // it has no nil/dynamic equality/type assertion/escape or general method
 // table. The caller and selected child must be independently admitted.
-func typedIROwnedSelectedPublicCallerRust(s *typedIROwnedSelectedPublicCallerSource,n typedIROwnedSelectedPublicRenderNames)(string,error){
+func typedIROwnedSelectedPublicCallerRust(s *typedIROwnedSelectedPublicCallerSource,n typedIROwnedSelectedPublicRenderNames,binding typedIROwnedSelectedPublicErrorNilBinding,authorizedBindingSHA string)(string,error){
     fail:=func()(string,error){return "",fmt.Errorf("unproved private selected public caller rendering")}
     if s==nil||s.GeneralInterfaceBox||!s.NeedsIndependentLiveSelectedClass||!s.NeedsIndependentMemberImplementations||
-        !s.NeedsIndependentErrorNilObservation||len(s.Members)!=4{return fail()}
-    for _,v:=range []string{n.ChildModule,n.IteratorModule,n.HandModule,n.ValidWrapper,n.CopyWrapper,n.AdvanceHand,n.ErrorHand}{
+        !s.NeedsIndependentErrorNilObservation||!typedIRManualCanonicalDigest(binding.SourceABI)||binding.SourceABI!=s.ErrorNilSnapshotABI||!typedIRManualCanonicalDigest(authorizedBindingSHA)||len(s.Members)!=4||(s.Samples!=1&&s.Samples!=2){return fail()}
+    for _,v:=range []string{n.ChildModule,n.IteratorModule,n.HandModule,n.ValidWrapper,n.CopyWrapper,n.AdvanceHand,n.ErrorNilObserver}{
         if !typedIROwnedLifecycleRustIdent(v){return fail()}
     }
     if n.ChildModule==n.IteratorModule||n.ChildModule==n.HandModule||n.IteratorModule==n.HandModule||
-        n.ValidWrapper==n.CopyWrapper||n.AdvanceHand==n.ErrorHand{return fail()}
-    return fmt.Sprintf(`use crate::%s::Child;
+        n.ValidWrapper==n.CopyWrapper||n.AdvanceHand==n.ErrorNilObserver{return fail()}
+    // The expected binding digest must come from the independently
+    // authorized source/provider receipt, not proposed replacement names.
+    actualBindingSHA,err:=typedIROwnedSelectedPublicErrorNilBindingSHA(binding)
+    if err!=nil{return "",err}
+    if actualBindingSHA!=authorizedBindingSHA||binding.QualifiedSymbol!="crate::"+n.HandModule+"::"+n.ErrorNilObserver{return fail()}
+    var resultTypes []string
+    for j:=0;j<s.Samples;j++{resultTypes=append(resultTypes,"bool","Slice<u8>")}
+    resultTypes=append(resultTypes,"bool","bool")
+    var out strings.Builder
+    fmt.Fprintf(&out,`use crate::%s::Child;
 use crate::generated_resource::RootRole;
 use crate::go_memory::Slice;
 use crate::go_native_owned_resource_lifecycle::{Outcome,ReceiverErrorPolicy,checked_derived_read,checked_derived_write};
@@ -151,13 +191,19 @@ fn policy() -> ReceiverErrorPolicy<RootRole> { ReceiverErrorPolicy { nil: None, 
 fn unproved<T>() -> Outcome<T, RootRole> {
     Outcome::Unsupported(LocalResourceOperationFault::Unsupported("unselected source error role in selected public caller"))
 }
-pub(crate) fn observe_public(it: &SelectedPublic, classes: &[usize]) -> Outcome<(bool, Slice<u8>, bool, bool), RootRole> {
-    let initial = match crate::%s::%s(&it.child) {
+pub(crate) fn observe_public(it: &SelectedPublic, classes: &[usize]) -> Outcome<(%s), RootRole> {
+`,n.ChildModule,strings.Join(resultTypes,", "))
+    locals:=[]string{}
+    for j:=0;j<s.Samples;j++{
+        initial,key:="initial","key"
+        if s.Samples==2{initial=fmt.Sprintf("initial%d",j);key=fmt.Sprintf("key%d",j)}
+        locals=append(locals,initial,key)
+        fmt.Fprintf(&out,`    let %s = match crate::%s::%s(&it.child) {
         Outcome::Success(value) => value,
         Outcome::SourceError(_) => return unproved(),
         Outcome::Unsupported(fault) => return Outcome::Unsupported(fault),
     };
-    let key = match crate::%s::%s(&it.child, Slice::default(), classes) {
+    let %s = match crate::%s::%s(&it.child, Slice::default(), classes) {
         Outcome::Success(value) => value,
         Outcome::SourceError(_) => return unproved(),
         Outcome::Unsupported(fault) => return Outcome::Unsupported(fault),
@@ -167,18 +213,20 @@ pub(crate) fn observe_public(it: &SelectedPublic, classes: &[usize]) -> Outcome<
         Outcome::SourceError(_) => return unproved(),
         Outcome::Unsupported(fault) => return Outcome::Unsupported(fault),
     }
-    let after = match crate::%s::%s(&it.child) {
+`,initial,n.IteratorModule,n.ValidWrapper,key,n.IteratorModule,n.CopyWrapper,n.HandModule,n.AdvanceHand)
+    }
+    fmt.Fprintf(&out,`    let after = match crate::%s::%s(&it.child) {
         Outcome::Success(value) => value,
         Outcome::SourceError(_) => return unproved(),
         Outcome::Unsupported(fault) => return Outcome::Unsupported(fault),
     };
     let error_nil = match checked_derived_read(&it.child, policy(), policy(), crate::%s::%s) {
-        Outcome::Success(()) => true,
+        Outcome::Success(value) => value,
         Outcome::SourceError(_) => return unproved(),
         Outcome::Unsupported(fault) => return Outcome::Unsupported(fault),
     };
-    Outcome::Success((initial, key, after, error_nil))
+    Outcome::Success((%s, after, error_nil))
 }
-`,n.ChildModule,n.IteratorModule,n.ValidWrapper,n.IteratorModule,n.CopyWrapper,n.HandModule,n.AdvanceHand,
-        n.IteratorModule,n.ValidWrapper,n.HandModule,n.ErrorHand),nil
+`,n.IteratorModule,n.ValidWrapper,n.HandModule,n.ErrorNilObserver,strings.Join(locals,", "))
+    return out.String(),nil
 }

@@ -9,7 +9,7 @@ import (
     "strings"
 )
 
-const typedIRActualPublicCallerNativeSHA = "a74a6a6ddb9be3b737b448fce558e39f9cc69cf9653ce515d0850c04f40c9e8e"
+const typedIRActualPublicCallerNativeSHA = "7a0a46d96feddfc19b43e7c9d27e1dc1cecee451b3faf9bcb2a348e9c4fb7fc2"
 
 type typedIRActualPublicCallerEvidence struct {
     Source *typedIROwnedSelectedPublicCallerSource `json:"source"`
@@ -18,6 +18,8 @@ type typedIRActualPublicCallerEvidence struct {
     AuthoredManifestSHA256 string `json:"authored_manifest_sha256"`
     FactoryProjectionABIs []string `json:"factory_projection_abis"`
     ValidABI string `json:"valid_abi"`
+    ErrorNilQualifiedSymbol string `json:"error_nil_qualified_symbol"`
+    ErrorNilBindingSHA256 string `json:"error_nil_binding_sha256"`
     Rust string `json:"rust"`
     RustSHA256 string `json:"rust_sha256"`
     GeneralInterfaceBox bool `json:"general_interface_box"`
@@ -47,10 +49,10 @@ func typedIRActualOriginalPublicCallerSource(p *IRProgram,profile *typedIROwnedB
     checked,err:=typedIROwnedSelectedPublicCallerFor(p,profile.AuthoredSource,origin,roles)
     if err!=nil{return nil,err}
     if checked.GoSHA256!=typedIRActualPublicCallerNativeSHA||
-        checked.DeclarationSHA256!="1c8805f0d62b8831fc5eca55ae11f45a418fcccfe715c034f572167de394ad68"||
-        checked.BodySHA256!="779f6998d502ad5ef2dde240d48f73cea98bd4cff83d049077863a8ebad6fa7e"||
+        checked.DeclarationSHA256!="6a6b15a061dfd0f0f65e5b05fabbcdb627165f75f20410f43fbbaa90b99f0397"||
+        checked.BodySHA256!="146811605a9f9c0d30316bbab09e6b986749305d07c5be0a0172bad63fc00200"||
         checked.PublicInterface!="treedb.dev/engine/iterator#Iterator"||checked.SelectedConcrete!="treedb.dev/internal/tree#Iterator"||
-        checked.ErrorField!="err"||checked.ErrorOrdinal!=12||checked.GeneralInterfaceBox||
+        checked.Samples!=2||!typedIRManualCanonicalDigest(checked.ErrorNilSnapshotABI)||checked.ErrorNilSnapshotABI==checked.Members[3].ABISHA256||checked.ErrorField!="err"||checked.ErrorOrdinal!=12||checked.GeneralInterfaceBox||
         checked.ErrorField!=profile.Candidate.Generated.ErrorField||checked.ErrorOrdinal!=profile.Candidate.Generated.ErrorOrdinal{return fail("exact actual caller source and selected error-nil field")}
     projectionABIs:=[]string{}
     for _,r:=range factories{
@@ -101,11 +103,17 @@ func typedIRActualOriginalPublicCallerSource(p *IRProgram,profile *typedIROwnedB
         copy.SnapshotABI!="c9c4b6a358d3e0ccbbbbf4fd505bfd6047a8823b9f7a90cb2d96aaf2025b936a"||
         typedIRManualDigest([]byte(copy.Rust))!="7b2885e57df2fad922e4432333e8afd3d76607876e978481501b79d1b4134604"||
         !copy.NeedsIndependentLiveOwnerSnapshot||!copy.NeedsQualifiedByteGrowth||copy.NeedsIndependentLowerEffectAdmission{return fail("exact prior checked original generated KeyCopy and independent lower")}
-    names:=typedIROwnedSelectedPublicRenderNames{"original_readonly","original_iterator","hand_operations","generated_iterator_valid","generated_iterator_key_copy","next","error"}
-    rust,err:=typedIROwnedSelectedPublicCallerRust(checked,names);if err!=nil{return nil,err}
-    if typedIRManualDigest([]byte(rust))!="965049df6a2aa41442b88bca75ccd350b15f42155a570fe782fbea786fc162e0"||strings.Count(rust,"generated_iterator_valid(&it.child)")!=2||!strings.Contains(rust,"generated_iterator_key_copy(&it.child, Slice::default(), classes)")||
+    names:=typedIROwnedSelectedPublicRenderNames{"original_readonly","original_iterator","hand_operations","generated_iterator_valid","generated_iterator_key_copy","next","observe_error_nil"}
+    // Authored independent role for the exact physically pinned new lower
+    // observation; it is not derived from the proposed names.
+    binding:=typedIROwnedSelectedPublicErrorNilBinding{SourceABI:checked.ErrorNilSnapshotABI,QualifiedSymbol:"crate::hand_operations::observe_error_nil"}
+    bindingSHA,err:=typedIROwnedSelectedPublicErrorNilBindingSHA(binding);if err!=nil{return nil,err}
+    rust,err:=typedIROwnedSelectedPublicCallerRust(checked,names,binding,bindingSHA);if err!=nil{return nil,err}
+    wrongNames:=names;wrongNames.ErrorNilObserver="error"
+    if got,e:=typedIROwnedSelectedPublicCallerRust(checked,wrongNames,binding,bindingSHA);e==nil||got!=""{return fail("unbound wrong qualified bool observer")}
+    if typedIRManualDigest([]byte(rust))!="e66154195f108f92e349561a1afe123be7f6eafbac054a82106175b02b735576"||strings.Count(rust,"generated_iterator_valid(&it.child)")!=3||strings.Count(rust,"generated_iterator_key_copy(&it.child, Slice::default(), classes)")!=2||
         !strings.Contains(rust,"checked_derived_write(&it.child, policy(), policy(), crate::hand_operations::next)")||
-        !strings.Contains(rust,"checked_derived_read(&it.child, policy(), policy(), crate::hand_operations::error)")||
+        !strings.Contains(rust,"checked_derived_read(&it.child, policy(), policy(), crate::hand_operations::observe_error_nil)")||
         strings.Contains(rust,"InterfaceValue")||strings.Contains(rust,"dyn "){return fail("different private selected-only emitted local caller")}
     wrong:=roles;wrong.Copy="ValueCopy"
     if got,e:=typedIROwnedSelectedPublicCallerFor(p,profile.AuthoredSource,origin,wrong);e==nil||got!=nil{return fail("same-signature wrong public copy member")}
@@ -117,6 +125,6 @@ func typedIRActualOriginalPublicCallerSource(p *IRProgram,profile *typedIROwnedB
     restored,err:=typedIROwnedSelectedPublicCallerFor(p,profile.AuthoredSource,origin,roles)
     if err!=nil||!reflect.DeepEqual(checked,restored){return fail("different restored actual caller source")}
     evidence:=typedIRActualPublicCallerEvidence{Source:checked,KeyCopy:copy,PriorDescriptorSHA256:librarySHA,AuthoredManifestSHA256:profile.AuthoredSourceSHA256,
-        FactoryProjectionABIs:projectionABIs,ValidABI:valid.GeneratedABI,Rust:rust,RustSHA256:typedIRManualDigest([]byte(rust))}
+        FactoryProjectionABIs:projectionABIs,ValidABI:valid.GeneratedABI,ErrorNilQualifiedSymbol:binding.QualifiedSymbol,ErrorNilBindingSHA256:bindingSHA,Rust:rust,RustSHA256:typedIRManualDigest([]byte(rust))}
     return json.Marshal(evidence)
 }
