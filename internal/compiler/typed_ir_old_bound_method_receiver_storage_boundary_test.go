@@ -82,7 +82,22 @@ func main(){
    if !ok||currentSample.Op!=IRLoad||len(currentSample.Places)!=1||currentSample.Places[0]!=sample.Places[0]{t.Fatal("actual sample producer changed unexpectedly")}
    s:=&typedIRExplicitReceiverStorage{b:b,p:p,f:entry,index:ix,source:ix.base.source,
     activeValues:map[IRValueID]bool{},activePlaces:map[IRPlaceID]bool{},operandBlock:formAt.block}
-   if got:=s.value(sel.X,form.Inputs[0],typedIRMethodSiteType(p,p.Symbols[target.Receiver].Type),formAt,0,true);got!=expectSourceRoot{
+   // Actual selectedReceiver lowers the addressable Place from the
+   // receiver expression but emits its sampled IRLoad at the full
+   // method selector node. Do not apply the unrelated ordinary
+   // expression-load span predicate. Bind this real physical load
+   // at the checked method selector, then prove the original Place.
+   at:=ix.positions[form.Inputs[0]];want:=typedIRMethodSiteType(p,p.Symbols[target.Receiver].Type)
+   if !owner.Info.Types[ast.Unparen(sel.X)].Addressable()||currentSample.Span!=form.Span||
+      !typedIRMethodSiteIdentical(s.actual(sel.X),want)||!typedIRRetainedPlainLocalEffect(currentSample)||
+      currentSample.Symbol!=0||len(currentSample.Inputs)!=0||len(currentSample.Results)!=1||
+      currentSample.Results[0]!=form.Inputs[0]||ix.definitions[form.Inputs[0]]!=1||
+      at.block!=formAt.block||!ix.dominates(at,formAt)||
+      !typedIRMethodSiteIdentical(typedIRMethodSiteValueType(p,entry,form.Inputs[0]),want)||
+      !typedIRMethodSiteIdentical(typedIRMethodSiteType(p,currentSample.Type),want){
+    t.Fatal("actual old addressable bound method sample metadata differs")
+   }
+   if got:=s.place(sel.X,currentSample.Places[0],want,at,0);got!=expectSourceRoot{
     t.Fatal("independent existing receiver source-root proof did not distinguish physical substitution",got,expectSourceRoot)
    }
    if row.retained{
