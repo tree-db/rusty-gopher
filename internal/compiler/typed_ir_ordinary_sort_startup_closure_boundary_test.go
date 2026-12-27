@@ -101,11 +101,6 @@ func TestTypedIROrdinarySortStartupClosureBoundary(t *testing.T){
     if !ok||!typedIRStockInventorySameSet(metadata.Imports,[]string{"internal/reflectlite","math/bits","slices"}){
         t.Fatal("actual Go-list direct startup dependency census")
     }
-    for _,dep:=range checked.Imports(){
-        if dep==nil||!selectedImports[dep.Path()]{t.Fatal("unexpected checked sort package dependency",dep)}
-        if dep==types.Unsafe{t.Fatal("sort has no direct unsafe import")}
-    }
-
     // Walk the actual selected metadata dependency graph, without
     // treating a metadata edge as a checked initializer receipt.
     // The first direct dependency is still unowned by the existing
@@ -127,6 +122,23 @@ func TestTypedIROrdinarySortStartupClosureBoundary(t *testing.T){
         delete(active,path);complete[path]=true
     }
     walk("sort")
+    // The compiled export-data types.Package can name dependencies
+    // needed by exported types through a transitive package. These
+    // are not direct source initialization edges. The actual selected
+    // input measured cmp here; authenticate its transitive metadata
+    // route while preserving the exact independent direct AST census.
+    checkedRefs:=map[string]bool{}
+    for _,dep:=range checked.Imports(){
+        if dep==nil||dep.Path()=="sort"||!complete[dep.Path()]||checkedRefs[dep.Path()]{
+            t.Fatal("unexpected checked sort export dependency outside selected closure",dep)
+        }
+        if dep.Path()=="unsafe"&&dep!=types.Unsafe{t.Fatal("different checked unsafe pseudo-package")}
+        if p.packageIDs[dep]!=0||!p.StockPaths[dep.Path()]{t.Fatal("unexpected checked export dependency owner",dep)}
+        checkedRefs[dep.Path()]=true
+    }
+    if !checkedRefs["cmp"]||selectedImports["cmp"]||!complete["cmp"]{
+        t.Fatal("missing measured checked transitive export reference without direct startup edge")
+    }
     for _,path:=range metadata.Imports{
         if !complete[path]{t.Fatal("missing actual direct dependency closure",path)}
         m:=profile.packages[path]
