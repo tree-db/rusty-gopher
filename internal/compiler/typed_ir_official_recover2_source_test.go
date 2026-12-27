@@ -24,9 +24,15 @@ import (
 // remain unchanged; neither original command nor generated Rust is run.
 func TestTypedIRUntouchedOfficialRecover2SourceBoundary(t *testing.T) {
     typedIRErrorsJoinRequireOrdinaryProfile(t,false)
-    source:=typedIRReadablePinnedOfficialSource(t,"recover2.go","31c06ba2dc1449a0dd51bef2b446461fcba93d67")
+    // Bind the source fixture to the same actual Go driver SDK selected
+    // by the ordinary compiler, not only the test binary version.
+    driverRaw,err:=typedIRGoOutput(t.TempDir(),"env","GOROOT")
+    if err!=nil{t.Fatal("missing actual driver SDK root",err)}
+    driverRoot,err:=filepath.EvalSymlinks(strings.TrimSpace(string(driverRaw)))
+    if err!=nil||!filepath.IsAbs(driverRoot){t.Fatal("missing actual canonical driver SDK root",err)}
     sdk,err:=filepath.EvalSymlinks(runtime.GOROOT())
-    if err!=nil||!filepath.IsAbs(sdk){t.Fatal("missing actual physical SDK root",err)}
+    if err!=nil||!filepath.IsAbs(sdk)||sdk!=driverRoot{t.Fatal("different actual driver/test binary SDK root",driverRoot,sdk,err)}
+    source:=typedIRReadablePinnedOfficialSource(t,"recover2.go","31c06ba2dc1449a0dd51bef2b446461fcba93d67")
     official:=filepath.Join(sdk,"test","recover2.go")
     info,err:=os.Lstat(official)
     physical,physicalErr:=filepath.EvalSymlinks(official)
@@ -59,14 +65,9 @@ func TestTypedIRUntouchedOfficialRecover2SourceBoundary(t *testing.T) {
         seen[row.ImportPath]=true
         if row.Standard&&row.Goroot {
             if row.Export!=""{
-                actual,e:=filepath.EvalSymlinks(row.Export)
-                info,se:=os.Lstat(row.Export)
-                rel,re:=filepath.Rel(cache,row.Export)
-                if e!=nil||se!=nil||re!=nil||actual!=row.Export||!info.Mode().IsRegular()||
-                    rel=="."||rel==".."||strings.HasPrefix(rel,".."+string(os.PathSeparator))||filepath.IsAbs(rel){
-                    t.Fatal("different actual physical selected stock export",row.ImportPath,e,se,re)
-                }
-                exports[row.ImportPath]=row.Export
+                actual,e:=typedIRRecover2BoundExportPath(cache,row.Export)
+                if e!=nil{t.Fatal("different actual physical selected stock export",row.ImportPath,e)}
+                exports[row.ImportPath]=actual
             }
             continue
         }
@@ -233,4 +234,39 @@ func TestTypedIRUntouchedOfficialRecover2SourceBoundary(t *testing.T) {
     }
     if got,e:=os.ReadFile(filename);e!=nil||!bytes.Equal(got,source){t.Fatal("changed original source bytes",e)}
     t.Log("ACTUAL unexpected fresh original recover2 source-only emission completed; application never built or executed")
+}
+
+// Resolve ancestor cache aliases, but never a symlink as the actual
+// reported export file. Containment and opening use the same physical
+// path; the reported and resolved regular file identities must agree.
+func typedIRRecover2BoundExportPath(cache,reported string)(string,error){
+    fail:=func()(string,error){return "",fmt.Errorf("stock export is not the actual selected regular cache file")}
+    if !filepath.IsAbs(cache)||!filepath.IsAbs(reported){return fail()}
+    root,err:=filepath.EvalSymlinks(cache)
+    if err!=nil||root!=cache{return fail()}
+    info,err:=os.Lstat(reported)
+    if err!=nil||!info.Mode().IsRegular(){return fail()}
+    actual,err:=filepath.EvalSymlinks(reported)
+    if err!=nil||!filepath.IsAbs(actual){return fail()}
+    physical,err:=os.Lstat(actual)
+    if err!=nil||!physical.Mode().IsRegular()||!os.SameFile(info,physical){return fail()}
+    rel,err:=filepath.Rel(root,actual)
+    if err!=nil||rel=="."||rel==".."||strings.HasPrefix(rel,".."+string(os.PathSeparator))||filepath.IsAbs(rel){return fail()}
+    return actual,nil
+}
+
+func TestTypedIROfficialRecover2ExportPathCustody(t *testing.T){
+    // The mandatory Linux Core runs this actual filesystem control.
+    // Use the same supported Unix profile as the source diagnosis.
+    typedIRErrorsJoinRequireOrdinaryProfile(t,false)
+    root,err:=filepath.EvalSymlinks(t.TempDir());if err!=nil{t.Fatal(err)}
+    cache:=filepath.Join(root,"cache");if err=os.Mkdir(cache,0700);err!=nil{t.Fatal(err)}
+    file:=filepath.Join(cache,"actual.a");if err=os.WriteFile(file,[]byte("neutral export path control"),0600);err!=nil{t.Fatal(err)}
+    alias:=filepath.Join(root,"cache-alias");if err=os.Symlink(cache,alias);err!=nil{t.Fatal(err)}
+    reported:=filepath.Join(alias,"actual.a")
+    if got,err:=typedIRRecover2BoundExportPath(cache,reported);err!=nil||got!=file{t.Fatal("regular export under alias cache root refused",got,err)}
+    if err=os.Symlink(file,filepath.Join(cache,"final-link.a"));err!=nil{t.Fatal(err)}
+    if got,err:=typedIRRecover2BoundExportPath(cache,filepath.Join(alias,"final-link.a"));err==nil||got!=""{t.Fatal("symlinked final export accepted",got,err)}
+    outside:=filepath.Join(root,"outside.a");if err=os.WriteFile(outside,[]byte("outside"),0600);err!=nil{t.Fatal(err)}
+    if got,err:=typedIRRecover2BoundExportPath(cache,outside);err==nil||got!=""{t.Fatal("outside cache export accepted",got,err)}
 }

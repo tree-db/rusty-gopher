@@ -1,0 +1,57 @@
+name: Official recover2 checked source boundary
+on:
+  pull_request:
+    paths:
+      - '.github/workflows/official-recover2-source.yml'
+      - 'internal/compiler/typed_ir_official_recover2_source_test.go'
+permissions:
+  contents: read
+jobs:
+  checked_source:
+    if: github.repository == 'tree-db/rusty-gopher' && github.event.pull_request.head.repo.full_name == 'tree-db/rusty-gopher' && github.base_ref == 'frozen/h-official-recover2-325d' && github.head_ref == 'coverage/h-official-recover2-source'
+    name: Official recover2 selected source-only
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    env:
+      GOENV: "off"
+      GOWORK: "off"
+      GOTOOLCHAIN: local
+      GOOS: linux
+      GOARCH: amd64
+      GOAMD64: v1
+      CGO_ENABLED: "0"
+      GOFLAGS: ""
+      GOEXPERIMENT: ""
+      GOPROXY: "off"
+      GOSUMDB: "off"
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          ref: ${{ github.event.pull_request.head.sha }}
+          fetch-depth: 3
+          persist-credentials: false
+      - name: Verify frozen source-only event and exact changed paths
+        shell: bash
+        env:
+          EXPECTED_HEAD: ${{ github.event.pull_request.head.sha }}
+          EXPECTED_BASE: ${{ github.event.pull_request.base.sha }}
+        run: |
+          set -euo pipefail
+          test "$EXPECTED_BASE" = 325d04accc1ff45581e69af2bfda230b710fec15
+          test "$(git --no-replace-objects rev-parse HEAD)" = "$EXPECTED_HEAD"
+          test "$(git --no-replace-objects rev-list --parents -n 1 HEAD)" = "$EXPECTED_HEAD 877a000af4c4a9d6982e0a53f237543fd41f67a0"
+          test "$(git --no-replace-objects rev-list --parents -n 1 877a000af4c4a9d6982e0a53f237543fd41f67a0)" = "877a000af4c4a9d6982e0a53f237543fd41f67a0 $EXPECTED_BASE"
+          test "$(git --no-replace-objects rev-parse "$EXPECTED_BASE^{tree}")" = 88c126b6e0e41d79f4b1fc7bc31b5551d34a0bfd
+          test "$(git --no-replace-objects diff --name-status --no-renames "$EXPECTED_BASE" "$EXPECTED_HEAD")" = "$(printf 'A\t.github/workflows/official-recover2-source.yml\nA\tinternal/compiler/typed_ir_official_recover2_source_test.go')"
+          test -z "$(git --no-replace-objects status --porcelain --untracked-files=normal)"
+      - uses: actions/setup-go@924ae3a1cded613372ab5595356fb5720e22ba16
+        with:
+          go-version: '1.26.3'
+          check-latest: false
+          cache: false
+      - name: Observe actual checked source and first boundary, no original application
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$(go env GOVERSION)" = go1.26.3
+          go test -count=1 -v ./internal/compiler -run '^TestTypedIR(UntouchedOfficialRecover2SourceBoundary|OfficialRecover2ExportPathCustody)$'
