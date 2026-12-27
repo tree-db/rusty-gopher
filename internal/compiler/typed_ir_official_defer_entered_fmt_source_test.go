@@ -2,7 +2,6 @@ package compiler
 
 import (
     "bytes"
-    "crypto/sha1"
     "crypto/sha256"
     "encoding/json"
     "fmt"
@@ -15,27 +14,33 @@ import (
     "testing"
 )
 
-// Untouched official Go source qualification only. This test does not
-// build or execute the original native command or the generated Rust.
-func TestTypedIRUntouchedOfficialDeferEnteredFmtSource(t *testing.T) {
-    typedIRErrorsJoinRequireOrdinaryProfile(t,false)
+// The shared official source reader binds the exact Git blob, while
+// this stricter original witness also preserves its physical file proof.
+func typedIRPinnedOfficialDeferSource(t *testing.T)(string,[]byte){
+    t.Helper()
     root,err:=filepath.EvalSymlinks(runtime.GOROOT())
     if err!=nil||!filepath.IsAbs(root){t.Fatal("actual physical official SDK root",err)}
     filename:=filepath.Join(root,"test","defer.go")
     info,err:=os.Lstat(filename)
+    if os.IsNotExist(err){t.Skip("optional upstream official defer.go fixture absent")}
     if err!=nil||!info.Mode().IsRegular(){t.Fatal("actual regular official source",err)}
     physical,err:=filepath.EvalSymlinks(filename)
     if err!=nil||physical!=filename{t.Fatal("actual canonical official source",err)}
-    source,err:=os.ReadFile(filename)
-    if err!=nil{t.Fatal(err)}
-    digest:=sha1.New()
-    fmt.Fprintf(digest,"blob %d%c",len(source),byte(0));digest.Write(source)
-    if len(source)!=875||fmt.Sprintf("%x",digest.Sum(nil))!="6731ab7ee8b0123a2a2fc64027cfebb115d49d45"||
-        !bytes.HasPrefix(source,[]byte("// run\n\n")){t.Fatal("different actual Go1.26.3 official defer.go bytes")}
+    source,err:=typedIRReadableOfficialSourceRead(filename,"6731ab7ee8b0123a2a2fc64027cfebb115d49d45")
+    if err!=nil{t.Fatal("could not authenticate pinned official defer.go",err)}
+    if len(source)!=875||!bytes.HasPrefix(source,[]byte("// run\n\n")){t.Fatal("different actual Go1.26.3 official defer.go bytes")}
+    return filename,source
+}
+
+// Untouched official Go source qualification only. This test does not
+// build or execute the original native command or the generated Rust.
+func TestTypedIRUntouchedOfficialDeferEnteredFmtSource(t *testing.T) {
+    typedIRErrorsJoinRequireOrdinaryProfile(t,false)
+    _,source:=typedIRPinnedOfficialDeferSource(t)
     fixture:=t.TempDir()
     const module="example.test/official-defer-entered-fmt"
-    if err=os.WriteFile(filepath.Join(fixture,"go.mod"),[]byte("module "+module+"\n\ngo 1.23\n"),0600);err!=nil{t.Fatal(err)}
-    if err=os.WriteFile(filepath.Join(fixture,"main.go"),source,0600);err!=nil{t.Fatal(err)}
+    if err:=os.WriteFile(filepath.Join(fixture,"go.mod"),[]byte("module "+module+"\n\ngo 1.23\n"),0600);err!=nil{t.Fatal(err)}
+    if err:=os.WriteFile(filepath.Join(fixture,"main.go"),source,0600);err!=nil{t.Fatal(err)}
     p,err:=loadTypedIR(fixture,".","omit")
     if err!=nil||p==nil{t.Fatal("actual checked untouched source",err)}
     q,stock,err:=typedIRErrorsJoinPrepareOrdinary(p)

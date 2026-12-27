@@ -2,14 +2,9 @@ package compiler
 
 import (
  "bytes"
- "crypto/sha1"
- "fmt"
  "go/ast"
  "go/constant"
  "go/types"
- "os"
- "path/filepath"
- "runtime"
  "strings"
  "testing"
 )
@@ -18,15 +13,7 @@ import (
 // distribution, not a transcription or modified synthetic fixture.
 // This is source diagnosis only; no Go or Rust program execution.
 func TestTypedIRUntouchedOfficialKenLabelReadableSource(t *testing.T){
- if runtime.Version()!="go1.26.3"{t.Skip("requires the pinned Go1.26.3 official test source")}
- source,err:=os.ReadFile(filepath.Join(runtime.GOROOT(),"test","ken","label.go"))
- if err!=nil{t.Fatal("missing pinned official ken/label.go",err)}
- hash:=sha1.New()
- // The Git object header includes an actual NUL separator.
- fmt.Fprintf(hash,"blob %d",len(source))
- hash.Write([]byte{0})
- hash.Write(source)
- if got:=fmt.Sprintf("%x",hash.Sum(nil));got!="fcb3e611d9d6a62ab3f9bb5fed3d7da035c4b3ca"{t.Fatal("different official source object",got)}
+ source:=typedIRReadablePinnedOfficialSource(t,"ken/label.go","fcb3e611d9d6a62ab3f9bb5fed3d7da035c4b3ca")
  profiles:=[]struct{locals,modules bool}{{false,false},{true,false},{false,true},{true,true}}
  var programs []*IRProgram
  var owners []*typedIRReadableModulePlan

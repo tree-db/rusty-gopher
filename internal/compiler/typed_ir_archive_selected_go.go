@@ -21,6 +21,10 @@ func typedIRArchiveVisibleGoMember(name string)bool{
 }
 func typedIRArchiveSelectedGoInventory(dir string,row typedIRSelectedListPackage,archive *typedIRArchivedModuleSnapshot,prefix string)(map[string][]byte,error){
     if archive==nil{return nil,fmt.Errorf("missing authenticated selected archive source inventory")}
+    // This preflight scans every authenticated member, including those
+    // outside this selected package. Charge before any traversal so a
+    // continuing diagnostic cannot rescan after exhausting shared work.
+    if err:=archive.work.spend("extracted path work",int64(len(archive.members)));err!=nil{return nil,err}
     selected,err:=typedIRStockInventoryNames(dir,row.GoFiles,false)
     compiled,compileErr:=typedIRStockInventoryNames(dir,row.CompiledGoFiles,true)
     if err!=nil||compileErr!=nil||len(selected)==0||!slices.Equal(selected,compiled){
