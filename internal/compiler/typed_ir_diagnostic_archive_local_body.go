@@ -4,6 +4,7 @@ import (
     "bytes"
     "fmt"
     "go/ast"
+    "go/token"
     "go/types"
     "strconv"
 )
@@ -17,6 +18,8 @@ type typedIRArchiveDiagnosticLocalBodyCall struct {
     Signature string `json:"signature"`
     Inputs []string `json:"input_types"`
     Results []string `json:"result_types"`
+    Instance IRInstanceID `json:"instance,omitempty"`
+    TypeArgs []string `json:"type_args,omitempty"`
 }
 type typedIRArchiveLocalIRSpan struct {
     Known bool `json:"known"`
@@ -45,6 +48,7 @@ type typedIRArchiveLocalIRPlace struct {
     Parent IRPlaceID `json:"parent,omitempty"`
     Base IRValueID `json:"base,omitempty"`
     Index IRValueID `json:"index,omitempty"`
+    Field []int `json:"field_path,omitempty"`
     Span typedIRArchiveLocalIRSpan `json:"span"`
 }
 type typedIRArchiveLocalIRInstruction struct {
@@ -58,12 +62,21 @@ type typedIRArchiveLocalIRInstruction struct {
     Results []IRValueID `json:"results"`
     Places []IRPlaceID `json:"places"`
     BoundMask uint8 `json:"bound_mask"`
+    Token string `json:"token,omitempty"`
+    Instance IRInstanceID `json:"instance,omitempty"`
+    FieldPath []int `json:"field_path,omitempty"`
     Span typedIRArchiveLocalIRSpan `json:"span"`
 }
 type typedIRArchiveLocalIRReturn struct {
     Block IRBlockID `json:"block"`
     Inputs []IRValueID `json:"inputs"`
     UseResultSlots bool `json:"use_result_slots"`
+    Span typedIRArchiveLocalIRSpan `json:"span"`
+}
+type typedIRArchiveLocalIRBranch struct {
+    Block IRBlockID `json:"block"`
+    Inputs []IRValueID `json:"inputs"`
+    Targets []IRBlockID `json:"targets"`
     Span typedIRArchiveLocalIRSpan `json:"span"`
 }
 type typedIRArchiveDiagnosticLocalBodyReport struct {
@@ -85,6 +98,49 @@ type typedIRArchiveDiagnosticLocalBodyReport struct {
     PlaceRows []typedIRArchiveLocalIRPlace `json:"place_rows"`
     InstructionRows []typedIRArchiveLocalIRInstruction `json:"instruction_rows"`
     Returns []typedIRArchiveLocalIRReturn `json:"returns"`
+    Receiver *typedIRArchiveLocalIRFormal `json:"receiver,omitempty"`
+    Branches []typedIRArchiveLocalIRBranch `json:"branches,omitempty"`
+}
+
+// The same focused private graph can root either an original
+// receiverless declaration or an exact direct nongeneric pointer-receiver
+// local method. This check is source identity only, not method dispatch
+// or a provider/ordinary entry grant.
+func typedIRArchiveFocusLocalSignature(root *typedIRArchiveFocusDecl)(*types.Signature,*types.Named,error){
+    fail:=func()(*types.Signature,*types.Named,error){return nil,nil,fmt.Errorf("different actual focused local declaration or pointer receiver")}
+    if root==nil||root.owner==nil||root.owner.Type==nil||root.owner.Info==nil||root.origin==nil||root.decl==nil||
+        root.decl.Body==nil||root.row.Generic||root.row.Status!="source_checked_unprobed"||root.origin.Origin()!=root.origin||
+        root.origin.Pkg()!=root.owner.Type||root.owner.Info.Defs[root.decl.Name]!=root.origin{return fail()}
+    sig,ok:=root.origin.Type().(*types.Signature)
+    if !ok||typedIRParamLen(sig.TypeParams())!=0||typedIRParamLen(sig.RecvTypeParams())!=0{return fail()}
+    if sig.Recv()==nil{
+        if root.row.Role!="function"||root.decl.Recv!=nil||root.origin.Parent()!=root.owner.Type.Scope()||
+            root.owner.Type.Scope().Lookup(root.origin.Name())!=root.origin{return fail()}
+        return sig,nil,nil
+    }
+    if root.row.Role!="method"||root.decl.Recv==nil||len(root.decl.Recv.List)!=1||len(root.decl.Recv.List[0].Names)!=1{return fail()}
+    field:=root.decl.Recv.List[0]
+    if root.owner.Info.Defs[field.Names[0]]!=sig.Recv()||!types.Identical(root.owner.Info.TypeOf(field.Type),sig.Recv().Type()){return fail()}
+    pointer,ok:=types.Unalias(sig.Recv().Type()).(*types.Pointer)
+    if !ok{return fail()}
+    owner,ok:=types.Unalias(pointer.Elem()).(*types.Named)
+    if !ok||owner.Obj()==nil||owner.Obj().Pkg()!=root.owner.Type||root.owner.Type.Scope().Lookup(owner.Obj().Name())!=owner.Obj()||
+        typedIRParamLen(owner.TypeParams())!=0||(owner.TypeArgs()!=nil&&owner.TypeArgs().Len()!=0){return fail()}
+    if _,ok:=owner.Underlying().(*types.Struct);!ok{return fail()}
+    selected:=types.NewMethodSet(sig.Recv().Type()).Lookup(root.owner.Type,root.origin.Name())
+    if selected==nil||selected.Kind()!=types.MethodVal||selected.Obj()!=root.origin||len(selected.Index())!=1||
+        !types.Identical(selected.Recv(),sig.Recv().Type()){return fail()}
+    return sig,owner,nil
+}
+
+type typedIRArchiveFocusLocalStockCall struct{
+    origin *types.Func
+    signature *types.Signature
+    args []types.Type
+}
+type typedIRArchiveFocusLocalField struct{
+    object *types.Var
+    index int
 }
 
 type typedIRArchiveFocusLocalScope struct {
@@ -103,8 +159,22 @@ func(s *typedIRArchiveFocusLocalScope)matches(order []*Package,roots []typedIRRo
         len(s.program.Functions)!=0||len(s.program.Symbols)!=1||len(s.program.Types)!=1{
         return false
     }
-    sig,_:=s.root.origin.Type().(*types.Signature)
-    return sig!=nil&&sig.Recv()==nil&&typedIRParamLen(sig.TypeParams())==0&&typedIRParamLen(sig.RecvTypeParams())==0
+    _,_,err:=typedIRArchiveFocusLocalSignature(s.root)
+    return err==nil
+}
+
+// The focused method probe may consume only this exact private
+// nonstartup graph, never a fabricated ordinary concrete root.
+func(s *typedIRArchiveFocusLocalScope)matchesBoundMethod(p *IRProgram,b *typedIRInstanceBindings,origin *types.Func)bool{
+    if s==nil||s.program!=p||p==nil||b==nil||b.Program!=p||b.Graph==nil||s.root==nil||s.root.origin!=origin||
+        p.Entry!=0||len(p.InitPackages)!=0||len(p.Functions)!=1||len(p.Packages)!=2||
+        p.SourcePackage(1)!=s.root.owner||len(p.Files)!=2||p.Files[1].AST!=s.root.file||
+        p.manualPlan!=nil||p.archiveSource!=nil||p.externalPlan!=nil||
+        len(b.Graph.order)!=1||b.Graph.order[0]!=s.root.owner||len(b.Graph.initOwners)!=0||len(b.Graph.closures)!=0||
+        len(b.Graph.decls)!=1||b.Graph.expanded!=len(b.Graph.instances){return false}
+    _,owner,e:=typedIRArchiveFocusLocalSignature(s.root)
+    decl,ok:=b.Graph.decls[origin]
+    return e==nil&&owner!=nil&&ok&&decl.p==s.root.owner&&decl.decl==s.root.decl
 }
 
 func typedIRArchiveDiagnosticLocalBody(l *typedIRLoader,rows map[string]typedIRSelectedListPackage,entries map[string]*typedIRArchiveDiagnosticSourcePackage,
@@ -124,16 +194,15 @@ func typedIRArchiveDiagnosticLocalBody(l *typedIRLoader,rows map[string]typedIRS
         focus==nil||!focus.Complete||focus.Status!="complete_static_census"||focus.Root!=root.row.ID||
         len(focus.Bodies)!=1||focus.Bodies[0]!=root.row||idx.byID[root.row.ID]!=root||idx.byOrigin[root.origin]!=root||
         root.owner.Info==nil||root.owner.Type==nil||root.owner.Info.Defs[root.decl.Name]!=root.origin||
-        root.row.Role!="function"||root.row.Generic||root.row.Status!="source_checked_unprobed"||root.decl.Body==nil||root.decl.Recv!=nil{
-        return fail("local body requires one exact ordinary receiverless non-generic checked focus")
+        root.row.Generic||root.row.Status!="source_checked_unprobed"||root.decl.Body==nil{
+        return fail("local body requires one exact non-generic checked focus")
     }
     if err:=budget.spendReceipt(0,root.row.ID,root.row.Function,root.row.Role,root.row.GoFile,root.row.GoSHA256,root.row.GoFileVersion,
         root.row.DeclarationSHA256,root.row.BodySHA256,root.row.Signature,root.row.Status);err!=nil{return fail(err.Error())}
     decl:=root.row;out.Declaration=&decl
     if focus.VisitedNodes<=0||focus.VisitedNodes>4096||root.row.End-root.row.Start>64<<10{return fail("focused local source body exceeds bound")}
-    sig,_:=root.origin.Type().(*types.Signature)
-    if sig==nil||sig.Recv()!=nil||typedIRParamLen(sig.TypeParams())!=0||root.origin.Parent()!=root.owner.Type.Scope()||
-        root.owner.Type.Scope().Lookup(root.origin.Name())!=root.origin{return fail("different actual ordinary checked local body origin")}
+    sig,methodOwner,signatureErr:=typedIRArchiveFocusLocalSignature(root)
+    if signatureErr!=nil{return fail(signatureErr.Error())}
     info:=root.owner.Info
     std:=map[string]*types.Package{}
     checkStock:=func(pkg *types.Package)bool{
@@ -147,6 +216,7 @@ func typedIRArchiveDiagnosticLocalBody(l *typedIRLoader,rows map[string]typedIRS
     }
     localVars:=map[*types.Var]bool{}
     localConsts:=map[*types.Const]bool{}
+    if sig.Recv()!=nil{localVars[sig.Recv()]=true}
     for _,tuple:=range []*types.Tuple{sig.Params(),sig.Results()}{
         if tuple!=nil{for j:=0;j<tuple.Len();j++{localVars[tuple.At(j)]=true}}
     }
@@ -154,7 +224,7 @@ func typedIRArchiveDiagnosticLocalBody(l *typedIRLoader,rows map[string]typedIRS
     for _,edge:=range focus.Sites{
         site:=edge.Site
         if site.Owner!=root.row.ID||site.GoFile!=root.row.GoFile||site.GoSHA256!=root.fileSHA||
-            site.ClosureDepth!=0||site.Invocation!="call"||site.Generic||
+            site.ClosureDepth!=0||site.Invocation!="call"||(site.Generic&&methodOwner==nil)||
             site.Start<root.row.Start||site.End<=site.Start||site.End>root.row.End{
             return fail("different actual focused local body call site")
         }
@@ -162,7 +232,7 @@ func typedIRArchiveDiagnosticLocalBody(l *typedIRLoader,rows map[string]typedIRS
         case "opaque_callable":
             if edge.Boundary!="opaque_package"||site.Target!=""||site.Receiver!=""||len(site.Selection)!=0{return fail("local body requires direct canonical opaque stock call only")}
         case "builtin","conversion":
-            if edge.Boundary!=""{return fail("local body requires ordinary builtin or conversion")}
+            if site.Generic||edge.Boundary!=""{return fail("local body requires ordinary builtin or conversion")}
         default:return fail("local body has a non-ordinary focused call boundary")
         }
         key:=[2]int{site.Start,site.End};if _,ok:=focusSites[key];ok{return fail("duplicate actual focused local call")}
@@ -171,9 +241,65 @@ func typedIRArchiveDiagnosticLocalBody(l *typedIRLoader,rows map[string]typedIRS
     tf:=l.c.fs.File(root.file.Pos())
     if tf==nil||tf.Size()!=len(root.raw.raw){return fail("different actual focused local physical file")}
     callNames:=map[*ast.Ident]types.Object{}
-    stockCalls:=map[[2]int]*types.Func{}
+    stockCalls:=map[[2]int]typedIRArchiveFocusLocalStockCall{}
+    fieldCalls:=map[*ast.Ident]*types.Var{}
+    fieldSites:=map[[2]int]typedIRArchiveFocusLocalField{}
     matched:=map[[2]int]bool{}
     problem:=""
+    parents:=parentNodes(root.decl.Body)
+    outer:=func(node ast.Node)ast.Node{
+        for {par,ok:=parents[node].(*ast.ParenExpr);if !ok{return node};node=par}
+    }
+    usesObject:=func(expr ast.Expr,obj types.Object)bool{
+        id,ok:=ast.Unparen(expr).(*ast.Ident)
+        return ok&&obj!=nil&&info.Uses[id]==obj
+    }
+    receiverRead:=func(id *ast.Ident)bool{
+        node:=outer(id)
+        switch parent:=parents[node].(type){
+        case *ast.SelectorExpr:
+            return parent.X==node&&fieldCalls[parent.Sel]!=nil
+        case *ast.BinaryExpr:
+            if parent.Op!=token.EQL&&parent.Op!=token.NEQ{return false}
+            if parent.X==node{return usesObject(parent.Y,types.Universe.Lookup("nil"))}
+            if parent.Y==node{return usesObject(parent.X,types.Universe.Lookup("nil"))}
+        }
+        return false
+    }
+    fieldRead:=func(expr *ast.SelectorExpr,field *types.Var)bool{
+        node:=outer(expr)
+        // Initial method profile allows an observed scalar field value
+        // or slice only as a direct descriptor observation (length,
+        // range or canonical ordered-search opaque edge). No receiver
+        // field address/alias transfer or mutation is authorized.
+        if _,ok:=field.Type().Underlying().(*types.Slice);ok{
+            switch parent:=parents[node].(type){
+            case *ast.RangeStmt:return parent.X==node
+            case *ast.CallExpr:
+                if len(parent.Args)==0||parent.Args[0]!=node{return false}
+                obj,sel,_,kind:=typedIRArchiveDiagnosticCallObject(info,parent.Fun)
+                if sel!=nil{return false}
+                if kind=="builtin"{return obj==types.Universe.Lookup("len")||obj==types.Universe.Lookup("cap")}
+                fn,ok:=obj.(*types.Func)
+                return kind=="direct_function"&&ok&&fn.Pkg()!=nil&&fn.Pkg().Path()=="slices"&&fn.Name()=="BinarySearch"&&
+                    fn.Origin()==fn&&fn.Pkg().Scope().Lookup(fn.Name())==fn&&checkStock(fn.Pkg())
+            }
+            return false
+        }
+        basic,ok:=field.Type().Underlying().(*types.Basic)
+        if !ok||basic.Kind()==types.UnsafePointer{return false}
+        switch parent:=parents[node].(type){
+        case *ast.BinaryExpr:return true
+        case *ast.UnaryExpr:return parent.Op!=token.AND
+        case *ast.IfStmt:return parent.Cond==node
+        case *ast.ReturnStmt:return true
+        case *ast.AssignStmt:
+            for _,rhs:=range parent.Rhs{if rhs==node{return true}}
+        case *ast.CallExpr:
+            for _,arg:=range parent.Args{if arg==node{return true}}
+        }
+        return false
+    }
     ast.Inspect(root.decl.Body,func(node ast.Node)bool{
         if node==nil||problem!=""{return problem==""}
         switch x:=node.(type){
@@ -191,20 +317,36 @@ func typedIRArchiveDiagnosticLocalBody(l *typedIRLoader,rows map[string]typedIRS
                 localConsts[v]=true
             }
         case *ast.SelectorExpr:
-            if info.Selections[x]!=nil{problem="local body has an unproved method or field selection";return false}
+            if selection:=info.Selections[x];selection!=nil{
+                field,ok:=selection.Obj().(*types.Var)
+                if methodOwner==nil||selection.Kind()!=types.FieldVal||!ok||!field.IsField()||
+                    !types.Identical(selection.Recv(),sig.Recv().Type())||len(selection.Index())!=1||
+                    !usesObject(x.X,sig.Recv())||!fieldRead(x,field){
+                    problem="local body has an unproved direct receiver field selection";return false
+                }
+                record:=methodOwner.Underlying().(*types.Struct)
+                i:=selection.Index()[0]
+                if i<0||i>=record.NumFields()||record.Field(i)!=field||!types.Identical(info.TypeOf(x),field.Type())||
+                    info.Uses[x.Sel]!=field||l.c.fs.File(x.Pos())!=tf||l.c.fs.File(x.End())!=tf{problem="different actual direct receiver field";return false}
+                key:=[2]int{tf.Offset(x.Pos()),tf.Offset(x.End())}
+                if _,exists:=fieldSites[key];exists{problem="duplicate actual receiver field source site";return false}
+                fieldCalls[x.Sel]=field;fieldSites[key]=typedIRArchiveFocusLocalField{object:field,index:i}
+            }
         case *ast.CallExpr:
             if l.c.fs.File(x.Pos())!=tf||l.c.fs.File(x.End())!=tf{problem="different actual local call extent";return false}
             key:=[2]int{tf.Offset(x.Pos()),tf.Offset(x.End())}
             edge,ok:=focusSites[key]
             if !ok||matched[key]{problem="different local focus call roster";return false};matched[key]=true
             obj,sel,generic,kind:=typedIRArchiveDiagnosticCallObject(info,x.Fun)
-            if sel!=nil||generic{problem="local body has method or generic call";return false}
+            if sel!=nil||generic!=edge.Site.Generic{problem="local body has method or different generic call site";return false}
             if kind=="conversion"{
                 if edge.Site.Kind!="conversion"{problem="different checked local conversion";return false}
                 return true
             }
             var ident *ast.Ident
-            switch fun:=ast.Unparen(x.Fun).(type){
+            funExpr:=ast.Unparen(x.Fun)
+            switch g:=funExpr.(type){case *ast.IndexExpr:funExpr=ast.Unparen(g.X);case *ast.IndexListExpr:funExpr=ast.Unparen(g.X)}
+            switch fun:=funExpr.(type){
             case *ast.Ident:ident=fun
             case *ast.SelectorExpr:ident=fun.Sel
             }
@@ -220,7 +362,22 @@ func typedIRArchiveDiagnosticLocalBody(l *typedIRLoader,rows map[string]typedIRS
                     edge.Site.Kind!="opaque_callable"||edge.Site.Package!=fn.Pkg().Path()||edge.Site.Name!=fn.Name(){
                     problem="local body lacks canonical checked opaque stock function";return false
                 }
-                stockCalls[key]=fn
+                signature,ok:=info.TypeOf(x.Fun).(*types.Signature)
+                if !ok||signature.Recv()!=nil||typedIRParamLen(signature.TypeParams())!=0||typedIRParamLen(signature.RecvTypeParams())!=0{
+                    problem="local body lacks concrete checked opaque signature";return false
+                }
+                var args []types.Type
+                if generic{
+                    instance,ok:=info.Instances[ident]
+                    if !ok||instance.TypeArgs==nil||instance.TypeArgs.Len()==0||instance.TypeArgs.Len()>8||
+                        !types.Identical(instance.Type,signature){problem="different actual generic opaque instance";return false}
+                    for j:=0;j<instance.TypeArgs.Len();j++{args=append(args,instance.TypeArgs.At(j))}
+                    actual,err:=types.Instantiate(types.NewContext(),fn.Type(),args,true)
+                    if err!=nil||!types.Identical(actual,signature){problem="different actual checked generic opaque instantiation";return false}
+                }else if !types.Identical(fn.Type(),signature){
+                    problem="different actual checked opaque signature";return false
+                }
+                stockCalls[key]=typedIRArchiveFocusLocalStockCall{origin:fn,signature:signature,args:args}
             default:problem="local body has a non-direct checked callable";return false
             }
         }
@@ -234,7 +391,7 @@ func typedIRArchiveDiagnosticLocalBody(l *typedIRLoader,rows map[string]typedIRS
         obj:=info.Uses[id]
         switch v:=obj.(type){
         case *types.Var:
-            if !localVars[v]{problem="local body references non-private variable"}
+            if v==sig.Recv(){if !receiverRead(id){problem="local body receiver escapes direct read profile"}}else if !localVars[v]&&fieldCalls[id]!=v{problem="local body references non-private variable"}
         case *types.Func,*types.Builtin:
             if callNames[id]!=obj{problem="local body references non-call function object"}
         case *types.Const:
@@ -295,12 +452,13 @@ func typedIRArchiveDiagnosticLocalBody(l *typedIRLoader,rows map[string]typedIRS
         return fail("different actual one-body non-startup diagnostic shell")
     }
     scratch:=&typedIRBodyDiagnosticScratch{p:p,b:bindings}
-    result,err:=scratch.probe(root.origin)
+    var result typedIRBodyDiagnosticResult
+    if methodOwner!=nil{result,err=scratch.probeFocusedMethod(scope)}else{result,err=scratch.probe(root.origin)}
     if err!=nil{return fail(err.Error())}
     if result.failure!=nil{return fail(result.stage+": "+result.failure.Error())}
     frame:=result.function
     if result.stage!="local_ir_checked"||result.bindings!=bindings||len(result.frames)!=1||frame!=p.Functions[0]||
-        result.frames[0]!=frame||frame.Decl!=root.decl||frame.Body!=root.decl.Body||frame.Receiver!=0||frame.InitOwner||
+        result.frames[0]!=frame||frame.Decl!=root.decl||frame.Body!=root.decl.Body||(frame.Receiver!=0)!=(methodOwner!=nil)||frame.InitOwner||
         p.Entry!=0||len(p.InitPackages)!=0||p.Packages[1].InitFunction!=0{return fail("different actual locally verified root body")}
     if len(frame.Blocks)>257||len(frame.Values)>8193||len(frame.Places)>8193{return fail("focused local typed IR extent exceeds bound")}
     spanRow:=func(span IRSpan)(typedIRArchiveLocalIRSpan,error){
@@ -311,9 +469,51 @@ func typedIRArchiveDiagnosticLocalBody(l *typedIRLoader,rows map[string]typedIRS
         return typedIRArchiveLocalIRSpan{Known:true,Start:span.Start,End:span.End},nil
     }
     typeName:=func(id IRTypeID)(string,error){
-        if id==0||int(id)>=len(p.Types)||p.Types[id].Go==nil{return "",fmt.Errorf("different actual local IR type")}
-        return budget.typeText(p.Types[id].Go)
+        if id==0||int(id)>=len(p.Types)||p.Types[id].ID!=id{return "",fmt.Errorf("different actual local IR type")}
+        t:=p.Types[id]
+        if t.Go!=nil{return budget.typeText(t.Go)}
+        // The verified slice range has a real synthetic IR state, not
+        // a Go value type. Its three checked component identities may
+        // be rendered as diagnostic metadata only in this method scope.
+        if methodOwner==nil||t.Kind!=IRTypeRangeState{return "",fmt.Errorf("different actual local synthetic IR type")}
+        components:=[]IRTypeID{t.RangeSource,t.RangeKey,t.RangeValue}
+        for _,component:=range components{
+            if component==0||int(component)>=len(p.Types)||p.Types[component].ID!=component||p.Types[component].Go==nil{
+                return "",fmt.Errorf("different actual method range state component")
+            }
+        }
+        slice,ok:=p.Types[t.RangeSource].Go.Underlying().(*types.Slice)
+        if !ok||!types.Identical(p.Types[t.RangeKey].Go,types.Typ[types.Int])||
+            !types.Identical(p.Types[t.RangeValue].Go,slice.Elem()){return "",fmt.Errorf("different actual verified method slice range state")}
+        names:=[]string{}
+        for _,component:=range components{
+            name,err:=budget.typeText(p.Types[component].Go);if err!=nil{return "",err}
+            names=append(names,name)
+        }
+        return "range_state<"+names[0]+","+names[1]+","+names[2]+">",nil
     }
+    if methodOwner!=nil{
+        inst:=graph.Instance(frame.Instance)
+        if !typedIRDiagnosticConcreteReceiver(p,frame,inst){return fail("different verified focused method receiver slot")}
+        display,e:=budget.typeText(sig.Recv().Type());if e!=nil{return fail(e.Error())}
+        named:=root.decl.Recv.List[0].Names[0]
+        if info.Defs[named]!=sig.Recv()||named.Name!=sig.Recv().Name()||named.Pos()!=sig.Recv().Pos(){return fail("different verified focused receiver source identity")}
+        span,e:=spanRow(p.SpanNode(named));if e!=nil||!span.Known{return fail("different verified focused receiver source span")}
+        if e=budget.spendReceipt(0,display,named.Name);e!=nil{return fail(e.Error())}
+        out.Receiver=&typedIRArchiveLocalIRFormal{Index:-1,Symbol:frame.Receiver,Name:named.Name,Type:display,Span:span}
+    }
+    producers:=map[IRValueID]IRInstr{}
+    if methodOwner!=nil{
+        count:=0
+        for _,block:=range frame.Blocks[1:]{for _,op:=range block.Instrs{
+            count++;if count>8192{return fail("focused local method instruction extent exceeds bound")}
+            for _,id:=range op.Results{
+                if _,exists:=producers[id];exists{return fail("different actual local method value producer")}
+                producers[id]=op
+            }
+        }}
+    }
+    fieldSeen:=map[[2]int]bool{}
     // The original checked formal and the actual fresh symbol/slot
     // are one identity. A later independent consumer can join loads
     // to this row rather than inferring a formal from an SSA type.
@@ -362,12 +562,32 @@ func typedIRArchiveDiagnosticLocalBody(l *typedIRLoader,rows map[string]typedIRS
         display,e:=typeName(place.Type);if e!=nil{return fail(e.Error())}
         span,e:=spanRow(place.Span);if e!=nil{return fail(e.Error())}
         var arrayLength *int64
+        if p.Types[place.Type].Go==nil{return fail("different actual synthetic local place type")}
         if a,ok:=types.Unalias(p.Types[place.Type].Go).Underlying().(*types.Array);ok{length:=a.Len();arrayLength=&length}
         kind:=typedIRArchiveLocalPlaceName(place.Kind)
-        if e=budget.spendReceipt(0,display,name,kind);e!=nil{return fail(e.Error())}
+        if methodOwner!=nil&&place.Kind==IRPlaceField{
+            key:=[2]int{place.Span.Start,place.Span.End}
+            expected,ok:=fieldSites[key]
+            if !ok||fieldSeen[key]||place.Span.File!=p.fileIDs[root.file]||len(place.Field)!=1||place.Field[0]!=expected.index||
+                place.Parent==0||int(place.Parent)>=len(frame.Places)||place.Base!=0||!types.Identical(p.Types[place.Type].Go,expected.object.Type()){
+                return fail("different verified direct receiver field place")
+            }
+            parent:=frame.Places[place.Parent]
+            load,ok:=producers[parent.Base]
+            if parent.Kind!=IRPlaceDeref||parent.Parent!=0||parent.Type==0||int(parent.Type)>=len(p.Types)||
+                !types.Identical(p.Types[parent.Type].Go,methodOwner)||!ok||load.Op!=IRLoad||len(load.Places)!=1||
+                load.Places[0]==0||int(load.Places[0])>=len(frame.Places){
+                return fail("different verified receiver field base")
+            }
+            base:=frame.Places[load.Places[0]]
+            if base.Kind!=IRPlaceSymbol||base.Symbol!=frame.Receiver{return fail("receiver field load lacks actual receiver symbol")}
+            fieldSeen[key]=true
+        }
+        if e=budget.spendReceipt(len(place.Field),display,name,kind);e!=nil{return fail(e.Error())}
         out.PlaceRows=append(out.PlaceRows,typedIRArchiveLocalIRPlace{ID:place.ID,Kind:kind,Type:display,ArrayLength:arrayLength,
-            Symbol:place.Symbol,Name:name,Parent:place.Parent,Base:place.Base,Index:place.Index,Span:span})
+            Symbol:place.Symbol,Name:name,Parent:place.Parent,Base:place.Base,Index:place.Index,Field:append([]int(nil),place.Field...),Span:span})
     }
+    if methodOwner!=nil&&len(fieldSeen)!=len(fieldSites){return fail("incomplete verified receiver field place census")}
     typeNames:=func(ids []IRValueID)([]string,error){
         names:=[]string{}
         for _,id:=range ids{
@@ -393,28 +613,57 @@ func typedIRArchiveDiagnosticLocalBody(l *typedIRLoader,rows map[string]typedIRS
                 name=p.Symbols[op.Symbol].Name
             }
             span,e:=spanRow(op.Span);if e!=nil{return fail(e.Error())}
-            if e=budget.spendReceipt(len(op.Inputs)+len(op.Results)+len(op.Places),kind,display,name);e!=nil{return fail(e.Error())}
+            tokenText:=""
+            var reportInstance IRInstanceID
+            var reportField []int
+            if methodOwner!=nil{
+                if op.Token!=token.ILLEGAL{tokenText=op.Token.String()}
+                reportInstance=op.Instance;reportField=append([]int(nil),op.FieldPath...)
+            }
+            if methodOwner!=nil&&(op.Op==IRStore||op.Op==IRAddress){
+                for _,id:=range op.Places{
+                    if id==0||int(id)>=len(frame.Places){return fail("different verified method store/address place")}
+                    place:=frame.Places[id]
+                    if place.Kind==IRPlaceField||place.Kind==IRPlaceDeref||place.Symbol==frame.Receiver{return fail("focused method acquired receiver mutation or address")}
+                }
+            }
+            if e=budget.spendReceipt(len(op.Inputs)+len(op.Results)+len(op.Places)+len(reportField),kind,display,name,tokenText);e!=nil{return fail(e.Error())}
             out.InstructionRows=append(out.InstructionRows,typedIRArchiveLocalIRInstruction{Block:block.ID,Index:index,Op:kind,Type:display,
                 Symbol:op.Symbol,Name:name,Inputs:append([]IRValueID{},op.Inputs...),Results:append([]IRValueID{},op.Results...),
-                Places:append([]IRPlaceID{},op.Places...),BoundMask:op.BoundMask,Span:span})
+                Places:append([]IRPlaceID{},op.Places...),BoundMask:op.BoundMask,Token:tokenText,Instance:reportInstance,FieldPath:reportField,Span:span})
             if op.Op!=IRCall{continue}
             if op.Symbol==0||int(op.Symbol)>=len(p.Symbols)||op.Callee!=0||op.Closure!=0||op.Receiver!=IRReceiverNone{return fail("focused local IR acquired indirect call")}
             if _,ok:=p.Symbols[op.Symbol].Object.(*types.Builtin);ok{continue}
             fn,ok:=p.Symbols[op.Symbol].Object.(*types.Func)
             key:=[2]int{op.Span.Start,op.Span.End}
-            if !ok||fn!=stockCalls[key]||seenCalls[key]||op.Span.File!=p.fileIDs[root.file]||
+            source,exists:=stockCalls[key]
+            if !ok||!exists||fn!=source.origin||seenCalls[key]||op.Span.File!=p.fileIDs[root.file]||
                 op.Type==0||int(op.Type)>=len(p.Types)||p.Types[op.Type].Go==nil{return fail("different exact checked stock call in verified local IR")}
             decl,callable:=typedIRStockFunctionSignatures(fn,p.Types[op.Type].Go)
-            if decl==nil||callable==nil||!types.Identical(decl,callable){return fail("different verified local stock callable signature")}
+            if decl==nil||callable==nil||!types.Identical(callable,source.signature){return fail("different verified local stock callable signature")}
+            var actualInstance IRInstanceID
+            if methodOwner!=nil{
+                if e=checkTypedIRStockExternalInstance(p,bindings,op);e!=nil{return fail(e.Error())}
+                instance:=graph.Instance(op.Instance)
+                if instance==nil||!typedIRSameArgs(instance.Args,source.args)||!types.Identical(instance.Signature,source.signature){return fail("different verified local opaque instance")}
+                actualInstance=op.Instance
+            }else if !types.Identical(decl,callable){return fail("different verified local stock callable signature")}
+            argNames:=[]string{}
+            for _,arg:=range source.args{display,e:=budget.typeText(arg);if e!=nil{return fail(e.Error())};argNames=append(argNames,display)}
             seenCalls[key]=true
             signature,e:=budget.typeText(callable);if e!=nil{return fail(e.Error())}
             inputs,e:=typeNames(op.Inputs);if e!=nil{return fail(e.Error())}
             results,e:=typeNames(op.Results);if e!=nil{return fail(e.Error())}
             fs:=focusSites[key].Site
             fields:=[]string{signature,fs.Owner,fs.Kind,fs.Invocation,fs.Target,fs.Package,fs.Name,fs.GoFile,fs.GoSHA256,fs.SHA256}
-            fields=append(fields,inputs...);fields=append(fields,results...)
+            fields=append(fields,inputs...);fields=append(fields,results...);fields=append(fields,argNames...)
             if e=budget.spendReceipt(0,fields...);e!=nil{return fail(e.Error())}
-            out.Calls=append(out.Calls,typedIRArchiveDiagnosticLocalBodyCall{Site:fs,Signature:signature,Inputs:inputs,Results:results})
+            out.Calls=append(out.Calls,typedIRArchiveDiagnosticLocalBodyCall{Site:fs,Signature:signature,Inputs:inputs,Results:results,Instance:actualInstance,TypeArgs:argNames})
+        }
+        if methodOwner!=nil&&block.Term.Kind==IRBranch{
+            span,e:=spanRow(block.Term.Span);if e!=nil{return fail(e.Error())}
+            if e=budget.spendReceipt(len(block.Term.Inputs)+len(block.Term.Targets));e!=nil{return fail(e.Error())}
+            out.Branches=append(out.Branches,typedIRArchiveLocalIRBranch{Block:block.ID,Inputs:append([]IRValueID(nil),block.Term.Inputs...),Targets:append([]IRBlockID(nil),block.Term.Targets...),Span:span})
         }
         if block.Term.Kind==IRReturn{
             span,e:=spanRow(block.Term.Span);if e!=nil{return fail(e.Error())}
@@ -453,6 +702,10 @@ func typedIRArchiveLocalOpName(op IROp)string{
     case IRCap:return "cap"
     case IRUnary:return "unary"
     case IRBinary:return "binary"
+    case IRIsNil:return "is_nil"
+    case IRMapLookup:return "map_lookup"
+    case IRRangeInit:return "range_init"
+    case IRRangeNext:return "range_next"
     default:return "op_"+strconv.Itoa(int(op))
     }
 }

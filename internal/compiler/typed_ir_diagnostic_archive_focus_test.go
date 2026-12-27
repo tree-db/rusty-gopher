@@ -16,6 +16,7 @@ func TestTypedIRArchiveDiagnosticFocusedSourceCalls(t *testing.T){
     source:=`package base
 import (
     "encoding/binary"
+    "slices"
     "unsafe"
 )
 func FocusLeaf() int { return len([]byte{1}) }
@@ -32,6 +33,19 @@ const FocusPackageConst=7
 func FocusPackageConstBody() int { return FocusPackageConst }
 type FocusReceiver struct{}
 func (FocusReceiver) Read() int { return 1 }
+type FocusLocalReceiver struct{ marker int; data []uint32 }
+func (h *FocusLocalReceiver) Has(ids map[uint32]struct{}) bool {
+    if h==nil || len(h.data)==0 || ids==nil || len(ids)==0 { return false }
+    for _,id:=range h.data { if _,ok:=ids[id];ok { return true } }
+    return false
+}
+func (h *FocusLocalReceiver) Search(target uint32) bool {
+    if h==nil || len(h.data)==0 { return false }
+    _,found:=slices.BinarySearch(h.data,target)
+    return found
+}
+func (h *FocusLocalReceiver) Write() bool { h.data=nil; return true }
+func (h *FocusLocalReceiver) Escape() *FocusLocalReceiver { return h }
 func FocusRoot(f func() int) int {
     var buf [binary.MaxVarintLen64]byte
     a:=binary.PutUvarint(buf[:],300)
@@ -245,6 +259,113 @@ func FocusRoot(f func() int) int {
     if first!=same||packageConst.LocalBody==nil||packageConst.LocalBody.Status!="refused"||
         !strings.Contains(packageConst.LocalBody.Failure,"non-stock package constant"){
         t.Fatal("local body accepted unproved package-scope constant")
+    }
+    const methodPrefix="go.method/v1:example.test/base#FocusLocalReceiver."
+    same,method:=run("focused-local-method",methodPrefix+"Has",true,true)
+    mb:=method.LocalBody
+    if first!=same||mb==nil||mb.Status!="local_ir_checked"||mb.Root!=methodPrefix+"Has"||
+        mb.StartupExpanded||mb.EmissionAuthority||mb.Receiver==nil||mb.Receiver.Symbol==0||mb.Receiver.Type==""||mb.Receiver.Name!="h"||mb.Receiver.Index!=-1||!mb.Receiver.Span.Known||source[mb.Receiver.Span.Start:mb.Receiver.Span.End]!="h"||
+        mb.Operations["is_nil"]!=2||mb.Operations["map_lookup"]!=1||mb.Operations["range_init"]!=1||
+        mb.Operations["range_next"]<1||len(mb.Branches)==0||len(mb.Calls)!=0{
+        t.Fatalf("different exact private focused receiver method: %+v",mb)
+    }
+    fields:=0
+    for _,place:=range mb.PlaceRows{
+        if place.Kind=="field"{
+            if len(place.Field)!=1||place.Field[0]!=1||!place.Span.Known||
+                source[place.Span.Start:place.Span.End]!="h.data"{t.Fatal("different verified receiver field source path")}
+            fields++
+        }
+    }
+    if fields!=2{t.Fatal("different actual checked method field place census",fields)}
+    rangeState:=false
+    for _,row:=range mb.ValueRows{if row.Type=="range_state<[]uint32,int,uint32>"{rangeState=true}}
+    if !rangeState{t.Fatal("verified method slice range state lost exact source/key/value types")}
+    // The actual lookup's checked presence bit must reach a branch,
+    // directly or through its verified private local ok slot.
+    checkReadPath:=func(body *typedIRArchiveDiagnosticLocalBodyReport,sourceValue IRValueID,slot string,uses [][]IRValueID)bool{
+        places:=map[IRPlaceID]typedIRArchiveLocalIRPlace{}
+        for _,p:=range body.PlaceRows{places[p.ID]=p}
+        values:=map[IRValueID]bool{sourceValue:true}
+        var symbol IRSymbolID
+        for _,op:=range body.InstructionRows{
+            if op.Op=="store"&&len(op.Inputs)==1&&op.Inputs[0]==sourceValue&&len(op.Places)==1{
+                p:=places[op.Places[0]]
+                if p.Name==slot&&p.Symbol!=0{symbol=p.Symbol}
+            }
+            if op.Op=="load"&&symbol!=0&&len(op.Places)==1&&places[op.Places[0]].Symbol==symbol&&len(op.Results)==1{
+                values[op.Results[0]]=true
+            }
+        }
+        for _,ids:=range uses{if len(ids)==1&&values[ids[0]]{return true}}
+        return false
+    }
+    if len(mb.FormalRows)!=1||mb.FormalRows[0].Name!="ids"||mb.FormalRows[0].Symbol==0{t.Fatal("actual checked map formal identity missing")}
+    methodPlaces:=map[IRPlaceID]typedIRArchiveLocalIRPlace{}
+    producers:=map[IRValueID]typedIRArchiveLocalIRInstruction{}
+    for _,p:=range mb.PlaceRows{methodPlaces[p.ID]=p}
+    for _,op:=range mb.InstructionRows{for _,id:=range op.Results{producers[id]=op}}
+    var rangeStateID,rangePresent,rangeElement,present IRValueID
+    var lookup typedIRArchiveLocalIRPlace
+    for _,op:=range mb.InstructionRows{
+        switch op.Op{
+        case "range_init":
+            if rangeStateID!=0||len(op.Inputs)!=1||len(op.Results)!=1{t.Fatal("different method slice range init")}
+            load:=producers[op.Inputs[0]]
+            if load.Op!="load"||len(load.Places)!=1||methodPlaces[load.Places[0]].Kind!="field"{t.Fatal("range source not actual receiver field load")}
+            rangeStateID=op.Results[0]
+        case "range_next":
+            if rangeStateID==0||len(op.Inputs)!=1||op.Inputs[0]!=rangeStateID||len(op.Results)!=3{t.Fatal("different method slice range next")}
+            rangePresent=op.Results[0];rangeElement=op.Results[2]
+        case "map_lookup":
+            if present!=0||len(op.Results)!=2||len(op.Places)!=1{t.Fatal("checked comma-ok map lookup lost results")}
+            lookup=methodPlaces[op.Places[0]];present=op.Results[1]
+        }
+    }
+    var idSymbol IRSymbolID
+    for _,op:=range mb.InstructionRows{
+        if op.Op=="store"&&len(op.Inputs)==1&&op.Inputs[0]==rangeElement&&len(op.Places)==1{
+            place:=methodPlaces[op.Places[0]]
+            if place.Name=="id"&&place.Symbol!=0{idSymbol=place.Symbol}
+        }
+    }
+    loadedSymbol:=func(id IRValueID)IRSymbolID{
+        op:=producers[id]
+        if op.Op!="load"||len(op.Places)!=1{return 0}
+        return methodPlaces[op.Places[0]].Symbol
+    }
+    if rangeStateID==0||rangePresent==0||rangeElement==0||present==0||lookup.Kind!="index"||
+        idSymbol==0||loadedSymbol(lookup.Base)!=mb.FormalRows[0].Symbol||loadedSymbol(lookup.Index)!=idSymbol{
+        t.Fatal("actual method receiver range/map lookup source dataflow differs")
+    }
+    branches:=[][]IRValueID{}
+    for _,br:=range mb.Branches{branches=append(branches,br.Inputs)}
+    if !checkReadPath(mb,rangePresent,"",branches)||!checkReadPath(mb,present,"ok",branches){t.Fatal("actual range/map presence results lost checked branch linkage")}
+    same,search:=run("focused-local-method-generic-opaque",methodPrefix+"Search",true,true)
+    sb:=search.LocalBody
+    if first!=same||sb==nil||sb.Status!="local_ir_checked"||sb.Root!=methodPrefix+"Search"||
+        sb.StartupExpanded||sb.EmissionAuthority||sb.Receiver==nil||sb.Receiver.Symbol==0||sb.Receiver.Name!="h"||len(sb.Calls)!=1{
+        t.Fatalf("different exact private method opaque generic instance: %+v",sb)
+    }
+    actual:=sb.Calls[0]
+    if !actual.Site.Generic||actual.Site.Package!="slices"||actual.Site.Name!="BinarySearch"||
+        source[actual.Site.Start:actual.Site.End]!="slices.BinarySearch(h.data,target)"||
+        actual.Instance==0||len(actual.TypeArgs)!=2||actual.TypeArgs[0]!="[]uint32"||actual.TypeArgs[1]!="uint32"||
+        len(actual.Inputs)!=2||actual.Inputs[0]!="[]uint32"||actual.Inputs[1]!="uint32"||
+        len(actual.Results)!=2||actual.Results[0]!="int"||actual.Results[1]!="bool"{
+        t.Fatalf("different actual verified canonical opaque generic call: %+v",actual)
+    }
+    var found IRValueID
+    for _,op:=range sb.InstructionRows{if op.Op=="call"&&op.Instance==actual.Instance&&len(op.Results)==2{found=op.Results[1]}}
+    returns:=[][]IRValueID{}
+    for _,ret:=range sb.Returns{returns=append(returns,ret.Inputs)}
+    if found==0||!checkReadPath(sb,found,"found",returns){t.Fatal("actual opaque generic found result lost checked return linkage")}
+    for _,name:=range []string{"Write","Escape"}{
+        same,refused:=run("focused-local-method-refuse-"+name,methodPrefix+name,true,true)
+        if first!=same||refused.LocalBody==nil||refused.LocalBody.Status!="refused"||
+            refused.LocalBody.Blocks!=0||len(refused.LocalBody.Calls)!=0||refused.LocalBody.EmissionAuthority{
+            t.Fatalf("unproved receiver mutation or escape accepted %s: %+v",name,refused.LocalBody)
+        }
     }
 }
 

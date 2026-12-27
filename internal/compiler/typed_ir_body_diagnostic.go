@@ -174,10 +174,24 @@ func(s *typedIRBodyDiagnosticScratch) probeConcrete(root typedIRDiagnosticConcre
 	return s.probeWithConcrete(root.decl.origin,&root)
 }
 
-func(s *typedIRBodyDiagnosticScratch) probeWithConcrete(origin *types.Func,concrete *typedIRDiagnosticConcreteRoot)(result typedIRBodyDiagnosticResult,err error){
+func(s *typedIRBodyDiagnosticScratch) probeWithConcrete(origin *types.Func,concrete *typedIRDiagnosticConcreteRoot)(typedIRBodyDiagnosticResult,error){
+    return s.probeWithFocusedMethod(origin,concrete,nil)
+}
+
+// Only the existing private focused-local diagnostic scope can probe an
+// unowned method without an ordinary command/observed-instance receipt.
+func(s *typedIRBodyDiagnosticScratch) probeFocusedMethod(scope *typedIRArchiveFocusLocalScope)(typedIRBodyDiagnosticResult,error){
+    if s==nil||scope==nil||scope.root==nil||!scope.matchesBoundMethod(s.p,s.b,scope.root.origin){
+        return typedIRBodyDiagnosticResult{},fmt.Errorf("different exact focused local method scope")
+    }
+    return s.probeWithFocusedMethod(scope.root.origin,nil,scope)
+}
+
+func(s *typedIRBodyDiagnosticScratch) probeWithFocusedMethod(origin *types.Func,concrete *typedIRDiagnosticConcreteRoot,focused *typedIRArchiveFocusLocalScope)(result typedIRBodyDiagnosticResult,err error){
 	if s==nil||s.used||s.p==nil||s.b==nil||s.b.Program!=s.p||s.b.Graph==nil{
 		return result,fmt.Errorf("body diagnostic scratch is missing or already used")
 	}
+	if focused!=nil&&(concrete!=nil||!focused.matchesBoundMethod(s.p,s.b,origin)){return result,fmt.Errorf("different exact focused local method body")}
 	s.used=true
 	p,b:=s.p,s.b
 	// Only a successful result may retain the scratch graph. The
@@ -200,8 +214,8 @@ func(s *typedIRBodyDiagnosticScratch) probeWithConcrete(origin *types.Func,concr
 	var args []types.Type
 	expectedSignature:=sig
 	if concrete==nil{
-		if sig.Recv()!=nil||typedIRParamLen(sig.TypeParams())!=0||typedIRParamLen(sig.RecvTypeParams())!=0{
-			return result,fmt.Errorf("body diagnostic requires an ordinary receiverless nongeneric declaration")
+		if (sig.Recv()!=nil)!=(focused!=nil)||typedIRParamLen(sig.TypeParams())!=0||typedIRParamLen(sig.RecvTypeParams())!=0{
+			return result,fmt.Errorf("body diagnostic requires an ordinary receiverless nongeneric declaration or exact focused local method")
 		}
 	}else{
 		if concrete.reason!=""||concrete.decl.origin!=origin||concrete.validate(concrete.program)!=nil{
@@ -223,6 +237,7 @@ func(s *typedIRBodyDiagnosticScratch) probeWithConcrete(origin *types.Func,concr
 		inst.Package.Info.Defs[root.Decl.Name]!=origin{
 		return result,fmt.Errorf("body diagnostic lacks the exact unowned original concrete body")
 	}
+	if focused!=nil&&!typedIRDiagnosticConcreteReceiver(p,root,inst){return result,fmt.Errorf("different focused local actual receiver identity")}
 	if concrete!=nil{
 		row,err:=typedIRDiagnosticInstanceForFunction(b,root)
 		if err!=nil||!typedIRDiagnosticConcreteReceiver(p,root,inst)||row.origin!=concrete.decl.origin||row.DeclarationID!=concrete.decl.ID||

@@ -104,7 +104,7 @@ func typedIRArchiveDiagnosticSelectedNames(row typedIRSelectedListPackage)([]str
 // no foreign body is opened as a compiler implementation.
 func typedIRArchiveDiagnosticSourceOwner(root string,profile typedIRGoEnvironment,row typedIRSelectedListPackage,
     authority typedIRArchivedModulePin,archive *typedIRArchivedModuleSnapshot,pin typedIRArchivedGraphPin,
-    direct []string,l *typedIRLoader)(*Package,map[*ast.File]typedIRArchiveDiagnosticPhysicalFile,error){
+    direct []string,l *typedIRLoader,base *typedIRArchiveFocusedBaseBudget,cachedFileSHA map[*ast.File]string)(*Package,map[*ast.File]typedIRArchiveDiagnosticPhysicalFile,error){
     p:=&Package{GoPackage:row.GoPackage}
     names,err:=typedIRArchiveDiagnosticSelectedNames(row)
     if err!=nil{return nil,nil,err}
@@ -137,8 +137,15 @@ func typedIRArchiveDiagnosticSourceOwner(root string,profile typedIRGoEnvironmen
             rel,e:=filepath.Rel(root,filepath.Join(row.Dir,name));logical=filepath.ToSlash(rel)
             if e!=nil||!typedIRSelectedSourceRelative(logical){return nil,nil,fmt.Errorf("different actual diagnostic local source path")}
             raw,e=externalSourceReadCache(root,logical,8<<20)
-            if e!=nil||externalSHA(raw)!=pin.LocalSourceSHA[logical]{return nil,nil,fmt.Errorf("different exact diagnostic local source bytes")}
+            if e!=nil{return nil,nil,fmt.Errorf("different exact diagnostic local source bytes")}
         }
+        // The focused base budget measures attempted parser input, not
+        // only retained successful package owners. Charge before parser
+        // allocation and the per-file digest; never refund later refusal.
+        if base!=nil{if err=base.spendFile(len(raw));err!=nil{return nil,nil,err}}
+        digest:=""
+        if !archived||base!=nil{digest=externalSHA(raw)}
+        if !archived&&digest!=pin.LocalSourceSHA[logical]{return nil,nil,fmt.Errorf("different exact diagnostic local source bytes")}
         f,e:=parser.ParseFile(l.c.fs,filepath.Join(root,filepath.FromSlash(logical)),raw,parser.ParseComments|parser.SkipObjectResolution)
         if e!=nil{return nil,nil,e}
         if f.Name.Name!=row.Name{return nil,nil,fmt.Errorf("different checked diagnostic package name")}
@@ -153,6 +160,7 @@ func typedIRArchiveDiagnosticSourceOwner(root string,profile typedIRGoEnvironmen
         p.Files=append(p.Files,f)
         captures[f]=typedIRArchiveDiagnosticPhysicalFile{logical,raw}
         l.captured[f]=raw
+        if base!=nil{cachedFileSHA[f]=digest}
     }
     return p,captures,nil
 }
@@ -355,21 +363,21 @@ func typedIRArchiveCheckedSourceRegistryWithCensus(root string,profile typedIRGo
         entries[name]=item
         authority:=planned[name]
         if failure:=failedModules[authority.Path];failure!=nil{item.Status="blocked_by_module";item.Failure=failure.Error();continue}
-        p,files,err:=typedIRArchiveDiagnosticSourceOwner(root,profile,row,authority,modules[authority.Path],pin,direct[name],l)
-        if err!=nil{item.Status="source_refused";item.Failure=err.Error();continue}
+        p,files,err:=typedIRArchiveDiagnosticSourceOwner(root,profile,row,authority,modules[authority.Path],pin,direct[name],l,base,cachedFileSHA)
+        if err!=nil{
+            if _,limit:=err.(*typedIRArchiveFocusedBaseLimit);limit{return refuseBase(err),nil}
+            item.Status="source_refused";item.Failure=err.Error();continue
+        }
         if c.pkgs[name]!=nil{item.Status="source_refused";item.Failure="duplicate selected diagnostic source owner";continue}
         c.pkgs[name]=p;physical[name]=files
         for _,f:=range p.Files{
             v:=files[f]
+            digest:=""
             if base!=nil{
-                if cachedFileSHA[f]!=""{return refuseBase(fmt.Errorf("duplicate focused base checked parser file")),nil}
-                if err:=base.spendFile(len(v.raw));err!=nil{return refuseBase(err),nil}
-            }
-            digest:=externalSHA(v.raw)
-            if base!=nil{
-                cachedFileSHA[f]=digest
+                digest=cachedFileSHA[f]
+                if digest==""{return refuseBase(fmt.Errorf("missing focused base checked parser digest")),nil}
                 if err:=base.spendFileRow(v.logical,digest);err!=nil{return refuseBase(err),nil}
-            }
+            }else{digest=externalSHA(v.raw)}
             item.Sources=append(item.Sources,typedIRArchiveDiagnosticSourceFile{v.logical,digest,len(v.raw)})
         }
     }
