@@ -23,6 +23,13 @@ type typedIRArchiveLocalIRSpan struct {
     Start int `json:"go_start,omitempty"`
     End int `json:"go_end,omitempty"`
 }
+type typedIRArchiveLocalIRFormal struct {
+    Index int `json:"index"`
+    Symbol IRSymbolID `json:"symbol"`
+    Name string `json:"name"`
+    Type string `json:"type"`
+    Span typedIRArchiveLocalIRSpan `json:"span"`
+}
 type typedIRArchiveLocalIRValue struct {
     ID IRValueID `json:"id"`
     Type string `json:"type"`
@@ -73,6 +80,7 @@ type typedIRArchiveDiagnosticLocalBodyReport struct {
     Places int `json:"places"`
     Operations map[string]int `json:"operations"`
     Calls []typedIRArchiveDiagnosticLocalBodyCall `json:"calls"`
+    FormalRows []typedIRArchiveLocalIRFormal `json:"formal_rows"`
     ValueRows []typedIRArchiveLocalIRValue `json:"value_rows"`
     PlaceRows []typedIRArchiveLocalIRPlace `json:"place_rows"`
     InstructionRows []typedIRArchiveLocalIRInstruction `json:"instruction_rows"`
@@ -102,12 +110,12 @@ func(s *typedIRArchiveFocusLocalScope)matches(order []*Package,roots []typedIRRo
 func typedIRArchiveDiagnosticLocalBody(l *typedIRLoader,rows map[string]typedIRSelectedListPackage,entries map[string]*typedIRArchiveDiagnosticSourcePackage,
     root *typedIRArchiveFocusDecl,idx *typedIRArchiveFocusIndex,focus *typedIRArchiveDiagnosticFocusedCalls,budget *typedIRArchiveFocusBudget)(out *typedIRArchiveDiagnosticLocalBodyReport){
     out=&typedIRArchiveDiagnosticLocalBodyReport{Schema:"go2rust-archive-diagnostic-focused-local-ir/v1",Status:"refused",
-        Operations:map[string]int{},Calls:[]typedIRArchiveDiagnosticLocalBodyCall{},ValueRows:[]typedIRArchiveLocalIRValue{},
+        Operations:map[string]int{},Calls:[]typedIRArchiveDiagnosticLocalBodyCall{},FormalRows:[]typedIRArchiveLocalIRFormal{},ValueRows:[]typedIRArchiveLocalIRValue{},
         PlaceRows:[]typedIRArchiveLocalIRPlace{},InstructionRows:[]typedIRArchiveLocalIRInstruction{},Returns:[]typedIRArchiveLocalIRReturn{}}
     if root!=nil{out.Root=root.row.ID}
     fail:=func(reason string)*typedIRArchiveDiagnosticLocalBodyReport{
         r:=&typedIRArchiveDiagnosticLocalBodyReport{Schema:out.Schema,Root:out.Root,Declaration:out.Declaration,
-            Status:"refused",Failure:reason,Operations:map[string]int{},Calls:[]typedIRArchiveDiagnosticLocalBodyCall{},ValueRows:[]typedIRArchiveLocalIRValue{},
+            Status:"refused",Failure:reason,Operations:map[string]int{},Calls:[]typedIRArchiveDiagnosticLocalBodyCall{},FormalRows:[]typedIRArchiveLocalIRFormal{},ValueRows:[]typedIRArchiveLocalIRValue{},
             PlaceRows:[]typedIRArchiveLocalIRPlace{},InstructionRows:[]typedIRArchiveLocalIRInstruction{},Returns:[]typedIRArchiveLocalIRReturn{}}
         return r
     }
@@ -138,6 +146,7 @@ func typedIRArchiveDiagnosticLocalBody(l *typedIRLoader,rows map[string]typedIRS
         std[name]=pkg;return true
     }
     localVars:=map[*types.Var]bool{}
+    localConsts:=map[*types.Const]bool{}
     for _,tuple:=range []*types.Tuple{sig.Params(),sig.Results()}{
         if tuple!=nil{for j:=0;j<tuple.Len();j++{localVars[tuple.At(j)]=true}}
     }
@@ -174,6 +183,12 @@ func typedIRArchiveDiagnosticLocalBody(l *typedIRLoader,rows map[string]typedIRS
             if v,ok:=info.Defs[x].(*types.Var);ok&&v!=nil{
                 if v.IsField()||v.Pkg()!=root.owner.Type||v.Parent()==root.owner.Type.Scope(){problem="local body declaration is not an ordinary private slot";return false}
                 localVars[v]=true
+            }
+            if v,ok:=info.Defs[x].(*types.Const);ok&&v!=nil{
+                if v.Pkg()!=root.owner.Type||v.Parent()==root.owner.Type.Scope()||v.Pos()!=x.Pos()||v.Name()!=x.Name||v.Val()==nil{
+                    problem="local body constant is not an exact private checked declaration";return false
+                }
+                localConsts[v]=true
             }
         case *ast.SelectorExpr:
             if info.Selections[x]!=nil{problem="local body has an unproved method or field selection";return false}
@@ -223,7 +238,11 @@ func typedIRArchiveDiagnosticLocalBody(l *typedIRLoader,rows map[string]typedIRS
         case *types.Func,*types.Builtin:
             if callNames[id]!=obj{problem="local body references non-call function object"}
         case *types.Const:
-            if v.Pkg()!=nil&&!checkStock(v.Pkg()){problem="local body references non-stock package constant"}
+            if v.Pkg()==nil{
+                if v.Parent()!=types.Universe||types.Universe.Lookup(v.Name())!=v{problem="local body references noncanonical predeclared constant"}
+            }else if !localConsts[v]&&!checkStock(v.Pkg()){problem="local body references non-stock package constant"}
+        case *types.Nil:
+            if v!=types.Universe.Lookup("nil"){problem="local body references noncanonical nil object"}
         case *types.TypeName:
             basic,ok:=types.Unalias(v.Type()).(*types.Basic)
             if !ok||basic.Kind()==types.UnsafePointer||v.Pkg()!=nil||v.Parent()!=types.Universe{problem="local body has unproved local or opaque type name"}
@@ -294,6 +313,39 @@ func typedIRArchiveDiagnosticLocalBody(l *typedIRLoader,rows map[string]typedIRS
     typeName:=func(id IRTypeID)(string,error){
         if id==0||int(id)>=len(p.Types)||p.Types[id].Go==nil{return "",fmt.Errorf("different actual local IR type")}
         return budget.typeText(p.Types[id].Go)
+    }
+    // The original checked formal and the actual fresh symbol/slot
+    // are one identity. A later independent consumer can join loads
+    // to this row rather than inferring a formal from an SSA type.
+    if len(frame.Params)!=sig.Params().Len(){return fail("different actual local IR formal roster")}
+    for j,id:=range frame.Params{
+        param:=sig.Params().At(j)
+        if id==0||int(id)>=len(p.Symbols)||param==nil||p.Symbols[id].Object!=param||
+            p.Symbols[id].Kind!=IRSymbolVar||p.Symbols[id].Global||p.Symbols[id].Name!=param.Name(){
+            return fail("different actual checked local IR formal symbol")
+        }
+        actualType:=p.Symbols[id].Type
+        if actualType==0||int(actualType)>=len(p.Types)||p.Types[actualType].Go==nil||!types.Identical(p.Types[actualType].Go,param.Type()){
+            return fail("different actual checked local IR formal type")
+        }
+        display,e:=typeName(actualType);if e!=nil{return fail(e.Error())}
+        var span typedIRArchiveLocalIRSpan
+        if param.Name()!=""{
+            var named *ast.Ident
+            if root.decl.Type==nil||root.decl.Type.Params==nil{return fail("missing actual checked formal source list")}
+            for _,field:=range root.decl.Type.Params.List{
+                for _,name:=range field.Names{
+                    if info.Defs[name]==param{
+                        if named!=nil||name.Name!=param.Name()||name.Pos()!=param.Pos(){return fail("different actual checked formal source identity")}
+                        named=name
+                    }
+                }
+            }
+            if named==nil{return fail("missing actual checked named formal source")}
+            span,e=spanRow(p.SpanNode(named));if e!=nil||!span.Known{return fail("different actual checked formal source span")}
+        }
+        if e=budget.spendReceipt(0,param.Name(),display);e!=nil{return fail(e.Error())}
+        out.FormalRows=append(out.FormalRows,typedIRArchiveLocalIRFormal{Index:j,Symbol:id,Name:param.Name(),Type:display,Span:span})
     }
     for _,value:=range frame.Values[1:]{
         display,e:=typeName(value.Type);if e!=nil{return fail(e.Error())}

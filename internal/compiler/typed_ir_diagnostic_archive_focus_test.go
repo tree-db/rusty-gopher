@@ -26,6 +26,10 @@ func FocusUnsafe(p *byte) unsafe.Pointer { return unsafe.Pointer(p) }
 func FocusLocalBody(v uint64) int { var buf [binary.MaxVarintLen64]byte; return binary.PutUvarint(buf[:],v) }
 var FocusGlobalValue int
 func FocusGlobalBody() int { return FocusGlobalValue }
+func FocusLocalConstBody() int { const n=10; return n }
+func FocusLocalNilBody() []byte { return nil }
+const FocusPackageConst=7
+func FocusPackageConstBody() int { return FocusPackageConst }
 type FocusReceiver struct{}
 func (FocusReceiver) Read() int { return 1 }
 func FocusRoot(f func() int) int {
@@ -48,6 +52,12 @@ func FocusRoot(f func() int) int {
     source+="func FocusLargeReceiver() int { x:=struct { FocusReceiver; "
     for i:=0;i<400;i++{source+=fmt.Sprintf("F%d int; ",i)}
     source+="}{}; return x.Read() }\n"
+    // A legal but unvisited sibling signature exceeds the small focus
+    // display cap. Its actual compact declaration remains checked and
+    // must not spend the requested root's receipt budget merely to index.
+    source+="func FocusUnusedWideSignature(x struct { "
+    for i:=0;i<120;i++{source+=fmt.Sprintf("F%d int; ",i)}
+    source+="}) int { return 0 }\n"
     app:=archiveTestMakeFixture(t,archiveTestVariation{base:archiveTestBase,main:archiveTestMain,
         baseMembers:[]archiveTestMember{{"focus_extra.go",source}}})
     work,e:=filepath.EvalSymlinks(t.TempDir());if e!=nil{t.Fatal(e)}
@@ -92,12 +102,19 @@ func FocusRoot(f func() int) int {
         if focus.Schema!="go2rust-archive-diagnostic-focused-source-calls/v1"||focus.Root!=root||focus.LocalBodyRequested!=local{
             t.Fatal("different actual focused declaration identity")
         }
+        baseWork:=checked.FocusedBaseWork
+        if baseWork==nil||baseWork.FileBytes<=0||baseWork.FileBytes>typedIRArchiveFocusedBaseFileMax||
+            baseWork.HashBytes<baseWork.FileBytes||baseWork.HashBytes>3*baseWork.FileBytes||
+            baseWork.TypeBudgetBytes<=0||baseWork.TypeBudgetBytes>typedIRArchiveFocusedBaseTypeMax||
+            baseWork.ReceiptBudgetBytes<=0||baseWork.ReceiptBudgetBytes>typedIRArchiveFocusedBaseReceiptMax{
+            t.Fatal("focused complete compact census lacks bounded base work")
+        }
         if focus.Complete&&focus.IndexedOwners==1{
             sum:=0
             for _,owner:=range checked.Packages{if owner.Package=="example.test/base"{for _,file:=range owner.Sources{sum+=file.Bytes}}}
-            if sum<=0||focus.HashBytes<sum||focus.HashBytes>4*sum||focus.TypeDisplayBudgetBytes<=0||focus.TypeDisplayBudgetBytes>typedIRArchiveFocusTypeBudgetMax||
+            if sum<=0||focus.HashBytes<=0||focus.HashBytes>3*sum||focus.TypeDisplayBudgetBytes<=0||focus.TypeDisplayBudgetBytes>typedIRArchiveFocusTypeBudgetMax||
                 focus.ReceiptBudgetBytes<=0||focus.ReceiptBudgetBytes>typedIRArchiveFocusReceiptMax{
-                t.Fatal("focused source work lost once-per-file and bounded receipt accounting")
+                t.Fatal("focused source work lost once-per-file and bounded visited receipt accounting")
             }
         }
         if !local&&focus.LocalBody!=nil{t.Fatal("ordinary focused receipt acquired unrequested local IR")}
@@ -153,7 +170,7 @@ func FocusRoot(f func() int) int {
         body.Schema!="go2rust-archive-diagnostic-focused-local-ir/v1"||body.Root!=prefix+"FocusLocalBody"||
         body.Declaration==nil||*body.Declaration!=localFocus.Bodies[0]||body.StartupExpanded||body.EmissionAuthority||
         body.Blocks<1||body.Instructions<5||body.Values<2||body.Places<1||body.Operations["declare"]<1||
-        body.Operations["zero"]<1||body.Operations["slice_view"]<1||body.Operations["call"]!=1||len(body.Calls)!=1{
+        body.Operations["zero"]<1||body.Operations["store"]!=1||body.Operations["slice_view"]<1||body.Operations["call"]!=1||len(body.Calls)!=1{
         t.Fatalf("different actual locally lowered and verified body: %+v",body)
     }
     call:=body.Calls[0]
@@ -164,6 +181,12 @@ func FocusRoot(f func() int) int {
         t.Fatalf("different exact verified local stock call ABI: %+v",call)
     }
     // Exact verified local SSA/Place linkage, not merely operation names.
+    if len(body.FormalRows)!=1||body.FormalRows[0].Index!=0||body.FormalRows[0].Name!="v"||body.FormalRows[0].Type!="uint64"||
+        body.FormalRows[0].Symbol==0||!body.FormalRows[0].Span.Known||
+        source[body.FormalRows[0].Span.Start:body.FormalRows[0].Span.End]!="v"{
+        t.Fatal("actual checked formal-to-local-symbol identity differs")
+    }
+    formalSymbol:=body.FormalRows[0].Symbol
     places:=map[IRPlaceID]typedIRArchiveLocalIRPlace{}
     var arraySymbol IRSymbolID
     for _,place:=range body.PlaceRows{
@@ -174,7 +197,7 @@ func FocusRoot(f func() int) int {
         }
     }
     if arraySymbol==0{t.Fatal("actual fixed array local IR storage missing")}
-    var zero,view,callResult IRValueID
+    var zero,view,formalValue,callResult IRValueID
     declared,stored:=false,false
     for _,op:=range body.InstructionRows{
         switch op.Op{
@@ -187,12 +210,15 @@ func FocusRoot(f func() int) int {
         case "slice_view":
             if stored&&len(op.Places)==1&&places[op.Places[0]].Symbol==arraySymbol&&op.BoundMask==0&&len(op.Results)==1&&
                 op.Span.Known&&source[op.Span.Start:op.Span.End]=="buf[:]"{view=op.Results[0]}
+        case "load":
+            if len(op.Places)==1&&places[op.Places[0]].Symbol==formalSymbol&&len(op.Results)==1&&op.Span.Known&&
+                source[op.Span.Start:op.Span.End]=="v"{formalValue=op.Results[0]}
         case "call":
-            if len(op.Inputs)==2&&view!=0&&op.Inputs[0]==view&&len(op.Results)==1&&op.Span.Known&&
+            if len(op.Inputs)==2&&view!=0&&formalValue!=0&&op.Inputs[0]==view&&op.Inputs[1]==formalValue&&len(op.Results)==1&&op.Span.Known&&
                 op.Span.Start==call.Site.Start&&op.Span.End==call.Site.End{callResult=op.Results[0]}
         }
     }
-    if !declared||!stored||view==0||callResult==0||len(body.Returns)!=1||body.Returns[0].UseResultSlots||
+    if !declared||!stored||view==0||formalValue==0||callResult==0||len(body.Returns)!=1||body.Returns[0].UseResultSlots||
         len(body.Returns[0].Inputs)!=1||body.Returns[0].Inputs[0]!=callResult{
         t.Fatal("verified local array initialization/view/stock call/return linkage differs")
     }
@@ -200,6 +226,25 @@ func FocusRoot(f func() int) int {
     if first!=again||!globalFocus.Complete||globalFocus.LocalBody==nil||globalFocus.LocalBody.Status!="refused"||
         !strings.Contains(globalFocus.LocalBody.Failure,"non-private variable")||globalFocus.LocalBody.Blocks!=0||len(globalFocus.LocalBody.Calls)!=0{
         t.Fatal("local body diagnostic accepted unproved global storage")
+    }
+    same,constFocus:=run("local-const",prefix+"FocusLocalConstBody",true,true)
+    if first!=same||constFocus.LocalBody==nil||constFocus.LocalBody.Status!="local_ir_checked"||
+        constFocus.LocalBody.Operations["const"]!=1||len(constFocus.LocalBody.Calls)!=0||constFocus.LocalBody.EmissionAuthority{
+        t.Fatal("exact local checked constant body not independently verified")
+    }
+    same,nilFocus:=run("local-nil",prefix+"FocusLocalNilBody",true,true)
+    if first!=same||nilFocus.LocalBody==nil||nilFocus.LocalBody.Status!="local_ir_checked"||len(nilFocus.LocalBody.Calls)!=0||
+        nilFocus.LocalBody.EmissionAuthority||len(nilFocus.LocalBody.Returns)!=1||len(nilFocus.LocalBody.Returns[0].Inputs)!=1{
+        t.Fatal("canonical checked nil body not independently verified")
+    }
+    nilValue:=nilFocus.LocalBody.Returns[0].Inputs[0]
+    foundNilType:=false
+    for _,row:=range nilFocus.LocalBody.ValueRows{if row.ID==nilValue&&(row.Type=="[]byte"||row.Type=="[]uint8"){foundNilType=true}}
+    if !foundNilType{t.Fatal("canonical nil result lost exact checked contextual byte slice type")}
+    same,packageConst:=run("package-const-refused",prefix+"FocusPackageConstBody",true,true)
+    if first!=same||packageConst.LocalBody==nil||packageConst.LocalBody.Status!="refused"||
+        !strings.Contains(packageConst.LocalBody.Failure,"non-stock package constant"){
+        t.Fatal("local body accepted unproved package-scope constant")
     }
 }
 
@@ -211,4 +256,11 @@ func TestTypedIRArchiveFocusWorkBudget(t *testing.T){
     if e:=b.spendReceipt(0,"known");e!=nil{t.Fatal(e)}
     spent:=b.receiptBytes
     if e:=b.spendReceipt(typedIRArchiveFocusReceiptMax,"known");e==nil||b.receiptBytes!=spent{t.Fatal("focus receipt bound did not refuse excess")}
+    base:=&typedIRArchiveFocusedBaseBudget{}
+    if e:=base.spendFile(typedIRArchiveFocusedBaseFileMax);e!=nil{t.Fatal(e)}
+    if e:=base.spendFile(1);e==nil||base.work.FileBytes!=typedIRArchiveFocusedBaseFileMax||base.work.HashBytes!=typedIRArchiveFocusedBaseFileMax{
+        t.Fatal("focused base file hash was not charged once before work")
+    }
+    if e:=base.spendHash(2*typedIRArchiveFocusedBaseFileMax);e!=nil{t.Fatal(e)}
+    if e:=base.spendHash(1);e==nil||base.work.HashBytes!=typedIRArchiveFocusedBaseHashMax{t.Fatal("focused base declaration/body hash cap failed")}
 }

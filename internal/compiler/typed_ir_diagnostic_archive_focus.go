@@ -74,7 +74,7 @@ type typedIRArchiveFocusIndex struct {
 }
 
 func typedIRArchiveDiagnosticFocusCalls(l *typedIRLoader,rows map[string]typedIRSelectedListPackage,entries map[string]*typedIRArchiveDiagnosticSourcePackage,
-    physical map[string]map[*ast.File]typedIRArchiveDiagnosticPhysicalFile,main,root string,localBody bool)(out *typedIRArchiveDiagnosticFocusedCalls){
+    physical map[string]map[*ast.File]typedIRArchiveDiagnosticPhysicalFile,cachedFileSHA map[*ast.File]string,main,root string,localBody bool)(out *typedIRArchiveDiagnosticFocusedCalls){
     makeReport:=func()*typedIRArchiveDiagnosticFocusedCalls{
         return &typedIRArchiveDiagnosticFocusedCalls{Schema:"go2rust-archive-diagnostic-focused-source-calls/v1",
             Root:root,Status:"incomplete",LocalBodyRequested:localBody,Bodies:[]typedIRArchiveDiagnosticSourceDeclaration{},Sites:[]typedIRArchiveDiagnosticFocusedCall{}}
@@ -131,18 +131,22 @@ func typedIRArchiveDiagnosticFocusCalls(l *typedIRLoader,rows map[string]typedIR
             tf:=l.c.fs.File(f.Pos())
             wantFile:=exactFiles[raw.logical]
             if !found||tf==nil||tf.Size()!=len(raw.raw)||wantFile.GoFile==""||wantFile.Bytes!=len(raw.raw){return nil,fmt.Errorf("different actual checked focus source file")}
-            if err:=budget.spendHash(len(raw.raw));err!=nil{return nil,err}
-            fileSHA:=externalSHA(raw.raw)
-            if fileSHA!=wantFile.SHA256{return nil,fmt.Errorf("different actual checked focus source file digest")}
+            // The same opt-in base census authenticated this exact
+            // parser file once before retaining its own complete row.
+            fileSHA:=cachedFileSHA[f]
+            if fileSHA==""||fileSHA!=wantFile.SHA256{return nil,fmt.Errorf("different actual checked focus source file digest")}
             delete(exactFiles,raw.logical)
             idx.files[f]=typedIRArchiveFocusFile{raw:raw,sha:fileSHA}
             for _,node:=range f.Decls{
                 d,ok:=node.(*ast.FuncDecl);if !ok{continue}
-                row,e:=typedIRArchiveDiagnosticSourceDeclarationWithReceipt(l,p,f,raw,d,main,fileSHA,budget.spendHash,budget.typeText)
+                identity,e:=typedIRArchiveDiagnosticSourceDeclarationIdentity(l,p,f,raw,d,main,fileSHA)
                 if e!=nil{return nil,e}
+                row:=expected[identity.row.ID]
+                observed:=identity.row
+                observed.DeclarationSHA256=row.DeclarationSHA256;observed.BodySHA256=row.BodySHA256;observed.Signature=row.Signature
                 fn,valid:=p.Info.Defs[d.Name].(*types.Func)
                 if !valid||fn==nil||fn.Origin()!=fn||fn.Pkg()!=p.Type||
-                    expected[row.ID].ID==""||expected[row.ID]!=row||idx.byID[row.ID]!=nil||idx.byOrigin[fn]!=nil{
+                    row.ID==""||observed!=row||idx.byID[row.ID]!=nil||idx.byOrigin[fn]!=nil{
                     return nil,fmt.Errorf("different actual checked focus declaration origin")
                 }
                 point:=&typedIRArchiveFocusDecl{owner:p,file:f,decl:d,origin:fn,raw:raw,fileSHA:fileSHA,row:row}
@@ -165,6 +169,13 @@ func typedIRArchiveDiagnosticFocusCalls(l *typedIRLoader,rows map[string]typedIR
     for len(queue)!=0{
         current:=queue[0];queue=queue[1:]
         if len(out.Bodies)>=typedIRArchiveFocusMaxBodies{return fail("incomplete","focused checked source body budget exceeded")}
+        // Only a visited actual body pays for a complete declaration
+        // signature and span recheck; unvisited sibling identities do
+        // not borrow its limited focus rendering budget.
+        verified,e:=typedIRArchiveDiagnosticSourceDeclarationWithReceipt(l,current.owner,current.file,current.raw,current.decl,main,
+            current.fileSHA,budget.spendHash,budget.typeText)
+        if e!=nil{return fail("incomplete",e.Error())}
+        if verified!=current.row{return fail("incomplete","different complete visited checked source declaration")}
         if err:=budget.spendReceipt(0,current.row.ID,current.row.Function,current.row.Role,current.row.GoFile,current.row.GoSHA256,current.row.GoFileVersion,
             current.row.DeclarationSHA256,current.row.BodySHA256,current.row.Signature,current.row.Status);err!=nil{return fail("incomplete",err.Error())}
         out.Bodies=append(out.Bodies,current.row)
