@@ -8,7 +8,7 @@ import (
 
 // Shared checked source/slot/value admission for the small structured
 // readable forms. This is not an alternate lowering or operation set.
-func typedIRReadableScalarBody(p *IRProgram,fn *IRFunction,plan *typedIRReadableModulePlan,branchOnly IRValueID)(map[IRSymbolID]bool,bool){
+func typedIRReadableScalarBody(p *IRProgram,fn *IRFunction,plan *typedIRReadableModulePlan,branchOnly map[IRValueID]IRBlockID)(map[IRSymbolID]bool,bool){
  if p==nil||p.Compiler==nil||p.Compiler.fs==nil||plan==nil||plan.program!=p||fn==nil||fn.Symbol==0||
   int(fn.Symbol)>=len(p.Symbols)||p.Function(fn.Symbol)!=fn||
   fn.Instance==0||fn.Closure!=0||fn.InitOwner||fn.Receiver!=0||fn.ManualAdapter!=0||fn.localResource!=nil||
@@ -50,7 +50,7 @@ func typedIRReadableScalarBody(p *IRProgram,fn *IRFunction,plan *typedIRReadable
  for index:=1;index<len(fn.Values);index++{
   value:=fn.Values[index]
   if value.ID!=IRValueID(index){return nil,false}
-  if !typedIRReadableScalarType(p,value.Type)&&!(value.ID==branchOnly&&typedIRReadableUntypedBool(p,value.Type)){return nil,false}
+  if !typedIRReadableScalarType(p,value.Type)&&!(branchOnly[value.ID]!=0&&typedIRReadableUntypedBool(p,value.Type)){return nil,false}
  }
  return slots,true
 }
@@ -75,15 +75,30 @@ func typedIRReadableComparison(tok token.Token)bool{
  return false
 }
 
-// The narrow exception requires the actual checked source comparison
-// at the exact branch/condition span, with the original producer identity.
-func typedIRReadableBranchBoolSource(p *IRProgram,fn *IRFunction,entry IRBlock,id IRValueID)bool{
- value:=fn.Values[id]
+// Authenticate each untyped comparison against a single actual source
+// index for this function. Never descend into another callable body.
+func typedIRReadableBranchSources(p *IRProgram,fn *IRFunction,branchOnly map[IRValueID]IRBlockID)bool{
+ if len(branchOnly)==0{return true}
  pkg:=p.SourcePackage(fn.Package)
- if pkg==nil||pkg.Info==nil||!typedIRReadableUntypedBool(p,value.Type){return false}
- for _,stmt:=range fn.Body.List{
-  q,ok:=stmt.(*ast.IfStmt)
-  if !ok||p.Span(fn.File,q)!=entry.Term.Span{continue}
+ if pkg==nil||pkg.Info==nil{return false}
+ source:=make(map[IRSpan]*ast.IfStmt)
+ valid:=true
+ ast.Inspect(fn.Body,func(n ast.Node)bool{
+  if _,ok:=n.(*ast.FuncLit);ok{return false}
+  if q,ok:=n.(*ast.IfStmt);ok{
+   span:=p.Span(fn.File,q)
+   if source[span]!=nil{valid=false;return false}
+   source[span]=q
+  }
+  return valid
+ })
+ if !valid{return false}
+ for id,blockID:=range branchOnly{
+  entry:=fn.Blocks[blockID]
+  value:=fn.Values[id]
+  q:=source[entry.Term.Span]
+  delete(source,entry.Term.Span)
+  if q==nil||!typedIRReadableUntypedBool(p,value.Type){return false}
   expr,ok:=ast.Unparen(q.Cond).(*ast.BinaryExpr)
   if !ok||!typedIRReadableComparison(expr.Op)||p.Span(fn.File,expr)!=value.Span||
    pkg.Info.TypeOf(expr)==nil||!types.Identical(pkg.Info.TypeOf(expr),p.Types[value.Type].Go){return false}
@@ -95,23 +110,21 @@ func typedIRReadableBranchBoolSource(p *IRProgram,fn *IRFunction,entry IRBlock,i
     producers++
    }
   }
-  return producers==1
+  if producers!=1{return false}
  }
- return false
+ return true
 }
 
-// Local definitions authenticate the actual path order; the separate
-// complete census also forbids duplicate result IDs across two arms.
-func typedIRReadableScalarInstructions(p *IRProgram,fn *IRFunction,block IRBlock,slots map[IRSymbolID]bool,seen,all map[IRValueID]bool,branchOnly IRValueID)bool{
- for _,i:=range block.Instrs{
+// The original admitted instruction shapes are unchanged. Definition and
+// use dominance is authenticated independently for the complete actual CFG.
+func typedIRReadableScalarInstructionShape(p *IRProgram,fn *IRFunction,blockID IRBlockID,i IRInstr,slots map[IRSymbolID]bool,branchOnly map[IRValueID]IRBlockID)bool{
   if i.Callee!=0||i.Instance!=0||i.Closure!=0||i.Receiver!=0||i.DeclaringReceiver!=0||
    len(i.FieldPath)!=0||i.Spread||i.Ellipsis||i.BoundMask!=0||len(i.CompositeKeys)!=0||
    len(i.SelectCases)!=0||i.SelectDefault||i.Index!=0||
-   i.Type!=0&&!typedIRReadableScalarType(p,i.Type)&&!(branchOnly!=0&&len(i.Results)==1&&i.Results[0]==branchOnly&&
+   i.Type!=0&&!typedIRReadableScalarType(p,i.Type)&&!(len(i.Results)==1&&branchOnly[i.Results[0]]==blockID&&
     i.Op==IRBinary&&typedIRReadableComparison(i.Token)&&typedIRReadableUntypedBool(p,i.Type))||
    i.Op!=IRConst&&i.Constant!=nil{return false}
   for _,id:=range i.Places{if id==0||int(id)>=len(fn.Places){return false}}
-  for _,id:=range i.Inputs{if !seen[id]||id==branchOnly{return false}}
   ni,nr,np:=len(i.Inputs),len(i.Results),len(i.Places)
   if i.Op!=IRDeclare&&i.Op!=IRZero&&i.Symbol!=0{return false}
   if i.Op!=IRUnary&&i.Op!=IRBinary&&i.Token!=token.ILLEGAL{return false}
@@ -142,83 +155,5 @@ func typedIRReadableScalarInstructions(p *IRProgram,fn *IRFunction,block IRBlock
    }
   default:return false // calls, traps, effects and other objects keep the existing renderer
   }
-  for _,id:=range i.Results{
-   if id==0||int(id)>=len(fn.Values)||all[id]{return false}
-   seen[id]=true;all[id]=true
-  }
- }
  return true
-}
-
-func typedIRReadableScalarReturn(fn *IRFunction,block IRBlock,seen map[IRValueID]bool,branchOnly IRValueID)bool{
- if block.Term.Kind!=IRReturn||block.Term.UseResultSlots||len(block.Term.Targets)!=0||len(block.Term.Inputs)!=len(fn.Results){return false}
- for _,id:=range block.Term.Inputs{if !seen[id]||id==branchOnly{return false}}
- return true
-}
-
-// The one physically reachable block owns every operation and immediate
-// return; no physical tail is discarded.
-func typedIRReadableStraightBlock(p *IRProgram,fn *IRFunction,plan *typedIRReadableModulePlan)bool{
- if fn==nil||len(fn.Blocks)!=2{return false}
- slots,ok:=typedIRReadableScalarBody(p,fn,plan,0)
- if !ok{return false}
- block:=fn.Blocks[1]
- seen:=make(map[IRValueID]bool)
- return typedIRReadableScalarInstructions(p,fn,block,slots,seen,seen,0)&&len(seen)==len(fn.Values)-1&&typedIRReadableScalarReturn(fn,block,seen,0)
-}
-
-// The current Go IfStmt lowerer creates entry/yes/no/done. Admit only
-// the actual early-return form with one terminal arm and a sole jump
-// from the other arm to its uniquely owned done return. A shared join,
-// loop, nested branch or unused physical tail stays on the PC renderer.
-type typedIRReadableTerminalIfPlan struct{
- condition IRValueID
- yes,no []IRBlockID
- jump IRBlockID
-}
-
-func typedIRReadableTerminalIf(p *IRProgram,fn *IRFunction,plan *typedIRReadableModulePlan)*typedIRReadableTerminalIfPlan{
- if fn==nil||len(fn.Blocks)!=5{return nil}
- entry:=fn.Blocks[1]
- t:=entry.Term
- if t.Kind!=IRBranch||t.UseResultSlots||len(t.Inputs)!=1||len(t.Targets)!=2||
-  t.Inputs[0]==0||int(t.Inputs[0])>=len(fn.Values){return nil}
- var branchOnly IRValueID
- if typedIRReadableUntypedBool(p,fn.Values[t.Inputs[0]].Type){branchOnly=t.Inputs[0]}
- slots,ok:=typedIRReadableScalarBody(p,fn,plan,branchOnly)
- if !ok||branchOnly!=0&&!typedIRReadableBranchBoolSource(p,fn,entry,branchOnly){return nil}
- yes,no:=t.Targets[0],t.Targets[1]
- if yes<2||no<2||int(yes)>=len(fn.Blocks)||int(no)>=len(fn.Blocks)||yes==no{return nil}
- var done IRBlockID
- for id:=IRBlockID(2);int(id)<len(fn.Blocks);id++{
-  if id!=yes&&id!=no{if done!=0{return nil};done=id}
- }
- if done==0{return nil}
- yesTerm,noTerm:=fn.Blocks[yes].Term,fn.Blocks[no].Term
- result:=&typedIRReadableTerminalIfPlan{condition:t.Inputs[0],yes:[]IRBlockID{yes},no:[]IRBlockID{no}}
- switch{
- case yesTerm.Kind==IRReturn&&noTerm.Kind==IRJump:
-  result.jump=no;result.no=append(result.no,done)
- case noTerm.Kind==IRReturn&&yesTerm.Kind==IRJump:
-  result.jump=yes;result.yes=append(result.yes,done)
- default:return nil
- }
- jump:=fn.Blocks[result.jump].Term
- if jump.UseResultSlots||len(jump.Inputs)!=0||len(jump.Targets)!=1||jump.Targets[0]!=done||fn.Blocks[done].Term.Kind!=IRReturn{return nil}
- entrySeen,all:=make(map[IRValueID]bool),make(map[IRValueID]bool)
- if !typedIRReadableScalarInstructions(p,fn,entry,slots,entrySeen,all,branchOnly)||!entrySeen[result.condition]{return nil}
- value:=fn.Values[result.condition]
- b,ok:=p.Types[value.Type].Go.Underlying().(*types.Basic)
- if !ok||b.Info()&types.IsBoolean==0{return nil}
- for _,path:=range [][]IRBlockID{result.yes,result.no}{
-  seen:=make(map[IRValueID]bool,len(entrySeen))
-  for id:=range entrySeen{seen[id]=true}
-  for index,id:=range path{
-   block:=fn.Blocks[id]
-   if !typedIRReadableScalarInstructions(p,fn,block,slots,seen,all,branchOnly){return nil}
-   if index+1==len(path)&&!typedIRReadableScalarReturn(fn,block,seen,branchOnly){return nil}
-  }
- }
- if len(all)!=len(fn.Values)-1{return nil}
- return result
 }
