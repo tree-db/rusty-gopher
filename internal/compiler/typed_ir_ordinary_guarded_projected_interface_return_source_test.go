@@ -3,6 +3,7 @@ package compiler
 import (
     "fmt"
     "go/ast"
+    "go/constant"
     "go/token"
     "go/types"
     "os"
@@ -160,7 +161,13 @@ func main(){
         for _,bb:=range frame.Blocks[1:]{for at,i:=range bb.Instrs{
             if i.Op==kind&&i.Span==p.SpanNode(n){out=located{i,bb.ID,at};count++}
         }}
-        if count!=1{t.Fatalf("actual unique source operation %v count %d",kind,count)}
+        if count!=1{
+            candidates:=[]string{}
+            for _,bb:=range frame.Blocks[1:]{for at,i:=range bb.Instrs{
+                if i.Op==kind{candidates=append(candidates,fmt.Sprintf("block=%d instruction=%d span=%+v places=%v inputs=%v results=%v",bb.ID,at,i.Span,i.Places,i.Inputs,i.Results))}
+            }}
+            t.Fatalf("actual unique source operation %v for %T at %+v count %d; frame=%d candidates=%v",kind,n,p.SpanNode(n),count,frame.Symbol,candidates)
+        }
         return out
     }
     producer:=func(frame *IRFunction,value IRValueID)located{
@@ -182,24 +189,26 @@ func main(){
         }
         return x
     }
-    fieldLoad:=func(s *ast.SelectorExpr,ordinal int)located{
+    fieldLoad:=func(s *ast.SelectorExpr,sampleNode ast.Node,x located,ordinal int)located{
         receiver:=load(s.X,parent.Receiver)
-        x:=find(parent,IRLoad,s)
-        if len(x.op.Places)!=1||len(x.op.Results)!=1||receiver.b!=x.b||receiver.at>=x.at{
+        if x.op.Op!=IRLoad||x.op.Span!=p.SpanNode(sampleNode)||len(x.op.Places)!=1||len(x.op.Results)!=1||receiver.b!=x.b||receiver.at>=x.at{
             t.Fatal("actual sampled field receiver")
         }
         place:=parent.Places[x.op.Places[0]]
-        if place.Kind!=IRPlaceField||place.Parent==0||place.Base!=0||len(place.Field)!=1||place.Field[0]!=ordinal{
+        if place.Kind!=IRPlaceField||place.Parent==0||place.Base!=0||len(place.Field)!=1||place.Field[0]!=ordinal||place.Span!=p.SpanNode(s){
             t.Fatal("actual direct projected owner field")
         }
         deref:=parent.Places[place.Parent]
-        if deref.Kind!=IRPlaceDeref||deref.Parent!=0||deref.Base!=receiver.op.Results[0]||
+        if deref.Kind!=IRPlaceDeref||deref.Parent!=0||deref.Base!=receiver.op.Results[0]||deref.Span!=p.SpanNode(s)||
             !types.Identical(p.Types[deref.Type].Go,owner)||!types.Identical(p.Types[place.Type].Go,ownerShape.Field(ordinal).Type()){
             t.Fatal("actual exact owner receiver/field typed place")
         }
         return x
     }
-    closed:=fieldLoad(closedSel,0);child:=fieldLoad(childSel,1)
+    ctor:=find(parent,IRMethodRef,selector)
+    if len(ctor.op.Inputs)!=1{t.Fatal("actual unique bound receiver operand",ctor)}
+    closed:=fieldLoad(closedSel,closedSel,find(parent,IRLoad,closedSel),0)
+    child:=fieldLoad(childSel,selector,producer(parent,ctor.op.Inputs[0]),1)
     nilName,ok:=nilCmp.Y.(*ast.Ident)
     if !ok||info.Uses[nilName]!=types.Universe.Lookup("nil"){t.Fatal("actual original pointer nil guard")}
     nilOwner:=load(nilCmp.X,parent.Receiver)
@@ -207,7 +216,6 @@ func main(){
     if len(nilTest.op.Inputs)!=1||nilTest.op.Inputs[0]!=nilOwner.op.Results[0]||nilTest.op.Token!=token.EQL{
         t.Fatal("actual checked original pointer nil operation")
     }
-    ctor:=find(parent,IRMethodRef,selector)
     argument:=load(lowerCall.Args[0],parent.Params[0])
     call:=find(parent,IRCall,lowerCall)
     if ctor.op.Symbol!=lower.Symbol||ctor.op.Instance!=lower.Instance||len(ctor.op.Inputs)!=1||
@@ -232,13 +240,59 @@ func main(){
         reaches(parent,nilBranch.Targets[0],closed.b)||!reaches(parent,nilBranch.Targets[1],closed.b){
         t.Fatal("actual short-circuit nil branch bypasses closed field dereference")
     }
+    // Actual LOR branches store both sampled booleans into one local
+    // temporary, whose joined load alone controls the original guard.
+    skip,rhs:=nilBranch.Targets[0],nilBranch.Targets[1]
+    if nilTest.b!=parent.Entry||nilBranch.Span!=p.SpanNode(or)||rhs!=closed.b||
+        skip==0||rhs==0||skip==rhs{t.Fatal("actual LOR skip/RHS identities",skip,rhs,closed.b)}
+    leftBlock,rightBlock:=parent.Blocks[skip],parent.Blocks[rhs]
+    if leftBlock.Term.Kind!=IRJump||rightBlock.Term.Kind!=IRJump||
+        len(leftBlock.Term.Targets)!=1||len(rightBlock.Term.Targets)!=1||
+        leftBlock.Term.Targets[0]!=rightBlock.Term.Targets[0]||
+        len(leftBlock.Instrs)!=1||len(rightBlock.Instrs)!=closed.at+2{
+        t.Fatal("actual short-circuit path store/join roster",leftBlock.Term,rightBlock.Term)
+    }
+    leftStore,rightStore:=leftBlock.Instrs[0],rightBlock.Instrs[closed.at+1]
+    if leftStore.Op!=IRStore||rightStore.Op!=IRStore||
+        leftStore.Span!=p.SpanNode(or)||rightStore.Span!=p.SpanNode(or)||
+        len(leftStore.Places)!=1||len(rightStore.Places)!=1||leftStore.Places[0]==0||
+        leftStore.Places[0]!=rightStore.Places[0]||
+        len(leftStore.Inputs)!=1||leftStore.Inputs[0]!=nilTest.op.Results[0]||
+        len(rightStore.Inputs)!=1||rightStore.Inputs[0]!=closed.op.Results[0]{
+        t.Fatal("actual OR temporary stores of sampled nil/closed booleans",leftStore,rightStore)
+    }
+    tempPlace:=parent.Places[leftStore.Places[0]]
+    if tempPlace.Kind!=IRPlaceSymbol||tempPlace.Symbol==0||p.Symbols[tempPlace.Symbol].Global||
+        !types.Identical(p.Types[tempPlace.Type].Go,types.Typ[types.Bool]){
+        t.Fatal("actual local bool OR temporary",tempPlace)
+    }
+    initialized,declared:=0,0
+    for _,i:=range parent.Blocks[parent.Entry].Instrs{
+        if i.Op==IRDeclare&&i.Span==p.SpanNode(or)&&i.Symbol==tempPlace.Symbol{declared++}
+        if i.Op==IRStore&&i.Span==p.SpanNode(or)&&len(i.Places)==1&&len(i.Inputs)==1{
+            slot:=parent.Places[i.Places[0]]
+            if slot.Kind!=IRPlaceSymbol||slot.Symbol!=tempPlace.Symbol{continue}
+            z:=producer(parent,i.Inputs[0])
+            if z.op.Op!=IRZero||z.b!=parent.Entry||z.op.Span!=p.SpanNode(or)||
+                !types.Identical(p.Types[parent.Values[i.Inputs[0]].Type].Go,types.Typ[types.Bool]){
+                t.Fatal("actual ordinary bool temporary zero initialization",i,z)
+            }
+            initialized++
+        }
+    }
+    if declared!=1||initialized!=1{t.Fatal("actual unique OR temporary declaration/initialization",declared,initialized)}
+    merged:=find(parent,IRLoad,or)
+    if merged.b!=leftBlock.Term.Targets[0]||merged.at!=0||len(merged.op.Places)!=1||
+        merged.op.Places[0]!=leftStore.Places[0]||len(merged.op.Results)!=1{
+        t.Fatal("actual exact merged OR temporary load",merged)
+    }
     var guardBranch IRBlockID
     for _,bb:=range parent.Blocks[1:]{if bb.Term.Kind==IRBranch&&bb.Term.Span==p.SpanNode(guard){
         if guardBranch!=0{t.Fatal("duplicate actual closed guard branch")};guardBranch=bb.ID
     }}
     if guardBranch==0{t.Fatal("missing actual closed guard branch")}
     gt:=parent.Blocks[guardBranch].Term
-    if len(gt.Targets)!=2||reaches(parent,gt.Targets[0],call.b)||!reaches(parent,gt.Targets[1],call.b){
+    if guardBranch!=merged.b||len(gt.Inputs)!=1||gt.Inputs[0]!=merged.op.Results[0]||len(gt.Targets)!=2||reaches(parent,gt.Targets[0],call.b)||!reaches(parent,gt.Targets[1],call.b){
         t.Fatal("actual closed guard success edge controls delegate")
     }
     final:=parent.Blocks[call.b].Term
@@ -260,9 +314,70 @@ func main(){
         t.Fatal("actual nil public result/distinct concrete source error on closed branch")
     }
 
+    guardedSource,ok:=guard.Body.List[0].(*ast.ReturnStmt)
+    if !ok||len(guardedSource.Results)!=2||guarded.Span!=p.SpanNode(guardedSource)||
+        len(errorResult.op.Inputs)!=1||errorResult.b!=gt.Targets[0]||zeroResult.b!=gt.Targets[0]{
+        t.Fatal("actual original guard return and concrete error box input")
+    }
+    sentinel,ok:=guardedSource.Results[1].(*ast.CallExpr)
+    failure:=named("Failure")
+    if !ok||len(sentinel.Args)!=1||!info.Types[sentinel.Fun].IsType()||
+        !types.Identical(info.TypeOf(sentinel),failure)||
+        info.Types[sentinel].Value==nil||info.Types[sentinel].Value.Kind()!=constant.Int||
+        !constant.Compare(info.Types[sentinel].Value,token.EQL,constant.MakeInt64(1)){
+        t.Fatal("actual exact checked Failure(1) sentinel source")
+    }
+    sentinelInput:=producer(parent,errorResult.op.Inputs[0])
+    if sentinelInput.op.Op!=IRConst||sentinelInput.op.Span!=p.SpanNode(sentinel)||
+        sentinelInput.b!=errorResult.b||sentinelInput.at>=errorResult.at||
+        sentinelInput.op.Constant==nil||sentinelInput.op.Constant.Kind()!=constant.Int||
+        !constant.Compare(sentinelInput.op.Constant,token.EQL,constant.MakeInt64(1))||
+        !types.Identical(p.Types[parent.Values[errorResult.op.Inputs[0]].Type].Go,failure){
+        t.Fatal("actual concrete Failure(1) sample boxed into error",sentinelInput,errorResult)
+    }
+
     // Every successful lower alternative remains a genuine concrete
     // pointer box to Wide; preserve independent source choice/IR return.
+    lowerGuard,ok:=makeDecl.Body.List[0].(*ast.IfStmt)
+    if !ok||len(lowerGuard.Body.List)!=1||lowerGuard.Else!=nil||lowerGuard.Init!=nil{
+        t.Fatal("actual lower alternative source branch")
+    }
+    alternateSel,ok:=lowerGuard.Cond.(*ast.SelectorExpr)
+    if !ok{t.Fatal("actual alternate receiver field selector")}
+    altSelection:=info.Selections[alternateSel]
+    factoryShape:=factory.Underlying().(*types.Struct)
+    if altSelection==nil||altSelection.Kind()!=types.FieldVal||len(altSelection.Index())!=1||
+        altSelection.Index()[0]!=1||altSelection.Obj()!=factoryShape.Field(1)||
+        !types.Identical(altSelection.Recv(),types.NewPointer(factory)){
+        t.Fatal("actual checked alternate factory field")
+    }
+    altOwner,ok:=alternateSel.X.(*ast.Ident)
+    if !ok||info.Uses[altOwner]!=p.Symbols[lower.Receiver].Object{t.Fatal("actual alternate receiver object")}
+    altReceiver,altLoad:=find(lower,IRLoad,altOwner),find(lower,IRLoad,alternateSel)
+    if len(altReceiver.op.Places)!=1||len(altReceiver.op.Results)!=1||len(altLoad.op.Places)!=1||
+        len(altLoad.op.Results)!=1||altReceiver.b!=altLoad.b||altReceiver.at>=altLoad.at||
+        lower.Places[altReceiver.op.Places[0]].Kind!=IRPlaceSymbol||
+        lower.Places[altReceiver.op.Places[0]].Symbol!=lower.Receiver{
+        t.Fatal("actual sampled alternate receiver/load",altReceiver,altLoad)
+    }
+    altPlace:=lower.Places[altLoad.op.Places[0]]
+    if altPlace.Kind!=IRPlaceField||altPlace.Parent==0||len(altPlace.Field)!=1||altPlace.Field[0]!=1||
+        altPlace.Span!=p.SpanNode(alternateSel)||!types.Identical(p.Types[altPlace.Type].Go,types.Typ[types.Bool]){
+        t.Fatal("actual alternate bool field place",altPlace)
+    }
+    altDeref:=lower.Places[altPlace.Parent]
+    if altDeref.Kind!=IRPlaceDeref||altDeref.Base!=altReceiver.op.Results[0]||
+        !types.Identical(p.Types[altDeref.Type].Go,factory){t.Fatal("actual alternate receiver dereference",altDeref)}
+    alternativeBranch:=lower.Blocks[altLoad.b].Term
+    if alternativeBranch.Kind!=IRBranch||alternativeBranch.Span!=p.SpanNode(lowerGuard)||
+        len(alternativeBranch.Inputs)!=1||alternativeBranch.Inputs[0]!=altLoad.op.Results[0]||
+        len(alternativeBranch.Targets)!=2{t.Fatal("actual alternate field controls lower branch",alternativeBranch)}
+    trueReturn,ok:=lowerGuard.Body.List[0].(*ast.ReturnStmt)
+    falseReturn,ok2:=makeDecl.Body.List[1].(*ast.ReturnStmt)
+    if !ok||!ok2{t.Fatal("actual original true/false lower returns")}
     alternatives:=map[*types.Named]IRValueID{}
+    alternativeBlocks:=map[*types.Named]IRBlockID{}
+    alternativeBoxes:=map[*types.Named]IRValueID{}
     for _,bb:=range lower.Blocks[1:]{
         term:=bb.Term
         if term.Kind!=IRReturn{continue}
@@ -292,10 +407,54 @@ func main(){
             capturedParent.b!=ctor.b||capturedParent.at>=ctor.at{
             t.Fatal("actual parent operand preserved in independently allocated concrete alternative")
         }
+        sourceRet:=falseReturn
+        if concrete==second{sourceRet=trueReturn}
+        if term.Span!=p.SpanNode(sourceRet)||len(sourceRet.Results)!=1||
+            len(lower.Params)!=1||ctor.b!=bb.ID||ctor.at>=box.at{
+            t.Fatal("actual lower source return corresponding to concrete alternative",concrete,term)
+        }
+        address,ok:=sourceRet.Results[0].(*ast.UnaryExpr)
+        if !ok||address.Op!=token.AND{t.Fatal("actual source pointer construction",concrete)}
+        literal,ok:=address.X.(*ast.CompositeLit)
+        if !ok||len(literal.Elts)!=2||ctor.op.Span!=p.SpanNode(address)||
+            !types.Identical(info.TypeOf(address),types.NewPointer(concrete)){
+            t.Fatal("actual checked alternative composite source",concrete,ctor)
+        }
+        shape:=concrete.Underlying().(*types.Struct)
+        for i,el:=range literal.Elts{
+            kv,ok:=el.(*ast.KeyValueExpr)
+            if !ok{t.Fatal("actual keyed alternative composite field",concrete,i)}
+            key,ok:=kv.Key.(*ast.Ident)
+            value,vok:=kv.Value.(*ast.Ident)
+            want:=lower.Receiver
+            if i==1{want=lower.Params[0]}
+            if !ok||!vok||info.Uses[key]!=shape.Field(i)||info.Uses[value]!=p.Symbols[want].Object{
+                t.Fatal("actual original alternative constructor field/formal",concrete,i)
+            }
+            sample:=producer(lower,ctor.op.Inputs[i])
+            if sample.op.Op!=IRLoad||sample.op.Span!=p.SpanNode(value)||len(sample.op.Places)!=1||
+                sample.b!=ctor.b||sample.at>=ctor.at||
+                !types.Identical(p.Types[lower.Values[ctor.op.Inputs[i]].Type].Go,shape.Field(i).Type()){
+                t.Fatal("actual alternative input sampled before constructor",concrete,i,sample)
+            }
+            sampledSlot:=lower.Places[sample.op.Places[0]]
+            if sampledSlot.Kind!=IRPlaceSymbol||sampledSlot.Symbol!=want||
+                sampledSlot.Parent!=0||sampledSlot.Base!=0||sampledSlot.Index!=0{
+                t.Fatal("actual alternative original receiver/formal slot",concrete,i,sampledSlot)
+            }
+        }
         alternatives[concrete]=box.op.Inputs[0]
+        alternativeBlocks[concrete]=bb.ID
+        alternativeBoxes[concrete]=term.Inputs[0]
     }
     if len(alternatives)!=2||alternatives[first]==0||alternatives[second]==0{
         t.Fatal("actual source both concrete alternatives, no selected-only flattening")
+    }
+    if !reaches(lower,alternativeBranch.Targets[0],alternativeBlocks[second])||
+        reaches(lower,alternativeBranch.Targets[0],alternativeBlocks[first])||
+        !reaches(lower,alternativeBranch.Targets[1],alternativeBlocks[first])||
+        reaches(lower,alternativeBranch.Targets[1],alternativeBlocks[second]){
+        t.Fatal("actual true edge returns Second, false returns First",alternativeBranch,alternativeBlocks)
     }
     dynamic:=map[*types.Named]IRTypeID{}
     for _,d:=range q.dynamic{
@@ -305,6 +464,49 @@ func main(){
         dynamic[n]=d.ID
     }
     if len(dynamic)!=2||dynamic[first]==dynamic[second]{t.Fatal("actual separate prepared concrete type IDs")}
+    // The actual caller demands Public.Value, and both concrete boxes
+    // must bind that same canonical method key to their own source body.
+    mainFrame:=p.Function(p.Entry)
+    if mainFrame==nil{t.Fatal("actual main interface consumer frame")}
+    var callMethodKey typedIRMethodID
+    consumerValues:=[]IRValueID{}
+    for _,bb:=range mainFrame.Blocks[1:]{for _,i:=range bb.Instrs{
+        if i.Op!=IRCallInterface{continue}
+        if len(i.Inputs)!=1||len(i.Results)!=1||
+            !types.Identical(p.Types[mainFrame.Values[i.Inputs[0]].Type].Go,public){
+            t.Fatal("actual Public.Value consumer shape",i)
+        }
+        m,err:=irInterfaceMethodObject(p,i.Symbol)
+        if err!=nil||m!=pi.Method(0){t.Fatal("actual public declared Value method",err,m)}
+        plan,err:=q.MethodFor(public,m)
+        if err!=nil||plan.Method==0||callMethodKey!=0&&callMethodKey!=plan.Method{
+            t.Fatal("actual two consumers share checked method key",err,plan)
+        }
+        callMethodKey=plan.Method
+        consumerValues=append(consumerValues,i.Inputs[0])
+    }}
+    if callMethodKey==0||len(consumerValues)!=2||!q.demanded[callMethodKey]{
+        t.Fatal("actual two Public.Value consumers demand the same method",callMethodKey,consumerValues)
+    }
+    adapterSymbols:=map[*types.Named]IRSymbolID{}
+    for _,d:=range q.dynamic{
+        ptr,ok:=d.Go.(*types.Pointer);if !ok{continue}
+        n,ok:=ptr.Elem().(*types.Named);if !ok||n!=first&&n!=second{continue}
+        wanted:=method(n,"Value")
+        for _,m:=range d.Methods{
+            if m.ID!=callMethodKey{continue}
+            sym:=q.methodSymbols[m.Selection]
+            f:=p.Function(sym)
+            if adapterSymbols[n]!=0||m.Method!=wanted||sym==0||f==nil||
+                b.Graph.Instance(f.Instance)==nil||b.Graph.Instance(f.Instance).Origin!=wanted{
+                t.Fatal("actual concrete method adapter binds selected Value body",n,m,sym)
+            }
+            adapterSymbols[n]=sym
+        }
+    }
+    if len(adapterSymbols)!=2||adapterSymbols[first]==adapterSymbols[second]{
+        t.Fatal("actual distinct callable concrete adapters",adapterSymbols)
+    }
     if e=emitTypedIR(p,q);e!=nil{t.Fatal("actual ordinary guarded projected interface source eligibility",e)}
     rust:=string(p.Compiler.files["src/go/main.rs"])
     body:=func(f *IRFunction)string{
@@ -321,10 +523,39 @@ func main(){
         t.Fatal("actual original interface success rebox preserves the dynamic value",want)
     }
     lowerBody:=body(lower)
-    for _,id:=range dynamic{
+    methodKeyText:=fmt.Sprintf("crate::go_interface::MethodKey(%d)",callMethodKey)
+    for concrete,id:=range dynamic{
         key:=fmt.Sprintf("crate::go_interface::TypeKey(%d)",id)
         if strings.Count(lowerBody,key)!=1||strings.Contains(wrapper,key){
             t.Fatal("actual independently emitted distinct alternative type key",id)
         }
+        renderer:=irRustEmitter{p:p,interfaces:q,fn:lower}
+        prefix:=fmt.Sprintf("t_%d = crate::go_interface::BoxBuilder",alternativeBoxes[concrete])
+        count:=0
+        for _,line:=range strings.Split(lowerBody,"\n"){
+            if !strings.Contains(line,prefix){continue}
+            count++
+            if !strings.Contains(line,key){t.Fatal("actual box matches selected concrete type key",line)}
+            methodCount:=0
+            for _,part:=range strings.Split(line,".method::<")[1:]{
+                if strings.Contains(part,"("+methodKeyText+","){
+                    methodCount++
+                    if !strings.Contains(part,renderer.symbol(adapterSymbols[concrete])+"("){
+                        t.Fatal("actual box registers matching concrete Value method adapter",part)
+                    }
+                }
+            }
+            if methodCount!=1{t.Fatal("actual single emitted Value adapter for concrete box",concrete,line)}
+        }
+        if count!=1{t.Fatal("actual unique emitted lower box assignment",concrete,prefix)}
+    }
+    mainBody:=body(mainFrame)
+    for _,sample:=range consumerValues{
+        prefix:=fmt.Sprintf("(t_%d).bind_method::<",sample)
+        count:=0
+        for _,line:=range strings.Split(mainBody,"\n"){
+            if strings.Contains(line,prefix)&&strings.Contains(line,"("+methodKeyText+")"){count++}
+        }
+        if count!=1{t.Fatal("actual caller dispatches through same emitted method key",sample,methodKeyText,count)}
     }
 }
