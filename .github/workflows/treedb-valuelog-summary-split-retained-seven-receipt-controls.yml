@@ -1,0 +1,96 @@
+name: Retained original Split seven independent physical/emitted receipt controls
+on:
+  pull_request:
+    paths:
+      - '.github/workflows/treedb-valuelog-summary-split-retained-seven-receipt-controls.yml'
+      - 'scripts/verify/verify-treedb-valuelog-summary-split-retained-seven-receipt-controls.py'
+permissions:
+  contents: read
+  actions: read
+concurrency:
+  group: valuelog-summary-split-retained-seven-receipt-controls-${{ github.event.pull_request.number }}
+  cancel-in-progress: false
+jobs:
+  retained:
+    name: Optional / exact retained original Split seven receipt controls only
+    if: ${{ github.head_ref == 'generic/treedb-valuelog-summary-split-retained-seven-receipt-controls' && github.base_ref == 'dot/split-retained-seven-controls-base-4e79de27' && github.event.pull_request.head.repo.full_name == github.repository }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          persist-credentials: false
+          fetch-depth: 2
+      - name: Authenticate exact prior retained-runtime parent and two receipt-only paths
+        shell: bash
+        env:
+          EVENT_HEAD: ${{ github.event.pull_request.head.sha }}
+        run: |
+          set -euo pipefail
+          export GIT_NO_REPLACE_OBJECTS=1
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          test "$(git rev-parse HEAD^1)" = '4e79de27e54e0ffb251e9569861d6437887b572e'
+          test "$(git rev-parse HEAD^1^{tree})" = 'fd03f46e4999aff779439303973738d3a280dc06'
+          test "$(git rev-parse HEAD^2)" = "$EVENT_HEAD"
+          test "$(git rev-parse HEAD^{tree})" = "$(git rev-parse "$EVENT_HEAD^{tree}")"
+          test "$(git diff --name-only --no-renames HEAD^1 HEAD | LC_ALL=C sort)" = "$(printf '%s\n' '.github/workflows/treedb-valuelog-summary-split-retained-seven-receipt-controls.yml' 'scripts/verify/verify-treedb-valuelog-summary-split-retained-seven-receipt-controls.py' | LC_ALL=C sort)"
+          test "$(git hash-object scripts/verify/verify-treedb-valuelog-summary-split-retained-seven-receipt-controls.py)" = 'be495b3022395dd090898f44a948a68299960afa'
+          test "$(git hash-object scripts/verify/qualify-treedb-valuelog-summary-split-root-fragment-runtime.py)" = '26aece0b8e2416bee543c9452cd228ccb06cffdf'
+          test "$(git hash-object scripts/verify/qualify-treedb-valuelog-summary-split-root-fragment.py)" = '7a9e7381c6a942292f679edf850598c53e7cc2a1'
+          test "$(git hash-object scripts/verify/qualify-treedb-valuelog-summary-split-root-observation.py)" = 'a13c5558eda67ba930c715c52b3a2ae07db00296'
+          test "$(git hash-object scripts/verify/qualify-treedb-valuelog-summary-split-root-cut-source.py)" = 'f967125998b4d2f59f7444d5e16a6b76321c39f2'
+          test -z "$(git status --porcelain=v1 --untracked-files=all)"
+      - name: Retrieve only exact finalized prior source artifact
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          artifact="$RUNNER_TEMP/split-retained-seven-controls.zip"
+          test ! -e "$artifact"
+          curl --fail --silent --show-error --location --max-time 180 \
+            -H "Authorization: Bearer $GH_TOKEN" -H 'Accept: application/vnd.github+json' \
+            'https://api.github.com/repos/tree-db/rusty-gopher/actions/artifacts/18001893127/zip' -o "$artifact"
+          test "$(wc -c < "$artifact")" = 1599540
+          test "$(sha256sum "$artifact" | cut -d ' ' -f 1)" = '1639499f5feeb3ab2da8349fea863f0fa0ba687bac916fdf71e430ed5e9eca31'
+      - name: Check out only original pinned source bytes
+        uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          repository: tree-db/treedb
+          ref: '2981ed978647a4c197912596e2581eec663cd9fd'
+          persist-credentials: false
+          fetch-depth: 1
+          submodules: false
+          lfs: false
+          path: original-split-seven-controls-source
+      - name: Check out only previously qualified bounded lexical receipt source
+        uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          repository: tree-db/rusty-gopher
+          ref: 'f376b18926e1000e32cad43184ebb8872b0fa662'
+          persist-credentials: false
+          fetch-depth: 1
+          submodules: false
+          lfs: false
+          path: prior-qualified-lexical-receipt-source
+      - name: Verify only actual retained diagnostics and seven grouped copied receipt controls
+        shell: bash
+        run: |
+          set -euo pipefail
+          proof="$RUNNER_TEMP/split-retained-seven-controls-proof"
+          test ! -e "$proof"
+          python3 -IB scripts/verify/verify-treedb-valuelog-summary-split-retained-seven-receipt-controls.py \
+            --artifact "$(realpath "$RUNNER_TEMP/split-retained-seven-controls.zip")" \
+            --repository "$(realpath "$GITHUB_WORKSPACE")" \
+            --original-source "$(realpath original-split-seven-controls-source)" \
+            --lexical-repository "$(realpath prior-qualified-lexical-receipt-source)" --out "$proof"
+          test -f "$proof/RESULT.json"
+          git diff --exit-code
+          git diff --cached --exit-code
+      - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f
+        if: always()
+        with:
+          name: original-split-retained-seven-receipt-controls
+          retention-days: 14
+          if-no-files-found: warn
+          path: ${{ runner.temp }}/split-retained-seven-controls-proof/RESULT.json
