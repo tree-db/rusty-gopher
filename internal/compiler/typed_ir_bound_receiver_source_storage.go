@@ -7,7 +7,25 @@ import "go/ast"
 // dominating final sample or a matching source span. The caller has
 // independently authenticated the actual source method selection,
 // target, receiver type and MethodRef formation.
+// Private synchronous custody for a single top-level receiver proof.
+// Nested known MethodVal calls strictly precede their enclosing sample;
+// completed actual edges may be reused only inside this same immutable
+// source/physical validation, never cached on an index across calls
+// or mutations. No arbitrary signature-based target authority.
+type typedIRKnownReceiverCallValidation struct{
+ index *typedIRStaticCallableIndex
+ active map[typedIRStaticCallablePosition]bool
+ completed map[typedIRStaticCallablePosition]*typedIRStaticCallableEdge
+}
+func newTypedIRKnownReceiverCallValidation(ix *typedIRStaticCallableIndex)*typedIRKnownReceiverCallValidation{
+ return &typedIRKnownReceiverCallValidation{index:ix,active:map[typedIRStaticCallablePosition]bool{},
+  completed:map[typedIRStaticCallablePosition]*typedIRStaticCallableEdge{}}
+}
 func typedIRBoundSampledReceiverSourceStorage(ix *typedIRStaticCallableIndex,ref typedIRCallableRef,ctor IRInstr,formation typedIRStaticCallablePosition)bool{
+ return typedIRBoundSampledReceiverSourceStorageWithValidation(ix,ref,ctor,formation,newTypedIRKnownReceiverCallValidation(ix))
+}
+func typedIRBoundSampledReceiverSourceStorageWithValidation(ix *typedIRStaticCallableIndex,ref typedIRCallableRef,ctor IRInstr,formation typedIRStaticCallablePosition,validation *typedIRKnownReceiverCallValidation)bool{
+ if validation==nil||validation.index!=ix{return false}
  if ix==nil||ix.base==nil||ix.bindings==nil||ix.p==nil||ix.f==nil||ix.base.source==nil||
     ix.base.source.Info==nil||!ix.matches(ix.bindings,ix.f)||ref.Kind!=typedIRBoundMethod||ref.DynamicInterface||
     ref.ReceiverBase==nil||ref.ReceiverType==nil||ref.DeclaredReceiver==nil||len(ref.ReceiverPath)!=0||
@@ -49,7 +67,7 @@ func typedIRBoundSampledReceiverSourceStorage(ix *typedIRStaticCallableIndex,ref
   // source-Value/Place and original evaluation entry. It is not a
   // span-only fallback for an unproved source, and independently
   // consumes every actual producer/effect in the original window.
-  if typedIRBoundReceiverOriginalSameBlock(ix,selector,ref,ctor,formation){return true}
+  if typedIRBoundReceiverOriginalSameBlockWithValidation(ix,selector,ref,ctor,formation,validation){return true}
   // A separate route for a genuine independently checked expression
   // CFG, never a fallback authority for an unproved same-block row.
   flow:=ix.explicitOriginFlow(nil,nil)
@@ -124,6 +142,10 @@ func typedIRBoundReceiverExactSourceRows(ix *typedIRStaticCallableIndex,expr ast
 // contiguous evaluation interval. It grants neither a new ordinary
 // effect, an arbitrary indirect/interface call, nor new CFG authority.
 func typedIRBoundReceiverOriginalSameBlock(ix *typedIRStaticCallableIndex,selector ast.Expr,ref typedIRCallableRef,ctor IRInstr,formation typedIRStaticCallablePosition)bool{
+ return typedIRBoundReceiverOriginalSameBlockWithValidation(ix,selector,ref,ctor,formation,newTypedIRKnownReceiverCallValidation(ix))
+}
+func typedIRBoundReceiverOriginalSameBlockWithValidation(ix *typedIRStaticCallableIndex,selector ast.Expr,ref typedIRCallableRef,ctor IRInstr,formation typedIRStaticCallablePosition,validation *typedIRKnownReceiverCallValidation)bool{
+ if validation==nil||validation.index!=ix{return false}
  original,ok:=typedIRCheckedOriginalLoweredReceiverOperand(ix,selector,ref,ctor,formation)
  if !ok{return false}
  expr:=original.expression;at:=ix.positions[original.sampled]
@@ -138,26 +160,88 @@ func typedIRBoundReceiverOriginalSameBlock(ix *typedIRStaticCallableIndex,select
  if !footprint.orderedEffectsFromActualBoundary(expr,original.begin.index==0)||
     !typedIRBoundReceiverExactSourceRows(ix,expr,formation,footprint.physicalProducers){return false}
  // The independently checked argument event roster may represent
- // existing dynamic/receive events for other callers. This original
- // receiver route is not authority for those or new callable/box
- // formations. Every direct invocation is separately checked against
- // its actual original generated target (canonical known builtin
- // events already carry their exact Universe object).
+ // existing dynamic/receive events for other callers. An original
+ // receiver's nested concrete MethodVal is admitted only through the
+ // same exact static callable edge and independently checked original
+ // argument evaluation order, not as a signature-matched indirect
+ // event. Every MethodRef producer must be the sole matched actual
+ // formation of one authenticated original event in this footprint.
+ formations:=map[typedIRStaticCallablePosition]bool{}
  for source,pos:=range footprint.events{
   event,exists,valid:=typedIRExplicitExpectedArgumentEvent(ix,source)
   if !valid||!exists{return false}
   op:=ix.f.Blocks[pos.block].Instrs[pos.index]
   if !event.matches(ix,op)||event.op==IRCallInterface||event.op==IRChanRecv{return false}
   if event.op==IRCall&&event.builtin==nil{
-   if event.callable.Kind!=typedIRDirectFunction{return false}
-   if target,ok:=typedIRRegionDirectTarget(ix.bindings,ix.f,op);!ok||target==nil{return false}
+   switch event.callable.Kind{
+   case typedIRDirectFunction:
+    if target,ok:=typedIRRegionDirectTarget(ix.bindings,ix.f,op);!ok||target==nil{return false}
+   case typedIRBoundMethod:
+    edge,ok:=validation.nestedBoundCall(source,event,op,pos,formation,footprint.physicalProducers)
+    if !ok{return false}
+    site:=typedIRStaticCallablePosition{edge.constructorBlock,edge.constructorIndex}
+    if formations[site]{return false};formations[site]=true
+   default:return false
+   }
   }
  }
  for pos:=range footprint.physicalProducers{
   op:=ix.f.Blocks[pos.block].Instrs[pos.index]
   switch op.Op{
-  case IRMakeClosure,IRMethodRef,IRFuncRef,IRBox,IRTypeAssert,IRCallInterface,IRChanRecv:return false
+  case IRMethodRef:if !formations[pos]{return false}
+  case IRMakeClosure,IRFuncRef,IRBox,IRTypeAssert,IRCallInterface,IRChanRecv:return false
   }
  }
  return true
+}
+
+// Every nested method event is still an actual checked ordinary
+// static-callable result edge and sole original constructor use. The
+// existing method formation proof recursively rejoins its own source
+// receiver. Strict earlier physical position prevents cyclic validation;
+// the map is local to this one synchronous immutable receiver proof.
+func(v *typedIRKnownReceiverCallValidation) nestedBoundCall(source ast.Expr,event typedIRExplicitArgumentEvent,call IRInstr,at,outer typedIRStaticCallablePosition,rows map[typedIRStaticCallablePosition]bool)(*typedIRStaticCallableEdge,bool){
+ fail:=func()(*typedIRStaticCallableEdge,bool){return nil,false}
+ if v==nil||v.index==nil{return fail()}
+ ix:=v.index
+ ce,ok:=source.(*ast.CallExpr)
+ if !ok||event.expr!=ce||event.callable.Kind!=typedIRBoundMethod||event.callable.DynamicInterface||
+    event.callable.Selection==nil||event.callable.Origin==nil||event.callable.Instance==0||
+    call.Op!=IRCall||call.Callee==0||call.Ellipsis||len(call.Results)!=1||!rows[at]||
+    at.block!=outer.block||!ix.dominates(at,outer)||!ix.instructionAt(at,call){return fail()}
+ formation:=ix.positions[call.Callee]
+ ctor,ok:=ix.producer(call.Callee)
+ if !ok||ctor.Op!=IRMethodRef||formation.block!=at.block||!rows[formation]||!ix.dominates(formation,at){return fail()}
+ edge:=v.completed[at]
+ if edge==nil{
+  if v.active[at]{return fail()}
+  v.active[at]=true
+  var err error
+  edge,err=typedIRCheckedStaticCallableEdgeWithReceiverValidation(ix.bindings,ix.f,call,ix,false,v)
+  delete(v.active,at)
+  if err!=nil||edge==nil{return fail()}
+  v.completed[at]=edge
+ }
+ if edge.bindings!=ix.bindings||edge.caller!=ix.f||edge.target==nil||edge.sourceCall!=ce||edge.discardedResults||
+    edge.ref.Kind!=typedIRBoundMethod||edge.ref.DynamicInterface||edge.ref.Selection!=event.callable.Selection||
+    edge.ref.Origin!=event.callable.Origin||edge.ref.Instance!=event.callable.Instance||
+    edge.target.Instance!=event.callable.Instance||edge.ref.Signature==nil||
+    edge.constructorBlock!=formation.block||edge.constructorIndex!=formation.index||edge.callBlock!=at.block||edge.callIndex!=at.index||
+    len(ce.Args)!=len(call.Inputs)||len(ce.Args)!=edge.ref.Signature.Params().Len(){return fail()}
+ // Independently rejoin actual explicit arguments after formation
+ // using the existing checked source origins and complete ordered
+ // argument-event/implicit-conversion tail, not a call-site type.
+ proof:=&typedIRExplicitReceiverStorage{b:ix.bindings,p:ix.p,f:ix.f,index:ix,source:ix.base.source,
+  activeValues:map[IRValueID]bool{},activePlaces:map[IRPlaceID]bool{},operandBlock:at.block}
+ previous:=formation
+ var converted []IRValueID
+ for k,arg:=range ce.Args{
+  proof.after=previous
+  root,ok:=proof.assignedValue(arg,call.Span,call.Inputs[k],edge.ref.Signature.Params().At(k).Type(),at,0,true)
+  if !ok||!rows[ix.positions[root]]||!typedIRExplicitSameBlockArgumentEvents(ix,arg,root,previous,at){return fail()}
+  if root!=call.Inputs[k]{converted=append(converted,call.Inputs[k])}
+  previous=ix.positions[root]
+ }
+ if !typedIRExplicitSameBlockArgumentTail(ix,previous,at,converted){return fail()}
+ return edge,true
 }

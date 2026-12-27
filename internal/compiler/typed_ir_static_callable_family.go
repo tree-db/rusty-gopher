@@ -125,6 +125,9 @@ func typedIRStaticCallableDominates(f *IRFunction,def,use typedIRStaticCallableP
 // require the actual selected receiver sample, exact concrete target, and
 // the same no-adaptation proof. Retention never changes what was sampled.
 func typedIRStaticCallableMethodFormation(b *typedIRInstanceBindings,caller,target *IRFunction,source *Package,parent *typedIRInstance,selector *ast.SelectorExpr,ref typedIRCallableRef,ctor IRInstr,producer typedIRStaticCallablePosition,definitionCount map[IRValueID]int,dominates func(typedIRStaticCallablePosition,typedIRStaticCallablePosition)bool,index *typedIRStaticCallableIndex)bool{
+    return typedIRStaticCallableMethodFormationWithValidation(b,caller,target,source,parent,selector,ref,ctor,producer,definitionCount,dominates,index,nil)
+}
+func typedIRStaticCallableMethodFormationWithValidation(b *typedIRInstanceBindings,caller,target *IRFunction,source *Package,parent *typedIRInstance,selector *ast.SelectorExpr,ref typedIRCallableRef,ctor IRInstr,producer typedIRStaticCallablePosition,definitionCount map[IRValueID]int,dominates func(typedIRStaticCallablePosition,typedIRStaticCallablePosition)bool,index *typedIRStaticCallableIndex,validation *typedIRKnownReceiverCallValidation)bool{
     p:=b.Program
     if selector==nil||ref.Kind!=typedIRBoundMethod||ref.Instance!=ctor.Instance||
         ref.Origin==nil||ref.Selection==nil||ref.Selection!=source.Info.Selections[selector]||
@@ -176,6 +179,7 @@ func typedIRStaticCallableMethodFormation(b *typedIRInstanceBindings,caller,targ
     // or startup owner; reconstruct only that independently verified
     // actual source frame and physical producer index.
     if index==nil{index=newTypedIRBoundReceiverStaticCallableIndex(b,caller,source,parent,selector)}
+    if validation!=nil{return typedIRBoundSampledReceiverSourceStorageWithValidation(index,ref,ctor,producer,validation)}
     return typedIRBoundSampledReceiverSourceStorage(index,ref,ctor,producer)
 }
 
@@ -194,7 +198,16 @@ func typedIRCheckedStaticCallableEdgeWithIndex(b *typedIRInstanceBindings,caller
 // statement-discard mode. The ordinary static result-family API above
 // retains its complete materialized-result requirement for every caller.
 func typedIRCheckedStaticCallableEdgeWithResultMode(b *typedIRInstanceBindings,caller *IRFunction,call IRInstr,index *typedIRStaticCallableIndex,allowClosureDiscard bool)(*typedIRStaticCallableEdge,error){
+    return typedIRCheckedStaticCallableEdgeWithReceiverValidation(b,caller,call,index,allowClosureDiscard,nil)
+}
+
+// Nested source receiver validation shares only a single synchronous
+// same-frame transaction. The exact existing static-callable checks
+// (sole constructor use, checked source identity, target and ABI)
+// remain unchanged for both ordinary and nested callers.
+func typedIRCheckedStaticCallableEdgeWithReceiverValidation(b *typedIRInstanceBindings,caller *IRFunction,call IRInstr,index *typedIRStaticCallableIndex,allowClosureDiscard bool,validation *typedIRKnownReceiverCallValidation)(*typedIRStaticCallableEdge,error){
     fail:=func()(*typedIRStaticCallableEdge,error){return nil,fmt.Errorf("unproved actual static callable result edge")}
+    if validation!=nil&&(index==nil||validation.index!=index||allowClosureDiscard){return fail()}
     if b==nil||b.Program==nil||b.Graph==nil||caller==nil||caller.Instance==0||
         b.Program.Function(caller.Symbol)!=caller||call.Op!=IRCall||call.Callee==0||
         call.Symbol!=0||call.Instance!=0||call.Closure!=0||call.Receiver!=IRReceiverNone||
@@ -315,7 +328,7 @@ func typedIRCheckedStaticCallableEdgeWithResultMode(b *typedIRInstanceBindings,c
         if inst==nil||inst.Origin!=ref.Origin{return fail()}
     case IRMethodRef:
         selector,_:=ast.Unparen(sourceCall.Fun).(*ast.SelectorExpr)
-        if !typedIRStaticCallableMethodFormation(b,caller,target,source,parent,selector,ref,ctor,producer,definitionCount,dominates,index){return fail()}
+        if !typedIRStaticCallableMethodFormationWithValidation(b,caller,target,source,parent,selector,ref,ctor,producer,definitionCount,dominates,index,validation){return fail()}
     case IRMakeClosure:
         literal,_:=ast.Unparen(sourceCall.Fun).(*ast.FuncLit)
         closure:=b.Graph.Closure(ctor.Closure)
