@@ -1354,3 +1354,99 @@ func EmptyInner(a,b bool,n int64)int64{
   },
  })
 }
+
+// Distinct ordinary named ancestor witness. Different runtime guards
+// exercise named continue, named break, and normal child completion
+// with independently observable actual inner and ancestor post calls.
+func TestTypedIRReadableNamedForestCurrentCLIParity(t *testing.T){
+ const module="example.test/named_forest_live"
+ source:=map[string]string{
+  "go.mod":"module "+module+"\n\ngo 1.26.0\n",
+  "main.go":`package main
+import "example.test/named_forest_live/ops"
+func main(){
+ println(ops.Run(3,4,2,1))
+ println(ops.Run(2,4,2,9))
+ println(ops.Run(3,2,9,1))
+ println(ops.Run(2,2,9,9))
+ println(ops.Run(0,4,2,1))
+ println(ops.BreakOnly(3,2))
+}
+`,
+  "ops/named.go":`package ops
+func StepOuter(i int64)int64{println(100+i);return i+1}
+func StepInner(j int64)int64{println(10+j);return j+1}
+func Run(n,m,continueAt,breakAt int64)int64{
+ var total int64
+ parent:
+ for i:=int64(0);i<n;i=StepOuter(i){
+  for j:=int64(0);j<m;j=StepInner(j){
+   if j==continueAt{continue parent}
+   if i==breakAt{break parent}
+   total+=i+j
+  }
+  total+=20
+ }
+ return total
+}
+func BreakOnly(n,m int64)int64{
+ var total int64
+ target:
+ for i:=int64(0);i<n;i=StepOuter(i){
+  for j:=int64(0);j<m;j=StepInner(j){
+   if j==1{if i==1{break target}}
+   total+=i+j
+  }
+  total+=7
+ }
+ return total
+}
+`,
+ }
+ aliases:=map[string]string{module:"named_forest_live",module+"/ops":"ops"}
+ packages:=map[string]string{"main.go":module,"ops/named.go":module+"/ops"}
+ typedIRReadableNamingCurrentCLIParity(t,typedIRReadableNamingParityFixture{
+  layout:"readable",source:source,aliases:aliases,packages:packages,
+  expectedStderr:"10\n11\n100\n1\n10\n11\n100\n10\n11\n101\n4\n10\n11\n100\n21\n10\n11\n100\n10\n11\n101\n44\n0\n10\n11\n100\n10\n9\n",
+  verifySources:func(t *testing.T,readFile func(string,string)[]byte,plain,readable string){
+   t.Helper()
+   function:=func(raw []byte,name string)string{
+    marker:=regexp.MustCompile("(?m)^pub fn s_[0-9]+_g_"+regexp.QuoteMeta(name)+"\\(")
+    matches:=marker.FindAllIndex(raw,-1)
+    if len(matches)!=1{t.Fatalf("different actual named forest function %s",name)}
+    body:=string(raw[matches[0][0]:])
+    if next:=strings.Index(body,"\npub fn ");next>=0{body=body[:next]}
+    return body
+   }
+   const path="src/go/ops/named.rs"
+   for _,name:=range []string{"Run","BreakOnly"}{
+    old:=function(readFile(plain,path),name)
+    now:=function(readFile(readable,path),name)
+    if !strings.Contains(old,"match pc {")||strings.Contains(now,"match pc {")||
+     strings.Count(now,"loop {")!=2||readableLocalRawControl(now){
+     t.Fatal("actual named ancestor layout differs",name,now)
+    }
+    labels:=regexp.MustCompile("(?m)^'rg_loop_([0-9]+): loop \\{").FindAllStringSubmatch(now,-1)
+    if len(labels)==0{t.Fatal("actual named ancestor loop label missing",name,now)}
+    outerLabel:="'rg_loop_"+labels[0][1]+": "
+    if strings.Index(now,"loop {")!=strings.Index(now,outerLabel)+len(outerLabel)||
+     !strings.Contains(now,"break 'rg_loop_"+labels[0][1]+";"){t.Fatal("actual named break target label differs",name,now)}
+    if name=="Run"&&(!strings.Contains(now,"'rg_body_"+labels[0][1]+": {")||
+     !strings.Contains(now,"break 'rg_body_"+labels[0][1]+";")){t.Fatal("actual named continue didn't target ancestor body",now)}
+    outer:=regexp.MustCompile("crate::ops::s_[0-9]+_g_StepOuter\\(").FindAllStringIndex(now,-1)
+    inner:=regexp.MustCompile("crate::ops::s_[0-9]+_g_StepInner\\(").FindAllStringIndex(now,-1)
+    continues:=regexp.MustCompile("(?m)^continue;").FindAllStringIndex(now,-1)
+    if len(outer)!=1||len(inner)!=1||len(continues)!=2||
+     inner[0][0]>=continues[0][0]||continues[0][0]>=outer[0][0]||outer[0][0]>=continues[1][0]{
+     t.Fatal("actual inner/ancestor post chronology differs",name,now)
+    }
+   }
+   for _,name:=range []string{"StepOuter","StepInner"}{
+    body:=function(readFile(readable,path),name)
+    if strings.Contains(body,"match pc {")||strings.Count(body,"crate::typed_ir_runtime::write_bytes(&output);")!=1{
+     t.Fatal("actual post effect lost its single println",name,body)
+    }
+   }
+  },
+ })
+}
