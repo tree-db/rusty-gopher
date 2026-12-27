@@ -179,7 +179,7 @@ func main(){
             t.Fatal("actual mutation of original key only, not saved key or map pseudo-place")
         }
 
-        keyRust:=fmt.Sprintf("crate::go_memory_types::Record_%d",record.ID)
+        keyRust:=fmt.Sprintf("crate::go_memory_types::Record_%d",keyID)
         words:="f_0_"+name("words")
         shard:="f_1_"+name("shard")
         // Independent literal equality oracle for the exact checked
