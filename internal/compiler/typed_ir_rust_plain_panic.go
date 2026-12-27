@@ -176,7 +176,8 @@ func typedIRPlainStringPanicScopeWithTransaction(p *IRProgram,q *typedIRInterfac
 				return fmt.Errorf("builtin panic requires the complete checked source package graph")
 			}
 			if !owners[imported] && !typedIRPlainPanicUTF8Leaf(p, q, imported) &&
-				!typedIRPlainPanicFmtLeaf(p, q, owner.Source.Type, imported) {
+				!typedIRPlainPanicFmtLeaf(p, q, owner.Source.Type, imported) &&
+                !typedIRPlainPanicContextFmtImport(p,q,transaction,owner.Source.Type,imported) {
 				return fmt.Errorf("builtin panic with opaque imported package %s requires the unwind owner", imported.Path())
 			}
 		}

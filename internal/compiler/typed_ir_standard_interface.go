@@ -491,11 +491,14 @@ func(q *typedIRInterfacePlanner) directSprintSite(f *IRFunction,i IRInstr)bool{
     return q.directSprintSiteWithPhase(f,i,nil)
 }
 func(q *typedIRInterfacePlanner) directSprintSiteWithPhase(f *IRFunction,i IRInstr,phase *typedIRDirectSprintPhase)bool{
+    return q.directSprintSiteWithPhaseMode(f,i,phase,false)
+}
+func(q *typedIRInterfacePlanner) directSprintSiteWithPhaseMode(f *IRFunction,i IRInstr,phase *typedIRDirectSprintPhase,spread bool)bool{
     if q==nil||q.program==nil||q.familyBindings==nil||q.familyBindings.Program!=q.program||
         !typedIRMathPureOrdinaryCommand(q.program,q.program.StockProfile)||f==nil||q.program.Function(f.Symbol)!=f||
         i.Op!=IRCall||i.Symbol==0||int(i.Symbol)>=len(q.program.Symbols)||i.Callee!=0||i.Closure!=0||
         i.Receiver!=IRReceiverNone||i.DeclaringReceiver!=0||len(i.FieldPath)!=0||len(i.Places)!=0||
-        i.Ellipsis||i.Spread||i.Token!=0||len(i.Inputs)!=1||len(i.Results)>1||
+        i.Ellipsis!=spread||i.Spread||i.Token!=0||len(i.Inputs)!=1||len(i.Results)>1||
         len(i.SelectCases)!=0||i.SelectDefault||i.Index!=0||i.BoundMask!=0||i.Constant!=nil||len(i.CompositeKeys)!=0{return false}
     p,b:=q.program,q.familyBindings
     actual,err:=q.actualStockPackage("fmt")
@@ -516,7 +519,7 @@ func(q *typedIRInterfacePlanner) directSprintSiteWithPhase(f *IRFunction,i IRIns
     if !imported{return false}
     accept:=func(x ast.Expr)bool{
         call,yes:=ast.Unparen(x).(*ast.CallExpr)
-        if !yes||call.Ellipsis.IsValid(){return false}
+        if !yes||call.Ellipsis.IsValid()!=spread{return false}
         ref,yes:=b.Graph.Resolve(f.Instance,call.Fun)
         return yes&&ref.Kind==typedIRDirectFunction&&ref.Instance==i.Instance&&ref.Origin==fn&&
             ref.Signature!=nil&&types.Identical(ref.Signature,sig)
@@ -643,7 +646,10 @@ func(q *typedIRInterfacePlanner) proveNativeFmtDomainWithSprintPhase(fn *IRFunct
     sprint:=plan.kind==typedIRStdSprint
     if !formatted&&!sprint&&plan.kind!=typedIRStdPrint&&plan.kind!=typedIRStdPrintln{return nil}
     if sprint{
-        if !q.directSprintSiteWithPhase(fn,i,phase){return fmt.Errorf("fmt.Sprint currently requires a checked direct ordinary nonspread call")}
+        if i.Ellipsis{
+            if phase==nil{phase=newTypedIRDirectSprintPhase(q)}
+            if err:=phase.proveForwardedSprint(q,fn,i,plan);err!=nil{return err}
+        }else if !q.directSprintSiteWithPhase(fn,i,phase){return fmt.Errorf("fmt.Sprint currently requires a checked direct ordinary nonspread call")}
     }else if formatted{
         if len(i.Inputs)!=2||(plan.kind==typedIRStdPrintf&&len(i.Results)!=0)||
             ((plan.kind==typedIRStdSprintf||errorf)&&len(i.Results)>1){
@@ -660,7 +666,7 @@ func(q *typedIRInterfacePlanner) proveNativeFmtDomainWithSprintPhase(fn *IRFunct
     }
     if err!=nil{return err}
     if !formatted{
-        if sprint{if err:=proof.directSprintPack(i);err!=nil{return err}}else if err:=proof.packed(i.Inputs[0]);err!=nil{return err}
+        if sprint{if !i.Ellipsis{if err:=proof.directSprintPack(i);err!=nil{return err}}}else if err:=proof.packed(i.Inputs[0]);err!=nil{return err}
         if q.fmtPieces==nil{q.fmtPieces=make(map[typedIRFmtSite][]typedIRFmtPiece)}
         // Presence is an actual admitted plain formatting site even
         // though there are no directive pieces. Native testing uses
