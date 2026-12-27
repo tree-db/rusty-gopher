@@ -167,9 +167,9 @@ func TestTypedIRReadableNaturalLoopProjectionControls(t *testing.T){
  rpo:=typedIRReadableRPO(q,fn.Entry)
  dom:=typedIRReadableCyclicDominators(q,rpo)
  if dom==nil{t.Fatal("missing actual cyclic dominance")}
- original,groups:=typedIRReadableSCCs(q,rpo)
+ originalOwner,groups:=typedIRReadableSCCs(q,rpo)
  actualPost:=typedIRReadableCyclicPostdominators(q)
- loops,components:=typedIRReadableDiscoverLoops(q,dom,actualPost,fn.Entry,original,groups)
+ loops,components:=typedIRReadableDiscoverLoops(q,dom,actualPost,fn.Entry,originalOwner,groups)
  if loops==nil{t.Fatal("missing actual natural loop ownership")}
  var loop *typedIRReadableLoop
  for _,item:=range loops{if item!=nil{if loop!=nil{t.Fatal("different actual counted loop count")};loop=item}}
@@ -184,7 +184,7 @@ func TestTypedIRReadableNaturalLoopProjectionControls(t *testing.T){
   }
   return true
  })
- if sourceBreak==0||original[sourceBreak]==loop.component||components[sourceBreak]!=loop.component||
+ if sourceBreak==0||originalOwner[sourceBreak]==loop.component||components[sourceBreak]!=loop.component||
   fn.Blocks[sourceBreak].Term.Targets[0]!=loop.exit{t.Fatal("actual physical break corridor was not authenticated")}
  loop.projection=typedIRReadableCutLoop(fn,q,components,loop)
  if loop.projection==nil{t.Fatal("missing actual cut loop DAG")}
@@ -241,5 +241,34 @@ func TestTypedIRReadableNaturalLoopCorridorControls(t *testing.T){
    t.Fatal("foreign-entry/cyclic/multiple-return exit corridor admitted",name)
   }
   if typedIRReadableRegions(p,fn,owner)!=nil{t.Fatal("unsupported actual corridor structured",name)}
+ }
+}
+
+// Actual forward and reverse CFG dominance share the same finite work
+// counter across solving and the final fixed-point verification.
+func TestTypedIRReadableNaturalLoopDominanceBudget(t *testing.T){
+ p,_:=readableStraightActualOutput(t,readableLoopsSource,true,true)
+ fn:=readableStraightActualFunction(t,p,"count")
+ q:=typedIRReadablePhysicalGraph(p,fn)
+ if q==nil{t.Fatal("missing actual counted loop graph")}
+ reverse:=&typedIRReadableCFG{successors:q.predecessors,predecessors:q.successors}
+ for _,row:=range []struct{graph *typedIRReadableCFG;entry IRBlockID}{{q,fn.Entry},{reverse,q.exit}}{
+  rpo:=typedIRReadableRPO(row.graph,row.entry)
+  const ample=uint64(1)<<32
+  remaining:=ample
+  actual:=typedIRReadableCyclicDominatorsWithBudget(row.graph,rpo,&remaining)
+  if actual==nil||remaining>=ample{t.Fatal("actual dominance did not consume bounded work")}
+  used:=ample-remaining
+  exact:=used
+  if typedIRReadableCyclicDominatorsWithBudget(row.graph,rpo,&exact)==nil||exact!=0{
+   t.Fatal("exact actual total dominance work budget refused or changed")
+  }
+  insufficient:=used-1
+  if typedIRReadableCyclicDominatorsWithBudget(row.graph,rpo,&insufficient)!=nil{
+   t.Fatal("insufficient actual solve-plus-final budget admitted")
+  }
+  if typedIRReadableCyclicDominators(row.graph,rpo)==nil{
+   t.Fatal("normal graph-size budget refused ordinary natural loop")
+  }
  }
 }

@@ -27,7 +27,30 @@ func typedIRReadableRPO(q *typedIRReadableCFG,entry IRBlockID)[]IRBlockID{
 // graph obtained by cutting loop backedges. Reject failure to converge
 // or an inconsistent fixed point; the normal dispatcher remains valid.
 func typedIRReadableCyclicDominators(q *typedIRReadableCFG,rpo []IRBlockID)*typedIRReadableAncestors{
- if len(rpo)!=len(q.successors)-1{return nil}
+ if q==nil{return nil}
+ // Bound total predecessor/parent-walk work for both solving and final
+ // verification. Exhaustion changes only readable admission, never
+ // ordinary translation or its existing program-counter fallback.
+ const max=^uint64(0)
+ work:=uint64(len(q.successors))
+ for _,targets:=range q.successors{
+  count:=uint64(len(targets))
+  if work>max-count{return nil}
+  work+=count
+ }
+ scale:=uint64(bits.Len(uint(len(q.successors))))*8
+ if scale==0||work>max/scale{return nil}
+ budget:=work*scale
+ return typedIRReadableCyclicDominatorsWithBudget(q,rpo,&budget)
+}
+
+func typedIRReadableCyclicDominatorsWithBudget(q *typedIRReadableCFG,rpo []IRBlockID,budget *uint64)*typedIRReadableAncestors{
+ if q==nil||budget==nil||len(rpo)!=len(q.successors)-1||len(rpo)==0{return nil}
+ spend:=func()bool{
+  if *budget==0{return false}
+  *budget=*budget-1
+  return true
+ }
  n:=len(q.successors)
  index:=make([]int,n)
  for i,id:=range rpo{index[id]=i}
@@ -37,6 +60,7 @@ func typedIRReadableCyclicDominators(q *typedIRReadableCFG,rpo []IRBlockID)*type
  intersect:=func(x,y IRBlockID)IRBlockID{
   if x==0||y==0||parent[x]==0||parent[y]==0{return 0}
   for x!=y{
+   if !spend(){return 0}
    if index[x]>index[y]{x=parent[x]}else if index[y]>index[x]{y=parent[y]}else{return 0}
    if x==0||y==0{return 0}
   }
@@ -45,6 +69,7 @@ func typedIRReadableCyclicDominators(q *typedIRReadableCFG,rpo []IRBlockID)*type
  immediate:=func(id IRBlockID)IRBlockID{
   var result IRBlockID
   for _,pred:=range q.predecessors[id]{
+   if !spend(){return 0}
    if parent[pred]==0{continue}
    if result==0{result=pred}else{
     result=intersect(result,pred)
