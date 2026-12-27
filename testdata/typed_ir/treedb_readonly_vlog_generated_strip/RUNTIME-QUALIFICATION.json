@@ -1,0 +1,116 @@
+{
+  "schema": "rg-original-valuelog-strip-runtime-qualification/v1",
+  "source_candidate": {
+    "head": "395fda481fb660bee4d6ee2048cee767bb4fbe90",
+    "artifact_id": 17990905277,
+    "artifact_sha256": "d3bbc516252f4ef23d2d223aa25b5739d5409b84d292e3bf481d1c8de7ee849a",
+    "result_sha256": "07f76b39112756b73aa4d1dd1e431f1cacb04fdee6148be2d19bc21af92e0095"
+  },
+  "runtime_candidate": {
+    "head": "1a7a5ca6bc6e9fe2b958300f4396c60b812718db",
+    "tree": "8d7535cbb26ff2fa3afc01cf9f62ae3e0e12a87d",
+    "pr": 1773,
+    "run": 52147659914,
+    "job": 161250992162,
+    "artifact": {
+      "id": 17991039103,
+      "bytes": 63922,
+      "sha256": "2bd2a07bade6e77be3787def48e1ab99df9984692328e1f9ea62da6962ad3997"
+    }
+  },
+  "expected": {
+    "bytes": 960,
+    "rows": 19,
+    "sha256": "4fd94338277fd4f13f782bcb3827bd3c9931154729ab2865ecf53ff24d9f39c1"
+  },
+  "runs": {
+    "debug": {
+      "status": 0,
+      "stderr_bytes": 0,
+      "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "stdout_bytes": 960,
+      "stdout_sha256": "4fd94338277fd4f13f782bcb3827bd3c9931154729ab2865ecf53ff24d9f39c1"
+    },
+    "native": {
+      "status": 0,
+      "stderr_bytes": 0,
+      "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "stdout_bytes": 960,
+      "stdout_sha256": "4fd94338277fd4f13f782bcb3827bd3c9931154729ab2865ecf53ff24d9f39c1"
+    },
+    "release": {
+      "status": 0,
+      "stderr_bytes": 0,
+      "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "stdout_bytes": 960,
+      "stdout_sha256": "4fd94338277fd4f13f782bcb3827bd3c9931154729ab2865ecf53ff24d9f39c1"
+    }
+  },
+  "build_status": {
+    "debug": 0,
+    "native": 0,
+    "release": 0
+  },
+  "abi_controls": {
+    "caller_error_type": true,
+    "flags_width": true,
+    "returned_descriptor_type": true
+  },
+  "source_receipts": {
+    "go_callable.rs": {
+      "bytes": 4908,
+      "sha256": "c762a4579af4355b5392d1b4ba2e1aa5988bc5bfdd454cc69955a17d41544a90"
+    },
+    "go_fmt_scalar.rs": {
+      "bytes": 77657,
+      "sha256": "4062d482d4a9953328e8ea13237871a3b87ceb3bddfc32afe29a3c3a258a897c"
+    },
+    "go_interface.rs": {
+      "bytes": 21738,
+      "sha256": "eff8c93f03585f9ab54bbb17414e7659bb4145c8df1ea8c3514c06166db5639a"
+    },
+    "go_interface_std.rs": {
+      "bytes": 27581,
+      "sha256": "8539d18acc30ee3c24755a7226fb1a6b1487a903f87783f80df5ec790c75e3e5"
+    },
+    "go_memory.rs": {
+      "bytes": 29410,
+      "sha256": "5257aadd85c53147559d9b7577afa280a0b8da36c96d17300e4ae3cd87154523"
+    },
+    "go_memory_types.rs": {
+      "bytes": 82,
+      "sha256": "d55f942bc32dc99a9f8659001dbfbe5ef20050f4fadeb5ba48d2bd36ab56f2e1"
+    },
+    "main.rs": {
+      "bytes": 3974,
+      "sha256": "06f99f4541c9987f9f628dca36070b86394b9299964c0426317bf34a378b15da"
+    },
+    "method.rs": {
+      "bytes": 9013,
+      "sha256": "832e5dafd99133ce5078745021896f1541b03c285976ce84e293d78a2c954b40"
+    }
+  },
+  "native_source_receipts": {
+    "cmd/fragment/main.go": {
+      "bytes": 91,
+      "sha256": "7a5f69c0b6aa301749a25249cb99d375016a73420f210927552872c7c87d227a"
+    },
+    "go.mod": {
+      "bytes": 29,
+      "sha256": "2c286f91186d28c25421ae75346d3493811dbf05c571e63151fba581866cca0e"
+    },
+    "internal/valuelog/isolated.go": {
+      "bytes": 2967,
+      "sha256": "4b71916fbf08420d27015a2b6f4da663854dc25f708ab5a47948a650367f286b"
+    }
+  },
+  "scope": {
+    "isolated_exact_original_native": true,
+    "retained_generated_rust_debug_release": true,
+    "original_application_executed": false,
+    "original_package_startup_executed": false,
+    "source_compiler_invoked": false,
+    "raw_zip_durable": false,
+    "go_free_rust": true
+  }
+}

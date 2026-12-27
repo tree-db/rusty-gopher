@@ -1,0 +1,702 @@
+{
+  "schema": "rg-durable-original-valuelog-generated-strip-integration-qualification/v1",
+  "generated_source_commit": "1a7a5ca6bc6e9fe2b958300f4396c60b812718db",
+  "library_candidate": {
+    "commit": "321bdad62f95aa1163ecdb1ae3f61ad9f1cbe922",
+    "tree": "e02ac799ea85f54255ab9c5fb80b31d12a889fe4",
+    "cargo_blob": "d1172b1a7aa609ed7638cb98800e11e45485fa67",
+    "lib_blob": "c7ef99acd255031c5190858e05cea9cb46db88dd"
+  },
+  "grouped_actual": {
+    "pr": 1780,
+    "run": 52149792204,
+    "job": 161257795898,
+    "source_commit": "321bdad62f95aa1163ecdb1ae3f61ad9f1cbe922",
+    "proof_artifact": {
+      "id": 17991812757,
+      "bytes": 227177,
+      "sha256": "ef1c86df073609baadbd29b65e9e441c578a09af6781970cfe173f5c485c46b5"
+    },
+    "observed": "PASS actual grouped VLog uses generated original trailer strip 8 times in each Rust profile, 304 records x both checksum flags exactly match retained values and reconstructed leaves",
+    "profiles": [
+      "debug",
+      "release"
+    ],
+    "records_per_profile": 608,
+    "unique_records": 304,
+    "checksums": [
+      false,
+      true
+    ],
+    "generated_strip_calls_per_profile": 8,
+    "original_native_reexecuted": false
+  },
+  "projected_full_actual": {
+    "pr": 1791,
+    "run": 52153216663,
+    "job": 161268766810,
+    "source_commit": "f72e007e1be4a0c122dbe9ae2456e8f015451fbc",
+    "tree": "3ec5d9d635fa3cb8ef582c2acb238073edf2ac7d",
+    "proof_artifact": {
+      "id": 17992889815,
+      "bytes": 10666401,
+      "sha256": "dd15f0d520f00cd3c7710313179290a7c6d571b86e24accb4f0f87e6d3a3f94f"
+    },
+    "native_reference_rows": 4405,
+    "native_reference_bytes": 2013481,
+    "native_reference_sha256": "ccf628c3001d7c48982834a12beb255959be9d7256223966bfd00417796e6363",
+    "original_live_keys": 597,
+    "overlay_path": "testdata/typed_ir/treedb_readonly_original_projected_get_strip/vlog_read.rs",
+    "overlay_blob": "346aca9a630147a96a815ba357cc846e90d59f96",
+    "observed_result": {
+      "active_selected_startup_authority": true,
+      "actual_frozen_database_immutable": true,
+      "actual_overlay_receipt": {
+        "bytes": 34940,
+        "sha256": "67d845f8a88c693cdb36eb0d9d589cd0d59f854480bf7bcefc6c2ebc6212c1d0"
+      },
+      "actual_physical_summary_widths": [
+        {
+          "kind": "leaf",
+          "length": 1121,
+          "nonzero_upper_octets": 1,
+          "octets": [
+            97,
+            4,
+            0,
+            0
+          ],
+          "record_start": 0
+        },
+        {
+          "kind": "leaf",
+          "length": 1135,
+          "nonzero_upper_octets": 1,
+          "octets": [
+            111,
+            4,
+            0,
+            0
+          ],
+          "record_start": 3590
+        },
+        {
+          "kind": "leaf",
+          "length": 1121,
+          "nonzero_upper_octets": 1,
+          "octets": [
+            97,
+            4,
+            0,
+            0
+          ],
+          "record_start": 6668
+        },
+        {
+          "kind": "leaf",
+          "length": 855,
+          "nonzero_upper_octets": 1,
+          "octets": [
+            87,
+            3,
+            0,
+            0
+          ],
+          "record_start": 9727
+        }
+      ],
+      "actual_runnable_compiled": true,
+      "explicit_observer_only_runnable_experiment": true,
+      "implicit_promotion": false,
+      "native_reexecution": false,
+      "new_dependency_acquisition": false,
+      "original_runtime_parity": true,
+      "original_unentered_startup_executed": false,
+      "previous_actual_emitted_census_sha256": "352cd3819de7edc873ad77d02d05dc3fccd5cbb3dcf34e767d7ee2df3ed89459",
+      "previous_trusted_ownership_sha256": "ab54f5a6429d38fed8d49de06bd2dc8c91a2a9f441567bc55e5881f48484d417",
+      "previous_trusted_primary_sha256": "7bf77a7473accf1426218c37f73dac515beaf091100717d5db6e64212e20cb91",
+      "prior_original_source_unchanged_except_explicit_hand_and_dependency_overlay": true,
+      "profiles": [
+        {
+          "actual_dep_info": {
+            "bytes": 34784,
+            "sha256": "29cea27636ca9e2347fd93f027e7caf1ead36aa3d0432189047c42ca20833230"
+          },
+          "actual_library_dep_info": {
+            "bytes": 1445,
+            "sha256": "b7214041d828d47e3006c44e91de28920d3b8132de7b79b40190e6b60ca29706"
+          },
+          "actual_linked_generated_library": {
+            "bytes": 4633878,
+            "sha256": "1d25fa1763b95088c2a30a00d19253dc91fe687e5600f450b25b9c029c275202"
+          },
+          "actual_linked_local_library_rust": 8,
+          "actual_linked_prior_rust_paths": 170,
+          "executable": {
+            "bytes": 28404392,
+            "sha256": "372a0d0c4323c045da3edfcbe94c586bc3bf72e0ccbf7b5fcba142287eb61718"
+          },
+          "fresh_adjacent_valid_control": true,
+          "fresh_upper_byte_controls": 3,
+          "mode": "debug",
+          "runtime_stderr": {
+            "bytes": 2013481,
+            "sha256": "ccf628c3001d7c48982834a12beb255959be9d7256223966bfd00417796e6363"
+          },
+          "runtime_stdout": {
+            "bytes": 0,
+            "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+          }
+        },
+        {
+          "actual_dep_info": {
+            "bytes": 34786,
+            "sha256": "8cd294cbf82d9c10cc3b646d422cf97d614486f49cdc184fffc19e6fb8a70796"
+          },
+          "actual_library_dep_info": {
+            "bytes": 1451,
+            "sha256": "cc1e19d637ca5b5adceefced3d5ae3cf49f0bb4a200cfdd9501e43c5c9b8608c"
+          },
+          "actual_linked_generated_library": {
+            "bytes": 755744,
+            "sha256": "3f7dfa7723ca1adc811335b3f168484f2d0ee53d3e98e963e1ecdac837c839e9"
+          },
+          "actual_linked_local_library_rust": 8,
+          "actual_linked_prior_rust_paths": 170,
+          "executable": {
+            "bytes": 6480400,
+            "sha256": "e8fe1d7651947dabcf4058f4a8e62f985a7366b7fcee0d675e3012ec6cc4f338"
+          },
+          "fresh_adjacent_valid_control": true,
+          "fresh_upper_byte_controls": 3,
+          "mode": "release",
+          "runtime_stderr": {
+            "bytes": 2013481,
+            "sha256": "ccf628c3001d7c48982834a12beb255959be9d7256223966bfd00417796e6363"
+          },
+          "runtime_stdout": {
+            "bytes": 0,
+            "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+          }
+        }
+      ],
+      "runnable_entrypoint": true,
+      "schema": "rg-original-projected-get-explicit-generated-strip-overlay-offline-parity/v1",
+      "source_compiler_reexecuted": false,
+      "source_startup_execution_authority": false,
+      "status": "PASS",
+      "universal_original_startup_equivalence": false
+    }
+  },
+  "scope": {
+    "raw_zip_durable": false,
+    "generated_public_rust_and_manifest_retained_as_git_files": true,
+    "old_historical_fixture_paths_unchanged_in_intended_protected_successor": true,
+    "old_grouped_frozen_fixture_compatibility_fixed": false,
+    "isolate_new_native_upper_byte_negative_cases_measured": false,
+    "new_native_reexecution": false,
+    "new_source_compiler_reexecution": false,
+    "universal_original_startup_equivalence": false,
+    "whole_original_treedb_application_claim": false,
+    "effective_cargo_configuration_proven": false,
+    "library_producer_invocation_independently_proven": false
+  },
+  "retained_exact_library_link_proof": {
+    "pr": 1822,
+    "commit": "405d04885d29ece505af55fc07beb325da8eacd8",
+    "tree": "06b31fe03145e4f6298cae07837c768d6fa5c5c9",
+    "job": 161293503731,
+    "artifact": {
+      "id": 17996811166,
+      "bytes": 1538,
+      "sha256": "a6f67ed7c05e10a6df646b14d0d9551e22245477082ba35898c2893ee992fe3f"
+    },
+    "observed_result": {
+      "native_reexecution": false,
+      "outcome": "retained_exact_linked_generated_library_prerequisites_verified_no_execution",
+      "prior_artifact": {
+        "bytes": 10666401,
+        "id": 17992889815,
+        "sha256": "dd15f0d520f00cd3c7710313179290a7c6d571b86e24accb4f0f87e6d3a3f94f"
+      },
+      "prior_head": "f72e007e1be4a0c122dbe9ae2456e8f015451fbc",
+      "prior_result_sha256": "1c24794b1d06408a9619f1ad48296d757c9d26aed3d87a5189501260fad4b698",
+      "prior_runtime_transcript": {
+        "already_measured": true,
+        "bytes_each_profile": 2013481,
+        "original_native_rows": 4405,
+        "sha256_each_profile": "ccf628c3001d7c48982834a12beb255959be9d7256223966bfd00417796e6363"
+      },
+      "prior_tree": "3ec5d9d635fa3cb8ef582c2acb238073edf2ac7d",
+      "profiles": [
+        {
+          "actual_dep_info": {
+            "bytes": 1445,
+            "sha256": "b7214041d828d47e3006c44e91de28920d3b8132de7b79b40190e6b60ca29706"
+          },
+          "actual_library_artifact_basename": "librg_valuelog_strip_fragment-bf3cac2feeda4853.rlib",
+          "exact_prerequisites": {
+            "go_callable.rs": {
+              "bytes": 4908,
+              "sha256": "c762a4579af4355b5392d1b4ba2e1aa5988bc5bfdd454cc69955a17d41544a90"
+            },
+            "go_fmt_scalar.rs": {
+              "bytes": 77657,
+              "sha256": "4062d482d4a9953328e8ea13237871a3b87ceb3bddfc32afe29a3c3a258a897c"
+            },
+            "go_interface.rs": {
+              "bytes": 21738,
+              "sha256": "eff8c93f03585f9ab54bbb17414e7659bb4145c8df1ea8c3514c06166db5639a"
+            },
+            "go_interface_std.rs": {
+              "bytes": 27581,
+              "sha256": "8539d18acc30ee3c24755a7226fb1a6b1487a903f87783f80df5ec790c75e3e5"
+            },
+            "go_memory.rs": {
+              "bytes": 29410,
+              "sha256": "5257aadd85c53147559d9b7577afa280a0b8da36c96d17300e4ae3cd87154523"
+            },
+            "go_memory_types.rs": {
+              "bytes": 82,
+              "sha256": "d55f942bc32dc99a9f8659001dbfbe5ef20050f4fadeb5ba48d2bd36ab56f2e1"
+            },
+            "lib.rs": {
+              "bytes": 3117,
+              "sha256": "41765429d2c61450e05caff228e9943b63763ec9f4ac08fa7993cfddf33947fb"
+            },
+            "method.rs": {
+              "bytes": 9013,
+              "sha256": "832e5dafd99133ce5078745021896f1541b03c285976ce84e293d78a2c954b40"
+            }
+          },
+          "exact_target_rule_sha256": "84ec5461e5303a560c0a5a49cce0381f3c4a78cd8d56fc50dadc6d3fa4b19474",
+          "extra_prerequisite_refused": true,
+          "mode": "debug",
+          "prior_library_artifact": {
+            "bytes": 4633878,
+            "sha256": "1d25fa1763b95088c2a30a00d19253dc91fe687e5600f450b25b9c029c275202"
+          },
+          "wrong_artifact_target_refused": true
+        },
+        {
+          "actual_dep_info": {
+            "bytes": 1451,
+            "sha256": "cc1e19d637ca5b5adceefced3d5ae3cf49f0bb4a200cfdd9501e43c5c9b8608c"
+          },
+          "actual_library_artifact_basename": "librg_valuelog_strip_fragment-32ea6ef031cd3160.rlib",
+          "exact_prerequisites": {
+            "go_callable.rs": {
+              "bytes": 4908,
+              "sha256": "c762a4579af4355b5392d1b4ba2e1aa5988bc5bfdd454cc69955a17d41544a90"
+            },
+            "go_fmt_scalar.rs": {
+              "bytes": 77657,
+              "sha256": "4062d482d4a9953328e8ea13237871a3b87ceb3bddfc32afe29a3c3a258a897c"
+            },
+            "go_interface.rs": {
+              "bytes": 21738,
+              "sha256": "eff8c93f03585f9ab54bbb17414e7659bb4145c8df1ea8c3514c06166db5639a"
+            },
+            "go_interface_std.rs": {
+              "bytes": 27581,
+              "sha256": "8539d18acc30ee3c24755a7226fb1a6b1487a903f87783f80df5ec790c75e3e5"
+            },
+            "go_memory.rs": {
+              "bytes": 29410,
+              "sha256": "5257aadd85c53147559d9b7577afa280a0b8da36c96d17300e4ae3cd87154523"
+            },
+            "go_memory_types.rs": {
+              "bytes": 82,
+              "sha256": "d55f942bc32dc99a9f8659001dbfbe5ef20050f4fadeb5ba48d2bd36ab56f2e1"
+            },
+            "lib.rs": {
+              "bytes": 3117,
+              "sha256": "41765429d2c61450e05caff228e9943b63763ec9f4ac08fa7993cfddf33947fb"
+            },
+            "method.rs": {
+              "bytes": 9013,
+              "sha256": "832e5dafd99133ce5078745021896f1541b03c285976ce84e293d78a2c954b40"
+            }
+          },
+          "exact_target_rule_sha256": "8adc897196e6db6c344ae83420f4d20a4c2bde5f8a6e4926c178634cda081cc1",
+          "extra_prerequisite_refused": true,
+          "mode": "release",
+          "prior_library_artifact": {
+            "bytes": 755744,
+            "sha256": "3f7dfa7723ca1adc811335b3f168484f2d0ee53d3e98e963e1ecdac837c839e9"
+          },
+          "wrong_artifact_target_refused": true
+        }
+      ],
+      "raw_zip_durable": false,
+      "result_sha256": "26698a8bc879c8193568f1d0d93bd137de41f29ec19bccdb8f553d0930af90cc",
+      "rust_build_or_execution_replayed": false,
+      "schema": "rg-retained-generated-strip-linked-library-dep-info/v1",
+      "source_compiler_reexecuted": false
+    }
+  },
+  "retained_exact_library_workspace_convention_proof": {
+    "pr": 1854,
+    "commit": "daef7700fea1fe76b4557b8297c314238032b5d1",
+    "job": 161316624900,
+    "artifact": {
+      "id": 17998359474,
+      "bytes": 3324,
+      "sha256": "4c5a07d82f00c9b0875b9a1322d5c5e8f903101aa80d48dc6badc2f018f15d05"
+    },
+    "normal": {
+      "checks": 5,
+      "terminal": "success",
+      "ordinary_A_job": 161316625232,
+      "tests": 1113,
+      "failed": 0
+    },
+    "observed_result": {
+      "native_reexecution": false,
+      "outcome": "retained_exact_linked_generated_library_workspace_convention_verified_no_execution",
+      "pinned_path_convention_sources": {
+        "cargo_compilation": {
+          "commit": "083ac5135f967fd9dc906ab057a2315861c7a80d",
+          "git_blob": "dff2d00ba80632e895e3072aec867007fcffcf97",
+          "path": "src/cargo/core/compiler/compilation.rs",
+          "sha256": "0728c3d56fcb231620b9414bdae8f8892c280f7fa9126c303915f74d60313c57"
+        },
+        "cargo_compiler": {
+          "commit": "083ac5135f967fd9dc906ab057a2315861c7a80d",
+          "git_blob": "974c58abc7fa806e67f9e3cf525c12e5952d8e8e",
+          "path": "src/cargo/core/compiler/mod.rs",
+          "sha256": "bfc01e95e463fea7d667126f61ed3ade3f39c303d1bc28dc390f9243e81c621c"
+        },
+        "cargo_submodule": {
+          "gitlink": "083ac5135f967fd9dc906ab057a2315861c7a80d",
+          "path": "src/tools/cargo",
+          "rust_commit": "01f6ddf7588f42ae2d7eb0a2f21d44e8e96674cf"
+        },
+        "cargo_workspace": {
+          "commit": "083ac5135f967fd9dc906ab057a2315861c7a80d",
+          "git_blob": "92b9cc639c9fc99bf3d2c6aa21bc80bf805a1e63",
+          "path": "src/cargo/util/workspace.rs",
+          "sha256": "a8ab44391e698a50d1b8f57a33ff6205866560e7f49520c1334aa8db2f419f83"
+        },
+        "rustc_dep_info": {
+          "commit": "01f6ddf7588f42ae2d7eb0a2f21d44e8e96674cf",
+          "git_blob": "ddfec9f886a6abba2b013c52d0412feb4506bd3c",
+          "path": "compiler/rustc_interface/src/passes.rs",
+          "sha256": "d41ae55bb8b63be4c1f73f5016effb2b9f9c08ed76fce95777c2b53436fd7ff5"
+        }
+      },
+      "prior_artifact": {
+        "bytes": 10666401,
+        "id": 17992889815,
+        "sha256": "dd15f0d520f00cd3c7710313179290a7c6d571b86e24accb4f0f87e6d3a3f94f"
+      },
+      "prior_head": "f72e007e1be4a0c122dbe9ae2456e8f015451fbc",
+      "prior_result_sha256": "1c24794b1d06408a9619f1ad48296d757c9d26aed3d87a5189501260fad4b698",
+      "prior_runtime_transcript": {
+        "already_measured": true,
+        "bytes_each_profile": 2013481,
+        "original_native_rows": 4405,
+        "sha256_each_profile": "ccf628c3001d7c48982834a12beb255959be9d7256223966bfd00417796e6363"
+      },
+      "prior_tree": "3ec5d9d635fa3cb8ef582c2acb238073edf2ac7d",
+      "profiles": [
+        {
+          "actual_build": {
+            "request": {
+              "bytes": 1125,
+              "sha256": "e9f46aa345aca9fb79bbe115a6255583a0e242fc2f587197c19c57aab8bc02de"
+            },
+            "status": {
+              "bytes": 285,
+              "sha256": "29e54eb0621ef20928a1c844e2a03bcdbc063fad191b66cfce249900355ec492"
+            },
+            "stderr": {
+              "bytes": 645622,
+              "sha256": "acba3aa4de61c048a2317b2a8c6a0f4b7fc8f1af6b906a1ec5b9eaf683f2c1aa"
+            },
+            "stdout": {
+              "bytes": 33791,
+              "sha256": "a32f9646fec3a7278684deaf01ce0c5883cc6d63642f7715f284329348f5271a"
+            }
+          },
+          "actual_dep_info": {
+            "bytes": 1445,
+            "sha256": "b7214041d828d47e3006c44e91de28920d3b8132de7b79b40190e6b60ca29706"
+          },
+          "actual_library_artifact_basename": "librg_valuelog_strip_fragment-bf3cac2feeda4853.rlib",
+          "ambiguous_duplicate_refused": true,
+          "exact_prerequisites": {
+            "go_callable.rs": {
+              "bytes": 4908,
+              "sha256": "c762a4579af4355b5392d1b4ba2e1aa5988bc5bfdd454cc69955a17d41544a90"
+            },
+            "go_fmt_scalar.rs": {
+              "bytes": 77657,
+              "sha256": "4062d482d4a9953328e8ea13237871a3b87ceb3bddfc32afe29a3c3a258a897c"
+            },
+            "go_interface.rs": {
+              "bytes": 21738,
+              "sha256": "eff8c93f03585f9ab54bbb17414e7659bb4145c8df1ea8c3514c06166db5639a"
+            },
+            "go_interface_std.rs": {
+              "bytes": 27581,
+              "sha256": "8539d18acc30ee3c24755a7226fb1a6b1487a903f87783f80df5ec790c75e3e5"
+            },
+            "go_memory.rs": {
+              "bytes": 29410,
+              "sha256": "5257aadd85c53147559d9b7577afa280a0b8da36c96d17300e4ae3cd87154523"
+            },
+            "go_memory_types.rs": {
+              "bytes": 82,
+              "sha256": "d55f942bc32dc99a9f8659001dbfbe5ef20050f4fadeb5ba48d2bd36ab56f2e1"
+            },
+            "lib.rs": {
+              "bytes": 3117,
+              "sha256": "41765429d2c61450e05caff228e9943b63763ec9f4ac08fa7993cfddf33947fb"
+            },
+            "method.rs": {
+              "bytes": 9013,
+              "sha256": "832e5dafd99133ce5078745021896f1541b03c285976ce84e293d78a2c954b40"
+            }
+          },
+          "exact_target_rule_sha256": "84ec5461e5303a560c0a5a49cce0381f3c4a78cd8d56fc50dadc6d3fa4b19474",
+          "extra_prerequisite_refused": true,
+          "mixed_base_refused": true,
+          "mode": "debug",
+          "path_convention": {
+            "authored_offline_config": {
+              "bytes": 212,
+              "sha256": "43abb06319ac7b27eda3d50cb85628dd28956fadc099cafc67cc493a02935e21"
+            },
+            "cargo_metadata": {
+              "request": {
+                "bytes": 1062,
+                "sha256": "c8dae4567afa1e3487d612a7b21d4985e64f8d38f73f2d916c6d72c327b4316a"
+              },
+              "status": {
+                "bytes": 279,
+                "sha256": "7b7f5b71dfba79b3158f782beeb258a91e2e74fcd565b11ff6f2a3e7e3a82d57"
+              },
+              "stderr": {
+                "bytes": 0,
+                "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+              },
+              "stdout": {
+                "bytes": 129084,
+                "sha256": "588c482a01ed26bd6155de0431eb3350ceb32e313f715c6e3984fb92aa7c9d25"
+              }
+            },
+            "cargo_release_commit": "083ac5135f967fd9dc906ab057a2315861c7a80d",
+            "cargo_version": {
+              "request": {
+                "bytes": 985,
+                "sha256": "31b7cbd8b048473eaac922f3ccc1460b12e94ab35f2bbd426387c4a6d78055a9"
+              },
+              "status": {
+                "bytes": 275,
+                "sha256": "6fd57523cfb1cbff9f67c61751bcc6e0663a2c0ce072a3dcfe88759ecabca1b3"
+              },
+              "stderr": {
+                "bytes": 0,
+                "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+              },
+              "stdout": {
+                "bytes": 337,
+                "sha256": "7b520e617200812b6fe1608525a126e100b33bb1c049adf1e31a0e2df7a226f5"
+              }
+            },
+            "exact_no_wrapper_remap_or_root_dir_request_flags": true,
+            "relative_base": "single_pinned_cargo_rustc_workspace_root",
+            "rust_release_commit": "01f6ddf7588f42ae2d7eb0a2f21d44e8e96674cf",
+            "rustc_process_cwd_scope": "pinned Cargo path_args/add_path_args convention joined to actual retained path package, not an independently observed process cwd",
+            "rustc_version": {
+              "request": {
+                "bytes": 985,
+                "sha256": "956a68c988127e377a9e58a27a3a35a9ff1a347b37c2bc09f81b01bdcd1b0b15"
+              },
+              "status": {
+                "bytes": 275,
+                "sha256": "bce22e40604c7acdff32aff1cde59d593147e6388396e13660dd0bcee354aaca"
+              },
+              "stderr": {
+                "bytes": 0,
+                "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+              },
+              "stdout": {
+                "bytes": 196,
+                "sha256": "b1008d5f7681db91d446d2bb0a07af00372bb6cb4d4599e95212e3a8edce4e11"
+              }
+            },
+            "target_directory_sha256": "cf8766d5947f9cb769d504db82b8b17087ae00a84987e314e2b424c350c75f06",
+            "workspace_root_sha256": "3d63ea7551f726f6b01b64261c9e773fa1364a697b4059d38c0989e9dd52c57b"
+          },
+          "prior_library_artifact": {
+            "bytes": 4633878,
+            "sha256": "1d25fa1763b95088c2a30a00d19253dc91fe687e5600f450b25b9c029c275202"
+          },
+          "target_parent_base_refused": true,
+          "uniform_workspace_relative_control": true,
+          "wrong_artifact_target_refused": true
+        },
+        {
+          "actual_build": {
+            "request": {
+              "bytes": 1142,
+              "sha256": "a6996d9e272412faed2ba103433c5443d7c90d6ab20c27f2ce1a5b512b8e3da5"
+            },
+            "status": {
+              "bytes": 286,
+              "sha256": "63d65c393c51e9655b74ec713396e17e0fb06d223806fa3589232fcf0b8fcec4"
+            },
+            "stderr": {
+              "bytes": 645613,
+              "sha256": "0165465c7bd6842fb45d64a6275f27dfeff8858abc83ca9dfccf6a3d763be1e7"
+            },
+            "stdout": {
+              "bytes": 33991,
+              "sha256": "eefea9244d31a117e6273fe90fbb18721e65392ac1de2301d14937ceaaa10218"
+            }
+          },
+          "actual_dep_info": {
+            "bytes": 1451,
+            "sha256": "cc1e19d637ca5b5adceefced3d5ae3cf49f0bb4a200cfdd9501e43c5c9b8608c"
+          },
+          "actual_library_artifact_basename": "librg_valuelog_strip_fragment-32ea6ef031cd3160.rlib",
+          "ambiguous_duplicate_refused": true,
+          "exact_prerequisites": {
+            "go_callable.rs": {
+              "bytes": 4908,
+              "sha256": "c762a4579af4355b5392d1b4ba2e1aa5988bc5bfdd454cc69955a17d41544a90"
+            },
+            "go_fmt_scalar.rs": {
+              "bytes": 77657,
+              "sha256": "4062d482d4a9953328e8ea13237871a3b87ceb3bddfc32afe29a3c3a258a897c"
+            },
+            "go_interface.rs": {
+              "bytes": 21738,
+              "sha256": "eff8c93f03585f9ab54bbb17414e7659bb4145c8df1ea8c3514c06166db5639a"
+            },
+            "go_interface_std.rs": {
+              "bytes": 27581,
+              "sha256": "8539d18acc30ee3c24755a7226fb1a6b1487a903f87783f80df5ec790c75e3e5"
+            },
+            "go_memory.rs": {
+              "bytes": 29410,
+              "sha256": "5257aadd85c53147559d9b7577afa280a0b8da36c96d17300e4ae3cd87154523"
+            },
+            "go_memory_types.rs": {
+              "bytes": 82,
+              "sha256": "d55f942bc32dc99a9f8659001dbfbe5ef20050f4fadeb5ba48d2bd36ab56f2e1"
+            },
+            "lib.rs": {
+              "bytes": 3117,
+              "sha256": "41765429d2c61450e05caff228e9943b63763ec9f4ac08fa7993cfddf33947fb"
+            },
+            "method.rs": {
+              "bytes": 9013,
+              "sha256": "832e5dafd99133ce5078745021896f1541b03c285976ce84e293d78a2c954b40"
+            }
+          },
+          "exact_target_rule_sha256": "8adc897196e6db6c344ae83420f4d20a4c2bde5f8a6e4926c178634cda081cc1",
+          "extra_prerequisite_refused": true,
+          "mixed_base_refused": true,
+          "mode": "release",
+          "path_convention": {
+            "authored_offline_config": {
+              "bytes": 212,
+              "sha256": "43abb06319ac7b27eda3d50cb85628dd28956fadc099cafc67cc493a02935e21"
+            },
+            "cargo_metadata": {
+              "request": {
+                "bytes": 1062,
+                "sha256": "c8dae4567afa1e3487d612a7b21d4985e64f8d38f73f2d916c6d72c327b4316a"
+              },
+              "status": {
+                "bytes": 279,
+                "sha256": "7b7f5b71dfba79b3158f782beeb258a91e2e74fcd565b11ff6f2a3e7e3a82d57"
+              },
+              "stderr": {
+                "bytes": 0,
+                "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+              },
+              "stdout": {
+                "bytes": 129084,
+                "sha256": "588c482a01ed26bd6155de0431eb3350ceb32e313f715c6e3984fb92aa7c9d25"
+              }
+            },
+            "cargo_release_commit": "083ac5135f967fd9dc906ab057a2315861c7a80d",
+            "cargo_version": {
+              "request": {
+                "bytes": 985,
+                "sha256": "31b7cbd8b048473eaac922f3ccc1460b12e94ab35f2bbd426387c4a6d78055a9"
+              },
+              "status": {
+                "bytes": 275,
+                "sha256": "6fd57523cfb1cbff9f67c61751bcc6e0663a2c0ce072a3dcfe88759ecabca1b3"
+              },
+              "stderr": {
+                "bytes": 0,
+                "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+              },
+              "stdout": {
+                "bytes": 337,
+                "sha256": "7b520e617200812b6fe1608525a126e100b33bb1c049adf1e31a0e2df7a226f5"
+              }
+            },
+            "exact_no_wrapper_remap_or_root_dir_request_flags": true,
+            "relative_base": "single_pinned_cargo_rustc_workspace_root",
+            "rust_release_commit": "01f6ddf7588f42ae2d7eb0a2f21d44e8e96674cf",
+            "rustc_process_cwd_scope": "pinned Cargo path_args/add_path_args convention joined to actual retained path package, not an independently observed process cwd",
+            "rustc_version": {
+              "request": {
+                "bytes": 985,
+                "sha256": "956a68c988127e377a9e58a27a3a35a9ff1a347b37c2bc09f81b01bdcd1b0b15"
+              },
+              "status": {
+                "bytes": 275,
+                "sha256": "bce22e40604c7acdff32aff1cde59d593147e6388396e13660dd0bcee354aaca"
+              },
+              "stderr": {
+                "bytes": 0,
+                "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+              },
+              "stdout": {
+                "bytes": 196,
+                "sha256": "b1008d5f7681db91d446d2bb0a07af00372bb6cb4d4599e95212e3a8edce4e11"
+              }
+            },
+            "target_directory_sha256": "cf8766d5947f9cb769d504db82b8b17087ae00a84987e314e2b424c350c75f06",
+            "workspace_root_sha256": "3d63ea7551f726f6b01b64261c9e773fa1364a697b4059d38c0989e9dd52c57b"
+          },
+          "prior_library_artifact": {
+            "bytes": 755744,
+            "sha256": "3f7dfa7723ca1adc811335b3f168484f2d0ee53d3e98e963e1ecdac837c839e9"
+          },
+          "target_parent_base_refused": true,
+          "uniform_workspace_relative_control": true,
+          "wrong_artifact_target_refused": true
+        }
+      ],
+      "raw_zip_durable": false,
+      "result_sha256": "be22ff66ff80d480739c4256742fb84651ff191714ab0e7ebbc54edcb56ddd8c",
+      "rust_build_or_execution_replayed": false,
+      "schema": "rg-retained-generated-strip-linked-library-dep-info-convention/v2",
+      "source_compiler_reexecuted": false
+    },
+    "independently_observed_rustc_process_cwd": false,
+    "tree_sha_prefix": "5804d785",
+    "provenance_scope": {
+      "exact_retained_library_target_rule_and_all_eight_prerequisites_verified": true,
+      "workspace_path_convention": "conditional inference from pinned Cargo/rustc source, retained observed metadata, runnable build request, environment and authored offline configuration; not independently observed compiler cwd",
+      "effective_ancestor_cargo_config_inventory_observed": false,
+      "effective_cargo_configuration_proven": false,
+      "library_producer_invocation_independently_proven": false,
+      "library_producer_scope": "the retained runnable-build compiler-artifact event may be fresh from the earlier same-target Cargo test; exact retained rlib and dep-info pair/source rule are authenticated, but the producing invocation is not independently established",
+      "no_override_claim_scope": "only the explicit retained request argv/environment and authored configuration bytes, not all Cargo-loaded config locations",
+      "late_review_ids": [
+        5068546022,
+        5068546031
+      ]
+    }
+  }
+}
