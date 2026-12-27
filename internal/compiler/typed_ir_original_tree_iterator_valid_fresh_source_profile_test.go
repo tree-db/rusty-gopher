@@ -2,6 +2,7 @@ package compiler
 
 import (
     "bytes"
+    "crypto/sha1"
     "encoding/json"
     "fmt"
     "os"
@@ -25,7 +26,6 @@ func TestTypedIRActualOriginalIteratorValidFreshSourceProfile(t *testing.T){
         out,err:=cmd.CombinedOutput();if err!=nil{return "",fmt.Errorf("actual original source git %v: %s %w",args,out,err)}
         return strings.TrimSpace(string(out)),nil
     }
-    git:=func(args ...string)string{t.Helper();out,err:=gitResult(args...);if err!=nil{t.Fatal(err)};return out}
     const sourceCommand="cmd/rustygopher_source_author_valid/main.go"
     const selector="./cmd/rustygopher_source_author_valid"
     const commandSource="package main\n\nimport \"treedb.dev/readonly\"\n\nvar _ = readonly.Open\n\nfunc main() {}\n"
@@ -135,19 +135,44 @@ func TestTypedIRActualOriginalIteratorValidFreshSourceProfile(t *testing.T){
     p,err:=loadTypedIROwnedArchiveAuthor(root,selector)
     if err!=nil{sourceFailure("checked_source_acquisition",nil,err)}
     if p==nil||p.Compiler==nil||p.archiveSource==nil||!p.archiveSource.ownedAuthor{t.Fatal("different actual source-author graph")}
-    selectedSource:=0;seen:=map[string]bool{}
+    // Bind every actual selected local original parser byte slice to
+    // the pinned Git tree, independently of index worktree flags.
+    gitBlob:=func(raw []byte)string{
+        h:=sha1.New()
+        fmt.Fprintf(h,"blob %d%c",len(raw),byte(0));h.Write(raw)
+        return fmt.Sprintf("%x",h.Sum(nil))
+    }
+    selectedFailure:=func(format string,args ...any){t.Helper();sourceFailure("selected_local_git_blob_custody",nil,fmt.Errorf(format,args...))}
+    selectedSource,selectedLocal,mutatedControl:=0,0,0;seen:=map[string]bool{}
     for _,f:=range p.Files[1:]{
-        if f.AST==nil||f.Source==nil||seen[f.Physical]{t.Fatal("different actual unique checked source file",f.Path)}
+        if f.AST==nil||f.Source==nil||seen[f.Physical]{selectedFailure("different actual unique checked source file %s",f.Path)}
         seen[f.Physical]=true
         if f.Physical==filepath.Join(root,sourceCommand){
-            if f.Path!=sourceCommand||string(f.Source)!=commandSource{t.Fatal("different actual checked neutral selector")}
+            if f.Path!=sourceCommand||string(f.Source)!=commandSource{selectedFailure("different actual checked neutral selector %s",f.Path)}
             selectedSource++;continue
         }
         if in(root,f.Physical){
-            rel,err:=filepath.Rel(root,f.Physical);if err!=nil||git("ls-files","--error-unmatch","--",rel)!=rel{t.Fatal("untracked selected original source",f.Physical,err)}
+            rel,err:=filepath.Rel(root,f.Physical)
+            if err!=nil||f.Path!=filepath.ToSlash(rel){selectedFailure("different relative selected original source %s: %v",f.Physical,err)}
+            tracked,err:=gitResult("ls-files","--error-unmatch","--",rel)
+            if err!=nil||tracked!=rel{selectedFailure("untracked selected original source %s: %v",f.Physical,err)}
+            actual,err:=filepath.EvalSymlinks(f.Physical);if err!=nil||actual!=f.Physical{selectedFailure("different physical selected original source %s: %v",f.Path,err)}
+            info,err:=os.Lstat(f.Physical);if err!=nil||!info.Mode().IsRegular(){selectedFailure("nonregular selected original source %s: %v",f.Path,err)}
+            expected,err:=gitResult("rev-parse","HEAD:"+filepath.ToSlash(rel))
+            if err!=nil{selectedFailure("missing pinned original selected Git blob %s: %v",f.Path,err)}
+            if got:=gitBlob(f.Source);got!=expected{selectedFailure("different pinned original selected parser bytes %s: got blob %s expected %s",f.Path,got,expected)}
+            live,err:=os.ReadFile(f.Physical);if err!=nil||!bytes.Equal(live,f.Source){selectedFailure("different live selected original parser source %s: %v",f.Path,err)}
+            selectedLocal++
+            if f.Path=="internal/tree/iterator.go"{
+                if len(f.Source)==0{t.Fatal("missing actual selected source byte mutation control")}
+                altered:=append([]byte(nil),f.Source...);altered[0]^=1
+                if gitBlob(altered)==expected{t.Fatal("accepted mutated captured source against pinned original tree")}
+                mutatedControl++
+            }
         }
     }
-    if selectedSource!=1{t.Fatal("missing unique actual checked neutral selector")}
+    if selectedSource!=1||selectedLocal==0||mutatedControl!=1{selectedFailure("different complete selected original parser custody: %d neutral, %d local, %d adjacent control",selectedSource,selectedLocal,mutatedControl)}
+    t.Logf("actual original selected local parser Git blobs matched %d; one neutral source selector exact; authenticated archive external source policy unchanged",selectedLocal)
     const selectedID="go.method/v1:treedb.dev/internal/tree#Iterator.Valid"
     profile,report,err:=typedIROwnedBoolObserverFreshProfileFor(p,intentRaw,library.Operations,selectedID,
         "generated_iterator_valid","Child","crate::hand_operations::valid_observations",lower)
