@@ -32,10 +32,18 @@ func TestTypedIRUntouchedOfficialKenSimpvarReadableBoundary(t *testing.T){
  if !ok||globalX==nil{t.Fatal("missing actual checked global x")}
  globalY,ok:=pkg.Type.Scope().Lookup("y").(*types.Var)
  if !ok||globalY==nil||globalY==globalX{t.Fatal("missing distinct actual checked global y")}
- var localX *types.Var
+ var localX,localDeclObject *types.Var
+ var localDeclSpan IRSpan
  sourceObjects:=make(map[IRSpan]types.Object)
  ast.Inspect(fn.Body,func(n ast.Node)bool{
   if _,lit:=n.(*ast.FuncLit);lit{return false}
+  if decl,ok:=n.(*ast.ValueSpec);ok&&len(decl.Names)==1&&decl.Names[0].Name=="x"{
+   object,ok:=pkg.Info.Defs[decl.Names[0]].(*types.Var)
+   if !ok||object==nil||object==globalX||object==globalY||localDeclObject!=nil{t.Fatal("different actual checked local ValueSpec")}
+   localDeclObject=object
+   localDeclSpan=p.Span(fn.File,decl)
+   sourceObjects[localDeclSpan]=object
+  }
   id,ok:=n.(*ast.Ident)
   if !ok||id.Name!="x"&&id.Name!="y"{return true}
   if def,ok:=pkg.Info.Defs[id].(*types.Var);ok{
@@ -45,7 +53,7 @@ func TestTypedIRUntouchedOfficialKenSimpvarReadableBoundary(t *testing.T){
   if obj:=pkg.Info.ObjectOf(id);obj!=nil{sourceObjects[p.Span(fn.File,id)]=obj}
   return true
  })
- if localX==nil{t.Fatal("missing actual checked local shadow")}
+ if localX==nil||localDeclObject!=localX||localDeclSpan.File!=fn.File||localDeclSpan.Start>=localDeclSpan.End{t.Fatal("missing actual checked local shadow declaration")}
  ids:=make(map[types.Object]IRSymbolID)
  for _,id:=range p.Packages[fn.Package].Globals{
   if id==0||int(id)>=len(p.Symbols){t.Fatal("invalid actual package global roster")}
@@ -73,6 +81,11 @@ func TestTypedIRUntouchedOfficialKenSimpvarReadableBoundary(t *testing.T){
   places[place.ID]=place.Symbol
  }
  reads,writes:=make(map[IRSymbolID]int),make(map[IRSymbolID]int)
+ zeroDefs:=make(map[IRValueID][]IRInstr)
+ for _,block:=range fn.Blocks[1:]{for _,op:=range block.Instrs{
+  if op.Op==IRZero&&len(op.Results)==1{zeroDefs[op.Results[0]]=append(zeroDefs[op.Results[0]],op)}
+ }}
+ localInitWrites:=0
  sites,ok:=typedIRReadableCallSites(p,fn,owner)
  if !ok||len(sites)!=1{t.Fatal("different actual official call-site census")}
  panics:=0
@@ -83,7 +96,14 @@ func TestTypedIRUntouchedOfficialKenSimpvarReadableBoundary(t *testing.T){
     if id==0{continue}
     switch op.Op{
     case IRLoad:reads[id]++
-    case IRStore:writes[id]++
+    case IRStore:
+     writes[id]++
+     if fn.Places[place].Span==localDeclSpan{
+      if id!=ids[localX]||op.Span!=localDeclSpan||len(op.Inputs)!=1||len(op.Places)!=1||len(op.Results)!=0||
+       len(zeroDefs[op.Inputs[0]])!=1||zeroDefs[op.Inputs[0]][0].Span!=localDeclSpan||
+       zeroDefs[op.Inputs[0]][0].Type!=fn.Places[place].Type{t.Fatal("different actual checked declaration zero-init store",op)}
+      localInitWrites++
+     }
     case IRDeclare,IRZero:if id!=ids[localX]{t.Fatal("unexpected function-owned global initialization")}
     default:t.Fatal("unexpected actual global/shadow storage operation",op)
     }
@@ -97,7 +117,7 @@ func TestTypedIRUntouchedOfficialKenSimpvarReadableBoundary(t *testing.T){
   }
  }
  if panics!=1||reads[ids[globalX]]!=3||reads[ids[globalY]]!=1||reads[ids[localX]]!=1||
-  writes[ids[globalX]]!=2||writes[ids[globalY]]!=2||writes[ids[localX]]!=1{t.Fatal("different actual physical read/store census",reads,writes)}
+  writes[ids[globalX]]!=2||writes[ids[globalY]]!=2||writes[ids[localX]]!=2||localInitWrites!=1{t.Fatal("different actual physical read/store census",reads,writes,localInitWrites)}
  q:=typedIRReadablePhysicalGraph(p,fn)
  if q==nil||!typedIRReadableTopological(q,fn.Entry){t.Fatal("different actual official acyclic physical graph")}
  if _,ok:=typedIRReadableScalarBody(p,fn,owner,q.branchOnly);ok{t.Fatal("strict scalar-local body unexpectedly admitted actual global places")}
