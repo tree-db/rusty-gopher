@@ -445,9 +445,12 @@ func TestTypedIRReceiverCapturedLiteralFormalParitySource(t *testing.T){
    if !r.place(entry,place){t.Fatal("actual selected original captured constructor Place is not ordinary")}
   }
   plan,err:=prepareTypedIRSharedPointers(p,q)
-  if err!=nil||plan==nil||plan.region==nil||plan.spawned[worker.Symbol]!=worker||
+  // The literal-only spawned registry is deliberately separate from
+  // this actual declared direct IRGo worker, already checked above
+  // against its exact source target and channel SSA value.
+  if err!=nil||plan==nil||plan.region==nil||!plan.emptyInterface||plan.spawned[worker.Symbol]!=nil||
      !plan.region.ordinaryCaptureSlot(entry,count)||!plan.region.ordinaryCaptureSlot(entry,scratch)||
-     plan.region.owns(worker){t.Fatal("actual independent worker and private captured receipt not composed",err)}
+     plan.region.owns(worker){t.Fatal("actual independent direct worker and private captured receipt not composed",err)}
   if err=emitTypedIR(p,q);err!=nil{t.Fatal(err)}
  }
  inspect()
