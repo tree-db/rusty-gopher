@@ -14,6 +14,7 @@ type typedIRReadableGlobalOrigin struct{
  program *IRProgram
  function *IRFunction
  body IRFunction
+ pointer bool // separate bounded fresh local scalar-record pointer mode
 }
 
 // Bound retained work before allocating or traversing operand slices.
@@ -37,6 +38,46 @@ func typedIRReadableGlobalOriginBounded(fn *IRFunction)bool{
   }
  }
  return true
+}
+
+// Separate bounded physical extent for a candidate fresh local
+// scalar-record pointer. Historical scalar/global/vector limits stay
+// unchanged. A direct field index is the only new owned nested slice.
+func typedIRReadablePointerOriginBounded(fn *IRFunction)bool{
+ if fn==nil||len(fn.Blocks)>256||len(fn.Values)>1024||len(fn.Places)>512||
+  len(fn.Params)>256||len(fn.Results)>256||len(fn.Locals)>256||
+  len(fn.Captures)!=0||len(fn.CapturedCells)!=0{return false}
+ instructions,operands:=0,0
+ for _,place:=range fn.Places{
+  if len(place.Field)>1||len(place.Field)!=0&&place.Kind!=IRPlaceField{return false}
+  if len(place.Field)>8192-operands{return false};operands+=len(place.Field)
+ }
+ for _,block:=range fn.Blocks{
+  if len(block.Instrs)>1024-instructions{return false};instructions+=len(block.Instrs)
+  if len(block.Term.Inputs)>8192-operands{return false};operands+=len(block.Term.Inputs)
+  if len(block.Term.Targets)>8192-operands{return false};operands+=len(block.Term.Targets)
+  for _,op:=range block.Instrs{
+   if len(op.SelectCases)!=0||len(op.FieldPath)!=0||len(op.CompositeKeys)!=0{return false}
+   if len(op.Inputs)>8192-operands{return false};operands+=len(op.Inputs)
+   if len(op.Results)>8192-operands{return false};operands+=len(op.Results)
+   if len(op.Places)>8192-operands{return false};operands+=len(op.Places)
+  }
+ }
+ return true
+}
+
+// This is only a capture filter, never source or emission authority.
+// The full pointer receipt independently authenticates every use.
+func typedIRReadablePointerOriginCandidate(p *IRProgram,fn *IRFunction)bool{
+ id,_,_,ok:=typedIRReadablePointerLocal(p,fn)
+ if !ok||id==0||!typedIRReadablePointerOriginBounded(fn){return false}
+ count:=0
+ for _,block:=range fn.Blocks{
+  for _,op:=range block.Instrs{
+   if op.Op==IRNew&&op.Type==p.Symbols[id].Type{count++}
+  }
+ }
+ return count==1
 }
 
 // Capture for a bounded candidate scalar named result vector only;
@@ -83,11 +124,12 @@ func captureTypedIRReadableGlobalOrigin(p *IRProgram,fn *IRFunction){
   }
  }
  vectorCall:=!hasGlobal&&typedIRReadableVectorCallOriginCandidate(fn)
- if !hasGlobal&&!vectorCall&&len(fn.Results)<=1{return}
- if !typedIRReadableGlobalOriginBounded(fn){return}
- if !hasGlobal&&!vectorCall&&!typedIRReadableNamedVectorOriginCandidate(p,fn){return}
+ pointer:=!hasGlobal&&!vectorCall&&len(fn.Results)<=1&&typedIRReadablePointerOriginCandidate(p,fn)
+ if !hasGlobal&&!vectorCall&&!pointer&&len(fn.Results)<=1{return}
+ if !pointer&&(!typedIRReadableGlobalOriginBounded(fn)||!hasGlobal&&!vectorCall&&!typedIRReadableNamedVectorOriginCandidate(p,fn)){return}
  // Own every mutable physical slice. AST and constant values are
- // original checked identities; nested nonempty aggregate slices refuse.
+ // original checked identities. Only the separate pointer mode may
+ // retain a bounded one-index direct field slice.
  body:=*fn
  body.Params=slices.Clone(fn.Params);body.Results=slices.Clone(fn.Results);body.Locals=slices.Clone(fn.Locals)
  body.Captures=slices.Clone(fn.Captures);body.CapturedCells=slices.Clone(fn.CapturedCells)
@@ -105,7 +147,7 @@ func captureTypedIRReadableGlobalOrigin(p *IRProgram,fn *IRFunction){
    op.SelectCases=slices.Clone(source.SelectCases);op.FieldPath=slices.Clone(source.FieldPath);op.CompositeKeys=slices.Clone(source.CompositeKeys)
   }
  }
- fn.readableGlobalOrigin=&typedIRReadableGlobalOrigin{program:p,function:fn,body:body}
+ fn.readableGlobalOrigin=&typedIRReadableGlobalOrigin{program:p,function:fn,body:body,pointer:pointer}
 }
 
 // Recheck the original physical IR at admission, not per instruction.
@@ -114,7 +156,10 @@ func captureTypedIRReadableGlobalOrigin(p *IRProgram,fn *IRFunction){
 // fingerprint: independent global/named result receipts check live source.
 func(o *typedIRReadableGlobalOrigin) valid(p *IRProgram,fn *IRFunction)bool{
  if o==nil||fn==nil||o.program!=p||o.function!=fn||fn.readableGlobalOrigin!=o||
-  fn.Decl!=o.body.Decl||fn.Body!=o.body.Body||!typedIRReadableGlobalOriginBounded(fn){return false}
+  fn.Decl!=o.body.Decl||fn.Body!=o.body.Body{return false}
+ if o.pointer{
+  if !typedIRReadablePointerOriginCandidate(p,fn){return false}
+ }else if !typedIRReadableGlobalOriginBounded(fn){return false}
  body:=*fn
  body.readableGlobalOrigin=nil
  return reflect.DeepEqual(body,o.body)
