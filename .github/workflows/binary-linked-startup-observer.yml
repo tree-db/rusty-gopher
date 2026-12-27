@@ -1,0 +1,101 @@
+name: Observe native encoding-binary startup task structure
+on:
+  pull_request:
+    types: [opened]
+    paths:
+      - '.github/workflows/binary-linked-startup-observer.yml'
+      - 'scripts/verify/observe-binary-linked-startup.py'
+permissions:
+  contents: read
+jobs:
+  observe:
+    name: Optional / native-linked binary startup evidence
+    if: >-
+      ${{ github.repository == 'tree-db/rusty-gopher' &&
+          !github.event.repository.private &&
+          github.event.pull_request.draft &&
+          github.event.pull_request.head.repo.full_name == github.repository &&
+          github.event.pull_request.head.ref == 'dot/binary-linked-startup-3f5b8958' &&
+          github.event.pull_request.base.ref == 'main' &&
+          github.event.pull_request.base.sha == '3f5b8958c8999ab90b8a2bade58f476855859360' &&
+          github.run_attempt == '1' }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          fetch-depth: 2
+          persist-credentials: false
+          lfs: false
+          submodules: false
+      - name: Check protected base and exact evidence-only preview
+        shell: bash
+        env:
+          EXPECT_HEAD: ${{ github.event.pull_request.head.sha }}
+        run: |
+          set -euo pipefail
+          base=3f5b8958c8999ab90b8a2bade58f476855859360
+          wf=.github/workflows/binary-linked-startup-observer.yml
+          obs=scripts/verify/observe-binary-linked-startup.py
+          reader=internal/compiler/typed_ir_native_linked_init_elf.go
+          [[ $EXPECT_HEAD =~ ^[0-9a-f]{40}$ ]]
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          test "$(git rev-list --parents -n 1 HEAD)" = "$GITHUB_SHA $base $EXPECT_HEAD"
+          test "$(git cat-file commit "$EXPECT_HEAD" | sed -n '1,/^$/s/^parent //p')" = "$base"
+          test "$(git rev-parse "$base^{tree}")" = 10cbf492893f0d72cf58812cf47215e90b5d8ebe
+          test "$(git rev-parse 'HEAD^{tree}')" = "$(git rev-parse "$EXPECT_HEAD^{tree}")"
+          test "$(git diff --name-status --no-renames "$base" HEAD)" = "$(printf 'A\t%s\n' "$wf" "$obs")"
+          test "$(git ls-tree HEAD -- "$wf" "$obs" | cut -d' ' -f1)" = "$(printf '100644\n100644')"
+          test "$(git rev-parse "$base:$reader")" = b7c5fe1a7d868451e069eae3326b2eaff04cacba
+          printf '%s  %s\n' \
+            '49ad2b15fec7e849005c6a882766ecbeaa7f7877b5af7a599afc69fe64fc6823' "$obs" \
+            '681b068a5f0b1be0c7ccaaaf4474370010a2b338e61cd26cd50815373e4e4a59' "$reader" \
+            | sha256sum --strict -c
+          test -z "$(git status --porcelain=v1 --untracked-files=all)"
+      - name: Build two stock links and inspect their physical task records
+        id: observe
+        shell: bash
+        env:
+          EXPECT_HEAD: ${{ github.event.pull_request.head.sha }}
+        run: |
+          set -euo pipefail
+          test "$(uname -s):$(uname -m)" = Linux:x86_64
+          umask 077
+          work="$RUNNER_TEMP/rg-binary-linked-startup-v2"
+          mkdir "$work"
+          phase=sdk-acquisition
+          trap 'rc=$?; printf "phase=%s\nstatus=%s\n" "$phase" "$rc" > "$work/outcome.txt"' EXIT
+          printf 'base=%s\nhead=%s\npreview=%s\ntree=%s\nrun_id=%s\nrun_attempt=%s\n' \
+            '3f5b8958c8999ab90b8a2bade58f476855859360' "$EXPECT_HEAD" "$GITHUB_SHA" \
+            "$(git rev-parse 'HEAD^{tree}')" "$GITHUB_RUN_ID" "$GITHUB_RUN_ATTEMPT" > "$work/provenance.txt"
+          sdk_sha=2b2cfc7148493da5e73981bffbf3353af381d5f93e789c82c79aff64962eb556
+          archive="$work/go1.26.3.linux-amd64.tar.gz"
+          curl -q --fail --silent --show-error --location --max-time 180 \
+            --proto '=https' --proto-redir '=https' \
+            'https://go.dev/dl/go1.26.3.linux-amd64.tar.gz' -o "$archive"
+          phase=sdk-verification
+          test "$(wc -c < "$archive")" -eq 66862230
+          printf '%s  %s\n' "$sdk_sha" "$archive" | sha256sum --strict -c
+          printf 'go_sdk_archive_sha256=%s\ngo_sdk_archive_bytes=66862230\n' "$sdk_sha" >> "$work/provenance.txt"
+          mkdir "$work/sdk" "$work/tmp"
+          tar -xzf "$archive" -C "$work/sdk"
+          phase=observer
+          env -i PATH=/usr/bin:/bin HOME="$work" TMPDIR="$work/tmp" LC_ALL=C \
+            python3 -IB scripts/verify/observe-binary-linked-startup.py \
+            "$work/sdk/go/bin/go" internal/compiler/typed_ir_native_linked_init_elf.go "$work/evidence"
+          phase=receipt
+          test -s "$work/evidence/SHA256-MANIFEST.json"
+          test -s "$work/evidence/comparison.json"
+          test -z "$(git status --porcelain=v1 --untracked-files=all)"
+          phase=complete
+      - name: Retain public authored proof or earliest stop
+        if: ${{ !cancelled() && (steps.observe.outcome == 'success' || steps.observe.outcome == 'failure') }}
+        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f
+        with:
+          name: binary-linked-startup-${{ github.run_id }}-${{ github.sha }}
+          path: |
+            ${{ runner.temp }}/rg-binary-linked-startup-v2/provenance.txt
+            ${{ runner.temp }}/rg-binary-linked-startup-v2/outcome.txt
+            ${{ runner.temp }}/rg-binary-linked-startup-v2/evidence/
+          if-no-files-found: error
+          retention-days: 7
