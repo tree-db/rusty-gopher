@@ -345,6 +345,52 @@ func typedIRArchiveRootCutArgument(p *IRProgram,f *IRFunction,info *types.Info,
     return point.index,nil
 }
 
+
+// The source alias address is supported only for the checked direct
+// last element of the same source slice. A physically valid operator
+// or operand change must not survive the source credential.
+func typedIRArchiveRootCutAliasIndex(p *IRProgram,f *IRFunction,info *types.Info,
+    index *ast.IndexExpr,indexPlace IRPlaceID,points map[IRValueID]typedIRArchiveRootCutProducer,
+    fields map[IRPlaceID]typedIRArchiveRootCutField,address typedIRArchiveRootCutProducer)error{
+    fail:=func()error{return fmt.Errorf("different actual checked last-element alias index and order")}
+    if p==nil||f==nil||info==nil||index==nil||indexPlace==0||int(indexPlace)>=len(f.Places){return fail()}
+    pl:=f.Places[indexPlace]
+    if pl.Kind!=IRPlaceIndex||pl.Span!=p.SpanNode(index)||pl.Base==0||pl.Index==0||
+        address.op.Op!=IRAddress||len(address.op.Places)!=1||address.op.Places[0]!=indexPlace{return fail()}
+    expr,ok:=ast.Unparen(index.Index).(*ast.BinaryExpr)
+    if !ok||expr.Op!=token.SUB||!types.Identical(info.TypeOf(expr),types.Typ[types.Int]){return fail()}
+    call,ok:=ast.Unparen(expr.X).(*ast.CallExpr)
+    if !ok||len(call.Args)!=1||call.Ellipsis.IsValid(){return fail()}
+    lenName,ok:=ast.Unparen(call.Fun).(*ast.Ident)
+    if !ok||info.Uses[lenName]!=types.Universe.Lookup("len")||!types.Identical(info.TypeOf(call),types.Typ[types.Int]){return fail()}
+    baseExpr,baseOK:=ast.Unparen(index.X).(*ast.SelectorExpr)
+    lenExpr,lenOK:=ast.Unparen(call.Args[0]).(*ast.SelectorExpr)
+    if !baseOK||!lenOK||baseExpr==lenExpr||info.Selections[baseExpr]==nil||info.Selections[lenExpr]==nil||
+        info.Selections[baseExpr].Obj()!=info.Selections[lenExpr].Obj(){return fail()}
+    baseID,baseIDOK:=ast.Unparen(baseExpr.X).(*ast.Ident)
+    lenID,lenIDOK:=ast.Unparen(lenExpr.X).(*ast.Ident)
+    if !baseIDOK||!lenIDOK||info.Uses[baseID]!=info.Uses[lenID]{return fail()}
+    lit,ok:=ast.Unparen(expr.Y).(*ast.BasicLit)
+    if !ok||lit.Kind!=token.INT||info.Types[lit].Value==nil||info.Types[lit].Value.ExactString()!="1"{return fail()}
+    bp,ok:=points[pl.Base];ip,ok2:=points[pl.Index]
+    if !ok||!ok2||bp.block!=address.block||ip.block!=address.block||bp.index>=ip.index||ip.index>=address.index||
+        ip.op.Op!=IRBinary||ip.op.Token!=token.SUB||ip.op.Span!=p.SpanNode(expr)||len(ip.op.Inputs)!=2||
+        len(ip.op.Results)!=1||ip.op.Results[0]!=pl.Index||len(ip.op.Places)!=0{return fail()}
+    if _,e:=typedIRArchiveRootCutArgument(p,f,info,baseExpr,pl.Base,points,fields,address.block,-1,ip.index);e!=nil{return fail()}
+    lp,ok:=points[ip.op.Inputs[0]];one,ok2:=points[ip.op.Inputs[1]]
+    if !ok||!ok2||lp.block!=address.block||one.block!=address.block||bp.index>=lp.index||lp.index>=one.index||one.index>=ip.index||
+        lp.op.Op!=IRLen||lp.op.Symbol==0||int(lp.op.Symbol)>=len(p.Symbols)||p.Symbols[lp.op.Symbol].Object!=types.Universe.Lookup("len")||lp.op.Span!=p.SpanNode(call)||len(lp.op.Inputs)!=1||len(lp.op.Results)!=1||
+        lp.op.Results[0]!=ip.op.Inputs[0]||len(lp.op.Places)!=0||one.op.Op!=IRConst||one.op.Span!=p.SpanNode(lit)||
+        one.op.Constant==nil||one.op.Constant.ExactString()!="1"||len(one.op.Results)!=1||one.op.Results[0]!=ip.op.Inputs[1]||
+        len(one.op.Inputs)!=0||len(one.op.Places)!=0{return fail()}
+    if _,e:=typedIRArchiveRootCutArgument(p,f,info,lenExpr,lp.op.Inputs[0],points,fields,address.block,bp.index,lp.index);e!=nil{return fail()}
+    for _,value:=range []IRValueID{lp.op.Results[0],one.op.Results[0],pl.Index}{
+        if value==0||int(value)>=len(f.Values)||f.Values[value].Type==0||int(f.Values[value].Type)>=len(p.Types)||
+            !types.Identical(p.Types[f.Values[value].Type].Go,types.Typ[types.Int]){return fail()}
+    }
+    return nil
+}
+
 type typedIRArchiveRootCutIRCallRow struct{
     Declaration typedIRArchiveDiagnosticSourceDeclaration `json:"declaration"`
     Site typedIRArchiveDiagnosticSourceCall `json:"site"`
@@ -394,6 +440,7 @@ type typedIRArchiveRootCutIRReport struct{
     PlaceRows []typedIRArchiveLocalIRPlace `json:"place_rows"`
     InstructionRows []typedIRArchiveLocalIRInstruction `json:"instruction_rows"`
     Returns []typedIRArchiveLocalIRReturn `json:"returns"`
+    Fragment *typedIRFocusedRootCutFragmentReceipt `json:"fragment,omitempty"`
 }
 
 // Rejoin the physical ordinary typed IR to the actual root source and
@@ -517,6 +564,7 @@ func(s *typedIRArchiveFocusRootCutPlan) verifiedIR(p *IRProgram,b *typedIRInstan
         if op.Op==IRAddress&&s.alias!=nil&&op.Span==p.SpanNode(s.alias.address){
             if aliasAddress!=0||len(op.Places)!=1||op.Places[0]!=aliasIndex||len(op.Results)!=1||
                 !types.Identical(value(op.Results[0]),s.alias.local.Type()){return fail("different actual explicit stack-element address")}
+            if e:=typedIRArchiveRootCutAliasIndex(p,f,s.root.owner.Info,s.alias.index,aliasIndex,points,verifiedFields,points[op.Results[0]]);e!=nil{return fail(e.Error())}
             aliasAddress=op.Results[0];usedAddresses[aliasAddress]=true
         }
         if op.Op!=IRCall{continue}
@@ -648,8 +696,8 @@ func(s *typedIRArchiveFocusRootCutPlan) verifiedIR(p *IRProgram,b *typedIRInstan
 }
 
 func typedIRArchiveDiagnosticRootCutLocalIR(l *typedIRLoader, entries map[string]*typedIRArchiveDiagnosticSourcePackage,
-    root *typedIRArchiveFocusDecl, idx *typedIRArchiveFocusIndex, focus *typedIRArchiveDiagnosticFocusedCalls,
-    cutRefs map[string]*typedIRArchiveFocusDecl, budget *typedIRArchiveFocusBudget)(out *typedIRArchiveRootCutIRReport){
+    physical map[string]map[*ast.File]typedIRArchiveDiagnosticPhysicalFile,root *typedIRArchiveFocusDecl, idx *typedIRArchiveFocusIndex, focus *typedIRArchiveDiagnosticFocusedCalls,
+    cutRefs map[string]*typedIRArchiveFocusDecl, budget *typedIRArchiveFocusBudget,fragment bool)(out *typedIRArchiveRootCutIRReport){
     out=&typedIRArchiveRootCutIRReport{Schema:"go2rust-archive-diagnostic-root-cut-local-ir/v1",Status:"refused"}
     if root!=nil{out.Root=root.row.ID}
     fail:=func(reason string)*typedIRArchiveRootCutIRReport{
@@ -694,5 +742,8 @@ func typedIRArchiveDiagnosticRootCutLocalIR(l *typedIRLoader, entries map[string
         p.Entry!=0||len(p.InitPackages)!=0||p.Packages[1].InitFunction!=0{return fail("different actual locally verified root-cut body")}
     r,err:=plan.verifiedIR(p,bindings,frame,budget)
     if err!=nil{return fail(err.Error())}
+    if fragment{
+        r.Fragment=typedIRObserveFocusedRootCutFragment(l,entries,physical,p,bindings,frame,plan,r,budget)
+    }
     return r
 }

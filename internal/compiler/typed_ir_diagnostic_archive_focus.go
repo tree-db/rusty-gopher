@@ -47,6 +47,7 @@ type typedIRArchiveDiagnosticFocusedCalls struct {
     TypeDisplayBudgetBytes int `json:"type_display_budget_bytes"`
     ReceiptBudgetBytes int `json:"receipt_budget_bytes"`
     LocalBodyRequested bool `json:"local_body_requested,omitempty"`
+    RootCutFragmentRequested bool `json:"root_cut_fragment_requested,omitempty"`
     RootCutLocalIRRequested bool `json:"root_cut_local_ir_requested,omitempty"`
     RootCutLocalIR *typedIRArchiveRootCutIRReport `json:"root_cut_local_ir,omitempty"`
     LocalFragmentRequested bool `json:"local_fragment_requested,omitempty"`
@@ -85,10 +86,11 @@ func typedIRArchiveDiagnosticFocusCalls(l *typedIRLoader,rows map[string]typedIR
     physical map[string]map[*ast.File]typedIRArchiveDiagnosticPhysicalFile,cachedFileSHA map[*ast.File]string,main,root string,localBody,fragment bool,fragmentProfile *typedIRStockProfile,cutModes ...bool)(out *typedIRArchiveDiagnosticFocusedCalls){
     cutsOnly:=len(cutModes)>0&&cutModes[0]
     cutIR:=len(cutModes)>1&&cutModes[1]
+    cutFragment:=len(cutModes)>2&&cutModes[2]
     cutsOnly=cutsOnly||cutIR
     makeReport:=func()*typedIRArchiveDiagnosticFocusedCalls{
         return &typedIRArchiveDiagnosticFocusedCalls{Schema:"go2rust-archive-diagnostic-focused-source-calls/v1",
-            Root:root,Status:"incomplete",LocalBodyRequested:localBody,LocalFragmentRequested:fragment,RootCutLocalIRRequested:cutIR,RootCutsOnly:cutsOnly,Bodies:[]typedIRArchiveDiagnosticSourceDeclaration{},Sites:[]typedIRArchiveDiagnosticFocusedCall{}}
+            Root:root,Status:"incomplete",LocalBodyRequested:localBody,LocalFragmentRequested:fragment,RootCutLocalIRRequested:cutIR,RootCutFragmentRequested:cutFragment,RootCutsOnly:cutsOnly,Bodies:[]typedIRArchiveDiagnosticSourceDeclaration{},Sites:[]typedIRArchiveDiagnosticFocusedCall{}}
     }
     out=makeReport()
     budget:=&typedIRArchiveFocusBudget{}
@@ -105,6 +107,7 @@ func typedIRArchiveDiagnosticFocusCalls(l *typedIRLoader,rows map[string]typedIR
         return r
     }
     defer func(){if recover()!=nil{out=fail("incomplete","independent focused checked-source census interrupted")}}()
+    if cutFragment&&!cutIR{return fail("incomplete","private root cut fragment requires actual local IR")}
     if cutsOnly&&(localBody||fragment){return fail("incomplete","root cuts-only keeps local body diagnostics disabled")}
     if l==nil||l.c==nil||l.c.fs==nil{return fail("incomplete","missing exact checked focus input")}
     rootOwner,ok:=typedIRArchiveDiagnosticFocusOwner(root);if !ok{return fail("root_unavailable","invalid exact focus declaration ID")}
@@ -307,7 +310,7 @@ func typedIRArchiveDiagnosticFocusCalls(l *typedIRLoader,rows map[string]typedIR
         sort.Slice(out.CutDeclarations,func(i,j int)bool{return out.CutDeclarations[i].ID<out.CutDeclarations[j].ID})
         out.Status="complete_root_cut_census"
         out.CompleteRootCutCensus=true
-        if cutIR{out.RootCutLocalIR=typedIRArchiveDiagnosticRootCutLocalIR(l,entries,start,idx,out,cutRefs,budget)}
+        if cutIR{out.RootCutLocalIR=typedIRArchiveDiagnosticRootCutLocalIR(l,entries,physical,start,idx,out,cutRefs,budget,cutFragment)}
         copyBudget(out)
         return out
     }

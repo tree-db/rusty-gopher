@@ -58,6 +58,7 @@ type irRustEmitter struct {
 	privateAppendStart int
 	focusedLocalFragment *typedIRFocusedLocalFragment // explicit one-root fragment capability only
 	focusedMethodBinarySearch *typedIRFocusedMethodBinarySearch // exact private method direct call only
+	focusedRootCutFragment *typedIRFocusedRootCutFragment // explicit disposable root and independently typed cut trait only
 	block IRBlockID
 	instructionIndex int
 }
@@ -84,6 +85,7 @@ func(e irRustEmitter) valueType(id IRValueID)(IRTypeID,error){
 	return e.fn.Values[id].Type,nil
 }
 func (e irRustEmitter) rustType(id IRTypeID)(string,error){
+	if e.focusedRootCutFragment!=nil&&e.focusedRootCutFragment.errorType(e,id){return "crate::go_root_cut_abi::RootCutError",nil}
 	if e.typePath==nil{e.typePath=map[IRTypeID]bool{}}
 	if e.typePath[id]{return "",fmt.Errorf("recursive typed-ir Rust type expansion: %d",id)}
 	e.typePath[id]=true
@@ -135,6 +137,7 @@ func irResultType(parts []string)string{
 	return irTuple(parts)
 }
 func(e irRustEmitter) zero(id IRTypeID)(string,error){
+	if e.focusedRootCutFragment!=nil&&e.focusedRootCutFragment.errorType(e,id){return "crate::go_root_cut_abi::RootCutError::Nil",nil}
 	if code,handled,err:=e.testingZero(id);handled||err!=nil{return code,err}
 	if e.recoverPlan.observation(e,id){return "crate::go_recover::RecoveryObservation::default()",nil}
 	if code,handled,err:=e.interfaceZero(id);handled||err!=nil{return code,err}
@@ -531,6 +534,9 @@ func(e irRustEmitter) instruction(i IRInstr)(string,error){
 	if e.focusedMethodBinarySearch!=nil{
 		code,handled,err:=e.focusedMethodBinarySearch.instruction(e,i);if err!=nil{return "",irUnsupported(i.Span,"%s",err)};if handled{return code+"\n",nil}
 	}
+	if e.focusedRootCutFragment!=nil{
+		code,handled,err:=e.focusedRootCutFragment.instruction(e,i);if err!=nil{return "",irUnsupported(i.Span,"%s",err)};if handled{return code+"\n",nil}
+	}
 	for _,lower:=range []func(IRInstr)(string,bool,error){e.dependencyCapsuleInstruction,e.externalManualInstruction,e.stockInstruction,e.testingInstruction,e.interfaceInstruction,e.callableInstruction,e.memoryInstruction}{
 		code,handled,err:=lower(i);if err!=nil{return "",irUnsupported(i.Span,"%s",err)};if handled{return code+"\n",nil}
 	}
@@ -697,7 +703,12 @@ func(e irRustEmitter) functionWithCapsuleEmissions(fn *IRFunction,capture *typed
 		s,err:=e.symbolRow(id);if err!=nil{return "",err}
 		rt,err:=e.rustType(s.Type);if err!=nil{return "",irUnsupported(s.Span,"%s",err)};rets=append(rets,rt)
 	}
-	fmt.Fprintf(&b,"pub fn %s(%s) -> %s {\n",e.unqualified(fn.Symbol),strings.Join(params,", "),irResultType(rets))
+	generic:=""
+	if e.focusedRootCutFragment!=nil{
+		if !e.focusedRootCutFragment.matches(e){return "",fmt.Errorf("different actual private root-cut rendering signature")}
+		generic="<Cut: crate::go_root_cut_abi::RootCuts>"
+	}
+	fmt.Fprintf(&b,"pub fn %s%s(%s) -> %s {\n",e.unqualified(fn.Symbol),generic,strings.Join(params,", "),irResultType(rets))
 	for _,id:=range args{
 		// The ordinary non-Place branch would discard the argument text.
 		// Do not issue a symbolic occurrence for a non-emitted expression.
