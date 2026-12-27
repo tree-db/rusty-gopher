@@ -71,6 +71,7 @@ func(x *typedIRRetainedFormalTransferIndex) orderedDirectArguments(index *typedI
   activeValues:map[IRValueID]bool{},activePlaces:map[IRPlaceID]bool{},operandBlock:invocation.block}
  expected:=map[typedIRStaticCallablePosition]bool{}
  previous:=typedIRStaticCallablePosition{invocation.block,-1}
+ var firstOriginal typedIRStaticCallablePosition
  var converted []IRValueID
  for k,arg:=range sourceCall.Args{
   actual:=call.Inputs[k]
@@ -98,6 +99,7 @@ func(x *typedIRRetainedFormalTransferIndex) orderedDirectArguments(index *typedI
     if at.block!=invocation.block||at.index<0{return false}
     if at.index<first{first=at.index}
    }
+   firstOriginal=typedIRStaticCallablePosition{invocation.block,first}
    previous=typedIRStaticCallablePosition{invocation.block,first-1}
    footprint.after=previous
   }
@@ -124,5 +126,9 @@ func(x *typedIRRetainedFormalTransferIndex) orderedDirectArguments(index *typedI
  }
  if expected[invocation]{return false}
  expected[invocation]=true
+ // A contextual result assignment may share the whole call's source
+ // span but is not an argument evaluation. Include only an actual
+ // independently checked post-call result conversion/consumer.
+ if !x.addDirectPostResultConversion(index,sourceCall,call,sig,firstOriginal,invocation,expected){return false}
  return x.completeDirectArgumentRows(index,call.Span,expected)
 }

@@ -22,6 +22,7 @@ type typedIRRetainedFormalTransferIndex struct{
  frame func(*IRFunction)*typedIRRetainedMethodFrame
  references map[IRSymbolID][]typedIRParentRegionSite
  argumentRows map[*IRFunction][]typedIRRetainedFormalArgumentOccurrence
+ sendContexts map[*IRFunction]map[*ast.CallExpr]*ast.SendStmt
  attempted,valid bool
 }
 
