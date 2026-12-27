@@ -14,10 +14,25 @@ type typedIRReadableNamedResultReceipt struct{
  program *IRProgram
  function *IRFunction
  symbols []IRSymbolID
+ origin *typedIRReadableGlobalOrigin
  terms map[IRBlockID]IRSpan
 }
 
 func typedIRReadableNamedResultReceiptFor(p *IRProgram,fn *IRFunction)*typedIRReadableNamedResultReceipt{
+ if fn==nil{return nil}
+ if len(fn.Results)<=1{return typedIRReadableNamedResultSourceReceiptFor(p,fn)}
+ origin:=fn.readableGlobalOrigin
+ if !origin.valid(p,fn){return nil}
+ receipt:=typedIRReadableNamedResultSourceReceiptFor(p,fn)
+ if receipt==nil{return nil}
+ receipt.origin=origin
+ return receipt
+}
+
+// Independent checked source/operand proof. A multi-result receipt
+// from here has no origin authority and cannot validate as a region
+// receipt until the actual original physical-body custody is joined.
+func typedIRReadableNamedResultSourceReceiptFor(p *IRProgram,fn *IRFunction)*typedIRReadableNamedResultReceipt{
  if p==nil||p.Compiler==nil||p.Compiler.fs==nil||fn==nil||fn.Symbol==0||int(fn.Symbol)>=len(p.Symbols)||p.Function(fn.Symbol)!=fn||
   fn.Decl==nil||fn.Decl.Name==nil||fn.Body==nil||fn.Decl.Body!=fn.Body||
   fn.Decl.Type==nil||fn.Decl.Type.Results==nil||fn.Decl.Recv!=nil||fn.Receiver!=0||fn.Closure!=0||fn.InitOwner||
@@ -68,6 +83,20 @@ func typedIRReadableNamedResultReceiptFor(p *IRProgram,fn *IRFunction)*typedIRRe
   return true
  })
  if !valid||len(returns)==0{return nil}
+ var callOrder map[IRSpan]int
+ if count>1{
+  callOrder=make(map[IRSpan]int)
+  nodes:=0
+  if !typedIRReadableGlobalSourcePostorder(fn.Body,func(n ast.Node)bool{
+   nodes++;if nodes>4096{return false}
+   call,ok:=n.(*ast.CallExpr)
+   if !ok||pkg.Info.Types[call.Fun].IsType()||pkg.Info.Types[call].Value!=nil{return true}
+   span:=p.Span(fn.File,call)
+   if span.File!=fn.File||span.Start>=span.End||callOrder[span]!=0{return false}
+   callOrder[span]=len(callOrder)+1
+   return true
+  }){return nil}
+ }
  placeFor:=func(op IRInstr,position int)bool{
   if op.Op!=IRStore||len(op.Places)!=1||len(op.Inputs)!=1||len(op.Results)!=0{return false}
   target:=op.Places[0]
@@ -152,7 +181,7 @@ func typedIRReadableNamedResultReceiptFor(p *IRProgram,fn *IRFunction)*typedIRRe
     previous=def.index
    }
   }
-  if count>1&&!typedIRReadableNamedResultOperands(p,fn,pkg.Info,block,firstStore,expressions,defs){return nil}
+  if count>1&&!typedIRReadableNamedResultOperands(p,fn,pkg.Info,block,firstStore,expressions,defs,callOrder){return nil}
   r.terms[block.ID]=term.Span
   delete(returns,term.Span)
  }
@@ -166,11 +195,13 @@ func typedIRReadableNamedResultReceiptFor(p *IRProgram,fn *IRFunction)*typedIRRe
 // The old single-result path does not acquire this additional scope.
 type typedIRReadableNamedResultDefinition struct{block IRBlockID;index int}
 
-func typedIRReadableNamedResultOperands(p *IRProgram,fn *IRFunction,info *types.Info,block IRBlock,firstStore int,expressions []ast.Expr,defs map[IRValueID]typedIRReadableNamedResultDefinition)bool{
+func typedIRReadableNamedResultOperands(p *IRProgram,fn *IRFunction,info *types.Info,block IRBlock,firstStore int,expressions []ast.Expr,defs map[IRValueID]typedIRReadableNamedResultDefinition,callOrder map[IRSpan]int)bool{
  const maxWork=4096
  work:=0
  expected:=[]IRSpan{}
  actualCalls:=map[IRSpan]int{}
+ dependencyInstructions:=map[int]bool{}
+ earliest:=firstStore
  for position,expr:=range expressions{
   scope:=p.Span(fn.File,expr)
   if scope.File!=fn.File||scope.Start>=scope.End{return false}
@@ -212,6 +243,8 @@ func typedIRReadableNamedResultOperands(p *IRProgram,fn *IRFunction,info *types.
    value:=fn.Values[id]
    op:=block.Instrs[def.index]
    if value.ID!=id||len(op.Results)!=1||op.Results[0]!=id||op.Span!=value.Span||!contains(op.Span){return false}
+   dependencyInstructions[def.index]=true
+   if def.index<earliest{earliest=def.index}
    if op.Op==IRLoad{
     // Actual source variable load only, not a hidden merge temporary.
     if len(op.Places)!=1||len(op.Inputs)!=0{return false}
@@ -232,12 +265,20 @@ func typedIRReadableNamedResultOperands(p *IRProgram,fn *IRFunction,info *types.
    stack=append(stack,op.Inputs...)
   }
  }
- // Existing checked call-site and SSA/CFG validation still apply.
- // This independent actual dependency order cannot be inferred merely
- // from the final arithmetic definitions or result-store suffix.
- ordinal:=0
+ // Every actual instruction in the evaluated RHS corridor must be
+ // owned by those source operands. No preceding discarded call, local
+ // write or unrelated operation may interleave with that evaluation.
+ if earliest>=firstStore{return false}
+ for index:=earliest;index<firstStore;index++{if !dependencyInstructions[index]{return false}}
+ // All actual calls in this same return block follow checked source
+ // order, including preceding discarded calls outside the corridor;
+ // no order is inferred across mutually exclusive physical blocks.
+ ordinal,lastSource:=0,0
  for index,op:=range block.Instrs[:firstStore]{
   if op.Op!=IRCall{continue}
+  sourceOrdinal:=callOrder[op.Span]
+  if sourceOrdinal==0||sourceOrdinal<=lastSource{return false}
+  lastSource=sourceOrdinal
   actual,known:=actualCalls[op.Span]
   if !known{continue}
   if actual!=index||ordinal>=len(expected)||expected[ordinal]!=op.Span{return false}
@@ -248,7 +289,8 @@ func typedIRReadableNamedResultOperands(p *IRProgram,fn *IRFunction,info *types.
 
 func(r *typedIRReadableNamedResultReceipt) valid(p *IRProgram,fn *IRFunction)bool{
  if r==nil||r.program!=p||r.function!=fn{return false}
- actual:=typedIRReadableNamedResultReceiptFor(p,fn)
+ if len(r.symbols)>1&&(r.origin==nil||fn.readableGlobalOrigin!=r.origin||!r.origin.valid(p,fn)){return false}
+ actual:=typedIRReadableNamedResultSourceReceiptFor(p,fn)
  if actual==nil||!slices.Equal(actual.symbols,r.symbols)||len(actual.terms)!=len(r.terms){return false}
  for id,span:=range r.terms{if actual.terms[id]!=span{return false}}
  return true
