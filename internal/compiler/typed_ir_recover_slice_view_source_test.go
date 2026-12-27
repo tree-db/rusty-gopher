@@ -76,7 +76,7 @@ func main(){defer trap(4)}
     masks[old.BoundMask]++
     f:=site.owner;e:=irRustEmitter{p:p,fn:f,interfaces:q,recoverPlan:plan,block:site.block,instructionIndex:site.index}
     code,handled,err:=e.recoverInstruction(old)
-    if err!=nil||!handled||!strings.Contains(code,"go_recover_high < 0 || go_recover_high > go_recover_cap")||
+    if err!=nil||!handled||!strings.HasSuffix(code,"\n")||strings.HasSuffix(code,"\\n")||!strings.Contains(code,"go_recover_high < 0 || go_recover_high > go_recover_cap")||
        !strings.Contains(code,"go_recover_low < 0 || go_recover_low > go_recover_high")||
        !strings.Contains(code,"recover_slice_high_out_of_range(go_recover_high, go_recover_cap)")||
        !strings.Contains(code,"recover_slice_low_out_of_range(go_recover_low, go_recover_high)")||

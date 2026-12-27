@@ -461,7 +461,11 @@ func prepareTypedIRRecover(p *IRProgram,q *typedIRInterfacePlanner)*typedIRRecov
        }
        for j,i:=range block.Instrs{
           k:=typedIRRecoverSite{f,block.ID,j}
-          if len(i.SelectCases)!=0||i.SelectDefault||i.Receiver!=IRReceiverNone||i.DeclaringReceiver!=0||len(i.FieldPath)!=0||i.Spread||i.Ellipsis||len(i.CompositeKeys)!=0||i.BoundMask!=0{return nil}
+          // Only the independently checked exact direct two-index view
+          // may carry source bound metadata in this recovery plan.
+          viewBits:=false
+          if sliceIndexes!=nil&&i.Op==IRSliceView{_,viewBits=sliceIndexes.views[k]}
+          if len(i.SelectCases)!=0||i.SelectDefault||i.Receiver!=IRReceiverNone||i.DeclaringReceiver!=0||len(i.FieldPath)!=0||i.Spread||i.Ellipsis||len(i.CompositeKeys)!=0||i.BoundMask!=0&&!viewBits{return nil}
           for _,v:=range i.Results{if valueType(v)==nil{return nil};if _,exists:=defs[v];exists{return nil};defs[v]=k}
           for _,v:=range i.Inputs{if valueType(v)==nil{return nil};uses[v]=append(uses[v],k)}
           if i.Callee!=0{if valueType(i.Callee)==nil{return nil};uses[i.Callee]=append(uses[i.Callee],k)}
@@ -717,7 +721,7 @@ func(e irRustEmitter) recoverInstruction(i IRInstr)(string,bool,error){
       view,handled,err:=e.memorySliceView(i);if err!=nil{return "",true,err};if !handled{return bad()}
       // Go's actual two-index slice checks high against capacity first,
       // then low against high. Omitted high samples the live length.
-      return "{ let go_recover_low = "+lo+"; let go_recover_high = "+hi+"; let go_recover_cap = "+base+".cap(); "+e.value(i.Results[0])+" = if go_recover_high < 0 || go_recover_high > go_recover_cap { crate::go_recover::recover_slice_high_out_of_range(go_recover_high, go_recover_cap) } else if go_recover_low < 0 || go_recover_low > go_recover_high { crate::go_recover::recover_slice_low_out_of_range(go_recover_low, go_recover_high) } else { "+view+" }; }\\n",true,nil
+      return "{ let go_recover_low = "+lo+"; let go_recover_high = "+hi+"; let go_recover_cap = "+base+".cap(); "+e.value(i.Results[0])+" = if go_recover_high < 0 || go_recover_high > go_recover_cap { crate::go_recover::recover_slice_high_out_of_range(go_recover_high, go_recover_cap) } else if go_recover_low < 0 || go_recover_low > go_recover_high { crate::go_recover::recover_slice_low_out_of_range(go_recover_low, go_recover_high) } else { "+view+" }; }\n",true,nil
    }
    if old,ok:=s.sliceIndexes.sites[k];ok{
       if !s.sliceIndexes.matches(e.p,k,i){return bad()}
