@@ -4,6 +4,7 @@ import (
     "fmt"
     "go/ast"
     "go/constant"
+    "go/parser"
     "go/token"
     "go/types"
     "math"
