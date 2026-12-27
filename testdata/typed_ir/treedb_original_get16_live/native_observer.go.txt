@@ -1,0 +1,11 @@
+package tree
+
+// Independent witness for the exact unexported original getUint16LEAt.
+// Return only normal value vs observed panic; no panic identity claim.
+func RGObserveGet16(b []byte, off int) (value uint16, panicked bool) {
+    defer func() {
+        if recover() != nil { value = 0; panicked = true }
+    }()
+    value = getUint16LEAt(b, off)
+    return
+}

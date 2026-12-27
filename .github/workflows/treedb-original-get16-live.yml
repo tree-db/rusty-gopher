@@ -1,0 +1,94 @@
+name: Fresh actual original getUint16LEAt native and Go-free Rust parity
+on:
+  pull_request:
+    paths:
+      - 'testdata/typed_ir/treedb_original_get16_live/native_probe.go'
+      - 'testdata/typed_ir/treedb_original_get16_live/native_observer.go.txt'
+      - 'testdata/typed_ir/treedb_original_get16_live/rust_probe.rs'
+      - 'scripts/verify/qualify-original-get16-live.py'
+      - '.github/workflows/treedb-original-get16-live.yml'
+permissions:
+  contents: read
+  actions: read
+jobs:
+  checked_source:
+    name: Optional / actual original getUint16LEAt native and Go-free private Rust parity
+    if: ${{ github.head_ref == 'coverage/m-original-leaf-get16-live' && github.base_ref == 'frozen/m-original-leaf-get16-live-381a8916' && github.event.pull_request.head.repo.full_name == github.repository }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 70
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          persist-credentials: false
+          fetch-depth: 2
+      - name: Authenticate exact five-path frozen retained-source runtime candidate
+        shell: bash
+        env:
+          EVENT_HEAD: ${{ github.event.pull_request.head.sha }}
+          EVENT_BASE: ${{ github.event.pull_request.base.sha }}
+        run: |
+          set -euo pipefail
+          test "$EVENT_BASE" = 381a891643fcd6a4d36bc07bec709bf30b5e56ba
+          test "$(git --no-replace-objects rev-parse HEAD)" = "$GITHUB_SHA"
+          test "$(git --no-replace-objects rev-parse HEAD^1)" = "$EVENT_BASE"
+          test "$(git --no-replace-objects rev-parse HEAD^2)" = "$EVENT_HEAD"
+          test "$(git --no-replace-objects rev-parse "$EVENT_BASE^{tree}")" = 2cbbaeec088144919e679d702d782551bcda9439
+          test "$(git --no-replace-objects rev-parse 'HEAD^{tree}')" = "$(git --no-replace-objects rev-parse "$EVENT_HEAD^{tree}")"
+          expected="$(printf '%s\n' \
+            'testdata/typed_ir/treedb_original_get16_live/native_probe.go' \
+            'testdata/typed_ir/treedb_original_get16_live/native_observer.go.txt' \
+            'testdata/typed_ir/treedb_original_get16_live/rust_probe.rs' \
+            'scripts/verify/qualify-original-get16-live.py' \
+            '.github/workflows/treedb-original-get16-live.yml' | LC_ALL=C sort)"
+          test "$(git diff --name-only --no-renames "$EVENT_BASE" "$EVENT_HEAD" | LC_ALL=C sort)" = "$expected"
+          test -z "$(git status --porcelain --untracked-files=all)"
+          printf '%s\n' "$expected" | while IFS= read -r path; do
+            test "$(git hash-object -- "$path")" = "$(git --no-replace-objects rev-parse "$EVENT_HEAD:$path")"
+          done
+      - uses: ./.github/actions/toolchain
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          repository: tree-db/treedb
+          ref: 2981ed978647a4c197912596e2581eec663cd9fd
+          persist-credentials: false
+          fetch-depth: 1
+          submodules: false
+          lfs: false
+          path: original-get16-retained-source
+      - name: Acquire exact qualified generated source receipt, never rerun source translation
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          archive="$RUNNER_TEMP/get16-retained-source.zip"
+          test ! -e "$archive"
+          curl --fail --location --silent --show-error --proto '=https' --proto-redir '=https' \
+            -H "Authorization: Bearer $GH_TOKEN" \
+            'https://api.github.com/repos/tree-db/rusty-gopher/actions/artifacts/17999770067/zip' -o "$archive"
+          test "$(wc -c < "$archive")" = 283732
+          printf '%s  %s\n' ff12aefd47807136737a5ab8f05e6e99a531924776c82d516e38e4ea59e159e1 "$archive" | sha256sum --check --strict
+      - name: Fresh actual native original Get16 then Go-free Rust debug and release
+        shell: bash
+        run: |
+          set -euo pipefail
+          work="$RUNNER_TEMP/get16-live-work"
+          python3 -IB scripts/verify/qualify-original-get16-live.py \
+            --archive "$RUNNER_TEMP/get16-retained-source.zip" \
+            --original "$(realpath original-get16-retained-source)" \
+            --repo "$(realpath .)" --rustc "$(realpath "$(rustup which rustc)")" \
+            --go-tool "$(realpath "$(command -v go)")" --work "$work"
+          test -f "$work/proof/RESULT.json"
+      - name: Retain new source and parity receipts only, no executable or old archive
+        if: always()
+        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f
+        with:
+          name: original-get16-live
+          retention-days: 14
+          if-no-files-found: warn
+          path: |
+            ${{ runner.temp }}/get16-live-work/proof/*.json
+            ${{ runner.temp }}/get16-live-work/proof/*.stdout
+            ${{ runner.temp }}/get16-live-work/proof/*.stderr
+            ${{ runner.temp }}/get16-live-work/proof/*.d
+            ${{ runner.temp }}/get16-live-work/rust-src/*.rs
