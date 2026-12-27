@@ -17,6 +17,7 @@ type typedIRStaticCallableIndex struct{
  domination map[[2]IRBlockID]bool
  explicitOrigins *typedIRExplicitOriginFlow
  explicitOriginsAttempted bool
+ argumentEventOccurrences map[IRSpan][]typedIRStaticCallablePosition
 }
 
 func newTypedIRStaticCallableIndex(b *typedIRInstanceBindings,f *IRFunction,files *typedIRRecursiveMethodFileIndex)*typedIRStaticCallableIndex{

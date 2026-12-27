@@ -8,7 +8,7 @@ import (
 // Exactly these stock scalar signatures are admitted. The source proof
 // independently checks and follows their pinned actual Go bodies.
 func typedIRMathPureRootNames()map[string]bool{
-    return map[string]bool{"Float64bits":true,"Float64frombits":true,"Float32bits":true,"Float32frombits":true,"Inf":true,"NaN":true,"IsInf":true,"IsNaN":true,"Abs":true,"Copysign":true,"Signbit":true,"Sqrt":true,"Round":true,"Nextafter":true,"Nextafter32":true,"Min":true,"Max":true,"Logb":true,"Ilogb":true}
+    return map[string]bool{"Float64bits":true,"Float64frombits":true,"Float32bits":true,"Float32frombits":true,"Inf":true,"NaN":true,"IsInf":true,"IsNaN":true,"Abs":true,"Copysign":true,"Signbit":true,"Sqrt":true,"Round":true,"Nextafter":true,"Nextafter32":true,"Min":true,"Max":true,"Logb":true,"Ilogb":true,"Ldexp":true,"Mod":true}
 }
 func typedIRMathPureBitName(name string)bool{
     switch name{case "Float64bits","Float64frombits","Float32bits","Float32frombits":return true}
@@ -35,8 +35,9 @@ func typedIRMathPureSignature(fn *types.Func)(typedIRMathPureOperation,bool,erro
     case "IsNaN","Signbit":i.params,i.result=[]types.BasicKind{types.Float64},types.Bool
     case "Abs","Sqrt","Round","Logb":i.params,i.result=[]types.BasicKind{types.Float64},types.Float64
     case "Ilogb":i.params,i.result=[]types.BasicKind{types.Float64},types.Int
+    case "Ldexp":i.params,i.result=[]types.BasicKind{types.Float64,types.Int},types.Float64
     case "Copysign":i.params,i.result=[]types.BasicKind{types.Float64,types.Float64},types.Float64
-    case "Nextafter","Min","Max":i.params,i.result=[]types.BasicKind{types.Float64,types.Float64},types.Float64
+    case "Nextafter","Min","Max","Mod":i.params,i.result=[]types.BasicKind{types.Float64,types.Float64},types.Float64
     case "Nextafter32":i.params,i.result=[]types.BasicKind{types.Float32,types.Float32},types.Float32
     default:return typedIRMathPureOperation{},false,nil
     }
@@ -262,6 +263,18 @@ func(q *typedIRMathPureProvider) instruction(e irRustEmitter,i IRInstr)(string,b
         dominant,zeroOp,operation:="0xfff0000000000000u64","|","min"
         if op.name=="Max"{dominant,zeroOp,operation=inf,"&","max"}
         expression=fmt.Sprintf("{ let __rg_xbits = %s.to_bits(); let __rg_ybits = %s.to_bits(); let __rg_absx = __rg_xbits & %s; let __rg_absy = __rg_ybits & %s; if __rg_xbits == %s || __rg_ybits == %s { f64::from_bits(%s) } else if __rg_absx > %s || __rg_absy > %s { f64::from_bits(0x7ff8000000000001u64) } else if __rg_absx == 0 && __rg_absy == 0 { f64::from_bits((__rg_xbits %s __rg_ybits) & %s) } else { %s.%s(%s) } }",args[0],args[1],magnitude,magnitude,dominant,dominant,dominant,inf,inf,zeroOp,sign,args[0],operation,args[1])
+    case "Mod":
+        // The Go source returns its canonical NaN for the invalid
+        // special cases and the original finite dividend for an
+        // infinite divisor. Preserve signed zero before the finite
+        // native remainder operation; the divisor magnitude is the
+        // same positive operand selected by the checked Go source.
+        expression=fmt.Sprintf("{ let __rg_xbits = (%s).to_bits(); let __rg_ybits = (%s).to_bits(); let __rg_xabs = __rg_xbits & %s; let __rg_yabs = __rg_ybits & %s; if __rg_yabs == 0 || __rg_xabs >= %s || __rg_yabs > %s { f64::from_bits(0x7ff8000000000001u64) } else if __rg_yabs == %s || __rg_xabs == 0 { f64::from_bits(__rg_xbits) } else { f64::from_bits(__rg_xbits) %% f64::from_bits(__rg_yabs) } }",args[0],args[1],magnitude,magnitude,inf,inf,inf)
+    case "Ldexp":
+        // Match the selected Go source: return special input bits before
+        // normalization, perform signed Go int additions in source order,
+        // and round a denormal only at the final floating multiply.
+        expression=fmt.Sprintf("{ let mut __rg_bits = (%s).to_bits(); let mut __rg_exp = %s; let __rg_abs = __rg_bits & %s; if __rg_abs == 0 || __rg_abs >= %s { f64::from_bits(__rg_bits) } else { if __rg_abs < 0x0010000000000000u64 { __rg_bits = (f64::from_bits(__rg_bits) * 4503599627370496.0f64).to_bits(); __rg_exp = __rg_exp.wrapping_add(-52i64); } __rg_exp = __rg_exp.wrapping_add((((__rg_bits >> 52) & 0x7ffu64) as i64) - 1023i64); if __rg_exp < -1075i64 { f64::from_bits(__rg_bits & %s) } else if __rg_exp > 1023i64 { f64::from_bits((__rg_bits & %s) | %s) } else { let __rg_subnormal = __rg_exp < -1022i64; if __rg_subnormal { __rg_exp = __rg_exp.wrapping_add(53i64); } let __rg_value = f64::from_bits((__rg_bits & !0x7ff0000000000000u64) | (((__rg_exp + 1023i64) as u64) << 52)); if __rg_subnormal { (1.0f64 / 9007199254740992.0f64) * __rg_value } else { __rg_value } } } }",args[0],args[1],magnitude,inf,sign,sign,inf)
     case "Logb","Ilogb":
         // The binary exponent is exact from the IEEE magnitude. A
         // nonzero subnormal with top bit k has exponent k-1074.
