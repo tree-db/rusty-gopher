@@ -835,25 +835,38 @@ func prepareTypedIRParentRegionCandidateWithMethods(p *IRProgram,q *typedIRInter
  // distinct formation so separate samples of one target cannot mix.
  var retainedStorage []*typedIRRetainedLocalCallableReceipt
  for target,receipt:=range closures.retained{
-  if receipt==nil||receipt.method||receipt.target!=target{return nil}
+  if receipt==nil||receipt.method||receipt.transfer!=nil||receipt.target!=target{return nil}
   retainedStorage=append(retainedStorage,receipt)
  }
  for site,receipt:=range closures.retainedMethodCopies{
   if receipt==nil||!receipt.method||receipt.owner!=site.f||receipt.formation!=(typedIRStaticCallablePosition{site.b,site.j})||
-     len(receipt.storage)<2||methodEdges[site]!=receipt.target{return nil}
+     (len(receipt.storage)<2&&receipt.transfer==nil)||methodEdges[site]!=receipt.target{return nil}
   retainedStorage=append(retainedStorage,receipt)
  }
  ownedCallableSlots:=map[IRSymbolID]bool{}
+ physicalCallableSite:=func(f *IRFunction,pos typedIRStaticCallablePosition)(IRInstr,bool){
+  if f==nil||pos.block==0||int(pos.block)>=len(f.Blocks)||f.Blocks[pos.block].ID!=pos.block||
+     pos.index<0||pos.index>=len(f.Blocks[pos.block].Instrs){return IRInstr{},false}
+  return f.Blocks[pos.block].Instrs[pos.index],true
+ }
  for _,receipt:=range retainedStorage{
   owner,target:=receipt.owner,receipt.target
-  if owner==nil||target==nil||!ordinary[target]||receipt.slot==0||len(receipt.loads)==0||
-     len(receipt.loads)!=len(receipt.calls)||len(receipt.sites)!=len(receipt.calls)+1||len(receipt.storage)==0{return nil}
+  if owner==nil||target==nil||!ordinary[target]||receipt.slot==0||
+     len(receipt.loads)!=len(receipt.calls)||len(receipt.storage)==0{return nil}
+  helperCalls:=0
+  if edge:=receipt.transfer;edge!=nil{
+   if !receipt.method||edge.caller!=owner||edge.helper==nil||edge.helper==owner||edge.helper==target||
+      edge.graph==nil||edge.graph.transfer!=nil||len(edge.graph.storage)==0||len(edge.graph.calls)==0||
+      len(edge.graph.calls)!=len(edge.graph.loads)||mixed[edge.helper]||!ordinary[edge.helper]{return nil}
+   helperCalls=len(edge.graph.calls)
+  }
+  if len(receipt.calls)+helperCalls==0||len(receipt.sites)!=len(receipt.calls)+helperCalls+1{return nil}
   formation:=typedIRParentRegionSite{owner,receipt.formation.block,receipt.formation.index}
   if receipt.sites[0]!=formation||!ordinaryMethodSite(formation,target){return nil}
   if receipt.method{if methodEdges[formation]!=target{return nil}}else if closures.edges[formation]!=target{return nil}
   seen:=map[IRSymbolID]map[typedIRStaticCallablePosition]bool{}
   for k,row:=range receipt.storage{
-   if row.slot==0||ownedCallableSlots[row.slot]||len(row.loads)==0{return nil}
+   if row.slot==0||row.formal||ownedCallableSlots[row.slot]||len(row.loads)==0{return nil}
    if k==0{
     if row.slot!=receipt.slot||row.from!=0||row.sample!=receipt.formation||row.declaration!=receipt.declaration||row.store!=receipt.store{return nil}
    }else if row.from==0||!seen[row.from][row.sample]{return nil}
@@ -870,6 +883,53 @@ func prepareTypedIRParentRegionCandidateWithMethods(p *IRProgram,q *typedIRInter
    site:=typedIRParentRegionSite{owner,pos.block,pos.index}
    if receipt.sites[k+1]!=site||!ordinaryMethodSite(site,target){return nil}
    if receipt.method{if methodEdges[site]!=target{return nil}}else if closures.invocations[site]!=target{return nil}
+  }
+  if edge:=receipt.transfer;edge!=nil{
+   // This is the real direct helper edge, independently ordinary.
+   // The transferred function value retains its original target only
+   // at actual terminal invocations inside the private helper.
+   helper:=edge.helper;graph:=edge.graph
+   site:=typedIRParentRegionSite{owner,edge.call.block,edge.call.index}
+   direct:=calls[site]
+   load,loadOK:=physicalCallableSite(owner,edge.load);call,callOK:=physicalCallableSite(owner,edge.call)
+   fromLocal:=false
+   for _,loads:=range seen{if loads[edge.load]{fromLocal=true}}
+   if !fromLocal||!loadOK||!callOK||load.Op!=IRLoad||len(load.Results)!=1||call.Op!=IRCall||call.Callee!=0||
+      call.Symbol!=helper.Symbol||len(call.Inputs)==0||call.Inputs[0]!=load.Results[0]||
+      len(direct)!=1||direct[0]!=helper||methodEdges[site]!=nil||closures.edges[site]!=nil||
+      !ordinaryMethodSite(site,helper)||edge.formal==0||len(helper.Params)==0||helper.Params[0]!=edge.formal{return nil}
+   helperSeen:=map[IRSymbolID]map[typedIRStaticCallablePosition]bool{}
+   for k,row:=range graph.storage{
+    if row.slot==0||ownedCallableSlots[row.slot]||len(row.loads)==0{return nil}
+    if k==0{
+     zero:=typedIRStaticCallablePosition{}
+     if !row.formal||row.slot!=edge.formal||row.from!=0||row.sample!=zero||row.declaration!=zero||row.store!=zero{return nil}
+    }else{
+     if row.formal||row.from==0||!helperSeen[row.from][row.sample]{return nil}
+     decl,ok:=physicalCallableSite(helper,row.declaration)
+     store,storeOK:=physicalCallableSite(helper,row.store)
+     if !ok||!storeOK||decl.Op!=IRDeclare||decl.Symbol!=row.slot||store.Op!=IRStore||len(store.Places)!=1||
+        store.Places[0]==0||int(store.Places[0])>=len(helper.Places)||helper.Places[store.Places[0]].Symbol!=row.slot||
+        !ordinaryMethodSite(typedIRParentRegionSite{helper,row.declaration.block,row.declaration.index},target)||
+        !ordinaryMethodSite(typedIRParentRegionSite{helper,row.store.block,row.store.index},target){return nil}
+    }
+    ownedCallableSlots[row.slot]=true
+    loads:=map[typedIRStaticCallablePosition]bool{}
+    for _,pos:=range row.loads{
+     i,ok:=physicalCallableSite(helper,pos)
+     if loads[pos]||!ok||i.Op!=IRLoad||len(i.Results)!=1||len(i.Places)!=1||i.Places[0]==0||
+        int(i.Places[0])>=len(helper.Places)||helper.Places[i.Places[0]].Symbol!=row.slot||
+        !ordinaryMethodSite(typedIRParentRegionSite{helper,pos.block,pos.index},target){return nil}
+     loads[pos]=true
+    }
+    helperSeen[row.slot]=loads
+   }
+   for k,pos:=range graph.calls{
+    site:=typedIRParentRegionSite{helper,pos.block,pos.index}
+    call,ok:=physicalCallableSite(helper,pos);load,loadOK:=physicalCallableSite(helper,graph.loads[k])
+    if receipt.sites[1+len(receipt.calls)+k]!=site||methodEdges[site]!=target||!ordinaryMethodSite(site,target)||
+       !ok||!loadOK||call.Op!=IRCall||call.Callee==0||load.Op!=IRLoad||len(load.Results)!=1||call.Callee!=load.Results[0]{return nil}
+   }
   }
  }
  // The ordinary BoxBuilder emits every demanded adapter for a concrete
@@ -944,6 +1004,17 @@ func prepareTypedIRParentRegionCandidateWithMethods(p *IRProgram,q *typedIRInter
  for _,receipt:=range retainedStorage{
   owner,target:=receipt.owner,receipt.target
   if !r.owns(target){return nil}
+  // The helper, its formal and local storage must remain in the
+  // wholly ordinary frame. A mixed caller additionally rejoins the
+  // actual direct transfer and value after the representation cut.
+  if edge:=receipt.transfer;edge!=nil{
+   if !r.owns(edge.helper)||r.mixed[edge.helper]{return nil}
+   if mixed[owner]{
+    call,ok:=physicalCallableSite(owner,edge.call);load,loadOK:=physicalCallableSite(owner,edge.load)
+    if !ok||!loadOK||!r.at(owner,edge.call.block,edge.call.index,call)||!r.at(owner,edge.load.block,edge.load.index,load)||
+       len(call.Inputs)==0||len(load.Results)!=1||call.Inputs[0]!=load.Results[0]||!r.value(owner,call.Inputs[0]){return nil}
+   }
+  }
   if !mixed[owner]{if !r.owns(owner){return nil};continue}
   actual:=func(pos typedIRStaticCallablePosition)(IRInstr,bool){
    i,ok:=ins[typedIRParentRegionSite{owner,pos.block,pos.index}]

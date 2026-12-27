@@ -45,40 +45,54 @@ func typedIRRegionImmediateMethodsWithClosures(b *typedIRInstanceBindings,closur
  var files *typedIRRecursiveMethodFileIndex
  if closures!=nil&&closures.files!=nil{files=closures.files}else{files=newTypedIRRecursiveMethodFileIndex(p)}
  var retainedCensus *typedIRRetainedMethodCensus
+ indices:=map[*IRFunction]*typedIRStaticCallableIndex{}
+ attempted:=map[*IRFunction]bool{}
+ frames:=map[*IRFunction]*typedIRRetainedMethodFrame{}
+ getIndex:=func(f *IRFunction)*typedIRStaticCallableIndex{
+  if !attempted[f]{
+   attempted[f]=true
+   var index *typedIRStaticCallableIndex
+   if closures!=nil{index=closures.indices[f]}
+   if index==nil{index=newTypedIRStaticCallableIndex(b,f,files)}
+   indices[f]=index
+  }
+  return indices[f]
+ }
+ getFrame:=func(f *IRFunction)*typedIRRetainedMethodFrame{
+  if old:=frames[f];old!=nil{return old}
+  index:=getIndex(f);if index==nil{return nil}
+  if retainedCensus==nil{retainedCensus=newTypedIRRetainedMethodCensus(p)}
+  frame:=newTypedIRRetainedMethodFrame(index,retainedCensus)
+  if frame!=nil{frames[f]=frame}
+  return frame
+ }
+ transfer:=&typedIRRetainedFormalTransferIndex{bindings:b,frame:getFrame}
+ // Discover every actual stored original before resolving any
+ // indirect call. A helper's separately owned formal terminals may
+ // live in a function listed before its original caller.
  for _,f:=range p.Functions{
   if f==nil||p.Function(f.Symbol)!=f||len(f.Blocks)<2||f.Entry==0||int(f.Entry)>=len(f.Blocks){return fail()}
-  var index *typedIRStaticCallableIndex
-  attemptedIndex:=false
-  getIndex:=func()*typedIRStaticCallableIndex{
-   if !attemptedIndex{
-    if closures!=nil{index=closures.indices[f]}
-    if index==nil{index=newTypedIRStaticCallableIndex(b,f,files)}
-    attemptedIndex=true
-   }
-   return index
-  }
-  var retained *typedIRRetainedMethodFrame
-  // Only a real stored constructor can enter the new local-slot path.
-  // Immediate constructor/call pairs continue through the old receipt.
   for _,block:=range f.Blocks[1:]{for j,i:=range block.Instrs{
-   if i.Op!=IRMethodRef||len(i.Results)!=1||getIndex()==nil||!index.base.uses[i.Results[0]].forbidden{continue}
-   if retained==nil{
-    if retainedCensus==nil{retainedCensus=newTypedIRRetainedMethodCensus(p)}
-    retained=newTypedIRRetainedMethodFrame(index,retainedCensus)
-    if retained==nil{return fail()}
-   }
+   if i.Op!=IRMethodRef||len(i.Results)!=1{continue}
+   index:=getIndex(f)
+   if index==nil||!index.base.uses[i.Results[0]].forbidden{continue}
+   frame:=getFrame(f);if frame==nil{return fail()}
    formation:=typedIRStaticCallablePosition{block.ID,j}
-   receipt,ok:=retained.proveMethod(i,formation)
+   receipt,ok:=frame.proveMethodWithTransfer(i,formation,transfer)
    if !ok||receipt==nil||receipt.target==nil||len(receipt.sites)<2||receipt.formation!=formation{return fail()}
    target:=receipt.target
    for _,site:=range receipt.sites{if edges[site]!=nil{return fail()};edges[site]=target}
    targets[target]=true
-   if closures!=nil&&len(receipt.storage)>1{
+   if closures!=nil&&(len(receipt.storage)>1||receipt.transfer!=nil){
     site:=typedIRParentRegionSite{f,formation.block,formation.index}
     if methodCopies[site]!=nil{return fail()}
     methodCopies[site]=receipt
    }
   }}
+ }
+ for _,f:=range p.Functions{
+  var index *typedIRStaticCallableIndex
+  retained:=frames[f]
   for _,block:=range f.Blocks[1:]{for j,i:=range block.Instrs{
    if i.Op!=IRCall||i.Callee==0{continue}
    site:=typedIRParentRegionSite{f,block.ID,j}
@@ -87,7 +101,7 @@ func typedIRRegionImmediateMethodsWithClosures(b *typedIRInstanceBindings,closur
    // invocation roster can supply this separate callable origin.
    if closures!=nil&&closures.invocations[site]!=nil{continue}
    if edges[site]!=nil{continue} // complete retained-call receipt above
-   index=getIndex()
+   index=getIndex(f)
    // Explicit method expressions have no sampled hidden receiver:
    // their checked first normal operand supplies the actual receiver.
    // Keep their distinct immediate receipt separate from bound calls.

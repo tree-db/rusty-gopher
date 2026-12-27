@@ -38,6 +38,7 @@ type typedIRReadableRegionPlan struct{
 }
 
 type typedIRReadableCFG struct{
+ extra *typedIRReadableExtraReceipt // immutable actual source/physical receipt, never projected as code
  exit IRBlockID
  successors,predecessors [][]IRBlockID
  order []IRBlockID
@@ -169,6 +170,7 @@ func(a *typedIRReadableAncestors)lca(x,y IRBlockID)IRBlockID{
 // Exact definition ownership and dominance for every actual use. An
 // untyped condition remains usable only at its authenticated branch.
 func typedIRReadableRegionValues(p *IRProgram,fn *IRFunction,q *typedIRReadableCFG,dom *typedIRReadableAncestors,slots map[IRSymbolID]bool,ownership *typedIRReadableModulePlan)bool{
+ if q.extra!=nil&&!q.extra.valid(p,fn,ownership){return false}
  calls,ok:=typedIRReadableCallSites(p,fn,ownership)
  if !ok{return false}
  type definition struct{block IRBlockID;instruction int}
@@ -177,9 +179,11 @@ func typedIRReadableRegionValues(p *IRProgram,fn *IRFunction,q *typedIRReadableC
   block:=fn.Blocks[index]
   for i,op:=range block.Instrs{
    if op.Op==IRCall{
-    if !typedIRReadableCallInstruction(p,fn,ownership,op,calls[op.Span]){return false}
+    if !typedIRReadableCallInstructionReceipt(p,fn,ownership,op,calls[op.Span],q.extra){return false}
     delete(calls,op.Span)
-   }else if !typedIRReadableScalarInstructionShape(p,fn,block.ID,op,slots,q.branchOnly){return false}
+   }else if typedIRReadableStringOperation(p,fn,op){
+    if !typedIRReadableStringInstruction(p,fn,q.extra,op){return false}
+   }else if !typedIRReadableScalarInstructionReceipt(p,fn,block.ID,op,slots,q.branchOnly,q.extra.remainderAllowed(p,fn,op)){return false}
    for _,id:=range op.Results{
     if id==0||int(id)>=len(defs)||defs[id].block!=0{return false}
     defs[id]=definition{block.ID,i}
@@ -201,7 +205,7 @@ func typedIRReadableRegionValues(p *IRProgram,fn *IRFunction,q *typedIRReadableC
    for _,id:=range op.Inputs{if !use(id,block.ID,i,false){return false}}
   }
   for _,id:=range block.Term.Inputs{
-   if !use(id,block.ID,len(block.Instrs),block.Term.Kind==IRBranch){return false}
+   if !use(id,block.ID,len(block.Instrs),block.Term.Kind==IRBranch)||typedIRReadableExactString(p,fn.Values[id].Type){return false}
   }
   if block.Term.Kind==IRBranch{
    v:=fn.Values[block.Term.Inputs[0]]
@@ -524,7 +528,10 @@ func typedIRReadableValidateRegions(fn *IRFunction,q *typedIRReadableCFG,post *t
 func typedIRReadableRegions(p *IRProgram,fn *IRFunction,ownership *typedIRReadableModulePlan)*typedIRReadableRegionPlan{
  q:=typedIRReadablePhysicalGraph(p,fn)
  if q==nil{return nil}
- slots,ok:=typedIRReadableScalarBody(p,fn,ownership,q.branchOnly)
+ extra,ok:=typedIRReadableExtras(p,fn,ownership)
+ if !ok{return nil}
+ q.extra=extra
+ slots,ok:=typedIRReadablePresentationBody(p,fn,ownership,q.branchOnly,extra)
  if !ok||!typedIRReadableBranchSources(p,fn,q.branchOnly){return nil}
  if !typedIRReadableTopological(q,fn.Entry){
   plan:=typedIRReadableLoopRegions(p,fn,q,slots,ownership)

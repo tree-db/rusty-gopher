@@ -74,8 +74,12 @@ func typedIRReadableCallType(p *IRProgram,id IRTypeID)types.Type{
 }
 
 func typedIRReadableCallValue(p *IRProgram,fn *IRFunction,id IRValueID,span IRSpan)types.Type{
+ return typedIRReadableCallValueReceipt(p,fn,id,span,nil)
+}
+
+func typedIRReadableCallValueReceipt(p *IRProgram,fn *IRFunction,id IRValueID,span IRSpan,extra *typedIRReadableExtraReceipt)types.Type{
  if id==0||int(id)>=len(fn.Values)||fn.Values[id].ID!=id||fn.Values[id].Span!=span||
-  !typedIRReadableScalarType(p,fn.Values[id].Type){return nil}
+  !typedIRReadableScalarType(p,fn.Values[id].Type)&&!extra.stringValue(p,fn,id){return nil}
  return p.Types[fn.Values[id].Type].Go
 }
 
@@ -89,6 +93,10 @@ func typedIRReadableCallSignature(sig *types.Signature)bool{
 }
 
 func typedIRReadableCallTarget(p *IRProgram,owner *typedIRReadableModulePlan,fn *IRFunction,op IRInstr,site *ast.CallExpr,object *types.Func)*types.Signature{
+ return typedIRReadableCallTargetReceipt(p,owner,fn,op,site,object,false)
+}
+
+func typedIRReadableCallTargetReceipt(p *IRProgram,owner *typedIRReadableModulePlan,fn *IRFunction,op IRInstr,site *ast.CallExpr,object *types.Func,allowString bool)*types.Signature{
  b:=owner.bindings
  ref,known:=b.Graph.Resolve(fn.Instance,site.Fun)
  if !known||ref.Kind!=typedIRDirectFunction||ref.Instance==0||ref.Instance!=op.Instance||
@@ -122,13 +130,18 @@ func typedIRReadableCallTarget(p *IRProgram,owner *typedIRReadableModulePlan,fn 
    if id==0||int(id)>=len(p.Symbols){return nil}
    s:=p.Symbols[id]
    if s.ID!=id||s.Package!=target.Package||s.Kind!=IRSymbolVar||s.Global||s.External||
-    !typedIRReadableScalarType(p,s.Type)||!typedIRReadableCallSameType(p.Types[s.Type].Go,row.tuple.At(j).Type()){return nil}
+    !typedIRReadableScalarType(p,s.Type)&&!(allowString&&sig.Results().Len()==0&&typedIRReadableExactString(p,s.Type))||!typedIRReadableCallSameType(p.Types[s.Type].Go,row.tuple.At(j).Type()){return nil}
   }
  }
  return sig
 }
 
 func typedIRReadableCallInstruction(p *IRProgram,fn *IRFunction,owner *typedIRReadableModulePlan,op IRInstr,site typedIRReadableCallSite)bool{
+ return typedIRReadableCallInstructionReceipt(p,fn,owner,op,site,nil)
+}
+
+func typedIRReadableCallInstructionReceipt(p *IRProgram,fn *IRFunction,owner *typedIRReadableModulePlan,op IRInstr,site typedIRReadableCallSite,extra *typedIRReadableExtraReceipt)bool{
+ if extra!=nil&&!extra.valid(p,fn,owner){return false}
  call:=site.call
  if p==nil||fn==nil||call==nil||owner==nil||owner.program!=p||owner.bindings==nil||owner.bindings.Program!=p||owner.bindings.Graph==nil||op.Op!=IRCall||p.Span(fn.File,call)!=op.Span||
   call.Ellipsis.IsValid()||op.Callee!=0||op.Closure!=0||op.Receiver!=0||op.DeclaringReceiver!=0||
@@ -158,7 +171,7 @@ func typedIRReadableCallInstruction(p *IRProgram,fn *IRFunction,owner *typedIRRe
    if !ok||tuple.Len()!=0||!typedIRReadableCallSameType(typ,typedIRReadableCallType(p,op.Type)){return false}
   }
   for j,arg:=range call.Args{
-   actual:=typedIRReadableCallValue(p,fn,op.Inputs[j],p.Span(fn.File,ast.Unparen(arg)))
+   actual:=typedIRReadableCallValueReceipt(p,fn,op.Inputs[j],p.Span(fn.File,ast.Unparen(arg)),extra)
    source:=pkg.Info.TypeOf(arg)
    if actual==nil||source==nil||!typedIRReadableCallSameType(actual,types.Default(source)){return false}
    // Preserve the ordinary already admitted panic renderer and its
@@ -166,10 +179,10 @@ func typedIRReadableCallInstruction(p *IRProgram,fn *IRFunction,owner *typedIRRe
    if name=="panic"&&!types.Identical(actual,types.Typ[types.Int]){return false}
   }
  case *types.Func:
-  sig:=typedIRReadableCallTarget(p,owner,fn,op,call,checked)
+  sig:=typedIRReadableCallTargetReceipt(p,owner,fn,op,call,checked,extra!=nil)
   if sig==nil||len(op.Inputs)!=sig.Params().Len(){return false}
   for j,arg:=range call.Args{
-   actual:=typedIRReadableCallValue(p,fn,op.Inputs[j],p.Span(fn.File,ast.Unparen(arg)))
+   actual:=typedIRReadableCallValueReceipt(p,fn,op.Inputs[j],p.Span(fn.File,ast.Unparen(arg)),extra)
    source:=pkg.Info.TypeOf(arg)
    if actual==nil||source==nil||!types.AssignableTo(source,sig.Params().At(j).Type())||
     !typedIRReadableCallSameType(actual,sig.Params().At(j).Type()){return false}

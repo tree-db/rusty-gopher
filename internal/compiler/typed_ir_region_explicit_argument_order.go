@@ -150,16 +150,27 @@ func typedIRExplicitSameBlockArgumentEvents(index *typedIRStaticCallableIndex,ar
 }
 
 func typedIRExplicitSameBlockArgumentTail(index *typedIRStaticCallableIndex,previous,invocation typedIRStaticCallablePosition,converted []IRValueID)bool{
+ if index==nil||index.f==nil||invocation.block==0||int(invocation.block)>=len(index.f.Blocks)||
+    invocation.index<0||invocation.index>=len(index.f.Blocks[invocation.block].Instrs){return false}
+ invoke:=index.f.Blocks[invocation.block].Instrs[invocation.index]
+ // Existing explicit/retained indirect-call receipts still require
+ // an actual callee value. They gain no direct invocation authority.
+ if invoke.Op!=IRCall||invoke.Callee==0{return false}
+ return typedIRCheckedSameBlockInvocationConversionTail(index,previous,invocation,converted,invoke)
+}
+
+// This is only the physical argument-tail receipt, not a callable
+// origin or target proof. Each caller independently authenticates
+// the exact invocation and its original evaluated arguments first.
+func typedIRCheckedSameBlockInvocationConversionTail(index *typedIRStaticCallableIndex,previous,invocation typedIRStaticCallablePosition,converted []IRValueID,invoke IRInstr)bool{
  if index==nil||index.f==nil||previous.block!=invocation.block||!index.dominates(previous,invocation)||
-    int(invocation.block)>=len(index.f.Blocks)||previous.index<0||invocation.index>=len(index.f.Blocks[invocation.block].Instrs){return false}
+    previous.index<0||invoke.Op!=IRCall||!index.instructionAt(invocation,invoke){return false}
  // The original arguments have already been authenticated. The
  // checked lowerer emits only their original deferred contextual
  // assignments, in actual call-input order, before this invocation.
  // A conversion must uniquely produce that already-proved argument;
  // an unrelated row is not justified merely by being effect-free or
  // by dominating the call.
- invoke:=index.f.Blocks[invocation.block].Instrs[invocation.index]
- if invoke.Op!=IRCall||invoke.Callee==0{return false}
  for _,id:=range invoke.Inputs{
   if index.definitions[id]!=1||!index.dominates(index.positions[id],invocation){return false}
  }
