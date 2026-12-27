@@ -104,7 +104,14 @@ func typedIREmitFocusedLocalSearchMethodFragment(l *typedIRLoader,entries map[st
     var sourceRange *ast.RangeStmt
     var sourceIndex *ast.IndexExpr
     multiple:=false
+    callee:=ast.Unparen(search.source.Fun)
     ast.Inspect(root.decl.Body,func(node ast.Node)bool{
+        // The actual authenticated generic call's explicit type argument
+        // wrapper is not a runtime index. Skip only that checked callee
+        // syntax; every other actual runtime index remains in the census.
+        if node==callee{
+            switch node.(type){case *ast.IndexExpr,*ast.IndexListExpr:return false}
+        }
         switch x:=node.(type){
         case *ast.RangeStmt:
             if sourceRange!=nil{multiple=true}else{sourceRange=x}
@@ -128,8 +135,17 @@ func typedIREmitFocusedLocalSearchMethodFragment(l *typedIRLoader,entries map[st
         !ok3||!ok4||info.Uses[mapID]!=sig.Params().At(1)||info.Uses[keyID]!=variable{
         return fail("different checked receiver field range and key/map operands")
     }
-    keySymbol:=p.symbolIDs[variable]
-    if keySymbol==0||int(keySymbol)>=len(p.Symbols)||p.Symbols[keySymbol].Object!=variable{return fail("different checked range local slot")}
+    // Ordinary concrete lowering interns lexical variables in the
+    // already bound instance-local table, not the global object table.
+    // Read the existing exact slot only; do not create a missing symbol.
+    keySymbol:=b.locals[f.Instance][variable]
+    if keySymbol==0||int(keySymbol)>=len(p.Symbols){return fail("different checked range local slot")}
+    keyRow:=p.Symbols[keySymbol]
+    keyCount:=0
+    for _,id:=range f.Locals{if id==keySymbol{keyCount++}}
+    if keyRow.ID!=keySymbol||keyRow.Object!=variable||keyRow.Kind!=IRSymbolVar||keyRow.Package!=f.Package||
+        keyRow.Global||keyRow.External||keyRow.Type==0||int(keyRow.Type)>=len(p.Types)||p.Types[keyRow.Type].Go==nil||
+        !types.Identical(p.Types[keyRow.Type].Go,variable.Type())||keyCount!=1{return fail("different checked range local slot")}
     type producer struct{block IRBlockID;index int;op IRInstr}
     producers:=map[IRValueID]producer{}
     var rangeInit,rangeNext,mapLookup IRInstr

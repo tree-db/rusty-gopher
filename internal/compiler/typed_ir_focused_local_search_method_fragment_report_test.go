@@ -15,13 +15,9 @@ import (
 func TestTypedIRFocusedLocalSearchMethodFragmentReportOnly(t *testing.T){
     if runtime.Version()!="go1.26.3"||runtime.GOOS!="linux"||runtime.GOARCH!="amd64"{t.Skip("requires pinned archive source/profile")}
     archiveTestProfile(t)
-    method:=`package base
-import (
-    "slices"
-    "example.test/base/record"
-)
-type SearchTable struct{ Flag bool; IDs []uint32; Other []record.Item }
-func (h *SearchTable) Contains(target uint32, keys map[uint32]struct{}) bool {
+    const inferredCall="slices.BinarySearch(h.IDs,target)"
+    const explicitCall="slices.BinarySearch[[]uint32](h.IDs,target)"
+    const positive=`func (h *SearchTable) Contains(target uint32, keys map[uint32]struct{}) bool {
     if h==nil || len(h.IDs)==0 { return false }
     if keys==nil {
         if target==0{return true}
@@ -32,41 +28,39 @@ func (h *SearchTable) Contains(target uint32, keys map[uint32]struct{}) bool {
     for _,id:=range h.IDs{if _,found:=keys[id];found{return true}}
     return false
 }
-func (h *SearchTable) DerivedTarget(target uint32, keys map[uint32]struct{}) bool {
-    if h==nil{return false}
-    _,found:=slices.BinarySearch(h.IDs,target+1)
-    return found
-}
-func (h *SearchTable) DuplicateSearch(target uint32, keys map[uint32]struct{}) bool {
-    if h==nil{return false}
-    _,left:=slices.BinarySearch(h.IDs,target)
-    _,right:=slices.BinarySearch(h.IDs,target)
-    return left||right
-}
-func (h *SearchTable) MapWrite(target uint32, keys map[uint32]struct{}) bool {
-    if h==nil{return false}
-    keys[target]=struct{}{}
-    _,found:=slices.BinarySearch(h.IDs,target)
-    return found
-}
-type WideTable struct{ IDs []uint64 }
-func (h *WideTable) WideSearch(target uint64,keys map[uint32]struct{}) bool {
-    if h==nil{return false}
-    _,found:=slices.BinarySearch(h.IDs,target)
-    return found
-}
 `
+    renamed:=func(name string)string{return strings.Replace(positive," Contains("," "+name+"(",1)}
+    explicit:=strings.Replace(renamed("Explicit"),inferredCall,explicitCall,1)
+    derived:=strings.Replace(renamed("DerivedTarget"),inferredCall,"slices.BinarySearch(h.IDs,target+1)",1)
+    duplicate:=strings.Replace(renamed("DuplicateSearch"),"return found",
+        "_,other:=slices.BinarySearch(h.IDs,target); return found||other",1)
+    // One exact runtime index as before; the range now writes a zero
+    // private struct through the map place rather than reading comma-ok.
+    // No composite producer or second index masks the projected store.
+    write:=strings.Replace(renamed("MapWrite"),
+        "for _,id:=range h.IDs{if _,found:=keys[id];found{return true}}",
+        "var empty struct{}; for _,id:=range h.IDs{keys[id]=empty; return true}",1)
+    wide:=strings.ReplaceAll(strings.ReplaceAll(renamed("WideSearch"),"SearchTable","WideTable"),"uint32","uint64")
+    method:=`package base
+import (
+    "slices"
+    "example.test/base/record"
+)
+type SearchTable struct{ Flag bool; IDs []uint32; Other []record.Item }
+type WideTable struct{ Flag bool; IDs []uint64; Other []record.Item }
+`+positive+explicit+derived+duplicate+write+wide
     value:=`package record
 type Item struct{ Key uint32; Weight uint16 }
 `
     workspace,e:=filepath.EvalSymlinks(t.TempDir());if e!=nil{t.Fatal(e)}
     oldArgs:=os.Args;defer func(){os.Args=oldArgs}()
-    for _,tc:=range []struct{name,root string;accept bool}{
-        {"valid","SearchTable.Contains",true},
-        {"derived","SearchTable.DerivedTarget",false},
-        {"duplicate","SearchTable.DuplicateSearch",false},
-        {"write","SearchTable.MapWrite",false},
-        {"wide","WideTable.WideSearch",false},
+    for _,tc:=range []struct{name,root string;accept bool;call,reason string}{
+        {"valid","SearchTable.Contains",true,inferredCall,""},
+        {"explicit","SearchTable.Explicit",true,explicitCall,""},
+        {"derived","SearchTable.DerivedTarget",false,"","second operand is not exact checked scalar formal"},
+        {"duplicate","SearchTable.DuplicateSearch",false,"","different exact private bool method and checked one opaque call"},
+        {"write","SearchTable.MapWrite",false,"","method acquired nonlocal or projected mutation"},
+        {"wide","WideTable.WideSearch",false,"","exact checked uint32/map[uint32]struct{} to bool method ABI"},
     }{t.Run(tc.name,func(t *testing.T){
         app:=archiveTestMakeFixture(t,archiveTestVariation{base:archiveTestBase,main:archiveTestMain,
             baseMembers:[]archiveTestMember{{"fragment_search_method.go",method},{"record/value.go",value}}})
@@ -96,11 +90,8 @@ type Item struct{ Key uint32; Weight uint16 }
         if observation==nil||observation.Receipt!=nil||observation.MethodReceipt!=nil{t.Fatal("search method was treated as unrelated fragment profile")}
         r:=observation.SearchMethodReceipt
         if !tc.accept{
-            if r!=nil||observation.Status=="fragment_rendered"{t.Fatalf("adjacent method acquired private search authority: %+v",observation)}
-            // Refusal precision to be attached to actual measured stage:
-            // derived/wide/duplicate should remain verified local IR;
-            // map write may be refused earlier by source or exact stores.
-            if tc.name!="write"&&local.Status!="local_ir_checked"{t.Fatalf("adjacent search did not reach intended local proof: %+v",local)}
+            if r!=nil||observation.Status!="refused"||!strings.Contains(observation.Failure,tc.reason)||
+                local.Status!="local_ir_checked"{t.Fatalf("adjacent checked method did not reach its exact private refusal %q: %+v local=%+v",tc.reason,observation,local)}
             return
         }
         if local.Status!="local_ir_checked"||local.StartupExpanded||local.EmissionAuthority||
@@ -124,7 +115,7 @@ type Item struct{ Key uint32; Weight uint16 }
         if stock.Function!="slices.BinarySearch"||stock.Instance!=local.Calls[0].Instance||
             len(stock.TypeArguments)!=2||stock.TypeArguments[0]!="[]uint32"||stock.TypeArguments[1]!="uint32"||
             stock.ReceiverField!="IDs"||stock.ScalarFormal!="target"||
-            stock.SourceSHA256!=externalSHA([]byte("slices.BinarySearch(h.IDs,target)"))||
+            stock.SourceSHA256!=externalSHA([]byte(tc.call))||
             stock.GoVersion!="go1.26.3"||len(stock.SlicesSources)!=5||len(stock.CmpSources)!=1||
             stock.GoLicenseSHA256!=externalSHA(typedIRSlicesEqualLicense){
             t.Fatalf("different actual source/stock private search receipt: %+v",stock)
