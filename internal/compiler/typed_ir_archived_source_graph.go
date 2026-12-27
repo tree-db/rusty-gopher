@@ -528,7 +528,7 @@ func checkTypedIRArchivedSourceGraphWithModuleLimit(root string,profile typedIRG
 		return nil, fmt.Errorf("local archived graph source manifest not exact")
 	}
 	if admission!=nil&&admission.DiagnosticLocalFragment{
-		admission.DiagnosticCheckedSource=typedIRArchiveDiagnosticCheckSourceWithCensus(root,profile,rows,source,planned,direct,pin,result.capturedModules,failedModules,main,admission.DiagnosticCensusOnly,admission.DiagnosticFocus,admission.DiagnosticLocalBody,true)
+		admission.DiagnosticCheckedSource=typedIRArchiveDiagnosticCheckSourceWithCensus(root,profile,rows,source,planned,direct,pin,result.capturedModules,failedModules,main,admission.DiagnosticCensusOnly,admission.DiagnosticFocus,admission.DiagnosticLocalBody,true,admission.DiagnosticLocalFragmentAppendProfile)
 		admission.DiagnosticFragmentOnlyStop=true
 		return nil,fmt.Errorf("explicit focused local fragment report-only observation; normal source preflight complete")
 	}

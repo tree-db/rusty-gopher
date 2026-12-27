@@ -10,7 +10,7 @@ import (
     "testing"
 )
 
-// Actual selected checked source, report-only; no execution or renderer.
+// Actual selected checked source and explicit private fragment report-only; no execution.
 // The only new lexical authority is an immutable same-file package
 // array-length constant and the exact canonical stock method value.
 func TestTypedIRFocusedEndianAppendLocalReportOnly(t *testing.T){
@@ -56,6 +56,7 @@ func UnenteredSourceOnlyBoundary() {}
         {"parenthesized","Parenthesized",true,false,4,"Extent","LittleEndian","PutUint32",""},
         {"no_emission","JoinBytes",true,true,4,"Extent","LittleEndian","PutUint32",""},
         {"heap_little32","JoinBytes",true,true,4,"Extent","LittleEndian","PutUint32",""},
+        {"heap_clean","JoinBytes",true,true,4,"Extent","LittleEndian","PutUint32",""},
         {"heap_big16","Big16",true,true,2,"SmallExtent","BigEndian","PutUint16",""},
         {"heap_derived","Derived",false,true,0,"","","","stock scalar is not exact original trailer length conversion"},
         {"derived","Derived",false,false,0,"","","","stock scalar is not exact original trailer length conversion"},
@@ -65,8 +66,11 @@ func UnenteredSourceOnlyBoundary() {}
         {"nonspread","NonSpread",false,false,0,"","","","different exact first variadic byte append"},
         {"pointer","PointerReceiver",false,false,0,"","","","stock value is not a canonical qualified owner"},
     }{t.Run(tc.name,func(t *testing.T){
+        clean:=tc.name=="heap_clean"
+        fixture:=file
+        if clean{fixture=strings.Replace(fixture,"//go:noinline\n","",1)}
         app:=archiveTestMakeFixture(t,archiveTestVariation{base:archiveTestBase,main:archiveTestMain,
-            baseMembers:[]archiveTestMember{{"fragment_endian_append.go",file}}})
+            baseMembers:[]archiveTestMember{{"fragment_endian_append.go",fixture}}})
         out,diag:=filepath.Join(workspace,tc.name),filepath.Join(workspace,tc.name+".json")
         id:="go.func/v1:example.test/base#"+tc.root
         os.Args=[]string{"go2rust","translate","--backend","typed-ir","--source",app,"--package",".","--tests","omit","--postprocess","none","--out",out,
@@ -81,8 +85,10 @@ func UnenteredSourceOnlyBoundary() {}
         if e=log.Close();e!=nil{t.Fatal(e)}
         raw,e:=os.ReadFile(filepath.Join(workspace,tc.name+".stderr"));if e!=nil{t.Fatal(e)}
         var reject Reject
+        reason:="unproved selected source directive"
+        if clean{reason="explicit focused local fragment report-only observation; normal source preflight complete"}
         if code!=2||json.Unmarshal(raw,&reject)!=nil||reject.Code!="typed-ir-source"||
-            !strings.Contains(reject.Detail,"unproved selected source directive"){
+            !strings.Contains(reject.Detail,reason){
             t.Fatalf("different report-only source result: %d %s",code,raw)
         }
         if _,e=os.Lstat(out);!os.IsNotExist(e){t.Fatal("focused endian append emitted ordinary output")}
@@ -91,7 +97,7 @@ func UnenteredSourceOnlyBoundary() {}
         if e=json.Unmarshal(raw,&report);e!=nil{t.Fatal(e)}
         a:=report.ArchiveAdmission
         if report.GraphState!="not_built"||len(report.Functions)!=0||len(report.OverrideCandidates)!=0||report.Emission!=nil||
-            a==nil||!a.Complete||a.TypecheckStarted||a.NormalFailure!=reject.Detail||a.DiagnosticCheckedSource==nil||!a.DiagnosticCheckedSource.Complete{
+            a==nil||!a.Complete||a.TypecheckStarted||a.DiagnosticFragmentOnlyStop!=clean||a.NormalFailure!=reject.Detail||a.DiagnosticCheckedSource==nil||!a.DiagnosticCheckedSource.Complete{
             t.Fatal("different report-only checked-source/ordinary graph distinction")
         }
         focus:=a.DiagnosticCheckedSource.FocusedSourceCalls
