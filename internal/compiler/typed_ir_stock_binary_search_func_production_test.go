@@ -20,10 +20,18 @@ func compare(e Entry,target Needle)int{
     if e.Code>int32(target){return 1}
     return 0
 }
+func alternate(e Entry,target Needle)int{
+    trace=trace*37+e.Mark
+    if e.Code<int32(target){return -1}
+    if e.Code>int32(target){return 1}
+    return 0
+}
 func direct(data Entries,target Needle){
     i,b:=slices.BinarySearchFunc(data,target,compare)
     println(i,b,trace)
     slices.BinarySearchFunc(data,target,compare)
+    j,c:=slices.BinarySearchFunc(data,target,alternate)
+    println(j,c,trace)
 }
 func local(data []Entry,target int64){
     cmp:=func(e Entry,target int64)int{
@@ -65,6 +73,7 @@ func TestTypedIRStockHeterogeneousBinarySearchFuncActualSource(t *testing.T){
     for _,dep:=range source.Type.Imports(){if dep.Path()=="slices"{actual=dep}}
     if actual==nil||stock.sorts.owner!=actual{t.Fatal("different actual canonical slices owner")}
     live,discard,named,local:=0,0,0,0
+    swapped:=0
     for f,sites:=range stock.sorts.callbackSites{
         frame:=stock.sorts.callbackFrames[f]
         for span,site:=range sites{
@@ -91,6 +100,36 @@ func TestTypedIRStockHeterogeneousBinarySearchFuncActualSource(t *testing.T){
             _,rejected:=wrongFrame.check(stock,c,*call)
             *constructor=old
             if rejected==nil{t.Fatal("zero comparator constructor granted")}
+            // The actual constructor's own IR type and checked
+            // expression span are both required, not merely its value
+            // table type or another local function with that signature.
+            constructor.Type=c.params[0]
+            wrongFrame,buildErr=typedIRSlicesSearchFuncFrameIndex(p,f)
+            if buildErr!=nil{*constructor=old;t.Fatal(buildErr)}
+            _,rejected=wrongFrame.check(stock,c,*call)
+            *constructor=old
+            if rejected==nil{t.Fatal("wrong comparator constructor IR type granted")}
+            constructor.Span=call.Span
+            wrongFrame,buildErr=typedIRSlicesSearchFuncFrameIndex(p,f)
+            if buildErr!=nil{*constructor=old;t.Fatal(buildErr)}
+            _,rejected=wrongFrame.check(stock,c,*call)
+            *constructor=old
+            if rejected==nil{t.Fatal("wrong comparator constructor source span granted")}
+            if constructor.Op==IRFuncRef{
+                for _,otherSite:=range sites{
+                    other:=frame.at(otherSite.constructor)
+                    if other==nil||other.Op!=IRFuncRef||other.Symbol==constructor.Symbol{continue}
+                    if !typedIRSlicesSameType(p,other.Type,constructor.Type){continue}
+                    constructor.Symbol,constructor.Instance=other.Symbol,other.Instance
+                    wrongFrame,buildErr=typedIRSlicesSearchFuncFrameIndex(p,f)
+                    if buildErr!=nil{*constructor=old;t.Fatal(buildErr)}
+                    _,rejected=wrongFrame.check(stock,c,*call)
+                    *constructor=old
+                    if rejected==nil{t.Fatal("alternate same-signature comparator source granted")}
+                    swapped++
+                    break
+                }
+            }
             if site.symbol!=0{
                 store:=frame.at(site.store)
                 if store==nil{t.Fatal("missing actual local comparator store")}
@@ -108,10 +147,37 @@ func TestTypedIRStockHeterogeneousBinarySearchFuncActualSource(t *testing.T){
                 _,rejected=wrongFrame.check(stock,c,*altered)
                 block.Instrs=prior
                 if rejected==nil{t.Fatal("multiply initialized comparator slot granted")}
+                // A second symbol-only declaration after initialization
+                // can reset the slot; it is not part of Places.
+                declaration:=frame.at(site.declare)
+                if declaration==nil{t.Fatal("missing actual local comparator declaration")}
+                reset:=append([]IRInstr(nil),prior[:site.store.index+1]...)
+                reset=append(reset,*declaration)
+                reset=append(reset,prior[site.store.index+1:]...)
+                block.Instrs=reset
+                wrongFrame,buildErr=typedIRSlicesSearchFuncFrameIndex(p,f)
+                if buildErr!=nil{block.Instrs=prior;t.Fatal(buildErr)}
+                altered=wrongFrame.at(wrongFrame.calls[span])
+                if altered==nil{block.Instrs=prior;t.Fatal("missing actual reset callback site")}
+                _,rejected=wrongFrame.check(stock,c,*altered)
+                block.Instrs=prior
+                if rejected==nil{t.Fatal("symbol-only callback reset granted")}
+                // A malformed derived place rooted at that function
+                // slot cannot be silently ignored by the place census.
+                places:=f.Places
+                derived:=f.Places[site.loadPlace]
+                derived.ID=IRPlaceID(len(places))
+                derived.Parent=site.loadPlace
+                f.Places=append(append([]IRPlace(nil),places...),derived)
+                wrongFrame,buildErr=typedIRSlicesSearchFuncFrameIndex(p,f)
+                if buildErr!=nil{f.Places=places;t.Fatal(buildErr)}
+                _,rejected=wrongFrame.check(stock,c,*call)
+                f.Places=places
+                if rejected==nil{t.Fatal("derived callback slot place granted")}
             }
         }
     }
-    if live!=2||discard!=1||named!=2||local!=1{t.Fatal("different actual heterogeneous comparator census",live,discard,named,local)}
+    if live!=3||discard!=1||named!=3||local!=1||swapped!=3{t.Fatal("different actual heterogeneous comparator census",live,discard,named,local,swapped)}
     if err:=stock.sorts.recheck(stock);err!=nil{t.Fatal("different final actual heterogeneous site proof",err)}
     out:=filepath.Join(t.TempDir(),"generated")
     if status:=runTypedIR(dir,".",out,"none","","omit");status!=0{t.Fatal("actual heterogeneous source emission",status)}

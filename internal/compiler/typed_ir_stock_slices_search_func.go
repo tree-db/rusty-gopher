@@ -2,6 +2,8 @@ package compiler
 
 import (
     "fmt"
+    "go/ast"
+    "go/token"
     "go/types"
 )
 
@@ -10,7 +12,7 @@ import (
 // The already checked ordinary callable runtime is reused only for an
 // actual, source-bound local function or capture-free closure.
 type typedIRSlicesSearchFuncLoc struct{block,index int}
-type typedIRSlicesSearchFuncSlot struct{store typedIRSlicesSearchFuncLoc; stores int; invalid bool}
+type typedIRSlicesSearchFuncSlot struct{declare,store typedIRSlicesSearchFuncLoc; declarations,stores int; invalid bool}
 type typedIRSlicesSearchFuncFrame struct{
     program *IRProgram
     function *IRFunction
@@ -18,25 +20,77 @@ type typedIRSlicesSearchFuncFrame struct{
     calls map[IRSpan]typedIRSlicesSearchFuncLoc
     slots map[IRSymbolID]typedIRSlicesSearchFuncSlot
     local,captured map[IRSymbolID]bool
+    sourceCalls map[IRSpan]*ast.CallExpr
+    sourceAssignments map[IRSpan]*ast.AssignStmt
 }
 type typedIRSlicesSearchFuncSite struct{
-    call,load,store,constructor typedIRSlicesSearchFuncLoc
+    call,load,declare,store,constructor typedIRSlicesSearchFuncLoc
     symbol,callSymbol,constructorSymbol IRSymbolID
     callInstance,constructorInstance IRInstanceID
     constructorClosure IRClosureID
     signature IRTypeID
     constructorValue IRValueID
     loadPlace,storePlace IRPlaceID
+    sourceCall *ast.CallExpr
+    sourceComparator ast.Expr
+    sourceInitializer *ast.AssignStmt
     inputs [3]IRValueID
     results [2]IRValueID
     count int
 }
 func typedIRSlicesSearchFuncFrameIndex(p *IRProgram,f *IRFunction)(*typedIRSlicesSearchFuncFrame,error){
     if p==nil||f==nil||p.Function(f.Symbol)!=f{return nil,fmt.Errorf("missing actual BinarySearchFunc frame")}
-    frame:=&typedIRSlicesSearchFuncFrame{program:p,function:f,producers:map[IRValueID]typedIRSlicesSearchFuncLoc{},calls:map[IRSpan]typedIRSlicesSearchFuncLoc{},slots:map[IRSymbolID]typedIRSlicesSearchFuncSlot{},local:map[IRSymbolID]bool{},captured:map[IRSymbolID]bool{}}
+    frame:=&typedIRSlicesSearchFuncFrame{program:p,function:f,producers:map[IRValueID]typedIRSlicesSearchFuncLoc{},calls:map[IRSpan]typedIRSlicesSearchFuncLoc{},slots:map[IRSymbolID]typedIRSlicesSearchFuncSlot{},local:map[IRSymbolID]bool{},captured:map[IRSymbolID]bool{},sourceCalls:map[IRSpan]*ast.CallExpr{},sourceAssignments:map[IRSpan]*ast.AssignStmt{}}
     for _,id:=range f.Locals{frame.local[id]=true}
     for _,id:=range f.CapturedCells{frame.captured[id]=true}
     for _,id:=range f.Captures{frame.captured[id]=true}
+    if f.Body==nil||f.Decl==nil||f.Closure!=0||f.Decl.Body!=f.Body{
+        return nil,fmt.Errorf("stock BinarySearchFunc needs an actual ordinary source caller body")
+    }
+    var sourceErr error
+    ast.Inspect(f.Body,func(node ast.Node)bool{
+        if sourceErr!=nil{return false}
+        switch x:=node.(type){
+        case *ast.FuncLit:return false // own separately lowered comparator body
+        case *ast.CallExpr:
+            span,ok:=frame.sourceSpan(x);if !ok{sourceErr=fmt.Errorf("different actual callback call source span");return false}
+            if _,exists:=frame.sourceCalls[span];exists{sourceErr=fmt.Errorf("duplicate actual source call span");return false}
+            frame.sourceCalls[span]=x
+        case *ast.AssignStmt:
+            span,ok:=frame.sourceSpan(x);if !ok{sourceErr=fmt.Errorf("different actual callback assignment source span");return false}
+            if _,exists:=frame.sourceAssignments[span];exists{sourceErr=fmt.Errorf("duplicate actual source assignment span");return false}
+            frame.sourceAssignments[span]=x
+        }
+        return true
+    })
+    if sourceErr!=nil{return nil,sourceErr}
+    // Index every actual place, including a derived parent ancestry.
+    // A callback slot must be only a canonical bare symbol place.
+    roots:=map[IRPlaceID]IRSymbolID{}
+    visiting:=map[IRPlaceID]bool{}
+    var rootSymbol func(IRPlaceID)(IRSymbolID,error)
+    rootSymbol=func(id IRPlaceID)(IRSymbolID,error){
+        if id==0{return 0,nil}
+        if sym,ok:=roots[id];ok{return sym,nil}
+        if int(id)>=len(f.Places)||visiting[id]{return 0,fmt.Errorf("invalid actual BinarySearchFunc place ancestry")}
+        visiting[id]=true
+        place:=f.Places[id]
+        if place.ID!=id{return 0,fmt.Errorf("different actual callback place identity")}
+        parent,err:=rootSymbol(place.Parent)
+        if err!=nil{return 0,err}
+        if parent!=0{
+            summary:=frame.slots[parent];summary.invalid=true;frame.slots[parent]=summary
+        }
+        if place.Symbol!=0{
+            if place.Kind!=IRPlaceSymbol||place.Parent!=0||place.Base!=0||place.Index!=0||len(place.Field)!=0{
+                summary:=frame.slots[place.Symbol];summary.invalid=true;frame.slots[place.Symbol]=summary
+            }
+            roots[id]=place.Symbol
+        }else{roots[id]=parent}
+        delete(visiting,id)
+        return roots[id],nil
+    }
+    for j:=1;j<len(f.Places);j++{if _,err:=rootSymbol(IRPlaceID(j));err!=nil{return nil,err}}
     for bi:=1;bi<len(f.Blocks);bi++{
         block:=&f.Blocks[bi]
         if block.ID!=IRBlockID(bi){return nil,fmt.Errorf("different actual BinarySearchFunc frame block")}
@@ -53,25 +107,58 @@ func typedIRSlicesSearchFuncFrameIndex(p *IRProgram,f *IRFunction)(*typedIRSlice
                     frame.calls[i.Span]=loc
                 }
             }
+            // IRDeclare (and any other symbol-only operation) is
+            // part of the whole slot census, not a place-use exception.
+            if i.Symbol!=0&&frame.local[i.Symbol]{
+                summary:=frame.slots[i.Symbol]
+                if i.Op==IRDeclare{
+                    summary.declarations++;summary.declare=loc
+                    if !typedIRSlicesSearchFuncPureSlotOp(p,f,&i,i.Symbol,0){summary.invalid=true}
+                }else{summary.invalid=true}
+                frame.slots[i.Symbol]=summary
+            }
             seen:=map[IRSymbolID]bool{}
             for _,placeID:=range i.Places{
                 if placeID==0||int(placeID)>=len(f.Places){return nil,fmt.Errorf("invalid actual BinarySearchFunc frame place")}
-                place:=f.Places[placeID]
-                if place.Kind!=IRPlaceSymbol||place.Symbol==0{continue}
-                if !seen[place.Symbol]{
-                    summary:=frame.slots[place.Symbol]
-                    switch i.Op{
-                    case IRLoad,IRDeclare:
-                    case IRStore:summary.stores++;summary.store=loc
-                    default:summary.invalid=true
-                    }
-                    frame.slots[place.Symbol]=summary
-                    seen[place.Symbol]=true
-                }
+                symbol:=roots[placeID]
+                if symbol==0||seen[symbol]{continue}
+                summary:=frame.slots[symbol]
+                if !typedIRSlicesSearchFuncPureSlotOp(p,f,&i,symbol,placeID){summary.invalid=true}
+                if i.Op==IRStore{summary.stores++;summary.store=loc}
+                frame.slots[symbol]=summary
+                seen[symbol]=true
             }
         }
     }
     return frame,nil
+}
+// Exact pure declaration/load/store forms for the slot. All other
+// symbol or place uses fail the nonnil receipt.
+func typedIRSlicesSearchFuncPureSlotOp(p *IRProgram,f *IRFunction,i *IRInstr,symbol IRSymbolID,placeID IRPlaceID)bool{
+    if symbol==0||int(symbol)>=len(p.Symbols)||i==nil||i.Instance!=0||i.Callee!=0||i.Closure!=0||i.Receiver!=IRReceiverNone||i.DeclaringReceiver!=0||len(i.FieldPath)!=0||i.Spread||i.Ellipsis||i.Token!=0||i.Constant!=nil||i.BoundMask!=0||len(i.CompositeKeys)!=0||len(i.SelectCases)!=0||i.SelectDefault||i.Index!=0{return false}
+    ty:=p.Symbols[symbol].Type
+    if i.Op==IRDeclare{return placeID==0&&i.Symbol==symbol&&len(i.Inputs)==0&&len(i.Results)==0&&len(i.Places)==0&&typedIRSlicesSameType(p,i.Type,ty)}
+    if placeID==0||int(placeID)>=len(f.Places)||i.Symbol!=0||len(i.Places)!=1||i.Places[0]!=placeID{return false}
+    place:=f.Places[placeID]
+    if place.ID!=placeID||place.Kind!=IRPlaceSymbol||place.Symbol!=symbol||place.Parent!=0||place.Base!=0||place.Index!=0||len(place.Field)!=0||!typedIRSlicesSameType(p,place.Type,ty){return false}
+    switch i.Op{
+    case IRLoad:
+        if len(i.Inputs)!=0||len(i.Results)!=1||!typedIRSlicesSameType(p,i.Type,ty){return false}
+        actual,err:=typedIRSlicesValueType(f,i.Results[0]);return err==nil&&typedIRSlicesSameType(p,actual,ty)
+    case IRStore:
+        if len(i.Inputs)!=1||len(i.Results)!=0||i.Type!=0{return false}
+        actual,err:=typedIRSlicesValueType(f,i.Inputs[0]);return err==nil&&typedIRSlicesSameType(p,actual,ty)
+    }
+    return false
+}
+func(frame *typedIRSlicesSearchFuncFrame) sourceSpan(n ast.Node)(IRSpan,bool){
+    p,f:=frame.program,frame.function
+    if n==nil||p==nil||p.Compiler==nil||p.Compiler.fs==nil||f==nil||f.File==0||int(f.File)>=len(p.Files){return IRSpan{},false}
+    file:=p.Files[f.File]
+    if file.ID!=f.File||file.AST==nil||file.Package!=f.Package{return IRSpan{},false}
+    tf:=p.Compiler.fs.File(file.AST.Pos())
+    if tf==nil||p.Compiler.fs.File(n.Pos())!=tf||p.Compiler.fs.File(n.End())!=tf||n.Pos()<file.AST.Pos()||n.End()>file.AST.End(){return IRSpan{},false}
+    return IRSpan{File:f.File,Start:tf.Offset(n.Pos()),End:tf.Offset(n.End())},true
 }
 func(frame *typedIRSlicesSearchFuncFrame) at(loc typedIRSlicesSearchFuncLoc)*IRInstr{
     if frame==nil||frame.function==nil||loc.block<=0||loc.block>=len(frame.function.Blocks){return nil}
@@ -153,16 +240,19 @@ func typedIRSlicesBinarySearchFuncActual(s *preparedTypedIRStock,i IRInstr,fn *t
     return out,nil
 }
 
-func(frame *typedIRSlicesSearchFuncFrame) constructor(s *preparedTypedIRStock,c typedIRSlicesSortCall,i *IRInstr)error{
+func(frame *typedIRSlicesSearchFuncFrame) constructor(s *preparedTypedIRStock,c typedIRSlicesSortCall,i *IRInstr,expr ast.Expr)error{
     p:=frame.program
     if i==nil||i.Symbol==0||int(i.Symbol)>=len(p.Symbols)||i.Instance==0||i.Callee!=0||i.Receiver!=IRReceiverNone||
         len(i.Inputs)!=0||len(i.Places)!=0||len(i.Results)!=1||p.Symbols[i.Symbol].External||i.DeclaringReceiver!=0||len(i.FieldPath)!=0||i.Spread||i.Ellipsis||i.Token!=0||i.Constant!=nil||i.BoundMask!=0||len(i.CompositeKeys)!=0||len(i.SelectCases)!=0||i.SelectDefault||i.Index!=0{
         return fmt.Errorf("stock BinarySearchFunc requires an actual nonnil local comparator constructor")
     }
     actualType,err:=typedIRSlicesValueType(frame.function,i.Results[0])
-    if err!=nil||!typedIRSlicesSameType(p,actualType,c.callback){return fmt.Errorf("different actual callback constructor result type")}
+    if err!=nil||!typedIRSlicesSameType(p,actualType,c.callback)||!typedIRSlicesSameType(p,i.Type,c.callback){return fmt.Errorf("different actual callback constructor result type")}
+    span,ok:=frame.sourceSpan(expr)
+    ref,resolved:=s.bindings.Graph.Resolve(frame.function.Instance,expr)
+    if !ok||span!=i.Span||!resolved||ref.ReceiverMode!=typedIRNoReceiver||ref.Signature==nil||!types.Identical(ref.Signature,typedIRStockCallableSignature(p.Types[c.callback].Go)){return fmt.Errorf("different actual checked BinarySearchFunc comparator constructor source")}
     target:=p.Function(i.Symbol)
-    if target==nil||target.Symbol!=i.Symbol||target.Instance!=i.Instance||target.ManualAdapter!=0||target.Body==nil||
+    if target==nil||target.Symbol!=i.Symbol||target.Instance!=i.Instance||target.ManualAdapter!=0||target.Body==nil||target.InitOwner||target.Receiver!=0||
         !typedIRSlicesSameType(p,target.Signature,c.callback)||len(target.Captures)!=0{
         return fmt.Errorf("different actual local BinarySearchFunc comparator function")
     }
@@ -170,13 +260,13 @@ func(frame *typedIRSlicesSearchFuncFrame) constructor(s *preparedTypedIRStock,c 
     case IRFuncRef:
         obj,ok:=p.Symbols[i.Symbol].Object.(*types.Func)
         inst:=s.bindings.Graph.Instance(i.Instance)
-        if i.Closure!=0||target.Closure!=0||!ok||inst==nil||inst.External||inst.Origin!=obj||inst.Decl!=target.Decl||
-            s.bindings.functions[i.Instance]!=i.Symbol||target.Decl==nil||inst.Package!=p.SourcePackage(target.Package){
+        if i.Closure!=0||target.Closure!=0||!ok||ref.Kind!=typedIRDirectFunction||ref.Origin!=obj||ref.Instance!=i.Instance||inst==nil||inst.External||inst.Origin!=obj||inst.Decl!=target.Decl||
+            s.bindings.functions[i.Instance]!=i.Symbol||target.Decl==nil||target.Decl.Recv!=nil||target.Decl.Body!=target.Body||inst.Package!=p.SourcePackage(target.Package){
             return fmt.Errorf("different actual local BinarySearchFunc function reference")
         }
     case IRMakeClosure:
         closure:=s.bindings.Graph.Closure(i.Closure)
-        if i.Closure==0||target.Closure!=i.Closure||closure==nil||closure.Instance!=i.Instance||closure.Literal==nil||closure.Range!=nil||
+        if i.Closure==0||target.Closure!=i.Closure||ref.Kind!=typedIRClosureValue||ref.Closure!=i.Closure||closure==nil||closure.Instance!=i.Instance||closure.Literal==nil||closure.Literal!=ast.Unparen(expr)||closure.Range!=nil||
             len(closure.Captures)!=0||target.Body!=closure.Literal.Body||s.bindings.closures[i.Closure]!=i.Symbol||closure.Package!=p.SourcePackage(target.Package){
             return fmt.Errorf("stock BinarySearchFunc needs its actual capture-free local closure")
         }
@@ -192,6 +282,17 @@ func(frame *typedIRSlicesSearchFuncFrame) check(s *preparedTypedIRStock,c typedI
         len(i.Inputs)!=3||(len(i.Results)!=0&&len(i.Results)!=2){
         return result,fmt.Errorf("stock BinarySearchFunc requires its actual direct checked comparator call")
     }
+    sourceCall:=frame.sourceCalls[i.Span]
+    instance:=s.bindings.Graph.Instance(f.Instance)
+    if sourceCall==nil||sourceCall.Ellipsis.IsValid()||len(sourceCall.Args)!=3||instance==nil||instance.External||instance.Decl!=f.Decl||instance.Package!=p.SourcePackage(f.Package)||s.bindings.functions[f.Instance]!=f.Symbol{
+        return result,fmt.Errorf("different actual checked BinarySearchFunc source caller")
+    }
+    sourceRef,resolved:=s.bindings.Graph.Resolve(f.Instance,sourceCall.Fun)
+    if !resolved||sourceRef.Kind!=typedIRDirectFunction||sourceRef.Origin!=c.origin||sourceRef.Instance!=c.instance||sourceRef.ReceiverMode!=typedIRNoReceiver||
+        sourceRef.Signature==nil||!types.Identical(sourceRef.Signature,typedIRStockCallableSignature(p.Types[c.signature].Go)){
+        return result,fmt.Errorf("different actual checked BinarySearchFunc source call identity")
+    }
+    result.sourceCall,result.sourceComparator=sourceCall,sourceCall.Args[2]
     loc,ok:=frame.calls[i.Span]
     live:=frame.at(loc)
     if !ok||live==nil||live.Op!=IRCall||live.Symbol!=i.Symbol||live.Instance!=i.Instance||len(live.Inputs)!=3||len(live.Results)!=len(i.Results)||
@@ -216,6 +317,7 @@ func(frame *typedIRSlicesSearchFuncFrame) check(s *preparedTypedIRStock,c typedI
     prod,callback,err:=frame.producer(i.Inputs[2],loc)
     if err!=nil{return result,err}
     ctorLoc,ctor:=prod,callback
+    comparatorExpr:=sourceCall.Args[2]
     if callback.Op==IRLoad{
         if len(callback.Places)!=1||callback.Places[0]==0||int(callback.Places[0])>=len(f.Places){return result,fmt.Errorf("different actual BinarySearchFunc callback load")}
         place:=f.Places[callback.Places[0]]
@@ -227,20 +329,35 @@ func(frame *typedIRSlicesSearchFuncFrame) check(s *preparedTypedIRStock,c typedI
         source:=p.SourcePackage(f.Package)
         if !ok||source==nil||variable.Pkg()!=source.Type||!frame.local[symbol]||s.bindings.locals[f.Instance][variable]!=symbol{return result,fmt.Errorf("different actual local BinarySearchFunc callback slot")}
         if frame.captured[symbol]||s.bindings.Graph.CapturedCell(f.Instance,variable){return result,fmt.Errorf("stock BinarySearchFunc callback slot must not be captured")}
+        arg,ok:=ast.Unparen(comparatorExpr).(*ast.Ident)
+        argSpan,spanOK:=frame.sourceSpan(comparatorExpr)
+        if !ok||!spanOK||argSpan!=callback.Span||source.Info==nil||source.Info.Uses[arg]!=variable{
+            return result,fmt.Errorf("different actual source use of BinarySearchFunc callback slot")
+        }
         slot:=frame.slots[symbol]
-        if slot.invalid||slot.stores!=1{return result,fmt.Errorf("stock BinarySearchFunc callback slot requires exactly one store and no address/capture")}
+        if slot.invalid||slot.stores!=1||slot.declarations!=1{return result,fmt.Errorf("stock BinarySearchFunc callback slot requires exactly one declaration/store and no address/capture")}
+        declare:=frame.at(slot.declare)
         storeLoc:=slot.store
         store:=frame.at(storeLoc)
+        if declare==nil||slot.declare.block!=prod.block||slot.declare.index>=storeLoc.index||!typedIRSlicesSearchFuncPureSlotOp(p,f,declare,symbol,0)||store==nil||declare.Span!=store.Span{
+            return result,fmt.Errorf("different actual BinarySearchFunc callback declaration")
+        }
+        initializer:=frame.sourceAssignments[store.Span]
+        if initializer==nil||initializer.Tok!=token.DEFINE||len(initializer.Lhs)!=1||len(initializer.Rhs)!=1{return result,fmt.Errorf("stock BinarySearchFunc needs its actual single source callback initializer")}
+        lhs,ok:=initializer.Lhs[0].(*ast.Ident)
+        if !ok||source.Info.Defs[lhs]!=variable{return result,fmt.Errorf("different actual source callback initializer object")}
+        comparatorExpr=initializer.Rhs[0]
+        result.sourceInitializer=initializer
         if store==nil||storeLoc.block!=prod.block||storeLoc.index>=prod.index||len(store.Places)!=1||len(store.Inputs)!=1||
             store.Places[0]==0||int(store.Places[0])>=len(f.Places)||f.Places[store.Places[0]].Kind!=IRPlaceSymbol||f.Places[store.Places[0]].Symbol!=symbol{
             return result,fmt.Errorf("stock BinarySearchFunc needs a unique same-block callback initialization")
         }
         ctorLoc,ctor,err=frame.producer(store.Inputs[0],storeLoc)
         if err!=nil{return result,err}
-        result.load,result.store,result.symbol=prod,storeLoc,symbol
+        result.load,result.declare,result.store,result.symbol=prod,slot.declare,storeLoc,symbol
         result.loadPlace,result.storePlace=callback.Places[0],store.Places[0]
     }
-    if err:=frame.constructor(s,c,ctor);err!=nil{return result,err}
+    if err:=frame.constructor(s,c,ctor,comparatorExpr);err!=nil{return result,err}
     result.constructor=ctorLoc
     result.constructorSymbol,result.constructorInstance,result.constructorClosure,result.constructorValue=ctor.Symbol,ctor.Instance,ctor.Closure,ctor.Results[0]
     return result,nil
