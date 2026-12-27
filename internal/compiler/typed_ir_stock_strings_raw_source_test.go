@@ -172,3 +172,52 @@ CMPB internal∕cpu·X86+const_offsetX86HasAVX2(SB), $1
         if typedIRStringsRawIndexByteAssembly([]byte(bad)){t.Fatal("unprojected native source reference admitted")}
     }
 }
+
+func TestTypedIRStringsRawProjectedConcreteTypeArguments(t *testing.T){
+    for _,tc:=range []struct{
+        name,decl,arg string
+        stock bool
+    }{
+        {"pointer","","*strings.Reader",true},
+        {"alias","type Alias = *strings.Reader","Alias",true},
+        {"phantom_nested","type Box[T any] struct{}; type Alias = *strings.Reader","Box[[]Alias]",true},
+        {"unrelated_named","type Reader struct{}; type Box[T any] struct{}","Box[[]*Reader]",false},
+    }{
+        t.Run(tc.name,func(t *testing.T){
+            source:="package main\nimport \"strings\"\nfunc marker[T any](){}\n"+tc.decl+
+                "\nfunc main(){marker["+tc.arg+"]();println(strings.HasPrefix(\"yz\",\"y\"))}\n"
+            p,b,actual:=typedIRStringsRawSourceTestProgram(t,source)
+            markers:=0
+            for _,instance:=range b.Graph.instances{
+                if instance==nil||instance.Origin==nil||instance.Origin.Name()!="marker"{continue}
+                markers++
+                if len(instance.Args)!=1{t.Fatal("missing actual otherwise-unused concrete type argument",instance.Args)}
+                if got:=typedIRStringsRawContainsStockType(instance.Args[0],actual,map[types.Type]bool{});got!=tc.stock{
+                    t.Fatal("different actual graph type dependency",instance.Args[0],got,tc.stock)
+                }
+            }
+            if markers!=1{t.Fatal("different actual phantom concrete instance census",markers)}
+            receipt,err:=authenticateTypedIRStringsRawSource(p,b,actual)
+            if tc.stock{
+                if receipt!=nil||err==nil||!strings.Contains(err.Error(),"unprojected selected strings graph type argument"){
+                    t.Fatal("hidden stock graph type argument acquired raw-only source receipt",err)
+                }
+            }else if err!=nil||receipt==nil||len(receipt.sites)!=1{
+                t.Fatal("unrelated local type argument lost actual raw source receipt",err)
+            }
+        })
+    }
+}
+
+func TestTypedIRStringsRawProjectedRecursiveTypeWalk(t *testing.T){
+    fs:=token.NewFileSet()
+    file,err:=parser.ParseFile(fs,"cycle.go","package cycle; type Loop struct{Next *Loop}",parser.SkipObjectResolution)
+    if err!=nil{t.Fatal(err)}
+    conf:=types.Config{}
+    pkg,err:=conf.Check("example.invalid/raw-strings-cycle",fs,[]*ast.File{file},nil)
+    if err!=nil{t.Fatal(err)}
+    loop:=pkg.Scope().Lookup("Loop").Type()
+    if typedIRStringsRawContainsStockType(loop,types.NewPackage("strings","strings"),map[types.Type]bool{}){
+        t.Fatal("unrelated recursive local type acquired a stock type dependency")
+    }
+}

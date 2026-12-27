@@ -448,6 +448,56 @@ func typedIRStringsRawMetadata(profile *typedIRStockProfile)([]string,error){
     return census,nil
 }
 
+// The checked graph can carry an otherwise-unused concrete type
+// argument even when no concrete callable signature or IR type row
+// materializes it. Follow actual type identity and structural children,
+// including alias RHS and generic arguments. Named methods are not a
+// materialized type child; interface methods are part of their type.
+func typedIRStringsRawContainsStockType(t types.Type,stock *types.Package,seen map[types.Type]bool)bool{
+    if t==nil{return false}
+    if seen[t]{return false}
+    seen[t]=true
+    visit:=func(child types.Type)bool{return typedIRStringsRawContainsStockType(child,stock,seen)}
+    args:=func(list *types.TypeList)bool{
+        if list==nil{return false}
+        for i:=0;i<list.Len();i++{if visit(list.At(i)){return true}}
+        return false
+    }
+    params:=func(list *types.TypeParamList)bool{
+        if list==nil{return false}
+        for i:=0;i<list.Len();i++{if visit(list.At(i)){return true}}
+        return false
+    }
+    switch x:=t.(type){
+    case *types.Named:
+        return x.Obj()==nil||x.Obj().Pkg()==stock||args(x.TypeArgs())||visit(x.Underlying())
+    case *types.Alias:
+        return x.Obj()==nil||x.Obj().Pkg()==stock||args(x.TypeArgs())||visit(x.Rhs())
+    case *types.Pointer:return visit(x.Elem())
+    case *types.Slice:return visit(x.Elem())
+    case *types.Array:return visit(x.Elem())
+    case *types.Map:return visit(x.Key())||visit(x.Elem())
+    case *types.Chan:return visit(x.Elem())
+    case *types.Struct:
+        for i:=0;i<x.NumFields();i++{if visit(x.Field(i).Type()){return true}}
+    case *types.Tuple:
+        for i:=0;i<x.Len();i++{if visit(x.At(i).Type()){return true}}
+    case *types.Signature:
+        if x.Recv()!=nil&&visit(x.Recv().Type()){return true}
+        return params(x.TypeParams())||params(x.RecvTypeParams())||visit(x.Params())||visit(x.Results())
+    case *types.Interface:
+        for i:=0;i<x.NumExplicitMethods();i++{if visit(x.ExplicitMethod(i).Type()){return true}}
+        for i:=0;i<x.NumEmbeddeds();i++{if visit(x.EmbeddedType(i)){return true}}
+    case *types.Union:
+        for i:=0;i<x.Len();i++{if visit(x.Term(i).Type()){return true}}
+    case *types.TypeParam:return visit(x.Constraint())
+    case *types.Basic:
+    default:
+        return true // an unrecognized concrete type shape has no receipt
+    }
+    return false
+}
+
 func authenticateTypedIRStringsRawSource(p *IRProgram,b *typedIRInstanceBindings,actual *types.Package)(*typedIRStringsRawSourceReceipt,error){
     bad:=func(reason string)(*typedIRStringsRawSourceReceipt,error){return nil,fmt.Errorf("raw strings source evidence: %s",reason)}
     if p==nil||b==nil||b.Program!=p||b.Graph==nil||p.StockProfile==nil||actual==nil||actual.Path()!="strings"||actual.Name()!="strings"||!actual.Complete()||
@@ -465,15 +515,19 @@ func authenticateTypedIRStringsRawSource(p *IRProgram,b *typedIRInstanceBindings
         }
     }
     if len(receipt.owners)==0{return bad("missing actual direct source import owner")}
-    // This proof is raw-only. Existing Reader-only operations and all
-    // other strings API/type uses are not admitted or modified here.
-    for _,row:=range p.Types{
-        switch t:=row.Go.(type){
-        case *types.Named:
-            if t.Obj()!=nil&&t.Obj().Pkg()==actual{return bad("unprojected selected strings named type")}
-        case *types.Alias:
-            if t.Obj()!=nil&&t.Obj().Pkg()==actual{return bad("unprojected selected strings alias type")}
+    // This proof is raw-only. Inspect the actual concrete graph
+    // arguments even for a phantom type parameter that never appears
+    // in a callable signature or registered IR type. The same closed
+    // structural walk covers the materialized type table.
+    seenTypes:=map[types.Type]bool{}
+    for n,instance:=range b.Graph.instances{
+        if instance==nil||instance.ID!=IRInstanceID(n+1){return bad("different actual concrete instance census")}
+        for _,arg:=range instance.Args{
+            if arg==nil||typedIRStringsRawContainsStockType(arg,actual,seenTypes){return bad("unprojected selected strings graph type argument")}
         }
+    }
+    for _,row:=range p.Types{
+        if typedIRStringsRawContainsStockType(row.Go,actual,seenTypes){return bad("unprojected selected strings materialized type")}
     }
     for _,f:=range p.Functions{
         if f==nil||f.Symbol==0||int(f.Symbol)>=len(p.Symbols)||p.Function(f.Symbol)!=f||f.Entry==0||int(f.Entry)>=len(f.Blocks){return bad("different actual source frame")}
