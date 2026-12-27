@@ -99,6 +99,31 @@ func main(){
   t.Fatal("actual independent complete physical and lexical incoming rosters must both contain the unregistered reference")
  }
  if tx.completeDirectGroups(){t.Fatal("unregistered actual second direct helper reference acquired completed literal target authority")}
+ // Keep the actual source and physical IR unchanged. Independently
+ // substitute only one test-local census at a time: the other original
+ // count must still reject the registered singleton. The doubly reduced
+ // proof-state control is intentionally artificial, validates the
+ // isolating oracle only, and is never consumed by a planner.
+ checkedObject:=source.Info.Uses[firstID]
+ lexicalRows:=census.uses[source]
+ if lexicalRows==nil||len(lexicalRows[checkedObject])!=2||len(lexical)!=2{t.Fatal("actual full lexical census cache missing")}
+ originalRefs:=tx.references[helper.Symbol]
+ originalLex:=lexicalRows[checkedObject]
+ restoreCensuses:=func(){
+  tx.references[helper.Symbol]=originalRefs
+  lexicalRows[checkedObject]=originalLex
+ }
+ defer restoreCensuses()
+ tx.references[helper.Symbol]=map[typedIRParentRegionSite]bool{site:true}
+ if tx.completeDirectGroups(){t.Fatal("unregistered checked lexical use was hidden by a reduced physical reference census")}
+ restoreCensuses()
+ lexicalRows[checkedObject]=[]*ast.Ident{firstID}
+ if tx.completeDirectGroups(){t.Fatal("unregistered actual physical reference was hidden by a reduced lexical census")}
+ tx.references[helper.Symbol]=map[typedIRParentRegionSite]bool{site:true}
+ if !tx.completeDirectGroups(){t.Fatal("isolating artificial census-pair control could not complete the registered single known site")}
+ restoreCensuses()
+ if len(tx.references[helper.Symbol])!=2||len(census.checkedUses(source,checkedObject))!=2||
+    tx.completeDirectGroups(){t.Fatal("actual complete independent rosters not restored")}
  if closures,ok:=prepareTypedIRRegionImmediateClosures(b);ok||closures!=nil{
   t.Fatal("closure stage published terminal effects despite the unregistered actual incoming helper reference")
  }

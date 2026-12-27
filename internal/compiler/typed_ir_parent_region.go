@@ -852,6 +852,85 @@ func prepareTypedIRParentRegionCandidateWithMethods(p *IRProgram,q *typedIRInter
      pos.index<0||pos.index>=len(f.Blocks[pos.block].Instrs){return IRInstr{},false}
   return f.Blocks[pos.block].Instrs[pos.index],true
  }
+ // Rejoin each independently checked real direct helper transfer and
+ // its immutable formal graph once the actual ordinary cut is known.
+ // A direct literal formation is an SSA operand, not a local load.
+ consumeFormal:=func(owner,target *IRFunction,edge *typedIRRetainedFormalTransfer,method,fromLocal bool,sites []typedIRParentRegionSite)bool{
+  if owner==nil||target==nil||edge==nil||edge.caller!=owner||edge.helper==nil||
+     edge.helper==owner||edge.helper==target||edge.group==nil||edge.graph==nil||
+     edge.group.helper!=edge.helper||edge.group.target!=target||edge.group.graph!=edge.graph||
+     edge.group.formal!=edge.formal||edge.group.argument!=edge.argument||len(edge.group.incoming)==0||
+     edge.graph.transfer!=nil||len(edge.graph.storage)==0||len(edge.graph.calls)==0||
+     len(edge.graph.calls)!=len(edge.graph.loads)||len(sites)!=len(edge.graph.calls)||
+     mixed[edge.helper]||!ordinary[edge.helper]||!ordinary[target]{return false}
+  if !method&&(target.Closure==0||len(target.Captures)+len(target.CapturedCells)!=0||
+     len(edge.group.incoming)!=1||edge.argument!=0){return false}
+   // This is the real direct helper edge, independently ordinary.
+   // The transferred function value retains its original target only
+   // at actual terminal invocations inside the private helper.
+   helper:=edge.helper;graph:=edge.graph
+   site:=typedIRParentRegionSite{owner,edge.call.block,edge.call.index}
+   direct:=calls[site]
+   load,loadOK:=physicalCallableSite(owner,edge.load);call,callOK:=physicalCallableSite(owner,edge.call)
+   if !loadOK||!callOK||len(load.Results)!=1||call.Op!=IRCall||call.Callee!=0||
+      call.Symbol!=helper.Symbol||edge.argument<0||edge.argument>=len(call.Inputs)||call.Inputs[edge.argument]!=load.Results[0]||
+      len(direct)!=1||direct[0]!=helper||methodEdges[site]!=nil||closures.edges[site]!=nil||
+      !ordinaryMethodSite(site,helper)||edge.formal==0||edge.argument>=len(helper.Params)||helper.Params[edge.argument]!=edge.formal{return false}
+   if edge.directLiteral{
+    if method||fromLocal||load.Op!=IRMakeClosure||load.Symbol!=target.Symbol||load.Closure!=target.Closure||
+       len(load.Inputs)+len(load.Places)!=0||closures.edges[typedIRParentRegionSite{owner,edge.load.block,edge.load.index}]!=target{return false}
+    node:=valueNodes[owner][load.Results[0]]
+    if mixed[owner]&&(node==0||shared[find(node)]){return false}
+   }else if !fromLocal||load.Op!=IRLoad{return false}
+   group:=edge.group
+   if group.incoming[site]!=edge{return false}
+   incoming:=formalGroups[group]
+   if incoming==nil{
+    // Shared helper storage is one checked physical graph, even
+    // when distinct sampled caller values reach that same formal.
+    // Consume that graph exactly once and still rejoin every real
+    // incoming call independently above and below.
+    incoming=map[typedIRParentRegionSite]bool{}
+    formalGroups[group]=incoming
+    helperSeen:=map[IRSymbolID]map[typedIRStaticCallablePosition]bool{}
+    for k,row:=range graph.storage{
+     if row.slot==0||ownedCallableSlots[row.slot]||len(row.loads)==0{return false}
+     if k==0{
+      zero:=typedIRStaticCallablePosition{}
+      if !row.formal||row.slot!=edge.formal||row.from!=0||row.sample!=zero||row.declaration!=zero||row.store!=zero{return false}
+     }else{
+      if row.formal||row.from==0||!helperSeen[row.from][row.sample]{return false}
+      decl,ok:=physicalCallableSite(helper,row.declaration)
+      store,storeOK:=physicalCallableSite(helper,row.store)
+      if !ok||!storeOK||decl.Op!=IRDeclare||decl.Symbol!=row.slot||store.Op!=IRStore||len(store.Places)!=1||
+         store.Places[0]==0||int(store.Places[0])>=len(helper.Places)||helper.Places[store.Places[0]].Symbol!=row.slot||
+         !ordinaryMethodSite(typedIRParentRegionSite{helper,row.declaration.block,row.declaration.index},target)||
+         !ordinaryMethodSite(typedIRParentRegionSite{helper,row.store.block,row.store.index},target){return false}
+     }
+     ownedCallableSlots[row.slot]=true
+     loads:=map[typedIRStaticCallablePosition]bool{}
+     for _,pos:=range row.loads{
+      i,ok:=physicalCallableSite(helper,pos)
+      if loads[pos]||!ok||i.Op!=IRLoad||len(i.Results)!=1||len(i.Places)!=1||i.Places[0]==0||
+         int(i.Places[0])>=len(helper.Places)||helper.Places[i.Places[0]].Symbol!=row.slot||
+         !ordinaryMethodSite(typedIRParentRegionSite{helper,pos.block,pos.index},target){return false}
+      loads[pos]=true
+     }
+     helperSeen[row.slot]=loads
+    }
+   }
+   if incoming[site]{return false};incoming[site]=true
+   for k,pos:=range graph.calls{
+    site:=typedIRParentRegionSite{helper,pos.block,pos.index}
+    call,ok:=physicalCallableSite(helper,pos);load,loadOK:=physicalCallableSite(helper,graph.loads[k])
+    if sites[k]!=site||!ordinaryMethodSite(site,target)||
+       !ok||!loadOK||call.Op!=IRCall||call.Callee==0||load.Op!=IRLoad||len(load.Results)!=1||call.Callee!=load.Results[0]{return false}
+    if method{
+     if methodEdges[site]!=target||closures.invocations[site]!=nil{return false}
+    }else if closures.invocations[site]!=target||closures.edges[site]!=target||methodEdges[site]!=nil{return false}
+   }
+  return true
+ }
  for _,receipt:=range retainedStorage{
   owner,target:=receipt.owner,receipt.target
   if owner==nil||target==nil||!ordinary[target]||receipt.slot==0||
@@ -893,67 +972,23 @@ func prepareTypedIRParentRegionCandidateWithMethods(p *IRProgram,q *typedIRInter
    if receipt.method{if methodEdges[site]!=target{return nil}}else if closures.invocations[site]!=target{return nil}
   }
   if edge:=receipt.transfer;edge!=nil{
-   // This is the real direct helper edge, independently ordinary.
-   // The transferred function value retains its original target only
-   // at actual terminal invocations inside the private helper.
-   helper:=edge.helper;graph:=edge.graph
-   site:=typedIRParentRegionSite{owner,edge.call.block,edge.call.index}
-   direct:=calls[site]
-   load,loadOK:=physicalCallableSite(owner,edge.load);call,callOK:=physicalCallableSite(owner,edge.call)
    fromLocal:=false
    for _,loads:=range seen{if loads[edge.load]{fromLocal=true}}
-   if !fromLocal||!loadOK||!callOK||load.Op!=IRLoad||len(load.Results)!=1||call.Op!=IRCall||call.Callee!=0||
-      call.Symbol!=helper.Symbol||edge.argument<0||edge.argument>=len(call.Inputs)||call.Inputs[edge.argument]!=load.Results[0]||
-      len(direct)!=1||direct[0]!=helper||methodEdges[site]!=nil||closures.edges[site]!=nil||
-      !ordinaryMethodSite(site,helper)||edge.formal==0||edge.argument>=len(helper.Params)||helper.Params[edge.argument]!=edge.formal{return nil}
-   group:=edge.group
-   if group.incoming[site]!=edge{return nil}
-   incoming:=formalGroups[group]
-   if incoming==nil{
-    // Shared helper storage is one checked physical graph, even
-    // when distinct sampled caller values reach that same formal.
-    // Consume that graph exactly once and still rejoin every real
-    // incoming call independently above and below.
-    incoming=map[typedIRParentRegionSite]bool{}
-    formalGroups[group]=incoming
-    helperSeen:=map[IRSymbolID]map[typedIRStaticCallablePosition]bool{}
-    for k,row:=range graph.storage{
-     if row.slot==0||ownedCallableSlots[row.slot]||len(row.loads)==0{return nil}
-     if k==0{
-      zero:=typedIRStaticCallablePosition{}
-      if !row.formal||row.slot!=edge.formal||row.from!=0||row.sample!=zero||row.declaration!=zero||row.store!=zero{return nil}
-     }else{
-      if row.formal||row.from==0||!helperSeen[row.from][row.sample]{return nil}
-      decl,ok:=physicalCallableSite(helper,row.declaration)
-      store,storeOK:=physicalCallableSite(helper,row.store)
-      if !ok||!storeOK||decl.Op!=IRDeclare||decl.Symbol!=row.slot||store.Op!=IRStore||len(store.Places)!=1||
-         store.Places[0]==0||int(store.Places[0])>=len(helper.Places)||helper.Places[store.Places[0]].Symbol!=row.slot||
-         !ordinaryMethodSite(typedIRParentRegionSite{helper,row.declaration.block,row.declaration.index},target)||
-         !ordinaryMethodSite(typedIRParentRegionSite{helper,row.store.block,row.store.index},target){return nil}
-     }
-     ownedCallableSlots[row.slot]=true
-     loads:=map[typedIRStaticCallablePosition]bool{}
-     for _,pos:=range row.loads{
-      i,ok:=physicalCallableSite(helper,pos)
-      if loads[pos]||!ok||i.Op!=IRLoad||len(i.Results)!=1||len(i.Places)!=1||i.Places[0]==0||
-         int(i.Places[0])>=len(helper.Places)||helper.Places[i.Places[0]].Symbol!=row.slot||
-         !ordinaryMethodSite(typedIRParentRegionSite{helper,pos.block,pos.index},target){return nil}
-      loads[pos]=true
-     }
-     helperSeen[row.slot]=loads
-    }
-   }
-   if incoming[site]{return nil};incoming[site]=true
-   for k,pos:=range graph.calls{
-    site:=typedIRParentRegionSite{helper,pos.block,pos.index}
-    call,ok:=physicalCallableSite(helper,pos);load,loadOK:=physicalCallableSite(helper,graph.loads[k])
-    if receipt.sites[1+len(receipt.calls)+k]!=site||!ordinaryMethodSite(site,target)||
-       !ok||!loadOK||call.Op!=IRCall||call.Callee==0||load.Op!=IRLoad||len(load.Results)!=1||call.Callee!=load.Results[0]{return nil}
-    if receipt.method{
-     if methodEdges[site]!=target||closures.invocations[site]!=nil{return nil}
-    }else if closures.invocations[site]!=target||closures.edges[site]!=target||methodEdges[site]!=nil{return nil}
-   }
+   if edge.directLiteral||!consumeFormal(owner,target,edge,receipt.method,fromLocal,receipt.sites[1+len(receipt.calls):]){return nil}
   }
+ }
+ // The exact direct literal source receipt has no local storage row.
+ // Its real checked constructor and direct operand must independently
+ // survive the ordinary cut before the shared helper formal graph.
+ for target,receipt:=range closures.directLiteralFormals{
+  if receipt==nil||receipt.target!=target||receipt.owner==nil||target==nil||target.Closure==0||
+     len(target.Captures)+len(target.CapturedCells)!=0||closures.retained[target]!=nil||
+     receipt.transfer==nil||!receipt.transfer.directLiteral||receipt.transfer.load!=receipt.formation||
+     len(receipt.sites)==0{return nil}
+  owner:=receipt.owner;formation:=typedIRParentRegionSite{owner,receipt.formation.block,receipt.formation.index}
+  if receipt.sites[0]!=formation||closures.edges[formation]!=target||closures.invocations[formation]!=nil||
+     methodEdges[formation]!=nil||!ordinaryMethodSite(formation,target){return nil}
+  if !consumeFormal(owner,target,receipt.transfer,false,false,receipt.sites[1:]){return nil}
  }
  // Every certified formal group retains all actual independently
  // ordinary incoming sample sites, not just one surviving caller.
@@ -1076,6 +1111,22 @@ func prepareTypedIRParentRegionCandidateWithMethods(p *IRProgram,q *typedIRInter
    i,ok:=actual(pos)
    if !ok||i.Op!=IRCall||i.Callee==0||!r.value(owner,i.Callee)||!exactTarget(pos,i){return nil}
   }
+ }
+ // The directly transferred literal has no slot to rejoin. Check
+ // its actual formation value and distinct real direct helper call
+ // against the final mixed representation, just as for local origins.
+ for target,receipt:=range closures.directLiteralFormals{
+  owner,edge:=receipt.owner,receipt.transfer
+  if !r.owns(target)||edge==nil||!edge.directLiteral||!r.owns(edge.helper)||r.mixed[edge.helper]{return nil}
+  if !mixed[owner]{if !r.owns(owner){return nil};continue}
+  form,ok:=physicalCallableSite(owner,receipt.formation)
+  call,callOK:=physicalCallableSite(owner,edge.call)
+  if !ok||!callOK||form.Op!=IRMakeClosure||len(form.Results)!=1||
+     !r.at(owner,receipt.formation.block,receipt.formation.index,form)||!r.value(owner,form.Results[0])||
+     r.immediateClosureTarget(owner,receipt.formation.block,receipt.formation.index,form)!=target||
+     call.Op!=IRCall||call.Callee!=0||call.Symbol!=edge.helper.Symbol||
+     !r.at(owner,edge.call.block,edge.call.index,call)||edge.argument<0||edge.argument>=len(call.Inputs)||
+     call.Inputs[edge.argument]!=form.Results[0]||!r.value(owner,call.Inputs[edge.argument]){return nil}
  }
  for f:=range ordinary{
   for _,ids:=range [][]IRSymbolID{f.Params,f.Results}{for _,id:=range ids{if !sameValue(p.Symbols[id].Type){material=true}}}
