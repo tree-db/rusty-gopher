@@ -46,7 +46,8 @@ func typedIRRecoverInterfaceTypeName(t types.Type)(string,bool){
   if a.Obj()==nil||a.Obj().Pkg()==nil||a.Origin()!=a||a.TypeParams().Len()!=0||a.TypeArgs().Len()!=0{return "",false}
  default:return "",false
  }
- name:=types.TypeString(t,func(pkg *types.Package)string{return pkg.Name()})
+ name,ok:=typedIRFmtTypeSpelling(t)
+ if !ok{return "",false}
  for _,r:=range name{if r<32||r>126{return "",false}}
  return name,name!=""
 }
@@ -271,8 +272,8 @@ func typedIRRecoverInterfaceDataFrame(p *IRProgram,q *typedIRInterfacePlanner,f 
   if !same(o.Type(),anyType)||b.rhs==nil{continue}
   if boxed.node!=nil{return fail()}
   rhs:=ast.Unparen(b.rhs)
-  if call,ok:=rhs.(*ast.CallExpr);ok&&source.Info.Types[call.Fun].IsType(){
-   if len(call.Args)!=1||call.Ellipsis.IsValid()||!same(source.Info.TypeOf(call),anyType){return fail()}
+  if call,ok:=rhs.(*ast.CallExpr);ok&&source.Info.Types[call.Fun].IsType()&&same(source.Info.TypeOf(call),anyType){
+   if len(call.Args)!=1||call.Ellipsis.IsValid(){return fail()}
    concreteSource=call.Args[0];boxExpr=call;boxNode=call
   }else{
    if _,ok:=b.node.(*ast.ValueSpec);!ok||b.explicitType==nil||!same(source.Info.TypeOf(b.explicitType),anyType){return fail()}

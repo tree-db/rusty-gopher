@@ -602,6 +602,14 @@ def parity(cli):
                                  ".error_text()", "observe_recovery(go_recovery)"),
                         linked_runtime=("src/go_recover.rs", "src/go_interface.rs",
                                         "src/go_map.rs", "src/go_memory.rs"))
+        ordinary_parity(ROOT, cli, env, native, tools/"cargo", w, check,
+                        fixture="ordinary-contextual-canonical-interface-recovery-parity",
+                        expected_stderr=b"8 true\n65 true\ninterface conversion: interface {} is int, not float32\ninterface conversion: interface {} is uint8, not int32\ninterface conversion: interface {} is int32, not uint8\ncontinued 3\n",
+                        markers=('recover_interface_assertion("int", "float32")',
+                                 'recover_interface_assertion("uint8", "int32")',
+                                 'recover_interface_assertion("int32", "uint8")',
+                                 ".assert_error()", ".error_text()", "observe_recovery(go_recovery)"),
+                        linked_runtime=("src/go_recover.rs", "src/go_interface.rs"))
 
 
 def initialized_library_public_guide_smoke(cli, go_env, rust_env, cargo, work):
