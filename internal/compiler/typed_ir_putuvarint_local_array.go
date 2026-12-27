@@ -246,7 +246,8 @@ func(q *typedIRVarintProvider) putSufficientLocalArray(f *IRFunction,block IRBlo
     if q==nil||q.program==nil||f==nil||fn==nil||f.Decl==nil||f.Body==nil||f.Body!=f.Decl.Body||
         f.Receiver!=0||f.Closure!=0||f.InitOwner||f.ManualAdapter!=0||len(call.Inputs)!=2{return false}
     p:=q.program
-    if p.Entry==0||len(p.TestRoots)!=0||p.archiveSource!=nil||p.manualPlan!=nil||p.ownedV7!=nil||
+    privateFragment:=q.focusedFragment!=nil&&q.focusedFragment.matches(p,f,block,instruction,call)
+    if (p.Entry==0&&!privateFragment)||len(p.TestRoots)!=0||p.archiveSource!=nil||p.manualPlan!=nil||p.ownedV7!=nil||
         p.externalPlan!=nil||p.dependencyCapsuleInput!=nil||p.selectedSourceDispositions!=nil||p.localSourceDisposition!=nil||
         p.manualOrdinaryResources!=nil||p.manualLocalResourcePlan!=nil||p.manualLocalResourceSource!=nil{return false}
     frame:=q.putIndexes[f]

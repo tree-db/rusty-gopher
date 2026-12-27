@@ -305,13 +305,13 @@ func(q *typedIRArchiveDiagnosticOpaqueProof) verify(p *types.Package)error{
 func typedIRArchiveDiagnosticCheckSource(root string,profile typedIRGoEnvironment,rows map[string]typedIRSelectedListPackage,
     source map[string]bool,planned map[string]typedIRArchivedModulePin,direct map[string][]string,pin typedIRArchivedGraphPin,
     modules map[string]*typedIRArchivedModuleSnapshot,failedModules map[string]error,main string)*typedIRArchiveDiagnosticCheckedSource{
-    return typedIRArchiveDiagnosticCheckSourceWithCensus(root,profile,rows,source,planned,direct,pin,modules,failedModules,main,false,"",false)
+    return typedIRArchiveDiagnosticCheckSourceWithCensus(root,profile,rows,source,planned,direct,pin,modules,failedModules,main,false,"",false,false)
 }
 
 func typedIRArchiveDiagnosticCheckSourceWithCensus(root string,profile typedIRGoEnvironment,rows map[string]typedIRSelectedListPackage,
     source map[string]bool,planned map[string]typedIRArchivedModulePin,direct map[string][]string,pin typedIRArchivedGraphPin,
-    modules map[string]*typedIRArchivedModuleSnapshot,failedModules map[string]error,main string,censusOnly bool,focus string,localBody bool)*typedIRArchiveDiagnosticCheckedSource{
-    report,_:=typedIRArchiveCheckedSourceRegistryWithCensus(root,profile,rows,source,planned,direct,pin,modules,failedModules,main,censusOnly,focus,localBody)
+    modules map[string]*typedIRArchivedModuleSnapshot,failedModules map[string]error,main string,censusOnly bool,focus string,localBody,fragment bool)*typedIRArchiveDiagnosticCheckedSource{
+    report,_:=typedIRArchiveCheckedSourceRegistryWithCensus(root,profile,rows,source,planned,direct,pin,modules,failedModules,main,censusOnly,focus,localBody,fragment)
     return report
 }
 
@@ -323,12 +323,12 @@ func typedIRArchiveDiagnosticCheckSourceWithCensus(root string,profile typedIRGo
 func typedIRArchiveCheckedSourceRegistry(root string,profile typedIRGoEnvironment,rows map[string]typedIRSelectedListPackage,
     source map[string]bool,planned map[string]typedIRArchivedModulePin,direct map[string][]string,pin typedIRArchivedGraphPin,
     modules map[string]*typedIRArchivedModuleSnapshot,failedModules map[string]error,main string)(result *typedIRArchiveDiagnosticCheckedSource,registry *typedIRLoader){
-    return typedIRArchiveCheckedSourceRegistryWithCensus(root,profile,rows,source,planned,direct,pin,modules,failedModules,main,false,"",false)
+    return typedIRArchiveCheckedSourceRegistryWithCensus(root,profile,rows,source,planned,direct,pin,modules,failedModules,main,false,"",false,false)
 }
 
 func typedIRArchiveCheckedSourceRegistryWithCensus(root string,profile typedIRGoEnvironment,rows map[string]typedIRSelectedListPackage,
     source map[string]bool,planned map[string]typedIRArchivedModulePin,direct map[string][]string,pin typedIRArchivedGraphPin,
-    modules map[string]*typedIRArchivedModuleSnapshot,failedModules map[string]error,main string,censusOnly bool,focus string,localBody bool)(result *typedIRArchiveDiagnosticCheckedSource,registry *typedIRLoader){
+    modules map[string]*typedIRArchivedModuleSnapshot,failedModules map[string]error,main string,censusOnly bool,focus string,localBody,fragment bool)(result *typedIRArchiveDiagnosticCheckedSource,registry *typedIRLoader){
     result=&typedIRArchiveDiagnosticCheckedSource{Schema:"go2rust-archive-diagnostic-checked-source/v1",CensusOnly:censusOnly,Packages:[]typedIRArchiveDiagnosticSourcePackage{}}
     var base *typedIRArchiveFocusedBaseBudget
     var cachedFileSHA map[*ast.File]string
@@ -451,7 +451,11 @@ func typedIRArchiveCheckedSourceRegistryWithCensus(root string,profile typedIRGo
     // A census-only receipt deliberately has no graph claims and never
     // returns a checked registry to any source-ownership acquisition.
     if censusOnly{
-        if focus!=""{result.FocusedSourceCalls=typedIRArchiveDiagnosticFocusCalls(l,rows,entries,physical,cachedFileSHA,main,focus,localBody)}
+        if focus!=""{
+            var fragmentProfile *typedIRStockProfile
+            if fragment{fragmentProfile=typedIRFocusedLocalFragmentProfile(profile,rows)}
+            result.FocusedSourceCalls=typedIRArchiveDiagnosticFocusCalls(l,rows,entries,physical,cachedFileSHA,main,focus,localBody,fragment,fragmentProfile)
+        }
         return result,nil
     }
     result.SourceCalls=typedIRArchiveDiagnosticCallSites(l,entries,physical,main)

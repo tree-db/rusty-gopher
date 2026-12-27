@@ -55,6 +55,7 @@ type irRustEmitter struct {
 	privateAppendPhases *typedIRPrivateBoundedValueAppendPhasesPhysical
 	privateAppendFile string
 	privateAppendStart int
+	focusedLocalFragment *typedIRFocusedLocalFragment // explicit one-root fragment capability only
 	block IRBlockID
 	instructionIndex int
 }
@@ -522,6 +523,9 @@ func(e irRustEmitter) instruction(i IRInstr)(string,error){
 	if i.Op==IRManualInit{return renderTypedIRManualInit(e,i)}
 	if i.Op==IRDefer{return e.normalDeferredCall(i)}
 	if code,handled,err:=e.recoverInstruction(i);handled||err!=nil{return code,err}
+	if e.focusedLocalFragment!=nil{
+		code,handled,err:=e.focusedLocalFragment.instruction(e,i);if err!=nil{return "",irUnsupported(i.Span,"%s",err)};if handled{return code+"\n",nil}
+	}
 	for _,lower:=range []func(IRInstr)(string,bool,error){e.dependencyCapsuleInstruction,e.externalManualInstruction,e.stockInstruction,e.testingInstruction,e.interfaceInstruction,e.callableInstruction,e.memoryInstruction}{
 		code,handled,err:=lower(i);if err!=nil{return "",irUnsupported(i.Span,"%s",err)};if handled{return code+"\n",nil}
 	}
