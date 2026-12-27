@@ -3,7 +3,9 @@ package compiler
 import(
  "crypto/sha1"
  "fmt"
+ "go/ast"
  "go/token"
+ "go/types"
  "os"
  "path/filepath"
  "runtime"
@@ -35,7 +37,10 @@ func TestTypedIRNamedRuntimeErrorProjectionSource(t *testing.T){
   if f!=nil&&f.Decl!=nil&&f.Decl.Name.Name=="observe"{
    var ok bool
    candidate,ok=typedIRRecoverErrorProjectionCandidateObserved(p,q,f,func(detail string){stage=detail})
-   if !ok||candidate==nil{t.Fatalf("actual original named error projection source gate refused at %s",stage)}
+   if !ok||candidate==nil{
+    typedIRNamedRuntimeErrorPhysicalDiagnostic(t,p,q,f)
+    t.Fatalf("actual original named error projection source gate refused at %s",stage)
+   }
   }
  }
  if candidate==nil{t.Fatal("actual original observer source frame absent")}
@@ -49,7 +54,10 @@ func TestTypedIRNamedRuntimeErrorProjectionSource(t *testing.T){
  plan:=prepareTypedIRRecover(p,q)
  if plan==nil||len(plan.errorProjections)!=1||len(plan.errorProjectionSites)!=2||len(plan.named)!=1||
     len(plan.namedRegistrations)!=1||len(plan.recoverCalls)!=1||len(plan.divisions)!=1||len(plan.panicCalls)!=2||
-    len(plan.literals)!=0||len(plan.nilCalls)!=0{t.Fatal("actual whole named registration/runtime-owner plan missing after exact source projection succeeded")}
+    len(plan.literals)!=0||len(plan.nilCalls)!=0{
+  typedIRNamedRuntimeErrorPhysicalDiagnostic(t,p,q,candidate.owner)
+  t.Fatal("actual whole named registration/runtime-owner plan missing after exact source projection succeeded")
+ }
  var owner *IRFunction;var proof *typedIRRecoverErrorProjection
  for f,r:=range plan.errorProjections{owner,proof=f,r}
  if owner==nil||proof==nil||owner.Decl==nil||owner.Decl.Name.Name!="observe"||proof.owner!=owner||
@@ -141,4 +149,82 @@ func main(){trap(12,0,"runtime error: integer divide by zero");println("continue
   p,q:=typedIRNamedRuntimeErrorProjectionCommand(t,row.changed)
   if prepareTypedIRRecover(p,q)!=nil{t.Fatal("unsupported adjacent named runtime-error observation acquired permission")}
  })}
+}
+
+
+// Measure actual neutral checked source and physical rows on a
+// candidate/whole-plan refusal. This is test-only diagnosis, never
+// source or emission authority. Report complete relevant frame data
+// before changing any conservative proof on a later forward revision.
+func typedIRNamedRuntimeErrorPhysicalDiagnostic(t *testing.T,p *IRProgram,q *typedIRInterfacePlanner,f *IRFunction){
+ t.Helper()
+ if p==nil||f==nil{return}
+ tt:=func(id IRTypeID)string{
+  if id==0||int(id)>=len(p.Types)||p.Types[id].Go==nil{return "<none>"}
+  actual:=p.Types[id].Go
+  return fmt.Sprintf("%d:%s [any=%t,bool=%t,untyped-bool=%t,error=%t]",id,types.TypeString(actual,nil),
+   typedIRRecoveryObservationType(actual),types.Identical(actual,types.Typ[types.Bool]),types.Identical(actual,types.Typ[types.UntypedBool]),
+   types.Identical(actual,types.Universe.Lookup("error").Type()))
+ }
+ vs:=func(owner *IRFunction,ids []IRValueID)[]string{
+  out:=[]string{}
+  for _,id:=range ids{if id==0||int(id)>=len(owner.Values){out=append(out,fmt.Sprintf("%d:invalid",id));continue}
+   out=append(out,fmt.Sprintf("%d=%s",id,tt(owner.Values[id].Type)))
+  }
+  return out
+ }
+ symbol:=func(id IRSymbolID)string{
+  if id==0||int(id)>=len(p.Symbols){return "<none>"}
+  row:=p.Symbols[id];obj:="<nil object>"
+  if row.Object!=nil{obj=row.Object.Name();if row.Object.Type()!=nil{obj+=":"+types.TypeString(row.Object.Type(),nil)}}
+  return fmt.Sprintf("%d:%s %s %s",id,row.Name,tt(row.Type),obj)
+ }
+ names:=map[IROp]string{IRDeclare:"declare",IRStore:"store",IRLoad:"load",IRZero:"zero",IRConst:"const",IRIsNil:"is_nil",
+  IRCall:"call",IRCallInterface:"call_interface",IRTypeAssert:"type_assert",IRConvert:"convert",IRBox:"box",IRBinary:"binary",IRDefer:"defer"}
+ t.Logf("RECOVER_PROJECTION_PHYSICAL original frame=%s symbol=%s entry=%d locals=%v params=%v",f.Decl.Name.Name,symbol(f.Symbol),f.Entry,f.Locals,f.Params)
+ for _,id:=range f.Locals{t.Logf("RECOVER_PROJECTION_LOCAL %s",symbol(id))}
+ for _,block:=range f.Blocks[1:]{
+  for j,op:=range block.Instrs{
+   t.Logf("RECOVER_PROJECTION_ROW b%d/%d op=%s(%v) type=%s sym=%s callee=%d instance=%d receiver=%v token=%s inputs=%v results=%v places=%v source=%+v",
+    block.ID,j,names[op.Op],op.Op,tt(op.Type),symbol(op.Symbol),op.Callee,op.Instance,op.Receiver,op.Token,vs(f,op.Inputs),vs(f,op.Results),op.Places,op.Span)
+  }
+  t.Logf("RECOVER_PROJECTION_TERM b%d kind=%v inputs=%v targets=%v source=%+v",block.ID,block.Term.Kind,vs(f,block.Term.Inputs),block.Term.Targets,block.Term.Span)
+ }
+ for _,pl:=range f.Places[1:]{
+  t.Logf("RECOVER_PROJECTION_PLACE id=%d kind=%v sym=%s type=%s parent=%d base=%d index=%d field=%v source=%+v",
+   pl.ID,pl.Kind,symbol(pl.Symbol),tt(pl.Type),pl.Parent,pl.Base,pl.Index,pl.Field,pl.Span)
+ }
+ pkg:=p.SourcePackage(f.Package)
+ if pkg!=nil&&pkg.Info!=nil&&f.Body!=nil{
+  typeText:=func(t types.Type)string{if t==nil{return "<nil>"};return fmt.Sprintf("%s [any=%t,bool=%t,untyped-bool=%t,error=%t]",types.TypeString(t,nil),
+   typedIRRecoveryObservationType(t),types.Identical(t,types.Typ[types.Bool]),types.Identical(t,types.Typ[types.UntypedBool]),types.Identical(t,types.Universe.Lookup("error").Type()))}
+  ast.Inspect(f.Body,func(n ast.Node)bool{
+   switch x:=n.(type){
+   case *ast.IfStmt:
+    t.Logf("RECOVER_PROJECTION_CHECKED_IF span=%+v cond=%+v cond_type=%s cond_ast=%T",p.SpanNode(x),p.SpanNode(x.Cond),typeText(pkg.Info.TypeOf(x.Cond)),x.Cond)
+   case *ast.AssignStmt:
+    t.Logf("RECOVER_PROJECTION_CHECKED_BIND span=%+v token=%s",p.SpanNode(x),x.Tok)
+    for _,e:=range append(append([]ast.Expr(nil),x.Lhs...),x.Rhs...){t.Logf("RECOVER_PROJECTION_CHECKED_OPERAND span=%+v node=%T type=%s",p.SpanNode(e),e,typeText(pkg.Info.TypeOf(e)))}
+   case *ast.CallExpr:
+    if sel,ok:=ast.Unparen(x.Fun).(*ast.SelectorExpr);ok{
+     selection:=pkg.Info.Selections[sel]
+     if selection!=nil{t.Logf("RECOVER_PROJECTION_CHECKED_SELECTION span=%+v recv=%s method=%s",p.SpanNode(sel),typeText(selection.Recv()),selection.Obj())}
+     ref,ok:=q.familyBindings.Graph.Resolve(f.Instance,sel)
+     if ok{signature:="<nil>";if ref.Signature!=nil{signature=typeText(ref.Signature)};t.Logf("RECOVER_PROJECTION_CHECKED_CALLABLE kind=%v dynamic=%t origin=%v signature=%s",ref.Kind,ref.DynamicInterface,ref.Origin,signature)}
+    }
+   }
+   return true
+  })
+ }
+ for _,owner:=range p.Functions{
+  if owner==nil||owner==f||owner.Decl==nil{continue}
+  for _,block:=range owner.Blocks[1:]{for j,op:=range block.Instrs{
+   if op.Op==IRDefer||op.Op==IRCall||op.Op==IRBinary&&op.Token==token.QUO{
+    site:=typedIRRecoverSite{owner,block.ID,j}
+    t.Logf("RECOVER_PROJECTION_OWNER frame=%s b%d/%d op=%s(%v) sym=%s inputs=%v results=%v source=%+v exact_divide=%t",
+     owner.Decl.Name.Name,block.ID,j,names[op.Op],op.Op,symbol(op.Symbol),vs(owner,op.Inputs),vs(owner,op.Results),op.Span,
+     op.Op==IRBinary&&op.Token==token.QUO&&typedIRRecoverIntegerDivision(p,site,op))
+   }
+  }}
+ }
 }
