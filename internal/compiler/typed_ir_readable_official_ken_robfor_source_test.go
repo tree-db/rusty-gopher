@@ -10,8 +10,8 @@ import (
 )
 
 // Untouched official loop forms and typed string call boundaries. This
-// is a source/IR diagnosis, not proof that the listed boundaries are the
-// only reason for refusing structured presentation, nor a runtime claim.
+// checks the new generic presentation receipts against the same checked
+// source and existing renderer. This is not an application runtime claim.
 func TestTypedIRUntouchedOfficialKenRobforReadableBoundary(t *testing.T){
  source:=typedIRReadablePinnedOfficialSource(t,"ken/robfor.go","c6a420b39d7125b07c71dd9c8ab9255ef69059a7")
  profiles:=[]struct{locals,modules bool}{{false,false},{true,false},{false,true},{true,true}}
@@ -76,11 +76,39 @@ func TestTypedIRUntouchedOfficialKenRobforReadableBoundary(t *testing.T){
   if q==nil{t.Fatal("actual official physical CFG not admitted",name)}
   acyclic:=typedIRReadableTopological(q,fn.Entry)
   if acyclic!=(name=="assertequal"){t.Fatal("different actual official cyclic/acyclic CFG",name,acyclic)}
-  if _,ok:=typedIRReadableScalarBody(p,fn,owners[3],q.branchOnly);ok{t.Fatal("actual unsupported string type unexpectedly admitted",name)}
-  if typedIRReadableRegions(p,fn,owners[3])!=nil{t.Fatal("unexpected structured presentation despite observed boundaries",name)}
-  for _,profile:=range programs{
+  if _,ok:=typedIRReadableScalarBody(p,fn,owners[3],q.branchOnly);ok{t.Fatal("strict scalar-only custody changed",name)}
+  extra,ok:=typedIRReadableExtras(p,fn,owners[3])
+  if !ok||extra==nil{t.Fatal("actual checked extra presentation receipt refused",name)}
+  if _,ok:=typedIRReadablePresentationBody(p,fn,owners[3],q.branchOnly,extra);!ok{t.Fatal("actual checked string body refused",name)}
+  if name=="main"{
+   if len(extra.remainders)!=1||len(extra.stringParams)!=0{t.Fatal("different actual main receipt census")}
+   for _,block:=range fn.Blocks[1:]{for _,op:=range block.Instrs{
+    if op.Op==IRCall&&!typedIRReadableCallInstructionReceipt(p,fn,owners[3],op,sites[op.Span],extra){t.Fatal("actual checked direct string call receipt refused",op)}
+   }}
+  }else if len(extra.remainders)!=0||len(extra.stringParams)!=1{t.Fatal("different actual helper receipt census")}
+  plan:=typedIRReadableRegions(p,fn,owners[3])
+  if plan==nil{t.Fatal("actual official structured region refused",name)}
+  for _,profile:=range programs[:3]{
    body:=readableStraightFunctionText(t,profile,readableStraightActualFunction(t,profile,name))
-   if !strings.Contains(body,"match pc {")||readableLocalRawControl(body){t.Fatal("different actual fallback presentation",name,body)}
+   if !strings.Contains(body,"match pc {")||readableLocalRawControl(body){t.Fatal("different actual default/separate presentation",name,body)}
   }
+  combined:=readableStraightFunctionText(t,p,fn)
+  if strings.Contains(combined,"match pc {")||readableLocalRawControl(combined){t.Fatal("actual official combined structure refused",name,combined)}
+  local:=readableStraightFunctionText(t,programs[1],readableStraightActualFunction(t,programs[1],name))
+  want:=readableSSAExpected(t,p,fn,plan,readableRegionsExpected(t,local,fn,plan),combined)
+  if name=="main"{
+   legacyTarget:=readableStraightActualFunction(t,programs[1],"assertequal")
+   legacyEmitter:=irRustEmitter{p:programs[1]}
+   readableEmitter:=irRustEmitter{p:p}
+   oldABI,newABI:=legacyEmitter.unqualified(legacyTarget.Symbol),readableEmitter.unqualified(helper.Symbol)
+   alias:=owners[3].packages[helper.Package]
+   if oldABI!=newABI||alias==""{t.Fatal("different actual checked target owner")}
+   oldCall:="crate::"+legacyEmitter.packageName(legacyTarget.Package)+"::"+oldABI+"("
+   newCall:="crate::"+alias+"::"+newABI+"("
+   if oldCall==newCall||strings.Count(want,oldCall)!=5||strings.Count(want,newCall)!=0||
+    strings.Count(combined,newCall)!=5||strings.Count(combined,oldCall)!=0{t.Fatal("different actual five direct target qualifiers")}
+   want=strings.Replace(want,oldCall,newCall,5)
+  }
+  if combined!=want{t.Fatalf("actual official structured body differs beyond checked presentation: %s\nwant %s",combined,want)}
  }
 }
