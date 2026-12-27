@@ -346,3 +346,68 @@ func main(){m:=map[int]int{1:4};out:=make(chan any,1);go worker(out);m[1]++;prin
   plan,_:=prepareTypedIRSharedPointers(p,q);if plan!=nil&&plan.region!=nil{t.Fatal("unproved copy gained mixed ordinary carrier")}
  })}
 }
+
+// An explicit checked init is not the synthetic InitOwner. Its
+// otherwise valid copied local shape must stay outside the new
+// copy authority; the independent existing retained-init singleton
+// source receipt and final startup refusal tests remain unchanged.
+func TestTypedIRImmutableCallableCopyExplicitInitBoundary(t *testing.T){
+ p,b,q:=typedIRCheckedParentDynamicRegionCommand(t,`package main
+var ledger=[]int{2}
+var report int
+func init(){f:=func(v []int)[]int{v[0]++;return v};g:=f;report=g(ledger)[0]}
+func worker(out chan any){out<-uint16(1)}
+func main(){out:=make(chan any,1);go worker(out);println(report,(<-out).(uint16))}
+`)
+ if len(p.Packages[1].InitFuncs)!=1{t.Fatal("actual explicit startup roster missing")}
+ owner:=p.Function(p.Packages[1].InitFuncs[0])
+ if owner==nil||owner.InitOwner||owner.Closure!=0||owner.Decl==nil||owner.Decl.Name==nil||
+    owner.Decl.Name.Name!="init"||owner.Receiver!=0{t.Fatal("actual explicit init differs from synthetic startup owner")}
+ ix:=newTypedIRStaticCallableIndex(b,owner,newTypedIRRecursiveMethodFileIndex(p))
+ frame:=newTypedIRRetainedMethodFrame(ix,newTypedIRRetainedMethodCensus(p))
+ if frame==nil{t.Fatal("actual explicit init local source/physical census missing")}
+ var ctor IRInstr;var form typedIRStaticCallablePosition;count:=0
+ for _,block:=range owner.Blocks[1:]{for j,i:=range block.Instrs{if i.Op==IRMakeClosure{
+  count++;ctor=i;form=typedIRStaticCallablePosition{block.ID,j}
+ }}}
+ if count!=1{t.Fatal("actual one no-environment startup literal missing")}
+ root,ok:=frame.initializeSlot(ctor,form)
+ if !ok||root==nil||root.object.Name()!="f"{t.Fatal("actual otherwise valid original local formation/store absent")}
+ target,sig,ok:=typedIRRetainedCapturefreeLiteralConstructor(frame,ctor,form,root.rhs,root.actual)
+ if !ok||target==nil||sig==nil||sig.Results().Len()!=1{t.Fatal("actual otherwise valid original no-environment constructor absent")}
+ copies,terminals:=0,0
+ for _,id:=range frame.roots[root.slot]{
+  at:=frame.placeUses[id][0];load,ok:=frame.instruction(at)
+  if !ok{t.Fatal("actual startup local use missing")}
+  if load.Op==IRStore{continue}
+  if load.Op!=IRLoad||len(load.Results)!=1||!frame.dominates(root.store,at)||!ix.base.uses[load.Results[0]].forbidden{
+   t.Fatal("actual startup copy operand shape differs")
+  }
+  child,ok:=frame.initializeSlot(load,at)
+  if !ok||child==nil||child.object.Name()!="g"||!types.Identical(child.actual,root.actual){t.Fatal("actual otherwise valid private startup copy slot missing")}
+  rhs,ok:=child.rhs.(*ast.Ident)
+  if !ok||ix.base.source.Info.Uses[rhs]!=root.object||p.SpanNode(rhs)!=load.Span||!frame.dominates(at,child.store){
+   t.Fatal("actual startup copy source object/ordering differs")
+  }
+  copies++
+  for _,place:=range frame.roots[child.slot]{
+   pos:=frame.placeUses[place][0];i,ok:=frame.instruction(pos)
+   if !ok{t.Fatal("actual startup copied slot use missing")}
+   if i.Op==IRStore{continue}
+   if i.Op!=IRLoad||len(i.Results)!=1||!frame.dominates(child.store,pos){t.Fatal("actual otherwise valid copied startup invocation load missing")}
+   use:=ix.base.uses[i.Results[0]];invocation:=typedIRStaticCallablePosition{use.block,use.index}
+   expr,source,_,ok:=ix.base.sourceLookup(use.consumer.Span,func(e ast.Expr)bool{_,yes:=e.(*ast.CallExpr);return yes})
+   if !ok||source!=ix.base.source||use.forbidden||use.calls!=1||use.consumer.Callee!=i.Results[0]||
+      !typedIRRetainedMaterializedInvocation(frame,target,sig,expr.(*ast.CallExpr),use.consumer,pos,invocation){
+    t.Fatal("actual otherwise valid materialized startup terminal differs")
+   }
+   terminals++
+  }
+ }
+ if copies!=1||terminals!=1{t.Fatal("actual immutable explicit startup copy/call roster missing")}
+ if receipt,ok:=frame.proveLocalCallable(ctor,form,typedIRRetainedCapturefreeLiteralConstructor,typedIRRetainedCapturefreeLiteralInvocation);ok||receipt!=nil{
+  t.Fatal("explicit startup acquired new copied-callable authority")
+ }
+ if closures,ok:=prepareTypedIRRegionImmediateClosures(b);ok||closures!=nil{t.Fatal("explicit startup copy escaped source scope")}
+ if prepareTypedIRParentRegion(p,q,true)!=nil{t.Fatal("explicit startup copy acquired ordinary parent region")}
+}

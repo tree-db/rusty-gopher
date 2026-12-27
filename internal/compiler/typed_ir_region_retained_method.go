@@ -287,7 +287,12 @@ func(x *typedIRRetainedMethodFrame) proveLocalCallable(ctor IRInstr,position typ
     // A copy is not a call/effect edge. Its one actual input use
     // must be a whole, non-reentered, distinct local initialization
     // from this very checked identifier, not a converted value.
-    if use.calls!=0||x.nonInput[v]||len(x.inputUses[v])!=1||f.InitOwner||f.Closure!=0{return fail()}
+    if use.calls!=0||x.nonInput[v]||len(x.inputUses[v])!=1||f.InitOwner||f.Closure!=0||f.Decl==nil||f.Decl.Name==nil||
+       f.Receiver==0&&f.Decl.Name.Name=="init"||f.Package==0||int(f.Package)>=len(p.Packages){return fail()}
+    // Explicit init declarations have InitOwner=false; independently
+    // keep the actual selected package startup roster outside new
+    // copy authority. This does not change singleton init receipts.
+    for _,startup:=range p.Packages[f.Package].InitFuncs{if p.Function(startup)==f{return fail()}}
     next,yes:=x.initializeSlot(op,at)
     if !yes||next==nil||discovered[next.slot]||!types.Identical(next.actual,root.actual)||
        !x.dominates(node.store,at)||!x.dominates(at,next.store){return fail()}
