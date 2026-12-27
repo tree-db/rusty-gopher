@@ -201,11 +201,13 @@ func worker(n *int,out chan int){*n+=4;out<-*n}
 func main(){count:=2;items:=[]int{3,5};out:=make(chan int,1);go worker(&count,out);got:=<-out;x:=func()int{count++;items[0]+=count;return items[0]}();println(x,count,items[0],got)}
 `,false},
   {"shared-pointer-worker-literal-stays-held",`package main
+func worker(p *int,ch chan int){*p+=4;ch<-*p}
 func main(){
- n:=11;count:=2;items:=[]int{3,5};out:=make(chan int,1)
+ n:=11;m:=13;count:=2;items:=[]int{3,5};out:=make(chan int,1);other:=make(chan int,1)
+ go worker(&m,other)
  go func(p *int,ch chan int){*p+=4;ch<-*p}(&n,out)
  x:=func()int{count++;items[0]+=count;return items[0]}()
- got:=<-out;println(x,count,items[0],got,n)
+ got:=<-out;second:=<-other;println(x,count,items[0],got,n,second,m)
 }
 `,true},
  }
@@ -213,7 +215,49 @@ func main(){
   p,b,q:=typedIRCheckedParentDynamicRegionCommand(t,row.source)
   got,ok:=prepareTypedIRRegionImmediateClosures(b)
   if ok!=row.privateProof||ok&&got==nil||!ok&&got!=nil{t.Fatal("actual private capture source fence differs",ok)}
+  if row.name=="shared-pointer-worker-literal-stays-held"{
+   // Exactly one actual direct pointer-only launch triggers the shared
+   // carrier; the separate literal launch must reach its existing
+   // unsupported-closure check rather than vacuously return (nil,nil).
+   entry:=p.Function(p.Entry)
+   if entry==nil{t.Fatal("actual launch owner missing")}
+   ix:=newTypedIRStaticCallableIndex(b,entry,newTypedIRRecursiveMethodFileIndex(p))
+   if ix==nil{t.Fatal("actual launch source index missing")}
+   slots:=map[string]IRSymbolID{}
+   for _,id:=range entry.Locals{if obj,ok:=p.Symbols[id].Object.(*types.Var);ok{if slots[obj.Name()]!=0{t.Fatal("duplicate actual local")};slots[obj.Name()]=id}}
+   for _,name:=range []string{"m","other","n","out"}{if slots[name]==0{t.Fatal("actual disjoint worker local missing",name)}}
+   direct,literal:=0,0
+   for _,block:=range entry.Blocks[1:]{for _,i:=range block.Instrs{
+    if i.Op!=IRGo&&i.Op!=IRGoClosure{continue}
+    target:=p.Function(i.Symbol);pointer,channel:="m","other"
+    if target==nil||len(i.Inputs)!=2{t.Fatal("actual worker target/operands missing")}
+    switch i.Op{
+    case IRGo:
+     direct++
+     if target.Decl==nil||target.Decl.Name.Name!="worker"||target.Closure!=0||verifyTypedIRGoInstruction(p,entry,i)!=nil{t.Fatal("actual direct pointer trigger differs")}
+    case IRGoClosure:
+     literal++;pointer,channel="n","out"
+     if target.Closure==0||len(target.Captures)+len(target.CapturedCells)!=0||verifyTypedIRGoClosureBinding(b,entry,i,true)!=nil{t.Fatal("actual checked literal worker differs")}
+    }
+    address,ak:=ix.producer(i.Inputs[0]);load,lk:=ix.producer(i.Inputs[1])
+    if !ak||!lk||address.Op!=IRAddress||len(address.Places)!=1||entry.Places[address.Places[0]].Symbol!=slots[pointer]||
+       load.Op!=IRLoad||len(load.Places)!=1||entry.Places[load.Places[0]].Symbol!=slots[channel]{
+     t.Fatal("actual launch does not use its disjoint pointer/channel roots")
+    }
+    a,c:=typedIRMethodSiteValueType(p,entry,i.Inputs[0]),typedIRMethodSiteValueType(p,entry,i.Inputs[1])
+    if a==nil||c==nil||!typedIRContainsPointer(a,map[types.Type]bool{})||
+       typedIRContainsSharedInterface(a,map[types.Type]bool{})||typedIRContainsSharedInterface(c,map[types.Type]bool{}){
+     t.Fatal("actual launch is not pointer-only")
+    }
+   }}
+   if direct!=1||literal!=1{t.Fatal("actual direct trigger and literal-launch roster differs")}
+   plan,err:=prepareTypedIRSharedPointers(p,q)
+   if plan!=nil||err==nil||!strings.Contains(err.Error(),"unproved spawned empty-interface closure"){
+    t.Fatal("pointer-only direct trigger did not reach the actual unsupported literal launch",plan,err)
+   }
+   return
+  }
   plan,_:=prepareTypedIRSharedPointers(p,q)
-  if plan!=nil&&plan.region!=nil{t.Fatal("selected shared cell or unsupported pointer-only worker literal obtained ordinary captured-cell admission")}
+  if plan!=nil&&plan.region!=nil{t.Fatal("selected shared cell obtained ordinary captured-cell admission")}
  })}
 }
