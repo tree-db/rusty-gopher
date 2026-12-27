@@ -272,6 +272,23 @@ func(phase *typedIRDirectSprintPhase) proveForwardedSprint(q *typedIRInterfacePl
             // each actual scalar box binds the original source operand.
             arg:=ast.Unparen(c.Args[j]);typ:=callerOwner.Info.TypeOf(arg)
             if typ==nil{return fail()}
+            // Already concrete source scalars retain the original proof,
+            // including an authenticated closure's independent literal.
+            // Only an actual checked type parameter needs specialization
+            // and the narrow named caller frame proof below; no closure
+            // gains new type-parameter substitution authority.
+            if _,needsSpecialization:=types.Unalias(typ).(*types.TypeParam);needsSpecialization{
+                callerInstance:=b.Graph.Instance(pos.f.Instance)
+                if callerInstance==nil||callerInstance.Package!=callerOwner||len(callerInstance.Args)==0||
+                    callerInstance.External||callerInstance.InitOwner||callerInstance.Origin==nil||
+                    callerInstance.Decl==nil||pos.f.Decl!=callerInstance.Decl||
+                    pos.f.Body!=callerInstance.Decl.Body||pos.f.Closure!=0||
+                    b.functions[pos.f.Instance]!=pos.f.Symbol||
+                    callerInstance.Decl.Name==nil||callerOwner.Info.Defs[callerInstance.Decl.Name]!=callerInstance.Origin{return fail()}
+                var err error
+                typ,err=b.Graph.ActualType(pos.f.Instance,typ)
+                if err!=nil||typ==nil{return fail()}
+            }
             typ=types.Default(typ)
             if !typedIRMethodSiteIdentical(typedIRMethodSiteValueType(p,pos.f,box.Inputs[0]),typ){return fail()}
             scalarPos:=fr.definitions[box.Inputs[0]];scalar,ok:=x.instruction(scalarPos)

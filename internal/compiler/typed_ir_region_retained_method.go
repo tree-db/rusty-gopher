@@ -136,10 +136,14 @@ func typedIRRetainedPlainLocalEffect(i IRInstr)bool{
 // may execute repeatedly after the one stable sample; the sample and
 // slot themselves may not be reinitialized or reentered.
 func(x *typedIRRetainedMethodFrame) prove(ctor IRInstr,position typedIRStaticCallablePosition)(*IRFunction,[]typedIRParentRegionSite,bool){
- if x==nil||x.index==nil||!typedIRCheckedMethodInstructionShape(ctor)||len(ctor.SelectCases)!=0||ctor.SelectDefault{return nil,nil,false}
- receipt,ok:=x.proveLocalCallable(ctor,position,typedIRRetainedBoundMethodConstructor,nil)
+ receipt,ok:=x.proveMethod(ctor,position)
  if !ok||receipt==nil{return nil,nil,false}
  return receipt.target,receipt.sites,true
+}
+
+func(x *typedIRRetainedMethodFrame) proveMethod(ctor IRInstr,position typedIRStaticCallablePosition)(*typedIRRetainedLocalCallableReceipt,bool){
+ if x==nil||x.index==nil||!typedIRCheckedMethodInstructionShape(ctor)||len(ctor.SelectCases)!=0||ctor.SelectDefault{return nil,false}
+ return x.proveLocalCallable(ctor,position,typedIRRetainedBoundMethodConstructor,nil)
 }
 
 // Constructor-specific authority is separate from complete immutable
@@ -152,8 +156,17 @@ type typedIRRetainedLocalCallableReceipt struct{
  owner,target *IRFunction
  slot IRSymbolID
  formation,declaration,store typedIRStaticCallablePosition
+ // Only terminal callee loads have a call partner. Every physical
+ // load (including a copy operand) also belongs to its storage row.
  loads,calls []typedIRStaticCallablePosition
  sites []typedIRParentRegionSite
+ storage []typedIRRetainedCallableStorage
+ method bool
+}
+type typedIRRetainedCallableStorage struct{
+ slot,from IRSymbolID
+ sample,declaration,store typedIRStaticCallablePosition
+ loads []typedIRStaticCallablePosition
 }
 
 func typedIRRetainedBoundMethodConstructor(x *typedIRRetainedMethodFrame,ctor IRInstr,position typedIRStaticCallablePosition,rhs ast.Expr,actual types.Type)(*IRFunction,*types.Signature,bool){
@@ -178,14 +191,23 @@ func typedIRRetainedBoundMethodConstructor(x *typedIRRetainedMethodFrame,ctor IR
  return target,sig,true
 }
 
-// All original checked local declaration, complete place/use census,
-// actual load/sole invocation signature and CFG dominance conditions.
-func(x *typedIRRetainedMethodFrame) proveLocalCallable(ctor IRInstr,position typedIRStaticCallablePosition,constructor typedIRRetainedConstructorProof,invocationProof typedIRRetainedInvocationProof)(*typedIRRetainedLocalCallableReceipt,bool){
- fail:=func()(*typedIRRetainedLocalCallableReceipt,bool){return nil,false}
- if x==nil||x.index==nil||constructor==nil||len(ctor.Results)!=1||ctor.Results[0]==0||len(ctor.SelectCases)!=0||ctor.SelectDefault{return fail()}
- index:=x.index;b,p,f:=index.bindings,index.p,index.f
- result:=ctor.Results[0]
- if !index.instructionAt(position,ctor)||index.positions[result]!=position||index.definitions[result]!=1||
+// A whole short-declared slot can be initialized from either the one
+// original constructor or an authenticated load of a previous slot.
+// This first receipt proves the initialization itself; it grants no
+// callable target or use authority.
+type typedIRRetainedSlotInitialization struct{
+ slot IRSymbolID
+ object *types.Var
+ actual types.Type
+ rhs ast.Expr
+ root IRPlaceID
+ sample,declaration,store typedIRStaticCallablePosition
+}
+func(x *typedIRRetainedMethodFrame) initializeSlot(producer IRInstr,position typedIRStaticCallablePosition)(*typedIRRetainedSlotInitialization,bool){
+ fail:=func()(*typedIRRetainedSlotInitialization,bool){return nil,false}
+ if x==nil||x.index==nil||len(producer.Results)!=1||producer.Results[0]==0{return fail()}
+ index:=x.index;b,p,f:=index.bindings,index.p,index.f;result:=producer.Results[0]
+ if !index.instructionAt(position,producer)||index.positions[result]!=position||index.definitions[result]!=1||
     x.nonInput[result]||len(x.inputUses[result])!=1{return fail()}
  storePos:=x.inputUses[result][0]
  store,ok:=x.instruction(storePos)
@@ -207,55 +229,117 @@ func(x *typedIRRetainedMethodFrame) proveLocalCallable(ctor IRInstr,position typ
  decl:=decls[0]
  rhs:=ast.Unparen(decl.Rhs[0])
  def,ok:=decl.Lhs[0].(*ast.Ident)
- if !ok||rhs==nil||source.Info.Defs[def]!=object||p.SpanNode(decl)!=store.Span||p.SpanNode(rhs)!=ctor.Span||
+ if !ok||rhs==nil||source.Info.Defs[def]!=object||p.SpanNode(decl)!=store.Span||p.SpanNode(rhs)!=producer.Span||
     root.Span!=p.SpanNode(def){return fail()}
- target,sig,ok:=constructor(x,ctor,position,rhs,actual)
- if !ok||target==nil||sig==nil{return fail()}
  effects:=x.symbolEffects[slot]
  if len(effects)!=1{return fail()}
  declare,ok:=x.instruction(effects[0])
  if !ok||declare.Op!=IRDeclare||!typedIRRetainedPlainLocalEffect(declare)||declare.Symbol!=slot||declare.Type!=sy.Type||
     declare.Span!=store.Span||len(declare.Inputs)+len(declare.Results)+len(declare.Places)!=0||
     effects[0].block!=storePos.block||!x.dominates(effects[0],storePos){return fail()}
- seenSource:=map[*ast.Ident]bool{}
- sites:=[]typedIRParentRegionSite{{f,position.block,position.index}}
- var loads,invocations []typedIRStaticCallablePosition
- stores:=0
- for _,id:=range x.roots[slot]{
-  if id==0||int(id)>=len(f.Places)||x.projected[id]||len(x.placeUses[id])!=1{return fail()}
-  pl:=f.Places[id]
-  if pl.ID!=id||pl.Kind!=IRPlaceSymbol||pl.Type!=sy.Type||pl.Symbol!=slot||pl.Parent!=0||pl.Base!=0||pl.Index!=0||len(pl.Field)!=0{return fail()}
-  at:=x.placeUses[id][0]
-  op,ok:=x.instruction(at)
-  if !ok||len(op.Places)!=1||op.Places[0]!=id||!typedIRRetainedPlainLocalEffect(op)||op.Symbol!=0{return fail()}
-  if op.Op==IRStore{
-   if id!=rootID||at!=storePos{return fail()};stores++;continue
+ return &typedIRRetainedSlotInitialization{slot:slot,object:object,actual:actual,rhs:rhs,root:rootID,
+  sample:position,declaration:effects[0],store:storePos},true
+}
+
+// One actual constructor origin may flow through an acyclic graph of
+// distinct whole immutable private short slots. Every source use and
+// physical load is partitioned into its own direct invocation or the
+// unique initializing store of another checked local. No signature
+// shortcut, rebind, projected use, general transfer or escape is
+// allowed; every copy retains the original already sampled target.
+func(x *typedIRRetainedMethodFrame) proveLocalCallable(ctor IRInstr,position typedIRStaticCallablePosition,constructor typedIRRetainedConstructorProof,invocationProof typedIRRetainedInvocationProof)(*typedIRRetainedLocalCallableReceipt,bool){
+ fail:=func()(*typedIRRetainedLocalCallableReceipt,bool){return nil,false}
+ if x==nil||x.index==nil||constructor==nil||len(ctor.Results)!=1||ctor.Results[0]==0||len(ctor.SelectCases)!=0||ctor.SelectDefault{return fail()}
+ index:=x.index;b,p,f:=index.bindings,index.p,index.f;source:=index.base.source
+ root,ok:=x.initializeSlot(ctor,position)
+ if !ok{return fail()}
+ target,sig,ok:=constructor(x,ctor,position,root.rhs,root.actual)
+ if !ok||target==nil||sig==nil{return fail()}
+
+ receipt:=&typedIRRetainedLocalCallableReceipt{owner:f,target:target,slot:root.slot,formation:position,
+  declaration:root.declaration,store:root.store,sites:[]typedIRParentRegionSite{{f,position.block,position.index}},method:ctor.Op==IRMethodRef}
+ type pendingSlot struct{init *typedIRRetainedSlotInitialization;from IRSymbolID}
+ pending:=[]pendingSlot{{root,0}}
+ discovered:=map[IRSymbolID]bool{root.slot:true}
+ type terminalCall struct{source *ast.CallExpr;call IRInstr;load,invoke typedIRStaticCallablePosition}
+ var terminals []terminalCall
+ for k:=0;k<len(pending);k++{
+  current:=pending[k];node:=current.init;slot:=node.slot;object:=node.object;sy:=p.Symbols[slot]
+  row:=typedIRRetainedCallableStorage{slot:slot,from:current.from,sample:node.sample,declaration:node.declaration,store:node.store}
+  seenSource:=map[*ast.Ident]bool{}
+  stores:=0
+  for _,id:=range x.roots[slot]{
+   if id==0||int(id)>=len(f.Places)||x.projected[id]||len(x.placeUses[id])!=1{return fail()}
+   pl:=f.Places[id]
+   if pl.ID!=id||pl.Kind!=IRPlaceSymbol||pl.Type!=sy.Type||pl.Symbol!=slot||pl.Parent!=0||pl.Base!=0||pl.Index!=0||len(pl.Field)!=0{return fail()}
+   at:=x.placeUses[id][0]
+   op,ok:=x.instruction(at)
+   if !ok||len(op.Places)!=1||op.Places[0]!=id||!typedIRRetainedPlainLocalEffect(op)||op.Symbol!=0{return fail()}
+   if op.Op==IRStore{
+    if id!=node.root||at!=node.store{return fail()};stores++;continue
+   }
+   if op.Op!=IRLoad||op.Type!=sy.Type||len(op.Inputs)!=0||len(op.Results)!=1||!x.dominates(node.store,at){return fail()}
+   v:=op.Results[0]
+   if v==0||index.definitions[v]!=1||index.positions[v]!=at||!typedIRMethodSiteIdentical(typedIRMethodSiteValueType(p,f,v),sig){return fail()}
+   row.loads=append(row.loads,at)
+   use:=index.base.uses[v]
+   if use.forbidden{
+    // A copy is not a call/effect edge. Its one actual input use
+    // must be a whole, non-reentered, distinct local initialization
+    // from this very checked identifier, not a converted value.
+    if use.calls!=0||x.nonInput[v]||len(x.inputUses[v])!=1||f.InitOwner||f.Closure!=0||f.Decl==nil||f.Decl.Name==nil||
+       f.Receiver==0&&f.Decl.Name.Name=="init"||f.Package==0||int(f.Package)>=len(p.Packages){return fail()}
+    // Explicit init declarations have InitOwner=false; independently
+    // keep the actual selected package startup roster outside new
+    // copy authority. This does not change singleton init receipts.
+    for _,startup:=range p.Packages[f.Package].InitFuncs{if p.Function(startup)==f{return fail()}}
+    next,yes:=x.initializeSlot(op,at)
+    if !yes||next==nil||discovered[next.slot]||!types.Identical(next.actual,root.actual)||
+       !x.dominates(node.store,at)||!x.dominates(at,next.store){return fail()}
+    ident,yes:=next.rhs.(*ast.Ident)
+    if !yes||seenSource[ident]||source.Info.Uses[ident]!=object||p.SpanNode(ident)!=op.Span||pl.Span!=op.Span{return fail()}
+    seenSource[ident]=true;discovered[next.slot]=true
+    pending=append(pending,pendingSlot{next,slot})
+    continue
+   }
+   // Preserve the complete old direct-call proof for every terminal
+   // use. The literal family supplies its own ordered arguments;
+   // method copies additionally require that same materialized
+   // checked argument/effect corridor below.
+   call:=use.consumer;invocation:=typedIRStaticCallablePosition{use.block,use.index}
+   if use.calls!=1||call.Op!=IRCall||call.Callee!=v||len(call.SelectCases)!=0||call.SelectDefault||
+      !x.dominates(at,invocation)||!index.instructionAt(invocation,call)||
+      len(call.Inputs)!=sig.Params().Len()||(len(call.Results)!=0&&len(call.Results)!=sig.Results().Len())||call.Ellipsis{return fail()}
+   callSig,err:=typedIRWorkerLocalIndirectWithLookups(b,f,call,index.base.sourceLookup,index.producer)
+   if err!=nil||callSig==nil||!types.Identical(callSig,sig){return fail()}
+   for _,arg:=range call.Inputs{if index.definitions[arg]!=1||!x.dominates(index.positions[arg],invocation){return fail()}}
+   for _,res:=range call.Results{if index.definitions[res]!=1||index.positions[res]!=invocation{return fail()}}
+   ce,callSource,_,ok:=index.base.sourceLookup(call.Span,func(e ast.Expr)bool{_,yes:=e.(*ast.CallExpr);return yes})
+   if !ok||callSource!=source{return fail()}
+   callExpr:=ce.(*ast.CallExpr)
+   ident,ok:=ast.Unparen(callExpr.Fun).(*ast.Ident)
+   if !ok||seenSource[ident]||source.Info.Uses[ident]!=object||p.SpanNode(ident)!=op.Span||pl.Span!=op.Span{return fail()}
+   if invocationProof!=nil&&!invocationProof(x,target,sig,callExpr,call,at,invocation){return fail()}
+   seenSource[ident]=true
+   receipt.loads=append(receipt.loads,at);receipt.calls=append(receipt.calls,invocation)
+   receipt.sites=append(receipt.sites,typedIRParentRegionSite{f,invocation.block,invocation.index})
+   terminals=append(terminals,terminalCall{callExpr,call,at,invocation})
   }
-  if op.Op!=IRLoad||op.Type!=sy.Type||len(op.Inputs)!=0||len(op.Results)!=1||!x.dominates(storePos,at){return fail()}
-  v:=op.Results[0]
-  if index.definitions[v]!=1||index.positions[v]!=at||!typedIRMethodSiteIdentical(typedIRMethodSiteValueType(p,f,v),sig){return fail()}
-  use:=index.base.uses[v]
-  call:=use.consumer;invocation:=typedIRStaticCallablePosition{use.block,use.index}
-  if use.forbidden||use.calls!=1||call.Op!=IRCall||call.Callee!=v||len(call.SelectCases)!=0||call.SelectDefault||
-     !x.dominates(at,invocation)||!index.instructionAt(invocation,call)||
-     len(call.Inputs)!=sig.Params().Len()||(len(call.Results)!=0&&len(call.Results)!=sig.Results().Len())||call.Ellipsis{return fail()}
-  callSig,err:=typedIRWorkerLocalIndirectWithLookups(b,f,call,index.base.sourceLookup,index.producer)
-  if err!=nil||callSig==nil||!types.Identical(callSig,sig){return fail()}
-  for _,arg:=range call.Inputs{if index.definitions[arg]!=1||!x.dominates(index.positions[arg],invocation){return fail()}}
-  for _,res:=range call.Results{if index.definitions[res]!=1||index.positions[res]!=invocation{return fail()}}
-  ce,callSource,_,ok:=index.base.sourceLookup(call.Span,func(e ast.Expr)bool{_,yes:=e.(*ast.CallExpr);return yes})
-  if !ok||callSource!=source{return fail()}
-  callExpr:=ce.(*ast.CallExpr)
-  ident,ok:=ast.Unparen(callExpr.Fun).(*ast.Ident)
-  if !ok||seenSource[ident]||source.Info.Uses[ident]!=object||p.SpanNode(ident)!=op.Span||pl.Span!=op.Span{return fail()}
-  if invocationProof!=nil&&!invocationProof(x,target,sig,callExpr,call,at,invocation){return fail()}
-  seenSource[ident]=true
-  loads=append(loads,at);invocations=append(invocations,invocation)
-  sites=append(sites,typedIRParentRegionSite{f,invocation.block,invocation.index})
+  uses:=x.census.checkedUses(source,object)
+  if stores!=1||len(row.loads)==0||len(uses)!=len(seenSource){return fail()}
+  for _,id:=range uses{if !seenSource[id]{return fail()}}
+  receipt.storage=append(receipt.storage,row)
  }
- uses:=x.census.checkedUses(source,object)
- if stores!=1||len(sites)<2||len(uses)!=len(seenSource){return fail()}
- for _,id:=range uses{if !seenSource[id]{return fail()}}
- return &typedIRRetainedLocalCallableReceipt{owner:f,target:target,slot:slot,formation:position,declaration:effects[0],store:storePos,
-  loads:loads,calls:invocations,sites:sites},true
+ if len(receipt.calls)==0||len(receipt.storage)!=len(discovered){return fail()}
+ if len(receipt.storage)>1{
+  // The new copy route only materializes complete nonempty checked
+  // results. The existing singleton bound-method receipt retains
+  // its already qualified discarded/void and cross-block behavior.
+  if sig.Results().Len()==0{return fail()}
+  for _,terminal:=range terminals{
+   if len(terminal.call.Results)!=sig.Results().Len(){return fail()}
+   if invocationProof==nil&&!typedIRRetainedMaterializedInvocation(x,target,sig,terminal.source,terminal.call,terminal.load,terminal.invoke){return fail()}
+  }
+ }
+ return receipt,true
 }
