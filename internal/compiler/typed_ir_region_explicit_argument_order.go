@@ -90,6 +90,7 @@ type typedIRExplicitArgumentFootprint struct{
  after typedIRStaticCallablePosition
  seenValues map[IRValueID]bool
  seenPlaces map[IRPlaceID]map[typedIRStaticCallablePosition]bool
+ events map[ast.Expr]typedIRStaticCallablePosition
 }
 func(x *typedIRExplicitArgumentFootprint) contains(span IRSpan)bool{
  return x.source.File!=0&&span.File==x.source.File&&span.Start>=x.source.Start&&span.End<=x.source.End&&span.Start<span.End
@@ -109,6 +110,7 @@ func(x *typedIRExplicitArgumentFootprint) value(id IRValueID,before typedIRStati
  for _,row:=range op.SelectCases{
   if !x.value(row.Channel,at,depth+1)||row.Send!=0&&!x.value(row.Send,at,depth+1){return false}
  }
+ if !x.recordEffect(op,at){return false}
  x.seenValues[id]=true;return true
 }
 func(x *typedIRExplicitArgumentFootprint) place(id IRPlaceID,before typedIRStaticCallablePosition,depth int)bool{
@@ -139,8 +141,9 @@ func typedIRRegionExplicitSameBlockArguments(b *typedIRInstanceBindings,f *IRFun
   root,ok:=proof.sameBlockArgumentRoot(arg,ce,call.Inputs[j],sig.Params().At(j).Type(),invocation)
   if !ok{return false}
   footprint:=&typedIRExplicitArgumentFootprint{index:index,source:b.Program.SpanNode(arg),after:previous,
-   seenValues:map[IRValueID]bool{},seenPlaces:map[IRPlaceID]map[typedIRStaticCallablePosition]bool{}}
-  if !footprint.value(root,invocation,0){return false}
+   seenValues:map[IRValueID]bool{},seenPlaces:map[IRPlaceID]map[typedIRStaticCallablePosition]bool{},
+   events:map[ast.Expr]typedIRStaticCallablePosition{}}
+  if !footprint.value(root,invocation,0)||!footprint.orderedEffects(arg){return false}
   previous=index.positions[root]
  }
  return index.dominates(previous,invocation)
