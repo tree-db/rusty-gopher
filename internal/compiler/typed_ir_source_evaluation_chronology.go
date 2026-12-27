@@ -1,7 +1,10 @@
 package compiler
 
 import (
+ "bytes"
  "go/ast"
+ "go/constant"
+ "go/format"
  "go/types"
  "maps"
  "reflect"
@@ -80,6 +83,44 @@ type typedIRLoweredReceiverOperand struct{
  sampled IRValueID
  objects map[*ast.Ident]types.Object // exact original checked source object identities
  selections map[*ast.SelectorExpr]*types.Selection
+ syntax []byte // original actual checked AST expression syntax, never source span text
+ checked map[ast.Expr]typedIRLoweredReceiverCheckedExpression
+}
+
+// Capture the original checked expression tree's actual syntax and
+// the checker metadata at each original expression node. Object and
+// Selection identity alone would not detect changing a pure operator,
+// literal, or bound in the same AST nodes after lowering.
+type typedIRLoweredReceiverCheckedExpression struct{
+ known bool
+ typ types.Type
+ hasConstant bool
+ constantKind constant.Kind
+ exactConstant string
+ void,typeSyntax,builtin,value,isNil,addressable,assignable,hasOK bool
+}
+
+func typedIRLoweredReceiverSyntax(p *IRProgram,info *types.Info,expr ast.Expr)([]byte,map[ast.Expr]typedIRLoweredReceiverCheckedExpression,bool){
+ if p==nil||p.Compiler==nil||p.Compiler.fs==nil||info==nil||expr==nil{return nil,nil,false}
+ var out bytes.Buffer
+ if err:=format.Node(&out,p.Compiler.fs,expr);err!=nil||out.Len()==0{return nil,nil,false}
+ checked:=map[ast.Expr]typedIRLoweredReceiverCheckedExpression{}
+ ast.Inspect(expr,func(node ast.Node)bool{
+  if node==nil{return false}
+  if e,ok:=node.(ast.Expr);ok{
+   tv,known:=info.Types[e]
+   row:=typedIRLoweredReceiverCheckedExpression{known:known,typ:tv.Type,
+    void:tv.IsVoid(),typeSyntax:tv.IsType(),builtin:tv.IsBuiltin(),value:tv.IsValue(),isNil:tv.IsNil(),
+    addressable:tv.Addressable(),assignable:tv.Assignable(),hasOK:tv.HasOk()}
+   if tv.Value!=nil{
+    row.hasConstant=true;row.constantKind=tv.Value.Kind();row.exactConstant=tv.Value.ExactString()
+   }
+   checked[e]=row
+  }
+  if _,literal:=node.(*ast.FuncLit);literal{return false}
+  return true
+ })
+ return bytes.Clone(out.Bytes()),checked,true
 }
 
 func typedIRLoweredReceiverSourceObjects(info *types.Info,expr ast.Expr)(map[*ast.Ident]types.Object,map[*ast.SelectorExpr]*types.Selection){
@@ -116,8 +157,10 @@ func(l *irASTLower) rememberLoweredReceiverOperand(n ast.Node,ref typedIRCallabl
  if l.receiverChronologyOperands==nil{l.receiverChronologyOperands=map[IRValueID]typedIRLoweredReceiverOperand{}}
  if _,exists:=l.receiverChronologyOperands[sampled];exists{l.receiverChronologyInvalid=true;return}
  objects,selections:=typedIRLoweredReceiverSourceObjects(l.p.Info,ref.ReceiverBase)
+ syntax,checked,ok:=typedIRLoweredReceiverSyntax(l.program,l.p.Info,ref.ReceiverBase)
+ if !ok{return}
  l.receiverChronologyOperands[sampled]=typedIRLoweredReceiverOperand{expression:ref.ReceiverBase,selector:selector,
-  typ:ref.DeclaredReceiver,addressable:addressable,begin:begin,place:place,value:value,sampled:sampled,objects:objects,selections:selections}
+  typ:ref.DeclaredReceiver,addressable:addressable,begin:begin,place:place,value:value,sampled:sampled,objects:objects,selections:selections,syntax:syntax,checked:checked}
 }
 
 type typedIRLoweredReceiverChronology struct{
@@ -231,6 +274,8 @@ func typedIRCheckedOriginalLoweredReceiverOperand(ix *typedIRStaticCallableIndex
  expr:=seen.expression;source:=ix.base.source
  objects,selections:=typedIRLoweredReceiverSourceObjects(source.Info,expr)
  if !maps.Equal(objects,seen.objects)||!maps.Equal(selections,seen.selections){return fail()}
+ syntax,metadata,ok:=typedIRLoweredReceiverSyntax(ix.p,source.Info,expr)
+ if !ok||!bytes.Equal(syntax,seen.syntax)||!maps.Equal(metadata,seen.checked){return fail()}
  checked:=source.Info.TypeOf(ast.Unparen(expr));if checked==nil{return fail()}
  actual,err:=ix.bindings.Graph.ActualType(ix.f.Instance,checked)
  if err!=nil||!typedIRMethodSiteIdentical(actual,seen.typ)||

@@ -4,6 +4,7 @@ import (
  "go/ast"
  "go/token"
  "go/types"
+ "maps"
  "testing"
 )
 
@@ -53,6 +54,9 @@ func main(){
  var fieldSite typedIRBoundOperandSourceTestSite
  var fieldSelector ast.Expr
  var fieldPlace IRPlaceID
+ var unarySite typedIRBoundOperandSourceTestSite
+ var unarySelector ast.Expr
+ var unarySource *ast.UnaryExpr
  for _,row:=range sites{
   selector,source,_,ok:=ix.base.sourceLookup(row.form.Span,func(e ast.Expr)bool{
    s,yes:=ast.Unparen(e).(*ast.SelectorExpr);return yes&&s.X==row.ref.ReceiverBase&&ix.base.source.Info.Selections[s]==row.ref.Selection
@@ -72,6 +76,7 @@ func main(){
    if original.addressable||row.sample.Op!=IRUnary||row.sample.Token!=x.Op||x.Op!=token.SUB||
       len(row.sample.Inputs)!=1{t.Fatal("actual original nonconstant unary receiver differs")}
    counts["unary"]++
+   if unarySource==nil{unarySite=row;unarySelector=selector;unarySource=x}
   case *ast.BinaryExpr:
    basic,ok:=types.Unalias(row.ref.DeclaredReceiver).Underlying().(*types.Basic)
    if !ok||basic.Info()&types.IsFloat==0||original.addressable||row.sample.Op!=IRBinary||
@@ -172,6 +177,33 @@ func main(){
   t.Fatal("different same-type actual original lowered field acquired receiver authority")
  }
  restore();if err:=verifyTypedIR(p);err!=nil{t.Fatal(err)};inspect()
+
+ // A pure original AST token can change without moving any physical
+ // row or changing the checked variables/selection identities or
+ // source span. Independently require the original checked expression
+ // syntax/metadata, not a bare original frame and current AST pointer.
+ if unarySource==nil||unarySelector==nil||unarySource.Op!=token.SUB{
+  t.Fatal("actual original unary source syntax control missing")
+ }
+ oldToken:=unarySource.Op
+ unarySource.Op=token.ADD // same-width source token, physical IR untouched
+ restoreSyntax:=func(){unarySource.Op=oldToken};defer restoreSyntax()
+ if err:=verifyTypedIR(p);err!=nil{t.Fatal("unchanged physical body with source-only token adversary must remain verifier-valid",err)}
+ changed:=newTypedIRStaticCallableIndex(b,entry,files)
+ if changed==nil||!typedIRCheckedLoweredReceiverChronology(changed,unarySelector,unarySite.ref,unarySite.form,unarySite.at){
+  t.Fatal("actual syntax-only mutation unexpectedly changed immutable physical body/selected source identity")
+ }
+ original:=b.receiverChronology[entry].sites[unarySite.form.Results[0]].operand
+ objects,selections:=typedIRLoweredReceiverSourceObjects(changed.base.source.Info,unarySite.ref.ReceiverBase)
+ if !maps.Equal(objects,original.objects)||!maps.Equal(selections,original.selections){
+  t.Fatal("actual syntax-only mutation changed checked source object/selection controls")
+ }
+ if _,ok:=typedIRCheckedOriginalLoweredReceiverOperand(changed,unarySelector,unarySite.ref,unarySite.form,unarySite.at);ok||
+    typedIRBoundReceiverOriginalSameBlock(changed,unarySelector,unarySite.ref,unarySite.form,unarySite.at)||
+    typedIRBoundSampledReceiverSourceStorage(changed,unarySite.ref,unarySite.form,unarySite.at){
+  t.Fatal("changed source-only pure operator gained original checked receiver operand authority")
+ }
+ restoreSyntax();if err:=verifyTypedIR(p);err!=nil{t.Fatal(err)};inspect()
 }
 
 func TestTypedIRBoundReceiverOriginalLoweringDoesNotGrantIndirectReceiverInvocation(t *testing.T){
