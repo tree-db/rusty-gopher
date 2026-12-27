@@ -116,7 +116,9 @@ func TestTypedIRExpandedArchiveSelectedAggregateRefusal(t *testing.T){
 	var external,total,modules int
 	n,scanErr:=fmt.Sscanf(err.Error(),"expanded archived source selected external package rows=%d, allowed 1..192 (selected package rows=%d; external module pins=%d)",&external,&total,&modules)
 	if scanErr!=nil||n!=3||external!=193||modules!=7||total<194||total>512{t.Fatalf("different actual aggregate source count refusal: %v (%v)",err,scanErr)}
-	if diagnostic.archiveAdmission==nil||diagnostic.archiveAdmission.Schema!=""||diagnostic.archiveAdmission.Complete||len(diagnostic.archiveAdmission.Modules)!=0{
+	// The explicit metadata count gate now refuses even before the
+	// archive admission placeholder or any export/compiled request.
+	if diagnostic.archiveAdmission!=nil{
 		t.Fatal("aggregate count refusal began archive admission")
 	}
 	for _,path:=range []string{out,report}{if _,err=os.Lstat(path);!os.IsNotExist(err){t.Fatalf("aggregate source refusal published %s",path)}}

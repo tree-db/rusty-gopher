@@ -62,13 +62,13 @@ func TestTypedIRExpandedArchiveMetadataBeforeExport(t *testing.T){
             trace:=filepath.Join(dir,"trace")
             script:=`#!/bin/sh
 case "$1" in
-env) printf '%s\\n' env >> "$RG_ARCHIVE_DISCOVERY_TRACE" ;;
+env) printf '%s\n' env >> "$RG_ARCHIVE_DISCOVERY_TRACE" ;;
 list)
     kind=metadata
     for arg in "$@"; do
         if [ "$arg" = "-export" ] || [ "$arg" = "-compiled" ]; then kind=export; fi
     done
-    printf '%s\\n' "$kind" >> "$RG_ARCHIVE_DISCOVERY_TRACE"
+    printf '%s\n' "$kind" >> "$RG_ARCHIVE_DISCOVERY_TRACE"
     ;;
 esac
 exec "$RG_ARCHIVE_DISCOVERY_REAL_GO" "$@"
