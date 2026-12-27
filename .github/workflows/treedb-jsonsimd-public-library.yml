@@ -1,0 +1,65 @@
+name: TreeDB original JsonSIMD public copied library proof
+on:
+  pull_request:
+    types: [opened]
+    paths:
+      - '.github/workflows/treedb-jsonsimd-public-library.yml'
+      - 'scripts/verify/verify-treedb-jsonsimd-public-library.py'
+permissions:
+  contents: read
+jobs:
+  proof:
+    name: Optional / unchanged purego JsonSIMD external Rust library
+    if: >-
+      ${{ github.repository == 'tree-db/rusty-gopher' &&
+          !github.event.repository.private &&
+          github.event.pull_request.draft &&
+          github.event.pull_request.head.repo.full_name == github.repository &&
+          github.event.pull_request.head.ref == 'dot/jsonsimd-public-library-325d04ac' &&
+          github.event.pull_request.base.ref == 'main' &&
+          github.event.pull_request.base.sha == '325d04accc1ff45581e69af2bfda230b710fec15' &&
+          github.run_attempt == '1' }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          fetch-depth: 2
+          persist-credentials: false
+      - name: Verify exact protected input and evidence-only preview
+        shell: bash
+        env:
+          EXPECT_HEAD: ${{ github.event.pull_request.head.sha }}
+        run: |
+          set -euo pipefail
+          base=325d04accc1ff45581e69af2bfda230b710fec15
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          test "$(git rev-list --parents -n 1 HEAD)" = "$GITHUB_SHA $base $EXPECT_HEAD"
+          test "$(git cat-file commit "$EXPECT_HEAD" | sed -n '1,/^$/s/^parent //p')" = "$base"
+          test "$(git rev-parse "$base^{tree}")" = 88c126b6e0e41d79f4b1fc7bc31b5551d34a0bfd
+          test "$(git rev-parse 'HEAD^{tree}')" = "$(git rev-parse "$EXPECT_HEAD^{tree}")"
+          test "$(git diff --name-status --no-renames "$base" HEAD)" = "$(printf 'A\t%s\n' \
+            '.github/workflows/treedb-jsonsimd-public-library.yml' \
+            'scripts/verify/verify-treedb-jsonsimd-public-library.py')"
+          test "$(git hash-object scripts/verify/verify-treedb-jsonsimd-public-library.py)" = d01a7eeb20feccbd97bb5a52a100921cfb233e4b
+          test -z "$(git status --porcelain=v1 --untracked-files=all)"
+      - uses: ./.github/actions/toolchain
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          repository: tree-db/treedb
+          ref: 2981ed978647a4c197912596e2581eec663cd9fd
+          fetch-depth: 1
+          persist-credentials: false
+          lfs: false
+          submodules: false
+          path: original-jsonsimd
+      - name: Test unchanged purego scanner through its public Rust library
+        run: python3 -IB scripts/verify/verify-treedb-jsonsimd-public-library.py original-jsonsimd "$RUNNER_TEMP/jsonsimd-public-library"
+      - name: Retain exact proof or stop
+        if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f
+        with:
+          name: treedb-jsonsimd-public-library-${{ github.run_id }}-${{ github.run_attempt }}-${{ github.sha }}
+          path: ${{ runner.temp }}/jsonsimd-public-library/evidence/
+          if-no-files-found: ignore
+          retention-days: 7
