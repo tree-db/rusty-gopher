@@ -117,7 +117,7 @@ func(x *typedIRRetainedFormalTransferIndex) prove(caller *typedIRRetainedMethodF
  if len(uses)!=1||caller.nonInput[v]||ix.base.uses[v].calls!=0||!ix.base.uses[v].forbidden||
     ix.definitions[v]!=1||ix.positions[v]!=position||!ix.instructionAt(position,load){return fail()}
  invocation:=uses[0];call,ok:=caller.instruction(invocation)
- if !ok||invocation.block!=position.block||!caller.once(invocation.block)||!ix.dominates(position,invocation)||call.Op!=IRCall||call.Callee!=0||call.Ellipsis||
+ if !ok||!caller.once(position.block)||!caller.once(invocation.block)||!ix.dominates(position,invocation)||call.Op!=IRCall||call.Callee!=0||call.Ellipsis||
     len(call.Inputs)==0||!typedIRMethodSiteIdentical(typedIRMethodSiteValueType(p,f,v),sig){return fail()}
  argument:=-1
  for k,input:=range call.Inputs{if input==v{if argument>=0{return fail()};argument=k}}
@@ -148,28 +148,18 @@ func(x *typedIRRetainedFormalTransferIndex) prove(caller *typedIRRetainedMethodF
  if !x.actualReference(helper,site){return fail()}
  ident,ok:=ast.Unparen(actualCall.Args[argument]).(*ast.Ident)
  if !ok||source.Info.Uses[ident]!=object||p.SpanNode(ident)!=load.Span{return fail()}
- // The first-operand receipt retains its original lower bound and
- // exact later windows. The new later-operand route must independently
- // discover and prove the complete actual source argument corridor.
- if argument==0{
-  // All later data expressions and their physical evaluation rows
-  // belong to this exact direct call, not merely the same signature.
-  previous:=position
-  var converted []IRValueID
-  proof:=&typedIRExplicitReceiverStorage{b:b,p:p,f:f,index:ix,source:source,
-   activeValues:map[IRValueID]bool{},activePlaces:map[IRPlaceID]bool{}}
-  for k:=1;k<len(actualCall.Args);k++{
-   proof.after=previous;proof.operandBlock=position.block
-   original,ok:=proof.assignedValue(actualCall.Args[k],p.SpanNode(actualCall),call.Inputs[k],helperSig.Params().At(k).Type(),invocation,0,true)
-   if !ok||!ix.dominates(previous,ix.positions[original])||
-      !typedIRExplicitSameBlockArgumentEvents(ix,actualCall.Args[k],original,previous,invocation){return fail()}
-   if original!=call.Inputs[k]{converted=append(converted,call.Inputs[k])}
-   previous=ix.positions[original]
+ // Preserve both independently checked same-block routes.
+ // Only a separately complete actual expression CFG receipt can
+ // authorize a genuine original cross-block data argument.
+ proved:=false
+ if position.block==invocation.block{
+  if argument==0{
+   proved=x.orderedFirstDirectArguments(ix,actualCall,call,helperSig,position,invocation)
+  }else{
+   proved=x.orderedDirectArguments(ix,actualCall,call,helperSig,argument,position,invocation)
   }
-  // Only the independently checked direct helper above can reach
-  // this common physical tail. The indirect receipt remains distinct.
-  if !typedIRCheckedSameBlockInvocationConversionTail(ix,previous,invocation,converted,call){return fail()}
- }else if !x.orderedDirectArguments(ix,actualCall,call,helperSig,argument,position,invocation){return fail()}
+ }
+ if !proved&&!x.orderedCrossBlockDirectArguments(caller,actualCall,call,helperSig,argument,position,invocation){return fail()}
  edge,ok:=x.registerDirectGroup(caller,helper,target,sig,source,origin,helperID,argument,position,invocation)
  if !ok||edge==nil{return fail()}
  return edge,ident,true
