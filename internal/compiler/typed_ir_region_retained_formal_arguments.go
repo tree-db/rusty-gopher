@@ -130,5 +130,14 @@ func(x *typedIRRetainedFormalTransferIndex) orderedDirectArguments(index *typedI
  // span but is not an argument evaluation. Include only an actual
  // independently checked post-call result conversion/consumer.
  if !x.addDirectPostResultConversion(index,sourceCall,call,sig,firstOriginal,invocation,expected){return false}
- return x.completeDirectArgumentRows(index,call.Span,expected)
+ // The checked post-result operand may include source parentheses
+ // outside the original bare invocation. No unknown physical row in
+ // this exact original expression can hide beyond the bare call span.
+ span:=call.Span
+ if context:=x.directResultContext(index,sourceCall);context.operand!=nil{
+  if ast.Unparen(context.operand)!=sourceCall{return false}
+  span=index.p.SpanNode(context.operand)
+  if span.File!=call.Span.File||span.Start>call.Span.Start||span.End<call.Span.End{return false}
+ }
+ return x.completeDirectArgumentRows(index,span,expected)
 }
