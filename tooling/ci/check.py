@@ -313,6 +313,28 @@ def parity(cli):
                         linked_runtime=("src/go_memory.rs", "src/typed_ir_runtime.rs"))
 
         ordinary_parity(ROOT, cli, env, native, tools/"cargo", w, check,
+                        fixture="ordinary-putuvarint-fixed-array-parity",
+                        expected_stderr=(
+                            b"count 1 1 2 2 10\n"
+                            b"full 128 2 10 10 128 1 13 14 15 16 17 18 19 20 128 1 13 14 15 16 17 18 19 20\n"
+                            b"full-alias 128 88 88 77 77\n"
+                            b"full 18446744073709551615 10 10 10 255 255 255 255 255 255 255 255 255 1 255 255 255 255 255 255 255 255 255 1\n"
+                            b"full-alias 18446744073709551615 88 88 77 77\n"
+                            b"prefix 0 1 11 11 2 0 12 13 14 15 16 17 18 19 20 2 0 12 13 14 15 16 17 18 19 20\n"
+                            b"prefix-alias 0 77 77 88 88\n"
+                            b"prefix 300 2 11 11 2 172 2 13 14 15 16 17 18 19 20 2 172 2 13 14 15 16 17 18 19 20\n"
+                            b"prefix-alias 300 77 77 88 88\n"
+                            b"prefix 18446744073709551615 10 11 11 2 255 255 255 255 255 255 255 255 255 1 2 255 255 255 255 255 255 255 255 255 1\n"
+                            b"prefix-alias 18446744073709551615 77 77 88 88\n"
+                            b"tiny 2 3 3 2 255 127 2 255 127\n"
+                            b"tiny-alias 33 33 44 44\n"
+                        ),
+                        markers=("Slice::from_array(&(", "Array::index_place(&(",
+                                 "let mut __rg_put_x =", "__rg_put_buf.set(__rg_put_i,",
+                                 "__rg_put_x >>= 7"),
+                        linked_runtime=("src/go_memory.rs", "src/typed_ir_runtime.rs"))
+
+        ordinary_parity(ROOT, cli, env, native, tools/"cargo", w, check,
                         fixture="parent-direct-method-expression-parity",
                         expected_stderr=b"9 22 22 7 7 14 7 14 7 14 8\n",
                         markers=("crate::go_callable::Func<",
