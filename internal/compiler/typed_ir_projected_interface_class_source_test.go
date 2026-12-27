@@ -161,6 +161,24 @@ func main(){
         }}
         t.Fatal("actual original owner sample");return func(){}
     })
+    // The actual ordinary immediate bound callable is eligible, not an
+    // unproved altered carrier. This malformed metadata control does
+    // not assert that the changed representation is verifier-valid.
+    var bound *IRInstr
+    for bi:=range entry.Blocks{for at:=range entry.Blocks[bi].Instrs{
+        op:=&entry.Blocks[bi].Instrs[at]
+        if op.Op==IRMethodRef&&op.Receiver==IRReceiverPointer&&op.Instance==b.Graph.byOrigin[spec.Wrapper][0]{
+            bound=op;break
+        }
+    };if bound!=nil{break}}
+    if bound==nil{t.Fatal("actual ordinary bound original wrapper method")}
+    savedReceiver:=bound.Receiver
+    bound.Receiver=IRReceiverCopy
+    bad,badErr:=typedIRProjectedClassSourceFor(p,q,spec,formal)
+    bound.Receiver=savedReceiver
+    if bad!=nil||badErr==nil{t.Fatal("unproved altered bound receiver metadata admitted",bad,badErr)}
+    if e:=verifyTypedIR(p);e!=nil{t.Fatal("restored ordinary receiver",e)}
+
     if r,e:=typedIRProjectedClassSourceFor(p,q,spec,formal);e!=nil||r==nil||!r.needsIndependentLiveOwnerAdmission{
         t.Fatal("restored actual immutable source proof, still no runtime admission",e,r)
     }

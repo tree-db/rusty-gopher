@@ -282,6 +282,63 @@ func(s typedIRProjectedClassIRScope) audit()error{
             if v==0||rows[v].block!=0{return fail("unique actual source value producer")}
             rows[v]=point{bb.ID,at,i}
         }}}
+        // Only the measured ordinary immediate bound methods may carry
+        // receiver-related callable type metadata. No function value
+        // earns class custody merely by having a matching signature.
+        immediateBound:=func(value IRValueID,def point,typ types.Type)bool{
+            i:=def.op
+            var target *IRFunction
+            var origin *types.Func
+            var role *types.Named
+            if f==s.entry&&i.Symbol==s.parent.Symbol&&i.Instance==s.parent.Instance{
+                target,origin,role=s.parent,s.spec.Wrapper,r.owner
+            }else if f==s.parent&&i.Symbol==s.lower.Symbol&&i.Instance==s.lower.Instance{
+                target,origin,role=s.lower,s.spec.Factory,r.child
+            }else{return false}
+            if !typedIRCheckedMethodInstructionShape(i)||i.Receiver!=IRReceiverPointer||len(i.FieldPath)!=0||
+                i.Results[0]!=value||r.pointer(typedIRArchivedOwnerProjectionValueType(p,f,i.Inputs[0]))!=role{return false}
+            receiver,ok:=rows[i.Inputs[0]]
+            if !ok||receiver.block!=def.block||receiver.index>=def.index||receiver.op.Op!=IRLoad||
+                receiver.op.Span!=i.Span||!typedIRArchivedOwnerProjectionOneUse(f,i.Inputs[0],typedIRArchivedOwnerProjectionUse{def.block,def.index,"input",0}){return false}
+            uses:=typedIRArchivedOwnerProjectionUses(f,value)
+            if len(uses)!=1||uses[0].kind!="callee"||uses[0].b!=def.block||uses[0].i<=def.index{return false}
+            call:=f.Blocks[def.block].Instrs[uses[0].i]
+            if call.Op!=IRCall||call.Callee!=value||call.Symbol!=0||call.Instance!=0||call.Receiver!=IRReceiverNone||
+                call.Ellipsis||call.Spread||len(call.FieldPath)!=0||len(call.Places)!=0{return false}
+            var source *ast.CallExpr
+            count:=0
+            ast.Inspect(f.Body,func(n ast.Node)bool{
+                if _,ok:=n.(*ast.FuncLit);ok{return false}
+                if c,ok:=n.(*ast.CallExpr);ok&&p.SpanNode(c)==call.Span&&p.SpanNode(c.Fun)==i.Span{source=c;count++}
+                return true
+            })
+            if count!=1||source.Ellipsis.IsValid(){return false}
+            selector,ok:=ast.Unparen(source.Fun).(*ast.SelectorExpr)
+            if !ok{return false}
+            pkg:=p.SourcePackage(f.Package)
+            if pkg==nil||pkg.Info==nil{return false}
+            selected:=pkg.Info.Selections[selector]
+            ref,ok:=b.Graph.Resolve(f.Instance,source.Fun)
+            inst:=b.Graph.Instance(target.Instance)
+            if !ok||ref.Kind!=typedIRBoundMethod||ref.DynamicInterface||ref.Origin!=origin||ref.Instance!=target.Instance||
+                ref.Selection!=selected||selected==nil||selected.Kind()!=types.MethodVal||selected.Obj()!=origin||
+                ref.ReceiverMode!=typedIRPointerReceiver||len(ref.ReceiverPath)!=0||ref.ReceiverBase==nil||
+                ast.Unparen(ref.ReceiverBase)!=ast.Unparen(selector.X)||inst==nil||inst.Origin!=origin||
+                inst.Signature==nil||inst.Signature.Recv()==nil||ref.Signature==nil||ref.Signature.Variadic(){return false}
+            receiverType:=types.NewPointer(role)
+            sig:=ref.Signature
+            if !typedIRArchivedOwnerProjectionSame(ref.ReceiverType,receiverType)||
+                !typedIRArchivedOwnerProjectionSame(ref.DeclaredReceiver,receiverType)||
+                !typedIRArchivedOwnerProjectionSame(inst.Signature.Recv().Type(),receiverType)||
+                !typedIRArchivedOwnerProjectionSame(sig,inst.Signature)||
+                !typedIRArchivedOwnerProjectionSame(typ,sig)||
+                !typedIRArchivedOwnerProjectionSame(typedIRArchivedOwnerProjectionType(p,i.Type),sig)||
+                !typedIRArchivedOwnerProjectionSame(typedIRArchivedOwnerProjectionType(p,call.Type),sig)||
+                len(call.Inputs)!=sig.Params().Len()||len(call.Results)!=sig.Results().Len(){return false}
+            for j,v:=range call.Inputs{if !typedIRArchivedOwnerProjectionSame(typedIRArchivedOwnerProjectionValueType(p,f,v),sig.Params().At(j).Type()){return false}}
+            for j,v:=range call.Results{if !typedIRArchivedOwnerProjectionSame(typedIRArchivedOwnerProjectionValueType(p,f,v),sig.Results().At(j).Type()){return false}}
+            return true
+        }
         var candidate *types.Named
         if f.Receiver!=0{
             candidate=r.pointer(typedIRArchivedOwnerProjectionType(p,p.Symbols[f.Receiver].Type))
@@ -425,6 +482,7 @@ func(s typedIRProjectedClassIRScope) audit()error{
             if role==nil{
                 if r.related(typ){
                     producer,defined:=rows[value.ID]
+                    if defined&&immediateBound(value.ID,producer,typ){continue}
                     return fail(fmt.Sprintf("unproved related aggregate/callable value: frame symbol=%d instance=%d value=%d type=%d checked=%v defined=%t producer=%v span=%+v",f.Symbol,f.Instance,value.ID,value.Type,typ,defined,producer.op.Op,producer.op.Span))
                 }
                 continue
