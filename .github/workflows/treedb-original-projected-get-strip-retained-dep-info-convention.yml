@@ -1,0 +1,73 @@
+name: Retained generated strip linked dependency workspace convention proof
+on:
+  pull_request:
+    paths:
+      - '.github/workflows/treedb-original-projected-get-strip-retained-dep-info-convention.yml'
+      - 'scripts/verify/verify-treedb-original-projected-get-strip-retained-dep-info-convention.py'
+permissions:
+  contents: read
+  actions: read
+concurrency:
+  group: original-projected-get-strip-retained-dep-info-convention-${{ github.event.pull_request.number }}
+  cancel-in-progress: false
+jobs:
+  retained-linked-library:
+    name: Optional / retained original projected Get exact generated strip library workspace path convention
+    if: ${{ github.head_ref == 'generic/treedb-original-projected-get-strip-retained-dep-info-convention' && github.base_ref == 'generic/frozen-original-projected-get-strip-retained-dep-info-convention-base-405d0488' && github.event.pull_request.head.repo.full_name == github.repository }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          persist-credentials: false
+          fetch-depth: 2
+      - name: Authenticate exact prior linked dependency proof and two artifact-only leaves
+        shell: bash
+        env:
+          EVENT_HEAD: ${{ github.event.pull_request.head.sha }}
+        run: |
+          set -euo pipefail
+          export GIT_NO_REPLACE_OBJECTS=1
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          test "$(git rev-parse HEAD^1)" = '405d04885d29ece505af55fc07beb325da8eacd8'
+          test "$(git rev-parse HEAD^1^{tree})" = '06b31fe03145e4f6298cae07837c768d6fa5c5c9'
+          test "$(git rev-parse HEAD^2)" = "$EVENT_HEAD"
+          test "$(git rev-parse HEAD^{tree})" = "$(git rev-parse "$EVENT_HEAD^{tree}")"
+          test "$(git diff --name-only --no-renames HEAD^1 HEAD | LC_ALL=C sort)" = "$(printf '%s\n' '.github/workflows/treedb-original-projected-get-strip-retained-dep-info-convention.yml' 'scripts/verify/verify-treedb-original-projected-get-strip-retained-dep-info-convention.py' | LC_ALL=C sort)"
+          test "$(git hash-object scripts/verify/verify-treedb-original-projected-get-strip-retained-dep-info-convention.py)" = '69e60eb1c5ba180277d397028140e844e4a1a306'
+          test "$(git hash-object scripts/verify/verify-treedb-original-projected-get-strip-retained-dep-info.py)" = '5b336c3e40b8f97d8d7e4a19ca25917492c6aa03'
+          test "$(git hash-object scripts/verify/qualify-treedb-original-projected-get-generated-strip-overlay.py)" = '4208a110063364b0478c8d457283db757aabf5ec'
+          test -z "$(git status --porcelain=v1 --untracked-files=all)"
+      - name: Retrieve only exact retained successful hybrid proof artifact
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          artifact="$RUNNER_TEMP/projected-get-strip-retained-proof.zip"
+          test ! -e "$artifact"
+          curl --fail --silent --show-error --location --max-time 180 \
+            -H "Authorization: Bearer $GH_TOKEN" -H 'Accept: application/vnd.github+json' \
+            'https://api.github.com/repos/tree-db/rusty-gopher/actions/artifacts/17992889815/zip' \
+            -o "$artifact"
+          test "$(wc -c < "$artifact")" = 10666401
+          test "$(sha256sum "$artifact" | cut -d ' ' -f 1)" = 'dd15f0d520f00cd3c7710313179290a7c6d571b86e24accb4f0f87e6d3a3f94f'
+      - name: Verify single authenticated workspace convention, no compiler/native/Rust rerun
+        id: proof
+        shell: bash
+        run: |
+          set -euo pipefail
+          proof="$RUNNER_TEMP/projected-get-strip-retained-dep-convention-proof"
+          test ! -e "$proof"
+          python3 -IB scripts/verify/verify-treedb-original-projected-get-strip-retained-dep-info-convention.py \
+            --artifact "$(realpath "$RUNNER_TEMP/projected-get-strip-retained-proof.zip")" \
+            --repository "$(realpath "$GITHUB_WORKSPACE")" --out "$proof"
+          test -f "$proof/RESULT.json"
+          test -z "$(git status --porcelain=v1 --untracked-files=all)"
+      - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f
+        if: ${{ steps.proof.outcome == 'success' }}
+        with:
+          name: retained-generated-strip-library-workspace-convention
+          retention-days: 14
+          if-no-files-found: error
+          path: ${{ runner.temp }}/projected-get-strip-retained-dep-convention-proof/RESULT.json
