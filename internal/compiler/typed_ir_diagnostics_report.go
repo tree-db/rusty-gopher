@@ -4,6 +4,7 @@ package compiler
 // and owns its original error. Each additional local body probe uses a
 // disposable checked graph; no partial program is verified or published.
 import (
+    "strings"
     "bytes"
     "encoding/json"
     "fmt"
@@ -13,7 +14,7 @@ import (
     "sort"
 )
 
-type typedIRDiagnosticOptions struct { Path, Scope string; ArchiveModuleLimit typedIRArchiveModuleLimit; ArchiveCensusOnly bool; ArchiveFocus string; ArchiveLocalBody bool; ArchiveLocalFragment bool }
+type typedIRDiagnosticOptions struct { Path, Scope string; ArchiveModuleLimit typedIRArchiveModuleLimit; ArchiveCensusOnly bool; ArchiveFocus string; ArchiveLocalBody bool; ArchiveLocalFragment bool; ArchiveLocalFragmentAppendProfile string }
 
 type typedIRDiagnosticFailure struct {
     Stage string `json:"stage"`
@@ -130,6 +131,7 @@ func prepareTypedIRDiagnostics(src,out string,opts typedIRDiagnosticOptions)(*ty
     if opts.ArchiveFocus!=""&&(!opts.ArchiveCensusOnly||!typedIRArchiveDiagnosticFocusID(opts.ArchiveFocus)){return nil,fmt.Errorf("focused archive source calls require census-only reporting and an exact checked declaration ID")}
     if opts.ArchiveLocalBody&&opts.ArchiveFocus==""{return nil,fmt.Errorf("archive local body diagnostics require an exact focused declaration")}
     if opts.ArchiveLocalFragment&&!opts.ArchiveLocalBody{return nil,fmt.Errorf("archive local fragment diagnostics require exact focused local body verification")}
+    if opts.ArchiveLocalFragmentAppendProfile!=""&&(!opts.ArchiveLocalFragment||opts.ArchiveLocalFragmentAppendProfile!=heapMode||!strings.HasPrefix(opts.ArchiveFocus,"go.func/v1:")){return nil,fmt.Errorf("archive local fragment append profile requires exact receiverless focused local fragment and %s",heapMode)}
     if opts.Path==""{return nil,nil}
     if opts.Scope!="reachable"&&opts.Scope!="selected"{
         return nil,fmt.Errorf("diagnostic scope must be reachable or selected")

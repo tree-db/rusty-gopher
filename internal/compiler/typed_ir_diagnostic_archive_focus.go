@@ -69,13 +69,14 @@ type typedIRArchiveFocusDecl struct {
 
 type typedIRArchiveFocusFile struct {raw typedIRArchiveDiagnosticPhysicalFile; sha string}
 type typedIRArchiveFocusIndex struct {
+    main string // actual selected command identity for final declaration role recheck
     files map[*ast.File]typedIRArchiveFocusFile
     byID map[string]*typedIRArchiveFocusDecl
     byOrigin map[*types.Func]*typedIRArchiveFocusDecl
 }
 
 func typedIRArchiveDiagnosticFocusCalls(l *typedIRLoader,rows map[string]typedIRSelectedListPackage,entries map[string]*typedIRArchiveDiagnosticSourcePackage,
-    physical map[string]map[*ast.File]typedIRArchiveDiagnosticPhysicalFile,cachedFileSHA map[*ast.File]string,main,root string,localBody,fragment bool,fragmentProfile *typedIRStockProfile)(out *typedIRArchiveDiagnosticFocusedCalls){
+    physical map[string]map[*ast.File]typedIRArchiveDiagnosticPhysicalFile,cachedFileSHA map[*ast.File]string,main,root string,localBody,fragment bool,fragmentProfile *typedIRStockProfile,appendProfile ...string)(out *typedIRArchiveDiagnosticFocusedCalls){
     makeReport:=func()*typedIRArchiveDiagnosticFocusedCalls{
         return &typedIRArchiveDiagnosticFocusedCalls{Schema:"go2rust-archive-diagnostic-focused-source-calls/v1",
             Root:root,Status:"incomplete",LocalBodyRequested:localBody,LocalFragmentRequested:fragment,Bodies:[]typedIRArchiveDiagnosticSourceDeclaration{},Sites:[]typedIRArchiveDiagnosticFocusedCall{}}
@@ -124,7 +125,7 @@ func typedIRArchiveDiagnosticFocusCalls(l *typedIRLoader,rows map[string]typedIR
             if row.GoFile==""||exactFiles[row.GoFile].GoFile!=""{return nil,fmt.Errorf("duplicate actual checked focus file")}
             exactFiles[row.GoFile]=row
         }
-        idx:=&typedIRArchiveFocusIndex{files:map[*ast.File]typedIRArchiveFocusFile{},byID:map[string]*typedIRArchiveFocusDecl{},byOrigin:map[*types.Func]*typedIRArchiveFocusDecl{}}
+        idx:=&typedIRArchiveFocusIndex{main:main,files:map[*ast.File]typedIRArchiveFocusFile{},byID:map[string]*typedIRArchiveFocusDecl{},byOrigin:map[*types.Func]*typedIRArchiveFocusDecl{}}
         for _,f:=range p.Files{
             if f==nil||len(f.Decls)>typedIRArchiveFocusMaxIndexDecls-indexedDeclNodes{return nil,fmt.Errorf("focused checked source declaration index budget exceeded")}
             indexedDeclNodes+=len(f.Decls)
@@ -262,7 +263,7 @@ func typedIRArchiveDiagnosticFocusCalls(l *typedIRLoader,rows map[string]typedIR
     }
     out.Status="complete_static_census"
     out.Complete=true
-    if localBody{out.LocalBody=typedIRArchiveDiagnosticLocalBody(l,rows,entries,start,idx,out,budget,fragment,fragmentProfile)}
+    if localBody{out.LocalBody=typedIRArchiveDiagnosticLocalBody(l,rows,entries,start,idx,out,budget,fragment,fragmentProfile,appendProfile...)}
     copyBudget(out)
     return out
 }

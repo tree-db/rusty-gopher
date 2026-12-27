@@ -101,12 +101,12 @@ func typedIRArchiveClosureSelectionMatches(selection *types.Selection,row typedI
 }
 
 func typedIRArchiveFocusMethodClosureSource(l *typedIRLoader,root *typedIRArchiveFocusDecl,idx *typedIRArchiveFocusIndex,
-    focus *typedIRArchiveDiagnosticFocusedCalls,budget *typedIRArchiveFocusBudget)(*typedIRArchiveFocusMethodClosure,error){
+    focus *typedIRArchiveDiagnosticFocusedCalls,budget *typedIRArchiveFocusBudget,fragment bool)(*typedIRArchiveFocusMethodClosure,error){
     fail:=func(reason string)(*typedIRArchiveFocusMethodClosure,error){return nil,fmt.Errorf("focused two-method source: %s",reason)}
     if l==nil||l.c==nil||l.c.fs==nil||l.sizes==nil||root==nil||root.owner==nil||root.owner.Info==nil||
         idx==nil||focus==nil||!focus.Complete||focus.Status!="complete_static_census"||
         focus.Root!=root.row.ID||len(focus.Bodies)!=2||focus.Bodies[0]!=root.row||
-        focus.LocalFragmentRequested||!focus.LocalBodyRequested||focus.VisitedNodes<=0||focus.VisitedNodes>4096||
+        focus.LocalFragmentRequested!=fragment||!focus.LocalBodyRequested||focus.VisitedNodes<=0||focus.VisitedNodes>4096||
         idx.byID[root.row.ID]!=root||idx.byOrigin[root.origin]!=root{return fail("different exact original focused root")}
     child:=idx.byID[focus.Bodies[1].ID]
     if child==nil||child==root||child.row!=focus.Bodies[1]||idx.byOrigin[child.origin]!=child||
@@ -236,12 +236,13 @@ func typedIRArchiveClosureBodyReceipt(f *IRFunction, row typedIRArchiveDiagnosti
 // lowerer and verifier, but in a disposable exact private local graph.
 func typedIRArchiveDiagnosticLocalMethodClosure(l *typedIRLoader,rows map[string]typedIRSelectedListPackage,
     entries map[string]*typedIRArchiveDiagnosticSourcePackage,root *typedIRArchiveFocusDecl,idx *typedIRArchiveFocusIndex,
-    focus *typedIRArchiveDiagnosticFocusedCalls,budget *typedIRArchiveFocusBudget)(out *typedIRArchiveDiagnosticLocalBodyReport){
+    focus *typedIRArchiveDiagnosticFocusedCalls,budget *typedIRArchiveFocusBudget,fragment bool)(out *typedIRArchiveDiagnosticLocalBodyReport){
     makeReport:=func(status,reason string)*typedIRArchiveDiagnosticLocalBodyReport{
         report:=&typedIRArchiveDiagnosticLocalBodyReport{Schema:"go2rust-archive-diagnostic-focused-local-ir/v1",Status:status,Failure:reason,
             Operations:map[string]int{},Calls:[]typedIRArchiveDiagnosticLocalBodyCall{},FormalRows:[]typedIRArchiveLocalIRFormal{},
             ValueRows:[]typedIRArchiveLocalIRValue{},PlaceRows:[]typedIRArchiveLocalIRPlace{},InstructionRows:[]typedIRArchiveLocalIRInstruction{},Returns:[]typedIRArchiveLocalIRReturn{}}
         if root!=nil{report.Root=root.row.ID;decl:=root.row;report.Declaration=&decl}
+        if fragment{report.Fragment=&typedIRArchiveLocalFragmentObservation{Status:"blocked_by_local_ir"}}
         return report
     }
     fail:=func(reason string)*typedIRArchiveDiagnosticLocalBodyReport{return makeReport("refused",reason)}
@@ -253,7 +254,7 @@ func typedIRArchiveDiagnosticLocalMethodClosure(l *typedIRLoader,rows map[string
             }
         }
     }()
-    c,e:=typedIRArchiveFocusMethodClosureSource(l,root,idx,focus,budget)
+    c,e:=typedIRArchiveFocusMethodClosureSource(l,root,idx,focus,budget,fragment)
     if e!=nil{return fail(e.Error())}
     // The child is independently source/call/place checked by the
     // already scoped singleton proof, selecting its exact rows from
@@ -339,6 +340,7 @@ func typedIRArchiveDiagnosticLocalMethodClosure(l *typedIRLoader,rows map[string
     detail.ChildSourceProof=childProof
     out=makeReport("local_method_closure_checked","")
     out.MethodClosure=detail
+    if fragment{out.Fragment=typedIRObserveFocusedLocalClosureFragment(l,entries,p,b,rf,cf,c,out,budget)}
     return out
 }
 
@@ -562,12 +564,39 @@ type typedIRArchiveClosureSymbolRow struct{
     span typedIRArchiveLocalIRSpan
 }
 type typedIRArchiveClosureConstantSite struct{block IRBlockID; index int}
+// Capture the actual instruction's otherwise unserialized semantics. Child focus
+// has no selected calls, method receivers, closures or select edges.
+type typedIRArchiveClosureInstructionMetadata struct{
+    index int
+    spread,ellipsis bool
+    compositeKeys [][]int
+}
+func typedIRArchiveClosureInstructionMetadataFor(op IRInstr)(typedIRArchiveClosureInstructionMetadata,error){
+    if op.Callee!=0||op.Instance!=0||op.Closure!=0||op.Receiver!=0||op.DeclaringReceiver!=0||
+        len(op.SelectCases)!=0||op.SelectDefault{return typedIRArchiveClosureInstructionMetadata{},fmt.Errorf("unproved exact child instruction control/call metadata")}
+    item:=typedIRArchiveClosureInstructionMetadata{index:op.Index,spread:op.Spread,ellipsis:op.Ellipsis}
+    if len(op.CompositeKeys)>8192{return item,fmt.Errorf("focused child composite metadata exceeds bound")}
+    count:=0
+    for _,positions:=range op.CompositeKeys{
+        if len(positions)>8192-count{return item,fmt.Errorf("focused child composite metadata exceeds bound")}
+        count+=len(positions)
+        item.compositeKeys=append(item.compositeKeys,append([]int(nil),positions...))
+    }
+    return item,nil
+}
+func (m typedIRArchiveClosureInstructionMetadata) same(op IRInstr)bool{
+    actual,e:=typedIRArchiveClosureInstructionMetadataFor(op)
+    if e!=nil||m.index!=actual.index||m.spread!=actual.spread||m.ellipsis!=actual.ellipsis||len(m.compositeKeys)!=len(actual.compositeKeys){return false}
+    for i,positions:=range m.compositeKeys{if !slices.Equal(positions,actual.compositeKeys[i]){return false}}
+    return true
+}
 type typedIRArchiveClosureSymbolCustody struct{
     function,receiver IRSymbolID
     params,results,locals []IRSymbolID
     entry IRBlockID
     rows map[IRSymbolID]typedIRArchiveClosureSymbolRow
     constants map[typedIRArchiveClosureConstantSite]constant.Value
+    instructionMetadata map[typedIRArchiveClosureConstantSite]typedIRArchiveClosureInstructionMetadata
 }
 func typedIRArchiveClosureConstantsSame(a,b constant.Value)bool{
     if a==nil||b==nil{return a==nil&&b==nil}
@@ -616,7 +645,8 @@ func typedIRArchiveClosureCaptureSymbols(p *IRProgram,f *IRFunction)(*typedIRArc
     c:=&typedIRArchiveClosureSymbolCustody{function:f.Symbol,receiver:f.Receiver,
         params:append([]IRSymbolID(nil),f.Params...),results:append([]IRSymbolID(nil),f.Results...),
         locals:append([]IRSymbolID(nil),f.Locals...),entry:f.Entry,rows:map[IRSymbolID]typedIRArchiveClosureSymbolRow{},
-        constants:map[typedIRArchiveClosureConstantSite]constant.Value{}}
+        constants:map[typedIRArchiveClosureConstantSite]constant.Value{},
+        instructionMetadata:map[typedIRArchiveClosureConstantSite]typedIRArchiveClosureInstructionMetadata{}}
     if !c.entryMatches(f){return nil,fmt.Errorf("different actual singleton child entry")}
     add:=func(id IRSymbolID)error{
         if id==0{return nil};if _,ok:=c.rows[id];ok{return nil}
@@ -626,9 +656,16 @@ func typedIRArchiveClosureCaptureSymbols(p *IRProgram,f *IRFunction)(*typedIRArc
     for _,id:=range []IRSymbolID{c.function,c.receiver}{if e:=add(id);e!=nil{return nil,e}}
     for _,group:=range [][]IRSymbolID{c.params,c.results,c.locals}{for _,id:=range group{if e:=add(id);e!=nil{return nil,e}}}
     for _,place:=range f.Places[1:]{if e:=add(place.Symbol);e!=nil{return nil,e}}
+    metadataWork:=0
     for _,block:=range f.Blocks[1:]{
         for index,op:=range block.Instrs{
             if e:=add(op.Symbol);e!=nil{return nil,e}
+            site:=typedIRArchiveClosureConstantSite{block.ID,index}
+            meta,e:=typedIRArchiveClosureInstructionMetadataFor(op);if e!=nil{return nil,e}
+            work:=1+len(meta.compositeKeys)
+            for _,positions:=range meta.compositeKeys{work+=len(positions)}
+            if work>32768-metadataWork{return nil,fmt.Errorf("focused child total instruction metadata exceeds bound")}
+            metadataWork+=work;c.instructionMetadata[site]=meta
             if op.Constant!=nil{
                 if !typedIRArchiveClosureConstantsSame(op.Constant,op.Constant){return nil,fmt.Errorf("unproved actual singleton constant kind")}
                 c.constants[typedIRArchiveClosureConstantSite{block.ID,index}]=op.Constant
@@ -738,7 +775,10 @@ func typedIRArchiveClosureChildRejoin(p *IRProgram,f *IRFunction,proof *typedIRA
         for index,op:=range block.Instrs{
             if instruction>=len(proof.InstructionRows)||op.Callee!=0||op.Closure!=0||op.Instance!=0{return fail("unexpected child call or instruction")}
             row:=proof.InstructionRows[instruction];instruction++
-            oldConstant,known:=custody.constants[typedIRArchiveClosureConstantSite{block.ID,index}]
+            site:=typedIRArchiveClosureConstantSite{block.ID,index}
+            meta,knownMeta:=custody.instructionMetadata[site]
+            if !knownMeta||!meta.same(op){return fail("different exact child instruction metadata")}
+            oldConstant,known:=custody.constants[site]
             if known!=(op.Constant!=nil)||!typedIRArchiveClosureConstantsSame(oldConstant,op.Constant)||
                 op.Op==IRConst&&!known{return fail("different actual exact child constant kind/value")}
             if known{constants++}
@@ -783,7 +823,7 @@ func typedIRArchiveClosureChildRejoin(p *IRProgram,f *IRFunction,proof *typedIRA
     if instruction!=len(proof.InstructionRows)||branch!=len(proof.Branches)||jump!=len(proof.Jumps)||ret!=len(proof.Returns){
         return fail("incomplete physical child instruction/terminator census")
     }
-    if len(symbols.forward)!=len(custody.rows)||len(symbols.reverse)!=len(custody.rows)||constants!=len(custody.constants){
+    if len(symbols.forward)!=len(custody.rows)||len(symbols.reverse)!=len(custody.rows)||constants!=len(custody.constants)||instruction!=len(custody.instructionMetadata){
         return fail("incomplete exact actual singleton symbol/constant rejoin")
     }
     alias:=proof.ReturnedReceiverDescriptors[0]

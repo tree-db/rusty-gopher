@@ -33,6 +33,9 @@ func FragmentShort(v uint64) int { var buf [9]byte; return binary.PutUvarint(buf
         {"blocked-positive","FragmentWidth",true,true,true,true},
         {"blocked-no-fragment","FragmentWidth",true,true,false,false},
         {"unscoped","FragmentWidth",true,false,true,false},
+        {"wrong-append-profile-root","FragmentWidth",true,true,true,false},
+        {"no-fragment-append-profile","FragmentWidth",true,true,false,false},
+        {"bad-append-profile","FragmentWidth",true,true,true,false},
     }{t.Run(tc.name,func(t *testing.T){
         app:=archiveTestMakeFixture(t,archiveTestVariation{base:archiveTestBase,main:archiveTestMain,
             baseMembers:[]archiveTestMember{{"fragment.go",variant(tc.blocked)}}})
@@ -42,6 +45,8 @@ func FragmentShort(v uint64) int { var buf [9]byte; return binary.PutUvarint(buf
             "--archive-admission-census-only","--archive-admission-focus",prefix+tc.root}
         if tc.local{args=append(args,"--archive-admission-local-body")}
         if tc.fragment{args=append(args,"--archive-admission-local-fragment")}
+        if tc.name=="wrong-append-profile-root"||tc.name=="no-fragment-append-profile"{args=append(args,"--archive-admission-local-fragment-append-profile",heapMode)}
+        if tc.name=="bad-append-profile"{args=append(args,"--archive-admission-local-fragment-append-profile",heapPureGoMode)}
         os.Args=args
         log,e:=os.Create(filepath.Join(workspace,tc.name+".stderr"));if e!=nil{t.Fatal(e)}
         oldStderr:=os.Stderr;code:=0
@@ -51,6 +56,10 @@ func FragmentShort(v uint64) int { var buf [9]byte; return binary.PutUvarint(buf
         var reject Reject
         if code!=2||json.Unmarshal(raw,&reject)!=nil||reject.Code!="typed-ir-source"{t.Fatalf("different actual report-only result: %d %s",code,raw)}
         if _,e=os.Lstat(out);!os.IsNotExist(e){t.Fatal("fragment report emitted ordinary output")}
+        if tc.name=="no-fragment-append-profile"||tc.name=="bad-append-profile"{
+            if !strings.Contains(reject.Detail,"archive-admission-local-fragment-append-profile requires exact receiverless focused local fragment"){t.Fatal("different unscoped/invalid private append profile refusal",reject)}
+            if _,e=os.Lstat(diag);!os.IsNotExist(e){t.Fatal("unscoped/invalid private append profile emitted diagnostic")};return
+        }
         if !tc.local{
             if !strings.Contains(reject.Detail,"requires exact focused local body verification"){t.Fatal("different unscoped fragment rejection",reject)}
             if _,e=os.Lstat(diag);!os.IsNotExist(e){t.Fatal("unscoped report emitted diagnostic")}
@@ -83,6 +92,9 @@ func FragmentShort(v uint64) int { var buf [9]byte; return binary.PutUvarint(buf
                 !strings.Contains(r.Rust,"Slice::from_array(&(")||!strings.Contains(r.Rust,"let mut __rg_put_x ="){
                 t.Fatalf("different actual private fragment receipt: %+v",observation)
             }
+        }else if tc.name=="wrong-append-profile-root"{
+            if observation.Status!="refused"||observation.Receipt!=nil||observation.EndianAppendReceipt!=nil||
+                observation.Failure!="explicit fragment append profile requires exact private endian append proof"||a.DiagnosticLocalFragmentAppendProfile!=heapMode{t.Fatal("append fragment profile acquired another private provider",observation)}
         }else if observation.Status!="refused"||observation.Receipt!=nil||!strings.Contains(observation.Failure,"proved sufficient byte slice view"){
             t.Fatalf("short view fragment refusal lost local IR: %+v",observation)
         }
