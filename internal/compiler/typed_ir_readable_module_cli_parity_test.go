@@ -1254,3 +1254,102 @@ func Labeled(n,m int64)int64{
   },
  })
 }
+
+// Distinct ordinary witness of checked nested factored latches. The
+// observable post calls distinguish both early escapes and shared tails.
+func TestTypedIRReadableNestedForestLatchCurrentCLIParity(t *testing.T){
+ const module="example.test/forest_latch_live"
+ source:=map[string]string{
+  "go.mod":"module "+module+"\n\ngo 1.26.0\n",
+  "main.go":`package main
+import "example.test/forest_latch_live/ops"
+func main(){
+ println(ops.Both(true,true,true,false,2,3))
+ println(ops.Both(true,false,true,true,2,3))
+ println(ops.Both(true,false,true,false,2,3))
+ println(ops.Both(false,false,false,false,2,3))
+ println(ops.EmptyInner(true,true,2),ops.EmptyInner(true,false,2),ops.EmptyInner(false,false,2),ops.EmptyInner(true,true,0))
+}
+`,
+  "ops/latch.go":`package ops
+func StepOuter(i int64)int64{println(100+i);return i+1}
+func StepInner(j int64)int64{println(10+j);return j+1}
+func Both(a,b,c,d bool,n,m int64)int64{
+ var total int64
+ for i:=int64(0);i<n;i=StepOuter(i){
+  if a{if b{continue};total+=i+1}else{total-=i+1}
+  total+=10
+  for j:=int64(0);j<m;j=StepInner(j){
+   if c{if d{continue};total+=j+1}else{total-=j+1}
+   total+=2
+  }
+  total+=20
+ }
+ return total
+}
+func EmptyInner(a,b bool,n int64)int64{
+ var total int64
+ for i:=int64(0);i<n;i++{
+  j:=n
+  for j>0{
+   j--
+   if a{if b{continue};total++}else{total--}
+   total+=2
+  }
+  total+=10
+ }
+ return total
+}
+`,
+ }
+ aliases:=map[string]string{module:"forest_latch_live",module+"/ops":"ops"}
+ packages:=map[string]string{"main.go":module,"ops/latch.go":module+"/ops"}
+ typedIRReadableNamingCurrentCLIParity(t,typedIRReadableNamingParityFixture{
+  layout:"readable",source:source,aliases:aliases,packages:packages,
+  expectedStderr:"100\n101\n0\n10\n11\n12\n100\n10\n11\n12\n101\n63\n10\n11\n12\n100\n10\n11\n12\n101\n87\n10\n11\n12\n100\n10\n11\n12\n101\n57\n20 32 24 0\n",
+  verifySources:func(t *testing.T,readFile func(string,string)[]byte,plain,readable string){
+   t.Helper()
+   function:=func(raw []byte,name string)string{
+    marker:=regexp.MustCompile("(?m)^pub fn s_[0-9]+_g_"+regexp.QuoteMeta(name)+"\\(")
+    matches:=marker.FindAllIndex(raw,-1)
+    if len(matches)!=1{t.Fatalf("different actual nested latch function %s",name)}
+    body:=string(raw[matches[0][0]:])
+    if next:=strings.Index(body,"\npub fn ");next>=0{body=body[:next]}
+    return body
+   }
+   const path="src/go/ops/latch.rs"
+   for _,row:=range []struct{name string;labels int}{{"Both",2},{"EmptyInner",1}}{
+    old:=function(readFile(plain,path),row.name)
+    now:=function(readFile(readable,path),row.name)
+    labels:=regexp.MustCompile("(?m)^'rg_body_([0-9]+): \\{").FindAllStringSubmatch(now,-1)
+    if !strings.Contains(old,"match pc {")||strings.Contains(now,"match pc {")||
+     strings.Count(now,"loop {")!=2||len(labels)!=row.labels||readableLocalRawControl(now){
+     t.Fatal("actual nested factored layout differs",row.name,now)
+    }
+    for _,label:=range labels{
+     if strings.Count(now,"'rg_loop_"+label[1]+": loop {")!=1||
+      !strings.Contains(now,"break 'rg_body_"+label[1]+";"){
+      t.Fatal("actual unique physical label missing",row.name,now)
+     }
+    }
+    if len(labels)==2&&labels[0][1]==labels[1][1]{t.Fatal("actual nested body labels merged",now)}
+   }
+   both:=function(readFile(readable,path),"Both")
+   outer:=regexp.MustCompile("crate::ops::s_[0-9]+_g_StepOuter\\(").FindAllStringIndex(both,-1)
+   inner:=regexp.MustCompile("crate::ops::s_[0-9]+_g_StepInner\\(").FindAllStringIndex(both,-1)
+   labels:=regexp.MustCompile("(?m)^'rg_body_([0-9]+): \\{").FindAllStringSubmatchIndex(both,-1)
+   continues:=regexp.MustCompile("(?m)^continue;").FindAllStringIndex(both,-1)
+   if len(outer)!=1||len(inner)!=1||len(labels)!=2||len(continues)!=2||
+    labels[0][0]>=labels[1][0]||labels[1][0]>=inner[0][0]||
+    inner[0][0]>=continues[0][0]||continues[0][0]>=outer[0][0]||outer[0][0]>=continues[1][0]{
+    t.Fatal("actual factored inner/outer post chronology differs",both)
+   }
+   for _,name:=range []string{"StepOuter","StepInner"}{
+    body:=function(readFile(readable,path),name)
+    if strings.Contains(body,"match pc {")||strings.Count(body,"crate::typed_ir_runtime::write_bytes(&output);")!=1{
+     t.Fatal("actual post effect lost its single println",name,body)
+    }
+   }
+  },
+ })
+}
