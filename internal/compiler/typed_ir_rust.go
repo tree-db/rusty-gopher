@@ -683,7 +683,7 @@ func(e irRustEmitter) functionWithCapsuleEmissions(fn *IRFunction,capture *typed
 		rt,err:=e.rustType(s.Type);if err!=nil{return "",irUnsupported(s.Span,"%s",err)}
 		params=append(params,"mut "+e.local(id)+": "+rt);seen[id]=true
 	}
-	if e.recoverPlan!=nil{if _,direct:=e.recoverPlan.literals[fn];direct{params=append(params,"go_recovery: &mut crate::go_recover::RecoverySlot")}}
+	if e.recoverPlan.directContext(fn){params=append(params,"go_recovery: &mut crate::go_recover::RecoverySlot")}
 	rets:=[]string{}
 	for _,id:=range fn.Results{
 		s,err:=e.symbolRow(id);if err!=nil{return "",err}

@@ -149,6 +149,8 @@ func typedIROwnedBoolObserverPromotionFor(pkg *Package,fs *token.FileSet,capture
 		typedIRManualDigest(lower.RemovedHand)!=lower.ExpectedRemovedHandSHA256{return fail("independent qualified handwritten source pins")}
 	snapName:=parts[2]
 	if snapName==prior.Hand{return fail("distinct snapshot and original hand item")}
+	for _,row:=range priorRoster{if row.Hand==snapName{return fail("fresh snapshot cannot reuse any prior hand operation role")}}
+	if _,_,err=typedIROwnedHandRustItem(lower.OriginalHand,snapName,false);err!=nil{return nil,err}
 	oldStart,oldEnd,err:=typedIROwnedHandRustItem(lower.OriginalHand,prior.Hand,true)
 	if err!=nil{return nil,err}
 	start,end,err:=typedIROwnedHandRustItem(lower.QualifiedHand,prior.Hand,true)
@@ -157,7 +159,9 @@ func typedIROwnedBoolObserverPromotionFor(pkg *Package,fs *token.FileSet,capture
 		!bytes.Equal(lower.OriginalHand[start:start+len(lower.RemovedHand)],lower.RemovedHand)||
 		!bytes.Equal(lower.QualifiedHand[start:start+len(lower.RemovedHand)],lower.RemovedHand)||
 		len(bytes.TrimSpace(lower.RemovedHand[end-start:]))!=0{return fail("exact actual module-scope original item and pinned trailing whitespace")}
-	if _,_,err=typedIROwnedHandRustItem(lower.QualifiedHand,snapName,true);err!=nil{return nil,err}
+	snapshotStart,_,err:=typedIROwnedHandRustItem(lower.QualifiedHand,snapName,true)
+	if err!=nil{return nil,err}
+	if snapshotStart<len(lower.OriginalHand){return fail("fresh snapshot actual item must be in the qualified append")}
 	hand:=append(append([]byte(nil),lower.QualifiedHand[:start]...),lower.QualifiedHand[start+len(lower.RemovedHand):]...)
 	if _,_,err=typedIROwnedHandRustItem(hand,prior.Hand,false);err!=nil{return nil,err}
 	if _,_,err=typedIROwnedHandRustItem(hand,snapName,true);err!=nil{return nil,err}

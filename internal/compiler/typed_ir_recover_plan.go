@@ -9,6 +9,7 @@ import(
  "go/types"
  "reflect"
  "slices"
+ "strings"
 )
 
 //go:embed runtime/typed_ir_recover.rs
@@ -29,6 +30,8 @@ type typedIRRecoverPlan struct{
  literals map[*IRFunction]typedIRRecoverLiteral
  formations,registrations map[typedIRRecoverSite]typedIRRecoverLiteral
  literalValues map[*IRFunction]map[IRValueID]bool
+ named map[*IRFunction]bool
+ namedRegistrations map[typedIRRecoverSite]*IRFunction
  recoverCalls,panicCalls,defers,nilCalls map[typedIRRecoverSite]IRInstr
 }
 type typedIRRecoverFrame struct{
@@ -73,6 +76,11 @@ func(s *typedIRRecoverPlan) observation(e irRustEmitter,id IRTypeID)bool{
 }
 func(s *typedIRRecoverPlan) site(e irRustEmitter)typedIRRecoverSite{
  return typedIRRecoverSite{owner:e.fn,block:e.block,index:e.instructionIndex}
+}
+func(s *typedIRRecoverPlan) directContext(f *IRFunction)bool{
+ if s==nil||f==nil{return false}
+ _,literal:=s.literals[f]
+ return literal||s.named[f]
 }
 func(s *typedIRRecoverPlan) literalValue(f *IRFunction,id IRValueID)bool{
  return s!=nil&&s.literalValues[f][id]
@@ -191,6 +199,120 @@ func typedIRRecoverDominates(f *IRFunction,a,b typedIRRecoverSite)bool{
 
 // Optional proof only. Unsupported recovery source retains its existing
 // compiler refusal; ordinary programs without recover are unchanged.
+// A checked named recovery frame receives an explicit recovery slot
+// only when its complete original/physical reference roster consists of
+// direct defer registrations. These are ordinary sampled scalar
+// arguments, never a first-class callable or an ambient permission.
+// Initial direct named registrations sample only actual checked scalar
+// constants or identifier loads. The original operand occurrence,
+// producer, type, storage object and contiguous source-order corridor
+// are joined before the hidden slot can be granted.
+func typedIRRecoverNamedArguments(p *IRProgram,caller *IRFunction,key typedIRRecoverSite,i IRInstr,call *ast.CallExpr,sig *types.Signature)bool{
+ if caller==nil||caller!=key.owner||call==nil||sig==nil||call.Ellipsis.IsValid()||
+    len(call.Args)!=sig.Params().Len()||len(i.Inputs)!=len(call.Args)||key.block==0||int(key.block)>=len(caller.Blocks)||key.index<len(i.Inputs){return false}
+ pkg:=p.SourcePackage(caller.Package)
+ if pkg==nil||pkg.Info==nil{return false}
+ block:=caller.Blocks[key.block]
+ if key.index>=len(block.Instrs){return false}
+ for j,v:=range i.Inputs{
+  actual:=sig.Params().At(j).Type()
+  if !typedIRRecoverScalar(actual)||v==0||int(v)>=len(caller.Values){return false}
+  value:=caller.Values[v]
+  arg:=call.Args[j];tv,ok:=pkg.Info.Types[arg]
+  span:=p.SpanNode(ast.Unparen(arg))
+  if !ok||tv.Type==nil||!types.AssignableTo(tv.Type,actual)||span.File==0||span.End<=span.Start||
+     value.ID!=v||value.Type==0||int(value.Type)>=len(p.Types)||!types.Identical(p.Types[value.Type].Go,actual)||value.Span!=span{return false}
+  producer:=block.Instrs[key.index-len(i.Inputs)+j]
+  if producer.Span!=span||producer.Type!=value.Type||len(producer.Results)!=1||producer.Results[0]!=v||
+     len(producer.Inputs)!=0||producer.Symbol!=0||producer.Callee!=0{return false}
+  count:=0
+  for _,candidate:=range caller.Blocks[1:]{for _,op:=range candidate.Instrs{for _,result:=range op.Results{if result==v{count++}}}}
+  if count!=1{return false}
+  if tv.Value!=nil{
+   if producer.Op!=IRConst||len(producer.Places)!=0||producer.Constant==nil||
+      producer.Constant.Kind()!=tv.Value.Kind()||!constant.Compare(producer.Constant,token.EQL,tv.Value){return false}
+   continue
+  }
+  ident,ok:=ast.Unparen(arg).(*ast.Ident)
+  if !ok||producer.Op!=IRLoad||len(producer.Places)!=1{return false}
+  object,ok:=pkg.Info.Uses[ident].(*types.Var)
+  id:=producer.Places[0]
+  if !ok||object==nil||id==0||int(id)>=len(caller.Places){return false}
+  place:=caller.Places[id]
+  if place.ID!=id||place.Kind!=IRPlaceSymbol||place.Symbol==0||int(place.Symbol)>=len(p.Symbols)||
+     place.Parent!=0||place.Base!=0||place.Index!=0||len(place.Field)!=0||place.Type!=value.Type||place.Span!=span||
+     p.Symbols[place.Symbol].Object!=object{return false}
+ }
+ return true
+}
+
+func typedIRRecoverNamedContexts(p *IRProgram,q *typedIRInterfacePlanner,s *typedIRRecoverPlan,frames map[*IRFunction]*typedIRRecoverFrame)bool{
+ candidates:=map[*IRFunction]bool{}
+ for _,frame:=range frames{
+  for _,f:=range frame.callbacks{
+   target:=frames[f]
+   if target==nil{return false}
+   if len(target.recoverSites)!=0{candidates[f]=true}
+  }
+ }
+ if len(candidates)>64{return false}
+ for target:=range candidates{
+  frame:=frames[target]
+  if target==nil||target.Decl==nil||target.Body==nil||target.Decl.Body!=target.Body||target.InitOwner||target.Closure!=0||target.Receiver!=0||
+     len(target.Results)!=0||len(frame.panicSites)!=0||frame.defers!=0||len(frame.nilSites)!=0||len(frame.callNilSites)!=0||len(frame.literals)!=0||
+     target.Symbol==0||target.Symbol==p.Entry||int(target.Symbol)>=len(p.Symbols){return false}
+  obj,ok:=p.Symbols[target.Symbol].Object.(*types.Func)
+  pkg:=p.SourcePackage(target.Package)
+  if !ok||obj==nil||obj.Origin()!=obj||obj.Exported()||pkg==nil||pkg.Type==nil||pkg.Info==nil||
+     obj.Pkg()!=pkg.Type||pkg.Type.Scope().Lookup(obj.Name())!=obj||pkg.Info.Defs[target.Decl.Name]!=obj{return false}
+  sig,ok:=obj.Type().(*types.Signature)
+  if !ok||sig.Recv()!=nil||sig.Variadic()||sig.TypeParams().Len()!=0||sig.Results().Len()!=0||sig.Params().Len()!=len(target.Params){return false}
+  for j,id:=range target.Params{
+   if id==0||int(id)>=len(p.Symbols){return false}
+   row:=p.Symbols[id];if row.Object!=sig.Params().At(j)||row.Type==0||int(row.Type)>=len(p.Types)||
+      !types.Identical(p.Types[row.Type].Go,sig.Params().At(j).Type())||!typedIRRecoverScalar(sig.Params().At(j).Type()){return false}
+  }
+  // Source references, including unentered declarations, must all join
+  // one actual physical direct registration (never a call/ref/alias).
+  sourceUses:=map[*ast.Ident]bool{}
+  for _,owner:=range p.Packages[1:]{
+   if owner.Source==nil||owner.Source.Info==nil{return false}
+   for ident,actual:=range owner.Source.Info.Uses{
+    if actual!=obj{continue}
+    if owner.Source!=pkg||sourceUses[ident]||len(sourceUses)>=128{return false};sourceUses[ident]=true
+   }
+  }
+  registrations:=0
+  for _,caller:=range p.Functions{
+   if caller==nil{return false}
+   for _,block:=range caller.Blocks[1:]{for at,i:=range block.Instrs{
+    if i.Symbol!=target.Symbol{continue}
+    key:=typedIRRecoverSite{caller,block.ID,at}
+    if i.Op!=IRDefer||i.Callee!=0||caller.Package!=target.Package||!reflect.DeepEqual(s.defers[key],i)||
+       typedIRRecoverDirect(p,q,caller,i)!=target||typedIRRecoverBlockReentered(caller,block.ID){return false}
+    call:=typedIRRecoverSourceCall(p,caller,i,true)
+    if call==nil||call.Ellipsis.IsValid()||len(call.Args)!=len(target.Params)||len(i.Inputs)!=len(target.Params){return false}
+    name,ok:=ast.Unparen(call.Fun).(*ast.Ident)
+    if !ok||!sourceUses[name]||pkg.Info.Uses[name]!=obj{return false}
+    if !typedIRRecoverNamedArguments(p,caller,key,i,call,sig){return false}
+    delete(sourceUses,name)
+    if s.namedRegistrations[key]!=nil{return false}
+    s.namedRegistrations[key]=target
+    registrations++
+   }}
+  }
+  if registrations==0||len(sourceUses)!=0{return false}
+  s.named[target]=true
+ }
+ // A named context's exact scalar explicit-string-panic route is
+ // independent of the existing nil-signal proof. Keep combinations
+ // with nil-capable calls/defer outside this first scope.
+ if len(s.named)!=0{
+  for _,frame:=range frames{if len(frame.nilSites)!=0||len(frame.callNilSites)!=0{return false}}
+ }
+ return true
+}
+
 func prepareTypedIRRecover(p *IRProgram,q *typedIRInterfacePlanner)*typedIRRecoverPlan{
  if p==nil{return nil}
  trigger:=false
@@ -205,7 +327,7 @@ func prepareTypedIRRecover(p *IRProgram,q *typedIRInterfacePlanner)*typedIRRecov
     q==nil||q.program!=p||q.stock==nil||!q.stock.matches(p,q)||q.familyBindings==nil||q.familyBindings.Program!=p||
     q.inventoryPending||len(p.Packages)<2{return nil}
  for _,pkg:=range p.Packages[1:]{if pkg.Source==nil||pkg.Source.Type==nil||pkg.Source.Info==nil||!pkg.Source.Type.Complete()||len(pkg.Source.Type.Imports())!=0{return nil}}
- s:=&typedIRRecoverPlan{program:p,literals:map[*IRFunction]typedIRRecoverLiteral{},formations:map[typedIRRecoverSite]typedIRRecoverLiteral{},registrations:map[typedIRRecoverSite]typedIRRecoverLiteral{},literalValues:map[*IRFunction]map[IRValueID]bool{},recoverCalls:map[typedIRRecoverSite]IRInstr{},panicCalls:map[typedIRRecoverSite]IRInstr{},defers:map[typedIRRecoverSite]IRInstr{},nilCalls:map[typedIRRecoverSite]IRInstr{}}
+ s:=&typedIRRecoverPlan{program:p,literals:map[*IRFunction]typedIRRecoverLiteral{},formations:map[typedIRRecoverSite]typedIRRecoverLiteral{},registrations:map[typedIRRecoverSite]typedIRRecoverLiteral{},literalValues:map[*IRFunction]map[IRValueID]bool{},recoverCalls:map[typedIRRecoverSite]IRInstr{},panicCalls:map[typedIRRecoverSite]IRInstr{},defers:map[typedIRRecoverSite]IRInstr{},nilCalls:map[typedIRRecoverSite]IRInstr{},named:map[*IRFunction]bool{},namedRegistrations:map[typedIRRecoverSite]*IRFunction{}}
  frames:=map[*IRFunction]*typedIRRecoverFrame{}
  typ:=func(id IRTypeID)types.Type{if id==0||int(id)>=len(p.Types)||p.Types[id].ID!=id{return nil};return p.Types[id].Go}
  for _,row:=range p.Symbols[1:]{
@@ -376,13 +498,14 @@ func prepareTypedIRRecover(p *IRProgram,q *typedIRInterfacePlanner)*typedIRRecov
     // No literal formation can be used in an ordinary callable slot.
     for _,block:=range f.Blocks[1:]{for j,i:=range block.Instrs{if i.Op==IRMakeClosure{if _,ok:=s.formations[typedIRRecoverSite{f,block.ID,j}];!ok{return nil}}}}
  }
+ if !typedIRRecoverNamedContexts(p,q,s,frames){return nil}
  // All closure shells belong to one exact nonescaping literal formation;
  // all ordinary directly deferred/formed nil-capable targets are verified
  // trap-free and have no recover access or their own defer queue.
  for f,a:=range frames{
     if f.Closure!=0{if _,ok:=s.literals[f];!ok{return nil}}
     for _,target:=range append(append([]*IRFunction(nil),a.callbacks...),a.funcTargets...){
-       b:=frames[target];if b==nil||len(b.recoverSites)!=0||b.defers!=0{return nil}
+       b:=frames[target];if b==nil||len(b.recoverSites)!=0&&!s.named[target]||b.defers!=0{return nil}
     }
     if _,literal:=s.literals[f];literal&&(a.defers!=0||len(a.callNilSites)!=0){return nil}
  }
@@ -472,7 +595,7 @@ func(e irRustEmitter) recoverInstruction(i IRInstr)(string,bool,error){
  if old,ok:=s.recoverCalls[k];ok&&i.Op==IRCall{
     if !reflect.DeepEqual(old,i)||!typedIRRecoverExactInstruction(e.p,k,i){return bad()}
     expr:="crate::go_recover::observe_no_recovery()"
-    if _,direct:=s.literals[e.fn];direct{expr="crate::go_recover::observe_recovery(go_recovery)"}
+    if s.directContext(e.fn){expr="crate::go_recover::observe_recovery(go_recovery)"}
     if len(i.Results)==0{return "let _ = "+expr+";\n",true,nil}
     return e.value(i.Results[0])+" = "+expr+";\n",true,nil
  }
@@ -501,7 +624,20 @@ func(e irRustEmitter) recoverDeferredCall(i IRInstr)(string,error){
     return fmt.Sprintf("{ let go_formed_literal = %s; go_formed_literal.require_formed();\ngo_deferred.push(Box::new(move |go_recovery| { %s(go_recovery); }));\n}\n",e.value(i.Callee),e.symbol(literal.target.Symbol)),nil
  }
  code:=""
- if i.Callee!=0{
+ permit:="_go_recovery"
+ if target:=s.namedRegistrations[k];target!=nil{
+    if !s.named[target]||i.Callee!=0||typedIRRecoverDirect(e.p,e.interfaces,e.fn,i)!=target{return "",irUnsupported(i.Span,"different prepared direct named recovery registration")}
+    obj,ok:=e.p.Symbols[target.Symbol].Object.(*types.Func)
+    if !ok||obj==nil{return "",irUnsupported(i.Span,"different actual named recovery function")}
+    sig,ok:=obj.Type().(*types.Signature)
+    call:=typedIRRecoverSourceCall(e.p,e.fn,i,true)
+    if !ok||!typedIRRecoverNamedArguments(e.p,e.fn,k,i,call,sig){return "",irUnsupported(i.Span,"different checked sampled named recovery arguments")}
+    args:=[]string{}
+    for _,v:=range i.Inputs{args=append(args,e.value(v)+".clone()")}
+    args=append(args,"go_recovery")
+    code=e.symbol(target.Symbol)+"("+strings.Join(args,", ")+");\n"
+    permit="go_recovery"
+ }else if i.Callee!=0{
     id,err:=e.valueType(i.Callee);if err!=nil{return "",err}
     if !typedIRRecoverCallable(e.p.Types[id].Go)||len(i.Inputs)!=0{return "",irUnsupported(i.Span,"different prepared nil-capable deferred callable")}
     code="let _ = "+e.value(i.Callee)+".call_or((), crate::go_recover::recover_nil_call);\n"
@@ -515,7 +651,7 @@ func(e irRustEmitter) recoverDeferredCall(i IRInstr)(string,error){
  if i.Callee!=0{out+=fmt.Sprintf("let %s = %s.clone();\n",e.value(i.Callee),e.value(i.Callee))}
  seen:=map[IRValueID]bool{}
  for _,v:=range i.Inputs{if !seen[v]{seen[v]=true;out+=fmt.Sprintf("let %s = %s.clone();\n",e.value(v),e.value(v))}}
- // Ordinary callbacks have no ambient recover permission, even while
- // this frame is unwinding. Only the bound literal above receives it.
- return out+"go_deferred.push(Box::new(move |_go_recovery| {\n"+code+"\n}));\n}\n",nil
+ // Ordinary callbacks have no ambient recover permission; the exact
+ // bound literal or sealed named registration receives the slot.
+ return out+"go_deferred.push(Box::new(move |"+permit+"| {\n"+code+"\n}));\n}\n",nil
 }

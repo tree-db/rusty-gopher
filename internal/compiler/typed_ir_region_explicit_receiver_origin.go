@@ -36,6 +36,10 @@ func(x *typedIRExplicitReceiverStorage) literalField(literal *ast.CompositeLit,k
  if found!=-1{return found,true}
  original:=x.source.Info.TypeOf(literal)
  if original==nil{return 0,false}
+ // The checker's original nested literal may be pointer-elided,
+ // exactly as the concrete lowering type. Recover its original
+ // field layout before matching the checked key after substitution.
+ if pointer,ok:=types.Unalias(original).Underlying().(*types.Pointer);ok{original=pointer.Elem()}
  template,ok:=types.Unalias(original).Underlying().(*types.Struct)
  if !ok||template.NumFields()!=record.NumFields(){return 0,false}
  for j:=0;j<template.NumFields();j++{
@@ -57,7 +61,28 @@ func(x *typedIRExplicitReceiverStorage) literalField(literal *ast.CompositeLit,k
 // receiver and region ownership gates still authorize its data, not
 // this origin receipt. Map literals and unknown operand forms decline.
 func(x *typedIRExplicitReceiverStorage) composite(literal *ast.CompositeLit,address bool,op IRInstr,want types.Type,at typedIRStaticCallablePosition,depth int)bool{
- if literal==nil||want==nil||depth>64||op.Op!=IRComposite||op.Symbol!=0||len(op.Places)!=0||
+ if depth>64{return false}
+ var previous typedIRStaticCallablePosition
+ operand:=func(j,index int,source ast.Expr,want types.Type)bool{
+  value:=op.Inputs[j];pos:=x.index.positions[value]
+  originalAfter:=x.after;defer func(){x.after=originalAfter}()
+  if j>0{
+   if !x.index.dominates(previous,pos){return false}
+   x.after=previous
+  }
+  if _,ok:=x.assignedValue(source,x.p.SpanNode(source),value,want,at,depth+1,false);!ok{return false}
+  previous=pos;return true
+ }
+ return x.structuralCompositeOperands(literal,address,op,want,operand)
+}
+
+// The checked structural layout and actual ordered physical input
+// ordinals are independent of how a caller authenticates each operand
+// origin. Keep the existing receiver origin callback above; a separate
+// checked contextual result consumer may own one exact invocation and
+// its conversion as data, without granting it receiver or call use.
+func(x *typedIRExplicitReceiverStorage) structuralCompositeOperands(literal *ast.CompositeLit,address bool,op IRInstr,want types.Type,prove func(int,int,ast.Expr,types.Type)bool)bool{
+ if literal==nil||want==nil||prove==nil||op.Op!=IRComposite||op.Symbol!=0||len(op.Places)!=0||
     len(op.Inputs)!=len(literal.Elts)||len(op.CompositeKeys)!=len(literal.Elts){return false}
  plain:=op;plain.CompositeKeys=nil;plain.Index=0
  if !typedIRRetainedPlainLocalEffect(plain){return false}
@@ -67,17 +92,9 @@ func(x *typedIRExplicitReceiverStorage) composite(literal *ast.CompositeLit,addr
   if !ok||!typedIRMethodSiteIdentical(pointer.Elem(),actual){return false}
  }else if !typedIRMethodSiteIdentical(want,actual){return false}
  if !typedIRRegionImmediateMethodData(want){return false}
- var previous typedIRStaticCallablePosition
  operand:=func(j,index int,source ast.Expr,want types.Type)bool{
   if index<0||len(op.CompositeKeys[j])!=1||op.CompositeKeys[j][0]!=index{return false}
-  value:=op.Inputs[j];pos:=x.index.positions[value]
-  originalAfter:=x.after;defer func(){x.after=originalAfter}()
-  if j>0{
-   if !x.index.dominates(previous,pos){return false}
-   x.after=previous
-  }
-  if _,ok:=x.assignedValue(source,x.p.SpanNode(source),value,want,at,depth+1,false);!ok{return false}
-  previous=pos;return true
+  return prove(j,index,source,want)
  }
  seen:=map[int]bool{}
  switch record:=types.Unalias(actual).Underlying().(type){
