@@ -1,0 +1,437 @@
+{
+  "schema": "rusty-gopher-focused-original-fragment-compact-evidence/v1",
+  "scope": "Actual original ForEachSubIndexPtr and SubIndexPtrs isolated source and native/Rust debug/release parity. Not whole TreeDB, ordinary startup, or generic dynamic-target admission.",
+  "original": {
+    "repository": "tree-db/treedb",
+    "commit": "2981ed978647a4c197912596e2581eec663cd9fd",
+    "tree": "71db458e2a0bdf346cfcc62423a7fa4d40a7d608",
+    "source_file": "internal/valuelog/vptr_summary.go",
+    "source_git_blob": "0b2720966b72bc39300b9f573d246348a455c1a4",
+    "source_sha256": "912da1c1cfa8077cecf6336849b09ee5135d139a2703a0b446c2da3177396b04",
+    "verified_local_ir": {
+      "bodies": [
+        {
+          "blocks": 7,
+          "declaration": {
+            "body_sha256": "62401a68c11b8ed7724f6a61d3675ac19b77dce552f48a3d6ea742a2932fc289",
+            "column": 36,
+            "declaration_sha256": "f857c2aaa179e5aa3e21f8eb211269daecf205b10de6d16bd4ff51da47d26dfd",
+            "function": "ForEachSubIndexPtr",
+            "generic": false,
+            "go_end": 3082,
+            "go_file": "internal/valuelog/vptr_summary.go",
+            "go_file_version": "go1.26.0",
+            "go_sha256": "912da1c1cfa8077cecf6336849b09ee5135d139a2703a0b446c2da3177396b04",
+            "go_signature": "func(subIndex uint8, fn func(treedb.dev/engine/page.ValuePtr) error) error",
+            "go_start": 2858,
+            "id": "go.method/v1:treedb.dev/internal/valuelog#LeafFrameValuePtrSummary.ForEachSubIndexPtr",
+            "line": 104,
+            "role": "method",
+            "status": "source_checked_unprobed"
+          },
+          "instance": 1,
+          "instructions": 17,
+          "places": 8,
+          "symbol": 1,
+          "values": 15
+        },
+        {
+          "blocks": 20,
+          "declaration": {
+            "body_sha256": "5557ce19f4889bab1f5f1808d639b6bd0b496c99b38b1fce3f82625488383c2c",
+            "column": 36,
+            "declaration_sha256": "990ee50a68ea4ee99f53494349ece7880121663866fc328103e7c6dcb7ef3757",
+            "function": "SubIndexPtrs",
+            "generic": false,
+            "go_end": 2712,
+            "go_file": "internal/valuelog/vptr_summary.go",
+            "go_file_version": "go1.26.0",
+            "go_sha256": "912da1c1cfa8077cecf6336849b09ee5135d139a2703a0b446c2da3177396b04",
+            "go_signature": "func(subIndex uint8) []treedb.dev/engine/page.ValuePtr",
+            "go_start": 2305,
+            "id": "go.method/v1:treedb.dev/internal/valuelog#LeafFrameValuePtrSummary.SubIndexPtrs",
+            "line": 83,
+            "role": "method",
+            "status": "source_checked_unprobed"
+          },
+          "instance": 2,
+          "instructions": 68,
+          "places": 46,
+          "symbol": 6,
+          "values": 52
+        }
+      ],
+      "checked": true,
+      "child_source_alias": {
+        "descriptor_value": 51,
+        "field_place": 46,
+        "index_place": 45,
+        "receiver_field_place": 43,
+        "return_block": 18,
+        "source_span": {
+          "go_end": 2695,
+          "go_start": 2677,
+          "known": true
+        }
+      },
+      "dynamic_call": {
+        "block": 3,
+        "callee": 9,
+        "dynamic": true,
+        "formal_symbol": 4,
+        "index": 4,
+        "inputs": [
+          10
+        ],
+        "result": 11,
+        "signature": "func(treedb.dev/engine/page.ValuePtr) error",
+        "source": {
+          "go_end": 3033,
+          "go_start": 3026,
+          "known": true
+        }
+      },
+      "dynamic_target_resolved": false,
+      "emission_authority": false,
+      "error": {
+        "callback_result": 11,
+        "continue_target": 6,
+        "error_return_block": 5,
+        "error_return_value": 14,
+        "error_target": 5,
+        "nil_predicate": 13,
+        "nil_return_block": 4,
+        "nil_return_value": 15,
+        "predicate_block": 3,
+        "symbol": 11
+      },
+      "range": {
+        "continue_block": 3,
+        "descriptor": 4,
+        "element": 8,
+        "element_symbol": 10,
+        "element_type": "treedb.dev/engine/page.ValuePtr",
+        "exhausted_block": 4,
+        "init_block": 1,
+        "next_block": 2,
+        "source": {
+          "go_end": 3068,
+          "go_start": 2967,
+          "known": true
+        },
+        "state": 5
+      },
+      "root": "go.method/v1:treedb.dev/internal/valuelog#LeafFrameValuePtrSummary.ForEachSubIndexPtr",
+      "startup_expanded": false,
+      "static_call": {
+        "block": 1,
+        "callee": 2,
+        "dynamic": false,
+        "index": 3,
+        "inputs": [
+          3
+        ],
+        "receiver_value": 1,
+        "result": 4,
+        "signature": "func(subIndex uint8) []treedb.dev/engine/page.ValuePtr",
+        "source": {
+          "go_end": 3011,
+          "go_start": 2987,
+          "known": true
+        },
+        "target_instance": 2,
+        "target_symbol": 6
+      },
+      "status": "local_method_closure_checked"
+    },
+    "selected_local_tree": {
+      "roster_sha256": "d31c1fa2f251fb519a2d16b8e5587c1ee1b94df38e6c5067e1a6700708db6469",
+      "selected_local_files": 316,
+      "tracked_files": 315,
+      "tracked_source_bytes": 4334205
+    }
+  },
+  "source_proof": {
+    "pull_request": 1719,
+    "head": "c9b3a82af3e62d53586526bcf5f0832bf9abb705",
+    "compiler_parent": "2c5c1bcb5e14dc6ee8a9a0e35f7be7a0905994ef",
+    "run": 52133824569,
+    "job": 161206666620,
+    "artifact": {
+      "id": 17986290834,
+      "bytes": 1605008,
+      "sha256": "319af3e4cb5b7f4bade16160b5cdb6e03554b84bc39d59584a6f65dd26b7ed10",
+      "actions_retention_days": 14
+    },
+    "result_sha256": "a955be4d12cf22c4ab914928104b7d8e3683176a38f5c7904893fc2d1adbbfc3",
+    "diagnostics": {
+      "bytes": 10182978,
+      "sha256": "7727f038b30e8e9cdf42f232a597fafa22dc3a6f476eff6b1fffcf4112484809"
+    },
+    "source_controls": {
+      "different_callback_ABI": true,
+      "different_emitted_key_width_with_hash": true,
+      "different_package_module": true,
+      "different_runtime_source_with_hash": true,
+      "different_source_child_symbol": true,
+      "fabricated_dynamic_source_target": true,
+      "fabricated_physical_dynamic_target": true,
+      "missing_actual_nil_predicate": true,
+      "missing_direct_body": true,
+      "unexpected_singleton_receiver": true,
+      "wrong_callback_error_result": true,
+      "wrong_child_alias": true,
+      "wrong_direct_selection_index": true,
+      "wrong_direct_target": true,
+      "wrong_module_blockage": true,
+      "wrong_ordinary_graph_state": true,
+      "wrong_ordinary_typecheck_state": true,
+      "wrong_range_descriptor": true
+    },
+    "fragment": {
+      "application_authority": false,
+      "caller_owned_callback_abi": true,
+      "child_sha256": "c97238dfd13229e95a3636ed1c81538c97ed836c7b8bc41bad0811d658d06b4b",
+      "child_symbol": "s_6_g_SubIndexPtrs",
+      "dynamic_target_resolved": false,
+      "file_hashes": {
+        "child.rs": "c97238dfd13229e95a3636ed1c81538c97ed836c7b8bc41bad0811d658d06b4b",
+        "closure-fragment.json": "1131343119f3691d6694960ab035d7b621def70ee924f0c53cc4f758ab0af057",
+        "go_callable.rs": "c762a4579af4355b5392d1b4ba2e1aa5988bc5bfdd454cc69955a17d41544a90",
+        "go_fmt_scalar.rs": "4062d482d4a9953328e8ea13237871a3b87ceb3bddfc32afe29a3c3a258a897c",
+        "go_interface.rs": "eff8c93f03585f9ab54bbb17414e7659bb4145c8df1ea8c3514c06166db5639a",
+        "go_interface_std.rs": "8539d18acc30ee3c24755a7226fb1a6b1487a903f87783f80df5ec790c75e3e5",
+        "go_memory.rs": "5257aadd85c53147559d9b7577afa280a0b8da36c96d17300e4ae3cd87154523",
+        "go_memory_types.rs": "780e4fc28e1332b886ad6b258486a027529275d21a79b45cc107cc34a55fc0a7",
+        "root.rs": "f6bc85201d7fb35fb09d1b4ad9de43fbbe302d7f05fe1e159cbfa47af0957740"
+      },
+      "named_records": [
+        "treedb.dev/engine/page.ValuePtr",
+        "treedb.dev/internal/valuelog.LeafFrameValuePtrEntry",
+        "treedb.dev/internal/valuelog.LeafFrameValuePtrSummary"
+      ],
+      "package_module": "ir_pkg_1_g_valuelog",
+      "records": 6,
+      "root_sha256": "f6bc85201d7fb35fb09d1b4ad9de43fbbe302d7f05fe1e159cbfa47af0957740",
+      "root_symbol": "s_1_g_ForEachSubIndexPtr",
+      "runtime_assets": [
+        {
+          "path": "go_memory.rs",
+          "sha256": "5257aadd85c53147559d9b7577afa280a0b8da36c96d17300e4ae3cd87154523"
+        },
+        {
+          "path": "go_callable.rs",
+          "sha256": "c762a4579af4355b5392d1b4ba2e1aa5988bc5bfdd454cc69955a17d41544a90"
+        },
+        {
+          "path": "go_interface.rs",
+          "sha256": "eff8c93f03585f9ab54bbb17414e7659bb4145c8df1ea8c3514c06166db5639a"
+        },
+        {
+          "path": "go_interface_std.rs",
+          "sha256": "8539d18acc30ee3c24755a7226fb1a6b1487a903f87783f80df5ec790c75e3e5"
+        },
+        {
+          "path": "go_fmt_scalar.rs",
+          "sha256": "4062d482d4a9953328e8ea13237871a3b87ceb3bddfc32afe29a3c3a258a897c"
+        }
+      ],
+      "runtime_source_custody": [
+        {
+          "path": "go_memory.rs",
+          "source_git_blob": "9a2453b43cde07f10468294e8a01f75e20b13665",
+          "source_path": "internal/compiler/runtime/go_memory.rs"
+        },
+        {
+          "path": "go_callable.rs",
+          "source_git_blob": "eb70fa53d8757686ca6398009ed34cc52bdaedf8",
+          "source_path": "internal/compiler/runtime/typed_ir_callable.rs"
+        },
+        {
+          "path": "go_interface.rs",
+          "source_git_blob": "af8651238c34a06ff19e25f8313a81b87d888fc0",
+          "source_path": "internal/compiler/runtime/go_interface.rs"
+        },
+        {
+          "path": "go_interface_std.rs",
+          "source_git_blob": "fbbc13def0fa79fd3367a53cf229d666fe9194c7",
+          "source_path": "internal/compiler/runtime/go_interface_std.rs"
+        },
+        {
+          "dragonbox_rows": 696,
+          "float_git_blob": "a954b4f2ab71bb0a29a9c8d6d1a2de5281343871",
+          "path": "go_fmt_scalar.rs",
+          "pinned_stock_sources": {
+            "fmt/format.go": "a668c0d6bb23f6ac929b73ef661a65be2225a9f665052a2ce02c4c58339c3335",
+            "fmt/print.go": "57250462a0d06d61f124b4530493bcdd150e9de29600bd60347e1c74457ac8a1",
+            "internal/fmtsort/sort.go": "46d972102d8d6900ce8d1eb24be5c8ee92f6a0a8c78aed946292ecb50ff6a81b",
+            "internal/strconv/ftoa.go": "2c12d1c3a17b9a978266a7c761862a4be8dd1f2fae14ad5bbdf6ff2dd8f3493d",
+            "internal/strconv/ftoadbox.go": "131ede3bec4e39c5737c83fc074401bf22fa4e03b2038c972a039310f1f7dfb3",
+            "internal/strconv/math.go": "88db7fb281cdfab21f657eab8b37af131f23d822977c7e71bc753ffc5aec0145",
+            "internal/strconv/pow10tab.go": "1c4356efc589a293b12b6af86f0fca7a88d139d01876ba98306cc1aae2e19ab4"
+          },
+          "print_range_rows": 711,
+          "print_range_scope": "materialized ordered ranges and exact receipt digest; not independent IsPrint semantic equality",
+          "scalar_git_blob": "5409b8939565a69a8082a9e17c1c7608a60911fe"
+        }
+      ],
+      "rust_types_sha256": "780e4fc28e1332b886ad6b258486a027529275d21a79b45cc107cc34a55fc0a7",
+      "startup_authority": false,
+      "status": "fragment_rendered"
+    },
+    "ordinary_admission": false
+  },
+  "runtime_proof": {
+    "pull_request": 1723,
+    "head": "5117703f5f245d00a25b835339b37eb3c19bca46",
+    "run": 52135597685,
+    "job": 161212318663,
+    "artifact": {
+      "id": 17986670893,
+      "bytes": 65586,
+      "sha256": "d27491ac77c68db19e193a2e54f89fa72ee7e8737694319d1ea7bc4bc005855b"
+    },
+    "expected": {
+      "bytes": 1086,
+      "rows": 12,
+      "sha256": "3ee0ca2f0daad910633d91a036918bd5c37d28598aa698038408e78312c65c74"
+    },
+    "runs": {
+      "debug": {
+        "status": 0,
+        "stderr_bytes": 0,
+        "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+        "stdout_bytes": 1086,
+        "stdout_sha256": "3ee0ca2f0daad910633d91a036918bd5c37d28598aa698038408e78312c65c74"
+      },
+      "native": {
+        "status": 0,
+        "stderr_bytes": 0,
+        "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+        "stdout_bytes": 1086,
+        "stdout_sha256": "3ee0ca2f0daad910633d91a036918bd5c37d28598aa698038408e78312c65c74"
+      },
+      "release": {
+        "status": 0,
+        "stderr_bytes": 0,
+        "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+        "stdout_bytes": 1086,
+        "stdout_sha256": "3ee0ca2f0daad910633d91a036918bd5c37d28598aa698038408e78312c65c74"
+      }
+    },
+    "builds": {
+      "debug": {
+        "status": 0,
+        "stderr_bytes": 4122,
+        "stderr_sha256": "bf9f5d6dab02ff96adc85daf99cbff970ac3cae59688d08c5a88952d44b8ae11",
+        "stdout_bytes": 0,
+        "stdout_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+      },
+      "native": {
+        "status": 0,
+        "stderr_bytes": 0,
+        "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+        "stdout_bytes": 0,
+        "stdout_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+      },
+      "release": {
+        "status": 0,
+        "stderr_bytes": 4122,
+        "stderr_sha256": "bf9f5d6dab02ff96adc85daf99cbff970ac3cae59688d08c5a88952d44b8ae11",
+        "stdout_bytes": 0,
+        "stdout_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+      }
+    },
+    "binaries": {
+      "debug": {
+        "bytes": 4360232,
+        "sha256": "d7f706ecdd46c98864ef69f0c1befdd2ddcbea889cce3168915f83b6d0e642fc"
+      },
+      "native": {
+        "bytes": 2422584,
+        "sha256": "d72e6fb9dbe13fd2fc13d17ded814fa37434df09a6ceaad444c6fb505cbe6372"
+      },
+      "release": {
+        "bytes": 4061104,
+        "sha256": "06cdc87444d8ea17fcdc34be87beccf64bba418562aba4ad11ce8966766a3fe7"
+      }
+    },
+    "source_receipts": {
+      "child.rs": {
+        "bytes": 7800,
+        "sha256": "c97238dfd13229e95a3636ed1c81538c97ed836c7b8bc41bad0811d658d06b4b"
+      },
+      "go_callable.rs": {
+        "bytes": 4908,
+        "sha256": "c762a4579af4355b5392d1b4ba2e1aa5988bc5bfdd454cc69955a17d41544a90"
+      },
+      "go_fmt_scalar.rs": {
+        "bytes": 77657,
+        "sha256": "4062d482d4a9953328e8ea13237871a3b87ceb3bddfc32afe29a3c3a258a897c"
+      },
+      "go_interface.rs": {
+        "bytes": 21738,
+        "sha256": "eff8c93f03585f9ab54bbb17414e7659bb4145c8df1ea8c3514c06166db5639a"
+      },
+      "go_interface_std.rs": {
+        "bytes": 27581,
+        "sha256": "8539d18acc30ee3c24755a7226fb1a6b1487a903f87783f80df5ec790c75e3e5"
+      },
+      "go_memory.rs": {
+        "bytes": 29410,
+        "sha256": "5257aadd85c53147559d9b7577afa280a0b8da36c96d17300e4ae3cd87154523"
+      },
+      "go_memory_types.rs": {
+        "bytes": 1368,
+        "sha256": "780e4fc28e1332b886ad6b258486a027529275d21a79b45cc107cc34a55fc0a7"
+      },
+      "ir_pkg_1_g_valuelog.rs": {
+        "bytes": 43,
+        "sha256": "351a1e4c5bf24cacec710cd2f473fec676ae8a841139956847a5005b6199d822"
+      },
+      "main.rs": {
+        "bytes": 5037,
+        "sha256": "b4d15aa2e41825aa94224c794d3cc13947d5802c6b6ddfe508198acc9bb4d8ed"
+      },
+      "root.rs": {
+        "bytes": 3585,
+        "sha256": "f6bc85201d7fb35fb09d1b4ad9de43fbbe302d7f05fe1e159cbfa47af0957740"
+      }
+    },
+    "native_source_receipts": {
+      "cmd/fragment/main.go": {
+        "bytes": 79,
+        "sha256": "2929d39ecb713ed21c7321a0dd926dd6732b0fc58c0c6057e966bf49f213667c"
+      },
+      "engine/page/ptr.go": {
+        "bytes": 83,
+        "sha256": "c0d67172de780cd3a6507d2f8aae24bf59bdc3de222be664cb6839b3e0d05c96"
+      },
+      "go.mod": {
+        "bytes": 29,
+        "sha256": "2c286f91186d28c25421ae75346d3493811dbf05c571e63151fba581866cca0e"
+      },
+      "internal/valuelog/isolated.go": {
+        "bytes": 3628,
+        "sha256": "f1864723cb036b2c4f08339d3b905e6a2bd254b9bb388e23c762fe844a5b2a96"
+      }
+    },
+    "abi_controls": {
+      "callback_type": true,
+      "child_key_width": true,
+      "nominal_field_type": true,
+      "root_error_result": true
+    },
+    "go_free_rust_path": true,
+    "source_compiler_invoked": false,
+    "original_package_startup_executed": false,
+    "original_application_executed": false
+  },
+  "preservation": {
+    "state": "compact actual proof metadata and hashes, not original ZIP or generated Rust byte preservation",
+    "follow_up_issue": 1731,
+    "raw_emitted_source_bytes_preserved_in_git": false,
+    "original_zip_preserved_beyond_actions_retention": false,
+    "source_replay_performed": false
+  }
+}
