@@ -1,0 +1,96 @@
+{
+  "schema": "rg-durable-iterator-original-relocation-provenance/v1",
+  "qualified_witness_head": "2665430029b0bdb6e25b94d60fe57fb61512b2f2",
+  "qualified_source_artifact": {
+    "bytes": 872483,
+    "id": 18004185590,
+    "sha256": "9c3604af2808cb9bcd44cfdb85945b374182ffe386db3f5e4bcc4cc7a3ed3159"
+  },
+  "source_pins": {
+    "setkey": {
+      "original_rust_sha256": "d9bfa2bca2e737628931457abf1aedddd5141ca56b4b8637fc2a7e1359953f18",
+      "relocated": [
+        3176,
+        "9824622fe47aa116ceb574a1a7f1f0f31724918e23ff8ad077dbe0b8c7cb23fe"
+      ],
+      "aliases": [
+        168,
+        "7312580f713ac0e84e1efdfa880188e969b7bd5388ea50056f5f5bae894e8b8a"
+      ],
+      "record_aliases": {
+        "Record_10": "Record_12",
+        "Record_14": "Record_15",
+        "Record_8": "Record_201"
+      },
+      "exact_namespace_inverse": true,
+      "same_live_receiver": true,
+      "ordered_original_stores": 7
+    },
+    "advance": {
+      "original": {
+        "cut_trait_sha256": "cb6c48c47e2c3a7cc92993b19d598c73db3aa32b808b8021fa1a21e71da025c6",
+        "rust_sha256": "c2db66f465334e941f49bf791623e43b12131547ac44df0c96e7c7e9bd40c454",
+        "rust_types_sha256": "99c5690374084d30224a049141fd8f14642b19980323e82e535c1a2007c5ee03"
+      },
+      "relocated_root": [
+        24747,
+        "99723226abeb8935126eb8150a427b294fb14a59f35dc6d63b1c84cf25b8f549"
+      ],
+      "relocated_trait": [
+        525,
+        "95c10f2afbfa1adbf27056365e751dc1c4659f9e952603defa3cc788f088fc53"
+      ],
+      "aliases": [
+        168,
+        "4966fed79aef0e045c23c757812f210fec76ce2a1e18f3075841e507885e0049"
+      ],
+      "record_aliases": {
+        "Record_11": "Record_12",
+        "Record_15": "Record_15",
+        "Record_8": "Record_201"
+      },
+      "same_live_receiver": true,
+      "exact_namespace_inverse": true,
+      "private_nilness_carrier_reexport": true,
+      "general_layout_authority": false,
+      "error_identity_authority": false
+    }
+  },
+  "compiler_native_rust_executed": false,
+  "shared_next_nominal_records": {
+    "treedb.dev/engine/page.ChildRef": "Record_12",
+    "treedb.dev/engine/page.LogRecordRef": "Record_15",
+    "treedb.dev/internal/tree.combinedLeafKeyState": "Record_201"
+  },
+  "shared_next_field_counts": {
+    "treedb.dev/engine/page.ChildRef": 3,
+    "treedb.dev/engine/page.LogRecordRef": 4,
+    "treedb.dev/internal/tree.combinedLeafKeyState": 19
+  },
+  "shared_source_identities": {
+    "treedb.dev/internal/tree.combinedLeafKeyState": {
+      "go_type": "treedb.dev/internal/tree.combinedLeafKeyState",
+      "go_file": "internal/tree/iterator.go",
+      "go_sha256": "39b864102630b7156cc07590a100b818d6b730c4e3743b057816559d52f20e6c",
+      "go_start": 2532,
+      "go_end": 2931,
+      "declaration_sha256": "b4d1474c60ae3de892f9734f8b70ca209cc0582e49aec41a389fd9fd43918784"
+    },
+    "treedb.dev/engine/page.ChildRef": {
+      "go_type": "treedb.dev/engine/page.ChildRef",
+      "go_file": "engine/page/child_ref.go",
+      "go_sha256": "6a1981d159a54c2d245aa6035bd39bc73a942bbfa12a852972e6276fe9fd602f",
+      "go_start": 1278,
+      "go_end": 1348,
+      "declaration_sha256": "71a9882c1127f0023e0695adc3c735c27c17fa99bc61b7aa148193a0154fbb7e"
+    },
+    "treedb.dev/engine/page.LogRecordRef": {
+      "go_type": "treedb.dev/engine/page.LogRecordRef",
+      "go_file": "engine/page/child_ref.go",
+      "go_sha256": "6a1981d159a54c2d245aa6035bd39bc73a942bbfa12a852972e6276fe9fd602f",
+      "go_start": 781,
+      "go_end": 1035,
+      "declaration_sha256": "3a63af774003aa8520148a86b9b49424e5f868aa7d748cef720e4b4c5ac8872b"
+    }
+  }
+}
