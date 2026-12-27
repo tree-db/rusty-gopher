@@ -170,10 +170,17 @@ def checked_candidate(repo,original,proof,go_env):
     env=dict(go_env,RUSTY_GOPHER_ORIGINAL_VALID_SOURCE=str(original))
     raw=run(proof,"current-checked-source",["go","test","-json","-count=1","./internal/compiler","-run","^TestTypedIRActualOriginalIteratorValidSource$"],repo,env,timeout=300)
     rows=[json.loads(line) for line in raw.splitlines()]
-    selected=[r for r in rows if r.get("Test")=="TestTypedIRActualOriginalIteratorValidSource" and r.get("Action")=="output" and " receipt=" in r.get("Output","")]
-    require(len(selected)==1 and len([r for r in rows if r.get("Test")=="TestTypedIRActualOriginalIteratorValidSource" and r.get("Action")=="pass"])==1,
-        "different actual checked candidate receipt roster")
-    prefix,body=selected[0]["Output"].split(" receipt=",1)
+    # test2json may split a single long test log line into multiple
+    # Output events. Join only this exact selected test's ordered output
+    # chunks before locating the one complete source receipt line.
+    name="TestTypedIRActualOriginalIteratorValidSource"
+    test_rows=[r for r in rows if r.get("Package")=="example.invalid/go2rust/internal/compiler" and r.get("Test")==name]
+    require(sum(r.get("Action")=="run" for r in test_rows)==1 and sum(r.get("Action")=="pass" for r in test_rows)==1
+        and not any(r.get("Action")=="fail" for r in test_rows),"different actual checked candidate test result roster")
+    output="".join(r["Output"] for r in test_rows if r.get("Action")=="output")
+    selected=[line for line in output.splitlines() if " receipt=" in line]
+    require(len(selected)==1,"different actual checked candidate receipt line roster")
+    prefix,body=selected[0].split(" receipt=",1)
     require("selected_files=16" in prefix and "commit="+ORIGINAL in prefix and "tree="+ORIGINAL_TREE in prefix and
         "source_blob=0daf56a8bc0835e5df32a244012a0c8a42bc054b" in prefix,"different original candidate physical source receipt")
     receipt=json.loads(body)
