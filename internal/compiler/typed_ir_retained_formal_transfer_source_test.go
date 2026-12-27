@@ -354,6 +354,13 @@ func apply(f func(int)int,n int)int{return f(n)}
 func worker(out chan any){out<-uint16(1)}
 func main(){t:=T{V:[]int{2}};f:=t.Add;g:=f;out:=make(chan any,1);go worker(out);a:=apply(g,3);b:=apply(g,4);println(a,b,(<-out).(uint16))}
 `,false},
+  {"reentered-direct-transfer",`package main
+type T struct{V []int}
+func(t T) Add(n int)int{t.V[0]+=n;return t.V[0]}
+func apply(f func(int)int,n int)int{return f(n)}
+func worker(out chan any){out<-uint16(1)}
+func main(){t:=T{V:[]int{2}};f:=t.Add;g:=f;out:=make(chan any,1);go worker(out);sum:=0;for j:=0;j<2;j++{sum+=apply(g,j)};println(sum,(<-out).(uint16))}
+`,false},
   {"cross-block-transfer-arguments",`package main
 type T struct{V []int}
 func(t T) Add(flag bool)int{if flag{t.V[0]++};return t.V[0]}
@@ -393,6 +400,21 @@ func main(){m:=map[int]int{1:4};out:=make(chan any,1);go worker(out);m[1]++;prin
  }
  for _,row:=range cases{t.Run(row.name,func(t *testing.T){
   p,b,q:=typedIRCheckedParentDynamicRegionCommand(t,row.source)
+  if row.name=="reentered-direct-transfer"{
+   entry:=p.Function(p.Entry)
+   index:=newTypedIRStaticCallableIndex(b,entry,newTypedIRRecursiveMethodFileIndex(p))
+   frame:=newTypedIRRetainedMethodFrame(index,newTypedIRRetainedMethodCensus(p))
+   if frame==nil{t.Fatal("actual reentered transfer checked source census missing")}
+   sites:=0
+   for _,block:=range entry.Blocks[1:]{for _,i:=range block.Instrs{
+    if i.Op!=IRCall||i.Callee!=0||i.Symbol==0{continue}
+    helper:=p.Function(i.Symbol)
+    if helper==nil||helper.Decl==nil||helper.Decl.Name.Name!="apply"{continue}
+    sites++;actual,ok:=typedIRRegionDirectTarget(b,entry,i)
+    if !ok||actual!=helper||frame.once(block.ID)||len(i.Inputs)!=2{t.Fatal("actual one physical repeated direct transfer site differs")}
+   }}
+   if sites!=1{t.Fatal("actual repeated transfer must have exactly one physical incoming direct site")}
+  }
   closures,ok:=prepareTypedIRRegionImmediateClosures(b)
   if ok{
    edges,targets,good:=typedIRRegionImmediateMethodsWithClosures(b,closures)

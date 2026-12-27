@@ -77,8 +77,9 @@ func(x *typedIRRetainedFormalTransferIndex) formalRoot(frame *typedIRRetainedMet
  return &typedIRRetainedSlotInitialization{slot:id,object:object,actual:actual,formal:true},true
 }
 
-// Initially the immutable callable is the first actual direct helper
-// operand/formal. The already proved local load is the real evaluation
+// Initially a non-reentered direct helper site transfers the immutable
+// callable as its first actual operand/formal. The already proved
+// local load is the real evaluation
 // lower bound for all remaining ordinary data arguments in the same
 // block. Earlier argument positions and cross-block transfer require
 // their own complete call corridor proof, not a guessed start span.
@@ -94,7 +95,7 @@ func(x *typedIRRetainedFormalTransferIndex) prove(caller *typedIRRetainedMethodF
  if len(uses)!=1||caller.nonInput[v]||ix.base.uses[v].calls!=0||!ix.base.uses[v].forbidden||
     ix.definitions[v]!=1||ix.positions[v]!=position||!ix.instructionAt(position,load){return fail()}
  invocation:=uses[0];call,ok:=caller.instruction(invocation)
- if !ok||invocation.block!=position.block||!ix.dominates(position,invocation)||call.Op!=IRCall||call.Callee!=0||call.Ellipsis||
+ if !ok||invocation.block!=position.block||!caller.once(invocation.block)||!ix.dominates(position,invocation)||call.Op!=IRCall||call.Callee!=0||call.Ellipsis||
     len(call.Inputs)==0||call.Inputs[0]!=v||!typedIRMethodSiteIdentical(typedIRMethodSiteValueType(p,f,v),sig){return fail()}
  helper,ok:=typedIRRegionDirectTarget(b,f,call)
  if !ok||helper==nil||helper==f||helper==target||helper.Receiver!=0||helper.Closure!=0||helper.InitOwner||helper.Package!=f.Package||
