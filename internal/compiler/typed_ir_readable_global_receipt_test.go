@@ -25,8 +25,9 @@ func Tuple(){x,y=TuplePair()}
 type Named int
 func Converted(n Named){x=int(n)}
 func Ordered()int{x=1;return x}
+func Guard(ok bool)int{if ok{x=1};return x}
 func Loop(n int)int{for i:=0;i<n;x=x+1{x=x+i;print(x);i++};return x}
-func main(){println(Adjust(2),Poison(7),Escaped(9),Compound(1));Tuple();Converted(2);println(Ordered(),Loop(3))}
+func main(){println(Adjust(2),Poison(7),Escaped(9),Compound(1));Tuple();Converted(2);println(Ordered(),Loop(3),Guard(true))}
 `
  profiles:=[]struct{locals,modules bool}{{false,false},{true,false},{false,true},{true,true}}
  var programs []*IRProgram
@@ -56,10 +57,10 @@ func main(){println(Adjust(2),Poison(7),Escaped(9),Compound(1));Tuple();Converte
  if init==0||p.Function(init)==nil||!p.Function(init).InitOwner||typedIRReadableRegions(p,p.Function(init),owner)!=nil{
   t.Fatal("global initialization acquired new structured authority")
  }
- for _,name:=range []string{"Adjust","Poison","Escaped","Compound","Tuple","Converted","Ordered","Loop"}{
+ for _,name:=range []string{"Adjust","Poison","Escaped","Compound","Tuple","Converted","Ordered","Loop","Guard"}{
   f:=readableStraightActualFunction(t,p,name)
   region:=typedIRReadableRegions(p,f,owner)
-  positive:=name=="Adjust"||name=="Ordered"||name=="Loop"
+  positive:=name=="Adjust"||name=="Ordered"||name=="Loop"||name=="Guard"
   if (region!=nil)!=positive{t.Fatalf("different actual global admission %s region=%v",name,region!=nil)}
   body:=readableStraightFunctionText(t,p,f)
   if strings.Contains(body,"match pc {")==positive||readableLocalRawControl(body){t.Fatal("different combined structure",name,body)}
@@ -168,6 +169,40 @@ func main(){println(Adjust(2),Poison(7),Escaped(9),Compound(1));Tuple();Converte
  freshRefused=!freshOK&&typedIRReadableRegions(p,ordered,owner)==nil
  ops[storeKey.index],ops[loadKey.index]=ops[loadKey.index],ops[storeKey.index]
  if !staleRefused||!freshRefused||typedIRReadableRegions(p,ordered,owner)==nil{t.Fatal("actual global order mutation did not fail closed")}
+
+ // Move a checked guarded constant and store before the actual branch.
+ // IDs, types, spans and source occurrence order stay unchanged.
+ guard:=readableStraightActualFunction(t,p,"Guard")
+ guardReceipt,ok:=typedIRReadableGlobals(p,guard,owner)
+ if !ok||guardReceipt==nil||!guardReceipt.valid(p,guard,owner){t.Fatal("missing original guarded global receipt")}
+ var guardedKey typedIRReadableGlobalInstructionKey
+ var guardedProof typedIRReadableGlobalInstructionProof
+ for key,proof:=range guardReceipt.operations{
+  if proof.op==IRStore{if guardedKey.block!=0{t.Fatal("multiple guarded stores")};guardedKey=key;guardedProof=proof}
+ }
+ if guardedKey.block==0||guardedKey.block==guard.Entry||len(guardedProof.rhs)!=1{t.Fatal("missing original nonentry guarded store")}
+ rhs:=guardedProof.rhs[0]
+ arm,entry:=&guard.Blocks[guardedKey.block],&guard.Blocks[guard.Entry]
+ if rhs.producerKind!=IRConst||rhs.producerBlock!=guardedKey.block||rhs.producerIndex+1!=guardedKey.index||
+  entry.Term.Kind!=IRBranch||len(entry.Term.Targets)!=2{t.Fatal("different original physical guard shape")}
+ beforeArm,beforeEntry:=arm.Instrs,entry.Instrs
+ arm.Instrs=append(append([]IRInstr(nil),beforeArm[:rhs.producerIndex]...),beforeArm[guardedKey.index+1:]...)
+ entry.Instrs=append(append([]IRInstr(nil),beforeEntry...),beforeArm[rhs.producerIndex:guardedKey.index+1]...)
+ _,freshOK=typedIRReadableGlobals(p,guard,owner)
+ movedRefused:=!guardReceipt.valid(p,guard,owner)&&!freshOK&&typedIRReadableRegions(p,guard,owner)==nil
+ arm.Instrs,entry.Instrs=beforeArm,beforeEntry
+ if !movedRefused||!guardReceipt.valid(p,guard,owner)||typedIRReadableRegions(p,guard,owner)==nil{
+  t.Fatal("guarded store relocation retained original control authority")
+ }
+ // Alter only the original branch target order. Its owned slice must
+ // not alias the live function, even though no instruction moved.
+ entry.Term.Targets[0],entry.Term.Targets[1]=entry.Term.Targets[1],entry.Term.Targets[0]
+ _,freshOK=typedIRReadableGlobals(p,guard,owner)
+ guardRefused:=!guardReceipt.valid(p,guard,owner)&&!freshOK&&typedIRReadableRegions(p,guard,owner)==nil
+ entry.Term.Targets[0],entry.Term.Targets[1]=entry.Term.Targets[1],entry.Term.Targets[0]
+ if !guardRefused||!guardReceipt.valid(p,guard,owner)||typedIRReadableRegions(p,guard,owner)==nil{
+  t.Fatal("mutated original branch edges retained global authority")
+ }
 
  escaped:=readableStraightActualFunction(t,p,"Poison")
  address:=false

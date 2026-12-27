@@ -89,13 +89,17 @@ type typedIRReadableGlobalReceipt struct{
  program *IRProgram
  function *IRFunction
  owner *typedIRReadableModulePlan
+ origin *typedIRReadableGlobalOrigin
  places map[IRPlaceID]typedIRReadableGlobalPlaceProof
  operations map[typedIRReadableGlobalInstructionKey]typedIRReadableGlobalInstructionProof
  barriers map[typedIRReadableGlobalInstructionKey]IRSpan
 }
 
 func(r *typedIRReadableGlobalReceipt) valid(p *IRProgram,fn *IRFunction,owner *typedIRReadableModulePlan)bool{
- return r!=nil&&r.program==p&&r.function==fn&&r.owner==owner
+ return r.identityValid(p,fn,owner)&&r.origin.valid(p,fn)
+}
+func(r *typedIRReadableGlobalReceipt) identityValid(p *IRProgram,fn *IRFunction,owner *typedIRReadableModulePlan)bool{
+ return r!=nil&&fn!=nil&&r.program==p&&r.function==fn&&r.owner==owner&&r.origin!=nil&&fn.readableGlobalOrigin==r.origin
 }
 func(r *typedIRReadableGlobalReceipt) place(p *IRProgram,fn *IRFunction,id IRPlaceID)bool{
  if r==nil||r.program!=p||r.function!=fn||r.owner==nil||r.owner.program!=p||
@@ -127,7 +131,7 @@ func typedIRReadableGlobalInstruction(p *IRProgram,fn *IRFunction,owner *typedIR
   global=true
  }
  if r==nil{return !global}
- if !r.valid(p,fn,owner){return false}
+ if !r.identityValid(p,fn,owner){return false}
  key:=typedIRReadableGlobalInstructionKey{block,index}
  barrier,atBarrier:=r.barriers[key]
  if (op.Op==IRCall)!=atBarrier||atBarrier&&op.Span!=barrier{return false}
@@ -271,7 +275,8 @@ func typedIRReadableGlobals(p *IRProgram,fn *IRFunction,owner *typedIRReadableMo
    p.symbolIDs[object]!=place.Symbol||place.Span.File!=fn.File||place.Span.Start>=place.Span.End{return nil,false}
   if r==nil{
    objects=make(map[types.Object]IRSymbolID)
-   r=&typedIRReadableGlobalReceipt{program:p,function:fn,owner:owner,
+   if !fn.readableGlobalOrigin.valid(p,fn){return nil,false}
+   r=&typedIRReadableGlobalReceipt{program:p,function:fn,owner:owner,origin:fn.readableGlobalOrigin,
     places:make(map[IRPlaceID]typedIRReadableGlobalPlaceProof),operations:make(map[typedIRReadableGlobalInstructionKey]typedIRReadableGlobalInstructionProof),
     barriers:make(map[typedIRReadableGlobalInstructionKey]IRSpan)}
   }
