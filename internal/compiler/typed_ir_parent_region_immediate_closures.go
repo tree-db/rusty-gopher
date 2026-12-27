@@ -61,6 +61,10 @@ func prepareTypedIRRegionImmediateClosures(b *typedIRInstanceBindings)(*typedIRR
       !typedIRStaticCallableFamilyBody(b,target)||len(target.CapturedCells)!=0||
       closure==nil||closure.Range!=nil||closure.Literal==nil||len(closure.Captures)!=len(target.Captures)||
       result.targets[target]||target.Symbol!=ctor.Symbol{return nil,false}
+   // Private lexical cells retain the measured materialized-result
+   // boundary. Genuine void (matching zero arity) is distinct from
+   // discarded nonvoid, so the latter's existing check is insufficient.
+   if len(target.Captures)!=0&&len(call.Results)==0{return nil,false}
    if !result.addCaptureReceipt(f,target,closure,ctor){return nil,false}
    sig:=edge.ref.Signature
    if sig==nil||sig.Recv()!=nil||sig.Variadic()||edge.sourceCall.Ellipsis.IsValid()||

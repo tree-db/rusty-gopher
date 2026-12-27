@@ -329,3 +329,83 @@ func main(){
   if plan!=nil&&plan.region!=nil{t.Fatal("unproved selected capture entered mixed ordinary carrier")}
  })}
 }
+
+
+// A matching zero-result signature is a genuine void invocation, not
+// the previously checked discarded-nonvoid mode. Keep captured void
+// outside the materialized-result private-capture proof, while the
+// original independently ordinary capture-free void path is unaffected.
+func TestTypedIRPrivateImmediateCaptureRequiresMaterializedResult(t *testing.T){
+ rows:=[]struct{name,source string;captured bool}{
+  {"captured-void",`package main
+func worker(out chan any){out<-uint16(6)}
+func main(){m:=map[int]int{1:4};out:=make(chan any,1);go worker(out);func(){m[1]++}();println(m[1],(<-out).(uint16))}
+`,true},
+  {"capture-free-void",`package main
+func worker(out chan any){out<-uint16(6)}
+func main(){m:=map[int]int{1:4};out:=make(chan any,1);go worker(out);func(rows map[int]int){rows[1]++}(m);println(m[1],(<-out).(uint16))}
+`,false},
+ }
+ for _,row:=range rows{t.Run(row.name,func(t *testing.T){
+  p,b,q:=typedIRCheckedParentDynamicRegionCommand(t,row.source)
+  entry:=p.Function(p.Entry);if entry==nil||!typedIRWorkerLocalCells(b,entry){t.Fatal("actual checked entry missing")}
+  ix:=newTypedIRStaticCallableIndex(b,entry,newTypedIRRecursiveMethodFileIndex(p))
+  if ix==nil{t.Fatal("actual entry source index missing")}
+  var ctor,call IRInstr;var form,invoke typedIRStaticCallablePosition;ctors,calls,workers:=0,0,0
+  for _,block:=range entry.Blocks[1:]{for j,i:=range block.Instrs{
+   if i.Op==IRMakeClosure{ctors++;ctor=i;form=typedIRStaticCallablePosition{block.ID,j}}
+   if i.Op==IRCall&&i.Callee!=0{calls++;call=i;invoke=typedIRStaticCallablePosition{block.ID,j}}
+   if i.Op==IRGo{workers++;target:=p.Function(i.Symbol);if target==nil||target.Decl==nil||target.Decl.Name.Name!="worker"||verifyTypedIRGoInstruction(p,entry,i)!=nil{t.Fatal("actual independent worker edge differs")}}
+  }}
+  if ctors!=1||calls!=1||workers!=1||len(ctor.Results)!=1||ctor.Results[0]!=call.Callee||
+     len(ctor.Inputs)!=0||len(call.Results)!=0||!ix.dominates(form,invoke){
+   t.Fatal("actual genuine void literal source/physical formation/invocation/worker roster differs")
+  }
+  edge,err:=typedIRCheckedStaticCallableEdgeWithIndex(b,entry,call,ix)
+  if err!=nil||edge==nil||edge.target==nil||edge.discardedResults||edge.ref.Signature==nil||
+     edge.ref.Signature.Results().Len()!=0||len(edge.target.Results)!=0||edge.ref.Kind!=typedIRClosureValue{
+   t.Fatal("actual previously supported common void static edge differs",err)
+  }
+  target:=edge.target;lit,ok:=ast.Unparen(edge.sourceCall.Fun).(*ast.FuncLit);g:=b.Graph.Closure(ctor.Closure)
+  count:=0;if row.captured{count=1}
+  if !ok||g==nil||g.Literal!=lit||target.Body!=lit.Body||len(g.Captures)!=count||len(target.Captures)!=count||
+     len(ctor.Places)!=count||len(target.CapturedCells)!=0||len(entry.CapturedCells)!=count{
+   t.Fatal("actual checked void environment differs")
+  }
+  if row.captured{
+   cap:=g.Captures[0];slot:=target.Captures[0];pl:=entry.Places[ctor.Places[0]]
+   if cap.Var==nil||cap.Var.Name()!="m"||cap.Owner!=entry.Decl||!cap.SharedCell||
+      p.Symbols[slot].Object!=cap.Var||b.locals[entry.Instance][cap.Var]!=slot||
+      pl.Kind!=IRPlaceSymbol||pl.Symbol!=slot||len(call.Inputs)!=0||
+      !typedIRExplicitSameBlockArgumentTail(ix,form,invoke,nil){t.Fatal("actual private void capture/argument custody differs")}
+   // The independently checked lexical cell itself still satisfies
+   // the prior exact capture prerequisites. The new rejection is the
+   // materialized-result scope, not a different or invalid capture.
+   fs:=typedIRParentRegionSite{entry,form.block,form.index};cs:=typedIRParentRegionSite{entry,invoke.block,invoke.index}
+   old:=&typedIRRegionImmediateClosureEffects{bindings:b,edges:map[typedIRParentRegionSite]*IRFunction{fs:target,cs:target},
+    invocations:map[typedIRParentRegionSite]*IRFunction{cs:target},targets:map[*IRFunction]bool{target:true},
+    captures:map[*IRFunction]typedIRRegionImmediateCaptureReceipt{},captureOwners:map[IRSymbolID]*IRFunction{},
+    captureLocals:map[*IRFunction]map[IRSymbolID]bool{},indices:map[*IRFunction]*typedIRStaticCallableIndex{entry:ix}}
+   if !old.addCaptureReceipt(entry,target,g,ctor)||!old.completeCaptureCensus()||old.captureOwners[slot]!=entry{
+    t.Fatal("actual genuine void otherwise-valid prior private lexical cell receipt differs")
+   }
+   if got,ok:=prepareTypedIRRegionImmediateClosures(b);ok||got!=nil{t.Fatal("genuine capturing void widened beyond materialized result scope")}
+   if prepareTypedIRParentRegion(p,q,true)!=nil{t.Fatal("capturing void obtained ordinary parent region")}
+   plan,_:=prepareTypedIRSharedPointers(p,q)
+   if plan!=nil&&plan.region!=nil{t.Fatal("capturing void obtained mixed ordinary carrier")}
+   return
+  }
+  receipts,ok:=prepareTypedIRRegionImmediateClosures(b)
+  if !ok||receipts==nil||len(receipts.captureOwners)!=0||len(receipts.edges)!=2||
+     receipts.invocations[typedIRParentRegionSite{entry,invoke.block,invoke.index}]!=target{
+   t.Fatal("existing independently ordinary capture-free void receipt lost")
+  }
+  plan,err:=prepareTypedIRSharedPointers(p,q)
+  if err!=nil||plan==nil||plan.region==nil||!plan.emptyInterface||!plan.region.owns(target)||
+     plan.region.immediateClosureTarget(entry,form.block,form.index,ctor)!=target||
+     plan.region.immediateClosureTarget(entry,invoke.block,invoke.index,call)!=target{
+   t.Fatal("existing capture-free void ordinary carrier lost",err)
+  }
+  if err:=emitTypedIR(p,q);err!=nil{t.Fatal(err)}
+ })}
+}
