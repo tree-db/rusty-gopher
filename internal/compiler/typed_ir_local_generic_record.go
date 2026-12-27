@@ -103,15 +103,19 @@ type typedIRLocalGenericConcreteTraversal struct{
     active map[types.Type]bool
     complete map[types.Type]bool
     expanded int
+    layout *typedIRGoLayoutMemo
 }
 
-func newTypedIRLocalGenericConcreteTraversal(p *IRProgram,active map[types.Type]bool)*typedIRLocalGenericConcreteTraversal{
+func newTypedIRLocalGenericConcreteTraversal(p *IRProgram,active map[types.Type]bool,layout ...*typedIRGoLayoutMemo)*typedIRLocalGenericConcreteTraversal{
     if active==nil{active=map[types.Type]bool{}}
-    return &typedIRLocalGenericConcreteTraversal{program:p,active:active,complete:map[types.Type]bool{}}
+    var memo *typedIRGoLayoutMemo
+    if len(layout)==1{memo=layout[0]}
+    if p!=nil{memo=typedIRGoLayoutMemoFor(p.GoSizes,memo)}
+    return &typedIRLocalGenericConcreteTraversal{program:p,active:active,complete:map[types.Type]bool{},layout:memo}
 }
 
-func typedIRLocalGenericConcrete(p *IRProgram,t types.Type,active map[types.Type]bool)bool{
-    return newTypedIRLocalGenericConcreteTraversal(p,active).visit(t)
+func typedIRLocalGenericConcrete(p *IRProgram,t types.Type,active map[types.Type]bool,layout ...*typedIRGoLayoutMemo)bool{
+    return newTypedIRLocalGenericConcreteTraversal(p,active,layout...).visit(t)
 }
 
 func(v *typedIRLocalGenericConcreteTraversal) visit(t types.Type)(accepted bool){
@@ -142,7 +146,7 @@ func(v *typedIRLocalGenericConcreteTraversal) visit(t types.Type)(accepted bool)
         // element-wise value copy and indexed Place. Admit only a
         // positive checked extent with a concrete finite component
         // and a valid selected Go target layout.
-        return x.Len()>0&&v.visit(x.Elem())&&p.GoSizes!=nil&&p.GoSizes.Sizeof(x)>=0
+        return x.Len()>0&&v.visit(x.Elem())&&v.layout!=nil&&v.layout.sizeof(x)>=0
     case *types.Struct:
         for j:=0;j<x.NumFields();j++{
             field:=x.Field(j)
@@ -180,7 +184,7 @@ func(s *typedIRSubstitution) localParameterizedRecord(x *types.Named)(types.Type
     for j:=range args{
         actual,err:=s.Type(x.TypeArgs().At(j))
         if err!=nil{return nil,err}
-        if !typedIRLocalGenericConcrete(s.localGenericProgram,actual,map[types.Type]bool{}){
+        if !typedIRLocalGenericConcrete(s.localGenericProgram,actual,map[types.Type]bool{},s.localGenericLayoutMemo){
             return nil,fmt.Errorf("unproved concrete local generic record type argument: %s",origin.Obj().Name())
         }
         args[j]=actual
@@ -221,7 +225,7 @@ func(s *typedIRSubstitution) localParameterizedRecord(x *types.Named)(types.Type
     underlying,err:=s.Type(x.Underlying())
     if err!=nil{return nil,err}
     record,ok:=underlying.(*types.Struct)
-    if !ok||!typedIRLocalGenericConcrete(s.localGenericProgram,record,map[types.Type]bool{}){
+    if !ok||!typedIRLocalGenericConcrete(s.localGenericProgram,record,map[types.Type]bool{},s.localGenericLayoutMemo){
         return nil,fmt.Errorf("unproved concrete local generic record storage: %s",obj.Name())
     }
     actualName:=types.NewTypeName(obj.Pos(),obj.Pkg(),obj.Name(),nil)
@@ -398,7 +402,7 @@ func validateTypedIRLocalGenericStorage(p *IRProgram,b *typedIRInstanceBindings)
         }
     }
     ordinary:=func(id IRTypeID)bool{
-        return id!=0&&int(id)<len(p.Types)&&typedIRLocalGenericConcrete(p,p.Types[id].Go,map[types.Type]bool{})
+        return id!=0&&int(id)<len(p.Types)&&typedIRLocalGenericConcrete(p,p.Types[id].Go,map[types.Type]bool{},graph.localGenericLayoutMemo)
     }
     symType:=func(id IRSymbolID)IRTypeID{
         if id==0||int(id)>=len(p.Symbols){return 0}

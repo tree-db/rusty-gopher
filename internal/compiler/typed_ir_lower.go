@@ -1310,7 +1310,12 @@ func(l *irASTLower) expr(n ast.Expr,want int)[]IRValueID{
             if !types.Identical(l.goType(call),types.Typ[types.Uintptr]){
                 l.bad(call,"checked Go layout intrinsic lacks uintptr result")
             }
-            value,err:=typedIRGoLayoutValue(l.p,call,operation,l.program.GoSizes,l.program.IntBits,actual)
+            var memo *typedIRGoLayoutMemo
+            if l.binding!=nil&&l.binding.Graph!=nil&&l.binding.Graph.localGenericProgram==l.program&&
+                typedIRLocalGenericOrdinaryProgram(l.program){
+                memo=l.binding.Graph.localGenericLayoutMemo
+            }
+            value,err:=typedIRGoLayoutValueMemo(l.p,call,operation,l.program.GoSizes,l.program.IntBits,actual,memo)
             if err!=nil{l.bad(call,err.Error())}
             return []IRValueID{l.constValue(call,types.Typ[types.Uintptr],value)}
         }

@@ -40,6 +40,7 @@ type typedIRDeclaration struct {
 type typedIRInstanceGraph struct {
 	localGenericProgram *IRProgram // exact independently selected ordinary local generic type context only
 	localGenericNominals map[*types.TypeName]bool // completed actual local generic nominals in this exact graph
+	localGenericLayoutMemo *typedIRGoLayoutMemo // exact target results for this selected ordinary graph
     constantEarlyReturnProgram *IRProgram // exact explicitly eligible ordinary graph/lower program only
  archiveCutObservation *typedIROwnedV11GraphObservation // nonemitting exact source-cut probe only
 	context *types.Context
@@ -203,7 +204,10 @@ func buildTypedIRInstanceGraphWithOrdinaryProgram(order []*Package,roots []typed
 		lexicalParent:map[ast.Node]ast.Node{},
 		captured:map[IRInstanceID]map[*types.Var]bool{},
 	}
-	if localGenericProgram!=nil{q.localGenericNominals=map[*types.TypeName]bool{}}
+	if localGenericProgram!=nil{
+        q.localGenericNominals=map[*types.TypeName]bool{}
+        q.localGenericLayoutMemo=newTypedIRGoLayoutMemo(localGenericProgram.GoSizes)
+    }
 	for _,p:=range q.order {
 		if p==nil || p.Type==nil || p.Info==nil || q.packages[p.Type]!=nil {
 			return nil,fmt.Errorf("instance graph: missing or duplicate typed package")
@@ -341,6 +345,7 @@ func(q *typedIRInstanceGraph) substitution(owner *ast.FuncDecl,bindings map[*typ
 	s.owner=owner
 	s.localGenericProgram=q.localGenericProgram
 	s.localGenericNominals=q.localGenericNominals
+	s.localGenericLayoutMemo=q.localGenericLayoutMemo
 	return s
 }
 
@@ -686,6 +691,7 @@ func(q *typedIRInstanceGraph) ActualType(id IRInstanceID,t types.Type)(types.Typ
 type typedIRSubstitution struct {
 	localGenericProgram *IRProgram // same actual ordinary source graph, not inferred by a type name
 	localGenericNominals map[*types.TypeName]bool // exact graph's completed nominal identity set
+	localGenericLayoutMemo *typedIRGoLayoutMemo // same exact selected target transaction
 	localGenericOrigins map[*types.TypeName]*ast.TypeSpec
 	localGenericRows map[*types.TypeName][]*typedIRLocalGenericRecord
 	localGenericActive map[*types.TypeName]bool
