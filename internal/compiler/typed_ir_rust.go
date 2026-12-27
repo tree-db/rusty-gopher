@@ -25,6 +25,7 @@ type irRustEmitter struct {
 	readableLocals bool
 	readableStatics *typedIRReadableStaticNames // one immutable actual package census per emission
 	localTemplate *typedIRReadableLocalTemplate // one actual ordinary function only
+	readableSSA *typedIRReadableSSAPlan // optional exact actual function SSA declarations
 	interfaces *typedIRInterfacePlanner
 	sharedPointers *typedIRSharedPointerPlan // exact ordinary whole-entered typed pointer carrier
 	parentHeader bool // exact SSA temporary, slot, or instruction has ordinary Go interface representation
@@ -527,7 +528,10 @@ func(e irRustEmitter) instruction(i IRInstr)(string,error){
 	result:=func(n int)string{return e.value(i.Results[n])}
 	single:=func(expr string)(string,error){
 		if len(i.Results)!=1{return "",irUnsupported(i.Span,"operation %d requires one result",i.Op)}
-		return result(0)+" = "+expr+";\n",nil
+		name:=result(0)
+		baseline:=name+" = "+expr+";\n"
+		if e.readableSSA!=nil{e.readableSSA.observeSingle(e.fn,e.block,e.instructionIndex,i,name,expr,baseline)}
+		return baseline,nil
 	}
 	switch i.Op{
 	case IRConst:
@@ -629,6 +633,7 @@ func(e irRustEmitter) functionWithEmissions(fn *IRFunction,capture *typedIRManua
 
 func(e irRustEmitter) functionWithCapsuleEmissions(fn *IRFunction,capture *typedIRManualInitEmission,external *typedIRExternalCallEmission,capsule *typedIRDependencyCapsuleCallEmission)(string,error){
 	e.fn=fn
+	e.readableSSA=nil
 	if e.readableLocals {
 		if e.localTemplate!=nil||capture!=nil||external!=nil||capsule!=nil||e.archiveLibrary!=nil||e.archiveRunnable!=nil||
 			e.privateAppend!=nil||e.privateAppendPhases!=nil||e.ordinaryResource!=nil{
@@ -697,23 +702,32 @@ func(e irRustEmitter) functionWithCapsuleEmissions(fn *IRFunction,capture *typed
 		init,handled,err:=local.memorySlotInit(id,z);if err!=nil{return "",err}
 		if handled{fmt.Fprintf(&b,"let mut %s: %s<%s> = %s;\n",e.local(id),local.slotCarrier(id),rt,init)}else{fmt.Fprintf(&b,"let mut %s: %s = %s;\n",e.local(id),rt,z)}
 	}
+	// Checked structured admission changes presentation only, using
+	// the actual ordinary body and return renderer below. The proved
+	// region stream is exclusive to the combined readable layout.
+	structured:=e.readableLocals&&e.p.readableModulePlan!=nil&&!e.memoryUsesPlaces()&&e.sharedPointers==nil&&e.recoverPlan==nil&&
+		e.negativeShift==nil&&!e.functionHasDefer()&&capture==nil&&external==nil&&capsule==nil&&e.archiveLibrary==nil&&
+		e.archiveRunnable==nil&&e.privateAppend==nil&&e.privateAppendPhases==nil&&e.ordinaryResource==nil
+	var regions *typedIRReadableRegionPlan
+	if structured{
+		regions=typedIRReadableRegions(e.p,fn,e.p.readableModulePlan)
+		e.readableSSA=planTypedIRReadableSSA(e.p,fn,regions)
+	}
+	preludeStart:=b.Len()
+	var valuePrelude []string
+	if e.readableSSA!=nil{valuePrelude=make([]string,len(fn.Values))}
 	for _,v:=range fn.Values[1:]{
 		if e.recoverPlan.literalValue(fn,v.ID){fmt.Fprintf(&b,"let mut %s: crate::go_recover::RecoveryLiteral = crate::go_recover::RecoveryLiteral::default();\n",e.value(v.ID));continue}
 		local:=e;local.parentHeader=e.sharedPointers.headers().value(fn,v.ID)
         if e.sharedPointers!=nil&&e.sharedPointers.region.value(fn,v.ID){local=local.parentOrdinaryRegion()}
 		rt,err:=local.rustType(v.Type);if err!=nil{return "",irUnsupported(v.Span,"%s",err)}
 		z,err:=local.zero(v.Type);if err!=nil{return "",irUnsupported(v.Span,"%s",err)}
-		fmt.Fprintf(&b,"let mut %s: %s = %s;\n",e.value(v.ID),rt,z)
+		if e.readableSSA!=nil{
+			e.readableSSA.prepare(v.ID,rt)
+			valuePrelude[v.ID]=fmt.Sprintf("let mut %s: %s = %s;\n",e.value(v.ID),rt,z)
+		}else{fmt.Fprintf(&b,"let mut %s: %s = %s;\n",e.value(v.ID),rt,z)}
 	}
 	if fn.Entry==0||int(fn.Entry)>=len(fn.Blocks){return "",fmt.Errorf("invalid IR entry")}
-	// Checked structured admission changes presentation only, using
-	// the actual ordinary body and return renderer below. The proved
-	// checked region stream is exclusive to the combined readable layout.
-	structured:=e.readableLocals&&e.p.readableModulePlan!=nil&&!e.memoryUsesPlaces()&&e.sharedPointers==nil&&e.recoverPlan==nil&&
-		e.negativeShift==nil&&!e.functionHasDefer()&&capture==nil&&external==nil&&capsule==nil&&e.archiveLibrary==nil&&
-		e.archiveRunnable==nil&&e.privateAppend==nil&&e.privateAppendPhases==nil&&e.ordinaryResource==nil
-	var regions *typedIRReadableRegionPlan
-	if structured{regions=typedIRReadableRegions(e.p,fn,e.p.readableModulePlan)}
 	dispatch:=regions==nil
 	if e.functionHasDefer(){
 		if !e.functionNamedResults(){b.WriteString("return ")}
@@ -760,6 +774,7 @@ func(e irRustEmitter) functionWithCapsuleEmissions(fn *IRFunction,capture *typed
 		for index,i:=range block.Instrs{
 			start:=b.Len()
 			e.block,e.instructionIndex=block.ID,index
+			if e.readableSSA!=nil{e.readableSSA.begin(fn,block.ID,index,i)}
 			local:=e;local.parentHeader=e.sharedPointers.headers().site(fn,block.ID,index,i.Op)
             if e.sharedPointers!=nil&&e.sharedPointers.region.at(fn,block.ID,index,i){local=local.parentOrdinaryRegion()}
 			if e.p.boundedSpreadAppend!=nil{local.boundedAppendBlock,local.boundedAppendIndex,local.boundedAppendSite=block.ID,index,true}
@@ -769,7 +784,9 @@ func(e irRustEmitter) functionWithCapsuleEmissions(fn *IRFunction,capture *typed
                     return "",fmt.Errorf("actual private library instruction %s:%d..%d instance %d block %d instruction %d op %d: %w",path,i.Span.Start,i.Span.End,fn.Instance,block.ID,index,i.Op,err)
                 }
                 return "",err
-            };b.WriteString(x)
+            }
+			if e.readableSSA!=nil{x=e.readableSSA.finish(fn,block.ID,index,i,x)}
+			b.WriteString(x)
 			if e.privateAppend!=nil{
 				if err:=e.privateAppend.record(e,block.ID,index,i,start,x);err!=nil{return "",err}
 			}
@@ -807,8 +824,14 @@ func(e irRustEmitter) functionWithCapsuleEmissions(fn *IRFunction,capture *typed
 		if len(capture.boundaries)!=len(fn.Blocks[fn.Entry].Instrs)+1{return "",fmt.Errorf("incomplete actual initializer instruction emission")}
 		capture.functionEnd=capture.functionStart+b.Len()
 	}
-	if e.localTemplate!=nil{return e.localTemplate.finish(e.p,fn,b.String())}
-	return b.String(),nil
+	raw:=b.String()
+	if e.readableSSA!=nil{
+		var err error
+		raw,err=e.readableSSA.assemble(raw,preludeStart,valuePrelude)
+		if err!=nil{return "",err}
+	}
+	if e.localTemplate!=nil{return e.localTemplate.finish(e.p,fn,raw)}
+	return raw,nil
 }
 
 const typedIRRustRuntime = `

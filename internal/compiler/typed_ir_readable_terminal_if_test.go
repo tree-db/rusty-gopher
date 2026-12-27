@@ -126,6 +126,7 @@ func TestTypedIRReadableTerminalIfActualSource(t *testing.T){
   }
   local:=readableStraightFunctionText(t,programs[1],readableStraightActualFunction(t,programs[1],name))
   want:=readableTerminalIfExpected(t,local,fn,q)
+  want=readableSSAExpected(t,p,fn,typedIRReadableRegions(p,fn,plans[3]),want,combined)
   if combined!=want{t.Fatalf("actual structured body differs beyond branch/jump dispatcher: %s\nwant: %s",combined,want)}
  }
  // These shared/nested forms are deliberately handled by the generic
