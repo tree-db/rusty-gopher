@@ -10,8 +10,10 @@ import (
     "bytes"
     "context"
     "encoding/json"
+    "errors"
     "fmt"
     "io"
+    "os"
     "os/exec"
     "reflect"
     "slices"
@@ -65,7 +67,7 @@ func typedIRArchiveDiscoveryList(template *exec.Cmd,timeout time.Duration,stdout
     cmd:=exec.CommandContext(ctx,template.Path,template.Args[1:]...)
     cmd.Args=slices.Clone(template.Args);cmd.Env=slices.Clone(template.Env);cmd.Dir=template.Dir
     cmd.WaitDelay=2*time.Second
-    if err:=typedIRArchiveDiscoveryOwnProcessGroup(cmd);err!=nil{return nil,nil,err}
+    terminate,err:=typedIRArchiveDiscoveryOwnProcessGroup(cmd);if err!=nil{return nil,nil,err}
     var stdout,stderr typedIRArchiveDiscoveryBuffer
     stdout.limit=stdoutMax;stderr.limit=stderrMax
     stdout.cancel=cancel;stderr.cancel=cancel
@@ -75,15 +77,22 @@ func typedIRArchiveDiscoveryList(template *exec.Cmd,timeout time.Duration,stdout
     if err=cmd.Start();err!=nil{return nil,nil,err}
     // A descendant retaining the stdout pipe must not keep a timed-out
     // decoder waiting after the owning Go driver has been cancelled.
-    stop:=context.AfterFunc(ctx,func(){_=pipe.Close()});defer stop()
+    stop:=context.AfterFunc(ctx,func(){_=terminate();_=pipe.Close()});defer stop()
     rows,decodeErr:=typedIRArchiveDiscoveryDecode(io.TeeReader(pipe,&stdout))
     if decodeErr!=nil{cancel();_=pipe.Close()}
     waitErr:=cmd.Wait()
+    // The Go driver can exit before a child releases a copy pipe.
+    // WaitDelay then bounds draining, but may stop the command context
+    // watcher. Keep our owned group termination independent of it.
+    if waitErr!=nil||decodeErr!=nil||ctx.Err()!=nil{
+        if err=terminate();err!=nil&&!errors.Is(err,os.ErrProcessDone){return nil,nil,fmt.Errorf("could not terminate owned expanded archive discovery group: %w",err)}
+    }
     if stdout.exceeded{return nil,nil,fmt.Errorf("expanded archive discovery stdout exceeds bound")}
     if stderr.exceeded{return nil,nil,fmt.Errorf("expanded archive discovery stderr exceeds bound")}
     if ctx.Err()==context.DeadlineExceeded{return nil,nil,fmt.Errorf("expanded archive discovery deadline exceeded")}
     if decodeErr!=nil{return nil,nil,decodeErr}
     if waitErr!=nil{
+        if errors.Is(waitErr,exec.ErrWaitDelay){return nil,nil,fmt.Errorf("expanded archive discovery output drain exceeds bound")}
         if _,ok:=waitErr.(*exec.ExitError);ok{return nil,nil,fmt.Errorf("go list: %s",strings.TrimSpace(stderr.body.String()))}
         return nil,nil,waitErr
     }
@@ -176,6 +185,11 @@ func typedIRArchiveExpandedMetadata(probe *exec.Cmd,env []string,listArgs []stri
 func typedIRArchiveExpandedExport(probe *exec.Cmd,env []string,listArgs []string,profile typedIRGoEnvironment,limit typedIRArchiveModuleLimit,metadata []typedIRSelectedListPackage)([]byte,[]typedIRSelectedListPackage,error){
     // Reapply the exact admission predicates to the captured prior
     // metadata before asking the trusted Go driver for export files.
+    // The pre-export graph count is for stable selection inputs. A
+    // concurrent source/cache edit can change what Go resolves before
+    // the exact post-export comparison, which refuses any changed
+    // roster. This does not freeze the filesystem or bound that race
+    // by package count; subprocess time/output limits still apply.
     if err:=typedIRArchiveMetadataCounts(profile,metadata,limit);err!=nil{return nil,nil,err}
     raw,rows,err:=typedIRArchiveDiscoveryList(typedIRFrozenGoCommand(probe,env,listArgs...),typedIRArchiveDiscoveryExportTime,typedIRArchiveDiscoveryStdoutMax,typedIRArchiveDiscoveryStderrMax)
     if err!=nil{return nil,nil,err}

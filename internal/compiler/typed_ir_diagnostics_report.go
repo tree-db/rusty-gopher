@@ -345,6 +345,7 @@ func(t *typedIRDiagnosticTxn) report(normal Reject)typedIRDiagnosticReport{
         if !t.graphCurrent||!t.inventoryComplete{r.GraphState="incomplete"}
     }
     r.Limits=append(r.Limits,t.graphLimits...)
+    if t.opts.ArchiveModuleLimit!=0{r.Limits=append(r.Limits,"Expanded archive discovery pre-export package counts assume stable local/cache selection inputs. Exact metadata/export identity is compared afterward; concurrent changes are refused but can incur export work before the comparison. Discovery subprocess time/output bounds still apply; this is not an immutable selection snapshot.")}
     if a:=t.archiveAdmission; a!=nil&&a.Complete&&a.NormalFailure==normal.Detail&&normal.Code=="typed-ir-source"&&
         t.stage=="source"&&t.program==nil&&t.archiveCache!=""&&!t.archivePathUnsafe&&t.moduleErr==nil&&
         t.checkArchivePaths()==nil&&typedIRRecheckMaintenanceModules(t.root,&t.modules)==nil{

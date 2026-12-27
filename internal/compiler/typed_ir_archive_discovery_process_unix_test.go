@@ -31,6 +31,29 @@ wait
     if err==nil||!strings.Contains(err.Error(),"stdout exceeds bound")||raw!=nil||rows!=nil{
         t.Fatalf("different owned discovery cap refusal: %v",err)
     }
+    checkOwnedArchiveDiscoveryChildExited(t,trace)
+}
+
+func TestTypedIRExpandedArchiveDiscoveryDrainsOwnedChild(t *testing.T){
+    trace:=filepath.Join(t.TempDir(),"owned-pipe-processes")
+    // Direct driver exits first. Its own child holds only stderr, so
+    // stdout reaches EOF and the independent drain bound must still
+    // terminate the group, not just close the parent's copy pipe.
+    script:=`sleep 20 >/dev/null &
+child=$!
+printf '%s %s\n' "$$" "$child" > "$1"
+ps -o pgid= -p "$child" >> "$1"
+exit 0
+`
+    raw,rows,err:=typedIRArchiveDiscoveryList(exec.Command("sh","-c",script,"owned-drain",trace),5*time.Second,1024,1024)
+    if err==nil||!strings.Contains(err.Error(),"output drain exceeds bound")||raw!=nil||rows!=nil{
+        t.Fatalf("different owned discovery drain refusal: %v",err)
+    }
+    checkOwnedArchiveDiscoveryChildExited(t,trace)
+}
+
+func checkOwnedArchiveDiscoveryChildExited(t *testing.T,trace string){
+    t.Helper()
     data,err:=os.ReadFile(trace);if err!=nil{t.Fatal(err)}
     var parent,child,group int
     n,e:=fmt.Fscan(strings.NewReader(string(data)),&parent,&child,&group)
