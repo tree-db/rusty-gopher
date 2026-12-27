@@ -214,16 +214,65 @@ func typedIRFocusedMethodFragmentDataTypes(l *typedIRLoader,entries map[string]*
             *metadata=append(*metadata,evidence)
             continue
         }
-        if !visit(row.Go,0,types.Identical(row.Go,receiver)){return fmt.Errorf("unproved private method concrete data type %s",typedIRDiagnosticTypeDisplay(row.Go))}
+        if !visit(row.Go,0,types.Identical(row.Go,receiver)){return fmt.Errorf("unproved private method concrete data type %d",row.ID)}
+    }
+    return nil
+}
+
+// Count repeated by-value layout edges, not merely distinct checked
+// types. The ordinary record renderer's Sizeof/Alignof/pointer-data
+// queries can revisit a shared child on each field. Memoize the
+// expanded cost (charging it every time it is referenced), cap the
+// aggregate across all emitted record declarations, and refuse before
+// invoking layout. Pointer/slice descriptors are fixed layout leaves;
+// arrays conservatively count their by-value elements.
+func typedIRFocusedMethodExpandedLayoutWork(roots []types.Type)error{
+    const limit=8192
+    memo:=map[types.Type]int{}
+    active:=map[types.Type]bool{}
+    var cost func(types.Type)(int,bool)
+    cost=func(raw types.Type)(int,bool){
+        if raw==nil{return 0,false}
+        t:=types.Unalias(raw)
+        if n,ok:=memo[t];ok{return n,true}
+        if active[t]{return 0,false}
+        active[t]=true
+        defer delete(active,t)
+        total:=1
+        add:=func(child types.Type,n int)bool{
+            unit,ok:=cost(child)
+            if !ok||n<1||unit<1||n>(limit-total)/unit{return false}
+            total+=n*unit
+            return true
+        }
+        switch x:=t.(type){
+        case *types.Named:
+            if !add(x.Underlying(),1){return 0,false}
+        case *types.Struct:
+            for j:=0;j<x.NumFields();j++{if !add(x.Field(j).Type(),1){return 0,false}}
+        case *types.Array:
+            if x.Len()<0||x.Len()>4096||!add(x.Elem(),max(1,int(x.Len()))){return 0,false}
+        case *types.Basic,*types.Pointer,*types.Slice:
+        default:return 0,false
+        }
+        memo[t]=total
+        return total,true
+    }
+    total:=0
+    if len(roots)>64{return fmt.Errorf("focused method expanded layout work exceeds bound")}
+    for _,t:=range roots{
+        n,ok:=cost(t)
+        if !ok||n>limit-total{return fmt.Errorf("focused method expanded layout work exceeds bound")}
+        total+=n
     }
     return nil
 }
 
 func typedIREmitFocusedLocalMethodFragment(l *typedIRLoader,entries map[string]*typedIRArchiveDiagnosticSourcePackage,
     p *IRProgram,b *typedIRInstanceBindings,f *IRFunction,root *typedIRArchiveFocusDecl,scope *typedIRArchiveFocusLocalScope,
-    local *typedIRArchiveDiagnosticLocalBodyReport)(*typedIRFocusedLocalMethodFragmentReceipt,error){
+    local *typedIRArchiveDiagnosticLocalBodyReport,budget *typedIRArchiveFocusBudget)(*typedIRFocusedLocalMethodFragmentReceipt,error){
     fail:=func(reason string)(*typedIRFocusedLocalMethodFragmentReceipt,error){return nil,fmt.Errorf("unproved private focused method fragment: %s",reason)}
-    if p==nil||p.Compiler==nil||l==nil||l.c!=p.Compiler||b==nil||b.Program!=p||b.Graph==nil||f==nil||root==nil||scope==nil||
+    if budget==nil||p==nil||p.Compiler==nil||l==nil||l.c!=p.Compiler||b==nil||b.Program!=p||b.Graph==nil||f==nil||root==nil||scope==nil||
         scope.program!=p||scope.root!=root||!scope.matchesBoundMethod(p,b,root.origin)||
         root.owner==nil||root.owner.Info==nil||root.owner.Type==nil||root.file==nil||root.decl==nil||root.decl.Body==nil||
         root.origin==nil||root.owner.Info.Defs[root.decl.Name]!=root.origin||root.origin.Origin()!=root.origin||
@@ -346,38 +395,62 @@ func typedIREmitFocusedLocalMethodFragment(l *typedIRLoader,entries map[string]*
     // Ordinary typed record declarations and the ordinary function
     // renderer run in this disposable scope, not the ordinary emitter.
     emitter:=irRustEmitter{p:p}
-    recordRows:=[]typedIRFocusedMethodFragmentRecord{}
-    var typesRust strings.Builder
+    recordIDs:=[]IRTypeID{}
+    layoutRoots:=[]types.Type{}
     for j:=1;j<len(p.Types);j++{
         id:=IRTypeID(j)
         shape,ok:=emitter.memoryShape(id)
         if !ok||shape.Kind!=IRTypeStruct{continue}
-        actual,ok:=p.Types[j].Go.Underlying().(*types.Struct)
-        if !ok||actual.NumFields()!=len(shape.Fields)||len(recordRows)>=64{return fail("different checked record roster")}
+        recordIDs=append(recordIDs,id);layoutRoots=append(layoutRoots,p.Types[id].Go)
+    }
+    if len(recordIDs)==0{return fail("missing complete generated receiver record roster")}
+    if err=typedIRFocusedMethodExpandedLayoutWork(layoutRoots);err!=nil{return nil,err}
+    recordRows:=[]typedIRFocusedMethodFragmentRecord{}
+    var typesRust strings.Builder
+    for _,id:=range recordIDs{
+        shape,ok:=emitter.memoryShape(id)
+        if !ok||shape.Kind!=IRTypeStruct||shape.Go==nil{return fail("different actual canonical record shape")}
+        actual,ok:=p.Types[id].Go.Underlying().(*types.Struct)
+        if !ok{return fail("different checked record type")}
+        canonical,ok:=shape.Go.Underlying().(*types.Struct)
+        if !ok||!types.Identical(actual,canonical)||actual.NumFields()!=len(shape.Fields)||canonical.NumFields()!=len(shape.Fields){
+            return fail("different checked record/canonical layout roster")
+        }
+        goText,err:=budget.typeText(p.Types[id].Go);if err!=nil{return nil,err}
+        record:=typedIRFocusedMethodFragmentRecord{Type:id,GoType:goText,RustName:emitter.memoryRecordName(id),
+            Fields:[]typedIRFocusedMethodFragmentField{}}
+        if named,ok:=types.Unalias(p.Types[id].Go).(*types.Named);ok&&named.Obj()!=nil&&named.Obj().Pkg()!=nil{record.GoOwner=named.Obj().Pkg().Path()}
+        for k,field:=range shape.Fields{
+            // Struct interning shares identical underlying layouts;
+            // that canonical IR row owns its own actual field objects.
+            // Named types still have distinct IDs and Rust records.
+            goField,canonicalField:=actual.Field(k),canonical.Field(k)
+            if field.Go!=canonicalField||field.Name!=canonicalField.Name()||field.Embedded!=canonicalField.Embedded()||field.Tag!=canonical.Tag(k)||
+                field.Type==0||int(field.Type)>=len(p.Types)||p.Types[field.Type].Go==nil||
+                !types.Identical(p.Types[field.Type].Go,canonicalField.Type())||
+                goField.Name()!=canonicalField.Name()||goField.Embedded()!=canonicalField.Embedded()||actual.Tag(k)!=canonical.Tag(k)||
+                !types.Identical(goField.Type(),canonicalField.Type()){return fail("different exact checked record field")}
+            goText,err:=budget.typeText(goField.Type());if err!=nil{return nil,err}
+            rt,err:=emitter.rustType(field.Type);if err!=nil{return nil,err}
+            item:=typedIRFocusedMethodFragmentField{Ordinal:k,GoName:goField.Name(),GoType:goText,RustName:emitter.memoryFieldName(k,field.Name),RustType:rt}
+            if err=budget.spendReceipt(1,item.GoName,item.GoType,item.RustName,item.RustType);err!=nil{return nil,err}
+            record.Fields=append(record.Fields,item)
+        }
         decl,handled,err:=emitter.memoryRecordDecl(id)
         if err!=nil{return nil,err}
         if !handled||decl==""||typesRust.Len()+len(decl)+1>64<<10{return fail("different bounded generated record declaration")}
-        record:=typedIRFocusedMethodFragmentRecord{Type:id,GoType:typedIRDiagnosticTypeDisplay(p.Types[j].Go),
-            RustName:emitter.memoryRecordName(id),RustSHA256:externalSHA([]byte(decl)),Fields:[]typedIRFocusedMethodFragmentField{}}
-        if named,ok:=types.Unalias(p.Types[j].Go).(*types.Named);ok&&named.Obj()!=nil&&named.Obj().Pkg()!=nil{record.GoOwner=named.Obj().Pkg().Path()}
-        for k,field:=range shape.Fields{
-            goField:=actual.Field(k)
-            if field.Go!=goField||field.Name!=goField.Name()||field.Embedded!=goField.Embedded()||field.Tag!=actual.Tag(k)||
-                field.Type==0||int(field.Type)>=len(p.Types)||p.Types[field.Type].Go==nil||
-                !types.Identical(p.Types[field.Type].Go,goField.Type()){return fail("different exact checked record field")}
-            rt,err:=emitter.rustType(field.Type);if err!=nil{return nil,err}
-            record.Fields=append(record.Fields,typedIRFocusedMethodFragmentField{Ordinal:k,GoName:goField.Name(),
-                GoType:typedIRDiagnosticTypeDisplay(goField.Type()),RustName:emitter.memoryFieldName(k,field.Name),RustType:rt})
-        }
+        record.RustSHA256=externalSHA([]byte(decl))
+        if err=budget.spendReceipt(1,record.GoType,record.GoOwner,record.RustName,record.RustSHA256,decl,"\n");err!=nil{return nil,err}
         recordRows=append(recordRows,record);typesRust.WriteString(decl);typesRust.WriteByte('\n')
     }
-    if len(recordRows)==0{return fail("missing complete generated receiver record roster")}
     abi:=func(id IRSymbolID)(typedIRFocusedMethodFragmentABI,error){
         if id==0||int(id)>=len(p.Symbols){return typedIRFocusedMethodFragmentABI{},fmt.Errorf("different checked method ABI symbol")}
         typ:=p.Symbols[id].Type
         if typ==0||int(typ)>=len(p.Types)||p.Types[typ].Go==nil{return typedIRFocusedMethodFragmentABI{},fmt.Errorf("different checked method ABI type")}
-        rt,err:=emitter.rustType(typ)
-        return typedIRFocusedMethodFragmentABI{GoType:typedIRDiagnosticTypeDisplay(p.Types[typ].Go),RustType:rt},err
+        goText,err:=budget.typeText(p.Types[typ].Go);if err!=nil{return typedIRFocusedMethodFragmentABI{},err}
+        rt,err:=emitter.rustType(typ);if err!=nil{return typedIRFocusedMethodFragmentABI{},err}
+        if err=budget.spendReceipt(0,goText,rt);err!=nil{return typedIRFocusedMethodFragmentABI{},err}
+        return typedIRFocusedMethodFragmentABI{GoType:goText,RustType:rt},nil
     }
     recv,err:=abi(f.Receiver);if err!=nil{return nil,err}
     formal,err:=abi(f.Params[0]);if err!=nil{return nil,err}
@@ -412,8 +485,13 @@ func typedIREmitFocusedLocalMethodFragment(l *typedIRLoader,entries map[string]*
     assets:=[]typedIRFocusedMethodFragmentAsset{{Path:"go_memory.rs",SHA256:externalSHA([]byte(genericMemoryRuntime))}}
     if needsPrimitive{assets=append(assets,typedIRFocusedMethodFragmentAsset{
         Path:"typed_ir_runtime.rs",SHA256:externalSHA([]byte(typedIRRustRuntime))})}
-    return &typedIRFocusedLocalMethodFragmentReceipt{Declaration:row,RustSymbol:emitter.unqualified(f.Symbol),Rust:raw,
-        RustSHA256:externalSHA([]byte(raw)),TypesRust:typesRust.String(),TypesRustSHA256:externalSHA([]byte(typesRust.String())),
+    rustSymbol,rustSHA,typesSHA:=emitter.unqualified(f.Symbol),externalSHA([]byte(raw)),externalSHA([]byte(typesRust.String()))
+    if err=budget.spendReceipt(6,row.ID,row.Function,row.Role,row.GoFile,row.GoSHA256,row.GoFileVersion,
+        row.DeclarationSHA256,row.BodySHA256,row.Signature,row.Status,raw,rustSymbol,rustSHA,typesSHA);err!=nil{return nil,err}
+    for _,asset:=range assets{if err=budget.spendReceipt(0,asset.Path,asset.SHA256);err!=nil{return nil,err}}
+    for _,meta:=range metadata{if err=budget.spendReceipt(2+len(meta.CanonicalLenSymbols));err!=nil{return nil,err}}
+    return &typedIRFocusedLocalMethodFragmentReceipt{Declaration:row,RustSymbol:rustSymbol,Rust:raw,
+        RustSHA256:rustSHA,TypesRust:typesRust.String(),TypesRustSHA256:typesSHA,
         Receiver:recv,Params:[]typedIRFocusedMethodFragmentABI{formal},Results:[]typedIRFocusedMethodFragmentABI{res},
         Records:recordRows,RuntimeAssets:assets,MetadataOnlyTypes:metadata,ReturnedReceiverDescriptor:alias},nil
 }
@@ -424,21 +502,8 @@ func typedIRObserveFocusedLocalMethodFragment(l *typedIRLoader,entries map[strin
     refuse:=func(reason string)*typedIRArchiveLocalFragmentObservation{return &typedIRArchiveLocalFragmentObservation{Status:"refused",Failure:reason}}
     defer func(){if recover()!=nil{out=refuse("private focused method fragment renderer interrupted")}}()
     if budget==nil{return refuse("missing actual private focused method receipt budget")}
-    receipt,err:=typedIREmitFocusedLocalMethodFragment(l,entries,p,b,f,root,scope,local)
+    receipt,err:=typedIREmitFocusedLocalMethodFragment(l,entries,p,b,f,root,scope,local,budget)
     if err!=nil{return refuse(err.Error())}
     if receipt==nil{return refuse("missing actual private method fragment receipt")}
-    if err=budget.spendReceipt(0,receipt.Rust,receipt.RustSymbol,receipt.RustSHA256,receipt.TypesRust,receipt.TypesRustSHA256,
-        receipt.Receiver.GoType,receipt.Receiver.RustType);err!=nil{return refuse(err.Error())}
-    for _,abi:=range append(append([]typedIRFocusedMethodFragmentABI{},receipt.Params...),receipt.Results...){
-        if err=budget.spendReceipt(0,abi.GoType,abi.RustType);err!=nil{return refuse(err.Error())}
-    }
-    for _,record:=range receipt.Records{
-        if err=budget.spendReceipt(1,record.GoType,record.GoOwner,record.RustName,record.RustSHA256);err!=nil{return refuse(err.Error())}
-        for _,field:=range record.Fields{
-            if err=budget.spendReceipt(1,field.GoName,field.GoType,field.RustName,field.RustType);err!=nil{return refuse(err.Error())}
-        }
-    }
-    for _,asset:=range receipt.RuntimeAssets{if err=budget.spendReceipt(0,asset.Path,asset.SHA256);err!=nil{return refuse(err.Error())}}
-    for _,meta:=range receipt.MetadataOnlyTypes{if err=budget.spendReceipt(2+len(meta.CanonicalLenSymbols));err!=nil{return refuse(err.Error())}}
     return &typedIRArchiveLocalFragmentObservation{Status:"fragment_rendered",MethodReceipt:receipt}
 }

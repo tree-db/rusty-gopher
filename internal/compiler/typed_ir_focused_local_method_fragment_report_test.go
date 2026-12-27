@@ -3,6 +3,7 @@ package compiler
 import (
     "encoding/json"
     "go/types"
+    "go/token"
     "os"
     "path/filepath"
     "runtime"
@@ -18,7 +19,7 @@ func TestTypedIRFocusedLocalNoStockMethodFragmentReportOnly(t *testing.T){
     method:=`package base
 import "example.test/base/record"
 type FragmentEntry struct{ Tag uint8; Data []record.Item }
-type FragmentTable struct{ Flag bool; Entries []FragmentEntry; Other []record.Item }
+type FragmentTable struct{ Flag bool; Entries []FragmentEntry; Other []record.Twin }
 func (h *FragmentTable) Lookup(tag uint8) []record.Item {
     if h==nil || len(h.Entries)==0 { return nil }
     lo,hi:=0,len(h.Entries)
@@ -33,6 +34,7 @@ func (h *FragmentTable) NoAlias(tag uint8) bool { return h!=nil }
 `
     value:=`package record
 type Item struct{ Key uint32; Weight uint16 }
+type Twin struct{ Key uint32; Weight uint16 }
 `
     workspace,e:=filepath.EvalSymlinks(t.TempDir());if e!=nil{t.Fatal(e)}
     oldArgs:=os.Args;defer func(){os.Args=oldArgs}()
@@ -90,9 +92,10 @@ type Item struct{ Key uint32; Weight uint16 }
             t.Fatalf("different actual no-stock method fragment receipt: %+v",observation)
         }
         for _,row:=range []struct{goType,owner string;names,types []string}{
-            {"example.test/base.FragmentTable","example.test/base",[]string{"Flag","Entries","Other"},[]string{"bool","[]example.test/base.FragmentEntry","[]example.test/base/record.Item"}},
+            {"example.test/base.FragmentTable","example.test/base",[]string{"Flag","Entries","Other"},[]string{"bool","[]example.test/base.FragmentEntry","[]example.test/base/record.Twin"}},
             {"example.test/base.FragmentEntry","example.test/base",[]string{"Tag","Data"},[]string{"uint8","[]example.test/base/record.Item"}},
             {"example.test/base/record.Item","example.test/base/record",[]string{"Key","Weight"},[]string{"uint32","uint16"}},
+            {"example.test/base/record.Twin","example.test/base/record",[]string{"Key","Weight"},[]string{"uint32","uint16"}},
         }{
             var rec *typedIRFocusedMethodFragmentRecord
             for i:=range r.Records{if r.Records[i].GoType==row.goType{
@@ -106,6 +109,16 @@ type Item struct{ Key uint32; Weight uint16 }
                 !strings.Contains(r.TypesRust,"pub "+field.RustName+": "+field.RustType+","){
                 t.Fatalf("different complete generated nominal field %s: %+v",row.goType,field)
             }}
+        }
+        var item,twin *typedIRFocusedMethodFragmentRecord
+        for i:=range r.Records{
+            switch r.Records[i].GoType{
+            case "example.test/base/record.Item":item=&r.Records[i]
+            case "example.test/base/record.Twin":twin=&r.Records[i]
+            }
+        }
+        if item==nil||twin==nil||item.Type==twin.Type||item.RustName==twin.RustName{
+            t.Fatal("distinct named records collapsed onto the same generated nominal identity")
         }
         if len(r.MetadataOnlyTypes)!=1||r.MetadataOnlyTypes[0].Type==0||
             len(r.MetadataOnlyTypes[0].CanonicalLenSymbols)!=1||r.MetadataOnlyTypes[0].CanonicalLenUses!=3{
@@ -141,4 +154,27 @@ func TestTypedIRFocusedMethodInvalidMetadataDemand(t *testing.T){
     refuse("type edge",func(){p.Types[2].Elem=1},func(){p.Types[2].Elem=0})
     refuse("instruction type",func(){f.Blocks[1].Instrs[0].Type=1},func(){f.Blocks[1].Instrs[0].Type=2})
     refuse("non-len",func(){f.Blocks[1].Instrs[0].Op=IRLoad},func(){f.Blocks[1].Instrs[0].Op=IRLen})
+}
+
+// Count expanded repeated by-value layout paths without invoking
+// Sizeof/Alignof or the renderer on the adverse synthetic graph.
+func TestTypedIRFocusedMethodExpandedLayoutWork(t *testing.T){
+    leaf:=types.NewStruct([]*types.Var{types.NewVar(token.NoPos,nil,"Value",types.Typ[types.Uint32])},nil)
+    shared:=func(depth int)types.Type{
+        var typ types.Type=leaf
+        for i:=0;i<depth;i++{
+            typ=types.NewStruct([]*types.Var{types.NewVar(token.NoPos,nil,"Left",typ),types.NewVar(token.NoPos,nil,"Right",typ)},nil)
+        }
+        return typ
+    }
+    if e:=typedIRFocusedMethodExpandedLayoutWork([]types.Type{shared(4),shared(5)});e!=nil{t.Fatal("bounded by-value layout refused",e)}
+    if e:=typedIRFocusedMethodExpandedLayoutWork([]types.Type{shared(20)});e==nil{
+        t.Fatal("repeated by-value expanded layout escaped bound")
+    }
+    medium:=shared(8)
+    repeated:=make([]types.Type,16)
+    for i:=range repeated{repeated[i]=medium}
+    if e:=typedIRFocusedMethodExpandedLayoutWork(repeated);e==nil{
+        t.Fatal("aggregate repeated record layout escaped bound")
+    }
 }
