@@ -17,6 +17,13 @@ var raw=make([]byte,5,9)
 func sample(){raw[0]=7;lo,hi:=1,4;println(raw[1:3]);println(raw[lo:hi]);println(raw[3:11]);println(len(raw),cap(raw))}
 func main(){sample()}
 `,true},
+ {"guaranteed-short-circuit-join",`package main
+var flag bool
+var enabled=flag&&flag
+var raw=make([]byte,5,9)
+func sample(){raw[0]=7;lo,hi:=1,4;println(raw[1:3]);println(raw[lo:hi]);println(raw[3:11]);println(len(raw),cap(raw))}
+func main(){sample()}
+`,true},
  {"reassigned-global",`package main
 var raw=make([]byte,5,9)
 func main(){raw=make([]byte,5,10);println(raw[1:3])}
@@ -71,6 +78,45 @@ func main(){println(raw[1:3])}
         if op.Op==IRConst&&op.Constant!=nil&&op.Constant.ExactString()=="9"{if initConst!=nil{t.Fatal("ambiguous constant")};initConst=op}
     }}
     if initConst==nil{t.Fatal("missing actual checked capacity constant")}
+    if tc.name=="guaranteed-short-circuit-join"{
+        // The actual checker initializer order places the constant
+        // slice pair in the shared nonentry continuation, not in an
+        // invented source or guessed physical block.
+        var pair IRBlockID;makeAt,storeAt:=-1,-1
+        for _,block:=range initfn.Blocks[1:]{for j,op:=range block.Instrs{
+            if op.Op==IRMake{if pair!=0{t.Fatal("ambiguous actual make")};pair,makeAt=block.ID,j}
+            if op.Op==IRStore&&len(op.Places)==1&&initfn.Places[op.Places[0]].Symbol==p.symbolIDs[obj]{
+                if storeAt>=0||block.ID!=pair{t.Fatal("different actual checked raw initializer store")};storeAt=j
+            }
+        }}
+        if pair==0||pair==initfn.Entry||!typedIRDiagnosticInitializerGuaranteedPair(initfn,pair,makeAt,storeAt){t.Fatal("missing actual guaranteed nonentry startup pair")}
+        old:=initfn.Blocks
+        entry:=old[initfn.Entry]
+        if entry.Term.Kind!=IRBranch||len(entry.Term.Targets)!=2{t.Fatal("missing actual earlier short-circuit initializer branch")}
+        // Preserve a still-reachable actual pair but supply a valid
+        // competing normal completion that bypasses it. The common
+        // proof must reject even though the original make/store and
+        // source identities are unchanged.
+        var ret IRTerminator;returns:=0
+        for _,block:=range old[1:]{if block.Term.Kind==IRReturn{ret=block.Term;returns++}}
+        if returns!=1||len(ret.Inputs)!=0||len(ret.Targets)!=0{t.Fatal("different actual synthetic return")}
+        changed:=append([]IRBlock(nil),old...)
+        changed[initfn.Entry].Term.Targets=append([]IRBlockID(nil),entry.Term.Targets...)
+        bypass:=IRBlockID(len(changed))
+        changed[initfn.Entry].Term.Targets[0]=bypass
+        changed=append(changed,IRBlock{ID:bypass,Term:ret})
+        initfn.Blocks=changed
+        changedErr:=verifyTypedIR(p)
+        reached:=map[IRBlockID]bool{}
+        todo:=[]IRBlockID{initfn.Entry}
+        for len(todo)!=0{ id:=todo[len(todo)-1];todo=todo[:len(todo)-1];if reached[id]{continue};reached[id]=true;todo=append(todo,initfn.Blocks[id].Term.Targets...) }
+        bothReachable:=reached[pair]&&reached[bypass]
+        accepted:=typedIRDiagnosticInitializerGuaranteedPair(initfn,pair,makeAt,storeAt)
+        v:=viewed[0];e:=irRustEmitter{p:p,fn:v.f}
+        capacityAccepted:=e.sliceDiagnosticCapacity(v.id)
+        initfn.Blocks=old
+        if changedErr!=nil||!bothReachable||accepted||capacityAccepted||!e.sliceDiagnosticCapacity(v.id){t.Fatal("reachable but bypassed actual startup pair not refused/restored",changedErr)}
+    }
     saved:=initConst.Constant;initConst.Constant=constant.MakeInt64(10)
     if err=verifyTypedIR(p);err!=nil{t.Fatal("same-type changed constant should remain physically valid",err)}
     v:=viewed[0];e:=irRustEmitter{p:p,fn:v.f}
