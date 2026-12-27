@@ -23,9 +23,20 @@ type typedIROwnedByteCopyCandidate struct {
     ViewOrdinal int
     Rust string
     NeedsIndependentLiveOwnerSnapshot, NeedsQualifiedByteGrowth bool
+    LowerSourceABI string `json:",omitempty"`
+    LowerStateAccess string `json:",omitempty"`
+    LowerDescriptorSHA256 string `json:",omitempty"`
+    NeedsIndependentLowerEffectAdmission bool `json:",omitempty"`
 }
 
 func typedIROwnedByteCopyCandidateFor(pkg *Package, fs *token.FileSet, captured map[*ast.File][]byte, origin *types.Func, wrapper, child, snapshot string)(*typedIROwnedByteCopyCandidate,error){
+    return typedIROwnedByteCopyCandidateForLower(pkg,fs,captured,origin,wrapper,child,snapshot,nil)
+}
+
+// Shared original checked upper copy grammar for read-only direct fields
+// and separately authenticated mutable view lowerings. No lower effect is
+// inferred from the copy method or its name.
+func typedIROwnedByteCopyCandidateForLower(pkg *Package, fs *token.FileSet, captured map[*ast.File][]byte, origin *types.Func, wrapper, child, snapshot string, lower *typedIROwnedByteCopyMutableLower)(*typedIROwnedByteCopyCandidate,error){
     fail:=func(detail string)(*typedIROwnedByteCopyCandidate,error){return nil,fmt.Errorf("unsupported checked owned byte-copy observer: %s",detail)}
     if pkg==nil||pkg.State!=2||pkg.Type==nil||!pkg.Type.Complete()||pkg.Info==nil||fs==nil||origin==nil||origin.Origin()!=origin||origin.Pkg()!=pkg.Type{return fail("checked package or method")}
     if !typedIROwnedLifecycleRustIdent(wrapper)||!typedIROwnedLifecycleRustIdent(child)||!typedIROwnedLifecycleRustPath(snapshot){return fail("candidate Rust ABI names")}
@@ -74,16 +85,28 @@ func typedIROwnedByteCopyCandidateFor(pkg *Package, fs *token.FileSet, captured 
     hi:=pkg.Info.Types[literal].Value
     if hi==nil||hi.Kind()!=constant.Int{return fail("destination zero bound")}
     n,exact:=constant.Int64Val(hi);if !exact||n!=0{return fail("destination zero bound")}
-    vf,vd,ok:=declFor(view);if !ok||pkg.Info.Defs[vd.Recv.List[0].Names[0]]!=vs.Recv()||len(vd.Body.List)!=2{return fail("checked snapshot declaration")}
-    field:=func(e ast.Expr)(int,*types.Var,bool){
-        f,ok:=unparen(e).(*ast.SelectorExpr);if !ok||!use(f.X,vs.Recv())||!exprType(f,byteSlice){return 0,nil,false}
-        s:=pkg.Info.Selections[f];if s==nil||s.Kind()!=types.FieldVal||len(s.Index())!=1||!types.Identical(s.Recv(),ptr){return 0,nil,false}
-        i:=s.Index()[0];if i<0||i>=record.NumFields(){return 0,nil,false};o:=record.Field(i)
-        return i,o,s.Obj()==o&&pkg.Info.Uses[f.Sel]==o&&types.Identical(o.Type(),byteSlice)
+    vf,vd,ok:=declFor(view);if !ok||pkg.Info.Defs[vd.Recv.List[0].Names[0]]!=vs.Recv(){return fail("checked snapshot declaration")}
+    ord,fieldName:=-1,""
+    runtime:="checked_derived_read"
+    if lower==nil {
+        if len(vd.Body.List)!=2{return fail("checked snapshot declaration")}
+        field:=func(e ast.Expr)(int,*types.Var,bool){
+            f,ok:=unparen(e).(*ast.SelectorExpr);if !ok||!use(f.X,vs.Recv())||!exprType(f,byteSlice){return 0,nil,false}
+            s:=pkg.Info.Selections[f];if s==nil||s.Kind()!=types.FieldVal||len(s.Index())!=1||!types.Identical(s.Recv(),ptr){return 0,nil,false}
+            i:=s.Index()[0];if i<0||i>=record.NumFields(){return 0,nil,false};o:=record.Field(i)
+            return i,o,s.Obj()==o&&pkg.Info.Uses[f.Sel]==o&&types.Identical(o.Type(),byteSlice)
+        }
+        vr,ok:=vd.Body.List[1].(*ast.ReturnStmt);if !ok||len(vr.Results)!=1{return fail("snapshot direct field return")}
+        i,fo,ok:=field(vr.Results[0]);if !ok{return fail("snapshot direct field")}
+        ord,fieldName=i,fo.Name()
+        if !nilReturn(vd.Body.List[0],func(e ast.Expr)bool{i,o,ok:=field(e);return ok&&i==ord&&o==fo}){return fail("snapshot field nil guard")}
+    }else{
+        if lower.pkg!=pkg||lower.origin!=origin||lower.view!=view||lower.snapshot!=snapshot||
+            lower.descriptor.StateAccess!="parent_read_child_write"||lower.descriptor.Hand!=lower.viewRow.Hand{
+            return fail("exact independently authenticated mutable lower receipt")
+        }
+        runtime="checked_derived_write"
     }
-    vr,ok:=vd.Body.List[1].(*ast.ReturnStmt);if !ok||len(vr.Results)!=1{return fail("snapshot direct field return")}
-    ord,fo,ok:=field(vr.Results[0]);if !ok{return fail("snapshot direct field")}
-    if !nilReturn(vd.Body.List[0],func(e ast.Expr)bool{i,o,ok:=field(e);return ok&&i==ord&&o==fo}){return fail("snapshot field nil guard")}
     digest:=func(f *ast.File,d *ast.FuncDecl)(string,string,string,string,bool){
         content:=captured[f];tf:=fs.File(f.Pos());lang:=pkg.Info.FileVersions[f]
         if tf==nil||len(content)!=tf.Size()||lang==""||fs.File(d.Pos())!=tf||fs.File(d.End())!=tf{return "","","","",false}
@@ -96,9 +119,15 @@ func typedIROwnedByteCopyCandidateFor(pkg *Package, fs *token.FileSet, captured 
     id:="go.method/v1:"+ownerID+"."+origin.Name();viewID:="go.method/v1:"+ownerID+"."+view.Name()
     const growthProfile="independent-go1.26.3-linux-amd64-v1-stock-byte-heap-classes"
     generated,err:=json.Marshal([]any{"go2rust.owned-byte-copy-observer/v1",ownerID,id,[]any{"[]uint8"},[]any{"[]uint8"},"nil-or-sufficient-capacity",growthProfile});if err!=nil{return nil,err}
-    snap,err:=json.Marshal([]any{"go2rust.owned-byte-copy-snapshot/v1",ownerID,viewID,[]any{ord,fo.Name(),"optional-checked-readonly-byte-view"}});if err!=nil{return nil,err}
+    snapshotShape:=[]any{"go2rust.owned-byte-copy-snapshot/v1",ownerID,viewID,[]any{ord,fieldName,"optional-checked-readonly-byte-view"}}
+    if lower!=nil{
+        if lower.copyRow.ID!=id||lower.viewRow.ID!=viewID||lower.copyRow.GoSHA256!=f||lower.copyRow.DeclarationSHA256!=d||lower.copyRow.BodySHA256!=b||
+            lower.viewRow.GoSHA256!=vfs||lower.viewRow.DeclarationSHA256!=vds||lower.viewRow.BodySHA256!=vbs{return fail("actual source byte-copy and mutable lower source custody")}
+        snapshotShape=[]any{"go2rust.owned-byte-copy-mutable-snapshot/v1",ownerID,viewID,lower.viewRow.ABISHA256,lower.descriptor.StateAccess,lower.descriptorSHA256,"optional-checked-readonly-byte-view"}
+    }
+    snap,err:=json.Marshal(snapshotShape);if err!=nil{return nil,err}
     out:=fmt.Sprintf(`pub(crate) fn %s(receiver: &%s, dst: Slice<u8>, classes: &[usize]) -> Outcome<Slice<u8>, RootRole> {
-    let sampled: Outcome<Option<Vec<u8>>, RootRole> = checked_derived_read(receiver,
+    let sampled: Outcome<Option<Vec<u8>>, RootRole> = %s(receiver,
         ReceiverErrorPolicy { nil: None, retired: None },
         ReceiverErrorPolicy { nil: None, retired: None },
         |parent, state| match %s(parent, state) {
@@ -131,6 +160,13 @@ func typedIROwnedByteCopyCandidateFor(pkg *Package, fs *token.FileSet, captured 
         Outcome::Unsupported(fault) => Outcome::Unsupported(fault),
     }
 }
-`,wrapper,child,snapshot)
-    return &typedIROwnedByteCopyCandidate{Declaration:id,ViewDeclaration:viewID,FileSHA256:f,DeclarationSHA256:d,BodySHA256:b,ViewFileSHA256:vfs,ViewDeclarationSHA256:vds,ViewBodySHA256:vbs,GoVersion:lang,ViewGoVersion:vlang,GeneratedABI:typedIRManualDigest(generated),SnapshotABI:typedIRManualDigest(snap),ByteGrowthProfile:growthProfile,ViewField:fo.Name(),ViewOrdinal:ord,Rust:out,NeedsIndependentLiveOwnerSnapshot:true,NeedsQualifiedByteGrowth:true},nil
+`,wrapper,child,runtime,snapshot)
+    result:=&typedIROwnedByteCopyCandidate{Declaration:id,ViewDeclaration:viewID,FileSHA256:f,DeclarationSHA256:d,BodySHA256:b,ViewFileSHA256:vfs,ViewDeclarationSHA256:vds,ViewBodySHA256:vbs,GoVersion:lang,ViewGoVersion:vlang,GeneratedABI:typedIRManualDigest(generated),SnapshotABI:typedIRManualDigest(snap),ByteGrowthProfile:growthProfile,ViewField:fieldName,ViewOrdinal:ord,Rust:out,NeedsIndependentLiveOwnerSnapshot:true,NeedsQualifiedByteGrowth:true}
+    if lower!=nil{
+        result.LowerSourceABI=lower.viewRow.ABISHA256
+        result.LowerStateAccess=lower.descriptor.StateAccess
+        result.LowerDescriptorSHA256=lower.descriptorSHA256
+        result.NeedsIndependentLowerEffectAdmission=true
+    }
+    return result,nil
 }

@@ -210,6 +210,9 @@ func TestTypedIRActualOriginalIteratorValidFreshSourceProfile(t *testing.T){
         }
     }
     if retained!=16||generated!=1||priorHand!=13||priorGenerated!=4{t.Fatal("different exact checked 17-row profile")}
+    if os.Getenv("RUSTY_GOPHER_ORIGINAL_VALUE_COPY_CHECKED_SOURCE")=="1"{
+        typedIRCheckActualOriginalValueCopyMutableSource(t,p,intentRaw,profile,pinned(owned+"library-adapters.json","f8c90c3d76c2c91a54883c245f549c1285aba2baf1dc3c1a1c22fa7562aefc23"))
+    }
     // Same source transaction, altered receipts cannot silently drop or
     // reclassify retained rows or claim an active hand/generated dual role.
     validate:=func(label string,mutate func(*typedIROwnedV11Manifest,*typedIROwnedV11AuthorReport,*typedIROwnedBoolObserverPromotion)){
