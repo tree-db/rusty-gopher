@@ -170,7 +170,13 @@ func typedIRStaticCallableMethodFormation(b *typedIRInstanceBindings,caller,targ
         place:=caller.Places[id]
         if place.ID!=id||(place.Span!=recvSpan&&place.Span!=recvUnparen){return false}
     }else if sampleOp.Span!=recvSpan&&sampleOp.Span!=recvUnparen{return false}
-    return true
+    // Complete checked source receiver storage and its actual
+    // evaluation window are common to immediate and retained paths.
+    // The old unindexed edge may belong to a checked literal/range
+    // or startup owner; reconstruct only that independently verified
+    // actual source frame and physical producer index.
+    if index==nil{index=newTypedIRBoundReceiverStaticCallableIndex(b,caller,source,parent,selector)}
+    return typedIRBoundSampledReceiverSourceStorage(index,ref,ctor,producer)
 }
 
 // The first scope deliberately requires a sole use of the actual

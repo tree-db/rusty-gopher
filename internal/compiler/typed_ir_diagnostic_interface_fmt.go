@@ -185,6 +185,12 @@ func typedIRDiagnosticInterfaceFork(i *typedIRInterfaceInventory)(*typedIRInterf
         }
         bindings.methodSites[fn]=copied
     }
+    // Rebind the original sealed receiver chronology into this
+    // disposable graph/program, preserving its original immutable
+    // source/physical snapshots rather than resealing the live IR.
+    chronology,ok:=typedIRCloneLoweredReceiverChronologyForFork(i.bindings,&bindings)
+    if !ok{return nil,fmt.Errorf("different original checked diagnostic receiver chronology")}
+    bindings.receiverChronology=chronology
     // Range-return/defer/branch proof plans carry another layer of
     // owner and closure pointers. Admit no independent extra sites
     // under that separately scoped graph contract yet.

@@ -212,9 +212,52 @@ func(c *typedIRRegionImmediateClosureEffects) completeCaptureCensus()bool{
  for site,target:=range c.edges{
   capture:=c.captures[target];if capture.owner==nil{continue}
   ix:=c.indices[site.f]
-  if ix==nil||site.f!=capture.owner||site.b==0||int(site.b)>=len(site.f.Blocks)||site.j<0||site.j>=len(site.f.Blocks[site.b].Instrs){return false}
+  if ix==nil||site.f==nil||!ix.matches(c.bindings,site.f)||site.b==0||int(site.b)>=len(site.f.Blocks)||site.j<0||site.j>=len(site.f.Blocks[site.b].Instrs){return false}
+  if site.f!=capture.owner{
+   // A foreign effect site is never a cell owner. The only new
+   // permission is the independently authenticated actual terminal
+   // invocation of this exact direct captured literal in its private
+   // helper, with its real formal/copy load. The helper itself has no
+   // cell storage or captured Place membership.
+   if !c.exactCapturedFormalTerminal(site,target){return false}
+   continue
+  }
+  if receipt:=c.directLiteralFormals[target];receipt!=nil{
+   if !receipt.captured||receipt.owner!=capture.owner||receipt.target!=target||
+      site!=(typedIRParentRegionSite{capture.owner,receipt.formation.block,receipt.formation.index})||
+      site.f.Blocks[site.b].Instrs[site.j].Op!=IRMakeClosure{return false}
+  }
   if site.f.Blocks[site.b].Instrs[site.j].Op!=IRMakeClosure{continue}
   for _,slot:=range capture.slots{if !ix.dominates(actualDecl[slot],typedIRStaticCallablePosition{site.b,site.j}){return false}}
  }
+ for target,receipt:=range c.directLiteralFormals{
+  if receipt==nil||receipt.transfer==nil{return false}
+  if !receipt.captured{if receipt.transfer.capturedLiteral{return false};continue}
+  if target==nil||receipt.transfer.graph==nil||!c.capturesTarget(target)||len(target.Captures)==0||len(receipt.sites)!=1+len(receipt.transfer.graph.calls){return false}
+  for k,site:=range receipt.sites{
+   if c.edges[site]!=target||k!=0&&!c.exactCapturedFormalTerminal(site,target){return false}
+  }
+ }
  return true
+}
+
+func(c *typedIRRegionImmediateClosureEffects) exactCapturedFormalTerminal(site typedIRParentRegionSite,target *IRFunction)bool{
+ if c==nil||target==nil||site.f==nil||len(target.Captures)==0||c.invocations[site]!=target||c.edges[site]!=target{return false}
+ receipt:=c.directLiteralFormals[target]
+ if receipt==nil||!receipt.captured||receipt.owner!=c.captures[target].owner||receipt.target!=target||receipt.transfer==nil{return false}
+ edge:=receipt.transfer
+ if !edge.capturedLiteral||!edge.directLiteral||!edge.helperMethod||edge.caller!=receipt.owner||edge.helper!=site.f||
+    edge.helper==receipt.owner||edge.helper.Receiver==0||len(edge.helper.Captures)+len(edge.helper.CapturedCells)!=0||
+    edge.group==nil||edge.group.frame==nil||edge.group.frame.index==nil||edge.group.frame.index!=c.indices[site.f]||
+    edge.group.target!=target||edge.group.helper!=edge.helper||edge.group.graph!=edge.graph||
+    len(edge.group.incoming)!=1||edge.graph==nil||len(edge.graph.calls)!=len(edge.graph.loads)||
+    len(receipt.sites)!=1+len(edge.graph.calls){return false}
+ at:=typedIRStaticCallablePosition{site.b,site.j}
+ for k,pos:=range edge.graph.calls{if pos==at{
+  frame:=edge.group.frame
+  call,ok:=frame.instruction(at);load,yes:=frame.instruction(edge.graph.loads[k])
+  return receipt.sites[k+1]==site&&frame.once(at.block)&&ok&&yes&&call.Op==IRCall&&call.Callee!=0&&
+   len(call.Results)!=0&&load.Op==IRLoad&&len(load.Results)==1&&call.Callee==load.Results[0]&&frame.dominates(edge.graph.loads[k],at)
+ }}
+ return false
 }

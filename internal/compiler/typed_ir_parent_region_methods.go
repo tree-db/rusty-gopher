@@ -40,6 +40,32 @@ func typedIRRegionImmediateMethodsWithClosures(b *typedIRInstanceBindings,closur
  fail:=func()(map[typedIRParentRegionSite]*IRFunction,map[*IRFunction]bool,bool){return nil,nil,false}
  if b==nil||b.Program==nil||b.Graph==nil||closures!=nil&&closures.bindings!=b{return fail()}
  p:=b.Program;edges:=map[typedIRParentRegionSite]*IRFunction{};targets:=map[*IRFunction]bool{}
+ // A separately completed direct-literal transfer can supply one
+ // exact concrete method helper formation and its actual invocation.
+ // Its literal formation and terminal callback effects remain in the
+ // independent closure inventory; never map the method call to that
+ // callback or infer a target from its signature.
+ if closures!=nil{
+  for _,receipt:=range closures.directLiteralFormals{
+   if receipt==nil||receipt.transfer==nil{return fail()}
+   edge:=receipt.transfer
+   if !edge.helperMethod{continue}
+   owner,helper:=receipt.owner,edge.helper
+   if owner==nil||helper==nil||!edge.directLiteral||edge.caller!=owner||helper.Receiver==0||
+      edge.group==nil||!edge.group.helperMethod||edge.group.helper!=helper||
+      edge.group.incoming[typedIRParentRegionSite{owner,edge.reference.block,edge.reference.index}]!=edge||
+      edge.reference.block==0||edge.reference.block!=edge.call.block||
+      int(edge.reference.block)>=len(owner.Blocks)||owner.Blocks[edge.reference.block].ID!=edge.reference.block{return fail()}
+   block:=owner.Blocks[edge.reference.block]
+   if edge.reference.index<0||edge.reference.index>=len(block.Instrs)||edge.call.index<0||edge.call.index>=len(block.Instrs){return fail()}
+   ctor,call:=block.Instrs[edge.reference.index],block.Instrs[edge.call.index]
+   a,z:=typedIRParentRegionSite{owner,edge.reference.block,edge.reference.index},typedIRParentRegionSite{owner,edge.call.block,edge.call.index}
+   if ctor.Op!=IRMethodRef||ctor.Symbol!=helper.Symbol||len(ctor.Results)!=1||len(ctor.Inputs)!=1||
+      call.Op!=IRCall||call.Callee!=ctor.Results[0]||call.Symbol!=0||a==z||
+      edges[a]!=nil||edges[z]!=nil||closures.edges[a]!=nil||closures.edges[z]!=nil{return fail()}
+   edges[a]=helper;edges[z]=helper;targets[helper]=true
+  }
+ }
  var methodCopies map[typedIRParentRegionSite]*typedIRRetainedLocalCallableReceipt
  if closures!=nil{methodCopies=map[typedIRParentRegionSite]*typedIRRetainedLocalCallableReceipt{}}
  var files *typedIRRecursiveMethodFileIndex
