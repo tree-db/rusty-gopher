@@ -112,6 +112,7 @@ type typedIRVarintProvider struct {
     putIndexes map[*IRFunction]*typedIRPutUvarintFrameIndex
     putGuardOwners map[IRSymbolID]typedIRPutUvarintGuardOwner
     putWidthHelpers map[*IRFunction]*typedIRPutUvarintWidthHelper
+    focusedFragment *typedIRFocusedLocalFragment // exact non-startup fixed-array fragment only
 }
 
 func(q *typedIRVarintProvider) symbol(id IRSymbolID)types.Object{
@@ -153,6 +154,9 @@ func(q *typedIRVarintProvider) checkCall(f *IRFunction,block IRBlockID,index int
     if declaration==nil||callable==nil||!types.Identical(declaration,callable){
         return op,irUnsupported(i.Span,"canonical binary varint callable signature differs")
     }
+    if q.focusedFragment!=nil&&(!op.put||!q.focusedFragment.matches(q.program,f,block,index,i)){
+        return op,irUnsupported(i.Span,"different exact private fixed-array fragment operation")
+    }
     if op.appendU{
         if len(i.Results)!=1||!q.valueMatches(f,i.Inputs[1],op.value)||!q.valueMatches(f,i.Results[0],byts){
             return op,irUnsupported(i.Span,"canonical binary AppendUvarint scalar argument or result differs")
@@ -167,8 +171,14 @@ func(q *typedIRVarintProvider) checkCall(f *IRFunction,block IRBlockID,index int
             len(i.Results)==1&&!q.valueMatches(f,i.Results[0],types.Typ[types.Int]){
             return op,irUnsupported(i.Span,"canonical binary PutUvarint scalar argument or result differs")
         }
-        if !q.putSufficientView(f,block,index,i,fn)&&!q.putSufficientGuard(f,block,index,i,fn)&&
-            !q.putSufficientLocalArray(f,block,index,i,fn){
+        sufficient:=false
+        if q.focusedFragment!=nil{
+            sufficient=q.focusedFragment.matches(q.program,f,block,index,i)&&q.putSufficientLocalArray(f,block,index,i,fn)
+        }else{
+            sufficient=q.putSufficientView(f,block,index,i,fn)||q.putSufficientGuard(f,block,index,i,fn)||
+                q.putSufficientLocalArray(f,block,index,i,fn)
+        }
+        if !sufficient{
             return op,irUnsupported(i.Span,"canonical binary PutUvarint requires a proved sufficient byte slice view or exact whole-formal length guard")
         }
         return op,nil
@@ -186,8 +196,14 @@ func(q *typedIRVarintProvider) checkCall(f *IRFunction,block IRBlockID,index int
 // and no import-only grant is introduced. The common registry verifies
 // each site's actual bound external graph instance as well.
 func prepareTypedIRVarintProvider(p *IRProgram,profile *typedIRStockProfile)(*typedIRVarintProvider,error){
+    return prepareTypedIRVarintProviderWithFocusedFragment(p,profile,nil)
+}
+func prepareTypedIRVarintProviderWithFocusedFragment(p *IRProgram,profile *typedIRStockProfile,focus *typedIRFocusedLocalFragment)(*typedIRVarintProvider,error){
     if p==nil||len(p.Packages)==0{return nil,fmt.Errorf("missing actual varint typed IR program")}
-    q:=&typedIRVarintProvider{program:p,owners:map[*types.Package]bool{},putIndexes:map[*IRFunction]*typedIRPutUvarintFrameIndex{}}
+    if focus!=nil&&!focus.matches(p,focus.function,focus.block,focus.index,focus.call){
+        return nil,fmt.Errorf("different exact private fixed-array fragment provider owner")
+    }
+    q:=&typedIRVarintProvider{program:p,owners:map[*types.Package]bool{},putIndexes:map[*IRFunction]*typedIRPutUvarintFrameIndex{},focusedFragment:focus}
     imported:=map[*types.Package]bool{}
     for _,pkg:=range p.Packages[1:]{
         if pkg.Source==nil||pkg.Source.Type==nil{return nil,fmt.Errorf("missing actual source package")}
