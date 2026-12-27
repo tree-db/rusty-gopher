@@ -233,6 +233,20 @@ def parity(cli):
                                  "__rg_put_x >>= 7"),
                         linked_runtime=("src/go_memory.rs", "src/typed_ir_runtime.rs"))
 
+        ordinary_parity(ROOT, cli, env, native, tools/"cargo", w, check,
+                        fixture="ordinary-putuvarint-whole-guard-parity",
+                        expected_stderr=(
+                            b"nil true -1\n"
+                            b"empty false -1\n"
+                            b"view 0 -1 17 34 201 202 203 204 205 206 207 208 209 210 211 68\n"
+                            b"view 9 -1 17 34 201 202 203 204 205 206 207 208 209 210 211 68\n"
+                            b"view 10 10 17 34 255 255 255 255 255 255 255 255 255 1 211 68\n"
+                            b"view 11 3 17 34 129 128 1 204 205 206 207 208 209 210 211 68\n"
+                        ),
+                        markers=("let mut __rg_put_x =", "__rg_put_buf.set(__rg_put_i,",
+                                 "__rg_put_x >>= 7"),
+                        linked_runtime=("src/go_memory.rs", "src/typed_ir_runtime.rs"))
+
 
 
 def initialized_library_public_guide_smoke(cli, go_env, rust_env, cargo, work):
