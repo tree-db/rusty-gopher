@@ -34,7 +34,7 @@ jobs:
           test "$(git --no-replace-objects rev-parse HEAD^2)" = "$EVENT_HEAD"
           test "$(git --no-replace-objects rev-parse HEAD^{tree})" = "$(git --no-replace-objects rev-parse "$EVENT_HEAD^{tree}")"
           test "$(git --no-replace-objects diff --name-only --no-renames HEAD^1 HEAD | LC_ALL=C sort)" = "$(printf '%s\n' '.github/workflows/treedb-valuelog-reset-fragment-runtime-continuation.yml' 'scripts/verify/qualify-treedb-valuelog-reset-fragment-runtime-continuation.py' | LC_ALL=C sort)"
-          test "$(git hash-object scripts/verify/qualify-treedb-valuelog-reset-fragment-runtime-continuation.py)" = '9817d5c131bf489f02f327f061fee56e044dad2d'
+          test "$(git hash-object scripts/verify/qualify-treedb-valuelog-reset-fragment-runtime-continuation.py)" = 'a55506f0de8c4a257335359cbfa88af993162c12'
           test -z "$(git status --porcelain=v1 --untracked-files=all)"
       - name: Retrieve only the exact prior finalized source proof artifact
         shell: bash
@@ -49,7 +49,7 @@ jobs:
             'https://api.github.com/repos/tree-db/rusty-gopher/actions/artifacts/17987903191/zip' \
             -o "$artifact"
           test "$(wc -c < "$artifact")" = 1453258
-          test "$(sha256sum "$artifact" | cut -d ' ' -f 1)" = 'e4528ab49b183c6df1ee6b16344826d82633fdc3ef1f71275172296edfadb5f62'
+          test "$(sha256sum "$artifact" | cut -d ' ' -f 1)" = 'e4528ab49b183c6df1ee6b16344826d82633fdc3ef1f71275172296edfadb5f6'
       - name: Build and run only retained exact isolated methods and generated fragment
         id: proof
         shell: bash
