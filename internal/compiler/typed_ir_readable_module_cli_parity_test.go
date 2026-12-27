@@ -49,6 +49,7 @@ type typedIRReadableNamingParityFixture struct{
  aliases map[string]string
  packages map[string]string
  expectedStderr string
+ expectedExit int // ordinary success (zero default) or canonical fatal (2)
  verifySources func(*testing.T,func(string,string)[]byte,string,string)
 }
 
@@ -189,6 +190,7 @@ func sequence(yield func(int)bool){
 
 func typedIRReadableNamingCurrentCLIParity(t *testing.T,fixture typedIRReadableNamingParityFixture){
  t.Helper()
+ if fixture.expectedExit!=0&&fixture.expectedExit!=2{t.Fatal("different ordinary runtime exit contract")}
  if (fixture.layout!="readable-modules"&&fixture.layout!="readable")||fixture.verifySources==nil||len(fixture.aliases)==0||
   (fixture.sourceLoader==nil&&(len(fixture.source)<2||len(fixture.packages)!=len(fixture.source)-1))||
   (fixture.sourceLoader!=nil&&(fixture.source!=nil||len(fixture.packages)==0)){
@@ -364,7 +366,7 @@ func typedIRReadableNamingCurrentCLIParity(t *testing.T,fixture typedIRReadableN
  runEnv:=[]string{"PATH="+runtimePath,"HOME="+empty,"TMPDIR="+isolatedTmp,"LC_ALL=C","GOTRACEBACK=none"}
  if entries,err:=os.ReadDir(runtimePath);err!=nil||len(entries)!=0{t.Fatal("runtime executable path is not empty")}
  if entries,err:=os.ReadDir(empty);err!=nil||len(entries)!=0{t.Fatal("native run cwd not empty")}
- nativeOut,nativeErr:=run("fresh native Go command",empty,runEnv,0,10*time.Second,native)
+ nativeOut,nativeErr:=run("fresh native Go command",empty,runEnv,fixture.expectedExit,10*time.Second,native)
  if len(nativeOut)!=0||string(nativeErr)!=fixture.expectedStderr{t.Fatalf("unexpected exact native streams %q %q",nativeOut,nativeErr)}
  for _,crate:=range []string{plain,readable}{
   // Inspect the entire physical generated crate before Cargo sees it.
@@ -495,7 +497,7 @@ func typedIRReadableNamingCurrentCLIParity(t *testing.T,fixture typedIRReadableN
     if err!=nil||!ok{t.Fatalf("missing exact linked generated prerequisite %s: %v",path,err)}
    }
    if entries,err:=os.ReadDir(empty);err!=nil||len(entries)!=0{t.Fatal("Rust run cwd not empty")}
-   stdout,stderr:=run("actual generated command "+profile,empty,runEnv,0,10*time.Second,binary)
+   stdout,stderr:=run("actual generated command "+profile,empty,runEnv,fixture.expectedExit,10*time.Second,binary)
    if !bytes.Equal(stdout,nativeOut)||!bytes.Equal(stderr,nativeErr){t.Fatalf("different current native/generated stream %s: %q %q",profile,stdout,stderr)}
    recheckGenerated()
    checkInput()
