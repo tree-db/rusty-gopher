@@ -23,6 +23,7 @@ type typedIRReadableModulePlan struct {
 	packages map[IRPackageID]string
 	files map[IRFileID]string
 	declarations map[*ast.FuncDecl]IRFileID // immutable actual checked source roster
+	globalPresentation map[IRSymbolID]IRFileID // validated ordinary scalar root candidates, pruned once per program
 }
 
 func typedIRReadableModuleBase(s string) string {
@@ -170,7 +171,7 @@ func planTypedIRReadableModules(p *IRProgram, bindings *typedIRInstanceBindings,
 		bindings==nil||bindings.Program!=p||bindings.Graph==nil{
 		return nil,fmt.Errorf("readable module plan requires checked source packages")
 	}
-	plan:=&typedIRReadableModulePlan{program:p,bindings:bindings,packages:make(map[IRPackageID]string),files:make(map[IRFileID]string),declarations:make(map[*ast.FuncDecl]IRFileID)}
+	plan:=&typedIRReadableModulePlan{program:p,bindings:bindings,packages:make(map[IRPackageID]string),files:make(map[IRFileID]string),declarations:make(map[*ast.FuncDecl]IRFileID),globalPresentation:make(map[IRSymbolID]IRFileID)}
 	usedRoots:=make(map[string]bool)
 	for _,n:=range reservedRoots{usedRoots[n]=true}
 	physical:=typedIRReadableModulePaths{files:make(map[string]bool),dirs:make(map[string]bool),explicitCounterparts:make(map[string]bool)}
@@ -389,6 +390,7 @@ func planTypedIRReadableModules(p *IRProgram, bindings *typedIRInstanceBindings,
 		}
 		if actualFile==0||actualFile!=fn.File{return nil,fmt.Errorf("readable module plan actual function source file differs")}
 	}
+	seenScalarGlobals:=make(map[IRSymbolID]bool)
 	for _,c:=range candidates{
 		pkg:=p.Packages[c.id]
 		used:=map[string]bool{"std":true,"core":true,"alloc":true,"proc_macro":true,"test":true}
@@ -408,6 +410,9 @@ func planTypedIRReadableModules(p *IRProgram, bindings *typedIRInstanceBindings,
 			owner:=p.Compiler.fs.File(v.Pos())
 			if owner==nil||tokenOwners[owner]!=s.Span.File||owner.Offset(v.Pos())!=s.Span.Start||s.Span.End!=s.Span.Start+len(v.Name()){
 				return nil,fmt.Errorf("readable module plan actual global source file differs")
+			}
+			if typedIRReadableScalarType(p,s.Type){
+				if seenScalarGlobals[id]{delete(plan.globalPresentation,id)}else{seenScalarGlobals[id]=true;plan.globalPresentation[id]=s.Span.File}
 			}
 		}
 		files:=append([]IRFileID(nil),pkg.Files...)
@@ -441,5 +446,6 @@ func planTypedIRReadableModules(p *IRProgram, bindings *typedIRInstanceBindings,
 			}
 		}
 	}
+	pruneTypedIRReadableGlobalPresentation(p,plan.globalPresentation)
 	return plan,nil
 }

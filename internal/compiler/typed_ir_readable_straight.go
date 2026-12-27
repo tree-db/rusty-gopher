@@ -14,7 +14,11 @@ func typedIRReadableScalarBody(p *IRProgram,fn *IRFunction,plan *typedIRReadable
 }
 
 func typedIRReadablePresentationBody(p *IRProgram,fn *IRFunction,plan *typedIRReadableModulePlan,branchOnly map[IRValueID]IRBlockID,extra *typedIRReadableExtraReceipt)(map[IRSymbolID]bool,bool){
- if extra!=nil&&!extra.valid(p,fn,plan){return nil,false}
+ return typedIRReadablePresentationBodyGlobals(p,fn,plan,branchOnly,extra,nil)
+}
+
+func typedIRReadablePresentationBodyGlobals(p *IRProgram,fn *IRFunction,plan *typedIRReadableModulePlan,branchOnly map[IRValueID]IRBlockID,extra *typedIRReadableExtraReceipt,globals *typedIRReadableGlobalReceipt)(map[IRSymbolID]bool,bool){
+ if extra!=nil&&!extra.valid(p,fn,plan)||globals!=nil&&!globals.valid(p,fn,plan){return nil,false}
  if p==nil||p.Compiler==nil||p.Compiler.fs==nil||plan==nil||plan.program!=p||fn==nil||fn.Symbol==0||
   int(fn.Symbol)>=len(p.Symbols)||p.Function(fn.Symbol)!=fn||
   fn.Instance==0||fn.Closure!=0||fn.InitOwner||fn.Receiver!=0||fn.ManualAdapter!=0||fn.localResource!=nil||
@@ -49,7 +53,7 @@ func typedIRReadablePresentationBody(p *IRProgram,fn *IRFunction,plan *typedIRRe
  }
  for index:=1;index<len(fn.Places);index++{
   place:=fn.Places[index]
-  if place.ID!=IRPlaceID(index)||place.Kind!=IRPlaceSymbol||!slots[place.Symbol]||
+  if place.ID!=IRPlaceID(index)||place.Kind!=IRPlaceSymbol||!slots[place.Symbol]&&!globals.place(p,fn,place.ID)||
    place.Parent!=0||place.Base!=0||place.Index!=0||len(place.Field)!=0||
    !typedIRReadableScalarType(p,place.Type)&&!extra.stringParam(p,fn,place.Symbol)||p.Symbols[place.Symbol].Type!=place.Type{return nil,false}
  }
