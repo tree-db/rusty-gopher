@@ -228,6 +228,7 @@ type typedIRReadableRegionGraph struct{
  nodes []typedIRReadableRegionNode
  cutBody bool // only a verified natural-loop body may escape a local join
  latchBody bool // unique-latch body with authenticated labeled exits
+ ancestorEscapes bool // verified named child-to-ancestor terminal actions
 }
 func typedIRReadableActualRegionNode(block IRBlock)typedIRReadableRegionNode{
  node:=typedIRReadableRegionNode{
@@ -279,6 +280,8 @@ func typedIRReadableRegionJoinPolicy(g *typedIRReadableRegionGraph,strict *typed
    switch node.event.kind{
    case typedIRReadableRegionContinue:reach[id]=true
    case typedIRReadableRegionBreak:
+   case typedIRReadableRegionBodyExit:
+    if !g.ancestorEscapes||node.event.label==0{return nil}
    default:return nil
    }
   }else{
@@ -384,7 +387,8 @@ func typedIRReadableTerminalEscapes(g *typedIRReadableRegionGraph,node typedIRRe
  if stop==g.cfg.exit{return true}
  if !g.cutBody{return false}
  if g.latchBody{return node.event.kind==typedIRReadableRegionBodyExit||node.event.kind==typedIRReadableRegionBreak}
- return node.event.kind==typedIRReadableRegionContinue||node.event.kind==typedIRReadableRegionBreak
+ return node.event.kind==typedIRReadableRegionContinue||node.event.kind==typedIRReadableRegionBreak||
+  g.ancestorEscapes&&node.event.kind==typedIRReadableRegionBodyExit&&node.event.label!=0
 }
 
 type typedIRReadableRegionTask struct{

@@ -434,7 +434,7 @@ func typedIRReadableProjectionEnvelope(p *typedIRReadableLoopProjection)bool{
 // Every contracted loop contains the already verified body expansion.
 func typedIRReadableVerifyLoopProjections(fn *IRFunction,q *typedIRReadableCFG,owner []int,loops []*typedIRReadableLoop,outer *typedIRReadableLoopProjection)bool{
  if !typedIRReadableActualEdges(fn,q)||!typedIRReadableProjectionEnvelope(outer)||
-  outer.graph.cutBody||outer.graph.entry!=outer.physical[fn.Entry]{return false}
+  outer.graph.cutBody||outer.graph.ancestorEscapes||outer.graph.entry!=outer.physical[fn.Entry]{return false}
  seen:=make([]bool,len(fn.Blocks))
  count:=0
  edges:=0
@@ -477,7 +477,7 @@ func typedIRReadableVerifyLoopProjections(fn *IRFunction,q *typedIRReadableCFG,o
   if loop==nil{continue}
   p:=loop.projection
   actions:=make(map[IRBlockID]bool)
-  if !typedIRReadableProjectionEnvelope(p)||!p.graph.cutBody||p.graph.entry!=p.physical[loop.header]{return false}
+  if !typedIRReadableProjectionEnvelope(p)||!p.graph.cutBody||p.graph.ancestorEscapes||p.graph.entry!=p.physical[loop.header]{return false}
   memberCount:=len(loop.members)
   if loop.latch!=0{
    latch:=loop.latch
@@ -562,7 +562,7 @@ func typedIRReadableLoopRegions(p *IRProgram,fn *IRFunction,q *typedIRReadableCF
   if loop==nil{continue}
   count++
   loop.projection=typedIRReadableCutLoop(fn,q,owner,loop)
-  if loop.projection==nil{return typedIRReadableNestedRegions(fn,q,dom,post,groups,loops,owner)}
+  if loop.projection==nil{return typedIRReadableNestedRegions(p,fn,q,dom,post,groups,loops,owner)}
   graph:=loop.projection.graph
   post:=typedIRReadableAncestorTree(graph.cfg,true)
   if post==nil{return nil}
