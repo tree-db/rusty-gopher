@@ -60,17 +60,19 @@ def checked_receipt(source_json,proof):
         "selected_files=16" in lines[0] and "commit="+old.ORIGINAL in lines[0] and "tree="+old.ORIGINAL_TREE in lines[0],
         "different actual complete original KeyCopy source receipt framing")
     r=json.loads(lines[0].split(" receipt=",1)[1])
+    validate_key_candidate(r)
+    write(proof/"actual-key-copy-source-test.jsonl",raw);jsonfile(proof/"checked-key-copy-candidate.json",r)
+    return r
+
+def validate_key_candidate(r):
     require(r["Declaration"]==KEY and r["ViewDeclaration"]==VIEW and r["FileSHA256"]==r["ViewFileSHA256"]==FILE_SHA and
         r["DeclarationSHA256"]==KEY_DECL and r["BodySHA256"]==KEY_BODY and r["ViewDeclarationSHA256"]==VIEW_DECL and r["ViewBodySHA256"]==VIEW_BODY and
         r["GeneratedABI"]==GENERATED_ABI and r["SnapshotABI"]==SNAPSHOT_ABI and r["GoVersion"]==r["ViewGoVersion"]=="go1.26.0" and
         r["ByteGrowthProfile"]=="independent-go1.26.3-linux-amd64-v1-stock-byte-heap-classes" and
         r["ViewField"]=="currKey" and r["ViewOrdinal"]==13 and r["NeedsIndependentLiveOwnerSnapshot"] is True and
         r["NeedsQualifiedByteGrowth"] is True and sha(r["Rust"].encode())==BODY_SHA,"different measured exact KeyCopy source/ABI binding")
-    write(proof/"actual-key-copy-source-test.jsonl",raw);jsonfile(proof/"checked-key-copy-candidate.json",r)
-    return r
 
-def checked_classes(repo,proof,env):
-    go_tool=Path(shutil.which("go") or "").resolve(strict=True)
+def checked_classes(repo,proof,env,go_tool):
     require(subprocess.check_output([str(go_tool),"env","GOVERSION","GOOS","GOARCH","GOAMD64","CGO_ENABLED"],env=env)==b"go1.26.3\nlinux\namd64\nv1\n0\n",
         "different actual Go growth tool profile")
     goroot=Path(subprocess.check_output([str(go_tool),"env","GOROOT"],env=env,text=True).strip())
@@ -142,10 +144,10 @@ def compose_source(repo,overlay,copied,stage,stage_proof,proof,r,classes):
         "all_other_source_rows_unchanged":True,"full_owner_admission":False})
     return result
 
-def rust_copy(repo,original,overlay,minlz,work,db,proof,r,classes):
+def rust_copy(repo,original,overlay,minlz,work,db,proof,r,classes,*,root_name=ROOT_NAME,fixture=FIXTURE,rust="rust_key_copy_main.rs",expected=EXPECTED,tag="key-copy",compose=compose_source):
     copied=work/"minlz-source";minlz_rows=deps.copy_minlz(minlz,copied,proof)
     stage=work/"source-stage";stage.mkdir();sp=work/"source-stage-proof";sp.mkdir()
-    generated=compose_source(repo,overlay,copied,stage,sp,proof,r,classes)
+    generated=compose(repo,overlay,copied,stage,sp,proof,r,classes)
     crate=work/"rust-live";crate.mkdir()
     for name in sorted(census(stage/"src")):
         if name=="lib.rs":continue
@@ -153,13 +155,13 @@ def rust_copy(repo,original,overlay,minlz,work,db,proof,r,classes):
             write(crate/"src"/name,generated)
         else:write(crate/"src"/name,physical(stage/"src"/name))
     require(physical(crate/shared.RUST_PATH)==generated,"different actual composed original counterpart")
-    rust_source=tracked(repo,FIXTURE+"rust_key_copy_main.rs")
-    write(crate/"src/main.rs",rust_source);write(proof/"fresh-rust-key-copy-source.rs",rust_source)
+    rust_source=tracked(repo,fixture+rust)
+    write(crate/"src/main.rs",rust_source);write(proof/("fresh-rust-"+tag+"-source.rs"),rust_source)
     paths=sorted((crate/"src").rglob("*.rs"))
     require(len(paths)==14 and all(p.is_file() and p.resolve(strict=True)==p for p in paths),"different exact new Rust component roster")
     template=physical(stage/"Cargo.toml")
-    oldname=b'name = "'+shared.ROOT_NAME.encode()+b'"';newname=b'name = "'+ROOT_NAME.encode()+b'"'
-    lib=b'[lib]\npath = "src/lib.rs"\n';target=b'[[bin]]\nname = "'+ROOT_NAME.encode()+b'"\npath = "src/main.rs"\n'
+    oldname=b'name = "'+shared.ROOT_NAME.encode()+b'"';newname=b'name = "'+root_name.encode()+b'"'
+    lib=b'[lib]\npath = "src/lib.rs"\n';target=b'[[bin]]\nname = "'+root_name.encode()+b'"\npath = "src/main.rs"\n'
     require(template.count(oldname)==1 and template.count(lib)==1,"different exact source dependency template")
     manifest=template.replace(oldname,newname,1).replace(lib,target,1)
     write(crate/"Cargo.toml",manifest);write(proof/"actual-Cargo.toml",manifest)
@@ -170,7 +172,7 @@ def rust_copy(repo,original,overlay,minlz,work,db,proof,r,classes):
     deps.no_inherited_cargo(crate,copied)
     deps.verify_copy(copied,minlz_rows)
     shared.check_toml_paths();shared.check_standalone_custody()
-    cargo,env,target_dir,vendor,registry,active,licenses,lock=shared.prepare_rust_build(crate,copied,work,proof,ROOT_NAME)
+    cargo,env,target_dir,vendor,registry,active,licenses,lock=shared.prepare_rust_build(crate,copied,work,proof,root_name)
     deps.no_inherited_cargo(crate,copied);deps.verify_copy(copied,minlz_rows)
     before=census(crate);vendor_before=census(vendor)
     jsonfile(proof/"rust-source-dependency-custody.json",{"source":before,"lock":pin(lock),"vendor":vendor_before,"registry":registry,
@@ -178,23 +180,24 @@ def rust_copy(repo,original,overlay,minlz,work,db,proof,r,classes):
         "active_registry":sorted(active),"inactive_lock_registry":sorted(set(registry)-set(active)),"licenses":licenses,"generated_original":pin(generated)})
     write(proof/"fresh-Cargo.lock",lock)
     results={}
+    dep_parser=shared.dependency_parsers(repo)
     for mode,flag in [("debug",[]),("release",["--release"])]:
         deps.no_inherited_cargo(crate,copied);deps.verify_copy(copied,minlz_rows)
-        raw=run(proof,"rust-"+mode+"-build",[cargo,"build","--bin",ROOT_NAME,"--offline","--locked","--message-format=json-render-diagnostics",*flag],crate,env,timeout=600)
+        raw=run(proof,"rust-"+mode+"-build",[cargo,"build","--bin",root_name,"--offline","--locked","--message-format=json-render-diagnostics",*flag],crate,env,timeout=600)
         messages=[json.loads(x) for x in raw.splitlines()]
-        linked=deps.minlz_dep_info(messages,crate,copied,target_dir,mode,minlz_rows,proof)
+        linked=deps.minlz_dep_info(messages,crate,copied,target_dir,mode,minlz_rows,proof,dep_parser)
         bins=[x for x in messages if x.get("reason")=="compiler-artifact" and x.get("executable") and x.get("target",{}).get("kind")==["bin"] and x.get("manifest_path")==str(crate/"Cargo.toml")]
         require(len(bins)==1,"different actual fresh Rust application artifact")
         binary=Path(bins[0]["executable"])
-        require(binary==target_dir/mode/ROOT_NAME and os.access(binary,os.X_OK),"different exact selected binary path")
-        bp=pin(physical(binary));dep=physical(binary.with_suffix(".d"))
-        dep_words=dep.replace(b"\\\n",b" ").split()
-        require(all(str(p).encode() in dep_words or p.relative_to(crate).as_posix().encode() in dep_words for p in paths),"missing actual generated/hand/runtime linked source")
+        require(binary==target_dir/mode/root_name and os.access(binary,os.X_OK),"different exact selected binary path")
+        bp=pin(physical(binary));dependency=binary.with_suffix(".d");dep=physical(dependency)
+        linked_sources=dep_parser.bound_dependency_sources(dep,dependency,binary,crate)
+        require(set(paths)<=linked_sources,"missing actual generated/hand/runtime linked source")
         write(proof/("rust-"+mode+".d"),dep)
         require(census(crate)==before and census(vendor)==vendor_before,"changed actual Rust application source/dependencies")
         deps.no_inherited_cargo(crate,copied);deps.verify_copy(copied,minlz_rows)
         source_pin(original,old.ORIGINAL,old.ORIGINAL_TREE);old.check_db(db)
-        run(proof,"rust-"+mode+"-key-copy",[binary,db],crate,env,timeout=60,expect=(b"",EXPECTED))
+        run(proof,"rust-"+mode+"-"+tag,[binary,db],crate,env,timeout=60,expect=(b"",expected))
         old.check_db(db);source_pin(original,old.ORIGINAL,old.ORIGINAL_TREE)
         deps.no_inherited_cargo(crate,copied);deps.verify_copy(copied,minlz_rows)
         require(pin(physical(binary))==bp and census(crate)==before and census(vendor)==vendor_before and
@@ -202,7 +205,7 @@ def rust_copy(repo,original,overlay,minlz,work,db,proof,r,classes):
             "changed actual linked binary/source/dependency custody")
         results[mode]={"binary_pin":bp,"dep_info_pin":pin(dep),"source_prerequisites":len(paths),
             "actual_minlz_linked_prerequisites":len(linked["prerequisites"]),"minlz_dep_info":linked["dep_info_pin"]}
-        print("ACTUAL "+mode+" ORIGINAL KEY COPY LINKED COMPONENT "+json.dumps(results[mode],sort_keys=True),flush=True)
+        print("ACTUAL "+mode+" ORIGINAL "+tag.replace("-"," ").upper()+" LINKED COMPONENT "+json.dumps(results[mode],sort_keys=True),flush=True)
     return pin(generated),results
 
 def main():
@@ -220,10 +223,11 @@ def main():
     env={k:v for k,v in os.environ.items() if k not in {"RUSTY_GOPHER_ORIGINAL_VALID_FRESH_SOURCE","RUSTY_GOPHER_ORIGINAL_VALID_FRESH_PROOF","RUSTY_GOPHER_ORIGINAL_KEY_COPY_SOURCE","GH_TOKEN","GITHUB_TOKEN"}}
     env.update(GOENV="off",GOWORK="off",GOTOOLCHAIN="local",GOOS="linux",GOARCH="amd64",GOAMD64="v1",CGO_ENABLED="0",
         GOFLAGS="",GOEXPERIMENT="",GOPROXY="off",GONOPROXY="none",GOSUMDB="off",GOVCS="*:off",GOPRIVATE="")
-    classes=checked_classes(a.repo,proof,env)
+    go_tool=Path(shutil.which("go") or "").resolve(strict=True)
+    classes=checked_classes(a.repo,proof,env,go_tool)
     db=a.work/"database";old.restore_db(a.writer,db,proof)
-    native=old.native_pair(a.repo,a.original,a.work,db,proof,env,fixture=FIXTURE,native="native_key_copy_probe.go",
-        module="treedb.dev/key-copy-probe",binary_name="native-original-key-copy",expected=EXPECTED,tag="native-original-key-copy")
+    native=old.native_pair(a.repo,a.original,a.work,db,proof,env,go_tool,fixture=FIXTURE,native="native_key_copy_probe.go",
+        module="treedb.dev/key-copy-probe",binary_name="native-original-key-copy",expected=EXPECTED,tag="native-original-key-copy",source_proof="fresh-native-key-copy-source.go")
     generated,results=rust_copy(a.repo,a.original,a.overlay,a.minlz,a.work,db,proof,r,classes)
     old.check_db(db)
     for tag in ("native-original-key-copy","rust-debug-key-copy","rust-release-key-copy"):

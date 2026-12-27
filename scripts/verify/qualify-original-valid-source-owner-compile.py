@@ -15,6 +15,8 @@ import shutil
 import stat
 import subprocess
 import tomllib
+import tempfile
+import types
 
 MINLZ="46b55a4e86b79c6a11a69af23345277524996004"
 MINLZ_TREE="b6980d45264f6c9950c6780bcb576e6d26f6fa07"
@@ -130,6 +132,74 @@ def check_standalone_custody():
     altered=(json.dumps(changed,sort_keys=True)+"\n").encode()
     rejects(lambda:check_authored_manifest(altered,changed,expected),"changed raw manifest and recomputed object")
     rejects(lambda:check_authored_manifest(raw,changed,expected),"changed manifest object only")
+def dependency_parsers(repo,*,qualification_pin=True):
+    # Reuse the already-qualified exact Cargo and direct rustc dep-info
+    # dialects as pure functions; no generic Make expansion or replay.
+    name="scripts/verify/verify-typed-ir.py"
+    raw=tracked(repo,name,"c9adc5564e1ada37001fd8235c1ea163f399b2be" if qualification_pin else None)
+    module=types.ModuleType("owned_component_verified_dependency_parsers")
+    module.__file__=str(repo/name)
+    exec(compile(raw,str(repo/name),"exec"),module.__dict__)
+    return module
+def verified_tool_command(tool,*args):
+    require(isinstance(tool,Path) and tool.is_absolute() and tool.resolve(strict=True)==tool and
+        stat.S_ISREG(tool.lstat().st_mode) and os.access(tool,os.X_OK),"different recorded absolute executable")
+    return [tool,*args]
+def go_module_string(value):
+    require(isinstance(value,str) and not any(0xD800<=ord(c)<=0xDFFF for c in value),"unrepresentable Go module path")
+    # Go interpreted strings support actual Unicode scalar values and the
+    # shared ASCII escapes, but not JSON's UTF-16 surrogate pair escapes.
+    return json.dumps(value,ensure_ascii=False).replace("\x7f","\\u007f")
+def check_go_module_path():
+    tool=Path(shutil.which("go") or "").resolve(strict=True)
+    env={**os.environ,"GOENV":"off","GOWORK":"off","GOTOOLCHAIN":"local","GOPROXY":"off","GOSUMDB":"off","GOVCS":"*:off","GOFLAGS":""}
+    with tempfile.TemporaryDirectory(prefix="owned Go module path ") as tmp:
+        root=Path(tmp).resolve(strict=True)
+        replace=root/"source 🧪 path";replace.mkdir()
+        text=('module example.test/path-control\n\ngo 1.26\n\nrequire example.test/dep v0.0.0\n'
+            'replace example.test/dep => '+go_module_string(str(replace))+'\n')
+        (root/"go.mod").write_text(text,encoding="utf-8")
+        raw=subprocess.check_output(verified_tool_command(tool,"mod","edit","-json"),cwd=root,env=env)
+        parsed=json.loads(raw)
+        rows=parsed.get("Replace",[])
+        require(len(rows)==1 and rows[0]["Old"]["Path"]=="example.test/dep" and rows[0]["Old"].get("Version","")=="" and
+            rows[0]["New"]["Path"]==str(replace) and rows[0]["New"].get("Version","")=="","different actual Go-parsed Unicode module path")
+def check_dependency_and_tool_paths():
+    repo=Path(__file__).resolve().parents[2]
+    parser=dependency_parsers(repo,qualification_pin=False)
+    with tempfile.TemporaryDirectory(prefix="owned component path ") as tmp:
+        root=Path(tmp).resolve(strict=True);crate=root/"source crate";crate.mkdir()
+        source=crate/"src file.rs";source.write_bytes(b"// pure dependency grammar control\n")
+        executable=root/"test exe";executable.write_bytes(b"never executed");executable.chmod(0o700)
+        dependency=root/"test exe.d"
+        escaped=lambda path:str(path).replace(" ","\\ ")
+        cargo=(escaped(executable)+": "+escaped(source)+"\n").encode()
+        dependency.write_bytes(cargo)
+        require(parser.bound_dependency_sources(cargo,dependency,executable,crate)=={source},"different exact Cargo escaped-space dependency")
+        direct=(str(dependency)+": "+escaped(source)+"\n"+str(executable)+": "+escaped(source)+"\n").encode()
+        dependency.write_bytes(direct)
+        require(parser.direct_rustc_test_sources(direct,dependency,executable,crate)=={source},"different exact direct rustc escaped-space dependency")
+        def rejects(call,detail):
+            try:call()
+            except (RuntimeError,ValueError):return
+            raise ValueError("accepted missing actual source/tool identity "+detail)
+        rejects(lambda:parser.bound_dependency_sources((escaped(dependency)+": "+escaped(source)+"\n").encode(),dependency,executable,crate),"Cargo actual target")
+        rejects(lambda:parser.direct_rustc_test_sources((str(dependency)+": "+escaped(source)+"\n").encode(),dependency,executable,crate),"direct rustc actual target")
+        copied=root/"copied dependency";copied.mkdir()
+        copied_source=copied/"src file.rs";copied_source.write_bytes(b"// pure copied dependency grammar control\n")
+        library=root/"linked library.rlib";library.write_bytes(b"never linked or run")
+        dep_library=root/"linked library.d"
+        relative=Path("..")/copied.name/copied_source.name
+        library_raw=(str(dep_library)+": "+escaped(relative)+"\n"+str(library)+": "+escaped(relative)+"\n").encode()
+        dep_library.write_bytes(library_raw)
+        require(parser.direct_rustc_test_sources(library_raw,dep_library,library,crate,source_root=copied)=={copied_source},
+            "different exact copied dependency escaped-space source rule")
+        rejects(lambda:parser.direct_rustc_test_sources(library_raw,dep_library,library,crate),"copied prerequisite cannot enter ordinary crate scope")
+        rejects(lambda:parser.direct_rustc_test_sources((str(dep_library)+": "+escaped(relative)+"\n").encode(),dep_library,library,crate,source_root=copied),"copied actual linked library rule")
+        outside=(str(dep_library)+": "+escaped(source)+"\n"+str(library)+": "+escaped(source)+"\n").encode()
+        rejects(lambda:parser.direct_rustc_test_sources(outside,dep_library,library,crate,source_root=copied),"copied source root escape")
+        require(verified_tool_command(executable,"list")==[executable,"list"] and verified_tool_command(executable,"build")==[executable,"build"],"different recorded absolute Go invocation")
+        rejects(lambda:verified_tool_command(Path("relative-go"),"list"),"relative Go executable")
 def physical(p):
     require(p.is_absolute() and p.resolve(strict=True)==p and stat.S_ISREG(p.lstat().st_mode),"different physical input: "+str(p))
     return p.read_bytes()
@@ -395,6 +465,7 @@ def compile_only(repo,overlay,minlz,work,proof):
         "minlz_commit":MINLZ,"minlz_tree":MINLZ_TREE,"generated_fragment":pin(generated),"active_registry":sorted(actual),
         "inactive_lock_registry":sorted(set(registry)-set(actual)),"licenses":licenses,"old_dependency_lock_reconstructed":False})
     write(proof/"fresh-Cargo.lock",lock)
+    dep_parser=dependency_parsers(repo)
     for mode,flag in [("debug",[]),("release",["--release"])]:
         raw=run(proof,"rust-"+mode+"-compile-only",[cargo,"test","--no-run","--lib","--offline","--locked","--message-format=json-render-diagnostics",*flag],crate,env,timeout=600)
         rows=[json.loads(x) for x in raw.splitlines()]
@@ -402,10 +473,9 @@ def compile_only(repo,overlay,minlz,work,proof):
             x.get("target",{}).get("kind")==["lib"] and x.get("profile",{}).get("test") is True and x.get("manifest_path")==str(crate/"Cargo.toml")]
         require(len(bins)==1,"different actual compile-only test artifact")
         binary=Path(bins[0]["executable"]);require(binary.parent==target/mode/"deps","different actual compile-only executable path")
-        bp=pin(physical(binary));dep=physical(binary.with_suffix(".d"))
-        dep_words=dep.replace(b"\\\n",b" ").split()
-        require(all(str(p).encode() in dep_words or p.relative_to(crate).as_posix().encode() in dep_words for p in source_paths),
-            "missing actual linked generated/hand/runtime compile-only prerequisite")
+        bp=pin(physical(binary));dependency=binary.with_suffix(".d");dep=physical(dependency)
+        linked=dep_parser.direct_rustc_test_sources(dep,dependency,binary,crate)
+        require(set(source_paths)<=linked,"missing actual linked generated/hand/runtime compile-only prerequisite")
         write(proof/("rust-"+mode+".d"),dep)
         jsonfile(proof/("rust-"+mode+"-compile-only-binary.json"),{"path":str(binary),"pin":bp,"executed":False})
         require(census(crate)==before and census(vendor)==vendor_before and pin(physical(binary))==bp,"changed current compiled source/dependency/binary custody")
@@ -416,9 +486,11 @@ def compile_only(repo,overlay,minlz,work,proof):
 def main():
     # Pure path serialization self-test; no source input, toolchain or app.
     if __import__("sys").argv[1:]==["--check-toml-paths"]:
-        check_toml_paths();check_standalone_custody();print("PASS exact TOML path serialization and standalone component custody");return
+        check_toml_paths();check_standalone_custody();check_dependency_and_tool_paths();check_go_module_path();print("PASS exact TOML/Go module paths and standalone component custody, dependency paths and recorded tool");return
     check_toml_paths()
     check_standalone_custody()
+    check_dependency_and_tool_paths()
+    check_go_module_path()
     parser=argparse.ArgumentParser(description=__doc__)
     for name in ("repo","overlay","minlz","work","proof"):parser.add_argument("--"+name,type=Path,required=True)
     a=parser.parse_args()

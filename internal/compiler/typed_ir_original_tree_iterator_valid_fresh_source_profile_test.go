@@ -210,8 +210,9 @@ func TestTypedIRActualOriginalIteratorValidFreshSourceProfile(t *testing.T){
         }
     }
     if retained!=16||generated!=1||priorHand!=13||priorGenerated!=4{t.Fatal("different exact checked 17-row profile")}
+    var priorKeyCopyReceipt,valueCopyReceipt []byte
     if os.Getenv("RUSTY_GOPHER_ORIGINAL_VALUE_COPY_CHECKED_SOURCE")=="1"{
-        typedIRCheckActualOriginalValueCopyMutableSource(t,p,intentRaw,profile,pinned(owned+"library-adapters.json","f8c90c3d76c2c91a54883c245f549c1285aba2baf1dc3c1a1c22fa7562aefc23"))
+        priorKeyCopyReceipt,valueCopyReceipt=typedIRCheckActualOriginalValueCopyMutableSource(t,p,intentRaw,profile,pinned(owned+"library-adapters.json","f8c90c3d76c2c91a54883c245f549c1285aba2baf1dc3c1a1c22fa7562aefc23"))
     }
     // Same source transaction, altered receipts cannot silently drop or
     // reclassify retained rows or claim an active hand/generated dual role.
@@ -351,6 +352,10 @@ func TestTypedIRActualOriginalIteratorValidFreshSourceProfile(t *testing.T){
     if err:=os.Rename(stage,output);err!=nil{
         if mkdirErr:=os.Mkdir(output,0700);mkdirErr!=nil{t.Fatalf("restore refusal output after candidate publication failed: %v %v",err,mkdirErr)}
         sourceFailure("publish_candidate",report,err)
+    }
+    if len(priorKeyCopyReceipt)!=0&&len(valueCopyReceipt)!=0{
+        t.Logf("ACTUAL preserved original KeyCopy source-only receipt=%s (no original app or lower behavior executed)",priorKeyCopyReceipt)
+        t.Logf("ACTUAL checked original ValueCopy source-only mutable lower receipt=%s (no original app or lower behavior executed)",valueCopyReceipt)
     }
     t.Logf("fresh actual original source author manifest=%s operations=17 historical hand descriptor ABI matches=13 retained nonactivated=16 selected Valid generated ABI=%s independent non-Go snapshot ABI=%s source-only; complete 8 original hand source bytes, physical generated original counterpart %s, 10 output files; no active owner/Cargo.lock/ordinary archive/application",
         profile.AuthoredSourceSHA256,promotion.Generated.GeneratedABI,promotion.SnapshotProvider.SnapshotABI,rustPath)

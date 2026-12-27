@@ -93,7 +93,7 @@ def verify_copy(copy,rows):
         actual[name]={"git_blob":blob(data),"size":len(data),"sha256":pin(data)[1],"mode":"100644"}
     require(actual==rows,"different complete physical dependency copy bytes")
 
-def minlz_dep_info(messages,crate,copy,target,mode,rows,proof):
+def minlz_dep_info(messages,crate,copy,target,mode,rows,proof,parser):
     manifest=copy/"crates/minlz/Cargo.toml"
     source=copy/"crates/minlz/src/lib.rs"
     selected=[x for x in messages if x.get("reason")=="compiler-artifact" and x.get("manifest_path")==str(manifest) and
@@ -106,22 +106,12 @@ def minlz_dep_info(messages,crate,copy,target,mode,rows,proof):
     lib_pin=pin(physical(lib))
     dep=lib.parent/(lib.stem.removeprefix("lib")+".d")
     raw=physical(dep)
-    logical=raw.replace(b"\\\n",b" ").splitlines()
-    require(logical and b": " in logical[0],"different actual MinLZ dep-info framing")
-    head,tail=logical[0].split(b": ",1)
-    # rustc's first dep-info target must identify this exact dep-info or
-    # linked library file, never another mode or arbitrary compiler output.
-    def resolved(name):
-        p=Path(name.decode())
-        raw=p if p.is_absolute() else crate/p
-        lexical=Path(os.path.abspath(raw))
-        require(raw.resolve(strict=True)==lexical and lexical.resolve(strict=True)==lexical,
-            "noncanonical actual MinLZ dep-info path "+str(raw))
-        return lexical
-    require(resolved(head) in (dep,lib),"different MinLZ dep-info target")
+    # rustc's own library .d uses raw target display paths and escaped
+    # prerequisite spaces; the invocation crate and independently verified
+    # dependency source root are intentionally distinct.
+    linked=parser.direct_rustc_test_sources(raw,dep,lib,crate,source_root=copy)
     prerequisites={}
-    for word in tail.split():
-        p=resolved(word)
+    for p in linked:
         require(p.is_relative_to(copy) and p.resolve(strict=True)==p,"unproved MinLZ prerequisite outside copied source "+str(p))
         rel=p.relative_to(copy).as_posix()
         require(rel in rows and pin(physical(p))==(rows[rel]["size"],rows[rel]["sha256"]),"different linked MinLZ source bytes "+rel)

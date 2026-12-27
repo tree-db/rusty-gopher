@@ -12,7 +12,7 @@ import (
 // after its fresh checked source profile has been authenticated. This
 // source evidence does not execute the previous Valid application or
 // the new ValueCopy application.
-func typedIRCheckActualOriginalValueCopyMutableSource(t *testing.T,p *IRProgram,intentRaw []byte,profile *typedIROwnedBoolObserverFreshProfile,libraryRaw []byte){
+func typedIRCheckActualOriginalValueCopyMutableSource(t *testing.T,p *IRProgram,intentRaw []byte,profile *typedIROwnedBoolObserverFreshProfile,libraryRaw []byte)([]byte,[]byte){
     t.Helper()
     const copyID="go.method/v1:treedb.dev/internal/tree#Iterator.ValueCopy"
     const viewID="go.method/v1:treedb.dev/internal/tree#Iterator.UnsafeValue"
@@ -37,7 +37,7 @@ func typedIRCheckActualOriginalValueCopyMutableSource(t *testing.T,p *IRProgram,
         !strings.Contains(candidate.Rust,"crate::hand_operations::unsafe_value(parent, state)")||
         strings.Contains(candidate.Rust,"checked_derived_read(")||
         !strings.Contains(candidate.Rust,"dst.view(None, Some(0), None).append_values(values"){
-        t.Fatalf("different exact checked mutable lower/source copy receipt: %+v",candidate)
+        t.Fatalf("different exact checked mutable lower/source copy receipt: declaration=%s generated=%s snapshot=%s lower=%s body=%s",candidate.Declaration,candidate.GeneratedABI,candidate.SnapshotABI,candidate.LowerStateAccess,typedIRManualDigest([]byte(candidate.Rust)))
     }
     // Wrong lower row or wrong upper target is not admitted merely because
     // the public signatures and copy grammar match.
@@ -77,6 +77,7 @@ func typedIRCheckActualOriginalValueCopyMutableSource(t *testing.T,p *IRProgram,
     if got,e:=typedIROwnedByteCopyCandidateFor(pkg,p.Compiler.fs,captured,lookup("ValueCopy"),"generated_iterator_value_copy","Child","crate::hand_operations::unsafe_value");e==nil||got!=nil{
         t.Fatal("accepted mutable lower as direct read-only getter")
     }
+    preserved,err:=json.Marshal(previous);if err!=nil{t.Fatal(err)}
     receipt,err:=json.Marshal(candidate);if err!=nil{t.Fatal(err)}
-    t.Logf("ACTUAL checked original ValueCopy source-only mutable lower receipt=%s (no original app or lower behavior executed)",receipt)
+    return preserved,receipt
 }

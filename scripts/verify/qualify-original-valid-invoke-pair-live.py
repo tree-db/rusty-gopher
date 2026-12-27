@@ -113,7 +113,7 @@ def restore_original_checkout(original):
     selector.unlink();selector.parent.rmdir()
     source_pin(original,ORIGINAL,ORIGINAL_TREE)
 
-def native_pair(repo,original,work,db,proof,env,*,fixture=FIXTURE,native=NATIVE,module="treedb.dev/invoke-pair-probe",binary_name="native-original-invoke-pair",expected=EXPECTED,tag="native-original-live-pair"):
+def native_pair(repo,original,work,db,proof,env,go_tool,*,fixture=FIXTURE,native=NATIVE,module="treedb.dev/invoke-pair-probe",binary_name="native-original-invoke-pair",expected=EXPECTED,tag="native-original-live-pair",source_proof="fresh-native-pair-source.go"):
     root=work/"native";root.mkdir()
     original_mod=physical(original/"go.mod")
     require(blob(original_mod)=="01d10380cb96f256d108836a4a5dce102752068d" and
@@ -121,12 +121,12 @@ def native_pair(repo,original,work,db,proof,env,*,fixture=FIXTURE,native=NATIVE,
     sum_bytes=physical(original/"go.sum")
     require(blob(sum_bytes)=="fe7fef4db2959524b6e3cd89c721a31c540924ea","different original sum pin")
     mod=original_mod.replace(b"module treedb.dev\n",("module "+module+"\n").encode(),1)
-    mod+=b"\nrequire treedb.dev v0.0.0\nreplace treedb.dev => "+json.dumps(str(original)).encode()+b"\n"
+    mod+=b"\nrequire treedb.dev v0.0.0\nreplace treedb.dev => "+shared.go_module_string(str(original)).encode()+b"\n"
     write(root/"go.mod",mod);write(root/"go.sum",sum_bytes)
     native_source=tracked(repo,fixture+native)
-    write(root/"main.go",native_source);write(proof/"fresh-native-pair-source.go",native_source)
+    write(root/"main.go",native_source);write(proof/source_proof,native_source)
     before=census(root)
-    listed=run(proof,"native-selected-source",["go","list","-mod=readonly","-deps","-compiled","-json","."],root,env)
+    listed=run(proof,"native-selected-source",shared.verified_tool_command(go_tool,"list","-mod=readonly","-deps","-compiled","-json","."),root,env)
     dec=json.JSONDecoder();unread=listed.decode();rows={}
     while unread.strip():
         value,i=dec.raw_decode(unread.lstrip());unread=unread.lstrip()[i:]
@@ -150,11 +150,16 @@ def native_pair(repo,original,work,db,proof,env,*,fixture=FIXTURE,native=NATIVE,
     require("treedb.dev/readonly" in local and "treedb.dev/internal/tree" in local,"missing actual original selected native sources")
     jsonfile(proof/"native-original-local-source-custody.json",local)
     binary=work/binary_name
-    run(proof,"native-build",["go","build","-mod=readonly","-trimpath","-buildvcs=false","-o",binary,"."],root,env)
+    run(proof,"native-build",shared.verified_tool_command(go_tool,"build","-mod=readonly","-trimpath","-buildvcs=false","-o",binary,"."),root,env)
     source_pin(original,ORIGINAL,ORIGINAL_TREE)
     require(census(root)==before and binary.is_file() and os.access(binary,os.X_OK),"different native pair source/binary")
     binary_pin=pin(physical(binary));check_db(db)
-    run(proof,tag,[binary,db],root,env,timeout=60,expect=(b"",expected))
+    if isinstance(expected,bytes):
+        run(proof,tag,[binary,db],root,env,timeout=60,expect=(b"",expected))
+    else:
+        require(isinstance(expected,tuple) and len(expected)>=2 and all(isinstance(v,bytes) for v in expected) and len(set(expected))==len(expected),"invalid explicit native observation alternatives")
+        observed=run(proof,tag,[binary,db],root,env,timeout=60)
+        require(observed==b"" and physical(proof/(tag+".stderr")) in expected,"different actual native source observation alternatives")
     check_db(db);source_pin(original,ORIGINAL,ORIGINAL_TREE)
     require(pin(physical(binary))==binary_pin and census(root)==before,"changed native pair binary/source")
     return binary_pin
@@ -202,6 +207,7 @@ def rust_pair(repo,overlay,minlz,original,work,db,proof):
         "inactive_lock_registry":sorted(set(registry)-set(actual)),"licenses":licenses,"old_dependency_lock_reconstructed":False})
     write(proof/"fresh-Cargo.lock",lock)
     binary_pins={}
+    dep_parser=shared.dependency_parsers(repo)
     for mode,flag in [("debug",[]),("release",["--release"])]:
         raw=run(proof,"rust-"+mode+"-build",[cargo,"build","--bin",ROOT_NAME,"--offline","--locked","--message-format=json-render-diagnostics",*flag],crate,env,timeout=600)
         rows=[json.loads(x) for x in raw.splitlines()]
@@ -210,10 +216,9 @@ def rust_pair(repo,overlay,minlz,original,work,db,proof):
         require(len(bins)==1,"different actual fresh live Rust application artifact")
         binary=Path(bins[0]["executable"])
         require(binary==target_dir/mode/ROOT_NAME and binary.is_file() and os.access(binary,os.X_OK),"different exact fresh live Rust binary path")
-        bp=pin(physical(binary));dep=physical(binary.with_suffix(".d"))
-        dep_words=dep.replace(b"\\\n",b" ").split()
-        require(all(str(path).encode() in dep_words or path.relative_to(crate).as_posix().encode() in dep_words for path in source_paths),
-            "missing actual linked original generated/hand/runtime physical source prerequisite")
+        bp=pin(physical(binary));dependency=binary.with_suffix(".d");dep=physical(dependency)
+        linked=dep_parser.bound_dependency_sources(dep,dependency,binary,crate)
+        require(set(source_paths)<=linked,"missing actual linked original generated/hand/runtime physical source prerequisite")
         write(proof/("rust-"+mode+".d"),dep);jsonfile(proof/("rust-"+mode+"-binary.json"),{"path":str(binary),"pin":bp})
         require(census(crate)==before and census(vendor)==vendor_before,"changed actual Rust source/dependency custody")
         source_pin(minlz,MINLZ,MINLZ_TREE);source_pin(original,ORIGINAL,ORIGINAL_TREE);check_db(db)
@@ -242,7 +247,7 @@ def main():
     require(subprocess.check_output([str(go_tool),"env","GOVERSION","GOOS","GOARCH","GOAMD64"],env=env)==b"go1.26.3\nlinux\namd64\nv1\n","different actual pinned native Go profile")
     print("ACTUAL PINNED GO TOOL "+json.dumps({"path":str(go_tool),"pin":pin(physical(go_tool))}),flush=True)
     db=a.work/"database";restore_db(a.writer,db,proof)
-    native_pin=native_pair(a.repo,a.original,a.work,db,proof,env)
+    native_pin=native_pair(a.repo,a.original,a.work,db,proof,env,go_tool)
     # No Rust application build or run before the exact new native pair.
     generated,binaries=rust_pair(a.repo,a.overlay,a.minlz,a.original,a.work,db,proof)
     source_pin(a.original,ORIGINAL,ORIGINAL_TREE);check_db(db)
