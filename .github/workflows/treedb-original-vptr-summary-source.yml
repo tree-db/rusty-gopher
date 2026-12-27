@@ -26,7 +26,7 @@ jobs:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
         with:
           ref: ${{ github.event.pull_request.head.sha }}
-          fetch-depth: 2
+          fetch-depth: 3
           persist-credentials: false
       - name: Verify exact frozen source-only event and changed paths
         shell: bash
@@ -37,7 +37,8 @@ jobs:
           set -euo pipefail
           test "$EXPECTED_BASE" = e23482497809076c7396827aae434dbbf6368e06
           test "$(git --no-replace-objects rev-parse HEAD)" = "$EXPECTED_HEAD"
-          test "$(git --no-replace-objects rev-list --parents -n 1 HEAD)" = "$EXPECTED_HEAD $EXPECTED_BASE"
+          test "$(git --no-replace-objects rev-list --parents -n 1 HEAD)" = "$EXPECTED_HEAD 7689c957720ec039632b507a26c5fea8d0b2fe54"
+          test "$(git --no-replace-objects rev-list --parents -n 1 7689c957720ec039632b507a26c5fea8d0b2fe54)" = "7689c957720ec039632b507a26c5fea8d0b2fe54 $EXPECTED_BASE"
           test "$(git --no-replace-objects rev-parse "$EXPECTED_BASE^{tree}")" = 8fa2014c34321842433180495caa6665e49f3774
           test "$(git --no-replace-objects rev-parse 'HEAD^{tree}')" = "$(git --no-replace-objects rev-parse "$EXPECTED_HEAD^{tree}")"
           test "$(git --no-replace-objects diff --name-status --no-renames "$EXPECTED_BASE" "$EXPECTED_HEAD")" = "$(printf 'A\t.github/workflows/treedb-original-vptr-summary-source.yml\nA\tinternal/compiler/typed_ir_original_vptr_summary_source_test.go')"

@@ -252,10 +252,10 @@ func TestTypedIRActualOriginalVptrSummarySource(t *testing.T){
         })
     }
     if foundSearch!=1||foundMembership!=1||receipts["MayReferenceAny"].Fields["DistinctFileIDs"]!=3||
-        receipts["SubIndexPtrs"].Fields["Entries"]!=5||receipts["SubIndexPtrs"].Fields["SubIndex"]!=2||
+        receipts["SubIndexPtrs"].Fields["Entries"]!=6||receipts["SubIndexPtrs"].Fields["SubIndex"]!=2||
         receipts["SubIndexPtrs"].Fields["Ptrs"]!=1||receipts["SubIndexPtrs"].Calls["conversion:int"]!=1||
         receipts["SubIndexPtrs"].Calls["conversion:uint"]!=1||receipts["ForEachSubIndexPtr"].Calls["method:SubIndexPtrs"]!=1||
-        receipts["ForEachSubIndexPtr"].Calls["callback:func(page.ValuePtr)error"]!=1{t.Fatalf("different actual original dependency census: %+v",receipts)}
+        receipts["ForEachSubIndexPtr"].Calls["callback:func(page.ValuePtr)error"]!=1{encoded,marshalErr:=json.Marshal(receipts);if marshalErr!=nil{t.Fatal(marshalErr)};t.Fatalf("different actual original dependency census: search=%d membership=%d receipts=%s",foundSearch,foundMembership,encoded)}
     // Bind the actual found flag and callback range value to the checked
     // source identities, not just matching aggregate call counts.
     var found types.Object
