@@ -58,6 +58,12 @@ func authenticateTypedIRStringIndexSource(p *IRProgram,actual *types.Package)(*t
         profile.GoAMD64!="v1"||profile.GoFlags!=""||profile.GoExperiment!=""||os.Getenv("GOCOMPILEDEBUG")!=""||os.Getenv("GOEXPERIMENT")!=""{
         return bad("different actual selected ordinary stock profile")
     }
+    // The local-only startup plan omits stock ordering tasks, including
+    // strings' dependency on sync. Removing those tasks can reorder
+    // observable sibling source initializers even when Index does not
+    // access their state. Until this provider has a stock order proof,
+    // permit only the one selected source package (and its stock imports).
+    if len(p.Packages)!=2{return bad("multiple local source packages require stock initialization order proof")}
     result:=&typedIRStringIndexSource{program:p,stock:actual,profile:profile}
     fs:=token.NewFileSet()
     paths:=[]string{"internal/stringslite","strings"}
