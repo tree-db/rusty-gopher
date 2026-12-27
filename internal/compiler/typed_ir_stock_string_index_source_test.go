@@ -114,3 +114,46 @@ func TestTypedIRImportOnlyStringIndexMustBeInactive(t *testing.T){
         t.Fatalf("active ordinary strings.Index provider was not refused: %v %v",owners,err)
     }
 }
+
+func TestTypedIRStockStringIndexExactUnrootedDirectUses(t *testing.T){
+    const prefix=`package main
+import "strings"
+func main(){println(strings.Index("ababa","ba"))}
+`
+    p:=typedIRStringIndexTestProgram(t,prefix+`
+func dormant(a,b string)int{return strings.Index(a,b)}
+`)
+    q,stock,err:=typedIRErrorsJoinPrepareOrdinary(p)
+    if err!=nil||q==nil||stock==nil||stock.stringIndex==nil{t.Fatal("actual checked unrooted direct Index source",err)}
+    s:=stock.stringIndex
+    if len(s.sites)!=1||len(s.unrooted)!=1{t.Fatal("different exact live/unrooted Index census",len(s.sites),len(s.unrooted))}
+    for use,call:=range s.unrooted{
+        if use==nil||call==nil{t.Fatal("missing actual unrooted source use")}
+        var info *types.Info
+        for _,pkg:=range p.Packages[1:]{if pkg.Source.Info.Uses[use]==s.origin{info=pkg.Source.Info}}
+        if info==nil{t.Fatal("missing actual checked unrooted use")}
+        old:=info.Uses[use]
+        delete(info.Uses,use)
+        altered:=s.revalidate()
+        info.Uses[use]=old
+        if altered==nil{t.Fatal("changed unrooted checked use retained authority")}
+    }
+    if err:=s.revalidate();err!=nil{t.Fatal("restored exact unrooted source",err)}
+    if err:=emitTypedIR(p,q);err!=nil{t.Fatal("actual live source emission with unrooted direct call",err)}
+    raw:=string(p.Compiler.files["src/go/main.rs"])
+    if strings.Count(raw,"__rg_needle.is_empty()")!=1{t.Fatal("unrooted call acquired a physical emitter site")}
+    for name,source:=range map[string]string{
+        "retained":`func dormant() { f:=strings.Index; _=f }`,
+        "other":`func dormant(a,b string)bool{return strings.Contains(a,b)}`,
+        "deferred":`func dormant(a,b string){defer strings.Index(a,b)}`,
+        "nested":`func dormant(a,b string)func()int{return func()int{return strings.Index(a,b)}}`,
+        "referenced":`func dormant(a,b string)int{return strings.Index(a,b)}
+func another(a,b string)int{return dormant(a,b)}`,
+    }{
+        t.Run(name,func(t *testing.T){
+            p:=typedIRStringIndexTestProgram(t,prefix+source)
+            _,_,err:=typedIRErrorsJoinPrepareOrdinary(p)
+            if err==nil||!strings.Contains(err.Error(),"unproved checked source strings use"){t.Fatal("unproved dormant source acquired authority",err)}
+        })
+    }
+}

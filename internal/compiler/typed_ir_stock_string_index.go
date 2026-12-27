@@ -198,6 +198,7 @@ type typedIRStringIndexProvider struct{
     source *typedIRStringIndexSource
     owners map[*types.Package]bool
     sites []*typedIRCheckedExternalFunctionSite
+    unrooted map[*ast.Ident]*ast.CallExpr
 }
 
 func(s *typedIRStringIndexProvider) symbol(id IRSymbolID)types.Object{
@@ -233,6 +234,74 @@ func(s *typedIRStringIndexProvider) checkedSite(f *IRFunction,block IRBlockID,in
         }
     }
     return site,nil
+}
+
+// A checked use outside the expanded instance graph is not a generated
+// operation. Permit only an exact direct call in an unreferenced,
+// unexported ordinary named declaration belonging to a live Index owner.
+// Retained values, nested closures, go/defer, methods, generic origins,
+// init and all other stock uses remain outside this narrow receipt.
+func(s *typedIRStringIndexProvider) unrootedDirectUses()map[*ast.Ident]*ast.CallExpr{
+    result:=map[*ast.Ident]*ast.CallExpr{}
+    if s==nil||s.program==nil||s.bindings==nil||s.bindings.Program!=s.program||s.bindings.Graph==nil{return result}
+    g:=s.bindings.Graph
+    if g.expanded!=len(g.instances){return result}
+    referenced:=map[*types.Func]bool{}
+    physical:=map[*types.Func]bool{}
+    for _,pkg:=range s.program.Packages[1:]{
+        if pkg.Source==nil||pkg.Source.Info==nil{return map[*ast.Ident]*ast.CallExpr{}}
+        for _,obj:=range pkg.Source.Info.Uses{
+            if fn,ok:=obj.(*types.Func);ok&&fn!=nil{referenced[fn.Origin()]=true}
+        }
+    }
+    for _,f:=range s.program.Functions{
+        if fn,ok:=s.symbol(f.Symbol).(*types.Func);ok&&fn!=nil{physical[fn.Origin()]=true}
+    }
+    for _,instance:=range g.instances{
+        if instance==nil{return map[*ast.Ident]*ast.CallExpr{}}
+        if instance.Origin==nil{if instance.InitOwner{continue};return map[*ast.Ident]*ast.CallExpr{}}
+        physical[instance.Origin.Origin()]=true
+    }
+    for fn,decl:=range g.decls{
+        if fn==nil||fn.Origin()!=fn||fn.Exported()||fn.Name()=="init"||fn.Name()=="main"||
+            referenced[fn]||physical[fn]||len(g.byOrigin[fn])!=0||
+            decl.p==nil||decl.p.Type!=fn.Pkg()||!s.owners[decl.p.Type]||g.packages[fn.Pkg()]!=decl.p||
+            decl.p.Info==nil||decl.decl==nil||decl.decl.Recv!=nil||decl.decl.Body==nil||decl.p.Info.Defs[decl.decl.Name]!=fn{continue}
+        sig,ok:=fn.Type().(*types.Signature)
+        if !ok||sig.Recv()!=nil||typedIRParamLen(sig.TypeParams())!=0||typedIRParamLen(sig.RecvTypeParams())!=0{continue}
+        info:=decl.p.Info
+        valid:=true
+        sites:=map[*ast.Ident]*ast.CallExpr{}
+        ast.Inspect(decl.decl.Body,func(n ast.Node)bool{
+            if !valid{return false}
+            switch n.(type){case *ast.FuncLit,*ast.GoStmt,*ast.DeferStmt:valid=false;return false}
+            call,ok:=n.(*ast.CallExpr)
+            if !ok{return true}
+            var use *ast.Ident
+            switch target:=ast.Unparen(call.Fun).(type){
+            case *ast.Ident:
+                use=target
+            case *ast.SelectorExpr:
+                if info.Selections[target]!=nil{return true}
+                qualifier,ok:=ast.Unparen(target.X).(*ast.Ident)
+                if !ok{return true}
+                pkg,ok:=info.Uses[qualifier].(*types.PkgName)
+                if !ok||pkg.Imported()!=s.origin.Pkg(){return true}
+                use=target.Sel
+            }
+            if use==nil||info.Uses[use]!=s.origin{return true}
+            if call.Ellipsis.IsValid()||len(call.Args)!=2||!types.Identical(info.TypeOf(call.Fun),s.origin.Type())||
+                !types.Identical(info.TypeOf(call),types.Typ[types.Int]){valid=false;return false}
+            for _,arg:=range call.Args{
+                t:=info.TypeOf(ast.Unparen(arg))
+                if t==nil||!types.Identical(t,types.Typ[types.String])&&!types.Identical(t,types.Typ[types.UntypedString]){valid=false;return false}
+            }
+            sites[use]=call
+            return true
+        })
+        if valid{for use,call:=range sites{result[use]=call}}
+    }
+    return result
 }
 
 func prepareTypedIRStringIndexProvider(q *typedIRInterfacePlanner,b *typedIRInstanceBindings)(*typedIRStringIndexProvider,error){
@@ -280,11 +349,12 @@ func prepareTypedIRStringIndexProvider(q *typedIRInterfacePlanner,b *typedIRInst
             s.owners[site.source.Type]=true
         }}
     }
+    s.unrooted=s.unrootedDirectUses()
     for _,pkg:=range p.Packages[1:]{
         if pkg.Source==nil||pkg.Source.Info==nil{return nil,fmt.Errorf("missing actual strings caller source")}
         for ident,obj:=range pkg.Source.Info.Uses{
             if obj!=nil&&obj.Pkg()==actual{
-                if obj!=origin||!checkedUses[ident]{return nil,irUnsupported(p.SpanNode(ident),"unproved checked source strings use")}
+                if obj!=origin||!checkedUses[ident]&&s.unrooted[ident]==nil{return nil,irUnsupported(p.SpanNode(ident),"unproved checked source strings use")}
             }
         }
     }
@@ -302,6 +372,7 @@ func(s *typedIRStringIndexProvider) revalidate()error{
         if err!=nil{return err}
         if !site.same(actual){return fmt.Errorf("changed actual prepared strings.Index call site")}
     }
+    if !reflect.DeepEqual(s.unrooted,s.unrootedDirectUses()){return fmt.Errorf("changed actual unrooted strings.Index source use")}
     return nil
 }
 
