@@ -55,7 +55,7 @@ import("fmt";"strings")
         code,err:=e.terminator(block.Term);if err!=nil{return err};expected.WriteString(code)
         expectedBlocks[block.ID]=trim(expected.String())
     }
-    if len(r.rendered)!=len(r.cutCalls)+len(r.methodRefs)+len(r.panicSites)+len(r.errorNilSites)+len(r.errorReadSites)+len(r.scalarReadSites){return fail()}
+    if len(r.rendered)!=r.expectedRendered(){return fail()}
     return typedIRFocusedRootCutVerifyWholeDispatch(raw,sha,f.Entry,expectedBlocks,expectedOutside)
  }
 
