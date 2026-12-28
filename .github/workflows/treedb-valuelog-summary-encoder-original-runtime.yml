@@ -1,0 +1,118 @@
+name: Actual original TreeDB leaf summary encoder native and retained generated Rust
+on:
+  pull_request:
+    paths:
+      - '.github/workflows/treedb-valuelog-summary-encoder-original-runtime.yml'
+      - 'scripts/verify/qualify-treedb-valuelog-summary-encoder-original-runtime.py'
+permissions:
+  contents: read
+  actions: read
+concurrency:
+  group: valuelog-summary-encoder-original-runtime-${{ github.event.pull_request.number }}
+  cancel-in-progress: false
+jobs:
+  original-summary-encoder-runtime:
+    name: Optional / actual original expanded-page encoder native Rust D/R
+    if: ${{ github.head_ref == 'generic/treedb-summary-encoder-original-runtime' && github.base_ref == 'dot/encoder-original-runtime-base-88a0df42' && github.event.pull_request.head.repo.full_name == github.repository }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          persist-credentials: false
+          fetch-depth: 2
+      - name: Authenticate exact base, scoped runtime files, and durable generated assets
+        shell: bash
+        env:
+          EVENT_HEAD: ${{ github.event.pull_request.head.sha }}
+        run: |
+          set -euo pipefail
+          export GIT_NO_REPLACE_OBJECTS=1
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          test "$(git rev-parse HEAD^1)" = '88a0df424ca0d4322767e0f00c505d7674c87cb5'
+          test "$(git rev-parse HEAD^1^{tree})" = 'fec36a65aa0fdba97c61db5957be6dd36c1d350a'
+          test "$(git rev-parse HEAD^2)" = "$EVENT_HEAD"
+          test "$(git rev-parse HEAD^{tree})" = "$(git rev-parse "$EVENT_HEAD^{tree}")"
+          test "$(git diff --name-only --no-renames HEAD^1 HEAD | LC_ALL=C sort)" = "$(printf '%s\n' '.github/workflows/treedb-valuelog-summary-encoder-original-runtime.yml' 'scripts/verify/qualify-treedb-valuelog-summary-encoder-original-runtime.py' | LC_ALL=C sort)"
+          test "$(git hash-object 'scripts/verify/qualify-treedb-valuelog-summary-encoder-original-runtime.py')" = '1595653e3159111ed1baf32a61d42c7be60b34b5'
+          test "$(git hash-object 'docs/evidence/treedb-valuelog-summary-encoder-2026-12-28/closure.rs')" = '2f5e20091ef8d9e00fa871043c6d9e96d150b80e'
+          test "$(git hash-object 'docs/evidence/treedb-valuelog-summary-encoder-2026-12-28/encoder-fragment.json')" = 'ea1d27d9c5707979c6fc2c74b3ce4596d4e91871'
+          test "$(git hash-object 'docs/evidence/treedb-valuelog-summary-encoder-2026-12-28/go_callable.rs')" = 'eb70fa53d8757686ca6398009ed34cc52bdaedf8'
+          test "$(git hash-object 'docs/evidence/treedb-valuelog-summary-encoder-2026-12-28/go_fmt_scalar.rs')" = 'aab5f29a7e08f4bcfd2824632f51aba789e54b7f'
+          test "$(git hash-object 'docs/evidence/treedb-valuelog-summary-encoder-2026-12-28/go_interface.rs')" = 'af8651238c34a06ff19e25f8313a81b87d888fc0'
+          test "$(git hash-object 'docs/evidence/treedb-valuelog-summary-encoder-2026-12-28/go_interface_std.rs')" = 'fbbc13def0fa79fd3367a53cf229d666fe9194c7'
+          test "$(git hash-object 'docs/evidence/treedb-valuelog-summary-encoder-2026-12-28/go_memory.rs')" = '9a2453b43cde07f10468294e8a01f75e20b13665'
+          test "$(git hash-object 'docs/evidence/treedb-valuelog-summary-encoder-2026-12-28/go_memory_types.rs')" = '9eb1846ce36b090d36cac5521a0a5a6ad228a6ca'
+          test "$(git hash-object 'docs/evidence/treedb-valuelog-summary-encoder-2026-12-28/go_root_observation_abi.rs')" = '127af23aaeab151a8f6398907a27c8c43ceaaee2'
+          test "$(git hash-object 'docs/evidence/treedb-valuelog-summary-encoder-2026-12-28/root.rs')" = 'd1ed280f2282c48d10873395dad15364b9ad71e7'
+          test "$(git hash-object 'docs/evidence/treedb-valuelog-summary-encoder-2026-12-28/PROVENANCE.json')" = 'ae5a2da606d6ebfbc2f676151426fe7fa43d37e0'
+          test "$(git hash-object testdata/typed_ir/treedb_readonly_stored_leaf_read/leaf_read.rs)" = '89c48e4ba49a15585b28dcea38e7dc54ab3d59ca'
+          test -z "$(git status --porcelain=v1 --untracked-files=all)"
+      - uses: ./.github/actions/toolchain
+      - name: Retrieve exact retained writer and expanded-page evidence, no replay
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          fetch() {
+            local artifact="$1" file="$2" size="$3" digest="$4"
+            test ! -e "$file"
+            curl --fail --silent --show-error --location --max-time 180 \
+              -H "Authorization: Bearer $GH_TOKEN" -H 'Accept: application/vnd.github+json' \
+              "https://api.github.com/repos/tree-db/rusty-gopher/actions/artifacts/$artifact/zip" -o "$file"
+            test "$(wc -c < "$file")" = "$size"
+            test "$(sha256sum "$file" | cut -d ' ' -f 1)" = "$digest"
+          }
+          fetch 17790590179 "$RUNNER_TEMP/retained-original-writer.zip" 23347868 90b15a64a47f676f4ae3be940fef336cb9b2964acbdbce39c5e725b89998a9c6
+          fetch 17851545456 "$RUNNER_TEMP/retained-expanded-leaves.zip" 219607 63621216c3124c04dc7be236c19da230637e836d4bb4dd1af83790075ceb8334
+      - name: Check out pinned original Go encoder declaration and its real source dependencies
+        uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          repository: tree-db/treedb
+          ref: '2981ed978647a4c197912596e2581eec663cd9fd'
+          persist-credentials: false
+          fetch-depth: 1
+          submodules: false
+          lfs: false
+          path: original-encoder-runtime-source
+      - name: Fresh isolated native encoder and actual unchanged generated Rust D/R
+        id: parity
+        shell: bash
+        run: |
+          set -euo pipefail
+          proof="$RUNNER_TEMP/valuelog-summary-encoder-original-runtime"
+          test ! -e "$proof"
+          python3 -IB 'scripts/verify/qualify-treedb-valuelog-summary-encoder-original-runtime.py' \
+            --repository "$(realpath "$GITHUB_WORKSPACE")" \
+            --original-source "$(realpath original-encoder-runtime-source)" \
+            --writer "$(realpath "$RUNNER_TEMP/retained-original-writer.zip")" \
+            --composed "$(realpath "$RUNNER_TEMP/retained-expanded-leaves.zip")" \
+            --go "$(realpath "$(command -v go)")" --rustc "$(realpath "$(rustup which rustc)")" --out "$proof"
+          test -f "$proof/RESULT.json"
+          git diff --exit-code
+          git diff --cached --exit-code
+      - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f
+        if: failure()
+        with:
+          name: original-summary-encoder-runtime-failure
+          retention-days: 14
+          if-no-files-found: warn
+          path: |
+            ${{ runner.temp }}/valuelog-summary-encoder-original-runtime/RESULT.json
+            ${{ runner.temp }}/valuelog-summary-encoder-original-runtime/*.stderr
+      - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f
+        if: ${{ success() && steps.parity.outcome == 'success' }}
+        with:
+          name: original-summary-encoder-runtime-proof
+          retention-days: 14
+          if-no-files-found: error
+          path: |
+            ${{ runner.temp }}/valuelog-summary-encoder-original-runtime/RESULT.json
+            ${{ runner.temp }}/valuelog-summary-encoder-original-runtime/native.stdout
+            ${{ runner.temp }}/valuelog-summary-encoder-original-runtime/native.stderr
+            ${{ runner.temp }}/valuelog-summary-encoder-original-runtime/debug.stdout
+            ${{ runner.temp }}/valuelog-summary-encoder-original-runtime/debug.stderr
+            ${{ runner.temp }}/valuelog-summary-encoder-original-runtime/release.stdout
+            ${{ runner.temp }}/valuelog-summary-encoder-original-runtime/release.stderr
+            ${{ runner.temp }}/valuelog-summary-encoder-original-runtime/*.d
