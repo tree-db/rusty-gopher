@@ -96,9 +96,11 @@ func prepareTypedIRSharedScalarArraysChecked(p *IRProgram,q *typedIRInterfacePla
  // Cheap trigger: no complete source scan for commands without a worker
  // whose actual place refers to a candidate mutable scalar array.
  trigger:=false
+ seenWorkers:=map[*IRFunction]bool{}
+ candidate:
  for _,f:=range p.Functions{if f!=nil{for _,b:=range f.Blocks{for _,i:=range b.Instrs{
-  if i.Op!=IRGo{continue};w:=p.Function(i.Symbol);if w==nil{continue}
-  for _,pl:=range w.Places{if pl.Symbol!=0&&int(pl.Symbol)<len(p.Symbols){if _,ok:=typedIRSharedScalarArrayShape(p,p.Symbols[pl.Symbol]);ok{trigger=true}}}
+  if i.Op!=IRGo{continue};w:=p.Function(i.Symbol);if w==nil||seenWorkers[w]{continue};seenWorkers[w]=true
+  for _,pl:=range w.Places{if pl.Symbol!=0&&int(pl.Symbol)<len(p.Symbols){if _,ok:=typedIRSharedScalarArrayShape(p,p.Symbols[pl.Symbol]);ok{trigger=true;break candidate}}}
  }}}}
  if !trigger{return bad("no actual worker array candidate")}
  if q.stock==nil||!q.stock.matches(p,q)||q.inventoryPending||q.familyBindings==nil||
@@ -171,23 +173,28 @@ func prepareTypedIRSharedScalarArraysChecked(p *IRProgram,q *typedIRInterfacePla
  }}}
  plan:=&typedIRSharedScalarArrayPlan{program:p,entry:entry,worker:worker,spawn:spawn,globals:map[IRSymbolID]int64{},places:map[*IRFunction]map[IRPlaceID]typedIRSharedScalarArrayAccess{}}
  channels:=map[IRSymbolID]typedIRSharedChannelGlobal{}
+ var total int64
  for _,pl:=range worker.Places[1:]{
   if pl.Symbol==0{continue}
   if int(pl.Symbol)>=len(p.Symbols){return bad("actual worker symbol")}
   sy:=p.Symbols[pl.Symbol];if sy.Kind!=IRSymbolVar||!sy.Global&&!sy.External{continue}
-  if sy.External||sy.Package!=entry.Package{return bad("nonlocal worker global")}
+  if sy.External||sy.Package!=entry.Package||sy.ID!=pl.Symbol{return bad("nonlocal worker global")}
+  if plan.root(sy.ID){continue}
   if a,ok:=typedIRSharedScalarArrayShape(p,sy);ok{
+   // A repeated physical place is not a new declaration proof. Check
+   // the intended distinct-root and aggregate-cell limits before the
+   // relatively expensive source declaration census of each new root.
+   if len(plan.globals)>=16{return bad("bounded array roots and two handoff channels")}
+   if a.Len()>4096-total{return bad("shared scalar array cell budget")}
    if !typedIRFrozenArrayZeroDeclaration(p,sy,sy.Object.(*types.Var),nil){return bad("array declaration")}
-   plan.globals[sy.ID]=a.Len();continue
+   plan.globals[sy.ID]=a.Len();total+=a.Len();continue
   }
   if _,known:=channels[sy.ID];known{continue}
   c,ok:=typedIRProveSharedChannelGlobal(p,sy.ID);if !ok{return bad("worker channel ownership")}
   ch,ok:=p.Types[sy.Type].Go.Underlying().(*types.Chan);if !ok||ch.Dir()!=types.SendRecv||!types.Identical(ch.Elem(),types.Typ[types.Int]){return bad("checked handoff channel type")}
   channels[sy.ID]=c
  }
- if len(plan.globals)==0||len(plan.globals)>16||len(channels)!=2{return bad("bounded array roots and two handoff channels")}
- var total int64
- for _,n:=range plan.globals{total+=n};if total>4096{return bad("shared scalar array cell budget")}
+ if len(plan.globals)==0||len(channels)!=2{return bad("bounded array roots and two handoff channels")}
  // Complete checked channel source roster and direct physical transfer
  // order. The two channel roots are independently authenticated by the
  // ordinary one-time channel formation proof, not guessed by name.

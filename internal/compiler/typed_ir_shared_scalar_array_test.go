@@ -150,8 +150,9 @@ func TestTypedIRSharedScalarArrayIndexedStatementCensus(t *testing.T){
  for _,n:=range []int{1,8,32,64}{t.Run(fmt.Sprint(n),func(t *testing.T){
   const anchor="ledger[3]=99"
   source:=strings.Replace(typedIRSharedScalarArrayNeutralSource,anchor,anchor+"\n"+strings.Repeat("ledger[3]=ledger[3]+1\n",n),1)
+  source=strings.Replace(source,"complete<-1",strings.Repeat("ledger[2]=ledger[2]+1\n",n)+"complete<-1",1)
   p,_,plan,err:=checkedSharedScalarArrayFixture(t,source)
-  if err!=nil||plan==nil||len(plan.places[plan.entry])!=9+2*n||len(plan.places[plan.worker])!=5{
+  if err!=nil||plan==nil||len(plan.globals)!=2||len(plan.places[plan.entry])!=9+2*n||len(plan.places[plan.worker])!=5+2*n{
    t.Fatal("different actual repeated shared array occurrence census",err)
   }
   parents,ok:=typedIRFrozenArraySourceParents(p,plan.entry.Package,nil)
@@ -180,4 +181,37 @@ func TestTypedIRSharedScalarArrayIndexedStatementCensus(t *testing.T){
    }
   }
  })}
+}
+
+func TestTypedIRSharedScalarArrayEarlyDistinctBudgets(t *testing.T){
+ typedIRErrorsJoinRequireOrdinaryProfile(t,false)
+ build:=func(lengths []int)string{
+  var source strings.Builder
+  source.WriteString("package main\nvar start=make(chan int)\nvar done=make(chan int)\n")
+  for j,n:=range lengths{fmt.Fprintf(&source,"var cell%d [%d]int\n",j,n)}
+  source.WriteString("func worker(){\n<-start\n")
+  for j:=range lengths{fmt.Fprintf(&source,"cell%d[0]=%d\n",j,j)}
+  source.WriteString("done<-1\n}\nfunc main(){go worker();start<-1;<-done}\n")
+  return source.String()
+ }
+ for _,row:=range []struct{name string;lengths []int;reason string}{
+  {"seventeenth-root",[]int{1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1},"bounded array roots and two handoff channels"},
+  {"total-cell-budget",[]int{4096,1},"shared scalar array cell budget"},
+ }{t.Run(row.name,func(t *testing.T){
+  p,q,plan,err:=checkedSharedScalarArrayFixture(t,build(row.lengths))
+  if plan!=nil||err==nil||!strings.Contains(err.Error(),row.reason){t.Fatalf("different intended distinct array budget refusal: %v",err)}
+  if err=emitTypedIR(p,q);err==nil{t.Fatal("over-budget shared array acquired ordinary emitter authority")}
+ })}
+ for _,row:=range []struct{name string;lengths []int}{
+  {"sixteen-roots",[]int{1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1}},
+  {"exact-cell-budget",[]int{4095,1}},
+ }{t.Run(row.name,func(t *testing.T){
+  _,_,plan,err:=checkedSharedScalarArrayFixture(t,build(row.lengths))
+  if plan==nil||err!=nil||len(plan.globals)!=len(row.lengths){t.Fatalf("intended exact budget source endpoint refused: %v",err)}
+ })}
+ // A repeated actual launch of the same worker remains out of this
+ // one-shot profile; only the candidate discovery traversal changes.
+ source:=strings.Replace(typedIRSharedScalarArrayNeutralSource,"go process()",strings.Repeat("go process()\n",32),1)
+ _,_,plan,err:=checkedSharedScalarArrayFixture(t,source)
+ if plan!=nil||err==nil||!strings.Contains(err.Error(),"unique direct entry worker"){t.Fatalf("repeated actual worker launch gained authority: %v",err)}
 }
