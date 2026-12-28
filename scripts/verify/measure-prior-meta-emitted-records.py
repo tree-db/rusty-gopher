@@ -124,6 +124,17 @@ def verify_copied_cache_controls(ir,roster,rows):
     refused(changed,"different exact cache RHS sampled producer span or order")
     need(verify_cache_store_receipt(ir,roster)==rows,"different restored exact cache store receipt")
 
+def checked_report_streams(data,result,label):
+    command=result["compiler"]
+    out,err=data["translate.stdout"],data["translate.stderr"]
+    obs={"status":command["status"],"stdout":pin(out),"stderr":pin(err),
+        "stdout_matches":command["stdout_sha256"]==sha(out) and command["stdout_bytes"]==len(out),
+        "stderr_matches":command["stderr_sha256"]==sha(err) and command["stderr_bytes"]==len(err),
+        "first_reject_matches":json.loads(err)==result["first_reject"]}
+    print("RG_RETAINED_REPORT_STREAMS "+json.dumps({"label":label,**obs},sort_keys=True))
+    need(obs["status"]==2 and obs["stdout_matches"] and obs["stderr_matches"] and obs["first_reject_matches"],
+         "different actual "+label+" source command streams")
+
 def structural_receipt(archive,roster):
     data=read_archive(archive,STRUCTURAL_ARTIFACT)
     result=json.loads(data["RESULT.json"]);diag=json.loads(data["diagnostics.json"])
@@ -131,11 +142,7 @@ def structural_receipt(archive,roster):
         result["diagnostics_sha256"]==STRUCTURAL_DIAGNOSTICS_SHA and result["outcome"]=="original_node_prefix_meta_private_root_ir_checked" and
         result["local_status"]=="local_ir_checked" and result["native_original_executed"] is False and
         result["rust_application_built_or_executed"] is False,"different previously qualified structural metadata witness")
-    command=result["compiler"]
-    need(data["translate.stdout"]==b"" and json.loads(data["translate.stderr"])==result["first_reject"] and command["status"]==2 and
-        command["stdout_sha256"]==sha(data["translate.stdout"]) and command["stderr_sha256"]==sha(data["translate.stderr"]) and
-        command["stdout_bytes"]==len(data["translate.stdout"]) and command["stderr_bytes"]==len(data["translate.stderr"]),
-        "different actual structural source command streams")
+    checked_report_streams(data,result,"structural")
     ir=diag["archive_source_admission"]["diagnostic_checked_source"]["focused_source_calls"]["root_cut_local_ir"]
     need(ir["root"]==ROOT and ir["status"]=="local_ir_checked" and not ir.get("fragment"),"different actual structural-only original root")
     rows=verify_cache_store_receipt(ir,roster);verify_copied_cache_controls(ir,roster,rows)
@@ -151,11 +158,8 @@ def observe(archive,structural,source):
         result["first_reason"]=="different exact original Node projected record roster" and result["local_status"]=="local_ir_checked" and
         result["native_original_executed"] is False and result["rust_application_built_or_executed"] is False,
         "different measured original verifier refusal")
-    command=result["compiler"]
-    need(data["translate.stdout"]==b"" and json.loads(data["translate.stderr"])==result["first_reject"] and result["first_reject"]["code"]=="typed-ir-source" and
-        command["status"]==2 and command["stdout_sha256"]==sha(data["translate.stdout"]) and command["stderr_sha256"]==sha(data["translate.stderr"]) and
-        command["stdout_bytes"]==len(data["translate.stdout"]) and command["stderr_bytes"]==len(data["translate.stderr"]),
-        "different original compiler report-only command streams")
+    checked_report_streams(data,result,"emitted")
+    need(result["first_reject"]["code"]=="typed-ir-source","different original compiler report-only rejection code")
     diag=json.loads(data["diagnostics.json"]);focus=diag["archive_source_admission"]["diagnostic_checked_source"]["focused_source_calls"]
     ir=focus["root_cut_local_ir"];frag=ir["fragment"]
     need(focus["root"]==ROOT and ir["root"]==ROOT and ir["status"]=="local_ir_checked" and
