@@ -39,6 +39,7 @@ func (e irRustEmitter) memoryFieldName(index int, goName string) string {
 
 func (e irRustEmitter) memoryType(id IRTypeID) (string, bool, error) {
 	if _,ok:=e.recursiveSliceMember(id);ok{return e.recursiveSliceCarrier(id),true,nil}
+	if _,ok:=e.recursivePointerMember(id);ok{return e.recursivePointerCarrier(id),true,nil}
 	t, valid := e.memoryShape(id)
 	if !valid {
 		return "", true, fmt.Errorf("typed memory: invalid type ID %d", id)
@@ -673,6 +674,7 @@ func (e irRustEmitter) memoryConvert(i IRInstr) (string, bool, error) {
 		}
 	}
 	if code,handled,err:=e.recursiveSliceConvert(i,from,to,a,b);handled||err!=nil{return code,handled,err}
+	if code,handled,err:=e.recursivePointerConvert(i,from,to,a,b);handled||err!=nil{return code,handled,err}
 	if a.Kind == IRTypeChan && b.Kind == IRTypeChan {
 		return e.memoryChannelConvert(i, from, to)
 	}
@@ -1075,6 +1077,7 @@ func (e irRustEmitter) memoryInstruction(i IRInstr) (string, bool, error) {
 		}
 		t, ok := e.memoryValueType(i.Inputs[0])
 		other, ok2 := e.memoryValueType(i.Inputs[1])
+		if ok&&ok2{if expr,handled,err:=e.recursivePointerEqual(i,t,other);handled||err!=nil{if err!=nil{return "",true,err};return bind(expr)}}
 		x, ok3 := e.memoryShape(t)
 		if ok && ok2 && ok3 && x.Kind == IRTypeChan {
 			expr, err := e.memoryChannelComparablePair(t, other, "&("+e.value(i.Inputs[0])+")", "&("+e.value(i.Inputs[1])+")")
@@ -1371,6 +1374,7 @@ func (e irRustEmitter) memoryRecordModule(roots []IRTypeID) (string, error) {
 	seen := map[IRTypeID]bool{}
 	var records []IRTypeID
 	var recursive []IRTypeID
+	var recursivePointers []IRTypeID
 	var visit func(IRTypeID) error
 	visit = func(id IRTypeID) error {
 		if id == 0 || seen[id] {
@@ -1396,6 +1400,7 @@ func (e irRustEmitter) memoryRecordModule(roots []IRTypeID) (string, error) {
 			}
 		}
 		if _,ok:=e.recursiveSliceMember(id);ok{recursive=append(recursive,id)}
+		if _,ok:=e.recursivePointerMember(id);ok{recursivePointers=append(recursivePointers,id)}
 		t, ok := e.memoryShape(id)
 		if !ok {
 			return fmt.Errorf("typed memory: invalid concrete layout type")
@@ -1429,11 +1434,13 @@ func (e irRustEmitter) memoryRecordModule(roots []IRTypeID) (string, error) {
 	}
 	sort.Slice(records, func(i,j int)bool{return records[i]<records[j]})
 	sort.Slice(recursive,func(i,j int)bool{return recursive[i]<recursive[j]})
+	sort.Slice(recursivePointers,func(i,j int)bool{return recursivePointers[i]<recursivePointers[j]})
 	var out strings.Builder
 	for _,id:=range recursive{
 		code,err:=e.recursiveSliceDecl(id);if err!=nil{return "",err}
 		out.WriteString(code)
 	}
+	for _,id:=range recursivePointers{code,err:=e.recursivePointerDecl(id);if err!=nil{return "",err};out.WriteString(code)}
 	for _, id := range records {
 		code, handled, err := e.memoryRecordDecl(id)
 		if err != nil || !handled { return "", fmt.Errorf("typed memory: concrete record %d: %v", id, err) }

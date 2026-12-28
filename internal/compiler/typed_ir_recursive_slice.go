@@ -55,12 +55,12 @@ func typedIRRecursiveSliceMembers(p *IRProgram)map[IRTypeID]typedIRRecursiveSlic
     return members
 }
 
-func(r *typedIRRecursiveSlicePlan)relatedGo(t types.Type,seen map[types.Type]bool)bool{
+func typedIRRecursiveNominalRelated(t types.Type,seen map[types.Type]bool,member func(types.Type)bool)bool{
     if t==nil{return false}
     t=types.Unalias(t)
     if seen[t]{return false};seen[t]=true
-    for _,m:=range r.members{if types.Identical(t,m.named){return true}}
-    has:=func(v types.Type)bool{return r.relatedGo(v,seen)}
+    if member(t){return true}
+    has:=func(v types.Type)bool{return typedIRRecursiveNominalRelated(v,seen,member)}
     switch x:=t.Underlying().(type){
     case *types.Array:return has(x.Elem())
     case *types.Slice:return has(x.Elem())
@@ -79,6 +79,13 @@ func(r *typedIRRecursiveSlicePlan)relatedGo(t types.Type,seen map[types.Type]boo
         for j:=0;j<x.Len();j++{if has(x.Term(j).Type()){return true}}
     }
     return false
+}
+
+func(r *typedIRRecursiveSlicePlan)relatedGo(t types.Type,seen map[types.Type]bool)bool{
+    return typedIRRecursiveNominalRelated(t,seen,func(t types.Type)bool{
+        for _,m:=range r.members{if types.Identical(t,m.named){return true}}
+        return false
+    })
 }
 
 // A nominal shell closes only its checked slice cycle. Outside that
