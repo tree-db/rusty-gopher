@@ -3,6 +3,9 @@ package compiler
 import(
  "encoding/json"
  "go/ast"
+ "go/importer"
+ "go/parser"
+ "go/token"
  "go/types"
  "os"
  "path/filepath"
@@ -92,16 +95,48 @@ func(p *Packet) probe()bool{
 }
 func main(){var p *Packet;_=p.probe()}
 `
- p:=diagnosticCheckedCommand(t,source)
- p.StockProfile=&typedIRStockProfile{GoRoot:runtime.GOROOT(),GoVersion:"go1.26.3",GoOS:"linux",GoArch:"amd64",GoAMD64:"v1"}
- b,e:=prepareTypedIRReachableFunctions(p);if e!=nil{t.Fatal(e)}
- if e=lowerTypedIRInstances(p,b);e!=nil{t.Fatal(e)}
- if e=verifyTypedIR(p);e!=nil{t.Fatal(e)}
- var f *IRFunction
- for _,candidate:=range p.Functions{if candidate.Decl!=nil&&candidate.Decl.Name.Name=="probe"{if f!=nil{t.Fatal("ambiguous actual method")};f=candidate}}
- if f==nil||f.Body==nil{t.Fatal("missing actual method")}
- pkg:=p.SourcePackage(f.Package);info:=pkg.Info
- origin,ok:=info.Defs[f.Decl.Name].(*types.Func);if !ok{t.Fatal("actual root method object")}
+ // Use the same checked Go SDK importer already used by the ordinary
+ // stock tests, rather than the import-free diagnosticCheckedCommand
+ // helper. Keep the actual ordinary verifier on the single locally
+ // lowered root (as the production private diagnostic does), without
+ // expanding imported os startup or treating the Name cut as native.
+ rootPath:=t.TempDir();fs:=token.NewFileSet()
+ file,e:=parser.ParseFile(fs,filepath.Join(rootPath,"program.go"),source,parser.SkipObjectResolution);if e!=nil{t.Fatal(e)}
+ info:=&types.Info{Types:map[ast.Expr]types.TypeAndValue{},Defs:map[*ast.Ident]types.Object{},
+  Uses:map[*ast.Ident]types.Object{},Selections:map[*ast.SelectorExpr]*types.Selection{},
+  Scopes:map[ast.Node]*types.Scope{},Implicits:map[ast.Node]types.Object{},
+  Instances:map[*ast.Ident]types.Instance{},FileVersions:map[*ast.File]string{}}
+ sizes:=types.SizesFor("gc","amd64")
+ cfg:=types.Config{GoVersion:"go1.26",Sizes:sizes,Importer:importer.Default()}
+ checked,e:=cfg.Check("arbitrary/diagnostics",fs,[]*ast.File{file},info);if e!=nil{t.Fatal(e)}
+ pkg:=&Package{GoPackage:GoPackage{ImportPath:checked.Path(),Name:checked.Name(),Dir:rootPath},
+  Type:checked,Info:info,Files:[]*ast.File{file},State:2}
+ c:=&Compiler{root:rootPath,fs:fs,pkgs:map[string]*Package{checked.Path():pkg}}
+ var decl *ast.FuncDecl
+ for _,item:=range file.Decls{if d,ok:=item.(*ast.FuncDecl);ok&&d.Name.Name=="probe"{if decl!=nil{t.Fatal("ambiguous actual method")};decl=d}}
+ if decl==nil{t.Fatal("missing actual method")}
+ origin,ok:=info.Defs[decl.Name].(*types.Func);if !ok{t.Fatal("actual root method object")}
+ raw:=typedIRArchiveDiagnosticPhysicalFile{"program.go",[]byte(source)}
+ loader:=&typedIRLoader{c:c,sizes:sizes}
+ row,e:=typedIRArchiveDiagnosticSourceDeclarationFor(loader,pkg,file,raw,decl,pkg.ImportPath);if e!=nil{t.Fatal(e)}
+ root:=&typedIRArchiveFocusDecl{owner:pkg,decl:decl,origin:origin,file:file,raw:raw,fileSHA:externalSHA([]byte(source)),row:row}
+ p:=&IRProgram{Compiler:c,Packages:make([]IRPackage,2),Files:make([]IRFile,1),Types:make([]IRType,1),
+  Symbols:make([]IRSymbol,1),IntBits:64,GoSizes:sizes,StockPaths:map[string]bool{},
+  packageIDs:map[*types.Package]IRPackageID{checked:1},fileIDs:map[*ast.File]IRFileID{file:1},
+  symbolIDs:map[types.Object]IRSymbolID{},funcBySymbol:map[IRSymbolID]*IRFunction{}}
+ p.Packages[1]=IRPackage{ID:1,Path:pkg.ImportPath,Name:pkg.Name,Source:pkg,Files:[]IRFileID{1}}
+ p.Files=append(p.Files,IRFile{ID:1,Package:1,Path:raw.logical,Physical:filepath.Join(rootPath,"program.go"),Source:[]byte(source),AST:file})
+ scope:=&typedIRArchiveFocusLocalScope{program:p,root:root}
+ graph,e:=buildTypedIRInstanceGraphWithFocusedLocal([]*Package{pkg},[]typedIRRoot{{Func:origin}},nil,nil,nil,nil,scope);if e!=nil{t.Fatal(e)}
+ b,e:=newTypedIRInstanceBindings(p,graph);if e!=nil{t.Fatal(e)}
+ if e=b.AddConcreteBodies();e!=nil{t.Fatal(e)}
+ scratch:=&typedIRBodyDiagnosticScratch{p:p,b:b,focusedExtent:scope}
+ result,e:=scratch.probeFocusedMethod(scope);if e!=nil||result.failure!=nil{t.Fatal("actual single-root ordinary lowering",e,result.failure)}
+ f:=result.function
+ if result.stage!="local_ir_checked"||f==nil||f.Body!=decl.Body||len(p.Functions)!=1||p.Functions[0]!=f||p.Entry!=0||len(p.InitPackages)!=0{
+  t.Fatal("different exact single-root checked method frame")
+ }
+ if e=verifyTypedIRFunction(p,f);e!=nil{t.Fatal(e)}
  guard:=f.Body.List[0].(*ast.IfStmt);logical:=guard.Cond.(*ast.BinaryExpr);left:=logical.X.(*ast.BinaryExpr);right:=logical.Y.(*ast.BinaryExpr)
  ret:=f.Body.List[1].(*ast.ReturnStmt);outer:=ret.Results[0].(*ast.CallExpr);inner:=outer.Args[0].(*ast.CallExpr);selector:=inner.Fun.(*ast.SelectorExpr)
  selection:=info.Selections[selector];method,ok:=selection.Obj().(*types.Func);if !ok{t.Fatal("exact actual SDK checked method")}
@@ -135,9 +170,9 @@ func main(){var p *Packet;_=p.probe()}
  }
  actual,e:=prove();if e!=nil||actual.proof==nil{t.Fatal("actual ordinary checked metadata proof",e)}
  reject:=func(reason string,restore func()){
-  t.Helper();ordinary:=verifyTypedIR(p);_,e:=prove();restore()
+  t.Helper();ordinary:=verifyTypedIRFunction(p,f);_,e:=prove();restore()
   if ordinary!=nil||e==nil||!strings.Contains(e.Error(),reason){t.Fatal("different ordinary-valid copied metadata refusal",reason,ordinary,e)}
-  if verifyTypedIR(p)!=nil{t.Fatal("restored ordinary metadata frame")};if r,e:=prove();e!=nil||r.proof==nil{t.Fatal("restored exact metadata physical proof",e)}
+  if verifyTypedIRFunction(p,f)!=nil{t.Fatal("restored ordinary metadata frame")};if r,e:=prove();e!=nil||r.proof==nil{t.Fatal("restored exact metadata physical proof",e)}
  }
  saved:=actual.outer.Inputs;actual.outer.Inputs=[]IRValueID{saved[1],saved[0]}
  reject("exact guarded nested metadata return continuation",func(){actual.outer.Inputs=saved})
