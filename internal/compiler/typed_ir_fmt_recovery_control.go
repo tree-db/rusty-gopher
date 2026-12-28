@@ -280,8 +280,15 @@ func(q *typedIRFmtRecoveryControl) stmt(stmt ast.Stmt)bool{
         if !ok||len(call.Args)!=1||call.Ellipsis.IsValid(){return false}
         v,ok:=q.expr(call.Args[0]);if !ok{return false}
         i,_,ok:=q.next(call,IRCall)
+        // Ordinary go/types records a no-result builtin call as an
+        // empty tuple; ordinary lowering interns that checked type
+        // on the IRCall even though it produces no result values.
+        sourceType:=q.pkg.Info.TypeOf(call)
+        physicalType:=q.goType(i.Type)
+        tuple,isTuple:=physicalType.(*types.Tuple)
         return ok&&i.Symbol!=0&&int(i.Symbol)<len(q.p.Symbols)&&q.p.Symbols[i.Symbol].Object==types.Universe.Lookup("panic")&&
-            typedIRRecoverBuiltinSource(q.p,q.f,i,types.Universe.Lookup("panic"))&&i.Type==0&&i.Token==0&&
+            typedIRRecoverBuiltinSource(q.p,q.f,i,types.Universe.Lookup("panic"))&&isTuple&&tuple.Len()==0&&
+            sourceType!=nil&&types.Identical(sourceType,physicalType)&&i.Token==0&&
             i.Constant==nil&&len(i.Results)==0&&len(i.Places)==0&&slices.Equal(i.Inputs,[]IRValueID{v})
     }
     return false

@@ -352,12 +352,30 @@ func TestTypedIRFmtRecoveryCheckedControlPhysical(t *testing.T){
     if err!=nil||plan==nil||len(plan.methods)!=2||len(plan.pointerMethods)!=1||len(plan.pointerTraps)!=2||len(plan.traps)!=4{
         t.Fatal("different actual marker and control proof roster",err)
     }
-    swapped,retargeted:=0,0
+    swapped,retargeted,panicTypeRefusals:=0,0,0
     for key,sym:=range plan.methods{
         f:=p.Function(sym);candidate:=q.fmtRecoveryCandidates[key]
         check:=func()bool{
             proof:=&typedIRFmtRecoveryPlan{program:p,planner:q,traps:map[typedIRRecoverSite]IRInstr{}}
             return proof.sealBody(f,candidate)
+        }
+        // Actual ordinary panic calls retain the checked empty tuple
+        // operation type despite producing zero value rows. Neither
+        // an absent type nor an unrelated scalar may borrow that call.
+        for _,b:=range f.Blocks[1:]{
+            for j,i:=range b.Instrs{
+                if i.Op!=IRCall||i.Symbol==0||int(i.Symbol)>=len(p.Symbols)||p.Symbols[i.Symbol].Object!=types.Universe.Lookup("panic"){continue}
+                tuple,ok:=p.Types[i.Type].Go.(*types.Tuple)
+                if i.Type==0||!ok||tuple.Len()!=0||len(i.Results)!=0||len(i.Inputs)!=1{t.Fatal("different measured ordinary panic empty tuple")}
+                scalar:=f.Values[i.Inputs[0]].Type
+                if scalar==0||scalar==i.Type{t.Fatal("missing actual adjacent scalar type")}
+                for _,typ:=range []IRTypeID{0,scalar}{
+                    copied:=i;copied.Type=typ;f.Blocks[b.ID].Instrs[j]=copied
+                    ordinary:=verifyTypedIR(p);admitted:=check();f.Blocks[b.ID].Instrs[j]=i
+                    if ordinary!=nil||admitted||verifyTypedIR(p)!=nil||!check(){t.Fatal("ordinary-valid copied panic operation type accepted or not restored",ordinary)}
+                    panicTypeRefusals++
+                }
+            }
         }
         var first IRValueID
         for _,b:=range f.Blocks[1:]{
@@ -385,6 +403,6 @@ func TestTypedIRFmtRecoveryCheckedControlPhysical(t *testing.T){
             retargeted++
         }
     }
-    if swapped!=2||retargeted!=1{t.Fatal("different actual copied branch control census",swapped,retargeted)}
+    if swapped!=2||retargeted!=1||panicTypeRefusals!=4{t.Fatal("different actual copied branch/operation control census",swapped,retargeted,panicTypeRefusals)}
     if err=emitTypedIR(p,q);err!=nil{t.Fatal("actual checked complete control marker emission",err)}
 }
