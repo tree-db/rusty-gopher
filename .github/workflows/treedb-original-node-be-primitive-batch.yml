@@ -9,7 +9,7 @@ permissions:
 jobs:
   be_primitive_batch:
     name: Exact original Node BE16/32/64 source and executable parity
-    if: ${{ github.head_ref == 'coverage/m-original-node-leaf-revisions-live' && github.base_ref == 'coverage/m-original-node-leaf-revisions-emitted' && github.event.pull_request.head.repo.full_name == github.repository }}
+    if: ${{ github.head_ref == 'coverage/m-original-node-leaf-revisions-live' && github.base_ref == 'coverage/m-original-node-leaf-revisions-emitted' && github.event.pull_request.head.repo.full_name == github.repository && github.event.pull_request.head.sha == '304233d95393ad3ca1876e07608eb02d2780e0c9' }}
     runs-on: ubuntu-24.04
     timeout-minutes: 80
     steps:

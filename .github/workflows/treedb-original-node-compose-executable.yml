@@ -1,0 +1,135 @@
+name: Original Node composePrefixVirtualKeyU64At native and Go-free generated BE composition
+on:
+  pull_request:
+    paths:
+      - 'scripts/verify/qualify-original-node-compose-executable.py'
+      - '.github/workflows/treedb-original-node-compose-executable.yml'
+permissions:
+  contents: read
+  actions: read
+jobs:
+  compose_runtime:
+    name: Exact original Node compose switch plus generated BE native and Rust parity
+    if: ${{ github.head_ref == 'coverage/m-original-node-leaf-revisions-live' && github.base_ref == 'coverage/m-original-node-leaf-revisions-emitted' && github.event.pull_request.head.repo.full_name == github.repository }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 80
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          persist-credentials: false
+          fetch-depth: 2
+      - name: Authenticate exact frozen executable dependency candidate and source roster
+        shell: bash
+        env:
+          EVENT_HEAD: ${{ github.event.pull_request.head.sha }}
+          EVENT_BASE: ${{ github.event.pull_request.base.sha }}
+        run: |
+          set -euo pipefail
+          test "$EVENT_BASE" = 4de44150e2a5d420ae915880fa49f7f2998bfd12
+          test "$(git --no-replace-objects rev-parse HEAD)" = "$GITHUB_SHA"
+          test "$(git --no-replace-objects rev-parse HEAD^1)" = "$EVENT_BASE"
+          test "$(git --no-replace-objects rev-parse HEAD^2)" = "$EVENT_HEAD"
+          test "$(git --no-replace-objects rev-parse "$EVENT_BASE^{tree}")" = eab141928f3a0c0385285d3ef681c051e940635b
+          test "$(git --no-replace-objects rev-parse 'HEAD^{tree}')" = "$(git --no-replace-objects rev-parse "$EVENT_HEAD^{tree}")"
+          expected="$(printf '%s\n' \
+            'scripts/verify/qualify-original-node-leaf-revisions-live.py' \
+            'testdata/typed_ir/treedb_original_node_leaf_revisions_live/native_observer.go.txt' \
+            'testdata/typed_ir/treedb_original_node_leaf_revisions_live/native_probe.go' \
+            'testdata/typed_ir/treedb_original_node_leaf_revisions_live/rust_probe.rs' \
+            '.github/workflows/treedb-original-node-leaf-revisions-live.yml' \
+            'scripts/verify/qualify-original-node-lower-generated-leaf-revisions.py' \
+            '.github/workflows/treedb-original-node-lower-generated-leaf-revisions.yml' \
+            'scripts/verify/qualify-original-node-compose-executable.py' \
+            '.github/workflows/treedb-original-node-compose-executable.yml' \
+            'scripts/verify/qualify-treedb-original-node-selected-block-source.py' \
+            '.github/workflows/treedb-original-node-selected-block-source.yml' \
+            'scripts/verify/qualify-original-node-be-primitive-batch.py' \
+            '.github/workflows/treedb-original-node-be-primitive-batch.yml' | LC_ALL=C sort)"
+          test "$(git diff --name-only --no-renames "$EVENT_BASE" "$EVENT_HEAD" | LC_ALL=C sort)" = "$expected"
+          test -z "$(git status --porcelain --untracked-files=all)"
+          printf '%s\n' "$expected" | while IFS= read -r path; do
+            test "$(git hash-object -- "$path")" = "$(git --no-replace-objects rev-parse "$EVENT_HEAD:$path")"
+          done
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          repository: tree-db/rusty-gopher
+          ref: 2265468a19857da8d3d7af60a6e24d5607c85a43
+          persist-credentials: false
+          fetch-depth: 1
+          submodules: false
+          lfs: false
+          path: .ci-inputs/compose-compiler
+      - uses: ./.github/actions/toolchain
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          repository: tree-db/treedb
+          ref: 2981ed978647a4c197912596e2581eec663cd9fd
+          persist-credentials: false
+          fetch-depth: 1
+          submodules: false
+          lfs: false
+          path: .ci-inputs/original-node-leaf-revisions
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          repository: tree-db/rusty-gopher
+          ref: 55496fea2cb7acfa3f94d717c4d359a65bc4d0ce
+          persist-credentials: false
+          fetch-depth: 1
+          submodules: false
+          lfs: false
+          path: .ci-inputs/exact-node-source-helpers
+      - name: Authenticate exact retained public BE artifact then build qualified source and execute actual compose
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          umask 077
+          export RG_EXACT_NODE_GET16_SOURCE_HELPERS="$(realpath .ci-inputs/exact-node-source-helpers)"
+          test "$(git -C "$RG_EXACT_NODE_GET16_SOURCE_HELPERS" rev-parse HEAD)" = 55496fea2cb7acfa3f94d717c4d359a65bc4d0ce
+          test "$(git hash-object -- "$RG_EXACT_NODE_GET16_SOURCE_HELPERS/scripts/verify/qualify-treedb-iterator-next-private-root-fragment.py")" = e51245839cad8312baebcb104738ce9f920e5a03
+          test "$(git hash-object -- scripts/verify/qualify-original-node-be-primitive-batch.py)" = 6add379c5fdcb74f9b930ff3048c7b061bf854ef
+          test "$(git -C .ci-inputs/compose-compiler --no-replace-objects rev-parse HEAD)" = 2265468a19857da8d3d7af60a6e24d5607c85a43
+          test "$(git -C .ci-inputs/compose-compiler --no-replace-objects rev-parse HEAD^{tree})" = 8a3f4014e1179c9a92f3319440da1938e81f31e2
+          retained="$RUNNER_TEMP/compose-retained-public-be.zip"
+          test ! -e "$retained"
+          trap 'if [ -f "$retained" ] && [ ! -L "$retained" ]; then rm -- "$retained"; fi' EXIT
+          curl --fail --silent --show-error --location --max-time 120 --max-filesize 12504 --proto '=https' --proto-redir '=https' \
+            -H "Authorization: Bearer $GH_TOKEN" -H "Accept: application/vnd.github+json" \
+            "https://api.github.com/repos/tree-db/rusty-gopher/actions/artifacts/18089652821/zip" -o "$retained"
+          test "$(stat -c %s "$retained")" = 12504
+          test "$(stat -c %a "$retained")" = 600
+          echo "12f6ba22363914068b23e5fb6e941616e60217f230652eef476dbd4488697fde  $retained" | sha256sum --check --status
+          unset GH_TOKEN
+          proof="$RUNNER_TEMP/node-compose-proof"
+          python3 -IB scripts/verify/qualify-original-node-compose-executable.py \
+            --source "$(realpath .ci-inputs/original-node-leaf-revisions)" \
+            --compiler-source "$(realpath .ci-inputs/compose-compiler)" \
+            --go "$(realpath "$(command -v go)")" --rustc "$(realpath "$(rustup which rustc)")" \
+            --be-archive "$retained" --out "$proof"
+          test -f "$proof/PUBLIC_RESULT.json"
+          rm -- "$retained"
+      - name: Retain qualified public generated compose source and compact parity only
+        if: success()
+        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f
+        with:
+          name: original-node-compose-executable
+          retention-days: 14
+          if-no-files-found: warn
+          path: |
+            ${{ runner.temp }}/node-compose-proof/PUBLIC_RESULT.json
+            ${{ runner.temp }}/node-compose-proof/root.rs
+            ${{ runner.temp }}/node-compose-proof/go_root_observation_abi.rs
+            ${{ runner.temp }}/node-compose-proof/be16.rs
+            ${{ runner.temp }}/node-compose-proof/be32.rs
+            ${{ runner.temp }}/node-compose-proof/be64.rs
+            ${{ runner.temp }}/node-compose-proof/go_memory.rs
+      - name: Retain compact bounded failure only
+        if: failure()
+        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f
+        with:
+          name: original-node-compose-executable-failure
+          retention-days: 14
+          if-no-files-found: warn
+          path: |
+            ${{ runner.temp }}/node-compose-proof/PUBLIC_RESULT.json
