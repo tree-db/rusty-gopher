@@ -139,3 +139,7 @@ configuration. For a new translation, choose a fresh output directory.
 ### Find a verifier or qualification note
 
 Use `./verify --list` to browse the replay tools and `./verify NAME [args...]` to run one. See the [repository layout](docs/repository-layout.md) for verifier shortcuts, qualification notes, pinned upstream inputs, and generated Rust.
+
+## License
+
+Original Rusty Gopher code is licensed under the [MIT License](LICENSE). Third-party and upstream Go inputs and their derived sources retain their respective notices listed in [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md).
