@@ -38,7 +38,7 @@ def run_source_census(config,matcher):
     require(type(observe) is bool and type(emit) is bool and (not emit or observe),"different explicit root observation mode")
     observation_kind=config.get("observation_kind","tuple")
     append_profile=config.get("append_profile")
-    require(observation_kind in ("tuple","scalar","callback") and (observation_kind in ("tuple","scalar") and append_profile is None or
+    require(observation_kind in ("tuple","callback") and (observation_kind=="tuple" and append_profile is None or
             observation_kind=="callback" and observe and ((not emit and append_profile is None) or
             emit and append_profile=="go1.26.3-linux-amd64-v1-heap")),"different explicit root observation kind/profile")
     report_schema=config.get("report_schema")
