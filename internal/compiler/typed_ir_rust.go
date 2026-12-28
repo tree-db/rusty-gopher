@@ -62,6 +62,7 @@ type irRustEmitter struct {
 	focusedMethodBinarySearch *typedIRFocusedMethodBinarySearch // exact private method direct call only
 	focusedEndianAppend *typedIRFocusedLocalEndianAppend // exact private stock load/method only
 	focusedEndianRead *typedIRFocusedLocalEndianRead // exact private stock read and caller-owned error sites only
+	focusedScalarStock *typedIRFocusedLocalScalarStock // exact private scalar read-only stock operations only
 	focusedFunctionClosure *typedIRFocusedLocalFunctionClosure // exact private two-owner stock preparation sites only
 	focusedClosureNilPredicate *typedIRFocusedClosureNilPredicate // exact private root canonical error nil site only
 	focusedRootCutFragment *typedIRFocusedRootCutFragment // explicit disposable root and independently typed cut trait only
@@ -564,6 +565,9 @@ func(e irRustEmitter) instruction(i IRInstr)(string,error){
 	}
 	if e.focusedEndianRead!=nil{
 		code,handled,err:=e.focusedEndianRead.instruction(e,i);if err!=nil{return "",irUnsupported(i.Span,"%s",err)};if handled{return code+"\n",nil}
+	}
+	if e.focusedScalarStock!=nil{
+		code,handled,err:=e.focusedScalarStock.instruction(e,i);if err!=nil{return "",irUnsupported(i.Span,"%s",err)};if handled{return code+"\n",nil}
 	}
 	if e.focusedFunctionClosure!=nil{
 		code,handled,err:=e.focusedFunctionClosure.instruction(e,i);if err!=nil{return "",irUnsupported(i.Span,"%s",err)};if handled{return code+"\n",nil}

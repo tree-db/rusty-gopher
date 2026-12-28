@@ -176,10 +176,21 @@ func typedIRFocusedLocalFragmentProfile(env typedIRGoEnvironment,rows map[string
     if !typedIRDependencyCapsuleProfile(env)||!ok||!row.Standard||!row.Goroot||row.ImportPath!="encoding/binary"{
         return nil
     }
-    return &typedIRStockProfile{GoRoot:env.GOROOT,GoVersion:env.GOVERSION,GoOS:env.GOOS,GoArch:env.GOARCH,
+    profile:= &typedIRStockProfile{GoRoot:env.GOROOT,GoVersion:env.GOVERSION,GoOS:env.GOOS,GoArch:env.GOARCH,
         GoFlags:env.GOFLAGS,GoAMD64:env.GOAMD64,GoExperiment:env.GOEXPERIMENT,
         packages:map[string]GoPackage{"encoding/binary":row.GoPackage},
         compiledGoFiles:map[string][]string{"encoding/binary":append([]string(nil),row.CompiledGoFiles...)}}
+    // The private scalar stock path can also consume the ordinary,
+    // independently authenticated bytes provider. Do not synthesize
+    // package metadata for absent dependencies or require these rows
+    // for the preexisting endian-only fragments.
+    for _,name:=range []string{"bytes","internal/bytealg"}{
+        if actual,ok:=rows[name];ok&&actual.Standard&&actual.Goroot&&actual.ImportPath==name{
+            profile.packages[name]=actual.GoPackage
+            profile.compiledGoFiles[name]=append([]string(nil),actual.CompiledGoFiles...)
+        }
+    }
+    return profile
 }
 
 // A renderer refusal never replaces already verified private local IR.
