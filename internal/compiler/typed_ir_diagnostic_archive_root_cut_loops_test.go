@@ -50,7 +50,7 @@ func TestTypedIRArchiveRootCutCheckedLoopLocalIR(t *testing.T){
         {"Count","",strings.Replace(typedIRRootLoopNeutral,"if i==1{continue}","if i==1{i++;continue}",1),"loop induction cannot change in body",false},
         {"Range","",strings.Replace(typedIRRootLoopNeutral,"if flags&(1|2)!=1{continue}","if flags&(1|2)!=1{flags=1}",1),"loop induction and sampled descriptor/bound cannot be overwritten",false},
     }
-    for _,probe:=range probes{t.Run(probe.method+"/"+probe.kind+"/"+probe.reason,func(t *testing.T){
+    for _,probe:=range probes{mode:="local";if probe.fragment{mode="fragment"};t.Run(probe.method+"/"+probe.kind+"/"+mode+"/"+probe.reason,func(t *testing.T){
         app:=archiveTestMakeFixture(t,archiveTestVariation{
             base:probe.source,middle:"package middle\nimport \"example.test/base\"\nfunc Value(){base.Run()}\n",
             main:"package main\nimport \"example.test/middle\"\nfunc main(){middle.Value()}\n",
