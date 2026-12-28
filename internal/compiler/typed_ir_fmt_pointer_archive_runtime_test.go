@@ -5,6 +5,7 @@ import (
     "encoding/json"
     "os"
     "path/filepath"
+    "strings"
     "testing"
 )
 
@@ -57,6 +58,18 @@ func main(){fmt.Printf("nil=[%q] normal=%v panic=[%q] tail:%d\n",middle.Nil(),mi
                 sum,err:=os.ReadFile(filepath.Join(app,"go.sum"))
                 if err!=nil||len(sum)==0{t.Fatal("missing exact ordinary archive module sums",err)}
                 inputs[filepath.Join(app,"go.sum")]=sum
+                checksums:=map[string]string{}
+                for _,line:=range strings.Split(strings.TrimSuffix(string(sum),"\n"),"\n"){
+                    row:=strings.Fields(line)
+                    if len(row)!=3||(row[0]!="example.test/base"&&row[0]!="example.test/middle")||
+                        (row[1]!="v1.0.0"&&row[1]!="v1.0.0/go.mod")||!strings.HasPrefix(row[2],"h1:"){
+                        t.Fatal("different exact fixture module checksum row",line)
+                    }
+                    key:=row[0]+" "+row[1]
+                    if checksums[key]!=""{t.Fatal("duplicate actual fixture module checksum",key)}
+                    checksums[key]=row[2]
+                }
+                if len(checksums)!=4{t.Fatal("incomplete exact fixture module checksum roster")}
                 return typedIRNumericParityArchiveFixture{
                     root:app,inputs:inputs,mainRust:mainRust,linkedRust:[]string{mainRust,baseRust,middleRust},
                     verifyEmission:func(t *testing.T,generated string){
@@ -71,12 +84,28 @@ func main(){fmt.Printf("nil=[%q] normal=%v panic=[%q] tail:%d\n",middle.Nil(),mi
                             receipt.GoModSHA!=externalSHA([]byte(variation.mainMod()))||receipt.GoSumSHA!=externalSHA(sum)||
                             len(receipt.Modules)!=2||len(receipt.Sources)!=2{t.Fatal("different actual archive source receipt",err)}
                         packages:=map[string]string{"example.test/base":baseLogical,"example.test/middle":middleLogical}
-                        for _,m:=range receipt.Modules{
-                            if packages[m.Path]==""||m.Version!="v1.0.0"||len(m.Packages)!=1||m.Packages[0]!=m.Path||m.Sum==""||m.GoModSum==""{
-                                t.Fatal("different actual selected archive module",m)
+                        matchesModules:=func(modules []typedIRArchivedModulePin)bool{
+                            if len(modules)!=2||modules[0].Path==modules[1].Path{return false}
+                            for _,m:=range modules{
+                                key:=m.Path+" "+m.Version
+                                if packages[m.Path]==""||m.Version!="v1.0.0"||m.Language!=variation.moduleLanguage()||
+                                    len(m.Packages)!=1||m.Packages[0]!=m.Path||checksums[key]==""||checksums[key+"/go.mod"]==""||
+                                    m.Sum!=checksums[key]||m.GoModSum!=checksums[key+"/go.mod"]{return false}
                             }
+                            return true
                         }
-                        if receipt.Modules[0].Path==receipt.Modules[1].Path{t.Fatal("repeated actual archive module")}
+                        if !matchesModules(receipt.Modules){t.Fatal("different actual fixture module checksum or language receipt")}
+                        // Copied stale module metadata cannot borrow the
+                        // correct enclosing go.sum hash or runtime result.
+                        bad:=append([]typedIRArchivedModulePin(nil),receipt.Modules...)
+                        bad[0].Sum,bad[1].Sum=bad[1].Sum,bad[0].Sum
+                        if matchesModules(bad){t.Fatal("accepted copied swapped module archive sums")}
+                        bad=append([]typedIRArchivedModulePin(nil),receipt.Modules...)
+                        bad[0].GoModSum,bad[1].GoModSum=bad[1].GoModSum,bad[0].GoModSum
+                        if matchesModules(bad){t.Fatal("accepted copied swapped module manifest sums")}
+                        bad=append([]typedIRArchivedModulePin(nil),receipt.Modules...)
+                        bad[0].Language="1.23"
+                        if matchesModules(bad){t.Fatal("accepted copied module language")}
                         expected:=map[string]string{baseLogical:externalSHA([]byte(base)),middleLogical:externalSHA([]byte(row.middle))}
                         for _,src:=range receipt.Sources{
                             want,ok:=expected[src.Go]
