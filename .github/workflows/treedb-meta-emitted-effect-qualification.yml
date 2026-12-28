@@ -1,0 +1,87 @@
+name: Measure exact prior metadata emitted source custody
+on:
+  pull_request:
+    paths:
+      - 'scripts/verify/qualify-prior-meta-emitted-effects.py'
+      - '.github/workflows/treedb-meta-emitted-effect-qualification.yml'
+permissions:
+  contents: read
+  actions: read
+jobs:
+  source_verify:
+    name: Exact already-emitted metadata source records, artifact measurement only
+    if: ${{ github.head_ref == 'coverage/m-meta-emitted-effect-qualification' && github.base_ref == 'frozen/m-meta-emitted-effect-qualification-1fc4645a' && github.event.pull_request.head.repo.full_name == github.repository }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          persist-credentials: false
+          fetch-depth: 2
+      - name: Authenticate exact frozen artifact-only measurement candidate
+        shell: bash
+        env:
+          EVENT_HEAD: ${{ github.event.pull_request.head.sha }}
+          EVENT_BASE: ${{ github.event.pull_request.base.sha }}
+        run: |
+          set -euo pipefail
+          test "$EVENT_BASE" = 1fc4645a7e597138b84f9033397c34db3d02949a
+          test "$(git --no-replace-objects rev-parse HEAD)" = "$GITHUB_SHA"
+          test "$(git --no-replace-objects rev-parse HEAD^1)" = "$EVENT_BASE"
+          test "$(git --no-replace-objects rev-parse HEAD^2)" = "$EVENT_HEAD"
+          test "$(git --no-replace-objects rev-parse "$EVENT_BASE^{tree}")" = b1a391610c48acbb17452b669c376df238517b4b
+          test "$(git --no-replace-objects rev-parse 'HEAD^{tree}')" = "$(git --no-replace-objects rev-parse "$EVENT_HEAD^{tree}")"
+          expected="$(printf '%s\n' 'scripts/verify/qualify-prior-meta-emitted-effects.py' '.github/workflows/treedb-meta-emitted-effect-qualification.yml' | LC_ALL=C sort)"
+          test "$(git diff --name-only --no-renames "$EVENT_BASE" "$EVENT_HEAD" | LC_ALL=C sort)" = "$expected"
+          test -z "$(git status --porcelain --untracked-files=all)"
+          printf '%s\n' "$expected" | while IFS= read -r path; do
+            test "$(git hash-object -- "$path")" = "$(git --no-replace-objects rev-parse "$EVENT_HEAD:$path")"
+          done
+      - name: Acquire exact immutable prior source-only artifact
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          archive="$RUNNER_TEMP/prior-meta-emitted-source.zip"
+          test ! -e "$archive"
+          curl --fail --location --silent --show-error --max-time 120 --max-redirs 4 --max-filesize 297801 --proto '=https' --proto-redir '=https' \
+            -H "Authorization: Bearer $GH_TOKEN" \
+            "https://api.github.com/repos/tree-db/rusty-gopher/actions/artifacts/18011524938/zip" -o "$archive"
+          test "$(wc -c < "$archive")" = 297801
+          printf '%s  %s\n' e04cbdcf22ef2a7d37ced31a4e783633d8d583c05d8b3c32753da4fd9a6153f5 "$archive" | sha256sum --check --strict
+          structural="$RUNNER_TEMP/prior-meta-structural-source.zip"
+          curl --fail --location --silent --show-error --max-time 120 --max-redirs 4 --max-filesize 290981 --proto '=https' --proto-redir '=https' \
+            -H "Authorization: Bearer $GH_TOKEN" \
+            "https://api.github.com/repos/tree-db/rusty-gopher/actions/artifacts/18012090848/zip" -o "$structural"
+          test "$(wc -c < "$structural")" = 290981
+          printf '%s  %s\n' 7535f3602d9cd8823efc3ea430cc801a4babe0e782b0e10c10b51d58ce079cc4 "$structural" | sha256sum --check --strict
+          source="$RUNNER_TEMP/exact-original-leaf.go"
+          curl --fail --location --silent --show-error --max-time 120 --max-redirs 4 --max-filesize 82913 --proto '=https' --proto-redir '=https' \
+            "https://raw.githubusercontent.com/tree-db/treedb/2981ed978647a4c197912596e2581eec663cd9fd/internal/node/leaf.go" -o "$source"
+          test "$(wc -c < "$source")" = 82913
+          printf '%s  %s\n' a44ac8d7febe22c1e43b72370db5089d855f072af3b50477694dff11000859e0 "$source" | sha256sum --check --strict
+          file="$RUNNER_TEMP/exact-original-node.go"
+          test ! -e "$file"
+          curl --fail --location --silent --show-error --max-time 120 --max-redirs 4 --max-filesize 17532 --proto '=https' --proto-redir '=https' \
+            "https://raw.githubusercontent.com/tree-db/treedb/2981ed978647a4c197912596e2581eec663cd9fd/internal/node/node.go" -o "$file"
+          test "$(wc -c < "$file")" = 17532
+          printf '%s  %s\n' 44d48f9ca5df72f54efdc028e602ed933a13f366de6eec4d9768ba71dc0a4c33 "$file" | sha256sum --check --strict
+          file="$RUNNER_TEMP/exact-original-internal.go"
+          test ! -e "$file"
+          curl --fail --location --silent --show-error --max-time 120 --max-redirs 4 --max-filesize 51574 --proto '=https' --proto-redir '=https' \
+            "https://raw.githubusercontent.com/tree-db/treedb/2981ed978647a4c197912596e2581eec663cd9fd/internal/node/internal.go" -o "$file"
+          test "$(wc -c < "$file")" = 51574
+          printf '%s  %s\n' 39a8a95407aa89633bd18f7d61101c5227eb2423e99a38b3c9317e6da3e7c59d "$file" | sha256sum --check --strict
+          file="$RUNNER_TEMP/exact-original-page.go"
+          test ! -e "$file"
+          curl --fail --location --silent --show-error --max-time 120 --max-redirs 4 --max-filesize 11054 --proto '=https' --proto-redir '=https' \
+            "https://raw.githubusercontent.com/tree-db/treedb/2981ed978647a4c197912596e2581eec663cd9fd/engine/page/page.go" -o "$file"
+          test "$(wc -c < "$file")" = 11054
+          printf '%s  %s\n' 912cd9d5f5c9a4d6e32b0bdcdaf9d81522b5501b6ba79503ca25bfba57013a40 "$file" | sha256sum --check --strict
+      - name: Qualify exact retained metadata source records and observable effects only
+        shell: bash
+        run: |
+          set -euo pipefail
+          python3 -IB scripts/verify/qualify-prior-meta-emitted-effects.py --archive "$RUNNER_TEMP/prior-meta-emitted-source.zip" --structural "$RUNNER_TEMP/prior-meta-structural-source.zip" --leaf "$RUNNER_TEMP/exact-original-leaf.go" --node "$RUNNER_TEMP/exact-original-node.go" --internal "$RUNNER_TEMP/exact-original-internal.go" --page "$RUNNER_TEMP/exact-original-page.go"
+          test -z "$(git status --porcelain --untracked-files=all)"
