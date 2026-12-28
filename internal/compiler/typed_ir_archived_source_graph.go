@@ -180,9 +180,13 @@ func typedIRArchivedMapKeys[V any](m map[string]V) []string {
 	return keys
 }
 
-func typedIRArchivedForeign(row GoPackage) bool {
+func typedIRArchivedSelectedForeign(row GoPackage) bool {
 	return len(row.CgoFiles)+len(row.SFiles)+len(row.CFiles)+len(row.CXXFiles)+len(row.MFiles)+len(row.HFiles)+len(row.FFiles)+
-		len(row.SwigFiles)+len(row.SwigCXXFiles)+len(row.SysoFiles)+len(row.EmbedFiles)+len(row.EmbedPatterns)+len(row.IgnoredOtherFiles) != 0
+		len(row.SwigFiles)+len(row.SwigCXXFiles)+len(row.SysoFiles)+len(row.EmbedFiles)+len(row.EmbedPatterns) != 0
+}
+
+func typedIRArchivedForeign(row GoPackage) bool {
+	return typedIRArchivedSelectedForeign(row)||len(row.IgnoredOtherFiles)!=0
 }
 
 // Shared physical archive package identity. This proves only selected
@@ -217,11 +221,21 @@ func typedIRArchivedPackageFiles(cache string, row typedIRSelectedListPackage, p
 }
 func typedIRArchivedPackageFilesWithResourceIntent(cache string,row typedIRSelectedListPackage,p typedIRArchivedModulePin,
     archive *typedIRArchivedModuleSnapshot,resource bool)(map[string][]byte,error){
+    return typedIRArchivedPackageFilesWithPolicies(cache,row,p,archive,resource,nil)
+}
+func typedIRArchivedPackageFilesWithPolicies(cache string,row typedIRSelectedListPackage,p typedIRArchivedModulePin,
+    archive *typedIRArchivedModuleSnapshot,resource bool,ordinary *typedIRGoEnvironment)(map[string][]byte,error){
 	pkg:=row.GoPackage
-	if typedIRArchivedForeign(pkg)&&!(resource&&typedIRArchivedResourceOnlyAssembly(pkg)){return nil,fmt.Errorf("invalid selected archived package metadata: %s",pkg.ImportPath)}
+    if ordinary!=nil{
+        if resource||!typedIRDependencyCapsuleProfile(*ordinary)||cache!=ordinary.GOMODCACHE||typedIRArchivedSelectedForeign(pkg){
+            return nil,fmt.Errorf("invalid selected archived package metadata: %s",pkg.ImportPath)
+        }
+    }else if typedIRArchivedForeign(pkg)&&!(resource&&typedIRArchivedResourceOnlyAssembly(pkg)){
+        return nil,fmt.Errorf("invalid selected archived package metadata: %s",pkg.ImportPath)
+    }
 	dir,sub,prefix,locationErr:=typedIRArchivedPackageLocation(cache,row,p,archive)
 	if locationErr!=nil{return nil,locationErr}
-	files,e:=typedIRArchiveSelectedGoInventory(dir,row,archive,prefix)
+	files,e:=typedIRArchiveSelectedGoInventoryWithIgnoredAssembly(dir,row,archive,prefix,ordinary)
 	if e!=nil{return nil,e}
 	// Preserve the complete actual selected package subtree proof,
 	// including every inert member, without retaining non-source bodies.
@@ -451,8 +465,10 @@ func checkTypedIRArchivedSourceGraphWithModuleLimit(root string,profile typedIRG
 		var archived map[string][]byte
 		if authority, ok := planned[name]; ok {
 			var err error
-			archived, err = typedIRArchivedPackageFilesWithResourceIntent(profile.GOMODCACHE,row,authority,
-                result.capturedModules[authority.Path],resource)
+            var ordinary *typedIRGoEnvironment
+            if !resource{ordinary=&profile}
+			archived, err = typedIRArchivedPackageFilesWithPolicies(profile.GOMODCACHE,row,authority,
+                result.capturedModules[authority.Path],resource,ordinary)
 			if err != nil {
 				return err
 			}
