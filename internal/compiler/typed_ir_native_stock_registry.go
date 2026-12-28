@@ -460,6 +460,9 @@ func(s *preparedTypedIRStock) appendAssets(p *IRProgram,q *typedIRInterfacePlann
         if q.nativeNumError.box!=nil{
             if err:=add("go_parse_uint_core",typedIRParseUintCoreRust);err!=nil{return err}
         }
+        if q.nativeNumError.radixUsed{
+            if err:=add("go_format_radix_core",typedIRFormatRadixCoreRust);err!=nil{return err}
+        }
     }
     if s.atomics!=nil{
         if err:=s.atomics.recheckSource();err!=nil{return err}
