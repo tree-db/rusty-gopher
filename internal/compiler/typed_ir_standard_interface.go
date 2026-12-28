@@ -796,6 +796,7 @@ func (d *typedIRFmtDomain) value(v IRValueID)error{
         id:=op.Places[0]
         if id==0||int(id)>=len(d.fn.Places){return fmt.Errorf("native fmt load place is invalid")}
         place:=d.fn.Places[id]
+        if place.Kind==IRPlaceField{return d.immutableRangeInterfaceField(v,op)}
         if place.Kind!=IRPlaceSymbol{return fmt.Errorf("native fmt dynamic nonlocal storage is not yet proved")}
         variant,_,err:=d.q.standardIOError(place.Symbol);if err!=nil{return err}
         if variant!=""{return d.nativeErrorFmt()} // actual stock errorString sentinel
