@@ -49,6 +49,7 @@ type typedIRReadableNamingParityFixture struct{
  aliases map[string]string
  packages map[string]string
  expectedStderr string
+ observeBothLayouts bool // source outcomes before native; runtime layouts isolated after common source proof
  verifySources func(*testing.T,func(string,string)[]byte,string,string)
 }
 
@@ -199,7 +200,7 @@ func typedIRReadableNamingCurrentCLIParity(t *testing.T,fixture typedIRReadableN
  }
  rustup,err:=exec.LookPath("rustup")
  if err!=nil{t.Skip("optional Rust host toolchain manager unavailable")}
- run:=func(label,cwd string,env []string,want int,limit time.Duration,bin string,args ...string)([]byte,[]byte){
+ runOn:=func(t *testing.T,label,cwd string,env []string,want int,limit time.Duration,bin string,args ...string)([]byte,[]byte){
   t.Helper()
   ctx,cancel:=context.WithTimeout(context.Background(),limit);defer cancel()
   cmd:=exec.CommandContext(ctx,bin,args...);cmd.Dir=cwd;cmd.Env=env
@@ -209,6 +210,7 @@ func typedIRReadableNamingCurrentCLIParity(t *testing.T,fixture typedIRReadableN
   if status!=want||ctx.Err()!=nil{t.Fatalf("%s exit %d wanted %d: %v %v\n%s",label,status,want,err,ctx.Err(),stderr.Bytes())}
   return out.Bytes(),stderr.Bytes()
  }
+ run:=func(label,cwd string,env []string,want int,limit time.Duration,bin string,args ...string)([]byte,[]byte){return runOn(t,label,cwd,env,want,limit,bin,args...)}
  work,err:=filepath.Abs(t.TempDir());if err!=nil{t.Fatal(err)}
  work,err=filepath.EvalSymlinks(work);if err!=nil||!filepath.IsAbs(work){t.Fatal("noncanonical fresh qualification root",err)}
  repo,err:=filepath.Abs(filepath.Join("..",".."));if err!=nil{t.Fatal(err)}
@@ -262,7 +264,7 @@ func typedIRReadableNamingCurrentCLIParity(t *testing.T,fixture typedIRReadableN
   if err=os.MkdirAll(filepath.Dir(dst),0700);err!=nil{t.Fatal(err)}
   if err=os.WriteFile(dst,[]byte(raw),0600);err!=nil{t.Fatal(err)}
  }
- checkInput:=func(){
+ checkInputOn:=func(t *testing.T){
   t.Helper()
   seen:=make(map[string]bool)
   if err:=filepath.WalkDir(input,func(path string,entry os.DirEntry,walkErr error)error{
@@ -278,22 +280,39 @@ func typedIRReadableNamingCurrentCLIParity(t *testing.T,fixture typedIRReadableN
    return nil
   });err!=nil||len(seen)!=len(source){t.Fatal("different actual source input inventory",err)}
  }
+ checkInput:=func(){checkInputOn(t)}
  checkInput()
  args:=[]string{"translate","--source",input,"--package",".","--backend","typed-ir","--tests","omit","--postprocess","none"}
  plain,readable,rejected:=filepath.Join(work,"plain crate"),filepath.Join(work,"readable crate"),filepath.Join(work,"rejected")
- run("actual default production CLI",input,goEnv,0,60*time.Second,compiler,append(append([]string(nil),args...),"--out",plain)...)
- run("actual readable naming production CLI",input,goEnv,0,60*time.Second,compiler,append(append([]string(nil),args...),"--out",readable,"--rust-layout",fixture.layout)...)
+ defaultArgs:=append(append([]string(nil),args...),"--out",plain)
+ readableArgs:=append(append([]string(nil),args...),"--out",readable,"--rust-layout",fixture.layout)
+ if fixture.observeBothLayouts{
+  defaultOK:=t.Run("default-source",func(st *testing.T){
+   runOn(st,"actual default production CLI",input,goEnv,0,60*time.Second,compiler,defaultArgs...)
+  })
+  checkInput()
+  readableOK:=t.Run("readable-source",func(st *testing.T){
+   runOn(st,"actual readable naming production CLI",input,goEnv,0,60*time.Second,compiler,readableArgs...)
+  })
+  checkInput()
+  t.Logf("actual source outcomes default=%t readable=%t; native authorized only when both admit",defaultOK,readableOK)
+  if !defaultOK||!readableOK{t.FailNow()}
+ }else{
+  run("actual default production CLI",input,goEnv,0,60*time.Second,compiler,defaultArgs...)
+  run("actual readable naming production CLI",input,goEnv,0,60*time.Second,compiler,readableArgs...)
+ }
  _,refusal:=run("actual readable naming source-map exclusion",input,goEnv,2,60*time.Second,compiler,append(append([]string(nil),args...),"--out",rejected,"--rust-layout",fixture.layout,"--rust-source-map")...)
  var refusalDetail struct{Code,Detail string}
  if json.Unmarshal(refusal,&refusalDetail)!=nil||refusalDetail.Code!="typed-ir-"+fixture.layout||!strings.Contains(refusalDetail.Detail,"source-map profile"){t.Fatalf("different actual opt-in exclusion: %s",refusal)}
  if _,err=os.Lstat(rejected);!os.IsNotExist(err){t.Fatal("refused opt-in wrote output")}
- readFile:=func(dir,path string)[]byte{
+ readFileOn:=func(t *testing.T,dir,path string)[]byte{
   t.Helper()
   full:=filepath.Join(dir,filepath.FromSlash(path))
   if info,err:=os.Lstat(full);err!=nil||!info.Mode().IsRegular(){t.Fatalf("missing actual source %s: %v",path,err)}
   raw,err:=os.ReadFile(full);if err!=nil{t.Fatal(err)}
   return raw
  }
+ readFile:=func(dir,path string)[]byte{return readFileOn(t,dir,path)}
  defaultManifest,readableManifest:=readFile(plain,"go2rust-manifest.json"),readFile(readable,"go2rust-manifest.json")
  var manifest struct{Schema,Backend string;Files []Entry}
  if !bytes.Equal(defaultManifest,readableManifest)||json.Unmarshal(readableManifest,&manifest)!=nil||manifest.Schema!="go2rust-manifest/v1"||manifest.Backend!="typed-ir"||len(manifest.Files)!=len(source)-1{
@@ -366,7 +385,10 @@ func typedIRReadableNamingCurrentCLIParity(t *testing.T,fixture typedIRReadableN
  if entries,err:=os.ReadDir(empty);err!=nil||len(entries)!=0{t.Fatal("native run cwd not empty")}
  nativeOut,nativeErr:=run("fresh native Go command",empty,runEnv,0,10*time.Second,native)
  if len(nativeOut)!=0||string(nativeErr)!=fixture.expectedStderr{t.Fatalf("unexpected exact native streams %q %q",nativeOut,nativeErr)}
- for _,crate:=range []string{plain,readable}{
+ qualifyCrate:=func(t *testing.T,crate string){
+  t.Helper()
+  run:=func(label,cwd string,env []string,want int,limit time.Duration,bin string,args ...string)([]byte,[]byte){return runOn(t,label,cwd,env,want,limit,bin,args...)}
+  readFile:=func(dir,path string)[]byte{return readFileOn(t,dir,path)}
   // Inspect the entire physical generated crate before Cargo sees it.
   // Only this root manifest is admitted; build scripts, nested manifests,
   // ambient configs, symlinks and already-generated targets are refused.
@@ -498,8 +520,19 @@ func typedIRReadableNamingCurrentCLIParity(t *testing.T,fixture typedIRReadableN
    stdout,stderr:=run("actual generated command "+profile,empty,runEnv,0,10*time.Second,binary)
    if !bytes.Equal(stdout,nativeOut)||!bytes.Equal(stderr,nativeErr){t.Fatalf("different current native/generated stream %s: %q %q",profile,stdout,stderr)}
    recheckGenerated()
-   checkInput()
+   checkInputOn(t)
   }
+ }
+ if fixture.observeBothLayouts{
+  defaultOK:=t.Run("default-runtime",func(st *testing.T){qualifyCrate(st,plain)})
+  checkInput()
+  if entries,err:=os.ReadDir(runtimePath);err!=nil||len(entries)!=0{t.Fatal("runtime path changed before readable qualification")}
+  if entries,err:=os.ReadDir(empty);err!=nil||len(entries)!=0{t.Fatal("runtime cwd changed before readable qualification")}
+  readableOK:=t.Run("readable-runtime",func(st *testing.T){qualifyCrate(st,readable)})
+  t.Logf("actual generated runtime outcomes default=%t readable=%t (one native reference)",defaultOK,readableOK)
+  if !defaultOK||!readableOK{t.FailNow()}
+ }else{
+  for _,crate:=range []string{plain,readable}{qualifyCrate(t,crate)}
  }
  checkInput()
  if entries,err:=os.ReadDir(empty);err!=nil||len(entries)!=0{t.Fatal("runtime cwd changed after qualification")}
