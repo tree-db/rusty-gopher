@@ -1,0 +1,54 @@
+package main
+
+import "treedb.dev/engine/page"
+
+func main() {
+	hints := [7]uint32{0, 1, 3586, 0x007fffff, 0x00800000, 0x03ffffff, 0xffffffff}
+	for i := 0; i < 256; i++ {
+		sub := uint8(i)
+		stale := uint8(i ^ 0xa5)
+		for j, hint := range hints {
+			raw := page.ValuePtrMarkGrouped(hint, sub)
+			offset := uint64(0x0102030405060708) + uint64(i)*16 + uint64(j)
+			fileID := uint32(i + 1)
+			if j%2 != 0 {
+				fileID |= 0x80000000
+			}
+			p := page.ValuePtr{Offset: offset, Length: raw, FileID: fileID}
+			recordLen := page.ValuePtrRecordLength(p)
+			ref := page.LeafLogPtr{
+				FileID: fileID, Offset: offset,
+				RecordLengthHint: page.ValuePtrMarkGrouped(hint, stale),
+				SubIndex: uint16(i) | 0x0200,
+			}
+			known := ref.WithKnownNoValuePtrs(true)
+			cleared := known.WithKnownNoValuePtrs(false)
+			selected := ref.ValuePtr()
+			println("g", i, j, hint, raw, recordLen,
+				page.ValuePtrSubIndex(p), page.ValuePtrIsGrouped(p), page.ValuePtrIsCompressed(p),
+				page.ValuePtrRecordLengthHintMatches(p, recordLen), page.ValuePtrRecordLengthHintMatches(p, recordLen+1),
+				ref.RecordLengthHint, ref.RecordLength(), ref.IsGrouped(), ref.GroupedSubIndex(),
+				ref.SubIndex, ref.HasKnownNoValuePtrs(), known.SubIndex, known.HasKnownNoValuePtrs(),
+				cleared.SubIndex, cleared.HasKnownNoValuePtrs(), ref.ValueLogFileID(),
+				selected.Offset, selected.Length, selected.FileID)
+		}
+	}
+	raws := [9]uint32{0, 1, 0x007fffff, 0x00800000, 0x03000000, 0x03ffffff, 0x80000011, 0x83ffffff, 0x3c000023}
+	for j, raw := range raws {
+		p := page.ValuePtr{Offset: uint64(j + 4), Length: raw, FileID: 0x123}
+		length := page.ValuePtrRecordLength(p)
+		ref := page.LogRecordRef{FileID: p.FileID, Offset: p.Offset, RecordLengthHint: raw, SubIndex: 0x03a5}
+		converted := ref.ValuePtr()
+		cleared := ref.WithKnownNoValuePtrs(false)
+		println("u", j, raw, length,
+			page.ValuePtrSubIndex(p), page.ValuePtrIsGrouped(p), page.ValuePtrIsCompressed(p),
+			page.ValuePtrRecordLengthHintMatches(p, length), page.ValuePtrRecordLengthHintMatches(p, length+1),
+			page.ValuePtrMarkCompressed(raw), ref.RecordLength(), ref.IsGrouped(),
+			ref.GroupedSubIndex(), ref.HasKnownNoValuePtrs(), cleared.SubIndex, cleared.HasKnownNoValuePtrs(),
+			ref.SubIndex, ref.ValueLogFileID(), converted.Offset, converted.Length, converted.FileID)
+	}
+	ids := [5]uint32{0, 1, 0x7fffffff, 0x80000000, 0xffffffff}
+	for j, id := range ids {
+		println("f", j, id, page.IsValueLogFileID(id), page.ValueLogFileID(id), page.ValueLogSegmentID(id))
+	}
+}
