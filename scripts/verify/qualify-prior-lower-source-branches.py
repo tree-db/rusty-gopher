@@ -120,8 +120,17 @@ def prove(ir,raw):
     def source_arg(ext,value,block,before,depth=0):
         need(depth<12 and value in points and value in vals,"different bounded source operand producer")
         q=points[value];source=raw[ext[0]:ext[1]]
-        need(q["block"]==block and q["index"]<before and span(q["span"])==ext and q["results"]==[value] and q["type"]==vals[value]["type"],
-             "different exact source operand producer identity/order")
+        # Actual retained direct IRCall records its checked callable
+        # signature, not its one SSA result type. The measured original
+        # compareLeafKey source site is the only represented call here.
+        if source==b"compareLeafKey(k, key)" and q["op"]=="call":
+            type_identity=(q["type"]=="func(a []byte, b []byte) int" and vals[value]["type"]=="int" and span(vals[value]["span"])==ext)
+        else:type_identity=q["type"]==vals[value]["type"]
+        producer_identity=(q["block"]==block and q["index"]<before and span(q["span"])==ext and q["results"]==[value] and type_identity)
+        if not producer_identity:
+            print("RG_RETAINED_LOWER_OPERAND_MISMATCH "+json.dumps({"source_extent":list(ext),"source":source.decode(),"value":value,
+                "expected_block":block,"before":before,"actual_producer":q,"actual_value_row":vals[value]},sort_keys=True),flush=True)
+        need(producer_identity,"different exact source operand producer identity/order")
         if re.fullmatch(rb"[0-9]+",source):
             need(q["op"]=="const" and not q["inputs"] and not q["places"] and q.get("scalar_constant")==str(int(source)),
                  "different exact source operand literal")
@@ -150,8 +159,8 @@ def prove(ir,raw):
         if source==b"compareLeafKey(k, key)":
             found=[x for x in ir["calls"] if x["block"]==block and x["instruction"]==q["index"]]
             need(len(found)==1 and q["op"]=="call" and q.get("symbol",0)>0 and len(q["inputs"])==2 and not q["places"] and
-                 not q.get("callee") and found[0]["symbol"]==q["symbol"] and found[0]["inputs"]==q["inputs"] and found[0]["results"]==[value] and
-                 found[0]["declaration"]["function"]=="compareLeafKey" and
+                 not q.get("callee") and found[0]["symbol"]==q["symbol"] and found[0]["instance"]==q.get("instance",0) and found[0]["inputs"]==q["inputs"] and found[0]["results"]==[value] and
+                 found[0]["declaration"]["function"]=="compareLeafKey" and found[0]["declaration"]["go_signature"]==q["type"] and
                  (found[0]["site"]["go_start"],found[0]["site"]["go_end"])==ext,
                  "different actual checked comparison cut operand producer")
             a=source_arg((ext[0]+15,ext[0]+16),q["inputs"][0],block,q["index"],depth+1)
@@ -393,8 +402,12 @@ def main():
     copied=copy.deepcopy(ir);post=copied["loop_control"]["post"]
     next(t for t in copied["dispatch_control"]["terms"] if t["block"]==post)["targets"]=[copied["loop_control"]["done"]]
     refused(copied,"different actual original loop entry/post backedge receipt")
+    copied=copy.deepcopy(ir);calls=[o for o in copied["instruction_rows"] if o["op"]=="call" and o.get("name")=="compareLeafKey"]
+    need(len(calls)==1 and calls[0]["type"]=="func(a []byte, b []byte) int","different actual measured direct callable signature control")
+    calls[0]["type"]="int"
+    refused(copied,"different exact source operand producer identity/order")
     need(prove(ir,raw)==(rows,updates),"different restored actual source branch/update proof")
     print("RG_RETAINED_LOWER_BRANCH_ORDER "+json.dumps({"actual_branches":rows,"actual_updates":updates,
-        "copied_swapped_targets_OR_polarity_and_early_rhs_refused":True,"copied_additional_source_custody_controls_refused":5,"archive":ARCHIVE,"source":SOURCE,
+        "copied_swapped_targets_OR_polarity_and_early_rhs_refused":True,"copied_additional_source_custody_controls_refused":5,"copied_call_signature_control_refused":True,"archive":ARCHIVE,"source":SOURCE,
         "compiler_native_rust_executed":False,"old_nonreturn_cfg_available":True},sort_keys=True))
 if __name__=="__main__":main()
