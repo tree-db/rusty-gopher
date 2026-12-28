@@ -234,21 +234,21 @@ func (d *typedIRFmtDomain) immutableRangeInterfaceField(v IRValueID,op IRInstr) 
     }
     // The actual value binding must dominate the selected load. No
     // path may reach the binding block without the successful row edge.
-    reachable:=func(start []IRBlockID,skipFrom,skipTo,skipBlock IRBlockID)map[IRBlockID]bool{
+    reachable:=func(start []IRBlockID,skipFrom,skipTo,skipBlock IRBlockID,exit IRBlockID,exitEdges map[IRBlockID]bool)map[IRBlockID]bool{
         seen:=map[IRBlockID]bool{}
         pending:=append([]IRBlockID(nil),start...)
         for len(pending)>0{
             at:=pending[len(pending)-1];pending=pending[:len(pending)-1]
             if at==skipBlock||at==0||int(at)>=len(f.Blocks)||seen[at]{continue}
             seen[at]=true
-            for _,to:=range f.Blocks[at].Term.Targets{if at!=skipFrom||to!=skipTo{pending=append(pending,to)}}
+            for _,to:=range f.Blocks[at].Term.Targets{if (at!=skipFrom||to!=skipTo)&&!(to==exit&&exitEdges[at]){pending=append(pending,to)}}
         }
         return seen
     }
     entry:=[]IRBlockID{f.Entry}
-    all:=reachable(entry,0,0,0)
-    withoutTrue:=reachable(entry,rangeNext.block,binding.block,0)
-    withoutBinding:=reachable(entry,0,0,binding.block)
+    all:=reachable(entry,0,0,0,0,nil)
+    withoutTrue:=reachable(entry,rangeNext.block,binding.block,0,0,nil)
+    withoutBinding:=reachable(entry,0,0,binding.block,0,nil)
     // Entry-rooted dominance alone only establishes the first visit.
     // Every reachable predecessor of each binding must be the matching
     // successful step edge, and initialization must never be revisited.
@@ -267,8 +267,10 @@ func (d *typedIRFmtDomain) immutableRangeInterfaceField(v IRValueID,op IRInstr) 
     // An inner continuation must not reset its live iterator. Unlike
     // global cycle absence, this permits a new iterator after the exact
     // checked inner exit and a proved enclosing counted-loop true edge.
-    if reachable(initTerm.Targets,0,0,done)[rangeInit.block]{return refuse("range initializer lies on a reachable cycle before the inner exit")}
-    if reachable(initTerm.Targets,0,0,0)[rangeInit.block]&&
+    exitEdges,provedExit:=typedIRFmtRangeExitEdges(p,f,loop,rangeNext.block,done,all)
+    if !provedExit{return refuse("different source-verified range exit predecessor")}
+    if reachable(initTerm.Targets,0,0,0,done,exitEdges)[rangeInit.block]{return refuse("range initializer lies on a reachable cycle before the inner exit")}
+    if reachable(initTerm.Targets,0,0,0,0,nil)[rangeInit.block]&&
         !typedIRFmtRangeCountedOuterReentry(p,f,info,loop,rangeInit.block,rangeNext.block,binding.block,done,all){
         return refuse("range initializer lies on an unproved enclosing cycle")
     }
@@ -375,6 +377,59 @@ func (d *typedIRFmtDomain) immutableRangeInterfaceField(v IRValueID,op IRInstr) 
         }
     }
     return nil
+}
+
+// Only the actual successful iterator's false edge or a checked source
+// break targeting this exact range may exit the inner iteration. Merely
+// reaching the same physical done block does not establish source exit.
+func typedIRFmtRangeExitEdges(p *IRProgram,f *IRFunction,loop *ast.RangeStmt,step,done IRBlockID,all map[IRBlockID]bool)(map[IRBlockID]bool,bool){
+    if p==nil||f==nil||f.Body==nil||loop==nil||loop.Body==nil||step==0||done==0||step==done||
+        int(step)>=len(f.Blocks)||int(done)>=len(f.Blocks)||!all[step]||!all[done]||f.Entry==done{return nil,false}
+    term:=f.Blocks[step].Term
+    if term.Kind!=IRBranch||term.Span!=p.SpanNode(loop)||len(term.Targets)!=2||term.Targets[1]!=done||term.Targets[0]==done{return nil,false}
+    parents:=parentNodes(f.Body)
+    sourceBreaks:=map[IRSpan]bool{}
+    bad:=false
+    ast.Inspect(loop.Body,func(n ast.Node)bool{
+        if bad{return false}
+        if _,nested:=n.(*ast.FuncLit);nested{return false}
+        branch,ok:=n.(*ast.BranchStmt)
+        if !ok||branch.Tok!=token.BREAK{return true}
+        // The bounded range owner does not infer a labeled destination.
+        if branch.Label!=nil{bad=true;return false}
+        var target ast.Node
+        for node:=parents[branch];node!=nil;node=parents[node]{
+            switch node.(type){
+            case *ast.ForStmt,*ast.RangeStmt,*ast.SwitchStmt,*ast.TypeSwitchStmt,*ast.SelectStmt:
+                target=node
+            }
+            if target!=nil{break}
+        }
+        if target==nil{bad=true;return false}
+        if target!=loop{return true}
+        span:=p.SpanNode(branch)
+        if span.File!=f.File||span.End<=span.Start||sourceBreaks[span]{bad=true;return false}
+        sourceBreaks[span]=true
+        return true
+    })
+    if bad{return nil,false}
+    exits:=map[IRBlockID]bool{step:true}
+    seen:=map[IRSpan]bool{}
+    for _,b:=range f.Blocks[1:]{if all[b.ID]{
+        x:=b.Term
+        for j,to:=range x.Targets{
+            if to!=done{continue}
+            if b.ID==step{
+                if j!=1{return nil,false};continue
+            }
+            if x.Kind!=IRJump||len(x.Targets)!=1||len(x.Inputs)!=0||!sourceBreaks[x.Span]||
+                seen[x.Span]||exits[b.ID]{return nil,false}
+            seen[x.Span]=true;exits[b.ID]=true
+        }
+    }}
+    // Each actual selected-range break has one exact physical exit.
+    if len(seen)!=len(sourceBreaks){return nil,false}
+    return exits,true
 }
 
 // Only the actual direct counted for body containing one selected range

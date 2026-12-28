@@ -1,6 +1,7 @@
 package compiler
 
 import (
+ "go/ast"
     "go/constant"
     "go/token"
     "go/types"
@@ -224,14 +225,73 @@ func main(){
     proof.plan=&typedIRStdCallPlan{kind:typedIRStdPrintf}
     check:=func()error{return proof.immutableRangeInterfaceField(field,proof.defs[field])}
     if e=check();e!=nil{t.Fatal("actual verified outer-loop reentry refused",e)}
-    original:=f.Blocks[back].Term.Targets[0];f.Blocks[back].Term.Targets[0]=init
-    ordinary:=verifyTypedIR(p);changed:=check()
-    f.Blocks[back].Term.Targets[0]=original
-    if ordinary!=nil||changed==nil||!strings.Contains(changed.Error(),"initializer lies on a reachable cycle before the inner exit"){
-        t.Fatalf("different actual verifier-valid inner reset negative: ordinary=%v private=%v",ordinary,changed)
+    original:=f.Blocks[back].Term.Targets[0]
+    term:=f.Blocks[step].Term
+    if term.Kind!=IRBranch||len(term.Targets)!=2{t.Fatal("different actual inner branch")}
+    done:=term.Targets[1]
+    for _,row:=range []struct{target IRBlockID;reason string}{
+        {init,"initializer lies on a reachable cycle before the inner exit"},
+        {done,"different source-verified range exit predecessor"},
+    }{
+        f.Blocks[back].Term.Targets[0]=row.target
+        ordinary:=verifyTypedIR(p);changed:=check()
+        f.Blocks[back].Term.Targets[0]=original
+        if ordinary!=nil||changed==nil||!strings.Contains(changed.Error(),row.reason){
+            t.Fatalf("different actual verifier-valid inner exit/reset negative: ordinary=%v private=%v",ordinary,changed)
+        }
     }
     if e=verifyTypedIR(p);e!=nil{t.Fatal("actual restored nested source IR",e)}
     if e=check();e!=nil{t.Fatal("restored actual outer reentry proof",e)}
     const expected="0:17|\"oak\"\n1:23|\"elm\"\n0:17|\"oak\"\n1:23|\"elm\"\n"
     typedIRNumericProductionParityExactStreams(t,"example.test/recursive-range-counted-outer",source,expected,"")
+}
+
+// A separately authored ordinary nested range exits after its actual
+// source break, then initializes a fresh iterator on the next outer
+// iteration. This must not be confused with an invented early exit.
+func TestTypedIRFmtRangeNestedCheckedBreakActual(t *testing.T){
+    typedIRErrorsJoinRequireOrdinaryProfile(t,false)
+    const source=`package main
+import "fmt"
+type Row struct{ A,B any }
+var catalog=[]Row{{9,"fir"},{-4,"ash"},{42,"skip"}}
+func main(){
+ for pass:=0;pass<2;pass++{
+  for index,row:=range catalog{
+   fmt.Printf("%d:%v|%q\n",index,row.A,row.B)
+   if index==1{break}
+  }
+ }
+}
+`
+    p:=readableStraightActualSource(t,source)
+    q,stock,e:=typedIRErrorsJoinPrepareOrdinary(p)
+    if e!=nil||q==nil||stock==nil||!stock.matches(p,q)||verifyTypedIR(p)!=nil{t.Fatal("actual checked source range break",e)}
+    if e=emitTypedIR(p,q);e!=nil{t.Fatal("actual source range break was refused",e)}
+    f:=readableStraightActualFunction(t,p,"main")
+    var loop *ast.RangeStmt
+    var br *ast.BranchStmt
+    ast.Inspect(f.Body,func(n ast.Node)bool{
+        switch x:=n.(type){
+        case *ast.RangeStmt:if loop!=nil{t.Fatal("duplicate actual source range")};loop=x
+        case *ast.BranchStmt:if br!=nil||x.Tok!=token.BREAK||x.Label!=nil{t.Fatal("different actual source break")};br=x
+        };return true
+    })
+    if loop==nil||br==nil{t.Fatal("missing exact original source exit")}
+    var step,done,brBlock IRBlockID
+    for _,b:=range f.Blocks[1:]{
+        for _,op:=range b.Instrs{if op.Op==IRRangeNext&&op.Span==p.SpanNode(loop){
+            if step!=0||b.Term.Kind!=IRBranch||len(b.Term.Targets)!=2{t.Fatal("different checked actual range step")};step,done=b.ID,b.Term.Targets[1]
+        }}
+        if b.Term.Span==p.SpanNode(br){
+            if brBlock!=0||b.Term.Kind!=IRJump||len(b.Term.Targets)!=1||len(b.Term.Inputs)!=0{t.Fatal("different actual source break jump")};brBlock=b.ID
+        }
+    }
+    if step==0||done==0||brBlock==0||f.Blocks[brBlock].Term.Targets[0]!=done||brBlock==step{t.Fatal("different actual checked source break destination")}
+    all:=map[IRBlockID]bool{};pending:=[]IRBlockID{f.Entry}
+    for len(pending)>0{id:=pending[len(pending)-1];pending=pending[:len(pending)-1];if all[id]{continue};all[id]=true;pending=append(pending,f.Blocks[id].Term.Targets...)}
+    exits,ok:=typedIRFmtRangeExitEdges(p,f,loop,step,done,all)
+    if !ok||len(exits)!=2||!exits[step]||!exits[brBlock]{t.Fatal("different exact checked source break and false exit roster")}
+    const expected="0:9|\"fir\"\n1:-4|\"ash\"\n0:9|\"fir\"\n1:-4|\"ash\"\n"
+    typedIRNumericProductionParityExactStreams(t,"example.test/recursive-range-counted-break",source,expected,"")
 }
