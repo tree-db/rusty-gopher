@@ -1004,7 +1004,7 @@ func emitTypedIRWithInitializedLibrary(p *IRProgram,interfaces *typedIRInterface
 	frozenArrays:=prepareTypedIRFrozenArrays(p,interfaces,sharedPointers)
 	complexScalars,err:=prepareTypedIRComplexScalarsWithInterfaces(p,sharedPointers,frozenArrays,interfaces);if err!=nil{return err}
 	recursiveSlices,err:=prepareTypedIRRecursiveSlicesWithInterfaces(p,sharedPointers,interfaces,interfaces.familyBindings);if err!=nil{return err}
-	recursivePointers,err:=prepareTypedIRRecursivePointers(p,sharedPointers,recursiveSlices,complexScalars,interfaces.familyBindings);if err!=nil{return err}
+	recursivePointers,err:=prepareTypedIRRecursivePointers(p,sharedPointers,recursiveSlices,complexScalars,interfaces.familyBindings,interfaces);if err!=nil{return err}
 	panicContext:=&typedIRPanicDeferContextTransaction{program:p,bindings:interfaces.familyBindings,planner:interfaces}
 	var negativeShift *typedIRNegativeShiftPlan
 	var recoverPlan *typedIRRecoverPlan

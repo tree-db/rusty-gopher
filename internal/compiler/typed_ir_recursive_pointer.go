@@ -71,15 +71,34 @@ func(r *typedIRRecursivePointerPlan)finite(t types.Type,active map[types.Type]bo
     // callable, or foreign ownership extension in this first route.
     return false
 }
-func prepareTypedIRRecursivePointers(p *IRProgram,shared *typedIRSharedPointerPlan,slices *typedIRRecursiveSlicePlan,complex bool,b *typedIRInstanceBindings)(*typedIRRecursivePointerPlan,error){
+func prepareTypedIRRecursivePointers(p *IRProgram,shared *typedIRSharedPointerPlan,slices *typedIRRecursiveSlicePlan,complex bool,b *typedIRInstanceBindings,planners ...*typedIRInterfacePlanner)(*typedIRRecursivePointerPlan,error){
     members:=typedIRRecursivePointerMembers(p)
     if len(members)==0{return nil,nil}
     bad:=func()(*typedIRRecursivePointerPlan,error){return nil,fmt.Errorf("recursive named pointers require checked ordinary finite nominal-pointer storage")}
     if !typedIRChannelOrdinaryOwnership(p)||p.Entry==0||p.GoSizes==nil||p.IntBits!=64||len(p.TestRoots)!=0||p.ownedV7!=nil||
         shared!=nil||slices!=nil||complex||b==nil||b.Program!=p||b.Graph==nil{return bad()}
+    if len(planners)>1{return bad()}
+    var target *typedIRRuntimeTargetProvider
     for j,pkg:=range p.Packages{
         if j==0{continue}
-        if pkg.Source==nil||pkg.Source.Type==nil||len(pkg.Source.Type.Imports())!=0{return bad()}
+        if pkg.Source==nil||pkg.Source.Type==nil{return bad()}
+        for _,dep:=range pkg.Source.Type.Imports(){
+            // Canonical target facts are already folded checked constants,
+            // not foreign pointer storage, startup, or callable authority.
+            if dep==nil||dep.Path()!="runtime"||len(planners)!=1{return bad()}
+            q:=planners[0]
+            if q==nil||q.inventoryPending||q.familyBindings!=b||q.stock==nil||
+                !q.stock.matches(p,q)||q.stock.bindings!=b{return bad()}
+            if target==nil{
+                target=q.stock.runtimeTarget
+                if target==nil||target.program!=p||target.bindings!=b||target.stock!=dep||
+                    target.scheduler!=nil||len(target.schedulerCalls)!=0||
+                    target.revalidate(p,p.StockProfile)!=nil{return bad()}
+            }
+            receipt,ok:=target.owners[pkg.Source.Type]
+            if !ok||!target.ownsStandardImport(pkg.Source.Type,dep)||receipt.imports<=0||
+                receipt.goos+receipt.goarch<=0||receipt.gosched!=0{return bad()}
+        }
     }
     plan:=&typedIRRecursivePointerPlan{p,members}
     for _,m:=range members{
