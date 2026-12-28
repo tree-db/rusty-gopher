@@ -1,0 +1,105 @@
+name: Compile-only original leaf revisions retained public Rust diagnosis
+on:
+  pull_request:
+    paths:
+      - 'scripts/verify/diagnose-original-node-leaf-revisions-compile-only.py'
+      - '.github/workflows/treedb-original-node-leaf-revisions-compile-only.yml'
+permissions:
+  contents: read
+  actions: read
+jobs:
+  compile_public:
+    name: Exact retained public three-root Rust build without database or execution
+    if: ${{ github.head_ref == 'coverage/m-original-node-leaf-revisions-compile-only' && github.base_ref == 'coverage/m-original-node-leaf-revisions-live' && github.event.pull_request.head.repo.full_name == github.repository }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          persist-credentials: false
+          fetch-depth: 2
+      - name: Authenticate exact frozen two-path compile-only candidate
+        shell: bash
+        env:
+          EVENT_HEAD: ${{ github.event.pull_request.head.sha }}
+          EVENT_BASE: ${{ github.event.pull_request.base.sha }}
+        run: |
+          set -euo pipefail
+          test "$EVENT_BASE" = f1a2a3cf48a3b195297195c510cb5ecdd175475b
+          test "$(git --no-replace-objects rev-parse HEAD)" = "$GITHUB_SHA"
+          test "$(git --no-replace-objects rev-parse HEAD^1)" = "$EVENT_BASE"
+          test "$(git --no-replace-objects rev-parse HEAD^2)" = "$EVENT_HEAD"
+          test "$(git --no-replace-objects rev-parse "$EVENT_BASE^{tree}")" = bfc3fe57e9bc608aa637040906d12ffb134f0bd3
+          test "$(git --no-replace-objects rev-parse 'HEAD^{tree}')" = "$(git --no-replace-objects rev-parse "$EVENT_HEAD^{tree}")"
+          expected="$(printf '%s\n' 'scripts/verify/diagnose-original-node-leaf-revisions-compile-only.py' '.github/workflows/treedb-original-node-leaf-revisions-compile-only.yml' | LC_ALL=C sort)"
+          test "$(git diff --name-only --no-renames "$EVENT_BASE" "$EVENT_HEAD" | LC_ALL=C sort)" = "$expected"
+          test -z "$(git status --porcelain=v1 --untracked-files=all)"
+          printf '%s\n' "$expected" | while IFS= read -r path; do
+            test "$(git hash-object -- "$path")" = "$(git --no-replace-objects rev-parse "$EVENT_HEAD:$path")"
+          done
+      - uses: ./.github/actions/toolchain
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          repository: tree-db/treedb
+          ref: 2981ed978647a4c197912596e2581eec663cd9fd
+          path: .ci-inputs/original-node-leaf-revisions
+          persist-credentials: false
+          fetch-depth: 1
+          submodules: false
+          lfs: false
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          repository: tree-db/rusty-gopher
+          ref: c8ac23b9ed2c90fde23d197b39a6c209b59ccc11
+          path: .ci-inputs/rawflags-public-source
+          persist-credentials: false
+          fetch-depth: 1
+          submodules: false
+          lfs: false
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          repository: tree-db/rusty-gopher
+          ref: 2cbb08b1af47f1b7b563450771b6f93d9f9568db
+          path: .ci-inputs/get16-public-source
+          persist-credentials: false
+          fetch-depth: 1
+          submodules: false
+          lfs: false
+      - name: Acquire exact public emitted source archive only
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          umask 077
+          archive="$RUNNER_TEMP/node-leaf-revisions-public-source.zip"
+          test ! -e "$archive"
+          curl --fail --location --silent --show-error --max-time 120 --max-redirs 4 --max-filesize 289438 --proto '=https' --proto-redir '=https' \
+            -H "Authorization: Bearer $GH_TOKEN" \
+            "https://api.github.com/repos/tree-db/rusty-gopher/actions/artifacts/18075265133/zip" -o "$archive"
+          test "$(wc -c < "$archive")" = 289438
+          test "$(stat -c %a "$archive")" = 600
+          printf '%s  %s\n' '63a1d46a10fad2e67267097d0a1dd314f301e8d6d43a2c390a9045889078b828' "$archive" | sha256sum --check --strict
+      - name: Compile exact prior public driver and sources, no execution
+        shell: bash
+        run: |
+          set -euo pipefail
+          python3 -IB scripts/verify/diagnose-original-node-leaf-revisions-compile-only.py \
+            --repo "$(realpath .)" --original "$(realpath .ci-inputs/original-node-leaf-revisions)" \
+            --rawflags "$(realpath .ci-inputs/rawflags-public-source)" --get16 "$(realpath .ci-inputs/get16-public-source)" \
+            --source-proof "$RUNNER_TEMP/node-leaf-revisions-public-source.zip" \
+            --rustc "$(realpath "$(rustup which rustc)")" --work "$RUNNER_TEMP/node-leaf-revisions-compile-only"
+          test -f "$RUNNER_TEMP/node-leaf-revisions-compile-only/RESULT.json"
+          test ! -e "$RUNNER_TEMP/node-leaf-revisions-compile-only/private"
+      - name: Retain only compact bounded public compile diagnosis
+        if: always()
+        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f
+        with:
+          name: original-node-leaf-revisions-compile-only
+          retention-days: 14
+          if-no-files-found: warn
+          path: ${{ runner.temp }}/node-leaf-revisions-compile-only/RESULT.json
+      - name: Remove public source archive
+        if: always()
+        shell: bash
+        run: rm -f -- "$RUNNER_TEMP/node-leaf-revisions-public-source.zip"
