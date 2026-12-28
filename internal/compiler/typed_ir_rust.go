@@ -727,7 +727,7 @@ func(e irRustEmitter) functionWithCapsuleEmissions(fn *IRFunction,capture *typed
 	if e.focusedRootObservation!=nil{
 		if e.focusedRootCutFragment!=nil{return "",fmt.Errorf("conflicting private root rendering scopes")}
 		parameter,err:=e.focusedRootObservation.parameter(e);if err!=nil{return "",err}
-		params=append(params,parameter)
+		if parameter!=""{params=append(params,parameter)}
 		generic="<Cut: crate::go_root_observation_abi::RootCuts>"
 	}
 	if e.focusedRootCutFragment!=nil{

@@ -91,7 +91,9 @@ func main(){_ = middle.Same(4)}
      !first.CallerOwnedRead||!last.CallerOwnedRead||(first.Symbol==last.Symbol)!=(probe.name=="Same"){t.Fatal("different exact reached source scalar read sites",rc)}
    }
    if probe.fragment{
-    if ir.Fragment==nil||ir.Fragment.Status!="refused"||!strings.Contains(ir.Fragment.Failure,"checked imported scalar read-only roots are private local IR only")||ir.Fragment.Receipt!=nil||ir.Fragment.Callback!=nil||ir.Fragment.BroadCallback!=nil{t.Fatal("read-only scalar observation gained fragment",ir.Fragment)}
+    if ir.Fragment==nil||ir.Fragment.Status!="fragment_rendered"||ir.Fragment.Receipt==nil||ir.Fragment.Callback!=nil||ir.Fragment.BroadCallback!=nil{t.Fatal("checked scalar root did not emit scoped fragment",ir.Fragment)}
+    r:=ir.Fragment.Receipt
+    if r.ReadOnlyScalar==nil||len(r.ScalarMethods)!=1||r.ScalarMethods[0].Calls!=2||!r.ScalarMethods[0].NeedsIndependentImplementation||len(r.Cuts)!=0||len(r.Records)!=0||len(r.StockSourceSHA256)!=0||r.CallerErrorParameter!=""||r.CallerErrorLoads!=0||r.ApplicationAuthority||r.ProviderAuthority||r.ExecutionAuthority{t.Fatal("different exact read-only scalar fragment authority",r)}
    }else if ir.Fragment!=nil{t.Fatal("unrequested scalar root fragment")}
   })
  }
@@ -166,5 +168,5 @@ func TestTypedIRArchiveReadOnlyScalarPhysicalControls(t *testing.T){
  if verifyTypedIR(p)!=nil{t.Fatal("restored actual ordinary source")}
  if final,e:=prove();e!=nil||final==nil{t.Fatal("restored actual read-only scalar receipt",e)}
  frag,e:=typedIREmitFocusedRootObservationFragment(nil,nil,nil,nil,p,binding,f,plan,nil,nil,nil,nil,&typedIRArchiveFocusBudget{})
- if frag!=nil||e==nil||!strings.Contains(e.Error(),"checked imported scalar read-only roots are private local IR only"){t.Fatal("direct private emitter acquired scalar authority",frag,e)}
+ if frag!=nil||e==nil||!strings.Contains(e.Error(),"different exact receiverless report-only private root"){t.Fatal("direct private emitter acquired scalar authority",frag,e)}
 }
