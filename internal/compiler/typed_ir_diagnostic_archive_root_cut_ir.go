@@ -332,7 +332,20 @@ func typedIRArchiveRootCutArgument(p *IRProgram,f *IRFunction,info *types.Info,
             op.Places[0]==0||int(op.Places[0])>=len(f.Places){return fail()}
         slot:=f.Places[op.Places[0]]
         if slot.Kind!=IRPlaceSymbol||slot.Span!=sp||slot.Symbol==0||int(slot.Symbol)>=len(p.Symbols)||
-            p.Symbols[slot.Symbol].Object!=object||slot.Type!=row.Type{return fail()}
+            p.Symbols[slot.Symbol].Object!=object||slot.Type!=row.Type||slot.Parent!=0||slot.Base!=0||slot.Index!=0||len(slot.Field)!=0{return fail()}
+        // Instance-bound ordinary local symbols are not necessarily
+        // the package-global symbolIDs entry. Require the exact unique
+        // owned slot for this checked source object, not a second
+        // verifier-valid symbol with identical type/object metadata.
+        owned:=map[IRSymbolID]bool{}
+        for _,group:=range [][]IRSymbolID{f.Params,f.Results,f.Locals,f.Captures,f.CapturedCells}{for _,candidate:=range group{owned[candidate]=true}}
+        if f.Receiver!=0{owned[f.Receiver]=true}
+        matches:=0
+        for candidate:=range owned{
+            if candidate==0||int(candidate)>=len(p.Symbols){return fail()}
+            if p.Symbols[candidate].Object==object{matches++}
+        }
+        if !owned[slot.Symbol]||matches!=1||p.Symbols[slot.Symbol].Global||p.Symbols[slot.Symbol].External{return fail()}
     case *ast.SelectorExpr:
         if op.Op!=IRLoad||len(op.Places)!=1||len(op.Inputs)!=0||op.Places[0]==0||int(op.Places[0])>=len(f.Places)||
             fields[op.Places[0]].expr!=n{return fail()}
@@ -345,6 +358,33 @@ func typedIRArchiveRootCutArgument(p *IRProgram,f *IRFunction,info *types.Info,
         if parent.Kind!=IRPlaceDeref||parent.Base==0{return fail()}
         base,ok:=points[parent.Base]
         if !ok||base.block!=block||base.index<=after||base.index>=point.index{return fail()}
+    case *ast.SliceExpr:
+        // Only actual two-index slice descriptor views in checked cut
+        // arguments. The sampled base is an ordinary checked lexical
+        // slice or already authenticated receiver/local alias field;
+        // no copied array, string, full slice, or nested view grant.
+        if n.Slice3||n.Max!=nil||op.Op!=IRSliceView||op.Symbol!=0||op.Callee!=0||op.Instance!=0||len(op.Places)!=0||
+            op.Spread||op.Ellipsis||op.Token!=token.ILLEGAL||op.Constant!=nil||len(op.FieldPath)!=0{return fail()}
+        bt,rt:=info.TypeOf(n.X),info.TypeOf(n)
+        if bt==nil||rt==nil{return fail()}
+        base,baseOK:=types.Unalias(bt).Underlying().(*types.Slice)
+        result,resultOK:=types.Unalias(rt).Underlying().(*types.Slice)
+        if !baseOK||!resultOK||!types.Identical(base.Elem(),result.Elem()){return fail()}
+        switch ast.Unparen(n.X).(type){case *ast.Ident,*ast.SelectorExpr:default:return fail()}
+        args:=[]ast.Expr{n.X};mask:=uint8(0)
+        for j,bound:=range []ast.Expr{n.Low,n.High}{
+            if bound==nil{continue}
+            t:=info.TypeOf(bound);if t==nil{return fail()}
+            basic,ok:=types.Unalias(t).Underlying().(*types.Basic)
+            if !ok||basic.Info()&types.IsInteger==0{return fail()}
+            args=append(args,bound);mask|=1<<uint(j)
+        }
+        if op.BoundMask!=mask||len(op.Inputs)!=len(args){return fail()}
+        floor:=after
+        for j,arg:=range args{
+            next,e:=typedIRArchiveRootCutArgument(p,f,info,arg,op.Inputs[j],points,fields,block,floor,point.index)
+            if e!=nil{return fail()};floor=next
+        }
     case *ast.CallExpr:
         tv,ok:=info.Types[n.Fun]
         if !ok||!tv.IsType()||len(n.Args)!=1||n.Ellipsis.IsValid()||op.Op!=IRConvert||len(op.Inputs)!=1||len(op.Places)!=0{return fail()}
@@ -430,6 +470,27 @@ type typedIRArchiveRootCutAliasRow struct{
     AddressValue IRValueID `json:"address_value"`
     Local IRSymbolID `json:"local"`
 }
+// Slice-view cut arguments are explicitly source/IR only until a
+// separately qualified fragment ABI can preserve their trap behavior.
+func typedIRArchiveRootCutSliceArgumentCount(plan *typedIRArchiveFocusRootCutPlan)int{
+    if plan==nil{return 0}
+    count:=0
+    for _,row:=range plan.calls{
+        if row.target==nil||row.call==nil{continue}
+        for _,arg:=range row.call.Args{
+            ast.Inspect(arg,func(n ast.Node)bool{if _,ok:=n.(*ast.SliceExpr);ok{count++};return true})
+        }
+    }
+    return count
+}
+type typedIRArchiveRootCutTerminatorRow struct{
+    Block IRBlockID `json:"block"`
+    Kind string `json:"kind"`
+    Inputs []IRValueID `json:"inputs"`
+    Targets []IRBlockID `json:"targets"`
+    UseResultSlots bool `json:"use_result_slots"`
+    Span typedIRArchiveLocalIRSpan `json:"span"`
+}
 type typedIRArchiveRootCutIRReport struct{
     Schema string `json:"schema"`
     Root string `json:"root"`
@@ -449,6 +510,9 @@ type typedIRArchiveRootCutIRReport struct{
     Fields []typedIRArchiveRootCutFieldRow `json:"fields"`
     Alias *typedIRArchiveRootCutAliasRow `json:"slice_element_alias,omitempty"`
     ScalarReads []typedIRRootCutImportedScalarReceipt `json:"scalar_global_reads,omitempty"`
+    SliceArgumentViews int `json:"slice_argument_views,omitempty"`
+    Entry IRBlockID `json:"entry,omitempty"`
+    TerminatorRows []typedIRArchiveRootCutTerminatorRow `json:"terminator_rows,omitempty"`
     FormalRows []typedIRArchiveLocalIRFormal `json:"formal_rows"`
     ValueRows []typedIRArchiveLocalIRValue `json:"value_rows"`
     PlaceRows []typedIRArchiveLocalIRPlace `json:"place_rows"`
@@ -654,6 +718,8 @@ func(s *typedIRArchiveFocusRootCutPlan) verifiedIR(p *IRProgram,b *typedIRInstan
     }}
     for call,row:=range s.calls{if row.target!=nil&&!usedCalls[call]{return fail("missing physical checked cut call")}}
     if len(out.Calls)==0{return fail("missing physical checked cut roster")}
+    out.SliceArgumentViews=typedIRArchiveRootCutSliceArgumentCount(s)
+    out.Entry=f.Entry
     for _,block:=range f.Blocks[1:]{for _,op:=range block.Instrs{
         switch op.Op{
         case IRAddress:
@@ -716,6 +782,12 @@ func(s *typedIRArchiveFocusRootCutPlan) verifiedIR(p *IRProgram,b *typedIRInstan
                 Inputs:append([]IRValueID{},op.Inputs...),Results:append([]IRValueID{},op.Results...),Places:append([]IRPlaceID{},op.Places...),BoundMask:op.BoundMask,
                 Token:tokenText,ScalarConstant:valueText,Instance:op.Instance,Callee:op.Callee,Spread:op.Spread,FieldPath:append([]int(nil),op.FieldPath...),Span:span})
         }
+        termKind:=""
+        switch block.Term.Kind{case IRJump:termKind="jump";case IRBranch:termKind="branch";case IRReturn:termKind="return";case IRUnreachable:termKind="unreachable";default:return fail("different actual root terminator")}
+        termSpan,e:=spanRow(block.Term.Span);if e!=nil{return fail(e.Error())}
+        if e=budget.spendReceipt(len(block.Term.Inputs)+len(block.Term.Targets),termKind);e!=nil{return fail(e.Error())}
+        out.TerminatorRows=append(out.TerminatorRows,typedIRArchiveRootCutTerminatorRow{Block:block.ID,Kind:termKind,
+            Inputs:append([]IRValueID{},block.Term.Inputs...),Targets:append([]IRBlockID{},block.Term.Targets...),UseResultSlots:block.Term.UseResultSlots,Span:termSpan})
         if block.Term.Kind==IRReturn{
             span,e:=spanRow(block.Term.Span);if e!=nil{return fail(e.Error())}
             if e=budget.spendReceipt(len(block.Term.Inputs));e!=nil{return fail(e.Error())}
