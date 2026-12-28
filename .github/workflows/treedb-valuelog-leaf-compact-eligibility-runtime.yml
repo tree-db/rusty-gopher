@@ -36,7 +36,7 @@ jobs:
           evidence='docs/evidence/treedb-valuelog-leaf-compact-eligibility-2026-12-28'
           script='scripts/verify/qualify-treedb-valuelog-leaf-compact-eligibility-runtime.py'
           test "$(git diff --name-only --no-renames HEAD^1 HEAD | LC_ALL=C sort)" = "$(printf '%s\n' '.github/workflows/treedb-valuelog-leaf-compact-eligibility-runtime.yml' "$script" "$evidence/leaf-compact.rs" "$evidence/go_root_observation_abi.rs" "$evidence/go_memory.rs" "$evidence/leaf-compact-fragment.json" "$evidence/SOURCE_PROVENANCE.json" | LC_ALL=C sort)"
-          test "$(git hash-object "$script")" = '564f2656c3be6eccf85fd2c6b7f586b4339ee10e'
+          test "$(git hash-object "$script")" = 'b28b3cf14789e30b70355576555d1a09ead04196'
           test "$(git hash-object "$evidence/leaf-compact.rs")" = 'e4ef500900ffd04155ca33d8d4cb147632293bfc'
           test "$(git hash-object "$evidence/go_root_observation_abi.rs")" = 'c1bfd1be40ac72bcb338eed942c284e9c412f491'
           test "$(git hash-object "$evidence/go_memory.rs")" = '9a2453b43cde07f10468294e8a01f75e20b13665'

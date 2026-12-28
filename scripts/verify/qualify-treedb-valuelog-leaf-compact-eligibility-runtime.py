@@ -19,7 +19,7 @@ PROVENANCE_SHA="43ee3a2dc00385429605569812d365ca35fd22f7758b13b338d89853cfa6d4aa
 PRIOR="scripts/verify/qualify-treedb-valuelog-leaf-compact-eligibility-lexical-fragment.py"
 PRIOR_BLOB="172c65b86e1d036d16ad8ceec7d2599598163c8f"
 ADAPTER="internal/compiler/runtime/go_native_byte_lexical.rs"
-ADAPTER_PIN=(8583,"b9bfc14af7e81c632308ec50125cbd5da5f8074c4afbfc9f0a3746dd86a72448","32c56377d94c9ceb04e3455bba9050061a21477a")
+ADAPTER_PIN=(8584,"b9bfc14af7e81c632308ec50125cbd5da5f8074c4afbfc9f0a3746dd86a72448","32c56377d94c9ceb04e3455bba9050061a21477a")
 PINS={
  "go_memory.rs":(29410,"5257aadd85c53147559d9b7577afa280a0b8da36c96d17300e4ae3cd87154523"),
  "go_root_observation_abi.rs":(445,"fc260486700707c52935ac3b661e90d60ecc1bb1519081da7e5f2c3e3591fe70"),
