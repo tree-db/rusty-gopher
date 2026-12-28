@@ -26,7 +26,7 @@ def run_source_census(config,matcher):
               "command","command_bytes","wrapper","wrapper_bytes","sites","cuts","stock_source_pins","outcome_prefix","compiler_parent"}
     root_file_keys={"root_file","root_file_blob","root_file_bytes"}
     require(isinstance(config,dict) and (set(config).isdisjoint(root_file_keys) or root_file_keys<=set(config)) and
-            set(config)-root_file_keys-{"method_local_ir"} in (expected,expected|{"observe_root"},expected|{"observe_root","emit_root"},expected|{"observe_root","emit_root","report_schema"},expected|{"observe_root","emit_root","report_schema","observation_kind"},expected|{"observe_root","emit_root","report_schema","observation_kind","append_profile"}) and callable(matcher),"different exact shared source-census interface")
+            set(config)-root_file_keys in (expected,expected|{"observe_root"},expected|{"observe_root","emit_root"},expected|{"observe_root","emit_root","report_schema"},expected|{"observe_root","emit_root","report_schema","observation_kind"},expected|{"observe_root","emit_root","report_schema","observation_kind","append_profile"}) and callable(matcher),"different exact shared source-census interface")
     root_file=config.get("root_file","internal/valuelog/vptr_summary.go")
     root_blob=config.get("root_file_blob","0b2720966b72bc39300b9f573d246348a455c1a4")
     root_bytes=config.get("root_file_bytes",17624)
@@ -36,9 +36,6 @@ def run_source_census(config,matcher):
             "different exact registered source file/extent")
     observe=config.get("observe_root",False);emit=config.get("emit_root",False)
     require(type(observe) is bool and type(emit) is bool and (not emit or observe),"different explicit root observation mode")
-    method_local=config.get("method_local_ir",False)
-    require(type(method_local) is bool and (not method_local or not observe and not emit and config["root_role"]=="method"),
-            "different explicit method local-IR observation mode")
     observation_kind=config.get("observation_kind","tuple")
     append_profile=config.get("append_profile")
     require(observation_kind in ("tuple","callback") and (observation_kind=="tuple" and append_profile is None or
@@ -104,12 +101,6 @@ def run_source_census(config,matcher):
     replace("original_summary_decoder",prefix,3)
     if report_schema is not None:
         replace("rg-fresh-original-valuelog-summary-decoder-root-cut/v1",report_schema,1)
-    if method_local:
-        replace('"--archive-admission-focus-cuts-only"','"--archive-admission-focus-cut-local-ir"',1)
-        replace('not admission.get("diagnostic_local_body") and admission.get("diagnostic_focus_cuts_only") is True and admission.get("typecheck_started") is False',
-                'not admission.get("diagnostic_local_body") and not admission.get("diagnostic_focus_cuts_only") and admission.get("diagnostic_focus_cut_local_ir") is True and not admission.get("diagnostic_focus_cut_fragment") and not admission.get("diagnostic_focus_root_observation") and admission.get("typecheck_started") is False',1)
-        replace("complete_immediate_checked_source_cuts_only","actual_method_local_ir_attempt_no_emission",2)
-        replace("source_boundary_observed_no_complete_root_cuts","actual_method_local_ir_attempt_source_boundary",1)
     if observe:
         route='"--archive-admission-focus-root-observation"'
         if emit:route+=', "--archive-admission-focus-cut-fragment"'
