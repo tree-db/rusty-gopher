@@ -3,7 +3,7 @@ package compiler
 import (
  "bytes"
  "fmt"
- "go/types"
+ "go/ast"
  "reflect"
  "regexp"
  "strings"
