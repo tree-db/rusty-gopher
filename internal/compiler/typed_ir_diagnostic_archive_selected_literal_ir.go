@@ -69,6 +69,7 @@ type typedIRSelectedLiteralIRReport struct{
     Instructions int `json:"instructions,omitempty"`
     Operations map[string]int `json:"operations,omitempty"`
     Calls []typedIRArchiveRootCutIRCallRow `json:"calls,omitempty"`
+    MapLookups []typedIRSelectedLiteralMapRow `json:"map_lookups,omitempty"`
     ValueRows []typedIRArchiveLocalIRValue `json:"value_rows,omitempty"`
     PlaceRows []typedIRArchiveLocalIRPlace `json:"place_rows,omitempty"`
     InstructionRows []typedIRSelectedLiteralInstructionRow `json:"instruction_rows,omitempty"`
@@ -353,9 +354,10 @@ func typedIRArchiveSelectedLiteralReportIR(p *IRProgram,b *typedIRInstanceBindin
         }
         return nil
     }
+    mapRows,mapErr:=typedIRSelectedLiteralMapProof(p,b,f,root,budget);if mapErr!=nil{return fail(mapErr.Error())}
     result:=&typedIRSelectedLiteralIRReport{Schema:out.Schema,Status:"selected_literal_local_ir_checked",Root:out.Root,SelectedLiteral:out.SelectedLiteral,Frame:frame,
         Entry:f.Entry,TypeRows:len(p.Types)-1,Blocks:len(f.Blocks)-1,Values:len(f.Values)-1,Places:len(f.Places)-1,Operations:map[string]int{},
-        Calls:[]typedIRArchiveRootCutIRCallRow{},ValueRows:[]typedIRArchiveLocalIRValue{},PlaceRows:[]typedIRArchiveLocalIRPlace{},InstructionRows:[]typedIRSelectedLiteralInstructionRow{},BlockRows:[]typedIRSelectedLiteralBlockRow{}}
+        Calls:[]typedIRArchiveRootCutIRCallRow{},MapLookups:mapRows,ValueRows:[]typedIRArchiveLocalIRValue{},PlaceRows:[]typedIRArchiveLocalIRPlace{},InstructionRows:[]typedIRSelectedLiteralInstructionRow{},BlockRows:[]typedIRSelectedLiteralBlockRow{}}
     for _,v:=range f.Values[1:]{
         typ,e:=display(v.Type);if e!=nil{return fail(e.Error())}
         source,e:=span(v.Span);if e!=nil{return fail(e.Error())}
@@ -383,7 +385,7 @@ func typedIRArchiveSelectedLiteralReportIR(p *IRProgram,b *typedIRInstanceBindin
             // typed source cuts only. It does not confer implementation
             // or storage authority on those operations.
             switch op.Op{
-            case IRConst,IRDeclare,IRZero,IRLoad,IRStore,IRUnary,IRBinary,IRConvert,IRCall,IRTuple,IRExtract,IRAddress,IRSliceView,IRAppend,IRCopy,IRLen,IRCap,IRMake,IRNew,IRIsNil,IRComposite,IRRangeInit,IRRangeNext:
+            case IRConst,IRDeclare,IRZero,IRLoad,IRStore,IRUnary,IRBinary,IRConvert,IRCall,IRTuple,IRExtract,IRAddress,IRSliceView,IRAppend,IRCopy,IRLen,IRCap,IRMake,IRNew,IRIsNil,IRComposite,IRRangeInit,IRRangeNext,IRMapLookup:
             default:return fail("unproved selected leaf IR operation "+typedIRArchiveLocalOpName(op.Op))
             }
             if op.Closure!=0||op.Receiver!=IRReceiverNone||op.DeclaringReceiver!=0||len(op.SelectCases)!=0||op.SelectDefault{return fail("unproved selected leaf IR callable/worker operation metadata")}
