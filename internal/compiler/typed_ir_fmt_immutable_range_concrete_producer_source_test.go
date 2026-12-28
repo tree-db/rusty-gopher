@@ -182,7 +182,18 @@ func main(){
 `
     p:=readableStraightActualSource(t,source)
     q,stock,e:=typedIRErrorsJoinPrepareOrdinary(p)
-    if e!=nil||q==nil||stock==nil||!stock.matches(p,q){t.Fatal("actual checked nested ordinary range source",e)}
+    if e!=nil||q==nil||stock==nil||!stock.matches(p,q){
+        // Bounded actual checked loop diagnostic only on refusal. This
+        // never converts an unqualified source into runtime authority.
+        for _,f:=range p.Functions{if f!=nil&&f.Decl!=nil&&f.Decl.Name.Name=="main"&&len(f.Blocks)<=32&&len(f.Places)<=128&&len(f.Values)<=256{
+            t.Logf("actual nested main entry=%d locals=%v physical-verify=%v",f.Entry,f.Locals,verifyTypedIR(p))
+            for _,id:=range f.Locals{if id!=0&&int(id)<len(p.Symbols){t.Logf("actual nested local %d %+v",id,p.Symbols[id])}}
+            for _,v:=range f.Values[1:]{if v.Type!=0&&int(v.Type)<len(p.Types){t.Logf("actual nested value %d type=%d %v span=%+v",v.ID,v.Type,p.Types[v.Type].Go,v.Span)}}
+            for _,pl:=range f.Places[1:]{t.Logf("actual nested place %+v",pl)}
+            for _,block:=range f.Blocks[1:]{for j,op:=range block.Instrs{t.Logf("actual nested block=%d row=%d op=%+v",block.ID,j,op)};t.Logf("actual nested block=%d term=%+v",block.ID,block.Term)}
+        }}
+        t.Fatal("actual checked nested ordinary range source",e)
+    }
     if e=verifyTypedIR(p);e!=nil{t.Fatal("actual nested typed IR",e)}
     if e=emitTypedIR(p,q);e!=nil{t.Fatal("actual nested range source refused",e)}
     f:=readableStraightActualFunction(t,p,"main")

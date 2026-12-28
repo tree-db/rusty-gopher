@@ -463,8 +463,13 @@ func typedIRFmtRangeCountedOuterReentry(p *IRProgram,f *IRFunction,info *types.I
             x.op.Constant!=nil&&x.op.Constant.Kind()==want.Kind()&&constant.Compare(x.op.Constant,token.EQL,want)&&valueType(id,counter.Type())
     }
     pred:=f.Blocks[header].Term.Inputs[0];c:=defs[pred]
+    // The ordinary binary lowerer retains the checked expression type,
+    // including an untyped boolean in a branch context. Match that
+    // exact canonical boolean identity, never an arbitrary coercion.
+    condType:=info.TypeOf(cond)
+    if condType==nil||!types.Identical(condType,types.Typ[types.Bool])&&!types.Identical(condType,types.Typ[types.UntypedBool]){return false}
     if c.block!=header||c.op.Op!=IRBinary||c.op.Span!=p.SpanNode(cond)||c.op.Token!=cond.Op||
-        len(c.op.Inputs)!=2||len(c.op.Results)!=1||c.op.Results[0]!=pred||!valueType(pred,types.Typ[types.Bool])||
+        len(c.op.Inputs)!=2||len(c.op.Results)!=1||c.op.Results[0]!=pred||!valueType(pred,condType)||
         !load(c.op.Inputs[0],header,c.row,p.SpanNode(testID),p.SpanNode(testID))||
         !constAt(c.op.Inputs[1],header,c.row,p.SpanNode(ast.Unparen(cond.Y)),limitValue)||
         defs[c.op.Inputs[0]].row>=defs[c.op.Inputs[1]].row{return false}
