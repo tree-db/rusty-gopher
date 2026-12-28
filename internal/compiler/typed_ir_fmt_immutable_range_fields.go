@@ -439,7 +439,7 @@ func typedIRFmtRangeExitEdges(p *IRProgram,f *IRFunction,loop *ast.RangeStmt,ste
 // statements, then emits distinct label-entry and goto-span jumps.
 func typedIRFmtRangeCheckedPostExitRestart(p *IRProgram,f *IRFunction,info *types.Info,outer *ast.ForStmt,
     entry,header,outerDone,post IRBlockID,all map[IRBlockID]bool)IRBlockID{
-    if p==nil||f==nil||f.Body==nil||info==nil||outer==nil||f.Entry!=1||entry!=f.Entry+1{return 0}
+    if p==nil||f==nil||f.Body==nil||info==nil||outer==nil||f.Entry!=1{return 0}
     valid:=func(id IRBlockID)bool{return id!=0&&int(id)<len(f.Blocks)&&f.Blocks[id].ID==id&&all[id]}
     if !valid(entry)||!valid(header)||!valid(outerDone)||!valid(post){return 0}
     var label *ast.LabeledStmt
@@ -475,15 +475,26 @@ func typedIRFmtRangeCheckedPostExitRestart(p *IRProgram,f *IRFunction,info *type
             len(x.Body.List)==1&&x.Body.List[0]==branch{restart=x}
     }
     if labelAt<0||outerAt<=labelAt||gotoAt<=outerAt{return 0}
+    // Ordinary checked label blocks are preallocated independently of
+    // a later counted-loop initializer. Join the original entry jump
+    // to the one actual preallocated label, even when intervening
+    // ordinary control flow puts the initializer in a different block.
+    var labelBlock,labelIncoming IRBlockID
+    for _,b:=range f.Blocks[1:]{if all[b.ID]&&b.Term.Span==p.SpanNode(label)&&b.Term.Kind==IRJump{
+        if labelBlock!=0||len(b.Term.Targets)!=1||len(b.Term.Inputs)!=0||b.Term.UseResultSlots{return 0}
+        labelBlock,labelIncoming=b.Term.Targets[0],b.ID
+    }}
+    if !valid(labelBlock)||labelBlock!=f.Entry+1||labelBlock==header||labelBlock==post||labelBlock==outerDone||
+        !valid(labelIncoming)||labelIncoming==labelBlock{return 0}
     // First join the actual source goto terminator, independently of
     // which ordinary post-loop statements control the path to it.
     var to IRBlockID
     for _,b:=range f.Blocks[1:]{if all[b.ID]&&b.Term.Span==p.SpanNode(branch)&&b.Term.Kind==IRJump{
         if to!=0{return 0};to=b.ID
     }}
-    if !valid(to)||to==entry||to==post||to==header||to==f.Entry{return 0}
+    if !valid(to)||to==entry||to==labelBlock||to==post||to==header||to==f.Entry{return 0}
     jump:=f.Blocks[to].Term
-    if len(jump.Inputs)!=0||len(jump.Targets)!=1||jump.Targets[0]!=entry||jump.UseResultSlots{return 0}
+    if len(jump.Inputs)!=0||len(jump.Targets)!=1||jump.Targets[0]!=labelBlock||jump.UseResultSlots{return 0}
     // Retain the additional exact source condition and true-edge join
     // for the prior simple If form. This is a custody check when that
     // source geometry exists, not a prerequisite for general goto safety.
@@ -491,7 +502,9 @@ func typedIRFmtRangeCheckedPostExitRestart(p *IRProgram,f *IRFunction,info *type
     if restart!=nil{
         condition:=ast.Unparen(restart.Cond)
         conditionType:=info.TypeOf(condition)
-        if conditionType==nil||!types.Identical(conditionType,types.Typ[types.Bool])&&!types.Identical(conditionType,types.Typ[types.UntypedBool]){return 0}
+        if conditionType==nil{return 0}
+        boolean,ok:=types.Unalias(conditionType).Underlying().(*types.Basic)
+        if !ok||boolean.Info()&types.IsBoolean==0{return 0}
         for _,b:=range f.Blocks[1:]{if all[b.ID]&&b.Term.Span==p.SpanNode(restart)&&b.Term.Kind==IRBranch{
             if gate!=0{return 0};gate=b.ID
         }}
@@ -508,7 +521,7 @@ func typedIRFmtRangeCheckedPostExitRestart(p *IRProgram,f *IRFunction,info *type
             c.block!=gate||c.op.Span!=span||len(c.op.Results)!=1||c.op.Results[0]!=pred{return 0}
     }
     // Complete incoming edges: the initial label jump and the sole
-    // checked goto enter the initializer. For the simple If form its
+    // checked goto enter the label. For the simple If form its
     // goto arm has only the actual final checked If true edge. Collect
     // every reachable predecessor for the actual post-exit goto region.
     initial,exits,restarts,gateTrue:=0,0,0,0
@@ -518,11 +531,9 @@ func typedIRFmtRangeCheckedPostExitRestart(p *IRProgram,f *IRFunction,info *type
             if !valid(target){return 0}
             predecessors[target]=append(predecessors[target],b.ID)
             switch target{
-            case entry:
+            case labelBlock:
                 if b.ID==to&&j==0{restarts++;continue}
-                x:=b.Term
-                if x.Kind!=IRJump||x.Span!=p.SpanNode(label)||len(x.Inputs)!=0||len(x.Targets)!=1||
-                    j!=0||x.UseResultSlots{return 0}
+                if b.ID!=labelIncoming||j!=0{return 0}
                 initial++
             case outerDone:if b.ID!=header||j!=1{return 0};exits++
             case to:if gate!=0{if b.ID!=gate||j!=0{return 0};gateTrue++}
@@ -530,6 +541,23 @@ func typedIRFmtRangeCheckedPostExitRestart(p *IRProgram,f *IRFunction,info *type
         }
     }}
     if initial!=1||exits!=1||restarts!=1||gate!=0&&gateTrue!=1{return 0}
+    // If the checked label precedes a separate initializer, every
+    // reachable predecessor path into that initializer must pass
+    // through the label. The live-loop reset walk below independently
+    // disallows direct reentry through any of this pre-init region.
+    if entry!=labelBlock{
+        before:=map[IRBlockID]bool{}
+        pending:=[]IRBlockID{entry}
+        for len(pending)>0{
+            id:=pending[len(pending)-1];pending=pending[:len(pending)-1]
+            if !valid(id)||id==f.Entry||id==header||id==post||id==outerDone||id==to{return 0}
+            if before[id]{continue};before[id]=true
+            if id==labelBlock{continue}
+            if len(predecessors[id])==0{return 0}
+            pending=append(pending,predecessors[id]...)
+        }
+        if !before[labelBlock]{return 0}
+    }
     // Reverse predecessor closure from the checked goto to the unique
     // outerDone boundary proves edge domination: every reachable route
     // to the goto passes through the counted header's false edge. Stop
@@ -540,7 +568,7 @@ func typedIRFmtRangeCheckedPostExitRestart(p *IRProgram,f *IRFunction,info *type
     pending:=[]IRBlockID{to}
     for len(pending)>0{
         id:=pending[len(pending)-1];pending=pending[:len(pending)-1]
-        if !valid(id)||id==f.Entry||id==entry||id==header||id==post{return 0}
+        if !valid(id)||id==f.Entry||id==entry||id==labelBlock||id==header||id==post{return 0}
         if region[id]{continue};region[id]=true
         if id==outerDone{continue}
         if len(predecessors[id])==0{return 0}
@@ -628,17 +656,17 @@ func typedIRFmtRangeCountedOuterReentry(p *IRProgram,f *IRFunction,info *types.I
     // Cross inner exits and the outer false edge, not merely inner done.
     visited:=map[IRBlockID]bool{}
     pending:=append([]IRBlockID(nil),f.Blocks[outerEntry].Term.Targets...)
-    var restart IRBlockID
+    restart:=typedIRFmtRangeCheckedPostExitRestart(p,f,info,outer,outerEntry,header,outerDone,outerPost,all)
     for len(pending)>0{
         id:=pending[len(pending)-1];pending=pending[:len(pending)-1]
         if id==outerEntry||!valid(id){return false}
         if visited[id]{continue};visited[id]=true
         for _,to:=range f.Blocks[id].Term.Targets{
-            if to==outerEntry{
-                if restart==0{restart=typedIRFmtRangeCheckedPostExitRestart(p,f,info,outer,outerEntry,header,outerDone,outerPost,all)}
-                if restart==0||id!=restart{return false}
-                continue
-            }
+            // Only the exact authenticated source goto edge is exempt.
+            // Its checked target may be the initializer itself, or an
+            // independently proved label before that initializer.
+            if restart!=0&&id==restart&&to==f.Blocks[restart].Term.Targets[0]{continue}
+            if to==outerEntry{return false}
             pending=append(pending,to)
         }
     }

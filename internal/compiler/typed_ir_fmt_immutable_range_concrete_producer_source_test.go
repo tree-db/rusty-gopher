@@ -418,6 +418,8 @@ func main(){
         {"short-circuit",strings.Replace(baseSource,"if rounds<2{goto again}","if rounds>0 && (rounds<2 || rounds<0){goto again}",1),""},
         {"early-return",strings.Replace(baseSource,"if rounds<2{goto again}","if rounds>=2{return};goto again",1),""},
         {"direct",strings.Replace(baseSource,"if rounds<2{goto again}","switch rounds{case 2:return};goto again",1),""},
+        {"label-before-initializer",strings.Replace(baseSource,"again: rounds++","again: rounds++\n if rounds>0{rounds+=0}",1),""},
+        {"named-bool",strings.Replace(strings.Replace(baseSource,"type Row struct","type Retry bool\ntype Row struct",1),"if rounds<2{goto again}","retry:=Retry(rounds<2);if retry{goto again}",1),""},
         {"else",strings.Replace(baseSource,"if rounds<2{goto again}","if rounds<2{goto again}else{fmt.Printf(\"finished:%d\\n\",rounds)}",1),"finished:2\n"},
     }{t.Run(row.name,func(t *testing.T){
     source:=row.source
@@ -446,7 +448,7 @@ func main(){
     if outer==nil||label==nil||branch==nil||branch.Tok!=token.GOTO||(restart==nil)!=direct||
         outer.Body==nil||len(outer.Body.List)!=1{t.Fatal("different original lexical counted restart geometry")}
     loop,ok:=outer.Body.List[0].(*ast.RangeStmt);if !ok{t.Fatal("missing actual inner range")}
-    var header,outerDone,outerEntry,innerStep,post,gotoBlock,gate IRBlockID
+    var header,outerDone,outerEntry,innerStep,post,gotoBlock,gate,labelBlock IRBlockID
     var field IRValueID
     for _,b:=range f.Blocks[1:]{
         if b.Term.Kind==IRBranch&&b.Term.Span==p.SpanNode(outer){
@@ -458,7 +460,7 @@ func main(){
         }
         if b.Term.Kind==IRJump&&b.Term.Span==p.SpanNode(branch){
             if gotoBlock!=0||len(b.Term.Targets)!=1{t.Fatal("different actual goto jump")}
-            gotoBlock,outerEntry=b.ID,b.Term.Targets[0]
+            gotoBlock,labelBlock=b.ID,b.Term.Targets[0]
         }
         for _,op:=range b.Instrs{
             if op.Op==IRRangeNext&&op.Span==p.SpanNode(loop){
@@ -472,7 +474,7 @@ func main(){
             }
         }
     }
-    if header==0||outerDone==0||outerEntry==0||gotoBlock==0||innerStep==0||field==0||
+    if header==0||outerDone==0||labelBlock==0||gotoBlock==0||innerStep==0||field==0||
         len(f.Blocks[innerStep].Term.Targets)!=2||
         (!direct&&(gate==0||len(f.Blocks[gate].Term.Targets)!=2||f.Blocks[gate].Term.Targets[0]!=gotoBlock||
         f.Blocks[gate].Term.Span!=p.SpanNode(restart)||(row.name=="short-circuit")!=(gate!=outerDone)))||
@@ -480,6 +482,16 @@ func main(){
     innerDone:=f.Blocks[innerStep].Term.Targets[1]
     if len(f.Blocks[innerDone].Term.Targets)!=1{t.Fatal("different actual inner completion")}
     post=f.Blocks[innerDone].Term.Targets[0]
+    for _,b:=range f.Blocks[1:]{
+        if b.ID==post{continue}
+        t:=b.Term
+        if t.Kind==IRJump&&len(t.Targets)==1&&t.Targets[0]==header{
+            if outerEntry!=0{t.Fatal("duplicate actual counted initializer predecessor")};outerEntry=b.ID
+        }
+    }
+    if outerEntry==0||(row.name=="label-before-initializer")!=(labelBlock!=outerEntry){
+        t.Fatal("different actual label and initializer geometry")
+    }
     all:=map[IRBlockID]bool{};pending:=[]IRBlockID{f.Entry}
     for len(pending)>0{id:=pending[len(pending)-1];pending=pending[:len(pending)-1];if all[id]{continue};all[id]=true;pending=append(pending,f.Blocks[id].Term.Targets...)}
     info:=p.SourcePackage(f.Package).Info
@@ -501,6 +513,10 @@ func main(){
     actualGoto:=f.Blocks[gotoBlock].Term
     wrongTarget:=actualGoto;wrongTarget.Targets=[]IRBlockID{post}
     reject("goto entering outer post",gotoBlock,wrongTarget)
+    if labelBlock!=outerEntry{
+        bypass:=actualGoto;bypass.Targets=[]IRBlockID{outerEntry}
+        reject("copied goto directly into later initializer",gotoBlock,bypass)
+    }
     wrongSpan:=actualGoto;wrongSpan.Span=p.SpanNode(label)
     reject("copied non-goto source span",gotoBlock,wrongSpan)
     if len(f.Blocks[header].Term.Inputs)!=1{t.Fatal("different actual counted predicate")}
