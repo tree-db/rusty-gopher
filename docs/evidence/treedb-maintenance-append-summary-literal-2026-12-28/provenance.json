@@ -1,0 +1,497 @@
+{
+  "schema": "rg-durable-original-selected-append-summary-literal-source/v1",
+  "scope": "Exact actual private emitted selected original appendSummaryPtr lexical fragment only; no original enclosing processRange execution, no actual original native closure parity, no materialized caller storage, no ancestor call graph, no whole archive emitter/provider/startup/application authority. Caller provides the checked capture Places and independent typed page classifier cut. Actual file/set/native reference and maintained neutral runtime evidence are separate scopes.",
+  "original_source": {
+    "repository": "tree-db/treedb",
+    "commit": "2981ed978647a4c197912596e2581eec663cd9fd",
+    "file": "engine/db/maintenance_reachability.go",
+    "sha256": "53b8c3980d74075abb3b5715df64af69244ccaa95e4a031d6617ca60b5cc2ef8",
+    "root": "go.method/v1:treedb.dev/engine/db#DB.maintenanceReachabilityScan",
+    "literal": 19,
+    "path": [
+      11,
+      14,
+      19
+    ],
+    "source": {
+      "start": 42897,
+      "end": 43295,
+      "sha256": "08b4921418a0160402c8454c230df89787f90bf2e8479eea68f5cf84316c3b4e"
+    },
+    "lexical_receipt_bytes": 68166,
+    "lexical_receipt_sha256": "ed3c6c60d3f02d93eeee8d48cd36d2af9dd34fe44735316700c5a8e45ba157eb"
+  },
+  "source_candidate": {
+    "pr": 2083,
+    "head": "6653f0b406f7fbeef074aa77dfaa11789eabb6aa",
+    "tree": "66e6448df70929171d8700f09a62e9350f639772",
+    "parent": "825df1add81469dad3826c86ec025be0cbc161a6",
+    "run": 52220614217,
+    "job": 161485420243,
+    "actual_success_at": "2026-12-28T03:59:30.4168795Z",
+    "result_sha256": "81e5f28522d7a0649f14f001ad1e8f78086fbd840ecad3c92f4cf563701e7f09",
+    "outcome": "original_selected_append_literal_fragment_emitted_no_execution",
+    "diagnostics_bytes": 15752625,
+    "diagnostics_sha256": "62fa378260714bfd89cde63a4a9cbeb491bd9495293782195cd0c2df75fa8363",
+    "normal": {
+      "aggregate": 161492791856,
+      "raw_core_a_job": 161485420834,
+      "actual_first_party_pass": 1212,
+      "actual_first_party_fail": 0,
+      "applicable_success": 10,
+      "skipped": 142,
+      "total": 152,
+      "actual_review_threads": 0,
+      "signed_actionable": 0
+    }
+  },
+  "prior": {
+    "selected_source_local_ir": {
+      "pr": 2036,
+      "head": "248f89ff",
+      "scope": "actual first source+verified private selected local IR only"
+    },
+    "neutral_runtime": {
+      "pr": 2055,
+      "head": "825df1add81469dad3826c86ec025be0cbc161a6",
+      "scope": "actual guarded neutral source/native/Rust D/R eight observations, not original closure"
+    },
+    "shared_ordinary_dispatch": {
+      "pr": 2073,
+      "head": "9be0c29c0ea49ae0b58bc4322685a4d388e66ea9",
+      "tree": "fe0e060d4fbebd0bf6a328f9bd936d8b34eba9ed",
+      "blob": "77ca07d8fc7b55d5f877cbbc0901a90b215de589",
+      "scope": "ordinary dispatch exact source checker and neutral result-free branch retarget proof"
+    }
+  },
+  "actual": {
+    "private_frame": {
+      "blocks": 13,
+      "captured_wr_field_stores": 2,
+      "complete": true,
+      "composite_keys": [
+        [
+          0
+        ],
+        [
+          1
+        ]
+      ],
+      "cut": {
+        "block": 1,
+        "declaration": {
+          "body_sha256": "f12643e3f2168f31079a69f41168d423701e58fea08e2147c36299b462388059",
+          "column": 6,
+          "declaration_sha256": "4d241aea81b5f6e05e86dc8e2f6d38a92f3ed825d4f15bc96600ccfbddccb242",
+          "function": "IsValueLogFileID",
+          "generic": false,
+          "go_end": 215,
+          "go_file": "engine/page/value_log.go",
+          "go_file_version": "go1.26.0",
+          "go_sha256": "5daa429d4be36177e181de4a8cf10bab96fa8bd39d852b53de53c422dbfb9e03",
+          "go_signature": "func(id uint32) bool",
+          "go_start": 139,
+          "id": "go.func/v1:treedb.dev/engine/page#IsValueLogFileID",
+          "line": 6,
+          "role": "function",
+          "status": "source_checked_unprobed"
+        },
+        "inputs": [
+          1
+        ],
+        "instance": 2,
+        "instruction": 1,
+        "results": [
+          2
+        ],
+        "site": {
+          "call_sha256": "acf38f0fddd5d59a319e0447ed791f7f271567a3e283cae3c7e6d5e6c489dba2",
+          "closure_depth": 3,
+          "go_end": 42987,
+          "go_file": "engine/db/maintenance_reachability.go",
+          "go_sha256": "53b8c3980d74075abb3b5715df64af69244ccaa95e4a031d6617ca60b5cc2ef8",
+          "go_start": 42954,
+          "invocation": "call",
+          "kind": "direct_function",
+          "owner": "go.method/v1:treedb.dev/engine/db#DB.maintenanceReachabilityScan",
+          "target": "go.func/v1:treedb.dev/engine/page#IsValueLogFileID",
+          "target_name": "IsValueLogFileID",
+          "target_package": "treedb.dev/engine/page"
+        },
+        "symbol": 6
+      },
+      "entry": 1,
+      "frame": {
+        "ancestor_bodies_lowered": 0,
+        "ancestor_call_graph_expanded": false,
+        "formal_rows": [
+          {
+            "index": 0,
+            "name": "item",
+            "span": {
+              "go_end": 42906,
+              "go_start": 42902,
+              "known": true
+            },
+            "symbol": 2,
+            "type": "treedb.dev/engine/db.pendingOuterLeaf"
+          },
+          {
+            "index": 1,
+            "name": "ptr",
+            "span": {
+              "go_end": 42928,
+              "go_start": 42925,
+              "known": true
+            },
+            "symbol": 3,
+            "type": "treedb.dev/engine/page.ValuePtr"
+          }
+        ],
+        "lexical_context_chain": [
+          {
+            "capture_count": 16,
+            "closure": 1,
+            "literal": 11,
+            "parent": 0,
+            "selected": false,
+            "signature": "func(runValueLog bool) error",
+            "source": {
+              "go_end": 55329,
+              "go_start": 34061,
+              "sha256": "4fb3afeb8d93661f35e714db9c650d92ee909b2f385b666dbc490e6b75288a14"
+            }
+          },
+          {
+            "capture_count": 8,
+            "closure": 2,
+            "literal": 14,
+            "parent": 1,
+            "selected": false,
+            "signature": "func(r treedb.dev/engine/db.chunkRange) treedb.dev/engine/db.workerResult",
+            "source": {
+              "go_end": 49092,
+              "go_start": 36061,
+              "sha256": "34d22451e4740138ab8dd4e901233a2eb9cb81c24ebe85e4bb29f97ddb807ee7"
+            }
+          },
+          {
+            "capture_count": 2,
+            "closure": 3,
+            "literal": 19,
+            "parent": 2,
+            "selected": true,
+            "signature": "func(item treedb.dev/engine/db.pendingOuterLeaf, ptr treedb.dev/engine/page.ValuePtr)",
+            "source": {
+              "go_end": 43295,
+              "go_start": 42897,
+              "sha256": "08b4921418a0160402c8454c230df89787f90bf2e8479eea68f5cf84316c3b4e"
+            }
+          }
+        ],
+        "ordered_capture_slots": [
+          {
+            "caller_owned_environment": true,
+            "definition": {
+              "go_end": 36104,
+              "go_start": 36102,
+              "sha256": "bc3fafdb3abbcdf78aaf40a184f12299919d5b8829e394ec8a21ecfbc0404f65"
+            },
+            "go_type": "treedb.dev/engine/db.workerResult",
+            "name": "wr",
+            "owner_literal": 14,
+            "shared_cell": true,
+            "symbol": 4,
+            "variable": 180
+          },
+          {
+            "caller_owned_environment": true,
+            "definition": {
+              "go_end": 36067,
+              "go_start": 36066,
+              "sha256": "454349e422f05297191ead13e21d3db520e5abef52055e4964b82fb213f593a1"
+            },
+            "go_type": "treedb.dev/engine/db.chunkRange",
+            "name": "r",
+            "owner_literal": 14,
+            "shared_cell": true,
+            "symbol": 5,
+            "variable": 179
+          }
+        ],
+        "root_instance": 1,
+        "selected_closure": 3,
+        "selected_symbol": 1,
+        "storage_materialized": false
+      },
+      "instructions": 30,
+      "operations": {
+        "append": 1,
+        "binary": 3,
+        "call": 1,
+        "composite": 1,
+        "const": 5,
+        "declare": 1,
+        "is_nil": 1,
+        "load": 10,
+        "make": 1,
+        "store": 5,
+        "unary": 1
+      },
+      "places": 23,
+      "source_capture_complete": true,
+      "types": 27,
+      "values": 24
+    },
+    "source_capture": {
+      "captures": [
+        {
+          "definition": {
+            "go_end": 36067,
+            "go_start": 36066,
+            "sha256": "454349e422f05297191ead13e21d3db520e5abef52055e4964b82fb213f593a1"
+          },
+          "definition_kind": "identifier",
+          "go_type": "treedb.dev/engine/db.chunkRange",
+          "id": 179,
+          "name": "r",
+          "object_go_start": 36066,
+          "owner_literal": 14
+        },
+        {
+          "definition": {
+            "go_end": 36104,
+            "go_start": 36102,
+            "sha256": "bc3fafdb3abbcdf78aaf40a184f12299919d5b8829e394ec8a21ecfbc0404f65"
+          },
+          "definition_kind": "identifier",
+          "go_type": "treedb.dev/engine/db.workerResult",
+          "id": 180,
+          "name": "wr",
+          "object_go_start": 36102,
+          "owner_literal": 14
+        }
+      ],
+      "cut": {
+        "body_sha256": "f12643e3f2168f31079a69f41168d423701e58fea08e2147c36299b462388059",
+        "column": 6,
+        "declaration_sha256": "4d241aea81b5f6e05e86dc8e2f6d38a92f3ed825d4f15bc96600ccfbddccb242",
+        "function": "IsValueLogFileID",
+        "generic": false,
+        "go_end": 215,
+        "go_file": "engine/page/value_log.go",
+        "go_file_version": "go1.26.0",
+        "go_sha256": "5daa429d4be36177e181de4a8cf10bab96fa8bd39d852b53de53c422dbfb9e03",
+        "go_signature": "func(id uint32) bool",
+        "go_start": 139,
+        "id": "go.func/v1:treedb.dev/engine/page#IsValueLogFileID",
+        "line": 6,
+        "role": "function",
+        "status": "source_checked_unprobed"
+      },
+      "demands": [
+        {
+          "direct": true,
+          "literal": 19,
+          "transitive": false,
+          "variable": 179
+        },
+        {
+          "direct": true,
+          "literal": 19,
+          "transitive": false,
+          "variable": 180
+        }
+      ],
+      "literal": 19,
+      "path": [
+        11,
+        14,
+        19
+      ],
+      "uses": 6
+    },
+    "source_controls": {
+      "missing_local_request": true,
+      "missing_selected_fragment_request": true,
+      "root_fragment_request": true,
+      "wrong_capture_owner": true,
+      "wrong_direct_cut_package": true
+    },
+    "physical_controls": {
+      "materialization": true,
+      "stale_operation_census": true,
+      "swapped_capture_order": true,
+      "wrong_composite_keys": true,
+      "wrong_parent": true
+    },
+    "selected_fragment": {
+      "capture_slots": [
+        4,
+        5
+      ],
+      "complete": true,
+      "copied_controls": {
+        "hidden_worker_field": true,
+        "missing_dispatch_proof": true,
+        "wrong_branch_target": true,
+        "wrong_capture_cell": true,
+        "wrong_cut_source": true,
+        "wrong_cut_symbol": true,
+        "wrong_dispatch_entry": true
+      },
+      "direct_cut_symbol": 6,
+      "entry": 1,
+      "generated_files": {
+        "go_memory.rs": {
+          "bytes": 29410,
+          "sha256": "5257aadd85c53147559d9b7577afa280a0b8da36c96d17300e4ae3cd87154523"
+        },
+        "go_memory_types.rs": {
+          "bytes": 730,
+          "sha256": "f1870d7b0a3553de18cdab6a2d99aa979fc2f5bfe1f8a7bf5812190a5fcba4c6"
+        },
+        "go_root_cut_abi.rs": {
+          "bytes": 66,
+          "sha256": "11ff03352d933eef465196331f039b830b96ad66ab9255260269c8560d5d357b"
+        },
+        "leaf.rs": {
+          "bytes": 4195,
+          "sha256": "347695394c590333e7c6000648efaf60a8c6c5b16b6107a7015a0ea86c398d05"
+        },
+        "selected-leaf-fragment.json": {
+          "bytes": 47093,
+          "sha256": "df44e7f58e85e53dab87017334e0bb757e5a076d2e03a6bbc8859bd37911b78a"
+        }
+      },
+      "records": 5,
+      "source_fragment_sha256": "347695394c590333e7c6000648efaf60a8c6c5b16b6107a7015a0ea86c398d05",
+      "source_types_sha256": "f1870d7b0a3553de18cdab6a2d99aa979fc2f5bfe1f8a7bf5812190a5fcba4c6",
+      "terms": [
+        {
+          "block": 1,
+          "term": "pc = if t_3 { 2 } else { 3 };"
+        },
+        {
+          "block": 2,
+          "term": "return ();"
+        },
+        {
+          "block": 3,
+          "term": "pc = 4;"
+        },
+        {
+          "block": 4,
+          "term": "pc = if t_5 { 5 } else { 6 };"
+        },
+        {
+          "block": 5,
+          "term": "pc = if t_11 { 8 } else { 9 };"
+        },
+        {
+          "block": 6,
+          "term": "pc = 7;"
+        },
+        {
+          "block": 7,
+          "term": "return ();"
+        },
+        {
+          "block": 8,
+          "term": "pc = 10;"
+        },
+        {
+          "block": 9,
+          "term": "pc = if t_15 { 11 } else { 12 };"
+        },
+        {
+          "block": 10,
+          "term": "pc = 7;"
+        },
+        {
+          "block": 11,
+          "term": "pc = 13;"
+        },
+        {
+          "block": 12,
+          "term": "pc = 13;"
+        },
+        {
+          "block": 13,
+          "term": "pc = 10;"
+        }
+      ]
+    },
+    "sparse_index": {
+      "ast_declaration_probes": 49,
+      "declaration_probes": 25,
+      "file_probes": 203,
+      "materialized_targets": 2,
+      "owners": 2
+    },
+    "raw_archive_source_preflight": "invalid selected archived package metadata: github.com/cespare/xxhash/v2",
+    "located_original_emission": false,
+    "native_original_executed": false,
+    "rust_application_built_or_executed": false
+  },
+  "public_source_bundle": {
+    "schema": "rg-retained-public-fragment-bundle/v1",
+    "bytes": 109375,
+    "sha256": "2ebba050b9436ee388247c41ad441cd6504c75919024f760ec02eaedd18703f4",
+    "chunks": 36,
+    "assets": [
+      {
+        "path": "go_memory_types.rs",
+        "bytes": 730,
+        "sha256": "f1870d7b0a3553de18cdab6a2d99aa979fc2f5bfe1f8a7bf5812190a5fcba4c6",
+        "git_blob": "108082e12957a2169cb6b0a195537e6f763f613c"
+      },
+      {
+        "path": "go_root_cut_abi.rs",
+        "bytes": 66,
+        "sha256": "11ff03352d933eef465196331f039b830b96ad66ab9255260269c8560d5d357b",
+        "git_blob": "da5cad76ce71dda82a4496b9242deac5b63b49ca"
+      },
+      {
+        "path": "leaf.rs",
+        "bytes": 4195,
+        "sha256": "347695394c590333e7c6000648efaf60a8c6c5b16b6107a7015a0ea86c398d05",
+        "git_blob": "a75def8bf106cb310a9d3414562a979b8ed03991"
+      },
+      {
+        "path": "selected-leaf-fragment.json",
+        "bytes": 47093,
+        "sha256": "df44e7f58e85e53dab87017334e0bb757e5a076d2e03a6bbc8859bd37911b78a",
+        "git_blob": "db9c64f9eb058bb2e57acd82c97b50f35b9e2a05"
+      }
+    ],
+    "existing_identical_runtime": {
+      "ref": "6f8a2ddef653b5923f474cffc67757ad07bc3a37",
+      "path": "docs/evidence/treedb-valuelog-summary-decoder-2026-12-27/decoder/go_memory.rs",
+      "git_blob": "9a2453b43cde07f10468294e8a01f75e20b13665",
+      "sha256": "5257aadd85c53147559d9b7577afa280a0b8da36c96d17300e4ae3cd87154523",
+      "bytes": 29410
+    },
+    "receipt_contains_original_embedded_runtime_source": true
+  },
+  "historical_artifacts": [
+    {
+      "id": 18019379438,
+      "bytes": 2396764,
+      "sha256": "c969df0809cfa926e50064c4b07af926e8b4db7188c5e8271d6a4978fad1b313",
+      "scope": "original exact dedicated diagnostics ZIP"
+    },
+    {
+      "id": 18020790417,
+      "bytes": 22067,
+      "sha256": "b62446b8c75b2c92ba3fbbc80aeb91075778d333d2eb6ea395c34874bc2d0a20",
+      "scope": "original exact generated public source ZIP"
+    }
+  ],
+  "limitations": [
+    "Raw historical ZIPs are finite-retention and not reconstructed by this durable Git source package (#1731).",
+    "The generated source record projection omits non-observed fields; it is not a complete native worker layout.",
+    "No original native closure oracle was observed: worker captures are local to the original processRange and are consumed into later aggregates. This source package must not be treated as original closure execution parity.",
+    "No database opened or written, no prior compiler/native/writer replay, no raw private inputs, binaries or transcripts in this package."
+  ]
+}
