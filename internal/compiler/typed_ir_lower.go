@@ -1323,6 +1323,12 @@ func(l *irASTLower) expr(n ast.Expr,want int)[]IRValueID{
         }
         l.bad(x,"identifier has no runtime value")
     case *ast.BinaryExpr:
+        if left,right,matched,err:=l.program.archiveSource.archivedPointerIdentity().operands(l.p,x);matched{
+            if err!=nil{l.bad(x,err.Error())}
+            a:=l.single(left)
+            b:=l.single(right)
+            return l.emit(x,IRInstr{Op:IRBinary,Token:x.Op,Inputs:[]IRValueID{a,b}},l.goType(x))
+        }
         if x.Op==token.LAND||x.Op==token.LOR{return []IRValueID{l.shortCircuit(x)}}
         if x.Op==token.EQL||x.Op==token.NEQ{
             if l.nilLiteral(x.X){return l.emit(x,IRInstr{Op:IRIsNil,Token:x.Op,Inputs:[]IRValueID{l.single(x.Y)}},l.checkedBoolean(x,l.goType(x)))}

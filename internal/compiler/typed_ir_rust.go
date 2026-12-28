@@ -1103,7 +1103,7 @@ func emitTypedIRWithInitializedLibrary(p *IRProgram,interfaces *typedIRInterface
 					(dep==types.Unsafe&&!p.manualUnsafeRegions.owns(pkg.Source.Type,dep)){
 					return fmt.Errorf("unowned actual fixed dependency capsule import: %s",dep.Path())
 				}
-			}else if !interfaces.ownsStandardImport(pkg.Source.Type,dep)&&!p.testingOwnsStandardImport(pkg.Source.Type,dep)&&!p.manualUnsafeRegions.owns(pkg.Source.Type,dep)&&!p.ownsExternalManualImport(pkg.Source.Type,dep)&&!(p.manualOrdinaryResources!=nil&&p.manualOrdinaryResources.host.owns(pkg.Source.Type,dep)){
+			}else if !p.archiveSource.ownsArchivedPointerImport(pkg.Source,dep)&&!interfaces.ownsStandardImport(pkg.Source.Type,dep)&&!p.testingOwnsStandardImport(pkg.Source.Type,dep)&&!p.manualUnsafeRegions.owns(pkg.Source.Type,dep)&&!p.ownsExternalManualImport(pkg.Source.Type,dep)&&!(p.manualOrdinaryResources!=nil&&p.manualOrdinaryResources.host.owns(pkg.Source.Type,dep)){
 				return fmt.Errorf("typed-ir external package initialization not yet lowered: %s",dep.Path())
 			}
 		}
