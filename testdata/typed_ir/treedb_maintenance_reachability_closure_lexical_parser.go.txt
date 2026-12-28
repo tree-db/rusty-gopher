@@ -1,0 +1,100 @@
+// Independent lexical source-region observer. It parses but never runs the
+// original Go source. Typed call selection is owned by the checked compiler.
+package main
+
+import (
+	"crypto/sha256"
+	"encoding/hex"
+	"encoding/json"
+	"fmt"
+	"go/ast"
+	"go/parser"
+	"go/token"
+	"os"
+)
+
+type span struct { Start int `json:"go_start"`; End int `json:"go_end"`; SHA256 string `json:"sha256"` }
+type closure struct {
+	ID int `json:"id"`
+	Parent int `json:"parent"`
+	Depth int `json:"depth"`
+	Source span `json:"source"`
+	Type span `json:"type_source"`
+	Body span `json:"body"`
+	Binding string `json:"binding,omitempty"`
+	BindingSource *span `json:"binding_source,omitempty"`
+	BindingToken string `json:"binding_token,omitempty"`
+}
+type callRow struct {
+	Source span `json:"source"`
+	ClosurePath []int `json:"closure_path"`
+	Invocation string `json:"invocation"`
+}
+type report struct {
+	Schema string `json:"schema"`
+	Root span `json:"root"`
+	Body span `json:"body"`
+	SourceSHA256 string `json:"source_sha256"`
+	Closures []closure `json:"closures"`
+	Calls []callRow `json:"calls"`
+	TypedCaptureAuthority bool `json:"typed_capture_authority"`
+	OriginalExecution bool `json:"original_execution"`
+}
+func digest(b []byte) string { h:=sha256.Sum256(b); return hex.EncodeToString(h[:]) }
+func main(){
+	if len(os.Args)!=4 {panic("expected source path, named pointer receiver and method")}
+	b,e:=os.ReadFile(os.Args[1]);if e!=nil||len(b)>8<<20{panic("different bounded lexical source")}
+	fs:=token.NewFileSet()
+	f,e:=parser.ParseFile(fs,os.Args[1],b,parser.SkipObjectResolution)
+	if e!=nil{panic(e)}
+	tf:=fs.File(f.Pos());if tf==nil||tf.Size()!=len(b){panic("different source position file")}
+	get:=func(n ast.Node)span{
+		if n==nil||fs.File(n.Pos())!=tf||fs.File(n.End())!=tf{panic("different physical lexical region")}
+		a,z:=tf.Offset(n.Pos()),tf.Offset(n.End())
+		if a<0||z<=a||z>len(b){panic("different bounded lexical region")}
+		return span{a,z,digest(b[a:z])}
+	}
+	var root *ast.FuncDecl
+	for _,d:=range f.Decls{
+		fn,ok:=d.(*ast.FuncDecl)
+		if !ok||fn.Name.Name!=os.Args[3]||fn.Recv==nil||len(fn.Recv.List)!=1{continue}
+		star,ok:=ast.Unparen(fn.Recv.List[0].Type).(*ast.StarExpr);if !ok{continue}
+		id,ok:=ast.Unparen(star.X).(*ast.Ident);if !ok||id.Name!=os.Args[2]{continue}
+		if root!=nil||fn.Body==nil{panic("different exact named receiver method")}
+		root=fn
+	}
+	if root==nil{panic("missing exact original receiver method")}
+	out:=report{Schema:"rg-original-lexical-closure-call-ancestry/v1",Root:get(root),Body:get(root.Body),SourceSHA256:digest(b),Closures:[]closure{},Calls:[]callRow{}}
+	stack:=[]ast.Node{};path:=[]int{}
+	ast.Inspect(root.Body,func(n ast.Node)bool{
+		if n==nil{
+			if len(stack)==0{panic("different lexical source ancestry")}
+			if _,ok:=stack[len(stack)-1].(*ast.FuncLit);ok{path=path[:len(path)-1]}
+			stack=stack[:len(stack)-1];return true
+		}
+		var parent ast.Node
+		if len(stack)!=0{parent=stack[len(stack)-1]}
+		stack=append(stack,n)
+		if lit,ok:=n.(*ast.FuncLit);ok{
+			if len(out.Closures)>=128{panic("different bounded lexical closure census")}
+			row:=closure{ID:len(out.Closures)+1,Depth:len(path)+1,Source:get(lit),Type:get(lit.Type),Body:get(lit.Body)}
+			if len(path)>0{row.Parent=path[len(path)-1]}
+			if a,ok:=parent.(*ast.AssignStmt);ok&&len(a.Lhs)==len(a.Rhs){
+				for j,x:=range a.Rhs{if x==lit{if id,ok:=a.Lhs[j].(*ast.Ident);ok{s:=get(id);row.Binding=id.Name;row.BindingSource=&s;row.BindingToken=a.Tok.String()}}}
+			}
+			out.Closures=append(out.Closures,row);path=append(path,row.ID)
+		}
+		if c,ok:=n.(*ast.CallExpr);ok{
+			if len(out.Calls)>=2048{panic("different bounded lexical call census")}
+			invocation:="call"
+			switch p:=parent.(type){
+			case *ast.GoStmt:if p.Call==c{invocation="go"}
+			case *ast.DeferStmt:if p.Call==c{invocation="defer"}
+			}
+			out.Calls=append(out.Calls,callRow{Source:get(c),ClosurePath:append([]int{},path...),Invocation:invocation})
+		}
+		return true
+	})
+	if len(stack)!=0||len(path)!=0{panic("different completed lexical source ancestry")}
+	if e:=json.NewEncoder(os.Stdout).Encode(out);e!=nil{panic(fmt.Errorf("source receipt: %w",e))}
+}

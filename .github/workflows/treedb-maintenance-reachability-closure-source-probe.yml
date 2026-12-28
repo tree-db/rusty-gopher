@@ -1,0 +1,121 @@
+name: Fresh pinned original maintenance reachability closure checked source
+on:
+  pull_request:
+    paths:
+      - '.github/workflows/treedb-maintenance-reachability-closure-source-probe.yml'
+      - 'scripts/verify/qualify-treedb-maintenance-reachability-closure-source.py'
+      - 'testdata/typed_ir/treedb_maintenance_reachability_closure_lexical_parser.go.txt'
+permissions:
+  contents: read
+concurrency:
+  group: maintenance-reachability-closure-source-${{ github.event.pull_request.number }}
+  cancel-in-progress: false
+jobs:
+  original-maintenance-reachability-closure-source:
+    name: Optional / fresh pinned original maintenance reachability closure checked source
+    if: ${{ github.head_ref == 'generic/treedb-maintenance-reachability-closure-source' && github.base_ref == 'generic/frozen-maintenance-reachability-closure-source-base-7c405c89' && github.event.pull_request.head.repo.full_name == github.repository }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          persist-credentials: false
+          fetch-depth: 2
+      - name: Authenticate exact parent and new source-only witness
+        shell: bash
+        env:
+          EVENT_HEAD: ${{ github.event.pull_request.head.sha }}
+        run: |
+          set -euo pipefail
+          export GIT_NO_REPLACE_OBJECTS=1
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          test "$(git rev-parse HEAD^1)" = '7c405c89bea057dc5f3cb5a87d7008eaa0211138'
+          test "$(git rev-parse HEAD^1^{tree})" = 'ecc2601887df9b3bf9116cd924590bc81cf268b3'
+          test "$(git rev-parse HEAD^2)" = "$EVENT_HEAD"
+          test "$(git rev-parse HEAD^{tree})" = "$(git rev-parse "$EVENT_HEAD^{tree}")"
+          test "$(git diff --name-only --no-renames HEAD^1 HEAD | LC_ALL=C sort)" = "$(printf '%s\n' 'scripts/verify/qualify-treedb-maintenance-reachability-closure-source.py' 'testdata/typed_ir/treedb_maintenance_reachability_closure_lexical_parser.go.txt' '.github/workflows/treedb-maintenance-reachability-closure-source-probe.yml' | LC_ALL=C sort)"
+          test "$(git hash-object 'scripts/verify/qualify-treedb-maintenance-reachability-closure-source.py')" = 'f8b4a1ea66058db75d6092cddd16bc04baa78b7a'
+          test "$(git hash-object 'testdata/typed_ir/treedb_maintenance_reachability_closure_lexical_parser.go.txt')" = '332ef623e07dddea981a9f2734248299c1cb6515'
+          test -z "$(git status --porcelain=v1 --untracked-files=all)"
+      - uses: ./.github/actions/toolchain
+      - name: Build only the exact diagnostic compiler and independent lexical parser
+        shell: bash
+        env:
+          GOENV: 'off'
+          GOWORK: 'off'
+          GOFLAGS: ''
+          GOEXPERIMENT: ''
+          GOOS: linux
+          GOARCH: amd64
+          GOAMD64: v1
+          GOTOOLCHAIN: local
+          GOTELEMETRY: 'off'
+          CGO_ENABLED: '0'
+          GOPROXY: 'off'
+          GONOPROXY: none
+          GOSUMDB: 'off'
+          GOVCS: '*:off'
+        run: |
+          set -euo pipefail
+          test "$(go env GOVERSION)" = 'go1.26.3'
+          test ! -e "$RUNNER_TEMP/maintenance-reachability-closure-compiler"
+          go build -trimpath -buildvcs=false -o "$RUNNER_TEMP/maintenance-reachability-closure-compiler" .
+          test ! -e "$RUNNER_TEMP/maintenance-closure-lexical-parser.go"
+          cp 'testdata/typed_ir/treedb_maintenance_reachability_closure_lexical_parser.go.txt' "$RUNNER_TEMP/maintenance-closure-lexical-parser.go"
+          cmp 'testdata/typed_ir/treedb_maintenance_reachability_closure_lexical_parser.go.txt' "$RUNNER_TEMP/maintenance-closure-lexical-parser.go"
+          go build -trimpath -buildvcs=false -o "$RUNNER_TEMP/maintenance-closure-lexical-parser" "$RUNNER_TEMP/maintenance-closure-lexical-parser.go"
+          test -z "$(git status --porcelain=v1 --untracked-files=all)"
+      - name: Check out only exact authenticated prior verifier definitions
+        uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          repository: tree-db/rusty-gopher
+          ref: 'eac6834c9358c08c2886d4e8f13318d2c7e769e2'
+          persist-credentials: false
+          fetch-depth: 1
+          path: previous-source-definitions
+      - name: Check out only exact pinned original source
+        uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          repository: tree-db/treedb
+          ref: '2981ed978647a4c197912596e2581eec663cd9fd'
+          persist-credentials: false
+          fetch-depth: 1
+          submodules: false
+          lfs: false
+          path: original-maintenance-reachability-closure-source
+      - name: Observe original closure lexical ancestry and typed root cuts only
+        id: proof
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$(git -C previous-source-definitions rev-parse HEAD)" = 'eac6834c9358c08c2886d4e8f13318d2c7e769e2'
+          test -z "$(git -C previous-source-definitions status --porcelain=v1 --untracked-files=all)"
+          proof="$RUNNER_TEMP/maintenance-reachability-closure-proof"
+          test ! -e "$proof"
+          python3 -IB 'scripts/verify/qualify-treedb-maintenance-reachability-closure-source.py' \
+            --source "$(realpath original-maintenance-reachability-closure-source)" \
+            --compiler "$(realpath "$RUNNER_TEMP/maintenance-reachability-closure-compiler")" \
+            --go "$(realpath "$(command -v go)")" --out "$proof" \
+            --parser "$(realpath "$RUNNER_TEMP/maintenance-closure-lexical-parser")" \
+            --base "$(realpath previous-source-definitions/scripts/verify/qualify-treedb-valuelog-summary-decoder-root-cut-source.py)" \
+            --compiler-parent '7c405c89bea057dc5f3cb5a87d7008eaa0211138'
+          test -f "$proof/RESULT.json"
+          test -f "$proof/LEXICAL-CLOSURES.json"
+      - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f
+        if: always()
+        with:
+          name: original-maintenance-reachability-closure-source-diagnostics
+          retention-days: 14
+          if-no-files-found: warn
+          path: |
+            ${{ runner.temp }}/maintenance-reachability-closure-proof/RESULT.json
+            ${{ runner.temp }}/maintenance-reachability-closure-proof/LEXICAL-CLOSURES.json
+            ${{ runner.temp }}/maintenance-reachability-closure-proof/profile.stdout
+            ${{ runner.temp }}/maintenance-reachability-closure-proof/profile.stderr
+            ${{ runner.temp }}/maintenance-reachability-closure-proof/cache.stdout
+            ${{ runner.temp }}/maintenance-reachability-closure-proof/cache.stderr
+            ${{ runner.temp }}/maintenance-reachability-closure-proof/go-list.stdout
+            ${{ runner.temp }}/maintenance-reachability-closure-proof/go-list.stderr
+            ${{ runner.temp }}/maintenance-reachability-closure-proof/translate.stdout
+            ${{ runner.temp }}/maintenance-reachability-closure-proof/translate.stderr
+            ${{ runner.temp }}/maintenance-reachability-closure-proof/diagnostics.json
