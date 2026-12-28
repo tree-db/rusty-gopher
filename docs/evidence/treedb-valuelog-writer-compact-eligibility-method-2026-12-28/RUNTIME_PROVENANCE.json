@@ -1,0 +1,426 @@
+{
+  "schema": "rg-original-writer-compact-eligibility-method-runtime-provenance/v1",
+  "source_commit": "2981ed978647a4c197912596e2581eec663cd9fd",
+  "qualification": {
+    "pr": 2247,
+    "head": "3bd8c39919f4f63404731f3a7237d56bdfd527fa",
+    "tree": "20cfd1de9f390806ddf69bd65e63861cf7892571",
+    "dedicated_run": 52332935539,
+    "dedicated_job": 161856364150,
+    "dedicated_finished": "2026-12-28T16:06:52.1027845Z",
+    "normal": {
+      "core_a_job": 161856367347,
+      "core_a_tests": 1151,
+      "core_a_skips": 0,
+      "core_a_finished": "2026-12-28T16:13:07.8807510Z",
+      "aggregate_job": 161864013790,
+      "checks_success": 5,
+      "checks_skipped": 7
+    }
+  },
+  "actual": {
+    "status": "PASS",
+    "artifact": {
+      "id": 18064323695,
+      "bytes": 11870,
+      "sha256": "e5c596a585e6d41511a7e7cb2a1593257a650d3b2d24d675a46170d97bc82098",
+      "raw_zip_preserved_in_git": false
+    },
+    "rows": 160,
+    "true_rows": 48,
+    "false_rows": 112,
+    "native_once": true,
+    "rust_go_free": true,
+    "both_rust_preflight": true,
+    "streams": {
+      "native": {
+        "status": 0,
+        "stderr": {
+          "bytes": 0,
+          "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+        },
+        "stdout": {
+          "bytes": 4458,
+          "sha256": "97720f57ae83f86695a69a303095f44dd6165838a017ff05204a3d478114a4c5"
+        }
+      },
+      "debug": {
+        "status": 0,
+        "stderr": {
+          "bytes": 0,
+          "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+        },
+        "stdout": {
+          "bytes": 4458,
+          "sha256": "97720f57ae83f86695a69a303095f44dd6165838a017ff05204a3d478114a4c5"
+        }
+      },
+      "release": {
+        "status": 0,
+        "stderr": {
+          "bytes": 0,
+          "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+        },
+        "stdout": {
+          "bytes": 4458,
+          "sha256": "97720f57ae83f86695a69a303095f44dd6165838a017ff05204a3d478114a4c5"
+        }
+      }
+    },
+    "rust_only_ledger": {
+      "bytes": 6426,
+      "sha256": "d6687c3fc6bd1cc2f6e3598fd6ce9f3db686ecb57b1813cc3fe6b9ec9c4ba5f0"
+    },
+    "actual_reach_counts": {
+      "direct_lexical": 156,
+      "go.func/v1:path/filepath#Base": 54,
+      "go.func/v1:path/filepath#Dir": 54,
+      "go.func/v1:path/filepath#VolumeName": 54,
+      "go.func/v1:strings#HasSuffix": 42,
+      "go.func/v1:strings#LastIndexByte": 60,
+      "go.func/v1:treedb.dev/internal/valuelog#isLeafLogFileID": 156,
+      "metadata_name": 156
+    },
+    "linked_sources": {
+      "byte_lexical.rs": {
+        "bytes": 8584,
+        "sha256": "b9bfc14af7e81c632308ec50125cbd5da5f8074c4afbfc9f0a3746dd86a72448"
+      },
+      "go_callable.rs": {
+        "bytes": 4908,
+        "sha256": "c762a4579af4355b5392d1b4ba2e1aa5988bc5bfdd454cc69955a17d41544a90"
+      },
+      "go_memory.rs": {
+        "bytes": 29410,
+        "sha256": "5257aadd85c53147559d9b7577afa280a0b8da36c96d17300e4ae3cd87154523"
+      },
+      "go_memory_types.rs": {
+        "bytes": 267,
+        "sha256": "1737703a68ecde555a2484402616ee63737ae79f39f7b19ec47211ab96a7d3f8"
+      },
+      "go_root_cut_abi.rs": {
+        "bytes": 186,
+        "sha256": "708311e68c62c61a8c551c0b1db3cbd83f60548c054afdf0dcd0374257540723"
+      },
+      "go_root_observation_abi.rs": {
+        "bytes": 445,
+        "sha256": "fc260486700707c52935ac3b661e90d60ecc1bb1519081da7e5f2c3e3591fe70"
+      },
+      "leaf-compact.rs": {
+        "bytes": 9737,
+        "sha256": "e8374dbf2a30db8e78555edb51304b9534340d0227019aa6dd3f1ad6d6de192d"
+      },
+      "main.rs": {
+        "bytes": 6125,
+        "sha256": "2f1470001289fb265edebfcfd3ba401bfa7f25fb266c52de004314e2648504ff"
+      },
+      "writer-eligibility.rs": {
+        "bytes": 2733,
+        "sha256": "49a08214fe563f61a9f7ae13c54be60386ebf9f556fb5b45e9948742ce3fbfbd"
+      }
+    },
+    "actual_profile_dep_info": {
+      "debug": {
+        "source_count": 9,
+        "dep_info": {
+          "bytes": 3342,
+          "sha256": "4bc8f89f84d466726d3eea4e2f3d3415ba118acf72af97d0327cc975b6cda50e"
+        },
+        "ledger": {
+          "bytes": 6426,
+          "sha256": "d6687c3fc6bd1cc2f6e3598fd6ce9f3db686ecb57b1813cc3fe6b9ec9c4ba5f0"
+        },
+        "rows": 160
+      },
+      "release": {
+        "source_count": 9,
+        "dep_info": {
+          "bytes": 3346,
+          "sha256": "8aa3eb24d48fcf554b0260062edb84091578a9222d31d67e631cdc85ad2fd19d"
+        },
+        "ledger": {
+          "bytes": 6426,
+          "sha256": "d6687c3fc6bd1cc2f6e3598fd6ce9f3db686ecb57b1813cc3fe6b9ec9c4ba5f0"
+        },
+        "rows": 160
+      }
+    },
+    "method_source_controls": {
+      "branch_target": true,
+      "copied_params_argument": true,
+      "copied_params_empty": true,
+      "copied_params_null": true,
+      "opaque_layout": true,
+      "same_type_receiver": true,
+      "wrong_metadata_trait": true
+    },
+    "lexical_source_controls": {
+      "actual_retained_source_receipt": true,
+      "actual_strengthened_source_receipt": true,
+      "copied_commented_expected_access": true,
+      "copied_extra_pc_after_expected_terminator": true,
+      "copied_rehashed_dispatch_refused": true,
+      "copied_rehashed_wrong_slash_constant": true,
+      "copied_stale_volume_store_input": true,
+      "copied_wrong_guarantee": true
+    },
+    "result_bytes": 17976
+  },
+  "generated": {
+    "files": {
+      "go_callable.rs": {
+        "bytes": 4908,
+        "sha256": "c762a4579af4355b5392d1b4ba2e1aa5988bc5bfdd454cc69955a17d41544a90"
+      },
+      "go_memory.rs": {
+        "bytes": 29410,
+        "sha256": "5257aadd85c53147559d9b7577afa280a0b8da36c96d17300e4ae3cd87154523"
+      },
+      "go_memory_types.rs": {
+        "bytes": 267,
+        "sha256": "1737703a68ecde555a2484402616ee63737ae79f39f7b19ec47211ab96a7d3f8"
+      },
+      "go_root_cut_abi.rs": {
+        "bytes": 186,
+        "sha256": "708311e68c62c61a8c551c0b1db3cbd83f60548c054afdf0dcd0374257540723"
+      },
+      "go_root_observation_abi.rs": {
+        "bytes": 445,
+        "sha256": "fc260486700707c52935ac3b661e90d60ecc1bb1519081da7e5f2c3e3591fe70"
+      },
+      "leaf-compact-fragment.json": {
+        "bytes": 53001,
+        "sha256": "be5fc3acffe95fb53449741488383183d95d17a59b141941305b899b43b0cbba"
+      },
+      "leaf-compact.rs": {
+        "bytes": 9737,
+        "sha256": "e8374dbf2a30db8e78555edb51304b9534340d0227019aa6dd3f1ad6d6de192d"
+      },
+      "writer-eligibility-fragment.json": {
+        "bytes": 20929,
+        "sha256": "9531170aeee05b631dcd14aabf66076dba2689d7fe2819916c64bcb56acc9835"
+      },
+      "writer-eligibility.rs": {
+        "bytes": 2733,
+        "sha256": "49a08214fe563f61a9f7ae13c54be60386ebf9f556fb5b45e9948742ce3fbfbd"
+      }
+    },
+    "method_cut_abi": {
+      "direct": {
+        "identity": "go.func/v1:treedb.dev/internal/valuelog#allowsCompactLeafLogPayload",
+        "rust_name": "cut_5",
+        "params": [
+          {
+            "go_type": "uint32",
+            "rust_type": "u32"
+          },
+          {
+            "go_type": "string",
+            "rust_type": "Vec<u8>"
+          }
+        ],
+        "results": [
+          {
+            "go_type": "bool",
+            "rust_type": "bool"
+          }
+        ],
+        "source_declaration_sha256": "ff737db3333c8ec6e93c1fdc3bd5c52b9bdeb7d8d5ebef8852694bff5ee7f44e"
+      },
+      "metadata": {
+        "rust_name": "metadata_name_6",
+        "receiver": {
+          "go_type": "*os.File",
+          "rust_type": "crate::go_memory::Ptr<crate::go_memory_types::Record_102>"
+        },
+        "result": {
+          "go_type": "string",
+          "rust_type": "Vec<u8>"
+        },
+        "pointee_layout_authority": false,
+        "sdk_file": "os/file.go",
+        "sdk_file_sha256": "85a4adcd383c9947d6133b65ccd01e95b68ce1d07b8474b7b7aad8ca9f3b8139",
+        "sdk_declaration_sha256": "864ada6f103e2f3a0e490ea8b4490dde145a1f493e6032a738ebf993182efdc1"
+      }
+    },
+    "lexical_cut_abi": [
+      {
+        "stable_cut_key": "go.func/v1:path/filepath#Base",
+        "rust_name": "cut_g_Base_3d05d6f139fd8f02",
+        "params": [
+          {
+            "go_type": "string",
+            "rust_type": "Vec<u8>"
+          }
+        ],
+        "results": [
+          {
+            "go_type": "string",
+            "rust_type": "Vec<u8>"
+          }
+        ]
+      },
+      {
+        "stable_cut_key": "go.func/v1:path/filepath#Dir",
+        "rust_name": "cut_g_Dir_78626d4972f50bb7",
+        "params": [
+          {
+            "go_type": "string",
+            "rust_type": "Vec<u8>"
+          }
+        ],
+        "results": [
+          {
+            "go_type": "string",
+            "rust_type": "Vec<u8>"
+          }
+        ]
+      },
+      {
+        "stable_cut_key": "go.func/v1:path/filepath#VolumeName",
+        "rust_name": "cut_g_VolumeName_c5fa39302c9412a2",
+        "params": [
+          {
+            "go_type": "string",
+            "rust_type": "Vec<u8>"
+          }
+        ],
+        "results": [
+          {
+            "go_type": "string",
+            "rust_type": "Vec<u8>"
+          }
+        ]
+      },
+      {
+        "stable_cut_key": "go.func/v1:strings#HasSuffix",
+        "rust_name": "cut_g_HasSuffix_7fb03f998f25c936",
+        "params": [
+          {
+            "go_type": "string",
+            "rust_type": "Vec<u8>"
+          },
+          {
+            "go_type": "string",
+            "rust_type": "Vec<u8>"
+          }
+        ],
+        "results": [
+          {
+            "go_type": "bool",
+            "rust_type": "bool"
+          }
+        ]
+      },
+      {
+        "stable_cut_key": "go.func/v1:strings#LastIndexByte",
+        "rust_name": "cut_g_LastIndexByte_30bad9ba470d7245",
+        "params": [
+          {
+            "go_type": "string",
+            "rust_type": "Vec<u8>"
+          },
+          {
+            "go_type": "byte",
+            "rust_type": "u8"
+          }
+        ],
+        "results": [
+          {
+            "go_type": "int",
+            "rust_type": "i64"
+          }
+        ]
+      },
+      {
+        "stable_cut_key": "go.func/v1:treedb.dev/internal/valuelog#isLeafLogFileID",
+        "rust_name": "cut_g_isLeafLogFileID_c738698e31ea4101",
+        "params": [
+          {
+            "go_type": "uint32",
+            "rust_type": "u32"
+          }
+        ],
+        "results": [
+          {
+            "go_type": "bool",
+            "rust_type": "bool"
+          }
+        ]
+      }
+    ],
+    "hand_adapter_source": {
+      "bytes": 8584,
+      "sha256": "b9bfc14af7e81c632308ec50125cbd5da5f8074c4afbfc9f0a3746dd86a72448"
+    },
+    "source_provenance_sha256": "f9e49df1a0ff20abc991dd750882257932cd783c1f6acb8253914f9c2b6b959d"
+  },
+  "original": {
+    "declarations": {
+      "decode_file": {
+        "bytes": 130,
+        "sha256": "d3245e1ca8d89c3cf6a9dfa3d8321aea62814a1515e7aef876927cce292b2b7e"
+      },
+      "decode_segment": {
+        "bytes": 127,
+        "sha256": "9f5d0bb845ed967f3134eb07c14c5cab81a1cbefd60670f635bff2982e8ad309"
+      },
+      "leaf_cut": {
+        "bytes": 115,
+        "sha256": "9b29cb37562e9dd573edca1eeaa6144cd7f617b50643d9dde1a2018c4d5de4de"
+      },
+      "leaf_dir": {
+        "bytes": 49,
+        "sha256": "811c7da498b11f5729f02093c1f533063afbb44fb51a7e488225c06c2495e46b"
+      },
+      "method": {
+        "bytes": 160,
+        "sha256": "19b52f5670a77eec38df3ff361d71701dd8686a031eecdc4d95f70d0baafc3fe"
+      },
+      "page_mask": {
+        "bytes": 44,
+        "sha256": "1f0f85ada3a3db15a025008713b624b946ad902d18d0f324ed8eb6950822badc"
+      },
+      "page_segment": {
+        "bytes": 77,
+        "sha256": "4686a7202937acda2781e73736f7d5c46d22f8c3d30ca3a50a97ccb45fe54ce6"
+      },
+      "root": {
+        "bytes": 1308,
+        "sha256": "ff737db3333c8ec6e93c1fdc3bd5c52b9bdeb7d8d5ebef8852694bff5ee7f44e"
+      },
+      "segment_constants": {
+        "bytes": 235,
+        "sha256": "562810c84ec236ee995a0a7398b8098f9b76ae595357017e124af230115981f8"
+      }
+    },
+    "selected_sdk": {
+      "internal/bytealg/lastindexbyte_generic.go": "632273eb2537352d9c14c6f37bf531bf95ff98431e212a24ce3777f436331c2d",
+      "internal/filepathlite/path.go": "dd1a0138328d6353d089d6ba8e04905d9e951bedfef1b85913c64de2ca2fd223",
+      "internal/filepathlite/path_unix.go": "91b9b7d3719089cf1d6decc8cae667fe7ee32230b43d567def169d0ff66505af",
+      "os/file.go": "85a4adcd383c9947d6133b65ccd01e95b68ce1d07b8474b7b7aad8ca9f3b8139",
+      "os/path_unix.go": "8a5d4913c2ffd085b54df516e983916ac56c660de9123c0877d57788267861c1",
+      "path/filepath/path.go": "eb7d1ddb99b53810f008faf096d15cdcb28ae04c66024345fcfcd0b08397d93a",
+      "strings/strings.go": "ba9478be775d11b6956c828ebf870a8f8e7b7318ee382834f1e741f02d1336ef"
+    }
+  },
+  "scope": {
+    "unchanged_original_writer_method": true,
+    "original_lexical_helper": true,
+    "opaque_Name_caller_owned": true,
+    "projected_writer_fields": [
+      "f",
+      "fileID"
+    ],
+    "native_test_owned_anonymous_pipe_name_metadata_only": true,
+    "full_writer_executed": false,
+    "storage_or_db_executed": false,
+    "persistent_data_read_or_written": false,
+    "crypto_exercised": false,
+    "source_compiler_replayed": false,
+    "whole_application_startup": false,
+    "linux_nonempty_volume_branch_exercised": false,
+    "raw_transcripts_vendor_binaries_not_preserved": true,
+    "distinct_test_tokens_with_same_names": true
+  }
+}
