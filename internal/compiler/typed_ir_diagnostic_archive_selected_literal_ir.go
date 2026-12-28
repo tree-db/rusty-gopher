@@ -77,13 +77,15 @@ type typedIRSelectedLiteralIRReport struct{
     ProviderAuthority bool `json:"provider_authority"`
     EmissionAuthority bool `json:"emission_authority"`
     RuntimeAuthority bool `json:"runtime_authority"`
+    Fragment *typedIRSelectedLiteralFragmentReceipt `json:"fragment,omitempty"`
 }
 func typedIRArchiveSelectedLiteralLocalIR(l *typedIRLoader,root *typedIRArchiveFocusDecl,lit *ast.FuncLit,focus *typedIRArchiveDiagnosticFocusedCalls,
-    cutRefs map[string]*typedIRArchiveFocusDecl,budget *typedIRArchiveFocusBudget)(out *typedIRSelectedLiteralIRReport){
+    cutRefs map[string]*typedIRArchiveFocusDecl,budget *typedIRArchiveFocusBudget,contexts ...*typedIRSelectedLiteralFragmentContext)(out *typedIRSelectedLiteralIRReport){
     out=&typedIRSelectedLiteralIRReport{Schema:"go2rust-archive-selected-literal-local-ir/v1",Status:"refused"}
     if root!=nil{out.Root=root.row.ID}
     var sealedFrame *typedIRSelectedLiteralFrameReceipt
     fail:=func(reason string)*typedIRSelectedLiteralIRReport{return &typedIRSelectedLiteralIRReport{Schema:out.Schema,Status:"refused",Root:out.Root,SelectedLiteral:out.SelectedLiteral,Failure:reason,Frame:sealedFrame}}
+    if len(contexts)>1{return fail("multiple selected lexical fragment contexts")}
     stage:="selected literal source"
     defer func(){if x:=recover();x!=nil{if e,ok:=x.(irLowerFailure);ok{out=fail(stage+": "+e.Error())}else{out=fail(stage+": independent selected literal diagnostic interrupted")}}}()
     if l==nil||l.c==nil||l.c.fs==nil||l.sizes==nil||root==nil||root.owner==nil||root.owner.Info==nil||root.origin==nil||root.decl==nil||root.decl.Body==nil||lit==nil||lit.Body==nil||focus==nil||budget==nil||
@@ -269,6 +271,7 @@ func typedIRArchiveSelectedLiteralLocalIR(l *typedIRLoader,root *typedIRArchiveF
     if e=verifyTypedIR(p);e!=nil{return fail(stage+" verify: "+e.Error())}
     if len(p.Functions)!=1||p.Functions[0]!=f||p.Entry!=0||len(p.InitPackages)!=0||p.Packages[1].InitFunction!=0||len(p.Types)>4097||len(p.Symbols)>8193||len(q.closures)!=len(chain)||typedIRFocusedLocalExtent(f)!=nil{return fail("different bounded verified isolated lexical frame")}
     result,e:=typedIRArchiveSelectedLiteralReportIR(p,b,f,root,selected,wanted,wantedSites,budget,out,frame);if e!=nil{return fail(e.Error())}
+    if len(contexts)==1{result.Fragment=typedIRObserveSelectedLiteralFragment(contexts[0],l,p,b,f,root,lit,selected,wanted,wantedSites,budget,result)}
     return result
 }
 

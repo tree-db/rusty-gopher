@@ -40,6 +40,7 @@ type typedIRArchiveDiagnosticFocusedCalls struct {
     CompleteSelectedLiteralCutCensus bool `json:"complete_selected_literal_cut_census,omitempty"`
     SelectedLiteral *typedIRArchiveLiteralCaptureReport `json:"selected_literal,omitempty"`
     SelectedLiteralLocalIRRequested bool `json:"selected_literal_local_ir_requested,omitempty"`
+    SelectedLiteralFragmentRequested bool `json:"selected_literal_fragment_requested,omitempty"`
     SelectedLiteralLocalIR *typedIRSelectedLiteralIRReport `json:"selected_literal_local_ir,omitempty"`
     SparseIndex *typedIRArchiveSparseFocusWork `json:"sparse_selected_index,omitempty"`
     CutDeclarations []typedIRArchiveDiagnosticSourceDeclaration `json:"cut_declarations,omitempty"`
@@ -96,7 +97,7 @@ func typedIRArchiveDiagnosticFocusCalls(l *typedIRLoader,rows map[string]typedIR
     cutsOnly,cutIR,cutFragment:=route.RootCutsOnly||route.RootCutLocalIR,route.RootCutLocalIR,route.RootCutFragment
     makeReport:=func()*typedIRArchiveDiagnosticFocusedCalls{
         return &typedIRArchiveDiagnosticFocusedCalls{Schema:"go2rust-archive-diagnostic-focused-source-calls/v1",
-            Root:root,Status:"incomplete",SelectedLiteralOffset:route.ClosureOffset,SelectedLiteralLocalIRRequested:route.ClosureLocalIR,LocalBodyRequested:localBody,LocalFragmentRequested:fragment,RootCutLocalIRRequested:cutIR,RootCutFragmentRequested:cutFragment,RootCutsOnly:cutsOnly,Bodies:[]typedIRArchiveDiagnosticSourceDeclaration{},Sites:[]typedIRArchiveDiagnosticFocusedCall{}}
+            Root:root,Status:"incomplete",SelectedLiteralOffset:route.ClosureOffset,SelectedLiteralLocalIRRequested:route.ClosureLocalIR,SelectedLiteralFragmentRequested:route.ClosureFragmentProfile!="",LocalBodyRequested:localBody,LocalFragmentRequested:fragment,RootCutLocalIRRequested:cutIR,RootCutFragmentRequested:cutFragment,RootCutsOnly:cutsOnly,Bodies:[]typedIRArchiveDiagnosticSourceDeclaration{},Sites:[]typedIRArchiveDiagnosticFocusedCall{}}
     }
     out=makeReport()
     var checkedLiteral *typedIRArchiveLiteralCaptureReport
@@ -123,6 +124,7 @@ func typedIRArchiveDiagnosticFocusCalls(l *typedIRLoader,rows map[string]typedIR
     if len(routes)>1{return fail("incomplete","multiple private focus routes")}
     if route.RootCutsOnly&&route.RootCutLocalIR{return fail("incomplete","multiple root cut report modes")}
     if route.ClosureLocalIR&&route.ClosureOffset==""{return fail("incomplete","selected literal local IR requires explicit lexical source")}
+    if route.ClosureFragmentProfile!=""&&(!route.ClosureLocalIR||route.ClosureFragmentProfile!=heapMode||route.closureProfile==nil){return fail("incomplete","selected literal fragment requires explicit verified heap leaf route")}
     literalOffset:=-1
     if route.ClosureOffset!=""{
         n,ok:=typedIRArchiveLiteralOffset(route.ClosureOffset)
@@ -358,7 +360,12 @@ func typedIRArchiveDiagnosticFocusCalls(l *typedIRLoader,rows map[string]typedIR
         if literalOffset>=0{
             if checkedLiteral==nil{return fail("incomplete","missing selected lexical source receipt")}
             out.Status="complete_selected_literal_cut_census";out.CompleteSelectedLiteralCutCensus=true
-            if route.ClosureLocalIR{out.SelectedLiteralLocalIR=typedIRArchiveSelectedLiteralLocalIR(l,start,selectedLiteralNode,out,cutRefs,budget)}
+            if route.ClosureLocalIR{
+                if route.ClosureFragmentProfile!=""{
+                    ctx:=&typedIRSelectedLiteralFragmentContext{mode:route.ClosureFragmentProfile,profile:*route.closureProfile,sparse:sparse,focus:out,entries:entries,physical:physical}
+                    out.SelectedLiteralLocalIR=typedIRArchiveSelectedLiteralLocalIR(l,start,selectedLiteralNode,out,cutRefs,budget,ctx)
+                }else{out.SelectedLiteralLocalIR=typedIRArchiveSelectedLiteralLocalIR(l,start,selectedLiteralNode,out,cutRefs,budget)}
+            }
         }else{out.Status="complete_root_cut_census";out.CompleteRootCutCensus=true}
         if cutIR{out.RootCutLocalIR=typedIRArchiveDiagnosticRootCutLocalIR(l,entries,physical,start,idx,out,cutRefs,budget,cutFragment)}
         copyBudget(out)
