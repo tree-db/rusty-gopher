@@ -219,7 +219,7 @@ def verify_compose_ir(ir,plan,source_sites,decls):
     return {"cases":len(case_rows),"cuts":len(cut_rows),"reads":len(read_rows),"operations":len(rows),"blocks":len(terms),"cut_identity":cut_identity}
 
 
-def verify_compose_fragment(ir,physical,decls):
+def verify_compose_fragment(ir,physical,decls,report):
     outer=ir["fragment"]
     need(outer["status"]=="fragment_rendered" and not outer.get("failure"),"different actual emitted compose fragment outcome")
     frag=outer["receipt"];switch=ir["read_only_scalar_switch"]
@@ -232,7 +232,7 @@ def verify_compose_fragment(ir,physical,decls):
         frag["results"]==[{"go_type":"uint64","rust_type":"u64"}],"different exact compose private ABI/authority/structural receipt")
     symbols={};abi={};names={}
     for cut in frag["cuts"]:
-        key=cut["key"];decl=decls[key];fn=decl["function"];width=next(w for w,n in BE_NAMES.items() if n==fn)
+        key=cut["stable_cut_key"];decl=decls[key];fn=decl["function"];width=next(w for w,n in BE_NAMES.items() if n==fn)
         expected="cut_g_"+fn+"_"+sha(key.encode())[:16]
         need(key not in abi and cut["declaration"]==decl and cut["rust_name"]==expected and cut["needs_independent_implementation"] is True and
             (cut["symbol"],cut["instance"])==physical["cut_identity"][key] and cut["calls"]==({16:4,32:4,64:1}[width]) and
@@ -291,17 +291,35 @@ def verify_compose_fragment(ir,physical,decls):
         else:raise ProbeError("different original compose terminator")
         expected.append("}")
     expected+=['_ => unreachable!("invalid Go IR program counter"),',"}","}","}"]
-    def verify(raw,digest):
+    def record_mismatch(stage,actual,expected):
+        at=next((i for i,(a,b) in enumerate(zip(actual,expected)) if a!=b),min(len(actual),len(expected)))
+        def public_row(row):
+            # Public emitted Rust only; unexpected paths/control bytes or
+            # excessively long lines remain digest-only.
+            if len(row)<=256 and re.fullmatch(r"[A-Za-z0-9_ :;<>,.(){}\[\]!?=+*&|%^-]*",row):return row
+            return {"omitted":True,"bytes":len(row.encode()),"sha256":sha(row.encode())}
+        detail={"substage":stage,"first_row":at,"actual_rows":len(actual),"expected_rows":len(expected)}
+        if at<len(actual):detail["actual"]=public_row(actual[at])
+        if at<len(expected):detail["expected"]=public_row(expected[at])
+        report["public_renderer_mismatch"]=detail
+    def verify(raw,digest,diagnose=False):
         need(isinstance(raw,str) and 0<len(raw.encode())<=131072 and sha(raw.encode())==digest and all(c in "\n\t" or 32<=ord(c)<=126 for c in raw),"different exact ASCII/LF generated compose source")
         lines=[row.strip(" \t") for row in raw.split("\n") if row.strip(" \t")]
+        if diagnose and (not lines or lines[0]!=signature):record_mismatch("signature",lines[:1],[signature])
         need(lines[0]==signature and lines.count(expected[0])==1,"different exact compose generated signature")
         at=lines.index(expected[0]);pre=lines[1:at]
+        if diagnose and pre[:len(formal_pre)]!=formal_pre:record_mismatch("formal_prelude",pre[:len(formal_pre)],formal_pre)
         need(pre[:len(formal_pre)]==formal_pre,"different exact compose generated formal prelude")
         pre=pre[len(formal_pre):]
-        need(len(pre)==len(value_pre)+1 and re.fullmatch(r"let mut v_[1-9][0-9]*_g_: crate::go_memory::Place<u64> = crate::go_memory::Place::new\(0\);",pre[0]) is not None and
+        slot_pattern=r"let mut v_[1-9][0-9]*_g_: crate::go_memory::Place<u64> = crate::go_memory::Place::new\(0\);"
+        if diagnose:
+            if len(pre)!=len(value_pre)+1 or not pre or re.fullmatch(slot_pattern,pre[0]) is None:record_mismatch("result_value_prelude",pre,[slot_pattern]+value_pre)
+            elif pre[1:]!=value_pre:record_mismatch("value_prelude",pre[1:],value_pre)
+            elif lines[at:]!=expected:record_mismatch("dispatcher",lines[at:],expected)
+        need(len(pre)==len(value_pre)+1 and re.fullmatch(slot_pattern,pre[0]) is not None and
             pre[1:]==value_pre and lines[at:]==expected,"different complete independently reconstructed ordinary compose dispatcher")
         need(set(re.findall(r"crate::([A-Za-z0-9_]+)::",raw))=={"go_memory","go_root_observation_abi"},"different exact compose renderer runtime modules")
-    raw=frag["rust_fragment"];verify(raw,frag["rust_sha256"])
+    raw=frag["rust_fragment"];verify(raw,frag["rust_sha256"],diagnose=True)
     first_case=ir["read_only_scalar_switch"]["cases"][0];t=terms[first_case["probe"]]
     before=f"pc = if t_{t['inputs'][0]} {{ {t['targets'][0]} }} else {{ {t['targets'][1]} }};"
     after=f"pc = if t_{t['inputs'][0]} {{ {t['targets'][1]} }} else {{ {t['targets'][0]} }};"
@@ -413,7 +431,7 @@ def observe_compose(diagnostics,reject,selection,receipt,report,source):
         need(local["fragment"].get("failure") and not local["fragment"].get("receipt"),"refused compose fragment invented Rust")
         report["fragment_status"]="refused";report["fragment_reason"]=safe_reason(local["fragment"]["failure"])
         raise ProbeError("actual original compose fragment refused")
-    assets,symbol,names=verify_compose_fragment(local,data,decls)
+    assets,symbol,names=verify_compose_fragment(local,data,decls,report)
     need(sha(physical(diagnostics).read_bytes())==digest,"changed exact actual compose private diagnostic before retained source")
     report["fragment_status"]="fragment_rendered";report["public_compose_source"]={name:{"bytes":len(raw),"sha256":sha(raw)} for name,raw in sorted(assets.items())}
     return assets,symbol,names
