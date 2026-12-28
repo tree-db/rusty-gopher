@@ -1,0 +1,170 @@
+#!/usr/bin/env python3
+"""Repeat actual selected original Node traversal source observation after neutral callback proof.
+Publish only checked source receipt and exact zero-row local refusal, not raw diagnostics or stderr.
+"""
+import copy
+import hashlib
+import json
+from pathlib import Path
+import subprocess
+import sys
+
+HERE=Path(__file__).resolve(strict=True).parent
+PREVIOUS="qualify-treedb-node-foreach-leaf-value-ptr-source.py"
+PREVIOUS_BLOB="5ad657d8d49f1315dc6d7fcd786e529c72b5ca7a"
+PARENT="848f0fb84640e495370ac544818c74ad931a73dc"
+ROOT="go.method/v1:treedb.dev/internal/node#Node.ForEachLeafValuePtr"
+CORE_KEYS={"schema","root","status","failure","declaration","startup_expanded","emission_authority","provider_authority","type_rows","blocks","instructions","values","places","operations","calls","fields","formal_rows","value_rows","place_rows","instruction_rows","returns"}
+COUNTS=("type_rows","blocks","instructions","values","places")
+PAYLOAD=("operations","calls","fields","formal_rows","value_rows","place_rows","instruction_rows","returns")
+OPTIONAL=("slice_element_alias","read_indexes","error_reads","receiver_descriptor","readonly_metadata","scalar_global_reads","slice_argument_views","entry","terminator_rows","caller_callback_calls","fragment")
+def sha(raw):return hashlib.sha256(raw).hexdigest()
+def blob(raw):return hashlib.sha1(b"blob "+str(len(raw)).encode()+b"\0"+raw).hexdigest()
+def pin(raw):return {"bytes":len(raw),"sha256":sha(raw)}
+def canonical(value):return json.dumps(value,sort_keys=True,separators=(",",":"),ensure_ascii=False).encode()
+def require(ok,why):
+    if not ok:raise RuntimeError(why)
+def strict_refusal(ir):
+    require(isinstance(ir,dict) and set(ir)==CORE_KEYS and ir["schema"]=="go2rust-archive-diagnostic-root-cut-local-ir/v1" and ir["root"]==ROOT and ir["status"]=="refused" and
+            isinstance(ir["failure"],str) and 0<len(ir["failure"])<=4096 and all(ir[k] is False for k in ("startup_expanded","emission_authority","provider_authority")) and
+            all(type(ir[k]) is int and ir[k]==0 for k in COUNTS) and all(ir[k] is None for k in PAYLOAD),
+            "different exact closed zero-row Node traversal refusal payload")
+    return True
+
+SAFE_REASONS={
+    "focused root-cut method source: unproved root source control or callback",
+    "focused root-cut method source: unproved dynamic/opaque root call effect",
+    "focused root-cut method source: unproved root nonlocal variable",
+    "focused root-cut method source: exact selected caller callback record source owner",
+    "focused root-cut method source: different exact caller callback source site",
+    "focused root-cut method physical IR: unproved physical caller callback storage census",
+    "focused root-cut method source: unproved root caller callback: bounded checked source node extent",
+    "focused root-cut method source: unproved root caller callback: callback error result must be directly returned or exactly nil-guarded",
+    "focused root-cut method source: unproved root caller callback: callback local error escapes exact guard/return",
+    "focused root-cut method source: unproved root caller callback: caller callback channel receive is not admitted",
+    "focused root-cut method source: unproved root caller callback: caller callback formal reassignment, alias or escape",
+    "focused root-cut method source: unproved root caller callback: complete callback guarded error source uses",
+    "focused root-cut method source: unproved root caller callback: complete used caller-owned callback formal roster",
+    "focused root-cut method source: unproved root caller callback: different exact checked root formal declaration",
+    "focused root-cut method source: unproved root caller callback: different source callback call signature/result",
+    "focused root-cut method source: unproved root caller callback: exact callback error result return",
+    "focused root-cut method source: unproved root caller callback: exact callback guarded canonical error result",
+    "focused root-cut method source: unproved root caller callback: exact callback guarded error definition",
+    "focused root-cut method source: unproved root caller callback: exact callback nil error guard",
+    "focused root-cut method source: unproved root caller callback: exact callback nil guard and return source",
+    "focused root-cut method source: unproved root caller callback: exact callback returned guarded error identity",
+    "focused root-cut method source: unproved root caller callback: exact checked callback record operand slot",
+    "focused root-cut method source: unproved root caller callback: exact checked indirect caller formal only",
+    "focused root-cut method source: unproved root caller callback: exact unnamed canonical error root result",
+    "focused root-cut method source: unproved root caller callback: missing exact caller-owned function formal",
+    "focused root-cut method source: unproved root caller callback: one concrete record to canonical error callback signature",
+    "focused root-cut method physical IR: unproved physical caller callback: exact actual checked indirect graph binding",
+    "focused root-cut method physical IR: unproved physical caller callback: exact callback false continuation and true return arm",
+    "focused root-cut method physical IR: unproved physical caller callback: exact callback false join",
+    "focused root-cut method physical IR: unproved physical caller callback: exact callback false lexical continuation/CFG predecessors",
+    "focused root-cut method physical IR: unproved physical caller callback: exact callback guard arms",
+    "focused root-cut method physical IR: unproved physical caller callback: exact callback guarded local error slot/setup",
+    "focused root-cut method physical IR: unproved physical caller callback: exact canonical callback argument local/formal slot",
+    "focused root-cut method physical IR: unproved physical caller callback: exact canonical caller callback formal slot",
+    "focused root-cut method physical IR: unproved physical caller callback: exact checked callback record operand sample/order",
+    "focused root-cut method physical IR: unproved physical caller callback: exact directly returned callback error",
+    "focused root-cut method physical IR: unproved physical caller callback: exact immediate callback error declaration and sole initialized store",
+    "focused root-cut method physical IR: unproved physical caller callback: exact nonnil callback guard predicate and branch",
+    "focused root-cut method physical IR: unproved physical caller callback: exact ordinary indirect callback instruction/signature",
+    "focused root-cut method physical IR: unproved physical caller callback: exact returned sampled guarded callback error",
+    "focused root-cut method physical IR: unproved physical caller callback: exact sampled caller callback formal before arguments",
+    "focused root-cut method physical IR: unproved physical caller callback: exact sampled initialized callback guard error",
+    "focused root-cut method physical IR: unproved physical caller callback: exact sole caller callback sample, operand and error result uses",
+    "focused root-cut method physical IR: unproved physical caller callback: unproved callback guard lexical continuation",
+}
+def public_reason(value):
+    if not isinstance(value,str):return None
+    # Only fixed checked source/physical diagnostic vocabulary, never raw
+    # stderr, package paths, URLs, filesystem paths, command lines or source.
+    if value in SAFE_REASONS:
+        return value
+    return {**pin(value.encode()),"omitted":True}
+
+def public_summary(report,out):
+    raw=(out/"RESULT.json").read_bytes()
+    known={"original_node_foreach_leaf_value_ptr_actual_method_local_ir_attempt_no_emission","original_node_foreach_leaf_value_ptr_actual_method_local_ir_attempt_source_boundary"}
+    outcome=report.get("outcome")
+    summary={"schema":"rg-original-node-foreach-leaf-value-ptr-callback-retry-public/v1",
+             "compiler_parent":PARENT,"raw_private_result":pin(raw),"native_executed":False,"rust_executed":False,"emission_authority":False,
+             "outcome":outcome if outcome in known else "unverified_source_observation"}
+    a=report.get("archive_admission")
+    f=a.get("focused_source_calls") if isinstance(a,dict) else None
+    if outcome in known and isinstance(f,dict):
+        summary.update({"selected_source":{"packages":a.get("diagnostic_typechecked_packages"),"declarations":a.get("diagnostic_checked_declarations"),"complete":a.get("diagnostic_roster_complete")},
+                        "focused_source_complete":f["complete"],"method_local_ir_status":f["method_local_ir_status"],
+                        "local_ir_independently_verified":False,"exact_first_boundary":public_reason(f.get("exact_first_boundary"))})
+        if f["complete"]:
+            require(len(f["source_calls"])==31 and len(f["direct_cuts"])==13,"different exact prior checked source census")
+            summary["source_receipt"]={k:f[k] for k in ("root","source_root","direct_cuts","source_calls","call_counts","callback_source","receipt_controls","provider_authority","execution_authority","emission_authority","layout_authority")}
+            ir=f["method_local_ir"]
+            if f["method_local_ir_status"]=="refused":
+                strict_refusal(ir)
+                sanitized=dict(ir);sanitized["failure"]=public_reason(ir["failure"])
+                summary["zero_row_local_ir"]=sanitized
+            else:
+                require(f["method_local_ir_status"]=="local_ir_checked" and not ir.get("fragment"),"different unverified actual private local IR observation")
+                summary["unverified_local_ir_digest"]=pin(canonical(ir))
+        else:
+            require(f["method_local_ir_status"]=="source_boundary" and not f.get("method_local_ir"),"different incomplete source observation")
+        data=canonical(summary)+b"\n"
+        with (out/"PUBLIC_RESULT.json").open("xb") as handle:handle.write(data)
+    # No raw stderr or unverified result/diagnostic payload reaches logs.
+    print(json.dumps({k:summary[k] for k in ("schema","compiler_parent","raw_private_result","outcome","native_executed","rust_executed","emission_authority")}|{
+          "focused_source_complete":summary.get("focused_source_complete"),"method_local_ir_status":summary.get("method_local_ir_status"),
+          "exact_first_boundary":summary.get("exact_first_boundary"),"public_result":pin((out/"PUBLIC_RESULT.json").read_bytes()) if (out/"PUBLIC_RESULT.json").is_file() else None},sort_keys=True),flush=True)
+
+def main():
+    path=HERE/PREVIOUS
+    require(path.resolve(strict=True)==path and path.is_file() and not path.is_symlink(),"different actual prior Node source verifier")
+    raw=path.read_bytes()
+    tracked=subprocess.run(["git","--no-replace-objects","-C",str(HERE.parents[1]),"rev-parse","HEAD:scripts/verify/"+PREVIOUS],stdin=subprocess.DEVNULL,stdout=subprocess.PIPE,stderr=subprocess.PIPE,check=False)
+    require(blob(raw)==PREVIOUS_BLOB and tracked.returncode==0 and not tracked.stderr and tracked.stdout.strip().decode()==PREVIOUS_BLOB,"different exact prior source witness bytes")
+    text=raw.decode()
+    # Replace only its exact authenticated base source-verifier finally
+    # publication seam, before definitions-only execution. The prior
+    # source census and compiler route are otherwise unchanged.
+    old='    scope={"__file__":str(path),"__name__":"retained_source_diagnostic_definitions"}\n    exec(compile(text,str(path),"exec"),scope,scope)'
+    new='''    start=text.index('        selection = report.get("selection") or {}')
+    end=text.index('\\n\\n\\nif __name__ == "__main__":',start)
+    require(text.count('        selection = report.get("selection") or {}')==1 and text.count('\\n\\n\\nif __name__ == "__main__":')==1,"different exact prior private result publication seam")
+    text=text[:start]+"        public_summary(report,out)\\n"+text[end:]
+    scope={"__file__":str(path),"__name__":"retained_source_diagnostic_definitions","public_summary":public_summary}
+    exec(compile(text,str(path),"exec"),scope,scope)'''
+    require(text.count(old)==1,"different exact prior source witness specialization seam")
+    text=text.replace(old,new,1)
+    d={"__file__":str(path),"__name__":"retained_node_source_retry_definitions","public_summary":public_summary}
+    exec(compile(text,str(path),"exec"),d,d)
+    d["PARENT"]=PARENT
+    old_matcher=d["matcher"]
+    def matcher(ns,checked,receipt,source,pins):
+        actual=old_matcher(ns,checked,receipt,source,pins)
+        if actual.get("complete") is True:
+            def prior_source(q):
+                raw=canonical({k:q[k] for k in ("source_root","direct_cuts","source_calls")})
+                require(pin(raw)=={"bytes":23126,"sha256":"87417f926ecde2139b6e22be30d841e8b1e9b22cc2d75ddb58b34d0caa5cb034"},
+                        "different exact prior actual checked Node source site/declaration roster")
+            prior_source(actual)
+            changed=copy.deepcopy(actual);changed["source_calls"][0]["site"]["selection"]=[100000]
+            try:prior_source(changed)
+            except RuntimeError as e:require(str(e)=="different exact prior actual checked Node source site/declaration roster","different copied source selection refusal")
+            else:raise RuntimeError("accepted copied prior checked source selection")
+            actual["receipt_controls"]["strict_prior_source_selection"]=True
+        if actual.get("method_local_ir_status")!="refused":return actual
+        ir=actual["method_local_ir"]
+        strict_refusal(ir)
+        for key in OPTIONAL:
+            for suffix,value in (("empty",[]),("nonempty",[{"unproved":True}])):
+                bad=copy.deepcopy(ir);bad[key]=value
+                try:strict_refusal(bad)
+                except RuntimeError as e:require(str(e)=="different exact closed zero-row Node traversal refusal payload","different copied refusal census")
+                else:raise RuntimeError("accepted copied optional refusal payload")
+                actual["receipt_controls"]["strict_optional_"+key+"_"+suffix]=True
+        return actual
+    d["matcher"]=matcher
+    return d["main"]()
+if __name__=="__main__":sys.exit(main())
