@@ -64,6 +64,9 @@ type typedIRFocusedRootObservationFragmentReceipt struct{
     MutableFormalIndex int `json:"mutable_formal_index"`
     ReadOnlyTuple *typedIRArchiveReadOnlyTupleReceipt `json:"read_only_tuple,omitempty"`
     ReadOnlyScalar *typedIRArchiveReadOnlyScalarReceipt `json:"read_only_scalar,omitempty"`
+    ReadOnlyLexical *typedIRArchiveReadOnlyLexicalReceipt `json:"read_only_lexical,omitempty"`
+    LexicalBounds []typedIRLexicalSafeAccess `json:"lexical_bounds,omitempty"`
+    LexicalContracts []typedIRLexicalCallerContract `json:"lexical_contracts,omitempty"`
     ScalarMethods []typedIRFocusedRootCutScalarABI `json:"scalar_methods,omitempty"`
     CallerErrorSDKSourceSHA256 string `json:"caller_error_sdk_source_sha256,omitempty"`
     CallerError typedIRFocusedMethodFragmentABI `json:"caller_error_abi"`
@@ -113,6 +116,7 @@ type typedIRFocusedRootObservationFragment struct{
     parameterAdded bool
 }
 func(c *typedIRFocusedRootObservationFragment)matches(e irRustEmitter)bool{
+    if c!=nil&&c.source!=nil&&c.source.readOnlyLexical!=nil{return c.matchesLexical(e)}
     if c!=nil&&c.source!=nil&&c.source.readOnlyScalar!=nil{return c.matchesScalar(e)}
     return c!=nil&&c.p!=nil&&c.f!=nil&&c.b!=nil&&c.b.Program==c.p&&c.b.Graph!=nil&&e.p==c.p&&e.fn==c.f&&
         e.focusedRootObservation==c&&e.focusedRootCutFragment==nil&&e.interfaces==nil&&
@@ -127,7 +131,7 @@ func(c *typedIRFocusedRootObservationFragment)matches(e irRustEmitter)bool{
 func(c *typedIRFocusedRootObservationFragment)parameter(e irRustEmitter)(string,error){
     if !c.matches(e)||c.parameterAdded{return "",fmt.Errorf("different exact root observation caller error parameter")}
     c.parameterAdded=true
-    if c.source.readOnlyScalar!=nil{return "",nil}
+    if c.source.readOnlyScalar!=nil||c.source.readOnlyLexical!=nil{return "",nil}
     return typedIRRootObservationCallerError+": crate::go_interface::InterfaceValue",nil
 }
 func(c *typedIRFocusedRootObservationFragment)instruction(e irRustEmitter,i IRInstr)(string,bool,error){
@@ -474,18 +478,19 @@ func typedIREmitFocusedRootObservationFragment(l *typedIRLoader,rows map[string]
     source *typedIRArchiveFocusRootObservationPlan,focus *typedIRArchiveDiagnosticFocusedCalls,cutRefs map[string]*typedIRArchiveFocusDecl,
     proof *typedIRArchiveRootObservationIRReport,profile *typedIRStockProfile,budget *typedIRArchiveFocusBudget)(*typedIRFocusedRootObservationFragmentReceipt,error){
     fail:=func(reason string)(*typedIRFocusedRootObservationFragmentReceipt,error){return nil,fmt.Errorf("unproved private receiverless root observation fragment: %s",reason)}
-    if source!=nil&&source.readOnlyLexical!=nil{return fail("receiverless lexical observation is source/IR only")}
+    lexical:=source!=nil&&source.readOnlyLexical!=nil
     scalar:=source!=nil&&source.readOnlyScalar!=nil
     if l==nil||p==nil||p.Compiler==nil||l.c!=p.Compiler||b==nil||b.Program!=p||b.Graph==nil||f==nil||source==nil||source.root==nil||
         focus==nil||!focus.RootObservationRequested||!focus.RootObservationFragmentRequested||focus.RootCutLocalIRRequested||focus.RootCutFragmentRequested||
         proof==nil||proof.Status!="local_ir_observed"||proof.Fragment!=nil||proof.StartupExpanded||proof.EmissionAuthority||proof.ProviderAuthority||proof.CutImplementationAuthority||
-        profile==nil&&!scalar||budget==nil||p.Entry!=0||len(p.TestRoots)!=0||len(p.InitPackages)!=0||len(p.Packages)!=2||len(p.Files)!=2||
+        profile==nil&&!scalar&&!lexical||budget==nil||p.Entry!=0||len(p.TestRoots)!=0||len(p.InitPackages)!=0||len(p.Packages)!=2||len(p.Files)!=2||
         len(p.Functions)!=1||p.Functions[0]!=f||f.Package!=1||f.File!=1||f.Receiver!=0||f.InitOwner||len(f.Captures)!=0||len(f.CapturedCells)!=0||
         p.manualPlan!=nil||p.archiveSource!=nil||p.externalPlan!=nil||p.StockProfile!=nil||len(p.StockPaths)!=0||p.IntBits!=64||
         p.Packages[1].InitFunction!=0||len(p.Packages[1].InitFuncs)!=0||len(p.Packages[1].Globals)!=0||
         p.Compiler.heapClasses!=""||p.Compiler.heapGoRoot!=""||p.Compiler.heapProfileName!=""||p.Compiler.heapNoInline{
         return fail("different exact receiverless report-only private root")
     }
+    if lexical{return typedIREmitFocusedReadOnlyLexicalFragment(l,rows,entries,physical,p,b,f,source,focus,cutRefs,proof,budget)}
     if scalar{return typedIREmitFocusedReadOnlyScalarFragment(l,rows,entries,physical,p,b,f,source,focus,cutRefs,proof,budget)}
     root:=source.root
     if root.owner==nil||root.owner.Info==nil||root.decl==nil||root.file==nil||root.origin==nil||

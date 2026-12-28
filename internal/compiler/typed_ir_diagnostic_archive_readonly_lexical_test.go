@@ -28,6 +28,8 @@ func Accept(id uint32,name string)bool{
  if vol!=""{name=name[len(vol):]}
  return filepath.Base(filepath.Dir(name))=="hold"&&name!=""
 }
+func UnsafeIndex(id uint32,name string)bool{return checkedID(id)&&name[0]=='x'}
+func UnsafeView(id uint32,name string)bool{return checkedID(id)&&name[:1]=="x"}
 func BadWrite(id uint32,name string)bool{saved=name;return checkedID(id)}
 func BadCall(id uint32,name string)bool{return checkedID(id)&&strings.ToUpper(name)!=""}
 `
@@ -40,7 +42,7 @@ import "example.test/middle"
 func main(){_ = middle.Accept(4,"name")}
 `})
  for _,probe:=range []struct{name string;fragment,admit bool}{
-  {"Accept",false,true},{"Accept",true,true},{"BadWrite",false,false},{"BadCall",false,false},
+  {"Accept",false,true},{"Accept",true,true},{"UnsafeIndex",true,true},{"UnsafeView",true,true},{"BadWrite",false,false},{"BadCall",false,false},
  }{
   label:=probe.name;if probe.fragment{label+="-fragment"}
   t.Run(label,func(t *testing.T){
@@ -71,10 +73,13 @@ func main(){_ = middle.Accept(4,"name")}
    }
    if !focus.CompleteRootCutCensus||len(focus.CutDeclarations)!=1||ir.Status!="local_ir_observed"||ir.ReadOnlyLexical==nil||ir.MutableFormal!=0||
     len(ir.InstructionRows)!=ir.Instructions||len(ir.ValueRows)!=ir.Values||len(ir.PlaceRows)!=ir.Places||len(ir.Terminators)!=ir.Blocks{t.Fatal("different actual independently verified lexical root",ir)}
+   if strings.HasPrefix(probe.name,"Unsafe"){
+    if ir.Fragment==nil||ir.Fragment.Receipt!=nil||!strings.Contains(ir.Fragment.Failure,"unproved private lexical string access bound"){t.Fatal("unsafe string access gained private rendering",ir.Fragment)};return
+   }
    rc:=ir.ReadOnlyLexical
    if len(rc.GuardBlocks)!=4||len(rc.ReturnBlocks)!=2||len(rc.LocalSymbols)!=2||len(rc.StringIndexes)!=1||len(rc.StringViews)!=3||len(rc.ShortCircuit)!=4||len(rc.StockSourceSHA256)!=3{t.Fatal("different actual lexical geometry",rc)}
    if probe.fragment{
-    if ir.Fragment==nil||ir.Fragment.Receipt!=nil||!strings.Contains(ir.Fragment.Failure,"receiverless lexical observation is source/IR only"){t.Fatal("lexical source obtained unexpected emitter authority",ir.Fragment)}
+    if ir.Fragment==nil||ir.Fragment.Status!="fragment_rendered"||ir.Fragment.Receipt==nil||ir.Fragment.Receipt.ReadOnlyLexical==nil||len(ir.Fragment.Receipt.LexicalBounds)!=4{t.Fatal("actual bounded lexical source failed explicit private rendering",ir.Fragment)}
    }else if ir.Fragment!=nil{t.Fatal("unrequested lexical root fragment")}
   })
  }
@@ -190,7 +195,7 @@ func TestTypedIRArchiveReadOnlyLexicalPhysicalControls(t *testing.T){
  if verifyTypedIR(p)!=nil{t.Fatal("restored ordinary checked source")}
  if final,e:=prove();e!=nil||final==nil{t.Fatal("restored actual lexical proof",final,e)}
  frag,e:=typedIREmitFocusedRootObservationFragment(nil,nil,nil,nil,p,binding,f,plan,nil,nil,nil,nil,&typedIRArchiveFocusBudget{})
- if frag!=nil||e==nil||!strings.Contains(e.Error(),"receiverless lexical observation is source/IR only"){t.Fatal("direct private emitter gained lexical authority",frag,e)}
+ if frag!=nil||e==nil||!strings.Contains(e.Error(),"different exact receiverless report-only private root"){t.Fatal("direct private emitter gained lexical authority",frag,e)}
 }
 
 
