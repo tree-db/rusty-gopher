@@ -362,7 +362,10 @@ func(s *typedIRStringIndexProvider) directDeclUsesFor(decl typedIRDeclaration,pe
 // This receipt is only a temporary allowance to reach the existing
 // ordinary dynamic-method discovery pass. It does not own any import,
 // emit a call or classify an unused method as reachable.
-func(s *typedIRStringIndexProvider) deferredMethodUses(pendingCut *types.Func)map[*ast.Ident]*ast.CallExpr{
+func(s *typedIRStringIndexProvider) deferredMethodUses()map[*ast.Ident]*ast.CallExpr{
+    return s.deferredMethodUsesFor(nil)
+}
+func(s *typedIRStringIndexProvider) deferredMethodUsesFor(pendingCut *types.Func)map[*ast.Ident]*ast.CallExpr{
     result:=map[*ast.Ident]*ast.CallExpr{}
     if s==nil||s.program==nil||s.bindings==nil||s.bindings.Program!=s.program||s.bindings.Graph==nil{return result}
     g:=s.bindings.Graph
@@ -497,7 +500,7 @@ func prepareTypedIRStringIndexProvider(q *typedIRInterfacePlanner,b *typedIRInst
             candidate,_:=actual.Scope().Lookup("Cut").(*types.Func)
             if typedIRStringCutSignature(candidate)&&candidate.Pkg()==actual{pendingCut=candidate}
         }
-        deferred=s.deferredMethodUses(pendingCut)
+        deferred=s.deferredMethodUsesFor(pendingCut)
         // Preserve the complete selected-source receipt for the active
         // provider. A provisional Cut must independently authenticate
         // the extended exact SDK source, but never changes s.cut,
