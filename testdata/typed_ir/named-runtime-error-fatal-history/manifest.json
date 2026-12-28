@@ -1,0 +1,29 @@
+{
+  "schema": "rusty-gopher-named-runtime-error-fatal-history/v1",
+  "go": "go1.26.3",
+  "target": "linux/amd64",
+  "rust": "1.93.1",
+  "runtime_GOTRACEBACK": "none",
+  "cases": [
+    {
+      "id": "named-observer-missing",
+      "exit": 2,
+      "source": "package main\nvar observations int\nfunc observe(want string){\n v:=recover()\n if v==nil{panic(\"missing runtime panic\")}\n got:=v.(error).Error()\n if got!=want{panic(\"want: \"+want+\"; have: \"+got)}\n observations++\n println(got)\n}\nfunc quotient(a,b int){println(a/b)}\nfunc trap(a,b int,want string){defer observe(want);quotient(a,b)}\nfunc main(){trap(12,3,\"runtime error: integer divide by zero\");println(\"continued\",observations)}\n",
+      "stderr": "4\npanic: missing runtime panic\n",
+      "source_pin": {
+        "bytes": 426,
+        "sha256": "c73534be2bec80a5db343a82bb446fc48e3406165e944a7cf6e0e0cd1a5e3feb"
+      }
+    },
+    {
+      "id": "named-observer-replaced-runtime-error",
+      "exit": 2,
+      "source": "package main\nvar observations int\nfunc observe(want string){\n v:=recover()\n if v==nil{panic(\"missing runtime panic\")}\n got:=v.(error).Error()\n if got!=want{panic(\"want: \"+want+\"; have: \"+got)}\n observations++\n println(got)\n}\nfunc quotient(a,b int){println(a/b)}\nfunc trap(a,b int,want string){defer observe(want);quotient(a,b)}\nfunc main(){trap(12,0,\"another runtime error\");println(\"continued\",observations)}\n",
+      "stderr": "panic: runtime error: integer divide by zero [recovered]\n\tpanic: want: another runtime error; have: runtime error: integer divide by zero\n",
+      "source_pin": {
+        "bytes": 410,
+        "sha256": "bc7e10e04dc64ca0f70417c50f72cff524974984ce557260c305cc235a963766"
+      }
+    }
+  ]
+}

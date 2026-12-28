@@ -40,6 +40,8 @@ type irRustEmitter struct {
 	panicDeferContext *typedIRPanicDeferContextTransaction // immutable graph proof, one emission only
 	negativeShift *typedIRNegativeShiftPlan // exact active-defer signed-shift language marker scope only
 	recoverPlan *typedIRRecoverPlan // exact bounded void recover observation and direct defer ownership
+	recoverInterfaceEmission *typedIRRecoverInterfaceEmission // fresh private function body transaction only
+	recoverInterfaceBuilds *int // optional count of actual whole-frame proof joins, no authority
 	defaultGlobalAppend *typedIRDefaultGlobalAppendTransaction // exact default SDK profile, one emission only
  archiveLibrary *typedIROwnedArchiveLibraryBinding // explicit private compile-only per-function renderer only
  archiveLibraryClasses []byte // exact stock default table, never global append profile
@@ -100,6 +102,7 @@ func (e irRustEmitter) rustType(id IRTypeID)(string,error){
  if code,handled,err:=typedIROwnedArchiveLibraryNominalType(e.archivedOwnedCarrierBinding(),e.p,id);handled||err!=nil{return code,err}
 	if code,handled,err:=e.testingType(id);handled||err!=nil{return code,err}
 	if e.recoverPlan.observation(e,id){return "crate::go_recover::RecoveryObservation",nil}
+	if e.recoverPlan.recoveryErrorType(e,id){return "crate::go_recover::RecoveryError",nil}
 	if code,handled,err:=e.interfaceType(id);handled||err!=nil{return code,err}
 	if code,handled,err:=e.callableType(id);handled||err!=nil{return code,err}
 	if code,handled,err:=e.seededRandType(id);handled||err!=nil{return code,err}
@@ -144,6 +147,7 @@ func(e irRustEmitter) zero(id IRTypeID)(string,error){
 	if e.focusedRootCutFragment!=nil&&e.focusedRootCutFragment.errorType(e,id){return "crate::go_root_cut_abi::RootCutError::Nil",nil}
 	if code,handled,err:=e.testingZero(id);handled||err!=nil{return code,err}
 	if e.recoverPlan.observation(e,id){return "crate::go_recover::RecoveryObservation::default()",nil}
+	if e.recoverPlan.recoveryErrorType(e,id){return "crate::go_recover::RecoveryError::default()",nil}
 	if code,handled,err:=e.interfaceZero(id);handled||err!=nil{return code,err}
 	if code,handled,err:=e.callableZero(id);handled||err!=nil{return code,err}
 	if code,handled,err:=e.seededRandZero(id);handled||err!=nil{return code,err}
@@ -672,7 +676,11 @@ func(e irRustEmitter) functionWithEmissions(fn *IRFunction,capture *typedIRManua
 }
 
 func(e irRustEmitter) functionWithCapsuleEmissions(fn *IRFunction,capture *typedIRManualInitEmission,external *typedIRExternalCallEmission,capsule *typedIRDependencyCapsuleCallEmission)(string,error){
+	if e.recoverInterfaceEmission!=nil{return "",fmt.Errorf("different nested finite interface recovery emission")}
 	e.fn=fn
+	var err error
+	e.recoverInterfaceEmission,err=beginTypedIRRecoverInterfaceEmission(e.p,e.interfaces,e.recoverPlan,fn,e.recoverInterfaceBuilds)
+	if err!=nil{return "",err}
 	e.readableSSA=nil
 	e.readableSlots=nil
 	if e.readableLocals {
@@ -908,7 +916,10 @@ func(e irRustEmitter) functionWithCapsuleEmissions(fn *IRFunction,capture *typed
 		raw,err=e.readableSlots.assemble(raw,localPreludeStart,localPrelude,e.local)
 		if err!=nil{return "",err}
 	}
-	if e.localTemplate!=nil{return e.localTemplate.finish(e.p,fn,raw)}
+	if e.localTemplate!=nil{
+		raw,err=e.localTemplate.finish(e.p,fn,raw);if err!=nil{return raw,err}
+	}
+	if !e.recoverInterfaceEmission.finish(e.p,e.interfaces,e.recoverPlan,fn){return "",fmt.Errorf("different completed finite interface recovery emission snapshot")}
 	return raw,nil
 }
 

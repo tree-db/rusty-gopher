@@ -579,6 +579,37 @@ def parity(cli):
                                  "std::thread::spawn(move ||"),
                         linked_runtime=("src/go_callable.rs", "src/go_memory.rs",
                                         "src/go_shared_empty_interface.rs", "src/go_shared_memory.rs"))
+        ordinary_parity(ROOT, cli, env, native, tools/"cargo", w, check,
+                        fixture="ordinary-named-runtime-error-recovery-parity",
+                        expected_stderr=b"runtime error: integer divide by zero\ncontinued 1\n",
+                        markers=("crate::go_recover::RecoveryError", ".assert_error()",
+                                 ".error_text()", "observe_recovery(go_recovery)",
+                                 "recover_integer_divide_by_zero()"),
+                        linked_runtime=("src/go_recover.rs",))
+        recovery_go = shutil.which("go", path=env.get("PATH"))
+        check(recovery_go is not None, "missing actual fresh named recovery Go oracle")
+        run("python3", "-IB", ROOT/"scripts/verify/verify-typed-ir-recover-fatal-history.py",
+            "--compiler", cli, "--manifest", ROOT/"testdata/typed_ir/named-runtime-error-fatal-history/manifest.json",
+            "--go", recovery_go, "--cargo", tools/"cargo", "--rustc", tools/"rustc",
+            "--out", w/"named-runtime-error-fatal-proof", env=env)
+        ordinary_parity(ROOT, cli, env, native, tools/"cargo", w, check,
+                        fixture="ordinary-finite-interface-trap-recovery-parity",
+                        expected_stderr=b"17 true\n5\ninterface conversion: interface {} is int, not float32\nruntime error: comparing uncomparable type main.Packet\nruntime error: hash of unhashable type main.Packet\ncontinued 3\n",
+                        markers=("crate::go_recover::recover_interface_assertion(",
+                                 "crate::go_recover::recover_uncomparable_equality(",
+                                 "crate::go_recover::recover_unhashable_map_key(",
+                                 "crate::go_recover::RecoveryError", ".assert_error()",
+                                 ".error_text()", "observe_recovery(go_recovery)"),
+                        linked_runtime=("src/go_recover.rs", "src/go_interface.rs",
+                                        "src/go_map.rs", "src/go_memory.rs"))
+        ordinary_parity(ROOT, cli, env, native, tools/"cargo", w, check,
+                        fixture="ordinary-contextual-canonical-interface-recovery-parity",
+                        expected_stderr=b"8 true\n65 true\ninterface conversion: interface {} is int, not float32\ninterface conversion: interface {} is uint8, not int32\ninterface conversion: interface {} is int32, not uint8\ncontinued 3\n",
+                        markers=('recover_interface_assertion("int", "float32")',
+                                 'recover_interface_assertion("uint8", "int32")',
+                                 'recover_interface_assertion("int32", "uint8")',
+                                 ".assert_error()", ".error_text()", "observe_recovery(go_recovery)"),
+                        linked_runtime=("src/go_recover.rs", "src/go_interface.rs"))
 
 
 def initialized_library_public_guide_smoke(cli, go_env, rust_env, cargo, work):

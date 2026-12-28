@@ -42,13 +42,18 @@ def main():
     manifest_raw=manifest.read_bytes()
     (out/"selection.json").write_bytes(manifest_raw)
     m=json.loads(manifest_raw)
-    need(m["schema"]=="rusty-gopher-recover-fatal-history/v1" and m["go"]=="go1.26.3"
+    named_error=m["schema"]=="rusty-gopher-named-runtime-error-fatal-history/v1"
+    need((named_error or m["schema"]=="rusty-gopher-recover-fatal-history/v1") and m["go"]=="go1.26.3"
          and m["target"]=="linux/amd64" and m["rust"]=="1.93.1" and m["runtime_GOTRACEBACK"]=="none",
          "different exact fresh recover fatal-history manifest")
     rows=m["cases"]
-    need([r["id"] for r in rows]==["escaped-replacement","separate-after-recovery"]
-         and all(r["exit"]==2 and "refusal" not in r for r in rows),
+    expected_ids=(["named-observer-missing","named-observer-replaced-runtime-error"] if named_error else
+                  ["escaped-replacement","separate-after-recovery"])
+    need([r["id"] for r in rows]==expected_ids and all(r["exit"]==2 and "refusal" not in r for r in rows),
          "different only-new fatal-history roster")
+    if named_error:
+        need(all(pin(r["source"].encode())==r["source_pin"] for r in rows),
+             "different exact distinct named observer fatal source pins")
     env={k:v for k,v in os.environ.items() if not k.startswith(("GO","CGO","RUST","CARGO"))}
     env.update(PATH=os.pathsep.join((str(go.parent),str(cargo.parent),env.get("PATH",""))),
         GOTOOLCHAIN="local",GOENV="off",GOWORK="off",GOFLAGS="",GOOS="linux",GOARCH="amd64",GOAMD64="v1",
@@ -111,6 +116,12 @@ def main():
              b"crate::go_recover::run_recover_command" in main and
              b"crate::go_recover::with_recover_defers" in generated,
              label+": actual marker/command/defer path missing")
+        if named_error:
+            need(b".assert_error()" in generated and b".error_text()" in generated and
+                 b"crate::go_recover::RecoveryError" in generated and
+                 b"crate::go_recover::recover_integer_divide_by_zero" in generated and
+                 b"observe_recovery(go_recovery)" in generated,
+                 label+": actual private checked named error projection/guard missing")
         runtime_source=Path(__file__).resolve().parents[2]/"internal/compiler/runtime/typed_ir_recover.rs"
         need((crate/"src/go_recover.rs").read_bytes()==runtime_source.read_bytes(),
              label+": wrong actual language marker runtime")
@@ -164,6 +175,10 @@ def main():
         need(all(pin(path.read_bytes())==links[path.relative_to(crate).as_posix()] for path in physical.values()),
              label+": generated source changed after actual execution")
         receipts.append(rec)
+        if named_error:
+            print(f"{label}: fresh source SHA256 {sha(source)}; Rust counterpart SHA256 {sha(generated)}; "
+                  f"Go and Go-free Rust debug/release matched exact status/stdout/stderr "
+                  f"{(oracle.returncode, oracle.stdout, oracle.stderr)!r} (native run once; GOTRACEBACK=none)",flush=True)
     for row,rec in zip(rows,receipts):
         src=out/row["id"]/"source"
         need(pin((src/"main.go").read_bytes())==rec["source"] and (src/"go.mod").read_bytes()==MODULE,
