@@ -353,13 +353,13 @@ def observe_be(diagnostics,reject,selection,receipt,report,source,plan,bits):
         report.update({"status":"local_ir_refused","reason":safe_reason(local["failure"])})
         raise ProbeError("actual BE local IR refused")
     need(local["status"]=="local_ir_checked" and not local.get("failure") and not local.get("calls"),"different actual checked BE local IR")
-    physical=verify_read_ir(local,plan,bits)
+    physical_rows=verify_read_ir(local,plan,bits)
     outer=local["fragment"]
     if outer["status"]=="refused":
         need(isinstance(outer.get("failure"),str) and outer["failure"] and not outer.get("primitive_read_receipt"),"refused BE renderer invented source")
         report.update({"status":"fragment_refused","reason":safe_reason(outer["failure"])})
         raise ProbeError("actual BE private renderer refused")
-    raw_source,symbol,rendered=verify_be_fragment(local,root,plan,physical,bits)
+    raw_source,symbol,rendered=verify_be_fragment(local,root,plan,physical_rows,bits)
     need(sha(diagnostics.read_bytes())==digest,"changed private actual diagnostic before BE source retention")
     report.update({"status":"fragment_rendered",**rendered})
     return raw_source,symbol
@@ -675,7 +675,7 @@ def main():
     need(public.is_absolute() and public.parent.resolve(strict=True)==public.parent and not public.exists() and not public.is_relative_to(source) and not public.is_relative_to(compiler_source),"different fresh public proof path")
     public.mkdir(mode=0o700);out=public/"private";out.mkdir(mode=0o700)
     report={"schema":"rg-original-node-be-primitive-batch/v1","outcome":"incomplete","previous_selected_block_head":PREVIOUS_BLOCK_HEAD,"previous_selected_block_job":PREVIOUS_BLOCK_JOB,"original_commit":ORIGINAL_COMMIT,"compiler_commit":COMPILER_COMMIT,"compiler_tree":COMPILER_TREE,"native_original_attempted":False,"native_original_executed":False,"native_matches_oracle":False,"rust_modes_attempted":[],"rust_modes_process_completed":[],"rust_modes_executed":[],"rust_linked_sources_per_mode":{},"roots":{},"synthetic_only":True,"database_opened":False,"historical_workload_replayed":False,"private_raw_exported":False,"panic_identity_authority":False,"private_work_removed":False,"process_stage":"setup"}
-    setup_report={};created=[];created_dir=False;receipt=None;assets={};symbols={};success=False
+    setup_report={};created=[];created_dir=False;receipt=None;assets={};symbols={};success=False;env=None
     try:
         compiler_hash=sha(compiler.read_bytes())
         def compiler_custody():
@@ -833,6 +833,17 @@ def main():
                 path=source/name;need(physical(path).read_bytes()==ADDITIONS[name],"changed authored reachability file before cleanup");path.unlink()
             if created_dir:(source/COMMAND).parent.rmdir()
             if receipt is not None:need(original_receipt(source)==receipt and git(source,"status","--porcelain=v1","--untracked-files=all")==b"","different clean original source after cleanup")
+            cache=out/"gomodcache"
+            if cache.exists() and env is not None:
+                # Go may extract read-only module trees. Use its supported
+                # cleanup of this exact owner-only per-run cache, never a
+                # user/shared cache or arbitrary recursive chmod.
+                need(physical(out,directory=True)==out and out.stat().st_uid==os.getuid() and out.stat().st_mode & 0o777==0o700 and
+                     not cache.is_symlink() and physical(cache,directory=True)==cache and cache.stat().st_uid==os.getuid() and
+                     env["GOMODCACHE"]==str(cache) and cache.parent==out,"different owned private module cache cleanup target")
+                cleaned=call([go,"clean","-modcache"],source,env,240)
+                report["private_go_modcache_cleanup_status"]=cleaned.returncode
+                need(cleaned.returncode==0 and not cache.exists() and not cache.is_symlink(),"private Go module cache cleanup failed")
             shutil.rmtree(out);report["private_work_removed"]=not out.exists()
             need(report["private_work_removed"],"private work cleanup failed")
             if success:
