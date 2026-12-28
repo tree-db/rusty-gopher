@@ -228,6 +228,49 @@ func typedIRComplexOrdinaryInterfaceSite(p *IRProgram,q *typedIRInterfacePlanner
 // the existing Go memory emitter. No nested map, map range/order, boxing,
 // dispatch or cross-thread ownership follows from the local proof. A
 // separate narrow direct complex channel worker profile below is explicit.
+// Compose only independently prepared pure scalar stock owners with the
+// already checked ordinary complex region. Imported packages do not
+// acquire complex storage, method, boxing or callback authority.
+func typedIRComplexOrdinaryStockImports(p *IRProgram,q *typedIRInterfacePlanner,threaded bool)bool{
+    if p==nil{return false}
+    owners:=map[string]*types.Package{}
+    for i,pkg:=range p.Packages{
+        if i==0{continue}
+        if pkg.Source==nil||pkg.Source.Type==nil{return false}
+        for _,dep:=range pkg.Source.Type.Imports(){
+            if dep==nil||threaded||q==nil||q.program!=p||q.inventoryPending||q.familyBindings==nil||
+                q.familyBindings.Program!=p||q.stock==nil||!q.stock.matches(p,q)||
+                q.stock.bindings!=q.familyBindings||!typedIRChannelOrdinaryOwnership(p){return false}
+            path:=dep.Path()
+            switch path{case "fmt","math","strconv":default:return false}
+            if old,exists:=owners[path];exists{
+                if old!=dep{return false}
+            }else{
+                actual,err:=q.actualStockPackage(path)
+                if err!=nil||actual!=dep||!dep.Complete(){return false}
+                owners[path]=dep
+            }
+            if !q.ownsStandardImport(pkg.Source.Type,dep){return false}
+        }
+    }
+    // Preserve the import-free ordinary/worker path without requiring
+    // any new stock transaction or formatting census.
+    if len(owners)==0{return true}
+    if owners["math"]!=nil&&(q.stock.mathPure==nil||q.stock.mathPure.revalidate()!=nil){return false}
+    if owners["strconv"]!=nil&&(q.nativeNumError==nil||q.nativeNumError.revalidate()!=nil){return false}
+    // Exactly this planner's selected concrete methods, not spelling or
+    // method existence by itself, define a potential dynamic callback.
+    // No such callback is introduced in this first composition profile.
+    for _,d:=range q.dynamic{
+        if d==nil{return false}
+        for _,m:=range d.Methods{
+            if q.boxed[d.ID]&&q.demanded[m.ID]||q.fmtNestedMethods[d.ID]==m.ID&&m.ID!=0{return false}
+        }
+    }
+    for _,method:=range q.fmtNestedMethods{if method!=0{return false}}
+    return true
+}
+
 func prepareTypedIRComplexScalars(p *IRProgram,shared *typedIRSharedPointerPlan)(bool,error){
     return prepareTypedIRComplexScalarsWithFrozenArrays(p,shared,nil)
 }
@@ -303,10 +346,7 @@ func prepareTypedIRComplexScalarsWithInterfaces(p *IRProgram,shared *typedIRShar
         return false,bad()
     }
     if threaded&&(!typedIRChannelOrdinaryOwnership(p)||p.Function(p.Entry)==nil||p.TestingPackage!=nil||p.TestingType!=nil){return false,bad()}
-    for i,pkg:=range p.Packages{
-        if i==0{continue}
-        if pkg.Source==nil||pkg.Source.Type==nil||len(pkg.Source.Type.Imports())!=0{return false,bad()}
-    }
+    if !typedIRComplexOrdinaryStockImports(p,interfaces,threaded){return false,bad()}
     typ:=func(id IRTypeID)types.Type{
         if id==0||int(id)>=len(p.Types){return nil}
         return p.Types[id].Go
