@@ -1,0 +1,98 @@
+package compiler
+
+import(
+    "encoding/json"
+    "fmt"
+    "os"
+    "path/filepath"
+    "runtime"
+    "strings"
+    "testing"
+)
+func TestTypedIRArchiveRootCutUnnamedErrorFragment(t *testing.T){
+    if runtime.Version()!="go1.26.3"||runtime.GOOS!="linux"||runtime.GOARCH!="amd64"{t.Skip("requires pinned Linux archive source selection")}
+    archiveTestProfile(t)
+    const source=`package base
+import "errors"
+var ErrLocal=errors.New("bad")
+type Cursor struct { value int; hidden *Cursor }
+func(c *Cursor) touch(){}
+func(c *Cursor) Probe(x int)error{
+    if x<0{return ErrLocal}
+    c.value=x
+    c.touch()
+    return nil
+}
+`
+    for _,row:=range []struct{name,source string;pass bool}{
+        {"unnamed",source,true},
+        {"named-refused",strings.Replace(source,"Probe(x int)error","Probe(x int)(out error)",1),false},
+    }{t.Run(row.name,func(t *testing.T){
+        app:=archiveTestMakeFixture(t,archiveTestVariation{
+            base:row.source,
+            middle:"package middle\nimport \"example.test/base\"\nfunc Value(){var c base.Cursor;_=c.Probe(0)}\n",
+            main:"package main\nimport \"example.test/middle\"\nfunc main(){middle.Value()}\n",
+        })
+        work,e:=filepath.EvalSymlinks(t.TempDir());if e!=nil{t.Fatal(e)}
+        out,diagnostics:=filepath.Join(work,"generated"),filepath.Join(work,"proof.json")
+        const root="go.method/v1:example.test/base#Cursor.Probe"
+        args:=[]string{"go2rust","translate","--backend","typed-ir","--source",app,"--package",".","--tests","omit","--postprocess","none","--out",out,
+            "--diagnostics",diagnostics,"--diagnostic-scope","selected","--archive-source-module-limit","24","--archive-admission-census-only",
+            "--archive-admission-focus",root,"--archive-admission-focus-cut-local-ir","--archive-admission-focus-cut-fragment"}
+        oldArgs:=os.Args;defer func(){os.Args=oldArgs}();os.Args=args
+        log,e:=os.Create(filepath.Join(work,"stderr"));if e!=nil{t.Fatal(e)}
+        oldStderr:=os.Stderr;got:=0
+        func(){os.Stderr=log;defer func(){os.Stderr=oldStderr}();got=Run()}()
+        if e=log.Close();e!=nil{t.Fatal(e)}
+        raw,e:=os.ReadFile(filepath.Join(work,"stderr"));if e!=nil{t.Fatal(e)}
+        var reject Reject
+        if got!=2||json.Unmarshal(raw,&reject)!=nil||reject.Code!="typed-ir-source"{t.Fatalf("different source-only private root stop %d %s",got,raw)}
+        if _,e=os.Lstat(out);!os.IsNotExist(e){t.Fatal("private source-only root emitted ordinary project")}
+        raw,e=os.ReadFile(diagnostics);if e!=nil{t.Fatal(e)}
+        var report typedIRDiagnosticReport
+        if e=json.Unmarshal(raw,&report);e!=nil{t.Fatal(e)}
+        admission:=report.ArchiveAdmission
+        if admission==nil||!admission.Complete||admission.TypecheckStarted||!admission.DiagnosticCensusOnly||admission.DiagnosticFocus!=root||
+            !admission.DiagnosticFocusCutLocalIR||!admission.DiagnosticFocusCutFragment||report.Stage!="source"||
+            report.GraphState!="not_built"||len(report.Functions)!=0||len(report.OverrideCandidates)!=0{
+            t.Fatal("source-only unnamed result acquired ordinary graph or startup")
+        }
+        checked:=admission.DiagnosticCheckedSource
+        if checked==nil||!checked.Complete||checked.FocusedSourceCalls==nil||!checked.FocusedSourceCalls.CompleteRootCutCensus{t.Fatal("missing checked private root")}
+        ir:=checked.FocusedSourceCalls.RootCutLocalIR
+        if ir==nil||ir.Status!="local_ir_checked"||len(ir.Calls)!=1||len(ir.ErrorReads)!=1||ir.StartupExpanded||ir.EmissionAuthority||ir.ProviderAuthority||ir.Fragment==nil{
+            t.Fatalf("different actual verified private canonical error source: %+v",ir)
+        }
+        frag:=ir.Fragment
+        if !row.pass{
+            if frag.Status!="refused"||frag.UnnamedErrorResult!=nil||frag.Rust!=""{t.Fatal("unnamed result scope admitted named result")}
+            return
+        }
+        proof:=frag.UnnamedErrorResult
+        if frag.Status!="fragment_rendered"||proof==nil||len(proof.Returns)!=2||frag.NamedErrorResult!=nil||
+            len(frag.Results)!=1||frag.Results[0].GoType!="error"||frag.Results[0].RustType!="crate::go_root_cut_abi::RootCutError"||
+            !frag.ErrorNilnessOnly||!frag.FullRootControl||frag.CutImplementationAuthority||frag.FullGoLayout||frag.ApplicationAuthority||
+            len(frag.Cuts)!=1||len(frag.ErrorReadCuts)!=1||frag.ErrorReadCuts[0].Calls!=1||len(frag.Writes)!=1{
+            t.Fatalf("different actual unnamed error fragment: %+v",frag)
+        }
+        verify:=func(body string)bool{return typedIRFocusedRootCutRenderedUnnamedErrorReturns(body,externalSHA([]byte(body)),proof,ir.Blocks)==nil}
+        if !verify(frag.Rust){t.Fatal("actual emitted unnamed error return proof refused")}
+        rejectCopy:=func(from,to string){
+            t.Helper()
+            if strings.Count(frag.Rust,from)!=1||from==to{t.Fatal("missing unique actual copied control")}
+            copied:=strings.Replace(frag.Rust,from,to,1)
+            if verify(copied)||!verify(frag.Rust){t.Fatal("different copied unnamed error return source retained authority")}
+        }
+        for _,r:=range proof.Returns{
+            if r.Kind=="independent_error_read"{
+                cut:=fmt.Sprintf("t_%d = Cut::read_error_%d();",r.Value,r.ErrorReadSymbol)
+                rejectCopy(cut,fmt.Sprintf("t_%d = crate::go_root_cut_abi::RootCutError::Nil;",r.Value))
+                ret:=fmt.Sprintf("return t_%d.clone();",r.Value)
+                rejectCopy(ret,"return crate::go_root_cut_abi::RootCutError::Nil;")
+                rejectCopy(ret,"/*\n"+ret+"\n*/")
+            }
+        }
+        wrong:=proof.Entry+1;if int(wrong)>ir.Blocks{wrong=1}
+        rejectCopy(fmt.Sprintf("let mut pc: u32 = %d;",proof.Entry),fmt.Sprintf("let mut pc: u32 = %d;",wrong))
+    })}
+}
