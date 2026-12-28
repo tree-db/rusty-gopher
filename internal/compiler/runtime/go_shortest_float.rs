@@ -132,7 +132,7 @@ fn go_short_dbox_short64(m: u64, e: i32, denorm: bool) -> (u64, i32) {
 }
 
 #[derive(Clone, Copy)]
-enum GoShortestLayout { General, Fixed }
+enum GoShortestLayout { General, Fixed, ScientificLower, ScientificUpper }
 
 fn go_short_dbox_write(out: &mut Vec<u8>, neg: bool, mantissa: u64, power: i32, layout: GoShortestLayout) {
     use std::io::Write as _;
@@ -141,9 +141,9 @@ fn go_short_dbox_write(out: &mut Vec<u8>, neg: bool, mantissa: u64, power: i32, 
     let ds = digits.as_bytes();
     let place = ds.len() as i32 + power;
     let exp = place - 1;
-    // The shortest digits and decimal point are identical in both layouts.
-    // Only general notation switches to an exponent; fixed always pads with zeros.
-    if matches!(layout, GoShortestLayout::Fixed) || (-4..6).contains(&exp) {
+    // General notation switches at the Go shortest cutoffs; fixed always
+    // pads with zeros, scientific always emits the exponent.
+    if matches!(layout, GoShortestLayout::Fixed) || (matches!(layout, GoShortestLayout::General) && (-4..6).contains(&exp)) {
         if place <= 0 {
             out.extend_from_slice(b"0.");
             out.extend(std::iter::repeat_n(b'0', (-place) as usize));
@@ -162,7 +162,11 @@ fn go_short_dbox_write(out: &mut Vec<u8>, neg: bool, mantissa: u64, power: i32, 
     } else {
         out.push(ds[0]);
         if ds.len() > 1 { out.push(b'.'); out.extend_from_slice(&ds[1..]); }
-        write!(out, "e{}{:02}", if exp < 0 {'-'} else {'+'}, exp.abs()).unwrap();
+        if matches!(layout, GoShortestLayout::ScientificUpper) {
+            write!(out, "E{}{:02}", if exp < 0 {'-'} else {'+'}, exp.abs()).unwrap();
+        } else {
+            write!(out, "e{}{:02}", if exp < 0 {'-'} else {'+'}, exp.abs()).unwrap();
+        }
     }
 }
 
@@ -216,4 +220,21 @@ pub(crate) fn append_go_shortest_f64(out: &mut Vec<u8>, x: f64) {
 
 pub(crate) fn append_go_shortest_fixed_f64(out: &mut Vec<u8>, x: f64) {
     append_go_shortest_layout(out, go_shortest_decimal_f64(x), GoShortestLayout::Fixed);
+}
+
+pub(crate) fn format_stock_shortest_float(x: f64, mode: u8, bits: u8) -> Vec<u8> {
+    let value = match bits {
+        32 => go_shortest_decimal_f32(x as f32),
+        64 => go_shortest_decimal_f64(x),
+        _ => unreachable!("unproved stock shortest float width"),
+    };
+    let layout = match mode {
+        b'e' => GoShortestLayout::ScientificLower,
+        b'E' => GoShortestLayout::ScientificUpper,
+        b'g' => GoShortestLayout::General,
+        _ => unreachable!("unproved stock shortest float layout"),
+    };
+    let mut out = Vec::new();
+    append_go_shortest_layout(&mut out, value, layout);
+    out
 }
