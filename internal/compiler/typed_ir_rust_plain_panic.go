@@ -138,6 +138,25 @@ func typedIRPlainPanicFmtLeaf(p *IRProgram, q *typedIRInterfacePlanner, source, 
 	return active
 }
 
+// Rejoin the actual existing compile-time target-facts transaction.
+// A canonical folded constant cannot register a defer, invoke a stock
+// callback, or transfer control. No scheduler or runtime operation is
+// admitted through this plain no-unwind import leaf.
+func typedIRPlainPanicTargetConstantsLeaf(p *IRProgram,q *typedIRInterfacePlanner,source,imported *types.Package)bool{
+    if p==nil||source==nil||imported==nil||imported.Path()!="runtime"||q==nil||q.program!=p||q.inventoryPending||
+        q.familyBindings==nil||q.familyBindings.Program!=p||q.stock==nil||!q.stock.matches(p,q)||
+        q.stock.bindings!=q.familyBindings{return false}
+    target:=q.stock.runtimeTarget
+    if target==nil||target.program!=p||target.profile!=p.StockProfile||target.bindings!=q.familyBindings||
+        target.stock!=imported||target.source==nil||target.scheduler!=nil||len(target.schedulerCalls)!=0||
+        !target.ownsStandardImport(source,imported){return false}
+    for _,receipt:=range target.owners{
+        if receipt.imports<=0||receipt.goarch+receipt.goos<=0||receipt.gosched!=0{return false}
+    }
+    receipt,ok:=target.owners[source]
+    return ok&&receipt.goarch+receipt.goos>0&&target.revalidate(p,p.StockProfile)==nil
+}
+
 func typedIRPlainStringPanicScope(p *IRProgram, q *typedIRInterfacePlanner, panicOwners ...*IRFunction) error {
     return typedIRPlainStringPanicScopeWithTransaction(p,q,nil,panicOwners...)
 }
@@ -177,6 +196,7 @@ func typedIRPlainStringPanicScopeWithTransaction(p *IRProgram,q *typedIRInterfac
 			}
 			if !owners[imported] && !typedIRPlainPanicUTF8Leaf(p, q, imported) &&
 				!typedIRPlainPanicFmtLeaf(p, q, owner.Source.Type, imported) &&
+                !typedIRPlainPanicTargetConstantsLeaf(p,q,owner.Source.Type,imported) &&
                 !typedIRPlainPanicContextFmtImport(p,q,transaction,owner.Source.Type,imported) {
 				return fmt.Errorf("builtin panic with opaque imported package %s requires the unwind owner", imported.Path())
 			}
