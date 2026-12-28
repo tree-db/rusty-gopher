@@ -771,7 +771,7 @@ func(e irRustEmitter) functionWithCapsuleEmissions(fn *IRFunction,capture *typed
 	// Checked structured admission changes presentation only, using
 	// the actual ordinary body and return renderer below. The proved
 	// region stream is exclusive to the combined readable layout.
-	structured:=e.readableLocals&&e.p.readableModulePlan!=nil&&e.sharedPointers==nil&&e.recoverPlan==nil&&e.fmtRecovery==nil&&
+	structured:=!e.atomicInt32Owner().ownsFrame(fn)&&e.readableLocals&&e.p.readableModulePlan!=nil&&e.sharedPointers==nil&&e.recoverPlan==nil&&e.fmtRecovery==nil&&
 		e.negativeShift==nil&&!e.functionHasDefer()&&capture==nil&&external==nil&&capsule==nil&&e.archiveLibrary==nil&&
 		e.archiveRunnable==nil&&e.privateAppend==nil&&e.privateAppendPhases==nil&&e.ordinaryResource==nil
 	var regions *typedIRReadableRegionPlan
@@ -816,7 +816,8 @@ func(e irRustEmitter) functionWithCapsuleEmissions(fn *IRFunction,capture *typed
 	var valuePrelude []string
 	if e.readableSSA!=nil{valuePrelude=make([]string,len(fn.Values))}
 	for _,v:=range fn.Values[1:]{
-		if e.recoverPlan.literalValue(fn,v.ID){fmt.Fprintf(&b,"let mut %s: crate::go_recover::RecoveryLiteral = crate::go_recover::RecoveryLiteral::default();\n",e.value(v.ID));continue}
+		if e.atomicInt32Owner().globalValue(fn,v.ID){fmt.Fprintf(&b,"let mut %s: Option<&'static std::sync::atomic::AtomicI32> = None;\n",e.value(v.ID));continue}
+        if e.recoverPlan.literalValue(fn,v.ID){fmt.Fprintf(&b,"let mut %s: crate::go_recover::RecoveryLiteral = crate::go_recover::RecoveryLiteral::default();\n",e.value(v.ID));continue}
 		local:=e;local.parentHeader=e.sharedPointers.headers().value(fn,v.ID)
         if e.sharedPointers!=nil&&e.sharedPointers.region.value(fn,v.ID){local=local.parentOrdinaryRegion()}
 		rt,err:=local.rustType(v.Type);if err!=nil{return "",irUnsupported(v.Span,"%s",err)}
@@ -1152,7 +1153,9 @@ func emitTypedIRWithInitializedLibrary(p *IRProgram,interfaces *typedIRInterface
                 rt,err:=globalEmitter.rustType(s.Type);if err!=nil{return irUnsupported(s.Span,"%s",err)}
 				z,err:=globalEmitter.zero(s.Type);if err!=nil{return irUnsupported(s.Span,"%s",err)}
 				rootStart:=code.Len()
-				if e.waitGroupOwner().rootID(id){
+				if e.atomicInt32Owner().root(id){
+                    fmt.Fprintf(&code,"pub static %s: std::sync::atomic::AtomicI32 = std::sync::atomic::AtomicI32::new(0);\n",e.unqualified(id))
+                }else if e.waitGroupOwner().rootID(id){
                     fmt.Fprintf(&code,"pub static %s: (std::sync::Mutex<i64>,std::sync::Condvar) = (std::sync::Mutex::new(0),std::sync::Condvar::new());\n",e.unqualified(id))
                 }else if sharedScalarArrays.root(id){
 					fmt.Fprintf(&code,"pub static %s: [std::sync::atomic::AtomicI64; %d] = [const { std::sync::atomic::AtomicI64::new(0) }; %d];\n",e.unqualified(id),sharedScalarArrays.globals[id],sharedScalarArrays.globals[id])

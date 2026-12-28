@@ -7,7 +7,8 @@ package compiler
 // This provider's checked sequential route has no concurrent shared-storage
 // observers. These are not cross-thread atomics, synchronization,
 // atomic.Value, or a separate native atomic-object carrier. They operate
-// on the same original Go Place.
+// on the same original Go Place. The separately sealed int32 plan below
+// owns only its exact direct checked global atomic/local field sites.
 
 import (
 	"crypto/sha256"
@@ -16,6 +17,7 @@ import (
 	"go/types"
 	"os"
 	"path/filepath"
+    "reflect"
 )
 
 type typedIRAtomicUint64Source struct {
@@ -118,6 +120,7 @@ type typedIRAtomicUint64Provider struct {
 	boolOwner *typedIRAtomicBoolOwner
 	typedUint64Owner *typedIRAtomicTypedUint64Owner
 	pointerOwners map[IRTypeID]*typedIRAtomicPointerOwner
+    int32Plan *typedIRAtomicInt32Plan
 	source *typedIRAtomicUint64Source
 	owners map[*types.Package]bool
 	startupOnlyOwners map[*types.Package]bool
@@ -268,6 +271,7 @@ func prepareTypedIRAtomicUint64Provider(p *IRProgram, profile *typedIRStockProfi
 		}
 	}
 	if err:=q.preparePointerOwners();err!=nil{return nil,err}
+    q.int32Plan,ownerErr=typedIRAtomicInt32Prepare(q);if ownerErr!=nil{return nil,ownerErr}
 	for _, t := range p.Types[1:] {
 		if q.rejectsStockType(t.Go) {
 			return nil, fmt.Errorf("typed sequential atomic adapter does not own this stock named storage")
@@ -284,7 +288,7 @@ func prepareTypedIRAtomicUint64Provider(p *IRProgram, profile *typedIRStockProfi
 			}
 		}
 		for _, block := range f.Blocks[1:] {
-			for _, i := range block.Instrs {
+			for index, i := range block.Instrs {
 				obj := q.symbol(i.Symbol)
 				if obj == nil || obj.Pkg() != q.stock {
 					continue
@@ -304,7 +308,9 @@ func prepareTypedIRAtomicUint64Provider(p *IRProgram, profile *typedIRStockProfi
 					} else if _, err := q.checkInt64Ref(f, i); err != nil {
 						return nil, err
 					}
-				} else if _, err := q.checkCall(f, i); err != nil {
+				} else if q.int32Plan.name(obj)!="" {
+                    if !q.int32Plan.ownsInstruction(f,block.ID,index,i){return nil,irUnsupported(i.Span,"different checked int32 atomic site")}
+                } else if _, err := q.checkCall(f, i); err != nil {
 					return nil, err
 				}
 				q.owners[source.Type] = true
@@ -453,7 +459,8 @@ func (q *typedIRAtomicUint64Provider) instruction(e irRustEmitter, i IRInstr) (s
 	if q == nil || q.program != e.p || q.stock == nil || e.fn == nil {
 		return "", false, nil
 	}
-	obj := q.symbol(i.Symbol)
+	if code,handled,err:=q.int32Plan.instruction(e,i);handled||err!=nil{return code,handled,err}
+    obj := q.symbol(i.Symbol)
 	if obj == nil || obj.Pkg() != q.stock {
 		return "", false, nil
 	}
@@ -528,4 +535,11 @@ func (q *typedIRAtomicUint64Provider) instruction(e irRustEmitter, i IRInstr) (s
 		return "let _ = " + expr + ";\n", true, nil
 	}
 	return e.value(i.Results[0]) + " = " + expr + ";\n", true, nil
+}
+
+func(q *typedIRAtomicUint64Provider) revalidateInt32Plan()error{
+    if q==nil||q.int32Plan==nil{return nil}
+    now,err:=typedIRAtomicInt32Prepare(q);if err!=nil{return err}
+    if !reflect.DeepEqual(now,q.int32Plan){return fmt.Errorf("different actual checked int32 atomic receipt")}
+    return nil
 }

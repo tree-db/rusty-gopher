@@ -272,3 +272,41 @@ fn main() {
         if string(stdout)!="wait entered with one outstanding; final Done released it\n"||len(stderr)!=0{t.Fatalf("different synchronized actual-body observation %q %q",stdout,stderr)}
     }
 }
+
+ // The lifetime proof is independent of the atomic source profile:
+ // actual receiverless helper launches and a worker loop retain the
+ // original shared group, with each completing path crossing Done.
+func TestTypedIRGlobalWaitGroupHelperLifetimeSource(t *testing.T){
+    typedIRErrorsJoinRequireOrdinaryProfile(t,false)
+    const source=`package main
+import "sync"
+var group sync.WaitGroup
+func worker(out chan int,n int){for n<3{n++};out<-n;group.Done()}
+func dispatch(out chan int,n int){if n<0{n++};go worker(out,n)}
+func main(){out:=make(chan int,1);group.Add(1);dispatch(out,1);group.Wait();println(<-out)}
+`
+    p:=readableStraightActualSource(t,source)
+    q,stock,err:=typedIRErrorsJoinPrepareOrdinary(p)
+    if err!=nil||q==nil||stock==nil||!stock.matches(p,q)||verifyTypedIR(p)!=nil{t.Fatal("actual helper lifecycle source",err)}
+    plan:=stock.waitGroup
+    if plan==nil||len(plan.workers)!=1||len(plan.spawns)!=1||plan.revalidate(stock)!=nil{t.Fatal("different actual WaitGroup helper lifetime")}
+    tested:=0
+    checkFrame:=func(f *IRFunction){
+        for _,block:=range f.Blocks[1:]{
+            if block.Term.Kind!=IRBranch{continue}
+            prior:=f.Blocks[block.ID].Term
+            copied:=prior;copied.Kind=IRReturn;copied.Targets=nil;copied.Inputs=nil;copied.UseResultSlots=false
+            f.Blocks[block.ID].Term=copied
+            ordinary:=verifyTypedIR(p);refusal:=plan.revalidate(stock);f.Blocks[block.ID].Term=prior
+            if ordinary!=nil||refusal==nil||verifyTypedIR(p)!=nil||plan.revalidate(stock)!=nil{
+                t.Fatal("copied ordinary-valid early completion bypass not refused/restored",ordinary,refusal)
+            }
+            tested++;return
+        }
+        t.Fatal("actual CFG lacks branch for completion bypass")
+    }
+    for worker:=range plan.workers{checkFrame(worker)}
+    for site:=range plan.spawns{if site.owner==plan.entry{t.Fatal("helper launch absent")};checkFrame(site.owner)}
+    if tested!=2{t.Fatal("different copied helper/Done lifetime census",tested)}
+    if err=emitTypedIR(p,q);err!=nil{t.Fatal("actual checked helper lifecycle source emission",err)}
+}
