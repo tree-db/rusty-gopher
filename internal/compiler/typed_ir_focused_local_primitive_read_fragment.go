@@ -185,7 +185,9 @@ func typedIRFocusedPrimitiveReadPhysical(p *IRProgram,b *typedIRInstanceBindings
         constMatches:=func()bool{
             tv,ok:=info.Types[expr];return ok&&tv.Value!=nil&&op.Op==IRConst&&op.Constant!=nil&&
                 op.Constant.Kind()==tv.Value.Kind()&&op.Constant.ExactString()==tv.Value.ExactString()&&
-                len(op.Inputs)==0&&len(op.Places)==0&&op.Symbol==0
+                len(op.Inputs)==0&&len(op.Places)==0&&op.Symbol==0&&op.Type==value.Type&&op.Instance==0&&op.Closure==0&&
+                op.DeclaringReceiver==0&&op.Receiver==IRReceiverNone&&len(op.FieldPath)==0&&op.Token==token.ILLEGAL&&!op.Spread&&!op.Ellipsis&&
+                op.BoundMask==0&&len(op.CompositeKeys)==0&&op.Index==0&&len(op.SelectCases)==0&&!op.SelectDefault
         }
         if !types.Identical(actual,want){
             tv,ok:=info.Types[expr]
@@ -193,6 +195,13 @@ func typedIRFocusedPrimitiveReadPhysical(p *IRProgram,b *typedIRInstanceBindings
             if op.Op==IRConvert&&len(op.Inputs)==1&&len(op.Places)==0{
                 if _,e:=walk(expr,op.Inputs[0],after,point.index,false);e!=nil{return -1,e}
             }else if !types.Identical(types.Default(want),actual)||!constMatches(){return rejected()}
+            usedOps[point.index]=true;return point.index,nil
+        }
+        // The ordinary lowerer folds a checker-constant expression before
+        // dispatching on AST shape. The admitted source grammar still
+        // owns which expressions may arrive; no runtime operand is lost.
+        if tv,ok:=info.Types[expr];ok&&tv.Value!=nil&&tv.Value.Kind()==constant.Int{
+            if !typedIRFocusedPrimitiveReadInteger(actual)||!constMatches(){return rejected()}
             usedOps[point.index]=true;return point.index,nil
         }
         switch n:=expr.(type){
@@ -206,7 +215,7 @@ func typedIRFocusedPrimitiveReadPhysical(p *IRProgram,b *typedIRInstanceBindings
         case *ast.IndexExpr:
             if op.Op!=IRLoad||len(op.Places)!=1||!claimPlace(op.Places[0]){return rejected()}
             pl:=f.Places[op.Places[0]]
-            if e:=typedIRArchiveRootCutReadIndexPhysical(p,f,info,n,pl,op,block.ID,point.index,points,nil);e!=nil{return -1,e}
+            if e:=typedIRArchiveRootCutReadIndexShape(p,f,info,n,pl,op);e!=nil{return -1,e}
             left,e:=walk(n.X,pl.Base,after,point.index,false);if e!=nil{return -1,e}
             if _,e=walk(n.Index,pl.Index,left,point.index,false);e!=nil{return -1,e}
             proof.Rows=append(proof.Rows,typedIRFocusedPrimitiveReadRow{Span:typedIRArchiveLocalIRSpan{Known:true,Start:sp.Start,End:sp.End},
