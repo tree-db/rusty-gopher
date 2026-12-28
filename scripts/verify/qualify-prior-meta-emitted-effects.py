@@ -65,6 +65,10 @@ def verify_complete_records(fragment,source):
 
 # Pure retained original metadata emitted effects. This authenticates
 # observable source/physical stores/cuts, not unavailable non-return CFG.
+def code_only(line):
+    return re.sub(r'"(?:[^"\\]|\\.)*"','""',line)
+def has_return(line):return bool(re.search(r"\breturn\b",code_only(line)))
+
 def direct_arms(body,count):
     need(isinstance(body,str) and 0<len(body.encode())<=128<<10 and "/*" not in body and "//" not in body,
          "different bounded actual metadata code-only source")
@@ -74,7 +78,7 @@ def direct_arms(body,count):
         if not line:continue
         # Actual bounded source contains no Go string/char operands. The
         # only generated strings are fixed Rust diagnostic literals.
-        code=re.sub(r'"(?:[^"\\]|\\.)*"','""',line)
+        code=code_only(line)
         before=depth;depth+=code.count("{")-code.count("}")
         need(depth>=0,"different actual generated brace geometry")
         if code=="match pc {":
@@ -89,12 +93,14 @@ def direct_arms(body,count):
             need(code=="}" and depth==match_depth,"different actual dispatch arm closure")
             block=None;arm_depth=None;continue
         if block is not None:arms[block].append((line,before==arm_depth and depth==before))
+        elif has_return(line):raise ValueError("out-of-arm generated metadata return")
+        elif re.search(r"\bt_\d+\s*(?:<<|>>|[+\-*/%&|^])?=(?!=)",code):raise ValueError("out-of-arm generated metadata SSA assignment")
         elif ".store(" in code and ".field(" in code or "Cut::cut_" in code or ".call_or(" in code or "Cut::read_error_" in code:
             raise ValueError("different out-of-arm generated metadata effect")
     need(depth==0 and block is None and set(arms)==set(range(1,count+1)),"different complete actual lexical metadata arm roster")
     return arms
 
-def verify_metadata_emitted_effects(ir,rows,fragment):
+def verify_metadata_emitted_effects(ir,rows,fragment,source_leaf):
     body=fragment["rust_fragment"]
     need(sha(body.encode())==fragment["rust_sha256"],"different actual metadata emitted source digest")
     arms=direct_arms(body,ir["blocks"])
@@ -115,7 +121,7 @@ def verify_metadata_emitted_effects(ir,rows,fragment):
         abi=record["fields"][row["ordinal"]]
         need(field["name"]==abi["go_name"]==row["field"] and abi["ordinal"]==row["ordinal"] and
              abi["rust_name"]=="f_%d_g_%s"%(row["ordinal"],row["field"]) and
-             place["kind"]=="field" and place["field_path"]==[row["ordinal"]] and parent["kind"]=="deref" and parent["base"]>0 and
+             place["kind"]=="field" and place.get("field_path")==[row["ordinal"]] and parent["kind"]=="deref" and parent["base"]>0 and
              values[parent["base"]]["type"]=="*treedb.dev/internal/node.Node",
              "different exact actual source physical receiver field store projection")
         name=abi["rust_name"];base=parent["base"];value=row["value"];ordinal=row["ordinal"]
@@ -155,21 +161,41 @@ def verify_metadata_emitted_effects(ir,rows,fragment):
     proof=fragment["unnamed_error_result"];rets={r["block"]:r for r in ir["returns"]}
     need(len(proof["returns"])==len(rets)==5 and proof["entry"]>0 and body.count("let mut pc: u32 = %d;"%proof["entry"])==1,
          "different exact old observed unnamed return roster (not independent old CFG)")
-    returned=set()
+    returned=set();samples={}
     for row in proof["returns"]:
         b=row["block"];value=row["value"];ret=rets[b];op=ops[(b,row["instruction"])]
-        need(b not in returned and ret["span"]==row["source"] and ret["inputs"]==[value] and not ret["use_result_slots"] and
+        need(b not in returned and value not in samples and ret["span"]==row["source"] and ret["inputs"]==[value] and not ret["use_result_slots"] and
             op["results"]==[value] and op["span"]==row["error_source"] and values[value]["type"]=="error","different exact observed unnamed return operand")
         returned.add(b)
+        source_span=row["error_source"]
+        need(source_span["known"] and source_span["go_end"]>source_span["go_start"] and
+            source_leaf[source_span["go_start"]:source_span["go_end"]]==(b"nil" if row["kind"]=="canonical_nil" else b"ErrCorruptedNode"),
+            "different exact original checked return source expression")
         text="return t_%d.clone();"%value
-        need([(line,direct) for line,direct in arms[b] if line.startswith("return ")]==[(text,True)],"different actual direct returned error sample")
         if row["kind"]=="canonical_nil":
-            need(op["op"]=="zero" and not op.get("symbol") and not op.get("callee") and not op["places"] and not op["inputs"] and
-                ("t_%d = crate::go_root_cut_abi::RootCutError::Nil;"%value,True) in arms[b],"different actual direct canonical nil result")
+            need(op["op"]=="zero" and not op.get("symbol") and not op.get("callee") and not op["places"] and not op["inputs"],"different actual direct canonical nil result")
+            sample="t_%d = crate::go_root_cut_abi::RootCutError::Nil;"%value
         else:
-            need(row["kind"]=="independent_error_read" and any(x["value"]==value and x["symbol"]==row["error_read_symbol"] for x in ir["error_reads"]),
-                "different actual direct same-owner returned error")
-    need(sum(line.startswith("return ") for lines in arms.values() for line,_ in lines)==len(returned),"different complete observed emitted return roster")
+            reads=[x for x in ir["error_reads"] if x["value"]==value and x["symbol"]==row["error_read_symbol"]]
+            need(row["kind"]=="independent_error_read" and len(reads)==1 and reads[0]["block"]==b and reads[0]["instruction"]==row["instruction"] and
+                reads[0]["span"]==row["error_source"] and op["op"]=="load" and op["places"]==[reads[0]["place"]] and
+                reads[0]["symbol"]==fragment["error_read_cuts"][0]["symbol"],"different actual exact same-owner returned error read")
+            sample="t_%d = Cut::%s();"%(value,fragment["error_read_cuts"][0]["rust_name"])
+        samples[value]=(b,sample,text)
+    # Enumerate every assignment to each exact sampled return SSA,
+    # not just occurrences of the expected producer spelling. The
+    # expected direct producer must precede the exact direct return,
+    # both in its own checked arm; no alternative overwrite or sample.
+    for value,(b,sample,text) in samples.items():
+        assignment=re.compile(r"\bt_%d\s*(?:<<|>>|[+\-*/%&|^])?=(?!=)"%value)
+        selected=[]
+        for block,lines in arms.items():
+            for line,direct in lines:
+                if assignment.search(line) or (block==b and has_return(line)):
+                    need(block==b and direct,"different exact direct returned error assignment scope")
+                    selected.append(line)
+        need(selected==[sample,text],"different exact direct producer/return ordering or overwrite")
+    need(sum(has_return(line) for lines in arms.values() for line,_ in lines)==len(returned),"different complete observed emitted return roster")
     for b,items in expected.items():
         exact=[line for index,line in sorted(items)]
         actual=[]
@@ -224,7 +250,7 @@ def verify_retained(archive,structural,source_paths):
     need(b"func (n *Node) rawFlags() uint16 {\n\treturn getUint16At(n.data, 12)\n}" in node and
         b"func NewNodeView(data []byte) Node {\n\tn := Node{data: data}\n\tif len(data) >= NodeHeaderSize {\n\t\tflags := getUint16At(data, 12)\n\t\tn.ptype = page.PageType(flags & pageTypeMask)\n\t\tn.count = getUint16At(data, 14)\n\t}\n\treturn n\n}" in node,
         "different exact original hand caller primitive source")
-    effects=verify_metadata_emitted_effects(ir,rows,fragment)
+    effects=verify_metadata_emitted_effects(ir,rows,fragment,source["internal/node/leaf.go"])
     need(effects=={"cache_stores":16,"ordinary_cut_calls":3,"bound_method_captures":2,"independent_error_reads":2,"nonreturn_cfg_authority":False},
          "different complete observable metadata effect roster")
     # Use the same actual validator for copied rehashed altered bytes.
@@ -241,12 +267,28 @@ def verify_retained(archive,structural,source_paths):
       ("different_direct_argument",direct,change_arg),("extra_reader",reader,reader+"\n"+reader)):
         need(old_line!=new_line and original.count(old_line)==1,"missing unique actual copied "+label+" control")
         candidate=copy.deepcopy(fragment);candidate["rust_fragment"]=original.replace(old_line,new_line,1);candidate["rust_sha256"]=sha(candidate["rust_fragment"].encode())
-        try:verify_metadata_emitted_effects(ir,rows,candidate)
+        try:verify_metadata_emitted_effects(ir,rows,candidate,source["internal/node/leaf.go"])
         except ValueError:pass
         else:raise ValueError("copied "+label+" retained emitted authority")
-    need(verify_metadata_emitted_effects(ir,rows,fragment)==effects,"different restored actual emitted effects")
+    ret=next(r for r in fragment["unnamed_error_result"]["returns"] if r["kind"]=="independent_error_read")
+    value=ret["value"];sample="t_%d = Cut::%s();"%(value,fragment["error_read_cuts"][0]["rust_name"])
+    returned="return t_%d.clone();"%value
+    need(original.count(sample)==original.count(returned)==original.count("match pc {")==1,"different exact copied return controls")
+    moved=original.replace(sample,"",1).replace(returned,returned+"\n"+sample,1)
+    overwritten=original.replace(sample,sample+"\nt_%d = crate::go_root_cut_abi::RootCutError::Nil;"%value,1)
+    outside=original.replace("match pc {","return crate::go_root_cut_abi::RootCutError::Nil;\nmatch pc {",1)
+    inline=original.replace(sample,"if true { return crate::go_root_cut_abi::RootCutError::Nil; }\n"+sample,1)
+    for changed,wanted in ((moved,"different exact direct producer/return ordering or overwrite"),
+                           (overwritten,"different exact direct producer/return ordering or overwrite"),
+                           (outside,"out-of-arm generated metadata return"),(inline,"different exact direct producer/return ordering or overwrite")):
+        need(changed!=original,"different actual copied return source")
+        candidate=copy.deepcopy(fragment);candidate["rust_fragment"]=changed;candidate["rust_sha256"]=sha(changed.encode())
+        try:verify_metadata_emitted_effects(ir,rows,candidate,source["internal/node/leaf.go"])
+        except ValueError as e:need(str(e)==wanted,"copied return control declined at different boundary")
+        else:raise ValueError("copied return control retained emitted authority")
+    need(verify_metadata_emitted_effects(ir,rows,fragment,source["internal/node/leaf.go"])==effects,"different restored actual emitted effects")
     print("RG_META_RETAINED_EFFECT_QUALIFICATION "+json.dumps({"source_files":{k:pin(v) for k,v in source.items()},
-       "records":records,"artifact":old.ARTIFACT,"effects":effects,"copied_recomputed_effect_controls":4,
+       "records":records,"artifact":old.ARTIFACT,"effects":effects,"copied_recomputed_effect_controls":4,"copied_recomputed_return_controls":4,
        "rust_symbol":fragment["rust_symbol"],"rust_pin":pin(original.encode()),"types_pin":pin(fragment["rust_types"].encode()),
        "trait_pin":pin(fragment["cut_trait_rust"].encode()),"runtime_assets":fragment["runtime_assets"],"cuts":fragment["cuts"],
        "error_read_cuts":fragment["error_read_cuts"],"old_nonreturn_cfg_not_serialized":True,"compiler_native_rust_executed":False},sort_keys=True))
