@@ -2,7 +2,9 @@ package compiler
 
 import (
     "encoding/json"
+    "go/ast"
     "go/token"
+    "go/types"
     "os"
     "path/filepath"
     "runtime"
@@ -22,7 +24,11 @@ type Directory struct { internal func(); routes map[uint64]*Endpoint; other map[
 type missing struct { key uint64; snapshot bool }
 func (e *missing) Error() string {return "missing"}
 var badDirectory error=errors.New("bad directory")
-func (e *Endpoint) Read(req Request, verify bool, dst *Destination)(bool,error){return false,nil}
+func (e *Endpoint) Read(req Request, verify bool, dst *Destination)(bool,error){
+    if e==nil{return false,errors.New("nil endpoint")}
+    if dst!=nil{dst.Count+=int(req.Other)}
+    return verify,nil
+}
 func (d *Directory) Find(req Request, verify bool, dst *Destination)(bool,error){
     if d==nil{return false,badDirectory}
     entry,ok:=d.routes[req.Key]
@@ -38,7 +44,10 @@ type Directory struct { unobserved func(); routes map[string]*Endpoint; more map
 type fault struct { key string; active bool }
 func (e *fault) Error()string{return "missing"}
 var nilDirectory error=errors.New("nil directory")
-func(e *Endpoint) Read(key string,verify bool)(bool,error){return true,nil}
+func(e *Endpoint) Read(key string,verify bool)(bool,error){
+    if e==nil{return false,errors.New("nil endpoint")}
+    return key=="hit"&&verify,nil
+}
 func(d *Directory) Find(key string,verify bool)(bool,error){
     if nil==d{return false,nilDirectory}
     hit,present:=d.routes[key]
@@ -52,12 +61,18 @@ func New()*Directory{return &Directory{}}
 import "example.test/base"
 func Value(){base.New().Find(base.Request{},true,&base.Destination{})}
 `,true,false},
-        {"direct_scalar_key_explicit_fragment_refusal",scalar,`package middle
+        {"checked_formal_field_fragment",sample,`package middle
+import "example.test/base"
+func Value(){base.New().Find(base.Request{},true,&base.Destination{})}
+`,true,true},
+        {"direct_scalar_key_fragment",scalar,`package middle
 import "example.test/base"
 func Value(){base.New().Find("k",true)}
 `,true,true},
+        {"parenthesized_guards",strings.Replace(strings.Replace(sample,"if d==nil","if (d==nil)",1),"if !ok","if (!ok)",1),"",true,false},
         {"wrong_error_key",strings.Replace(sample,"key:req.Key","key:req.Other",1),"",false,false},
         {"wrong_guard",strings.Replace(sample,"if !ok","if ok",1),"",false,false},
+        {"wrong_guard_fragment",strings.Replace(sample,"if !ok","if ok",1),"",false,true},
         {"wrong_nil_guard",strings.Replace(sample,"if d==nil","if dst==nil",1),"",false,false},
         {"wrong_cut_receiver",strings.Replace(sample,"return entry.Read(req,verify,dst)","_ = entry; return (*Endpoint)(nil).Read(req,verify,dst)",1),"",false,false},
         {"extra_map_mutation",strings.Replace(sample,"return entry.Read(req,verify,dst)","delete(d.routes,req.Key);return entry.Read(req,verify,dst)",1),"",false,false},
@@ -112,14 +127,14 @@ func Value(){base.New().Find(base.Request{},true,&base.Destination{})}
             len(m.NilTargets)!=2||len(m.AbsentTargets)!=2||len(m.ErrorKeys)!=2||len(m.ErrorInputs)!=2||m.GlobalErrorFile==""||m.GlobalErrorDeclarationSHA==""{
             t.Fatalf("different complete actual selected map/typed error receipt: %+v",m)
         }
-        want:=[][]int{{0},{1}};if tc.fragment{want=[][]int{{1},{0}}}
+        want:=[][]int{{0},{1}};if tc.source==scalar{want=[][]int{{1},{0}}}
         for i,k:=range want{if len(m.ErrorKeys[i])!=1||m.ErrorKeys[i][0]!=k[0]{t.Fatal("different actual ordered checked error fields")}}
         call:=r.Calls[0]
         if call.Declaration!=focus.CutDeclarations[0]||call.ReceiverValue==0||call.MethodValue==0||call.Symbol==0||call.Instance==0||call.Block!=m.CutReturn||len(call.Results)!=2{
             t.Fatalf("different actual opaque receiver cut ABI: %+v",call)
         }
         if tc.fragment{
-            if r.Fragment==nil||r.Fragment.Status!="refused"||r.Fragment.Failure!="private selected map root checked IR only; projected map/error emission not admitted"||r.Fragment.Rust!=""{t.Fatal("source-only map profile gained fragment authority")}
+            typedIRQualifyNeutralSelectedMapFragment(t,work,tc.source,tc.source==scalar,r)
         }else if r.Fragment!=nil{t.Fatal("unrequested fragment")}
     })}
 }
@@ -183,4 +198,117 @@ func main(){sample(nil,7)}
     accepted:=typedIRArchiveRootMapStoresBeforeStatus(b2,b2,l2,el2+1,ok2+1,status2)
     f.Blocks[block].Instrs=ops
     if verifyErr!=nil||accepted||verifyTypedIR(p)!=nil{t.Fatalf("ordinary-verifier-valid hoisted local read not independently refused/restored: %v",verifyErr)}
+}
+
+
+func TestTypedIRArchiveRootCutSelectedMapExactOwnedSlots(t *testing.T){
+    if runtime.Version()!="go1.26.3"||runtime.GOOS!="linux"||runtime.GOARCH!="amd64"{t.Skip("requires pinned Linux checked source")}
+    archiveTestProfile(t)
+    // The ordinary verifier independently accepts an alternate owned
+    // local carrying the same checked object, type, name and span. The
+    // private source proof must still distinguish that alternate slot
+    // from the actual source instance receiver, formal or map result.
+    const source=`package main
+type Key struct { ID uint64; Other uint64 }
+type End struct { V bool }
+type Dir struct { routes map[uint64]*End }
+func(e *End) Read(key Key,verify bool)bool{return verify}
+func(e *End) ReadScalar(key uint64,verify bool)bool{return verify}
+func(d *Dir) Find(key Key,verify bool)(bool,bool){
+    if d==nil{return false,false}
+    value,present:=d.routes[key.ID]
+    if !present{return false,false}
+    return value.Read(key,verify),true
+}
+func(d *Dir) FindScalar(key uint64,verify bool)(bool,bool){
+    if d==nil{return false,false}
+    value,present:=d.routes[key]
+    if !present{return false,false}
+    return value.ReadScalar(key,verify),true
+}
+func main(){var d *Dir;d.Find(Key{ID:7},true);d.FindScalar(7,true)}
+`
+    p:=diagnosticCheckedCommand(t,source)
+    p.StockProfile=&typedIRStockProfile{GoRoot:runtime.GOROOT(),GoVersion:"go1.26.3",GoOS:"linux",GoArch:"amd64",GoAMD64:"v1"}
+    b,e:=prepareTypedIRReachableFunctions(p);if e!=nil{t.Fatal(e)}
+    if e=lowerTypedIRInstances(p,b);e!=nil{t.Fatal(e)}
+    if e=verifyTypedIR(p);e!=nil{t.Fatal(e)}
+    for _,name:=range []string{"Find","FindScalar"}{t.Run(name,func(t *testing.T){
+        var f *IRFunction
+        for _,fn:=range p.Functions{if p.Symbols[fn.Symbol].Name==name{if f!=nil{t.Fatal("ambiguous actual map source root")};f=fn}}
+        if f==nil||f.Decl==nil||len(f.Decl.Body.List)!=4{t.Fatal("missing actual ordinary checked map method")}
+        fn,ok:=p.Symbols[f.Symbol].Object.(*types.Func);if !ok{t.Fatal("missing actual checked ordinary method")}
+        sig:=fn.Type().(*types.Signature);info:=p.SourcePackage(f.Package).Info
+        assignment,ok:=f.Decl.Body.List[1].(*ast.AssignStmt);if !ok||len(assignment.Lhs)!=2{t.Fatal("actual comma-ok source declaration")}
+        element,ok:=info.Defs[assignment.Lhs[0].(*ast.Ident)].(*types.Var);if !ok{t.Fatal("actual element local")}
+        present,ok:=info.Defs[assignment.Lhs[1].(*ast.Ident)].(*types.Var);if !ok{t.Fatal("actual status local")}
+        slots,e:=typedIRArchiveRootMapCanonicalSlots(p,b,f,sig,p.SpanNode(assignment),element,present,nil)
+        if e!=nil||typedIRArchiveRootMapPlaceSlotCustody(p,f,slots)!=nil{t.Fatalf("actual checked source slot proof refused: %v",e)}
+        producers:=map[IRValueID]IRInstr{}
+        var nilGuard,lookup,absence,method,call IRInstr
+        for _,block:=range f.Blocks[1:]{for _,op:=range block.Instrs{
+            for _,v:=range op.Results{producers[v]=op}
+            switch op.Op{
+            case IRIsNil:nilGuard=op
+            case IRMapLookup:lookup=op
+            case IRUnary:if op.Token==token.NOT{absence=op}
+            case IRMethodRef:method=op
+            case IRCall:call=op
+            }
+        }}
+        placeOf:=func(v IRValueID)IRPlaceID{
+            op,ok:=producers[v];if !ok||op.Op!=IRLoad||len(op.Places)!=1{t.Fatalf("missing actual sampled source slot load: %+v",op)}
+            return op.Places[0]
+        }
+        if len(nilGuard.Inputs)!=1||len(lookup.Places)!=1||len(lookup.Results)!=2||len(absence.Inputs)!=1||
+            len(method.Inputs)!=1||len(method.Results)!=1||call.Callee!=method.Results[0]||len(call.Inputs)!=2{t.Fatal("different actual ordinary map source operand geometry")}
+        mapIndex:=f.Places[lookup.Places[0]]
+        keyPlace:=placeOf(mapIndex.Index)
+        if name=="Find"{
+            if f.Places[keyPlace].Kind!=IRPlaceField||f.Places[keyPlace].Parent==0{t.Fatal("missing actual checked key field parent")}
+            keyPlace=f.Places[keyPlace].Parent
+        }
+        var elementStore,statusStore IRPlaceID
+        for _,block:=range f.Blocks[1:]{for _,op:=range block.Instrs{
+            if op.Op==IRStore&&len(op.Inputs)==1&&len(op.Places)==1{
+                if op.Inputs[0]==lookup.Results[0]{elementStore=op.Places[0]}
+                if op.Inputs[0]==lookup.Results[1]{statusStore=op.Places[0]}
+            }
+        }}
+        cases:=[]struct{name string;place IRPlaceID;want IRSymbolID}{
+            {"receiver-nil-load",placeOf(nilGuard.Inputs[0]),f.Receiver},
+            {"lookup-key-parent-or-scalar",keyPlace,f.Params[0]},
+            {"forwarded-key-formal",placeOf(call.Inputs[0]),f.Params[0]},
+            {"forwarded-verify-formal",placeOf(call.Inputs[1]),f.Params[1]},
+            {"map-element-store",elementStore,slots[element]},
+            {"map-status-store",statusStore,slots[present]},
+            {"map-status-load",placeOf(absence.Inputs[0]),slots[present]},
+            {"map-cut-receiver-load",placeOf(method.Inputs[0]),slots[element]},
+        }
+        for _,tc:=range cases{t.Run(tc.name,func(t *testing.T){
+            if tc.place==0||int(tc.place)>=len(f.Places)||f.Places[tc.place].Kind!=IRPlaceSymbol||f.Places[tc.place].Symbol!=tc.want{
+                t.Fatal("different actual original owned slot before copied control")
+            }
+            original:=f.Places[tc.place];symbols,owned:=p.Symbols,f.Locals
+            alternate:=p.Symbols[tc.want];alternate.ID=IRSymbolID(len(symbols))
+            p.Symbols=append(append([]IRSymbol{},symbols...),alternate)
+            f.Locals=append(append([]IRSymbolID{},owned...),alternate.ID)
+            defer func(){f.Places[tc.place]=original;p.Symbols=symbols;f.Locals=owned}()
+            // An unused alternate does not affect this exact-use helper;
+            // the full selected map profile additionally has only its two
+            // actual declared locals. Retarget exactly one physical use.
+            copiedSlots,e:=typedIRArchiveRootMapCanonicalSlots(p,b,f,sig,p.SpanNode(assignment),element,present,nil)
+            if e!=nil||typedIRArchiveRootMapPlaceSlotCustody(p,f,copiedSlots)!=nil||verifyTypedIR(p)!=nil{
+                t.Fatalf("different verifier-valid unused owned alternate: %v",e)
+            }
+            f.Places[tc.place].Symbol=alternate.ID
+            ordinaryErr:=verifyTypedIR(p)
+            privateErr:=typedIRArchiveRootMapPlaceSlotCustody(p,f,copiedSlots)
+            f.Places[tc.place]=original;p.Symbols=symbols;f.Locals=owned
+            if ordinaryErr!=nil||privateErr==nil||privateErr.Error()!="different actual map source slot symbol ID"||
+                verifyTypedIR(p)!=nil||typedIRArchiveRootMapPlaceSlotCustody(p,f,slots)!=nil{
+                t.Fatalf("different verifier-valid copied duplicate-slot rejection/restore: ordinary=%v, exact=%v",ordinaryErr,privateErr)
+            }
+        })}
+    })}
 }

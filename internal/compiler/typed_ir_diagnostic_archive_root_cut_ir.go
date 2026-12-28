@@ -768,9 +768,7 @@ func typedIRArchiveDiagnosticRootCutLocalIR(l *typedIRLoader, entries map[string
     if plan.mapPlan!=nil{r,err=typedIRArchiveRootMapIRProof(plan,p,bindings,frame,budget)}else{r,err=plan.verifiedIR(p,bindings,frame,budget)}
     if err!=nil{return fail(err.Error())}
     if fragment{
-        if plan.mapPlan!=nil{r.Fragment=&typedIRFocusedRootCutFragmentReceipt{Schema:"go2rust-focused-root-cut-rust-fragment/v1",Root:root.row.ID,Status:"refused",Failure:"private selected map root checked IR only; projected map/error emission not admitted"}}else{
-            r.Fragment=typedIRObserveFocusedRootCutFragment(l,entries,physical,p,bindings,frame,plan,r,budget)
-        }
+        r.Fragment=typedIRObserveFocusedRootCutFragment(l,entries,physical,p,bindings,frame,plan,r,budget)
     }
     return r
 }

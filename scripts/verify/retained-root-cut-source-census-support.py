@@ -24,9 +24,9 @@ def git_blob(raw):
 def run_source_census(config,matcher):
     expected={"root_id","root_role","root_signature","decl_start","decl_end","decl_sha256","body_sha256","decl_blob",
               "command","command_bytes","wrapper","wrapper_bytes","sites","cuts","stock_source_pins","outcome_prefix","compiler_parent"}
-    require(isinstance(config,dict) and set(config) in (expected,expected|{"observe_root"},expected|{"observe_root","emit_root"},expected|{"observe_root","emit_root","report_schema"},expected|{"observe_root","emit_root","report_schema","cut_local_ir"}) and callable(matcher),"different exact shared source-census interface")
-    observe=config.get("observe_root",False);emit=config.get("emit_root",False);cutIR=config.get("cut_local_ir",False)
-    require(type(observe) is bool and type(emit) is bool and type(cutIR) is bool and (not emit or observe) and not(cutIR and (observe or emit)),"different explicit root observation mode")
+    require(isinstance(config,dict) and set(config) in (expected,expected|{"observe_root"},expected|{"observe_root","emit_root"},expected|{"observe_root","emit_root","report_schema"},expected|{"observe_root","emit_root","report_schema","cut_local_ir"},expected|{"observe_root","emit_root","report_schema","cut_local_ir","cut_map_fragment"}) and callable(matcher),"different exact shared source-census interface")
+    observe=config.get("observe_root",False);emit=config.get("emit_root",False);cutIR=config.get("cut_local_ir",False);mapFragment=config.get("cut_map_fragment",False)
+    require(type(observe) is bool and type(emit) is bool and type(cutIR) is bool and type(mapFragment) is bool and (not emit or observe) and not(cutIR and (observe or emit)) and (not mapFragment or cutIR),"different explicit root observation mode")
     report_schema=config.get("report_schema")
     require(report_schema is None or isinstance(report_schema,str) and re.fullmatch(r"rg-[a-z0-9-]+/v[1-9][0-9]*",report_schema) is not None,
             "different explicit witness report schema")
@@ -83,11 +83,18 @@ def run_source_census(config,matcher):
     if report_schema is not None:
         replace("rg-fresh-original-valuelog-summary-decoder-root-cut/v1",report_schema,1)
     if cutIR:
-        replace('"--archive-admission-focus-cuts-only"','"--archive-admission-focus-cut-local-ir"',1)
-        replace('not admission.get("diagnostic_local_body") and admission.get("diagnostic_focus_cuts_only") is True and admission.get("typecheck_started") is False','not admission.get("diagnostic_local_body") and not admission.get("diagnostic_focus_cuts_only") and not admission.get("diagnostic_focus_root_observation") and admission.get("diagnostic_focus_cut_local_ir") is True and not admission.get("diagnostic_focus_cut_fragment") and admission.get("typecheck_started") is False',1)
-        replace('if focus and focus["complete"]:','if focus and focus["complete"] and focus.get("selected_map_ir_checked") is True:',1)
-        replace("complete_immediate_checked_source_cuts_only","private_selected_map_ir_checked_no_emit",2)
-        replace("source_boundary_observed_no_complete_root_cuts","private_selected_map_ir_not_observed",1)
+        route='"--archive-admission-focus-cut-local-ir"'
+        if mapFragment:route+=', "--archive-admission-focus-cut-fragment"'
+        replace('"--archive-admission-focus-cuts-only"',route,1)
+        flags='not admission.get("diagnostic_local_body") and not admission.get("diagnostic_focus_cuts_only") and not admission.get("diagnostic_focus_root_observation") and admission.get("diagnostic_focus_cut_local_ir") is True and '
+        flags+=('admission.get("diagnostic_focus_cut_fragment") is True' if mapFragment else 'not admission.get("diagnostic_focus_cut_fragment")')
+        flags+=' and admission.get("typecheck_started") is False'
+        replace('not admission.get("diagnostic_local_body") and admission.get("diagnostic_focus_cuts_only") is True and admission.get("typecheck_started") is False',flags,1)
+        success='if focus and focus["complete"] and focus.get("selected_map_ir_checked") is True'
+        if mapFragment:success+=' and focus.get("selected_map_fragment_rendered") is True'
+        replace('if focus and focus["complete"]:',success+':',1)
+        replace("complete_immediate_checked_source_cuts_only","private_selected_map_fragment_rendered_no_execution" if mapFragment else "private_selected_map_ir_checked_no_emit",2)
+        replace("source_boundary_observed_no_complete_root_cuts","private_selected_map_fragment_not_observed" if mapFragment else "private_selected_map_ir_not_observed",1)
     if observe:
         route='"--archive-admission-focus-root-observation"'
         if emit:route+=', "--archive-admission-focus-cut-fragment"'

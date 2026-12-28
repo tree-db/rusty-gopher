@@ -89,7 +89,13 @@ func(e irRustEmitter) valueType(id IRValueID)(IRTypeID,error){
 	return e.fn.Values[id].Type,nil
 }
 func (e irRustEmitter) rustType(id IRTypeID)(string,error){
-	if e.focusedRootCutFragment!=nil&&e.focusedRootCutFragment.errorType(e,id){return "crate::go_root_cut_abi::RootCutError",nil}
+	if e.focusedRootCutFragment!=nil&&e.focusedRootCutFragment.errorType(e,id){
+		if e.focusedRootCutFragment.selectedMap!=nil{
+			if !e.focusedRootCutFragment.selectedMap.matches(e){return "",fmt.Errorf("different selected map canonical error frame")}
+			return "crate::go_interface::InterfaceValue",nil
+		}
+		return "crate::go_root_cut_abi::RootCutError",nil
+	}
 	if e.typePath==nil{e.typePath=map[IRTypeID]bool{}}
 	if e.typePath[id]{return "",fmt.Errorf("recursive typed-ir Rust type expansion: %d",id)}
 	e.typePath[id]=true
@@ -141,7 +147,13 @@ func irResultType(parts []string)string{
 	return irTuple(parts)
 }
 func(e irRustEmitter) zero(id IRTypeID)(string,error){
-	if e.focusedRootCutFragment!=nil&&e.focusedRootCutFragment.errorType(e,id){return "crate::go_root_cut_abi::RootCutError::Nil",nil}
+	if e.focusedRootCutFragment!=nil&&e.focusedRootCutFragment.errorType(e,id){
+		if e.focusedRootCutFragment.selectedMap!=nil{
+			if !e.focusedRootCutFragment.selectedMap.matches(e){return "",fmt.Errorf("different selected map canonical error frame")}
+			return "crate::go_interface::InterfaceValue::nil()",nil
+		}
+		return "crate::go_root_cut_abi::RootCutError::Nil",nil
+	}
 	if code,handled,err:=e.testingZero(id);handled||err!=nil{return code,err}
 	if e.recoverPlan.observation(e,id){return "crate::go_recover::RecoveryObservation::default()",nil}
 	if code,handled,err:=e.interfaceZero(id);handled||err!=nil{return code,err}
