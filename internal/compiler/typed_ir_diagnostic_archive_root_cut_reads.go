@@ -164,15 +164,24 @@ func typedIRArchiveRootCutErrorSourceFor(l *typedIRLoader,entries map[string]*ty
 // Exact ordinary slice index place: sampled local/field descriptor,
 // original checked integer operand and one physical readonly load. No
 // element storage write, address formation or whole runtime proof.
-func typedIRArchiveRootCutReadIndexPhysical(p *IRProgram,f *IRFunction,info *types.Info,expr *ast.IndexExpr,
-    pl IRPlace,op IRInstr,block IRBlockID,at int,points map[IRValueID]typedIRArchiveRootCutProducer,
-    fields map[IRPlaceID]typedIRArchiveRootCutField)error{
+// The exact shared storage/load geometry has no operand grammar
+// authority. Each scoped source proof rejoins its own checked argument
+// producers and order after these unchanged conditions.
+func typedIRArchiveRootCutReadIndexShape(p *IRProgram,f *IRFunction,info *types.Info,expr *ast.IndexExpr,
+    pl IRPlace,op IRInstr)error{
     fail:=func()error{return fmt.Errorf("different actual checked read-only slice index producer")}
     if p==nil||f==nil||expr==nil||pl.Kind!=IRPlaceIndex||pl.Parent!=0||pl.Symbol!=0||len(pl.Field)!=0||
         pl.Base==0||pl.Index==0||pl.Span!=p.SpanNode(expr)||op.Op!=IRLoad||op.Span!=pl.Span||
         len(op.Places)!=1||op.Places[0]!=pl.ID||len(op.Inputs)!=0||len(op.Results)!=1||
         op.Results[0]==0||int(op.Results[0])>=len(f.Values)||f.Values[op.Results[0]].Span!=pl.Span||f.Values[op.Results[0]].Type!=pl.Type||
         pl.Type==0||int(pl.Type)>=len(p.Types)||!types.Identical(p.Types[pl.Type].Go,info.TypeOf(expr)){return fail()}
+    return nil
+}
+
+func typedIRArchiveRootCutReadIndexPhysical(p *IRProgram,f *IRFunction,info *types.Info,expr *ast.IndexExpr,
+    pl IRPlace,op IRInstr,block IRBlockID,at int,points map[IRValueID]typedIRArchiveRootCutProducer,
+    fields map[IRPlaceID]typedIRArchiveRootCutField)error{
+    if e:=typedIRArchiveRootCutReadIndexShape(p,f,info,expr,pl,op);e!=nil{return e}
     after,e:=typedIRArchiveRootCutArgument(p,f,info,expr.X,pl.Base,points,fields,block,-1,at)
     if e!=nil{return e}
     if _,e=typedIRArchiveRootCutArgument(p,f,info,expr.Index,pl.Index,points,fields,block,after,at);e!=nil{return e}
