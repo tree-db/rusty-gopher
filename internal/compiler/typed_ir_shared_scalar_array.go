@@ -84,6 +84,77 @@ func typedIRSharedScalarArrayStatementOrdinal(parents map[ast.Node]ast.Node,body
  return -1
 }
 
+// Actual CFG reachability, optionally stopping before a particular
+// block. A source declaration or static instruction count alone does
+// not prove that a channel's OnceLock formation executes at startup.
+func typedIRSharedScalarArrayReach(f *IRFunction,start,cut IRBlockID)map[IRBlockID]bool{
+ if f==nil||start==0||int(start)>=len(f.Blocks){return nil}
+ seen:=map[IRBlockID]bool{}
+ todo:=[]IRBlockID{start}
+ for len(todo)>0{
+  id:=todo[len(todo)-1];todo=todo[:len(todo)-1]
+  if id==cut||seen[id]{continue}
+  if id==0||int(id)>=len(f.Blocks)||f.Blocks[id].ID!=id{return nil}
+  switch f.Blocks[id].Term.Kind{case IRJump,IRBranch,IRReturn,IRUnreachable:default:return nil}
+  seen[id]=true;todo=append(todo,f.Blocks[id].Term.Targets...)
+ }
+ return seen
+}
+func typedIRSharedScalarArrayStartupOnce(p *IRProgram,entry *IRFunction,channels map[IRSymbolID]typedIRSharedChannelGlobal)bool{
+ if p==nil||entry==nil||entry.Package==0||int(entry.Package)>=len(p.Packages)||len(channels)!=2||
+  len(p.InitPackages)!=1||p.InitPackages[0]!=entry.Package{return false}
+ pkg:=p.Packages[entry.Package]
+ var startup *IRFunction
+ selectedStores:=map[IRPlaceID]int{}
+ for root,c:=range channels{
+  if c.symbol!=root||c.initializer==nil||c.initializer==entry||!c.initializer.InitOwner||c.initializer.Package!=entry.Package||
+     c.initializer.Symbol!=pkg.InitFunction||p.Function(c.initializer.Symbol)!=c.initializer||c.storePlace==0||
+     startup!=nil&&startup!=c.initializer{return false}
+  startup=c.initializer
+  if _,duplicate:=selectedStores[c.storePlace];duplicate{return false};selectedStores[c.storePlace]=0
+ }
+ if startup==nil||startup.Decl!=nil||startup.Entry==0||int(startup.Entry)>=len(startup.Blocks){return false}
+ // The synthetic package initialization is one root, not an ordinary
+ // callable or a second explicit initializer. No alternate source/IR
+ // invocation can repeat the otherwise unique physical store.
+ for _,id:=range pkg.InitFuncs{if id==startup.Symbol{return false}}
+ blocks:=map[IRBlockID]bool{}
+ for _,f:=range p.Functions{
+  if f==nil||len(f.Blocks)==0{return false}
+  for _,b:=range f.Blocks[1:]{for _,op:=range b.Instrs{
+   if op.Symbol==startup.Symbol{return false}
+   if f!=startup||op.Op!=IRStore{continue}
+   for _,id:=range op.Places{
+    if count,ok:=selectedStores[id];ok{
+     if len(op.Places)!=1||len(op.Inputs)!=1||len(op.Results)!=0{return false}
+     selectedStores[id]=count+1;blocks[b.ID]=true
+    }
+   }
+  }}
+ }
+ for _,count:=range selectedStores{if count!=1{return false}}
+ all:=typedIRSharedScalarArrayReach(startup,startup.Entry,0)
+ if all==nil{return false}
+ normalReturn:=false
+ for _,b:=range startup.Blocks[1:]{if all[b.ID]&&b.Term.Kind==IRReturn{normalReturn=true}}
+ if !normalReturn{return false}
+ // Every path that actually reaches main ends at a normal startup
+ // return, and may not avoid either certified store block. No successor
+ // of a store block may revisit it, including an otherwise valid
+ // backedge. Deduplicate the common same-block two-channel formation.
+ for id:=range blocks{
+  if !all[id]{return false}
+  bypass:=typedIRSharedScalarArrayReach(startup,startup.Entry,id)
+  if bypass==nil{return false}
+  for _,b:=range startup.Blocks[1:]{if bypass[b.ID]&&b.Term.Kind==IRReturn{return false}}
+  for _,next:=range startup.Blocks[id].Term.Targets{
+   reached:=typedIRSharedScalarArrayReach(startup,next,0)
+   if reached==nil||reached[id]{return false}
+  }
+ }
+ return true
+}
+
 func prepareTypedIRSharedScalarArrays(p *IRProgram,q *typedIRInterfacePlanner,shared *typedIRSharedPointerPlan,frozen *typedIRFrozenArrayPlan)*typedIRSharedScalarArrayPlan {
  plan,_:=prepareTypedIRSharedScalarArraysChecked(p,q,shared,frozen)
  return plan
@@ -238,6 +309,7 @@ func prepareTypedIRSharedScalarArraysChecked(p *IRProgram,q *typedIRInterfacePla
   }
  }
  for _,c:=range channels{if c.initializer==nil||c.initializer==entry||c.initializer==worker||!c.initializer.InitOwner{return bad("package-startup channel formation")}}
+ if !typedIRSharedScalarArrayStartupOnce(p,entry,channels){return bad("package-startup channel formation must execute exactly once on every normal path")}
  for _,f:=range []*IRFunction{entry,worker}{
   b:=f.Blocks[1]
   producers:=map[IRValueID]int{}

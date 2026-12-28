@@ -7,6 +7,7 @@ import (
  "runtime"
  "strings"
  "testing"
+ "go/types"
 )
 
 const typedIRSharedScalarArrayNeutralSource = `package main
@@ -214,4 +215,94 @@ func TestTypedIRSharedScalarArrayEarlyDistinctBudgets(t *testing.T){
  source:=strings.Replace(typedIRSharedScalarArrayNeutralSource,"go process()",strings.Repeat("go process()\n",32),1)
  _,_,plan,err:=checkedSharedScalarArrayFixture(t,source)
  if plan!=nil||err==nil||!strings.Contains(err.Error(),"unique direct entry worker"){t.Fatalf("repeated actual worker launch gained authority: %v",err)}
+}
+
+func TestTypedIRSharedScalarArrayStartupExactlyOnce(t *testing.T){
+ typedIRErrorsJoinRequireOrdinaryProfile(t,false)
+ // The extra actual checked bool supplies a verifier-valid copied
+ // branch operand without inventing a type, value, or source fixture.
+ source:=strings.Replace(typedIRSharedScalarArrayNeutralSource,"var permit =","var initializerControl = true\nvar permit =",1)
+ p,q,plan,err:=checkedSharedScalarArrayFixture(t,source)
+ if err!=nil||plan==nil{t.Fatal("actual package startup channel handoff",err)}
+ pkg:=p.Packages[plan.entry.Package]
+ init:=p.Function(pkg.InitFunction)
+ if init==nil||!init.InitOwner||init.Entry!=1||len(init.Blocks)!=2||init.Blocks[1].Term.Kind!=IRReturn{t.Fatal("different actual simple package startup")}
+ channels:=map[IRSymbolID]typedIRSharedChannelGlobal{}
+ for _,id:=range pkg.Globals{
+  if c,ok:=typedIRProveSharedChannelGlobal(p,id);ok{channels[id]=c}
+ }
+ if len(channels)!=2||!typedIRSharedScalarArrayStartupOnce(p,plan.entry,channels){t.Fatal("different exact certified package channel stores")}
+ original:=init.Blocks
+ block:=original[1]
+ var control IRSymbolID
+ for _,id:=range pkg.Globals{
+  sy:=p.Symbols[id];if sy.Name=="initializerControl"&&sy.Object!=nil{control=id}
+ }
+ if control==0{t.Fatal("missing actual bool control global")}
+ var condition IRValueID;split:=-1
+ for j,i:=range block.Instrs{
+  if i.Op!=IRStore||len(i.Inputs)!=1||len(i.Places)!=1||init.Places[i.Places[0]].Symbol!=control{continue}
+  if condition!=0{t.Fatal("duplicate actual source bool control")}
+  condition=i.Inputs[0];split=j+1
+ }
+ if condition==0||int(condition)>=len(init.Values)||split<=0||split>=len(block.Instrs){t.Fatal("missing actual pre-channel source bool producer/store")}
+ ty:=init.Values[condition].Type
+ if ty==0||int(ty)>=len(p.Types)||p.Types[ty].Go==nil||!types.Identical(p.Types[ty].Go,types.Typ[types.Bool]){t.Fatal("different actual used bool value")}
+ for j,i:=range block.Instrs{
+  if i.Op!=IRStore{continue}
+  for _,c:=range channels{if len(i.Places)==1&&i.Places[0]==c.storePlace&&j<split{t.Fatal("channel store preceded the distinct control")}}
+ }
+ reject:=func(label string,revisit bool){
+  t.Helper()
+  prefix:=block;prefix.Instrs=append([]IRInstr(nil),block.Instrs[:split]...)
+  suffix:=block;suffix.ID=2;suffix.Instrs=append([]IRInstr(nil),block.Instrs[split:]...)
+  exit:=IRBlock{ID:3,Term:block.Term}
+  prefix.Term=IRTerminator{Kind:IRBranch,Inputs:[]IRValueID{condition},Targets:[]IRBlockID{3,2},Span:block.Term.Span}
+  if revisit{
+   prefix.Term=IRTerminator{Kind:IRJump,Targets:[]IRBlockID{2},Span:block.Term.Span}
+   suffix.Term=IRTerminator{Kind:IRBranch,Inputs:[]IRValueID{condition},Targets:[]IRBlockID{2,3},Span:block.Term.Span}
+  }
+  init.Blocks=[]IRBlock{original[0],prefix,suffix,exit}
+  ordinary:=verifyTypedIR(p)
+  inherited:=true
+  for id:=range channels{if _,ok:=typedIRProveSharedChannelGlobal(p,id);!ok{inherited=false}}
+  bad,err:=prepareTypedIRSharedScalarArraysChecked(p,q,nil,nil)
+  init.Blocks=original
+  if ordinary!=nil||!inherited||bad!=nil||err==nil||!strings.Contains(err.Error(),"package-startup channel formation must execute exactly once"){
+   t.Fatalf("%s did not expose exact physical once-per-path authority: ordinary=%v inherited=%t private=%v",label,ordinary,inherited,err)
+  }
+  if _,err=prepareTypedIRSharedScalarArraysChecked(p,q,nil,nil);err!=nil||verifyTypedIR(p)!=nil{t.Fatalf("%s did not restore actual source startup: %v",label,err)}
+ }
+ reject("normal path bypasses channel stores",false)
+ reject("reachable channel store backedge",true)
+ // The physical startup caller uses the generated package-order
+ // roster. A per-function once theorem must not silently accept a
+ // duplicate or omitted actual invocation from this roster.
+ originalOrder:=p.InitPackages
+ if len(originalOrder)!=1||originalOrder[0]!=plan.entry.Package{t.Fatal("different actual package startup order")}
+ for _,row:=range []struct{name string;order []IRPackageID}{
+  {"omitted startup package",nil},
+  {"duplicated startup package",[]IRPackageID{plan.entry.Package,plan.entry.Package}},
+ }{
+  p.InitPackages=row.order
+  ordinary:=verifyTypedIR(p)
+  accepted:=typedIRSharedScalarArrayStartupOnce(p,plan.entry,channels)
+  other,refusal:=prepareTypedIRSharedScalarArraysChecked(p,q,nil,nil)
+  p.InitPackages=originalOrder
+  if accepted||other!=nil||refusal==nil{t.Fatalf("%s gained startup authority: ordinary=%v private=%v",row.name,ordinary,refusal)}
+  if ordinary==nil&&!strings.Contains(refusal.Error(),"package-startup channel formation must execute exactly once"){
+   t.Fatalf("%s did not encounter exact startup roster proof: %v",row.name,refusal)
+  }
+  if !typedIRSharedScalarArrayStartupOnce(p,plan.entry,channels)||verifyTypedIR(p)!=nil{t.Fatalf("%s did not restore actual package order",row.name)}
+ }
+ // A distinct checked package initializer really has a short-circuit
+ // CFG before the channel formations. Both source paths join before
+ // the stores, so this is an independently admitted ordinary source
+ // rather than substituting a one-block synthetic shape.
+ branched:=strings.Replace(typedIRSharedScalarArrayNeutralSource,"var permit =","var startupLeft=1\nvar startupControl=startupLeft>0 && startupLeft<2\nvar permit =",1)
+ pp,qq,proved,err:=checkedSharedScalarArrayFixture(t,branched)
+ if proved==nil||err!=nil{t.Fatal("actual dominated multi-block startup refused",err)}
+ actualInit:=pp.Function(pp.Packages[proved.entry.Package].InitFunction)
+ if actualInit==nil||len(actualInit.Blocks)<=2{t.Fatal("expected real checked branching synthetic initializer")}
+ if err=emitTypedIR(pp,qq);err!=nil{t.Fatal("actual ordinary source with dominated channel startup",err)}
 }
