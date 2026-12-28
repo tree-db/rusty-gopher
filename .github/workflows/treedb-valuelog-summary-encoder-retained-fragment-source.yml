@@ -1,0 +1,104 @@
+name: Retained original encoder emitted source formatter reauthentication
+on:
+  pull_request:
+    paths:
+      - '.github/workflows/treedb-valuelog-summary-encoder-retained-fragment-source.yml'
+      - 'scripts/verify/verify-treedb-valuelog-summary-encoder-retained-fragment-source.py'
+permissions:
+  contents: read
+  actions: read
+concurrency:
+  group: valuelog-summary-encoder-retained-fragment-source-${{ github.event.pull_request.number }}
+  cancel-in-progress: false
+jobs:
+  retained:
+    name: Optional / exact retained original encoder generated source and receipt controls only
+    if: ${{ github.head_ref == 'generic/treedb-valuelog-summary-encoder-retained-fragment-source' && github.base_ref == 'dot/encoder-retained-fragment-source-base-1d192ffd' && github.event.pull_request.head.repo.full_name == github.repository }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          persist-credentials: false
+          fetch-depth: 2
+      - name: Authenticate exact prior failed-verifier source parent and new two receipt-only paths
+        shell: bash
+        env:
+          EVENT_HEAD: ${{ github.event.pull_request.head.sha }}
+        run: |
+          set -euo pipefail
+          export GIT_NO_REPLACE_OBJECTS=1
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          test "$(git rev-parse HEAD^1)" = '1d192ffdb27398a894dd1d5b0a62cc15746b32fa'
+          test "$(git rev-parse HEAD^1^{tree})" = 'a85d3b920caf56f246ae25ab35d2dc52d6f3465f'
+          test "$(git rev-parse HEAD^2)" = "$EVENT_HEAD"
+          test "$(git rev-parse HEAD^{tree})" = "$(git rev-parse "$EVENT_HEAD^{tree}")"
+          test "$(git diff --name-only --no-renames HEAD^1 HEAD | LC_ALL=C sort)" = "$(printf '%s\n' '.github/workflows/treedb-valuelog-summary-encoder-retained-fragment-source.yml' 'scripts/verify/verify-treedb-valuelog-summary-encoder-retained-fragment-source.py' | LC_ALL=C sort)"
+          test "$(git hash-object scripts/verify/verify-treedb-valuelog-summary-encoder-retained-fragment-source.py)" = '7976c40abe2c410eca58f57a651ead4af0a9d365'
+          test "$(git hash-object scripts/verify/qualify-treedb-valuelog-summary-encoder-broad-callback-fragment.py)" = '344ff4438630b2cbc98e667f58843ed0a00abff3'
+          test "$(git hash-object scripts/verify/qualify-treedb-valuelog-summary-encoder-broad-callback-ir.py)" = '79d1c65a3d8621433fb47d68c6cb25fae378824a'
+          test "$(git hash-object scripts/verify/qualify-treedb-valuelog-summary-encoder-root-cut-source.py)" = 'a58ad2915cb5208eea21a89c821d4f15671cc22a'
+          test "$(git hash-object scripts/verify/qualify-treedb-valuelog-summary-decoder-root-cut-source.py)" = 'dcffcdf72ff1ffd09c18cbfa6bb14ff7d26cba01'
+          test -z "$(git status --porcelain=v1 --untracked-files=all)"
+      - name: Retrieve only the exact finalized prior original source diagnostics
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          artifact="$RUNNER_TEMP/encoder-retained-fragment-source.zip"
+          test ! -e "$artifact"
+          curl --fail --silent --show-error --location --max-time 180 \
+            -H "Authorization: Bearer $GH_TOKEN" -H 'Accept: application/vnd.github+json' \
+            'https://api.github.com/repos/tree-db/rusty-gopher/actions/artifacts/18010355388/zip' -o "$artifact"
+          test "$(wc -c < "$artifact")" = 1514899
+          test "$(sha256sum "$artifact" | cut -d ' ' -f 1)" = '5a3aa954ad645ad8405890a758717754a93e050e302f589d562d7eecb024f067'
+      - name: Check out only exact original pinned source bytes
+        uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          repository: tree-db/treedb
+          ref: '2981ed978647a4c197912596e2581eec663cd9fd'
+          persist-credentials: false
+          fetch-depth: 1
+          submodules: false
+          lfs: false
+          path: original-encoder-retained-source
+      - name: Check out only exact independently qualified prior generated public formatter source
+        uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          repository: tree-db/rusty-gopher
+          ref: '6f8a2ddef653b5923f474cffc67757ad07bc3a37'
+          persist-credentials: false
+          fetch-depth: 1
+          submodules: false
+          lfs: false
+          path: prior-generated-formatter-source
+      - name: Reauthenticate retained diagnostics and actual emitted source, no compiler or execution replay
+        id: proof
+        shell: bash
+        run: |
+          set -euo pipefail
+          proof="$RUNNER_TEMP/encoder-retained-fragment-source-proof"
+          test ! -e "$proof"
+          python3 -IB scripts/verify/verify-treedb-valuelog-summary-encoder-retained-fragment-source.py \
+            --artifact "$(realpath "$RUNNER_TEMP/encoder-retained-fragment-source.zip")" \
+            --repository "$(realpath "$GITHUB_WORKSPACE")" --original-source "$(realpath original-encoder-retained-source)" \
+            --formatter-repository "$(realpath prior-generated-formatter-source)" --out "$proof"
+          test -f "$proof/RESULT.json"
+          test -f "$proof/fragment-assets/encoder-fragment.json"
+          git diff --exit-code
+          git diff --cached --exit-code
+      - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f
+        if: always()
+        with:
+          name: original-encoder-retained-fragment-source-receipt
+          retention-days: 14
+          if-no-files-found: warn
+          path: ${{ runner.temp }}/encoder-retained-fragment-source-proof/RESULT.json
+      - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f
+        if: steps.proof.outcome == 'success'
+        with:
+          name: original-encoder-retained-fragment-generated-source
+          retention-days: 14
+          if-no-files-found: error
+          path: ${{ runner.temp }}/encoder-retained-fragment-source-proof/fragment-assets
