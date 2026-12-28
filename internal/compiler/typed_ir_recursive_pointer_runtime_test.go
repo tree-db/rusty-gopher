@@ -155,7 +155,26 @@ func typedIRRecursivePointerFreshPhysical(t *testing.T,p *IRProgram){
    used[id]=true;previous=sample.row
    if nilSource(cmp.X)||nilSource(cmp.Y){
     operand:=cmp.X;if nilSource(cmp.X){operand=cmp.Y}
-    if sample.op.Op!=IRIsNil||len(sample.op.Inputs)!=1||!value(main,md,sample.op.Inputs[0],operand,at.block,sample.row){t.Fatal("different exact checked pointer nil comparison operand")}
+    if sample.op.Op!=IRIsNil||len(sample.op.Inputs)!=1||!value(main,md,sample.op.Inputs[0],operand,at.block,sample.row){
+     t.Logf("actual nil comparison source position %+v operand kind %T span %+v checker type %v; printed arg %d, physical block %d row %d %+v",
+      p.Compiler.fs.Position(cmp.Pos()),operand,p.SpanNode(operand),info.TypeOf(operand),j,sample.block,sample.row,sample.op)
+     ast.Inspect(operand,func(n ast.Node)bool{
+      if id,ok:=n.(*ast.Ident);ok{t.Logf("actual checked operand identifier %s span %+v object %v",id.Name,p.SpanNode(id),info.Uses[id])}
+      return true
+     })
+     var dump func(IRValueID,int)
+     dump=func(v IRValueID,depth int){
+      if v==0||depth>4{return};producer:=md[v]
+      t.Logf("actual operand SSA %d block %d row %d op %+v",v,producer.block,producer.row,producer.op)
+      if producer.op.Symbol!=0{t.Logf("actual direct operand symbol %d object %v expected pop %d object %v",producer.op.Symbol,object(producer.op.Symbol),pop.Symbol,object(pop.Symbol))}
+      for _,id:=range producer.op.Places{if id!=0&&int(id)<len(main.Places){
+       place:=main.Places[id];t.Logf("actual operand place %+v object %v",place,object(place.Symbol));dump(place.Base,depth+1)
+      }}
+      for _,id:=range producer.op.Inputs{dump(id,depth+1)}
+     }
+     for _,id:=range sample.op.Inputs{dump(id,0)}
+     t.Fatal("different exact checked pointer nil comparison operand")
+    }
    }else if sample.op.Op!=IRBinary||len(sample.op.Inputs)!=2||
     !value(main,md,sample.op.Inputs[0],cmp.X,at.block,sample.row)||!value(main,md,sample.op.Inputs[1],cmp.Y,at.block,sample.row){
     t.Fatal("different exact checked pointer identity operands")
