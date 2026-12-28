@@ -119,19 +119,29 @@ type typedIRScalarStockAffineWrite struct{
     op IRInstr
 }
 func newTypedIRScalarStockAffinePhysical(p *IRProgram,b *typedIRInstanceBindings,f *IRFunction,info *types.Info,
-    source *typedIRScalarStockAffineSource,points map[IRValueID]typedIRArchiveRootCutProducer,uses map[IRValueID]int)(*typedIRScalarStockAffinePhysical,error){
+    source *typedIRScalarStockAffineSource,points map[IRValueID]typedIRArchiveRootCutProducer,uses map[IRValueID]int,backedge *typedIRScalarStockCountedEdge)(*typedIRScalarStockAffinePhysical,error){
     fail:=func()(*typedIRScalarStockAffinePhysical,error){return nil,fmt.Errorf("different actual checked affine minimum length custody")}
     if p==nil||b==nil||b.Program!=p||f==nil||info==nil||source==nil||b.Graph==nil||f.Instance==0||
         b.functions[f.Instance]!=f.Symbol||len(f.Blocks)>257{return fail()}
     a:=&typedIRScalarStockAffinePhysical{p:p,b:b,f:f,info:info,source:source,points:points,uses:uses,slots:map[*types.Var]IRSymbolID{},
         receipt:&typedIRArchiveScalarStockAffineReceipt{}}
     if !a.valid(f.Entry){return fail()}
-    // This is an acyclic source profile, not a counted loop proof.
+    // The original affine profile is acyclic. The separate counted
+    // proof must independently authenticate the single ordinary post
+    // jump before passing its exact edge; no other cycle is admitted.
+    if backedge!=nil{
+        if !a.valid(backedge.post)||!a.valid(backedge.header)||backedge.post==backedge.header{return fail()}
+        term:=f.Blocks[backedge.post].Term
+        if term.Kind!=IRJump||len(term.Targets)!=1||term.Targets[0]!=backedge.header{return fail()}
+    }
     colors:=map[IRBlockID]uint8{}
     var visit func(IRBlockID)bool
     visit=func(id IRBlockID)bool{
         if !a.valid(id)||colors[id]==1{return false};if colors[id]==2{return true};colors[id]=1
-        for _,next:=range f.Blocks[id].Term.Targets{if !visit(next){return false}};colors[id]=2;return true
+        for _,next:=range f.Blocks[id].Term.Targets{
+            if backedge!=nil&&id==backedge.post&&next==backedge.header{continue}
+            if !visit(next){return false}
+        };colors[id]=2;return true
     }
     for _,block:=range f.Blocks[1:]{if !visit(block.ID){return fail()}}
     owned:=map[IRSymbolID]bool{}

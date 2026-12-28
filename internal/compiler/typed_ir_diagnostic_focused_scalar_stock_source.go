@@ -29,7 +29,8 @@ type typedIRArchiveFocusScalarStockSource struct{
     methodSelectors map[*ast.SelectorExpr]bool
     receivers map[*ast.Ident]*types.Var
     formals map[*types.Var]bool
-    affine *typedIRScalarStockAffineSource // independently checked only when a view is admitted
+    affine *typedIRScalarStockAffineSource // independently checked for a view or counted loop
+    counted *typedIRScalarStockCountedSource
 }
 func typedIRArchiveScalarStockType(t types.Type)bool{
     if t==nil{return false}
@@ -105,6 +106,7 @@ func typedIRArchiveFocusScalarStockSourceFor(l *typedIRLoader,root *typedIRArchi
     }
     parents:=parentNodes(root.decl.Body)
     affine:=typedIRScalarStockAffineCandidate(info,root.decl.Body,out.formals)
+    counted:=typedIRScalarStockCountedCandidate(info,root.decl.Body,affine)
     matched:=map[[2]int]bool{}
     callSource:=func(call *ast.CallExpr,guard map[*types.Var]int)bool{
         if call==nil||call.Ellipsis.IsValid()||l.c.fs.File(call.Pos())!=tf||l.c.fs.File(call.End())!=tf{return false}
@@ -212,6 +214,9 @@ func typedIRArchiveFocusScalarStockSourceFor(l *typedIRLoader,root *typedIRArchi
                 locals[variable]=true
             }
             return true
+        case *ast.ForStmt:
+            if counted==nil||counted.node!=x||out.counted!=nil{return false}
+            out.counted=counted;out.affine=affine;return true
         case *ast.ReturnStmt:
             return len(x.Results)==1&&scalar(x.Results[0],guard,depth+1)
         }

@@ -66,6 +66,21 @@ import("bytes";"encoding/binary")
     return bytes.Compare(a[:2],b[:2])
 }
 `
+    const counted=`func Probe(a,b []byte)int{
+    la,lb:=len(a),len(b)
+    m:=la
+    if lb<m{m=lb}
+    if m>=4{
+        x:=binary.BigEndian.Uint32(a[:4]);y:=binary.BigEndian.Uint32(b[:4])
+        if x<y{return -1};if x>y{return 1}
+        return bytes.Compare(a[4:],b[4:])
+    }
+    for i:=0;i<m;i++{
+        if a[i]!=b[i]{if a[i]<b[i]{return -1};return 1}
+    }
+    if la<lb{return -1};if la>lb{return 1};return 0
+}
+`
     for _,row:=range []struct{name,source string;pass bool;calls int;order string}{
         {"little-width2",one,true,3,"from_le_bytes"},
         {"final-else-both-return",finalElse,true,3,"from_le_bytes"},
@@ -73,6 +88,14 @@ import("bytes";"encoding/binary")
         {"nested-no-verified-outer",strings.Replace(nested,"len(a)>=2&&len(b)>=2{","len(a)>=1&&len(b)>=1{",1),false,0,""},
         {"mixed-width4-8",two,true,3,"from_be_bytes"},
         {"affine-min-views",affine,true,6,"from_le_bytes"},
+        {"counted-prefix",counted,true,3,"from_be_bytes"},
+        {"counted-wrong-min",strings.Replace(counted,"i<m","i<la",1),false,0,""},
+        {"counted-wrong-start",strings.Replace(counted,"i:=0","i:=1",1),false,0,""},
+        {"counted-wrong-step",strings.Replace(counted,"i++","i--",1),false,0,""},
+        {"counted-other-index",strings.Replace(counted,"a[i]!=b[i]","a[i+1]!=b[i]",1),false,0,""},
+        {"counted-write",strings.Replace(counted,"if a[i]!=b[i]","a[i]=7;if a[i]!=b[i]",1),false,0,""},
+        {"counted-break",strings.Replace(counted,"if a[i]!=b[i]","if a[i]!=b[i]{break};if a[i]!=b[i]",1),false,0,""},
+
         {"affine-insufficient-guard",strings.Replace(affine,"if m<2","if m<1",1),false,0,""},
         {"affine-unproved-min-write",strings.Replace(affine,"if lb<m{m=lb}","if lb<m{m=lb};m=la",1),false,0,""},
         {"affine-unproved-descriptor-write",strings.Replace(affine,"x:=binary","a=b;x:=binary",1),false,0,""},
@@ -146,7 +169,12 @@ import("bytes";"encoding/binary")
                 for _,view:=range proof.Views{if view.Result==0||view.Base==0||view.GuardBranch==0||view.GuardTarget==0||
                     view.RequiredMin<=0||len(view.Inputs)<2||view.BoundMask==0{t.Fatal("different independently checked affine stock view")}}
                 typedIRNeutralScalarStockAffineRuntime(t,work,header+row.source,frag)
-            }else if frag.Physical.Affine!=nil{t.Fatal("existing scalar profile acquired affine authority")}
+            }else if row.name=="counted-prefix"{
+                proof:=frag.Physical.Counted
+                if frag.Physical.Affine==nil||proof==nil||proof.IndexSymbol==0||proof.Entry==0||proof.Header==0||proof.Body==0||proof.Post==0||proof.Done==0||!proof.Fresh||len(proof.Reads)!=4||len(frag.Physical.Affine.Views)!=4{t.Fatal("different actual counted minimum/loop receipt")}
+                for _,r:=range proof.Reads{if r.Block==0||r.Place==0||r.Base==0||r.Index==0||r.Result==0||r.Consumer==0{t.Fatal("different actual checked counted byte sample")}}
+                typedIRNeutralScalarStockCountedRuntime(t,work,header+row.source,frag)
+            }else if frag.Physical.Affine!=nil||frag.Physical.Counted!=nil{t.Fatal("existing scalar profile acquired affine/counting authority")}
             if row.name=="nested-width2"{
                 // Both endian calls must select the same verified outer
                 // edge, because the nearest compound guard depends on a
@@ -508,7 +536,7 @@ func main(){println(probe(nil,nil))}
                 for _,id:=range op.Results{points[id]=typedIRArchiveRootCutProducer{op:op,block:block.ID,index:k}}
             }
         }
-        physical,e:=newTypedIRScalarStockAffinePhysical(p,binding,f,info,plan,points,uses)
+        physical,e:=newTypedIRScalarStockAffinePhysical(p,binding,f,info,plan,points,uses,nil)
         if e!=nil{return nil,typedIRArchiveScalarStockAffineViewRow{},false}
         row,_,e:=physical.view(view,consumer.Inputs[0],consumerBlock,-1,consumerAt)
         return physical.receipt,row,e==nil
@@ -542,4 +570,163 @@ func main(){println(probe(nil,nil))}
     reject("ordered affine bounds",func(){viewOp.Inputs=[]IRValueID{originalInputs[0],originalInputs[2],originalInputs[1]}},func(){viewOp.Inputs=originalInputs})
     originalConsumer:=consumer.Inputs
     reject("same-typed stock view consumer",func(){consumer.Inputs=[]IRValueID{alternative}},func(){consumer.Inputs=originalConsumer})
+}
+
+
+func typedIRNeutralScalarStockCountedRuntime(t *testing.T,work,module string,frag *typedIRFocusedLocalScalarStockFragmentReceipt){
+    t.Helper()
+    if frag==nil||len(frag.Params)!=2||frag.Params[0].RustType!="crate::go_memory::Slice<u8>"||
+        frag.Params[1].RustType!=frag.Params[0].RustType||len(frag.Results)!=1||frag.Results[0].RustType!="i64"{
+        t.Fatal("different exact neutral counted scalar stock ABI")
+    }
+    q:=typedIRPrepareNeutralFragmentRuntime(t,work,"scalar-stock-counted-runtime")
+    if q==nil{return}
+    const native=`package main
+import("bytes";"fmt";"example.test/base")
+func main(){
+ offset:=[]byte{9,1,0,9,9,9,9,9}[1:3]
+ for _,r:=range []struct{label string;a,b []byte;want int}{
+  {"nil-short",nil,[]byte{0},-1},
+  {"empty",[]byte{},[]byte{},0},
+  {"one-unsigned",[]byte{255},[]byte{1},1},
+  {"two-second",[]byte{1,3},[]byte{1,4},-1},
+  {"three-third",[]byte{1,2,255},[]byte{1,2,1},1},
+  {"prefix",[]byte{1,2},[]byte{1,2,0},-1},
+  {"tie",[]byte{1,2,3},[]byte{1,2,3},0},
+  {"fixed4",[]byte{1,2,3,5},[]byte{1,2,3,6},-1},
+  {"suffix5",[]byte{1,2,3,4,9},[]byte{1,2,3,4,5},1},
+  {"offset-cap",offset,[]byte{1,1},-1},
+ }{
+  aa,bb:=bytes.Clone(r.a),bytes.Clone(r.b)
+  an,bn,al,bl,ac,bc:=r.a==nil,r.b==nil,len(r.a),len(r.b),cap(r.a),cap(r.b)
+  got:=base.Probe(r.a,r.b)
+  if got!=r.want||(r.a==nil)!=an||(r.b==nil)!=bn||len(r.a)!=al||len(r.b)!=bl||cap(r.a)!=ac||cap(r.b)!=bc||!bytes.Equal(aa,r.a)||!bytes.Equal(bb,r.b){panic(r.label)}
+  fmt.Printf("%s|%d\n",r.label,got)
+ }
+}
+`
+    expected:="nil-short|-1\nempty|0\none-unsigned|1\ntwo-second|-1\nthree-third|1\nprefix|-1\ntie|0\nfixed4|-1\nsuffix5|1\noffset-cap|-1\n"
+    q.prepareNative(t,map[string][]byte{
+        "go.mod":[]byte("module example.test/base\n\ngo 1.26.3\n"),
+        "scalar.go":[]byte(module),"cmd/neutral/main.go":[]byte(native),
+    },nil,[]string{"counted-prefix"},map[string]string{"counted-prefix":expected})
+    const driver=`#![allow(non_snake_case,non_camel_case_types,unused_mut,unused_variables,unused_assignments,dead_code,unused_imports)]
+mod go_memory;
+mod go_memory_types;
+mod go_callable;
+@EXTRA@
+mod scalar;
+use go_memory::Slice;
+fn main(){
+ let offset=Slice::literal(vec![9u8,1,0,9,9,9,9,9]).view(Some(1),Some(3),None);
+ for (label,a,b,want) in [
+  ("nil-short",Slice::default(),Slice::literal(vec![0u8]),-1i64),
+  ("empty",Slice::make(0,0),Slice::make(0,0),0),
+  ("one-unsigned",Slice::literal(vec![255]),Slice::literal(vec![1]),1),
+  ("two-second",Slice::literal(vec![1,3]),Slice::literal(vec![1,4]),-1),
+  ("three-third",Slice::literal(vec![1,2,255]),Slice::literal(vec![1,2,1]),1),
+  ("prefix",Slice::literal(vec![1,2]),Slice::literal(vec![1,2,0]),-1),
+  ("tie",Slice::literal(vec![1,2,3]),Slice::literal(vec![1,2,3]),0),
+  ("fixed4",Slice::literal(vec![1,2,3,5]),Slice::literal(vec![1,2,3,6]),-1),
+  ("suffix5",Slice::literal(vec![1,2,3,4,9]),Slice::literal(vec![1,2,3,4,5]),1),
+  ("offset-cap",offset,Slice::literal(vec![1,1]),-1),
+ ] {
+  let aa=(a.is_nil(),a.len(),a.cap(),a.to_vec());let bb=(b.is_nil(),b.len(),b.cap(),b.to_vec());
+  let got=scalar::@SYMBOL@(a.clone(),b.clone());
+  assert_eq!(got,want);assert_eq!(aa,(a.is_nil(),a.len(),a.cap(),a.to_vec()));assert_eq!(bb,(b.is_nil(),b.len(),b.cap(),b.to_vec()));
+  println!("{}|{}",label,got);
+ }
+}
+`
+    files:=map[string][]byte{"scalar.rs":[]byte(frag.Rust),"go_memory_types.rs":[]byte(frag.TypesRust)}
+    expectedAssets:=map[string][]byte{"go_memory.rs":[]byte(genericMemoryRuntime),"go_callable.rs":typedIRCallableRuntime()}
+    extra:=""
+    if strings.Contains(frag.Rust,"crate::typed_ir_runtime::"){expectedAssets["typed_ir_runtime.rs"]=[]byte(typedIRRustRuntime);extra="mod typed_ir_runtime;"}
+    if len(frag.RuntimeAssets)!=len(expectedAssets)||len(frag.RuntimeSources)!=len(expectedAssets){t.Fatal("different exact neutral counted runtime roster")}
+    for _,row:=range frag.RuntimeSources{
+        raw,ok:=expectedAssets[row.Path]
+        if !ok||files[row.Path]!=nil||string(raw)!=row.Source||externalSHA(raw)!=row.SHA256{t.Fatal("different actual neutral counted runtime source")}
+        files[row.Path]=raw
+    }
+    seen:=map[string]bool{}
+    for _,row:=range frag.RuntimeAssets{
+        raw,ok:=expectedAssets[row.Path]
+        if !ok||seen[row.Path]||externalSHA(raw)!=row.SHA256{t.Fatal("different actual neutral counted runtime pin")};seen[row.Path]=true
+    }
+    files["main.rs"]=[]byte(strings.NewReplacer("@EXTRA@",extra,"@SYMBOL@",frag.RustSymbol).Replace(driver))
+    q.runFragment(t,"counted-prefix",files)
+}
+
+func TestTypedIRArchiveScalarStockCountedPhysicalIdentity(t *testing.T){
+    const source=`package main
+func probe(a,b []byte)int{
+ la,lb:=len(a),len(b)
+ m:=la
+ if lb<m{m=lb}
+ for i:=0;i<m;i++{
+  if a[i]!=b[i]{if a[i]<b[i]{return -1};return 1}
+ }
+ if la<lb{return -1};if la>lb{return 1};return 0
+}
+func main(){println(probe(nil,nil))}
+`
+    p:=diagnosticCheckedCommand(t,source)
+    binding,e:=prepareTypedIRReachableFunctions(p);if e!=nil{t.Fatal(e)}
+    if e=lowerTypedIRInstances(p,binding);e!=nil{t.Fatal(e)}
+    if e=verifyTypedIR(p);e!=nil{t.Fatal(e)}
+    var f *IRFunction
+    for _,candidate:=range p.Functions{if p.Symbols[candidate.Symbol].Name=="probe"{if f!=nil{t.Fatal("duplicate counted root")};f=candidate}}
+    if f==nil||f.Decl==nil||f.Body==nil{t.Fatal("missing actual counted root")}
+    info:=p.SourcePackage(f.Package).Info
+    checked,ok:=info.Defs[f.Decl.Name].(*types.Func);if !ok{t.Fatal("missing counted signature")}
+    sig:=checked.Type().(*types.Signature)
+    min:=typedIRScalarStockAffineCandidate(info,f.Body,map[*types.Var]bool{sig.Params().At(0):true,sig.Params().At(1):true})
+    sourcePlan:=typedIRScalarStockCountedCandidate(info,f.Body,min)
+    if sourcePlan==nil{t.Fatal("canonical counted source refused")}
+    prove:=func()(*typedIRArchiveScalarStockCountedReceipt,bool){
+        points:=map[IRValueID]typedIRArchiveRootCutProducer{};uses:=map[IRValueID]int{}
+        for _,block:=range f.Blocks[1:]{
+            for _,id:=range block.Term.Inputs{uses[id]++}
+            for k,op:=range block.Instrs{
+                for _,id:=range op.Inputs{uses[id]++};if op.Callee!=0{uses[op.Callee]++}
+                for _,id:=range op.Results{points[id]=typedIRArchiveRootCutProducer{op:op,block:block.ID,index:k}}
+            }
+        }
+        edge,e:=typedIRScalarStockCountedEdgeFor(p,f,sourcePlan);if e!=nil{return nil,false}
+        affine,e:=newTypedIRScalarStockAffinePhysical(p,binding,f,info,min,points,uses,edge);if e!=nil{return nil,false}
+        receipt,_,e:=typedIRScalarStockCountedPhysical(affine,sourcePlan,edge)
+        return receipt,e==nil
+    }
+    receipt,ok:=prove()
+    if !ok||receipt==nil||len(receipt.Reads)!=4||receipt.Header==0||receipt.Post==0||receipt.IndexSymbol==0{t.Fatal("actual counted source/physical proof refused")}
+    reject:=func(label string,change,restore func()){
+        t.Helper();change()
+        verifyErr:=verifyTypedIR(p);_,accepted:=prove()
+        restore();_,restored:=prove()
+        if verifyErr!=nil||accepted||!restored||verifyTypedIR(p)!=nil{t.Fatalf("ordinary verifier-valid counted %s not separately refused/restored: %v",label,verifyErr)}
+    }
+    first,second:=receipt.Reads[0],receipt.Reads[1]
+    if first.Block!=second.Block||first.Base==second.Base||first.Index==second.Index{t.Fatal("different actual two ordered byte samples")}
+    place:=&f.Places[second.Place]
+    originalBase,originalIndex:=place.Base,place.Index
+    reject("same-type descriptor sample",func(){place.Base=first.Base},func(){place.Base=originalBase})
+    reject("same-type induction sample",func(){place.Index=first.Index},func(){place.Index=originalIndex})
+    var inc *IRInstr
+    for i:=range f.Blocks[receipt.Post].Instrs{
+        op:=&f.Blocks[receipt.Post].Instrs[i]
+        if op.Op==IRBinary&&op.Span==p.SpanNode(sourcePlan.post){if inc!=nil{t.Fatal("duplicate physical increment")};inc=op}
+    }
+    if inc==nil||inc.Token!=token.ADD{t.Fatal("missing actual increment")}
+    reject("increment token",func(){inc.Token=token.SUB},func(){inc.Token=token.ADD})
+    var write *IRInstr
+    for i:=range f.Blocks[receipt.Post].Instrs{op:=&f.Blocks[receipt.Post].Instrs[i];if op.Op==IRStore&&op.Span==p.SpanNode(sourcePlan.post){write=op}}
+    if write==nil||write.Type!=0||inc.Type==0{t.Fatal("different ordinary store/result metadata")}
+    reject("store instruction type",func(){write.Type=inc.Type},func(){write.Type=0})
+    for _,id:=range []IRBlockID{receipt.Header,first.Block}{
+        term:=&f.Blocks[id].Term;old:=term.Targets
+        if len(old)!=2{t.Fatal("missing ordered branch edges")}
+        reject("branch polarity",func(){term.Targets=[]IRBlockID{old[1],old[0]}},func(){term.Targets=old})
+    }
+    post:=&f.Blocks[receipt.Post].Term;old:=post.Targets
+    reject("post target",func(){post.Targets=[]IRBlockID{receipt.Done}},func(){post.Targets=old})
 }

@@ -30,6 +30,7 @@ type typedIRArchiveLocalScalarStockReceipt struct{
     StartupAuthority bool `json:"startup_authority"`
     EmissionAuthority bool `json:"emission_authority"`
     Affine *typedIRArchiveScalarStockAffineReceipt `json:"affine,omitempty"`
+    Counted *typedIRArchiveScalarStockCountedReceipt `json:"counted,omitempty"`
 }
 type typedIRFocusedScalarStockSite struct{block IRBlockID;index int}
 type typedIRArchiveScalarStockPhysical struct{
@@ -39,6 +40,7 @@ type typedIRArchiveScalarStockPhysical struct{
     endian map[typedIRFocusedScalarStockSite]IRInstr
     lexical map[typedIRFocusedScalarStockSite]IRInstr
     views map[typedIRFocusedScalarStockSite]IRInstr
+    indexes map[typedIRFocusedScalarStockSite]IRInstr
 }
 func(s *typedIRArchiveFocusScalarStockSource) checkedIR(p *IRProgram,b *typedIRInstanceBindings,f *IRFunction,budget *typedIRArchiveFocusBudget)(*typedIRArchiveScalarStockPhysical,error){
     fail:=func(reason string)(*typedIRArchiveScalarStockPhysical,error){return nil,fmt.Errorf("focused scalar stock verified IR: %s",reason)}
@@ -50,7 +52,9 @@ func(s *typedIRArchiveFocusScalarStockSource) checkedIR(p *IRProgram,b *typedIRI
     if e:=typedIRArchiveScalarStockControlCensus(f);e!=nil{return nil,e}
     points:=map[IRValueID]typedIRArchiveRootCutProducer{}
     uses:=map[IRValueID]int{}
-    for _,pl:=range f.Places[1:]{if pl.Kind!=IRPlaceSymbol||pl.Parent!=0||pl.Base!=0||pl.Index!=0||len(pl.Field)!=0||
+    for _,pl:=range f.Places[1:]{
+        if pl.Kind==IRPlaceIndex&&s.counted!=nil{continue}
+        if pl.Kind!=IRPlaceSymbol||pl.Parent!=0||pl.Base!=0||pl.Index!=0||len(pl.Field)!=0||
         pl.Symbol==0||int(pl.Symbol)>=len(p.Symbols){return fail("unproved scalar storage place")}}
     for _,block:=range f.Blocks[1:]{
         for _,id:=range block.Term.Inputs{uses[id]++}
@@ -90,10 +94,19 @@ func(s *typedIRArchiveFocusScalarStockSource) checkedIR(p *IRProgram,b *typedIRI
         lexical:map[typedIRFocusedScalarStockSite]IRInstr{}}
     info:=s.root.owner.Info
     var affine *typedIRScalarStockAffinePhysical
+    var countedEdge *typedIRScalarStockCountedEdge
+    if s.counted!=nil{
+        if s.affine==nil{return fail("missing checked counted minimum")}
+        var e error;countedEdge,e=typedIRScalarStockCountedEdgeFor(p,f,s.counted);if e!=nil{return nil,e}
+    }
     if s.affine!=nil{
         var e error
-        affine,e=newTypedIRScalarStockAffinePhysical(p,b,f,info,s.affine,points,uses);if e!=nil{return nil,e}
+        affine,e=newTypedIRScalarStockAffinePhysical(p,b,f,info,s.affine,points,uses,countedEdge);if e!=nil{return nil,e}
         out.views=map[typedIRFocusedScalarStockSite]IRInstr{};out.receipt.Affine=affine.receipt
+    }
+    if s.counted!=nil{
+        var e error;out.receipt.Counted,out.indexes,e=typedIRScalarStockCountedPhysical(affine,s.counted,countedEdge);if e!=nil{return nil,e}
+        if e=budget.spendReceipt(8+6*len(out.receipt.Counted.Reads));e!=nil{return nil,e}
     }
     typ:=func(id IRTypeID)types.Type{if id==0||int(id)>=len(p.Types){return nil};return p.Types[id].Go}
     valueType:=func(id IRValueID)types.Type{if id==0||int(id)>=len(f.Values){return nil};return typ(f.Values[id].Type)}
@@ -184,7 +197,12 @@ func(s *typedIRArchiveFocusScalarStockSource) checkedIR(p *IRProgram,b *typedIRI
         }
         for _,id:=range op.Places{
             if id==0||int(id)>=len(f.Places){return fail("different physical storage place")}
-            pl:=f.Places[id];sym:=p.Symbols[pl.Symbol]
+            pl:=f.Places[id]
+            if pl.Kind==IRPlaceIndex{
+                checked,ok:=out.indexes[typedIRFocusedScalarStockSite{block.ID,j}]
+                if !ok||op.Op!=IRLoad||len(checked.Places)!=1||checked.Places[0]!=id{return fail("unproved counted index use")};continue
+            }
+            sym:=p.Symbols[pl.Symbol]
             if sym.Global||sym.External{
                 if op.Op!=IRLoad||!out.globals[id]{return fail("unproved external value use")}
                 point,ok:=out.endian[typedIRFocusedScalarStockSite{block.ID,j}]
@@ -195,7 +213,7 @@ func(s *typedIRArchiveFocusScalarStockSource) checkedIR(p *IRProgram,b *typedIRI
             }
         }
     }}
-    for _,pl:=range f.Places[1:]{if p.Symbols[pl.Symbol].Global&&!out.globals[pl.ID]{return fail("unproved external physical place")}}
+    for _,pl:=range f.Places[1:]{if pl.Kind==IRPlaceIndex{continue};if p.Symbols[pl.Symbol].Global&&!out.globals[pl.ID]{return fail("unproved external physical place")}}
     return out,nil
 }
 
