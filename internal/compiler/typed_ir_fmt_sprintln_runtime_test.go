@@ -346,3 +346,16 @@ func main(){
     if err=emitTypedIR(p,q);err!=nil{t.Fatal("actual source-disjoint ordinary fmt emission",err)}
     typedIRNumericProductionParityExactSourceFirst(t,"example.test/direct-sprintln-effect-order",func(*testing.T)string{return source},"","2\n\nbefore\ninside\n7\n\n")
 }
+
+func TestTypedIRDirectSprintlnOutsideScalarRecordProof(t *testing.T){
+    // The direct proof is intentionally limited to flat bool/int/string
+    // named value records. The existing default formatter already
+    // handles this distinct float-containing record; it must not be
+    // rejected merely because it falls outside the new proof's scope.
+    const source=`package main
+import "fmt"
+type Reading struct{Value float64}
+func main(){fmt.Print(fmt.Sprintln(Reading{1.5}))}
+`
+    typedIRNumericProductionParityExactSourceFirst(t,"example.test/direct-sprintln-float-record",func(*testing.T)string{return source},"{1.5}\n","")
+}

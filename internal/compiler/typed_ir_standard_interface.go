@@ -643,6 +643,25 @@ type typedIRCheckedScalarRecordConstructorField struct{
     value IRValueID
 }
 
+// Eligibility is a property of the original checked source type, not
+// the outcome of a physical proof. Outside the bounded flat scalar
+// record receipt, preserve only the previous ordinary formatter
+// admission. An eligible source type can never fall back after a
+// failed field/source/IR proof.
+func typedIRScalarRecordConstructorType(t types.Type)*types.Struct{
+    if t==nil{return nil}
+    named,ok:=types.Unalias(t).(*types.Named)
+    if !ok||named.Obj()==nil{return nil}
+    record,ok:=named.Underlying().(*types.Struct)
+    if !ok||record.NumFields()>64{return nil}
+    for j:=0;j<record.NumFields();j++{
+        field:=record.Field(j);basic,ok:=types.Unalias(field.Type()).(*types.Basic)
+        if !ok||field.Embedded()||field.Name()=="_"||basic.Kind()==types.Uintptr||
+            basic.Info()&types.IsUntyped!=0||basic.Info()&(types.IsBoolean|types.IsInteger|types.IsString)==0{return nil}
+    }
+    return record
+}
+
 func typedIRCheckedScalarRecordConstructor(p *IRProgram,f *IRFunction,info *types.Info,literal *ast.CompositeLit,op IRInstr,id IRValueID)([]typedIRCheckedScalarRecordConstructorField,bool){
     fail:=func()([]typedIRCheckedScalarRecordConstructorField,bool){return nil,false}
     if p==nil||f==nil||info==nil||literal==nil||id==0||int(id)>=len(f.Values)||
@@ -654,15 +673,8 @@ func typedIRCheckedScalarRecordConstructor(p *IRProgram,f *IRFunction,info *type
         len(op.Inputs)!=len(literal.Elts)||len(op.CompositeKeys)!=len(literal.Elts)||len(literal.Elts)>64{return fail()}
     actual,e:=irInterfaceValueType(p,f,id)
     if e!=nil||actual==nil||!types.Identical(info.TypeOf(literal),actual){return fail()}
-    named,ok:=types.Unalias(actual).(*types.Named)
-    if !ok||named.Obj()==nil{return fail()}
-    record,ok:=named.Underlying().(*types.Struct)
-    if !ok||record.NumFields()>64{return fail()}
-    for j:=0;j<record.NumFields();j++{
-        field:=record.Field(j);basic,ok:=types.Unalias(field.Type()).(*types.Basic)
-        if !ok||field.Embedded()||field.Name()=="_"||basic.Kind()==types.Uintptr||
-            basic.Info()&types.IsUntyped!=0||basic.Info()&(types.IsBoolean|types.IsInteger|types.IsString)==0{return fail()}
-    }
+    record:=typedIRScalarRecordConstructorType(actual)
+    if record==nil{return fail()}
     seenFields:=map[int]bool{};seenValues:=map[IRValueID]bool{}
     fields:=make([]typedIRCheckedScalarRecordConstructorField,0,len(literal.Elts))
     for position,element:=range literal.Elts{
@@ -908,7 +920,7 @@ func(d *typedIRFmtDomain) directSprintlnPack(call IRInstr,source *ast.CallExpr)e
                 return fmt.Errorf("different exact fmt.Sprintln scalar source producer")
             }
         }else if literal,ok:=arg.(*ast.CompositeLit);ok{
-            if _,record:=types.Unalias(physicalType).Underlying().(*types.Struct);record{
+            if typedIRScalarRecordConstructorType(goType)!=nil{
                 fields,ok:=typedIRCheckedScalarRecordConstructor(p,f,pkg.Info,literal,actual,sample)
                 if !ok{return fmt.Errorf("different exact fmt.Sprintln direct scalar record constructor")}
                 for _,field:=range fields{
@@ -916,9 +928,10 @@ func(d *typedIRFmtDomain) directSprintlnPack(call IRInstr,source *ast.CallExpr)e
                 }
                 if !commit(a.row){return fmt.Errorf("different exact fmt.Sprintln scalar record sample order")}
             }else{
-                // Do not alter previously checked nonrecord ordinary
-                // formatting. This receipt grants no constructor
-                // authority to slices/arrays or another dynamic domain.
+                // Preserve the prior ordinary formatter route for
+                // source types outside this checked scalar-record
+                // eligibility (including float-containing records).
+                // No new constructor or dynamic-domain authority.
                 lastSource=a.row
             }
         }else{
