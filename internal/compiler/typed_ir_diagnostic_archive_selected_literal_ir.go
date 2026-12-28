@@ -37,6 +37,7 @@ type typedIRSelectedLiteralFrameReceipt struct{
     Ancestors []typedIRSelectedLiteralAncestorRow `json:"lexical_context_chain"`
     Captures []typedIRSelectedLiteralCaptureSlot `json:"ordered_capture_slots"`
     FormalRows []typedIRArchiveLocalIRFormal `json:"formal_rows"`
+    ResultRows []typedIRSelectedLiteralResultRow `json:"result_rows,omitempty"`
     AncestorBodiesLowered int `json:"ancestor_bodies_lowered"`
     AncestorCallGraphExpanded bool `json:"ancestor_call_graph_expanded"`
     StorageMaterialized bool `json:"storage_materialized"`
@@ -70,6 +71,7 @@ type typedIRSelectedLiteralIRReport struct{
     Operations map[string]int `json:"operations,omitempty"`
     Calls []typedIRArchiveRootCutIRCallRow `json:"calls,omitempty"`
     MapLookups []typedIRSelectedLiteralMapRow `json:"map_lookups,omitempty"`
+    ExplicitReturns []typedIRSelectedLiteralReturnRow `json:"explicit_returns,omitempty"`
     ValueRows []typedIRArchiveLocalIRValue `json:"value_rows,omitempty"`
     PlaceRows []typedIRArchiveLocalIRPlace `json:"place_rows,omitempty"`
     InstructionRows []typedIRSelectedLiteralInstructionRow `json:"instruction_rows,omitempty"`
@@ -99,7 +101,8 @@ func typedIRArchiveSelectedLiteralLocalIR(l *typedIRLoader,root *typedIRArchiveF
     tf:=l.c.fs.File(root.file.Pos())
     if tf==nil||tf.Size()!=len(root.raw.raw)||selected.Source.Start<root.row.Start||selected.Source.End>root.row.End||selected.Source.End<=selected.Source.Start||lit.Pos()!=tf.Pos(selected.Source.Start)||lit.End()!=tf.Pos(selected.Source.End)||selected.Source.End-selected.Source.Start>64<<10{return fail("different bounded selected source extent")}
     actualSig,ok:=root.owner.Info.TypeOf(lit).(*types.Signature)
-    if !ok||actualSig==nil||actualSig.Recv()!=nil||actualSig.Results().Len()!=0||actualSig.Variadic(){return fail("initial selected leaf frame requires actual void nonvariadic signature")}
+    if !ok||actualSig==nil||actualSig.Recv()!=nil||actualSig.Results().Len()>2||actualSig.Variadic(){return fail("selected leaf frame requires bounded nonvariadic signature")}
+    for j:=0;j<actualSig.Results().Len();j++{if actualSig.Results().At(j).Name()!=""{return fail("selected leaf named result slots are unproved")}}
     // Initial frame route admits one actual leaf literal only. Descendant
     // source closures or range-produced callback frames need separate scope.
     for _,row:=range source.Literals{if row.Parent==source.Selected{return fail("selected local closure frame has nested literals")}}
@@ -298,6 +301,8 @@ func typedIRArchiveSelectedLiteralLocalIR(l *typedIRLoader,root *typedIRArchiveF
         if e=budget.spendReceipt(0,display,row.Name);e!=nil{return fail(e.Error())}
         frame.FormalRows=append(frame.FormalRows,typedIRArchiveLocalIRFormal{Index:j,Symbol:id,Name:row.Name,Type:display,Span:typedIRArchiveLocalIRSpan{Known:true,Start:extent.Start,End:extent.End}})
     }
+    resultTypes,e:=typedIRSelectedLiteralResultSource(p,root,lit,actualSig,budget);if e!=nil{return fail(e.Error())}
+    frame.ResultRows=resultTypes
     sealedFrame=frame
     // Only this genuine leaf closure has an IR body. No ancestor shell is
     // registered in p.Functions. The frame receipt remains source/abstract
@@ -308,7 +313,11 @@ func typedIRArchiveSelectedLiteralLocalIR(l *typedIRLoader,root *typedIRArchiveF
     if e=verifyTypedIR(p);e!=nil{return fail(stage+" verify: "+e.Error())}
     if len(p.Functions)!=1||p.Functions[0]!=f||p.Entry!=0||len(p.InitPackages)!=0||p.Packages[1].InitFunction!=0||len(p.Types)>4097||len(p.Symbols)>8193||len(q.closures)!=len(chain)||typedIRFocusedLocalExtent(f)!=nil{return fail("different bounded verified isolated lexical frame")}
     result,e:=typedIRArchiveSelectedLiteralReportIR(p,b,f,root,selected,wanted,wantedSites,budget,out,frame);if e!=nil{return fail(e.Error())}
-    if len(contexts)==1{result.Fragment=typedIRObserveSelectedLiteralFragment(contexts[0],l,p,b,f,root,lit,selected,wanted,wantedSites,budget,result)}
+    if len(contexts)==1{
+        if actualSig.Results().Len()!=0{
+            result.Fragment=&typedIRSelectedLiteralFragmentReceipt{Schema:"go2rust-selected-literal-fragment/v1",Status:"refused",Failure:"selected nonvoid leaf fragment emission is unproved",Root:result.Root,SelectedLiteral:result.SelectedLiteral}
+        }else{result.Fragment=typedIRObserveSelectedLiteralFragment(contexts[0],l,p,b,f,root,lit,selected,wanted,wantedSites,budget,result)}
+    }
     return result
 }
 
@@ -355,9 +364,10 @@ func typedIRArchiveSelectedLiteralReportIR(p *IRProgram,b *typedIRInstanceBindin
         return nil
     }
     mapRows,mapErr:=typedIRSelectedLiteralMapProof(p,b,f,root,budget);if mapErr!=nil{return fail(mapErr.Error())}
+    returns,returnErr:=typedIRSelectedLiteralReturnProof(p,b,f,root,frame,budget);if returnErr!=nil{return fail(returnErr.Error())}
     result:=&typedIRSelectedLiteralIRReport{Schema:out.Schema,Status:"selected_literal_local_ir_checked",Root:out.Root,SelectedLiteral:out.SelectedLiteral,Frame:frame,
         Entry:f.Entry,TypeRows:len(p.Types)-1,Blocks:len(f.Blocks)-1,Values:len(f.Values)-1,Places:len(f.Places)-1,Operations:map[string]int{},
-        Calls:[]typedIRArchiveRootCutIRCallRow{},MapLookups:mapRows,ValueRows:[]typedIRArchiveLocalIRValue{},PlaceRows:[]typedIRArchiveLocalIRPlace{},InstructionRows:[]typedIRSelectedLiteralInstructionRow{},BlockRows:[]typedIRSelectedLiteralBlockRow{}}
+        Calls:[]typedIRArchiveRootCutIRCallRow{},MapLookups:mapRows,ExplicitReturns:returns,ValueRows:[]typedIRArchiveLocalIRValue{},PlaceRows:[]typedIRArchiveLocalIRPlace{},InstructionRows:[]typedIRSelectedLiteralInstructionRow{},BlockRows:[]typedIRSelectedLiteralBlockRow{}}
     for _,v:=range f.Values[1:]{
         typ,e:=display(v.Type);if e!=nil{return fail(e.Error())}
         source,e:=span(v.Span);if e!=nil{return fail(e.Error())}
