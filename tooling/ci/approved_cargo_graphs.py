@@ -272,6 +272,13 @@ def copy_archives(cargo_home, archives):
         (archives / filename).write_bytes(raw)
 
 
+def reject_ancestor_cargo_config(directory):
+    directory = actual_directory(directory)
+    for parent in (directory,*directory.parents):
+        for filename in ("config","config.toml"):
+            require(not os.path.lexists(parent/".cargo"/filename), "ambient Cargo configuration is not approved")
+
+
 def prepare_cache(repo, destination):
     # Acquires only this checked graph; no arbitrary project or
     # registry settings accepted. Existing online toolchain staging
@@ -279,7 +286,7 @@ def prepare_cache(repo, destination):
     manifest, lock = approved_pair(repo)
     destination = Path(destination)
     require(destination.is_absolute() and not os.path.lexists(destination), "cache must be a fresh absolute directory")
-    actual_directory(destination.parent)
+    reject_ancestor_cargo_config(destination.parent)
     destination.mkdir(mode=0o700)
     env = {key: os.environ[key] for key in ("PATH", "LD_LIBRARY_PATH") if key in os.environ}
     with tempfile.TemporaryDirectory(prefix=".approved-cargo-", dir=destination.parent) as temporary:
@@ -306,6 +313,7 @@ def prepare_cache(repo, destination):
         acquisition = env | {"HOME":str(home),"CARGO_HOME":str(cargo_home),
             "CARGO_REGISTRIES_CRATES_IO_PROTOCOL":"sparse","CARGO_NET_RETRY":"1","CARGO_HTTP_TIMEOUT":"20",
             "RUSTC":str(rustc)}
+        reject_ancestor_cargo_config(project)
         subprocess.run([cargo,"vendor","--locked","--versioned-dirs",destination/"vendor"],
                        cwd=project,env=acquisition,check=True,timeout=180)
         require(exact_bytes(project/"Cargo.toml")==manifest and exact_bytes(project/"Cargo.lock")==lock,
@@ -395,9 +403,7 @@ def cargo_build(project, scratch, cargo, rustc, env, invoke, profile):
     cache_receipt = {}
     validate_cache(cache, cache_receipt)
     snapshot = generated_snapshot(project)
-    for parent in (project,*project.parents):
-        for filename in ("config","config.toml"):
-            require(not os.path.lexists(parent/".cargo"/filename), "ambient Cargo configuration is not approved")
+    reject_ancestor_cargo_config(project)
     with tempfile.TemporaryDirectory(prefix=".cargo-home-", dir=scratch) as temp:
         home = Path(temp)
         (home/"config.toml").write_bytes(vendor_config(cache/"vendor"))

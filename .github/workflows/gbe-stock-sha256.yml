@@ -5,6 +5,7 @@ on:
       - '.github/workflows/gbe-stock-sha256.yml'
       - '.github/actions/toolchain/**'
       - 'scripts/verify/verify-gbe-stock-sha256.py'
+      - 'tooling/ci/approved_cargo_graphs.py'
       - 'scripts/verify/verify-stock-immediate-fresh-receiver.py'
       - 'scripts/verify/verify-gojq-numbered-int64.py'
       - 'scripts/verify/verify-stock-slices-index.py'

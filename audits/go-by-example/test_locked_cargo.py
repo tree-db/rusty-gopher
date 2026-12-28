@@ -3,8 +3,13 @@
 import argparse
 import ast
 import json
+import hashlib
+import re
+import signal
+import subprocess
+from time import monotonic
 import os
-from pathlib import Path
+from pathlib import Path, PurePosixPath
 import runpy
 import shutil
 import tempfile
@@ -113,12 +118,96 @@ def exact_omission_receipt(receipt):
             "different measured actual approved Cargo root omission receipt")
 
 
+def ancestor_acquisition_controls(work):
+    # Both Cargo config spellings are forbidden before acquisition:
+    # not even Rust/Cargo version or vendor subprocess may start.
+    parent=work/"ambient"
+    parent.mkdir()
+    cargo=parent/".cargo"
+    cargo.mkdir()
+    staging=parent/"staging"
+    staging.mkdir()
+    invoked=[]
+    def forbidden(*args,**kwargs):
+        invoked.append(args)
+        raise AssertionError("ambient Cargo acquisition subprocess started")
+    for name in ("config","config.toml"):
+        config=cargo/name
+        config.write_text("[net]\noffline=true\n")
+        destination=staging/"cache"
+        with patch.object(subprocess,"check_output",forbidden),patch.object(subprocess,"run",forbidden):
+            refused(lambda:A["prepare_cache"](ROOT,destination))
+        require(not invoked and not destination.exists(),"ancestor config acquired cache or started process")
+        config.unlink()
+
+
+def live_batch(cache,work,manifest,lock):
+    # A separate deterministic synthetic SHA program exercises the
+    # exact successful audit batch function. It is not a tutorial row,
+    # a generated-compiler coverage claim, or an allowlist addition.
+    out=project(work/"batch-project",manifest,lock)
+    go_raw=b'package main\n'
+    go_sha=hashlib.sha256(go_raw).hexdigest()
+    (out/"go2rust-manifest.json").write_text(json.dumps({"files":[
+        {"go":"synthetic.go","rust":"src/main.rs","sha256":go_sha}]}))
+    (out/"src/main.rs").write_text('use sha2::{Digest,Sha256};\nfn main(){println!("{:x}",Sha256::digest(b"abc"));}\n')
+    expected=b"ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad\n"
+    scratch=work/"batch-scratch"
+    scratch.mkdir()
+    tools=work/"native-tools"
+    tools.mkdir()
+    for name in ("cc","gcc","as","ar","ld"):
+        path=shutil.which(name)
+        if path:
+            (tools/name).symlink_to(Path(path).resolve())
+    require(not shutil.which("go",path=str(tools)),"Go unexpectedly present in synthetic Cargo replay")
+    wrapper=shutil.which("rustc")
+    require(wrapper is not None,"pinned Rust compiler unavailable in actual batch control")
+    rust=Path(subprocess.check_output([wrapper,"--print","sysroot"],text=True,
+              env={**os.environ,"RUSTUP_AUTO_INSTALL":"0"}).strip())/"bin/rustc"
+    nativeenv={"HOME":str(scratch),"PATH":str(tools),"TMPDIR":str(scratch),"TZ":"UTC","LANG":"C.UTF-8","GOMAXPROCS":"1"}
+    private=dict(nativeenv)
+    if "LD_LIBRARY_PATH" in os.environ: private["LD_LIBRARY_PATH"]=os.environ["LD_LIBRARY_PATH"]
+    # Extract actual audit functions (not the top-level parser/all85)
+    # and execute the same batch profile loop with its normal command,
+    # source-map, cache, transcript and linkage receipt checks.
+    wanted={"invoke","dependency_free_cargo_shape","approved_cargo_module","approved_cargo_build",
+            "cargo_failure","sanitize","row_diagnostic","approved_cargo_batch"}
+    tree=ast.parse((ROOT/"audits/go-by-example/audit.py").read_text())
+    selected=[node for node in tree.body if isinstance(node,ast.FunctionDef) and node.name in wanted]
+    require({node.name for node in selected}==wanted,"different actual batch-function roster")
+    fingerprint=lambda b:hashlib.sha256(b).hexdigest()
+    scope=dict(os=os,Path=Path,PurePosixPath=PurePosixPath,json=json,runpy=runpy,tomllib=tomllib,
+               shutil=shutil,tempfile=tempfile,subprocess=subprocess,signal=signal,monotonic=monotonic,
+               re=re,root=work,rust=rust,scratch=scratch,nativeenv=nativeenv,private_rust_env=private,
+               fingerprint=fingerprint)
+    exec(compile(ast.Module(body=selected,type_ignores=[]),str(ROOT/"audits/go-by-example/audit.py"),"exec"),scope)
+    def outcome(row):
+        return {"exit":row[0],"stdout_sha256":fingerprint(row[1]),"stderr_sha256":fingerprint(row[2])}
+    raw=(0,expected,b"",0)
+    info={"go_path":"synthetic.go","go_sha256":go_sha,"outcomes":{"synthetic-oracle":outcome(raw)}}
+    with patch.dict(os.environ,{"RG_GBE_APPROVED_CARGO_CACHE":str(cache),"RG_GBE_APPROVED_CARGO_MODULE":str(MODULE)},clear=False):
+        approved=scope["approved_cargo_module"](out)
+        require(approved and approved["GRAPH"]==GRAPH,"different actual batch route")
+        result=scope["approved_cargo_batch"](approved,out,info,raw,outcome)
+    require(result["status"]=="verified" and set(result["cargo_profiles"])=={"debug","release"},"synthetic actual Cargo batch failed: "+str(result))
+    for name in ("debug","release"):
+        receipt=result["cargo_profiles"][name]
+        require(receipt["profile"]==name and receipt["active_packages"]==sorted(set(A["CRATES"])-{"libc"}) and
+                len(receipt["dep_info_sha256"])==64,"different actual synthetic batch linkage")
+        exact_omission_receipt(receipt["vendor_omission_receipt"])
+        require((scratch/(name+".stdout")).read_bytes()==expected and (scratch/(name+".stderr")).read_bytes()==b"" and
+                result["outcomes"][name]==outcome(raw),"different actual synthetic batch transcript")
+    print("synthetic approved Cargo batch: debug/release exact SHA transcript and active-nine linkage",flush=True)
+
+
 def pure_tests():
     omission_controls()
     manifest,lock=A["approved_pair"](ROOT)
     actual_route=route_functions()
     with tempfile.TemporaryDirectory(prefix="approved-cargo-tests-") as temp:
         work=Path(temp).resolve()
+        ancestor_acquisition_controls(work)
         raw=project(work/"raw",b'[package]\nname="go2rust-output"\nversion="0.0.0"\n',
                     b'version = 4\n[[package]]\nname = "go2rust-output"\nversion = "0.0.0"\n')
         absent=project(work/"absent",None,None)
@@ -233,6 +322,7 @@ def cache_tests(cache):
         with patch.dict(os.environ,{"RG_GBE_APPROVED_CARGO_CACHE":str(cache)},clear=False):
             result=A["cargo_build"](actual,work,work/"cargo",work/"rustc",{"PATH":""},invoke,"debug")
         require(result[0]==7 and len(seen)==1,"approved dependency route did not preserve build failure")
+        live_batch(cache,work,manifest,lock)
 
 
 def actual_report(report):

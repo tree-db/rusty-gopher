@@ -163,6 +163,33 @@ def package_assets(primary, auxiliary_rows, upstream):
         assert oid == row['sha'] and rel not in assets and name.as_posix() != primary
         assets[rel] = data
     return assets
+def approved_cargo_batch(approved,out,info,raw,outcome):
+    info["cargo_graph"]=approved["GRAPH"]
+    info["cargo_profiles"]={}
+    differences=[]
+    cargo_work=Path(tempfile.mkdtemp(prefix=".approved-cargo-",dir=scratch))
+    try:
+        for name in ("debug","release"):
+            try:
+                rc,o,e,_,binary,receipt=approved_cargo_build(approved,out,cargo_work,name,info)
+            except (OSError,ValueError,KeyError,TypeError,AttributeError,SyntaxError) as exc:
+                return cargo_failure(info,name+"-cargo",exc)
+            if rc:
+                return dict(info,status="native-rust-build-failed",stage=name+"-cargo",
+                            diagnostic=row_diagnostic(o,e),exit=rc)
+            info["cargo_profiles"][name]=receipt
+            result=invoke([binary],nativeenv,scratch,timeout=8)
+            (scratch/(name+".stdout")).write_bytes(result[1])
+            (scratch/(name+".stderr")).write_bytes(result[2])
+            info["outcomes"][name]=outcome(result)
+            if raw[:3]!=result[:3] or raw[0]!=0:
+                differences.append(name)
+    finally:
+        shutil.rmtree(cargo_work)
+    if differences:
+        return dict(info,status='runtime-difference',stage='runtime',differing_profiles=differences)
+    return dict(info,status='verified',stage='runtime')
+
 def verify_batch_command(info, gp, out, gbin, rbin, rlib, assets):
     # Go oracle and then the two native executables. No original modules are
     # left inside the isolated case once Rust is compiled or run.
@@ -208,28 +235,7 @@ def verify_batch_command(info, gp, out, gbin, rbin, rlib, assets):
     except (OSError,ValueError,KeyError,TypeError,AttributeError,SyntaxError) as exc:
         return cargo_failure(info,"cargo-graph",exc)
     if approved is not None:
-        info["cargo_graph"]=approved["GRAPH"]
-        info["cargo_profiles"]={}
-        differences=[]
-        cargo_work=Path(tempfile.mkdtemp(prefix=".approved-cargo-",dir=scratch))
-        try:
-            for name in ("debug","release"):
-                try:
-                    rc,o,e,_,binary,receipt=approved_cargo_build(approved,out,cargo_work,name,info)
-                except (OSError,ValueError,KeyError,TypeError,AttributeError,SyntaxError) as exc:
-                    return cargo_failure(info,name+"-cargo",exc)
-                if rc:
-                    return dict(info,status="native-rust-build-failed",stage=name+"-cargo",
-                                diagnostic=row_diagnostic(o,e),exit=rc)
-                info["cargo_profiles"][name]=receipt
-                result=invoke([binary],nativeenv,scratch,timeout=8)
-                (scratch/(name+".stdout")).write_bytes(result[1])
-                (scratch/(name+".stderr")).write_bytes(result[2])
-                info["outcomes"][name]=outcome(result)
-                if raw[:3]!=result[:3] or raw[0]!=0:
-                    differences.append(name)
-        finally:
-            shutil.rmtree(cargo_work)
+        return approved_cargo_batch(approved,out,info,raw,outcome)
     else:
         rsargs=[rust,'--edition=2021','-Awarnings','-C','debuginfo=0','-C','strip=symbols',
                 '--crate-name','go2rust_output']
