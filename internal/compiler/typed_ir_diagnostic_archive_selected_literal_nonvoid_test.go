@@ -2,6 +2,8 @@ package compiler
 
 import(
     "encoding/json"
+    "go/ast"
+    "go/types"
     "os"
     "path/filepath"
     "reflect"
@@ -113,7 +115,8 @@ func TestTypedIRArchiveSelectedLexicalUnnamedResultDiagnostic(t *testing.T){
         formal:=frame.FormalRows[0];if formal.Symbol==0||slots[formal.Symbol]||formal.Name!="k"||formal.Type!="uint8"{t.Fatal("different selected result exact formal")}
         from:=func(start int,want string)typedIRArchiveLocalIRSpan{at:=strings.Index(source[start:],want);if at<0{t.Fatal("missing exact selected source",want)};at+=start;return typedIRArchiveLocalIRSpan{Known:true,Start:at,End:at+len(want)}}
         wantTypes:=[]string{"*example.test/base.Entry","error"}
-        for i,want:=range []string{"*Entry","error"}{row:=frame.ResultRows[i];if row.Index!=i||row.Type!=wantTypes[i]||row.Source!=from(offset,want){t.Fatalf("different exact selected result type source %+v",row)}}
+        slots[formal.Symbol]=true
+        for i,want:=range []string{"*Entry","error"}{row:=frame.ResultRows[i];if row.Index!=i||row.Slot==0||slots[row.Slot]||row.Type!=wantTypes[i]||row.Source!=from(offset,want){t.Fatalf("different exact selected result type source/abstract symbol %+v",row)};slots[row.Slot]=true}
         mapRow:=local.MapLookups[0];if mapRow.Source!=from(offset,"table.rows[k]")||mapRow.Assignment!=from(offset,"item,ok:=table.rows[k]")||mapRow.CaptureSymbol!=captures["table"]||mapRow.KeySymbol!=formal.Symbol||mapRow.ElementStore<=mapRow.Instruction||mapRow.OKStore<=mapRow.ElementStore{t.Fatalf("different selected result map row %+v",mapRow)}
         type returnWant struct{source typedIRArchiveLocalIRSpan;operands []typedIRArchiveLocalIRSpan;ops []string}
         wants:=map[int]returnWant{};start:=offset
@@ -144,5 +147,52 @@ func TestTypedIRArchiveSelectedLexicalUnnamedResultDiagnostic(t *testing.T){
         if len(wants)!=0{t.Fatal("missing actual explicit selected return roster")}
         for _,row:=range local.Calls{if row.Declaration.ID!=cut||len(row.Inputs)!=2||len(row.Results)!=1{t.Fatalf("different actual typed local error cut %+v",row)}}
         t.Logf("selected unnamed pointer/error result: four explicit checked returns, ordinary verified map row, caller-owned abstract captures; nonvoid fragment requested=%t and no emitter/runtime/storage",tc.fragment)
+    })}
+}
+
+ // The actual ordinary closure shell has two distinct same-type unnamed
+ // descriptors, independently checked from source. Copied slot mutations
+ // retain valid type shapes but must not substitute a different object.
+func TestTypedIRSelectedLexicalUnnamedResultSlotCustody(t *testing.T){
+    pack:=typedIRInstanceTestPackage(t,`package main
+func Owner()func(uint16)(uint16,uint16){
+  return func(v uint16)(uint16,uint16){return v,v}
+}
+`)
+    graph,e:=buildTypedIRInstanceGraph([]*Package{pack},[]typedIRRoot{{Func:typedIRNamedFunction(t,pack,"Owner")}})
+    if e!=nil{t.Fatal(e)}
+    children:=graph.Closures()
+    if len(children)!=1||children[0].Literal==nil{t.Fatal("missing actual checked closure")}
+    c:=children[0]
+    program:=&IRProgram{Packages:make([]IRPackage,2),Files:make([]IRFile,2),Types:make([]IRType,1),Symbols:make([]IRSymbol,1),IntBits:64,GoSizes:types.SizesFor("gc","amd64"),StockPaths:map[string]bool{},
+        packageIDs:map[*types.Package]IRPackageID{pack.Type:1},fileIDs:map[*ast.File]IRFileID{pack.Files[0]:1},symbolIDs:map[types.Object]IRSymbolID{},funcBySymbol:map[IRSymbolID]*IRFunction{}}
+    program.Packages[1]=IRPackage{ID:1,Path:pack.ImportPath,Name:pack.Name,Source:pack,Files:[]IRFileID{1}}
+    program.Files[1]=IRFile{ID:1,Package:1,AST:pack.Files[0]}
+    binding,e:=newTypedIRInstanceBindings(program,graph);if e!=nil{t.Fatal(e)}
+    id,e:=binding.ClosureSymbol(c.ID);if e!=nil{t.Fatal(e)}
+    shell,e:=binding.closureShell(c,id);if e!=nil{t.Fatal(e)}
+    sig,ok:=pack.Info.TypeOf(c.Literal).(*types.Signature)
+    if !ok||sig.Results().Len()!=2||len(shell.Results)!=2||len(shell.Params)!=1||shell.Results[0]==shell.Results[1]{t.Fatal("different actual ordinary same-type unnamed descriptor roster")}
+    slots,e:=typedIRSelectedLiteralResultSlots(program,binding,shell,sig);if e!=nil||len(slots)!=2{t.Fatalf("actual checked result slots rejected %v",e)}
+    if e=typedIRSelectedLiteralResultSlotsUnused(shell,slots);e!=nil{t.Fatal(e)}
+    first,second:=shell.Results[0],shell.Results[1]
+    duplicate:=program.Symbols[first];alt:=binding.addSymbol(duplicate)
+    for _,tc:=range []struct{name string;rows []IRSymbolID}{
+        {"duplicate",[]IRSymbolID{first,first}},
+        {"swapped_same_type",[]IRSymbolID{second,first}},
+        {"alternate_same_object_type",[]IRSymbolID{alt,second}},
+        {"formal_same_type",[]IRSymbolID{shell.Params[0],second}},
+    }{t.Run(tc.name,func(t *testing.T){
+        clone:=*shell;clone.Results=tc.rows
+        if _,e:=typedIRSelectedLiteralResultSlots(program,binding,&clone,sig);e==nil||!strings.Contains(e.Error(),"canonical unnamed result symbol identity"){t.Fatalf("different copied noncanonical descriptor refusal %v",e)}
+    })}
+    for _,tc:=range []struct{name,want string;mutate func(*IRFunction)}{
+        {"local","anonymous result local storage",func(f *IRFunction){f.Locals=[]IRSymbolID{first}}},
+        {"place","anonymous result place",func(f *IRFunction){f.Places=append([]IRPlace{},f.Places...);f.Places=append(f.Places,IRPlace{Symbol:first})}},
+        {"operation","anonymous result operation",func(f *IRFunction){f.Blocks=append([]IRBlock{},f.Blocks...);f.Blocks[f.Entry].Instrs=[]IRInstr{{Op:IRDeclare,Symbol:first}}}},
+        {"named_return","named-slot return",func(f *IRFunction){f.Blocks=append([]IRBlock{},f.Blocks...);f.Blocks[f.Entry].Term.UseResultSlots=true}},
+    }{t.Run(tc.name,func(t *testing.T){
+        clone:=*shell;tc.mutate(&clone)
+        if e:=typedIRSelectedLiteralResultSlotsUnused(&clone,slots);e==nil||!strings.Contains(e.Error(),tc.want){t.Fatalf("different copied anonymous result storage refusal %v",e)}
     })}
 }

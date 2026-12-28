@@ -263,7 +263,7 @@ func typedIRArchiveSelectedLiteralLocalIR(l *typedIRLoader,root *typedIRArchiveF
     b,e:=newTypedIRInstanceBindings(p,q);if e!=nil{return fail(e.Error())}
     symbol,e:=b.ClosureSymbol(c.ID);if e!=nil{return fail(e.Error())}
     f,e:=b.closureShell(c,symbol);if e!=nil{return fail(e.Error())}
-    if f.Decl!=nil||f.Body!=lit.Body||f.Closure!=c.ID||f.Instance!=iid||f.Receiver!=0||f.InitOwner||len(f.Results)!=0||len(f.Params)!=actualSig.Params().Len()||len(f.CapturedCells)!=0||len(f.Captures)!=len(frame.Captures)||p.Entry!=0||len(p.InitPackages)!=0{return fail("different exact selected leaf closure shell")}
+    if f.Decl!=nil||f.Body!=lit.Body||f.Closure!=c.ID||f.Instance!=iid||f.Receiver!=0||f.InitOwner||len(f.Results)!=actualSig.Results().Len()||len(f.Params)!=actualSig.Params().Len()||len(f.CapturedCells)!=0||len(f.Captures)!=len(frame.Captures)||p.Entry!=0||len(p.InitPackages)!=0{return fail("different exact selected leaf closure shell")}
     frame.Symbol=symbol
     for j,id:=range f.Captures{
         want,e:=b.LocalSymbol(iid,c.Captures[j].Var);if e!=nil{return fail(e.Error())}
@@ -301,7 +301,7 @@ func typedIRArchiveSelectedLiteralLocalIR(l *typedIRLoader,root *typedIRArchiveF
         if e=budget.spendReceipt(0,display,row.Name);e!=nil{return fail(e.Error())}
         frame.FormalRows=append(frame.FormalRows,typedIRArchiveLocalIRFormal{Index:j,Symbol:id,Name:row.Name,Type:display,Span:typedIRArchiveLocalIRSpan{Known:true,Start:extent.Start,End:extent.End}})
     }
-    resultTypes,e:=typedIRSelectedLiteralResultSource(p,root,lit,actualSig,budget);if e!=nil{return fail(e.Error())}
+    resultTypes,e:=typedIRSelectedLiteralResultSource(p,b,f,root,lit,actualSig,budget);if e!=nil{return fail(e.Error())}
     frame.ResultRows=resultTypes
     sealedFrame=frame
     // Only this genuine leaf closure has an IR body. No ancestor shell is
