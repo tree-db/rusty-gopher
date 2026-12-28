@@ -711,6 +711,7 @@ func typedIREmitFocusedRootCutFragment(l *typedIRLoader,entries map[string]*type
         slots:=make([]string,len(f.Results));for j,id:=range f.Results{slots[j]=e.local(id)}
         initial:=f.Blocks[namedErrorResult.InitialBlock].Instrs[namedErrorResult.InitialStore].Inputs[0]
         if err:=typedIRFocusedRootCutRenderedErrorReturns(raw,externalSHA([]byte(raw)),namedErrorResult,slots,initial,len(f.Blocks)-1);err!=nil{return nil,err}
+        if err:=typedIRFocusedRootCutRenderedWholeDispatch(raw,externalSHA([]byte(raw)),e,f);err!=nil{return nil,err}
     }
     if err:=typedIRFocusedRootCutFinalDeclaration(l,plan.root,budget);err!=nil{return nil,err}
     // Explicitly bind only the ordinary runtime modules actually

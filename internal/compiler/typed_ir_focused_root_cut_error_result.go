@@ -233,7 +233,7 @@ func typedIRFocusedRootCutNamedErrorReturnProof(p *IRProgram,f *IRFunction,plan 
     outside:=[]typedIRFocusedRootCutDispatchLine{}
     var block IRBlockID
     depth,dispatch,armDepth:=0,-1,-1
-    dispatchSeen,entrySeen:=false,false
+    dispatchSeen,entrySeen,wildcardSeen:=false,false,false
     entryLine:=fmt.Sprintf("let mut pc: u32 = %d;",entry)
     previousCode:=""
     for j,row:=range original{
@@ -253,12 +253,15 @@ func typedIRFocusedRootCutNamedErrorReturnProof(p *IRProgram,f *IRFunction,plan 
         }
         if block==0&&strings.HasPrefix(lex,"pc = "){return fail()}
         if lex!=""{previousCode=lex}
-        if dispatch>=0&&before==dispatch&&strings.HasSuffix(lex," => {"){
+        if dispatch>=0&&before==dispatch&&block==0&&line==`_ => unreachable!("invalid Go IR program counter"),`{
+            if wildcardSeen||len(blocks)!=blockCount||depth!=before||!strings.HasPrefix(lex,"_ => unreachable!("){return fail()}
+            wildcardSeen=true
+        }else if dispatch>=0&&before==dispatch&&strings.HasSuffix(lex," => {"){
             leading:=strings.TrimSuffix(lex," => {")
             n,err:=strconv.Atoi(leading)
-            if err!=nil||n<=0||n>blockCount||block!=0||blocks[IRBlockID(n)]!=nil||depth!=before+1{return fail()}
+            if err!=nil||wildcardSeen||n!=len(blocks)+1||n>blockCount||block!=0||blocks[IRBlockID(n)]!=nil||depth!=before+1{return fail()}
             block=IRBlockID(n);armDepth=depth;blocks[block]=[]typedIRFocusedRootCutDispatchLine{};continue
-        }
+        }else if dispatch>=0&&before==dispatch&&block==0&&lex!=""&&lex!="}"{return fail()}
         if block!=0&&depth<armDepth{
             if depth!=dispatch||lex!="}"{return fail()};block=0;armDepth=-1;continue
         }
@@ -266,8 +269,8 @@ func typedIRFocusedRootCutNamedErrorReturnProof(p *IRProgram,f *IRFunction,plan 
             x:=typedIRFocusedRootCutDispatchLine{raw:line,code:lex,direct:before==armDepth&&depth==before}
             if block!=0{blocks[block]=append(blocks[block],x)}else{outside=append(outside,x)}
         }
-        if dispatch>=0&&depth<dispatch{if block!=0||depth!=dispatch-1||lex!="}"{return fail()};dispatch=-1}
+        if dispatch>=0&&depth<dispatch{if block!=0||!wildcardSeen||depth!=dispatch-1||lex!="}"{return fail()};dispatch=-1}
     }
-    if !entrySeen||!dispatchSeen||dispatch!=-1||block!=0||depth!=0||len(blocks)!=blockCount||blocks[entry]==nil{return fail()}
+    if !entrySeen||!dispatchSeen||!wildcardSeen||dispatch!=-1||block!=0||depth!=0||len(blocks)!=blockCount||blocks[entry]==nil{return fail()}
     return blocks,outside,nil
  }

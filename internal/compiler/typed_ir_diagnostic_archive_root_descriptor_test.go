@@ -138,6 +138,7 @@ func New() *Cursor { return &Cursor{} }
             }
             nilValue:=func(line string)string{lhs,_,ok:=strings.Cut(line," = ");if !ok{t.Fatal("different actual descriptor assignment syntax")};return lhs+" = <crate::go_memory::Slice<u8>>::default();"}
             altered:=[]string{
+                typedIRRootCutMoveWildcardFirst(t,frag.Rust),
                 replace(branch,head+" { "+no+" } else { "+yes+" };"),
                 replace(store,"if false {\n"+store+"\n}"),
                 replace(initialPC,fmt.Sprintf("let mut pc: u32 = %d;",alt)),
