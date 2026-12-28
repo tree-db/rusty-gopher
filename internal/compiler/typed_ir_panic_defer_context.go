@@ -150,6 +150,29 @@ func prepareTypedIRPanicDeferContextsWithPlanner(p *IRProgram,b *typedIRInstance
             if _,exists:=roster[owner];!exists{return nil,false}
             tainted[f],tainted[owner]=true,true
         }
+        // Recover observes the current Go panic rather than entering a
+        // generated callable. Its actual emission still belongs to the
+        // independent recovery owner, never to this context proof.
+        recoverSource:=map[IRSpan]*ast.CallExpr{}
+        recoverSeen:=map[IRSpan]bool{}
+        if f.Body!=nil{
+            source:=p.SourcePackage(f.Package)
+            if source==nil||source.Info==nil{return nil,false}
+            badRecover:=false
+            ast.Inspect(f.Body,func(n ast.Node)bool{
+                if _,nested:=n.(*ast.FuncLit);nested{return false}
+                call,ok:=n.(*ast.CallExpr);if !ok{return !badRecover}
+                id,ok:=ast.Unparen(call.Fun).(*ast.Ident)
+                if !ok||source.Info.Uses[id]!=types.Universe.Lookup("recover"){return !badRecover}
+                span:=p.SpanNode(call)
+                if f.InitOwner||f.Closure!=0||f.RangeDeferOwner!=0||f.Decl==nil||
+                    len(call.Args)!=0||call.Ellipsis.IsValid()||span.File!=f.File||span.End<=span.Start||
+                    recoverSource[span]!=nil{badRecover=true;return false}
+                recoverSource[span]=call
+                return true
+            })
+            if badRecover{return nil,false}
+        }
         producers:=map[IRValueID]IRInstr{}
         for _,block:=range f.Blocks[1:]{for _,i:=range block.Instrs{for _,id:=range i.Results{
             if _,duplicate:=producers[id];duplicate{return nil,false}
@@ -164,6 +187,19 @@ func prepareTypedIRPanicDeferContextsWithPlanner(p *IRProgram,b *typedIRInstance
                         if i.Callee!=0||int(i.Symbol)>=len(p.Symbols)||i.Receiver!=IRReceiverNone||
                             i.Closure!=0||i.DeclaringReceiver!=0||len(i.FieldPath)!=0{return nil,false}
                         row:=p.Symbols[i.Symbol]
+                        if row.Object==types.Universe.Lookup("recover"){
+                            call:=recoverSource[i.Span]
+                            if row.Kind!=IRSymbolBuiltin||row.ID!=i.Symbol||i.Op!=IRCall||i.Instance!=0||
+                                i.Spread||i.Ellipsis||len(i.Inputs)!=0||len(i.Places)!=0||len(i.Results)>1||
+                                call==nil||recoverSeen[i.Span]||!typedIRRecoverBuiltinSource(p,f,i,row.Object){return nil,false}
+                            if len(i.Results)==1{
+                                value:=i.Results[0]
+                                if value==0||int(value)>=len(f.Values)||f.Values[value].ID!=value||
+                                    !typedIRRecoveryObservationType(typedIRMethodSiteValueType(p,f,value)){return nil,false}
+                            }
+                            recoverSeen[i.Span]=true
+                            continue
+                        }
                         if builtin(row){if i.Instance!=0{return nil,false};continue}
                         if row.External{
                             if fmtReceipt==nil||!fmtReceipt.allows(p,q,b,f,block.ID,j,i){return nil,false}
@@ -245,6 +281,7 @@ func prepareTypedIRPanicDeferContextsWithPlanner(p *IRProgram,b *typedIRInstance
                 }
             }
         }
+        if len(recoverSeen)!=len(recoverSource){return nil,false}
     }
     queue:=make([]*IRFunction,0,len(tainted))
     for f:=range tainted{queue=append(queue,f)}

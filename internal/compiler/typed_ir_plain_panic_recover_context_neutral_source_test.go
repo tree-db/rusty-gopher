@@ -1,18 +1,21 @@
 package compiler
 
 import (
+ "go/ast"
  "go/types"
  "testing"
 )
 
 // Source-only observation of a deliberately small direct entered graph.
 // An actual defer/recover in a completed helper is not a defer in its
-// caller. This test grants no unwind, recovery, or fatal process behavior.
+// caller. This source proof grants no independent recovery emission.
 func TestTypedIRPlainPanicRecoverContextNeutralSource(t *testing.T){
  typedIRErrorsJoinRequireOrdinaryProfile(t,false)
- const prefix=`package main
-func observe(){ _=recover() }
-`
+ for _,withRecover:=range []bool{true,false}{
+  prefix:="package main\nfunc observe(){}\n"
+  variant:="without-recover"
+  wantRecover:=0
+  if withRecover{prefix="package main\nfunc observe(){ _=recover() }\n";variant="with-recover";wantRecover=1}
  for _,row:=range []struct{name,body,owner string;active bool}{
   {"completed-helper",`func completed(){defer observe()}
 func outside(){panic("outside")}
@@ -24,18 +27,15 @@ func main(){entered()}`,"outside",true},
 func main(){outside()}`,"outside",true},
   {"entry-panic",`func completed(){defer observe()}
 func main(){completed(); panic("entry")}`,"main",false},
- }{t.Run(row.name,func(t *testing.T){
+ }{t.Run(variant+"/"+row.name,func(t *testing.T){
   p:=readableStraightActualSource(t,prefix+row.body+"\n")
   // The ordinary source loader only creates declaration shells.
   // Reachability expansion and physical lowering belong to the existing
   // preparation transaction. Observe a first real refusal separately;
   // never mistake unlowered shells for verified physical IR.
   q,stock,prep:=typedIRErrorsJoinPrepareOrdinary(p)
-  if e:=verifyTypedIR(p);e!=nil{
-   if prep==nil{t.Fatal("prepared actual neutral checked direct IR invalid",e)}
-   t.Logf("actual neutral ordinary prepare refused: %v; incomplete physical IR: %v; no context authority",prep,e)
-   return
-  }
+  if prep!=nil{t.Fatal("actual ordinary neutral source preparation",prep)}
+  if e:=verifyTypedIR(p);e!=nil{t.Fatal("prepared actual neutral checked direct IR invalid",e)}
   bySymbol:=map[IRSymbolID]*IRFunction{}
   seeds:=map[*IRFunction]bool{};edges:=map[*IRFunction]map[*IRFunction]bool{}
   var owner *IRFunction
@@ -72,16 +72,54 @@ func main(){completed(); panic("entry")}`,"main",false},
     }
    }}
   }
-  if countRecover!=1||countPanic!=1||countDefer!=1||len(seeds)!=1{t.Fatal("different actual source defer/recover/panic roster",countRecover,countPanic,countDefer)}
+  if countRecover!=wantRecover||countPanic!=1||countDefer!=1||len(seeds)!=1{t.Fatal("different actual source defer/recover/panic roster",countRecover,countPanic,countDefer)}
   work:=[]*IRFunction{};reached:=map[*IRFunction]bool{}
   for seed:=range seeds{work=append(work,seed)}
   for len(work)>0{f:=work[len(work)-1];work=work[:len(work)-1];if reached[f]{continue};reached[f]=true;for child:=range edges[f]{work=append(work,child)}}
   if reached[owner]!=row.active{t.Fatal("different exact entered neutral defer-owner reachability",row.active)}
-  if prep!=nil{t.Logf("actual ordinary neutral prepare refusal: %v",prep);return}
   if q==nil||stock==nil||!stock.matches(p,q){t.Fatal("different actual ordinary neutral context")}
   existing:=typedIRPlainPanicNoActiveDefer(p,q,owner,nil)
   scope:=typedIRPlainStringPanicScopeWithTransaction(p,q,nil,owner)
   t.Logf("actual neutral owner=%s independent-active=%t current-context-no-active=%t current-panic-scope=%v; source only",row.owner,row.active,existing,scope)
-  if row.active&&existing{t.Fatal("active callee obtained no-active defer context")}
+  if existing==row.active||(scope==nil)==row.active{
+   t.Fatal("different exact guarded active defer source scope",row.name,row.active,existing,scope)
+  }
+  if row.active&&(scope==nil||scope.Error()!="builtin panic with an actual deferred registration requires the unwind owner"){t.Fatal("different exact active defer refusal",scope)}
+  if withRecover&&row.name=="completed-helper"{
+   var observer *IRFunction
+   for _,f:=range p.Functions{if f.Decl!=nil&&f.Decl.Name.Name=="observe"{observer=f}}
+   if observer==nil{t.Fatal("missing actual ordinary observation owner")}
+   var recoverOp *IRInstr
+   for j:=range observer.Blocks[1:]{block:=&observer.Blocks[j+1];for at:=range block.Instrs{
+    op:=&block.Instrs[at]
+    if op.Symbol!=0&&p.Symbols[op.Symbol].Object==types.Universe.Lookup("recover"){if recoverOp!=nil{t.Fatal("duplicate actual recovery op")};recoverOp=op}
+   }}
+   if recoverOp==nil{t.Fatal("missing actual recovery op")}
+   original:=*recoverOp
+   copied:=typedIRRecoverCopiedInstruction(original);copied.Span=p.SpanNode(observer.Body)
+   if copied.Span==original.Span{t.Fatal("same actual copied source span")}
+   *recoverOp=copied
+   ordinary:=verifyTypedIR(p)
+   stale:=typedIRPlainPanicNoActiveDefer(p,q,owner,nil)
+   *recoverOp=original
+   if ordinary!=nil||stale{t.Fatal("different verifier-valid copied recovery source span",ordinary,stale)}
+   pkg:=p.SourcePackage(observer.Package)
+   var id *ast.Ident
+   ast.Inspect(observer.Body,func(n ast.Node)bool{if x,ok:=n.(*ast.Ident);ok&&pkg.Info.Uses[x]==types.Universe.Lookup("recover"){id=x};return true})
+   if id==nil{t.Fatal("missing actual checked recovery builtin identity")}
+   old:=pkg.Info.Uses[id];pkg.Info.Uses[id]=types.Universe.Lookup("len")
+   stale=typedIRPlainPanicNoActiveDefer(p,q,owner,nil)
+   pkg.Info.Uses[id]=old
+   if stale||verifyTypedIR(p)!=nil||!typedIRPlainPanicNoActiveDefer(p,q,owner,nil){t.Fatal("stale actual source recover identity or restored context",stale)}
+  }
  })}
+ }
+ t.Run("recover-only-no-defer",func(t *testing.T){
+  p:=readableStraightActualSource(t,"package main\nfunc main(){println(recover()==nil);panic(\"outside\")}\n")
+  q,stock,err:=typedIRErrorsJoinPrepareOrdinary(p)
+  if err!=nil||q==nil||stock==nil||!stock.matches(p,q)||verifyTypedIR(p)!=nil{t.Fatal("actual checked recover-only source",err)}
+  owner:=readableStraightActualFunction(t,p,"main")
+  scope:=typedIRPlainStringPanicScopeWithTransaction(p,q,nil,owner)
+  if scope==nil||scope.Error()!="builtin panic with recover requires the unwind owner"{t.Fatal("recover-only source acquired plain fatal grant",scope)}
+ })
 }

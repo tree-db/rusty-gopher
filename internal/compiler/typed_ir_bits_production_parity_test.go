@@ -104,7 +104,7 @@ func typedIRNumericProductionParityExactStreams(t *testing.T,module,source,expec
 // Optional, separately scoped fatal command observation. The existing
 // pinned normal-return callers retain their previous child environment,
 // source/build order, exact streams and exit-zero contract.
-type typedIRNumericFatalObservation struct{markers []string}
+type typedIRNumericFatalObservation struct{markers []string; recovery bool}
 
 func typedIRNumericProductionParityCheckedStreams(t *testing.T,module,source string,rows int,expectedStdout string,exactStderr *string,fatalOptions ...typedIRNumericFatalObservation){
     t.Helper()
@@ -222,7 +222,16 @@ func typedIRNumericProductionParityCheckedSource(t *testing.T,module,source stri
         translate()
         raw,err:=os.ReadFile(filepath.Join(generated,"src","go","main.rs"))
         if err!=nil{t.Fatal("actual fresh fatal source counterpart",err)}
-        if bytes.Count(raw,[]byte("std::process::exit(2)"))!=1{t.Fatal("different actual sole plain fatal source exit")}
+        if fatalOptions[0].recovery{
+            rootSource,err:=os.ReadFile(filepath.Join(generated,"src","main.rs"))
+            if err!=nil{t.Fatal("actual fresh recovery command root",err)}
+            if bytes.Count(raw,[]byte("std::process::exit(2)"))!=0||
+                bytes.Count(rootSource,[]byte("crate::go_recover::run_recover_command(|| {"))!=1{
+                t.Fatal("different actual recovery-owned fatal command root")
+            }
+            runtimeSource:=filepath.Join(generated,"src","go_recover.rs")
+            if info,err:=os.Lstat(runtimeSource);err!=nil||!info.Mode().IsRegular(){t.Fatal("missing actual recovery fatal runtime source",err)}
+        }else if bytes.Count(raw,[]byte("std::process::exit(2)"))!=1{t.Fatal("different actual sole plain fatal source exit")}
         for _,marker:=range fatalOptions[0].markers{if !bytes.Contains(raw,[]byte(marker)){t.Fatal("missing actual fresh fatal source marker",marker)}}
     }
     native:=filepath.Join(root,"native")
@@ -312,6 +321,13 @@ func typedIRNumericProductionParityCheckedSource(t *testing.T,module,source stri
             data,err:=os.ReadFile(dep);if err!=nil{t.Fatal(err)}
             hasMain,err:=typedIRBitsDepInfoHasMain(data,generated,binary,generatedMain)
             if err!=nil||!hasMain{t.Fatal("actual Cargo binary dep-info lacks exact emitted Go counterpart",dep,err)}
+            if fatal&&fatalOptions[0].recovery{
+                for _,leaf:=range []string{"main.rs","go_recover.rs"}{
+                    path:=filepath.Join(generated,"src",leaf)
+                    has,err:=typedIRBitsDepInfoHasMain(data,generated,binary,path)
+                    if err!=nil||!has{t.Fatal("actual recovery fatal Cargo binary lacks exact emitted prerequisite",path,err)}
+                }
+            }
             out,errStream:=run(binary)
             if !bytes.Equal(out,nativeOut)||!bytes.Equal(errStream,nativeErr){
                 t.Fatalf("actual %s Rust differs from Go; stdout %q vs %q; stderr %q vs %q",mode,out,nativeOut,errStream,nativeErr)

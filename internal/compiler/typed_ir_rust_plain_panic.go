@@ -208,7 +208,13 @@ func typedIRPlainStringPanicScopeWithTransaction(p *IRProgram,q *typedIRInterfac
 			}
 		}
 	}
-	if hasRecover{return fmt.Errorf("%s",firstUnwindReason)}
+    // A direct observed recover does not itself enter another frame.
+    // It cannot grant recovery emission, but an independently proved
+    // no-active-defer panic owner need not inherit a completed helper's
+    // registration. Preserve the existing refusal for a recover-only
+    // graph without any checked deferred-registration context.
+    if hasRecover&&(!hasDefer||len(panicOwners)!=1||
+        !typedIRPlainPanicNoActiveDefer(p,q,panicOwners[0],transaction)){return fmt.Errorf("%s",firstUnwindReason)}
 	if hasDefer&&(len(panicOwners)!=1||!typedIRPlainPanicNoActiveDefer(p,q,panicOwners[0],transaction)){
 		return fmt.Errorf("%s",deferReason)
 	}
