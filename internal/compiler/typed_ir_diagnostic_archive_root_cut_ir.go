@@ -1000,7 +1000,7 @@ func typedIRArchiveDiagnosticRootCutLocalIR(l *typedIRLoader, entries map[string
     if err!=nil{return fail(err.Error())}
     if fragment{
         if plan.descriptor!=nil{r.Fragment=typedIRObserveFocusedRootDescriptorFragment(l,entries,physical,p,bindings,frame,plan,r,budget)}else{
-            r.Fragment=typedIRObserveFocusedRootCutFragment(l,entries,physical,p,bindings,frame,plan,r,budget)
+            r.Fragment=typedIRObserveFocusedRootCutFragment(l,entries,physical,p,bindings,frame,plan,r,budget,selectedRows...)
         }
     }
     return r

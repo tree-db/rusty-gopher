@@ -7,6 +7,7 @@ import(
  "go/token"
  "go/types"
  "slices"
+ "reflect"
 )
 
 // This explicitly caller-owned metadata cut records a checked standard
@@ -264,4 +265,27 @@ func(m *typedIRArchiveRootMetadataSource)physical(p *IRProgram,f *IRFunction,poi
  return &typedIRArchiveRootMetadataReceipt{Call:*call,Guard:q.conditional(guardBranch,yes,no,done,guardSpan),
   ShortCircuit:q.conditional(logicalBranch,skip,rhs,guardBranch,sp),FileField:file.Index()[0],ScalarField:scalar.Index()[0],LogicalSlot:slot,
   OuterBlock:actual.Block,OuterInstruction:actual.Instruction,OuterMetadataOperand:m.operand},nil
+}
+
+/* Rejoin the actual selected SDK bytes, checked source, and the complete
+   private physical frame before and after ordinary metadata rendering.
+   The diagnostic source-only route has no emission authority itself. */
+func typedIRArchiveRootMetadataEmissionRejoin(l *typedIRLoader,rows []map[string]typedIRSelectedListPackage,entries map[string]*typedIRArchiveDiagnosticSourcePackage,
+ p *IRProgram,b *typedIRInstanceBindings,f *IRFunction,plan *typedIRArchiveFocusRootCutPlan,local *typedIRArchiveRootCutIRReport,budget *typedIRArchiveFocusBudget)error{
+ fail:=func(reason string)error{return fmt.Errorf("different exact rejoined readonly metadata fragment: %s",reason)}
+ if l==nil||len(rows)!=1||p==nil||b==nil||b.Program!=p||f==nil||plan==nil||plan.root==nil||plan.root.origin==nil||plan.metadata==nil||local==nil||local.Metadata==nil||budget==nil||
+  len(plan.scalarReads)!=0||len(plan.readIndexes)!=0||len(plan.errorReads)!=0||plan.alias!=nil||plan.descriptor!=nil||
+  typedIRArchiveRootCutSliceArgumentCount(plan)!=0||local.SliceArgumentViews!=0||local.Alias!=nil||local.ReceiverDescriptor!=nil||
+  len(local.ScalarReads)!=0||len(local.ErrorReads)!=0||len(local.ReadIndexes)!=0||len(local.Calls)!=1||len(plan.targets)!=2||
+  len(f.Params)!=0||len(f.Results)!=1||f.Results[0]==0||int(f.Results[0])>=len(p.Symbols){return fail("bounded metadata-only caller surface")}
+ sig,ok:=plan.root.origin.Type().(*types.Signature)
+ if !ok||sig.Recv()==nil||sig.Params().Len()!=0||sig.Results().Len()!=1||sig.Results().At(0).Name()!=""||!types.Identical(sig.Results().At(0).Type(),types.Typ[types.Bool]){return fail("canonical boolean result")}
+ result:=p.Symbols[f.Results[0]]
+ if b.locals[f.Instance][sig.Results().At(0)]!=f.Results[0]||result.ID!=f.Results[0]||result.Kind!=IRSymbolVar||result.Package!=f.Package||result.Global||result.External||
+  result.Type==0||int(result.Type)>=len(p.Types)||!types.Identical(p.Types[result.Type].Go,types.Typ[types.Bool])||result.Object!=sig.Results().At(0){return fail("exact actual ordinary boolean result slot")}
+ source,e:=typedIRArchiveRootMetadataSourceFor(l,rows[0],entries,plan.root,plan.focus,sig,budget);if e!=nil{return e}
+ if !reflect.DeepEqual(source,plan.metadata){return fail("same actual selected SDK and checked source metadata")}
+ actual,e:=plan.verifiedIR(p,b,f,budget);if e!=nil{return e}
+ if actual==nil||!reflect.DeepEqual(actual,local){return fail("same actual ordinary physical metadata receipt")}
+ return nil
 }
