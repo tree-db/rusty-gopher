@@ -386,6 +386,12 @@ func(q *typedIRBytesProvider) instruction(e irRustEmitter,i IRInstr)(string,bool
     }
     op,err:=q.checkCall(e.fn,i)
     if err!=nil{return "",true,err}
+    return typedIRRenderCheckedBytesComparison(e,i,op)
+}
+
+// Shared pure ordinary renderer. Callers authenticate their own exact
+// checked source, operation and owner before invoking this routine.
+func typedIRRenderCheckedBytesComparison(e irRustEmitter,i IRInstr,op typedIRBytesOperation)(string,bool,error){
     for operand,v:=range i.Inputs{
         t,err:=e.valueType(v);if err!=nil{return "",true,err}
         rust,err:=e.rustType(t);if err!=nil{return "",true,err}

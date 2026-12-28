@@ -42,6 +42,7 @@ type typedIRArchiveRootCutBytesEqualRow struct{
     LogicalSkip IRBlockID `json:"logical_skip,omitempty"`
     LogicalJoin IRBlockID `json:"logical_join,omitempty"`
     LogicalSlot IRSymbolID `json:"logical_slot,omitempty"`
+    CompoundGuard *typedIRRootBooleanGuardRow `json:"compound_guard,omitempty"`
     ProviderAuthority bool `json:"provider_authority"`
     ExecutionAuthority bool `json:"execution_authority"`
 }
@@ -267,6 +268,29 @@ func typedIRArchiveRootCutBytesEqualPhysical(p *IRProgram,b *typedIRInstanceBind
         if done==from||done==yes||done==no||!pred(done,no){return false}
         next:=f.Blocks[done].Term.Span;if len(f.Blocks[done].Instrs)!=0{next=f.Blocks[done].Instrs[0].Span}
         return in(next,p.SpanNode(src.next))
+    }
+    // A compound-left nonterminal source guard uses the generic
+    // ordinary boolean/short-circuit proof, with only this already
+    // authenticated Equal leaf. Existing direct/terminal modes remain
+    // unchanged; no other opaque calls acquire a grant.
+    if src.guard!=nil&&src.logical!=nil{
+        _,compound:=ast.Unparen(src.logical.X).(*ast.BinaryExpr)
+        _,terminal:=src.guard.Body.List[len(src.guard.Body.List)-1].(*ast.ReturnStmt)
+        if compound&&!terminal{
+            var proof *typedIRRootBooleanProof
+            leaf:=func(expr ast.Expr,id IRValueID)(typedIRRootBooleanExtent,bool){
+                if ast.Unparen(expr)!=src.call||id!=result{return typedIRRootBooleanExtent{},false}
+                return proof.precheckedLeafInputs(id)
+            }
+            proof,e=typedIRNewRootBooleanProof(p,b,f,info,points,leaf)
+            if e!=nil{return fail("bounded ordinary compound boolean frame")}
+            guard,e:=proof.nonterminalGuard(src.guard,src.next)
+            if e!=nil{return fail(e.Error())}
+            if len(guard.Logical)<2||!proof.seen[result]{return fail("complete exact compound stock condition receipt")}
+            row.ResultUse="compound_nonterminal_guard";row.CompoundGuard=&guard
+            if e=budget.spendReceipt(len(guard.Logical)*9,"compound_nonterminal_guard");e!=nil{return typedIRArchiveRootCutBytesEqualRow{},e}
+            return row,nil
+        }
     }
     if src.guard==nil{return fail("exact source stock result guard")}
     if src.logical==nil{
