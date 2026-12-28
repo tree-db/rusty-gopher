@@ -329,7 +329,11 @@ func typedIRRecoverRuntimeErrorCommaOKCandidate(p *IRProgram,q *typedIRInterface
     aLoad.Results[0]!=a.Inputs[0]||!typedIRRecoverDominates(f,observe.store,assertLoad)||!typedIRRecoverDominates(f,assertLoad,assertion){return fail()}
  eLoad,ok:=opAt(value.load);bLoad,yes:=opAt(flag.load)
  if !ok||!yes||!loadIs(eLoad)||!loadIs(bLoad)||whole(eLoad.Places[0])!=value||whole(bLoad.Places[0])!=flag||
-    eLoad.Span!=p.SpanNode(recvID)||bLoad.Span!=p.SpanNode(okID)||eLoad.Results[0]!=c.Inputs[0]||
+    // Actual MethodVal receiver sampling uses the complete call span;
+    // the independently checked addressable whole receiver Place keeps
+    // the original receiver identifier span and exact local object.
+    eLoad.Span!=c.Span||f.Places[eLoad.Places[0]].Span!=p.SpanNode(recvID)||
+    bLoad.Span!=p.SpanNode(okID)||eLoad.Results[0]!=c.Inputs[0]||
     typ(eLoad.Results[0])!=rt||!same(typ(bLoad.Results[0]),boolType)||
     !typedIRRecoverDominates(f,value.store,value.load)||!typedIRRecoverDominates(f,flag.store,flag.load)||
     !typedIRRecoverDominates(f,value.load,errorCall){return fail()}

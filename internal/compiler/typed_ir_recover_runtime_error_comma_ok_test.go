@@ -87,6 +87,35 @@ func TestTypedIRRuntimeErrorCommaOKOrdinarySource(t *testing.T){
   }
   adverse(comma.guard.block)
   if name=="guarded"{adverse(projection.nilTest.block)}
+  // The actual bound method receiver sample uses the call span,
+  // while its whole Place independently retains the identifier span.
+  // A structurally valid copied Place with the broad call span must
+  // not substitute for that original checked source receiver place.
+  var receiverPlace IRPlaceID
+  for _,block:=range f.Blocks[1:]{for _,op:=range block.Instrs{
+   if len(op.Results)!=1||op.Results[0]!=comma.receiver{continue}
+   if receiverPlace!=0||op.Op!=IRLoad||len(op.Places)!=1{t.Fatal("different actual receiver load")}
+   receiverPlace=op.Places[0]
+  }}
+  if receiverPlace==0||int(receiverPlace)>=len(f.Places){t.Fatal("missing actual receiver place")}
+  originalPlace:=f.Places[receiverPlace]
+  if originalPlace.Span==projection.errorCallOp.Span{t.Fatal("receiver place did not retain its distinct source identifier span")}
+  changedPlace:=originalPlace
+  changedPlace.Span=projection.errorCallOp.Span
+  f.Places[receiverPlace]=changedPlace
+  if err:=verifyTypedIR(p);err!=nil{f.Places[receiverPlace]=originalPlace;t.Fatal("receiver place counterfactual must remain verifier-valid",err)}
+  if typedIRRecoverRuntimeErrorCommaOKCurrent(p,q,projection)||prepareTypedIRRecover(p,q)!=nil{
+   f.Places[receiverPlace]=originalPlace;t.Fatal("stale original receiver place source accepted",name)
+  }
+  site:=projection.errorCall
+  emitter:=irRustEmitter{p:p,fn:f,interfaces:q,recoverPlan:plan,block:site.block,instructionIndex:site.index}
+  if code,err:=emitter.recoverErrorObservationInstruction(site,projection.errorCallOp);err==nil||code!=""{
+   f.Places[receiverPlace]=originalPlace;t.Fatal("live marker accepted stale original receiver place",name,err)
+  }
+  f.Places[receiverPlace]=originalPlace
+  if err:=verifyTypedIR(p);err!=nil||!typedIRRecoverRuntimeErrorCommaOKCurrent(p,q,projection){
+   t.Fatal("restored original checked receiver place",name,err)
+  }
  }
  if !seen["guarded"]||!seen["direct"]{t.Fatal("incomplete actual neutral callbacks")}
  // Source-only checked adjacent legal program: a Boolean guard exists
