@@ -102,6 +102,7 @@ type typedIRArchiveLocalFragmentObservation struct{
     Receipt *typedIRFocusedLocalFragmentReceipt `json:"receipt,omitempty"`
     MethodReceipt *typedIRFocusedLocalMethodFragmentReceipt `json:"method_receipt,omitempty"`
     SearchMethodReceipt *typedIRFocusedLocalSearchMethodFragmentReceipt `json:"search_method_receipt,omitempty"`
+    PrimitiveReadReceipt *typedIRFocusedLocalPrimitiveReadReceipt `json:"primitive_read_receipt,omitempty"`
     MutationMethodReceipt *typedIRFocusedLocalMutationMethodFragmentReceipt `json:"mutation_method_receipt,omitempty"`
     FormalMutationMethodReceipt *typedIRFocusedLocalFormalMutationMethodFragmentReceipt `json:"formal_mutation_method_receipt,omitempty"`
     EndianAppendReceipt *typedIRFocusedLocalEndianAppendFragmentReceipt `json:"endian_append_receipt,omitempty"`
@@ -352,6 +353,8 @@ func typedIRArchiveDiagnosticLocalBodySelected(l *typedIRLoader,rows map[string]
             }
         }
     }
+    var primitiveRead *typedIRFocusedPrimitiveReadPlan
+    if fragment&&methodOwner==nil&&endianAppend==nil&&endianRead==nil&&scalarStock==nil&&childSelection==nil{primitiveRead=typedIRFocusedPrimitiveReadSource(root,focus)}
     focusSites:=map[[2]int]typedIRArchiveDiagnosticFocusedCall{}
     for _,edge:=range focus.Sites{
         site:=edge.Site
@@ -1029,7 +1032,7 @@ func typedIRArchiveDiagnosticLocalBodySelected(l *typedIRLoader,rows map[string]
             var reportCallee IRValueID
             reportSpread:=false
             if endianAppend!=nil||endianRead!=nil||scalarStock!=nil{reportCallee=op.Callee;reportSpread=op.Spread}
-            if methodOwner!=nil||endianAppend!=nil||endianRead!=nil||scalarStock!=nil{
+            if methodOwner!=nil||endianAppend!=nil||endianRead!=nil||scalarStock!=nil||primitiveRead!=nil{
                 if op.Token!=token.ILLEGAL{tokenText=op.Token.String()}
                 if op.Op==IRConst&&op.Constant!=nil{
                     switch op.Constant.Kind(){
@@ -1180,6 +1183,8 @@ func typedIRArchiveDiagnosticLocalBodySelected(l *typedIRLoader,rows map[string]
             }else{
                 out.Fragment=typedIRObserveFocusedLocalSearchMethodFragment(l,entries,p,bindings,frame,root,scope,out,fragmentProfile,budget)
             }
+        }else if primitiveRead!=nil{
+            out.Fragment=typedIRObserveFocusedLocalPrimitiveReadFragment(p,bindings,frame,root,focus,out,budget)
         }else{
             out.Fragment=typedIRObserveFocusedLocalFragment(p,bindings,frame,root,fragmentProfile,budget)
         }
