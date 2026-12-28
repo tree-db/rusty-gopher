@@ -432,6 +432,114 @@ func typedIRFmtRangeExitEdges(p *IRProgram,f *IRFunction,loop *ast.RangeStmt,ste
     return exits,true
 }
 
+// A bounded checked backward goto may restart the entire counted
+// source loop, but only after the actual false header edge. This is
+// separate from the outer post and never authenticates a body reset.
+// Ordinary lowering preallocates checked label blocks before source
+// statements, then emits distinct label-entry and goto-span jumps.
+func typedIRFmtRangeCheckedPostExitRestart(p *IRProgram,f *IRFunction,info *types.Info,outer *ast.ForStmt,
+    entry,header,outerDone,post IRBlockID,all map[IRBlockID]bool)IRBlockID{
+    if p==nil||f==nil||f.Body==nil||info==nil||outer==nil||f.Entry!=1||entry!=f.Entry+1{return 0}
+    valid:=func(id IRBlockID)bool{return id!=0&&int(id)<len(f.Blocks)&&f.Blocks[id].ID==id&&all[id]}
+    if !valid(entry)||!valid(header)||!valid(outerDone)||!valid(post){return 0}
+    var label *ast.LabeledStmt
+    var branch *ast.BranchStmt
+    bad:=false;nodes:=0
+    ast.Inspect(f.Body,func(n ast.Node)bool{
+        if n==nil||bad{return false}
+        nodes++;if nodes>4096{bad=true;return false}
+        if _,nested:=n.(*ast.FuncLit);nested{bad=true;return false}
+        switch x:=n.(type){
+        case *ast.LabeledStmt:if label!=nil{bad=true;return false};label=x
+        case *ast.BranchStmt:
+            if x.Tok==token.GOTO{if branch!=nil{bad=true;return false};branch=x}
+        }
+        return true
+    })
+    if bad||label==nil||branch==nil||branch.Label==nil{return 0}
+    object,ok:=info.Defs[label.Label].(*types.Label)
+    if !ok||object==nil||info.Uses[branch.Label]!=object{return 0}
+    // The label must be in the same lexical statement list before the
+    // counted loop. A simple checked if after that loop owns the sole
+    // actual goto; intervening straight-line statements remain ordinary.
+    labelAt,outerAt,ifAt:=-1,-1,-1
+    var restart *ast.IfStmt
+    for j,stmt:=range f.Body.List{
+        if stmt==label{labelAt=j};if stmt==outer{outerAt=j}
+        if x,ok:=stmt.(*ast.IfStmt);ok&&x.Init==nil&&x.Else==nil&&x.Body!=nil&&
+            len(x.Body.List)==1&&x.Body.List[0]==branch{
+            if restart!=nil{return 0};restart,ifAt=x,j
+        }
+    }
+    if labelAt<0||outerAt<=labelAt||restart==nil||ifAt<=outerAt{return 0}
+    // Independently rejoin the checked condition's actual simple
+    // comparison and sampled operands, not a nearby bool value.
+    condition,ok:=ast.Unparen(restart.Cond).(*ast.BinaryExpr)
+    if !ok{return 0}
+    switch condition.Op{case token.EQL,token.NEQ,token.LSS,token.LEQ,token.GTR,token.GEQ:default:return 0}
+    term:=f.Blocks[outerDone].Term
+    if term.Kind!=IRBranch||term.Span!=p.SpanNode(restart)||len(term.Inputs)!=1||len(term.Targets)!=2||
+        term.UseResultSlots||!valid(term.Targets[0])||!valid(term.Targets[1])||term.Targets[0]==term.Targets[1]{return 0}
+    to:=term.Targets[0]
+    if to==entry||to==post||to==header||to==outerDone{return 0}
+    jump:=f.Blocks[to].Term
+    if jump.Kind!=IRJump||jump.Span!=p.SpanNode(branch)||len(jump.Inputs)!=0||len(jump.Targets)!=1||
+        jump.Targets[0]!=entry||jump.UseResultSlots||len(f.Blocks[to].Instrs)!=0{return 0}
+    defs:=typedIRFmtRangeDefs(f);if defs==nil{return 0}
+    valueType:=func(id IRValueID,want types.Type)bool{
+        if id==0||int(id)>=len(f.Values)||want==nil{return false};t:=f.Values[id].Type
+        return t!=0&&int(t)<len(p.Types)&&p.Types[t].Go!=nil&&types.Identical(p.Types[t].Go,want)
+    }
+    pred:=term.Inputs[0];conditionType:=info.TypeOf(condition)
+    c:=defs[pred]
+    if conditionType==nil||!types.Identical(conditionType,types.Typ[types.Bool])&&!types.Identical(conditionType,types.Typ[types.UntypedBool])||
+        c.block!=outerDone||c.op.Op!=IRBinary||c.op.Span!=p.SpanNode(condition)||
+        c.op.Token!=condition.Op||c.op.Symbol!=0||len(c.op.Inputs)!=2||len(c.op.Results)!=1||c.op.Results[0]!=pred||
+        len(c.op.Places)!=0||!valueType(pred,conditionType)||c.op.Type!=f.Values[pred].Type||f.Values[pred].Span!=c.op.Span{return 0}
+    operand:=func(id IRValueID,expr ast.Expr)bool{
+        node:=ast.Unparen(expr);tv:=info.Types[node];v:=defs[id]
+        if tv.Type==nil||!types.Identical(tv.Type,types.Typ[types.Int])&&!types.Identical(tv.Type,types.Typ[types.UntypedInt]){return false}
+        if v.block!=outerDone||v.row>=c.row||v.op.Span!=p.SpanNode(node)||
+            len(v.op.Results)!=1||v.op.Results[0]!=id||len(v.op.Inputs)!=0||
+            !valueType(id,types.Typ[types.Int])||v.op.Type!=f.Values[id].Type||v.op.Symbol!=0||f.Values[id].Span!=v.op.Span{return false}
+        if tv.Value!=nil{return v.op.Op==IRConst&&len(v.op.Places)==0&&v.op.Constant!=nil&&
+            tv.Value.Kind()==constant.Int&&v.op.Constant.Kind()==constant.Int&&constant.Compare(tv.Value,token.EQL,v.op.Constant)}
+        ident,ok:=node.(*ast.Ident);if !ok||v.op.Op!=IRLoad||len(v.op.Places)!=1{return false}
+        object,ok:=info.Uses[ident].(*types.Var);if !ok||object==nil{return false}
+        var slot IRSymbolID
+        for _,s:=range f.Locals{if s!=0&&int(s)<len(p.Symbols)&&p.Symbols[s].Object==object{
+            if slot!=0||p.Symbols[s].Global||p.Symbols[s].External||p.Symbols[s].Package!=f.Package{return false};slot=s
+        }}
+        if slot==0{return false}
+        place:=v.op.Places[0];if place==0||int(place)>=len(f.Places){return false};pl:=f.Places[place]
+        return pl.ID==place&&pl.Kind==IRPlaceSymbol&&pl.Symbol==slot&&pl.Type==p.Symbols[slot].Type&&
+            pl.Span==v.op.Span&&pl.Parent==0&&pl.Base==0&&pl.Index==0&&len(pl.Field)==0
+    }
+    if !operand(c.op.Inputs[0],condition.X)||!operand(c.op.Inputs[1],condition.Y)||
+        defs[c.op.Inputs[0]].row>=defs[c.op.Inputs[1]].row{return 0}
+    // Complete incoming edges: the initial label jump and the sole
+    // checked goto enter the initializer. The goto's true arm has the
+    // actual outer false completion as its only predecessor, which
+    // itself can only be reached on the counted header false edge.
+    initial,exits,restarts:=0,0,0
+    for _,b:=range f.Blocks[1:]{if all[b.ID]{
+        for j,target:=range b.Term.Targets{
+            switch target{
+            case entry:
+                if b.ID==to&&j==0{restarts++;continue}
+                x:=b.Term
+                if x.Kind!=IRJump||x.Span!=p.SpanNode(label)||len(x.Inputs)!=0||len(x.Targets)!=1||
+                    j!=0||x.UseResultSlots{return 0}
+                initial++
+            case outerDone:if b.ID!=header||j!=1{return 0};exits++
+            case to:if b.ID!=outerDone||j!=0{return 0}
+            }
+        }
+    }}
+    if initial!=1||exits!=1||restarts!=1{return 0}
+    return to
+}
+
 // Only the actual direct counted for body containing one selected range
 // is a new reentry authority. An inner backedge may never target init;
 // a checked outer iteration reaches it only from the actual outer true
@@ -504,18 +612,25 @@ func typedIRFmtRangeCountedOuterReentry(p *IRProgram,f *IRFunction,info *types.I
         }
     }}
     if !valid(outerEntry){return false}
-    // The source outer initializer is executed once, before the counted
-    // header. The outer post may revisit the header, but no continuation
-    // reachable from the actual initializer may revisit the initializer.
-    // In particular, this census crosses the inner exits and the outer
-    // false edge; stopping at the inner done block misses a reset there.
+    // The outer post may revisit the header. Only one independently
+    // authenticated checked goto after the outer false exit may restart
+    // the initializer; all other reachable reset edges remain forbidden.
+    // Cross inner exits and the outer false edge, not merely inner done.
     visited:=map[IRBlockID]bool{}
     pending:=append([]IRBlockID(nil),f.Blocks[outerEntry].Term.Targets...)
+    var restart IRBlockID
     for len(pending)>0{
         id:=pending[len(pending)-1];pending=pending[:len(pending)-1]
         if id==outerEntry||!valid(id){return false}
         if visited[id]{continue};visited[id]=true
-        pending=append(pending,f.Blocks[id].Term.Targets...)
+        for _,to:=range f.Blocks[id].Term.Targets{
+            if to==outerEntry{
+                if restart==0{restart=typedIRFmtRangeCheckedPostExitRestart(p,f,info,outer,outerEntry,header,outerDone,outerPost,all)}
+                if restart==0||id!=restart{return false}
+                continue
+            }
+            pending=append(pending,to)
+        }
     }
     defs:=typedIRFmtRangeDefs(f);if defs==nil{return false}
     valueType:=func(id IRValueID,want types.Type)bool{
