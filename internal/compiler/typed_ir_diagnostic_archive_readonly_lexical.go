@@ -489,27 +489,58 @@ func(q *typedIRArchiveLexicalPhysical)statementLists()bool{
  }
  return true
 }
-// Operand result dominance alone does not order the effects of calls
-// nested in sibling operand trees. Rejoin every direct call from the
-// already validated source/body and prove their relative execution order.
-// The existing short-circuit source-region proof allows skipped calls;
-// no new callable, operation or provider is admitted here.
-func(q *typedIRArchiveLexicalPhysical)nestedCallOrder()bool{
+// Operand result dominance alone does not order effects nested in
+// sibling operand trees. Direct calls, faultable string index/view,
+// and the exact start/completion of a binary logical evaluation form
+// the bounded effect roster. Branch/arm proofs already established
+// which short-circuit effects may be skipped; no new operation is
+// admitted and no panic implementation or provider is inferred here.
+func(q *typedIRArchiveLexicalPhysical)nestedEffectOrder()bool{
+ type effect struct{block IRBlockID;index int;span IRSpan}
+ effects:=[]effect{};coordinates:=map[[2]int]bool{}
+ add:=func(block IRBlockID,index int,sp IRSpan)bool{
+  if block==0||int(block)>=len(q.f.Blocks)||index<0||index>len(q.f.Blocks[block].Instrs)||
+   sp.File!=q.f.File||sp.End<=sp.Start||!q.reach(q.f.Entry,block){return false}
+  key:=[2]int{int(block),index};if coordinates[key]{return false};coordinates[key]=true
+  effects=append(effects,effect{block,index,sp});return true
+ }
  spans:=map[IRSpan]*ast.CallExpr{}
  for call,row:=range q.source.calls{if row.origin!=nil{
   sp:=q.span(call);if sp.File==0||sp.End<=sp.Start||spans[sp]!=nil{return false};spans[sp]=call
  }}
- sites:=map[*ast.CallExpr]typedIRArchiveRootCutProducer{}
+ sites:=map[*ast.CallExpr]bool{}
  for _,b:=range q.f.Blocks[1:]{for i,op:=range b.Instrs{if op.Op==IRCall{
-  call:=spans[op.Span];if call==nil||sites[call].block!=0||!q.reach(q.f.Entry,b.ID){return false}
-  sites[call]=typedIRArchiveRootCutProducer{block:b.ID,index:i,op:op}
+  call:=spans[op.Span];if call==nil||sites[call]||!add(b.ID,i,op.Span){return false};sites[call]=true
  }}}
  if len(sites)!=len(spans){return false}
+ access:=func(rows []typedIRArchiveLexicalSite,kind IROp)bool{
+  for _,row:=range rows{
+   p,ok:=q.point(row.Value)
+   if !ok||p.block!=row.Block||p.index!=row.Instruction||p.op.Op!=kind||!row.Source.Known||
+    p.op.Span.Start!=row.Source.Start||p.op.Span.End!=row.Source.End||!add(p.block,p.index,p.op.Span){return false}
+  }
+  return true
+ }
+ if !access(q.receipt.StringIndexes,IRLoad)||!access(q.receipt.StringViews,IRSliceView){return false}
+ for _,row:=range q.receipt.ShortCircuit{
+  if row.Block==0||int(row.Block)>=len(q.f.Blocks)||row.Join==0||int(row.Join)>=len(q.f.Blocks){return false}
+  b,join:=q.f.Blocks[row.Block],q.f.Blocks[row.Join];sp:=b.Term.Span
+  if b.Term.Kind!=IRBranch||!q.branches[b.ID]||!row.Source.Known||sp.Start!=row.Source.Start||sp.End!=row.Source.End||
+   !add(b.ID,len(b.Instrs),sp){return false}
+  found:=false
+  for j,op:=range join.Instrs{
+   if op.Op!=IRLoad||op.Span!=sp||len(op.Results)!=1||len(op.Places)!=1||op.Places[0]==0||int(op.Places[0])>=len(q.f.Places){continue}
+   pl:=q.f.Places[op.Places[0]]
+   if !q.usedTemps[pl.Symbol]{continue}
+   if found||!add(join.ID,j,sp){return false};found=true
+  }
+  if !found{return false}
+ }
  inside:=func(outer,inner IRSpan)bool{return outer.File!=0&&outer.File==inner.File&&inner.Start>=outer.Start&&inner.End<=outer.End&&inner.End>inner.Start}
  check:=func(args []ast.Expr)bool{
-  groups:=make([][]typedIRArchiveRootCutProducer,len(args))
+  groups:=make([][]effect,len(args))
   for i,arg:=range args{if arg==nil{return false};sp:=q.span(arg)
-   for call,site:=range sites{if inside(sp,q.span(call)){groups[i]=append(groups[i],site)}}
+   for _,site:=range effects{if inside(sp,site.span){groups[i]=append(groups[i],site)}}
   }
   for i,earlier:=range groups{for j:=i+1;j<len(groups);j++{for _,a:=range earlier{for _,b:=range groups[j]{
    if a.block==b.block{if a.index>=b.index{return false}}else if q.reach(b.block,a.block){return false}
@@ -612,7 +643,7 @@ func typedIRArchiveVerifiedReadOnlyLexicalIR(p *IRProgram,f *IRFunction,source *
  if jumps!=len(q.jumpOrigins){return fail("exact lexical source continuation jump origins")}
  if len(q.used)!=instructions{return fail("complete exact lexical operation custody")}
  if !q.statementLists(){return fail("exact lexical sibling statement execution chronology")}
- if !q.nestedCallOrder(){return fail("exact lexical sibling nested call execution chronology")}
+ if !q.nestedEffectOrder(){return fail("exact lexical sibling nested effect execution chronology")}
  out.CheckedExpressionValues=len(q.values)
  sort.Slice(out.LogicalTemps,func(i,j int)bool{return out.LogicalTemps[i]<out.LogicalTemps[j]})
  sort.Slice(out.ShortCircuit,func(i,j int)bool{return out.ShortCircuit[i].Block<out.ShortCircuit[j].Block})

@@ -245,7 +245,7 @@ func TestTypedIRArchiveReadOnlyLexicalEffectChronology(t *testing.T){
  copied=append(copied,original[leftCall:rightCall-1]...);copied=append(copied,original[rightCall+1:]...)
  callBlock.Instrs=copied
  ordinary=verifyTypedIR(p);_,refused=prove();callBlock.Instrs=original
- if ordinary!=nil||refused==nil||!strings.Contains(refused.Error(),"exact lexical sibling nested call execution chronology"){
+ if ordinary!=nil||refused==nil||!strings.Contains(refused.Error(),"exact lexical sibling nested effect execution chronology"){
   t.Fatal("different verifier-valid copied nested call order refusal",ordinary,refused)
  }
  if verifyTypedIR(p)!=nil{t.Fatal("restored actual lexical effect source")}
@@ -285,4 +285,45 @@ func TestTypedIRArchiveReadOnlyLexicalContinuationOrigins(t *testing.T){
  }
  if verifyTypedIR(p)!=nil{t.Fatal("restored actual checked lexical continuation")}
  if final,e:=prove();e!=nil||final==nil{t.Fatal("restored exact nested source continuation proof",e)}
+}
+
+
+// A later operand's call cannot be hoisted before an earlier binary
+// logical operation (and its possibly faulting byte index), even if
+// the final operand producers remain in their checked lexical order.
+func TestTypedIRArchiveReadOnlyLexicalShortCircuitEffects(t *testing.T){
+ src:="package main\nfunc helper(s string)bool{return len(s)>0}\nfunc probe(a,b string)bool{return (a!=\"\"&&b[0]!=0)==(helper(b)==false)}\nfunc main(){_=probe(\"a\",\"b\")}\n"
+ p,f,_,_,prove:=typedIRArchiveLexicalControlFrame(t,src)
+ actual,e:=prove();if e!=nil||actual==nil||len(actual.ShortCircuit)!=1||len(actual.StringIndexes)!=1||len(actual.LogicalTemps)!=1{
+  t.Fatal("actual lexical short-circuit source and later effect proof",actual,e)
+ }
+ logical:=actual.ShortCircuit[0];slot:=actual.LogicalTemps[0]
+ branch,join:=&f.Blocks[logical.Block],&f.Blocks[logical.Join]
+ if branch.Term.Kind!=IRBranch{t.Fatal("different actual earlier logical branch")}
+ ret,ok:=f.Body.List[0].(*ast.ReturnStmt);if !ok||len(ret.Results)!=1{t.Fatal("different actual checked effect return")}
+ equal,ok:=ast.Unparen(ret.Results[0]).(*ast.BinaryExpr);if !ok{t.Fatal("different checked outer operands")}
+ right,ok:=ast.Unparen(equal.Y).(*ast.BinaryExpr);if !ok{t.Fatal("different checked later operand")}
+ callSpan,rightSpan:=p.SpanNode(right.X),p.SpanNode(right)
+ callAt,leftAt,rightAt:=-1,-1,-1
+ for j,op:=range join.Instrs{
+  if op.Op==IRCall&&op.Span==callSpan{if callAt!=-1{t.Fatal("duplicate actual later call")};callAt=j}
+  if op.Op==IRLoad&&len(op.Places)==1&&f.Places[op.Places[0]].Symbol==slot{if leftAt!=-1{t.Fatal("duplicate actual logical join sample")};leftAt=j}
+  if op.Op==IRBinary&&op.Span==rightSpan{rightAt=j}
+ }
+ if callAt<=0||leftAt<0||leftAt>=callAt-1||rightAt<=callAt{t.Fatal("different actual earlier logical completion and later operand producers")}
+ oldJoin:=append([]IRInstr(nil),join.Instrs...);oldBranch:=append([]IRInstr(nil),branch.Instrs...)
+ call,arg:=oldJoin[callAt],oldJoin[callAt-1]
+ if len(call.Inputs)!=1||arg.Op!=IRLoad||len(arg.Results)!=1||arg.Results[0]!=call.Inputs[0]||
+  len(arg.Places)!=1||f.Places[arg.Places[0]].Symbol!=f.Params[1]{t.Fatal("different actual later sampled call argument")}
+ // Move just the sampled right argument and its call to the earlier
+ // logical predecessor; the later comparison still follows the joined
+ // left logical sample, so merely ordering the final SSA producers fails.
+ branch.Instrs=append(append([]IRInstr(nil),oldBranch...),oldJoin[callAt-1:callAt+1]...)
+ join.Instrs=append(append([]IRInstr(nil),oldJoin[:callAt-1]...),oldJoin[callAt+1:]...)
+ ordinary:=verifyTypedIR(p);_,refused:=prove();branch.Instrs=oldBranch;join.Instrs=oldJoin
+ if ordinary!=nil||refused==nil||!strings.Contains(refused.Error(),"exact lexical sibling nested effect execution chronology"){
+  t.Fatal("different verifier-valid copied short-circuit/later-call hoist refusal",ordinary,refused)
+ }
+ if verifyTypedIR(p)!=nil{t.Fatal("restored actual checked short-circuit source")}
+ if final,e:=prove();e!=nil||final==nil{t.Fatal("restored exact short-circuit effects",e)}
 }
