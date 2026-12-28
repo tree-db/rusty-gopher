@@ -124,6 +124,33 @@ def row_diagnostic(o,e):
         except (json.JSONDecodeError,UnicodeDecodeError): continue
         if isinstance(x,dict) and 'code' in x and 'detail' in x:
             return {k:x[k] for k in ('code','path','line','column','detail') if k in x}
+    # Cargo --message-format=json emits rustc errors as nested stdout
+    # events while stderr can contain only progress/failure summaries.
+    # Preserve the first actual error, bounded like the old fallback.
+    for line in o.splitlines():
+        try: x=json.loads(line)
+        except (json.JSONDecodeError,UnicodeDecodeError): continue
+        if not isinstance(x,dict) or x.get("reason")!="compiler-message": continue
+        message=x.get("message")
+        if not isinstance(message,dict) or message.get("level")!="error" or not isinstance(message.get("message"),str): continue
+        detail=sanitize(message["message"].encode("utf-8",errors="replace"))[:1200]
+        if not detail: continue
+        diagnostic={"detail":detail}
+        code=message.get("code")
+        if isinstance(code,dict) and isinstance(code.get("code"),str):
+            diagnostic["code"]=code["code"][:128]
+        spans=message.get("spans")
+        if isinstance(spans,list):
+            for span in spans:
+                if not isinstance(span,dict) or span.get("is_primary") is not True: continue
+                name=span.get("file_name")
+                if isinstance(name,str) and len(name)<=4096:
+                    diagnostic["path"]=sanitize(name.encode("utf-8",errors="replace"))[:1200]
+                for key,field in (("line","line_start"),("column","column_start")):
+                    value=span.get(field)
+                    if type(value) is int and value>0: diagnostic[key]=value
+                break
+        return diagnostic
     return {'detail':sanitize(e or o)[0:1200]}
 def append(out,obj):
     out.write(json.dumps(obj,sort_keys=True,ensure_ascii=False)+'\n');out.flush()

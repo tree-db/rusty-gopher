@@ -272,9 +272,14 @@ def copy_archives(cargo_home, archives):
         (archives / filename).write_bytes(raw)
 
 
-def reject_ancestor_cargo_config(directory):
+def reject_ancestor_cargo_config(directory, *, project_manifest=False):
     directory = actual_directory(directory)
     for parent in (directory,*directory.parents):
+        # Cargo can discover an enclosing workspace and resolve against
+        # its manifest/lock despite a checked package-local pair. This
+        # standalone approved graph never grants an enclosing manifest.
+        if parent!=directory or not project_manifest:
+            require(not os.path.lexists(parent/"Cargo.toml"), "enclosing Cargo manifest is not approved")
         for filename in ("config","config.toml"):
             require(not os.path.lexists(parent/".cargo"/filename), "ambient Cargo configuration is not approved")
 
@@ -313,7 +318,7 @@ def prepare_cache(repo, destination):
         acquisition = env | {"HOME":str(home),"CARGO_HOME":str(cargo_home),
             "CARGO_REGISTRIES_CRATES_IO_PROTOCOL":"sparse","CARGO_NET_RETRY":"1","CARGO_HTTP_TIMEOUT":"20",
             "RUSTC":str(rustc)}
-        reject_ancestor_cargo_config(project)
+        reject_ancestor_cargo_config(project, project_manifest=True)
         subprocess.run([cargo,"vendor","--locked","--versioned-dirs",destination/"vendor"],
                        cwd=project,env=acquisition,check=True,timeout=180)
         require(exact_bytes(project/"Cargo.toml")==manifest and exact_bytes(project/"Cargo.lock")==lock,
@@ -398,12 +403,12 @@ def cargo_build(project, scratch, cargo, rustc, env, invoke, profile):
     project, scratch = actual_directory(project), actual_directory(scratch)
     require(project_graph(project) == GRAPH, "no approved Cargo dependency graph")
     require(profile in ("debug","release"), "different Cargo profile")
+    reject_ancestor_cargo_config(project, project_manifest=True)
     cache = Path(os.environ.get(CACHE_ENV, ""))
     require(cache.is_absolute(), "approved Cargo cache is not explicitly configured")
     cache_receipt = {}
     validate_cache(cache, cache_receipt)
     snapshot = generated_snapshot(project)
-    reject_ancestor_cargo_config(project)
     with tempfile.TemporaryDirectory(prefix=".cargo-home-", dir=scratch) as temp:
         home = Path(temp)
         (home/"config.toml").write_bytes(vendor_config(cache/"vendor"))

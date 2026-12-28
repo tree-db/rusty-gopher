@@ -139,6 +139,26 @@ def ancestor_acquisition_controls(work):
             refused(lambda:A["prepare_cache"](ROOT,destination))
         require(not invoked and not destination.exists(),"ancestor config acquired cache or started process")
         config.unlink()
+    # A checked package-local lock cannot grant an enclosing workspace.
+    parent_manifest=parent/"Cargo.toml"
+    parent_manifest.write_text('[workspace]\nresolver = "2"\n')
+    destination=staging/"cache"
+    def exact_refusal(callback):
+        try:
+            callback()
+        except ERR as exc:
+            require("enclosing Cargo manifest is not approved" in str(exc),"different enclosing manifest refusal")
+        else:
+            raise AssertionError("enclosing workspace admitted")
+    with patch.object(subprocess,"check_output",forbidden),patch.object(subprocess,"run",forbidden):
+        exact_refusal(lambda:A["prepare_cache"](ROOT,destination))
+    require(not invoked and not destination.exists(),"enclosing workspace acquired cache or started process")
+    manifest,lock=A["approved_pair"](ROOT)
+    package=project(staging/"project",manifest,lock)
+    with patch.dict(os.environ,{"RG_GBE_APPROVED_CARGO_CACHE":str(staging/"missing")},clear=False):
+        exact_refusal(lambda:A["cargo_build"](package,staging,work/"cargo",work/"rustc",{},forbidden,"debug"))
+    require(not invoked,"enclosing workspace started offline Cargo")
+    parent_manifest.unlink()
 
 
 def live_batch(cache,work,manifest,lock):
@@ -201,7 +221,48 @@ def live_batch(cache,work,manifest,lock):
     print("synthetic approved Cargo batch: debug/release exact SHA transcript and active-nine linkage",flush=True)
 
 
+def diagnostic_controls():
+    tree=ast.parse((ROOT/"audits/go-by-example/audit.py").read_text())
+    wanted={"sanitize","row_diagnostic"}
+    selected=[node for node in tree.body if isinstance(node,ast.FunctionDef) and node.name in wanted]
+    require({node.name for node in selected}==wanted,"different actual diagnostic function roster")
+    scope={"json":json,"root":ROOT}
+    exec(compile(ast.Module(body=selected,type_ignores=[]),str(ROOT/"audits/go-by-example/audit.py"),"exec"),scope)
+    diagnostic=scope["row_diagnostic"]
+    span={"file_name":str(ROOT/"src/main.rs"),"is_primary":True,"line_start":12,"column_start":7}
+    event={"reason":"compiler-message","message":{"level":"error","message":"unresolved import sha2",
+        "code":{"code":"E0432"},"spans":[{"is_primary":False},span]}}
+    warning=json.loads(json.dumps(event));warning["message"]["level"]="warning"
+    encode=lambda item:json.dumps(item).encode()+b"\n"
+    result=diagnostic(encode(warning)+encode(event),b"could not compile root")
+    require(result=={"detail":"unresolved import sha2","code":"E0432","path":"$AUDIT/src/main.rs","line":12,"column":7},
+            "nested actual Cargo compiler error hidden or lost primary span")
+    require(diagnostic(encode(warning),b"ordinary failure")=={"detail":"ordinary failure"},
+            "non-error Cargo event replaced old fallback")
+    require(diagnostic(encode(event),encode({"code":"legacy","detail":"legacy error"}))=={"code":"legacy","detail":"legacy error"},
+            "existing top-level source diagnostic changed")
+    event["message"]["message"]="x"*1400
+    require(len(diagnostic(encode(event),b"summary")["detail"])==1200,"Cargo diagnostic exceeds bound")
+
+
+def replay_environment_controls():
+    tree=ast.parse((ROOT/"audits/go-by-example/replay.py").read_text())
+    selected=[node for node in tree.body if isinstance(node,ast.FunctionDef) and node.name=="replay_environment"]
+    require(len(selected)==1,"missing actual standalone replay module routing function")
+    scope={"HERE":ROOT/"audits/go-by-example"}
+    exec(compile(ast.Module(body=selected,type_ignores=[]),str(ROOT/"audits/go-by-example/replay.py"),"exec"),scope)
+    route=scope["replay_environment"]
+    clean={"PATH":"sample"}
+    require(route(clean)=={"PATH":"sample","RG_GBE_APPROVED_CARGO_MODULE":str(MODULE)} and clean=={"PATH":"sample"},
+            "standalone replay changed raw dependency-free environment or required cache")
+    explicit={"RG_GBE_APPROVED_CARGO_CACHE":"/explicit/offline-cache","RG_GBE_APPROVED_CARGO_MODULE":str(MODULE),"PATH":"sample"}
+    require(route(explicit)==explicit,"explicit pre-existing verified cache or canonical module dropped")
+    refused(lambda:route({"RG_GBE_APPROVED_CARGO_MODULE":"/ambient/approved_cargo_graphs.py"}))
+
+
 def pure_tests():
+    replay_environment_controls()
+    diagnostic_controls()
     omission_controls()
     manifest,lock=A["approved_pair"](ROOT)
     actual_route=route_functions()

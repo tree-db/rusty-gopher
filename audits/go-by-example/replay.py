@@ -54,6 +54,22 @@ cli = a.compiler.resolve(strict=True)
 out = a.output.absolute()
 if out.exists() or out.is_symlink():
     p.error("output already exists")
+def replay_environment(environment):
+    # The private copied audit may select only the actual checkout-owned
+    # approved Cargo graph implementation. No environment override or
+    # cache acquisition occurs here; the audit checks an explicit cache
+    # only when a generated dependency-bearing project reaches it.
+    module = HERE.parents[1]/"tooling/ci/approved_cargo_graphs.py"
+    if not module.is_file() or module.resolve(strict=True)!=module:
+        raise ValueError("canonical checkout-owned approved Cargo graph module unavailable")
+    env=dict(environment)
+    supplied=env.get("RG_GBE_APPROVED_CARGO_MODULE")
+    if supplied is not None and supplied!=str(module):
+        raise ValueError("different ambient approved Cargo graph module")
+    env["RG_GBE_APPROVED_CARGO_MODULE"]=str(module)
+    return env
+
+
 def git(*args):
     return subprocess.check_output(["git","--no-replace-objects","-C",str(repo),*args],env={**os.environ,"GIT_NO_LAZY_FETCH":"1"})
 s = P["input"]["commit"]
@@ -139,8 +155,8 @@ def batch():
         p.error("batch verification requires native Rust x86_64 Linux GNU")
     if shutil.disk_usage(out.parent).free<96*1024**2:
         p.error("need ≥96 MiB free on the output filesystem before starting")
+    env=replay_environment({k:v for k,v in os.environ.items() if k!="GOCACHEPROG"})
     out.mkdir()
-    env={k:v for k,v in os.environ.items() if k!="GOCACHEPROG"}
     if bridge:=env.pop("RG_GBE_BATCH_GOCACHEPROG",None):
         env["GOCACHEPROG"]=bridge
     outcomes=[]
@@ -205,7 +221,8 @@ if a.batch:
 
 if actual != P["compiler"]["binary_sha256"]:
     print("Different compiler executable digest; this is a new run, not the archived binary.",file=sys.stderr)
+env=replay_environment(os.environ)
 out.mkdir()
 materialize(out,payload)
 for mode in ("admit","verify"):
-    subprocess.run([sys.executable,"-I",str(out/"audit.py"),mode,str(cli),"replay"],check=True)
+    subprocess.run([sys.executable,"-I",str(out/"audit.py"),mode,str(cli),"replay"],check=True,env=env)
