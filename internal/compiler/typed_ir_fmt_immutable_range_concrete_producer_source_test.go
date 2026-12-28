@@ -484,8 +484,8 @@ func main(){
     post=f.Blocks[innerDone].Term.Targets[0]
     for _,b:=range f.Blocks[1:]{
         if b.ID==post{continue}
-        t:=b.Term
-        if t.Kind==IRJump&&len(t.Targets)==1&&t.Targets[0]==header{
+        term:=b.Term
+        if term.Kind==IRJump&&len(term.Targets)==1&&term.Targets[0]==header{
             if outerEntry!=0{t.Fatal("duplicate actual counted initializer predecessor")};outerEntry=b.ID
         }
     }
