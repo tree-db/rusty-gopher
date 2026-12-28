@@ -35,9 +35,9 @@ PINS = {
     "neutral-dual-local-resource-typed-use.py": "946f342cca7bd8754904d7cea7381c2f92687323bea5fe546ab767a81edd30f0",
     "neutral-dual-local-resource-physical.py": "a8ca84c431831cf34666a6a350240fd1cd465a9d6c59e2688c10137a4b3852d5",
     "neutral-dual-local-resource-readonly-abi-binding.py": "7e41748c6f10e0cc8c948a2a7de776ccf1c22f414695f1d1e00e92fecdff0cd3",
-    "neutral-dual-local-resource-readonly-abi-process.py": "73fc2bea565e0983858374d3a315230ad627bc953a475cca6fe5b2b412ae91f7",
-    "qualify-typed-ir-ordinary-dual-local-resources.py": "1df465512035465ac5224031664eadd738ca6d557d8edb75375a0e07f0dbccae",
-    "qualify-typed-ir-ordinary-readonly-resource-abi.py": "e14cbfb38aa4bc476f93a1ec3c3ae880ebe3aa94e06d1376d4695ae6b921505a",
+    "neutral-dual-local-resource-readonly-abi-process.py": "736c64c3a617865634cb3853774d34e7ec4258c07d16db9dfbb5beb03c4eafe2",
+    "qualify-typed-ir-ordinary-dual-local-resources.py": "6740c34e0850ed4f9256b782775a9f575e9284b1105106a6b06fe895dbd7143a",
+    "qualify-typed-ir-ordinary-readonly-resource-abi.py": "67a26f12607d1f4e4afdf47287b9d71f73e9532e2a4925b284bd2c65be22d366",
 }
 CHECKS = ("cargo-path", "rustc-path", "cargo-version", "rustc-version", "cargo-metadata",
           "debug-build", "debug-test", "debug-formatter-test",
@@ -349,14 +349,17 @@ def verify(repository, prior, archive, evidence):
     core = pinned(repository, "neutral-dual-local-resource-readonly-abi-process.py")
     pinned(repository, "qualify-typed-ir-ordinary-dual-local-resources.py", False)
     pinned(repository, "qualify-typed-ir-ordinary-readonly-resource-abi.py", False)
+    # This verifier admits only the immutable retained prior/private ABI
+    # proof, never a new live-source emission. Check its original runtime
+    # source epoch, not the different current compiler template.
     std = physical.raw(repository, "internal/compiler/runtime/go_interface_std.rs")
-    need(b"fn new_text_error(" in std and b"NATIVE_ERROR_STRING" in std and b"Rc::ptr_eq" in std,
-         "different actual protected canonical error identity runtime")
     def verify_generated(source, generated, variant, manifest, original):
         result = physical.verify_generated(source, generated, variant, manifest, original, typed)
-        need(physical.raw(generated, "src/go_interface_std.rs") == std
-             and physical.raw(repository, "internal/compiler/runtime/go_interface_std.rs") == std
-             and result["std_error_runtime_sha256"] == pin(std)["sha256"],
+        emitted = physical.raw(generated, "src/go_interface_std.rs")
+        need(b"fn new_text_error(" in emitted and b"NATIVE_ERROR_STRING" in emitted and b"Rc::ptr_eq" in emitted,
+             "different immutable historical canonical error identity runtime")
+        runtime_pin = core.source_epoch_runtime("go_interface_std.rs", emitted, std, True)
+        need(result["std_error_runtime_sha256"] == runtime_pin["sha256"],
              "different prior actual generated canonical error runtime")
         return result
 

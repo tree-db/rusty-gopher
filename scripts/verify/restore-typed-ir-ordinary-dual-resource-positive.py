@@ -34,7 +34,7 @@ CUSTODY_SHA="778468a4603aee37ee323f07225fa4731a9b744f1177a623769cb89969e4b16a"
 TYPED_SHA="946f342cca7bd8754904d7cea7381c2f92687323bea5fe546ab767a81edd30f0"
 PHYSICAL_SHA="a8ca84c431831cf34666a6a350240fd1cd465a9d6c59e2688c10137a4b3852d5"
 AUTHOR_SHA="c180e17f14c490b04f05a046d28a4eb37dbc87d0a67337f9bff963ddfdcb0396"
-NORMAL_SHA="1df465512035465ac5224031664eadd738ca6d557d8edb75375a0e07f0dbccae"
+NORMAL_SHA="6740c34e0850ed4f9256b782775a9f575e9284b1105106a6b06fe895dbd7143a"
 VARIANTS=("baseline","revised")
 MODES=("debug","release")
 OLD_BINARIES={x+"/"+name for x in VARIANTS for name in ("native","rust-debug","rust-release")}
@@ -280,10 +280,14 @@ def variant_evidence(repository,proof,variant,root_result,custody,core,typed,phy
     require(verified==saved["verified_physical_resource"]
         ==custody.checked_json(custody.raw(work/"VERIFIED-PHYSICAL-RESOURCE.json")),
         "different independently revalidated full actual typed/physical variant receipt")
-    require(custody.raw(generated/"src/go_interface_std.rs")==
-        custody.raw(repository/"internal/compiler/runtime/go_interface_std.rs")
-        and verified["std_error_runtime_sha256"]==sha(custody.raw(generated/"src/go_interface_std.rs")),
-        "different exact protected/actual canonical error runtime bytes")
+    # This restore path admits only the independently authenticated
+    # immutable original artifact; the previous current runtime is not
+    # required to equal the live compiler in a later checkout.
+    std_pin=row_pin(custody.raw(generated/"src/go_interface_std.rs"))
+    require(std_pin=={"bytes":12871,"sha256":"eae27509cff21c9b9df41e8045daa65f48517d9f6fe97e48701519b829b4e254"}
+        and original["inventory"]["files"]["src/go_interface_std.rs"]==std_pin
+        and verified["std_error_runtime_sha256"]==std_pin["sha256"],
+        "different exact immutable original canonical error runtime bytes")
     required=verified["required_linked_sources"]
     require(type(required) is list and len(required)==len(set(required))==28
         and len(verified["physical_sites"])==77 and len(verified["body_ranges"])==15

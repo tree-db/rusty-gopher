@@ -10,16 +10,17 @@ or command-line wrapper symbol/hand implementation input is accepted.
 """
 import argparse
 import hashlib
+import json
 from pathlib import Path
 import re
 import stat
 import types
 
-CORE_SHA = "73fc2bea565e0983858374d3a315230ad627bc953a475cca6fe5b2b412ae91f7"
+CORE_SHA = "736c64c3a617865634cb3853774d34e7ec4258c07d16db9dfbb5beb03c4eafe2"
 BINDING_SHA = "7e41748c6f10e0cc8c948a2a7de776ccf1c22f414695f1d1e00e92fecdff0cd3"
 B_TYPED_SHA = "946f342cca7bd8754904d7cea7381c2f92687323bea5fe546ab767a81edd30f0"
 B_PHYSICAL_SHA = "a8ca84c431831cf34666a6a350240fd1cd465a9d6c59e2688c10137a4b3852d5"
-B_NORMAL_SHA = "1df465512035465ac5224031664eadd738ca6d557d8edb75375a0e07f0dbccae"
+B_NORMAL_SHA = "6740c34e0850ed4f9256b782775a9f575e9284b1105106a6b06fe895dbd7143a"
 
 
 def need(ok, detail):
@@ -75,12 +76,23 @@ def main():
     std = physical.raw(repo, "internal/compiler/runtime/go_interface_std.rs")
     need(b"fn new_text_error(" in std and b"NATIVE_ERROR_STRING" in std and b"Rc::ptr_eq" in std,
          "different actual protected ordinary canonical error pointer identity runtime")
+    # The complete prior receipt has already been authenticated by the
+    # caller's exact SHA. Distinguish that immutable source epoch and the
+    # explicit retained translator route from a genuinely fresh variant.
+    prior_result = json.loads(prior)
+    old_completed = core.runtime_pin(prior) == core.HISTORICAL_POSITIVE_PROOF
     def check(source, generated, variant, manifest, original):
         result = physical.verify_generated(source, generated, variant, manifest, original, typed)
-        need(physical.raw(generated, "src/go_interface_std.rs") == std
-             and physical.raw(repo, "internal/compiler/runtime/go_interface_std.rs") == std
-             and result["std_error_runtime_sha256"] == sha(std),
-             "different actual prior emitted standard error runtime vs protected compiler source")
+        need(variant in ("baseline","revised") and
+             physical.raw(repo, "internal/compiler/runtime/go_interface_std.rs") == std,
+             "different current runtime snapshot")
+        old_source = old_completed or (variant == "baseline" and
+            prior_result.get("historical_baseline_translation_reused") is True and
+            type(prior_result["variants"]["baseline"].get("historical_translation_reference")) is dict)
+        pin = core.source_epoch_runtime("go_interface_std.rs",
+            physical.raw(generated, "src/go_interface_std.rs"), std, old_source)
+        need(result["std_error_runtime_sha256"] == pin["sha256"],
+             "different actual prior emitted standard error runtime source epoch")
         return result
     core.qualify(repo, args.prior_proof, args.evidence, check, binding.bind_actual, args.prior_proof_sha256)
 
