@@ -1,0 +1,123 @@
+{
+  "schema": "rusty-gopher-generated-source-evidence/v1",
+  "scope": "Exact original TreeDB leaf ValuePtr summary encoder emitted source and private caller-cut ABI, retained source-only reauthentication; no native run, Rust compilation, linked application or startup/provider authority in this evidence.",
+  "original": {
+    "repository": "tree-db/treedb",
+    "commit": "2981ed978647a4c197912596e2581eec663cd9fd",
+    "declaration": "treedb.dev/internal/valuelog.encodeLeafValuePtrSummaryTo"
+  },
+  "initial_checked_source": {
+    "pull_request": 1956,
+    "commit": "bf7b6633aedb6d97fe9e5393a102370066ca4ee3",
+    "root": {
+      "blocks": 71,
+      "operations": 362,
+      "values": 281,
+      "places": 152
+    },
+    "closure": {
+      "blocks": 4,
+      "operations": 13,
+      "values": 11,
+      "places": 9
+    },
+    "source_sites": 43,
+    "callable_sites": 18
+  },
+  "historical_emission_attempt": {
+    "pull_request": 1966,
+    "commit": "1d192ffdb27398a894dd1d5b0a62cc15746b32fa",
+    "dedicated_job": 161401203997,
+    "outcome": "post-emission verifier refused different tracked actual runtime source bytes; preserved red",
+    "diagnostic_artifact": {
+      "id": 18010355388,
+      "bytes": 1514899,
+      "sha256": "5a3aa954ad645ad8405890a758717754a93e050e302f589d562d7eecb024f067"
+    }
+  },
+  "retained_reauthentication": {
+    "pull_request": 1969,
+    "commit": "6821463cae548153b1f9bb88abb5b730a5b90e9e",
+    "dedicated_job": 161405044391,
+    "result_sha256": "9c34dc5ebccc4b8736541ad689187ebf50fc5f5804a9764182d7b29bde3becc3",
+    "artifact": {
+      "id": 18008874763,
+      "bytes": 129063,
+      "sha256": "194ea9b30f73f8389f2183bbc99057ee38a79ceaea4f296846b68cd3d826227d"
+    },
+    "public_bundle": {
+      "chunks": 222,
+      "manifest_bytes": 679786,
+      "manifest_sha256": "23ec4232725f6d34e9bfdbe545ff7a1c49b38a9bc39de33b3fca8189c94529e6"
+    },
+    "normal_checks": {
+      "applicable": 5,
+      "all_success": true,
+      "first_party_go_roots": 1119,
+      "skipped": 0,
+      "go_job": 161405044669,
+      "aggregate_job": 161410258897
+    }
+  },
+  "generated_files": {
+    "closure.rs": {
+      "bytes": 3193,
+      "sha256": "7dbe4036e4821507ec0526acebaca81a2a02dac190e3eef8dd7f6fda6028e400",
+      "git_blob": "2f5e20091ef8d9e00fa871043c6d9e96d150b80e"
+    },
+    "encoder-fragment.json": {
+      "bytes": 295890,
+      "sha256": "64f1c995a3844f533631902f057746bb9543b9e7852e7fa6c3fb380769d07142",
+      "git_blob": "ea1d27d9c5707979c6fc2c74b3ce4596d4e91871"
+    },
+    "go_callable.rs": {
+      "bytes": 4908,
+      "sha256": "c762a4579af4355b5392d1b4ba2e1aa5988bc5bfdd454cc69955a17d41544a90",
+      "git_blob": "eb70fa53d8757686ca6398009ed34cc52bdaedf8"
+    },
+    "go_fmt_scalar.rs": {
+      "bytes": 77657,
+      "sha256": "4062d482d4a9953328e8ea13237871a3b87ceb3bddfc32afe29a3c3a258a897c",
+      "git_blob": "aab5f29a7e08f4bcfd2824632f51aba789e54b7f"
+    },
+    "go_interface.rs": {
+      "bytes": 21738,
+      "sha256": "eff8c93f03585f9ab54bbb17414e7659bb4145c8df1ea8c3514c06166db5639a",
+      "git_blob": "af8651238c34a06ff19e25f8313a81b87d888fc0"
+    },
+    "go_interface_std.rs": {
+      "bytes": 27581,
+      "sha256": "8539d18acc30ee3c24755a7226fb1a6b1487a903f87783f80df5ec790c75e3e5",
+      "git_blob": "fbbc13def0fa79fd3367a53cf229d666fe9194c7"
+    },
+    "go_memory.rs": {
+      "bytes": 29410,
+      "sha256": "5257aadd85c53147559d9b7577afa280a0b8da36c96d17300e4ae3cd87154523",
+      "git_blob": "9a2453b43cde07f10468294e8a01f75e20b13665"
+    },
+    "go_memory_types.rs": {
+      "bytes": 4624,
+      "sha256": "e99d615b6bde3ee6474c4d78d94e33fb33065c6057604a40989eb24db4c30188",
+      "git_blob": "9eb1846ce36b090d36cac5521a0a5a6ad228a6ca"
+    },
+    "go_root_observation_abi.rs": {
+      "bytes": 1075,
+      "sha256": "7fd59b0feee8367a6a66d5979beaaa671f065502042da540823da372d61be9cb",
+      "git_blob": "127af23aaeab151a8f6398907a27c8c43ceaaee2"
+    },
+    "root.rs": {
+      "bytes": 42787,
+      "sha256": "e89f7ca647a077f8c334fae5d1df145b624c6e971f20f73fecd2e30e67b3b370",
+      "git_blob": "d1ed280f2282c48d10873395dad15364b9ad71e7"
+    }
+  },
+  "caller_cuts": 8,
+  "nominal_records": 14,
+  "raw_zip_preserved": false,
+  "raw_database_preserved": false,
+  "execution_transcript_preserved": false,
+  "compiler_reexecuted": false,
+  "native_original_executed": false,
+  "rust_executed": false,
+  "application_executed": false
+}
