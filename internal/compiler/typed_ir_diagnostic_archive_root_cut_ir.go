@@ -40,6 +40,7 @@ type typedIRArchiveFocusRootCutPlan struct{
     alias *typedIRArchiveRootCutAlias
     readIndexes map[*ast.IndexExpr]bool
     errorReads map[*ast.SelectorExpr]typedIRArchiveRootCutErrorSource
+    sameOwnerErrorReads map[*ast.Ident]typedIRArchiveRootCutSameOwnerErrorSource
     scalarReads map[*ast.SelectorExpr]typedIRRootCutImportedScalarRead
     descriptor *typedIRArchiveRootDescriptorSource // explicit operation-checked no-cut descriptor only
     metadata *typedIRArchiveRootMetadataSource // explicit caller-owned opaque metadata, source/IR only
@@ -104,7 +105,7 @@ func typedIRArchiveFocusRootCutSource(l *typedIRLoader,entries map[string]*typed
     sig,owner,e:=typedIRArchiveFocusLocalSignature(root)
     if e!=nil||sig==nil||owner==nil||sig.Recv()==nil||sig.Variadic(){return fail("ordinary checked pointer receiver")}
     plan:=&typedIRArchiveFocusRootCutPlan{root:root,focus:focus,targets:map[*types.Func]*typedIRArchiveFocusDecl{},calls:map[*ast.CallExpr]typedIRArchiveRootCutCall{},fields:map[*ast.SelectorExpr]typedIRArchiveRootCutField{},
-        readIndexes:map[*ast.IndexExpr]bool{},errorReads:map[*ast.SelectorExpr]typedIRArchiveRootCutErrorSource{},scalarReads:map[*ast.SelectorExpr]typedIRRootCutImportedScalarRead{}}
+        readIndexes:map[*ast.IndexExpr]bool{},errorReads:map[*ast.SelectorExpr]typedIRArchiveRootCutErrorSource{},sameOwnerErrorReads:map[*ast.Ident]typedIRArchiveRootCutSameOwnerErrorSource{},scalarReads:map[*ast.SelectorExpr]typedIRRootCutImportedScalarRead{}}
     if len(cutRefs)==0{
         source,e:=typedIRArchiveRootDescriptorSourcePlan(l,root,focus,sig,owner,plan,budget)
         if e!=nil{return nil,e}
@@ -293,6 +294,15 @@ func typedIRArchiveFocusRootCutSource(l *typedIRLoader,entries map[string]*typed
         obj:=info.Uses[id]
         switch v:=obj.(type){
         case *types.Var:
+            // Same-owner package globals are not implicit local storage.
+            // Only a canonical error's exact direct source return admits
+            // a per-occurrence caller-owned read receipt.
+            if v.Pkg()==root.owner.Type&&v.Parent()==root.owner.Type.Scope()&&types.Identical(v.Type(),types.Universe.Lookup("error").Type()){
+                read,e:=typedIRArchiveRootCutSameOwnerErrorSourceFor(l,entries,physical,root,id,parents,budget,errorDeclarations)
+                if e!=nil{problem=e.Error();return false}
+                if len(plan.sameOwnerErrorReads)>=32||plan.sameOwnerErrorReads[id].expr!=nil{problem="bounded unique same-owner error read source occurrences";return false}
+                plan.sameOwnerErrorReads[id]=read;errorNames[id]=v
+            }
             if v==sig.Recv()&&!receiverUses[id]{problem="unproved root receiver value escape"}else if plan.alias!=nil&&v==plan.alias.local&&!aliasUses[id]{problem="unproved root local alias escape"}else if !locals[v]&&fieldNames[id]!=v&&errorNames[id]!=v&&scalarNames[id]!=v{problem="unproved root nonlocal variable"}
         case *types.Func,*types.Builtin:
             if callNames[id]!=obj{problem="unproved root callable value"}
@@ -578,6 +588,7 @@ type typedIRArchiveRootCutIRReport struct{
     Alias *typedIRArchiveRootCutAliasRow `json:"slice_element_alias,omitempty"`
     ReadIndexes []typedIRArchiveRootCutReadIndexRow `json:"read_indexes,omitempty"`
     ErrorReads []typedIRArchiveRootCutErrorReadRow `json:"error_reads,omitempty"`
+    SameOwnerErrorReads []typedIRArchiveRootCutErrorReadRow `json:"same_owner_error_reads,omitempty"`
     ReceiverDescriptor *typedIRArchiveRootDescriptorReport `json:"receiver_descriptor,omitempty"`
     Metadata *typedIRArchiveRootMetadataReceipt `json:"readonly_metadata,omitempty"`
     ScalarReads []typedIRRootCutImportedScalarReceipt `json:"scalar_global_reads,omitempty"`
@@ -644,18 +655,25 @@ func(s *typedIRArchiveFocusRootCutPlan) verifiedIR(p *IRProgram,b *typedIRInstan
     var aliasIndex IRPlaceID
     sourceIndexes:=map[IRSpan]*ast.IndexExpr{}
     sourceErrors:=map[IRSpan]typedIRArchiveRootCutErrorSource{}
+    sourceSameOwnerErrors:=map[IRSpan]typedIRArchiveRootCutSameOwnerErrorSource{}
+    for x,row:=range s.sameOwnerErrorReads{sp:=p.SpanNode(x);if sourceSameOwnerErrors[sp].object!=nil{return fail("duplicate actual same-owner error source")};sourceSameOwnerErrors[sp]=row}
     for x:=range s.readIndexes{sp:=p.SpanNode(x);if sourceIndexes[sp]!=nil{return fail("duplicate actual read index source")};sourceIndexes[sp]=x}
     for x,row:=range s.errorReads{sp:=p.SpanNode(x);if sourceErrors[sp].object!=nil{return fail("duplicate actual imported error source")};sourceErrors[sp]=row}
     readPlaces:=map[IRPlaceID]*ast.IndexExpr{}
     errorPlaces:=map[IRPlaceID]typedIRArchiveRootCutErrorSource{}
+    sameOwnerErrorPlaces:=map[IRPlaceID]typedIRArchiveRootCutSameOwnerErrorSource{}
     seenReads:=map[IRSpan]bool{}
     seenErrors:=map[IRSpan]bool{}
+    seenSameOwnerErrors:=map[IRSpan]bool{}
     for _,pl:=range f.Places[1:]{
         switch pl.Kind{
         case IRPlaceSymbol:
             if pl.Symbol==0||int(pl.Symbol)>=len(p.Symbols){return fail("unproved root storage")}
             symbol:=p.Symbols[pl.Symbol]
-            if (symbol.Global||symbol.External)&&!allowedScalars[pl.ID]{
+            if read:=sourceSameOwnerErrors[pl.Span];read.object!=nil{
+                if seenSameOwnerErrors[pl.Span]||!typedIRArchiveRootCutSameOwnerErrorPlace(p,f,read,pl){return fail("different exact canonical same-owner error place")}
+                seenSameOwnerErrors[pl.Span]=true;sameOwnerErrorPlaces[pl.ID]=read
+            }else if (symbol.Global||symbol.External)&&!allowedScalars[pl.ID]{
                 read,ok:=sourceErrors[pl.Span]
                 if !ok||seenErrors[pl.Span]||symbol.Object!=read.object||symbol.Kind!=IRSymbolVar||!symbol.Global||!symbol.External||symbol.Package!=0||
                     !same(pl.Type,read.object.Type())||pl.Type!=symbol.Type||pl.Parent!=0||pl.Base!=0||pl.Index!=0||len(pl.Field)!=0{return fail("unproved root nonlocal storage")}
@@ -710,8 +728,8 @@ func(s *typedIRArchiveFocusRootCutPlan) verifiedIR(p *IRProgram,b *typedIRInstan
         default:return fail("unproved root place kind")
         }
     }
-    if len(seenFields)!=len(fields)||len(seenReads)!=len(sourceIndexes)||len(seenErrors)!=len(sourceErrors){return fail("missing actual checked field/read place coverage")}
-    for _,pl:=range f.Places[1:]{if readPlaces[pl.Parent]!=nil||errorPlaces[pl.Parent].object!=nil{return fail("unproved nested read-only place")}}
+    if len(seenFields)!=len(fields)||len(seenReads)!=len(sourceIndexes)||len(seenErrors)!=len(sourceErrors)||len(seenSameOwnerErrors)!=len(sourceSameOwnerErrors){return fail("missing actual checked field/read place coverage")}
+    for _,pl:=range f.Places[1:]{if readPlaces[pl.Parent]!=nil||errorPlaces[pl.Parent].object!=nil||sameOwnerErrorPlaces[pl.Parent].object!=nil{return fail("unproved nested read-only place")}}
     for _,pl:=range f.Places[1:]{if pl.Kind==IRPlaceDeref&&!usedDeref[pl.ID]{return fail("unproved root pointer dereference place")}}
     if (s.alias==nil)!=(aliasIndex==0){return fail("different exact root alias index roster")}
     sourceCalls:=map[IRSpan]typedIRArchiveRootCutCall{}
@@ -825,20 +843,23 @@ func(s *typedIRArchiveFocusRootCutPlan) verifiedIR(p *IRProgram,b *typedIRInstan
     out.Entry=f.Entry
     usedReadPlaces:=map[IRPlaceID]bool{}
     usedErrorPlaces:=map[IRPlaceID]bool{}
+    usedSameOwnerErrorPlaces:=map[IRPlaceID]bool{}
     readOnlyPlaces:=map[IRPlaceID]bool{}
     readOnlySymbols:=map[IRSymbolID]bool{f.Receiver:true}
     for id:=range readPlaces{readOnlyPlaces[id]=true}
     for id:=range errorPlaces{readOnlyPlaces[id]=true;symbol:=f.Places[id].Symbol;if symbol==0{return fail("missing actual imported read-only symbol")};readOnlySymbols[symbol]=true}
+    for id:=range sameOwnerErrorPlaces{readOnlyPlaces[id]=true;symbol:=f.Places[id].Symbol;if symbol==0{return fail("missing actual same-owner read-only symbol")};readOnlySymbols[symbol]=true}
     for id:=range allowedScalars{readOnlyPlaces[id]=true;symbol:=f.Places[id].Symbol;if symbol==0{return fail("missing actual imported scalar read-only symbol")};readOnlySymbols[symbol]=true}
     var readValueUses map[IRValueID]int
     var errorReturnParents map[ast.Node]ast.Node
-    if len(errorPlaces)!=0||len(readPlaces)!=0{readValueUses=typedIRArchiveRootCutValueUses(f);errorReturnParents=typedIRArchiveRootCutParents(s.root.decl.Body)}
+    if len(errorPlaces)!=0||len(readPlaces)!=0||len(sameOwnerErrorPlaces)!=0{readValueUses=typedIRArchiveRootCutValueUses(f);errorReturnParents=typedIRArchiveRootCutParents(s.root.decl.Body)}
+    if len(sameOwnerErrorPlaces)!=0{for _,block:=range f.Blocks[1:]{for _,op:=range block.Instrs{for _,c:=range op.SelectCases{if c.Channel!=0{readValueUses[c.Channel]++};if c.Send!=0{readValueUses[c.Send]++}}}}}
     if s.alias!=nil{if e:=typedIRArchiveRootCutAliasStorage(p,f,s.alias,aliasAddress,points);e!=nil{return fail(e.Error())}}
     for _,block:=range f.Blocks[1:]{for at,op:=range block.Instrs{
         if e:=typedIRArchiveRootCutReadOnlyStorage(f,op,readOnlyPlaces,readOnlySymbols);e!=nil{return fail(e.Error())}
         if e:=typedIRArchiveRootCutProjectedStorage(f,op);e!=nil{return fail(e.Error())}
         for _,id:=range op.Places{
-            if readPlaces[id]!=nil||errorPlaces[id].object!=nil{
+            if readPlaces[id]!=nil||errorPlaces[id].object!=nil||sameOwnerErrorPlaces[id].object!=nil{
                 if op.Op!=IRLoad||len(op.Places)!=1||len(op.Inputs)!=0||len(op.Results)!=1||op.Results[0]==0||int(op.Results[0])>=len(f.Values){return fail("unproved read-only place use")}
             }
         }
@@ -866,6 +887,15 @@ func(s *typedIRArchiveFocusRootCutPlan) verifiedIR(p *IRProgram,b *typedIRInstan
                     if e=budget.spendReceipt(4,read.declaration.Package,read.declaration.Name,read.declaration.GoFile,read.declaration.GoSHA256,read.declaration.DeclarationSHA256,read.declaration.Type);e!=nil{return fail(e.Error())}
                     out.ErrorReads=append(out.ErrorReads,typedIRArchiveRootCutErrorReadRow{Declaration:read.declaration,Span:sp,Place:id,Symbol:pl.Symbol,Value:v,Block:block.ID,Instruction:at})
                     usedErrorPlaces[id]=true
+                }else if read:=sameOwnerErrorPlaces[id];read.object!=nil{
+                    if usedSameOwnerErrorPlaces[id]{return fail("duplicate actual same-owner error read")}
+                    sig,ok:=s.root.origin.Type().(*types.Signature);if !ok{return fail("different actual checked root result signature")}
+                    place,v,e:=typedIRArchiveRootCutSameOwnerErrorLoad(p,f,sig,read,block.ID,at,readValueUses,errorReturnParents)
+                    if e!=nil{return fail(e.Error())};if place!=id{return fail("different exact same-owner error place occurrence")}
+                    sp,e:=spanRow(f.Places[id].Span);if e!=nil{return fail(e.Error())}
+                    if e=budget.spendReceipt(4,read.declaration.Package,read.declaration.Name,read.declaration.GoFile,read.declaration.GoSHA256,read.declaration.DeclarationSHA256,read.declaration.Type);e!=nil{return fail(e.Error())}
+                    out.SameOwnerErrorReads=append(out.SameOwnerErrorReads,typedIRArchiveRootCutErrorReadRow{Declaration:read.declaration,Span:sp,Place:id,Symbol:f.Places[id].Symbol,Value:v,Block:block.ID,Instruction:at})
+                    usedSameOwnerErrorPlaces[id]=true
                 }
             }
         case IRAddress:
@@ -891,7 +921,7 @@ func(s *typedIRArchiveFocusRootCutPlan) verifiedIR(p *IRProgram,b *typedIRInstan
         }
     }}
     if s.alias!=nil&&aliasStores!=1{return fail("different exact source alias storage roster")}
-    if len(usedReadPlaces)!=len(readPlaces)||len(usedErrorPlaces)!=len(errorPlaces){return fail("missing exact physical direct read-only source roster")}
+    if len(usedReadPlaces)!=len(readPlaces)||len(usedErrorPlaces)!=len(errorPlaces)||len(usedSameOwnerErrorPlaces)!=len(sameOwnerErrorPlaces){return fail("missing exact physical direct read-only source roster")}
     if s.metadata!=nil{
         proof,e:=s.metadata.physical(p,f,points,verifiedFields,metadataCall,out.Calls);if e!=nil{return fail(e.Error())};out.Metadata=proof
     }

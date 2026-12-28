@@ -28,6 +28,12 @@ type typedIRArchiveRootCutErrorSource struct{
     declaration typedIRArchiveRootCutErrorDeclaration
 }
 
+type typedIRArchiveRootCutSameOwnerErrorSource struct{
+    expr *ast.Ident
+    object *types.Var
+    declaration typedIRArchiveRootCutErrorDeclaration
+}
+
 type typedIRArchiveRootCutReadIndexRow struct{
     Span typedIRArchiveLocalIRSpan `json:"span"`
     Place IRPlaceID `json:"place"`
@@ -112,7 +118,20 @@ func typedIRArchiveRootCutErrorSourceFor(l *typedIRLoader,entries map[string]*ty
     errorName:=types.Universe.Lookup("error")
     if !ok||pkgName==nil||pkgName.Imported()!=obj.Pkg()||errorName==nil||!types.Identical(obj.Type(),errorName.Type())||
         !types.Identical(info.TypeOf(expr),obj.Type()){return fail()}
-    if prior,ok:=cached[obj];ok{return typedIRArchiveRootCutErrorSource{expr,obj,prior},nil}
+    row,e:=typedIRArchiveRootCutErrorDeclarationFor(l,entries,physical,obj,budget,cached,"unproved direct imported error read source")
+    if e!=nil{return typedIRArchiveRootCutErrorSource{},e}
+    return typedIRArchiveRootCutErrorSource{expr,obj,row},nil
+}
+
+// Independently pin the declaration and checked canonical error type;
+// this is only source custody, not proof the initial value remains
+// installed, nor authority to execute the package initializer.
+func typedIRArchiveRootCutErrorDeclarationFor(l *typedIRLoader,entries map[string]*typedIRArchiveDiagnosticSourcePackage,
+    physical map[string]map[*ast.File]typedIRArchiveDiagnosticPhysicalFile,obj *types.Var,
+    budget *typedIRArchiveFocusBudget,cached map[*types.Var]typedIRArchiveRootCutErrorDeclaration,reason string)(typedIRArchiveRootCutErrorDeclaration,error){
+    fail:=func()(typedIRArchiveRootCutErrorDeclaration,error){return typedIRArchiveRootCutErrorDeclaration{},fmt.Errorf("%s",reason)}
+    if l==nil||l.c==nil||l.c.fs==nil||budget==nil||cached==nil||obj==nil||obj.Pkg()==nil||obj.IsField()||obj.Parent()!=obj.Pkg().Scope()||obj.Pkg().Scope().Lookup(obj.Name())!=obj{return fail()}
+    if prior,ok:=cached[obj];ok{return prior,nil}
     path:=obj.Pkg().Path();owner:=l.c.pkgs[path];entry:=entries[path]
     if owner==nil||owner.Type!=obj.Pkg()||owner.Info==nil||owner.State!=2||entry==nil||entry.Status!="source_typechecked"{return fail()}
     var chosen *ast.ValueSpec
@@ -149,16 +168,64 @@ func typedIRArchiveRootCutErrorSourceFor(l *typedIRLoader,entries map[string]*ty
     if !ok||tf==nil||tf.Size()!=len(file.raw)||l.c.fs.File(chosen.Pos())!=tf||l.c.fs.File(chosen.End())!=tf{return fail()}
     start,end:=tf.Offset(chosen.Pos()),tf.Offset(chosen.End())
     if start<0||end<=start||end>len(file.raw){return fail()}
-    if e:=budget.spendHash(len(file.raw)+end-start);e!=nil{return typedIRArchiveRootCutErrorSource{},e}
+    if e:=budget.spendHash(len(file.raw)+end-start);e!=nil{return typedIRArchiveRootCutErrorDeclaration{},e}
     fileSHA:=externalSHA(file.raw);exact:=0
     for _,row:=range entry.Sources{if row.GoFile==file.logical&&row.SHA256==fileSHA&&row.Bytes==len(file.raw){exact++}}
     if exact!=1{return fail()}
-    shown,e:=budget.typeText(obj.Type());if e!=nil{return typedIRArchiveRootCutErrorSource{},e}
+    shown,e:=budget.typeText(obj.Type());if e!=nil{return typedIRArchiveRootCutErrorDeclaration{},e}
     row:=typedIRArchiveRootCutErrorDeclaration{Package:path,Name:obj.Name(),GoFile:file.logical,GoSHA256:fileSHA,Start:start,End:end,
         DeclarationSHA256:externalSHA(file.raw[start:end]),Type:shown}
-    if e=budget.spendReceipt(1,row.Package,row.Name,row.GoFile,row.GoSHA256,row.DeclarationSHA256,row.Type);e!=nil{return typedIRArchiveRootCutErrorSource{},e}
+    if e=budget.spendReceipt(1,row.Package,row.Name,row.GoFile,row.GoSHA256,row.DeclarationSHA256,row.Type);e!=nil{return typedIRArchiveRootCutErrorDeclaration{},e}
     cached[obj]=row
-    return typedIRArchiveRootCutErrorSource{expr,obj,row},nil
+    return row,nil
+}
+
+// A same-owner error read is separately classified from an imported
+// selector. Its actual package-global slot is caller state; each
+// occurrence is sampled at the original source return. No startup or
+// error value/immutability assumption is established by errors.New.
+func typedIRArchiveRootCutSameOwnerErrorSourceFor(l *typedIRLoader,entries map[string]*typedIRArchiveDiagnosticSourcePackage,
+    physical map[string]map[*ast.File]typedIRArchiveDiagnosticPhysicalFile,root *typedIRArchiveFocusDecl,expr *ast.Ident,
+    parents map[ast.Node]ast.Node,budget *typedIRArchiveFocusBudget,cached map[*types.Var]typedIRArchiveRootCutErrorDeclaration)(typedIRArchiveRootCutSameOwnerErrorSource,error){
+    reason:="unproved direct same-owner error read source"
+    fail:=func()(typedIRArchiveRootCutSameOwnerErrorSource,error){return typedIRArchiveRootCutSameOwnerErrorSource{},fmt.Errorf("%s",reason)}
+    if l==nil||l.c==nil||root==nil||root.owner==nil||root.owner.Type==nil||root.owner.Info==nil||expr==nil||budget==nil||
+        l.c.pkgs[root.owner.Type.Path()]!=root.owner||!typedIRArchiveRootCutDirectReadSource(expr,parents,true){return fail()}
+    info:=root.owner.Info
+    obj,ok:=info.Uses[expr].(*types.Var)
+    errorName:=types.Universe.Lookup("error")
+    if !ok||obj==nil||obj.IsField()||obj.Pkg()!=root.owner.Type||obj.Parent()!=root.owner.Type.Scope()||
+        root.owner.Type.Scope().Lookup(obj.Name())!=obj||errorName==nil||!types.Identical(obj.Type(),errorName.Type())||
+        !types.Identical(info.TypeOf(expr),obj.Type()){return fail()}
+    row,e:=typedIRArchiveRootCutErrorDeclarationFor(l,entries,physical,obj,budget,cached,reason)
+    if e!=nil{return typedIRArchiveRootCutSameOwnerErrorSource{},e}
+    return typedIRArchiveRootCutSameOwnerErrorSource{expr,obj,row},nil
+}
+func typedIRArchiveRootCutSameOwnerErrorPlace(p *IRProgram,f *IRFunction,read typedIRArchiveRootCutSameOwnerErrorSource,pl IRPlace)bool{
+    if p==nil||f==nil||read.expr==nil||read.object==nil||read.object.Pkg()==nil||f.Package==0||
+        p.packageIDs[read.object.Pkg()]!=f.Package||pl.ID==0||int(pl.ID)>=len(f.Places)||pl.Symbol==0||int(pl.Symbol)>=len(p.Symbols)||
+        p.symbolIDs[read.object]!=pl.Symbol||pl.Kind!=IRPlaceSymbol||pl.Span!=p.SpanNode(read.expr)||pl.Parent!=0||pl.Base!=0||pl.Index!=0||len(pl.Field)!=0{return false}
+    symbol:=p.Symbols[pl.Symbol]
+    if symbol.ID!=pl.Symbol||symbol.Object!=read.object||symbol.Kind!=IRSymbolVar||symbol.Package!=f.Package||!symbol.Global||symbol.External||
+        symbol.Type==0||int(symbol.Type)>=len(p.Types)||pl.Type!=symbol.Type||p.Types[symbol.Type].ID!=symbol.Type||
+        !types.Identical(p.Types[symbol.Type].Go,read.object.Type())||!types.Identical(read.object.Type(),types.Universe.Lookup("error").Type()){return false}
+    return f.Places[pl.ID].Symbol==pl.Symbol&&f.Places[pl.ID].Span==pl.Span
+}
+func typedIRArchiveRootCutSameOwnerErrorLoad(p *IRProgram,f *IRFunction,sig *types.Signature,read typedIRArchiveRootCutSameOwnerErrorSource,
+    block IRBlockID,at int,uses map[IRValueID]int,parents map[ast.Node]ast.Node)(IRPlaceID,IRValueID,error){
+    fail:=func()(IRPlaceID,IRValueID,error){return 0,0,fmt.Errorf("different exact same-owner direct error load or return")}
+    if p==nil||f==nil||sig==nil||block==0||int(block)>=len(f.Blocks)||f.Blocks[block].ID!=block||at<0||at>=len(f.Blocks[block].Instrs){return fail()}
+    op:=f.Blocks[block].Instrs[at]
+    if op.Op!=IRLoad||op.Span!=p.SpanNode(read.expr)||op.Symbol!=0||op.Instance!=0||op.Callee!=0||op.Receiver!=0||op.Closure!=0||
+        op.Index!=0||op.DeclaringReceiver!=0||op.Token!=token.ILLEGAL||op.Constant!=nil||op.BoundMask!=0||op.Spread||op.Ellipsis||
+        len(op.FieldPath)!=0||len(op.CompositeKeys)!=0||len(op.SelectCases)!=0||op.SelectDefault||len(op.Inputs)!=0||len(op.Places)!=1||len(op.Results)!=1{return fail()}
+    place,v:=op.Places[0],op.Results[0]
+    if place==0||int(place)>=len(f.Places)||!typedIRArchiveRootCutSameOwnerErrorPlace(p,f,read,f.Places[place])||v==0||int(v)>=len(f.Values)||
+        f.Values[v].ID!=v||f.Values[v].Span!=op.Span||op.Type!=f.Values[v].Type||op.Type!=f.Places[place].Type||uses[v]!=1{return fail()}
+    // Existing direct returned-value proof is independent of package
+    // owner; it binds the exact source occurrence and returned ordinal.
+    if e:=typedIRArchiveRootCutReturnedReadPhysical(p,f,sig,read.expr,block,at,v,uses,parents);e!=nil{return fail()}
+    return place,v,nil
 }
 
 // Exact ordinary slice index place: sampled local/field descriptor,
