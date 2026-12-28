@@ -440,21 +440,37 @@ def go_environment(go,work):
          "LC_ALL":"C","TZ":"UTC"}
     for item in ("home","gopath","gocache","gomodcache","tmp"):(work/item).mkdir(mode=0o700)
     return env
+def pinned_download_progress(stderr,sumrows):
+    # A fresh actual module cache logs standard Go download progress.
+    # Only exact path/version pairs authenticated by the original go.sum
+    # may appear; a diagnostic, unknown module or warning still fails.
+    if not stderr:return True
+    try:lines=stderr.decode("utf-8").splitlines()
+    except UnicodeDecodeError:return False
+    for line in lines:
+        m=re.fullmatch(r"go: downloading ([A-Za-z0-9_./!~-]+) (v[A-Za-z0-9.+~-]+)",line)
+        if m is None:return False
+        path,version=m.groups()
+        if not any(len(row)==3 and row[0]==path and row[1] in (version,version+"/go.mod") and re.fullmatch(r"h1:[A-Za-z0-9+/]+={0,2}",row[2]) for row in sumrows):return False
+    return bool(lines)
 def checked_go_list(go,source,env,report):
     r=command([go,"env","GOVERSION","GOROOT"],source,env,60)
     require(r.returncode==0 and not r.stderr and r.stdout.splitlines()[0]==b"go1.26.3","different actual native Go SDK")
     goroot=physical(Path(r.stdout.splitlines()[1].decode()),True)
     require((goroot/"bin/go").resolve(strict=True)==go and Path(shutil.which("go",path=env["PATH"])).resolve(strict=True)==go,"different actual selected native Go executable")
+    sumrows={tuple(x.split()) for x in read(source/"go.sum").decode().splitlines()}
+    # Actual fixed receipt controls: known pinned progress passes, a
+    # same path with a different version or arbitrary warning does not.
+    require(pinned_download_progress(b"go: downloading github.com/tree-db/go-crc32-asm v0.1.0\n",sumrows) and not pinned_download_progress(b"go: downloading github.com/tree-db/go-crc32-asm v0.1.1\n",sumrows) and not pinned_download_progress(b"go: unexpected warning\n",sumrows),"different pinned native module progress controls")
     r=command([go,"list","-deps","-json","-mod=readonly","./cmd/rg-node-iteration-fixture"],source,env)
     report["go_list"]={"status":r.returncode,"stdout":pin(r.stdout),"stderr":pin(r.stderr)}
-    require(r.returncode==0 and not r.stderr,"native selected original package list failed")
+    require(r.returncode==0 and pinned_download_progress(r.stderr,sumrows),"native selected original package list failed")
     rows=json_stream(r.stdout)
     require(len(rows)>0 and len({x["ImportPath"] for x in rows})==len(rows) and all(not x.get("Error") and not x.get("Incomplete") and not x.get("DepsErrors") for x in rows),"different actual complete native package roster")
     by={x["ImportPath"]:x for x in rows}
     node=by["treedb.dev/internal/node"];page=by["treedb.dev/engine/page"];cmd=by["treedb.dev/cmd/rg-node-iteration-fixture"]
     require({"leaf.go","node.go","internal.go","builder.go","zz_rg_iteration_fixture.go"}<=set(node.get("GoFiles",[])) and "page.go" in page.get("GoFiles",[]) and cmd.get("GoFiles")==["main.go"],
             "different actual selected original native source files")
-    sumrows={tuple(x.split()) for x in read(source/"go.sum").decode().splitlines()}
     modules={}
     for x in rows:
         if x.get("Standard"):
@@ -471,12 +487,30 @@ def checked_go_list(go,source,env,report):
             modules[p+"@"+v]=sums[0]
     checked=command([go,"mod","verify"],source,env)
     report["go_mod_verify"]={"status":checked.returncode,"stdout":pin(checked.stdout),"stderr":pin(checked.stderr)}
-    require(checked.returncode==0 and checked.stdout.strip()==b"all modules verified" and not checked.stderr,"different native pinned module source verification")
+    require(checked.returncode==0 and checked.stdout.strip()==b"all modules verified" and pinned_download_progress(checked.stderr,sumrows),"different native pinned module source verification")
     report["native_package_count"]=len(rows);report["native_external_modules"]=modules
-def rust_environment(rustc):
-    path=str(rustc.parent)+":/usr/bin:/bin"
-    require(shutil.which("go",path=path) is None,"Rust profile PATH unexpectedly resolves Go")
-    return {"PATH":path,"HOME":os.environ.get("HOME","/tmp"),"LC_ALL":"C","TZ":"UTC"}
+def rust_environment(rustc,out):
+    # Same isolated linker-tool PATH used in the qualified actual
+    # writer/encoder runtime. No system directory enters either Rust
+    # profile PATH (the hosted runner has Go in /usr/bin).
+    link=out/"rust-linker";link.mkdir(mode=0o700);tools={}
+    for name in ("cc","ld","as","gcc","ar","nm","ranlib","strip","objcopy"):
+        found=shutil.which(name)
+        if found is None and name not in ("cc","ld","as"):continue
+        require(found is not None,"missing actual linker tool")
+        p=Path(found).resolve(strict=True)
+        require(p.is_file() and os.access(p,os.X_OK),"different actual linker executable")
+        (link/name).symlink_to(p);tools[name]={"target":p,"digest":pin(p.read_bytes())}
+    for name in ("rust-home","rust-tmp"):(out/name).mkdir(mode=0o700)
+    env={"PATH":str(link),"HOME":str(out/"rust-home"),"TMPDIR":str(out/"rust-tmp"),"LC_ALL":"C","TZ":"UTC"}
+    check_rust_linker(env,tools)
+    return env,tools
+def check_rust_linker(env,tools):
+    link=Path(env["PATH"])
+    require(shutil.which("go",path=str(link)) is None and {x.name for x in link.iterdir()}==set(tools),"Rust profile PATH unexpectedly resolves Go or different linker roster")
+    for name,item in tools.items():
+        p=link/name
+        require(p.is_symlink() and p.resolve(strict=True)==item["target"] and pin(p.resolve(strict=True).read_bytes())==item["digest"],"different exact Rust linker tool custody")
 def exact_depinfo(path,stage,expected):
     raw=read(path);first=raw.decode("utf-8").splitlines()[0]
     require(": " in first,"different exact Rust dep-info shape")
@@ -507,13 +541,15 @@ def main():
         stage=out/"rust-source";stage.mkdir(mode=0o700)
         for name,b in assets.items():put(stage/name,b)
         check_stage(stage,assets);report["rust_sources"]={k:pin(v) for k,v in sorted(assets.items())}
-        renv=rust_environment(rustc);report["rust_path_has_go"]=False
+        renv,linker_tools=rust_environment(rustc,out);report["rust_path_has_go"]=False
+        report["rust_linker_tools"]={n:x["digest"] for n,x in sorted(linker_tools.items())}
         version=checked_run(report,"rustc_version",[rustc,"--version"],stage,renv)
         require(version.returncode==0 and not version.stderr,"actual Rust compiler unavailable")
         bins={}
         # Build both profiles before consuming the sole native reference.
         for name,level,checks in (("debug","0","yes"),("release","3","no")):
             phase="rust_"+name+"_preflight"
+            check_rust_linker(renv,linker_tools)
             binary=out/("rust-"+name);dep=out/("rust-"+name+".d")
             r=checked_run(report,phase,[rustc,"--edition=2021","-C","opt-level="+level,"-C","overflow-checks="+checks,"--emit=link,dep-info="+str(dep),"-o",binary,"main.rs"],stage,renv)
             require(r.returncode==0 and binary.is_file(),"actual Go-free Rust preflight failed")
@@ -550,6 +586,7 @@ def main():
         completed=[]
         for name in ("debug","release"):
             phase="rust_"+name+"_actual";binary,digest=bins[name]
+            check_rust_linker(renv,linker_tools)
             require(pin(read(binary))==digest and pin(read(fixture/"INPUT.tsv"))==report["synthetic_page_input"],"changed authenticated exact Rust binary or synthetic pages")
             ledger_path=out/("rust-"+name+"-ledger.tsv")
             report["rust_"+name+"_attempted"]=True
