@@ -34,6 +34,12 @@ type typedIRWaitGroupProvider struct{
     transaction *preparedTypedIRStock
     stock, source *types.Package
     root IRSymbolID
+    // A local receipt owns exactly one lexical root and one checked
+    // formal per direct worker. The original global profile has nil maps.
+    local bool
+    localFormals map[*IRFunction]IRSymbolID
+    localSpawnArgs map[typedIRRecoverSite]int
+    localInit map[typedIRRecoverSite]IRInstr
     record *types.Named
     pointer *types.Pointer
     entry *IRFunction
@@ -199,11 +205,16 @@ func(q *typedIRWaitGroupProvider) checkedUse(f *IRFunction,u *typedIRWaitGroupUs
     kind,sig,ok:=q.method(u.method)
     if !ok{return 0,0,false}
     ptrSpan:=p.SpanNode(u.selector)
+    receiverType,receiverSlot,receiverOp,receiverKind:=types.Type(q.record),q.root,IRAddress,"address"
+    if q.local&&q.workers[f]{
+        receiverType,receiverSlot,receiverOp,receiverKind=q.pointer,q.localFormals[f],IRLoad,"receiverLoad"
+    }
+    if receiverSlot==0||int(receiverSlot)>=len(p.Symbols){return 0,0,false}
     ref,known:=b.Graph.Resolve(f.Instance,u.selector)
     instance:=b.Graph.Instance(method.Instance)
     if !known||ref.Kind!=typedIRBoundMethod||ref.DynamicInterface||ref.Origin!=u.method||ref.Instance!=method.Instance||
         ref.Selection!=p.SourcePackage(f.Package).Info.Selections[u.selector]||ref.ReceiverMode!=typedIRPointerReceiver||
-        ref.ReceiverBase!=u.receiver||!types.Identical(ref.ReceiverType,q.record)||!types.Identical(ref.DeclaredReceiver,q.pointer)||
+        ref.ReceiverBase!=u.receiver||!types.Identical(ref.ReceiverType,receiverType)||!types.Identical(ref.DeclaredReceiver,q.pointer)||
         len(ref.ReceiverPath)!=0||ref.Signature==nil||!typedIRStockBoundSignatureMatches(ref.Signature,sig)||
         instance==nil||!instance.External||instance.Origin!=u.method||b.functions[method.Instance]!=method.Symbol||
         method.Symbol==0||int(method.Symbol)>=len(p.Symbols)||p.Symbols[method.Symbol].Object!=u.method||!p.Symbols[method.Symbol].External||
@@ -212,7 +223,7 @@ func(q *typedIRWaitGroupProvider) checkedUse(f *IRFunction,u *typedIRWaitGroupUs
         len(method.Inputs)!=1||len(method.Results)!=1||method.Spread||method.Ellipsis||
         method.Type==0||int(method.Type)>=len(p.Types)||!typedIRStockBoundSignatureMatches(p.Types[method.Type].Go,sig)||
         !q.value(f,method.Results[0],types.NewSignatureType(nil,nil,nil,sig.Params(),sig.Results(),false))||
-        address.Op!=IRAddress||address.Span!=ptrSpan||address.Symbol!=0||address.Instance!=0||address.Callee!=0||
+        address.Op!=receiverOp||address.Span!=ptrSpan||address.Symbol!=0||address.Instance!=0||address.Callee!=0||
         address.Closure!=0||address.Receiver!=IRReceiverNone||address.DeclaringReceiver!=0||len(address.FieldPath)!=0||
         len(address.Places)!=1||len(address.Inputs)!=0||len(address.Results)!=1||address.Spread||address.Ellipsis||
         address.Type==0||!q.pointerType(p,address.Type)||
@@ -222,7 +233,7 @@ func(q *typedIRWaitGroupProvider) checkedUse(f *IRFunction,u *typedIRWaitGroupUs
     placeID:=address.Places[0]
     if placeID==0||int(placeID)>=len(f.Places)||placeUses[placeID]!=1{return 0,0,false}
     place:=f.Places[placeID]
-    if place.ID!=placeID||place.Kind!=IRPlaceSymbol||place.Symbol!=q.root||place.Type!=p.Symbols[q.root].Type||
+    if place.ID!=placeID||place.Kind!=IRPlaceSymbol||place.Symbol!=receiverSlot||place.Type!=p.Symbols[receiverSlot].Type||
         place.Parent!=0||place.Base!=0||place.Index!=0||len(place.Field)!=0||place.Span!=p.SpanNode(u.receiver){return 0,0,false}
     callIndex:=index+1
     count:=0
@@ -248,7 +259,7 @@ func(q *typedIRWaitGroupProvider) checkedUse(f *IRFunction,u *typedIRWaitGroupUs
         call.Receiver!=IRReceiverNone||call.DeclaringReceiver!=0||len(call.FieldPath)!=0||len(call.Places)!=0||
         len(call.Results)!=0||len(call.Inputs)!=sig.Params().Len()||call.Spread||call.Ellipsis||
         call.Span!=p.SpanNode(u.source)||call.Type!=method.Type{return 0,0,false}
-    for at,kind:=range map[int]string{index-1:"address",index:kind,callIndex:"call"}{
+    for at,kind:=range map[int]string{index-1:receiverKind,index:kind,callIndex:"call"}{
         k:=typedIRRecoverSite{owner:f,block:block,index:at}
         if _,exists:=q.sites[k];exists{return 0,0,false}
         q.sites[k]=typedIRWaitGroupSite{kind:kind,use:u,op:typedIRRecoverCopiedInstruction(rows[at]),rootPlace:place}
@@ -281,7 +292,7 @@ func prepareTypedIRWaitGroup(s *preparedTypedIRStock)(*typedIRWaitGroupProvider,
             p.Types[sym.Type].Go==nil||!types.Identical(p.Types[sym.Type].Go,record){continue}
         if root!=0{return bad()};root=sym.ID
     }
-    if root==0{return nil,nil}
+    if root==0{return prepareTypedIRLocalWaitGroup(s,stock,typeName,record)}
     shape,ok:=record.Underlying().(*types.Struct)
     if !ok||shape.NumFields()!=3||shape.Field(0).Name()!="noCopy"||shape.Field(1).Name()!="state"||shape.Field(2).Name()!="sema"||
         shape.Field(0).Pkg()!=stock||shape.Field(1).Pkg()!=stock||shape.Field(2).Pkg()!=stock||
@@ -569,8 +580,15 @@ func(q *typedIRWaitGroupProvider) instruction(e irRustEmitter,i IRInstr)(string,
         !typedIRRecoverExactInstruction(e.p,k,i)||row.rootPlace.ID==0||int(row.rootPlace.ID)>=len(e.fn.Places)||
         !reflect.DeepEqual(e.fn.Places[row.rootPlace.ID],row.rootPlace){return bad()}
     if row.kind=="address"{
+        if q.local{
+            expr,handled,err:=e.memoryPlaceLoad(row.rootPlace.ID)
+            if err!=nil{return "",true,err}
+            if !handled{return bad()}
+            return e.value(i.Results[0])+" = Some("+expr+");\n",true,nil
+        }
         return e.value(i.Results[0])+" = Some(&"+e.symbol(q.root)+");\n",true,nil
     }
+    if row.kind=="receiverLoad"{return "",false,nil}
     if row.kind=="call"{return "",false,nil} // ordinary immediate checked callable invocation
     _,sig,ok:=q.method(row.use.method)
     if !ok{return bad()}
