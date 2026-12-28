@@ -142,6 +142,58 @@ func typedIRStockSampledScalarDynamicArgument(p *IRProgram,b *typedIRInstanceBin
         place:=f.Places[id]
         return place.ID==id&&place.Kind==IRPlaceSymbol&&place.Symbol==slot&&place.Type==symbol.Type&&
             place.Parent==0&&place.Base==0&&place.Index==0&&len(place.Field)==0&&place.Span==p.SpanNode(x)&&commit(point.row,point.row)
+    case *ast.SelectorExpr:
+        // Initial projected scalar sample: an ordinary single field
+        // of an addressable value struct local/formal/receiver. The
+        // parent is a checked whole variable Place, not a sampled
+        // pointer, computed value, imported/global state, or promoted
+        // embedding path. This is the same existing ordinary Load, not
+        // a new aggregate or mutation authority.
+        base,ok:=ast.Unparen(x.X).(*ast.Ident)
+        if !ok||op.Op!=IRLoad||len(op.Inputs)!=0||len(op.Places)!=1||op.Symbol!=0||
+            op.Type!=f.Values[v].Type||op.Callee!=0||op.Instance!=0||op.Closure!=0||op.Receiver!=IRReceiverNone||
+            op.DeclaringReceiver!=0||len(op.FieldPath)!=0||op.Spread||op.Ellipsis||op.Token!=token.ILLEGAL||
+            op.Constant!=nil||op.Index!=0||op.BoundMask!=0||len(op.CompositeKeys)!=0||len(op.SelectCases)!=0||op.SelectDefault{return false}
+        obj,ok:=source.Info.Uses[base].(*types.Var)
+        bt,typed:=source.Info.Types[base]
+        if !ok||obj.Pkg()!=source.Type||obj.Parent()==obj.Pkg().Scope()||!typed||!bt.Addressable()||
+            bt.Type==nil||!types.Identical(obj.Type(),bt.Type){return false}
+        record,ok:=types.Unalias(bt.Type).Underlying().(*types.Struct)
+        sel:=source.Info.Selections[x]
+        if !ok||sel==nil||sel.Kind()!=types.FieldVal||sel.Indirect()||
+            !types.Identical(sel.Recv(),bt.Type)||!types.Identical(sel.Type(),want)||!types.Identical(tv.Type,want)||
+            len(sel.Index())!=1{return false}
+        ordinal:=sel.Index()[0]
+        fieldObj,ok:=sel.Obj().(*types.Var)
+        if !ok||!fieldObj.IsField()||source.Info.Uses[x.Sel]!=fieldObj||ordinal<0||ordinal>=record.NumFields(){return false}
+        concrete:=record.Field(ordinal)
+        if concrete==nil||concrete.Embedded()||concrete.Name()=="_"||
+            (concrete!=fieldObj&&concrete.Origin()!=fieldObj.Origin())||
+            !types.Identical(concrete.Type(),fieldObj.Type())||!types.Identical(concrete.Type(),want){return false}
+        slot:=b.locals[f.Instance][obj]
+        if slot==0||int(slot)>=len(p.Symbols){return false}
+        // A capture or unrelated external slot is not an ordinary
+        // direct value-struct parent in this first bounded profile.
+        owned:=f.Receiver==slot
+        for _,candidate:=range f.Params{if candidate==slot{owned=true}}
+        for _,candidate:=range f.Locals{if candidate==slot{owned=true}}
+        if !owned{return false}
+        for _,group:=range [][]IRSymbolID{f.Captures,f.CapturedCells,f.Results}{
+            for _,candidate:=range group{if candidate==slot{return false}}
+        }
+        symbol:=p.Symbols[slot]
+        if symbol.ID!=slot||symbol.Object!=obj||symbol.Kind!=IRSymbolVar||
+            symbol.Package!=f.Package||symbol.External||symbol.Global||symbol.Type==0||int(symbol.Type)>=len(p.Types)||
+            p.Types[symbol.Type].Go==nil||!types.Identical(p.Types[symbol.Type].Go,bt.Type){return false}
+        placeID:=op.Places[0]
+        if placeID==0||int(placeID)>=len(f.Places){return false}
+        place:=f.Places[placeID]
+        if place.ID!=placeID||place.Kind!=IRPlaceField||place.Type!=f.Values[v].Type||
+            place.Symbol!=0||place.Base!=0||place.Index!=0||len(place.Field)!=1||place.Field[0]!=ordinal||
+            place.Parent==0||int(place.Parent)>=len(f.Places)||place.Span!=p.SpanNode(x){return false}
+        parent:=f.Places[place.Parent]
+        return parent.ID==place.Parent&&parent.Kind==IRPlaceSymbol&&parent.Symbol==slot&&parent.Type==symbol.Type&&
+            parent.Parent==0&&parent.Base==0&&parent.Index==0&&len(parent.Field)==0&&parent.Span==p.SpanNode(base)&&commit(point.row,point.row)
     case *ast.UnaryExpr:
         if !typedIRStockSampledIntegerType(want)||!types.Identical(tv.Type,want)||
             (x.Op!=token.ADD&&x.Op!=token.SUB)||
