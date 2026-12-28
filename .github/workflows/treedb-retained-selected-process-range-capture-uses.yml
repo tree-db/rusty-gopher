@@ -35,7 +35,7 @@ jobs:
           test "$(git rev-parse HEAD^2)" = "$EVENT_HEAD"
           test "$(git rev-parse HEAD^{tree})" = "$(git rev-parse "$EVENT_HEAD^{tree}")"
           test "$(git diff --name-only --no-renames HEAD^1 HEAD | LC_ALL=C sort)" = "$(printf '%s\n' 'scripts/verify/inspect-retained-selected-process-range-capture-uses.py' '.github/workflows/treedb-retained-selected-process-range-capture-uses.yml' 'testdata/typed_ir/treedb_process_range_independent_capture_use_parser.go.txt' | LC_ALL=C sort)"
-          test "$(git hash-object 'scripts/verify/inspect-retained-selected-process-range-capture-uses.py')" = '4cd305411b3dce6822752d5b860181866ccbd523'
+          test "$(git hash-object 'scripts/verify/inspect-retained-selected-process-range-capture-uses.py')" = 'b5ddf836a5151d3046b7396e01b0a202621f61fa'
           test "$(git hash-object 'testdata/typed_ir/treedb_process_range_independent_capture_use_parser.go.txt')" = '227ee52e8bc71c9386c238212584c6b96e881633'
           test "$(git hash-object scripts/verify/qualify-treedb-sparse-selected-process-range-literal-source.py)" = 'd0662ae5a52de5d9b8658df7144451a1ae0325a2'
           test -z "$(git status --porcelain=v1 --untracked-files=all)"

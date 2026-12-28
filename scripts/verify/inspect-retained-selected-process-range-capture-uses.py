@@ -85,9 +85,20 @@ def main():
     for k in ("zip","root","tree","parser","go","work","out"):p.add_argument("--"+k,required=True)
     a=p.parse_args()
     files=archive(a.zip);diag=json.loads(files["diagnostics.json"]);prior=json.loads(files["RESULT.json"])
-    measured=prior["archive_admission"]["focused_source_calls"]
-    old=measured["selected_checked_capture_source"]
-    need(prior["outcome"]=="original_selected_process_range_sparse_literal_complete_immediate_checked_source_cuts_only" and prior["diagnostics_sha256"]==OLD_DIAG_SHA and prior["diagnostics_bytes"]==15805041 and prior["native_original_executed"] is False and prior["rust_application_built_or_executed"] is False and prior["located_original_emission"] is False and measured["complete"] is True and measured["lexical_calls"]==116 and measured["checked_direct_cuts"]==27 and old["complete_checked_capture_identities"] is True and old["checked_capture_uses"]==75 and old["checked_captured_variables"]==18 and old["checked_capture_demands"]==31,"different exact measured prior original source scope")
+    def prior_scope(row):
+        measured=row["archive_admission"]["focused_source_calls"]
+        old=measured["selected_checked_capture_source"]
+        need(row["outcome"]=="original_selected_process_range_sparse_literal_complete_immediate_checked_source_cuts_only" and row["diagnostics_sha256"]==OLD_DIAG_SHA and row["diagnostics_bytes"]==15805041 and row["native_original_executed"] is False and row["rust_application_built_or_executed"] is False and ("located_original_emission" not in row or row["located_original_emission"] is False) and measured["fragment_emission"] is False and measured["private_local_ir"] is False and measured["complete"] is True and measured["lexical_calls"]==116 and measured["checked_direct_cuts"]==27 and old["complete_checked_capture_identities"] is True and old["checked_capture_uses"]==75 and old["checked_captured_variables"]==18 and old["checked_capture_demands"]==31,"different exact measured prior original source scope")
+        return "located_original_emission" in row
+    top_emission_key_present=prior_scope(prior)
+    scope_controls={}
+    for key in ("located_original_emission","fragment_emission","private_local_ir"):
+        bad=copy.deepcopy(prior)
+        if key=="located_original_emission":bad[key]=True
+        else:bad["archive_admission"]["focused_source_calls"][key]=True
+        try:prior_scope(bad)
+        except RuntimeError as e:need(str(e)=="different exact measured prior original source scope","different copied prior scope refusal");scope_controls[key]=True
+        else:raise RuntimeError("copied prior emission/IR scope accepted")
     root=physical(a.root);tree=physical(a.tree);parser=physical(a.parser);go=physical(a.go)
     need(sha(root.read_bytes())==ROOT_SHA and sha(tree.read_bytes())==TREE_SHA,"different pinned original source")
     acheck=diag["archive_admission"]["diagnostic_checked_source"]
@@ -117,7 +128,7 @@ def main():
     try:compare(bad,expected)
     except RuntimeError as e:need(str(e)=="different independent complete original capture-use roster","different copied one-use refusal")
     else:raise RuntimeError("copied single redundant original use accepted")
-    result={"schema":"rg-retained-original-process-range-independent-capture-uses/v1","actual_prior_source_result_sha256":OLD_RESULT_SHA,"prior_diagnostic_sha256":OLD_DIAG_SHA,"prior_lexical_sha256":OLD_LEX_SHA,"prior_exact_zip_sha256":OLD_ZIP_SHA,"original_root_source_sha256":ROOT_SHA,"original_tree_type_source_sha256":TREE_SHA,"independent_source_parser_sha256":sha(parser.read_bytes()),"independent_parser_output_sha256":sha(run.stdout),"proof":proof,"copied_one_redundant_use_refused":True,"original_compiler_reexecuted":False,"original_native_reexecuted":False,"rust_built_or_executed":False,"database_opened_or_written":False}
+    result={"schema":"rg-retained-original-process-range-independent-capture-uses/v1","actual_prior_source_result_sha256":OLD_RESULT_SHA,"prior_diagnostic_sha256":OLD_DIAG_SHA,"prior_lexical_sha256":OLD_LEX_SHA,"prior_exact_zip_sha256":OLD_ZIP_SHA,"original_root_source_sha256":ROOT_SHA,"original_tree_type_source_sha256":TREE_SHA,"independent_source_parser_sha256":sha(parser.read_bytes()),"independent_parser_output_sha256":sha(run.stdout),"proof":proof,"copied_one_redundant_use_refused":True,"prior_top_emission_key_present":top_emission_key_present,"copied_prior_source_scope_controls":scope_controls,"original_compiler_reexecuted":False,"original_native_reexecuted":False,"rust_built_or_executed":False,"database_opened_or_written":False}
     raw=json.dumps(result,sort_keys=True,indent=2).encode()+b"\n"
     temp=out.with_name(out.name+".new")
     with temp.open("xb") as f:f.write(raw)
