@@ -4,6 +4,8 @@ import (
     _ "embed"
     "fmt"
     "go/ast"
+    "go/constant"
+    "go/token"
     "go/types"
     "strings"
 )
@@ -31,6 +33,7 @@ const (
     typedIRStdErrorIs
     typedIRStdErrorJoin
     typedIRStdSprint
+    typedIRStdSprintln
 )
 type typedIRStdCallPlan struct{
     kind typedIRStdCallKind
@@ -193,6 +196,10 @@ func (q *typedIRInterfacePlanner) standardInterfaceCall(id IRSymbolID)(*typedIRS
             actual,err:=q.actualStockPackage("fmt");if err!=nil{return nil,err}
             if actual!=pkg||!pkg.Complete()||fn.Origin()!=fn{return nil,fmt.Errorf("different actual canonical fmt.Sprint declaration")}
             p.kind=typedIRStdSprint
+        case "Sprintln":
+            actual,err:=q.actualStockPackage("fmt");if err!=nil{return nil,err}
+            if actual!=pkg||!pkg.Complete()||fn.Origin()!=fn{return nil,fmt.Errorf("different actual canonical fmt.Sprintln declaration")}
+            p.kind=typedIRStdSprintln
         case "Errorf":p.kind=typedIRStdErrorf
         default:return nil,nil
         }
@@ -201,7 +208,7 @@ func (q *typedIRInterfacePlanner) standardInterfaceCall(id IRSymbolID)(*typedIRS
         if p.kind==typedIRStdPrintf||p.kind==typedIRStdSprintf||p.kind==typedIRStdErrorf{
             params=append([]types.Type{types.Typ[types.String]},params...)
         }
-        if p.kind==typedIRStdSprintf||p.kind==typedIRStdSprint{results=[]types.Type{types.Typ[types.String]}}
+        if p.kind==typedIRStdSprintf||p.kind==typedIRStdSprint||p.kind==typedIRStdSprintln{results=[]types.Type{types.Typ[types.String]}}
         if p.kind==typedIRStdErrorf{
             results=[]types.Type{errType}
             key,err:=q.nativeSingleErrorUnwrapMethod();if err!=nil{return nil,err}
@@ -326,7 +333,7 @@ func (q *typedIRInterfacePlanner) ownsStandardImport(source,dep *types.Package)b
 
 func (q *typedIRInterfacePlanner) demandStandardMethods(p *typedIRStdCallPlan){
     switch p.kind{
-    case typedIRStdPrint,typedIRStdPrintln,typedIRStdPrintf,typedIRStdSprintf,typedIRStdErrorf:
+    case typedIRStdPrint,typedIRStdPrintln,typedIRStdPrintf,typedIRStdSprintf,typedIRStdSprintln,typedIRStdErrorf:
         q.demanded[p.errorMethod]=true
         q.demanded[p.stringer]=true
     case typedIRStdErrorJoin:
@@ -405,6 +412,15 @@ func (e *irRustEmitter) interfaceStandardCall(i IRInstr)(string,bool,error){
         if err:=e.interfaces.proveNativeFmtDomainWithSprintPhase(e.fn,i,plan,e.sprintPhase);err!=nil{return "",true,err}
         keys:=fmt.Sprintf("crate::go_interface_std::FormatKeys { error: %s, stringer: %s, formatter: %s }",irStdMethod(plan.errorMethod),irStdMethod(plan.stringer),irStdMethod(plan.formatter))
         call="crate::go_interface_std::print_bytes(&("+args[0]+").to_vec(),false,"+keys+").expect(\"checked direct Go fmt.Sprint domain\")"
+    case typedIRStdSprintln:
+        if e.interfaces.stock==nil||!e.interfaces.stock.matches(e.p,e.interfaces)||len(i.Inputs)!=1||len(i.Results)>1{
+            return "",true,fmt.Errorf("missing actual direct ordinary fmt.Sprintln call receipt")
+        }
+        site:=typedIRFmtSite{fn:e.fn,format:0,pack:i.Inputs[0],symbol:i.Symbol}
+        if _,ok:=e.interfaces.fmtPieces[site];!ok{return "",true,fmt.Errorf("missing checked actual direct fmt.Sprintln pack")}
+        if err:=e.interfaces.proveNativeFmtDomain(e.fn,i,plan);err!=nil{return "",true,err}
+        keys:=fmt.Sprintf("crate::go_interface_std::FormatKeys { error: %s, stringer: %s, formatter: %s }",irStdMethod(plan.errorMethod),irStdMethod(plan.stringer),irStdMethod(plan.formatter))
+        call="crate::go_interface_std::print_bytes(&("+args[0]+").to_vec(),true,"+keys+").expect(\"checked direct Go fmt.Sprintln domain\")"
     case typedIRStdPrintf,typedIRStdSprintf:
         if len(i.Inputs)!=2{return "",true,fmt.Errorf("typed fmt format requires actual string and packed []any")}
         site:=typedIRFmtSite{fn:e.fn,format:i.Inputs[0],pack:i.Inputs[1],symbol:i.Symbol}
@@ -505,29 +521,36 @@ func(q *typedIRInterfacePlanner) directSprintSiteWithPhase(f *IRFunction,i IRIns
     return q.directSprintSiteWithPhaseMode(f,i,phase,false)
 }
 func(q *typedIRInterfacePlanner) directSprintSiteWithPhaseMode(f *IRFunction,i IRInstr,phase *typedIRDirectSprintPhase,spread bool)bool{
+    return q.directStringPrintSite(f,i,phase,"Sprint",spread)!=nil
+}
+
+// Exact canonical direct source identity shared by the two string-return
+// operations. Only the existing Sprint path can request a spread proof.
+func(q *typedIRInterfacePlanner) directStringPrintSite(f *IRFunction,i IRInstr,phase *typedIRDirectSprintPhase,name string,spread bool)*ast.CallExpr{
+    if name!="Sprint"&&name!="Sprintln"||name=="Sprintln"&&spread{return nil}
     if q==nil||q.program==nil||q.familyBindings==nil||q.familyBindings.Program!=q.program||
         !typedIRMathPureOrdinaryCommand(q.program,q.program.StockProfile)||f==nil||q.program.Function(f.Symbol)!=f||
         i.Op!=IRCall||i.Symbol==0||int(i.Symbol)>=len(q.program.Symbols)||i.Callee!=0||i.Closure!=0||
         i.Receiver!=IRReceiverNone||i.DeclaringReceiver!=0||len(i.FieldPath)!=0||len(i.Places)!=0||
         i.Ellipsis!=spread||i.Spread||i.Token!=0||len(i.Inputs)!=1||len(i.Results)>1||
-        len(i.SelectCases)!=0||i.SelectDefault||i.Index!=0||i.BoundMask!=0||i.Constant!=nil||len(i.CompositeKeys)!=0{return false}
+        len(i.SelectCases)!=0||i.SelectDefault||i.Index!=0||i.BoundMask!=0||i.Constant!=nil||len(i.CompositeKeys)!=0{return nil}
     p,b:=q.program,q.familyBindings
     actual,err:=q.actualStockPackage("fmt")
     row:=p.Symbols[i.Symbol]
     fn,ok:=row.Object.(*types.Func)
     if err!=nil||actual==nil||!actual.Complete()||!ok||fn==nil||fn.Pkg()!=actual||fn.Origin()!=fn||
-        actual.Scope().Lookup("Sprint")!=fn||checkTypedIRStockExternalInstance(p,b,i)!=nil{return false}
+        actual.Scope().Lookup(name)!=fn||checkTypedIRStockExternalInstance(p,b,i)!=nil{return nil}
     sig,ok:=fn.Type().(*types.Signature)
     packType:=types.NewSlice(types.Universe.Lookup("any").Type())
     if !ok||!irStdSignature(sig,true,[]types.Type{packType},[]types.Type{types.Typ[types.String]})||
         !typedIRMethodSiteIdentical(typedIRMethodSiteType(p,i.Type),sig)||
-        !typedIRMethodSiteIdentical(typedIRMethodSiteValueType(p,f,i.Inputs[0]),packType){return false}
-    if len(i.Results)==1&&!typedIRMethodSiteIdentical(typedIRMethodSiteValueType(p,f,i.Results[0]),types.Typ[types.String]){return false}
+        !typedIRMethodSiteIdentical(typedIRMethodSiteValueType(p,f,i.Inputs[0]),packType){return nil}
+    if len(i.Results)==1&&!typedIRMethodSiteIdentical(typedIRMethodSiteValueType(p,f,i.Results[0]),types.Typ[types.String]){return nil}
     source:=p.SourcePackage(f.Package)
-    if source==nil||source.Type==nil||source.Info==nil{return false}
+    if source==nil||source.Type==nil||source.Info==nil{return nil}
     imported:=false
     for _,dep:=range source.Type.Imports(){if dep==actual{imported=true}}
-    if !imported{return false}
+    if !imported{return nil}
     accept:=func(x ast.Expr)bool{
         call,yes:=ast.Unparen(x).(*ast.CallExpr)
         if !yes||call.Ellipsis.IsValid()!=spread{return false}
@@ -537,38 +560,60 @@ func(q *typedIRInterfacePlanner) directSprintSiteWithPhaseMode(f *IRFunction,i I
     }
     var expr ast.Expr
     if phase!=nil{expr,_,_,ok=phase.sourceLookup(q,f,i.Span,accept)}else{expr,_,_,ok=typedIRWorkerLocalSource(b,f,i.Span,accept)}
-    return ok&&expr!=nil
+    if !ok||expr==nil{return nil}
+    call,_:=ast.Unparen(expr).(*ast.CallExpr)
+    return call
 }
 
 // Existing plain format packing is shared, but Sprint's first direct
 // scope is explicitly limited to predeclared integer, bool and string
 // boxes. Named types, interface forwarding, spread and callbacks are
 // not admitted by extending the canonical operation table.
-func(d *typedIRFmtDomain) directSprintPack(call IRInstr)error{
+// Same private sequential []any pack and actual sole-use interface boxes.
+// The two result-producing operations retain distinct domain checks.
+func(d *typedIRFmtDomain) directStringPrintBoxes(call IRInstr,label string)([]IRValueID,[]IRInstr,error){
     v:=call.Inputs[0]
-    values,err:=d.packedValues(v);if err!=nil{return err}
+    values,err:=d.packedValues(v);if err!=nil{return nil,nil,err}
     p:=d.q.program
     plain:=func(i IRInstr)bool{
         return i.Symbol==0&&i.Callee==0&&i.Instance==0&&i.Closure==0&&i.Receiver==IRReceiverNone&&
             i.DeclaringReceiver==0&&len(i.FieldPath)==0&&len(i.Places)==0&&!i.Spread&&!i.Ellipsis&&
-            i.Token==0&&i.Constant==nil&&i.BoundMask==0&&len(i.SelectCases)==0&&!i.SelectDefault&&i.Span==call.Span
+            i.Token==0&&i.Constant==nil&&i.BoundMask==0&&len(i.SelectCases)==0&&!i.SelectDefault
     }
     pack:=d.defs[v]
     anyType:=types.Universe.Lookup("any").Type()
-    if !plain(pack)||len(pack.Results)!=1||pack.Results[0]!=v||d.uses[v]!=1||
+    if !plain(pack)||pack.Span!=call.Span||len(pack.Results)!=1||pack.Results[0]!=v||d.uses[v]!=1||
         !typedIRMethodSiteIdentical(typedIRMethodSiteType(p,pack.Type),types.NewSlice(anyType)){
-        return fmt.Errorf("fmt.Sprint requires its actual private typed variadic pack")
+        return nil,nil,fmt.Errorf("%s requires its actual private typed variadic pack",label)
     }
     if pack.Op==IRZero&&(len(pack.Inputs)!=0||pack.Index!=0||len(pack.CompositeKeys)!=0){
-        return fmt.Errorf("fmt.Sprint requires its actual value-only empty variadic pack")
+        return nil,nil,fmt.Errorf("%s requires its actual value-only empty variadic pack",label)
     }
-    for _,id:=range values{
+    boxes:=make([]IRInstr,len(values))
+    for j,id:=range values{
         box,ok:=d.defs[id]
-        if !ok||box.Op!=IRBox||!plain(box)||box.Index!=0||len(box.CompositeKeys)!=0||
+        if label=="fmt.Sprintln"&&ok&&box.Op==IRZero&&plain(box)&&box.Index==0&&len(box.CompositeKeys)==0&&
+            len(box.Inputs)==0&&len(box.Results)==1&&box.Results[0]==id&&d.uses[id]==1&&
+            typedIRMethodSiteIdentical(typedIRMethodSiteType(p,box.Type),anyType){
+            // A direct canonical nil literal is contextually an actual
+            // any zero, not a concrete value followed by IRBox.
+            // The caller rejoins its checked literal and source order.
+            boxes[j]=box;continue
+        }
+        if !ok||box.Op!=IRBox||!plain(box)||box.Span!=call.Span||box.Index!=0||len(box.CompositeKeys)!=0||
             len(box.Inputs)!=1||len(box.Results)!=1||box.Results[0]!=id||d.uses[id]!=1||
             !typedIRMethodSiteIdentical(typedIRMethodSiteType(p,box.Type),anyType){
-            return fmt.Errorf("fmt.Sprint currently requires direct typed scalar variadic boxes")
+            return nil,nil,fmt.Errorf("%s currently requires direct typed scalar variadic boxes",label)
         }
+        boxes[j]=box
+    }
+    return values,boxes,nil
+}
+func(d *typedIRFmtDomain) directSprintPack(call IRInstr)error{
+    values,boxes,err:=d.directStringPrintBoxes(call,"fmt.Sprint");if err!=nil{return err}
+    p:=d.q.program
+    for j,id:=range values{
+        box:=boxes[j]
         actual,err:=irInterfaceValueType(p,d.fn,box.Inputs[0]);if err!=nil{return err}
         if actual==nil{return fmt.Errorf("missing checked fmt.Sprint direct scalar operand")}
         basic,ok:=types.Unalias(actual).(*types.Basic)
@@ -583,6 +628,84 @@ func(d *typedIRFmtDomain) directSprintPack(call IRInstr)error{
             }
         default:return fmt.Errorf("fmt.Sprint currently requires predeclared scalar operands")
         }
+        if err:=d.value(id);err!=nil{return err}
+    }
+    return nil
+}
+
+
+// Direct nonspread Sprintln keeps its exact original argument source,
+// sampled value and private box order. The current direct receipt is
+// deliberately same-block; it grants no new CFG or forwarded-pack proof.
+func(d *typedIRFmtDomain) directSprintlnPack(call IRInstr,source *ast.CallExpr)error{
+    values,boxes,err:=d.directStringPrintBoxes(call,"fmt.Sprintln");if err!=nil{return err}
+    if source==nil||len(source.Args)!=len(values){return fmt.Errorf("different exact direct fmt.Sprintln source argument roster")}
+    p,f:=d.q.program,d.fn
+    pkg:=p.SourcePackage(f.Package)
+    if pkg==nil||pkg.Info==nil{return fmt.Errorf("missing exact direct fmt.Sprintln source package")}
+    type point struct{block IRBlockID;row int}
+    defs:=map[IRValueID]point{}
+    var consumer point
+    for _,block:=range f.Blocks[1:]{
+        for j,op:=range block.Instrs{
+            for _,id:=range op.Results{
+                if id==0||int(id)>=len(f.Values)||defs[id].block!=0{return fmt.Errorf("different exact fmt.Sprintln producer census")}
+                defs[id]=point{block.ID,j}
+            }
+            if op.Op==IRCall&&op.Span==call.Span&&op.Symbol==call.Symbol&&op.Instance==call.Instance&&
+                typedIRRecoverExactInstruction(p,typedIRRecoverSite{owner:f,block:block.ID,index:j},call){
+                if consumer.block!=0{return fmt.Errorf("different unique fmt.Sprintln call coordinate")}
+                consumer=point{block.ID,j}
+            }
+        }
+    }
+    pack:=defs[call.Inputs[0]]
+    if consumer.block==0||pack.block!=consumer.block||pack.row>=consumer.row{return fmt.Errorf("different exact fmt.Sprintln pack coordinate")}
+    firstBox:=pack.row
+    for j,id:=range values{if boxes[j].Op==IRBox{firstBox=defs[id].row;break}}
+    lastSource,lastBox:=-1,-1
+    for j,id:=range values{
+        box:=boxes[j];sample:=id
+        if box.Op==IRBox{sample=box.Inputs[0]}
+        a,b:=defs[sample],defs[id]
+        arg:=ast.Unparen(source.Args[j])
+        goType:=pkg.Info.TypeOf(arg)
+        physicalType,e:=irInterfaceValueType(p,f,sample)
+        actual,ok:=d.defs[sample]
+        if box.Op==IRZero{
+            lit,ok:=arg.(*ast.Ident)
+            if !ok||e!=nil||physicalType==nil||pkg.Info.Uses[lit]!=types.Universe.Lookup("nil")||!types.Identical(physicalType,types.Universe.Lookup("any").Type())||
+                actual.Span!=p.SpanNode(arg)||a.block!=consumer.block||a.row<=lastSource||a.row>=firstBox||d.uses[id]!=1{
+                return fmt.Errorf("different exact fmt.Sprintln canonical nil source")
+            }
+            lastSource=a.row
+            if err:=d.value(id);err!=nil{return err};continue
+        }
+        if goType==nil||e!=nil||physicalType==nil||
+            (!types.Identical(goType,physicalType)&&!types.Identical(types.Default(goType),physicalType))||
+            !ok||actual.Span!=p.SpanNode(arg)||d.uses[sample]!=1||
+            a.block!=consumer.block||b.block!=consumer.block||a.row<=lastSource||a.row>=firstBox||
+            b.row<=lastBox||b.row>=pack.row{return fmt.Errorf("different exact fmt.Sprintln source operand and box order")}
+        if tv,ok:=pkg.Info.Types[arg];ok&&tv.Value!=nil{
+            if actual.Op!=IRConst||actual.Constant==nil||actual.Constant.Kind()!=tv.Value.Kind()||
+                !constant.Compare(actual.Constant,token.EQL,tv.Value){return fmt.Errorf("different exact fmt.Sprintln constant source")}
+        }else if ident,ok:=arg.(*ast.Ident);ok{
+            variable,ok:=pkg.Info.Uses[ident].(*types.Var)
+            if !ok||variable.Pkg()!=pkg.Type||actual.Op!=IRLoad||len(actual.Inputs)!=0||len(actual.Places)!=1||actual.Symbol!=0||
+                actual.Type!=f.Values[sample].Type{return fmt.Errorf("different exact fmt.Sprintln variable source")}
+            global:=variable.Parent()==variable.Pkg().Scope()
+            slot:=d.q.familyBindings.locals[f.Instance][variable]
+            if global{slot=p.symbolIDs[variable]}
+            placeID:=actual.Places[0]
+            if slot==0||int(slot)>=len(p.Symbols)||placeID==0||int(placeID)>=len(f.Places){return fmt.Errorf("different exact fmt.Sprintln variable slot")}
+            symbol,place:=p.Symbols[slot],f.Places[placeID]
+            if symbol.ID!=slot||symbol.Object!=variable||symbol.Kind!=IRSymbolVar||symbol.Package!=f.Package||symbol.External||symbol.Global!=global||symbol.Type!=actual.Type||
+                place.ID!=placeID||place.Kind!=IRPlaceSymbol||place.Symbol!=slot||place.Type!=symbol.Type||place.Parent!=0||place.Base!=0||place.Index!=0||len(place.Field)!=0||place.Span!=p.SpanNode(ident){
+                return fmt.Errorf("different exact fmt.Sprintln variable slot")
+            }
+        }
+        lastSource,lastBox=a.row,b.row
+        // Same dynamic default-formatter proof used by Println.
         if err:=d.value(id);err!=nil{return err}
     }
     return nil
@@ -661,8 +784,13 @@ func(q *typedIRInterfacePlanner) proveNativeFmtDomainWithSprintPhase(fn *IRFunct
     errorf:=plan.kind==typedIRStdErrorf
     formatted:=plan.kind==typedIRStdPrintf||plan.kind==typedIRStdSprintf||errorf
     sprint:=plan.kind==typedIRStdSprint
-    if !formatted&&!sprint&&plan.kind!=typedIRStdPrint&&plan.kind!=typedIRStdPrintln{return nil}
-    if sprint{
+    sprintln:=plan.kind==typedIRStdSprintln
+    if !formatted&&!sprint&&!sprintln&&plan.kind!=typedIRStdPrint&&plan.kind!=typedIRStdPrintln{return nil}
+    var directLine *ast.CallExpr
+    if sprintln{
+        directLine=q.directStringPrintSite(fn,i,nil,"Sprintln",false)
+        if directLine==nil{return fmt.Errorf("fmt.Sprintln currently requires a checked direct ordinary nonspread call")}
+    }else if sprint{
         if i.Ellipsis{
             if phase==nil{phase=newTypedIRDirectSprintPhase(q)}
             if err:=phase.proveForwardedSprint(q,fn,i,plan);err!=nil{return err}
@@ -683,7 +811,9 @@ func(q *typedIRInterfacePlanner) proveNativeFmtDomainWithSprintPhase(fn *IRFunct
     }
     if err!=nil{return err}
     if !formatted{
-        if sprint{if !i.Ellipsis{if err:=proof.directSprintPack(i);err!=nil{return err}}}else if err:=proof.packed(i.Inputs[0]);err!=nil{return err}
+        if sprint{if !i.Ellipsis{if err:=proof.directSprintPack(i);err!=nil{return err}}}else if sprintln{
+            if err:=proof.directSprintlnPack(i,directLine);err!=nil{return err}
+        }else if err:=proof.packed(i.Inputs[0]);err!=nil{return err}
         if q.fmtPieces==nil{q.fmtPieces=make(map[typedIRFmtSite][]typedIRFmtPiece)}
         // Presence is an actual admitted plain formatting site even
         // though there are no directive pieces. Native testing uses
