@@ -230,13 +230,18 @@ func typedIRSelfRecursionTuple(xs []string)string{
  return "("+strings.Join(xs,", ")+",)"
 }
 func (p *typedIRSelfRecursionPlan) prefix(e irRustEmitter,fn *IRFunction,params []string,ret string)(string,error){
- types:=make([]string,len(fn.Params));for n,id:=range fn.Params{
+ types:=make([]string,len(fn.Params));stepParams:=make([]string,len(fn.Params))
+ for n,id:=range fn.Params{
   ty,err:=e.rustType(e.p.Symbols[id].Type);if err!=nil{return "",err};types[n]=ty
+  // Readable templates issue a distinct typed hole for each physical
+  // occurrence. Wrapper and step scopes share the same checked Go
+  // binding identity, but must not duplicate an already issued hole.
+  stepParams[n]="mut "+e.local(id)+": "+ty
  }
  tuple:=typedIRSelfRecursionTuple(types)
  next:=tuple;if p.post{next+=", "+ret}
  return fmt.Sprintf("pub fn %s(%s) -> %s {\nenum GoRecursiveStep { Next(%s), Done(%s) }\nfn go_recursive_step(%s) -> GoRecursiveStep {\n",
-  e.unqualified(fn.Symbol),strings.Join(params,", "),ret,next,ret,strings.Join(params,", ")),nil
+  e.unqualified(fn.Symbol),strings.Join(params,", "),ret,next,ret,strings.Join(stepParams,", ")),nil
 }
 func (p *typedIRSelfRecursionPlan) suffix(e irRustEmitter,fn *IRFunction,ret string)string{
  args:=make([]string,len(fn.Params));fields:=make([]string,len(fn.Params))

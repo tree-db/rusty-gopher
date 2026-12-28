@@ -709,7 +709,7 @@ func(e irRustEmitter) functionWithCapsuleEmissions(fn *IRFunction,capture *typed
 		}
 	}
 	var recursion *typedIRSelfRecursionPlan
-	if typedIRChannelOrdinaryOwnership(e.p)&&!e.readableLocals&&capture==nil&&external==nil&&capsule==nil&&e.p.Entry!=0&&len(e.p.TestRoots)==0&&e.interfaces!=nil&&e.interfaces.program==e.p&&
+	if typedIRChannelOrdinaryOwnership(e.p)&&capture==nil&&external==nil&&capsule==nil&&e.p.Entry!=0&&len(e.p.TestRoots)==0&&e.interfaces!=nil&&e.interfaces.program==e.p&&
 		e.p.manualPlan==nil&&e.p.externalPlan==nil&&e.p.dependencyCapsuleInput==nil&&e.p.manualResourcePlan==nil&&e.p.manualOrdinaryResources==nil&&
 		e.archiveLibrary==nil&&e.archiveRunnable==nil&&e.sharedPointers==nil&&e.recoverPlan==nil&&e.negativeShift==nil&&e.privateAppend==nil&&e.privateAppendPhases==nil&&e.ordinaryResource==nil&&
 		e.focusedLocalFragment==nil&&e.focusedRootCutFragment==nil&&e.focusedMethodBinarySearch==nil&&e.focusedEndianAppend==nil&&e.focusedEndianRead==nil&&e.focusedFunctionClosure==nil{
