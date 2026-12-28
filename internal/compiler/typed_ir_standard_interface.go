@@ -743,6 +743,22 @@ func(d *typedIRFmtDomain) directSprintlnPack(call IRInstr,source *ast.CallExpr)e
                 if len(x.Args)!=1||!plainScalar(op,id,IRConvert,0,1){return false}
                 return proveScalar(x.Args[0],op.Inputs[0],at,op,depth+1)&&commit(at.row)
             }
+            // The canonical builtin len on a runtime predeclared
+            // string is an ordinary eager scalar producer, not a
+            // generated callable or a new aggregate/capacity domain.
+            if callee,ok:=ast.Unparen(x.Fun).(*ast.Ident);ok&&pkg.Info.Uses[callee]==types.Universe.Lookup("len"){
+                if len(x.Args)!=1||!types.Identical(tv.Type,types.Typ[types.Int])||
+                    !types.Identical(physical,types.Typ[types.Int])||
+                    !types.Identical(pkg.Info.TypeOf(ast.Unparen(x.Args[0])),types.Typ[types.String])||
+                    op.Symbol==0||int(op.Symbol)>=len(p.Symbols){return false}
+                row:=p.Symbols[op.Symbol]
+                if row.ID!=op.Symbol||row.Kind!=IRSymbolBuiltin||row.Object!=types.Universe.Lookup("len"){return false}
+                shape:=op;shape.Symbol=0
+                if !plainScalar(shape,id,IRLen,0,1){return false}
+                operand,e:=irInterfaceValueType(p,f,op.Inputs[0])
+                if e!=nil||!types.Identical(operand,types.Typ[types.String]){return false}
+                return proveScalar(x.Args[0],op.Inputs[0],at,op,depth+1)&&commit(at.row)
+            }
             ref,ok:=d.q.familyBindings.Graph.Resolve(f.Instance,x.Fun)
             if !ok||ref.Kind!=typedIRDirectFunction||ref.Origin==nil||ref.Signature==nil||ref.Instance==0||
                 op.Op!=IRCall||op.Symbol==0||int(op.Symbol)>=len(p.Symbols)||op.Instance!=ref.Instance||

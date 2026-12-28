@@ -32,6 +32,8 @@ func main(){
  a,b:=9,4
  println("computed",fmt.Sprintln(join(left,right),a-b)=="varAvarB 5\n")
  println("alternate",alternate(left,right)=="varBvarA")
+ textA,textB:="abc","\xffa"
+ println("lengths",fmt.Sprintln(len(textA),len(textB))=="3 2\n")
  println("scalar",fmt.Sprintln("x",2,true,"","q")=="x 2 true  q\n")
  println("nil",fmt.Sprintln(nil)=="<nil>\n",fmt.Sprintln((nil))=="<nil>\n")
  fmt.Print(fmt.Sprintln(Badge{"a",3},Message("error"),"raw\xff"))
@@ -44,7 +46,7 @@ func main(){
 `
 func TestTypedIRDirectSprintlnFreshNativeParity(t *testing.T){
     typedIRNumericProductionParityExactSourceFirst(t,"example.test/direct-sprintln-fresh",func(*testing.T)string{return typedIRSprintlnFreshSource},
-        "a=3 error raw\xff\n","empty true\nspaces true\nvars true\ncomputed true\nalternate true\nscalar true\nnil true true\nsampled true 12\norder 1234\nsprint true\n")
+        "a=3 error raw\xff\n","empty true\nspaces true\nvars true\ncomputed true\nalternate true\nlengths true\nscalar true\nnil true true\nsampled true 12\norder 1234\nsprint true\n")
 }
 
 func TestTypedIRDirectSprintlnExactSourceAndPhysical(t *testing.T){
@@ -54,8 +56,8 @@ func TestTypedIRDirectSprintlnExactSourceAndPhysical(t *testing.T){
     if err!=nil||q==nil||stock==nil||!stock.matches(p,q)||verifyTypedIR(p)!=nil{t.Fatal("actual checked direct Sprintln source",err)}
     f:=readableStraightActualFunction(t,p,"main")
     var selectedBlock IRBlockID
-    selectedRow,variableRow,computedRow:=-1,-1,-1
-    var variableBlock,computedBlock IRBlockID
+    selectedRow,variableRow,computedRow,lenRow:=-1,-1,-1,-1
+    var variableBlock,computedBlock,lenBlock IRBlockID
     var alternateCall IRInstr
     var selectedPlan *typedIRStdCallPlan
     var sprint IRInstr
@@ -79,12 +81,12 @@ func TestTypedIRDirectSprintlnExactSourceAndPhysical(t *testing.T){
                     ident,ok:=ast.Unparen(call.Args[0]).(*ast.Ident)
                     if ok&&ident.Name=="left"{variableBlock,variableRow=block.ID,j}
                     nested,ok:=ast.Unparen(call.Args[0]).(*ast.CallExpr)
-                    if ok{if id,yes:=ast.Unparen(nested.Fun).(*ast.Ident);yes&&id.Name=="join"{computedBlock,computedRow=block.ID,j}}
+                    if ok{if id,yes:=ast.Unparen(nested.Fun).(*ast.Ident);yes{switch id.Name{case "join":computedBlock,computedRow=block.ID,j;case "len":lenBlock,lenRow=block.ID,j}}}
                 }
             }
         }
     }
-    if count!=10||discarded!=1||selectedBlock==0||selectedRow<0||variableBlock==0||variableRow<0||computedBlock==0||computedRow<0||selectedPlan==nil||sprint.Symbol==0||alternateCall.Symbol==0{
+    if count!=11||discarded!=1||selectedBlock==0||selectedRow<0||variableBlock==0||variableRow<0||computedBlock==0||computedRow<0||lenBlock==0||lenRow<0||selectedPlan==nil||sprint.Symbol==0||alternateCall.Symbol==0{
         t.Fatal("different exact direct Sprintln/Sprint source roster",count,discarded)
     }
     block:=&f.Blocks[selectedBlock];original:=block.Instrs[selectedRow]
@@ -172,6 +174,32 @@ func TestTypedIRDirectSprintlnExactSourceAndPhysical(t *testing.T){
     cb.Instrs[n0],cb.Instrs[n1]=cb.Instrs[n1],cb.Instrs[n0]
     refuse("ordinary-valid copied nested source sample chronology",func(){cb.Instrs[n0],cb.Instrs[n1]=cb.Instrs[n1],cb.Instrs[n0]},computedCheck)
     if computedCheck()!=nil{t.Fatal("restored computed chronology proof")}
+    lb:=&f.Blocks[lenBlock];lc:=lb.Instrs[lenRow]
+    lAt:=func(id IRValueID)int{for j,op:=range lb.Instrs{for _,v:=range op.Results{if v==id{return j}}};return -1}
+    lp:=lAt(lc.Inputs[0])
+    if lp<0||len(lb.Instrs[lp].Inputs)!=2{t.Fatal("different actual runtime length pack")}
+    aBox,bBox:=lAt(lb.Instrs[lp].Inputs[0]),lAt(lb.Instrs[lp].Inputs[1])
+    if aBox<0||bBox<0||len(lb.Instrs[aBox].Inputs)!=1||len(lb.Instrs[bBox].Inputs)!=1{t.Fatal("different actual runtime length boxes")}
+    aLen,bLen:=lAt(lb.Instrs[aBox].Inputs[0]),lAt(lb.Instrs[bBox].Inputs[0])
+    if aLen<0||bLen<0||lb.Instrs[aLen].Op!=IRLen||lb.Instrs[bLen].Op!=IRLen||
+        len(lb.Instrs[aLen].Inputs)!=1||len(lb.Instrs[bLen].Inputs)!=1{t.Fatal("different actual canonical runtime lengths")}
+    aText,bText:=lAt(lb.Instrs[aLen].Inputs[0]),lAt(lb.Instrs[bLen].Inputs[0])
+    if aText<0||bText<0||lb.Instrs[aText].Op!=IRLoad||lb.Instrs[bText].Op!=IRLoad||
+        len(lb.Instrs[aText].Places)!=1||len(lb.Instrs[bText].Places)!=1{t.Fatal("different actual independent runtime length operands")}
+    aPlace,bPlace:=lb.Instrs[aText].Places[0],lb.Instrs[bText].Places[0]
+    oldText:=f.Places[aPlace];wrongText:=oldText;wrongText.Symbol=f.Places[bPlace].Symbol
+    lengthCheck:=func()error{
+        plan,e:=q.standardInterfaceCall(lc.Symbol);if e!=nil{return e}
+        return q.proveNativeFmtDomain(f,lc,plan)
+    }
+    f.Places[aPlace]=wrongText
+    refuse("ordinary-valid copied runtime len string slot",func(){f.Places[aPlace]=oldText},lengthCheck)
+    if lengthCheck()!=nil{t.Fatal("restored actual runtime length operand refused")}
+    oldLen:=lb.Instrs[aLen];wrongLen:=oldLen
+    wrongLen.Op=IRConst;wrongLen.Symbol=0;wrongLen.Inputs=nil;wrongLen.Constant=constant.MakeInt64(3)
+    lb.Instrs[aLen]=wrongLen
+    refuse("ordinary-valid copied runtime len replaced by constant",func(){lb.Instrs[aLen]=oldLen},lengthCheck)
+    if lengthCheck()!=nil{t.Fatal("restored actual runtime length producer refused")}
     if err=emitTypedIR(p,q);err!=nil{t.Fatal("actual direct Sprintln ordinary source emission",err)}
     emitted:=0
     for path,raw:=range p.Compiler.files{if strings.HasSuffix(path,".rs"){
