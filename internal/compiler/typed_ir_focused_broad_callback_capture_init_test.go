@@ -163,15 +163,18 @@ func main(){_ = gatherValue(nil,false);_ = gatherIndex(nil,false)}
   if b.LoopHeader!=a.LoopHeader||b.LoopHeader==0{t.Fatal("different shared actual iteration gate")}
   header:=f.Blocks[b.LoopHeader];term:=header.Term
   if len(term.Inputs)!=1{t.Fatal("different actual range condition")}
-  gate:=term.Inputs[0];kind:=IROp(0)
-  for _,op:=range header.Instrs{for _,id:=range op.Results{if id==gate{kind=op.Op}}}
+  gate:=term.Inputs[0];kind:=IROp(0);gateIndex:=-1
+  for j,op:=range header.Instrs{for _,id:=range op.Results{if id==gate{kind=op.Op;gateIndex=j}}}
+  if gateIndex<0{t.Fatal("missing exact actual range branch producer")}
   if name=="gatherValue"&&kind!=IRRangeNext||name=="gatherIndex"&&kind!=IRBinary{t.Fatal("different actual source range lowering",kind)}
   flag:=IRValueID(0)
   for _,block:=range f.Blocks[1:]{for j,op:=range block.Instrs{
    if op.Op==IRLoad&&len(op.Places)==1&&len(op.Results)==1&&f.Places[op.Places[0]].Symbol==f.Params[1]&&
-      typedIRRootObservationProducerDominates(f,typedIRArchiveRootCutProducer{op:op,block:block.ID,index:j},b.LoopHeader,len(header.Instrs)){flag=op.Results[0]}
+      typedIRRootObservationProducerDominates(f,typedIRArchiveRootCutProducer{op:op,block:block.ID,index:j},b.LoopHeader,gateIndex){flag=op.Results[0]}
   }}
-  if flag==0||flag==gate||f.Values[flag].Type!=f.Values[gate].Type{t.Fatal("different actual earlier unrelated dominating bool")}
+  if flag==0||flag==gate{t.Fatal("different actual earlier unrelated dominating bool",flag,gate,gateIndex)}
+  flagType,gateType:=p.Types[f.Values[flag].Type].Go,p.Types[f.Values[gate].Type].Go
+  if !types.Identical(flagType,gateType)||!types.Identical(flagType,types.Typ[types.Bool]){t.Fatal("different actual earlier bool type",flagType,gateType)}
   changed:=term;changed.Inputs=[]IRValueID{flag};f.Blocks[b.LoopHeader].Term=changed
   ordinary:=verifyTypedIR(p)
   _,bad:=typedIRPrivateCallbackCaptureInitialization(p,f,defs["per"],literal,slots["per"],true,ctor())

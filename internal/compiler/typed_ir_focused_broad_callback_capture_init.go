@@ -242,7 +242,7 @@ func typedIRPrivateCallbackIterationGate(p *IRProgram,f *IRFunction,info *types.
   return pl.Kind==IRPlaceSymbol&&pl.Symbol==slot&&pl.Type==p.Symbols[slot].Type&&pl.Parent==0&&pl.Base==0&&pl.Index==0&&len(pl.Field)==0
  }
  if !sameSlot(plid){return false}
- var declaration,zeroStore,incrementStore typedIRArchiveRootCutProducer
+ var declaration,implicitZeroStore,zeroStore,incrementStore typedIRArchiveRootCutProducer
  for _,b:=range f.Blocks[1:]{for j,op:=range b.Instrs{
   if op.Symbol==slot{
    if declaration.block!=0||op.Op!=IRDeclare||op.Span!=span||op.Type!=p.Symbols[slot].Type||len(op.Places)!=0||len(op.Inputs)!=0||len(op.Results)!=0{return false}
@@ -254,7 +254,12 @@ func typedIRPrivateCallbackIterationGate(p *IRProgram,f *IRFunction,info *types.
    if op.Op!=IRStore||len(op.Inputs)!=1||len(op.Results)!=0{return false}
    input,ok:=points[op.Inputs[0]]
    if !ok||input.block!=b.ID||input.index>=j||input.op.Span!=span{return false}
-   if input.op.Op==IRConst&&input.op.Constant!=nil&&input.op.Constant.Kind()==constant.Int&&input.op.Constant.ExactString()=="0"{
+   if input.op.Op==IRZero&&input.op.Symbol==0&&input.op.Callee==0&&len(input.op.Places)==0&&len(input.op.Inputs)==0&&len(input.op.Results)==1&&
+      input.op.Results[0]==op.Inputs[0]&&types.Identical(typ(op.Inputs[0]),types.Typ[types.Int])&&uses(op.Inputs[0])==1{
+    if implicitZeroStore.block!=0{return false};implicitZeroStore=typedIRArchiveRootCutProducer{op:op,block:b.ID,index:j}
+   }else if input.op.Op==IRConst&&input.op.Constant!=nil&&input.op.Constant.Kind()==constant.Int&&input.op.Constant.ExactString()=="0"&&
+      input.op.Symbol==0&&input.op.Callee==0&&len(input.op.Places)==0&&len(input.op.Inputs)==0&&len(input.op.Results)==1&&
+      input.op.Results[0]==op.Inputs[0]&&types.Identical(typ(op.Inputs[0]),types.Typ[types.Int])&&uses(op.Inputs[0])==1{
     if zeroStore.block!=0{return false};zeroStore=typedIRArchiveRootCutProducer{op:op,block:b.ID,index:j}
    }else if input.op.Op==IRBinary&&input.op.Token==token.ADD&&len(input.op.Inputs)==2{
     if incrementStore.block!=0{return false}
@@ -267,8 +272,16 @@ func typedIRPrivateCallbackIterationGate(p *IRProgram,f *IRFunction,info *types.
    }else{return false}
   }}
  }}
- if declaration.block==0||zeroStore.block==0||incrementStore.block==0||declaration.block!=zeroStore.block||
-  declaration.index>=zeroStore.index||zeroStore.block==incrementStore.block||iterationRegion[zeroStore.block]||!iterationRegion[incrementStore.block]||
+ // Ordinary temporary declaration itself writes a zero value, then
+ // countRange separately initializes the index with constant zero.
+ // Both actual initial stores must be distinct and precisely ordered.
+ if declaration.block==0||implicitZeroStore.block==0||zeroStore.block==0||incrementStore.block==0||
+  declaration.block!=implicitZeroStore.block||declaration.block!=zeroStore.block||
+  implicitZeroStore.op.Places[0]==zeroStore.op.Places[0]||
+  declaration.index+2!=implicitZeroStore.index||implicitZeroStore.index+2!=zeroStore.index||
+  points[implicitZeroStore.op.Inputs[0]].index!=declaration.index+1||
+  points[zeroStore.op.Inputs[0]].index!=implicitZeroStore.index+1||
+  zeroStore.block==incrementStore.block||iterationRegion[zeroStore.block]||!iterationRegion[incrementStore.block]||
   !typedIRRootObservationProducerDominates(f,zeroStore,header,at.index){return false}
  // Every actual header predecessor is either the initial snapshot
  // block or the single verified post-increment block. In particular,
