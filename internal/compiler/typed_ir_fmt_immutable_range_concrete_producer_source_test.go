@@ -414,6 +414,7 @@ func main(){
 `
     for _,row:=range []struct{name,source,extra string}{
         {"plain",baseSource,""},
+        {"negated",strings.Replace(baseSource,"if rounds<2{goto again}","if !(rounds>=2){goto again}",1),""},
         {"else",strings.Replace(baseSource,"if rounds<2{goto again}","if rounds<2{goto again}else{fmt.Printf(\"finished:%d\\n\",rounds)}",1),"finished:2\n"},
     }{t.Run(row.name,func(t *testing.T){
     source:=row.source
@@ -492,6 +493,24 @@ func main(){
     actualIf:=f.Blocks[outerDone].Term
     flipped:=actualIf;flipped.Targets=[]IRBlockID{actualIf.Targets[1],actualIf.Targets[0]}
     reject("copied restart branch polarity",outerDone,flipped)
+    if len(f.Blocks[header].Term.Inputs)!=1||len(actualIf.Inputs)!=1{t.Fatal("different actual predicate control values")}
+    oldPred,otherPred:=actualIf.Inputs[0],f.Blocks[header].Term.Inputs[0]
+    if oldPred==otherPred{t.Fatal("different sampled predicates needed")}
+    wrongValue:=actualIf;wrongValue.Inputs=[]IRValueID{otherPred}
+    reject("copied earlier Boolean predicate",outerDone,wrongValue)
+    var producer *IRInstr
+    for j:=range f.Blocks[outerDone].Instrs{
+        op:=&f.Blocks[outerDone].Instrs[j]
+        if len(op.Results)==1&&op.Results[0]==oldPred{if producer!=nil{t.Fatal("duplicate actual restart predicate")};producer=op}
+    }
+    if producer==nil||producer.Span!=p.SpanNode(ast.Unparen(restart.Cond)){t.Fatal("different exact actual restart predicate")}
+    oldSpan,valueSpan:=producer.Span,f.Values[oldPred].Span
+    if oldSpan==p.SpanNode(branch){t.Fatal("different copied predicate span control")}
+    producer.Span=p.SpanNode(branch);f.Values[oldPred].Span=producer.Span
+    ordinary:=verifyTypedIR(p);refusal:=check()
+    producer.Span=oldSpan;f.Values[oldPred].Span=valueSpan
+    if ordinary!=nil||refusal==nil||!strings.Contains(refusal.Error(),"initializer lies on an unproved enclosing cycle")||
+        verifyTypedIR(p)!=nil||check()!=nil{t.Fatalf("different copied predicate span rejection/restoration: ordinary=%v private=%v",ordinary,refusal)}
     falseBlock:=actualIf.Targets[1]
     other:=f.Blocks[falseBlock].Term
     if other.Kind!=IRJump||len(other.Inputs)!=0||len(other.Targets)!=1{t.Fatal("different actual false continuation")}

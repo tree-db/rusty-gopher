@@ -472,11 +472,13 @@ func typedIRFmtRangeCheckedPostExitRestart(p *IRProgram,f *IRFunction,info *type
         }
     }
     if labelAt<0||outerAt<=labelAt||restart==nil||ifAt<=outerAt{return 0}
-    // Independently rejoin the checked condition's actual simple
-    // comparison and sampled operands, not a nearby bool value.
-    condition,ok:=ast.Unparen(restart.Cond).(*ast.BinaryExpr)
-    if !ok{return 0}
-    switch condition.Op{case token.EQL,token.NEQ,token.LSS,token.LEQ,token.GTR,token.GEQ:default:return 0}
+    // The restart's particular Boolean expression does not grant
+    // reentry authority: every possible value of it is safe only after
+    // the checked outer false exit. Require its actual checked source
+    // and unique already-verified SSA result, not a syntactic form.
+    condition:=ast.Unparen(restart.Cond)
+    conditionType:=info.TypeOf(condition)
+    if conditionType==nil||!types.Identical(conditionType,types.Typ[types.Bool])&&!types.Identical(conditionType,types.Typ[types.UntypedBool]){return 0}
     term:=f.Blocks[outerDone].Term
     if term.Kind!=IRBranch||term.Span!=p.SpanNode(restart)||len(term.Inputs)!=1||len(term.Targets)!=2||
         term.UseResultSlots||!valid(term.Targets[0])||!valid(term.Targets[1])||term.Targets[0]==term.Targets[1]{return 0}
@@ -486,37 +488,12 @@ func typedIRFmtRangeCheckedPostExitRestart(p *IRProgram,f *IRFunction,info *type
     if jump.Kind!=IRJump||jump.Span!=p.SpanNode(branch)||len(jump.Inputs)!=0||len(jump.Targets)!=1||
         jump.Targets[0]!=entry||jump.UseResultSlots||len(f.Blocks[to].Instrs)!=0{return 0}
     defs:=typedIRFmtRangeDefs(f);if defs==nil{return 0}
-    valueType:=func(id IRValueID,want types.Type)bool{
-        if id==0||int(id)>=len(f.Values)||want==nil{return false};t:=f.Values[id].Type
-        return t!=0&&int(t)<len(p.Types)&&p.Types[t].Go!=nil&&types.Identical(p.Types[t].Go,want)
-    }
-    pred:=term.Inputs[0];conditionType:=info.TypeOf(condition)
-    c:=defs[pred]
-    if conditionType==nil||!types.Identical(conditionType,types.Typ[types.Bool])&&!types.Identical(conditionType,types.Typ[types.UntypedBool])||
-        c.block!=outerDone||c.op.Op!=IRBinary||c.op.Span!=p.SpanNode(condition)||
-        c.op.Token!=condition.Op||c.op.Symbol!=0||len(c.op.Inputs)!=2||len(c.op.Results)!=1||c.op.Results[0]!=pred||
-        len(c.op.Places)!=0||!valueType(pred,conditionType)||c.op.Type!=f.Values[pred].Type||f.Values[pred].Span!=c.op.Span{return 0}
-    operand:=func(id IRValueID,expr ast.Expr)bool{
-        node:=ast.Unparen(expr);tv:=info.Types[node];v:=defs[id]
-        if tv.Type==nil||!types.Identical(tv.Type,types.Typ[types.Int])&&!types.Identical(tv.Type,types.Typ[types.UntypedInt]){return false}
-        if v.block!=outerDone||v.row>=c.row||v.op.Span!=p.SpanNode(node)||
-            len(v.op.Results)!=1||v.op.Results[0]!=id||len(v.op.Inputs)!=0||
-            !valueType(id,types.Typ[types.Int])||v.op.Type!=f.Values[id].Type||v.op.Symbol!=0||f.Values[id].Span!=v.op.Span{return false}
-        if tv.Value!=nil{return v.op.Op==IRConst&&len(v.op.Places)==0&&v.op.Constant!=nil&&
-            tv.Value.Kind()==constant.Int&&v.op.Constant.Kind()==constant.Int&&constant.Compare(tv.Value,token.EQL,v.op.Constant)}
-        ident,ok:=node.(*ast.Ident);if !ok||v.op.Op!=IRLoad||len(v.op.Places)!=1{return false}
-        object,ok:=info.Uses[ident].(*types.Var);if !ok||object==nil{return false}
-        var slot IRSymbolID
-        for _,s:=range f.Locals{if s!=0&&int(s)<len(p.Symbols)&&p.Symbols[s].Object==object{
-            if slot!=0||p.Symbols[s].Global||p.Symbols[s].External||p.Symbols[s].Package!=f.Package{return false};slot=s
-        }}
-        if slot==0{return false}
-        place:=v.op.Places[0];if place==0||int(place)>=len(f.Places){return false};pl:=f.Places[place]
-        return pl.ID==place&&pl.Kind==IRPlaceSymbol&&pl.Symbol==slot&&pl.Type==p.Symbols[slot].Type&&
-            pl.Span==v.op.Span&&pl.Parent==0&&pl.Base==0&&pl.Index==0&&len(pl.Field)==0
-    }
-    if !operand(c.op.Inputs[0],condition.X)||!operand(c.op.Inputs[1],condition.Y)||
-        defs[c.op.Inputs[0]].row>=defs[c.op.Inputs[1]].row{return 0}
+    pred:=term.Inputs[0];span:=p.SpanNode(condition)
+    if pred==0||int(pred)>=len(f.Values)||span.File!=f.File||span.End<=span.Start{return 0}
+    c:=defs[pred];value:=f.Values[pred]
+    if value.ID!=pred||value.Type==0||int(value.Type)>=len(p.Types)||p.Types[value.Type].Go==nil||
+        !types.Identical(p.Types[value.Type].Go,conditionType)||value.Span!=span||
+        c.block!=outerDone||c.op.Span!=span||len(c.op.Results)!=1||c.op.Results[0]!=pred{return 0}
     // Complete incoming edges: the initial label jump and the sole
     // checked goto enter the initializer. The goto's true arm has the
     // actual outer false completion as its only predecessor, which
