@@ -2,6 +2,7 @@ package compiler
 
 import (
     "encoding/json"
+    "go/ast"
     "go/constant"
     "go/types"
     "go/token"
@@ -196,4 +197,56 @@ func main(){println((&Sample{good,0,mask}).Probe())}
     reject("same type bitwise OR",func(){and.Token=token.OR},func(){and.Token=savedAnd})
     neq:=&body.Instrs[6];savedNeq:=neq.Token
     reject("same type final equality",func(){neq.Token=token.EQL},func(){neq.Token=savedNeq})
+}
+
+func TestTypedIRFocusedRootCutGuardedParenthesizedCalleeSourceGeometry(t *testing.T){
+    // Measure the adjacent source spelling without changing any
+    // eligibility, physical proof, or renderer. The checked ordinary
+    // lowering is the authority for sampled callee geometry.
+    const template=`package main
+type Kind uint16
+const good Kind=4
+const mask uint16=64
+type Sample struct{Kind,Other Kind;FlagsValue uint16}
+func(s *Sample) Flags()uint16{return s.FlagsValue}
+func(s *Sample) Probe()bool{if s.Kind!=good{return false};return @CALLEE@()&mask!=0}
+func main(){println((&Sample{good,0,mask}).Probe())}
+`
+    for _,row:=range []struct{label,callee string;parenthesized bool}{{"ordinary","s.Flags",false},{"parenthesized","(s.Flags)",true}}{
+        t.Run(row.label,func(t *testing.T){
+            p:=diagnosticCheckedCommand(t,strings.ReplaceAll(template,"@CALLEE@",row.callee))
+            b,e:=prepareTypedIRReachableFunctions(p);if e!=nil{t.Fatal(e)}
+            if e=lowerTypedIRInstances(p,b);e!=nil{t.Fatal(e)}
+            if e=verifyTypedIR(p);e!=nil{t.Fatal(e)}
+            var f *IRFunction
+            for _,candidate:=range p.Functions{if p.Symbols[candidate.Symbol].Name=="Probe"{if f!=nil{t.Fatal("duplicate actual root")};f=candidate}}
+            if f==nil||f.Decl==nil||f.Body==nil{t.Fatal("missing actual checked guarded root")}
+            info:=p.SourcePackage(f.Package).Info;sig:=info.Defs[f.Decl.Name].(*types.Func).Type().(*types.Signature)
+            plan:=typedIRFocusedRootCutGuardedAST(info,sig,f.Body);if plan==nil{t.Fatal("actual guarded source matcher refused before geometry")}
+            _,paren:=plan.call.Fun.(*ast.ParenExpr)
+            if paren!=row.parenthesized||ast.Unparen(plan.call.Fun)!=plan.method{t.Fatal("different exact checked callee source expression")}
+            full,selector,ident:=p.SpanNode(plan.call.Fun),p.SpanNode(plan.method),p.SpanNode(plan.methodRecv)
+            if full.File!=selector.File||selector.File!=ident.File||ident.Start!=selector.Start||ident.End>=selector.End||
+                (row.parenthesized&&(full.Start+1!=selector.Start||full.End!=selector.End+1))||(!row.parenthesized&&full!=selector){t.Fatal("different exact source callee/selector/identifier geometry")}
+            var method,receiver *IRInstr
+            for i:=1;i<len(f.Blocks);i++{for j:=range f.Blocks[i].Instrs{
+                op:=&f.Blocks[i].Instrs[j]
+                if op.Op==IRMethodRef{if method!=nil{t.Fatal("duplicate actual sampled method")};method=op}
+            }}
+            if method==nil||len(method.Inputs)!=1||len(method.Results)!=1||method.Span!=full||
+                f.Values[method.Results[0]].Span!=full{t.Fatal("different actual bound method full callee sample")}
+            sampled:=method.Inputs[0]
+            for i:=1;i<len(f.Blocks);i++{for j:=range f.Blocks[i].Instrs{
+                op:=&f.Blocks[i].Instrs[j]
+                if len(op.Results)==1&&op.Results[0]==sampled{if receiver!=nil{t.Fatal("duplicate actual method receiver producer")};receiver=op}
+            }}
+            if receiver==nil||receiver.Op!=IRLoad||receiver.Span!=full||f.Values[sampled].Span!=full||len(receiver.Places)!=1{t.Fatal("different actual full callee receiver sample")}
+            place:=f.Places[receiver.Places[0]]
+            if place.Kind!=IRPlaceSymbol||place.Symbol!=f.Receiver||place.Span!=ident||b.locals[f.Instance][sig.Recv()]!=place.Symbol{t.Fatal("different exact checked receiver identifier place")}
+            proof,err:=typedIRFocusedRootCutGuardedPhysical(p,b,f,info,plan)
+            if row.parenthesized{
+                if proof!=nil||err==nil||!strings.Contains(err.Error(),"exact separate same live receiver sample for method"){t.Fatalf("different conservative neighboring physical boundary: %+v %v",proof,err)}
+            }else if proof==nil||err!=nil{t.Fatalf("ordinary physical control refused: %+v %v",proof,err)}
+        })
+    }
 }
