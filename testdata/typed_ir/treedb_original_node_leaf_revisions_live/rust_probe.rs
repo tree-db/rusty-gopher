@@ -64,7 +64,7 @@ fn main(){
     let independent=Ptr::new(node_view(separate.clone()));
     assert!(a.same(&alias)&&!a.same(&b)&&!a.same(&independent));
     assert_eq!(a.deref_place().load().f_2_g_ptype,4);
-    let initial=raw(&page);let mut out=Vec::with_capacity(48);
+    let initial=raw(&page);assert!(initial);let mut out=Vec::with_capacity(48);
     std::panic::set_hook(Box::new(|_|{}));
     check(&mut out,a.clone(),initial,false);check(&mut out,alias.clone(),initial,false);
     check(&mut out,b.clone(),initial,false);check(&mut out,independent.clone(),initial,false);
@@ -75,11 +75,11 @@ fn main(){
     check(&mut out,a.clone(),false,false);check(&mut out,alias.clone(),false,false);check(&mut out,b.clone(),true,false);
     scratch.set(12,0x40);set_ptype(&a,4);
     check(&mut out,a.clone(),true,false);check(&mut out,alias.clone(),true,false);
-    check(&mut out,b.clone(),true,false);check(&mut out,independent.clone(),initial,false);
-    scratch.set(12,0x04);check(&mut out,a.clone(),false,false);
+    check(&mut out,b.clone(),true,false);
+    scratch.set(12,0x04);check(&mut out,a.clone(),false,false);check(&mut out,independent.clone(),initial,false);
     scratch.set(12,0x84);check(&mut out,a.clone(),false,false);
     let view=Ptr::new(node_view(separate.view(Some(7),Some(23),Some(40))));set_ptype(&view,4);
-    check(&mut out,view,raw(&page[7:23]),false);
+    check(&mut out,view,raw(&page[7..23]),false);
     scratch.set(12,0x44);
     let short=Ptr::new(node_view(scratch.view(Some(0),Some(13),None)));assert_eq!(short.deref_place().load().f_2_g_ptype,0);
     check(&mut out,short.clone(),false,false);set_ptype(&short,4);check(&mut out,short,false,true);

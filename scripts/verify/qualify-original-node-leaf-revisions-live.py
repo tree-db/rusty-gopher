@@ -221,8 +221,9 @@ def expected_rows(h,page):
     flags=int.from_bytes(page[12:14],"little")
     require(flags&0x003f==4,"different independently decoded authentic leaf type")
     initial=bool(flags&0x0040)
+    require(initial,"different authentic revision divergence control fixture")
     view=bool(int.from_bytes(page[19:21],"little")&0x0040)
-    expected=((False,initial),)*5+((False,False),)*3+((False,True),)*4+((False,initial),(False,False),(False,False),(False,view),
+    expected=((False,initial),)*5+((False,False),)*3+((False,True),)*4+((False,False),(False,initial),(False,False),(False,view),
         (False,False),(True,False),(False,True),(False,False),(True,False),(False,False),(True,False),(True,False))
     out=bytes(v for row in expected for v in row)
     require(len(out)==ROWS*2,"different independent guarded Boolean observation census")
@@ -268,6 +269,7 @@ def fresh_native(h,repo,fifth,original,private,proof,db,go,outcome):
     return page,expected,{"observation_rows":ROWS,"selected_original_file_count":len(manifest),"source_probe":pin(source),"observer":pin(observer),"read_only_fixture_acquisition":True}
 
 def rust_modes(repo,private,proof,inputs,page,expected,rustc,outcome):
+    outcome["rust_substage"]="public-driver-roster"
     src=private/"rust-src";src.mkdir();build=private/"rust-build";build.mkdir()
     driver=tracked(repo,FIXTURE+"rust_probe.rs")
     require(driver.count(b"root::s_1_g_leafEntryRevisions::<Cuts>")==2 and driver.count(b"rawflags_root::s_1_g_rawFlags::<FlagsCuts>")==1 and
@@ -276,6 +278,7 @@ def rust_modes(repo,private,proof,inputs,page,expected,rustc,outcome):
     for name,raw in exact.items():write(src/name,raw)
     paths={src/name for name in exact};before=census(src)
     home=private/"rust-home";home.mkdir();tmp=private/"rust-tmp";tmp.mkdir();tools=private/"rust-tools";tools.mkdir()
+    outcome["rust_substage"]="tool-custody"
     tool_rows={}
     for name in ("rustc","cc","gcc","ar","as","ld","ranlib","strip","sh","uname"):
         chosen=str(rustc) if name=="rustc" else shutil.which(name)
@@ -285,13 +288,16 @@ def rust_modes(repo,private,proof,inputs,page,expected,rustc,outcome):
     require(shutil.which("go",path=str(tools)) is None and shutil.which("cc",path=str(tools))==str(tools/"cc"),"different Go-free Rust path")
     require(tuple(tool_rows["rustc"]["pin"])==(656984,"bd1875234c27f9f0c9f9c700ade69f7e83d25e368f38407d32b4b0e2cbc2426d"),"different pinned Rust compiler")
     env={"PATH":str(tools),"HOME":str(home),"TMPDIR":str(tmp),"LC_ALL":"C","TZ":"UTC"}
+    outcome["rust_substage"]="rustc-version"
     version=run(proof,"rustc-version",[rustc,"--version","--verbose"],src,env)
     require(b"release: 1.93.1" in version and b"host: x86_64-unknown-linux-gnu" in version,"different exact Rust toolchain")
     results={};page_pin=pin(physical(page))
     for mode,level,debug in (("debug","0","yes"),("release","3","no")):
         crate="original_node_leaf_revisions_"+mode;binary=build/crate;dep=build/(crate+".d")
+        outcome["rust_substage"]="rust-"+mode+"-build"
         run(proof,"rust-"+mode+"-build",[rustc,"--edition=2021","--crate-name="+crate,"-C","opt-level="+level,"-C","debug-assertions="+debug,
             "-C","panic=unwind","-C","linker="+str(tools/"cc"),"--out-dir",build,"--emit=link,dep-info","main.rs"],src,env,timeout=240)
+        outcome["rust_substage"]="rust-"+mode+"-dependency-custody"
         bp=pin(physical(binary));dr=physical(dep);rules={}
         for line in dr.decode().splitlines():
             lhs,sep,rhs=line.partition(": ")
@@ -305,7 +311,9 @@ def rust_modes(repo,private,proof,inputs,page,expected,rustc,outcome):
         require(len(linked)==len(set(linked))==9 and set(linked)==paths and census(src)==before,"different exact actual nine guarded leaf revision source assets")
         result_path=private/("rust-"+mode+"-private-values")
         require(pin(physical(page))==page_pin,"changed private actual leaf before Rust")
+        outcome["rust_substage"]="rust-"+mode+"-guarded-leaf-revisions"
         run(proof,"rust-"+mode+"-guarded-leaf-revisions",[binary,page,result_path],src,env,timeout=120,expect=(b"",b""))
+        outcome["rust_substage"]="rust-"+mode+"-private-equality"
         require(stat.S_IMODE(result_path.stat().st_mode)==0o600 and physical(result_path)==expected and pin(physical(binary))==bp and physical(dep)==dr and census(src)==before and
                 pin(physical(page))==page_pin,"different exact original private observations/linked Rust input")
         for name,row in tool_rows.items():
@@ -313,6 +321,7 @@ def rust_modes(repo,private,proof,inputs,page,expected,rustc,outcome):
         require(shutil.which("go",path=str(tools)) is None,"Go unexpectedly present after Rust run")
         outcome["rust_modes_executed"].append(mode)
         results[mode]={"observation_rows":ROWS,"all_private_rows_match":True,"linked_source_prerequisites":9,"rawflags_entries":ENTERED_CUTS,"get16_entries":ENTERED_CUTS}
+    outcome["rust_substage"]="complete"
     return results,{name:pin(raw) for name,raw in exact.items()}
 
 def cleanup(private):
@@ -358,12 +367,20 @@ def main():
             "source_root":root_pin,"native":native,"rust":rust,
             "exact_ordered_guarded_dispatch":True,"same_complete_node_receiver":True,"cache_vs_raw_header_distinguished":True,
             "revision_mask_unrelated_bits_control":True,"nonleaf_short_and_nil_data_skip_cut":True,
-            "distinct_receiver_alias_and_copy_controls":True,"getter_descriptor_values_and_visible_bytes_unchanged":True,
+            "distinct_receiver_alias_and_copy_controls":True,"getter_nilness_length_capacity_cached_fields_and_visible_bytes_unchanged":True,"independent_receiver_revision_divergence_control":True,
             "private_scratch_header_change_only":True,"nil_short_catch_only":True,"no_raw_page_or_observation_export":True,
             "no_private_scalar_or_observation_fingerprint_export":True})
     except Exception as error:
         outcome["failure_stage"]=stage
         outcome["failure_type"]="qualification_failure"
+        # A fixed process stage/status is safe; never copy private stdout,
+        # stderr, observation values, paths or any of their fingerprints.
+        substage=outcome.get("rust_substage")
+        if substage in {"rustc-version","rust-debug-build","rust-release-build","rust-debug-guarded-leaf-revisions","rust-release-guarded-leaf-revisions"}:
+            status_path=private_proof/(substage+".status.json")
+            if status_path.is_file() and not status_path.is_symlink():
+                status=json.loads(physical(status_path)).get("status")
+                if type(status) is int and -255<=status<=255:outcome["rust_process_status"]=status
         raise ProbeError("actual private guarded leaf revisions qualification failed at "+stage) from None
     finally:
         cleanup(private)

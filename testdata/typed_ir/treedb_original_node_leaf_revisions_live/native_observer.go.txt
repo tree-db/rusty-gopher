@@ -22,6 +22,7 @@ func RustyGopherOriginalNodeLeafRevisionsWitness(data []byte)[]byte{
     if a.ptype!=4||a!=alias||a==b||a==&independent{panic("different actual original receiver identity or cached leaf type")}
     raw:=func(data []byte)bool{return (uint16(data[12])|uint16(data[13])<<8)&0x0040!=0}
     initialRevision:=raw(before)
+    if !initialRevision{panic("different authentic revision divergence control fixture")}
     out:=make([]byte,0,48)
     check:=func(n *Node,want,trap bool){
         caught,got:=false,false
@@ -41,8 +42,8 @@ func RustyGopherOriginalNodeLeafRevisionsWitness(data []byte)[]byte{
     scratch[12]=0x44;scratch[13]=0
     check(a,false,false);check(alias,false,false);check(b,true,false)
     scratch[12]=0x40;a.ptype=4
-    check(a,true,false);check(alias,true,false);check(b,true,false);check(&independent,initialRevision,false)
-    scratch[12]=0x04;check(a,false,false)
+    check(a,true,false);check(alias,true,false);check(b,true,false)
+    scratch[12]=0x04;check(a,false,false);check(&independent,initialRevision,false)
     scratch[12]=0x84;check(a,false,false)
     view:=NewNodeView(separate[7:23:40]);view.ptype=4
     check(&view,raw(separate[7:23:40]),false)
