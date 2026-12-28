@@ -115,7 +115,7 @@ def verify_metadata_emitted_effects(ir,rows,fragment):
         abi=record["fields"][row["ordinal"]]
         need(field["name"]==abi["go_name"]==row["field"] and abi["ordinal"]==row["ordinal"] and
              abi["rust_name"]=="f_%d_g_%s"%(row["ordinal"],row["field"]) and
-             place["kind"]=="field" and place["field"]==[row["ordinal"]] and parent["kind"]=="deref" and parent["base"]>0 and
+             place["kind"]=="field" and place["field_path"]==[row["ordinal"]] and parent["kind"]=="deref" and parent["base"]>0 and
              values[parent["base"]]["type"]=="*treedb.dev/internal/node.Node",
              "different exact actual source physical receiver field store projection")
         name=abi["rust_name"];base=parent["base"];value=row["value"];ordinal=row["ordinal"]
