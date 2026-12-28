@@ -197,6 +197,7 @@ type typedIRArchiveLexicalPhysical struct{
  points map[IRValueID]typedIRArchiveRootCutProducer
  owned map[IRSymbolID]bool; slots map[*types.Var]IRSymbolID; temps map[IRSymbolID]bool; usedTemps map[IRSymbolID]bool
  used map[[2]int]bool; values map[IRValueID]ast.Expr; places map[IRPlaceID]bool
+ assignmentStores map[*ast.AssignStmt]typedIRArchiveRootCutProducer
  branches,returns map[IRBlockID]bool; joins map[IRSpan]IRBlockID
  reachable,entryAvoid map[IRBlockID]map[IRBlockID]bool
  receipt *typedIRArchiveReadOnlyLexicalReceipt
@@ -407,7 +408,18 @@ func(q *typedIRArchiveLexicalPhysical)assignment(a *ast.AssignStmt)bool{
  if a.Tok==token.DEFINE{
   d,ok:=q.declare(slot,sp);if !ok||d.block!=found.block||d.index+1!=found.index||!q.before(found.op.Inputs[0],d.block,d.index){return false}
  }
- q.receipt.LocalWrites++;return true
+ q.assignmentStores[a]=found;q.receipt.LocalWrites++;return true
+}
+func(q *typedIRArchiveLexicalPhysical)guardInitializer(a *ast.IfStmt)bool{
+ if a.Init==nil{return true}
+ init,ok:=a.Init.(*ast.AssignStmt);if !ok{return false};store,ok:=q.assignmentStores[init];if !ok{return false}
+ sp:=q.span(a.Cond);if sp.File==0{return false};count:=0
+ for _,b:=range q.f.Blocks[1:]{for i,op:=range b.Instrs{
+  if op.Span.File==sp.File&&op.Span.Start>=sp.Start&&op.Span.End<=sp.End&&op.Span.End>op.Span.Start{
+   count++;if !typedIRRootObservationProducerDominates(q.f,store,b.ID,i){return false}
+  }
+ }}
+ return count>0
 }
 func(q *typedIRArchiveLexicalPhysical)guard(a *ast.IfStmt)bool{
  b,t,ok:=q.branch(a);if !ok{return false}
@@ -469,6 +481,48 @@ func(q *typedIRArchiveLexicalPhysical)statementLists()bool{
  }
  return true
 }
+// Operand result dominance alone does not order the effects of calls
+// nested in sibling operand trees. Rejoin every direct call from the
+// already validated source/body and prove their relative execution order.
+// The existing short-circuit source-region proof allows skipped calls;
+// no new callable, operation or provider is admitted here.
+func(q *typedIRArchiveLexicalPhysical)nestedCallOrder()bool{
+ spans:=map[IRSpan]*ast.CallExpr{}
+ for call,row:=range q.source.calls{if row.origin!=nil{
+  sp:=q.span(call);if sp.File==0||sp.End<=sp.Start||spans[sp]!=nil{return false};spans[sp]=call
+ }}
+ sites:=map[*ast.CallExpr]typedIRArchiveRootCutProducer{}
+ for _,b:=range q.f.Blocks[1:]{for i,op:=range b.Instrs{if op.Op==IRCall{
+  call:=spans[op.Span];if call==nil||sites[call].block!=0||!q.reach(q.f.Entry,b.ID){return false}
+  sites[call]=typedIRArchiveRootCutProducer{block:b.ID,index:i,op:op}
+ }}}
+ if len(sites)!=len(spans){return false}
+ inside:=func(outer,inner IRSpan)bool{return outer.File!=0&&outer.File==inner.File&&inner.Start>=outer.Start&&inner.End<=outer.End&&inner.End>inner.Start}
+ check:=func(args []ast.Expr)bool{
+  groups:=make([][]typedIRArchiveRootCutProducer,len(args))
+  for i,arg:=range args{if arg==nil{return false};sp:=q.span(arg)
+   for call,site:=range sites{if inside(sp,q.span(call)){groups[i]=append(groups[i],site)}}
+  }
+  for i,earlier:=range groups{for j:=i+1;j<len(groups);j++{for _,a:=range earlier{for _,b:=range groups[j]{
+   if a.block==b.block{if a.index>=b.index{return false}}else if q.reach(b.block,a.block){return false}
+  }}}}
+  return true
+ }
+ good:=true;nodes:=0
+ ast.Inspect(q.f.Body,func(n ast.Node)bool{
+  if !good{return false};if n==nil{return true};nodes++;if nodes>4096{good=false;return false}
+  var args []ast.Expr
+  switch x:=n.(type){
+  case *ast.BinaryExpr:args=[]ast.Expr{x.X,x.Y}
+  case *ast.CallExpr:args=x.Args
+  case *ast.IndexExpr:args=[]ast.Expr{x.X,x.Index}
+  case *ast.SliceExpr:args=[]ast.Expr{x.X};if x.Low!=nil{args=append(args,x.Low)};if x.High!=nil{args=append(args,x.High)}
+  }
+  if len(args)>1&&!check(args){good=false}
+  return good
+ })
+ return good
+}
 func typedIRArchiveVerifiedReadOnlyLexicalIR(p *IRProgram,f *IRFunction,source *typedIRArchiveReadOnlyLexicalSource,info *types.Info,points map[IRValueID]typedIRArchiveRootCutProducer)(*typedIRArchiveReadOnlyLexicalReceipt,error){
  fail:=func(reason string)(*typedIRArchiveReadOnlyLexicalReceipt,error){return nil,fmt.Errorf("unproved private receiverless lexical physical IR: %s",reason)}
  if p==nil||f==nil||source==nil||info==nil||!typedIRArchiveReadOnlyLexicalSignature(source.signature)||f.Receiver!=0||f.Closure!=0||f.InitOwner||
@@ -477,7 +531,7 @@ func typedIRArchiveVerifiedReadOnlyLexicalIR(p *IRProgram,f *IRFunction,source *
  out:=&typedIRArchiveReadOnlyLexicalReceipt{LocalSymbols:[]IRSymbolID{},LogicalTemps:[]IRSymbolID{},GuardBlocks:[]typedIRArchiveLexicalConditional{},ShortCircuit:[]typedIRArchiveLexicalConditional{},
   StringIndexes:[]typedIRArchiveLexicalSite{},StringViews:[]typedIRArchiveLexicalSite{},ReturnBlocks:[]IRBlockID{},StockSourceSHA256:source.stock}
  q:=&typedIRArchiveLexicalPhysical{p:p,f:f,source:source,info:info,points:points,owned:map[IRSymbolID]bool{},slots:map[*types.Var]IRSymbolID{},temps:map[IRSymbolID]bool{},usedTemps:map[IRSymbolID]bool{},
-  used:map[[2]int]bool{},values:map[IRValueID]ast.Expr{},places:map[IRPlaceID]bool{},branches:map[IRBlockID]bool{},returns:map[IRBlockID]bool{},joins:map[IRSpan]IRBlockID{},receipt:out}
+  used:map[[2]int]bool{},values:map[IRValueID]ast.Expr{},places:map[IRPlaceID]bool{},assignmentStores:map[*ast.AssignStmt]typedIRArchiveRootCutProducer{},branches:map[IRBlockID]bool{},returns:map[IRBlockID]bool{},joins:map[IRSpan]IRBlockID{},receipt:out}
  claim:=func(id IRSymbolID,obj *types.Var,temporary bool)bool{
   if id==0||int(id)>=len(p.Symbols)||q.owned[id]{return false}
   s:=p.Symbols[id]
@@ -499,7 +553,7 @@ func typedIRArchiveVerifiedReadOnlyLexicalIR(p *IRProgram,f *IRFunction,source *
  rid:=f.Results[0]
  if rid==0||int(rid)>=len(p.Symbols)||q.owned[rid]||p.Symbols[rid].ID!=rid||p.Symbols[rid].Package!=f.Package||p.Symbols[rid].Kind!=IRSymbolVar||p.Symbols[rid].Global||p.Symbols[rid].External||p.Symbols[rid].Object!=source.signature.Results().At(0)||!types.Identical(q.goType(p.Symbols[rid].Type),types.Typ[types.Bool]){return fail("different unnamed lexical boolean result")}
  for _,a:=range source.assigns{if !q.assignment(a){return fail("exact source lexical assignment/storage producer")}}
- for _,a:=range source.guards{if !q.guard(a){return fail("exact source lexical guard condition/true-false edges")}}
+ for _,a:=range source.guards{if !q.guardInitializer(a){return fail("exact lexical initializer-before-condition chronology")};if !q.guard(a){return fail("exact source lexical guard condition/true-false edges")}}
  for _,a:=range source.returns{if !q.ret(a){return fail("exact source lexical return producer")}}
  if len(q.usedTemps)!=len(q.temps)||len(q.values)!=len(f.Values)-1||len(q.places)!=len(f.Places)-1{return fail("complete exact lexical expression/temporary/place custody")}
  instructions:=0
@@ -516,6 +570,7 @@ func typedIRArchiveVerifiedReadOnlyLexicalIR(p *IRProgram,f *IRFunction,source *
  }
  if len(q.used)!=instructions{return fail("complete exact lexical operation custody")}
  if !q.statementLists(){return fail("exact lexical sibling statement execution chronology")}
+ if !q.nestedCallOrder(){return fail("exact lexical sibling nested call execution chronology")}
  out.CheckedExpressionValues=len(q.values)
  sort.Slice(out.LogicalTemps,func(i,j int)bool{return out.LogicalTemps[i]<out.LogicalTemps[j]})
  sort.Slice(out.ShortCircuit,func(i,j int)bool{return out.ShortCircuit[i].Block<out.ShortCircuit[j].Block})

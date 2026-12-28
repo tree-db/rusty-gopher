@@ -84,9 +84,9 @@ func main(){_ = middle.Accept(4,"name")}
 
 // Ordinary checked source, lowered by the same production typed IR
 // front end, independently exercises the private physical receipt.
-func TestTypedIRArchiveReadOnlyLexicalPhysicalControls(t *testing.T){
+func typedIRArchiveLexicalControlFrame(t *testing.T,src string)(*IRProgram,*IRFunction,*typedIRInstanceBindings,*typedIRArchiveFocusRootObservationPlan,func()(*typedIRArchiveReadOnlyLexicalReceipt,error)){
+ t.Helper()
  dir,e:=filepath.EvalSymlinks(t.TempDir());if e!=nil{t.Fatal(e)}
- src:="package main\nfunc cut(id uint32)bool{return id!=0}\nfunc probe(id uint32,a,b string)bool{if a==\"\"||!cut(id){return false};if a[0]!='/'{a=a[:len(b)]};a=a+\"x\";a=a+\"y\";return a==b}\nfunc main(){_=probe(1,\"abc\",\"x\")}\n"
  for name,data:=range map[string]string{"go.mod":"module example.test\n\ngo 1.26\n","main.go":src}{
   if e=os.WriteFile(filepath.Join(dir,name),[]byte(data),0600);e!=nil{t.Fatal(e)}
  }
@@ -115,6 +115,11 @@ func TestTypedIRArchiveReadOnlyLexicalPhysicalControls(t *testing.T){
   for _,b:=range f.Blocks[1:]{for j,op:=range b.Instrs{for _,v:=range op.Results{points[v]=typedIRArchiveRootCutProducer{op:op,block:b.ID,index:j}}}}
   return typedIRArchiveVerifiedReadOnlyLexicalIR(p,f,lexical,pkg.Info,points)
  }
+ return p,f,binding,plan,prove
+}
+func TestTypedIRArchiveReadOnlyLexicalPhysicalControls(t *testing.T){
+ src:="package main\nfunc cut(id uint32)bool{return id!=0}\nfunc probe(id uint32,a,b string)bool{if a==\"\"||!cut(id){return false};if a[0]!='/'{a=a[:len(b)]};a=a+\"x\";a=a+\"y\";return a==b}\nfunc main(){_=probe(1,\"abc\",\"x\")}\n"
+ p,f,binding,plan,prove:=typedIRArchiveLexicalControlFrame(t,src)
  actual,e:=prove();if e!=nil||actual==nil||len(actual.StringIndexes)!=1||len(actual.StringViews)!=1||len(actual.ShortCircuit)!=1||len(actual.GuardBlocks)!=2{t.Fatal("actual lexical typed source/physical proof",actual,e)}
  replace:=func(label string,apply,restore func()){
   t.Helper();apply();ordinary:=verifyTypedIR(p);_,refused:=prove();restore()
@@ -162,4 +167,63 @@ func TestTypedIRArchiveReadOnlyLexicalPhysicalControls(t *testing.T){
  if final,e:=prove();e!=nil||final==nil{t.Fatal("restored actual lexical proof",final,e)}
  frag,e:=typedIREmitFocusedRootObservationFragment(nil,nil,nil,nil,p,binding,f,plan,nil,nil,nil,nil,&typedIRArchiveFocusBudget{})
  if frag!=nil||e==nil||!strings.Contains(e.Error(),"receiverless lexical observation is source/IR only"){t.Fatal("direct private emitter gained lexical authority",frag,e)}
+}
+
+
+// Distinct actual checked source: mutable if initializer and two
+// nested direct calls whose final arithmetic producers stay ordered.
+func TestTypedIRArchiveReadOnlyLexicalEffectChronology(t *testing.T){
+ src:="package main\nfunc left(s string)int{return len(s)}\nfunc right(s string)int{return len(s)}\nfunc probe(a,b string)bool{if a=a+\"x\";a!=\"\"{a=a+\"y\"};return (left(a)+1)==(right(b)+1)}\nfunc main(){_=probe(\"abc\",\"xyz\")}\n"
+ p,f,_,_,prove:=typedIRArchiveLexicalControlFrame(t,src)
+ actual,e:=prove();if e!=nil||actual==nil||len(actual.GuardBlocks)!=1||actual.LocalWrites!=2{t.Fatal("actual lexical initializer/call source proof",actual,e)}
+ if len(f.Body.List)!=2{t.Fatal("different actual checked effect source")}
+ guard,ok:=f.Body.List[0].(*ast.IfStmt);if !ok{t.Fatal("different actual checked initializer guard")}
+ cond,ok:=guard.Cond.(*ast.BinaryExpr);if !ok{t.Fatal("different actual checked condition")}
+ initSpan,loadSpan:=p.SpanNode(guard.Init),p.SpanNode(cond.X)
+ var initBlock *IRBlock;store,load:=-1,-1
+ for n:=1;n<len(f.Blocks);n++{b:=&f.Blocks[n];for j,op:=range b.Instrs{
+  if op.Op==IRStore&&op.Span==initSpan{
+   if initBlock!=nil{t.Fatal("duplicate checked initializer store")}
+   initBlock=b;store=j
+  }
+  if op.Op==IRLoad&&op.Span==loadSpan{
+   if initBlock!=b||load!=-1{t.Fatal("different actual initializer condition block")}
+   load=j
+  }
+ }}
+ if initBlock==nil||store<0||load<=store{t.Fatal("missing actual initializer-before-condition operation")}
+ original:=append([]IRInstr(nil),initBlock.Instrs...)
+ copied:=append([]IRInstr(nil),original[:store]...)
+ copied=append(copied,original[load]);copied=append(copied,original[store:load]...);copied=append(copied,original[load+1:]...)
+ initBlock.Instrs=copied
+ ordinary:=verifyTypedIR(p);_,refused:=prove();initBlock.Instrs=original
+ if ordinary!=nil||refused==nil||!strings.Contains(refused.Error(),"exact lexical initializer-before-condition chronology"){
+  t.Fatal("different verifier-valid copied initializer/condition ordering refusal",ordinary,refused)
+ }
+ ret,ok:=f.Body.List[1].(*ast.ReturnStmt);if !ok||len(ret.Results)!=1{t.Fatal("different actual checked nested call return")}
+ equal,ok:=ast.Unparen(ret.Results[0]).(*ast.BinaryExpr);if !ok{t.Fatal("different actual checked comparison")}
+ l,r:=ast.Unparen(equal.X).(*ast.BinaryExpr),ast.Unparen(equal.Y).(*ast.BinaryExpr)
+ leftSpan,rightSpan:=p.SpanNode(l.X),p.SpanNode(r.X)
+ var callBlock *IRBlock;leftCall,rightCall:=-1,-1
+ for n:=1;n<len(f.Blocks);n++{b:=&f.Blocks[n];for j,op:=range b.Instrs{
+  if op.Op==IRCall&&op.Span==leftSpan{if callBlock!=nil{t.Fatal("duplicate checked left call")};callBlock=b;leftCall=j}
+  if op.Op==IRCall&&op.Span==rightSpan{if callBlock!=b||rightCall!=-1{t.Fatal("different actual sibling call block")};rightCall=j}
+ }}
+ if callBlock==nil||leftCall<0||rightCall<=leftCall+1{t.Fatal("missing actual sequential nested calls")}
+ original=append([]IRInstr(nil),callBlock.Instrs...)
+ right:=original[rightCall];arg:=original[rightCall-1]
+ if len(right.Inputs)!=1||arg.Op!=IRLoad||len(arg.Results)!=1||arg.Results[0]!=right.Inputs[0]{t.Fatal("different complete sampled right call group")}
+ leftAdd,rightAdd:=-1,-1
+ for j,op:=range original{if op.Op==IRBinary&&op.Span==p.SpanNode(l){leftAdd=j};if op.Op==IRBinary&&op.Span==p.SpanNode(r){rightAdd=j}}
+ if leftAdd<=leftCall||rightCall-1<=leftAdd||rightAdd<=rightCall{t.Fatal("different actual final operand addition order")}
+ copied=append([]IRInstr(nil),original[:leftCall]...)
+ copied=append(copied,original[rightCall-1:rightCall+1]...)
+ copied=append(copied,original[leftCall:rightCall-1]...);copied=append(copied,original[rightCall+1:]...)
+ callBlock.Instrs=copied
+ ordinary=verifyTypedIR(p);_,refused=prove();callBlock.Instrs=original
+ if ordinary!=nil||refused==nil||!strings.Contains(refused.Error(),"exact lexical sibling nested call execution chronology"){
+  t.Fatal("different verifier-valid copied nested call order refusal",ordinary,refused)
+ }
+ if verifyTypedIR(p)!=nil{t.Fatal("restored actual lexical effect source")}
+ if final,e:=prove();e!=nil||final==nil{t.Fatal("restored exact lexical effect chronology",e)}
 }
