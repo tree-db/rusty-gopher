@@ -55,6 +55,14 @@ type typedIRSelectedLiteralFragmentReceipt struct{
     CutImplementationAuthority bool `json:"cut_implementation_authority"`
     ExecutionAuthority bool `json:"execution_authority"`
 }
+// A diagnostic receipt serializes zero ordered operands as an allocated
+// empty list; the verified physical IR may use nil. Only these two ID
+// vectors have sequence semantics. Other sealed physical fields retain
+// their original exact representation.
+func typedIRSelectedLiteralCutOperandIDs(op IRInstr,row typedIRArchiveRootCutIRCallRow)bool{
+    return slices.Equal(op.Inputs,row.Inputs)&&slices.Equal(op.Results,row.Results)
+}
+
 // Direct selected field places retain the actual checked identifier
 // parent, not an arbitrary same-type owned slot.
 func typedIRSelectedLiteralFieldParent(p *IRProgram,f *IRFunction,pl IRPlace,node *ast.SelectorExpr,info *types.Info,canonical map[types.Object]IRSymbolID,owned map[IRSymbolID]bool)bool{
@@ -249,7 +257,7 @@ func typedIREmitSelectedLiteralFragment(ctx *typedIRSelectedLiteralFragmentConte
         op:=f.Blocks[row.Block].Instrs[row.Instruction]
         ref:=wanted[op.Span]
         if ref==nil||row.Declaration!=ref.row||op.Op!=IRCall||op.Symbol!=row.Symbol||op.Instance!=row.Instance||op.Callee!=0||op.Receiver!=IRReceiverNone||
-            op.Closure!=0||len(op.Places)!=0||!reflect.DeepEqual(op.Inputs,row.Inputs)||!reflect.DeepEqual(op.Results,row.Results){return fail("different actual selected typed direct cut")}
+            op.Closure!=0||len(op.Places)!=0||!typedIRSelectedLiteralCutOperandIDs(op,row){return fail("different actual selected typed direct cut")}
         cut,ok:=distinct[row.Symbol]
         if !ok{
             cut=typedIRFocusedRootCutABI{Declaration:row.Declaration,Instance:row.Instance,Symbol:row.Symbol,RustName:fmt.Sprintf("cut_%d",row.Symbol),
