@@ -38,6 +38,7 @@ type typedIRArchivedGraphPin struct {
 type typedIRArchivedGraph struct {
 	checker         *typedIRLoader
 	main            string
+	pointerIdentity *typedIRArchivedPointerIdentity // exact ordinary checked immediate projection only
 	opaque          []string
 	capturedModules map[string]*typedIRArchivedModuleSnapshot
 	// Retain original process profile, even where ordinary generation
@@ -431,6 +432,7 @@ func checkTypedIRArchivedSourceGraphWithModuleLimit(root string,profile typedIRG
         return result,nil
     }
 	localFiles := map[string]bool{}
+	var pointerFiles []typedIRArchivedPointerFile
 	for _, name := range names {
 		row := rows[name]
 		if !source[name] {
@@ -498,12 +500,22 @@ func checkTypedIRArchivedSourceGraphWithModuleLimit(root string,profile typedIRG
 					if err:=typedIRArchiveSourceComment(comment.Text);err!=nil&&!(resource&&len(row.SFiles)!=0&&typedIRArchivedResourceBodylessComment(f,comment)){return fmt.Errorf("%s: %s",err.Error(),logical)}
 				}
 			}
+			var pointerFile *typedIRArchivedPointerFile
 			for _, im := range f.Imports {
 				dep, err := strconv.Unquote(im.Path.Value)
-				if err != nil || dep == "C" || dep == "unsafe" || !slices.Contains(direct[name], dep) {
+				if err != nil || dep == "C" || !slices.Contains(direct[name], dep) {
 					return fmt.Errorf("unproved selected source import: %s", logical)
 				}
+				if dep == "unsafe" {
+					if archived == nil || resource || pointerFile != nil {
+						return fmt.Errorf("unproved selected source import: %s", logical)
+					}
+					candidate, ok := typedIRProvisionalArchivedPointerFile(p, f, im, logical)
+					if !ok { return fmt.Errorf("unproved selected source import: %s", logical) }
+					pointerFile = &candidate
+				}
 			}
+			if pointerFile != nil { pointerFiles = append(pointerFiles, *pointerFile) }
 			p.Files = append(p.Files, f)
 			l.captured[f] = bytes.Clone(raw)
 		}
@@ -575,6 +587,8 @@ func checkTypedIRArchivedSourceGraphWithModuleLimit(root string,profile typedIRG
 			return nil, fmt.Errorf("different checked archive source import graph: %s", n)
 		}
 	}
+	result.pointerIdentity, err = typedIRBindArchivedPointerIdentity(root, c.fs, pointerFiles)
+	if err != nil { return nil, err }
 	if resource{
         if result.resourceForeign==nil{return nil,fmt.Errorf("missing explicit archived resource foreign custody")}
         if err=result.resourceForeign.bind(l);err!=nil{return nil,err}

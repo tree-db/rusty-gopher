@@ -393,6 +393,7 @@ func (s *typedIROrdinaryArchivedSource) verify(p *IRProgram) error {
 		return err
 	}
 	if graph.moduleLimit!=s.moduleLimit || graph.main != s.graph.main || !slices.Equal(graph.opaque, s.graph.opaque)||!reflect.DeepEqual(graph.runtimeRoots,s.graph.runtimeRoots)||
+        !slices.Equal(graph.pointerIdentity.sourceSites(),s.graph.pointerIdentity.sourceSites())||
         !typedIRSameArchivedResourceForeign(graph.resourceForeign,s.graph.resourceForeign)||!typedIRSameArchivedOwnedSource(graph.ownedSource,s.graph.ownedSource) {
 		return fmt.Errorf("archived ordinary dependency graph changed")
 	}
@@ -444,7 +445,7 @@ func(s *typedIROrdinaryArchivedSource) verifyPreparedStartupScope(p *IRProgram,q
 	for _,owner:=range p.Packages[1:]{
 		if owner.Source==nil||owner.Source.Type==nil{return fmt.Errorf("missing final archived source startup owner")}
 		for _,dep:=range owner.Source.Type.Imports(){
-			if p.packageIDs[dep]==0&&!q.ownsStandardImport(owner.Source.Type,dep){
+			if p.packageIDs[dep]==0&&!s.ownsArchivedPointerImport(owner.Source,dep)&&!q.ownsStandardImport(owner.Source.Type,dep){
 				return fmt.Errorf("typed-ir external package initialization not yet lowered: %s",dep.Path())
 			}
 		}
