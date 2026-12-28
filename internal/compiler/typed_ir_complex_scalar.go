@@ -179,11 +179,14 @@ func typedIRComplexNamedResultReturn(p *IRProgram,f *IRFunction,t IRTerminator)b
 // without changing its checked two-float representation. No aggregate,
 // concurrent transport, dynamic invocation or assertion-panic authority
 // follows from this narrow actual inventory rejoin.
-func typedIRComplexOrdinaryInterfaceSite(p *IRProgram,q *typedIRInterfacePlanner,f *IRFunction,i IRInstr)bool{
+func typedIRComplexOrdinaryInterfaceSite(p *IRProgram,q *typedIRInterfacePlanner,f *IRFunction,i IRInstr,directFmt ...bool)bool{
+    if len(directFmt)>1{return false}
+    formatBox:=len(directFmt)==1&&directFmt[0]
+    if formatBox&&i.Op!=IRBox{return false}
     if p==nil||q==nil||q.program!=p||q.inventoryPending||q.familyBindings==nil||q.familyBindings.Program!=p||
         f==nil||p.Function(f.Symbol)!=f||len(i.Inputs)!=1||len(i.Places)!=0||i.Symbol!=0||i.Callee!=0||
         i.Type==0||int(i.Type)>=len(p.Types)||p.Types[i.Type].ID!=i.Type{return false}
-    for _,needed:=range q.demanded{if needed{return false}}
+    for _,needed:=range q.demanded{if needed&&!formatBox{return false}}
     source,err:=irInterfaceValueType(p,f,i.Inputs[0]);if err!=nil||source==nil{return false}
     target:=p.Types[i.Type].Go;if target==nil{return false}
     scalar:=func(t types.Type)bool{
@@ -212,6 +215,7 @@ func typedIRComplexOrdinaryInterfaceSite(p *IRProgram,q *typedIRInterfacePlanner
         out,e:=irInterfaceValueType(p,f,i.Results[0]);if e!=nil||!types.Identical(out,target){return false}
         if _,iface:=typedIRRuntimeInterface(target);!iface||!types.AssignableTo(source,target){return false}
         concrete:=types.Default(source)
+        if formatBox&&(!typedIRPredeclaredComplex(source)||!types.Identical(target,types.Universe.Lookup("any").Type())){return false}
         return scalar(concrete)&&known(concrete,true)
     case IRTypeAssert:
         if len(i.Results)!=2||!scalar(target)||!known(target,false){return false}
@@ -278,6 +282,10 @@ func prepareTypedIRComplexScalarsWithFrozenArrays(p *IRProgram,shared *typedIRSh
     return prepareTypedIRComplexScalarsWithInterfaces(p,shared,frozen,nil)
 }
 func prepareTypedIRComplexScalarsWithInterfaces(p *IRProgram,shared *typedIRSharedPointerPlan,frozen *typedIRFrozenArrayPlan,interfaces *typedIRInterfacePlanner)(bool,error){
+    return prepareTypedIRComplexScalarsWithFmtBoxes(p,shared,frozen,interfaces,nil)
+}
+func prepareTypedIRComplexScalarsWithFmtBoxes(p *IRProgram,shared *typedIRSharedPointerPlan,frozen *typedIRFrozenArrayPlan,interfaces *typedIRInterfacePlanner,fmtReceipt *typedIRComplexFmtBoxes)(bool,error){
+    if fmtReceipt!=nil{*fmtReceipt=nil}
     if frozen!=nil&&frozen.program!=p{return false,fmt.Errorf("different checked frozen-array complex program")}
     if p==nil{return false,fmt.Errorf("missing actual typed complex program")}
     // No ordinary non-complex program pays for the recursive ownership
@@ -347,6 +355,8 @@ func prepareTypedIRComplexScalarsWithInterfaces(p *IRProgram,shared *typedIRShar
     }
     if threaded&&(!typedIRChannelOrdinaryOwnership(p)||p.Function(p.Entry)==nil||p.TestingPackage!=nil||p.TestingType!=nil){return false,bad()}
     if !typedIRComplexOrdinaryStockImports(p,interfaces,threaded){return false,bad()}
+    var fmtBoxes typedIRComplexFmtBoxes
+    if !threaded{fmtBoxes=typedIRComplexDirectFmtBoxes(p,interfaces)}
     typ:=func(id IRTypeID)types.Type{
         if id==0||int(id)>=len(p.Types){return nil}
         return p.Types[id].Go
@@ -515,7 +525,8 @@ func prepareTypedIRComplexScalarsWithInterfaces(p *IRProgram,shared *typedIRShar
                 if !used{continue}
                 switch i.Op{
                 case IRBox,IRTypeAssert:
-                    if threaded||shared!=nil||!typedIRComplexOrdinaryInterfaceSite(p,interfaces,f,i){return false,bad()}
+                    formatBox:=i.Op==IRBox&&len(i.Results)==1&&fmtBoxes[f][i.Results[0]]
+                    if threaded||shared!=nil||!typedIRComplexOrdinaryInterfaceSite(p,interfaces,f,i,formatBox){return false,bad()}
                 case IRConst,IRDeclare,IRZero,IRLoad,IRStore,IRUnary,IRBinary,IRConvert,IRTuple,IRExtract,
                     IRSliceView,IRLen,IRCap,IRMake,IRNew,IRComposite,IRCopy,IRClear,IRIsNil:
                 case IRGo:
@@ -579,6 +590,7 @@ func prepareTypedIRComplexScalarsWithInterfaces(p *IRProgram,shared *typedIRShar
         }
     }
     if threaded&&!complexTransport&&(frozen==nil||complexChannelSelected||workerComplex){return false,bad()}
+    if fmtReceipt!=nil{*fmtReceipt=fmtBoxes}
     return true,nil
 }
 

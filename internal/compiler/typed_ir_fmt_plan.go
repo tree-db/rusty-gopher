@@ -267,6 +267,8 @@ func (d *typedIRFmtDomain) concreteFormattedWithPointerOrigin(t types.Type,origi
             if strings.ContainsRune("vdboxXOcqU",rune(verb)){return nil}
         case types.Float32,types.Float64:
             if strings.ContainsRune("vfFeEgG",rune(verb)){return nil}
+        case types.Complex64,types.Complex128:
+            if typedIRPredeclaredComplex(actual.Go)&&typedIRPlainComplexFmtSpec(d.spec){return nil}
         }
     }
     if typedIRFmtPlainPointerSpec(d.spec){

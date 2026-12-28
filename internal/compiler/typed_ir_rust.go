@@ -35,6 +35,7 @@ type irRustEmitter struct {
 	regionProof *typedIRParentRegion // exact independently ordinary component/frame retained for aggregate boxes
 	compoundChannelBox bool // current proved ordinary aggregate channel BoxBuilder only
 	complexScalars bool // checked ordinary scalar/finite complex profile
+	complexFmtBoxes typedIRComplexFmtBoxes // exact direct ordinary complex fmt boxes only
 	frozenArrays *typedIRFrozenArrayPlan // exact same-command by-value worker snapshots
 	recursiveSlices *typedIRRecursiveSlicePlan // exact checked nominal recursive slice SCC
 	panicDeferContext *typedIRPanicDeferContextTransaction // immutable graph proof, one emission only
@@ -1028,7 +1029,8 @@ func emitTypedIRWithInitializedLibrary(p *IRProgram,interfaces *typedIRInterface
 	if err!=nil{return err}
 	sharedPointers,err:=prepareTypedIRSharedPointers(p,interfaces);if err!=nil{return err}
 	frozenArrays:=prepareTypedIRFrozenArrays(p,interfaces,sharedPointers)
-	complexScalars,err:=prepareTypedIRComplexScalarsWithInterfaces(p,sharedPointers,frozenArrays,interfaces);if err!=nil{return err}
+	var complexFmtBoxes typedIRComplexFmtBoxes
+	complexScalars,err:=prepareTypedIRComplexScalarsWithFmtBoxes(p,sharedPointers,frozenArrays,interfaces,&complexFmtBoxes);if err!=nil{return err}
 	recursiveSlices,err:=prepareTypedIRRecursiveSlicesWithInterfaces(p,sharedPointers,interfaces,interfaces.familyBindings);if err!=nil{return err}
 	panicContext:=&typedIRPanicDeferContextTransaction{program:p,bindings:interfaces.familyBindings,planner:interfaces}
 	var negativeShift *typedIRNegativeShiftPlan
@@ -1041,7 +1043,7 @@ func emitTypedIRWithInitializedLibrary(p *IRProgram,interfaces *typedIRInterface
 	if p.Compiler.typedIRReadableLocals{
 		readableStatics,err=prepareTypedIRReadableStaticNames(p);if err!=nil{return err}
 	}
-	e:=irRustEmitter{p:p,interfaces:interfaces,sprintPhase:newTypedIRDirectSprintPhase(interfaces),readableLocals:p.Compiler.typedIRReadableLocals,readableStatics:readableStatics,privateAppend:privateAppend,privateAppendPhases:privateAppendPhases,sharedPointers:sharedPointers,complexScalars:complexScalars,frozenArrays:frozenArrays,recursiveSlices:recursiveSlices,panicDeferContext:panicContext,negativeShift:negativeShift,recoverPlan:recoverPlan,defaultGlobalAppend:&typedIRDefaultGlobalAppendTransaction{program:p}}
+	e:=irRustEmitter{p:p,interfaces:interfaces,sprintPhase:newTypedIRDirectSprintPhase(interfaces),readableLocals:p.Compiler.typedIRReadableLocals,readableStatics:readableStatics,privateAppend:privateAppend,privateAppendPhases:privateAppendPhases,sharedPointers:sharedPointers,complexScalars:complexScalars,complexFmtBoxes:complexFmtBoxes,frozenArrays:frozenArrays,recursiveSlices:recursiveSlices,panicDeferContext:panicContext,negativeShift:negativeShift,recoverPlan:recoverPlan,defaultGlobalAppend:&typedIRDefaultGlobalAppendTransaction{program:p}}
 	ordinaryResource,err:=newTypedIRManualOrdinaryResourceEmission(e)
 	if err!=nil{return err}
 	e.ordinaryResource=ordinaryResource
