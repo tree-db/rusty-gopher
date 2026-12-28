@@ -3,6 +3,7 @@ package compiler
 import (
  "go/ast"
  "go/types"
+ "strings"
  "testing"
 )
 
@@ -122,4 +123,41 @@ func main(){completed(); panic("entry")}`,"main",false},
   scope:=typedIRPlainStringPanicScopeWithTransaction(p,q,nil,owner)
   if scope==nil||scope.Error()!="builtin panic with recover requires the unwind owner"{t.Fatal("recover-only source acquired plain fatal grant",scope)}
  })
+}
+
+// Distinct physical recover counts and an intentionally duplicated source
+// coordinate belonging to a non-recover call. The old full-body span
+// census rejected that ambiguity; the single walk must reject it too.
+func TestTypedIRPlainPanicRecoverContextSingleSourceRoster(t *testing.T){
+ typedIRErrorsJoinRequireOrdinaryProfile(t,false)
+ for _,count:=range []int{1,8,32,64}{
+  p:=readableStraightActualSource(t,"package main\nfunc observe(){\n"+strings.Repeat("_=recover()\n",count)+"}\nfunc helper(){defer observe()}\nfunc main(){helper()}")
+  q,stock,err:=typedIRErrorsJoinPrepareOrdinary(p)
+  if err!=nil||q==nil||stock==nil||verifyTypedIR(p)!=nil{t.Fatal("actual repeated recover source",count,err)}
+  observer:=readableStraightActualFunction(t,p,"observe")
+  owner:=readableStraightActualFunction(t,p,"main")
+  actual:=0
+  for _,block:=range observer.Blocks[1:]{for _,op:=range block.Instrs{
+   if op.Op==IRCall&&op.Symbol!=0&&p.Symbols[op.Symbol].Object==types.Universe.Lookup("recover"){actual++}
+  }}
+  proof,ok:=prepareTypedIRPanicDeferContexts(p,q.familyBindings)
+  if actual!=count||!ok||proof==nil||proof.active[owner]{t.Fatal("different repeated recover source census",count,actual,ok)}
+  source:=p.SourcePackage(observer.Package)
+  var selected *ast.CallExpr
+  ast.Inspect(observer.Body,func(n ast.Node)bool{
+   if c,ok:=n.(*ast.CallExpr);ok&&selected==nil{selected=c};return true
+  })
+  if selected==nil{t.Fatal("missing actual recover source")}
+  id,ok:=selected.Fun.(*ast.Ident)
+  if !ok||source.Info.Uses[id]!=types.Universe.Lookup("recover"){t.Fatal("different actual recover identity")}
+  old:=observer.Body.List
+  duplicate:=*selected; different:=*id;different.Name="len";duplicate.Fun=&different
+  source.Info.Uses[&different]=types.Universe.Lookup("len")
+  if p.SpanNode(selected)!=p.SpanNode(&duplicate){t.Fatal("different copied source coordinate")}
+  observer.Body.List=append(append([]ast.Stmt(nil),old...),&ast.ExprStmt{X:&duplicate})
+  _,stale:=prepareTypedIRPanicDeferContexts(p,q.familyBindings)
+  observer.Body.List=old;delete(source.Info.Uses,&different)
+  restored,ok:=prepareTypedIRPanicDeferContexts(p,q.familyBindings)
+  if stale||!ok||restored==nil||restored.active[owner]||verifyTypedIR(p)!=nil{t.Fatal("ambiguous copied source or restored roster",count,stale,ok)}
+ }
 }

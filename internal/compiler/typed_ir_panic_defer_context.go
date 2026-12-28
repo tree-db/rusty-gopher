@@ -154,6 +154,7 @@ func prepareTypedIRPanicDeferContextsWithPlanner(p *IRProgram,b *typedIRInstance
         // generated callable. Its actual emission still belongs to the
         // independent recovery owner, never to this context proof.
         recoverSource:=map[IRSpan]*ast.CallExpr{}
+        callSpans:=map[IRSpan]int{}
         recoverSeen:=map[IRSpan]bool{}
         if f.Body!=nil{
             source:=p.SourcePackage(f.Package)
@@ -162,9 +163,10 @@ func prepareTypedIRPanicDeferContextsWithPlanner(p *IRProgram,b *typedIRInstance
             ast.Inspect(f.Body,func(n ast.Node)bool{
                 if _,nested:=n.(*ast.FuncLit);nested{return false}
                 call,ok:=n.(*ast.CallExpr);if !ok{return !badRecover}
+                span:=p.SpanNode(call)
+                callSpans[span]++
                 id,ok:=ast.Unparen(call.Fun).(*ast.Ident)
                 if !ok||source.Info.Uses[id]!=types.Universe.Lookup("recover"){return !badRecover}
-                span:=p.SpanNode(call)
                 if f.InitOwner||f.Closure!=0||f.RangeDeferOwner!=0||f.Decl==nil||
                     len(call.Args)!=0||call.Ellipsis.IsValid()||span.File!=f.File||span.End<=span.Start||
                     recoverSource[span]!=nil{badRecover=true;return false}
@@ -191,7 +193,7 @@ func prepareTypedIRPanicDeferContextsWithPlanner(p *IRProgram,b *typedIRInstance
                             call:=recoverSource[i.Span]
                             if row.Kind!=IRSymbolBuiltin||row.ID!=i.Symbol||i.Op!=IRCall||i.Instance!=0||
                                 i.Spread||i.Ellipsis||len(i.Inputs)!=0||len(i.Places)!=0||len(i.Results)>1||
-                                call==nil||recoverSeen[i.Span]||!typedIRRecoverBuiltinSource(p,f,i,row.Object){return nil,false}
+                                call==nil||callSpans[i.Span]!=1||recoverSeen[i.Span]{return nil,false}
                             if len(i.Results)==1{
                                 value:=i.Results[0]
                                 if value==0||int(value)>=len(f.Values)||f.Values[value].ID!=value||
