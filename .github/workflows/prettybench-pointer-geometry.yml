@@ -1,0 +1,104 @@
+name: Unchanged prettybench actual pointer-local geometry
+on:
+  pull_request:
+    types: [opened, synchronize]
+    branches: ['dot/frozen-prettybench-geometry-base-c24f2064']
+    paths:
+      - 'scripts/verify/qualify-unchanged-prettybench-pointer-geometry.py'
+      - '.github/workflows/prettybench-pointer-geometry.yml'
+      - 'internal/compiler/typed_ir_prettybench_pointer_geometry_test.go'
+
+permissions:
+  contents: read
+
+concurrency:
+  group: prettybench-pointer-geometry-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+
+jobs:
+  source:
+    name: Optional / unchanged prettybench source-only diagnostic
+    if: ${{ github.repository == 'tree-db/rusty-gopher' && github.event.pull_request.head.repo.full_name == github.repository && github.head_ref == 'dot/prettybench-pointer-geometry-c24f2064' && github.base_ref == 'dot/frozen-prettybench-geometry-base-c24f2064' && github.event.pull_request.base.sha == 'c24f20649b0083bbd30e24f04fa19badd3a6a8f3' && github.run_attempt == '1' }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 18
+    env:
+      GOTOOLCHAIN: local
+      GOENV: 'off'
+      GOWORK: 'off'
+      GOFLAGS: ''
+      GOOS: linux
+      GOARCH: amd64
+      GOAMD64: v1
+      CGO_ENABLED: '0'
+      GOMAXPROCS: '2'
+      GOTELEMETRY: 'off'
+      GOEXPERIMENT: ''
+      GODEBUG: ''
+      GOFIPS140: 'off'
+      GOCACHEPROG: ''
+      GOPROXY: 'off'
+      GOSUMDB: 'off'
+      GOVCS: '*:off'
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          ref: ${{ github.event.pull_request.head.sha }}
+          fetch-depth: 2
+          persist-credentials: false
+      - name: Exact frozen compiler checkout and source witness identity
+        shell: bash
+        env:
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$HEAD_SHA"
+          test "$(git rev-parse HEAD^)" = 'c24f20649b0083bbd30e24f04fa19badd3a6a8f3'
+          test "$(git rev-list --parents -n1 HEAD | wc -w)" = 2
+          test "$(git diff-tree --no-commit-id --name-status -r HEAD | sort)" = "$(printf 'A\t.github/workflows/prettybench-pointer-geometry.yml\nA\tinternal/compiler/typed_ir_prettybench_pointer_geometry_test.go\nA\tscripts/verify/qualify-unchanged-prettybench-pointer-geometry.py')"
+          test "$(git hash-object scripts/verify/qualify-unchanged-prettybench-pointer-geometry.py)" = 'be112ad5999c14978f50971467eb26ac8fdfb583'
+          test "$(git hash-object internal/compiler/typed_ir_prettybench_pointer_geometry_test.go)" = '35f86ebe8fa4a14219929199ac2208a52c6b8337'
+          test "$(git hash-object scripts/verify/qualify-unchanged-prettybench-pointer-source.py)" = '52aca53d90dd42547a61e5b2408520cc30158319'
+          test -z "$(git status --porcelain)"
+          root="$(realpath "$RUNNER_TEMP")/prettybench-pointer-geometry"
+          mkdir "$root" "$root/proof"
+          printf 'head=%s\nparent=%s\ntree=%s\nscript=%s\nrun=%s\n' "$HEAD_SHA" "$(git rev-parse HEAD^)" "$(git rev-parse HEAD^{tree})" "$(git hash-object scripts/verify/qualify-unchanged-prettybench-pointer-geometry.py)" "$GITHUB_RUN_ID" > "$root/provenance.txt"
+      - uses: actions/setup-go@924ae3a1cded613372ab5595356fb5720e22ba16
+        with:
+          go-version: '1.26.3'
+          check-latest: false
+          cache: false
+      - name: Build exact compiler-package diagnostic test only, offline
+        shell: bash
+        run: |
+          set -euo pipefail
+          root="$(realpath "$RUNNER_TEMP")/prettybench-pointer-geometry"
+          test "$(go version)" = 'go version go1.26.3 linux/amd64'
+          go test -c -p=2 -mod=readonly -trimpath -tags=rg_prettybench_pointer_geometry -o "$root/source-geometry-test" ./internal/compiler
+          sha256sum "$root/source-geometry-test" >> "$root/provenance.txt"
+          test -z "$(git status --porcelain)"
+      - name: Checkout exact unchanged original public source
+        uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          repository: cespare/prettybench
+          ref: 6c871300d121abb90f1fc4f03b01f862e4b3c8f7
+          path: prettybench-original
+          fetch-depth: 1
+          persist-credentials: false
+      - name: Authenticate selected original module then measure offline local geometry only
+        shell: bash
+        run: |
+          set -euo pipefail
+          root="$(realpath "$RUNNER_TEMP")/prettybench-pointer-geometry"
+          python3 scripts/verify/qualify-unchanged-prettybench-pointer-geometry.py "$root/source-geometry-test" "$(realpath prettybench-original)" "$root/proof"
+          test -z "$(git diff --name-only HEAD)"
+          test -z "$(git diff --cached --name-only)"
+      - name: Retain exact source diagnostic and process evidence
+        if: always()
+        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f
+        with:
+          name: prettybench-pointer-geometry-${{ github.run_id }}-${{ github.run_attempt }}
+          retention-days: 14
+          if-no-files-found: error
+          path: |
+            ${{ runner.temp }}/prettybench-pointer-geometry/provenance.txt
+            ${{ runner.temp }}/prettybench-pointer-geometry/proof/evidence/*
