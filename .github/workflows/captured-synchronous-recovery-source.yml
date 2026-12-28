@@ -1,0 +1,46 @@
+name: Checked captured synchronous recovery source frontier
+on:
+  pull_request:
+    paths:
+      - '.github/workflows/captured-synchronous-recovery-source.yml'
+      - 'internal/compiler/typed_ir_captured_synchronous_recovery_frontier_test.go'
+permissions:
+  contents: read
+jobs:
+  neutral_source:
+    name: Optional / captured synchronous recovery exact source only
+    if: github.event.pull_request.head.repo.full_name == github.repository && github.head_ref == 'generic/captured-synchronous-recovery-source-frontier' && github.base_ref == 'generic/frozen-captured-recovery-source-base-0320065d'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          persist-credentials: false
+          fetch-depth: 2
+          ref: ${{ github.event.pull_request.head.sha }}
+      - uses: actions/setup-go@924ae3a1cded613372ab5595356fb5720e22ba16
+        with:
+          go-version: '1.26.3'
+          check-latest: false
+          cache: true
+          cache-dependency-path: go.mod
+      - name: Observe actual checked source and physical frame only
+        shell: bash
+        env:
+          PR_HEAD: ${{ github.event.pull_request.head.sha }}
+          PR_BASE: ${{ github.event.pull_request.base.sha }}
+        run: |
+          set -euo pipefail
+          [[ "$PR_HEAD" =~ ^[0-9a-f]{40}$ ]]
+          test "$PR_BASE" = 0320065d1f2e11c44a37fbae24a6bcc72b623f60
+          test "$(git rev-parse HEAD)" = "$PR_HEAD"
+          test "$(git rev-parse "${PR_HEAD}^")" = "$PR_BASE"
+          test "$(git rev-parse "${PR_BASE}^{tree}")" = b64370e739b537f038f3659386d8bb5a4bd864fc
+          test "$(git rev-list --count "$PR_BASE..$PR_HEAD")" = 1
+          expected="$(printf 'A\t%s\n' '.github/workflows/captured-synchronous-recovery-source.yml' 'internal/compiler/typed_ir_captured_synchronous_recovery_frontier_test.go')"
+          test "$(git diff --no-renames --name-status "$PR_BASE" "$PR_HEAD")" = "$expected"
+          test "$(git hash-object internal/compiler/typed_ir_captured_synchronous_recovery_frontier_test.go)" = 9c84344136e2caed5df1544447978152eb99db7d
+          echo "Exact checked source frontier head=$PR_HEAD parent=$PR_BASE tree=$(git rev-parse "${PR_HEAD}^{tree}")"
+          git ls-tree "$PR_HEAD" -- '.github/workflows/captured-synchronous-recovery-source.yml' 'internal/compiler/typed_ir_captured_synchronous_recovery_frontier_test.go'
+          test "$(go env GOVERSION)" = go1.26.3
+          go test ./internal/compiler -run '^TestTypedIRCapturedSynchronousRecoveryFrontier$' -count=1 -v
