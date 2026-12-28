@@ -171,6 +171,7 @@ func(s *typedIRFmtRecoveryPlan) sealBody(f *IRFunction,c typedIRFmtRecoveryCandi
         pointer,yes=typedIRFmtPointerFrameProof(p,f,source,pkg,s.planner.familyBindings)
         if !yes{return false}
     }
+    if !typedIRFmtRecoveryControlProof(p,f,pkg,s.planner.familyBindings,pointer){return false}
     scalarType:=func(id IRTypeID)bool{return id!=0&&int(id)<len(p.Types)&&typedIRFmtRecoveryScalar(p.Types[id].Go)}
     valueType:=func(id IRValueID)types.Type{
         if id==0||int(id)>=len(f.Values)||f.Values[id].ID!=id||!scalarType(f.Values[id].Type){return nil}

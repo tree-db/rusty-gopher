@@ -313,3 +313,78 @@ func TestTypedIRFmtPointerProjectedOperandsExactSourceAndPhysical(t *testing.T){
         if err==nil{t.Fatal("adjacent computed pointer marker operand borrowed a direct projection receipt")}
     }
 }
+
+
+// A separate genuine control witness. A nil receiver must skip the
+// faultable right operand of the checked OR and take the checked true
+// return. A scalar callback binds an ordinary local definition and
+// nested logical branch to its actual checked condition and arm exits.
+const typedIRFmtRecoveryControlFreshSource=`package main
+import "fmt"
+type Gate int
+func(g *Gate) String() string {
+ if g==nil || *g==0 {return "empty"}
+ if *g<0 {panic("bad")}
+ return "okay"
+}
+type Score int
+func(s Score) String() string {
+ x:=int(s)+1
+ if x==0 {panic("zero")}
+ if x>0 && x<4 {return "small"} else {return "large"}
+}
+func main(){
+ var absent *Gate
+ zero:=Gate(0); negative:=Gate(-1); positive:=Gate(2)
+ fmt.Println(absent,&zero,&negative,&positive,Score(-1),Score(1),Score(9))
+}
+`
+func TestTypedIRFmtRecoveryCheckedControlFreshNativeParity(t *testing.T){
+    const want="empty empty %!v(PANIC=String method: bad) okay %!v(PANIC=String method: zero) small large\n"
+    typedIRNumericProductionParityExactSourceFirst(t,"example.test/implicit-fmt-checked-control",func(*testing.T)string{return typedIRFmtRecoveryControlFreshSource},want,"")
+}
+func TestTypedIRFmtRecoveryCheckedControlPhysical(t *testing.T){
+    typedIRErrorsJoinRequireOrdinaryProfile(t,false)
+    p:=readableStraightActualSource(t,typedIRFmtRecoveryControlFreshSource)
+    q,stock,err:=typedIRErrorsJoinPrepareOrdinary(p)
+    if err!=nil||q==nil||stock==nil||!stock.matches(p,q)||verifyTypedIR(p)!=nil{t.Fatal("actual checked marker control source",err)}
+    plan,err:=prepareTypedIRFmtRecovery(p,q)
+    if err!=nil||plan==nil||len(plan.methods)!=2||len(plan.pointerMethods)!=1||len(plan.pointerTraps)!=2||len(plan.traps)!=4{
+        t.Fatal("different actual marker and control proof roster",err)
+    }
+    swapped,retargeted:=0,0
+    for key,sym:=range plan.methods{
+        f:=p.Function(sym);candidate:=q.fmtRecoveryCandidates[key]
+        check:=func()bool{
+            proof:=&typedIRFmtRecoveryPlan{program:p,planner:q,traps:map[typedIRRecoverSite]IRInstr{}}
+            return proof.sealBody(f,candidate)
+        }
+        var first IRValueID
+        for _,b:=range f.Blocks[1:]{
+            term:=b.Term
+            if term.Kind!=IRBranch{continue}
+            if len(term.Inputs)!=1||len(term.Targets)!=2||term.Targets[0]==term.Targets[1]{t.Fatal("different actual checked branch")}
+            if first==0{
+                first=term.Inputs[0]
+                copied:=term;copied.Targets=[]IRBlockID{term.Targets[1],term.Targets[0]}
+                f.Blocks[b.ID].Term=copied
+                ordinary:=verifyTypedIR(p);admitted:=check()
+                f.Blocks[b.ID].Term=term
+                if ordinary!=nil||admitted||verifyTypedIR(p)!=nil||!check(){t.Fatal("ordinary-valid copied true/false branch rejected at wrong scope",ordinary)}
+                swapped++
+                continue
+            }
+            // The first actual checked truth value dominates the later
+            // branch in each acyclic body (including the OR's join).
+            // Reuse its ordinary boolean SSA without changing edges.
+            if retargeted!=0||!strings.HasSuffix(candidate.dynamic.Go.String(),".Score"){continue}
+            if first==term.Inputs[0]||f.Values[first].Type!=f.Values[term.Inputs[0]].Type{continue}
+            copied:=term;copied.Inputs=[]IRValueID{first};f.Blocks[b.ID].Term=copied
+            ordinary:=verifyTypedIR(p);admitted:=check();f.Blocks[b.ID].Term=term
+            if ordinary!=nil||admitted||verifyTypedIR(p)!=nil||!check(){t.Fatal("ordinary-valid copied earlier boolean borrowed branch authority",ordinary)}
+            retargeted++
+        }
+    }
+    if swapped!=2||retargeted!=1{t.Fatal("different actual copied branch control census",swapped,retargeted)}
+    if err=emitTypedIR(p,q);err!=nil{t.Fatal("actual checked complete control marker emission",err)}
+}
