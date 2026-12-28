@@ -35,6 +35,17 @@ func (e irRustEmitter) memoryComparableExpr(id IRTypeID, left, right string) (st
 		}
 		return "(" + left + ").same(" + right + ")", nil
 	case IRTypeArray:
+		// Go has already evaluated both outer operand values. A checked
+		// zero-length array compares no elements, even though their type
+		// must be comparable. Avoid emitting an unreachable but still
+		// Rust-typechecked element expression into projected records.
+		if t.Len == 0 {
+			actual, ok := types.Unalias(e.p.Types[id].Go).Underlying().(*types.Array)
+			if !ok || actual.Len() != 0 || !e.memoryEqualityElement(t.Elem, actual.Elem()) {
+				return "", fmt.Errorf("typed memory: actual empty array equality shape differs")
+			}
+			return "true", nil
+		}
 		part, err := e.memoryComparableExpr(t.Elem, "a", "b")
 		if err != nil {
 			return "", err
