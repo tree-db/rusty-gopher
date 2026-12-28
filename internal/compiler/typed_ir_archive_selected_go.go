@@ -20,11 +20,25 @@ func typedIRArchiveVisibleGoMember(name string)bool{
         !strings.ContainsAny(name,"/\\\r\n\x00")
 }
 func typedIRArchiveSelectedGoInventory(dir string,row typedIRSelectedListPackage,archive *typedIRArchivedModuleSnapshot,prefix string)(map[string][]byte,error){
+    return typedIRArchiveSelectedGoInventoryWithIgnoredAssembly(dir,row,archive,prefix,nil)
+}
+func typedIRArchiveSelectedGoInventoryWithIgnoredAssembly(dir string,row typedIRSelectedListPackage,archive *typedIRArchivedModuleSnapshot,prefix string,ordinary *typedIRGoEnvironment)(map[string][]byte,error){
     if archive==nil{return nil,fmt.Errorf("missing authenticated selected archive source inventory")}
     // This preflight scans every authenticated member, including those
     // outside this selected package. Charge before any traversal so a
     // continuing diagnostic cannot rescan after exhausting shared work.
-    if err:=archive.work.spend("extracted path work",int64(len(archive.members)));err!=nil{return nil,err}
+    cost:=int64(len(archive.members))
+    if ordinary!=nil{
+        if len(row.IgnoredOtherFiles)>len(archive.members){return nil,fmt.Errorf("invalid selected archived package metadata: %s: excessive ignored other roster",row.ImportPath)}
+        cost+=int64(len(row.IgnoredOtherFiles))
+    }
+    if err:=archive.work.spend("extracted path work",cost);err!=nil{return nil,err}
+    var ignored map[string]bool
+    if ordinary!=nil{
+        var err error
+        ignored,err=typedIRArchiveIgnoredAssemblyRoster(ordinary,row,archive,prefix)
+        if err!=nil{return nil,err}
+    }
     selected,err:=typedIRStockInventoryNames(dir,row.GoFiles,false)
     compiled,compileErr:=typedIRStockInventoryNames(dir,row.CompiledGoFiles,true)
     if err!=nil||compileErr!=nil||len(selected)==0||!slices.Equal(selected,compiled){
@@ -54,10 +68,17 @@ func typedIRArchiveSelectedGoInventory(dir string,row typedIRSelectedListPackage
             classified[name]=true
         }
     }
+    firstUnrepresentedAssembly:=""
     for key:=range archive.members{
         name,ok:=strings.CutPrefix(key,prefix)
-        if !ok||path.Base(name)!=name||!typedIRArchiveVisibleGoMember(name)||strings.HasSuffix(name,"_test.go"){continue}
+        if !ok||path.Base(name)!=name{continue}
+        if ordinary!=nil&&typedIRArchiveVisibleAssemblyMember(name)&&!ignored[name]&&
+            (firstUnrepresentedAssembly==""||name<firstUnrepresentedAssembly){firstUnrepresentedAssembly=name}
+        if !typedIRArchiveVisibleGoMember(name)||strings.HasSuffix(name,"_test.go"){continue}
         if !classified[name]{return nil,fmt.Errorf("unrepresented archived production Go source member: %s",name)}
+    }
+    if firstUnrepresentedAssembly!=""{
+        return nil,fmt.Errorf("invalid selected archived package metadata: %s: unrepresented archived assembly member %q",row.ImportPath,firstUnrepresentedAssembly)
     }
     return files,nil
 }
