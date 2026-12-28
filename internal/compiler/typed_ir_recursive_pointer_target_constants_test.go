@@ -26,16 +26,30 @@ func main(){
   {"target",positive,true},
   {"dot-target",strings.ReplaceAll(strings.Replace(positive,"r \"runtime\"",". \"runtime\"",1),"r.GO","GO"),true},
   {"foreign-stock",strings.Replace(strings.Replace(positive,"import r \"runtime\"","import r \"runtime\"\nimport \"fmt\"",1),"println(","fmt.Println(",1),false},
-  {"runtime-call",strings.Replace(positive,"println(","r.Gosched();println(",1),false},
+  {"runtime-call",strings.Replace(strings.Replace(positive,"func main(){","func worker(){}\nfunc main(){",1),"println(","go worker();r.Gosched();println(",1),false},
  }{t.Run(row.name,func(t *testing.T){
   p:=readableStraightActualSource(t,row.src)
   q,stock,err:=typedIRErrorsJoinPrepareOrdinary(p)
   if err!=nil{
-   if row.accept{t.Fatal("actual target constant source preparation",err)}
+   if row.accept||row.name=="runtime-call"{t.Fatal("actual target constant or scheduler source preparation",err)}
    t.Logf("adjacent checked preparation refusal: %v",err);return
   }
   if q==nil||stock==nil||!stock.matches(p,q)||verifyTypedIR(p)!=nil{t.Fatal("different actual prepared recursive pointer graph")}
   b:=q.familyBindings
+  if row.name=="runtime-call"{
+   target:=stock.runtimeTarget
+   f:=readableStraightActualFunction(t,p,"main")
+   source:=p.SourcePackage(f.Package)
+   if source==nil||target==nil||target.scheduler==nil||len(target.schedulerCalls)!=1||target.revalidate(p,p.StockProfile)!=nil{t.Fatal("missing actual canonical scheduler preparation")}
+   receipt,ok:=target.owners[source.Type]
+   if !ok||receipt.imports!=1||receipt.goarch!=1||receipt.goos!=1||receipt.gosched!=1{t.Fatal("different actual scheduler owner census",receipt)}
+   scheduler,workers:=0,0
+   for _,block:=range f.Blocks[1:]{for _,op:=range block.Instrs{
+    if op.Op==IRGo{workers++}
+    if target.schedulerSymbol(op.Symbol){if err:=target.checkSchedulerCall(f,op);err!=nil{t.Fatal("different actual canonical scheduler call",err)};scheduler++}
+   }}
+   if scheduler!=1||workers!=1{t.Fatal("different actual scheduler call/worker roster",scheduler,workers)}
+  }
   plan,err:=prepareTypedIRRecursivePointers(p,nil,nil,false,b,q)
   if !row.accept{
    if err==nil||plan!=nil{t.Fatal("other actual source import acquired recursive pointer ownership")}
