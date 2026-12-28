@@ -1,0 +1,175 @@
+package compiler
+
+import(
+    "encoding/json"
+    "go/ast"
+    "go/token"
+    "go/types"
+    "os"
+    "path/filepath"
+    "runtime"
+    "strings"
+    "testing"
+)
+func TestTypedIRArchiveRootCutLoopPhysicalIdentity(t *testing.T){
+    const source=`package main
+func probe(n int)int {
+    lo:=0
+    hi:=n
+    for lo<hi{
+        mid:=lo+1
+        if mid < hi {lo=mid;continue}
+        hi=mid
+    }
+    return lo
+}
+func main(){println(probe(4))}
+`
+    p:=diagnosticCheckedCommand(t,source)
+    b,e:=prepareTypedIRReachableFunctions(p);if e!=nil{t.Fatal(e)}
+    if e=lowerTypedIRInstances(p,b);e!=nil{t.Fatal(e)}
+    if e=verifyTypedIR(p);e!=nil{t.Fatal(e)}
+    var f *IRFunction
+    for _,candidate:=range p.Functions{if p.Symbols[candidate.Symbol].Name=="probe"{if f!=nil{t.Fatal("different unique checked frame")};f=candidate}}
+    if f==nil||f.Body==nil{t.Fatal("missing actual verified source frame")}
+    info:=p.SourcePackage(f.Package).Info
+    locals:=map[*types.Var]bool{}
+    ast.Inspect(f.Decl,func(n ast.Node)bool{
+        if id,ok:=n.(*ast.Ident);ok{if v,ok:=info.Defs[id].(*types.Var);ok{locals[v]=true}}
+        return true
+    })
+    plan,e:=typedIRArchiveRootCutLoopSourceFor(f.Body,info,locals);if e!=nil||plan==nil{t.Fatal("actual source loop refused",e)}
+    prove:=func()(*typedIRArchiveRootCutLoopReceipt,error){
+        points:=map[IRValueID]typedIRArchiveRootCutProducer{}
+        for _,block:=range f.Blocks[1:]{for at,op:=range block.Instrs{for _,id:=range op.Results{points[id]=typedIRArchiveRootCutProducer{op:op,block:block.ID,index:at}}}}
+        return plan.physical(p,f,info,points,nil,&typedIRArchiveFocusBudget{})
+    }
+    got,e:=prove()
+    if e!=nil||got==nil||len(got.ContinueRows)!=1||len(got.Stores)!=4||got.Comparison!="<"||len(got.Operands)!=2{t.Fatal("actual source/CFG loop proof refused",e)}
+    check:=func(change,restore func()){
+        t.Helper();change();v:=verifyTypedIR(p);_,e:=prove();restore()
+        if v!=nil||e==nil||verifyTypedIR(p)!=nil{t.Fatal("verifier-valid loop adversary retained source authority",v,e)}
+        if _,e=prove();e!=nil{t.Fatal("restored loop proof refused",e)}
+    }
+    cond:=&f.Blocks[got.Header].Term
+    old:=append([]IRBlockID(nil),cond.Targets...)
+    check(func(){cond.Targets=[]IRBlockID{old[1],old[0]}},func(){cond.Targets=old})
+    var predicate *IRInstr
+    for j:=range f.Blocks[got.Header].Instrs{r:=&f.Blocks[got.Header].Instrs[j];if len(r.Results)==1&&r.Results[0]==got.Predicate{predicate=r}}
+    if predicate==nil||predicate.Token!=token.LSS{t.Fatal("missing exact comparison producer")}
+    check(func(){predicate.Token=token.GTR},func(){predicate.Token=token.LSS})
+    before:=append([]IRValueID(nil),predicate.Inputs...)
+    check(func(){predicate.Inputs=[]IRValueID{before[1],before[0]}},func(){predicate.Inputs=before})
+    next:=&f.Blocks[got.ContinueRows[0].Block].Term
+    beforeTargets:=append([]IRBlockID(nil),next.Targets...)
+    check(func(){next.Targets=[]IRBlockID{got.Header}},func(){next.Targets=beforeTargets})
+}
+
+func TestTypedIRArchiveRootCutDirectTupleReturnPhysicalIdentity(t *testing.T){
+    const source=`package main
+func pair(a,b int)(int,int,error){return a,b,nil}
+func probe(x int)(int,int,error){return pair(x,x+1)}
+func main(){_,_,_=probe(1)}
+`
+    p:=diagnosticCheckedCommand(t,source)
+    b,e:=prepareTypedIRReachableFunctions(p);if e!=nil{t.Fatal(e)}
+    if e=lowerTypedIRInstances(p,b);e!=nil{t.Fatal(e)}
+    if e=verifyTypedIR(p);e!=nil{t.Fatal(e)}
+    var f *IRFunction
+    for _,frame:=range p.Functions{if p.Symbols[frame.Symbol].Name=="probe"{if f!=nil{t.Fatal("different unique actual root")};f=frame}}
+    if f==nil||f.Decl==nil||f.Body==nil{t.Fatal("missing checked direct tuple frame")}
+    info:=p.SourcePackage(f.Package).Info
+    var call *ast.CallExpr
+    ast.Inspect(f.Body,func(n ast.Node)bool{if x,ok:=n.(*ast.CallExpr);ok{if call!=nil{t.Fatal("different unique actual source call")};call=x};return true})
+    if call==nil{t.Fatal("missing actual checked tuple call")}
+    root,ok:=info.Defs[f.Decl.Name].(*types.Func);if !ok{t.Fatal("missing checked root")}
+    target,ok:=info.Uses[call.Fun.(*ast.Ident)].(*types.Func);if !ok{t.Fatal("missing checked cut")}
+    sp:=p.SpanNode(call)
+    plan:=&typedIRArchiveFocusRootCutPlan{root:&typedIRArchiveFocusDecl{origin:root,decl:f.Decl},
+        calls:map[*ast.CallExpr]typedIRArchiveRootCutCall{call:{call:call,target:&typedIRArchiveFocusDecl{origin:target}}}}
+    var physical *IRBlock
+    var row typedIRArchiveRootCutIRCallRow
+    for j:=1;j<len(f.Blocks);j++{block:=&f.Blocks[j];for at,op:=range block.Instrs{
+        if op.Op==IRCall&&op.Span==sp&&op.Symbol!=0&&p.Symbols[op.Symbol].Object==target{
+            if physical!=nil{t.Fatal("different unique actual tuple call")}
+            physical=block;row=typedIRArchiveRootCutIRCallRow{Site:typedIRArchiveDiagnosticSourceCall{Start:sp.Start,End:sp.End},
+                Symbol:op.Symbol,Instance:op.Instance,Block:block.ID,Instruction:at,Results:append([]IRValueID(nil),op.Results...)}
+        }
+    }}
+    if physical==nil||len(row.Results)!=3||len(physical.Term.Inputs)!=3{t.Fatal("missing actual direct tuple return")}
+    prove:=func()bool{rows,e:=typedIRArchiveRootCutTupleReturns(p,f,plan,[]typedIRArchiveRootCutIRCallRow{row},&typedIRArchiveFocusBudget{});return e==nil&&len(rows)==1}
+    if !prove(){t.Fatal("actual checked direct return refused")}
+    before:=append([]IRValueID(nil),physical.Term.Inputs...)
+    for _,copy:=range [][]IRValueID{{before[1],before[0],before[2]},{before[0],before[0],before[2]}}{
+        physical.Term.Inputs=copy;verified,accepted:=verifyTypedIR(p),prove()
+        physical.Term.Inputs=before
+        if verified!=nil||accepted||!prove()||verifyTypedIR(p)!=nil{t.Fatal("verifier-valid tuple operand swap/duplicate survived exact return",verified)}
+    }
+}
+func TestTypedIRArchiveRootCutConditionOnlyLoopSource(t *testing.T){
+    if runtime.Version()!="go1.26.3"||runtime.GOOS!="linux"||runtime.GOARCH!="amd64"{t.Skip("requires pinned Linux archive source selection")}
+    archiveTestProfile(t)
+    const source=`package base
+import "errors"
+var ErrBroken=errors.New("bad")
+type Cursor struct{}
+func(c *Cursor) pair(a,b int)(int,int,error){return a,b,nil}
+func(c *Cursor) Probe(n int)(int,int,error){
+    if n<0{return 0,0,ErrBroken}
+    lo:=0
+    hi:=n
+    for lo<hi{
+        mid:=lo+1
+        if mid<hi{lo=mid;continue}
+        hi=mid
+    }
+    return c.pair(lo,hi)
+}
+`
+    for _,row:=range []struct{name,source string;pass bool}{
+        {"condition-only",source,true},
+        {"has-post",strings.Replace(source,"for lo<hi{","for ;lo<hi;lo++{",1),false},
+        {"break",strings.Replace(source,"continue","break",1),false},
+        {"labeled",strings.Replace(strings.Replace(source,"for lo<hi{","again: for lo<hi{",1),"continue","continue again",1),false},
+        {"same-object",strings.Replace(source,"for lo<hi{","for lo<lo{",1),false},
+        {"compound-update",strings.Replace(source,"lo=mid","lo+=mid",1),false},
+    }{t.Run(row.name,func(t *testing.T){
+        app:=archiveTestMakeFixture(t,archiveTestVariation{base:row.source,
+            middle:"package middle\nimport \"example.test/base\"\nfunc Value(){var c base.Cursor;_,_,_=c.Probe(4)}\n",
+            main:"package main\nimport \"example.test/middle\"\nfunc main(){middle.Value()}\n"})
+        work,e:=filepath.EvalSymlinks(t.TempDir());if e!=nil{t.Fatal(e)}
+        out,diagnostics:=filepath.Join(work,"generated"),filepath.Join(work,"proof.json")
+        const root="go.method/v1:example.test/base#Cursor.Probe"
+        args:=[]string{"go2rust","translate","--backend","typed-ir","--source",app,"--package",".","--tests","omit","--postprocess","none","--out",out,
+            "--diagnostics",diagnostics,"--diagnostic-scope","selected","--archive-source-module-limit","24","--archive-admission-census-only",
+            "--archive-admission-focus",root,"--archive-admission-focus-cut-local-ir","--archive-admission-focus-cut-fragment"}
+        oldArgs:=os.Args;defer func(){os.Args=oldArgs}();os.Args=args
+        log,e:=os.Create(filepath.Join(work,"stderr"));if e!=nil{t.Fatal(e)}
+        oldStderr:=os.Stderr;got:=0
+        func(){os.Stderr=log;defer func(){os.Stderr=oldStderr}();got=Run()}()
+        if e=log.Close();e!=nil{t.Fatal(e)}
+        raw,e:=os.ReadFile(filepath.Join(work,"stderr"));if e!=nil{t.Fatal(e)}
+        var reject Reject
+        if got!=2||json.Unmarshal(raw,&reject)!=nil||reject.Code!="typed-ir-source"{t.Fatalf("different private source loop stop %d %s",got,raw)}
+        if _,e=os.Lstat(out);!os.IsNotExist(e){t.Fatal("private loop emitted ordinary project")}
+        raw,e=os.ReadFile(diagnostics);if e!=nil{t.Fatal(e)}
+        var report typedIRDiagnosticReport
+        if e=json.Unmarshal(raw,&report);e!=nil{t.Fatal(e)}
+        admission:=report.ArchiveAdmission
+        if admission==nil||!admission.Complete||admission.TypecheckStarted||!admission.DiagnosticCensusOnly||
+            report.Stage!="source"||report.GraphState!="not_built"||len(report.Functions)!=0||len(report.OverrideCandidates)!=0{t.Fatal("private loop acquired ordinary graph authority")}
+        checked:=admission.DiagnosticCheckedSource
+        if checked==nil||!checked.Complete||checked.FocusedSourceCalls==nil||!checked.FocusedSourceCalls.CompleteRootCutCensus{t.Fatal("missing checked loop root")}
+        ir:=checked.FocusedSourceCalls.RootCutLocalIR
+        if ir==nil||ir.StartupExpanded||ir.EmissionAuthority||ir.ProviderAuthority{t.Fatal("private loop scope drift")}
+        if !row.pass{
+            if ir.Status!="refused"||ir.LoopControl!=nil||len(ir.TupleReturns)!=0||ir.Fragment!=nil{t.Fatal("unsupported source acquired physical loop receipt")}
+            return
+        }
+        if ir.Status!="local_ir_checked"||ir.LoopControl==nil||len(ir.LoopControl.Stores)!=4||len(ir.LoopControl.ContinueRows)!=1||
+            len(ir.TupleReturns)!=1||len(ir.TupleReturns[0].Results)!=3||len(ir.ErrorReads)!=1||len(ir.Calls)!=1||
+            ir.Fragment==nil||ir.Fragment.Status!="refused"||!strings.Contains(ir.Fragment.Failure,"condition-only loop observations are private structural IR only"){
+            t.Fatalf("different actual structural loop source/IR: %+v",ir)
+        }
+    })}
+}

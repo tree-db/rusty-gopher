@@ -40,6 +40,7 @@ type typedIRArchiveFocusRootCutPlan struct{
     readIndexes map[*ast.IndexExpr]bool
     errorReads map[*ast.SelectorExpr]typedIRArchiveRootCutErrorSource
     sameOwnerErrors map[*ast.Ident]typedIRArchiveRootCutErrorSource // direct returned canonical error, structural only
+    loop *typedIRArchiveRootCutLoopSource // checked condition-only loop, structural only
     descriptor *typedIRArchiveRootDescriptorSource // explicit operation-checked no-cut descriptor only
 }
 
@@ -152,7 +153,7 @@ func typedIRArchiveFocusRootCutSource(l *typedIRLoader,entries map[string]*typed
         if n==nil||problem!=""{return problem==""}
         if x,ok:=n.(ast.Expr);ok{if tv,exists:=info.Types[x];exists&&tv.Type!=nil{typesToCheck=append(typesToCheck,tv.Type)}}
         switch x:=n.(type){
-        case *ast.FuncLit,*ast.GoStmt,*ast.DeferStmt,*ast.SendStmt,*ast.SelectStmt,*ast.RangeStmt,*ast.ForStmt,*ast.TypeSwitchStmt,*ast.SwitchStmt:
+        case *ast.FuncLit,*ast.GoStmt,*ast.DeferStmt,*ast.SendStmt,*ast.SelectStmt,*ast.RangeStmt,*ast.TypeSwitchStmt,*ast.SwitchStmt:
             problem="unproved root source control or callback";return false
         case *ast.Ident:
             if v,ok:=info.Defs[x].(*types.Var);ok&&v!=nil&&x.Name!="_"{
@@ -220,6 +221,8 @@ func typedIRArchiveFocusRootCutSource(l *typedIRLoader,entries map[string]*typed
         return problem==""
     })
     if problem!=""||len(matched)!=len(sites)||len(usedCuts)!=len(plan.targets){if problem==""{problem="incomplete exact root source call census"};return fail(problem)}
+    plan.loop,e=typedIRArchiveRootCutLoopSourceFor(root.decl.Body,info,locals)
+    if e!=nil{return fail(e.Error())}
     if plan.alias!=nil{
         sel,ok:=ast.Unparen(plan.alias.index.X).(*ast.SelectorExpr)
         fs:=plan.fields[sel]
@@ -497,6 +500,8 @@ type typedIRArchiveRootCutIRReport struct{
     ReadIndexes []typedIRArchiveRootCutReadIndexRow `json:"read_indexes,omitempty"`
     ErrorReads []typedIRArchiveRootCutErrorReadRow `json:"error_reads,omitempty"`
     ReceiverDescriptor *typedIRArchiveRootDescriptorReport `json:"receiver_descriptor,omitempty"`
+    LoopControl *typedIRArchiveRootCutLoopReceipt `json:"loop_control,omitempty"`
+    TupleReturns []typedIRArchiveRootCutTupleReturnReceipt `json:"tuple_returns,omitempty"`
     FormalRows []typedIRArchiveLocalIRFormal `json:"formal_rows"`
     ValueRows []typedIRArchiveLocalIRValue `json:"value_rows"`
     PlaceRows []typedIRArchiveLocalIRPlace `json:"place_rows"`
@@ -784,6 +789,12 @@ func(s *typedIRArchiveFocusRootCutPlan) verifiedIR(p *IRProgram,b *typedIRInstan
     if s.descriptor!=nil{
         proof,e:=s.descriptor.physical(p,f,points,verifiedFields,budget)
         if e!=nil{return fail(e.Error())};out.ReceiverDescriptor=proof
+    }
+    if s.loop!=nil{
+        loop,e:=s.loop.physical(p,f,s.root.owner.Info,points,verifiedFields,budget)
+        if e!=nil{return fail(e.Error())};out.LoopControl=loop
+        tuples,e:=typedIRArchiveRootCutTupleReturns(p,f,s,out.Calls,budget)
+        if e!=nil{return fail(e.Error())};out.TupleReturns=tuples
     }
     // Retain actual typed physical rows for the next source emitter;
     // the receipt is not an executable program or a normalized AST.

@@ -475,6 +475,7 @@ func typedIREmitFocusedRootCutFragment(l *typedIRLoader,entries map[string]*type
         p.StockProfile!=nil||len(p.StockPaths)!=0||f.Receiver==0||len(f.Captures)!=0||len(f.CapturedCells)!=0||
         local.Instructions<=0||local.Blocks!=len(f.Blocks)-1||local.Places!=len(f.Places)-1||local.Values!=len(f.Values)-1{return fail("exact actual verified non-startup root")}
     if err:=verifyTypedIRFunction(p,f);err!=nil{return nil,err}
+    if plan.loop!=nil{return fail("condition-only loop observations are private structural IR only; emission requires independent admission")}
     if len(plan.sameOwnerErrors)!=0{return fail("same-owner error observations are private structural IR only; emission requires independent admission")}
     var namedErrorResult *typedIRFocusedRootCutNamedErrorResult
     extended:=len(plan.readIndexes)!=0||len(plan.errorReads)!=0||len(f.Results)!=0
