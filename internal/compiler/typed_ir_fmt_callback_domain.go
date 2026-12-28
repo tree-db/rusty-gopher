@@ -10,7 +10,8 @@ import (
 // Go fmt catches panics from implicit Error and Stringer calls and
 // formats a diagnostic instead of propagating the failure. Keep the
 // existing total-return path, or register a provisional scalar value
-// callback for the separate final marker/effect proof. Aggregate child
+// callback for the separate final marker/effect proof, or a checked total
+// local helper closure without any catcher. Aggregate child
 // callbacks and ordinary explicit dispatch retain their prior contract.
 func(d *typedIRFmtDomain) proveFormatterCallback(actual *typedIRDynamicType,recovery ...bool)error{
     if actual==nil{return fmt.Errorf("missing native fmt callback type")}
@@ -41,7 +42,7 @@ func(d *typedIRFmtDomain) proveFormatterCallback(actual *typedIRDynamicType,reco
         return fmt.Errorf("typed-ir native fmt possibly nil dynamic pointer method receiver %s is not yet proved",actual.Go)
     }
     if !typedIRTotalStringMethod(d.q.program,selected.Method){
-        if len(recovery)==1&&recovery[0]&&d.recordFormatterRecovery(actual,selected){return nil}
+        if len(recovery)==1&&recovery[0]&&(d.recordFormatterTotal(actual,selected)||d.recordFormatterRecovery(actual,selected)){return nil}
         return fmt.Errorf("typed-ir native fmt implicit callback %s may need the unimplemented Go fmt recovery boundary",selected.Method.FullName())
     }
     return nil
