@@ -1,0 +1,133 @@
+// Bounded independent lexical object roster for the pinned actual
+// original processRange subtree. This is a fresh source parser only,
+// never the original compiler, database, writer or application.
+package main
+import(
+ "bytes"
+ "crypto/sha256"
+ "encoding/hex"
+ "encoding/json"
+ "go/ast"
+ "go/parser"
+ "go/token"
+ "os"
+ "strconv"
+)
+const rootStart=7003
+const rootEnd=57885
+const selectedStart=36061
+type span struct{Start int `json:"go_start"`; End int `json:"go_end"`; SHA string `json:"sha256"`}
+type literal struct{ID int `json:"id"`;Parent int `json:"parent"`;Source span `json:"source"`}
+type use struct{Name string `json:"name"`;Owner int `json:"owner_literal"`;Literal int `json:"literal"`;Definition span `json:"definition"`;Source span `json:"source"`}
+func need(ok bool,reason string){if !ok{panic(reason)}}
+func sha(raw []byte)string{h:=sha256.Sum256(raw);return hex.EncodeToString(h[:])}
+func main(){
+ need(len(os.Args)==3,"expected two exact source files")
+ raw,err:=os.ReadFile(os.Args[1]);need(err==nil&&len(raw)>rootEnd&&len(raw)<=1<<20&&sha(raw)=="53b8c3980d74075abb3b5715df64af69244ccaa95e4a031d6617ca60b5cc2ef8","different pinned original root source")
+ treeRaw,err:=os.ReadFile(os.Args[2]);need(err==nil&&len(treeRaw)==85713&&sha(treeRaw)=="ea6b6690eb6969d6dc8e35c9ef2229cafb3a520bdb84e02781983af6f4c0a097","different exact original tree type source")
+ tfset:=token.NewFileSet()
+ treeFile,err:=parser.ParseFile(tfset,os.Args[2],treeRaw,parser.AllErrors);need(err==nil&&treeFile.Name.Name=="tree","different actual imported tree source")
+ treeRecord:=0
+ for _,n:=range treeFile.Decls{g,ok:=n.(*ast.GenDecl);if !ok||g.Tok!=token.TYPE{continue};for _,s:=range g.Specs{
+  t,ok:=s.(*ast.TypeSpec);if !ok||t.Name.Name!="LeafLogPageReadState"{continue}
+  st,ok:=t.Type.(*ast.StructType);need(ok&&!t.Assign.IsValid()&&len(st.Fields.List)==3,"different original imported record shape")
+  names:=[]string{"RecordChecksumVerified","CacheEntryPresent","PageChecksumVerified"}
+  for i,f:=range st.Fields.List{id,ok:=f.Type.(*ast.Ident);need(ok&&id.Name=="bool"&&len(f.Names)==1&&f.Names[0].Name==names[i],"different original imported record field")}
+  treeRecord++
+ }}
+ need(treeRecord==1,"missing unique actual imported type")
+ fs:=token.NewFileSet()
+ // Parser object resolution is deliberately enabled, unlike the
+ // original compiler's separate go/types checked capture objects.
+ file,err:=parser.ParseFile(fs,os.Args[1],raw,parser.AllErrors);need(err==nil&&file.Name.Name=="db","different actual root AST")
+ tf:=fs.File(file.Pos());need(tf!=nil&&tf.Size()==len(raw),"different physical root token file")
+ extent:=func(n ast.Node)span{need(n!=nil&&n.Pos().IsValid()&&n.End()>n.Pos()&&fs.File(n.Pos())==tf&&fs.File(n.End())==tf,"different physical lexical span");a,b:=tf.Offset(n.Pos()),tf.Offset(n.End());need(a>=0&&a<b&&b<=len(raw),"different lexical byte extent");return span{a,b,sha(raw[a:b])}}
+ var root *ast.FuncDecl
+ for _,n:=range file.Decls{f,ok:=n.(*ast.FuncDecl);if !ok||f.Name.Name!="maintenanceReachabilityScan"{continue};need(root==nil&&f.Recv!=nil&&len(f.Recv.List)==1,"different exact root receiver");star,ok:=f.Recv.List[0].Type.(*ast.StarExpr);need(ok,"different original root pointer receiver");id,ok:=star.X.(*ast.Ident);need(ok&&id.Name=="DB","different exact root owner");s:=extent(f);need(s.Start==rootStart&&s.End==rootEnd,"different actual enclosing root extent");root=f}
+ need(root!=nil,"missing exact original root method")
+ treeImport:=0
+ for _,imp:=range file.Imports{path,e:=strconv.Unquote(imp.Path.Value);need(e==nil,"different import path");if path=="treedb.dev/internal/tree"{need(imp.Name==nil,"different original tree qualifier");treeImport++}}
+ need(treeImport==1,"missing unique actual tree import")
+ parents:=map[ast.Node]ast.Node{}
+ owners:=map[ast.Node]int{}
+ literals:=[]literal{}
+ stack:=[]ast.Node{}
+ path:=[]int{}
+ selected:=0
+ count:=0
+ current:=func()int{if len(path)==0{return 0};return path[len(path)-1]}
+ ast.Inspect(root,func(n ast.Node)bool{
+  if n==nil{need(len(stack)>0,"different lexical ancestry");if _,ok:=stack[len(stack)-1].(*ast.FuncLit);ok{path=path[:len(path)-1]};stack=stack[:len(stack)-1];return true}
+  count++;need(count<=200000,"bounded original lexical AST")
+  if len(stack)>0{parents[n]=stack[len(stack)-1]}
+  stack=append(stack,n)
+  if _,ok:=n.(*ast.TypeSwitchStmt);ok{panic("unproved independent implicit type-switch local")}
+  if f,ok:=n.(*ast.FuncLit);ok{
+   s:=extent(f);id:=len(literals)+1;need(id<=128,"bounded actual closure roster")
+   literals=append(literals,literal{id,current(),s});path=append(path,id)
+   if s.Start==selectedStart{need(selected==0,"ambiguous selected lexical root");selected=id}
+  }
+  owners[n]=current()
+  return true
+ })
+ need(len(stack)==0&&len(path)==0&&len(literals)==21&&selected==14&&literals[13].Parent==11,"different actual selected closure ancestry")
+ ancestor:=func(a,b int)bool{for b!=0{if a==b{return true};b=literals[b-1].Parent};return a==0}
+ type definition struct{ID *ast.Ident;Owner int;Span span}
+ defs:=map[*ast.Object]definition{}
+ names:=map[string]bool{}
+ isStructField:=func(id *ast.Ident)bool{
+  f,ok:=parents[id].(*ast.Field);if !ok{return false}
+  list,ok:=parents[f].(*ast.FieldList);if !ok{return false}
+  _,ok=parents[list].(*ast.StructType);return ok
+ }
+ ast.Inspect(root,func(n ast.Node)bool{
+  id,ok:=n.(*ast.Ident);if !ok||id.Name=="_"||id.Obj==nil||id.Obj.Kind!=ast.Var||id.Obj.Pos()!=id.Pos()||isStructField(id){return true}
+  need(defs[id.Obj].ID==nil&&len(defs)<8192,"different bounded independent variable definition")
+  defs[id.Obj]=definition{id,owners[id],extent(id)};names[id.Name]=true
+  return true
+ })
+ // Field keys of actual typed record composites are not ordinary
+ // variable evaluations. This exact actual selected source has only
+ // one local named record and one source-authenticated imported named
+ // record in keyed composite literals; any other key geometry refuses.
+ skipKey:=func(id *ast.Ident)bool{
+  kv,ok:=parents[id].(*ast.KeyValueExpr);if !ok||kv.Key!=id{return false}
+  comp,ok:=parents[kv].(*ast.CompositeLit);need(ok,"different keyed composite owner")
+  switch t:=comp.Type.(type){
+  case *ast.Ident:
+   need(t.Name=="scannedPtr"&&t.Obj!=nil&&t.Obj.Kind==ast.Typ,"unproved selected local composite key type")
+   decl,ok:=t.Obj.Decl.(*ast.TypeSpec);need(ok&&decl.Name.Obj==t.Obj,"different actual local record type")
+   structure,ok:=decl.Type.(*ast.StructType);need(ok,"different actual local struct composite")
+   found:=false;for _,f:=range structure.Fields.List{for _,field:=range f.Names{if field.Name==id.Name{found=true}}}
+   need(found,"different actual local record field key")
+  case *ast.SelectorExpr:
+   x,ok:=t.X.(*ast.Ident);need(ok&&x.Name=="tree"&&t.Sel.Name=="LeafLogPageReadState"&&id.Name=="RecordChecksumVerified","unproved selected imported record field key")
+  default:panic("unproved keyed selected composite")
+  }
+  return true
+ }
+ rows:=[]use{};seen:=map[[2]int]bool{};captured:=map[*ast.Object]bool{}
+ ast.Inspect(root,func(n ast.Node)bool{
+  id,ok:=n.(*ast.Ident);if !ok||id.Name=="_"||!ancestor(selected,owners[id]){return true}
+  if sel,ok:=parents[id].(*ast.SelectorExpr);ok&&sel.Sel==id{return true}
+  if skipKey(id)||isStructField(id){return true}
+  if id.Obj==nil{need(!names[id.Name],"unresolved source identifier could refer to an actual local");return true}
+  if id.Obj.Kind!=ast.Var{return true}
+  def,ok:=defs[id.Obj]
+  if !ok{
+   // Package-level variables are not lexical captures; an unresolved
+   // intra-root variable origin, however, must never be guessed.
+   pos:=id.Obj.Pos();need(pos.IsValid()&&(pos<root.Pos()||pos>=root.End()),"different independent local source object definition")
+   return true
+  }
+  if def.ID==id||def.Owner==owners[id]{return true}
+  need(ancestor(def.Owner,owners[id]),"different independent capture lexical ancestry")
+  sp:=extent(id);key:=[2]int{sp.Start,sp.End};need(!seen[key]&&bytes.Equal(raw[sp.Start:sp.End],[]byte(def.ID.Name))&&id.Name==def.ID.Name,"different independent actual capture use")
+  seen[key]=true;captured[id.Obj]=true
+  rows=append(rows,use{id.Name,def.Owner,owners[id],def.Span,sp})
+  return true
+ })
+ need(len(rows)==75&&len(captured)==18,"different independent actual original capture-use roster")
+ out:=struct{Root span `json:"root"`;Selected int `json:"selected"`;Literals []literal `json:"literals"`;Uses []use `json:"uses"`;Captured int `json:"captured"`}{extent(root),selected,literals,rows,len(captured)}
+ enc:=json.NewEncoder(os.Stdout);enc.SetEscapeHTML(false);need(enc.Encode(out)==nil,"different bounded lexical roster output")
+}

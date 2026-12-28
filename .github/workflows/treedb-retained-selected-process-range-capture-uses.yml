@@ -1,0 +1,101 @@
+name: Retained original processRange independent capture-use roster
+on:
+  pull_request:
+    paths:
+      - '.github/workflows/treedb-retained-selected-process-range-capture-uses.yml'
+      - 'scripts/verify/inspect-retained-selected-process-range-capture-uses.py'
+      - 'testdata/typed_ir/treedb_process_range_independent_capture_use_parser.go.txt'
+permissions:
+  contents: read
+  actions: read
+concurrency:
+  group: retained-selected-process-range-capture-uses-${{ github.event.pull_request.number }}
+  cancel-in-progress: false
+jobs:
+  retained-original-process-range-capture-uses:
+    name: Optional / retained original processRange exact independent capture-use roster (source parser only)
+    if: ${{ github.head_ref == 'generic/treedb-retained-selected-process-range-capture-uses' && github.base_ref == 'generic/frozen-retained-parent-capture-uses-base-b1235742' && github.event.pull_request.head.repo.full_name == github.repository }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          persist-credentials: false
+          fetch-depth: 2
+      - name: Authenticate only exact retained proof source changes
+        shell: bash
+        env:
+          EVENT_HEAD: ${{ github.event.pull_request.head.sha }}
+        run: |
+          set -euo pipefail
+          export GIT_NO_REPLACE_OBJECTS=1
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          test "$(git rev-parse HEAD^1)" = 'b1235742db635589d3ac0b1a8dbac380d2ce7c12'
+          test "$(git rev-parse HEAD^1^{tree})" = '2560df5c9089cb561b2c42f8d34febd6879c0de4'
+          test "$(git rev-parse HEAD^2)" = "$EVENT_HEAD"
+          test "$(git rev-parse HEAD^{tree})" = "$(git rev-parse "$EVENT_HEAD^{tree}")"
+          test "$(git diff --name-only --no-renames HEAD^1 HEAD | LC_ALL=C sort)" = "$(printf '%s\n' 'scripts/verify/inspect-retained-selected-process-range-capture-uses.py' '.github/workflows/treedb-retained-selected-process-range-capture-uses.yml' 'testdata/typed_ir/treedb_process_range_independent_capture_use_parser.go.txt' | LC_ALL=C sort)"
+          test "$(git hash-object 'scripts/verify/inspect-retained-selected-process-range-capture-uses.py')" = '4cd305411b3dce6822752d5b860181866ccbd523'
+          test "$(git hash-object 'testdata/typed_ir/treedb_process_range_independent_capture_use_parser.go.txt')" = '227ee52e8bc71c9386c238212584c6b96e881633'
+          test "$(git hash-object scripts/verify/qualify-treedb-sparse-selected-process-range-literal-source.py)" = 'd0662ae5a52de5d9b8658df7144451a1ae0325a2'
+          test -z "$(git status --porcelain=v1 --untracked-files=all)"
+      - uses: actions/setup-go@924ae3a1cded613372ab5595356fb5720e22ba16
+        with:
+          go-version: '1.26.3'
+          check-latest: false
+          cache: false
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          repository: tree-db/treedb
+          ref: '2981ed978647a4c197912596e2581eec663cd9fd'
+          persist-credentials: false
+          fetch-depth: 1
+          submodules: false
+          lfs: false
+          path: original-parent-capture-source
+      - name: Download exact immutable retained original source diagnostic ZIP
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          artifact="$RUNNER_TEMP/retained-original-process-range.zip"
+          test ! -e "$artifact"
+          curl --fail --silent --show-error --location --max-time 180 --max-filesize 2393438 \
+            -H "Authorization: Bearer $GH_TOKEN" -H 'Accept: application/vnd.github+json' \
+            "https://api.github.com/repos/tree-db/rusty-gopher/actions/artifacts/18014297373/zip" -o "$artifact"
+          test "$(wc -c < "$artifact")" = '2393438'
+          test "$(sha256sum "$artifact" | cut -d ' ' -f 1)" = 'c87278ad2b7fda6f5530f14fcc1f80d54f4162cc3f65b957483fbf034e82bb5d'
+      - name: Rejoin independent original lexical object roster (no original execution)
+        shell: bash
+        run: |
+          set -euo pipefail
+          export GIT_NO_REPLACE_OBJECTS=1
+          checkout="original-parent-capture-source"
+          test "$(git -C "$checkout" rev-parse HEAD)" = '2981ed978647a4c197912596e2581eec663cd9fd'
+          test "$(git -C "$checkout" hash-object engine/db/maintenance_reachability.go)" = "$(git -C "$checkout" rev-parse HEAD:engine/db/maintenance_reachability.go)"
+          test "$(git -C "$checkout" hash-object internal/tree/tree.go)" = 'd946511327daa800222b4443cce322b8203168cc'
+          test -z "$(git -C "$checkout" status --porcelain=v1 --untracked-files=all)"
+          parser="$RUNNER_TEMP/independent-process-range-capture-use-parser.go"
+          test ! -e "$parser"
+          cp 'testdata/typed_ir/treedb_process_range_independent_capture_use_parser.go.txt' "$parser"
+          cmp 'testdata/typed_ir/treedb_process_range_independent_capture_use_parser.go.txt' "$parser"
+          proof="$RUNNER_TEMP/retained-parent-capture-use-proof"
+          test ! -e "$proof"
+          mkdir -m 700 "$proof"
+          python3 -IB 'scripts/verify/inspect-retained-selected-process-range-capture-uses.py' \
+            --zip "$RUNNER_TEMP/retained-original-process-range.zip" \
+            --root "$(realpath "$checkout/engine/db/maintenance_reachability.go")" \
+            --tree "$(realpath "$checkout/internal/tree/tree.go")" \
+            --parser "$(realpath "$parser")" --go "$(realpath "$(command -v go)")" \
+            --work "$RUNNER_TEMP/independent-parent-capture-use-work" --out "$proof/RESULT.json"
+          test -f "$proof/RESULT.json"
+          test -z "$(git -C "$checkout" status --porcelain=v1 --untracked-files=all)"
+          git diff --exit-code
+          git diff --cached --exit-code
+      - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f
+        with:
+          name: retained-original-process-range-independent-capture-use-proof
+          retention-days: 14
+          if-no-files-found: error
+          path: ${{ runner.temp }}/retained-parent-capture-use-proof/RESULT.json
