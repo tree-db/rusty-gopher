@@ -68,7 +68,7 @@ func typedIRStringSplitNSourceBodies(pkg *types.Package,info *types.Info,public,
     for _,row:=range []struct{decl *ast.FuncDecl;statements int;calls map[types.Object]int}{
         {declarations[1],10,map[types.Object]int{explode:1,count:1,length:3,makeSlice:1,index:1}},
         {declarations[2],6,map[types.Object]int{runeCount:1,runeDecode:1,makeSlice:1}},
-        {declarations[3],5,map[types.Object]int{length:3,runeCount:1,countByte:1,index:1}},
+        {declarations[3],4,map[types.Object]int{length:3,runeCount:1,countByte:1,index:1}},
     }{
         if len(row.decl.Body.List)!=row.statements{return false}
         seen:=map[types.Object]int{}
