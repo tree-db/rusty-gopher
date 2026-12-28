@@ -22,6 +22,7 @@ impl RecoveryLiteral {
 #[derive(Debug)]
 enum GoLanguagePanicKind {
     NilCallable,
+    NilPointerDereference,
     IntegerDivideByZero,
     NegativeShift,
     SliceIndexOutOfRange { index: i64, len: i64 },
@@ -42,6 +43,7 @@ enum RecoveryErrorKind {
     UncomparableEquality { dynamic: &'static str },
     UnhashableMapKey { dynamic: &'static str },
     NilCallable,
+    NilPointerDereference,
     IntegerDivideByZero,
     NegativeShift,
     SliceIndexOutOfRange { index: i64, len: i64 },
@@ -52,6 +54,7 @@ impl GoLanguagePanicKind {
     fn runtime_error_kind(&self) -> Option<RecoveryErrorKind> {
         Some(match self {
             Self::NilCallable => RecoveryErrorKind::NilCallable,
+            Self::NilPointerDereference => RecoveryErrorKind::NilPointerDereference,
             Self::IntegerDivideByZero => RecoveryErrorKind::IntegerDivideByZero,
             Self::NegativeShift => RecoveryErrorKind::NegativeShift,
             Self::SliceIndexOutOfRange { index, len } => RecoveryErrorKind::SliceIndexOutOfRange { index: *index, len: *len },
@@ -72,7 +75,7 @@ impl RecoveryErrorKind {
             Self::InterfaceAssertion { dynamic, asserted } => format!("interface conversion: interface {{}} is {}, not {}", dynamic, asserted).into_bytes(),
             Self::UncomparableEquality { dynamic } => format!("runtime error: comparing uncomparable type {}", dynamic).into_bytes(),
             Self::UnhashableMapKey { dynamic } => format!("runtime error: hash of unhashable type {}", dynamic).into_bytes(),
-            Self::NilCallable => b"runtime error: invalid memory address or nil pointer dereference".to_vec(),
+            Self::NilCallable | Self::NilPointerDereference => b"runtime error: invalid memory address or nil pointer dereference".to_vec(),
             Self::IntegerDivideByZero => b"runtime error: integer divide by zero".to_vec(),
             Self::NegativeShift => b"runtime error: negative shift amount".to_vec(),
             Self::SliceIndexOutOfRange { index, len } => {
@@ -174,6 +177,9 @@ pub(crate) fn observe_no_recovery() -> RecoveryObservation {
 pub(crate) fn recover_nil_call<R>() -> R {
     resume_unwind(Box::new(GoLanguagePanic::fresh(GoLanguagePanicKind::NilCallable)))
 }
+pub(crate) fn recover_nil_pointer_dereference<R>() -> R {
+    resume_unwind(Box::new(GoLanguagePanic::fresh(GoLanguagePanicKind::NilPointerDereference)))
+}
 pub(crate) fn recover_integer_divide_by_zero<R>() -> R {
     resume_unwind(Box::new(GoLanguagePanic::fresh(GoLanguagePanicKind::IntegerDivideByZero)))
 }
@@ -262,6 +268,34 @@ pub(crate) fn run_recover_command(body: impl FnOnce()) {
                 std::process::exit(2);
             }
             Err(foreign) => resume_unwind(foreign),
+        }
+    }
+}
+
+// The first implicit fmt recovery domain contains only an explicit
+// checked string panic or a checked integer division/remainder trap.
+// There is no ambient recovery context and no fatal panic rendering.
+// Propagate every other private or foreign unwind unchanged.
+pub(crate) fn catch_fmt_callback(call:&dyn Fn()->Vec<u8>)->Result<Vec<u8>,Vec<u8>> {
+    catch_fmt_callback_kind(call,false)
+}
+pub(crate) fn catch_fmt_pointer_callback(call:&dyn Fn()->Vec<u8>)->Result<Vec<u8>,Vec<u8>> {
+    catch_fmt_callback_kind(call,true)
+}
+fn catch_fmt_callback_kind(call:&dyn Fn()->Vec<u8>,pointer:bool)->Result<Vec<u8>,Vec<u8>> {
+    match catch_unwind(AssertUnwindSafe(call)) {
+        Ok(bytes)=>Ok(bytes),
+        Err(payload)=>match payload.downcast::<GoLanguagePanic>() {
+            Ok(marker)=>{
+                if !marker.recovered.is_empty(){resume_unwind(marker)}
+                match &marker.current {
+                    GoLanguagePanicKind::String(bytes)=>Err(bytes.clone()),
+                    GoLanguagePanicKind::IntegerDivideByZero=>Err(RecoveryErrorKind::IntegerDivideByZero.text()),
+                    GoLanguagePanicKind::NilPointerDereference if pointer=>Err(RecoveryErrorKind::NilPointerDereference.text()),
+                    _=>resume_unwind(marker),
+                }
+            }
+            Err(foreign)=>resume_unwind(foreign),
         }
     }
 }

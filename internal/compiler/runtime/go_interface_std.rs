@@ -274,7 +274,7 @@ pub fn print_bytes(args: &[InterfaceValue], newline: bool, keys: FormatKeys) -> 
     for (index,arg) in args.iter().enumerate() {
         let string_kind=arg.is_string_kind();
         if index>0&&(newline||(!previous_string&&!string_kind)){bytes.push(b' ');}
-        bytes.extend(arg.default_text(keys.error,keys.stringer,keys.formatter)?);
+        bytes.extend(arg.fmt_text(keys.error,keys.stringer,keys.formatter,b'v')?.into_bytes());
         previous_string=string_kind;
     }
     if newline{bytes.push(b'\n');}
