@@ -28,6 +28,7 @@ enum GoLanguagePanicKind {
     SliceHighOutOfRange { high: i64, cap: i64 },
     SliceLowOutOfRange { low: i64, high: i64 },
     InterfaceAssertion { dynamic: &'static str, asserted: &'static str },
+    InterfaceMissingMethod { dynamic: &'static str, asserted: &'static str, method: &'static str },
     UncomparableEquality { dynamic: &'static str },
     UnhashableMapKey { dynamic: &'static str },
     String(Vec<u8>),
@@ -39,6 +40,7 @@ enum GoLanguagePanicKind {
 #[derive(Clone, Copy)]
 enum RecoveryErrorKind {
     InterfaceAssertion { dynamic: &'static str, asserted: &'static str },
+    InterfaceMissingMethod { dynamic: &'static str, asserted: &'static str, method: &'static str },
     UncomparableEquality { dynamic: &'static str },
     UnhashableMapKey { dynamic: &'static str },
     NilCallable,
@@ -58,6 +60,7 @@ impl GoLanguagePanicKind {
             Self::SliceHighOutOfRange { high, cap } => RecoveryErrorKind::SliceHighOutOfRange { high: *high, cap: *cap },
             Self::SliceLowOutOfRange { low, high } => RecoveryErrorKind::SliceLowOutOfRange { low: *low, high: *high },
             Self::InterfaceAssertion { dynamic, asserted } => RecoveryErrorKind::InterfaceAssertion { dynamic: *dynamic, asserted: *asserted },
+            Self::InterfaceMissingMethod { dynamic, asserted, method } => RecoveryErrorKind::InterfaceMissingMethod { dynamic: *dynamic, asserted: *asserted, method: *method },
             Self::UncomparableEquality { dynamic } => RecoveryErrorKind::UncomparableEquality { dynamic: *dynamic },
             Self::UnhashableMapKey { dynamic } => RecoveryErrorKind::UnhashableMapKey { dynamic: *dynamic },
             Self::String(_) => return None,
@@ -70,6 +73,7 @@ impl RecoveryErrorKind {
     fn text(self) -> Vec<u8> {
         match self {
             Self::InterfaceAssertion { dynamic, asserted } => format!("interface conversion: interface {{}} is {}, not {}", dynamic, asserted).into_bytes(),
+            Self::InterfaceMissingMethod { dynamic, asserted, method } => format!("interface conversion: {} is not {}: missing method {}", dynamic, asserted, method).into_bytes(),
             Self::UncomparableEquality { dynamic } => format!("runtime error: comparing uncomparable type {}", dynamic).into_bytes(),
             Self::UnhashableMapKey { dynamic } => format!("runtime error: hash of unhashable type {}", dynamic).into_bytes(),
             Self::NilCallable => b"runtime error: invalid memory address or nil pointer dereference".to_vec(),
@@ -200,6 +204,9 @@ pub(crate) fn recover_slice_low_out_of_range<R>(low: i64, high: i64) -> R {
 // comes from the checked source proof, not Rust type_name or a catch.
 pub(crate) fn recover_interface_assertion(dynamic: &'static str, asserted: &'static str) -> ! {
     resume_unwind(Box::new(GoLanguagePanic::fresh(GoLanguagePanicKind::InterfaceAssertion { dynamic, asserted })))
+}
+pub(crate) fn recover_interface_missing_method(dynamic: &'static str, asserted: &'static str, method: &'static str) -> ! {
+    resume_unwind(Box::new(GoLanguagePanic::fresh(GoLanguagePanicKind::InterfaceMissingMethod { dynamic, asserted, method })))
 }
 pub(crate) fn recover_uncomparable_equality(dynamic: &'static str) -> ! {
     resume_unwind(Box::new(GoLanguagePanic::fresh(GoLanguagePanicKind::UncomparableEquality { dynamic })))

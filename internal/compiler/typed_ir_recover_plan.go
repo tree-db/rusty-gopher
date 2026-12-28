@@ -880,6 +880,12 @@ func(e irRustEmitter) recoverInstruction(i IRInstr)(string,bool,error){
     code,err:=e.recoverErrorObservationInstruction(k,i)
     return code,true,err
  }
+ if frame:=s.interfaceFrames[e.fn];frame!=nil&&frame.unreachable[k]!=nil{
+    if receipt:=e.recoverInterfaceEmission;receipt!=nil{
+       if !receipt.consumeUnreachable(e.p,e.interfaces,s,k,i){return bad()}
+    }else if !typedIRRecoverInterfaceUnreachableCurrentObserved(e.p,e.interfaces,s,k,i,e.recoverInterfaceBuilds){return bad()}
+    return "unreachable!(\"verified Go interface assertion did not trap\");\n",true,nil
+ }
  if s.interfaceTrapSites[k]!=nil{
     if receipt:=e.recoverInterfaceEmission;receipt!=nil{
        if !receipt.consume(e.p,e.interfaces,s,k,i){return bad()}

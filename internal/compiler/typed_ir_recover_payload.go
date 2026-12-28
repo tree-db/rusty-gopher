@@ -121,6 +121,16 @@ func(e irRustEmitter) recoverInterfaceTrapInstruction(k typedIRRecoverSite,i IRI
         if !ok||proof.dynamicName==proof.assertedName||types.Identical(proof.dynamic,proof.asserted)||i.Op!=IRTypeAssert||
             len(i.Inputs)!=1||len(i.Results)!=1||len(i.Places)!=0||!isAny(i.Inputs[0])||!types.Identical(typ(i.Results[0]),proof.asserted){return fail()}
         expression="crate::go_recover::recover_interface_assertion("+dynamic+", "+asserted+")"
+    case typedIRRecoverInterfaceMissingMethod:
+        asserted,ok:=checkedName(proof.asserted,proof.assertedName)
+        method,missing:=typedIRRecoverUniqueMissingMethod(proof.dynamic,proof.asserted)
+        if !ok||!missing||method==nil||method!=proof.missingMethod||proof.dynamicName==proof.assertedName||
+            types.Identical(proof.dynamic,proof.asserted)||i.Op!=IRTypeAssert||len(i.Inputs)!=1||len(i.Results)!=1||
+            len(i.Places)!=0||!isAny(i.Inputs[0])||!types.Identical(typ(i.Results[0]),proof.asserted){return fail()}
+        name:=method.Name()
+        if len(name)==0||len(name)>128{return fail()}
+        for _,ch:=range name{if !(ch>='a'&&ch<='z'||ch>='A'&&ch<='Z'||ch>='0'&&ch<='9'||ch=='_'){return fail()}}
+        expression="crate::go_recover::recover_interface_missing_method("+dynamic+", "+asserted+", "+strconv.Quote(name)+")"
     case typedIRRecoverInterfaceEquality:
         if proof.asserted!=nil||proof.assertedName!=""||types.Comparable(proof.dynamic)||i.Op!=IRBinary||
             (i.Token!=token.EQL&&i.Token!=token.NEQ)||len(i.Inputs)!=2||len(i.Results)!=1||len(i.Places)!=0||

@@ -19,6 +19,7 @@ const (
  typedIRRecoverInterfaceAssertion typedIRRecoverInterfaceTrapKind=iota+1
  typedIRRecoverInterfaceEquality
  typedIRRecoverInterfaceMapKey
+ typedIRRecoverInterfaceMissingMethod
 )
 type typedIRRecoverInterfaceTrap struct{
  site typedIRRecoverSite
@@ -26,6 +27,9 @@ type typedIRRecoverInterfaceTrap struct{
  kind typedIRRecoverInterfaceTrapKind
  dynamic, asserted types.Type
  dynamicName, assertedName string
+ missingMethod *types.Func
+ targetDecl *ast.TypeSpec
+ targetRoots []typedIRLoweredReceiverRootSnapshot
 }
 type typedIRRecoverInterfaceFrame struct{
  owner *IRFunction
@@ -34,6 +38,7 @@ type typedIRRecoverInterfaceFrame struct{
  indexed map[IRPlaceID]IRPlace
  operations map[typedIRRecoverSite]IRInstr
  traps map[typedIRRecoverSite]*typedIRRecoverInterfaceTrap
+ unreachable map[typedIRRecoverSite]*typedIRRecoverInterfaceUnreachable
 }
 
 func typedIRRecoverInterfaceTypeName(t types.Type)(string,bool){
@@ -138,7 +143,7 @@ func typedIRRecoverInterfaceDataFrame(p *IRProgram,q *typedIRInterfacePlanner,f 
   if matched<0||matched<previousStatement{return fail()};previousStatement=matched
  }
  for _,i:=range body{
-  if i.Op==IRCallInterface||i.Op==IRMethodRef||i.Op==IRMakeClosure||i.Op==IRFuncRef{return fail()}
+  if len(i.SelectCases)!=0||i.SelectDefault||i.Op==IRCallInterface||i.Op==IRMethodRef||i.Op==IRMakeClosure||i.Op==IRFuncRef{return fail()}
   if i.Op==IRCall&&i.Symbol!=0&&int(i.Symbol)<len(p.Symbols)&&p.Symbols[i.Symbol].Object==types.Universe.Lookup("recover"){return fail()}
  }
  site:=func(j int)typedIRRecoverSite{return typedIRRecoverSite{f,1,j}}
@@ -148,7 +153,7 @@ func typedIRRecoverInterfaceDataFrame(p *IRProgram,q *typedIRInterfacePlanner,f 
   j,ok:=defs[v];if !ok||v==0||j<0||j>=len(body){return 0,IRInstr{},false};return j,body[j],true
  }
  out:=&typedIRRecoverInterfaceFrame{owner:f,locals:map[IRSymbolID]bool{},values:map[IRValueID]bool{},
-  indexed:map[IRPlaceID]IRPlace{},operations:map[typedIRRecoverSite]IRInstr{},traps:map[typedIRRecoverSite]*typedIRRecoverInterfaceTrap{}}
+  indexed:map[IRPlaceID]IRPlace{},operations:map[typedIRRecoverSite]IRInstr{},traps:map[typedIRRecoverSite]*typedIRRecoverInterfaceTrap{},unreachable:map[typedIRRecoverSite]*typedIRRecoverInterfaceUnreachable{}}
  mark:=func(j int)bool{
   if j<0||j>=len(body){return false};at:=site(j);i:=body[j]
   if old,ok:=out.operations[at];ok{return reflect.DeepEqual(old,i)}
@@ -379,17 +384,49 @@ func typedIRRecoverInterfaceDataFrame(p *IRProgram,q *typedIRInterfacePlanner,f 
   if target==nil||!same(source.Info.TypeOf(expr),target){return fail()}
   iface,ok:=typedIRRuntimeInterface(anyType)
   if !ok||!types.AssertableTo(iface,target){return fail()}
-  if _,interfaceTarget:=typedIRRuntimeInterface(target);interfaceTarget{return fail()}
   targetName,ok:=typedIRRecoverInterfaceTypeName(target);if !ok{return fail()}
+  j,i,ok:=exact(IRTypeAssert,expr)
+  if !ok||i.Symbol!=0||len(i.Inputs)!=1||len(i.Results)!=1||len(i.Places)!=0||
+     !same(typ(i.Type),target)||!same(valueType(i.Results[0]),target)||
+     !sampleBox(i.Inputs[0],expr.X,j)||!directUse(i.Inputs[0],j){return fail()}
+  if _,interfaceTarget:=typedIRRuntimeInterface(target);interfaceTarget{
+   // Authenticate the actual local package-scope named source
+   // interface and its unique absent checked method. Neither a
+   // successful assertion nor an ambiguous missing/wrong method
+   // obtains this private definite-fault marker.
+   n,ok:=types.Unalias(target).(*types.Named)
+   id,yes:=ast.Unparen(expr.Type).(*ast.Ident)
+   if !ok||!yes||n.Obj()==nil||n.Obj().Pkg()!=source.Type||source.Type.Scope().Lookup(n.Obj().Name())!=n.Obj()||
+      source.Info.Uses[id]!=n.Obj()||id.Name!=n.Obj().Name()||targetName==dynamicName{return fail()}
+   missing,ok:=typedIRRecoverUniqueMissingMethod(dynamicType,target)
+   if !ok||missing==nil{return fail()}
+   targetDecl,targetRoots,ok:=typedIRRecoverMissingMethodSource(p,source,n,missing)
+   if !ok||targetDecl==nil||!trap(j,typedIRRecoverInterfaceMissingMethod,target,targetName){return fail()}
+   out.traps[site(j)].missingMethod=missing
+   out.traps[site(j)].targetDecl=targetDecl
+   out.traps[site(j)].targetRoots=targetRoots
+   // The result's only actual direct source consumer is its own
+   // immediately following canonical print/println. No successful
+   // nonempty-interface print or another consumer is admitted.
+   result:=i.Results[0];consumer:=j+1
+   if consumer>=len(body)||!directUse(result,consumer){return fail()}
+   call:=body[consumer]
+   if call.Op!=IRCall||call.Symbol==0||int(call.Symbol)>=len(p.Symbols)||call.Callee!=0||
+      len(call.Inputs)!=1||call.Inputs[0]!=result||len(call.Results)+len(call.Places)!=0{return fail()}
+   obj:=p.Symbols[call.Symbol].Object
+   if obj!=types.Universe.Lookup("print")&&obj!=types.Universe.Lookup("println"){return fail()}
+   original:=typedIRRecoverSourceCall(p,f,call,false)
+   if original==nil||len(original.Args)!=1||ast.Unparen(original.Args[0])!=expr||
+      !typedIRRecoverBuiltinSource(p,f,call,obj)||!mark(consumer)||out.unreachable[site(consumer)]!=nil{return fail()}
+   out.unreachable[site(consumer)]=&typedIRRecoverInterfaceUnreachable{site:site(consumer),assertion:site(j),
+     instruction:typedIRRecoverCopiedInstruction(call),result:result}
+   continue
+  }
   var targetRow *typedIRDynamicType
   for _,d:=range q.dynamic{if d!=nil&&same(d.Go,target){
    if targetRow!=nil{return fail()};targetRow=d
   }}
   if targetRow==nil||!same(typ(targetRow.ID),target)||targetRow.Name!=targetName{return fail()}
-  j,i,ok:=exact(IRTypeAssert,expr)
-  if !ok||i.Symbol!=0||len(i.Inputs)!=1||len(i.Results)!=1||len(i.Places)!=0||
-     !same(typ(i.Type),target)||!same(valueType(i.Results[0]),target)||
-     !sampleBox(i.Inputs[0],expr.X,j)||!directUse(i.Inputs[0],j){return fail()}
   if same(dynamicType,target){
    // A successful ordinary assertion is not a trap marker, and a
    // scalar result stays in the independent existing ordinary ABI.
@@ -516,7 +553,8 @@ func typedIRRecoverInterfaceTrapCurrentObserved(p *IRProgram,q *typedIRInterface
  if !ok||current==nil{return false}
  proof:=current.traps[k]
  if proof==nil||proof.site!=k||proof.kind!=old.kind||!reflect.DeepEqual(proof.instruction,old.instruction)||
-    !types.Identical(proof.dynamic,old.dynamic)||proof.dynamicName!=old.dynamicName||proof.assertedName!=old.assertedName{return false}
+    !types.Identical(proof.dynamic,old.dynamic)||proof.dynamicName!=old.dynamicName||proof.assertedName!=old.assertedName||
+    proof.missingMethod!=old.missingMethod||proof.targetDecl!=old.targetDecl||!reflect.DeepEqual(proof.targetRoots,old.targetRoots){return false}
  if old.asserted==nil{return proof.asserted==nil}
  return proof.asserted!=nil&&types.Identical(proof.asserted,old.asserted)
 }

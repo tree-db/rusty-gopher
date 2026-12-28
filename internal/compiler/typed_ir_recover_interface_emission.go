@@ -30,6 +30,7 @@ type typedIRRecoverInterfaceEmission struct{
  graph *typedIRInstanceGraph
  locals map[types.Object]IRSymbolID
  body IRFunction
+ sourceRoots []ast.Node
  roots []typedIRLoweredReceiverRootSnapshot
  sourceSpans map[ast.Node]IRSpan
  checked map[ast.Expr]typedIRLoweredReceiverCheckedExpression
@@ -55,12 +56,12 @@ func typedIRRecoverInterfaceDataFrameForEmission(p *IRProgram,q *typedIRInterfac
  return typedIRRecoverInterfaceDataFrame(p,q,f)
 }
 
-func typedIRRecoverInterfaceEmissionSourceFacts(p *IRProgram,f *IRFunction,info *types.Info)(map[ast.Node]IRSpan,map[ast.Expr]typedIRLoweredReceiverCheckedExpression,map[*ast.Ident]types.Object,map[*ast.Ident]types.Object,map[*ast.SelectorExpr]*types.Selection){
+func typedIRRecoverInterfaceEmissionSourceFacts(p *IRProgram,roots []ast.Node,info *types.Info)(map[ast.Node]IRSpan,map[ast.Expr]typedIRLoweredReceiverCheckedExpression,map[*ast.Ident]types.Object,map[*ast.Ident]types.Object,map[*ast.SelectorExpr]*types.Selection){
  spans:=map[ast.Node]IRSpan{}
  checked:=map[ast.Expr]typedIRLoweredReceiverCheckedExpression{}
  uses,defs:=map[*ast.Ident]types.Object{},map[*ast.Ident]types.Object{}
  selections:=map[*ast.SelectorExpr]*types.Selection{}
- ast.Inspect(f.Decl,func(node ast.Node)bool{
+ for _,root:=range roots{ast.Inspect(root,func(node ast.Node)bool{
   if node==nil{return false}
   spans[node]=p.SpanNode(node)
   if e,ok:=node.(ast.Expr);ok{
@@ -77,7 +78,7 @@ func typedIRRecoverInterfaceEmissionSourceFacts(p *IRProgram,f *IRFunction,info 
   case *ast.SelectorExpr:selections[n]=info.Selections[n]
   }
   return true
- })
+ })}
  return spans,checked,uses,defs,selections
 }
 
@@ -105,14 +106,25 @@ func beginTypedIRRecoverInterfaceEmission(p *IRProgram,q *typedIRInterfacePlanne
  if source==nil||source.Type==nil||source.Info==nil||!source.Type.Complete(){return fail()}
  checked,ok:=typedIRRecoverInterfaceDataFrameForEmission(p,q,f,rebuilds)
  if !ok||checked==nil||!reflect.DeepEqual(checked,old){return fail()}
- roots,ok:=typedIRLoweredReceiverRootSnapshots(p,[]ast.Node{f.Decl})
+ // The checked source declaration of a missing-method target is
+ // outside this frame's body. Retain its exact root and checker
+ // identities alongside the existing original function source.
+ sourceRoots:=[]ast.Node{f.Decl}
+ seenRoots:=map[ast.Node]bool{f.Decl:true}
+ for _,block:=range f.Blocks[1:]{for j:=range block.Instrs{
+  trap:=checked.traps[typedIRRecoverSite{f,block.ID,j}]
+  if trap==nil||trap.targetDecl==nil{continue}
+  if trap.kind!=typedIRRecoverInterfaceMissingMethod||!typedIRLoweredReceiverRootSnapshotsMatch(p,[]ast.Node{trap.targetDecl},trap.targetRoots){return fail()}
+  if !seenRoots[trap.targetDecl]{seenRoots[trap.targetDecl]=true;sourceRoots=append(sourceRoots,trap.targetDecl)}
+ }}
+ roots,ok:=typedIRLoweredReceiverRootSnapshots(p,sourceRoots)
  if !ok{return fail()}
  r:=&typedIRRecoverInterfaceEmission{program:p,planner:q,plan:s,owner:f,compiler:p.Compiler,fileset:p.Compiler.fs,source:source,sourceType:source.Type,info:source.Info,
   bindings:q.familyBindings,graph:q.familyBindings.Graph,locals:maps.Clone(q.familyBindings.locals[f.Instance]),
-  body:typedIRInterfaceInventoryCloneBody(f),roots:roots,frame:checked,consumed:map[typedIRRecoverSite]bool{},
+  body:typedIRInterfaceInventoryCloneBody(f),sourceRoots:sourceRoots,roots:roots,frame:checked,consumed:map[typedIRRecoverSite]bool{},
   symbols:slices.Clone(p.Symbols),types:slices.Clone(p.Types),dynamic:slices.Clone(q.dynamic),
   dynamicRows:make([]typedIRDynamicType,len(q.dynamic)),boxed:maps.Clone(q.boxed)}
- r.sourceSpans,r.checked,r.uses,r.defs,r.selections=typedIRRecoverInterfaceEmissionSourceFacts(p,f,source.Info)
+ r.sourceSpans,r.checked,r.uses,r.defs,r.selections=typedIRRecoverInterfaceEmissionSourceFacts(p,r.sourceRoots,source.Info)
  // The physical table clones follow the already shared inventory
  // snapshot representation. Presentation-only metadata has no
  // effect on a private ordinary finite data frame.
@@ -159,6 +171,25 @@ func(r *typedIRRecoverInterfaceEmission) consume(p *IRProgram,q *typedIRInterfac
  return true
 }
 
+// The exact unreachable consumer is not another runtime trap. Its
+// assertion marker must already have been consumed in this one
+// private emission and the current marker and source consumer rows
+// must still join the same checked frame receipt.
+func(r *typedIRRecoverInterfaceEmission) consumeUnreachable(p *IRProgram,q *typedIRInterfacePlanner,s *typedIRRecoverPlan,k typedIRRecoverSite,i IRInstr)(ok bool){
+ if r==nil||r.closed{return false}
+ defer func(){if !ok{r.closed=true}}()
+ if r.program!=p||r.planner!=q||r.plan!=s||s.program!=p||q.program!=p||q.familyBindings!=r.bindings||r.owner!=k.owner||
+    r.consumed[k]||p.Function(k.owner.Symbol)!=k.owner||!typedIRRecoverExactInstruction(p,r.box,r.boxOp)||
+    !typedIRRecoverExactInstruction(p,r.sample,r.sampleOp){return false}
+ receipt:=r.frame.unreachable[k]
+ live:=s.interfaceFrames[k.owner]
+ if receipt==nil||live==nil||!reflect.DeepEqual(live.unreachable[k],receipt)||!r.consumed[receipt.assertion]||
+    !reflect.DeepEqual(s.interfaceTrapSites[receipt.assertion],r.frame.traps[receipt.assertion])||
+    !typedIRRecoverInterfaceUnreachableMatches(p,r.frame,receipt,k,i){return false}
+ r.consumed[k]=true
+ return true
+}
+
 // This is a linear custody check, not a second semantic frame proof.
 // The private builder has no publishing side effect before this check.
 // Each emission receives a new transaction; even a completed or
@@ -170,12 +201,13 @@ func(r *typedIRRecoverInterfaceEmission) finish(p *IRProgram,q *typedIRInterface
     p.Compiler!=r.compiler||r.compiler.fs!=r.fileset||p.Function(f.Symbol)!=f||q.program!=p||q.inventoryPending||q.familyBindings!=r.bindings||
     r.bindings.Program!=p||r.bindings.Graph!=r.graph||!maps.Equal(r.locals,r.bindings.locals[f.Instance])||
     p.SourcePackage(f.Package)!=r.source||r.source.Type!=r.sourceType||!r.sourceType.Complete()||r.source.Info!=r.info||
-    !r.planMatches()||len(r.consumed)!=len(r.frame.traps){return false}
+    !r.planMatches()||len(r.consumed)!=len(r.frame.traps)+len(r.frame.unreachable){return false}
  for at:=range r.frame.traps{if !r.consumed[at]{return false}}
+ for at:=range r.frame.unreachable{if !r.consumed[at]{return false}}
  physical:=*f;physical.readableGlobalOrigin=nil
  if !reflect.DeepEqual(physical,r.body)||
-    !typedIRLoweredReceiverRootSnapshotsMatch(p,[]ast.Node{f.Decl},r.roots){return false}
- spans,checked,uses,defs,selections:=typedIRRecoverInterfaceEmissionSourceFacts(p,f,r.info)
+    !typedIRLoweredReceiverRootSnapshotsMatch(p,r.sourceRoots,r.roots){return false}
+ spans,checked,uses,defs,selections:=typedIRRecoverInterfaceEmissionSourceFacts(p,r.sourceRoots,r.info)
  if !maps.Equal(spans,r.sourceSpans)||!maps.Equal(checked,r.checked)||!maps.Equal(uses,r.uses)||!maps.Equal(defs,r.defs)||!maps.Equal(selections,r.selections)||
     !slices.Equal(p.Symbols,r.symbols)||len(p.Types)!=len(r.types)||!maps.Equal(q.boxed,r.boxed)||
     !slices.Equal(q.dynamic,r.dynamic){return false}

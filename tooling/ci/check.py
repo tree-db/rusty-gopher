@@ -617,6 +617,14 @@ def parity(cli):
                                  ".error_text()", "observe_recovery(go_recovery)",
                                  "recover_integer_divide_by_zero()", "recover_string_panic("),
                         linked_runtime=("src/go_recover.rs",))
+        ordinary_parity(ROOT, cli, env, native, tools/"cargo", w, check,
+                        fixture="ordinary-missing-interface-method-recovery-parity",
+                        expected_stderr=b"exported interface conversion: int is not main.Need: missing method Missing\nprivate interface conversion: string is not main.privateNeed: missing method local\ncontinued\n",
+                        markers=('recover_interface_missing_method("int", "main.Need", "Missing")',
+                                 'recover_interface_missing_method("string", "main.privateNeed", "local")',
+                                 'verified Go interface assertion did not trap',
+                                 ".assert_error()", ".error_text()", "observe_recovery(go_recovery)"),
+                        linked_runtime=("src/go_recover.rs", "src/go_interface.rs"))
 
 
 def initialized_library_public_guide_smoke(cli, go_env, rust_env, cargo, work):
