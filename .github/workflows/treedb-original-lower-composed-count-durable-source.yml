@@ -1,0 +1,84 @@
+name: Verify durable composed Count changed source assets and immutable references
+on:
+  pull_request:
+    paths:
+      - 'evidence/treedb-original-lower-leaf-search-composed-count/**'
+      - 'scripts/verify/verify-original-lower-composed-count-durable-source.py'
+      - '.github/workflows/treedb-original-lower-composed-count-durable-source.yml'
+permissions:
+  contents: read
+  actions: read
+jobs:
+  durable:
+    name: Exact two changed source files, actual fresh lock and eight immutable prior source references
+    if: ${{ github.head_ref == 'coverage/m-original-lower-composed-count-durable-source' && github.base_ref == 'coverage/m-original-node-lower-generated-count' && github.event.pull_request.head.repo.full_name == github.repository }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          persist-credentials: false
+          fetch-depth: 2
+      - name: Authenticate exact frozen minimal six-path public source snapshot
+        shell: bash
+        env:
+          EVENT_HEAD: ${{ github.event.pull_request.head.sha }}
+          EVENT_BASE: ${{ github.event.pull_request.base.sha }}
+        run: |
+          set -euo pipefail
+          test "$EVENT_BASE" = 3dd2123088c662221e43de88301144b43b7ae08f
+          test "$(git --no-replace-objects rev-parse HEAD)" = "$GITHUB_SHA"
+          test "$(git --no-replace-objects rev-parse HEAD^1)" = "$EVENT_BASE"
+          test "$(git --no-replace-objects rev-parse HEAD^2)" = "$EVENT_HEAD"
+          test "$(git --no-replace-objects rev-parse "$EVENT_BASE^{tree}")" = a4df8a211688f7cd4fdc638c6388a91d9a48a110
+          test "$(git --no-replace-objects rev-parse 'HEAD^{tree}')" = "$(git --no-replace-objects rev-parse "$EVENT_HEAD^{tree}")"
+          expected="$(printf '%s\n' \
+            'evidence/treedb-original-lower-leaf-search-composed-count/lower_adapter.rs' \
+            'evidence/treedb-original-lower-leaf-search-composed-count/node_count_root.rs' \
+            'evidence/treedb-original-lower-leaf-search-composed-count/Cargo.lock' \
+            'evidence/treedb-original-lower-leaf-search-composed-count/manifest.json' \
+            'scripts/verify/verify-original-lower-composed-count-durable-source.py' \
+            '.github/workflows/treedb-original-lower-composed-count-durable-source.yml' | LC_ALL=C sort)"
+          test "$(git diff --name-only --no-renames "$EVENT_BASE" "$EVENT_HEAD" | LC_ALL=C sort)" = "$expected"
+          test -z "$(git status --porcelain --untracked-files=all)"
+          printf '%s\n' "$expected" | while IFS= read -r path; do
+            test "$(git hash-object -- "$path")" = "$(git --no-replace-objects rev-parse "$EVENT_HEAD:$path")"
+          done
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          repository: tree-db/rusty-gopher
+          ref: 25fbe3b8c8c320cc9812f0297e6510e6c9308751
+          path: .ci-inputs/immutable-prior-composed-source
+          persist-credentials: false
+          fetch-depth: 1
+          submodules: false
+          lfs: false
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          repository: tree-db/rusty-gopher
+          ref: 2cbb08b1af47f1b7b563450771b6f93d9f9568db
+          path: .ci-inputs/immutable-get16-composed-source
+          persist-credentials: false
+          fetch-depth: 1
+          submodules: false
+          lfs: false
+      - name: Authenticate compact actual runtime source archive and verify immutable source refs
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          umask 077
+          archive="$RUNNER_TEMP/composed-count-runtime-source.zip"
+          test ! -e "$archive"
+          trap 'rm -f -- "$archive"' EXIT
+          curl --fail --location --silent --show-error --max-time 120 --max-redirs 4 --max-filesize 34204 --proto '=https' --proto-redir '=https' \
+            -H "Authorization: Bearer $GH_TOKEN" \
+            "https://api.github.com/repos/tree-db/rusty-gopher/actions/artifacts/18056319900/zip" -o "$archive"
+          test "$(wc -c < "$archive")" = 34204
+          test "$(stat -c %a "$archive")" = 600
+          printf '%s  %s\n' d990b64147285d2418cfd5b37045133f4d9f6c9b4e12d79f77ebf769f6521abd "$archive" | sha256sum --check --strict
+          python3 -IB scripts/verify/verify-original-lower-composed-count-durable-source.py --archive "$archive" \
+            --prior "$(realpath .ci-inputs/immutable-prior-composed-source)" \
+            --get16 "$(realpath .ci-inputs/immutable-get16-composed-source)" \
+            --snapshot "$(realpath evidence/treedb-original-lower-leaf-search-composed-count)"
