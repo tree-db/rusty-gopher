@@ -1,4 +1,4 @@
-name: Original Node searchLeafColumnarPrefixV2BlockWithMeta source/local IR only
+name: Original Node searchLeafColumnarPrefixV2BlockWithMeta after canonical bytes.Equal source/local IR only
 on:
   pull_request:
     paths:
@@ -48,7 +48,7 @@ jobs:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
         with:
           repository: tree-db/rusty-gopher
-          ref: afbd9e7910c9ad4da6db784a57adefab70a4ad84
+          ref: f6ae9fac977331719f569b95d740abd66927575d
           persist-credentials: false
           fetch-depth: 1
           submodules: false
@@ -80,8 +80,8 @@ jobs:
           GOVCS: '*:off'
         run: |
           set -euo pipefail
-          test "$(git --no-replace-objects rev-parse HEAD)" = afbd9e7910c9ad4da6db784a57adefab70a4ad84
-          test "$(git --no-replace-objects rev-parse HEAD^{tree})" = 389a50c462fb16e5854decc81a95afc8f2d7eca8
+          test "$(git --no-replace-objects rev-parse HEAD)" = f6ae9fac977331719f569b95d740abd66927575d
+          test "$(git --no-replace-objects rev-parse HEAD^{tree})" = 1f671af43c7a947fb79908822662685284890923
           test "$(go env GOVERSION)" = go1.26.3
           go build -trimpath -buildvcs=false -o "$RUNNER_TEMP/node-selected-block-source-compiler" .
           test -z "$(git status --porcelain=v1 --untracked-files=all)"
