@@ -459,53 +459,58 @@ func typedIRFmtRangeCheckedPostExitRestart(p *IRProgram,f *IRFunction,info *type
     if bad||label==nil||branch==nil||branch.Label==nil{return 0}
     object,ok:=info.Defs[label.Label].(*types.Label)
     if !ok||object==nil||info.Uses[branch.Label]!=object{return 0}
-    // The label must be in the same lexical statement list before the
-    // counted loop. A simple checked if after that loop owns the sole
-    // actual goto; intervening straight-line statements remain ordinary.
-    labelAt,outerAt,ifAt:=-1,-1,-1
+    // The actual checked label must precede the counted loop, and the
+    // unique checked goto must belong to a source statement after it.
+    // Its authorization is not a particular spelling of a condition:
+    // normal early-return guards and direct jumps after them are legal.
+    labelAt,outerAt,gotoAt:=-1,-1,-1
     var restart *ast.IfStmt
     for j,stmt:=range f.Body.List{
         if stmt==label{labelAt=j};if stmt==outer{outerAt=j}
+        contains:=false
+        ast.Inspect(stmt,func(n ast.Node)bool{if n==branch{contains=true;return false};return !contains})
+        if !contains{continue}
+        if gotoAt!=-1{return 0};gotoAt=j
         if x,ok:=stmt.(*ast.IfStmt);ok&&x.Init==nil&&x.Body!=nil&&
-            len(x.Body.List)==1&&x.Body.List[0]==branch{
-            if restart!=nil{return 0};restart,ifAt=x,j
-        }
+            len(x.Body.List)==1&&x.Body.List[0]==branch{restart=x}
     }
-    if labelAt<0||outerAt<=labelAt||restart==nil||ifAt<=outerAt{return 0}
-    // The restart's particular Boolean expression does not grant
-    // reentry authority: every possible value of it is safe only after
-    // the checked outer false exit. Require its actual checked source
-    // and unique already-verified SSA result, not a syntactic form.
-    condition:=ast.Unparen(restart.Cond)
-    conditionType:=info.TypeOf(condition)
-    if conditionType==nil||!types.Identical(conditionType,types.Typ[types.Bool])&&!types.Identical(conditionType,types.Typ[types.UntypedBool]){return 0}
-    // A short-circuit condition may finish in a separate join block.
-    // Find the unique actual checked If terminator, not a syntax-shaped
-    // evaluation path. Its final sampled value must still be local to it.
-    var gate IRBlockID
-    for _,b:=range f.Blocks[1:]{if all[b.ID]&&b.Term.Span==p.SpanNode(restart)&&b.Term.Kind==IRBranch{
-        if gate!=0{return 0};gate=b.ID
+    if labelAt<0||outerAt<=labelAt||gotoAt<=outerAt{return 0}
+    // First join the actual source goto terminator, independently of
+    // which ordinary post-loop statements control the path to it.
+    var to IRBlockID
+    for _,b:=range f.Blocks[1:]{if all[b.ID]&&b.Term.Span==p.SpanNode(branch)&&b.Term.Kind==IRJump{
+        if to!=0{return 0};to=b.ID
     }}
-    if !valid(gate)||gate==entry||gate==header||gate==post{return 0}
-    term:=f.Blocks[gate].Term
-    if len(term.Inputs)!=1||len(term.Targets)!=2||term.UseResultSlots||
-        !valid(term.Targets[0])||!valid(term.Targets[1])||term.Targets[0]==term.Targets[1]{return 0}
-    to:=term.Targets[0]
-    if to==entry||to==post||to==header||to==outerDone||to==gate{return 0}
+    if !valid(to)||to==entry||to==post||to==header||to==f.Entry{return 0}
     jump:=f.Blocks[to].Term
-    if jump.Kind!=IRJump||jump.Span!=p.SpanNode(branch)||len(jump.Inputs)!=0||len(jump.Targets)!=1||
-        jump.Targets[0]!=entry||jump.UseResultSlots||len(f.Blocks[to].Instrs)!=0{return 0}
-    defs:=typedIRFmtRangeDefs(f);if defs==nil{return 0}
-    pred:=term.Inputs[0];span:=p.SpanNode(condition)
-    if pred==0||int(pred)>=len(f.Values)||span.File!=f.File||span.End<=span.Start{return 0}
-    c:=defs[pred];value:=f.Values[pred]
-    if value.ID!=pred||value.Type==0||int(value.Type)>=len(p.Types)||p.Types[value.Type].Go==nil||
-        !types.Identical(p.Types[value.Type].Go,conditionType)||value.Span!=span||
-        c.block!=gate||c.op.Span!=span||len(c.op.Results)!=1||c.op.Results[0]!=pred{return 0}
+    if len(jump.Inputs)!=0||len(jump.Targets)!=1||jump.Targets[0]!=entry||jump.UseResultSlots{return 0}
+    // Retain the additional exact source condition and true-edge join
+    // for the prior simple If form. This is a custody check when that
+    // source geometry exists, not a prerequisite for general goto safety.
+    var gate IRBlockID
+    if restart!=nil{
+        condition:=ast.Unparen(restart.Cond)
+        conditionType:=info.TypeOf(condition)
+        if conditionType==nil||!types.Identical(conditionType,types.Typ[types.Bool])&&!types.Identical(conditionType,types.Typ[types.UntypedBool]){return 0}
+        for _,b:=range f.Blocks[1:]{if all[b.ID]&&b.Term.Span==p.SpanNode(restart)&&b.Term.Kind==IRBranch{
+            if gate!=0{return 0};gate=b.ID
+        }}
+        if !valid(gate)||gate==entry||gate==header||gate==post||gate==to||to==outerDone||len(f.Blocks[to].Instrs)!=0{return 0}
+        term:=f.Blocks[gate].Term
+        if len(term.Inputs)!=1||len(term.Targets)!=2||term.UseResultSlots||
+            !valid(term.Targets[0])||!valid(term.Targets[1])||term.Targets[0]==term.Targets[1]||term.Targets[0]!=to{return 0}
+        defs:=typedIRFmtRangeDefs(f);if defs==nil{return 0}
+        pred:=term.Inputs[0];span:=p.SpanNode(condition)
+        if pred==0||int(pred)>=len(f.Values)||span.File!=f.File||span.End<=span.Start{return 0}
+        c:=defs[pred];value:=f.Values[pred]
+        if value.ID!=pred||value.Type==0||int(value.Type)>=len(p.Types)||p.Types[value.Type].Go==nil||
+            !types.Identical(p.Types[value.Type].Go,conditionType)||value.Span!=span||
+            c.block!=gate||c.op.Span!=span||len(c.op.Results)!=1||c.op.Results[0]!=pred{return 0}
+    }
     // Complete incoming edges: the initial label jump and the sole
-    // checked goto enter the initializer. The goto arm has only the
-    // actual final checked If true edge. Collect every reachable
-    // predecessor for the post-exit condition region, including joins.
+    // checked goto enter the initializer. For the simple If form its
+    // goto arm has only the actual final checked If true edge. Collect
+    // every reachable predecessor for the actual post-exit goto region.
     initial,exits,restarts,gateTrue:=0,0,0,0
     predecessors:=map[IRBlockID][]IRBlockID{}
     for _,b:=range f.Blocks[1:]{if all[b.ID]{
@@ -520,22 +525,22 @@ func typedIRFmtRangeCheckedPostExitRestart(p *IRProgram,f *IRFunction,info *type
                     j!=0||x.UseResultSlots{return 0}
                 initial++
             case outerDone:if b.ID!=header||j!=1{return 0};exits++
-            case to:if b.ID!=gate||j!=0{return 0};gateTrue++
+            case to:if gate!=0{if b.ID!=gate||j!=0{return 0};gateTrue++}
             }
         }
     }}
-    if initial!=1||exits!=1||restarts!=1||gateTrue!=1{return 0}
-    // Reverse predecessor closure from the checked gate to the unique
+    if initial!=1||exits!=1||restarts!=1||gate!=0&&gateTrue!=1{return 0}
+    // Reverse predecessor closure from the checked goto to the unique
     // outerDone boundary proves edge domination: every reachable route
-    // to the gate passes through the counted header's false edge. Stop
+    // to the goto passes through the counted header's false edge. Stop
     // only at that boundary, not at a guessed condition syntax node.
     // Neither a copied interior edge from the live loop nor an entry
     // directly into a short-circuit join can borrow restart authority.
     region:=map[IRBlockID]bool{}
-    pending:=[]IRBlockID{gate}
+    pending:=[]IRBlockID{to}
     for len(pending)>0{
         id:=pending[len(pending)-1];pending=pending[:len(pending)-1]
-        if !valid(id)||id==f.Entry||id==entry||id==header||id==post||id==to{return 0}
+        if !valid(id)||id==f.Entry||id==entry||id==header||id==post{return 0}
         if region[id]{continue};region[id]=true
         if id==outerDone{continue}
         if len(predecessors[id])==0{return 0}
