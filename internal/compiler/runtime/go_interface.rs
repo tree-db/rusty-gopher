@@ -61,6 +61,7 @@ type AggregateView = Rc<dyn Fn(crate::go_fmt_scalar::Spec) -> Result<Vec<u8>,cra
 pub enum ScalarAtom {
     Bool(bool), Signed(i64), Unsigned(u64), Text(Vec<u8>),
     Float32(f32), Float64(f64),
+    Complex64(f32,f32), Complex128(f64,f64),
 }
 
 struct DynamicValue {

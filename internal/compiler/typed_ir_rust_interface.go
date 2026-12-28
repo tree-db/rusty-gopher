@@ -249,7 +249,9 @@ func (e *irRustEmitter) interfaceKeyValidation(t types.Type,ref string,depth int
     return "",fmt.Errorf("typed interface key validation for %s is not implemented",t)
 }
 
-func (e *irRustEmitter) interfaceBoxExpression(plan *typedIRInterfaceBox,source string)(string,error){
+func (e *irRustEmitter) interfaceBoxExpression(plan *typedIRInterfaceBox,source string,directComplexFmt ...bool)(string,error){
+    if len(directComplexFmt)>1{return "",fmt.Errorf("unexpected complex fmt box receipt")}
+    formatComplex:=len(directComplexFmt)==1&&directComplexFmt[0]
     if plan.Nil{return "crate::go_interface::InterfaceValue::nil()",nil}
     if plan.ReuseDynamic{return "("+source+").rebox_interface()",nil}
     d:=plan.Dynamic;if d==nil{return "",fmt.Errorf("missing checked concrete dynamic type")}
@@ -315,6 +317,12 @@ func (e *irRustEmitter) interfaceBoxExpression(plan *typedIRInterfaceBox,source 
             out+=".default_format(false, crate::go_fmt_scalar::shortest_f32).scalar_atom(|value| crate::go_interface::ScalarAtom::Float32(*value))"
         case types.Float64:
             out+=".default_format(false, crate::go_fmt_scalar::shortest_f64).scalar_atom(|value| crate::go_interface::ScalarAtom::Float64(*value))"
+        case types.Complex64,types.Complex128:
+            if formatComplex{
+                if !e.complexScalars||!typedIRPredeclaredComplex(d.Go){return "",fmt.Errorf("missing actual direct ordinary complex fmt scalar box")}
+                atom:="Complex64";if b.Kind()==types.Complex128{atom="Complex128"}
+                out+=".scalar_atom(|value| crate::go_interface::ScalarAtom::"+atom+"(value.re,value.im))"
+            }
         }
     }
     branches,err:=e.staticAggregateFmtBranches(d.Go,"value");if err!=nil{return "",err}
@@ -374,7 +382,7 @@ func (e *irRustEmitter) interfaceInstruction(i IRInstr)(string,bool,error){
             (r.owns(e.fn)||r.at(e.fn,e.block,e.instructionIndex,i))&&typedIRRegionCompoundChannelInterfaceEffect(e.p,e.fn,i){
             boxEmitter.compoundChannelBox=true
         }
-        expr,err:=boxEmitter.interfaceBoxExpression(plan,e.value(i.Inputs[0]));if err!=nil{return "",true,err}
+        expr,err:=boxEmitter.interfaceBoxExpression(plan,e.value(i.Inputs[0]),e.complexFmtBoxes[e.fn][i.Results[0]]);if err!=nil{return "",true,err}
         return e.value(i.Results[0])+" = "+expr+";",true,nil
     case IRTypeAssert:
         if len(i.Inputs)!=1||(len(i.Results)!=1&&len(i.Results)!=2)||i.Type==0||int(i.Type)>=len(e.p.Types){return "",true,fmt.Errorf("malformed typed interface assertion")}

@@ -145,6 +145,51 @@ func typedIRPlainPanicFmtLeaf(p *IRProgram, q *typedIRInterfacePlanner, source, 
 	return active
 }
 
+// The only additional opaque-free fmt import leaf is the independently
+// checked direct complex scalar formatter. Every actual fmt operation
+// in the complete selected graph must be a canonical direct Sprintf or
+// discarded-result Printf with precisely the proved scalar argument
+// boxes. The separate ordinary no-unwind call graph is still required.
+func typedIRPlainPanicComplexFmtLeaf(p *IRProgram,q *typedIRInterfacePlanner,source,imported *types.Package)bool{
+    if p==nil||q==nil||q.stock==nil||!q.stock.matches(p,q)||imported==nil||
+        imported.Path()!="fmt"||!imported.Complete()||!q.ownsStandardImport(source,imported)||
+        !typedIRComplexOrdinaryStockImports(p,q,false){return false}
+    actual,err:=q.actualStockPackage("fmt")
+    if err!=nil||actual!=imported{return false}
+    sprintf,_:=imported.Scope().Lookup("Sprintf").(*types.Func)
+    printf,_:=imported.Scope().Lookup("Printf").(*types.Func)
+    if sprintf==nil||printf==nil||sprintf.Pkg()!=imported||printf.Pkg()!=imported||
+        sprintf.Origin()!=sprintf||printf.Origin()!=printf{return false}
+    args:=[]types.Type{types.Typ[types.String],types.NewSlice(types.Universe.Lookup("any").Type())}
+    ss,_:=sprintf.Type().(*types.Signature);ps,_:=printf.Type().(*types.Signature)
+    if !irStdSignature(ss,true,args,[]types.Type{types.Typ[types.String]})||
+        !irStdSignature(ps,true,args,[]types.Type{types.Typ[types.Int],types.Universe.Lookup("error").Type()}){return false}
+    boxes:=typedIRComplexDirectFmtBoxes(p,q)
+    if len(boxes)==0{return false}
+    active:=false
+    for _,f:=range p.Functions{
+        if f==nil||len(f.Blocks)==0{return false}
+        var proof *typedIRFmtDomain
+        for _,block:=range f.Blocks[1:]{for _,op:=range block.Instrs{
+            switch op.Op{case IRGo,IRGoMethod,IRGoClosure,IRGoIndirect:return false}
+            if op.Symbol==0||int(op.Symbol)>=len(p.Symbols){continue}
+            obj:=p.Symbols[op.Symbol].Object
+            if obj==nil||obj.Pkg()!=imported{continue}
+            if (obj!=sprintf&&obj!=printf)||op.Op!=IRCall||op.Callee!=0||op.Closure!=0||
+                op.Receiver!=IRReceiverNone||op.Spread||op.Ellipsis||len(op.Places)!=0||
+                len(op.Inputs)!=2||len(op.Results)>1||obj==printf&&len(op.Results)!=0||
+                q.stock.checkExternalInstance(op)!=nil{return false}
+            if _,ok:=q.fmtPieces[typedIRFmtSite{fn:f,format:op.Inputs[0],pack:op.Inputs[1],symbol:op.Symbol}];!ok{return false}
+            if proof==nil{proof,err=q.nativeFmtDomainCensus(f);if err!=nil||proof==nil{return false}}
+            values,err:=proof.packedValues(op.Inputs[1])
+            if err!=nil||len(values)==0{return false}
+            for _,v:=range values{if !boxes[f][v]{return false}}
+            active=true
+        }}
+    }
+    return active
+}
+
 func typedIRPlainStringPanicScope(p *IRProgram, q *typedIRInterfacePlanner, panicOwners ...*IRFunction) error {
     return typedIRPlainStringPanicScopeWithTransaction(p,q,nil,panicOwners...)
 }
@@ -184,6 +229,7 @@ func typedIRPlainStringPanicScopeWithTransaction(p *IRProgram,q *typedIRInterfac
 			}
 			if !owners[imported] && !typedIRPlainPanicUTF8Leaf(p, q, imported) &&
 				!typedIRPlainPanicFmtLeaf(p, q, owner.Source.Type, imported) &&
+                !typedIRPlainPanicComplexFmtLeaf(p,q,owner.Source.Type,imported) &&
                 !typedIRPlainPanicContextFmtImport(p,q,transaction,owner.Source.Type,imported) {
 				return fmt.Errorf("builtin panic with opaque imported package %s requires the unwind owner", imported.Path())
 			}
