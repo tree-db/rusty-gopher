@@ -45,7 +45,6 @@ func TestTypedIRUntouchedOfficialTypeparamSlicesCurrentCLIParity(t *testing.T){
         },
         aliases:map[string]string{module:"official_typeparam_slices"},
         packages:map[string]string{"slices.go":module},
-        expectedStdout:"",
         expectedStderr:"",
         verifySources:func(t *testing.T,readFile func(string,string)[]byte,plain,readable string){
             t.Helper()
