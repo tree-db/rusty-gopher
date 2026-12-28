@@ -100,6 +100,9 @@ type typedIRInterfacePlanner struct {
     guardedResourceWrap *typedIRGuardedResourceErrorWrapProof // explicit v5 same actual checked graph; no arbitrary wrapping grant
     fmtNestedMethods map[IRTypeID]typedIRMethodID // actual selected static child callback only
     fmtNestedRoots map[IRTypeID]bool // actual proved ordinary aggregate formatting use
+    fmtPlainPointerScanned bool // one actual selected ordinary function graph census
+    fmtPlainPointerOrdinary bool // worker-free ordinary pointer carrier
+    fmtPlainPointerRoots map[IRTypeID]types.Type // exact default/%v demanded concrete pointer and pointee
     testingShort *typedIRTestingShortPlan // exact final default original Test profile
     deferredFmt map[typedIRDeferredFmtSite]*typedIRDeferredFmtReceipt
     deferredTesting map[typedIRDeferredTestingSite]*typedIRDeferredTestingReceipt

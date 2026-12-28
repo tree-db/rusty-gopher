@@ -120,7 +120,18 @@ func typedIRNumericProductionParityExactSource(t *testing.T,module string,loadSo
     typedIRNumericProductionParityCheckedSource(t,module,"",loadSource,strings.Count(expectedStderr,"\n"),expectedStdout,&expectedStderr)
 }
 
+// Exact pinned ordinary command, source admission before a first
+// native run. Existing normal and fatal callers retain their ordering.
+func typedIRNumericProductionParityExactSourceFirst(t *testing.T,module string,loadSource func(*testing.T)string,expectedStdout,expectedStderr string){
+    t.Helper()
+    if loadSource==nil{t.Fatal("missing exact pinned source loader")}
+    typedIRNumericProductionParityCheckedSourceMode(t,module,"",loadSource,strings.Count(expectedStderr,"\n"),expectedStdout,&expectedStderr,true)
+}
 func typedIRNumericProductionParityCheckedSource(t *testing.T,module,source string,loadSource func(*testing.T)string,rows int,expectedStdout string,exactStderr *string,fatalOptions ...typedIRNumericFatalObservation){
+    t.Helper()
+    typedIRNumericProductionParityCheckedSourceMode(t,module,source,loadSource,rows,expectedStdout,exactStderr,false,fatalOptions...)
+}
+func typedIRNumericProductionParityCheckedSourceMode(t *testing.T,module,source string,loadSource func(*testing.T)string,rows int,expectedStdout string,exactStderr *string,sourceFirst bool,fatalOptions ...typedIRNumericFatalObservation){
     t.Helper()
     fatal:=len(fatalOptions)==1
     if len(fatalOptions)>1||fatal&&(exactStderr==nil||len(fatalOptions[0].markers)==0){t.Fatal("different exact fatal observation contract")}
@@ -213,13 +224,14 @@ func typedIRNumericProductionParityCheckedSource(t *testing.T,module,source stri
     }
     // For the explicitly scoped fatal command, prove actual ordinary
     // translation and the selected emitted source before any application
-    // is executed. Normal-return callers keep their previous order.
+    // is executed. Normal-return callers keep their previous order
+    // unless the exact pinned source-first entry point is selected.
     translate:=func(){
         t.Helper()
         if status:=runTypedIR(fixture,".",generated,"none","","omit");status!=0{t.Fatalf("actual production typed-ir route returned %d",status)}
     }
+    if fatal||sourceFirst{translate()}
     if fatal{
-        translate()
         raw,err:=os.ReadFile(filepath.Join(generated,"src","go","main.rs"))
         if err!=nil{t.Fatal("actual fresh fatal source counterpart",err)}
         if bytes.Count(raw,[]byte("std::process::exit(2)"))!=1{t.Fatal("different actual sole plain fatal source exit")}
@@ -232,8 +244,10 @@ func typedIRNumericProductionParityCheckedSource(t *testing.T,module,source stri
     run:=func(binary string)([]byte,[]byte){
         t.Helper()
         cmd:=exec.Command(binary)
-        if fatal{
-            ctx,cancel:=context.WithTimeout(context.Background(),12*time.Second);defer cancel()
+        var ctx context.Context
+        if fatal||sourceFirst{
+            var cancel context.CancelFunc
+            ctx,cancel=context.WithTimeout(context.Background(),12*time.Second);defer cancel()
             cmd=exec.CommandContext(ctx,binary)
         }
         cmd.Env=[]string{"PATH="+runtimePath,"HOME="+isolatedHome,"TMPDIR="+isolatedTmp,"LC_ALL=C","LANG=C"}
@@ -241,6 +255,7 @@ func typedIRNumericProductionParityCheckedSource(t *testing.T,module,source stri
         var stdout,stderr bytes.Buffer
         cmd.Stdout=&stdout;cmd.Stderr=&stderr
         err:=cmd.Run()
+        if sourceFirst&&ctx.Err()==context.DeadlineExceeded{t.Fatalf("actual source-first %s exceeded 12s command deadline: %q / %q",binary,stdout.Bytes(),stderr.Bytes())}
         if fatal{
             status:=0
             if e,ok:=err.(*exec.ExitError);ok{status=e.ExitCode()}else if err!=nil{status=-1}
@@ -251,7 +266,7 @@ func typedIRNumericProductionParityCheckedSource(t *testing.T,module,source stri
     nativeOut,nativeErr:=run(native)
     if !bytes.Equal(nativeOut,[]byte(expectedStdout))||bytes.Count(nativeErr,[]byte{'\n'})!=rows{t.Fatalf("unexpected observed native streams: %q / %q",nativeOut,nativeErr)}
     if exactStderr!=nil&&!bytes.Equal(nativeErr,[]byte(*exactStderr)){t.Fatalf("different exact observed native stderr: %q",nativeErr)}
-    if !fatal{translate()}
+    if !fatal&&!sourceFirst{translate()}
     manifest:=filepath.Join(generated,"Cargo.toml")
     generatedMain:=filepath.Join(generated,"src","go","main.rs")
     for _,file:=range []string{manifest,filepath.Join(generated,"Cargo.lock"),generatedMain}{
@@ -328,11 +343,17 @@ func typedIRNumericProductionParityCheckedSource(t *testing.T,module,source stri
 // unrelated targets. Paths can contain escaped separators and continued
 // lines; require the exact selected binary's own prerequisite rule.
 func typedIRBitsDepInfoHasMain(raw []byte,generated,binary,main string)(bool,error){
+    selected,err:=typedIRBitsDepInfoSelectedPrerequisites(raw,generated,binary)
+    if err!=nil{return false,err}
+    for _,path:=range selected{if path==main{return true,nil}}
+    return false,nil
+}
+func typedIRBitsDepInfoSelectedPrerequisites(raw []byte,generated,binary string)([]string,error){
     var word strings.Builder
     targets,prerequisites:=[]string{},[]string{}
     dependencySide:=false
     matches:=0
-    hasMain:=false
+    var selected []string
     flush:=func(){
         if word.Len()==0{return}
         value:=word.String();word.Reset()
@@ -349,7 +370,7 @@ func typedIRBitsDepInfoHasMain(raw []byte,generated,binary,main string)(bool,err
             for _,target:=range targets{
                 if normalize(target)!=binary{continue}
                 matches++
-                for _,prerequisite:=range prerequisites{if normalize(prerequisite)==main{hasMain=true}}
+                for _,prerequisite:=range prerequisites{selected=append(selected,normalize(prerequisite))}
             }
         }
         targets,prerequisites=nil,nil
@@ -359,7 +380,7 @@ func typedIRBitsDepInfoHasMain(raw []byte,generated,binary,main string)(bool,err
     for n:=0;n<len(raw);n++{
         switch raw[n]{
         case '\\':
-            if n+1>=len(raw){return false,fmt.Errorf("trailing Cargo dep-info escape")}
+            if n+1>=len(raw){return nil,fmt.Errorf("trailing Cargo dep-info escape")}
             n++
             if raw[n]=='\n'{flush();continue} // make continuation is a separator
             if raw[n]=='\r'&&n+1<len(raw)&&raw[n+1]=='\n'{n++;flush();continue}
@@ -369,19 +390,19 @@ func typedIRBitsDepInfoHasMain(raw []byte,generated,binary,main string)(bool,err
             // Makefile comment (including Cargo's env-dep metadata).
             for n+1<len(raw)&&raw[n+1]!='\n'{n++}
         case 0x24: // Makefile literal dollar must be doubled.
-            if n+1>=len(raw)||raw[n+1]!=0x24{return false,fmt.Errorf("unescaped variable in Cargo dep-info")}
+            if n+1>=len(raw)||raw[n+1]!=0x24{return nil,fmt.Errorf("unescaped variable in Cargo dep-info")}
             n++;word.WriteByte(0x24)
         case ' ', '\t', '\r':flush()
         case ':':
             if !dependencySide{flush();dependencySide=true}else{word.WriteByte(':')}
         case '\n':
-            if err:=finish();err!=nil{return false,err}
+            if err:=finish();err!=nil{return nil,err}
         default:word.WriteByte(raw[n])
         }
     }
-    if err:=finish();err!=nil{return false,err}
-    if matches!=1{return false,fmt.Errorf("expected one selected executable dep-info rule, found %d",matches)}
-    return hasMain,nil
+    if err:=finish();err!=nil{return nil,err}
+    if matches!=1{return nil,fmt.Errorf("expected one selected executable dep-info rule, found %d",matches)}
+    return selected,nil
 }
 
 func TestTypedIRBitsDepInfoSelectedRule(t *testing.T){

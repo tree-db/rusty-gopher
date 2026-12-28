@@ -159,6 +159,17 @@ func(e *irRustEmitter) staticAggregateFmtBranches(t types.Type,ref string)([]str
         expression,err:=e.aggregateFmtExpressionMode(t,ref,0,map[types.Type]bool{},true,true);if err!=nil{return nil,err}
         parts=append(parts,"if spec.ordinary_aggregate() { return "+expression+"; }")
     }
+    // Retain the actual ordinary pointer header in the existing
+    // interface box. Read its live pointee only at format time; the
+    // typed nil case never dereferences. No other spec is attached.
+    if elem,ok:=e.interfaces.fmtPlainPointerAggregateProved(e.p,t);ok&&
+        e.pointerCarrier()=="crate::go_memory::Ptr"&&!e.compoundChannelBox{
+        expression,err:=e.aggregateFmtExpression(elem,"&fmt_pointee",0,map[types.Type]bool{});if err!=nil{return nil,err}
+        parts=append(parts,"if spec.verb == b'v' && spec.flags == 0 && spec.width.is_none() && spec.precision.is_none() { "+
+            "if ("+ref+").is_nil() { return Ok(b\"<nil>\".to_vec()); } "+
+            "let fmt_pointee = ("+ref+").deref_place().load(); "+
+            "let mut fmt_pointer_out = vec![b'&']; fmt_pointer_out.extend(("+expression+")?); return Ok(fmt_pointer_out); }")
+    }
     if typedIRFmtSyntaxAggregateSupported(t){
         expression,err:=e.syntaxFmtExpression(t,ref,0,map[types.Type]bool{});if err!=nil{return nil,err}
         parts=append(parts,"if spec.go_syntax() { return "+expression+"; }")
