@@ -20,11 +20,13 @@ type typedIRFmtRecoveryCandidate struct{
     dynamic *typedIRDynamicType
     method *typedIRMethodBinding
     decl *ast.FuncDecl
+    total bool // exact local total effect closure, never catcher authority
 }
 type typedIRFmtRecoveryPlan struct{
     program *IRProgram
     planner *typedIRInterfacePlanner
     methods map[typedIRFmtRecoveryKey]IRSymbolID
+    totals map[typedIRFmtRecoveryKey]IRSymbolID
     traps map[typedIRRecoverSite]IRInstr
     consumed map[typedIRRecoverSite]bool
     registered map[typedIRFmtRecoveryKey]int
@@ -140,21 +142,29 @@ func typedIRFmtRecoverySource(decl *ast.FuncDecl,pkg *Package)bool{
     return ok
 }
 func(d *typedIRFmtDomain) recordFormatterRecovery(actual *typedIRDynamicType,selected *typedIRMethodBinding)bool{
+    return d.recordFormatterCandidate(actual,selected,false)
+}
+func(d *typedIRFmtDomain) recordFormatterTotal(actual *typedIRDynamicType,selected *typedIRMethodBinding)bool{
+    return d.recordFormatterCandidate(actual,selected,true)
+}
+func(d *typedIRFmtDomain) recordFormatterCandidate(actual *typedIRDynamicType,selected *typedIRMethodBinding,total bool)bool{
     if d==nil||d.q==nil||!typedIRFmtRecoveryKind(d.plan)||
         !typedIRFmtRecoveryOrdinaryCommand(d.q.program){return false}
     decl,pkg,ok:=typedIRFmtRecoveryDecl(d.q.program,actual,selected)
-    if !ok||!typedIRFmtRecoverySource(decl,pkg){return false}
+    if !ok{return false}
+    if total{if typedIRFmtTotalSource(decl,pkg)==nil{return false}}else if !typedIRFmtRecoverySource(decl,pkg){return false}
     key:=typedIRFmtRecoveryKey{actual.ID,selected.ID}
     if old,exists:=d.q.fmtRecoveryCandidates[key];exists{
-        return old.dynamic==actual&&old.method==selected&&old.decl==decl
+        return old.dynamic==actual&&old.method==selected&&old.decl==decl&&old.total==total
     }
     if d.q.fmtRecoverySealed{return false}
     if d.q.fmtRecoveryCandidates==nil{d.q.fmtRecoveryCandidates=map[typedIRFmtRecoveryKey]typedIRFmtRecoveryCandidate{}}
     if len(d.q.fmtRecoveryCandidates)>=32{return false}
-    d.q.fmtRecoveryCandidates[key]=typedIRFmtRecoveryCandidate{actual,selected,decl}
+    d.q.fmtRecoveryCandidates[key]=typedIRFmtRecoveryCandidate{dynamic:actual,method:selected,decl:decl,total:total}
     return true
 }
 func(s *typedIRFmtRecoveryPlan) sealBody(f *IRFunction,c typedIRFmtRecoveryCandidate)bool{
+    if c.total{return false}
     p:=s.program
     decl,pkg,ok:=typedIRFmtRecoveryDecl(p,c.dynamic,c.method)
     if !ok||decl!=c.decl||!typedIRFmtRecoverySource(decl,pkg)||f==nil||f.Decl!=decl||f.Body!=decl.Body||
@@ -268,12 +278,12 @@ func prepareTypedIRFmtRecovery(p *IRProgram,q *typedIRInterfacePlanner)(*typedIR
     bad:=func()(*typedIRFmtRecoveryPlan,error){return nil,fmt.Errorf("typed-ir implicit fmt recovery requires its closed ordinary scalar method and call-use proof")}
     if p==nil||q.program!=p||!typedIRFmtRecoveryOrdinaryCommand(p)||
         q.stock==nil||!q.stock.matches(p,q)||q.familyBindings==nil||q.familyBindings.Program!=p||
-        len(q.fmtNestedMethods)!=0||len(q.fmtNestedRoots)!=0||verifyTypedIR(p)!=nil{return bad()}
+        verifyTypedIR(p)!=nil{return bad()}
     if p.archiveSource!=nil{
         if p.archiveSource.verify(p)!=nil||p.archiveSource.verifyPreparedStartupScope(p,q)!=nil{return bad()}
         if _,err:=p.archiveSource.compatibilityReceipt(p);err!=nil{return bad()}
     }
-    s:=&typedIRFmtRecoveryPlan{program:p,planner:q,methods:map[typedIRFmtRecoveryKey]IRSymbolID{},traps:map[typedIRRecoverSite]IRInstr{},consumed:map[typedIRRecoverSite]bool{},registered:map[typedIRFmtRecoveryKey]int{},
+    s:=&typedIRFmtRecoveryPlan{program:p,planner:q,methods:map[typedIRFmtRecoveryKey]IRSymbolID{},totals:map[typedIRFmtRecoveryKey]IRSymbolID{},traps:map[typedIRRecoverSite]IRInstr{},consumed:map[typedIRRecoverSite]bool{},registered:map[typedIRFmtRecoveryKey]int{},
         pointerTraps:map[typedIRRecoverSite]typedIRFmtPointerTrap{},pointerMethods:map[typedIRFmtRecoveryKey]bool{}}
     owners:=map[IRSymbolID]bool{}
     instances:=map[IRInstanceID]bool{}
@@ -282,10 +292,29 @@ func prepareTypedIRFmtRecovery(p *IRProgram,q *typedIRInterfacePlanner)(*typedIR
             !q.boxed[key.dynamic]||!q.demanded[key.method]{return bad()}
         sym:=q.methodSymbols[candidate.method.Selection]
         f:=p.Function(sym)
-        if sym==0||f==nil||f.Instance==0||owners[sym]||instances[f.Instance]||!s.sealBody(f,candidate){return bad()}
+        if sym==0||f==nil||f.Instance==0{return bad()}
+        if candidate.total{
+            decl,pkg,ok:=typedIRFmtRecoveryDecl(p,candidate.dynamic,candidate.method)
+            if !ok||decl!=candidate.decl{return bad()}
+            source:=typedIRFmtTotalSource(decl,pkg)
+            if source==nil||!typedIRFmtTotalPhysical(p,q,f,source){return bad()}
+            s.totals[key]=sym
+            continue
+        }
+        if owners[sym]||instances[f.Instance]||!s.sealBody(f,candidate){return bad()}
         s.methods[key]=sym;owners[sym]=true;instances[f.Instance]=true
         if _,_,pointer:=typedIRFmtPointerReceiver(candidate.dynamic.Go);pointer{s.pointerMethods[key]=true}
     }
+    // A complete independently checked total-only roster has no marker
+    // to contain. Do not subject it to marker-specific call-use, stock
+    // import or nested aggregate exclusion; other ordinary providers
+    // and their existing proofs remain independently required.
+    if len(s.methods)==0{
+        if len(s.totals)!=len(q.fmtRecoveryCandidates)||len(s.traps)!=0{return bad()}
+        q.fmtRecoverySealed=true
+        return nil,nil
+    }
+    if len(q.fmtNestedMethods)!=0||len(q.fmtNestedRoots)!=0{return bad()}
     // Exact direct normal command/stock boundary. This initial scope has
     // no explicit invocation, escaping callable, worker, defer/recover,
     // other native provider, or mixed nested aggregate formatting path
@@ -346,7 +375,7 @@ func(s *typedIRFmtRecoveryPlan) instruction(e irRustEmitter,i IRInstr)(string,bo
 func(s *typedIRFmtRecoveryPlan) finish()error{
     if s==nil{return nil}
     if s.program==nil||s.planner==nil||!s.planner.fmtRecoverySealed||
-        len(s.methods)!=len(s.planner.fmtRecoveryCandidates)||len(s.consumed)!=len(s.traps){
+        len(s.methods)+len(s.totals)!=len(s.planner.fmtRecoveryCandidates)||len(s.consumed)!=len(s.traps){
         return fmt.Errorf("incomplete sealed implicit fmt recovery marker emission")
     }
     for key:=range s.methods{if s.registered[key]==0{return fmt.Errorf("missing sealed implicit fmt recovery adapter emission")}}
