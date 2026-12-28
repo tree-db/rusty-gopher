@@ -218,8 +218,8 @@ func typedIRPrivateCallbackIterationGate(p *IRProgram,f *IRFunction,info *types.
    iterationRegion[init.block]||init.op.Type!=at.op.Type||init.op.Symbol!=0||init.op.Callee!=0||len(init.op.Places)!=0||uses(state)!=1||
    !typedIRRootObservationProducerDominates(f,init,header,at.index)||!sourceSample(init.op.Inputs[0],init){return false}
   st:=init.op.Type
-  return st!=0&&int(st)<len(p.Types)&&p.Types[st].Kind==IRTypeRangeState&&p.Types[st].RangeSource!=0&&int(p.Types[st].RangeSource)<len(p.Types)&&
-   types.Identical(p.Types[p.Types[st].RangeSource].Go,t)
+  return st!=0&&int(st)<len(p.Types)&&p.Types[st].Kind==IRTypeRangeState&&p.Types[st].RangeSource!=0&&int(p.Types[st].RangeSource)<len(p.Types)&&types.Identical(p.Types[p.Types[st].RangeSource].Go,t)&&
+   typedIRPrivateCallbackRangeBindings(p,f,info,source,head.Term.Targets[0],iterationRegion,at.op.Results[1:],false)
  }
  // Slice index-only/zero-value range is countRange in the actual
  // ordinary lowerer: one source len snapshot, synthetic index from
@@ -232,7 +232,7 @@ func typedIRPrivateCallbackIterationGate(p *IRProgram,f *IRFunction,info *types.
   atBound.op.Op!=IRLen||atBound.op.Span!=span||atBound.op.Symbol!=0||atBound.op.Callee!=0||
   len(atBound.op.Inputs)!=1||len(atBound.op.Places)!=0||len(atBound.op.Results)!=1||atBound.op.Results[0]!=bound||uses(bound)!=1||
   !types.Identical(typ(index),types.Typ[types.Int])||!types.Identical(typ(bound),types.Typ[types.Int])||
-  !typedIRRootObservationProducerDominates(f,atBound,header,at.index)||!sourceSample(atBound.op.Inputs[0],atBound){return false}
+  iterationRegion[atBound.block]||!typedIRRootObservationProducerDominates(f,atBound,header,at.index)||!sourceSample(atBound.op.Inputs[0],atBound){return false}
  plid:=atIndex.op.Places[0];if plid==0||int(plid)>=len(f.Places){return false}
  slot:=f.Places[plid].Symbol
  if slot==0||int(slot)>=len(p.Symbols)||p.Symbols[slot].Object!=nil||p.Symbols[slot].Kind!=IRSymbolVar||
@@ -292,5 +292,121 @@ func typedIRPrivateCallbackIterationGate(p *IRProgram,f *IRFunction,info *types.
  firstEdge:=f.Blocks[zeroStore.block].Term
  if firstEdge.Kind!=IRJump||firstEdge.Span!=span||len(firstEdge.Inputs)!=0||
   len(firstEdge.Targets)!=1||firstEdge.Targets[0]!=header{return false}
+ if arity==0{return uses(index)==1}
+ return typedIRPrivateCallbackRangeBindings(p,f,info,source,head.Term.Targets[0],iterationRegion,[]IRValueID{index},true)
+}
+
+// The ordinary lowerer binds current range row values into the actual
+// checked lexical destinations before any body statement. Authenticate
+// those source objects, their canonical owned slots, and the exact true
+// edge declarations/stores; correct branch shape alone is insufficient.
+func typedIRPrivateCallbackRangeBindings(p *IRProgram,f *IRFunction,info *types.Info,source *ast.RangeStmt,
+ entry IRBlockID,region map[IRBlockID]bool,values []IRValueID,counted bool)bool{
+ if p==nil||f==nil||info==nil||source==nil||entry==0||int(entry)>=len(f.Blocks)||!region[entry]||
+  len(values)!=irRangeArity(source)||len(values)>2||source.Tok!=token.DEFINE&&source.Tok!=token.ASSIGN{return false}
+ fresh:=false
+ if source.Tok==token.DEFINE{var e error;fresh,e=typedIRLoopFresh(p,source);if e!=nil{return false}}
+ span:=p.SpanNode(source)
+ owned:=map[IRSymbolID]bool{}
+ for _,group:=range [][]IRSymbolID{f.Params,f.Results,f.Locals,f.Captures,f.CapturedCells}{for _,id:=range group{owned[id]=true}}
+ if f.Receiver!=0{owned[f.Receiver]=true}
+ type binding struct{slot IRSymbolID;typ IRTypeID;value IRValueID}
+ bindings:=[]binding{};seenSlots:=map[IRSymbolID]bool{}
+ expectedUses:=map[IRValueID]int{}
+ lhs:=[]ast.Expr{source.Key,source.Value}
+ for j,value:=range values{
+  if value==0||int(value)>=len(f.Values)||f.Values[value].ID!=value||f.Values[value].Span!=span{return false}
+  if _,ok:=expectedUses[value];ok{return false}
+  expectedUses[value]=0;if counted{expectedUses[value]=1}
+  if !irRangeVar(lhs[j]){continue}
+  id,ok:=ast.Unparen(lhs[j]).(*ast.Ident);if !ok{return false}
+  var obj *types.Var
+  if source.Tok==token.DEFINE{obj,_=info.Defs[id].(*types.Var)}else{obj,_=info.Uses[id].(*types.Var)}
+  if obj==nil{return false}
+  slot:=IRSymbolID(0)
+  for candidate:=range owned{
+   if candidate==0||int(candidate)>=len(p.Symbols){return false}
+   if p.Symbols[candidate].Object!=obj{continue}
+   if slot!=0{return false};slot=candidate
+  }
+  if slot==0||seenSlots[slot]||source.Tok==token.DEFINE&&!slices.Contains(f.Locals,slot){return false}
+  seenSlots[slot]=true
+  row:=p.Symbols[slot];typ:=row.Type
+  if row.Kind!=IRSymbolVar||row.Global||row.External||typ==0||int(typ)>=len(p.Types)||
+   !types.Identical(p.Types[typ].Go,obj.Type())||f.Values[value].Type!=typ{return false}
+  bindings=append(bindings,binding{slot:slot,typ:typ,value:value});expectedUses[value]++
+ }
+ whole:=func(id IRPlaceID,b binding)bool{
+  if id==0||int(id)>=len(f.Places){return false};pl:=f.Places[id]
+  return pl.ID==id&&pl.Kind==IRPlaceSymbol&&pl.Symbol==b.slot&&pl.Type==b.typ&&pl.Parent==0&&pl.Base==0&&pl.Index==0&&len(pl.Field)==0
+ }
+ ops:=f.Blocks[entry].Instrs
+ stores:=0
+ if fresh{stores=len(bindings)}
+ if len(ops)<stores+len(bindings){return false}
+ for j,b:=range bindings{
+  if fresh{
+   decl:=ops[j]
+   if decl.Op!=IRDeclare||decl.Span!=span||decl.Symbol!=b.slot||decl.Type!=b.typ||decl.Callee!=0||
+    len(decl.Inputs)!=0||len(decl.Results)!=0||len(decl.Places)!=0{return false}
+  }
+  store:=ops[stores+j]
+  if store.Op!=IRStore||store.Span!=span||store.Symbol!=0||store.Callee!=0||len(store.Inputs)!=1||store.Inputs[0]!=b.value||
+   len(store.Results)!=0||len(store.Places)!=1||!whole(store.Places[0],b){return false}
+ }
+ for _,pl:=range f.Places[1:]{for _,b:=range bindings{if pl.Symbol==b.slot&&!whole(pl.ID,b){return false}}}
+ rooted:=func(id IRPlaceID,b binding)bool{
+  for steps:=0;id!=0&&steps<len(f.Places);steps++{
+   if int(id)>=len(f.Places){return false}
+   if whole(id,b){return true};id=f.Places[id].Parent
+  }
+  return false
+ }
+ uses:=map[IRValueID]int{}
+ addresses:=map[IRValueID]bool{}
+ sample:=func(id IRValueID){if _,ok:=expectedUses[id];ok{uses[id]++}}
+ for _,pl:=range f.Places{sample(pl.Base);sample(pl.Index)}
+ for _,block:=range f.Blocks[1:]{
+  for _,id:=range block.Term.Inputs{sample(id)}
+  for j,op:=range block.Instrs{
+   for _,id:=range op.Inputs{sample(id)};sample(op.Callee)
+   for _,c:=range op.SelectCases{sample(c.Channel);sample(c.Send)}
+   if !region[block.ID]{continue}
+   for k,b:=range bindings{
+    if op.Symbol==b.slot&&!(fresh&&block.ID==entry&&j==k&&op.Op==IRDeclare){return false}
+    for _,place:=range op.Places{
+     if !rooted(place,b){continue}
+     if op.Op==IRStore&&!(block.ID==entry&&j==stores+k&&whole(place,b)){return false}
+     if op.Op!=IRStore&&op.Op!=IRLoad&&op.Op!=IRAddress{return false}
+     if op.Op==IRLoad||op.Op==IRAddress{
+      write:=typedIRArchiveRootCutProducer{op:ops[stores+k],block:entry,index:stores+k}
+      if !typedIRRootObservationProducerDominates(f,write,block.ID,j){return false}
+     }
+     if op.Op==IRAddress{
+      if len(op.Results)!=1||addresses[op.Results[0]]{return false};addresses[op.Results[0]]=true
+     }
+    }
+   }
+  }
+ }
+ for id,n:=range expectedUses{if uses[id]!=n{return false}}
+ // The bounded callback route can sample an address of a range value
+ // for its actual ordinary concrete bound receiver, but no other
+ // storage/address consumer may escape or overwrite that value.
+ if len(addresses)>0{
+  consumed:=map[IRValueID]int{}
+  for _,pl:=range f.Places{if addresses[pl.Base]||addresses[pl.Index]{return false}}
+  for _,block:=range f.Blocks[1:]{
+   for _,id:=range block.Term.Inputs{if addresses[id]{return false}}
+   for _,op:=range block.Instrs{
+    if addresses[op.Callee]{return false}
+    for _,c:=range op.SelectCases{if addresses[c.Channel]||addresses[c.Send]{return false}}
+    for j,id:=range op.Inputs{if addresses[id]{
+     if op.Op!=IRMethodRef||j!=0||len(op.Inputs)!=1{return false};consumed[id]++
+    }}
+   }
+  }
+  for id:=range addresses{if consumed[id]!=1{return false}}
+ }
  return true
 }

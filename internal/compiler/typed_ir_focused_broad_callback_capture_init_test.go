@@ -115,6 +115,8 @@ type Value struct{ID uint32}
 type Walker struct{Values []Value}
 func(w *Walker)Each(fn func(Value)error)error{for _,v:=range w.Values{if e:=fn(v);e!=nil{return e}};return nil}
 func gatherValue(batches []Walker,flag bool)int{
+ var alternate Walker
+ _=alternate
  var outer []uint32
  total:=0;if flag{total=1}
  for _,w:=range batches{
@@ -180,6 +182,62 @@ func main(){_ = gatherValue(nil,false);_ = gatherIndex(nil,false)}
   _,bad:=typedIRPrivateCallbackCaptureInitialization(p,f,defs["per"],literal,slots["per"],true,ctor())
   f.Blocks[b.LoopHeader].Term=term
   if ordinary!=nil||bad==nil||bad.Error()!="private callback captured initialization: different actual checked iteration branch operand"{t.Fatal("different verifier-valid unrelated iteration bool consumer",ordinary,bad)}
+  points:=func()map[IRValueID]typedIRArchiveRootCutProducer{
+   out:=map[IRValueID]typedIRArchiveRootCutProducer{}
+   for _,block:=range f.Blocks[1:]{for j,op:=range block.Instrs{for _,id:=range op.Results{out[id]=typedIRArchiveRootCutProducer{op:op,block:block.ID,index:j}}}}
+   return out
+  }
+  rows:=points();gateRow:=rows[gate]
+  var current IRValueID
+  if name=="gatherValue"{
+   if gateRow.op.Op!=IRRangeNext||len(gateRow.op.Results)!=3{t.Fatal("different actual range row value")}
+   current=gateRow.op.Results[2]
+  }else{
+   if gateRow.op.Op!=IRBinary||len(gateRow.op.Inputs)!=2{t.Fatal("different actual counted range value")}
+   current=gateRow.op.Inputs[0]
+   // Move the actual checked source sample and its len snapshot into
+   // the genuine condition header; ordinary SSA remains valid but
+   // the source range no longer keeps its original once-sampled bound.
+   bound:=rows[gateRow.op.Inputs[1]]
+   if bound.op.Op!=IRLen||len(bound.op.Inputs)!=1{t.Fatal("different actual counted range len")}
+   sample:=rows[bound.op.Inputs[0]]
+   if sample.op.Op!=IRLoad||sample.block!=bound.block||sample.index+1!=bound.index||bound.block==b.LoopHeader{
+    t.Fatal("different actual preceding source sample and length snapshot",sample,bound)
+   }
+   oldPre,oldHead:=f.Blocks[bound.block].Instrs,f.Blocks[b.LoopHeader].Instrs
+   moved:=append([]IRInstr{},oldPre[:sample.index]...);moved=append(moved,oldPre[bound.index+1:]...)
+   f.Blocks[bound.block].Instrs=moved
+   newHead:=append([]IRInstr{},sample.op,bound.op);newHead=append(newHead,oldHead...)
+   f.Blocks[b.LoopHeader].Instrs=newHead
+   ordinary=verifyTypedIR(p)
+   _,bad=typedIRPrivateCallbackCaptureInitialization(p,f,defs["per"],literal,slots["per"],true,ctor())
+   f.Blocks[bound.block].Instrs=oldPre;f.Blocks[b.LoopHeader].Instrs=oldHead
+   if ordinary!=nil||bad==nil||bad.Error()!="private callback captured initialization: different actual checked iteration branch operand"{t.Fatal("different verifier-valid reentered range length snapshot",ordinary,bad)}
+   if verifyTypedIR(p)!=nil{t.Fatal("restored actual source sampled range")}
+  }
+  // Use an actual same-typed dominating zero from outside the loop
+  // as the checked range destination write instead of the current row.
+  if current==0||int(current)>=len(f.Values){t.Fatal("missing actual current range SSA value")}
+  entry:=f.Blocks[b.IterationEntry]
+  writeIndex:=-1
+  for j,op:=range entry.Instrs{if op.Op==IRStore&&len(op.Inputs)==1&&op.Inputs[0]==current{if writeIndex>=0{t.Fatal("duplicate actual range write")};writeIndex=j}}
+  if writeIndex<0{t.Fatal("missing actual current checked range destination store")}
+  counterfeit:=IRValueID(0)
+  for v,at:=range points(){
+   if v!=current&&f.Values[v].Type==f.Values[current].Type&&
+      (at.op.Op==IRZero||at.op.Op==IRConst&&at.op.Constant!=nil&&at.op.Constant.ExactString()=="0")&&
+      at.block!=b.IterationEntry&&typedIRRootObservationProducerDominates(f,at,b.IterationEntry,writeIndex){
+    if counterfeit==0||v<counterfeit{counterfeit=v}
+   }
+  }
+  if counterfeit==0{t.Fatal("missing actual earlier same-typed zero range destination adverse")}
+  originalWrite:=entry.Instrs[writeIndex];copiedWrite:=typedIRRecoverCopiedInstruction(originalWrite);copiedWrite.Inputs[0]=counterfeit
+  f.Blocks[b.IterationEntry].Instrs[writeIndex]=copiedWrite
+  ordinary=verifyTypedIR(p)
+  _,bad=typedIRPrivateCallbackCaptureInitialization(p,f,defs["per"],literal,slots["per"],true,ctor())
+  f.Blocks[b.IterationEntry].Instrs[writeIndex]=originalWrite
+  if ordinary!=nil||bad==nil||bad.Error()!="private callback captured initialization: different actual checked iteration branch operand"{t.Fatal("different verifier-valid same-typed range destination substitution",ordinary,bad)}
+  if verifyTypedIR(p)!=nil{t.Fatal("restored actual checked range destination")}
   // Independent, otherwise verifier-valid new whole-slot zero store
   // in the actual loop header. It uses its own SSA zero value, so
   // original outer initialization still has exactly one consumer.

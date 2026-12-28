@@ -248,6 +248,9 @@ func typedIRPrepareBroadCallbackRenderScope(c *typedIRFocusedBroadCallbackFragme
     }}
    }
    if !matched||!track(f,block.ID,j,"nil_error",nil,nil,nil,typedIRSlicesSortCall{}){return fail("different complete actual error destination chronology")}
+   if !typedIRPrivateBroadErrorGuardControl(p,f,source.root.owner.Info,parents,sourceGuard,typedIRArchiveRootCutProducer{op:op,block:block.ID,index:j}){
+    return fail("different actual checked error predicate successor and return control")
+   }
    usedGuards[op.Span]=true
   case IRCall,IRMethodRef,IRFuncRef,IRCallInterface:
    if _,ok:=c.sites[typedIRFocusedBroadCallbackKey{f.Symbol,block.ID,j}];!ok{return fail("unregistered actual callable operation")}
