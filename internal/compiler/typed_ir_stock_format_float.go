@@ -18,6 +18,8 @@ type typedIRFormatFloatPoint struct{block IRBlockID;row int}
 type typedIRFormatFloatFrame struct{
  defs map[IRValueID]typedIRFormatFloatPoint
  calls map[IRSpan]typedIRFormatFloatPoint
+ sourcePhase *typedIRDirectSprintPhase
+ sourceFinal bool
 }
 
 // Index only actual selected frames, once. Store positions, not stale
@@ -115,8 +117,23 @@ func(o *typedIRNumErrorOwner) checkFormatFloat(f *IRFunction,i IRInstr)(typedIRF
  imported:=false
  for _,dep:=range source.Type.Imports(){if dep==o.stock{imported=true}}
  if !imported{return bad("missing actual canonical source import")}
- if o.formatFloatFiles==nil{o.formatFloatFiles=newTypedIRRecursiveMethodFileIndex(p)}
- expr,owner,_,ok:=typedIRWorkerLocalSourceWithFileIndex(b,f,i.Span,func(x ast.Expr)bool{
+ frame:=o.formatFloatFrame(f);if frame==nil{return bad("missing actual sampled producer census")}
+ // Reuse the existing exact-one-root source membership census, not its
+ // Sprint formatter/domain. Build once for each selected physical
+ // frame in preparation and rejoin a fresh frame census after the
+ // stock transaction is finalized. The existing file span index is
+ // only a candidate lookup: current membership, span and checked
+ // predicates still have to match at every source/physical use.
+ final:=o.q.stock==o.stockTxn
+ if frame.sourcePhase==nil||frame.sourceFinal!=final{
+  phase:=newTypedIRDirectSprintPhase(o.q)
+  if phase==nil||phase.bindings!=b{return bad("missing exact checked source frame membership")}
+  if o.formatFloatFiles==nil{o.formatFloatFiles=newTypedIRRecursiveMethodFileIndex(p)}
+  phase.files=o.formatFloatFiles
+  frame.sourcePhase=phase
+  frame.sourceFinal=final
+ }
+ expr,owner,_,ok:=frame.sourcePhase.sourceLookup(o.q,f,i.Span,func(x ast.Expr)bool{
   call,yes:=ast.Unparen(x).(*ast.CallExpr);if !yes||len(call.Args)!=4||call.Ellipsis.IsValid(){return false}
   var id *ast.Ident
   switch fn:=ast.Unparen(call.Fun).(type){case *ast.SelectorExpr:id=fn.Sel;case *ast.Ident:id=fn}
@@ -124,10 +141,9 @@ func(o *typedIRNumErrorOwner) checkFormatFloat(f *IRFunction,i IRInstr)(typedIRF
   ref,valid:=b.Graph.Resolve(f.Instance,call.Fun)
   return valid&&ref.Kind==typedIRDirectFunction&&ref.Instance==i.Instance&&ref.Origin==o.formatFloat&&
    ref.Signature!=nil&&types.Identical(ref.Signature,declared)
- },o.formatFloatFiles)
+ })
  if !ok||expr==nil||owner!=source{return bad("different actual checked source occurrence")}
  call,ok:=ast.Unparen(expr).(*ast.CallExpr);if !ok{return bad("different actual source call")}
- frame:=o.formatFloatFrame(f);if frame==nil{return bad("missing actual sampled producer census")}
  at,ok:=frame.calls[i.Span];if !ok{return bad("missing actual physical call position")}
  physical,ok:=typedIRFormatFloatCurrent(f,at);if !ok||!reflect.DeepEqual(physical,i){return bad("different actual physical call")}
  constants:=[3]int64{}

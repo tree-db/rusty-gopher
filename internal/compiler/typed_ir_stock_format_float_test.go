@@ -2,6 +2,7 @@ package compiler
 
 import (
  "go/ast"
+ "fmt"
  "go/constant"
  "strings"
  "testing"
@@ -106,5 +107,72 @@ func TestTypedIRStockFormatFloatShortestAdjacentRefusals(t *testing.T){
     q,stock,err:=typedIRErrorsJoinPrepareOrdinary(p)
     if err==nil&&q!=nil&&stock!=nil{err=emitTypedIR(p,q)}
     if err==nil{t.Fatal("unexpected adjacent shortest float authority")}
+ }) }
+}
+
+// Fresh source-only scaling witness. The selected exact provider uses
+// one checked source membership census per physical frame and phase.
+// Compare the indexed lookup against the existing exact per-call source
+// owner proof on fresh multiple-call bodies; no timing claim.
+func TestTypedIRStockFormatFloatSourceMembershipCensus(t *testing.T){
+ typedIRErrorsJoinRequireOrdinaryProfile(t,false)
+ for _,n:=range []int{1,8,32,64}{t.Run(fmt.Sprint(n),func(t *testing.T){
+  source:="package main\nimport \"strconv\"\nfunc main(){var x float64=1.25\n"+
+   strings.Repeat("println(strconv.FormatFloat(x,'e',-1,64))\n",n)+"}\n"
+  p:=readableStraightActualSource(t,source)
+  q,stock,err:=typedIRErrorsJoinPrepareOrdinary(p)
+  if err!=nil||q==nil||stock==nil||!stock.matches(p,q)||q.nativeNumError==nil||verifyTypedIR(p)!=nil{t.Fatal("actual multiple-call static source preparation",err)}
+  o:=q.nativeNumError
+  f:=readableStraightActualFunction(t,p,"main")
+  frame:=o.formatFloatFrames[f]
+  if frame==nil||frame.sourcePhase==nil||frame.sourceFinal||len(frame.sourcePhase.frames)!=1||
+   frame.sourcePhase.frames[f]==nil||len(frame.calls)!=n{t.Fatal("different once-prepared actual source membership census")}
+  prep:=frame.sourcePhase
+  preparedMember:=prep.frames[f]
+  var final *typedIRDirectSprintPhase
+  var finalMember *typedIRDirectSprintFrame
+  var first *IRInstr
+  var firstMode ast.Expr
+  count:=0
+  for bi:=1;bi<len(f.Blocks);bi++{for j:=range f.Blocks[bi].Instrs{
+   op:=&f.Blocks[bi].Instrs[j]
+   if o.symbol(op.Symbol)!=o.formatFloat{continue}
+   if mode,err:=o.checkFormatFloat(f,*op);err!=nil||mode.verb!='e'||mode.bits!=64{t.Fatal("actual selected multiple-call format source",err)}
+   if final==nil{final=frame.sourcePhase;finalMember=final.frames[f]}
+   if final==nil||final==prep||!frame.sourceFinal||frame.sourcePhase!=final||len(final.frames)!=1||
+    finalMember==nil||final.frames[f]!=finalMember||preparedMember==finalMember{t.Fatal("different once-finalized actual source membership census")}
+   accept:=func(expr ast.Expr)bool{
+    call,ok:=ast.Unparen(expr).(*ast.CallExpr)
+    if !ok||len(call.Args)!=4{return false}
+    ref,valid:=q.familyBindings.Graph.Resolve(f.Instance,call.Fun)
+    return valid&&ref.Kind==typedIRDirectFunction&&ref.Origin==o.formatFloat&&ref.Instance==op.Instance
+   }
+   old,oldOwner,oldInst,oldOK:=typedIRWorkerLocalSourceWithFileIndex(q.familyBindings,f,op.Span,accept,o.formatFloatFiles)
+   indexed,indexOwner,indexInst,indexOK:=final.sourceLookup(q,f,op.Span,accept)
+   if !oldOK||!indexOK||old!=indexed||oldOwner!=indexOwner||oldInst!=indexInst||finalMember.membership[indexed]!=1||
+    preparedMember.membership[indexed]!=1{t.Fatal("indexed source membership differs from exact original root search")}
+   if first==nil{first=op;firstMode=ast.Unparen(ast.Unparen(indexed).(*ast.CallExpr).Args[1])}
+   count++
+  }}
+  if count!=n||first==nil||firstMode==nil{t.Fatal("different actual call count",count)}
+  // Keeping the original AST member does not let either a stale
+  // checked source constant or a changed physical constant pass.
+  info:=p.SourcePackage(f.Package).Info
+  tv,ok:=info.Types[firstMode]
+  if !ok||tv.Value==nil{t.Fatal("missing exact checked source mode")}
+  copied:=tv;copied.Value=constant.MakeInt64('g');info.Types[firstMode]=copied
+  if _,err=o.checkFormatFloat(f,*first);err==nil{t.Fatal("cached membership accepted copied checked source mode")}
+  info.Types[firstMode]=tv
+  pos:=frame.defs[first.Inputs[1]]
+  actual:=&f.Blocks[pos.block].Instrs[pos.row]
+  if actual.Op!=IRConst||actual.Constant==nil{t.Fatal("missing actual direct mode producer")}
+  original:=actual.Constant;actual.Constant=constant.MakeInt64('g')
+  if verifyTypedIR(p)!=nil{t.Fatal("copied same-type physical mode invalid ordinary IR")}
+  if _,err=o.checkFormatFloat(f,*first);err==nil{t.Fatal("cached membership accepted copied physical mode")}
+  actual.Constant=original
+  if _,err=o.checkFormatFloat(f,*first);err!=nil||verifyTypedIR(p)!=nil{t.Fatal("restored actual source and physical mode",err)}
+  if err=emitTypedIR(p,q);err!=nil{t.Fatal("actual multiple-call source emission",err)}
+  if frame.sourcePhase!=final||len(final.frames)!=1||final.frames[f]!=finalMember||
+   strings.Count(readableStraightFunctionText(t,p,f),"crate::go_fmt_scalar::format_stock_shortest_float(")!=n{t.Fatal("different actual once-indexed emission roster")}
  }) }
 }
