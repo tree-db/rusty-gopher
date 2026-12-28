@@ -345,6 +345,17 @@ fn render_text(bytes:&[u8],spec:Spec)->Result<Vec<u8>,ScalarFormatFault>{
         _=>Err(ScalarFormatFault::Unsupported),
     }
 }
+// Stock Go fmtComplex formats each component using the exact float
+// width and forces a sign on the imaginary part. No modifier or
+// aggregate/default/syntax complex formatter is admitted here.
+fn complex_floating(real:f64,imag:f64,size:u8,spec:Spec)->Result<Vec<u8>,ScalarFormatFault>{
+    if spec.flags!=0||spec.width.is_some()||spec.precision.is_some()||
+        !matches!(spec.verb,b'f'|b'F'|b'e'|b'E'|b'g'|b'G'){return Err(ScalarFormatFault::Unsupported);}
+    let re=floating(real,size,spec)?;
+    let im=floating(imag,size,Spec{flags:PLUS,..spec})?;
+    let mut out=Vec::with_capacity(re.len()+im.len()+3);
+    out.push(b'(');out.extend(re);out.extend(im);out.extend_from_slice(b"i)");Ok(out)
+}
 fn render_atom(atom:ScalarAtom,spec:Spec)->Result<Vec<u8>,ScalarFormatFault>{
     match atom{
         ScalarAtom::Bool(v)=>if matches!(spec.verb,b'v'|b't'){
@@ -355,6 +366,8 @@ fn render_atom(atom:ScalarAtom,spec:Spec)->Result<Vec<u8>,ScalarFormatFault>{
         ScalarAtom::Text(v)=>render_text(&v,spec),
         ScalarAtom::Float32(v)=>floating(v as f64,32,spec),
         ScalarAtom::Float64(v)=>floating(v,64,spec),
+        ScalarAtom::Complex64(re,im)=>complex_floating(re as f64,im as f64,32,spec),
+        ScalarAtom::Complex128(re,im)=>complex_floating(re,im,64,spec),
     }
 }
 pub fn argument(value:&InterfaceValue,spec:Spec,keys:FormatKeys)->Result<Vec<u8>,ScalarFormatFault>{
