@@ -1,0 +1,112 @@
+name: Fresh actual original Node metadata cache native and Go-free Rust parity
+on:
+  pull_request:
+    paths:
+      - 'testdata/typed_ir/treedb_original_node_meta_cache_live/native_probe.go'
+      - 'testdata/typed_ir/treedb_original_node_meta_cache_live/native_observer.go.txt'
+      - 'testdata/typed_ir/treedb_original_node_meta_cache_live/rust_probe.rs'
+      - 'scripts/verify/qualify-original-node-meta-cache-live.py'
+      - '.github/workflows/treedb-original-node-meta-cache-live.yml'
+permissions:
+  contents: read
+  actions: read
+jobs:
+  checked_source:
+    name: Optional / actual original Node metadata cache native and Go-free private Rust parity
+    if: ${{ github.head_ref == 'coverage/m-original-node-meta-cache-live' && github.base_ref == 'frozen/m-original-node-meta-cache-live-76804d36' && github.event.pull_request.head.repo.full_name == github.repository }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 70
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          persist-credentials: false
+          fetch-depth: 2
+      - name: Authenticate exact five-path frozen retained-source runtime candidate
+        shell: bash
+        env:
+          EVENT_HEAD: ${{ github.event.pull_request.head.sha }}
+          EVENT_BASE: ${{ github.event.pull_request.base.sha }}
+        run: |
+          set -euo pipefail
+          test "$EVENT_BASE" = 76804d36f810d2506305a2f778bceedae184a05b
+          test "$(git --no-replace-objects rev-parse HEAD)" = "$GITHUB_SHA"
+          test "$(git --no-replace-objects rev-parse HEAD^1)" = "$EVENT_BASE"
+          test "$(git --no-replace-objects rev-parse HEAD^2)" = "$EVENT_HEAD"
+          test "$(git --no-replace-objects rev-parse "$EVENT_BASE^{tree}")" = fb51d901be0d49286e65d99a90873ff0736da222
+          test "$(git --no-replace-objects rev-parse 'HEAD^{tree}')" = "$(git --no-replace-objects rev-parse "$EVENT_HEAD^{tree}")"
+          expected="$(printf '%s\n' \
+            'testdata/typed_ir/treedb_original_node_meta_cache_live/native_probe.go' \
+            'testdata/typed_ir/treedb_original_node_meta_cache_live/native_observer.go.txt' \
+            'testdata/typed_ir/treedb_original_node_meta_cache_live/rust_probe.rs' \
+            'scripts/verify/qualify-original-node-meta-cache-live.py' \
+            '.github/workflows/treedb-original-node-meta-cache-live.yml' | LC_ALL=C sort)"
+          test "$(git diff --name-only --no-renames "$EVENT_BASE" "$EVENT_HEAD" | LC_ALL=C sort)" = "$expected"
+          test -z "$(git status --porcelain --untracked-files=all)"
+          printf '%s\n' "$expected" | while IFS= read -r path; do
+            test "$(git hash-object -- "$path")" = "$(git --no-replace-objects rev-parse "$EVENT_HEAD:$path")"
+          done
+      - uses: ./.github/actions/toolchain
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          repository: tree-db/treedb
+          ref: 2981ed978647a4c197912596e2581eec663cd9fd
+          persist-credentials: false
+          fetch-depth: 1
+          submodules: false
+          lfs: false
+          path: original-node-meta-retained-source
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          repository: tree-db/rusty-gopher
+          ref: 963eef5c2666ccf0afc4dbfad93200f3c35e4031
+          persist-credentials: false
+          fetch-depth: 1
+          submodules: false
+          lfs: false
+          path: exact-meta-native-runtime-helpers
+      - name: Acquire exact qualified generated source receipts, never rerun source translation
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          archive="$RUNNER_TEMP/prior-meta-emitted-source.zip"
+          test ! -e "$archive"
+          curl --fail --location --silent --show-error --max-time 120 --max-redirs 4 --max-filesize 297801 --proto '=https' --proto-redir '=https' \
+            -H "Authorization: Bearer $GH_TOKEN" \
+            'https://api.github.com/repos/tree-db/rusty-gopher/actions/artifacts/18011524938/zip' -o "$archive"
+          test "$(wc -c < "$archive")" = 297801
+          printf '%s  %s\n' e04cbdcf22ef2a7d37ced31a4e783633d8d583c05d8b3c32753da4fd9a6153f5 "$archive" | sha256sum --check --strict
+          structural="$RUNNER_TEMP/prior-meta-structural-source.zip"
+          test ! -e "$structural"
+          curl --fail --location --silent --show-error --max-time 120 --max-redirs 4 --max-filesize 290981 --proto '=https' --proto-redir '=https' \
+            -H "Authorization: Bearer $GH_TOKEN" \
+            'https://api.github.com/repos/tree-db/rusty-gopher/actions/artifacts/18012090848/zip' -o "$structural"
+          test "$(wc -c < "$structural")" = 290981
+          printf '%s  %s\n' 7535f3602d9cd8823efc3ea430cc801a4babe0e782b0e10c10b51d58ce079cc4 "$structural" | sha256sum --check --strict
+      - name: Fresh actual native original Node metadata cache then Go-free Rust debug and release
+        shell: bash
+        run: |
+          set -euo pipefail
+          export RG_META_EXACT_RUNTIME_HELPERS="$(realpath exact-meta-native-runtime-helpers)"
+          test "$(git -C "$RG_META_EXACT_RUNTIME_HELPERS" rev-parse HEAD)" = 963eef5c2666ccf0afc4dbfad93200f3c35e4031
+          work="$RUNNER_TEMP/node-meta-cache-live-work"
+          python3 -IB scripts/verify/qualify-original-node-meta-cache-live.py \
+            --archive "$RUNNER_TEMP/prior-meta-emitted-source.zip" --structural "$RUNNER_TEMP/prior-meta-structural-source.zip" \
+            --original "$(realpath original-node-meta-retained-source)" \
+            --repo "$(realpath .)" --rustc "$(realpath "$(rustup which rustc)")" \
+            --go-tool "$(realpath "$(command -v go)")" --work "$work"
+          test -f "$work/proof/RESULT.json"
+      - name: Retain new source and parity receipts only, no executable or old archive
+        if: always()
+        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f
+        with:
+          name: original-node-meta-cache-live
+          retention-days: 14
+          if-no-files-found: warn
+          path: |
+            ${{ runner.temp }}/node-meta-cache-live-work/proof/*.json
+            ${{ runner.temp }}/node-meta-cache-live-work/proof/*.stdout
+            ${{ runner.temp }}/node-meta-cache-live-work/proof/*.stderr
+            ${{ runner.temp }}/node-meta-cache-live-work/proof/*.d
+            ${{ runner.temp }}/node-meta-cache-live-work/rust-src/*.rs

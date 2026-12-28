@@ -1,0 +1,57 @@
+package node
+
+import (
+    "bytes"
+    "fmt"
+)
+
+func rgMetaPut16(data []byte,at int,value uint16){
+    data[at]=byte(value)
+    data[at+1]=byte(value>>8)
+}
+func rgMetaInput(size int,flags,count,key uint16)[]byte{
+    data:=make([]byte,size)
+    for _,row:=range []struct{at int;value uint16}{{12,flags},{14,count},{16,key}}{
+        if row.at+2<=size{rgMetaPut16(data,row.at,row.value)}
+    }
+    return data
+}
+func rgMetaObserve(out *bytes.Buffer,label string,n *Node){
+    before:=append([]byte(nil),n.data...)
+    nilBefore,lenBefore,capBefore:=n.data==nil,len(n.data),cap(n.data)
+    err:=n.leafColumnarPrefixV2EnsureMeta()
+    unchanged:=nilBefore==(n.data==nil)&&lenBefore==len(n.data)&&capBefore==cap(n.data)&&bytes.Equal(before,n.data)
+    fmt.Fprintf(out,"%s\t%d/%d\t%t\t%t/%d/%d/%d/%d/%d/%d/%d\t%t/%d/%d/%x\t%t\n",
+        label,n.count,n.ptype,err!=nil,n.leafColPrefixMetaValid,n.leafColPrefixMetaCount,n.leafColPrefixValDirStart,
+        n.leafColPrefixFlagsStart,n.leafColPrefixPrefixStart,n.leafColPrefixRevisionStart,n.leafColPrefixHeaderEnd,n.leafColPrefixKeysBlobBase,
+        n.data==nil,len(n.data),cap(n.data),n.data,unchanged)
+    if !unchanged {panic("metadata changed underlying selected data")}
+}
+func RustyGopherMetaCacheWitness() string{
+    var out bytes.Buffer
+    nilNode:=NewNodeView(nil)
+    rgMetaObserve(&out,"nil-zero",&nilNode)
+    zero:=NewNodeView(rgMetaInput(16,4,0,0))
+    rgMetaObserve(&out,"allocated-zero",&zero)
+    live:=NewNodeView(rgMetaInput(64,4,2,40))
+    rgMetaObserve(&out,"initial",&live)
+    rgMetaPut16(live.data,12,0x44);rgMetaPut16(live.data,16,1)
+    rgMetaObserve(&out,"same-count-reuse",&live)
+    live.count=3;rgMetaPut16(live.data,14,3);rgMetaPut16(live.data,16,60)
+    rgMetaObserve(&out,"new-count-bad-keys",&live)
+    rgMetaPut16(live.data,16,62)
+    rgMetaObserve(&out,"new-count-repaired",&live)
+    live.data=live.data[:20]
+    rgMetaObserve(&out,"same-count-short-reuse",&live)
+    live.count=0;rgMetaPut16(live.data,14,0)
+    rgMetaObserve(&out,"rearmed-zero",&live)
+    nonleaf:=NewNodeView(rgMetaInput(32,0x43,1,25))
+    rgMetaObserve(&out,"nonleaf-revision-bit",&nonleaf)
+    short:=NewNodeView(rgMetaInput(29,4,2,29))
+    rgMetaObserve(&out,"short-header",&short)
+    low:=NewNodeView(rgMetaInput(64,4,2,29))
+    rgMetaObserve(&out,"keys-below",&low)
+    high:=NewNodeView(rgMetaInput(64,4,2,65))
+    rgMetaObserve(&out,"keys-above",&high)
+    return out.String()
+}
