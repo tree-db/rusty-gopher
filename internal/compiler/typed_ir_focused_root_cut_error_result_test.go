@@ -243,3 +243,73 @@ func main(){var c Cursor;_,_=c.Probe(1)}
     })
     if e==nil||refused!=nil||calls!=2{t.Fatal("production named render boundary published bypassed source/result receipt",e,refused)}
 }
+
+func TestTypedIRFocusedRootCutVoidRenderBoundary(t *testing.T){
+    // Actual verified ordinary result-free method with two direct
+    // source calls to one explicitly sealed independent cut.
+    const source=`package main
+type Cursor struct{}
+func cut(v int){println(v)}
+func(c *Cursor) Probe(i int){
+    if i<0{cut(i);return}
+    cut(i+1)
+}
+func main(){var c Cursor;c.Probe(1)}
+`
+    p:=diagnosticCheckedCommand(t,source)
+    binding,e:=prepareTypedIRReachableFunctions(p);if e!=nil{t.Fatal(e)}
+    if e=lowerTypedIRInstances(p,binding);e!=nil{t.Fatal(e)}
+    if e=verifyTypedIR(p);e!=nil{t.Fatal(e)}
+    var f *IRFunction
+    for _,frame:=range p.Functions{if p.Symbols[frame.Symbol].Name=="Probe"{if f!=nil{t.Fatal("duplicate actual checked void frame")};f=frame}}
+    if f==nil||f.Receiver==0||len(f.Results)!=0||f.Entry==0{t.Fatal("missing actual checked result-free receiver")}
+    shell:=*p;shell.Entry=0;shell.InitPackages=nil;shell.Functions=[]*IRFunction{f}
+    shell.Packages=append([]IRPackage(nil),p.Packages...)
+    for j:=range shell.Packages{shell.Packages[j].InitFunction=0;shell.Packages[j].InitFuncs=nil}
+    if e=verifyTypedIRFunction(&shell,f);e!=nil{t.Fatal("actual isolated checked result-free frame",e)}
+    // The actual root body and direct-call instruction/identity are
+    // verified before creating this private rendering-boundary test
+    // scope. No archive startup or real provider implementation.
+    cuts:=map[typedIRFocusedRootCutSite]typedIRFocusedRootCutBinding{}
+    originals:=map[typedIRFocusedRootCutSite]IRInstr{}
+    var target *types.Func
+    var branch *IRTerminator
+    for _,block:=range f.Blocks[1:]{
+        if block.Term.Kind==IRBranch{
+            if branch!=nil||len(block.Term.Targets)!=2||len(block.Term.Inputs)!=1{t.Fatal("different actual unique branch")}
+            copy:=block.Term;branch=&copy
+        }
+        for at,i:=range block.Instrs{
+            if i.Op!=IRCall{continue}
+            if i.Symbol==0||int(i.Symbol)>=len(p.Symbols)||p.Symbols[i.Symbol].Name!="cut"||len(i.Inputs)!=1||len(i.Results)!=0||i.Callee!=0{t.Fatal("different checked direct void cut")}
+            object,ok:=p.Symbols[i.Symbol].Object.(*types.Func)
+            if !ok||target!=nil&&object!=target{t.Fatal("different actual checked cut identity")};target=object
+            site:=typedIRFocusedRootCutSite{block.ID,at}
+            cuts[site]=typedIRFocusedRootCutBinding{abi:typedIRFocusedRootCutABI{Symbol:i.Symbol,Instance:i.Instance,RustName:"cut_void"},target:target}
+            copy:=i
+            if i.Inputs!=nil{copy.Inputs=append([]IRValueID{},i.Inputs...)}
+            if i.Results!=nil{copy.Results=append([]IRValueID{},i.Results...)}
+            if i.Places!=nil{copy.Places=append([]IRPlaceID{},i.Places...)}
+            if i.FieldPath!=nil{copy.FieldPath=append([]int{},i.FieldPath...)}
+            originals[site]=copy
+        }
+    }
+    if len(cuts)!=2||branch==nil{t.Fatal("missing actual checked direct-call and branch roster")}
+    newEmitter:=func()irRustEmitter{
+        r:=&typedIRFocusedRootCutFragment{p:&shell,f:f,cutCalls:cuts,original:originals,rendered:map[typedIRFocusedRootCutSite]bool{}}
+        return irRustEmitter{p:&shell,fn:f,focusedRootCutFragment:r}
+    }
+    emitter:=newEmitter();calls:=0
+    good,e:=typedIRFocusedRootCutRenderChecked(emitter,f,nil,func()(string,error){calls++;return emitter.function(f)})
+    if e!=nil||good==nil||good.Rust==""||good.NamedErrorResult!=nil||calls!=1{t.Fatal("actual checked void render boundary refused",e)}
+    original:=fmt.Sprintf("pc = if %s { %d } else { %d };",emitter.value(branch.Inputs[0]),branch.Targets[0],branch.Targets[1])
+    changed:=fmt.Sprintf("pc = if %s { %d } else { %d };",emitter.value(branch.Inputs[0]),branch.Targets[1],branch.Targets[0])
+    if original==changed||strings.Count(good.Rust,original)!=1||strings.Count(good.Rust,"Cut::cut_void(")!=2{t.Fatal("missing actual rendered void branch/cut source")}
+    emitter=newEmitter()
+    refused,e:=typedIRFocusedRootCutRenderChecked(emitter,f,nil,func()(string,error){
+        calls++;raw,e:=emitter.function(f);if e!=nil{return "",e}
+        if raw!=good.Rust{t.Fatal("different actual fresh result-free render baseline")}
+        return strings.Replace(raw,original,changed,1),nil
+    })
+    if e==nil||refused!=nil||calls!=2{t.Fatal("production void render boundary emitted retargeted branch source receipt",e,refused)}
+}

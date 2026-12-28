@@ -758,8 +758,10 @@ func typedIRFocusedRootCutRenderChecked(e irRustEmitter,f *IRFunction,named *typ
         if init.Op!=IRStore||len(init.Inputs)!=1{return fail()}
         slots:=make([]string,len(f.Results));for j,id:=range f.Results{slots[j]=e.local(id)}
         if err:=typedIRFocusedRootCutRenderedErrorReturns(raw,digest,named,slots,init.Inputs[0],len(f.Blocks)-1);err!=nil{return nil,err}
-        if err:=typedIRFocusedRootCutRenderedWholeDispatch(raw,digest,e,f);err!=nil{return nil,err}
     }
+    // Every eligible cut-backed ordinary root, including void roots,
+    // must retain its complete actual dispatch before source publication.
+    if err:=typedIRFocusedRootCutRenderedWholeDispatch(raw,digest,e,f);err!=nil{return nil,err}
     return &typedIRFocusedRootCutFragmentReceipt{Rust:raw,RustSHA256:digest,NamedErrorResult:named},nil
 }
 
