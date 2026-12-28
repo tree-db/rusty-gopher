@@ -926,6 +926,26 @@ def native_join_tls_smoke(cli, go_env, rust_env, rustc, work):
           and (b"test " + test.encode() + b" ... ok") in observed.stdout
           and b"test result: ok. 1 passed; 0 failed; 0 ignored;" in observed.stdout,
           "current distinct late TLS alias smoke failed: " + repr((observed.returncode, observed.stdout, observed.stderr)))
+    # The same actual freshly linked runtime harness also contains the
+    # recursive nominal pointer tests. Run both exact test roots, not
+    # merely compile them into the Join test binary.
+    for recursive_test in (
+            "go_memory::recursive_pointer_drop_tests::ordinary_recursive_pointer_deep_last_owner_reclaims_actual_locations",
+            "go_memory::recursive_pointer_drop_tests::ordinary_recursive_pointer_reclaims_during_thread_local_teardown"):
+        check(unit.read_bytes() == binary and executable.read_bytes() == binary,
+              "recursive runtime unit binary changed before exact test")
+        recursive_observed = subprocess.run(
+            [unit, recursive_test, "--exact", "--test-threads=1"], cwd=cwd, env=run_env,
+            capture_output=True, timeout=60)
+        check(recursive_observed.returncode == 0 and recursive_observed.stderr == b""
+              and b"running 1 test" in recursive_observed.stdout
+              and (b"test " + recursive_test.encode() + b" ... ok") in recursive_observed.stdout
+              and b"test result: ok. 1 passed; 0 failed; 0 ignored;" in recursive_observed.stdout,
+              "current exact recursive pointer ownership runtime test failed: "
+              + repr((recursive_observed.returncode, recursive_observed.stdout, recursive_observed.stderr)))
+        print("Current recursive pointer runtime test: " + recursive_test
+              + "; " + repr((recursive_observed.returncode, recursive_observed.stdout,
+                             recursive_observed.stderr)) + "; no Go application run", flush=True)
     check(unit.read_bytes() == binary and executable.read_bytes() == binary
           and census(original) == before and census(source) == before
           and census(emitted) == current and census(harness) == harness_before
