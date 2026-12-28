@@ -98,10 +98,62 @@ func TestTypedIRLocalWaitGroupCheckedOwnerAndWorkers(t *testing.T){
   tested=true;break
  }
  if !tested{t.Fatal("missing actual worker branch")}
+ // Exact actual Wait invocation, independently of its callable
+ // construction (the two channel receives themselves could hide a
+ // dropped Wait in a transcript-only test).
+ var waitMethod,waitCall typedIRRecoverSite
+ var waitValue IRValueID
+ for site,row:=range owner.sites{
+  if site.owner==owner.entry&&row.kind=="Wait"{
+   if waitMethod.owner!=nil||len(row.op.Results)!=1{t.Fatal("different actual Wait method census")}
+   waitMethod=site;waitValue=row.op.Results[0]
+  }
+ }
+ for site,row:=range owner.sites{
+  if site.owner==owner.entry&&row.kind=="call"&&row.op.Callee==waitValue{
+   if waitCall.owner!=nil||len(row.op.Inputs)!=0||len(row.op.Results)!=0{t.Fatal("different actual Wait invocation census")}
+   waitCall=site
+  }
+ }
+ if waitMethod.owner!=owner.entry||waitCall.owner!=owner.entry||waitValue==0||
+  waitMethod.block!=waitCall.block||waitMethod.index>=waitCall.index{t.Fatal("missing exact actual Wait invocation")}
+ var receiveValues []IRValueID
+ for _,block:=range owner.entry.Blocks[1:]{for j,op:=range block.Instrs{
+  if op.Op!=IRChanRecv{continue}
+  if block.ID!=waitCall.block||j<=waitCall.index||len(op.Inputs)!=1||len(op.Results)!=1{
+   t.Fatal("different actual Wait/receive order")
+  }
+  receiveValues=append(receiveValues,op.Inputs[0])
+ }}
+ if len(receiveValues)!=2{t.Fatal("different actual two parent receives")}
+ // Ordinary-valid removal of the direct Wait invocation while
+ // leaving the callable formation present cannot borrow the receipt.
+ waitBlock:=&owner.entry.Blocks[waitCall.block]
+ originalRows:=waitBlock.Instrs
+ missingRows:=append([]IRInstr(nil),originalRows[:waitCall.index]...)
+ missingRows=append(missingRows,originalRows[waitCall.index+1:]...)
+ waitBlock.Instrs=missingRows
+ refuse("copied missing actual Wait invocation",func(){waitBlock.Instrs=originalRows})
  if err=emitTypedIR(p,q);err!=nil{t.Fatal("actual checked local WaitGroup source emission",err)}
  entry:=readableStraightFunctionText(t,p,owner.entry)
  if strings.Count(entry,"std::thread::spawn(move ||")!=2||!strings.Contains(entry,"std::sync::Arc<")||
   strings.Count(entry,"checked WaitGroup receiver")!=2{t.Fatal("missing exact local carrier/launch/wait emitter markers")}
+ emitter:=irRustEmitter{}
+ invokeWait:="let _ = "+emitter.value(waitValue)+".call_or((), crate::go_callable::nil_call);"
+ checkWaitEmission:=func(body string)bool{
+  if strings.Count(body,invokeWait)!=1{return false}
+  position:=strings.Index(body,invokeWait)
+  for _,v:=range receiveValues{
+   marker:="("+emitter.value(v)+").recv_with("
+   at:=strings.Index(body,marker)
+   if strings.Count(body,marker)!=1||at<=position{return false}
+   position=at
+  }
+  return true
+ }
+ if !checkWaitEmission(entry)||checkWaitEmission(strings.Replace(entry,invokeWait,"",1)){
+  t.Fatal("actual generated Wait invocation must occur before both receives; copied omission must fail")
+ }
  for _,worker:=range []*IRFunction{first,second}{
   body:=readableStraightFunctionText(t,p,worker)
   if strings.Count(body,"checked WaitGroup receiver")!=1||strings.Count(body,"notify_all()")!=1{
