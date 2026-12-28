@@ -1,0 +1,139 @@
+name: Actual original TreeDB Node rawFlags private raw header native and retained generated Rust parity
+on:
+  pull_request:
+    paths:
+      - 'scripts/verify/qualify-original-node-rawflags-get16-live.py'
+      - 'testdata/typed_ir/treedb_original_node_rawflags_get16_live/**'
+      - '.github/workflows/treedb-original-node-rawflags-get16-live.yml'
+permissions:
+  contents: read
+  actions: read
+jobs:
+  checked_live:
+    name: Actual original Node scalar getter read and retained Rust on authentic real leaf
+    if: ${{ github.head_ref == 'coverage/m-original-node-rawflags-get16-live' && github.base_ref == 'coverage/m-original-node-rawflags-emitted' && github.event.pull_request.head.repo.full_name == github.repository }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          persist-credentials: false
+          fetch-depth: 2
+      - name: Authenticate exact frozen five-path candidate
+        shell: bash
+        env:
+          EVENT_HEAD: ${{ github.event.pull_request.head.sha }}
+          EVENT_BASE: ${{ github.event.pull_request.base.sha }}
+        run: |
+          set -euo pipefail
+          test "$EVENT_BASE" = b4ffdd6892c0a01cbc1d03464d165a8cfb67aa96
+          test "$(git --no-replace-objects rev-parse HEAD)" = "$GITHUB_SHA"
+          test "$(git --no-replace-objects rev-parse HEAD^1)" = "$EVENT_BASE"
+          test "$(git --no-replace-objects rev-parse HEAD^2)" = "$EVENT_HEAD"
+          test "$(git --no-replace-objects rev-parse "$EVENT_BASE^{tree}")" = b2a2b0558e7ca9216ab6bd4d9c2a4d6fa48d4cc1
+          test "$(git --no-replace-objects rev-parse 'HEAD^{tree}')" = "$(git --no-replace-objects rev-parse "$EVENT_HEAD^{tree}")"
+          expected="$(printf '%s\n' \
+            'scripts/verify/qualify-original-node-rawflags-get16-live.py' \
+            'testdata/typed_ir/treedb_original_node_rawflags_get16_live/native_observer.go.txt' \
+            'testdata/typed_ir/treedb_original_node_rawflags_get16_live/native_probe.go' \
+            'testdata/typed_ir/treedb_original_node_rawflags_get16_live/rust_probe.rs' \
+            '.github/workflows/treedb-original-node-rawflags-get16-live.yml' | LC_ALL=C sort)"
+          test "$(git diff --name-only --no-renames "$EVENT_BASE" "$EVENT_HEAD" | LC_ALL=C sort)" = "$expected"
+          test -z "$(git status --porcelain --untracked-files=all)"
+          printf '%s\n' "$expected" | while IFS= read -r path; do
+            test "$(git hash-object -- "$path")" = "$(git --no-replace-objects rev-parse "$EVENT_HEAD:$path")"
+          done
+      - uses: ./.github/actions/toolchain
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          repository: tree-db/treedb
+          ref: 2981ed978647a4c197912596e2581eec663cd9fd
+          path: .ci-inputs/original-node-rawflags
+          persist-credentials: false
+          fetch-depth: 1
+          submodules: false
+          lfs: false
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          repository: tree-db/rusty-gopher
+          ref: 1ad26b859737c90b58f2a090293f5f10331e87cb
+          path: .ci-inputs/lower-qualified-helpers
+          persist-credentials: false
+          fetch-depth: 1
+          submodules: false
+          lfs: false
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          repository: tree-db/rusty-gopher
+          ref: 2665430029b0bdb6e25b94d60fe57fb61512b2f2
+          path: .ci-inputs/fifth-qualified-helpers
+          persist-credentials: false
+          fetch-depth: 1
+          submodules: false
+          lfs: false
+      - name: Acquire exact immutable frozen DB and actual emitted scalar getter source
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          umask 077
+          acquire() {
+            local id="$1" bytes="$2" hash="$3" archive="$4"
+            test ! -e "$archive"
+            curl --fail --location --silent --show-error --max-time 120 --max-redirs 4 --max-filesize "$bytes" --proto '=https' --proto-redir '=https' \
+              -H "Authorization: Bearer $GH_TOKEN" \
+              "https://api.github.com/repos/tree-db/rusty-gopher/actions/artifacts/$id/zip" -o "$archive"
+            test "$(wc -c < "$archive")" = "$bytes"
+            test "$(stat -c %a "$archive")" = 600
+            printf '%s  %s\n' "$hash" "$archive" | sha256sum --check --strict
+          }
+          acquire 17790590179 23347868 90b15a64a47f676f4ae3be940fef336cb9b2964acbdbce39c5e725b89998a9c6 "$RUNNER_TEMP/node-rawflags-writer.zip"
+          acquire 18063030191 287620 2615038f1c33a8ecf88b1103a1e3ae011b845d63cc7d07abbb95a4a1007a888e "$RUNNER_TEMP/node-rawflags-source.zip"
+          acquire 18047229397 10677 71c1c0075850669263a14ec38d4632a77b582f06754bb9a2dc835d205ac27b94 "$RUNNER_TEMP/node-rawflags-get16.zip"
+      - name: Authenticate retained IR then execute original scalar getter and Go-free Rust D/R privately
+        shell: bash
+        run: |
+          set -euo pipefail
+          python3 -IB scripts/verify/qualify-original-node-rawflags-get16-live.py \
+            --repo "$(realpath .)" \
+            --original "$(realpath .ci-inputs/original-node-rawflags)" \
+            --fifth-repo "$(realpath .ci-inputs/fifth-qualified-helpers)" \
+            --lower-repo "$(realpath .ci-inputs/lower-qualified-helpers)" \
+            --writer "$RUNNER_TEMP/node-rawflags-writer.zip" \
+            --source-proof "$RUNNER_TEMP/node-rawflags-source.zip" \
+            --get16-proof "$RUNNER_TEMP/node-rawflags-get16.zip" \
+            --rustc "$(realpath "$(rustup which rustc)")" --go-tool "$(realpath "$(command -v go)")" \
+            --work "$RUNNER_TEMP/node-rawflags-private-work"
+          test -f "$RUNNER_TEMP/node-rawflags-private-work/proof/RESULT.json"
+          test ! -e "$RUNNER_TEMP/node-rawflags-private-work/private"
+      - name: Retain compact verified source and parity controls only
+        if: success()
+        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f
+        with:
+          name: original-node-rawflags-private-parity
+          retention-days: 14
+          if-no-files-found: error
+          path: |
+            ${{ runner.temp }}/node-rawflags-private-work/proof/RESULT.json
+            ${{ runner.temp }}/node-rawflags-private-work/proof/source-custody.json
+            ${{ runner.temp }}/node-rawflags-private-work/proof/root.rs
+            ${{ runner.temp }}/node-rawflags-private-work/proof/go_memory_types.rs
+            ${{ runner.temp }}/node-rawflags-private-work/proof/go_root_cut_abi.rs
+            ${{ runner.temp }}/node-rawflags-private-work/proof/get16_root.rs
+            ${{ runner.temp }}/node-rawflags-private-work/proof/go_memory.rs
+      - name: Retain bounded failure receipt only, no private streams
+        if: failure()
+        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f
+        with:
+          name: original-node-rawflags-private-parity-failure
+          retention-days: 14
+          if-no-files-found: warn
+          path: |
+            ${{ runner.temp }}/node-rawflags-private-work/proof/RESULT.json
+      - name: Remove the downloaded private fixture and source archives
+        if: always()
+        shell: bash
+        run: |
+          set -euo pipefail
+          rm -f -- "$RUNNER_TEMP/node-rawflags-writer.zip" "$RUNNER_TEMP/node-rawflags-source.zip" "$RUNNER_TEMP/node-rawflags-get16.zip"

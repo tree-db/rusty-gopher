@@ -1,0 +1,54 @@
+package node
+
+// The immutable real leaf remains untouched. Only private scratch
+// descriptors and cached fields are changed to distinguish raw flags.
+func rgRawFlagsEqual(a,b []byte)bool{
+    if len(a)!=len(b){return false}
+    for i:=range a{if a[i]!=b[i]{return false}}
+    return true
+}
+func rgRawFlagsCaught(n *Node)(caught bool){
+    defer func(){caught=recover()!=nil}()
+    _=n.rawFlags()
+    return false
+}
+func RustyGopherOriginalNodeRawFlagsWitness(data []byte)[]byte{
+    if len(data)!=4096{panic("different actual selected first leaf")}
+    before:=append([]byte(nil),data...)
+    scratch:=append([]byte(nil),data...)
+    separate:=append([]byte(nil),data...)
+    initial:=NewNodeView(scratch);a:=&initial;alias:=a;copied:=*a;b:=&copied
+    independent:=NewNodeView(separate)
+    out:=make([]byte,0,45)
+    expected:=uint16(before[12])|uint16(before[13])<<8
+    check:=func(n *Node,want uint16,trap bool){
+        caught:=false;var got uint16
+        if n==nil{caught=rgRawFlagsCaught(n)}else{
+            wasNil,length,capacity:=n.data==nil,len(n.data),cap(n.data)
+            visible:=append([]byte(nil),n.data...);count,ptype:=n.count,n.ptype
+            if trap{caught=rgRawFlagsCaught(n)}else{got=n.rawFlags()}
+            if count!=n.count||ptype!=n.ptype||(n.data==nil)!=wasNil||len(n.data)!=length||cap(n.data)!=capacity||!rgRawFlagsEqual(n.data,visible){
+                panic("different raw flags getter descriptor or cached state")}
+        }
+        if caught!=trap||got!=want||!rgRawFlagsEqual(data,before){panic("different actual raw flags or original page")}
+        flag:=byte(0);if caught{flag=1};out=append(out,flag,byte(got),byte(got>>8))
+    }
+    check(a,expected,false);check(alias,expected,false);check(b,expected,false);check(&independent,expected,false)
+    if a!=alias||a==b||a==&independent{panic("different actual receiver identity")}
+    a.count=65535;a.ptype=0
+    check(a,expected,false)
+    scratch[12]=0x34;scratch[13]=0x12
+    check(a,0x1234,false);check(alias,0x1234,false);check(b,0x1234,false);check(&independent,expected,false)
+    view:=NewNodeView(separate[7:23:40])
+    check(&view,uint16(before[19])|uint16(before[20])<<8,false)
+    exact:=NewNodeView(scratch[:14]);if exact.count!=0||exact.ptype!=0{panic("different short ctor cache")}
+    check(&exact,0x1234,false)
+    short:=NewNodeView(scratch[:13]);check(&short,0,true)
+    nilData:=NewNodeView(nil);check(&nilData,0,true)
+    empty:=NewNodeView(make([]byte,0));check(&empty,0,true)
+    check(nil,0,true)
+    final:=append([]byte(nil),before...);final[12]=0x34;final[13]=0x12
+    if !rgRawFlagsEqual(data,before)||!rgRawFlagsEqual(separate,before)||!rgRawFlagsEqual(scratch,final)||len(out)!=45{
+        panic("different final private descriptor/backing or row custody")}
+    return out
+}
