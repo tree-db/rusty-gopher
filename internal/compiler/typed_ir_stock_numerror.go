@@ -97,6 +97,9 @@ type typedIRNumErrorOwner struct {
     fields [3]*types.Var
     parse,errorMethod,unwrapMethod *types.Func
     itoa *types.Func // exact ordinary direct decimal operation only
+    atoi,parseInt *types.Func // exact ordinary signed parse operations only
+    signedParseFiles *typedIRRecursiveMethodFileIndex
+    signedParseFrames map[*IRFunction]*typedIRSignedParseFrame
     itoaFiles *typedIRRecursiveMethodFileIndex // actual source occurrence index, only on selected uses
     formatFloat *types.Func
     formatFloatFiles *typedIRRecursiveMethodFileIndex
@@ -189,6 +192,7 @@ func checkedTypedIRNumError(q *typedIRInterfacePlanner,profile *typedIRStockProf
     if floatSig==nil||floatSig.Recv()!=nil||typedIRParamLen(floatSig.TypeParams())!=0||typedIRParamLen(floatSig.RecvTypeParams())!=0{
         return nil,fmt.Errorf("different canonical stock FormatFloat callable owner")
     }
+    if err=o.checkSignedParseDeclarations();err!=nil{return nil,err}
     o.rangeVar,_=stock.Scope().Lookup("ErrRange").(*types.Var)
     o.syntaxVar,_=stock.Scope().Lookup("ErrSyntax").(*types.Var)
     for _,v:=range []*types.Var{o.rangeVar,o.syntaxVar}{
@@ -522,12 +526,14 @@ func(s *preparedTypedIRStock) prepareNumErrors()(*typedIRNumErrorOwner,error){
             }else if fn==o.itoa{
                 if !imported[src.Type]{return nil,irUnsupported(i.Span,"missing actual stock Itoa callable import")}
                 if err=o.checkItoa(f,i);err!=nil{return nil,err}
-            }else if fn==o.parse{
+            }else if fn==o.parse||o.signedParseKind(fn)!=0{
                 if !imported[src.Type]{return nil,irUnsupported(i.Span,"missing actual stock strconv callable import")}
-                if err=o.checkCall(f,i);err!=nil{return nil,err}
+                if fn==o.parse{
+                    if err=o.checkCall(f,i);err!=nil{return nil,err}
+                }else if err=o.checkSignedParse(f,i);err!=nil{return nil,err}
                 if o.box==nil{
                     o.box,err=q.Box(o.ptr,types.Universe.Lookup("error").Type());if err!=nil{return nil,err}
-                    if o.box.Dynamic==nil||o.box.Dynamic.ID!=o.pointerID{return nil,fmt.Errorf("different actual ParseUint dynamic pointer")}
+                    if o.box.Dynamic==nil||o.box.Dynamic.ID!=o.pointerID{return nil,fmt.Errorf("different actual strconv parse dynamic pointer")}
                 }
             }else{
                 method,err:=o.checkMethodRef(f,i);if err!=nil{return nil,err}
@@ -542,10 +548,10 @@ func(s *preparedTypedIRStock) prepareNumErrors()(*typedIRNumErrorOwner,error){
                 o.owners[src.Type]=true
                 continue
             }
-            // Direct ParseUint still requires the caller's own import.
+            // Direct parse operations still require the caller's own import.
             // Only a checked sampled concrete method may instead have
             // its actual declaring source factory result import edge.
-            if fn==o.parse||fn==o.itoa||fn==o.formatFloat{return nil,irUnsupported(i.Span,"missing actual stock strconv callable import")}
+            if fn==o.parse||fn==o.itoa||fn==o.formatFloat||o.signedParseKind(fn)!=0{return nil,irUnsupported(i.Span,"missing actual stock strconv callable import")}
             auth,err:=prepareTypedIRFactoryMethodAuthorization(s,f,i,o.record.Obj())
             if err!=nil{return nil,err}
             key:=typedIRFactoryMethodKey{fn:f,result:i.Results[0]}
@@ -647,7 +653,8 @@ func(e irRustEmitter) numErrorInstruction(i IRInstr)(string,bool,error){
         if len(i.Results)==0{return fmt.Sprintf("let _ = %s;",e.value(i.Inputs[0])),true,nil}
         return fmt.Sprintf("%s = format!(\"{}\", %s).into_bytes();",e.value(i.Results[0]),e.value(i.Inputs[0])),true,nil
     }
-    if fn!=o.parse{
+    signedKind:=o.signedParseKind(fn)
+    if fn!=o.parse&&signedKind==0{
         method,err:=o.checkMethodRef(e.fn,i);if err!=nil{return "",true,err}
         if !o.owns(e.p,src.Type,o.stock)&&!o.ownsFactoryMethod(e.fn,i){
             return "",true,irUnsupported(i.Span,"missing final prepared NumError method owner")
@@ -661,16 +668,30 @@ func(e irRustEmitter) numErrorInstruction(i IRInstr)(string,bool,error){
     if !o.owns(e.p,src.Type,o.stock){
         return "",true,irUnsupported(i.Span,"missing final prepared NumError callable owner")
     }
-    if err=o.checkCall(e.fn,i);err!=nil{return "",true,err}
-    if o.box==nil||o.box.Dynamic==nil{return "",true,fmt.Errorf("missing actual native ParseUint box producer")}
+    if fn==o.parse{
+        if err=o.checkCall(e.fn,i);err!=nil{return "",true,err}
+    }else if err=o.checkSignedParse(e.fn,i);err!=nil{return "",true,err}
+    if o.box==nil||o.box.Dynamic==nil{return "",true,fmt.Errorf("missing actual native strconv parse box producer")}
     boxed,err:=e.interfaceBoxExpression(o.box,"native_num_error");if err!=nil{return "",true,err}
     f:=func(i int)string{return irInterfaceField(i,o.fields[i])}
     key:=irStdMethod(o.errorKey)
-    // The C kernel returns the actual numeric result even on an error.
+    // The pure numeric kernel returns the actual numeric result even on an error.
     // Every category below creates the real fresh exported pointer
     // and ordinary dynamic error box; no fake bool/text error.
-    code:=fmt.Sprintf("{ let input=(%s).clone(); let (number,fault)=crate::go_parse_uint_core::parse_uint(&input,%s,%s); let error=match fault { None=>crate::go_interface::InterfaceValue::nil(), Some(fault)=>{ use crate::go_parse_uint_core::ParseUintFault; let cause=match fault { ParseUintFault::Syntax=>crate::go_interface_std::strconv_error(crate::go_interface_std::StrconvError::Syntax,%s), ParseUintFault::Range=>crate::go_interface_std::strconv_error(crate::go_interface_std::StrconvError::Range,%s), ParseUintFault::Base(n)=>crate::go_interface_std::new_text_error(format!(\"invalid base {}\",n).into_bytes(),%s), ParseUintFault::BitSize(n)=>crate::go_interface_std::new_text_error(format!(\"invalid bit size {}\",n).into_bytes(),%s) }; let native_num_error=crate::go_memory::Ptr::new(crate::go_memory_types::%s { %s:b\"ParseUint\".to_vec(), %s:input, %s:cause }); %s } }; (number,error) }",
-        e.value(i.Inputs[0]),e.value(i.Inputs[1]),e.value(i.Inputs[2]),key,key,key,key,e.memoryRecordName(o.recordID),f(0),f(1),f(2),boxed)
+    parseName,parseExpr:="",""
+    switch signedKind{
+    case typedIRSignedParseAtoi:
+        parseName="Atoi"
+        parseExpr="crate::go_parse_uint_core::parse_int(&input,10,0)"
+    case typedIRSignedParseInt:
+        parseName="ParseInt"
+        parseExpr=fmt.Sprintf("crate::go_parse_uint_core::parse_int(&input,%s,%s)",e.value(i.Inputs[1]),e.value(i.Inputs[2]))
+    default:
+        parseName="ParseUint"
+        parseExpr=fmt.Sprintf("crate::go_parse_uint_core::parse_uint(&input,%s,%s)",e.value(i.Inputs[1]),e.value(i.Inputs[2]))
+    }
+    code:=fmt.Sprintf("{ let input=(%s).clone(); let (number,fault)=%s; let error=match fault { None=>crate::go_interface::InterfaceValue::nil(), Some(fault)=>{ use crate::go_parse_uint_core::ParseUintFault; let cause=match fault { ParseUintFault::Syntax=>crate::go_interface_std::strconv_error(crate::go_interface_std::StrconvError::Syntax,%s), ParseUintFault::Range=>crate::go_interface_std::strconv_error(crate::go_interface_std::StrconvError::Range,%s), ParseUintFault::Base(n)=>crate::go_interface_std::new_text_error(format!(\"invalid base {}\",n).into_bytes(),%s), ParseUintFault::BitSize(n)=>crate::go_interface_std::new_text_error(format!(\"invalid bit size {}\",n).into_bytes(),%s) }; let native_num_error=crate::go_memory::Ptr::new(crate::go_memory_types::%s { %s:b\"%s\".to_vec(), %s:input, %s:cause }); %s } }; (number,error) }",
+        e.value(i.Inputs[0]),parseExpr,key,key,key,key,e.memoryRecordName(o.recordID),f(0),parseName,f(1),f(2),boxed)
     if len(i.Results)==0{return "let _ = "+code+";",true,nil}
     return fmt.Sprintf("{ let (number,error)=%s; %s=number; %s=error; }",code,e.value(i.Results[0]),e.value(i.Results[1])),true,nil
 }
