@@ -295,3 +295,279 @@ func main(){
     const expected="0:9|\"fir\"\n1:-4|\"ash\"\n0:9|\"fir\"\n1:-4|\"ash\"\n"
     typedIRNumericProductionParityExactStreams(t,"example.test/recursive-range-counted-break",source,expected,"")
 }
+
+// The outer counted initializer itself may never be reentered from
+// a physical continuation. The checked outer post still revisits its
+// condition and legally starts a new inner range.
+func TestTypedIRFmtRangeOuterInitializerCannotResetActual(t *testing.T){
+    typedIRErrorsJoinRequireOrdinaryProfile(t,false)
+    const source=`package main
+import "fmt"
+type Row struct{ A,B any }
+var catalog=[]Row{{41,"cedar"},{-3,"pine"}}
+func main(){
+  stop:=false
+  if stop{return}
+  for turn:=0;turn<3;turn++{
+    for index,row:=range catalog{
+      fmt.Printf("%d:%v|%q\n",index,row.A,row.B)
+    }
+  }
+}
+`
+    p:=readableStraightActualSource(t,source)
+    q,stock,e:=typedIRErrorsJoinPrepareOrdinary(p)
+    if e!=nil||q==nil||stock==nil||!stock.matches(p,q)||verifyTypedIR(p)!=nil{t.Fatal("actual counted outer initializer source",e)}
+    if e=emitTypedIR(p,q);e!=nil{t.Fatal("actual counted initializer source refused",e)}
+    f:=readableStraightActualFunction(t,p,"main")
+    var outer *ast.ForStmt
+    for _,s:=range f.Body.List{if x,ok:=s.(*ast.ForStmt);ok{
+        if outer!=nil{t.Fatal("different unique source outer count")};outer=x
+    }}
+    if outer==nil||outer.Body==nil||len(outer.Body.List)!=1{t.Fatal("missing actual outer source")}
+    loop,ok:=outer.Body.List[0].(*ast.RangeStmt)
+    if !ok{t.Fatal("different actual source range")}
+    var header,outerDone,outerEntry,innerInit,innerStep IRBlockID
+    var field IRValueID
+    span:=p.SpanNode(outer)
+    for _,b:=range f.Blocks[1:]{
+        if b.Term.Kind==IRBranch&&b.Term.Span==span{
+            if header!=0||len(b.Term.Targets)!=2{t.Fatal("different actual outer condition")}
+            header,outerDone=b.ID,b.Term.Targets[1]
+        }
+        for _,op:=range b.Instrs{
+            if op.Op==IRRangeInit&&op.Span==p.SpanNode(loop){
+                if innerInit!=0{t.Fatal("different actual inner init")};innerInit=b.ID
+            }
+            if op.Op==IRRangeNext&&op.Span==p.SpanNode(loop){
+                if innerStep!=0{t.Fatal("different actual inner step")};innerStep=b.ID
+            }
+            if op.Op==IRLoad&&len(op.Places)==1&&len(op.Results)==1{
+                place:=f.Places[op.Places[0]]
+                if place.Kind==IRPlaceField&&len(place.Field)==1&&place.Field[0]==0{
+                    if field!=0{t.Fatal("duplicate selected field")};field=op.Results[0]
+                }
+            }
+        }
+    }
+    if header==0||outerDone==0||innerInit==0||innerStep==0||field==0||
+        f.Blocks[header].Term.Targets[0]!=innerInit||f.Blocks[innerStep].Term.Kind!=IRBranch||
+        len(f.Blocks[innerStep].Term.Targets)!=2{t.Fatal("different exact source loop geometry")}
+    innerDone:=f.Blocks[innerStep].Term.Targets[1]
+    if f.Blocks[innerDone].Term.Kind!=IRJump||len(f.Blocks[innerDone].Term.Targets)!=1{t.Fatal("different actual inner completion")}
+    post:=f.Blocks[innerDone].Term.Targets[0]
+    for _,b:=range f.Blocks[1:]{
+        if b.ID!=post&&b.Term.Kind==IRJump&&b.Term.Span==span&&len(b.Term.Targets)==1&&b.Term.Targets[0]==header{
+            if outerEntry!=0{t.Fatal("different actual unique outer initializer")};outerEntry=b.ID
+        }
+    }
+    if outerEntry==0||outerEntry==f.Entry||post==0||f.Blocks[post].Term.Kind!=IRJump||len(f.Blocks[post].Term.Targets)!=1||f.Blocks[post].Term.Targets[0]!=header{
+        t.Fatal("different actual entry and post distinction")
+    }
+    proof,e:=q.nativeFmtDomainCensus(f);if e!=nil{t.Fatal(e)}
+    proof.plan=&typedIRStdCallPlan{kind:typedIRStdPrintf}
+    check:=func()error{return proof.immutableRangeInterfaceField(field,proof.defs[field])}
+    if e=check();e!=nil{t.Fatal("actual outer post/header cycles refused",e)}
+    old:=f.Blocks[outerDone].Term
+    if old.Kind!=IRReturn||len(old.Inputs)!=0||len(old.Targets)!=0{t.Fatal("different actual outer false continuation")}
+    changed:=old
+    changed.Kind=IRJump
+    changed.UseResultSlots=false
+    for _,row:=range []struct{label string;target IRBlockID}{
+        {"initializer reset",outerEntry},
+        {"post after outer false exit",post},
+    }{
+        changed.Targets=[]IRBlockID{row.target}
+        f.Blocks[outerDone].Term=changed
+        ordinary:=verifyTypedIR(p)
+        refused:=check()
+        f.Blocks[outerDone].Term=old
+        if ordinary!=nil||refused==nil||!strings.Contains(refused.Error(),"initializer lies on an unproved enclosing cycle"){
+            t.Fatalf("different actual verifier-valid outer %s: ordinary=%v private=%v",row.label,ordinary,refused)
+        }
+        if e=verifyTypedIR(p);e!=nil{t.Fatal("restored actual ordinary frame",e)}
+        if e=check();e!=nil{t.Fatal("restored exact outer source proof",e)}
+    }
+    const expected="0:41|\"cedar\"\n1:-3|\"pine\"\n0:41|\"cedar\"\n1:-3|\"pine\"\n0:41|\"cedar\"\n1:-3|\"pine\"\n"
+    typedIRNumericProductionParityExactStreams(t,"example.test/range-outer-no-reset",source,expected,"")
+}
+
+
+// A real checked source label can restart a completed counted loop.
+// The only newly admitted reset is its original post-exit goto.
+func TestTypedIRFmtRangeCheckedPostExitGotoActual(t *testing.T){
+    typedIRErrorsJoinRequireOrdinaryProfile(t,false)
+    const baseSource=`package main
+import "fmt"
+type Row struct{ A,B any }
+var catalog=[]Row{{31,"birch"},{-8,"maple"}}
+func main(){
+ rounds:=0
+ again: rounds++
+ for turn:=0;turn<2;turn++{
+  for index,row:=range catalog{
+   fmt.Printf("%d:%v|%q\n",index,row.A,row.B)
+  }
+ }
+ if rounds<2{goto again}
+}
+`
+    for _,row:=range []struct{name,source,extra string}{
+        {"plain",baseSource,""},
+        {"negated",strings.Replace(baseSource,"if rounds<2{goto again}","if !(rounds>=2){goto again}",1),""},
+        {"short-circuit",strings.Replace(baseSource,"if rounds<2{goto again}","if rounds>0 && (rounds<2 || rounds<0){goto again}",1),""},
+        {"early-return",strings.Replace(baseSource,"if rounds<2{goto again}","if rounds>=2{return};goto again",1),""},
+        {"direct",strings.Replace(baseSource,"if rounds<2{goto again}","switch rounds{case 2:return};goto again",1),""},
+        {"label-before-initializer",strings.Replace(baseSource,"again: rounds++","again: rounds++\n if rounds>0{rounds+=0}",1),""},
+        {"named-bool",strings.Replace(strings.Replace(baseSource,"type Row struct","type Retry bool\ntype Row struct",1),"if rounds<2{goto again}","retry:=Retry(rounds<2);if retry{goto again}",1),""},
+        {"else",strings.Replace(baseSource,"if rounds<2{goto again}","if rounds<2{goto again}else{fmt.Printf(\"finished:%d\\n\",rounds)}",1),"finished:2\n"},
+    }{t.Run(row.name,func(t *testing.T){
+    source:=row.source
+    p:=readableStraightActualSource(t,source)
+    q,stock,e:=typedIRErrorsJoinPrepareOrdinary(p)
+    if e!=nil||q==nil||stock==nil||!stock.matches(p,q)||verifyTypedIR(p)!=nil{t.Fatal("actual checked counted source goto restart",e)}
+    if e=emitTypedIR(p,q);e!=nil{t.Fatal("actual ordinary checked post-exit goto refused",e)}
+    f:=readableStraightActualFunction(t,p,"main")
+    var outer *ast.ForStmt
+    var branch *ast.BranchStmt
+    var label *ast.LabeledStmt
+    var restart *ast.IfStmt
+    ast.Inspect(f.Body,func(n ast.Node)bool{
+        if x,ok:=n.(*ast.BranchStmt);ok&&x.Tok==token.GOTO{if branch!=nil{t.Fatal("duplicate actual source goto")};branch=x}
+        return true
+    })
+    for _,stmt:=range f.Body.List{switch x:=stmt.(type){
+    case *ast.ForStmt:if outer!=nil{t.Fatal("duplicate actual outer loop")};outer=x
+    case *ast.LabeledStmt:if label!=nil{t.Fatal("duplicate actual source label")};label=x
+    case *ast.IfStmt:
+        if x.Body!=nil&&len(x.Body.List)==1&&x.Body.List[0]==branch{
+            if restart!=nil{t.Fatal("duplicate actual direct goto if")};restart=x
+        }
+    }}
+    direct:=row.name=="early-return"||row.name=="direct"
+    if outer==nil||label==nil||branch==nil||branch.Tok!=token.GOTO||(restart==nil)!=direct||
+        outer.Body==nil||len(outer.Body.List)!=1{t.Fatal("different original lexical counted restart geometry")}
+    loop,ok:=outer.Body.List[0].(*ast.RangeStmt);if !ok{t.Fatal("missing actual inner range")}
+    var header,outerDone,outerEntry,innerStep,post,gotoBlock,gate,labelBlock IRBlockID
+    var field IRValueID
+    for _,b:=range f.Blocks[1:]{
+        if b.Term.Kind==IRBranch&&b.Term.Span==p.SpanNode(outer){
+            if header!=0||len(b.Term.Targets)!=2{t.Fatal("different actual counted outer condition")}
+            header,outerDone=b.ID,b.Term.Targets[1]
+        }
+        if restart!=nil&&b.Term.Kind==IRBranch&&b.Term.Span==p.SpanNode(restart){
+            if gate!=0||len(b.Term.Targets)!=2{t.Fatal("different actual checked If terminator")};gate=b.ID
+        }
+        if b.Term.Kind==IRJump&&b.Term.Span==p.SpanNode(branch){
+            if gotoBlock!=0||len(b.Term.Targets)!=1{t.Fatal("different actual goto jump")}
+            gotoBlock,labelBlock=b.ID,b.Term.Targets[0]
+        }
+        for _,op:=range b.Instrs{
+            if op.Op==IRRangeNext&&op.Span==p.SpanNode(loop){
+                if innerStep!=0{t.Fatal("different actual unique range step")};innerStep=b.ID
+            }
+            if op.Op==IRLoad&&len(op.Places)==1&&len(op.Results)==1{
+                place:=f.Places[op.Places[0]]
+                if place.Kind==IRPlaceField&&len(place.Field)==1&&place.Field[0]==0{
+                    if field!=0{t.Fatal("duplicate actual selected field")};field=op.Results[0]
+                }
+            }
+        }
+    }
+    if header==0||outerDone==0||labelBlock==0||gotoBlock==0||innerStep==0||field==0||
+        len(f.Blocks[innerStep].Term.Targets)!=2||
+        (!direct&&(gate==0||len(f.Blocks[gate].Term.Targets)!=2||f.Blocks[gate].Term.Targets[0]!=gotoBlock||
+        f.Blocks[gate].Term.Span!=p.SpanNode(restart)||(row.name=="short-circuit")!=(gate!=outerDone)))||
+        direct&&gate!=0{t.Fatal("different actual checked counted restart roles")}
+    innerDone:=f.Blocks[innerStep].Term.Targets[1]
+    if len(f.Blocks[innerDone].Term.Targets)!=1{t.Fatal("different actual inner completion")}
+    post=f.Blocks[innerDone].Term.Targets[0]
+    for _,b:=range f.Blocks[1:]{
+        if b.ID==post{continue}
+        term:=b.Term
+        if term.Kind==IRJump&&len(term.Targets)==1&&term.Targets[0]==header{
+            if outerEntry!=0{t.Fatal("duplicate actual counted initializer predecessor")};outerEntry=b.ID
+        }
+    }
+    if outerEntry==0||(row.name=="label-before-initializer")!=(labelBlock!=outerEntry){
+        t.Fatal("different actual label and initializer geometry")
+    }
+    all:=map[IRBlockID]bool{};pending:=[]IRBlockID{f.Entry}
+    for len(pending)>0{id:=pending[len(pending)-1];pending=pending[:len(pending)-1];if all[id]{continue};all[id]=true;pending=append(pending,f.Blocks[id].Term.Targets...)}
+    info:=p.SourcePackage(f.Package).Info
+    if got:=typedIRFmtRangeCheckedPostExitRestart(p,f,info,outer,outerEntry,header,outerDone,post,all);got!=gotoBlock{
+        t.Fatal("actual exact checked post-exit goto proof",got)
+    }
+    proof,e:=q.nativeFmtDomainCensus(f);if e!=nil{t.Fatal(e)}
+    proof.plan=&typedIRStdCallPlan{kind:typedIRStdPrintf}
+    check:=func()error{return proof.immutableRangeInterfaceField(field,proof.defs[field])}
+    if e=check();e!=nil{t.Fatal("actual checked counted restart refused",e)}
+    reject:=func(name string,id IRBlockID,changed IRTerminator){
+        t.Helper();old:=f.Blocks[id].Term;f.Blocks[id].Term=changed
+        ordinary:=verifyTypedIR(p);refusal:=check();f.Blocks[id].Term=old
+        if ordinary!=nil||refusal==nil||!strings.Contains(refusal.Error(),"initializer lies on an unproved enclosing cycle")||
+            verifyTypedIR(p)!=nil||check()!=nil{t.Fatalf("different actual copied %s rejection/restoration: ordinary=%v private=%v",name,ordinary,refusal)}
+    }
+    // The actual goto cannot lend its authority to another edge or
+    // target, and the exact checked branch polarity must remain intact.
+    actualGoto:=f.Blocks[gotoBlock].Term
+    wrongTarget:=actualGoto;wrongTarget.Targets=[]IRBlockID{post}
+    reject("goto entering outer post",gotoBlock,wrongTarget)
+    if labelBlock!=outerEntry{
+        bypass:=actualGoto;bypass.Targets=[]IRBlockID{outerEntry}
+        reject("copied goto directly into later initializer",gotoBlock,bypass)
+    }
+    wrongSpan:=actualGoto;wrongSpan.Span=p.SpanNode(label)
+    reject("copied non-goto source span",gotoBlock,wrongSpan)
+    if len(f.Blocks[header].Term.Inputs)!=1{t.Fatal("different actual counted predicate")}
+    otherPred:=f.Blocks[header].Term.Inputs[0]
+    if !direct{
+    actualIf:=f.Blocks[gate].Term
+    flipped:=actualIf;flipped.Targets=[]IRBlockID{actualIf.Targets[1],actualIf.Targets[0]}
+    reject("copied restart branch polarity",gate,flipped)
+    if len(f.Blocks[header].Term.Inputs)!=1||len(actualIf.Inputs)!=1{t.Fatal("different actual predicate control values")}
+    oldPred:=actualIf.Inputs[0]
+    if oldPred==otherPred{t.Fatal("different sampled predicates needed")}
+    wrongValue:=actualIf;wrongValue.Inputs=[]IRValueID{otherPred}
+    reject("copied earlier Boolean predicate",gate,wrongValue)
+    var producer *IRInstr
+    for j:=range f.Blocks[gate].Instrs{
+        op:=&f.Blocks[gate].Instrs[j]
+        if len(op.Results)==1&&op.Results[0]==oldPred{if producer!=nil{t.Fatal("duplicate actual restart predicate")};producer=op}
+    }
+    if producer==nil||producer.Span!=p.SpanNode(ast.Unparen(restart.Cond)){t.Fatal("different exact actual restart predicate")}
+    oldSpan,valueSpan:=producer.Span,f.Values[oldPred].Span
+    if oldSpan==p.SpanNode(branch){t.Fatal("different copied predicate span control")}
+    producer.Span=p.SpanNode(branch);f.Values[oldPred].Span=producer.Span
+    ordinary:=verifyTypedIR(p);refusal:=check()
+    producer.Span=oldSpan;f.Values[oldPred].Span=valueSpan
+    if ordinary!=nil||refusal==nil||!strings.Contains(refusal.Error(),"initializer lies on an unproved enclosing cycle")||
+        verifyTypedIR(p)!=nil||check()!=nil{t.Fatalf("different copied predicate span rejection/restoration: ordinary=%v private=%v",ordinary,refusal)}
+    falseBlock:=actualIf.Targets[1]
+    other:=f.Blocks[falseBlock].Term
+    if other.Kind!=IRJump||len(other.Inputs)!=0||len(other.Targets)!=1{t.Fatal("different actual false continuation")}
+    other.Targets=[]IRBlockID{outerEntry}
+    reject("additional unproved initializer edge",falseBlock,other)
+    }
+    if direct||gate!=outerDone{
+        target:=gate;if direct{target=gotoBlock}
+        // Copy an additional reachable predecessor directly from the
+        // live counted loop into the post-exit predicate join. The
+        // original outer false edge, checked If, and goto are untouched.
+        // Ordinary typed IR validates the control operands, but restart
+        // authority must fail the independent edge-domination proof.
+        old:=f.Blocks[innerDone].Term
+        copied:=old;copied.Kind=IRBranch;copied.Inputs=[]IRValueID{otherPred};copied.Targets=[]IRBlockID{post,target}
+        f.Blocks[innerDone].Term=copied
+        ordinary:=verifyTypedIR(p)
+        got:=typedIRFmtRangeCheckedPostExitRestart(p,f,info,outer,outerEntry,header,outerDone,post,all)
+        f.Blocks[innerDone].Term=old
+        if ordinary!=nil||got!=0||verifyTypedIR(p)!=nil||
+            typedIRFmtRangeCheckedPostExitRestart(p,f,info,outer,outerEntry,header,outerDone,post,all)!=gotoBlock||check()!=nil{
+            t.Fatalf("different copied live-loop predicate join predecessor: ordinary=%v restart=%d",ordinary,got)
+        }
+    }
+    const once="0:31|\"birch\"\n1:-8|\"maple\"\n"
+    typedIRNumericProductionParityExactStreams(t,"example.test/range-checked-post-exit-goto/"+row.name,source,once+once+once+once+row.extra,"")
+    })}
+}
