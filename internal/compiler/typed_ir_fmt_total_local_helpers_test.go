@@ -103,3 +103,87 @@ func TestTypedIRFmtTotalLocalHelpersExactSourceAndPhysical(t *testing.T){
         if err==nil{t.Fatal("adjacent trapping/recursive local helper obtained total callback authority")}
     }
 }
+
+
+// Two genuinely different ordinary combinations. The total-only path
+// can compose with an independently proved visible aggregate callback,
+// while a mixed command keeps its exact marker containment and catcher.
+const typedIRFmtIndependentTotalAggregateSource=`package main
+import "fmt"
+type Note int
+func(n Note) String()string{return noteText(int(n))}
+func noteText(n int)string{return "total:"+noteDigits(n)}
+func noteDigits(n int)string{return fmt.Sprintf("%d",n)}
+type Child int
+func(c Child) String()string{return "child"}
+type Frame struct{ Visible Child }
+func main(){fmt.Printf("%v|%v|tail:%d\n",Note(7),Frame{Visible:3},19)}
+`
+const typedIRFmtTotalMixedMarkerSource=`package main
+import "fmt"
+type Stamp int
+func(s Stamp) String()string{return stampText(int(s))}
+func stampText(n int)string{return "stamp:"+stampDigits(n+1)}
+func stampDigits(n int)string{return fmt.Sprintf("%d",n)}
+type Signal int
+func(s Signal) String()string{if s==0{panic("signal")};return "clear"}
+func main(){fmt.Printf("mix=%v|%v|tail:%d\n",Stamp(4),Signal(0),12)}
+`
+func TestTypedIRFmtTotalAndIndependentMarkerCombinationsFreshNative(t *testing.T){
+    for _,row:=range []struct{name,source,want string}{
+        {"nested-aggregate",typedIRFmtIndependentTotalAggregateSource,"total:7|{child}|tail:19\n"},
+        {"mixed-marker",typedIRFmtTotalMixedMarkerSource,"mix=stamp:5|%!v(PANIC=String method: signal)|tail:12\n"},
+    }{
+        t.Run(row.name,func(t *testing.T){
+            typedIRNumericProductionParityExactSourceFirst(t,"example.test/implicit-fmt-total-"+row.name,func(*testing.T)string{return row.source},row.want,"")
+        })
+    }
+}
+func TestTypedIRFmtTotalAndIndependentMarkerCombinationsSource(t *testing.T){
+    typedIRErrorsJoinRequireOrdinaryProfile(t,false)
+    for _,row:=range []struct{name,source string;mixed bool}{
+        {"nested-aggregate",typedIRFmtIndependentTotalAggregateSource,false},
+        {"mixed-marker",typedIRFmtTotalMixedMarkerSource,true},
+    }{
+        t.Run(row.name,func(t *testing.T){
+            p:=readableStraightActualSource(t,row.source)
+            q,stock,err:=typedIRErrorsJoinPrepareOrdinary(p)
+            if err!=nil||q==nil||stock==nil||!stock.matches(p,q)||verifyTypedIR(p)!=nil{t.Fatal("actual independently checked fmt combination",err)}
+            marker,err:=prepareTypedIRFmtRecovery(p,q)
+            if err!=nil||!q.fmtRecoverySealed{t.Fatal("actual final combined total/marker effect plan",err)}
+            emitter:=irRustEmitter{p:p,interfaces:q}
+            var markerSymbol,totalSymbol string
+            if row.mixed{
+                if marker==nil||len(marker.methods)!=1||len(marker.totals)!=1||len(marker.traps)!=1||
+                    len(q.fmtRecoveryCandidates)!=2||len(q.fmtNestedMethods)!=0||len(q.fmtNestedRoots)!=0{t.Fatal("different actual mixed fmt effect roster")}
+                for key,sym:=range marker.methods{
+                    if q.fmtRecoveryCandidates[key].total||!strings.HasSuffix(q.fmtRecoveryCandidates[key].dynamic.Go.String(),".Signal"){t.Fatal("different actual marker-only selected method")}
+                    markerSymbol=emitter.symbol(sym)
+                }
+                for key,sym:=range marker.totals{
+                    if !q.fmtRecoveryCandidates[key].total||!strings.HasSuffix(q.fmtRecoveryCandidates[key].dynamic.Go.String(),".Stamp"){t.Fatal("different actual independent total selected method")}
+                    totalSymbol=emitter.symbol(sym)
+                }
+                if markerSymbol==totalSymbol||markerSymbol==""||totalSymbol==""{t.Fatal("different actual distinct combined adapter symbols")}
+            }else{
+                if marker!=nil||len(q.fmtRecoveryCandidates)!=1||len(q.fmtNestedMethods)!=1||len(q.fmtNestedRoots)!=1{
+                    t.Fatal("independent total-only and nested aggregate composition borrowed marker authority")
+                }
+                for _,c:=range q.fmtRecoveryCandidates{if !c.total{t.Fatal("unexpected marker candidate in independent total aggregate")}}
+            }
+            if err=emitTypedIR(p,q);err!=nil{t.Fatal("actual checked combined fmt emission",err)}
+            catches:=0
+            for path,raw:=range p.Compiler.files{
+                if !row.mixed&&strings.HasSuffix(path,"/go_recover.rs"){t.Fatal("total-only combination emitted marker runtime")}
+                if !strings.HasSuffix(path,".rs"){continue}
+                for _,line:=range strings.Split(string(raw),"\n"){
+                    if !strings.Contains(line,".fmt_catcher(")&&!strings.Contains(line,".fmt_pointer_catcher("){continue}
+                    catches++
+                    if !row.mixed||!strings.Contains(line,".fmt_catcher(")||!strings.Contains(line,markerSymbol+"(")||
+                        strings.Contains(line,totalSymbol+"("){t.Fatal("different exact per-method catcher scope",path)}
+                }
+            }
+            if catches!=map[bool]int{false:0,true:1}[row.mixed]{t.Fatal("different exact combined emitted catcher count",catches)}
+        })
+    }
+}

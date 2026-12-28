@@ -277,7 +277,7 @@ func prepareTypedIRFmtRecovery(p *IRProgram,q *typedIRInterfacePlanner)(*typedIR
     bad:=func()(*typedIRFmtRecoveryPlan,error){return nil,fmt.Errorf("typed-ir implicit fmt recovery requires its closed ordinary scalar method and call-use proof")}
     if p==nil||q.program!=p||!typedIRFmtRecoveryOrdinaryCommand(p)||
         q.stock==nil||!q.stock.matches(p,q)||q.familyBindings==nil||q.familyBindings.Program!=p||
-        len(q.fmtNestedMethods)!=0||len(q.fmtNestedRoots)!=0||verifyTypedIR(p)!=nil{return bad()}
+        verifyTypedIR(p)!=nil{return bad()}
     if p.archiveSource!=nil{
         if p.archiveSource.verify(p)!=nil||p.archiveSource.verifyPreparedStartupScope(p,q)!=nil{return bad()}
         if _,err:=p.archiveSource.compatibilityReceipt(p);err!=nil{return bad()}
@@ -304,6 +304,16 @@ func prepareTypedIRFmtRecovery(p *IRProgram,q *typedIRInterfacePlanner)(*typedIR
         s.methods[key]=sym;owners[sym]=true;instances[f.Instance]=true
         if _,_,pointer:=typedIRFmtPointerReceiver(candidate.dynamic.Go);pointer{s.pointerMethods[key]=true}
     }
+    // A complete independently checked total-only roster has no marker
+    // to contain. Do not subject it to marker-specific call-use, stock
+    // import or nested aggregate exclusion; other ordinary providers
+    // and their existing proofs remain independently required.
+    if len(s.methods)==0{
+        if len(s.totals)!=len(q.fmtRecoveryCandidates)||len(s.traps)!=0{return bad()}
+        q.fmtRecoverySealed=true
+        return nil,nil
+    }
+    if len(q.fmtNestedMethods)!=0||len(q.fmtNestedRoots)!=0{return bad()}
     // Exact direct normal command/stock boundary. This initial scope has
     // no explicit invocation, escaping callable, worker, defer/recover,
     // other native provider, or mixed nested aggregate formatting path
@@ -338,12 +348,6 @@ func prepareTypedIRFmtRecovery(p *IRProgram,q *typedIRInterfacePlanner)(*typedIR
         }
     }}}
     q.fmtRecoverySealed=true
-    // A proved-total-only command needs no marker transaction, recovery
-    // module, or special adapter. Ordinary emission remains unchanged.
-    if len(s.methods)==0{
-        if len(s.totals)!=len(q.fmtRecoveryCandidates)||len(s.traps)!=0{return bad()}
-        return nil,nil
-    }
     return s,nil
 }
 func(s *typedIRFmtRecoveryPlan) instruction(e irRustEmitter,i IRInstr)(string,bool,error){
