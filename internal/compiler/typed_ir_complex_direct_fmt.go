@@ -129,6 +129,24 @@ func typedIRComplexDirectFmtBoxes(p *IRProgram,q *typedIRInterfacePlanner)typedI
      if tv:=source.Info.Types[original];tv.Value!=nil{
       if producer.Op!=IRConst||producer.Constant==nil||producer.Constant.Kind()!=tv.Value.Kind()||
        !constant.Compare(producer.Constant,token.EQL,tv.Value){siteOK=false;break}
+     }else if id,identifier:=original.(*ast.Ident);identifier{
+      // A direct checked variable sample must retain its original
+      // actual symbol place, not merely a same-typed load span.
+      variable,valid:=source.Info.Uses[id].(*types.Var)
+      if !valid||variable==nil||producer.Op!=IRLoad||len(producer.Inputs)!=0||len(producer.Places)!=1||
+       root==0||int(root)>=len(f.Values)||f.Values[root].ID!=root||producer.Type!=f.Values[root].Type{siteOK=false;break}
+      want:=b.locals[f.Instance][variable]
+      global:=variable.Pkg()!=nil&&variable.Parent()==variable.Pkg().Scope()
+      ownerID:=f.Package
+      if global{want=p.symbolIDs[variable];ownerID=p.packageIDs[variable.Pkg()]}
+      placeID:=producer.Places[0]
+      if want==0||int(want)>=len(p.Symbols)||ownerID==0||placeID==0||int(placeID)>=len(f.Places){siteOK=false;break}
+      symbol:=p.Symbols[want]
+      if symbol.ID!=want||symbol.Object!=variable||symbol.Kind!=IRSymbolVar||symbol.Package!=ownerID||
+       symbol.External||symbol.Global!=global||symbol.Type!=producer.Type{siteOK=false;break}
+      place:=f.Places[placeID]
+      if place.ID!=placeID||place.Kind!=IRPlaceSymbol||place.Symbol!=want||place.Type!=producer.Type||
+       place.Span!=p.SpanNode(id)||place.Parent!=0||place.Base!=0||place.Index!=0||len(place.Field)!=0{siteOK=false;break}
      }
      lastComplexRoot=rootPoint.row
      if useCounts[j]!=1||nonplain[j]{siteOK=false;break}

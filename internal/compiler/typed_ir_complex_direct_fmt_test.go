@@ -12,11 +12,13 @@ func TestTypedIRComplexDirectScalarFmtActual(t *testing.T){
  typedIRErrorsJoinRequireOrdinaryProfile(t,false)
  const source=`package main
 import ("fmt"; "math")
+var g128 complex128=1.25-2.5i
 func main(){
  x32:=complex(float32(-1.5),float32(2.25))
- fmt.Printf("%f|%f\n",x32,complex(float32(3),float32(-4)))
+ y32:=complex(float32(3),float32(-4))
+ fmt.Printf("%f|%f\n",x32,y32)
  fmt.Printf("%F\n",complex(float32(1),math.Float32frombits(1<<31)))
- fmt.Printf("%e\n",complex(1.25,-2.5))
+ fmt.Printf("%e\n",g128)
  fmt.Printf("%E\n",complex(float32(1),float32(-2)))
  fmt.Printf("%g\n",complex(math.Float64frombits(1<<63),math.Inf(1)))
  fmt.Printf("%G\n",complex(math.Inf(-1),math.NaN()))
@@ -75,6 +77,37 @@ func main(){
  ordinary:=verifyTypedIR(p)
  pack.Inputs=oldInputs
  if allowed||err==nil||ordinary!=nil||len(rejected)!=0{t.Fatal("same-width copied source pack reorder retained complex fmt authority",ordinary,err)}
+ // The direct identifier producer retains its actual checked Var.
+ // Keep source span, physical load/result/type/order and place number
+ // unchanged, and change only the two same-typed local symbol identities.
+ findProducer:=func(v IRValueID)*IRInstr{
+  var found *IRInstr
+  for _,block:=range f.Blocks[1:]{for j:=range block.Instrs{
+   op:=&block.Instrs[j]
+   for _,result:=range op.Results{if result==v{
+    if found!=nil{t.Fatal("different unique actual direct complex producer")}
+    found=op
+   }}
+  }}
+  if found==nil{t.Fatal("missing actual direct complex producer",v)}
+  return found
+ }
+ firstBox,secondBox:=findProducer(oldInputs[0]),findProducer(oldInputs[1])
+ if firstBox.Op!=IRBox||secondBox.Op!=IRBox||len(firstBox.Inputs)!=1||len(secondBox.Inputs)!=1{t.Fatal("different actual same-type boxes")}
+ firstLoad,secondLoad:=findProducer(firstBox.Inputs[0]),findProducer(secondBox.Inputs[0])
+ if firstLoad.Op!=IRLoad||secondLoad.Op!=IRLoad||firstLoad.Type!=secondLoad.Type||
+  len(firstLoad.Places)!=1||len(secondLoad.Places)!=1||firstLoad.Places[0]==secondLoad.Places[0]{t.Fatal("different actual same-type direct identifier loads")}
+ place,other:=&f.Places[firstLoad.Places[0]],&f.Places[secondLoad.Places[0]]
+ if place.Kind!=IRPlaceSymbol||other.Kind!=IRPlaceSymbol||place.Type!=other.Type||place.Symbol==0||other.Symbol==0||place.Symbol==other.Symbol||
+  p.Symbols[place.Symbol].Global||p.Symbols[other.Symbol].Global||p.Symbols[place.Symbol].Object==p.Symbols[other.Symbol].Object{t.Fatal("different actual same-type local source places")}
+ savedSymbol:=place.Symbol
+ place.Symbol=other.Symbol
+ ordinary=verifyTypedIR(p)
+ allowed,err=prepareTypedIRComplexScalarsWithFmtBoxes(p,nil,nil,q,&rejected)
+ place.Symbol=savedSymbol
+ if allowed||err==nil||ordinary!=nil||len(rejected)!=0{t.Fatal("copied same-type local symbol retained direct complex fmt source authority",ordinary,err)}
+ selected,e=prepareTypedIRComplexScalarsWithFmtBoxes(p,nil,nil,q,&boxes)
+ if e!=nil||!selected||len(boxes[f])!=8||verifyTypedIR(p)!=nil{t.Fatal("restored exact direct identifier source receipt",e)}
  // A copied literal and matching prepared directive piece cannot
  // override the independent checked original format constant.
  oldConstant:=format.Constant
