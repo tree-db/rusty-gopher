@@ -25,6 +25,13 @@ import("bytes";"encoding/binary")
     return bytes.Compare(a,b)
 }
 `
+    const finalElse=`func Probe(a,b []byte)int{
+    if len(a)==2&&len(b)==2{
+        x:=binary.LittleEndian.Uint16(a);y:=binary.LittleEndian.Uint16(b)
+        if x<y{return -1};if x>y{return 1};return 0
+    }else{return bytes.Compare(a,b)}
+}
+`
     const nested=`func Probe(a,b []byte)int{
     if len(a)>=2&&len(b)>=2{
         ok:=len(a)==2
@@ -46,6 +53,7 @@ import("bytes";"encoding/binary")
 `
     for _,row:=range []struct{name,source string;pass bool;calls int;order string}{
         {"little-width2",one,true,3,"from_le_bytes"},
+        {"final-else-both-return",finalElse,true,3,"from_le_bytes"},
         {"nested-width2",nested,true,3,"from_le_bytes"},
         {"nested-no-verified-outer",strings.Replace(nested,"len(a)>=2&&len(b)>=2{","len(a)>=1&&len(b)>=1{",1),false,0,""},
         {"mixed-width4-8",two,true,3,"from_be_bytes"},
@@ -106,6 +114,7 @@ import("bytes";"encoding/binary")
                 frag.TypesRustSHA256!=externalSHA([]byte(frag.TypesRust))||len(frag.Params)!=2||len(frag.Results)!=1||
                 frag.Results[0].RustType!="i64"||strings.Count(frag.Rust,row.order)!=2||!strings.Contains(frag.Rust,"__rg_ord")||
                 len(frag.Physical.Calls)!=row.calls{t.Fatal("different actual mixed stock scalar source/ABI")}
+            if row.name=="final-else-both-return"{typedIRNeutralScalarStockRuntime(t,work,header+row.source,frag)}
             if row.name=="nested-width2"{
                 // Both endian calls must select the same verified outer
                 // edge, because the nearest compound guard depends on a
@@ -289,4 +298,32 @@ fn main(){
     }
     files["main.rs"]=[]byte(strings.NewReplacer("@EXTRA@",extra,"@SYMBOL@",frag.RustSymbol).Replace(driver))
     q.runFragment(t,"little-endian-guard",files)
+}
+
+func TestTypedIRArchiveScalarStockEmptyDeadJoin(t *testing.T){
+    const source=`package main
+func guarded(x bool)int {if x{return 1}else{return 2}}
+func main(){println(guarded(false))}`
+    p:=diagnosticCheckedCommand(t,source)
+    binding,e:=prepareTypedIRReachableFunctions(p);if e!=nil{t.Fatal(e)}
+    if e=lowerTypedIRInstances(p,binding);e!=nil{t.Fatal(e)}
+    if e=verifyTypedIR(p);e!=nil{t.Fatal(e)}
+    var f *IRFunction
+    for _,row:=range p.Functions{if p.Symbols[row.Symbol].Name=="guarded"{if f!=nil{t.Fatal("different unique actual frame")};f=row}}
+    if f==nil{t.Fatal("missing actual checked frame")}
+    var dead IRBlockID
+    for _,b:=range f.Blocks[1:]{if b.Term.Kind==IRUnreachable&&len(b.Instrs)==0{
+        if dead!=0{t.Fatal("different unique actual empty unreachable join")};dead=b.ID
+    }}
+    if dead==0||typedIRArchiveScalarStockControlCensus(f)!=nil{t.Fatal("actual verified both-return join rejected")}
+    entry:=f.Entry;f.Entry=dead
+    rejected:=typedIRArchiveScalarStockControlCensus(f)
+    f.Entry=entry
+    if rejected==nil||typedIRArchiveScalarStockControlCensus(f)!=nil||verifyTypedIR(p)!=nil{t.Fatal("reachable empty unreachable terminator retained source authority")}
+    var sample IRInstr
+    for _,b:=range f.Blocks[1:]{if b.ID!=dead&&len(b.Instrs)>0{sample=b.Instrs[0];break}}
+    if sample.Op==0{t.Fatal("missing actual ordinary instruction sample")}
+    f.Blocks[dead].Instrs=append(f.Blocks[dead].Instrs,sample)
+    rejected=typedIRArchiveScalarStockControlCensus(f);f.Blocks[dead].Instrs=nil
+    if rejected==nil||typedIRArchiveScalarStockControlCensus(f)!=nil||verifyTypedIR(p)!=nil{t.Fatal("nonempty dead join retained source authority")}
 }

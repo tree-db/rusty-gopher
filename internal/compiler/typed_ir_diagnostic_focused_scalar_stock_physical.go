@@ -45,12 +45,12 @@ func(s *typedIRArchiveFocusScalarStockSource) checkedIR(p *IRProgram,b *typedIRI
         f.Body!=s.root.decl.Body||f.InitOwner||len(f.Captures)!=0||len(f.CapturedCells)!=0||len(p.StockPaths)!=2||
         !p.StockPaths["encoding/binary"]||!p.StockPaths["bytes"]{return fail("different disposable checked root")}
     if e:=verifyTypedIRFunction(p,f);e!=nil{return nil,e}
+    if e:=typedIRArchiveScalarStockControlCensus(f);e!=nil{return nil,e}
     points:=map[IRValueID]typedIRArchiveRootCutProducer{}
     uses:=map[IRValueID]int{}
     for _,pl:=range f.Places[1:]{if pl.Kind!=IRPlaceSymbol||pl.Parent!=0||pl.Base!=0||pl.Index!=0||len(pl.Field)!=0||
         pl.Symbol==0||int(pl.Symbol)>=len(p.Symbols){return fail("unproved scalar storage place")}}
     for _,block:=range f.Blocks[1:]{
-        switch block.Term.Kind{case IRReturn,IRBranch,IRJump:default:return fail("unproved scalar control terminator")}
         for _,id:=range block.Term.Inputs{uses[id]++}
         for j,op:=range block.Instrs{
             switch op.Op{
@@ -304,3 +304,28 @@ func typedIRScalarStockCopyOpExact(i IRInstr)IRInstr{
     i.FieldPath=slices.Clone(i.FieldPath)
     return i
 }
+
+ // Ordinary lowering can retain the empty join after all arms return.
+ // Admit only that graph property; a reachable unreachable terminator,
+ // any instructions in such a dead block, or an unproved terminator
+ // remains outside the checked scalar stock source profile.
+ func typedIRArchiveScalarStockControlCensus(f *IRFunction)error{
+    fail:=func()error{return fmt.Errorf("focused scalar stock verified IR: unproved scalar control terminator")}
+    if f==nil||f.Entry==0||int(f.Entry)>=len(f.Blocks)||len(f.Blocks)>257{return fail()}
+    valid:=func(id IRBlockID)bool{return id!=0&&int(id)<len(f.Blocks)&&f.Blocks[id].ID==id}
+    for i,b:=range f.Blocks[1:]{if b.ID!=IRBlockID(i+1){return fail()};for _,target:=range b.Term.Targets{if !valid(target){return fail()}}}
+    reachable:=map[IRBlockID]bool{}
+    todo:=[]IRBlockID{f.Entry}
+    for len(todo)!=0{
+        id:=todo[len(todo)-1];todo=todo[:len(todo)-1]
+        if !valid(id){return fail()};if reachable[id]{continue};reachable[id]=true
+        todo=append(todo,f.Blocks[id].Term.Targets...)
+    }
+    for _,b:=range f.Blocks[1:]{switch b.Term.Kind{
+    case IRReturn,IRBranch,IRJump:
+    case IRUnreachable:
+        if reachable[b.ID]||len(b.Instrs)!=0||len(b.Term.Inputs)!=0||len(b.Term.Targets)!=0||b.Term.UseResultSlots{return fail()}
+    default:return fail()
+    }}
+    return nil
+ }
