@@ -114,8 +114,9 @@ func main(){ fmt.Println(Plain(0));`,1)
     if _,err=prepareTypedIRFmtRecovery(p,q);err==nil||!strings.Contains(err.Error(),"closed ordinary scalar method and call-use proof"){
         t.Fatalf("trap-free method obtained bounded catcher authority: %v",err)
     }
-    // Typed nil is not an empty receiver and must not obtain the new
-    // catcher until the compiler proves that dynamic receiver semantics.
+    // The original typed-nil witness is now deliberately admitted only
+    // by the separate direct checked pointer receiver/effect proof. Its
+    // nil-aware return must not be preempted by an empty-receiver shortcut.
     nilSource:=`package main
 import "fmt"
 type Code int
@@ -123,7 +124,24 @@ func(p *Code) String() string { if p==nil{return "nil-aware"}; panic("x") }
 func main(){var p *Code;fmt.Println(p)}
 `
     p=readableStraightActualSource(t,nilSource)
+    q,stock,err=typedIRErrorsJoinPrepareOrdinary(p)
+    if err!=nil||q==nil||stock==nil||!stock.matches(p,q)||verifyTypedIR(p)!=nil{
+        t.Fatal("actual original nil-aware direct pointer source",err)
+    }
+    nilPlan,err:=prepareTypedIRFmtRecovery(p,q)
+    if err!=nil||nilPlan==nil||len(nilPlan.methods)!=1||len(nilPlan.pointerMethods)!=1||
+        len(nilPlan.pointerTraps)!=0||len(nilPlan.traps)!=1{t.Fatal("different exact nil-aware pointer marker receipt",err)}
+    if err=emitTypedIR(p,q);err!=nil{t.Fatal("actual original nil-aware marker source emission",err)}
+    // A trap-free constant method does not borrow a recovery adapter
+    // merely because it has the same supported direct pointer type.
+    adjacent:=`package main
+import "fmt"
+type Code int
+func(p *Code) String() string { return "constant" }
+func main(){var p *Code;fmt.Println(p)}
+`
+    p=readableStraightActualSource(t,adjacent)
     if _,_,err=typedIRErrorsJoinPrepareOrdinary(p);err==nil||!strings.Contains(err.Error(),"possibly nil dynamic pointer method receiver"){
-        t.Fatalf("typed nil receiver unexpectedly admitted: %v",err)
+        t.Fatalf("adjacent trap-free typed nil receiver unexpectedly admitted: %v",err)
     }
 }
