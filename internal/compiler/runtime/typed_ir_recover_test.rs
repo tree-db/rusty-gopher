@@ -72,4 +72,15 @@ fn implicit_fmt_marker_is_local_and_foreign_unwind_escapes() {
     assert_eq!(*foreign.downcast::<u32>().unwrap(),99);
     let other=catch_unwind(AssertUnwindSafe(||go_recover::catch_fmt_callback(&||go_recover::recover_nil_call::<Vec<u8>>())));
     assert!(other.is_err(),"unproved Go marker class must escape");
+    // The pointer-only marker is distinct; an ordinary scalar catcher
+    // cannot observe it, nor may pointer catch swallow unrelated markers.
+    assert_eq!(go_recover::catch_fmt_pointer_callback(&||go_recover::recover_nil_pointer_dereference::<Vec<u8>>()),
+        Err(b"runtime error: invalid memory address or nil pointer dereference".to_vec()));
+    let scalar=catch_unwind(AssertUnwindSafe(||go_recover::catch_fmt_callback(&||go_recover::recover_nil_pointer_dereference::<Vec<u8>>())));
+    assert!(scalar.is_err(),"pointer dereference marker escaped scalar boundary");
+    let nil_callable=catch_unwind(AssertUnwindSafe(||go_recover::catch_fmt_pointer_callback(&||go_recover::recover_nil_call::<Vec<u8>>())));
+    assert!(nil_callable.is_err(),"unproved nil callable marker escaped pointer boundary");
+    let foreign=catch_unwind(AssertUnwindSafe(||go_recover::catch_fmt_pointer_callback(&||resume_unwind(Box::new(71u32)))))
+        .expect_err("foreign unwind must escape pointer fmt");
+    assert_eq!(*foreign.downcast::<u32>().unwrap(),71);
 }

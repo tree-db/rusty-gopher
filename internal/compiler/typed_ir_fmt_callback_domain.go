@@ -32,6 +32,14 @@ func(d *typedIRFmtDomain) proveFormatterCallback(actual *typedIRDynamicType,reco
         !types.Identical(selected.Signature.Results().At(0).Type(),types.Typ[types.String]){
         return fmt.Errorf("typed-ir native fmt callback has different checked signature")
     }
+    // A possibly nil direct pointer cannot borrow the ordinary total
+    // callback path. Invoke it only under the separate checked recovery
+    // proof, preserving the previously sealed direct method identity.
+    requirePointer:=len(recovery)==2&&recovery[0]&&recovery[1]
+    if requirePointer{
+        if _,_,pointer:=typedIRFmtPointerReceiver(actual.Go);pointer&&!typedIRTotalStringMethod(d.q.program,selected.Method)&&d.recordFormatterRecovery(actual,selected){return nil}
+        return fmt.Errorf("typed-ir native fmt possibly nil dynamic pointer method receiver %s is not yet proved",actual.Go)
+    }
     if !typedIRTotalStringMethod(d.q.program,selected.Method){
         if len(recovery)==1&&recovery[0]&&d.recordFormatterRecovery(actual,selected){return nil}
         return fmt.Errorf("typed-ir native fmt implicit callback %s may need the unimplemented Go fmt recovery boundary",selected.Method.FullName())

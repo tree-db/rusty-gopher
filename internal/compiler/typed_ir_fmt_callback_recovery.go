@@ -28,6 +28,8 @@ type typedIRFmtRecoveryPlan struct{
     traps map[typedIRRecoverSite]IRInstr
     consumed map[typedIRRecoverSite]bool
     registered map[typedIRFmtRecoveryKey]int
+    pointerTraps map[typedIRRecoverSite]typedIRFmtPointerTrap
+    pointerMethods map[typedIRFmtRecoveryKey]bool
 }
 func typedIRFmtRecoveryScalar(t types.Type)bool{
     return typedIRRecoverScalar(t)
@@ -43,12 +45,12 @@ func typedIRFmtRecoveryDecl(p *IRProgram,d *typedIRDynamicType,m *typedIRMethodB
     if p==nil||d==nil||m==nil||m.Method==nil||m.Selection==nil||m.Method.Origin()!=m.Method||
         m.Selection.Obj()!=m.Method||len(m.Index)!=1||len(m.Selection.Index())!=1||
         !types.Identical(m.Receiver,d.Go)||m.Method.Pkg()==nil{return nil,nil,false}
-    // First stage: actual non-generic scalar value receivers. No pointer
-    // receiver (including typed nil), promoted receiver or aggregate
-    // projection is granted a marker by this receipt.
+    // Direct non-generic scalar value receivers stay unchanged. A
+    // pointer is eligible only for the separate direct scalar/record
+    // receiver source and physical sampling proof below.
     named,ok:=types.Unalias(d.Go).(*types.Named)
     if !ok||named.TypeParams().Len()!=0||named.TypeArgs().Len()!=0||!typedIRFmtRecoveryScalar(named){
-        return nil,nil,false
+        if _,_,pointer:=typedIRFmtPointerReceiver(d.Go);!pointer{return nil,nil,false}
     }
     sig,ok:=m.Method.Type().(*types.Signature)
     if !ok||sig.Recv()==nil||!types.Identical(sig.Recv().Type(),d.Go)||
@@ -79,6 +81,14 @@ func typedIRFmtRecoverySafeUnary(t token.Token)bool{
 }
 func typedIRFmtRecoverySource(decl *ast.FuncDecl,pkg *Package)bool{
     if decl==nil||pkg==nil||pkg.Info==nil{return false}
+    var pointer *typedIRFmtPointerSourcePlan
+    if obj,_:=pkg.Info.Defs[decl.Name].(*types.Func);obj!=nil{
+        if sig,_:=obj.Type().(*types.Signature);sig!=nil&&sig.Recv()!=nil{
+            if _,_,isPointer:=typedIRFmtPointerReceiver(sig.Recv().Type());isPointer{
+                var valid bool;pointer,valid=typedIRFmtPointerSource(decl,pkg);if !valid{return false}
+            }
+        }
+    }
     ok:=true;nodes:=0
     ast.Inspect(decl.Body,func(n ast.Node)bool{
         if n==nil||!ok{return false};nodes++;if nodes>256{ok=false;return false}
@@ -95,6 +105,8 @@ func typedIRFmtRecoverySource(decl *ast.FuncDecl,pkg *Package)bool{
             ok=yes&&pkg.Info.Uses[id]==types.Universe.Lookup("panic")
         case *ast.BinaryExpr:ok=typedIRFmtRecoverySafeBinary(x.Op)
         case *ast.UnaryExpr:ok=typedIRFmtRecoverySafeUnary(x.Op)
+        case *ast.StarExpr:ok=pointer!=nil&&pointer.access[x]!=nil
+        case *ast.SelectorExpr:ok=pointer!=nil&&pointer.access[x]!=nil
         case *ast.CallExpr:
             if x.Ellipsis.IsValid()||len(x.Args)!=1{ok=false;break}
             if tv:=pkg.Info.Types[x.Fun];tv.IsType(){
@@ -110,7 +122,12 @@ func typedIRFmtRecoverySource(decl *ast.FuncDecl,pkg *Package)bool{
         case *ast.Ident:
             obj:=pkg.Info.Uses[x];if obj==nil{obj=pkg.Info.Defs[x]}
             switch o:=obj.(type){
-            case *types.Var:ok=typedIRFmtRecoveryScalar(o.Type())&&!o.IsField()&&o.Parent()!=pkg.Type.Scope()
+            case *types.Var:
+                ok=typedIRFmtRecoveryScalar(o.Type())&&!o.IsField()&&o.Parent()!=pkg.Type.Scope()
+                if pointer!=nil&&(o==pointer.receiver||o.IsField()){
+                    ok=pointer.samples[x]||pointer.fields[x]
+                }
+            case *types.Nil:ok=pointer!=nil&&pointer.nils[x]
             case *types.Const:ok=typedIRFmtRecoveryScalar(o.Type())
             case *types.TypeName:ok=typedIRFmtRecoveryScalar(o.Type())
             case *types.Builtin:ok=o==types.Universe.Lookup("panic")
@@ -124,7 +141,7 @@ func typedIRFmtRecoverySource(decl *ast.FuncDecl,pkg *Package)bool{
 }
 func(d *typedIRFmtDomain) recordFormatterRecovery(actual *typedIRDynamicType,selected *typedIRMethodBinding)bool{
     if d==nil||d.q==nil||!typedIRFmtRecoveryKind(d.plan)||
-        !typedIRMathPureOrdinaryCommand(d.q.program,d.q.program.StockProfile){return false}
+        !typedIRFmtRecoveryOrdinaryCommand(d.q.program){return false}
     decl,pkg,ok:=typedIRFmtRecoveryDecl(d.q.program,actual,selected)
     if !ok||!typedIRFmtRecoverySource(decl,pkg){return false}
     key:=typedIRFmtRecoveryKey{actual.ID,selected.ID}
@@ -147,6 +164,13 @@ func(s *typedIRFmtRecoveryPlan) sealBody(f *IRFunction,c typedIRFmtRecoveryCandi
         p.Function(f.Symbol)!=f||f.Symbol==0||int(f.Symbol)>=len(p.Symbols)||p.Symbols[f.Symbol].Object!=c.method.Method||
         s.planner==nil||s.planner.familyBindings==nil{return false}
     sig:=c.method.Method.Type().(*types.Signature)
+    var pointer *typedIRFmtPointerFrame
+    if _,_,isPointer:=typedIRFmtPointerReceiver(sig.Recv().Type());isPointer{
+        source,yes:=typedIRFmtPointerSource(decl,pkg)
+        if !yes{return false}
+        pointer,yes=typedIRFmtPointerFrameProof(p,f,source,pkg,s.planner.familyBindings)
+        if !yes{return false}
+    }
     scalarType:=func(id IRTypeID)bool{return id!=0&&int(id)<len(p.Types)&&typedIRFmtRecoveryScalar(p.Types[id].Go)}
     valueType:=func(id IRValueID)types.Type{
         if id==0||int(id)>=len(f.Values)||f.Values[id].ID!=id||!scalarType(f.Values[id].Type){return nil}
@@ -156,7 +180,11 @@ func(s *typedIRFmtRecoveryPlan) sealBody(f *IRFunction,c typedIRFmtRecoveryCandi
     add:=func(id IRSymbolID)bool{
         if id==0||int(id)>=len(p.Symbols)||owned[id]{return false}
         sym:=p.Symbols[id]
-        if sym.ID!=id||sym.Kind!=IRSymbolVar||sym.Package!=f.Package||sym.Global||sym.External||!scalarType(sym.Type){return false}
+        if sym.ID!=id||sym.Kind!=IRSymbolVar||sym.Package!=f.Package||sym.Global||sym.External{return false}
+        if !scalarType(sym.Type){
+            if pointer==nil||id!=f.Receiver||sym.Type==0||int(sym.Type)>=len(p.Types)||
+                !types.Identical(p.Types[sym.Type].Go,sig.Recv().Type()){return false}
+        }
         if sym.Object!=nil{
             object,ok:=sym.Object.(*types.Var)
             if !ok||object==nil||s.planner.familyBindings.locals[f.Instance][object]!=id{return false}
@@ -167,11 +195,12 @@ func(s *typedIRFmtRecoveryPlan) sealBody(f *IRFunction,c typedIRFmtRecoveryCandi
     for _,id:=range f.Locals{if !add(id){return false}}
     for _,id:=range f.Results{if !add(id)||p.Symbols[id].Object!=sig.Results().At(0){return false}}
     for _,place:=range f.Places[1:]{
+        if pointer!=nil&&pointer.places[place.ID]{continue}
         if place.ID==0||place.Kind!=IRPlaceSymbol||!owned[place.Symbol]||place.Symbol==f.Results[0]||
             place.Parent!=0||place.Base!=0||place.Index!=0||len(place.Field)!=0||
             place.Type!=p.Symbols[place.Symbol].Type{return false}
     }
-    for _,v:=range f.Values[1:]{if valueType(v.ID)==nil{return false}}
+    for _,v:=range f.Values[1:]{if pointer!=nil&&pointer.values[v.ID]{continue};if valueType(v.ID)==nil{return false}}
     // Source is bounded/acyclic; verify every actual reachable edge too.
     colors:=map[IRBlockID]uint8{}
     var visit func(IRBlockID)bool
@@ -193,7 +222,14 @@ func(s *typedIRFmtRecoveryPlan) sealBody(f *IRFunction,c typedIRFmtRecoveryCandi
                 if !owned[i.Symbol]||i.Symbol==f.Receiver||i.Symbol==f.Results[0]{return false}
             case IRLoad,IRStore:
                 if len(i.Places)!=1||i.Places[0]==0||int(i.Places[0])>=len(f.Places){return false}
-                if i.Op==IRStore&&f.Places[i.Places[0]].Symbol==f.Receiver{return false}
+                if i.Op==IRStore&&(f.Places[i.Places[0]].Symbol==f.Receiver||pointer!=nil&&pointer.places[i.Places[0]]){return false}
+                if pointer!=nil&&i.Op==IRLoad{
+                    if trap,ok:=pointer.traps[k];ok{
+                        if s.pointerTraps==nil{s.pointerTraps=map[typedIRRecoverSite]typedIRFmtPointerTrap{}}
+                        s.pointerTraps[k]=trap;s.traps[k]=typedIRRecoverCopiedInstruction(i);if colors[b.ID]==2{reachableTraps++}
+                    }
+                }
+            case IRIsNil:if pointer==nil||!pointer.nilChecks[k]{return false}
             case IRUnary:if !typedIRFmtRecoverySafeUnary(i.Token){return false}
             case IRBinary:
                 if !typedIRFmtRecoverySafeBinary(i.Token){return false}
@@ -230,10 +266,15 @@ func(s *typedIRFmtRecoveryPlan) sealBody(f *IRFunction,c typedIRFmtRecoveryCandi
 func prepareTypedIRFmtRecovery(p *IRProgram,q *typedIRInterfacePlanner)(*typedIRFmtRecoveryPlan,error){
     if q==nil||len(q.fmtRecoveryCandidates)==0{return nil,nil}
     bad:=func()(*typedIRFmtRecoveryPlan,error){return nil,fmt.Errorf("typed-ir implicit fmt recovery requires its closed ordinary scalar method and call-use proof")}
-    if p==nil||q.program!=p||!typedIRMathPureOrdinaryCommand(p,p.StockProfile)||
+    if p==nil||q.program!=p||!typedIRFmtRecoveryOrdinaryCommand(p)||
         q.stock==nil||!q.stock.matches(p,q)||q.familyBindings==nil||q.familyBindings.Program!=p||
         len(q.fmtNestedMethods)!=0||len(q.fmtNestedRoots)!=0||verifyTypedIR(p)!=nil{return bad()}
-    s:=&typedIRFmtRecoveryPlan{program:p,planner:q,methods:map[typedIRFmtRecoveryKey]IRSymbolID{},traps:map[typedIRRecoverSite]IRInstr{},consumed:map[typedIRRecoverSite]bool{},registered:map[typedIRFmtRecoveryKey]int{}}
+    if p.archiveSource!=nil{
+        if p.archiveSource.verify(p)!=nil||p.archiveSource.verifyPreparedStartupScope(p,q)!=nil{return bad()}
+        if _,err:=p.archiveSource.compatibilityReceipt(p);err!=nil{return bad()}
+    }
+    s:=&typedIRFmtRecoveryPlan{program:p,planner:q,methods:map[typedIRFmtRecoveryKey]IRSymbolID{},traps:map[typedIRRecoverSite]IRInstr{},consumed:map[typedIRRecoverSite]bool{},registered:map[typedIRFmtRecoveryKey]int{},
+        pointerTraps:map[typedIRRecoverSite]typedIRFmtPointerTrap{},pointerMethods:map[typedIRFmtRecoveryKey]bool{}}
     owners:=map[IRSymbolID]bool{}
     instances:=map[IRInstanceID]bool{}
     for key,candidate:=range q.fmtRecoveryCandidates{
@@ -243,6 +284,7 @@ func prepareTypedIRFmtRecovery(p *IRProgram,q *typedIRInterfacePlanner)(*typedIR
         f:=p.Function(sym)
         if sym==0||f==nil||f.Instance==0||owners[sym]||instances[f.Instance]||!s.sealBody(f,candidate){return bad()}
         s.methods[key]=sym;owners[sym]=true;instances[f.Instance]=true
+        if _,_,pointer:=typedIRFmtPointerReceiver(candidate.dynamic.Go);pointer{s.pointerMethods[key]=true}
     }
     // Exact direct normal command/stock boundary. This initial scope has
     // no explicit invocation, escaping callable, worker, defer/recover,
@@ -287,6 +329,12 @@ func(s *typedIRFmtRecoveryPlan) instruction(e irRustEmitter,i IRInstr)(string,bo
     bad:=func()(string,bool,error){return "",true,fmt.Errorf("different sealed implicit fmt recovery trap site")}
     if s.program!=e.p||s.planner!=e.interfaces||s.consumed[k]||!reflect.DeepEqual(old,i)||!typedIRRecoverExactInstruction(e.p,k,i){return bad()}
     s.consumed[k]=true
+    if trap,ok:=s.pointerTraps[k];ok{
+        if i.Op!=IRLoad||len(i.Results)!=1||!trap.current(e.p,e.fn,k,i){return bad()}
+        expr,handled,err:=e.memoryPlaceLoad(i.Places[0])
+        if err!=nil{return "",true,err};if !handled{return bad()}
+        return e.value(i.Results[0])+" = if ("+e.value(trap.pointer)+").is_nil() { crate::go_recover::recover_nil_pointer_dereference() } else { "+expr+" };\n",true,nil
+    }
     if i.Op==IRCall{
         if !typedIRRecoverBuiltinSource(e.p,e.fn,i,types.Universe.Lookup("panic")){return bad()}
         return "crate::go_recover::recover_string_panic("+e.value(i.Inputs[0])+".clone());\n",true,nil

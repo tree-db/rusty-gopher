@@ -84,7 +84,7 @@ struct DynamicValue {
     // fail just because an unused native adapter was not generated.
     declared: BTreeSet<MethodKey>,
     methods: BTreeMap<MethodKey, Rc<dyn Any>>,
-    fmt_catchers: BTreeMap<MethodKey, FmtCatcher>,
+    fmt_catchers: BTreeMap<MethodKey, (FmtCatcher, Option<Rc<dyn Fn() -> bool>>)>,
     equal: Option<Equal>,
     validate_key: Option<ValidateKey>,
     string_kind: bool,
@@ -231,11 +231,17 @@ impl InterfaceValue {
             else if value.declared.contains(&stringer){Some((stringer,b"String".as_slice()))}
             else{None};
         if let Some((key,name))=selected {
-            if let Some(catch)=value.fmt_catchers.get(&key) {
+            if let Some((catch, nil_receiver))=value.fmt_catchers.get(&key) {
                 let method=self.bind_method::<(),Vec<u8>>(key).map_err(FormatFault::Binding)?;
                 return Ok(match catch(&||method.call(())) {
                     Ok(text)=>FmtText::Normal(text),
                     Err(payload)=>{
+                        // Go calls the actual method before treating its panic
+                        // on a dynamically typed nil pointer specially. A
+                        // nil-aware method returning normally is still formatted.
+                        if nil_receiver.as_ref().is_some_and(|is_nil| is_nil()) {
+                            return Ok(FmtText::Diagnostic(b"<nil>".to_vec()));
+                        }
                         let mut text=b"%!".to_vec();
                         text.push(verb);
                         text.extend_from_slice(b"(PANIC=");
@@ -293,7 +299,7 @@ pub struct BoxBuilder<T: Clone + 'static> {
     payload: Rc<T>,
     declared: BTreeSet<MethodKey>,
     methods: BTreeMap<MethodKey, Rc<dyn Any>>,
-    fmt_catchers: BTreeMap<MethodKey, FmtCatcher>,
+    fmt_catchers: BTreeMap<MethodKey, (FmtCatcher, Option<Rc<dyn Fn() -> bool>>)>,
     equal: Option<Equal>,
     validate_key: Option<ValidateKey>,
     string_kind: bool,
@@ -341,7 +347,15 @@ impl<T: Clone + 'static> BoxBuilder<T> {
 
     pub fn fmt_catcher(mut self, key: MethodKey, catch: FmtCatcher) -> Self {
         assert!(self.methods.contains_key(&key), "fmt recovery outside bound Go method adapter");
-        assert!(self.fmt_catchers.insert(key,catch).is_none(), "duplicate checked fmt catcher");
+        assert!(self.fmt_catchers.insert(key,(catch,None)).is_none(), "duplicate checked fmt catcher");
+        self
+    }
+
+    pub fn fmt_pointer_catcher(mut self, key: MethodKey, catch: FmtCatcher, is_nil: fn(&T)->bool) -> Self {
+        assert!(self.methods.contains_key(&key), "fmt pointer recovery outside bound Go method adapter");
+        let payload=self.payload.clone();
+        let predicate: Rc<dyn Fn() -> bool> = Rc::new(move || is_nil(payload.as_ref()));
+        assert!(self.fmt_catchers.insert(key,(catch,Some(predicate))).is_none(), "duplicate checked fmt pointer catcher");
         self
     }
 
