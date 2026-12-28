@@ -43,6 +43,9 @@ type typedIRArchiveAdmissionReport struct{
     DiagnosticCensusOnly bool `json:"diagnostic_census_only,omitempty"`
     DiagnosticFocus string `json:"diagnostic_focus,omitempty"`
     DiagnosticFocusCutsOnly bool `json:"diagnostic_focus_cuts_only,omitempty"`
+    DiagnosticFocusClosure string `json:"diagnostic_focus_closure,omitempty"`
+    DiagnosticFocusClosureLocalIR bool `json:"diagnostic_focus_closure_local_ir,omitempty"`
+    DiagnosticFocusClosureFragmentProfile string `json:"diagnostic_focus_closure_fragment_profile,omitempty"`
     DiagnosticFocusCutFragment bool `json:"diagnostic_focus_cut_fragment,omitempty"`
     DiagnosticFocusCutLocalIR bool `json:"diagnostic_focus_cut_local_ir,omitempty"`
     DiagnosticFocusCutsOnlyStop bool `json:"diagnostic_focus_cuts_only_stop,omitempty"`
@@ -99,9 +102,13 @@ func(a *typedIRArchiveAdmissionReport) pkg(row typedIRSelectedListPackage,status
 // remains independently gated by its existing proof.
 type typedIRArchiveFocusRoute struct {
     AppendProfile string
+    ClosureOffset string
+    ClosureLocalIR bool
+    ClosureFragmentProfile string
+    closureProfile *typedIRGoEnvironment // actual checked archive environment only
     RootCutsOnly,RootCutLocalIR,RootCutFragment bool
 }
 func(a *typedIRArchiveAdmissionReport) focusRoute()typedIRArchiveFocusRoute{
-    return typedIRArchiveFocusRoute{AppendProfile:a.DiagnosticLocalFragmentAppendProfile,
+    return typedIRArchiveFocusRoute{AppendProfile:a.DiagnosticLocalFragmentAppendProfile,ClosureOffset:a.DiagnosticFocusClosure,ClosureLocalIR:a.DiagnosticFocusClosureLocalIR,ClosureFragmentProfile:a.DiagnosticFocusClosureFragmentProfile,
         RootCutsOnly:a.DiagnosticFocusCutsOnly,RootCutLocalIR:a.DiagnosticFocusCutLocalIR,RootCutFragment:a.DiagnosticFocusCutFragment}
 }

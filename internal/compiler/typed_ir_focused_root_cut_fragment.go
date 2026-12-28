@@ -246,12 +246,21 @@ type typedIRFocusedRootCutTypeProjection struct{
     seen map[IRTypeID]uint8
     records map[IRTypeID]bool
     owners map[*types.Package]bool
+    // Non-nil only for independently checked selected lexical leaves.
+    // Their demanded package/local TypeSpecs use bounded direct custody.
+    selectedTypes *typedIRSelectedLiteralTypeResolver
     work int
 }
 func(q *typedIRFocusedRootCutTypeProjection) checkedNamed(t *types.Named)bool{
     obj:=t.Obj()
     if obj==nil||obj.Pkg()==nil||t.Origin()!=t||typedIRParamLen(t.TypeParams())!=0||
-        (t.TypeArgs()!=nil&&t.TypeArgs().Len()!=0)||obj.Parent()!=obj.Pkg().Scope()||obj.Pkg().Scope().Lookup(obj.Name())!=obj{return false}
+        (t.TypeArgs()!=nil&&t.TypeArgs().Len()!=0)||obj.Parent()==nil||obj.Parent().Lookup(obj.Name())!=obj{return false}
+    if q.selectedTypes!=nil||obj.Parent()!=obj.Pkg().Scope(){
+        if q.selectedTypes==nil{return false}
+        local,err:=q.selectedTypes.resolve(t)
+        if err!=nil||local.typ!=t||local.spec==nil||local.owner==nil||local.owner.Type!=obj.Pkg()||
+            local.owner.Info==nil||local.owner.Info.Defs[local.spec.Name]!=obj||!types.Identical(local.owner.Info.TypeOf(local.spec.Name),t){return false}
+    }
     if q.owners[obj.Pkg()]{return true}
     row:=q.entries[obj.Pkg().Path()]
     if row==nil||row.Status!="source_typechecked"||row.Package!=obj.Pkg().Path(){return false}
@@ -265,8 +274,12 @@ func(q *typedIRFocusedRootCutTypeProjection) demand(id IRTypeID,whole bool)error
     q.work++
     row:=q.p.Types[id]
     if q.e.focusedRootCutFragment.errors[id]{return nil}
+    // A full demand may already have been sealed before this walk.
+    // Propagate the effective whole requirement before the seen mark,
+    // including through every fixed-array or slice element.
+    whole=whole||q.full[id]
     var bit uint8=1
-    if whole||q.full[id]{bit=2;q.full[id]=true}
+    if whole{bit=2;q.full[id]=true}
     if q.seen[id]&bit!=0{return nil};q.seen[id]|=bit
     if named,ok:=types.Unalias(row.Go).(*types.Named);ok&&!q.checkedNamed(named){return fail()}
     shape,ok:=q.e.memoryShape(id);if !ok{return fail()}
@@ -322,12 +335,17 @@ func(q *typedIRFocusedRootCutTypeProjection) checkedRecordSource(id IRTypeID,bud
     if owner==nil||owner.Type!=obj.Pkg()||owner.Info==nil{return fail()}
     var result *ast.TypeSpec
     var actualFile *ast.File
-    for _,file:=range owner.Files{for _,decl:=range file.Decls{
+    var selectedFile *typedIRArchiveSparseFocusFile
+    if q.selectedTypes!=nil{
+        local,err:=q.selectedTypes.resolve(typ)
+        if err!=nil||local.owner!=owner{return fail()}
+        result,actualFile,selectedFile=local.spec,local.file,local.checked
+    }else{for _,file:=range owner.Files{for _,decl:=range file.Decls{
         g,ok:=decl.(*ast.GenDecl);if !ok{continue}
         for _,raw:=range g.Specs{if ts,ok:=raw.(*ast.TypeSpec);ok&&owner.Info.Defs[ts.Name]==obj{
             if result!=nil{return fail()};result,actualFile=ts,file
         }}
-    }}
+    }}}
     if result==nil||actualFile==nil||!types.Identical(owner.Info.TypeOf(result.Name),typ){return fail()}
     raw,ok:=q.physical[obj.Pkg().Path()][actualFile]
     tf:=q.l.c.fs.File(actualFile.Pos())
@@ -337,9 +355,18 @@ func(q *typedIRFocusedRootCutTypeProjection) checkedRecordSource(id IRTypeID,bud
     if budget==nil{return fail()}
     if err:=budget.spendHash(len(raw.raw));err!=nil{return "","",0,0,"",err}
     if err:=budget.spendHash(end-start);err!=nil{return "","",0,0,"",err}
-    sha:=externalSHA(raw.raw);matches:=0
-    for _,row:=range q.entries[obj.Pkg().Path()].Sources{if row.GoFile==raw.logical&&row.SHA256==sha&&row.Bytes==len(raw.raw){matches++}}
-    if matches!=1{return fail()}
+    sha:=externalSHA(raw.raw)
+    if q.selectedTypes!=nil{
+        // The selected source route has already authenticated this
+        // exact sparse source coordinate; do not rescan the owner's
+        // complete checked file roster for every demanded TypeSpec.
+        if selectedFile==nil||selectedFile.owner.p!=owner||selectedFile.file!=actualFile||selectedFile.token!=tf||selectedFile.sha!=sha||
+            selectedFile.raw.logical!=raw.logical||len(selectedFile.raw.raw)!=len(raw.raw)||string(selectedFile.raw.raw)!=string(raw.raw){return fail()}
+    }else{
+        matches:=0
+        for _,row:=range q.entries[obj.Pkg().Path()].Sources{if row.GoFile==raw.logical&&row.SHA256==sha&&row.Bytes==len(raw.raw){matches++}}
+        if matches!=1{return fail()}
+    }
     return raw.logical,sha,start,end,externalSHA(raw.raw[start:end]),nil
 }
 
