@@ -196,7 +196,7 @@ func main() {
  for _,x:=range []struct{label string;n uint32;limit int64}{
 """
  driver+=("".join("  {%s,%d,%d},\n"%(json.dumps(label),n,limit) for label,n,limit in CASES)).encode()
- driver+=b""" } {
+ driver+=rb""" } {
   limits.MaxRecordSize=x.limit
   fmt.Printf("%s|%d|%d|%t\n",x.label,x.n,x.limit,valuelog.RGRecordSizeScalar(x.n))
  }

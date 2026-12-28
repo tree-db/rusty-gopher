@@ -36,7 +36,7 @@ jobs:
           evidence='docs/evidence/treedb-valuelog-record-size-scalar-2026-12-28'
           script='scripts/verify/qualify-treedb-valuelog-record-size-scalar-runtime.py'
           test "$(git diff --name-only --no-renames HEAD^1 HEAD | LC_ALL=C sort)" = "$(printf '%s\n' '.github/workflows/treedb-valuelog-record-size-scalar-runtime.yml' "$script" "$evidence/record-size.rs" "$evidence/go_root_observation_abi.rs" "$evidence/record-size-fragment.json" "$evidence/SOURCE_PROVENANCE.json" | LC_ALL=C sort)"
-          test "$(git hash-object "$script")" = 'dba1d199a4b5c01d15e82eb29ab65af3e82b05f7'
+          test "$(git hash-object "$script")" = '4f7ee1d0fb560a3daa487622f5b83ae1f32b9200'
           test "$(git hash-object "$evidence/record-size.rs")" = '8235fa6dfe7fc883da0416254d50e76ed70309a1'
           test "$(git hash-object "$evidence/go_root_observation_abi.rs")" = '50c253872c05265f092002cad3e6b4171282c9f4'
           test "$(git hash-object "$evidence/record-size-fragment.json")" = 'be35e3e1cbb0052369b021f5c2999de5a8fe0c2d'
