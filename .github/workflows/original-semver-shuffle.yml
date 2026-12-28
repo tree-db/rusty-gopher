@@ -3,6 +3,7 @@ on:
   pull_request:
     paths:
       - '.github/workflows/original-semver-shuffle.yml'
+      - '.github/workflows/mds-original-maybe.yml'
       - '.github/actions/toolchain/action.yml'
       - 'cli.go'
       - 'go.mod'

@@ -299,6 +299,8 @@ class CheckoutCustody(unittest.TestCase):
 
     def test_mds_scope_routing_and_ordinary_gates_preserved(self):
         workflow = (path.parents[2] / ".github/workflows/mds-original-maybe.yml").read_text()
+        semver_workflow = (path.parents[2] / ".github/workflows/original-semver-shuffle.yml").read_text()
+        self.assertIn("      - '.github/workflows/mds-original-maybe.yml'", semver_workflow.split("  workflow_dispatch:", 1)[0])
         self.assertIn('coverage/mds-original-testmaybe|coverage/mds-semver-and-stock-io|coverage/qualify-mds-testmaybe-dependencies)', workflow)
         self.assertIn('diff --no-ext-diff --quiet "$effective_base" "$commit" --', workflow)
         self.assertIn('.github/workflows/mds-original-maybe.yml scripts/verify/verify-mds-original-maybe.py || rc=$?', workflow)
