@@ -102,6 +102,97 @@ func main(){println(probe(4))}
     check(func(){next.Targets=[]IRBlockID{got.Header}},func(){next.Targets=beforeTargets})
 }
 
+
+func TestTypedIRArchiveRootCutLoopConditionAndLexicalStorePath(t *testing.T){
+    // Distinct bounded neutral source: a control write before an If,
+    // a separate update after that If's join, and both explicit empty
+    // arms. No native/complete application claim.
+    const source=`package main
+func probe(n int)int {
+    lo:=0
+    hi:=n
+    for lo<hi{
+        mid:=lo+1
+        lo=mid
+        if lo<hi {continue}
+        hi=lo
+        if lo<hi {} else {hi=mid}
+        if lo<hi {lo=mid+1} else {}
+    }
+    return lo
+}
+func main(){println(probe(4))}
+`
+    p:=diagnosticCheckedCommand(t,source)
+    b,e:=prepareTypedIRReachableFunctions(p);if e!=nil{t.Fatal(e)}
+    if e=lowerTypedIRInstances(p,b);e!=nil{t.Fatal(e)}
+    if e=verifyTypedIR(p);e!=nil{t.Fatal(e)}
+    var f *IRFunction
+    for _,candidate:=range p.Functions{if p.Symbols[candidate.Symbol].Name=="probe"{if f!=nil{t.Fatal("different unique checked frame")};f=candidate}}
+    if f==nil||f.Body==nil{t.Fatal("missing actual checked loop frame")}
+    info:=p.SourcePackage(f.Package).Info
+    locals:=map[*types.Var]bool{}
+    ast.Inspect(f.Decl,func(n ast.Node)bool{
+        if id,ok:=n.(*ast.Ident);ok{if v,ok:=info.Defs[id].(*types.Var);ok{locals[v]=true}}
+        return true
+    })
+    plan,e:=typedIRArchiveRootCutLoopSourceFor(f.Body,info,locals);if e!=nil||plan==nil{t.Fatal("actual source loop refused",e)}
+    prove:=func()(*typedIRArchiveRootCutLoopReceipt,error){
+        points:=map[IRValueID]typedIRArchiveRootCutProducer{}
+        for _,block:=range f.Blocks[1:]{for at,op:=range block.Instrs{for _,id:=range op.Results{points[id]=typedIRArchiveRootCutProducer{op:op,block:block.ID,index:at}}}}
+        return plan.physical(p,f,info,points,nil,&typedIRArchiveFocusBudget{})
+    }
+    got,e:=prove()
+    if e!=nil||got==nil||len(got.ContinueRows)!=1||len(got.Stores)!=6||len(got.InnerBranches)!=3{t.Fatal("actual ordered source with explicit empty arms refused",e)}
+    // The two explicitly empty arms must be physically exactly the
+    // checked entry jump, not an arbitrary no-effect assertion.
+    for _,empty:=range []struct{entry,join IRBlockID}{{got.InnerBranches[1].True,got.InnerBranches[1].Join},
+        {got.InnerBranches[2].False,got.InnerBranches[2].Join}}{
+        block:=f.Blocks[empty.entry]
+        if len(block.Instrs)!=0||block.Term.Kind!=IRJump||len(block.Term.Targets)!=1||block.Term.Targets[0]!=empty.join{t.Fatal("missing actual explicit empty arm shape")}
+    }
+    check:=func(change,restore func()){
+        t.Helper();change();v:=verifyTypedIR(p);_,err:=prove();restore()
+        if v!=nil||err==nil||verifyTypedIR(p)!=nil{t.Fatal("verifier-valid condition/path custody adversary retained authority",v,err)}
+        if _,err=prove();err!=nil{t.Fatal("restored source path proof refused",err)}
+    }
+    first:=got.InnerBranches[0]
+    var preceding,following typedIRArchiveRootCutLoopStoreRow
+    for _,row:=range got.Stores{
+        raw:=p.Files[f.File].Source[row.Span.Start:row.Span.End]
+        if string(raw)=="lo=mid"{preceding=row}
+        if string(raw)=="hi=lo"{following=row}
+    }
+    if preceding.Block!=first.Block||following.Block!=first.Join||preceding.Instruction<0||following.Instruction<0{t.Fatal("different actual precondition store and post-join update")}
+    predicate:=&f.Blocks[first.Block]
+    var compare IRInstr
+    at:=-1
+    for j,op:=range predicate.Instrs{if len(op.Results)==1&&op.Results[0]==first.Predicate{compare=op;at=j}}
+    if at<0||compare.Op!=IRBinary||len(compare.Inputs)!=2{t.Fatal("missing actual condition comparison")}
+    sampleAt:=-1
+    for j,op:=range predicate.Instrs{if op.Op==IRLoad&&len(op.Results)==1&&op.Results[0]==compare.Inputs[0]{sampleAt=j}}
+    if sampleAt<=preceding.Instruction||sampleAt>=at{t.Fatal("missing actual sampled condition after preceding write")}
+    originalPredicate:=append([]IRInstr(nil),predicate.Instrs...)
+    copied:=append([]IRInstr(nil),originalPredicate[:preceding.Instruction]...)
+    copied=append(copied,originalPredicate[sampleAt]);copied=append(copied,originalPredicate[preceding.Instruction:sampleAt]...)
+    copied=append(copied,originalPredicate[sampleAt+1:]...)
+    check(func(){predicate.Instrs=copied},func(){predicate.Instrs=originalPredicate})
+    // Move only the post-join update and its actual RHS sample into the
+    // predicate block after sampling its condition; the old checked
+    // ordered targets and both arm source regions remain untouched.
+    // A verifier-valid moved update must be refused by source path.
+    join:=&f.Blocks[following.Block]
+    originalJoin:=append([]IRInstr(nil),join.Instrs...)
+    producer:=-1
+    for j,op:=range originalJoin{if op.Op==IRLoad&&len(op.Results)==1&&op.Results[0]==following.Value{producer=j}}
+    if producer<0||producer+1!=following.Instruction||originalJoin[following.Instruction].Op!=IRStore{t.Fatal("different exact post-join sampled update")}
+    changedPredicate:=append([]IRInstr(nil),originalPredicate...)
+    changedPredicate=append(changedPredicate,originalJoin[producer],originalJoin[following.Instruction])
+    changedJoin:=append([]IRInstr(nil),originalJoin[:producer]...)
+    changedJoin=append(changedJoin,originalJoin[following.Instruction+1:]...)
+    check(func(){predicate.Instrs=changedPredicate;join.Instrs=changedJoin},func(){predicate.Instrs=originalPredicate;join.Instrs=originalJoin})
+}
+
 func TestTypedIRArchiveRootCutDirectTupleReturnPhysicalIdentity(t *testing.T){
     const source=`package main
 func pair(a,b int)(int,int,error){return a,b,nil}

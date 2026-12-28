@@ -189,6 +189,21 @@ func(s *typedIRArchiveRootCutLoopSource)physical(p *IRProgram,f *IRFunction,info
         if bodyRegion[id]{continue};bodyRegion[id]=true
         queue=append(queue,f.Blocks[id].Term.Targets...)
     }
+    // Every later verified control write supplies a physical floor to
+    // source-ordered condition sampling in that same block. A copied
+    // store may remain verifier-valid but may not move past a checked
+    // condition whose source follows that store.
+    writes:=map[IRSpan]typedIRArchiveRootCutLoopWrite{}
+    for node,row:=range s.writes{sp:=p.SpanNode(node);if writes[sp].object!=nil{return fail()};writes[sp]=row}
+    conditionFloor:=func(sp IRSpan,block IRBlockID)int{
+        floor:=-1
+        for at,op:=range f.Blocks[block].Instrs{
+            if op.Op==IRStore&&writes[op.Span].object!=nil&&op.Span.File==sp.File&&op.Span.End<=sp.Start{floor=at}
+        }
+        return floor
+    }
+    type branchPath struct{row typedIRArchiveRootCutLoopBranchRow;yes,no map[IRBlockID]bool}
+    sourcePaths:=map[*ast.IfStmt]branchPath{}
     checkedBranches:=map[IRSpan]bool{}
     for _,source:=range s.branches{
         if source==nil||source.Body==nil||source.Cond==nil{return fail()}
@@ -210,7 +225,7 @@ func(s *typedIRArchiveRootCutLoopSource)physical(p *IRProgram,f *IRFunction,info
             return fail()
         }
         for _,arm:=range []IRBlockID{row.True,row.False}{if len(targets[arm])!=1||targets[arm][0]!=row.Block{return fail()}}
-        if !typedIRArchiveRootCutLoopCondition(p,f,info,source.Cond,row.Predicate,row.Block,len(f.Blocks[row.Block].Instrs),0,points,fields,targets){return fail()}
+        if !typedIRArchiveRootCutLoopCondition(p,f,info,source.Cond,row.Predicate,row.Block,len(f.Blocks[row.Block].Instrs),0,points,fields,targets,conditionFloor){return fail()}
         // Independently read each ordered arm's actual physical source
         // region. Stop only at the exact same If join or loop post. Every
         // nonempty arm statement belongs to that arm's original extent.
@@ -218,7 +233,11 @@ func(s *typedIRArchiveRootCutLoopSource)physical(p *IRProgram,f *IRFunction,info
         // a target swap, even when all global stores/continues survive.
         checkArm:=func(entry IRBlockID,arm ast.Stmt)(map[IRBlockID]bool,bool){
             seen:=map[IRBlockID]bool{}
-            if arm==nil{
+            // The ordinary lowerer uses the same exact empty jump
+            // for absent and explicitly empty source arms.
+            empty:=arm==nil
+            if x,ok:=arm.(*ast.BlockStmt);ok&&len(x.List)==0{empty=true}
+            if empty{
                 b:=f.Blocks[entry]
                 if len(b.Instrs)!=0||b.Term.Kind!=IRJump||b.Term.Span!=ifSpan||len(b.Term.Inputs)!=0||
                     len(b.Term.Targets)!=1||b.Term.Targets[0]!=row.Join{return nil,false}
@@ -248,6 +267,7 @@ func(s *typedIRArchiveRootCutLoopSource)physical(p *IRProgram,f *IRFunction,info
         yes,ok:=checkArm(row.True,source.Body);if !ok{return fail()}
         no,ok:=checkArm(row.False,source.Else);if !ok{return fail()}
         for id:=range yes{if no[id]{return fail()}}
+        sourcePaths[source]=branchPath{row:row,yes:yes,no:no}
         out.InnerBranches=append(out.InnerBranches,row)
     }
     continues:=map[IRSpan]*ast.BranchStmt{}
@@ -265,8 +285,34 @@ func(s *typedIRArchiveRootCutLoopSource)physical(p *IRProgram,f *IRFunction,info
     }
     if !valid(out.NormalExit)||len(seenContinue)!=len(continues)||len(targets[out.Post])!=len(continues)+1{return fail()}
     for _,id:=range targets[out.Post]{if !bodyRegion[id]{return fail()}}
-    writes:=map[IRSpan]typedIRArchiveRootCutLoopWrite{}
-    for node,row:=range s.writes{sp:=p.SpanNode(node);if writes[sp].object!=nil{return fail()};writes[sp]=row}
+    // Bind each control update to its original lexical linear source
+    // region: an arm entry or the exact most recent preceding If join.
+    // The bounded profile admits ordinary straight-line statements
+    // between these anchors, not an unproved extra CFG within them.
+    // A post-join source write cannot execute in the predicate block
+    // or on a continue path merely because it remains in bodyRegion.
+    parents:=typedIRArchiveRootCutParents(s.loop.Body)
+    updateBlock:=func(stmt *ast.AssignStmt)(IRBlockID,bool){
+        body,ok:=parents[stmt].(*ast.BlockStmt);if !ok||body==nil{return 0,false}
+        anchor:=out.Body
+        var region map[IRBlockID]bool
+        if body!=s.loop.Body{
+            owner,ok:=parents[body].(*ast.IfStmt);if !ok||owner==nil{return 0,false}
+            path,ok:=sourcePaths[owner];if !ok{return 0,false}
+            switch{case owner.Body==body:anchor,region=path.row.True,path.yes
+            case owner.Else==body:anchor,region=path.row.False,path.no
+            default:return 0,false}
+        }
+        found:=0
+        for _,sibling:=range body.List{
+            if sibling==stmt{found++;break}
+            if prior,ok:=sibling.(*ast.IfStmt);ok{
+                path,ok:=sourcePaths[prior];if !ok{return 0,false};anchor=path.row.Join
+            }
+        }
+        if found!=1||!valid(anchor)||!bodyRegion[anchor]||region!=nil&&!region[anchor]{return 0,false}
+        return anchor,true
+    }
     seenWrites,seenDeclare:=map[IRSpan]bool{},map[IRSpan]bool{}
     symbols:=map[IRSymbolID]*types.Var{}
     owned:=map[IRSymbolID]bool{}
@@ -297,6 +343,7 @@ func(s *typedIRArchiveRootCutLoopSource)physical(p *IRProgram,f *IRFunction,info
             }
             if op.Op!=IRStore||target.Place==0||seenWrites[op.Span]||len(storage)!=1||len(op.Places)!=1||len(op.Inputs)!=1||
                 (row.initialize&&(!seenDeclare[op.Span]||b.ID!=out.Entry))||(!row.initialize&&!bodyRegion[b.ID]){return fail()}
+            if !row.initialize{anchor,ok:=updateBlock(row.stmt);if !ok||b.ID!=anchor{return fail()}}
             pl:=f.Places[target.Place]
             if pl.Kind!=IRPlaceSymbol||pl.Span!=p.SpanNode(row.lhs)||pl.Symbol!=target.Symbol{return fail()}
             if op.Span.Start<lastSourceEnd{return fail()}
@@ -316,26 +363,32 @@ func(s *typedIRArchiveRootCutLoopSource)physical(p *IRProgram,f *IRFunction,info
  // Short-circuit conditions are bounded to the ordinary sampled
  // temporary, polarity, RHS region and exact merge-load geometry.
  func typedIRArchiveRootCutLoopCondition(p *IRProgram,f *IRFunction,info *types.Info,expr ast.Expr,id IRValueID,block IRBlockID,before,depth int,
-    points map[IRValueID]typedIRArchiveRootCutProducer,fields map[IRPlaceID]typedIRArchiveRootCutField,preds map[IRBlockID][]IRBlockID)bool{
-    if p==nil||f==nil||info==nil||expr==nil||depth>16||id==0||int(id)>=len(f.Values){return false}
+    points map[IRValueID]typedIRArchiveRootCutProducer,fields map[IRPlaceID]typedIRArchiveRootCutField,preds map[IRBlockID][]IRBlockID,
+    conditionFloor func(IRSpan,IRBlockID)int)bool{
+    if p==nil||f==nil||info==nil||expr==nil||conditionFloor==nil||depth>16||id==0||int(id)>=len(f.Values){return false}
     valid:=func(b IRBlockID)bool{return b!=0&&int(b)<len(f.Blocks)&&f.Blocks[b].ID==b}
     if !valid(block){return false}
     expr=ast.Unparen(expr);span:=p.SpanNode(expr);pt,ok:=points[id];actual:=f.Values[id]
-    checked:=info.TypeOf(expr)
-    if !ok||pt.block!=block||pt.index>=before||pt.op.Span!=span||actual.Span!=span||len(pt.op.Results)!=1||pt.op.Results[0]!=id||
+    checked:=info.TypeOf(expr);floor:=conditionFloor(span,block)
+    if !ok||pt.block!=block||pt.index<=floor||pt.index>=before||pt.op.Span!=span||actual.Span!=span||len(pt.op.Results)!=1||pt.op.Results[0]!=id||
         actual.Type==0||int(actual.Type)>=len(p.Types)||pt.op.Type!=actual.Type||!types.Identical(p.Types[actual.Type].Go,checked)||
         !(types.Identical(checked,types.Typ[types.Bool])||types.Identical(checked,types.Typ[types.UntypedBool])){return false}
-    prove:=func(x ast.Expr,v IRValueID,b IRBlockID,end int)bool{return typedIRArchiveRootCutLoopCondition(p,f,info,x,v,b,end,depth+1,points,fields,preds)}
+    prove:=func(x ast.Expr,v IRValueID,b IRBlockID,end int)bool{return typedIRArchiveRootCutLoopCondition(p,f,info,x,v,b,end,depth+1,points,fields,preds,conditionFloor)}
+    // When there is a concrete preceding source write, every actual
+    // same-block sampled SSA dependency must occur after that write.
+    // The recursive source short-circuit proof supplies its own floor
+    // for each actual predecessor and merge block independently.
+    if floor>=0&&!typedIRArchiveRootCutLoopProducerFloor(f,points,id,block,floor,before){return false}
     x,binary:=expr.(*ast.BinaryExpr)
     if !binary{
         if _,ok:=expr.(*ast.Ident);!ok{return false}
-        _,e:=typedIRArchiveRootCutArgument(p,f,info,expr,id,points,fields,block,-1,before)
+        _,e:=typedIRArchiveRootCutArgument(p,f,info,expr,id,points,fields,block,floor,before)
         return e==nil
     }
     if x.Op!=token.LAND&&x.Op!=token.LOR{
         switch x.Op{case token.EQL,token.NEQ,token.LSS,token.LEQ,token.GTR,token.GEQ:default:return false}
         if pt.op.Op!=IRBinary||pt.op.Token!=x.Op||len(pt.op.Inputs)!=2||len(pt.op.Places)!=0{return false}
-        after:=-1
+        after:=floor
         for j,operand:=range []ast.Expr{x.X,x.Y}{
             operand=ast.Unparen(operand);v:=pt.op.Inputs[j];q,ok:=points[v]
             if !ok||q.block!=block||q.index<=after||q.index>=pt.index||q.op.Span!=p.SpanNode(operand)||len(q.op.Results)!=1||q.op.Results[0]!=v{return false}
@@ -439,6 +492,40 @@ func(s *typedIRArchiveRootCutLoopSource)physical(p *IRProgram,f *IRFunction,info
     for len(ready)>0{j:=ready[len(ready)-1];ready=ready[:len(ready)-1];visited++;for _,to:=range f.Blocks[j].Term.Targets{if region[to]{degree[to]--;if degree[to]==0{ready=append(ready,to)}}}}
     return visited==len(region)
  }
+// Closed same-block producer dependencies used by a sampled
+// condition. Place base/index and indirect callable values are sampled
+// too; the existing independent source argument checker still owns
+// their exact identities. This helper adds only a chronological floor.
+func typedIRArchiveRootCutLoopProducerFloor(f *IRFunction,points map[IRValueID]typedIRArchiveRootCutProducer,
+    value IRValueID,block IRBlockID,floor,before int)bool{
+    if f==nil||floor<0||before<=floor{return false}
+    valueActive:=map[IRValueID]bool{}
+    placeActive:=map[IRPlaceID]bool{}
+    budget:=4096
+    var visitValue func(IRValueID,int,int)bool
+    var visitPlace func(IRPlaceID,int,int)bool
+    visitPlace=func(id IRPlaceID,end,depth int)bool{
+        budget--;if budget<0||depth>64||id==0||int(id)>=len(f.Places)||placeActive[id]{return false}
+        placeActive[id]=true;defer delete(placeActive,id)
+        q:=f.Places[id]
+        if q.Parent!=0&&!visitPlace(q.Parent,end,depth+1){return false}
+        if q.Base!=0&&!visitValue(q.Base,end,depth+1){return false}
+        if q.Index!=0&&!visitValue(q.Index,end,depth+1){return false}
+        return true
+    }
+    visitValue=func(id IRValueID,end,depth int)bool{
+        budget--;if budget<0||depth>64||id==0||valueActive[id]{return false}
+        pt,ok:=points[id]
+        if !ok||pt.block!=block||pt.index<=floor||pt.index>=end{return false}
+        valueActive[id]=true;defer delete(valueActive,id)
+        for _,v:=range pt.op.Inputs{if !visitValue(v,pt.index,depth+1){return false}}
+        if pt.op.Callee!=0&&!visitValue(pt.op.Callee,pt.index,depth+1){return false}
+        for _,place:=range pt.op.Places{if !visitPlace(place,pt.index,depth+1){return false}}
+        return true
+    }
+    return visitValue(value,before,0)
+}
+
 type typedIRArchiveRootCutTupleReturnReceipt struct{
     Span typedIRArchiveLocalIRSpan `json:"span"`
     CallSpan typedIRArchiveLocalIRSpan `json:"call_span"`
