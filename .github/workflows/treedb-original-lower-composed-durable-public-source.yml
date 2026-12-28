@@ -1,0 +1,75 @@
+name: Verify durable composed lower Node, metadata and comparator public source evidence
+on:
+  pull_request:
+    paths:
+      - 'evidence/treedb-original-lower-leaf-search-composed/root.rs'
+      - 'evidence/treedb-original-lower-leaf-search-composed/metadata_root.rs'
+      - 'evidence/treedb-original-lower-leaf-search-composed/go_memory_types.rs'
+      - 'evidence/treedb-original-lower-leaf-search-composed/go_root_cut_abi.rs'
+      - 'evidence/treedb-original-lower-leaf-search-composed/metadata_cut_abi.rs'
+      - 'evidence/treedb-original-lower-leaf-search-composed/lower_adapter.rs'
+      - 'evidence/treedb-original-lower-leaf-search-composed/leaf_compare_root.rs'
+      - 'evidence/treedb-original-lower-leaf-search-composed/leaf_compare_types.rs'
+      - 'evidence/treedb-original-lower-leaf-search-composed/manifest.json'
+      - 'scripts/verify/verify-original-lower-composed-durable-source.py'
+      - '.github/workflows/treedb-original-lower-composed-durable-public-source.yml'
+permissions:
+  contents: read
+  actions: read
+jobs:
+  durable:
+    name: Immutable exact eight public source files and compact manifest only
+    if: ${{ github.head_ref == 'coverage/m-original-lower-composed-durable-public-snapshot' && github.base_ref == 'frozen/m-original-lower-composed-durable-public-snapshot-65f4fcdc' && github.event.pull_request.head.repo.full_name == github.repository }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          persist-credentials: false
+          fetch-depth: 2
+      - name: Authenticate exact eleven-path frozen public source evidence candidate
+        shell: bash
+        env:
+          EVENT_HEAD: ${{ github.event.pull_request.head.sha }}
+          EVENT_BASE: ${{ github.event.pull_request.base.sha }}
+        run: |
+          set -euo pipefail
+          test "$EVENT_BASE" = 65f4fcdc58a296faf45190ab8e2fda597f2b68d4
+          test "$(git --no-replace-objects rev-parse HEAD)" = "$GITHUB_SHA"
+          test "$(git --no-replace-objects rev-parse HEAD^1)" = "$EVENT_BASE"
+          test "$(git --no-replace-objects rev-parse HEAD^2)" = "$EVENT_HEAD"
+          test "$(git --no-replace-objects rev-parse "$EVENT_BASE^{tree}")" = 60152142955762ef520b786c85aa787affac2a1c
+          test "$(git --no-replace-objects rev-parse 'HEAD^{tree}')" = "$(git --no-replace-objects rev-parse "$EVENT_HEAD^{tree}")"
+          expected="$(printf '%s\n' \
+            'evidence/treedb-original-lower-leaf-search-composed/root.rs' \
+            'evidence/treedb-original-lower-leaf-search-composed/metadata_root.rs' \
+            'evidence/treedb-original-lower-leaf-search-composed/go_memory_types.rs' \
+            'evidence/treedb-original-lower-leaf-search-composed/go_root_cut_abi.rs' \
+            'evidence/treedb-original-lower-leaf-search-composed/metadata_cut_abi.rs' \
+            'evidence/treedb-original-lower-leaf-search-composed/lower_adapter.rs' \
+            'evidence/treedb-original-lower-leaf-search-composed/leaf_compare_root.rs' \
+            'evidence/treedb-original-lower-leaf-search-composed/leaf_compare_types.rs' \
+            'evidence/treedb-original-lower-leaf-search-composed/manifest.json' \
+            'scripts/verify/verify-original-lower-composed-durable-source.py' \
+            '.github/workflows/treedb-original-lower-composed-durable-public-source.yml' | LC_ALL=C sort)"
+          test "$(git diff --name-only --no-renames "$EVENT_BASE" "$EVENT_HEAD" | LC_ALL=C sort)" = "$expected"
+          test -z "$(git status --porcelain --untracked-files=all)"
+          printf '%s\n' "$expected" | while IFS= read -r path; do
+            test "$(git hash-object -- "$path")" = "$(git --no-replace-objects rev-parse "$EVENT_HEAD:$path")"
+          done
+      - name: Authenticate exact immutable actual runtime archive and verify source only
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          archive="$RUNNER_TEMP/actual-lower-runtime.zip"
+          test ! -e "$archive"
+          curl --fail --location --silent --show-error --max-time 120 --max-redirs 4 --max-filesize 171813 --proto '=https' --proto-redir '=https' \
+            -H "Authorization: Bearer $GH_TOKEN" \
+            "https://api.github.com/repos/tree-db/rusty-gopher/actions/artifacts/18040008656/zip" -o "$archive"
+          test "$(wc -c < "$archive")" = 171813
+          printf '%s  %s\n' d68aec942eb64a255a3f83203eb1efe20064843a636e94db348874fdd653d1c5 "$archive" | sha256sum --check --strict
+          python3 -IB scripts/verify/verify-original-lower-composed-durable-source.py --archive "$archive" \
+            --snapshot "$(realpath evidence/treedb-original-lower-leaf-search-composed)"
+          test -z "$(git status --porcelain --untracked-files=all)"
