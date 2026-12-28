@@ -234,7 +234,7 @@ func(s *typedIRFmtRecoveryPlan) sealBody(f *IRFunction,c typedIRFmtRecoveryCandi
             case IRBinary:
                 if !typedIRFmtRecoverySafeBinary(i.Token){return false}
                 if i.Token==token.QUO||i.Token==token.REM{
-                    if !typedIRRecoverIntegerDivision(p,k,i){return false}
+                    if !typedIRRecoverIntegerDivision(p,k,i)&&(pointer==nil||!typedIRFmtPointerIntegerDivision(p,k,i,pointer.traps)){return false}
                     s.traps[k]=typedIRRecoverCopiedInstruction(i);if colors[b.ID]==2{reachableTraps++}
                 }
             case IRConvert:
@@ -243,10 +243,9 @@ func(s *typedIRFmtRecoveryPlan) sealBody(f *IRFunction,c typedIRFmtRecoveryCandi
                 if i.Symbol==0||int(i.Symbol)>=len(p.Symbols)||i.Callee!=0||len(i.Inputs)!=1||len(i.Results)!=0||
                     len(i.Places)!=0||p.Symbols[i.Symbol].Object!=types.Universe.Lookup("panic")||
                     !typedIRRecoverBuiltinSource(p,f,i,types.Universe.Lookup("panic")){return false}
-                arg:=valueType(i.Inputs[0]);src:=typedIRRecoverSourceCall(p,f,i,false)
-                if arg==nil||src==nil||len(src.Args)!=1||
-                    !types.Identical(arg,types.Typ[types.String])&&!types.Identical(arg,types.Typ[types.UntypedString])||
-                    !typedIRRecoverSampledScalars(p,f,k,i,src.Args,[]types.Type{arg}){return false}
+                var receiverLoads map[typedIRRecoverSite]typedIRFmtPointerTrap
+                if pointer!=nil{receiverLoads=pointer.traps}
+                if valueType(i.Inputs[0])==nil||!typedIRFmtRecoveryStringPanicSample(p,k,i,receiverLoads){return false}
                 s.traps[k]=typedIRRecoverCopiedInstruction(i);if colors[b.ID]==2{reachableTraps++}
             default:return false
             }
@@ -336,10 +335,10 @@ func(s *typedIRFmtRecoveryPlan) instruction(e irRustEmitter,i IRInstr)(string,bo
         return e.value(i.Results[0])+" = if ("+e.value(trap.pointer)+").is_nil() { crate::go_recover::recover_nil_pointer_dereference() } else { "+expr+" };\n",true,nil
     }
     if i.Op==IRCall{
-        if !typedIRRecoverBuiltinSource(e.p,e.fn,i,types.Universe.Lookup("panic")){return bad()}
+        if !typedIRFmtRecoveryStringPanicSample(e.p,k,i,s.pointerTraps){return bad()}
         return "crate::go_recover::recover_string_panic("+e.value(i.Inputs[0])+".clone());\n",true,nil
     }
-    if !typedIRRecoverIntegerDivision(e.p,k,i){return bad()}
+    if !typedIRRecoverIntegerDivision(e.p,k,i)&&!typedIRFmtPointerIntegerDivision(e.p,k,i,s.pointerTraps){return bad()}
     expr,err:=e.binary(i.Token,i.Inputs[0],i.Inputs[1]);if err!=nil{return "",true,err}
     return e.value(i.Results[0])+" = if "+e.value(i.Inputs[1])+" == 0 { crate::go_recover::recover_integer_divide_by_zero() } else { "+expr+" };\n",true,nil
 }

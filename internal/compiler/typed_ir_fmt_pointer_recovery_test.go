@@ -3,6 +3,7 @@ package compiler
 import (
     "bytes"
     "go/types"
+    "go/token"
     "strings"
     "testing"
 )
@@ -189,5 +190,126 @@ func main(){fmt.Printf("%q %v",middle.Nil(),middle.Make())}
     if bytes.Count(emitted,[]byte("crate::go_recover::recover_nil_pointer_dereference()"))!=1||
         bytes.Count(emitted,[]byte("crate::go_recover::recover_string_panic("))!=1||p.checkSourceSnapshot()!=nil{
         t.Fatal("different actual archived marker source/custody")
+    }
+}
+
+
+// Independent pointer operand composition: the actual field access is
+// itself a possible nil dereference, before evaluating the panic or
+// arithmetic marker which consumes its scalar value. Neither trap can
+// be reordered or substituted by another same-type source occurrence.
+const typedIRFmtPointerProjectedOperandSource = `package main
+import "fmt"
+type Message struct{ Text, Alt string }
+func(m *Message) Error()string { panic(m.Text) }
+type Divisor struct{ N, Alt int }
+func(q *Divisor) String()string {
+ if 10/q.N>3 {return "high"};return "low"
+}
+type Remainder struct{ N, Alt int }
+func(q *Remainder) String()string {
+ if 10%q.N==0 {return "exact"};return "remainder"
+}
+type Fraction struct{ N,D int }
+func(f *Fraction) String()string {
+ if f.N/f.D>3 {return "high"};return "low"
+}
+func main(){
+ var absent *Message; var nilDiv *Divisor; var nilRem *Remainder; var nilFrac *Fraction
+ m:=Message{Text:"field\xff",Alt:"other"}; empty:=Message{Text:"",Alt:"not empty"}
+ hi:=Divisor{N:2,Alt:3}; lo:=Divisor{N:4,Alt:8}; zero:=Divisor{Alt:7}
+ exact:=Remainder{N:2,Alt:7}; rem:=Remainder{N:3,Alt:9}; remZero:=Remainder{Alt:7}
+ fh:=Fraction{N:12,D:2}; fl:=Fraction{N:2,D:8}; fz:=Fraction{N:10,D:0}
+ fmt.Printf("message=[%8q] nil=[%8q] empty=%v tail:%d\n",&m,absent,&empty,11)
+ fmt.Printf("division=%v|%v|%v|%v tail:%d\n",&hi,&lo,&zero,nilDiv,12)
+ fmt.Printf("remainder=%v|%v|%v|%v tail:%d\n",&exact,&rem,&remZero,nilRem,13)
+ fmt.Printf("fraction=%v|%v|%v|%v tail:%d\n",&fh,&fl,&fz,nilFrac,14)
+}
+`
+
+func TestTypedIRFmtPointerProjectedOperandsFreshNativeParity(t *testing.T){
+    const trap="%!v(PANIC=String method: runtime error: integer divide by zero)"
+    const want="message=[%!q(PANIC=Error method: field\xff)] nil=[<nil>] empty=%!v(PANIC=Error method: ) tail:11\n"+
+        "division=high|low|"+trap+"|<nil> tail:12\n"+
+        "remainder=exact|remainder|"+trap+"|<nil> tail:13\n"+
+        "fraction=high|low|"+trap+"|<nil> tail:14\n"
+    typedIRNumericProductionParityExactSourceFirst(t,"example.test/implicit-fmt-pointer-projected-operands",func(*testing.T)string{return typedIRFmtPointerProjectedOperandSource},want,"")
+}
+
+func TestTypedIRFmtPointerProjectedOperandsExactSourceAndPhysical(t *testing.T){
+    typedIRErrorsJoinRequireOrdinaryProfile(t,false)
+    p:=readableStraightActualSource(t,typedIRFmtPointerProjectedOperandSource)
+    q,stock,err:=typedIRErrorsJoinPrepareOrdinary(p)
+    if err!=nil||q==nil||stock==nil||!stock.matches(p,q)||verifyTypedIR(p)!=nil{t.Fatal("actual checked new pointer operand source",err)}
+    plan,err:=prepareTypedIRFmtRecovery(p,q)
+    if err!=nil||plan==nil||len(plan.methods)!=4||len(plan.pointerMethods)!=4||len(plan.pointerTraps)!=5||len(plan.traps)!=9{
+        t.Fatal("different exact projected operands marker roster",err)
+    }
+    panicSites,divisionSites,remainderSites,fieldControls,orderControls:=0,0,0,0,0
+    for site,op:=range plan.traps{
+        if _,load:=plan.pointerTraps[site];load{continue}
+        f:=site.owner
+        var candidate typedIRFmtRecoveryCandidate
+        for key,sym:=range plan.methods{if sym==f.Symbol{candidate=q.fmtRecoveryCandidates[key]}}
+        if candidate.method==nil{t.Fatal("missing actual selected projected operand callback")}
+        check:=func()bool{
+            proof:=&typedIRFmtRecoveryPlan{program:p,planner:q,traps:map[typedIRRecoverSite]IRInstr{}}
+            return proof.sealBody(f,candidate)
+        }
+        block:=&f.Blocks[site.block]
+        if op.Op==IRCall{
+            panicSites++
+            if !typedIRFmtRecoveryStringPanicSample(p,site,op,plan.pointerTraps){t.Fatal("actual direct string field panic operand not proved")}
+            priorSite:=typedIRRecoverSite{owner:f,block:site.block,index:site.index-1}
+            prior,ok:=plan.pointerTraps[priorSite]
+            if !ok||len(prior.placeRow.Field)!=1||prior.placeRow.Field[0]!=0{t.Fatal("different actual string-field trap")}
+            old:=f.Places[prior.place];copied:=old;copied.Field=[]int{1};f.Places[prior.place]=copied
+            ordinary:=verifyTypedIR(p)
+            admitted:=check();stale:=typedIRFmtRecoveryStringPanicSample(p,site,op,plan.pointerTraps)
+            f.Places[prior.place]=old
+            if ordinary!=nil||admitted||stale||verifyTypedIR(p)!=nil||!check(){t.Fatal("copied same-type panic field retarget accepted",ordinary)}
+            fieldControls++
+            continue
+        }
+        if op.Op!=IRBinary||len(op.Inputs)!=2||!typedIRFmtPointerIntegerDivision(p,site,op,plan.pointerTraps){
+            t.Fatal("different actual projected arithmetic marker")
+        }
+        switch op.Token{case token.QUO:divisionSites++;case token.REM:remainderSites++;default:t.Fatal("different actual arithmetic token")}
+        copied:=typedIRRecoverCopiedInstruction(op);copied.Inputs=[]IRValueID{op.Inputs[1],op.Inputs[0]}
+        block.Instrs[site.index]=copied
+        ordinary:=verifyTypedIR(p);admitted:=check();stale:=typedIRFmtPointerIntegerDivision(p,site,copied,plan.pointerTraps)
+        block.Instrs[site.index]=op
+        if ordinary!=nil||admitted||stale||verifyTypedIR(p)!=nil||!check(){t.Fatal("copied same-type division/remainder operands accepted",ordinary)}
+        // A true two-projection arithmetic operand has two complete
+        // receiver/load intervals. Exchange those valid SSA intervals
+        // without changing the source consumer operands or source spans.
+        // This is ordinary verifier-valid, but source order is wrong.
+        first:=typedIRRecoverSite{owner:f,block:site.block,index:site.index-3}
+        second:=typedIRRecoverSite{owner:f,block:site.block,index:site.index-1}
+        left,leftOK:=plan.pointerTraps[first];right,rightOK:=plan.pointerTraps[second]
+        if !leftOK||!rightOK{continue}
+        if left.producer.index!=site.index-4||right.producer.index!=site.index-2||
+            block.Instrs[first.index].Results[0]!=op.Inputs[0]||block.Instrs[second.index].Results[0]!=op.Inputs[1]{t.Fatal("different complete actual ordered projection intervals")}
+        old:=append([]IRInstr(nil),block.Instrs[site.index-4:site.index]...)
+        copy(block.Instrs[site.index-4:site.index],[]IRInstr{old[2],old[3],old[0],old[1]})
+        ordinary=verifyTypedIR(p);admitted=check()
+        copy(block.Instrs[site.index-4:site.index],old)
+        if ordinary!=nil||admitted||verifyTypedIR(p)!=nil||!check(){t.Fatal("copied complete pointer operand interval order accepted",ordinary)}
+        orderControls++
+    }
+    if panicSites!=1||divisionSites!=2||remainderSites!=1||fieldControls!=1||orderControls!=1{
+        t.Fatal("different independent projected operand control roster",panicSites,divisionSites,remainderSites,fieldControls,orderControls)
+    }
+    if err=emitTypedIR(p,q);err!=nil{t.Fatal("actual checked projected pointer operand emission",err)}
+    // A composed scalar expression is not a direct receiver projection.
+    // The existing direct panic/integer sample contract remains bounded.
+    for _,adjacent:=range []string{
+        strings.Replace(typedIRFmtPointerProjectedOperandSource,"panic(m.Text)","panic(m.Text+\"!\")",1),
+        strings.Replace(typedIRFmtPointerProjectedOperandSource,"10/q.N","10/(q.N+1)",1),
+    }{
+        actual:=readableStraightActualSource(t,adjacent)
+        q,_,err:=typedIRErrorsJoinPrepareOrdinary(actual)
+        if err==nil&&q!=nil{err=emitTypedIR(actual,q)}
+        if err==nil{t.Fatal("adjacent computed pointer marker operand borrowed a direct projection receipt")}
     }
 }

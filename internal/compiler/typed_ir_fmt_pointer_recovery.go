@@ -88,6 +88,7 @@ type typedIRFmtPointerTrap struct{
     deref IRPlaceID
     producer typedIRRecoverSite
     sample IRInstr
+    load IRInstr
     samplePlace IRPlace
     placeRow IRPlace
     derefRow IRPlace
@@ -202,7 +203,7 @@ func typedIRFmtPointerFrameProof(p *IRProgram,f *IRFunction,source *typedIRFmtPo
         if !ok{return nil,false}
         rowCopy:=pl;rowCopy.Field=append([]int(nil),pl.Field...)
         frame.traps[site]=typedIRFmtPointerTrap{pointer:deref.Base,place:id,deref:deref.ID,producer:pt.site,
-            sample:pt.op,samplePlace:pt.place,placeRow:rowCopy,derefRow:deref,source:expr,receiver:source.receiver,ident:pt.source}
+            sample:pt.op,load:typedIRRecoverCopiedInstruction(op),samplePlace:pt.place,placeRow:rowCopy,derefRow:deref,source:expr,receiver:source.receiver,ident:pt.source}
         frame.places[id]=true;frame.places[deref.ID]=true;seenAccess[expr]=true
     }}
     if len(seenAccess)!=len(source.access)||len(seenCompare)!=len(source.compare){return nil,false}
@@ -216,7 +217,7 @@ func typedIRFmtPointerFrameProof(p *IRProgram,f *IRFunction,source *typedIRFmtPo
 }
 
 func(t typedIRFmtPointerTrap) current(p *IRProgram,f *IRFunction,site typedIRRecoverSite,i IRInstr)bool{
-    if f==nil||len(i.Places)!=1||i.Places[0]!=t.place||t.place==0||int(t.place)>=len(f.Places)||
+    if f==nil||!reflect.DeepEqual(i,t.load)||!typedIRRecoverExactInstruction(p,site,i)||len(i.Places)!=1||i.Places[0]!=t.place||t.place==0||int(t.place)>=len(f.Places)||
         t.deref==0||int(t.deref)>=len(f.Places)||t.pointer==0||int(t.pointer)>=len(f.Values)||
         t.producer.owner!=f||t.producer.block!=site.block||t.producer.index>=site.index||
         len(t.sample.Places)!=1||t.sample.Places[0]==0||int(t.sample.Places[0])>=len(f.Places)||
@@ -239,6 +240,71 @@ func(t typedIRFmtPointerTrap) current(p *IRProgram,f *IRFunction,site typedIRRec
     }
     return f.Values[t.pointer].ID==t.pointer&&f.Values[t.pointer].Type==t.sample.Type&&
         f.Values[t.pointer].Span==t.sample.Span&&f.Places[t.deref].Base==t.pointer
+}
+
+// Reuse the independently checked direct receiver-load trap for an
+// actual scalar argument to panic or integer division/remainder. Each
+// argument ends at its own preceding source sample, and a projected
+// operand includes its exact receiver load immediately before the
+// projected load. Reverse walking these complete intervals preserves
+// source evaluation order, including two distinct receiver projections.
+// Ordinary constant/identifier operands keep the existing sampler.
+func typedIRFmtPointerSampledScalars(p *IRProgram,f *IRFunction,key typedIRRecoverSite,i IRInstr,args []ast.Expr,expected []types.Type,traps map[typedIRRecoverSite]typedIRFmtPointerTrap)bool{
+    if p==nil||f==nil||key.owner!=f||len(traps)==0||len(args)!=len(expected)||len(i.Inputs)!=len(args)||
+        key.block==0||int(key.block)>=len(f.Blocks)||!typedIRRecoverExactInstruction(p,key,i){return false}
+    pkg:=p.SourcePackage(f.Package)
+    if pkg==nil||pkg.Info==nil{return false}
+    block:=f.Blocks[key.block]
+    cursor:=key.index
+    projected:=false
+    for j:=len(args)-1;j>=0;j--{
+        if cursor<=0||cursor>=len(block.Instrs){return false}
+        at:=typedIRRecoverSite{owner:f,block:key.block,index:cursor-1}
+        trap,ok:=traps[at]
+        if !ok{
+            sampleEnd:=typedIRRecoverSite{owner:f,block:key.block,index:cursor}
+            if !typedIRRecoverSampledScalarValues(p,f,sampleEnd,i.Inputs[j:j+1],args[j:j+1],expected[j:j+1]){return false}
+            cursor--;continue
+        }
+        op:=block.Instrs[at.index]
+        expr:=ast.Unparen(args[j]);v:=i.Inputs[j]
+        if !typedIRFmtRecoveryScalar(expected[j])||expr==nil||trap.source!=expr||
+            !types.Identical(pkg.Info.TypeOf(expr),expected[j])||
+            v==0||int(v)>=len(f.Values)||op.Op!=IRLoad||len(op.Results)!=1||op.Results[0]!=v||
+            op.Type==0||int(op.Type)>=len(p.Types)||!types.Identical(p.Types[op.Type].Go,expected[j])||
+            f.Values[v].ID!=v||f.Values[v].Type!=op.Type||f.Values[v].Span!=op.Span||
+            trap.producer.index!=at.index-1||!trap.current(p,f,at,op){return false}
+        // The projected value is the exact current checked result,
+        // not another same-type load using the same source receiver.
+        definitions:=0
+        for _,body:=range f.Blocks[1:]{for _,row:=range body.Instrs{for _,result:=range row.Results{if result==v{definitions++}}}}
+        if definitions!=1{return false}
+        projected=true
+        cursor=trap.producer.index
+    }
+    return projected
+}
+
+func typedIRFmtPointerIntegerDivision(p *IRProgram,key typedIRRecoverSite,i IRInstr,traps map[typedIRRecoverSite]typedIRFmtPointerTrap)bool{
+    if len(traps)==0||i.Token!=token.QUO&&i.Token!=token.REM{return false}
+    source,actual,_,ok:=typedIRRecoverCheckedIntegerBinary(p,key,i)
+    return ok&&typedIRFmtPointerSampledScalars(p,key.owner,key,i,[]ast.Expr{source.X,source.Y},[]types.Type{actual,actual},traps)
+}
+
+// Keep actual checked panic source and scalar string operand identity
+// joined at sealing and emission. No other panic payload or opaque
+// method effect gains authority from the pointer receipt.
+func typedIRFmtRecoveryStringPanicSample(p *IRProgram,key typedIRRecoverSite,i IRInstr,traps map[typedIRRecoverSite]typedIRFmtPointerTrap)bool{
+    f:=key.owner
+    if p==nil||f==nil||len(i.Inputs)!=1||!typedIRRecoverBuiltinSource(p,f,i,types.Universe.Lookup("panic"))||
+        !typedIRRecoverExactInstruction(p,key,i){return false}
+    source:=typedIRRecoverSourceCall(p,f,i,false)
+    arg,err:=irInterfaceValueType(p,f,i.Inputs[0])
+    if source==nil||len(source.Args)!=1||err!=nil||arg==nil||
+        !types.Identical(arg,types.Typ[types.String])&&!types.Identical(arg,types.Typ[types.UntypedString]){return false}
+    expected:=[]types.Type{arg}
+    return typedIRRecoverSampledScalars(p,f,key,i,source.Args,expected)||
+        typedIRFmtPointerSampledScalars(p,f,key,i,source.Args,expected,traps)
 }
 
 func typedIRFmtRecoveryOrdinaryCommand(p *IRProgram)bool{
