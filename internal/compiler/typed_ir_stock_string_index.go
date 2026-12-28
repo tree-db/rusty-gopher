@@ -316,6 +316,11 @@ func(s *typedIRStringIndexProvider) unrootedDirectUses()map[*ast.Ident]*ast.Call
 // declaration. Neither the unrooted receipt nor provisional discovery
 // accepts a retained use, nested literal, go or defer.
 func(s *typedIRStringIndexProvider) directDeclUses(decl typedIRDeclaration)map[*ast.Ident]*ast.CallExpr{
+    return s.directDeclUsesFor(decl,nil)
+}
+// pendingCut is only supplied by the temporary deferred-method census.
+// It never enters the physically selected provider's allowedOrigin.
+func(s *typedIRStringIndexProvider) directDeclUsesFor(decl typedIRDeclaration,pendingCut *types.Func)map[*ast.Ident]*ast.CallExpr{
     info:=decl.p.Info
     valid:=true
     sites:=map[*ast.Ident]*ast.CallExpr{}
@@ -338,9 +343,9 @@ func(s *typedIRStringIndexProvider) directDeclUses(decl typedIRDeclaration)map[*
         }
         if use==nil{return true}
         origin,_:=info.Uses[use].(*types.Func)
-        if !s.allowedOrigin(origin){return true}
+        if !s.allowedOrigin(origin)&&(pendingCut==nil||origin!=pendingCut){return true}
         var result types.Type=types.Typ[types.Int]
-        if origin==s.cut{result=origin.Type().(*types.Signature).Results()}
+        if origin==s.cut||origin==pendingCut{result=origin.Type().(*types.Signature).Results()}
         if call.Ellipsis.IsValid()||len(call.Args)!=2||!types.Identical(info.TypeOf(call.Fun),origin.Type())||
             !types.Identical(info.TypeOf(call),result){valid=false;return false}
         for _,arg:=range call.Args{
@@ -357,7 +362,7 @@ func(s *typedIRStringIndexProvider) directDeclUses(decl typedIRDeclaration)map[*
 // This receipt is only a temporary allowance to reach the existing
 // ordinary dynamic-method discovery pass. It does not own any import,
 // emit a call or classify an unused method as reachable.
-func(s *typedIRStringIndexProvider) deferredMethodUses()map[*ast.Ident]*ast.CallExpr{
+func(s *typedIRStringIndexProvider) deferredMethodUses(pendingCut *types.Func)map[*ast.Ident]*ast.CallExpr{
     result:=map[*ast.Ident]*ast.CallExpr{}
     if s==nil||s.program==nil||s.bindings==nil||s.bindings.Program!=s.program||s.bindings.Graph==nil{return result}
     g:=s.bindings.Graph
@@ -378,7 +383,7 @@ func(s *typedIRStringIndexProvider) deferredMethodUses()map[*ast.Ident]*ast.Call
             decl.p.Info==nil||decl.decl==nil||decl.decl.Recv==nil||decl.decl.Body==nil||decl.p.Info.Defs[decl.decl.Name]!=fn{continue}
         sig,ok:=fn.Type().(*types.Signature)
         if !ok||sig.Recv()==nil||typedIRParamLen(sig.TypeParams())!=0||typedIRParamLen(sig.RecvTypeParams())!=0{continue}
-        for use,call:=range s.directDeclUses(decl){result[use]=call}
+        for use,call:=range s.directDeclUsesFor(decl,pendingCut){result[use]=call}
     }
     return result
 }
@@ -386,12 +391,19 @@ func(s *typedIRStringIndexProvider) deferredMethodUses()map[*ast.Ident]*ast.Call
 // Rejoin all selected source uses; provisional method sites can never
 // participate in final ownership and must disappear on graph growth.
 func(s *typedIRStringIndexProvider) checkSourceUses(checked map[*ast.Ident]bool,unrooted,deferred map[*ast.Ident]*ast.CallExpr)error{
+    return s.checkSourceUsesFor(checked,unrooted,deferred,nil)
+}
+func(s *typedIRStringIndexProvider) checkSourceUsesFor(checked map[*ast.Ident]bool,unrooted,deferred map[*ast.Ident]*ast.CallExpr,pendingCut *types.Func)error{
     for _,pkg:=range s.program.Packages[1:]{
         if pkg.Source==nil||pkg.Source.Info==nil{return fmt.Errorf("missing actual strings caller source")}
         for ident,obj:=range pkg.Source.Info.Uses{
             if obj!=nil&&obj.Pkg()==s.origin.Pkg(){
                 fn,_:=obj.(*types.Func)
-                if !s.allowedOrigin(fn)||!checked[ident]&&unrooted[ident]==nil&&deferred[ident]==nil{return irUnsupported(s.program.SpanNode(ident),"unproved checked source strings use")}
+                // Only this exact checked method source use may await
+                // ordinary dynamic graph discovery. No checked physical
+                // or dormant ordinary declaration can borrow it.
+                provisional:=pendingCut!=nil&&fn==pendingCut&&deferred[ident]!=nil
+                if !provisional&&(!s.allowedOrigin(fn)||!checked[ident]&&unrooted[ident]==nil&&deferred[ident]==nil){return irUnsupported(s.program.SpanNode(ident),"unproved checked source strings use")}
             }
         }
     }
@@ -479,8 +491,39 @@ func prepareTypedIRStringIndexProvider(q *typedIRInterfacePlanner,b *typedIRInst
     s.preparedFunctions=len(p.Functions)
     s.preparedInstances=len(b.Graph.instances)
     var deferred map[*ast.Ident]*ast.CallExpr
-    if discovery{deferred=s.deferredMethodUses()}
-    if err:=s.checkSourceUses(checkedUses,s.unrooted,deferred);err!=nil{return nil,err}
+    var pendingCut *types.Func
+    if discovery{
+        if s.cut==nil{
+            candidate,_:=actual.Scope().Lookup("Cut").(*types.Func)
+            if typedIRStringCutSignature(candidate)&&candidate.Pkg()==actual{pendingCut=candidate}
+        }
+        deferred=s.deferredMethodUses(pendingCut)
+        // Preserve the complete selected-source receipt for the active
+        // provider. A provisional Cut must independently authenticate
+        // the extended exact SDK source, but never changes s.cut,
+        // s.source, its physical sites, or its import ownership.
+        if pendingCut!=nil{
+            needed:=false
+            for use:=range deferred{
+                for _,pkg:=range p.Packages[1:]{
+                    if pkg.Source==nil||pkg.Source.Info==nil{return nil,fmt.Errorf("missing actual strings caller source")}
+                    if pkg.Source.Info.Uses[use]==pendingCut{needed=true;break}
+                }
+                if needed{break}
+            }
+            if needed{
+                pendingSource,err:=authenticateTypedIRStringOperationsSource(p,actual,true)
+                if err!=nil{return nil,err}
+                if pendingSource==nil||!pendingSource.cut||pendingSource.program!=p||pendingSource.stock!=actual||
+                    pendingSource.profile!=s.source.profile||pendingSource.selections!=s.source.selections{
+                    return nil,fmt.Errorf("different provisional canonical strings.Cut source")
+                }
+            }else{pendingCut=nil}
+        }
+    }
+    // Final preparation still requires every live Cut to have
+    // materialized and passed the ordinary physical tuple/operand proof.
+    if err:=s.checkSourceUsesFor(checkedUses,s.unrooted,deferred,pendingCut);err!=nil{return nil,err}
     if !discovery{if err:=s.sealSourceUses();err!=nil{return nil,err}}
     if len(s.sites)==0{return nil,fmt.Errorf("no actual direct strings.Index sites")}
     return s,nil
