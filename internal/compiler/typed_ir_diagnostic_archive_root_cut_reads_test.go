@@ -355,7 +355,7 @@ func main(){assigned([]byte{1},0,7);_,_=returned([]byte{1},0,7)}
             }
         }
         if other==0||consumer==nil||other==value||f.Values[other].Type!=f.Values[value].Type{t.Fatal("missing actual same-typed source consumer control")}
-        prove:=func()bool{return typedIRArchiveRootCutReadIndexConsumer(p,f,info,sig,expr,block.ID,at,value,typedIRArchiveRootCutValueUses(f),parents)==nil}
+        prove:=func()bool{return typedIRArchiveRootCutReadIndexConsumer(p,b,f,info,sig,expr,block.ID,at,value,typedIRArchiveRootCutValueUses(f),parents)==nil}
         if !prove(){t.Fatal("actual direct index source consumer refused")}
         *consumer=other
         verifyErr:=verifyTypedIR(p);accepted:=prove()
@@ -411,3 +411,94 @@ func main(){var c Carrier;_ = c.probe()}
         if verifyErr!=nil||accepted||!prove()||verifyTypedIR(p)!=nil{t.Fatal("verifier-valid alias zero retained authority",verifyErr)}
     }
  }
+
+
+// Three actual checked source-local storage modes: a new slot, an
+// existing formal and the canonical named-result slot. Ordinary IR owns each real destination, but the
+// source proof must not admit a second verifier-valid owned physical
+// symbol merely because it carries the same Go object.
+func TestTypedIRArchiveRootCutReadIndexCanonicalConsumer(t *testing.T){
+    const source=`package main
+func probe(data []byte,old byte)(result byte){local:=data[0];old=data[1];result=data[0];return local+old+result}
+func main(){println(probe([]byte{1,2},0))}
+`
+    p:=diagnosticCheckedCommand(t,source)
+    b,err:=prepareTypedIRReachableFunctions(p);if err!=nil{t.Fatal(err)}
+    if err=lowerTypedIRInstances(p,b);err!=nil{t.Fatal(err)}
+    if err=verifyTypedIR(p);err!=nil{t.Fatal(err)}
+    var f *IRFunction
+    for _,candidate:=range p.Functions{
+        if p.Symbols[candidate.Symbol].Name=="probe"{if f!=nil{t.Fatal("duplicate actual index consumer root")};f=candidate}
+    }
+    if f==nil||f.Body==nil||f.Decl==nil{t.Fatal("missing actual index consumer root")}
+    info:=p.SourcePackage(f.Package).Info
+    fn,ok:=info.Defs[f.Decl.Name].(*types.Func);if !ok{t.Fatal("missing actual checked consumer signature")}
+    sig:=fn.Type().(*types.Signature)
+    parents:=typedIRArchiveRootCutParents(f.Body)
+    var exprs []*ast.IndexExpr
+    ast.Inspect(f.Body,func(n ast.Node)bool{if expr,ok:=n.(*ast.IndexExpr);ok{exprs=append(exprs,expr)};return true})
+    if len(exprs)!=3{t.Fatal("different actual three index consumer roots")}
+    for idx,expr:=range exprs{
+        label:=[]string{"local","old","result"}[idx]
+        t.Run(label,func(t *testing.T){
+            assign,ok:=parents[expr].(*ast.AssignStmt)
+            if !ok||len(assign.Lhs)!=1||len(assign.Rhs)!=1{t.Fatal("different actual direct assignment shape")}
+            lhs,ok:=assign.Lhs[0].(*ast.Ident);if !ok||lhs.Name!=label{t.Fatal("different actual checked destination")}
+            obj,newSlot:=info.Defs[lhs].(*types.Var);if !newSlot{obj,_=info.Uses[lhs].(*types.Var)}
+            if obj==nil||newSlot!=(idx==0){t.Fatal("different actual checked source storage owner")}
+            canonical:=b.locals[f.Instance][obj]
+            if canonical==0||p.Symbols[canonical].Object!=obj{t.Fatal("missing real canonical symbol")}
+            var blockID IRBlockID
+            at:=-1;var value IRValueID
+            for j:=1;j<len(f.Blocks);j++{for k,op:=range f.Blocks[j].Instrs{
+                if op.Op==IRLoad&&op.Span==p.SpanNode(expr)&&len(op.Results)==1{
+                    if blockID!=0{t.Fatal("duplicate physical index read")}
+                    blockID,at,value=f.Blocks[j].ID,k,op.Results[0]
+                }
+            }}
+            if blockID==0||at<0||value==0{t.Fatal("missing actual physical index sample")}
+            var store,declare *IRInstr
+            for j:=range f.Blocks[blockID].Instrs{
+                op:=&f.Blocks[blockID].Instrs[j]
+                if op.Span!=p.SpanNode(assign){continue}
+                if op.Op==IRStore&&len(op.Inputs)==1&&op.Inputs[0]==value{
+                    if store!=nil||len(op.Places)!=1{t.Fatal("different unique physical readonly store")};store=op
+                }
+                if op.Op==IRDeclare&&op.Symbol==canonical{
+                    if declare!=nil{t.Fatal("duplicate actual readonly slot declaration")};declare=op
+                }
+            }
+            if store==nil||newSlot!=(declare!=nil){t.Fatal("missing original physical storage chronology")}
+            originalPlace:=f.Places[store.Places[0]]
+            if originalPlace.Kind!=IRPlaceSymbol||originalPlace.Symbol!=canonical{t.Fatal("different original physical store symbol")}
+            prove:=func()bool{
+                return typedIRArchiveRootCutReadIndexConsumer(p,b,f,info,sig,expr,blockID,at,value,typedIRArchiveRootCutValueUses(f),parents)==nil
+            }
+            if !prove(){t.Fatal("actual checked index assignment refused")}
+            // Copy a second physically owned typed symbol with exactly
+            // the same checked Go object; retain the canonical symbol
+            // map and original declaration. The ordinary verifier
+            // permits this physical representation, but it is not the
+            // uniquely checked source assignment destination.
+            for _,moveDeclare:=range []bool{false,true}{
+                if moveDeclare&&!newSlot{continue}
+                oldSymbols,oldLocals,oldPlaces:=p.Symbols,f.Locals,f.Places
+                oldStorePlaces:=store.Places
+                duplicate:=p.Symbols[canonical];duplicate.ID=IRSymbolID(len(p.Symbols))
+                p.Symbols=append(append([]IRSymbol(nil),p.Symbols...),duplicate)
+                f.Locals=append(append([]IRSymbolID(nil),f.Locals...),duplicate.ID)
+                f.Places=append([]IRPlace(nil),f.Places...)
+                copiedPlace:=originalPlace;copiedPlace.Symbol=duplicate.ID
+                copiedID:=f.NewPlace(copiedPlace)
+                store.Places=[]IRPlaceID{copiedID}
+                if moveDeclare{declare.Symbol=duplicate.ID}
+                verifyErr:=verifyTypedIR(p);accepted:=prove()
+                if moveDeclare{declare.Symbol=canonical}
+                store.Places=oldStorePlaces;p.Symbols,f.Locals,f.Places=oldSymbols,oldLocals,oldPlaces
+                if b.locals[f.Instance][obj]!=canonical||verifyErr!=nil||accepted||!prove()||verifyTypedIR(p)!=nil{
+                    t.Fatalf("verifier-valid copied same-object physical destination retained source authority (move declaration %t): %v",moveDeclare,verifyErr)
+                }
+            }
+        })
+    }
+}

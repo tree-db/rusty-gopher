@@ -298,7 +298,7 @@ func typedIRArchiveRootCutReturnedTypedReadPhysical(p *IRProgram,f *IRFunction,s
  // Rejoin a direct primitive index load to the checked source's actual
  // destination. Only same-typed identifier stores and direct returns
  // are admitted; conversion, aliasing, and extra uses earn no receipt.
- func typedIRArchiveRootCutReadIndexConsumer(p *IRProgram,f *IRFunction,info *types.Info,sig *types.Signature,expr *ast.IndexExpr,
+ func typedIRArchiveRootCutReadIndexConsumer(p *IRProgram,b *typedIRInstanceBindings,f *IRFunction,info *types.Info,sig *types.Signature,expr *ast.IndexExpr,
     blockID IRBlockID,at int,value IRValueID,uses map[IRValueID]int,parents map[ast.Node]ast.Node)error{
     fail:=func()error{return fmt.Errorf("different actual checked index read consumer")}
     if p==nil||f==nil||info==nil||sig==nil||expr==nil||blockID==0||int(blockID)>=len(f.Blocks)||
@@ -321,6 +321,40 @@ func typedIRArchiveRootCutReturnedTypedReadPhysical(p *IRProgram,f *IRFunction,s
     if !newSlot{obj,_=info.Uses[lhs].(*types.Var)}
     if obj==nil||!types.Identical(obj.Type(),info.TypeOf(expr))||f.Values[value].Type==0||
         int(f.Values[value].Type)>=len(p.Types)||!types.Identical(p.Types[f.Values[value].Type].Go,obj.Type()){return fail()}
+    // Source object identity is not physical storage identity. A
+    // copied verifier-valid second owned symbol can carry the same
+    // checked Go object but must never replace the original slot.
+    if b==nil||b.Program!=p||b.Graph==nil||f.Instance==0||b.functions[f.Instance]!=f.Symbol{return fail()}
+    instance:=b.Graph.Instance(f.Instance)
+    if instance==nil||instance.Package==nil||p.SourcePackage(f.Package)!=instance.Package||instance.Decl!=f.Decl{return fail()}
+    canonical:=b.locals[f.Instance][obj]
+    if canonical==0||int(canonical)>=len(p.Symbols){return fail()}
+    checked:=p.Symbols[canonical]
+    if checked.ID!=canonical||checked.Object!=obj||checked.Kind!=IRSymbolVar||
+        checked.Package!=f.Package||checked.Global||checked.External||checked.Type!=f.Values[value].Type{return fail()}
+    var owned [3]int
+    for group,ids:=range [][]IRSymbolID{f.Locals,f.Params,f.Results}{
+        for pos,id:=range ids{
+            if id==0||int(id)>=len(p.Symbols){return fail()}
+            row:=p.Symbols[id]
+            if row.Object==obj{
+                if id!=canonical||row.ID!=canonical{return fail()}
+                if group==1&&(pos>=sig.Params().Len()||sig.Params().At(pos)!=obj){return fail()}
+                if group==2&&(pos>=sig.Results().Len()||sig.Results().At(pos)!=obj||obj.Name()==""){return fail()}
+                owned[group]++;if owned[group]>1{return fail()}
+            }
+        }
+    }
+    // Named result zero initialization uses the same canonical
+    // result ID in Locals. It is one physical slot, not an alternate
+    // variable: accept only that exact checked overlap.
+    if f.Receiver==canonical{return fail()}
+    if newSlot{
+        if owned!=([3]int{1,0,0}){return fail()}
+    }else if owned!=([3]int{1,0,0})&&owned!=([3]int{0,1,0})&&owned!=([3]int{1,0,1}){return fail()}
+    for _,group:=range [][]IRSymbolID{f.Captures,f.CapturedCells}{for _,id:=range group{
+        if id==0||int(id)>=len(p.Symbols)||p.Symbols[id].Object==obj{return fail()}
+    }}
     block:=f.Blocks[blockID];if block.ID!=blockID||at<0||at>=len(block.Instrs){return fail()}
     load:=block.Instrs[at]
     if load.Op!=IRLoad||len(load.Results)!=1||load.Results[0]!=value||load.Span!=p.SpanNode(expr){return fail()}
@@ -330,14 +364,14 @@ func typedIRArchiveRootCutReturnedTypedReadPhysical(p *IRProgram,f *IRFunction,s
         targets,e:=typedIRArchiveRootCutStorageTargets(f,op);if e!=nil{return fail()}
         for _,target:=range targets{
             symbol:=target.Symbol
-            if symbol==0||int(symbol)>=len(p.Symbols)||p.Symbols[symbol].Object!=obj{continue}
-            if j<=at||p.Symbols[symbol].Global||p.Symbols[symbol].External||p.Symbols[symbol].Type!=f.Values[value].Type{return fail()}
+            if symbol!=canonical{continue}
+            if j<=at{return fail()}
             if op.Op==IRDeclare&&newSlot&&stores==0&&target.Place==0&&op.Symbol==symbol&&op.Type==f.Values[value].Type&&
                 len(op.Places)==0&&len(op.Inputs)==0&&len(op.Results)==0{declares++;continue}
             if op.Op!=IRStore||target.Place==0||op.Symbol!=0||len(op.Places)!=1||len(op.Inputs)!=1||op.Inputs[0]!=value||
                 len(op.Results)!=0{return fail()}
             slot:=f.Places[target.Place]
-            if slot.Kind!=IRPlaceSymbol||slot.Symbol!=symbol||slot.Span!=p.SpanNode(lhs)||slot.Type!=f.Values[value].Type||
+            if slot.ID!=target.Place||slot.Kind!=IRPlaceSymbol||slot.Symbol!=canonical||slot.Span!=p.SpanNode(lhs)||slot.Type!=f.Values[value].Type||
                 slot.Parent!=0||slot.Base!=0||slot.Index!=0||len(slot.Field)!=0{return fail()}
             stores++
         }

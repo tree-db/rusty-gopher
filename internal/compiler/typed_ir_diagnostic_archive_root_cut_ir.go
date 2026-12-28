@@ -729,7 +729,7 @@ func(s *typedIRArchiveFocusRootCutPlan) verifiedIR(p *IRProgram,b *typedIRInstan
                     pl:=f.Places[id]
                     if e:=typedIRArchiveRootCutReadIndexPhysical(p,f,s.root.owner.Info,expr,pl,op,block.ID,at,points,verifiedFields);e!=nil{return fail(e.Error())}
                     sig,ok:=s.root.origin.Type().(*types.Signature);if !ok{return fail("different actual checked root result signature")}
-                    if e:=typedIRArchiveRootCutReadIndexConsumer(p,f,s.root.owner.Info,sig,expr,block.ID,at,op.Results[0],readValueUses,errorReturnParents);e!=nil{return fail(e.Error())}
+                    if e:=typedIRArchiveRootCutReadIndexConsumer(p,b,f,s.root.owner.Info,sig,expr,block.ID,at,op.Results[0],readValueUses,errorReturnParents);e!=nil{return fail(e.Error())}
                     sp,e:=spanRow(pl.Span);if e!=nil{return fail(e.Error())}
                     if e=budget.spendReceipt(4);e!=nil{return fail(e.Error())}
                     out.ReadIndexes=append(out.ReadIndexes,typedIRArchiveRootCutReadIndexRow{Span:sp,Place:id,Base:pl.Base,Index:pl.Index,Value:op.Results[0],Block:block.ID,Instruction:at})
