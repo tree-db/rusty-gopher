@@ -1,0 +1,158 @@
+name: Generated original lower search with actual generated leaf comparator
+on:
+  pull_request:
+    paths:
+      - 'scripts/verify/qualify-original-node-lower-generated-compare.py'
+      - '.github/workflows/treedb-original-node-lower-generated-compare.yml'
+permissions:
+  contents: read
+  actions: read
+jobs:
+  checked_live:
+    name: Original lower metadata and generated leaf compare against retained actual native
+    if: ${{ github.head_ref == 'coverage/m-original-node-lower-generated-compare' && github.base_ref == 'frozen/m-original-node-lower-generated-compare-591abcb9' && github.event.pull_request.head.repo.full_name == github.repository }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          persist-credentials: false
+          fetch-depth: 2
+      - name: Authenticate exact frozen two-path Rust-only composition
+        shell: bash
+        env:
+          EVENT_HEAD: ${{ github.event.pull_request.head.sha }}
+          EVENT_BASE: ${{ github.event.pull_request.base.sha }}
+        run: |
+          set -euo pipefail
+          test "$EVENT_BASE" = 591abcb97da0aa0d310872cd24079011ba79005b
+          test "$(git --no-replace-objects rev-parse HEAD)" = "$GITHUB_SHA"
+          test "$(git --no-replace-objects rev-parse HEAD^1)" = "$EVENT_BASE"
+          test "$(git --no-replace-objects rev-parse HEAD^2)" = "$EVENT_HEAD"
+          test "$(git --no-replace-objects rev-parse "$EVENT_BASE^{tree}")" = fd819a83a4401d7109bbda07071f484f9f4f66b3
+          test "$(git --no-replace-objects rev-parse 'HEAD^{tree}')" = "$(git --no-replace-objects rev-parse "$EVENT_HEAD^{tree}")"
+          expected="$(printf '%s\n' 'scripts/verify/qualify-original-node-lower-generated-compare.py' '.github/workflows/treedb-original-node-lower-generated-compare.yml' | LC_ALL=C sort)"
+          test "$(git diff --name-only --no-renames "$EVENT_BASE" "$EVENT_HEAD" | LC_ALL=C sort)" = "$expected"
+          test -z "$(git status --porcelain --untracked-files=all)"
+          printf '%s\n' "$expected" | while IFS= read -r path; do
+            test "$(git hash-object -- "$path")" = "$(git --no-replace-objects rev-parse "$EVENT_HEAD:$path")"
+          done
+      - uses: ./.github/actions/toolchain
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          repository: tree-db/treedb
+          ref: 2981ed978647a4c197912596e2581eec663cd9fd
+          path: .ci-inputs/original
+          persist-credentials: false
+          fetch-depth: 1
+          submodules: false
+          lfs: false
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          repository: tree-db/rusty-gopher
+          ref: 1ad26b859737c90b58f2a090293f5f10331e87cb
+          path: .ci-inputs/lower-qualified-helpers
+          persist-credentials: false
+          fetch-depth: 1
+          submodules: false
+          lfs: false
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          repository: tree-db/rusty-gopher
+          ref: b1a3a44489bf1b5082272cac464984a07d44dadd
+          path: .ci-inputs/durable-original-lower-source
+          persist-credentials: false
+          fetch-depth: 1
+          submodules: false
+          lfs: false
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          repository: tree-db/rusty-gopher
+          ref: 2665430029b0bdb6e25b94d60fe57fb61512b2f2
+          path: .ci-inputs/fifth-qualified-helpers
+          persist-credentials: false
+          fetch-depth: 1
+          submodules: false
+          lfs: false
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          repository: tree-db/rusty-gopher
+          ref: 6a7ca30d844c16b0f26f26939c876f06e2eb4821
+          path: .ci-inputs/qualified-leaf-compare-retained-helper
+          persist-credentials: false
+          fetch-depth: 1
+          submodules: false
+          lfs: false
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          repository: minio/minlz-rs
+          ref: 46b55a4e86b79c6a11a69af23345277524996004
+          path: .ci-inputs/minlz
+          persist-credentials: false
+          fetch-depth: 1
+          submodules: false
+          lfs: false
+      - name: Acquire immutable actual historical runtime and frozen DB archives
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          acquire() {
+            local id="$1" bytes="$2" hash="$3" archive="$4"
+            test ! -e "$archive"
+            curl --fail --location --silent --show-error --max-time 120 --max-redirs 4 --max-filesize "$bytes" --proto '=https' --proto-redir '=https' \
+              -H "Authorization: Bearer $GH_TOKEN" \
+              "https://api.github.com/repos/tree-db/rusty-gopher/actions/artifacts/$id/zip" -o "$archive"
+            test "$(wc -c < "$archive")" = "$bytes"
+            printf '%s  %s\n' "$hash" "$archive" | sha256sum --check --strict
+          }
+          acquire 17790590179 23347868 90b15a64a47f676f4ae3be940fef336cb9b2964acbdbce39c5e725b89998a9c6 "$RUNNER_TEMP/lower-writer.zip"
+          acquire 18022541667 152614 20393c4cbd369c1130bedcd677a3ceaf3d70c773cd6daf64e9b70eca711e6fc8 "$RUNNER_TEMP/prior-lower-runtime.zip"
+          acquire 18038663066 144991 b2d016e82c4fb7235e900c370ebb7ccfbbad1b590cfcdf84c2d08eff605528b5 "$RUNNER_TEMP/prior-compare-runtime.zip"
+          acquire 18020046861 110537 24bb21f20f23c4b50a349277d8017a5bb556442fdfd6120ff1b2480613005db8 "$RUNNER_TEMP/prior-lower-native.zip"
+      - name: Fresh Go-free Rust lower and generated comparator, exact retained native reference
+        shell: bash
+        run: |
+          set -euo pipefail
+          export RG_LOWER_FIFTH_HELPERS="$(realpath .ci-inputs/fifth-qualified-helpers)"
+          export RG_LOWER_COMPARE_HELPERS="$(realpath .ci-inputs/qualified-leaf-compare-retained-helper)"
+          test "$(git -C "$RG_LOWER_FIFTH_HELPERS" rev-parse HEAD)" = 2665430029b0bdb6e25b94d60fe57fb61512b2f2
+          test "$(git -C "$RG_LOWER_COMPARE_HELPERS" rev-parse HEAD)" = 6a7ca30d844c16b0f26f26939c876f06e2eb4821
+          python3 -IB scripts/verify/qualify-original-node-lower-generated-compare.py \
+            --repo "$(realpath .)" \
+            --prior-repo "$(realpath .ci-inputs/lower-qualified-helpers)" \
+            --durable "$(realpath .ci-inputs/durable-original-lower-source)" \
+            --original "$(realpath .ci-inputs/original)" \
+            --minlz "$(realpath .ci-inputs/minlz)" \
+            --writer "$RUNNER_TEMP/lower-writer.zip" \
+            --lower-runtime "$RUNNER_TEMP/prior-lower-runtime.zip" \
+            --compare-runtime "$RUNNER_TEMP/prior-compare-runtime.zip" \
+            --native-diagnostic "$RUNNER_TEMP/prior-lower-native.zip" \
+            --work "$RUNNER_TEMP/lower-generated-compare-work"
+          test -f "$RUNNER_TEMP/lower-generated-compare-work/proof/RESULT.json"
+      - name: Retain exact source/ABI and Rust parity proof only
+        if: success()
+        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f
+        with:
+          name: original-lower-generated-compare-parity
+          retention-days: 14
+          if-no-files-found: warn
+          path: |
+            ${{ runner.temp }}/lower-generated-compare-work/proof/**/*.json
+            ${{ runner.temp }}/lower-generated-compare-work/proof/*.stdout
+            ${{ runner.temp }}/lower-generated-compare-work/proof/*.stderr
+            ${{ runner.temp }}/lower-generated-compare-work/proof/*.d
+            ${{ runner.temp }}/lower-generated-compare-work/proof/fresh-Cargo.lock
+            ${{ runner.temp }}/lower-generated-compare-work/proof/actual-Cargo.toml
+            ${{ runner.temp }}/lower-generated-compare-work/proof/*.rs
+      - name: Retain bounded first failure metadata only
+        if: failure()
+        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f
+        with:
+          name: original-lower-generated-compare-parity-failure
+          retention-days: 14
+          if-no-files-found: warn
+          path: |
+            ${{ runner.temp }}/lower-generated-compare-work/proof/RESULT.json
+            ${{ runner.temp }}/lower-generated-compare-work/proof/failure-diagnostics.json
