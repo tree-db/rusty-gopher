@@ -77,7 +77,7 @@ func typedIRFmtPlainPointerProgram(p *IRProgram)bool{
     for _,f:=range p.Functions{
         if f==nil||len(f.Blocks)==0{return false}
         for _,b:=range f.Blocks{for _,op:=range b.Instrs{
-            if op.Op==IRGo||op.Op==IRGoClosure{return false}
+            if op.Op==IRGo||op.Op==IRGoClosure||op.Op==IRGoMethod||op.Op==IRGoIndirect{return false}
         }}
     }
     return true

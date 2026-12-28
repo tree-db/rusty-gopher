@@ -51,14 +51,15 @@ func main(){
   {"plus","%+v","*Row",""},{"width","%4v","*Row",""},{"precision","%.2v","*Row",""},{"syntax","%#v","*Row",""},
   {"named","%v","Named",""},{"scalar","%v","*int",""},{"nested","%v","*Nested",""},
   {"worker","%v","*Row","go worker(); "},
+  {"worker-method","%v","*Row","var w Worker;go w.Work(); "},{"worker-indirect","%v","*Row","f:=worker;go f(); "},
  }{
   t.Run(row.name,func(t *testing.T){
-   source:="package main\nimport \"fmt\"\ntype Row struct{N int}\ntype Named *Row\ntype Nested struct{P *int}\nfunc worker(){}\nfunc render(p "+row.typ+")string{return fmt.Sprintf("+fmt.Sprintf("%q",row.directive)+",p)}\nfunc main(){"+row.extra+"var p "+row.typ+";println(render(p))}\n"
+   source:="package main\nimport \"fmt\"\ntype Row struct{N int}\ntype Named *Row\ntype Nested struct{P *int}\ntype Worker struct{}\nfunc (Worker) Work(){}\nfunc worker(){}\nfunc render(p "+row.typ+")string{return fmt.Sprintf("+fmt.Sprintf("%q",row.directive)+",p)}\nfunc main(){"+row.extra+"var p "+row.typ+";println(render(p))}\n"
    p:=readableStraightActualSource(t,source)
    q,_,err:=typedIRErrorsJoinPrepareOrdinary(p)
    if err==nil{err=emitTypedIR(p,q)}
    if err==nil{t.Fatal("adjacent unsupported pointer formatter gained authority",row.name)}
-   if row.name=="worker"&&typedIRFmtPlainPointerProgram(p){t.Fatal("actual worker acquired ordinary pointer receipt")}
+   if strings.HasPrefix(row.name,"worker")&&typedIRFmtPlainPointerProgram(p){t.Fatal("actual worker acquired ordinary pointer receipt")}
   })
  }
  // A real checked pointer method set must remain outside the new
