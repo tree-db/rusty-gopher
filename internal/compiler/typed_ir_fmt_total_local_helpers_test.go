@@ -2,6 +2,8 @@ package compiler
 
 import (
     "bytes"
+    "fmt"
+    "go/ast"
     "go/types"
     "strings"
     "testing"
@@ -184,6 +186,96 @@ func TestTypedIRFmtTotalAndIndependentMarkerCombinationsSource(t *testing.T){
                 }
             }
             if catches!=map[bool]int{false:0,true:1}[row.mixed]{t.Fatal("different exact combined emitted catcher count",catches)}
+        })
+    }
+}
+
+
+// Expression nesting does not consume local helper-call depth.
+const typedIRFmtTotalDeepExpressionSource=`package main
+import "fmt"
+type Deep int
+func(d Deep) String()string{return deepText(int(d))+"a"+"b"+"c"+"d"+"e"+"f"+"g"+"h"+"i"+"j"+"k"+"l"+"m"+"n"}
+func deepText(n int)string{return fmt.Sprintf("%d",n)}
+func main(){fmt.Printf("%v\n",Deep(7))}
+`
+func TestTypedIRFmtTotalSeparateDepthFreshParity(t *testing.T){
+    typedIRNumericProductionParityExactSourceFirst(t,"example.test/implicit-fmt-total-separate-depth",func(*testing.T)string{return typedIRFmtTotalDeepExpressionSource},"7abcdefghijklmn\n","")
+}
+func typedIRFmtTotalSharedDepthSource(hops int,shortFirst bool)string{
+    var b strings.Builder
+    b.WriteString("package main\nimport \"fmt\"\ntype Chain int\n")
+    order:="shared(int(c))+hop1(int(c))"
+    if !shortFirst{order="hop1(int(c))+shared(int(c))"}
+    fmt.Fprintf(&b,"func(c Chain) String()string{return %s}\n",order)
+    b.WriteString("func shared(n int)string{return tail(n)}\nfunc tail(n int)string{return fmt.Sprintf(\"%d\",n)}\n")
+    for j:=1;j<=hops;j++{
+        next:="shared"
+        if j<hops{next=fmt.Sprintf("hop%d",j+1)}
+        fmt.Fprintf(&b,"func hop%d(n int)string{return %s(n)}\n",j,next)
+    }
+    b.WriteString("func main(){fmt.Printf(\"%v\\n\",Chain(7))}\n")
+    return b.String()
+}
+func TestTypedIRFmtTotalSeparateExpressionAndLongestHelperBounds(t *testing.T){
+    typedIRErrorsJoinRequireOrdinaryProfile(t,false)
+    for _,row:=range []struct{name,source string;longest,bodies int;accept bool}{
+        {"deep-expression",typedIRFmtTotalDeepExpressionSource,1,2,true},
+        {"shared-short-first-boundary",typedIRFmtTotalSharedDepthSource(10,true),12,13,true},
+        {"shared-long-first-boundary",typedIRFmtTotalSharedDepthSource(10,false),12,13,true},
+        {"shared-short-first-over",typedIRFmtTotalSharedDepthSource(11,true),13,14,false},
+        {"shared-long-first-over",typedIRFmtTotalSharedDepthSource(11,false),13,14,false},
+    }{
+        t.Run(row.name,func(t *testing.T){
+            p:=readableStraightActualSource(t,row.source)
+            var decl *ast.FuncDecl
+            pkg:=p.SourcePackage(1)
+            if pkg==nil||pkg.Info==nil{t.Fatal("missing actual checked source")}
+            for _,file:=range pkg.Files{for _,node:=range file.Decls{
+                d,ok:=node.(*ast.FuncDecl);if ok&&d.Recv!=nil&&d.Name.Name=="String"{
+                    if decl!=nil{t.Fatal("duplicate source callback")}
+                    decl=d
+                }
+            }}
+            if decl==nil{t.Fatal("missing actual checked callback")}
+            // Directly inspect actual source graph independent of the
+            // public eligibility decision to distinguish the depth bound
+            // from a different syntax or physical admission refusal.
+            tree:=typedIRFmtTotalSourceTree(decl,pkg)
+            if tree==nil||len(tree.bodies)!=row.bodies{t.Fatal("different actual checked total callback source tree")}
+            depth,within:=tree.longestCallPath()
+            if depth!=row.longest||within!=row.accept{t.Fatal("different actual independent longest helper bound",depth,within)}
+            proof:=typedIRFmtTotalSource(decl,pkg)
+            if row.accept{
+                if proof==nil||len(proof.bodies)!=row.bodies{t.Fatal("different exact admitted total callback body count")}
+                q,stock,err:=typedIRErrorsJoinPrepareOrdinary(p)
+                if err!=nil||q==nil||stock==nil||!stock.matches(p,q)||verifyTypedIR(p)!=nil{t.Fatal("actual depth-bounded ordinary source",err)}
+                marker,err:=prepareTypedIRFmtRecovery(p,q)
+                if err!=nil||marker!=nil||!q.fmtRecoverySealed{t.Fatal("depth-bounded total borrowed marker authority",err)}
+                if row.name=="shared-short-first-boundary"{
+                    // A self-consistent shorter source graph cannot
+                    // substitute a different actual checked callee.
+                    var shared,tail,hop *types.Func
+                    for fn:=range proof.bodies{switch fn.Name(){case "shared":shared=fn;case "tail":tail=fn;case "hop10":hop=fn}}
+                    if shared==nil||tail==nil||hop==nil||len(proof.edges[hop])!=1||!proof.edges[hop][shared]||proof.edges[hop][tail]{t.Fatal("missing distinct actual helper DAG edge")}
+                    var root *IRFunction
+                    for _,c:=range q.fmtRecoveryCandidates{if c.decl==decl{root=p.Function(q.methodSymbols[c.method.Selection])}}
+                    if root==nil||!typedIRFmtTotalPhysical(p,q,root,proof){t.Fatal("missing exact admitted physical helper DAG")}
+                    delete(proof.edges[hop],shared);proof.edges[hop][tail]=true
+                    shortened,valid:=proof.longestCallPath()
+                    admitted:=typedIRFmtTotalPhysical(p,q,root,proof)
+                    delete(proof.edges[hop],tail);proof.edges[hop][shared]=true
+                    if shortened!=11||!valid||admitted||verifyTypedIR(p)!=nil||!typedIRFmtTotalPhysical(p,q,root,proof){
+                        t.Fatal("copied shortened DAG borrowed actual physical helper authority",shortened,valid,admitted)
+                    }
+                }
+                if err=emitTypedIR(p,q);err!=nil{t.Fatal("actual separately bounded ordinary emission",err)}
+            }else{
+                if proof!=nil{t.Fatal("long shared-helper suffix bypassed whole DAG bound",row.longest)}
+                q,_,err:=typedIRErrorsJoinPrepareOrdinary(p)
+                if err==nil&&q!=nil{err=emitTypedIR(p,q)}
+                if err==nil{t.Fatal("over-bound shared helper source acquired total callback authority")}
+            }
         })
     }
 }

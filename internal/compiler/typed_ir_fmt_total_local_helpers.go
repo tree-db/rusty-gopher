@@ -18,6 +18,7 @@ type typedIRFmtTotalSourcePlan struct{
     declarations map[*types.Func]*ast.FuncDecl
     bodies map[*types.Func]*ast.FuncDecl
     active map[*types.Func]bool
+    edges map[*types.Func]map[*types.Func]bool
     nodes int
 }
 func typedIRFmtTotalBasic(t types.Type)*types.Basic{
@@ -86,10 +87,16 @@ func typedIRFmtTotalSprintfSource(pkg *Package,call *ast.CallExpr,fn *types.Func
         ok&&actual.Info()&types.IsInteger!=0&&actual.Info()&types.IsUntyped==0
 }
 func typedIRFmtTotalSource(decl *ast.FuncDecl,pkg *Package)*typedIRFmtTotalSourcePlan{
+    s:=typedIRFmtTotalSourceTree(decl,pkg)
+    if s==nil{return nil}
+    if _,ok:=s.longestCallPath();!ok{return nil}
+    return s
+}
+func typedIRFmtTotalSourceTree(decl *ast.FuncDecl,pkg *Package)*typedIRFmtTotalSourcePlan{
     if decl==nil||pkg==nil||pkg.Info==nil||pkg.Type==nil{return nil}
     root,_:=pkg.Info.Defs[decl.Name].(*types.Func)
     if root==nil{return nil}
-    s:=&typedIRFmtTotalSourcePlan{pkg:pkg,root:root,declarations:map[*types.Func]*ast.FuncDecl{},bodies:map[*types.Func]*ast.FuncDecl{},active:map[*types.Func]bool{}}
+    s:=&typedIRFmtTotalSourcePlan{pkg:pkg,root:root,declarations:map[*types.Func]*ast.FuncDecl{},bodies:map[*types.Func]*ast.FuncDecl{},active:map[*types.Func]bool{},edges:map[*types.Func]map[*types.Func]bool{}}
     for _,file:=range pkg.Files{for _,node:=range file.Decls{
         f,ok:=node.(*ast.FuncDecl)
         if !ok{continue}
@@ -97,11 +104,34 @@ func typedIRFmtTotalSource(decl *ast.FuncDecl,pkg *Package)*typedIRFmtTotalSourc
         if obj==nil{continue};if s.declarations[obj]!=nil{return nil}
         s.declarations[obj]=f
     }}
-    if s.declarations[root]!=decl||!s.body(root,0)||len(s.bodies)<2{return nil}
+    if s.declarations[root]!=decl||!s.body(root)||len(s.bodies)<2{return nil}
     return s
 }
-func(s *typedIRFmtTotalSourcePlan) body(fn *types.Func,depth int)bool{
-    if fn==nil||depth>12||s.active[fn]||fn.Origin()!=fn||fn.Pkg()!=s.pkg.Type{return false}
+// The checked helper DAG and per-body expression trees have distinct
+// resource bounds. A previously checked shared helper contributes its
+// entire longest suffix at every caller, independent of traversal order.
+func(s *typedIRFmtTotalSourcePlan) longestCallPath()(int,bool){
+    if s==nil||s.root==nil||s.bodies[s.root]==nil{return 0,false}
+    active:=map[*types.Func]bool{}
+    memo:=map[*types.Func]int{}
+    var visit func(*types.Func)(int,bool)
+    visit=func(fn *types.Func)(int,bool){
+        if fn==nil||s.bodies[fn]==nil||active[fn]{return 0,false}
+        if depth,ok:=memo[fn];ok{return depth,true}
+        active[fn]=true
+        longest:=0
+        for callee:=range s.edges[fn]{
+            depth,ok:=visit(callee);if !ok{return 0,false}
+            if depth+1>longest{longest=depth+1}
+        }
+        delete(active,fn);memo[fn]=longest
+        return longest,true
+    }
+    depth,ok:=visit(s.root)
+    return depth,ok&&len(memo)==len(s.bodies)&&depth<=12
+}
+func(s *typedIRFmtTotalSourcePlan) body(fn *types.Func)bool{
+    if fn==nil||s.active[fn]||fn.Origin()!=fn||fn.Pkg()!=s.pkg.Type{return false}
     if s.bodies[fn]!=nil{return true}
     if len(s.bodies)+len(s.active)>=16{return false}
     decl:=s.declarations[fn]
@@ -124,13 +154,13 @@ func(s *typedIRFmtTotalSourcePlan) body(fn *types.Func,depth int)bool{
     ret,ok:=decl.Body.List[0].(*ast.ReturnStmt)
     if !ok||len(ret.Results)!=1{return false}
     s.active[fn]=true
-    good:=s.expr(ret.Results[0],sig.Results().At(0).Type(),formals,depth)
+    good:=s.expr(fn,ret.Results[0],sig.Results().At(0).Type(),formals,0)
     delete(s.active,fn)
     if !good{return false}
     s.bodies[fn]=decl
     return true
 }
-func(s *typedIRFmtTotalSourcePlan) expr(expr ast.Expr,want types.Type,formals map[*types.Var]bool,depth int)bool{
+func(s *typedIRFmtTotalSourcePlan) expr(owner *types.Func,expr ast.Expr,want types.Type,formals map[*types.Var]bool,depth int)bool{
     s.nodes++;if s.nodes>256||expr==nil||depth>32{return false}
     expr=ast.Unparen(expr);tv,ok:=s.pkg.Info.Types[expr]
     if !ok||!typedIRFmtTotalAssignable(tv.Type,want,tv.Value){return false}
@@ -141,24 +171,26 @@ func(s *typedIRFmtTotalSourcePlan) expr(expr ast.Expr,want types.Type,formals ma
     case *ast.BinaryExpr:
         a,b:=s.pkg.Info.TypeOf(x.X),s.pkg.Info.TypeOf(x.Y)
         if !typedIRFmtTotalBinary(x.Op,a,b,tv.Type){return false}
-        return s.expr(x.X,a,formals,depth+1)&&s.expr(x.Y,b,formals,depth+1)
+        return s.expr(owner,x.X,a,formals,depth+1)&&s.expr(owner,x.Y,b,formals,depth+1)
     case *ast.UnaryExpr:
         t:=s.pkg.Info.TypeOf(x.X)
-        return typedIRFmtTotalUnary(x.Op,t,tv.Type)&&s.expr(x.X,t,formals,depth+1)
+        return typedIRFmtTotalUnary(x.Op,t,tv.Type)&&s.expr(owner,x.X,t,formals,depth+1)
     case *ast.CallExpr:
         if x.Ellipsis.IsValid(){return false}
         if s.pkg.Info.Types[x.Fun].IsType(){
             if len(x.Args)!=1{return false};from:=s.pkg.Info.TypeOf(x.Args[0])
-            return typedIRFmtTotalConversion(from,tv.Type)&&s.expr(x.Args[0],from,formals,depth+1)
+            return typedIRFmtTotalConversion(from,tv.Type)&&s.expr(owner,x.Args[0],from,formals,depth+1)
         }
         obj:=typedIRFmtTotalDirectObject(s.pkg,x)
         if typedIRFmtTotalSprintfSource(s.pkg,x,obj){
-            return s.expr(x.Args[0],types.Typ[types.String],formals,depth+1)&&s.expr(x.Args[1],s.pkg.Info.TypeOf(x.Args[1]),formals,depth+1)
+            return s.expr(owner,x.Args[0],types.Typ[types.String],formals,depth+1)&&s.expr(owner,x.Args[1],s.pkg.Info.TypeOf(x.Args[1]),formals,depth+1)
         }
-        if obj==nil||obj==s.root||obj.Pkg()!=s.pkg.Type||!s.body(obj,depth+1){return false}
+        if obj==nil||obj==s.root||obj.Pkg()!=s.pkg.Type||!s.body(obj){return false}
+        if s.edges[owner]==nil{s.edges[owner]=map[*types.Func]bool{}}
+        s.edges[owner][obj]=true
         sig:=obj.Type().(*types.Signature)
         if len(x.Args)!=sig.Params().Len()||!types.Identical(tv.Type,sig.Results().At(0).Type()){return false}
-        for j,arg:=range x.Args{if !s.expr(arg,sig.Params().At(j).Type(),formals,depth+1){return false}}
+        for j,arg:=range x.Args{if !s.expr(owner,arg,sig.Params().At(j).Type(),formals,depth+1){return false}}
         return true
     }
     return false
@@ -319,6 +351,7 @@ func(t *typedIRFmtTotalFrame) sprintf(call *ast.CallExpr,obj *types.Func,i IRIns
 func typedIRFmtTotalPhysical(p *IRProgram,q *typedIRInterfacePlanner,root *IRFunction,source *typedIRFmtTotalSourcePlan)bool{
     if p==nil||q==nil||root==nil||source==nil||q.program!=p||q.familyBindings==nil||
         q.familyBindings.Program!=p||q.familyBindings.Graph==nil||q.stock==nil||!q.stock.matches(p,q){return false}
+    if _,ok:=source.longestCallPath();!ok{return false}
     b:=q.familyBindings
     proved:=map[*types.Func]*IRFunction{}
     active:=map[*types.Func]bool{}
@@ -367,7 +400,8 @@ func typedIRFmtTotalPhysical(p *IRProgram,q *typedIRInterfacePlanner,root *IRFun
         active[obj]=true
         good:=frame.sample(ret.Results[0],term.Inputs[0],sig.Results().At(0).Type(),ret,len(frame.block.Instrs),0)&&
             len(frame.taken)==len(frame.block.Instrs)&&len(frame.places)==len(f.Places)-1
-        if good{for call,target:=range frame.callees{if !body(call,target){good=false;break}}}
+        if good&&len(frame.callees)!=len(source.edges[obj]){good=false}
+        if good{for call,target:=range frame.callees{if !source.edges[obj][call]||!body(call,target){good=false;break}}}
         delete(active,obj)
         if !good{return false}
         proved[obj]=f;return true
