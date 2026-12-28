@@ -178,7 +178,7 @@ func typedIRFocusedRootCutNamedErrorReturnProof(p *IRProgram,f *IRFunction,plan 
     expectedNil:=func(v IRValueID)string{return fmt.Sprintf("t_%d = crate::go_root_cut_abi::RootCutError::Nil;",v)}
     // All semantically observed error operations must be direct
     // statements of their actual source dispatch arm.
-    dispatch,outside,e:=typedIRFocusedRootCutDispatchLines(raw,blockCount);if e!=nil{return fail()}
+    dispatch,outside,e:=typedIRFocusedRootCutDispatchLines(raw,blockCount,proof.InitialBlock);if e!=nil{return fail()}
     blocks:=map[IRBlockID][]string{}
     isEffect:=func(line string)bool{return strings.Contains(line,storePrefix)||strings.Contains(line,errSlot+".store(")||strings.HasPrefix(line,rebindPrefix)||strings.HasPrefix(line,"return ")}
     isSample:=func(line string)bool{
@@ -223,9 +223,9 @@ func typedIRFocusedRootCutNamedErrorReturnProof(p *IRProgram,f *IRFunction,plan 
  // Preserve raw statement text, but compute lexical depth in code
  // only. This bounded witness does not parse arbitrary Rust.
  type typedIRFocusedRootCutDispatchLine struct{raw,code string;direct bool}
- func typedIRFocusedRootCutDispatchLines(raw string,blockCount int)(map[IRBlockID][]typedIRFocusedRootCutDispatchLine,[]typedIRFocusedRootCutDispatchLine,error){
+ func typedIRFocusedRootCutDispatchLines(raw string,blockCount int,entry IRBlockID)(map[IRBlockID][]typedIRFocusedRootCutDispatchLine,[]typedIRFocusedRootCutDispatchLine,error){
     fail:=func()(map[IRBlockID][]typedIRFocusedRootCutDispatchLine,[]typedIRFocusedRootCutDispatchLine,error){return nil,nil,fmt.Errorf("different lexical root-cut dispatch arms")}
-    if len(raw)==0||len(raw)>128<<10||blockCount<=0{return fail()}
+    if len(raw)==0||len(raw)>128<<10||blockCount<=0||entry==0||int(entry)>blockCount{return fail()}
     code,e:=typedIRRustCodeOnly(raw);if e!=nil{return fail()}
     original,masked:=strings.Split(raw,"\n"),strings.Split(code,"\n")
     if len(original)!=len(masked){return fail()}
@@ -233,22 +233,35 @@ func typedIRFocusedRootCutNamedErrorReturnProof(p *IRProgram,f *IRFunction,plan 
     outside:=[]typedIRFocusedRootCutDispatchLine{}
     var block IRBlockID
     depth,dispatch,armDepth:=0,-1,-1
-    dispatchSeen:=false
+    dispatchSeen,entrySeen,wildcardSeen:=false,false,false
+    entryLine:=fmt.Sprintf("let mut pc: u32 = %d;",entry)
+    previousCode:=""
     for j,row:=range original{
         line,lex:=strings.TrimSpace(row),strings.TrimSpace(masked[j])
         before:=depth
         depth+=strings.Count(lex,"{")-strings.Count(lex,"}")
         if depth<0{return fail()}
-        if lex=="match pc {"{
-            if dispatchSeen||block!=0||depth!=before+1{return fail()}
-            dispatchSeen=true;dispatch=depth;continue
+        if strings.HasPrefix(lex,"let mut pc")||strings.HasPrefix(lex,"let pc"){
+            if entrySeen||dispatchSeen||block!=0||before!=1||depth!=before||lex!=entryLine||line!=entryLine{return fail()}
+            entrySeen=true
         }
-        if dispatch>=0&&before==dispatch&&strings.HasSuffix(lex," => {"){
+        if entrySeen&&!dispatchSeen&&lex!=""&&lex!=entryLine&&lex!="loop {"&&lex!="match pc {"{return fail()}
+        if entrySeen&&!dispatchSeen&&lex=="loop {"&&previousCode!=entryLine{return fail()}
+        if lex=="match pc {"{
+            if !entrySeen||dispatchSeen||block!=0||before!=2||depth!=before+1||previousCode!="loop {"{return fail()}
+            dispatchSeen=true;dispatch=depth;previousCode=lex;continue
+        }
+        if block==0&&strings.HasPrefix(lex,"pc = "){return fail()}
+        if lex!=""{previousCode=lex}
+        if dispatch>=0&&before==dispatch&&block==0&&line==`_ => unreachable!("invalid Go IR program counter"),`{
+            if wildcardSeen||len(blocks)!=blockCount||depth!=before||!strings.HasPrefix(lex,"_ => unreachable!("){return fail()}
+            wildcardSeen=true
+        }else if dispatch>=0&&before==dispatch&&strings.HasSuffix(lex," => {"){
             leading:=strings.TrimSuffix(lex," => {")
             n,err:=strconv.Atoi(leading)
-            if err!=nil||n<=0||n>blockCount||block!=0||blocks[IRBlockID(n)]!=nil||depth!=before+1{return fail()}
+            if err!=nil||wildcardSeen||n!=len(blocks)+1||n>blockCount||block!=0||blocks[IRBlockID(n)]!=nil||depth!=before+1{return fail()}
             block=IRBlockID(n);armDepth=depth;blocks[block]=[]typedIRFocusedRootCutDispatchLine{};continue
-        }
+        }else if dispatch>=0&&before==dispatch&&block==0&&lex!=""&&lex!="}"{return fail()}
         if block!=0&&depth<armDepth{
             if depth!=dispatch||lex!="}"{return fail()};block=0;armDepth=-1;continue
         }
@@ -256,8 +269,8 @@ func typedIRFocusedRootCutNamedErrorReturnProof(p *IRProgram,f *IRFunction,plan 
             x:=typedIRFocusedRootCutDispatchLine{raw:line,code:lex,direct:before==armDepth&&depth==before}
             if block!=0{blocks[block]=append(blocks[block],x)}else{outside=append(outside,x)}
         }
-        if dispatch>=0&&depth<dispatch{if block!=0||depth!=dispatch-1||lex!="}"{return fail()};dispatch=-1}
+        if dispatch>=0&&depth<dispatch{if block!=0||!wildcardSeen||depth!=dispatch-1||lex!="}"{return fail()};dispatch=-1}
     }
-    if !dispatchSeen||dispatch!=-1||block!=0||depth!=0||len(blocks)!=blockCount{return fail()}
+    if !entrySeen||!dispatchSeen||!wildcardSeen||dispatch!=-1||block!=0||depth!=0||len(blocks)!=blockCount||blocks[entry]==nil{return fail()}
     return blocks,outside,nil
  }

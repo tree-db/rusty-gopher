@@ -507,6 +507,7 @@ type typedIRArchiveRootCutIRReport struct{
     PlaceRows []typedIRArchiveLocalIRPlace `json:"place_rows"`
     InstructionRows []typedIRArchiveLocalIRInstruction `json:"instruction_rows"`
     Returns []typedIRArchiveLocalIRReturn `json:"returns"`
+    DispatchControl *typedIRArchiveRootCutDispatchControl `json:"dispatch_control,omitempty"`
     Fragment *typedIRFocusedRootCutFragmentReceipt `json:"fragment,omitempty"`
 }
 
@@ -832,6 +833,11 @@ func(s *typedIRArchiveFocusRootCutPlan) verifiedIR(p *IRProgram,b *typedIRInstan
             out.InstructionRows=append(out.InstructionRows,typedIRArchiveLocalIRInstruction{Block:block.ID,Index:i,Op:kind,Type:display,Symbol:op.Symbol,Name:name,
                 Inputs:append([]IRValueID{},op.Inputs...),Results:append([]IRValueID{},op.Results...),Places:append([]IRPlaceID{},op.Places...),BoundMask:op.BoundMask,
                 Token:tokenText,ScalarConstant:valueText,Instance:op.Instance,Callee:op.Callee,Spread:op.Spread,FieldPath:append([]int(nil),op.FieldPath...),Span:span})
+        }
+        if len(s.sameOwnerErrors)!=0{
+            if out.DispatchControl==nil{out.DispatchControl=&typedIRArchiveRootCutDispatchControl{Entry:f.Entry}}
+            row,e:=typedIRArchiveRootCutDispatchTerm(f,block,spanRow,budget);if e!=nil{return fail(e.Error())}
+            out.DispatchControl.Terms=append(out.DispatchControl.Terms,row)
         }
         if block.Term.Kind==IRReturn{
             span,e:=spanRow(block.Term.Span);if e!=nil{return fail(e.Error())}

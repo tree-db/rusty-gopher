@@ -110,9 +110,27 @@ func Value(){var c Cursor; _,_=c.Probe(0)}
             }
             ordered:=[]string{slots["v"],slots["err"]}
             if e:=typedIRFocusedRootCutRenderedErrorReturns(frag.Rust,frag.RustSHA256,result,ordered,initial,ir.Blocks);e!=nil{t.Fatal(e)}
+            initialPC:=fmt.Sprintf("let mut pc: u32 = %d;",result.InitialBlock)
+            alternate:=IRBlockID(1);if alternate==result.InitialBlock{alternate=2}
+            if int(alternate)>ir.Blocks||strings.Count(frag.Rust,initialPC)!=1{t.Fatal("missing exact actual named-result dispatch entry")}
+            badEntry:=strings.Replace(frag.Rust,initialPC,fmt.Sprintf("let mut pc: u32 = %d;",alternate),1)
+            if badEntry==frag.Rust||typedIRFocusedRootCutRenderedErrorReturns(badEntry,externalSHA([]byte(badEntry)),result,ordered,initial,ir.Blocks)==nil{
+                t.Fatal("changed initial dispatch arm retained named error return authority")
+            }
+            movedWildcard:=typedIRRootCutMoveWildcardFirst(t,frag.Rust)
+            if typedIRFocusedRootCutRenderedErrorReturns(movedWildcard,externalSHA([]byte(movedWildcard)),result,ordered,initial,ir.Blocks)==nil{t.Fatal("wildcard before numbered arms retained named return authority")}
+            actual,outer,e:=typedIRFocusedRootCutDispatchLines(frag.Rust,ir.Blocks,result.InitialBlock);if e!=nil{t.Fatal(e)}
+            expectedBlocks:=map[IRBlockID][]string{};var expectedOutside []string
+            for block,lines:=range actual{for _,line:=range lines{expectedBlocks[block]=append(expectedBlocks[block],line.raw)}}
+            for _,line:=range outer{expectedOutside=append(expectedOutside,line.raw)}
+            if e=typedIRFocusedRootCutVerifyWholeDispatch(frag.Rust,frag.RustSHA256,result.InitialBlock,expectedBlocks,expectedOutside);e!=nil{t.Fatal(e)}
             var cutValue IRValueID
             var cutBlock IRBlockID
             for _,ret:=range result.Returns{if ret.Kind=="independent_error_read"{cutValue=ret.Value;cutBlock=ret.Block}}
+            sample:=fmt.Sprintf("t_%d = Cut::read_error_%d();",cutValue,ir.ErrorReads[0].Symbol)
+            if strings.Count(frag.Rust,sample)!=1{t.Fatal("missing exact checked named sampled reader control")}
+            bypass:=strings.Replace(frag.Rust,sample,"continue;\n"+sample,1)
+            if typedIRFocusedRootCutVerifyWholeDispatch(bypass,externalSHA([]byte(bypass)),result.InitialBlock,expectedBlocks,expectedOutside)==nil{t.Fatal("continue before named sampled error return retained whole dispatch authority")}
             expectedReturn:="return ("+ordered[0]+".load(), "+ordered[1]+".load());"
             wrongReturn:="return ("+ordered[0]+".load(), crate::go_root_cut_abi::RootCutError::Nil);"
             wrongStore:=fmt.Sprintf("(%s).store((t_%d).clone());",ordered[1],cutValue)
@@ -138,4 +156,15 @@ func Value(){var c Cursor; _,_=c.Probe(0)}
                 t.Fatal("different actual explicit typed error-read cut or named nil result source scope")}
         })
     }
+}
+
+// Move only the canonical default arm; all numbered arm bodies and
+// digest inputs remain otherwise unchanged.
+func typedIRRootCutMoveWildcardFirst(t *testing.T,raw string)string{
+    t.Helper()
+    wildcard:=`_ => unreachable!("invalid Go IR program counter"),`+"\n"
+    first:="\n1 => {\n"
+    if strings.Count(raw,wildcard)!=1||strings.Count(raw,first)!=1{t.Fatal("missing unique actual dispatch wildcard/first numbered arm")}
+    changed:=strings.Replace(raw,wildcard,"",1)
+    return strings.Replace(changed,first,"\n"+wildcard+"1 => {\n",1)
 }
