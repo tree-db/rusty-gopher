@@ -493,6 +493,11 @@ func typedIRFmtRangeCountedOuterReentry(p *IRProgram,f *IRFunction,info *types.I
     for _,b:=range f.Blocks[1:]{if all[b.ID]{
         for j,to:=range b.Term.Targets{
             if to==init&&(b.ID!=header||j!=0){return false}
+            // The exact counted body is the one checked range.
+            // Only its checked completion can reach the outer post.
+            // In particular the outer false continuation must not
+            // re-enter the counter increment after the loop has exited.
+            if to==outerPost&&(b.ID!=done||j!=0){return false}
             if to==header&&b.ID!=outerPost{
                 if outerEntry!=0||!jump(b.ID,header)||roles[b.ID]{return false};outerEntry=b.ID
             }

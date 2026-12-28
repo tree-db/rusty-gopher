@@ -373,16 +373,21 @@ func main(){
     changed:=old
     changed.Kind=IRJump
     changed.UseResultSlots=false
-    changed.Targets=[]IRBlockID{outerEntry}
-    f.Blocks[outerDone].Term=changed
-    ordinary:=verifyTypedIR(p)
-    refused:=check()
-    f.Blocks[outerDone].Term=old
-    if ordinary!=nil||refused==nil||!strings.Contains(refused.Error(),"initializer lies on an unproved enclosing cycle"){
-        t.Fatalf("different actual verifier-valid outer initializer reset: ordinary=%v private=%v",ordinary,refused)
+    for _,row:=range []struct{label string;target IRBlockID}{
+        {"initializer reset",outerEntry},
+        {"post after outer false exit",post},
+    }{
+        changed.Targets=[]IRBlockID{row.target}
+        f.Blocks[outerDone].Term=changed
+        ordinary:=verifyTypedIR(p)
+        refused:=check()
+        f.Blocks[outerDone].Term=old
+        if ordinary!=nil||refused==nil||!strings.Contains(refused.Error(),"initializer lies on an unproved enclosing cycle"){
+            t.Fatalf("different actual verifier-valid outer %s: ordinary=%v private=%v",row.label,ordinary,refused)
+        }
+        if e=verifyTypedIR(p);e!=nil{t.Fatal("restored actual ordinary frame",e)}
+        if e=check();e!=nil{t.Fatal("restored exact outer source proof",e)}
     }
-    if e=verifyTypedIR(p);e!=nil{t.Fatal("restored actual ordinary frame",e)}
-    if e=check();e!=nil{t.Fatal("restored exact outer source proof",e)}
     const expected="0:41|\"cedar\"\n1:-3|\"pine\"\n0:41|\"cedar\"\n1:-3|\"pine\"\n0:41|\"cedar\"\n1:-3|\"pine\"\n"
     typedIRNumericProductionParityExactStreams(t,"example.test/range-outer-no-reset",source,expected,"")
 }
