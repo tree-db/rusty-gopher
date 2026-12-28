@@ -383,7 +383,12 @@ func(e irRustEmitter) memoryGoThread(i IRInstr)(string,bool,error){
     // separately certified shared worker. Only the exclusive direct
     // complex-channel profile authorizes complex transport.
     complexChannel:=e.complexScalars&&e.sharedPointers==nil
-    if !typedIRGoArgumentsSendWithProfiles(p,e.fn,i,e.sharedPointers,complexChannel){return "",true,fmt.Errorf("go invocation argument is not a Send-compatible generated value")}
+    waitGroup:=e.waitGroupOwner()
+    if !typedIRGoArgumentsSendWithProfiles(p,e.fn,i,e.sharedPointers,complexChannel){
+        if e.sharedPointers!=nil||complexChannel||!typedIRLocalWaitGroupSpawnSend(p,e.fn,e.block,e.instructionIndex,i,waitGroup){
+            return "",true,fmt.Errorf("go invocation argument is not a Send-compatible generated value")
+        }
+    }
     for _,v:=range i.Inputs{
         id,ok:=e.memoryValueType(v)
         if !ok{return "",true,fmt.Errorf("go invocation missing actual argument representation")}
@@ -394,7 +399,6 @@ func(e irRustEmitter) memoryGoThread(i IRInstr)(string,bool,error){
             if !e.sharedScalarArrays.dynamic.matchesSpawn(e,i){return "",true,fmt.Errorf("different checked dynamic shared array spawn")}
         }else if e.fn!=e.sharedScalarArrays.entry||!reflect.DeepEqual(e.sharedScalarArrays.spawn,i){return "",true,fmt.Errorf("different shared scalar array spawn")}
     }
-    waitGroup:=e.waitGroupOwner()
     if waitGroup!=nil&&!waitGroup.spawn(e,i){return "",true,fmt.Errorf("different exact checked WaitGroup launch")}
     var atomicStock *preparedTypedIRStock
     if e.atomicInt32Owner()!=nil{atomicStock=e.interfaces.stock}
