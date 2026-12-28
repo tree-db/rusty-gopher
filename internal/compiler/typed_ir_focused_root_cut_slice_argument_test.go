@@ -5,6 +5,7 @@ import(
  "go/ast"
  "go/types"
  "os"
+ "os/exec"
  "path/filepath"
  "runtime"
  "strings"
@@ -21,9 +22,17 @@ func(s *State) Check(data []byte,lo,hi int)bool{
 func New()*State{return &State{}}
 `
 
-func TestTypedIRPrivateRootCutSliceArgumentSource(t *testing.T){
+func typedIRRequirePinnedRootCutSliceArgumentTest(t *testing.T){
+ t.Helper()
  if runtime.Version()!="go1.26.3"||runtime.GOOS!="linux"||runtime.GOARCH!="amd64"{t.Skip("requires pinned Linux checked source")}
+ goPath,err:=exec.LookPath("go");if err!=nil{t.Skip("requires external pinned Go SDK on PATH")}
+ t.Setenv("GOENV","off");t.Setenv("GOTOOLCHAIN","local")
+ cmd:=exec.Command(goPath,"env","GOVERSION");cmd.Dir=t.TempDir()
+ raw,err:=cmd.Output();if err!=nil||strings.TrimSpace(string(raw))!="go1.26.3"{t.Skip("external Go SDK on PATH differs from pinned source proof")}
  archiveTestProfile(t)
+}
+func TestTypedIRPrivateRootCutSliceArgumentSource(t *testing.T){
+ typedIRRequirePinnedRootCutSliceArgumentTest(t)
  const root="go.method/v1:example.test/middle#State.Check"
  for _,row:=range []struct{name,source string;fragment,admit bool}{
   {"receiver_field",typedIRRootCutSliceArgumentSource,false,true},
@@ -87,7 +96,7 @@ func main(){_ = middle.New().Check(nil,0,0)}
 }
 
 func TestTypedIRPrivateRootCutSliceArgumentPhysicalCopies(t *testing.T){
- archiveTestProfile(t)
+ typedIRRequirePinnedRootCutSliceArgumentTest(t)
  dir,e:=filepath.EvalSymlinks(t.TempDir());if e!=nil{t.Fatal(e)}
  source:=strings.Replace(typedIRRootCutSliceArgumentSource,"package middle","package main",1)+"\nfunc main(){_ = New().Check(nil,0,0)}\n"
  for name,data:=range map[string]string{"go.mod":"module example.test\n\ngo 1.26\n","main.go":source}{
@@ -150,6 +159,7 @@ func TestTypedIRPrivateRootCutSliceArgumentPhysicalCopies(t *testing.T){
  refused("same-type prior descriptor",second,func(op *IRInstr){op.Inputs[0]=first.op.Inputs[0]})
  refused("same-type low/high swapped",second,func(op *IRInstr){op.Inputs[1],op.Inputs[2]=op.Inputs[2],op.Inputs[1]})
  refused("different single explicit bound mask",first,func(op *IRInstr){op.BoundMask=1})
+ refused("different same-existing instruction type",first,func(op *IRInstr){op.Type=f.Values[second.op.Inputs[1]].Type})
  // Copied same-source object symbol in a second owned local slot.
  // The ordinary structural verifier may accept this metadata, but
  // checked argument provenance must identify the unique real slot.

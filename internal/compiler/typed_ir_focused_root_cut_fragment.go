@@ -72,6 +72,10 @@ type typedIRFocusedRootCutFragmentReceipt struct{
     Results []typedIRFocusedMethodFragmentABI `json:"results,omitempty"`
     Records []typedIRFocusedRootCutRecord `json:"records,omitempty"`
     Cuts []typedIRFocusedRootCutABI `json:"cuts,omitempty"`
+    ErrorReadCuts []typedIRFocusedRootCutErrorReadABI `json:"error_read_cuts,omitempty"`
+    NamedErrorResult *typedIRFocusedRootCutNamedErrorResult `json:"named_error_result,omitempty"`
+    CallerState *typedIRFocusedRootCutCallerStateProof `json:"caller_state,omitempty"`
+    CallerRuntimeSources []typedIRFocusedClosureRuntimeSource `json:"caller_runtime_sources,omitempty"`
     Writes []typedIRFocusedRootCutWrite `json:"writes,omitempty"`
     RuntimeAssets []typedIRFocusedMethodFragmentAsset `json:"runtime_assets,omitempty"`
     ExplicitUnsupportedPanicEdges int `json:"explicit_unsupported_panic_edges"`
@@ -95,8 +99,11 @@ type typedIRFocusedRootCutFragment struct{
     original map[typedIRFocusedRootCutSite]IRInstr
     panicSites map[typedIRFocusedRootCutSite]bool
     errorNilSites map[typedIRFocusedRootCutSite]bool
+    errorReadSites map[typedIRFocusedRootCutSite]typedIRFocusedRootCutErrorReadABI
     errors map[IRTypeID]bool
     rendered map[typedIRFocusedRootCutSite]bool
+    callerState *typedIRFocusedRootCutCallerStateProof
+    scalarReadSites map[typedIRFocusedRootCutSite]typedIRFocusedRootCutScalarABI
 }
 
 func (r *typedIRFocusedRootCutFragment) matches(e irRustEmitter)bool{
@@ -112,13 +119,23 @@ func (r *typedIRFocusedRootCutFragment) instruction(e irRustEmitter,i IRInstr)(s
     site:=typedIRFocusedRootCutSite{e.block,e.instructionIndex}
     call,isCall:=r.cutCalls[site];method,isMethod:=r.methodRefs[site]
     panicEdge,isErrorNil:=r.panicSites[site],r.errorNilSites[site]
-    if !isCall&&!isMethod&&!panicEdge&&!isErrorNil{return "",false,nil}
+    errorRead,isErrorRead:=r.errorReadSites[site]
+    scalar,isScalar:=r.scalarReadSites[site]
+    if !isCall&&!isMethod&&!panicEdge&&!isErrorNil&&!isErrorRead&&!isScalar{return "",false,nil}
     if r.rendered[site]||!reflect.DeepEqual(i,r.original[site]){return "",true,fmt.Errorf("different actual sealed private root-cut instruction")}
     r.rendered[site]=true
     if panicEdge{
         // This is an explicit unsupported exceptional edge. The valid
         // private in-leaf scope supplies no Go unwind or error identity.
         return "{ let _ = "+e.value(i.Inputs[0])+".clone(); panic!(\"unsupported private checked Go panic edge\"); }\n",true,nil
+    }
+    if isScalar{
+        if r.callerState==nil||i.Op!=IRLoad||len(i.Places)!=1||len(i.Results)!=1||len(i.Inputs)!=0{return "",true,fmt.Errorf("different actual private sampled scalar load")}
+        raw,err:=e.callableAssign(i,"Cut::"+scalar.RustName+"()");return raw,true,err
+    }
+    if isErrorRead{
+        if i.Op!=IRLoad||len(i.Places)!=1||len(i.Results)!=1||len(i.Inputs)!=0{return "",true,fmt.Errorf("different actual private imported error-read load")}
+        raw,err:=e.callableAssign(i,"Cut::"+errorRead.RustName+"()");return raw,true,err
     }
     if isErrorNil{
         expr:=e.value(i.Inputs[0])+".is_nil()"
@@ -129,8 +146,6 @@ func (r *typedIRFocusedRootCutFragment) instruction(e irRustEmitter,i IRInstr)(s
     return typedIRRenderVerifiedCutBinding(e,i,call.abi,false)
 }
 
-// Shared pure Rust syntax for an already authenticated typed cut.
-// Each private capability performs its own exact source/site/ABI proof.
 func typedIRRenderVerifiedCutBinding(e irRustEmitter,i IRInstr,abi typedIRFocusedRootCutABI,isMethod bool)(string,bool,error){
     if isMethod{
         sig,err:=e.callableResultSignature(i);if err!=nil{return "",true,err}
@@ -179,6 +194,7 @@ func typedIRFocusedRootCutWrites(p *IRProgram,f *IRFunction,plan *typedIRArchive
     seen:=map[*ast.SelectorExpr]bool{}
     rows:=[]typedIRFocusedRootCutWrite{}
     for _,b:=range f.Blocks[1:]{for i,op:=range b.Instrs{
+        if e:=typedIRArchiveRootCutProjectedStorage(f,op);e!=nil{return fail()}
         if op.Op!=IRStore{continue}
         for j,place:=range op.Places{
             field,ok:=fields[place];if !ok{continue}
@@ -261,6 +277,64 @@ func(q *typedIRFocusedRootCutTypeProjection) checkedNamed(t *types.Named)bool{
     if err!=nil||checked!=obj.Pkg()||!checked.Complete(){return false}
     q.owners[obj.Pkg()]=true;return true
 }
+// Array equality observes every recursively compared nonblank field
+// even when ordinary source selectors demanded only a subset of the
+// same nominal element record. Join exact checked comparable types
+// and ordinary equality field identities before projection is frozen.
+// Pointer identity is terminal; no pointee layout is inferred.
+func(q *typedIRFocusedRootCutTypeProjection) demandEqualityFields(f *IRFunction)error{
+    fail:=func()error{return fmt.Errorf("unproved private root array equality projection")}
+    if q==nil||q.p==nil||f==nil{return fail()}
+    seen:=map[IRTypeID]bool{}
+    var visit func(IRTypeID,int)error
+    visit=func(id IRTypeID,depth int)error{
+        if depth>32||q.work>=8192||id==0||int(id)>=len(q.p.Types){return fail()}
+        if seen[id]{return nil};seen[id]=true;q.work++
+        actual,shape,e:=q.e.memoryEqualityType(id);if e!=nil{return fail()}
+        switch t:=types.Unalias(actual).Underlying().(type){
+        case *types.Array:
+            if shape.Kind!=IRTypeArray||shape.Len!=t.Len()||t.Len()<0||t.Len()>4096||
+                !q.e.memoryEqualityElement(shape.Elem,t.Elem()){return fail()}
+            if t.Len()==0{return nil}
+            return visit(shape.Elem,depth+1)
+        case *types.Struct:
+            if shape.Kind!=IRTypeStruct||t.NumFields()!=len(shape.Fields)||len(shape.Fields)>128{return fail()}
+            if q.fields[id]==nil{q.fields[id]=map[int]bool{}}
+            for ordinal,field:=range shape.Fields{
+                if !q.e.memoryEqualityField(t,ordinal,field){return fail()}
+                if field.Name=="_"{continue}
+                q.fields[id][ordinal]=true
+                if e:=visit(field.Type,depth+1);e!=nil{return e}
+            }
+            return nil
+        case *types.Pointer:
+            if shape.Kind!=IRTypePointer{return fail()};return nil
+        case *types.Basic:
+            if shape.Kind!=IRTypeBasic||t.Info()&(types.IsInteger|types.IsBoolean|types.IsString)==0{return fail()};return nil
+        default:return fail()
+        }
+    }
+    for _,b:=range f.Blocks[1:]{for _,op:=range b.Instrs{
+        if op.Op!=IRBinary||(op.Token!=token.EQL&&op.Token!=token.NEQ){continue}
+        if len(op.Inputs)!=2{return fail()}
+        ids:=[2]IRTypeID{}
+        for j,v:=range op.Inputs{if v==0||int(v)>=len(f.Values){return fail()};ids[j]=f.Values[v].Type
+            if ids[j]==0||int(ids[j])>=len(q.p.Types)||q.p.Types[ids[j]].Go==nil{return fail()}
+        }
+        left,right:=q.p.Types[ids[0]].Go,q.p.Types[ids[1]].Go
+        _,la:=types.Unalias(left).Underlying().(*types.Array);_,ra:=types.Unalias(right).Underlying().(*types.Array)
+        if !la&&!ra{continue}
+        // Match the ordinary memoryComparablePairExpr admission:
+        // named and unnamed comparable arrays can be assignable to
+        // one another, despite distinct checked operand identities.
+        if !la||!ra||!types.Comparable(left)||!types.Comparable(right)||
+            !types.Identical(types.Unalias(left).Underlying(),types.Unalias(right).Underlying())||
+            (!types.AssignableTo(left,right)&&!types.AssignableTo(right,left)){return fail()}
+        for _,id:=range ids{if e:=visit(id,0);e!=nil{return e}}
+    }}
+    return nil
+}
+
 func(q *typedIRFocusedRootCutTypeProjection) demand(id IRTypeID,whole bool)error{
     fail:=func()error{return fmt.Errorf("unproved demanded private root-cut Go representation %d",id)}
     if id==0||int(id)>=len(q.p.Types)||q.p.Types[id].ID!=id||q.p.Types[id].Go==nil||q.work>=8192{return fail()}
@@ -314,7 +388,7 @@ func(q *typedIRFocusedRootCutTypeProjection) demand(id IRTypeID,whole bool)error
     return fail()
 }
 
-func(q *typedIRFocusedRootCutTypeProjection) checkedRecordSource(id IRTypeID)(string,string,int,int,string,error){
+func(q *typedIRFocusedRootCutTypeProjection) checkedRecordSource(id IRTypeID,budget *typedIRArchiveFocusBudget)(string,string,int,int,string,error){
     fail:=func()(string,string,int,int,string,error){return "","",0,0,"",fmt.Errorf("different actual projected record source %d",id)}
     typ,ok:=types.Unalias(q.p.Types[id].Go).(*types.Named);if !ok||!q.checkedNamed(typ){return fail()}
     obj:=typ.Obj();owner:=q.l.c.pkgs[obj.Pkg().Path()]
@@ -333,6 +407,9 @@ func(q *typedIRFocusedRootCutTypeProjection) checkedRecordSource(id IRTypeID)(st
     if !ok||tf==nil||tf.Size()!=len(raw.raw)||len(raw.raw)>8<<20{return fail()}
     start,end:=tf.Offset(result.Pos()),tf.Offset(result.End())
     if start<0||end<=start||end>len(raw.raw){return fail()}
+    if budget==nil{return fail()}
+    if err:=budget.spendHash(len(raw.raw));err!=nil{return "","",0,0,"",err}
+    if err:=budget.spendHash(end-start);err!=nil{return "","",0,0,"",err}
     sha:=externalSHA(raw.raw);matches:=0
     for _,row:=range q.entries[obj.Pkg().Path()].Sources{if row.GoFile==raw.logical&&row.SHA256==sha&&row.Bytes==len(raw.raw){matches++}}
     if matches!=1{return fail()}
@@ -352,7 +429,7 @@ func(q *typedIRFocusedRootCutTypeProjection) renderRecords(budget *typedIRArchiv
         canonical,ok3:=shape.Go.Underlying().(*types.Struct)
         if !ok||!ok2||!ok3||shape.Kind!=IRTypeStruct||actual.NumFields()!=len(shape.Fields)||canonical.NumFields()!=len(shape.Fields)||
             !types.Identical(actual,canonical){return fail()}
-        file,sha,start,end,decl,e:=q.checkedRecordSource(id);if e!=nil{return "",nil,e}
+        file,sha,start,end,decl,e:=q.checkedRecordSource(id,budget);if e!=nil{return "",nil,e}
         goText,e:=budget.typeText(q.p.Types[id].Go);if e!=nil{return "",nil,e}
         record:=typedIRFocusedRootCutRecord{Type:id,GoType:goText,GoFile:file,GoSHA256:sha,GoStart:start,GoEnd:end,DeclarationSHA256:decl,RustName:q.e.memoryRecordName(id),
             Disposition:"root_field_projection",Fields:[]typedIRFocusedRootCutField{}}
@@ -386,24 +463,75 @@ func(q *typedIRFocusedRootCutTypeProjection) renderRecords(budget *typedIRArchiv
     return raw.String(),rows,nil
 }
 
+// Recheck the actual source declaration under the same remaining budget
+// as the completed root render. A budget refusal is not a source mismatch.
+func typedIRFocusedRootCutFinalDeclaration(l *typedIRLoader,root *typedIRArchiveFocusDecl,budget *typedIRArchiveFocusBudget)error{
+    fail:=func(reason string)error{return fmt.Errorf("unproved private root-cut Rust fragment: %s",reason)}
+    if l==nil||root==nil||root.owner==nil||budget==nil{return fail("same final physical original root declaration")}
+    if err:=budget.spendHash(len(root.raw.raw));err!=nil{return err}
+    againFileSHA:=externalSHA(root.raw.raw)
+    if againFileSHA!=root.fileSHA{return fail("same final physical original root file")}
+    again,err:=typedIRArchiveDiagnosticSourceDeclarationWithReceipt(l,root.owner,root.file,root.raw,root.decl,root.owner.ImportPath,
+        againFileSHA,budget.spendHash,budget.typeText)
+    if err!=nil{return err}
+    if again!=root.row{return fail("same final physical original root declaration")}
+    return nil
+}
+
 func typedIREmitFocusedRootCutFragment(l *typedIRLoader,entries map[string]*typedIRArchiveDiagnosticSourcePackage,
     physical map[string]map[*ast.File]typedIRArchiveDiagnosticPhysicalFile,p *IRProgram,b *typedIRInstanceBindings,
     f *IRFunction,plan *typedIRArchiveFocusRootCutPlan,local *typedIRArchiveRootCutIRReport,budget *typedIRArchiveFocusBudget)(*typedIRFocusedRootCutFragmentReceipt,error){
     fail:=func(reason string)(*typedIRFocusedRootCutFragmentReceipt,error){return nil,fmt.Errorf("unproved private root-cut Rust fragment: %s",reason)}
-    if plan!=nil&&len(plan.scalarReads)!=0||local!=nil&&len(local.ScalarReads)!=0{return fail("checked imported scalar reads are private local IR only; no caller load emitter")}
-    if typedIRArchiveRootCutSliceArgumentCount(plan)!=0||local!=nil&&local.SliceArgumentViews!=0{return fail("checked slice-view cut arguments are private local IR only; no slice cut emitter")}
+    callerMode:=plan!=nil&&local!=nil&&f!=nil&&len(plan.scalarReads)>0&&len(local.ScalarReads)>0&&typedIRArchiveRootCutSliceArgumentCount(plan)>0&&local.SliceArgumentViews>0&&len(f.Results)>0
+    if !callerMode&&(plan!=nil&&len(plan.scalarReads)!=0||local!=nil&&len(local.ScalarReads)!=0){return fail("checked imported scalar reads are private local IR only")}
+    if !callerMode&&(typedIRArchiveRootCutSliceArgumentCount(plan)!=0||local!=nil&&local.SliceArgumentViews!=0){return fail("checked slice-view cut arguments are private local IR only")}
     if l==nil||p==nil||l.c!=p.Compiler||p.IntBits!=64||b==nil||b.Program!=p||f==nil||plan==nil||local==nil||budget==nil||
         !plan.matchesGraph(b.Graph,plan.root)||local.Status!="local_ir_checked"||local.Declaration==nil||*local.Declaration!=plan.root.row||
         local.StartupExpanded||local.EmissionAuthority||local.ProviderAuthority||len(p.Functions)!=1||p.Functions[0]!=f||
         p.Entry!=0||len(p.InitPackages)!=0||p.manualPlan!=nil||p.externalPlan!=nil||p.archiveSource!=nil||
-        p.StockProfile!=nil||len(p.StockPaths)!=0||f.Receiver==0||len(f.Results)!=0||len(f.Captures)!=0||len(f.CapturedCells)!=0||
+        p.StockProfile!=nil||len(p.StockPaths)!=0||f.Receiver==0||len(f.Captures)!=0||len(f.CapturedCells)!=0||
         local.Instructions<=0||local.Blocks!=len(f.Blocks)-1||local.Places!=len(f.Places)-1||local.Values!=len(f.Values)-1{return fail("exact actual verified non-startup root")}
     if err:=verifyTypedIRFunction(p,f);err!=nil{return nil,err}
+    var namedErrorResult *typedIRFocusedRootCutNamedErrorResult
+    var callerState *typedIRFocusedRootCutCallerStateProof
+    if callerMode{
+        parents:=typedIRArchiveRootCutParents(plan.root.decl.Body);cached:=map[*types.Var]typedIRRootCutImportedScalarDecl{}
+        for expr,row:=range plan.scalarReads{
+            actual,e:=typedIRArchiveRootCutScalarReadSource(l,entries,physical,plan.root,expr,parents,cached,budget);if e!=nil{return nil,e}
+            if actual!=row{return fail("different actual rechecked live scalar source")}
+        }
+        if len(plan.errorReads)!=0||len(plan.readIndexes)!=0||plan.alias!=nil{return fail("unproved mixed caller state")}
+        exact,e:=plan.verifiedIR(p,b,f,budget);if e!=nil{return nil,e}
+        if exact==nil||!reflect.DeepEqual(exact,local){return fail("different exact rejoined private caller-state root IR")}
+        callerState,e=typedIRFocusedRootCutCallerStateSource(p,f,plan,local);if e!=nil{return nil,e}
+        namedErrorResult,e=typedIRFocusedRootCutNamedErrorReturnProof(p,f,plan,local,budget,callerState.Error);if e!=nil{return nil,e}
+    }
+    extended:=len(plan.readIndexes)!=0||len(plan.errorReads)!=0||len(f.Results)!=0
+    if extended&&!callerMode{
+        // Exact source/ordinary physical IR is freshly independently
+        // rejoined under the same bounded budget before any emission.
+        if len(plan.readIndexes)==0||len(plan.errorReads)==0||len(f.Results)==0{return fail("additional checked root reads are private structural IR only; emission requires independent admission")}
+        parents:=typedIRArchiveRootCutParents(plan.root.decl.Body)
+        cached:=map[*types.Var]typedIRArchiveRootCutErrorDeclaration{}
+        for expr:=range plan.readIndexes{
+            if !typedIRArchiveRootCutReadIndexSource(plan.root.owner.Info,expr,parents){return fail("different actual checked direct read index source")}
+        }
+        for expr,row:=range plan.errorReads{
+            actual,e:=typedIRArchiveRootCutErrorSourceFor(l,entries,physical,plan.root,expr,parents,budget,cached)
+            if e!=nil{return nil,e}
+            if actual!=row{return fail("different actual rechecked imported error declaration and use")}
+        }
+        exact,e:=plan.verifiedIR(p,b,f,budget)
+        if e!=nil{return nil,e}
+        if exact==nil||!reflect.DeepEqual(exact,local){return fail("different exact rejoined private structural root IR")}
+        namedErrorResult,e=typedIRFocusedRootCutNamedErrorReturnProof(p,f,plan,local,budget)
+        if e!=nil{return fail("additional checked root reads are private structural IR only: "+e.Error())}
+    }
     writes,err:=typedIRFocusedRootCutWrites(p,f,plan,local);if err!=nil{return nil,err}
     r:=&typedIRFocusedRootCutFragment{p:p,f:f,cutCalls:map[typedIRFocusedRootCutSite]typedIRFocusedRootCutBinding{},
         methodRefs:map[typedIRFocusedRootCutSite]typedIRFocusedRootCutBinding{},original:map[typedIRFocusedRootCutSite]IRInstr{},
-        panicSites:map[typedIRFocusedRootCutSite]bool{},errorNilSites:map[typedIRFocusedRootCutSite]bool{},errors:map[IRTypeID]bool{},
-        rendered:map[typedIRFocusedRootCutSite]bool{}}
+        panicSites:map[typedIRFocusedRootCutSite]bool{},errorNilSites:map[typedIRFocusedRootCutSite]bool{},errorReadSites:map[typedIRFocusedRootCutSite]typedIRFocusedRootCutErrorReadABI{},errors:map[IRTypeID]bool{},
+        rendered:map[typedIRFocusedRootCutSite]bool{},callerState:callerState,scalarReadSites:map[typedIRFocusedRootCutSite]typedIRFocusedRootCutScalarABI{}}
     e:=irRustEmitter{p:p,fn:f,focusedRootCutFragment:r}
     typ:=func(id IRTypeID)types.Type{if id==0||int(id)>=len(p.Types){return nil};return p.Types[id].Go}
     val:=func(id IRValueID)IRTypeID{if id==0||int(id)>=len(f.Values){return 0};return f.Values[id].Type}
@@ -417,6 +545,7 @@ func typedIREmitFocusedRootCutFragment(l *typedIRLoader,entries map[string]*type
     }
     q:=&typedIRFocusedRootCutTypeProjection{l:l,p:p,f:f,e:e,entries:entries,physical:physical,fields:map[IRTypeID]map[int]bool{},
         full:map[IRTypeID]bool{},opaqueAllowed:map[IRTypeID]bool{},seen:map[IRTypeID]uint8{},records:map[IRTypeID]bool{},owners:map[*types.Package]bool{}}
+    if callerState!=nil{for _,row:=range callerState.OpaquePointers{q.opaqueAllowed[row.Pointee]=true}}
     for _,field:=range local.Fields{
         if field.Place==0||int(field.Place)>=len(f.Places){return fail("actual field place")}
         pl:=f.Places[field.Place]
@@ -483,10 +612,12 @@ func typedIREmitFocusedRootCutFragment(l *typedIRLoader,entries map[string]*type
         for j,v:=range row.Inputs{
             id:=val(v)
             if !types.Identical(typ(id),sig.Params().At(j).Type())||r.errors[id]{return fail("exact supported cut parameter")}
+            if callerState!=nil&&typedIRFocusedRootCutSmallData(typ(id)){if e:=q.demand(id,true);e!=nil{return nil,e}}
             item,err:=abi(id);if err!=nil{return nil,err};cut.Params=append(cut.Params,item)
         }
         for j,v:=range row.Results{
             id:=val(v);if !types.Identical(typ(id),sig.Results().At(j).Type()){return fail("exact actual cut result")}
+            if callerState!=nil&&typedIRFocusedRootCutSmallData(typ(id)){if e:=q.demand(id,true);e!=nil{return nil,e}}
             item,err:=abi(id);if err!=nil{return nil,err};cut.Results=append(cut.Results,item)
         }
         binding:=typedIRFocusedRootCutBinding{abi:cut,target:target}
@@ -501,11 +632,57 @@ func typedIREmitFocusedRootCutFragment(l *typedIRLoader,entries map[string]*type
         distinct[row.Symbol]=cut
     }
     if len(distinct)!=len(plan.targets)||len(r.cutCalls)!=len(local.Calls){return fail("complete actual unexpanded cut ABI roster")}
+    distinctReads:=map[IRSymbolID]typedIRFocusedRootCutErrorReadABI{}
+    if namedErrorResult!=nil&&!callerMode{
+        for _,row:=range local.ErrorReads{
+            if row.Symbol==0||int(row.Symbol)>=len(p.Symbols)||row.Place==0||int(row.Place)>=len(f.Places)||
+                row.Block==0||int(row.Block)>=len(f.Blocks)||row.Instruction<0||row.Instruction>=len(f.Blocks[row.Block].Instrs){return fail("exact actual imported error-read cut coordinates")}
+            site:=typedIRFocusedRootCutSite{row.Block,row.Instruction};op:=f.Blocks[site.block].Instrs[site.index]
+            symbol:=p.Symbols[row.Symbol];pl:=f.Places[row.Place]
+            object,ok:=symbol.Object.(*types.Var)
+            if !ok||object.Pkg()==nil||object.Pkg().Path()!=row.Declaration.Package||object.Name()!=row.Declaration.Name||!symbol.Global||!symbol.External||
+                pl.Kind!=IRPlaceSymbol||pl.Symbol!=row.Symbol||op.Op!=IRLoad||len(op.Places)!=1||op.Places[0]!=row.Place||
+                len(op.Results)!=1||op.Results[0]!=row.Value||!r.errors[val(row.Value)]{return fail("exact actual independently checked imported error read")}
+            result,e:=abi(val(row.Value));if e!=nil{return nil,e}
+            item:=typedIRFocusedRootCutErrorReadABI{Declaration:row.Declaration,Symbol:row.Symbol,RustName:fmt.Sprintf("read_error_%d",row.Symbol),
+                Result:result,NeedsIndependentImplementation:true}
+            if _,exists:=r.errorReadSites[site];exists{return fail("duplicate actual imported error-read site")}
+            if prior,ok:=distinctReads[row.Symbol];ok{
+                count:=prior.Calls;prior.Calls=0
+                if prior!=item{return fail("different actual repeated imported error read ABI")}
+                item.Calls=count+1
+            }else{item.Calls=1}
+            distinctReads[row.Symbol]=item
+            r.errorReadSites[site]=item;r.original[site]=copyOpExact(op)
+            if e=budget.spendReceipt(1,item.Declaration.Package,item.Declaration.Name,item.RustName,item.Result.GoType,item.Result.RustType);e!=nil{return nil,e}
+        }
+        if len(r.errorReadSites)!=len(local.ErrorReads)||len(r.errorReadSites)==0{return fail("incomplete actual imported error-read cut site roster")}
+    }else if len(local.ErrorReads)!=0||len(local.ReadIndexes)!=0{return fail("unadmitted extra structural read receipt")}
+    if callerState!=nil{
+        distinctScalars:=map[IRSymbolID]typedIRFocusedRootCutScalarABI{}
+        for _,row:=range callerState.ScalarSites{
+            if row.Block==0||int(row.Block)>=len(f.Blocks)||row.Instruction<0||row.Instruction>=len(f.Blocks[row.Block].Instrs)||row.Symbol==0||int(row.Symbol)>=len(p.Symbols){return fail("actual scalar read coordinate")}
+            site:=typedIRFocusedRootCutSite{row.Block,row.Instruction};op:=f.Blocks[site.block].Instrs[site.index]
+            if op.Op!=IRLoad||len(op.Results)!=1||op.Results[0]!=row.Value||len(op.Places)!=1||op.Places[0]!=row.Place||!p.Symbols[row.Symbol].Global||!p.Symbols[row.Symbol].External{return fail("exact actual caller scalar load")}
+            typ,err:=abi(val(row.Value));if err!=nil{return nil,err}
+            item:=typedIRFocusedRootCutScalarABI{Declaration:row,Symbol:row.Symbol,RustName:fmt.Sprintf("read_scalar_%d",row.Symbol),Result:typ,Calls:1,NeedsIndependentImplementation:true}
+            if prior,ok:=distinctScalars[row.Symbol];ok{
+                if prior.Result!=item.Result{return fail("different actual repeated scalar read ABI")};item=prior;item.Calls++
+            }
+            if _,found:=r.scalarReadSites[site];found{return fail("duplicate actual scalar read")}
+            distinctScalars[row.Symbol]=item;r.scalarReadSites[site]=item;r.original[site]=copyOpExact(op)
+        }
+        ids:=[]IRSymbolID{};for id:=range distinctScalars{ids=append(ids,id)};sort.Slice(ids,func(i,j int)bool{return ids[i]<ids[j]})
+        for _,id:=range ids{callerState.Scalars=append(callerState.Scalars,distinctScalars[id])}
+        if len(r.scalarReadSites)!=len(local.ScalarReads){return fail("complete actual caller scalar reads")}
+    }
     // Only nilness of canonical error can cross this private type
     // boundary. No general error identity, boxing, method dispatch,
     // nonnil formatting, or source error implementation is supplied.
     for _,block:=range f.Blocks[1:]{
         for _,v:=range block.Term.Inputs{if r.errors[val(v)]{return fail("canonical error escaped the private frame")}}
+        // Named error returns have no Term.Inputs. Their complete actual
+        // nil/read result slot flow is separately authenticated above.
         for j,i:=range block.Instrs{
             site:=typedIRFocusedRootCutSite{block.ID,j}
             if i.Op==IRCall&&i.Symbol!=0&&int(i.Symbol)<len(p.Symbols)&&p.Symbols[i.Symbol].Object==types.Universe.Lookup("panic"){
@@ -525,10 +702,19 @@ func typedIREmitFocusedRootCutFragment(l *typedIRLoader,entries map[string]*type
                 }
             }}
             for _,v:=range i.Results{if r.errors[val(v)]{
-                switch i.Op{case IRZero,IRLoad:case IRCall:if _,ok:=r.cutCalls[site];!ok{return fail("unproved canonical error source")};default:return fail("unproved canonical error producer")}
+                switch i.Op{
+                case IRZero:
+                case IRLoad:if namedErrorResult!=nil{if _,ok:=r.errorReadSites[site];!ok{
+                    caller:=callerState!=nil&&((block.ID==callerState.Error.CutBlock&&j==callerState.Error.GuardLoadInstruction)||(block.ID==callerState.Error.ReturnBlock&&j==callerState.Error.ReturnLoadInstruction))
+                    if !caller{return fail("unproved actual named error read producer")}
+                }}
+                case IRCall:if _,ok:=r.cutCalls[site];!ok{return fail("unproved canonical error source")}
+                default:return fail("unproved canonical error producer")
+                }
             }}
         }
     }
+    if err=q.demandEqualityFields(f);err!=nil{return nil,err}
     // Only demanded types/actual projected fields are rendered. The
     // full checker/IR type graph remains unchanged and is not claimed
     // to be a compilable or ABI-compatible Go memory image.
@@ -553,7 +739,7 @@ func typedIREmitFocusedRootCutFragment(l *typedIRLoader,entries map[string]*type
     // This is an explicit nilness-only private carrier, not a Go error
     // object or dynamic interface implementation. A later cut must
     // independently qualify any actual source-error behavior.
-    trait.WriteString("#[derive(Clone, Copy, Default)]\npub enum RootCutError { #[default] Nil, NonNil }\nimpl RootCutError { pub fn is_nil(self) -> bool { matches!(self, Self::Nil) } }\n")
+    if !callerMode{trait.WriteString("#[derive(Clone, Copy, Default)]\npub enum RootCutError { #[default] Nil, NonNil }\nimpl RootCutError { pub fn is_nil(self) -> bool { matches!(self, Self::Nil) } }\n")}
     trait.WriteString("pub trait RootCuts: 'static {\n")
     ids:=[]IRSymbolID{};for id:=range distinct{ids=append(ids,id)}
     sort.Slice(ids,func(i,j int)bool{return ids[i]<ids[j]})
@@ -567,15 +753,19 @@ func typedIREmitFocusedRootCutFragment(l *typedIRLoader,entries map[string]*type
         fmt.Fprintf(&trait,"    fn %s(%s) -> %s;\n",cut.RustName,strings.Join(args,", "),irResultType(rets))
         cuts=append(cuts,cut)
     }
+    errorIDs:=[]IRSymbolID{};for id:=range distinctReads{errorIDs=append(errorIDs,id)}
+    sort.Slice(errorIDs,func(i,j int)bool{return errorIDs[i]<errorIDs[j]})
+    errorCuts:=[]typedIRFocusedRootCutErrorReadABI{}
+    for _,id:=range errorIDs{row:=distinctReads[id];fmt.Fprintf(&trait,"    fn %s() -> %s;\n",row.RustName,row.Result.RustType);errorCuts=append(errorCuts,row)}
+    if callerState!=nil{for _,row:=range callerState.Scalars{fmt.Fprintf(&trait,"    fn %s() -> %s;\n",row.RustName,row.Result.RustType)}}
     trait.WriteString("}\n")
-    raw,err:=e.function(f);if err!=nil{return nil,err}
-    if len(raw)==0||len(raw)>128<<10||!strings.HasPrefix(raw,"pub fn "+e.unqualified(f.Symbol)+"<Cut: crate::go_root_cut_abi::RootCuts>(")||
-        len(r.rendered)!=len(r.cutCalls)+len(r.methodRefs)+len(r.panicSites)+len(r.errorNilSites){return fail("exact complete private root control and typed cut rendering")}
-    again,err:=typedIRArchiveDiagnosticSourceDeclarationFor(l,plan.root.owner,plan.root.file,plan.root.raw,plan.root.decl,plan.root.owner.ImportPath)
-    if err!=nil||again!=plan.root.row{return fail("same final physical original root declaration")}
+    rendered,err:=typedIRFocusedRootCutRenderChecked(e,f,namedErrorResult,func()(string,error){return e.function(f)})
+    if err!=nil{return nil,err}
+    raw:=rendered.Rust
+    if err:=typedIRFocusedRootCutFinalDeclaration(l,plan.root,budget);err!=nil{return nil,err}
     // Explicitly bind only the ordinary runtime modules actually
     // referenced by generated body, projected types and trait.
-    combined:=raw+typesRust+trait.String()
+    combined,err:=typedIRRustCodeOnly(raw+typesRust+trait.String());if err!=nil{return fail("different lexical private root source")}
     assets:=[]typedIRFocusedMethodFragmentAsset{}
     needed:=map[string]bool{}
     for at:=0;;{
@@ -585,6 +775,7 @@ func typedIREmitFocusedRootCutFragment(l *typedIRLoader,entries map[string]*type
         switch module{
         case "go_memory_types","go_root_cut_abi":
         case "go_memory","go_callable","typed_ir_runtime":needed[module]=true
+        case "go_interface":if callerState==nil{return fail("unadmitted canonical error identity")};needed[module]=true
         default:return fail("unproved private generated module "+module)
         }
         at+=end+2
@@ -592,11 +783,48 @@ func typedIREmitFocusedRootCutFragment(l *typedIRLoader,entries map[string]*type
     if needed["go_memory"]{assets=append(assets,typedIRFocusedMethodFragmentAsset{Path:"go_memory.rs",SHA256:externalSHA([]byte(genericMemoryRuntime))})}
     if needed["go_callable"]{assets=append(assets,typedIRFocusedMethodFragmentAsset{Path:"go_callable.rs",SHA256:externalSHA(typedIRCallableRuntime())})}
     if needed["typed_ir_runtime"]{assets=append(assets,typedIRFocusedMethodFragmentAsset{Path:"typed_ir_runtime.rs",SHA256:externalSHA([]byte(typedIRRustRuntime))})}
+    var callerRuntime []typedIRFocusedClosureRuntimeSource
+    if callerState!=nil{
+        if !needed["go_interface"]||!needed["go_memory"]||!needed["go_callable"]{return fail("missing canonical caller runtime")}
+        formatter,e:=typedIRFmtRuntimeAssets(l.c);if e!=nil{return nil,e}
+        runtime:=map[string][]byte{"go_memory.rs":[]byte(genericMemoryRuntime),"go_callable.rs":typedIRCallableRuntime(),"typed_ir_runtime.rs":[]byte(typedIRRustRuntime),"go_interface.rs":typedIRInterfaceRuntime,"go_interface_std.rs":typedIRInterfaceStdRuntime,"go_fmt_scalar.rs":formatter}
+        for _,path:=range []string{"go_interface.rs","go_interface_std.rs","go_fmt_scalar.rs"}{assets=append(assets,typedIRFocusedMethodFragmentAsset{Path:path,SHA256:externalSHA(runtime[path])})}
+        for _,item:=range assets{data:=runtime[item.Path];if len(data)==0||len(data)>512<<10||externalSHA(data)!=item.SHA256{return fail("different actual caller runtime")};if e:=budget.spendReceipt(0,string(data));e!=nil{return nil,e};callerRuntime=append(callerRuntime,typedIRFocusedClosureRuntimeSource{Path:item.Path,SHA256:item.SHA256,Source:string(data)})}
+    }
     if err=budget.spendReceipt(len(cuts)+len(records)+len(writes),raw,typesRust,trait.String());err!=nil{return nil,err}
-    return &typedIRFocusedRootCutFragmentReceipt{Schema:"go2rust-focused-root-cut-rust-fragment/v1",Status:"fragment_rendered",Root:plan.root.row.ID,
-        RustSymbol:e.unqualified(f.Symbol),Rust:raw,RustSHA256:externalSHA([]byte(raw)),TypesRust:typesRust,TypesRustSHA256:externalSHA([]byte(typesRust)),
-        CutTraitRust:trait.String(),CutTraitSHA256:externalSHA([]byte(trait.String())),Receiver:receiverABI,Params:params,Results:results,
-        Records:records,Cuts:cuts,Writes:writes,RuntimeAssets:assets,ExplicitUnsupportedPanicEdges:len(r.panicSites),ErrorNilnessOnly:len(r.errors)>0,FullRootControl:true},nil
+    rendered.Schema="go2rust-focused-root-cut-rust-fragment/v1"
+    rendered.Status="fragment_rendered";rendered.Root=plan.root.row.ID;rendered.RustSymbol=e.unqualified(f.Symbol)
+    rendered.TypesRust=typesRust;rendered.TypesRustSHA256=externalSHA([]byte(typesRust))
+    rendered.CutTraitRust=trait.String();rendered.CutTraitSHA256=externalSHA([]byte(trait.String()))
+    rendered.Receiver=receiverABI;rendered.Params=params;rendered.Results=results;rendered.Records=records
+    rendered.Cuts=cuts;rendered.ErrorReadCuts=errorCuts;rendered.Writes=writes;rendered.RuntimeAssets=assets
+    rendered.ExplicitUnsupportedPanicEdges=len(r.panicSites);rendered.ErrorNilnessOnly=len(r.errors)>0&&!callerMode;rendered.FullRootControl=true;rendered.CallerState=callerState;rendered.CallerRuntimeSources=callerRuntime
+    return rendered,nil
+}
+
+// The private rendering boundary constructs no source receipt until the
+// actual sealed frame's emitted body passes all production postconditions.
+// The internal renderer callback is explicit, not configurable by CLI or
+// external input; tests may transform an actual rendered candidate here.
+func typedIRFocusedRootCutRenderChecked(e irRustEmitter,f *IRFunction,named *typedIRFocusedRootCutNamedErrorResult,
+    render func()(string,error))(*typedIRFocusedRootCutFragmentReceipt,error){
+    fail:=func()(*typedIRFocusedRootCutFragmentReceipt,error){return nil,fmt.Errorf("unproved private root-cut Rust fragment: exact complete private root control and typed cut rendering")}
+    r:=e.focusedRootCutFragment
+    if r==nil||f==nil||e.fn!=f||!r.matches(e)||render==nil{return fail()}
+    raw,err:=render();if err!=nil{return nil,err}
+    if len(raw)==0||len(raw)>128<<10||!strings.HasPrefix(raw,"pub fn "+e.unqualified(f.Symbol)+"<Cut: crate::go_root_cut_abi::RootCuts>(")||
+        len(r.rendered)!=len(r.cutCalls)+len(r.methodRefs)+len(r.panicSites)+len(r.errorNilSites)+len(r.errorReadSites)+len(r.scalarReadSites){return fail()}
+    digest:=externalSHA([]byte(raw))
+    if named!=nil{
+        if named.InitialBlock==0||int(named.InitialBlock)>=len(f.Blocks)||named.InitialStore<0||
+            named.InitialStore>=len(f.Blocks[named.InitialBlock].Instrs){return fail()}
+        init:=f.Blocks[named.InitialBlock].Instrs[named.InitialStore]
+        if init.Op!=IRStore||len(init.Inputs)!=1{return fail()}
+        slots:=make([]string,len(f.Results));for j,id:=range f.Results{slots[j]=e.local(id)}
+        if err:=typedIRFocusedRootCutRenderedErrorReturns(raw,digest,named,slots,init.Inputs[0],len(f.Blocks)-1);err!=nil{return nil,err}
+        if err:=typedIRFocusedRootCutRenderedWholeDispatch(raw,digest,e,f);err!=nil{return nil,err}
+    }
+    return &typedIRFocusedRootCutFragmentReceipt{Rust:raw,RustSHA256:digest,NamedErrorResult:named},nil
 }
 
 func typedIRObserveFocusedRootCutFragment(l *typedIRLoader,entries map[string]*typedIRArchiveDiagnosticSourcePackage,

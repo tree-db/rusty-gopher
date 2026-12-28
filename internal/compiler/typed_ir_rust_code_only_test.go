@@ -18,6 +18,7 @@ func TestTypedIRRustCodeOnly(t *testing.T) {
 		"let _ = '\\" + "'" + "'; let _ = b'\\x41'; let _ = '\\u{1F600}'; let _ = '\u03b1';\n" +
 		"let _ = '\"'; let _ = b'\\\\'; let _ = r#type;\n" +
 		"// crate::example::.append_values(\r\n" +
+		"// bare carriage return\rcrate::example::.append_values(\n" +
 		"/* crate::example::.append_values( /* nested */ \" */\n" +
 		"'outer: loop { break 'outer; }\n" +
 		"crate::go_memory::qualified_heap_capacity(); x.append_values();\n" +

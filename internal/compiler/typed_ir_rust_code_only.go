@@ -31,7 +31,9 @@ func typedIRRustCodeOnly(source string) (string, error) {
 		start := i
 		if strings.HasPrefix(source[i:], "//") {
 			i += 2
-			for i < len(source) && source[i] != '\n' && source[i] != '\r' {
+			// Rust line comments end only at LF or EOF. Preserve a bare
+			// carriage return in the mask, but do not expose its suffix.
+			for i < len(source) && source[i] != '\n' {
 				i++
 			}
 			mask(start, i)
