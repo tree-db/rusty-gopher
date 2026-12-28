@@ -9,7 +9,6 @@ import runpy
 import shutil
 import subprocess
 import tempfile
-import tomllib
 
 if not __debug__:
     raise SystemExit("qualification assertions must be enabled; do not use Python -O")
@@ -26,20 +25,10 @@ SOURCE = "examples/sha256-hashes/" + NAME
 BLOB = "0576060ed1af4b3ca705f94e795def85e70a2b92"
 SOURCE_SHA = "757a285bc845b19cd85e53f7e5c5475b72fc898fa8da12db9b02d15baab2bab7"
 MODULE = "example.invalid/native-sha256-proof"
-CARGO_SHA = "45596ebde39f5dab77f1db775bdb3bf1eaa1f8082e93d4eb1f95a6846ca447a0"
-LOCK_SHA = "6abccc9c6f2d991e7c6923c1e10133734626f02e5beb427711d53a9c9705d198"
-CRATES = {
-    "block-buffer": ("0.10.4", "3078c7629b62d3f0439517fa394996acacc5cbc91c5a20d8c658e77abd503a71"),
-    "cfg-if": ("1.0.4", "9330f8b2ff13f34540b44e946ef35111825727b38d33286ef986142615121801"),
-    "cpufeatures": ("0.2.17", "59ed5838eebb26a2bb2e58f6d5b5316989ae9d08bab10e0e6d103e656d1b0280"),
-    "crypto-common": ("0.1.6", "1bfb12502f3fc46cca1bb51ac28df9d618d813cdc3d2f25b9fe775a34af26bb3"),
-    "digest": ("0.10.7", "9ed9a281f7bc9b7576e61468ba615a66a5c8cfdff42420a70aa82701a3b1e292"),
-    "generic-array": ("0.14.7", "85649ca51fd72272d7821adaf274ad91c288277713d9c18820d8499a7ff69e9a"),
-    "libc": ("0.2.172", "d750af042f7ef4f724306de029d18836c26c1765a54a6a3f094cbd23a7267ffa"),
-    "sha2": ("0.10.9", "a7507d819769d01a365ab707794a4084392c824f54a7a6a7862f8c3d0892b283"),
-    "typenum": ("1.19.0", "562d481066bde0658276a35467c4af00bdc6ee726305698a55b86e61d7ad82bb"),
-    "version_check": ("0.9.5", "0b928f33d975fc6ad9f86c8f283853ad26bdd5b10b7f1542aa2fa15e2289105a"),
-}
+approved = runpy.run_path(str(HERE.parents[1] / "tooling/ci/approved_cargo_graphs.py"))
+CARGO_SHA, LOCK_SHA, CRATES, validate_pair = (
+    approved[k] for k in ("CARGO_SHA", "LOCK_SHA", "CRATES", "validate_pair")
+)
 AUTHORED = br'''package main
 
 import (
@@ -75,15 +64,7 @@ def chain(snapshot, name, raw):
     [row] = json.loads(flat["go2rust-manifest.json"])["files"]
     assert (row["go"], row["rust"], row["sha256"], row["package"], row["role"]) == (
         name, leaf, sha(raw), MODULE, "production")
-    assert sha(flat["Cargo.toml"]) == CARGO_SHA and sha(flat["Cargo.lock"]) == LOCK_SHA
-    lock = tomllib.loads(flat["Cargo.lock"].decode())
-    packages = {q["name"]: q for q in lock["package"]}
-    assert set(packages) == {*CRATES, "go2rust-output"}
-    for crate, (version, checksum) in CRATES.items():
-        row = packages[crate]
-        assert (row["version"], row["checksum"], row["source"]) == (
-            version, checksum, "registry+https://github.com/rust-lang/crates.io-index")
-    assert packages["go2rust-output"]["dependencies"] == ["sha2"]
+    validate_pair(flat["Cargo.toml"], flat["Cargo.lock"])
     declaration = f'#[path="groups/{group}/mod.rs"] pub mod {group};'
     top = flat[entry].decode().splitlines()
     assert top.count(declaration) == 1 and any(f"crate::{group}::g_main()" in l for l in top)
@@ -105,16 +86,13 @@ def registry_vendor(capture, output, vendor, crate, host, toolbin, cargohome):
                   "CARGO_NET_RETRY": "1", "CARGO_HTTP_TIMEOUT": "20"}
     capture.run([cargo, "vendor", "--locked", "--versioned-dirs", vendor],
                 crate, env, output / "pinned-registry-acquisition")
-    assert not vendor.is_symlink()
-    assert {p.name for p in vendor.iterdir()} == {f"{n}-{v}" for n, (v, _) in CRATES.items()}
-    for n, (v, checksum) in CRATES.items():
-        directory = vendor / f"{n}-{v}"
-        assert directory.is_dir() and not directory.is_symlink()
-        row = json.loads(pin_input(directory / ".cargo-checksum.json"))
-        assert row["package"] == checksum
-    config = ('[source.crates-io]\nreplace-with = "private-vendor"\n\n'
-              '[source.private-vendor]\ndirectory = ' + json.dumps(str(vendor)) + "\n").encode()
-    (cargohome / "config.toml").write_bytes(config)
+    # Shared exact graph/cache validator is also used by the tutorial
+    # audit. Keep this verifier's acquisition and receipt scope intact.
+    with tempfile.TemporaryDirectory(prefix="sha256-approved-archives-", dir=vendor.parent) as temporary:
+        archives = Path(temporary) / "archives"
+        approved["copy_archives"](cargohome, archives)
+        approved["validate_vendor"](vendor, archives)
+    (cargohome / "config.toml").write_bytes(approved["vendor_config"](vendor))
     record(output / "registry-receipt.json", {"locked_package_checksums": CRATES, "offline_builds": True})
 
 
