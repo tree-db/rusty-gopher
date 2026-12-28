@@ -1,0 +1,101 @@
+name: Unchanged prettybench source diagnostic
+on:
+  pull_request:
+    types: [opened, synchronize]
+    branches: ['dot/frozen-prettybench-base-9d1d9bb8']
+    paths:
+      - 'scripts/verify/qualify-unchanged-prettybench-source.py'
+      - '.github/workflows/prettybench-unchanged-source.yml'
+
+permissions:
+  contents: read
+
+concurrency:
+  group: prettybench-source-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+
+jobs:
+  source:
+    name: Optional / unchanged prettybench source-only diagnostic
+    if: ${{ github.repository == 'tree-db/rusty-gopher' && github.event.pull_request.head.repo.full_name == github.repository && github.head_ref == 'dot/prettybench-unchanged-source-9d1d9bb8' && github.base_ref == 'dot/frozen-prettybench-base-9d1d9bb8' && github.event.pull_request.base.sha == '9d1d9bb8c0da4395b2130de71db4d8218a111fcb' && github.run_attempt == '1' }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 18
+    env:
+      GOTOOLCHAIN: local
+      GOENV: 'off'
+      GOWORK: 'off'
+      GOFLAGS: ''
+      GOOS: linux
+      GOARCH: amd64
+      GOAMD64: v1
+      CGO_ENABLED: '0'
+      GOMAXPROCS: '2'
+      GOTELEMETRY: 'off'
+      GOEXPERIMENT: ''
+      GODEBUG: ''
+      GOFIPS140: 'off'
+      GOCACHEPROG: ''
+      GOPROXY: 'off'
+      GOSUMDB: 'off'
+      GOVCS: '*:off'
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          ref: ${{ github.event.pull_request.head.sha }}
+          fetch-depth: 2
+          persist-credentials: false
+      - name: Exact frozen compiler checkout and source witness identity
+        shell: bash
+        env:
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$HEAD_SHA"
+          test "$(git rev-parse HEAD^)" = '9d1d9bb8c0da4395b2130de71db4d8218a111fcb'
+          test "$(git rev-list --parents -n1 HEAD | wc -w)" = 2
+          test "$(git diff-tree --no-commit-id --name-status -r HEAD | sort)" = "$(printf 'A\t.github/workflows/prettybench-unchanged-source.yml\nA\tscripts/verify/qualify-unchanged-prettybench-source.py')"
+          test "$(git hash-object scripts/verify/qualify-unchanged-prettybench-source.py)" = 'd12d71dd1ff20f5ac5dd9069b6683bcb019dad02'
+          test -z "$(git status --porcelain)"
+          root="$(realpath "$RUNNER_TEMP")/prettybench-source"
+          mkdir "$root" "$root/proof"
+          printf 'head=%s\nparent=%s\ntree=%s\nscript=%s\nrun=%s\n' "$HEAD_SHA" "$(git rev-parse HEAD^)" "$(git rev-parse HEAD^{tree})" "$(git hash-object scripts/verify/qualify-unchanged-prettybench-source.py)" "$GITHUB_RUN_ID" > "$root/provenance.txt"
+      - uses: actions/setup-go@924ae3a1cded613372ab5595356fb5720e22ba16
+        with:
+          go-version: '1.26.3'
+          check-latest: false
+          cache: false
+      - name: Build compiler only, offline
+        shell: bash
+        run: |
+          set -euo pipefail
+          root="$(realpath "$RUNNER_TEMP")/prettybench-source"
+          test "$(go version)" = 'go version go1.26.3 linux/amd64'
+          go build -p=2 -mod=readonly -trimpath -buildvcs=true -o "$root/go2rust" .
+          sha256sum "$root/go2rust" >> "$root/provenance.txt"
+          test -z "$(git status --porcelain)"
+      - name: Checkout exact unchanged original public source
+        uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          repository: cespare/prettybench
+          ref: 6c871300d121abb90f1fc4f03b01f862e4b3c8f7
+          path: prettybench-original
+          fetch-depth: 1
+          persist-credentials: false
+      - name: Authenticate selected original module then measure offline source only
+        shell: bash
+        run: |
+          set -euo pipefail
+          root="$(realpath "$RUNNER_TEMP")/prettybench-source"
+          python3 scripts/verify/qualify-unchanged-prettybench-source.py "$root/go2rust" "$(realpath prettybench-original)" "$root/proof"
+          test -z "$(git diff --name-only HEAD)"
+          test -z "$(git diff --cached --name-only)"
+      - name: Retain exact source diagnostic and process evidence
+        if: always()
+        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f
+        with:
+          name: prettybench-source-${{ github.run_id }}-${{ github.run_attempt }}
+          retention-days: 14
+          if-no-files-found: error
+          path: |
+            ${{ runner.temp }}/prettybench-source/provenance.txt
+            ${{ runner.temp }}/prettybench-source/proof/evidence/*
