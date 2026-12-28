@@ -2,7 +2,9 @@ package compiler
 
 import (
     "encoding/json"
+    "fmt"
     "go/ast"
+    "go/parser"
     "go/token"
     "go/types"
     "os"
@@ -81,6 +83,20 @@ import("bytes";"encoding/binary")
     if la<lb{return -1};if la>lb{return 1};return 0
 }
 `
+    // Distinct bounded stock source sites, not a special application
+    // shape. The last window and lexical suffix are observable in
+    // the independent 17-site native/Rust witness.
+    many:=func(calls int)string{
+        var out strings.Builder
+        out.WriteString("func Probe(a,b []byte)int{la,lb:=len(a),len(b);m:=la;if lb<m{m=lb};")
+        last:=calls-2
+        fmt.Fprintf(&out,"if m>=%d {x:=binary.BigEndian.Uint16(a[:2]);y:=binary.BigEndian.Uint16(b[:2]);if x<y{return -1};if x>y{return 1};",last)
+        for i:=2;i<last;i++{
+            fmt.Fprintf(&out,"v%d:=bytes.Compare(a[%d:%d],b[%d:%d]);if v%d!=0{return v%d};",i,i,i+1,i,i+1,i,i)
+        }
+        fmt.Fprintf(&out,"return bytes.Compare(a[%d:],b[%d:])};return bytes.Compare(a,b)}\n",last,last)
+        return out.String()
+    }
     for _,row:=range []struct{name,source string;pass bool;calls int;order string}{
         {"little-width2",one,true,3,"from_le_bytes"},
         {"final-else-both-return",finalElse,true,3,"from_le_bytes"},
@@ -88,6 +104,9 @@ import("bytes";"encoding/binary")
         {"nested-no-verified-outer",strings.Replace(nested,"len(a)>=2&&len(b)>=2{","len(a)>=1&&len(b)>=1{",1),false,0,""},
         {"mixed-width4-8",two,true,3,"from_be_bytes"},
         {"affine-min-views",affine,true,6,"from_le_bytes"},
+        {"stock17",many(17),true,17,"from_be_bytes"},
+        {"stock24",many(24),true,24,"from_be_bytes"},
+        {"stock25",many(25),false,0,""},
         {"counted-prefix",counted,true,3,"from_be_bytes"},
         {"counted-wrong-min",strings.Replace(counted,"i<m","i<la",1),false,0,""},
         {"counted-wrong-start",strings.Replace(counted,"i:=0","i:=1",1),false,0,""},
@@ -169,6 +188,10 @@ import("bytes";"encoding/binary")
                 for _,view:=range proof.Views{if view.Result==0||view.Base==0||view.GuardBranch==0||view.GuardTarget==0||
                     view.RequiredMin<=0||len(view.Inputs)<2||view.BoundMask==0{t.Fatal("different independently checked affine stock view")}}
                 typedIRNeutralScalarStockAffineRuntime(t,work,header+row.source,frag)
+            }else if row.name=="stock17"||row.name=="stock24"{
+                proof:=frag.Physical.Affine
+                if proof==nil||proof.MinSymbol==0||frag.Physical.Counted!=nil||len(proof.Views)!=2*row.calls-4||len(frag.Physical.Calls)!=row.calls{t.Fatal("different bounded actual stock site/view census")}
+                if row.name=="stock17"{typedIRNeutralScalarStockCallBudgetRuntime(t,work,header+row.source,frag)}
             }else if row.name=="counted-prefix"{
                 proof:=frag.Physical.Counted
                 if frag.Physical.Affine==nil||proof==nil||proof.IndexSymbol==0||proof.Entry==0||proof.Header==0||proof.Body==0||proof.Post==0||proof.Done==0||!proof.Fresh||len(proof.Reads)!=4||len(frag.Physical.Affine.Views)!=4{t.Fatal("different actual counted minimum/loop receipt")}
@@ -729,4 +752,154 @@ func main(){println(probe(nil,nil))}
     }
     post:=&f.Blocks[receipt.Post].Term;old:=post.Targets
     reject("post target",func(){post.Targets=[]IRBlockID{receipt.Done}},func(){post.Targets=old})
+}
+
+
+func typedIRNeutralScalarStockCallBudgetRuntime(t *testing.T,work,module string,frag *typedIRFocusedLocalScalarStockFragmentReceipt){
+    t.Helper()
+    if frag==nil||len(frag.Params)!=2||frag.Params[0].RustType!="crate::go_memory::Slice<u8>"||
+        frag.Params[1].RustType!=frag.Params[0].RustType||len(frag.Results)!=1||frag.Results[0].RustType!="i64"{
+        t.Fatal("different exact neutral stock budget scalar stock ABI")
+    }
+    q:=typedIRPrepareNeutralFragmentRuntime(t,work,"scalar-stock-budget-runtime")
+    if q==nil{return}
+    const native=`package main
+import("bytes";"fmt";"example.test/base")
+func main(){
+ zeros:=func(n int)[]byte{return make([]byte,n)}
+ changed:=func(n,i int,v byte)[]byte{out:=zeros(n);out[i]=v;return out}
+ offset:=make([]byte,25)[3:18];offset[14]=255
+ for _,r:=range []struct{label string;a,b []byte;want int}{
+  {"nil-short",nil,[]byte{0},-1},
+  {"empty",[]byte{},[]byte{},0},
+  {"fallback-unsigned",[]byte{255},[]byte{1},1},
+  {"endian-first",changed(15,1,1),changed(15,1,2),-1},
+  {"window-first",changed(15,2,1),changed(15,2,2),-1},
+  {"window-last",changed(15,14,255),changed(15,14,1),1},
+  {"suffix",changed(16,15,7),changed(16,15,4),1},
+  {"prefix",zeros(15),zeros(16),-1},
+  {"tie",zeros(15),zeros(15),0},
+  {"offset-cap",offset,zeros(15),1},
+ }{
+  aa,bb:=bytes.Clone(r.a),bytes.Clone(r.b)
+  an,bn,al,bl,ac,bc:=r.a==nil,r.b==nil,len(r.a),len(r.b),cap(r.a),cap(r.b)
+  got:=base.Probe(r.a,r.b)
+  if got!=r.want||(r.a==nil)!=an||(r.b==nil)!=bn||len(r.a)!=al||len(r.b)!=bl||cap(r.a)!=ac||cap(r.b)!=bc||!bytes.Equal(aa,r.a)||!bytes.Equal(bb,r.b){panic(r.label)}
+  fmt.Printf("%s|%d\n",r.label,got)
+ }
+}
+`
+    expected:="nil-short|-1\nempty|0\nfallback-unsigned|1\nendian-first|-1\nwindow-first|-1\nwindow-last|1\nsuffix|1\nprefix|-1\ntie|0\noffset-cap|1\n"
+    q.prepareNative(t,map[string][]byte{
+        "go.mod":[]byte("module example.test/base\n\ngo 1.26.3\n"),
+        "scalar.go":[]byte(module),"cmd/neutral/main.go":[]byte(native),
+    },nil,[]string{"stock17"},map[string]string{"stock17":expected})
+    const driver=`#![allow(non_snake_case,non_camel_case_types,unused_mut,unused_variables,unused_assignments,dead_code,unused_imports)]
+mod go_memory;
+mod go_memory_types;
+mod go_callable;
+@EXTRA@
+mod scalar;
+use go_memory::Slice;
+fn main(){
+ let zeros=|n:usize|Slice::literal(vec![0u8;n]);
+ let changed=|n:usize,i:usize,v:u8|{let mut out=vec![0u8;n];out[i]=v;Slice::literal(out)};
+ let mut backing=vec![0u8;25];backing[17]=255;
+ let offset=Slice::literal(backing).view(Some(3),Some(18),None);
+ for (label,a,b,want) in [
+  ("nil-short",Slice::default(),Slice::literal(vec![0u8]),-1i64),
+  ("empty",Slice::make(0,0),Slice::make(0,0),0),
+  ("fallback-unsigned",Slice::literal(vec![255]),Slice::literal(vec![1]),1),
+  ("endian-first",changed(15,1,1),changed(15,1,2),-1),
+  ("window-first",changed(15,2,1),changed(15,2,2),-1),
+  ("window-last",changed(15,14,255),changed(15,14,1),1),
+  ("suffix",changed(16,15,7),changed(16,15,4),1),
+  ("prefix",zeros(15),zeros(16),-1),
+  ("tie",zeros(15),zeros(15),0),
+  ("offset-cap",offset,zeros(15),1),
+ ] {
+  let aa=(a.is_nil(),a.len(),a.cap(),a.to_vec());let bb=(b.is_nil(),b.len(),b.cap(),b.to_vec());
+  let got=scalar::@SYMBOL@(a.clone(),b.clone());
+  assert_eq!(got,want);assert_eq!(aa,(a.is_nil(),a.len(),a.cap(),a.to_vec()));assert_eq!(bb,(b.is_nil(),b.len(),b.cap(),b.to_vec()));
+  println!("{}|{}",label,got);
+ }
+}
+`
+    files:=map[string][]byte{"scalar.rs":[]byte(frag.Rust),"go_memory_types.rs":[]byte(frag.TypesRust)}
+    expectedAssets:=map[string][]byte{"go_memory.rs":[]byte(genericMemoryRuntime),"go_callable.rs":typedIRCallableRuntime()}
+    extra:=""
+    if strings.Contains(frag.Rust,"crate::typed_ir_runtime::"){expectedAssets["typed_ir_runtime.rs"]=[]byte(typedIRRustRuntime);extra="mod typed_ir_runtime;"}
+    if len(frag.RuntimeAssets)!=len(expectedAssets)||len(frag.RuntimeSources)!=len(expectedAssets){t.Fatal("different exact neutral stock budget runtime roster")}
+    for _,row:=range frag.RuntimeSources{
+        raw,ok:=expectedAssets[row.Path]
+        if !ok||files[row.Path]!=nil||string(raw)!=row.Source||externalSHA(raw)!=row.SHA256{t.Fatal("different actual neutral stock budget runtime source")}
+        files[row.Path]=raw
+    }
+    seen:=map[string]bool{}
+    for _,row:=range frag.RuntimeAssets{
+        raw,ok:=expectedAssets[row.Path]
+        if !ok||seen[row.Path]||externalSHA(raw)!=row.SHA256{t.Fatal("different actual neutral stock budget runtime pin")};seen[row.Path]=true
+    }
+    files["main.rs"]=[]byte(strings.NewReplacer("@EXTRA@",extra,"@SYMBOL@",frag.RustSymbol).Replace(driver))
+    q.runFragment(t,"stock17",files)
+}
+
+func TestTypedIRArchiveScalarStockCountedFileVersions(t *testing.T){
+    const source=`package main
+func probe(a,b []byte)int{
+ la,lb:=len(a),len(b)
+ m:=la
+ if lb<m{m=lb}
+ for i:=0;i<m;i++{if a[i]<b[i]{return -7}}
+ return 0
+}
+func main(){println(probe(nil,nil))}
+`
+    for _,row:=range []struct{version string;fresh bool;post int}{{"go1.21",false,4},{"go1.22",true,7}}{
+        t.Run(row.version,func(t *testing.T){
+            // Construct a distinct actual type-checked source file for
+            // each language version before lowering, rather than
+            // changing a version flag in already lowered IR.
+            root:=t.TempDir();fs:=token.NewFileSet()
+            file,e:=parser.ParseFile(fs,filepath.Join(root,"program.go"),source,parser.SkipObjectResolution);if e!=nil{t.Fatal(e)}
+            info:=&types.Info{Types:map[ast.Expr]types.TypeAndValue{},Defs:map[*ast.Ident]types.Object{},
+                Uses:map[*ast.Ident]types.Object{},Selections:map[*ast.SelectorExpr]*types.Selection{},
+                Scopes:map[ast.Node]*types.Scope{},Implicits:map[ast.Node]types.Object{},
+                Instances:map[*ast.Ident]types.Instance{},FileVersions:map[*ast.File]string{}}
+            sizes:=types.SizesFor("gc","amd64")
+            conf:=types.Config{GoVersion:row.version,Sizes:sizes}
+            pkg,e:=conf.Check("arbitrary/countedscope",fs,[]*ast.File{file},info);if e!=nil{t.Fatal(e)}
+            if info.FileVersions[file]!=row.version{t.Fatalf("different selected checked file language version: %q",info.FileVersions[file])}
+            owner:=&Package{GoPackage:GoPackage{ImportPath:pkg.Path(),Name:pkg.Name(),Dir:root},Type:pkg,Info:info,Files:[]*ast.File{file},State:2}
+            c:=&Compiler{root:root,fs:fs,pkgs:map[string]*Package{pkg.Path():owner}}
+            p,e:=newTypedIRProgram(c,map[*ast.File][]byte{file:[]byte(source)});if e!=nil{t.Fatal(e)}
+            p.GoSizes=sizes;p.StockPaths=map[string]bool{}
+            b,e:=prepareTypedIRReachableFunctions(p);if e!=nil{t.Fatal(e)}
+            if e=lowerTypedIRInstances(p,b);e!=nil{t.Fatal(e)}
+            if e=verifyTypedIR(p);e!=nil{t.Fatal(e)}
+            var f *IRFunction
+            for _,candidate:=range p.Functions{if p.Symbols[candidate.Symbol].Name=="probe"{if f!=nil{t.Fatal("duplicate versioned counted root")};f=candidate}}
+            if f==nil||f.Decl==nil||f.Body==nil{t.Fatal("missing actual versioned counted root")}
+            checked,ok:=info.Defs[f.Decl.Name].(*types.Func);if !ok{t.Fatal("missing versioned signature")}
+            sig:=checked.Type().(*types.Signature)
+            min:=typedIRScalarStockAffineCandidate(info,f.Body,map[*types.Var]bool{sig.Params().At(0):true,sig.Params().At(1):true})
+            sourcePlan:=typedIRScalarStockCountedCandidate(info,f.Body,min)
+            if sourcePlan==nil{t.Fatal("different versioned counted source")}
+            points:=map[IRValueID]typedIRArchiveRootCutProducer{};uses:=map[IRValueID]int{}
+            for _,block:=range f.Blocks[1:]{
+                for _,id:=range block.Term.Inputs{uses[id]++}
+                for i,op:=range block.Instrs{
+                    for _,id:=range op.Inputs{uses[id]++};if op.Callee!=0{uses[op.Callee]++}
+                    for _,id:=range op.Results{points[id]=typedIRArchiveRootCutProducer{op:op,block:block.ID,index:i}}
+                }
+            }
+            edge,e:=typedIRScalarStockCountedEdgeFor(p,f,sourcePlan);if e!=nil{t.Fatal(e)}
+            a,e:=newTypedIRScalarStockAffinePhysical(p,b,f,info,min,points,uses,edge);if e!=nil{t.Fatal(e)}
+            got,indexes,e:=typedIRScalarStockCountedPhysical(a,sourcePlan,edge);if e!=nil{t.Fatal(e)}
+            if got==nil||got.Fresh!=row.fresh||got.Post!=edge.post||len(f.Blocks[got.Post].Instrs)!=row.post||
+                got.IndexSymbol!=b.locals[f.Instance][sourcePlan.index]||len(got.Reads)!=2||len(indexes)!=2{
+                t.Fatalf("different actual counted version receipt/post shape: %+v",got)
+            }
+        })
+    }
 }

@@ -223,6 +223,6 @@ func typedIRArchiveFocusScalarStockSourceFor(l *typedIRLoader,root *typedIRArchi
         return false
     }
     if !stmt(root.decl.Body,map[*types.Var]int{},0)||len(matched)!=len(edges)||len(out.methods)==0||len(out.calls)<2||
-        len(out.calls)>16{return fail("unproved scalar source operation, descriptor write or guarded stock call")}
+        len(out.calls)>24{return fail("unproved scalar source operation, descriptor write or guarded stock call")}
     return out,nil
 }
