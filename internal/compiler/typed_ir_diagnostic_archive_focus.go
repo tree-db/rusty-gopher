@@ -39,6 +39,7 @@ type typedIRArchiveDiagnosticFocusedCalls struct {
     SelectedLiteralOffset string `json:"selected_literal_offset,omitempty"`
     CompleteSelectedLiteralCutCensus bool `json:"complete_selected_literal_cut_census,omitempty"`
     SelectedLiteral *typedIRArchiveLiteralCaptureReport `json:"selected_literal,omitempty"`
+    SparseIndex *typedIRArchiveSparseFocusWork `json:"sparse_selected_index,omitempty"`
     CutDeclarations []typedIRArchiveDiagnosticSourceDeclaration `json:"cut_declarations,omitempty"`
     Failure string `json:"failure,omitempty"`
     Bodies []typedIRArchiveDiagnosticSourceDeclaration `json:"bodies"`
@@ -97,9 +98,11 @@ func typedIRArchiveDiagnosticFocusCalls(l *typedIRLoader,rows map[string]typedIR
     }
     out=makeReport()
     var checkedLiteral *typedIRArchiveLiteralCaptureReport
+    var sparse *typedIRArchiveSparseFocusIndex
     budget:=&typedIRArchiveFocusBudget{}
     copyBudget:=func(r *typedIRArchiveDiagnosticFocusedCalls){
         r.HashBytes=budget.hashBytes;r.TypeDisplayBudgetBytes=budget.typeBytes;r.ReceiptBudgetBytes=budget.receiptBytes
+        if sparse!=nil{work:=sparse.work;r.SparseIndex=&work}
     }
     // Incomplete or structurally interrupted work has no partial graph
     // presented as a complete census; actual package/declaration census is
@@ -188,8 +191,17 @@ func typedIRArchiveDiagnosticFocusCalls(l *typedIRLoader,rows map[string]typedIR
         indexes[name]=idx
         return idx,nil
     }
-    idx,e:=indexOwner(rootOwner);if e!=nil{return fail("incomplete",e.Error())}
-    start:=idx.byID[root]
+    var idx *typedIRArchiveFocusIndex
+    var start *typedIRArchiveFocusDecl
+    var e error
+    if literalOffset>=0{
+        sparse=newTypedIRArchiveSparseFocusIndex(l,entries,physical,cachedFileSHA,main,out)
+        start,e=sparse.root(rootOwner,root)
+    }else{
+        idx,e=indexOwner(rootOwner)
+        if e==nil{start=idx.byID[root]}
+    }
+    if e!=nil{return fail("incomplete",e.Error())}
     if start==nil{return fail("root_unavailable","exact checked focus declaration not found")}
     if start.decl.Body==nil||start.row.Status!="source_checked_unprobed"||start.row.Generic{
         return fail("root_unavailable","exact checked focus declaration has no ordinary non-generic body")
@@ -287,8 +299,14 @@ func typedIRArchiveDiagnosticFocusCalls(l *typedIRLoader,rows map[string]typedIR
                 name:=fn.Pkg().Path()
                 item:=entries[name]
                 if item==nil{row.Kind="opaque_callable";boundary="opaque_package"}else if item.Status!="source_typechecked"{boundary="selected_owner_unavailable"}else{
-                    next,e:=indexOwner(name);if e!=nil{problem=e.Error();return false}
-                    target:=next.byOrigin[fn.Origin()]
+                    var target *typedIRArchiveFocusDecl
+                    if sparse!=nil{
+                        target,e=sparse.target(fn.Origin())
+                        if e!=nil{problem=e.Error();return false}
+                    }else{
+                        next,e:=indexOwner(name);if e!=nil{problem=e.Error();return false}
+                        target=next.byOrigin[fn.Origin()]
+                    }
                     if target==nil{problem="checked focused direct call has no exact declaration origin";return false}
                     row.Target=target.row.ID
                     if cutsOnly&&cutRows[row.Target].ID==""{

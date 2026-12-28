@@ -1,0 +1,157 @@
+name: Fresh original sparse selected processRange checked literal source
+on:
+  pull_request:
+    paths:
+      - '.github/workflows/treedb-sparse-selected-process-range-literal-source-probe.yml'
+      - 'internal/compiler/typed_ir_diagnostic_archive_focus.go'
+      - 'internal/compiler/typed_ir_diagnostic_archive_sparse_focus.go'
+      - 'internal/compiler/typed_ir_diagnostic_archive_sparse_focus_test.go'
+      - 'scripts/verify/qualify-treedb-sparse-selected-process-range-literal-source.py'
+permissions:
+  contents: read
+concurrency:
+  group: sparse-selected-process-range-literal-source-${{ github.event.pull_request.number }}
+  cancel-in-progress: false
+jobs:
+  original-sparse-selected-process-range-literal-source:
+    name: Optional / exact sparse original processRange checked capture source and selected cuts
+    if: ${{ github.head_ref == 'generic/treedb-sparse-selected-process-range-literal-source' && github.base_ref == 'generic/frozen-sparse-selected-process-range-literal-base-2e1e6a34' && github.event.pull_request.head.repo.full_name == github.repository }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          persist-credentials: false
+          fetch-depth: 2
+      - name: Authenticate exact retained-geometry parent and sparse source-only route
+        shell: bash
+        env:
+          EVENT_HEAD: ${{ github.event.pull_request.head.sha }}
+        run: |
+          set -euo pipefail
+          export GIT_NO_REPLACE_OBJECTS=1
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          test "$(git rev-parse HEAD^1)" = '2e1e6a34f8bb47350a5f9ab07b779ba08eda8990'
+          test "$(git rev-parse HEAD^1^{tree})" = 'dfd06428ee99fda3280e89ce3ca4184e47a922eb'
+          test "$(git rev-parse HEAD^2)" = "$EVENT_HEAD"
+          test "$(git rev-parse HEAD^{tree})" = "$(git rev-parse "$EVENT_HEAD^{tree}")"
+          test "$(git diff --name-only --no-renames HEAD^1 HEAD | LC_ALL=C sort)" = "$(printf '%s\n' 'internal/compiler/typed_ir_diagnostic_archive_focus.go' 'internal/compiler/typed_ir_diagnostic_archive_sparse_focus.go' 'internal/compiler/typed_ir_diagnostic_archive_sparse_focus_test.go' 'scripts/verify/qualify-treedb-sparse-selected-process-range-literal-source.py' '.github/workflows/treedb-sparse-selected-process-range-literal-source-probe.yml' | LC_ALL=C sort)"
+          test "$(git hash-object 'internal/compiler/typed_ir_diagnostic_archive_focus.go')" = '4aaef1f118fe199ca54e94c1baf22414961abbd9'
+          test "$(git hash-object 'internal/compiler/typed_ir_diagnostic_archive_sparse_focus.go')" = 'e4b57bebb7a508e8718111171181d79de05d5f50'
+          test "$(git hash-object 'internal/compiler/typed_ir_diagnostic_archive_sparse_focus_test.go')" = '654c8103c01142e8e85d0414c50c2ea6ee87ad73'
+          test "$(git hash-object 'scripts/verify/qualify-treedb-sparse-selected-process-range-literal-source.py')" = 'd0662ae5a52de5d9b8658df7144451a1ae0325a2'
+          test -z "$(git status --porcelain=v1 --untracked-files=all)"
+      - uses: ./.github/actions/toolchain
+      - name: Build only exact bounded diagnostic compiler
+        shell: bash
+        env:
+          GOENV: 'off'
+          GOWORK: 'off'
+          GOFLAGS: ''
+          GOEXPERIMENT: ''
+          GOOS: linux
+          GOARCH: amd64
+          GOAMD64: v1
+          GOTOOLCHAIN: local
+          GOTELEMETRY: 'off'
+          CGO_ENABLED: '0'
+          GOPROXY: 'off'
+          GONOPROXY: none
+          GOSUMDB: 'off'
+          GOVCS: '*:off'
+        run: |
+          set -euo pipefail
+          test "$(go env GOVERSION)" = 'go1.26.3'
+          test ! -e "$RUNNER_TEMP/sparse-selected-process-range-literal-compiler"
+          go build -trimpath -buildvcs=false -o "$RUNNER_TEMP/sparse-selected-process-range-literal-compiler" .
+          test -z "$(git status --porcelain=v1 --untracked-files=all)"
+      - name: Check out authenticated preceding verifier definitions
+        uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          repository: tree-db/rusty-gopher
+          ref: 'eac6834c9358c08c2886d4e8f13318d2c7e769e2'
+          persist-credentials: false
+          fetch-depth: 1
+          path: previous-source-definitions
+      - name: Check out authenticated prior lexical parser and verifier definitions
+        uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          repository: tree-db/rusty-gopher
+          ref: '97850427b4c0191a9b676ed2f78c9c350f6909cc'
+          persist-credentials: false
+          fetch-depth: 1
+          path: previous-closure-definitions
+      - name: Build only exact independent authored lexical parser
+        shell: bash
+        env:
+          GOENV: 'off'
+          GOWORK: 'off'
+          GOFLAGS: ''
+          GOEXPERIMENT: ''
+          GOOS: linux
+          GOARCH: amd64
+          GOAMD64: v1
+          GOTOOLCHAIN: local
+          GOTELEMETRY: 'off'
+          CGO_ENABLED: '0'
+          GOPROXY: 'off'
+          GONOPROXY: none
+          GOSUMDB: 'off'
+          GOVCS: '*:off'
+        run: |
+          set -euo pipefail
+          test "$(go env GOVERSION)" = 'go1.26.3'
+          test "$(git -C previous-closure-definitions rev-parse HEAD)" = '97850427b4c0191a9b676ed2f78c9c350f6909cc'
+          test -z "$(git -C previous-closure-definitions status --porcelain=v1 --untracked-files=all)"
+          test "$(git -C previous-closure-definitions hash-object 'testdata/typed_ir/treedb_maintenance_reachability_closure_lexical_parser.go.txt')" = '332ef623e07dddea981a9f2734248299c1cb6515'
+          test ! -e "$RUNNER_TEMP/selected-literal-lexical-parser.go"
+          cp "previous-closure-definitions/testdata/typed_ir/treedb_maintenance_reachability_closure_lexical_parser.go.txt" "$RUNNER_TEMP/selected-literal-lexical-parser.go"
+          cmp "previous-closure-definitions/testdata/typed_ir/treedb_maintenance_reachability_closure_lexical_parser.go.txt" "$RUNNER_TEMP/selected-literal-lexical-parser.go"
+          go build -trimpath -buildvcs=false -o "$RUNNER_TEMP/selected-literal-lexical-parser" "$RUNNER_TEMP/selected-literal-lexical-parser.go"
+      - name: Check out only exact pinned original source
+        uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          repository: tree-db/treedb
+          ref: '2981ed978647a4c197912596e2581eec663cd9fd'
+          persist-credentials: false
+          fetch-depth: 1
+          submodules: false
+          lfs: false
+          path: original-selected-process-range-source
+      - name: Observe only selected real original processRange literal and checked lexical captures
+        id: proof
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$(git -C previous-source-definitions rev-parse HEAD)" = 'eac6834c9358c08c2886d4e8f13318d2c7e769e2'
+          test -z "$(git -C previous-source-definitions status --porcelain=v1 --untracked-files=all)"
+          proof="$RUNNER_TEMP/sparse-selected-process-range-literal-proof"
+          test ! -e "$proof"
+          python3 -IB 'scripts/verify/qualify-treedb-sparse-selected-process-range-literal-source.py' \
+            --source "$(realpath original-selected-process-range-source)" \
+            --compiler "$(realpath "$RUNNER_TEMP/sparse-selected-process-range-literal-compiler")" \
+            --go "$(realpath "$(command -v go)")" --out "$proof" \
+            --parser "$(realpath "$RUNNER_TEMP/selected-literal-lexical-parser")" \
+            --base "$(realpath previous-source-definitions/scripts/verify/qualify-treedb-valuelog-summary-decoder-root-cut-source.py)" \
+            --prior "$(realpath previous-closure-definitions/scripts/verify/qualify-treedb-maintenance-reachability-closure-source.py)" \
+            --compiler-parent '2e1e6a34f8bb47350a5f9ab07b779ba08eda8990'
+          test -f "$proof/RESULT.json"
+          test -f "$proof/LEXICAL-CLOSURES.json"
+      - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f
+        if: always()
+        with:
+          name: original-sparse-selected-process-range-literal-source-diagnostics
+          retention-days: 14
+          if-no-files-found: warn
+          path: |
+            ${{ runner.temp }}/sparse-selected-process-range-literal-proof/RESULT.json
+            ${{ runner.temp }}/sparse-selected-process-range-literal-proof/LEXICAL-CLOSURES.json
+            ${{ runner.temp }}/sparse-selected-process-range-literal-proof/profile.stdout
+            ${{ runner.temp }}/sparse-selected-process-range-literal-proof/profile.stderr
+            ${{ runner.temp }}/sparse-selected-process-range-literal-proof/cache.stdout
+            ${{ runner.temp }}/sparse-selected-process-range-literal-proof/cache.stderr
+            ${{ runner.temp }}/sparse-selected-process-range-literal-proof/go-list.stdout
+            ${{ runner.temp }}/sparse-selected-process-range-literal-proof/go-list.stderr
+            ${{ runner.temp }}/sparse-selected-process-range-literal-proof/translate.stdout
+            ${{ runner.temp }}/sparse-selected-process-range-literal-proof/translate.stderr
+            ${{ runner.temp }}/sparse-selected-process-range-literal-proof/diagnostics.json
