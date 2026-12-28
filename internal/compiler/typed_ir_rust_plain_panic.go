@@ -299,14 +299,13 @@ func (e irRustEmitter) plainStringPanicCall(i IRInstr, s IRSymbol) (string, erro
                 "go_panic_message.extend_from_slice(&"+e.value(i.Inputs[0])+".clone().print_bytes());\n"+
                 "go_panic_message.push(b'\\n');\nlet _ = std::io::Write::write_all(&mut std::io::stderr().lock(), &go_panic_message);\nstd::process::exit(2);\n}\n",nil
         }
-        // Exact predeclared float64 uses the same already qualified
-        // Go 1.26.3 shortest diagnostic as runtime.printpanicval's
-        // float64 arm. The ordinary no-unwind scope above remains
-        // mandatory; no named, float32, boxed or recovered payload
-        // is admitted by this branch.
-        if types.Identical(t.Go,types.Typ[types.Float64]){
+        // Exact predeclared float32/float64 use the same already qualified
+        // width-specific Go 1.26.3 shortest diagnostics as the corresponding
+        // runtime.printpanicval arms. The ordinary no-unwind scope above
+        // remains mandatory; no named, boxed or recovered payload is admitted.
+        if types.Identical(t.Go,types.Typ[types.Float32])||types.Identical(t.Go,types.Typ[types.Float64]){
             if e.recoverPlan!=nil||e.sharedPointers!=nil||e.frozenArrays.worker(e.fn){
-                return "",irUnsupported(i.Span,"builtin float64 panic requires the ordinary no-unwind scalar owner")
+                return "",irUnsupported(i.Span,"builtin floating-point panic requires the ordinary no-unwind scalar owner")
             }
             operand,err:=e.printOperand(i.Inputs[0])
             if err!=nil{return "",irUnsupported(i.Span,"%s",err)}
