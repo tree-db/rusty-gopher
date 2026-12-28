@@ -1,0 +1,1487 @@
+{
+  "schema": "rg-original-valuelog-set-generated-map-source-custody/v1",
+  "source_candidate": {
+    "head": "eac6834c9358c08c2886d4e8f13318d2c7e769e2",
+    "tree": "93caf5d27eeeeadf83ce23dc44e117227fad5334",
+    "pr": 1964,
+    "actual_dedicated_job": 161397981991,
+    "result_sha256": "c110fa8a200f47dc753872462a862449bc8f18113f535b98274014cdc9f964cf",
+    "diagnostics": {
+      "bytes": 10154601,
+      "sha256": "6928d9897501a81b022d884ef90417ec2f12a8eebb99c38bc86b79b696915fd5"
+    },
+    "diagnostics_artifact": {
+      "id": 18010245076,
+      "bytes": 1499868,
+      "sha256": "33a7e60b7fa881a3b4b2a70ef577ad419e0154a3874d0f50268695b16217c0b1"
+    },
+    "source_artifact": {
+      "id": 18009751104,
+      "bytes": 114307,
+      "sha256": "b7801826fb7a97b9cfee79e4bd94af04b742432c0cfa201900e8084c94241d25"
+    },
+    "public_bundle": {
+      "bytes": 516280,
+      "sha256": "4fcc593344c2f69951162e47897196a75ffdfe326d97163c5453b6e38e60b798",
+      "chunks": 169
+    },
+    "normal": {
+      "actual_all_applicable": 10,
+      "raw_go_roots_passed": 1176,
+      "skipped": 0,
+      "job": 161397982692,
+      "review_threads": 0
+    }
+  },
+  "original_root": {
+    "body_sha256": "885ccbf13c0dd468c2740ac2c6480aabe239f667c179e2b8df87dd2ad8c3c572",
+    "column": 15,
+    "declaration_sha256": "766bba32269407f8c9f259b541a5947b9239652e5932c03002258358d28c0ff5",
+    "function": "ReadLeafFrameValuePtrSummary",
+    "generic": false,
+    "go_end": 12633,
+    "go_file": "internal/valuelog/vptr_summary.go",
+    "go_file_version": "go1.26.0",
+    "go_sha256": "912da1c1cfa8077cecf6336849b09ee5135d139a2703a0b446c2da3177396b04",
+    "go_signature": "func(ptr treedb.dev/engine/page.ValuePtr, verifyCRC bool, dst *treedb.dev/internal/valuelog.LeafFrameValuePtrSummary) (bool, error)",
+    "go_start": 12290,
+    "id": "go.method/v1:treedb.dev/internal/valuelog#Set.ReadLeafFrameValuePtrSummary",
+    "line": 400,
+    "role": "method",
+    "status": "source_checked_unprobed"
+  },
+  "actual_source_counts": {
+    "blocks": 7,
+    "instructions": 25,
+    "operations": {
+      "box": 1,
+      "call": 1,
+      "composite": 1,
+      "const": 3,
+      "declare": 2,
+      "is_nil": 1,
+      "load": 11,
+      "map_lookup": 1,
+      "method_ref": 1,
+      "store": 2,
+      "unary": 1
+    },
+    "places": 17,
+    "type_rows": 557,
+    "values": 23
+  },
+  "actual_physical_map": {
+    "absent_guard": 4,
+    "absent_return": 5,
+    "absent_targets": [
+      5,
+      6
+    ],
+    "caller_error_declaration_sha256": "e07afae4b09db3749b093cdb1cf0fec78c9da7f8c8b5885b41e552a5b5d031ec",
+    "caller_error_end": 698,
+    "caller_error_file": "internal/valuelog/valuelog.go",
+    "caller_error_file_sha256": "0091f02f4c45db6577f93d2efe62a249450dabe919f48d3cfcb7d17ce8e44552",
+    "caller_error_load": 4,
+    "caller_error_start": 639,
+    "caller_error_symbol": 8,
+    "cut_return": 7,
+    "element": 8,
+    "element_local": 9,
+    "fresh_error_box": 16,
+    "fresh_error_inputs": [
+      13,
+      14
+    ],
+    "fresh_error_keys": [
+      [
+        0
+      ],
+      [
+        1
+      ]
+    ],
+    "fresh_error_record": 15,
+    "key_value": 7,
+    "lookup": 4,
+    "map_field": 7,
+    "map_field_ordinal": 3,
+    "map_index": 10,
+    "map_value": 6,
+    "nil_guard": 1,
+    "nil_return": 2,
+    "nil_targets": [
+      2,
+      3
+    ],
+    "ok": 9,
+    "ok_local": 10
+  },
+  "actual_source_cut": {
+    "body_sha256": "0f92d3a536fe9be8ae0e23bd120df4672a256a75627cb34b0415fb8e8b1f08de",
+    "column": 16,
+    "declaration_sha256": "e7f7505222116f067f0eae62e2051671aae6ea1c010940829e57d414d33d134c",
+    "function": "ReadLeafFrameValuePtrSummary",
+    "generic": false,
+    "go_end": 17623,
+    "go_file": "internal/valuelog/vptr_summary.go",
+    "go_file_version": "go1.26.0",
+    "go_sha256": "912da1c1cfa8077cecf6336849b09ee5135d139a2703a0b446c2da3177396b04",
+    "go_signature": "func(ptr treedb.dev/engine/page.ValuePtr, verifyCRC bool, dst *treedb.dev/internal/valuelog.LeafFrameValuePtrSummary) (bool, error)",
+    "go_start": 12972,
+    "id": "go.method/v1:treedb.dev/internal/valuelog#File.ReadLeafFrameValuePtrSummary",
+    "line": 417,
+    "role": "method",
+    "status": "source_checked_unprobed"
+  },
+  "actual_emitted_cut": {
+    "calls": 1,
+    "declaration": {
+      "body_sha256": "0f92d3a536fe9be8ae0e23bd120df4672a256a75627cb34b0415fb8e8b1f08de",
+      "column": 16,
+      "declaration_sha256": "e7f7505222116f067f0eae62e2051671aae6ea1c010940829e57d414d33d134c",
+      "function": "ReadLeafFrameValuePtrSummary",
+      "generic": false,
+      "go_end": 17623,
+      "go_file": "internal/valuelog/vptr_summary.go",
+      "go_file_version": "go1.26.0",
+      "go_sha256": "912da1c1cfa8077cecf6336849b09ee5135d139a2703a0b446c2da3177396b04",
+      "go_signature": "func(ptr treedb.dev/engine/page.ValuePtr, verifyCRC bool, dst *treedb.dev/internal/valuelog.LeafFrameValuePtrSummary) (bool, error)",
+      "go_start": 12972,
+      "id": "go.method/v1:treedb.dev/internal/valuelog#File.ReadLeafFrameValuePtrSummary",
+      "line": 417,
+      "role": "method",
+      "status": "source_checked_unprobed"
+    },
+    "instance": 2,
+    "needs_independent_implementation": true,
+    "params": [
+      {
+        "go_type": "treedb.dev/engine/page.ValuePtr",
+        "rust_type": "crate::go_memory_types::Record_2"
+      },
+      {
+        "go_type": "bool",
+        "rust_type": "bool"
+      },
+      {
+        "go_type": "*treedb.dev/internal/valuelog.LeafFrameValuePtrSummary",
+        "rust_type": "crate::go_memory::Ptr<crate::go_memory_types::Record_8>"
+      }
+    ],
+    "receiver": {
+      "go_type": "*treedb.dev/internal/valuelog.File",
+      "rust_type": "crate::go_memory::Ptr<crate::go_memory_types::Record_33>"
+    },
+    "results": [
+      {
+        "go_type": "bool",
+        "rust_type": "bool"
+      },
+      {
+        "go_type": "error",
+        "rust_type": "crate::go_interface::InterfaceValue"
+      }
+    ],
+    "rust_name": "cut_selected_213e9cfaf4fb02d5",
+    "symbol": 11
+  },
+  "actual_caller_error": {
+    "box_record_trait_method": "box_checked_error_record",
+    "caller_error": {
+      "go_type": "error",
+      "rust_type": "crate::go_interface::InterfaceValue"
+    },
+    "caller_owned": true,
+    "caller_read_trait_method": "read_caller_error",
+    "concrete_error_record": {
+      "go_type": "*treedb.dev/internal/valuelog.fileNotFoundError",
+      "rust_type": "crate::go_memory::Ptr<crate::go_memory_types::Record_556>"
+    },
+    "needs_independent_box_implementation": true,
+    "per_site_error_read": true,
+    "selected_map_source": {
+      "absent_guard": 4,
+      "absent_return": 5,
+      "absent_targets": [
+        5,
+        6
+      ],
+      "caller_error_declaration_sha256": "e07afae4b09db3749b093cdb1cf0fec78c9da7f8c8b5885b41e552a5b5d031ec",
+      "caller_error_end": 698,
+      "caller_error_file": "internal/valuelog/valuelog.go",
+      "caller_error_file_sha256": "0091f02f4c45db6577f93d2efe62a249450dabe919f48d3cfcb7d17ce8e44552",
+      "caller_error_load": 4,
+      "caller_error_start": 639,
+      "caller_error_symbol": 8,
+      "cut_return": 7,
+      "element": 8,
+      "element_local": 9,
+      "fresh_error_box": 16,
+      "fresh_error_inputs": [
+        13,
+        14
+      ],
+      "fresh_error_keys": [
+        [
+          0
+        ],
+        [
+          1
+        ]
+      ],
+      "fresh_error_record": 15,
+      "key_value": 7,
+      "lookup": 4,
+      "map_field": 7,
+      "map_field_ordinal": 3,
+      "map_index": 10,
+      "map_value": 6,
+      "nil_guard": 1,
+      "nil_return": 2,
+      "nil_targets": [
+        2,
+        3
+      ],
+      "ok": 9,
+      "ok_local": 10
+    }
+  },
+  "actual_records": [
+    {
+      "disposition": "complete_checked_data_record",
+      "fields": 3,
+      "go_type": "treedb.dev/engine/page.ValuePtr",
+      "rust_name": "Record_2"
+    },
+    {
+      "disposition": "complete_checked_data_record",
+      "fields": 4,
+      "go_type": "treedb.dev/internal/valuelog.LeafFrameValuePtrSummary",
+      "rust_name": "Record_8"
+    },
+    {
+      "disposition": "complete_checked_data_record",
+      "fields": 2,
+      "go_type": "treedb.dev/internal/valuelog.LeafFrameValuePtrEntry",
+      "rust_name": "Record_13"
+    },
+    {
+      "disposition": "root_field_projection",
+      "fields": 6,
+      "go_type": "treedb.dev/internal/valuelog.Set",
+      "rust_name": "Record_19"
+    },
+    {
+      "disposition": "opaque_cut_only",
+      "fields": 96,
+      "go_type": "treedb.dev/internal/valuelog.File",
+      "rust_name": "Record_33"
+    },
+    {
+      "disposition": "complete_checked_data_record",
+      "fields": 2,
+      "go_type": "treedb.dev/internal/valuelog.fileNotFoundError",
+      "rust_name": "Record_556"
+    }
+  ],
+  "actual_source_controls": {
+    "different_return": true,
+    "swapped_lookup_results": true,
+    "wrong_error_key_order": true,
+    "wrong_sampled_receiver": true,
+    "wrong_selected_field": true
+  },
+  "actual_emitted_controls": {
+    "wrong_caller_error": true,
+    "wrong_forwarded_bool": true,
+    "wrong_fresh_record_key": true,
+    "wrong_map_key": true
+  },
+  "generated_files": [
+    {
+      "path": "go_callable.rs",
+      "bytes": 4908,
+      "sha256": "c762a4579af4355b5392d1b4ba2e1aa5988bc5bfdd454cc69955a17d41544a90"
+    },
+    {
+      "path": "go_fmt_scalar.rs",
+      "bytes": 77657,
+      "sha256": "4062d482d4a9953328e8ea13237871a3b87ceb3bddfc32afe29a3c3a258a897c"
+    },
+    {
+      "path": "go_interface.rs",
+      "bytes": 21738,
+      "sha256": "eff8c93f03585f9ab54bbb17414e7659bb4145c8df1ea8c3514c06166db5639a"
+    },
+    {
+      "path": "go_interface_std.rs",
+      "bytes": 27581,
+      "sha256": "8539d18acc30ee3c24755a7226fb1a6b1487a903f87783f80df5ec790c75e3e5"
+    },
+    {
+      "path": "go_map.rs",
+      "bytes": 6971,
+      "sha256": "1db3049c45580454fc6a5c727bccb1caca6af397428fd1b0c3e5946087be1116"
+    },
+    {
+      "path": "go_memory.rs",
+      "bytes": 29410,
+      "sha256": "5257aadd85c53147559d9b7577afa280a0b8da36c96d17300e4ae3cd87154523"
+    },
+    {
+      "path": "go_memory_types.rs",
+      "bytes": 1092,
+      "sha256": "0fdc22fe320f438d06256a73d609443eed17bd887d3a482f55ef6b58aa3c1103"
+    },
+    {
+      "path": "go_root_cut_abi.rs",
+      "bytes": 509,
+      "sha256": "20004a41149d5013471871e48b0a46c36d2fc4fad72f72c3bc49a5ed5c936878"
+    },
+    {
+      "path": "set-fragment.json",
+      "bytes": 211166,
+      "sha256": "9ef2e64ad66c0730b9e8bd59468645f46339056c835a9e74a12285492edab881"
+    },
+    {
+      "path": "set.rs",
+      "bytes": 5164,
+      "sha256": "448f1f70ed5177902257ab7aef4408cf11931c434a83d547a18b5cf81c91f456"
+    }
+  ],
+  "limitations": {
+    "original_source_private_emitted_only": true,
+    "source_compiler_full_archive_refusal": "invalid selected archived package metadata: github.com/cespare/xxhash/v2",
+    "original_native_executed": false,
+    "rust_application_executed": false,
+    "whole_app_claim": false,
+    "raw_zip_durable_claim": false,
+    "caller_owned_error_box_and_cut": true,
+    "full_Set_File_layout": false,
+    "raw_native_transcript_durable_claim": false,
+    "raw_rust_transcript_durable_claim": false,
+    "raw_database_durable_claim": false,
+    "original_native_Set_success_whole_process_claim": false,
+    "composed_Rust_90_reference_is_direct_native_File_not_Set": true
+  },
+  "durable_new_exact_files": {
+    "set/set.rs": {
+      "bytes": 5164,
+      "sha256": "448f1f70ed5177902257ab7aef4408cf11931c434a83d547a18b5cf81c91f456",
+      "git_blob": "7b11c8f0a32b04517707e31cb56fb62979896512"
+    },
+    "set/go_map.rs": {
+      "bytes": 6971,
+      "sha256": "1db3049c45580454fc6a5c727bccb1caca6af397428fd1b0c3e5946087be1116",
+      "git_blob": "594a520969a018c4d260cc7a6aff79ee7e2028d9"
+    },
+    "set/go_root_cut_abi.rs": {
+      "bytes": 509,
+      "sha256": "20004a41149d5013471871e48b0a46c36d2fc4fad72f72c3bc49a5ed5c936878",
+      "git_blob": "c75772b0811755fc9a6ad287935346cc4cf32c9d"
+    },
+    "set/original-types.rs": {
+      "bytes": 1092,
+      "sha256": "0fdc22fe320f438d06256a73d609443eed17bd887d3a482f55ef6b58aa3c1103",
+      "git_blob": "ab10481e24963d072c18dff842c918ec83558395"
+    },
+    "set/set-fragment.json": {
+      "bytes": 211166,
+      "sha256": "9ef2e64ad66c0730b9e8bd59468645f46339056c835a9e74a12285492edab881",
+      "git_blob": "4d3c1cdf301a18d7cae7d6426b5be7a04304b27b"
+    },
+    "set/go_memory_types.rs": {
+      "bytes": 622,
+      "sha256": "3b604c4a1a957c4dca18cf500885a6e6c52f02985bad2b1fb00e7e57bedc3974",
+      "git_blob": "5f200e0870b89d97550e3e646d144229d4020c50"
+    },
+    "set/lib.rs": {
+      "bytes": 179,
+      "sha256": "d2ecc29a487e1c4fcb5f26347491f9f3b5d5834f0d036490996615c18d93d0fc",
+      "git_blob": "4ebbb621f1f893a9d79adb13a46785fa4ff53e52"
+    },
+    "driver/main.rs": {
+      "bytes": 33645,
+      "sha256": "cb6c8ce48f71cb0b6b2a077df221da01c00fc0915a4453e063a3c77c96ae20ef",
+      "git_blob": "52e5c236a30e65ca747ec2199af021d6b50bcc87"
+    },
+    "verify-emitted-set-body.js": {
+      "bytes": 10734,
+      "sha256": "39c110a9d6c7bf35fafd2e6944acc45e6ec89d2b93606af4fb61470df7e410b4",
+      "git_blob": "c76fcde6271508c0c6323b8b29d3c4c6daa3b206"
+    }
+  },
+  "shared_runtime_stable_git": {
+    "go_memory.rs": {
+      "ref": "6f8a2ddef653b5923f474cffc67757ad07bc3a37",
+      "path": "docs/evidence/treedb-valuelog-summary-decoder-2026-12-27/decoder/go_memory.rs",
+      "git_blob": "9a2453b43cde07f10468294e8a01f75e20b13665"
+    },
+    "go_callable.rs": {
+      "ref": "6f8a2ddef653b5923f474cffc67757ad07bc3a37",
+      "path": "docs/evidence/treedb-valuelog-summary-decoder-2026-12-27/decoder/go_callable.rs",
+      "git_blob": "eb70fa53d8757686ca6398009ed34cc52bdaedf8"
+    },
+    "go_interface.rs": {
+      "ref": "6f8a2ddef653b5923f474cffc67757ad07bc3a37",
+      "path": "docs/evidence/treedb-valuelog-summary-decoder-2026-12-27/decoder/go_interface.rs",
+      "git_blob": "af8651238c34a06ff19e25f8313a81b87d888fc0"
+    },
+    "go_interface_std.rs": {
+      "ref": "6f8a2ddef653b5923f474cffc67757ad07bc3a37",
+      "path": "docs/evidence/treedb-valuelog-summary-decoder-2026-12-27/decoder/go_interface_std.rs",
+      "git_blob": "fbbc13def0fa79fd3367a53cf229d666fe9194c7"
+    },
+    "go_fmt_scalar.rs": {
+      "ref": "6f8a2ddef653b5923f474cffc67757ad07bc3a37",
+      "path": "docs/evidence/treedb-valuelog-summary-decoder-2026-12-27/decoder/go_fmt_scalar.rs",
+      "git_blob": "aab5f29a7e08f4bcfd2824632f51aba789e54b7f"
+    }
+  },
+  "qualification_runtime_candidate": {
+    "pr": 1971,
+    "head": "bfc0de319110c61a753f681f03df0292f76b2eec",
+    "tree": "3bc2640442894c67617fc837d15d64136ae4c194",
+    "actual_dedicated_job": 161405137495,
+    "status": "actual_full_qualified",
+    "result_sha256": "e3b6288e5d08af2dda2f2369d3a7d689ec33f7b17ea21c252992e4bd6bc3e311",
+    "artifact": {
+      "id": 18010281599,
+      "bytes": 81528,
+      "sha256": "b359261fbfa9543c90388fff16b86b74d40ef79946f6e7d545c0a150b6c98d7f"
+    },
+    "source_pins": {
+      "decoder": {
+        "decoder-fragment.json": {
+          "bytes": 238744,
+          "sha256": "4c258d52a6488cd622bfdaec6eaab3618d0bacc7f9751b8add366f26385e9a03"
+        },
+        "decoder.rs": {
+          "bytes": 44850,
+          "sha256": "39ad113f0dbd44e46706d92e9034c6e6863398adf773f4769a9c5eea0862488a"
+        },
+        "go_callable.rs": {
+          "bytes": 4908,
+          "sha256": "c762a4579af4355b5392d1b4ba2e1aa5988bc5bfdd454cc69955a17d41544a90"
+        },
+        "go_fmt_scalar.rs": {
+          "bytes": 77657,
+          "sha256": "4062d482d4a9953328e8ea13237871a3b87ceb3bddfc32afe29a3c3a258a897c"
+        },
+        "go_interface.rs": {
+          "bytes": 21738,
+          "sha256": "eff8c93f03585f9ab54bbb17414e7659bb4145c8df1ea8c3514c06166db5639a"
+        },
+        "go_interface_std.rs": {
+          "bytes": 27581,
+          "sha256": "8539d18acc30ee3c24755a7226fb1a6b1487a903f87783f80df5ec790c75e3e5"
+        },
+        "go_memory.rs": {
+          "bytes": 29410,
+          "sha256": "5257aadd85c53147559d9b7577afa280a0b8da36c96d17300e4ae3cd87154523"
+        },
+        "go_memory_types.rs": {
+          "bytes": 1538,
+          "sha256": "da1287e232fe9c314a6415939b6ce4411d10ad3493209d5c1933fc524c4e3925"
+        },
+        "go_root_observation_abi.rs": {
+          "bytes": 380,
+          "sha256": "cab64351b602bb6fbf4b5c615a91f193193460cc900d1c7bb6b70046ec6be9ae"
+        },
+        "lib.rs": {
+          "bytes": 186,
+          "sha256": "b2c710a59b48b4ac2216b6bb477da0fe6e5d567968ff5a4a1fa9a2ca697a4524"
+        }
+      },
+      "driver": {
+        "file_adapter.rs": {
+          "bytes": 8623,
+          "sha256": "d29188a5b05cf0fe0cae895217b0887f1058e3b5d5a228ce78e245ecfbd3dbe7"
+        },
+        "main.rs": {
+          "bytes": 33645,
+          "sha256": "cb6c8ce48f71cb0b6b2a077df221da01c00fc0915a4453e063a3c77c96ae20ef"
+        },
+        "summary_abi.rs": {
+          "bytes": 431,
+          "sha256": "23d965ddc19450a31bda2668c237a148352c3f7a24d9b5bd2a48cf02d0feeec6"
+        }
+      },
+      "reset": {
+        "alias-map.json": {
+          "bytes": 2278,
+          "sha256": "9f1947d0200db4264f989f6bc84d08396c65cf7126df301d53ce4ec3ffe36fa1"
+        },
+        "lib.rs": {
+          "bytes": 598,
+          "sha256": "54b7b4514c9ac2796570e10c6b86133d8fa68479c7d49bdcfe35863b8e0e805a"
+        },
+        "old-types.rs": {
+          "bytes": 1369,
+          "sha256": "853b355f5fefd96c29a4775043601b856c7d22f3ee1eae2985f10140c367232e"
+        },
+        "reset-fragment.json": {
+          "bytes": 15364,
+          "sha256": "a016ed51214ff0e017225377376576964762ae653c60c31ef121dfe4fc2cc85a"
+        },
+        "reset.rs": {
+          "bytes": 3620,
+          "sha256": "7b2a01baffa47683106905f9b09b38a646e475f3f467c3cb03493aabb3bf736f"
+        }
+      },
+      "set": {
+        "go_map.rs": {
+          "bytes": 6971,
+          "sha256": "1db3049c45580454fc6a5c727bccb1caca6af397428fd1b0c3e5946087be1116"
+        },
+        "go_memory_types.rs": {
+          "bytes": 622,
+          "sha256": "3b604c4a1a957c4dca18cf500885a6e6c52f02985bad2b1fb00e7e57bedc3974"
+        },
+        "go_root_cut_abi.rs": {
+          "bytes": 509,
+          "sha256": "20004a41149d5013471871e48b0a46c36d2fc4fad72f72c3bc49a5ed5c936878"
+        },
+        "lib.rs": {
+          "bytes": 179,
+          "sha256": "d2ecc29a487e1c4fcb5f26347491f9f3b5d5834f0d036490996615c18d93d0fc"
+        },
+        "original-types.rs": {
+          "bytes": 1092,
+          "sha256": "0fdc22fe320f438d06256a73d609443eed17bd887d3a482f55ef6b58aa3c1103"
+        },
+        "set-fragment.json": {
+          "bytes": 211166,
+          "sha256": "9ef2e64ad66c0730b9e8bd59468645f46339056c835a9e74a12285492edab881"
+        },
+        "set.rs": {
+          "bytes": 5164,
+          "sha256": "448f1f70ed5177902257ab7aef4408cf11931c434a83d547a18b5cf81c91f456"
+        }
+      },
+      "split": {
+        "go_root_observation_abi.rs": {
+          "bytes": 237,
+          "sha256": "1fda83be3143cbe9f8892e04217d0cbe8dec6b67d6d97bd0e75e182b8ebbe142"
+        },
+        "lib.rs": {
+          "bytes": 454,
+          "sha256": "fdd8db56b092787ead95fcd2671ef8af1b5b1c2086ba509958c2fb7e96bb89f5"
+        },
+        "split-fragment.json": {
+          "bytes": 175714,
+          "sha256": "1369674da5ab1529955fcab7ead1b79eb3cc2c2ae5646c60a9d4f58af5725d11"
+        },
+        "split.rs": {
+          "bytes": 4561,
+          "sha256": "12fd9e0bb88d02118961d3fd589dfa2bbd193e5e73f7f197d8342f275949833b"
+        }
+      },
+      "strip": {
+        "endian-read-fragment.json": {
+          "bytes": 184447,
+          "sha256": "98ace95d3393050c225a12e5128b25325963e659eff4e6036627a8eae75912d1"
+        },
+        "go_memory_types.rs": {
+          "bytes": 82,
+          "sha256": "d55f942bc32dc99a9f8659001dbfbe5ef20050f4fadeb5ba48d2bd36ab56f2e1"
+        },
+        "lib.rs": {
+          "bytes": 586,
+          "sha256": "eb172f3ae61b0dcc73981174951f95179384c2996c8d35bdacf057b800dda41f"
+        },
+        "method.rs": {
+          "bytes": 9013,
+          "sha256": "832e5dafd99133ce5078745021896f1541b03c285976ce84e293d78a2c954b40"
+        }
+      }
+    },
+    "original_native_set_controls": {
+      "actual_original_set_rows": [
+        {
+          "CorruptIdentity": true,
+          "DistinctFresh": false,
+          "ErrorText": "valuelog: corrupt record",
+          "ErrorType": "*errors.errorString",
+          "FileNotFoundIdentity": false,
+          "FileNotFoundMatch": false,
+          "Found": false,
+          "Role": "nil-set"
+        },
+        {
+          "CorruptIdentity": false,
+          "DistinctFresh": true,
+          "ErrorText": "valuelog file 4286578689 not found in snapshot",
+          "ErrorType": "*valuelog.fileNotFoundError",
+          "FileNotFoundIdentity": false,
+          "FileNotFoundMatch": true,
+          "Found": false,
+          "Role": "missing-key"
+        },
+        {
+          "CorruptIdentity": false,
+          "DistinctFresh": true,
+          "ErrorText": "valuelog: nil file",
+          "ErrorType": "*errors.errorString",
+          "FileNotFoundIdentity": false,
+          "FileNotFoundMatch": false,
+          "Found": false,
+          "Role": "present-nil-file"
+        }
+      ],
+      "native_set_control_calls": 6,
+      "original_process_status": 2,
+      "retained_source": {
+        "artifact": 18004569260,
+        "inspection": 18005254075,
+        "stdout": {
+          "bytes": 963,
+          "sha256": "3df75fe30230a2f91f5bf599c2456f0baa49f7bceddfa2474413a02c2256dab9"
+        }
+      },
+      "separate_original_Open_refusal": {
+        "Closed": false,
+        "Error": "legacy TreeDB meta requires rebuild: format.json requires explicit canonical durability profile \"no_wal_fast\"",
+        "IDs": [],
+        "Mode": "verify",
+        "Opened": false,
+        "Stats": {
+          "FromTracker": false,
+          "NestedValuePointers": 0,
+          "OuterLeafBytes": 0,
+          "OuterLeafRecords": 0,
+          "Records": 0,
+          "ValuePointerRecords": 0
+        }
+      }
+    },
+    "original_native_set_stdout": {
+      "bytes": 654,
+      "sha256": "6c5f9c6309f8f2821dbb8b4a959c0013cc035c5e35a81deeac575afc4f1052a7"
+    },
+    "direct_original_native_File_reference_stdout": {
+      "bytes": 493826,
+      "sha256": "ebd384aaf4df7dd985f2b6ff9354d9a00dc823d683de9f14862aa2dbe0920fcf"
+    },
+    "actual_Rust_runs": {
+      "debug": {
+        "request": {
+          "bytes": 517,
+          "sha256": "c41ba4e035636b73cb07dff6cd5bf2989fb3ea2cd8fd1570b82e36f955cbe9f4"
+        },
+        "status": 0,
+        "stderr": {
+          "bytes": 0,
+          "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+        },
+        "stdout": {
+          "bytes": 494480,
+          "sha256": "72e36780aa7a1a2ac1ae69224f9822a41be5159d1839cd8a35ebd08862945585"
+        }
+      },
+      "release": {
+        "request": {
+          "bytes": 521,
+          "sha256": "932b942dc342ed6292f6b583b47e7e09df6e6414bb788272557178e95380d8c3"
+        },
+        "status": 0,
+        "stderr": {
+          "bytes": 0,
+          "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+        },
+        "stdout": {
+          "bytes": 494480,
+          "sha256": "72e36780aa7a1a2ac1ae69224f9822a41be5159d1839cd8a35ebd08862945585"
+        }
+      }
+    },
+    "actual_generated_calls": {
+      "debug": {
+        "observed": {
+          "decode": 44,
+          "decoder_new_error": 4,
+          "inner_crc": 40,
+          "logical_positional_requests": 88,
+          "reset": 36,
+          "set_file_cuts": 92,
+          "set_fresh_error_boxes": 2,
+          "set_global_reads": 2,
+          "set_opaque_identity_controls": true,
+          "split": 26,
+          "strip": 26
+        },
+        "receipt": {
+          "bytes": 219,
+          "sha256": "fb2c6ff20a0a44955ae5bd2e6241d9940806a81dc545bc36647bb854996d8990"
+        }
+      },
+      "release": {
+        "observed": {
+          "decode": 44,
+          "decoder_new_error": 4,
+          "inner_crc": 40,
+          "logical_positional_requests": 88,
+          "reset": 36,
+          "set_file_cuts": 92,
+          "set_fresh_error_boxes": 2,
+          "set_global_reads": 2,
+          "set_opaque_identity_controls": true,
+          "split": 26,
+          "strip": 26
+        },
+        "receipt": {
+          "bytes": 219,
+          "sha256": "fb2c6ff20a0a44955ae5bd2e6241d9940806a81dc545bc36647bb854996d8990"
+        }
+      }
+    },
+    "actual_linked_source_rules": {
+      "debug-decoder": {
+        "bytes": 2669,
+        "externs_explicit": [],
+        "externs_seen": [],
+        "sha256": "6f8d1f46b510c4092500d0cb5c815ed9cbada5a30d9c68e5c3075d141bcac785",
+        "sources": [
+          "decoder.rs",
+          "go_callable.rs",
+          "go_fmt_scalar.rs",
+          "go_interface.rs",
+          "go_interface_std.rs",
+          "go_memory.rs",
+          "go_memory_types.rs",
+          "go_root_observation_abi.rs",
+          "lib.rs"
+        ],
+        "target": "libdecoder_types_runtime.rlib"
+      },
+      "debug-driver": {
+        "bytes": 948,
+        "externs_explicit": [
+          "libdecoder_types_runtime.rlib",
+          "libreset_adapter.rlib",
+          "libset_adapter.rlib",
+          "libsplit_adapter.rlib",
+          "libstrip_adapter.rlib"
+        ],
+        "externs_seen": [],
+        "sha256": "9ea6698f4296903bb3f3d046f7750f8c103a26a804c9478acba724b43f8d914d",
+        "sources": [
+          "file_adapter.rs",
+          "main.rs",
+          "summary_abi.rs"
+        ],
+        "target": "driver"
+      },
+      "debug-reset": {
+        "bytes": 672,
+        "externs_explicit": [
+          "libdecoder_types_runtime.rlib"
+        ],
+        "externs_seen": [],
+        "sha256": "510e8d84debb05eb95fc8b446d069a3c1e1a1a200b100a68662f61ed99439edd",
+        "sources": [
+          "lib.rs",
+          "reset.rs"
+        ],
+        "target": "libreset_adapter.rlib"
+      },
+      "debug-set": {
+        "bytes": 1436,
+        "externs_explicit": [
+          "libdecoder_types_runtime.rlib"
+        ],
+        "externs_seen": [],
+        "sha256": "258eed2374cf689b4264d869529fd803b80415cefe29d0d95b12ec7090bd1470",
+        "sources": [
+          "go_map.rs",
+          "go_memory_types.rs",
+          "go_root_cut_abi.rs",
+          "lib.rs",
+          "set.rs"
+        ],
+        "target": "libset_adapter.rlib"
+      },
+      "debug-split": {
+        "bytes": 973,
+        "externs_explicit": [
+          "libdecoder_types_runtime.rlib"
+        ],
+        "externs_seen": [],
+        "sha256": "4cc8d9d2939bec9196cdf39e99975f83e394e6033313af67288de10f125c4946",
+        "sources": [
+          "go_root_observation_abi.rs",
+          "lib.rs",
+          "split.rs"
+        ],
+        "target": "libsplit_adapter.rlib"
+      },
+      "debug-strip": {
+        "bytes": 952,
+        "externs_explicit": [
+          "libdecoder_types_runtime.rlib"
+        ],
+        "externs_seen": [],
+        "sha256": "1db6b14f315eaac460177e98a56582fa28e2f33f45f2aead44816e96abcf8704",
+        "sources": [
+          "go_memory_types.rs",
+          "lib.rs",
+          "method.rs"
+        ],
+        "target": "libstrip_adapter.rlib"
+      },
+      "release-decoder": {
+        "bytes": 2673,
+        "externs_explicit": [],
+        "externs_seen": [],
+        "sha256": "d6a7e5024c0ae31115b88d566b4e80490e3167dff39d3aff20f7a917a47f3214",
+        "sources": [
+          "decoder.rs",
+          "go_callable.rs",
+          "go_fmt_scalar.rs",
+          "go_interface.rs",
+          "go_interface_std.rs",
+          "go_memory.rs",
+          "go_memory_types.rs",
+          "go_root_observation_abi.rs",
+          "lib.rs"
+        ],
+        "target": "libdecoder_types_runtime.rlib"
+      },
+      "release-driver": {
+        "bytes": 952,
+        "externs_explicit": [
+          "libdecoder_types_runtime.rlib",
+          "libreset_adapter.rlib",
+          "libset_adapter.rlib",
+          "libsplit_adapter.rlib",
+          "libstrip_adapter.rlib"
+        ],
+        "externs_seen": [],
+        "sha256": "3a54433ee2db75b7ffaaed386bef0da65e8ebee3a3330998cb191102bee9e410",
+        "sources": [
+          "file_adapter.rs",
+          "main.rs",
+          "summary_abi.rs"
+        ],
+        "target": "driver"
+      },
+      "release-reset": {
+        "bytes": 676,
+        "externs_explicit": [
+          "libdecoder_types_runtime.rlib"
+        ],
+        "externs_seen": [],
+        "sha256": "3c26d2e2e0bda9a5644219de0956f02b5f34d234f9a2b557b2e57ce323fec785",
+        "sources": [
+          "lib.rs",
+          "reset.rs"
+        ],
+        "target": "libreset_adapter.rlib"
+      },
+      "release-set": {
+        "bytes": 1440,
+        "externs_explicit": [
+          "libdecoder_types_runtime.rlib"
+        ],
+        "externs_seen": [],
+        "sha256": "a7c5313fc616740be7c4c7b8bf271a381a08865b2ab5db59be39834c9d1d2c8b",
+        "sources": [
+          "go_map.rs",
+          "go_memory_types.rs",
+          "go_root_cut_abi.rs",
+          "lib.rs",
+          "set.rs"
+        ],
+        "target": "libset_adapter.rlib"
+      },
+      "release-split": {
+        "bytes": 977,
+        "externs_explicit": [
+          "libdecoder_types_runtime.rlib"
+        ],
+        "externs_seen": [],
+        "sha256": "ddaf06b31858ede289a1d28504820cb36568a840f2f6acfbc1c327e5c3942cf9",
+        "sources": [
+          "go_root_observation_abi.rs",
+          "lib.rs",
+          "split.rs"
+        ],
+        "target": "libsplit_adapter.rlib"
+      },
+      "release-strip": {
+        "bytes": 956,
+        "externs_explicit": [
+          "libdecoder_types_runtime.rlib"
+        ],
+        "externs_seen": [],
+        "sha256": "7b03e8d806ae02434d0ad8c8a4b8f11c3c779380bcc1dd88658acadca22144ab",
+        "sources": [
+          "go_memory_types.rs",
+          "lib.rs",
+          "method.rs"
+        ],
+        "target": "libstrip_adapter.rlib"
+      }
+    },
+    "actual_set_nominal_aliases": [
+      {
+        "decoder_record_sha256": "9a03bc82e08a3875777ee0b66356784264a02c7c6fb7afb1232da4bb92b04c1a",
+        "decoder_rust_name": "Record_13",
+        "go_owner": "treedb.dev/engine/page",
+        "go_type": "treedb.dev/engine/page.ValuePtr",
+        "set_declaration_sha256": "ff13da6edfe7c10cf4b0f9693f137ba89ddfe3972b51274ed51994186c6a7d20",
+        "set_record_sha256": "b6a072e156cdc0f5d5ac7ea8231d48bb54944c22df9682e68824e9e5b776d064",
+        "set_rust_name": "Record_2"
+      },
+      {
+        "decoder_record_sha256": "7648eb989937cde8d8d596ed5f16b258198bd71ae297f0e01048812fb4ab9dcc",
+        "decoder_rust_name": "Record_5",
+        "go_owner": "treedb.dev/internal/valuelog",
+        "go_type": "treedb.dev/internal/valuelog.LeafFrameValuePtrSummary",
+        "set_declaration_sha256": "d8f3e02794bc11c9b2931fe25341d74f210daa65a909cd78b5064a61696f4b63",
+        "set_record_sha256": "f4fac602d9057f0ba94cc3c151ec4b6afe1b3a93fdf681b94b1e3c8a29a35ef9",
+        "set_rust_name": "Record_8"
+      },
+      {
+        "decoder_record_sha256": "70d087c7bb607dcad93a68ebb6bb09a335f8958c7a55d76fbe8bbddf1f618499",
+        "decoder_rust_name": "Record_10",
+        "go_owner": "treedb.dev/internal/valuelog",
+        "go_type": "treedb.dev/internal/valuelog.LeafFrameValuePtrEntry",
+        "set_declaration_sha256": "0a9b4818a4dc6a0c465c278c7b12ccf761ab296e7db5c0c7d0e4e51c64a2473c",
+        "set_record_sha256": "59cc68b792aecac71c1758539fe7881a66ddd2024a4c01dc8d4c506e6fd4bf83",
+        "set_rust_name": "Record_13"
+      }
+    ],
+    "actual_reset_nominal_aliases": [
+      {
+        "go_owner": "treedb.dev/internal/valuelog",
+        "go_type": "treedb.dev/internal/valuelog.LeafFrameValuePtrSummary",
+        "new_record_sha256": "7648eb989937cde8d8d596ed5f16b258198bd71ae297f0e01048812fb4ab9dcc",
+        "new_rust_name": "Record_5",
+        "old_record_sha256": "2cf02f085fe92f3ddc4a95d052890e79e4c68ba7acecb3ef4f32bed5befa8fd2",
+        "old_rust_name": "Record_3"
+      },
+      {
+        "go_owner": "",
+        "go_type": "struct{K uint8; DistinctFileIDs []uint32; Entries []treedb.dev/internal/valuelog.LeafFrameValuePtrEntry; ptrArena []treedb.dev/engine/page.ValuePtr}",
+        "new_record_sha256": "e0e2af9207db9b372b1178687e2a87e31fa6f0f5b16f725c36deb532db4edfc7",
+        "new_rust_name": "Record_6",
+        "old_record_sha256": "2dd2a3f859b7f37fdd29c01b0a23b4a23defeb67c20412024700da0622021abc",
+        "old_rust_name": "Record_4"
+      },
+      {
+        "go_owner": "treedb.dev/internal/valuelog",
+        "go_type": "treedb.dev/internal/valuelog.LeafFrameValuePtrEntry",
+        "new_record_sha256": "70d087c7bb607dcad93a68ebb6bb09a335f8958c7a55d76fbe8bbddf1f618499",
+        "new_rust_name": "Record_10",
+        "old_record_sha256": "63fa5941bf72e864a30483a7cb303e8545304c392b2a4eed38856d91e13050bd",
+        "old_rust_name": "Record_9"
+      },
+      {
+        "go_owner": "",
+        "go_type": "struct{SubIndex uint8; Ptrs []treedb.dev/engine/page.ValuePtr}",
+        "new_record_sha256": "d01441026ebccfa21faba2c56ec563d682e200e156d4f308f5c48e79af7c7264",
+        "new_rust_name": "Record_11",
+        "old_record_sha256": "c2ac245c56e03ed65cba4d47bd9928184efc585f945ea8dae60acf991cf737ff",
+        "old_rust_name": "Record_10"
+      },
+      {
+        "go_owner": "treedb.dev/engine/page",
+        "go_type": "treedb.dev/engine/page.ValuePtr",
+        "new_record_sha256": "9a03bc82e08a3875777ee0b66356784264a02c7c6fb7afb1232da4bb92b04c1a",
+        "new_rust_name": "Record_13",
+        "old_record_sha256": "05513b245abd2fd95e3b540d34d11fe6c440b74e5fa625abfa718e1a670627ab",
+        "old_rust_name": "Record_12"
+      },
+      {
+        "go_owner": "",
+        "go_type": "struct{Offset uint64; Length uint32; FileID uint32}",
+        "new_record_sha256": "4f07f952bbef09f99e246302aafd3a4ae6ddc0942a4bd11801394f12b3a7bf87",
+        "new_rust_name": "Record_14",
+        "old_record_sha256": "9a03bc82e08a3875777ee0b66356784264a02c7c6fb7afb1232da4bb92b04c1a",
+        "old_rust_name": "Record_13"
+      }
+    ],
+    "actual_retained_map_receipt": {
+      "actual": {
+        "actual_emitted_jumps": [
+          [
+            3,
+            4
+          ],
+          [
+            6,
+            7
+          ]
+        ],
+        "exact_call": [
+          7,
+          5
+        ],
+        "operations": {
+          "box": 1,
+          "call": 1,
+          "composite": 1,
+          "const": 3,
+          "declare": 2,
+          "is_nil": 1,
+          "load": 11,
+          "map_lookup": 1,
+          "method_ref": 1,
+          "store": 2,
+          "unary": 1
+        },
+        "ordered_absent_targets": [
+          5,
+          6
+        ],
+        "ordered_nil_targets": [
+          2,
+          3
+        ]
+      },
+      "copied_controls": {
+        "extra_physical_call_consistent_census": true,
+        "extra_physical_call_stale_census": true,
+        "reversed_absent_targets": true,
+        "reversed_nil_targets": true
+      }
+    },
+    "source_or_native_or_writer_replayed": false,
+    "native_Set_90_row_equivalence_claim": false,
+    "normal": {
+      "all_applicable_success": 5,
+      "raw_go_roots_passed": 1176,
+      "skipped": 0,
+      "job": 161405137808,
+      "review_threads": 0
+    }
+  },
+  "retained_file_adapter_git": {
+    "head": "32b6998031bdebdeb1cd826a54e4cced1a9ac260",
+    "path": "docs/evidence/treedb-valuelog-file-summary-hybrid-2026-12-27",
+    "pins": {
+      "PROVENANCE.json": [
+        37886,
+        "dec5675ca4dd92afd02a75e9090924260702a077ae4c4e00f0b0e2671ef12e5a"
+      ],
+      "driver/file_adapter.rs": [
+        8623,
+        "d29188a5b05cf0fe0cae895217b0887f1058e3b5d5a228ce78e245ecfbd3dbe7"
+      ],
+      "driver/main.rs": [
+        26350,
+        "c37c7a910b1edf09226ac3b73f281710acd363b2de8d94e13ab210b95e97a29e"
+      ],
+      "driver/summary_abi.rs": [
+        431,
+        "23d965ddc19450a31bda2668c237a148352c3f7a24d9b5bd2a48cf02d0feeec6"
+      ],
+      "split/lib.rs": [
+        454,
+        "fdd8db56b092787ead95fcd2671ef8af1b5b1c2086ba509958c2fb7e96bb89f5"
+      ],
+      "strip/lib.rs": [
+        586,
+        "eb172f3ae61b0dcc73981174951f95179384c2996c8d35bdacf057b800dda41f"
+      ]
+    },
+    "unchanged_file_adapter_and_summary_ABI": true
+  },
+  "checked_retained_dispatch_producer_proof": {
+    "script": "verify-emitted-set-body.js",
+    "script_bytes": 10734,
+    "script_sha256": "39c110a9d6c7bf35fafd2e6944acc45e6ec89d2b93606af4fb61470df7e410b4",
+    "script_git_blob": "c76fcde6271508c0c6323b8b29d3c4c6daa3b206",
+    "actual": {
+      "entry": 1,
+      "blocks": [
+        1,
+        2,
+        3,
+        4,
+        5,
+        6,
+        7
+      ],
+      "terminators": [
+        {
+          "block": 1,
+          "statement": "pc = if t_2 { 2 } else { 3 };"
+        },
+        {
+          "block": 2,
+          "statement": "return (t_3.clone(), t_4.clone());"
+        },
+        {
+          "block": 3,
+          "statement": "pc = 4;"
+        },
+        {
+          "block": 4,
+          "statement": "pc = if t_11 { 5 } else { 6 };"
+        },
+        {
+          "block": 5,
+          "statement": "return (t_12.clone(), t_16.clone());"
+        },
+        {
+          "block": 6,
+          "statement": "pc = 7;"
+        },
+        {
+          "block": 7,
+          "statement": "return (t_22.clone(), t_23.clone());"
+        }
+      ],
+      "actual_source_pin": {
+        "bytes": 5164,
+        "sha256": "448f1f70ed5177902257ab7aef4408cf11931c434a83d547a18b5cf81c91f456"
+      },
+      "physical_instruction_census": 25,
+      "checked_emitted_ssa_marker_count": 23,
+      "checked_entry_is_derived_from_exclusive_paths_not_serialized": true,
+      "all_emitted_block_statements_and_terminators_exact": true,
+      "source_only": true
+    },
+    "copied_controls": {
+      "entry": {
+        "rejected": true,
+        "changed_sha256": "03814e83bb2b5a9d62fff363edc107dc0a5faf730a753a473359e919d3bd7abb"
+      },
+      "jump_nil": {
+        "rejected": true,
+        "changed_sha256": "4b576631c898c88e15aa851f4d2c2cdcb38fd606e8136b71950b4aba56a94f4f"
+      },
+      "jump_present": {
+        "rejected": true,
+        "changed_sha256": "5dd90f77359da2ed4ae13d2f45bd8361b5f446d0873229844e1f916222db60ad"
+      },
+      "nil_receiver_producer": {
+        "rejected": true,
+        "changed_sha256": "016da779538c82820c0454ee19c8fcb18c20eeff7468325746052bcc6039cd72"
+      },
+      "nil_predicate": {
+        "rejected": true,
+        "changed_sha256": "b384c4a90420863ee3d90c7bb2585ec4970476eedd91aa926d64ffa5b4dc0a8a"
+      },
+      "map_producer": {
+        "rejected": true,
+        "changed_sha256": "29aed4a55d996e2d46fc40f21b3e92eefa6a877d3aca95cc66253d48c8bbec6e"
+      },
+      "key_producer": {
+        "rejected": true,
+        "changed_sha256": "9b76d8d5ed618450fa877c091c2920a964802774ff5ba773fa1d9daf2b8a0ced"
+      },
+      "absent_predicate": {
+        "rejected": true,
+        "changed_sha256": "c9042f1d66541c070b12bb441b4fd1d197587c15e7e2dacb574897d0792dab05"
+      },
+      "early_nil_false": {
+        "rejected": true,
+        "changed_sha256": "422f12cf38cf179cb08b42953ec8681115c99fdd482ed321cd6cc842e200e9c6"
+      },
+      "early_absent_false": {
+        "rejected": true,
+        "changed_sha256": "803b93425dc0f558faadb7ef7c9730168a8e726144fd95b08a2643e56b3e9bbe"
+      },
+      "fresh_key": {
+        "rejected": true,
+        "changed_sha256": "93453dd174fe8bdc97535b4e1029eddcb98355ca8b036a2901ce06a95c0e75cd"
+      },
+      "fresh_snapshot_bool": {
+        "rejected": true,
+        "changed_sha256": "b27f08e24f4228967ac604d9d4509921dd5f5b7b3f4604730cad31ad30942703"
+      }
+    },
+    "evidence": {
+      "physical_map": {
+        "absent_guard": 4,
+        "absent_return": 5,
+        "absent_targets": [
+          5,
+          6
+        ],
+        "caller_error_declaration_sha256": "e07afae4b09db3749b093cdb1cf0fec78c9da7f8c8b5885b41e552a5b5d031ec",
+        "caller_error_end": 698,
+        "caller_error_file": "internal/valuelog/valuelog.go",
+        "caller_error_file_sha256": "0091f02f4c45db6577f93d2efe62a249450dabe919f48d3cfcb7d17ce8e44552",
+        "caller_error_load": 4,
+        "caller_error_start": 639,
+        "caller_error_symbol": 8,
+        "cut_return": 7,
+        "element": 8,
+        "element_local": 9,
+        "fresh_error_box": 16,
+        "fresh_error_inputs": [
+          13,
+          14
+        ],
+        "fresh_error_keys": [
+          [
+            0
+          ],
+          [
+            1
+          ]
+        ],
+        "fresh_error_record": 15,
+        "key_value": 7,
+        "lookup": 4,
+        "map_field": 7,
+        "map_field_ordinal": 3,
+        "map_index": 10,
+        "map_value": 6,
+        "nil_guard": 1,
+        "nil_return": 2,
+        "nil_targets": [
+          2,
+          3
+        ],
+        "ok": 9,
+        "ok_local": 10
+      },
+      "physical_cut": {
+        "block": 7,
+        "declaration": {
+          "body_sha256": "0f92d3a536fe9be8ae0e23bd120df4672a256a75627cb34b0415fb8e8b1f08de",
+          "column": 16,
+          "declaration_sha256": "e7f7505222116f067f0eae62e2051671aae6ea1c010940829e57d414d33d134c",
+          "function": "ReadLeafFrameValuePtrSummary",
+          "generic": false,
+          "go_end": 17623,
+          "go_file": "internal/valuelog/vptr_summary.go",
+          "go_file_version": "go1.26.0",
+          "go_sha256": "912da1c1cfa8077cecf6336849b09ee5135d139a2703a0b446c2da3177396b04",
+          "go_signature": "func(ptr treedb.dev/engine/page.ValuePtr, verifyCRC bool, dst *treedb.dev/internal/valuelog.LeafFrameValuePtrSummary) (bool, error)",
+          "go_start": 12972,
+          "id": "go.method/v1:treedb.dev/internal/valuelog#File.ReadLeafFrameValuePtrSummary",
+          "line": 417,
+          "role": "method",
+          "status": "source_checked_unprobed"
+        },
+        "inputs": [
+          19,
+          20,
+          21
+        ],
+        "instance": 2,
+        "instruction": 5,
+        "method_value": 18,
+        "receiver_value": 17,
+        "results": [
+          22,
+          23
+        ],
+        "site": {
+          "call_sha256": "44c3d49df8ddd35437191bc551e0c550365cc8705565bfeab6045f6408e7daac",
+          "go_end": 12631,
+          "go_file": "internal/valuelog/vptr_summary.go",
+          "go_sha256": "912da1c1cfa8077cecf6336849b09ee5135d139a2703a0b446c2da3177396b04",
+          "go_start": 12580,
+          "invocation": "call",
+          "kind": "direct_method",
+          "owner": "go.method/v1:treedb.dev/internal/valuelog#Set.ReadLeafFrameValuePtrSummary",
+          "receiver": "*treedb.dev/internal/valuelog.File",
+          "selection": [
+            151
+          ],
+          "selection_indirect": true,
+          "target": "go.method/v1:treedb.dev/internal/valuelog#File.ReadLeafFrameValuePtrSummary",
+          "target_name": "ReadLeafFrameValuePtrSummary",
+          "target_package": "treedb.dev/internal/valuelog"
+        },
+        "symbol": 11
+      },
+      "formal_rows": [
+        {
+          "index": -1,
+          "name": "s",
+          "span": {
+            "go_end": 12297,
+            "go_start": 12296,
+            "known": true
+          },
+          "symbol": 2,
+          "type": "*treedb.dev/internal/valuelog.Set"
+        },
+        {
+          "index": 0,
+          "name": "ptr",
+          "span": {
+            "go_end": 12336,
+            "go_start": 12333,
+            "known": true
+          },
+          "symbol": 3,
+          "type": "treedb.dev/engine/page.ValuePtr"
+        },
+        {
+          "index": 1,
+          "name": "verifyCRC",
+          "span": {
+            "go_end": 12361,
+            "go_start": 12352,
+            "known": true
+          },
+          "symbol": 4,
+          "type": "bool"
+        },
+        {
+          "index": 2,
+          "name": "dst",
+          "span": {
+            "go_end": 12371,
+            "go_start": 12368,
+            "known": true
+          },
+          "symbol": 5,
+          "type": "*treedb.dev/internal/valuelog.LeafFrameValuePtrSummary"
+        }
+      ],
+      "fields": [
+        {
+          "direct_receiver": true,
+          "go_type": "map[uint32]*treedb.dev/internal/valuelog.File",
+          "name": "Files",
+          "ordinal": 3,
+          "parent": 6,
+          "place": 7,
+          "source_span": {
+            "go_end": 12477,
+            "go_start": 12470,
+            "known": true
+          }
+        },
+        {
+          "direct_receiver": false,
+          "go_type": "uint32",
+          "name": "FileID",
+          "ordinal": 2,
+          "parent": 8,
+          "place": 9,
+          "source_span": {
+            "go_end": 12488,
+            "go_start": 12478,
+            "known": true
+          }
+        },
+        {
+          "direct_receiver": false,
+          "go_type": "uint32",
+          "name": "FileID",
+          "ordinal": 2,
+          "parent": 12,
+          "place": 13,
+          "source_span": {
+            "go_end": 12549,
+            "go_start": 12539,
+            "known": true
+          }
+        }
+      ],
+      "returns": [
+        {
+          "block": 2,
+          "inputs": [
+            3,
+            4
+          ],
+          "span": {
+            "go_end": 12456,
+            "go_start": 12432,
+            "known": true
+          },
+          "use_result_slots": false
+        },
+        {
+          "block": 5,
+          "inputs": [
+            12,
+            16
+          ],
+          "span": {
+            "go_end": 12568,
+            "go_start": 12502,
+            "known": true
+          },
+          "use_result_slots": false
+        },
+        {
+          "block": 7,
+          "inputs": [
+            22,
+            23
+          ],
+          "span": {
+            "go_end": 12631,
+            "go_start": 12573,
+            "known": true
+          },
+          "use_result_slots": false
+        }
+      ],
+      "counts": {
+        "blocks": 7,
+        "instructions": 25,
+        "operations": {
+          "box": 1,
+          "call": 1,
+          "composite": 1,
+          "const": 3,
+          "declare": 2,
+          "is_nil": 1,
+          "load": 11,
+          "map_lookup": 1,
+          "method_ref": 1,
+          "store": 2,
+          "unary": 1
+        },
+        "places": 17,
+        "type_rows": 557,
+        "values": 23
+      },
+      "runtime_map": {
+        "actual_emitted_jumps": [
+          [
+            3,
+            4
+          ],
+          [
+            6,
+            7
+          ]
+        ],
+        "exact_call": [
+          7,
+          5
+        ],
+        "operations": {
+          "box": 1,
+          "call": 1,
+          "composite": 1,
+          "const": 3,
+          "declare": 2,
+          "is_nil": 1,
+          "load": 11,
+          "map_lookup": 1,
+          "method_ref": 1,
+          "store": 2,
+          "unary": 1
+        },
+        "ordered_absent_targets": [
+          5,
+          6
+        ],
+        "ordered_nil_targets": [
+          2,
+          3
+        ]
+      }
+    },
+    "source_only_execution": true,
+    "no_original_compiler_native_Rust_replay": true,
+    "scope": "Exact retained public selected-map body grammar and actual checked exclusive role receipt. Entry derived from prior path proof and exhaustive roles; not independently serialized Entry ID or general IR-to-Rust equivalence.",
+    "reproduction": "Import verify-emitted-set-body.js; pass exact set/set.rs text, parsed set/set-fragment.json, this evidence object, the actual_source_pin and a SHA-256 UTF-8 function to verifyRetainedSet and copiedProducerControls. Compare actual and copied_controls to this receipt. No compiler, native, or Rust execution."
+  }
+}
