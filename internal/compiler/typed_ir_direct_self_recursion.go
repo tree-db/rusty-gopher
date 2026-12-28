@@ -142,6 +142,10 @@ func prepareTypedIRSelfRecursion(p *IRProgram,bindings *typedIRInstanceBindings,
  // object/constant/operator or direct helper call and sampled IR tree.
  // A same-span copied root cannot retain authority from type alone.
  argBudget:=256
+ // Go evaluates actual calls in lexical source evaluation order. The
+ // same monotone physical call census spans sibling arguments and all
+ // nested argument subtrees, after their own argument calls.
+ lastHelperCall:=-1
  var proveArg func(ast.Expr,IRValueID,int,int)bool
  proveArg=func(expr ast.Expr,v IRValueID,before,depth int)bool{
   argBudget--;if argBudget<0||depth>8||v==0||int(v)>=len(f.Values){return false}
@@ -179,6 +183,8 @@ func prepareTypedIRSelfRecursion(p *IRProgram,bindings *typedIRInstanceBindings,
     src,ok:=producers[in.Inputs[j]];if !ok||src.index<=last||!proveArg(arg,in.Inputs[j],q.index,depth+1){return false}
     last=src.index
    }
+   if q.index<=lastHelperCall{return false}
+   lastHelperCall=q.index
    return true
   }
   return false
