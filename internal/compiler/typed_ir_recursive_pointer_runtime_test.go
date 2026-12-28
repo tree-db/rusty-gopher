@@ -89,8 +89,30 @@ func typedIRRecursivePointerFreshPhysical(t *testing.T,p *IRProgram){
    return row.Kind==IRPlaceDeref&&row.Parent==0&&row.Base!=0&&row.Span==p.SpanNode(n)&&value(fn,defs,row.Base,n.X,block,at.row)
   case *ast.CallExpr:
    callee,ok:=ast.Unparen(n.Fun).(*ast.Ident)
-   return ok&&info.Uses[callee]==object(pop.Symbol)&&at.op.Op==IRCall&&at.op.Symbol==pop.Symbol&&at.op.Callee==0&&
-    len(n.Args)==1&&len(at.op.Inputs)==1&&value(fn,defs,at.op.Inputs[0],n.Args[0],block,at.row)
+   if !ok||info.Uses[callee]!=object(pop.Symbol)||at.op.Op!=IRCall||at.op.Symbol!=pop.Symbol||at.op.Callee!=0||
+    len(n.Args)!=1||len(at.op.Inputs)!=1{return false}
+   arg:=n.Args[0];actual:=at.op.Inputs[0]
+   if value(fn,defs,actual,arg,block,at.row){return true}
+   // Lowering samples an implicit named-to-unnamed pointer conversion
+   // at the call span, not the identifier span. Join the actual checked
+   // formal and original ordered sampled argument independently.
+   cv:=defs[actual]
+   sig,sigOK:=info.TypeOf(n.Fun).(*types.Signature)
+   typeOfValue:=func(id IRValueID)types.Type{
+    if id==0||int(id)>=len(fn.Values){return nil};ty:=fn.Values[id].Type
+    if ty==0||int(ty)>=len(p.Types){return nil};return p.Types[ty].Go
+   }
+   if !sigOK||sig.Params().Len()!=1||len(pop.Params)!=1||cv.block!=block||cv.row>=at.row||
+    cv.op.Op!=IRConvert||cv.op.Span!=p.SpanNode(n)||len(cv.op.Results)!=1||cv.op.Results[0]!=actual||
+    len(cv.op.Inputs)!=1||len(cv.op.Places)!=0||cv.op.Symbol!=0||cv.op.Callee!=0{return false}
+   original:=info.TypeOf(arg);formal:=sig.Params().At(0).Type()
+   incoming,outgoing:=typeOfValue(cv.op.Inputs[0]),typeOfValue(actual)
+   if original==nil||formal==nil||incoming==nil||outgoing==nil||!types.AssignableTo(original,formal)||
+    !types.Identical(incoming,original)||!types.Identical(outgoing,formal)||
+    object(pop.Params[0])!=sig.Params().At(0){return false}
+   pa,aok:=types.Unalias(original).Underlying().(*types.Pointer)
+   pb,bok:=types.Unalias(formal).Underlying().(*types.Pointer)
+   return aok&&bok&&types.Identical(pa.Elem(),pb.Elem())&&value(fn,defs,cv.op.Inputs[0],arg,block,cv.row)
   }
   return false
  }
