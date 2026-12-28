@@ -1,6 +1,7 @@
 package compiler
 
 import(
+ "bytes"
  "encoding/json"
  "go/ast"
  "go/types"
@@ -169,4 +170,126 @@ func TestTypedIRArchiveReadOnlyScalarPhysicalControls(t *testing.T){
  if final,e:=prove();e!=nil||final==nil{t.Fatal("restored actual read-only scalar receipt",e)}
  frag,e:=typedIREmitFocusedRootObservationFragment(nil,nil,nil,nil,p,binding,f,plan,nil,nil,nil,nil,&typedIRArchiveFocusBudget{})
  if frag!=nil||e==nil||!strings.Contains(e.Error(),"different exact receiverless report-only private root"){t.Fatal("direct private emitter acquired scalar authority",frag,e)}
+}
+
+// Exercise the exact real private scalar renderer after all source and
+// physical entry guards passed. The source fixture contains the caller
+// marker in its *function identifier*, not a caller-error parameter.
+func TestTypedIRArchiveReadOnlyScalarFragmentIdentifierAndStaleProof(t *testing.T){
+ if runtime.Version()!="go1.26.3"||runtime.GOOS!="linux"||runtime.GOARCH!="amd64"{t.Skip("requires pinned Linux checked source")}
+ archiveTestProfile(t)
+ const name="Probe_g_observed_caller_error"
+ dir,e:=filepath.EvalSymlinks(t.TempDir());if e!=nil{t.Fatal(e)}
+ if e=os.Mkdir(filepath.Join(dir,"base"),0700);e!=nil{t.Fatal(e)}
+ source:=`package main
+import "example.test/base"
+const Toll=6
+func Probe_g_observed_caller_error(n uint16)bool{
+ if base.High<=0{return false}
+ widened:=int64(n)+int64(Toll)
+ return widened>base.High
+}
+func main(){_ = Probe_g_observed_caller_error(4)}
+`
+ for path,data:=range map[string]string{"go.mod":"module example.test\n\ngo 1.26\n","main.go":source,"base/base.go":typedIRReadOnlyScalarBase}{
+  if e=os.WriteFile(filepath.Join(dir,path),[]byte(data),0600);e!=nil{t.Fatal(e)}
+ }
+ // Use the ordinary actual loaded Go/typechecked packages; do not
+ // manufacture any source declaration/call/variable receipt.
+ ordinary,e:=loadTypedIR(dir,".","omit");if e!=nil||ordinary==nil{t.Fatal("missing actual neutral checked source",e)}
+ l:=&typedIRLoader{c:ordinary.Compiler,sizes:ordinary.GoSizes}
+ rows:=map[string]typedIRSelectedListPackage{}
+ entries:=map[string]*typedIRArchiveDiagnosticSourcePackage{}
+ physical:=map[string]map[*ast.File]typedIRArchiveDiagnosticPhysicalFile{}
+ hashes:=map[*ast.File]string{}
+ var root *typedIRArchiveFocusDecl
+ for _,file:=range ordinary.Files[1:]{
+  owner:=ordinary.SourcePackage(file.Package)
+  if owner==nil||owner.State!=2||file.AST==nil||len(file.Source)==0{continue}
+  if physical[owner.ImportPath]==nil{
+   physical[owner.ImportPath]=map[*ast.File]typedIRArchiveDiagnosticPhysicalFile{}
+   entries[owner.ImportPath]=&typedIRArchiveDiagnosticSourcePackage{Package:owner.ImportPath,Status:"source_typechecked"}
+  }
+  raw:=typedIRArchiveDiagnosticPhysicalFile{logical:file.Path,raw:file.Source}
+  sha:=externalSHA(file.Source)
+  physical[owner.ImportPath][file.AST]=raw;hashes[file.AST]=sha
+  item:=entries[owner.ImportPath]
+  item.Sources=append(item.Sources,typedIRArchiveDiagnosticSourceFile{GoFile:file.Path,SHA256:sha,Bytes:len(file.Source)})
+  for _,node:=range file.AST.Decls{
+   d,ok:=node.(*ast.FuncDecl);if !ok{continue}
+   row,err:=typedIRArchiveDiagnosticSourceDeclarationFor(l,owner,file.AST,raw,d,"example.test")
+   if err!=nil{t.Fatal("actual neutral checked source declaration",err)}
+   item.Declarations=append(item.Declarations,row)
+   if d.Name.Name==name{
+    origin,ok:=owner.Info.Defs[d.Name].(*types.Func)
+    if !ok||root!=nil{t.Fatal("different exact neutral root declaration")}
+    root=&typedIRArchiveFocusDecl{owner:owner,file:file.AST,decl:d,origin:origin,raw:raw,fileSHA:sha,row:row}
+   }
+  }
+ }
+ if root==nil||root.row.ID!="go.func/v1:example.test#"+name{t.Fatal("missing exact real marked scalar root",root)}
+ // Use the actual explicit private observation route first, including
+ // its real marker-bearing source fragment. No copied request flags.
+ focus:=typedIRArchiveDiagnosticFocusCalls(l,rows,entries,physical,hashes,"example.test",root.row.ID,false,false,nil,
+  typedIRArchiveFocusRoute{RootObservation:true,RootCutFragment:true})
+ if focus==nil||!focus.RootCutsOnly||!focus.CompleteRootCutCensus||focus.Status!="complete_root_cut_census"||
+  !focus.RootObservationRequested||!focus.RootObservationFragmentRequested||len(focus.Bodies)!=1||focus.Bodies[0]!=root.row||
+  len(focus.CutDeclarations)!=0||len(focus.Sites)!=2||focus.RootObservation==nil||
+  focus.RootObservation.Status!="local_ir_observed"||focus.RootObservation.Fragment==nil||
+  focus.RootObservation.Fragment.Status!="fragment_rendered"||focus.RootObservation.Fragment.Receipt==nil{
+  t.Fatal("actual marked scalar source/IR/fragment census",focus)
+ }
+ cuts:=map[string]*typedIRArchiveFocusDecl{}
+ plan,e:=typedIRArchiveFocusRootObservationSource(l,rows,entries,physical,root,focus,cuts,&typedIRArchiveFocusBudget{})
+ if e!=nil||plan==nil||plan.readOnlyScalar==nil{t.Fatal("actual checked scalar source plan",e)}
+ // Fresh private one-body IR shell as in the real archive diagnostic.
+ width:=l.sizes.Sizeof(types.Typ[types.Int])*8
+ p:=&IRProgram{Compiler:l.c,Packages:make([]IRPackage,2),Files:make([]IRFile,1),Types:make([]IRType,1),
+  Symbols:make([]IRSymbol,1),IntBits:int(width),GoSizes:l.sizes,StockPaths:map[string]bool{},
+  packageIDs:map[*types.Package]IRPackageID{root.owner.Type:1},fileIDs:map[*ast.File]IRFileID{},
+  symbolIDs:map[types.Object]IRSymbolID{},funcBySymbol:map[IRSymbolID]*IRFunction{}}
+ p.Packages[1]=IRPackage{ID:1,Path:root.owner.ImportPath,Name:root.owner.Name,Source:root.owner,
+  InitOrder:append([]*types.Initializer(nil),root.owner.Info.InitOrder...)}
+ p.fileIDs[root.file]=1
+ p.Files=append(p.Files,IRFile{ID:1,Package:1,Path:root.raw.logical,
+  Physical:l.c.fs.PositionFor(root.file.Pos(),false).Filename,Source:bytes.Clone(root.raw.raw),AST:root.file})
+ p.Packages[1].Files=[]IRFileID{1}
+ scope:=&typedIRArchiveFocusLocalScope{program:p,root:root,rootObservation:plan}
+ graph,e:=buildTypedIRInstanceGraphWithFocusedLocal([]*Package{root.owner},[]typedIRRoot{{Func:root.origin}},nil,nil,nil,nil,scope)
+ if e!=nil||graph==nil||!plan.matchesGraph(graph,root){t.Fatal("actual checked neutral private graph",e)}
+ b,e:=newTypedIRInstanceBindings(p,graph);if e!=nil{t.Fatal(e)}
+ if e=b.AddConcreteBodies();e!=nil{t.Fatal(e)}
+ scratch:=&typedIRBodyDiagnosticScratch{p:p,b:b,focusedExtent:scope}
+ measured,e:=scratch.probe(root.origin)
+ if e!=nil{t.Fatal("actual neutral private lowering",e)}
+ if measured.failure!=nil||measured.stage!="local_ir_checked"||len(p.Functions)!=1||
+  measured.function!=p.Functions[0]||measured.bindings!=b{t.Fatal("actual locally verified neutral frame",measured.failure)}
+ f:=measured.function
+ proof,e:=plan.verifiedIR(p,b,f,&typedIRArchiveFocusBudget{})
+ if e!=nil||proof==nil||proof.ReadOnlyScalar==nil||len(proof.ReadOnlyScalar.ScalarReads)!=2{t.Fatal("actual checked neutral scalar IR",e)}
+ emit:=func(r *typedIRArchiveRootObservationIRReport)(*typedIRFocusedRootObservationFragmentReceipt,error){
+  return typedIREmitFocusedReadOnlyScalarFragment(l,rows,entries,physical,p,b,f,plan,focus,cuts,r,&typedIRArchiveFocusBudget{})
+ }
+ good,e:=emit(proof)
+ if e!=nil||good==nil||!strings.Contains(good.RustSymbol,typedIRRootObservationCallerError)||
+  !strings.Contains(good.Rust,"pub fn "+good.RustSymbol+"<Cut:")||good.CallerErrorParameter!=""||good.CallerErrorLoads!=0||
+  len(good.ScalarMethods)!=1||good.ScalarMethods[0].Calls!=2||
+  good.Rust!=focus.RootObservation.Fragment.Receipt.Rust||good.CutTraitRust!=focus.RootObservation.Fragment.Receipt.CutTraitRust{
+  t.Fatal("valid marked scalar root did not emit exactly",e,good)
+ }
+ // Keep the real source, graph, frame, ordinary verified IR and all
+ // entry guards unchanged. Only a copied receipt coordinate is stale.
+ forged:=*proof;scalar:=*proof.ReadOnlyScalar
+ scalar.ScalarReads=append([]typedIRRootCutImportedScalarReceipt(nil),proof.ReadOnlyScalar.ScalarReads...)
+ scalar.ScalarReads[1].Instruction=scalar.ScalarReads[0].Instruction
+ if scalar.ScalarReads[1].Instruction==proof.ReadOnlyScalar.ScalarReads[1].Instruction{t.Fatal("missing distinct actual stale coordinate control")}
+ forged.ReadOnlyScalar=&scalar
+ bad,e:=emit(&forged)
+ if bad!=nil||e==nil||e.Error()!="unproved private read-only scalar fragment: different reauthenticated complete physical scalar proof"{
+  t.Fatal("copied scalar proof did not reach exact independent emitter refusal",bad,e)
+ }
+ restored,e:=emit(proof)
+ if e!=nil||restored==nil||restored.Rust!=good.Rust||restored.CutTraitRust!=good.CutTraitRust{
+  t.Fatal("unchanged real scalar proof did not restore exact source",e)
+ }
 }

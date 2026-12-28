@@ -122,7 +122,7 @@ func typedIREmitFocusedReadOnlyScalarFragment(l *typedIRLoader,rows map[string]t
  traitCode,e:=typedIRRustCodeOnly(trait.String());if e!=nil{return nil,e}
  if !cap.parameterAdded||len(cap.seen)!=len(cap.sites)||len(p.Types)!=typeCount||len(raw)==0||len(raw)>128<<10||trait.Len()>16<<10||
   !strings.HasPrefix(raw,"pub fn "+symbol+"<Cut: crate::go_root_observation_abi::RootCuts>(")||
-  strings.Contains(code,typedIRRootObservationCallerError)||strings.Count(code,"Cut::")!=len(cap.sites){return fail("different complete ordinary scalar renderer/per-site census")}
+  regexp.MustCompile(`(?:^|[^\p{L}\p{N}\p{M}_])`+regexp.QuoteMeta(typedIRRootObservationCallerError)+`(?:[^\p{L}\p{N}\p{M}_]|$)`).MatchString(code)||strings.Count(code,"Cut::")!=len(cap.sites){return fail("different complete ordinary scalar renderer/per-site census")}
  for _,item:=range methods{if strings.Count(code,"Cut::"+item.RustName+"(")!=item.Calls||strings.Count(traitCode,"fn "+item.RustName+"(")!=1{return fail("different repeated caller scalar ABI occurrence roster")}}
  required:=map[string]bool{}
  for _,m:=range regexp.MustCompile(`crate::([a-zA-Z_][a-zA-Z0-9_]*)::`).FindAllStringSubmatch(code+traitCode,-1){
