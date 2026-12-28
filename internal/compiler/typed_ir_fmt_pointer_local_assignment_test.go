@@ -168,6 +168,7 @@ func main(){
  _=nilPointer
  other:=&Duo[string,int]{First:spare,Last:9}
  _=other
+ first="reassigned"
  p:=&Duo[string,int]{First:first,Last:7}
  fmt.Println(p)
 }
@@ -177,7 +178,7 @@ func main(){
     if e!=nil||q==nil||stock==nil||!stock.matches(p,q)||verifyTypedIR(p)!=nil{t.Fatal("actual generic nonempty pointer local source",e)}
     f:=readableStraightActualFunction(t,p,"main")
     info:=p.SourcePackage(f.Package).Info
-    var slot,other,nilSlot,spareSlot IRSymbolID
+    var slot,other,nilSlot,spareSlot,firstSlot IRSymbolID
     for _,id:=range f.Locals{
         row:=p.Symbols[id]
         switch row.Name{
@@ -185,9 +186,10 @@ func main(){
         case "other":other=id
         case "nilPointer":nilSlot=id
         case "spare":spareSlot=id
+        case "first":firstSlot=id
         }
     }
-    if slot==0||other==0||nilSlot==0||spareSlot==0||p.Symbols[slot].Type!=p.Symbols[other].Type||p.Symbols[slot].Type!=p.Symbols[nilSlot].Type{
+    if slot==0||other==0||nilSlot==0||spareSlot==0||firstSlot==0||p.Symbols[slot].Type!=p.Symbols[other].Type||p.Symbols[slot].Type!=p.Symbols[nilSlot].Type{
         t.Fatal("missing actual distinct canonical instantiated local slots")
     }
     var formatArg *ast.Ident
@@ -252,8 +254,41 @@ func main(){
     reject("same-type alternate pointer local slot",func(){targetPlace.Symbol=other},func(){targetPlace.Symbol=slot})
     initial:=store.Inputs[0]
     reject("same-type actual nil pointer store",func(){store.Inputs[0]=nilValue},func(){store.Inputs[0]=initial})
+    // Preserve the exact canonical load ID, span and whole local
+    // place, but move it before the last source reassignment. This is
+    // a valid ordinary SSA frame (the earlier initialized local still
+    // exists), yet the source field must observe the later Store.
+    var selectedBlock *IRBlock
+    lastStoreRow,fieldRow:=-1,-1
+    for bi:=range f.Blocks[1:]{
+        block:=&f.Blocks[bi+1]
+        priorStore:=-1
+        for j,op:=range block.Instrs{
+            if op.Op==IRStore&&len(op.Places)==1&&f.Places[op.Places[0]].Symbol==firstSlot{priorStore=j}
+            if op.Op==IRLoad&&len(op.Results)==1&&op.Results[0]==allocation.Inputs[0]{
+                if selectedBlock!=nil||priorStore<0||j<=priorStore||len(op.Places)!=1||
+                    f.Places[op.Places[0]].Symbol!=firstSlot{t.Fatal("different actual reassigned field sample")}
+                selectedBlock=block;lastStoreRow=priorStore;fieldRow=j
+            }
+        }
+    }
+    if selectedBlock==nil||lastStoreRow<0||fieldRow<=lastStoreRow{t.Fatal("missing actual reassignment before pointer literal")}
+    originalRows:=append([]IRInstr(nil),selectedBlock.Instrs...)
+    moved:=append([]IRInstr(nil),originalRows...)
+    copy(moved[lastStoreRow+1:fieldRow+1],moved[lastStoreRow:fieldRow])
+    moved[lastStoreRow]=originalRows[fieldRow]
+    reject("same exact field Load moved before checked reassignment",func(){selectedBlock.Instrs=moved},func(){selectedBlock.Instrs=originalRows})
     if e=emitTypedIR(p,q);e!=nil{t.Fatal("actual generic nonempty local pointer source emission",e)}
     typedIRNumericProductionParityExactSourceFirst(t,"example.test/nonempty-generic-local-pointer",func(*testing.T)string{return source},"duo\n","spare\n")
+    for _,adjacent:=range []string{
+        strings.Replace(source," first=\"reassigned\""," alias:=&first; *alias=\"reassigned\"",1),
+        strings.Replace(strings.Replace(source,"func main(){","var first string\nfunc main(){",1)," first,spare:=\"first\",\"spare\""," first=\"first\"; spare:=\"spare\"",1),
+    }{
+        fresh:=readableStraightActualSource(t,adjacent)
+        next,_,err:=typedIRErrorsJoinPrepareOrdinary(fresh)
+        if err==nil&&next!=nil{err=emitTypedIR(fresh,next)}
+        if err==nil{t.Fatal("unproved adjacent aliased or global scalar field acquired pointer allocation authority")}
+    }
     // The old deliberately unsupported nonempty fixture now uses the
     // exact same checked source; it must pass actual parity, not be
     // silently removed. Existing empty/new and nil/escape controls stay.

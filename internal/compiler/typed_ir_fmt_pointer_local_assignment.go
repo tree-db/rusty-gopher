@@ -163,6 +163,121 @@ func(d *typedIRFmtDomain) checkedPointerLocalAssignment(value IRValueID,slot IRS
             len(op.FieldPath)==0&&op.Token==token.ILLEGAL&&op.Constant==nil&&op.Index==0&&op.BoundMask==0&&
             !op.Spread&&!op.Ellipsis&&len(op.CompositeKeys)==0&&len(op.SelectCases)==0&&!op.SelectDefault
     }
+    // A variable field sample is only a private whole scalar local
+    // whose checked assignments have a complete physical write census.
+    // Source spans alone do not establish what value a moved Load
+    // observes. Rejoin each source assignment and its precise relative
+    // position in the same actual block. No address/capture/global
+    // authority (including calls that could mutate such storage).
+    checkedVariableChronology:=func(variable *types.Var,actualSlot IRSymbolID,sample point,sampleSpan IRSpan)bool{
+        if variable==nil||variable.Pkg()!=owner.Type||variable.Parent()==owner.Type.Scope()||
+            !d.locals[actualSlot]||d.escaped[actualSlot]||f.Receiver==actualSlot{return false}
+        locals:=0
+        for group,ids:=range [][]IRSymbolID{f.Locals,f.Params,f.Results,f.Captures,f.CapturedCells}{
+            for _,id:=range ids{
+                if id==0||int(id)>=len(p.Symbols){return false}
+                if p.Symbols[id].Object==variable{
+                    if group!=0||id!=actualSlot{return false}
+                    locals++
+                }
+            }
+        }
+        if locals!=1{return false}
+        type write struct{stmt,lhs IRSpan;define bool}
+        var writes []write
+        ids:=map[IRSpan]bool{}
+        bad:=false;definitions:=0
+        identOf:=func(e ast.Expr)*ast.Ident{
+            if e==nil{return nil}
+            id,ok:=ast.Unparen(e).(*ast.Ident)
+            if ok&&info.ObjectOf(id)==variable{return id};return nil
+        }
+        ast.Inspect(f.Body,func(n ast.Node)bool{
+            if n==nil||bad{return false}
+            if id,ok:=n.(*ast.Ident);ok&&info.ObjectOf(id)==variable{
+                span:=p.SpanNode(id)
+                if span.File!=f.File||span.End<=span.Start||ids[span]{bad=true;return false}
+                ids[span]=true
+            }
+            switch x:=n.(type){
+            case *ast.UnaryExpr:
+                if x.Op==token.AND&&identOf(x.X)!=nil{bad=true;return false}
+            case *ast.IncDecStmt:
+                if identOf(x.X)!=nil{bad=true;return false}
+            case *ast.RangeStmt:
+                if identOf(x.Key)!=nil||identOf(x.Value)!=nil{bad=true;return false}
+            case *ast.ValueSpec:
+                for _,id:=range x.Names{if info.Defs[id]==variable{bad=true;return false}}
+            case *ast.AssignStmt:
+                for _,left:=range x.Lhs{
+                    id:=identOf(left);if id==nil{continue}
+                    if len(x.Lhs)!=len(x.Rhs)||x.Tok!=token.DEFINE&&x.Tok!=token.ASSIGN{bad=true;return false}
+                    define:=info.Defs[id]==variable
+                    if define{
+                        if x.Tok!=token.DEFINE{bad=true;return false}
+                        definitions++
+                    }else if info.Uses[id]!=variable{bad=true;return false}
+                    stmt,lhs:=p.SpanNode(x),p.SpanNode(id)
+                    if stmt.File!=f.File||stmt.End<=stmt.Start||lhs.File!=stmt.File||
+                        lhs.Start<stmt.Start||lhs.End>stmt.End||lhs.End<=lhs.Start||
+                        (len(writes)>0&&writes[len(writes)-1].stmt.End>stmt.Start){bad=true;return false}
+                    if !(stmt.End<=sampleSpan.Start||stmt.Start>=sampleSpan.End){bad=true;return false}
+                    writes=append(writes,write{stmt,lhs,define})
+                }
+            }
+            return true
+        })
+        if bad||definitions!=1||len(writes)==0||len(writes)>64||!ids[sampleSpan]{return false}
+        rowByLHS:=map[IRSpan]int{}
+        for i,w:=range writes{rowByLHS[w.lhs]=i+1}
+        physicalPlaces:=map[IRPlaceID]IRSpan{}
+        spans:=map[IRSpan]bool{}
+        sym:=p.Symbols[actualSlot]
+        for pi,place:=range f.Places[1:]{
+            if place.Symbol!=0&&int(place.Symbol)<len(p.Symbols)&&p.Symbols[place.Symbol].Object==variable&&place.Symbol!=actualSlot{return false}
+            if place.Symbol!=actualSlot{continue}
+            if place.ID!=IRPlaceID(pi+1)||place.Kind!=IRPlaceSymbol||place.Type!=sym.Type||
+                place.Parent!=0||place.Base!=0||place.Index!=0||len(place.Field)!=0||!ids[place.Span]||spans[place.Span]{return false}
+            physicalPlaces[place.ID]=place.Span;spans[place.Span]=true
+        }
+        if !spans[sampleSpan]{return false}
+        for _,place:=range f.Places[1:]{if _,ok:=physicalPlaces[place.Parent];ok{return false}}
+        // Store coordinates are exact, unique and source-ordered; a
+        // checked short declaration additionally owns its one Declare.
+        // All source writes in this bounded profile must occur in the
+        // same physical block as this particular field sample.
+        seen:=make([]bool,len(writes))
+        declaration:=-1;lastWrite:=-1;previousSource:=0
+        for _,block:=range f.Blocks[1:]{for j,op:=range block.Instrs{
+            if op.Symbol==actualSlot{
+                if op.Op!=IRDeclare||!plain(op)||op.Type!=sym.Type||len(op.Inputs)!=0||len(op.Results)!=0||
+                    len(op.Places)!=0||declaration>=0||block.ID!=sample.block||op.Span!=writes[0].stmt||
+                    !writes[0].define||j>=sample.row{return false}
+                declaration=j
+            }
+            for _,placeID:=range op.Places{
+                lhs,ok:=physicalPlaces[placeID];if !ok{continue}
+                switch op.Op{
+                case IRLoad:
+                    if rowByLHS[lhs]!=0{return false}
+                case IRStore:
+                    i:=rowByLHS[lhs]
+                    if i==0||seen[i-1]||i<=previousSource||block.ID!=sample.block||
+                        op.Span!=writes[i-1].stmt||!plain(op)||op.Symbol!=0||op.Type!=0||
+                        len(op.Places)!=1||len(op.Inputs)!=1||len(op.Results)!=0||
+                        op.Inputs[0]==0||int(op.Inputs[0])>=len(f.Values)||
+                        f.Values[op.Inputs[0]].Type!=sym.Type||
+                        j<=lastWrite||declaration<0||j<=declaration||
+                        (j<sample.row)!=(writes[i-1].stmt.End<=sampleSpan.Start){return false}
+                    seen[i-1]=true;previousSource=i;lastWrite=j
+                default:return false
+                }
+            }
+        }}
+        if declaration<0{return false}
+        for _,yes:=range seen{if !yes{return false}}
+        return true
+    }
     checkedField:=func(id IRValueID,w sourceField,before point,last int)(int,bool){
         fail:=func()(int,bool){return 0,false}
         if id==0||int(id)>=len(f.Values)||d.uses[id]!=1{return fail()}
@@ -204,6 +319,7 @@ func(d *typedIRFmtDomain) checkedPointerLocalAssignment(value IRValueID,slot IRS
         if sy.ID!=actualSlot||sy.Object!=variable||sy.Kind!=IRSymbolVar||sy.Global!=global||sy.External||sy.Package!=f.Package||sy.Type!=op.Type||
             place.ID!=pl||place.Kind!=IRPlaceSymbol||place.Symbol!=actualSlot||place.Type!=sy.Type||place.Parent!=0||place.Base!=0||
             place.Index!=0||len(place.Field)!=0||place.Span!=span{return fail()}
+        if !checkedVariableChronology(variable,actualSlot,pt,span){return fail()}
         return lastRow,true
     }
     checkedProducer:=func(id IRValueID,w sourceWrite,at point)bool{
