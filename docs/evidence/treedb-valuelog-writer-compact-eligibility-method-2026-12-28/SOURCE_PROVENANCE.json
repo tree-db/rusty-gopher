@@ -1,0 +1,1120 @@
+{
+  "schema": "rg-original-writer-compact-eligibility-method-source-provenance/v1",
+  "source_commit": "2981ed978647a4c197912596e2581eec663cd9fd",
+  "source_only": true,
+  "scope": "Actual unchanged method's source/IR and ordinary Rust private fragment, not full Writer or SDK File layout. Runtime not implied by source receipt.",
+  "source": {
+    "file": "internal/valuelog/writer.go",
+    "bytes": 111030,
+    "git_blob": "5eca591bef595c7b51cc036c4098090637f4f90e",
+    "sha256": "685bc2c11ae6168b402a91cf0b4c642ee5eb4bdb5a1a2540c920d5de56e65109",
+    "declaration": {
+      "span": [
+        9770,
+        9930
+      ],
+      "sha256": "19b52f5670a77eec38df3ff361d71701dd8686a031eecdc4d95f70d0baafc3fe",
+      "body_sha256": "75c4ae3d855040dbc327d4609ddaefe36525678bfec090df49d5d730787aeb6f"
+    }
+  },
+  "local_ir": {
+    "pr": 2221,
+    "head": "69c1f59e",
+    "canonical_bytes": 11557,
+    "canonical_sha256": "896f7fbd9ce40d20325614399094e9bd9b905a0ec4f3310eaad7b6e32491e39d",
+    "blocks": 7,
+    "operations": 19,
+    "values": 15,
+    "places": 12,
+    "type_rows": 694
+  },
+  "historical_emission": {
+    "pr": 2238,
+    "head": "7b0b4a3f421a6f38ee275af9d45fedef9a56eb02",
+    "dedicated_job": 161839594599,
+    "artifact_id": 18064550458,
+    "zip": {
+      "bytes": 1450979,
+      "sha256": "a27cb685fc1bc027773eab4aabb9a4d7aa3dc2aa40a43394d46ec5af1bfefeec"
+    },
+    "result_sha256": "c3ccc4e21e2caaa991fd3fc34a359d303dea6728ffa9b0724eb99e6024a6dd12",
+    "diagnostics": {
+      "bytes": 9989734,
+      "sha256": "e48c95eae6c6c9d4c9126fc33748a110cc435ee89a3737e3f5121002fce744fb"
+    },
+    "outcome": "historical strict witness failed: different exact original emitted bool ABI; canonical zero params omitted, not an empty array. Raw diagnostics retained actual fragment_rendered. Historical failure not rewritten."
+  },
+  "artifact_only_reauthentication": {
+    "pr": 2242,
+    "head": "fb834ef2a1b2da5d0910fa67419cae2417ce3ab9",
+    "tree": "e3b442ea4bc9af3f783605f86941ae72dad7c27d",
+    "dedicated_job": 161846194189,
+    "dedicated_finished": "2026-12-28T15:50:14.237Z",
+    "artifact_id": 18064267007,
+    "zip": {
+      "bytes": 17009,
+      "sha256": "8ef7ae53e95c79c232d1034294d9d9e86e6034971a724096149e253d0bc4219e"
+    },
+    "result": {
+      "bytes": 5661,
+      "sha256": "f3cc2eeaf9285b9b61c75aa96ef6b79de2ba72750f03c40da9a7013ea1ca985b"
+    },
+    "public_bundle": {
+      "chunks": 26,
+      "bytes": 78079,
+      "sha256": "6404fd6b488704df0e9f5a9f3cefaa6efaddc090338ef4883553ef72d8330ddd"
+    },
+    "source_controls": 3,
+    "physical_controls": 4,
+    "emitted_controls": 4,
+    "provided_params_controls": 3,
+    "all_controls_passed": true,
+    "compiler_replayed": false,
+    "native_executed": false,
+    "rust_built_or_executed": false,
+    "raw_zip_preserved": false,
+    "normal": {
+      "core_a_job": 161846195646,
+      "core_a_tests": 1151,
+      "core_a_skips": 0,
+      "core_a_finished": "2026-12-28T15:56:40.2125838Z",
+      "aggregate_job": 161853693234,
+      "checks_success": 5,
+      "checks_skipped": 7,
+      "core_a_root_summary": "1151 Go test roots passed; 0 skipped"
+    }
+  },
+  "qualified_asymmetric_neutral": {
+    "pr": 2239,
+    "head": "7d894c429ef3ba87f00da11626933cbe281ad4c2",
+    "tree": "02d369f2dfc11fd10939360e4c99ce3b32402a8e",
+    "core_a_job": 161839744866,
+    "core_a_tests": 1151,
+    "core_a_finished": "2026-12-28T15:48:06.1357624Z",
+    "checks_success": 9,
+    "checks_skipped": 141,
+    "rows": 17,
+    "ordered_direct_argument_bytes": true,
+    "scope": "Distinct neutral native and Rust D/R, no original Writer execution.",
+    "core_a_skips": 0,
+    "core_a_root_summary": "1151 Go test roots passed; 0 skipped"
+  },
+  "files": {
+    "go_callable.rs": {
+      "bytes": 4908,
+      "sha256": "c762a4579af4355b5392d1b4ba2e1aa5988bc5bfdd454cc69955a17d41544a90"
+    },
+    "go_memory.rs": {
+      "bytes": 29410,
+      "sha256": "5257aadd85c53147559d9b7577afa280a0b8da36c96d17300e4ae3cd87154523"
+    },
+    "go_memory_types.rs": {
+      "bytes": 267,
+      "sha256": "1737703a68ecde555a2484402616ee63737ae79f39f7b19ec47211ab96a7d3f8"
+    },
+    "go_root_cut_abi.rs": {
+      "bytes": 186,
+      "sha256": "708311e68c62c61a8c551c0b1db3cbd83f60548c054afdf0dcd0374257540723"
+    },
+    "writer-eligibility-fragment.json": {
+      "bytes": 20929,
+      "sha256": "9531170aeee05b631dcd14aabf66076dba2689d7fe2819916c64bcb56acc9835"
+    },
+    "writer-eligibility.rs": {
+      "bytes": 2733,
+      "sha256": "49a08214fe563f61a9f7ae13c54be60386ebf9f556fb5b45e9948742ce3fbfbd"
+    }
+  },
+  "common_asset_links": {
+    "go_memory.rs": "docs/evidence/treedb-valuelog-leaf-compact-eligibility-2026-12-28/go_memory.rs",
+    "go_callable.rs": "docs/evidence/treedb-valuelog-writer-summary-trailer-2026-12-28/go_callable.rs"
+  },
+  "lexical_link": {
+    "source": "docs/evidence/treedb-valuelog-leaf-compact-eligibility-2026-12-28/leaf-compact.rs",
+    "prior_qualification": 2202,
+    "scope": "Actual generated pure helper, six caller-owned hand cuts, separately qualified 144 rows; not replayed standalone."
+  },
+  "actual_ir": {
+    "blocks": 7,
+    "calls": [
+      {
+        "block": 7,
+        "declaration": {
+          "body_sha256": "a63bc2810de30717f29f27d78a9c68c35396692482af849ab73c242d28ff9f1d",
+          "column": 6,
+          "declaration_sha256": "ff737db3333c8ec6e93c1fdc3bd5c52b9bdeb7d8d5ebef8852694bff5ee7f44e",
+          "function": "allowsCompactLeafLogPayload",
+          "generic": false,
+          "go_end": 7561,
+          "go_file": "internal/valuelog/leaf_page_payload.go",
+          "go_file_version": "go1.26.0",
+          "go_sha256": "bf934c660aa0c47fed09ce92d5e268fa54d3f39752bcb8da0850032520fa847a",
+          "go_signature": "func(fileID uint32, path string) bool",
+          "go_start": 6253,
+          "id": "go.func/v1:treedb.dev/internal/valuelog#allowsCompactLeafLogPayload",
+          "line": 167,
+          "role": "function",
+          "status": "source_checked_unprobed"
+        },
+        "inputs": [
+          10,
+          14
+        ],
+        "instance": 2,
+        "instruction": 6,
+        "results": [
+          15
+        ],
+        "site": {
+          "call_sha256": "2859a37db6d53c1d2d53a79b2aa59596591b99e8ef67b0aa5fd7afb110063ad1",
+          "go_end": 9928,
+          "go_file": "internal/valuelog/writer.go",
+          "go_sha256": "685bc2c11ae6168b402a91cf0b4c642ee5eb4bdb5a1a2540c920d5de56e65109",
+          "go_start": 9879,
+          "invocation": "call",
+          "kind": "direct_function",
+          "owner": "go.method/v1:treedb.dev/internal/valuelog#Writer.allowsCompactLeafLogPayload",
+          "target": "go.func/v1:treedb.dev/internal/valuelog#allowsCompactLeafLogPayload",
+          "target_name": "allowsCompactLeafLogPayload",
+          "target_package": "treedb.dev/internal/valuelog"
+        },
+        "symbol": 5
+      }
+    ],
+    "declaration": {
+      "body_sha256": "75c4ae3d855040dbc327d4609ddaefe36525678bfec090df49d5d730787aeb6f",
+      "column": 18,
+      "declaration_sha256": "19b52f5670a77eec38df3ff361d71701dd8686a031eecdc4d95f70d0baafc3fe",
+      "function": "allowsCompactLeafLogPayload",
+      "generic": false,
+      "go_end": 9930,
+      "go_file": "internal/valuelog/writer.go",
+      "go_file_version": "go1.26.0",
+      "go_sha256": "685bc2c11ae6168b402a91cf0b4c642ee5eb4bdb5a1a2540c920d5de56e65109",
+      "go_signature": "func() bool",
+      "go_start": 9770,
+      "id": "go.method/v1:treedb.dev/internal/valuelog#Writer.allowsCompactLeafLogPayload",
+      "line": 294,
+      "role": "method",
+      "status": "source_checked_unprobed"
+    },
+    "emission_authority": false,
+    "entry": 1,
+    "fields": [
+      {
+        "direct_receiver": true,
+        "go_type": "*os.File",
+        "name": "f",
+        "ordinal": 13,
+        "parent": 5,
+        "place": 6,
+        "source_span": {
+          "go_end": 9843,
+          "go_start": 9840,
+          "known": true
+        }
+      },
+      {
+        "direct_receiver": true,
+        "go_type": "uint32",
+        "name": "fileID",
+        "ordinal": 33,
+        "parent": 8,
+        "place": 9,
+        "source_span": {
+          "go_end": 9915,
+          "go_start": 9907,
+          "known": true
+        }
+      },
+      {
+        "direct_receiver": true,
+        "go_type": "*os.File",
+        "name": "f",
+        "ordinal": 13,
+        "parent": 11,
+        "place": 12,
+        "source_span": {
+          "go_end": 9920,
+          "go_start": 9917,
+          "known": true
+        }
+      }
+    ],
+    "formal_rows": [
+      {
+        "index": -1,
+        "name": "w",
+        "span": {
+          "go_end": 9777,
+          "go_start": 9776,
+          "known": true
+        },
+        "symbol": 2,
+        "type": "*treedb.dev/internal/valuelog.Writer"
+      }
+    ],
+    "instruction_rows": [
+      {
+        "block": 1,
+        "bound_mask": 0,
+        "index": 0,
+        "inputs": [],
+        "op": "load",
+        "places": [
+          1
+        ],
+        "results": [
+          1
+        ],
+        "span": {
+          "go_end": 9829,
+          "go_start": 9828,
+          "known": true
+        },
+        "type": "*treedb.dev/internal/valuelog.Writer"
+      },
+      {
+        "block": 1,
+        "bound_mask": 0,
+        "index": 1,
+        "inputs": [
+          1
+        ],
+        "op": "is_nil",
+        "places": [],
+        "results": [
+          2
+        ],
+        "span": {
+          "go_end": 9836,
+          "go_start": 9828,
+          "known": true
+        },
+        "token": "==",
+        "type": "untyped bool"
+      },
+      {
+        "block": 1,
+        "bound_mask": 0,
+        "index": 2,
+        "inputs": [],
+        "name": "tmp_4",
+        "op": "declare",
+        "places": [],
+        "results": [],
+        "span": {
+          "go_end": 9850,
+          "go_start": 9828,
+          "known": true
+        },
+        "symbol": 4,
+        "type": "untyped bool"
+      },
+      {
+        "block": 1,
+        "bound_mask": 0,
+        "index": 3,
+        "inputs": [],
+        "op": "zero",
+        "places": [],
+        "results": [
+          3
+        ],
+        "span": {
+          "go_end": 9850,
+          "go_start": 9828,
+          "known": true
+        },
+        "type": "untyped bool"
+      },
+      {
+        "block": 1,
+        "bound_mask": 0,
+        "index": 4,
+        "inputs": [
+          3
+        ],
+        "op": "store",
+        "places": [
+          2
+        ],
+        "results": [],
+        "span": {
+          "go_end": 9850,
+          "go_start": 9828,
+          "known": true
+        }
+      },
+      {
+        "block": 2,
+        "bound_mask": 0,
+        "index": 0,
+        "inputs": [],
+        "op": "load",
+        "places": [
+          4
+        ],
+        "results": [
+          4
+        ],
+        "span": {
+          "go_end": 9841,
+          "go_start": 9840,
+          "known": true
+        },
+        "type": "*treedb.dev/internal/valuelog.Writer"
+      },
+      {
+        "block": 2,
+        "bound_mask": 0,
+        "index": 1,
+        "inputs": [],
+        "op": "load",
+        "places": [
+          6
+        ],
+        "results": [
+          5
+        ],
+        "span": {
+          "go_end": 9843,
+          "go_start": 9840,
+          "known": true
+        },
+        "type": "*os.File"
+      },
+      {
+        "block": 2,
+        "bound_mask": 0,
+        "index": 2,
+        "inputs": [
+          5
+        ],
+        "op": "is_nil",
+        "places": [],
+        "results": [
+          6
+        ],
+        "span": {
+          "go_end": 9850,
+          "go_start": 9840,
+          "known": true
+        },
+        "token": "==",
+        "type": "untyped bool"
+      },
+      {
+        "block": 2,
+        "bound_mask": 0,
+        "index": 3,
+        "inputs": [
+          6
+        ],
+        "op": "store",
+        "places": [
+          3
+        ],
+        "results": [],
+        "span": {
+          "go_end": 9850,
+          "go_start": 9828,
+          "known": true
+        }
+      },
+      {
+        "block": 3,
+        "bound_mask": 0,
+        "index": 0,
+        "inputs": [
+          2
+        ],
+        "op": "store",
+        "places": [
+          3
+        ],
+        "results": [],
+        "span": {
+          "go_end": 9850,
+          "go_start": 9828,
+          "known": true
+        }
+      },
+      {
+        "block": 4,
+        "bound_mask": 0,
+        "index": 0,
+        "inputs": [],
+        "op": "load",
+        "places": [
+          3
+        ],
+        "results": [
+          7
+        ],
+        "span": {
+          "go_end": 9850,
+          "go_start": 9828,
+          "known": true
+        },
+        "type": "untyped bool"
+      },
+      {
+        "block": 5,
+        "bound_mask": 0,
+        "index": 0,
+        "inputs": [],
+        "op": "const",
+        "places": [],
+        "results": [
+          8
+        ],
+        "scalar_constant": "false",
+        "span": {
+          "go_end": 9867,
+          "go_start": 9862,
+          "known": true
+        },
+        "type": "bool"
+      },
+      {
+        "block": 7,
+        "bound_mask": 0,
+        "index": 0,
+        "inputs": [],
+        "op": "load",
+        "places": [
+          7
+        ],
+        "results": [
+          9
+        ],
+        "span": {
+          "go_end": 9908,
+          "go_start": 9907,
+          "known": true
+        },
+        "type": "*treedb.dev/internal/valuelog.Writer"
+      },
+      {
+        "block": 7,
+        "bound_mask": 0,
+        "index": 1,
+        "inputs": [],
+        "op": "load",
+        "places": [
+          9
+        ],
+        "results": [
+          10
+        ],
+        "span": {
+          "go_end": 9915,
+          "go_start": 9907,
+          "known": true
+        },
+        "type": "uint32"
+      },
+      {
+        "block": 7,
+        "bound_mask": 0,
+        "index": 2,
+        "inputs": [],
+        "op": "load",
+        "places": [
+          10
+        ],
+        "results": [
+          11
+        ],
+        "span": {
+          "go_end": 9918,
+          "go_start": 9917,
+          "known": true
+        },
+        "type": "*treedb.dev/internal/valuelog.Writer"
+      },
+      {
+        "block": 7,
+        "bound_mask": 0,
+        "index": 3,
+        "inputs": [],
+        "op": "load",
+        "places": [
+          12
+        ],
+        "results": [
+          12
+        ],
+        "span": {
+          "go_end": 9925,
+          "go_start": 9917,
+          "known": true
+        },
+        "type": "*os.File"
+      },
+      {
+        "block": 7,
+        "bound_mask": 0,
+        "index": 4,
+        "inputs": [
+          12
+        ],
+        "instance": 3,
+        "name": "Name",
+        "op": "method_ref",
+        "places": [],
+        "results": [
+          13
+        ],
+        "span": {
+          "go_end": 9925,
+          "go_start": 9917,
+          "known": true
+        },
+        "symbol": 6,
+        "type": "func() string"
+      },
+      {
+        "block": 7,
+        "bound_mask": 0,
+        "callee": 13,
+        "index": 5,
+        "inputs": [],
+        "op": "call",
+        "places": [],
+        "results": [
+          14
+        ],
+        "span": {
+          "go_end": 9927,
+          "go_start": 9917,
+          "known": true
+        },
+        "type": "func() string"
+      },
+      {
+        "block": 7,
+        "bound_mask": 0,
+        "index": 6,
+        "inputs": [
+          10,
+          14
+        ],
+        "instance": 2,
+        "name": "allowsCompactLeafLogPayload",
+        "op": "call",
+        "places": [],
+        "results": [
+          15
+        ],
+        "span": {
+          "go_end": 9928,
+          "go_start": 9879,
+          "known": true
+        },
+        "symbol": 5,
+        "type": "func(fileID uint32, path string) bool"
+      }
+    ],
+    "instructions": 19,
+    "operations": {
+      "call": 2,
+      "const": 1,
+      "declare": 1,
+      "is_nil": 2,
+      "load": 8,
+      "method_ref": 1,
+      "store": 3,
+      "zero": 1
+    },
+    "place_rows": [
+      {
+        "id": 1,
+        "kind": "symbol",
+        "name": "w",
+        "span": {
+          "go_end": 9829,
+          "go_start": 9828,
+          "known": true
+        },
+        "symbol": 2,
+        "type": "*treedb.dev/internal/valuelog.Writer"
+      },
+      {
+        "id": 2,
+        "kind": "symbol",
+        "name": "tmp_4",
+        "span": {
+          "go_end": 9850,
+          "go_start": 9828,
+          "known": true
+        },
+        "symbol": 4,
+        "type": "untyped bool"
+      },
+      {
+        "id": 3,
+        "kind": "symbol",
+        "name": "tmp_4",
+        "span": {
+          "go_end": 9850,
+          "go_start": 9828,
+          "known": true
+        },
+        "symbol": 4,
+        "type": "untyped bool"
+      },
+      {
+        "id": 4,
+        "kind": "symbol",
+        "name": "w",
+        "span": {
+          "go_end": 9841,
+          "go_start": 9840,
+          "known": true
+        },
+        "symbol": 2,
+        "type": "*treedb.dev/internal/valuelog.Writer"
+      },
+      {
+        "base": 4,
+        "id": 5,
+        "kind": "deref",
+        "span": {
+          "go_end": 9843,
+          "go_start": 9840,
+          "known": true
+        },
+        "type": "treedb.dev/internal/valuelog.Writer"
+      },
+      {
+        "field_path": [
+          13
+        ],
+        "id": 6,
+        "kind": "field",
+        "parent": 5,
+        "span": {
+          "go_end": 9843,
+          "go_start": 9840,
+          "known": true
+        },
+        "type": "*os.File"
+      },
+      {
+        "id": 7,
+        "kind": "symbol",
+        "name": "w",
+        "span": {
+          "go_end": 9908,
+          "go_start": 9907,
+          "known": true
+        },
+        "symbol": 2,
+        "type": "*treedb.dev/internal/valuelog.Writer"
+      },
+      {
+        "base": 9,
+        "id": 8,
+        "kind": "deref",
+        "span": {
+          "go_end": 9915,
+          "go_start": 9907,
+          "known": true
+        },
+        "type": "treedb.dev/internal/valuelog.Writer"
+      },
+      {
+        "field_path": [
+          33
+        ],
+        "id": 9,
+        "kind": "field",
+        "parent": 8,
+        "span": {
+          "go_end": 9915,
+          "go_start": 9907,
+          "known": true
+        },
+        "type": "uint32"
+      },
+      {
+        "id": 10,
+        "kind": "symbol",
+        "name": "w",
+        "span": {
+          "go_end": 9918,
+          "go_start": 9917,
+          "known": true
+        },
+        "symbol": 2,
+        "type": "*treedb.dev/internal/valuelog.Writer"
+      },
+      {
+        "base": 11,
+        "id": 11,
+        "kind": "deref",
+        "span": {
+          "go_end": 9920,
+          "go_start": 9917,
+          "known": true
+        },
+        "type": "treedb.dev/internal/valuelog.Writer"
+      },
+      {
+        "field_path": [
+          13
+        ],
+        "id": 12,
+        "kind": "field",
+        "parent": 11,
+        "span": {
+          "go_end": 9920,
+          "go_start": 9917,
+          "known": true
+        },
+        "type": "*os.File"
+      }
+    ],
+    "places": 12,
+    "provider_authority": false,
+    "readonly_metadata": {
+      "FileField": 13,
+      "Guard": {
+        "Block": 4,
+        "False": 6,
+        "Join": 7,
+        "Source": {
+          "go_end": 9870,
+          "go_start": 9825,
+          "known": true
+        },
+        "True": 5
+      },
+      "LogicalSlot": 4,
+      "OuterBlock": 7,
+      "OuterInstruction": 6,
+      "OuterMetadataOperand": 1,
+      "ScalarField": 33,
+      "ShortCircuit": {
+        "Block": 1,
+        "False": 2,
+        "Join": 4,
+        "Source": {
+          "go_end": 9850,
+          "go_start": 9828,
+          "known": true
+        },
+        "True": 3
+      },
+      "call": {
+        "MethodValue": 13,
+        "ReceiverBase": 11,
+        "ReceiverValue": 12,
+        "Result": 14,
+        "block": 7,
+        "caller_owned": true,
+        "instance": 3,
+        "instruction": 5,
+        "sdk_declaration_sha256": "864ada6f103e2f3a0e490ea8b4490dde145a1f493e6032a738ebf993182efdc1",
+        "sdk_file": "os/file.go",
+        "sdk_file_sha256": "85a4adcd383c9947d6133b65ccd01e95b68ce1d07b8474b7b7aad8ca9f3b8139",
+        "signature": "func() string",
+        "site": {
+          "call_sha256": "210edc92984545114632c6d312b8ab486b4b863f32eabce6327387bc501d326f",
+          "go_end": 9927,
+          "go_file": "internal/valuelog/writer.go",
+          "go_sha256": "685bc2c11ae6168b402a91cf0b4c642ee5eb4bdb5a1a2540c920d5de56e65109",
+          "go_start": 9917,
+          "invocation": "call",
+          "kind": "opaque_callable",
+          "owner": "go.method/v1:treedb.dev/internal/valuelog#Writer.allowsCompactLeafLogPayload",
+          "receiver": "*os.File",
+          "selection": [
+            4
+          ],
+          "selection_indirect": true,
+          "target_name": "Name",
+          "target_package": "os"
+        },
+        "symbol": 6
+      }
+    },
+    "returns": [
+      {
+        "block": 5,
+        "inputs": [
+          8
+        ],
+        "span": {
+          "go_end": 9867,
+          "go_start": 9855,
+          "known": true
+        },
+        "use_result_slots": false
+      },
+      {
+        "block": 7,
+        "inputs": [
+          15
+        ],
+        "span": {
+          "go_end": 9928,
+          "go_start": 9872,
+          "known": true
+        },
+        "use_result_slots": false
+      }
+    ],
+    "root": "go.method/v1:treedb.dev/internal/valuelog#Writer.allowsCompactLeafLogPayload",
+    "schema": "go2rust-archive-diagnostic-root-cut-local-ir/v1",
+    "startup_expanded": false,
+    "status": "local_ir_checked",
+    "terminator_rows": [
+      {
+        "block": 1,
+        "inputs": [
+          2
+        ],
+        "kind": "branch",
+        "span": {
+          "go_end": 9850,
+          "go_start": 9828,
+          "known": true
+        },
+        "targets": [
+          3,
+          2
+        ],
+        "use_result_slots": false
+      },
+      {
+        "block": 2,
+        "inputs": [],
+        "kind": "jump",
+        "span": {
+          "go_end": 9850,
+          "go_start": 9828,
+          "known": true
+        },
+        "targets": [
+          4
+        ],
+        "use_result_slots": false
+      },
+      {
+        "block": 3,
+        "inputs": [],
+        "kind": "jump",
+        "span": {
+          "go_end": 9850,
+          "go_start": 9828,
+          "known": true
+        },
+        "targets": [
+          4
+        ],
+        "use_result_slots": false
+      },
+      {
+        "block": 4,
+        "inputs": [
+          7
+        ],
+        "kind": "branch",
+        "span": {
+          "go_end": 9870,
+          "go_start": 9825,
+          "known": true
+        },
+        "targets": [
+          5,
+          6
+        ],
+        "use_result_slots": false
+      },
+      {
+        "block": 5,
+        "inputs": [
+          8
+        ],
+        "kind": "return",
+        "span": {
+          "go_end": 9867,
+          "go_start": 9855,
+          "known": true
+        },
+        "targets": [],
+        "use_result_slots": false
+      },
+      {
+        "block": 6,
+        "inputs": [],
+        "kind": "jump",
+        "span": {
+          "go_end": 9870,
+          "go_start": 9825,
+          "known": true
+        },
+        "targets": [
+          7
+        ],
+        "use_result_slots": false
+      },
+      {
+        "block": 7,
+        "inputs": [
+          15
+        ],
+        "kind": "return",
+        "span": {
+          "go_end": 9928,
+          "go_start": 9872,
+          "known": true
+        },
+        "targets": [],
+        "use_result_slots": false
+      }
+    ],
+    "type_rows": 694,
+    "value_rows": [
+      {
+        "id": 1,
+        "span": {
+          "go_end": 9829,
+          "go_start": 9828,
+          "known": true
+        },
+        "type": "*treedb.dev/internal/valuelog.Writer"
+      },
+      {
+        "id": 2,
+        "span": {
+          "go_end": 9836,
+          "go_start": 9828,
+          "known": true
+        },
+        "type": "untyped bool"
+      },
+      {
+        "id": 3,
+        "span": {
+          "go_end": 9850,
+          "go_start": 9828,
+          "known": true
+        },
+        "type": "untyped bool"
+      },
+      {
+        "id": 4,
+        "span": {
+          "go_end": 9841,
+          "go_start": 9840,
+          "known": true
+        },
+        "type": "*treedb.dev/internal/valuelog.Writer"
+      },
+      {
+        "id": 5,
+        "span": {
+          "go_end": 9843,
+          "go_start": 9840,
+          "known": true
+        },
+        "type": "*os.File"
+      },
+      {
+        "id": 6,
+        "span": {
+          "go_end": 9850,
+          "go_start": 9840,
+          "known": true
+        },
+        "type": "untyped bool"
+      },
+      {
+        "id": 7,
+        "span": {
+          "go_end": 9850,
+          "go_start": 9828,
+          "known": true
+        },
+        "type": "untyped bool"
+      },
+      {
+        "id": 8,
+        "span": {
+          "go_end": 9867,
+          "go_start": 9862,
+          "known": true
+        },
+        "type": "bool"
+      },
+      {
+        "id": 9,
+        "span": {
+          "go_end": 9908,
+          "go_start": 9907,
+          "known": true
+        },
+        "type": "*treedb.dev/internal/valuelog.Writer"
+      },
+      {
+        "id": 10,
+        "span": {
+          "go_end": 9915,
+          "go_start": 9907,
+          "known": true
+        },
+        "type": "uint32"
+      },
+      {
+        "id": 11,
+        "span": {
+          "go_end": 9918,
+          "go_start": 9917,
+          "known": true
+        },
+        "type": "*treedb.dev/internal/valuelog.Writer"
+      },
+      {
+        "id": 12,
+        "span": {
+          "go_end": 9925,
+          "go_start": 9917,
+          "known": true
+        },
+        "type": "*os.File"
+      },
+      {
+        "id": 13,
+        "span": {
+          "go_end": 9925,
+          "go_start": 9917,
+          "known": true
+        },
+        "type": "func() string"
+      },
+      {
+        "id": 14,
+        "span": {
+          "go_end": 9927,
+          "go_start": 9917,
+          "known": true
+        },
+        "type": "string"
+      },
+      {
+        "id": 15,
+        "span": {
+          "go_end": 9928,
+          "go_start": 9879,
+          "known": true
+        },
+        "type": "bool"
+      }
+    ],
+    "values": 15
+  }
+}
