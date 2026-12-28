@@ -251,7 +251,9 @@ func main(){
  raw:=named(string([]byte{255,0,120}));defer raw.Close()
  empty:=named("");defer empty.Close()
  second:=named("alpha");defer second.Close()
- if os.Args[1]=="cursor"{
+ // The shared native oracle runs once with no arguments and splits
+ // the ordered stdout into cursor then packet case transcripts.
+ {
   var c *base.Cursor;fmt.Println("nil-root",c.Ready())
   fmt.Println("nil-file",(&base.Cursor{Other:a,Code:7}).Ready())
   fmt.Println("zero-code",(&base.Cursor{File:a,Code:0}).Ready())
@@ -259,7 +261,8 @@ func main(){
   fmt.Println("raw-name",(&base.Cursor{File:raw,Code:9}).Ready())
   fmt.Println("second-identical",(&base.Cursor{File:second,Code:8}).Ready())
   fmt.Println("first-name",(&base.Cursor{File:a,Code:1}).Ready())
- }else if os.Args[1]=="packet"{
+ }
+ {
   var p *base.Packet;fmt.Println("nil-root",p.Ready())
   fmt.Println("nil-file",(&base.Packet{Other:a,Label:"alpha"}).Ready())
   fmt.Println("same-name",(&base.Packet{Handle:a,Label:"alpha"}).Ready())
@@ -268,7 +271,7 @@ func main(){
   fmt.Println("raw-mismatch",(&base.Packet{Handle:raw,Label:string([]byte{255,0,121})}).Ready())
   fmt.Println("empty-match",(&base.Packet{Handle:empty}).Ready())
   fmt.Println("second-identical",(&base.Packet{Handle:second,Label:"alpha"}).Ready())
- }else{panic("unknown exact neutral test")}
+ }
 }
 `
 
