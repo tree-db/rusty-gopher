@@ -1,0 +1,73 @@
+name: Verify durable composed get16 changed source assets and immutable references
+on:
+  pull_request:
+    paths:
+      - 'evidence/treedb-original-lower-leaf-search-composed-get16/**'
+      - 'scripts/verify/verify-original-lower-composed-get16-durable-source.py'
+      - '.github/workflows/treedb-original-lower-composed-get16-durable-source.yml'
+permissions:
+  contents: read
+  actions: read
+jobs:
+  durable:
+    name: Exact two changed source files and immutable seven prior source references
+    if: ${{ github.head_ref == 'coverage/m-original-lower-composed-get16-durable-source' && github.base_ref == 'frozen/m-original-lower-composed-get16-durable-source-b9ad8bb8' && github.event.pull_request.head.repo.full_name == github.repository }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          persist-credentials: false
+          fetch-depth: 2
+      - name: Authenticate exact frozen minimal five-path public source snapshot
+        shell: bash
+        env:
+          EVENT_HEAD: ${{ github.event.pull_request.head.sha }}
+          EVENT_BASE: ${{ github.event.pull_request.base.sha }}
+        run: |
+          set -euo pipefail
+          test "$EVENT_BASE" = b9ad8bb8941d348d0c83169dbe9edc1ac78f3419
+          test "$(git --no-replace-objects rev-parse HEAD)" = "$GITHUB_SHA"
+          test "$(git --no-replace-objects rev-parse HEAD^1)" = "$EVENT_BASE"
+          test "$(git --no-replace-objects rev-parse HEAD^2)" = "$EVENT_HEAD"
+          test "$(git --no-replace-objects rev-parse "$EVENT_BASE^{tree}")" = 9f58c667a6fef183d3d6d49fd0d3ac8e4d70cba2
+          test "$(git --no-replace-objects rev-parse 'HEAD^{tree}')" = "$(git --no-replace-objects rev-parse "$EVENT_HEAD^{tree}")"
+          expected="$(printf '%s\n' \
+            'evidence/treedb-original-lower-leaf-search-composed-get16/lower_adapter.rs' \
+            'evidence/treedb-original-lower-leaf-search-composed-get16/node_get16_root.rs' \
+            'evidence/treedb-original-lower-leaf-search-composed-get16/manifest.json' \
+            'scripts/verify/verify-original-lower-composed-get16-durable-source.py' \
+            '.github/workflows/treedb-original-lower-composed-get16-durable-source.yml' | LC_ALL=C sort)"
+          test "$(git diff --name-only --no-renames "$EVENT_BASE" "$EVENT_HEAD" | LC_ALL=C sort)" = "$expected"
+          test -z "$(git status --porcelain --untracked-files=all)"
+          printf '%s\n' "$expected" | while IFS= read -r path; do
+            test "$(git hash-object -- "$path")" = "$(git --no-replace-objects rev-parse "$EVENT_HEAD:$path")"
+          done
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          repository: tree-db/rusty-gopher
+          ref: 25fbe3b8c8c320cc9812f0297e6510e6c9308751
+          path: .ci-inputs/immutable-prior-composed-source
+          persist-credentials: false
+          fetch-depth: 1
+          submodules: false
+          lfs: false
+      - name: Authenticate compact actual runtime source archive and verify immutable source refs
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          umask 077
+          archive="$RUNNER_TEMP/composed-get16-runtime-source.zip"
+          test ! -e "$archive"
+          trap 'rm -f -- "$archive"' EXIT
+          curl --fail --location --silent --show-error --max-time 120 --max-redirs 4 --max-filesize 31255 --proto '=https' --proto-redir '=https' \
+            -H "Authorization: Bearer $GH_TOKEN" \
+            "https://api.github.com/repos/tree-db/rusty-gopher/actions/artifacts/18049501511/zip" -o "$archive"
+          test "$(wc -c < "$archive")" = 31255
+          test "$(stat -c %a "$archive")" = 600
+          printf '%s  %s\n' d39e48040254c9664c3e6d25da2a8e37c6707a950642cd070b1699bd4ad883d1 "$archive" | sha256sum --check --strict
+          python3 -IB scripts/verify/verify-original-lower-composed-get16-durable-source.py --archive "$archive" \
+            --prior "$(realpath .ci-inputs/immutable-prior-composed-source)" \
+            --snapshot "$(realpath evidence/treedb-original-lower-leaf-search-composed-get16)"
