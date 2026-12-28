@@ -120,8 +120,11 @@ def prove(ir,raw):
     def source_arg(ext,value,block,before,depth=0):
         need(depth<12 and value in points and value in vals,"different bounded source operand producer")
         q=points[value];source=raw[ext[0]:ext[1]]
-        need(q["block"]==block and q["index"]<before and span(q["span"])==ext and q["results"]==[value] and q["type"]==vals[value]["type"],
-             "different exact source operand producer identity/order")
+        producer_identity=(q["block"]==block and q["index"]<before and span(q["span"])==ext and q["results"]==[value] and q["type"]==vals[value]["type"])
+        if not producer_identity:
+            print("RG_RETAINED_LOWER_OPERAND_MISMATCH "+json.dumps({"source_extent":list(ext),"source":source.decode(),"value":value,
+                "expected_block":block,"before":before,"actual_producer":q,"actual_value_row":vals[value]},sort_keys=True),flush=True)
+        need(producer_identity,"different exact source operand producer identity/order")
         if re.fullmatch(rb"[0-9]+",source):
             need(q["op"]=="const" and not q["inputs"] and not q["places"] and q.get("scalar_constant")==str(int(source)),
                  "different exact source operand literal")
