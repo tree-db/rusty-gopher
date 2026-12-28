@@ -1,0 +1,68 @@
+name: Retained selected literal initial owner-index proof
+on:
+  pull_request:
+    paths:
+      - '.github/workflows/treedb-retained-selected-literal-root-owner-budget.yml'
+      - 'scripts/verify/inspect-retained-selected-literal-root-owner-budget.py'
+permissions:
+  contents: read
+  actions: read
+concurrency:
+  group: retained-selected-literal-root-owner-${{ github.event.pull_request.number }}
+  cancel-in-progress: false
+jobs:
+  retained-selected-literal-root-owner:
+    name: Optional / exact retained selected literal source owner index geometry (no execution)
+    if: ${{ github.head_ref == 'generic/treedb-retained-selected-literal-root-owner-budget' && github.base_ref == 'generic/frozen-selected-literal-owner-budget-base-a7705312' && github.event.pull_request.head.repo.full_name == github.repository }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          persist-credentials: false
+          fetch-depth: 2
+      - name: Authenticate only exact prior source result inspector
+        shell: bash
+        env:
+          EVENT_HEAD: ${{ github.event.pull_request.head.sha }}
+        run: |
+          set -euo pipefail
+          export GIT_NO_REPLACE_OBJECTS=1
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          test "$(git rev-parse HEAD^1)" = 'a770531254c04d832086c937a2bf1808f5042bfd'
+          test "$(git rev-parse HEAD^1^{tree})" = 'c8b12f6c25c9f59c22be968b37bb3260c7b4bd82'
+          test "$(git rev-parse HEAD^2)" = "$EVENT_HEAD"
+          test "$(git rev-parse HEAD^{tree})" = "$(git rev-parse "$EVENT_HEAD^{tree}")"
+          test "$(git diff --name-only --no-renames HEAD^1 HEAD | LC_ALL=C sort)" = "$(printf '%s\n' 'scripts/verify/inspect-retained-selected-literal-root-owner-budget.py' '.github/workflows/treedb-retained-selected-literal-root-owner-budget.yml' | LC_ALL=C sort)"
+          test "$(git hash-object 'scripts/verify/inspect-retained-selected-literal-root-owner-budget.py')" = 'dd961c211474915465800bb0344ff89b52c539aa'
+          test "$(git hash-object internal/compiler/typed_ir_diagnostic_archive_focus.go)" = 'ba3cae5836d37b1e648f4b907c1412d61a78cc7c'
+          test -z "$(git status --porcelain=v1 --untracked-files=all)"
+      - name: Download exact immutable retained diagnostic ZIP
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          artifact="$RUNNER_TEMP/selected-literal-first-refusal.zip"
+          test ! -e "$artifact"
+          curl --fail --silent --show-error --location --max-time 180 --max-filesize 2374106 \
+            -H "Authorization: Bearer $GH_TOKEN" -H 'Accept: application/vnd.github+json' \
+            "https://api.github.com/repos/tree-db/rusty-gopher/actions/artifacts/18012519490/zip" -o "$artifact"
+          test "$(wc -c < "$artifact")" = '2374106'
+          test "$(sha256sum "$artifact" | cut -d ' ' -f 1)" = '269b92b8765169f80259fc8ab680a8ed451ccdae5f1f0a23d10c2354f777e1a7'
+      - name: Inspect exact measured original selected root source owner, no execution
+        shell: bash
+        run: |
+          set -euo pipefail
+          proof="$RUNNER_TEMP/selected-literal-root-owner-proof"
+          python3 -IB 'scripts/verify/inspect-retained-selected-literal-root-owner-budget.py' \
+            --zip "$RUNNER_TEMP/selected-literal-first-refusal.zip" \
+            --focus-source "$(realpath internal/compiler/typed_ir_diagnostic_archive_focus.go)" --out "$proof"
+          test -f "$proof/RESULT.json"
+          test -z "$(git status --porcelain=v1 --untracked-files=all)"
+      - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f
+        with:
+          name: retained-selected-literal-root-owner-index-proof
+          retention-days: 14
+          if-no-files-found: error
+          path: ${{ runner.temp }}/selected-literal-root-owner-proof/RESULT.json
