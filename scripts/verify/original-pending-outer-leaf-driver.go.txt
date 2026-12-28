@@ -1,0 +1,40 @@
+package db
+
+import "treedb.dev/engine/page"
+
+// Authored observer. Only the pendingOuterLeaf type and four selected helpers
+// in the separate original source file are original TreeDB declarations.
+type rgPendingCase struct {
+	label string
+	pageID uint64
+	fileID uint32
+	offset uint64
+	raw uint32
+	sub uint16
+	weight uint32
+}
+
+func PendingOuterLeafProbe() {
+	cases := [...]rgPendingCase{
+@ACTUAL_AND_BOUNDED_CASE_ROWS@
+	}
+	for _, c := range cases {
+		original := page.LeafLogPtr{FileID:c.fileID, Offset:c.offset, RecordLengthHint:c.raw, SubIndex:c.sub}
+		p := makePendingOuterLeaf(c.pageID, original, c.weight)
+		ref := p.ptr()
+		converted := ref.ValuePtr()
+		known := ref.WithKnownNoValuePtrs(true)
+		cleared := ref.WithKnownNoValuePtrs(false)
+		recordLen := page.ValuePtrRecordLength(converted)
+		println(c.label, p.pageID, p.offset, p.fileID, p.recordLengthHint, p.subIndex, p.weight,
+			p.groupedSubIndex(), p.leafWeight(),
+			ref.FileID, ref.Offset, ref.RecordLengthHint, ref.SubIndex, ref.RecordLength(),
+			ref.IsGrouped(), ref.GroupedSubIndex(), ref.HasKnownNoValuePtrs(),
+			known.SubIndex, known.HasKnownNoValuePtrs(), cleared.SubIndex, cleared.HasKnownNoValuePtrs(), ref.SubIndex,
+			converted.Offset, converted.Length, converted.FileID, ref.ValueLogFileID(),
+			page.ValuePtrIsGrouped(converted), page.ValuePtrIsCompressed(converted), page.ValuePtrSubIndex(converted),
+			recordLen, page.ValuePtrRecordLengthHintMatches(converted,recordLen), page.ValuePtrRecordLengthHintMatches(converted,recordLen+1),
+			page.ValuePtrMarkCompressed(converted.Length), page.ValuePtrMarkGrouped(ref.RecordLength(),p.groupedSubIndex()),
+			page.IsValueLogFileID(converted.FileID), page.ValueLogFileID(ref.FileID), page.ValueLogSegmentID(converted.FileID))
+	}
+}
