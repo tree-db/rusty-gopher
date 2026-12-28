@@ -1,0 +1,161 @@
+name: Fresh original selected resolveWorkerFileState lexical source
+on:
+  pull_request:
+    paths:
+      - '.github/workflows/treedb-selected-resolve-worker-literal-source.yml'
+      - 'internal/compiler/typed_ir_diagnostic_archive_selected_cache_source_test.go'
+      - 'scripts/verify/qualify-treedb-selected-resolve-worker-literal-source.py'
+permissions:
+  contents: read
+concurrency:
+  group: selected-resolve-worker-literal-source-${{ github.event.pull_request.number }}
+  cancel-in-progress: false
+jobs:
+  original-selected-resolve-worker-literal-source:
+    name: Optional / actual original selected resolver lexical source only (no native/Rust execution)
+    if: ${{ github.head_ref == 'generic/treedb-selected-resolve-worker-literal-source' && github.base_ref == 'generic/frozen-selected-resolve-worker-literal-source-base-6653f0b4' && github.event.pull_request.head.repo.full_name == github.repository }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          persist-credentials: false
+          fetch-depth: 2
+      - name: Authenticate exact prior selected emitted-source parent and three distinct additions
+        shell: bash
+        env:
+          EVENT_HEAD: ${{ github.event.pull_request.head.sha }}
+        run: |
+          set -euo pipefail
+          export GIT_NO_REPLACE_OBJECTS=1
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          test "$(git rev-parse HEAD^1)" = '6653f0b406f7fbeef074aa77dfaa11789eabb6aa'
+          test "$(git rev-parse HEAD^1^{tree})" = '66e6448df70929171d8700f09a62e9350f639772'
+          test "$(git rev-parse HEAD^2)" = "$EVENT_HEAD"
+          test "$(git rev-parse HEAD^{tree})" = "$(git rev-parse "$EVENT_HEAD^{tree}")"
+          test "$(git diff --name-only --no-renames HEAD^1 HEAD | LC_ALL=C sort)" = "$(printf '%s\n' 'internal/compiler/typed_ir_diagnostic_archive_selected_cache_source_test.go' 'scripts/verify/qualify-treedb-selected-resolve-worker-literal-source.py' '.github/workflows/treedb-selected-resolve-worker-literal-source.yml' | LC_ALL=C sort)"
+          test "$(git hash-object 'internal/compiler/typed_ir_diagnostic_archive_selected_cache_source_test.go')" = '8bfd491d95c634b25a8645d03f73702c54529027'
+          test "$(git hash-object 'scripts/verify/qualify-treedb-selected-resolve-worker-literal-source.py')" = '443babbf4c77df2b62997fb1b663bc0a6f58285a'
+          test "$(git hash-object scripts/verify/qualify-treedb-sparse-selected-process-range-literal-source.py)" = 'd0662ae5a52de5d9b8658df7144451a1ae0325a2'
+          test -z "$(git status --porcelain=v1 --untracked-files=all)"
+      - uses: actions/setup-go@924ae3a1cded613372ab5595356fb5720e22ba16
+        with:
+          go-version: '1.26.3'
+          check-latest: false
+          cache: false
+      - name: Build only exact bounded diagnostic compiler
+        shell: bash
+        env:
+          GOENV: 'off'
+          GOWORK: 'off'
+          GOFLAGS: ''
+          GOEXPERIMENT: ''
+          GOOS: linux
+          GOARCH: amd64
+          GOAMD64: v1
+          GOTOOLCHAIN: local
+          GOTELEMETRY: 'off'
+          CGO_ENABLED: '0'
+          GOPROXY: 'off'
+          GONOPROXY: none
+          GOSUMDB: 'off'
+          GOVCS: '*:off'
+        run: |
+          set -euo pipefail
+          test "$(go env GOVERSION)" = 'go1.26.3'
+          go test ./internal/compiler -run '^TestTypedIRArchiveSelectedLiteralCacheMapSource$' -count=1 -v
+          test ! -e "$RUNNER_TEMP/selected-resolve-worker-literal-source-compiler"
+          go build -trimpath -buildvcs=false -o "$RUNNER_TEMP/selected-resolve-worker-literal-source-compiler" .
+          test -z "$(git status --porcelain=v1 --untracked-files=all)"
+      - name: Check out authenticated preceding verifier definitions
+        uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          repository: tree-db/rusty-gopher
+          ref: 'eac6834c9358c08c2886d4e8f13318d2c7e769e2'
+          persist-credentials: false
+          fetch-depth: 1
+          path: previous-source-definitions
+      - name: Check out authenticated prior lexical parser and verifier definitions
+        uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          repository: tree-db/rusty-gopher
+          ref: '97850427b4c0191a9b676ed2f78c9c350f6909cc'
+          persist-credentials: false
+          fetch-depth: 1
+          path: previous-closure-definitions
+      - name: Build only exact independent authored lexical parser
+        shell: bash
+        env:
+          GOENV: 'off'
+          GOWORK: 'off'
+          GOFLAGS: ''
+          GOEXPERIMENT: ''
+          GOOS: linux
+          GOARCH: amd64
+          GOAMD64: v1
+          GOTOOLCHAIN: local
+          GOTELEMETRY: 'off'
+          CGO_ENABLED: '0'
+          GOPROXY: 'off'
+          GONOPROXY: none
+          GOSUMDB: 'off'
+          GOVCS: '*:off'
+        run: |
+          set -euo pipefail
+          test "$(go env GOVERSION)" = 'go1.26.3'
+          test "$(git -C previous-closure-definitions rev-parse HEAD)" = '97850427b4c0191a9b676ed2f78c9c350f6909cc'
+          test -z "$(git -C previous-closure-definitions status --porcelain=v1 --untracked-files=all)"
+          test "$(git -C previous-closure-definitions hash-object 'testdata/typed_ir/treedb_maintenance_reachability_closure_lexical_parser.go.txt')" = '332ef623e07dddea981a9f2734248299c1cb6515'
+          test ! -e "$RUNNER_TEMP/selected-literal-lexical-parser.go"
+          cp "previous-closure-definitions/testdata/typed_ir/treedb_maintenance_reachability_closure_lexical_parser.go.txt" "$RUNNER_TEMP/selected-literal-lexical-parser.go"
+          cmp "previous-closure-definitions/testdata/typed_ir/treedb_maintenance_reachability_closure_lexical_parser.go.txt" "$RUNNER_TEMP/selected-literal-lexical-parser.go"
+          go build -trimpath -buildvcs=false -o "$RUNNER_TEMP/selected-literal-lexical-parser" "$RUNNER_TEMP/selected-literal-lexical-parser.go"
+      - name: Check out only exact pinned original source
+        uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          repository: tree-db/treedb
+          ref: '2981ed978647a4c197912596e2581eec663cd9fd'
+          persist-credentials: false
+          fetch-depth: 1
+          submodules: false
+          lfs: false
+          path: original-selected-process-range-source
+      - name: Observe exact original selected resolveWorkerFileState lexical source only
+        id: proof
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$(git -C previous-source-definitions rev-parse HEAD)" = 'eac6834c9358c08c2886d4e8f13318d2c7e769e2'
+          test -z "$(git -C previous-source-definitions status --porcelain=v1 --untracked-files=all)"
+          proof="$RUNNER_TEMP/selected-resolve-worker-literal-source-proof"
+          test ! -e "$proof"
+          python3 -IB 'scripts/verify/qualify-treedb-selected-resolve-worker-literal-source.py' \
+            --source "$(realpath original-selected-process-range-source)" \
+            --compiler "$(realpath "$RUNNER_TEMP/selected-resolve-worker-literal-source-compiler")" \
+            --go "$(realpath "$(command -v go)")" --out "$proof" \
+            --parser "$(realpath "$RUNNER_TEMP/selected-literal-lexical-parser")" \
+            --base "$(realpath previous-source-definitions/scripts/verify/qualify-treedb-valuelog-summary-decoder-root-cut-source.py)" \
+            --prior "$(realpath previous-closure-definitions/scripts/verify/qualify-treedb-maintenance-reachability-closure-source.py)" \
+            --sparse-prior "$(realpath scripts/verify/qualify-treedb-sparse-selected-process-range-literal-source.py)" \
+            --compiler-parent '6653f0b406f7fbeef074aa77dfaa11789eabb6aa'
+          test -f "$proof/RESULT.json"
+          test -f "$proof/LEXICAL-CLOSURES.json"
+      - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f
+        if: always()
+        with:
+          name: original-selected-resolve-worker-literal-source-diagnostics
+          retention-days: 14
+          if-no-files-found: warn
+          path: |
+            ${{ runner.temp }}/selected-resolve-worker-literal-source-proof/RESULT.json
+            ${{ runner.temp }}/selected-resolve-worker-literal-source-proof/LEXICAL-CLOSURES.json
+            ${{ runner.temp }}/selected-resolve-worker-literal-source-proof/profile.stdout
+            ${{ runner.temp }}/selected-resolve-worker-literal-source-proof/profile.stderr
+            ${{ runner.temp }}/selected-resolve-worker-literal-source-proof/cache.stdout
+            ${{ runner.temp }}/selected-resolve-worker-literal-source-proof/cache.stderr
+            ${{ runner.temp }}/selected-resolve-worker-literal-source-proof/go-list.stdout
+            ${{ runner.temp }}/selected-resolve-worker-literal-source-proof/go-list.stderr
+            ${{ runner.temp }}/selected-resolve-worker-literal-source-proof/translate.stdout
+            ${{ runner.temp }}/selected-resolve-worker-literal-source-proof/translate.stderr
+            ${{ runner.temp }}/selected-resolve-worker-literal-source-proof/diagnostics.json
+
