@@ -409,6 +409,13 @@ func typedIRRecoverIndexSitesWithInit(p *IRProgram,q *typedIRInterfacePlanner,co
  for _,pkg:=range p.Packages[1:]{
   if pkg.Source==nil||pkg.Source.Type==nil||pkg.Source.Info==nil||!pkg.Source.Type.Complete(){return nil,false}
   for _,dep:=range pkg.Source.Type.Imports(){
+   // A distinct complete metadata-only runtime.Error import can be
+   // inert in this ordinary recovery roster. It is not the canonical
+   // strings.Index provider, and cannot supply a combined init edge.
+   if dep!=nil&&dep.Path()=="runtime"{
+    if combined!=nil||len(pkg.InitFuncs)!=0||len(pkg.InitOrder)!=0||!typedIRRecoverRuntimeErrorImportCurrent(p,q,pkg.Source,dep){return nil,false}
+    continue
+   }
    if len(p.Packages)!=2||provider==nil||!provider.sealed||provider.program!=p||provider.bindings!=q.familyBindings||
       provider.origin==nil||provider.origin.Pkg()!=dep||!provider.owns(pkg.Source.Type,dep)||
       !q.ownsStandardImport(pkg.Source.Type,dep)||len(pkg.InitFuncs)!=0{return nil,false}
@@ -517,7 +524,7 @@ func prepareTypedIRRecoverObserved(p *IRProgram,q *typedIRInterfacePlanner,note 
     for _,id:=range f.Params{if id==0||int(id)>=len(p.Symbols)||!typedIRRecoverScalar(typ(p.Symbols[id].Type)){return nil};locals[id]=true}
     for _,id:=range f.Locals{
        if id==0||int(id)>=len(p.Symbols){return nil};row:=p.Symbols[id];t:=typ(row.Type)
-       if row.Global||row.External||row.Kind!=IRSymbolVar||(!typedIRRecoverScalar(t)&&!typedIRRecoveryObservationType(t)&&!typedIRRecoverCallable(t)&&!typedIRRecoverInterfaceFrameLocal(data,id)){return nil}
+       if row.Global||row.External||row.Kind!=IRSymbolVar||(!typedIRRecoverScalar(t)&&!typedIRRecoveryObservationType(t)&&!typedIRRecoverCallable(t)&&!typedIRRecoverInterfaceFrameLocal(data,id)&&!projection.runtimeErrorLocal(id,t)){return nil}
        locals[id]=true
     }
     valueType:=func(id IRValueID)types.Type{
@@ -528,7 +535,7 @@ func prepareTypedIRRecoverObserved(p *IRProgram,q *typedIRInterfacePlanner,note 
        if j==0{continue}
        t:=valueType(v.ID)
        if v.ID!=IRValueID(j)||(!typedIRRecoverScalar(t)&&!typedIRRecoveryObservationType(t)&&!typedIRRecoverCallable(t)&&!sliceIndexes.value(f,v.ID)&&!typedIRRecoverInterfaceFrameType(data,v.ID)&&
-          (projection==nil||projection.errorValue!=v.ID||t==nil||!types.Identical(t,types.Universe.Lookup("error").Type()))){return nil}
+          (projection==nil||projection.errorValue!=v.ID||t==nil||!types.Identical(t,types.Universe.Lookup("error").Type()))&&!projection.runtimeErrorValue(v.ID,t)){return nil}
     }
     place:=func(id IRPlaceID)(IRPlace,bool){
        if id==0||int(id)>=len(f.Places){return IRPlace{},false}

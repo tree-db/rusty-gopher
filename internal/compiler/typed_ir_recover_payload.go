@@ -13,9 +13,14 @@ import (
 // All ordinary Go interface lowering and old nilness-only recovery
 // remain unchanged; there is no boxing or dynamic error identity grant.
 func(s *typedIRRecoverPlan) recoveryErrorType(e irRustEmitter,id IRTypeID)bool{
-    return s!=nil&&e.p!=nil&&s.program==e.p&&e.fn!=nil&&e.p.Function(e.fn.Symbol)==e.fn&&
-        s.errorProjections[e.fn]!=nil&&id!=0&&int(id)<len(e.p.Types)&&e.p.Types[id].Go!=nil&&
-        types.Identical(e.p.Types[id].Go,types.Universe.Lookup("error").Type())
+    if s==nil||e.p==nil||s.program!=e.p||e.fn==nil||e.p.Function(e.fn.Symbol)!=e.fn||
+        id==0||int(id)>=len(e.p.Types)||e.p.Types[id].Go==nil{return false}
+    projection:=s.errorProjections[e.fn]
+    if projection==nil{return false}
+    if projection.comma!=nil{
+        return e.interfaces!=nil&&projection.comma.typ!=nil&&types.Identical(e.p.Types[id].Go,projection.comma.typ)
+    }
+    return types.Identical(e.p.Types[id].Go,types.Universe.Lookup("error").Type())
 }
 
 func(e irRustEmitter) recoverErrorObservationInstruction(k typedIRRecoverSite,i IRInstr)(string,error){
@@ -36,9 +41,33 @@ func(e irRustEmitter) recoverErrorObservationInstruction(k typedIRRecoverSite,i 
     typ:=func(v IRValueID)types.Type{
         id:=valueType(v);if id==0||int(id)>=len(e.p.Types){return nil};return e.p.Types[id].Go
     }
-    if len(i.Inputs)!=1||len(i.Results)!=1||len(i.Places)!=0||i.Callee!=0||
+    if len(i.Inputs)!=1||len(i.Places)!=0||i.Callee!=0||
         !s.recoveryErrorType(e,valueType(projection.errorValue))||
         !types.Identical(typ(projection.messageValue),types.Typ[types.String]){return fail()}
+    if comma:=projection.comma;comma!=nil{
+        if e.interfaces==nil||comma.typ==nil||!typedIRRecoverRuntimeErrorCommaOKCurrent(e.p,e.interfaces,projection)||
+            comma.errorSlot==0||comma.okSlot==0||comma.errorSlot==comma.okSlot||comma.receiver==0||comma.ok==0||
+            !types.Identical(typ(projection.errorValue),comma.typ)||!types.Identical(typ(comma.receiver),comma.typ)||
+            !types.Identical(typ(comma.ok),types.Typ[types.Bool]){return fail()}
+        if k==projection.assertion{
+            if !reflect.DeepEqual(i,projection.assertionOp)||i.Op!=IRTypeAssert||len(i.Results)!=2||
+                !s.observation(e,valueType(i.Inputs[0]))||i.Results[0]!=projection.errorValue||i.Results[1]!=comma.ok{return fail()}
+            return e.callableAssign(i,e.value(i.Inputs[0])+".assert_runtime_error()")
+        }
+        if k==projection.errorCall{
+            interfaceType,ok:=comma.typ.Underlying().(*types.Interface)
+            if !ok{return fail()}
+            interfaceType.Complete()
+            var errorMethod *types.Func
+            for j:=0;j<interfaceType.NumMethods();j++{m:=interfaceType.Method(j);if m.Name()=="Error"{if errorMethod!=nil{return fail()};errorMethod=m}}
+            if errorMethod==nil||!reflect.DeepEqual(i,projection.errorCallOp)||i.Op!=IRCallInterface||len(i.Results)!=1||
+                i.Receiver!=IRReceiverInterface||i.Inputs[0]!=comma.receiver||i.Results[0]!=projection.messageValue||
+                i.Symbol==0||int(i.Symbol)>=len(e.p.Symbols)||e.p.Symbols[i.Symbol].Object!=errorMethod{return fail()}
+            return e.value(i.Results[0])+" = "+e.value(i.Inputs[0])+".error_text();\n",nil
+        }
+        return fail()
+    }
+    if len(i.Results)!=1{return fail()}
     if k==projection.assertion{
         if !reflect.DeepEqual(i,projection.assertionOp)||i.Op!=IRTypeAssert||
             !s.observation(e,valueType(i.Inputs[0]))||i.Results[0]!=projection.errorValue{return fail()}

@@ -147,6 +147,12 @@ impl RecoveryObservation {
     pub(crate) fn assert_error(&self) -> RecoveryError {
         self.error.expect("unproved recovered runtime error assertion")
     }
+    pub(crate) fn assert_runtime_error(&self) -> (RecoveryError, bool) {
+        match self.error {
+            Some(value) => (value, true),
+            None => (RecoveryError::default(), false),
+        }
+    }
 }
 
 #[derive(Default)]

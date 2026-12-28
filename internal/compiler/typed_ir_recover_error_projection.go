@@ -18,6 +18,7 @@ type typedIRRecoverErrorProjection struct{
  assertionOp,errorCallOp IRInstr
  slot IRSymbolID
  recoveryValue,errorValue,messageValue IRValueID
+ comma *typedIRRecoverRuntimeErrorCommaOK
 }
 
 // Unlike ordinary block dominance, assertion custody needs dominance
@@ -79,6 +80,13 @@ func typedIRRecoverErrorProjectionCandidateObserved(p *IRProgram,q *typedIRInter
  }}
  stage="interface projection roster"
  if len(asserts)==0&&len(methods)==0{return nil,true}
+ if len(asserts)==1&&len(methods)==1{
+  at:=asserts[0]
+  if at.block!=0&&int(at.block)<len(f.Blocks)&&f.Blocks[at.block].ID==at.block&&at.index>=0&&at.index<len(f.Blocks[at.block].Instrs)&&
+     len(f.Blocks[at.block].Instrs[at.index].Results)==2{
+   return typedIRRecoverRuntimeErrorCommaOKCandidate(p,q,f,note)
+  }
+ }
  if len(asserts)!=1||len(methods)!=1||q==nil||q.familyBindings==nil||q.familyBindings.Program!=p||
     q.familyBindings.Graph==nil||f.InitOwner||f.Closure!=0||f.Receiver!=0||f.Decl==nil||f.Body==nil||f.Decl.Body!=f.Body||
     !typedIRRecoverProjectionAcyclic(f){return fail()}
@@ -315,7 +323,7 @@ func typedIRRecoverSelectionObject(s *types.Selection)(*types.Func,bool){
 // No sibling deferred callback or prior replacement can change the
 // dynamic type offered to the error assertion. This is a typed
 // possibility census, not a text comparison or a source-name rule.
-func typedIRRecoverErrorOwner(p *IRProgram,frames map[*IRFunction]*typedIRRecoverFrame,owner,target *IRFunction)bool{
+func typedIRRecoverErrorOwner(p *IRProgram,frames map[*IRFunction]*typedIRRecoverFrame,owner,target *IRFunction,allowAbsentOrString bool)bool{
  if p==nil||owner==nil||target==nil||owner==target{return false}
  active,done,traps:=map[*IRFunction]bool{},map[*IRFunction]bool{},map[*IRFunction]bool{}
  var walk func(*IRFunction)bool
@@ -323,7 +331,7 @@ func typedIRRecoverErrorOwner(p *IRProgram,frames map[*IRFunction]*typedIRRecove
   if f==nil||p.Function(f.Symbol)!=f||active[f]||frames[f]==nil{return false}
   if done[f]{return true};active[f]=true
   a:=frames[f]
-  if len(a.recoverSites)!=0||len(a.panicSites)!=0||len(a.nilSites)!=0||len(a.callNilSites)!=0||len(a.literals)!=0||len(a.funcTargets)!=0{return false}
+  if len(a.recoverSites)!=0||len(a.panicSites)!=0&&!allowAbsentOrString||len(a.nilSites)!=0||len(a.callNilSites)!=0||len(a.literals)!=0||len(a.funcTargets)!=0{return false}
   if f==owner{if a.defers!=1||len(a.callbacks)!=1||a.callbacks[0]!=target{return false}
   }else if a.defers!=0||len(a.callbacks)!=0{return false}
   have:=len(a.divisionSites)+len(a.shiftSites)+len(a.sliceIndexSites)+len(a.sliceViewSites)+len(a.interfaceTrapSites)!=0
@@ -333,7 +341,11 @@ func typedIRRecoverErrorOwner(p *IRProgram,frames map[*IRFunction]*typedIRRecove
   }
   delete(active,f);done[f]=true;traps[f]=have;return true
  }
- return walk(owner)&&traps[owner]
+ // The old immediate one-result assertion can only consume a known
+ // runtime-error possibility. The separate comma-ok projection
+ // explicitly preserves false for an absent or typed String panic;
+ // all other ordinary graph/trap restrictions are unchanged.
+ return walk(owner)&&(allowAbsentOrString||traps[owner])
 }
 
 func typedIRRecoverGrantErrorProjections(p *IRProgram,s *typedIRRecoverPlan,frames map[*IRFunction]*typedIRRecoverFrame,pending map[*IRFunction]*typedIRRecoverErrorProjection)bool{
@@ -367,18 +379,28 @@ func typedIRRecoverGrantErrorProjections(p *IRProgram,s *typedIRRecoverPlan,fram
  // While this bounded profile is active, no other frame receives
  // the private observation/error ABI. Previously admitted nil-only
  // profiles remain unchanged when the projection roster is empty.
+ var runtimeError *types.Named
+ for _,projection:=range pending{
+  if projection!=nil&&projection.comma!=nil{
+   actual:=projection.comma.typ
+   if actual==nil||runtimeError!=nil&&runtimeError!=actual{return false}
+   runtimeError=actual
+  }
+ }
+ privateError:=func(t types.Type)bool{
+  return types.Identical(t,types.Universe.Lookup("error").Type())||runtimeError!=nil&&t==runtimeError
+ }
  for f,frame:=range frames{
   if pending[f]!=nil{continue}
   if len(frame.recoverSites)!=0||len(frame.nilSites)!=0||len(frame.callNilSites)!=0{return false}
-  errType:=types.Universe.Lookup("error").Type()
   for _,id:=range f.Locals{
    if id==0||int(id)>=len(p.Symbols){return false};t:=p.Symbols[id].Type
-   if t==0||int(t)>=len(p.Types)||p.Types[t].Go==nil||types.Identical(p.Types[t].Go,errType)||
+   if t==0||int(t)>=len(p.Types)||p.Types[t].Go==nil||privateError(p.Types[t].Go)||
       typedIRRecoveryObservationType(p.Types[t].Go)&&!typedIRRecoverInterfaceFrameLocal(s.interfaceFrames[f],id){return false}
   }
   for _,v:=range f.Values[1:]{
    t:=v.Type
-   if t==0||int(t)>=len(p.Types)||p.Types[t].Go==nil||types.Identical(p.Types[t].Go,errType)||
+   if t==0||int(t)>=len(p.Types)||p.Types[t].Go==nil||privateError(p.Types[t].Go)||
       typedIRRecoveryObservationType(p.Types[t].Go)&&!typedIRRecoverInterfaceFrameType(s.interfaceFrames[f],v.ID){return false}
   }
  }
@@ -394,7 +416,7 @@ func typedIRRecoverGrantErrorProjections(p *IRProgram,s *typedIRRecoverPlan,fram
   sources:=0
   for registration,actual:=range s.namedRegistrations{
    if actual!=target{continue}
-   if !typedIRRecoverErrorOwner(p,frames,registration.owner,target)||typedIRRecoverBlockReentered(registration.owner,registration.block){return false}
+   if !typedIRRecoverErrorOwner(p,frames,registration.owner,target,projection.comma!=nil)||typedIRRecoverBlockReentered(registration.owner,registration.block){return false}
    sources++
   }
   if sources==0||s.errorProjections[target]!=nil||s.errorProjectionSites[projection.assertion]!=nil||
