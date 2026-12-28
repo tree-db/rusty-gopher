@@ -59,12 +59,43 @@ func typedIRFmtOrdinaryAggregateSpec(spec *typedIRFmtSpec)bool{
 func typedIRFmtPlainPointerAggregate(t types.Type)(types.Type,bool){
     if t==nil{return nil,false}
     pointer,ok:=types.Unalias(t).(*types.Pointer)
-    if !ok||typedIRFmtChildMethods(t){return nil,false}
+    if !ok{return nil,false}
     elem:=pointer.Elem()
     switch elem.Underlying().(type){case *types.Struct,*types.Array:default:return nil,false}
-    if typedIRFmtChildMethods(elem)||!typedIRFmtOrdinaryAggregateSupported(elem){return nil,false}
+    // Bound the expanded formatter tree before even the existing
+    // recursive static proof or child method walks. Shared type DAG
+    // edges count separately because emitted Rust repeats each field.
+    if !typedIRFmtPointerExpansionBounded(elem)||typedIRFmtChildMethods(t)||
+        typedIRFmtChildMethods(elem)||!typedIRFmtOrdinaryAggregateSupported(elem){return nil,false}
     return elem,true
 }
+const typedIRFmtPointerExpansionNodes=256
+const typedIRFmtPointerExpansionDepth=16
+
+func typedIRFmtPointerExpansionBounded(root types.Type)bool{
+    remaining:=typedIRFmtPointerExpansionNodes
+    active:=map[types.Type]bool{}
+    var visit func(types.Type,int)bool
+    visit=func(t types.Type,depth int)bool{
+        if t==nil||remaining==0||depth>typedIRFmtPointerExpansionDepth{return false}
+        remaining--
+        t=types.Unalias(t)
+        if active[t]{return false}
+        if typedIRFmtDefaultScalar(t){return true}
+        active[t]=true;defer delete(active,t)
+        switch k:=t.Underlying().(type){
+        case *types.Struct:
+            for j:=0;j<k.NumFields();j++{if !visit(k.Field(j).Type(),depth+1){return false}}
+            return true
+        case *types.Array:return visit(k.Elem(),depth+1)
+        case *types.Slice:return visit(k.Elem(),depth+1)
+        case *types.Map:return typedIRFmtSortedKey(k.Key())&&visit(k.Key(),depth+1)&&visit(k.Elem(),depth+1)
+        }
+        return false
+    }
+    return visit(root,0)
+}
+
 func typedIRFmtPlainPointerSpec(spec *typedIRFmtSpec)bool{
     return spec==nil||(spec.verb=='v'&&spec.flags==0&&spec.width==-1&&spec.precision==-1)
 }
@@ -82,6 +113,35 @@ func typedIRFmtPlainPointerProgram(p *IRProgram)bool{
     }
     return true
 }
+// The final interface inventory validates the selected function graph
+// before its native fmt proofs, and any subsequent graph expansion
+// rebuilds the inventory and planner. A pointer demand belongs only
+// to this exact planner and never authorizes an arbitrary boxed type.
+func(q *typedIRInterfacePlanner) provePlainPointerAggregate(actual *typedIRDynamicType)bool{
+    if q==nil||actual==nil||actual.ID==0||actual.Go==nil{return false}
+    if _,ok:=types.Unalias(actual.Go).(*types.Pointer);!ok{return false}
+    if q.fmtConcreteAlready(actual.Go)!=actual{return false}
+    if q.fmtPlainPointerRoots[actual.ID]!=nil{return true}
+    elem,ok:=typedIRFmtPlainPointerAggregate(actual.Go)
+    if !ok{return false}
+    if !q.fmtPlainPointerScanned{
+        q.fmtPlainPointerScanned=true
+        q.fmtPlainPointerOrdinary=typedIRFmtPlainPointerProgram(q.program)
+    }
+    if !q.fmtPlainPointerOrdinary{return false}
+    if q.fmtPlainPointerRoots==nil{q.fmtPlainPointerRoots=map[IRTypeID]types.Type{}}
+    q.fmtPlainPointerRoots[actual.ID]=elem
+    return true
+}
+func(q *typedIRInterfacePlanner) fmtPlainPointerAggregateProved(p *IRProgram,t types.Type)(types.Type,bool){
+    if q==nil||q.program!=p||q.inventoryPending||!q.fmtPlainPointerScanned||!q.fmtPlainPointerOrdinary||t==nil{return nil,false}
+    if _,ok:=types.Unalias(t).(*types.Pointer);!ok{return nil,false}
+    actual:=q.fmtConcreteAlready(t)
+    if actual==nil{return nil,false}
+    elem:=q.fmtPlainPointerRoots[actual.ID]
+    return elem,elem!=nil
+}
+
 func typedIRFmtOrdinaryAggregateSupported(t types.Type)bool{
     if t==nil{return false}
     switch t.Underlying().(type){case *types.Struct,*types.Array,*types.Slice,*types.Map:default:return false}

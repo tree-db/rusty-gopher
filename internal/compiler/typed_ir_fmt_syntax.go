@@ -162,7 +162,7 @@ func(e *irRustEmitter) staticAggregateFmtBranches(t types.Type,ref string)([]str
     // Retain the actual ordinary pointer header in the existing
     // interface box. Read its live pointee only at format time; the
     // typed nil case never dereferences. No other spec is attached.
-    if elem,ok:=typedIRFmtPlainPointerAggregate(t);ok&&typedIRFmtPlainPointerProgram(e.p)&&
+    if elem,ok:=e.interfaces.fmtPlainPointerAggregateProved(e.p,t);ok&&
         e.pointerCarrier()=="crate::go_memory::Ptr"&&!e.compoundChannelBox{
         expression,err:=e.aggregateFmtExpression(elem,"&fmt_pointee",0,map[types.Type]bool{});if err!=nil{return nil,err}
         parts=append(parts,"if spec.verb == b'v' && spec.flags == 0 && spec.width.is_none() && spec.precision.is_none() { "+
