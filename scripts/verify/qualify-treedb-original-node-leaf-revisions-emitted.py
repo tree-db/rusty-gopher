@@ -256,8 +256,20 @@ def qualify_leaf_revisions_fragment(frag,local,physical_receipt,source,selection
         "t_7 = { let _g_receiver = t_6.clone(); crate::go_callable::Func::new(move |(): ()| Cut::"+cut+"(_g_receiver.clone())) };",
         "t_8 = t_7.call_or((), crate::go_callable::nil_call);","t_9 = (64u16);","t_10 = (t_8 & t_9);","t_11 = (0u16);",
         "t_12 = (t_10 != t_11);","return t_12.clone();","}",'_ => unreachable!("invalid Go IR program counter"),',"}","}","}"]
-    need([line.strip() for line in rust.decode().splitlines() if line.strip()]==expected_body,
-        "different independently reconstructed original guarded Boolean dispatch source")
+    observed_body=[line.strip() for line in rust.decode().splitlines() if line.strip()]
+    if observed_body!=expected_body:
+        extent=max(len(observed_body),len(expected_body))
+        index=next(i for i in range(extent) if (observed_body[i] if i<len(observed_body) else None)!=(expected_body[i] if i<len(expected_body) else None))
+        def public_row(rows):
+            if index>=len(rows):return None
+            row=rows[index]
+            # Public original generated Rust only; bound the diagnostic
+            # and refuse to echo unexpected/control characters or paths.
+            if len(row)>256 or not re.fullmatch(r"[A-Za-z0-9_ ,:;<>=(){}&*+!?.|\[\]'^%\-\"]*",row):return "<noncanonical-or-overlong-public-row>"
+            return row
+        raise ProbeError("different independently reconstructed original guarded Boolean dispatch source: "+
+            json.dumps({"index":index,"observed_count":len(observed_body),"expected_count":len(expected_body),
+                        "observed":public_row(observed_body),"expected":public_row(expected_body)},sort_keys=True))
     expected_trait=("#[derive(Clone, Copy, Default)]\npub enum RootCutError { #[default] Nil, NonNil }\n"+
         "impl RootCutError { pub fn is_nil(self) -> bool { matches!(self, Self::Nil) } }\n"+
         "pub trait RootCuts: 'static {\n    fn "+cut+"(receiver: "+typ+") -> u16;\n}\n").encode()
