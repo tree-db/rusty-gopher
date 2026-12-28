@@ -63,7 +63,7 @@ func main(){
  }
  if markers!=2{t.Fatal("different exact actual two sampled decimal Rust projections",markers)}
  for _,row:=range []struct{name,body string}{
-  {"other-function",`println(strconv.FormatInt(5,10))`},
+  {"other-function",`a:=strconv.AppendInt(nil,5,10);println(len(a))`},
   {"retained-function",`var f func(int)string=strconv.Itoa;println(f(3))`},
  }{t.Run(row.name,func(t *testing.T){
   p:=readableStraightActualSource(t,"package main\nimport \"strconv\"\nfunc main(){"+row.body+"}\n")

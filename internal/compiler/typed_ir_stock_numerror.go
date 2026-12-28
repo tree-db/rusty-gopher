@@ -100,6 +100,10 @@ type typedIRNumErrorOwner struct {
     atoi,parseInt *types.Func // exact ordinary signed parse operations only
     signedParseFiles *typedIRRecursiveMethodFileIndex
     signedParseFrames map[*IRFunction]*typedIRSignedParseFrame
+    formatInt,formatUint *types.Func // exact ordinary direct radix formatting only
+    radixFiles *typedIRRecursiveMethodFileIndex
+    radixFrames map[*IRFunction]*typedIRSignedParseFrame
+    radixUsed bool
     itoaFiles *typedIRRecursiveMethodFileIndex // actual source occurrence index, only on selected uses
     formatFloat *types.Func
     formatFloatFiles *typedIRRecursiveMethodFileIndex
@@ -193,6 +197,7 @@ func checkedTypedIRNumError(q *typedIRInterfacePlanner,profile *typedIRStockProf
         return nil,fmt.Errorf("different canonical stock FormatFloat callable owner")
     }
     if err=o.checkSignedParseDeclarations();err!=nil{return nil,err}
+    if err=o.checkRadixDeclarations();err!=nil{return nil,err}
     o.rangeVar,_=stock.Scope().Lookup("ErrRange").(*types.Var)
     o.syntaxVar,_=stock.Scope().Lookup("ErrSyntax").(*types.Var)
     for _,v:=range []*types.Var{o.rangeVar,o.syntaxVar}{
@@ -526,6 +531,10 @@ func(s *preparedTypedIRStock) prepareNumErrors()(*typedIRNumErrorOwner,error){
             }else if fn==o.itoa{
                 if !imported[src.Type]{return nil,irUnsupported(i.Span,"missing actual stock Itoa callable import")}
                 if err=o.checkItoa(f,i);err!=nil{return nil,err}
+            }else if o.radixFormatKind(fn)!=0{
+                if !imported[src.Type]{return nil,irUnsupported(i.Span,"missing actual stock radix formatting import")}
+                if _,err=o.checkRadixFormat(f,i);err!=nil{return nil,err}
+                o.radixUsed=true
             }else if fn==o.parse||o.signedParseKind(fn)!=0{
                 if !imported[src.Type]{return nil,irUnsupported(i.Span,"missing actual stock strconv callable import")}
                 if fn==o.parse{
@@ -551,7 +560,7 @@ func(s *preparedTypedIRStock) prepareNumErrors()(*typedIRNumErrorOwner,error){
             // Direct parse operations still require the caller's own import.
             // Only a checked sampled concrete method may instead have
             // its actual declaring source factory result import edge.
-            if fn==o.parse||fn==o.itoa||fn==o.formatFloat||o.signedParseKind(fn)!=0{return nil,irUnsupported(i.Span,"missing actual stock strconv callable import")}
+            if fn==o.parse||fn==o.itoa||fn==o.formatFloat||o.signedParseKind(fn)!=0||o.radixFormatKind(fn)!=0{return nil,irUnsupported(i.Span,"missing actual stock strconv callable import")}
             auth,err:=prepareTypedIRFactoryMethodAuthorization(s,f,i,o.record.Obj())
             if err!=nil{return nil,err}
             key:=typedIRFactoryMethodKey{fn:f,result:i.Results[0]}
@@ -652,6 +661,15 @@ func(e irRustEmitter) numErrorInstruction(i IRInstr)(string,bool,error){
         // A discarded decimal result has no further observable effect.
         if len(i.Results)==0{return fmt.Sprintf("let _ = %s;",e.value(i.Inputs[0])),true,nil}
         return fmt.Sprintf("%s = format!(\"{}\", %s).into_bytes();",e.value(i.Results[0]),e.value(i.Inputs[0])),true,nil
+    }
+    radixKind:=o.radixFormatKind(fn)
+    if radixKind!=0{
+        if !o.radixUsed||!o.owns(e.p,src.Type,o.stock){return "",true,irUnsupported(i.Span,"missing final prepared stock radix formatting owner")}
+        base,err:=o.checkRadixFormat(e.fn,i);if err!=nil{return "",true,err}
+        if len(i.Results)==0{return fmt.Sprintf("let _ = %s;",e.value(i.Inputs[0])),true,nil}
+        helper:="format_uint"
+        if radixKind==typedIRRadixFormatInt{helper="format_int"}
+        return fmt.Sprintf("%s = crate::go_format_radix_core::%s(%s,%du8);",e.value(i.Results[0]),helper,e.value(i.Inputs[0]),base),true,nil
     }
     signedKind:=o.signedParseKind(fn)
     if fn!=o.parse&&signedKind==0{
