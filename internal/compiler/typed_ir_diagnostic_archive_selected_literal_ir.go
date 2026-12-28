@@ -132,6 +132,20 @@ func typedIRArchiveSelectedLiteralLocalIR(l *typedIRLoader,root *typedIRArchiveF
     iid,e:=q.intern(root.origin,nil);if e!=nil{return fail(e.Error())}
     inst:=q.Instance(iid)
     if inst==nil||inst.External||inst.Origin!=root.origin||inst.Decl!=root.decl||inst.Package!=root.owner||len(q.instances)!=1||len(q.initOwners)!=0{return fail("different checked lexical root instance")}
+    // A function-range body and assignment targets run in the actual
+    // synthetic yield frame. This selected literal route has only
+    // genuine source FuncLit parents; do not omit a synthetic ancestor.
+    if e=charge(root.decl,1,typedIRArchiveFocusMaxNodes);e!=nil{return fail(e.Error())}
+    rangeFailure:=""
+    ast.Inspect(root.decl,func(n ast.Node)bool{
+        if n==nil||rangeFailure!=""{return false}
+        r,ok:=n.(*ast.RangeStmt);if !ok||!typedIRRangeOwnsNode(r,lit){return true}
+        _,callable,err:=typedIRRangeYield(inst,r)
+        if err!=nil{rangeFailure="selected literal function-range ancestry: "+err.Error();return false}
+        if callable{rangeFailure="selected literal is inside unmodeled function-range yield callback";return false}
+        return true
+    })
+    if rangeFailure!=""{return fail(rangeFailure)}
     chain:=[]*ast.FuncLit{}
     var owner ast.Node=lit
     for owner!=root.decl{
@@ -252,14 +266,36 @@ func typedIRArchiveSelectedLiteralLocalIR(l *typedIRLoader,root *typedIRArchiveF
         if id!=want||id==0||int(id)>=len(p.Symbols)||p.Symbols[id].Object!=c.Captures[j].Var||p.Symbols[id].Global||p.Symbols[id].External||p.Symbols[id].Type==0||int(p.Symbols[id].Type)>=len(p.Types)||!types.Identical(p.Types[p.Symbols[id].Type].Go,c.Captures[j].Type){return fail("different canonical selected capture symbol")}
         frame.Captures[j].Slot=id
     }
+    type sourceFormal struct{ident *ast.Ident;typ ast.Expr}
+    sourceFormals:=[]sourceFormal{}
+    if lit.Type==nil||lit.Type.Params==nil{return fail("missing actual selected source parameter list")}
+    for _,field:=range lit.Type.Params.List{
+        if field==nil||field.Type==nil{return fail("different exact selected source parameter field")}
+        if len(field.Names)==0{sourceFormals=append(sourceFormals,sourceFormal{typ:field.Type})
+        }else{for _,ident:=range field.Names{sourceFormals=append(sourceFormals,sourceFormal{ident,field.Type})}}
+    }
+    if len(sourceFormals)!=len(f.Params){return fail("different actual selected source formal census")}
     for j,id:=range f.Params{
         if id==0||int(id)>=len(p.Symbols){return fail("different exact selected formal symbol")}
         row:=p.Symbols[id];want:=actualSig.Params().At(j)
         if row.Object!=want||row.Global||row.Type==0||int(row.Type)>=len(p.Types)||!types.Identical(p.Types[row.Type].Go,want.Type())||
-            !types.Identical(want.Type(),c.Signature.Params().At(j).Type())||row.Span.File!=1||row.Span.Start<selected.Source.Start||row.Span.End>selected.Source.End||row.Span.End<=row.Span.Start{return fail("different actual selected formal")}
+            !types.Identical(want.Type(),c.Signature.Params().At(j).Type()){return fail("different actual selected formal")}
+        source:=sourceFormals[j]
+        var extent IRSpan
+        if source.ident!=nil{
+            if root.owner.Info.Defs[source.ident]!=want||source.ident.Name!=want.Name()||row.Span!=p.SpanNode(source.ident){return fail("different exact named selected formal source")}
+            extent=row.Span
+        }else{
+            // An unnamed checked parameter has an ordinary binding
+            // object but no positive-width identifier. Use the actual
+            // checked AST type extent, not a fabricated identifier.
+            if want.Name()!=""||row.Name!=""||!types.Identical(root.owner.Info.TypeOf(source.typ),want.Type()){return fail("different exact unnamed selected formal source")}
+            extent=p.SpanNode(source.typ)
+        }
+        if extent.File!=1||extent.Start<selected.Source.Start||extent.End>selected.Source.End||extent.End<=extent.Start{return fail("different bounded actual selected formal source extent")}
         display,e:=budget.typeText(want.Type());if e!=nil{return fail(e.Error())}
         if e=budget.spendReceipt(0,display,row.Name);e!=nil{return fail(e.Error())}
-        frame.FormalRows=append(frame.FormalRows,typedIRArchiveLocalIRFormal{Index:j,Symbol:id,Name:row.Name,Type:display,Span:typedIRArchiveLocalIRSpan{Known:true,Start:row.Span.Start,End:row.Span.End}})
+        frame.FormalRows=append(frame.FormalRows,typedIRArchiveLocalIRFormal{Index:j,Symbol:id,Name:row.Name,Type:display,Span:typedIRArchiveLocalIRSpan{Known:true,Start:extent.Start,End:extent.End}})
     }
     sealedFrame=frame
     // Only this genuine leaf closure has an IR body. No ancestor shell is
@@ -282,9 +318,22 @@ func typedIRArchiveSelectedLiteralReportIR(p *IRProgram,b *typedIRInstanceBindin
     if p==nil||b==nil||b.Graph==nil||f==nil||root==nil||budget==nil||out==nil||frame==nil||f.Closure!=frame.SelectedClosure||f.Symbol!=frame.Symbol||f.Instance!=frame.RootInstance{
         return fail("different exact local lexical frame")
     }
-    display:=func(id IRTypeID)(string,error){
+    checkedDisplay:=func(id IRTypeID,optional bool)(string,error){
+        if id==0&&optional{return "none",nil}
         if id==0||int(id)>=len(p.Types)||p.Types[id].ID!=id||p.Types[id].Go==nil{return "",fmt.Errorf("different checked selected IR type")}
         return budget.typeText(p.Types[id].Go)
+    }
+    display:=func(id IRTypeID)(string,error){
+        if id==0||int(id)>=len(p.Types)||p.Types[id].ID!=id{return "",fmt.Errorf("different checked selected IR type")}
+        row:=p.Types[id]
+        if row.Go!=nil{return checkedDisplay(id,false)}
+        if row.Kind!=IRTypeRangeState{return "",fmt.Errorf("different checked selected IR type")}
+        // A verified ordinary iterator state has no Go alias. Retain
+        // its actual checked source/key/value type metadata only.
+        source,e:=checkedDisplay(row.RangeSource,false);if e!=nil{return "",e}
+        key,e:=checkedDisplay(row.RangeKey,true);if e!=nil{return "",e}
+        value,e:=checkedDisplay(row.RangeValue,true);if e!=nil{return "",e}
+        return "range-state(source="+source+";key="+key+";value="+value+")",nil
     }
     span:=func(x IRSpan)(typedIRArchiveLocalIRSpan,error){
         if x.File==0{return typedIRArchiveLocalIRSpan{},nil}

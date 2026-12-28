@@ -46,7 +46,7 @@ type typedIRSelectedLiteralFragmentReceipt struct{
     HeapProfile string `json:"heap_profile,omitempty"`
     HeapReceipt string `json:"heap_receipt,omitempty"`
     HeapSHA256 string `json:"heap_sha256,omitempty"`
-    RuntimeSources []typedIRFocusedRootObservationRuntimeSource `json:"runtime_sources,omitempty"`
+    RuntimeSources []typedIRFocusedClosureRuntimeSource `json:"runtime_sources,omitempty"`
     AncestorBodiesLowered int `json:"ancestor_bodies_lowered"`
     AncestorCallGraphExpanded bool `json:"ancestor_call_graph_expanded"`
     ParentStorageMaterialized bool `json:"parent_storage_materialized"`
@@ -313,8 +313,8 @@ func typedIREmitSelectedLiteralFragment(ctx *typedIRSelectedLiteralFragmentConte
     if !required["go_memory"]||!required["go_memory_types"]||!required["go_root_cut_abi"]{return fail("missing selected ordinary memory/cut modules")}
     assets:=[]struct{path string;raw []byte}{{"go_memory.rs",[]byte(genericMemoryRuntime)}}
     if primitive{assets=append(assets,struct{path string;raw []byte}{"typed_ir_runtime.rs",[]byte(typedIRRustRuntime)})}
-    runtime:=[]typedIRFocusedRootObservationRuntimeSource{}
-    for _,asset:=range assets{h:=externalSHA(asset.raw);if err=budget.spendReceipt(1,asset.path,h,string(asset.raw));err!=nil{return nil,err};runtime=append(runtime,typedIRFocusedRootObservationRuntimeSource{Path:asset.path,SHA256:h,Source:string(asset.raw)})}
+    runtime:=[]typedIRFocusedClosureRuntimeSource{}
+    for _,asset:=range assets{h:=externalSHA(asset.raw);if err=budget.spendReceipt(1,asset.path,h,string(asset.raw));err!=nil{return nil,err};runtime=append(runtime,typedIRFocusedClosureRuntimeSource{Path:asset.path,SHA256:h,Source:string(asset.raw)})}
     again,heapAgain,flagAgain,rootAgain,err:=verifiedHeapProfileFromEnvironment(ctx.mode,env)
     if err!=nil||again!=classes||!bytes.Equal(heapAgain,heap)||flagAgain!=flag||rootAgain!=goRoot{return fail("different final selected authenticated heap source")}
     if err=rejoin();err!=nil{return nil,err}
