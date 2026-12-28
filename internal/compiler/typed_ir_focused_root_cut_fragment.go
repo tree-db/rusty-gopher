@@ -274,8 +274,12 @@ func(q *typedIRFocusedRootCutTypeProjection) demand(id IRTypeID,whole bool)error
     q.work++
     row:=q.p.Types[id]
     if q.e.focusedRootCutFragment.errors[id]{return nil}
+    // A full demand may already have been sealed before this walk.
+    // Propagate the effective whole requirement before the seen mark,
+    // including through every fixed-array or slice element.
+    whole=whole||q.full[id]
     var bit uint8=1
-    if whole||q.full[id]{bit=2;q.full[id]=true}
+    if whole{bit=2;q.full[id]=true}
     if q.seen[id]&bit!=0{return nil};q.seen[id]|=bit
     if named,ok:=types.Unalias(row.Go).(*types.Named);ok&&!q.checkedNamed(named){return fail()}
     shape,ok:=q.e.memoryShape(id);if !ok{return fail()}

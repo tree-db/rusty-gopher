@@ -26,6 +26,19 @@ type typedIRSelectedLiteralTypeResolver struct{
     local map[*types.TypeName]*ast.TypeSpec
     cache map[*types.TypeName]typedIRSelectedLiteralTypeSource
 }
+// A demanded lexical TypeSpec is either in an enclosing checked scope
+// or declared in the actual selected leaf body. The declaration must
+// belong to the canonical checked object and its own lexical scope;
+// merely matching a spelling or a physical byte interval is insufficient.
+func(r *typedIRSelectedLiteralTypeResolver)visibleLocal(obj *types.TypeName,ts *ast.TypeSpec)bool{
+    if r==nil||r.root==nil||r.root.owner==nil||r.root.owner.Info==nil||r.root.decl==nil||r.lit==nil||r.lit.Body==nil||obj==nil||ts==nil||ts.Name==nil{return false}
+    root:=r.root
+    scope:=obj.Parent()
+    if scope==nil||obj.Pkg()!=root.owner.Type||scope==root.owner.Type.Scope()||scope.Lookup(obj.Name())!=obj||root.owner.Info.Defs[ts.Name]!=obj||obj.Pos()!=ts.Name.Pos()||
+        !ts.Pos().IsValid()||ts.Pos()<root.decl.Pos()||ts.End()>root.decl.End()||ts.End()<=ts.Pos(){return false}
+    if scope.Contains(r.lit.Pos()){return true}
+    return r.lit.Body.Pos()<ts.Pos()&&ts.End()<r.lit.Body.End()&&scope.Contains(ts.Name.Pos())
+}
 func newTypedIRSelectedLiteralTypeResolver(root *typedIRArchiveFocusDecl,lit *ast.FuncLit,sparse *typedIRArchiveSparseFocusIndex,focus *typedIRArchiveDiagnosticFocusedCalls)(*typedIRSelectedLiteralTypeResolver,error){
     if root==nil||root.owner==nil||root.owner.Info==nil||root.decl==nil||lit==nil||sparse==nil||sparse.report!=focus||focus==nil{return nil,fmt.Errorf("different exact selected type source context")}
     r:=&typedIRSelectedLiteralTypeResolver{root:root,lit:lit,sparse:sparse,local:map[*types.TypeName]*ast.TypeSpec{},cache:map[*types.TypeName]typedIRSelectedLiteralTypeSource{}}
@@ -36,7 +49,7 @@ func newTypedIRSelectedLiteralTypeResolver(root *typedIRArchiveFocusDecl,lit *as
         if work>typedIRArchiveFocusMaxNodes-focus.VisitedNodes{failure="selected lexical type source work exceeded bound";return false}
         ts,ok:=node.(*ast.TypeSpec);if !ok{return true}
         obj,ok:=root.owner.Info.Defs[ts.Name].(*types.TypeName);if !ok||obj==nil||obj.Parent()==nil{return true}
-        if obj.Parent().Contains(lit.Pos())&&obj.Pkg()==root.owner.Type&&obj.Parent()!=root.owner.Type.Scope(){
+        if r.visibleLocal(obj,ts){
             if r.local[obj]!=nil||len(r.local)>=128{failure="different bounded visible lexical TypeSpec roster";return false}
             r.local[obj]=ts
         }
@@ -58,8 +71,7 @@ func(r *typedIRSelectedLiteralTypeResolver)resolve(typ *types.Named)(typedIRSele
     if len(r.cache)>=128{return fail("bounded demanded selected nominal types")}
     if obj.Parent()!=obj.Pkg().Scope(){
         ts:=r.local[obj];root:=r.root
-        if ts==nil||obj.Pkg()!=root.owner.Type||!obj.Parent().Contains(r.lit.Pos())||root.owner.Info.Defs[ts.Name]!=obj||
-            !types.Identical(root.owner.Info.TypeOf(ts.Name),typ)||ts.Assign.IsValid()||ts.Pos()<root.decl.Pos()||ts.End()>root.decl.End(){return fail("different exact local TypeSpec visible to selected leaf")}
+        if !r.visibleLocal(obj,ts)||!types.Identical(root.owner.Info.TypeOf(ts.Name),typ)||ts.Assign.IsValid(){return fail("different exact local TypeSpec visible to selected leaf")}
         owner,err:=r.sparse.owner(root.owner.ImportPath);if err!=nil{return typedIRSelectedLiteralTypeSource{},err}
         physical,err:=r.sparse.originFile(owner,r.sparse.l.c.fs.File(root.file.Pos()));if err!=nil{return typedIRSelectedLiteralTypeSource{},err}
         if owner.p!=root.owner||physical.file!=root.file||physical.sha!=root.fileSHA{return fail("different actual local TypeSpec physical source")}

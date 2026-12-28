@@ -224,7 +224,9 @@ func typedIREmitSelectedLiteralFragment(ctx *typedIRSelectedLiteralFragmentConte
     }
     for _,v:=range f.Values[1:]{
         shape,ok:=e.memoryShape(v.Type);if !ok{return fail("different actual selected typed value shape")}
-        if shape.Kind==IRTypeStruct{projection.full[v.Type]=true}
+        // Go arrays are value copies and comparisons observe every element.
+        // Mark the whole SSA representation before any projected symbol walk.
+        if shape.Kind==IRTypeStruct||shape.Kind==IRTypeArray{projection.full[v.Type]=true}
     }
     for _,id:=range append(append(append([]IRSymbolID{},f.Captures...),f.Params...),f.Locals...){
         if err=projection.demand(p.Symbols[id].Type,false);err!=nil{return nil,err}
