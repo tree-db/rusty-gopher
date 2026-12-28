@@ -138,6 +138,30 @@ func TestTypedIRArchiveReadOnlyLexicalPhysicalControls(t *testing.T){
  replace("copied slice bound role",func(){op.BoundMask=1},func(){*op=oldView})
  guard:=&f.Blocks[actual.GuardBlocks[0].Block].Term;oldGuard:=*guard
  replace("copied branch successors",func(){guard.Targets=append([]IRBlockID{},oldGuard.Targets...);guard.Targets[0],guard.Targets[1]=guard.Targets[1],guard.Targets[0]},func(){*guard=oldGuard})
+ // The temporary's synthetic zero has exact checked result metadata,
+ // even when the ordinary verifier only sees a valid type ID/SSA row.
+ logical:=actual.ShortCircuit[0];slot:=actual.LogicalTemps[0]
+ var zeroOp *IRInstr
+ for j:=range f.Blocks[logical.Block].Instrs{op:=&f.Blocks[logical.Block].Instrs[j]
+  if op.Op==IRZero&&op.Span==p.Symbols[slot].Span{
+   if zeroOp!=nil{t.Fatal("duplicate actual logical zero")};zeroOp=op
+  }
+ }
+ if zeroOp==nil||len(zeroOp.Results)!=1||zeroOp.Type!=p.Symbols[slot].Type||zeroOp.Type==p.Symbols[f.Params[1]].Type{
+  t.Fatal("different actual logical zero metadata and alternate string type")
+ }
+ zeroRow:=&f.Values[zeroOp.Results[0]]
+ if zeroRow.Type!=zeroOp.Type||zeroRow.Span!=zeroOp.Span||zeroRow.Span==f.Values[index.Value].Span{t.Fatal("different exact logical zero source metadata")}
+ metadata:=func(label string,apply,restore func()){
+  t.Helper();apply();ordinary:=verifyTypedIR(p);_,refused:=prove();restore()
+  if ordinary!=nil||refused==nil||!strings.Contains(refused.Error(),"exact source lexical guard condition/true-false edges"){
+   t.Fatal("different verifier-valid copied logical zero metadata refusal",label,ordinary,refused)
+  }
+ }
+ oldZero:=zeroOp.Type
+ metadata("logical zero op type",func(){zeroOp.Type=p.Symbols[f.Params[1]].Type},func(){zeroOp.Type=oldZero})
+ oldZeroSpan:=zeroRow.Span
+ metadata("logical zero result span",func(){zeroRow.Span=f.Values[index.Value].Span},func(){zeroRow.Span=oldZeroSpan})
  // Copy two complete, independently SSA-valid sequential mutable
  // statement groups; same source storage but reversed effects.
  var assignments []*ast.AssignStmt
@@ -226,4 +250,39 @@ func TestTypedIRArchiveReadOnlyLexicalEffectChronology(t *testing.T){
  }
  if verifyTypedIR(p)!=nil{t.Fatal("restored actual lexical effect source")}
  if final,e:=prove();e!=nil||final==nil{t.Fatal("restored exact lexical effect chronology",e)}
+}
+
+
+// A nested true arm cannot borrow the enclosing if's source span and
+// destination to skip a later sibling mutation. The actual copied IR
+// remains ordinary verifier-valid, with the sibling still reachable
+// through the inner false arm, but loses its source-owned predecessor.
+func TestTypedIRArchiveReadOnlyLexicalContinuationOrigins(t *testing.T){
+ src:="package main\nfunc cut(id uint32)bool{return id!=0}\nfunc probe(id uint32,a string)bool{if cut(id){if a==\"x\"{a=a+\"y\"};a=a+\"z\"};return a==\"xyz\"}\nfunc main(){_=probe(1,\"x\")}\n"
+ p,f,_,_,prove:=typedIRArchiveLexicalControlFrame(t,src)
+ actual,e:=prove();if e!=nil||actual==nil||len(actual.GuardBlocks)!=2||actual.LocalWrites!=2{t.Fatal("actual original nested lexical continuation proof",actual,e)}
+ outer,inner:=actual.GuardBlocks[0],actual.GuardBlocks[1]
+ sourceOuter,ok:=f.Body.List[0].(*ast.IfStmt);if !ok||len(sourceOuter.Body.List)!=2{t.Fatal("different checked outer source arm")}
+ sourceInner,ok:=sourceOuter.Body.List[0].(*ast.IfStmt);if !ok||len(sourceInner.Body.List)!=1{t.Fatal("different checked inner source arm")}
+ sibling,ok:=sourceOuter.Body.List[1].(*ast.AssignStmt);if !ok{t.Fatal("different later checked mutable sibling")}
+ target:=&f.Blocks[inner.True].Term;original:=*target
+ if original.Kind!=IRJump||len(original.Targets)!=1||original.Targets[0]!=inner.Join||original.Span!=p.SpanNode(sourceInner)||outer.Join==inner.Join{
+  t.Fatal("different exact original inner true continuation")
+ }
+ // The sibling's actual store is in the inner join, still reached via
+ // its unchanged false arm. The copied true arm skips it.
+ siblingStore:=false
+ for _,op:=range f.Blocks[inner.Join].Instrs{if op.Op==IRStore&&op.Span==p.SpanNode(sibling){siblingStore=true}}
+ if !siblingStore{t.Fatal("missing exact later mutable sibling store")}
+ falseTerm:=f.Blocks[inner.False].Term
+ if falseTerm.Kind!=IRJump||len(falseTerm.Targets)!=1||falseTerm.Targets[0]!=inner.Join||falseTerm.Span!=p.SpanNode(sourceInner){
+  t.Fatal("different unchanged false continuation")
+ }
+ target.Targets=[]IRBlockID{outer.Join};target.Span=p.SpanNode(sourceOuter)
+ ordinary:=verifyTypedIR(p);_,refused:=prove();*target=original
+ if ordinary!=nil||refused==nil||!strings.Contains(refused.Error(),"exact lexical source continuation jump origins"){
+  t.Fatal("different verifier-valid copied nested-arm continuation refusal",ordinary,refused)
+ }
+ if verifyTypedIR(p)!=nil{t.Fatal("restored actual checked lexical continuation")}
+ if final,e:=prove();e!=nil||final==nil{t.Fatal("restored exact nested source continuation proof",e)}
 }
