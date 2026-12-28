@@ -18,7 +18,7 @@ jobs:
         with:
           persist-credentials: false
           fetch-depth: 2
-      - name: Authenticate exact frozen two-path compile-only candidate
+      - name: Authenticate exact frozen compile-only candidate and authored syntax correction
         shell: bash
         env:
           EVENT_HEAD: ${{ github.event.pull_request.head.sha }}
@@ -31,7 +31,7 @@ jobs:
           test "$(git --no-replace-objects rev-parse HEAD^2)" = "$EVENT_HEAD"
           test "$(git --no-replace-objects rev-parse "$EVENT_BASE^{tree}")" = bfc3fe57e9bc608aa637040906d12ffb134f0bd3
           test "$(git --no-replace-objects rev-parse 'HEAD^{tree}')" = "$(git --no-replace-objects rev-parse "$EVENT_HEAD^{tree}")"
-          expected="$(printf '%s\n' 'scripts/verify/diagnose-original-node-leaf-revisions-compile-only.py' '.github/workflows/treedb-original-node-leaf-revisions-compile-only.yml' | LC_ALL=C sort)"
+          expected="$(printf '%s\n' 'scripts/verify/diagnose-original-node-leaf-revisions-compile-only.py' '.github/workflows/treedb-original-node-leaf-revisions-compile-only.yml' 'testdata/typed_ir/treedb_original_node_leaf_revisions_live/rust_probe.rs' | LC_ALL=C sort)"
           test "$(git diff --name-only --no-renames "$EVENT_BASE" "$EVENT_HEAD" | LC_ALL=C sort)" = "$expected"
           test -z "$(git status --porcelain=v1 --untracked-files=all)"
           printf '%s\n' "$expected" | while IFS= read -r path; do
