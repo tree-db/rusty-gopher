@@ -92,7 +92,7 @@ func New() *Cursor { return &Cursor{} }
             frag:=ir.Fragment
             if len(proof.Rows)==0||proof.Rows[0].Block==0{t.Fatal("missing actual source-ordered descriptor entry")}
             entry:=proof.Rows[0].Block
-            dispatch,_,e:=typedIRFocusedRootCutDispatchLines(frag.Rust,ir.Blocks,entry);if e!=nil{t.Fatal(e)}
+            dispatch,outside,e:=typedIRFocusedRootCutDispatchLines(frag.Rust,ir.Blocks,entry);if e!=nil{t.Fatal(e)}
             predicates:=map[IRValueID]bool{}
             for _,row:=range proof.Rows{if row.Role=="conditional_branch"{
                 if row.Value==0||predicates[row.Value]{t.Fatal("different actual descriptor branch predicate roster")}
@@ -100,18 +100,21 @@ func New() *Cursor { return &Cursor{} }
             }}
             if len(predicates)!=proof.Conditions{t.Fatal("different actual descriptor predicate count")}
             expected:=map[IRBlockID][]string{}
-            branch,store:="",""
+            expectedOutside:=[]string{}
+            for _,line:=range outside{if line.code!=""{expectedOutside=append(expectedOutside,line.raw)}}
+            branch,store,constant,makeValue,viewValue,emptyValue:="","","","","",""
             for id,lines:=range dispatch{for _,line:=range lines{
-                sample:=false
-                for value:=range predicates{if strings.HasPrefix(line.code,fmt.Sprintf("t_%d = ",value)){sample=true}}
-                if sample||strings.Contains(line.code,".store(")||strings.HasPrefix(line.code,"pc = ")||strings.HasPrefix(line.code,"return "){
-                    expected[id]=append(expected[id],line.raw)
-                    if branch==""&&strings.HasPrefix(line.code,"pc = if "){branch=line.raw}
-                    if store==""&&strings.Contains(line.code,".store("){store=line.raw}
-                }
+                if line.code==""{continue}
+                expected[id]=append(expected[id],line.raw)
+                if branch==""&&strings.HasPrefix(line.code,"pc = if "){branch=line.raw}
+                if store==""&&strings.Contains(line.code,".store("){store=line.raw}
+                if constant==""&&strings.HasPrefix(line.code,"t_")&&strings.HasSuffix(line.code," = (0i64);"){constant=line.raw}
+                if makeValue==""&&strings.HasPrefix(line.code,"t_")&&strings.Contains(line.code," = crate::go_memory::Slice::make("){makeValue=line.raw}
+                if viewValue==""&&strings.HasPrefix(line.code,"t_")&&strings.Contains(line.code,".view(None, Some("){viewValue=line.raw}
+                if emptyValue==""&&strings.Contains(line.code,"let __rg_composite:"){emptyValue=line.raw}
             }}
-            if branch==""||store==""{t.Fatal("missing actual descriptor CFG/store control")}
-            if e=typedIRFocusedRootDescriptorDispatchProof(frag.Rust,frag.RustSHA256,ir.Blocks,entry,expected,predicates);e!=nil{t.Fatal(e)}
+            if branch==""||store==""||constant==""||makeValue==""||viewValue==""||(row.name=="nested"&&emptyValue==""){t.Fatal("missing actual descriptor full-arm adversarial source")}
+            if e=typedIRFocusedRootDescriptorDispatchProof(frag.Rust,frag.RustSHA256,ir.Blocks,entry,expected,expectedOutside);e!=nil{t.Fatal(e)}
             initialPC:=fmt.Sprintf("let mut pc: u32 = %d;",entry)
             alt:=IRBlockID(1);if alt==entry{alt=2}
             if int(alt)>ir.Blocks||strings.Count(frag.Rust,initialPC)!=1{t.Fatal("missing exact descriptor dispatch entry control")}
@@ -128,15 +131,36 @@ func New() *Cursor { return &Cursor{} }
             head,rest,ok:=strings.Cut(branch," { ");if !ok{t.Fatal("different actual branch syntax")}
             yes,rest,ok:=strings.Cut(rest," } else { ");if !ok{t.Fatal("different actual branch target syntax")}
             no,ok:=strings.CutSuffix(rest," };");if !ok||yes==no{t.Fatal("different actual branch target values")}
-            for _,changed:=range []string{
-                strings.Replace(frag.Rust,branch,head+" { "+no+" } else { "+yes+" };",1),
-                strings.Replace(frag.Rust,store,"if false {\n"+store+"\n}",1),
-                strings.Replace(frag.Rust,initialPC,fmt.Sprintf("let mut pc: u32 = %d;",alt),1),
-                strings.Replace(frag.Rust,comparison,inverse,1),
-            }{
-                if changed==frag.Rust||typedIRFocusedRootDescriptorDispatchProof(changed,externalSHA([]byte(changed)),ir.Blocks,entry,expected,predicates)==nil{
-                    t.Fatal("recomputed changed descriptor entry, comparison, branch or nested store retained authority")
+            replace:=func(from,to string)string{
+                t.Helper()
+                if strings.Count(frag.Rust,from)!=1||from==to{t.Fatal("missing unique actual copied descriptor source")}
+                return strings.Replace(frag.Rust,from,to,1)
+            }
+            nilValue:=func(line string)string{lhs,_,ok:=strings.Cut(line," = ");if !ok{t.Fatal("different actual descriptor assignment syntax")};return lhs+" = <crate::go_memory::Slice<u8>>::default();"}
+            altered:=[]string{
+                replace(branch,head+" { "+no+" } else { "+yes+" };"),
+                replace(store,"if false {\n"+store+"\n}"),
+                replace(initialPC,fmt.Sprintf("let mut pc: u32 = %d;",alt)),
+                replace(comparison,inverse),
+                replace(constant,strings.Replace(constant,"(0i64)","(1i64)",1)),
+                replace(branch,"continue;\n"+branch),
+                replace(makeValue,nilValue(makeValue)),
+                replace(viewValue,nilValue(viewValue)),
+                replace(constant,"/*\n"+constant+"\n*/"),
+            }
+            if emptyValue!=""{altered=append(altered,replace(emptyValue,nilValue(emptyValue)))}
+            for _,line:=range expectedOutside{
+                if strings.HasPrefix(line,"let mut v_")&&strings.Contains(line," = crate::go_memory::Place::new(v_"){
+                    lhs,_,ok:=strings.Cut(line," = ");if !ok{t.Fatal("missing actual parameter prelude syntax")}
+                    altered=append(altered,replace(line,lhs+" = crate::go_memory::Place::new(Default::default());"))
+                    break
                 }
+            }
+            for _,changed:=range altered{
+                if changed==frag.Rust||typedIRFocusedRootDescriptorDispatchProof(changed,externalSHA([]byte(changed)),ir.Blocks,entry,expected,expectedOutside)==nil{
+                    t.Fatal("recomputed changed descriptor full-arm source retained authority")
+                }
+                if e=typedIRFocusedRootDescriptorDispatchProof(frag.Rust,frag.RustSHA256,ir.Blocks,entry,expected,expectedOutside);e!=nil{t.Fatal("restored exact descriptor source refused",e)}
             }
             if _,e=typedIRFocusedRootDescriptorRecordProof(frag.TypesRust,frag.TypesRustSHA256,frag.Records);e!=nil{t.Fatal(e)}
             omitted:=""

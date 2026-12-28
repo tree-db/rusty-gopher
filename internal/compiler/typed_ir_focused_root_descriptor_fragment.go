@@ -3,6 +3,7 @@ package compiler
 import (
     "fmt"
     "go/ast"
+    "go/constant"
     "go/token"
     "go/types"
     "reflect"
@@ -84,7 +85,7 @@ func typedIREmitFocusedRootDescriptorFragment(l *typedIRLoader,entries map[strin
     raw,err:=e.function(f);if err!=nil{return nil,err}
     if len(raw)==0||len(raw)>128<<10||!strings.HasPrefix(raw,"pub fn "+e.unqualified(f.Symbol)+"(")||
         strings.Contains(raw,"RootCuts")||strings.Contains(raw,"go_root_cut_abi"){return fail("actual ordinary descriptor renderer without cut trait")}
-    if err:=typedIRFocusedRootDescriptorRenderedProof(raw,externalSHA([]byte(raw)),typesRust,externalSHA([]byte(typesRust)),f,records,writes);err!=nil{return nil,err}
+    if err:=typedIRFocusedRootDescriptorRenderedProof(raw,externalSHA([]byte(raw)),typesRust,externalSHA([]byte(typesRust)),p,f,records,writes);err!=nil{return nil,err}
     if err:=typedIRFocusedRootCutFinalDeclaration(l,plan.root,budget);err!=nil{return nil,err}
     combined,err:=typedIRRustCodeOnly(raw+typesRust);if err!=nil{return fail("different lexical private descriptor source")}
     needed:=false
@@ -107,82 +108,147 @@ func typedIREmitFocusedRootDescriptorFragment(l *typedIRLoader,entries map[strin
  // authenticated. This joins the generated direct-arm branch polarity,
  // ordered field stores and return values to that actual CFG and
  // independently rebuilds the entire retained projected record module.
- func typedIRFocusedRootDescriptorRenderedProof(raw,rawSHA,typesRust,typesSHA string,f *IRFunction,
+ func typedIRFocusedRootDescriptorRenderedProof(raw,rawSHA,typesRust,typesSHA string,p *IRProgram,f *IRFunction,
     records []typedIRFocusedRootCutRecord,writes []typedIRFocusedRootCutWrite)error{
     fail:=func()error{return fmt.Errorf("different rendered private descriptor CFG or projected record")}
     if f==nil||len(records)==0||len(raw)==0||len(raw)>128<<10||len(typesRust)==0||len(typesRust)>96<<10||
         externalSHA([]byte(raw))!=rawSHA||externalSHA([]byte(typesRust))!=typesSHA{return fail()}
     recordsByType,e:=typedIRFocusedRootDescriptorRecordProof(typesRust,typesSHA,records);if e!=nil{return e}
-    expected:=map[IRBlockID][]string{}
-    predicates:=map[IRValueID]bool{}
-    lastStore:=map[IRBlockID]int{}
-    seen:=map[IRPlaceID]bool{}
-    for _,write:=range writes{
-        place:=write.Field.Place
-        if place==0||int(place)>=len(f.Places)||seen[place]||write.Block==0||int(write.Block)>=len(f.Blocks){return fail()}
-        seen[place]=true
-        field:=f.Places[place]
-        if field.Kind!=IRPlaceField||field.Parent==0||int(field.Parent)>=len(f.Places)||len(field.Field)!=1||field.Field[0]!=write.Field.Ordinal{return fail()}
-        parent:=f.Places[field.Parent];record:=recordsByType[parent.Type]
-        ordinal:=write.Field.Ordinal
-        if parent.Kind!=IRPlaceDeref||parent.Base==0||record.Type==0||ordinal<0||ordinal>=len(record.Fields){return fail()}
+    if p==nil||p.IntBits!=64||f.Receiver==0||len(f.Results)!=1{return fail()}
+    e0:=irRustEmitter{p:p,fn:f}
+    validValue:=func(id IRValueID)bool{return id!=0&&int(id)<len(f.Values)&&f.Values[id].ID==id}
+    validPlace:=func(id IRPlaceID)bool{return id!=0&&int(id)<len(f.Places)&&f.Places[id].ID==id}
+    val:=func(id IRValueID)string{return fmt.Sprintf("t_%d",id)}
+    ty:=func(id IRTypeID)(string,error){if id==0||int(id)>=len(p.Types)||p.Types[id].Go==nil{return "",fail()};return e0.rustType(id)}
+    integer:=func(id IRValueID)bool{return validValue(id)&&f.Values[id].Type!=0&&int(f.Values[id].Type)<len(p.Types)&&typedIRArchiveRootCutInteger(p.Types[f.Values[id].Type].Go)}
+    slice:=func(id IRValueID)bool{return validValue(id)&&f.Values[id].Type!=0&&int(f.Values[id].Type)<len(p.Types)&&typedIRArchiveRootDescriptorSlice(p.Types[f.Values[id].Type].Go)}
+    actualArgs:=append([]IRSymbolID{f.Receiver},f.Params...)
+    args:=map[IRSymbolID]bool{}
+    for _,id:=range actualArgs{if id==0||int(id)>=len(p.Symbols)||args[id]||p.Symbols[id].Global||p.Symbols[id].External{return fail()};args[id]=true}
+    placeExpr:=func(id IRPlaceID)(string,error){
+        if !validPlace(id){return "",fail()}
+        pl:=f.Places[id]
+        if pl.Kind==IRPlaceSymbol{
+            if !args[pl.Symbol]||pl.Parent!=0||pl.Base!=0||pl.Index!=0||len(pl.Field)!=0{return "",fail()}
+            return "("+e0.local(pl.Symbol)+")",nil
+        }
+        if pl.Kind!=IRPlaceField||!validPlace(pl.Parent)||len(pl.Field)!=1{return "",fail()}
+        parent:=f.Places[pl.Parent];record:=recordsByType[parent.Type];ordinal:=pl.Field[0]
+        if parent.Kind!=IRPlaceDeref||!validValue(parent.Base)||record.Type==0||ordinal<0||ordinal>=len(record.Fields){return "",fail()}
         member:=record.Fields[ordinal]
-        if member.GoName!=write.Field.Name||member.GoType!=write.Field.Type||member.RustName==""||write.Value==0{return fail()}
-        block:=f.Blocks[write.Block]
-        if write.Instruction<0||write.Instruction>=len(block.Instrs){return fail()}
-        op:=block.Instrs[write.Instruction]
-        if op.Op!=IRStore||len(op.Places)!=1||op.Places[0]!=place||len(op.Inputs)!=1||op.Inputs[0]!=write.Value{return fail()}
-        if prev,ok:=lastStore[write.Block];ok&&prev>=write.Instruction{return fail()}
-        lastStore[write.Block]=write.Instruction
-        expected[write.Block]=append(expected[write.Block],fmt.Sprintf("(((t_%d).deref_place()).field(%d, |v| &v.%s, |v| &mut v.%s)).store((t_%d).clone());",
-            parent.Base,ordinal,member.RustName,member.RustName,write.Value))
+        if member.RustName==""||member.RustType==""{return "",fail()}
+        return fmt.Sprintf("(((t_%d).deref_place()).field(%d, |v| &v.%s, |v| &mut v.%s))",parent.Base,ordinal,member.RustName,member.RustName),nil
     }
+    type site struct{block IRBlockID;index int}
+    writeSites:=map[site]typedIRFocusedRootCutWrite{}
+    seenPlaces:=map[IRPlaceID]bool{}
+    for _,w:=range writes{
+        k:=site{w.Block,w.Instruction}
+        if w.Block==0||int(w.Block)>=len(f.Blocks)||w.Instruction<0||w.Instruction>=len(f.Blocks[w.Block].Instrs)||
+            !validPlace(w.Field.Place)||seenPlaces[w.Field.Place]||writeSites[k].Value!=0||!validValue(w.Value){return fail()}
+        pl:=f.Places[w.Field.Place]
+        if pl.Kind!=IRPlaceField||!validPlace(pl.Parent)||len(pl.Field)!=1||pl.Field[0]!=w.Field.Ordinal{return fail()}
+        record:=recordsByType[f.Places[pl.Parent].Type]
+        if record.Type==0||w.Field.Ordinal<0||w.Field.Ordinal>=len(record.Fields){return fail()}
+        field:=record.Fields[w.Field.Ordinal]
+        if field.GoName!=w.Field.Name||field.GoType!=w.Field.Type||field.RustName==""{return fail()}
+        writeSites[k]=w;seenPlaces[w.Field.Place]=true
+    }
+    expected:=map[IRBlockID][]string{}
+    seenValues:=map[IRValueID]bool{}
+    seenWrites:=map[site]bool{}
     for _,block:=range f.Blocks[1:]{
+        expected[block.ID]=[]string{}
+        for at,op:=range block.Instrs{
+            k:=site{block.ID,at}
+            if op.Op==IRStore{
+                w,ok:=writeSites[k]
+                if !ok||seenWrites[k]||len(op.Results)!=0||len(op.Places)!=1||op.Places[0]!=w.Field.Place||
+                    len(op.Inputs)!=1||op.Inputs[0]!=w.Value||!slice(w.Value){return fail()}
+                pl,x:=placeExpr(op.Places[0]);if x!=nil{return fail()}
+                expected[block.ID]=append(expected[block.ID],pl+".store(("+val(w.Value)+").clone());")
+                seenWrites[k]=true;continue
+            }
+            if len(op.Results)!=1||!validValue(op.Results[0])||seenValues[op.Results[0]]||writeSites[k].Value!=0{return fail()}
+            id:=op.Results[0];seenValues[id]=true
+            for _,input:=range op.Inputs{if !validValue(input){return fail()}}
+            rt,x:=ty(f.Values[id].Type);if x!=nil{return fail()}
+            expression:=""
+            switch op.Op{
+            case IRLoad:
+                if len(op.Inputs)!=0||len(op.Places)!=1{return fail()}
+                pl,x:=placeExpr(op.Places[0]);if x!=nil{return fail()};expression=pl+".load()"
+            case IRConst:
+                if !integer(id)||len(op.Inputs)!=0||len(op.Places)!=0||op.Constant==nil||op.Constant.Kind()!=constant.Int{return fail()}
+                if strings.HasPrefix(rt,"i"){n,ok:=constant.Int64Val(op.Constant);if !ok{return fail()};expression=fmt.Sprintf("(%d%s)",n,rt)
+                }else if strings.HasPrefix(rt,"u"){n,ok:=constant.Uint64Val(op.Constant);if !ok{return fail()};expression=fmt.Sprintf("(%d%s)",n,rt)
+                }else{return fail()}
+            case IRConvert:
+                if len(op.Inputs)!=1||len(op.Places)!=0||!integer(id)||!integer(op.Inputs[0]){return fail()}
+                from,x:=ty(f.Values[op.Inputs[0]].Type);if x!=nil{return fail()}
+                if from==rt{expression=val(op.Inputs[0])+".clone()"}else{expression="("+val(op.Inputs[0])+" as "+rt+")"}
+            case IRCap:
+                if len(op.Inputs)!=1||len(op.Places)!=0||!integer(id)||!slice(op.Inputs[0]){return fail()}
+                expression="("+val(op.Inputs[0])+").cap()"
+            case IRBinary:
+                if len(op.Inputs)!=2||len(op.Places)!=0||rt!="bool"||!integer(op.Inputs[0])||!integer(op.Inputs[1]){return fail()}
+                switch op.Token{case token.EQL,token.NEQ,token.LSS,token.LEQ,token.GTR,token.GEQ:default:return fail()}
+                expression=fmt.Sprintf("(t_%d %s t_%d)",op.Inputs[0],op.Token.String(),op.Inputs[1])
+            case IRZero:
+                if !slice(id)||op.Symbol!=0||op.Callee!=0||len(op.Inputs)!=0||len(op.Places)!=0{return fail()}
+                expression="<"+rt+">::default()"
+            case IRComposite:
+                if !slice(id)||len(op.Inputs)!=0||len(op.Places)!=0||len(op.CompositeKeys)!=0||op.Index!=0{return fail()}
+                expression="{ let __rg_composite: "+rt+" = crate::go_memory::Slice::make(0, 0); __rg_composite }"
+            case IRMake:
+                if !slice(id)||len(op.Inputs)!=1||len(op.Places)!=0||!integer(op.Inputs[0]){return fail()}
+                size:="i64::try_from("+val(op.Inputs[0])+".clone()).unwrap_or(-1)"
+                expression="crate::go_memory::Slice::make("+size+", "+size+")"
+            case IRSliceView:
+                if !slice(id)||len(op.Inputs)!=2||len(op.Places)!=0||op.BoundMask!=2||!slice(op.Inputs[0])||!integer(op.Inputs[1]){return fail()}
+                size:="i64::try_from("+val(op.Inputs[1])+".clone()).unwrap_or(-1)"
+                expression="("+val(op.Inputs[0])+").view(None, Some("+size+"), None)"
+            default:return fail()
+            }
+            expected[block.ID]=append(expected[block.ID],val(id)+" = "+expression+";")
+        }
         term:=block.Term
         switch term.Kind{
         case IRJump:
             if len(term.Inputs)!=0||len(term.Targets)!=1{return fail()}
             expected[block.ID]=append(expected[block.ID],fmt.Sprintf("pc = %d;",term.Targets[0]))
         case IRBranch:
-            if len(term.Inputs)!=1||len(term.Targets)!=2{return fail()}
-            value:=term.Inputs[0]
-            if value==0||int(value)>=len(f.Values)||predicates[value]{return fail()}
-            predicates[value]=true
-            found:=-1
-            var producer IRInstr
-            for index,op:=range block.Instrs{for _,v:=range op.Results{if v==value{
-                if found>=0||len(op.Results)!=1{return fail()};found=index;producer=op
-            }}}
-            if found<0{return fail()}
-            if prior,ok:=lastStore[block.ID];ok&&found<=prior{return fail()}
-            var expression string
-            switch producer.Op{
-            case IRBinary:
-                if len(producer.Inputs)!=2||len(producer.Places)!=0{return fail()}
-                for _,id:=range producer.Inputs{if id==0||int(id)>=len(f.Values){return fail()}}
-                switch producer.Token{case token.EQL,token.NEQ,token.LSS,token.LEQ,token.GTR,token.GEQ:default:return fail()}
-                expression=fmt.Sprintf("(t_%d %s t_%d)",producer.Inputs[0],producer.Token.String(),producer.Inputs[1])
-            case IRLoad:
-                if len(producer.Inputs)!=0||len(producer.Places)!=1{return fail()}
-                place:=producer.Places[0]
-                if place==0||int(place)>=len(f.Places){return fail()}
-                field:=f.Places[place]
-                if field.Kind!=IRPlaceField||field.Parent==0||int(field.Parent)>=len(f.Places)||len(field.Field)!=1{return fail()}
-                parent:=f.Places[field.Parent];record:=recordsByType[parent.Type];ordinal:=field.Field[0]
-                if parent.Kind!=IRPlaceDeref||parent.Base==0||record.Type==0||ordinal<0||ordinal>=len(record.Fields){return fail()}
-                member:=record.Fields[ordinal]
-                if member.GoType!="bool"||member.RustType!="bool"||member.RustName==""{return fail()}
-                expression=fmt.Sprintf("(((t_%d).deref_place()).field(%d, |v| &v.%s, |v| &mut v.%s)).load()",parent.Base,ordinal,member.RustName,member.RustName)
-            default:return fail()
-            }
-            expected[block.ID]=append(expected[block.ID],fmt.Sprintf("t_%d = %s;",value,expression),fmt.Sprintf("pc = if t_%d { %d } else { %d };",value,term.Targets[0],term.Targets[1]))
+            if len(term.Inputs)!=1||len(term.Targets)!=2||!validValue(term.Inputs[0]){return fail()}
+            expected[block.ID]=append(expected[block.ID],fmt.Sprintf("pc = if t_%d { %d } else { %d };",term.Inputs[0],term.Targets[0],term.Targets[1]))
         case IRReturn:
-            if term.UseResultSlots||len(term.Inputs)!=1||len(term.Targets)!=0{return fail()}
+            if term.UseResultSlots||len(term.Inputs)!=1||len(term.Targets)!=0||!slice(term.Inputs[0]){return fail()}
             expected[block.ID]=append(expected[block.ID],fmt.Sprintf("return t_%d.clone();",term.Inputs[0]))
         default:return fail()
         }
     }
-    return typedIRFocusedRootDescriptorDispatchProof(raw,rawSHA,len(f.Blocks)-1,f.Entry,expected,predicates)
+    if len(seenValues)!=len(f.Values)-1||len(seenWrites)!=len(writeSites){return fail()}
+    // Reconstruct the bounded private memory-frame prelude from actual
+    // IR symbols and types. Every other code-bearing line, including a
+    // branch-skipping continue or an outer rebind, must be absent.
+    params:=[]string{}
+    for _,id:=range actualArgs{rt,x:=ty(p.Symbols[id].Type);if x!=nil{return fail()};params=append(params,"mut "+e0.local(id)+": "+rt)}
+    resultType,x:=ty(p.Symbols[f.Results[0]].Type);if x!=nil{return fail()}
+    outside:=[]string{"pub fn "+e0.unqualified(f.Symbol)+"("+strings.Join(params,", ")+") -> "+resultType+" {"}
+    for _,id:=range actualArgs{name:=e0.local(id);outside=append(outside,"let mut "+name+" = crate::go_memory::Place::new("+name+");")}
+    seenSlots:=map[IRSymbolID]bool{}
+    for id:=range args{seenSlots[id]=true}
+    for _,id:=range append(append([]IRSymbolID{},f.Results...),f.Locals...){
+        if seenSlots[id]{continue};seenSlots[id]=true
+        if id==0||int(id)>=len(p.Symbols)||p.Symbols[id].Global||p.Symbols[id].External{return fail()}
+        rt,x:=ty(p.Symbols[id].Type);if x!=nil{return fail()}
+        z,x:=e0.zero(p.Symbols[id].Type);if x!=nil{return fail()}
+        outside=append(outside,"let mut "+e0.local(id)+": crate::go_memory::Place<"+rt+"> = crate::go_memory::Place::new("+z+");")
+    }
+    for _,v:=range f.Values[1:]{rt,x:=ty(v.Type);if x!=nil{return fail()};z,x:=e0.zero(v.Type);if x!=nil{return fail()}
+        outside=append(outside,"let mut "+val(v.ID)+": "+rt+" = "+z+";")
+    }
+    outside=append(outside,fmt.Sprintf("let mut pc: u32 = %d;",f.Entry),"loop {","_ => unreachable!(\"invalid Go IR program counter\"),","}","}","}")
+    return typedIRFocusedRootDescriptorDispatchProof(raw,rawSHA,len(f.Blocks)-1,f.Entry,expected,outside)
  }
 
  func typedIRFocusedRootDescriptorRecordProof(typesRust,typesSHA string,records []typedIRFocusedRootCutRecord)(map[IRTypeID]typedIRFocusedRootCutRecord,error){
@@ -211,23 +277,18 @@ func typedIREmitFocusedRootDescriptorFragment(l *typedIRLoader,entries map[strin
     return recordsByType,nil
  }
 
- func typedIRFocusedRootDescriptorDispatchProof(raw,rawSHA string,count int,entry IRBlockID,expected map[IRBlockID][]string,predicates map[IRValueID]bool)error{
+ func typedIRFocusedRootDescriptorDispatchProof(raw,rawSHA string,count int,entry IRBlockID,expected map[IRBlockID][]string,expectedOutside []string)error{
     fail:=func()error{return fmt.Errorf("different rendered private descriptor dispatch")}
-    if len(raw)==0||len(raw)>128<<10||externalSHA([]byte(raw))!=rawSHA||count<=0||len(expected)!=count||len(predicates)==0{return fail()}
+    if len(raw)==0||len(raw)>128<<10||externalSHA([]byte(raw))!=rawSHA||count<=0||len(expected)!=count||len(expectedOutside)==0{return fail()}
     dispatch,outside,err:=typedIRFocusedRootCutDispatchLines(raw,count,entry);if err!=nil{return fail()}
-    effect:=func(code string)bool{
-        if strings.Contains(code,".store(")||strings.HasPrefix(code,"pc = ")||strings.HasPrefix(code,"return "){return true}
-        for value:=range predicates{if value==0||strings.HasPrefix(code,fmt.Sprintf("t_%d = ",value)){return true}}
-        return false
-    }
-    for _,row:=range outside{if effect(row.code){return fail()}}
-    for id:=range expected{
-        lines,ok:=dispatch[id];if !ok||len(lines)==0{return fail()}
+    actualOutside:=[]string{}
+    for _,row:=range outside{if row.code!=""{actualOutside=append(actualOutside,row.raw)}}
+    if !reflect.DeepEqual(actualOutside,expectedOutside){return fail()}
+    for id,want:=range expected{
+        lines,ok:=dispatch[id];if !ok||len(lines)==0||len(want)==0{return fail()}
         got:=[]string{}
-        for _,row:=range lines{if effect(row.code){if !row.direct{return fail()};got=append(got,row.raw)}}
-        want:=expected[id]
-        if len(want)==0||len(got)!=len(want)||lines[len(lines)-1].raw!=want[len(want)-1]{return fail()}
-        for j:=range want{if got[j]!=want[j]{return fail()}}
+        for _,row:=range lines{if row.code!=""{if !row.direct{return fail()};got=append(got,row.raw)}}
+        if !reflect.DeepEqual(got,want){return fail()}
     }
     return nil
  }
