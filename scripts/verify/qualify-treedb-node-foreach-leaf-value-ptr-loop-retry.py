@@ -16,6 +16,7 @@ HERE=Path(__file__).resolve(strict=True).parent
 PREVIOUS="qualify-treedb-node-foreach-leaf-value-ptr-source.py"
 PREVIOUS_BLOB="5ad657d8d49f1315dc6d7fcd786e529c72b5ca7a"
 PARENT="ab4d4e5db1dc66ea8b690cff79157cf21c37965e"
+PRIOR_RENDERED_FRAGMENT={"bytes":234076,"sha256":"432e11f411974b1f04cb9cdd1129548db4a0b411d3e38ef5a9038cd1d4f7adb9"}
 PRIOR_LOCAL={"bytes":143166,"sha256":"6d21886e9c8180122614da0e42d63d7d9d6dd973b0ec4fb355b2871971322847"}
 PRIOR_POSITIVE={"head":"997e4aef3948ea9b2054dbb481fd1ab10422cfbe","dedicated_job":162007356243,"public_result":{"bytes":24733,"sha256":"c3e42e610bec79d2c443a9c628b84bcf64e4eabc08c9b374d71ea01b79ca80b8"},"local_ir":PRIOR_LOCAL}
 PRIOR_ACTUAL={"head":"f1063f6cffe3da6e8972845d191fdc76e9c7c27b","dedicated_job":161971148345,"public_result":{"bytes":26658,"sha256":"bd6ba5721636218f7ed375b8aa5865b6cac6a247703813cf619466f7ddef428e"},"first_boundary":"focused root-cut method source: unproved root nonlocal variable"}
@@ -489,17 +490,68 @@ def checked_assets(ir,frag,source):
     cuts=frag.get("cuts")
     require(isinstance(cuts,list) and len(cuts)==13 and len(symbols)==13 and {x["symbol"] for x in cuts}==set(symbols),"different exact direct cut ABI roster")
     fields=frag.get("records")
-    require(isinstance(fields,list) and len(fields)>=2 and len(fields)<=64,"different checked projected record roster")
+    require(isinstance(fields,list) and len(fields)==4,"different exact complete checked record roster")
     byname={x["go_type"]:x for x in fields}
-    require(len(byname)==len(fields) and "treedb.dev/internal/node.Node" in byname and "treedb.dev/engine/page.ValuePtr" in byname,
-            "different exact Node and ValuePtr projection")
-    projected=byname["treedb.dev/internal/node.Node"];complete=byname["treedb.dev/engine/page.ValuePtr"]
-    require(projected["disposition"]=="root_field_projection" and
-            {x["go_name"]:x["rust_type"] for x in projected["fields"] if x["disposition"]=="root_projected"}==
-            {"data":"crate::go_memory::Slice<u8>","leafColPrefixFlagsStart":"i64","leafColPrefixValDirStart":"i64","leafColPrefixHeaderEnd":"i64","leafColPrefixKeysBlobBase":"i64"} and
-            complete["disposition"]=="complete_checked_data_record" and [(x["ordinal"],x["go_name"],x["rust_type"],x["disposition"]) for x in complete["fields"]]==
-            [(0,"Offset","u64","complete_checked_data"),(1,"Length","u32","complete_checked_data"),(2,"FileID","u32","complete_checked_data")],
-            "different exact projected Node and complete ValuePtr fields")
+    node_type="treedb.dev/internal/node.Node"
+    leaf_type="treedb.dev/internal/node.leafEntryLayout"
+    meta_type="treedb.dev/internal/node.internalBaseDeltaMeta"
+    vp_type="treedb.dev/engine/page.ValuePtr"
+    require(len(byname)==len(fields) and set(byname)=={node_type,leaf_type,meta_type,vp_type},"different exact four checked complete record identities")
+    for row in fields:
+        require(re.fullmatch(r"Record_[1-9][0-9]*",row["rust_name"]) is not None and row["disposition"]=="complete_checked_data_record","different exact complete checked record disposition")
+    def nominal(n):return "crate::go_memory_types::"+byname[n]["rust_name"]
+    slice_u8="crate::go_memory::Slice<u8>"
+    # Independent immutable Go TypeSpecs and complete logical field ABI.
+    # The qualified renderer intentionally demands complete small-data
+    # pointer-cut receivers, including their nested checked data records.
+    # This does not authenticate Go memory layout or grant access to
+    # unobserved root field locations.
+    specs={
+      node_type:("internal/node/node.go",17532,"44d48f9ca5df72f54efdc028e602ed933a13f366de6eec4d9768ba71dc0a4c33",3446,4190,"bcc5bcc1ee539094cda41cfcf0d5e0ba4a3b9b57900378ec1eab4592c4c7c38a",
+        [("data",slice_u8),("count","u16"),("ptype","u16"),("keyScratch",slice_u8),("fixedKeyScratch","bool"),("leafKey",slice_u8),("leafLayout",nominal(leaf_type)),("leafEntry","i64"),
+         ("leafIndex","u16"),("leafFlags","u8"),("leafValid","bool"),("leafColPrefixMetaValid","bool"),("leafColPrefixMetaCount","u16"),("leafColPrefixValDirStart","i64"),
+         ("leafColPrefixFlagsStart","i64"),("leafColPrefixPrefixStart","i64"),("leafColPrefixRevisionStart","i64"),("leafColPrefixHeaderEnd","i64"),("leafColPrefixKeysBlobBase","i64"),
+         ("internalMetaValid","bool"),("internalMetaCount","u16"),("internalMetaFlags","u16"),("internalMeta",nominal(meta_type))]),
+      leaf_type:("internal/node/leaf.go",82913,"a44ac8d7febe22c1e43b72370db5089d855f072af3b50477694dff11000859e0",389,575,"f7daef8351b1082410a30219fa6be938c13e9a1dc73dc952cc107ba1fad2dac6",
+        [("headerSize","i64"),("prefixLen","i64"),("suffixLen","i64"),("keyLen","i64"),("valLen","i64"),("flags","u8"),("revision","u64"),("keyOff","i64"),("valOff","i64")]),
+      meta_type:("internal/node/internal.go",51574,"39a8a95407aa89633bd18f7d61101c5227eb2423e99a38b3c9317e6da3e7c59d",86,232,"36e62df841aa66413c535c3d713f5cdb6df886a3eceae93af1b94f32f38af94b",
+        [("low",slice_u8),("high",slice_u8),("prefix",slice_u8),("baseChildID","u64"),("footerStart","i64"),("tailStart","i64")]),
+      vp_type:("engine/page/page.go",11054,"912cd9d5f5c9a4d6e32b0bdcdaf9d81522b5501b6ba79503ca25bfba57013a40",2142,2206,"ff13da6edfe7c10cf4b0f9693f137ba89ddfe3972b51274ed51994186c6a7d20",
+        [("Offset","u64"),("Length","u32"),("FileID","u32")]),
+    }
+    declarations=[]
+    ids=set()
+    for row in fields:
+        file,n,digest,lo,hi,decl,expected=specs[row["go_type"]]
+        raw=(source/file).read_bytes()
+        require(len(raw)==n and sha(raw)==digest and sha(raw[lo:hi])==decl and row["go_file"]==file and row["go_sha256"]==digest and
+                row["go_start"]==lo and row["go_end"]==hi and row["declaration_sha256"]==decl,"different exact complete checked record TypeSpec/source")
+        require(row["type_id"] not in ids and row["rust_name"]=="Record_"+str(row["type_id"]),"different exact complete record type identity")
+        ids.add(row["type_id"])
+        actual=row["fields"]
+        require([(x["ordinal"],x["go_name"],x["rust_type"],x["disposition"]) for x in actual]==[(i,name,ty,"complete_checked_data") for i,(name,ty) in enumerate(expected)],
+                "different exact complete checked record field ABI")
+        require(all(re.fullmatch(r"f_"+str(i)+r"_[A-Za-z_][A-Za-z_0-9]*",x["rust_name"]) for i,x in enumerate(actual)) and len({x["rust_name"] for x in actual})==len(actual),
+                "different exact complete record generated field names")
+        rendered="#[allow(non_camel_case_types)]\n#[derive(Clone, Default)]\npub struct "+row["rust_name"]+" {\n"
+        rendered+="".join("    pub "+x["rust_name"]+": "+x["rust_type"]+",\n" for x in actual)
+        rendered+="}\n"
+        require(sha(rendered.encode())==row["rust_sha256"],"different exact independently reconstructed record declaration")
+        declarations.append((row["type_id"],rendered))
+    require(frag["rust_types"]=="".join(raw+"\n" for _,raw in sorted(declarations)),"different exact reconstructed complete type source")
+    # Full logical record capability is distinct from the root's actual
+    # checked field access roster. All six source reads use only these
+    # five exact receiver fields in the original selected method.
+    expected_reads={
+        ("data",0,27533,27539),("leafColPrefixFlagsStart",14,27796,27821),
+        ("leafColPrefixFlagsStart",14,27824,27849),("leafColPrefixValDirStart",13,27879,27905),
+        ("leafColPrefixHeaderEnd",17,27921,27945),("leafColPrefixKeysBlobBase",18,27961,27988),
+    }
+    actual_reads=ir["fields"];nodefields=byname[node_type]["fields"]
+    require(len(actual_reads)==6 and all(x["direct_receiver"] is True and x["source_span"]["known"] is True and
+                x["go_type"]==nodefields[x["ordinal"]]["go_type"] for x in actual_reads) and
+            {(x["name"],x["ordinal"],x["source_span"]["go_start"],x["source_span"]["go_end"]) for x in actual_reads}==expected_reads,
+            "different exact original root field-read roster")
     errtype="crate::go_interface::InterfaceValue"
     root_abi=frag.get("receiver"),frag.get("params"),frag.get("results")
     node="crate::go_memory::Ptr<crate::go_memory_types::"+byname["treedb.dev/internal/node.Node"]["rust_name"]+">"
@@ -573,6 +625,7 @@ def controls(ir,frag,source):
       ("layout_grant",lambda q:q.__setitem__("full_go_layout",True),"different actual private ordinary iteration fragment authority"),
       ("wrong_error_carrier",lambda q:q["results"][0].__setitem__("rust_type","RootCutError"),"different exact root callback/error ABI"),
       ("wrong_cut_abi",lambda q:next(x for x in q["cuts"] if x["declaration"]["function"]=="Type")["results"][0].__setitem__("rust_type","i16"),"different exact original cut receiver/parameter/result ABI"),
+      ("omitted_complete_field",lambda q:next(x for x in q["records"] if x["go_type"]=="treedb.dev/internal/node.Node")["fields"].pop(),"different exact complete checked record field ABI"),
     ):
         copyfrag=copy.deepcopy(frag);mutate(copyfrag)
         try:checked_iteration(ir,copyfrag,source)
@@ -642,7 +695,7 @@ def public_summary(report,out):
         if f.get("fragment_verified") is True:
             assets=f["verified_public_assets"]
             manifest={"schema":"rg-original-node-foreach-leaf-value-ptr-iteration-fragment/v1","root":ROOT,"compiler_parent":PARENT,
-                      "local_ir_digest":PRIOR_LOCAL,"source_receipt":summary["source_receipt"],"fragment":f["method_fragment"],"controls":f["fragment_controls"],
+                      "local_ir_digest":PRIOR_LOCAL,"prior_rendered_fragment_digest":PRIOR_RENDERED_FRAGMENT,"source_receipt":summary["source_receipt"],"fragment":f["method_fragment"],"controls":f["fragment_controls"],
                       "native_executed":False,"rust_executed":False,"application_authority":False,"assets":{k:pin(v.encode()) for k,v in sorted(assets.items())}}
             folder=out/"fragment-assets";folder.mkdir(mode=0o700)
             for path,data in assets.items():
@@ -650,7 +703,7 @@ def public_summary(report,out):
                 with (folder/path).open("xb") as handle:handle.write(data.encode())
             encoded=canonical(manifest)+b"\n"
             with (folder/"manifest.json").open("xb") as handle:handle.write(encoded)
-            summary.update({"outcome":"actual_original_fragment_independently_verified","fragment_verified":True,"fragment_controls":f["fragment_controls"],"manifest":pin(encoded),"assets":manifest["assets"]})
+            summary.update({"outcome":"actual_original_fragment_independently_verified","fragment_verified":True,"fragment_controls":f["fragment_controls"],"prior_rendered_fragment_digest_rejoined":f.get("prior_rendered_fragment_digest_rejoined") is True,"prior_rendered_fragment_digest":PRIOR_RENDERED_FRAGMENT,"manifest":pin(encoded),"assets":manifest["assets"]})
         elif f.get("fragment_boundary") is not None:
             summary.update({"outcome":"actual_original_fragment_refusal_observed","fragment_verified":False,"exact_first_boundary":public_reason(f["fragment_boundary"])})
     if summary["outcome"]=="unverified_original_emission_observation":
@@ -752,6 +805,9 @@ def main():
                     "different closed private original fragment refusal")
             actual["fragment_verified"]=False;actual["fragment_boundary"]=frag["failure"]
             return actual
+        VERIFY_STAGE["stage"]="actual_prior_rendered_fragment_digest_rejoin"
+        require(pin(canonical(frag))==PRIOR_RENDERED_FRAGMENT,"different exact prior actual rendered fragment digest")
+        actual["prior_rendered_fragment_digest_rejoined"]=True
         VERIFY_STAGE["stage"]="actual_iteration_and_generated_assets_rejoin"
         assets=checked_iteration(prior_ir,frag,source)
         VERIFY_STAGE["stage"]="copied_iteration_and_generated_assets_controls"
