@@ -3,7 +3,7 @@
 Use only actual checked dispatch/instruction rows already serialized by #2029,
 not new phantom branch receipts, compiler/native/Rust replay, or runtime grant.
 """
-import argparse,copy,hashlib,io,json,stat,zipfile
+import argparse,copy,hashlib,io,json,re,stat,zipfile
 from pathlib import Path
 ARCHIVE=(311328,"0757558e5926af50dcb5b1bf2bc6623f4e76ea3ee2055483d94d865980f9f6f8")
 RESULT_SHA="76638cdd2acb787bd9c795812364dc6e88ec12f4f6dd6f2dd111d6ededa94192"
@@ -83,7 +83,23 @@ def prove(ir,raw):
     for b,t in terms.items():
         for target in t["targets"]:
             need(target in terms,"different actual checked CFG target");preds[target].append(b)
-    need(terms[loop["header"]]["targets"]==[loop["body"],loop["done"]],"different actual checked source loop orientation")
+    loopspan=span(loop["span"])
+    need(loopspan==(69564,70229) and terms[loop["header"]]["kind"]=="branch" and terms[loop["header"]]["inputs"]==[loop["predicate"]] and
+         terms[loop["header"]]["targets"]==[loop["body"],loop["done"]] and span(terms[loop["header"]]["span"])==loopspan,
+         "different actual checked source loop orientation")
+    need(all(terms[b]["kind"]=="jump" and terms[b]["inputs"]==[] and terms[b]["targets"]==[loop["header"]] and span(terms[b]["span"])==loopspan
+        for b in (loop["entry"],loop["post"])) and sorted(preds[loop["header"]])==sorted([loop["entry"],loop["post"]]) and
+        preds[loop["done"]]==[loop["header"]],"different actual original loop entry/post backedge receipt")
+    continues=loop["continues"]
+    need(len(continues)==1 and span(continues[0]["span"])==(69676,69684) and raw[69676:69684]==b"continue" and
+         continues[0]["target"]==loop["post"] and terms[continues[0]["block"]]["kind"]=="jump" and
+         terms[continues[0]["block"]]["inputs"]==[] and terms[continues[0]["block"]]["targets"]==[loop["post"]] and
+         span(terms[continues[0]["block"]]["span"])==(69676,69684),
+         "different exact original source continue-to-post target")
+    normal=loop["normal_body_exit"]
+    need(terms[normal]["kind"]=="jump" and terms[normal]["inputs"]==[] and terms[normal]["targets"]==[loop["post"]] and
+         span(terms[normal]["span"])==loopspan and sorted(preds[loop["post"]])==sorted([normal,continues[0]["block"]]),
+         "different actual normal-loop/continue post predecessor roster")
     region=set();todo=[loop["body"]]
     while todo:
         b=todo.pop()
@@ -93,6 +109,65 @@ def prove(ir,raw):
         region.add(b);todo+=terms[b]["targets"]
     places={x["id"]:x for x in ir["place_rows"]}
     need(len(places)==len(ir["place_rows"]),"different exact retained Place roster")
+    vals={x["id"]:x for x in ir["value_rows"]}
+    need(len(vals)==len(ir["value_rows"]),"different exact retained value roster")
+    control_symbols={}
+    # Exact pinned original scalar source producer shapes; not a
+    # general Go expression parser. Physical operation/token/literal
+    # and sampled local identity both follow the original source.
+    integers={"lo":"int","hi":"int","mid":"int","restarts":"int","idx":"uint16","count":"uint16",
+              "keyStart":"int","keyEnd":"int","keysBlobBase":"int","restartPrefixLen":"int"}
+    def source_arg(ext,value,block,before,depth=0):
+        need(depth<12 and value in points and value in vals,"different bounded source operand producer")
+        q=points[value];source=raw[ext[0]:ext[1]]
+        need(q["block"]==block and q["index"]<before and span(q["span"])==ext and q["results"]==[value] and q["type"]==vals[value]["type"],
+             "different exact source operand producer identity/order")
+        if re.fullmatch(rb"[0-9]+",source):
+            need(q["op"]=="const" and not q["inputs"] and not q["places"] and q.get("scalar_constant")==str(int(source)),
+                 "different exact source operand literal")
+            return q
+        if re.fullmatch(rb"[A-Za-z_][A-Za-z0-9_]*",source):
+            name=source.decode()
+            need(q["op"]=="load" and len(q["places"])==1 and not q["inputs"],"different actual checked local operand load")
+            pl=places[q["places"][0]]
+            need(pl["kind"]=="symbol" and pl.get("name")==name and pl.get("symbol",0)>0 and span(pl["span"])==ext and
+                 pl["type"]==q["type"] and (name not in integers or q["type"]==integers[name]) and
+                 (name not in control_symbols or pl["symbol"]==control_symbols[name]),"different actual checked local operand source/symbol")
+            return q
+        if source in (b"idx+1",b"mid + 1"):
+            cut=source.index(b"+");l=(ext[0],ext[0]+len(source[:cut].rstrip()));r=(ext[0]+cut+1+len(source[cut+1:])-len(source[cut+1:].lstrip()),ext[1])
+            need(q["op"]=="binary" and q.get("token")=="+" and len(q["inputs"])==2 and not q["places"],
+                 "different exact original source addition producer")
+            left=source_arg(l,q["inputs"][0],block,q["index"],depth+1);right=source_arg(r,q["inputs"][1],block,q["index"],depth+1)
+            need(left["index"]<right["index"]<q["index"] and left["type"]==right["type"]==q["type"],
+                 "different original addition sampled typed operands/order")
+            return q
+        if source==b"len(data)":
+            need(q["op"]=="len" and q.get("name")=="len" and len(q["inputs"])==1 and not q["places"],
+                 "different retained checked len source producer")
+            source_arg((ext[0]+4,ext[1]-1),q["inputs"][0],block,q["index"],depth+1)
+            return q
+        if source==b"compareLeafKey(k, key)":
+            found=[x for x in ir["calls"] if x["block"]==block and x["instruction"]==q["index"]]
+            need(len(found)==1 and q["op"]=="call" and q.get("symbol",0)>0 and len(q["inputs"])==2 and not q["places"] and
+                 not q.get("callee") and found[0]["symbol"]==q["symbol"] and found[0]["inputs"]==q["inputs"] and found[0]["results"]==[value] and
+                 found[0]["declaration"]["function"]=="compareLeafKey" and
+                 (found[0]["site"]["go_start"],found[0]["site"]["go_end"])==ext,
+                 "different actual checked comparison cut operand producer")
+            a=source_arg((ext[0]+15,ext[0]+16),q["inputs"][0],block,q["index"],depth+1)
+            b=source_arg((ext[0]+18,ext[0]+21),q["inputs"][1],block,q["index"],depth+1)
+            need(a["index"]<b["index"]<q["index"],"different exact sampled comparison cut arguments")
+            return q
+        raise ValueError("different bounded original source operand expression")
+    header_value=points[loop["predicate"]]
+    header_start=loopspan[0]+4
+    need(raw[header_start:header_start+7]==b"lo < hi" and header_value["op"]=="binary" and header_value.get("token")=="<" and
+         header_value["block"]==loop["header"] and header_value["inputs"]==loop["operands"] and len(loop["operands"])==2,
+         "different actual original checked loop header comparison")
+    for name,extent,value in (("lo",(header_start,header_start+2),loop["operands"][0]),("hi",(header_start+5,header_start+7),loop["operands"][1])):
+        q=source_arg(extent,value,loop["header"],header_value["index"])
+        control_symbols[name]=places[q["places"][0]]["symbol"]
+    need(len(set(control_symbols.values()))==2,"different actual distinct checked loop variable symbols")
     def check_cond(ext,value,block,before,depth=0):
         need(depth<8 and value in points,"different bounded retained condition")
         p=points[value];source=raw[ext[0]:ext[1]]
@@ -109,19 +184,8 @@ def prove(ir,raw):
                     l,r=[points[v] for v in p["inputs"]]
                     need(l["block"]==r["block"]==block and l["index"]<r["index"]<p["index"] and span(l["span"])==a and span(r["span"])==b,
                          "different retained nested condition operand order")
-                    for sample,extent0 in ((l,a),(r,b)):
-                        src0=raw[extent0[0]:extent0[1]]
-                        if src0==b"len(data)":
-                            need(sample["op"]=="len" and sample.get("name")=="len" and len(sample["inputs"])==1 and not sample["places"],
-                                 "different retained checked len source producer")
-                            op=points[sample["inputs"][0]];extent1=(extent0[0]+4,extent0[1]-1);name="data"
-                            need(op["block"]==block and op["index"]<sample["index"] and span(op["span"])==extent1,
-                                 "different retained checked len operand sampling")
-                        else:op=sample;extent1=extent0;name=src0.decode()
-                        need(op["op"]=="load" and len(op["places"])==1 and not op["inputs"] and
-                             places[op["places"][0]]["kind"]=="symbol" and places[op["places"][0]].get("name")==name and
-                             span(places[op["places"][0]]["span"])==extent1,
-                             "different retained checked local condition source name/place")
+                    source_arg(a,p["inputs"][0],block,p["index"])
+                    source_arg(b,p["inputs"][1],block,p["index"])
                     return []
             raise ValueError("different bounded original short-circuit source shape")
         left=(ext[0],ext[0]+cut);right=(ext[0]+cut+4,ext[1])
@@ -209,6 +273,8 @@ def prove(ir,raw):
             p0,p1=[points[v] for v in pred["inputs"]]
             need(p0["block"]==p1["block"]==block and p0["index"]<p1["index"]<pred["index"] and
                 span(p0["span"])==a and span(p1["span"])==b,"different exact original conditional operand order")
+            source_arg(a,pred["inputs"][0],block,pred["index"])
+            source_arg(b,pred["inputs"][1],block,pred["index"])
         else:short_circuit=check_cond(cond,branch["inputs"][0],block,len(ops[block]))
         def arm(entry,extent):
             if extent is None:
@@ -238,11 +304,16 @@ def prove(ir,raw):
         positive=arm(yes,source["then"]);negative=arm(no,source["else"])
         need(not positive.intersection(negative),"different disjoint original source arms")
         proven.append({"source":list(ifspan),"condition":list(cond),"block":block,"predicate":branch["inputs"][0],"true":yes,"false":no,"join":join,"short_circuit":short_circuit})
+    need(continues[0]["block"]==proven[0]["true"],"different original direct source continue arm")
     seen=set(); floors={};updated=[]
     for write in sorted(loop["stores"],key=lambda x:(x["block"],x["instruction"])):
         sp=span(write["span"]);b=write["block"];at=write["instruction"];op=ops[b][at]
         need(sp in writes and sp not in seen and span(op["span"])==sp and op["op"]=="store" and op["inputs"]==[write["value"]],
              "different exact actual checked control source store")
+        lhs=raw[sp[0]:sp[1]].split()[0].decode();place=places[write["place"]]
+        need(lhs in control_symbols and op["places"]==[write["place"]] and write["symbol"]==control_symbols[lhs] and
+             place["kind"]=="symbol" and place.get("symbol")==control_symbols[lhs] and place.get("name")==lhs and
+             span(place["span"])==(sp[0],sp[0]+len(lhs)),"different exact actual source control-store destination")
         seen.add(sp);sourceFloor,physicalFloor=floors.get(b,(-1,-1))
         need(sp[0]>=sourceFloor,"different actual same-block control source store order")
         root=points[write["value"]]
@@ -252,7 +323,9 @@ def prove(ir,raw):
             p=points[v]
             need(p["block"]==b and physicalFloor<p["index"]<before,"different actual RHS producer sampling after preceding source store")
             for child in p["inputs"]:rhs_tree(child,p["index"],active|{v})
-        rhs_tree(write["value"],at,set());floors[b]=(sp[1],at)
+        rhs_tree(write["value"],at,set())
+        source_arg(writes[sp],write["value"],b,at)
+        floors[b]=(sp[1],at)
         updated.append({"store":list(sp),"rhs":list(writes[sp]),"block":b,"instruction":at,"producer":root["index"],"prior_floor":physicalFloor})
     need(seen==set(writes),"different actual complete checked source loop update roster")
     return proven,updated
@@ -298,8 +371,30 @@ def main():
     try:prove(copied,raw)
     except ValueError as e:need("RHS producer sampling" in str(e),"copied RHS floor declined at different boundary")
     else:raise ValueError("copied prior source store sampling retained authority")
+    # Five independently copied controls address the exact late
+    # retained custody findings; the immutable actual archive stays
+    # unchanged and no previous compiler/native/Rust is executed.
+    def refused(candidate,wanted):
+        try:prove(candidate,raw)
+        except ValueError as e:need(str(e)==wanted,"copied retained source custody control declined at unrelated boundary")
+        else:raise ValueError("copied retained source custody control was accepted")
+    copied=copy.deepcopy(ir);c=copied["loop_control"]["continues"][0]
+    next(t for t in copied["dispatch_control"]["terms"] if t["block"]==c["block"])["targets"]=[rows[0]["join"]]
+    refused(copied,"different exact original source continue-to-post target")
+    copied=copy.deepcopy(ir);target=next(r for r in copied["loop_control"]["stores"] if span(r["span"])==(69664,69672))
+    lo=next(r for r in copied["loop_control"]["stores"] if span(r["span"])==(69539,69546))
+    next(o for o in copied["instruction_rows"] if (o["block"],o["index"])==(target["block"],target["instruction"]))["places"]=[lo["place"]]
+    refused(copied,"different exact actual source control-store destination")
+    for expression,wanted in ((b"idx+1","different exact original source addition producer"),(b"mid + 1","different exact original source addition producer")):
+        copied=copy.deepcopy(ir);candidates=[o for o in copied["instruction_rows"] if o["op"]=="binary" and o.get("token")=="+" and
+              span(o["span"]) is not None and raw[span(o["span"])[0]:span(o["span"])[1]]==expression]
+        need(len(candidates)==1,"different actual distinct source addition control");candidates[0]["token"]="-"
+        refused(copied,wanted)
+    copied=copy.deepcopy(ir);post=copied["loop_control"]["post"]
+    next(t for t in copied["dispatch_control"]["terms"] if t["block"]==post)["targets"]=[copied["loop_control"]["done"]]
+    refused(copied,"different actual original loop entry/post backedge receipt")
     need(prove(ir,raw)==(rows,updates),"different restored actual source branch/update proof")
     print("RG_RETAINED_LOWER_BRANCH_ORDER "+json.dumps({"actual_branches":rows,"actual_updates":updates,
-        "copied_swapped_targets_OR_polarity_and_early_rhs_refused":True,"archive":ARCHIVE,"source":SOURCE,
+        "copied_swapped_targets_OR_polarity_and_early_rhs_refused":True,"copied_additional_source_custody_controls_refused":5,"archive":ARCHIVE,"source":SOURCE,
         "compiler_native_rust_executed":False,"old_nonreturn_cfg_available":True},sort_keys=True))
 if __name__=="__main__":main()
