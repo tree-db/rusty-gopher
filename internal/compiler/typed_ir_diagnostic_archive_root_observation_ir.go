@@ -67,6 +67,7 @@ type typedIRArchiveRootObservationIRReport struct{
     ReadOnlyTuple *typedIRArchiveReadOnlyTupleReceipt `json:"read_only_tuple,omitempty"`
     ReadOnlyScalar *typedIRArchiveReadOnlyScalarReceipt `json:"read_only_scalar,omitempty"`
     ReadOnlyLexical *typedIRArchiveReadOnlyLexicalReceipt `json:"read_only_lexical,omitempty"`
+    ReadOnlyScalarSwitch *typedIRFocusedScalarSwitchProof `json:"read_only_scalar_switch,omitempty"`
     TypeRows int `json:"type_rows"`
     Blocks int `json:"blocks"`
     Instructions int `json:"instructions"`
@@ -155,10 +156,11 @@ func(s *typedIRArchiveFocusRootObservationPlan) verifiedIR(p *IRProgram,b *typed
         if e=budget.spendReceipt(0,row.Name,display);e!=nil{return fail(e.Error())}
         out.FormalRows=append(out.FormalRows,typedIRArchiveLocalIRFormal{Index:j,Symbol:id,Name:row.Name,Type:display,Span:span})
     }
-    if out.MutableFormal==0&&s.readOnlyTuple==nil&&s.readOnlyScalar==nil&&s.readOnlyLexical==nil{return fail("missing actual mutable formal symbol")}
+    if out.MutableFormal==0&&s.readOnlyTuple==nil&&s.readOnlyScalar==nil&&s.readOnlyLexical==nil&&s.readOnlyScalarSwitch==nil{return fail("missing actual mutable formal symbol")}
     if out.MutableFormal!=0&&s.readOnlyTuple!=nil{return fail("read-only tuple unexpectedly has mutable formal authority")}
     if out.MutableFormal!=0&&s.readOnlyScalar!=nil{return fail("read-only scalar unexpectedly has mutable formal authority")}
     if out.MutableFormal!=0&&s.readOnlyLexical!=nil{return fail("read-only lexical unexpectedly has mutable formal authority")}
+    if out.MutableFormal!=0&&s.readOnlyScalarSwitch!=nil{return fail("read-only scalar switch unexpectedly has mutable formal authority")}
     for _,g:=range s.globals{
         display,e:=budget.typeText(g.object.Type());if e!=nil{return fail(e.Error())}
         if e=budget.spendReceipt(0,g.object.Name(),g.kind,display,g.logical,g.hash);e!=nil{return fail(e.Error())}
@@ -307,6 +309,12 @@ func(s *typedIRArchiveFocusRootObservationPlan) verifiedIR(p *IRProgram,b *typed
         lexical,err:=typedIRArchiveVerifiedReadOnlyLexicalIR(p,f,s.readOnlyLexical,s.root.owner.Info,points);if err!=nil{return fail(err.Error())}
         if err=budget.spendReceipt(len(lexical.LocalSymbols)+len(lexical.LogicalTemps)+len(lexical.GuardBlocks)+len(lexical.ShortCircuit)+len(lexical.StringIndexes)+len(lexical.StringViews)+len(lexical.ReturnBlocks));err!=nil{return fail(err.Error())}
         out.ReadOnlyLexical=lexical
+    }else if s.readOnlyScalarSwitch!=nil{
+        sw,err:=typedIRFocusedScalarSwitchPhysical(p,b,f,s.root.owner.Info,s.readOnlyScalarSwitch);if err!=nil{return fail(err.Error())}
+        if err=budget.spendReceipt(len(sw.Cases)+len(sw.Cuts)+len(sw.Reads));err!=nil{return fail(err.Error())}
+        for _,row:=range sw.Cases{if err=budget.spendReceipt(0,row.Constant);err!=nil{return fail(err.Error())}}
+        for _,row:=range sw.Cuts{if err=budget.spendReceipt(len(row.Inputs));err!=nil{return fail(err.Error())}}
+        out.ReadOnlyScalarSwitch=sw
     }else if s.readOnlyTuple!=nil{
         tuple,err:=verifiedReadOnlyTupleIR(p,f,s.readOnlyTuple,out);if err!=nil{return fail(err.Error())}
         if err=budget.spendReceipt(len(tuple.InvalidValues)+len(tuple.ReturnedValues)+len(tuple.ResultSlots));err!=nil{return fail(err.Error())}

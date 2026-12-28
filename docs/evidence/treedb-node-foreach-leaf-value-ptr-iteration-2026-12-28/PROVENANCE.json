@@ -1,5 +1,5 @@
 {
-  "schema": "rg-treedb-original-node-foreach-leaf-value-ptr-iteration-source-and-runtime-plan/v1",
+  "schema": "rg-treedb-original-node-foreach-leaf-value-ptr-iteration-source-and-runtime-evidence/v1",
   "source_commit": "2981ed978647a4c197912596e2581eec663cd9fd",
   "qualified_emitted_head": "2473944496b92f9316ecc438d64376361d407f7b",
   "qualified_emitted_tree": "2e25b0df62c665259e9aac99d691216bddb77837",
@@ -163,5 +163,163 @@
     "rust_application_executed": false,
     "source_artifact_preserved_as_raw_zip": false,
     "runtime_plan": "Selected original native Node fixture on fresh synthetic in-memory pages; 32 cases, Go-free Rust debug/release using exact generated method and explicit bounded hand cuts; no compiler replay, full database, storage I/O or claims beyond tested formats."
+  },
+  "runtime": {
+    "qualified_head": "a37986fce9a41361b64d6f304b1ec11d6aeb56af",
+    "qualified_tree": "593b13942911fe2162a1e002b046b913a6b1c26a",
+    "prior_preflight_failure": {
+      "head": "1e4e5e59e838da94c75e206f92477b260ef4108e",
+      "job": 162074554807,
+      "reason": "Rust profile PATH unexpectedly resolves Go",
+      "native_executed": false,
+      "rust_executed": false
+    },
+    "dedicated": {
+      "run": 52399305039,
+      "job": 162083407047,
+      "finished_utc": "2026-12-28T22:29:42.0001518Z",
+      "outcome": "actual_original_node_iteration_native_and_go_free_rust_parity",
+      "artifact": {
+        "id": 18094010618,
+        "bytes": 3856,
+        "sha256": "d493144c84265931e438af61a1f5c9d9f6ffedd1955fd2c45e67c5cc56583cb4"
+      },
+      "result": {
+        "bytes": 15039,
+        "sha256": "f445406e58f219df7f5864932e5b9dd740b3cc41fd210f6c1ad83fe909b66b91"
+      }
+    },
+    "normal": {
+      "status": "qualified",
+      "head": "a37986fce9a41361b64d6f304b1ec11d6aeb56af",
+      "terminal_checks": 159,
+      "success": 10,
+      "skipped": 149,
+      "core_a_job": 162083406400,
+      "first_party_passed": 1161,
+      "first_party_failed": 0,
+      "raw_first_party_utc": "2026-12-28T22:36:15.5670273Z",
+      "signed_reviews": 0,
+      "inline_comments": 0
+    },
+    "cases": {
+      "count": 32,
+      "unique_labels": 32,
+      "synthetic_page_bytes_each": 4096,
+      "error_classes": {
+        "invalid": 1,
+        "nil": 11,
+        "stop": 6,
+        "typed": 6,
+        "corrupt": 8
+      },
+      "coverage": "Invalid and empty roots; legacy, columnar V2, prefix V2, packed and full pointer paths; early callback stop and typed-nil; live later slice flag mutation; malformed directory, key/value and prefix metadata."
+    },
+    "verified_synthetic_transcript": {
+      "bytes": 3200,
+      "sha256": "205ba571a30d3e9a9baf6ba9053ec2e85b8a2468f6c738e8da39fd25dfad3e13",
+      "matches": [
+        "independent expected",
+        "actual native",
+        "actual Rust debug",
+        "actual Rust release"
+      ]
+    },
+    "verified_rust_only_cut_ledger": {
+      "bytes": 1348,
+      "sha256": "c34618489226e4781d4bc541a35ca78c5e1ab05e95db3f6d56f97e5d31544ca4",
+      "matches": [
+        "independent expected",
+        "actual Rust debug",
+        "actual Rust release"
+      ],
+      "reach": {
+        "Type": 32,
+        "Count": 31,
+        "leafColumnar": 30,
+        "leafPrefixCompressed": 34,
+        "leafPrefixV2": 10,
+        "leafColumnarV2": 12,
+        "leafColumnarV2MetaOffsets": 12,
+        "leafColumnarPrefixV2EnsureMeta": 10,
+        "leafPackedValuePtr": 18,
+        "getUint16At": 72,
+        "DecodeValuePtr": 16,
+        "DecodePackedValuePtr": 16,
+        "GetLeafValueView": 24,
+        "read_ErrInvalidType": 1,
+        "read_ErrCorruptedNode": 4,
+        "caller_callback": 46
+      }
+    },
+    "native": {
+      "actual_once": true,
+      "status": 0,
+      "stderr_bytes": 0,
+      "selected_package_count": 103,
+      "external_modules": {
+        "github.com/tree-db/go-crc32-asm@v0.1.0": "h1:E5SDZL6X4kDosvo+zV4kLtnxV6+Uc0j47wbcfWj/1pk=",
+        "golang.org/x/sys@v0.48.0": "h1:bbX/i/6MgT9BVLM9RT1thmxL04yeTAhbEz4SyadbXoo="
+      },
+      "binary": {
+        "bytes": 3031897,
+        "sha256": "82ffac5aab06fa519ee66b5f259caa65b5f596906a49c823c9642475ce2a6d41"
+      }
+    },
+    "rust": {
+      "go_free_path": true,
+      "debug": {
+        "executed": true,
+        "status": 0,
+        "stderr_bytes": 0,
+        "binary": {
+          "bytes": 4481112,
+          "sha256": "b6f4f695caaaa7776080cdc7ba328d6c26460ffc138ac99ea0ecfa2fb3534019"
+        }
+      },
+      "release": {
+        "executed": true,
+        "status": 0,
+        "stderr_bytes": 0,
+        "binary": {
+          "bytes": 4163952,
+          "sha256": "2ba7b7cc320fe27ee230191be769324dbf1188423559c5fb0aa80576bc4d75e4"
+        }
+      },
+      "exact_linked_source_count_each": 9,
+      "linked_sources": [
+        "go_callable.rs",
+        "go_fmt_scalar.rs",
+        "go_interface.rs",
+        "go_interface_std.rs",
+        "go_memory.rs",
+        "go_memory_types.rs",
+        "go_root_cut_abi.rs",
+        "main.rs",
+        "root.rs"
+      ],
+      "fixture_driver": {
+        "bytes": 8767,
+        "sha256": "06dbe8e17a021805506d76cfc31e179aa735edd4ecb74412b7997258e2bc4c34"
+      },
+      "private_linker_tool_count": 9
+    },
+    "boundaries": {
+      "original_compiler_replayed": false,
+      "all_direct_cut_implementations_generated": false,
+      "caller_owned_error_and_callback": true,
+      "full_go_layout": false,
+      "production_database_executed": false,
+      "persistent_production_io": false,
+      "synthetic_page_bytes_published": false,
+      "raw_artifact_zip_preserved": false,
+      "original_methods_byte_identical": true,
+      "temporary_test_only_native_source_additions": 2,
+      "description": "Native Node methods on fresh native-built synthetic in-memory pages, retained generated original root, 13 explicit bounded handwritten Rust cuts. Rust trace compared against independent expected, not an instrumented native cut trace."
+    },
+    "synthetic_page_input_digest_only": {
+      "bytes": 263449,
+      "sha256": "10670ccac56bdd2a95fb1264dae387b38b67d61e2c9efe11049e34f2c4b24e4e"
+    }
   }
 }
