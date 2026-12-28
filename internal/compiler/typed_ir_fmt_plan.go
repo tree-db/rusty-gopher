@@ -278,6 +278,8 @@ func (d *typedIRFmtDomain) concreteFormattedWithPointerOrigin(t types.Type,origi
         if typedIRFmtOrdinaryAggregateSupported(actual.Go){return nil}
         if typedIRFmtIsAggregate(actual.Go){return d.proveNestedOrdinaryAggregate(actual)}
     }
+    if d.unitPlainStringSliceText&&typedIRFmtPlainStringSliceTextType(actual.Go)&&
+        d.spec!=nil&&typedIRFmtPlainStringSliceTextSpec(*d.spec){return nil}
     if typedIRFmtByteAggregateSpec(d.spec,actual.Go){return nil}
     return fmt.Errorf("typed-ir native fmt directive for dynamic %s is not yet implemented",t)
 }

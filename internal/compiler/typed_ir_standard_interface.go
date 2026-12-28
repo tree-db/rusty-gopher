@@ -488,6 +488,7 @@ type typedIRFmtDomain struct {
     active map[IRValueID]bool
     definite map[IRValueID]bool
     spec *typedIRFmtSpec
+    unitPlainStringSliceText bool // one actual direct ordinary unit Sprintf site only
 }
 // Sprint is a distinct direct ordinary operation, not a permission
 // to forward a []any header or invoke arbitrary formatting callbacks.
@@ -689,6 +690,7 @@ func(q *typedIRInterfacePlanner) proveNativeFmtDomainWithSprintPhase(fn *IRFunct
     format,err:=proof.formatLiteral(i.Inputs[0],map[IRValueID]bool{});if err!=nil{return err}
     args,err:=proof.packedValues(i.Inputs[1]);if err!=nil{return err}
     pieces,err:=parseTypedIRFmtMode(format,len(args),errorf);if err!=nil{return err}
+    unitPlainStringSliceText:=q.unitPlainStringSliceTextSite(fn,i,plan)&&proof.unitPlainStringSliceTextPack(i.Inputs[1])
     wrapped:=-1
     for j:=range pieces{
         piece:=&pieces[j]
@@ -720,6 +722,11 @@ func(q *typedIRInterfacePlanner) proveNativeFmtDomainWithSprintPhase(fn *IRFunct
             piece.spec.verb='v'
         }
         spec:=piece.spec;proof.spec=&spec
+        // This first typed string-list operation uses only the fresh original
+        // concrete box inserted into the already proved one-use variadic pack.
+        // Do not widen escaped/reboxed interface families.
+        operand:=args[piece.index]
+        proof.unitPlainStringSliceText=unitPlainStringSliceText&&typedIRFmtPlainStringSliceTextSpec(spec)&&proof.unitPlainStringSliceTextOperand(operand)
         if guardedResource{
             // Only this exact original nonnil sampled resource error
             // has the explicit provisional singleton cause proof.

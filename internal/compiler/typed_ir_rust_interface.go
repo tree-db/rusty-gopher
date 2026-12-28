@@ -252,6 +252,9 @@ func (e *irRustEmitter) interfaceKeyValidation(t types.Type,ref string,depth int
 func (e *irRustEmitter) interfaceBoxExpression(plan *typedIRInterfaceBox,source string,directComplexFmt ...bool)(string,error){
     if len(directComplexFmt)>1{return "",fmt.Errorf("unexpected complex fmt box receipt")}
     formatComplex:=len(directComplexFmt)==1&&directComplexFmt[0]
+    return e.interfaceBoxExpressionWithModes(plan,source,formatComplex,false)
+}
+func (e *irRustEmitter) interfaceBoxExpressionWithModes(plan *typedIRInterfaceBox,source string,formatComplex,unitPlainText bool)(string,error){
     if plan.Nil{return "crate::go_interface::InterfaceValue::nil()",nil}
     if plan.ReuseDynamic{return "("+source+").rebox_interface()",nil}
     d:=plan.Dynamic;if d==nil{return "",fmt.Errorf("missing checked concrete dynamic type")}
@@ -325,7 +328,7 @@ func (e *irRustEmitter) interfaceBoxExpression(plan *typedIRInterfaceBox,source 
             }
         }
     }
-    branches,err:=e.staticAggregateFmtBranches(d.Go,"value");if err!=nil{return "",err}
+    branches,err:=e.staticAggregateFmtBranches(d.Go,"value",unitPlainText);if err!=nil{return "",err}
     if len(branches)!=0{
         branches=append(branches,"Err(crate::go_fmt_scalar::ScalarFormatFault::Unsupported)")
         out+=fmt.Sprintf(".aggregate_format(|value: &%s, spec: crate::go_fmt_scalar::Spec| -> Result<Vec<u8>,crate::go_fmt_scalar::ScalarFormatFault> { %s })",repr,strings.Join(branches," "))
@@ -382,7 +385,8 @@ func (e *irRustEmitter) interfaceInstruction(i IRInstr)(string,bool,error){
             (r.owns(e.fn)||r.at(e.fn,e.block,e.instructionIndex,i))&&typedIRRegionCompoundChannelInterfaceEffect(e.p,e.fn,i){
             boxEmitter.compoundChannelBox=true
         }
-        expr,err:=boxEmitter.interfaceBoxExpression(plan,e.value(i.Inputs[0]),e.complexFmtBoxes[e.fn][i.Results[0]]);if err!=nil{return "",true,err}
+        unitPlainText,err:=boxEmitter.unitPlainStringSliceTextBox(i);if err!=nil{return "",true,err}
+        expr,err:=boxEmitter.interfaceBoxExpressionWithModes(plan,e.value(i.Inputs[0]),e.complexFmtBoxes[e.fn][i.Results[0]],unitPlainText);if err!=nil{return "",true,err}
         return e.value(i.Results[0])+" = "+expr+";",true,nil
     case IRTypeAssert:
         if len(i.Inputs)!=1||(len(i.Results)!=1&&len(i.Results)!=2)||i.Type==0||int(i.Type)>=len(e.p.Types){return "",true,fmt.Errorf("malformed typed interface assertion")}
