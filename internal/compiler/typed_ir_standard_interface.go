@@ -634,6 +634,66 @@ func(d *typedIRFmtDomain) directSprintPack(call IRInstr)error{
 }
 
 
+// A direct value-record constructor is a separate structural
+// source/physical receipt. It selects no formatter or dynamic method
+// body. The caller must independently verify each sampled scalar
+// producer in lexical order and then its existing dynamic domain.
+type typedIRCheckedScalarRecordConstructorField struct{
+    source ast.Expr
+    value IRValueID
+}
+
+func typedIRCheckedScalarRecordConstructor(p *IRProgram,f *IRFunction,info *types.Info,literal *ast.CompositeLit,op IRInstr,id IRValueID)([]typedIRCheckedScalarRecordConstructorField,bool){
+    fail:=func()([]typedIRCheckedScalarRecordConstructorField,bool){return nil,false}
+    if p==nil||f==nil||info==nil||literal==nil||id==0||int(id)>=len(f.Values)||
+        op.Op!=IRComposite||op.Span!=p.SpanNode(literal)||op.Type!=f.Values[id].Type||
+        f.Values[id].ID!=id||f.Values[id].Span!=op.Span||len(op.Results)!=1||op.Results[0]!=id||
+        op.Symbol!=0||op.Callee!=0||op.Instance!=0||op.Closure!=0||op.Receiver!=IRReceiverNone||op.DeclaringReceiver!=0||
+        len(op.FieldPath)!=0||len(op.Places)!=0||op.Spread||op.Ellipsis||op.Token!=token.ILLEGAL||
+        op.Constant!=nil||op.Index!=0||op.BoundMask!=0||len(op.SelectCases)!=0||op.SelectDefault||
+        len(op.Inputs)!=len(literal.Elts)||len(op.CompositeKeys)!=len(literal.Elts)||len(literal.Elts)>64{return fail()}
+    actual,e:=irInterfaceValueType(p,f,id)
+    if e!=nil||actual==nil||!types.Identical(info.TypeOf(literal),actual){return fail()}
+    named,ok:=types.Unalias(actual).(*types.Named)
+    if !ok||named.Obj()==nil{return fail()}
+    record,ok:=named.Underlying().(*types.Struct)
+    if !ok||record.NumFields()>64{return fail()}
+    for j:=0;j<record.NumFields();j++{
+        field:=record.Field(j);basic,ok:=types.Unalias(field.Type()).(*types.Basic)
+        if !ok||field.Embedded()||field.Name()=="_"||basic.Kind()==types.Uintptr||
+            basic.Info()&types.IsUntyped!=0||basic.Info()&(types.IsBoolean|types.IsInteger|types.IsString)==0{return fail()}
+    }
+    seenFields:=map[int]bool{};seenValues:=map[IRValueID]bool{}
+    fields:=make([]typedIRCheckedScalarRecordConstructorField,0,len(literal.Elts))
+    for position,element:=range literal.Elts{
+        ordinal,expr:=position,element
+        if pair,ok:=element.(*ast.KeyValueExpr);ok{
+            key,ok:=ast.Unparen(pair.Key).(*ast.Ident);if !ok{return fail()}
+            selected,ok:=info.Uses[key].(*types.Var);if !ok||!selected.IsField(){return fail()}
+            ordinal=-1
+            for j:=0;j<record.NumFields();j++{
+                field:=record.Field(j)
+                if field==selected||field.Origin()==selected.Origin(){
+                    if ordinal>=0{return fail()};ordinal=j
+                }
+            }
+            expr=pair.Value
+        }
+        if ordinal<0||ordinal>=record.NumFields()||seenFields[ordinal]||
+            len(op.CompositeKeys[position])!=1||op.CompositeKeys[position][0]!=ordinal{return fail()}
+        input:=op.Inputs[position]
+        if input==0||int(input)>=len(f.Values)||seenValues[input]{return fail()}
+        selected:=record.Field(ordinal).Type()
+        physical,e:=irInterfaceValueType(p,f,input)
+        tv,ok:=info.Types[ast.Unparen(expr)]
+        if e!=nil||!types.Identical(physical,selected)||!ok||tv.Type==nil||
+            (!types.Identical(tv.Type,selected)&&(tv.Value==nil||!types.AssignableTo(tv.Type,selected))){return fail()}
+        seenFields[ordinal]=true;seenValues[input]=true
+        fields=append(fields,typedIRCheckedScalarRecordConstructorField{source:expr,value:input})
+    }
+    return fields,true
+}
+
 // Direct nonspread Sprintln keeps its exact original argument source,
 // sampled value and private box order. The current direct receipt is
 // deliberately same-block; it grants no new CFG or forwarded-pack proof.
@@ -808,6 +868,20 @@ func(d *typedIRFmtDomain) directSprintlnPack(call IRInstr,source *ast.CallExpr)e
         if scalar(physicalType){
             if !proveScalar(source.Args[j],sample,point{consumer.block,firstBox},box,0){
                 return fmt.Errorf("different exact fmt.Sprintln scalar source producer")
+            }
+        }else if literal,ok:=arg.(*ast.CompositeLit);ok{
+            if _,record:=types.Unalias(physicalType).Underlying().(*types.Struct);record{
+                fields,ok:=typedIRCheckedScalarRecordConstructor(p,f,pkg.Info,literal,actual,sample)
+                if !ok{return fmt.Errorf("different exact fmt.Sprintln direct scalar record constructor")}
+                for _,field:=range fields{
+                    if !proveScalar(field.source,field.value,a,actual,0){return fmt.Errorf("different exact fmt.Sprintln scalar record field producer")}
+                }
+                if !commit(a.row){return fmt.Errorf("different exact fmt.Sprintln scalar record sample order")}
+            }else{
+                // Do not alter previously checked nonrecord ordinary
+                // formatting. This receipt grants no constructor
+                // authority to slices/arrays or another dynamic domain.
+                lastSource=a.row
             }
         }else{
             if ident,ok:=arg.(*ast.Ident);ok&&!variableSource(ident,sample,actual){return fmt.Errorf("different exact fmt.Sprintln variable slot")}

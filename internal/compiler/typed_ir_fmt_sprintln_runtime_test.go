@@ -17,6 +17,8 @@ const typedIRSprintlnFreshSource=`package main
 import "fmt"
 type Badge struct{Label string;Code int}
 func(b Badge)String()string{return fmt.Sprintf("%s=%d",b.Label,b.Code)}
+type Parcel struct{Left,Right string;Code int}
+func(p Parcel)String()string{return fmt.Sprintf("%s/%s=%d",p.Left,p.Right,p.Code)}
 type Message string
 func(m Message)Error()string{return string(m)}
 func(m Message)String()string{return "wrong"}
@@ -34,6 +36,7 @@ func main(){
  println("alternate",alternate(left,right)=="varBvarA")
  textA,textB:="abc","\xffa"
  println("lengths",fmt.Sprintln(len(textA),len(textB))=="3 2\n")
+ println("record",fmt.Sprintln(Parcel{Code:8,Right:"right",Left:"left"})=="left/right=8\n")
  println("scalar",fmt.Sprintln("x",2,true,"","q")=="x 2 true  q\n")
  println("nil",fmt.Sprintln(nil)=="<nil>\n",fmt.Sprintln((nil))=="<nil>\n")
  fmt.Print(fmt.Sprintln(Badge{"a",3},Message("error"),"raw\xff"))
@@ -46,7 +49,7 @@ func main(){
 `
 func TestTypedIRDirectSprintlnFreshNativeParity(t *testing.T){
     typedIRNumericProductionParityExactSourceFirst(t,"example.test/direct-sprintln-fresh",func(*testing.T)string{return typedIRSprintlnFreshSource},
-        "a=3 error raw\xff\n","empty true\nspaces true\nvars true\ncomputed true\nalternate true\nlengths true\nscalar true\nnil true true\nsampled true 12\norder 1234\nsprint true\n")
+        "a=3 error raw\xff\n","empty true\nspaces true\nvars true\ncomputed true\nalternate true\nlengths true\nrecord true\nscalar true\nnil true true\nsampled true 12\norder 1234\nsprint true\n")
 }
 
 func TestTypedIRDirectSprintlnExactSourceAndPhysical(t *testing.T){
@@ -56,8 +59,8 @@ func TestTypedIRDirectSprintlnExactSourceAndPhysical(t *testing.T){
     if err!=nil||q==nil||stock==nil||!stock.matches(p,q)||verifyTypedIR(p)!=nil{t.Fatal("actual checked direct Sprintln source",err)}
     f:=readableStraightActualFunction(t,p,"main")
     var selectedBlock IRBlockID
-    selectedRow,variableRow,computedRow,lenRow:=-1,-1,-1,-1
-    var variableBlock,computedBlock,lenBlock IRBlockID
+    selectedRow,variableRow,computedRow,lenRow,recordRow:=-1,-1,-1,-1,-1
+    var variableBlock,computedBlock,lenBlock,recordBlock IRBlockID
     var alternateCall IRInstr
     var selectedPlan *typedIRStdCallPlan
     var sprint IRInstr
@@ -75,6 +78,7 @@ func TestTypedIRDirectSprintlnExactSourceAndPhysical(t *testing.T){
                 count++;if len(i.Results)==0{discarded++}
                 call:=q.directStringPrintSite(f,i,nil,"Sprintln",false)
                 if call==nil||q.proveNativeFmtDomain(f,i,plan)!=nil{t.Fatal("different actual direct source/pack receipt")}
+                if len(call.Args)==1{if literal,ok:=ast.Unparen(call.Args[0]).(*ast.CompositeLit);ok{if id,yes:=ast.Unparen(literal.Type).(*ast.Ident);yes&&id.Name=="Parcel"{recordBlock,recordRow=block.ID,j}}}
                 if len(call.Args)==2{
                     lit,ok:=ast.Unparen(call.Args[0]).(*ast.BasicLit)
                     if ok&&lit.Value=="\"left\""{selectedBlock,selectedRow,selectedPlan=block.ID,j,plan}
@@ -86,7 +90,7 @@ func TestTypedIRDirectSprintlnExactSourceAndPhysical(t *testing.T){
             }
         }
     }
-    if count!=11||discarded!=1||selectedBlock==0||selectedRow<0||variableBlock==0||variableRow<0||computedBlock==0||computedRow<0||lenBlock==0||lenRow<0||selectedPlan==nil||sprint.Symbol==0||alternateCall.Symbol==0{
+    if count!=12||discarded!=1||selectedBlock==0||selectedRow<0||variableBlock==0||variableRow<0||computedBlock==0||computedRow<0||lenBlock==0||lenRow<0||recordBlock==0||recordRow<0||selectedPlan==nil||sprint.Symbol==0||alternateCall.Symbol==0{
         t.Fatal("different exact direct Sprintln/Sprint source roster",count,discarded)
     }
     block:=&f.Blocks[selectedBlock];original:=block.Instrs[selectedRow]
@@ -200,6 +204,47 @@ func TestTypedIRDirectSprintlnExactSourceAndPhysical(t *testing.T){
     lb.Instrs[aLen]=wrongLen
     refuse("ordinary-valid copied runtime len replaced by constant",func(){lb.Instrs[aLen]=oldLen},lengthCheck)
     if lengthCheck()!=nil{t.Fatal("restored actual runtime length producer refused")}
+    rb:=&f.Blocks[recordBlock];rc:=rb.Instrs[recordRow]
+    rAt:=func(id IRValueID)int{for j,op:=range rb.Instrs{for _,v:=range op.Results{if v==id{return j}}};return -1}
+    rPack:=rAt(rc.Inputs[0])
+    if rPack<0||len(rb.Instrs[rPack].Inputs)!=1{t.Fatal("different exact parcel private pack")}
+    rBox:=rAt(rb.Instrs[rPack].Inputs[0])
+    if rBox<0||rb.Instrs[rBox].Op!=IRBox||len(rb.Instrs[rBox].Inputs)!=1{t.Fatal("different exact parcel value box")}
+    rComposite:=rAt(rb.Instrs[rBox].Inputs[0])
+    if rComposite<0{t.Fatal("missing exact actual parcel constructor")}
+    originalRecord:=rb.Instrs[rComposite]
+    if originalRecord.Op!=IRComposite||len(originalRecord.Inputs)!=3||len(originalRecord.CompositeKeys)!=3{t.Fatal("different actual parcel source field roster")}
+    for i,ordinal:=range []int{2,1,0}{if len(originalRecord.CompositeKeys[i])!=1||originalRecord.CompositeKeys[i][0]!=ordinal{t.Fatal("different actual keyed source order",i)}}
+    recordCheck:=func()error{
+        plan,e:=q.standardInterfaceCall(rc.Symbol);if e!=nil{return e};return q.proveNativeFmtDomain(f,rc,plan)
+    }
+    wrongRecord:=typedIRRecoverCopiedInstruction(originalRecord)
+    wrongRecord.CompositeKeys=make([][]int,len(originalRecord.CompositeKeys))
+    for i,key:=range originalRecord.CompositeKeys{wrongRecord.CompositeKeys[i]=append([]int(nil),key...)}
+    wrongRecord.CompositeKeys[1][0],wrongRecord.CompositeKeys[2][0]=wrongRecord.CompositeKeys[2][0],wrongRecord.CompositeKeys[1][0]
+    rb.Instrs[rComposite]=wrongRecord
+    refuse("ordinary-valid copied same-type record field keys",func(){rb.Instrs[rComposite]=originalRecord},recordCheck)
+    if recordCheck()!=nil{t.Fatal("restored actual record keys refused")}
+    wrongRecord=typedIRRecoverCopiedInstruction(originalRecord)
+    wrongRecord.Inputs[1],wrongRecord.Inputs[2]=wrongRecord.Inputs[2],wrongRecord.Inputs[1]
+    rb.Instrs[rComposite]=wrongRecord
+    refuse("ordinary-valid copied same-type record field operand order",func(){rb.Instrs[rComposite]=originalRecord},recordCheck)
+    if recordCheck()!=nil{t.Fatal("restored actual record operands refused")}
+    rRight,rLeft:=rAt(originalRecord.Inputs[1]),rAt(originalRecord.Inputs[2])
+    if rRight<0||rLeft<0{t.Fatal("missing actual distinct sampled string fields")}
+    innerConstant:=func(row int)int{
+        op:=rb.Instrs[row]
+        if op.Op==IRConvert&&len(op.Inputs)==1{return rAt(op.Inputs[0])}
+        return row
+    }
+    rRight,rLeft=innerConstant(rRight),innerConstant(rLeft)
+    if rRight<0||rLeft<=rRight||rb.Instrs[rRight].Op!=IRConst||rb.Instrs[rLeft].Op!=IRConst||
+        rb.Instrs[rRight].Constant==nil||rb.Instrs[rLeft].Constant==nil||
+        constant.StringVal(rb.Instrs[rRight].Constant)!="right"||constant.StringVal(rb.Instrs[rLeft].Constant)!="left"{t.Fatal("different exact actual source field constants")}
+    originalField:=rb.Instrs[rRight];wrongField:=originalField;wrongField.Constant=constant.MakeString("other")
+    rb.Instrs[rRight]=wrongField
+    refuse("ordinary-valid copied same-type record field constant",func(){rb.Instrs[rRight]=originalField},recordCheck)
+    if recordCheck()!=nil{t.Fatal("restored actual record field constant refused")}
     if err=emitTypedIR(p,q);err!=nil{t.Fatal("actual direct Sprintln ordinary source emission",err)}
     emitted:=0
     for path,raw:=range p.Compiler.files{if strings.HasSuffix(path,".rs"){
