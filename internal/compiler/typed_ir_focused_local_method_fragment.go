@@ -73,7 +73,7 @@ func typedIRFocusedInvalidMetadataDemand(p *IRProgram,f *IRFunction,id IRTypeID,
     fail:=func(reason string)([]IRSymbolID,error){return nil,fmt.Errorf("invalid method metadata type %d: %s",id,reason)}
     if p==nil||f==nil||id==0||int(id)>=len(p.Types)||len(p.Symbols)==0||len(f.Values)==0||len(f.Places)==0||len(f.Blocks)==0{return fail("different actual metadata type")}
     if len(ops)==0{return fail("missing canonical builtin metadata opcode set")}
-    for name,op:=range ops{if (name!="len"||op!=IRLen)&&(name!="cap"||op!=IRCap)&&(name!="make"||op!=IRMake){return fail("different canonical builtin metadata opcode")}}
+    for name,op:=range ops{if (name!="len"||op!=IRLen)&&(name!="cap"||op!=IRCap)&&(name!="make"||op!=IRMake)&&(name!="append"||op!=IRAppend)&&(name!="copy"||op!=IRCopy){return fail("different canonical builtin metadata opcode")}}
     row:=p.Types[id]
     if row.ID!=id||row.Kind!=IRTypeBasic||row.Basic!=types.Invalid||row.Go!=types.Typ[types.Invalid]{
         return fail("not canonical Go invalid metadata")

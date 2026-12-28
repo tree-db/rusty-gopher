@@ -313,7 +313,7 @@ func typedIRArchiveDiagnosticRootObservationIR(l *typedIRLoader, rows map[string
     var broad *typedIRArchiveFocusRootCallbackBroadPlan
     var err error
     if typedIRArchiveRootCallbackBroadRequested(root,focus){
-        if fragment||appendProfile!=""{return fail("broader focused callback observation has no fragment authority")}
+        if fragment&&(appendProfile!=heapMode||profile==nil)||!fragment&&appendProfile!=""{return fail("broader focus requires explicit authenticated heap fragment profile")}
         broad,err=typedIRArchiveRootCallbackBroadSource(l,rows,entries,root,focus,cutRefs,budget)
     }else if typedIRArchiveRootCallbackRequested(focus){
         if fragment&&appendProfile==""{return fail("focused root callback is source-only; no fragment authority")}
@@ -355,7 +355,11 @@ func typedIRArchiveDiagnosticRootObservationIR(l *typedIRLoader, rows map[string
     if result.stage!="local_ir_checked"||result.bindings!=bindings||len(result.frames)!=expectedFrames||frame!=p.Functions[0]||
         result.frames[0]!=frame||frame.Decl!=root.decl||frame.Body!=root.decl.Body||frame.Receiver!=0||frame.InitOwner||
         p.Entry!=0||len(p.InitPackages)!=0||p.Packages[1].InitFunction!=0{return fail("different actual locally verified root observation body")}
-    if broad!=nil{r,e:=broad.verifiedIR(p,bindings,result,budget);if e!=nil{return fail(e.Error())};return r}
+    if broad!=nil{
+        r,e:=broad.verifiedIR(p,bindings,result,budget);if e!=nil{return fail(e.Error())}
+        if fragment{r.Fragment=typedIRObserveFocusedBroadCallbackFragment(l,rows,entries,root,focus,cutRefs,p,bindings,result,broad,r,profile,appendProfile,budget)}
+        return r
+    }
     if callback!=nil{
         r,e:=callback.verifiedIR(p,bindings,result,budget);if e!=nil{return fail(e.Error())}
         if fragment{r.Fragment=typedIRObserveFocusedRootCallbackFragment(l,root,focus,cutRefs,p,bindings,result,callback,r,profile,appendProfile,budget)}

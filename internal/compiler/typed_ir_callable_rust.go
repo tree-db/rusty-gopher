@@ -294,7 +294,12 @@ func(e irRustEmitter) callableConstructor(i IRInstr)(string,error) {
 		return "",irUnsupported(i.Span,"callable parameter signature differs from actual declaration")
 	}
 	actual:=append(extra,args...)
-	call:=e.symbol(fn.Symbol)+"("+strings.Join(actual,", ")+")"
+	targetName:=e.symbol(fn.Symbol)
+    if e.focusedBroadCallback!=nil{
+        name,problem:=e.focusedBroadCallback.closureTarget(e,i,fn)
+        if problem!=nil{return "",problem};targetName=name
+    }
+	call:=targetName+"("+strings.Join(actual,", ")+")"
 	ctor:="crate::go_callable::Func::new(move |"+pattern+"| "+call+")"
 	if i.Op==IRFuncRef{ctor="crate::go_callable::Func::direct(|"+pattern+"| "+call+")"}
 	if len(prefix)!=0 {ctor="{ "+strings.Join(prefix," ")+" "+ctor+" }"}

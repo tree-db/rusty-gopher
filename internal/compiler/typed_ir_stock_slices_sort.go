@@ -223,6 +223,23 @@ func typedIRSlicesBinarySearchCheckedInstance(p *IRProgram,bindings *typedIRInst
     return out,nil
 }
 
+// Shared direct numeric stock use-site shape; selected owner and
+// source-profile authority remain with the calling transaction.
+func typedIRSlicesBinarySearchSite(program *IRProgram,f *IRFunction,i IRInstr,c typedIRSlicesSortCall)error{
+        if i.Op!=IRCall||i.Token!=0||i.Constant!=nil||i.BoundMask!=0||len(i.CompositeKeys)!=0||len(i.SelectCases)!=0||i.SelectDefault||i.Index!=0||
+            len(i.Inputs)!=2||(len(i.Results)!=0&&len(i.Results)!=2){
+            return fmt.Errorf("stock BinarySearch requires an actual direct numeric call with two or discarded results")
+        }
+        for j,id:=range i.Inputs{t,err:=typedIRSlicesValueType(f,id);if err!=nil{return err};if !typedIRSlicesSameType(program,t,c.params[j]){return fmt.Errorf("stock BinarySearch operand differs from checked formal")}}
+        for j,id:=range i.Results{
+            t,err:=typedIRSlicesValueType(f,id);if err!=nil{return err}
+            if t==0||int(t)>=len(program.Types)||program.Types[t].Go==nil||!types.Identical(program.Types[t].Go,[]types.Type{types.Typ[types.Int],types.Typ[types.Bool]}[j]){
+                return fmt.Errorf("stock BinarySearch result differs from checked int,bool")
+            }
+        }
+        return nil
+}
+
 func (p *preparedTypedIRSlicesSort) checkSite(f *IRFunction, i IRInstr,
 	c typedIRSlicesSortCall) error {
 	s := p.stock
@@ -255,20 +272,7 @@ func (p *preparedTypedIRSlicesSort) checkSite(f *IRFunction, i IRInstr,
 	if c.scalarCompact{return typedIRSlicesScalarCompactSite(program,f,i,c)}
 	if c.scalarIsSorted{return typedIRSlicesScalarIsSortedSite(program,f,i,c)}
 	if c.linearSearch!=0{return typedIRSlicesLinearSearchSite(program,f,i,c)}
-	if c.binarySearch{
-        if i.Op!=IRCall||i.Token!=0||i.Constant!=nil||i.BoundMask!=0||len(i.CompositeKeys)!=0||len(i.SelectCases)!=0||i.SelectDefault||i.Index!=0||
-            len(i.Inputs)!=2||(len(i.Results)!=0&&len(i.Results)!=2){
-            return fmt.Errorf("stock BinarySearch requires an actual direct numeric call with two or discarded results")
-        }
-        for j,id:=range i.Inputs{t,err:=typedIRSlicesValueType(f,id);if err!=nil{return err};if !typedIRSlicesSameType(program,t,c.params[j]){return fmt.Errorf("stock BinarySearch operand differs from checked formal")}}
-        for j,id:=range i.Results{
-            t,err:=typedIRSlicesValueType(f,id);if err!=nil{return err}
-            if t==0||int(t)>=len(program.Types)||program.Types[t].Go==nil||!types.Identical(program.Types[t].Go,[]types.Type{types.Typ[types.Int],types.Typ[types.Bool]}[j]){
-                return fmt.Errorf("stock BinarySearch result differs from checked int,bool")
-            }
-        }
-        return nil
-    }
+	if c.binarySearch{return typedIRSlicesBinarySearchSite(program,f,i,c)}
 	switch i.Op {
 	case IRCall:
 		if len(i.Inputs) != len(c.params) || len(i.Results) != 0 {

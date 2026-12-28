@@ -147,6 +147,7 @@ func typedIRArchiveRootCallbackBroadSource(l *typedIRLoader,rows map[string]type
   case *ast.CallExpr:
    if l.c.fs.File(x.Pos())!=tf||l.c.fs.File(x.End())!=tf||x.Ellipsis.IsValid(){bad="unproved actual call span/ellipsis";return false}
    k:=[2]int{tf.Offset(x.Pos()),tf.Offset(x.End())};edge,ok:=sites[k]
+   if e:=budget.spendHash(k[1]-k[0]);e!=nil{bad=e.Error();return false}
    if !ok||matched[k]||externalSHA(root.raw.raw[k[0]:k[1]])!=edge.Site.SHA256{bad="different exact actual checked call occurrence";return false};matched[k]=true
    depth:=0;if plan.literal!=nil&&x.Pos()>=plan.literal.Body.Pos()&&x.End()<=plan.literal.Body.End(){depth=1}
    if edge.Site.ClosureDepth!=depth{bad="different checked actual callback source ancestry";return false}

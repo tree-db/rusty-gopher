@@ -89,6 +89,7 @@ func typedIRArchiveRootCallbackSource(l *typedIRLoader,root *typedIRArchiveFocus
   case *ast.CallExpr:
    if l.c.fs.File(x.Pos())!=tf||l.c.fs.File(x.End())!=tf||x.Ellipsis.IsValid(){bad=true;return false}
    k:=[2]int{tf.Offset(x.Pos()),tf.Offset(x.End())};edge,ok:=sites[k]
+   if e:=budget.spendHash(k[1]-k[0]);e!=nil{bad=true;return false}
    if !ok||matched[k]||externalSHA(root.raw.raw[k[0]:k[1]])!=edge.Site.SHA256{bad=true;return false};matched[k]=true
    obj,sel,generic,kind:=typedIRArchiveDiagnosticCallObject(info,x.Fun)
    if generic||kind!=edge.Site.Kind{bad=true;return false}

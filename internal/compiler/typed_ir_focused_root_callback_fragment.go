@@ -107,6 +107,7 @@ func typedIREmitFocusedRootCallbackFragment(l *typedIRLoader,root *typedIRArchiv
   p.Compiler.heapClasses!=""||p.Compiler.heapGoRoot!=""||p.Compiler.heapProfileName!=""||p.Compiler.heapNoInline{return fail("different exact disposable source/IR/heap scope")}
  frame,child:=result.frames[0],result.frames[1]
  rejoin:=func()error{
+  for _,raw:=range [][]byte{root.raw.raw,source.cut.raw.raw}{if e:=budget.spendHash(len(raw));e!=nil{return e}}
   if p.SourcePackage(frame.Package)!=root.owner||p.fileIDs[root.file]!=frame.File||p.Files[frame.File].AST!=root.file||
    !bytes.Equal(p.Files[frame.File].Source,root.raw.raw)||externalSHA(root.raw.raw)!=root.fileSHA||externalSHA(source.cut.raw.raw)!=source.cut.fileSHA{return fmt.Errorf("different exact original checked source")}
   fresh,e:=typedIRArchiveRootCallbackSource(l,root,focus,cutRefs,budget);if e!=nil{return e}
@@ -178,14 +179,11 @@ func typedIREmitFocusedRootCallbackFragment(l *typedIRLoader,root *typedIRArchiv
   loaded.op.Span!=p.SpanNode(ast.Unparen(guard.X)){return fail("exact sampled callback result error load")}
  place:=frame.Places[loaded.op.Places[0]]
  if place.Kind!=IRPlaceSymbol||place.Symbol==0||p.Symbols[place.Symbol].Object!=errorObj{return fail("different actual local callback error slot")}
- stores:=0
- for _,op:=range frame.Blocks[invoke.block].Instrs[invoke.index+1:loaded.index]{
-  if op.Op==IRStore&&len(op.Places)==1&&len(op.Inputs)==1&&op.Inputs[0]==invoke.op.Results[0]{
-   dest:=frame.Places[op.Places[0]];if dest.Kind!=IRPlaceSymbol||dest.Symbol!=place.Symbol{return fail("different sampled callback error store")};stores++
-  }
+ if !typedIRPrivateCheckedCutErrorSample(p,frame,place.Symbol,errorObj,assign,invoke.block,invoke.index,invoke.op.Results[0],loaded.index){
+  return fail("different complete sampled callback error destination chronology")
  }
  term:=frame.Blocks[check.block].Term
- if stores!=1||term.Kind!=IRBranch||len(term.Inputs)!=1||term.Inputs[0]!=check.op.Results[0]||len(term.Targets)!=2{return fail("different actual checked callback error branch")}
+ if term.Kind!=IRBranch||len(term.Inputs)!=1||term.Inputs[0]!=check.op.Results[0]||len(term.Targets)!=2{return fail("different actual checked callback error branch")}
  reachable:=func(start,target IRBlockID)bool{
   seen:=map[IRBlockID]bool{};work:=[]IRBlockID{start}
   for len(work)!=0{at:=work[len(work)-1];work=work[:len(work)-1];if at==0||int(at)>=len(frame.Blocks)||seen[at]{continue};if at==target{return true};seen[at]=true;work=append(work,frame.Blocks[at].Term.Targets...)}

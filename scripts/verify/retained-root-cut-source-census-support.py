@@ -24,11 +24,14 @@ def git_blob(raw):
 def run_source_census(config,matcher):
     expected={"root_id","root_role","root_signature","decl_start","decl_end","decl_sha256","body_sha256","decl_blob",
               "command","command_bytes","wrapper","wrapper_bytes","sites","cuts","stock_source_pins","outcome_prefix","compiler_parent"}
-    require(isinstance(config,dict) and set(config) in (expected,expected|{"observe_root"},expected|{"observe_root","emit_root"},expected|{"observe_root","emit_root","report_schema"},expected|{"observe_root","emit_root","report_schema","observation_kind"}) and callable(matcher),"different exact shared source-census interface")
+    require(isinstance(config,dict) and set(config) in (expected,expected|{"observe_root"},expected|{"observe_root","emit_root"},expected|{"observe_root","emit_root","report_schema"},expected|{"observe_root","emit_root","report_schema","observation_kind"},expected|{"observe_root","emit_root","report_schema","observation_kind","append_profile"}) and callable(matcher),"different exact shared source-census interface")
     observe=config.get("observe_root",False);emit=config.get("emit_root",False)
     require(type(observe) is bool and type(emit) is bool and (not emit or observe),"different explicit root observation mode")
     observation_kind=config.get("observation_kind","tuple")
-    require(observation_kind in ("tuple","callback") and (observation_kind=="tuple" or observe and not emit),"different explicit root observation kind")
+    append_profile=config.get("append_profile")
+    require(observation_kind in ("tuple","callback") and (observation_kind=="tuple" and append_profile is None or
+            observation_kind=="callback" and observe and ((not emit and append_profile is None) or
+            emit and append_profile=="go1.26.3-linux-amd64-v1-heap")),"different explicit root observation kind/profile")
     report_schema=config.get("report_schema")
     require(report_schema is None or isinstance(report_schema,str) and re.fullmatch(r"rg-[a-z0-9-]+/v[1-9][0-9]*",report_schema) is not None,
             "different explicit witness report schema")
@@ -87,9 +90,11 @@ def run_source_census(config,matcher):
     if observe:
         route='"--archive-admission-focus-root-observation"'
         if emit:route+=', "--archive-admission-focus-cut-fragment"'
+        if append_profile is not None:route+=', "--archive-admission-local-fragment-append-profile", "'+append_profile+'"'
         replace('"--archive-admission-focus-cuts-only"',route,1)
         checked_flags='not admission.get("diagnostic_local_body") and not admission.get("diagnostic_focus_cuts_only") and admission.get("diagnostic_focus_root_observation") is True and not admission.get("diagnostic_focus_cut_local_ir") and '
         checked_flags+=('admission.get("diagnostic_focus_cut_fragment") is True' if emit else 'not admission.get("diagnostic_focus_cut_fragment")')
+        if append_profile is not None:checked_flags+=' and admission.get("diagnostic_local_fragment_append_profile")=="'+append_profile+'"'
         checked_flags+=' and admission.get("typecheck_started") is False'
         replace('not admission.get("diagnostic_local_body") and admission.get("diagnostic_focus_cuts_only") is True and admission.get("typecheck_started") is False',checked_flags,1)
         success='if focus and focus["complete"] and focus.get("root_observation",{}).get("verified_cfg") is True'

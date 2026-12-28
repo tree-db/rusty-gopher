@@ -87,6 +87,7 @@ type typedIRFocusedRootObservationFragmentObservation struct{
     Failure string `json:"failure,omitempty"`
     Receipt *typedIRFocusedRootObservationFragmentReceipt `json:"receipt,omitempty"`
     Callback *typedIRFocusedRootCallbackFragmentReceipt `json:"callback,omitempty"`
+    BroadCallback *typedIRFocusedBroadCallbackFragmentReceipt `json:"broad_callback,omitempty"`
 }
 const typedIRRootObservationCallerError="_g_observed_caller_error"
 

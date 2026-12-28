@@ -1,0 +1,130 @@
+name: Fresh pinned original value-log summary encoder broad typed callback generated source
+on:
+  pull_request:
+    paths:
+      - '.github/workflows/treedb-valuelog-summary-encoder-broad-callback-fragment.yml'
+      - 'scripts/verify/qualify-treedb-valuelog-summary-encoder-broad-callback-fragment.py'
+      - 'scripts/verify/retained-root-cut-source-census-support.py'
+permissions:
+  contents: read
+concurrency:
+  group: valuelog-summary-encoder-broad-callback-fragment-${{ github.event.pull_request.number }}
+  cancel-in-progress: false
+jobs:
+  original-summary-encoder-broad-callback-fragment:
+    name: Optional / fresh pinned original value-log summary encoder broad typed callback generated source
+    if: ${{ github.head_ref == 'generic/treedb-valuelog-summary-encoder-broad-callback-fragment' && github.base_ref == 'dot/encoder-broad-fragment-base-bf7b6633' && github.event.pull_request.head.repo.full_name == github.repository }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          persist-credentials: false
+          fetch-depth: 2
+      - name: Authenticate exact original verified IR parent and broad fragment product plus witness
+        shell: bash
+        env:
+          EVENT_HEAD: ${{ github.event.pull_request.head.sha }}
+        run: |
+          set -euo pipefail
+          export GIT_NO_REPLACE_OBJECTS=1
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          test "$(git rev-parse HEAD^1)" = 'bf7b6633aedb6d97fe9e5393a102370066ca4ee3'
+          test "$(git rev-parse HEAD^1^{tree})" = '332099c6ac65633f09b582cb46f56333be52fb6d'
+          test "$(git rev-parse HEAD^2)" = "$EVENT_HEAD"
+          test "$(git rev-parse HEAD^{tree})" = "$(git rev-parse "$EVENT_HEAD^{tree}")"
+          test "$(git diff --name-only --no-renames HEAD^1 HEAD | LC_ALL=C sort)" = "$(printf '%s\n' '.github/workflows/treedb-valuelog-summary-encoder-broad-callback-fragment.yml' 'internal/compiler/typed_ir_diagnostic_archive_root_callback.go' 'internal/compiler/typed_ir_diagnostic_archive_root_callback_broad.go' 'internal/compiler/typed_ir_diagnostic_archive_root_observation_ir.go' 'internal/compiler/typed_ir_focused_root_observation_fragment.go' 'internal/compiler/typed_ir_focused_root_callback_fragment.go' 'internal/compiler/typed_ir_focused_broad_callback_fragment.go' 'internal/compiler/typed_ir_focused_broad_callback_operands.go' 'internal/compiler/typed_ir_focused_broad_callback_stock.go' 'internal/compiler/typed_ir_focused_cut_error_sample.go' 'internal/compiler/typed_ir_focused_cut_error_sample_test.go' 'internal/compiler/typed_ir_stock_slices_scalar_sort.go' 'internal/compiler/typed_ir_stock_slices_scalar_compact.go' 'internal/compiler/typed_ir_stock_slices_sort.go' 'internal/compiler/typed_ir_rust.go' 'internal/compiler/typed_ir_callable_rust.go' 'internal/compiler/typed_ir_focused_local_method_fragment.go' 'internal/compiler/typed_ir_focused_broad_callback_fragment_runtime_test.go' 'scripts/verify/retained-root-cut-source-census-support.py' 'scripts/verify/qualify-treedb-valuelog-summary-encoder-broad-callback-fragment.py' | LC_ALL=C sort)"
+          test "$(git hash-object internal/compiler/typed_ir_diagnostic_archive_root_callback.go)" = '7dbc11093f8776c52ccfb61e9c768f23a9a5f4c9'
+          test "$(git hash-object internal/compiler/typed_ir_diagnostic_archive_root_callback_broad.go)" = 'c0c750c518690120fe296cf5c71ce58887b23323'
+          test "$(git hash-object internal/compiler/typed_ir_diagnostic_archive_root_observation_ir.go)" = 'b126eb77ce0faef64297e136f6670ed68eb7796b'
+          test "$(git hash-object internal/compiler/typed_ir_focused_root_observation_fragment.go)" = 'a02f48620a2a45d0e542ce4f6836537f3a1a23c1'
+          test "$(git hash-object internal/compiler/typed_ir_focused_root_callback_fragment.go)" = 'c10346e7baffef21890716514bd0f45d9f015536'
+          test "$(git hash-object internal/compiler/typed_ir_focused_broad_callback_fragment.go)" = 'afdda95683b2f1288d5ccc3f66472ecf1e102e37'
+          test "$(git hash-object internal/compiler/typed_ir_focused_broad_callback_operands.go)" = '86e611d2e58afedb12cb6ea8355da8e75f4c5926'
+          test "$(git hash-object internal/compiler/typed_ir_focused_broad_callback_stock.go)" = 'a0e0c5ed0cda31e7658fad6ebd66d8108746cad0'
+          test "$(git hash-object internal/compiler/typed_ir_focused_cut_error_sample.go)" = 'fdb077d86f0978107b6c7e091311f3470425501f'
+          test "$(git hash-object internal/compiler/typed_ir_focused_cut_error_sample_test.go)" = 'a935ff8175a732d2a9e2824b89772fc4673adfe2'
+          test "$(git hash-object internal/compiler/typed_ir_stock_slices_scalar_sort.go)" = 'e32c1c075a56f792ab7a1e6a0b28dc19fc8eee37'
+          test "$(git hash-object internal/compiler/typed_ir_stock_slices_scalar_compact.go)" = '12c3cf1942cdf57d2dc006f9dc393f7386b5e9aa'
+          test "$(git hash-object internal/compiler/typed_ir_stock_slices_sort.go)" = 'e64755ffc9fd2d2d681d4a668fc0618b86418645'
+          test "$(git hash-object internal/compiler/typed_ir_rust.go)" = 'a7f5bdf0541ca6d86ebda5c4dbdb2f4cb4ba0e4a'
+          test "$(git hash-object internal/compiler/typed_ir_callable_rust.go)" = '6b159cd144fe68e5248484ec98ace67078d8c6c1'
+          test "$(git hash-object internal/compiler/typed_ir_focused_local_method_fragment.go)" = 'd26b18a7b50cad6f3ef78487e4abaea61759d952'
+          test "$(git hash-object internal/compiler/typed_ir_focused_broad_callback_fragment_runtime_test.go)" = '3f900cb3730beb610e5c27842f093b6d4baef781'
+          test "$(git hash-object scripts/verify/retained-root-cut-source-census-support.py)" = '4b43cc52a70f6f45dfa3c7744b14490c2b52e8d4'
+          test "$(git hash-object scripts/verify/qualify-treedb-valuelog-summary-encoder-broad-callback-fragment.py)" = '344ff4438630b2cbc98e667f58843ed0a00abff3'
+          test "$(git hash-object scripts/verify/qualify-treedb-valuelog-summary-encoder-broad-callback-ir.py)" = '79d1c65a3d8621433fb47d68c6cb25fae378824a'
+          test "$(git hash-object scripts/verify/qualify-treedb-valuelog-summary-encoder-root-cut-source.py)" = 'a58ad2915cb5208eea21a89c821d4f15671cc22a'
+          test "$(git hash-object scripts/verify/qualify-treedb-valuelog-summary-decoder-root-cut-source.py)" = 'dcffcdf72ff1ffd09c18cbfa6bb14ff7d26cba01'
+          test -z "$(git status --porcelain=v1 --untracked-files=all)"
+      - uses: ./.github/actions/toolchain
+      - name: Build only the exact broad typed callback source compiler
+        shell: bash
+        env:
+          GOENV: 'off'
+          GOWORK: 'off'
+          GOFLAGS: ''
+          GOEXPERIMENT: ''
+          GOOS: linux
+          GOARCH: amd64
+          GOAMD64: v1
+          GOTOOLCHAIN: local
+          GOTELEMETRY: 'off'
+          CGO_ENABLED: '0'
+          GOPROXY: 'off'
+          GONOPROXY: none
+          GOSUMDB: 'off'
+          GOVCS: '*:off'
+        run: |
+          set -euo pipefail
+          test "$(go env GOVERSION)" = 'go1.26.3'
+          test ! -e "$RUNNER_TEMP/valuelog-summary-encoder-broad-callback-compiler"
+          go build -trimpath -buildvcs=false -o "$RUNNER_TEMP/valuelog-summary-encoder-broad-callback-compiler" .
+          test -z "$(git status --porcelain=v1 --untracked-files=all)"
+      - name: Check out only exact pinned original source
+        uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          repository: tree-db/treedb
+          ref: '2981ed978647a4c197912596e2581eec663cd9fd'
+          persist-credentials: false
+          fetch-depth: 1
+          submodules: false
+          lfs: false
+          path: original-valuelog-summary-encoder-broad-callback-fragment
+      - name: Emit exact pinned original checked root and lexical callback source, no execution or application
+        id: proof
+        shell: bash
+        run: |
+          set -euo pipefail
+          proof="$RUNNER_TEMP/valuelog-summary-encoder-broad-callback-fragment-proof"
+          test ! -e "$proof"
+          python3 -IB scripts/verify/qualify-treedb-valuelog-summary-encoder-broad-callback-fragment.py \
+            --source "$(realpath original-valuelog-summary-encoder-broad-callback-fragment)" \
+            --compiler "$(realpath "$RUNNER_TEMP/valuelog-summary-encoder-broad-callback-compiler")" \
+            --go "$(realpath "$(command -v go)")" --out "$proof"
+          test -f "$proof/RESULT.json"
+          test -f "$proof/fragment-assets/encoder-fragment.json"
+      - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f
+        if: always()
+        with:
+          name: original-valuelog-summary-encoder-broad-callback-fragment-diagnostics
+          retention-days: 14
+          if-no-files-found: warn
+          path: |
+            ${{ runner.temp }}/valuelog-summary-encoder-broad-callback-fragment-proof/RESULT.json
+            ${{ runner.temp }}/valuelog-summary-encoder-broad-callback-fragment-proof/profile.stdout
+            ${{ runner.temp }}/valuelog-summary-encoder-broad-callback-fragment-proof/profile.stderr
+            ${{ runner.temp }}/valuelog-summary-encoder-broad-callback-fragment-proof/cache.stdout
+            ${{ runner.temp }}/valuelog-summary-encoder-broad-callback-fragment-proof/cache.stderr
+            ${{ runner.temp }}/valuelog-summary-encoder-broad-callback-fragment-proof/go-list.stdout
+            ${{ runner.temp }}/valuelog-summary-encoder-broad-callback-fragment-proof/go-list.stderr
+            ${{ runner.temp }}/valuelog-summary-encoder-broad-callback-fragment-proof/translate.stdout
+            ${{ runner.temp }}/valuelog-summary-encoder-broad-callback-fragment-proof/translate.stderr
+            ${{ runner.temp }}/valuelog-summary-encoder-broad-callback-fragment-proof/diagnostics.json
+      - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f
+        if: steps.proof.outcome == 'success'
+        with:
+          name: original-valuelog-summary-encoder-broad-callback-fragment-generated-source
+          retention-days: 14
+          if-no-files-found: error
+          path: ${{ runner.temp }}/valuelog-summary-encoder-broad-callback-fragment-proof/fragment-assets

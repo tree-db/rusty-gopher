@@ -14,7 +14,20 @@ func typedIRSlicesScalarCompactActual(s *preparedTypedIRStock,i IRInstr,fn *type
     row:=p.Symbols[i.Symbol]
     if !typedIRMathPureOrdinaryCommand(p,s.profile)||p.IntBits!=64||p.GoSizes==nil||p.GoSizes.Sizeof(types.Typ[types.Int])!=8||
         row.Type==0||int(row.Type)>=len(p.Types){return out,fmt.Errorf("stock Compact requires its actual ordinary checked 64-bit command")}
-    if err:=s.checkExternalInstance(i);err!=nil{return out,err}
+    return typedIRSlicesScalarCompactCheckedInstance(p,s.bindings,i,fn)
+}
+
+// Shared exact checked instance only. Ordinary provider ownership and
+// startup remain with the strict wrapper; a discrete private renderer
+// must authenticate its own selected stock source and physical site.
+func typedIRSlicesScalarCompactCheckedInstance(p *IRProgram,bindings *typedIRInstanceBindings,i IRInstr,fn *types.Func)(typedIRSlicesSortCall,error){
+    var out typedIRSlicesSortCall
+    if p==nil||bindings==nil||bindings.Program!=p||bindings.Graph==nil||fn==nil||fn.Pkg()==nil||fn.Pkg().Path()!="slices"||fn.Name()!="Compact"||
+       fn.Origin()!=fn||fn.Pkg().Scope().Lookup(fn.Name())!=fn||i.Symbol==0||int(i.Symbol)>=len(p.Symbols)||p.Symbols[i.Symbol].Object!=fn||
+       p.IntBits!=64||p.GoSizes==nil||p.GoSizes.Sizeof(types.Typ[types.Int])!=8{return out,fmt.Errorf("missing exact canonical checked Compact instance")}
+    row:=p.Symbols[i.Symbol]
+    if row.Type==0||int(row.Type)>=len(p.Types){return out,fmt.Errorf("missing exact checked Compact callable type")}
+    if err:=checkTypedIRStockExternalInstance(p,bindings,i);err!=nil{return out,err}
     declared,sig:=typedIRStockFunctionSignatures(fn,p.Types[row.Type].Go)
     if declared==nil||sig==nil||declared.Variadic()||sig.Variadic()||typedIRParamLen(declared.TypeParams())!=2||typedIRParamLen(sig.TypeParams())!=0||
         declared.Params().Len()!=1||sig.Params().Len()!=1||declared.Results().Len()!=1||sig.Results().Len()!=1||
@@ -37,7 +50,7 @@ func typedIRSlicesScalarCompactActual(s *preparedTypedIRStock,i IRInstr,fn *type
     default:return out,fmt.Errorf("stock Compact currently requires exact checked scalar comparable values")
     }
     args:=[]types.Type{sliceType,elem}
-    instance:=s.bindings.Graph.Instance(i.Instance)
+    instance:=bindings.Graph.Instance(i.Instance)
     if instance==nil||len(instance.Args)!=2{return out,fmt.Errorf("stock Compact lacks two actual concrete type arguments")}
     dict:=newTypedIRSubstitution(types.NewContext(),nil)
     for j,arg:=range args{

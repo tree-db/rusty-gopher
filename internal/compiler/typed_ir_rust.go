@@ -59,6 +59,7 @@ type irRustEmitter struct {
 	focusedLocalFragment *typedIRFocusedLocalFragment // explicit one-root fragment capability only
 	focusedMethodBinarySearch *typedIRFocusedMethodBinarySearch // exact private method direct call only
 	focusedRootCallback *typedIRFocusedRootCallbackFragment // explicit verified two-frame callback root only
+	focusedBroadCallback *typedIRFocusedBroadCallbackFragment // explicit verified broader root and lexical callback only
 	focusedRootObservation *typedIRFocusedRootObservationFragment // explicit disposable receiverless nominal root and exact typed cuts
 	focusedRootCutFragment *typedIRFocusedRootCutFragment // explicit disposable root and independently typed cut trait only
 	block IRBlockID
@@ -539,6 +540,9 @@ func(e irRustEmitter) instruction(i IRInstr)(string,error){
 	if e.focusedRootCallback!=nil{
         code,handled,err:=e.focusedRootCallback.instruction(e,i);if err!=nil{return "",irUnsupported(i.Span,"%s",err)};if handled{return code+"\n",nil}
     }
+	if e.focusedBroadCallback!=nil{
+        code,handled,err:=e.focusedBroadCallback.instruction(e,i);if err!=nil{return "",irUnsupported(i.Span,"%s",err)};if handled{return code+"\n",nil}
+    }
 	if e.focusedRootObservation!=nil{
 		code,handled,err:=e.focusedRootObservation.instruction(e,i);if err!=nil{return "",irUnsupported(i.Span,"%s",err)};if handled{return code+"\n",nil}
 	}
@@ -712,6 +716,10 @@ func(e irRustEmitter) functionWithCapsuleEmissions(fn *IRFunction,capture *typed
 		rt,err:=e.rustType(s.Type);if err!=nil{return "",irUnsupported(s.Span,"%s",err)};rets=append(rets,rt)
 	}
 	generic:=""
+	if e.focusedBroadCallback!=nil{
+        if e.focusedRootCallback!=nil||e.focusedRootObservation!=nil||e.focusedRootCutFragment!=nil||!e.focusedBroadCallback.matches(e){return "",fmt.Errorf("different exact private broad callback render scope")}
+        generic="<Cut: crate::go_root_observation_abi::RootCuts>"
+    }
 	if e.focusedRootCallback!=nil{
         if e.focusedRootObservation!=nil||e.focusedRootCutFragment!=nil||!e.focusedRootCallback.matches(e){return "",fmt.Errorf("different exact private callback render scope")}
         generic="<Cut: crate::go_root_observation_abi::RootCuts>"
