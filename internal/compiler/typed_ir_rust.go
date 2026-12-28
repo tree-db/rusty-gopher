@@ -42,6 +42,7 @@ type irRustEmitter struct {
 	panicDeferContext *typedIRPanicDeferContextTransaction // immutable graph proof, one emission only
 	negativeShift *typedIRNegativeShiftPlan // exact active-defer signed-shift language marker scope only
 	recoverPlan *typedIRRecoverPlan // exact bounded void recover observation and direct defer ownership
+	fmtRecovery *typedIRFmtRecoveryPlan // exact implicit fmt method marker scope, separate from direct recover
 	recoverInterfaceEmission *typedIRRecoverInterfaceEmission // fresh private function body transaction only
 	recoverInterfaceBuilds *int // optional count of actual whole-frame proof joins, no authority
 	defaultGlobalAppend *typedIRDefaultGlobalAppendTransaction // exact default SDK profile, one emission only
@@ -558,6 +559,7 @@ func(e irRustEmitter) instruction(i IRInstr)(string,error){
 	if i.Op==IRManualInvoke{return renderTypedIRManualInvoke(e,i)}
 	if i.Op==IRManualInit{return renderTypedIRManualInit(e,i)}
 	if i.Op==IRDefer{return e.normalDeferredCall(i)}
+	if code,handled,err:=e.fmtRecovery.instruction(e,i);handled||err!=nil{return code,err}
 	if code,handled,err:=e.recoverInstruction(i);handled||err!=nil{return code,err}
 	if e.focusedLocalFragment!=nil{
 		code,handled,err:=e.focusedLocalFragment.instruction(e,i);if err!=nil{return "",irUnsupported(i.Span,"%s",err)};if handled{return code+"\n",nil}
@@ -769,7 +771,7 @@ func(e irRustEmitter) functionWithCapsuleEmissions(fn *IRFunction,capture *typed
 	// Checked structured admission changes presentation only, using
 	// the actual ordinary body and return renderer below. The proved
 	// region stream is exclusive to the combined readable layout.
-	structured:=e.readableLocals&&e.p.readableModulePlan!=nil&&e.sharedPointers==nil&&e.recoverPlan==nil&&
+	structured:=e.readableLocals&&e.p.readableModulePlan!=nil&&e.sharedPointers==nil&&e.recoverPlan==nil&&e.fmtRecovery==nil&&
 		e.negativeShift==nil&&!e.functionHasDefer()&&capture==nil&&external==nil&&capsule==nil&&e.archiveLibrary==nil&&
 		e.archiveRunnable==nil&&e.privateAppend==nil&&e.privateAppendPhases==nil&&e.ordinaryResource==nil
 	var regions *typedIRReadableRegionPlan
@@ -1042,11 +1044,16 @@ func emitTypedIRWithInitializedLibrary(p *IRProgram,interfaces *typedIRInterface
 		recoverPlan=prepareTypedIRRecover(p,interfaces)
 		if recoverPlan==nil{negativeShift=prepareTypedIRNegativeShift(p,interfaces,panicContext)}
 	}
+	fmtRecovery,err:=prepareTypedIRFmtRecovery(p,interfaces)
+	if err!=nil{return err}
+	if fmtRecovery!=nil&&(library!=nil||sharedPointers!=nil||complexScalars||recursiveSlices!=nil||recoverPlan!=nil||negativeShift!=nil){
+		return fmt.Errorf("implicit fmt recovery cannot compose with another unwind or storage proof")
+	}
 	var readableStatics *typedIRReadableStaticNames
 	if p.Compiler.typedIRReadableLocals{
 		readableStatics,err=prepareTypedIRReadableStaticNames(p);if err!=nil{return err}
 	}
-	e:=irRustEmitter{p:p,interfaces:interfaces,sprintPhase:newTypedIRDirectSprintPhase(interfaces),readableLocals:p.Compiler.typedIRReadableLocals,readableStatics:readableStatics,privateAppend:privateAppend,privateAppendPhases:privateAppendPhases,sharedPointers:sharedPointers,complexScalars:complexScalars,complexFmtBoxes:complexFmtBoxes,frozenArrays:frozenArrays,sharedScalarArrays:sharedScalarArrays,recursiveSlices:recursiveSlices,panicDeferContext:panicContext,negativeShift:negativeShift,recoverPlan:recoverPlan,defaultGlobalAppend:&typedIRDefaultGlobalAppendTransaction{program:p}}
+	e:=irRustEmitter{p:p,interfaces:interfaces,sprintPhase:newTypedIRDirectSprintPhase(interfaces),readableLocals:p.Compiler.typedIRReadableLocals,readableStatics:readableStatics,privateAppend:privateAppend,privateAppendPhases:privateAppendPhases,sharedPointers:sharedPointers,complexScalars:complexScalars,complexFmtBoxes:complexFmtBoxes,frozenArrays:frozenArrays,sharedScalarArrays:sharedScalarArrays,recursiveSlices:recursiveSlices,panicDeferContext:panicContext,negativeShift:negativeShift,recoverPlan:recoverPlan,fmtRecovery:fmtRecovery,defaultGlobalAppend:&typedIRDefaultGlobalAppendTransaction{program:p}}
 	ordinaryResource,err:=newTypedIRManualOrdinaryResourceEmission(e)
 	if err!=nil{return err}
 	e.ordinaryResource=ordinaryResource
@@ -1075,7 +1082,7 @@ func emitTypedIRWithInitializedLibrary(p *IRProgram,interfaces *typedIRInterface
 	if ordinaryResource!=nil{if err:=ordinaryResource.appendEarly(e,&root,out);err!=nil{return err}}
 	out["src/go_string_range.rs"]=[]byte(genericStringRangeRuntime())
 	out["src/go_exit.rs"]=typedIRGoexitRuntime
-	if e.recoverPlan!=nil{root.WriteString("mod go_recover;\n");out["src/go_recover.rs"]=[]byte(typedIRRecoverRuntime)}
+	if e.recoverPlan!=nil||e.fmtRecovery!=nil{root.WriteString("mod go_recover;\n");out["src/go_recover.rs"]=[]byte(typedIRRecoverRuntime)}
 	testMode:=len(p.TestRoots)!=0
 	if testMode{
 		root.WriteString("mod go_testing;\nmod go_test_report;\n")
@@ -1268,6 +1275,7 @@ func emitTypedIRWithInitializedLibrary(p *IRProgram,interfaces *typedIRInterface
 	if archivedStartup!=nil{
 		if err:=archivedStartup.appendReceipt(e,rootPath,out);err!=nil{return err}
 	}
+	if err:=e.fmtRecovery.finish();err!=nil{return err}
 	if err:=finishTypedIRExternalValueEmission(e,rootPath,out);err!=nil{return err}
 	cargoManifest:="[package]\nname = \"go2rust-output\"\nversion = \"0.0.0\"\nedition = \"2021\"\npublish = false\n"
 	if testMode{cargoManifest+="autotests = false\n\n[[test]]\nname = \"original_go\"\npath = \"src/go_test_main.rs\"\nharness = false\n"}

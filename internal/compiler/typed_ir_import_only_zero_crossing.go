@@ -196,11 +196,17 @@ func typedIRImportOnlyKnownProviders(p *IRProgram,q *typedIRInterfacePlanner) ([
     if q.nativeReturned!=nil||q.nativeReturnBuilding{
         return nil,fmt.Errorf("actual native returned family proof is outside dependency capsule scope")
     }
+    // The ordinary implicit fmt marker plan is deliberately unavailable
+    // to an import-only dependency capsule. Even an empty allocated
+    // provisional registry is not an inert capsule proof.
+    if q.fmtRecoveryCandidates!=nil||q.fmtRecoverySealed{
+        return nil,fmt.Errorf("actual implicit fmt recovery is outside dependency capsule scope")
+    }
     knownInterface:=map[string]bool{"program":true,"inventoryPending":true,"dynamic":true,"methods":true,
         "standardUses":true,"boxed":true,"demanded":true,"methodSymbols":true,"nativeStringReader":true,
         "nativeStringReaderError":true,"nativeStringReaderMethods":true,"nativeNumError":true,
         "nativeNumErrorMethods":true,"stock":true,"nativeReturned":true,"nativeReturnBuilding":true,"directFamilies":true,"familyBindings":true,"fmtPieces":true,
-        "errorfWraps":true,"fmtNestedMethods":true,"fmtNestedRoots":true,"fmtPlainPointerScanned":true,"fmtPlainPointerOrdinary":true,"fmtPlainPointerRoots":true,"deferredFmt":true,
+        "errorfWraps":true,"fmtRecoveryCandidates":true,"fmtRecoverySealed":true,"fmtNestedMethods":true,"fmtNestedRoots":true,"fmtPlainPointerScanned":true,"fmtPlainPointerOrdinary":true,"fmtPlainPointerRoots":true,"deferredFmt":true,
         "testingShort":true,"deferredTesting":true,"guardedResourceWrap":true}
     interfaceType:=reflect.TypeOf(*q)
     if interfaceType.NumField()!=len(knownInterface){return nil,fmt.Errorf("unclassified completed interface provider component")}

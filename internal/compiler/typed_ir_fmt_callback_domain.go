@@ -8,12 +8,12 @@ import (
 )
 
 // Go fmt catches panics from implicit Error and Stringer calls and
-// formats a diagnostic instead of propagating the failure. This typed
-// backend does not yet implement that special recovery boundary. Keep
-// the admitted callback domain limited to a checked direct, total
-// string result. This proof belongs ONLY to implicit native formatting;
-// ordinary explicit calls and method dispatch are unchanged.
-func(d *typedIRFmtDomain) proveFormatterCallback(actual *typedIRDynamicType)error{
+// formats a diagnostic instead of propagating the failure. Keep the
+// existing total-return path, or register a provisional scalar value
+// callback for the separate final marker/effect proof, or a checked total
+// local helper closure without any catcher. Aggregate child
+// callbacks and ordinary explicit dispatch retain their prior contract.
+func(d *typedIRFmtDomain) proveFormatterCallback(actual *typedIRDynamicType,recovery ...bool)error{
     if actual==nil{return fmt.Errorf("missing native fmt callback type")}
     var selected *typedIRMethodBinding
     for j:=range actual.Methods{
@@ -33,7 +33,16 @@ func(d *typedIRFmtDomain) proveFormatterCallback(actual *typedIRDynamicType)erro
         !types.Identical(selected.Signature.Results().At(0).Type(),types.Typ[types.String]){
         return fmt.Errorf("typed-ir native fmt callback has different checked signature")
     }
+    // A possibly nil direct pointer cannot borrow the ordinary total
+    // callback path. Invoke it only under the separate checked recovery
+    // proof, preserving the previously sealed direct method identity.
+    requirePointer:=len(recovery)==2&&recovery[0]&&recovery[1]
+    if requirePointer{
+        if _,_,pointer:=typedIRFmtPointerReceiver(actual.Go);pointer&&!typedIRTotalStringMethod(d.q.program,selected.Method)&&d.recordFormatterRecovery(actual,selected){return nil}
+        return fmt.Errorf("typed-ir native fmt possibly nil dynamic pointer method receiver %s is not yet proved",actual.Go)
+    }
     if !typedIRTotalStringMethod(d.q.program,selected.Method){
+        if len(recovery)==1&&recovery[0]&&(d.recordFormatterTotal(actual,selected)||d.recordFormatterRecovery(actual,selected)){return nil}
         return fmt.Errorf("typed-ir native fmt implicit callback %s may need the unimplemented Go fmt recovery boundary",selected.Method.FullName())
     }
     return nil
