@@ -344,6 +344,130 @@ impl<T: 'static> Ptr<T> {
     }
 }
 
+// A generated recursive nominal pointer shell queues only its actual
+// owned header. Non-destructing TLS is kept empty between drains, so
+// release remains available during later thread-local destructors.
+// No user callback, Go operation, or arbitrary cycle collector is
+// introduced; the compiler separately proves acyclic cell stores.
+type RecursivePointerDropCell=std::cell::RefCell<std::mem::ManuallyDrop<RecursivePointerDropQueue>>;
+struct RecursivePointerDropQueue {
+    draining: bool,
+    pending: Vec<Box<dyn std::any::Any>>,
+}
+std::thread_local! {
+    static RECURSIVE_POINTER_DROP_QUEUE: RecursivePointerDropCell =
+        const { std::cell::RefCell::new(std::mem::ManuallyDrop::new(RecursivePointerDropQueue {
+            draining:false, pending:Vec::new()
+        })) };
+}
+struct RecursivePointerDropDrain<'a> {
+    queue:&'a RecursivePointerDropCell,
+    complete:bool,
+}
+impl RecursivePointerDropDrain<'_> {
+    fn drain(&mut self){
+        loop{
+            let next=self.queue.borrow_mut().pending.pop();
+            match next{
+                Some(header)=>drop(header),
+                None=>break,
+            }
+        }
+        let empty={
+            let mut state=self.queue.borrow_mut();
+            state.draining=false;
+            std::mem::take(&mut state.pending)
+        };
+        self.complete=true;
+        drop(empty);
+    }
+}
+impl Drop for RecursivePointerDropDrain<'_> {
+    fn drop(&mut self){
+        if !self.complete{self.drain();}
+    }
+}
+pub(crate) fn drop_recursive_pointer<T:'static>(header:Ptr<T>){
+    if header.is_nil(){return;}
+    RECURSIVE_POINTER_DROP_QUEUE.with(|queue|{
+        {
+            let mut state=queue.borrow_mut();
+            state.pending.push(Box::new(header));
+            if state.draining{return;}
+            state.draining=true;
+        }
+        let mut drain=RecursivePointerDropDrain{queue,complete:false};
+        drain.drain();
+    });
+}
+
+#[cfg(test)]
+mod recursive_pointer_drop_tests {
+    use super::*;
+    use std::rc::Weak;
+    // Match the generated nominal shell's exact header representation and
+    // destruction path. Observe actual location owners, not drop counters.
+    struct Shell(Ptr<Shell>);
+    impl Clone for Shell { fn clone(&self)->Self{Self(self.0.clone())} }
+    impl Default for Shell { fn default()->Self{Self(Ptr::default())} }
+    impl Drop for Shell { fn drop(&mut self){drop_recursive_pointer(std::mem::take(&mut self.0));} }
+
+    type Probes=Vec<Weak<dyn Location<Shell>>>;
+    fn chain(n:usize)->(Shell,Probes) {
+        let mut head=Shell::default();
+        let mut probes=Vec::new();
+        for _ in 0..n{
+            let next=Ptr::new(head);
+            probes.push(Rc::downgrade(&next.0.as_ref().unwrap().location));
+            head=Shell(next);
+        }
+        (head,probes)
+    }
+    fn empty_queue(){
+        RECURSIVE_POINTER_DROP_QUEUE.with(|queue|{
+            let state=queue.borrow();
+            assert!(!state.draining&&state.pending.is_empty());
+        });
+    }
+    #[test]
+    fn ordinary_recursive_pointer_deep_last_owner_reclaims_actual_locations(){
+        std::thread::Builder::new().stack_size(256*1024).spawn(||{
+            let (head,probes)=chain(65536);
+            assert!(probes.iter().all(|owner|owner.upgrade().is_some()));
+            let alias=head.clone();
+            drop(head);
+            assert!(probes.iter().all(|owner|owner.upgrade().is_some()));
+            drop(alias);
+            assert!(probes.iter().all(|owner|owner.upgrade().is_none()));
+            empty_queue();
+        }).unwrap().join().unwrap();
+    }
+
+    struct LateProbe(Probes);
+    impl Drop for LateProbe{
+        fn drop(&mut self){
+            assert!(self.0.iter().all(|owner|owner.upgrade().is_none()));
+            empty_queue();
+        }
+    }
+    std::thread_local! {
+        static LATE_PROBES:RefCell<LateProbe> = const { RefCell::new(LateProbe(Vec::new())) };
+        static LATE_OWNER:RefCell<Option<Shell>> = const { RefCell::new(None) };
+    }
+    #[test]
+    fn ordinary_recursive_pointer_reclaims_during_thread_local_teardown(){
+        // Initialize the probes' destructor first; release the later
+        // actual owner before checking every Weak location. The queue's
+        // non-destructing const TLS must remain usable.
+        std::thread::Builder::new().stack_size(256*1024).spawn(||{
+            let (head,probes)=chain(65536);
+            LATE_PROBES.with(|slot|slot.borrow_mut().0=probes);
+            LATE_OWNER.with(|slot|*slot.borrow_mut()=Some(head));
+            empty_queue();
+        }).unwrap().join().unwrap();
+    }
+}
+
 impl<T: 'static> PartialEq for Ptr<T> {
     fn eq(&self, other: &Self) -> bool {
         self.same(other)

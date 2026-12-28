@@ -136,7 +136,8 @@ func prepareTypedIRRecursivePointers(p *IRProgram,shared *typedIRSharedPointerPl
                 }
                 if !use{continue}
                 switch i.Op{
-                case IRDeclare,IRZero,IRLoad,IRStore,IRTuple,IRExtract,IRAddress,IRNew,IRIsNil:
+                case IRDeclare,IRZero,IRLoad,IRStore,IRTuple,IRExtract,IRNew,IRIsNil:
+                case IRAddress:return bad()
                 case IRConvert:
                     if len(i.Inputs)!=1||len(i.Results)!=1{return bad()}
                     a,b:=typ(valueType(i.Inputs[0])),typ(valueType(i.Results[0]))
@@ -161,6 +162,7 @@ func prepareTypedIRRecursivePointers(p *IRProgram,shared *typedIRSharedPointerPl
                 }
             }
         }
+        if !plan.acyclicStores(f,related){return nil,fmt.Errorf("recursive named pointers require proved acyclic fresh cell initialization or nil clearing")}
     }
     return plan,nil
 }
@@ -188,6 +190,7 @@ func(e irRustEmitter)recursivePointerDecl(id IRTypeID)(string,error){
     fmt.Fprintf(&b,"pub struct %s(%s);\n",name,header)
     fmt.Fprintf(&b,"impl Clone for %s { fn clone(&self)->Self { Self(self.0.clone()) } }\n",name)
     fmt.Fprintf(&b,"impl Default for %s { fn default()->Self { Self(Default::default()) } }\n",name)
+    fmt.Fprintf(&b,"impl Drop for %s { fn drop(&mut self) { crate::go_memory::drop_recursive_pointer(std::mem::take(&mut self.0)); } }\n",name)
     fmt.Fprintf(&b,"impl std::ops::Deref for %s { type Target=%s; fn deref(&self)->&Self::Target { &self.0 } }\n",name,header)
     fmt.Fprintf(&b,"impl %s { pub fn from_header(header:%s)->Self { Self(header) } pub fn header_clone(&self)->%s { self.0.clone() } }\n",name,header,header)
     return b.String(),nil
@@ -207,7 +210,9 @@ func(e irRustEmitter)recursivePointerConvert(i IRInstr,from,to IRTypeID,a,b IRTy
 }
 func(e irRustEmitter)recursivePointerEqual(i IRInstr,left,right IRTypeID)(string,bool,error){
     _,l:=e.recursivePointerMember(left);_,r:=e.recursivePointerMember(right)
-    if !l&&!r{return "",false,nil}
+    if e.recursivePointers==nil||e.recursivePointers.program!=e.p{return "",false,nil}
+    if left==0||right==0||int(left)>=len(e.p.Types)||int(right)>=len(e.p.Types){return "",false,nil}
+    if !l&&!r&&!e.recursivePointers.related(e.p.Types[left].Go)&&!e.recursivePointers.related(e.p.Types[right].Go){return "",false,nil}
     a,ok:=e.memoryShape(left);b,ok2:=e.memoryShape(right)
     if !ok||!ok2||a.Kind!=IRTypePointer||b.Kind!=IRTypePointer||!types.Identical(e.p.Types[a.Elem].Go,e.p.Types[b.Elem].Go)||
         !types.AssignableTo(e.p.Types[left].Go,e.p.Types[right].Go)&&!types.AssignableTo(e.p.Types[right].Go,e.p.Types[left].Go)||
