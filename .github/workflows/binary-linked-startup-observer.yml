@@ -48,7 +48,7 @@ jobs:
           test "$(git ls-tree HEAD -- "$wf" "$obs" | cut -d' ' -f1)" = "$(printf '100644\n100644')"
           test "$(git rev-parse "$base:$reader")" = b7c5fe1a7d868451e069eae3326b2eaff04cacba
           printf '%s  %s\n' \
-            '7f0a56ab2d59477a3ada671741fa6dca0763d5197b4fe995fd56259413bed254' "$obs" \
+            '9371247e8d72652a6ac8a13b6f9b4f082e4c015f73ba36b67052e5693fd19b64' "$obs" \
             '681b068a5f0b1be0c7ccaaaf4474370010a2b338e61cd26cd50815373e4e4a59' "$reader" \
             | sha256sum --strict -c
           test -z "$(git status --porcelain=v1 --untracked-files=all)"

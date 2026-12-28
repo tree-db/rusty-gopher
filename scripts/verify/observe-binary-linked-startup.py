@@ -348,7 +348,9 @@ def main():
                 + json.dumps(receipt['mismatches'], sort_keys=True))
         tools = Path(profile['GOTOOLDIR']).resolve(strict=True)
         require(tools == sdk / 'pkg/tool/linux_amd64', 'different resolved SDK host tools')
-        fingerprints = {'go': snapshot(go), **{name: snapshot(tools / name) for name in ('compile', 'link', 'nm')}}
+        # The stock SDK ships cmd/nm source, not a prebuilt nm binary.
+        # go tool nm builds the SDK builtin on demand in the isolated Go cache.
+        fingerprints = {'go': snapshot(go), **{name: snapshot(tools / name) for name in ('compile', 'link')}}
         (dest / 'exact-reader.go.txt').write_bytes(reader)
         put(dest / 'provenance.json', {'reference_commit_for_reader': REF, 'reader_path': READER,
                                       'reader_git_blob': READER_BLOB, 'reader_sha256': sha(reader),
@@ -370,7 +372,7 @@ def main():
         dormant = observe('dormant', scratch / 'dormant', dest / 'dormant',
                           env, go, sdk, cache, tmp, inspector, tools / 'link')
         require(all(snapshot(p) == fingerprints[k]
-                    for k, p in {'go': go, **{k: tools / k for k in ('compile', 'link', 'nm')}}.items()),
+                    for k, p in {'go': go, **{k: tools / k for k in ('compile', 'link')}}.items()),
                 'SDK binaries changed')
         put(dest / 'comparison.json', {'control_order': control, 'dormant_order': dormant,
                                        'order_changed': control != dormant,
