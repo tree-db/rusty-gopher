@@ -45,6 +45,7 @@ func(d *typedIRFmtDomain) checkedPointerLocalAssignment(value IRValueID,slot IRS
     writes:=map[IRSpan]sourceWrite{}
     sourceIDs:=map[IRSpan]*ast.Ident{}
     writeIDs:=map[IRSpan]bool{}
+    directMethods:=map[IRSpan]*ast.CallExpr{}
     bad:=false;nodes:=0;definitions:=0
     ast.Inspect(f.Body,func(n ast.Node)bool{
         if n==nil||bad{return false}
@@ -54,6 +55,23 @@ func(d *typedIRFmtDomain) checkedPointerLocalAssignment(value IRValueID,slot IRS
             s:=p.SpanNode(id)
             if s.File!=f.File||s.End<=s.Start||sourceIDs[s]!=nil{bad=true;return false}
             sourceIDs[s]=id
+        }
+        // Only a directly invoked ordinary local pointer MethodVal
+        // statement may use the lowerer's selector-wide receiver load.
+        // Retained method values, defer/go and nested callback contexts
+        // do not enter this source-role roster.
+        if stmt,ok:=n.(*ast.ExprStmt);ok{
+            if call,ok:=stmt.X.(*ast.CallExpr);ok&&!call.Ellipsis.IsValid(){
+                if selector,ok:=call.Fun.(*ast.SelectorExpr);ok{
+                    if id,ok:=selector.X.(*ast.Ident);ok&&info.Uses[id]==obj{
+                        sel:=info.Selections[selector]
+                        if sel==nil||sel.Kind()!=types.MethodVal||directMethods[p.SpanNode(id)]!=nil{
+                            bad=true;return false
+                        }
+                        directMethods[p.SpanNode(id)]=call
+                    }
+                }
+            }
         }
         a,ok:=n.(*ast.AssignStmt);if !ok{return true}
         for _,expr:=range a.Lhs{
@@ -125,6 +143,44 @@ func(d *typedIRFmtDomain) checkedPointerLocalAssignment(value IRValueID,slot IRS
             len(op.FieldPath)==0&&op.Token==token.ILLEGAL&&op.Constant==nil&&op.Index==0&&op.BoundMask==0&&
             !op.Spread&&!op.Ellipsis&&len(op.CompositeKeys)==0&&len(op.SelectCases)==0&&!op.SelectDefault
     }
+    // The existing local-method source receipt is intentionally distinct
+    // from external-native receipts. Reuse only its source/IR rejoin,
+    // not worker or callback execution admission.
+    checkedMethodLoad:=func(span IRSpan,op IRInstr,id IRValueID,at point)bool{
+        call:=directMethods[span]
+        if call==nil{return op.Span==span&&f.Values[id].Span==span}
+        selector,ok:=call.Fun.(*ast.SelectorExpr)
+        if !ok||selector.X!=sourceIDs[span]||op.Span!=p.SpanNode(selector)||
+            f.Values[id].Span!=op.Span||d.uses[id]!=1{return false}
+        body:=f.Blocks[at.block].Instrs
+        if at.row+1>=len(body){return false}
+        method:=body[at.row+1]
+        if !typedIRCheckedMethodInstructionShape(method)||method.Span!=op.Span||
+            method.Receiver!=IRReceiverPointer||len(method.FieldPath)!=0||len(method.SelectCases)!=0||method.SelectDefault||
+            method.Inputs[0]!=id||d.uses[method.Results[0]]!=1{return false}
+        // The domain's normal SSA census includes direct inputs,
+        // callees, places and terminators. Select descriptors have
+        // separately serialized operand slots; none may borrow these
+        // two private samples.
+        for _,block:=range f.Blocks[1:]{for _,other:=range block.Instrs{for _,row:=range other.SelectCases{
+            if row.Channel==id||row.Send==id||row.Channel==method.Results[0]||row.Send==method.Results[0]{return false}
+        }}}
+        receipt:=b.workerLocalMethodSites[f][method.Results[0]]
+        if receipt==nil||receipt.selector!=selector||receipt.expression!=selector||
+            receipt.block!=at.block||receipt.instructionIndex!=at.row+1{return false}
+        target,sig,err:=typedIRWorkerLocalMethod(b,f,method)
+        if err!=nil||target==nil||sig==nil||sig.Variadic()||sig.Results().Len()!=0||
+            sig.Params().Len()!=len(call.Args)||len(target.Captures)!=0||len(target.CapturedCells)!=0||
+            target.InitOwner||target.ManualAdapter!=0{return false}
+        for j:=at.row+2;j<len(body);j++{
+            invoke:=body[j]
+            if invoke.Callee!=method.Results[0]{continue}
+            if invoke.Span!=p.SpanNode(call)||invoke.Op!=IRCall||len(invoke.Results)!=0||len(invoke.SelectCases)!=0||invoke.SelectDefault{return false}
+            actual,err:=typedIRWorkerLocalIndirect(b,f,invoke)
+            return err==nil&&actual!=nil&&types.Identical(actual,sig)
+        }
+        return false
+    }
     checkedProducer:=func(id IRValueID,w sourceWrite,at point)bool{
         pp:=actualDefs[id]
         if pp.block!=at.block||pp.row>=at.row||id==0||int(id)>=len(f.Values){return false}
@@ -166,10 +222,10 @@ func(d *typedIRFmtDomain) checkedPointerLocalAssignment(value IRValueID,slot IRS
                 if w.define&&(declare.block!=at.block||declare.row+1!=at.row){return false}
                 seenWrites[op.Span]=true;storePoints[at]=true;storeCount++
             case IRLoad:
-                if writeIDs[span]||seenRead[span]||info.Uses[sourceIDs[span]]!=obj||op.Span!=span||
+                if writeIDs[span]||seenRead[span]||info.Uses[sourceIDs[span]]!=obj||
                     op.Type!=sym.Type||len(op.Inputs)!=0||len(op.Results)!=1{return false}
                 id:=op.Results[0]
-                if id==0||int(id)>=len(f.Values)||f.Values[id].Type!=sym.Type||f.Values[id].Span!=span{return false}
+                if id==0||int(id)>=len(f.Values)||f.Values[id].Type!=sym.Type||!checkedMethodLoad(span,op,id,at){return false}
                 seenRead[span]=true
                 if id==value{if target.block!=0{return false};target=at}
             default:return false

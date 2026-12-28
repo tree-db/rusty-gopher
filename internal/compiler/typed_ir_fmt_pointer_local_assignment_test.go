@@ -15,7 +15,9 @@ func TestTypedIRFmtCheckedPointerLocalAcrossControl(t *testing.T){
     const source=`package main
 import "fmt"
 type Note struct{ N int }
-func(p *Note) String()string{return "note"}
+func(p *Note) String()string{if p.N!=0{return "changed"};return "note"}
+func(p *Note) Touch(n int){p.N=n}
+func(p *Note) Other(n int){p.N=-n}
 func main(){
     stop:=false
     if stop{return}
@@ -24,10 +26,13 @@ func main(){
     _=other
     choose:=true
     if choose{p=&Note{}}else{p=new(Note)}
+    other.Other(1)
+    p.Touch(7)
     fmt.Println(p)
     for turn:=0;turn<2;turn++{
         p=new(Note)
         if turn==1{p=&Note{}}
+        p.Touch(turn+1)
         fmt.Println(p)
     }
 }
@@ -39,7 +44,7 @@ func main(){
     f:=readableStraightActualFunction(t,p,"main")
     info:=p.SourcePackage(f.Package).Info
     var local,alternate *types.Var
-    var firstCall *ast.CallExpr
+    var firstCall,firstMethod,otherMethod *ast.CallExpr
     var earlyReturn *ast.ReturnStmt
     var firstAllocation,changedAllocation *ast.AssignStmt
     ast.Inspect(f.Body,func(n ast.Node)bool{
@@ -54,12 +59,14 @@ func main(){
         case *ast.CallExpr:
             s,ok:=x.Fun.(*ast.SelectorExpr)
             if ok&&s.Sel.Name=="Println"&&firstCall==nil{firstCall=x}
+            if ok&&s.Sel.Name=="Touch"&&firstMethod==nil{firstMethod=x}
+            if ok&&s.Sel.Name=="Other"&&otherMethod==nil{otherMethod=x}
         case *ast.ReturnStmt:
             if earlyReturn==nil{earlyReturn=x}
         }
         return true
     })
-    if local==nil||alternate==nil||firstCall==nil||len(firstCall.Args)!=1||earlyReturn==nil||firstAllocation==nil||changedAllocation==nil{
+    if local==nil||alternate==nil||firstMethod==nil||otherMethod==nil||firstCall==nil||len(firstCall.Args)!=1||earlyReturn==nil||firstAllocation==nil||changedAllocation==nil{
         t.Fatal("missing distinct original source pointer controls")
     }
     var slot,other IRSymbolID
@@ -74,6 +81,7 @@ func main(){
     var targetBlock,returnBlock IRBlockID
     var targetPlace *IRPlace
     var editedStore *IRInstr
+    var sampledMethod,alternateMethod,sampledLoad,sampledCall *IRInstr
     allocations:=map[IROp]int{}
     for _,b:=range f.Blocks[1:]{
         if b.Term.Span==p.SpanNode(earlyReturn){
@@ -88,6 +96,18 @@ func main(){
                 if targetValue!=0{t.Fatal("duplicate actual pointer format sample")};targetValue=op.Results[0];targetBlock=b.ID
                 targetPlace=&f.Places[op.Places[0]]
             }
+            if op.Op==IRMethodRef&&op.Span==p.SpanNode(firstMethod.Fun){
+                if sampledMethod!=nil{t.Fatal("duplicate actual local method formation")};sampledMethod=op
+            }
+            if op.Op==IRMethodRef&&op.Span==p.SpanNode(otherMethod.Fun){
+                if alternateMethod!=nil{t.Fatal("duplicate actual alternate local method formation")};alternateMethod=op
+            }
+            if op.Op==IRLoad&&op.Span==p.SpanNode(firstMethod.Fun){
+                if sampledLoad!=nil{t.Fatal("duplicate actual local method receiver load")};sampledLoad=op
+            }
+            if op.Op==IRCall&&op.Span==p.SpanNode(firstMethod){
+                if sampledCall!=nil{t.Fatal("duplicate actual local direct method call")};sampledCall=op
+            }
             if op.Op==IRStore&&len(op.Places)==1&&len(op.Inputs)==1&&f.Places[op.Places[0]].Symbol==slot{
                 if op.Span==p.SpanNode(firstAllocation){
                     if initialValue!=0{t.Fatal("duplicate actual initial allocation")};initialValue=op.Inputs[0]
@@ -97,6 +117,13 @@ func main(){
                 }
             }
         }
+    }
+    if sampledMethod==nil||alternateMethod==nil||sampledLoad==nil||sampledCall==nil||
+        len(sampledMethod.Inputs)!=1||len(alternateMethod.Inputs)!=1||len(sampledLoad.Results)!=1||len(sampledLoad.Places)!=1||
+        sampledMethod.Inputs[0]!=sampledLoad.Results[0]||sampledCall.Callee!=sampledMethod.Results[0]||
+        sampledMethod.Symbol==alternateMethod.Symbol||sampledMethod.Instance==alternateMethod.Instance||
+        sampledMethod.Type!=alternateMethod.Type||sampledLoad.Span==f.Places[sampledLoad.Places[0]].Span{
+        t.Fatal("different actual selector-wide local pointer method custody")
     }
     if targetValue==0||targetPlace==nil||targetBlock==0||returnBlock==0||initialValue==0||editedStore==nil||
         editedStore.Inputs[0]==initialValue||allocations[IRComposite]!=4||allocations[IRNew]!=2{
@@ -118,6 +145,15 @@ func main(){
             t.Fatalf("different verifier-valid copied pointer %s rejection/restoration ordinary=%v exact=%v admitted=%v",label,ordinary,exact,admitted)
         }
     }
+    methodInput:=sampledMethod.Inputs[0]
+    reject("same-type earlier method receiver",func(){sampledMethod.Inputs[0]=alternateMethod.Inputs[0]},func(){sampledMethod.Inputs[0]=methodInput})
+    oldSymbol,oldInstance:=sampledMethod.Symbol,sampledMethod.Instance
+    reject("same-ABI different local method target",func(){sampledMethod.Symbol,sampledMethod.Instance=alternateMethod.Symbol,alternateMethod.Instance},func(){sampledMethod.Symbol,sampledMethod.Instance=oldSymbol,oldInstance})
+    oldCallee:=sampledCall.Callee
+    reject("different already sampled callee",func(){sampledCall.Callee=alternateMethod.Results[0]},func(){sampledCall.Callee=oldCallee})
+    oldOpSpan,oldValueSpan:=sampledLoad.Span,f.Values[methodInput].Span
+    receiverSpan:=f.Places[sampledLoad.Places[0]].Span
+    reject("selector sample shortened to receiver identifier",func(){sampledLoad.Span=receiverSpan;f.Values[methodInput].Span=receiverSpan},func(){sampledLoad.Span=oldOpSpan;f.Values[methodInput].Span=oldValueSpan})
     reject("same-type different local slot",func(){targetPlace.Symbol=other},func(){targetPlace.Symbol=slot})
     store:=editedStore.Inputs[0]
     reject("earlier same-type allocation",func(){editedStore.Inputs[0]=initialValue},func(){editedStore.Inputs[0]=store})
@@ -126,7 +162,7 @@ func main(){
     reject("reachable uninitialized bypass",func(){f.Blocks[returnBlock].Term=changed},func(){f.Blocks[returnBlock].Term=original})
     // Native and Go-free Rust debug/release only after the real checked
     // original neutral source and emitter succeeded, never the old app.
-    typedIRNumericProductionParityExactStreams(t,"example.test/pointer-local-control",source,"note\nnote\nnote\n","")
+    typedIRNumericProductionParityExactStreams(t,"example.test/pointer-local-control",source,"changed\nchanged\nchanged\n","")
 }
 
 func TestTypedIRFmtCheckedPointerLocalAdjacentRefusals(t *testing.T){
