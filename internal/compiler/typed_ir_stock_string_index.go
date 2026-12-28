@@ -20,6 +20,7 @@ type typedIRStringIndexSource struct {
     stock *types.Package
     profile *typedIRStockProfile
     selections [2]typedIRMathPureSelection
+    cut bool // independently checked canonical Cut source when selected
 }
 
 func typedIRStringIndexPins()map[string]string{
@@ -48,6 +49,9 @@ func typedIRStringIndexSignature(fn *types.Func)bool{
 // exact physical selection/header receipts. Their platform dispatch
 // does not change the observable first exact byte match.
 func authenticateTypedIRStringIndexSource(p *IRProgram,actual *types.Package)(*typedIRStringIndexSource,error){
+    return authenticateTypedIRStringOperationsSource(p,actual,false)
+}
+func authenticateTypedIRStringOperationsSource(p *IRProgram,actual *types.Package,cut bool)(*typedIRStringIndexSource,error){
     bad:=func(reason string)(*typedIRStringIndexSource,error){return nil,fmt.Errorf("stock strings.Index source: %s",reason)}
     if p==nil||p.StockProfile==nil||p.Compiler==nil||p.Compiler.ext==nil||p.GoSizes==nil||
         actual==nil||actual.Path()!="strings"||actual.Name()!="strings"||!actual.Complete()||
@@ -64,7 +68,7 @@ func authenticateTypedIRStringIndexSource(p *IRProgram,actual *types.Package)(*t
     // access their state. Until this provider has a stock order proof,
     // permit only the one selected source package (and its stock imports).
     if len(p.Packages)!=2{return bad("multiple local source packages require stock initialization order proof")}
-    result:=&typedIRStringIndexSource{program:p,stock:actual,profile:profile}
+    result:=&typedIRStringIndexSource{program:p,stock:actual,profile:profile,cut:cut}
     fs:=token.NewFileSet()
     paths:=[]string{"internal/stringslite","strings"}
     pinMaps:=[]map[string]string{
@@ -194,13 +198,26 @@ func authenticateTypedIRStringIndexSource(p *IRProgram,actual *types.Package)(*t
         seen[obj.Name()]=true;return true
     })
     if !valid||!seen["IndexByte"]||len(seen)!=len(permitted)+1{return bad("different checked internal raw-byte dependency roster")}
+    if cut{
+        publicCut,_:=stockSource.Scope().Lookup("Cut").(*types.Func)
+        actualCut,_:=actual.Scope().Lookup("Cut").(*types.Func)
+        innerCut,_:=lite.Scope().Lookup("Cut").(*types.Func)
+        if !typedIRStringCutSignature(publicCut)||!typedIRStringCutSignature(actualCut)||!typedIRStringCutSignature(innerCut)||
+            !types.Identical(publicCut.Type(),actualCut.Type()){return bad("different checked source/actual Cut signatures")}
+        publicDecl:=exactDecl("strings",publicCut,si)
+        innerDecl:=exactDecl("internal/stringslite",innerCut,li)
+        if publicDecl==nil||innerDecl==nil||len(publicDecl.Body.List)!=1||!directReturn(publicDecl,si,publicCut,innerCut)||
+            !typedIRStringCutInternalBody(innerDecl,li,innerCut,internal){return bad("different exact checked public/internal Cut source")}
+    }
     return result,nil
 }
 
 type typedIRStringIndexProvider struct{
     program *IRProgram
     bindings *typedIRInstanceBindings
-    origin *types.Func
+    origin *types.Func // exact canonical Index, even if Cut-only provider
+    indexActive bool
+    cut *types.Func // exact physically selected Cut, nil if absent
     source *typedIRStringIndexSource
     owners map[*types.Package]bool
     sites []*typedIRCheckedExternalFunctionSite
@@ -214,12 +231,16 @@ func(s *typedIRStringIndexProvider) symbol(id IRSymbolID)types.Object{
     if s==nil||s.program==nil||id==0||int(id)>=len(s.program.Symbols){return nil}
     return s.program.Symbols[id].Object
 }
+func(s *typedIRStringIndexProvider) allowedOrigin(fn *types.Func)bool{
+    return s!=nil&&fn!=nil&&(s.indexActive&&fn==s.origin||s.cut!=nil&&fn==s.cut)
+}
 func(s *typedIRStringIndexProvider) matchesSymbol(id IRSymbolID)bool{
-    return s!=nil&&s.origin!=nil&&s.symbol(id)==s.origin
+    fn,_:=s.symbol(id).(*types.Func)
+    return s.allowedOrigin(fn)
 }
 func(s *typedIRStringIndexProvider) owns(source,dep *types.Package)bool{
     return s!=nil&&s.sealed&&s.source!=nil&&s.source.program==s.program&&s.source.profile==s.program.StockProfile&&
-        s.origin!=nil&&dep==s.origin.Pkg()&&s.source.stock==dep&&s.owners[source]
+        s.origin!=nil&&dep==s.origin.Pkg()&&s.source.stock==dep&&s.source.cut==(s.cut!=nil)&&s.owners[source]
 }
 
 // Join the two sampled physical argument rows back to the actual
@@ -227,8 +248,16 @@ func(s *typedIRStringIndexProvider) owns(source,dep *types.Package)bool{
 // direct root does not admit multi-result forwarding or hidden
 // assignment conversion.
 func(s *typedIRStringIndexProvider) checkedSite(f *IRFunction,block IRBlockID,index int)(*typedIRCheckedExternalFunctionSite,error){
-    site,err:=typedIRCheckedDirectDependencyFunctionCall(s.bindings,f,block,index,s.origin)
+    if f==nil||block==0||int(block)>=len(f.Blocks)||index<0||index>=len(f.Blocks[block].Instrs){return nil,fmt.Errorf("missing actual strings operation site")}
+    physical:=f.Blocks[block].Instrs[index]
+    origin,_:=s.symbol(physical.Symbol).(*types.Func)
+    if !s.allowedOrigin(origin){return nil,irUnsupported(physical.Span,"unproved actual selected strings operation")}
+    site,err:=typedIRCheckedDirectDependencyFunctionCall(s.bindings,f,block,index,origin)
     if err!=nil{return nil,err}
+    if origin==s.cut{
+        if err:=s.checkCutArguments(site);err!=nil{return nil,err}
+        return site,nil
+    }
     op:=site.instruction
     if len(site.expression.Args)!=2||len(op.Inputs)!=2{return nil,irUnsupported(op.Span,"different direct strings.Index source arguments")}
     for j,arg:=range site.expression.Args{
@@ -307,9 +336,13 @@ func(s *typedIRStringIndexProvider) directDeclUses(decl typedIRDeclaration)map[*
             if !ok||pkg.Imported()!=s.origin.Pkg(){return true}
             use=target.Sel
         }
-        if use==nil||info.Uses[use]!=s.origin{return true}
-        if call.Ellipsis.IsValid()||len(call.Args)!=2||!types.Identical(info.TypeOf(call.Fun),s.origin.Type())||
-            !types.Identical(info.TypeOf(call),types.Typ[types.Int]){valid=false;return false}
+        if use==nil{return true}
+        origin,_:=info.Uses[use].(*types.Func)
+        if !s.allowedOrigin(origin){return true}
+        var result types.Type=types.Typ[types.Int]
+        if origin==s.cut{result=origin.Type().(*types.Signature).Results()}
+        if call.Ellipsis.IsValid()||len(call.Args)!=2||!types.Identical(info.TypeOf(call.Fun),origin.Type())||
+            !types.Identical(info.TypeOf(call),result){valid=false;return false}
         for _,arg:=range call.Args{
             t:=info.TypeOf(ast.Unparen(arg))
             if t==nil||!types.Identical(t,types.Typ[types.String])&&!types.Identical(t,types.Typ[types.UntypedString]){valid=false;return false}
@@ -357,7 +390,8 @@ func(s *typedIRStringIndexProvider) checkSourceUses(checked map[*ast.Ident]bool,
         if pkg.Source==nil||pkg.Source.Info==nil{return fmt.Errorf("missing actual strings caller source")}
         for ident,obj:=range pkg.Source.Info.Uses{
             if obj!=nil&&obj.Pkg()==s.origin.Pkg(){
-                if obj!=s.origin||!checked[ident]&&unrooted[ident]==nil&&deferred[ident]==nil{return irUnsupported(s.program.SpanNode(ident),"unproved checked source strings use")}
+                fn,_:=obj.(*types.Func)
+                if !s.allowedOrigin(fn)||!checked[ident]&&unrooted[ident]==nil&&deferred[ident]==nil{return irUnsupported(s.program.SpanNode(ident),"unproved checked source strings use")}
             }
         }
     }
@@ -376,7 +410,7 @@ func(s *typedIRStringIndexProvider) sealSourceUses()error{
         if !site.same(actual){return fmt.Errorf("changed actual final strings.Index call site")}
         var use *ast.Ident
         switch fun:=ast.Unparen(actual.expression.Fun).(type){case *ast.Ident:use=fun;case *ast.SelectorExpr:use=fun.Sel}
-        if use==nil||actual.source.Info.Uses[use]!=s.origin{return fmt.Errorf("different actual final strings.Index source use")}
+        if use==nil||actual.source.Info.Uses[use]!=actual.origin||!s.allowedOrigin(actual.origin){return fmt.Errorf("different actual final strings.Index/Cut source use")}
         actualUses[use]=true
     }
     if !reflect.DeepEqual(s.checkedUses,actualUses){return fmt.Errorf("different complete actual final strings.Index physical use census")}
@@ -388,26 +422,34 @@ func(s *typedIRStringIndexProvider) sealSourceUses()error{
 
 func prepareTypedIRStringIndexProvider(q *typedIRInterfacePlanner,b *typedIRInstanceBindings,discovery bool)(*typedIRStringIndexProvider,error){
     p:=q.program
-    var origin *types.Func
+    var indexOrigin,cutOrigin *types.Func
     // Do not change the existing Reader-only provider or empty import
-    // treatment. Activate only on an actual physical Index operation.
+    // treatment. Activate only on actual physical canonical Index or Cut.
     for _,f:=range p.Functions{for _,block:=range f.Blocks[1:]{for _,op:=range block.Instrs{
         if op.Symbol==0||int(op.Symbol)>=len(p.Symbols){continue}
         fn,_:=p.Symbols[op.Symbol].Object.(*types.Func)
-        if fn==nil||fn.Pkg()==nil||fn.Pkg().Path()!="strings"||fn.Name()!="Index"||!p.Symbols[op.Symbol].External{continue}
-        if origin!=nil&&origin!=fn{return nil,fmt.Errorf("different actual stock Index origin")}
-        origin=fn
+        if fn==nil||fn.Pkg()==nil||fn.Pkg().Path()!="strings"||!p.Symbols[op.Symbol].External{continue}
+        switch fn.Name(){
+        case "Index":
+            if indexOrigin!=nil&&indexOrigin!=fn{return nil,fmt.Errorf("different actual stock Index origin")}
+            indexOrigin=fn
+        case "Cut":
+            if cutOrigin!=nil&&cutOrigin!=fn{return nil,fmt.Errorf("different actual stock Cut origin")}
+            cutOrigin=fn
+        }
     }}}
-    if origin==nil{return nil,nil}
+    if indexOrigin==nil&&cutOrigin==nil{return nil,nil}
     actual,err:=q.actualStockPackage("strings")
     if err!=nil{return nil,err}
-    if actual!=origin.Pkg()||!typedIRStringIndexSignature(origin){return nil,fmt.Errorf("different canonical stock strings.Index")}
-    source,err:=authenticateTypedIRStringIndexSource(p,actual)
+    origin,_:=actual.Scope().Lookup("Index").(*types.Func)
+    if !typedIRStringIndexSignature(origin)||origin.Pkg()!=actual||indexOrigin!=nil&&indexOrigin!=origin{return nil,fmt.Errorf("different canonical stock strings.Index")}
+    if cutOrigin!=nil&&(!typedIRStringCutSignature(cutOrigin)||cutOrigin.Pkg()!=actual){return nil,fmt.Errorf("different canonical stock strings.Cut")}
+    source,err:=authenticateTypedIRStringOperationsSource(p,actual,cutOrigin!=nil)
     if err!=nil{return nil,err}
-    s:=&typedIRStringIndexProvider{program:p,bindings:b,origin:origin,source:source,owners:map[*types.Package]bool{}}
+    s:=&typedIRStringIndexProvider{program:p,bindings:b,origin:origin,indexActive:indexOrigin!=nil,cut:cutOrigin,source:source,owners:map[*types.Package]bool{}}
     // No arbitrary mixed strings authority in this first route.
     // Existing Reader-only remains untouched above. Every physical
-    // use and original checked source object must be this exact Index.
+    // use and original checked source object must be one exact physically selected operation.
     for _,t:=range p.Types[1:]{
         switch v:=t.Go.(type){
         case *types.Named:if v.Obj()!=nil&&v.Obj().Pkg()==actual{return nil,fmt.Errorf("unproved strings stock named storage")}
@@ -420,12 +462,13 @@ func prepareTypedIRStringIndexProvider(q *typedIRInterfacePlanner,b *typedIRInst
         for _,block:=range f.Blocks[1:]{for j,op:=range block.Instrs{
             obj:=s.symbol(op.Symbol)
             if obj==nil||obj.Pkg()!=actual{continue}
-            if obj!=origin{return nil,irUnsupported(op.Span,"unproved mixed strings stock operation")}
+            fn,_:=obj.(*types.Func)
+            if !s.allowedOrigin(fn){return nil,irUnsupported(op.Span,"unproved mixed strings stock operation")}
             site,err:=s.checkedSite(f,block.ID,j)
             if err!=nil{return nil,err}
             var use *ast.Ident
             switch fun:=ast.Unparen(site.expression.Fun).(type){case *ast.Ident:use=fun;case *ast.SelectorExpr:use=fun.Sel}
-            if use==nil||site.source.Info.Uses[use]!=origin{return nil,irUnsupported(op.Span,"different actual strings.Index checked source use")}
+            if use==nil||site.source.Info.Uses[use]!=site.origin||site.origin!=fn{return nil,irUnsupported(op.Span,"different actual strings.Index/Cut checked source use")}
             checkedUses[use]=true
             s.sites=append(s.sites,site)
             s.owners[site.source.Type]=true
@@ -447,7 +490,7 @@ func(s *typedIRStringIndexProvider) revalidate()error{
     if s==nil{return nil}
     if !s.sealed{return fmt.Errorf("pending actual strings.Index source census")}
     if err:=s.sealSourceUses();err!=nil{return err}
-    current,err:=authenticateTypedIRStringIndexSource(s.program,s.source.stock)
+    current,err:=authenticateTypedIRStringOperationsSource(s.program,s.source.stock,s.cut!=nil)
     if err!=nil{return err}
     if *current!=*s.source{return fmt.Errorf("changed actual prepared strings.Index source")}
     for _,site:=range s.sites{
@@ -475,6 +518,7 @@ func(s *typedIRStringIndexProvider) instruction(e irRustEmitter,i IRInstr)(strin
         rust,err:=e.rustType(t);if err!=nil{return "",true,err}
         if rust!="Vec<u8>"{return "",true,irUnsupported(i.Span,"different raw Go string carrier")}
     }
+    if found.origin==s.cut{return typedIRStringCutInstruction(e,i)}
     if len(i.Results)==1{
         t,err:=e.valueType(i.Results[0]);if err!=nil{return "",true,err}
         rust,err:=e.rustType(t);if err!=nil{return "",true,err}
@@ -483,7 +527,7 @@ func(s *typedIRStringIndexProvider) instruction(e irRustEmitter,i IRInstr)(strin
     // Values were already evaluated by Go lowering. Borrow immutable
     // byte strings, guard lengths before subtraction and search left
     // to right. No UTF-8, allocation, locale, or private CPU behavior.
-    expr:=fmt.Sprintf("{ let __rg_hay = &(%s); let __rg_needle = &(%s); if __rg_needle.is_empty() { 0i64 } else if __rg_hay.len() < __rg_needle.len() { -1i64 } else { let mut __rg_found = -1i64; for __rg_start in 0..=(__rg_hay.len()-__rg_needle.len()) { if &__rg_hay[__rg_start..__rg_start+__rg_needle.len()] == __rg_needle.as_slice() { __rg_found = __rg_start as i64; break; } } __rg_found } }",e.value(i.Inputs[0]),e.value(i.Inputs[1]))
+    expr:=fmt.Sprintf("{ let __rg_hay = &(%s); let __rg_needle = &(%s); %s }",e.value(i.Inputs[0]),e.value(i.Inputs[1]),typedIRStringIndexRawScan)
     if len(i.Results)==0{return "let _ = "+expr+";\n",true,nil}
     return e.value(i.Results[0])+" = "+expr+";\n",true,nil
 }

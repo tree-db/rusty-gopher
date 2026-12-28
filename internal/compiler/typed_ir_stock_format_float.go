@@ -2,8 +2,6 @@ package compiler
 
 import(
  "go/ast"
- "go/constant"
- "go/token"
  "go/types"
  "reflect"
 )
@@ -28,23 +26,8 @@ func(o *typedIRNumErrorOwner) formatFloatFrame(f *IRFunction)*typedIRFormatFloat
  if o==nil||o.q==nil||o.q.program==nil||f==nil||o.q.program.Function(f.Symbol)!=f{return nil}
  if o.formatFloatFrames==nil{o.formatFloatFrames=map[*IRFunction]*typedIRFormatFloatFrame{}}
  if cached,ok:=o.formatFloatFrames[f];ok{return cached}
- out:=&typedIRFormatFloatFrame{defs:map[IRValueID]typedIRFormatFloatPoint{},calls:map[IRSpan]typedIRFormatFloatPoint{}}
- for j,b:=range f.Blocks{
-  if j==0{continue}
-  if b.ID!=IRBlockID(j){return nil}
-  for k,i:=range b.Instrs{
-   at:=typedIRFormatFloatPoint{b.ID,k}
-   for _,v:=range i.Results{
-    if v==0||int(v)>=len(f.Values)||f.Values[v].ID!=v{return nil}
-    if _,ok:=out.defs[v];ok{return nil};out.defs[v]=at
-   }
-   if o.symbol(i.Symbol)==o.formatFloat{
-    if _,ok:=out.calls[i.Span];ok{return nil}
-    out.calls[i.Span]=at
-   }
-  }
- }
- o.formatFloatFrames[f]=out
+ out:=typedIRStockScalarProducerFrame(o.q.program,f,func(i IRInstr)bool{return o.symbol(i.Symbol)==o.formatFloat})
+ if out!=nil{o.formatFloatFrames[f]=out}
  return out
 }
 func typedIRFormatFloatCurrent(f *IRFunction,at typedIRFormatFloatPoint)(IRInstr,bool){
@@ -65,36 +48,7 @@ func (x *typedIRFormatFloatFrame) producer(f *IRFunction,v IRValueID,before type
 // mode/precision/width require the same actual checker and IR integer
 // constant, not an independently guessed immediate.
 func(o *typedIRNumErrorOwner) formatFloatArgument(f *IRFunction,x *typedIRFormatFloatFrame,call IRInstr,at typedIRFormatFloatPoint,expr ast.Expr,v IRValueID,want types.Type,control bool)(int64,typedIRFormatFloatPoint,bool){
- p:=o.q.program
- src:=p.SourcePackage(f.Package)
- if src==nil||src.Info==nil||expr==nil{return 0,typedIRFormatFloatPoint{},false}
- expr=ast.Unparen(expr)
- tv,ok:=src.Info.Types[expr]
- if !ok||tv.Type==nil{return 0,typedIRFormatFloatPoint{},false}
- op,point,ok:=x.producer(f,v,at)
- if !ok||!o.value(f,v,want){return 0,typedIRFormatFloatPoint{},false}
- root:=op
- if op.Span!=p.SpanNode(expr){
-  // The normal lowerer emits an enclosing-call implicit assignment
-  // conversion for an untyped source constant before direct invocation.
-  if tv.Value==nil||!irIsUntyped(tv.Type)||op.Span!=call.Span||op.Op!=IRConvert||
-   len(op.Inputs)!=1||len(op.Places)!=0{return 0,typedIRFormatFloatPoint{},false}
-  inner,innerPoint,ok:=x.producer(f,op.Inputs[0],point)
-  actual,e:=irInterfaceValueType(p,f,op.Inputs[0])
-  if !ok||e!=nil||inner.Span!=p.SpanNode(expr)||inner.Op!=IRConst||
-   !types.Identical(actual,tv.Type)||!types.AssignableTo(actual,want){return 0,typedIRFormatFloatPoint{},false}
-  root=inner
-  point=innerPoint
- }
- if tv.Value!=nil{
-  if root.Op!=IRConst||root.Constant==nil||root.Constant.Kind()!=tv.Value.Kind()||
-   !constant.Compare(root.Constant,token.EQL,tv.Value){return 0,typedIRFormatFloatPoint{},false}
- }
- if !control{return 0,point,true}
- if tv.Value==nil||tv.Value.Kind()!=constant.Int||root.Op!=IRConst||
-  root.Constant==nil||root.Constant.Kind()!=constant.Int{return 0,typedIRFormatFloatPoint{},false}
- n,ok:=constant.Int64Val(tv.Value)
- return n,point,ok
+ return typedIRStockSampledScalarArgument(o.q.program,f,x,call,at,expr,v,want,control)
 }
 
 func(o *typedIRNumErrorOwner) checkFormatFloat(f *IRFunction,i IRInstr)(typedIRFormatFloatMode,error){
