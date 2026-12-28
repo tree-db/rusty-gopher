@@ -68,6 +68,22 @@ func typedIRSharedScalarArrayShape(p *IRProgram,s IRSymbol)(*types.Array,bool){
  return a,ok&&types.Identical(obj.Type(),p.Types[s.Type].Go)
 }
 
+// The immutable checked source parent index is shared with the array
+// census. Index each real top-level statement once, preserving the old
+// first occurrence and -1 nonmember semantics without rescanning a
+// straight-line body for every array access.
+func typedIRSharedScalarArrayTopStatements(body *ast.BlockStmt)map[ast.Node]int{
+ rows:=map[ast.Node]int{}
+ if body==nil{return rows}
+ for j,st:=range body.List{if _,exists:=rows[st];!exists{rows[st]=j}}
+ return rows
+}
+func typedIRSharedScalarArrayStatementOrdinal(parents map[ast.Node]ast.Node,body *ast.BlockStmt,rows map[ast.Node]int,n ast.Node)int{
+ for n!=nil&&parents[n]!=body{n=parents[n]}
+ if j,ok:=rows[n];ok{return j}
+ return -1
+}
+
 func prepareTypedIRSharedScalarArrays(p *IRProgram,q *typedIRInterfacePlanner,shared *typedIRSharedPointerPlan,frozen *typedIRFrozenArrayPlan)*typedIRSharedScalarArrayPlan {
  plan,_:=prepareTypedIRSharedScalarArraysChecked(p,q,shared,frozen)
  return plan
@@ -125,10 +141,12 @@ func prepareTypedIRSharedScalarArraysChecked(p *IRProgram,q *typedIRInterfacePla
  workerObj,ok:=p.Symbols[worker.Symbol].Object.(*types.Func)
  if !ok||source.Info.Defs[worker.Decl.Name]!=workerObj{return bad("checked worker identity")}
  spawnStmt:=-1
- statement:=func(f *IRFunction,n ast.Node) int {
-  for n!=nil&&parents[n]!=f.Body{n=parents[n]}
-  for j,st:=range f.Body.List{if n==st{return j}}
-  return -1
+ statements:=map[*IRFunction]map[ast.Node]int{
+  entry:typedIRSharedScalarArrayTopStatements(entry.Body),
+  worker:typedIRSharedScalarArrayTopStatements(worker.Body),
+ }
+ statement:=func(f *IRFunction,n ast.Node)int{
+  return typedIRSharedScalarArrayStatementOrdinal(parents,f.Body,statements[f],n)
  }
  for use,obj:=range source.Info.Uses{
   if obj==entryObj{return bad("alternate entry source reference")}

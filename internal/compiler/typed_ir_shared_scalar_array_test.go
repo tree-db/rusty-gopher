@@ -1,6 +1,8 @@
 package compiler
 
 import (
+ "fmt"
+ "go/ast"
  "go/constant"
  "runtime"
  "strings"
@@ -140,5 +142,42 @@ func TestTypedIRSharedScalarArrayAdjacentRefusals(t *testing.T){
   p,q,plan,err:=checkedSharedScalarArrayFixture(t,strings.Replace(source,row.old,row.new,1))
   if plan!=nil||err==nil||!strings.Contains(err.Error(),row.reason){t.Fatalf("unexpected adjacent source proof: %v",err)}
   if err=emitTypedIR(p,q);err==nil{t.Fatal("unproved shared array published actual ordinary output")}
+ })}
+}
+
+func TestTypedIRSharedScalarArrayIndexedStatementCensus(t *testing.T){
+ typedIRErrorsJoinRequireOrdinaryProfile(t,false)
+ for _,n:=range []int{1,8,32,64}{t.Run(fmt.Sprint(n),func(t *testing.T){
+  const anchor="ledger[3]=99"
+  source:=strings.Replace(typedIRSharedScalarArrayNeutralSource,anchor,anchor+"\n"+strings.Repeat("ledger[3]=ledger[3]+1\n",n),1)
+  p,_,plan,err:=checkedSharedScalarArrayFixture(t,source)
+  if err!=nil||plan==nil||len(plan.places[plan.entry])!=9+2*n||len(plan.places[plan.worker])!=5{
+   t.Fatal("different actual repeated shared array occurrence census",err)
+  }
+  parents,ok:=typedIRFrozenArraySourceParents(p,plan.entry.Package,nil)
+  if !ok{t.Fatal("different actual checked source parent index")}
+  // Independently compare the indexed membership to the original
+  // linear algorithm for every real AST node in the two selected frames.
+  // This checks identical semantics, not an elapsed-time improvement.
+  for _,f:=range []*IRFunction{plan.entry,plan.worker}{
+   rows:=typedIRSharedScalarArrayTopStatements(f.Body)
+   if len(rows)!=len(f.Body.List){t.Fatal("different actual indexed top-level statement roster")}
+   old:=func(node ast.Node)int{
+    for node!=nil&&parents[node]!=f.Body{node=parents[node]}
+    for j,st:=range f.Body.List{if node==st{return j}}
+    return -1
+   }
+   ast.Inspect(f.Body,func(node ast.Node)bool{
+    if node!=nil&&typedIRSharedScalarArrayStatementOrdinal(parents,f.Body,rows,node)!=old(node){
+     t.Fatal("different exact indexed source statement membership",p.SpanNode(node))
+    }
+    return true
+   })
+   absent:=&ast.Ident{Name:"unrelated"}
+   if typedIRSharedScalarArrayStatementOrdinal(parents,f.Body,rows,absent)!=-1||
+    typedIRSharedScalarArrayStatementOrdinal(parents,f.Body,rows,nil)!=-1{
+    t.Fatal("unrelated AST node gained source statement membership")
+   }
+  }
  })}
 }
