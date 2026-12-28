@@ -1,0 +1,68 @@
+name: Verify retained public Count source and prior sanitized receipt offline
+on:
+  pull_request:
+    paths:
+      - 'evidence/treedb-original-lower-leaf-search-composed-count-offline/receipt.json'
+      - 'scripts/verify/verify-original-lower-composed-count-offline-source.py'
+      - '.github/workflows/treedb-original-lower-composed-count-offline-source.yml'
+permissions:
+  contents: read
+jobs:
+  offline:
+    name: Immutable public source and lock with retained prior actual evidence
+    if: ${{ github.head_ref == 'coverage/m-original-lower-composed-count-offline-source' && github.base_ref == 'coverage/m-original-lower-composed-count-durable-source' && github.event.pull_request.head.repo.full_name == github.repository }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          persist-credentials: false
+          fetch-depth: 2
+      - name: Authenticate exact frozen three-path receipt and offline verifier
+        shell: bash
+        env:
+          EVENT_HEAD: ${{ github.event.pull_request.head.sha }}
+          EVENT_BASE: ${{ github.event.pull_request.base.sha }}
+        run: |
+          set -euo pipefail
+          test "$EVENT_BASE" = de1d8cb55c1f69203715112651b74086de0c0665
+          test "$(git --no-replace-objects rev-parse HEAD)" = "$GITHUB_SHA"
+          test "$(git --no-replace-objects rev-parse HEAD^1)" = "$EVENT_BASE"
+          test "$(git --no-replace-objects rev-parse HEAD^2)" = "$EVENT_HEAD"
+          test "$(git --no-replace-objects rev-parse "$EVENT_BASE^{tree}")" = 729e50aa98975c7d4a3636194c6e4a72aeca1575
+          test "$(git --no-replace-objects rev-parse 'HEAD^{tree}')" = "$(git --no-replace-objects rev-parse "$EVENT_HEAD^{tree}")"
+          expected="$(printf '%s\n' \
+            'evidence/treedb-original-lower-leaf-search-composed-count-offline/receipt.json' \
+            'scripts/verify/verify-original-lower-composed-count-offline-source.py' \
+            '.github/workflows/treedb-original-lower-composed-count-offline-source.yml' | LC_ALL=C sort)"
+          test "$(git diff --name-only --no-renames "$EVENT_BASE" "$EVENT_HEAD" | LC_ALL=C sort)" = "$expected"
+          test -z "$(git status --porcelain --untracked-files=all)"
+          printf '%s\n' "$expected" | while IFS= read -r path; do
+            test "$(git hash-object -- "$path")" = "$(git --no-replace-objects rev-parse "$EVENT_HEAD:$path")"
+          done
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          repository: tree-db/rusty-gopher
+          ref: 25fbe3b8c8c320cc9812f0297e6510e6c9308751
+          path: .ci-inputs/immutable-prior-composed-source
+          persist-credentials: false
+          fetch-depth: 1
+          submodules: false
+          lfs: false
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          repository: tree-db/rusty-gopher
+          ref: 2cbb08b1af47f1b7b563450771b6f93d9f9568db
+          path: .ci-inputs/immutable-get16-composed-source
+          persist-credentials: false
+          fetch-depth: 1
+          submodules: false
+          lfs: false
+      - name: Verify public source and lock bytes against immutable Git only
+        shell: bash
+        run: |
+          set -euo pipefail
+          python3 -IB scripts/verify/verify-original-lower-composed-count-offline-source.py \
+            --repo "$(realpath .)" \
+            --prior "$(realpath .ci-inputs/immutable-prior-composed-source)" \
+            --get16 "$(realpath .ci-inputs/immutable-get16-composed-source)"
