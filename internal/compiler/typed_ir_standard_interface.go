@@ -664,6 +664,109 @@ func(d *typedIRFmtDomain) directSprintlnPack(call IRInstr,source *ast.CallExpr)e
     firstBox:=pack.row
     for j,id:=range values{if boxes[j].Op==IRBox{firstBox=defs[id].row;break}}
     lastSource,lastBox:=-1,-1
+    // A single source cursor crosses every independently checked
+    // scalar descendant, not only the final outer argument producers.
+    // The ordinary aggregate/dynamic formatter proof stays separate.
+    scalar:=func(t types.Type)bool{
+        if t==nil{return false}
+        basic,ok:=types.Unalias(t).Underlying().(*types.Basic)
+        return ok&&basic.Info()&(types.IsBoolean|types.IsInteger|types.IsFloat|types.IsComplex|types.IsString)!=0
+    }
+    commit:=func(row int)bool{if row<=lastSource{return false};lastSource=row;return true}
+    variableSource:=func(ident *ast.Ident,id IRValueID,op IRInstr)bool{
+        variable,ok:=pkg.Info.Uses[ident].(*types.Var)
+        if !ok||variable.Pkg()!=pkg.Type||op.Op!=IRLoad||len(op.Inputs)!=0||len(op.Places)!=1||op.Symbol!=0||
+            op.Type!=f.Values[id].Type{return false}
+        global:=variable.Parent()==variable.Pkg().Scope()
+        slot:=d.q.familyBindings.locals[f.Instance][variable]
+        if global{slot=p.symbolIDs[variable]}
+        placeID:=op.Places[0]
+        if slot==0||int(slot)>=len(p.Symbols)||placeID==0||int(placeID)>=len(f.Places){return false}
+        symbol,place:=p.Symbols[slot],f.Places[placeID]
+        return symbol.ID==slot&&symbol.Object==variable&&symbol.Kind==IRSymbolVar&&symbol.Package==f.Package&&!symbol.External&&symbol.Global==global&&symbol.Type==op.Type&&
+            place.ID==placeID&&place.Kind==IRPlaceSymbol&&place.Symbol==slot&&place.Type==symbol.Type&&place.Parent==0&&place.Base==0&&place.Index==0&&len(place.Field)==0&&place.Span==p.SpanNode(ident)
+    }
+    plainScalar:=func(op IRInstr,id IRValueID,kind IROp,tok token.Token,arity int)bool{
+        return op.Op==kind&&op.Token==tok&&op.Type==f.Values[id].Type&&len(op.Inputs)==arity&&len(op.Results)==1&&op.Results[0]==id&&
+            op.Symbol==0&&op.Callee==0&&op.Instance==0&&op.Closure==0&&op.Receiver==IRReceiverNone&&op.DeclaringReceiver==0&&
+            len(op.Places)==0&&len(op.FieldPath)==0&&!op.Spread&&!op.Ellipsis&&op.BoundMask==0&&op.Constant==nil&&op.Index==0&&
+            len(op.CompositeKeys)==0&&len(op.SelectCases)==0&&!op.SelectDefault
+    }
+    budget:=4096
+    var proveScalar func(ast.Expr,IRValueID,point,IRInstr,int)bool
+    proveScalar=func(original ast.Expr,id IRValueID,before point,parent IRInstr,depth int)bool{
+        if original==nil||id==0||int(id)>=len(f.Values)||depth>32||budget<=0||d.uses[id]!=1{return false}
+        budget--
+        expr:=ast.Unparen(original)
+        tv,ok:=pkg.Info.Types[expr]
+        physical,e:=irInterfaceValueType(p,f,id)
+        at,op:=defs[id],d.defs[id]
+        if !ok||tv.Type==nil||e!=nil||!scalar(physical)||!scalar(tv.Type)||
+            (!types.Identical(tv.Type,physical)&&(!irIsUntyped(tv.Type)||!types.AssignableTo(tv.Type,physical)))||
+            at.block!=before.block||at.row>=before.row||len(op.Results)!=1||op.Results[0]!=id||
+            f.Values[id].ID!=id||f.Values[id].Span!=op.Span{return false}
+        span:=p.SpanNode(expr)
+        if tv.Value!=nil{
+            // The actual lowerer may place a pure assignment
+            // conversion after other source samples. Rejoin its own
+            // enclosing consumer and count the original constant
+            // evaluation, not the later conversion, in the cursor.
+            if op.Op==IRConvert{
+                if !irIsUntyped(tv.Type)||!plainScalar(op,id,IRConvert,0,1)||
+                    (op.Span!=span&&op.Span!=parent.Span){return false}
+                inner:=op.Inputs[0]
+                if inner==0||int(inner)>=len(f.Values)||d.uses[inner]!=1{return false}
+                innerPoint,innerOp:=defs[inner],d.defs[inner]
+                actual,e:=irInterfaceValueType(p,f,inner)
+                if e!=nil||!types.Identical(actual,tv.Type)||innerPoint.block!=at.block||innerPoint.row>=at.row||
+                    len(innerOp.Results)!=1||innerOp.Results[0]!=inner||innerOp.Span!=span||
+                    f.Values[inner].ID!=inner||f.Values[inner].Span!=span||innerOp.Type!=f.Values[inner].Type{return false}
+                op,at,id=innerOp,innerPoint,inner
+            }
+            if op.Op!=IRConst||op.Span!=span||op.Type!=f.Values[id].Type||len(op.Inputs)!=0||len(op.Places)!=0||
+                op.Constant==nil||op.Constant.Kind()!=tv.Value.Kind()||!constant.Compare(op.Constant,token.EQL,tv.Value){return false}
+            return commit(at.row)
+        }
+        if op.Span!=span||!types.Identical(tv.Type,physical){return false}
+        switch x:=expr.(type){
+        case *ast.Ident:
+            return variableSource(x,id,op)&&commit(at.row)
+        case *ast.UnaryExpr:
+            if x.Op==token.AND||x.Op==token.ARROW||!plainScalar(op,id,IRUnary,x.Op,1){return false}
+            return proveScalar(x.X,op.Inputs[0],at,op,depth+1)&&commit(at.row)
+        case *ast.BinaryExpr:
+            if x.Op==token.LAND||x.Op==token.LOR||!plainScalar(op,id,IRBinary,x.Op,2){return false}
+            return proveScalar(x.X,op.Inputs[0],at,op,depth+1)&&proveScalar(x.Y,op.Inputs[1],at,op,depth+1)&&commit(at.row)
+        case *ast.CallExpr:
+            if x.Ellipsis.IsValid(){return false}
+            if pkg.Info.Types[x.Fun].IsType(){
+                if len(x.Args)!=1||!plainScalar(op,id,IRConvert,0,1){return false}
+                return proveScalar(x.Args[0],op.Inputs[0],at,op,depth+1)&&commit(at.row)
+            }
+            ref,ok:=d.q.familyBindings.Graph.Resolve(f.Instance,x.Fun)
+            if !ok||ref.Kind!=typedIRDirectFunction||ref.Origin==nil||ref.Signature==nil||ref.Instance==0||
+                op.Op!=IRCall||op.Symbol==0||int(op.Symbol)>=len(p.Symbols)||op.Instance!=ref.Instance||
+                d.q.familyBindings.functions[ref.Instance]!=op.Symbol||p.Symbols[op.Symbol].Object!=ref.Origin||
+                p.Symbols[op.Symbol].Kind!=IRSymbolFunc||p.Symbols[op.Symbol].External||
+                op.Callee!=0||op.Closure!=0||op.Receiver!=IRReceiverNone||op.DeclaringReceiver!=0||len(op.Places)!=0||
+                len(op.FieldPath)!=0||op.Spread||op.Ellipsis||op.Token!=0||op.Constant!=nil||op.Index!=0||op.BoundMask!=0||
+                len(op.CompositeKeys)!=0||len(op.SelectCases)!=0||op.SelectDefault||
+                !typedIRMethodSiteIdentical(typedIRMethodSiteType(p,op.Type),ref.Signature)||
+                ref.Signature.Variadic()||ref.Signature.Params().Len()!=len(x.Args)||len(op.Inputs)!=len(x.Args)||
+                ref.Signature.Results().Len()!=1||!types.Identical(ref.Signature.Results().At(0).Type(),physical){return false}
+            target:=p.Function(op.Symbol)
+            if target==nil||target.Instance!=ref.Instance||target.Symbol!=op.Symbol||target.Closure!=0||target.ManualAdapter!=0||target.localResource!=nil{return false}
+            signature:=directFamilySignature(p,target.Signature)
+            if signature==nil||!types.Identical(signature,ref.Signature){return false}
+            for j,child:=range x.Args{
+                actual,e:=irInterfaceValueType(p,f,op.Inputs[j])
+                if e!=nil||!types.Identical(actual,ref.Signature.Params().At(j).Type())||
+                    !proveScalar(child,op.Inputs[j],at,op,depth+1){return false}
+            }
+            return commit(at.row)
+        }
+        return false
+    }
     for j,id:=range values{
         box:=boxes[j];sample:=id
         if box.Op==IRBox{sample=box.Inputs[0]}
@@ -675,7 +778,7 @@ func(d *typedIRFmtDomain) directSprintlnPack(call IRInstr,source *ast.CallExpr)e
         if box.Op==IRZero{
             lit,ok:=arg.(*ast.Ident)
             if !ok||e!=nil||physicalType==nil||pkg.Info.Uses[lit]!=types.Universe.Lookup("nil")||!types.Identical(physicalType,types.Universe.Lookup("any").Type())||
-                actual.Span!=p.SpanNode(arg)||a.block!=consumer.block||a.row<=lastSource||a.row>=firstBox||d.uses[id]!=1{
+                actual.Span!=p.SpanNode(source.Args[j])||a.block!=consumer.block||a.row<=lastSource||a.row>=firstBox||d.uses[id]!=1{
                 return fmt.Errorf("different exact fmt.Sprintln canonical nil source")
             }
             lastSource=a.row
@@ -686,25 +789,15 @@ func(d *typedIRFmtDomain) directSprintlnPack(call IRInstr,source *ast.CallExpr)e
             !ok||actual.Span!=p.SpanNode(arg)||d.uses[sample]!=1||
             a.block!=consumer.block||b.block!=consumer.block||a.row<=lastSource||a.row>=firstBox||
             b.row<=lastBox||b.row>=pack.row{return fmt.Errorf("different exact fmt.Sprintln source operand and box order")}
-        if tv,ok:=pkg.Info.Types[arg];ok&&tv.Value!=nil{
-            if actual.Op!=IRConst||actual.Constant==nil||actual.Constant.Kind()!=tv.Value.Kind()||
-                !constant.Compare(actual.Constant,token.EQL,tv.Value){return fmt.Errorf("different exact fmt.Sprintln constant source")}
-        }else if ident,ok:=arg.(*ast.Ident);ok{
-            variable,ok:=pkg.Info.Uses[ident].(*types.Var)
-            if !ok||variable.Pkg()!=pkg.Type||actual.Op!=IRLoad||len(actual.Inputs)!=0||len(actual.Places)!=1||actual.Symbol!=0||
-                actual.Type!=f.Values[sample].Type{return fmt.Errorf("different exact fmt.Sprintln variable source")}
-            global:=variable.Parent()==variable.Pkg().Scope()
-            slot:=d.q.familyBindings.locals[f.Instance][variable]
-            if global{slot=p.symbolIDs[variable]}
-            placeID:=actual.Places[0]
-            if slot==0||int(slot)>=len(p.Symbols)||placeID==0||int(placeID)>=len(f.Places){return fmt.Errorf("different exact fmt.Sprintln variable slot")}
-            symbol,place:=p.Symbols[slot],f.Places[placeID]
-            if symbol.ID!=slot||symbol.Object!=variable||symbol.Kind!=IRSymbolVar||symbol.Package!=f.Package||symbol.External||symbol.Global!=global||symbol.Type!=actual.Type||
-                place.ID!=placeID||place.Kind!=IRPlaceSymbol||place.Symbol!=slot||place.Type!=symbol.Type||place.Parent!=0||place.Base!=0||place.Index!=0||len(place.Field)!=0||place.Span!=p.SpanNode(ident){
-                return fmt.Errorf("different exact fmt.Sprintln variable slot")
+        if scalar(physicalType){
+            if !proveScalar(source.Args[j],sample,point{consumer.block,firstBox},box,0){
+                return fmt.Errorf("different exact fmt.Sprintln scalar source producer")
             }
+        }else{
+            if ident,ok:=arg.(*ast.Ident);ok&&!variableSource(ident,sample,actual){return fmt.Errorf("different exact fmt.Sprintln variable slot")}
+            lastSource=a.row
         }
-        lastSource,lastBox=a.row,b.row
+        lastBox=b.row
         // Same dynamic default-formatter proof used by Println.
         if err:=d.value(id);err!=nil{return err}
     }

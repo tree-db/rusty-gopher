@@ -4,6 +4,7 @@ import(
     "bytes"
     "go/ast"
     "go/constant"
+    "go/token"
     "strings"
     "testing"
 )
@@ -21,13 +22,18 @@ func(m Message)Error()string{return string(m)}
 func(m Message)String()string{return "wrong"}
 var sequence int
 func sample(n int,s string)string{sequence=sequence*10+n;return s}
+func join(x,y string)string{return x+y}
+func alternate(x,y string)string{return y+x}
 func main(){
  println("empty",fmt.Sprintln()=="\n")
  println("spaces",fmt.Sprintln("left","right")=="left right\n")
  left,right:="varA","varB"
  println("vars",fmt.Sprintln(left,right)=="varA varB\n")
+ a,b:=9,4
+ println("computed",fmt.Sprintln(join(left,right),a-b)=="varAvarB 5\n")
+ println("alternate",alternate(left,right)=="varBvarA")
  println("scalar",fmt.Sprintln("x",2,true,"","q")=="x 2 true  q\n")
- println("nil",fmt.Sprintln(nil)=="<nil>\n")
+ println("nil",fmt.Sprintln(nil)=="<nil>\n",fmt.Sprintln((nil))=="<nil>\n")
  fmt.Print(fmt.Sprintln(Badge{"a",3},Message("error"),"raw\xff"))
  got:=fmt.Sprintln(sample(1,"a"),sample(2,"b"))
  println("sampled",got=="a b\n",sequence)
@@ -38,7 +44,7 @@ func main(){
 `
 func TestTypedIRDirectSprintlnFreshNativeParity(t *testing.T){
     typedIRNumericProductionParityExactSourceFirst(t,"example.test/direct-sprintln-fresh",func(*testing.T)string{return typedIRSprintlnFreshSource},
-        "a=3 error raw\xff\n","empty true\nspaces true\nvars true\nscalar true\nnil true\nsampled true 12\norder 1234\nsprint true\n")
+        "a=3 error raw\xff\n","empty true\nspaces true\nvars true\ncomputed true\nalternate true\nscalar true\nnil true true\nsampled true 12\norder 1234\nsprint true\n")
 }
 
 func TestTypedIRDirectSprintlnExactSourceAndPhysical(t *testing.T){
@@ -48,14 +54,16 @@ func TestTypedIRDirectSprintlnExactSourceAndPhysical(t *testing.T){
     if err!=nil||q==nil||stock==nil||!stock.matches(p,q)||verifyTypedIR(p)!=nil{t.Fatal("actual checked direct Sprintln source",err)}
     f:=readableStraightActualFunction(t,p,"main")
     var selectedBlock IRBlockID
-    selectedRow,variableRow:=-1,-1
-    var variableBlock IRBlockID
+    selectedRow,variableRow,computedRow:=-1,-1,-1
+    var variableBlock,computedBlock IRBlockID
+    var alternateCall IRInstr
     var selectedPlan *typedIRStdCallPlan
     var sprint IRInstr
     count,discarded:=0,0
     for _,block:=range f.Blocks[1:]{
         for j,i:=range block.Instrs{
             if i.Op!=IRCall{continue}
+            if i.Symbol!=0&&int(i.Symbol)<len(p.Symbols)&&p.Symbols[i.Symbol].Name=="alternate"{alternateCall=i}
             plan,e:=q.standardInterfaceCall(i.Symbol)
             if e!=nil{t.Fatal(e)}
             if plan==nil{continue}
@@ -70,11 +78,13 @@ func TestTypedIRDirectSprintlnExactSourceAndPhysical(t *testing.T){
                     if ok&&lit.Value=="\"left\""{selectedBlock,selectedRow,selectedPlan=block.ID,j,plan}
                     ident,ok:=ast.Unparen(call.Args[0]).(*ast.Ident)
                     if ok&&ident.Name=="left"{variableBlock,variableRow=block.ID,j}
+                    nested,ok:=ast.Unparen(call.Args[0]).(*ast.CallExpr)
+                    if ok{if id,yes:=ast.Unparen(nested.Fun).(*ast.Ident);yes&&id.Name=="join"{computedBlock,computedRow=block.ID,j}}
                 }
             }
         }
     }
-    if count!=8||discarded!=1||selectedBlock==0||selectedRow<0||variableBlock==0||variableRow<0||selectedPlan==nil||sprint.Symbol==0{
+    if count!=10||discarded!=1||selectedBlock==0||selectedRow<0||variableBlock==0||variableRow<0||computedBlock==0||computedRow<0||selectedPlan==nil||sprint.Symbol==0||alternateCall.Symbol==0{
         t.Fatal("different exact direct Sprintln/Sprint source roster",count,discarded)
     }
     block:=&f.Blocks[selectedBlock];original:=block.Instrs[selectedRow]
@@ -132,6 +142,36 @@ func TestTypedIRDirectSprintlnExactSourceAndPhysical(t *testing.T){
     refuse("ordinary-valid copied same-type variable slot",func(){f.Places[lp]=oldPlace},func()error{
         plan,e:=q.standardInterfaceCall(vc.Symbol);if e!=nil{return e};return q.proveNativeFmtDomain(f,vc,plan)
     })
+    cb:=&f.Blocks[computedBlock];cc:=cb.Instrs[computedRow]
+    cAt:=func(id IRValueID)int{for j,op:=range cb.Instrs{for _,v:=range op.Results{if v==id{return j}}};return -1}
+    cp:=cAt(cc.Inputs[0]);if cp<0||len(cb.Instrs[cp].Inputs)!=2{t.Fatal("missing actual computed private pack")}
+    cb0,cb1:=cAt(cb.Instrs[cp].Inputs[0]),cAt(cb.Instrs[cp].Inputs[1])
+    if cb0<0||cb1<0||len(cb.Instrs[cb0].Inputs)!=1||len(cb.Instrs[cb1].Inputs)!=1{t.Fatal("missing actual computed boxes")}
+    nestedRow,binaryRow:=cAt(cb.Instrs[cb0].Inputs[0]),cAt(cb.Instrs[cb1].Inputs[0])
+    if nestedRow<0||binaryRow<0{t.Fatal("missing actual computed scalar producers")}
+    nested,binary:=cb.Instrs[nestedRow],cb.Instrs[binaryRow]
+    if nested.Op!=IRCall||len(nested.Inputs)!=2||binary.Op!=IRBinary||binary.Token!=token.SUB||len(binary.Inputs)!=2{t.Fatal("different actual nested call/arithmetic source")}
+    computedCheck:=func()error{plan,e:=q.standardInterfaceCall(cc.Symbol);if e!=nil{return e};return q.proveNativeFmtDomain(f,cc,plan)}
+    wrongNested:=typedIRRecoverCopiedInstruction(nested)
+    wrongNested.Inputs[0],wrongNested.Inputs[1]=wrongNested.Inputs[1],wrongNested.Inputs[0]
+    cb.Instrs[nestedRow]=wrongNested
+    refuse("ordinary-valid copied nested same-type call inputs",func(){cb.Instrs[nestedRow]=nested},computedCheck)
+    if computedCheck()!=nil{t.Fatal("restored nested argument proof")}
+    wrongNested=typedIRRecoverCopiedInstruction(nested)
+    wrongNested.Symbol,wrongNested.Instance,wrongNested.Type=alternateCall.Symbol,alternateCall.Instance,alternateCall.Type
+    cb.Instrs[nestedRow]=wrongNested
+    refuse("ordinary-valid copied nested same-signature call target",func(){cb.Instrs[nestedRow]=nested},computedCheck)
+    if computedCheck()!=nil{t.Fatal("restored nested target proof")}
+    wrongBinary:=binary;wrongBinary.Token=token.ADD;cb.Instrs[binaryRow]=wrongBinary
+    refuse("ordinary-valid copied computed binary operator",func(){cb.Instrs[binaryRow]=binary},computedCheck)
+    if computedCheck()!=nil{t.Fatal("restored computed operator proof")}
+    // Keep every checked argument and result unchanged while moving
+    // the later source sample before its earlier nested sibling.
+    n0,n1:=cAt(nested.Inputs[0]),cAt(nested.Inputs[1])
+    if n0<0||n1<=n0||n1>=nestedRow||cb.Instrs[n0].Op!=IRLoad||cb.Instrs[n1].Op!=IRLoad{t.Fatal("different nested checked sample geometry")}
+    cb.Instrs[n0],cb.Instrs[n1]=cb.Instrs[n1],cb.Instrs[n0]
+    refuse("ordinary-valid copied nested source sample chronology",func(){cb.Instrs[n0],cb.Instrs[n1]=cb.Instrs[n1],cb.Instrs[n0]},computedCheck)
+    if computedCheck()!=nil{t.Fatal("restored computed chronology proof")}
     if err=emitTypedIR(p,q);err!=nil{t.Fatal("actual direct Sprintln ordinary source emission",err)}
     emitted:=0
     for path,raw:=range p.Compiler.files{if strings.HasSuffix(path,".rs"){
