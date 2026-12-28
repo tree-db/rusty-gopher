@@ -9,6 +9,6 @@ import "testing"
 func TestTypedIRUntouchedOfficialInterfaceNoeqWholeCommandParity(t *testing.T){
  typedIRErrorsJoinRequireOrdinaryProfile(t,false)
  typedIRNumericProductionParityExactSourceFirst(t,"example.invalid/official-interface-noeq",func(t *testing.T)string{
-  return string(typedIRReadablePinnedOfficialSource(t,"interface/noeq.go","32013b8fe1ff39187b427b0afefaec52743d82c815b413b904ce6133daa1de5a"))
+  return string(typedIRReadablePinnedOfficialSource(t,"interface/noeq.go","bb36893cd0d991893284689224f5310fb207391c"))
  },"","")
 }
