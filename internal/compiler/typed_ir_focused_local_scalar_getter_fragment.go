@@ -97,7 +97,6 @@ func typedIRFocusedScalarGetterPhysical(p *IRProgram,b *typedIRInstanceBindings,
     row:=p.Symbols[f.Receiver]
     if row.Object!=recv||row.Kind!=IRSymbolVar||row.Package!=f.Package||row.Global||row.External||!same(row.Type,recv.Type()){
         return fail("exact checked receiver storage type")}
-    }
     if !symbol(f.Results[0]){return fail("exact checked scalar result ABI")}
     result:=p.Symbols[f.Results[0]]
     if b.locals[f.Instance][plan.sig.Results().At(0)]!=f.Results[0]||result.Object!=plan.sig.Results().At(0)||result.Kind!=IRSymbolVar||result.Package!=f.Package||result.Global||result.External||
@@ -132,7 +131,6 @@ func typedIRFocusedScalarGetterPhysical(p *IRProgram,b *typedIRInstanceBindings,
     if deref.ID!=field.Parent||deref.Kind!=IRPlaceDeref||deref.Base!=rv||deref.Parent!=0||deref.Symbol!=0||deref.Index!=0||
         len(deref.Field)!=0||deref.Span!=fieldSpan||!same(deref.Type,plan.owner)||
         block.Term.Inputs[0]!=fv{return fail("exact direct receiver dereference and scalar return identity")}
-    }
     return &typedIRFocusedScalarGetterProof{ReceiverSymbol:f.Receiver,ReceiverValue:rv,ReceiverPlace:rp,DerefPlace:deref.ID,
         FieldPlace:fp,FieldValue:fv,FieldOrdinal:plan.ordinal,FieldName:plan.field.Name(),
         FieldType:types.TypeString(plan.field.Type(),func(pkg *types.Package)string{return pkg.Path()}),
