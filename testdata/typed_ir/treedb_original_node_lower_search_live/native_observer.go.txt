@@ -1,0 +1,40 @@
+package node
+
+import (
+    "bytes"
+    "crypto/sha256"
+    "fmt"
+)
+
+// Fresh actual direct calls on one original Node with one explicitly
+// owned copy of the authentic expanded leaf. No private Node field
+// writes are performed by this observer after NewNodeView.
+func RustyGopherLowerSearchWitness(data []byte) string{
+    var out bytes.Buffer
+    owned:=make([]byte,len(data))
+    copy(owned,data)
+    n:=NewNodeView(owned)
+    before:=sha256.Sum256(owned)
+    if len(owned)==0||n.count!=160||n.rawFlags()!=0xf044||n.data==nil||len(n.data)!=cap(n.data){
+        panic("different actual selected expanded prefix leaf")
+    }
+    fmt.Fprintf(&out,"page count=%d flags=%04x data=%t/%d/%d/%x\n",n.count,n.rawFlags(),n.data==nil,len(n.data),cap(n.data),before)
+    targets:=[]struct{label string;key []byte;index uint16;found bool}{
+        {"nil",nil,0,false},{"empty",make([]byte,0),0,false},{"before",[]byte("alpha/0000"),0,false},
+        {"first",[]byte("alpha/0001"),0,true},{"pre-restart",[]byte("alpha/0016"),15,true},
+        {"restart",[]byte("alpha/0017"),16,true},{"interior",[]byte("alpha/0078"),77,true},
+        {"binary-miss",[]byte("alpha/0080\x00"),80,false},{"restart-2",[]byte("alpha/0081"),80,true},
+        {"near-end",[]byte("alpha/0159"),158,true},{"last",[]byte("alpha/0160"),159,true},
+        {"after",[]byte("alpha/0161"),160,false},{"other-prefix",[]byte("beta/0000"),160,false},{"high-byte",[]byte{255},160,false},
+    }
+    for _,target:=range targets{
+        idx,found,err:=n.searchLeafColumnarPrefixV2(target.key)
+        unchanged:=n.data!=nil&&len(n.data)==len(owned)&&cap(n.data)==cap(owned)&&sha256.Sum256(n.data)==before&&bytes.Equal(n.data,data)&& &n.data[0]==&owned[0]
+        if idx!=target.index||found!=target.found||err!=nil||!unchanged{panic("different actual lower leaf search observation")}
+        fmt.Fprintf(&out,"%s key=%t/%d/%x result=%d/%t/%t cache=%t/%d/%d/%d/%d/%d/%d/%d unchanged=%t\n",
+            target.label,target.key==nil,len(target.key),target.key,idx,found,err==nil,n.leafColPrefixMetaValid,n.leafColPrefixMetaCount,
+            n.leafColPrefixValDirStart,n.leafColPrefixFlagsStart,n.leafColPrefixPrefixStart,n.leafColPrefixRevisionStart,
+            n.leafColPrefixHeaderEnd,n.leafColPrefixKeysBlobBase,unchanged)
+    }
+    return out.String()
+}
