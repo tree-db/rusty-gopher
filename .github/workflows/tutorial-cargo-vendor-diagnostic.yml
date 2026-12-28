@@ -1,0 +1,88 @@
+name: Diagnose exact pinned tutorial Cargo vendor differences
+on:
+  pull_request:
+    types: [opened, synchronize]
+    paths:
+      - '.github/workflows/tutorial-cargo-vendor-diagnostic.yml'
+permissions:
+  contents: read
+jobs:
+  vendor-diagnostic:
+    name: Diagnostic / pinned vendor archive differences
+    if: github.head_ref == 'dot/tutorial-cargo-vendor-diagnostic-e26f39c1' && github.base_ref == 'frozen/tutorial-cargo-vendor-diagnostic-e26f39c1'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/toolchain
+      - name: Observe exact public archive and vendor member differences
+        run: |
+          python3 -IB - <<'PY'
+          import json
+          import os
+          from pathlib import Path
+          import runpy
+          import tempfile
+          
+          repo = Path.cwd().resolve(strict=True)
+          authority = runpy.run_path(str(repo / "tooling/ci/approved_cargo_graphs.py"))
+          # Same immutable approved Cargo literal, lock, public registry
+          # archives and existing pre-stage route. No cache is granted
+          # or retained, and no original/generated program is executed.
+          with tempfile.TemporaryDirectory(prefix="vendor-diagnostic-", dir=os.environ["RUNNER_TEMP"]) as scratch:
+              cache = Path(scratch).resolve(strict=True) / "cache"
+              try:
+                  authority["prepare_cache"](repo, cache)
+              except authority["CargoGraphError"] as error:
+                  print("strict pre-stage refusal:", str(error), flush=True)
+                  if str(error) != "vendor files differ from pinned archive: cfg-if-1.0.4":
+                      raise
+              else:
+                  raise AssertionError("expected prior exact vendor-file mismatch did not recur")
+              authority["approved_pair"](repo)
+              require = authority["require"]
+              vendor = authority["actual_directory"](cache / "vendor")
+              archives = authority["actual_directory"](cache / "archives")
+              names = {f"{name}-{version}" for name, (version, _) in authority["CRATES"].items()}
+              require({p.name for p in vendor.iterdir()} == names, "different exact pinned vendor roster")
+              require({p.name for p in archives.iterdir()} == {name + ".crate" for name in names},
+                      "different exact pinned archive roster")
+              mismatches = 0
+              for name, (version, checksum) in sorted(authority["CRATES"].items()):
+                  package = f"{name}-{version}"
+                  archive = archives / (package + ".crate")
+                  actual_archive = authority["sha"](authority["exact_bytes"](archive))
+                  require(actual_archive == checksum, "different actual approved public archive")
+                  directory = authority["actual_directory"](vendor / package)
+                  checksums = authority["unique_json"](authority["exact_bytes"](directory / ".cargo-checksum.json"))
+                  require(set(checksums) == {"files", "package"} and checksums["package"] == checksum,
+                          "different exact vendor checksum declaration")
+                  files = authority["physical_files"](directory)
+                  del files[".cargo-checksum.json"]
+                  require(files == checksums["files"], "different actual vendor-member checksum receipt")
+                  shipped = authority["archive_files"](archive, package)
+                  changes = []
+                  for path in sorted(set(files) | set(shipped)):
+                      a, b = shipped.get(path), files.get(path)
+                      if a == b:
+                          continue
+                      kind = "missing" if b is None else "added" if a is None else "changed"
+                      changes.append({"kind": kind, "path":path, "archive_sha256":a, "vendor_sha256":b})
+                  mismatches += len(changes)
+                  receipt = json.dumps(changes, sort_keys=True, separators=(",", ":")).encode()
+                  # Bounded public relative member names and digests
+                  # only. No member file contents, paths outside a
+                  # crate, or runtime output are exposed.
+                  print(json.dumps({
+                      "package": package, "archive_sha256":actual_archive,
+                      "archive_files":len(shipped), "vendor_files":len(files),
+                      "difference_count":len(changes),
+                      "difference_list_sha256":authority["sha"](receipt),
+                      "differences":changes[:64], "truncated":len(changes)>64,
+                      "pinned_cargo_vendor_filter_source":"083ac5135f967fd9dc906ab057a2315861c7a80d"
+                  }, sort_keys=True), flush=True)
+              require(mismatches > 0, "missing measured vendor difference")
+              print("Diagnostic only; cache not granted, no native or Rust program run.", flush=True)
+          PY
