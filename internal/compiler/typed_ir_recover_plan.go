@@ -27,6 +27,7 @@ type typedIRRecoverLiteral struct{
 }
 type typedIRRecoverPlan struct{
  program *IRProgram
+ combinedInit *typedIRRecoverComposedInit
  sliceIndexes *typedIRRecoverSliceIndexPlan
  literals map[*IRFunction]typedIRRecoverLiteral
  formations,registrations map[typedIRRecoverSite]typedIRRecoverLiteral
@@ -399,6 +400,9 @@ func typedIRRecoverNamedContexts(p *IRProgram,q *typedIRInterfacePlanner,s *type
 // restriction even before the ordinary provider's startup guard lands,
 // and initially refuse explicit local initialization under this route.
 func typedIRRecoverIndexSites(p *IRProgram,q *typedIRInterfacePlanner)(map[typedIRRecoverSite]*typedIRCheckedExternalFunctionSite,bool){
+ return typedIRRecoverIndexSitesWithInit(p,q,nil)
+}
+func typedIRRecoverIndexSitesWithInit(p *IRProgram,q *typedIRInterfacePlanner,combined *typedIRRecoverComposedInit)(map[typedIRRecoverSite]*typedIRCheckedExternalFunctionSite,bool){
  if p==nil||q==nil||q.stock==nil{return nil,false}
  provider:=q.stock.stringIndex
  imported:=false
@@ -407,7 +411,8 @@ func typedIRRecoverIndexSites(p *IRProgram,q *typedIRInterfacePlanner)(map[typed
   for _,dep:=range pkg.Source.Type.Imports(){
    if len(p.Packages)!=2||provider==nil||!provider.sealed||provider.program!=p||provider.bindings!=q.familyBindings||
       provider.origin==nil||provider.origin.Pkg()!=dep||!provider.owns(pkg.Source.Type,dep)||
-      !q.ownsStandardImport(pkg.Source.Type,dep)||len(pkg.InitFuncs)!=0||len(pkg.Source.Info.InitOrder)!=0{return nil,false}
+      !q.ownsStandardImport(pkg.Source.Type,dep)||len(pkg.InitFuncs)!=0{return nil,false}
+   if len(pkg.Source.Info.InitOrder)!=0&&(combined==nil||combined.source!=pkg.Source||combined.dependency!=dep||!combined.matches(p,q)){return nil,false}
    imported=true
   }
  }
@@ -453,10 +458,18 @@ func prepareTypedIRRecoverObserved(p *IRProgram,q *typedIRInterfacePlanner,note 
     q==nil||q.program!=p||q.stock==nil||!q.stock.matches(p,q)||q.familyBindings==nil||q.familyBindings.Program!=p||
     q.inventoryPending||len(p.Packages)<2{return nil}
  stage="exact stock index provider roster"
- indexSites,ok:=typedIRRecoverIndexSites(p,q);if !ok{return nil}
+ indexSites,indexOK:=typedIRRecoverIndexSites(p,q)
  stage="exact slice index/view roster"
- sliceIndexes,ok:=typedIRRecoverSliceIndexes(p);if !ok||sliceIndexes!=nil&&len(indexSites)!=0{return nil}
- s:=&typedIRRecoverPlan{program:p,sliceIndexes:sliceIndexes,literals:map[*IRFunction]typedIRRecoverLiteral{},formations:map[typedIRRecoverSite]typedIRRecoverLiteral{},registrations:map[typedIRRecoverSite]typedIRRecoverLiteral{},literalValues:map[*IRFunction]map[IRValueID]bool{},recoverCalls:map[typedIRRecoverSite]IRInstr{},panicCalls:map[typedIRRecoverSite]IRInstr{},defers:map[typedIRRecoverSite]IRInstr{},nilCalls:map[typedIRRecoverSite]IRInstr{},divisions:map[typedIRRecoverSite]IRInstr{},shifts:map[typedIRRecoverSite]IRInstr{},named:map[*IRFunction]bool{},namedRegistrations:map[typedIRRecoverSite]*IRFunction{},errorProjections:map[*IRFunction]*typedIRRecoverErrorProjection{},errorProjectionSites:map[typedIRRecoverSite]*typedIRRecoverErrorProjection{},interfaceFrames:map[*IRFunction]*typedIRRecoverInterfaceFrame{},interfaceTrapSites:map[typedIRRecoverSite]*typedIRRecoverInterfaceTrap{}}
+ sliceIndexes,sliceOK:=typedIRRecoverSliceIndexes(p)
+ stage="exact composed stock/global descriptor initialization"
+ var combined *typedIRRecoverComposedInit
+ if !indexOK||!sliceOK||sliceIndexes!=nil&&len(indexSites)!=0{
+   combined=typedIRPrepareRecoverComposedInit(p,q);if combined==nil{return nil}
+   indexSites,indexOK=typedIRRecoverIndexSitesWithInit(p,q,combined)
+   sliceIndexes,sliceOK=typedIRRecoverSliceIndexesWithInit(p,combined)
+   if !indexOK||!sliceOK||len(indexSites)==0||sliceIndexes==nil||sliceIndexes.global!=combined.global{return nil}
+ }
+ s:=&typedIRRecoverPlan{program:p,combinedInit:combined,sliceIndexes:sliceIndexes,literals:map[*IRFunction]typedIRRecoverLiteral{},formations:map[typedIRRecoverSite]typedIRRecoverLiteral{},registrations:map[typedIRRecoverSite]typedIRRecoverLiteral{},literalValues:map[*IRFunction]map[IRValueID]bool{},recoverCalls:map[typedIRRecoverSite]IRInstr{},panicCalls:map[typedIRRecoverSite]IRInstr{},defers:map[typedIRRecoverSite]IRInstr{},nilCalls:map[typedIRRecoverSite]IRInstr{},divisions:map[typedIRRecoverSite]IRInstr{},shifts:map[typedIRRecoverSite]IRInstr{},named:map[*IRFunction]bool{},namedRegistrations:map[typedIRRecoverSite]*IRFunction{},errorProjections:map[*IRFunction]*typedIRRecoverErrorProjection{},errorProjectionSites:map[typedIRRecoverSite]*typedIRRecoverErrorProjection{},interfaceFrames:map[*IRFunction]*typedIRRecoverInterfaceFrame{},interfaceTrapSites:map[typedIRRecoverSite]*typedIRRecoverInterfaceTrap{}}
  frames:=map[*IRFunction]*typedIRRecoverFrame{}
  pendingErrorProjections:=map[*IRFunction]*typedIRRecoverErrorProjection{}
  typ:=func(id IRTypeID)types.Type{if id==0||int(id)>=len(p.Types)||p.Types[id].ID!=id{return nil};return p.Types[id].Go}
@@ -855,6 +868,7 @@ func(e irRustEmitter) recoverInstruction(i IRInstr)(string,bool,error){
  bad:=func()(string,bool,error){return "",true,fmt.Errorf("different prepared bounded recover instruction")}
  if s.program!=e.p||e.fn==nil||e.p.Function(e.fn.Symbol)!=e.fn{return bad()}
  k:=s.site(e)
+ if s.combinedInit!=nil&&!s.combinedInit.matches(e.p,e.interfaces){return bad()}
  if s.errorProjectionSites[k]!=nil{
     code,err:=e.recoverErrorObservationInstruction(k,i)
     return code,true,err
