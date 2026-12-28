@@ -1145,7 +1145,9 @@ func emitTypedIRWithInitializedLibrary(p *IRProgram,interfaces *typedIRInterface
                 rt,err:=globalEmitter.rustType(s.Type);if err!=nil{return irUnsupported(s.Span,"%s",err)}
 				z,err:=globalEmitter.zero(s.Type);if err!=nil{return irUnsupported(s.Span,"%s",err)}
 				rootStart:=code.Len()
-				if sharedScalarArrays.root(id){
+				if e.waitGroupOwner().rootID(id){
+                    fmt.Fprintf(&code,"pub static %s: (std::sync::Mutex<i64>,std::sync::Condvar) = (std::sync::Mutex::new(0),std::sync::Condvar::new());\n",e.unqualified(id))
+                }else if sharedScalarArrays.root(id){
 					fmt.Fprintf(&code,"pub static %s: [std::sync::atomic::AtomicI64; %d] = [const { std::sync::atomic::AtomicI64::new(0) }; %d];\n",e.unqualified(id),sharedScalarArrays.globals[id],sharedScalarArrays.globals[id])
 				}else if _,shared:=typedIRProveSharedChannelGlobal(p,id);shared{
 					fmt.Fprintf(&code,"pub static %s: std::sync::OnceLock<%s> = std::sync::OnceLock::new();\n",e.unqualified(id),rt)
