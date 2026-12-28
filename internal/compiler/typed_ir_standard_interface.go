@@ -634,6 +634,78 @@ func(d *typedIRFmtDomain) directSprintPack(call IRInstr)error{
 }
 
 
+// A direct value-record constructor is a separate structural
+// source/physical receipt. It selects no formatter or dynamic method
+// body. The caller must independently verify each sampled scalar
+// producer in lexical order and then its existing dynamic domain.
+type typedIRCheckedScalarRecordConstructorField struct{
+    source ast.Expr
+    value IRValueID
+}
+
+// Eligibility is a property of the original checked source type, not
+// the outcome of a physical proof. Outside the bounded flat scalar
+// record receipt, preserve only the previous ordinary formatter
+// admission. An eligible source type can never fall back after a
+// failed field/source/IR proof.
+func typedIRScalarRecordConstructorType(t types.Type)*types.Struct{
+    if t==nil{return nil}
+    named,ok:=types.Unalias(t).(*types.Named)
+    if !ok||named.Obj()==nil{return nil}
+    record,ok:=named.Underlying().(*types.Struct)
+    if !ok||record.NumFields()>64{return nil}
+    for j:=0;j<record.NumFields();j++{
+        field:=record.Field(j);basic,ok:=types.Unalias(field.Type()).(*types.Basic)
+        if !ok||field.Embedded()||field.Name()=="_"||basic.Kind()==types.Uintptr||
+            basic.Info()&types.IsUntyped!=0||basic.Info()&(types.IsBoolean|types.IsInteger|types.IsString)==0{return nil}
+    }
+    return record
+}
+
+func typedIRCheckedScalarRecordConstructor(p *IRProgram,f *IRFunction,info *types.Info,literal *ast.CompositeLit,op IRInstr,id IRValueID)([]typedIRCheckedScalarRecordConstructorField,bool){
+    fail:=func()([]typedIRCheckedScalarRecordConstructorField,bool){return nil,false}
+    if p==nil||f==nil||info==nil||literal==nil||id==0||int(id)>=len(f.Values)||
+        op.Op!=IRComposite||op.Span!=p.SpanNode(literal)||op.Type!=f.Values[id].Type||
+        f.Values[id].ID!=id||f.Values[id].Span!=op.Span||len(op.Results)!=1||op.Results[0]!=id||
+        op.Symbol!=0||op.Callee!=0||op.Instance!=0||op.Closure!=0||op.Receiver!=IRReceiverNone||op.DeclaringReceiver!=0||
+        len(op.FieldPath)!=0||len(op.Places)!=0||op.Spread||op.Ellipsis||op.Token!=token.ILLEGAL||
+        op.Constant!=nil||op.Index!=0||op.BoundMask!=0||len(op.SelectCases)!=0||op.SelectDefault||
+        len(op.Inputs)!=len(literal.Elts)||len(op.CompositeKeys)!=len(literal.Elts)||len(literal.Elts)>64{return fail()}
+    actual,e:=irInterfaceValueType(p,f,id)
+    if e!=nil||actual==nil||!types.Identical(info.TypeOf(literal),actual){return fail()}
+    record:=typedIRScalarRecordConstructorType(actual)
+    if record==nil{return fail()}
+    seenFields:=map[int]bool{};seenValues:=map[IRValueID]bool{}
+    fields:=make([]typedIRCheckedScalarRecordConstructorField,0,len(literal.Elts))
+    for position,element:=range literal.Elts{
+        ordinal,expr:=position,element
+        if pair,ok:=element.(*ast.KeyValueExpr);ok{
+            key,ok:=ast.Unparen(pair.Key).(*ast.Ident);if !ok{return fail()}
+            selected,ok:=info.Uses[key].(*types.Var);if !ok||!selected.IsField(){return fail()}
+            ordinal=-1
+            for j:=0;j<record.NumFields();j++{
+                field:=record.Field(j)
+                if field==selected||field.Origin()==selected.Origin(){
+                    if ordinal>=0{return fail()};ordinal=j
+                }
+            }
+            expr=pair.Value
+        }
+        if ordinal<0||ordinal>=record.NumFields()||seenFields[ordinal]||
+            len(op.CompositeKeys[position])!=1||op.CompositeKeys[position][0]!=ordinal{return fail()}
+        input:=op.Inputs[position]
+        if input==0||int(input)>=len(f.Values)||seenValues[input]{return fail()}
+        selected:=record.Field(ordinal).Type()
+        physical,e:=irInterfaceValueType(p,f,input)
+        tv,ok:=info.Types[ast.Unparen(expr)]
+        if e!=nil||!types.Identical(physical,selected)||!ok||tv.Type==nil||
+            (!types.Identical(tv.Type,selected)&&(tv.Value==nil||!types.AssignableTo(tv.Type,selected))){return fail()}
+        seenFields[ordinal]=true;seenValues[input]=true
+        fields=append(fields,typedIRCheckedScalarRecordConstructorField{source:expr,value:input})
+    }
+    return fields,true
+}
+
 // Direct nonspread Sprintln keeps its exact original argument source,
 // sampled value and private box order. The current direct receipt is
 // deliberately same-block; it grants no new CFG or forwarded-pack proof.
@@ -673,6 +745,82 @@ func(d *typedIRFmtDomain) directSprintlnPack(call IRInstr,source *ast.CallExpr)e
         return ok&&basic.Info()&(types.IsBoolean|types.IsInteger|types.IsFloat|types.IsComplex|types.IsString)!=0
     }
     commit:=func(row int)bool{if row<=lastSource{return false};lastSource=row;return true}
+    // Source-disjoint effects in one actual physical block preserve
+    // their original relative order. This is deliberately not a
+    // cross-block reaching-definition or general effect proof: the
+    // ordinary CFG/IR verifier remains responsible for those cases.
+    sourceEffects:=map[IRSpan]bool{}
+    sourceAssignments:=map[IRSpan]*ast.AssignStmt{}
+    if f.Body!=nil{ast.Inspect(f.Body,func(n ast.Node)bool{
+        if n==nil{return false}
+        if _,nested:=n.(*ast.FuncLit);nested{return false}
+        switch n.(type){
+        case *ast.CallExpr,*ast.AssignStmt,*ast.ValueSpec,*ast.IncDecStmt,*ast.DeferStmt,*ast.GoStmt:
+            span:=p.SpanNode(n)
+            if span.File==f.File&&span.End>span.Start{
+                sourceEffects[span]=true
+                if assign,ok:=n.(*ast.AssignStmt);ok&&(assign.Tok==token.ASSIGN||assign.Tok==token.DEFINE){
+                    sourceAssignments[span]=assign
+                }
+            }
+        }
+        return true
+    })}
+    sourceOrder:=func(at point,span IRSpan,selectEffect func(IRInstr)bool)bool{
+        if at.block==0||int(at.block)>=len(f.Blocks)||f.Blocks[at.block].ID!=at.block||
+            at.row<0||at.row>=len(f.Blocks[at.block].Instrs)||span.File!=f.File||span.End<=span.Start{return false}
+        for j,other:=range f.Blocks[at.block].Instrs{
+            if j==at.row||other.Span.File!=span.File||!sourceEffects[other.Span]||!selectEffect(other){continue}
+            if other.Span.End<=span.Start&&j>at.row||span.End<=other.Span.Start&&j<at.row{return false}
+        }
+        return true
+    }
+    // Ordinary simultaneous assignment stages all RHS values before
+    // any write. An enclosing assignment's Store span overlaps the
+    // source sample, so the disjoint-span rule alone cannot establish
+    // this particular order. Rejoin only a checked ordinary assignment
+    // whose RHS actually contains the selected scalar descendant.
+    sampleBeforeEnclosingStores:=func(at point,span IRSpan)bool{
+        if at.block==0||int(at.block)>=len(f.Blocks)||f.Blocks[at.block].ID!=at.block||
+            at.row<0||at.row>=len(f.Blocks[at.block].Instrs){return false}
+        for j,other:=range f.Blocks[at.block].Instrs{
+            if j>=at.row||other.Op!=IRStore{continue}
+            assign:=sourceAssignments[other.Span]
+            if assign==nil{continue}
+            for _,rhs:=range assign.Rhs{
+                extent:=p.SpanNode(rhs)
+                if extent.File==span.File&&extent.Start<=span.Start&&span.End<=extent.End{return false}
+            }
+        }
+        return true
+    }
+    // Keep the same source-disjoint, same-block restriction for observed
+    // ordinary mutation/call effects. These are barriers to a global or
+    // escaped scalar read or a nested generated call, not permission to
+    // lower the operation or an inference about arbitrary aliases.
+    sourceEffectBarrier:=func(other IRInstr)bool{
+        switch other.Op{
+        case IRCall,IRCallInterface,IRStore,IRDelete,IRClear,IRCopy,IRAppend,IRDefer,
+            IRGo,IRGoMethod,IRGoClosure,IRGoIndirect:
+            return true
+        }
+        return false
+    }
+    scalarLoadOrder:=func(id IRValueID,op IRInstr)bool{
+        if len(op.Places)!=1||op.Places[0]==0||int(op.Places[0])>=len(f.Places){return false}
+        slot:=f.Places[op.Places[0]].Symbol
+        if slot==0||int(slot)>=len(p.Symbols){return false}
+        shared:=p.Symbols[slot].Global||d.escaped[slot]
+        return sourceOrder(defs[id],op.Span,func(other IRInstr)bool{
+            if shared&&sourceEffectBarrier(other){return true}
+            if other.Op!=IRStore||len(other.Places)!=1||other.Places[0]==0||int(other.Places[0])>=len(f.Places){return false}
+            target:=f.Places[other.Places[0]]
+            return target.Kind==IRPlaceSymbol&&target.Symbol==slot&&target.Parent==0&&target.Base==0&&target.Index==0&&len(target.Field)==0
+        })
+    }
+    nestedCallOrder:=func(at point,op IRInstr)bool{
+        return sourceOrder(at,op.Span,sourceEffectBarrier)
+    }
     variableSource:=func(ident *ast.Ident,id IRValueID,op IRInstr)bool{
         variable,ok:=pkg.Info.Uses[ident].(*types.Var)
         if !ok||variable.Pkg()!=pkg.Type||op.Op!=IRLoad||len(op.Inputs)!=0||len(op.Places)!=1||op.Symbol!=0||
@@ -706,6 +854,7 @@ func(d *typedIRFmtDomain) directSprintlnPack(call IRInstr,source *ast.CallExpr)e
             at.block!=before.block||at.row>=before.row||len(op.Results)!=1||op.Results[0]!=id||
             f.Values[id].ID!=id||f.Values[id].Span!=op.Span{return false}
         span:=p.SpanNode(expr)
+        if !sampleBeforeEnclosingStores(at,span){return false}
         if tv.Value!=nil{
             // The actual lowerer may place a pure assignment
             // conversion after other source samples. Rejoin its own
@@ -730,7 +879,7 @@ func(d *typedIRFmtDomain) directSprintlnPack(call IRInstr,source *ast.CallExpr)e
         if op.Span!=span||!types.Identical(tv.Type,physical){return false}
         switch x:=expr.(type){
         case *ast.Ident:
-            return variableSource(x,id,op)&&commit(at.row)
+            return variableSource(x,id,op)&&scalarLoadOrder(id,op)&&commit(at.row)
         case *ast.UnaryExpr:
             if x.Op==token.AND||x.Op==token.ARROW||!plainScalar(op,id,IRUnary,x.Op,1){return false}
             return proveScalar(x.X,op.Inputs[0],at,op,depth+1)&&commit(at.row)
@@ -741,6 +890,22 @@ func(d *typedIRFmtDomain) directSprintlnPack(call IRInstr,source *ast.CallExpr)e
             if x.Ellipsis.IsValid(){return false}
             if pkg.Info.Types[x.Fun].IsType(){
                 if len(x.Args)!=1||!plainScalar(op,id,IRConvert,0,1){return false}
+                return proveScalar(x.Args[0],op.Inputs[0],at,op,depth+1)&&commit(at.row)
+            }
+            // The canonical builtin len on a runtime predeclared
+            // string is an ordinary eager scalar producer, not a
+            // generated callable or a new aggregate/capacity domain.
+            if callee,ok:=ast.Unparen(x.Fun).(*ast.Ident);ok&&pkg.Info.Uses[callee]==types.Universe.Lookup("len"){
+                if len(x.Args)!=1||!types.Identical(tv.Type,types.Typ[types.Int])||
+                    !types.Identical(physical,types.Typ[types.Int])||
+                    !types.Identical(pkg.Info.TypeOf(ast.Unparen(x.Args[0])),types.Typ[types.String])||
+                    op.Symbol==0||int(op.Symbol)>=len(p.Symbols){return false}
+                row:=p.Symbols[op.Symbol]
+                if row.ID!=op.Symbol||row.Kind!=IRSymbolBuiltin||row.Object!=types.Universe.Lookup("len"){return false}
+                shape:=op;shape.Symbol=0
+                if !plainScalar(shape,id,IRLen,0,1){return false}
+                operand,e:=irInterfaceValueType(p,f,op.Inputs[0])
+                if e!=nil||!types.Identical(operand,types.Typ[types.String]){return false}
                 return proveScalar(x.Args[0],op.Inputs[0],at,op,depth+1)&&commit(at.row)
             }
             ref,ok:=d.q.familyBindings.Graph.Resolve(f.Instance,x.Fun)
@@ -763,7 +928,7 @@ func(d *typedIRFmtDomain) directSprintlnPack(call IRInstr,source *ast.CallExpr)e
                 if e!=nil||!types.Identical(actual,ref.Signature.Params().At(j).Type())||
                     !proveScalar(child,op.Inputs[j],at,op,depth+1){return false}
             }
-            return commit(at.row)
+            return nestedCallOrder(at,op)&&commit(at.row)
         }
         return false
     }
@@ -792,6 +957,21 @@ func(d *typedIRFmtDomain) directSprintlnPack(call IRInstr,source *ast.CallExpr)e
         if scalar(physicalType){
             if !proveScalar(source.Args[j],sample,point{consumer.block,firstBox},box,0){
                 return fmt.Errorf("different exact fmt.Sprintln scalar source producer")
+            }
+        }else if literal,ok:=arg.(*ast.CompositeLit);ok{
+            if typedIRScalarRecordConstructorType(goType)!=nil{
+                fields,ok:=typedIRCheckedScalarRecordConstructor(p,f,pkg.Info,literal,actual,sample)
+                if !ok{return fmt.Errorf("different exact fmt.Sprintln direct scalar record constructor")}
+                for _,field:=range fields{
+                    if !proveScalar(field.source,field.value,a,actual,0){return fmt.Errorf("different exact fmt.Sprintln scalar record field producer")}
+                }
+                if !commit(a.row){return fmt.Errorf("different exact fmt.Sprintln scalar record sample order")}
+            }else{
+                // Preserve the prior ordinary formatter route for
+                // source types outside this checked scalar-record
+                // eligibility (including float-containing records).
+                // No new constructor or dynamic-domain authority.
+                lastSource=a.row
             }
         }else{
             if ident,ok:=arg.(*ast.Ident);ok&&!variableSource(ident,sample,actual){return fmt.Errorf("different exact fmt.Sprintln variable slot")}
