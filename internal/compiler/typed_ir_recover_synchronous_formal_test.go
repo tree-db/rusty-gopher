@@ -64,6 +64,8 @@ func TestTypedIRRecoverSynchronousFormalAdjacentRefusals(t *testing.T){
   {"global-callback-store",strings.Replace(strings.Replace(original,"package main","package main\nvar outside int",1),"n++","n++;outside++",1)},
   {"opaque-callback-storage",strings.Replace(original,"n++","n++;var boxed any=n;_ = boxed",1)},
   {"reentered-transfer",strings.Replace(original,`helper(func(){n++},"first","safe")`,`for i:=0;i<2;i++{helper(func(){n++},"first","safe")}`,1)},
+  {"recursive-entry",strings.Replace(original," println(n,m)"," if n<0{main()};println(n,m)",1)},
+  {"entry-reference",strings.Replace(original," println(n,m)"," _=main;println(n,m)",1)},
  }
  for _,tc:=range cases{t.Run(tc.name,func(t *testing.T){
   p:=readableStraightActualSource(t,tc.source)
@@ -75,4 +77,49 @@ func TestTypedIRRecoverSynchronousFormalAdjacentRefusals(t *testing.T){
   if e==nil||out!=nil{t.Fatal("adjacent legal source acquired finite synchronous formal receipt")}
   t.Logf("actual ordinary verified adjacent source refused: %v",e)
  })}
+}
+
+// Both source/physical invocation boundaries must be independently
+// rejoined even when ordinary typed verification still accepts copies.
+func TestTypedIRRecoverSynchronousEntryAndImmediateTransfer(t *testing.T){
+ typedIRErrorsJoinRequireOrdinaryProfile(t,false)
+ p:=readableStraightActualSource(t,typedIRRecoverSynchronousNeutralSource)
+ q,stock,e:=typedIRErrorsJoinPrepareOrdinary(p)
+ if e!=nil||q==nil||stock==nil||!stock.matches(p,q)||verifyTypedIR(p)!=nil{t.Fatal("actual checked entry control source",e)}
+ helper:=readableStraightActualFunction(t,p,"helper")
+ prove:=func()(*typedIRRecoverSynchronousFormalReceipt,error){return prepareTypedIRRecoverSynchronousFormalTargets(p,q.familyBindings,helper)}
+ if out,e:=prove();out==nil||e!=nil{t.Fatal("actual original once-only transfer source",e)}
+ entry:=p.Function(p.Entry);if entry==nil||entry.Package==0||int(entry.Package)>=len(p.Packages){t.Fatal("missing actual entry package")}
+ pkg:=&p.Packages[entry.Package]
+ old:=pkg.InitFuncs
+ pkg.InitFuncs=append(append([]IRSymbolID(nil),old...),p.Entry)
+ ordinary:=verifyTypedIR(p);out,bad:=prove();pkg.InitFuncs=old
+ if ordinary!=nil||out!=nil||bad==nil||!strings.Contains(bad.Error(),"entry in package initializer roster"){t.Fatal("copied verifier-valid initializer roster admitted entry",ordinary,bad)}
+ if out,e:=prove();verifyTypedIR(p)!=nil||out==nil||e!=nil{t.Fatal("restored actual entry transfer receipt",e)}
+ // The actual recursive entry source must reach the receipt; an
+ // unrelated ordinary preparation error is not this source proof.
+ recursive:=strings.Replace(typedIRRecoverSynchronousNeutralSource," println(n,m)"," if n<0{main()};println(n,m)",1)
+ p=readableStraightActualSource(t,recursive)
+ q,stock,e=typedIRErrorsJoinPrepareOrdinary(p)
+ if e!=nil||q==nil||stock==nil||!stock.matches(p,q)||verifyTypedIR(p)!=nil{t.Fatal("actual legal recursive entry source",e)}
+ helper=readableStraightActualFunction(t,p,"helper")
+ if out,e:=prove();out!=nil||e==nil||!strings.Contains(e.Error(),"other checked entry source reference"){t.Fatal("recursive entry acquired once-only source receipt",e)}
+ // A distinct legal source defer has identical argument/span custody;
+ // changing only the opcode must not grant immediate transfer.
+ deferred:=strings.Replace(typedIRRecoverSynchronousNeutralSource,`helper(func(){n++},"first","safe")`,`defer helper(func(){n++},"first","safe")`,1)
+ p=readableStraightActualSource(t,deferred)
+ q,stock,e=typedIRErrorsJoinPrepareOrdinary(p)
+ if e!=nil||q==nil||stock==nil||!stock.matches(p,q)||verifyTypedIR(p)!=nil{t.Fatal("actual legal deferred transfer source",e)}
+ helper=readableStraightActualFunction(t,p,"helper");entry=p.Function(p.Entry)
+ var copied *IRInstr
+ for _,block:=range entry.Blocks[1:]{for j,op:=range block.Instrs{
+  if op.Op==IRDefer&&op.Symbol==helper.Symbol{if copied!=nil{t.Fatal("duplicate actual deferred helper source")};copied=&entry.Blocks[block.ID].Instrs[j]}
+ }}
+ if copied==nil{t.Fatal("missing actual direct deferred helper transfer")}
+ if out,e:=prove();out!=nil||e==nil{t.Fatal("actual deferred transfer acquired source receipt")}
+ oldOp:=*copied;copied.Op=IRCall
+ ordinary=verifyTypedIR(p);out,bad=prove();*copied=oldOp
+ if ordinary!=nil||out!=nil||bad==nil||!strings.Contains(bad.Error(),"checked immediate caller expression statement"){t.Fatal("copied verifier-valid defer-to-call source authority",ordinary,bad)}
+ if verifyTypedIR(p)!=nil{t.Fatal("restored actual deferred source IR")}
+ if out,e:=prove();out!=nil||e==nil{t.Fatal("restored deferred transfer acquired synchronous receipt")}
 }

@@ -147,6 +147,24 @@ func prepareTypedIRRecoverSynchronousFormalTargets(p *IRProgram,b *typedIRInstan
  if !typedIRStaticCallableFamilyBody(b,helper)||helper.Receiver!=0||helper.Closure!=0||helper.InitOwner||
     helper.Decl==nil||helper.Decl.Type==nil||helper.Decl.Type.TypeParams!=nil||len(helper.Results)!=0||len(helper.Captures)!=0||
     helper.ManualAdapter!=0||helper.localResource!=nil||helper.RangeDeferOwner!=0{return fail("exact receiverless helper")}
+ entry:=p.Function(p.Entry)
+ if entry==nil||entry.Symbol!=p.Entry||entry.Entry==0||entry.InitOwner||entry.Closure!=0||entry.Decl==nil||entry.Decl.Name==nil||
+    p.Entry==0||int(p.Entry)>=len(p.Symbols){return fail("canonical ordinary entry source")}
+ entryOwner:=p.SourcePackage(entry.Package)
+ entryObject,ok:=p.Symbols[entry.Symbol].Object.(*types.Func)
+ if !ok||entryObject==nil||entryObject.Origin()!=entryObject||entryOwner==nil||entryOwner.Type==nil||entryOwner.Info==nil||
+    entryObject.Pkg()!=entryOwner.Type||entryObject.Parent()!=entryOwner.Type.Scope()||
+    entryOwner.Info.Defs[entry.Decl.Name]!=entryObject{return fail("canonical ordinary entry identity")}
+ // A once-only helper transfer is relative to the single ordinary
+ // command entry. No source call/func value alias or initializer
+ // roster can make that entry callable as another physical frame.
+ entryRef:=func(id IRSymbolID)bool{return id==entry.Symbol||id!=0&&int(id)<len(p.Symbols)&&p.Symbols[id].Object==entryObject}
+ for _,pkg:=range p.Packages[1:]{
+  if pkg.Source==nil||pkg.Source.Info==nil{return fail("complete actual entry source reference roster")}
+  for _,object:=range pkg.Source.Info.Uses{if object==entryObject{return fail("other checked entry source reference")}}
+  if entryRef(pkg.InitFunction){return fail("entry in package initializer roster")}
+  for _,id:=range pkg.InitFuncs{if entryRef(id){return fail("entry in package initializer roster")}}
+ }
  source:=p.SourcePackage(helper.Package)
  if source==nil||source.Info==nil||source.Type==nil||helper.Decl.Name==nil{return fail("missing checked helper owner")}
  info:=source.Info
@@ -197,6 +215,7 @@ func prepareTypedIRRecoverSynchronousFormalTargets(p *IRProgram,b *typedIRInstan
    switch op.Op{case IRGo,IRGoMethod,IRGoClosure,IRGoIndirect:return fail("worker outside synchronous receipt")}
    if op.Symbol!=0{
     if int(op.Symbol)>=len(p.Symbols)||p.Symbols[op.Symbol].ID!=op.Symbol{return fail("actual physical symbol")}
+    if entryRef(op.Symbol){return fail("other physical entry reference")}
     if p.Symbols[op.Symbol].Kind==IRSymbolFunc{refs[op.Symbol]=append(refs[op.Symbol],typedIRRecoverSynchronousPoint{typedIRRecoverSite{f,block.ID,j},op})}
    }
   }}
@@ -274,6 +293,17 @@ func prepareTypedIRRecoverSynchronousFormalTargets(p *IRProgram,b *typedIRInstan
   e,_,_,ok:=typedIRWorkerLocalSource(b,owner,op.Span,func(e ast.Expr)bool{_,yes:=e.(*ast.CallExpr);return yes})
   if !ok{return fail("unique actual caller source")}
   actual:=e.(*ast.CallExpr)
+  // In particular a deferred source call has the same CallExpr span
+  // and callable samples; changing the physical opcode must not make
+  // it an immediate transfer.
+  parents:=parentNodes(owner.Body)
+  var expression ast.Expr=actual
+  for depth:=0;depth<16;depth++{
+   par,ok:=parents[expression].(*ast.ParenExpr);if !ok{break}
+   if par.X!=expression{return fail("different exact caller source expression")};expression=par
+  }
+  statement,ok:=parents[expression].(*ast.ExprStmt)
+  if !ok||statement.X!=expression{return fail("checked immediate caller expression statement")}
   use,ok:=ast.Unparen(actual.Fun).(*ast.Ident)
   if !ok||info.Uses[use]!=origin||seenSource[use]||actual.Ellipsis.IsValid()||
      len(actual.Args)!=len(helper.Params)||len(op.Inputs)!=len(actual.Args){return fail("actual checked helper reference and argument count")}
