@@ -234,9 +234,9 @@ func (d *typedIRFmtDomain) immutableRangeInterfaceField(v IRValueID,op IRInstr) 
     }
     // The actual value binding must dominate the selected load. No
     // path may reach the binding block without the successful row edge.
-    reachable:=func(skipFrom,skipTo,skipBlock IRBlockID)map[IRBlockID]bool{
+    reachable:=func(start []IRBlockID,skipFrom,skipTo,skipBlock IRBlockID)map[IRBlockID]bool{
         seen:=map[IRBlockID]bool{}
-        pending:=[]IRBlockID{f.Entry}
+        pending:=append([]IRBlockID(nil),start...)
         for len(pending)>0{
             at:=pending[len(pending)-1];pending=pending[:len(pending)-1]
             if at==skipBlock||at==0||int(at)>=len(f.Blocks)||seen[at]{continue}
@@ -245,9 +245,18 @@ func (d *typedIRFmtDomain) immutableRangeInterfaceField(v IRValueID,op IRInstr) 
         }
         return seen
     }
-    all:=reachable(0,0,0)
-    withoutTrue:=reachable(rangeNext.block,binding.block,0)
-    withoutBinding:=reachable(0,0,binding.block)
+    entry:=[]IRBlockID{f.Entry}
+    all:=reachable(entry,0,0,0)
+    withoutTrue:=reachable(entry,rangeNext.block,binding.block,0)
+    withoutBinding:=reachable(entry,0,0,binding.block)
+    // Entry-rooted dominance alone only establishes the first visit.
+    // Every reachable predecessor of each binding must be the matching
+    // successful step edge, and initialization must never be revisited.
+    if rangeInit.block==rangeNext.block||rangeInit.block==binding.block||!all[rangeInit.block]||!all[rangeNext.block]{return refuse("different actual range initialization/step roles")}
+    for _,block:=range f.Blocks[1:]{if all[block.ID]{for j,target:=range block.Term.Targets{if target==binding.block&&
+        (block.ID!=rangeNext.block||j!=0){return refuse("range binding has a reachable non-step predecessor")}
+    }}}
+    if reachable(f.Blocks[rangeInit.block].Term.Targets,0,0,0)[rangeInit.block]{return refuse("range initializer lies on a reachable cycle")}
     if !all[binding.block]||withoutTrue[binding.block]||!all[load.block]||withoutBinding[load.block]||
         (load.block==binding.block&&load.row<=binding.row){return refuse("successful range binding does not dominate the field")}
     for _,at:=range physicalKeyUses{
@@ -264,6 +273,12 @@ func (d *typedIRFmtDomain) immutableRangeInterfaceField(v IRValueID,op IRInstr) 
         return point.block!=0&&point.block==after.block&&point.row<after.row&&point.op.Op==kind&&
             point.op.Span==span&&len(point.op.Results)==1&&point.op.Results[0]==result&&proof.uses[result]==1&&
             same(point.op.Type,t)&&valueType(owner,result,t)&&(kind==IRLoad||len(point.op.Places)==0)&&point.op.Symbol==0&&point.op.Callee==0&&point.op.Instance==0&&point.op.Closure==0
+    }
+    // Go constants are independently checked by kind as well as value.
+    // constant.Compare panics for incompatible kinds even if IR type
+    // metadata is unchanged, so both scalar paths use one safe predicate.
+    constantEqual:=func(actual,want constant.Value)bool{
+        return actual!=nil&&want!=nil&&actual.Kind()==want.Kind()&&constant.Compare(actual,token.EQL,want)
     }
     ordered:=func(i IRInstr,n int)bool{
         if len(i.Inputs)!=n||len(i.CompositeKeys)!=n{return false}
@@ -292,8 +307,7 @@ func (d *typedIRFmtDomain) immutableRangeInterfaceField(v IRValueID,op IRInstr) 
             if tv.Value!=nil{
                 basic,ok:=actual.(*types.Basic)
                 if !ok||basic.Info()&(types.IsBoolean|types.IsInteger|types.IsString|types.IsFloat)==0{return refuse("initializer is not a predeclared scalar")}
-                if !direct(concrete,box,IRConst,tv.Type,p.SpanNode(ast.Unparen(expr)),from)||concrete.op.Constant==nil||
-                    !constant.Compare(concrete.op.Constant,token.EQL,tv.Value){return refuse("different checked scalar constant producer")}
+                if !direct(concrete,box,IRConst,tv.Type,p.SpanNode(ast.Unparen(expr)),from)||!constantEqual(concrete.op.Constant,tv.Value){return refuse("different checked scalar constant producer")}
             }else{
                 // These are concrete already-evaluated Go values. Their
                 // dynamic box identity is independent of the contents of
@@ -327,7 +341,7 @@ func (d *typedIRFmtDomain) immutableRangeInterfaceField(v IRValueID,op IRInstr) 
                             producer.op.Symbol!=0||producer.op.Callee!=0||len(producer.op.Inputs)!=0||!same(producer.op.Type,checked){return refuse("different checked comparison operand samples")}
                         constantFact:=info.Types[node].Value
                         if constantFact!=nil{
-                            if producer.op.Op!=IRConst||len(producer.op.Places)!=0||producer.op.Constant==nil||!constant.Compare(producer.op.Constant,token.EQL,constantFact){return refuse("different exact checked comparison literal")}
+                            if producer.op.Op!=IRConst||len(producer.op.Places)!=0||!constantEqual(producer.op.Constant,constantFact){return refuse("different exact checked comparison literal")}
                         }else{
                             ident,ok:=node.(*ast.Ident);if !ok||producer.op.Op!=IRLoad||len(producer.op.Places)!=1{return refuse("unproved checked comparison sampled source")}
                             variable,ok:=info.Uses[ident].(*types.Var)

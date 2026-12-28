@@ -81,8 +81,83 @@ func TestTypedIRFmtRangeConcreteInitializedProducerDomain(t *testing.T){
         comparisonConstant.Constant=constant.MakeInt64(12)
         if e=verifyTypedIR(p);e!=nil{t.Fatal("same-type comparison payload edit must remain ordinary valid",e)}
         if e=proof.immutableRangeInterfaceField(field,proof.defs[field]);e==nil||!strings.Contains(e.Error(),"exact checked comparison literal"){t.Fatal("different same-type comparison payload accepted",e)}
+        comparisonConstant.Constant=constant.MakeString("not an integer")
+        if e=verifyTypedIR(p);e!=nil{t.Fatal("same-type incompatible comparison payload must remain ordinary valid",e)}
+        if e=proof.immutableRangeInterfaceField(field,proof.defs[field]);e==nil||!strings.Contains(e.Error(),"exact checked comparison literal"){t.Fatal("incompatible comparison payload not safely refused",e)}
         comparisonConstant.Constant=prior
         if e=verifyTypedIR(p);e!=nil{t.Fatal("restored comparison typed graph",e)}
         if e=proof.immutableRangeInterfaceField(field,proof.defs[field]);e!=nil{t.Fatal("restored exact bool comparison proof",e)}
     })}
+}
+
+
+// Exact new distinct copied CFG/constant controls. The ordinary IR
+// verifier checks SSA dominance but does not itself rejoin loop source
+// semantics or constant payload kind to the original initializer.
+func TestTypedIRFmtRangeFreshStepAndKindSafeInitializer(t *testing.T){
+    typedIRErrorsJoinRequireOrdinaryProfile(t,false)
+    const source=`package main
+import "fmt"
+type Row struct{ A,B any }
+var catalog=[]Row{{17,true},{23,false}}
+func main(){for index,row:=range catalog{fmt.Printf("%d:%v|%v\n",index,row.A,row.B)}}
+`
+    p:=readableStraightActualSource(t,source)
+    q,stock,e:=typedIRErrorsJoinPrepareOrdinary(p)
+    if e!=nil||q==nil||stock==nil||!stock.matches(p,q){t.Fatal("different exact new ordinary range source",e)}
+    if e=emitTypedIR(p,q);e!=nil{t.Fatal("fresh checked range/initializer source refused",e)}
+    f:=readableStraightActualFunction(t,p,"main")
+    var init,step,binding,back IRBlockID
+    var chosen IRValueID
+    for _,b:=range f.Blocks[1:]{for _,op:=range b.Instrs{
+        switch op.Op{
+        case IRRangeInit:if init!=0{t.Fatal("duplicate actual initializer")};init=b.ID
+        case IRRangeNext:
+            if step!=0||b.Term.Kind!=IRBranch||len(b.Term.Targets)!=2{t.Fatal("different actual range step branch")}
+            step=b.ID;binding=b.Term.Targets[0]
+        case IRLoad:
+            if len(op.Places)==1&&len(op.Results)==1{
+                place:=f.Places[op.Places[0]]
+                if place.Kind==IRPlaceField&&len(place.Field)==1&&place.Field[0]==0{
+                    if chosen!=0{t.Fatal("duplicate actual selected interface field load")};chosen=op.Results[0]
+                }
+            }
+        }
+    }}
+    if init==0||step==0||binding==0||chosen==0||init==step||step==binding{t.Fatal("different actual fresh range roles")}
+    for _,b:=range f.Blocks[1:]{
+        if b.ID!=init&&b.Term.Kind==IRJump&&len(b.Term.Targets)==1&&b.Term.Targets[0]==step{
+            if back!=0{t.Fatal("duplicate actual loop backedge")};back=b.ID
+        }
+    }
+    if back==0{t.Fatal("different original actual range continuation")}
+    proof,e:=q.nativeFmtDomainCensus(f);if e!=nil{t.Fatal(e)}
+    proof.plan=&typedIRStdCallPlan{kind:typedIRStdPrintf}
+    check:=func()error{return proof.immutableRangeInterfaceField(chosen,proof.defs[chosen])}
+    if e=check();e!=nil{t.Fatal("actual original range proof refused",e)}
+    for _,tc:=range []struct{target IRBlockID;reason string}{{binding,"non-step predecessor"},{init,"initializer lies on a reachable cycle"}}{
+        f.Blocks[back].Term.Targets[0]=tc.target
+        if e=verifyTypedIR(p);e!=nil{t.Fatal("copied range backedge retarget must remain ordinary valid",e)}
+        if e=check();e==nil||!strings.Contains(e.Error(),tc.reason){t.Fatal("changed range iteration chronology retained authority",tc.reason,e)}
+        f.Blocks[back].Term.Targets[0]=step
+        if e=verifyTypedIR(p);e!=nil{t.Fatal("restored actual range graph invalid",e)}
+        if e=check();e!=nil{t.Fatal("restored actual range proof refused",e)}
+    }
+    var scalar *IRInstr
+    for _,owner:=range p.Functions{if owner.InitOwner{
+        for _,b:=range owner.Blocks[1:]{for j,op:=range b.Instrs{
+            if op.Op==IRConst&&op.Constant!=nil&&op.Constant.Kind()==constant.Int&&op.Constant.ExactString()=="17"{
+                if scalar!=nil{t.Fatal("duplicate actual direct scalar initializer")}
+                scalar=&owner.Blocks[b.ID].Instrs[j]
+            }
+        }}
+    }}
+    if scalar==nil{t.Fatal("missing actual directly boxed scalar initializer")}
+    previous:=scalar.Constant
+    scalar.Constant=constant.MakeString("not an integer")
+    if e=verifyTypedIR(p);e!=nil{t.Fatal("copied incompatible scalar payload must remain ordinary valid",e)}
+    if e=check();e==nil||!strings.Contains(e.Error(),"different checked scalar constant producer"){t.Fatal("incompatible directly boxed scalar payload not safely refused",e)}
+    scalar.Constant=previous
+    if e=verifyTypedIR(p);e!=nil{t.Fatal("restored original scalar initializer invalid",e)}
+    if e=check();e!=nil{t.Fatal("restored exact scalar proof refused",e)}
 }
