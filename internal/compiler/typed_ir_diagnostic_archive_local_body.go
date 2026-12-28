@@ -103,6 +103,7 @@ type typedIRArchiveLocalFragmentObservation struct{
     MethodReceipt *typedIRFocusedLocalMethodFragmentReceipt `json:"method_receipt,omitempty"`
     SearchMethodReceipt *typedIRFocusedLocalSearchMethodFragmentReceipt `json:"search_method_receipt,omitempty"`
     PrimitiveReadReceipt *typedIRFocusedLocalPrimitiveReadReceipt `json:"primitive_read_receipt,omitempty"`
+    ScalarGetterReceipt *typedIRFocusedLocalScalarGetterReceipt `json:"scalar_getter_receipt,omitempty"`
     MutationMethodReceipt *typedIRFocusedLocalMutationMethodFragmentReceipt `json:"mutation_method_receipt,omitempty"`
     FormalMutationMethodReceipt *typedIRFocusedLocalFormalMutationMethodFragmentReceipt `json:"formal_mutation_method_receipt,omitempty"`
     EndianAppendReceipt *typedIRFocusedLocalEndianAppendFragmentReceipt `json:"endian_append_receipt,omitempty"`
@@ -1179,7 +1180,11 @@ func typedIRArchiveDiagnosticLocalBodySelected(l *typedIRLoader,rows map[string]
             }
         }else if methodOwner!=nil{
             if len(out.Calls)==0{
-                out.Fragment=typedIRObserveFocusedLocalMethodFragment(l,entries,p,bindings,frame,root,scope,out,budget)
+                if getter:=typedIRFocusedScalarGetterSource(root,focus);getter!=nil{
+                    out.Fragment=typedIRObserveFocusedScalarGetterFragment(l,entries,p,bindings,frame,root,scope,out,focus,budget,getter)
+                }else{
+                    out.Fragment=typedIRObserveFocusedLocalMethodFragment(l,entries,p,bindings,frame,root,scope,out,budget)
+                }
             }else{
                 out.Fragment=typedIRObserveFocusedLocalSearchMethodFragment(l,entries,p,bindings,frame,root,scope,out,fragmentProfile,budget)
             }
