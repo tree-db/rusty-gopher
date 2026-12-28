@@ -15,9 +15,9 @@ func TestTypedIRFmtCheckedPointerLocalAcrossControl(t *testing.T){
     const source=`package main
 import "fmt"
 type Note struct{ N int }
-func(p *Note) String()string{if p.N!=0{return "changed"};return "note"}
-func(p *Note) Touch(n int){p.N=n}
-func(p *Note) Other(n int){p.N=-n}
+func(p *Note) String()string{return "note"}
+func(p *Note) Touch(n int){p.N=n;println(p.N)}
+func(p *Note) Other(n int){p.N=-n;println(p.N)}
 func main(){
     stop:=false
     if stop{return}
@@ -162,7 +162,7 @@ func main(){
     reject("reachable uninitialized bypass",func(){f.Blocks[returnBlock].Term=changed},func(){f.Blocks[returnBlock].Term=original})
     // Native and Go-free Rust debug/release only after the real checked
     // original neutral source and emitter succeeded, never the old app.
-    typedIRNumericProductionParityExactStreams(t,"example.test/pointer-local-control",source,"changed\nchanged\nchanged\n","")
+    typedIRNumericProductionParityExactStreams(t,"example.test/pointer-local-control",source,"note\nnote\nnote\n","-1\n7\n1\n2\n")
 }
 
 func TestTypedIRFmtCheckedPointerLocalAdjacentRefusals(t *testing.T){
