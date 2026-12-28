@@ -903,7 +903,7 @@ func Run() (exit int) {
 	}()
 	if len(os.Args)>1&&os.Args[1]=="diagnose-rust"{return runTypedIRDiagnoseRust(os.Args[2:])}
 	if len(os.Args) < 2 || os.Args[1] != "translate" {
-		fmt.Fprintln(os.Stderr, "usage: go2rust translate --source GO_MODULE --out NEW_DIRECTORY [--backend legacy|typed-ir] [--package ./relative/package | --entry-file ./relative/command.go] [--tests include|omit|unit|named-unit|unit-examples|examples|stock-external-unit] [--test-file NAME_test.go] [--example-root ExampleName] [--stock-external-root TestName] [--omit-unit-root TestName] [--omit-example-root ExampleName] [--test-fixtures DIR] [--bench-replay N] [--stdlib-calls] [--manual-adapters MANIFEST] [--manual-maintain [--manual-previous DIR] [--manual-previous-ledger-sha256 SHA] [--manual-candidate ID] [--manual-dependency-review]] [--diagnostics NEW_JSON [--diagnostic-scope reachable|selected] [--archive-source-module-limit 24|32 [--archive-admission-census-only [--archive-admission-focus DECLARATION_ID [--archive-admission-local-body [--archive-admission-local-fragment [--archive-admission-local-fragment-append-profile go1.26.3-linux-amd64-v1-heap]] | --archive-admission-focus-cuts-only | --archive-admission-focus-cut-local-ir [--archive-admission-focus-cut-fragment]]]]]] [--rust-source-map] [--source-dispositions MANIFEST] [--manual-local-resources MANIFEST] [--external-manual-adapters MANIFEST] [--manual-dependency-capsules MANIFEST --native-init-evidence RECEIPT] [--initialized-library-export NAME | --initialized-library-byte-snapshot-export NAME | --initialized-library-byte-input-export NAME | --initialized-library-byte-error-export NAME (repeat; typed-ir ordinary library) | --initialized-library-resource-factory NAME --initialized-library-resource-method NAME | --initialized-library-resource-byte-input-method NAME | --initialized-library-resource-byte-error-method NAME (repeat method selections)] [--postprocess fix|check|fmt|none]")
+		fmt.Fprintln(os.Stderr, "usage: go2rust translate --source GO_MODULE --out NEW_DIRECTORY [--backend legacy|typed-ir] [--package ./relative/package | --entry-file ./relative/command.go] [--tests include|omit|unit|named-unit|unit-examples|examples|stock-external-unit] [--test-file NAME_test.go] [--example-root ExampleName] [--stock-external-root TestName] [--omit-unit-root TestName] [--omit-example-root ExampleName] [--test-fixtures DIR] [--bench-replay N] [--stdlib-calls] [--manual-adapters MANIFEST] [--manual-maintain [--manual-previous DIR] [--manual-previous-ledger-sha256 SHA] [--manual-candidate ID] [--manual-dependency-review]] [--diagnostics NEW_JSON [--diagnostic-scope reachable|selected] [--archive-source-module-limit 24|32 [--archive-admission-census-only [--archive-admission-focus DECLARATION_ID [--archive-admission-local-body [--archive-admission-local-fragment [--archive-admission-local-fragment-append-profile go1.26.3-linux-amd64-v1-heap]] | --archive-admission-focus-cuts-only [--archive-admission-focus-closure BYTE_OFFSET] | --archive-admission-focus-cut-local-ir [--archive-admission-focus-cut-fragment]]]]]] [--rust-source-map] [--source-dispositions MANIFEST] [--manual-local-resources MANIFEST] [--external-manual-adapters MANIFEST] [--manual-dependency-capsules MANIFEST --native-init-evidence RECEIPT] [--initialized-library-export NAME | --initialized-library-byte-snapshot-export NAME | --initialized-library-byte-input-export NAME | --initialized-library-byte-error-export NAME (repeat; typed-ir ordinary library) | --initialized-library-resource-factory NAME --initialized-library-resource-method NAME | --initialized-library-resource-byte-input-method NAME | --initialized-library-resource-byte-error-method NAME (repeat method selections)] [--postprocess fix|check|fmt|none]")
 		fmt.Fprintln(os.Stderr,"       go2rust diagnose-rust --generated PROJECT --report NEW_JSON [--expected-source-map-sha256 SHA256]")
 		return 2
 	}
@@ -1010,6 +1010,7 @@ func Run() (exit int) {
 	archiveAdmissionCensusOnly := f.Bool("archive-admission-census-only",false,"omit optional checked-source call, reference and startup graphs in expanded selected archive diagnostics")
 	archiveAdmissionFocus := f.String("archive-admission-focus","","bounded checked-source direct call census rooted at an exact stable declaration ID")
 	archiveAdmissionFocusCutsOnly := f.Bool("archive-admission-focus-cuts-only",false,"check only the actual root source body and immediate call-cut signatures")
+	archiveAdmissionFocusClosure := f.String("archive-admission-focus-closure","","exact checked lexical FuncLit source byte offset, only with source cuts-only reporting")
 	archiveAdmissionFocusCutFragment := f.Bool("archive-admission-focus-cut-fragment",false,"render a verified private root using a checked cut trait and projected records; no application or cut implementation")
 	archiveAdmissionFocusCutLocalIR := f.Bool("archive-admission-focus-cut-local-ir",false,"lower and verify only the actual root with explicit unexpanded checked cut signatures; no startup or emission")
 	archiveAdmissionLocalBody := f.Bool("archive-admission-local-body",false,"verify one focused ordinary checked source body in disposable local typed IR without startup or emission")
@@ -1073,7 +1074,7 @@ func Run() (exit int) {
 	dependencyReviewSpecified:=false
 	capsulesSpecified,nativeEvidenceSpecified := false,false
 	diagnosticSpecified,diagnosticScopeSpecified := false,false
-	archiveSourceLimitSpecified,archiveFocusSpecified,archiveFragmentAppendSpecified:=false,false,false
+	archiveSourceLimitSpecified,archiveFocusSpecified,archiveFragmentAppendSpecified,archiveFocusClosureSpecified:=false,false,false,false
 	selectedSourceSpecified,ordinaryResourceSpecified:=false,false
 	f.Visit(func(option *flag.Flag){
 		if option.Name=="manual-adapters"{manualSpecified=true}
@@ -1086,6 +1087,7 @@ func Run() (exit int) {
 		if option.Name=="diagnostic-scope"{diagnosticScopeSpecified=true}
 		if option.Name=="archive-source-module-limit"{archiveSourceLimitSpecified=true}
 		if option.Name=="archive-admission-focus"{archiveFocusSpecified=true}
+		if option.Name=="archive-admission-focus-closure"{archiveFocusClosureSpecified=true}
 		if option.Name=="archive-admission-local-fragment-append-profile"{archiveFragmentAppendSpecified=true}
 		if option.Name=="source-dispositions"{selectedSourceSpecified=true}
 		if option.Name=="manual-local-resources"{ordinaryResourceSpecified=true}
@@ -1093,6 +1095,7 @@ func Run() (exit int) {
 		if option.Name=="manual-dependency-capsules"{capsulesSpecified=true}
 		if option.Name=="native-init-evidence"{nativeEvidenceSpecified=true}
 	})
+	if archiveFocusClosureSpecified{if _,ok:=typedIRArchiveLiteralOffset(*archiveAdmissionFocusClosure);!ok||!*archiveAdmissionFocusCutsOnly||*archiveAdmissionFocusCutLocalIR||*archiveAdmissionFocusCutFragment{fail("typed-ir-source","archive focused literal requires exact nonnegative source offset and cuts-only reporting")}}
 	if *archiveAdmissionFocusCutFragment&&!*archiveAdmissionFocusCutLocalIR{fail("typed-ir-source","archive root cut fragment requires exact private root IR")}
 	if (*archiveAdmissionFocusCutsOnly||*archiveAdmissionFocusCutLocalIR)&&(!archiveFocusSpecified||*archiveAdmissionLocalBody||*archiveAdmissionLocalFragment||(*archiveAdmissionFocusCutsOnly&&*archiveAdmissionFocusCutLocalIR)){fail("typed-ir-source","archive root cuts require an exact focus without local body diagnostics and one cut mode")}
 	if *archiveAdmissionLocalBody&&!archiveFocusSpecified{fail("typed-ir-source","archive-admission-local-body requires an exact focused declaration ID")}
@@ -1152,7 +1155,7 @@ func Run() (exit int) {
 		readableModules := *layout == "readable-modules" || *layout == "readable"
 		f.Visit(func(option *flag.Flag) {
 			switch option.Name {
-			case "source", "out", "package", "tests", "postprocess", "backend", "append-profile", "manual-adapters", "manual-maintain", "manual-previous", "manual-previous-ledger-sha256", "manual-candidate", "manual-dependency-review", "diagnostics", "diagnostic-scope", "archive-source-module-limit", "archive-admission-census-only", "archive-admission-focus", "archive-admission-local-body", "archive-admission-local-fragment", "archive-admission-local-fragment-append-profile", "archive-admission-focus-cuts-only", "archive-admission-focus-cut-local-ir", "archive-admission-focus-cut-fragment", "rust-source-map", "source-dispositions", "manual-local-resources", "external-manual-adapters", "manual-dependency-capsules", "native-init-evidence":
+			case "source", "out", "package", "tests", "postprocess", "backend", "append-profile", "manual-adapters", "manual-maintain", "manual-previous", "manual-previous-ledger-sha256", "manual-candidate", "manual-dependency-review", "diagnostics", "diagnostic-scope", "archive-source-module-limit", "archive-admission-census-only", "archive-admission-focus", "archive-admission-local-body", "archive-admission-local-fragment", "archive-admission-local-fragment-append-profile", "archive-admission-focus-cuts-only", "archive-admission-focus-closure", "archive-admission-focus-cut-local-ir", "archive-admission-focus-cut-fragment", "rust-source-map", "source-dispositions", "manual-local-resources", "external-manual-adapters", "manual-dependency-capsules", "native-init-evidence":
 			case "rust-layout":
 				if !readableLocals&&!readableModules { fail("typed-ir", "typed-ir --rust-layout must be readable (combined), readable-locals or readable-modules when explicitly supplied") }
 			default: fail("typed-ir", "legacy-only option --"+option.Name+" is not available on this backend")
@@ -1160,7 +1163,7 @@ func Run() (exit int) {
 		})
 		return runTypedIRWithOrdinaryResourcesLayout(*src,*selector,*out,*mode,*appendProfile,*tests,*externalManualAdapters,*dependencyCapsules,*nativeInitEvidence,
 			typedIRMaintenanceOptions{Enabled:*manualMaintain,Previous:*manualPrevious,Candidate:*manualCandidate,PreviousLedgerSHA256:*manualPreviousLedgerSHA,DependencyReview:*manualDependencyReview},
-			typedIRDiagnosticOptions{Path:*diagnosticReport,Scope:*diagnosticScope,ArchiveModuleLimit:typedIRArchiveModuleLimit(*archiveSourceModuleLimit),ArchiveCensusOnly:*archiveAdmissionCensusOnly,ArchiveFocus:*archiveAdmissionFocus,ArchiveLocalBody:*archiveAdmissionLocalBody,ArchiveLocalFragment:*archiveAdmissionLocalFragment,ArchiveLocalFragmentAppendProfile:*archiveAdmissionLocalFragmentAppendProfile,ArchiveFocusCutsOnly:*archiveAdmissionFocusCutsOnly,ArchiveFocusCutLocalIR:*archiveAdmissionFocusCutLocalIR,ArchiveFocusCutFragment:*archiveAdmissionFocusCutFragment},*rustSourceMap,*selectedSourceDispositions,*ordinaryLocalResources,readableLocals,readableModules,*manualAdapters)
+			typedIRDiagnosticOptions{Path:*diagnosticReport,Scope:*diagnosticScope,ArchiveModuleLimit:typedIRArchiveModuleLimit(*archiveSourceModuleLimit),ArchiveCensusOnly:*archiveAdmissionCensusOnly,ArchiveFocus:*archiveAdmissionFocus,ArchiveLocalBody:*archiveAdmissionLocalBody,ArchiveLocalFragment:*archiveAdmissionLocalFragment,ArchiveLocalFragmentAppendProfile:*archiveAdmissionLocalFragmentAppendProfile,ArchiveFocusCutsOnly:*archiveAdmissionFocusCutsOnly,ArchiveFocusClosure:*archiveAdmissionFocusClosure,ArchiveFocusCutLocalIR:*archiveAdmissionFocusCutLocalIR,ArchiveFocusCutFragment:*archiveAdmissionFocusCutFragment},*rustSourceMap,*selectedSourceDispositions,*ordinaryLocalResources,readableLocals,readableModules,*manualAdapters)
 	}
 	if *backend != "legacy" { fail("backend", "expected legacy or typed-ir") }
 	if entryFile != "" {

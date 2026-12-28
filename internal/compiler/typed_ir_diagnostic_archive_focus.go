@@ -36,6 +36,9 @@ type typedIRArchiveDiagnosticFocusedCalls struct {
     Complete bool `json:"complete_direct_static_census"`
     RootCutsOnly bool `json:"root_cuts_only,omitempty"`
     CompleteRootCutCensus bool `json:"complete_root_cut_census,omitempty"`
+    SelectedLiteralOffset string `json:"selected_literal_offset,omitempty"`
+    CompleteSelectedLiteralCutCensus bool `json:"complete_selected_literal_cut_census,omitempty"`
+    SelectedLiteral *typedIRArchiveLiteralCaptureReport `json:"selected_literal,omitempty"`
     CutDeclarations []typedIRArchiveDiagnosticSourceDeclaration `json:"cut_declarations,omitempty"`
     Failure string `json:"failure,omitempty"`
     Bodies []typedIRArchiveDiagnosticSourceDeclaration `json:"bodies"`
@@ -90,9 +93,10 @@ func typedIRArchiveDiagnosticFocusCalls(l *typedIRLoader,rows map[string]typedIR
     cutsOnly,cutIR,cutFragment:=route.RootCutsOnly||route.RootCutLocalIR,route.RootCutLocalIR,route.RootCutFragment
     makeReport:=func()*typedIRArchiveDiagnosticFocusedCalls{
         return &typedIRArchiveDiagnosticFocusedCalls{Schema:"go2rust-archive-diagnostic-focused-source-calls/v1",
-            Root:root,Status:"incomplete",LocalBodyRequested:localBody,LocalFragmentRequested:fragment,RootCutLocalIRRequested:cutIR,RootCutFragmentRequested:cutFragment,RootCutsOnly:cutsOnly,Bodies:[]typedIRArchiveDiagnosticSourceDeclaration{},Sites:[]typedIRArchiveDiagnosticFocusedCall{}}
+            Root:root,Status:"incomplete",SelectedLiteralOffset:route.ClosureOffset,LocalBodyRequested:localBody,LocalFragmentRequested:fragment,RootCutLocalIRRequested:cutIR,RootCutFragmentRequested:cutFragment,RootCutsOnly:cutsOnly,Bodies:[]typedIRArchiveDiagnosticSourceDeclaration{},Sites:[]typedIRArchiveDiagnosticFocusedCall{}}
     }
     out=makeReport()
+    var checkedLiteral *typedIRArchiveLiteralCaptureReport
     budget:=&typedIRArchiveFocusBudget{}
     copyBudget:=func(r *typedIRArchiveDiagnosticFocusedCalls){
         r.HashBytes=budget.hashBytes;r.TypeDisplayBudgetBytes=budget.typeBytes;r.ReceiptBudgetBytes=budget.receiptBytes
@@ -103,12 +107,21 @@ func typedIRArchiveDiagnosticFocusCalls(l *typedIRLoader,rows map[string]typedIR
     fail:=func(status,reason string)*typedIRArchiveDiagnosticFocusedCalls{
         r:=makeReport();r.Status=status;r.Failure=reason
         r.IndexedOwners=out.IndexedOwners;r.IndexedDeclarations=out.IndexedDeclarations;r.VisitedNodes=out.VisitedNodes
+        // The independently verified literal source/capture receipt is not a
+        // partial cut graph and survives a later bounded owner-index refusal.
+        r.SelectedLiteral=checkedLiteral
         copyBudget(r)
         return r
     }
     defer func(){if recover()!=nil{out=fail("incomplete","independent focused checked-source census interrupted")}}()
     if len(routes)>1{return fail("incomplete","multiple private focus routes")}
     if route.RootCutsOnly&&route.RootCutLocalIR{return fail("incomplete","multiple root cut report modes")}
+    literalOffset:=-1
+    if route.ClosureOffset!=""{
+        n,ok:=typedIRArchiveLiteralOffset(route.ClosureOffset)
+        if !ok||!route.RootCutsOnly||cutIR||cutFragment||localBody||fragment{return fail("incomplete","selected literal requires exact cuts-only source mode")}
+        literalOffset=n
+    }
     if route.AppendProfile!=""&&(!localBody||!fragment){return fail("incomplete","private append profile requires local fragment")}
     if cutFragment&&!cutIR{return fail("incomplete","private root cut fragment requires actual local IR")}
     if cutsOnly&&(localBody||fragment||route.AppendProfile!=""){return fail("incomplete","root cuts-only keeps local body diagnostics disabled")}
@@ -206,8 +219,17 @@ func typedIRArchiveDiagnosticFocusCalls(l *typedIRLoader,rows map[string]typedIR
         }
         var stack []ast.Node
         closureDepth:=0
+        var walkRoot ast.Node=current.decl.Body
+        if literalOffset>=0{
+            if current!=start||checkedLiteral!=nil{return fail("incomplete","multiple selected literal roots")}
+            lit,receipt,e:=typedIRArchiveSelectedLiteralCapture(l,current,literalOffset,budget,&out.VisitedNodes)
+            if e!=nil{return fail("incomplete",e.Error())}
+            checkedLiteral=receipt;out.SelectedLiteral=receipt
+            walkRoot=lit;closureDepth=len(receipt.SelectedPath)-1
+        }
+        initialDepth:=closureDepth
         problem:=""
-        ast.Inspect(current.decl.Body,func(n ast.Node)bool{
+        ast.Inspect(walkRoot,func(n ast.Node)bool{
             if n==nil{
                 if len(stack)==0{problem="different actual focused body ancestry";return false}
                 if _,ok:=stack[len(stack)-1].(*ast.FuncLit);ok{closureDepth--}
@@ -305,14 +327,16 @@ func typedIRArchiveDiagnosticFocusCalls(l *typedIRLoader,rows map[string]typedIR
             return true
         })
         if problem!=""{return fail("incomplete",problem)}
-        if len(stack)!=0||closureDepth!=0{return fail("incomplete","incomplete actual focused body ancestry")}
+        if len(stack)!=0||closureDepth!=initialDepth{return fail("incomplete","incomplete actual focused body ancestry")}
     }
     if cutsOnly{
         if len(out.Bodies)!=1{return fail("incomplete","root cut census expanded another body")}
         for _,row:=range cutRows{out.CutDeclarations=append(out.CutDeclarations,row)}
         sort.Slice(out.CutDeclarations,func(i,j int)bool{return out.CutDeclarations[i].ID<out.CutDeclarations[j].ID})
-        out.Status="complete_root_cut_census"
-        out.CompleteRootCutCensus=true
+        if literalOffset>=0{
+            if checkedLiteral==nil{return fail("incomplete","missing selected lexical source receipt")}
+            out.Status="complete_selected_literal_cut_census";out.CompleteSelectedLiteralCutCensus=true
+        }else{out.Status="complete_root_cut_census";out.CompleteRootCutCensus=true}
         if cutIR{out.RootCutLocalIR=typedIRArchiveDiagnosticRootCutLocalIR(l,entries,physical,start,idx,out,cutRefs,budget,cutFragment)}
         copyBudget(out)
         return out
