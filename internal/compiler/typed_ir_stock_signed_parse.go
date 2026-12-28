@@ -11,9 +11,10 @@ type typedIRSignedParseKind uint8
 const(
     typedIRSignedParseAtoi typedIRSignedParseKind=iota+1
     typedIRSignedParseInt
+    typedIRStockScalarParseBool
 )
 
-// Authenticate the two actual canonical package callables independently of
+// Authenticate actual canonical package callables independently of
 // their shared Rust scalar representation and existing NumError carrier.
 func(o *typedIRNumErrorOwner) checkSignedParseDeclarations()error{
     errorType:=types.Universe.Lookup("error").Type()
@@ -25,6 +26,7 @@ func(o *typedIRNumErrorOwner) checkSignedParseDeclarations()error{
     }{
         {"Atoi",&o.atoi,[]types.Type{types.Typ[types.String]},types.Typ[types.Int]},
         {"ParseInt",&o.parseInt,[]types.Type{types.Typ[types.String],types.Typ[types.Int],types.Typ[types.Int]},types.Typ[types.Int64]},
+        {"ParseBool",&o.parseBool,[]types.Type{types.Typ[types.String]},types.Typ[types.Bool]},
     }{
         fn,_:=o.stock.Scope().Lookup(row.name).(*types.Func)
         if fn==nil||fn.Pkg()!=o.stock||fn.Origin()!=fn||
@@ -37,7 +39,7 @@ func(o *typedIRNumErrorOwner) checkSignedParseDeclarations()error{
         }
         *row.slot=fn
     }
-    if o.atoi==o.parseInt||o.atoi==o.parse||o.parseInt==o.parse{
+    if o.atoi==o.parseInt||o.atoi==o.parse||o.parseInt==o.parse||o.parseBool==o.atoi||o.parseBool==o.parseInt||o.parseBool==o.parse{
         return fmt.Errorf("different distinct canonical strconv parse declarations")
     }
     return nil
@@ -48,12 +50,13 @@ func(o *typedIRNumErrorOwner) signedParseKind(fn *types.Func)typedIRSignedParseK
     switch fn{
     case o.atoi:return typedIRSignedParseAtoi
     case o.parseInt:return typedIRSignedParseInt
+    case o.parseBool:return typedIRStockScalarParseBool
     }
     return 0
 }
 
 // Reuse the stock FormatFloat physical producer index/argument-source
-// checker; signed calls independently index only their actual positions.
+// checker; canonical scalar parse calls independently index only their actual positions.
 // No new general formatter or constant-only requirement is inherited.
 type typedIRSignedParseFrame struct{
     arguments *typedIRFormatFloatFrame
@@ -179,6 +182,7 @@ func(o *typedIRNumErrorOwner) checkSignedParse(f *IRFunction,i IRInstr)error{
     arity:=3
     result:=types.Typ[types.Int64]
     if kind==typedIRSignedParseAtoi{arity=1;result=types.Typ[types.Int]}
+    if kind==typedIRStockScalarParseBool{arity=1;result=types.Typ[types.Bool]}
     if kind==0||!typedIRChannelOrdinaryOwnership(p)||!typedIRMathPureOrdinaryCommand(p,o.profile)||p.IntBits!=64||
         p.Function(f.Symbol)!=f||f.Instance==0||
         i.Op!=IRCall||i.Instance==0||i.Callee!=0||i.Receiver!=IRReceiverNone||i.Closure!=0||i.DeclaringReceiver!=0||
