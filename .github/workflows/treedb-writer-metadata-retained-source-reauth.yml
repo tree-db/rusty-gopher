@@ -1,0 +1,118 @@
+name: Retained actual Writer guarded metadata emitted-source reauthentication
+on:
+  pull_request:
+    paths:
+      - '.github/workflows/treedb-writer-metadata-retained-source-reauth.yml'
+      - 'scripts/verify/verify-treedb-writer-metadata-retained-source-reauth.py'
+permissions:
+  contents: read
+  actions: read
+concurrency:
+  group: writer-metadata-retained-source-reauth-${{ github.event.pull_request.number }}
+  cancel-in-progress: false
+jobs:
+  retained-guarded-metadata-source:
+    name: Optional / retained actual Writer guarded metadata emitted-source reauthentication
+    if: ${{ github.head_ref == 'generic/treedb-writer-compact-eligibility-method-metadata-fragment-retained' && github.base_ref == 'dot/writer-metadata-retained-source-base-7b0b4a3f' && github.event.pull_request.head.repo.full_name == github.repository }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          persist-credentials: false
+          fetch-depth: 2
+      - name: Authenticate exact retained verifier lineage and isolated pure additions
+        shell: bash
+        env:
+          EVENT_HEAD: ${{ github.event.pull_request.head.sha }}
+        run: |
+          set -euo pipefail
+          export GIT_NO_REPLACE_OBJECTS=1
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          test "$(git rev-parse HEAD^1)" = '7b0b4a3f421a6f38ee275af9d45fedef9a56eb02'
+          test "$(git rev-parse HEAD^1^{tree})" = '9f1b222b2bda11d95a5fecb9b059aeb3126e988d'
+          test "$(git rev-parse HEAD^2)" = "$EVENT_HEAD"
+          test "$(git rev-parse HEAD^{tree})" = "$(git rev-parse "$EVENT_HEAD^{tree}")"
+          test "$(git diff --name-only --no-renames HEAD^1 HEAD | LC_ALL=C sort)" = "$(printf '%s\n' '.github/workflows/treedb-writer-metadata-retained-source-reauth.yml' 'scripts/verify/verify-treedb-writer-metadata-retained-source-reauth.py' | LC_ALL=C sort)"
+          test "$(git hash-object scripts/verify/verify-treedb-writer-metadata-retained-source-reauth.py)" = 'e43b56b6c28d427bf48199736a9484bf8197ce9b'
+          test "$(git hash-object scripts/verify/qualify-treedb-valuelog-writer-compact-eligibility-method-metadata-fragment.py)" = 'e650f6f51a12d3059562ad98ea5eec7602f76dcd'
+          test "$(git hash-object scripts/verify/qualify-treedb-valuelog-writer-compact-eligibility-method-metadata-ir.py)" = '3a255ae2f57abb8e6c3b126e35b8b5b8250d1d87'
+          test "$(git hash-object scripts/verify/qualify-treedb-valuelog-writer-compact-eligibility-method-local-ir.py)" = 'ac603e148648f29e86769897113b45091ac98c1b'
+          test "$(git hash-object scripts/verify/qualify-treedb-valuelog-summary-decoder-root-cut-source.py)" = 'dcffcdf72ff1ffd09c18cbfa6bb14ff7d26cba01'
+          test "$(git hash-object docs/evidence/treedb-valuelog-leaf-compact-eligibility-2026-12-28/go_memory.rs)" = '9a2453b43cde07f10468294e8a01f75e20b13665'
+          test "$(git hash-object docs/evidence/treedb-valuelog-writer-summary-trailer-2026-12-28/go_callable.rs)" = 'eb70fa53d8757686ca6398009ed34cc52bdaedf8'
+          test -z "$(git status --porcelain=v1 --untracked-files=all)"
+      - name: Retrieve only the exact failed source witness diagnostic ZIP
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          zip="$RUNNER_TEMP/writer-guarded-metadata-retained.zip"
+          test ! -e "$zip"
+          curl --fail --silent --show-error --location --max-time 180 \
+            -H "Authorization: Bearer $GH_TOKEN" -H 'Accept: application/vnd.github+json' \
+            'https://api.github.com/repos/tree-db/rusty-gopher/actions/artifacts/18064550458/zip' -o "$zip"
+          test "$(wc -c < "$zip")" = 1450979
+          test "$(sha256sum "$zip" | cut -d ' ' -f 1)" = 'a27cb685fc1bc027773eab4aabb9a4d7aa3dc2aa40a43394d46ec5af1bfefeec'
+      - uses: ./.github/actions/toolchain
+      - name: Check out only exact original pinned source bytes, not an executable
+        uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          repository: tree-db/treedb
+          ref: '2981ed978647a4c197912596e2581eec663cd9fd'
+          persist-credentials: false
+          fetch-depth: 1
+          submodules: false
+          lfs: false
+          path: original-writer-metadata-retained-source
+      - name: Reauthenticate complete retained emitted bytes, no original compiler or program
+        shell: bash
+        env:
+          GOENV: 'off'
+          GOWORK: 'off'
+          GOFLAGS: ''
+          GOTOOLCHAIN: local
+          GOTELEMETRY: 'off'
+          GOPROXY: 'off'
+          GOSUMDB: 'off'
+        run: |
+          set -euo pipefail
+          # Read the exact SDK source only; no Go build or compile.
+          test "$(go env GOVERSION)" = 'go1.26.3'
+          sdk="$(realpath "$(go env GOROOT)")"
+          proof="$RUNNER_TEMP/writer-guarded-metadata-retained-proof"
+          test ! -e "$proof"
+          python3 -IB scripts/verify/verify-treedb-writer-metadata-retained-source-reauth.py \
+            --artifact "$(realpath "$RUNNER_TEMP/writer-guarded-metadata-retained.zip")" \
+            --original-source "$(realpath original-writer-metadata-retained-source)" \
+            --sdk-root "$sdk" --out "$proof"
+          test -f "$proof/RESULT.json"
+          python3 -IB - "$proof" <<'PY'
+          import hashlib,json,sys
+          from pathlib import Path
+          root=Path(sys.argv[1]);r=json.loads((root/"RESULT.json").read_bytes())
+          def require(ok):
+              if not ok: raise SystemExit("different exact verified retained metadata source result")
+          require(r["outcome"]=="retained_actual_fragment_verified" and r["historical_strict_refusal_reproduced"] is True)
+          require(r["canonical_params_omitted"] is True and r["actual_local_ir_independently_verified"] is True and r["actual_emitted_fragment_independently_verified"] is True)
+          require(all(r[k] is False for k in ("compiler_executed","native_executed","rust_executed","database_executed","raw_zip_preserved")))
+          for key,count in (("source_controls",3),("copied_physical_controls",4),("copied_emitted_controls",4),("copied_false_abi_controls",3)):
+              require(len(r[key])==count and all(v is True for v in r[key].values()))
+          assets=root/"fragment-assets";pins=r["public_source_bundle"]["files"]
+          require(len(pins)==6 and {x.name for x in assets.iterdir()}==set(pins))
+          for name,pin in pins.items():
+              path=assets/name;data=path.read_bytes()
+              require(path.is_file() and not path.is_symlink() and len(data)==pin["size"] and hashlib.sha256(data).hexdigest()==pin["sha256"])
+          PY
+          git diff --exit-code
+          git diff --cached --exit-code
+      - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f
+        if: always()
+        with:
+          name: retained-actual-writer-guarded-metadata-emitted-source
+          retention-days: 14
+          if-no-files-found: warn
+          path: |
+            ${{ runner.temp }}/writer-guarded-metadata-retained-proof/RESULT.json
+            ${{ runner.temp }}/writer-guarded-metadata-retained-proof/fragment-assets/
