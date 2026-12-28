@@ -26,11 +26,37 @@ def exact_module(path,name,digest):
 def retained_native(lower,diagnostic,archive):
     files=lower.read_zip(archive,DIAGNOSTIC_ARTIFACT)
     require=lower.require;pin=lower.pin
-    require(len(files)==22 and "proof/RESULT.json" in files and "proof/native-original.stdout" in files and
-         "proof/native-original.stderr" in files and not any(x.startswith("rust-live/") or "/rust-" in x for x in files),
+    # The independently measured exact immutable upload contains only
+    # these 22 top-level members. Archive upload strips the common proof
+    # directory; do not infer or normalize alternate path spellings.
+    expected_members={
+        "RESULT.json",
+        "fresh-native-module-cache.status.json",
+        "fresh-native-module-cache.stderr",
+        "fresh-native-module-cache.stdout",
+        "fresh-native-module-custody.json",
+        "fresh-native-profile.status.json",
+        "fresh-native-profile.stderr",
+        "fresh-native-profile.stdout",
+        "frozen-input.json",
+        "native-build.status.json",
+        "native-build.stderr",
+        "native-build.stdout",
+        "native-discovery-source.status.json",
+        "native-discovery-source.stderr",
+        "native-discovery-source.stdout",
+        "native-original-source-snapshot.json",
+        "native-original.status.json",
+        "native-original.stderr",
+        "native-original.stdout",
+        "native-snapshot-selected-source.status.json",
+        "native-snapshot-selected-source.stderr",
+        "native-snapshot-selected-source.stdout",
+    }
+    require(len(expected_members)==22 and set(files)==expected_members,
          "different exact actual native-only diagnostic member roster")
-    result=json.loads(files["proof/RESULT.json"])
-    stdout,stderr=files["proof/native-original.stdout"],files["proof/native-original.stderr"]
+    result=json.loads(files["RESULT.json"])
+    stdout,stderr=files["native-original.stdout"],files["native-original.stderr"]
     require(result["status"]=="native_diagnostic_measured" and result["native_original_attempted"] is True and
          result["native_original_executed"] is True and result["rust_executed"] is False and
          result["old_writer_replayed"] is False and result["old_assertion_stop_not_relabelled"] is True and
