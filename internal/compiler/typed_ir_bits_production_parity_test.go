@@ -228,6 +228,20 @@ func typedIRNumericProductionParityCheckedSourceMode(t *testing.T,module,source 
     // unless the exact pinned source-first entry point is selected.
     translate:=func(){
         t.Helper()
+        if sourceFirst{
+            // The internal typed route raises the same structured
+            // Reject that the public CLI reports as exit 2. Preserve
+            // that actual diagnostic before any application runs.
+            defer func(){
+                if recovered:=recover();recovered!=nil{
+                    if reject,ok:=recovered.(Reject);ok{
+                        t.Fatalf("actual production typed-ir source refusal: code=%q path=%q line=%d column=%d detail=%q",
+                            reject.Code,reject.Path,reject.Line,reject.Column,reject.Detail)
+                    }
+                    panic(recovered)
+                }
+            }()
+        }
         if status:=runTypedIR(fixture,".",generated,"none","","omit");status!=0{t.Fatalf("actual production typed-ir route returned %d",status)}
     }
     if fatal||sourceFirst{translate()}
