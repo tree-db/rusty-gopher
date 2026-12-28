@@ -33,6 +33,8 @@ type typedIRArchiveFocusRootObservationPlan struct {
     formal *types.Var
     formalIndex int
     readOnlyTuple *typedIRArchiveReadOnlyTupleSource
+    readOnlyScalar *typedIRArchiveReadOnlyScalarSource
+    scalarReads map[*ast.SelectorExpr]typedIRRootCutImportedScalarRead
     targets map[*types.Func]*typedIRArchiveFocusDecl // nil only for exact checked opaque SDK target
     calls map[*ast.CallExpr]typedIRArchiveRootObservationCall
     globals map[types.Object]typedIRArchiveRootObservationGlobal
@@ -124,12 +126,18 @@ func typedIRArchiveFocusRootObservationSource(l *typedIRLoader,rows map[string]t
     if l==nil||l.c==nil||l.c.fs==nil||root==nil||budget==nil||focus==nil||
         !focus.RootCutsOnly||!focus.CompleteRootCutCensus||focus.Complete||focus.Status!="complete_root_cut_census"||
         focus.Root!=root.row.ID||len(focus.Bodies)!=1||focus.Bodies[0]!=root.row||len(focus.CutDeclarations)!=len(cutRefs)||
-        len(cutRefs)==0||len(cutRefs)>32||len(focus.Sites)>128||focus.VisitedNodes<=0||focus.VisitedNodes>4096||
+        len(cutRefs)>32||len(focus.Sites)>128||focus.VisitedNodes<=0||focus.VisitedNodes>4096||
         root.row.End-root.row.Start>64<<10{return fail("exact bounded checked root and cut receipt")}
     sig,owner,e:=typedIRArchiveFocusLocalSignature(root)
+    scalarOnly:=len(cutRefs)==0&&e==nil&&owner==nil&&typedIRArchiveReadOnlyScalarSignature(sig)
+    if len(cutRefs)==0&&!scalarOnly{return fail("exact bounded checked root and cut receipt")}
     if e!=nil||sig==nil||owner!=nil||sig.Recv()!=nil||sig.Variadic(){return fail("ordinary checked receiverless root")}
+    if scalarOnly{
+        if len(root.owner.Files)>256{return fail("bounded scalar owner source files")};work:=0
+        for _,file:=range root.owner.Files{for _,decl:=range file.Decls{work++;if g,ok:=decl.(*ast.GenDecl);ok{for _,spec:=range g.Specs{work++;if v,ok:=spec.(*ast.ValueSpec);ok{work+=len(v.Names)}}};if work>16384{return fail("bounded scalar owner declaration work")}}}
+    }
     plan:=&typedIRArchiveFocusRootObservationPlan{root:root,focus:focus,formalIndex:-1,targets:map[*types.Func]*typedIRArchiveFocusDecl{},
-        calls:map[*ast.CallExpr]typedIRArchiveRootObservationCall{},globals:map[types.Object]typedIRArchiveRootObservationGlobal{},locals:map[types.Object]bool{},stockReceivers:map[types.Object]bool{}}
+        calls:map[*ast.CallExpr]typedIRArchiveRootObservationCall{},globals:map[types.Object]typedIRArchiveRootObservationGlobal{},locals:map[types.Object]bool{},stockReceivers:map[types.Object]bool{},scalarReads:map[*ast.SelectorExpr]typedIRRootCutImportedScalarRead{}}
     info:=root.owner.Info
     paramNames:=map[*types.Var]bool{}
     for _,field:=range root.decl.Type.Params.List{for _,name:=range field.Names{
@@ -148,7 +156,7 @@ func typedIRArchiveFocusRootObservationSource(l *typedIRLoader,rows map[string]t
         if _,ok:=named.Underlying().(*types.Struct);!ok{return fail("one checked nominal record pointer formal")}
         plan.formal=v;plan.formalIndex=i
     }
-    if plan.formal==nil&&!typedIRArchiveReadOnlyTupleSignature(sig){return fail("one checked nominal record pointer formal")}
+    if plan.formal==nil&&!scalarOnly&&!typedIRArchiveReadOnlyTupleSignature(sig){return fail("one checked nominal record pointer formal")}
     for i:=0;i<sig.Results().Len();i++{v:=sig.Results().At(i);plan.locals[v]=true}
     checkedTypes:=[]types.Type{sig}
     for _,row:=range focus.CutDeclarations{
@@ -167,6 +175,7 @@ func typedIRArchiveFocusRootObservationSource(l *typedIRLoader,rows map[string]t
         s:=edge.Site;key:=[2]int{s.Start,s.End}
         if s.Owner!=root.row.ID||s.GoFile!=root.row.GoFile||s.GoSHA256!=root.fileSHA||s.Invocation!="call"||
             s.Generic||s.ClosureDepth!=0||s.Start<root.row.Start||s.End<=s.Start||s.End>root.row.End||sites[key].Site.Owner!=""{return fail("exact ordinary root source site")}
+        if scalarOnly&&s.Kind!="conversion"{return fail("zero-cut scalar source permits checked conversions only")}
         switch s.Kind{
         case "direct_method","direct_function":if edge.Boundary!="explicit_root_cut"||cutRefs[s.Target]==nil{return fail("exact checked direct source cut")}
         case "opaque_callable":if edge.Boundary!="opaque_package"||s.Target!=""||entries[s.Package]!=nil{return fail("exact checked opaque package source")}
@@ -181,6 +190,9 @@ func typedIRArchiveFocusRootObservationSource(l *typedIRLoader,rows map[string]t
     matched:=map[[2]int]bool{}
     usedTargets:=map[*types.Func]bool{}
     problem:=""
+    scalarNames:=map[*ast.Ident]*types.Var{}
+    scalarDecls:=map[*types.Var]typedIRRootCutImportedScalarDecl{}
+    var parents map[ast.Node]ast.Node;if scalarOnly{parents=typedIRArchiveRootCutParents(root.decl.Body)}
     ast.Inspect(root.decl.Body,func(n ast.Node)bool{
         if n==nil||problem!=""{return problem==""}
         if expr,ok:=n.(ast.Expr);ok{if tv,exists:=info.Types[expr];exists&&tv.Type!=nil{
@@ -191,6 +203,15 @@ func typedIRArchiveFocusRootObservationSource(l *typedIRLoader,rows map[string]t
             problem="unproved root observation callback or control";return false
         case *ast.UnaryExpr:
             if x.Op==token.AND||x.Op==token.ARROW{problem="unproved root observation address or channel";return false}
+        case *ast.SelectorExpr:
+            if scalarOnly&&info.Selections[x]==nil{
+                if obj,ok:=info.Uses[x.Sel].(*types.Var);ok&&obj.Pkg()!=nil&&obj.Pkg()!=root.owner.Type{
+                    read,e:=typedIRArchiveRootCutScalarReadSource(l,entries,physical,root,x,parents,scalarDecls,budget)
+                    if e!=nil{problem=e.Error();return false}
+                    if len(plan.scalarReads)>=32||plan.scalarReads[x].expr!=nil{problem="bounded unique imported scalar source occurrences";return false}
+                    plan.scalarReads[x]=read;scalarNames[x.Sel]=obj
+                }
+            }
         case *ast.Ident:
             if v,ok:=info.Defs[x].(*types.Var);ok&&x.Name!="_"{
                 if v.IsField()||v.Pkg()!=root.owner.Type||v.Parent()==root.owner.Type.Scope(){problem="different checked local source object";return false}
@@ -247,13 +268,14 @@ func typedIRArchiveFocusRootObservationSource(l *typedIRLoader,rows map[string]t
         if info.Defs[id]!=nil{return true}
         obj:=info.Uses[id]
         if obj==nil{problem="unproved source identifier";return false}
-        if plan.locals[obj]||callNames[id]==obj||stockReceivers[id]==obj{return true}
+        if plan.locals[obj]||callNames[id]==obj||stockReceivers[id]==obj||scalarNames[id]==obj{return true}
         switch o:=obj.(type){
         case *types.TypeName,*types.PkgName:return true
         case *types.Nil:if o==types.Universe.Lookup("nil"){return true}
         case *types.Const:
             if o.Parent()==types.Universe&&types.Universe.Lookup(o.Name())==o{return true}
             if plan.globals[obj].object==obj{return true}
+            if scalarOnly&&len(plan.globals)>=32{problem="bounded scalar constant source roster";return false}
             g,e:=typedIRArchiveRootObservationGlobalSource(l,root,physical,rows,obj,budget)
             if e==nil{plan.globals[obj]=g;return true}
         case *types.Var:
@@ -266,16 +288,20 @@ func typedIRArchiveFocusRootObservationSource(l *typedIRLoader,rows map[string]t
     })
     if problem!=""{return fail(problem)}
     if e:=typedIRArchiveRootCutTypeExtent(checkedTypes);e!=nil{return fail(e.Error())}
-    if plan.formal==nil{
+    if scalarOnly{
+        scalar,err:=typedIRArchiveCheckReadOnlyScalarSource(plan,sig);if err!=nil{return fail(err.Error())};plan.readOnlyScalar=scalar
+    }else if plan.formal==nil{
         tuple,err:=typedIRArchiveCheckReadOnlyTupleSource(plan,sig);if err!=nil{return fail(err.Error())};plan.readOnlyTuple=tuple
     }
     return plan,nil
 }
 
 func(p *typedIRArchiveFocusRootObservationPlan) matchesRoot(root *typedIRArchiveFocusDecl)bool{
-    if p==nil||root==nil||p.root!=root||p.focus==nil||len(p.targets)==0||len(p.calls)==0{return false}
+    if p==nil||root==nil||p.root!=root||p.focus==nil{return false}
+    if p.readOnlyScalar==nil&&(len(p.targets)==0||len(p.calls)==0){return false}
     sig,owner,e:=typedIRArchiveFocusLocalSignature(root)
     if e!=nil||owner!=nil||sig==nil||sig.Recv()!=nil{return false}
+    if p.readOnlyScalar!=nil{return p.readOnlyTuple==nil&&len(p.targets)==0&&p.formal==nil&&p.formalIndex==-1&&p.readOnlyScalar.signature==sig&&typedIRArchiveReadOnlyScalarSignature(sig)&&len(p.scalarReads)>0}
     if p.readOnlyTuple!=nil{return p.formal==nil&&p.formalIndex==-1&&p.readOnlyTuple.signature==sig&&typedIRArchiveReadOnlyTupleSignature(sig)}
     return p.formal!=nil&&p.formalIndex>=0&&p.formalIndex<sig.Params().Len()&&sig.Params().At(p.formalIndex)==p.formal
 }

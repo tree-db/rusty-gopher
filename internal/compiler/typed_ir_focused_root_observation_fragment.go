@@ -468,6 +468,7 @@ func typedIREmitFocusedRootObservationFragment(l *typedIRLoader,rows map[string]
     source *typedIRArchiveFocusRootObservationPlan,focus *typedIRArchiveDiagnosticFocusedCalls,cutRefs map[string]*typedIRArchiveFocusDecl,
     proof *typedIRArchiveRootObservationIRReport,profile *typedIRStockProfile,budget *typedIRArchiveFocusBudget)(*typedIRFocusedRootObservationFragmentReceipt,error){
     fail:=func(reason string)(*typedIRFocusedRootObservationFragmentReceipt,error){return nil,fmt.Errorf("unproved private receiverless root observation fragment: %s",reason)}
+    if source!=nil&&source.readOnlyScalar!=nil{return fail("checked imported scalar read-only roots are private local IR only")}
     if l==nil||p==nil||p.Compiler==nil||l.c!=p.Compiler||b==nil||b.Program!=p||b.Graph==nil||f==nil||source==nil||source.root==nil||
         focus==nil||!focus.RootObservationRequested||!focus.RootObservationFragmentRequested||focus.RootCutLocalIRRequested||focus.RootCutFragmentRequested||
         proof==nil||proof.Status!="local_ir_observed"||proof.Fragment!=nil||proof.StartupExpanded||proof.EmissionAuthority||proof.ProviderAuthority||proof.CutImplementationAuthority||

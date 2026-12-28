@@ -65,6 +65,7 @@ type typedIRArchiveRootObservationIRReport struct{
     RootCallback *typedIRArchiveRootCallbackReceipt `json:"root_callback,omitempty"`
     RootCallbackBroad *typedIRArchiveRootCallbackBroadReceipt `json:"root_callback_broad,omitempty"`
     ReadOnlyTuple *typedIRArchiveReadOnlyTupleReceipt `json:"read_only_tuple,omitempty"`
+    ReadOnlyScalar *typedIRArchiveReadOnlyScalarReceipt `json:"read_only_scalar,omitempty"`
     TypeRows int `json:"type_rows"`
     Blocks int `json:"blocks"`
     Instructions int `json:"instructions"`
@@ -153,8 +154,9 @@ func(s *typedIRArchiveFocusRootObservationPlan) verifiedIR(p *IRProgram,b *typed
         if e=budget.spendReceipt(0,row.Name,display);e!=nil{return fail(e.Error())}
         out.FormalRows=append(out.FormalRows,typedIRArchiveLocalIRFormal{Index:j,Symbol:id,Name:row.Name,Type:display,Span:span})
     }
-    if out.MutableFormal==0&&s.readOnlyTuple==nil{return fail("missing actual mutable formal symbol")}
+    if out.MutableFormal==0&&s.readOnlyTuple==nil&&s.readOnlyScalar==nil{return fail("missing actual mutable formal symbol")}
     if out.MutableFormal!=0&&s.readOnlyTuple!=nil{return fail("read-only tuple unexpectedly has mutable formal authority")}
+    if out.MutableFormal!=0&&s.readOnlyScalar!=nil{return fail("read-only scalar unexpectedly has mutable formal authority")}
     for _,g:=range s.globals{
         display,e:=budget.typeText(g.object.Type());if e!=nil{return fail(e.Error())}
         if e=budget.spendReceipt(0,g.object.Name(),g.kind,display,g.logical,g.hash);e!=nil{return fail(e.Error())}
@@ -166,6 +168,12 @@ func(s *typedIRArchiveFocusRootObservationPlan) verifiedIR(p *IRProgram,b *typed
         if _,exists:=points[id];exists{return fail("duplicate actual root value producer")}
         points[id]=typedIRArchiveRootCutProducer{op:op,block:block.ID,index:i}
     }}}
+    var scalarPlaces map[IRPlaceID]bool
+    var scalarReads []typedIRRootCutImportedScalarReceipt
+    if s.readOnlyScalar!=nil{
+        var e error;scalarPlaces,scalarReads,e=typedIRArchiveRootCutScalarReadPhysical(p,f,s.root.owner.Info,s.scalarReads,points,budget)
+        if e!=nil{return fail(e.Error())}
+    }
     sourceCalls:=map[IRSpan]typedIRArchiveRootObservationCall{}
     for call,row:=range s.calls{sp:=p.SpanNode(call);if sourceCalls[sp].source!=nil{return fail("duplicate actual source call span")};sourceCalls[sp]=row}
     symbols:=map[*types.Func]IRSymbolID{}
@@ -241,7 +249,7 @@ func(s *typedIRArchiveFocusRootObservationPlan) verifiedIR(p *IRProgram,b *typed
             if pl.Symbol==0||int(pl.Symbol)>=len(p.Symbols){return fail("missing actual symbol place")}
             symbol:=p.Symbols[pl.Symbol];name=symbol.Name
             if symbol.Global||symbol.External{
-                if !s.stockReceivers[symbol.Object]{
+                if !s.stockReceivers[symbol.Object]&&!scalarPlaces[pl.ID]{
                     g:=s.globals[symbol.Object]
                     if g.object==nil||g.kind!="caller_owned_error_source_cut"{return fail("unproved physical nonlocal storage")}
                 }
@@ -289,7 +297,11 @@ func(s *typedIRArchiveFocusRootObservationPlan) verifiedIR(p *IRProgram,b *typed
         if e=budget.spendReceipt(len(block.Term.Inputs)+len(block.Term.Targets));e!=nil{return fail(e.Error())}
         out.Terminators=append(out.Terminators,typedIRArchiveRootObservationIRTerm{Block:block.ID,Kind:block.Term.Kind,Inputs:append([]IRValueID{},block.Term.Inputs...),Targets:append([]IRBlockID{},block.Term.Targets...),UseResultSlots:block.Term.UseResultSlots,Span:span})
     }
-    if s.readOnlyTuple!=nil{
+    if s.readOnlyScalar!=nil{
+        scalar,err:=typedIRArchiveVerifiedReadOnlyScalarIR(p,f,s.readOnlyScalar,s.root.owner.Info,points,scalarPlaces,scalarReads);if err!=nil{return fail(err.Error())}
+        if err=budget.spendReceipt(len(scalar.LocalSymbols)+len(scalar.GuardBlocks)+len(scalar.ReturnBlocks));err!=nil{return fail(err.Error())}
+        out.ReadOnlyScalar=scalar
+    }else if s.readOnlyTuple!=nil{
         tuple,err:=verifiedReadOnlyTupleIR(p,f,s.readOnlyTuple,out);if err!=nil{return fail(err.Error())}
         if err=budget.spendReceipt(len(tuple.InvalidValues)+len(tuple.ReturnedValues)+len(tuple.ResultSlots));err!=nil{return fail(err.Error())}
         out.ReadOnlyTuple=tuple
