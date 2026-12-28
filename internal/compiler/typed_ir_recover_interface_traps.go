@@ -505,11 +505,14 @@ func typedIRRecoverInterfaceDataFrame(p *IRProgram,q *typedIRInterfacePlanner,f 
 // The private straight-line receipt is recomputed, never cached over
 // a mutation; the ordinary program still supplies all actual operands.
 func typedIRRecoverInterfaceTrapCurrent(p *IRProgram,q *typedIRInterfacePlanner,s *typedIRRecoverPlan,k typedIRRecoverSite,i IRInstr)bool{
+ return typedIRRecoverInterfaceTrapCurrentObserved(p,q,s,k,i,nil)
+}
+func typedIRRecoverInterfaceTrapCurrentObserved(p *IRProgram,q *typedIRInterfacePlanner,s *typedIRRecoverPlan,k typedIRRecoverSite,i IRInstr,rebuilds *int)bool{
  if s==nil||s.program!=p||k.owner==nil{return false}
  old:=s.interfaceTrapSites[k];frame:=s.interfaceFrames[k.owner]
  if old==nil||frame==nil||frame.owner!=k.owner||frame.traps[k]!=old||old.site!=k||
     !reflect.DeepEqual(old.instruction,i)||!typedIRRecoverExactInstruction(p,k,i){return false}
- current,ok:=typedIRRecoverInterfaceDataFrame(p,q,k.owner)
+ current,ok:=typedIRRecoverInterfaceDataFrameForEmission(p,q,k.owner,rebuilds)
  if !ok||current==nil{return false}
  proof:=current.traps[k]
  if proof==nil||proof.site!=k||proof.kind!=old.kind||!reflect.DeepEqual(proof.instruction,old.instruction)||

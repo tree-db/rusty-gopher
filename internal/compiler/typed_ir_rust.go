@@ -40,6 +40,8 @@ type irRustEmitter struct {
 	panicDeferContext *typedIRPanicDeferContextTransaction // immutable graph proof, one emission only
 	negativeShift *typedIRNegativeShiftPlan // exact active-defer signed-shift language marker scope only
 	recoverPlan *typedIRRecoverPlan // exact bounded void recover observation and direct defer ownership
+	recoverInterfaceEmission *typedIRRecoverInterfaceEmission // fresh private function body transaction only
+	recoverInterfaceBuilds *int // optional count of actual whole-frame proof joins, no authority
 	defaultGlobalAppend *typedIRDefaultGlobalAppendTransaction // exact default SDK profile, one emission only
  archiveLibrary *typedIROwnedArchiveLibraryBinding // explicit private compile-only per-function renderer only
  archiveLibraryClasses []byte // exact stock default table, never global append profile
@@ -674,7 +676,11 @@ func(e irRustEmitter) functionWithEmissions(fn *IRFunction,capture *typedIRManua
 }
 
 func(e irRustEmitter) functionWithCapsuleEmissions(fn *IRFunction,capture *typedIRManualInitEmission,external *typedIRExternalCallEmission,capsule *typedIRDependencyCapsuleCallEmission)(string,error){
+	if e.recoverInterfaceEmission!=nil{return "",fmt.Errorf("different nested finite interface recovery emission")}
 	e.fn=fn
+	var err error
+	e.recoverInterfaceEmission,err=beginTypedIRRecoverInterfaceEmission(e.p,e.interfaces,e.recoverPlan,fn,e.recoverInterfaceBuilds)
+	if err!=nil{return "",err}
 	e.readableSSA=nil
 	e.readableSlots=nil
 	if e.readableLocals {
@@ -910,7 +916,10 @@ func(e irRustEmitter) functionWithCapsuleEmissions(fn *IRFunction,capture *typed
 		raw,err=e.readableSlots.assemble(raw,localPreludeStart,localPrelude,e.local)
 		if err!=nil{return "",err}
 	}
-	if e.localTemplate!=nil{return e.localTemplate.finish(e.p,fn,raw)}
+	if e.localTemplate!=nil{
+		raw,err=e.localTemplate.finish(e.p,fn,raw);if err!=nil{return raw,err}
+	}
+	if !e.recoverInterfaceEmission.finish(e.p,e.interfaces,e.recoverPlan,fn){return "",fmt.Errorf("different completed finite interface recovery emission snapshot")}
 	return raw,nil
 }
 

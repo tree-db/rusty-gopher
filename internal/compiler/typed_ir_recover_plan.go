@@ -860,7 +860,9 @@ func(e irRustEmitter) recoverInstruction(i IRInstr)(string,bool,error){
     return code,true,err
  }
  if s.interfaceTrapSites[k]!=nil{
-    if !typedIRRecoverInterfaceTrapCurrent(e.p,e.interfaces,s,k,i){return bad()}
+    if receipt:=e.recoverInterfaceEmission;receipt!=nil{
+       if !receipt.consume(e.p,e.interfaces,s,k,i){return bad()}
+    }else if !typedIRRecoverInterfaceTrapCurrentObserved(e.p,e.interfaces,s,k,i,e.recoverInterfaceBuilds){return bad()}
     code,err:=e.recoverInterfaceTrapInstruction(k,i)
     return code,true,err
  }
