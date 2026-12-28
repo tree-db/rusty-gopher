@@ -54,7 +54,8 @@ func main(){
   {"worker-method","%v","*Row","var w Worker;go w.Work(); "},{"worker-indirect","%v","*Row","launch(worker); "},{"unsupported-local-indirect","%v","*Row","f:=worker;go f(); "},
  }{
   t.Run(row.name,func(t *testing.T){
-   source:="package main\nimport \"fmt\"\ntype Row struct{N int}\ntype Named *Row\ntype Nested struct{P *int}\ntype Worker struct{}\nfunc (Worker) Work(){}\nfunc worker(){}\nfunc launch(fn func()){go fn()}\nfunc render(p "+row.typ+")string{return fmt.Sprintf("+fmt.Sprintf("%q",row.directive)+",p)}\nfunc main(){"+row.extra+"var p "+row.typ+";println(render(p))}\n"
+   source:="package main\nimport \"fmt\"\ntype Row struct{N int}\ntype Named *Row\ntype Nested struct{P *int}\ntype Worker struct{}\nfunc (Worker) Work(){}\nfunc worker(){}\nfunc render(p "+row.typ+")string{return fmt.Sprintf("+fmt.Sprintf("%q",row.directive)+",p)}\nfunc main(){"+row.extra+"var p "+row.typ+";println(render(p))}\n"
+   if row.name=="worker-indirect"{source=strings.Replace(source,"func worker(){}\n","func worker(){}\nfunc launch(fn func()){go fn()}\n",1)}
    p:=readableStraightActualSource(t,source)
    q,_,err:=typedIRErrorsJoinPrepareOrdinary(p)
    if err==nil{err=emitTypedIR(p,q)}
