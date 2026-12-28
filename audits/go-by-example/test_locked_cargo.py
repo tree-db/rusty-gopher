@@ -161,7 +161,7 @@ def ancestor_acquisition_controls(work):
     parent_manifest.unlink()
 
 
-def live_batch(cache,work,manifest,lock):
+def live_batch(cache,work,manifest,lock,copied):
     # A separate deterministic synthetic SHA program exercises the
     # exact successful audit batch function. It is not a tutorial row,
     # a generated-compiler coverage claim, or an allowlist addition.
@@ -219,6 +219,50 @@ def live_batch(cache,work,manifest,lock):
         require((scratch/(name+".stdout")).read_bytes()==expected and (scratch/(name+".stderr")).read_bytes()==b"" and
                 result["outcomes"][name]==outcome(raw),"different actual synthetic batch transcript")
     print("synthetic approved Cargo batch: debug/release exact SHA transcript and active-nine linkage",flush=True)
+    # The actual shared row path must preserve a dependency-bearing
+    # failure instead of aborting the audit or invoking Cargo. These
+    # copied invalid caches are never used for native builds.
+    invoked=[]
+    def forbidden(*args,**kwargs):
+        invoked.append(args)
+        raise AssertionError("malformed approved cache invoked Cargo")
+    scope["invoke"]=forbidden
+    def failure_row(path,label):
+        record={"go_path":"synthetic.go","go_sha256":go_sha,"outcomes":{"synthetic-oracle":outcome(raw)}}
+        with patch.dict(os.environ,{"RG_GBE_APPROVED_CARGO_CACHE":str(path),"RG_GBE_APPROVED_CARGO_MODULE":str(MODULE)},clear=False):
+            rejected=scope["approved_cargo_batch"](approved,out,record,raw,outcome)
+        require(rejected["status"]=="native-rust-build-failed" and rejected["stage"]=="debug-cargo" and
+                rejected["exit"]==2 and not rejected["cargo_profiles"] and not invoked,
+                "malformed cache did not produce exact no-invocation row: "+label)
+        return rejected
+
+    loop=work/"cache-loop"
+    loop.symlink_to(loop.name)
+    refused(lambda:A["actual_directory"](loop))
+    failure_row(loop,"looping cache root")
+    loop.unlink()
+    checksum=copied/"vendor"/"sha2-0.10.9"/".cargo-checksum.json"
+    original=checksum.read_bytes()
+    checksum.unlink()
+    checksum.symlink_to(checksum.name)
+    refused(lambda:A["exact_bytes"](checksum))
+    failure_row(copied,"looping cache file")
+    checksum.unlink()
+    checksum.write_bytes(original)
+    deep=b"["*4096+b"0"+b"]"*4096
+    quoted={"files":{"[{"+chr(92)+chr(34):"["*128},"package":"literal"}
+    require(A["unique_json"](json.dumps(quoted).encode())==quoted,"quoted Cargo JSON brackets treated as nesting")
+    refused(lambda:A["unique_json"](deep))
+    checksum.write_bytes(deep)
+    rejected=failure_row(copied,"overdeep cache JSON")
+    require("overdeep Cargo checksum metadata" in rejected["diagnostic"]["detail"],
+            "different actual overdeep checksum row diagnosis")
+    checksum.write_bytes(original)
+    restored={}
+    require(A["validate_cache"](copied,restored)==GRAPH,"restored malformed cache controls did not recover")
+    exact_omission_receipt(restored)
+    print("malformed approved Cargo caches: exact row failures, no Cargo invocation",flush=True)
+
 
 
 def diagnostic_controls():
@@ -383,7 +427,7 @@ def cache_tests(cache):
         with patch.dict(os.environ,{"RG_GBE_APPROVED_CARGO_CACHE":str(cache)},clear=False):
             result=A["cargo_build"](actual,work,work/"cargo",work/"rustc",{"PATH":""},invoke,"debug")
         require(result[0]==7 and len(seen)==1,"approved dependency route did not preserve build failure")
-        live_batch(cache,work,manifest,lock)
+        live_batch(cache,work,manifest,lock,copied)
 
 
 def actual_report(report):

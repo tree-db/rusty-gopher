@@ -71,9 +71,7 @@ jobs:
         # The offline audit receives no cache in this case, and an
         # admitted dependency row is explicitly a failing native build.
         continue-on-error: true
-        run: |
-          python3 -IB tooling/ci/approved_cargo_graphs.py "$GITHUB_WORKSPACE" "$RUNNER_TEMP/rg-tutorial-cargo"
-          python3 -IB audits/go-by-example/test_locked_cargo.py --cache "$RUNNER_TEMP/rg-tutorial-cargo"
+        run: python3 -IB tooling/ci/approved_cargo_graphs.py "$GITHUB_WORKSPACE" "$RUNNER_TEMP/rg-tutorial-cargo"
       - name: Check out the frozen TreeDB source
         if: matrix.lane == 'fixed-27'
         uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
@@ -100,6 +98,11 @@ jobs:
           LANE: ${{ matrix.lane }}
           RG_GBE_APPROVED_CARGO_CACHE: ${{ steps['tutorial-cargo'].outcome == 'success' && format('{0}/rg-tutorial-cargo', runner.temp) || '' }}
         run: bash tooling/ci/extended.sh "$LANE" "$RUNNER_TEMP/rg-results"
+      - name: Verify staged approved Cargo cache and offline batch smoke
+        if: ${{ !cancelled() && matrix.lane == 'tutorial' && steps['tutorial-cargo'].outcome == 'success' }}
+        # A smoke failure is a real separate failing check; it must
+        # not withhold a valid cache or relabel the 85-source census.
+        run: python3 -IB audits/go-by-example/test_locked_cargo.py --cache "$RUNNER_TEMP/rg-tutorial-cargo"
       - name: Archive reports (no generated build cache)
         if: always() && matrix.lane != 'race'
         uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6

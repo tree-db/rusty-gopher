@@ -65,9 +65,19 @@ def sha(raw):
     return hashlib.sha256(raw).hexdigest()
 
 
+def resolved_path(path):
+    # Python 3.11/3.12 Path.resolve may raise RuntimeError on a
+    # symlink cycle. Normalize only this path-resolution boundary;
+    # the row handler already reports CargoGraphError/ValueError.
+    try:
+        return path.resolve(strict=True)
+    except RuntimeError as exc:
+        raise CargoGraphError("noncanonical Cargo path resolution") from exc
+
+
 def exact_bytes(path):
     path = Path(path)
-    require(path.is_absolute() and path.resolve(strict=True) == path and
+    require(path.is_absolute() and resolved_path(path) == path and
             stat.S_ISREG(path.lstat().st_mode) and path.stat().st_size <= 64*1024*1024,
             f"noncanonical or overlarge regular Cargo input: {path}")
     return path.read_bytes()
@@ -75,19 +85,42 @@ def exact_bytes(path):
 
 def actual_directory(path):
     path = Path(path)
-    require(path.is_absolute() and path.resolve(strict=True) == path and
+    require(path.is_absolute() and resolved_path(path) == path and
             stat.S_ISDIR(path.lstat().st_mode), f"noncanonical Cargo directory: {path}")
     return path
 
 
 def unique_json(raw):
+    # Checksum metadata has only a shallow object and a file-map
+    # object. Reject obviously overdeep untrusted JSON before decoding;
+    # quoted/escaped brackets are data, not container nesting.
+    depth=0
+    quoted=escaped=False
+    for ch in raw:
+        if quoted:
+            if escaped:
+                escaped=False
+            elif ch==92:
+                escaped=True
+            elif ch==34:
+                quoted=False
+        elif ch==34:
+            quoted=True
+        elif ch in (91,123):
+            depth+=1
+            require(depth<=32, "overdeep Cargo checksum metadata")
+        elif ch in (93,125):
+            depth-=1
     def pairs(items):
         result = {}
         for key, value in items:
             require(key not in result, "duplicate Cargo checksum member")
             result[key] = value
         return result
-    return json.loads(raw, object_pairs_hook=pairs)
+    try:
+        return json.loads(raw, object_pairs_hook=pairs)
+    except RecursionError as exc:
+        raise CargoGraphError("overdeep Cargo checksum metadata") from exc
 
 
 def validate_pair(manifest, lock):
@@ -367,7 +400,7 @@ def linked_cargo(log, target, profile, project, snapshot, vendor):
         active.add(name)
     require(active==set(CRATES)-{"libc"}, "different active Linux Cargo dependency graph")
     binary = target/profile/"go2rust-output"
-    require(Path(root["executable"])==binary and binary.resolve(strict=True)==binary and
+    require(Path(root["executable"])==binary and resolved_path(binary)==binary and
             stat.S_ISREG(binary.lstat().st_mode), "different actual Cargo executable path")
     dependencies = actual_directory(binary.parent/"deps")
     candidates = [p for p in dependencies.iterdir() if
@@ -390,7 +423,7 @@ def linked_cargo(log, target, profile, project, snapshot, vendor):
         path=Path(re.sub(r"\\([\\ ])",r"\1",token))
         if not path.is_absolute():
             path=project/path
-        resolved=path.resolve(strict=True)
+        resolved=resolved_path(path)
         require(resolved.is_relative_to(project), "unexpected dependency of actual Cargo root")
         actual.append(resolved.relative_to(project).as_posix())
     sources={name for name in snapshot if name.endswith(".rs")}
