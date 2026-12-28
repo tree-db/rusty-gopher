@@ -51,7 +51,10 @@ type typedIRReadableNamingParityFixture struct{
  expectedStderr string
  expectedExit int // ordinary success (zero default) or canonical fatal (2)
  retainedNative *typedIRReadableRetainedNativeObservation
+ observeBothLayouts bool // source outcomes before native; runtime layouts isolated after common source proof
+ freshCheckedOrdinaryAssets bool // exact independent current source re-emission, before fresh native and both layouts/profiles
  verifySources func(*testing.T,func(string,string)[]byte,string,string)
+ verifyCheckedSources func(*testing.T,string,[]string,func(string,string)[]byte,string,string) // exact same physical input, source-only
 }
 
 // An independently reviewed, exact earlier native outcome. The original
@@ -202,10 +205,28 @@ func sequence(yield func(int)bool){
  })
 }
 
+// The fresh checked entry's source module, package export and final
+// executable call are independently linked. Private stock startup calls
+// may precede that call, but cannot replace or follow it.
+func typedIRFreshOrdinaryEntrySourceMatches(root,wrapper,leaf,module,symbol string)(string,string,bool){
+ if module==""||symbol==""||strings.Count(root,"fn main() {\n")!=1||strings.Count(root,"pub mod "+module+";\n")!=1{return "","",false}
+ defs:=regexp.MustCompile("(?m)^pub fn "+regexp.QuoteMeta(symbol)+"\\(")
+ if len(defs.FindAllStringIndex(leaf,-1))!=1||len(defs.FindAllStringIndex(wrapper,-1))!=0{return "","",false}
+ exported:=regexp.MustCompile("(?m)^pub use self::([a-zA-Z_][a-zA-Z0-9_]*)::"+regexp.QuoteMeta(symbol)+";$").FindAllStringSubmatch(wrapper,-1)
+ if len(exported)!=1||strings.Count(wrapper,"#[path = \"go/main.rs\"]\nmod "+exported[0][1]+";\n")!=1{return "","",false}
+ call:="    crate::"+module+"::"+symbol+"();\n"
+ start:=strings.Index(root,"fn main() {\n")+len("fn main() {\n")
+ if strings.Count(root,call)!=1||!strings.HasSuffix(root[start:],call+"}\n"){return "","",false}
+ return call,exported[0][0],true
+}
+
 func typedIRReadableNamingCurrentCLIParity(t *testing.T,fixture typedIRReadableNamingParityFixture){
  t.Helper()
  if fixture.expectedExit!=0&&fixture.expectedExit!=2{t.Fatal("different ordinary runtime exit contract")}
- if (fixture.layout!="readable-modules"&&fixture.layout!="readable")||fixture.verifySources==nil||len(fixture.aliases)==0||
+ if fixture.freshCheckedOrdinaryAssets&&(!fixture.observeBothLayouts||fixture.retainedNative!=nil||fixture.expectedExit!=0){t.Fatal("different fresh checked ordinary whole-command contract")}
+ if (fixture.layout!="readable-modules"&&fixture.layout!="readable")||
+  (!fixture.freshCheckedOrdinaryAssets&&(fixture.verifySources==nil)==(fixture.verifyCheckedSources==nil))||
+  (fixture.freshCheckedOrdinaryAssets&&fixture.verifySources!=nil&&fixture.verifyCheckedSources!=nil)||len(fixture.aliases)==0||
   (fixture.sourceLoader==nil&&(len(fixture.source)<2||len(fixture.packages)!=len(fixture.source)-1))||
   (fixture.sourceLoader!=nil&&(fixture.source!=nil||len(fixture.packages)==0)){
   t.Fatal("different ordinary readable fixture qualification contract")
@@ -215,7 +236,7 @@ func typedIRReadableNamingCurrentCLIParity(t *testing.T,fixture typedIRReadableN
  }
  rustup,err:=exec.LookPath("rustup")
  if err!=nil{t.Skip("optional Rust host toolchain manager unavailable")}
- run:=func(label,cwd string,env []string,want int,limit time.Duration,bin string,args ...string)([]byte,[]byte){
+ runOn:=func(t *testing.T,label,cwd string,env []string,want int,limit time.Duration,bin string,args ...string)([]byte,[]byte){
   t.Helper()
   ctx,cancel:=context.WithTimeout(context.Background(),limit);defer cancel()
   cmd:=exec.CommandContext(ctx,bin,args...);cmd.Dir=cwd;cmd.Env=env
@@ -225,6 +246,7 @@ func typedIRReadableNamingCurrentCLIParity(t *testing.T,fixture typedIRReadableN
   if status!=want||ctx.Err()!=nil{t.Fatalf("%s exit %d wanted %d: %v %v\n%s",label,status,want,err,ctx.Err(),stderr.Bytes())}
   return out.Bytes(),stderr.Bytes()
  }
+ run:=func(label,cwd string,env []string,want int,limit time.Duration,bin string,args ...string)([]byte,[]byte){return runOn(t,label,cwd,env,want,limit,bin,args...)}
  work,err:=filepath.Abs(t.TempDir());if err!=nil{t.Fatal(err)}
  work,err=filepath.EvalSymlinks(work);if err!=nil||!filepath.IsAbs(work){t.Fatal("noncanonical fresh qualification root",err)}
  repo,err:=filepath.Abs(filepath.Join("..",".."));if err!=nil{t.Fatal(err)}
@@ -278,7 +300,7 @@ func typedIRReadableNamingCurrentCLIParity(t *testing.T,fixture typedIRReadableN
   if err=os.MkdirAll(filepath.Dir(dst),0700);err!=nil{t.Fatal(err)}
   if err=os.WriteFile(dst,[]byte(raw),0600);err!=nil{t.Fatal(err)}
  }
- checkInput:=func(){
+ checkInputOn:=func(t *testing.T){
   t.Helper()
   seen:=make(map[string]bool)
   if err:=filepath.WalkDir(input,func(path string,entry os.DirEntry,walkErr error)error{
@@ -294,22 +316,45 @@ func typedIRReadableNamingCurrentCLIParity(t *testing.T,fixture typedIRReadableN
    return nil
   });err!=nil||len(seen)!=len(source){t.Fatal("different actual source input inventory",err)}
  }
+ checkInput:=func(){checkInputOn(t)}
  checkInput()
  args:=[]string{"translate","--source",input,"--package",".","--backend","typed-ir","--tests","omit","--postprocess","none"}
  plain,readable,rejected:=filepath.Join(work,"plain crate"),filepath.Join(work,"readable crate"),filepath.Join(work,"rejected")
- run("actual default production CLI",input,goEnv,0,60*time.Second,compiler,append(append([]string(nil),args...),"--out",plain)...)
- run("actual readable naming production CLI",input,goEnv,0,60*time.Second,compiler,append(append([]string(nil),args...),"--out",readable,"--rust-layout",fixture.layout)...)
+ defaultArgs:=append(append([]string(nil),args...),"--out",plain)
+ readableArgs:=append(append([]string(nil),args...),"--out",readable,"--rust-layout",fixture.layout)
+ if fixture.observeBothLayouts{
+  defaultEntered,defaultComplete:=false,false
+  readableEntered,readableComplete:=false,false
+  defaultOK:=t.Run("default-source",func(st *testing.T){
+   defaultEntered=true
+   runOn(st,"actual default production CLI",input,goEnv,0,60*time.Second,compiler,defaultArgs...)
+   defaultComplete=true
+  })
+  checkInput()
+  readableOK:=t.Run("readable-source",func(st *testing.T){
+   readableEntered=true
+   runOn(st,"actual readable naming production CLI",input,goEnv,0,60*time.Second,compiler,readableArgs...)
+   readableComplete=true
+  })
+  checkInput()
+  t.Logf("actual source outcomes default=%t entered=%t completed=%t readable=%t entered=%t completed=%t; native authorized only when both admit",defaultOK,defaultEntered,defaultComplete,readableOK,readableEntered,readableComplete)
+  if !defaultOK||!readableOK||!defaultEntered||!defaultComplete||!readableEntered||!readableComplete{t.FailNow()}
+ }else{
+  run("actual default production CLI",input,goEnv,0,60*time.Second,compiler,defaultArgs...)
+  run("actual readable naming production CLI",input,goEnv,0,60*time.Second,compiler,readableArgs...)
+ }
  _,refusal:=run("actual readable naming source-map exclusion",input,goEnv,2,60*time.Second,compiler,append(append([]string(nil),args...),"--out",rejected,"--rust-layout",fixture.layout,"--rust-source-map")...)
  var refusalDetail struct{Code,Detail string}
  if json.Unmarshal(refusal,&refusalDetail)!=nil||refusalDetail.Code!="typed-ir-"+fixture.layout||!strings.Contains(refusalDetail.Detail,"source-map profile"){t.Fatalf("different actual opt-in exclusion: %s",refusal)}
  if _,err=os.Lstat(rejected);!os.IsNotExist(err){t.Fatal("refused opt-in wrote output")}
- readFile:=func(dir,path string)[]byte{
+ readFileOn:=func(t *testing.T,dir,path string)[]byte{
   t.Helper()
   full:=filepath.Join(dir,filepath.FromSlash(path))
   if info,err:=os.Lstat(full);err!=nil||!info.Mode().IsRegular(){t.Fatalf("missing actual source %s: %v",path,err)}
   raw,err:=os.ReadFile(full);if err!=nil{t.Fatal(err)}
   return raw
  }
+ readFile:=func(dir,path string)[]byte{return readFileOn(t,dir,path)}
  defaultManifest,readableManifest:=readFile(plain,"go2rust-manifest.json"),readFile(readable,"go2rust-manifest.json")
  var manifest struct{Schema,Backend string;Files []Entry}
  if !bytes.Equal(defaultManifest,readableManifest)||json.Unmarshal(readableManifest,&manifest)!=nil||manifest.Schema!="go2rust-manifest/v1"||manifest.Backend!="typed-ir"||len(manifest.Files)!=len(source)-1{
@@ -335,9 +380,20 @@ func typedIRReadableNamingCurrentCLIParity(t *testing.T,fixture typedIRReadableN
  // actual checked package identities, not the output file census or an
  // arbitrary package ID literal. The readable names remain constrained
  // by the four explicit source-path expectations above.
- checked,err:=loadTypedIR(input,".","omit")
- if err!=nil||checked==nil||checked.Compiler==nil||checked.archiveSource!=nil{t.Fatal("different actual checked fixture profile",err)}
- bindings,_:=typedIRLocalReusablePrepare(t,checked)
+ loadChecked:=func()(*IRProgram,*typedIRInstanceBindings){
+  if fixture.freshCheckedOrdinaryAssets{
+   // This sequential fixture uses the exact same CLI environment, even
+   // when ordinary stock package ownership depends on it.
+   original:=os.Environ()
+   apply:=func(env []string){os.Clearenv();for _,entry:=range env{name,value,ok:=strings.Cut(entry,"=");if !ok||os.Setenv(name,value)!=nil{t.Fatal("cannot apply exact ordinary command environment",name)}}}
+   defer apply(original);apply(goEnv)
+  }
+  checked,err:=loadTypedIR(input,".","omit")
+  if err!=nil||checked==nil||checked.Compiler==nil||checked.archiveSource!=nil{t.Fatal("different actual checked fixture profile",err)}
+  bindings,_:=typedIRLocalReusablePrepare(t,checked)
+  return checked,bindings
+ }
+ checked,bindings:=loadChecked()
  checkedPlan,err:=planTypedIRReadableModules(checked,bindings,nil,nil)
  if err!=nil||len(checkedPlan.packages)!=len(aliases){t.Fatal("different actual checked package roster",err)}
  legacyEmitter:=irRustEmitter{p:checked}
@@ -374,7 +430,74 @@ func typedIRReadableNamingCurrentCLIParity(t *testing.T,fixture typedIRReadableN
   if len(oldNames)!=len(newNames)||len(oldNames)==0{t.Fatal("missing corresponding actual unchanged ABI",row.Go)}
   for n:=range oldNames{if oldNames[n][1]!=newNames[n][1]{t.Fatal("different actual unqualified ABI",row.Go)}}
  }
- fixture.verifySources(t,readFile,plain,readable)
+ if fixture.verifyCheckedSources!=nil{fixture.verifyCheckedSources(t,input,goEnv,readFile,plain,readable)}else if fixture.verifySources!=nil{fixture.verifySources(t,readFile,plain,readable)}
+ // Re-emit from the actual checked physical input, not from an output
+ // listing, to authenticate both complete crates before the fresh native
+ // reference. The extra stock assets must be independently selected by
+ // the same ordinary source graph. No guessed filename or arbitrary output
+ // becomes a permitted dependency, and no absent asset is synthesized.
+ checkedAssets:=map[string]map[string][32]byte{}
+ checkCheckedAssets:=func(t *testing.T,dir string,allowTarget bool){
+  t.Helper()
+  expected:=checkedAssets[dir]
+  if len(expected)==0{t.Fatal("missing independent checked ordinary source assets")}
+  seen:=map[string]bool{}
+  if actual,err:=filepath.EvalSymlinks(dir);err!=nil||actual!=dir{t.Fatal("different generated crate owner",err)}
+  if err:=filepath.WalkDir(dir,func(path string,entry os.DirEntry,walkErr error)error{
+   if walkErr!=nil{return walkErr}
+   if path==dir{return nil}
+   if entry.Type()&os.ModeSymlink!=0{return fmt.Errorf("generated symlink %s",path)}
+   rel,err:=filepath.Rel(dir,path);if err!=nil||!filepath.IsLocal(rel){return fmt.Errorf("different local generated asset path %s",path)}
+   if allowTarget&&rel=="target"&&entry.IsDir(){return filepath.SkipDir}
+   if entry.Name()==".cargo"||entry.Name()=="build.rs"||entry.Name()=="target"||entry.Name()=="Cargo.toml"&&rel!="Cargo.toml"{return fmt.Errorf("unexpected generated Cargo input %s",path)}
+   if entry.IsDir(){return nil}
+   info,err:=entry.Info();if err!=nil||!info.Mode().IsRegular(){return fmt.Errorf("nonregular generated input %s",path)}
+   name:=filepath.ToSlash(rel);raw,err:=os.ReadFile(path);want,ok:=expected[name]
+   if err!=nil||!ok||seen[name]||sha256.Sum256(raw)!=want{return fmt.Errorf("different independently checked ordinary generated asset %s",name)}
+   seen[name]=true;return nil
+  });err!=nil||len(seen)!=len(expected){t.Fatal("different complete independently checked ordinary generated asset roster",err)}
+ }
+ if fixture.freshCheckedOrdinaryAssets{
+  for _,dir:=range []string{plain,readable}{
+   checkedAssets[dir]=func()map[string][32]byte{
+    original:=os.Environ()
+    apply:=func(env []string){os.Clearenv();for _,entry:=range env{name,value,ok:=strings.Cut(entry,"=");if !ok||os.Setenv(name,value)!=nil{t.Fatal("cannot apply exact ordinary re-emission environment",name)}}}
+    defer apply(original);apply(goEnv)
+    p,err:=loadTypedIR(input,".","omit")
+    if err!=nil||p==nil||p.Compiler==nil||p.Entry==0||p.archiveSource!=nil{t.Fatal("different actual checked ordinary command source",err)}
+    p.Compiler.typedIRReadableLocals=dir==readable&&fixture.layout=="readable"
+    p.Compiler.typedIRReadableModules=dir==readable
+    planner,stock,err:=typedIRErrorsJoinPrepareOrdinary(p)
+    if err!=nil||planner==nil||stock==nil||!stock.matches(p,planner)||verifyTypedIR(p)!=nil{t.Fatal("different actual independently checked ordinary preparation",err)}
+    entry:=p.Function(p.Entry)
+    if entry==nil||entry.Decl==nil||entry.Decl.Name.Name!="main"||entry.File==0||int(entry.File)>=len(p.Files)||p.Files[entry.File].Path!="main.go"{t.Fatal("different actual checked executable entry")}
+    owner:=p.SourcePackage(entry.Package)
+    if owner==nil||owner.Info==nil||owner.Type==nil||entry.Symbol==0||int(entry.Symbol)>=len(p.Symbols)||owner.Info.Defs[entry.Decl.Name]!=p.Symbols[entry.Symbol].Object||owner.Type.Scope().Lookup("main")!=p.Symbols[entry.Symbol].Object{t.Fatal("different original checked entry object")}
+    if err=emitTypedIR(p,planner);err!=nil{t.Fatal("different actual independently checked ordinary source emission",err)}
+    out:=map[string][32]byte{}
+    for name,raw:=range p.Compiler.files{
+     if !filepath.IsLocal(name)||filepath.ToSlash(filepath.Clean(name))!=name||strings.Contains(name,"\\")||
+       !(name=="Cargo.toml"||name=="Cargo.lock"||name=="LICENSE-Go"||name=="PATENTS-Go"||strings.HasPrefix(name,"go2rust-")&&strings.HasSuffix(name,".json")||strings.HasPrefix(name,"src/")&&strings.HasSuffix(name,".rs")){t.Fatal("different independently selected ordinary generated asset",name)}
+     out[name]=sha256.Sum256(raw)
+    }
+    for _,name:=range []string{"Cargo.toml","Cargo.lock","LICENSE-Go","PATENTS-Go","go2rust-manifest.json","go2rust-typed-ir.json","src/main.rs","src/go/main.rs"}{if _,ok:=out[name];!ok{t.Fatal("missing required exact ordinary generated asset",name)}}
+    emitter:=irRustEmitter{p:p}
+    symbol:=emitter.unqualified(entry.Symbol)
+    root:=string(p.Compiler.files["src/main.rs"]);leaf:=string(p.Compiler.files["src/go/main.rs"])
+    wrapper:="";if dir==plain{if len(legacyWrappers)==1{wrapper=strings.TrimSuffix(strings.TrimPrefix(legacyWrappers[0],"src/"),".rs")}}else if len(readableWrappers)==1{wrapper=strings.TrimSuffix(strings.TrimPrefix(readableWrappers[0],"src/"),".rs")}
+    wrapped:=string(p.Compiler.files["src/"+wrapper+".rs"])
+    call,export,ok:=typedIRFreshOrdinaryEntrySourceMatches(root,wrapped,leaf,wrapper,symbol)
+    if !ok{t.Fatal("different exact independently checked executable entry/source export")}
+    if _,_,accepted:=typedIRFreshOrdinaryEntrySourceMatches(strings.Replace(root,call,"",1),wrapped,leaf,wrapper,symbol);accepted{t.Fatal("copied omitted executable entry accepted")}
+    wrong:="pub use self::wrong_source_module::"+symbol+";"
+    if _,_,accepted:=typedIRFreshOrdinaryEntrySourceMatches(root,strings.Replace(wrapped,export,wrong,1),leaf,wrapper,symbol);accepted{t.Fatal("copied wrong entry export source accepted")}
+    t.Logf("actual independently checked ordinary source layout=%s entry=%s assets=%d",filepath.Base(dir),symbol,len(out))
+    return out
+   }()
+   checkCheckedAssets(t,dir,false)
+  }
+ }
+ checkInput()
  runEnv:=[]string{"PATH="+runtimePath,"HOME="+empty,"TMPDIR="+isolatedTmp,"LC_ALL=C","GOTRACEBACK=none"}
  checkRunIsolation:=func(){
   t.Helper()
@@ -404,12 +527,16 @@ func typedIRReadableNamingCurrentCLIParity(t *testing.T,fixture typedIRReadableN
   nativeOut,nativeErr=run("fresh native Go command",empty,runEnv,fixture.expectedExit,10*time.Second,native)
   if len(nativeOut)!=0||string(nativeErr)!=fixture.expectedStderr{t.Fatalf("unexpected exact native streams %q %q",nativeOut,nativeErr)}
  }
- for _,crate:=range []string{plain,readable}{
+ if fixture.freshCheckedOrdinaryAssets{for _,crate:=range []string{plain,readable}{checkCheckedAssets(t,crate,false)}}
+ qualifyCrate:=func(t *testing.T,crate string){
+  t.Helper()
+  run:=func(label,cwd string,env []string,want int,limit time.Duration,bin string,args ...string)([]byte,[]byte){return runOn(t,label,cwd,env,want,limit,bin,args...)}
+  readFile:=func(dir,path string)[]byte{return readFileOn(t,dir,path)}
   // Inspect the entire physical generated crate before Cargo sees it.
   // Only this root manifest is admitted; build scripts, nested manifests,
   // ambient configs, symlinks and already-generated targets are refused.
   if actual,err:=filepath.EvalSymlinks(crate);err!=nil||actual!=crate{t.Fatal("different generated crate owner",crate,err)}
-  census:=func(allowTarget bool)map[string][32]byte{
+  census:=func(t *testing.T,allowTarget bool)map[string][32]byte{
    t.Helper()
    files:=make(map[string][32]byte)
    if err:=filepath.WalkDir(crate,func(path string,entry os.DirEntry,walkErr error)error{
@@ -433,7 +560,7 @@ func typedIRReadableNamingCurrentCLIParity(t *testing.T,fixture typedIRReadableN
    });err!=nil{t.Fatal(err)}
    return files
   }
-  before:=census(false)
+  before:=census(t,false)
   // The standard ordinary emitter contributes these fixed assets for the
   // exact fixture (no stock import, shared worker, channel, complex,
   // recovery, manual/source map or archive profile). The checked source
@@ -523,21 +650,26 @@ func typedIRReadableNamingCurrentCLIParity(t *testing.T,fixture typedIRReadableN
   wrappers:=legacyWrappers
   if crate==readable{wrappers=readableWrappers}
   for _,path:=range wrappers{addExpected(path)}
+  if fixture.freshCheckedOrdinaryAssets{
+   checkCheckedAssets(t,crate,false)
+   expected=map[string]bool{}
+   for path:=range checkedAssets[crate]{expected[path]=true}
+  }
   if err:=readableModuleQualificationExactRoster(expected,before);err!=nil{t.Fatal(err)}
-  recheckGenerated:=func(){
+  recheckGenerated:=func(t *testing.T){
    t.Helper()
-   after:=census(true)
+   after:=census(t,true)
    if len(after)!=len(before){t.Fatal("generated input roster changed during qualification")}
    for name,digest:=range before{if got,ok:=after[name];!ok||got!=digest{t.Fatal("generated input changed during qualification",name)}}
   }
   _=readFile(crate,"Cargo.toml");_=readFile(crate,"Cargo.lock")
-  privateCargoConfigAbsent:=func(){
+  privateCargoConfigAbsent:=func(t *testing.T){
    t.Helper()
    for _,name:=range []string{"config","config.toml"}{
     if _,err:=os.Lstat(filepath.Join(cargoHome,name));!os.IsNotExist(err){t.Fatalf("unexpected private Cargo configuration %s: %v",name,err)}
    }
   }
-  privateCargoConfigAbsent()
+  privateCargoConfigAbsent(t)
   for dir:=crate;;dir=filepath.Dir(dir){
    for _,name:=range []string{"config","config.toml"}{
     if _,err:=os.Lstat(filepath.Join(dir,".cargo",name));!os.IsNotExist(err){t.Fatalf("ambient Cargo configuration at %s: %v",dir,err)}
@@ -580,8 +712,9 @@ func typedIRReadableNamingCurrentCLIParity(t *testing.T,fixture typedIRReadableN
   required:=[]string{"src/main.rs"}
   for _,row:=range manifest.Files{required=append(required,row.Rust)}
   required=append(required,wrappers...)
-  for _,profile:=range []string{"debug","release"}{
-   privateCargoConfigAbsent()
+  qualifyProfile:=func(t *testing.T,profile string){
+   run:=func(label,cwd string,env []string,want int,limit time.Duration,bin string,args ...string)([]byte,[]byte){return runOn(t,label,cwd,env,want,limit,bin,args...)}
+   privateCargoConfigAbsent(t)
    build:=[]string{"build","--offline","--locked","--jobs","1","--message-format=json-render-diagnostics"}
    if profile=="release"{build=append(build,"--release")}
    messages,_:=run("actual generated Cargo "+profile,crate,rustEnv,0,120*time.Second,cargo,build...)
@@ -603,7 +736,7 @@ func typedIRReadableNamingCurrentCLIParity(t *testing.T,fixture typedIRReadableN
     ok,err:=typedIRBitsDepInfoHasMain(dep,crate,binary,filepath.Join(crate,filepath.FromSlash(path)))
     if err!=nil||!ok{t.Fatalf("missing exact linked generated prerequisite %s: %v",path,err)}
    }
-   if fixture.retainedNative!=nil{
+   if fixture.retainedNative!=nil||fixture.freshCheckedOrdinaryAssets{
     dependencies,err:=typedIRBitsDepInfoSelectedPrerequisites(dep,crate,binary)
     if err!=nil{t.Fatal("different retained generated command dep-info",err)}
     exact:=map[string]bool{}
@@ -619,9 +752,11 @@ func typedIRReadableNamingCurrentCLIParity(t *testing.T,fixture typedIRReadableN
      delete(exact,path)
     }
     if len(exact)!=0{t.Fatal("omitted exact retained generated source dependencies",exact)}
-    runtimeAsset:="src/go_channel.rs"
-    if fixture.retainedNative.canonicalStockFmt{runtimeAsset="src/go_iter_startup.rs"}
-    t.Logf("retained native continuation fresh layout=%s profile=%s exact physical generated Rust prerequisite count=%d; canonical runtime %s SHA256=%x; counterpart SHA256=%x",filepath.Base(crate),profile,len(dependencies),runtimeAsset,sha256.Sum256(readFile(crate,runtimeAsset)),sha256.Sum256(readFile(crate,"src/go/"+strings.TrimSuffix(fixture.retainedNative.sourcePath,".go")+".rs")))
+    if fixture.retainedNative!=nil{
+     runtimeAsset:="src/go_channel.rs"
+     if fixture.retainedNative.canonicalStockFmt{runtimeAsset="src/go_iter_startup.rs"}
+     t.Logf("retained native continuation fresh layout=%s profile=%s exact physical generated Rust prerequisite count=%d; canonical runtime %s SHA256=%x; counterpart SHA256=%x",filepath.Base(crate),profile,len(dependencies),runtimeAsset,sha256.Sum256(readFile(crate,runtimeAsset)),sha256.Sum256(readFile(crate,"src/go/"+strings.TrimSuffix(fixture.retainedNative.sourcePath,".go")+".rs")))
+    }else{t.Logf("fresh ordinary generated layout=%s profile=%s exact physical linked source count=%d",filepath.Base(crate),profile,len(dependencies))}
    }
    if entries,err:=os.ReadDir(empty);err!=nil||len(entries)!=0{t.Fatal("Rust run cwd not empty")}
    stdout,stderr:=run("actual generated command "+profile,empty,runEnv,fixture.expectedExit,10*time.Second,binary)
@@ -630,9 +765,37 @@ func typedIRReadableNamingCurrentCLIParity(t *testing.T,fixture typedIRReadableN
     if _,err:=os.Lstat(native);!os.IsNotExist(err){t.Fatal("unexpected native executable in retained continuation")}
     t.Logf("actual fresh Go-free Rust layout=%s profile=%s status=0 stdout=%q stderr=%q matched retained native outcome; no native replay",filepath.Base(crate),profile,stdout,stderr)
    }
-   recheckGenerated()
-   checkInput()
+   recheckGenerated(t)
+   checkInputOn(t)
+   if fixture.freshCheckedOrdinaryAssets{checkCheckedAssets(t,crate,true)}
   }
+  if fixture.observeBothLayouts{
+   debugEntered,debugComplete:=false,false
+   releaseEntered,releaseComplete:=false,false
+   debugOK:=t.Run("debug",func(st *testing.T){debugEntered=true;qualifyProfile(st,"debug");debugComplete=true})
+   // An actual debug failure must not hide release evidence. Only
+   // continue if the same generated/source/runtime custody still holds.
+   recheckGenerated(t);checkInputOn(t);privateCargoConfigAbsent(t)
+   if entries,err:=os.ReadDir(runtimePath);err!=nil||len(entries)!=0{t.Fatal("runtime path changed before independent release qualification")}
+   if entries,err:=os.ReadDir(empty);err!=nil||len(entries)!=0{t.Fatal("runtime cwd changed before independent release qualification")}
+   releaseOK:=t.Run("release",func(st *testing.T){releaseEntered=true;qualifyProfile(st,"release");releaseComplete=true})
+   recheckGenerated(t);checkInputOn(t);privateCargoConfigAbsent(t)
+   t.Logf("actual profile outcomes debug=%t entered=%t completed=%t release=%t entered=%t completed=%t",debugOK,debugEntered,debugComplete,releaseOK,releaseEntered,releaseComplete)
+   if !debugOK||!releaseOK||!debugEntered||!debugComplete||!releaseEntered||!releaseComplete{t.FailNow()}
+  }else{for _,profile:=range []string{"debug","release"}{qualifyProfile(t,profile)}}
+ }
+ if fixture.observeBothLayouts{
+  defaultEntered,defaultComplete:=false,false
+  readableEntered,readableComplete:=false,false
+  defaultOK:=t.Run("default-runtime",func(st *testing.T){defaultEntered=true;qualifyCrate(st,plain);defaultComplete=true})
+  checkInput()
+  if entries,err:=os.ReadDir(runtimePath);err!=nil||len(entries)!=0{t.Fatal("runtime path changed before readable qualification")}
+  if entries,err:=os.ReadDir(empty);err!=nil||len(entries)!=0{t.Fatal("runtime cwd changed before readable qualification")}
+  readableOK:=t.Run("readable-runtime",func(st *testing.T){readableEntered=true;qualifyCrate(st,readable);readableComplete=true})
+  t.Logf("actual generated runtime outcomes default=%t entered=%t completed=%t readable=%t entered=%t completed=%t (one native reference)",defaultOK,defaultEntered,defaultComplete,readableOK,readableEntered,readableComplete)
+  if !defaultOK||!readableOK||!defaultEntered||!defaultComplete||!readableEntered||!readableComplete{t.FailNow()}
+ }else{
+  for _,crate:=range []string{plain,readable}{qualifyCrate(t,crate)}
  }
  checkInput()
  if entries,err:=os.ReadDir(empty);err!=nil||len(entries)!=0{t.Fatal("runtime cwd changed after qualification")}
