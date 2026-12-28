@@ -224,7 +224,17 @@ func(q *typedIRArchiveLexicalPhysical)whole(id IRPlaceID,slot IRSymbolID,sp IRSp
  q.places[id]=true;return true
 }
 func(q *typedIRArchiveLexicalPhysical)before(id IRValueID,block IRBlockID,index int)bool{
- a,ok:=q.point(id);return ok&&typedIRRootObservationProducerDominates(q.f,a,block,index)
+ a,ok:=q.point(id)
+ if !ok||block==0||int(block)>=len(q.f.Blocks)||a.block==0||int(a.block)>=len(q.f.Blocks)||a.index<0||a.index>=len(q.f.Blocks[a.block].Instrs){return false}
+ b:=q.f.Blocks[block]
+ if index!=len(b.Instrs){return typedIRRootObservationProducerDominates(q.f,a,block,index)}
+ // The common producer helper accepts an instruction consumer only.
+ // This separate exact end-of-block consumer must be the actual
+ // one-input branch/return terminator, never an invented operation.
+ t:=b.Term
+ if b.ID!=block||q.f.Blocks[a.block].ID!=a.block||(t.Kind!=IRBranch&&t.Kind!=IRReturn)||len(t.Inputs)!=1||t.Inputs[0]!=id||t.UseResultSlots{return false}
+ if a.block==block{return a.index<index&&q.reach(q.f.Entry,block)}
+ return q.reach(q.f.Entry,a.block)&&q.reach(a.block,block)&&!q.reachAvoid(q.f.Entry,block,a.block)
 }
 func(q *typedIRArchiveLexicalPhysical)ordered(inputs []IRValueID,b IRBlockID,index int)bool{
  var prev typedIRArchiveRootCutProducer
