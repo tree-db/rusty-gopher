@@ -191,7 +191,13 @@ func typedIRArchiveFocusRootCutSource(l *typedIRLoader,entries map[string]*typed
             if loops[cb.loop]==nil||tails[cb.loop]||cb.next!=nil{return fail("exact caller callback loop-tail source")}
             tails[cb.loop]=true
         }}
-        if len(tails)!=len(loops){return fail("each checked source loop requires exact caller callback tail")}
+        required:=0
+        for stmt,row:=range loops{
+            if row.kind=="unsigned_count_tuple"{
+                if tails[stmt]||len(plan.callbacks)!=0||!typedIRFocusedRootCutCountedTupleSignature(sig){return fail("separate checked counted tuple loop without caller callback")}
+            }else{required++}
+        }
+        if len(tails)!=required{return fail("each checked source loop requires exact caller callback tail")}
         plan.loops=loops
     }
     info:=root.owner.Info
