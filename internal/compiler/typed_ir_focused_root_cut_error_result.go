@@ -82,7 +82,7 @@ func typedIRFocusedRootCutNamedErrorReturnProof(p *IRProgram,f *IRFunction,plan 
         if sp.File!=f.File||esp.File!=f.File||sp.End<=sp.Start||esp.End<=esp.Start||returns[sp].stmt!=nil{problem="different actual checked return span";return false}
         row:=sourceReturn{stmt:stmt,expr:expr}
         if id,ok:=expr.(*ast.Ident);ok&&info.Uses[id]==types.Universe.Lookup("nil"){
-            row.kind="canonical_nil";nilReturns++
+            row.kind="canonical_nil";row.expr=stmt.Results[last];nilReturns++
         }else if sel,ok:=expr.(*ast.SelectorExpr);ok{
             source,ok:=plan.errorReads[sel];read,found:=reads[esp]
             if !ok||!found||usedReads[esp]||read.Declaration!=source.declaration||!types.Identical(info.TypeOf(sel),resultObject.Type()){

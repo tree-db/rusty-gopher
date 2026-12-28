@@ -21,6 +21,7 @@ type typedIRArchiveRootCutLoopSource struct{
     compare *ast.BinaryExpr
     variables map[*types.Var]bool
     continues map[*ast.BranchStmt]bool
+    branches []*ast.IfStmt
     writes map[*ast.AssignStmt]typedIRArchiveRootCutLoopWrite
 }
 type typedIRArchiveRootCutLoopStoreRow struct{
@@ -37,6 +38,15 @@ type typedIRArchiveRootCutLoopContinueRow struct{
     Block IRBlockID `json:"block"`
     Target IRBlockID `json:"target"`
 }
+type typedIRArchiveRootCutLoopBranchRow struct{
+    Source typedIRArchiveLocalIRSpan `json:"source"`
+    Condition typedIRArchiveLocalIRSpan `json:"condition"`
+    Block IRBlockID `json:"block"`
+    Predicate IRValueID `json:"predicate"`
+    True IRBlockID `json:"true_target"`
+    False IRBlockID `json:"false_target"`
+    Join IRBlockID `json:"join"`
+}
 type typedIRArchiveRootCutLoopReceipt struct{
     Span typedIRArchiveLocalIRSpan `json:"span"`
     Entry IRBlockID `json:"entry"`
@@ -50,6 +60,7 @@ type typedIRArchiveRootCutLoopReceipt struct{
     Comparison string `json:"comparison"`
     ContinueRows []typedIRArchiveRootCutLoopContinueRow `json:"continues"`
     Stores []typedIRArchiveRootCutLoopStoreRow `json:"stores"`
+    InnerBranches []typedIRArchiveRootCutLoopBranchRow `json:"inner_branches,omitempty"`
 }
 func typedIRArchiveRootCutLoopSourceFor(root *ast.BlockStmt,info *types.Info,locals map[*types.Var]bool)(*typedIRArchiveRootCutLoopSource,error){
     fail:=func()(*typedIRArchiveRootCutLoopSource,error){return nil,fmt.Errorf("unproved bounded condition-only root loop source")}
@@ -112,6 +123,8 @@ func typedIRArchiveRootCutLoopSourceFor(root *ast.BlockStmt,info *types.Info,loc
         }
         return !bad
     })
+    ast.Inspect(loop.Body,func(n ast.Node)bool{if x,ok:=n.(*ast.IfStmt);ok{if x.Init!=nil||x.Cond==nil||x.Body==nil{bad=true;return false};result.branches=append(result.branches,x)};return !bad})
+    if len(result.branches)>32{bad=true}
     if bad||len(initial)!=len(variables)||updates==0||len(result.continues)==0||len(result.continues)>16||len(result.writes)>32{return fail()}
     return result,nil
 }
@@ -176,6 +189,67 @@ func(s *typedIRArchiveRootCutLoopSource)physical(p *IRProgram,f *IRFunction,info
         if bodyRegion[id]{continue};bodyRegion[id]=true
         queue=append(queue,f.Blocks[id].Term.Targets...)
     }
+    checkedBranches:=map[IRSpan]bool{}
+    for _,source:=range s.branches{
+        if source==nil||source.Body==nil||source.Cond==nil{return fail()}
+        ifSpan,condSpan:=p.SpanNode(source),p.SpanNode(ast.Unparen(source.Cond))
+        if checkedBranches[ifSpan]{return fail()};checkedBranches[ifSpan]=true
+        row:=typedIRArchiveRootCutLoopBranchRow{Source:sourceSpan(ifSpan),Condition:sourceSpan(condSpan)}
+        for _,b:=range f.Blocks[1:]{
+            if b.Term.Kind==IRBranch&&b.Term.Span==ifSpan{
+                if row.Block!=0||!bodyRegion[b.ID]||len(b.Term.Inputs)!=1||len(b.Term.Targets)!=2||b.Term.Targets[0]==b.Term.Targets[1]{return fail()}
+                row.Block,row.Predicate,row.True,row.False=b.ID,b.Term.Inputs[0],b.Term.Targets[0],b.Term.Targets[1]
+            }
+            if b.Term.Kind==IRJump&&b.Term.Span==ifSpan{
+                if len(b.Term.Targets)!=1||len(b.Term.Inputs)!=0||!bodyRegion[b.ID]||row.Join!=0&&row.Join!=b.Term.Targets[0]{return fail()}
+                row.Join=b.Term.Targets[0]
+            }
+        }
+        if !valid(row.Block)||!valid(row.True)||!valid(row.False)||!valid(row.Join)||!bodyRegion[row.Join]||
+            row.Join==row.True||row.Join==row.False||row.Join==row.Block||!bodyRegion[row.True]||!bodyRegion[row.False]{
+            return fail()
+        }
+        for _,arm:=range []IRBlockID{row.True,row.False}{if len(targets[arm])!=1||targets[arm][0]!=row.Block{return fail()}}
+        if !typedIRArchiveRootCutLoopCondition(p,f,info,source.Cond,row.Predicate,row.Block,len(f.Blocks[row.Block].Instrs),0,points,fields,targets){return fail()}
+        // Independently read each ordered arm's actual physical source
+        // region. Stop only at the exact same If join or loop post. Every
+        // nonempty arm statement belongs to that arm's original extent.
+        // The absent Else is the exact empty source jump. This prevents
+        // a target swap, even when all global stores/continues survive.
+        checkArm:=func(entry IRBlockID,arm ast.Stmt)(map[IRBlockID]bool,bool){
+            seen:=map[IRBlockID]bool{}
+            if arm==nil{
+                b:=f.Blocks[entry]
+                if len(b.Instrs)!=0||b.Term.Kind!=IRJump||b.Term.Span!=ifSpan||len(b.Term.Inputs)!=0||
+                    len(b.Term.Targets)!=1||b.Term.Targets[0]!=row.Join{return nil,false}
+                return map[IRBlockID]bool{entry:true},true
+            }
+            armSpan:=p.SpanNode(arm)
+            contained:=func(sp IRSpan)bool{return sp.File==armSpan.File&&sp.End>sp.Start&&sp.Start>=armSpan.Start&&sp.End<=armSpan.End}
+            todo:=[]IRBlockID{entry};witness:=false
+            for len(todo)>0{
+                id:=todo[len(todo)-1];todo=todo[:len(todo)-1]
+                if id==row.Join||id==out.Post{continue}
+                if !valid(id)||!bodyRegion[id]||id==row.Block{return nil,false};if seen[id]{continue};seen[id]=true
+                b:=f.Blocks[id]
+                for _,op:=range b.Instrs{if !contained(op.Span){return nil,false};witness=true}
+                term:=b.Term
+                if term.Span==ifSpan{
+                    if term.Kind!=IRJump||len(term.Inputs)!=0||len(term.Targets)!=1||term.Targets[0]!=row.Join{return nil,false}
+                }else if !contained(term.Span){return nil,false}else{witness=true}
+                todo=append(todo,term.Targets...)
+            }
+            if !witness{return nil,false}
+            // Each entered arm may have internal predecessors, but its
+            // only incoming edge from outside is its own source branch.
+            for id:=range seen{for _,from:=range targets[id]{if !seen[from]&&(id!=entry||from!=row.Block){return nil,false}}}
+            return seen,true
+        }
+        yes,ok:=checkArm(row.True,source.Body);if !ok{return fail()}
+        no,ok:=checkArm(row.False,source.Else);if !ok{return fail()}
+        for id:=range yes{if no[id]{return fail()}}
+        out.InnerBranches=append(out.InnerBranches,row)
+    }
     continues:=map[IRSpan]*ast.BranchStmt{}
     for node:=range s.continues{sp:=p.SpanNode(node);if continues[sp]!=nil{return fail()};continues[sp]=node}
     seenContinue:=map[IRSpan]bool{}
@@ -203,7 +277,9 @@ func(s *typedIRArchiveRootCutLoopSource)physical(p *IRProgram,f *IRFunction,info
         symbols[symbol.ID]=v;sourceObjects[v]=true
     }}
     if len(symbols)!=2||len(sourceObjects)!=len(s.variables){return fail()}
-    for _,b:=range f.Blocks[1:]{for at,op:=range b.Instrs{
+    for _,b:=range f.Blocks[1:]{
+        lastSourceEnd,lastStore:=-1,-1
+        for at,op:=range b.Instrs{
         // Control locals are scalar checked storage. Their address may
         // not escape into another place or cut; source closures and
         // callbacks are already excluded by the surrounding root proof.
@@ -223,16 +299,146 @@ func(s *typedIRArchiveRootCutLoopSource)physical(p *IRProgram,f *IRFunction,info
                 (row.initialize&&(!seenDeclare[op.Span]||b.ID!=out.Entry))||(!row.initialize&&!bodyRegion[b.ID]){return fail()}
             pl:=f.Places[target.Place]
             if pl.Kind!=IRPlaceSymbol||pl.Span!=p.SpanNode(row.lhs)||pl.Symbol!=target.Symbol{return fail()}
-            if _,e=typedIRArchiveRootCutArgument(p,f,info,row.rhs,op.Inputs[0],points,fields,b.ID,-1,at);e!=nil{return fail()}
+            if op.Span.Start<lastSourceEnd{return fail()}
+            if _,e=typedIRArchiveRootCutArgument(p,f,info,row.rhs,op.Inputs[0],points,fields,b.ID,lastStore,at);e!=nil{return fail()}
+            lastSourceEnd,lastStore=op.Span.End,at
             seenWrites[op.Span]=true
             out.Stores=append(out.Stores,typedIRArchiveRootCutLoopStoreRow{sourceSpan(op.Span),b.ID,at,pl.ID,op.Inputs[0],pl.Symbol,row.initialize})
         }
     }}
     if len(seenWrites)!=len(writes)||len(seenDeclare)!=2{return fail()}
-    if e=budget.spendReceipt(len(out.Stores)*5+len(out.ContinueRows)*2+len(out.Operands));e!=nil{return nil,e}
+    if e=budget.spendReceipt(len(out.Stores)*5+len(out.ContinueRows)*2+len(out.Operands)+len(out.InnerBranches)*7);e!=nil{return nil,e}
     return out,nil
 }
 
+
+ // Rejoin the actual checked boolean producer for each source inner If.
+ // Short-circuit conditions are bounded to the ordinary sampled
+ // temporary, polarity, RHS region and exact merge-load geometry.
+ func typedIRArchiveRootCutLoopCondition(p *IRProgram,f *IRFunction,info *types.Info,expr ast.Expr,id IRValueID,block IRBlockID,before,depth int,
+    points map[IRValueID]typedIRArchiveRootCutProducer,fields map[IRPlaceID]typedIRArchiveRootCutField,preds map[IRBlockID][]IRBlockID)bool{
+    if p==nil||f==nil||info==nil||expr==nil||depth>16||id==0||int(id)>=len(f.Values){return false}
+    valid:=func(b IRBlockID)bool{return b!=0&&int(b)<len(f.Blocks)&&f.Blocks[b].ID==b}
+    if !valid(block){return false}
+    expr=ast.Unparen(expr);span:=p.SpanNode(expr);pt,ok:=points[id];actual:=f.Values[id]
+    checked:=info.TypeOf(expr)
+    if !ok||pt.block!=block||pt.index>=before||pt.op.Span!=span||actual.Span!=span||len(pt.op.Results)!=1||pt.op.Results[0]!=id||
+        actual.Type==0||int(actual.Type)>=len(p.Types)||pt.op.Type!=actual.Type||!types.Identical(p.Types[actual.Type].Go,checked)||
+        !(types.Identical(checked,types.Typ[types.Bool])||types.Identical(checked,types.Typ[types.UntypedBool])){return false}
+    prove:=func(x ast.Expr,v IRValueID,b IRBlockID,end int)bool{return typedIRArchiveRootCutLoopCondition(p,f,info,x,v,b,end,depth+1,points,fields,preds)}
+    x,binary:=expr.(*ast.BinaryExpr)
+    if !binary{
+        if _,ok:=expr.(*ast.Ident);!ok{return false}
+        _,e:=typedIRArchiveRootCutArgument(p,f,info,expr,id,points,fields,block,-1,before)
+        return e==nil
+    }
+    if x.Op!=token.LAND&&x.Op!=token.LOR{
+        switch x.Op{case token.EQL,token.NEQ,token.LSS,token.LEQ,token.GTR,token.GEQ:default:return false}
+        if pt.op.Op!=IRBinary||pt.op.Token!=x.Op||len(pt.op.Inputs)!=2||len(pt.op.Places)!=0{return false}
+        after:=-1
+        for j,operand:=range []ast.Expr{x.X,x.Y}{
+            operand=ast.Unparen(operand);v:=pt.op.Inputs[j];q,ok:=points[v]
+            if !ok||q.block!=block||q.index<=after||q.index>=pt.index||q.op.Span!=p.SpanNode(operand)||len(q.op.Results)!=1||q.op.Results[0]!=v{return false}
+            if call,ok:=operand.(*ast.CallExpr);ok{
+                if info.Types[call.Fun].IsType(){
+                    if _,e:=typedIRArchiveRootCutArgument(p,f,info,operand,v,points,fields,block,after,pt.index);e!=nil{return false}
+                }else if name,ok:=ast.Unparen(call.Fun).(*ast.Ident);ok&&info.Uses[name]==types.Universe.Lookup("len"){
+                    if q.op.Op!=IRLen||q.op.Symbol==0||int(q.op.Symbol)>=len(p.Symbols)||p.Symbols[q.op.Symbol].Object!=types.Universe.Lookup("len")||
+                        len(call.Args)!=1||len(q.op.Inputs)!=1||len(q.op.Places)!=0{return false}
+                    if _,e:=typedIRArchiveRootCutArgument(p,f,info,call.Args[0],q.op.Inputs[0],points,fields,block,after,q.index);e!=nil{return false}
+                }else{
+                    // Every ordinary actual root direct call/argument
+                    // has already been independently source-rejoined by
+                    // the enclosing root-cut verifier. Bind that unique
+                    // sampled call result to this comparison.
+                    if q.op.Op!=IRCall||len(q.op.Places)!=0{return false}
+                }
+            }else if _,e:=typedIRArchiveRootCutArgument(p,f,info,operand,v,points,fields,block,after,pt.index);e!=nil{return false}
+            after=q.index
+        }
+        return true
+    }
+    if pt.op.Op!=IRLoad||len(pt.op.Places)!=1||len(pt.op.Inputs)!=0||pt.op.Places[0]==0||int(pt.op.Places[0])>=len(f.Places){return false}
+    place:=f.Places[pt.op.Places[0]]
+    if place.Kind!=IRPlaceSymbol||place.Symbol==0||int(place.Symbol)>=len(p.Symbols)||place.Parent!=0||place.Base!=0||place.Index!=0||
+        len(place.Field)!=0||place.Span!=span||place.Type!=actual.Type||p.Symbols[place.Symbol].Type!=place.Type||p.Symbols[place.Symbol].Global||p.Symbols[place.Symbol].External||
+        p.Symbols[place.Symbol].Object!=nil||p.Symbols[place.Symbol].Kind!=IRSymbolVar||p.Symbols[place.Symbol].Package!=f.Package||
+        p.Symbols[place.Symbol].ID!=place.Symbol||p.Symbols[place.Symbol].Span!=span||pt.index!=0{return false}
+    owned:=0;for _,symbol:=range f.Locals{if symbol==place.Symbol{owned++}};if owned!=1{return false}
+    sourceBranch:=IRBlockID(0)
+    for _,b:=range f.Blocks[1:]{if b.Term.Kind==IRBranch&&b.Term.Span==span{
+        if sourceBranch!=0||b.ID==block||len(b.Term.Inputs)!=1||len(b.Term.Targets)!=2||b.Term.Targets[0]==b.Term.Targets[1]||
+            !valid(b.Term.Targets[0])||!valid(b.Term.Targets[1]){return false};sourceBranch=b.ID
+    }}
+    if !valid(sourceBranch){return false}
+    term:=f.Blocks[sourceBranch].Term
+    left:=term.Inputs[0]
+    if !prove(x.X,left,sourceBranch,len(f.Blocks[sourceBranch].Instrs)){return false}
+    rhs,skip:=term.Targets[0],term.Targets[1]
+    if x.Op==token.LOR{rhs,skip=skip,rhs}
+    if len(preds[rhs])!=1||preds[rhs][0]!=sourceBranch||len(preds[skip])!=1||preds[skip][0]!=sourceBranch{return false}
+    if len(f.Blocks[skip].Instrs)!=1{return false}
+    for _,pl:=range f.Places[1:]{if pl.Parent!=0&&int(pl.Parent)<len(f.Places)&&f.Places[pl.Parent].Symbol==place.Symbol{return false}}
+    var right IRValueID;var rightBlock IRBlockID;rightAt:=-1
+    declares,stores,skips,inits,loads:=0,0,0,0,0;declareAt:=-1
+    uses:=typedIRArchiveRootCutValueUses(f)
+    for _,b:=range f.Blocks[1:]{for j,op:=range b.Instrs{
+        direct:=op.Symbol==place.Symbol;via:=false
+        for _,pid:=range op.Places{if pid!=0&&int(pid)<len(f.Places)&&f.Places[pid].Symbol==place.Symbol{via=true}}
+        if !direct&&!via{continue}
+        switch op.Op{
+        case IRDeclare:
+            if !direct||via||b.ID!=sourceBranch||op.Span!=span||op.Type!=place.Type||len(op.Places)!=0||len(op.Inputs)!=0||len(op.Results)!=0||declares!=0{return false}
+            declares++;declareAt=j
+        case IRStore:
+            if direct||len(op.Places)!=1||len(op.Inputs)!=1||len(op.Results)!=0||op.Span!=span{return false}
+            if b.ID==sourceBranch{
+                pid:=op.Places[0];if pid==0||int(pid)>=len(f.Places)||pid==place.ID||declares!=1||j!=declareAt+2||inits!=0{return false}
+                initial:=f.Places[pid];z:=op.Inputs[0];zero,ok:=points[z]
+                if initial.Kind!=IRPlaceSymbol||initial.Symbol!=place.Symbol||initial.Type!=place.Type||initial.Span!=span||
+                    initial.Parent!=0||initial.Base!=0||initial.Index!=0||len(initial.Field)!=0||!ok||zero.block!=b.ID||zero.index!=declareAt+1||
+                    zero.op.Op!=IRZero||zero.op.Span!=span||zero.op.Symbol!=0||zero.op.Callee!=0||len(zero.op.Places)!=0||len(zero.op.Inputs)!=0||
+                    len(zero.op.Results)!=1||zero.op.Results[0]!=z||z==0||int(z)>=len(f.Values)||f.Values[z].Type!=place.Type||uses[z]!=1{return false}
+                inits++;continue
+            }
+            if op.Places[0]!=place.ID{return false};stores++
+            if b.ID==skip{if op.Inputs[0]!=left{return false};skips++}else{
+                if right!=0{return false};right=op.Inputs[0];rightBlock=b.ID;rightAt=j
+            }
+        case IRLoad:
+            if b.ID!=block||j!=pt.index||!via||direct||len(op.Places)!=1||op.Places[0]!=place.ID{return false};loads++
+        default:return false
+        }
+    }}
+    if declares!=1||declareAt<=points[left].index||inits!=1||stores!=2||skips!=1||loads!=1||right==0||rightBlock==skip||!valid(rightBlock)||rightAt<0||
+        !prove(x.Y,right,rightBlock,rightAt){return false}
+    jumpTo:=func(id IRBlockID)bool{t:=f.Blocks[id].Term;return t.Kind==IRJump&&t.Span==span&&len(t.Inputs)==0&&len(t.Targets)==1&&t.Targets[0]==block}
+    if !jumpTo(skip)||!jumpTo(rightBlock)||len(preds[block])!=2{return false}
+    for _,from:=range preds[block]{if from!=skip&&from!=rightBlock{return false}}
+    // Bounded RHS region, never across the merge or back through the
+    // enclosing loop. Only the independently sampled right store exits
+    // to the merge; no alternate incoming edge may bypass evaluation.
+    rhsSpan:=p.SpanNode(ast.Unparen(x.Y))
+    contained:=func(sp IRSpan)bool{return sp.File==rhsSpan.File&&sp.End>sp.Start&&sp.Start>=rhsSpan.Start&&sp.End<=rhsSpan.End}
+    region:=map[IRBlockID]bool{};todo:=[]IRBlockID{rhs}
+    for len(todo)>0{
+        j:=todo[len(todo)-1];todo=todo[:len(todo)-1]
+        if j==block{continue}
+        if !valid(j)||j==skip||j==sourceBranch{return false};if region[j]{continue};region[j]=true
+        body:=f.Blocks[j]
+        for index,op:=range body.Instrs{if j==rightBlock&&index==rightAt{if op.Span!=span{return false}}else if !contained(op.Span){return false}}
+        if j!=rightBlock&&!contained(body.Term.Span){return false}
+        targets:=body.Term.Targets
+        if len(targets)==0{return false}
+        for _,to:=range targets{if to==block&&j!=rightBlock{return false};todo=append(todo,to)}
+    }
+    if !region[rightBlock]{return false}
+    degree:=map[IRBlockID]int{};var ready []IRBlockID
+    for j:=range region{for _,from:=range preds[j]{if region[from]{degree[j]++}else if j!=rhs||from!=sourceBranch{return false}};if degree[j]==0{ready=append(ready,j)}}
+    visited:=0
+    for len(ready)>0{j:=ready[len(ready)-1];ready=ready[:len(ready)-1];visited++;for _,to:=range f.Blocks[j].Term.Targets{if region[to]{degree[to]--;if degree[to]==0{ready=append(ready,to)}}}}
+    return visited==len(region)
+ }
 type typedIRArchiveRootCutTupleReturnReceipt struct{
     Span typedIRArchiveLocalIRSpan `json:"span"`
     CallSpan typedIRArchiveLocalIRSpan `json:"call_span"`

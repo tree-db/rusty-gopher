@@ -36,6 +36,7 @@ func Value(){var c Cursor; _,_=c.Probe(0)}
 `
     for _,row:=range []struct{name,middle string;emit bool}{
         {"named-error",middle,true},
+        {"parenthesized-nil",strings.Replace(middle,"return v,nil","return v,(nil)",1),true},
         {"bare-return",strings.Replace(middle,"return v,nil","return",1),false},
         {"extra-named-error-store",strings.Replace(middle,"return v,nil","err=nil;return v,nil",1),false},
         {"unnamed-result",strings.Replace(strings.Replace(middle,"(v byte,err error)","(byte,error)",1),"v=data[c.offset+i]","v:=data[c.offset+i]",1),false},
@@ -91,6 +92,7 @@ func Value(){var c Cursor; _,_=c.Probe(0)}
             kinds:=map[string]int{}
             for _,ret:=range result.Returns{
                 kinds[ret.Kind]++
+                if row.name=="parenthesized-nil"&&ret.Kind=="canonical_nil"&&row.middle[ret.ErrorSource.Start:ret.ErrorSource.End]!="(nil)"{t.Fatal("different original full parenthesized nil source extent")}
                 if ret.ResultSymbol!=result.Symbol||ret.Place==0||ret.Value==0||!ret.Source.Known||!ret.ErrorSource.Known{
                     t.Fatal("different actual physical named result store receipt")}
                 if ret.Kind=="canonical_nil"&&ret.ErrorReadSymbol!=0||ret.Kind=="independent_error_read"&&ret.ErrorReadSymbol!=ir.ErrorReads[0].Symbol{

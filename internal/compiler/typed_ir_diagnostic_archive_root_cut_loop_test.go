@@ -18,7 +18,7 @@ func probe(n int)int {
     hi:=n
     for lo<hi{
         mid:=lo+1
-        if mid < hi {lo=mid;continue}
+        if mid < hi && lo < hi || lo > hi {lo=mid;hi=lo;continue}
         hi=mid
     }
     return lo
@@ -45,12 +45,49 @@ func main(){println(probe(4))}
         return plan.physical(p,f,info,points,nil,&typedIRArchiveFocusBudget{})
     }
     got,e:=prove()
-    if e!=nil||got==nil||len(got.ContinueRows)!=1||len(got.Stores)!=4||got.Comparison!="<"||len(got.Operands)!=2{t.Fatal("actual source/CFG loop proof refused",e)}
+    if e!=nil||got==nil||len(got.ContinueRows)!=1||len(got.Stores)!=5||len(got.InnerBranches)!=1||got.Comparison!="<"||len(got.Operands)!=2{t.Fatal("actual source/CFG loop proof refused",e)}
     check:=func(change,restore func()){
         t.Helper();change();v:=verifyTypedIR(p);_,e:=prove();restore()
         if v!=nil||e==nil||verifyTypedIR(p)!=nil{t.Fatal("verifier-valid loop adversary retained source authority",v,e)}
         if _,e=prove();e!=nil{t.Fatal("restored loop proof refused",e)}
     }
+    inner:=got.InnerBranches[0]
+    innerTerm:=&f.Blocks[inner.Block].Term
+    oldInner:=append([]IRBlockID(nil),innerTerm.Targets...)
+    if len(oldInner)!=2||oldInner[0]!=inner.True||oldInner[1]!=inner.False{t.Fatal("missing actual checked ordered inner branch")}
+    check(func(){innerTerm.Targets=[]IRBlockID{oldInner[1],oldInner[0]}},func(){innerTerm.Targets=oldInner})
+    // The source's nested LAND/LOR must retain the actual ordinary
+    // short-circuit polarity and the unique temporary result sample.
+    logicalSpans:=map[IRSpan]bool{}
+    ast.Inspect(f.Body,func(n ast.Node)bool{if expr,ok:=n.(*ast.BinaryExpr);ok&&(expr.Op==token.LAND||expr.Op==token.LOR){logicalSpans[p.SpanNode(expr)]=true};return true})
+    if len(logicalSpans)!=2{t.Fatal("missing two actual checked logical conditions")}
+    logical:=0
+    for j:=1;j<len(f.Blocks);j++{term:=&f.Blocks[j].Term
+        if term.Kind!=IRBranch||!logicalSpans[term.Span]{continue}
+        old:=append([]IRBlockID(nil),term.Targets...);if len(old)!=2{t.Fatal("different actual short-circuit targets")}
+        check(func(){term.Targets=[]IRBlockID{old[1],old[0]}},func(){term.Targets=old});logical++
+    }
+    if logical!=2{t.Fatal("missing exact two actual short-circuit branch controls")}
+    // The second update samples the first updated variable. Move only
+    // that actual same-typed load earlier, keeping its unique producer
+    // and destination/span/SSA IDs. The ordinary verifier must pass,
+    // but the source operation order proof must refuse.
+    var first,second typedIRArchiveRootCutLoopStoreRow
+    for _,row:=range got.Stores{
+        raw:=p.Files[f.File].Source[row.Span.Start:row.Span.End]
+        if string(raw)=="lo=mid"{first=row}
+        if string(raw)=="hi=lo"{second=row}
+    }
+    if first.Block==0||first.Block!=second.Block||first.Instruction>=second.Instruction{t.Fatal("missing actual consecutive loop source updates")}
+    owner:=&f.Blocks[first.Block]
+    rhsAt:=-1
+    for j,op:=range owner.Instrs{if op.Op==IRLoad&&len(op.Results)==1&&op.Results[0]==second.Value{rhsAt=j}}
+    if rhsAt<=first.Instruction||rhsAt>=second.Instruction{t.Fatal("missing actual later sampled RHS load")}
+    oldRows:=append([]IRInstr(nil),owner.Instrs...)
+    altered:=append([]IRInstr(nil),oldRows[:first.Instruction]...)
+    altered=append(altered,oldRows[rhsAt]);altered=append(altered,oldRows[first.Instruction:rhsAt]...)
+    altered=append(altered,oldRows[rhsAt+1:]...)
+    check(func(){owner.Instrs=altered},func(){owner.Instrs=oldRows})
     cond:=&f.Blocks[got.Header].Term
     old:=append([]IRBlockID(nil),cond.Targets...)
     check(func(){cond.Targets=[]IRBlockID{old[1],old[0]}},func(){cond.Targets=old})

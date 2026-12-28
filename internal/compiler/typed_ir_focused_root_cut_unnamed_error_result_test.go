@@ -76,6 +76,10 @@ func(c *Cursor) Probe(x int)error{
             len(frag.Cuts)!=1||len(frag.ErrorReadCuts)!=1||frag.ErrorReadCuts[0].Calls!=1||len(frag.Writes)!=1{
             t.Fatalf("different actual unnamed error fragment: %+v",frag)
         }
+        if row.name=="parenthesized-nil"{
+            found:=false;for _,ret:=range proof.Returns{if ret.Kind=="canonical_nil"{found=true;if row.source[ret.ErrorSource.Start:ret.ErrorSource.End]!="(nil)"{t.Fatal("different original full parenthesized nil source extent")}}}
+            if !found{t.Fatal("missing actual parenthesized nil source return")}
+        }
         if ir.DispatchControl==nil||ir.DispatchControl.Entry!=proof.Entry||len(ir.DispatchControl.Terms)!=ir.Blocks{t.Fatal("missing exact checked dispatch control")}
         actual,outside,e:=typedIRFocusedRootCutDispatchLines(frag.Rust,ir.Blocks,proof.Entry);if e!=nil{t.Fatal(e)}
         expected:=map[IRBlockID][]string{};var expectedOutside []string

@@ -59,7 +59,7 @@ func typedIRFocusedRootCutUnnamedErrorReturnProof(p *IRProgram,f *IRFunction,pla
         expr:=ast.Unparen(stmt.Results[0]);sp,esp:=p.SpanNode(stmt),p.SpanNode(expr)
         id,ok:=expr.(*ast.Ident);if !ok||sp.File!=f.File||esp.File!=f.File||esp.End<=esp.Start||returns[sp].stmt!=nil{problem="exact direct source return";return false}
         sr:=sourceReturn{stmt:stmt,expr:expr}
-        if sourceInfo.Uses[id]==types.Universe.Lookup("nil"){sr.kind="canonical_nil";nilCount++
+        if sourceInfo.Uses[id]==types.Universe.Lookup("nil"){sr.kind="canonical_nil";sr.expr=stmt.Results[0];nilCount++
         }else{
             s,ok:=plan.sameOwnerErrors[id];r,found:=reads[esp]
             if !ok||!found||used[esp]||r.Declaration!=s.declaration||!types.Identical(sourceInfo.TypeOf(id),errorName.Type()){
