@@ -78,5 +78,5 @@ sampled a b|c 1234
 discarded 1234567
 mixed a b true 1
 `
- typedIRNumericProductionParityExactSourceFirst(t,"example.invalid/ordinary-stock-strings-splitn-exact-parity",func(t *testing.T)string{return source},"",expected)
+ typedIRNumericProductionParityExactHeapSourceFirst(t,"example.invalid/ordinary-stock-strings-splitn-exact-parity",func(t *testing.T)string{return source},"",expected)
 }

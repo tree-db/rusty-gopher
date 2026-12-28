@@ -131,9 +131,22 @@ func typedIRNumericProductionParityCheckedSource(t *testing.T,module,source stri
     t.Helper()
     typedIRNumericProductionParityCheckedSourceMode(t,module,source,loadSource,rows,expectedStdout,exactStderr,false,fatalOptions...)
 }
+// Explicit existing heap-profile qualification, not a different provider
+// or an unverified capacity policy. All ordinary source-first callers
+// retain the default empty append-profile argument.
+func typedIRNumericProductionParityExactHeapSourceFirst(t *testing.T,module string,loadSource func(*testing.T)string,expectedStdout,expectedStderr string){
+    t.Helper()
+    if loadSource==nil{t.Fatal("missing exact heap-profile source loader")}
+    typedIRNumericProductionParityCheckedSourceProfileMode(t,module,"",loadSource,strings.Count(expectedStderr,"\n"),expectedStdout,&expectedStderr,true,heapMode)
+}
 func typedIRNumericProductionParityCheckedSourceMode(t *testing.T,module,source string,loadSource func(*testing.T)string,rows int,expectedStdout string,exactStderr *string,sourceFirst bool,fatalOptions ...typedIRNumericFatalObservation){
     t.Helper()
+    typedIRNumericProductionParityCheckedSourceProfileMode(t,module,source,loadSource,rows,expectedStdout,exactStderr,sourceFirst,"",fatalOptions...)
+}
+func typedIRNumericProductionParityCheckedSourceProfileMode(t *testing.T,module,source string,loadSource func(*testing.T)string,rows int,expectedStdout string,exactStderr *string,sourceFirst bool,appendProfile string,fatalOptions ...typedIRNumericFatalObservation){
+    t.Helper()
     fatal:=len(fatalOptions)==1
+    if appendProfile!=""&&(appendProfile!=heapMode||!sourceFirst||fatal||exactStderr==nil){t.Fatal("different exact heap-profile parity contract")}
     if len(fatalOptions)>1||fatal&&(exactStderr==nil||len(fatalOptions[0].markers)==0||fatalOptions[0].workerLaunches<0){t.Fatal("different exact fatal observation contract")}
     expectedStatus:=0
     if fatal{expectedStatus=2}
@@ -242,9 +255,16 @@ func typedIRNumericProductionParityCheckedSourceMode(t *testing.T,module,source 
                 }
             }()
         }
-        if status:=runTypedIR(fixture,".",generated,"none","","omit");status!=0{t.Fatalf("actual production typed-ir route returned %d",status)}
+        if status:=runTypedIR(fixture,".",generated,"none",appendProfile,"omit");status!=0{t.Fatalf("actual production typed-ir route returned %d",status)}
     }
     if fatal||sourceFirst{translate()}
+    if appendProfile!=""{
+        classes,want,flag,_:=loadHeapProfile(fixture,heapMode)
+        actual,err:=os.ReadFile(filepath.Join(generated,"go2rust-append-profile.json"))
+        if err!=nil||classes==""||flag!=heapBuildFlag||!bytes.Equal(actual,want){
+            t.Fatal("different actual authenticated heap profile receipt",err)
+        }
+    }
     if fatal{
         raw,err:=os.ReadFile(filepath.Join(generated,"src","go","main.rs"))
         if err!=nil{t.Fatal("actual fresh fatal source counterpart",err)}
@@ -257,7 +277,10 @@ func typedIRNumericProductionParityCheckedSourceMode(t *testing.T,module,source 
         for _,marker:=range fatalOptions[0].markers{if !bytes.Contains(raw,[]byte(marker)){t.Fatal("missing actual fresh fatal source marker",marker)}}
     }
     native:=filepath.Join(root,"native")
-    goBuild:=exec.Command(goTool,"build","-p=2","-mod=readonly","-trimpath","-buildvcs=false","-o",native,".")
+    goArgs:=[]string{"build","-p=2","-mod=readonly","-trimpath","-buildvcs=false"}
+    if appendProfile!=""{goArgs=append(goArgs,heapBuildFlag)}
+    goArgs=append(goArgs,"-o",native,".")
+    goBuild:=exec.Command(goTool,goArgs...)
     goBuild.Dir=fixture
     if out,err:=goBuild.CombinedOutput();err!=nil{t.Fatalf("actual fresh native build: %v: %s",err,out)}
     run:=func(binary string)([]byte,[]byte){
