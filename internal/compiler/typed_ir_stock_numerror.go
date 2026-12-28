@@ -10,6 +10,7 @@ package compiler
 import (
     _ "embed"
     "fmt"
+    "go/ast"
     "go/types"
     "path/filepath"
     "strings"
@@ -95,6 +96,8 @@ type typedIRNumErrorOwner struct {
     ptr *types.Pointer
     fields [3]*types.Var
     parse,errorMethod,unwrapMethod *types.Func
+    itoa *types.Func // exact ordinary direct decimal operation only
+    itoaFiles *typedIRRecursiveMethodFileIndex // actual source occurrence index, only on selected uses
     rangeVar,syntaxVar *types.Var
     errorKey,unwrapKey typedIRMethodID
     box *typedIRInterfaceBox
@@ -162,6 +165,16 @@ func checkedTypedIRNumError(q *typedIRInterfacePlanner,profile *typedIRStockProf
     if actual==nil||actual.Recv()!=nil||typedIRParamLen(actual.RecvTypeParams())!=0{
         return nil,fmt.Errorf("different canonical stock ParseUint owner")
     }
+    o.itoa,_=stock.Scope().Lookup("Itoa").(*types.Func)
+    if o.itoa==nil||o.itoa.Origin()!=o.itoa||o.itoa.Pkg()!=stock||
+        !irStdSignature(typedIRStockCallableSignature(o.itoa.Type()),false,
+            []types.Type{types.Typ[types.Int]},[]types.Type{types.Typ[types.String]}){
+        return nil,fmt.Errorf("different canonical stock Itoa declaration")
+    }
+    itoaSig,_:=o.itoa.Type().(*types.Signature)
+    if itoaSig==nil||itoaSig.Recv()!=nil||typedIRParamLen(itoaSig.TypeParams())!=0||typedIRParamLen(itoaSig.RecvTypeParams())!=0{
+        return nil,fmt.Errorf("different canonical stock Itoa callable owner")
+    }
     o.rangeVar,_=stock.Scope().Lookup("ErrRange").(*types.Var)
     o.syntaxVar,_=stock.Scope().Lookup("ErrSyntax").(*types.Var)
     for _,v:=range []*types.Var{o.rangeVar,o.syntaxVar}{
@@ -216,6 +229,53 @@ func(o *typedIRNumErrorOwner) checkCall(f *IRFunction,i IRInstr)error{
     }
     return nil
 }
+// The already authenticated public strconv.Number wrapper and internal
+// strconv.Itoa implement signed decimal for the pinned 64-bit int. Own
+// only this direct ordinary source call: no retained function, method,
+// changed base, named/interface conversion, or other strconv operation.
+func(o *typedIRNumErrorOwner) checkItoa(f *IRFunction,i IRInstr)error{
+    if o==nil||o.q==nil||o.q.program==nil||o.stockTxn==nil||o.stockTxn.program!=o.q.program||
+        o.stockTxn.owner!=o.q||o.stockTxn.bindings==nil||o.stockTxn.bindings.Graph==nil||f==nil{
+        return irUnsupported(i.Span,"missing actual ordinary stock Itoa owner")
+    }
+    p:=o.q.program
+    if !typedIRChannelOrdinaryOwnership(p)||!typedIRMathPureOrdinaryCommand(p,o.profile)||p.IntBits!=64||
+        o.symbol(i.Symbol)!=o.itoa||i.Op!=IRCall||i.Instance==0||i.Callee!=0||
+        i.Receiver!=IRReceiverNone||i.Closure!=0||i.DeclaringReceiver!=0||i.Spread||i.Ellipsis||
+        len(i.Places)!=0||len(i.FieldPath)!=0||len(i.Inputs)!=1||len(i.Results)!=1||
+        i.Type==0||int(i.Type)>=len(p.Types)||!o.value(f,i.Inputs[0],types.Typ[types.Int])||
+        !o.value(f,i.Results[0],types.Typ[types.String]){
+        return irUnsupported(i.Span,"different actual canonical ordinary stock Itoa call")
+    }
+    declared,callable:=typedIRStockFunctionSignatures(o.itoa,p.Types[i.Type].Go)
+    if declared==nil||callable==nil||!types.Identical(declared,callable){
+        return irUnsupported(i.Span,"different actual stock Itoa typed callable")
+    }
+    if err:=o.stockTxn.checkExternalInstance(i);err!=nil{return err}
+    source:=p.SourcePackage(f.Package)
+    if source==nil||source.Info==nil||source.Type==nil{return irUnsupported(i.Span,"missing checked stock Itoa source import")}
+    imported:=false
+    for _,dep:=range source.Type.Imports(){if dep==o.stock{imported=true}}
+    if !imported{return irUnsupported(i.Span,"missing actual canonical stock Itoa import")}
+    b:=o.stockTxn.bindings
+    if o.itoaFiles==nil{o.itoaFiles=newTypedIRRecursiveMethodFileIndex(p)}
+    expr,owner,_,ok:=typedIRWorkerLocalSourceWithFileIndex(b,f,i.Span,func(x ast.Expr)bool{
+        call,yes:=ast.Unparen(x).(*ast.CallExpr)
+        if !yes||len(call.Args)!=1||call.Ellipsis.IsValid(){return false}
+        var id *ast.Ident
+        switch fun:=ast.Unparen(call.Fun).(type){
+        case *ast.SelectorExpr:id=fun.Sel
+        case *ast.Ident:id=fun
+        }
+        if id==nil||source.Info.Uses[id]!=o.itoa{return false}
+        ref,valid:=b.Graph.Resolve(f.Instance,call.Fun)
+        return valid&&ref.Kind==typedIRDirectFunction&&ref.Instance==i.Instance&&ref.Origin==o.itoa&&
+            ref.Signature!=nil&&types.Identical(ref.Signature,declared)
+    },o.itoaFiles)
+    if !ok||expr==nil||owner!=source{return irUnsupported(i.Span,"different actual checked stock Itoa source occurrence")}
+    return nil
+}
+
 func(o *typedIRNumErrorOwner) checkMethodRef(f *IRFunction,i IRInstr)(typedIRNumErrorMethod,error){
     p:=o.q.program
     fn,_:=o.symbol(i.Symbol).(*types.Func)
@@ -442,7 +502,10 @@ func(s *preparedTypedIRStock) prepareNumErrors()(*typedIRNumErrorOwner,error){
                 if o.sentinel(obj)!=""{return nil,irUnsupported(i.Span,"unsupported stock strconv sentinel use")}
                 continue
             }
-            if fn==o.parse{
+            if fn==o.itoa{
+                if !imported[src.Type]{return nil,irUnsupported(i.Span,"missing actual stock Itoa callable import")}
+                if err=o.checkItoa(f,i);err!=nil{return nil,err}
+            }else if fn==o.parse{
                 if !imported[src.Type]{return nil,irUnsupported(i.Span,"missing actual stock strconv callable import")}
                 if err=o.checkCall(f,i);err!=nil{return nil,err}
                 if o.box==nil{
@@ -465,7 +528,7 @@ func(s *preparedTypedIRStock) prepareNumErrors()(*typedIRNumErrorOwner,error){
             // Direct ParseUint still requires the caller's own import.
             // Only a checked sampled concrete method may instead have
             // its actual declaring source factory result import edge.
-            if fn==o.parse{return nil,irUnsupported(i.Span,"missing actual stock strconv callable import")}
+            if fn==o.parse||fn==o.itoa{return nil,irUnsupported(i.Span,"missing actual stock strconv callable import")}
             auth,err:=prepareTypedIRFactoryMethodAuthorization(s,f,i,o.record.Obj())
             if err!=nil{return nil,err}
             key:=typedIRFactoryMethodKey{fn:f,result:i.Results[0]}
@@ -553,6 +616,11 @@ func(e irRustEmitter) numErrorInstruction(i IRInstr)(string,bool,error){
     if fn==nil{return "",false,nil}
     src:=e.p.SourcePackage(e.fn.Package)
     if src==nil||src.Type==nil{return "",true,irUnsupported(i.Span,"missing final prepared NumError callable source")}
+    if fn==o.itoa{
+        if !o.owns(e.p,src.Type,o.stock){return "",true,irUnsupported(i.Span,"missing final prepared stock Itoa owner")}
+        if err=o.checkItoa(e.fn,i);err!=nil{return "",true,err}
+        return fmt.Sprintf("%s = format!(\"{}\", %s).into_bytes();",e.value(i.Results[0]),e.value(i.Inputs[0])),true,nil
+    }
     if fn!=o.parse{
         method,err:=o.checkMethodRef(e.fn,i);if err!=nil{return "",true,err}
         if !o.owns(e.p,src.Type,o.stock)&&!o.ownsFactoryMethod(e.fn,i){
