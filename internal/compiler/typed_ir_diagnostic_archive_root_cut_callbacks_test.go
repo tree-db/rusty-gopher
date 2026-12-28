@@ -150,5 +150,5 @@ func TestTypedIRArchiveRootCutCallerCallbackCopiedPhysical(t *testing.T){
     // Earlier sampled same-signature callback SSA dominates the later
     // continuation, so ordinary verification need not reject this copy.
     later:=&f.Blocks[returned.Block].Instrs[returned.Instruction];savedCallee:=later.Callee
-    check("stale earlier same-type callee",func(){later.Callee=guarded.CalleeValue},func(){later.Callee=savedCallee},"sampled caller callback formal")
+    check("stale earlier same-type callee extra use",func(){later.Callee=guarded.CalleeValue},func(){later.Callee=savedCallee},"unproved physical caller callback: exact sole caller callback sample, operand and error result uses")
 }
