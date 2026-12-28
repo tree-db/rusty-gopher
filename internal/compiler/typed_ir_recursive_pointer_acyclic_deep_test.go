@@ -90,8 +90,8 @@ func main(){
  }{t.Run(row.name,func(t *testing.T){
   source:="package main\ntype Link *Link\nfunc main(){"+row.body+"}\n"
   p:=readableStraightActualSource(t,source)
-  if e:=verifyTypedIR(p);e!=nil{t.Fatal("adjacent legal checked Go IR invalid",e)}
   q,_,err:=typedIRErrorsJoinPrepareOrdinary(p)
+  if e:=verifyTypedIR(p);e!=nil{t.Fatal("adjacent legal prepared checked Go IR invalid",e)}
   if err==nil&&q!=nil{err=emitTypedIR(p,q)}
   if err==nil||!strings.Contains(err.Error(),"recursive named pointers require"){t.Fatal("unproved cyclic or escaped pointer stores acquired authority",err)}
  })}
