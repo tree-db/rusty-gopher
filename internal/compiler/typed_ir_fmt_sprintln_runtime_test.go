@@ -355,7 +355,87 @@ func TestTypedIRDirectSprintlnOutsideScalarRecordProof(t *testing.T){
     const source=`package main
 import "fmt"
 type Reading struct{Value float64}
-func main(){fmt.Print(fmt.Sprintln(Reading{1.5}))}
+func main(){fmt.Print(fmt.Sprintln(Reading{1.5}));r:=Reading{1.5};fmt.Print(fmt.Sprintln(r))}
 `
-    typedIRNumericProductionParityExactSourceFirst(t,"example.test/direct-sprintln-float-record",func(*testing.T)string{return source},"{1.5}\n","")
+    typedIRNumericProductionParityExactSourceFirst(t,"example.test/direct-sprintln-float-record",func(*testing.T)string{return source},"{1.5}\n{1.5}\n","")
+}
+
+func TestTypedIRDirectSprintlnBoundedAssignmentAndEffectReceipt(t *testing.T){
+    typedIRErrorsJoinRequireOrdinaryProfile(t,false)
+    const source=`package main
+import "fmt"
+var table map[int]int
+var global int
+func readMap()int{return table[1]}
+func setGlobal(){global=9}
+func main(){
+    x:=1
+    text:=""
+    x,text=2,fmt.Sprintln(x)
+    println("assignment",x==2&&text=="1\n")
+    table=map[int]int{1:7}
+    delete(table,1)
+    println("map",fmt.Sprintln(readMap())=="0\n")
+    setGlobal()
+    println("global",fmt.Sprintln(global)=="9\n")
+}
+`
+    p:=readableStraightActualSource(t,source)
+    q,stock,err:=typedIRErrorsJoinPrepareOrdinary(p)
+    if err!=nil||q==nil||stock==nil||!stock.matches(p,q)||verifyTypedIR(p)!=nil{t.Fatal("actual bounded surrounding effects formatter source",err)}
+    f:=readableStraightActualFunction(t,p,"main")
+    type observed struct{block *IRBlock;call IRInstr;sample,other int}
+    var assignment,deleted,shared observed
+    for bi:=range f.Blocks[1:]{
+        block:=&f.Blocks[bi+1]
+        def:=func(id IRValueID)int{for j,op:=range block.Instrs{for _,v:=range op.Results{if v==id{return j}}};return -1}
+        for j,op:=range block.Instrs{
+            if op.Op!=IRCall{continue}
+            plan,e:=q.standardInterfaceCall(op.Symbol);if e!=nil{t.Fatal(e)}
+            if plan==nil||plan.kind!=typedIRStdSprintln{continue}
+            if len(op.Inputs)!=1{t.Fatal("different bounded effect private pack")}
+            pr:=def(op.Inputs[0]);if pr<0||len(block.Instrs[pr].Inputs)!=1{t.Fatal("different exact effect source pack")}
+            br:=def(block.Instrs[pr].Inputs[0]);if br<0||len(block.Instrs[br].Inputs)!=1{t.Fatal("different exact effect source box")}
+            sr:=def(block.Instrs[br].Inputs[0]);if sr<0{t.Fatal("missing actual sampled argument")}
+            sample:=block.Instrs[sr]
+            if sample.Op==IRLoad&&len(sample.Places)==1{
+                slot:=f.Places[sample.Places[0]].Symbol
+                switch p.Symbols[slot].Name{
+                case "x":
+                    for k:=j+1;k<len(block.Instrs);k++{
+                        v:=block.Instrs[k]
+                        if v.Op==IRStore&&len(v.Places)==1&&f.Places[v.Places[0]].Symbol==slot{
+                            assignment=observed{block,op,sr,k};break
+                        }
+                    }
+                case "global":
+                    for k:=0;k<sr;k++{v:=block.Instrs[k];if v.Op==IRCall&&v.Symbol!=0&&p.Symbols[v.Symbol].Name=="setGlobal"{shared=observed{block,op,sr,k}}}
+                }
+            }else if sample.Op==IRCall&&sample.Symbol!=0&&p.Symbols[sample.Symbol].Name=="readMap"{
+                for k:=0;k<sr;k++{if block.Instrs[k].Op==IRDelete{deleted=observed{block,op,sr,k}}}
+            }
+        }
+    }
+    if assignment.block==nil||assignment.other<=assignment.sample||deleted.block==nil||deleted.other>=deleted.sample||
+        shared.block==nil||shared.other>=shared.sample{t.Fatal("missing actual assignment/map/global observation geometry")}
+    check:=func(call IRInstr)error{plan,e:=q.standardInterfaceCall(call.Symbol);if e!=nil{return e};return q.proveNativeFmtDomain(f,call,plan)}
+    refuse:=func(label string,row observed,from,to int){
+        t.Helper()
+        original:=append([]IRInstr(nil),row.block.Instrs...)
+        if check(row.call)!=nil||from<0||to<0||from==to||from>=len(original)||to>=len(original){t.Fatal("different actual source effect proof",label)}
+        moved:=append([]IRInstr(nil),original...)
+        switch {
+        case from<to:copy(moved[from:to],moved[from+1:to+1])
+        case from>to:copy(moved[to+1:from+1],moved[to:from])
+        }
+        moved[to]=original[from]
+        row.block.Instrs=moved;ordinary,e:=verifyTypedIR(p),check(row.call)
+        row.block.Instrs=original
+        if ordinary!=nil||e==nil||verifyTypedIR(p)!=nil||check(row.call)!=nil{t.Fatal(label,ordinary,e)}
+    }
+    refuse("ordinary-valid copied enclosing assignment Store before RHS Load",assignment,assignment.other,assignment.sample)
+    refuse("ordinary-valid copied delete moved after nested call",deleted,deleted.other,deleted.sample)
+    refuse("ordinary-valid copied global Load moved before setter",shared,shared.sample,shared.other)
+    if err=emitTypedIR(p,q);err!=nil{t.Fatal("actual bounded effect formatter source emission",err)}
+    typedIRNumericProductionParityExactSourceFirst(t,"example.test/direct-sprintln-bounded-effects",func(*testing.T)string{return source},"","assignment true\nmap true\nglobal true\n")
 }

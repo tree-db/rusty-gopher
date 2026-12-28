@@ -750,13 +750,19 @@ func(d *typedIRFmtDomain) directSprintlnPack(call IRInstr,source *ast.CallExpr)e
     // cross-block reaching-definition or general effect proof: the
     // ordinary CFG/IR verifier remains responsible for those cases.
     sourceEffects:=map[IRSpan]bool{}
+    sourceAssignments:=map[IRSpan]*ast.AssignStmt{}
     if f.Body!=nil{ast.Inspect(f.Body,func(n ast.Node)bool{
         if n==nil{return false}
         if _,nested:=n.(*ast.FuncLit);nested{return false}
         switch n.(type){
         case *ast.CallExpr,*ast.AssignStmt,*ast.ValueSpec,*ast.IncDecStmt,*ast.DeferStmt,*ast.GoStmt:
             span:=p.SpanNode(n)
-            if span.File==f.File&&span.End>span.Start{sourceEffects[span]=true}
+            if span.File==f.File&&span.End>span.Start{
+                sourceEffects[span]=true
+                if assign,ok:=n.(*ast.AssignStmt);ok&&(assign.Tok==token.ASSIGN||assign.Tok==token.DEFINE){
+                    sourceAssignments[span]=assign
+                }
+            }
         }
         return true
     })}
@@ -769,19 +775,51 @@ func(d *typedIRFmtDomain) directSprintlnPack(call IRInstr,source *ast.CallExpr)e
         }
         return true
     }
+    // Ordinary simultaneous assignment stages all RHS values before
+    // any write. An enclosing assignment's Store span overlaps the
+    // source sample, so the disjoint-span rule alone cannot establish
+    // this particular order. Rejoin only a checked ordinary assignment
+    // whose RHS actually contains the selected scalar descendant.
+    sampleBeforeEnclosingStores:=func(at point,span IRSpan)bool{
+        if at.block==0||int(at.block)>=len(f.Blocks)||f.Blocks[at.block].ID!=at.block||
+            at.row<0||at.row>=len(f.Blocks[at.block].Instrs){return false}
+        for j,other:=range f.Blocks[at.block].Instrs{
+            if j>=at.row||other.Op!=IRStore{continue}
+            assign:=sourceAssignments[other.Span]
+            if assign==nil{continue}
+            for _,rhs:=range assign.Rhs{
+                extent:=p.SpanNode(rhs)
+                if extent.File==span.File&&extent.Start<=span.Start&&span.End<=extent.End{return false}
+            }
+        }
+        return true
+    }
+    // Keep the same source-disjoint, same-block restriction for observed
+    // ordinary mutation/call effects. These are barriers to a global or
+    // escaped scalar read or a nested generated call, not permission to
+    // lower the operation or an inference about arbitrary aliases.
+    sourceEffectBarrier:=func(other IRInstr)bool{
+        switch other.Op{
+        case IRCall,IRCallInterface,IRStore,IRDelete,IRClear,IRCopy,IRAppend,IRDefer,
+            IRGo,IRGoMethod,IRGoClosure,IRGoIndirect:
+            return true
+        }
+        return false
+    }
     scalarLoadOrder:=func(id IRValueID,op IRInstr)bool{
         if len(op.Places)!=1||op.Places[0]==0||int(op.Places[0])>=len(f.Places){return false}
         slot:=f.Places[op.Places[0]].Symbol
-        return slot!=0&&sourceOrder(defs[id],op.Span,func(other IRInstr)bool{
+        if slot==0||int(slot)>=len(p.Symbols){return false}
+        shared:=p.Symbols[slot].Global||d.escaped[slot]
+        return sourceOrder(defs[id],op.Span,func(other IRInstr)bool{
+            if shared&&sourceEffectBarrier(other){return true}
             if other.Op!=IRStore||len(other.Places)!=1||other.Places[0]==0||int(other.Places[0])>=len(f.Places){return false}
             target:=f.Places[other.Places[0]]
             return target.Kind==IRPlaceSymbol&&target.Symbol==slot&&target.Parent==0&&target.Base==0&&target.Index==0&&len(target.Field)==0
         })
     }
     nestedCallOrder:=func(at point,op IRInstr)bool{
-        return sourceOrder(at,op.Span,func(other IRInstr)bool{
-            return other.Op==IRCall||other.Op==IRStore||other.Op==IRDefer||other.Op==IRGo
-        })
+        return sourceOrder(at,op.Span,sourceEffectBarrier)
     }
     variableSource:=func(ident *ast.Ident,id IRValueID,op IRInstr)bool{
         variable,ok:=pkg.Info.Uses[ident].(*types.Var)
@@ -816,6 +854,7 @@ func(d *typedIRFmtDomain) directSprintlnPack(call IRInstr,source *ast.CallExpr)e
             at.block!=before.block||at.row>=before.row||len(op.Results)!=1||op.Results[0]!=id||
             f.Values[id].ID!=id||f.Values[id].Span!=op.Span{return false}
         span:=p.SpanNode(expr)
+        if !sampleBeforeEnclosingStores(at,span){return false}
         if tv.Value!=nil{
             // The actual lowerer may place a pure assignment
             // conversion after other source samples. Rejoin its own
