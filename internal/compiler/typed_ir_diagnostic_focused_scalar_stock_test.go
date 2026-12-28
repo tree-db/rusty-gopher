@@ -51,12 +51,34 @@ import("bytes";"encoding/binary")
     return bytes.Compare(a,b)
 }
 `
+    const affine=`func Probe(a,b []byte)int{
+    la,lb:=len(a),len(b)
+    m:=la
+    if lb<m{m=lb}
+    if m<2{return bytes.Compare(a,b)}
+    x:=binary.LittleEndian.Uint16(a[m-2:m]);y:=binary.LittleEndian.Uint16(b[m-2:m])
+    if x<y{return -1};if x>y{return 1}
+    if m>=4{
+        if m==4{return bytes.Compare(a[1:3],b[1:3])}
+        return bytes.Compare(a[4:],b[4:])
+    }
+    return bytes.Compare(a[:2],b[:2])
+}
+`
     for _,row:=range []struct{name,source string;pass bool;calls int;order string}{
         {"little-width2",one,true,3,"from_le_bytes"},
         {"final-else-both-return",finalElse,true,3,"from_le_bytes"},
         {"nested-width2",nested,true,3,"from_le_bytes"},
         {"nested-no-verified-outer",strings.Replace(nested,"len(a)>=2&&len(b)>=2{","len(a)>=1&&len(b)>=1{",1),false,0,""},
         {"mixed-width4-8",two,true,3,"from_be_bytes"},
+        {"affine-min-views",affine,true,6,"from_le_bytes"},
+        {"affine-insufficient-guard",strings.Replace(affine,"if m<2","if m<1",1),false,0,""},
+        {"affine-unproved-min-write",strings.Replace(affine,"if lb<m{m=lb}","if lb<m{m=lb};m=la",1),false,0,""},
+        {"affine-unproved-descriptor-write",strings.Replace(affine,"x:=binary","a=b;x:=binary",1),false,0,""},
+        {"affine-short-endian-view",strings.Replace(affine,"a[m-2:m]","a[m-1:m]",1),false,0,""},
+        {"affine-full-slice",strings.Replace(affine,"a[m-2:m]","a[m-2:m:m]",1),false,0,""},
+        {"affine-unproved-return-continuation",strings.Replace(affine,"if m<2{return bytes.Compare(a,b)}","if m<2{if m==0{return bytes.Compare(a,b)}}",1),false,0,""},
+        {"affine-unproved-offset",strings.Replace(affine,"a[m-2:m]","a[m-2:m+1]",1),false,0,""},
         {"insufficient-guard",strings.Replace(one,"len(a)==2","len(a)==1",1),false,0,""},
         {"missing-one-guard",strings.Replace(one,"len(a)==2&&len(b)==2","len(a)==2",1),false,0,""},
         {"descriptor-write",strings.Replace(one,"x:=binary.LittleEndian.Uint16(a)","a[0]=7;x:=binary.LittleEndian.Uint16(a)",1),false,0,""},
@@ -115,6 +137,15 @@ import("bytes";"encoding/binary")
                 frag.Results[0].RustType!="i64"||strings.Count(frag.Rust,row.order)!=2||!strings.Contains(frag.Rust,"__rg_ord")||
                 len(frag.Physical.Calls)!=row.calls{t.Fatal("different actual mixed stock scalar source/ABI")}
             if row.name=="final-else-both-return"{typedIRNeutralScalarStockRuntime(t,work,header+row.source,frag)}
+            if row.name=="affine-min-views"{
+                proof:=frag.Physical.Affine
+                if proof==nil||proof.MinSymbol==0||proof.MinBranch==0||proof.MinTrue==0||proof.MinJoin==0||
+                    proof.LengthSymbols[0]==0||proof.LengthSymbols[1]==0||proof.LengthSymbols[0]==proof.LengthSymbols[1]||
+                    len(proof.Views)!=8||ir.Operations["slice_view"]!=8{t.Fatal("different actual affine minimum and view receipt")}
+                for _,view:=range proof.Views{if view.Result==0||view.Base==0||view.GuardBranch==0||view.GuardTarget==0||
+                    view.RequiredMin<=0||len(view.Inputs)<2||view.BoundMask==0{t.Fatal("different independently checked affine stock view")}}
+                typedIRNeutralScalarStockAffineRuntime(t,work,header+row.source,frag)
+            }else if frag.Physical.Affine!=nil{t.Fatal("existing scalar profile acquired affine authority")}
             if row.name=="nested-width2"{
                 // Both endian calls must select the same verified outer
                 // edge, because the nearest compound guard depends on a
@@ -326,4 +357,188 @@ func main(){println(guarded(false))}`
     f.Blocks[dead].Instrs=append(f.Blocks[dead].Instrs,sample)
     rejected=typedIRArchiveScalarStockControlCensus(f);f.Blocks[dead].Instrs=nil
     if rejected==nil||typedIRArchiveScalarStockControlCensus(f)!=nil||verifyTypedIR(p)!=nil{t.Fatal("nonempty dead join retained source authority")}
+}
+
+
+func typedIRNeutralScalarStockAffineRuntime(t *testing.T,work,module string,frag *typedIRFocusedLocalScalarStockFragmentReceipt){
+    t.Helper()
+    if frag==nil||len(frag.Params)!=2||frag.Params[0].RustType!="crate::go_memory::Slice<u8>"||
+        frag.Params[1].RustType!=frag.Params[0].RustType||len(frag.Results)!=1||frag.Results[0].RustType!="i64"{
+        t.Fatal("different exact neutral affine scalar stock ABI")
+    }
+    q:=typedIRPrepareNeutralFragmentRuntime(t,work,"scalar-stock-affine-runtime")
+    if q==nil{return}
+    const native=`package main
+import("bytes";"fmt";"example.test/base")
+func main(){
+ offset:=[]byte{9,1,0,9,9,9,9,9}[1:3]
+ for _,r:=range []struct{label string;a,b []byte;want int}{
+  {"nil-short",nil,[]byte{0},-1},
+  {"empty",[]byte{},[]byte{},0},
+  {"short",[]byte{1},[]byte{0,1},1},
+  {"little",[]byte{1,0},[]byte{0,1},-1},
+  {"dynamic3",[]byte{9,1,0},[]byte{8,0,1},-1},
+  {"unequal",[]byte{9,1,0},[]byte{0,1},1},
+  {"tie2",[]byte{3,2,9},[]byte{3,2},0},
+  {"fixed4",[]byte{9,1,5,7},[]byte{8,2,5,7},-1},
+  {"suffix5",[]byte{1,2,3,4,5,7},[]byte{9,8,3,4,5},1},
+  {"offset-cap",offset,[]byte{0,1},-1},
+ }{
+  aa,bb:=bytes.Clone(r.a),bytes.Clone(r.b)
+  an,bn,al,bl,ac,bc:=r.a==nil,r.b==nil,len(r.a),len(r.b),cap(r.a),cap(r.b)
+  got:=base.Probe(r.a,r.b)
+  if got!=r.want||(r.a==nil)!=an||(r.b==nil)!=bn||len(r.a)!=al||len(r.b)!=bl||cap(r.a)!=ac||cap(r.b)!=bc||!bytes.Equal(aa,r.a)||!bytes.Equal(bb,r.b){panic(r.label)}
+  fmt.Printf("%s|%d\n",r.label,got)
+ }
+}
+`
+    expected:="nil-short|-1\nempty|0\nshort|1\nlittle|-1\ndynamic3|-1\nunequal|1\ntie2|0\nfixed4|-1\nsuffix5|1\noffset-cap|-1\n"
+    q.prepareNative(t,map[string][]byte{
+        "go.mod":[]byte("module example.test/base\n\ngo 1.26.3\n"),
+        "scalar.go":[]byte(module),"cmd/neutral/main.go":[]byte(native),
+    },nil,[]string{"affine-min-views"},map[string]string{"affine-min-views":expected})
+    const driver=`#![allow(non_snake_case,non_camel_case_types,unused_mut,unused_variables,unused_assignments,dead_code,unused_imports)]
+mod go_memory;
+mod go_memory_types;
+mod go_callable;
+@EXTRA@
+mod scalar;
+use go_memory::Slice;
+fn main(){
+ let offset=Slice::literal(vec![9u8,1,0,9,9,9,9,9]).view(Some(1),Some(3),None);
+ for (label,a,b,want) in [
+  ("nil-short",Slice::default(),Slice::literal(vec![0u8]),-1i64),
+  ("empty",Slice::make(0,0),Slice::make(0,0),0),
+  ("short",Slice::literal(vec![1]),Slice::literal(vec![0,1]),1),
+  ("little",Slice::literal(vec![1,0]),Slice::literal(vec![0,1]),-1),
+  ("dynamic3",Slice::literal(vec![9,1,0]),Slice::literal(vec![8,0,1]),-1),
+  ("unequal",Slice::literal(vec![9,1,0]),Slice::literal(vec![0,1]),1),
+  ("tie2",Slice::literal(vec![3,2,9]),Slice::literal(vec![3,2]),0),
+  ("fixed4",Slice::literal(vec![9,1,5,7]),Slice::literal(vec![8,2,5,7]),-1),
+  ("suffix5",Slice::literal(vec![1,2,3,4,5,7]),Slice::literal(vec![9,8,3,4,5]),1),
+  ("offset-cap",offset,Slice::literal(vec![0,1]),-1),
+ ] {
+  let aa=(a.is_nil(),a.len(),a.cap(),a.to_vec());let bb=(b.is_nil(),b.len(),b.cap(),b.to_vec());
+  let got=scalar::@SYMBOL@(a.clone(),b.clone());
+  assert_eq!(got,want);assert_eq!(aa,(a.is_nil(),a.len(),a.cap(),a.to_vec()));assert_eq!(bb,(b.is_nil(),b.len(),b.cap(),b.to_vec()));
+  println!("{}|{}",label,got);
+ }
+}
+`
+    files:=map[string][]byte{"scalar.rs":[]byte(frag.Rust),"go_memory_types.rs":[]byte(frag.TypesRust)}
+    expectedAssets:=map[string][]byte{"go_memory.rs":[]byte(genericMemoryRuntime),"go_callable.rs":typedIRCallableRuntime()}
+    extra:=""
+    if strings.Contains(frag.Rust,"crate::typed_ir_runtime::"){expectedAssets["typed_ir_runtime.rs"]=[]byte(typedIRRustRuntime);extra="mod typed_ir_runtime;"}
+    if len(frag.RuntimeAssets)!=len(expectedAssets)||len(frag.RuntimeSources)!=len(expectedAssets){t.Fatal("different exact neutral affine runtime roster")}
+    for _,row:=range frag.RuntimeSources{
+        raw,ok:=expectedAssets[row.Path]
+        if !ok||files[row.Path]!=nil||string(raw)!=row.Source||externalSHA(raw)!=row.SHA256{t.Fatal("different actual neutral affine runtime source")}
+        files[row.Path]=raw
+    }
+    seen:=map[string]bool{}
+    for _,row:=range frag.RuntimeAssets{
+        raw,ok:=expectedAssets[row.Path]
+        if !ok||seen[row.Path]||externalSHA(raw)!=row.SHA256{t.Fatal("different actual neutral affine runtime pin")};seen[row.Path]=true
+    }
+    files["main.rs"]=[]byte(strings.NewReplacer("@EXTRA@",extra,"@SYMBOL@",frag.RustSymbol).Replace(driver))
+    q.runFragment(t,"affine-min-views",files)
+}
+
+
+func TestTypedIRArchiveScalarStockAffinePhysicalIdentity(t *testing.T){
+    const source=`package main
+func sink(a []byte)int{return len(a)}
+func probe(a,b []byte)int{
+ la,lb:=len(a),len(b)
+ m:=la
+ if lb<m{m=lb}
+ if m<2{return 0}
+ return sink(a[m-2:m])
+}
+func main(){println(probe(nil,nil))}
+`
+    p:=diagnosticCheckedCommand(t,source)
+    binding,e:=prepareTypedIRReachableFunctions(p);if e!=nil{t.Fatal(e)}
+    if e=lowerTypedIRInstances(p,binding);e!=nil{t.Fatal(e)}
+    if e=verifyTypedIR(p);e!=nil{t.Fatal(e)}
+    var f *IRFunction
+    for _,candidate:=range p.Functions{if p.Symbols[candidate.Symbol].Name=="probe"{if f!=nil{t.Fatal("duplicate actual affine root")};f=candidate}}
+    if f==nil||f.Decl==nil||f.Body==nil{t.Fatal("missing actual verified affine root")}
+    info:=p.SourcePackage(f.Package).Info
+    checked,ok:=info.Defs[f.Decl.Name].(*types.Func);if !ok{t.Fatal("missing actual checked affine signature")}
+    sig:=checked.Type().(*types.Signature)
+    formals:=map[*types.Var]bool{sig.Params().At(0):true,sig.Params().At(1):true}
+    plan:=typedIRScalarStockAffineCandidate(info,f.Body,formals)
+    if plan==nil{t.Fatal("canonical affine candidate refused")}
+    parents:=parentNodes(f.Body)
+    var call *ast.CallExpr
+    ast.Inspect(f.Body,func(node ast.Node)bool{
+        if c,ok:=node.(*ast.CallExpr);ok{
+            if id,ok:=ast.Unparen(c.Fun).(*ast.Ident);ok&&id.Name=="sink"{if call!=nil{t.Fatal("duplicate checked view consumer")};call=c}
+        };return true
+    })
+    if call==nil||len(call.Args)!=1{t.Fatal("missing actual checked affine consumer")}
+    view,ok:=plan.view(info,call.Args[0],call,2,parents)
+    if !ok||view==nil{t.Fatal("different exact checked affine source view")}
+    var consumer,viewOp,boundOp,minSample *IRInstr
+    var consumerBlock IRBlockID;consumerAt:=-1
+    var alternative IRValueID
+    lenB:=ast.Unparen(plan.lengths.Rhs[1]).(*ast.CallExpr).Args[0]
+    for j:=1;j<len(f.Blocks);j++{
+        block:=&f.Blocks[j]
+        for k:=range block.Instrs{op:=&block.Instrs[k]
+            switch{
+            case op.Op==IRCall&&op.Span==p.SpanNode(call):consumer,consumerBlock,consumerAt=op,block.ID,k
+            case op.Op==IRSliceView&&op.Span==p.SpanNode(view.expr):viewOp=op
+            case op.Op==IRBinary&&op.Span==p.SpanNode(view.expr.Low):boundOp=op
+            case op.Op==IRLoad&&op.Span==p.SpanNode(plan.update.Rhs[0]):minSample=op
+            case op.Op==IRLoad&&op.Span==p.SpanNode(lenB):if len(op.Results)==1{alternative=op.Results[0]}
+            }
+        }
+    }
+    if consumer==nil||len(consumer.Inputs)!=1||viewOp==nil||len(viewOp.Inputs)!=3||boundOp==nil||boundOp.Token!=token.SUB||
+        minSample==nil||len(minSample.Places)!=1||alternative==0{t.Fatal("different actual affine sampled operation census")}
+    prove:=func()(*typedIRArchiveScalarStockAffineReceipt,typedIRArchiveScalarStockAffineViewRow,bool){
+        points:=map[IRValueID]typedIRArchiveRootCutProducer{};uses:=map[IRValueID]int{}
+        for _,block:=range f.Blocks[1:]{
+            for _,id:=range block.Term.Inputs{uses[id]++}
+            for k,op:=range block.Instrs{
+                for _,id:=range op.Inputs{uses[id]++};if op.Callee!=0{uses[op.Callee]++}
+                for _,id:=range op.Results{points[id]=typedIRArchiveRootCutProducer{op:op,block:block.ID,index:k}}
+            }
+        }
+        physical,e:=newTypedIRScalarStockAffinePhysical(p,binding,f,info,plan,points,uses)
+        if e!=nil{return nil,typedIRArchiveScalarStockAffineViewRow{},false}
+        row,_,e:=physical.view(view,consumer.Inputs[0],consumerBlock,-1,consumerAt)
+        return physical.receipt,row,e==nil
+    }
+    receipt,first,ok:=prove()
+    if !ok||receipt==nil||receipt.MinBranch==0||first.GuardEdge!=1||first.GuardBranch==0||first.GuardTarget==0{
+        t.Fatal("actual affine minimum/false-edge view proof refused")
+    }
+    // All copied adverse controls remain ordinary verifier-valid.
+    // The exact checked source proof must independently refuse.
+    reject:=func(label string,change,restore func()){
+        t.Helper();change()
+        verifyErr:=verifyTypedIR(p);_,_,accepted:=prove()
+        restore();_,_,restored:=prove()
+        if verifyErr!=nil||accepted||!restored||verifyTypedIR(p)!=nil{t.Fatalf("different actual affine copied %s refusal/restoration: %v",label,verifyErr)}
+    }
+    for _,branchID:=range []IRBlockID{receipt.MinBranch,first.GuardBranch}{
+        term:=&f.Blocks[branchID].Term
+        original:=term.Targets
+        reject("branch polarity",func(){term.Targets=[]IRBlockID{original[1],original[0]}},func(){term.Targets=original})
+    }
+    place:=&f.Places[minSample.Places[0]]
+    originalSymbol:=place.Symbol
+    reject("wrong min update source",func(){place.Symbol=receipt.LengthSymbols[0]},func(){place.Symbol=originalSymbol})
+    reject("changed affine token",func(){boundOp.Token=token.ADD},func(){boundOp.Token=token.SUB})
+    originalType:=viewOp.Type
+    if boundOp.Type==0||boundOp.Type==originalType{t.Fatal("missing actual alternate scalar instruction type")}
+    reject("different view instruction result type",func(){viewOp.Type=boundOp.Type},func(){viewOp.Type=originalType})
+    originalInputs:=viewOp.Inputs
+    reject("same-typed descriptor source",func(){viewOp.Inputs=append([]IRValueID(nil),originalInputs...);viewOp.Inputs[0]=alternative},func(){viewOp.Inputs=originalInputs})
+    reject("ordered affine bounds",func(){viewOp.Inputs=[]IRValueID{originalInputs[0],originalInputs[2],originalInputs[1]}},func(){viewOp.Inputs=originalInputs})
+    originalConsumer:=consumer.Inputs
+    reject("same-typed stock view consumer",func(){consumer.Inputs=[]IRValueID{alternative}},func(){consumer.Inputs=originalConsumer})
 }

@@ -29,6 +29,7 @@ type typedIRArchiveLocalScalarStockReceipt struct{
     ReadOnly bool `json:"read_only"`
     StartupAuthority bool `json:"startup_authority"`
     EmissionAuthority bool `json:"emission_authority"`
+    Affine *typedIRArchiveScalarStockAffineReceipt `json:"affine,omitempty"`
 }
 type typedIRFocusedScalarStockSite struct{block IRBlockID;index int}
 type typedIRArchiveScalarStockPhysical struct{
@@ -37,6 +38,7 @@ type typedIRArchiveScalarStockPhysical struct{
     globals map[IRPlaceID]bool
     endian map[typedIRFocusedScalarStockSite]IRInstr
     lexical map[typedIRFocusedScalarStockSite]IRInstr
+    views map[typedIRFocusedScalarStockSite]IRInstr
 }
 func(s *typedIRArchiveFocusScalarStockSource) checkedIR(p *IRProgram,b *typedIRInstanceBindings,f *IRFunction,budget *typedIRArchiveFocusBudget)(*typedIRArchiveScalarStockPhysical,error){
     fail:=func(reason string)(*typedIRArchiveScalarStockPhysical,error){return nil,fmt.Errorf("focused scalar stock verified IR: %s",reason)}
@@ -55,10 +57,12 @@ func(s *typedIRArchiveFocusScalarStockSource) checkedIR(p *IRProgram,b *typedIRI
         for j,op:=range block.Instrs{
             switch op.Op{
             case IRDeclare,IRZero,IRConst,IRLoad,IRStore,IRLen,IRBinary,IRUnary,IRConvert,IRMethodRef,IRCall:
+            case IRSliceView:
+                if s.affine==nil{return fail("unproved scalar byte view")}
             default:return fail("unproved non-read-only scalar operation")
             }
             if op.Closure!=0||len(op.CompositeKeys)!=0||len(op.SelectCases)!=0||op.SelectDefault||op.Spread||op.Ellipsis||
-                op.Index!=0||len(op.FieldPath)!=0||op.DeclaringReceiver!=0||op.BoundMask!=0||
+                op.Index!=0||len(op.FieldPath)!=0||op.DeclaringReceiver!=0||op.Op!=IRSliceView&&op.BoundMask!=0||op.Op==IRSliceView&&op.BoundMask&^3!=0||
                 op.Op!=IRMethodRef&&op.Receiver!=IRReceiverNone||op.Op!=IRCall&&op.Callee!=0||len(op.Results)>1{return fail("unproved stock scalar metadata")}
             if op.Op!=IRBinary&&op.Op!=IRUnary&&op.Token!=token.ILLEGAL{return fail("unproved scalar token")}
             if op.Op==IRBinary{
@@ -85,6 +89,12 @@ func(s *typedIRArchiveFocusScalarStockSource) checkedIR(p *IRProgram,b *typedIRI
         calls:map[[2]int]typedIRArchiveScalarStockPhysicalRow{},globals:map[IRPlaceID]bool{},endian:map[typedIRFocusedScalarStockSite]IRInstr{},
         lexical:map[typedIRFocusedScalarStockSite]IRInstr{}}
     info:=s.root.owner.Info
+    var affine *typedIRScalarStockAffinePhysical
+    if s.affine!=nil{
+        var e error
+        affine,e=newTypedIRScalarStockAffinePhysical(p,b,f,info,s.affine,points,uses);if e!=nil{return nil,e}
+        out.views=map[typedIRFocusedScalarStockSite]IRInstr{};out.receipt.Affine=affine.receipt
+    }
     typ:=func(id IRTypeID)types.Type{if id==0||int(id)>=len(p.Types){return nil};return p.Types[id].Go}
     valueType:=func(id IRValueID)types.Type{if id==0||int(id)>=len(f.Values){return nil};return typ(f.Values[id].Type)}
     for _,block:=range f.Blocks[1:]{for j,op:=range block.Instrs{
@@ -120,11 +130,13 @@ func(s *typedIRArchiveFocusScalarStockSource) checkedIR(p *IRProgram,b *typedIRI
             // A source lower bound is not itself a physical grant: select
             // the nearest independently proved true edge, not merely
             // the nearest syntactically eligible condition.
-            for _,candidate:=range source.guards{
-                guard,yes,err:=typedIRScalarStockGuardPhysical(p,f,info,candidate,block.ID,points)
-                if err==nil{row.GuardBranch,row.GuardTrue=guard,yes;break}
-            }
-            if row.GuardBranch==0||row.GuardTrue==0{return fail("different actual checked scalar stock width guard or true-edge dominance")}
+            if source.views[0]==nil{
+                for _,candidate:=range source.guards{
+                    guard,yes,err:=typedIRScalarStockGuardPhysical(p,f,info,candidate,block.ID,points)
+                    if err==nil{row.GuardBranch,row.GuardTrue=guard,yes;break}
+                }
+                if row.GuardBranch==0||row.GuardTrue==0{return fail("different actual checked scalar stock width guard or true-edge dominance")}
+            }else if affine==nil{return fail("missing actual checked affine stock view")}
             row.Symbol,row.Instance,row.ReceiverPlace,row.ReceiverValue,row.Callable=ref.op.Symbol,ref.op.Instance,place.ID,id,op.Callee
             out.globals[place.ID]=true
             out.endian[typedIRFocusedScalarStockSite{recv.block,recv.index}]=typedIRScalarStockCopyOpExact(recv.op)
@@ -139,8 +151,21 @@ func(s *typedIRArchiveFocusScalarStockSource) checkedIR(p *IRProgram,b *typedIRI
         }
         for i,arg:=range source.call.Args{
             var e error
-            after,e=typedIRArchiveRootCutArgument(p,f,info,arg,op.Inputs[i],points,nil,block.ID,after,j)
-            if e!=nil{return nil,e}
+            if view:=source.views[i];view!=nil{
+                if affine==nil{return fail("missing actual affine source and physical plan")}
+                var checked typedIRArchiveScalarStockAffineViewRow
+                checked,after,e=affine.view(view,op.Inputs[i],block.ID,after,j)
+                if e!=nil{return nil,e}
+                key:=typedIRFocusedScalarStockSite{checked.Block,checked.Instruction}
+                if _,ok:=out.views[key];ok{return fail("duplicate actual affine view consumer")}
+                out.views[key]=typedIRScalarStockCopyOpExact(f.Blocks[key.block].Instrs[key.index])
+                out.receipt.Affine.Views=append(out.receipt.Affine.Views,checked)
+                if e=budget.spendReceipt(3+len(checked.Inputs));e!=nil{return nil,e}
+            }else{
+                if affine!=nil{after,e=affine.sample(arg,op.Inputs[i],block.ID,after,j)
+                }else{after,e=typedIRArchiveRootCutArgument(p,f,info,arg,op.Inputs[i],points,nil,block.ID,after,j)}
+                if e!=nil{return nil,e}
+            }
         }
         if e:=budget.spendReceipt(3+len(row.Inputs));e!=nil{return nil,e}
         out.calls[key]=row;out.receipt.Calls=append(out.receipt.Calls,row)
@@ -151,6 +176,7 @@ func(s *typedIRArchiveFocusScalarStockSource) checkedIR(p *IRProgram,b *typedIRI
     // global can be written using any accepted scalar writer form.
     for _,block:=range f.Blocks[1:]{for j,op:=range block.Instrs{
         if op.Op==IRMethodRef{if _,ok:=out.endian[typedIRFocusedScalarStockSite{block.ID,j}];!ok{return fail("unproved method preparation")}}
+        if op.Op==IRSliceView{if _,ok:=out.views[typedIRFocusedScalarStockSite{block.ID,j}];!ok{return fail("unproved actual affine stock view census")}}
         if op.Symbol!=0&&(op.Op==IRDeclare||op.Op==IRZero||op.Op==IRStore){
             if int(op.Symbol)>=len(p.Symbols){return fail("different actual scalar symbol")}
             sym:=p.Symbols[op.Symbol];v,_:=sym.Object.(*types.Var)

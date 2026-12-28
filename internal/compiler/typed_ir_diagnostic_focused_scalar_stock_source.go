@@ -18,6 +18,7 @@ type typedIRArchiveScalarStockCall struct {
     site [2]int
     width int
     guards []*ast.IfStmt // nearest-first exact enclosing source lower bounds
+    views map[int]*typedIRScalarStockAffineView // exact affine stock input occurrences only
 }
 type typedIRArchiveFocusScalarStockSource struct{
     root *typedIRArchiveFocusDecl
@@ -28,6 +29,7 @@ type typedIRArchiveFocusScalarStockSource struct{
     methodSelectors map[*ast.SelectorExpr]bool
     receivers map[*ast.Ident]*types.Var
     formals map[*types.Var]bool
+    affine *typedIRScalarStockAffineSource // independently checked only when a view is admitted
 }
 func typedIRArchiveScalarStockType(t types.Type)bool{
     if t==nil{return false}
@@ -102,6 +104,7 @@ func typedIRArchiveFocusScalarStockSourceFor(l *typedIRLoader,root *typedIRArchi
         if int(n)>target[v]{target[v]=int(n)}
     }
     parents:=parentNodes(root.decl.Body)
+    affine:=typedIRScalarStockAffineCandidate(info,root.decl.Body,out.formals)
     matched:=map[[2]int]bool{}
     callSource:=func(call *ast.CallExpr,guard map[*types.Var]int)bool{
         if call==nil||call.Ellipsis.IsValid()||l.c.fs.File(call.Pos())!=tf||l.c.fs.File(call.End())!=tf{return false}
@@ -134,19 +137,31 @@ func typedIRArchiveFocusScalarStockSourceFor(l *typedIRLoader,root *typedIRArchi
                 (variable.Name()!="BigEndian"&&variable.Name()!="LittleEndian")||!types.Identical(info.TypeOf(receiver),sel.Recv())||
                 !types.Identical(variable.Type(),sel.Recv()){return false}
             switch fn.Name(){case "Uint16":row.width=2;case "Uint32":row.width=4;case "Uint64":row.width=8;default:return false}
-            v:=formal(call.Args[0]);if v==nil||guard[v]<row.width{return false}
-            for node:=ast.Node(call);node!=nil;node=parents[node]{
-                if enclosing,ok:=parents[node].(*ast.IfStmt);ok&&enclosing.Body==node{
-                    one:=map[*types.Var]int{};bounds(enclosing.Cond,one)
-                    if one[v]>=row.width{row.guards=append(row.guards,enclosing)}
+            if v:=formal(call.Args[0]);v!=nil{
+                if guard[v]<row.width{return false}
+                for node:=ast.Node(call);node!=nil;node=parents[node]{
+                    if enclosing,ok:=parents[node].(*ast.IfStmt);ok&&enclosing.Body==node{
+                        one:=map[*types.Var]int{};bounds(enclosing.Cond,one)
+                        if one[v]>=row.width{row.guards=append(row.guards,enclosing)}
+                    }
                 }
+                if len(row.guards)==0||len(row.guards)>32{return false}
+            }else{
+                view,ok:=affine.view(info,call.Args[0],call,row.width,parents)
+                if !ok{return false}
+                row.views=map[int]*typedIRScalarStockAffineView{0:view};out.affine=affine
             }
-            if len(row.guards)==0||len(row.guards)>32{return false}
             row.methodSelector,row.receiver,row.selection,row.variable=selector,receiver,sel,variable
             out.methodSelectors[selector]=true;out.methods[fn]=true;out.receivers[receiver.Sel]=variable
         case "bytes":
             if kind!="direct_function"||sel!=nil||len(edge.Site.Selection)!=0||edge.Site.Receiver!=""||
-                fn.Pkg().Scope().Lookup(fn.Name())!=fn||len(call.Args)!=2||formal(call.Args[0])==nil||formal(call.Args[1])==nil{return false}
+                fn.Pkg().Scope().Lookup(fn.Name())!=fn||len(call.Args)!=2{return false}
+            for i,arg:=range call.Args{
+                if formal(arg)!=nil{continue}
+                view,ok:=affine.view(info,arg,call,0,parents);if !ok{return false}
+                if row.views==nil{row.views=map[int]*typedIRScalarStockAffineView{}}
+                row.views[i]=view;out.affine=affine
+            }
             op,known,e:=typedIRBytesSignature(fn)
             // These exact ordinary provider variants do not depend on
             // an ordinary command/profile side grant.
