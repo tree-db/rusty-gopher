@@ -424,6 +424,7 @@ func(s *preparedTypedIRStock) appendAssets(p *IRProgram,q *typedIRInterfacePlann
     if err:=q.nativeReturned.revalidate(s);err!=nil{return err}
     if s.runtimeTarget==nil{return fmt.Errorf("missing actual runtime target constant receipt")}
     if err:=s.runtimeTarget.revalidate(p,s.profile);err!=nil{return err}
+    if err:=s.atomics.revalidateInt32Plan();err!=nil{return err}
     if err:=s.waitGroup.revalidate(s);err!=nil{return err}
     if s.errorWrapping==nil{return fmt.Errorf("missing actual error wrapping receipt")}
     if err:=s.errorWrapping.revalidate(s);err!=nil{return err}

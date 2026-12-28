@@ -227,7 +227,8 @@ func (e irRustEmitter) memoryPlace(id IRPlaceID) (string, bool, error) {
 			return "", true, fmt.Errorf("typed memory: invalid slot type")
 		}
 		if sym.Global {
-			if e.waitGroupOwner().rootID(place.Symbol){return "",true,fmt.Errorf("checked global WaitGroup has no ordinary addressable Place")}
+			if e.atomicInt32Owner().root(place.Symbol){return "",true,fmt.Errorf("checked atomic int32 global has no ordinary addressable Place")}
+            if e.waitGroupOwner().rootID(place.Symbol){return "",true,fmt.Errorf("checked global WaitGroup has no ordinary addressable Place")}
 			if e.sharedScalarArrays.root(place.Symbol){return "",true,fmt.Errorf("shared scalar array has no addressable Place")}
 			if _,shared:=typedIRProveSharedChannelGlobal(e.p,place.Symbol);shared{
 				return "",true,fmt.Errorf("shared channel binding has no addressable Place")
