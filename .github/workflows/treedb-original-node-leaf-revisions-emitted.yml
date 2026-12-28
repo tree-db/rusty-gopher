@@ -119,5 +119,4 @@ jobs:
           retention-days: 14
           if-no-files-found: warn
           path: |
-            ${{ runner.temp }}/node-leaf-revisions-emitted-proof/RESULT.json
-            ${{ runner.temp }}/node-leaf-revisions-emitted-proof/translate.stderr
+            ${{ runner.temp }}/node-leaf-revisions-emitted-proof/failure-summary.json

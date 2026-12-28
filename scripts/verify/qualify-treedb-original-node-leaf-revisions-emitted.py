@@ -161,7 +161,8 @@ def exact_guarded_bool_ir(local,site,cut):
     # The historical root-cut report does not serialize branch terminators.
     # Do not infer or grant source guard orientation from these SSA rows.
     return {"guard_value":gv,"field_value":fv,"leaf_constant":leafv,"method_value":receipt["method_value"],"receiver_value":rv2,"cut_result":cv,
-        "mask_value":mv,"masked_value":bv,"nonzero_value":dv,"early_false":falsev,"body_return":dv,
+        "mask_value":mv,"masked_value":bv,"zero_value":zv,"nonzero_value":dv,"early_false":falsev,"body_return":dv,
+        "guard_block":guard["block"],"early_block":false["block"],"body_block":different["block"],
         "source_guard_polarity_observed":False,"branch_terminators_serialized":"terminator_rows" in local,
         "checked_source_guard_and_scalar_producers":True,"sampled_producer_custody_only":True}
 def qualify_leaf_revisions_fragment(frag,local,physical_receipt,source,selection):
@@ -174,8 +175,9 @@ def qualify_leaf_revisions_fragment(frag,local,physical_receipt,source,selection
         "field_place":field["place"],"field_ordinal":2,"field_name":"ptype","field_value":physical_receipt["field_value"],"compared_value":physical_receipt["leaf_constant"],
         "compared_constant":"4","guard_value":physical_receipt["guard_value"],"early_false":physical_receipt["early_false"],"method_receiver":physical_receipt["receiver_value"],
         "method_value":physical_receipt["method_value"],"cut_symbol":site["symbol"],"cut_instance":site["instance"],"cut_result":physical_receipt["cut_result"],
-        "mask_value":physical_receipt["mask_value"],"mask_constant":"64","masked_value":physical_receipt["masked_value"],"zero_value":11,"return_value":physical_receipt["nonzero_value"]}
-    need(proof==expected_proof and local["blocks"]==4 and local["instructions"]==12 and local["values"]==12 and local["places"]==4 and
+        "mask_value":physical_receipt["mask_value"],"mask_constant":"64","masked_value":physical_receipt["masked_value"],"zero_value":physical_receipt["zero_value"],"return_value":physical_receipt["nonzero_value"]}
+    need(proof==expected_proof and physical_receipt["guard_block"]==proof["entry"] and physical_receipt["early_block"]==proof["true_return"] and
+         physical_receipt["body_block"]==proof["body_return"] and physical_receipt["zero_value"]==11 and local["blocks"]==4 and local["instructions"]==12 and local["values"]==12 and local["places"]==4 and
          local["returns"][0]["block"]==2 and local["returns"][1]["block"]==4 and local["operations"]=={"load":3,"const":4,"binary":3,"method_ref":1,"call":1},
          "different exact actual guarded Boolean cut source/physical result credential")
     cuts=frag["cuts"]
@@ -243,7 +245,7 @@ def qualify_leaf_revisions_fragment(frag,local,physical_receipt,source,selection
         "let mut "+recv+" = crate::go_memory::Place::new("+recv+");",
         "let mut v_3_g_: crate::go_memory::Place<bool> = crate::go_memory::Place::new(false);",
         "let mut t_1: "+typ+" = <"+typ+">::default();",
-        "let mut t_2: u16 = 0;","let mut t_3: u16 = 0;","let mut t_4: bool = false;","let mut t_5: bool = false;",
+        "let mut t_2: u16 = <u16>::default();","let mut t_3: u16 = <u16>::default();","let mut t_4: bool = false;","let mut t_5: bool = false;",
         "let mut t_6: "+typ+" = <"+typ+">::default();",
         "let mut t_7: "+func_type+" = "+ "crate::go_callable::Func::default();",
         "let mut t_8: u16 = 0;","let mut t_9: u16 = 0;","let mut t_10: u16 = 0;","let mut t_11: u16 = 0;","let mut t_12: bool = false;",
@@ -380,6 +382,16 @@ def observe_leaf_revisions(diagnostics,reject,selection,receipt,report,source):
         report["fragment"]={"status":"refused","failure":fragment["failure"],"copied_controls":4}
         return "original_node_leaf_revisions_private_root_fragment_refused"
     pins,rust,types,trait=qualify_leaf_revisions_fragment(fragment,local,report["physical_guarded_bool"],source,selection)
+    # Move the intact guard chain into the otherwise empty false-entry
+    # block, retaining every source span, typed producer and Rust byte.
+    moved=json.loads(json.dumps(local))
+    for row in moved["instruction_rows"]:
+        if row["block"]==1:row["block"]=3
+    moved_producers=exact_guarded_bool_ir(moved,site,cut)
+    need(moved_producers["guard_block"]==3,"different copied guard-chain relocation control")
+    try:qualify_leaf_revisions_fragment(fragment,moved,moved_producers,source,selection)
+    except (ProbeError,KeyError):pass
+    else:raise ProbeError("accepted copied guard chain outside exact entry with unchanged Rust")
     for kind in ("branch","mask","overwrite","trait","proof"):
         copied=json.loads(json.dumps(fragment))
         if kind=="branch":
@@ -400,7 +412,7 @@ def observe_leaf_revisions(diagnostics,reject,selection,receipt,report,source):
         else:raise ProbeError("accepted copied rehashed guarded Boolean renderer change "+kind)
     for name,raw in (("root.rs",rust),("go_memory_types.rs",types),("go_root_cut_abi.rs",trait),("fragment-pins.json",json.dumps(pins,sort_keys=True,indent=2).encode()+b"\n")):
         with (diagnostics.parent/name).open("xb") as handle:handle.write(raw)
-    report["fragment"]={"status":"fragment_rendered","pins":pins,"copied_source_physical_controls":4,"copied_render_controls":5}
+    report["fragment"]={"status":"fragment_rendered","pins":pins,"copied_source_physical_controls":5,"copied_render_controls":5}
     return "original_node_leaf_revisions_private_root_fragment_rendered"
 
 def main():
@@ -560,7 +572,34 @@ def main():
         return exit_code
     finally:
         result=out/"RESULT.json";result.write_text(json.dumps(report,sort_keys=True,indent=2)+"\n")
-        print(json.dumps({k:report.get(k) for k in ("outcome","first_reason","first_reject","compiler_stage","diagnostics_sha256",
-            "checked_source","focus","local_status","local_failure","local_ir","physical_guarded_bool","fragment","selected_local_tree","native_original_executed","rust_application_built_or_executed")}
-            |{"result_sha256":sha(result.read_bytes())},sort_keys=True))
+        qualified=report["outcome"] in ("original_node_leaf_revisions_private_root_ir_refused","original_node_leaf_revisions_private_root_fragment_refused",
+            "original_node_leaf_revisions_checked_source_refused","original_node_leaf_revisions_root_focus_refused","original_node_leaf_revisions_private_root_fragment_rendered")
+        if qualified:
+            print(json.dumps({k:report.get(k) for k in ("outcome","first_reason","first_reject","compiler_stage","diagnostics_sha256",
+                "checked_source","focus","local_status","local_failure","local_ir","physical_guarded_bool","fragment","selected_local_tree","native_original_executed","rust_application_built_or_executed")}
+                |{"result_sha256":sha(result.read_bytes())},sort_keys=True))
+        else:
+            # Never publish accumulated raw failure evidence or stderr.
+            # Only the explicitly constructed public renderer-row diagnostic
+            # can carry bounded observed text; all other reasons are reduced
+            # to fixed classification, not workspace or module error text.
+            prefix="different independently reconstructed original guarded Boolean dispatch source: "
+            reason=report.get("first_reason")
+            summary={"schema":"rg-leaf-revisions-bounded-public-failure/v1","outcome":"probe_integrity_or_operation_failure",
+                "raw_report_omitted":True,"raw_stderr_omitted":True,"private_observations_exported":False,
+                "native_original_executed":False,"rust_application_built_or_executed":False,
+                "reason_class":"other_source_or_integrity_boundary"}
+            if isinstance(reason,str) and reason.startswith(prefix) and len(reason)<=1024:
+                try:row=json.loads(reason[len(prefix):])
+                except (ValueError,TypeError):row=None
+                if isinstance(row,dict) and set(row)=={"index","observed_count","expected_count","observed","expected"} and all(type(row[k]) is int and 0<=row[k]<=131072 for k in ("index","observed_count","expected_count")) and all(
+                    row[k] is None or isinstance(row[k],str) and len(row[k])<=256 and re.fullmatch(r"[A-Za-z0-9_ ,:;<>=(){}&*+!?.|\[\]'^%\-\"]*",row[k]) for k in ("observed","expected")):
+                    summary["reason_class"]="different_independently_reconstructed_public_dispatch"
+                    summary["first_normalized_public_dispatch_mismatch"]=row
+            for k in ("compiler_stage","local_status"):
+                if report.get(k) in ("source","local_ir_checked","refused"):summary[k]=report[k]
+            data=(json.dumps(summary,sort_keys=True,indent=2)+"\n").encode()
+            need(len(data)<=4096,"bounded public failure evidence")
+            (out/"failure-summary.json").write_bytes(data)
+            print(json.dumps(summary,sort_keys=True))
 if __name__=="__main__":sys.exit(main())
