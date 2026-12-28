@@ -4,6 +4,7 @@ import (
     "encoding/json"
     "go/ast"
     "go/token"
+    "go/types"
     "os"
     "path/filepath"
     "runtime"
