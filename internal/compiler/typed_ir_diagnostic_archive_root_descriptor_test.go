@@ -2,6 +2,7 @@ package compiler
 
 import (
     "encoding/json"
+    "fmt"
     "go/ast"
     "go/token"
     "go/types"
@@ -89,27 +90,52 @@ func New() *Cursor { return &Cursor{} }
             // mutate a copy of that independently qualified output
             // and retain its exact expected direct arm statements.
             frag:=ir.Fragment
-            dispatch,_,e:=typedIRFocusedRootCutDispatchLines(frag.Rust,ir.Blocks);if e!=nil{t.Fatal(e)}
+            if len(proof.Rows)==0||proof.Rows[0].Block==0{t.Fatal("missing actual source-ordered descriptor entry")}
+            entry:=proof.Rows[0].Block
+            dispatch,_,e:=typedIRFocusedRootCutDispatchLines(frag.Rust,ir.Blocks,entry);if e!=nil{t.Fatal(e)}
+            predicates:=map[IRValueID]bool{}
+            for _,row:=range proof.Rows{if row.Role=="conditional_branch"{
+                if row.Value==0||predicates[row.Value]{t.Fatal("different actual descriptor branch predicate roster")}
+                predicates[row.Value]=true
+            }}
+            if len(predicates)!=proof.Conditions{t.Fatal("different actual descriptor predicate count")}
             expected:=map[IRBlockID][]string{}
             branch,store:="",""
             for id,lines:=range dispatch{for _,line:=range lines{
-                if strings.Contains(line.code,".store(")||strings.HasPrefix(line.code,"pc = ")||strings.HasPrefix(line.code,"return "){
+                sample:=false
+                for value:=range predicates{if strings.HasPrefix(line.code,fmt.Sprintf("t_%d = ",value)){sample=true}}
+                if sample||strings.Contains(line.code,".store(")||strings.HasPrefix(line.code,"pc = ")||strings.HasPrefix(line.code,"return "){
                     expected[id]=append(expected[id],line.raw)
                     if branch==""&&strings.HasPrefix(line.code,"pc = if "){branch=line.raw}
                     if store==""&&strings.Contains(line.code,".store("){store=line.raw}
                 }
             }}
             if branch==""||store==""{t.Fatal("missing actual descriptor CFG/store control")}
-            if e=typedIRFocusedRootDescriptorDispatchProof(frag.Rust,frag.RustSHA256,ir.Blocks,expected);e!=nil{t.Fatal(e)}
+            if e=typedIRFocusedRootDescriptorDispatchProof(frag.Rust,frag.RustSHA256,ir.Blocks,entry,expected,predicates);e!=nil{t.Fatal(e)}
+            initialPC:=fmt.Sprintf("let mut pc: u32 = %d;",entry)
+            alt:=IRBlockID(1);if alt==entry{alt=2}
+            if int(alt)>ir.Blocks||strings.Count(frag.Rust,initialPC)!=1{t.Fatal("missing exact descriptor dispatch entry control")}
+            comparison,inverse:="",""
+            for _,op:=range ir.InstructionRows{if op.Op=="binary"&&len(op.Results)==1&&predicates[op.Results[0]]&&len(op.Inputs)==2{
+                opposite:=map[string]string{"<":">=","<=":">",">":"<=",">=":"<","==":"!=","!=":"=="}[op.Token]
+                if opposite==""{t.Fatal("different actual checked branch comparison")}
+                if comparison==""||op.Token=="<"{
+                    comparison=fmt.Sprintf("t_%d = (t_%d %s t_%d);",op.Results[0],op.Inputs[0],op.Token,op.Inputs[1])
+                    inverse=fmt.Sprintf("t_%d = (t_%d %s t_%d);",op.Results[0],op.Inputs[0],opposite,op.Inputs[1])
+                }
+            }}
+            if comparison==""||strings.Count(frag.Rust,comparison)!=1{t.Fatal("missing actual exact branch comparison source control")}
             head,rest,ok:=strings.Cut(branch," { ");if !ok{t.Fatal("different actual branch syntax")}
             yes,rest,ok:=strings.Cut(rest," } else { ");if !ok{t.Fatal("different actual branch target syntax")}
             no,ok:=strings.CutSuffix(rest," };");if !ok||yes==no{t.Fatal("different actual branch target values")}
             for _,changed:=range []string{
                 strings.Replace(frag.Rust,branch,head+" { "+no+" } else { "+yes+" };",1),
                 strings.Replace(frag.Rust,store,"if false {\n"+store+"\n}",1),
+                strings.Replace(frag.Rust,initialPC,fmt.Sprintf("let mut pc: u32 = %d;",alt),1),
+                strings.Replace(frag.Rust,comparison,inverse,1),
             }{
-                if changed==frag.Rust||typedIRFocusedRootDescriptorDispatchProof(changed,externalSHA([]byte(changed)),ir.Blocks,expected)==nil{
-                    t.Fatal("recomputed changed branch or nested descriptor store retained authority")
+                if changed==frag.Rust||typedIRFocusedRootDescriptorDispatchProof(changed,externalSHA([]byte(changed)),ir.Blocks,entry,expected,predicates)==nil{
+                    t.Fatal("recomputed changed descriptor entry, comparison, branch or nested store retained authority")
                 }
             }
             if _,e=typedIRFocusedRootDescriptorRecordProof(frag.TypesRust,frag.TypesRustSHA256,frag.Records);e!=nil{t.Fatal(e)}

@@ -2,6 +2,7 @@ package compiler
 
 import (
     "encoding/json"
+    "fmt"
     "go/ast"
     "go/token"
     "go/types"
@@ -327,11 +328,14 @@ func New() *Cursor{return &Cursor{}}
     named:=strings.Replace(source,"type Cursor struct{ A,B [1]Item; Items []Item; opaque *Cursor }","type NamedArray [1]Item\ntype Cursor struct{ A NamedArray; B [1]Item; Items []Item; opaque *Cursor }",1)
     named=strings.Replace(named,"package base\n","package base\nimport \"fmt\"\n",1)
     named=strings.Replace(named,"func (c *Cursor) observe(equal bool,x int){}","func (c *Cursor) observe(equal bool,x int){fmt.Printf(\"%t|%d\\n\",equal,x)}",1)
-    for _,row:=range []struct{name,source string;runtime bool}{{"same-array",source,false},{"named-and-unnamed",named,true}}{
-        t.Run(row.name,func(t *testing.T){typedIRArchiveRootCutArrayEqualityProjectionProbe(t,row.source,row.runtime)})
+    empty:=strings.Replace(source,"A,B [1]Item","A,B [0]Item",1)
+    empty=strings.Replace(empty,"package base\n","package base\nimport \"fmt\"\n",1)
+    empty=strings.Replace(empty,"func (c *Cursor) observe(equal bool,x int){}","func (c *Cursor) observe(equal bool,x int){fmt.Printf(\"%t|%d\\n\",equal,x)}",1)
+    for _,row:=range []struct{name,source string;runtime,empty bool}{{"same-array",source,false,false},{"named-and-unnamed",named,true,false},{"empty-array",empty,true,true}}{
+        t.Run(row.name,func(t *testing.T){typedIRArchiveRootCutArrayEqualityProjectionProbe(t,row.source,row.runtime,row.empty)})
     }
 }
-func typedIRArchiveRootCutArrayEqualityProjectionProbe(t *testing.T,source string,native bool){
+func typedIRArchiveRootCutArrayEqualityProjectionProbe(t *testing.T,source string,native,empty bool){
     t.Helper()
     app:=archiveTestMakeFixture(t,archiveTestVariation{
         base:source,
@@ -382,8 +386,13 @@ func typedIRArchiveRootCutArrayEqualityProjectionProbe(t *testing.T,source strin
         itemCount++
         if len(row.Fields)!=2||row.Disposition!="root_field_projection"||
             row.Fields[0].Ordinal!=0||row.Fields[0].GoName!="X"||row.Fields[0].Disposition!="root_projected"||
-            row.Fields[1].Ordinal!=1||row.Fields[1].GoName!="Y"||row.Fields[1].Disposition!="root_projected"||
-            !strings.Contains(frag.TypesRust,"pub "+row.Fields[1].RustName+":")||!strings.Contains(frag.Rust,row.Fields[1].RustName){
+            row.Fields[1].Ordinal!=1||row.Fields[1].GoName!="Y"{t.Fatalf("different exact element field projection: %+v",row)}
+        y:=row.Fields[1]
+        if empty{
+            if y.Disposition!="omitted_nonobserved"||y.RustName!=""||y.RustType!=""||strings.Contains(frag.TypesRust,"f_1_g_Y"){
+                t.Fatalf("empty array equality demanded an unobserved element field: %+v",row)
+            }
+        }else if y.Disposition!="root_projected"||!strings.Contains(frag.TypesRust,"pub "+y.RustName+":")||!strings.Contains(frag.Rust,y.RustName){
             t.Fatalf("missing recursively demanded nonselected equality field: %+v",row)
         }
     }
@@ -391,14 +400,15 @@ func typedIRArchiveRootCutArrayEqualityProjectionProbe(t *testing.T,source strin
     compileWork:=filepath.Join(work,"neutral array equality compile workspace with spaces")
     if e=os.Mkdir(compileWork,0700);e!=nil{t.Fatal(e)}
     compileNeutralArchiveRootCutFragment(t,compileWork,frag)
-    if native{typedIRNeutralAssignableArrayEqualityRuntime(t,work,source,frag)}
+    if empty{typedIRNeutralEmptyArrayOperandProof(t,ir,frag)}
+    if native{typedIRNeutralAssignableArrayEqualityRuntime(t,work,source,frag,empty)}
 }
 
-func typedIRNeutralAssignableArrayEqualityRuntime(t *testing.T,workspace,source string,r *typedIRFocusedRootCutFragmentReceipt){
+func typedIRNeutralAssignableArrayEqualityRuntime(t *testing.T,workspace,source string,r *typedIRFocusedRootCutFragmentReceipt,empty bool){
     t.Helper()
     q:=typedIRPrepareNeutralFragmentRuntime(t,workspace,"neutral-assignable-array-equality")
     if q==nil{return}
-    const observer=`package base
+    observer:=`package base
 func Run(){
     c:=&Cursor{A:NamedArray{{X:1,Y:2}},B:[1]Item{{X:1,Y:2}},Items:[]Item{{X:7,Y:9}}}
     c.Advance()
@@ -407,7 +417,8 @@ func Run(){
     c.Advance()
 }
 `
-    const expected="true|7\nfalse|8\n"
+    expected:="true|7\nfalse|8\n"
+    if empty{observer=strings.Replace(observer,"A:NamedArray{{X:1,Y:2}},B:[1]Item{{X:1,Y:2}},","",1);observer=strings.Replace(observer,"    c.B[0].Y=3\n","",1);expected="true|7\ntrue|8\n"}
     q.prepareNative(t,map[string][]byte{
         "go.mod":[]byte("module example.test/base\n\ngo 1.26.3\n"),
         "array.go":[]byte(source),
@@ -423,11 +434,14 @@ func Run(){
     ptr:="crate::go_memory::Ptr<crate::go_memory_types::"+recv.RustName+">"
     itemType:="crate::go_memory_types::"+item.RustName
     array:="crate::go_memory::Array<"+itemType+", 1>"
+    goA,goB:="example.test/base.NamedArray","[1]example.test/base.Item"
+    wantY:="i64"
+    if empty{array="crate::go_memory::Array<"+itemType+", 0>";goA="[0]example.test/base.Item";goB=goA;wantY=""}
     if item.RustName==""||recv.RustName==""||len(item.Fields)!=2||len(recv.Fields)!=4||
         item.Fields[0].GoName!="X"||item.Fields[1].GoName!="Y"||
-        item.Fields[0].RustType!="i64"||item.Fields[1].RustType!="i64"||
-        recv.Fields[0].GoName!="A"||recv.Fields[0].GoType!="example.test/base.NamedArray"||recv.Fields[0].RustType!=array||
-        recv.Fields[1].GoName!="B"||recv.Fields[1].GoType!="[1]example.test/base.Item"||recv.Fields[1].RustType!=array||
+        item.Fields[0].RustType!="i64"||item.Fields[1].RustType!=wantY||
+        recv.Fields[0].GoName!="A"||recv.Fields[0].GoType!=goA||recv.Fields[0].RustType!=array||
+        recv.Fields[1].GoName!="B"||recv.Fields[1].GoType!=goB||recv.Fields[1].RustType!=array||
         recv.Fields[2].GoName!="Items"||recv.Fields[2].RustType!="crate::go_memory::Slice<"+itemType+">"||
         recv.Fields[3].GoName!="opaque"||recv.Fields[3].Disposition!="omitted_nonobserved"||recv.Fields[3].RustType!=""||r.Receiver.RustType!=ptr{t.Fatal("different distinct actual assignable named/unnamed physical array shapes")}
     cut:=r.Cuts[0]
@@ -436,7 +450,7 @@ func Run(){
         cut.Declaration.ID!="go.method/v1:example.test/base#Cursor.observe"||!cut.NeedsIndependentImplementation{
         t.Fatal("different actual neutral observation cut ABI")
     }
-    const rust=`#![allow(non_snake_case,non_camel_case_types,unused_mut,unused_variables,unused_assignments,dead_code,unused_imports)]
+    rust:=`#![allow(non_snake_case,non_camel_case_types,unused_mut,unused_variables,unused_assignments,dead_code,unused_imports)]
 mod go_memory;
 mod go_memory_types;
 mod go_root_cut_abi;
@@ -461,6 +475,11 @@ fn main(){
     root::@ROOT@::<ObserveCuts>(c);
 }
 `
+    if empty{
+        rust=strings.Replace(rust,"@ITEM@{@X@:x,@Y@:y}","@ITEM@{@X@:x}",1)
+        rust=strings.Replace(rust,"@A@:Array([item(1,2)]),@B@:Array([item(1,2)])","@A@:Array([]),@B@:Array([])",1)
+        rust=strings.Replace(rust,"    value.@B@=Array([item(1,3)]);\n","",1)
+    }
     files:=map[string][]byte{"root.rs":[]byte(r.Rust),"go_memory_types.rs":[]byte(r.TypesRust),"go_root_cut_abi.rs":[]byte(r.CutTraitRust)}
     extra:=""
     for _,row:=range r.RuntimeAssets{
@@ -483,3 +502,56 @@ fn main(){
     files["main.rs"]=[]byte(driver)
     q.runFragment(t,"array-equality",files)
 }
+
+ // The zero-length comparator is a constant after both ordinary
+ // Go operand samples. Independently rejoin the two actual source field
+ // loads and their emitted statements before the comparison result.
+ func typedIRNeutralEmptyArrayOperandProof(t *testing.T,ir *typedIRArchiveRootCutIRReport,frag *typedIRFocusedRootCutFragmentReceipt){
+    t.Helper()
+    values:=map[IRValueID]typedIRArchiveLocalIRValue{}
+    places:=map[IRPlaceID]typedIRArchiveLocalIRPlace{}
+    producers:=map[IRValueID]typedIRArchiveLocalIRInstruction{}
+    for _,v:=range ir.ValueRows{values[v.ID]=v}
+    for _,p:=range ir.PlaceRows{places[p.ID]=p}
+    for _,op:=range ir.InstructionRows{for _,id:=range op.Results{
+        if _,ok:=producers[id];ok{t.Fatal("duplicate actual zero-array value producer")}
+        producers[id]=op
+    }}
+    array:="[0]example.test/base.Item"
+    var comparison typedIRArchiveLocalIRInstruction
+    for _,op:=range ir.InstructionRows{
+        if op.Op=="binary"&&op.Token=="=="&&len(op.Inputs)==2&&values[op.Inputs[0]].Type==array&&values[op.Inputs[1]].Type==array{
+            if len(comparison.Results)!=0||len(op.Results)!=1{t.Fatal("different actual empty-array equality IR census")}
+            comparison=op
+        }
+    }
+    if len(comparison.Results)!=1{t.Fatal("missing actual same-type empty-array equality")}
+    var receiver typedIRFocusedRootCutRecord
+    for _,record:=range frag.Records{if record.GoType=="example.test/base.Cursor"{receiver=record}}
+    if len(receiver.Fields)!=4{t.Fatal("different actual zero-array receiver")}
+    code,e:=typedIRRustCodeOnly(frag.Rust);if e!=nil{t.Fatal(e)}
+    rhs:=fmt.Sprintf("t_%d = true;",comparison.Results[0])
+    if strings.Count(code,rhs)!=1{t.Fatal("empty array comparison emitted element expression rather than checked true")}
+    stop:=strings.Index(code,rhs)
+    prior,priorCode:=-1,-1
+    for ordinal,id:=range comparison.Inputs{
+        op:=producers[id]
+        if op.Op!="load"||op.Block!=comparison.Block||op.Index<=prior||op.Index>=comparison.Index||len(op.Places)!=1||len(op.Results)!=1||op.Results[0]!=id{
+            t.Fatal("different actual ordinary empty-array operand sampling")
+        }
+        field:=places[op.Places[0]];parent:=places[field.Parent];member:=receiver.Fields[ordinal]
+        if field.Kind!="field"||len(field.Field)!=1||field.Field[0]!=ordinal||parent.Kind!="deref"||parent.Base==0||member.RustName==""||
+            member.GoName!=[]string{"A","B"}[ordinal]||member.GoType!=array{
+            t.Fatal("different independently checked empty-array field operand")
+        }
+        found:=false
+        for _,actual:=range ir.Fields{if actual.Place==field.ID&&actual.Ordinal==ordinal&&actual.Name==member.GoName&&actual.Type==array{found=true}}
+        if !found{t.Fatal("missing exact checked source field operand")}
+        expected:=fmt.Sprintf("t_%d = (((t_%d).deref_place()).field(%d, |v| &v.%s, |v| &mut v.%s)).load();",
+            id,parent.Base,ordinal,member.RustName,member.RustName)
+        at:=strings.Index(code,expected)
+        if strings.Count(code,expected)!=1||at<=priorCode||at>=stop{t.Fatal("ordinary empty-array operand evaluation disappeared or reordered before true")}
+        priorCode,prior=at,op.Index
+    }
+    if strings.Contains(code,".0.iter().zip("){t.Fatal("empty-array equality retained a typechecked element comparator")}
+ }

@@ -110,6 +110,13 @@ func Value(){var c Cursor; _,_=c.Probe(0)}
             }
             ordered:=[]string{slots["v"],slots["err"]}
             if e:=typedIRFocusedRootCutRenderedErrorReturns(frag.Rust,frag.RustSHA256,result,ordered,initial,ir.Blocks);e!=nil{t.Fatal(e)}
+            initialPC:=fmt.Sprintf("let mut pc: u32 = %d;",result.InitialBlock)
+            alternate:=IRBlockID(1);if alternate==result.InitialBlock{alternate=2}
+            if int(alternate)>ir.Blocks||strings.Count(frag.Rust,initialPC)!=1{t.Fatal("missing exact actual named-result dispatch entry")}
+            badEntry:=strings.Replace(frag.Rust,initialPC,fmt.Sprintf("let mut pc: u32 = %d;",alternate),1)
+            if badEntry==frag.Rust||typedIRFocusedRootCutRenderedErrorReturns(badEntry,externalSHA([]byte(badEntry)),result,ordered,initial,ir.Blocks)==nil{
+                t.Fatal("changed initial dispatch arm retained named error return authority")
+            }
             var cutValue IRValueID
             var cutBlock IRBlockID
             for _,ret:=range result.Returns{if ret.Kind=="independent_error_read"{cutValue=ret.Value;cutBlock=ret.Block}}
