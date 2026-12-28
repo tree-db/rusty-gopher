@@ -17,12 +17,14 @@ type typedIRRecoverSliceIndexReceipt struct{
 }
 type typedIRRecoverSliceIndexPlan struct{
  combinedInit *typedIRRecoverComposedInit
+ interfaceMakes *typedIRRecoverInterfaceMakeRoster
  global IRSymbolID
  typ IRTypeID
  makeSite,storeSite typedIRRecoverSite
  headerSites map[typedIRRecoverSite]bool
  sites map[typedIRRecoverSite]typedIRRecoverSliceIndexReceipt
  views,observations map[typedIRRecoverSite]IRInstr
+ trapPrints map[typedIRRecoverSite]IRInstr
  values map[*IRFunction]map[IRValueID]bool
  places map[*IRFunction]map[IRPlaceID]bool
 }
@@ -36,7 +38,10 @@ func typedIRRecoverSliceIndexes(p *IRProgram)(*typedIRRecoverSliceIndexPlan,bool
  return typedIRRecoverSliceIndexesWithInit(p,nil)
 }
 func typedIRRecoverSliceIndexesWithInit(p *IRProgram,combined *typedIRRecoverComposedInit)(*typedIRRecoverSliceIndexPlan,bool){
- if p==nil{return nil,false}
+ return typedIRRecoverSliceIndexesWithData(p,combined,nil)
+}
+func typedIRRecoverSliceIndexesWithData(p *IRProgram,combined *typedIRRecoverComposedInit,dataMakes *typedIRRecoverInterfaceMakeRoster)(*typedIRRecoverSliceIndexPlan,bool){
+ if p==nil||dataMakes!=nil&&(combined==nil||dataMakes.program!=p||dataMakes.planner!=combined.planner||len(dataMakes.sites)==0){return nil,false}
  var row IRSymbol
  for _,r:=range p.Symbols[1:]{
     if r.Kind!=IRSymbolVar||!r.Global||r.Type==0||int(r.Type)>=len(p.Types){continue}
@@ -46,7 +51,7 @@ func typedIRRecoverSliceIndexesWithInit(p *IRProgram,combined *typedIRRecoverCom
        if row.ID!=0{return nil,false};row=r
     }
  }
- if row.ID==0{return nil,true}
+ if row.ID==0{return nil,dataMakes==nil}
  if len(p.Packages)!=2||row.Package!=1||row.External||len(p.InitPackages)!=1||p.InitPackages[0]!=row.Package{return nil,false}
  pkg:=p.Packages[row.Package];src:=p.SourcePackage(row.Package)
  if src==nil||src.Type==nil||src.Info==nil||len(pkg.InitFuncs)!=0||
@@ -71,7 +76,8 @@ func typedIRRecoverSliceIndexesWithInit(p *IRProgram,combined *typedIRRecoverCom
  if initfn==nil||!initfn.InitOwner{return nil,false}
  q:=newTypedIRSliceDiagnosticCapacityProof(irRustEmitter{p:p,fn:initfn})
  if !q.globalDescriptor(row,row.Type){return nil,false}
- plan:=&typedIRRecoverSliceIndexPlan{combinedInit:combined,global:row.ID,typ:row.Type,headerSites:map[typedIRRecoverSite]bool{},sites:map[typedIRRecoverSite]typedIRRecoverSliceIndexReceipt{},views:map[typedIRRecoverSite]IRInstr{},observations:map[typedIRRecoverSite]IRInstr{},values:map[*IRFunction]map[IRValueID]bool{},places:map[*IRFunction]map[IRPlaceID]bool{}}
+ plan:=&typedIRRecoverSliceIndexPlan{combinedInit:combined,interfaceMakes:dataMakes,global:row.ID,typ:row.Type,headerSites:map[typedIRRecoverSite]bool{},sites:map[typedIRRecoverSite]typedIRRecoverSliceIndexReceipt{},views:map[typedIRRecoverSite]IRInstr{},observations:map[typedIRRecoverSite]IRInstr{},trapPrints:map[typedIRRecoverSite]IRInstr{},values:map[*IRFunction]map[IRValueID]bool{},places:map[*IRFunction]map[IRPlaceID]bool{}}
+ seenDataMakes:=map[typedIRRecoverSite]bool{}
  // A complete physical value/place census, including uses embedded
  // in place metadata, terminators, and every ordinary operand.
  for _,f:=range p.Functions{
@@ -104,6 +110,13 @@ func typedIRRecoverSliceIndexesWithInit(p *IRProgram,combined *typedIRRecoverCom
           for _,v:=range i.Results{if _,exists:=defs[v];exists{return nil,false};defs[v]=site}
           switch i.Op{
           case IRMake:
+             if dataMakes!=nil{
+                if _,known:=dataMakes.sites[site];known{
+                   if f==initfn||i.Type==row.Type||seenDataMakes[site]||!dataMakes.matchesSite(p,site,i){return nil,false}
+                   seenDataMakes[site]=true
+                   continue // already independently checked unrelated fresh map construction
+                }
+             }
              if f!=initfn||i.Type!=row.Type||i.Symbol==0||int(i.Symbol)>=len(p.Symbols)||
                 p.Symbols[i.Symbol].Object!=types.Universe.Lookup("make")||plan.makeSite.owner!=nil||
                 len(i.Results)!=1||!values[i.Results[0]]||len(i.Inputs)!=len(call.Args)-1{return nil,false}
@@ -145,8 +158,14 @@ func typedIRRecoverSliceIndexesWithInit(p *IRProgram,combined *typedIRRecoverCom
           inputUses[result]!=1||baseUses[result]!=0||viewHeaders[base]||viewResults[result]{return nil,false}
        for _,bound:=range i.Inputs[1:]{if inputUses[bound]!=1||baseUses[bound]!=0{return nil,false}}
        obs:=block.Instrs[j+1];at:=typedIRRecoverSite{f,block.ID,j+1}
-       if !typedIRRecoverSliceViewSource(p,k,i,header,at,obs,row,sl){return nil,false}
-       plan.views[k]=typedIRRecoverCopiedInstruction(i);plan.observations[at]=typedIRRecoverCopiedInstruction(obs)
+       if typedIRRecoverSliceViewSource(p,k,i,header,at,obs,row,sl){
+          plan.observations[at]=typedIRRecoverCopiedInstruction(obs)
+       }else if len(call.Args)==2&&typedIRRecoverDefinitelyFaultingSlicePrint(p,k,i,header,at,obs,row,sl,call.Args[1],src){
+          // The exact view is provably invalid before its sole print
+          // consumer; no successful slice formatting authority.
+          plan.trapPrints[at]=typedIRRecoverCopiedInstruction(obs)
+       }else{return nil,false}
+       plan.views[k]=typedIRRecoverCopiedInstruction(i)
        viewHeaders[base]=true;viewResults[result]=true
     }}
     for j,x:=range f.Places{
@@ -182,6 +201,7 @@ func typedIRRecoverSliceIndexesWithInit(p *IRProgram,combined *typedIRRecoverCom
  // census above. The three-argument initializer retains its view-only
  // fence, so this composition does not expand the index capacity lane.
  mixed:=len(plan.views)!=0&&len(plan.sites)!=0
+ if dataMakes!=nil&&len(seenDataMakes)!=len(dataMakes.sites){return nil,false}
  if plan.makeSite.owner==nil||plan.storeSite.owner!=initfn||len(plan.sites)+len(plan.views)==0||
     mixed&&len(call.Args)!=2||len(call.Args)==3&&len(plan.views)==0||
     plan.makeSite.block!=plan.storeSite.block||
@@ -219,9 +239,14 @@ func typedIRRecoverSliceIndexSource(p *IRProgram,site typedIRRecoverSite,i IRIns
  return typedIRRecoverSampledScalarValues(p,f,site,[]IRValueID{x.Index},[]ast.Expr{source.Index},[]types.Type{actual})
 }
 
+func(s *typedIRRecoverSliceIndexPlan) current(p *IRProgram)(*typedIRRecoverSliceIndexPlan,bool){
+ if s==nil{return nil,false}
+ data,ok:=s.interfaceMakes.current(p);if !ok{return nil,false}
+ return typedIRRecoverSliceIndexesWithData(p,s.combinedInit,data)
+}
 func(s *typedIRRecoverSliceIndexPlan) matches(p *IRProgram,k typedIRRecoverSite,i IRInstr)bool{
  if s==nil{return false};old,ok:=s.sites[k];if !ok||!reflect.DeepEqual(old.instruction,i){return false}
- fresh,ok:=typedIRRecoverSliceIndexesWithInit(p,s.combinedInit);return ok&&fresh!=nil&&reflect.DeepEqual(s,fresh)
+ fresh,ok:=s.current(p);return ok&&fresh!=nil&&reflect.DeepEqual(s,fresh)
 }
 
  // Two-index source view and its actual canonical observation are
@@ -274,5 +299,11 @@ func(s *typedIRRecoverSliceIndexPlan) matchesView(p *IRProgram,k typedIRRecoverS
  if s==nil{return false}
  old,ok:=s.views[k];if observation{old,ok=s.observations[k]}
  if !ok||!reflect.DeepEqual(old,i){return false}
- fresh,ok:=typedIRRecoverSliceIndexesWithInit(p,s.combinedInit);return ok&&fresh!=nil&&reflect.DeepEqual(s,fresh)
+ fresh,ok:=s.current(p);return ok&&fresh!=nil&&reflect.DeepEqual(s,fresh)
+}
+
+func(s *typedIRRecoverSliceIndexPlan) matchesTrapPrint(p *IRProgram,k typedIRRecoverSite,i IRInstr)bool{
+ if s==nil{return false}
+ old,ok:=s.trapPrints[k];if !ok||!reflect.DeepEqual(old,i){return false}
+ fresh,ok:=s.current(p);return ok&&fresh!=nil&&reflect.DeepEqual(s,fresh)
 }

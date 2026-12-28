@@ -463,10 +463,15 @@ func prepareTypedIRRecoverObserved(p *IRProgram,q *typedIRInterfacePlanner,note 
  sliceIndexes,sliceOK:=typedIRRecoverSliceIndexes(p)
  stage="exact composed stock/global descriptor initialization"
  var combined *typedIRRecoverComposedInit
+ var dataMakes *typedIRRecoverInterfaceMakeRoster
  if !indexOK||!sliceOK||sliceIndexes!=nil&&len(indexSites)!=0{
    combined=typedIRPrepareRecoverComposedInit(p,q);if combined==nil{return nil}
    indexSites,indexOK=typedIRRecoverIndexSitesWithInit(p,q,combined)
-   sliceIndexes,sliceOK=typedIRRecoverSliceIndexesWithInit(p,combined)
+   stage="exact finite ordinary interface map make roster under composed descriptor"
+   var makesOK bool
+   dataMakes,makesOK=typedIRPrepareRecoverInterfaceMakeRoster(p,q);if !makesOK{return nil}
+   stage="exact composed slice descriptor and unrelated finite map roster"
+   sliceIndexes,sliceOK=typedIRRecoverSliceIndexesWithData(p,combined,dataMakes)
    if !indexOK||!sliceOK||len(indexSites)==0||sliceIndexes==nil||sliceIndexes.global!=combined.global{return nil}
  }
  s:=&typedIRRecoverPlan{program:p,combinedInit:combined,sliceIndexes:sliceIndexes,literals:map[*IRFunction]typedIRRecoverLiteral{},formations:map[typedIRRecoverSite]typedIRRecoverLiteral{},registrations:map[typedIRRecoverSite]typedIRRecoverLiteral{},literalValues:map[*IRFunction]map[IRValueID]bool{},recoverCalls:map[typedIRRecoverSite]IRInstr{},panicCalls:map[typedIRRecoverSite]IRInstr{},defers:map[typedIRRecoverSite]IRInstr{},nilCalls:map[typedIRRecoverSite]IRInstr{},divisions:map[typedIRRecoverSite]IRInstr{},shifts:map[typedIRRecoverSite]IRInstr{},named:map[*IRFunction]bool{},namedRegistrations:map[typedIRRecoverSite]*IRFunction{},errorProjections:map[*IRFunction]*typedIRRecoverErrorProjection{},errorProjectionSites:map[typedIRRecoverSite]*typedIRRecoverErrorProjection{},interfaceFrames:map[*IRFunction]*typedIRRecoverInterfaceFrame{},interfaceTrapSites:map[typedIRRecoverSite]*typedIRRecoverInterfaceTrap{}}
@@ -490,7 +495,9 @@ func prepareTypedIRRecoverObserved(p *IRProgram,q *typedIRInterfacePlanner,note 
        (!f.InitOwner&&f.Body==nil)||(!f.InitOwner&&f.Closure==0&&(f.Decl==nil||f.Decl.Recv!=nil||f.Decl.Type==nil||f.Decl.Type.TypeParams!=nil&&f.Decl.Type.TypeParams.NumFields()!=0)){return nil}
     frame:=&typedIRRecoverFrame{};frames[f]=frame
     stage,detail="exact finite ordinary interface trap/data source receipt",""
-    data,ok:=typedIRRecoverInterfaceDataFrame(p,q,f)
+    var data *typedIRRecoverInterfaceFrame
+    var ok bool
+    if dataMakes!=nil&&dataMakes.frames[f]!=nil{data,ok=dataMakes.frames[f],true}else{data,ok=typedIRRecoverInterfaceDataFrame(p,q,f)}
     if !ok{return nil}
     var projection *typedIRRecoverErrorProjection
     if data==nil{
@@ -661,6 +668,12 @@ func prepareTypedIRRecoverObserved(p *IRProgram,q *typedIRInterfacePlanner,note 
                 if sym.Object!=types.Universe.Lookup(sym.Name)||!typedIRRecoverBuiltinSource(p,f,i,sym.Object){return nil}
                 switch sym.Name{
                 case "print","println":
+                   if sliceIndexes!=nil{
+                      if print,ok:=sliceIndexes.trapPrints[k];ok{
+                         if sym.Name!="println"||len(i.Inputs)!=1||len(i.Results)!=0||!reflect.DeepEqual(print,i){return nil}
+                         continue // exact sole consumer of an independently definitely-faulting view
+                      }
+                   }
                    if !scalar(i.Inputs)||len(i.Results)!=0{return nil}
                 case "recover":
                    if len(i.Inputs)!=0||len(i.Results)>1||len(i.Results)==1&&!typedIRRecoveryObservationType(valueType(i.Results[0]))||f.InitOwner{return nil}
@@ -809,8 +822,12 @@ func prepareTypedIRRecoverObserved(p *IRProgram,q *typedIRInterfacePlanner,note 
  }
  stage="bounded slice index/view profile"
  if sliceIndexes!=nil{
-    if replacement||len(s.divisions)!=0||len(s.shifts)!=0||len(s.literals)!=0||len(s.nilCalls)!=0{return nil}
+    if replacement||len(s.shifts)!=0||len(s.literals)!=0||len(s.nilCalls)!=0{return nil}
     for _,a:=range frames{if len(a.nilSites)!=0{return nil}}
+    if len(s.divisions)!=0||sliceIndexes.interfaceMakes!=nil||len(sliceIndexes.trapPrints)!=0{
+       stage="bounded mixed direct named language trap owners"
+       if !typedIRRecoverMixedNamedTrapOwners(p,s,frames){return nil}
+    }
  }
  stage="distinct literal replacement markers"
  if replacement{
@@ -881,6 +898,10 @@ func(e irRustEmitter) recoverInstruction(i IRInstr)(string,bool,error){
     return code,true,err
  }
  if s.sliceIndexes!=nil{
+   if _,ok:=s.sliceIndexes.trapPrints[k];ok{
+      if !s.sliceIndexes.matchesTrapPrint(e.p,k,i){return bad()}
+      return "unreachable!(\"verified Go slice view did not trap\");\n",true,nil
+   }
    if _,ok:=s.sliceIndexes.observations[k];ok{
       if !s.sliceIndexes.matchesView(e.p,k,i,true){return bad()}
       return "",false,nil // ordinary len/cap on the exact checked view

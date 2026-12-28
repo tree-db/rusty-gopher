@@ -610,6 +610,18 @@ def parity(cli):
                                  'recover_interface_assertion("int32", "uint8")',
                                  ".assert_error()", ".error_text()", "observe_recovery(go_recovery)"),
                         linked_runtime=("src/go_recover.rs", "src/go_interface.rs"))
+        sdk_parity = run_path(str(ROOT / "tooling/ci/official_source_ordinary_parity.py"))["run_pinned_sdk_ordinary_parity"]
+        sdk_parity(ordinary_parity, cli, env, native, tools/"cargo", w, check,
+                   fixture="official-recover2", sdk_relative="test/recover2.go",
+                   source_sha256="f4e5ab71292999d98e8dc807f525770d4b531888fff1b06fab85a795b08c9848",
+                   source_bytes=1251, expected_stderr=b"",
+                   markers=("recover_slice_index_out_of_range(", "recover_slice_high_out_of_range(",
+                            "recover_slice_low_out_of_range(", "recover_interface_assertion(",
+                            "recover_uncomparable_equality(", "recover_unhashable_map_key(",
+                            "recover_integer_divide_by_zero(", "verified Go slice view did not trap",
+                            ".assert_error()", ".error_text()", "__rg_start+__rg_needle.len()"),
+                   linked_runtime=("src/go_recover.rs", "src/go_interface.rs",
+                                   "src/go_map.rs", "src/go_memory.rs"))
 
 
 def initialized_library_public_guide_smoke(cli, go_env, rust_env, cargo, work):
