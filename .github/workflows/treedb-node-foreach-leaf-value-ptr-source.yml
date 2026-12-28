@@ -33,7 +33,7 @@ jobs:
           test "$(git rev-parse HEAD^2)" = "$EVENT_HEAD"
           test "$(git rev-parse HEAD^{tree})" = "$(git rev-parse "$EVENT_HEAD^{tree}")"
           test "$(git diff --name-only --no-renames HEAD^1 HEAD | LC_ALL=C sort)" = "$(printf '%s\n' '.github/workflows/treedb-node-foreach-leaf-value-ptr-source.yml' 'scripts/verify/qualify-treedb-node-foreach-leaf-value-ptr-source.py' | LC_ALL=C sort)"
-          test "$(git hash-object scripts/verify/qualify-treedb-node-foreach-leaf-value-ptr-source.py)" = '8a14684df1b0322787332ca95dfb8c6d5e258e62'
+          test "$(git hash-object scripts/verify/qualify-treedb-node-foreach-leaf-value-ptr-source.py)" = '5ad657d8d49f1315dc6d7fcd786e529c72b5ca7a'
           test "$(git hash-object scripts/verify/qualify-treedb-valuelog-summary-decoder-root-cut-source.py)" = 'dcffcdf72ff1ffd09c18cbfa6bb14ff7d26cba01'
           test -z "$(git status --porcelain=v1 --untracked-files=all)"
       - uses: ./.github/actions/toolchain

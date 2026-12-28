@@ -227,7 +227,7 @@ def census(ns,checked,receipt,source,pins):
     raw=ns["under"](source,ROOT_FILE).read_bytes()
     need(len(raw)==82913 and blob(raw)==ROOT_BLOB and sha(raw)==ROOT_SHA and pins.get(ROOT_FILE)==ROOT_SHA and sha(raw[27296:29855])==DECL_SHA,
          "different actual original Node traversal source")
-    need(raw[27296:27367].startswith(b"func (n *Node) ForEachLeafValuePtr(fn func(page.ValuePtr) error) error {") and
+    need(raw[27296:27368]==b"func (n *Node) ForEachLeafValuePtr(fn func(page.ValuePtr) error) error {" and
          raw[29525:29532]==raw[29799:29806]==b"fn(ptr)","different exact callback source identity")
     cuts=f.get("cut_declarations")
     need(isinstance(cuts,list) and [c.get("id") for c in cuts]==sorted(CUTS) and len(cuts)==13,"different exact sorted immediate Node traversal cut roster")
