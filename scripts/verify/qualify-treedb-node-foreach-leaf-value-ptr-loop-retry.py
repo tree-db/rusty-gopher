@@ -1,822 +1,586 @@
 #!/usr/bin/env python3
-"""Render actual unchanged Node traversal using the qualified ordinary private iteration renderer.
-Never execute the original native or Rust body; publish only independently checked generated assets.
+"""Execute the verified actual original Node iteration fragment on synthetic native-built in-memory pages.
+No original compiler replay, Go runtime in Rust, database startup/open or persistent production I/O.
 """
-import ast
-import copy
+import argparse
 import hashlib
 import json
-import re
-from collections import Counter
+import os
 from pathlib import Path
+import re
+import shutil
 import subprocess
 import sys
 
 HERE=Path(__file__).resolve(strict=True).parent
-PREVIOUS="qualify-treedb-node-foreach-leaf-value-ptr-source.py"
-PREVIOUS_BLOB="5ad657d8d49f1315dc6d7fcd786e529c72b5ca7a"
-PARENT="ab4d4e5db1dc66ea8b690cff79157cf21c37965e"
-PRIOR_RENDERED_FRAGMENT={"bytes":234076,"sha256":"432e11f411974b1f04cb9cdd1129548db4a0b411d3e38ef5a9038cd1d4f7adb9"}
-PRIOR_LOCAL={"bytes":143166,"sha256":"6d21886e9c8180122614da0e42d63d7d9d6dd973b0ec4fb355b2871971322847"}
-PRIOR_POSITIVE={"head":"997e4aef3948ea9b2054dbb481fd1ab10422cfbe","dedicated_job":162007356243,"public_result":{"bytes":24733,"sha256":"c3e42e610bec79d2c443a9c628b84bcf64e4eabc08c9b374d71ea01b79ca80b8"},"local_ir":PRIOR_LOCAL}
-PRIOR_ACTUAL={"head":"f1063f6cffe3da6e8972845d191fdc76e9c7c27b","dedicated_job":161971148345,"public_result":{"bytes":26658,"sha256":"bd6ba5721636218f7ed375b8aa5865b6cac6a247703813cf619466f7ddef428e"},"first_boundary":"focused root-cut method source: unproved root nonlocal variable"}
+REPO=HERE.parents[1]
+EVIDENCE=REPO/"docs/evidence/treedb-node-foreach-leaf-value-ptr-iteration-2026-12-28"
+DONOR=REPO/"docs/evidence/treedb-valuelog-writer-summary-trailer-2026-12-28"
+ORIGINAL="2981ed978647a4c197912596e2581eec663cd9fd"
+EMITTED="2473944496b92f9316ecc438d64376361d407f7b"
 ROOT="go.method/v1:treedb.dev/internal/node#Node.ForEachLeafValuePtr"
-CORE_KEYS={"schema","root","status","failure","declaration","startup_expanded","emission_authority","provider_authority","type_rows","blocks","instructions","values","places","operations","calls","fields","formal_rows","value_rows","place_rows","instruction_rows","returns"}
-COUNTS=("type_rows","blocks","instructions","values","places")
-PAYLOAD=("operations","calls","fields","formal_rows","value_rows","place_rows","instruction_rows","returns")
-OPTIONAL=("slice_element_alias","read_indexes","error_reads","receiver_descriptor","readonly_metadata","scalar_global_reads","slice_argument_views","entry","terminator_rows","caller_callback_calls","checked_root_loops","same_owner_error_reads","fragment")
-def sha(raw):return hashlib.sha256(raw).hexdigest()
-def blob(raw):return hashlib.sha1(b"blob "+str(len(raw)).encode()+b"\0"+raw).hexdigest()
-def pin(raw):return {"bytes":len(raw),"sha256":sha(raw)}
-def canonical(value):return json.dumps(value,sort_keys=True,separators=(",",":"),ensure_ascii=False).encode()
+ORIGINAL_FILES={
+ "go.mod":(1613,"679b967af91fa4bd4ddcbe4da953fb069c840d9d1abc07e39c4bdfaa13154bdd"),
+ "go.sum":(10487,"ca4e8b410ea126783110158097733d1343d66c62de721501074d60849cdf1a35"),
+ "internal/node/leaf.go":(82913,"a44ac8d7febe22c1e43b72370db5089d855f072af3b50477694dff11000859e0"),
+ "internal/node/node.go":(17532,"44d48f9ca5df72f54efdc028e602ed933a13f366de6eec4d9768ba71dc0a4c33"),
+ "internal/node/internal.go":(51574,"39a8a95407aa89633bd18f7d61101c5227eb2423e99a38b3c9317e6da3e7c59d"),
+ "internal/node/builder.go":(63502,"305c92b87be83af6f5d210281294fe69ec905cbe9ece1c86dc840c788b3d0c7d"),
+ "engine/page/page.go":(11054,"912cd9d5f5c9a4d6e32b0bdcdaf9d81522b5501b6ba79503ca25bfba57013a40"),
+}
+MANIFEST_PIN={"bytes":53450,"sha256":"75ac8bb66019d59523ed28b16cf3c900cb49453684fae316e3e096f7e78adaa3"}
+ASSETS={
+ "root.rs":{"bytes":34707,"sha256":"1e8faa3d53cdad207acbe613689894eb390ab2add5d7909a3ca69e7075bacf6e"},
+ "go_memory_types.rs":{"bytes":1881,"sha256":"0a72fd158c4dd23384c3e04226a11244b68c0f5cf3c7e9c362f78038956109d1"},
+ "go_root_cut_abi.rs":{"bytes":1482,"sha256":"ee64c5a476d9cb9024e90c610ca67b3d782da90ec1fdeb53a8d994e96affebce"},
+ "go_memory.rs":{"bytes":29410,"sha256":"5257aadd85c53147559d9b7577afa280a0b8da36c96d17300e4ae3cd87154523"},
+ "go_callable.rs":{"bytes":4908,"sha256":"c762a4579af4355b5392d1b4ba2e1aa5988bc5bfdd454cc69955a17d41544a90"},
+ "go_interface.rs":{"bytes":21738,"sha256":"eff8c93f03585f9ab54bbb17414e7659bb4145c8df1ea8c3514c06166db5639a"},
+ "go_interface_std.rs":{"bytes":27581,"sha256":"8539d18acc30ee3c24755a7226fb1a6b1487a903f87783f80df5ec790c75e3e5"},
+ "go_fmt_scalar.rs":{"bytes":77657,"sha256":"4062d482d4a9953328e8ea13237871a3b87ceb3bddfc32afe29a3c3a258a897c"},
+}
+DONOR_FILES={"go_memory.rs","go_callable.rs","go_interface.rs","go_interface_std.rs","go_fmt_scalar.rs"}
+LOCAL_DIGEST={"bytes":143166,"sha256":"6d21886e9c8180122614da0e42d63d7d9d6dd973b0ec4fb355b2871971322847"}
+FRAGMENT_DIGEST={"bytes":234076,"sha256":"432e11f411974b1f04cb9cdd1129548db4a0b411d3e38ef5a9038cd1d4f7adb9"}
+PROVENANCE_SHA="28fbfe76ebd5457d69b398b204ad84069141093d6e62064a7b2aeb6a903b62b8"
+NATIVE_WRAPPER="internal/node/zz_rg_iteration_fixture.go"
+NATIVE_COMMAND="cmd/rg-node-iteration-fixture/main.go"
+NATIVE_SOURCE=r'''package node
+
+import (
+ "encoding/binary"
+ "encoding/hex"
+ "fmt"
+ "os"
+ "path/filepath"
+ "strings"
+ "treedb.dev/engine/page"
+)
+
+type rgIterationMarker struct{value int}
+func (*rgIterationMarker) Error() string{return "iteration callback"}
+var rgIterationStop=&rgIterationMarker{1}
+var rgIterationTyped *rgIterationMarker
+type rgIterationCase struct{label,layout,callback,damage string;packed bool;mutate bool}
+
+func RGIterationFixture(dir string) error{
+ cases:=[]rgIterationCase{
+  {label:"invalid",layout:"invalid"},
+  {label:"empty",layout:"empty"},
+ }
+ for _,layout:=range []string{"legacy","columnar","prefix"}{
+  for _,packed:=range []bool{false,true}{
+   prefix:=layout+"-full";if packed{prefix=layout+"-packed"}
+   for _,callback:=range []string{"all","stop","typed"}{cases=append(cases,rgIterationCase{label:prefix+"-"+callback,layout:layout,callback:callback,packed:packed})}
+   if layout!="legacy"{cases=append(cases,rgIterationCase{label:prefix+"-alias",layout:layout,callback:"all",packed:packed,mutate:true})}
+   switch layout{
+   case "legacy":cases=append(cases,rgIterationCase{label:prefix+"-bad-dir",layout:layout,callback:"all",packed:packed,damage:"dir"})
+   case "columnar":for _,damage:=range []string{"key","value"}{cases=append(cases,rgIterationCase{label:prefix+"-bad-"+damage,layout:layout,callback:"all",packed:packed,damage:damage})}
+   case "prefix":cases=append(cases,rgIterationCase{label:prefix+"-bad-meta",layout:layout,callback:"all",packed:packed,damage:"meta"})
+   }
+  }
+ }
+ if len(cases)!=32{return fmt.Errorf("different exact synthetic case count %d",len(cases))}
+ src,err:=os.OpenFile(filepath.Join(dir,"INPUT.tsv"),os.O_WRONLY|os.O_CREATE|os.O_EXCL,0600);if err!=nil{return err}
+ defer src.Close()
+ dst,err:=os.OpenFile(filepath.Join(dir,"NATIVE.tsv"),os.O_WRONLY|os.O_CREATE|os.O_EXCL,0600);if err!=nil{return err}
+ defer dst.Close()
+ for _,c:=range cases{
+  data:=make([]byte,page.PageSize);n:=NewNode(data)
+  if c.layout=="invalid"{
+   n.SetType(page.PageTypeInternal)
+  }else{
+   n.SetType(page.PageTypeLeaf)
+   if c.layout!="empty"{
+    if c.layout=="columnar"||c.layout=="prefix"{n.setLeafColumnar(true);n.setLeafColumnarV2(true)}
+    if c.layout=="prefix"{n.setLeafPrefixCompressed(true);n.setLeafPrefixV2(true)}
+    if c.packed{n.setLeafPackedValuePtr(true)}
+    ptrs:=[]page.ValuePtr{
+     {Offset:0x12345678,Length:123,FileID:0x11111111},
+     {},
+     {Offset:0x87654321,Length:456,FileID:0x80000001},
+     {Offset:0x11111111,Length:999,FileID:0x22222222},
+     {Offset:0xfedcba98,Length:789,FileID:0xfffffffe},
+    }
+    if !c.packed{ptrs[2].Offset+=1<<32;ptrs[4].Offset+=2<<32}
+    flags:=[]byte{FlagPointer,0,FlagPointer,FlagPointer|FlagTombstone,FlagPointer}
+    // Sorted distinct keys with common prefix and varying suffix.
+    keys:=[]string{"shared-prefix-00","shared-prefix-01","shared-prefix-02","shared-prefix-03","shared-prefix-04"}
+    for i,key:=range keys{
+     var value []byte;if i==1{value=[]byte{0,255,7}}
+     if e:=n.AddLeafEntry([]byte(key),value,flags[i],ptrs[i]);e!=nil{return fmt.Errorf("synthetic page builder %s at %d: %w",c.label,i,e)}
+    }
+    if n.Count()!=5{return fmt.Errorf("different actual builder count %s",c.label)}
+   }
+  }
+  // Rewrap the real builder bytes in a fresh original Node, so cache
+  // state is the exact native NewNode state for both profiles.
+  switch c.damage{
+  case "dir":binary.LittleEndian.PutUint16(data[NodeHeaderSize+2*2:NodeHeaderSize+2*2+2],uint16(len(data)))
+  case "key","meta":binary.LittleEndian.PutUint16(data[NodeHeaderSize:NodeHeaderSize+2],0)
+  case "value":valDirStart:=NodeHeaderSize+int(n.Count())*DirectoryEntrySize;binary.LittleEndian.PutUint16(data[valDirStart:valDirStart+2],0)
+  case "":
+  default:return fmt.Errorf("unexpected synthetic damage")
+  }
+  n=NewNode(data)
+  mutateAt:=-1
+  if c.mutate{mutateAt=NodeHeaderSize+int(n.Count())*DirectoryEntrySize*2+2;if data[mutateAt]&FlagPointer==0{return fmt.Errorf("different synthetic mutable flag source %s",c.label)}}
+  // Exact native-produced pre-call page bytes, consumed by both Go-free
+  // Rust profiles. No production path, store, database or persistent IO.
+  if _,e:=fmt.Fprintf(src,"%s\t%s\t%t\t%s\t%d\t%s\n",c.label,c.layout,c.packed,c.callback,mutateAt,hex.EncodeToString(data));e!=nil{return e}
+  hits:=[]string{}
+  got:=n.ForEachLeafValuePtr(func(p page.ValuePtr) error{
+   hits=append(hits,fmt.Sprintf("%016x/%08x/%08x",p.Offset,p.Length,p.FileID))
+   if c.callback=="stop"&&len(hits)==1{return rgIterationStop}
+   if c.callback=="typed"&&len(hits)==2{return rgIterationTyped}
+   if mutateAt>=0&&len(hits)==1{data[mutateAt]|=FlagTombstone}
+   return nil
+  })
+  klass:="unknown"
+  switch got{case nil:klass="nil";case ErrInvalidType:klass="invalid";case ErrCorruptedNode:klass="corrupt";case rgIterationStop:klass="stop";case rgIterationTyped:klass="typed"}
+  if klass=="unknown"{return fmt.Errorf("unrecognized native original error identity in %s",c.label)}
+  post:=-1;if mutateAt>=0{post=int(data[mutateAt])}
+  if _,e:=fmt.Fprintf(dst,"%s|%s|%s|%d|%t/%d/%d/%d/%d/%d/%d/%d\n",c.label,klass,strings.Join(hits,","),post,n.leafColPrefixMetaValid,n.leafColPrefixMetaCount,n.leafColPrefixValDirStart,n.leafColPrefixFlagsStart,n.leafColPrefixPrefixStart,n.leafColPrefixRevisionStart,n.leafColPrefixHeaderEnd,n.leafColPrefixKeysBlobBase);e!=nil{return e}
+ }
+ if err:=src.Sync();err!=nil{return err};return dst.Sync()
+}
+'''
+NATIVE_MAIN=r'''package main
+import("fmt";"os";"treedb.dev/internal/node")
+func main(){if len(os.Args)!=2{panic("fixture output directory required")};if err:=node.RGIterationFixture(os.Args[1]);err!=nil{fmt.Fprintln(os.Stderr,err);os.Exit(1)}}
+'''
+RUST_DRIVER=r'''#![allow(non_snake_case,non_camel_case_types,unused_mut,unused_variables,unused_assignments,dead_code,unused_imports)]
+mod go_memory;
+mod go_memory_types;
+mod go_callable;
+mod go_interface;
+mod go_interface_std;
+mod go_fmt_scalar;
+mod go_root_cut_abi;
+@RUNTIME@
+mod root;
+use go_memory::{Slice,Ptr};
+use go_memory_types::{@NODE@ as Node,@VALUEPTR@ as ValuePtr};
+use go_interface::{BoxBuilder,EqualityFault,InterfaceValue,TypeInfo,TypeKey,MethodKey};
+use std::{cell::RefCell,rc::Rc,io::Write,fs::OpenOptions};
+type Marker=Option<Rc<u8>>;
+const FAULT:TypeInfo=TypeInfo{key:TypeKey(0x55125501),name:"bounded iteration fixture error",comparable:true};
+const ERROR:MethodKey=MethodKey(0x55125502);
+fn marker(v:Marker)->InterfaceValue{
+ BoxBuilder::new(FAULT,v,&[ERROR]).method(ERROR,|_:&Marker,():()|b"same".to_vec())
+ .comparable(|a,b|Ok::<bool,EqualityFault>(match(a,b){(None,None)=>true,(Some(x),Some(y))=>Rc::ptr_eq(x,y),_=>false}))
+ .key_validator(|_|Ok::<(),EqualityFault>(())).finish()
+}
+thread_local!{
+ static INVALID:InterfaceValue=marker(Some(Rc::new(1)));
+ static CORRUPT:InterfaceValue=marker(Some(Rc::new(2)));
+ static STOP:InterfaceValue=marker(Some(Rc::new(3)));
+ static TYPED:InterfaceValue=marker(None);
+ static TRACE:RefCell<Vec<&'static str>>=RefCell::new(Vec::new());
+}
+fn mark(s:&'static str){TRACE.with(|x|x.borrow_mut().push(s))}
+fn invalid()->InterfaceValue{INVALID.with(Clone::clone)}
+fn corrupt()->InterfaceValue{CORRUPT.with(Clone::clone)}
+fn get16(d:&Slice<u8>,at:i64)->u16{u16::from_le_bytes([d.get(at),d.get(at+1)])}
+fn get32(d:&Slice<u8>,at:i64)->u32{let mut b=[0u8;4];for j in 0..4{b[j]=d.get(at+j as i64)}u32::from_le_bytes(b)}
+fn get64(d:&Slice<u8>,at:i64)->u64{let mut b=[0u8;8];for j in 0..8{b[j]=d.get(at+j as i64)}u64::from_le_bytes(b)}
+fn flags(n:&Node,bit:u16)->bool{n.@PTYPE@==4&&(get16(&n.@DATA@,12)&bit)!=0}
+fn decode(d:&Slice<u8>,packed:bool)->ValuePtr{
+ if packed{assert!(d.len()>=12);ValuePtr{@OFFSET@:get32(d,0) as u64,@LENGTH@:get32(d,4),@FILEID@:get32(d,8)}}
+ else{assert!(d.len()>=16);ValuePtr{@OFFSET@:get64(d,0),@LENGTH@:get32(d,8),@FILEID@:get32(d,12)}}
+}
+struct Cuts;
+impl go_root_cut_abi::RootCuts for Cuts{
+ fn @TYPE@(receiver:Ptr<Node>)->u16{mark("T");receiver.deref_place().load().@PTYPE@}
+ fn @COUNT_CUT@(receiver:Ptr<Node>)->u16{mark("C");receiver.deref_place().load().@COUNT_FIELD@}
+ fn @COLUMNAR@(receiver:Ptr<Node>)->bool{mark("M");flags(&receiver.deref_place().load(),0x4000)}
+ fn @PREFIX_COMP@(receiver:Ptr<Node>)->bool{mark("P");flags(&receiver.deref_place().load(),0x8000)}
+ fn @PREFIX_V2@(receiver:Ptr<Node>)->bool{mark("V");flags(&receiver.deref_place().load(),0x2000)}
+ fn @COLUMNAR_V2@(receiver:Ptr<Node>)->bool{mark("W");flags(&receiver.deref_place().load(),0x0400)}
+ fn @PACKED@(receiver:Ptr<Node>)->bool{mark("K");flags(&receiver.deref_place().load(),0x1000)}
+ fn @META_OFFSETS@(receiver:Ptr<Node>,count:u16)->(i64,i64,i64,i64,i64){
+  mark("O");let n=receiver.deref_place().load();let c=count as i64;
+  let key=16;let value=key+c*2;let flag=value+c*2;let rev=flag+c;let end=rev+if flags(&n,0x0040){c*8}else{0};
+  (key,value,flag,rev,end)
+ }
+ fn @ENSURE@(receiver:Ptr<Node>)->InterfaceValue{
+  mark("E");let place=receiver.deref_place();let mut n=place.load();let count=n.@COUNT_FIELD@;
+  // Exact original selected metadata cut, using the complete checked
+  // structural carrier, not a cast to a Go memory layout.
+  if count==0{
+   n.@META_VALID@=true;n.@META_COUNT@=0;n.@META_VALDIR@=16;n.@META_FLAGS@=16;n.@META_PREFIX@=16;n.@META_REVISION@=16;n.@META_END@=16;n.@META_KEYS@=n.@DATA@.len();place.store(n);return InterfaceValue::nil()
+  }
+  if n.@META_VALID@&&n.@META_COUNT@==count{return InterfaceValue::nil()}
+  let c=count as i64;let value=16+c*2;let flag=value+c*2;let prefix=flag+c;let rev=prefix+c*2;let end=rev+if flags(&n,0x0040){c*8}else{0};
+  if end>n.@DATA@.len(){return corrupt()}
+  let keys=get16(&n.@DATA@,16) as i64;if keys<end||keys>n.@DATA@.len(){return corrupt()}
+  n.@META_VALID@=true;n.@META_COUNT@=count;n.@META_VALDIR@=value;n.@META_FLAGS@=flag;n.@META_PREFIX@=prefix;n.@META_REVISION@=rev;n.@META_END@=end;n.@META_KEYS@=keys;place.store(n);
+  InterfaceValue::nil()
+ }
+ fn @U16@(data:Slice<u8>,off:i64)->u16{mark("U");get16(&data,off)}
+ fn @DECODE@(data:Slice<u8>)->ValuePtr{mark("D");decode(&data,false)}
+ fn @DECODE_PACKED@(data:Slice<u8>)->ValuePtr{mark("Q");decode(&data,true)}
+ fn @GET_VIEW@(receiver:Ptr<Node>,index:u16)->(Slice<u8>,ValuePtr,u8,InterfaceValue){
+  mark("G");let n=receiver.deref_place().load();let d=&n.@DATA@;
+  let bad=|| (Slice::default(),ValuePtr::default(),0,corrupt());
+  if n.@PTYPE@!=4{return(Slice::default(),ValuePtr::default(),0,invalid())}
+  // The actual original fallback path is legacy (noncolumnar,
+  // nonprefix). Other encodings are deliberately unsupported by this
+  // hand cut and are tested on the generated root's columnar paths.
+  assert!(!flags(&n,0x4000)&&!flags(&n,0x8000));
+  assert!(index<n.@COUNT_FIELD@,"fixture should not reach invalid index");
+  let entry=get16(d,16+2*(index as i64)) as i64;
+  if entry>=d.len()||entry<16||entry+7>d.len(){return bad()}
+  let keylen=get16(d,entry) as i64;let flag=d.get(entry+6);let start=entry+7+keylen;
+  if start<16||start>d.len(){return bad()}
+  let packed=flags(&n,0x1000);let sz=if packed{12}else{16};let rev=flags(&n,0x0040);
+  if flag&2!=0{
+   if rev{let at=start+if flag&1!=0{sz}else{0};if at>d.len()||d.len()-at<8{return bad()}}
+   return(Slice::default(),ValuePtr::default(),flag,InterfaceValue::nil())
+  }
+  if flag&1!=0{
+   let end=start+sz;if end>d.len()||(rev&&d.len()-end<8){return bad()}
+   return(Slice::default(),decode(&d.view(Some(start),Some(end),None),packed),flag,InterfaceValue::nil())
+  }
+  let len=get32(d,entry+2) as i64;if len>d.len()-start{return bad()}
+  let end=start+len;if rev&&d.len()-end<8{return bad()}
+  (d.view(Some(start),Some(end),None),ValuePtr::default(),flag,InterfaceValue::nil())
+ }
+ fn @READ_INVALID@()->InterfaceValue{mark("I");invalid()}
+ fn @READ_CORRUPT@()->InterfaceValue{mark("R");corrupt()}
+}
+fn fromhex(raw:&str)->Vec<u8>{
+ assert!(raw.len()%2==0);let bytes=raw.as_bytes();let n=|x:u8|->u8{match x{b'0'..=b'9'=>x-b'0',b'a'..=b'f'=>x-b'a'+10,_=>panic!("noncanonical fixture hex")}};
+ (0..bytes.len()).step_by(2).map(|i|(n(bytes[i])<<4)|n(bytes[i+1])).collect()
+}
+fn main(){
+ let args:Vec<_>=std::env::args().collect();assert_eq!(args.len(),3);
+ let input=std::fs::read_to_string(&args[1]).unwrap();
+ let mut ledger=OpenOptions::new().write(true).create_new(true).open(&args[2]).unwrap();
+ let mut rows=0;
+ for line in input.lines(){
+  let a:Vec<_>=line.split('\t').collect();assert_eq!(a.len(),6);
+  let label=a[0];let callback=a[3].to_string();let mutate=a[4].parse::<i64>().unwrap();
+  let data=Slice::literal(fromhex(a[5]));assert_eq!(data.len(),4096);
+  let mut n=Node::default();n.@DATA@=data.clone();n.@COUNT_FIELD@=get16(&data,14);n.@PTYPE@=get16(&data,12)&0x003f;
+  let ptr=Ptr::new(n);let hits=Rc::new(RefCell::new(Vec::<String>::new()));let h=hits.clone();let d=data.clone();
+  TRACE.with(|x|x.borrow_mut().clear());
+  let f=go_callable::Func::new(move |(x,):(ValuePtr,)|{
+   mark("F");let mut events=h.borrow_mut();
+   events.push(format!("{:016x}/{:08x}/{:08x}",x.@OFFSET@,x.@LENGTH@,x.@FILEID@));
+   if callback=="stop"&&events.len()==1{return STOP.with(Clone::clone)}
+   if callback=="typed"&&events.len()==2{return TYPED.with(Clone::clone)}
+   if mutate>=0&&events.len()==1{d.set(mutate,d.get(mutate)|2)}
+   InterfaceValue::nil()
+  });
+  let e=root::@ROOT@::<Cuts>(ptr.clone(),f);
+  let k=if e.is_nil(){"nil"}else if INVALID.with(|x|e.go_equal(x).unwrap()){"invalid"}else if CORRUPT.with(|x|e.go_equal(x).unwrap()){"corrupt"}else if STOP.with(|x|e.go_equal(x).unwrap()){"stop"}else if TYPED.with(|x|e.go_equal(x).unwrap()){"typed"}else{panic!("unrecognized error identity")};
+  let n=ptr.deref_place().load();let post=if mutate>=0{data.get(mutate) as i64}else{-1};
+  println!("{}|{}|{}|{}|{}/{}/{}/{}/{}/{}/{}/{}",label,k,hits.borrow().join(","),post,n.@META_VALID@,n.@META_COUNT@,n.@META_VALDIR@,n.@META_FLAGS@,n.@META_PREFIX@,n.@META_REVISION@,n.@META_END@,n.@META_KEYS@);
+  writeln!(&mut ledger,"{}|{}",label,TRACE.with(|x|x.borrow().join(","))).unwrap();rows+=1;
+ }
+ assert_eq!(rows,32);ledger.sync_all().unwrap();
+}
+'''
+
 def require(ok,why):
     if not ok:raise RuntimeError(why)
-def strict_refusal(ir):
-    require(isinstance(ir,dict) and set(ir)==CORE_KEYS and ir["schema"]=="go2rust-archive-diagnostic-root-cut-local-ir/v1" and ir["root"]==ROOT and ir["status"]=="refused" and
-            isinstance(ir["failure"],str) and 0<len(ir["failure"])<=4096 and all(ir[k] is False for k in ("startup_expanded","emission_authority","provider_authority")) and
-            all(type(ir[k]) is int and ir[k]==0 for k in COUNTS) and all(ir[k] is None for k in PAYLOAD),
-            "different exact closed zero-row Node traversal refusal payload")
-    return True
+def sha(raw):return hashlib.sha256(raw).hexdigest()
+def pin(raw):return {"bytes":len(raw),"sha256":sha(raw)}
+def canonical(obj):return json.dumps(obj,sort_keys=True,separators=(",",":"),ensure_ascii=False).encode()
+def physical(path,dir=False):
+    path=Path(path)
+    require(path.is_absolute() and path.resolve(strict=True)==path and not path.is_symlink() and (path.is_dir() if dir else path.is_file()),"different exact physical path")
+    return path
+def read(path):
+    return physical(path).read_bytes()
+def put(path,raw):
+    require(not path.exists() and not path.is_symlink(),"different fresh private evidence path")
+    with path.open("xb") as handle:handle.write(raw)
+def command(args,cwd,env,timeout=1200):
+    return subprocess.run([str(x) for x in args],cwd=cwd,env=env,stdin=subprocess.DEVNULL,stdout=subprocess.PIPE,stderr=subprocess.PIPE,check=False,timeout=timeout)
+def git(source,*args):
+    r=command(["git","--no-replace-objects","-C",source,*args],source,{"PATH":"/usr/bin:/bin","LC_ALL":"C","GIT_CONFIG_NOSYSTEM":"1"},120)
+    require(r.returncode==0 and not r.stderr,"different actual pinned Git source custody")
+    return r.stdout
+def check_original(source,added=False):
+    require(git(source,"rev-parse","HEAD").strip().decode()==ORIGINAL,"different pinned original commit")
+    require(not git(source,"diff","--name-only") and not git(source,"diff","--cached","--name-only"),"original tracked source changed")
+    expected=sorted([("?? "+NATIVE_WRAPPER).encode(),("?? "+NATIVE_COMMAND).encode()]) if added else []
+    actual=sorted(x for x in git(source,"status","--porcelain=v1","-z","--untracked-files=all").split(b"\0") if x)
+    require(actual==expected,"different exact native test-only source additions")
+    for name,(size,digest) in ORIGINAL_FILES.items():
+        b=read(source/name);require(pin(b)=={"bytes":size,"sha256":digest},"different exact original selected source file")
+    if added:
+        require(read(source/NATIVE_WRAPPER)==NATIVE_SOURCE.encode() and read(source/NATIVE_COMMAND)==NATIVE_MAIN.encode(),"different exact native fixture wrapper source")
+def verify_asset_tree():
+    manifest_raw=read(EVIDENCE/"manifest.json")
+    require(pin(manifest_raw)==MANIFEST_PIN and sha(read(EVIDENCE/"PROVENANCE.json"))==PROVENANCE_SHA,"different exact immutable source manifest/provenance")
+    m=json.loads(manifest_raw);f=m["fragment"]
+    require(m["schema"]=="rg-original-node-foreach-leaf-value-ptr-iteration-fragment/v1" and m["root"]==ROOT and m["compiler_parent"]=="ab4d4e5db1dc66ea8b690cff79157cf21c37965e" and
+        m["local_ir_digest"]==LOCAL_DIGEST and m["prior_rendered_fragment_digest"]==FRAGMENT_DIGEST and m["assets"]==ASSETS and len(m["controls"])==7 and all(m["controls"].values()) and
+        all(m[k] is False for k in ("native_executed","rust_executed","application_authority")) and all(f[k] is False for k in ("full_go_layout","error_nilness_only","cut_implementation_authority","application_authority")) and
+        f["full_root_control"] is True and f["status"]=="fragment_rendered" and len(f["cuts"])==13 and len(f["error_read_cuts"])==2 and len(f["records"])==4,
+        "different actual independent original iteration source receipt")
+    require(len(m["source_receipt"]["source_calls"])==31 and len(m["source_receipt"]["direct_cuts"])==13 and len(m["source_receipt"]["receipt_controls"])==5 and all(m["source_receipt"]["receipt_controls"].values()),"different exact original source call receipt")
+    assets={}
+    for name,digest in ASSETS.items():
+        path=(DONOR if name in DONOR_FILES else EVIDENCE)/name
+        raw=read(path);require(pin(raw)==digest,"different exact actual retained Rust asset")
+        assets[name]=raw
+    license=read(DONOR/"LICENSE-Go");require(license==read(REPO/"licenses/go-1.26.3/LICENSE") and pin(license)=={"bytes":1453,"sha256":"911f8f5782931320f5b8d1160a76365b83aea6447ee6c04fa6d5591467db9dad"},"different exact reused Go SDK source license")
+    return m,assets
+def rust_adapter(m):
+    f=m["fragment"];records={x["go_type"]:x for x in f["records"]}
+    node=records["treedb.dev/internal/node.Node"];vp=records["treedb.dev/engine/page.ValuePtr"]
+    require(len(node["fields"])==23 and len(vp["fields"])==3 and node["disposition"]==vp["disposition"]=="complete_checked_data_record","different complete checked logical record ABI")
+    pairs={"@NODE@":node["rust_name"],"@VALUEPTR@":vp["rust_name"],"@ROOT@":f["rust_symbol"],"@RUNTIME@":""}
+    names={x["go_name"]:x["rust_name"] for x in node["fields"]}
+    for label,name in {"DATA":"data","PTYPE":"ptype","COUNT_FIELD":"count","META_VALID":"leafColPrefixMetaValid","META_COUNT":"leafColPrefixMetaCount","META_VALDIR":"leafColPrefixValDirStart","META_FLAGS":"leafColPrefixFlagsStart","META_PREFIX":"leafColPrefixPrefixStart","META_REVISION":"leafColPrefixRevisionStart","META_END":"leafColPrefixHeaderEnd","META_KEYS":"leafColPrefixKeysBlobBase"}.items():
+        pairs["@"+label+"@"]=names[name]
+    for x in vp["fields"]:pairs["@"+x["go_name"].upper()+"@"]=x["rust_name"]
+    role={"Type":"TYPE","Count":"COUNT_CUT","leafColumnar":"COLUMNAR","leafPrefixCompressed":"PREFIX_COMP","leafPrefixV2":"PREFIX_V2","leafColumnarV2":"COLUMNAR_V2","leafPackedValuePtr":"PACKED","leafColumnarV2MetaOffsets":"META_OFFSETS","leafColumnarPrefixV2EnsureMeta":"ENSURE","getUint16At":"U16","DecodeValuePtr":"DECODE","DecodePackedValuePtr":"DECODE_PACKED","GetLeafValueView":"GET_VIEW"}
+    require({x["declaration"]["function"] for x in f["cuts"]}==set(role),"different exact declared direct cut roster")
+    for c in f["cuts"]:
+        require(c["needs_independent_implementation"] is True,"different explicit caller cut boundary")
+        pairs["@"+role[c["declaration"]["function"]]+"@"]=c["rust_name"]
+    er={x["declaration"]["name"]:x for x in f["error_read_cuts"]}
+    require(set(er)=={"ErrInvalidType","ErrCorruptedNode"} and all(x["needs_independent_implementation"] is True for x in er.values()),"different exact live error sentinel ABI")
+    pairs["@READ_INVALID@"]=er["ErrInvalidType"]["rust_name"];pairs["@READ_CORRUPT@"]=er["ErrCorruptedNode"]["rust_name"]
+    require(f["params"]==[{"go_type":"func(treedb.dev/engine/page.ValuePtr) error","rust_type":"crate::go_callable::Func<(crate::go_memory_types::"+vp["rust_name"]+",), crate::go_interface::InterfaceValue>"}] and
+            f["results"]==[{"go_type":"error","rust_type":"crate::go_interface::InterfaceValue"}],"different exact caller callback/result ABI")
+    text=RUST_DRIVER
+    for key,val in pairs.items():require(key in text,"missing exact fixture ABI substitution");text=text.replace(key,val)
+    require("@" not in text,"unresolved actual fixture ABI")
+    return text.encode()
+def cases():
+    rows=[("invalid","invalid",False,"","",False),("empty","empty",False,"","",False)]
+    for layout in ("legacy","columnar","prefix"):
+        for packed in (False,True):
+            p=layout+("-packed" if packed else "-full")
+            for cb in ("all","stop","typed"):rows.append((p+"-"+cb,layout,packed,cb,"",False))
+            if layout!="legacy":rows.append((p+"-alias",layout,packed,"all","",True))
+            if layout=="legacy":rows.append((p+"-bad-dir",layout,packed,"all","dir",False))
+            elif layout=="columnar":
+                for damage in ("key","value"):rows.append((p+"-bad-"+damage,layout,packed,"all",damage,False))
+            else:rows.append((p+"-bad-meta",layout,packed,"all","meta",False))
+    require(len(rows)==32,"different independent synthetic case count")
+    return rows
+def expected(raw):
+    # Independent oracle: fixed page builder inputs and isolated
+    # original source branch/callback order, not native output.
+    lines=raw.decode("ascii").splitlines();rows=cases()
+    require(len(lines)==len(rows),"different actual synthetic 32-row input")
+    output=[];ledger=[];input_pins=[]
+    for line,(label,layout,packed,cb,damage,mutate) in zip(lines,rows):
+        a=line.split("\t");require(len(a)==6 and a[:4]==[label,layout,str(packed).lower(),cb],"different exact synthetic native fixture row identity")
+        at=int(a[4]);data=bytes.fromhex(a[5]);require(len(data)==4096 and a[5]==data.hex(),"different exact synthetic native page bytes")
+        mask=int.from_bytes(data[12:14],"little");cnt=int.from_bytes(data[14:16],"little")
+        n=0 if layout in ("invalid","empty") else 5
+        want_type=3 if layout=="invalid" else 4
+        want_flags=(0x1000 if packed else 0)|(0x4400 if layout=="columnar" else 0xe000 if layout=="prefix" else 0)
+        require(mask==want_type|want_flags and cnt==n,"different actual native synthetic page format/count")
+        require(at==(38 if mutate else -1),"different exact synthetic later flag mutation location")
+        if mutate:require(data[at]==1,"different actual pointer flag before live alias mutation")
+        input_pins.append({"label":label,**pin(data)})
+        ptrs=[(0x12345678,123,0x11111111),(0x87654321+(0 if packed else 1<<32),456,0x80000001),(0xfedcba98+(0 if packed else 2<<32),789,0xfffffffe)]
+        hit=[];trace=["T"];kind="nil";meta="false/0/0/0/0/0/0/0";post=-1
+        if layout=="invalid":kind="invalid";trace.append("I")
+        else:
+            trace.append("C")
+            if layout!="empty":
+                trace.append("M")
+                if layout=="legacy":
+                    for idx in range(5):
+                        trace.append("G")
+                        if damage=="dir" and idx==2:kind="corrupt";break
+                        if idx not in (0,2,4):continue
+                        hit.append(ptrs[idx//2]);trace.append("F")
+                        if cb=="stop" and len(hit)==1:kind="stop";break
+                        if cb=="typed" and len(hit)==2:kind="typed";break
+                else:
+                    if layout=="columnar":
+                        trace+=["P","W","P","O","U"]
+                        if damage=="key":kind="corrupt";trace.append("R")
+                    else:
+                        trace+=["P","V","E"]
+                        if damage=="meta":kind="corrupt"
+                        else:
+                            keys=int.from_bytes(data[16:18],"little");require(51<=keys<=4096,"different actual valid synthetic prefix key base")
+                            meta=f"true/5/26/36/41/51/51/{keys}"
+                    if kind=="nil":
+                        trace.append("K")
+                        for idx in (0,2,4):
+                            if mutate and idx==2:continue
+                            trace.append("U")
+                            if idx<4:trace.append("U")
+                            if damage=="value" and idx==0:kind="corrupt";trace.append("R");break
+                            trace.append("Q" if packed else "D");hit.append(ptrs[idx//2]);trace.append("F")
+                            if cb=="stop" and len(hit)==1:kind="stop";break
+                            if cb=="typed" and len(hit)==2:kind="typed";break
+                if mutate:post=3
+        events=",".join(f"{x:016x}/{y:08x}/{z:08x}" for x,y,z in hit)
+        output.append(f"{label}|{kind}|{events}|{post}|{meta}")
+        ledger.append(label+"|"+",".join(trace))
+    return ("\n".join(output)+"\n").encode(),("\n".join(ledger)+"\n").encode(),input_pins
 
-SAFE_REASONS={
-    "focused root-cut method physical IR: different actual alias load",
-    "focused root-cut method physical IR: different actual alias storage object",
-    "focused root-cut method physical IR: different actual checked field place",
-    "focused root-cut method physical IR: different actual checked local slice-element alias receiver",
-    "focused root-cut method physical IR: different actual checked root result signature",
-    "focused root-cut method physical IR: different actual concrete method cut invocation",
-    "focused root-cut method physical IR: different actual cut call/signature",
-    "focused root-cut method physical IR: different actual direct imported error load",
-    "focused root-cut method physical IR: different actual directly sampled slice read place",
-    "focused root-cut method physical IR: different actual explicit stack-element address",
-    "focused root-cut method physical IR: different actual implicit cut receiver address",
-    "focused root-cut method physical IR: different actual root pointer cut receiver",
-    "focused root-cut method physical IR: different actual root slice element place",
-    "focused root-cut method physical IR: different actual root terminator",
-    "focused root-cut method physical IR: different actual sampled method cut callable",
-    "focused root-cut method physical IR: different actual selected cut receiver ABI",
-    "focused root-cut method physical IR: different checked parent field storage type",
-    "focused root-cut method physical IR: different checked slice/index evaluation",
-    "focused root-cut method physical IR: different complete caller callback call roster",
-    "focused root-cut method physical IR: different cut argument ABI",
-    "focused root-cut method physical IR: different cut result ABI",
-    "focused root-cut method physical IR: different direct cut function symbol",
-    "focused root-cut method physical IR: different exact canonical same-owner error place",
-    "focused root-cut method physical IR: different exact nested metadata result argument",
-    "focused root-cut method physical IR: different exact root alias index roster",
-    "focused root-cut method physical IR: different exact same-owner direct error load or return",
-    "focused root-cut method physical IR: different exact same-owner error place occurrence",
-    "focused root-cut method physical IR: different exact source alias storage roster",
-    "focused root-cut method physical IR: different explicit cut input arity",
-    "focused root-cut method physical IR: different nested metadata caller argument chronology",
-    "focused root-cut method physical IR: different physical checked cut roster",
-    "focused root-cut method physical IR: different root builtin call",
-    "focused root-cut method physical IR: different sampled method receiver/call order",
-    "focused root-cut method physical IR: different source slice-element alias store",
-    "focused root-cut method physical IR: different unexpanded actual cut symbol",
-    "focused root-cut method physical IR: different verified nested field storage",
-    "focused root-cut method physical IR: duplicate actual caller callback call",
-    "focused root-cut method physical IR: duplicate actual cut call",
-    "focused root-cut method physical IR: duplicate actual imported error source",
-    "focused root-cut method physical IR: duplicate actual opaque metadata call",
-    "focused root-cut method physical IR: duplicate actual read index source",
-    "focused root-cut method physical IR: duplicate actual root call span",
-    "focused root-cut method physical IR: duplicate actual same-owner error read",
-    "focused root-cut method physical IR: duplicate actual same-owner error source",
-    "focused root-cut method physical IR: duplicate actual slice read",
-    "focused root-cut method physical IR: duplicate typed producer",
-    "focused root-cut method physical IR: exact bounded verified private root",
-    "focused root-cut method physical IR: missing actual checked field/read place coverage",
-    "focused root-cut method physical IR: missing actual cut graph instance",
-    "focused root-cut method physical IR: missing actual imported read-only symbol",
-    "focused root-cut method physical IR: missing actual imported scalar read-only symbol",
-    "focused root-cut method physical IR: missing actual same-owner read-only symbol",
-    "focused root-cut method physical IR: missing cut receiver producer",
-    "focused root-cut method physical IR: missing exact physical direct read-only source roster",
-    "focused root-cut method physical IR: missing physical checked cut or caller callback call",
-    "focused root-cut method physical IR: unique checked field source span",
-    "focused root-cut method physical IR: unproved actual cut callable kind",
-    "focused root-cut method physical IR: unproved checked field store",
-    "focused root-cut method physical IR: unproved nested read-only place",
-    "focused root-cut method physical IR: unproved physical field receiver",
-    "focused root-cut method physical IR: unproved physical root address effect",
-    "focused root-cut method physical IR: unproved physical root call",
-    "focused root-cut method physical IR: unproved physical root callable effect",
-    "focused root-cut method physical IR: unproved physical root method value",
-    "focused root-cut method physical IR: unproved read-only place use",
-    "focused root-cut method physical IR: unproved root nonlocal storage",
-    "focused root-cut method physical IR: unproved root place kind",
-    "focused root-cut method physical IR: unproved root pointer dereference place",
-    "focused root-cut method physical IR: unproved root receiver reassignment",
-    "focused root-cut method physical IR: unproved root storage",
-    "focused root-cut method physical IR: unproved root store target",
-    "focused root-cut method source: bounded unique imported scalar source occurrences",
-    "focused root-cut method source: bounded unique same-owner error read source occurrences",
-    "focused root-cut method source: different actual checked cut signature",
-    "focused root-cut method source: different actual checked direct field source",
-    "focused root-cut method source: different actual cut source receiver",
-    "focused root-cut method source: different actual direct cut selection",
-    "focused root-cut method source: different actual root builtin",
-    "focused root-cut method source: different actual root callable source object",
-    "focused root-cut method source: different actual root physical file",
-    "focused root-cut method source: different canonical root nil",
-    "focused root-cut method source: different checked caller callback formal",
-    "focused root-cut method source: different checked direct cut target",
-    "focused root-cut method source: different checked local source object",
-    "focused root-cut method source: different checked root call shape",
-    "focused root-cut method source: different direct function cut",
-    "focused root-cut method source: different exact opaque metadata source method",
-    "focused root-cut method source: different exact root slice element alias",
-    "focused root-cut method source: different physical root call source",
-    "focused root-cut method source: duplicate actual callback source span",
-    "focused root-cut method source: exact bounded checked root and cut receipt",
-    "focused root-cut method source: exact checked caller callback record owner",
-    "focused root-cut method source: exact checked direct source cut",
-    "focused root-cut method source: exact nongeneric cut signature",
-    "focused root-cut method source: exact ordinary checked unexpanded source cut declaration",
-    "focused root-cut method source: exact ordinary root source site",
-    "focused root-cut method source: incomplete exact caller callback source site census",
-    "focused root-cut method source: incomplete exact root source call census",
-    "focused root-cut method source: ordinary builtin or conversion source",
-    "focused root-cut method source: ordinary checked pointer receiver",
-    "focused root-cut method source: root alias not rooted in checked direct receiver slice",
-    "focused root-cut method source: unproved checked field receiver path",
-    "focused root-cut method source: unproved checked field source operand",
-    "focused root-cut method source: unproved checked nested field receiver path",
-    "focused root-cut method source: unproved checked root-cut callable",
-    "focused root-cut method source: unproved direct same-owner error read source",
-    "focused root-cut method source: unproved nonzero or nonrecord root composite source",
-    "focused root-cut method source: unproved root address source",
-    "focused root-cut method source: unproved root address use",
-    "focused root-cut method source: unproved root callable value",
-    "focused root-cut method source: unproved root index use",
-    "focused root-cut method source: unproved root lexical source object",
-    "focused root-cut method source: unproved root local alias",
-    "focused root-cut method source: unproved root local alias escape",
-    "focused root-cut method source: unproved root package constant",
-    "focused root-cut method source: unproved root package type",
-    "focused root-cut method source: unproved root predeclared constant",
-    "focused root-cut method source: unproved root predeclared type",
-    "focused root-cut method source: unproved root receiver value escape",
-    "focused root-cut method source: unproved root source import",
-    "focused root-cut method physical IR: unproved physical caller callback: unproved callback loop-tail continuation",
-    "focused root-cut method physical IR: unproved physical root loop: actual loop place",
-    "focused root-cut method physical IR: unproved physical root loop: actual range body and exit blocks",
-    "focused root-cut method physical IR: unproved physical root loop: bounded actual frame and source roster",
-    "focused root-cut method physical IR: unproved physical root loop: checked fresh iteration cells",
-    "focused root-cut method physical IR: unproved physical root loop: complete actual loop source order",
-    "focused root-cut method physical IR: unproved physical root loop: complete checked loop induction/value load roster",
-    "focused root-cut method physical IR: unproved physical root loop: complete checked physical iterator operation roster",
-    "focused root-cut method physical IR: unproved physical root loop: consistent exact iterator type display",
-    "focused root-cut method physical IR: unproved physical root loop: distinct canonical counted bound",
-    "focused root-cut method physical IR: unproved physical root loop: distinct canonical slice range slots",
-    "focused root-cut method physical IR: unproved physical root loop: exact canonical loop induction slot",
-    "focused root-cut method physical IR: unproved physical root loop: exact canonical loop source load",
-    "focused root-cut method physical IR: unproved physical root loop: exact checked counted zero initialization",
-    "focused root-cut method physical IR: unproved physical root loop: exact checked loop source induction/value sample",
-    "focused root-cut method physical IR: unproved physical root loop: exact continue guard checked scalar token/operand sample",
-    "focused root-cut method physical IR: unproved physical root loop: exact count bound/induction sampled comparison",
-    "focused root-cut method physical IR: unproved physical root loop: exact counted header instruction roster",
-    "focused root-cut method physical IR: unproved physical root loop: exact counted header predecessor jump",
-    "focused root-cut method physical IR: unproved physical root loop: exact counted preheader and increment predecessors",
-    "focused root-cut method physical IR: unproved physical root loop: exact counted true/false edge",
-    "focused root-cut method physical IR: unproved physical root loop: exact current range destination declarations and tuple bindings",
-    "focused root-cut method physical IR: unproved physical root loop: exact distinct counted fresh iteration post",
-    "focused root-cut method physical IR: unproved physical root loop: exact distinct loop arm and exit predecessors",
-    "focused root-cut method physical IR: unproved physical root loop: exact fresh counted cell and increment/backedge",
-    "focused root-cut method physical IR: unproved physical root loop: exact loop latch/backedge predecessor roster",
-    "focused root-cut method physical IR: unproved physical root loop: exact loop source row",
-    "focused root-cut method physical IR: unproved physical root loop: exact once sampled range descriptor and paired iterator state",
-    "focused root-cut method physical IR: unproved physical root loop: exact physical loop source span",
-    "focused root-cut method physical IR: unproved physical root loop: exact range initializer/header chronology",
-    "focused root-cut method physical IR: unproved physical root loop: exact range next true/false edge",
-    "focused root-cut method physical IR: unproved physical root loop: exact range state and next tuple component types",
-    "focused root-cut method physical IR: unproved physical root loop: exact sampled count header chronology",
-    "focused root-cut method physical IR: unproved physical root loop: exact source continue and natural loop tail/closed region",
-    "focused root-cut method physical IR: unproved physical root loop: exact synthetic iterator state identity",
-    "focused root-cut method physical IR: unproved physical root loop: no range function authority",
-    "focused root-cut method physical IR: unproved physical root loop: unexpected loop induction or current range destination write",
-    "focused root-cut method physical IR: unproved physical root loop: unexpected loop sampled descriptor or bound write",
-    "focused root-cut method physical IR: unproved physical root loop: unique checked counted condition",
-    "focused root-cut method physical IR: unproved physical root loop: unique checked range initializer",
-    "focused root-cut method physical IR: unproved physical root loop: unique checked range next",
-    "focused root-cut method physical IR: unproved physical root loop: unique counted initialization predecessor",
-    "focused root-cut method physical IR: unproved physical root loop: unique source counted bound samples",
-    "focused root-cut method physical IR: unproved physical root loop: unique source induction samples",
-    "focused root-cut method physical IR: unproved physical root loop: unique source range value samples",
-    "focused root-cut method physical IR: unproved physical root loop: unknown exact loop source class",
-    "focused root-cut method physical IR: unproved physical root loop: unproved external loop body predecessor",
-    "focused root-cut method physical IR: unproved physical root loop: valid loop CFG target",
-    "focused root-cut method source: each checked source loop requires exact caller callback tail",
-    "focused root-cut method source: exact caller callback loop-tail source",
-    "focused root-cut method source: unproved root source control or callback: unproved checked root loop: bounded checked loop source nodes",
-    "focused root-cut method source: unproved root source control or callback: unproved checked root loop: bounded checked loop source uses",
-    "focused root-cut method source: unproved root source control or callback: unproved checked root loop: bounded nonempty root loop roster",
-    "focused root-cut method source: unproved root source control or callback: unproved checked root loop: bounded two-value byte slice range",
-    "focused root-cut method source: unproved root source control or callback: unproved checked root loop: checked pure scalar/constant guarded continue condition",
-    "focused root-cut method source: unproved root source control or callback: unproved checked root loop: checked root loop function",
-    "focused root-cut method source: unproved root source control or callback: unproved checked root loop: exact checked unsigned zero and unit induction",
-    "focused root-cut method source: unproved root source control or callback: unproved checked root loop: exact guarded continue false lexical continuation",
-    "focused root-cut method source: unproved root source control or callback: unproved checked root loop: exact sampled slice and two checked range destinations",
-    "focused root-cut method source: unproved root source control or callback: unproved checked root loop: exact singly guarded continue lexical block",
-    "focused root-cut method source: unproved root source control or callback: unproved checked root loop: exact two destination slice range declaration",
-    "focused root-cut method source: unproved root source control or callback: unproved checked root loop: exact unnamed canonical error loop root result",
-    "focused root-cut method source: unproved root source control or callback: unproved checked root loop: exact unsigned counted loop source shape",
-    "focused root-cut method source: unproved root source control or callback: unproved checked root loop: loop induction and sampled descriptor/bound cannot be overwritten",
-    "focused root-cut method source: unproved root source control or callback: unproved checked root loop: loop induction cannot change in body",
-    "focused root-cut method source: unproved root source control or callback: unproved checked root loop: loop sample or induction cannot escape by address",
-    "focused root-cut method source: unproved root source control or callback: unproved checked root loop: missing actual source",
-    "focused root-cut method source: unproved root source control or callback: unproved checked root loop: no nested root loop grant",
-    "focused root-cut method source: unproved root source control or callback: unproved checked root loop: only checked unlabeled loop continue",
-    "focused root-cut method source: unproved root source control or callback: unproved checked root loop: same checked unsigned loop induction and bound objects",
-    "focused root-cut method source: unproved root source control or callback: unproved checked root loop: unproved loop-local source control or effect",
-    "focused root-cut method source: unproved root source control or callback",
-    "focused root-cut method source: unproved dynamic/opaque root call effect",
-    "focused root-cut method source: unproved root nonlocal variable",
-    "focused root-cut method source: exact selected caller callback record source owner",
-    "focused root-cut method source: different exact caller callback source site",
-    "focused root-cut method physical IR: unproved physical caller callback storage census",
-    "focused root-cut method source: unproved root caller callback: bounded checked source node extent",
-    "focused root-cut method source: unproved root caller callback: callback error result must be directly returned or exactly nil-guarded",
-    "focused root-cut method source: unproved root caller callback: callback local error escapes exact guard/return",
-    "focused root-cut method source: unproved root caller callback: caller callback channel receive is not admitted",
-    "focused root-cut method source: unproved root caller callback: caller callback formal reassignment, alias or escape",
-    "focused root-cut method source: unproved root caller callback: complete callback guarded error source uses",
-    "focused root-cut method source: unproved root caller callback: complete used caller-owned callback formal roster",
-    "focused root-cut method source: unproved root caller callback: different exact checked root formal declaration",
-    "focused root-cut method source: unproved root caller callback: different source callback call signature/result",
-    "focused root-cut method source: unproved root caller callback: exact callback error result return",
-    "focused root-cut method source: unproved root caller callback: exact callback guarded canonical error result",
-    "focused root-cut method source: unproved root caller callback: exact callback guarded error definition",
-    "focused root-cut method source: unproved root caller callback: exact callback nil error guard",
-    "focused root-cut method source: unproved root caller callback: exact callback nil guard and return source",
-    "focused root-cut method source: unproved root caller callback: exact callback returned guarded error identity",
-    "focused root-cut method source: unproved root caller callback: exact checked callback record operand slot",
-    "focused root-cut method source: unproved root caller callback: exact checked indirect caller formal only",
-    "focused root-cut method source: unproved root caller callback: exact unnamed canonical error root result",
-    "focused root-cut method source: unproved root caller callback: missing exact caller-owned function formal",
-    "focused root-cut method source: unproved root caller callback: one concrete record to canonical error callback signature",
-    "focused root-cut method physical IR: unproved physical caller callback: exact actual checked indirect graph binding",
-    "focused root-cut method physical IR: unproved physical caller callback: exact callback false continuation and true return arm",
-    "focused root-cut method physical IR: unproved physical caller callback: exact callback false join",
-    "focused root-cut method physical IR: unproved physical caller callback: exact callback false lexical continuation/CFG predecessors",
-    "focused root-cut method physical IR: unproved physical caller callback: exact callback guard arms",
-    "focused root-cut method physical IR: unproved physical caller callback: exact callback guarded local error slot/setup",
-    "focused root-cut method physical IR: unproved physical caller callback: exact canonical callback argument local/formal slot",
-    "focused root-cut method physical IR: unproved physical caller callback: exact canonical caller callback formal slot",
-    "focused root-cut method physical IR: unproved physical caller callback: exact checked callback record operand sample/order",
-    "focused root-cut method physical IR: unproved physical caller callback: exact directly returned callback error",
-    "focused root-cut method physical IR: unproved physical caller callback: exact immediate callback error declaration and sole initialized store",
-    "focused root-cut method physical IR: unproved physical caller callback: exact nonnil callback guard predicate and branch",
-    "focused root-cut method physical IR: unproved physical caller callback: exact ordinary indirect callback instruction/signature",
-    "focused root-cut method physical IR: unproved physical caller callback: exact returned sampled guarded callback error",
-    "focused root-cut method physical IR: unproved physical caller callback: exact sampled caller callback formal before arguments",
-    "focused root-cut method physical IR: unproved physical caller callback: exact sampled initialized callback guard error",
-    "focused root-cut method physical IR: unproved physical caller callback: exact sole caller callback sample, operand and error result uses",
-    "focused root-cut method physical IR: unproved physical caller callback: unproved callback guard lexical continuation",
-}
-SAFE_REASONS.update({
-    "missing actual private root-cut Rust fragment",
-    "private root-cut Rust renderer interrupted",
-    "unproved checked iteration direct-cut error: actual error place",
-    "unproved checked iteration direct-cut error: canonical cut error nil predicate",
-    "unproved checked iteration direct-cut error: complete direct-cut error declaration/store/load census",
-    "unproved checked iteration direct-cut error: complete direct-cut error place census",
-    "unproved checked iteration direct-cut error: discarded cut tuple result has use",
-    "unproved checked iteration direct-cut error: distinct exact direct-cut error places",
-    "unproved checked iteration direct-cut error: exact actual source cut result owner",
-    "unproved checked iteration direct-cut error: exact canonical cut tuple destination slot",
-    "unproved checked iteration direct-cut error: exact checked tuple destination object/result",
-    "unproved checked iteration direct-cut error: exact closed cut error local source uses",
-    "unproved checked iteration direct-cut error: exact cut error guard and early return source",
-    "unproved checked iteration direct-cut error: exact cut tuple declaration/store and guard chronology",
-    "unproved checked iteration direct-cut error: exact direct-cut early-return arms",
-    "unproved checked iteration direct-cut error: exact direct-cut false continuation",
-    "unproved checked iteration direct-cut error: exact direct-cut false join",
-    "unproved checked iteration direct-cut error: exact direct-cut false lexical continuation/CFG",
-    "unproved checked iteration direct-cut error: exact direct-cut nil predicate and branch",
-    "unproved checked iteration direct-cut error: exact immediate original cut error guard",
-    "unproved checked iteration direct-cut error: exact initialized cut error store",
-    "unproved checked iteration direct-cut error: exact ordered checked tuple declarations",
-    "unproved checked iteration direct-cut error: exact ordered checked tuple sampled stores",
-    "unproved checked iteration direct-cut error: exact ordinary direct-cut tuple short declaration",
-    "unproved checked iteration direct-cut error: exact original false lexical continuation",
-    "unproved checked iteration direct-cut error: exact physical ordinary direct cut call",
-    "unproved checked iteration direct-cut error: exact returned sampled direct-cut error",
-    "unproved checked iteration direct-cut error: exact sampled checked cut tuple result",
-    "unproved checked iteration direct-cut error: exact sampled initialized direct-cut error load",
-    "unproved checked iteration direct-cut error: exact source returned error local",
-    "unproved checked iteration direct-cut error: ordinary exact tuple destination identifier",
-    "unproved checked iteration direct-cut error: same exact checked final cut error object",
-    "unproved checked private iteration emission: actual canonical error result slot",
-    "unproved checked private iteration emission: actual checked cut function",
-    "unproved checked private iteration emission: actual checked cut result arity",
-    "unproved checked private iteration emission: actual checked synthetic range value",
-    "unproved checked private iteration emission: actual direct cut result owner",
-    "unproved checked private iteration emission: actual verified slice range state",
-    "unproved checked private iteration emission: complete exact original error return source",
-    "unproved checked private iteration emission: complete exact private error producer and consumer census",
-    "unproved checked private iteration emission: complete live same-owner reads",
-    "unproved checked private iteration emission: complete original checked error return roster",
-    "unproved checked private iteration emission: complete verified caller callback sites",
-    "unproved checked private iteration emission: different checked error return value",
-    "unproved checked private iteration emission: exact actual ordinary canonical error result slot",
-    "unproved checked private iteration emission: exact caller-owned callback result",
-    "unproved checked private iteration emission: exact canonical nil source return",
-    "unproved checked private iteration emission: exact cut error producer/consumer/return roster",
-    "unproved checked private iteration emission: exact direct returned callback error",
-    "unproved checked private iteration emission: exact final canonical error cut result",
-    "unproved checked private iteration emission: exact freshly verified ordinary iteration frame",
-    "unproved checked private iteration emission: exact guarded callback error producer/use roster",
-    "unproved checked private iteration emission: exact guarded callback return",
-    "unproved checked private iteration emission: exact isolated callback iteration root",
-    "unproved checked private iteration emission: exact live same-owner returned read",
-    "unproved checked private iteration emission: exact original error-producing cut call",
-    "unproved checked private iteration emission: exact proved counted loop",
-    "unproved checked private iteration emission: exact unnamed canonical error result",
-    "unproved checked private iteration emission: fresh exact checked caller callback source",
-    "unproved checked private iteration emission: fresh exact checked loop source",
-    "unproved checked private iteration emission: fresh exact selected caller-owned error declaration/source",
-    "unproved checked private iteration emission: one exact canonical error cut result",
-    "unproved checked private iteration emission: one exact checked error operand",
-    "unproved checked private iteration emission: one exact checked error producer",
-    "unproved checked private iteration emission: only canonical nil or checked error receipt returns",
-    "unproved checked private iteration emission: unique exact value producers",
-    "unproved checked private iteration emission: unproved caller callback error use",
-    "unproved private root-cut Rust fragment: actual checked cut receiver",
-    "unproved private root-cut Rust fragment: actual field place",
-    "unproved private root-cut Rust fragment: actual generated module reference",
-    "unproved private root-cut Rust fragment: actual root storage symbol",
-    "unproved private root-cut Rust fragment: actual scalar read coordinate",
-    "unproved private root-cut Rust fragment: actual typed value shape",
-    "unproved private root-cut Rust fragment: additional checked root reads are private structural IR only; emission requires independent admission",
-    "unproved private root-cut Rust fragment: bounded checked pointer cut receiver",
-    "unproved private root-cut Rust fragment: canonical error escaped the private frame",
-    "unproved private root-cut Rust fragment: checked caller-owned callbacks are private local IR only",
-    "unproved private root-cut Rust fragment: checked canonical bytes.Equal calls are private local IR only",
-    "unproved private root-cut Rust fragment: checked imported scalar reads are private local IR only",
-    "unproved private root-cut Rust fragment: checked root loop control is private local IR only",
-    "unproved private root-cut Rust fragment: checked same-owner error reads are private local IR only",
-    "unproved private root-cut Rust fragment: checked slice-view cut arguments are private local IR only",
-    "unproved private root-cut Rust fragment: complete actual caller scalar reads",
-    "unproved private root-cut Rust fragment: complete actual unexpanded cut ABI roster",
-    "unproved private root-cut Rust fragment: different actual caller runtime",
-    "unproved private root-cut Rust fragment: different actual checked direct read index source",
-    "unproved private root-cut Rust fragment: different actual rechecked imported error declaration and use",
-    "unproved private root-cut Rust fragment: different actual rechecked live scalar source",
-    "unproved private root-cut Rust fragment: different actual repeated imported error read ABI",
-    "unproved private root-cut Rust fragment: different actual repeated scalar read ABI",
-    "unproved private root-cut Rust fragment: different exact private error nilness operator",
-    "unproved private root-cut Rust fragment: different exact readonly metadata source and physical receipt",
-    "unproved private root-cut Rust fragment: different exact rejoined private caller-state root IR",
-    "unproved private root-cut Rust fragment: different exact rejoined private structural root IR",
-    "unproved private root-cut Rust fragment: different lexical private root source",
-    "unproved private root-cut Rust fragment: different mixed private iteration authority",
-    "unproved private root-cut Rust fragment: different rejoined iteration source and IR after rendering",
-    "unproved private root-cut Rust fragment: duplicate actual imported error-read site",
-    "unproved private root-cut Rust fragment: duplicate actual scalar read",
-    "unproved private root-cut Rust fragment: exact actual caller scalar load",
-    "unproved private root-cut Rust fragment: exact actual cut arity",
-    "unproved private root-cut Rust fragment: exact actual cut physical coordinates",
-    "unproved private root-cut Rust fragment: exact actual cut result",
-    "unproved private root-cut Rust fragment: exact actual field projection",
-    "unproved private root-cut Rust fragment: exact actual imported error-read cut coordinates",
-    "unproved private root-cut Rust fragment: exact actual independently checked imported error read",
-    "unproved private root-cut Rust fragment: exact actual sampled cut callable",
-    "unproved private root-cut Rust fragment: exact actual verified non-startup root",
-    "unproved private root-cut Rust fragment: exact caller-owned callback site coordinate",
-    "unproved private root-cut Rust fragment: exact caller-owned opaque token without any field or whole layout",
-    "unproved private root-cut Rust fragment: exact checked direct cut",
-    "unproved private root-cut Rust fragment: exact checked unexpanded cut symbol",
-    "unproved private root-cut Rust fragment: exact complete private root control and typed cut rendering",
-    "unproved private root-cut Rust fragment: exact supported cut parameter",
-    "unproved private root-cut Rust fragment: incomplete actual imported error-read cut site roster",
-    "unproved private root-cut Rust fragment: missing canonical caller runtime",
-    "unproved private root-cut Rust fragment: readonly metadata cannot write projected storage",
-    "unproved private root-cut Rust fragment: same actual cut physical invocation",
-    "unproved private root-cut Rust fragment: same checked cut ABI at every site",
-    "unproved private root-cut Rust fragment: same exact opaque Rust identity token",
-    "unproved private root-cut Rust fragment: same final physical original root declaration",
-    "unproved private root-cut Rust fragment: same final physical original root file",
-    "unproved private root-cut Rust fragment: unadmitted canonical error identity",
-    "unproved private root-cut Rust fragment: unadmitted extra structural read receipt",
-    "unproved private root-cut Rust fragment: unique actual cut invocation",
-    "unproved private root-cut Rust fragment: unique actual sampled cut method",
-    "unproved private root-cut Rust fragment: unproved actual named error read producer",
-    "unproved private root-cut Rust fragment: unproved canonical error producer",
-    "unproved private root-cut Rust fragment: unproved canonical error source",
-    "unproved private root-cut Rust fragment: unproved canonical error use in private root",
-    "unproved private root-cut Rust fragment: unproved exact iteration error input",
-    "unproved private root-cut Rust fragment: unproved exact iteration error producer",
-    "unproved private root-cut Rust fragment: unproved explicit private panic edge",
-    "unproved private root-cut Rust fragment: unproved mixed caller state",
-    "unproved private root-cut Rust fragment: unproved mixed metadata and imported caller state",
-})
-def public_reason(value):
-    if not isinstance(value,str):return None
-    # Only fixed checked source/physical diagnostic vocabulary, never raw
-    # stderr, package paths, URLs, filesystem paths, command lines or source.
-    if value in SAFE_REASONS or re.fullmatch(r"unproved demanded private root-cut Go representation [1-9][0-9]{0,5}",value):
-        return value
-    return {**pin(value.encode()),"omitted":True}
-
-
-# Exact checked source and physical local rows are reauthenticated as a
-# whole byte receipt before interpreting any new fragment fields.
-def checked_iteration(ir,frag,source):
-    require(frag.get("schema")=="go2rust-focused-root-cut-rust-fragment/v1" and frag.get("root")==ROOT and frag.get("status")=="fragment_rendered" and
-            frag.get("full_root_control") is True and all(frag.get(k) is False for k in ("error_nilness_only","full_go_layout","cut_implementation_authority","application_authority")) and
-            frag.get("explicit_unsupported_panic_edges")==0 and not any(frag.get(k) for k in ("failure","named_error_result","caller_state","readonly_metadata_abi","metadata_runtime_sources","writes")),
-            "different actual private ordinary iteration fragment authority")
-    require(ir.get("status")=="local_ir_checked" and pin(canonical(ir))==PRIOR_LOCAL,"different original exact prior physical local IR digest")
-    require(len(ir["instruction_rows"])==ir["instructions"] and len(ir["value_rows"])==ir["values"] and len(ir["place_rows"])==ir["places"] and
-            len(ir["terminator_rows"])==ir["blocks"] and ir.get("entry") in range(1,ir["blocks"]+1),"incomplete actual ordinary root frame census")
-    ops={(x["block"],x["index"]):x for x in ir["instruction_rows"]}
-    terms={x["block"]:x for x in ir["terminator_rows"]}
-    vals={x["id"]:x for x in ir["value_rows"]}
-    places={x["id"]:x for x in ir["place_rows"]}
-    require(len(ops)==ir["instructions"] and set(terms)==set(range(1,ir["blocks"]+1)) and len(vals)==ir["values"] and len(places)==ir["places"],
-            "different exact private physical row coordinates")
-    q=frag.get("checked_iteration")
-    require(isinstance(q,dict) and q.get("loops")==ir.get("checked_root_loops") and q.get("callbacks")==ir.get("caller_callback_calls") and
-            q.get("same_owner_error_reads")==ir.get("same_owner_error_reads") and q.get("caller_owns_callbacks") is True and q.get("caller_owns_live_errors") is True and
-            q.get("provider_authority") is False and q.get("execution_authority") is False,
-            "different exact source-rejoined iteration receipt")
-    loops=sorted(q["loops"],key=lambda x:x["span"]["go_start"]);callbacks=sorted(q["callbacks"],key=lambda x:x["site"]["go_start"]);errors=q["same_owner_error_reads"]
-    require(len(loops)==2 and [x["kind"] for x in loops]==["slice_pair","unsigned_count"] and len(callbacks)==2 and len(errors)==6 and
-            Counter(x["declaration"]["name"] for x in errors)=={"ErrInvalidType":1,"ErrCorruptedNode":5},"different exact original iteration effect roster")
-    raw=source/"internal/node/leaf.go"
-    body=raw.read_bytes()
-    require(len(body)==82913 and sha(body)=="a44ac8d7febe22c1e43b72370db5089d855f072af3b50477694dff11000859e0","different actual original Node source bytes")
-    for loop,cb,call_at,header_start in zip(loops,callbacks,(29525,29799),(28709,29596)):
-        require(loop["span"]["known"] is True and loop["span"]["go_start"]==header_start and loop["header"] in terms and loop["latch"] in terms and loop["exit"] in terms and loop["natural_tail"] in terms and
-            len(loop["continue_blocks"])==1 and cb["caller_owned"] is True and cb["execution_authority"] is False and cb["result_use"]=="guarded_error_return" and
-            cb["site"]["go_start"]==call_at and cb["site"]["go_end"]==call_at+7 and body[call_at:call_at+7]==b"fn(ptr)" and cb["join_block"]==loop["natural_tail"],
-            "different source and physical callback loop continuation")
-        op=ops[(cb["block"],cb["instruction"])]
-        require(op["op"]=="call" and op.get("callee")==cb["callee_value"] and op.get("inputs")==[cb["argument_value"]] and op.get("results")==[cb["result"]],
-                "different actual callback sampled callee/record operand")
-    require(loops[0].get("state",0)>0 and loops[1].get("state",0)==0 and ir["operations"].get("range_init")==1 and ir["operations"].get("range_next")==1,
-            "different exact synthetic slice range state")
-    guards=q.get("cut_error_guards")
-    require(isinstance(guards,list) and len(guards)==2,"different exact original direct-cut early error guards")
-    expected_guard={"leafColumnarPrefixV2EnsureMeta":0,"GetLeafValueView":3}
-    seen=set()
-    calls={(x["block"],x["instruction"]):x for x in ir["calls"]}
-    for g in guards:
-        c=calls[(g["cut_block"],g["cut_instruction"])]
-        name=c["declaration"]["function"]
-        require(name in expected_guard and name not in seen and c["symbol"]==g["cut_symbol"] and g["error_ordinal"]==expected_guard[name] and
-                c["results"][g["error_ordinal"]]==g["error_value"],"different exact cut error result ordinal/identity")
-        seen.add(name)
-        errst=ops[(g["cut_block"],g["error_store_instruction"])]
-        errguard=ops[(g["cut_block"],g["guard_instruction"])]
-        errread=ops[(g["true_block"],0)]
-        term=terms[g["cut_block"]]
-        require(errst["op"]=="store" and errst["inputs"]==[g["error_value"]] and errst["places"]==[g["error_store_place"]] and
-            places[g["error_store_place"]]["symbol"]==g["error_slot"] and errguard["op"]=="is_nil" and errguard["inputs"]==[g["guard_value"]] and
-            term["kind"]=="branch" and term["targets"]==[g["true_block"],g["false_block"]] and term["inputs"]==errguard["results"] and
-            errread["op"]=="load" and errread["results"]==[g["return_value"]] and terms[g["true_block"]]["kind"]=="return" and
-            terms[g["true_block"]]["inputs"]==[g["return_value"]] and terms[g["false_block"]]["kind"]=="jump" and terms[g["false_block"]]["targets"]==[g["join_block"]],
-            "different exact direct-cut error storage/nil/return continuation")
-    require(seen==set(expected_guard),"incomplete original direct cut error roles")
-    return_terms=[x for x in terms.values() if x["kind"]=="return"]
-    require(q.get("error_returns")==len(return_terms) and all(x.get("use_result_slots") is False and len(x["inputs"])==1 for x in return_terms),
-            "different exact canonical error return census")
-    return checked_assets(ir,frag,source)
-
-def checked_assets(ir,frag,source):
-    symbols={x["symbol"]:x for x in ir["calls"]}
-    cuts=frag.get("cuts")
-    require(isinstance(cuts,list) and len(cuts)==13 and len(symbols)==13 and {x["symbol"] for x in cuts}==set(symbols),"different exact direct cut ABI roster")
-    fields=frag.get("records")
-    require(isinstance(fields,list) and len(fields)==4,"different exact complete checked record roster")
-    byname={x["go_type"]:x for x in fields}
-    node_type="treedb.dev/internal/node.Node"
-    leaf_type="treedb.dev/internal/node.leafEntryLayout"
-    meta_type="treedb.dev/internal/node.internalBaseDeltaMeta"
-    vp_type="treedb.dev/engine/page.ValuePtr"
-    require(len(byname)==len(fields) and set(byname)=={node_type,leaf_type,meta_type,vp_type},"different exact four checked complete record identities")
-    for row in fields:
-        require(re.fullmatch(r"Record_[1-9][0-9]*",row["rust_name"]) is not None and row["disposition"]=="complete_checked_data_record","different exact complete checked record disposition")
-    def nominal(n):return "crate::go_memory_types::"+byname[n]["rust_name"]
-    slice_u8="crate::go_memory::Slice<u8>"
-    # Independent immutable Go TypeSpecs and complete logical field ABI.
-    # The qualified renderer intentionally demands complete small-data
-    # pointer-cut receivers, including their nested checked data records.
-    # This does not authenticate Go memory layout or grant access to
-    # unobserved root field locations.
-    specs={
-      node_type:("internal/node/node.go",17532,"44d48f9ca5df72f54efdc028e602ed933a13f366de6eec4d9768ba71dc0a4c33",3446,4190,"bcc5bcc1ee539094cda41cfcf0d5e0ba4a3b9b57900378ec1eab4592c4c7c38a",
-        [("data",slice_u8),("count","u16"),("ptype","u16"),("keyScratch",slice_u8),("fixedKeyScratch","bool"),("leafKey",slice_u8),("leafLayout",nominal(leaf_type)),("leafEntry","i64"),
-         ("leafIndex","u16"),("leafFlags","u8"),("leafValid","bool"),("leafColPrefixMetaValid","bool"),("leafColPrefixMetaCount","u16"),("leafColPrefixValDirStart","i64"),
-         ("leafColPrefixFlagsStart","i64"),("leafColPrefixPrefixStart","i64"),("leafColPrefixRevisionStart","i64"),("leafColPrefixHeaderEnd","i64"),("leafColPrefixKeysBlobBase","i64"),
-         ("internalMetaValid","bool"),("internalMetaCount","u16"),("internalMetaFlags","u16"),("internalMeta",nominal(meta_type))]),
-      leaf_type:("internal/node/leaf.go",82913,"a44ac8d7febe22c1e43b72370db5089d855f072af3b50477694dff11000859e0",389,575,"f7daef8351b1082410a30219fa6be938c13e9a1dc73dc952cc107ba1fad2dac6",
-        [("headerSize","i64"),("prefixLen","i64"),("suffixLen","i64"),("keyLen","i64"),("valLen","i64"),("flags","u8"),("revision","u64"),("keyOff","i64"),("valOff","i64")]),
-      meta_type:("internal/node/internal.go",51574,"39a8a95407aa89633bd18f7d61101c5227eb2423e99a38b3c9317e6da3e7c59d",86,232,"36e62df841aa66413c535c3d713f5cdb6df886a3eceae93af1b94f32f38af94b",
-        [("low",slice_u8),("high",slice_u8),("prefix",slice_u8),("baseChildID","u64"),("footerStart","i64"),("tailStart","i64")]),
-      vp_type:("engine/page/page.go",11054,"912cd9d5f5c9a4d6e32b0bdcdaf9d81522b5501b6ba79503ca25bfba57013a40",2142,2206,"ff13da6edfe7c10cf4b0f9693f137ba89ddfe3972b51274ed51994186c6a7d20",
-        [("Offset","u64"),("Length","u32"),("FileID","u32")]),
-    }
-    declarations=[]
-    ids=set()
-    for row in fields:
-        file,n,digest,lo,hi,decl,expected=specs[row["go_type"]]
-        raw=(source/file).read_bytes()
-        require(len(raw)==n and sha(raw)==digest and sha(raw[lo:hi])==decl and row["go_file"]==file and row["go_sha256"]==digest and
-                row["go_start"]==lo and row["go_end"]==hi and row["declaration_sha256"]==decl,"different exact complete checked record TypeSpec/source")
-        require(row["type_id"] not in ids and row["rust_name"]=="Record_"+str(row["type_id"]),"different exact complete record type identity")
-        ids.add(row["type_id"])
-        actual=row["fields"]
-        require([(x["ordinal"],x["go_name"],x["rust_type"],x["disposition"]) for x in actual]==[(i,name,ty,"complete_checked_data") for i,(name,ty) in enumerate(expected)],
-                "different exact complete checked record field ABI")
-        require(all(re.fullmatch(r"f_"+str(i)+r"_[A-Za-z_][A-Za-z_0-9]*",x["rust_name"]) for i,x in enumerate(actual)) and len({x["rust_name"] for x in actual})==len(actual),
-                "different exact complete record generated field names")
-        rendered="#[allow(non_camel_case_types)]\n#[derive(Clone, Default)]\npub struct "+row["rust_name"]+" {\n"
-        rendered+="".join("    pub "+x["rust_name"]+": "+x["rust_type"]+",\n" for x in actual)
-        rendered+="}\n"
-        require(sha(rendered.encode())==row["rust_sha256"],"different exact independently reconstructed record declaration")
-        declarations.append((row["type_id"],rendered))
-    require(frag["rust_types"]=="".join(raw+"\n" for _,raw in sorted(declarations)),"different exact reconstructed complete type source")
-    # Full logical record capability is distinct from the root's actual
-    # checked field access roster. All six source reads use only these
-    # five exact receiver fields in the original selected method.
-    expected_reads={
-        ("data",0,27533,27539),("leafColPrefixFlagsStart",14,27796,27821),
-        ("leafColPrefixFlagsStart",14,27824,27849),("leafColPrefixValDirStart",13,27879,27905),
-        ("leafColPrefixHeaderEnd",17,27921,27945),("leafColPrefixKeysBlobBase",18,27961,27988),
-    }
-    actual_reads=ir["fields"];nodefields=byname[node_type]["fields"]
-    require(len(actual_reads)==6 and all(x["direct_receiver"] is True and x["source_span"]["known"] is True and
-                x["go_type"]==nodefields[x["ordinal"]]["go_type"] for x in actual_reads) and
-            {(x["name"],x["ordinal"],x["source_span"]["go_start"],x["source_span"]["go_end"]) for x in actual_reads}==expected_reads,
-            "different exact original root field-read roster")
-    errtype="crate::go_interface::InterfaceValue"
-    root_abi=frag.get("receiver"),frag.get("params"),frag.get("results")
-    node="crate::go_memory::Ptr<crate::go_memory_types::"+byname["treedb.dev/internal/node.Node"]["rust_name"]+">"
-    vp="crate::go_memory_types::"+byname["treedb.dev/engine/page.ValuePtr"]["rust_name"]
-    require(root_abi[0]["rust_type"]==node and len(root_abi[1])==1 and "go_callable::Func<" in root_abi[1][0]["rust_type"] and vp in root_abi[1][0]["rust_type"] and errtype in root_abi[1][0]["rust_type"] and
-            len(root_abi[2])==1 and root_abi[2][0]["rust_type"]==errtype,"different exact root callback/error ABI")
-    root=frag["rust_fragment"];types=frag["rust_types"];trait=frag["cut_trait_rust"]
-    require(isinstance(root,str) and isinstance(types,str) and isinstance(trait,str) and len(root.encode())<=131072 and len(types.encode())<=98304 and len(trait.encode())<=32768,
-            "different bounded generated public source")
-    require(all(sha(s.encode())==frag[k] for s,k in [(root,"rust_sha256"),(types,"rust_types_sha256"),(trait,"cut_trait_sha256")]),
-            "different exact generated source hashes")
-    # Ordinary generated fragment has no comments. Don't trust a copied
-    # commented-out call as evidence of executable occurrence.
-    require(not any(x in root for x in ("//","/*")) and re.match(r"pub fn [A-Za-z_][A-Za-z_0-9]*<Cut: crate::go_root_cut_abi::RootCuts>\(",root) is not None and
-            root.startswith("pub fn "+frag["rust_symbol"]+"<") and root.count(".range()")==1 and root.count(".next()")==1,
-            "different actual ordinary executable range/dispatch source")
-    for c in cuts:
-        rows=[x for x in ir["calls"] if x["symbol"]==c["symbol"]];r=rows[0]
-        require(c["declaration"]==r["declaration"] and c["instance"]==r["instance"] and c["needs_independent_implementation"] is True and c["calls"]==len(rows) and
-                re.fullmatch(r"cut_[0-9]+",c["rust_name"]) is not None and root.count("Cut::"+c["rust_name"]+"(")==len(rows) and trait.count("fn "+c["rust_name"]+"(")==1,
-                "different exact emitted direct cut call roster/identity")
-        require(all(x["instance"]==r["instance"] and x["declaration"]==r["declaration"] and len(x["results"])==len(c.get("results") or []) for x in rows),
-                "different exact direct cut result ABI arity")
-        name=c["declaration"]["function"]
-        slice_u8="crate::go_memory::Slice<u8>"
-        expected_abi={
-            "leafColumnarPrefixV2EnsureMeta":(True,[],[errtype]),
-            "leafColumnarV2MetaOffsets":(True,["u16"],["i64"]*5),
-            "GetLeafValueView":(True,["u16"],[slice_u8,vp,"u8",errtype]),
-            "Type":(True,[],["u16"]),
-            "Count":(True,[],["u16"]),
-            "leafColumnar":(True,[],["bool"]),
-            "leafPrefixCompressed":(True,[],["bool"]),
-            "leafPrefixV2":(True,[],["bool"]),
-            "leafColumnarV2":(True,[],["bool"]),
-            "leafPackedValuePtr":(True,[],["bool"]),
-            "getUint16At":(False,[slice_u8,"i64"],["u16"]),
-            "DecodePackedValuePtr":(False,[slice_u8],[vp]),
-            "DecodeValuePtr":(False,[slice_u8],[vp]),
-        }
-        require(name in expected_abi,"unknown exact original cut ABI")
-        method,params,results=expected_abi[name]
-        require((isinstance(c.get("receiver"),dict) and c["receiver"]["rust_type"]==node if method else not c.get("receiver")) and
-                [x["rust_type"] for x in c.get("params") or []]==params and [x["rust_type"] for x in c.get("results") or []]==results and
-                all(len(x["inputs"])==len(params) for x in rows),"different exact original cut receiver/parameter/result ABI")
-    er=frag.get("error_read_cuts")
-    require(isinstance(er,list) and len(er)==2 and {x["declaration"]["name"] for x in er}=={"ErrInvalidType","ErrCorruptedNode"},
-            "different exact live error ABI roster")
-    for c in er:
-        rows=[x for x in ir["same_owner_error_reads"] if x["symbol"]==c["symbol"]]
-        require(rows and all(x["declaration"]==c["declaration"] for x in rows) and c["calls"]==len(rows) and c["needs_independent_implementation"] is True and
-                c["result"]["rust_type"]==errtype and root.count("Cut::"+c["rust_name"]+"()")==len(rows) and trait.count("fn "+c["rust_name"]+"(")==1,
-                "different exact live canonical error reads in emitted source")
-    assets={"root.rs":root.encode(),"go_memory_types.rs":types.encode(),"go_root_cut_abi.rs":trait.encode()}
-    expected={"go_memory.rs","go_callable.rs","go_interface.rs","go_interface_std.rs","go_fmt_scalar.rs"}
-    runtime=frag.get("caller_runtime_sources");required=frag.get("runtime_assets")
-    require(isinstance(runtime,list) and isinstance(required,list) and len(runtime)==len(required) and len(runtime) in (5,6),"different exact runtime roster")
-    paths={x["path"] for x in runtime}
-    require(paths in (expected,expected|{"typed_ir_runtime.rs"}) and len(paths)==len(runtime),"different exact caller runtime asset names")
-    for item in runtime:
-        b=item["source"].encode();p=item["path"]
-        require(0<len(b)<=524288 and sha(b)==item["sha256"] and {"path":p,"sha256":item["sha256"]} in required,"different exact caller runtime source bytes")
-        assets[p]=b
-    return assets
-
-def controls(ir,frag,source):
-    checks={}
-    for label,mutate,reason in (
-      ("loop_join",lambda q:next(x for x in q["checked_iteration"]["callbacks"] if x["site"]["go_start"]==29525).__setitem__("join_block",next(x for x in q["checked_iteration"]["loops"] if x["kind"]=="slice_pair")["exit"]),"different exact source-rejoined iteration receipt"),
-      ("wrong_cut_ordinal",lambda q:next(x for x in q["checked_iteration"]["cut_error_guards"] if x["error_ordinal"]==3).__setitem__("error_ordinal",0),"different exact cut error result ordinal/identity"),
-      ("layout_grant",lambda q:q.__setitem__("full_go_layout",True),"different actual private ordinary iteration fragment authority"),
-      ("wrong_error_carrier",lambda q:q["results"][0].__setitem__("rust_type","RootCutError"),"different exact root callback/error ABI"),
-      ("wrong_cut_abi",lambda q:next(x for x in q["cuts"] if x["declaration"]["function"]=="Type")["results"][0].__setitem__("rust_type","i16"),"different exact original cut receiver/parameter/result ABI"),
-      ("omitted_complete_field",lambda q:next(x for x in q["records"] if x["go_type"]=="treedb.dev/internal/node.Node")["fields"].pop(),"different exact complete checked record field ABI"),
-    ):
-        copyfrag=copy.deepcopy(frag);mutate(copyfrag)
-        try:checked_iteration(ir,copyfrag,source)
-        except RuntimeError as e:require(str(e)==reason,"different copied iteration contradiction")
-        else:raise RuntimeError("accepted copied iteration contradiction")
-        checks[label]=True
-    # Rehash copied Rust with an executable direct cut hidden by a comment.
-    changed=copy.deepcopy(frag);changed["rust_fragment"]="// copied false source\n"+changed["rust_fragment"];changed["rust_sha256"]=sha(changed["rust_fragment"].encode())
-    try:checked_iteration(ir,changed,source)
-    except RuntimeError as e:require(str(e)=="different actual ordinary executable range/dispatch source","different copied rehashed source contradiction")
-    else:raise RuntimeError("accepted rehashed copied source contradiction")
-    checks["comment_masked_source"]=True
-    return checks
-
-
-# Fixed verifier stage/status vocabulary; no raw diagnostics, private
-# source or arbitrary exception messages escape the failure path.
-VERIFY_STAGE={"stage":"before_actual_focused_receipt"}
-VERIFIER_REASON_LITERALS=set()
-KNOWN_JSON_FIELDS=set()
-def collect_reason_literals(authenticated_raw):
-    parsed=ast.parse(authenticated_raw)
-    for n in ast.walk(parsed):
-        if isinstance(n,ast.Subscript) and isinstance(n.slice,ast.Constant) and isinstance(n.slice.value,str) and re.fullmatch(r"[a-z_]{1,64}",n.slice.value):
-            KNOWN_JSON_FIELDS.add(n.slice.value)
-        if not isinstance(n,ast.Call) or not isinstance(n.func,ast.Name):continue
-        name=n.func.id
-        if name not in ("require","need","ProbeError","RuntimeError"):continue
-        at=1 if name in ("require","need") else 0
-        if len(n.args)<=at or not isinstance(n.args[at],ast.Constant) or not isinstance(n.args[at].value,str):continue
-        val=n.args[at].value
-        if 0<len(val)<=240 and all(32<=ord(x)<=126 for x in val):
-            VERIFIER_REASON_LITERALS.add(val)
-def checked_status(value,allowed):
-    return value if isinstance(value,str) and value in allowed else None
-def safe_integrity_reason(value,kind):
-    if not isinstance(value,str):return None
-    if kind=="KeyError":
-        for field in KNOWN_JSON_FIELDS:
-            if value==repr(field):return {"missing_known_field":field}
-    if value in VERIFIER_REASON_LITERALS:return value
-    return public_reason(value)
-def classify_failure(report,raw):
-    result={"schema":"rg-original-node-foreach-leaf-value-ptr-classified-failure/v1","stage":dict(VERIFY_STAGE),
-            "raw_private_result":pin(raw),"outcome":"unverified_original_emission_observation","generated_assets_published":False,"native_executed":False,"rust_executed":False}
-    result["failure_kind"]=checked_status(report.get("failure_kind"),{"ProbeError","RuntimeError","OSError","ValueError","KeyError","TimeoutExpired","BadZipFile"})
-    result["reason"]=safe_integrity_reason(report.get("first_reason"),result["failure_kind"])
-    result["compiler_stage"]=checked_status(report.get("compiler_stage"),{"source","lower","verify","emit","build"})
-    for field in ("diagnostics_bytes","diagnostics_max_bytes"):
-        if type(report.get(field)) is int and 0<=report[field]<=128<<20:result[field]=report[field]
-    sha256=report.get("diagnostics_sha256")
-    if isinstance(sha256,str) and re.fullmatch(r"[a-f0-9]{64}",sha256):result["diagnostics_sha256"]=sha256
-    return result
-
-def public_summary(report,out):
-    # The base always stores its raw private result first. Publish only
-    # a bounded independently reauthenticated receipt and actual generated
-    # source assets after every requested check passed.
-    raw=(out/"RESULT.json").read_bytes()
-    f=(report.get("archive_admission") or {}).get("focused_source_calls")
-    summary={"schema":"rg-original-node-foreach-leaf-value-ptr-iteration-emission-public/v1","compiler_parent":PARENT,
-             "prior_actual_positive":PRIOR_POSITIVE,"raw_private_result":pin(raw),"native_executed":False,"rust_executed":False,"application_authority":False,
-             "outcome":"unverified_original_emission_observation"}
-    if isinstance(f,dict) and f.get("complete") is True:
-        summary["source_receipt"]={k:f[k] for k in ("root","source_root","direct_cuts","source_calls","call_counts","callback_source","receipt_controls","provider_authority","execution_authority","emission_authority","layout_authority")}
-        summary.update({"focused_source_complete":True,"method_local_ir_status":f["method_local_ir_status"],"local_ir_digest":f.get("local_ir_digest"),"local_ir_digest_rejoined":f.get("local_ir_digest_rejoined") is True,"local_ir_independently_verified":False,"iteration_receipt_independently_rejoined":f.get("iteration_receipt_independently_rejoined") is True})
-        if f.get("fragment_verified") is True:
-            assets=f["verified_public_assets"]
-            manifest={"schema":"rg-original-node-foreach-leaf-value-ptr-iteration-fragment/v1","root":ROOT,"compiler_parent":PARENT,
-                      "local_ir_digest":PRIOR_LOCAL,"prior_rendered_fragment_digest":PRIOR_RENDERED_FRAGMENT,"source_receipt":summary["source_receipt"],"fragment":f["method_fragment"],"controls":f["fragment_controls"],
-                      "native_executed":False,"rust_executed":False,"application_authority":False,"assets":{k:pin(v.encode()) for k,v in sorted(assets.items())}}
-            folder=out/"fragment-assets";folder.mkdir(mode=0o700)
-            for path,data in assets.items():
-                require(path in ("root.rs","go_memory_types.rs","go_root_cut_abi.rs","go_memory.rs","go_callable.rs","go_interface.rs","go_interface_std.rs","go_fmt_scalar.rs","typed_ir_runtime.rs"),"different public generated asset location")
-                with (folder/path).open("xb") as handle:handle.write(data.encode())
-            encoded=canonical(manifest)+b"\n"
-            with (folder/"manifest.json").open("xb") as handle:handle.write(encoded)
-            summary.update({"outcome":"actual_original_fragment_independently_verified","fragment_verified":True,"fragment_controls":f["fragment_controls"],"prior_rendered_fragment_digest_rejoined":f.get("prior_rendered_fragment_digest_rejoined") is True,"prior_rendered_fragment_digest":PRIOR_RENDERED_FRAGMENT,"manifest":pin(encoded),"assets":manifest["assets"]})
-        elif f.get("fragment_boundary") is not None:
-            summary.update({"outcome":"actual_original_fragment_refusal_observed","fragment_verified":False,"exact_first_boundary":public_reason(f["fragment_boundary"])})
-    if summary["outcome"]=="unverified_original_emission_observation":
-        # Do not print arbitrary source diagnostics. Only local private
-        # raw receipt digest and fixed outcome are public on failure.
-        result=classify_failure(report,raw)
-        encoded=canonical(result)+b"\n"
-        with (out/"CLASSIFIED_FAILURE.json").open("xb") as handle:handle.write(encoded)
-        print(json.dumps(result,sort_keys=True),flush=True)
-        return
-    data=canonical(summary)+b"\n"
-    with (out/"PUBLIC_RESULT.json").open("xb") as handle:handle.write(data)
-    print(json.dumps({"outcome":summary["outcome"],"public_result":pin(data),"raw_private_result":summary["raw_private_result"],"native_executed":False,"rust_executed":False},sort_keys=True),flush=True)
-
+def json_stream(raw):
+    text=raw.decode("utf-8");decoder=json.JSONDecoder();i=0;rows=[]
+    while i<len(text):
+        while i<len(text) and text[i].isspace():i+=1
+        if i==len(text):break
+        obj,i=decoder.raw_decode(text,i);require(isinstance(obj,dict),"different actual Go package row");rows.append(obj)
+    return rows
+def go_environment(go,work):
+    path=str(go.parent)+":/usr/bin:/bin"
+    env={"PATH":path,"HOME":str(work/"home"),"GOPATH":str(work/"gopath"),"GOCACHE":str(work/"gocache"),"GOMODCACHE":str(work/"gomodcache"),
+         "TMPDIR":str(work/"tmp"),"GOTMPDIR":str(work/"tmp"),"GOENV":"off","GOWORK":"off","GOFLAGS":"","GOEXPERIMENT":"",
+         "GOOS":"linux","GOARCH":"amd64","GOAMD64":"v1","CGO_ENABLED":"0","GOTOOLCHAIN":"local","GOTELEMETRY":"off",
+         "GOPROXY":"https://proxy.golang.org","GOSUMDB":"sum.golang.org","GOVCS":"*:off","GONOPROXY":"none","GOPRIVATE":"","GONOSUMDB":"","GOINSECURE":"",
+         "LC_ALL":"C","TZ":"UTC"}
+    for item in ("home","gopath","gocache","gomodcache","tmp"):(work/item).mkdir(mode=0o700)
+    return env
+def checked_go_list(go,source,env,report):
+    r=command([go,"env","GOVERSION","GOROOT"],source,env,60)
+    require(r.returncode==0 and not r.stderr and r.stdout.splitlines()[0]==b"go1.26.3","different actual native Go SDK")
+    goroot=physical(Path(r.stdout.splitlines()[1].decode()),True)
+    require((goroot/"bin/go").resolve(strict=True)==go and Path(shutil.which("go",path=env["PATH"])).resolve(strict=True)==go,"different actual selected native Go executable")
+    r=command([go,"list","-deps","-json","-mod=readonly","./cmd/rg-node-iteration-fixture"],source,env)
+    report["go_list"]={"status":r.returncode,"stdout":pin(r.stdout),"stderr":pin(r.stderr)}
+    require(r.returncode==0 and not r.stderr,"native selected original package list failed")
+    rows=json_stream(r.stdout)
+    require(len(rows)>0 and len({x["ImportPath"] for x in rows})==len(rows) and all(not x.get("Error") and not x.get("Incomplete") and not x.get("DepsErrors") for x in rows),"different actual complete native package roster")
+    by={x["ImportPath"]:x for x in rows}
+    node=by["treedb.dev/internal/node"];page=by["treedb.dev/engine/page"];cmd=by["treedb.dev/cmd/rg-node-iteration-fixture"]
+    require({"leaf.go","node.go","internal.go","builder.go","zz_rg_iteration_fixture.go"}<=set(node.get("GoFiles",[])) and "page.go" in page.get("GoFiles",[]) and cmd.get("GoFiles")==["main.go"],
+            "different actual selected original native source files")
+    sumrows={tuple(x.split()) for x in read(source/"go.sum").decode().splitlines()}
+    modules={}
+    for x in rows:
+        if x.get("Standard"):
+            require(x.get("Goroot") is True and Path(x["Dir"]).resolve(strict=True).is_relative_to(goroot),"different actual standard package source owner")
+            continue
+        m=x.get("Module");require(isinstance(m,dict) and not m.get("Replace"),"different actual selected module owner")
+        if m.get("Main"):
+            require(m.get("Path")=="treedb.dev" and Path(m["Dir"]).resolve(strict=True)==source and Path(x["Dir"]).resolve(strict=True).is_relative_to(source),"different actual original module owner")
+        else:
+            p,v=m.get("Path"),m.get("Version");require(isinstance(p,str) and isinstance(v,str) and Path(m["Dir"]).resolve(strict=True).is_relative_to(Path(env["GOMODCACHE"]).resolve(strict=True)) and
+                Path(x["Dir"]).resolve(strict=True).is_relative_to(Path(m["Dir"]).resolve(strict=True)),"different actual external pinned module owner")
+            sums=[line[2] for line in sumrows if len(line)==3 and line[0]==p and line[1]==v and line[2].startswith("h1:")]
+            require(len(sums)==1,"different exact original go.sum external module receipt")
+            modules[p+"@"+v]=sums[0]
+    checked=command([go,"mod","verify"],source,env)
+    report["go_mod_verify"]={"status":checked.returncode,"stdout":pin(checked.stdout),"stderr":pin(checked.stderr)}
+    require(checked.returncode==0 and checked.stdout.strip()==b"all modules verified" and not checked.stderr,"different native pinned module source verification")
+    report["native_package_count"]=len(rows);report["native_external_modules"]=modules
+def rust_environment(rustc):
+    path=str(rustc.parent)+":/usr/bin:/bin"
+    require(shutil.which("go",path=path) is None,"Rust profile PATH unexpectedly resolves Go")
+    return {"PATH":path,"HOME":os.environ.get("HOME","/tmp"),"LC_ALL":"C","TZ":"UTC"}
+def exact_depinfo(path,stage,expected):
+    raw=read(path);first=raw.decode("utf-8").splitlines()[0]
+    require(": " in first,"different exact Rust dep-info shape")
+    dep=first.split(": ",1)[1].split()
+    require(len(dep)==len(expected) and {str((stage/x).resolve(strict=True)) if not Path(x).is_absolute() else str(Path(x).resolve(strict=True)) for x in dep}=={str(stage/x) for x in expected},
+            "different actual Go-free Rust linked source roster")
+    return {"dependency_source_count":len(dep),"dep_info":pin(raw),"sources":sorted(expected)}
+def check_stage(stage,assets):
+    require({x.name for x in stage.iterdir()}==set(assets),"different exact staged Rust source inventory")
+    for name,b in assets.items():require(read(stage/name)==b,"changed exact staged Rust source")
+def checked_run(report,phase,args,cwd,env):
+    r=command(args,cwd,env)
+    report[phase]={"status":r.returncode,"stdout":pin(r.stdout),"stderr":pin(r.stderr)}
+    return r
 def main():
-    path=HERE/PREVIOUS
-    require(path.resolve(strict=True)==path and path.is_file() and not path.is_symlink(),"different actual prior Node source verifier")
-    raw=path.read_bytes()
-    tracked=subprocess.run(["git","--no-replace-objects","-C",str(HERE.parents[1]),"rev-parse","HEAD:scripts/verify/"+PREVIOUS],stdin=subprocess.DEVNULL,stdout=subprocess.PIPE,stderr=subprocess.PIPE,check=False)
-    require(blob(raw)==PREVIOUS_BLOB and tracked.returncode==0 and not tracked.stderr and tracked.stdout.strip().decode()==PREVIOUS_BLOB,"different exact prior source witness bytes")
-    collect_reason_literals(raw)
-    # Both prior source verifiers are independently pinned; inspect only
-    # their fixed literal exception reasons, never a dynamic raw value.
-    base=HERE/"qualify-treedb-valuelog-summary-decoder-root-cut-source.py"
-    require(base.resolve(strict=True)==base and base.is_file() and not base.is_symlink(),"different physical prior base classifier source")
-    base_raw=base.read_bytes()
-    require(blob(base_raw)=="dcffcdf72ff1ffd09c18cbfa6bb14ff7d26cba01","different exact prior base classifier source")
-    collect_reason_literals(base_raw)
-    current=Path(__file__).resolve(strict=True)
-    current_raw=current.read_bytes()
-    current_pin=subprocess.run(["git","--no-replace-objects","-C",str(HERE.parents[1]),"rev-parse","HEAD:scripts/verify/"+current.name],stdin=subprocess.DEVNULL,stdout=subprocess.PIPE,stderr=subprocess.PIPE,check=False)
-    require(current_pin.returncode==0 and not current_pin.stderr and current_pin.stdout.strip().decode()==blob(current_raw),"different exact current classifier source")
-    collect_reason_literals(current_raw)
-    text=raw.decode()
-    def replace(old,new):
-        nonlocal text
-        require(text.count(old)==1,"different exact original iteration specialization seam")
-        text=text.replace(old,new,1)
-    # Specialize the prior source-only driver in memory, not its pinned
-    # source/cut census. Its compiler diagnostic request is now explicitly
-    # local IR + private fragment, still not ordinary application output.
-    replace("'\"--archive-admission-focus-cut-local-ir\"',1)","'\"--archive-admission-focus-cut-local-ir\",\"--archive-admission-focus-cut-fragment\"',1)")
-    replace('and not admission.get("diagnostic_focus_cut_fragment") and not admission.get("diagnostic_focus_root_observation")','and admission.get("diagnostic_focus_cut_fragment") is True and not admission.get("diagnostic_focus_root_observation")')
-    old='    scope={"__file__":str(path),"__name__":"retained_source_diagnostic_definitions"}\n    exec(compile(text,str(path),"exec"),scope,scope)'
-    new='''    start=text.index('        selection = report.get("selection") or {}')
-    end=text.index('\\n\\n\\nif __name__ == "__main__":',start)
-    require(text.count('        selection = report.get("selection") or {}')==1 and text.count('\\n\\n\\nif __name__ == "__main__":')==1,"different exact prior private publication seam")
-    text=text[:start]+"        public_summary(report,out)\\n"+text[end:]
-    require(text.count('report["first_reason"] = str(error)')==1,"different exact base failure classification seam")
-    text=text.replace('report["first_reason"] = str(error)','report["first_reason"] = str(error)\\n        report["failure_kind"] = type(error).__name__',1)
-    scope={"__file__":str(path),"__name__":"retained_source_diagnostic_definitions","public_summary":public_summary}
-    exec(compile(text,str(path),"exec"),scope,scope)'''
-    replace(old,new)
-    d={"__file__":str(path),"__name__":"retained_node_source_emission_definitions","public_summary":public_summary}
-    exec(compile(text,str(path),"exec"),d,d)
-    d["PARENT"]=PARENT
-    old_matcher=d["matcher"]
-    def matcher(ns,checked,receipt,source,pins):
-        VERIFY_STAGE["stage"]="actual_focus_request"
-        focus=checked.get("focused_source_calls")
-        require(isinstance(focus,dict) and focus.get("root_cut_fragment_requested") is True and focus.get("root_cut_local_ir_requested") is True,
-                "different actual explicit original local IR and fragment request")
-        VERIFY_STAGE["stage"]="actual_local_and_fragment_status"
-        actual_ir=focus.get("root_cut_local_ir")
-        if isinstance(actual_ir,dict):
-            projected=dict(actual_ir);fr=projected.pop("fragment",None)
-            VERIFY_STAGE["local_status"]=checked_status(actual_ir.get("status"),{"local_ir_checked","refused"})
-            VERIFY_STAGE["local_digest"]=pin(canonical(projected))
-            if isinstance(fr,dict):
-                VERIFY_STAGE["fragment_status"]=checked_status(fr.get("status"),{"fragment_rendered","refused"})
-                VERIFY_STAGE["fragment_digest"]=pin(canonical(fr))
-                if fr.get("status")=="refused":VERIFY_STAGE["fragment_boundary"]=public_reason(fr.get("failure"))
-            if actual_ir.get("status")=="refused":VERIFY_STAGE["local_boundary"]=public_reason(actual_ir.get("failure"))
-        require(isinstance(actual_ir,dict) and actual_ir.get("status")=="local_ir_checked" and isinstance(actual_ir.get("fragment"),dict),
-                "different actual original local and fragment result")
-        # Project only the new mode flag and fragment receipt before
-        # running the exact authenticated historic source verifier.
-        prior=copy.deepcopy(checked);pf=prior["focused_source_calls"]
-        pf.pop("root_cut_fragment_requested",None);prior_ir=pf["root_cut_local_ir"];frag=prior_ir.pop("fragment")
-        VERIFY_STAGE["stage"]="historic_source_and_local_rejoin"
-        actual=old_matcher(ns,prior,receipt,source,pins)
-        require(actual.get("complete") is True and actual.get("method_local_ir_status")=="local_ir_checked" and
-                pin(canonical({k:actual[k] for k in ("source_root","direct_cuts","source_calls")}))=={"bytes":23126,"sha256":"87417f926ecde2139b6e22be30d841e8b1e9b22cc2d75ddb58b34d0caa5cb034"} and
-                pin(canonical(prior_ir))==PRIOR_LOCAL,"different exact prior actual selected source and physical local IR")
-        VERIFY_STAGE["stage"]="copied_prior_source_selection"
-        changed=copy.deepcopy(actual);changed["source_calls"][0]["site"]["selection"]=[100000]
-        def exact_prior_source(x):
-            require(pin(canonical({k:x[k] for k in ("source_root","direct_cuts","source_calls")}))=={"bytes":23126,"sha256":"87417f926ecde2139b6e22be30d841e8b1e9b22cc2d75ddb58b34d0caa5cb034"},"different exact prior actual selected source receipt")
-        exact_prior_source(actual)
-        try:exact_prior_source(changed)
-        except RuntimeError as e:require(str(e)=="different exact prior actual selected source receipt","different copied prior source refusal")
-        else:raise RuntimeError("accepted copied prior source selection")
-        actual["receipt_controls"]["strict_prior_source_selection"]=True
-        actual["local_ir_digest"]=PRIOR_LOCAL;actual["local_ir_digest_rejoined"]=True;actual["local_ir_independently_verified"]=False
-        VERIFY_STAGE["stage"]="actual_fragment_status"
-        if frag.get("status")=="refused":
-            require(frag.get("schema")=="go2rust-focused-root-cut-rust-fragment/v1" and frag.get("root")==ROOT and isinstance(frag.get("failure"),str) and 0<len(frag["failure"])<=4096 and
-                    not any(frag.get(k) for k in ("rust_fragment","rust_types","cut_trait_rust","records","cuts","checked_iteration","caller_runtime_sources","runtime_assets","full_root_control","application_authority")),
-                    "different closed private original fragment refusal")
-            actual["fragment_verified"]=False;actual["fragment_boundary"]=frag["failure"]
-            return actual
-        VERIFY_STAGE["stage"]="actual_prior_rendered_fragment_digest_rejoin"
-        require(pin(canonical(frag))==PRIOR_RENDERED_FRAGMENT,"different exact prior actual rendered fragment digest")
-        actual["prior_rendered_fragment_digest_rejoined"]=True
-        VERIFY_STAGE["stage"]="actual_iteration_and_generated_assets_rejoin"
-        assets=checked_iteration(prior_ir,frag,source)
-        VERIFY_STAGE["stage"]="copied_iteration_and_generated_assets_controls"
-        c=controls(prior_ir,frag,source)
-        compact={k:v for k,v in frag.items() if k not in ("rust_fragment","rust_types","cut_trait_rust","caller_runtime_sources")}
-        actual["iteration_receipt_independently_rejoined"]=True;actual["fragment_verified"]=True;actual["fragment_controls"]=c;actual["method_fragment"]=compact
-        actual["verified_public_assets"]={k:v.decode() for k,v in assets.items()}
-        VERIFY_STAGE["stage"]="verified_actual_fragment"
-        return actual
-    d["matcher"]=matcher
-    return d["main"]()
+    parser=argparse.ArgumentParser()
+    parser.add_argument("--source",required=True);parser.add_argument("--go",required=True);parser.add_argument("--rustc",required=True);parser.add_argument("--out",required=True)
+    args=parser.parse_args();os.umask(0o077)
+    source=physical(Path(args.source),True);go=physical(Path(args.go));rustc=physical(Path(args.rustc))
+    out=Path(args.out);require(out.is_absolute() and out.parent.resolve(strict=True)==out.parent and not out.exists() and not out.is_relative_to(source),"different fresh isolated runtime work area")
+    out.mkdir(mode=0o700)
+    report={"schema":"rg-original-node-foreach-leaf-value-ptr-actual-runtime/v1","emitted_compiler_head":EMITTED,"original":ORIGINAL,"case_count":32,
+            "outcome":"incomplete","original_compiler_replayed":False,"native_attempted":False,"native_actual_once":False,"rust_debug_executed":False,"rust_release_executed":False,
+            "production_database_executed":False,"persistent_production_io":False,"full_go_layout":False,"all_direct_cut_implementations_generated":False}
+    phase="asset_custody"
+    try:
+        m,assets=verify_asset_tree();assets=dict(assets);assets["main.rs"]=rust_adapter(m)
+        stage=out/"rust-source";stage.mkdir(mode=0o700)
+        for name,b in assets.items():put(stage/name,b)
+        check_stage(stage,assets);report["rust_sources"]={k:pin(v) for k,v in sorted(assets.items())}
+        renv=rust_environment(rustc);report["rust_path_has_go"]=False
+        version=checked_run(report,"rustc_version",[rustc,"--version"],stage,renv)
+        require(version.returncode==0 and not version.stderr,"actual Rust compiler unavailable")
+        bins={}
+        # Build both profiles before consuming the sole native reference.
+        for name,level,checks in (("debug","0","yes"),("release","3","no")):
+            phase="rust_"+name+"_preflight"
+            binary=out/("rust-"+name);dep=out/("rust-"+name+".d")
+            r=checked_run(report,phase,[rustc,"--edition=2021","-C","opt-level="+level,"-C","overflow-checks="+checks,"--emit=link,dep-info="+str(dep),"-o",binary,"main.rs"],stage,renv)
+            require(r.returncode==0 and binary.is_file(),"actual Go-free Rust preflight failed")
+            bins[name]=(binary,pin(read(binary)));report[phase]["binary"]=bins[name][1];report[phase].update(exact_depinfo(dep,stage,set(assets)))
+        check_stage(stage,assets)
+        require(all(pin(read(b))==digest for b,digest in bins.values()),"changed actual Rust preflight binaries")
+        phase="original_native_source_custody";check_original(source)
+        require(not (source/NATIVE_WRAPPER).exists() and not (source/NATIVE_COMMAND).parent.exists(),"different fresh native fixture additions")
+        (source/NATIVE_COMMAND).parent.mkdir(mode=0o700)
+        put(source/NATIVE_WRAPPER,NATIVE_SOURCE.encode());put(source/NATIVE_COMMAND,NATIVE_MAIN.encode())
+        check_original(source,True)
+        work=out/"native-work";work.mkdir(mode=0o700);genv=go_environment(go,work)
+        phase="native_selected_package_list";checked_go_list(go,source,genv,report)
+        phase="native_build";native=out/"native-reference"
+        r=checked_run(report,phase,[go,"build","-mod=readonly","-trimpath","-buildvcs=false","-o",native,"./cmd/rg-node-iteration-fixture"],source,genv)
+        require(r.returncode==0 and native.is_file(),"actual native original package build failed")
+        report["native_binary"]=pin(read(native))
+        check_original(source,True);check_stage(stage,assets)
+        require(all(pin(read(b))==digest for b,digest in bins.values()),"changed preflight binaries before native execution")
+        phase="native_actual_reference";fixture=out/"fixture";fixture.mkdir(mode=0o700)
+        report["native_attempted"]=True
+        r=checked_run(report,phase,[native,fixture],source,genv)
+        require(r.returncode==0 and not r.stdout and not r.stderr,"actual native original in-memory fixture failed")
+        report["native_actual_once"]=True
+        input_raw=read(fixture/"INPUT.tsv");native_raw=read(fixture/"NATIVE.tsv")
+        require({x.name for x in fixture.iterdir()}=={"INPUT.tsv","NATIVE.tsv"},"different actual private fixture output roster")
+        require(pin(read(native))==report["native_binary"],"changed actual native binary")
+        check_original(source,True)
+        expect,expect_ledger,input_pins=expected(input_raw)
+        report["synthetic_page_input"]=pin(input_raw);report["synthetic_pages"]=input_pins
+        report["expected_output"]=pin(expect);report["native_output"]=pin(native_raw);report["expected_rust_cut_ledger"]=pin(expect_ledger)
+        require(native_raw==expect,"actual native pointer order/error/cache differs from independent expected")
+        check_stage(stage,assets);require(all(pin(read(b))==digest for b,digest in bins.values()),"changed Rust preflight binaries before actual execution")
+        completed=[]
+        for name in ("debug","release"):
+            phase="rust_"+name+"_actual";binary,digest=bins[name]
+            require(pin(read(binary))==digest and pin(read(fixture/"INPUT.tsv"))==report["synthetic_page_input"],"changed authenticated exact Rust binary or synthetic pages")
+            ledger_path=out/("rust-"+name+"-ledger.tsv")
+            report["rust_"+name+"_attempted"]=True
+            r=checked_run(report,phase,[binary,fixture/"INPUT.tsv",ledger_path],stage,renv)
+            report["rust_"+name+"_executed"]=True
+            actual_ledger=read(ledger_path) if ledger_path.is_file() and not ledger_path.is_symlink() else b""
+            report[phase]["cut_ledger"]=pin(actual_ledger)
+            completed.append(r.returncode==0 and not r.stderr and r.stdout==expect and actual_ledger==expect_ledger)
+            require(pin(read(binary))==digest and pin(read(fixture/"INPUT.tsv"))==report["synthetic_page_input"],"changed actual Rust binary or fixture after execution")
+        require(completed==[True,True],"actual Go-free Rust output or cut reach differs from independent expected/native")
+        check_stage(stage,assets);check_original(source,True)
+        require(pin(read(native))==report["native_binary"] and pin(read(fixture/"NATIVE.tsv"))==report["native_output"],"changed native output/reference after Rust execution")
+        report["outcome"]="actual_original_node_iteration_native_and_go_free_rust_parity"
+        report["all32_rows_equal"]=True;report["rust_only_cut_reach_equal"]=True;report["all_source_assets_rejoined"]=True
+        # Only verified synthetic observations are public; the actual
+        # native-built page bytes and all raw subprocess outputs remain private.
+        report["verified_synthetic_transcript"]=native_raw.decode("ascii")
+        report["verified_rust_only_cut_ledger"]=actual_ledger.decode("ascii")
+        return 0
+    except (RuntimeError,OSError,ValueError,KeyError,subprocess.TimeoutExpired) as e:
+        report["outcome"]="bounded_fixture_integrity_or_runtime_failure"
+        report["failed_phase"]=phase
+        # Never publish arbitrary subprocess stderr, source paths or page
+        # bytes. Fixed wrapper-level reason only, unknown digest-only.
+        reason=str(e)
+        if isinstance(e,RuntimeError) and re.fullmatch(r"[A-Za-z0-9 _./-]{1,160}",reason) and (reason.startswith("different exact ") or reason.startswith("different actual ") or reason.startswith("changed ") or reason.startswith("actual ") or reason.startswith("Rust profile ") or reason.startswith("native selected ") or reason.startswith("missing exact ") or reason.startswith("unresolved ")):
+            report["reason"]=reason
+        else:report["reason"]={**pin(reason.encode()),"omitted":True}
+        return 1
+    finally:
+        encoded=canonical(report)+b"\n";put(out/"RESULT.json",encoded)
+        print(json.dumps({"outcome":report["outcome"],"result":pin(encoded),"failed_phase":report.get("failed_phase"),"reason":report.get("reason"),
+                          "native_actual_once":report["native_actual_once"],"rust_debug_executed":report["rust_debug_executed"],"rust_release_executed":report["rust_release_executed"]},sort_keys=True),flush=True)
 if __name__=="__main__":sys.exit(main())

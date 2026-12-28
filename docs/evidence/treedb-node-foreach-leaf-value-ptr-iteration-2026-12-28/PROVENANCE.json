@@ -1,0 +1,167 @@
+{
+  "schema": "rg-treedb-original-node-foreach-leaf-value-ptr-iteration-source-and-runtime-plan/v1",
+  "source_commit": "2981ed978647a4c197912596e2581eec663cd9fd",
+  "qualified_emitted_head": "2473944496b92f9316ecc438d64376361d407f7b",
+  "qualified_emitted_tree": "2e25b0df62c665259e9aac99d691216bddb77837",
+  "compiler_product": "ab4d4e5db1dc66ea8b690cff79157cf21c37965e",
+  "dedicated": {
+    "run": 52394013932,
+    "job": 162065478952,
+    "finished_utc": "2026-12-28T21:58:00.2743545Z",
+    "outcome": "actual_original_fragment_independently_verified",
+    "source_artifact": {
+      "id": 18091572338,
+      "bytes": 66166,
+      "sha256": "22d72929794093ae6818ef2f807acf0be25b2000aaa3f8c48fa3677b2bedd06b"
+    },
+    "observation_artifact": {
+      "id": 18089514561,
+      "bytes": 5111,
+      "sha256": "e1176a2189fdf0b693432435281510e84958c7e96b4b5cf28b929b54064fd5f6"
+    },
+    "public_result": {
+      "bytes": 26070,
+      "sha256": "d289ed761dd38500e82d46a7fdf12eae228e0d6b516f52359cc35152086d13f8"
+    },
+    "raw_private_result_digest_only": {
+      "bytes": 687230,
+      "sha256": "0bd8de73d605463ceb8b4209f3d912a37ff2ac485b0127f6aaa2b2dd4e7a8303"
+    }
+  },
+  "normal": {
+    "status": "qualified",
+    "head": "2473944496b92f9316ecc438d64376361d407f7b",
+    "terminal_checks": 159,
+    "success": 10,
+    "skipped": 149,
+    "core_a_job": 162065499762,
+    "first_party_passed": 1161,
+    "first_party_failed": 0,
+    "raw_first_party_utc": "2026-12-28T22:03:31.3847593Z",
+    "signed_reviews": 0,
+    "inline_comments": 0
+  },
+  "local_ir_digest": {
+    "bytes": 143166,
+    "sha256": "6d21886e9c8180122614da0e42d63d7d9d6dd973b0ec4fb355b2871971322847"
+  },
+  "prior_rendered_fragment_digest": {
+    "bytes": 234076,
+    "sha256": "432e11f411974b1f04cb9cdd1129548db4a0b411d3e38ef5a9038cd1d4f7adb9"
+  },
+  "source_census": {
+    "source_calls": 31,
+    "direct_cut_declarations": 13,
+    "loops": 2,
+    "caller_callback_sites": 2,
+    "cut_error_guards": 2,
+    "same_owner_error_reads": 6,
+    "error_returns": 13,
+    "source_controls": 5,
+    "fragment_controls": 7
+  },
+  "records": [
+    {
+      "go_type": "treedb.dev/engine/page.ValuePtr",
+      "field_count": 3,
+      "disposition": "complete_checked_data_record",
+      "source_file": "engine/page/page.go",
+      "source_sha256": "912cd9d5f5c9a4d6e32b0bdcdaf9d81522b5501b6ba79503ca25bfba57013a40",
+      "declaration_sha256": "ff13da6edfe7c10cf4b0f9693f137ba89ddfe3972b51274ed51994186c6a7d20",
+      "rust_name": "Record_3",
+      "rust_sha256": "0da27f2bf027d00ea28933603f76ae0a0bd29a75695c450efcd5204b225d6914"
+    },
+    {
+      "go_type": "treedb.dev/internal/node.Node",
+      "field_count": 23,
+      "disposition": "complete_checked_data_record",
+      "source_file": "internal/node/node.go",
+      "source_sha256": "44d48f9ca5df72f54efdc028e602ed933a13f366de6eec4d9768ba71dc0a4c33",
+      "declaration_sha256": "bcc5bcc1ee539094cda41cfcf0d5e0ba4a3b9b57900378ec1eab4592c4c7c38a",
+      "rust_name": "Record_10",
+      "rust_sha256": "5201d68a2dffb21a0b7a2c548b41de28edcb002b9facc7409df93aca939f5d24"
+    },
+    {
+      "go_type": "treedb.dev/internal/node.leafEntryLayout",
+      "field_count": 9,
+      "disposition": "complete_checked_data_record",
+      "source_file": "internal/node/leaf.go",
+      "source_sha256": "a44ac8d7febe22c1e43b72370db5089d855f072af3b50477694dff11000859e0",
+      "declaration_sha256": "f7daef8351b1082410a30219fa6be938c13e9a1dc73dc952cc107ba1fad2dac6",
+      "rust_name": "Record_17",
+      "rust_sha256": "6d73a83aacc901f2be816ae2472d5c9bf87bd3ac03e0c6f610cec3b60ad1f86f"
+    },
+    {
+      "go_type": "treedb.dev/internal/node.internalBaseDeltaMeta",
+      "field_count": 6,
+      "disposition": "complete_checked_data_record",
+      "source_file": "internal/node/internal.go",
+      "source_sha256": "39a8a95407aa89633bd18f7d61101c5227eb2423e99a38b3c9317e6da3e7c59d",
+      "declaration_sha256": "36e62df841aa66413c535c3d713f5cdb6df886a3eceae93af1b94f32f38af94b",
+      "rust_name": "Record_21",
+      "rust_sha256": "74ebc3a7227058e07c234f94a308137cd75bc5f578bf6526eb55c4cb6f9153cf"
+    }
+  ],
+  "manifest": {
+    "bytes": 53450,
+    "sha256": "75ac8bb66019d59523ed28b16cf3c900cb49453684fae316e3e096f7e78adaa3"
+  },
+  "assets": {
+    "go_callable.rs": {
+      "bytes": 4908,
+      "sha256": "c762a4579af4355b5392d1b4ba2e1aa5988bc5bfdd454cc69955a17d41544a90"
+    },
+    "go_fmt_scalar.rs": {
+      "bytes": 77657,
+      "sha256": "4062d482d4a9953328e8ea13237871a3b87ceb3bddfc32afe29a3c3a258a897c"
+    },
+    "go_interface.rs": {
+      "bytes": 21738,
+      "sha256": "eff8c93f03585f9ab54bbb17414e7659bb4145c8df1ea8c3514c06166db5639a"
+    },
+    "go_interface_std.rs": {
+      "bytes": 27581,
+      "sha256": "8539d18acc30ee3c24755a7226fb1a6b1487a903f87783f80df5ec790c75e3e5"
+    },
+    "go_memory.rs": {
+      "bytes": 29410,
+      "sha256": "5257aadd85c53147559d9b7577afa280a0b8da36c96d17300e4ae3cd87154523"
+    },
+    "go_memory_types.rs": {
+      "bytes": 1881,
+      "sha256": "0a72fd158c4dd23384c3e04226a11244b68c0f5cf3c7e9c362f78038956109d1"
+    },
+    "go_root_cut_abi.rs": {
+      "bytes": 1482,
+      "sha256": "ee64c5a476d9cb9024e90c610ca67b3d782da90ec1fdeb53a8d994e96affebce"
+    },
+    "root.rs": {
+      "bytes": 34707,
+      "sha256": "1e8faa3d53cdad207acbe613689894eb390ab2add5d7909a3ca69e7075bacf6e"
+    }
+  },
+  "reused_common_runtime": {
+    "directory": "../treedb-valuelog-writer-summary-trailer-2026-12-28",
+    "files": [
+      "go_memory.rs",
+      "go_callable.rs",
+      "go_interface.rs",
+      "go_interface_std.rs",
+      "go_fmt_scalar.rs"
+    ],
+    "license": "../treedb-valuelog-writer-summary-trailer-2026-12-28/LICENSE-Go",
+    "license_sha256": "911f8f5782931320f5b8d1160a76365b83aea6447ee6c04fa6d5591467db9dad",
+    "exact_byte_equality_to_actual_emission": true
+  },
+  "scope": {
+    "generated_original_function": "Node.ForEachLeafValuePtr",
+    "complete_logical_records_not_go_layout": true,
+    "provider_authority": false,
+    "cut_implementations_generated": false,
+    "caller_owned_callback_and_error": true,
+    "native_original_executed": false,
+    "rust_application_executed": false,
+    "source_artifact_preserved_as_raw_zip": false,
+    "runtime_plan": "Selected original native Node fixture on fresh synthetic in-memory pages; 32 cases, Go-free Rust debug/release using exact generated method and explicit bounded hand cuts; no compiler replay, full database, storage I/O or claims beyond tested formats."
+  }
+}
