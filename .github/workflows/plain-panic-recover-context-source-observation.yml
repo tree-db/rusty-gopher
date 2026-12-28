@@ -1,0 +1,46 @@
+name: Actual checked neutral plain panic recover context
+on:
+  pull_request:
+    paths:
+      - '.github/workflows/plain-panic-recover-context-source-observation.yml'
+permissions:
+  contents: read
+jobs:
+  neutral_context_source:
+    name: Optional / neutral direct recover context actual source observation
+    if: github.event.pull_request.head.repo.full_name == github.repository && github.head_ref == 'generic/plain-panic-recover-context-source-observation'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          persist-credentials: false
+          fetch-depth: 2
+          ref: ${{ github.event.pull_request.head.sha }}
+      - uses: actions/setup-go@924ae3a1cded613372ab5595356fb5720e22ba16
+        with:
+          go-version: '1.26.3'
+          check-latest: false
+          cache: true
+          cache-dependency-path: go.mod
+      - name: Observe exact prepared neutral source and context only
+        shell: bash
+        env:
+          PR_HEAD: ${{ github.event.pull_request.head.sha }}
+          PR_BASE: ${{ github.event.pull_request.base.sha }}
+        run: |
+          set -euo pipefail
+          [[ "$PR_HEAD" =~ ^[0-9a-f]{40}$ ]]
+          test "$PR_BASE" = 0395f535a540b4f75a4ff36587e16ccde0bc8594
+          test "$(git rev-parse HEAD)" = "$PR_HEAD"
+          test "$(git rev-parse "${PR_HEAD}^")" = "$PR_BASE"
+          test "$(git rev-parse "${PR_BASE}^{tree}")" = 0482ff93fa30c61a1dbf89b0c60b25cb73538364
+          test "$(git rev-list --count "$PR_BASE..$PR_HEAD")" = 1
+          expected=$(printf 'A\t%s\n' '.github/workflows/plain-panic-recover-context-source-observation.yml')
+          actual=$(git diff --no-renames --name-status "$PR_BASE" "$PR_HEAD")
+          test "$actual" = "$expected"
+          test "$(git hash-object internal/compiler/typed_ir_plain_panic_recover_context_neutral_source_test.go)" = badf9869215b80238209f61aa09f1398a57dca9f
+          echo "Pinned source observation head=$PR_HEAD parent=$PR_BASE tree=$(git rev-parse "${PR_HEAD}^{tree}")"
+          git ls-tree "$PR_HEAD" -- '.github/workflows/plain-panic-recover-context-source-observation.yml'
+          test "$(go env GOVERSION)" = go1.26.3
+          go test ./internal/compiler -run '^TestTypedIRPlainPanicRecoverContextNeutralSource$' -count=1 -v
