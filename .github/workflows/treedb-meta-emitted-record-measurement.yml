@@ -1,0 +1,69 @@
+name: Measure exact prior metadata emitted source record roster
+on:
+  pull_request:
+    paths:
+      - 'scripts/verify/measure-prior-meta-emitted-records.py'
+      - '.github/workflows/treedb-meta-emitted-record-measurement.yml'
+permissions:
+  contents: read
+  actions: read
+jobs:
+  source_verify:
+    name: Exact already-emitted metadata source records, artifact measurement only
+    if: ${{ github.head_ref == 'coverage/m-meta-emitted-record-measurement' && github.base_ref == 'frozen/m-meta-emitted-record-measurement-009e65ef' && github.event.pull_request.head.repo.full_name == github.repository }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          persist-credentials: false
+          fetch-depth: 2
+      - name: Authenticate exact frozen artifact-only measurement candidate
+        shell: bash
+        env:
+          EVENT_HEAD: ${{ github.event.pull_request.head.sha }}
+          EVENT_BASE: ${{ github.event.pull_request.base.sha }}
+        run: |
+          set -euo pipefail
+          test "$EVENT_BASE" = 009e65efe19b1c80c694decfb0d67024828cbc0a
+          test "$(git --no-replace-objects rev-parse HEAD)" = "$GITHUB_SHA"
+          test "$(git --no-replace-objects rev-parse HEAD^1)" = "$EVENT_BASE"
+          test "$(git --no-replace-objects rev-parse HEAD^2)" = "$EVENT_HEAD"
+          test "$(git --no-replace-objects rev-parse "$EVENT_BASE^{tree}")" = 94ca58897834c8de1467c9ed02eb885758235485
+          test "$(git --no-replace-objects rev-parse 'HEAD^{tree}')" = "$(git --no-replace-objects rev-parse "$EVENT_HEAD^{tree}")"
+          expected="$(printf '%s\n' 'scripts/verify/measure-prior-meta-emitted-records.py' '.github/workflows/treedb-meta-emitted-record-measurement.yml' | LC_ALL=C sort)"
+          test "$(git diff --name-only --no-renames "$EVENT_BASE" "$EVENT_HEAD" | LC_ALL=C sort)" = "$expected"
+          test -z "$(git status --porcelain --untracked-files=all)"
+          printf '%s\n' "$expected" | while IFS= read -r path; do
+            test "$(git hash-object -- "$path")" = "$(git --no-replace-objects rev-parse "$EVENT_HEAD:$path")"
+          done
+      - name: Acquire exact immutable prior source-only artifact
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          archive="$RUNNER_TEMP/prior-meta-emitted-source.zip"
+          test ! -e "$archive"
+          curl --fail --location --silent --show-error --max-time 120 --max-redirs 4 --max-filesize 297801 --proto '=https' --proto-redir '=https' \
+            -H "Authorization: Bearer $GH_TOKEN" \
+            "https://api.github.com/repos/tree-db/rusty-gopher/actions/artifacts/18011524938/zip" -o "$archive"
+          test "$(wc -c < "$archive")" = 297801
+          printf '%s  %s\n' e04cbdcf22ef2a7d37ced31a4e783633d8d583c05d8b3c32753da4fd9a6153f5 "$archive" | sha256sum --check --strict
+          structural="$RUNNER_TEMP/prior-meta-structural-source.zip"
+          curl --fail --location --silent --show-error --max-time 120 --max-redirs 4 --max-filesize 290981 --proto '=https' --proto-redir '=https' \
+            -H "Authorization: Bearer $GH_TOKEN" \
+            "https://api.github.com/repos/tree-db/rusty-gopher/actions/artifacts/18012090848/zip" -o "$structural"
+          test "$(wc -c < "$structural")" = 290981
+          printf '%s  %s\n' 7535f3602d9cd8823efc3ea430cc801a4babe0e782b0e10c10b51d58ce079cc4 "$structural" | sha256sum --check --strict
+          source="$RUNNER_TEMP/exact-original-leaf.go"
+          curl --fail --location --silent --show-error --max-time 120 --max-redirs 4 --max-filesize 82913 --proto '=https' --proto-redir '=https' \
+            "https://raw.githubusercontent.com/tree-db/treedb/2981ed978647a4c197912596e2581eec663cd9fd/internal/node/leaf.go" -o "$source"
+          test "$(wc -c < "$source")" = 82913
+          printf '%s  %s\n' a44ac8d7febe22c1e43b72370db5089d855f072af3b50477694dff11000859e0 "$source" | sha256sum --check --strict
+      - name: Measure only actual emitted record roster from authenticated retained artifact
+        shell: bash
+        run: |
+          set -euo pipefail
+          python3 -IB scripts/verify/measure-prior-meta-emitted-records.py --archive "$RUNNER_TEMP/prior-meta-emitted-source.zip" --structural "$RUNNER_TEMP/prior-meta-structural-source.zip" --source "$RUNNER_TEMP/exact-original-leaf.go"
+          test -z "$(git status --porcelain --untracked-files=all)"
