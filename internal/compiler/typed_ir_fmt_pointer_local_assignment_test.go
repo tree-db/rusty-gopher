@@ -2,6 +2,7 @@ package compiler
 
 import (
     "go/ast"
+    "go/constant"
     "go/types"
     "strings"
     "testing"
@@ -169,6 +170,9 @@ func main(){
  other:=&Duo[string,int]{First:spare,Last:9}
  _=other
  first="reassigned"
+ latest:="latest"
+ latest="final"
+ first=latest
  p:=&Duo[string,int]{First:first,Last:7}
  fmt.Println(p)
 }
@@ -178,7 +182,7 @@ func main(){
     if e!=nil||q==nil||stock==nil||!stock.matches(p,q)||verifyTypedIR(p)!=nil{t.Fatal("actual generic nonempty pointer local source",e)}
     f:=readableStraightActualFunction(t,p,"main")
     info:=p.SourcePackage(f.Package).Info
-    var slot,other,nilSlot,spareSlot,firstSlot IRSymbolID
+    var slot,other,nilSlot,spareSlot,firstSlot,latestSlot IRSymbolID
     for _,id:=range f.Locals{
         row:=p.Symbols[id]
         switch row.Name{
@@ -187,9 +191,10 @@ func main(){
         case "nilPointer":nilSlot=id
         case "spare":spareSlot=id
         case "first":firstSlot=id
+        case "latest":latestSlot=id
         }
     }
-    if slot==0||other==0||nilSlot==0||spareSlot==0||firstSlot==0||p.Symbols[slot].Type!=p.Symbols[other].Type||p.Symbols[slot].Type!=p.Symbols[nilSlot].Type{
+    if slot==0||other==0||nilSlot==0||spareSlot==0||firstSlot==0||latestSlot==0||p.Symbols[slot].Type!=p.Symbols[other].Type||p.Symbols[slot].Type!=p.Symbols[nilSlot].Type{
         t.Fatal("missing actual distinct canonical instantiated local slots")
     }
     var formatArg *ast.Ident
@@ -273,15 +278,49 @@ func main(){
         }
     }
     if selectedBlock==nil||lastStoreRow<0||fieldRow<=lastStoreRow{t.Fatal("missing actual reassignment before pointer literal")}
+    // Retarget the actual final assignment to an earlier sampled
+    // same-typed local, keeping Store source span/order and target
+    // slot unchanged. Ordinary SSA permits the copy; source RHS
+    // identity and its exact producer must independently refuse it.
+    lastStore:=&selectedBlock.Instrs[lastStoreRow]
+    stored:=lastStore.Inputs[0]
+    reject("same-type alternate prior reassignment RHS",func(){lastStore.Inputs[0]=spareValue},func(){lastStore.Inputs[0]=stored})
+    var rhsConstant *IRInstr
+    for j:=range selectedBlock.Instrs{
+        op:=&selectedBlock.Instrs[j]
+        if op.Op==IRConst&&op.Constant!=nil&&op.Constant.Kind()==constant.String&&constant.StringVal(op.Constant)=="reassigned"{
+            if rhsConstant!=nil{t.Fatal("duplicate exact checked literal assignment")};rhsConstant=op
+        }
+    }
+    if rhsConstant==nil{t.Fatal("missing actual literal assignment producer")}
+    originalConstant:=rhsConstant.Constant
+    reject("same-type checked reassignment literal changed",func(){rhsConstant.Constant=constant.MakeString("substituted")},func(){rhsConstant.Constant=originalConstant})
     originalRows:=append([]IRInstr(nil),selectedBlock.Instrs...)
     moved:=append([]IRInstr(nil),originalRows...)
     copy(moved[lastStoreRow+1:fieldRow+1],moved[lastStoreRow:fieldRow])
     moved[lastStoreRow]=originalRows[fieldRow]
     reject("same exact field Load moved before checked reassignment",func(){selectedBlock.Instrs=moved},func(){selectedBlock.Instrs=originalRows})
+    // The RHS itself is a private local sample with a second checked
+    // assignment. Preserve its precise SSA ID, source span and slot
+    // while moving it before the source's latest Store. This exercises
+    // the recursive existing chronology proof, not a new grammar.
+    latestStoreRow,rhsLoadRow,latestStores:=-1,-1,0
+    for j,op:=range originalRows{
+        if op.Op==IRStore&&len(op.Places)==1&&f.Places[op.Places[0]].Symbol==latestSlot{latestStoreRow=j;latestStores++}
+        if op.Op==IRLoad&&len(op.Results)==1&&op.Results[0]==stored{
+            if len(op.Places)!=1||f.Places[op.Places[0]].Symbol!=latestSlot{t.Fatal("different actual nested checked RHS load")}
+            rhsLoadRow=j
+        }
+    }
+    if latestStores!=2||latestStoreRow<0||rhsLoadRow<=latestStoreRow||rhsLoadRow>=lastStoreRow{t.Fatal("missing actual latest reassignment before nested RHS sample")}
+    movedRHS:=append([]IRInstr(nil),originalRows...)
+    copy(movedRHS[latestStoreRow+1:rhsLoadRow+1],movedRHS[latestStoreRow:rhsLoadRow])
+    movedRHS[latestStoreRow]=originalRows[rhsLoadRow]
+    reject("same exact nested RHS Load moved before its checked reassignment",func(){selectedBlock.Instrs=movedRHS},func(){selectedBlock.Instrs=originalRows})
     if e=emitTypedIR(p,q);e!=nil{t.Fatal("actual generic nonempty local pointer source emission",e)}
     typedIRNumericProductionParityExactSourceFirst(t,"example.test/nonempty-generic-local-pointer",func(*testing.T)string{return source},"duo\n","spare\n")
     for _,adjacent:=range []string{
-        strings.Replace(source," first=\"reassigned\""," alias:=&first; *alias=\"reassigned\"",1),
+        strings.Replace(source," first=latest"," alias:=&first; *alias=latest",1),
         strings.Replace(strings.Replace(source,"func main(){","var first string\nfunc main(){",1)," first,spare:=\"first\",\"spare\""," first=\"first\"; spare:=\"spare\"",1),
     }{
         fresh:=readableStraightActualSource(t,adjacent)
