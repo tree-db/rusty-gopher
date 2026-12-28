@@ -1,0 +1,54 @@
+name: Original official recover3 runtime type frontier
+on:
+  pull_request:
+    paths:
+      - '.github/workflows/official-recover3-type-frontier.yml'
+      - 'internal/compiler/typed_ir_official_recover3_source_frontier_test.go'
+      - 'internal/compiler/typed_ir_runtime_error_type.go'
+      - 'internal/compiler/typed_ir_runtime_error_type_test.go'
+      - 'internal/compiler/typed_ir_runtime_target.go'
+      - 'internal/compiler/typed_ir_runtime_gosched.go'
+permissions:
+  contents: read
+jobs:
+  original_recover3_runtime_type:
+    name: Optional / untouched official recover3 runtime type frontier
+    if: github.event.pull_request.head.repo.full_name == github.repository
+    runs-on: ubuntu-24.04
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          persist-credentials: false
+          fetch-depth: 2
+          ref: ${{ github.event.pull_request.head.sha }}
+      - uses: actions/setup-go@924ae3a1cded613372ab5595356fb5720e22ba16
+        with:
+          go-version: '1.26.3'
+          check-latest: false
+          cache: true
+          cache-dependency-path: go.mod
+      - name: Actual runtime.Error type-only receipt and unchanged official source frontier
+        shell: bash
+        env:
+          PR_HEAD: ${{ github.event.pull_request.head.sha }}
+          PR_BASE: ${{ github.event.pull_request.base.sha }}
+        run: |
+          set -euo pipefail
+          [[ "$PR_HEAD" =~ ^[0-9a-f]{40}$ ]]
+          test "$PR_BASE" = 6e41c8b06c63ef8dc1572e6608986eea6b7eb58a
+          test "$(git rev-parse HEAD)" = "$PR_HEAD"
+          test "$(git rev-parse "${PR_HEAD}^")" = "$PR_BASE"
+          test "$(git rev-list --count "$PR_BASE..$PR_HEAD")" = 1
+          expected=$({ printf 'A\t%s\n' '.github/workflows/official-recover3-type-frontier.yml' 'internal/compiler/typed_ir_official_recover3_source_frontier_test.go' 'internal/compiler/typed_ir_runtime_error_type.go' 'internal/compiler/typed_ir_runtime_error_type_test.go'; printf 'M\t%s\n' 'internal/compiler/typed_ir_runtime_target.go' 'internal/compiler/typed_ir_runtime_gosched.go'; } | LC_ALL=C sort)
+          actual=$(git diff --no-renames --name-status "$PR_BASE" "$PR_HEAD" | LC_ALL=C sort)
+          test "$actual" = "$expected"
+          echo "Pinned source frontier head=$PR_HEAD parent=$PR_BASE tree=$(git rev-parse "${PR_HEAD}^{tree}")"
+          for path in '.github/workflows/official-recover3-type-frontier.yml' 'internal/compiler/typed_ir_official_recover3_source_frontier_test.go' 'internal/compiler/typed_ir_runtime_error_type.go' 'internal/compiler/typed_ir_runtime_error_type_test.go' 'internal/compiler/typed_ir_runtime_target.go' 'internal/compiler/typed_ir_runtime_gosched.go'; do
+            actual_row=$(git ls-tree "$PR_HEAD" -- "$path")
+            [[ "$actual_row" == '100644 blob '* ]]
+            echo "$actual_row"
+          done
+          test "$(go env GOVERSION)" = go1.26.3
+          export RG_RECOVER3_SOURCE_REQUIRED=1
+          go test ./internal/compiler -run '^(TestTypedIRUntouchedOfficialRecover3SourceFrontier|TestTypedIRCanonicalRuntimeErrorTypeOnlySource)$' -count=1 -v

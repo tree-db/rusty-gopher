@@ -157,8 +157,11 @@ func(q *typedIRRuntimeTargetProvider) schedulerInstruction(e irRustEmitter,i IRI
 // Only the same prepared source/graph receipt may admit this particular
 // non-callback stock leaf in an ordinary generated concurrency command.
 func(q *typedIRRuntimeTargetProvider) ownsConcurrencyLeaf(p *IRProgram,source,dep *types.Package)bool{
-    return q!=nil&&q.program==p&&q.scheduler!=nil&&q.bindings!=nil&&q.bindings.Program==p&&
-        q.ownsStandardImport(source,dep)
+    if q==nil||q.program!=p||q.scheduler==nil||q.bindings==nil||q.bindings.Program!=p{return false}
+    receipt,ok:=q.owners[source]
+    // The type-only import receipt must not widen the existing closed
+    // scheduler/concurrency source-command profile.
+    return ok&&receipt.errorTypes==0&&q.ownsStandardImport(source,dep)
 }
 
 func(e irRustEmitter) concurrencyRuntimeLeaf()*typedIRRuntimeTargetProvider{
