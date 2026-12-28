@@ -16,6 +16,12 @@ PINS = {
     "selected-testdir-18019461394": (1334778, "c770e87d64f521ec1f4e2a6b877e2db865f57c35c5244034d763ac6286d83338", 3374, 18019461394, 52218341614, 161478132706, "9523a53c35360a4c16658a29f4bc2447b48239f5"),
 }
 
+WORKFLOW_METADATA = {
+    "tutorial-17605026533": ("d8c5808f0e74289a974f4eecde2f58234c352f4f", "2027-01-05T23:10:35Z"),
+    "fixed-27-17605900276": ("d8c5808f0e74289a974f4eecde2f58234c352f4f", "2027-01-05T23:14:17Z"),
+    "selected-testdir-18019461394": ("27ce9a732c57f8c854b965f56169ef7d3617bb6c", "2027-01-11T03:43:06Z"),
+}
+
 
 def require(condition, label):
     if not condition:
@@ -68,6 +74,7 @@ def main():
         doc = json.loads((ROOT / f"{name}.json").read_text())
         require(doc["schema"] == "rusty-gopher-immutable-actions-archive-v1" and doc["encoding"] == "base64-concatenated", name + " schema")
         require((doc["artifact_id"], doc["run_id"], doc["job_id"], doc["executed_compiler_revision"]) == (artifact_id, run_id, job_id, revision), name + " custody")
+        require(doc["archive_format"] == "zip" and (doc["workflow_head"], doc["original_expiration_utc"]) == WORKFLOW_METADATA[name], name + " workflow metadata")
         raw = base64.b64decode("".join(doc["archive_base64_chunks"]), validate=True)
         require(len(raw) == size == doc["size_bytes"] and hashlib.sha256(raw).hexdigest() == sha == doc["sha256"], name + " bytes")
         with zipfile.ZipFile(io.BytesIO(raw)) as archive:
