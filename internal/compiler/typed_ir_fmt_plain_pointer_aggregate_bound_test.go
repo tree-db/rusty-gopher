@@ -55,3 +55,36 @@ func TestTypedIRFmtPlainPointerDemandAndBoundedExpansion(t *testing.T){
   })
  }
 }
+
+// The fixed dependency capsule owns a separate exact provider census.
+// New ordinary formatter planner fields may be recognized only inert;
+// no combination, including an isolated flag, can cross this boundary.
+func TestTypedIRImportOnlyOrdinaryPointerFormatterMustBeInactive(t *testing.T){
+ p:=&IRProgram{}
+ q:=&typedIRInterfacePlanner{program:p}
+ stock:=&preparedTypedIRStock{program:p,owner:q}
+ q.stock=stock
+ checkInert:=func(){
+  t.Helper()
+  rows,err:=typedIRImportOnlyKnownProviders(p,q)
+  if err!=nil||len(rows)!=2||rows[0].role!="interface"||rows[0].owner!=q||rows[1].role!="stock"||rows[1].owner!=stock{
+   t.Fatal("different fixed capsule inert ordinary pointer formatter census",rows,err)
+  }
+ }
+ checkInert()
+ for _,row:=range []struct{name string;scanned,ordinary bool;roots map[IRTypeID]types.Type}{
+  {"scanned",true,false,nil},
+  {"ordinary",false,true,nil},
+  {"demand",false,false,map[IRTypeID]types.Type{1:types.NewStruct(nil,nil)}},
+ }{
+  t.Run(row.name,func(t *testing.T){
+   q.fmtPlainPointerScanned,q.fmtPlainPointerOrdinary,q.fmtPlainPointerRoots=row.scanned,row.ordinary,row.roots
+   defer func(){q.fmtPlainPointerScanned,q.fmtPlainPointerOrdinary,q.fmtPlainPointerRoots=false,false,nil}()
+   rows,err:=typedIRImportOnlyKnownProviders(p,q)
+   if rows!=nil||err==nil||!strings.Contains(err.Error(),"ordinary pointer formatting proof is outside dependency capsule scope"){
+    t.Fatal("active ordinary pointer formatter entered fixed capsule",rows,err)
+   }
+  })
+  checkInert()
+ }
+}

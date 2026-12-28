@@ -120,7 +120,9 @@ func typedIRFmtPlainPointerProgram(p *IRProgram)bool{
 func(q *typedIRInterfacePlanner) provePlainPointerAggregate(actual *typedIRDynamicType)bool{
     if q==nil||actual==nil||actual.ID==0||actual.Go==nil{return false}
     if _,ok:=types.Unalias(actual.Go).(*types.Pointer);!ok{return false}
-    if q.fmtConcreteAlready(actual.Go)!=actual{return false}
+    // A nonordinary/capsule planner must leave all three proof fields
+    // inert; even a refused attempt cannot become a provider fact.
+    if !typedIRChannelOrdinaryOwnership(q.program)||q.fmtConcreteAlready(actual.Go)!=actual{return false}
     if q.fmtPlainPointerRoots[actual.ID]!=nil{return true}
     elem,ok:=typedIRFmtPlainPointerAggregate(actual.Go)
     if !ok{return false}
