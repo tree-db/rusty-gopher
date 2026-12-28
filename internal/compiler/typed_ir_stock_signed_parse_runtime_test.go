@@ -130,3 +130,24 @@ discarded 1231
 `
  typedIRNumericProductionParityExactSourceFirst(t,"example.invalid/ordinary-stock-signed-parse-exact-parity",func(t *testing.T)string{return source},"",expected)
 }
+
+// A distinct command with genuine parameterized nested operand-producing
+// calls and side effects. The first result must not use the second input,
+// but both inputs and the outer base/width must be evaluated once in order.
+func TestTypedIRStockSignedParseNestedOperandProductionParity(t *testing.T){
+ const source=`package main
+import "strconv"
+var sampled int
+func digit(n int,s string)string{sampled=sampled*10+n;return s}
+func pick(a,b string)string{return a}
+func integer(n,k int)int{sampled=sampled*10+n;return k}
+func main(){
+    a,e:=strconv.Atoi(pick(digit(1,"-7"),digit(2,"42")))
+    println(a,e==nil,sampled)
+    b,e:=strconv.ParseInt(pick(digit(3,"-0x80"),digit(4,"unused")),integer(5,0),integer(6,8))
+    println(b,e==nil,sampled)
+}
+`
+ const expected="-7 true 12\n-128 true 123456\n"
+ typedIRNumericProductionParityExactSourceFirst(t,"example.invalid/ordinary-stock-signed-parse-nested-operands",func(t *testing.T)string{return source},"",expected)
+}

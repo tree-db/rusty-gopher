@@ -16,6 +16,8 @@ func signed(s string,b,w int)(int64,error){return strconv.ParseInt(s,b,w)}
 func first()string{return "7"}
 func second()string{return "8"}
 func sampled()(int,error){return strconv.Atoi(first())}
+func pick(a,b string)string{return a}
+func nested(a,b string)(int,error){return strconv.Atoi(pick(a,b))}
 func main(){
     a,e:=decimal("-17")
     println(a,e==nil)
@@ -23,6 +25,8 @@ func main(){
     println(b,e==nil)
     a,e=sampled()
     println(a,e==nil,second())
+    a,e=nested("7","8")
+    println(a,e==nil)
     strconv.Atoi("discarded")
     strconv.ParseInt("discarded",10,64)
 }
@@ -39,7 +43,7 @@ func main(){
         t.Fatal("different canonical signed parse and dynamic error owner")
     }
     counts:=map[typedIRSignedParseKind]int{}
-    discarded,swappedControls,retargetedLoads,retargetedCalls:=0,0,0,0
+    discarded,swappedControls,retargetedLoads,retargetedCalls,swappedNested:=0,0,0,0,0
     for _,f:=range p.Functions{for _,block:=range f.Blocks[1:]{for row,op:=range block.Instrs{
         fn,_:=o.symbol(op.Symbol).(*types.Func)
         kind:=o.signedParseKind(fn)
@@ -121,9 +125,28 @@ func main(){
             }
             retargetedCalls++
         }
+        if f.Decl!=nil&&f.Decl.Name.Name=="nested"{
+            frame:=o.signedParseFrame(f)
+            at:=frame.calls[op.Span]
+            producer,where,ok:=frame.arguments.producer(f,op.Inputs[0],at)
+            if !ok||producer.Op!=IRCall||len(producer.Inputs)!=2||producer.Inputs[0]==producer.Inputs[1]{
+                t.Fatal("different actual nested two-input generated call")
+            }
+            switched:=producer
+            switched.Inputs=append([]IRValueID(nil),producer.Inputs...)
+            switched.Inputs[0],switched.Inputs[1]=switched.Inputs[1],switched.Inputs[0]
+            f.Blocks[where.block].Instrs[where.row]=switched
+            ordinary=verifyTypedIR(p)
+            rejected=o.checkSignedParse(f,op)
+            f.Blocks[where.block].Instrs[where.row]=producer
+            if ordinary!=nil||rejected==nil||verifyTypedIR(p)!=nil||o.checkSignedParse(f,op)!=nil{
+                t.Fatal("different exact signed parse nested input source/order custody",ordinary,rejected)
+            }
+            swappedNested++
+        }
     }}}
-    if counts[typedIRSignedParseAtoi]!=3||counts[typedIRSignedParseInt]!=2||discarded!=2||swappedControls!=1||retargetedLoads!=1||retargetedCalls!=1{
-        t.Fatal("different actual direct signed parse call roster",counts,discarded,swappedControls,retargetedLoads,retargetedCalls)
+    if counts[typedIRSignedParseAtoi]!=4||counts[typedIRSignedParseInt]!=2||discarded!=2||swappedControls!=1||retargetedLoads!=1||retargetedCalls!=1||swappedNested!=1{
+        t.Fatal("different actual direct signed parse call roster",counts,discarded,swappedControls,retargetedLoads,retargetedCalls,swappedNested)
     }
     if err=emitTypedIR(p,q);err!=nil{t.Fatal("actual canonical signed parse source emission",err)}
     decimal:=readableStraightFunctionText(t,p,readableStraightActualFunction(t,p,"decimal"))
