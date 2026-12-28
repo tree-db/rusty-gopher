@@ -1,0 +1,95 @@
+package node
+
+import (
+    "bytes"
+    "crypto/sha256"
+    "encoding/binary"
+    "fmt"
+    "sort"
+)
+
+// Diagnostic-only independent physical key reconstruction for the
+// exact selected authentic expanded PrefixV2 leaf. This is NOT used
+// as the original search implementation or as a transpiler provider.
+func rgLowerDiagnosticKeys(data []byte) [][]byte {
+    read:=func(off int)int{
+        if off<0||off+2>len(data){panic("different selected physical directory extent")}
+        return int(binary.LittleEndian.Uint16(data[off:off+2]))
+    }
+    if len(data)<16||read(12)!=0xf044||read(14)!=160{panic("different exact selected physical leaf header")}
+    count:=read(14)
+    valDir:=16+2*count
+    flagsStart:=valDir+2*count
+    prefixStart:=flagsStart+count
+    revisionStart:=prefixStart+2*count
+    headerEnd:=revisionStart+8*count
+    base:=read(16)
+    if headerEnd>base||base>len(data){panic("different physical selected key area")}
+    keys:=make([][]byte,0,count)
+    var prior []byte
+    for i:=0;i<count;i++{
+        start:=read(16+2*i);end:=len(data)
+        if i+1<count{end=read(16+2*(i+1))}
+        prefix:=read(prefixStart+2*i)
+        if start<base||end<start||end>len(data)||prefix>len(prior)||i%16==0&&prefix!=0{
+            panic("different exact physical prefix/suffix extent")
+        }
+        key:=append([]byte(nil),prior[:prefix]...)
+        key=append(key,data[start:end]...)
+        if len(key)==0||i>0&&bytes.Compare(prior,key)>=0{panic("different strict actual decoded key order")}
+        keys=append(keys,key);prior=key
+    }
+    return keys
+}
+
+func RustyGopherLowerSearchDiagnostic(data []byte,emit func(string)){
+    owned:=make([]byte,len(data));copy(owned,data)
+    before:=sha256.Sum256(owned)
+    keys:=rgLowerDiagnosticKeys(owned)
+    n:=NewNodeView(owned)
+    if len(owned)==0||n.count!=160||n.rawFlags()!=0xf044||n.data==nil||len(n.data)!=cap(n.data){
+        panic("different actual selected expanded prefix leaf")
+    }
+    var roster bytes.Buffer
+    for _,key:=range keys{fmt.Fprintf(&roster,"%d:",len(key));roster.Write(key)}
+    emit(fmt.Sprintf("page count=%d flags=%04x data=%t/%d/%d/%x key-roster=%x first=%x last=%x\n",
+        n.count,n.rawFlags(),n.data==nil,len(n.data),cap(n.data),before,sha256.Sum256(roster.Bytes()),keys[0],keys[len(keys)-1]))
+    targets:=[]struct{label string;key []byte;priorIndex uint16;priorFound bool}{
+        {"nil",nil,0,false},{"empty",make([]byte,0),0,false},{"before",[]byte("alpha/0000"),0,false},
+        {"first",[]byte("alpha/0001"),0,true},{"pre-restart",[]byte("alpha/0016"),15,true},
+        {"restart",[]byte("alpha/0017"),16,true},{"interior",[]byte("alpha/0078"),77,true},
+        {"binary-miss",[]byte("alpha/0080\x00"),80,false},{"restart-2",[]byte("alpha/0081"),80,true},
+        {"near-end",[]byte("alpha/0159"),158,true},{"last",[]byte("alpha/0160"),159,true},
+        {"after",[]byte("alpha/0161"),160,false},{"other-prefix",[]byte("beta/0000"),160,false},{"high-byte",[]byte{255},160,false},
+    }
+    var priorMismatch,decodedMismatch,dataMismatch,errors int
+    for _,target:=range targets{
+        want:=sort.Search(len(keys),func(i int)bool{return bytes.Compare(keys[i],target.key)>=0})
+        wantFound:=want<len(keys)&&bytes.Equal(keys[want],target.key)
+        var prev,next []byte
+        if want>0{prev=keys[want-1]}
+        if want<len(keys){next=keys[want]}
+        // Write the actual label/independent expectation before the
+        // original method can return or panic, without buffering away
+        // the failed diagnostic row.
+        emit(fmt.Sprintf("begin %s key=%t/%d/%x prior=%d/%t decoded=%d/%t neighbors=%x/%x\n",target.label,target.key==nil,
+            len(target.key),target.key,target.priorIndex,target.priorFound,want,wantFound,prev,next))
+        idx,found,err:=n.searchLeafColumnarPrefixV2(target.key)
+        nilOK:=n.data!=nil
+        lenOK:=len(n.data)==len(owned)
+        capOK:=cap(n.data)==cap(owned)
+        hashOK:=sha256.Sum256(n.data)==before
+        byteOK:=bytes.Equal(n.data,data)
+        aliasOK:=len(n.data)>0&& &n.data[0]==&owned[0]
+        unchanged:=nilOK&&lenOK&&capOK&&hashOK&&byteOK&&aliasOK
+        priorOK:=idx==target.priorIndex&&found==target.priorFound&&err==nil
+        decodedOK:=int(idx)==want&&found==wantFound&&err==nil
+        if !priorOK{priorMismatch++};if !decodedOK{decodedMismatch++};if !unchanged{dataMismatch++};if err!=nil{errors++}
+        detail:="";if err!=nil{detail=err.Error()}
+        emit(fmt.Sprintf("actual %s index=%d found=%t error_nil=%t error=%q data_checks=%t/%t/%t/%t/%t/%t prior_match=%t decoded_match=%t cache=%t/%d/%d/%d/%d/%d/%d/%d\n",
+            target.label,idx,found,err==nil,detail,nilOK,lenOK,capOK,hashOK,byteOK,aliasOK,priorOK,decodedOK,
+            n.leafColPrefixMetaValid,n.leafColPrefixMetaCount,n.leafColPrefixValDirStart,n.leafColPrefixFlagsStart,
+            n.leafColPrefixPrefixStart,n.leafColPrefixRevisionStart,n.leafColPrefixHeaderEnd,n.leafColPrefixKeysBlobBase))
+    }
+    emit(fmt.Sprintf("summary rows=%d prior_mismatch=%d decoded_mismatch=%d data_mismatch=%d errors=%d\n",len(targets),priorMismatch,decodedMismatch,dataMismatch,errors))
+}
