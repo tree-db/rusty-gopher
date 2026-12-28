@@ -190,6 +190,39 @@ func typedIRPlainPanicComplexFmtLeaf(p *IRProgram,q *typedIRInterfacePlanner,sou
     return active
 }
 
+// The ordinary generated worker profile maps only independently authenticated
+// direct runtime.Gosched calls to an advisory OS-thread yield. That leaf has
+// no generated callback, Go defer, or recover edge. Rejoin the actual stock
+// source and concrete IR transaction; this does not admit opaque runtime
+// operations, a target-only import, or any additional unwind authority.
+func typedIRPlainPanicSchedulerLeaf(p *IRProgram,q *typedIRInterfacePlanner,source,imported *types.Package)bool{
+    if p==nil||q==nil||q.stock==nil||!q.stock.matches(p,q)||source==nil||imported==nil||
+        imported.Path()!="runtime"||imported.Name()!="runtime"||!imported.Complete()||
+        !typedIRChannelOrdinaryOwnership(p)||!q.ownsStandardImport(source,imported){return false}
+    target:=q.stock.runtimeTarget
+    if target==nil||target.program!=p||target.stock!=imported||target.profile!=p.StockProfile||
+        target.bindings==nil||target.bindings.Program!=p||target.scheduler==nil||
+        !target.ownsConcurrencyLeaf(p,source,imported){return false}
+    actual,err:=q.actualStockPackage("runtime")
+    if err!=nil||actual!=imported{return false}
+    receipt,ok:=target.owners[source]
+    if !ok||receipt.imports==0||receipt.gosched==0||target.revalidate(p,p.StockProfile)!=nil{return false}
+    active,worker:=false,false
+    for _,f:=range p.Functions{
+        if f==nil||len(f.Blocks)==0{return false}
+        for _,block:=range f.Blocks[1:]{for _,op:=range block.Instrs{
+            switch op.Op{
+            case IRGo:worker=true
+            case IRGoMethod,IRGoClosure,IRGoIndirect:return false
+            }
+            if !target.schedulerSymbol(op.Symbol){continue}
+            if target.checkSchedulerCall(f,op)!=nil{return false}
+            active=true
+        }}
+    }
+    return active&&worker
+}
+
 func typedIRPlainStringPanicScope(p *IRProgram, q *typedIRInterfacePlanner, panicOwners ...*IRFunction) error {
     return typedIRPlainStringPanicScopeWithTransaction(p,q,nil,panicOwners...)
 }
@@ -230,6 +263,7 @@ func typedIRPlainStringPanicScopeWithTransaction(p *IRProgram,q *typedIRInterfac
 			if !owners[imported] && !typedIRPlainPanicUTF8Leaf(p, q, imported) &&
 				!typedIRPlainPanicFmtLeaf(p, q, owner.Source.Type, imported) &&
                 !typedIRPlainPanicComplexFmtLeaf(p,q,owner.Source.Type,imported) &&
+                !typedIRPlainPanicSchedulerLeaf(p,q,owner.Source.Type,imported) &&
                 !typedIRPlainPanicContextFmtImport(p,q,transaction,owner.Source.Type,imported) {
 				return fmt.Errorf("builtin panic with opaque imported package %s requires the unwind owner", imported.Path())
 			}

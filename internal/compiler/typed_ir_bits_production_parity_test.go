@@ -104,7 +104,7 @@ func typedIRNumericProductionParityExactStreams(t *testing.T,module,source,expec
 // Optional, separately scoped fatal command observation. The existing
 // pinned normal-return callers retain their previous child environment,
 // source/build order, exact streams and exit-zero contract.
-type typedIRNumericFatalObservation struct{markers []string}
+type typedIRNumericFatalObservation struct{markers []string;workerLaunches int}
 
 func typedIRNumericProductionParityCheckedStreams(t *testing.T,module,source string,rows int,expectedStdout string,exactStderr *string,fatalOptions ...typedIRNumericFatalObservation){
     t.Helper()
@@ -134,7 +134,7 @@ func typedIRNumericProductionParityCheckedSource(t *testing.T,module,source stri
 func typedIRNumericProductionParityCheckedSourceMode(t *testing.T,module,source string,loadSource func(*testing.T)string,rows int,expectedStdout string,exactStderr *string,sourceFirst bool,fatalOptions ...typedIRNumericFatalObservation){
     t.Helper()
     fatal:=len(fatalOptions)==1
-    if len(fatalOptions)>1||fatal&&(exactStderr==nil||len(fatalOptions[0].markers)==0){t.Fatal("different exact fatal observation contract")}
+    if len(fatalOptions)>1||fatal&&(exactStderr==nil||len(fatalOptions[0].markers)==0||fatalOptions[0].workerLaunches<0){t.Fatal("different exact fatal observation contract")}
     expectedStatus:=0
     if fatal{expectedStatus=2}
     if runtime.GOOS!="linux"||runtime.GOARCH!="amd64"||runtime.Version()!="go1.26.3"{
@@ -248,7 +248,12 @@ func typedIRNumericProductionParityCheckedSourceMode(t *testing.T,module,source 
     if fatal{
         raw,err:=os.ReadFile(filepath.Join(generated,"src","go","main.rs"))
         if err!=nil{t.Fatal("actual fresh fatal source counterpart",err)}
-        if bytes.Count(raw,[]byte("std::process::exit(2)"))!=1{t.Fatal("different actual sole plain fatal source exit")}
+        launches:=fatalOptions[0].workerLaunches
+        if bytes.Count(raw,[]byte("std::process::exit(2)"))!=1+launches{t.Fatal("different actual sole plain fatal source exit and worker fallback roster")}
+        if launches!=0&&(bytes.Count(raw,[]byte("std::thread::spawn(move ||"))!=launches||
+            bytes.Count(raw,[]byte("})).is_err() { std::process::exit(2); }"))!=launches){
+            t.Fatal("different actual direct worker launch/fallback source roster")
+        }
         for _,marker:=range fatalOptions[0].markers{if !bytes.Contains(raw,[]byte(marker)){t.Fatal("missing actual fresh fatal source marker",marker)}}
     }
     native:=filepath.Join(root,"native")
