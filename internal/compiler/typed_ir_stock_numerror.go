@@ -98,6 +98,9 @@ type typedIRNumErrorOwner struct {
     parse,errorMethod,unwrapMethod *types.Func
     itoa *types.Func // exact ordinary direct decimal operation only
     itoaFiles *typedIRRecursiveMethodFileIndex // actual source occurrence index, only on selected uses
+    formatFloat *types.Func
+    formatFloatFiles *typedIRRecursiveMethodFileIndex
+    formatFloatFrames map[*IRFunction]*typedIRFormatFloatFrame
     rangeVar,syntaxVar *types.Var
     errorKey,unwrapKey typedIRMethodID
     box *typedIRInterfaceBox
@@ -174,6 +177,17 @@ func checkedTypedIRNumError(q *typedIRInterfacePlanner,profile *typedIRStockProf
     itoaSig,_:=o.itoa.Type().(*types.Signature)
     if itoaSig==nil||itoaSig.Recv()!=nil||typedIRParamLen(itoaSig.TypeParams())!=0||typedIRParamLen(itoaSig.RecvTypeParams())!=0{
         return nil,fmt.Errorf("different canonical stock Itoa callable owner")
+    }
+    o.formatFloat,_=stock.Scope().Lookup("FormatFloat").(*types.Func)
+    if o.formatFloat==nil||o.formatFloat.Origin()!=o.formatFloat||o.formatFloat.Pkg()!=stock||
+        !irStdSignature(typedIRStockCallableSignature(o.formatFloat.Type()),false,
+            []types.Type{types.Typ[types.Float64],types.Typ[types.Uint8],types.Typ[types.Int],types.Typ[types.Int]},
+            []types.Type{types.Typ[types.String]}){
+        return nil,fmt.Errorf("different canonical stock FormatFloat declaration")
+    }
+    floatSig,_:=o.formatFloat.Type().(*types.Signature)
+    if floatSig==nil||floatSig.Recv()!=nil||typedIRParamLen(floatSig.TypeParams())!=0||typedIRParamLen(floatSig.RecvTypeParams())!=0{
+        return nil,fmt.Errorf("different canonical stock FormatFloat callable owner")
     }
     o.rangeVar,_=stock.Scope().Lookup("ErrRange").(*types.Var)
     o.syntaxVar,_=stock.Scope().Lookup("ErrSyntax").(*types.Var)
@@ -502,7 +516,10 @@ func(s *preparedTypedIRStock) prepareNumErrors()(*typedIRNumErrorOwner,error){
                 if o.sentinel(obj)!=""{return nil,irUnsupported(i.Span,"unsupported stock strconv sentinel use")}
                 continue
             }
-            if fn==o.itoa{
+            if fn==o.formatFloat{
+                if !imported[src.Type]{return nil,irUnsupported(i.Span,"missing actual stock FormatFloat callable import")}
+                if _,err=o.checkFormatFloat(f,i);err!=nil{return nil,err}
+            }else if fn==o.itoa{
                 if !imported[src.Type]{return nil,irUnsupported(i.Span,"missing actual stock Itoa callable import")}
                 if err=o.checkItoa(f,i);err!=nil{return nil,err}
             }else if fn==o.parse{
@@ -528,7 +545,7 @@ func(s *preparedTypedIRStock) prepareNumErrors()(*typedIRNumErrorOwner,error){
             // Direct ParseUint still requires the caller's own import.
             // Only a checked sampled concrete method may instead have
             // its actual declaring source factory result import edge.
-            if fn==o.parse||fn==o.itoa{return nil,irUnsupported(i.Span,"missing actual stock strconv callable import")}
+            if fn==o.parse||fn==o.itoa||fn==o.formatFloat{return nil,irUnsupported(i.Span,"missing actual stock strconv callable import")}
             auth,err:=prepareTypedIRFactoryMethodAuthorization(s,f,i,o.record.Obj())
             if err!=nil{return nil,err}
             key:=typedIRFactoryMethodKey{fn:f,result:i.Results[0]}
@@ -616,6 +633,12 @@ func(e irRustEmitter) numErrorInstruction(i IRInstr)(string,bool,error){
     if fn==nil{return "",false,nil}
     src:=e.p.SourcePackage(e.fn.Package)
     if src==nil||src.Type==nil{return "",true,irUnsupported(i.Span,"missing final prepared NumError callable source")}
+    if fn==o.formatFloat{
+        if !o.owns(e.p,src.Type,o.stock){return "",true,irUnsupported(i.Span,"missing final prepared stock FormatFloat owner")}
+        mode,err:=o.checkFormatFloat(e.fn,i);if err!=nil{return "",true,err}
+        if len(i.Results)==0{return fmt.Sprintf("let _ = %s;",e.value(i.Inputs[0])),true,nil}
+        return fmt.Sprintf("%s = crate::go_fmt_scalar::format_stock_shortest_float(%s, %du8, %du8);",e.value(i.Results[0]),e.value(i.Inputs[0]),mode.verb,mode.bits),true,nil
+    }
     if fn==o.itoa{
         if !o.owns(e.p,src.Type,o.stock){return "",true,irUnsupported(i.Span,"missing final prepared stock Itoa owner")}
         if err=o.checkItoa(e.fn,i);err!=nil{return "",true,err}
