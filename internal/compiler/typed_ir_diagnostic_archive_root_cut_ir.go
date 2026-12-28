@@ -39,6 +39,7 @@ type typedIRArchiveFocusRootCutPlan struct{
     alias *typedIRArchiveRootCutAlias
     readIndexes map[*ast.IndexExpr]bool
     errorReads map[*ast.SelectorExpr]typedIRArchiveRootCutErrorSource
+    sameOwnerErrors map[*ast.Ident]typedIRArchiveRootCutErrorSource // direct returned canonical error, structural only
     descriptor *typedIRArchiveRootDescriptorSource // explicit operation-checked no-cut descriptor only
 }
 
@@ -101,7 +102,7 @@ func typedIRArchiveFocusRootCutSource(l *typedIRLoader,entries map[string]*typed
     sig,owner,e:=typedIRArchiveFocusLocalSignature(root)
     if e!=nil||sig==nil||owner==nil||sig.Recv()==nil||sig.Variadic(){return fail("ordinary checked pointer receiver")}
     plan:=&typedIRArchiveFocusRootCutPlan{root:root,focus:focus,targets:map[*types.Func]*typedIRArchiveFocusDecl{},calls:map[*ast.CallExpr]typedIRArchiveRootCutCall{},fields:map[*ast.SelectorExpr]typedIRArchiveRootCutField{},
-        readIndexes:map[*ast.IndexExpr]bool{},errorReads:map[*ast.SelectorExpr]typedIRArchiveRootCutErrorSource{}}
+        readIndexes:map[*ast.IndexExpr]bool{},errorReads:map[*ast.SelectorExpr]typedIRArchiveRootCutErrorSource{},sameOwnerErrors:map[*ast.Ident]typedIRArchiveRootCutErrorSource{}}
     if len(cutRefs)==0{
         source,e:=typedIRArchiveRootDescriptorSourcePlan(l,root,focus,sig,owner,plan,budget)
         if e!=nil{return nil,e}
@@ -264,6 +265,11 @@ func typedIRArchiveFocusRootCutSource(l *typedIRLoader,entries map[string]*typed
         }
         id,ok:=n.(*ast.Ident);if !ok||id.Name=="_"||info.Defs[id]!=nil{return true}
         obj:=info.Uses[id]
+        if v,ok:=obj.(*types.Var);ok&&v.Pkg()==root.owner.Type&&v.Parent()==root.owner.Type.Scope()&&!locals[v]&&fieldNames[id]!=v&&errorNames[id]!=v{
+            read,e:=typedIRArchiveRootCutErrorSourceFor(l,entries,physical,root,id,parents,budget,errorDeclarations)
+            if e!=nil{problem=e.Error();return false}
+            plan.sameOwnerErrors[id]=read;errorNames[id]=v
+        }
         switch v:=obj.(type){
         case *types.Var:
             if v==sig.Recv()&&!receiverUses[id]{problem="unproved root receiver value escape"}else if plan.alias!=nil&&v==plan.alias.local&&!aliasUses[id]{problem="unproved root local alias escape"}else if !locals[v]&&fieldNames[id]!=v&&errorNames[id]!=v{problem="unproved root nonlocal variable"}
@@ -551,6 +557,7 @@ func(s *typedIRArchiveFocusRootCutPlan) verifiedIR(p *IRProgram,b *typedIRInstan
     sourceErrors:=map[IRSpan]typedIRArchiveRootCutErrorSource{}
     for x:=range s.readIndexes{sp:=p.SpanNode(x);if sourceIndexes[sp]!=nil{return fail("duplicate actual read index source")};sourceIndexes[sp]=x}
     for x,row:=range s.errorReads{sp:=p.SpanNode(x);if sourceErrors[sp].object!=nil{return fail("duplicate actual imported error source")};sourceErrors[sp]=row}
+    for x,row:=range s.sameOwnerErrors{sp:=p.SpanNode(x);if sourceErrors[sp].object!=nil||row.object==nil||row.object.Pkg()!=s.root.owner.Type{return fail("different actual same-owner error source")};sourceErrors[sp]=row}
     readPlaces:=map[IRPlaceID]*ast.IndexExpr{}
     errorPlaces:=map[IRPlaceID]typedIRArchiveRootCutErrorSource{}
     seenReads:=map[IRSpan]bool{}
@@ -562,7 +569,11 @@ func(s *typedIRArchiveFocusRootCutPlan) verifiedIR(p *IRProgram,b *typedIRInstan
             symbol:=p.Symbols[pl.Symbol]
             if symbol.Global||symbol.External{
                 read,ok:=sourceErrors[pl.Span]
-                if !ok||seenErrors[pl.Span]||symbol.Object!=read.object||symbol.Kind!=IRSymbolVar||!symbol.Global||!symbol.External||symbol.Package!=0||
+                if !ok||read.object==nil{return fail("unproved root nonlocal storage")}
+                sameOwner:=read.object.Pkg()==s.root.owner.Type
+                ownerShape:=symbol.External&&symbol.Package==0
+                if sameOwner{ownerShape=!symbol.External&&symbol.Package==p.packageIDs[s.root.owner.Type]&&symbol.Package==f.Package&&p.symbolIDs[read.object]==pl.Symbol}
+                if seenErrors[pl.Span]||symbol.Object!=read.object||symbol.Kind!=IRSymbolVar||!symbol.Global||!ownerShape||
                     !same(pl.Type,read.object.Type())||pl.Type!=symbol.Type||pl.Parent!=0||pl.Base!=0||pl.Index!=0||len(pl.Field)!=0{return fail("unproved root nonlocal storage")}
                 seenErrors[pl.Span]=true;errorPlaces[pl.ID]=read
             }

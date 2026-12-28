@@ -36,8 +36,17 @@ func(c *Cursor) Probe(i int)(byte,error){
 }
 func Value(){var c Cursor; _,_=c.Probe(0)}
 `
+    local:=strings.Replace(middle,`import "example.test/base"`,`import ("example.test/base"; "errors")
+var ErrLocal = errors.New("local")
+func Keep()error{return base.ErrBroken}`,1)
+    local=strings.Replace(local,"return 0,base.ErrBroken","return 0,ErrLocal",1)
     for _,row:=range []struct{name,base,middle string;qualified,fragment bool}{
         {"source",base,middle,true,false},
+        {"same-owner-source",base,local,true,false},
+        {"same-owner-fragment-refused",base,local,true,true},
+        {"same-owner-write",base,strings.Replace(local,"if i<0{return","if i<0{ErrLocal=nil;return",1),false,false},
+        {"same-owner-assignment",base,strings.Replace(local,"return 0,ErrLocal","e:=ErrLocal;return 0,e",1),false,false},
+        {"same-owner-unproved-initializer",base,strings.Replace(local,`var ErrLocal = errors.New("local")`,`func makeLocal()error{return errors.New("local")};var ErrLocal=makeLocal()`,1),false,false},
         {"fragment-refused",base,middle,true,true},
         {"element-write",base,strings.Replace(middle,"v:=data[c.offset+i]","data[c.offset+i]=7;v:=data[c.offset+i]",1),false,false},
         {"error-assignment",base,strings.Replace(middle,"return 0,base.ErrBroken","e:=base.ErrBroken;return 0,e",1),false,false},
@@ -89,8 +98,10 @@ func Value(){var c Cursor; _,_=c.Probe(0)}
                 len(ir.InstructionRows)!=ir.Instructions||len(ir.PlaceRows)!=ir.Places||len(ir.ValueRows)!=ir.Values{
                 t.Fatalf("different actual physical direct read roster: %+v",ir)}
             read,errRead:=ir.ReadIndexes[0],ir.ErrorReads[0]
+            pkg,name:="example.test/base","ErrBroken"
+            if strings.HasPrefix(row.name,"same-owner-"){pkg,name="example.test/middle","ErrLocal"}
             if read.Base==0||read.Index==0||read.Place==0||read.Value==0||errRead.Symbol==0||errRead.Place==0||errRead.Value==0||
-                errRead.Declaration.Package!="example.test/base"||errRead.Declaration.Name!="ErrBroken"||errRead.Declaration.Type!="error"||
+                errRead.Declaration.Package!=pkg||errRead.Declaration.Name!=name||errRead.Declaration.Type!="error"||
                 errRead.Declaration.DeclarationSHA256==""{t.Fatal("different actual source-bound direct read receipts")}
             if row.fragment{
                 if ir.Fragment==nil||ir.Fragment.Status!="refused"||!strings.Contains(ir.Fragment.Failure,"private structural IR only"){
@@ -178,24 +189,30 @@ func main(){probe([]byte{1,2},0,0)}
 func TestTypedIRArchiveRootCutReturnedReadIdentity(t *testing.T){
     const source=`package main
 type Carrier struct { Err error }
+var sentinel error
 func named(c *Carrier)(left error,right error){return nil,c.Err}
 func unnamed(c *Carrier)(error,error){return nil,c.Err}
-func main(){var c Carrier;_,_=named(&c);_,_=unnamed(&c)}
+func namedSentinel()(left error,right error){return nil,sentinel}
+func unnamedSentinel()(error,error){return nil,sentinel}
+func main(){var c Carrier;_,_=named(&c);_,_=unnamed(&c);_,_=namedSentinel();_,_=unnamedSentinel()}
 `
     p:=diagnosticCheckedCommand(t,source)
     b,e:=prepareTypedIRReachableFunctions(p);if e!=nil{t.Fatal(e)}
     if e=lowerTypedIRInstances(p,b);e!=nil{t.Fatal(e)}
     if e=verifyTypedIR(p);e!=nil{t.Fatal(e)}
-    for _,label:=range []string{"named","unnamed"}{t.Run(label,func(t *testing.T){
+    for _,label:=range []string{"named","unnamed","namedSentinel","unnamedSentinel"}{t.Run(label,func(t *testing.T){
         var f *IRFunction
         for _,candidate:=range p.Functions{if p.Symbols[candidate.Symbol].Name==label{if f!=nil{t.Fatal("duplicate actual root")};f=candidate}}
         if f==nil||f.Decl==nil||f.Body==nil{t.Fatal("missing actual ordinary frame")}
         info:=p.SourcePackage(f.Package).Info
         checked,ok:=info.Defs[f.Decl.Name].(*types.Func);if !ok{t.Fatal("missing checked actual original signature")}
         sig:=checked.Type().(*types.Signature)
-        var expr *ast.SelectorExpr
+        var expr ast.Expr
         ast.Inspect(f.Body,func(node ast.Node)bool{
             if x,ok:=node.(*ast.SelectorExpr);ok{if expr!=nil{t.Fatal("duplicate actual read source")};expr=x}
+            if x,ok:=node.(*ast.Ident);ok&&strings.HasSuffix(label,"Sentinel"){
+                if obj,ok:=info.Uses[x].(*types.Var);ok&&obj.Name()=="sentinel"&&obj.Pkg()!=nil&&obj.Parent()==obj.Pkg().Scope(){if expr!=nil{t.Fatal("duplicate actual same-owner read source")};expr=x}
+            }
             return true
         })
         if expr==nil{t.Fatal("missing actual ordinary selector return")}
@@ -209,7 +226,7 @@ func main(){var c Carrier;_,_=named(&c);_,_=unnamed(&c)}
         if block==nil||block.Term.Kind!=IRReturn||value==0{t.Fatal("missing actual direct return producer")}
         var left,right *IRValueID
         var rightPlace IRPlaceID
-        if label=="named"{
+        if strings.HasPrefix(label,"named"){
             if !block.Term.UseResultSlots||len(block.Term.Inputs)!=0||len(f.Results)!=2{t.Fatal("different actual named result shape")}
             for j:=range block.Instrs{op:=&block.Instrs[j];if op.Op!=IRStore||len(op.Places)!=1||len(op.Inputs)!=1{continue}
                 pl:=f.Places[op.Places[0]]
@@ -234,7 +251,7 @@ func main(){var c Carrier;_,_=named(&c);_,_=unnamed(&c)}
         }
         mutate(right,*left) // the original read remains physically present, but is no longer returned
         mutate(left,value) // duplicate same-typed read use, original return still consumes it
-        if label=="named"{
+        if strings.HasPrefix(label,"named"){
             if rightPlace==0{t.Fatal("missing actual returned named slot")}
             // Keep the actual read and its unique original authenticated
             // store. A later same-typed overwrite with a different source

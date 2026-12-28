@@ -23,7 +23,7 @@ type typedIRArchiveRootCutErrorDeclaration struct{
     Type string `json:"go_type"`
 }
 type typedIRArchiveRootCutErrorSource struct{
-    expr *ast.SelectorExpr
+    expr ast.Expr
     object *types.Var
     declaration typedIRArchiveRootCutErrorDeclaration
 }
@@ -93,25 +93,34 @@ func typedIRArchiveRootCutReadIndexSource(info *types.Info,expr *ast.IndexExpr,p
     return ok&&elem.Info()&(types.IsInteger|types.IsBoolean)!=0&&elem.Info()&types.IsUntyped==0
 }
 
-// Bind the exact selected imported package's checked error-typed
+// Bind the exact selected package's checked error-typed
 // variable to its actual original declaration bytes. The initializer
 // is a checked direct standard errors.New literal, but no startup,
 // immutability, error identity or factory implementation is asserted.
 func typedIRArchiveRootCutErrorSourceFor(l *typedIRLoader,entries map[string]*typedIRArchiveDiagnosticSourcePackage,
     physical map[string]map[*ast.File]typedIRArchiveDiagnosticPhysicalFile,root *typedIRArchiveFocusDecl,
-    expr *ast.SelectorExpr,parents map[ast.Node]ast.Node,budget *typedIRArchiveFocusBudget,cached map[*types.Var]typedIRArchiveRootCutErrorDeclaration)(typedIRArchiveRootCutErrorSource,error){
-    fail:=func()(typedIRArchiveRootCutErrorSource,error){return typedIRArchiveRootCutErrorSource{},fmt.Errorf("unproved direct imported error read source")}
+    expr ast.Expr,parents map[ast.Node]ast.Node,budget *typedIRArchiveFocusBudget,cached map[*types.Var]typedIRArchiveRootCutErrorDeclaration)(typedIRArchiveRootCutErrorSource,error){
+    fail:=func()(typedIRArchiveRootCutErrorSource,error){return typedIRArchiveRootCutErrorSource{},fmt.Errorf("unproved direct package error read source")}
     if l==nil||l.c==nil||root==nil||root.owner==nil||root.owner.Info==nil||budget==nil||expr==nil||
-        root.owner.Info.Selections[expr]!=nil||!typedIRArchiveRootCutDirectReadSource(expr,parents,true){return fail()}
+        !typedIRArchiveRootCutDirectReadSource(expr,parents,true){return fail()}
     info:=root.owner.Info
-    obj,ok:=info.Uses[expr.Sel].(*types.Var)
-    pkgIdent,ok2:=ast.Unparen(expr.X).(*ast.Ident)
-    if !ok||!ok2||obj==nil||obj.Pkg()==nil||obj.Pkg()==root.owner.Type||
-        obj.Parent()!=obj.Pkg().Scope()||obj.Pkg().Scope().Lookup(obj.Name())!=obj||obj.IsField(){return fail()}
-    pkgName,ok:=info.Uses[pkgIdent].(*types.PkgName)
+    var obj *types.Var
+    switch n:=expr.(type){
+    case *ast.SelectorExpr:
+        if info.Selections[n]!=nil{return fail()}
+        obj,_=info.Uses[n.Sel].(*types.Var)
+        pkgIdent,ok:=ast.Unparen(n.X).(*ast.Ident)
+        if !ok||obj==nil||obj.Pkg()==nil||obj.Pkg()==root.owner.Type{return fail()}
+        pkgName,ok:=info.Uses[pkgIdent].(*types.PkgName)
+        if !ok||pkgName==nil||pkgName.Imported()!=obj.Pkg(){return fail()}
+    case *ast.Ident:
+        obj,_=info.Uses[n].(*types.Var)
+        if obj==nil||obj.Pkg()!=root.owner.Type{return fail()}
+    default:return fail()
+    }
     errorName:=types.Universe.Lookup("error")
-    if !ok||pkgName==nil||pkgName.Imported()!=obj.Pkg()||errorName==nil||!types.Identical(obj.Type(),errorName.Type())||
-        !types.Identical(info.TypeOf(expr),obj.Type()){return fail()}
+    if obj.Pkg()==nil||obj.Parent()!=obj.Pkg().Scope()||obj.Pkg().Scope().Lookup(obj.Name())!=obj||obj.IsField()||
+        errorName==nil||!types.Identical(obj.Type(),errorName.Type())||!types.Identical(info.TypeOf(expr),obj.Type()){return fail()}
     if prior,ok:=cached[obj];ok{return typedIRArchiveRootCutErrorSource{expr,obj,prior},nil}
     path:=obj.Pkg().Path();owner:=l.c.pkgs[path];entry:=entries[path]
     if owner==nil||owner.Type!=obj.Pkg()||owner.Info==nil||owner.State!=2||entry==nil||entry.Status!="source_typechecked"{return fail()}
