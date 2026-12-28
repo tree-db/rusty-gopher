@@ -295,3 +295,99 @@ func main(){
     const expected="0:9|\"fir\"\n1:-4|\"ash\"\n0:9|\"fir\"\n1:-4|\"ash\"\n"
     typedIRNumericProductionParityExactStreams(t,"example.test/recursive-range-counted-break",source,expected,"")
 }
+
+// The outer counted initializer itself may never be reentered from
+// a physical continuation. The checked outer post still revisits its
+// condition and legally starts a new inner range.
+func TestTypedIRFmtRangeOuterInitializerCannotResetActual(t *testing.T){
+    typedIRErrorsJoinRequireOrdinaryProfile(t,false)
+    const source=`package main
+import "fmt"
+type Row struct{ A,B any }
+var catalog=[]Row{{41,"cedar"},{-3,"pine"}}
+func main(){
+  stop:=false
+  if stop{return}
+  for turn:=0;turn<3;turn++{
+    for index,row:=range catalog{
+      fmt.Printf("%d:%v|%q\n",index,row.A,row.B)
+    }
+  }
+}
+`
+    p:=readableStraightActualSource(t,source)
+    q,stock,e:=typedIRErrorsJoinPrepareOrdinary(p)
+    if e!=nil||q==nil||stock==nil||!stock.matches(p,q)||verifyTypedIR(p)!=nil{t.Fatal("actual counted outer initializer source",e)}
+    if e=emitTypedIR(p,q);e!=nil{t.Fatal("actual counted initializer source refused",e)}
+    f:=readableStraightActualFunction(t,p,"main")
+    var outer *ast.ForStmt
+    for _,s:=range f.Body.List{if x,ok:=s.(*ast.ForStmt);ok{
+        if outer!=nil{t.Fatal("different unique source outer count")};outer=x
+    }}
+    if outer==nil||outer.Body==nil||len(outer.Body.List)!=1{t.Fatal("missing actual outer source")}
+    loop,ok:=outer.Body.List[0].(*ast.RangeStmt)
+    if !ok{t.Fatal("different actual source range")}
+    var header,outerDone,outerEntry,innerInit,innerStep IRBlockID
+    var field IRValueID
+    span:=p.SpanNode(outer)
+    for _,b:=range f.Blocks[1:]{
+        if b.Term.Kind==IRBranch&&b.Term.Span==span{
+            if header!=0||len(b.Term.Targets)!=2{t.Fatal("different actual outer condition")}
+            header,outerDone=b.ID,b.Term.Targets[1]
+        }
+        for _,op:=range b.Instrs{
+            if op.Op==IRRangeInit&&op.Span==p.SpanNode(loop){
+                if innerInit!=0{t.Fatal("different actual inner init")};innerInit=b.ID
+            }
+            if op.Op==IRRangeNext&&op.Span==p.SpanNode(loop){
+                if innerStep!=0{t.Fatal("different actual inner step")};innerStep=b.ID
+            }
+            if op.Op==IRLoad&&len(op.Places)==1&&len(op.Results)==1{
+                place:=f.Places[op.Places[0]]
+                if place.Kind==IRPlaceField&&len(place.Field)==1&&place.Field[0]==0{
+                    if field!=0{t.Fatal("duplicate selected field")};field=op.Results[0]
+                }
+            }
+        }
+    }
+    if header==0||outerDone==0||innerInit==0||innerStep==0||field==0||
+        f.Blocks[header].Term.Targets[0]!=innerInit||f.Blocks[innerStep].Term.Kind!=IRBranch||
+        len(f.Blocks[innerStep].Term.Targets)!=2{t.Fatal("different exact source loop geometry")}
+    innerDone:=f.Blocks[innerStep].Term.Targets[1]
+    if f.Blocks[innerDone].Term.Kind!=IRJump||len(f.Blocks[innerDone].Term.Targets)!=1{t.Fatal("different actual inner completion")}
+    post:=f.Blocks[innerDone].Term.Targets[0]
+    for _,b:=range f.Blocks[1:]{
+        if b.ID!=post&&b.Term.Kind==IRJump&&b.Term.Span==span&&len(b.Term.Targets)==1&&b.Term.Targets[0]==header{
+            if outerEntry!=0{t.Fatal("different actual unique outer initializer")};outerEntry=b.ID
+        }
+    }
+    if outerEntry==0||outerEntry==f.Entry||post==0||f.Blocks[post].Term.Kind!=IRJump||len(f.Blocks[post].Term.Targets)!=1||f.Blocks[post].Term.Targets[0]!=header{
+        t.Fatal("different actual entry and post distinction")
+    }
+    proof,e:=q.nativeFmtDomainCensus(f);if e!=nil{t.Fatal(e)}
+    proof.plan=&typedIRStdCallPlan{kind:typedIRStdPrintf}
+    check:=func()error{return proof.immutableRangeInterfaceField(field,proof.defs[field])}
+    if e=check();e!=nil{t.Fatal("actual outer post/header cycles refused",e)}
+    old:=f.Blocks[outerDone].Term
+    if old.Kind!=IRReturn||len(old.Inputs)!=0||len(old.Targets)!=0{t.Fatal("different actual outer false continuation")}
+    changed:=old
+    changed.Kind=IRJump
+    changed.UseResultSlots=false
+    for _,row:=range []struct{label string;target IRBlockID}{
+        {"initializer reset",outerEntry},
+        {"post after outer false exit",post},
+    }{
+        changed.Targets=[]IRBlockID{row.target}
+        f.Blocks[outerDone].Term=changed
+        ordinary:=verifyTypedIR(p)
+        refused:=check()
+        f.Blocks[outerDone].Term=old
+        if ordinary!=nil||refused==nil||!strings.Contains(refused.Error(),"initializer lies on an unproved enclosing cycle"){
+            t.Fatalf("different actual verifier-valid outer %s: ordinary=%v private=%v",row.label,ordinary,refused)
+        }
+        if e=verifyTypedIR(p);e!=nil{t.Fatal("restored actual ordinary frame",e)}
+        if e=check();e!=nil{t.Fatal("restored exact outer source proof",e)}
+    }
+    const expected="0:41|\"cedar\"\n1:-3|\"pine\"\n0:41|\"cedar\"\n1:-3|\"pine\"\n0:41|\"cedar\"\n1:-3|\"pine\"\n"
+    typedIRNumericProductionParityExactStreams(t,"example.test/range-outer-no-reset",source,expected,"")
+}

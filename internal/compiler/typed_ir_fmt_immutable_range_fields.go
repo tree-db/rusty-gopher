@@ -493,12 +493,30 @@ func typedIRFmtRangeCountedOuterReentry(p *IRProgram,f *IRFunction,info *types.I
     for _,b:=range f.Blocks[1:]{if all[b.ID]{
         for j,to:=range b.Term.Targets{
             if to==init&&(b.ID!=header||j!=0){return false}
+            // The exact counted body is the one checked range.
+            // Only its checked completion can reach the outer post.
+            // In particular the outer false continuation must not
+            // re-enter the counter increment after the loop has exited.
+            if to==outerPost&&(b.ID!=done||j!=0){return false}
             if to==header&&b.ID!=outerPost{
                 if outerEntry!=0||!jump(b.ID,header)||roles[b.ID]{return false};outerEntry=b.ID
             }
         }
     }}
     if !valid(outerEntry){return false}
+    // The source outer initializer is executed once, before the counted
+    // header. The outer post may revisit the header, but no continuation
+    // reachable from the actual initializer may revisit the initializer.
+    // In particular, this census crosses the inner exits and the outer
+    // false edge; stopping at the inner done block misses a reset there.
+    visited:=map[IRBlockID]bool{}
+    pending:=append([]IRBlockID(nil),f.Blocks[outerEntry].Term.Targets...)
+    for len(pending)>0{
+        id:=pending[len(pending)-1];pending=pending[:len(pending)-1]
+        if id==outerEntry||!valid(id){return false}
+        if visited[id]{continue};visited[id]=true
+        pending=append(pending,f.Blocks[id].Term.Targets...)
+    }
     defs:=typedIRFmtRangeDefs(f);if defs==nil{return false}
     valueType:=func(id IRValueID,want types.Type)bool{
         if id==0||int(id)>=len(f.Values){return false};t:=f.Values[id].Type
