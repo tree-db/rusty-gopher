@@ -1,0 +1,151 @@
+name: First Go-free generated lower search Rust D/R against retained actual native diagnostic
+on:
+  pull_request:
+    paths:
+      - 'scripts/verify/qualify-original-node-lower-retained-native-rust.py'
+      - 'testdata/typed_ir/treedb_original_node_lower_retained_native_rust/rust_lower_adapter.template.rs'
+      - '.github/workflows/treedb-original-node-lower-retained-native-rust.yml'
+permissions:
+  contents: read
+  actions: read
+jobs:
+  checked_live:
+    name: First generated lower and metadata Rust D/R, exact retained actual native diagnostic
+    if: ${{ github.head_ref == 'coverage/m-original-node-lower-retained-native-rust' && github.base_ref == 'frozen/m-original-node-lower-retained-native-rust-284dbb35' && github.event.pull_request.head.repo.full_name == github.repository }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          persist-credentials: false
+          fetch-depth: 2
+      - name: Authenticate exact frozen candidate and new bounded live fixture
+        shell: bash
+        env:
+          EVENT_HEAD: ${{ github.event.pull_request.head.sha }}
+          EVENT_BASE: ${{ github.event.pull_request.base.sha }}
+        run: |
+          set -euo pipefail
+          test "$EVENT_BASE" = 284dbb353dc60f36037135dc9f814daef0856535
+          test "$(git --no-replace-objects rev-parse HEAD)" = "$GITHUB_SHA"
+          test "$(git --no-replace-objects rev-parse HEAD^1)" = "$EVENT_BASE"
+          test "$(git --no-replace-objects rev-parse HEAD^2)" = "$EVENT_HEAD"
+          test "$(git --no-replace-objects rev-parse "$EVENT_BASE^{tree}")" = 18fd0669cc3a0b6b8466dd3b509a5396c4879533
+          test "$(git --no-replace-objects rev-parse 'HEAD^{tree}')" = "$(git --no-replace-objects rev-parse "$EVENT_HEAD^{tree}")"
+          expected="$(printf '%s\n' \
+            'scripts/verify/qualify-original-node-lower-retained-native-rust.py' \
+            'testdata/typed_ir/treedb_original_node_lower_retained_native_rust/rust_lower_adapter.template.rs' \
+            '.github/workflows/treedb-original-node-lower-retained-native-rust.yml' | LC_ALL=C sort)"
+          test "$(git diff --name-only --no-renames "$EVENT_BASE" "$EVENT_HEAD" | LC_ALL=C sort)" = "$expected"
+          test -z "$(git status --porcelain --untracked-files=all)"
+          printf '%s\n' "$expected" | while IFS= read -r path; do
+            test "$(git hash-object -- "$path")" = "$(git --no-replace-objects rev-parse "$EVENT_HEAD:$path")"
+          done
+      - uses: ./.github/actions/toolchain
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          repository: tree-db/treedb
+          ref: 2981ed978647a4c197912596e2581eec663cd9fd
+          path: .ci-inputs/original-iterator-compare-composed
+          persist-credentials: false
+          fetch-depth: 1
+          submodules: false
+          lfs: false
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          repository: tree-db/rusty-gopher
+          ref: 2665430029b0bdb6e25b94d60fe57fb61512b2f2
+          path: .ci-inputs/fifth-qualified-helpers
+          persist-credentials: false
+          fetch-depth: 1
+          submodules: false
+          lfs: false
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          repository: tree-db/rusty-gopher
+          ref: '6a7ca30d844c16b0f26f26939c876f06e2eb4821'
+          path: .ci-inputs/qualified-leaf-compare-retained-helper
+          persist-credentials: false
+          fetch-depth: 1
+          submodules: false
+          lfs: false
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          repository: tree-db/rusty-gopher
+          ref: '5649b970952f0e5d37ec41d40d4934d6bfed0693'
+          path: .ci-inputs/qualified-lower-source-custody
+          persist-credentials: false
+          fetch-depth: 1
+          submodules: false
+          lfs: false
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          repository: minio/minlz-rs
+          ref: 46b55a4e86b79c6a11a69af23345277524996004
+          path: .ci-inputs/original-iterator-next-minlz
+          persist-credentials: false
+          fetch-depth: 1
+          submodules: false
+          lfs: false
+      - name: Acquire exact frozen original DB and already measured source/runtime receipts
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          acquire() {
+            local id="$1" bytes="$2" hash="$3" archive="$4"
+            test ! -e "$archive"
+            curl --fail --location --silent --show-error --max-time 120 --max-redirs 4 --max-filesize "$bytes" --proto '=https' --proto-redir '=https' \
+              -H "Authorization: Bearer $GH_TOKEN" \
+              "https://api.github.com/repos/tree-db/rusty-gopher/actions/artifacts/$id/zip" -o "$archive"
+            test "$(wc -c < "$archive")" = "$bytes"
+            printf '%s  %s\n' "$hash" "$archive" | sha256sum --check --strict
+          }
+          acquire 17790590179 23347868 90b15a64a47f676f4ae3be940fef336cb9b2964acbdbce39c5e725b89998a9c6 "$RUNNER_TEMP/lower-writer.zip"
+          acquire 18015171318 311328 0757558e5926af50dcb5b1bf2bc6623f4e76ea3ee2055483d94d865980f9f6f8 "$RUNNER_TEMP/lower-source.zip"
+          acquire 18011524938 297801 e04cbdcf22ef2a7d37ced31a4e783633d8d583c05d8b3c32753da4fd9a6153f5 "$RUNNER_TEMP/metadata-source.zip"
+          acquire 18018741143 85907 28933f9e40f5224105fbfd12beaeb6e2ec8844021552bbe47b24a334b306a69a "$RUNNER_TEMP/metadata-runtime.zip"
+          acquire 18016663639 281318 1c743da42e5579af387d1d2820f8b63d9f9314265c7479063a7d02599001f5fb "$RUNNER_TEMP/leaf-compare-source.zip"
+          acquire 18020046861 110537 24bb21f20f23c4b50a349277d8017a5bb556442fdfd6120ff1b2480613005db8 "$RUNNER_TEMP/lower-native-diagnostic.zip"
+      - name: First Go-free Rust lower and metadata against exact retained actual original native diagnostic
+        shell: bash
+        run: |
+          set -euo pipefail
+          export RG_LOWER_FIFTH_HELPERS="$(realpath .ci-inputs/fifth-qualified-helpers)"
+          export RG_LOWER_COMPARE_HELPERS="$(realpath .ci-inputs/qualified-leaf-compare-retained-helper)"
+          test "$(git -C "$RG_LOWER_FIFTH_HELPERS" rev-parse HEAD)" = 2665430029b0bdb6e25b94d60fe57fb61512b2f2
+          test "$(git -C "$RG_LOWER_COMPARE_HELPERS" rev-parse HEAD)" = 6a7ca30d844c16b0f26f26939c876f06e2eb4821
+          python3 -IB scripts/verify/qualify-original-node-lower-retained-native-rust.py \
+            --repo "$(realpath .)" \
+            --original "$(realpath .ci-inputs/original-iterator-compare-composed)" \
+            --minlz "$(realpath .ci-inputs/original-iterator-next-minlz)" \
+            --writer "$RUNNER_TEMP/lower-writer.zip" \
+            --lower-archive "$RUNNER_TEMP/lower-source.zip" \
+            --metadata-source-archive "$RUNNER_TEMP/metadata-source.zip" \
+            --metadata-runtime-archive "$RUNNER_TEMP/metadata-runtime.zip" \
+            --compare-archive "$RUNNER_TEMP/leaf-compare-source.zip" \
+            --lower-pure "$(realpath .ci-inputs/qualified-lower-source-custody)" \
+            --native-diagnostic-archive "$RUNNER_TEMP/lower-native-diagnostic.zip" \
+            --work "$RUNNER_TEMP/lower-retained-native-rust-work"
+          test -f "$RUNNER_TEMP/lower-retained-native-rust-work/proof/RESULT.json"
+      - name: Retain first Rust source, ABI and exact retained native comparison proof only
+        if: always()
+        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f
+        with:
+          name: original-node-lower-retained-native-rust
+          retention-days: 14
+          if-no-files-found: warn
+          path: |
+            ${{ runner.temp }}/lower-retained-native-rust-work/proof/**/*.json
+            ${{ runner.temp }}/lower-retained-native-rust-work/proof/*.stdout
+            ${{ runner.temp }}/lower-retained-native-rust-work/proof/*.stderr
+            ${{ runner.temp }}/lower-retained-native-rust-work/proof/*.d
+            ${{ runner.temp }}/lower-retained-native-rust-work/proof/fresh-Cargo.lock
+            ${{ runner.temp }}/lower-retained-native-rust-work/proof/actual-Cargo.toml
+            ${{ runner.temp }}/lower-retained-native-rust-work/rust-live/src/root.rs
+            ${{ runner.temp }}/lower-retained-native-rust-work/rust-live/src/go_memory_types.rs
+            ${{ runner.temp }}/lower-retained-native-rust-work/rust-live/src/go_root_cut_abi.rs
+            ${{ runner.temp }}/lower-retained-native-rust-work/rust-live/src/metadata_root.rs
+            ${{ runner.temp }}/lower-retained-native-rust-work/rust-live/src/metadata_cut_abi.rs
+            ${{ runner.temp }}/lower-retained-native-rust-work/rust-live/src/lower_adapter.rs
