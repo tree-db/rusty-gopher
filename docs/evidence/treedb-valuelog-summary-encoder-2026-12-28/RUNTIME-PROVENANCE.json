@@ -1,0 +1,93 @@
+{
+  "schema": "rusty-gopher-original-encoder-runtime-evidence/v1",
+  "generated_source": {
+    "pull_request": 1978,
+    "commit": "88a0df424ca0d4322767e0f00c505d7674c87cb5",
+    "relative_path": "docs/evidence/treedb-valuelog-summary-encoder-2026-12-28",
+    "scope": "exact 10 public generated source assets plus prior retained-source provenance"
+  },
+  "scope": "One fresh isolated pinned original Go encoder on exact retained original expanded leaf pages; unchanged generated Rust root/closure with bounded caller-owned traversal and checksum cuts, not original writer or application. Compact decode fail-closed and not exercised.",
+  "qualification": {
+    "pull_request": 1990,
+    "commit": "43c676429994a953bab7f89a263c536d1a90023f",
+    "dedicated_job": 161418472354,
+    "result_sha256": "827030defaf7f987ab54c5cf25f90d6099c8741707bffde768b2cd0d06366ab7",
+    "artifact": {
+      "id": 18010913529,
+      "bytes": 17218,
+      "sha256": "57f3af14053885e4c3156854f64f234b8401a75c621c0f12e98061857dcd49b1"
+    },
+    "normal_checks": {
+      "applicable": 5,
+      "all_success": true,
+      "first_party_go_roots": 1119,
+      "skipped": 0,
+      "go_job": 161418472868,
+      "aggregate_job": 161423006141
+    },
+    "native": {
+      "status": 0,
+      "stderr_bytes": 0
+    },
+    "rust_debug": {
+      "status": 0,
+      "stderr_bytes": 0
+    },
+    "rust_release": {
+      "status": 0,
+      "stderr_bytes": 0
+    },
+    "exact_common_output": {
+      "case_rows": 16,
+      "bytes": 122230,
+      "sha256": "531dd1e8fa054eae8da6ed0864f44a09b9f3728554b3aa8e02043ac9d103bc53"
+    }
+  },
+  "authentic_inputs": {
+    "retained_expanded_pages_artifact": 17851545456,
+    "retained_writer_artifact": 17790590179,
+    "original_leaf_flags": "0xf044",
+    "original_actual_packed_pointer_counts": [
+      79,
+      80,
+      79,
+      60
+    ],
+    "original_actual_live_stored_pointer_count": 298,
+    "stored_trailer_equality": true,
+    "trailers": [
+      {
+        "bytes": 1121,
+        "sha256": "323cbf634dd2a18a046ed28fb21f293c2651ab15152cd7653d4590f15ac7830c"
+      },
+      {
+        "bytes": 1135,
+        "sha256": "403cf4cb6f8a0691f50f3c7fddaeccf87275ba74d77f25cf8ab83be275d35d48"
+      },
+      {
+        "bytes": 1121,
+        "sha256": "f8efb20c8b387aa4033861ebe15a103501c24d59fb9afc1c5f5e0bfddf30f9ca"
+      },
+      {
+        "bytes": 855,
+        "sha256": "b8c9095145b3469a5ec536a8b13884295ece7bb8492b72db351ae4629cfb1329"
+      }
+    ]
+  },
+  "additional_scope": [
+    "grouped K4",
+    "omitted all-inline subindex",
+    "mixed sorted and filtered file IDs",
+    "nil and empty inputs",
+    "old destination descriptors and alias mutation",
+    "invalid early/late type/short/template/over-limit controls"
+  ],
+  "source_compiler_replayed": false,
+  "writer_replayed": false,
+  "expanded_page_reconstruction_replayed": false,
+  "original_application_executed": false,
+  "compact_decode_exercised": false,
+  "raw_zip_preserved": false,
+  "raw_database_or_page_bytes_preserved": false,
+  "execution_transcript_preserved": false
+}

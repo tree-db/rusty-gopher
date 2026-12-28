@@ -24,7 +24,16 @@ def git_blob(raw):
 def run_source_census(config,matcher):
     expected={"root_id","root_role","root_signature","decl_start","decl_end","decl_sha256","body_sha256","decl_blob",
               "command","command_bytes","wrapper","wrapper_bytes","sites","cuts","stock_source_pins","outcome_prefix","compiler_parent"}
-    require(isinstance(config,dict) and set(config) in (expected,expected|{"observe_root"},expected|{"observe_root","emit_root"},expected|{"observe_root","emit_root","report_schema"},expected|{"observe_root","emit_root","report_schema","observation_kind"},expected|{"observe_root","emit_root","report_schema","observation_kind","append_profile"}) and callable(matcher),"different exact shared source-census interface")
+    root_file_keys={"root_file","root_file_blob","root_file_bytes"}
+    require(isinstance(config,dict) and (set(config).isdisjoint(root_file_keys) or root_file_keys<=set(config)) and
+            set(config)-root_file_keys in (expected,expected|{"observe_root"},expected|{"observe_root","emit_root"},expected|{"observe_root","emit_root","report_schema"},expected|{"observe_root","emit_root","report_schema","observation_kind"},expected|{"observe_root","emit_root","report_schema","observation_kind","append_profile"}) and callable(matcher),"different exact shared source-census interface")
+    root_file=config.get("root_file","internal/valuelog/vptr_summary.go")
+    root_blob=config.get("root_file_blob","0b2720966b72bc39300b9f573d246348a455c1a4")
+    root_bytes=config.get("root_file_bytes",17624)
+    require(isinstance(root_file,str) and re.fullmatch(r"internal/valuelog/[A-Za-z0-9_]+[.]go",root_file) is not None and
+            isinstance(root_blob,str) and re.fullmatch(r"[0-9a-f]{40}",root_blob) is not None and
+            type(root_bytes) is int and 0<root_bytes<=2*1024*1024,
+            "different exact registered source file/extent")
     observe=config.get("observe_root",False);emit=config.get("emit_root",False)
     require(type(observe) is bool and type(emit) is bool and (not emit or observe),"different explicit root observation mode")
     observation_kind=config.get("observation_kind","tuple")
@@ -42,7 +51,7 @@ def run_source_census(config,matcher):
             isinstance(signature,str) and signature.startswith("func(") and len(signature)<=2048,
             "different exact selected named root identity/signature")
     start,end=config["decl_start"],config["decl_end"]
-    require(type(start) is int and type(end) is int and 0<=start<end<=17624 and
+    require(type(start) is int and type(end) is int and 0<=start<end<=root_bytes and
             all(isinstance(config[k],str) and re.fullmatch(r"[0-9a-f]{64}",config[k]) for k in ("decl_sha256","body_sha256")) and
             all(isinstance(config[k],str) and re.fullmatch(r"[0-9a-f]{40}",config[k]) for k in ("decl_blob","compiler_parent")),
             "different exact pinned root source extent/hash")
@@ -84,6 +93,11 @@ def run_source_census(config,matcher):
         text=text.replace(old,new)
     replace(BASE_COMMAND_TOKEN,token,5)
     replace(BASE_DECL_BLOB,config["decl_blob"],1)
+    if root_file_keys<=set(config):
+        replace('ORIGINAL = "internal/valuelog/vptr_summary.go"','ORIGINAL = '+repr(root_file),1)
+        replace('ORIGINAL_BLOB = "0b2720966b72bc39300b9f573d246348a455c1a4"','ORIGINAL_BLOB = '+repr(root_blob),1)
+        replace('len(data)==17624','len(data)=='+str(root_bytes),1)
+        replace('"vptr_summary.go" in valuelog_go_files',repr(Path(root_file).name)+' in valuelog_go_files',1)
     replace("original_summary_decoder",prefix,3)
     if report_schema is not None:
         replace("rg-fresh-original-valuelog-summary-decoder-root-cut/v1",report_schema,1)
