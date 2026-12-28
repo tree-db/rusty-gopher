@@ -26,6 +26,7 @@ impl Spec {
     pub fn go_syntax(self)->bool{self.verb==b'v'&&self.flags==SHARP&&self.width.is_none()&&self.precision.is_none()}
     pub fn byte_text(self)->bool{matches!(self.verb,b's'|b'q'|b'x'|b'X')}
     pub fn byte_decimal(self)->bool{self.verb==b'd'&&self.flags==0&&self.width.is_none()&&self.precision.is_none()}
+    pub fn quoted_string_slice(self)->bool{self.verb==b'q'&&self.flags==0&&self.width.is_none()&&self.precision.is_none()}
     fn has(self,flag:u8)->bool{self.flags&flag!=0}
     fn without(self,flag:u8)->Self{Self{flags:self.flags&!flag,..self}}
 }
@@ -445,6 +446,14 @@ pub fn aggregate_syntax_scalar(value:ScalarAtom,spec:Spec)->Result<Vec<u8>,Scala
         ScalarAtom::Text(v)=>Ok(quote_string(&v,Spec{verb:b'q',flags:0,width:None,precision:None})),
         other=>render_atom(other,Spec::default_value()),
     }
+}
+
+// One visible element of the checked unnamed []string plain %q
+// descriptor. Use Go's existing raw-string quote/escape implementation;
+// no width, flags, recursive container or named-element mode is granted.
+pub fn aggregate_quoted_string(bytes:&[u8],spec:Spec)->Result<Vec<u8>,ScalarFormatFault>{
+    if !spec.quoted_string_slice(){return Err(ScalarFormatFault::Unsupported);}
+    Ok(quote_string(bytes,spec))
 }
 
 // For actual uint8-kind arrays/slices the stock fmt byte special case
