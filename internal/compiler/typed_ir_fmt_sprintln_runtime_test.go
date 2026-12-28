@@ -176,9 +176,9 @@ func TestTypedIRDirectSprintlnExactSourceAndPhysical(t *testing.T){
     if computedCheck()!=nil{t.Fatal("restored computed chronology proof")}
     lb:=&f.Blocks[lenBlock];lc:=lb.Instrs[lenRow]
     lAt:=func(id IRValueID)int{for j,op:=range lb.Instrs{for _,v:=range op.Results{if v==id{return j}}};return -1}
-    lp:=lAt(lc.Inputs[0])
-    if lp<0||len(lb.Instrs[lp].Inputs)!=2{t.Fatal("different actual runtime length pack")}
-    aBox,bBox:=lAt(lb.Instrs[lp].Inputs[0]),lAt(lb.Instrs[lp].Inputs[1])
+    lengthPackRow:=lAt(lc.Inputs[0])
+    if lengthPackRow<0||len(lb.Instrs[lengthPackRow].Inputs)!=2{t.Fatal("different actual runtime length pack")}
+    aBox,bBox:=lAt(lb.Instrs[lengthPackRow].Inputs[0]),lAt(lb.Instrs[lengthPackRow].Inputs[1])
     if aBox<0||bBox<0||len(lb.Instrs[aBox].Inputs)!=1||len(lb.Instrs[bBox].Inputs)!=1{t.Fatal("different actual runtime length boxes")}
     aLen,bLen:=lAt(lb.Instrs[aBox].Inputs[0]),lAt(lb.Instrs[bBox].Inputs[0])
     if aLen<0||bLen<0||lb.Instrs[aLen].Op!=IRLen||lb.Instrs[bLen].Op!=IRLen||
