@@ -79,7 +79,7 @@ fn main(){
     scratch.set(12,0x04);check(&mut out,a.clone(),false,false);
     scratch.set(12,0x84);check(&mut out,a.clone(),false,false);
     let view=Ptr::new(node_view(separate.view(Some(7),Some(23),Some(40))));set_ptype(&view,4);
-    check(&mut out,view,raw(&page[7:23]),false);
+    check(&mut out,view,raw(&page[7..23]),false);
     scratch.set(12,0x44);
     let short=Ptr::new(node_view(scratch.view(Some(0),Some(13),None)));assert_eq!(short.deref_place().load().f_2_g_ptype,0);
     check(&mut out,short.clone(),false,false);set_ptype(&short,4);check(&mut out,short,false,true);

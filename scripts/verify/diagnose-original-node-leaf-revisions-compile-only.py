@@ -59,7 +59,7 @@ def public_inputs(repo,original,rawflags,get16,archive):
     ns["source_pin"](original,ns["ORIGINAL"],ns["ORIGINAL_TREE"])
     sources,root=ns["checked_source"](types.SimpleNamespace(witness=types.SimpleNamespace(**wn)),repo,original,archive,rawflags,get16)
     # Same exact existing Rust test driver, not a reconstructed wrapper.
-    caller=tracked(repo,ns["FIXTURE"]+"rust_probe.rs","46b614ac9ce2c97453774fecc9e6df176d978842")
+    caller=tracked(repo,ns["FIXTURE"]+"rust_probe.rs","f8c91f7bf0f60d8ecedd417b1a562cf3783710cc")
     require(caller.count(b"root::s_1_g_leafEntryRevisions::<Cuts>")==2 and caller.count(b"rawflags_root::s_1_g_rawFlags::<FlagsCuts>")==1 and
         caller.count(b"get16_root::s_1_g_getUint16At")==1,"different exact generated three-root caller sites")
     exact={**sources,"main.rs":caller}
