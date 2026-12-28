@@ -708,6 +708,13 @@ func(e irRustEmitter) functionWithCapsuleEmissions(fn *IRFunction,capture *typed
 			return "",fmt.Errorf("different actual fixed dependency capsule caller emission")
 		}
 	}
+	var recursion *typedIRSelfRecursionPlan
+	if typedIRChannelOrdinaryOwnership(e.p)&&!e.readableLocals&&capture==nil&&external==nil&&capsule==nil&&e.p.Entry!=0&&len(e.p.TestRoots)==0&&e.interfaces!=nil&&e.interfaces.program==e.p&&
+		e.p.manualPlan==nil&&e.p.externalPlan==nil&&e.p.dependencyCapsuleInput==nil&&e.p.manualResourcePlan==nil&&e.p.manualOrdinaryResources==nil&&
+		e.archiveLibrary==nil&&e.archiveRunnable==nil&&e.sharedPointers==nil&&e.recoverPlan==nil&&e.negativeShift==nil&&e.privateAppend==nil&&e.privateAppendPhases==nil&&e.ordinaryResource==nil&&
+		e.focusedLocalFragment==nil&&e.focusedRootCutFragment==nil&&e.focusedMethodBinarySearch==nil&&e.focusedEndianAppend==nil&&e.focusedEndianRead==nil&&e.focusedFunctionClosure==nil{
+		recursion=prepareTypedIRSelfRecursion(e.p,e.interfaces.familyBindings,fn)
+	}
 	var b strings.Builder
 	params,seen,err:=e.callableCaptureParams(fn)
 	if err!=nil{return "",err}
@@ -733,7 +740,10 @@ func(e irRustEmitter) functionWithCapsuleEmissions(fn *IRFunction,capture *typed
 		if !e.focusedRootCutFragment.matches(e){return "",fmt.Errorf("different actual private root-cut rendering signature")}
 		generic="<Cut: crate::go_root_cut_abi::RootCuts>"
 	}
-	fmt.Fprintf(&b,"pub fn %s%s(%s) -> %s {\n",e.unqualified(fn.Symbol),generic,strings.Join(params,", "),irResultType(rets))
+	if recursion!=nil{
+		if len(params)!=len(fn.Params)||len(rets)!=1||generic!=""{return "",fmt.Errorf("different actual direct recursive frame signature")}
+		prefix,err:=recursion.prefix(e,fn,params,rets[0]);if err!=nil{return "",err};b.WriteString(prefix)
+	}else{fmt.Fprintf(&b,"pub fn %s%s(%s) -> %s {\n",e.unqualified(fn.Symbol),generic,strings.Join(params,", "),irResultType(rets))}
 	for _,id:=range args{
 		// The ordinary non-Place branch would discard the argument text.
 		// Do not issue a symbolic occurrence for a non-emitted expression.
@@ -744,7 +754,7 @@ func(e irRustEmitter) functionWithCapsuleEmissions(fn *IRFunction,capture *typed
 	// Checked structured admission changes presentation only, using
 	// the actual ordinary body and return renderer below. The proved
 	// region stream is exclusive to the combined readable layout.
-	structured:=e.readableLocals&&e.p.readableModulePlan!=nil&&e.sharedPointers==nil&&e.recoverPlan==nil&&
+	structured:=recursion==nil&&e.readableLocals&&e.p.readableModulePlan!=nil&&e.sharedPointers==nil&&e.recoverPlan==nil&&
 		e.negativeShift==nil&&!e.functionHasDefer()&&capture==nil&&external==nil&&capsule==nil&&e.archiveLibrary==nil&&
 		e.archiveRunnable==nil&&e.privateAppend==nil&&e.privateAppendPhases==nil&&e.ordinaryResource==nil
 	var regions *typedIRReadableRegionPlan
@@ -846,6 +856,9 @@ func(e irRustEmitter) functionWithCapsuleEmissions(fn *IRFunction,capture *typed
 		for index,i:=range block.Instrs{
 			start:=b.Len()
 			e.block,e.instructionIndex=block.ID,index
+			if recursion!=nil&&block.ID==recursion.block&&index==recursion.index{
+				x,err:=recursion.next(e);if err!=nil{return "",err};b.WriteString(x);break
+			}
 			if e.readableSSA!=nil{e.readableSSA.begin(fn,block.ID,index,i)}
 			if e.readableSlots!=nil{e.readableSlots.begin(fn,block.ID,index,i)}
 			local:=e;local.parentHeader=e.sharedPointers.headers().site(fn,block.ID,index,i.Op)
@@ -875,8 +888,12 @@ func(e irRustEmitter) functionWithCapsuleEmissions(fn *IRFunction,capture *typed
 		// The exact proved branch/jump become the surrounding structured
 		// Rust syntax. Every return still uses the original terminator.
 		if regions!=nil&&block.Term.Kind!=IRReturn{continue}
+		if recursion!=nil&&block.ID==recursion.block{if dispatch{b.WriteString("}\n")};continue}
 		termStart:=b.Len()
-		x,err:=e.terminator(block.Term);if err!=nil{
+		var x string;var err error
+		if recursion!=nil&&block.Term.Kind==IRReturn{
+			x="return GoRecursiveStep::Done("+e.value(block.Term.Inputs[0])+".clone());\n"
+		}else{x,err=e.terminator(block.Term)};if err!=nil{
             if e.archiveLibrary!=nil{
                 span:=block.Term.Span;path:="";if span.File!=0&&int(span.File)<len(e.p.Files){path=e.p.Files[span.File].Path}
                 return "",fmt.Errorf("actual private library terminator %s:%d..%d instance %d block %d: %w",path,span.Start,span.End,fn.Instance,block.ID,err)
@@ -894,6 +911,7 @@ func(e irRustEmitter) functionWithCapsuleEmissions(fn *IRFunction,capture *typed
 		if e.functionNamedResults(){b.WriteString("return "+e.namedResultExpression()+";\n")}
 	}
 	b.WriteString("}\n")
+	if recursion!=nil{b.WriteString(recursion.suffix(e,fn,rets[0]))}
 	if capture!=nil{
 		if len(capture.boundaries)!=len(fn.Blocks[fn.Entry].Instrs)+1{return "",fmt.Errorf("incomplete actual initializer instruction emission")}
 		capture.functionEnd=capture.functionStart+b.Len()
