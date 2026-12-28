@@ -71,6 +71,7 @@ type typedIRArchiveRootCallbackBroadCapture struct{
  DeclareBlock IRBlockID `json:"declare_block"`
  DeclareIndex int `json:"declare_index"`
  AppendValue IRValueID `json:"append_value"`
+ Initialization *typedIRPrivateCaptureInitialization `json:"initialization,omitempty"`
 }
 type typedIRArchiveRootCallbackBroadReceipt struct{
  Cut typedIRArchiveDiagnosticSourceDeclaration `json:"callback_cut"`
@@ -314,9 +315,9 @@ func(s *typedIRArchiveFocusRootCallbackBroadPlan)verifiedIR(p *IRProgram,b *type
   if typedIRFocusedLocalExtent(f)!=nil||f.InitOwner||f.ManualAdapter!=0||p.Function(f.Symbol)!=f{return fail("different private frame extent")}
   frameRow:=typedIRArchiveRootCallbackBroadFrame{Symbol:f.Symbol,Closure:f.Closure,Entry:f.Entry,Blocks:len(f.Blocks)-1,
    Values:len(f.Values)-1,Places:len(f.Places)-1,Operations:map[string]int{}}
-  points:=map[IRValueID]pt{};usedMethod:=map[IRValueID]bool{}
+  points:=map[IRValueID]pt{};sourcePoints:=map[IRValueID]typedIRArchiveRootCutProducer{};usedMethod:=map[IRValueID]bool{}
   for _,block:=range f.Blocks[1:]{for i,op:=range block.Instrs{for _,id:=range op.Results{
-    if _,dup:=points[id];dup{return fail("duplicate actual frame value producer")};points[id]=pt{block.ID,i,op}
+    if _,dup:=points[id];dup{return fail("duplicate actual frame value producer")};points[id]=pt{block.ID,i,op};sourcePoints[id]=typedIRArchiveRootCutProducer{op:op,block:block.ID,index:i}
   }}}
   for _,block:=range f.Blocks[1:]{for i,op:=range block.Instrs{
    frameRow.Instructions++;name:=typedIRArchiveLocalOpName(op.Op)
@@ -374,7 +375,10 @@ func(s *typedIRArchiveFocusRootCallbackBroadPlan)verifiedIR(p *IRProgram,b *type
      method,ok:=points[op.Callee]
      if !ok||usedMethod[op.Callee]||method.block!=block.ID||method.index>=i||method.op.Op!=IRMethodRef||
        method.op.Symbol!=symbol||method.op.Instance!=ref.Instance||method.op.Span!=p.SpanNode(row.node.Fun)||len(method.op.Inputs)!=1{return fail("different actual sampled bound method")}
-     usedMethod[op.Callee]=true;methodValue=op.Callee;receiverValue=method.op.Inputs[0]
+     methodValue=op.Callee;receiverValue=method.op.Inputs[0]
+     sampled:=&typedIRPrivateCallbackOperands{p:p,f:f,info:s.root.owner.Info,block:block.ID,points:sourcePoints}
+     if !sampled.receiver(row.node,row,receiverValue,method.index){return fail("different original checked bound method receiver provenance")}
+     usedMethod[op.Callee]=true
      if row.node==s.callbackCall{outerMethod=method;outerCall=pt{block.ID,i,op}}
     }
     for j,id:=range op.Inputs{if id==0||int(id)>=len(f.Values)||!types.Identical(p.Types[f.Values[id].Type].Go,ref.Signature.Params().At(j).Type()){return fail("different actual checked argument physical type")}}
@@ -407,18 +411,13 @@ func(s *typedIRArchiveFocusRootCallbackBroadPlan)verifiedIR(p *IRProgram,b *type
  shared:=&typedIRArchiveFocusRootCallbackPlan{root:s.root,captures:s.captures,appends:s.captureAppends}
  captureSlots,appendValues,e:=shared.verifiedAppendStores(p,child,slots);if e!=nil{return fail(e.Error())}
  for j,v:=range s.captures{
-  var decl pt
-  for _,block:=range root.Blocks[1:]{for i,op:=range block.Instrs{
-   if op.Op==IRDeclare&&op.Symbol==captureSlots[j]{
-    if decl.block!=0{return fail("duplicate physical captured declaration")};decl=pt{block.ID,i,op}
-   }
-  }}
-  if decl.block==0||!typedIRRootObservationProducerDominates(root,typedIRArchiveRootCutProducer{op:decl.op,block:decl.block,index:decl.index},ctor.block,ctor.index){
-   return fail("different actual captured declaration before formation")}
+  init,e:=typedIRPrivateCallbackCaptureInitialization(p,root,s.captureDefs[v],s.literal,captureSlots[j],s.captureLoopLocal[v],
+   typedIRArchiveRootCutProducer{op:ctor.op,block:ctor.block,index:ctor.index})
+  if e!=nil{return fail(e.Error())}
   span:=p.SpanNode(s.captureDefs[v]);display,e:=budget.typeText(v.Type());if e!=nil{return nil,e}
   if span.File!=root.File||span.Start<s.root.row.Start||span.End> s.root.row.End{return fail("different physical original captured definition")}
   out.Captures=append(out.Captures,typedIRArchiveRootCallbackBroadCapture{Symbol:captureSlots[j],Type:display,
-    Source:typedIRArchiveLocalIRSpan{Known:true,Start:span.Start,End:span.End},LoopLocal:s.captureLoopLocal[v],DeclareBlock:decl.block,DeclareIndex:decl.index,AppendValue:appendValues[j]})
+    Source:typedIRArchiveLocalIRSpan{Known:true,Start:span.Start,End:span.End},LoopLocal:s.captureLoopLocal[v],DeclareBlock:init.DeclarationBlock,DeclareIndex:init.DeclarationIndex,AppendValue:appendValues[j],Initialization:&init})
  }
  return &typedIRArchiveRootObservationIRReport{Schema:"go2rust-archive-diagnostic-root-observation/v1",Root:s.root.row.ID,
   Declaration:&s.root.row,Status:"local_callback_broad_ir_observed",RootCallbackBroad:out},nil
