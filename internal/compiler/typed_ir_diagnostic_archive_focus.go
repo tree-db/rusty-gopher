@@ -317,7 +317,7 @@ func typedIRArchiveDiagnosticFocusCalls(l *typedIRLoader,rows map[string]typedIR
         out.Status="complete_root_cut_census"
         out.CompleteRootCutCensus=true
         if observation{out.RootObservation=typedIRArchiveDiagnosticRootObservationIR(l,rows,entries,physical,start,idx,out,cutRefs,budget,cutFragment,fragmentProfile,route.AppendProfile)}
-        if cutIR{out.RootCutLocalIR=typedIRArchiveDiagnosticRootCutLocalIR(l,entries,physical,start,idx,out,cutRefs,budget,cutFragment)}
+        if cutIR{out.RootCutLocalIR=typedIRArchiveDiagnosticRootCutLocalIR(l,entries,physical,start,idx,out,cutRefs,budget,cutFragment,rows)}
         copyBudget(out)
         return out
     }

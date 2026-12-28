@@ -7,6 +7,7 @@ package compiler
 import (
     "bytes"
     "fmt"
+    "reflect"
     "go/ast"
     "go/token"
     "go/types"
@@ -41,6 +42,7 @@ type typedIRArchiveFocusRootCutPlan struct{
     errorReads map[*ast.SelectorExpr]typedIRArchiveRootCutErrorSource
     scalarReads map[*ast.SelectorExpr]typedIRRootCutImportedScalarRead
     descriptor *typedIRArchiveRootDescriptorSource // explicit operation-checked no-cut descriptor only
+    metadata *typedIRArchiveRootMetadataSource // explicit caller-owned opaque metadata, source/IR only
 }
 
 // Bound the actual represented checked Go type graph before the
@@ -92,7 +94,7 @@ func typedIRArchiveRootCutTypeExtent(typesToCheck []types.Type)error{
 func typedIRArchiveFocusRootCutSource(l *typedIRLoader,entries map[string]*typedIRArchiveDiagnosticSourcePackage,
     physical map[string]map[*ast.File]typedIRArchiveDiagnosticPhysicalFile,
     root *typedIRArchiveFocusDecl,focus *typedIRArchiveDiagnosticFocusedCalls,
-    cutRefs map[string]*typedIRArchiveFocusDecl,budget *typedIRArchiveFocusBudget)(*typedIRArchiveFocusRootCutPlan,error){
+    cutRefs map[string]*typedIRArchiveFocusDecl,budget *typedIRArchiveFocusBudget,selectedRows ...map[string]typedIRSelectedListPackage)(*typedIRArchiveFocusRootCutPlan,error){
     fail:=func(reason string)(*typedIRArchiveFocusRootCutPlan,error){return nil,fmt.Errorf("focused root-cut method source: %s",reason)}
     if l==nil||l.c==nil||l.c.fs==nil||root==nil||budget==nil||focus==nil||
         !focus.RootCutsOnly||!focus.CompleteRootCutCensus||focus.Complete||focus.Status!="complete_root_cut_census"||
@@ -109,6 +111,12 @@ func typedIRArchiveFocusRootCutSource(l *typedIRLoader,entries map[string]*typed
         plan.descriptor=source;return plan,nil
     }
     typesToCheck:=[]types.Type{sig}
+    if len(selectedRows)==1{
+        for _,edge:=range focus.Sites{if edge.Site.Kind=="opaque_callable"{
+            metadata,e:=typedIRArchiveRootMetadataSourceFor(l,selectedRows[0],entries,root,focus,sig,budget);if e!=nil{return fail(e.Error())}
+            plan.metadata=metadata;plan.targets[metadata.method]=nil;typesToCheck=append(typesToCheck,metadata.method.Type());break
+        }}
+    }
     for _,row:=range focus.CutDeclarations{
         n:=cutRefs[row.ID]
         if n==nil||n.row!=row||n.origin==nil||n.origin.Origin()!=n.origin||n.origin==root.origin||n.owner==nil||n.owner.Type==nil||
@@ -132,6 +140,7 @@ func typedIRArchiveFocusRootCutSource(l *typedIRLoader,entries map[string]*typed
         switch s.Kind{
         case "direct_method","direct_function":if edge.Boundary!="explicit_root_cut"||cutRefs[s.Target]==nil{return fail("exact checked direct source cut")}
         case "builtin","conversion":if edge.Boundary!=""||s.Target!=""{return fail("ordinary builtin or conversion source")}
+        case "opaque_callable":if plan.metadata==nil||key!=at(plan.metadata.call)||!reflect.DeepEqual(edge,plan.metadata.site){return fail("unproved dynamic/opaque root call effect")}
         default:return fail("unproved dynamic/opaque root call effect")
         }
         sites[key]=edge
@@ -169,7 +178,8 @@ func typedIRArchiveFocusRootCutSource(l *typedIRLoader,entries map[string]*typed
             }
             matched[key]=true
             obj,sel,generic,kind:=typedIRArchiveDiagnosticCallObject(info,x.Fun)
-            if generic||kind!=edge.Site.Kind||x.Ellipsis.IsValid(){problem="different checked root call shape";return false}
+            metadataCall:=plan.metadata!=nil&&x==plan.metadata.call
+            if generic||kind!=edge.Site.Kind&&!(metadataCall&&kind=="direct_method"&&edge.Site.Kind=="opaque_callable")||x.Ellipsis.IsValid(){problem="different checked root call shape";return false}
             plan.calls[x]=typedIRArchiveRootCutCall{call:x,site:edge}
             if kind=="conversion"{return true}
             var ident *ast.Ident
@@ -182,6 +192,10 @@ func typedIRArchiveFocusRootCutSource(l *typedIRLoader,entries map[string]*typed
             }
             fn,ok:=obj.(*types.Func);if !ok||fn.Origin()!=fn{problem="unproved checked root-cut callable";return false}
             target:=plan.targets[fn]
+            if metadataCall{
+                if fn!=plan.metadata.method||target!=nil||!typedIRArchiveClosureSelectionMatches(sel,edge.Site)||sel.Obj()!=fn{problem="different exact opaque metadata source method";return false}
+                usedCuts[fn]=true;return true
+            }
             if target==nil||target.row.ID!=edge.Site.Target||edge.Site.Name!=fn.Name()||
                 edge.Site.Package!=fn.Pkg().Path(){problem="different checked direct cut target";return false}
             if kind=="direct_method"{
@@ -252,6 +266,7 @@ func typedIRArchiveFocusRootCutSource(l *typedIRLoader,entries map[string]*typed
         if row.target==nil||row.site.Site.Kind!="direct_method"{continue}
         if sel,ok:=ast.Unparen(call.Fun).(*ast.SelectorExpr);ok{if id,ok:=ast.Unparen(sel.X).(*ast.Ident);ok&&info.Uses[id]==sig.Recv(){receiverUses[id]=true}}
     }
+    if plan.metadata!=nil{receiverUses[plan.metadata.recv]=true}
     actualPackage:=func(pkg *types.Package)bool{
         if pkg==nil{return false}
         n:=l.c.pkgs[pkg.Path()]
@@ -321,8 +336,8 @@ func(s *typedIRArchiveFocusRootCutPlan) matchesGraph(q *typedIRInstanceGraph,roo
         if x.Origin==root.origin{
             if x.External||x.Decl!=root.decl||x.Package!=root.owner{return false}
         }else{
-            n:=s.targets[x.Origin]
-            if n==nil||!x.External||x.Decl!=nil||x.Package!=q.packages[x.Origin.Pkg()]{return false}
+            n,exists:=s.targets[x.Origin]
+            if !exists||n==nil&&(s.metadata==nil||s.metadata.method!=x.Origin)||!x.External||x.Decl!=nil||x.Package!=q.packages[x.Origin.Pkg()]{return false}
         }
     }
     return seen[root.origin]&&len(seen)==len(s.targets)+1
@@ -564,6 +579,7 @@ type typedIRArchiveRootCutIRReport struct{
     ReadIndexes []typedIRArchiveRootCutReadIndexRow `json:"read_indexes,omitempty"`
     ErrorReads []typedIRArchiveRootCutErrorReadRow `json:"error_reads,omitempty"`
     ReceiverDescriptor *typedIRArchiveRootDescriptorReport `json:"receiver_descriptor,omitempty"`
+    Metadata *typedIRArchiveRootMetadataReceipt `json:"readonly_metadata,omitempty"`
     ScalarReads []typedIRRootCutImportedScalarReceipt `json:"scalar_global_reads,omitempty"`
     SliceArgumentViews int `json:"slice_argument_views,omitempty"`
     Entry IRBlockID `json:"entry,omitempty"`
@@ -715,6 +731,7 @@ func(s *typedIRArchiveFocusRootCutPlan) verifiedIR(p *IRProgram,b *typedIRInstan
     usedAddresses:=map[IRValueID]bool{}
     var aliasAddress IRValueID
     aliasStores:=0
+    var metadataCall *typedIRArchiveRootMetadataCallReceipt
     // First authenticate exact call-cut ABI and implicit receiver
     // address formations. Then ensure no other address/callable effect.
     for _,block:=range f.Blocks[1:]{for i,op:=range block.Instrs{
@@ -727,6 +744,11 @@ func(s *typedIRArchiveFocusRootCutPlan) verifiedIR(p *IRProgram,b *typedIRInstan
         if op.Op!=IRCall{continue}
         row,ok:=sourceCalls[op.Span]
         if !ok{return fail("unproved physical root call")}
+        if row.target==nil&&s.metadata!=nil&&row.call==s.metadata.call{
+            if metadataCall!=nil||usedCalls[row.call]{return fail("duplicate actual opaque metadata call")}
+            proof,e:=s.metadata.callPhysical(p,b,f,block.ID,i,op,points,verifiedFields,cutSymbols[s.metadata.method],cutIDs[s.metadata.method]);if e!=nil{return fail(e.Error())}
+            metadataCall=proof;usedCalls[row.call]=true;usedMethodValues[proof.MethodValue]=true;continue
+        }
         if row.target==nil{
             if row.site.Site.Kind!="builtin"||op.Symbol==0||int(op.Symbol)>=len(p.Symbols)||p.Symbols[op.Symbol].Object!=types.Universe.Lookup(row.site.Site.Name)||op.Callee!=0{return fail("different root builtin call")}
             continue
@@ -778,7 +800,11 @@ func(s *typedIRArchiveFocusRootCutPlan) verifiedIR(p *IRProgram,b *typedIRInstan
         for j,arg:=range row.call.Args{
             prior:=after
             var e error
-            after,e=typedIRArchiveRootCutArgument(p,f,s.root.owner.Info,arg,op.Inputs[j],points,verifiedFields,block.ID,after,i)
+            if s.metadata!=nil&&ast.Unparen(arg)==s.metadata.call{
+                if row.call!=s.metadata.outer||j!=s.metadata.operand||metadataCall==nil||op.Inputs[j]!=metadataCall.Result||metadataCall.Block!=block.ID{return fail("different exact nested metadata result argument")}
+                first,ok:=points[metadataCall.ReceiverBase];if !ok||first.block!=block.ID||first.index<=after||metadataCall.Instruction>=i||first.index>=metadataCall.Instruction{return fail("different nested metadata caller argument chronology")}
+                after=metadataCall.Instruction
+            }else{after,e=typedIRArchiveRootCutArgument(p,f,s.root.owner.Info,arg,op.Inputs[j],points,verifiedFields,block.ID,after,i)}
             if e!=nil{
                 // The failed proof has no verified physical-row authority.
                 // Report only this existing checked source/candidate join
@@ -793,7 +819,7 @@ func(s *typedIRArchiveFocusRootCutPlan) verifiedIR(p *IRProgram,b *typedIRInstan
         if e:=budget.spendReceipt(len(op.Inputs)+len(op.Results),receipt.Declaration.ID,receipt.Site.SHA256);e!=nil{return fail(e.Error())}
         out.Calls=append(out.Calls,receipt)
     }}
-    for call,row:=range s.calls{if row.target!=nil&&!usedCalls[call]{return fail("missing physical checked cut call")}}
+    for call,row:=range s.calls{if (row.target!=nil||s.metadata!=nil&&call==s.metadata.call)&&!usedCalls[call]{return fail("missing physical checked cut call")}}
     if len(out.Calls)==0&&s.descriptor==nil||len(out.Calls)!=0&&s.descriptor!=nil{return fail("different physical checked cut roster")}
     out.SliceArgumentViews=typedIRArchiveRootCutSliceArgumentCount(s)
     out.Entry=f.Entry
@@ -866,6 +892,9 @@ func(s *typedIRArchiveFocusRootCutPlan) verifiedIR(p *IRProgram,b *typedIRInstan
     }}
     if s.alias!=nil&&aliasStores!=1{return fail("different exact source alias storage roster")}
     if len(usedReadPlaces)!=len(readPlaces)||len(usedErrorPlaces)!=len(errorPlaces){return fail("missing exact physical direct read-only source roster")}
+    if s.metadata!=nil{
+        proof,e:=s.metadata.physical(p,f,points,verifiedFields,metadataCall,out.Calls);if e!=nil{return fail(e.Error())};out.Metadata=proof
+    }
     if s.descriptor!=nil{
         proof,e:=s.descriptor.physical(p,f,points,verifiedFields,budget)
         if e!=nil{return fail(e.Error())};out.ReceiverDescriptor=proof
@@ -924,7 +953,7 @@ func(s *typedIRArchiveFocusRootCutPlan) verifiedIR(p *IRProgram,b *typedIRInstan
 
 func typedIRArchiveDiagnosticRootCutLocalIR(l *typedIRLoader, entries map[string]*typedIRArchiveDiagnosticSourcePackage,
     physical map[string]map[*ast.File]typedIRArchiveDiagnosticPhysicalFile,root *typedIRArchiveFocusDecl, idx *typedIRArchiveFocusIndex, focus *typedIRArchiveDiagnosticFocusedCalls,
-    cutRefs map[string]*typedIRArchiveFocusDecl, budget *typedIRArchiveFocusBudget,fragment bool)(out *typedIRArchiveRootCutIRReport){
+    cutRefs map[string]*typedIRArchiveFocusDecl, budget *typedIRArchiveFocusBudget,fragment bool,selectedRows ...map[string]typedIRSelectedListPackage)(out *typedIRArchiveRootCutIRReport){
     out=&typedIRArchiveRootCutIRReport{Schema:"go2rust-archive-diagnostic-root-cut-local-ir/v1",Status:"refused"}
     if root!=nil{out.Root=root.row.ID}
     fail:=func(reason string)*typedIRArchiveRootCutIRReport{
@@ -933,7 +962,7 @@ func typedIRArchiveDiagnosticRootCutLocalIR(l *typedIRLoader, entries map[string
     defer func(){if recover()!=nil{out=fail("independent root-cut typed IR diagnostic interrupted")}}()
     if l==nil||l.c==nil||l.sizes==nil||root==nil||idx==nil||budget==nil||idx.byID[root.row.ID]!=root||idx.byOrigin[root.origin]!=root{return fail("different checked root-cut root")}
     decl:=root.row;out.Declaration=&decl
-    plan,err:=typedIRArchiveFocusRootCutSource(l,entries,physical,root,focus,cutRefs,budget)
+    plan,err:=typedIRArchiveFocusRootCutSource(l,entries,physical,root,focus,cutRefs,budget,selectedRows...)
     if err!=nil{return fail(err.Error())}
     width:=l.sizes.Sizeof(types.Typ[types.Int])*8
     if width!=32&&width!=64{return fail("different local checker target width")}

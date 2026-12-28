@@ -482,6 +482,7 @@ func typedIREmitFocusedRootCutFragment(l *typedIRLoader,entries map[string]*type
     physical map[string]map[*ast.File]typedIRArchiveDiagnosticPhysicalFile,p *IRProgram,b *typedIRInstanceBindings,
     f *IRFunction,plan *typedIRArchiveFocusRootCutPlan,local *typedIRArchiveRootCutIRReport,budget *typedIRArchiveFocusBudget)(*typedIRFocusedRootCutFragmentReceipt,error){
     fail:=func(reason string)(*typedIRFocusedRootCutFragmentReceipt,error){return nil,fmt.Errorf("unproved private root-cut Rust fragment: %s",reason)}
+    if plan!=nil&&plan.metadata!=nil||local!=nil&&local.Metadata!=nil{return fail("checked readonly opaque metadata method is source/IR only")}
     callerMode:=plan!=nil&&local!=nil&&f!=nil&&len(plan.scalarReads)>0&&len(local.ScalarReads)>0&&typedIRArchiveRootCutSliceArgumentCount(plan)>0&&local.SliceArgumentViews>0&&len(f.Results)>0
     if !callerMode&&(plan!=nil&&len(plan.scalarReads)!=0||local!=nil&&len(local.ScalarReads)!=0){return fail("checked imported scalar reads are private local IR only")}
     if !callerMode&&(typedIRArchiveRootCutSliceArgumentCount(plan)!=0||local!=nil&&local.SliceArgumentViews!=0){return fail("checked slice-view cut arguments are private local IR only")}
