@@ -1,0 +1,100 @@
+name: Fresh pinned original value-log record size scalar native and generated Rust
+on:
+  pull_request:
+    paths:
+      - '.github/workflows/treedb-valuelog-record-size-scalar-runtime.yml'
+      - 'scripts/verify/qualify-treedb-valuelog-record-size-scalar-runtime.py'
+      - 'docs/evidence/treedb-valuelog-record-size-scalar-2026-12-28/**'
+permissions:
+  contents: read
+concurrency:
+  group: valuelog-record-size-scalar-runtime-${{ github.event.pull_request.number }}
+  cancel-in-progress: false
+jobs:
+  original-record-size-scalar-runtime:
+    name: Optional / fresh original record-size scalar native and generated Rust D/R
+    if: ${{ github.head_ref == 'generic/treedb-valuelog-record-size-scalar-runtime' && github.base_ref == 'dot/record-size-scalar-runtime-base-3152b4de' && github.event.pull_request.head.repo.full_name == github.repository }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          persist-credentials: false
+          fetch-depth: 2
+      - name: Authenticate exact prior original source-only head and six new leaves
+        shell: bash
+        env:
+          EVENT_HEAD: ${{ github.event.pull_request.head.sha }}
+        run: |
+          set -euo pipefail
+          export GIT_NO_REPLACE_OBJECTS=1
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          test "$(git rev-parse HEAD^1)" = '3152b4defcc464516f6904c44f09cd0c1f532931'
+          test "$(git rev-parse HEAD^1^{tree})" = '1aa66f480c863072de826e22da1a678705e5c408'
+          test "$(git rev-parse HEAD^2)" = "$EVENT_HEAD"
+          test "$(git rev-parse HEAD^{tree})" = "$(git rev-parse "$EVENT_HEAD^{tree}")"
+          evidence='docs/evidence/treedb-valuelog-record-size-scalar-2026-12-28'
+          script='scripts/verify/qualify-treedb-valuelog-record-size-scalar-runtime.py'
+          test "$(git diff --name-only --no-renames HEAD^1 HEAD | LC_ALL=C sort)" = "$(printf '%s\n' '.github/workflows/treedb-valuelog-record-size-scalar-runtime.yml' "$script" "$evidence/record-size.rs" "$evidence/go_root_observation_abi.rs" "$evidence/record-size-fragment.json" "$evidence/SOURCE_PROVENANCE.json" | LC_ALL=C sort)"
+          test "$(git hash-object "$script")" = 'dba1d199a4b5c01d15e82eb29ab65af3e82b05f7'
+          test "$(git hash-object "$evidence/record-size.rs")" = '8235fa6dfe7fc883da0416254d50e76ed70309a1'
+          test "$(git hash-object "$evidence/go_root_observation_abi.rs")" = '50c253872c05265f092002cad3e6b4171282c9f4'
+          test "$(git hash-object "$evidence/record-size-fragment.json")" = 'be35e3e1cbb0052369b021f5c2999de5a8fe0c2d'
+          test "$(git hash-object "$evidence/SOURCE_PROVENANCE.json")" = '12c55cd0cf1ad3fa2abca66e71385d1bae2cad45'
+          test "$(git hash-object scripts/verify/qualify-treedb-valuelog-record-size-scalar-fragment.py)" = 'aa1a0da1d54f060423a5c49fb14535d65fbe4df7'
+          test "$(git hash-object scripts/verify/qualify-treedb-valuelog-record-size-scalar-local-ir.py)" = 'b377da61840171339bfa5b4020482eefba34620b'
+          test "$(git hash-object scripts/verify/qualify-treedb-valuelog-record-size-scalar-root-observation.py)" = 'c59928226826d10f51ee59a224186e45e4aa2ca5'
+          test -z "$(git status --porcelain=v1 --untracked-files=all)"
+      - uses: ./.github/actions/toolchain
+      - name: Check out only pinned original Go source
+        uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          repository: tree-db/treedb
+          ref: '2981ed978647a4c197912596e2581eec663cd9fd'
+          persist-credentials: false
+          fetch-depth: 1
+          submodules: false
+          lfs: false
+          path: original-record-size-scalar-runtime-source
+      - name: Fresh unchanged original scalar native once and Go-free generated Rust debug/release
+        id: parity
+        shell: bash
+        run: |
+          set -euo pipefail
+          proof="$RUNNER_TEMP/valuelog-record-size-scalar-runtime-proof"
+          test ! -e "$proof"
+          python3 -IB scripts/verify/qualify-treedb-valuelog-record-size-scalar-runtime.py \
+            --repository "$(realpath "$GITHUB_WORKSPACE")" \
+            --original-source "$(realpath original-record-size-scalar-runtime-source)" \
+            --go "$(realpath "$(command -v go)")" --rustc "$(realpath "$(rustup which rustc)")" --out "$proof"
+          test -f "$proof/RESULT.json"
+          git diff --exit-code
+          git diff --cached --exit-code
+      - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f
+        if: failure()
+        with:
+          name: original-record-size-scalar-runtime-failure
+          retention-days: 14
+          if-no-files-found: warn
+          path: |
+            ${{ runner.temp }}/valuelog-record-size-scalar-runtime-proof/RESULT.json
+            ${{ runner.temp }}/valuelog-record-size-scalar-runtime-proof/*.stderr
+            ${{ runner.temp }}/valuelog-record-size-scalar-runtime-proof/native.stdout
+            ${{ runner.temp }}/valuelog-record-size-scalar-runtime-proof/debug.stdout
+            ${{ runner.temp }}/valuelog-record-size-scalar-runtime-proof/release.stdout
+      - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f
+        if: ${{ success() && steps.parity.outcome == 'success' }}
+        with:
+          name: original-record-size-scalar-runtime-proof
+          retention-days: 14
+          if-no-files-found: error
+          path: |
+            ${{ runner.temp }}/valuelog-record-size-scalar-runtime-proof/RESULT.json
+            ${{ runner.temp }}/valuelog-record-size-scalar-runtime-proof/expected.stdout
+            ${{ runner.temp }}/valuelog-record-size-scalar-runtime-proof/native.stdout
+            ${{ runner.temp }}/valuelog-record-size-scalar-runtime-proof/native.stderr
+            ${{ runner.temp }}/valuelog-record-size-scalar-runtime-proof/debug.stdout
+            ${{ runner.temp }}/valuelog-record-size-scalar-runtime-proof/debug.stderr
+            ${{ runner.temp }}/valuelog-record-size-scalar-runtime-proof/release.stdout
+            ${{ runner.temp }}/valuelog-record-size-scalar-runtime-proof/release.stderr
+            ${{ runner.temp }}/valuelog-record-size-scalar-runtime-proof/*.d

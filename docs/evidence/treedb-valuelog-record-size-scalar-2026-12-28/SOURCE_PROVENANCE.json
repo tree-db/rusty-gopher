@@ -1,0 +1,219 @@
+{
+  "schema": "rg-treedb-record-size-scalar-source-provenance/v1",
+  "source_commit": "2981ed978647a4c197912596e2581eec663cd9fd",
+  "root": {
+    "body_sha256": "8726e53122ed1570ce9f172db7b3ef33cedb4c2b4b011832840d449cf32c29f6",
+    "column": 6,
+    "declaration_sha256": "d8682f1a09c4ff04eda3e4ec5f8f0ca382185320e19f31701e5804f5f2b9fbab",
+    "function": "recordSizeExceedsMax",
+    "generic": false,
+    "go_end": 3340,
+    "go_file": "internal/valuelog/writer.go",
+    "go_file_version": "go1.26.0",
+    "go_sha256": "685bc2c11ae6168b402a91cf0b4c642ee5eb4bdb5a1a2540c920d5de56e65109",
+    "go_signature": "func(valueLen uint32) bool",
+    "go_start": 3148,
+    "id": "go.func/v1:treedb.dev/internal/valuelog#recordSizeExceedsMax",
+    "line": 94,
+    "role": "function",
+    "status": "source_checked_unprobed"
+  },
+  "qualified_source": {
+    "pr": 2142,
+    "head": "3152b4defcc464516f6904c44f09cd0c1f532931",
+    "tree": "1aa66f480c863072de826e22da1a678705e5c408",
+    "job": 161579466046,
+    "pass_at": "2026-12-28T07:44:49.3258145Z",
+    "normal_tests": 1142,
+    "normal_skipped": 0,
+    "artifact_id": 18030897797,
+    "artifact_bytes": 1442694,
+    "artifact_sha256": "598b2a024ffff3a5d27aea78747ad1a5569ce658e44edec1a4277aef2c43973c",
+    "diagnostics_bytes": 9915095,
+    "diagnostics_sha256": "1453aa7987d45e813fe22e14a61a8ec1432d1b43e945cce247d07307e39e7ed1",
+    "result_bytes": 182603,
+    "result_sha256": "3f0b4453521c71bce521bd60a032a6819ffaff16fed5440110fb2a01612e166d",
+    "public_chunk_count": 2,
+    "public_manifest_bytes": 4611,
+    "public_manifest_sha256": "025b633905d8a7186959a863d92c8f558492571ad98f17b53c17265daf9c47d2",
+    "raw_archive_retention_days": 14,
+    "raw_archive_preserved": false,
+    "original_native_executed": false,
+    "rust_application_built_or_executed": false
+  },
+  "neutral_renderer_guard": {
+    "pr": 2146,
+    "head": "907e58184d7348a48f3b1cd4fea28ca034179d06",
+    "tree": "53a43015f79f8ef9ff3ca24b471335bb2ff516d3",
+    "normal_job": 161589696874,
+    "normal_tests": 1143,
+    "normal_skipped": 0,
+    "original_source_replayed": false
+  },
+  "files": {
+    "record-size.rs": {
+      "bytes": 955,
+      "sha256": "29637885d17bb65eccbdabe0f470e218aef9dfc07182a8b89e67d1a4939bdb66"
+    },
+    "go_root_observation_abi.rs": {
+      "bytes": 63,
+      "sha256": "28e2d9baa3241d9105b0a05aa3abc51767abbcab0aa193a621be9207c84c8667"
+    },
+    "record-size-fragment.json": {
+      "bytes": 4611,
+      "sha256": "025b633905d8a7186959a863d92c8f558492571ad98f17b53c17265daf9c47d2"
+    }
+  },
+  "original_files": {
+    "internal/valuelog/writer.go": {
+      "bytes": 111030,
+      "git_blob": "5eca591bef595c7b51cc036c4098090637f4f90e",
+      "sha256": "685bc2c11ae6168b402a91cf0b4c642ee5eb4bdb5a1a2540c920d5de56e65109"
+    },
+    "internal/limits/record.go": {
+      "bytes": 155,
+      "git_blob": "51f965e9503150fe31b04cb8e8e4d06fe6529fd1",
+      "sha256": "6e6a3b0c1e4b2885a148ec532bd1337bfe635e5e95a325ec274b36fc65103dcd"
+    },
+    "internal/valuelog/valuelog.go": {
+      "bytes": 10308,
+      "git_blob": "ade8e1a9a0cb91d79bf4bc5b3ed6f0fdba2f59fd",
+      "sha256": "0091f02f4c45db6577f93d2efe62a249450dabe919f48d3cfcb7d17ce8e44552"
+    }
+  },
+  "source_spans": {
+    "function": [
+      3148,
+      3340
+    ],
+    "function_sha256": "d8682f1a09c4ff04eda3e4ec5f8f0ca382185320e19f31701e5804f5f2b9fbab",
+    "header_size": [
+      149,
+      183
+    ],
+    "header_sha256": "4eef4acfeb53c0b43d8e61aa70510c559c416bb64c3861a1cf5ec4de4e82990f",
+    "header_value": 20,
+    "limit": [
+      116,
+      154
+    ],
+    "limit_sha256": "937d919d0ed3103494d20e728338664ca7d96dfdd4c1d6be615587bb43d2e520"
+  },
+  "actual_ir": {
+    "entry": 1,
+    "blocks": 4,
+    "instructions": 13,
+    "values": 11,
+    "places": 5,
+    "scalar_reads": [
+      {
+        "block": 1,
+        "caller_owned_read": true,
+        "compare_instruction": 2,
+        "compare_operand": 0,
+        "declaration_end": 154,
+        "declaration_file": "internal/limits/record.go",
+        "declaration_file_sha256": "6e6a3b0c1e4b2885a148ec532bd1337bfe635e5e95a325ec274b36fc65103dcd",
+        "declaration_sha256": "937d919d0ed3103494d20e728338664ca7d96dfdd4c1d6be615587bb43d2e520",
+        "declaration_start": 116,
+        "go_owner": "treedb.dev/internal/limits",
+        "go_type": "int64",
+        "instruction": 0,
+        "place": 1,
+        "source_span": {
+          "go_end": 3222,
+          "go_start": 3202,
+          "known": true
+        },
+        "symbol": 4,
+        "value": 1,
+        "variable": "MaxRecordSize"
+      },
+      {
+        "block": 4,
+        "caller_owned_read": true,
+        "compare_instruction": 8,
+        "compare_operand": 1,
+        "declaration_end": 154,
+        "declaration_file": "internal/limits/record.go",
+        "declaration_file_sha256": "6e6a3b0c1e4b2885a148ec532bd1337bfe635e5e95a325ec274b36fc65103dcd",
+        "declaration_sha256": "937d919d0ed3103494d20e728338664ca7d96dfdd4c1d6be615587bb43d2e520",
+        "declaration_start": 116,
+        "go_owner": "treedb.dev/internal/limits",
+        "go_type": "int64",
+        "instruction": 7,
+        "place": 5,
+        "source_span": {
+          "go_end": 3338,
+          "go_start": 3318,
+          "known": true
+        },
+        "symbol": 4,
+        "value": 10,
+        "variable": "MaxRecordSize"
+      }
+    ],
+    "terminators": [
+      {
+        "block": 1,
+        "kind": 2,
+        "inputs": [
+          3
+        ],
+        "targets": [
+          2,
+          3
+        ],
+        "use_result_slots": false,
+        "span": {
+          "known": true,
+          "go_start": 3199,
+          "go_end": 3247
+        }
+      },
+      {
+        "block": 2,
+        "kind": 3,
+        "inputs": [
+          4
+        ],
+        "targets": [],
+        "use_result_slots": false,
+        "span": {
+          "known": true,
+          "go_start": 3232,
+          "go_end": 3244
+        }
+      },
+      {
+        "block": 3,
+        "kind": 1,
+        "inputs": [],
+        "targets": [
+          4
+        ],
+        "use_result_slots": false,
+        "span": {
+          "known": true,
+          "go_start": 3199,
+          "go_end": 3247
+        }
+      },
+      {
+        "block": 4,
+        "kind": 3,
+        "inputs": [
+          11
+        ],
+        "targets": [],
+        "use_result_slots": false,
+        "span": {
+          "known": true,
+          "go_start": 3299,
+          "go_end": 3338
+        }
+      }
+    ]
+  },
+  "scope": "Exact unchanged original receiverless scalar fragment only; no original Writer, provider, startup, database, crypto, or whole application execution. Generated code retains caller-owned mutable limit reads at the actual reached source sites. Prior source-only proof was successful. Raw diagnostic ZIP was independently reauthenticated while retained, but is not preserved here. Future runtime is not claimed by this source provenance."
+}
