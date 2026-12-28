@@ -168,3 +168,14 @@ pub(crate) fn parse_int(
     let number = unsigned as i64;
     (if negative { number.wrapping_neg() } else { number }, None)
 }
+
+// Exact strconv.ParseBool byte spellings from Go 1.26.3
+// src/internal/strconv/atob.go. All other byte sequences return false
+// and the same syntax category as the ordinary parse error carrier.
+pub(crate) fn parse_bool(input: &[u8]) -> (bool, Option<ParseUintFault>) {
+    match input {
+        b"1" | b"t" | b"T" | b"true" | b"TRUE" | b"True" => (true, None),
+        b"0" | b"f" | b"F" | b"false" | b"FALSE" | b"False" => (false, None),
+        _ => (false, Some(ParseUintFault::Syntax)),
+    }
+}
