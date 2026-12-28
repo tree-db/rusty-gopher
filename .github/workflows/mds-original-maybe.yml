@@ -250,7 +250,13 @@ jobs:
           fi
           unset rg_custody_private
           test "$effective_base" = "$SCOPE_BASE"
-          test "$live_merge" = "$SCOPE_LIVE_MERGE"
+          # Scope and proof each freshly authenticated the same pinned
+          # actual checkout/tree/ordered parents and effective base.
+          # GitHub can regenerate an equivalent live synthetic commit
+          # between jobs. Retain each receipt, but do not require its
+          # ephemeral hash to match across these independent checks.
+          [[ "$SCOPE_LIVE_MERGE" == none || "$SCOPE_LIVE_MERGE" =~ ^[0-9a-f]{40}$ ]]
+          [[ "$live_merge" == none || "$live_merge" =~ ^[0-9a-f]{40}$ ]]
           printf 'replay=true\n' >> "$GITHUB_OUTPUT"
       - name: Check out the pinned first MDS Maybe revision
         if: ${{ steps.scope.outputs.replay == 'true' }}

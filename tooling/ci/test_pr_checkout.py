@@ -10,6 +10,7 @@ from pathlib import Path
 import subprocess
 import tempfile
 import unittest
+import urllib.parse
 from unittest import mock
 
 path = Path(__file__).with_name("verify_pr_checkout.py")
@@ -57,7 +58,7 @@ class API:
             return copy.deepcopy(self.candidate)
         prefix = f"/repos/{REPO}/git/ref/heads/"
         if path.startswith(prefix):
-            ref = path[len(prefix):]
+            ref = "/".join(urllib.parse.unquote(part) for part in path[len(prefix):].split("/"))
             return {"ref": "refs/heads/" + ref, "object": {"type": "commit", "sha": self.refs[ref]}}
         raise AssertionError("unexpected API resource")
 
@@ -130,6 +131,85 @@ class CheckoutCustody(unittest.TestCase):
                 with self.assertRaises(custody.CustodyError):
                     self.validate(e, v, api)
                 self.assertEqual(api.calls, [])
+
+    def test_valid_literal_refs_are_percent_encoded(self):
+        for ref, url_part in (
+            ("feature/c++", "feature/c%2B%2B"),
+            ("feature/π", "feature/%CF%80"),
+            ("feature/%2F", "feature/%252F"),
+        ):
+            with self.subTest(ref=ref):
+                e, v, live, refs, candidate = fixture()
+                e["pull_request"]["head"]["ref"] = ref
+                live["head"]["ref"] = ref
+                refs[ref] = refs.pop("feature/case")
+                api = API(live, refs, candidate)
+                receipt = self.validate(e, v, api, head_ref=ref)
+                self.assertEqual(receipt["head_ref"], ref)
+                self.assertEqual(api.calls.count(f"/repos/{REPO}/git/ref/heads/{url_part}"), 2)
+
+    def test_malformed_literal_refs_refuse_before_network(self):
+        for ref in ("../main", "feature/../main", "feature//name", "feature/.hidden",
+                    "feature/x.lock", "feature/@{x", "feature/a?b", "feature/a:b",
+                    "feature/a\\b", "feature/line\n", "feature/", "/feature", "x"*181):
+            with self.subTest(ref=ref):
+                e, v, live, refs, candidate = fixture()
+                e["pull_request"]["head"]["ref"] = ref
+                live["head"]["ref"] = ref
+                api = API(live, refs, candidate)
+                with self.assertRaises(custody.CustodyError):
+                    self.validate(e, v, api, head_ref=ref)
+                self.assertEqual(api.calls, [])
+        e, v, live, refs, candidate = fixture()
+        e["repository"]["full_name"] = "../repo"
+        e["pull_request"]["base"]["repo"]["full_name"] = "../repo"
+        e["pull_request"]["head"]["repo"]["full_name"] = "../repo"
+        v["GITHUB_REPOSITORY"] = "../repo"
+        api = API(live, refs, candidate)
+        with self.assertRaises(custody.CustodyError):
+            self.validate(e, v, api)
+        self.assertEqual(api.calls, [])
+
+    def test_literal_ref_validation_never_inherits_token(self):
+        def run(args, **kwargs):
+            self.assertEqual(args, ["git", "check-ref-format", "refs/heads/feature/c++"])
+            self.assertNotIn(custody.TOKEN_NAME, kwargs["env"])
+            self.assertEqual(kwargs["stdin"], subprocess.DEVNULL)
+            self.assertEqual(kwargs["stdout"], subprocess.DEVNULL)
+            self.assertEqual(kwargs["stderr"], subprocess.DEVNULL)
+            self.assertFalse(kwargs.get("shell", False))
+            return subprocess.CompletedProcess(args, 0)
+        with mock.patch.dict(os.environ, {custody.TOKEN_NAME: "fake-only"}):
+            with mock.patch.object(custody.subprocess, "run", side_effect=run):
+                self.assertEqual(custody.ref_name("feature/c++"), "feature/c++")
+            with mock.patch.object(custody.subprocess, "run", return_value=subprocess.CompletedProcess([], 1)):
+                with self.assertRaises(custody.CustodyError):
+                    custody.ref_name("feature/c++")
+
+    def test_equivalent_live_merge_regeneration_between_jobs(self):
+        e, v, live, refs, candidate = fixture()
+        scope = self.validate(e, v, API(live, refs, candidate))
+        e, v, live, refs, candidate = fixture()
+        live["merge_commit_sha"] = OTHER
+        candidate["sha"] = OTHER
+        proof = self.validate(e, v, API(live, refs, candidate))
+        self.assertNotEqual(scope["live_merge"], proof["live_merge"])
+        self.assertEqual({k: val for k, val in scope.items() if k != "live_merge"},
+                         {k: val for k, val in proof.items() if k != "live_merge"})
+        # The live candidate was refreshed between these independent
+        # checks, not during either double-read. Changed content is not
+        # equivalent and still refuses.
+        candidate["tree"]["sha"] = OTHER
+        with self.assertRaises(custody.CustodyError):
+            self.validate(e, v, API(live, refs, candidate))
+        candidate["tree"]["sha"] = TREE
+        candidate["parents"].reverse()
+        with self.assertRaises(custody.CustodyError):
+            self.validate(e, v, API(live, refs, candidate))
+        candidate["parents"].reverse()
+        live["head"]["sha"] = OTHER
+        with self.assertRaises(custody.CustodyError):
+            self.validate(e, v, API(live, refs, candidate))
 
     def test_wrong_live_metadata_ref_candidate(self):
         for name, mutate in (
@@ -226,8 +306,35 @@ class CheckoutCustody(unittest.TestCase):
         self.assertIn('test "$commit" = "$SCOPE_COMMIT"', workflow)
         self.assertIn('test "$tree" = "$SCOPE_TREE"', workflow)
         self.assertIn('test "$effective_base" = "$SCOPE_BASE"', workflow)
-        self.assertIn('test "$live_merge" = "$SCOPE_LIVE_MERGE"', workflow)
+        self.assertNotIn('test "$live_merge" = "$SCOPE_LIVE_MERGE"', workflow)
         self.assertEqual(workflow.count("unset RG_PR_CUSTODY_TOKEN"), 2)
+        # Exercise the exact three final scope-rebind predicates in the
+        # actual workflow. The checkout/tree and fresh per-job parent
+        # proof are separate earlier gates and covered by helper tests.
+        lines = [line.strip() for line in workflow.splitlines()]
+        fragment = [
+            'test "$effective_base" = "$SCOPE_BASE"',
+            '[[ "$SCOPE_LIVE_MERGE" == none || "$SCOPE_LIVE_MERGE" =~ ^[0-9a-f]{40}$ ]]',
+            '[[ "$live_merge" == none || "$live_merge" =~ ^[0-9a-f]{40}$ ]]',
+        ]
+        for line in fragment:
+            self.assertEqual(lines.count(line), 1)
+        for effective, first, second, accepted in (
+            (BASE, MERGE, OTHER, True),
+            (BASE, "none", MERGE, True),
+            (OTHER, MERGE, OTHER, False),
+            (BASE, "bad", OTHER, False),
+            (BASE, MERGE, "bad", False),
+        ):
+            with self.subTest(effective=effective, scope=first, proof=second):
+                env = dict(os.environ, effective_base=effective, SCOPE_BASE=BASE,
+                           SCOPE_LIVE_MERGE=first, live_merge=second)
+                env.pop(custody.TOKEN_NAME, None)
+                status = subprocess.run(["bash", "-eu", "-c", "\n".join(fragment)],
+                                        env=env, check=False, timeout=2,
+                                        stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
+                                        stderr=subprocess.DEVNULL)
+                self.assertEqual(status.returncode == 0, accepted)
 
 
 if __name__ == "__main__":

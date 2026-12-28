@@ -20,7 +20,6 @@ import urllib.request
 TOKEN_NAME = "RG_PR_CUSTODY_TOKEN"
 SHA = re.compile(r"[0-9a-f]{40}\Z")
 REPO = re.compile(r"[A-Za-z0-9_.-]{1,100}/[A-Za-z0-9_.-]{1,100}\Z")
-REF = re.compile(r"[A-Za-z0-9._/-]{1,180}\Z")
 API_ROOT = "https://api.github.com"
 MAX_REPLY = 1024 * 1024
 
@@ -50,10 +49,24 @@ def object_id(obj):
 
 
 def ref_name(value):
-    require(isinstance(value, str) and REF.fullmatch(value), "invalid PR custody branch ref")
-    parts = value.split("/")
-    require(all(part and part not in (".", "..") and not part.endswith(".lock") for part in parts)
-            and ".." not in value and not value.endswith("."), "noncanonical PR custody branch ref")
+    require(isinstance(value, str), "invalid PR custody branch ref")
+    try:
+        raw = value.encode("utf-8")
+        require(0 < len(raw) <= 180 and not any(byte < 32 or byte == 127 for byte in raw),
+                "unbounded or nonliteral PR custody branch ref")
+        # Validate the literal full Git ref, never --branch (which may
+        # expand the previous-checkout syntax). No credential, shell,
+        # repository revision resolution or network is involved.
+        clean_env = dict(os.environ)
+        clean_env.pop(TOKEN_NAME, None)
+        check = subprocess.run(
+            ["git", "check-ref-format", "refs/heads/" + value], env=clean_env,
+            stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+            check=False, timeout=2,
+        )
+        require(check.returncode == 0, "noncanonical PR custody branch ref")
+    except (OSError, ValueError, subprocess.SubprocessError):
+        raise CustodyError("unable to validate literal PR custody branch ref") from None
     return value
 
 
@@ -68,7 +81,8 @@ def event_identity(event, env, event_base, event_head, event_head_ref):
     require(env.get("GITHUB_SERVER_URL") == "https://github.com" and env.get("GITHUB_API_URL") == API_ROOT,
             "different PR custody GitHub endpoint")
     repo = env.get("GITHUB_REPOSITORY")
-    require(isinstance(repo, str) and REPO.fullmatch(repo), "invalid PR custody repository")
+    require(isinstance(repo, str) and REPO.fullmatch(repo) and all(part not in (".", "..") for part in repo.split("/")),
+            "invalid PR custody repository")
     repo_id = object_id(event.get("repository"))
     repo_identity(event.get("repository"), repo, repo_id)
     if env.get("GITHUB_REPOSITORY_ID"):
