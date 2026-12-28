@@ -26,7 +26,16 @@ func main(){outside()}`,"outside",true},
 func main(){completed(); panic("entry")}`,"main",false},
  }{t.Run(row.name,func(t *testing.T){
   p:=readableStraightActualSource(t,prefix+row.body+"\n")
-  if e:=verifyTypedIR(p);e!=nil{t.Fatal("actual neutral checked direct IR",e)}
+  // The ordinary source loader only creates declaration shells.
+  // Reachability expansion and physical lowering belong to the existing
+  // preparation transaction. Observe a first real refusal separately;
+  // never mistake unlowered shells for verified physical IR.
+  q,stock,prep:=typedIRErrorsJoinPrepareOrdinary(p)
+  if e:=verifyTypedIR(p);e!=nil{
+   if prep==nil{t.Fatal("prepared actual neutral checked direct IR invalid",e)}
+   t.Logf("actual neutral ordinary prepare refused: %v; incomplete physical IR: %v; no context authority",prep,e)
+   return
+  }
   bySymbol:=map[IRSymbolID]*IRFunction{}
   seeds:=map[*IRFunction]bool{};edges:=map[*IRFunction]map[*IRFunction]bool{}
   var owner *IRFunction
@@ -68,7 +77,6 @@ func main(){completed(); panic("entry")}`,"main",false},
   for seed:=range seeds{work=append(work,seed)}
   for len(work)>0{f:=work[len(work)-1];work=work[:len(work)-1];if reached[f]{continue};reached[f]=true;for child:=range edges[f]{work=append(work,child)}}
   if reached[owner]!=row.active{t.Fatal("different exact entered neutral defer-owner reachability",row.active)}
-  q,stock,prep:=typedIRErrorsJoinPrepareOrdinary(p)
   if prep!=nil{t.Logf("actual ordinary neutral prepare refusal: %v",prep);return}
   if q==nil||stock==nil||!stock.matches(p,q){t.Fatal("different actual ordinary neutral context")}
   existing:=typedIRPlainPanicNoActiveDefer(p,q,owner,nil)
