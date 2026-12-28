@@ -107,7 +107,7 @@ func main(){
  fmt.Printf("%t|%d\n",alias.@METHOD@(),base.Calls)
  a.FlagsValue=128
  fmt.Printf("%t|%d\n",alias.@METHOD@(),base.Calls)
- a.FlagsValue=@MASK@;b.@FIELD@=@COMPARED@
+ b.@FIELD@=@COMPARED@
  fmt.Printf("%t|%d\n",b.@METHOD@(),base.Calls)
  a.@FIELD@=0
  fmt.Printf("%t|%d|%t\n",alias.@METHOD@(),base.Calls,a==alias&&a!=b)
@@ -142,7 +142,6 @@ fn main(){
  println!("{}|{}",root::@SYMBOL@::<Cuts>(alias.clone()),calls());
  let mut p=a.deref_place().load();p.@FLAGS@=128;a.deref_place().store(p);
  println!("{}|{}",root::@SYMBOL@::<Cuts>(alias.clone()),calls());
- let mut p=a.deref_place().load();p.@FLAGS@=@MASK@;a.deref_place().store(p);
  let mut p=b.deref_place().load();p.@FIELD@=@COMPARED@;b.deref_place().store(p);
  println!("{}|{}",root::@SYMBOL@::<Cuts>(b.clone()),calls());
  let mut p=a.deref_place().load();p.@FIELD@=0;a.deref_place().store(p);
