@@ -499,6 +499,19 @@ func typedIRFmtRangeCountedOuterReentry(p *IRProgram,f *IRFunction,info *types.I
         }
     }}
     if !valid(outerEntry){return false}
+    // The source outer initializer is executed once, before the counted
+    // header. The outer post may revisit the header, but no continuation
+    // reachable from the actual initializer may revisit the initializer.
+    // In particular, this census crosses the inner exits and the outer
+    // false edge; stopping at the inner done block misses a reset there.
+    visited:=map[IRBlockID]bool{}
+    pending:=append([]IRBlockID(nil),f.Blocks[outerEntry].Term.Targets...)
+    for len(pending)>0{
+        id:=pending[len(pending)-1];pending=pending[:len(pending)-1]
+        if id==outerEntry||!valid(id){return false}
+        if visited[id]{continue};visited[id]=true
+        pending=append(pending,f.Blocks[id].Term.Targets...)
+    }
     defs:=typedIRFmtRangeDefs(f);if defs==nil{return false}
     valueType:=func(id IRValueID,want types.Type)bool{
         if id==0||int(id)>=len(f.Values){return false};t:=f.Values[id].Type
