@@ -1,4 +1,4 @@
-name: Actual original Node.ForEachLeafValuePtr source after generic checked loop and caller callback proof
+name: Actual original Node.ForEachLeafValuePtr source after generic same-owner error, checked loop and caller callback proof
 on:
   pull_request:
     paths:
@@ -7,19 +7,19 @@ on:
 permissions:
   contents: read
 concurrency:
-  group: node-foreach-leaf-value-ptr-loop-retry-${{ github.event.pull_request.number }}
+  group: node-foreach-leaf-value-ptr-same-owner-error-retry-${{ github.event.pull_request.number }}
   cancel-in-progress: false
 jobs:
-  original-node-foreach-leaf-value-ptr-loop-retry:
-    name: Optional / actual original Node.ForEachLeafValuePtr source after generic checked loop and caller callback proof
-    if: ${{ github.head_ref == 'generic/root-cut-checked-range-count-loop-ir' && github.base_ref == 'dot/root-cut-loop-control-base-304aa37a' && github.event.pull_request.head.sha == 'f1063f6cffe3da6e8972845d191fdc76e9c7c27b' && github.event.pull_request.head.repo.full_name == github.repository }}
+  original-node-foreach-leaf-value-ptr-same-owner-error-retry:
+    name: Optional / actual original Node.ForEachLeafValuePtr source after generic same-owner error, checked loop and caller callback proof
+    if: ${{ github.head_ref == 'generic/root-cut-checked-range-count-loop-ir' && github.base_ref == 'dot/root-cut-loop-control-base-304aa37a' && github.event.pull_request.head.repo.full_name == github.repository }}
     runs-on: ubuntu-24.04
     timeout-minutes: 90
     steps:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
         with:
           persist-credentials: false
-          fetch-depth: 3
+          fetch-depth: 4
       - name: Authenticate exact already qualified root-cut source compiler and new witness
         shell: bash
         env:
@@ -31,12 +31,16 @@ jobs:
           test "$(git rev-parse HEAD^1)" = '304aa37a41ac1f0443fca2cfc2c463280644eb29'
           test "$(git rev-parse HEAD^1^{tree})" = '20d6f5807a50463511bad53772751ad5d7899036'
           test "$(git rev-parse HEAD^2)" = "$EVENT_HEAD"
-          test "$(git rev-parse HEAD^2^1)" = '378ae6b6025f6b00f62ccb717b6b07eee8bcf139'
-          test "$(git rev-parse HEAD^2^1^{tree})" = '6fec2c1226dbbd314558371984701c246eab5c5e'
+          test "$(git rev-parse HEAD^2^1)" = 'afbd9e7910c9ad4da6db784a57adefab70a4ad84'
+          test "$(git rev-parse HEAD^2^1^{tree})" = '389a50c462fb16e5854decc81a95afc8f2d7eca8'
+          test "$(git rev-parse HEAD^2^1^1)" = 'f1063f6cffe3da6e8972845d191fdc76e9c7c27b'
+          test "$(git rev-parse HEAD^2^1^2)" = '9db8257660c674e3190260d1a262b2240af297dc'
+          test "$(git show HEAD^2^1^1:scripts/verify/qualify-treedb-node-foreach-leaf-value-ptr-loop-retry.py | git hash-object --stdin)" = 'ea84d4e81ea574581e6ffdceeb282fd4229a5d69'
+          test "$(git show HEAD^2^1^1:.github/workflows/treedb-node-foreach-leaf-value-ptr-loop-retry.yml | git hash-object --stdin)" = '53fcb449488c179c6c2d0731a1ec12923c080b7a'
           test "$(git rev-parse HEAD^{tree})" = "$(git rev-parse "$EVENT_HEAD^{tree}")"
           test "$(git diff --name-only --no-renames HEAD^2^1 HEAD^2 | LC_ALL=C sort)" = "$(printf '%s\n' '.github/workflows/treedb-node-foreach-leaf-value-ptr-loop-retry.yml' 'scripts/verify/qualify-treedb-node-foreach-leaf-value-ptr-loop-retry.py' | LC_ALL=C sort)"
-          test "$(git diff --name-only --no-renames HEAD^1 HEAD | LC_ALL=C sort)" = "$(printf '%s\n' '.github/workflows/treedb-node-foreach-leaf-value-ptr-loop-retry.yml' 'scripts/verify/qualify-treedb-node-foreach-leaf-value-ptr-loop-retry.py' 'internal/compiler/typed_ir_diagnostic_archive_root_cut_ir.go' 'internal/compiler/typed_ir_diagnostic_archive_root_cut_callbacks.go' 'internal/compiler/typed_ir_focused_root_cut_fragment.go' 'internal/compiler/typed_ir_diagnostic_archive_root_cut_loops.go' 'internal/compiler/typed_ir_diagnostic_archive_root_cut_loops_test.go' | LC_ALL=C sort)"
-          test "$(git hash-object scripts/verify/qualify-treedb-node-foreach-leaf-value-ptr-loop-retry.py)" = 'ea84d4e81ea574581e6ffdceeb282fd4229a5d69'
+          test "$(git diff --name-only --no-renames HEAD^1 HEAD | LC_ALL=C sort)" = "$(printf '%s\n' '.github/workflows/treedb-node-foreach-leaf-value-ptr-loop-retry.yml' 'internal/compiler/typed_ir_diagnostic_archive_root_cut_callbacks.go' 'internal/compiler/typed_ir_diagnostic_archive_root_cut_ir.go' 'internal/compiler/typed_ir_diagnostic_archive_root_cut_loops.go' 'internal/compiler/typed_ir_diagnostic_archive_root_cut_loops_test.go' 'internal/compiler/typed_ir_diagnostic_archive_root_cut_reads.go' 'internal/compiler/typed_ir_diagnostic_archive_root_cut_same_owner_error_test.go' 'internal/compiler/typed_ir_diagnostic_archive_root_metadata_test.go' 'internal/compiler/typed_ir_focused_root_cut_fragment.go' 'scripts/verify/qualify-treedb-node-foreach-leaf-value-ptr-loop-retry.py' | LC_ALL=C sort)"
+          test "$(git hash-object scripts/verify/qualify-treedb-node-foreach-leaf-value-ptr-loop-retry.py)" = 'd060ad01f710a837fe495984443fc2c4c5f64938'
           test "$(git hash-object scripts/verify/qualify-treedb-node-foreach-leaf-value-ptr-callback-retry.py)" = 'e881df22fb4f036e7ae6122080c4332dd8765c45'
           test "$(git hash-object scripts/verify/qualify-treedb-node-foreach-leaf-value-ptr-source.py)" = '5ad657d8d49f1315dc6d7fcd786e529c72b5ca7a'
           test "$(git hash-object scripts/verify/qualify-treedb-valuelog-summary-decoder-root-cut-source.py)" = 'dcffcdf72ff1ffd09c18cbfa6bb14ff7d26cba01'
@@ -74,17 +78,17 @@ jobs:
           fetch-depth: 1
           submodules: false
           lfs: false
-          path: original-node-foreach-leaf-value-ptr-loop-retry
+          path: original-node-foreach-leaf-value-ptr-same-owner-error-retry
       - name: Observe actual original pointer callback method source and first local-IR boundary, no emission
         id: proof
         shell: bash
         run: |
           set -euo pipefail
           umask 077
-          proof="$RUNNER_TEMP/node-foreach-leaf-value-ptr-loop-retry-proof"
+          proof="$RUNNER_TEMP/node-foreach-leaf-value-ptr-same-owner-error-retry-proof"
           test ! -e "$proof"
           python3 -IB scripts/verify/qualify-treedb-node-foreach-leaf-value-ptr-loop-retry.py \
-            --source "$(realpath original-node-foreach-leaf-value-ptr-loop-retry)" \
+            --source "$(realpath original-node-foreach-leaf-value-ptr-same-owner-error-retry)" \
             --compiler "$(realpath "$RUNNER_TEMP/node-foreach-leaf-value-ptr-compiler")" \
             --go "$(realpath "$(command -v go)")" --out "$proof"
           test -f "$proof/PUBLIC_RESULT.json"
@@ -94,8 +98,9 @@ jobs:
           public,private=map(Path,sys.argv[1:]);b=public.read_bytes();r=json.loads(b);raw=private.read_bytes()
           def require(ok):
               if not ok: raise SystemExit("different exact sanitized verified source observation")
-          require(r["schema"]=="rg-original-node-foreach-leaf-value-ptr-loop-retry-public/v1" and r["compiler_parent"]=="378ae6b6025f6b00f62ccb717b6b07eee8bcf139")
+          require(r["schema"]=="rg-original-node-foreach-leaf-value-ptr-same-owner-error-retry-public/v1" and r["compiler_parent"]=="afbd9e7910c9ad4da6db784a57adefab70a4ad84")
           require(r["raw_private_result"]=={"bytes":len(raw),"sha256":hashlib.sha256(raw).hexdigest()})
+          require(r["prior_actual_observation"]=={"head":"f1063f6cffe3da6e8972845d191fdc76e9c7c27b","dedicated_job":161971148345,"public_result":{"bytes":26658,"sha256":"bd6ba5721636218f7ed375b8aa5865b6cac6a247703813cf619466f7ddef428e"},"first_boundary":"focused root-cut method source: unproved root nonlocal variable"})
           require(all(r[k] is False for k in ("native_executed","rust_executed","emission_authority","local_ir_independently_verified")))
           require(r["outcome"] in ("original_node_foreach_leaf_value_ptr_actual_method_local_ir_attempt_no_emission","original_node_foreach_leaf_value_ptr_actual_method_local_ir_attempt_source_boundary"))
           if r["focused_source_complete"]:
@@ -108,7 +113,7 @@ jobs:
                   require(all(type(ir[k]) is int and ir[k]==0 for k in ("type_rows","blocks","instructions","values","places")))
                   require(all(ir[k] is None for k in ("operations","calls","fields","formal_rows","value_rows","place_rows","instruction_rows","returns")))
                   require(all(ir[k] is False for k in ("startup_expanded","emission_authority","provider_authority")))
-                  require(len(f["receipt_controls"])==30)
+                  require(len(f["receipt_controls"])==32)
               else:
                   require(r["method_local_ir_status"]=="local_ir_checked" and "unverified_local_ir_digest" in r and "zero_row_local_ir" not in r)
           else:
@@ -123,11 +128,11 @@ jobs:
         run: |
           set -euo pipefail
           umask 077
-          python3 -IB - "$RUNNER_TEMP/node-foreach-leaf-value-ptr-loop-retry-proof/RESULT.json" "$RUNNER_TEMP/node-foreach-leaf-value-ptr-loop-retry-failure.json" <<'PY'
+          python3 -IB - "$RUNNER_TEMP/node-foreach-leaf-value-ptr-same-owner-error-retry-proof/RESULT.json" "$RUNNER_TEMP/node-foreach-leaf-value-ptr-same-owner-error-retry-failure.json" <<'PY'
           import hashlib,json,sys
           from pathlib import Path
           src,dst=map(Path,sys.argv[1:])
-          result={"schema":"rg-node-foreach-leaf-value-ptr-loop-retry-sanitized-failure/v1","verified_source_published":False}
+          result={"schema":"rg-node-foreach-leaf-value-ptr-same-owner-error-retry-sanitized-failure/v1","verified_source_published":False}
           if src.is_file() and not src.is_symlink() and src.stat().st_size<=64<<20:
               raw=src.read_bytes()
               result.update({"unpublished_result_bytes":len(raw),"unpublished_result_sha256":hashlib.sha256(raw).hexdigest()})
@@ -146,11 +151,11 @@ jobs:
           name: original-node-foreach-leaf-value-ptr-sanitized-failure
           retention-days: 14
           if-no-files-found: warn
-          path: ${{ runner.temp }}/node-foreach-leaf-value-ptr-loop-retry-failure.json
+          path: ${{ runner.temp }}/node-foreach-leaf-value-ptr-same-owner-error-retry-failure.json
       - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f
         if: ${{ success() && steps.proof.outcome == 'success' }}
         with:
-          name: original-node-foreach-leaf-value-ptr-loop-retry-observation
+          name: original-node-foreach-leaf-value-ptr-same-owner-error-retry-observation
           retention-days: 14
           if-no-files-found: error
-          path: ${{ runner.temp }}/node-foreach-leaf-value-ptr-loop-retry-proof/PUBLIC_RESULT.json
+          path: ${{ runner.temp }}/node-foreach-leaf-value-ptr-same-owner-error-retry-proof/PUBLIC_RESULT.json

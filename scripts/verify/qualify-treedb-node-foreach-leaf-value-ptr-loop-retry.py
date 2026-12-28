@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Repeat actual selected original Node traversal source observation after neutral checked loop and callback proof.
+"""Repeat actual selected original Node traversal source observation after neutral same-owner error, checked loop and callback proof.
 Publish only checked source receipt and exact zero-row local refusal, not raw diagnostics or stderr.
 """
 import copy
@@ -12,12 +12,13 @@ import sys
 HERE=Path(__file__).resolve(strict=True).parent
 PREVIOUS="qualify-treedb-node-foreach-leaf-value-ptr-source.py"
 PREVIOUS_BLOB="5ad657d8d49f1315dc6d7fcd786e529c72b5ca7a"
-PARENT="378ae6b6025f6b00f62ccb717b6b07eee8bcf139"
+PARENT="afbd9e7910c9ad4da6db784a57adefab70a4ad84"
+PRIOR_ACTUAL={"head":"f1063f6cffe3da6e8972845d191fdc76e9c7c27b","dedicated_job":161971148345,"public_result":{"bytes":26658,"sha256":"bd6ba5721636218f7ed375b8aa5865b6cac6a247703813cf619466f7ddef428e"},"first_boundary":"focused root-cut method source: unproved root nonlocal variable"}
 ROOT="go.method/v1:treedb.dev/internal/node#Node.ForEachLeafValuePtr"
 CORE_KEYS={"schema","root","status","failure","declaration","startup_expanded","emission_authority","provider_authority","type_rows","blocks","instructions","values","places","operations","calls","fields","formal_rows","value_rows","place_rows","instruction_rows","returns"}
 COUNTS=("type_rows","blocks","instructions","values","places")
 PAYLOAD=("operations","calls","fields","formal_rows","value_rows","place_rows","instruction_rows","returns")
-OPTIONAL=("slice_element_alias","read_indexes","error_reads","receiver_descriptor","readonly_metadata","scalar_global_reads","slice_argument_views","entry","terminator_rows","caller_callback_calls","checked_root_loops","fragment")
+OPTIONAL=("slice_element_alias","read_indexes","error_reads","receiver_descriptor","readonly_metadata","scalar_global_reads","slice_argument_views","entry","terminator_rows","caller_callback_calls","checked_root_loops","same_owner_error_reads","fragment")
 def sha(raw):return hashlib.sha256(raw).hexdigest()
 def blob(raw):return hashlib.sha1(b"blob "+str(len(raw)).encode()+b"\0"+raw).hexdigest()
 def pin(raw):return {"bytes":len(raw),"sha256":sha(raw)}
@@ -32,6 +33,126 @@ def strict_refusal(ir):
     return True
 
 SAFE_REASONS={
+    "focused root-cut method physical IR: different actual alias load",
+    "focused root-cut method physical IR: different actual alias storage object",
+    "focused root-cut method physical IR: different actual checked field place",
+    "focused root-cut method physical IR: different actual checked local slice-element alias receiver",
+    "focused root-cut method physical IR: different actual checked root result signature",
+    "focused root-cut method physical IR: different actual concrete method cut invocation",
+    "focused root-cut method physical IR: different actual cut call/signature",
+    "focused root-cut method physical IR: different actual direct imported error load",
+    "focused root-cut method physical IR: different actual directly sampled slice read place",
+    "focused root-cut method physical IR: different actual explicit stack-element address",
+    "focused root-cut method physical IR: different actual implicit cut receiver address",
+    "focused root-cut method physical IR: different actual root pointer cut receiver",
+    "focused root-cut method physical IR: different actual root slice element place",
+    "focused root-cut method physical IR: different actual root terminator",
+    "focused root-cut method physical IR: different actual sampled method cut callable",
+    "focused root-cut method physical IR: different actual selected cut receiver ABI",
+    "focused root-cut method physical IR: different checked parent field storage type",
+    "focused root-cut method physical IR: different checked slice/index evaluation",
+    "focused root-cut method physical IR: different complete caller callback call roster",
+    "focused root-cut method physical IR: different cut argument ABI",
+    "focused root-cut method physical IR: different cut result ABI",
+    "focused root-cut method physical IR: different direct cut function symbol",
+    "focused root-cut method physical IR: different exact canonical same-owner error place",
+    "focused root-cut method physical IR: different exact nested metadata result argument",
+    "focused root-cut method physical IR: different exact root alias index roster",
+    "focused root-cut method physical IR: different exact same-owner direct error load or return",
+    "focused root-cut method physical IR: different exact same-owner error place occurrence",
+    "focused root-cut method physical IR: different exact source alias storage roster",
+    "focused root-cut method physical IR: different explicit cut input arity",
+    "focused root-cut method physical IR: different nested metadata caller argument chronology",
+    "focused root-cut method physical IR: different physical checked cut roster",
+    "focused root-cut method physical IR: different root builtin call",
+    "focused root-cut method physical IR: different sampled method receiver/call order",
+    "focused root-cut method physical IR: different source slice-element alias store",
+    "focused root-cut method physical IR: different unexpanded actual cut symbol",
+    "focused root-cut method physical IR: different verified nested field storage",
+    "focused root-cut method physical IR: duplicate actual caller callback call",
+    "focused root-cut method physical IR: duplicate actual cut call",
+    "focused root-cut method physical IR: duplicate actual imported error source",
+    "focused root-cut method physical IR: duplicate actual opaque metadata call",
+    "focused root-cut method physical IR: duplicate actual read index source",
+    "focused root-cut method physical IR: duplicate actual root call span",
+    "focused root-cut method physical IR: duplicate actual same-owner error read",
+    "focused root-cut method physical IR: duplicate actual same-owner error source",
+    "focused root-cut method physical IR: duplicate actual slice read",
+    "focused root-cut method physical IR: duplicate typed producer",
+    "focused root-cut method physical IR: exact bounded verified private root",
+    "focused root-cut method physical IR: missing actual checked field/read place coverage",
+    "focused root-cut method physical IR: missing actual cut graph instance",
+    "focused root-cut method physical IR: missing actual imported read-only symbol",
+    "focused root-cut method physical IR: missing actual imported scalar read-only symbol",
+    "focused root-cut method physical IR: missing actual same-owner read-only symbol",
+    "focused root-cut method physical IR: missing cut receiver producer",
+    "focused root-cut method physical IR: missing exact physical direct read-only source roster",
+    "focused root-cut method physical IR: missing physical checked cut or caller callback call",
+    "focused root-cut method physical IR: unique checked field source span",
+    "focused root-cut method physical IR: unproved actual cut callable kind",
+    "focused root-cut method physical IR: unproved checked field store",
+    "focused root-cut method physical IR: unproved nested read-only place",
+    "focused root-cut method physical IR: unproved physical field receiver",
+    "focused root-cut method physical IR: unproved physical root address effect",
+    "focused root-cut method physical IR: unproved physical root call",
+    "focused root-cut method physical IR: unproved physical root callable effect",
+    "focused root-cut method physical IR: unproved physical root method value",
+    "focused root-cut method physical IR: unproved read-only place use",
+    "focused root-cut method physical IR: unproved root nonlocal storage",
+    "focused root-cut method physical IR: unproved root place kind",
+    "focused root-cut method physical IR: unproved root pointer dereference place",
+    "focused root-cut method physical IR: unproved root receiver reassignment",
+    "focused root-cut method physical IR: unproved root storage",
+    "focused root-cut method physical IR: unproved root store target",
+    "focused root-cut method source: bounded unique imported scalar source occurrences",
+    "focused root-cut method source: bounded unique same-owner error read source occurrences",
+    "focused root-cut method source: different actual checked cut signature",
+    "focused root-cut method source: different actual checked direct field source",
+    "focused root-cut method source: different actual cut source receiver",
+    "focused root-cut method source: different actual direct cut selection",
+    "focused root-cut method source: different actual root builtin",
+    "focused root-cut method source: different actual root callable source object",
+    "focused root-cut method source: different actual root physical file",
+    "focused root-cut method source: different canonical root nil",
+    "focused root-cut method source: different checked caller callback formal",
+    "focused root-cut method source: different checked direct cut target",
+    "focused root-cut method source: different checked local source object",
+    "focused root-cut method source: different checked root call shape",
+    "focused root-cut method source: different direct function cut",
+    "focused root-cut method source: different exact opaque metadata source method",
+    "focused root-cut method source: different exact root slice element alias",
+    "focused root-cut method source: different physical root call source",
+    "focused root-cut method source: duplicate actual callback source span",
+    "focused root-cut method source: exact bounded checked root and cut receipt",
+    "focused root-cut method source: exact checked caller callback record owner",
+    "focused root-cut method source: exact checked direct source cut",
+    "focused root-cut method source: exact nongeneric cut signature",
+    "focused root-cut method source: exact ordinary checked unexpanded source cut declaration",
+    "focused root-cut method source: exact ordinary root source site",
+    "focused root-cut method source: incomplete exact caller callback source site census",
+    "focused root-cut method source: incomplete exact root source call census",
+    "focused root-cut method source: ordinary builtin or conversion source",
+    "focused root-cut method source: ordinary checked pointer receiver",
+    "focused root-cut method source: root alias not rooted in checked direct receiver slice",
+    "focused root-cut method source: unproved checked field receiver path",
+    "focused root-cut method source: unproved checked field source operand",
+    "focused root-cut method source: unproved checked nested field receiver path",
+    "focused root-cut method source: unproved checked root-cut callable",
+    "focused root-cut method source: unproved direct same-owner error read source",
+    "focused root-cut method source: unproved nonzero or nonrecord root composite source",
+    "focused root-cut method source: unproved root address source",
+    "focused root-cut method source: unproved root address use",
+    "focused root-cut method source: unproved root callable value",
+    "focused root-cut method source: unproved root index use",
+    "focused root-cut method source: unproved root lexical source object",
+    "focused root-cut method source: unproved root local alias",
+    "focused root-cut method source: unproved root local alias escape",
+    "focused root-cut method source: unproved root package constant",
+    "focused root-cut method source: unproved root package type",
+    "focused root-cut method source: unproved root predeclared constant",
+    "focused root-cut method source: unproved root predeclared type",
+    "focused root-cut method source: unproved root receiver value escape",
+    "focused root-cut method source: unproved root source import",
     "focused root-cut method physical IR: unproved physical caller callback: unproved callback loop-tail continuation",
     "focused root-cut method physical IR: unproved physical root loop: actual loop place",
     "focused root-cut method physical IR: unproved physical root loop: actual range body and exit blocks",
@@ -160,8 +281,8 @@ def public_summary(report,out):
     raw=(out/"RESULT.json").read_bytes()
     known={"original_node_foreach_leaf_value_ptr_actual_method_local_ir_attempt_no_emission","original_node_foreach_leaf_value_ptr_actual_method_local_ir_attempt_source_boundary"}
     outcome=report.get("outcome")
-    summary={"schema":"rg-original-node-foreach-leaf-value-ptr-loop-retry-public/v1",
-             "compiler_parent":PARENT,"raw_private_result":pin(raw),"native_executed":False,"rust_executed":False,"emission_authority":False,
+    summary={"schema":"rg-original-node-foreach-leaf-value-ptr-same-owner-error-retry-public/v1",
+             "compiler_parent":PARENT,"prior_actual_observation":PRIOR_ACTUAL,"raw_private_result":pin(raw),"native_executed":False,"rust_executed":False,"emission_authority":False,
              "outcome":outcome if outcome in known else "unverified_source_observation"}
     a=report.get("archive_admission")
     f=a.get("focused_source_calls") if isinstance(a,dict) else None
