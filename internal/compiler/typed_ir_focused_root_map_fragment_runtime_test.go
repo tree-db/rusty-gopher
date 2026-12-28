@@ -156,7 +156,7 @@ fn main(){
 }
 `
 
-func typedIRQualifyNeutralSelectedMapFragment(t *testing.T,work,source string,scalar bool,local *typedIRArchiveRootCutIRReport){
+func typedIRQualifyNeutralSelectedMapFragment(t *testing.T,work,source string,scalar,scalarOnlyEndpoint bool,local *typedIRArchiveRootCutIRReport){
     t.Helper()
     r:=local.Fragment
     if r==nil||r.Status!="fragment_rendered"||r.Failure!=""||r.SelectedMapErrorABI==nil||r.ErrorNilnessOnly||!r.FullRootControl||
@@ -194,6 +194,7 @@ func typedIRQualifyNeutralSelectedMapFragment(t *testing.T,work,source string,sc
     if scalar{
         directoryFields=[]field{omitted("unobserved","func()"),{"routes",mapGo,mapRust,"root_projected"},omitted("more",mapGo)}
         endpointFields=[]field{omitted("unobserved","chan int")}
+        if scalarOnlyEndpoint{endpointFields=[]field{omitted("unobserved","int"),omitted("other","bool")}}
         faultFields=[]field{full("key",keyGo,keyRust),full("active","bool","bool")}
     }
     var reconstructed strings.Builder
