@@ -492,6 +492,7 @@ func typedIREmitFocusedRootCutFragment(l *typedIRLoader,entries map[string]*type
     fail:=func(reason string)(*typedIRFocusedRootCutFragmentReceipt,error){return nil,fmt.Errorf("unproved private root-cut Rust fragment: %s",reason)}
     if plan!=nil&&len(plan.loops)!=0||local!=nil&&len(local.Loops)!=0{return fail("checked root loop control is private local IR only")}
     if plan!=nil&&len(plan.callbacks)!=0||local!=nil&&len(local.CallbackCalls)!=0{return fail("checked caller-owned callbacks are private local IR only")}
+    if plan!=nil&&len(plan.bytesEqual)!=0||local!=nil&&len(local.BytesEqualCalls)!=0{return fail("checked canonical bytes.Equal calls are private local IR only")}
     if plan!=nil&&len(plan.sameOwnerErrorReads)!=0||local!=nil&&len(local.SameOwnerErrorReads)!=0{return fail("checked same-owner error reads are private local IR only")}
     metadataMode:=plan!=nil&&local!=nil&&plan.metadata!=nil&&local.Metadata!=nil
     if !metadataMode&&(plan!=nil&&plan.metadata!=nil||local!=nil&&local.Metadata!=nil){return fail("different exact readonly metadata source and physical receipt")}

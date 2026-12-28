@@ -12,7 +12,7 @@ concurrency:
 jobs:
   original-node-foreach-leaf-value-ptr-same-owner-error-retry:
     name: Optional / actual original Node.ForEachLeafValuePtr source after generic same-owner error, checked loop and caller callback proof
-    if: ${{ github.head_ref == 'generic/root-cut-checked-range-count-loop-ir' && github.base_ref == 'dot/root-cut-loop-control-base-304aa37a' && github.event.pull_request.head.repo.full_name == github.repository }}
+    if: ${{ github.head_ref == 'generic/root-cut-checked-range-count-loop-ir' && github.base_ref == 'dot/root-cut-loop-control-base-304aa37a' && github.event.pull_request.head.sha == '997e4aef3948ea9b2054dbb481fd1ab10422cfbe' && github.event.pull_request.head.repo.full_name == github.repository }}
     runs-on: ubuntu-24.04
     timeout-minutes: 90
     steps:

@@ -44,6 +44,7 @@ type typedIRArchiveFocusRootCutPlan struct{
     scalarReads map[*ast.SelectorExpr]typedIRRootCutImportedScalarRead
     descriptor *typedIRArchiveRootDescriptorSource // explicit operation-checked no-cut descriptor only
     metadata *typedIRArchiveRootMetadataSource // explicit caller-owned opaque metadata, source/IR only
+    bytesEqual map[*ast.CallExpr]*typedIRArchiveRootCutBytesEqualSource // exact canonical stock call source/IR only
     callbacks map[*ast.CallExpr]*typedIRArchiveRootCutCallbackSource // exact caller-owned function formal, local IR only
     loops map[ast.Stmt]*typedIRArchiveRootCutLoopSource // checked loop-control source/IR only
 }
@@ -115,10 +116,18 @@ func typedIRArchiveFocusRootCutSource(l *typedIRLoader,entries map[string]*typed
     }
     typesToCheck:=[]types.Type{sig}
     if len(selectedRows)==1{
-        for _,edge:=range focus.Sites{if edge.Site.Kind=="opaque_callable"{
-            metadata,e:=typedIRArchiveRootMetadataSourceFor(l,selectedRows[0],entries,root,focus,sig,budget);if e!=nil{return fail(e.Error())}
-            plan.metadata=metadata;plan.targets[metadata.method]=nil;typesToCheck=append(typesToCheck,metadata.method.Type());break
-        }}
+        bytesOpaque:=false
+        for _,edge:=range focus.Sites{if edge.Site.Kind=="opaque_callable"&&edge.Site.Package=="bytes"{bytesOpaque=true}}
+        if bytesOpaque{
+            found,e:=typedIRArchiveRootCutBytesEqualSourceFor(l,selectedRows[0],entries,root,focus,sig,budget);if e!=nil{return fail(e.Error())}
+            plan.bytesEqual=found
+            for _,row:=range found{if _,ok:=plan.targets[row.fn];!ok{plan.targets[row.fn]=nil;typesToCheck=append(typesToCheck,row.fn.Type())}}
+        }else{
+            for _,edge:=range focus.Sites{if edge.Site.Kind=="opaque_callable"{
+                metadata,e:=typedIRArchiveRootMetadataSourceFor(l,selectedRows[0],entries,root,focus,sig,budget);if e!=nil{return fail(e.Error())}
+                plan.metadata=metadata;plan.targets[metadata.method]=nil;typesToCheck=append(typesToCheck,metadata.method.Type());break
+            }}
+        }
     }
     for _,row:=range focus.CutDeclarations{
         n:=cutRefs[row.ID]
@@ -137,6 +146,9 @@ func typedIRArchiveFocusRootCutSource(l *typedIRLoader,entries map[string]*typed
     at:=func(n ast.Node)[2]int{return [2]int{tf.Offset(n.Pos()),tf.Offset(n.End())}}
     sites:=map[[2]int]typedIRArchiveDiagnosticFocusedCall{}
     callbackSpans:=map[[2]int]*typedIRArchiveRootCutCallbackSource{}
+    bytesSpans:=map[[2]int]*typedIRArchiveRootCutBytesEqualSource{}
+    bytesQualifiers:=map[*ast.Ident]bool{}
+    for call,row:=range plan.bytesEqual{sp:=at(call);if bytesSpans[sp]!=nil||bytesQualifiers[row.qualifier]{return fail("unique actual canonical bytes.Equal source occurrence")};bytesSpans[sp]=row;bytesQualifiers[row.qualifier]=true}
     for _,edge:=range focus.Sites{if edge.Site.Kind=="indirect"{
         callbacks,e:=typedIRArchiveRootCutCallbackSources(root.decl,root.owner.Info,sig);if e!=nil{return fail(e.Error())}
         plan.callbacks=callbacks
@@ -149,7 +161,7 @@ func typedIRArchiveFocusRootCutSource(l *typedIRLoader,entries map[string]*typed
         }
         break
     }}
-    seenCallbacks:=0
+    seenCallbacks:=0;seenBytes:=0
     for _,edge:=range focus.Sites{
         s:=edge.Site;key:=[2]int{s.Start,s.End}
         if s.Owner!=root.row.ID||s.GoFile!=root.row.GoFile||s.GoSHA256!=root.fileSHA||s.Invocation!="call"||
@@ -157,7 +169,10 @@ func typedIRArchiveFocusRootCutSource(l *typedIRLoader,entries map[string]*typed
         switch s.Kind{
         case "direct_method","direct_function":if edge.Boundary!="explicit_root_cut"||cutRefs[s.Target]==nil{return fail("exact checked direct source cut")}
         case "builtin","conversion":if edge.Boundary!=""||s.Target!=""{return fail("ordinary builtin or conversion source")}
-        case "opaque_callable":if plan.metadata==nil||key!=at(plan.metadata.call)||!reflect.DeepEqual(edge,plan.metadata.site){return fail("unproved dynamic/opaque root call effect")}
+        case "opaque_callable":
+            if stock:=bytesSpans[key];stock!=nil{
+                if plan.metadata!=nil||!reflect.DeepEqual(edge,stock.site){return fail("different exact canonical bytes.Equal source site")};seenBytes++
+            }else if plan.metadata==nil||key!=at(plan.metadata.call)||!reflect.DeepEqual(edge,plan.metadata.site){return fail("unproved dynamic/opaque root call effect")}
         case "indirect":
             cb:=callbackSpans[key]
             if cb==nil||edge.Boundary!="indirect"||s.Target!=""||s.Package!=root.owner.Type.Path()||s.Name!=cb.formal.Name()||s.Receiver!=""||len(s.Selection)!=0||s.Indirect{return fail("different exact caller callback source site")}
@@ -167,6 +182,7 @@ func typedIRArchiveFocusRootCutSource(l *typedIRLoader,entries map[string]*typed
         sites[key]=edge
     }
     if seenCallbacks!=len(callbackSpans){return fail("incomplete exact caller callback source site census")}
+    if seenBytes!=len(bytesSpans){return fail("incomplete exact canonical bytes.Equal source site census")}
     loops,e:=typedIRArchiveRootCutLoopSources(root.decl,root.owner.Info)
     if e!=nil{return fail("unproved root source control or callback: "+e.Error())}
     if len(loops)!=0{
@@ -216,7 +232,8 @@ func typedIRArchiveFocusRootCutSource(l *typedIRLoader,entries map[string]*typed
             matched[key]=true
             obj,sel,generic,kind:=typedIRArchiveDiagnosticCallObject(info,x.Fun)
             metadataCall:=plan.metadata!=nil&&x==plan.metadata.call
-            if generic||kind!=edge.Site.Kind&&!(metadataCall&&kind=="direct_method"&&edge.Site.Kind=="opaque_callable")||x.Ellipsis.IsValid(){problem="different checked root call shape";return false}
+            stock:=plan.bytesEqual[x]
+            if generic||kind!=edge.Site.Kind&&!(metadataCall&&kind=="direct_method"&&edge.Site.Kind=="opaque_callable")&&!(stock!=nil&&kind=="direct_function"&&edge.Site.Kind=="opaque_callable")||x.Ellipsis.IsValid(){problem="different checked root call shape";return false}
             plan.calls[x]=typedIRArchiveRootCutCall{call:x,site:edge}
             if kind=="conversion"{return true}
             var ident *ast.Ident
@@ -233,6 +250,10 @@ func typedIRArchiveFocusRootCutSource(l *typedIRLoader,entries map[string]*typed
             }
             fn,ok:=obj.(*types.Func);if !ok||fn.Origin()!=fn{problem="unproved checked root-cut callable";return false}
             target:=plan.targets[fn]
+            if stock!=nil{
+                if target!=nil||fn!=stock.fn||sel!=nil||kind!="direct_function"{problem="different exact canonical bytes.Equal source object";return false}
+                usedCuts[fn]=true;return true
+            }
             if metadataCall{
                 if fn!=plan.metadata.method||target!=nil||!typedIRArchiveClosureSelectionMatches(sel,edge.Site)||sel.Obj()!=fn{problem="different exact opaque metadata source method";return false}
                 usedCuts[fn]=true;return true
@@ -350,7 +371,7 @@ func typedIRArchiveFocusRootCutSource(l *typedIRLoader,entries map[string]*typed
             if v.Pkg()==nil{if types.Universe.Lookup(v.Name())!=v{problem="unproved root predeclared constant"}}else if !actualPackage(v.Pkg())||v.Parent()!=v.Pkg().Scope()||v.Pkg().Scope().Lookup(v.Name())!=v||v.Val()==nil{problem="unproved root package constant"}
         case *types.TypeName:
             if v.Pkg()==nil{if types.Universe.Lookup(v.Name())!=v{problem="unproved root predeclared type"}}else if !actualPackage(v.Pkg())||v.Parent()!=v.Pkg().Scope()||v.Pkg().Scope().Lookup(v.Name())!=v{problem="unproved root package type"}
-        case *types.PkgName:if !actualPackage(v.Imported()){problem="unproved root source import"}
+        case *types.PkgName:if !actualPackage(v.Imported())&&!bytesQualifiers[id]{problem="unproved root source import"}
         case *types.Nil:if v!=types.Universe.Lookup("nil"){problem="different canonical root nil"}
         default:problem="unproved root lexical source object"
         }
@@ -387,7 +408,8 @@ func(s *typedIRArchiveFocusRootCutPlan) matchesGraph(q *typedIRInstanceGraph,roo
             if x.External||x.Decl!=root.decl||x.Package!=root.owner{return false}
         }else{
             n,exists:=s.targets[x.Origin]
-            if !exists||n==nil&&(s.metadata==nil||s.metadata.method!=x.Origin)||!x.External||x.Decl!=nil||x.Package!=q.packages[x.Origin.Pkg()]{return false}
+            stock:=false;for _,row:=range s.bytesEqual{if row.fn==x.Origin{stock=true}}
+            if !exists||n==nil&&(s.metadata==nil||s.metadata.method!=x.Origin)&&!stock||!x.External||x.Decl!=nil||x.Package!=q.packages[x.Origin.Pkg()]{return false}
         }
     }
     return seen[root.origin]&&len(seen)==len(s.targets)+1
@@ -629,6 +651,7 @@ type typedIRArchiveRootCutIRReport struct{
     ReadIndexes []typedIRArchiveRootCutReadIndexRow `json:"read_indexes,omitempty"`
     ErrorReads []typedIRArchiveRootCutErrorReadRow `json:"error_reads,omitempty"`
     SameOwnerErrorReads []typedIRArchiveRootCutErrorReadRow `json:"same_owner_error_reads,omitempty"`
+    BytesEqualCalls []typedIRArchiveRootCutBytesEqualRow `json:"canonical_bytes_equal_calls,omitempty"`
     ReceiverDescriptor *typedIRArchiveRootDescriptorReport `json:"receiver_descriptor,omitempty"`
     Metadata *typedIRArchiveRootMetadataReceipt `json:"readonly_metadata,omitempty"`
     CallbackCalls []typedIRArchiveRootCutCallbackRow `json:"caller_callback_calls,omitempty"`
@@ -819,6 +842,12 @@ func(s *typedIRArchiveFocusRootCutPlan) verifiedIR(p *IRProgram,b *typedIRInstan
             if e=budget.spendReceipt(18,display,proof.Site.SHA256,proof.ResultUse);e!=nil{return fail(e.Error())}
             out.CallbackCalls=append(out.CallbackCalls,proof);usedCalls[row.call]=true;continue
         }
+        if stock:=s.bytesEqual[row.call];stock!=nil{
+            if usedCalls[row.call]{return fail("duplicate actual canonical bytes.Equal call")}
+            proof,e:=typedIRArchiveRootCutBytesEqualPhysical(p,b,f,s.root.owner.Info,stock,block.ID,i,op,points,verifiedFields,cutSymbols[stock.fn],cutIDs[stock.fn],budget)
+            if e!=nil{return fail(e.Error())}
+            out.BytesEqualCalls=append(out.BytesEqualCalls,proof);usedCalls[row.call]=true;continue
+        }
         if row.target==nil&&s.metadata!=nil&&row.call==s.metadata.call{
             if metadataCall!=nil||usedCalls[row.call]{return fail("duplicate actual opaque metadata call")}
             proof,e:=s.metadata.callPhysical(p,b,f,block.ID,i,op,points,verifiedFields,cutSymbols[s.metadata.method],cutIDs[s.metadata.method]);if e!=nil{return fail(e.Error())}
@@ -894,8 +923,9 @@ func(s *typedIRArchiveFocusRootCutPlan) verifiedIR(p *IRProgram,b *typedIRInstan
         if e:=budget.spendReceipt(len(op.Inputs)+len(op.Results),receipt.Declaration.ID,receipt.Site.SHA256);e!=nil{return fail(e.Error())}
         out.Calls=append(out.Calls,receipt)
     }}
-    for call,row:=range s.calls{if (row.target!=nil||s.metadata!=nil&&call==s.metadata.call||s.callbacks[call]!=nil)&&!usedCalls[call]{return fail("missing physical checked cut or caller callback call")}}
+    for call,row:=range s.calls{if (row.target!=nil||s.metadata!=nil&&call==s.metadata.call||s.callbacks[call]!=nil||s.bytesEqual[call]!=nil)&&!usedCalls[call]{return fail("missing physical checked cut or caller callback call")}}
     if len(out.CallbackCalls)!=len(s.callbacks){return fail("different complete caller callback call roster")}
+    if len(out.BytesEqualCalls)!=len(s.bytesEqual){return fail("different complete canonical bytes.Equal call roster")}
     if len(s.callbacks)!=0{if e:=typedIRArchiveRootCutCallbackStorage(p,f,out.CallbackCalls,loopProof);e!=nil{return fail(e.Error())}}
     if len(out.Calls)==0&&s.descriptor==nil||len(out.Calls)!=0&&s.descriptor!=nil{return fail("different physical checked cut roster")}
     out.SliceArgumentViews=typedIRArchiveRootCutSliceArgumentCount(s)
