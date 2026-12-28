@@ -386,6 +386,7 @@ func typedIRReadableNamingCurrentCLIParity(t *testing.T,fixture typedIRReadableN
   expected map[string]bool
   before map[string][32]byte
   census func(bool)map[string][32]byte
+  wrappers []string
  }
  prepareGenerated:=func(crate string)generatedSourceReceipt{
   // Inspect the entire physical generated crate before Cargo sees it.
@@ -518,7 +519,7 @@ func typedIRReadableNamingCurrentCLIParity(t *testing.T,fixture typedIRReadableN
   if crate==readable{wrappers=readableWrappers}
   for _,path:=range wrappers{addExpected(path)}
   if err:=readableModuleQualificationExactRoster(expected,before);err!=nil{t.Fatal(err)}
-  return generatedSourceReceipt{expected,before,census}
+  return generatedSourceReceipt{expected,before,census,wrappers}
  }
  // For an explicit fresh stock fixture, both independently physical
  // source receipts and their canonical selected assets must be valid
@@ -616,7 +617,7 @@ func typedIRReadableNamingCurrentCLIParity(t *testing.T,fixture typedIRReadableN
   }
   required:=[]string{"src/main.rs"}
   for _,row:=range manifest.Files{required=append(required,row.Rust)}
-  required=append(required,wrappers...)
+  required=append(required,receipt.wrappers...)
   for _,profile:=range []string{"debug","release"}{
    privateCargoConfigAbsent()
    build:=[]string{"build","--offline","--locked","--jobs","1","--message-format=json-render-diagnostics"}
