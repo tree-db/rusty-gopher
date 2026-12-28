@@ -4,6 +4,7 @@ import (
     "fmt"
     "go/ast"
     "go/types"
+    "reflect"
     "strings"
 )
 
@@ -141,6 +142,10 @@ func typedIRGoWorkerGraphWithProfiles(p *IRProgram,root *IRFunction,valueReceive
     return typedIRGoWorkerGraphWithFrozenArrays(p,root,valueReceiver,closureRoot,bindings,shared,complexChannel,nil,schedulers...)
 }
 func typedIRGoWorkerGraphWithFrozenArrays(p *IRProgram,root *IRFunction,valueReceiver,closureRoot bool,bindings *typedIRInstanceBindings,shared *typedIRSharedPointerPlan,complexChannel bool,frozen *typedIRFrozenArrayPlan,schedulers ...*typedIRRuntimeTargetProvider)error{
+    return typedIRGoWorkerGraphWithSharedScalarArrays(p,root,valueReceiver,closureRoot,bindings,shared,complexChannel,frozen,nil,schedulers...)
+}
+func typedIRGoWorkerGraphWithSharedScalarArrays(p *IRProgram,root *IRFunction,valueReceiver,closureRoot bool,bindings *typedIRInstanceBindings,shared *typedIRSharedPointerPlan,complexChannel bool,frozen *typedIRFrozenArrayPlan,scalarArrays *typedIRSharedScalarArrayPlan,schedulers ...*typedIRRuntimeTargetProvider)error{
+    if scalarArrays!=nil&&(scalarArrays.program!=p||scalarArrays.worker!=root||shared!=nil||frozen!=nil||complexChannel||valueReceiver||closureRoot){return fmt.Errorf("different checked shared scalar array worker")}
     if frozen!=nil&&(frozen.program!=p||!frozen.worker(root)||valueReceiver||closureRoot||shared!=nil){return fmt.Errorf("different actual frozen-array worker authority")}
     if complexChannel&&(shared!=nil||valueReceiver||closureRoot){return fmt.Errorf("different or unsupported direct complex-channel worker authority")}
     if shared!=nil&&(shared.program!=p||valueReceiver||(closureRoot&&(!shared.emptyInterface||root==nil||shared.spawned[root.Symbol]!=root))){return fmt.Errorf("different or unsupported shared worker authority")}
@@ -148,6 +153,10 @@ func typedIRGoWorkerGraphWithFrozenArrays(p *IRProgram,root *IRFunction,valueRec
     if len(schedulers)>1{return fmt.Errorf("multiple runtime scheduler authorities")}
     var scheduler *typedIRRuntimeTargetProvider
     if len(schedulers)==1{scheduler=schedulers[0]}
+    if scalarArrays!=nil{
+        if scalarArrays.dynamic==nil&&scheduler!=nil{return fmt.Errorf("conflicting shared scalar array scheduler ownership")}
+        if scalarArrays.dynamic!=nil&&(scalarArrays.dynamic.program!=p||scalarArrays.dynamic.scheduler!=scheduler){return fmt.Errorf("different checked dynamic shared array scheduler ownership")}
+    }
     if scheduler!=nil&&(scheduler.program!=p||scheduler.scheduler==nil||complexChannel||frozen!=nil){return fmt.Errorf("different prepared Go worker scheduler authority")}
     // Only the complete ordinary generated source closure can prove
     // local callable origins. In particular no unsafe, foreign/native,
@@ -197,6 +206,7 @@ func typedIRGoWorkerGraphWithFrozenArrays(p *IRProgram,root *IRFunction,valueRec
                     if frozen!=nil{
                         if !frozen.root(fn,id){return fmt.Errorf("go worker accesses an unproved frozen source global")};return nil
                     }
+                    if scalarArrays.workerRoot(fn,id){return nil}
                     if _,shared:=typedIRProveSharedChannelGlobal(p,id);!shared||complexChannel{return fmt.Errorf("go worker accesses shared source global storage")}
                 }
                 return nil
@@ -338,7 +348,12 @@ func(e irRustEmitter) memoryGoThread(i IRInstr)(string,bool,error){
         if !ok{return "",true,fmt.Errorf("go invocation missing actual argument representation")}
         if _,err:=e.rustType(id);err!=nil{return "",true,err}
     }
-    if err:=typedIRGoWorkerGraphWithFrozenArrays(p,target,valueReceiver,closureRoot,bindings,e.sharedPointers,complexChannel,e.frozenArrays,e.concurrencyRuntimeLeaf());err!=nil{return "",true,err}
+    if e.sharedScalarArrays!=nil{
+        if e.sharedScalarArrays.dynamic!=nil{
+            if !e.sharedScalarArrays.dynamic.matchesSpawn(e,i){return "",true,fmt.Errorf("different checked dynamic shared array spawn")}
+        }else if e.fn!=e.sharedScalarArrays.entry||!reflect.DeepEqual(e.sharedScalarArrays.spawn,i){return "",true,fmt.Errorf("different shared scalar array spawn")}
+    }
+    if err:=typedIRGoWorkerGraphWithSharedScalarArrays(p,target,valueReceiver,closureRoot,bindings,e.sharedPointers,complexChannel,e.frozenArrays,e.sharedScalarArrays,e.concurrencyRuntimeLeaf());err!=nil{return "",true,err}
     snapshotPlan:=e.frozenArrays
     if e.sharedPointers!=nil&&e.sharedPointers.workerGlobals!=nil{
         if snapshotPlan!=nil{return "",true,fmt.Errorf("conflicting frozen global ownership")}

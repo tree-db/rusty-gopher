@@ -226,6 +226,7 @@ func (e irRustEmitter) memoryPlace(id IRPlaceID) (string, bool, error) {
 			return "", true, fmt.Errorf("typed memory: invalid slot type")
 		}
 		if sym.Global {
+			if e.sharedScalarArrays.root(place.Symbol){return "",true,fmt.Errorf("shared scalar array has no addressable Place")}
 			if _,shared:=typedIRProveSharedChannelGlobal(e.p,place.Symbol);shared{
 				return "",true,fmt.Errorf("shared channel binding has no addressable Place")
 			}
@@ -346,6 +347,7 @@ func (e irRustEmitter) memoryReadOnlyPlace(id IRPlaceID) bool {
 }
 
 func (e irRustEmitter) memoryPlaceLoad(id IRPlaceID) (string, bool, error) {
+	if code,handled,err:=e.sharedScalarArrays.rustAccess(e,id,false,"");handled||err!=nil{return code,handled,err}
 	if shared,ok:=typedIRSharedChannelGlobalPlace(e.p,e.fn,id);ok{
 		return e.symbol(shared.symbol)+".get().cloned().unwrap_or_default()",true,nil
 	}
@@ -374,6 +376,7 @@ func (e irRustEmitter) memoryPlaceLoad(id IRPlaceID) (string, bool, error) {
 }
 
 func (e irRustEmitter) memoryPlaceStore(id IRPlaceID, value string) (string, bool, error) {
+	if code,handled,err:=e.sharedScalarArrays.rustAccess(e,id,true,value);handled||err!=nil{return code,handled,err}
 	if shared,ok:=typedIRSharedChannelGlobalPlace(e.p,e.fn,id);ok{
 		if e.fn!=shared.initializer||id!=shared.storePlace{return "",true,fmt.Errorf("shared channel binding may be stored only by its certified one-time formation owner")}
 		return "if "+e.symbol(shared.symbol)+".set("+value+").is_err() { panic!(\"shared channel binding already initialized\"); }\n",true,nil
