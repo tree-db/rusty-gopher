@@ -634,7 +634,21 @@ func(s *typedIRArchiveFocusRootCutPlan) verifiedIR(p *IRProgram,b *typedIRInstan
             usedMethodValues[op.Callee]=true;receipt.MethodValue=op.Callee;receipt.ReceiverValue=recv
         }else{return fail("unproved actual cut callable kind")}
         if len(row.call.Args)!=len(op.Inputs){return fail("different explicit cut input arity")}
-        for j,arg:=range row.call.Args{var e error;after,e=typedIRArchiveRootCutArgument(p,f,s.root.owner.Info,arg,op.Inputs[j],points,verifiedFields,block.ID,after,i);if e!=nil{return fail(e.Error())}}
+        for j,arg:=range row.call.Args{
+            prior:=after
+            var e error
+            after,e=typedIRArchiveRootCutArgument(p,f,s.root.owner.Info,arg,op.Inputs[j],points,verifiedFields,block.ID,after,i)
+            if e!=nil{
+                // The failed proof has no verified physical-row authority.
+                // Report only this existing checked source/candidate join
+                // boundary, not a private frame or an executable program.
+                as:=p.SpanNode(ast.Unparen(arg));id:=op.Inputs[j];at,found:=points[id]
+                kind:="missing";if found{kind=typedIRArchiveLocalOpName(at.op.Op)}
+                return fail(fmt.Sprintf("%s; refused_argument target=%s ordinal=%d source_kind=%T source=%d:%d:%d candidate=%d producer_found=%t producer=%s producer_coord=%d:%d producer_source=%d:%d:%d bound_mask=%d input_count=%d place_count=%d prior=%d consumer=%d:%d",
+                    e.Error(),row.target.row.ID,j,ast.Unparen(arg),as.File,as.Start,as.End,id,found,kind,at.block,at.index,at.op.Span.File,at.op.Span.Start,at.op.Span.End,
+                    at.op.BoundMask,len(at.op.Inputs),len(at.op.Places),prior,block.ID,i))
+            }
+        }
         if e:=budget.spendReceipt(len(op.Inputs)+len(op.Results),receipt.Declaration.ID,receipt.Site.SHA256);e!=nil{return fail(e.Error())}
         out.Calls=append(out.Calls,receipt)
     }}
