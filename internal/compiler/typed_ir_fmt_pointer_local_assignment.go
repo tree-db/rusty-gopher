@@ -2,6 +2,7 @@ package compiler
 
 import (
     "go/ast"
+    "go/constant"
     "go/token"
     "go/types"
 )
@@ -28,7 +29,7 @@ func(d *typedIRFmtDomain) checkedPointerLocalAssignment(value IRValueID,slot IRS
         sym.Type==0||int(sym.Type)>=len(p.Types)||!types.Identical(p.Types[sym.Type].Go,obj.Type())||
         b.locals[f.Instance][obj]!=slot{return false}
     ptr,ok:=types.Unalias(obj.Type()).(*types.Pointer)
-    if !ok{return false};if _,ok:=ptr.Elem().Underlying().(*types.Struct);!ok{return false}
+    if !ok{return false};record,ok:=ptr.Elem().Underlying().(*types.Struct);if !ok{return false}
     count:=0
     for group,ids:=range [][]IRSymbolID{f.Locals,f.Params,f.Results,f.Captures,f.CapturedCells}{
         for _,id:=range ids{
@@ -40,8 +41,18 @@ func(d *typedIRFmtDomain) checkedPointerLocalAssignment(value IRValueID,slot IRS
     if count!=1||f.Receiver==slot{return false}
     // Exact source roles in the original checked lexical body. The
     // first scope is all plain single local declarations/assignments,
-    // each with a directly checked empty struct-pointer literal or new(T).
-    type sourceWrite struct{lhs *ast.Ident;rhs ast.Expr;define,composite bool}
+    // each with a directly checked struct-pointer literal or new(T).
+    // The new nonempty route is only finite direct scalar literal/Var
+    // field samples on the actual instantiated record, not a general
+    // aggregate evaluation or callback proof.
+    type sourceField struct{ordinal int;expr ast.Expr;typ types.Type}
+    type sourceWrite struct{lhs *ast.Ident;rhs ast.Expr;define,composite bool;fields []sourceField}
+    scalar:=func(t types.Type)bool{
+        if t==nil{return false}
+        basic,ok:=types.Unalias(t).(*types.Basic)
+        return ok&&basic.Kind()!=types.Uintptr&&basic.Info()&types.IsUntyped==0&&
+            basic.Info()&(types.IsBoolean|types.IsInteger|types.IsString)!=0
+    }
     writes:=map[IRSpan]sourceWrite{}
     sourceIDs:=map[IRSpan]*ast.Ident{}
     writeIDs:=map[IRSpan]bool{}
@@ -68,12 +79,39 @@ func(d *typedIRFmtDomain) checkedPointerLocalAssignment(value IRValueID,slot IRS
             rhs:=ast.Unparen(a.Rhs[0])
             if !types.Identical(info.TypeOf(rhs),obj.Type()){bad=true;return false}
             composite:=false
+            var fields []sourceField
             switch x:=rhs.(type){
             case *ast.UnaryExpr:
                 literal,ok:=ast.Unparen(x.X).(*ast.CompositeLit)
-                if x.Op!=token.AND||!ok||len(literal.Elts)!=0||
+                if x.Op!=token.AND||!ok||len(literal.Elts)>64||
                     !types.Identical(info.TypeOf(literal),ptr.Elem()){bad=true;return false}
                 composite=true
+                seenFields:=map[int]bool{}
+                for position,element:=range literal.Elts{
+                    ordinal,expr:=position,element
+                    if kv,ok:=element.(*ast.KeyValueExpr);ok{
+                        key,ok:=ast.Unparen(kv.Key).(*ast.Ident);if !ok{bad=true;return false}
+                        field,ok:=info.Uses[key].(*types.Var);if !ok||!field.IsField(){bad=true;return false}
+                        ordinal=-1
+                        for j:=0;j<record.NumFields();j++{
+                            actual:=record.Field(j)
+                            if actual==field||actual.Origin()==field.Origin(){if ordinal>=0{bad=true;return false};ordinal=j}
+                        }
+                        expr=kv.Value
+                    }
+                    if ordinal<0||ordinal>=record.NumFields()||seenFields[ordinal]{bad=true;return false}
+                    seenFields[ordinal]=true
+                    field:=record.Field(ordinal);typ:=field.Type();sample:=ast.Unparen(expr)
+                    tv,yes:=info.Types[sample]
+                    if field.Embedded()||field.Name()=="_"||!scalar(typ)||!yes||tv.Type==nil||
+                        (!types.Identical(tv.Type,typ)&&(tv.Value==nil||!types.AssignableTo(tv.Type,typ))){bad=true;return false}
+                    if tv.Value==nil{
+                        id,ok:=sample.(*ast.Ident);if !ok{bad=true;return false}
+                        variable,ok:=info.Uses[id].(*types.Var)
+                        if !ok||variable.Pkg()!=owner.Type||!types.Identical(variable.Type(),typ){bad=true;return false}
+                    }
+                    fields=append(fields,sourceField{ordinal,expr,typ})
+                }
             case *ast.CallExpr:
                 fun,ok:=ast.Unparen(x.Fun).(*ast.Ident)
                 if !ok||info.Uses[fun]!=types.Universe.Lookup("new")||x.Ellipsis.IsValid()||len(x.Args)!=1||
@@ -84,7 +122,7 @@ func(d *typedIRFmtDomain) checkedPointerLocalAssignment(value IRValueID,slot IRS
             }
             span,lhsSpan:=p.SpanNode(a),p.SpanNode(id)
             if span.File!=f.File||span.End<=span.Start||writes[span].lhs!=nil||writeIDs[lhsSpan]{bad=true;return false}
-            writes[span]=sourceWrite{id,rhs,define,composite};writeIDs[lhsSpan]=true
+            writes[span]=sourceWrite{id,rhs,define,composite,fields};writeIDs[lhsSpan]=true
         }
         return true
     })
@@ -125,19 +163,71 @@ func(d *typedIRFmtDomain) checkedPointerLocalAssignment(value IRValueID,slot IRS
             len(op.FieldPath)==0&&op.Token==token.ILLEGAL&&op.Constant==nil&&op.Index==0&&op.BoundMask==0&&
             !op.Spread&&!op.Ellipsis&&len(op.CompositeKeys)==0&&len(op.SelectCases)==0&&!op.SelectDefault
     }
+    checkedField:=func(id IRValueID,w sourceField,before point,last int)(int,bool){
+        fail:=func()(int,bool){return 0,false}
+        if id==0||int(id)>=len(f.Values)||d.uses[id]!=1{return fail()}
+        pt:=actualDefs[id]
+        if pt.block!=before.block||pt.row<=last||pt.row>=before.row{return fail()}
+        op:=f.Blocks[pt.block].Instrs[pt.row]
+        actual,e:=irInterfaceValueType(p,f,id)
+        if e!=nil||!types.Identical(actual,w.typ)||op.Type!=f.Values[id].Type||f.Values[id].ID!=id||
+            f.Values[id].Span!=op.Span||len(op.Results)!=1||op.Results[0]!=id{return fail()}
+        lastRow:=pt.row
+        expr:=ast.Unparen(w.expr);span:=p.SpanNode(expr);tv:=info.Types[expr]
+        if tv.Value!=nil{
+            if op.Op==IRConvert{
+                if !irIsUntyped(tv.Type)||!plain(op)||op.Symbol!=0||len(op.Inputs)!=1||len(op.Places)!=0||
+                    (op.Span!=span&&op.Span!=p.SpanNode(w.expr)){return fail()}
+                inner:=op.Inputs[0]
+                if inner==0||int(inner)>=len(f.Values)||d.uses[inner]!=1{return fail()}
+                innerPoint:=actualDefs[inner]
+                if innerPoint.block!=pt.block||innerPoint.row<=last||innerPoint.row>=pt.row{return fail()}
+                innerType,e:=irInterfaceValueType(p,f,inner)
+                if e!=nil||!types.Identical(innerType,tv.Type){return fail()}
+                op=f.Blocks[innerPoint.block].Instrs[innerPoint.row];id=inner
+            }
+            shape:=op;shape.Constant=nil
+            if op.Op!=IRConst||!plain(shape)||op.Symbol!=0||op.Span!=span||len(op.Inputs)!=0||len(op.Places)!=0||
+                len(op.Results)!=1||op.Results[0]!=id||f.Values[id].Type!=op.Type||f.Values[id].Span!=span||
+                op.Constant==nil||op.Constant.Kind()!=tv.Value.Kind()||!constant.Compare(op.Constant,token.EQL,tv.Value){return fail()}
+            return lastRow,true
+        }
+        ident,ok:=expr.(*ast.Ident)
+        if !ok||op.Op!=IRLoad||!plain(op)||op.Symbol!=0||op.Span!=span||len(op.Places)!=1||len(op.Inputs)!=0{return fail()}
+        variable,ok:=info.Uses[ident].(*types.Var)
+        if !ok||variable.Pkg()!=owner.Type{return fail()}
+        global:=variable.Parent()==owner.Type.Scope()
+        actualSlot:=b.locals[f.Instance][variable];if global{actualSlot=p.symbolIDs[variable]}
+        pl:=op.Places[0]
+        if actualSlot==0||int(actualSlot)>=len(p.Symbols)||pl==0||int(pl)>=len(f.Places){return fail()}
+        sy,place:=p.Symbols[actualSlot],f.Places[pl]
+        if sy.ID!=actualSlot||sy.Object!=variable||sy.Kind!=IRSymbolVar||sy.Global!=global||sy.External||sy.Package!=f.Package||sy.Type!=op.Type||
+            place.ID!=pl||place.Kind!=IRPlaceSymbol||place.Symbol!=actualSlot||place.Type!=sy.Type||place.Parent!=0||place.Base!=0||
+            place.Index!=0||len(place.Field)!=0||place.Span!=span{return fail()}
+        return lastRow,true
+    }
     checkedProducer:=func(id IRValueID,w sourceWrite,at point)bool{
         pp:=actualDefs[id]
         if pp.block!=at.block||pp.row>=at.row||id==0||int(id)>=len(f.Values){return false}
         op:=f.Blocks[pp.block].Instrs[pp.row]
         span:=p.SpanNode(w.rhs)
-        if !plain(op)||op.Type!=sym.Type||f.Values[id].Type!=sym.Type||f.Values[id].Span!=span||op.Span!=span||
-            len(op.Results)!=1||op.Results[0]!=id||len(op.Inputs)!=0||len(op.Places)!=0{return false}
+        shape:=op
+        if w.composite{shape.CompositeKeys=nil}
+        if !plain(shape)||op.Type!=sym.Type||f.Values[id].Type!=sym.Type||f.Values[id].Span!=span||op.Span!=span||
+            len(op.Results)!=1||op.Results[0]!=id||len(op.Places)!=0{return false}
         if w.composite{
-            // The ordinary composite lowerer gives an address-of
-            // struct literal its checked pointer result. Empty only.
-            return op.Op==IRComposite&&op.Symbol==0
+            // The ordinary composite lowerer emits a checked pointer
+            // result with concrete field ordinals and sampled inputs.
+            // Its existing emitter allocates a fresh pointer on success.
+            if op.Op!=IRComposite||op.Symbol!=0||len(op.Inputs)!=len(w.fields)||len(op.CompositeKeys)!=len(w.fields){return false}
+            last:=-1
+            for j,field:=range w.fields{
+                if len(op.CompositeKeys[j])!=1||op.CompositeKeys[j][0]!=field.ordinal{return false}
+                row,ok:=checkedField(op.Inputs[j],field,pp,last);if !ok{return false};last=row
+            }
+            return true
         }
-        return op.Op==IRNew&&op.Symbol!=0&&int(op.Symbol)<len(p.Symbols)&&p.Symbols[op.Symbol].Object==types.Universe.Lookup("new")
+        return op.Op==IRNew&&len(op.Inputs)==0&&op.Symbol!=0&&int(op.Symbol)<len(p.Symbols)&&p.Symbols[op.Symbol].Object==types.Universe.Lookup("new")
     }
     usedPlaces:=map[IRPlaceID]bool{}
     storePoints:=map[point]bool{}
