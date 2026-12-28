@@ -5,6 +5,7 @@ on:
     paths:
       - '.github/workflows/mds-original-maybe.yml'
       - 'scripts/verify/verify-mds-original-maybe.py'
+      - 'tooling/ci/verify_pr_checkout.py'
       - 'internal/compiler/**'
       - 'licenses/**'
       - '*.go'
@@ -17,6 +18,7 @@ on:
   workflow_dispatch:
 permissions:
   contents: read
+  pull-requests: read
 concurrency:
   group: mds-original-maybe-${{ github.event_name }}-${{ github.event.pull_request.number || github.ref }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
@@ -35,6 +37,8 @@ jobs:
       replay: ${{ steps.scope.outputs.replay }}
       commit: ${{ steps.scope.outputs.commit }}
       tree: ${{ steps.scope.outputs.tree }}
+      effective_base: ${{ steps.scope.outputs.effective_base }}
+      live_merge: ${{ steps.scope.outputs.live_merge }}
     steps:
       - name: Prepare a bounded scope failure receipt
         id: scope_start
@@ -63,8 +67,12 @@ jobs:
           PR_BASE: ${{ github.event.pull_request.base.sha }}
           PR_HEAD: ${{ github.event.pull_request.head.sha }}
           PR_HEAD_REF: ${{ github.event.pull_request.head.ref }}
+          RG_PR_CUSTODY_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
+          unset rg_custody_private
+          rg_custody_private="${RG_PR_CUSTODY_TOKEN:-}"
+          unset RG_PR_CUSTODY_TOKEN
           observed="$RUNNER_TEMP/rg-mds-maybe-scope-only/checkout.tsv"
           commit=$(git --no-replace-objects rev-parse HEAD)
           [[ "$commit" =~ ^[0-9a-f]{40}$ ]]
@@ -84,9 +92,20 @@ jobs:
           status="$(git --no-replace-objects status --porcelain --untracked-files=normal)"
           test -z "$status"
           replay=true
+          effective_base=none
+          live_merge=none
           if [[ "$GITHUB_EVENT_NAME" == pull_request ]]; then
             [[ "$PR_BASE" =~ ^[0-9a-f]{40}$ && "$PR_HEAD" =~ ^[0-9a-f]{40}$ ]]
-            test "$parents" = "$(printf '%s\n%s' "$PR_BASE" "$PR_HEAD")"
+            effective_base="$PR_BASE"
+            if [[ "$parents" != "$(printf '%s\n%s' "$PR_BASE" "$PR_HEAD")" ]]; then
+              receipt="$RUNNER_TEMP/rg-mds-maybe-scope-only/custody.tsv"
+              binding=$(RG_PR_CUSTODY_TOKEN="$rg_custody_private" python3 -IB tooling/ci/verify_pr_checkout.py --repo "$PWD" --event-base "$PR_BASE" --event-head "$PR_HEAD" --event-head-ref "$PR_HEAD_REF" --receipt "$receipt")
+              IFS=$'\t' read -r effective_base live_merge extra <<< "$binding"
+              [[ -z "$extra" && "$effective_base" =~ ^[0-9a-f]{40}$ && "$live_merge" =~ ^[0-9a-f]{40}$ ]]
+              cat "$receipt"
+            fi
+            unset rg_custody_private
+            test "$parents" = "$(printf '%s\n%s' "$effective_base" "$PR_HEAD")"
             case "$PR_HEAD_REF" in
               coverage/mds-original-testmaybe|coverage/mds-semver-and-stock-io|coverage/qualify-mds-testmaybe-dependencies)
                 ;;
@@ -94,7 +113,7 @@ jobs:
                 # Preserve the prior automatic replay for effective verifier or
                 # workflow edits; broader input paths are explicit opt-in only.
                 rc=0
-                git --no-replace-objects diff --no-ext-diff --quiet "$PR_BASE" "$commit" -- \
+                git --no-replace-objects diff --no-ext-diff --quiet "$effective_base" "$commit" -- \
                   .github/workflows/mds-original-maybe.yml scripts/verify/verify-mds-original-maybe.py || rc=$?
                 case "$rc" in
                   0) replay=false ;;
@@ -106,7 +125,8 @@ jobs:
           fi
           [[ "$commit" =~ ^[0-9a-f]{40}$ && "$tree" =~ ^[0-9a-f]{40}$ ]]
           printf 'actual_commit\t%s\nactual_tree\t%s\nselected\t%s\n' "$commit" "$tree" "$replay" > "$RUNNER_TEMP/rg-mds-maybe-scope-only/decision.tsv"
-          printf 'replay=%s\ncommit=%s\ntree=%s\n' "$replay" "$commit" "$tree" >> "$GITHUB_OUTPUT"
+          unset rg_custody_private
+          printf 'replay=%s\ncommit=%s\ntree=%s\neffective_base=%s\nlive_merge=%s\n' "$replay" "$commit" "$tree" "$effective_base" "$live_merge" >> "$GITHUB_OUTPUT"
           if [[ "$replay" == true ]]; then
             printf '### Historical MDS TestMaybe scope\n\nSelected for the separate Optional replay job. This scope check did not run tests.\n' >> "$GITHUB_STEP_SUMMARY"
           else
@@ -126,7 +146,7 @@ jobs:
           done
           printf 'checkout\t%s\ndecision\t%s\nreplay\tnot started\n' \
             "$CHECKOUT_OUTCOME" "$DECISION_OUTCOME" > "$scope/outcome.tsv"
-          for name in request outcome checkout decision; do
+          for name in request outcome checkout decision custody; do
             file="$scope/$name.tsv"
             if [[ "$name" != request && "$name" != outcome && ! -e "$file" ]]; then continue; fi
             [[ -f "$file" && ! -L "$file" && "$(stat -c '%h' -- "$file")" == 1 && "$(stat -c '%s' -- "$file")" -le 1024 ]]
@@ -141,6 +161,7 @@ jobs:
             ${{ runner.temp }}/rg-mds-maybe-scope-only/outcome.tsv
             ${{ runner.temp }}/rg-mds-maybe-scope-only/checkout.tsv
             ${{ runner.temp }}/rg-mds-maybe-scope-only/decision.tsv
+            ${{ runner.temp }}/rg-mds-maybe-scope-only/custody.tsv
           if-no-files-found: error
           retention-days: 14
   proof:
@@ -192,10 +213,17 @@ jobs:
         env:
           PR_BASE: ${{ github.event.pull_request.base.sha }}
           PR_HEAD: ${{ github.event.pull_request.head.sha }}
+          PR_HEAD_REF: ${{ github.event.pull_request.head.ref }}
           SCOPE_COMMIT: ${{ needs.scope.outputs.commit }}
           SCOPE_TREE: ${{ needs.scope.outputs.tree }}
+          SCOPE_BASE: ${{ needs.scope.outputs.effective_base }}
+          SCOPE_LIVE_MERGE: ${{ needs.scope.outputs.live_merge }}
+          RG_PR_CUSTODY_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
+          unset rg_custody_private
+          rg_custody_private="${RG_PR_CUSTODY_TOKEN:-}"
+          unset RG_PR_CUSTODY_TOKEN
           evidence="$RUNNER_TEMP/rg-mds-maybe-evidence"
           commit=$(git --no-replace-objects rev-parse HEAD)
           tree=$(git --no-replace-objects rev-parse 'HEAD^{tree}')
@@ -208,10 +236,27 @@ jobs:
           test "$tree" = "$SCOPE_TREE"
           status="$(git --no-replace-objects status --porcelain --untracked-files=normal)"
           test -z "$status"
+          effective_base=none
+          live_merge=none
           if [[ "$GITHUB_EVENT_NAME" == pull_request ]]; then
             [[ "$PR_BASE" =~ ^[0-9a-f]{40}$ && "$PR_HEAD" =~ ^[0-9a-f]{40}$ ]]
-            test "$parents" = "$(printf '%s\n%s' "$PR_BASE" "$PR_HEAD")"
+            effective_base="$PR_BASE"
+            if [[ "$parents" != "$(printf '%s\n%s' "$PR_BASE" "$PR_HEAD")" ]]; then
+              binding=$(RG_PR_CUSTODY_TOKEN="$rg_custody_private" python3 -IB tooling/ci/verify_pr_checkout.py --repo "$PWD" --event-base "$PR_BASE" --event-head "$PR_HEAD" --event-head-ref "$PR_HEAD_REF" --receipt "$evidence/hosted-custody.tsv")
+              IFS=$'\t' read -r effective_base live_merge extra <<< "$binding"
+              [[ -z "$extra" && "$effective_base" =~ ^[0-9a-f]{40}$ && "$live_merge" =~ ^[0-9a-f]{40}$ ]]
+            fi
+            test "$parents" = "$(printf '%s\n%s' "$effective_base" "$PR_HEAD")"
           fi
+          unset rg_custody_private
+          test "$effective_base" = "$SCOPE_BASE"
+          # Scope and proof each freshly authenticated the same pinned
+          # actual checkout/tree/ordered parents and effective base.
+          # GitHub can regenerate an equivalent live synthetic commit
+          # between jobs. Retain each receipt, but do not require its
+          # ephemeral hash to match across these independent checks.
+          [[ "$SCOPE_LIVE_MERGE" == none || "$SCOPE_LIVE_MERGE" =~ ^[0-9a-f]{40}$ ]]
+          [[ "$live_merge" == none || "$live_merge" =~ ^[0-9a-f]{40}$ ]]
           printf 'replay=true\n' >> "$GITHUB_OUTPUT"
       - name: Check out the pinned first MDS Maybe revision
         if: ${{ steps.scope.outputs.replay == 'true' }}
@@ -311,6 +356,7 @@ jobs:
             ${{ runner.temp }}/rg-mds-maybe-evidence/authored-request.tsv
             ${{ runner.temp }}/rg-mds-maybe-evidence/hosted-checkout.tsv
             ${{ runner.temp }}/rg-mds-maybe-evidence/hosted-parents.tsv
+            ${{ runner.temp }}/rg-mds-maybe-evidence/hosted-custody.tsv
             ${{ runner.temp }}/rg-mds-maybe-evidence/hosted-compiler.tsv
             ${{ runner.temp }}/rg-mds-maybe-evidence/hosted-diagnostic.tsv
             ${{ runner.temp }}/rg-mds-maybe-evidence/diagnostic/*.json
