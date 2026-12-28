@@ -1,0 +1,101 @@
+name: Retain actual original Writer generated public source and receiver custody
+on:
+  pull_request:
+    paths:
+      - '.github/workflows/treedb-valuelog-writer-durable-source-receiver-custody.yml'
+      - 'scripts/verify/verify-treedb-valuelog-writer-durable-source-receiver-custody.py'
+      - 'docs/evidence/treedb-valuelog-writer-summary-trailer-2026-12-28/**'
+permissions:
+  contents: read
+  actions: read
+concurrency:
+  group: valuelog-writer-durable-source-receiver-custody-${{ github.event.pull_request.number }}
+  cancel-in-progress: false
+jobs:
+  retained:
+    name: Optional / exact actual retained Writer source and receiver custody
+    if: ${{ github.head_ref == 'generic/treedb-valuelog-writer-durable-source-receiver-custody' && github.base_ref == 'dot/writer-durable-source-base-eb2ad86f' && github.event.pull_request.head.repo.full_name == github.repository }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          persist-credentials: false
+          fetch-depth: 2
+      - name: Authenticate exact previously emitted-source parent and twelve evidence-only paths
+        shell: bash
+        env:
+          EVENT_HEAD: ${{ github.event.pull_request.head.sha }}
+        run: |
+          set -euo pipefail
+          export GIT_NO_REPLACE_OBJECTS=1
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          test "$(git rev-parse HEAD^1)" = 'eb2ad86fc74e9354fcaf166e995f2d44057cd582'
+          test "$(git rev-parse HEAD^1^{tree})" = 'b840c528eab13c21c6916705b12b0fb442043577'
+          test "$(git rev-parse HEAD^2)" = "$EVENT_HEAD"
+          test "$(git rev-parse HEAD^{tree})" = "$(git rev-parse "$EVENT_HEAD^{tree}")"
+          test "$(git diff --name-only --no-renames HEAD^1 HEAD | LC_ALL=C sort)" = "$(printf '%s\n' '.github/workflows/treedb-valuelog-writer-durable-source-receiver-custody.yml' 'scripts/verify/verify-treedb-valuelog-writer-durable-source-receiver-custody.py' 'docs/evidence/treedb-valuelog-writer-summary-trailer-2026-12-28/PROVENANCE.json' 'docs/evidence/treedb-valuelog-writer-summary-trailer-2026-12-28/go_callable.rs' 'docs/evidence/treedb-valuelog-writer-summary-trailer-2026-12-28/go_fmt_scalar.rs' 'docs/evidence/treedb-valuelog-writer-summary-trailer-2026-12-28/go_interface.rs' 'docs/evidence/treedb-valuelog-writer-summary-trailer-2026-12-28/go_interface_std.rs' 'docs/evidence/treedb-valuelog-writer-summary-trailer-2026-12-28/go_memory.rs' 'docs/evidence/treedb-valuelog-writer-summary-trailer-2026-12-28/go_memory_types.rs' 'docs/evidence/treedb-valuelog-writer-summary-trailer-2026-12-28/go_root_cut_abi.rs' 'docs/evidence/treedb-valuelog-writer-summary-trailer-2026-12-28/writer-fragment.json' 'docs/evidence/treedb-valuelog-writer-summary-trailer-2026-12-28/writer.rs' | LC_ALL=C sort)"
+          test "$(git hash-object scripts/verify/verify-treedb-valuelog-writer-durable-source-receiver-custody.py)" = 'dd6851c70286803edca0c19d63f9d7b061c72064'
+          test "$(git hash-object scripts/verify/verify-treedb-valuelog-writer-retained-five-physical-controls.py)" = 'a11219e15badad151fd719a4ca5d9e421962aae1'
+          test "$(git hash-object scripts/verify/qualify-treedb-valuelog-writer-summary-trailer-named-length-method-fragment.py)" = '4463d9761b793ad57aede62d565eca19167dec3e'
+          test "$(git hash-object docs/evidence/treedb-valuelog-writer-summary-trailer-2026-12-28/PROVENANCE.json)" = '9bff0182679dd30dd6dfab9867ba36d00cb0251d'
+          test "$(git hash-object docs/evidence/treedb-valuelog-writer-summary-trailer-2026-12-28/go_callable.rs)" = 'eb70fa53d8757686ca6398009ed34cc52bdaedf8'
+          test "$(git hash-object docs/evidence/treedb-valuelog-writer-summary-trailer-2026-12-28/go_fmt_scalar.rs)" = 'aab5f29a7e08f4bcfd2824632f51aba789e54b7f'
+          test "$(git hash-object docs/evidence/treedb-valuelog-writer-summary-trailer-2026-12-28/go_interface.rs)" = 'af8651238c34a06ff19e25f8313a81b87d888fc0'
+          test "$(git hash-object docs/evidence/treedb-valuelog-writer-summary-trailer-2026-12-28/go_interface_std.rs)" = 'fbbc13def0fa79fd3367a53cf229d666fe9194c7'
+          test "$(git hash-object docs/evidence/treedb-valuelog-writer-summary-trailer-2026-12-28/go_memory.rs)" = '9a2453b43cde07f10468294e8a01f75e20b13665'
+          test "$(git hash-object docs/evidence/treedb-valuelog-writer-summary-trailer-2026-12-28/go_memory_types.rs)" = '8e3b2f93f779092d3ca0f8e3a1c3fd97f6fc357d'
+          test "$(git hash-object docs/evidence/treedb-valuelog-writer-summary-trailer-2026-12-28/go_root_cut_abi.rs)" = 'f0172c47a88e7841746ead2e1b097874c83bf3a8'
+          test "$(git hash-object docs/evidence/treedb-valuelog-writer-summary-trailer-2026-12-28/writer-fragment.json)" = 'cf7fb4929a2ac04f71561c70b96fc80acfda4a85'
+          test "$(git hash-object docs/evidence/treedb-valuelog-writer-summary-trailer-2026-12-28/writer.rs)" = '5ec51dae1ebf80421cc7b055aae3b7e90caaf79a'
+          test -z "$(git status --porcelain=v1 --untracked-files=all)"
+      - name: Retrieve only exact previously finalized actual Writer source and diagnostics
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          diagnostic="$RUNNER_TEMP/writer-durable-diagnostic.zip"
+          source="$RUNNER_TEMP/writer-durable-source.zip"
+          test ! -e "$diagnostic" && test ! -e "$source"
+          curl --fail --silent --show-error --location --max-time 180 \
+            -H "Authorization: Bearer $GH_TOKEN" -H 'Accept: application/vnd.github+json' \
+            'https://api.github.com/repos/tree-db/rusty-gopher/actions/artifacts/18021524698/zip' -o "$diagnostic"
+          test "$(wc -c < "$diagnostic")" = 1515493
+          test "$(sha256sum "$diagnostic" | cut -d ' ' -f 1)" = 'ed6498ecef30abbab8628a4a39755e84018bf587c32708ec6d84037aaf08591f'
+          curl --fail --silent --show-error --location --max-time 180 \
+            -H "Authorization: Bearer $GH_TOKEN" -H 'Accept: application/vnd.github+json' \
+            'https://api.github.com/repos/tree-db/rusty-gopher/actions/artifacts/18022222823/zip' -o "$source"
+          test "$(wc -c < "$source")" = 108552
+          test "$(sha256sum "$source" | cut -d ' ' -f 1)" = 'a238deefc365342a3713cccd055464480f9fa96fed87f9a5c62b59f30df090de'
+      - name: Check out only exact pinned original source bytes
+        uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          repository: tree-db/treedb
+          ref: '2981ed978647a4c197912596e2581eec663cd9fd'
+          persist-credentials: false
+          fetch-depth: 1
+          submodules: false
+          lfs: false
+          path: original-writer-durable-source
+      - name: Verify exact retained generated source bytes and copied descriptor receiver custody
+        shell: bash
+        run: |
+          set -euo pipefail
+          proof="$RUNNER_TEMP/writer-durable-source-receiver-proof"
+          test ! -e "$proof"
+          python3 -IB scripts/verify/verify-treedb-valuelog-writer-durable-source-receiver-custody.py \
+            --diagnostic-artifact "$(realpath "$RUNNER_TEMP/writer-durable-diagnostic.zip")" \
+            --source-artifact "$(realpath "$RUNNER_TEMP/writer-durable-source.zip")" \
+            --repository "$(realpath "$GITHUB_WORKSPACE")" \
+            --original-source "$(realpath original-writer-durable-source)" --out "$proof"
+          test -f "$proof/RESULT.json"
+          git diff --exit-code
+          git diff --cached --exit-code
+      - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f
+        if: always()
+        with:
+          name: original-writer-durable-source-receiver-custody
+          retention-days: 14
+          if-no-files-found: warn
+          path: ${{ runner.temp }}/writer-durable-source-receiver-proof/RESULT.json

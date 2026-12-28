@@ -1,0 +1,1180 @@
+{
+  "application_authority": false,
+  "caller_state": {
+    "caller_cut_error": {
+      "cut_block": 8,
+      "cut_error_store": 7,
+      "cut_error_store_place": 28,
+      "cut_error_value": 37,
+      "cut_instruction": 5,
+      "cut_symbol": 13,
+      "guard_error_value": 38,
+      "guard_load": 8,
+      "guard_load_place": 32,
+      "guard_predicate": 9,
+      "guard_predicate_value": 39,
+      "return_block": 11,
+      "return_error_value": 42,
+      "return_load": 2,
+      "return_load_place": 33
+    },
+    "checked_slice_descriptor_writes": 1,
+    "named_length_reads": [
+      {
+        "block": 10,
+        "length_instruction": 1,
+        "load": 0,
+        "operand_span": {
+          "go_end": 11128,
+          "go_start": 11121,
+          "known": true
+        },
+        "place": 38,
+        "result_value": 44,
+        "source_span": {
+          "go_end": 11129,
+          "go_start": 11117,
+          "known": true
+        },
+        "symbol": 6,
+        "value": 43
+      }
+    ],
+    "opaque_nil_pointers": [
+      {
+        "block": 7,
+        "field": {
+          "direct_receiver": true,
+          "go_type": "*treedb.dev/internal/crypto.FrameCipher",
+          "name": "cipher",
+          "ordinal": 86,
+          "parent": 25,
+          "place": 26,
+          "source_span": {
+            "go_end": 10993,
+            "go_start": 10985,
+            "known": true
+          }
+        },
+        "load": 8,
+        "opaque_pointee_type_id": 691,
+        "pointer_type_id": 690,
+        "predicate": 9,
+        "value": 29
+      }
+    ],
+    "scalar_read_cuts": [
+      {
+        "calls": 2,
+        "declaration_and_first_read": {
+          "block": 22,
+          "caller_owned_read": true,
+          "compare_instruction": 7,
+          "compare_operand": 0,
+          "declaration_end": 154,
+          "declaration_file": "internal/limits/record.go",
+          "declaration_file_sha256": "6e6a3b0c1e4b2885a148ec532bd1337bfe635e5e95a325ec274b36fc65103dcd",
+          "declaration_sha256": "937d919d0ed3103494d20e728338664ca7d96dfdd4c1d6be615587bb43d2e520",
+          "declaration_start": 116,
+          "go_owner": "treedb.dev/internal/limits",
+          "go_type": "int64",
+          "instruction": 5,
+          "place": 53,
+          "source_span": {
+            "go_end": 11313,
+            "go_start": 11293,
+            "known": true
+          },
+          "symbol": 19,
+          "value": 68,
+          "variable": "MaxRecordSize"
+        },
+        "needs_independent_implementation": true,
+        "result": {
+          "go_type": "int64",
+          "rust_type": "i64"
+        },
+        "rust_name": "read_scalar_19",
+        "symbol": 19
+      }
+    ],
+    "scalar_read_sites": [
+      {
+        "block": 22,
+        "caller_owned_read": true,
+        "compare_instruction": 7,
+        "compare_operand": 0,
+        "declaration_end": 154,
+        "declaration_file": "internal/limits/record.go",
+        "declaration_file_sha256": "6e6a3b0c1e4b2885a148ec532bd1337bfe635e5e95a325ec274b36fc65103dcd",
+        "declaration_sha256": "937d919d0ed3103494d20e728338664ca7d96dfdd4c1d6be615587bb43d2e520",
+        "declaration_start": 116,
+        "go_owner": "treedb.dev/internal/limits",
+        "go_type": "int64",
+        "instruction": 5,
+        "place": 53,
+        "source_span": {
+          "go_end": 11313,
+          "go_start": 11293,
+          "known": true
+        },
+        "symbol": 19,
+        "value": 68,
+        "variable": "MaxRecordSize"
+      },
+      {
+        "block": 23,
+        "caller_owned_read": true,
+        "compare_instruction": 5,
+        "compare_operand": 1,
+        "declaration_end": 154,
+        "declaration_file": "internal/limits/record.go",
+        "declaration_file_sha256": "6e6a3b0c1e4b2885a148ec532bd1337bfe635e5e95a325ec274b36fc65103dcd",
+        "declaration_sha256": "937d919d0ed3103494d20e728338664ca7d96dfdd4c1d6be615587bb43d2e520",
+        "declaration_start": 116,
+        "go_owner": "treedb.dev/internal/limits",
+        "go_type": "int64",
+        "instruction": 4,
+        "place": 57,
+        "source_span": {
+          "go_end": 11369,
+          "go_start": 11349,
+          "known": true
+        },
+        "symbol": 19,
+        "value": 76,
+        "variable": "MaxRecordSize"
+      }
+    ]
+  },
+  "cut_implementation_authority": false,
+  "cut_trait_sha256": "7118eee254808f20c3e87b10d8609099de4abeacb311d822ecaa3803973d3022",
+  "cuts": [
+    {
+      "calls": 1,
+      "declaration": {
+        "body_sha256": "75c4ae3d855040dbc327d4609ddaefe36525678bfec090df49d5d730787aeb6f",
+        "column": 18,
+        "declaration_sha256": "19b52f5670a77eec38df3ff361d71701dd8686a031eecdc4d95f70d0baafc3fe",
+        "function": "allowsCompactLeafLogPayload",
+        "generic": false,
+        "go_end": 9930,
+        "go_file": "internal/valuelog/writer.go",
+        "go_file_version": "go1.26.0",
+        "go_sha256": "685bc2c11ae6168b402a91cf0b4c642ee5eb4bdb5a1a2540c920d5de56e65109",
+        "go_signature": "func() bool",
+        "go_start": 9770,
+        "id": "go.method/v1:treedb.dev/internal/valuelog#Writer.allowsCompactLeafLogPayload",
+        "line": 294,
+        "role": "method",
+        "status": "source_checked_unprobed"
+      },
+      "instance": 2,
+      "needs_independent_implementation": true,
+      "params": [],
+      "receiver": {
+        "go_type": "*treedb.dev/internal/valuelog.Writer",
+        "rust_type": "crate::go_memory::Ptr<crate::go_memory_types::Record_14>"
+      },
+      "results": [
+        {
+          "go_type": "bool",
+          "rust_type": "bool"
+        }
+      ],
+      "rust_name": "cut_9",
+      "symbol": 9
+    },
+    {
+      "calls": 1,
+      "declaration": {
+        "body_sha256": "1db68922cf0fe2c7db0dbc51da1ef29fbd9e9f57567da6d15457b85207317c1a",
+        "column": 6,
+        "declaration_sha256": "862f44a403f29e7d925bccf46056e1cba68bbf575f7f412d3cefa25a32e2b9c2",
+        "function": "encodeLeafValuePtrSummaryTo",
+        "generic": false,
+        "go_end": 8316,
+        "go_file": "internal/valuelog/vptr_summary.go",
+        "go_file_version": "go1.26.0",
+        "go_sha256": "912da1c1cfa8077cecf6336849b09ee5135d139a2703a0b446c2da3177396b04",
+        "go_signature": "func(dst []byte, records []treedb.dev/internal/valuelog.Record) ([]byte, bool)",
+        "go_start": 5501,
+        "id": "go.func/v1:treedb.dev/internal/valuelog#encodeLeafValuePtrSummaryTo",
+        "line": 169,
+        "role": "function",
+        "status": "source_checked_unprobed"
+      },
+      "instance": 3,
+      "needs_independent_implementation": true,
+      "params": [
+        {
+          "go_type": "[]byte",
+          "rust_type": "crate::go_memory::Slice<u8>"
+        },
+        {
+          "go_type": "[]treedb.dev/internal/valuelog.Record",
+          "rust_type": "crate::go_memory::Slice<crate::go_memory_types::Record_3>"
+        }
+      ],
+      "results": [
+        {
+          "go_type": "[]byte",
+          "rust_type": "crate::go_memory::Slice<u8>"
+        },
+        {
+          "go_type": "bool",
+          "rust_type": "bool"
+        }
+      ],
+      "rust_name": "cut_12",
+      "symbol": 12
+    },
+    {
+      "calls": 1,
+      "declaration": {
+        "body_sha256": "3b41971f3b62ed7f2b64054e6056ba19818b7308357ba53d89f3e70f332aa320",
+        "column": 18,
+        "declaration_sha256": "d41591c420844f255bafd776457c5ca0dcc88633a40e9c5d61b182daf6c26783",
+        "function": "sealSummaryAt",
+        "generic": false,
+        "go_end": 10614,
+        "go_file": "internal/valuelog/writer.go",
+        "go_file_version": "go1.26.0",
+        "go_sha256": "685bc2c11ae6168b402a91cf0b4c642ee5eb4bdb5a1a2540c920d5de56e65109",
+        "go_signature": "func(summary []byte, frameOffset uint64) ([]byte, error)",
+        "go_start": 10267,
+        "id": "go.method/v1:treedb.dev/internal/valuelog#Writer.sealSummaryAt",
+        "line": 312,
+        "role": "method",
+        "status": "source_checked_unprobed"
+      },
+      "instance": 4,
+      "needs_independent_implementation": true,
+      "params": [
+        {
+          "go_type": "[]byte",
+          "rust_type": "crate::go_memory::Slice<u8>"
+        },
+        {
+          "go_type": "uint64",
+          "rust_type": "u64"
+        }
+      ],
+      "receiver": {
+        "go_type": "*treedb.dev/internal/valuelog.Writer",
+        "rust_type": "crate::go_memory::Ptr<crate::go_memory_types::Record_14>"
+      },
+      "results": [
+        {
+          "go_type": "[]byte",
+          "rust_type": "crate::go_memory::Slice<u8>"
+        },
+        {
+          "go_type": "error",
+          "rust_type": "crate::go_interface::InterfaceValue"
+        }
+      ],
+      "rust_name": "cut_13",
+      "symbol": 13
+    },
+    {
+      "calls": 1,
+      "declaration": {
+        "body_sha256": "8726e53122ed1570ce9f172db7b3ef33cedb4c2b4b011832840d449cf32c29f6",
+        "column": 6,
+        "declaration_sha256": "d8682f1a09c4ff04eda3e4ec5f8f0ca382185320e19f31701e5804f5f2b9fbab",
+        "function": "recordSizeExceedsMax",
+        "generic": false,
+        "go_end": 3340,
+        "go_file": "internal/valuelog/writer.go",
+        "go_file_version": "go1.26.0",
+        "go_sha256": "685bc2c11ae6168b402a91cf0b4c642ee5eb4bdb5a1a2540c920d5de56e65109",
+        "go_signature": "func(valueLen uint32) bool",
+        "go_start": 3148,
+        "id": "go.func/v1:treedb.dev/internal/valuelog#recordSizeExceedsMax",
+        "line": 94,
+        "role": "function",
+        "status": "source_checked_unprobed"
+      },
+      "instance": 5,
+      "needs_independent_implementation": true,
+      "params": [
+        {
+          "go_type": "uint32",
+          "rust_type": "u32"
+        }
+      ],
+      "results": [
+        {
+          "go_type": "bool",
+          "rust_type": "bool"
+        }
+      ],
+      "rust_name": "cut_21",
+      "symbol": 21
+    }
+  ],
+  "error_nilness_only": false,
+  "explicit_unsupported_panic_edges": 0,
+  "full_go_layout": false,
+  "full_root_control": true,
+  "named_error_result": {
+    "caller_cut_binding": {
+      "cut_block": 8,
+      "cut_error_store": 7,
+      "cut_error_store_place": 28,
+      "cut_error_value": 37,
+      "cut_instruction": 5,
+      "cut_symbol": 13,
+      "guard_error_value": 38,
+      "guard_load": 8,
+      "guard_load_place": 32,
+      "guard_predicate": 9,
+      "guard_predicate_value": 39,
+      "return_block": 11,
+      "return_error_value": 42,
+      "return_load": 2,
+      "return_load_place": 33
+    },
+    "initial_block": 1,
+    "initial_store": 8,
+    "result_index": 2,
+    "returns": [
+      {
+        "block": 2,
+        "error_source": {
+          "go_end": 10809,
+          "go_start": 10806,
+          "known": true
+        },
+        "instruction": 5,
+        "kind": "canonical_nil",
+        "place": 7,
+        "result_symbol": 8,
+        "source": {
+          "go_end": 10809,
+          "go_start": 10787,
+          "known": true
+        },
+        "value": 10
+      },
+      {
+        "block": 5,
+        "error_source": {
+          "go_end": 10934,
+          "go_start": 10931,
+          "known": true
+        },
+        "instruction": 5,
+        "kind": "canonical_nil",
+        "place": 17,
+        "result_symbol": 8,
+        "source": {
+          "go_end": 10934,
+          "go_start": 10912,
+          "known": true
+        },
+        "value": 22
+      },
+      {
+        "block": 11,
+        "error_source": {
+          "go_end": 11099,
+          "go_start": 11096,
+          "known": true
+        },
+        "instruction": 5,
+        "kind": "caller_cut_error",
+        "place": 36,
+        "result_symbol": 8,
+        "source": {
+          "go_end": 11099,
+          "go_start": 11077,
+          "known": true
+        },
+        "value": 42
+      },
+      {
+        "block": 20,
+        "error_source": {
+          "go_end": 11253,
+          "go_start": 11250,
+          "known": true
+        },
+        "instruction": 5,
+        "kind": "canonical_nil",
+        "place": 49,
+        "result_symbol": 8,
+        "source": {
+          "go_end": 11253,
+          "go_start": 11231,
+          "known": true
+        },
+        "value": 64
+      },
+      {
+        "block": 26,
+        "error_source": {
+          "go_end": 11396,
+          "go_start": 11393,
+          "known": true
+        },
+        "instruction": 5,
+        "kind": "canonical_nil",
+        "place": 60,
+        "result_symbol": 8,
+        "source": {
+          "go_end": 11396,
+          "go_start": 11374,
+          "known": true
+        },
+        "value": 81
+      },
+      {
+        "block": 29,
+        "error_source": {
+          "go_end": 11468,
+          "go_start": 11465,
+          "known": true
+        },
+        "instruction": 5,
+        "kind": "canonical_nil",
+        "place": 64,
+        "result_symbol": 8,
+        "source": {
+          "go_end": 11468,
+          "go_start": 11446,
+          "known": true
+        },
+        "value": 87
+      },
+      {
+        "block": 31,
+        "error_source": {
+          "go_end": 11498,
+          "go_start": 11495,
+          "known": true
+        },
+        "instruction": 5,
+        "kind": "canonical_nil",
+        "place": 68,
+        "result_symbol": 8,
+        "source": {
+          "go_end": 11498,
+          "go_start": 11473,
+          "known": true
+        },
+        "value": 90
+      }
+    ],
+    "symbol": 8,
+    "type_id": 11
+  },
+  "params": [
+    {
+      "go_type": "[]treedb.dev/internal/valuelog.Record",
+      "rust_type": "crate::go_memory::Slice<crate::go_memory_types::Record_3>"
+    },
+    {
+      "go_type": "int64",
+      "rust_type": "i64"
+    },
+    {
+      "go_type": "int",
+      "rust_type": "i64"
+    }
+  ],
+  "receiver": {
+    "go_type": "*treedb.dev/internal/valuelog.Writer",
+    "rust_type": "crate::go_memory::Ptr<crate::go_memory_types::Record_14>"
+  },
+  "records": [
+    {
+      "declaration_sha256": "1547df28a7ecc75ec1d58794e485573d5f062b83211e795a4c29c6c1c9242ca8",
+      "disposition": "complete_checked_data_record",
+      "fields": [
+        {
+          "disposition": "complete_checked_data",
+          "go_name": "RID",
+          "go_type": "uint64",
+          "ordinal": 0,
+          "rust_name": "f_0_g_RID",
+          "rust_type": "u64"
+        },
+        {
+          "disposition": "complete_checked_data",
+          "go_name": "Value",
+          "go_type": "[]byte",
+          "ordinal": 1,
+          "rust_name": "f_1_g_Value",
+          "rust_type": "crate::go_memory::Slice<u8>"
+        }
+      ],
+      "go_end": 1062,
+      "go_file": "internal/valuelog/valuelog.go",
+      "go_sha256": "0091f02f4c45db6577f93d2efe62a249450dabe919f48d3cfcb7d17ce8e44552",
+      "go_start": 1017,
+      "go_type": "treedb.dev/internal/valuelog.Record",
+      "rust_name": "Record_3",
+      "rust_sha256": "c7a0688607e6c669577257628651f9a645a4559a3677478a31f484d0c42af9c9",
+      "type_id": 3
+    },
+    {
+      "declaration_sha256": "4f6f2c8582e36bbfa3d08ced26a147d6c4364ff448a0f51cd7e9562a2fb9fdb6",
+      "disposition": "root_field_projection",
+      "fields": [
+        {
+          "disposition": "omitted_nonobserved",
+          "go_name": "metadata",
+          "go_type": "*treedb.dev/internal/retainedalloc.Owner",
+          "ordinal": 0
+        },
+        {
+          "disposition": "omitted_nonobserved",
+          "go_name": "metadataCharge",
+          "go_type": "uint64",
+          "ordinal": 1
+        },
+        {
+          "disposition": "omitted_nonobserved",
+          "go_name": "fileMetadataCharge",
+          "go_type": "uint64",
+          "ordinal": 2
+        },
+        {
+          "disposition": "omitted_nonobserved",
+          "go_name": "parentMetadataCharge",
+          "go_type": "uint64",
+          "ordinal": 3
+        },
+        {
+          "disposition": "omitted_nonobserved",
+          "go_name": "closeMu",
+          "go_type": "sync.Mutex",
+          "ordinal": 4
+        },
+        {
+          "disposition": "omitted_nonobserved",
+          "go_name": "closeAttempted",
+          "go_type": "bool",
+          "ordinal": 5
+        },
+        {
+          "disposition": "omitted_nonobserved",
+          "go_name": "parentCloseAttempted",
+          "go_type": "bool",
+          "ordinal": 6
+        },
+        {
+          "disposition": "omitted_nonobserved",
+          "go_name": "closeErr",
+          "go_type": "error",
+          "ordinal": 7
+        },
+        {
+          "disposition": "omitted_nonobserved",
+          "go_name": "cleanupFailure",
+          "go_type": "treedb.dev/internal/valuelog.WriterCleanupFailure",
+          "ordinal": 8
+        },
+        {
+          "disposition": "omitted_nonobserved",
+          "go_name": "cleanupTokens",
+          "go_type": "[2]*treedb.dev/internal/rootpublication.StableResourceToken",
+          "ordinal": 9
+        },
+        {
+          "disposition": "omitted_nonobserved",
+          "go_name": "failedPredecessor",
+          "go_type": "treedb.dev/internal/valuelog.writerPredecessor",
+          "ordinal": 10
+        },
+        {
+          "disposition": "omitted_nonobserved",
+          "go_name": "producedFrameObserver",
+          "go_type": "treedb.dev/internal/valuelog.ProducedFrameObserver",
+          "ordinal": 11
+        },
+        {
+          "disposition": "omitted_nonobserved",
+          "go_name": "flushedSizeObserver",
+          "go_type": "func(fileID uint32, flushedBytes int64)",
+          "ordinal": 12
+        },
+        {
+          "disposition": "omitted_nonobserved",
+          "go_name": "f",
+          "go_type": "*os.File",
+          "ordinal": 13
+        },
+        {
+          "disposition": "omitted_nonobserved",
+          "go_name": "simFile",
+          "go_type": "github.com/prince776/go-dst-kit/dst.File",
+          "ordinal": 14
+        },
+        {
+          "disposition": "omitted_nonobserved",
+          "go_name": "world",
+          "go_type": "*github.com/prince776/go-dst-kit/dst.World",
+          "ordinal": 15
+        },
+        {
+          "disposition": "omitted_nonobserved",
+          "go_name": "stableParent",
+          "go_type": "*os.File",
+          "ordinal": 16
+        },
+        {
+          "disposition": "omitted_nonobserved",
+          "go_name": "stableParentErr",
+          "go_type": "error",
+          "ordinal": 17
+        },
+        {
+          "disposition": "omitted_nonobserved",
+          "go_name": "creationProof",
+          "go_type": "*treedb.dev/internal/rootpublication.StableNamespaceCreationProof",
+          "ordinal": 18
+        },
+        {
+          "disposition": "omitted_nonobserved",
+          "go_name": "creationProofCustody",
+          "go_type": "*treedb.dev/internal/rootpublication.OriginalCleanupCustody",
+          "ordinal": 19
+        },
+        {
+          "disposition": "omitted_nonobserved",
+          "go_name": "creationUnsupported",
+          "go_type": "bool",
+          "ordinal": 20
+        },
+        {
+          "disposition": "omitted_nonobserved",
+          "go_name": "creationUncertified",
+          "go_type": "bool",
+          "ordinal": 21
+        },
+        {
+          "disposition": "omitted_nonobserved",
+          "go_name": "exactAppendCreation",
+          "go_type": "bool",
+          "ordinal": 22
+        },
+        {
+          "disposition": "omitted_nonobserved",
+          "go_name": "exclusivelyCreated",
+          "go_type": "bool",
+          "ordinal": 23
+        },
+        {
+          "disposition": "omitted_nonobserved",
+          "go_name": "pendingStableSuccessor",
+          "go_type": "*treedb.dev/internal/valuelog.pendingValueLogSuccessor",
+          "ordinal": 24
+        },
+        {
+          "disposition": "omitted_nonobserved",
+          "go_name": "stableResourcePins",
+          "go_type": "*treedb.dev/internal/rootpublication.IdentityPinRegistry",
+          "ordinal": 25
+        },
+        {
+          "disposition": "omitted_nonobserved",
+          "go_name": "stableResourceIdentity",
+          "go_type": "treedb.dev/internal/rootpublication.StableIdentity",
+          "ordinal": 26
+        },
+        {
+          "disposition": "omitted_nonobserved",
+          "go_name": "stableResourceObserved",
+          "go_type": "bool",
+          "ordinal": 27
+        },
+        {
+          "disposition": "omitted_nonobserved",
+          "go_name": "bw",
+          "go_type": "*bufio.Writer",
+          "ordinal": 28
+        },
+        {
+          "disposition": "omitted_nonobserved",
+          "go_name": "size",
+          "go_type": "int64",
+          "ordinal": 29
+        },
+        {
+          "disposition": "omitted_nonobserved",
+          "go_name": "writtenFileBytes",
+          "go_type": "int64",
+          "ordinal": 30
+        },
+        {
+          "disposition": "omitted_nonobserved",
+          "go_name": "writebackBytes",
+          "go_type": "int64",
+          "ordinal": 31
+        },
+        {
+          "disposition": "omitted_nonobserved",
+          "go_name": "writebackThresholdBytes",
+          "go_type": "int64",
+          "ordinal": 32
+        },
+        {
+          "disposition": "omitted_nonobserved",
+          "go_name": "fileID",
+          "go_type": "uint32",
+          "ordinal": 33
+        },
+        {
+          "disposition": "omitted_nonobserved",
+          "go_name": "appendBuf",
+          "go_type": "[]byte",
+          "ordinal": 34
+        },
+        {
+          "disposition": "omitted_nonobserved",
+          "go_name": "appendMax",
+          "go_type": "int",
+          "ordinal": 35
+        },
+        {
+          "disposition": "omitted_nonobserved",
+          "go_name": "rawWritevMinAvgBytes",
+          "go_type": "int",
+          "ordinal": 36
+        },
+        {
+          "disposition": "omitted_nonobserved",
+          "go_name": "rawWritevMinBatchRecs",
+          "go_type": "int",
+          "ordinal": 37
+        },
+        {
+          "disposition": "omitted_nonobserved",
+          "go_name": "scratch",
+          "go_type": "[]byte",
+          "ordinal": 38
+        },
+        {
+          "disposition": "omitted_nonobserved",
+          "go_name": "prefixBuf",
+          "go_type": "[]byte",
+          "ordinal": 39
+        },
+        {
+          "disposition": "omitted_nonobserved",
+          "go_name": "rawScratch",
+          "go_type": "[]byte",
+          "ordinal": 40
+        },
+        {
+          "disposition": "omitted_nonobserved",
+          "go_name": "rawWritevIovs",
+          "go_type": "[][]byte",
+          "ordinal": 41
+        },
+        {
+          "disposition": "omitted_nonobserved",
+          "go_name": "rawWritevVecs",
+          "go_type": "[]treedb.dev/internal/valuelog.writevIovec",
+          "ordinal": 42
+        },
+        {
+          "disposition": "omitted_nonobserved",
+          "go_name": "rawWritevMeta",
+          "go_type": "[]byte",
+          "ordinal": 43
+        },
+        {
+          "disposition": "omitted_nonobserved",
+          "go_name": "rawWritevSyscalls",
+          "go_type": "sync/atomic.Uint64",
+          "ordinal": 44
+        },
+        {
+          "disposition": "omitted_nonobserved",
+          "go_name": "rawWritevBytes",
+          "go_type": "sync/atomic.Uint64",
+          "ordinal": 45
+        },
+        {
+          "disposition": "omitted_nonobserved",
+          "go_name": "rawWritevIovecs",
+          "go_type": "sync/atomic.Uint64",
+          "ordinal": 46
+        },
+        {
+          "disposition": "omitted_nonobserved",
+          "go_name": "rawWritevFlushes",
+          "go_type": "sync/atomic.Uint64",
+          "ordinal": 47
+        },
+        {
+          "disposition": "omitted_nonobserved",
+          "go_name": "rawWriteSyscalls",
+          "go_type": "sync/atomic.Uint64",
+          "ordinal": 48
+        },
+        {
+          "disposition": "omitted_nonobserved",
+          "go_name": "rawWriteBytes",
+          "go_type": "sync/atomic.Uint64",
+          "ordinal": 49
+        },
+        {
+          "disposition": "omitted_nonobserved",
+          "go_name": "rawWriteCalls",
+          "go_type": "sync/atomic.Uint64",
+          "ordinal": 50
+        },
+        {
+          "disposition": "omitted_nonobserved",
+          "go_name": "encScratch",
+          "go_type": "[]byte",
+          "ordinal": 51
+        },
+        {
+          "disposition": "omitted_nonobserved",
+          "go_name": "encLimiter",
+          "go_type": "treedb.dev/internal/valuelog.limitedSliceWriter",
+          "ordinal": 52
+        },
+        {
+          "disposition": "omitted_nonobserved",
+          "go_name": "blockScratch",
+          "go_type": "[]byte",
+          "ordinal": 53
+        },
+        {
+          "disposition": "omitted_nonobserved",
+          "go_name": "blockCodecScratch",
+          "go_type": "treedb.dev/internal/valuelog.blockCodecScratch",
+          "ordinal": 54
+        },
+        {
+          "disposition": "omitted_nonobserved",
+          "go_name": "skipDictID",
+          "go_type": "uint64",
+          "ordinal": 55
+        },
+        {
+          "disposition": "omitted_nonobserved",
+          "go_name": "codecs",
+          "go_type": "*treedb.dev/internal/valuelog.dictCodecEntry",
+          "ordinal": 56
+        },
+        {
+          "disposition": "omitted_nonobserved",
+          "go_name": "dictEncoder",
+          "go_type": "*github.com/tree-db/compress/zstd.Encoder",
+          "ordinal": 57
+        },
+        {
+          "disposition": "omitted_nonobserved",
+          "go_name": "dictEncoderCodecs",
+          "go_type": "*treedb.dev/internal/valuelog.dictCodecEntry",
+          "ordinal": 58
+        },
+        {
+          "disposition": "omitted_nonobserved",
+          "go_name": "dictEncoderKey",
+          "go_type": "treedb.dev/internal/valuelog.dictCodecKey",
+          "ordinal": 59
+        },
+        {
+          "disposition": "omitted_nonobserved",
+          "go_name": "dictFrameEncodeLevel",
+          "go_type": "github.com/tree-db/compress/zstd.EncoderLevel",
+          "ordinal": 60
+        },
+        {
+          "disposition": "omitted_nonobserved",
+          "go_name": "dictFrameEnableEntropy",
+          "go_type": "bool",
+          "ordinal": 61
+        },
+        {
+          "disposition": "omitted_nonobserved",
+          "go_name": "dictCodec",
+          "go_type": "treedb.dev/internal/valuelog.BlockCodec",
+          "ordinal": 62
+        },
+        {
+          "disposition": "omitted_nonobserved",
+          "go_name": "blockCodec",
+          "go_type": "treedb.dev/internal/valuelog.BlockCodec",
+          "ordinal": 63
+        },
+        {
+          "disposition": "omitted_nonobserved",
+          "go_name": "blockZSTDLevel",
+          "go_type": "github.com/tree-db/compress/zstd.EncoderLevel",
+          "ordinal": 64
+        },
+        {
+          "disposition": "omitted_nonobserved",
+          "go_name": "blockCompression",
+          "go_type": "bool",
+          "ordinal": 65
+        },
+        {
+          "disposition": "omitted_nonobserved",
+          "go_name": "asyncWritebackDisabled",
+          "go_type": "bool",
+          "ordinal": 66
+        },
+        {
+          "disposition": "omitted_nonobserved",
+          "go_name": "noBenefit",
+          "go_type": "uint8",
+          "ordinal": 67
+        },
+        {
+          "disposition": "omitted_nonobserved",
+          "go_name": "skipRemain",
+          "go_type": "uint16",
+          "ordinal": 68
+        },
+        {
+          "disposition": "omitted_nonobserved",
+          "go_name": "syncFn",
+          "go_type": "func(*os.File) error",
+          "ordinal": 69
+        },
+        {
+          "disposition": "omitted_nonobserved",
+          "go_name": "dirSyncFn",
+          "go_type": "func(dir string) error",
+          "ordinal": 70
+        },
+        {
+          "disposition": "omitted_nonobserved",
+          "go_name": "closeRotateFn",
+          "go_type": "func(*os.File) error",
+          "ordinal": 71
+        },
+        {
+          "disposition": "omitted_nonobserved",
+          "go_name": "writebackHintFn",
+          "go_type": "func(*os.File, int64, int64) error",
+          "ordinal": 72
+        },
+        {
+          "disposition": "omitted_nonobserved",
+          "go_name": "fileSyncCalls",
+          "go_type": "sync/atomic.Uint64",
+          "ordinal": 73
+        },
+        {
+          "disposition": "omitted_nonobserved",
+          "go_name": "fileSyncNs",
+          "go_type": "sync/atomic.Uint64",
+          "ordinal": 74
+        },
+        {
+          "disposition": "omitted_nonobserved",
+          "go_name": "fileSyncErrors",
+          "go_type": "sync/atomic.Uint64",
+          "ordinal": 75
+        },
+        {
+          "disposition": "omitted_nonobserved",
+          "go_name": "directorySyncCalls",
+          "go_type": "sync/atomic.Uint64",
+          "ordinal": 76
+        },
+        {
+          "disposition": "omitted_nonobserved",
+          "go_name": "directorySyncNs",
+          "go_type": "sync/atomic.Uint64",
+          "ordinal": 77
+        },
+        {
+          "disposition": "omitted_nonobserved",
+          "go_name": "directorySyncErrors",
+          "go_type": "sync/atomic.Uint64",
+          "ordinal": 78
+        },
+        {
+          "disposition": "omitted_nonobserved",
+          "go_name": "clock",
+          "go_type": "treedb.dev/internal/valuelog.Clock",
+          "ordinal": 79
+        },
+        {
+          "disposition": "omitted_nonobserved",
+          "go_name": "encodeCostModel",
+          "go_type": "treedb.dev/internal/valuelog.EncodeCostModel",
+          "ordinal": 80
+        },
+        {
+          "disposition": "omitted_nonobserved",
+          "go_name": "encodeSampleStride",
+          "go_type": "uint64",
+          "ordinal": 81
+        },
+        {
+          "disposition": "omitted_nonobserved",
+          "go_name": "encodeSampleCount",
+          "go_type": "uint64",
+          "ordinal": 82
+        },
+        {
+          "disposition": "omitted_nonobserved",
+          "go_name": "keepIoNsPerStoredByte",
+          "go_type": "float64",
+          "ordinal": 83
+        },
+        {
+          "disposition": "omitted_nonobserved",
+          "go_name": "keepEncodeNsPerRawByte",
+          "go_type": "float64",
+          "ordinal": 84
+        },
+        {
+          "disposition": "omitted_nonobserved",
+          "go_name": "keepSafetyMargin",
+          "go_type": "float64",
+          "ordinal": 85
+        },
+        {
+          "disposition": "root_projected",
+          "go_name": "cipher",
+          "go_type": "*treedb.dev/internal/crypto.FrameCipher",
+          "ordinal": 86,
+          "rust_name": "f_86_g_cipher",
+          "rust_type": "crate::go_memory::Ptr<crate::go_memory_types::Record_691>"
+        },
+        {
+          "disposition": "omitted_nonobserved",
+          "go_name": "cipherScratch",
+          "go_type": "[]byte",
+          "ordinal": 87
+        },
+        {
+          "disposition": "root_projected",
+          "go_name": "summaryScratch",
+          "go_type": "[]byte",
+          "ordinal": 88,
+          "rust_name": "f_88_g_summaryScratch",
+          "rust_type": "crate::go_memory::Slice<u8>"
+        },
+        {
+          "disposition": "omitted_nonobserved",
+          "go_name": "summaryCipherScratch",
+          "go_type": "[]byte",
+          "ordinal": 89
+        }
+      ],
+      "go_end": 6774,
+      "go_file": "internal/valuelog/writer.go",
+      "go_sha256": "685bc2c11ae6168b402a91cf0b4c642ee5eb4bdb5a1a2540c920d5de56e65109",
+      "go_start": 3347,
+      "go_type": "treedb.dev/internal/valuelog.Writer",
+      "rust_name": "Record_14",
+      "rust_sha256": "22b0dbd592874cd135c81c638b819e5eaa054bf4907e2c5381b37389da8c49c8",
+      "type_id": 14
+    },
+    {
+      "declaration_sha256": "1bb99bd79b822fb71d2aca75462ee706a936cc07221a63f3e060d33cf564a67a",
+      "disposition": "opaque_cut_only",
+      "fields": [
+        {
+          "disposition": "omitted_nonobserved",
+          "go_name": "ring",
+          "go_type": "treedb.dev/internal/crypto.KeyRing",
+          "ordinal": 0
+        },
+        {
+          "disposition": "omitted_nonobserved",
+          "go_name": "scratchPool",
+          "go_type": "sync.Pool",
+          "ordinal": 1
+        },
+        {
+          "disposition": "omitted_nonobserved",
+          "go_name": "bufPool",
+          "go_type": "sync.Pool",
+          "ordinal": 2
+        }
+      ],
+      "go_end": 4220,
+      "go_file": "internal/crypto/frame_cipher.go",
+      "go_sha256": "0d3629842b4307a12b7acb6ccd69c2bea62b5a44b5f4ef5bb0cd9ab2584a22c1",
+      "go_start": 4131,
+      "go_type": "treedb.dev/internal/crypto.FrameCipher",
+      "rust_name": "Record_691",
+      "rust_sha256": "02d36ac18c9e56ccfb59c01c40791965904e7acdff21fe86bab7d97647852c7b",
+      "type_id": 691
+    }
+  ],
+  "results": [
+    {
+      "go_type": "[]byte",
+      "rust_type": "crate::go_memory::Slice<u8>"
+    },
+    {
+      "go_type": "bool",
+      "rust_type": "bool"
+    },
+    {
+      "go_type": "error",
+      "rust_type": "crate::go_interface::InterfaceValue"
+    }
+  ],
+  "root": "go.method/v1:treedb.dev/internal/valuelog#Writer.prepareLeafSummaryTrailer",
+  "runtime_assets": [
+    {
+      "path": "go_memory.rs",
+      "sha256": "5257aadd85c53147559d9b7577afa280a0b8da36c96d17300e4ae3cd87154523"
+    },
+    {
+      "path": "go_callable.rs",
+      "sha256": "c762a4579af4355b5392d1b4ba2e1aa5988bc5bfdd454cc69955a17d41544a90"
+    },
+    {
+      "path": "go_interface.rs",
+      "sha256": "eff8c93f03585f9ab54bbb17414e7659bb4145c8df1ea8c3514c06166db5639a"
+    },
+    {
+      "path": "go_interface_std.rs",
+      "sha256": "8539d18acc30ee3c24755a7226fb1a6b1487a903f87783f80df5ec790c75e3e5"
+    },
+    {
+      "path": "go_fmt_scalar.rs",
+      "sha256": "4062d482d4a9953328e8ea13237871a3b87ceb3bddfc32afe29a3c3a258a897c"
+    }
+  ],
+  "rust_sha256": "a1cd366f2f2d1485bd1ab77bbe2da3844ab596dba4ae825f8a9110694bf8b659",
+  "rust_symbol": "s_1_g_prepareLeafSummaryTrailer",
+  "rust_types_sha256": "168118ec67b1f354885f60a3e4b32bb14f59772a46e49f958ab340c67a65e705",
+  "schema": "go2rust-focused-root-cut-rust-fragment/v1",
+  "status": "fragment_rendered",
+  "writes": [
+    {
+      "block": 7,
+      "field": {
+        "direct_receiver": true,
+        "go_type": "[]byte",
+        "name": "summaryScratch",
+        "ordinal": 88,
+        "parent": 19,
+        "place": 20,
+        "source_span": {
+          "go_end": 10955,
+          "go_start": 10939,
+          "known": true
+        }
+      },
+      "instruction": 4,
+      "source_span": {
+        "go_end": 10965,
+        "go_start": 10939,
+        "known": true
+      },
+      "value": 26
+    }
+  ]
+}

@@ -1,0 +1,250 @@
+{
+  "schema": "rg-durable-original-writer-emitted-source/v1",
+  "original": {
+    "repository": "tree-db/treedb",
+    "commit": "2981ed978647a4c197912596e2581eec663cd9fd",
+    "root": "go.method/v1:treedb.dev/internal/valuelog#Writer.prepareLeafSummaryTrailer",
+    "go_file": "internal/valuelog/writer.go",
+    "go_file_blob": "5eca591bef595c7b51cc036c4098090637f4f90e",
+    "go_file_sha256": "685bc2c11ae6168b402a91cf0b4c642ee5eb4bdb5a1a2540c920d5de56e65109",
+    "declaration_span": [
+      10616,
+      11500
+    ]
+  },
+  "source_observation": {
+    "pr": 2099,
+    "head": "eb2ad86fc74e9354fcaf166e995f2d44057cd582",
+    "tree": "b840c528eab13c21c6916705b12b0fb442043577",
+    "job": 161503922229,
+    "run": 52226401958,
+    "result_sha256": "ad1b8dddc549a0976ef38c5a3abe8391fbb49e2cfacf109e7651d42fbf8ef8eb",
+    "diagnostics_sha256": "d86592e533694b81156883b6cb6dac12a32d0fe3f9de95fb96cbd45c2b86457d",
+    "outcome": "original_writer_summary_trailer_named_length_method_fragment_private_method_fragment_rendered_no_execution",
+    "prior_source_refusal": {
+      "pr": 2089,
+      "head": "82bef441a3df0503f02fccb3f9eb6c5ec3803a5e",
+      "reason": "unproved private caller named result storage: named result source load outside checked guard/return"
+    },
+    "qualified_neutral_parent": {
+      "pr": 2094,
+      "head": "c245b53d47939a347e35eb06a16626d64e0e7cff",
+      "root_tests_passed": 1139,
+      "skipped": 0,
+      "scope": "fresh ten-row neutral private named length source/native/Go-free Rust debug/release and adjacent cap/copy guards; not original Writer execution"
+    },
+    "normal_qualification": {
+      "head": "eb2ad86fc74e9354fcaf166e995f2d44057cd582",
+      "core_a_job": 161503923319,
+      "go_test_roots_passed": 1139,
+      "skipped": 0,
+      "aggregate_job": 161508994305,
+      "all_applicable_checks": "success",
+      "independent_peer_verified": true
+    },
+    "physical": {
+      "blocks": 31,
+      "instructions": 139,
+      "values": 90,
+      "places": 68,
+      "types": 700,
+      "cuts": 4,
+      "live_scalar_reads": 2,
+      "named_length": {
+        "block": 10,
+        "length_instruction": 1,
+        "load": 0,
+        "operand_span": {
+          "go_end": 11128,
+          "go_start": 11121,
+          "known": true
+        },
+        "place": 38,
+        "result_value": 44,
+        "source_span": {
+          "go_end": 11129,
+          "go_start": 11117,
+          "known": true
+        },
+        "symbol": 6,
+        "value": 43
+      },
+      "projected_slice_write": {
+        "block": 7,
+        "instruction": 4,
+        "field_ordinal": 88,
+        "destination_place": 20,
+        "receiver_deref_place": 19,
+        "receiver_value": 23,
+        "receiver_load_instruction": 0,
+        "formal_place": 18,
+        "formal_symbol": 2
+      },
+      "opaque_nil_pointer": {
+        "block": 7,
+        "field": {
+          "direct_receiver": true,
+          "go_type": "*treedb.dev/internal/crypto.FrameCipher",
+          "name": "cipher",
+          "ordinal": 86,
+          "parent": 25,
+          "place": 26,
+          "source_span": {
+            "go_end": 10993,
+            "go_start": 10985,
+            "known": true
+          }
+        },
+        "load": 8,
+        "opaque_pointee_type_id": 691,
+        "pointer_type_id": 690,
+        "predicate": 9,
+        "value": 29
+      }
+    },
+    "records": [
+      {
+        "go_type": "treedb.dev/internal/valuelog.Record",
+        "rust_name": "Record_3",
+        "disposition": "complete_checked_data_record",
+        "observed_fields": [
+          {
+            "ordinal": 0,
+            "name": "RID",
+            "rust_type": "u64"
+          },
+          {
+            "ordinal": 1,
+            "name": "Value",
+            "rust_type": "crate::go_memory::Slice<u8>"
+          }
+        ]
+      },
+      {
+        "go_type": "treedb.dev/internal/valuelog.Writer",
+        "rust_name": "Record_14",
+        "disposition": "root_field_projection",
+        "observed_fields": [
+          {
+            "ordinal": 86,
+            "name": "cipher",
+            "rust_type": "crate::go_memory::Ptr<crate::go_memory_types::Record_691>"
+          },
+          {
+            "ordinal": 88,
+            "name": "summaryScratch",
+            "rust_type": "crate::go_memory::Slice<u8>"
+          }
+        ]
+      },
+      {
+        "go_type": "treedb.dev/internal/crypto.FrameCipher",
+        "rust_name": "Record_691",
+        "disposition": "opaque_cut_only",
+        "observed_fields": []
+      }
+    ],
+    "cuts": [
+      {
+        "source": "go.method/v1:treedb.dev/internal/valuelog#Writer.allowsCompactLeafLogPayload",
+        "rust_name": "cut_9",
+        "implementation": "caller_owned_independent",
+        "calls": 1
+      },
+      {
+        "source": "go.func/v1:treedb.dev/internal/valuelog#encodeLeafValuePtrSummaryTo",
+        "rust_name": "cut_12",
+        "implementation": "caller_owned_independent",
+        "calls": 1
+      },
+      {
+        "source": "go.method/v1:treedb.dev/internal/valuelog#Writer.sealSummaryAt",
+        "rust_name": "cut_13",
+        "implementation": "caller_owned_independent",
+        "calls": 1
+      },
+      {
+        "source": "go.func/v1:treedb.dev/internal/valuelog#recordSizeExceedsMax",
+        "rust_name": "cut_21",
+        "implementation": "caller_owned_independent",
+        "calls": 1
+      }
+    ],
+    "scalar_read_cut": {
+      "rust_name": "read_scalar_19",
+      "calls": 2,
+      "implementation": "live_caller_owned_independent"
+    }
+  },
+  "source_files": {
+    "go_callable.rs": {
+      "sha256": "c762a4579af4355b5392d1b4ba2e1aa5988bc5bfdd454cc69955a17d41544a90",
+      "size": 4908
+    },
+    "go_fmt_scalar.rs": {
+      "sha256": "4062d482d4a9953328e8ea13237871a3b87ceb3bddfc32afe29a3c3a258a897c",
+      "size": 77657
+    },
+    "go_interface.rs": {
+      "sha256": "eff8c93f03585f9ab54bbb17414e7659bb4145c8df1ea8c3514c06166db5639a",
+      "size": 21738
+    },
+    "go_interface_std.rs": {
+      "sha256": "8539d18acc30ee3c24755a7226fb1a6b1487a903f87783f80df5ec790c75e3e5",
+      "size": 27581
+    },
+    "go_memory.rs": {
+      "sha256": "5257aadd85c53147559d9b7577afa280a0b8da36c96d17300e4ae3cd87154523",
+      "size": 29410
+    },
+    "go_memory_types.rs": {
+      "sha256": "168118ec67b1f354885f60a3e4b32bb14f59772a46e49f958ab340c67a65e705",
+      "size": 465
+    },
+    "go_root_cut_abi.rs": {
+      "sha256": "7118eee254808f20c3e87b10d8609099de4abeacb311d822ecaa3803973d3022",
+      "size": 546
+    },
+    "writer-fragment.json": {
+      "sha256": "84731e6f9192fd38c4d8755c43fb5c4a70197f7d728d28817400697afc92a78e",
+      "size": 34463
+    },
+    "writer.rs": {
+      "sha256": "a1cd366f2f2d1485bd1ab77bbe2da3844ab596dba4ae825f8a9110694bf8b659",
+      "size": 13789
+    }
+  },
+  "public_source_bundle": {
+    "size": 280959,
+    "sha256": "59aad315b35c168de2d47465709493118983413c2008369bd33d140e3c238757",
+    "chunks": 92,
+    "verified_reconstruction": true
+  },
+  "historical_artifacts": {
+    "diagnostics": {
+      "id": 18021524698,
+      "size": 1515493,
+      "sha256": "ed6498ecef30abbab8628a4a39755e84018bf587c32708ec6d84037aaf08591f"
+    },
+    "source": {
+      "id": 18022222823,
+      "size": 108552,
+      "sha256": "a238deefc365342a3713cccd055464480f9fa96fed87f9a5c62b59f30df090de"
+    },
+    "retention_days": 14,
+    "raw_zip_preserved": false
+  },
+  "scope": {
+    "public_generated_source_preserved": true,
+    "original_source_complete_compile": false,
+    "original_native_executed": false,
+    "rust_application_executed": false,
+    "original_writer_executed": false,
+    "database_replay": false,
+    "crypto_provider_implementation": false,
+    "full_go_layout": false,
+    "package_startup": false,
+    "application_authority": false,
+    "physical_receiver_chain_artifact_reauthentication": "The included artifact-only verifier checks the retained raw receiver chain and copied stale-receiver negative. Its separate dedicated result is not claimed in this pre-gate provenance."
+  }
+}
