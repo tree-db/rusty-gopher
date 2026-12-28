@@ -76,7 +76,7 @@ func(x *typedIRDirectSprintPhase) sourceLookup(q *typedIRInterfacePlanner,f *IRF
 }
 func(x *typedIRDirectSprintPhase) domain(q *typedIRInterfacePlanner,f *IRFunction,plan *typedIRStdCallPlan)(*typedIRFmtDomain,error){
     row:=x.frame(q,f)
-    if row==nil||plan==nil||plan.kind!=typedIRStdSprint{return nil,fmt.Errorf("different actual direct Sprint census owner")}
+    if row==nil||plan==nil||(plan.kind!=typedIRStdSprint&&plan.kind!=typedIRStdSprintln){return nil,fmt.Errorf("different actual direct Sprint census owner")}
     if row.census==nil{
         census,err:=q.nativeFmtDomainCensus(f)
         if err!=nil{return nil,err}
