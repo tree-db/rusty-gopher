@@ -242,9 +242,9 @@ func(o *typedIRNumErrorOwner) checkItoa(f *IRFunction,i IRInstr)error{
     if !typedIRChannelOrdinaryOwnership(p)||!typedIRMathPureOrdinaryCommand(p,o.profile)||p.IntBits!=64||
         o.symbol(i.Symbol)!=o.itoa||i.Op!=IRCall||i.Instance==0||i.Callee!=0||
         i.Receiver!=IRReceiverNone||i.Closure!=0||i.DeclaringReceiver!=0||i.Spread||i.Ellipsis||
-        len(i.Places)!=0||len(i.FieldPath)!=0||len(i.Inputs)!=1||len(i.Results)!=1||
+        len(i.Places)!=0||len(i.FieldPath)!=0||len(i.Inputs)!=1||len(i.Results)>1||
         i.Type==0||int(i.Type)>=len(p.Types)||!o.value(f,i.Inputs[0],types.Typ[types.Int])||
-        !o.value(f,i.Results[0],types.Typ[types.String]){
+        (len(i.Results)==1&&!o.value(f,i.Results[0],types.Typ[types.String])){
         return irUnsupported(i.Span,"different actual canonical ordinary stock Itoa call")
     }
     declared,callable:=typedIRStockFunctionSignatures(o.itoa,p.Types[i.Type].Go)
@@ -619,6 +619,9 @@ func(e irRustEmitter) numErrorInstruction(i IRInstr)(string,bool,error){
     if fn==o.itoa{
         if !o.owns(e.p,src.Type,o.stock){return "",true,irUnsupported(i.Span,"missing final prepared stock Itoa owner")}
         if err=o.checkItoa(e.fn,i);err!=nil{return "",true,err}
+        // The argument was already evaluated by the ordinary SSA producer.
+        // A discarded decimal result has no further observable effect.
+        if len(i.Results)==0{return fmt.Sprintf("let _ = %s;",e.value(i.Inputs[0])),true,nil}
         return fmt.Sprintf("%s = format!(\"{}\", %s).into_bytes();",e.value(i.Results[0]),e.value(i.Inputs[0])),true,nil
     }
     if fn!=o.parse{
