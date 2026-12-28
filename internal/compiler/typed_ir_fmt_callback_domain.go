@@ -8,12 +8,11 @@ import (
 )
 
 // Go fmt catches panics from implicit Error and Stringer calls and
-// formats a diagnostic instead of propagating the failure. This typed
-// backend does not yet implement that special recovery boundary. Keep
-// the admitted callback domain limited to a checked direct, total
-// string result. This proof belongs ONLY to implicit native formatting;
-// ordinary explicit calls and method dispatch are unchanged.
-func(d *typedIRFmtDomain) proveFormatterCallback(actual *typedIRDynamicType)error{
+// formats a diagnostic instead of propagating the failure. Keep the
+// existing total-return path, or register a provisional scalar value
+// callback for the separate final marker/effect proof. Aggregate child
+// callbacks and ordinary explicit dispatch retain their prior contract.
+func(d *typedIRFmtDomain) proveFormatterCallback(actual *typedIRDynamicType,recovery ...bool)error{
     if actual==nil{return fmt.Errorf("missing native fmt callback type")}
     var selected *typedIRMethodBinding
     for j:=range actual.Methods{
@@ -34,6 +33,7 @@ func(d *typedIRFmtDomain) proveFormatterCallback(actual *typedIRDynamicType)erro
         return fmt.Errorf("typed-ir native fmt callback has different checked signature")
     }
     if !typedIRTotalStringMethod(d.q.program,selected.Method){
+        if len(recovery)==1&&recovery[0]&&d.recordFormatterRecovery(actual,selected){return nil}
         return fmt.Errorf("typed-ir native fmt implicit callback %s may need the unimplemented Go fmt recovery boundary",selected.Method.FullName())
     }
     return nil

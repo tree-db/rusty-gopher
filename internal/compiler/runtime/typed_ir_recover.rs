@@ -265,3 +265,24 @@ pub(crate) fn run_recover_command(body: impl FnOnce()) {
         }
     }
 }
+
+// The first implicit fmt recovery domain contains only an explicit
+// checked string panic or a checked integer division/remainder trap.
+// There is no ambient recovery context and no fatal panic rendering.
+// Propagate every other private or foreign unwind unchanged.
+pub(crate) fn catch_fmt_callback(call:&dyn Fn()->Vec<u8>)->Result<Vec<u8>,Vec<u8>> {
+    match catch_unwind(AssertUnwindSafe(call)) {
+        Ok(bytes)=>Ok(bytes),
+        Err(payload)=>match payload.downcast::<GoLanguagePanic>() {
+            Ok(marker)=>{
+                if !marker.recovered.is_empty(){resume_unwind(marker)}
+                match &marker.current {
+                    GoLanguagePanicKind::String(bytes)=>Err(bytes.clone()),
+                    GoLanguagePanicKind::IntegerDivideByZero=>Err(RecoveryErrorKind::IntegerDivideByZero.text()),
+                    _=>resume_unwind(marker),
+                }
+            }
+            Err(foreign)=>resume_unwind(foreign),
+        }
+    }
+}

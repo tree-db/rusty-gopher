@@ -248,7 +248,7 @@ func (d *typedIRFmtDomain) concreteFormattedWithPointerOrigin(t types.Type,origi
             (origin==0||!d.pointerNonNil(origin,map[IRValueID]bool{})){
             return fmt.Errorf("typed-ir native fmt possibly nil dynamic pointer method receiver %s is not yet proved",actual.Go)
         }
-        return d.proveFormatterCallback(actual)
+        return d.proveFormatterCallback(actual,true)
     }
     if b,ok:=actual.Go.Underlying().(*types.Basic);ok{
         verb:=byte('v');if d.spec!=nil{verb=d.spec.verb}

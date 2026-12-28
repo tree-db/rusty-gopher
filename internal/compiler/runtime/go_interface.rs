@@ -58,6 +58,15 @@ type AggregateView = Rc<dyn Fn(crate::go_fmt_scalar::Spec) -> Result<Vec<u8>,cra
 
 // Primitive typed data is an optional reusable dynamic observation,
 // independent of Go nominal identity and the actual user method set.
+// A recovery adapter exists only for a compiler-sealed fmt method.
+// The catcher invokes the sampled method exactly once and returns raw Go
+// panic payload bytes; it must rethrow every foreign unwind.
+pub type FmtCatcher = fn(&dyn Fn() -> Vec<u8>) -> Result<Vec<u8>,Vec<u8>>;
+pub enum FmtText { Normal(Vec<u8>), Diagnostic(Vec<u8>) }
+impl FmtText {
+    pub fn into_bytes(self) -> Vec<u8> { match self { Self::Normal(b)|Self::Diagnostic(b)=>b } }
+}
+
 pub enum ScalarAtom {
     Bool(bool), Signed(i64), Unsigned(u64), Text(Vec<u8>),
     Float32(f32), Float64(f64),
@@ -75,6 +84,7 @@ struct DynamicValue {
     // fail just because an unused native adapter was not generated.
     declared: BTreeSet<MethodKey>,
     methods: BTreeMap<MethodKey, Rc<dyn Any>>,
+    fmt_catchers: BTreeMap<MethodKey, FmtCatcher>,
     equal: Option<Equal>,
     validate_key: Option<ValidateKey>,
     string_kind: bool,
@@ -208,6 +218,39 @@ impl InterfaceValue {
         }
     }
 
+    // Only implicit fmt uses this entry. The ordinary default_text
+    // contract is unchanged; other consumers must never swallow a Go
+    // panic merely because a method is also used by fmt.
+    pub fn fmt_text(&self,error:MethodKey,stringer:MethodKey,formatter:MethodKey,verb:u8)
+        -> Result<FmtText,FormatFault> {
+        let Some(value)=&self.0 else { return Ok(FmtText::Normal(b"<nil>".to_vec())); };
+        if value.declared.contains(&formatter) {
+            return Err(FormatFault::UnsupportedFormatter(value.info.name));
+        }
+        let selected=if value.declared.contains(&error){Some((error,b"Error".as_slice()))}
+            else if value.declared.contains(&stringer){Some((stringer,b"String".as_slice()))}
+            else{None};
+        if let Some((key,name))=selected {
+            if let Some(catch)=value.fmt_catchers.get(&key) {
+                let method=self.bind_method::<(),Vec<u8>>(key).map_err(FormatFault::Binding)?;
+                return Ok(match catch(&||method.call(())) {
+                    Ok(text)=>FmtText::Normal(text),
+                    Err(payload)=>{
+                        let mut text=b"%!".to_vec();
+                        text.push(verb);
+                        text.extend_from_slice(b"(PANIC=");
+                        text.extend_from_slice(name);
+                        text.extend_from_slice(b" method: ");
+                        text.extend_from_slice(&payload);
+                        text.push(b')');
+                        FmtText::Diagnostic(text)
+                    }
+                });
+            }
+        }
+        self.default_text(error,stringer,formatter).map(FmtText::Normal)
+    }
+
     // A map key is checked even when a map has no matching keys (or even
     // no entries). Recursively inspect every interface field rather than
     // comparing a value with itself, which could short-circuit at NaN.
@@ -250,6 +293,7 @@ pub struct BoxBuilder<T: Clone + 'static> {
     payload: Rc<T>,
     declared: BTreeSet<MethodKey>,
     methods: BTreeMap<MethodKey, Rc<dyn Any>>,
+    fmt_catchers: BTreeMap<MethodKey, FmtCatcher>,
     equal: Option<Equal>,
     validate_key: Option<ValidateKey>,
     string_kind: bool,
@@ -269,6 +313,7 @@ impl<T: Clone + 'static> BoxBuilder<T> {
             payload: Rc::new(value),
             declared: set,
             methods: BTreeMap::new(),
+            fmt_catchers: BTreeMap::new(),
             equal: None,
             validate_key: None,
             string_kind: false,
@@ -291,6 +336,12 @@ impl<T: Clone + 'static> BoxBuilder<T> {
         };
         let old = self.methods.insert(key, Rc::new(method));
         assert!(old.is_none(), "duplicate typed IR method adapter");
+        self
+    }
+
+    pub fn fmt_catcher(mut self, key: MethodKey, catch: FmtCatcher) -> Self {
+        assert!(self.methods.contains_key(&key), "fmt recovery outside bound Go method adapter");
+        assert!(self.fmt_catchers.insert(key,catch).is_none(), "duplicate checked fmt catcher");
         self
     }
 
@@ -351,6 +402,7 @@ impl<T: Clone + 'static> BoxBuilder<T> {
             payload,
             declared: self.declared,
             methods: self.methods,
+            fmt_catchers: self.fmt_catchers,
             equal: self.equal,
             validate_key: self.validate_key,
             string_kind: self.string_kind,

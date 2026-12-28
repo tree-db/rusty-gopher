@@ -98,6 +98,8 @@ type typedIRInterfacePlanner struct {
     fmtPieces map[typedIRFmtSite][]typedIRFmtPiece
     errorfWraps map[typedIRFmtSite]int // -1 fresh text error; one actual wrap operand otherwise
     guardedResourceWrap *typedIRGuardedResourceErrorWrapProof // explicit v5 same actual checked graph; no arbitrary wrapping grant
+    fmtRecoveryCandidates map[typedIRFmtRecoveryKey]typedIRFmtRecoveryCandidate // provisional direct implicit callback only
+    fmtRecoverySealed bool // final closed ordinary source and marker census completed
     fmtNestedMethods map[IRTypeID]typedIRMethodID // actual selected static child callback only
     fmtNestedRoots map[IRTypeID]bool // actual proved ordinary aggregate formatting use
     fmtPlainPointerScanned bool // one actual selected ordinary function graph census

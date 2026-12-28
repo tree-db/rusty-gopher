@@ -4,7 +4,7 @@
 //! not a per-source formatter and not Rust Debug/Display substitutions.
 //! Raw Go strings retain their bytes, including malformed UTF-8.
 
-use crate::go_interface::{FormatFault, InterfaceValue, ScalarAtom};
+use crate::go_interface::{FormatFault, FmtText, InterfaceValue, ScalarAtom};
 use crate::go_interface_std::FormatKeys;
 
 pub const SHARP:u8=1;
@@ -392,7 +392,10 @@ pub fn argument(value:&InterfaceValue,spec:Spec,keys:FormatKeys)->Result<Vec<u8>
     let scalar_spec=if spec.verb==b'v'{spec.without(PLUS)}else{spec};
     if matches!(spec.verb,b'v'|b's'|b'q'|b'x'|b'X')&&
         (value.implements(&[keys.error])||value.implements(&[keys.stringer])){
-        return render_text(&value.default_text(keys.error,keys.stringer,keys.formatter)?,scalar_spec);
+        return match value.fmt_text(keys.error,keys.stringer,keys.formatter,spec.verb)?{
+            FmtText::Normal(text)=>render_text(&text,scalar_spec),
+            FmtText::Diagnostic(bytes)=>Ok(bytes),
+        };
     }
     if let Some(atom)=value.scalar_atom(){
         // Pinned Go fmtString's default badVerb calls ordinary %v

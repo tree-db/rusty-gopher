@@ -291,6 +291,14 @@ func (e *irRustEmitter) interfaceBoxExpression(plan *typedIRInterfaceBox,source 
             call=e.symbol(local)+"("+strings.Join(append([]string{receiver},args...),", ")+")"
         }
         out+=fmt.Sprintf(".method::<%s,%s>(crate::go_interface::MethodKey(%d), |receiver: &%s, arguments: %s| -> %s { %s })",arg,result,m.ID,repr,arg,result,call)
+        if e.fmtRecovery!=nil{
+            key:=typedIRFmtRecoveryKey{d.ID,m.ID}
+            if target,ok:=e.fmtRecovery.methods[key];ok{
+                if target!=local||iface||num!=0||native!=nil{return "",fmt.Errorf("different sealed implicit fmt recovery concrete adapter")}
+                e.fmtRecovery.registered[key]++
+                out+=fmt.Sprintf(".fmt_catcher(crate::go_interface::MethodKey(%d), crate::go_recover::catch_fmt_callback)",m.ID)
+            }
+        }
     }
     if d.Comparable{
         expr,err:=e.interfaceCompare(d.Go,"left","right",0);if err!=nil{return "",err}

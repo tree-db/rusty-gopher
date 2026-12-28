@@ -47,4 +47,29 @@ fn bounded_recovery_lifo_and_foreign_payload() {
     })).expect_err("foreign payload must not be recovered");
     assert_eq!(*foreign.downcast::<u32>().expect("unchanged foreign payload"), 41);
     assert_eq!(&*events.borrow(), &[1, 2, 3]);
+    implicit_fmt_marker_is_local_and_foreign_unwind_escapes();
+}
+
+fn implicit_fmt_marker_is_local_and_foreign_unwind_escapes() {
+    let calls=std::cell::Cell::new(0);
+    assert_eq!(go_recover::catch_fmt_callback(&||{calls.set(calls.get()+1);b"normal".to_vec()}),Ok(b"normal".to_vec()));
+    assert_eq!(go_recover::catch_fmt_callback(&||{
+        calls.set(calls.get()+1);
+        go_recover::recover_string_panic(vec![0xff,0,b'\n']);
+    }),Err(vec![0xff,0,b'\n']));
+    assert_eq!(go_recover::catch_fmt_callback(&||{
+        calls.set(calls.get()+1);
+        go_recover::recover_integer_divide_by_zero::<Vec<u8>>()
+    }),Err(b"runtime error: integer divide by zero".to_vec()));
+    assert_eq!(calls.get(),3);
+    // A nested independent catcher returns its diagnostic bytes normally
+    // to its caller. No global recovery state is retained by either.
+    assert_eq!(go_recover::catch_fmt_callback(&||{
+        go_recover::catch_fmt_callback(&||go_recover::recover_string_panic(b"inner".to_vec())).unwrap_err()
+    }),Ok(b"inner".to_vec()));
+    let foreign=catch_unwind(AssertUnwindSafe(||go_recover::catch_fmt_callback(&||resume_unwind(Box::new(99u32)))))
+        .expect_err("foreign unwind must escape implicit fmt");
+    assert_eq!(*foreign.downcast::<u32>().unwrap(),99);
+    let other=catch_unwind(AssertUnwindSafe(||go_recover::catch_fmt_callback(&||go_recover::recover_nil_call::<Vec<u8>>())));
+    assert!(other.is_err(),"unproved Go marker class must escape");
 }
