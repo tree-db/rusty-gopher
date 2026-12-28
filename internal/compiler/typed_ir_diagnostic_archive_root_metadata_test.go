@@ -23,7 +23,7 @@ func(c *Cursor) Ready()bool{
  return accept(c.Code,c.File.Name())
 }
 type Packet struct{Label string;Handle *os.File;Other *os.File}
-func choose(name,label string)bool{return name==label}
+func choose(name,label string)bool{return name<=label}
 func(p *Packet) Ready()bool{
  if p==nil||p.Handle==nil{return false}
  return choose(p.Handle.Name(),p.Label)
@@ -267,8 +267,10 @@ func main(){
   fmt.Println("nil-file",(&base.Packet{Other:a,Label:"alpha"}).Ready())
   fmt.Println("same-name",(&base.Packet{Handle:a,Label:"alpha"}).Ready())
   fmt.Println("different-name",(&base.Packet{Handle:a,Label:"beta"}).Ready())
+  fmt.Println("name-greater",(&base.Packet{Handle:a,Label:"aardvark"}).Ready())
   fmt.Println("raw-match",(&base.Packet{Handle:raw,Label:string([]byte{255,0,120})}).Ready())
   fmt.Println("raw-mismatch",(&base.Packet{Handle:raw,Label:string([]byte{255,0,121})}).Ready())
+  fmt.Println("raw-greater",(&base.Packet{Handle:raw,Label:string([]byte{255,0,119})}).Ready())
   fmt.Println("empty-match",(&base.Packet{Handle:empty}).Ready())
   fmt.Println("second-identical",(&base.Packet{Handle:second,Label:"alpha"}).Ready())
  }
@@ -276,7 +278,7 @@ func main(){
 `
 
 const typedIRReadonlyMetadataCursorExpected="nil-root false\nnil-file false\nzero-code false\nempty-name false\nraw-name true\nsecond-identical true\nfirst-name true\n"
-const typedIRReadonlyMetadataPacketExpected="nil-root false\nnil-file false\nsame-name true\ndifferent-name false\nraw-match true\nraw-mismatch false\nempty-match true\nsecond-identical true\n"
+const typedIRReadonlyMetadataPacketExpected="nil-root false\nnil-file false\nsame-name true\ndifferent-name true\nname-greater false\nraw-match true\nraw-mismatch true\nraw-greater false\nempty-match true\nsecond-identical true\n"
 const typedIRReadonlyMetadataRust=`
 mod root;mod go_memory;mod go_callable;mod go_memory_types;mod go_root_cut_abi;
 @RUNTIME@
@@ -287,6 +289,7 @@ thread_local!{
  static TABLE: RefCell<Vec<(Ptr<@TOKEN@>,Vec<u8>,u32)>>=RefCell::new(Vec::new());
  static NAMES: RefCell<Vec<u32>>=RefCell::new(Vec::new());
  static DIRECT: Cell<u32>=Cell::new(0);
+ static DIRECT_BYTES: RefCell<Vec<(Vec<u8>,Vec<u8>)>>=RefCell::new(Vec::new());
 }
 struct Adapter;
 impl go_root_cut_abi::RootCuts for Adapter{
@@ -300,7 +303,7 @@ impl go_root_cut_abi::RootCuts for Adapter{
   NAMES.with(|names|names.borrow_mut().push(id));name
  }
  fn @DIRECT@(@DIRECT_PARAMS@)->bool{
-  DIRECT.with(|n|n.set(n.get()+1));@DIRECT_BODY@
+  DIRECT.with(|n|n.set(n.get()+1));@DIRECT_OBSERVATION@ @DIRECT_BODY@
  }
 }
 fn token(id:u32,name:&[u8])->Ptr<@TOKEN@>{
@@ -308,12 +311,13 @@ fn token(id:u32,name:&[u8])->Ptr<@TOKEN@>{
  TABLE.with(|table|{assert!(table.borrow().iter().all(|row|!row.0.same(&token)));table.borrow_mut().push((token.clone(),name.to_vec(),id))});
  token
 }
-fn check(label:&str,root:Ptr<@ROOT_RECORD@>,want:bool,identity:Option<u32>){
- NAMES.with(|names|names.borrow_mut().clear());DIRECT.with(|n|n.set(0));
+fn check(label:&str,root:Ptr<@ROOT_RECORD@>,want:bool,identity:Option<u32>,arguments:Option<(Vec<u8>,Vec<u8>)>){
+ NAMES.with(|names|names.borrow_mut().clear());DIRECT.with(|n|n.set(0));DIRECT_BYTES.with(|rows|rows.borrow_mut().clear());
  let actual=root::@ROOT@::<Adapter>(root);
  assert_eq!(actual,want,"{}",label);
  NAMES.with(|names|assert_eq!(*names.borrow(),identity.into_iter().collect::<Vec<_>>(),"metadata caller identity/reach {}",label));
  DIRECT.with(|n|assert_eq!(n.get(),if identity.is_some(){1}else{0},"direct cut reach {}",label));
+ DIRECT_BYTES.with(|rows|assert_eq!(*rows.borrow(),arguments.into_iter().collect::<Vec<_>>(),"ordered direct argument bytes {}",label));
  println!("{} {}",label,actual);
 }
 fn main(){
@@ -323,33 +327,35 @@ fn main(){
 `
 const typedIRReadonlyMetadataRustCursor=`
  let make=|file:Ptr<@TOKEN@>,code:u32|Ptr::new(@ROOT_RECORD@{@FILE@:file,@SCALAR@:code});
- check("nil-root",Ptr::default(),false,None);
- check("nil-file",make(Ptr::default(),7),false,None);
- check("zero-code",make(a.clone(),0),false,Some(1));
- check("empty-name",make(empty,7),false,Some(3));
- check("raw-name",make(raw,9),true,Some(2));
- check("second-identical",make(second,8),true,Some(4));
- check("first-name",make(a,1),true,Some(1));
+ check("nil-root",Ptr::default(),false,None,None);
+ check("nil-file",make(Ptr::default(),7),false,None,None);
+ check("zero-code",make(a.clone(),0),false,Some(1),None);
+ check("empty-name",make(empty,7),false,Some(3),None);
+ check("raw-name",make(raw,9),true,Some(2),None);
+ check("second-identical",make(second,8),true,Some(4),None);
+ check("first-name",make(a,1),true,Some(1),None);
 `
 const typedIRReadonlyMetadataRustPacket=`
  let make=|file:Ptr<@TOKEN@>,label:Vec<u8>|Ptr::new(@ROOT_RECORD@{@FILE@:file,@SCALAR@:label});
- check("nil-root",Ptr::default(),false,None);
- check("nil-file",make(Ptr::default(),b"alpha".to_vec()),false,None);
- check("same-name",make(a.clone(),b"alpha".to_vec()),true,Some(1));
- check("different-name",make(a,b"beta".to_vec()),false,Some(1));
- check("raw-match",make(raw.clone(),vec![255,0,120]),true,Some(2));
- check("raw-mismatch",make(raw,vec![255,0,121]),false,Some(2));
- check("empty-match",make(empty,vec![]),true,Some(3));
- check("second-identical",make(second,b"alpha".to_vec()),true,Some(4));
+ check("nil-root",Ptr::default(),false,None,None);
+ check("nil-file",make(Ptr::default(),b"alpha".to_vec()),false,None,None);
+ check("same-name",make(a.clone(),b"alpha".to_vec()),true,Some(1),Some((b"alpha".to_vec(),b"alpha".to_vec())));
+ check("different-name",make(a.clone(),b"beta".to_vec()),true,Some(1),Some((b"alpha".to_vec(),b"beta".to_vec())));
+ check("name-greater",make(a,b"aardvark".to_vec()),false,Some(1),Some((b"alpha".to_vec(),b"aardvark".to_vec())));
+ check("raw-match",make(raw.clone(),vec![255,0,120]),true,Some(2),Some((vec![255,0,120],vec![255,0,120])));
+ check("raw-mismatch",make(raw.clone(),vec![255,0,121]),true,Some(2),Some((vec![255,0,120],vec![255,0,121])));
+ check("raw-greater",make(raw,vec![255,0,119]),false,Some(2),Some((vec![255,0,120],vec![255,0,119])));
+ check("empty-match",make(empty,vec![]),true,Some(3),Some((vec![],vec![])));
+ check("second-identical",make(second,b"alpha".to_vec()),true,Some(4),Some((b"alpha".to_vec(),b"alpha".to_vec())));
 `
 
 func typedIRReadonlyMetadataFreshNative(t *testing.T,fragments map[string]*typedIRFocusedRootCutFragmentReceipt){
  t.Helper()
  work,err:=filepath.EvalSymlinks(t.TempDir());if err!=nil{t.Fatal(err)}
  prepared:=map[string]map[string][]byte{}
- for _,tc:=range []struct{name,label,record string;file,scalar int;scalarType,directName,directParams,directBody,cases string;args []string}{
-  {"Cursor.Ready","cursor","Cursor",0,1,"u32","accept","code:u32,name:Vec<u8>","code!=0&&!name.is_empty()",typedIRReadonlyMetadataRustCursor,[]string{"u32","Vec<u8>"}},
-  {"Packet.Ready","packet","Packet",1,0,"Vec<u8>","choose","name:Vec<u8>,label:Vec<u8>","name==label",typedIRReadonlyMetadataRustPacket,[]string{"Vec<u8>","Vec<u8>"}},
+ for _,tc:=range []struct{name,label,record string;file,scalar int;scalarType,directName,directParams,directObservation,directBody,cases string;args []string}{
+  {"Cursor.Ready","cursor","Cursor",0,1,"u32","accept","code:u32,name:Vec<u8>","","code!=0&&!name.is_empty()",typedIRReadonlyMetadataRustCursor,[]string{"u32","Vec<u8>"}},
+  {"Packet.Ready","packet","Packet",1,0,"Vec<u8>","choose","name:Vec<u8>,label:Vec<u8>","DIRECT_BYTES.with(|rows|rows.borrow_mut().push((name.clone(),label.clone())));","name<=label",typedIRReadonlyMetadataRustPacket,[]string{"Vec<u8>","Vec<u8>"}},
  }{
   r:=fragments[tc.name];if r==nil||r.MetadataABI==nil||r.Status!="fragment_rendered"||r.CallerState!=nil||r.NamedErrorResult!=nil||
    len(r.Records)!=1||len(r.Cuts)!=1||len(r.Writes)!=0||len(r.ErrorReadCuts)!=0||!r.FullRootControl||r.ErrorNilnessOnly||r.FullGoLayout||r.ApplicationAuthority||r.CutImplementationAuthority||
@@ -376,7 +382,7 @@ func typedIRReadonlyMetadataFreshNative(t *testing.T,fragments map[string]*typed
   }
   if len(assets)!=0||len(files["go_memory.rs"])==0||len(files["go_callable.rs"])==0{t.Fatal("incomplete exact metadata runtime asset roster")}
   subst:=strings.NewReplacer("@ROOT@",r.RustSymbol,"@ROOT_RECORD@",rec.RustName,"@TOKEN@",m.OpaqueRustName,"@FILE@",rec.Fields[tc.file].RustName,
-   "@SCALAR@",rec.Fields[tc.scalar].RustName,"@NAME@",m.RustName,"@DIRECT@",cut.RustName,"@DIRECT_PARAMS@",tc.directParams,"@DIRECT_BODY@",tc.directBody,"@RUNTIME@",runtimeDecl)
+   "@SCALAR@",rec.Fields[tc.scalar].RustName,"@NAME@",m.RustName,"@DIRECT@",cut.RustName,"@DIRECT_PARAMS@",tc.directParams,"@DIRECT_OBSERVATION@",tc.directObservation,"@DIRECT_BODY@",tc.directBody,"@RUNTIME@",runtimeDecl)
   // Resolve the case template independently before splicing it into the
   // same actual generated ABI driver's local test assertions.
   cases:=subst.Replace(tc.cases)
