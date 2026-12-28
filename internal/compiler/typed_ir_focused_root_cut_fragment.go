@@ -390,6 +390,7 @@ func typedIREmitFocusedRootCutFragment(l *typedIRLoader,entries map[string]*type
     physical map[string]map[*ast.File]typedIRArchiveDiagnosticPhysicalFile,p *IRProgram,b *typedIRInstanceBindings,
     f *IRFunction,plan *typedIRArchiveFocusRootCutPlan,local *typedIRArchiveRootCutIRReport,budget *typedIRArchiveFocusBudget)(*typedIRFocusedRootCutFragmentReceipt,error){
     fail:=func(reason string)(*typedIRFocusedRootCutFragmentReceipt,error){return nil,fmt.Errorf("unproved private root-cut Rust fragment: %s",reason)}
+    if plan!=nil&&len(plan.scalarReads)!=0||local!=nil&&len(local.ScalarReads)!=0{return fail("checked imported scalar reads are private local IR only; no caller load emitter")}
     if l==nil||p==nil||l.c!=p.Compiler||p.IntBits!=64||b==nil||b.Program!=p||f==nil||plan==nil||local==nil||budget==nil||
         !plan.matchesGraph(b.Graph,plan.root)||local.Status!="local_ir_checked"||local.Declaration==nil||*local.Declaration!=plan.root.row||
         local.StartupExpanded||local.EmissionAuthority||local.ProviderAuthority||len(p.Functions)!=1||p.Functions[0]!=f||
