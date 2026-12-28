@@ -190,6 +190,61 @@ func typedIRPlainPanicComplexFmtLeaf(p *IRProgram,q *typedIRInterfacePlanner,sou
     return active
 }
 
+// A direct result-producing Sprintln may coexist with an ordinary
+// unrecovered fatal path only when every actual imported fmt site is
+// the same already prepared callback-free scalar leaf. This does not
+// grant native-return, dynamic method, spread, or unwind authority.
+func typedIRPlainPanicSprintlnLeaf(p *IRProgram,q *typedIRInterfacePlanner,source,imported *types.Package)bool{
+    if p==nil||q==nil||q.stock==nil||!q.stock.matches(p,q)||source==nil||imported==nil||
+        imported.Path()!="fmt"||!imported.Complete()||!q.ownsStandardImport(source,imported){return false}
+    actual,err:=q.actualStockPackage("fmt")
+    if err!=nil||actual!=imported{return false}
+    target,_:=imported.Scope().Lookup("Sprintln").(*types.Func)
+    if target==nil||target.Pkg()!=imported||target.Origin()!=target{return false}
+    sig,_:=target.Type().(*types.Signature)
+    if !irStdSignature(sig,true,[]types.Type{types.NewSlice(types.Universe.Lookup("any").Type())},[]types.Type{types.Typ[types.String]}){return false}
+    seen:=false
+    for _,f:=range p.Functions{
+        if f==nil||len(f.Blocks)==0||f.RangeDeferOwner!=0{return false}
+        for _,block:=range f.Blocks[1:]{for _,op:=range block.Instrs{
+            switch op.Op{case IRDefer,IRGo,IRGoMethod,IRGoClosure,IRGoIndirect:return false}
+            if op.Symbol==0{continue}
+            if int(op.Symbol)>=len(p.Symbols){return false}
+            obj:=p.Symbols[op.Symbol].Object
+            if obj==types.Universe.Lookup("recover"){return false}
+            if obj==nil||obj.Pkg()!=imported{continue}
+            if obj!=target||q.stock.checkExternalInstance(op)!=nil{return false}
+            original:=q.directStringPrintSite(f,op,nil,"Sprintln",false)
+            if original==nil{return false}
+            site:=typedIRFmtSite{fn:f,pack:op.Inputs[0],symbol:op.Symbol}
+            if pieces,present:=q.fmtPieces[site];!present||len(pieces)!=0{return false}
+            plan,err:=q.standardInterfaceCall(op.Symbol)
+            if err!=nil||plan==nil||plan.kind!=typedIRStdSprintln{return false}
+            domain,err:=q.nativeFmtDomainCensus(f)
+            if err!=nil||domain==nil{return false}
+            domain.plan=plan
+            values,boxes,err:=domain.directStringPrintBoxes(op,"fmt.Sprintln")
+            if err!=nil||len(values)==0||len(values)!=len(boxes){return false}
+            // Reject all method-capable and nil boxes before invoking
+            // the ordinary default formatter proof. Only exact
+            // predeclared string and int can have no callback here.
+            for j,box:=range boxes{
+                if box.Op!=IRBox||len(box.Inputs)!=1{return false}
+                t,e:=irInterfaceValueType(p,f,box.Inputs[0])
+                if e!=nil||t==nil||
+                    (!types.Identical(t,types.Typ[types.String])&&!types.Identical(t,types.Typ[types.Int])){return false}
+                dst,e:=irInterfaceValueType(p,f,values[j])
+                if e!=nil||dst==nil{return false}
+                checked,e:=q.Box(t,dst)
+                if e!=nil||checked.Nil||checked.Dynamic==nil||!types.Identical(checked.Dynamic.Go,t){return false}
+            }
+            if domain.directSprintlnPack(op,original)!=nil{return false}
+            seen=true
+        }}
+    }
+    return seen
+}
+
 // The ordinary generated worker profile maps only independently authenticated
 // direct runtime.Gosched calls to an advisory OS-thread yield. That leaf has
 // no generated callback, Go defer, or recover edge. Rejoin the actual stock
@@ -263,6 +318,7 @@ func typedIRPlainStringPanicScopeWithTransaction(p *IRProgram,q *typedIRInterfac
 			if !owners[imported] && !typedIRPlainPanicUTF8Leaf(p, q, imported) &&
 				!typedIRPlainPanicFmtLeaf(p, q, owner.Source.Type, imported) &&
                 !typedIRPlainPanicComplexFmtLeaf(p,q,owner.Source.Type,imported) &&
+                !typedIRPlainPanicSprintlnLeaf(p,q,owner.Source.Type,imported) &&
                 !typedIRPlainPanicSchedulerLeaf(p,q,owner.Source.Type,imported) &&
                 !typedIRPlainPanicContextFmtImport(p,q,transaction,owner.Source.Type,imported) {
 				return fmt.Errorf("builtin panic with opaque imported package %s requires the unwind owner", imported.Path())
