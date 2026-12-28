@@ -43,7 +43,7 @@ func typedIRFmtRecoveryKind(plan *typedIRStdCallPlan)bool{
     }
     return false
 }
-func typedIRFmtRecoveryDecl(p *IRProgram,d *typedIRDynamicType,m *typedIRMethodBinding)(*ast.FuncDecl,*Package,bool){
+func typedIRFmtRecoveryDecl(p *IRProgram,d *typedIRDynamicType,m *typedIRMethodBinding,totalRecord ...bool)(*ast.FuncDecl,*Package,bool){
     if p==nil||d==nil||m==nil||m.Method==nil||m.Selection==nil||m.Method.Origin()!=m.Method||
         m.Selection.Obj()!=m.Method||len(m.Index)!=1||len(m.Selection.Index())!=1||
         !types.Identical(m.Receiver,d.Go)||m.Method.Pkg()==nil{return nil,nil,false}
@@ -52,7 +52,8 @@ func typedIRFmtRecoveryDecl(p *IRProgram,d *typedIRDynamicType,m *typedIRMethodB
     // receiver source and physical sampling proof below.
     named,ok:=types.Unalias(d.Go).(*types.Named)
     if !ok||named.TypeParams().Len()!=0||named.TypeArgs().Len()!=0||!typedIRFmtRecoveryScalar(named){
-        if _,_,pointer:=typedIRFmtPointerReceiver(d.Go);!pointer{return nil,nil,false}
+        if _,_,pointer:=typedIRFmtPointerReceiver(d.Go);!pointer&&
+            !(len(totalRecord)==1&&totalRecord[0]&&typedIRFmtTotalRecord(d.Go)!=nil){return nil,nil,false}
     }
     sig,ok:=m.Method.Type().(*types.Signature)
     if !ok||sig.Recv()==nil||!types.Identical(sig.Recv().Type(),d.Go)||
@@ -150,7 +151,7 @@ func(d *typedIRFmtDomain) recordFormatterTotal(actual *typedIRDynamicType,select
 func(d *typedIRFmtDomain) recordFormatterCandidate(actual *typedIRDynamicType,selected *typedIRMethodBinding,total bool)bool{
     if d==nil||d.q==nil||!typedIRFmtRecoveryKind(d.plan)||
         !typedIRFmtRecoveryOrdinaryCommand(d.q.program){return false}
-    decl,pkg,ok:=typedIRFmtRecoveryDecl(d.q.program,actual,selected)
+    decl,pkg,ok:=typedIRFmtRecoveryDecl(d.q.program,actual,selected,total)
     if !ok{return false}
     if total{if typedIRFmtTotalSource(decl,pkg)==nil{return false}}else if !typedIRFmtRecoverySource(decl,pkg){return false}
     key:=typedIRFmtRecoveryKey{actual.ID,selected.ID}
@@ -294,7 +295,7 @@ func prepareTypedIRFmtRecovery(p *IRProgram,q *typedIRInterfacePlanner)(*typedIR
         f:=p.Function(sym)
         if sym==0||f==nil||f.Instance==0{return bad()}
         if candidate.total{
-            decl,pkg,ok:=typedIRFmtRecoveryDecl(p,candidate.dynamic,candidate.method)
+            decl,pkg,ok:=typedIRFmtRecoveryDecl(p,candidate.dynamic,candidate.method,true)
             if !ok||decl!=candidate.decl{return bad()}
             source:=typedIRFmtTotalSource(decl,pkg)
             if source==nil||!typedIRFmtTotalPhysical(p,q,f,source){return bad()}

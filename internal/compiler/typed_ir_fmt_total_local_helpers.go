@@ -26,6 +26,37 @@ func typedIRFmtTotalBasic(t types.Type)*types.Basic{
     b,_:=types.Unalias(t).Underlying().(*types.Basic)
     return b
 }
+// Only the value receiver's own flat scalar fields are sampled. Neither
+// a promoted field nor an implicit pointer dereference belongs here.
+func typedIRFmtTotalRecord(t types.Type)*types.Struct{
+    if t==nil{return nil}
+    named,ok:=types.Unalias(t).(*types.Named)
+    if !ok||named.TypeParams().Len()!=0||named.TypeArgs().Len()!=0{return nil}
+    record,ok:=named.Underlying().(*types.Struct)
+    if !ok||record.NumFields()==0||record.NumFields()>16{return nil}
+    for j:=0;j<record.NumFields();j++{
+        field:=record.Field(j)
+        if field==nil||field.Embedded()||field.Name()=="_"||typedIRFmtTotalBasic(field.Type())==nil{return nil}
+    }
+    return record
+}
+func typedIRFmtTotalRecordField(pkg *Package,owner *types.Func,x *ast.SelectorExpr)(*types.Var,*types.Var,int,bool){
+    if pkg==nil||pkg.Info==nil||owner==nil||x==nil{return nil,nil,0,false}
+    sig,ok:=owner.Type().(*types.Signature)
+    if !ok||sig.Recv()==nil{return nil,nil,0,false}
+    recv:=sig.Recv();record:=typedIRFmtTotalRecord(recv.Type())
+    base,ok:=ast.Unparen(x.X).(*ast.Ident)
+    if record==nil||!ok||pkg.Info.Uses[base]!=recv||!types.Identical(pkg.Info.TypeOf(base),recv.Type())||
+        !pkg.Info.Types[base].Addressable(){return nil,nil,0,false}
+    selected:=pkg.Info.Selections[x]
+    if selected==nil||selected.Kind()!=types.FieldVal||selected.Indirect()||len(selected.Index())!=1||
+        !types.Identical(selected.Recv(),recv.Type()){return nil,nil,0,false}
+    ordinal:=selected.Index()[0]
+    if ordinal<0||ordinal>=record.NumFields(){return nil,nil,0,false}
+    field:=record.Field(ordinal)
+    if selected.Obj()!=field||pkg.Info.Uses[x.Sel]!=field||!types.Identical(pkg.Info.TypeOf(x),field.Type()){return nil,nil,0,false}
+    return recv,field,ordinal,true
+}
 func typedIRFmtTotalAssignable(t,want types.Type,c constant.Value)bool{
     return typedIRFmtTotalBasic(t)!=nil&&typedIRFmtTotalBasic(want)!=nil&&
         (types.Identical(t,want)||c!=nil&&types.AssignableTo(t,want))
@@ -69,7 +100,7 @@ func typedIRFmtTotalDirectObject(pkg *Package,call *ast.CallExpr)*types.Func{
 }
 func typedIRFmtTotalSprintfSource(pkg *Package,call *ast.CallExpr,fn *types.Func)bool{
     if pkg==nil||pkg.Type==nil||call==nil||fn==nil||fn.Origin()!=fn||fn.Pkg()==nil||fn.Pkg().Path()!="fmt"||fn.Name()!="Sprintf"||
-        fn.Parent()!=fn.Pkg().Scope()||fn.Pkg().Scope().Lookup("Sprintf")!=fn||len(call.Args)!=2{return false}
+        fn.Parent()!=fn.Pkg().Scope()||fn.Pkg().Scope().Lookup("Sprintf")!=fn||len(call.Args)<2||len(call.Args)>9{return false}
     imported:=false
     for _,dep:=range pkg.Type.Imports(){if dep==fn.Pkg(){imported=true}}
     if !imported{return false}
@@ -81,10 +112,27 @@ func typedIRFmtTotalSprintfSource(pkg *Package,call *ast.CallExpr,fn *types.Func
     lit,ok:=ast.Unparen(call.Args[0]).(*ast.BasicLit)
     if !ok||lit.Kind!=token.STRING{return false}
     tv:=pkg.Info.Types[lit]
-    sampleType:=pkg.Info.TypeOf(call.Args[1]);if sampleType==nil{return false}
-    actual,ok:=types.Unalias(sampleType).(*types.Basic)
-    return tv.Value!=nil&&tv.Value.Kind()==constant.String&&constant.StringVal(tv.Value)=="%d"&&
-        ok&&actual.Info()&types.IsInteger!=0&&actual.Info()&types.IsUntyped==0
+    if tv.Value==nil||tv.Value.Kind()!=constant.String{return false}
+    format:=constant.StringVal(tv.Value)
+    if len(format)>4096{return false}
+    pieces,err:=parseTypedIRFmtMode(format,len(call.Args)-1,false)
+    if err!=nil{return false}
+    cursor:=0
+    for _,piece:=range pieces{
+        if piece.index<0{continue}
+        if piece.index!=cursor||cursor>=len(call.Args)-1||piece.spec.flags!=0||piece.spec.width!=-1||piece.spec.precision!=-1{return false}
+        sampleType:=pkg.Info.TypeOf(call.Args[cursor+1])
+        if sampleType==nil{return false}
+        actual,ok:=types.Unalias(sampleType).(*types.Basic)
+        if !ok||actual.Info()&types.IsUntyped!=0{return false}
+        if actual.Info()&types.IsString!=0{
+            if piece.spec.verb!='v'&&piece.spec.verb!='s'{return false}
+        }else if actual.Info()&types.IsInteger!=0{
+            if piece.spec.verb!='v'&&piece.spec.verb!='d'{return false}
+        }else{return false}
+        cursor++
+    }
+    return cursor==len(call.Args)-1
 }
 func typedIRFmtTotalSource(decl *ast.FuncDecl,pkg *Package)*typedIRFmtTotalSourcePlan{
     s:=typedIRFmtTotalSourceTree(decl,pkg)
@@ -104,7 +152,9 @@ func typedIRFmtTotalSourceTree(decl *ast.FuncDecl,pkg *Package)*typedIRFmtTotalS
         if obj==nil{continue};if s.declarations[obj]!=nil{return nil}
         s.declarations[obj]=f
     }}
-    if s.declarations[root]!=decl||!s.body(root)||len(s.bodies)<2{return nil}
+    if s.declarations[root]!=decl||!s.body(root){return nil}
+    sig:=root.Type().(*types.Signature)
+    if len(s.bodies)<2&&typedIRFmtTotalRecord(sig.Recv().Type())==nil{return nil}
     return s
 }
 // The checked helper DAG and per-body expression trees have distinct
@@ -143,7 +193,7 @@ func(s *typedIRFmtTotalSourcePlan) body(fn *types.Func)bool{
     if fn==s.root{
         if sig.Recv()==nil||sig.Params().Len()!=0||!types.Identical(sig.Results().At(0).Type(),types.Typ[types.String]){return false}
         named,ok:=types.Unalias(sig.Recv().Type()).(*types.Named)
-        if !ok||named.TypeParams().Len()!=0||named.TypeArgs().Len()!=0||typedIRFmtTotalBasic(named)==nil{return false}
+        if !ok||named.TypeParams().Len()!=0||named.TypeArgs().Len()!=0||(typedIRFmtTotalBasic(named)==nil&&typedIRFmtTotalRecord(named)==nil){return false}
         formals[sig.Recv()]=true
     }else if sig.Recv()!=nil||fn.Parent()!=s.pkg.Type.Scope()||s.pkg.Type.Scope().Lookup(fn.Name())!=fn{return false}
     for j:=0;j<sig.Params().Len();j++{
@@ -168,6 +218,9 @@ func(s *typedIRFmtTotalSourcePlan) expr(owner *types.Func,expr ast.Expr,want typ
     switch x:=expr.(type){
     case *ast.Ident:
         obj,_:=s.pkg.Info.Uses[x].(*types.Var);return obj!=nil&&formals[obj]
+    case *ast.SelectorExpr:
+        recv,_,_,ok:=typedIRFmtTotalRecordField(s.pkg,owner,x)
+        return owner==s.root&&ok&&formals[recv]
     case *ast.BinaryExpr:
         a,b:=s.pkg.Info.TypeOf(x.X),s.pkg.Info.TypeOf(x.Y)
         if !typedIRFmtTotalBinary(x.Op,a,b,tv.Type){return false}
@@ -183,7 +236,9 @@ func(s *typedIRFmtTotalSourcePlan) expr(owner *types.Func,expr ast.Expr,want typ
         }
         obj:=typedIRFmtTotalDirectObject(s.pkg,x)
         if typedIRFmtTotalSprintfSource(s.pkg,x,obj){
-            return s.expr(owner,x.Args[0],types.Typ[types.String],formals,depth+1)&&s.expr(owner,x.Args[1],s.pkg.Info.TypeOf(x.Args[1]),formals,depth+1)
+            if !s.expr(owner,x.Args[0],types.Typ[types.String],formals,depth+1){return false}
+            for _,arg:=range x.Args[1:]{if !s.expr(owner,arg,s.pkg.Info.TypeOf(arg),formals,depth+1){return false}}
+            return true
         }
         if obj==nil||obj==s.root||obj.Pkg()!=s.pkg.Type||!s.body(obj){return false}
         if s.edges[owner]==nil{s.edges[owner]=map[*types.Func]bool{}}
@@ -278,6 +333,22 @@ func(t *typedIRFmtTotalFrame) sample(expr ast.Expr,v IRValueID,want types.Type,c
             pl.Parent!=0||pl.Base!=0||pl.Index!=0||len(pl.Field)!=0{return false}
         t.places[id]=true
         return t.commit(j)
+    case *ast.SelectorExpr:
+        recv,field,ordinal,ok:=typedIRFmtTotalRecordField(t.source.pkg,t.source.root,x)
+        if !ok||!types.Identical(field.Type(),want)||t.formals[recv]==0||!t.plain(i,v)||i.Op!=IRLoad||
+            i.Token!=0||len(i.Inputs)!=0||len(i.Places)!=1{return false}
+        id:=i.Places[0]
+        if id==0||int(id)>=len(t.fn.Places)||t.places[id]{return false}
+        pl:=t.fn.Places[id]
+        if pl.ID!=id||pl.Kind!=IRPlaceField||pl.Type!=i.Type||pl.Span!=span||pl.Parent==0||
+            int(pl.Parent)>=len(t.fn.Places)||pl.Parent==id||t.places[pl.Parent]||pl.Symbol!=0||pl.Base!=0||pl.Index!=0||
+            len(pl.Field)!=1||pl.Field[0]!=ordinal{return false}
+        parent:=t.fn.Places[pl.Parent]
+        if parent.ID!=pl.Parent||parent.Kind!=IRPlaceSymbol||parent.Symbol!=t.formals[recv]||
+            parent.Type==0||int(parent.Type)>=len(t.p.Types)||!types.Identical(t.p.Types[parent.Type].Go,recv.Type())||
+            parent.Span!=t.p.SpanNode(ast.Unparen(x.X))||parent.Parent!=0||parent.Base!=0||parent.Index!=0||len(parent.Field)!=0{return false}
+        t.places[id]=true;t.places[pl.Parent]=true
+        return t.commit(j)
     case *ast.BinaryExpr:
         if !t.plain(i,v)||i.Op!=IRBinary||i.Token!=x.Op||len(i.Inputs)!=2||len(i.Places)!=0{return false}
         a,b:=t.source.pkg.Info.TypeOf(x.X),t.source.pkg.Info.TypeOf(x.Y)
@@ -332,21 +403,34 @@ func(t *typedIRFmtTotalFrame) sprintf(call *ast.CallExpr,obj *types.Func,i IRIns
     proof,err:=q.nativeFmtDomainCensus(f)
     if err!=nil{return false}
     pieces,ok:=q.fmtPieces[typedIRFmtSite{fn:f,format:i.Inputs[0],pack:i.Inputs[1],symbol:i.Symbol}]
-    actual,err:=parseTypedIRFmtMode("%d",1,false)
+    lit:=ast.Unparen(call.Args[0]).(*ast.BasicLit)
+    format:=constant.StringVal(t.source.pkg.Info.Types[lit].Value)
+    argc:=len(call.Args)-1
+    actual,err:=parseTypedIRFmtMode(format,argc,false)
     values,e:=proof.packedValues(i.Inputs[1])
-    if !ok||err!=nil||e!=nil||!reflect.DeepEqual(actual,pieces)||len(values)!=1||
-        !typedIRPanicFmtIntegerPieces(p,q,f,proof,pieces,values){return false}
+    if !ok||err!=nil||e!=nil||!reflect.DeepEqual(actual,pieces)||len(values)!=argc{return false}
     if !t.sample(call.Args[0],i.Inputs[0],types.Typ[types.String],call,j,depth+1){return false}
     anyType:=types.Universe.Lookup("any").Type()
     pk,packIndex,ok:=t.take(i.Inputs[1],i.Span,types.NewSlice(anyType),j)
     if !ok||pk.Op!=IRComposite||pk.Symbol!=0||pk.Instance!=0||pk.Token!=0||pk.Constant!=nil||
-        pk.Type!=f.Values[i.Inputs[1]].Type||pk.Index!=1||len(pk.Places)!=0||
-        len(pk.Inputs)!=1||pk.Inputs[0]!=values[0]||!reflect.DeepEqual(pk.CompositeKeys,[][]int{{0}})||proof.uses[i.Inputs[1]]!=1{return false}
-    box,boxIndex,ok:=t.take(values[0],i.Span,anyType,packIndex)
-    if !ok||!t.plain(box,values[0])||box.Op!=IRBox||box.Token!=0||box.Constant!=nil||len(box.Places)!=0||len(box.Inputs)!=1||proof.uses[values[0]]!=1{return false}
-    sampleType:=t.source.pkg.Info.TypeOf(call.Args[1])
-    return t.sample(call.Args[1],box.Inputs[0],sampleType,call,boxIndex,depth+1)&&
-        t.commit(boxIndex)&&t.commit(packIndex)&&t.commit(j)
+        pk.Type!=f.Values[i.Inputs[1]].Type||pk.Index!=argc||len(pk.Places)!=0||
+        len(pk.Inputs)!=argc||len(pk.CompositeKeys)!=argc||proof.uses[i.Inputs[1]]!=1{return false}
+    firstBox,ok:=t.defs[values[0]]
+    if !ok||firstBox>=packIndex{return false}
+    boxes:=make([]int,argc)
+    for k,packed:=range values{
+        if pk.Inputs[k]!=packed||!reflect.DeepEqual(pk.CompositeKeys[k],[]int{k}){return false}
+        box,boxIndex,ok:=t.take(packed,i.Span,anyType,packIndex)
+        if !ok||!t.plain(box,packed)||box.Op!=IRBox||box.Token!=0||box.Constant!=nil||len(box.Places)!=0||len(box.Inputs)!=1||proof.uses[packed]!=1||
+            k>0&&boxIndex<=boxes[k-1]{return false}
+        sampleType:=t.source.pkg.Info.TypeOf(call.Args[k+1])
+        target,err:=q.Box(sampleType,anyType)
+        if err!=nil||target.Nil||target.Dynamic==nil||!types.Identical(target.Dynamic.Go,sampleType)||
+            !t.sample(call.Args[k+1],box.Inputs[0],sampleType,call,firstBox,depth+1){return false}
+        boxes[k]=boxIndex
+    }
+    for _,boxIndex:=range boxes{if !t.commit(boxIndex){return false}}
+    return t.commit(packIndex)&&t.commit(j)
 }
 func typedIRFmtTotalPhysical(p *IRProgram,q *typedIRInterfacePlanner,root *IRFunction,source *typedIRFmtTotalSourcePlan)bool{
     if p==nil||q==nil||root==nil||source==nil||q.program!=p||q.familyBindings==nil||
