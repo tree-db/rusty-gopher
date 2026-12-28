@@ -2,6 +2,12 @@ package compiler
 
 import(
     "bytes"
+    "context"
+    "fmt"
+    "os"
+    "os/exec"
+    "path/filepath"
+    "time"
     "go/constant"
     "strings"
     "testing"
@@ -55,6 +61,26 @@ func TestTypedIRCheckedGlobalWaitGroupSourceAndPhysical(t *testing.T){
     if _,err=typedIRImportOnlyKnownProviders(p,q);err==nil||!strings.Contains(err.Error(),"actual sync.WaitGroup provider is outside dependency capsule scope"){
         t.Fatal("active ordinary WaitGroup obtained a capsule owner",err)
     }
+    // Transitive-only sync/atomic and the remaining checked incremental
+    // closure must not borrow the direct source import provider's
+    // absence. Copy only selected metadata, keeping the same source
+    // checker and physical ordinary IR; revalidate and restore.
+    profile:=stock.profile
+    for _,target:=range []string{"sync/atomic","internal/sync","internal/synctest"}{
+        old,ok:=profile.packages[target];if !ok{t.Fatal("missing actual selected dependency",target)}
+        compiled:=profile.compiledGoFiles[target]
+        copied:=old
+        copied.GoFiles=append(append([]string(nil),old.GoFiles...),"extra_initializer.go")
+        profile.packages[target]=copied
+        profile.compiledGoFiles[target]=append(append([]string(nil),compiled...),"extra_initializer.go")
+        refusal:=plan.revalidate(stock)
+        profile.packages[target]=old;profile.compiledGoFiles[target]=compiled
+        if refusal==nil||plan.revalidate(stock)!=nil{t.Fatal("copied extra selected transitive init not refused/restored",target,refusal)}
+        copied=old;copied.Imports=append(append([]string(nil),old.Imports...),"unexpected.example/startup")
+        profile.packages[target]=copied
+        refusal=plan.revalidate(stock);profile.packages[target]=old
+        if refusal==nil||plan.revalidate(stock)!=nil{t.Fatal("copied transitive import edge not refused/restored",target,refusal)}
+    }
     var add,wait typedIRRecoverSite
     for site,row:=range plan.sites{
         switch row.kind{case "Add":add=site;case "Wait":wait=site}
@@ -101,6 +127,7 @@ func TestTypedIRCheckedGlobalWaitGroupSourceAndPhysical(t *testing.T){
         spawns+=bytes.Count(raw,[]byte("std::thread::spawn(move ||"))
     }
     if static!=1||addresses!=4||waiters!=1||done!=2||spawns!=2{t.Fatal("different exact checked WaitGroup Rust site roster",static,addresses,waiters,done,spawns)}
+    typedIRWaitGroupBlockingBodies(t,p.Compiler.files)
     for _,row:=range []struct{name,old,replacement string}{
         {"count","group.Add(2)","group.Add(3)"},
         {"double-done","out<-n;group.Done()","out<-n;group.Done();group.Done()"},
@@ -118,5 +145,108 @@ func TestTypedIRCheckedGlobalWaitGroupSourceAndPhysical(t *testing.T){
             if err==nil&&q!=nil{err=emitTypedIR(p,q)}
             if err==nil{t.Fatal("adjacent unsupported WaitGroup source borrowed the global batch proof")}
         })
+    }
+}
+
+ // Exercise the exact emitted Wait and Done bodies, not a mock of
+ // their state machine. The test-only Condvar wrapper records its
+ // entry while the real mutex is held, then calls the real Condvar.
+ // The fresh whole Go command parity above is a separate witness;
+ // neither its scheduling nor a wall-clock delay proves blocking.
+func typedIRWaitGroupBlockingBodies(t *testing.T,files map[string][]byte){
+    t.Helper()
+    const start="let mut count = receiver.0.lock().expect(\"WaitGroup lock\"); "
+    const end=" }) }"
+    var waitBody,doneBody string
+    waitCount,doneCount:=0,0
+    for path,raw:=range files{
+        if !strings.HasSuffix(path,".rs"){continue}
+        remaining:=string(raw)
+        for{
+            at:=strings.Index(remaining,start);if at<0{break}
+            rest:=remaining[at:]
+            stop:=strings.Index(rest,end);if stop<0{t.Fatal("missing exact emitted WaitGroup body terminator")}
+            body:=rest[:stop]
+            switch{
+            case strings.Contains(body,"receiver.1.wait(count)"):
+                waitCount++
+                if waitBody!=""&&waitBody!=body{t.Fatal("different Wait bodies")};waitBody=body
+            case strings.Contains(body,"receiver.1.notify_all()"):
+                doneCount++
+                if doneBody!=""&&doneBody!=body{t.Fatal("different Done bodies")};doneBody=body
+            }
+            remaining=rest[stop+len(end):]
+        }
+    }
+    if waitCount!=1||doneCount!=2||waitBody==""||doneBody==""{t.Fatal("different actual emitted Wait/Done body census",waitCount,doneCount)}
+    // The observed wait method calls the same std::sync::Condvar
+    // with the same lock guard. Notification cannot be lost: the
+    // final Done must acquire the same mutex.
+    source:=`use std::sync::{Arc, Condvar, LockResult, Mutex, MutexGuard, mpsc};
+struct ObservedCondvar { inner: Condvar, entered: mpsc::Sender<()> }
+impl ObservedCondvar {
+    fn wait<'a>(&self, guard: MutexGuard<'a, i64>) -> LockResult<MutexGuard<'a, i64>> {
+        assert_eq!(*guard, 1);
+        self.entered.send(()).unwrap();
+        self.inner.wait(guard)
+    }
+    fn notify_all(&self) { self.inner.notify_all(); }
+}
+type Carrier = (Mutex<i64>, ObservedCondvar);
+fn wait(receiver: &Carrier) { `+waitBody+` }
+fn done(receiver: &Carrier) { `+doneBody+` }
+fn main() {
+    let (entered_tx, entered_rx) = mpsc::channel();
+    let (complete_tx, complete_rx) = mpsc::channel();
+    let receiver = Arc::new((Mutex::new(2), ObservedCondvar {
+        inner: Condvar::new(), entered: entered_tx,
+    }));
+    done(&receiver);
+    let waiter = Arc::clone(&receiver);
+    let thread = std::thread::spawn(move || {
+        wait(&waiter);
+        complete_tx.send(()).unwrap();
+    });
+    entered_rx.recv().unwrap();
+    assert_eq!(*receiver.0.lock().unwrap(), 1);
+    assert!(matches!(complete_rx.try_recv(), Err(mpsc::TryRecvError::Empty)));
+    done(&receiver);
+    complete_rx.recv().unwrap();
+    thread.join().unwrap();
+    assert_eq!(*receiver.0.lock().unwrap(), 0);
+    println!("wait entered with one outstanding; final Done released it");
+}
+`
+    rustup,err:=exec.LookPath("rustc")
+    if err!=nil{t.Fatal("required ordinary rustc",err)}
+    run:=func(label,cwd string,env []string,bin string,args ...string)([]byte,[]byte){
+        t.Helper()
+        ctx,cancel:=context.WithTimeout(context.Background(),60*time.Second);defer cancel()
+        cmd:=exec.CommandContext(ctx,bin,args...);cmd.Dir=cwd;cmd.Env=env
+        var stdout,stderr bytes.Buffer;cmd.Stdout=&stdout;cmd.Stderr=&stderr
+        if err:=cmd.Run();err!=nil||ctx.Err()!=nil{t.Fatal(label,err,ctx.Err(),stderr.String())}
+        return stdout.Bytes(),stderr.Bytes()
+    }
+    work:=t.TempDir()
+    sysroot,_:=run("resolve selected Rust compiler",work,os.Environ(),rustup,"--print","sysroot")
+    rustc,err:=filepath.EvalSymlinks(filepath.Join(strings.TrimSpace(string(sysroot)),"bin","rustc"))
+    if err!=nil||!filepath.IsAbs(rustc){t.Fatal("missing selected Rust compiler",err)}
+    tools,home,empty:=filepath.Join(work,"tools"),filepath.Join(work,"home"),filepath.Join(work,"empty")
+    for _,dir:=range []string{tools,home,empty}{if err=os.Mkdir(dir,0700);err!=nil{t.Fatal(err)}}
+    for _,name:=range []string{"cc","gcc","ld","as","ar"}{
+        path,err:=exec.LookPath(name);if err!=nil{t.Fatal(err)}
+        path,err=filepath.EvalSymlinks(path);if err!=nil||!filepath.IsAbs(path){t.Fatal("missing selected linker tool",name,err)}
+        if err=os.Symlink(path,filepath.Join(tools,name));err!=nil{t.Fatal(err)}
+    }
+    env:=[]string{"PATH="+tools,"HOME="+home,"LC_ALL=C"}
+    version,_:=run("selected Rust version",work,env,rustc,"-vV")
+    if !bytes.Contains(version,[]byte("release: 1.93.1\n"))||!bytes.Contains(version,[]byte("host: x86_64-unknown-linux-gnu\n")){t.Fatal("different ordinary Rust compiler")}
+    src:=filepath.Join(work,"observed_wait.rs")
+    if err=os.WriteFile(src,[]byte(source),0600);err!=nil{t.Fatal(err)}
+    for _,opt:=range []string{"0","3"}{
+        binary:=filepath.Join(work,fmt.Sprintf("observed-wait-%s",opt))
+        run("fresh exact emitted Wait/Done body build",work,env,rustc,"--edition=2021","--crate-type","bin","-C","opt-level="+opt,src,"-o",binary)
+        stdout,stderr:=run("observed outstanding Done / final release",empty,[]string{"PATH=","HOME="+empty,"LC_ALL=C"},binary)
+        if string(stdout)!="wait entered with one outstanding; final Done released it\n"||len(stderr)!=0{t.Fatalf("different synchronized actual-body observation %q %q",stdout,stderr)}
     }
 }

@@ -89,6 +89,55 @@ func typedIRWaitGroupSourceProfile(profile *typedIRStockProfile,sourcePath strin
         raw,err:=typedIRProcessExitReadFile(dir,name)
         if err!=nil||fmt.Sprintf("%x",sha256.Sum256(raw))!=digest{return fmt.Errorf("different pinned sync source %s",name)}
     }
+    // Complete the incremental startup dependency closure. Runtime,
+    // internal/abi, internal/goarch and unsafe are pre-existing ordinary
+    // process startup dependencies (not imports introduced by sync).
+    // Each additional dependency is the exact selected pinned no-work
+    // implementation, including the otherwise transitive atomic package.
+    if !typedIRStockInventorySameSet(meta.Imports,[]string{"internal/race","internal/sync","internal/synctest","runtime","sync/atomic","unsafe"}){
+        return fmt.Errorf("different actual selected sync dependency roster")
+    }
+    if _,err:=typedIRPrivateInitRuntimeBaselineFacts(profile);err!=nil{return err}
+    runtimeMeta,err:=typedIRPrivateInitActualStockMetadata(profile,"runtime","runtime")
+    if err!=nil{return err}
+    if !typedIRProcessExitContainsOnce(runtimeMeta.Imports,"internal/goarch")||runtimeMeta.ImportMap["internal/goarch"]!=""&&runtimeMeta.ImportMap["internal/goarch"]!="internal/goarch"{
+        return fmt.Errorf("different actual ordinary runtime goarch baseline edge")
+    }
+    // The already authenticated exact runtime proc.go includes this
+    // direct import alongside internal/abi and unsafe.
+    if _,err:=typedIRPrivateInitActualStockMetadata(profile,"internal/goarch","goarch");err!=nil{return err}
+    if _,err:=typedIRPrivateInitNonraceFacts(profile);err!=nil{return err}
+    for _,row:=range []struct{spec typedIRStockInventorySpec;imports []string}{
+        {typedIRStockInventorySpec{path:"internal/sync",name:"sync",selected:[]string{"hashtriemap.go","mutex.go","runtime.go"},sources:map[string]string{
+            "hashtriemap.go":"ac36cd5db5c5c659b17255056d88b25c132ed1550bc35c1437be70e0e7d537cc",
+            "mutex.go":"0535ca03e44cb62cf3e4a511b989ffd0f08ec899d864e2a817b77c4025bec48c",
+            "runtime.go":"e3445cf3a17f6b322cb3136e30a28eab7a70c0f37fac44ba5dc7912a19930a17",
+        }},[]string{"internal/abi","internal/goarch","internal/race","sync/atomic","unsafe"}},
+        {typedIRStockInventorySpec{path:"internal/synctest",name:"synctest",selected:[]string{"synctest.go"},sources:map[string]string{
+            "synctest.go":"3291fd3debb2430be3017c9a3cd783ad4d1a2791d8b4133b473a11a29e250449",
+        }},[]string{"internal/abi","unsafe"}},
+    }{
+        if _,err:=authenticateTypedIRStockInventory(profile,row.spec);err!=nil{return err}
+        dependency:=profile.packages[row.spec.path]
+        if len(dependency.ImportMap)!=0||!typedIRStockInventorySameSet(dependency.Imports,row.imports){
+            return fmt.Errorf("different actual selected sync dependency edges: %s",row.spec.path)
+        }
+    }
+    // Both the Go and independent compiled inventory must be the exact
+    // four canonical atomic files even when sync/atomic is not a direct
+    // source import. Its pinned assembly trampoline and selected source
+    // have no additional startup action (only a blank value assertion
+    // and a zero byte declaration). No other selected init can hide.
+    atomicSource,err:=authenticateTypedIRAtomicUint64Source(profile)
+    if err!=nil{return err}
+    atomicMeta,err:=typedIRPrivateInitActualStockMetadata(profile,"sync/atomic","atomic")
+    if err!=nil{return err}
+    atomicExpected:=[]string{"doc.go","doc_64.go","type.go","value.go"}
+    atomicCompiled,err:=typedIRStockInventoryNames(atomicSource.dir,profile.compiledGoFiles["sync/atomic"],true)
+    if err!=nil||!typedIRStockInventorySameSet(atomicMeta.GoFiles,atomicExpected)||!typedIRStockInventorySameSet(atomicCompiled,atomicExpected)||
+        len(atomicMeta.HFiles)!=0||len(atomicMeta.ImportMap)!=0||!typedIRStockInventorySameSet(atomicMeta.Imports,[]string{"unsafe"}){
+        return fmt.Errorf("different actual selected transitive sync/atomic startup inventory")
+    }
     for _,pin:=range []typedIRProcessExitSourcePin{
         {"runtime","runtime","sema.go","451de314f2db754e318c0ab7857ec3b808d604845e6306eed064a57b8b2cd52b",false},
         {"runtime","runtime","mgc.go","8ac2523177e5915edfaf4e122a903eceef08b5abd765f8d7ed96a8cc1ed3a504",false},
