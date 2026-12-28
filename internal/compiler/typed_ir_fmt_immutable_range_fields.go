@@ -256,7 +256,22 @@ func (d *typedIRFmtDomain) immutableRangeInterfaceField(v IRValueID,op IRInstr) 
     for _,block:=range f.Blocks[1:]{if all[block.ID]{for j,target:=range block.Term.Targets{if target==binding.block&&
         (block.ID!=rangeNext.block||j!=0){return refuse("range binding has a reachable non-step predecessor")}
     }}}
-    if reachable(f.Blocks[rangeInit.block].Term.Targets,0,0,0)[rangeInit.block]{return refuse("range initializer lies on a reachable cycle")}
+    done:=term.Targets[1]
+    // The actual ordinary range lowers init -> next, and allocates the
+    // next/body/done roles together before lowering nested body control.
+    initTerm:=f.Blocks[rangeInit.block].Term
+    if done==0||int(done)>=len(f.Blocks)||done==rangeInit.block||
+        binding.block!=rangeNext.block+1||done!=rangeNext.block+2||
+        initTerm.Kind!=IRJump||initTerm.Span!=loopSpan||len(initTerm.Inputs)!=0||
+        len(initTerm.Targets)!=1||initTerm.Targets[0]!=rangeNext.block{return refuse("different exact range init/step/body/exit control")}
+    // An inner continuation must not reset its live iterator. Unlike
+    // global cycle absence, this permits a new iterator after the exact
+    // checked inner exit and a proved enclosing counted-loop true edge.
+    if reachable(initTerm.Targets,0,0,done)[rangeInit.block]{return refuse("range initializer lies on a reachable cycle before the inner exit")}
+    if reachable(initTerm.Targets,0,0,0)[rangeInit.block]&&
+        !typedIRFmtRangeCountedOuterReentry(p,f,info,loop,rangeInit.block,rangeNext.block,binding.block,done,all){
+        return refuse("range initializer lies on an unproved enclosing cycle")
+    }
     if !all[binding.block]||withoutTrue[binding.block]||!all[load.block]||withoutBinding[load.block]||
         (load.block==binding.block&&load.row<=binding.row){return refuse("successful range binding does not dominate the field")}
     for _,at:=range physicalKeyUses{
@@ -360,4 +375,148 @@ func (d *typedIRFmtDomain) immutableRangeInterfaceField(v IRValueID,op IRInstr) 
         }
     }
     return nil
+}
+
+// Only the actual direct counted for body containing one selected range
+// is a new reentry authority. An inner backedge may never target init;
+// a checked outer iteration reaches it only from the actual outer true
+// branch after the independently sampled post and condition operations.
+func typedIRFmtRangeCountedOuterReentry(p *IRProgram,f *IRFunction,info *types.Info,loop *ast.RangeStmt,init,step,body,done IRBlockID,all map[IRBlockID]bool)bool{
+    if p==nil||f==nil||f.Body==nil||info==nil||loop==nil{return false}
+    var outer *ast.ForStmt
+    for _,stmt:=range f.Body.List{if x,ok:=stmt.(*ast.ForStmt);ok&&x.Body!=nil&&len(x.Body.List)==1&&x.Body.List[0]==loop{
+        if outer!=nil{return false};outer=x
+    }}
+    if outer==nil{return false}
+    initial,ok:=outer.Init.(*ast.AssignStmt)
+    cond,ok2:=ast.Unparen(outer.Cond).(*ast.BinaryExpr)
+    post,ok3:=outer.Post.(*ast.IncDecStmt)
+    if !ok||!ok2||!ok3||initial.Tok!=token.DEFINE||len(initial.Lhs)!=1||len(initial.Rhs)!=1||
+        (cond.Op!=token.LSS&&cond.Op!=token.LEQ)||post.Tok!=token.INC{return false}
+    declared,ok:=initial.Lhs[0].(*ast.Ident)
+    testID,ok2:=ast.Unparen(cond.X).(*ast.Ident)
+    postID,ok3:=ast.Unparen(post.X).(*ast.Ident)
+    if !ok||!ok2||!ok3{return false}
+    counter,ok:=info.Defs[declared].(*types.Var)
+    if !ok||!types.Identical(counter.Type(),types.Typ[types.Int])||info.Uses[testID]!=counter||info.Uses[postID]!=counter{return false}
+    // Each use of the counted source variable is the actual checked
+    // condition or post; this first route does not admit aliases.
+    for id,obj:=range info.Uses{if obj==counter&&id!=testID&&id!=postID{return false}}
+    initialValue,limitValue:=info.Types[initial.Rhs[0]].Value,info.Types[cond.Y].Value
+    if initialValue==nil||limitValue==nil||initialValue.Kind()!=constant.Int||limitValue.Kind()!=constant.Int{return false}
+    var slot IRSymbolID
+    for _,id:=range f.Locals{if id!=0&&int(id)<len(p.Symbols)&&p.Symbols[id].Object==counter{
+        if slot!=0||p.Symbols[id].Global||p.Symbols[id].External||p.Symbols[id].Package!=f.Package{return false};slot=id
+    }}
+    if slot==0{return false}
+    for _,group:=range [][]IRSymbolID{f.Params,f.Results,f.Captures,f.CapturedCells}{for _,id:=range group{
+        if id!=0&&int(id)<len(p.Symbols)&&p.Symbols[id].Object==counter{return false}
+    }}
+    s:=p.SpanNode(outer)
+    valid:=func(id IRBlockID)bool{return id!=0&&int(id)<len(f.Blocks)&&f.Blocks[id].ID==id&&all[id]}
+    jump:=func(id,to IRBlockID)bool{
+        if !valid(id)||!valid(to){return false};t:=f.Blocks[id].Term
+        return t.Kind==IRJump&&t.Span==s&&len(t.Inputs)==0&&len(t.Targets)==1&&t.Targets[0]==to
+    }
+    var header,outerDone IRBlockID
+    for _,b:=range f.Blocks[1:]{if b.Term.Kind==IRBranch&&b.Term.Span==s{
+        if header!=0||len(b.Term.Inputs)!=1||len(b.Term.Targets)!=2||b.Term.Targets[0]!=init{return false}
+        header,outerDone=b.ID,b.Term.Targets[1]
+    }}
+    if !valid(header)||!valid(outerDone)||!valid(init)||!valid(step)||!valid(body)||!valid(done)||
+        header==init||outerDone==init||header==outerDone{return false}
+    end:=f.Blocks[done].Term
+    if end.Kind!=IRJump||end.Span!=s||len(end.Targets)!=1||len(end.Inputs)!=0{return false}
+    outerPost:=end.Targets[0]
+    // These roles are the actual checked ordinary lowerer's four block
+    // allocations. Join their source branch/jumps independently too.
+    if !valid(outerPost)||init!=header+1||outerPost!=header+2||outerDone!=header+3||
+        !jump(outerPost,header)||done==outerPost||done==outerDone{return false}
+    roles:=map[IRBlockID]bool{}
+    for _,id:=range []IRBlockID{header,init,outerPost,outerDone,step,body,done}{if roles[id]{return false};roles[id]=true}
+    var outerEntry IRBlockID
+    for _,b:=range f.Blocks[1:]{if all[b.ID]{
+        for j,to:=range b.Term.Targets{
+            if to==init&&(b.ID!=header||j!=0){return false}
+            if to==header&&b.ID!=outerPost{
+                if outerEntry!=0||!jump(b.ID,header)||roles[b.ID]{return false};outerEntry=b.ID
+            }
+        }
+    }}
+    if !valid(outerEntry){return false}
+    defs:=typedIRFmtRangeDefs(f);if defs==nil{return false}
+    valueType:=func(id IRValueID,want types.Type)bool{
+        if id==0||int(id)>=len(f.Values){return false};t:=f.Values[id].Type
+        return t!=0&&int(t)<len(p.Types)&&p.Types[t].Go!=nil&&types.Identical(p.Types[t].Go,want)
+    }
+    whole:=func(id IRPlaceID)bool{
+        if id==0||int(id)>=len(f.Places){return false};x:=f.Places[id]
+        return x.ID==id&&x.Kind==IRPlaceSymbol&&x.Symbol==slot&&x.Type==p.Symbols[slot].Type&&x.Parent==0&&x.Base==0&&x.Index==0&&len(x.Field)==0
+    }
+    load:=func(id IRValueID,b IRBlockID,before int,span,placeSpan IRSpan)bool{
+        x:=defs[id];return x.block==b&&x.row<before&&x.op.Op==IRLoad&&x.op.Span==span&&
+            len(x.op.Results)==1&&x.op.Results[0]==id&&len(x.op.Inputs)==0&&len(x.op.Places)==1&&whole(x.op.Places[0])&&
+            f.Places[x.op.Places[0]].Span==placeSpan&&valueType(id,counter.Type())
+    }
+    constAt:=func(id IRValueID,b IRBlockID,before int,span IRSpan,want constant.Value)bool{
+        x:=defs[id];return x.block==b&&x.row<before&&x.op.Op==IRConst&&x.op.Span==span&&len(x.op.Results)==1&&x.op.Results[0]==id&&len(x.op.Inputs)==0&&len(x.op.Places)==0&&
+            x.op.Constant!=nil&&x.op.Constant.Kind()==want.Kind()&&constant.Compare(x.op.Constant,token.EQL,want)&&valueType(id,counter.Type())
+    }
+    pred:=f.Blocks[header].Term.Inputs[0];c:=defs[pred]
+    if c.block!=header||c.op.Op!=IRBinary||c.op.Span!=p.SpanNode(cond)||c.op.Token!=cond.Op||
+        len(c.op.Inputs)!=2||len(c.op.Results)!=1||c.op.Results[0]!=pred||!valueType(pred,types.Typ[types.Bool])||
+        !load(c.op.Inputs[0],header,c.row,p.SpanNode(testID),p.SpanNode(testID))||
+        !constAt(c.op.Inputs[1],header,c.row,p.SpanNode(ast.Unparen(cond.Y)),limitValue)||
+        defs[c.op.Inputs[0]].row>=defs[c.op.Inputs[1]].row{return false}
+    sourceOwner:=p.SourcePackage(f.Package)
+    if sourceOwner==nil{return false}
+    fresh,err:=typedIRLoopFresh(sourceOwner,outer);if err!=nil{return false}
+    initialStore,postStore:=typedIRFmtRangePoint{},typedIRFmtRangePoint{}
+    initialDecl,copyLoad,copyDecl,copyStore:=typedIRFmtRangePoint{},typedIRFmtRangePoint{},typedIRFmtRangePoint{},typedIRFmtRangePoint{}
+    condLoads,postLoads:=0,0
+    initialSpan,postSpan:=p.SpanNode(initial),p.SpanNode(post)
+    for _,b:=range f.Blocks[1:]{for j,op:=range b.Instrs{
+        pt:=typedIRFmtRangePoint{b.ID,j,op}
+        if op.Symbol==slot{
+            if op.Op!=IRDeclare||len(op.Inputs)!=0||len(op.Results)!=0||len(op.Places)!=0||op.Type!=p.Symbols[slot].Type{return false}
+            if b.ID==outerEntry&&op.Span==initialSpan&&initialDecl.block==0{initialDecl=pt
+            }else if fresh&&b.ID==outerPost&&op.Span==s&&copyDecl.block==0{copyDecl=pt
+            }else{return false}
+        }
+        for _,id:=range op.Places{
+            if typedIRFmtRangeRoot(f,id)!=slot{continue}
+            if len(op.Places)!=1||!whole(id){return false}
+            switch op.Op{
+            case IRLoad:
+                if len(op.Inputs)!=0||len(op.Results)!=1{return false}
+                if b.ID==header&&op.Span==p.SpanNode(testID)&&op.Results[0]==c.op.Inputs[0]{condLoads++
+                }else if b.ID==outerPost&&op.Span==postSpan{postLoads++
+                }else if fresh&&b.ID==outerPost&&op.Span==s&&copyLoad.block==0&&f.Places[id].Span==s{copyLoad=pt
+                }else{return false}
+            case IRStore:
+                if len(op.Inputs)!=1||len(op.Results)!=0{return false}
+                if b.ID==outerEntry&&op.Span==initialSpan&&initialStore.block==0{initialStore=pt
+                }else if b.ID==outerPost&&op.Span==postSpan&&postStore.block==0{postStore=pt
+                }else if fresh&&b.ID==outerPost&&op.Span==s&&copyStore.block==0&&f.Places[id].Span==s{copyStore=pt
+                }else{return false}
+            default:return false
+            }
+        }
+    }}
+    if initialStore.block==0||postStore.block==0||initialDecl.block==0||initialDecl.row>=initialStore.row||
+        condLoads!=1||postLoads!=1||
+        !constAt(initialStore.op.Inputs[0],outerEntry,initialStore.row,p.SpanNode(ast.Unparen(initial.Rhs[0])),initialValue){return false}
+    increment:=defs[postStore.op.Inputs[0]]
+    if fresh{
+        if copyLoad.block==0||copyDecl.block==0||copyStore.block==0||copyLoad.row>=copyDecl.row||copyDecl.row>=copyStore.row||
+            len(copyLoad.op.Results)!=1||copyStore.op.Inputs[0]!=copyLoad.op.Results[0]||
+            !valueType(copyLoad.op.Results[0],counter.Type())||len(increment.op.Inputs)!=2||
+            defs[increment.op.Inputs[0]].row<=copyStore.row{return false}
+    }else if copyLoad.block!=0||copyDecl.block!=0||copyStore.block!=0{return false}
+    if increment.block!=outerPost||increment.row>=postStore.row||increment.op.Op!=IRBinary||increment.op.Span!=postSpan||
+        increment.op.Token!=token.ADD||len(increment.op.Inputs)!=2||len(increment.op.Results)!=1||increment.op.Results[0]!=postStore.op.Inputs[0]||
+        !load(increment.op.Inputs[0],outerPost,increment.row,postSpan,p.SpanNode(postID))||
+        !constAt(increment.op.Inputs[1],outerPost,increment.row,postSpan,constant.MakeInt64(1))||
+        defs[increment.op.Inputs[0]].row>=defs[increment.op.Inputs[1]].row{return false}
+    return true
 }

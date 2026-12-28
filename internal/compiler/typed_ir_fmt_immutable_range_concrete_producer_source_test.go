@@ -161,3 +161,66 @@ func main(){for index,row:=range catalog{fmt.Printf("%d:%v|%v\n",index,row.A,row
     if e=verifyTypedIR(p);e!=nil{t.Fatal("restored original scalar initializer invalid",e)}
     if e=check();e!=nil{t.Fatal("restored exact scalar proof refused",e)}
 }
+
+// Fresh iterator initialization is legal after the inner range exits
+// and the independently checked outer counted loop advances. This
+// distinct actual command observes two complete iterations, not a
+// repeated first row due to a reset on the inner continuation.
+func TestTypedIRFmtRangeNestedCountedOuterActual(t *testing.T){
+    typedIRErrorsJoinRequireOrdinaryProfile(t,false)
+    const source=`package main
+import "fmt"
+type Row struct{ A,B any }
+var catalog=[]Row{{17,"oak"},{23,"elm"}}
+func main(){
+    for pass:=0; pass<2; pass++ {
+        for index,row:=range catalog {
+            fmt.Printf("%d:%v|%q\n",index,row.A,row.B)
+        }
+    }
+}
+`
+    p:=readableStraightActualSource(t,source)
+    q,stock,e:=typedIRErrorsJoinPrepareOrdinary(p)
+    if e!=nil||q==nil||stock==nil||!stock.matches(p,q){t.Fatal("actual checked nested ordinary range source",e)}
+    if e=verifyTypedIR(p);e!=nil{t.Fatal("actual nested typed IR",e)}
+    if e=emitTypedIR(p,q);e!=nil{t.Fatal("actual nested range source refused",e)}
+    f:=readableStraightActualFunction(t,p,"main")
+    var init,step,back IRBlockID
+    var field IRValueID
+    for _,b:=range f.Blocks[1:]{for _,op:=range b.Instrs{
+        switch op.Op{
+        case IRRangeInit:if init!=0{t.Fatal("different actual unique inner initialization")};init=b.ID
+        case IRRangeNext:if step!=0{t.Fatal("different actual unique inner step")};step=b.ID
+        case IRLoad:
+            if len(op.Places)==1&&len(op.Results)==1{
+                pl:=f.Places[op.Places[0]]
+                if pl.Kind==IRPlaceField&&len(pl.Field)==1&&pl.Field[0]==0{
+                    if field!=0{t.Fatal("duplicate actual selected inner field")}
+                    field=op.Results[0]
+                }
+            }
+        }
+    }}
+    if init==0||step==0||field==0{t.Fatal("missing actual nested range source coordinates")}
+    for _,b:=range f.Blocks[1:]{
+        if b.ID!=init&&b.Term.Kind==IRJump&&len(b.Term.Targets)==1&&b.Term.Targets[0]==step{
+            if back!=0{t.Fatal("different actual unique inner continuation")};back=b.ID
+        }
+    }
+    if back==0{t.Fatal("missing actual inner backedge")}
+    proof,e:=q.nativeFmtDomainCensus(f);if e!=nil{t.Fatal(e)}
+    proof.plan=&typedIRStdCallPlan{kind:typedIRStdPrintf}
+    check:=func()error{return proof.immutableRangeInterfaceField(field,proof.defs[field])}
+    if e=check();e!=nil{t.Fatal("actual verified outer-loop reentry refused",e)}
+    original:=f.Blocks[back].Term.Targets[0];f.Blocks[back].Term.Targets[0]=init
+    ordinary:=verifyTypedIR(p);changed:=check()
+    f.Blocks[back].Term.Targets[0]=original
+    if ordinary!=nil||changed==nil||!strings.Contains(changed.Error(),"initializer lies on a reachable cycle before the inner exit"){
+        t.Fatalf("different actual verifier-valid inner reset negative: ordinary=%v private=%v",ordinary,changed)
+    }
+    if e=verifyTypedIR(p);e!=nil{t.Fatal("actual restored nested source IR",e)}
+    if e=check();e!=nil{t.Fatal("restored actual outer reentry proof",e)}
+    const expected="0:17|\"oak\"\n1:23|\"elm\"\n0:17|\"oak\"\n1:23|\"elm\"\n"
+    typedIRNumericProductionParityExactStreams(t,"example.test/recursive-range-counted-outer",source,expected,"")
+}
