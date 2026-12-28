@@ -139,6 +139,11 @@ func typedIRImportOnlyKnownProviders(p *IRProgram,q *typedIRInterfacePlanner) ([
     // two newly retained testing-only proof fields must be actually
     // inert, not silently classified as additional provider authority.
     if q.testingShort!=nil||len(q.deferredTesting)!=0{return nil,fmt.Errorf("actual testing provider is outside dependency capsule scope")}
+    // Ordinary pointer formatting is explicitly outside the capsule.
+    // Recognize its three planner fields only when all remain inert.
+    if q.fmtPlainPointerScanned||q.fmtPlainPointerOrdinary||len(q.fmtPlainPointerRoots)!=0{
+        return nil,fmt.Errorf("actual ordinary pointer formatting proof is outside dependency capsule scope")
+    }
     var out []typedIRImportOnlyProviderOwner
     add:=func(role string,owner any){
         if typedIRImportOnlyPointer(owner){out=append(out,typedIRImportOnlyProviderOwner{role,owner})}
@@ -192,7 +197,7 @@ func typedIRImportOnlyKnownProviders(p *IRProgram,q *typedIRInterfacePlanner) ([
         "standardUses":true,"boxed":true,"demanded":true,"methodSymbols":true,"nativeStringReader":true,
         "nativeStringReaderError":true,"nativeStringReaderMethods":true,"nativeNumError":true,
         "nativeNumErrorMethods":true,"stock":true,"nativeReturned":true,"nativeReturnBuilding":true,"directFamilies":true,"familyBindings":true,"fmtPieces":true,
-        "errorfWraps":true,"fmtNestedMethods":true,"fmtNestedRoots":true,"deferredFmt":true,
+        "errorfWraps":true,"fmtNestedMethods":true,"fmtNestedRoots":true,"fmtPlainPointerScanned":true,"fmtPlainPointerOrdinary":true,"fmtPlainPointerRoots":true,"deferredFmt":true,
         "testingShort":true,"deferredTesting":true,"guardedResourceWrap":true}
     interfaceType:=reflect.TypeOf(*q)
     if interfaceType.NumField()!=len(knownInterface){return nil,fmt.Errorf("unclassified completed interface provider component")}

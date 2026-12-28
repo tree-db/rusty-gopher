@@ -105,16 +105,22 @@ func typedIRPlainPanicFmtLeaf(p *IRProgram, q *typedIRInterfacePlanner, source, 
 				if !ok { return false }
 				values, err := proof.packedValues(i.Inputs[1])
 				if err != nil { return false }
+				defaultInts := map[int]bool{}
 				for _, piece := range pieces {
 					if piece.index < 0 { continue }
-					if piece.index >= len(values) || piece.spec.verb != 'd' ||
+					if piece.index >= len(values) || (piece.spec.verb != 'd' && piece.spec.verb != 'v') ||
 						piece.spec.flags != 0 || piece.spec.width != -1 || piece.spec.precision != -1 {
 						return false
 					}
+					// The existing ordinary default integer renderer is
+					// callback-free for the exact predeclared int. Do
+					// not extend the old wider decimal-integer domain
+					// to default formatting of other dynamic types.
+					if piece.spec.verb == 'v' { defaultInts[piece.index] = true }
 				}
 				// Check every actual packed operand, including extras:
 				// Go can format extra arguments in its diagnostic suffix.
-				for _, value := range values {
+				for index, value := range values {
 					box, ok := proof.defs[value]
 					if !ok || box.Op != IRBox || len(box.Inputs) != 1 || len(box.Results) != 1 ||
 						box.Results[0] != value { return false }
@@ -122,6 +128,7 @@ func typedIRPlainPanicFmtLeaf(p *IRProgram, q *typedIRInterfacePlanner, source, 
 					if err != nil || t == nil { return false }
 					basic, ok := types.Unalias(t).(*types.Basic)
 					if !ok || basic.Info()&types.IsInteger == 0 || basic.Info()&types.IsUntyped != 0 { return false }
+					if defaultInts[index] && !types.Identical(t, types.Typ[types.Int]) { return false }
 					target, err := irInterfaceValueType(p, f, value)
 					if err != nil { return false }
 					checked, err := q.Box(t, target)

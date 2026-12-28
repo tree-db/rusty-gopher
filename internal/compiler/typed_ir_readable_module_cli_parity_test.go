@@ -49,7 +49,22 @@ type typedIRReadableNamingParityFixture struct{
  aliases map[string]string
  packages map[string]string
  expectedStderr string
+ expectedExit int // ordinary success (zero default) or canonical fatal (2)
+ retainedNative *typedIRReadableRetainedNativeObservation
  verifySources func(*testing.T,func(string,string)[]byte,string,string)
+}
+
+// An independently reviewed, exact earlier native outcome. The original
+// native program is not executed by this retained-native continuation.
+// No native binary or separately archived transcript digest is claimed.
+type typedIRReadableRetainedNativeObservation struct {
+ jobID uint64
+ head string
+ sourcePath,sourceSHA256 string
+ status int
+ stdout,stderr string
+ canonicalChannel bool
+ canonicalStockFmt bool
 }
 
 func typedIRReadableNamingFixtureSource(t *testing.T,fixture typedIRReadableNamingParityFixture)map[string]string{
@@ -189,6 +204,7 @@ func sequence(yield func(int)bool){
 
 func typedIRReadableNamingCurrentCLIParity(t *testing.T,fixture typedIRReadableNamingParityFixture){
  t.Helper()
+ if fixture.expectedExit!=0&&fixture.expectedExit!=2{t.Fatal("different ordinary runtime exit contract")}
  if (fixture.layout!="readable-modules"&&fixture.layout!="readable")||fixture.verifySources==nil||len(fixture.aliases)==0||
   (fixture.sourceLoader==nil&&(len(fixture.source)<2||len(fixture.packages)!=len(fixture.source)-1))||
   (fixture.sourceLoader!=nil&&(fixture.source!=nil||len(fixture.packages)==0)){
@@ -359,13 +375,35 @@ func typedIRReadableNamingCurrentCLIParity(t *testing.T,fixture typedIRReadableN
   for n:=range oldNames{if oldNames[n][1]!=newNames[n][1]{t.Fatal("different actual unqualified ABI",row.Go)}}
  }
  fixture.verifySources(t,readFile,plain,readable)
- run("actual new native Go build",input,goEnv,0,120*time.Second,goBin,"build","-buildvcs=false","-trimpath","-mod=readonly","-o",native,".")
- if info,err:=os.Lstat(native);err!=nil||!info.Mode().IsRegular(){t.Fatal("missing actual freshly linked native")}
  runEnv:=[]string{"PATH="+runtimePath,"HOME="+empty,"TMPDIR="+isolatedTmp,"LC_ALL=C","GOTRACEBACK=none"}
- if entries,err:=os.ReadDir(runtimePath);err!=nil||len(entries)!=0{t.Fatal("runtime executable path is not empty")}
- if entries,err:=os.ReadDir(empty);err!=nil||len(entries)!=0{t.Fatal("native run cwd not empty")}
- nativeOut,nativeErr:=run("fresh native Go command",empty,runEnv,0,10*time.Second,native)
- if len(nativeOut)!=0||string(nativeErr)!=fixture.expectedStderr{t.Fatalf("unexpected exact native streams %q %q",nativeOut,nativeErr)}
+ checkRunIsolation:=func(){
+  t.Helper()
+  if entries,err:=os.ReadDir(runtimePath);err!=nil||len(entries)!=0{t.Fatal("runtime executable path is not empty")}
+  if entries,err:=os.ReadDir(empty);err!=nil||len(entries)!=0{t.Fatal("native run cwd not empty")}
+ }
+ var nativeOut,nativeErr []byte
+ if retained:=fixture.retainedNative;retained!=nil{
+  // The previous actual first-party test reached its generated-crate
+  // roster check only after its native status and both streams passed.
+  // Match the independent reviewed source and exact outcome, but do not
+  // pretend the native binary or transcript file was retained.
+  checkRunIsolation()
+  inputRaw,ok:=source[retained.sourcePath]
+  if !ok||len(source)!=2||retained.jobID==0||
+   !regexp.MustCompile("^[0-9a-f]{40}$").MatchString(retained.head)||
+   fmt.Sprintf("%x",sha256.Sum256([]byte(inputRaw)))!=retained.sourceSHA256||
+   retained.status!=0||retained.stdout!=""||retained.stderr!=fixture.expectedStderr||
+   retained.canonicalChannel==retained.canonicalStockFmt{t.Fatal("different exact retained native source/outcome scope")}
+  nativeOut,nativeErr=[]byte(retained.stdout),[]byte(retained.stderr)
+  if _,err:=os.Lstat(native);!os.IsNotExist(err){t.Fatal("retained continuation unexpectedly built a native command")}
+  t.Logf("retained independently reviewed native outcome: job=%d head=%s source=%s SHA256=%s status=%d stdout=%q stderr=%q; no native executable/transcript file custody, no native replay",retained.jobID,retained.head,retained.sourcePath,retained.sourceSHA256,retained.status,nativeOut,nativeErr)
+ }else{
+  run("actual new native Go build",input,goEnv,0,120*time.Second,goBin,"build","-buildvcs=false","-trimpath","-mod=readonly","-o",native,".")
+  if info,err:=os.Lstat(native);err!=nil||!info.Mode().IsRegular(){t.Fatal("missing actual freshly linked native")}
+  checkRunIsolation()
+  nativeOut,nativeErr=run("fresh native Go command",empty,runEnv,fixture.expectedExit,10*time.Second,native)
+  if len(nativeOut)!=0||string(nativeErr)!=fixture.expectedStderr{t.Fatalf("unexpected exact native streams %q %q",nativeOut,nativeErr)}
+ }
  for _,crate:=range []string{plain,readable}{
   // Inspect the entire physical generated crate before Cargo sees it.
   // Only this root manifest is admitted; build scripts, nested manifests,
@@ -409,6 +447,77 @@ func typedIRReadableNamingCurrentCLIParity(t *testing.T,fixture typedIRReadableN
    t.Helper()
    if expected[path]{t.Fatal("duplicate independent expected generated file",path)}
    expected[path]=true
+  }
+  if retained:=fixture.retainedNative;retained!=nil&&retained.canonicalChannel{
+   // This one explicit channel source qualification adds exactly the
+   // real canonical runtime; neither arbitrary extras nor a missing or
+   // counterfeit runtime become a new roster allowance.
+   addExpected("src/go_channel.rs")
+   if !bytes.Equal(readFile(crate,"src/go_channel.rs"),[]byte(genericTypedChannelRuntime))||
+    bytes.Count(readFile(crate,"src/main.rs"),[]byte("mod go_channel;\n"))!=1{
+    t.Fatal("different actual canonical emitted channel runtime")
+   }
+  }
+  if retained:=fixture.retainedNative;retained!=nil&&retained.canonicalStockFmt{
+   // This exact stock formatter command adds the independently
+   // selected iter private startup and no-work receipts, never
+   // arbitrary generated extras. Compare canonical checked asset
+   // emission against both physically generated CLI layouts.
+   assets:=func()map[string][]byte{
+    // This test is sequential. Match the exact production CLI's
+    // environment rather than the ambient Go test process profile;
+    // restore all variables even on an independent source failure.
+    original:=os.Environ()
+    apply:=func(env []string){
+     os.Clearenv()
+     for _,entry:=range env{
+      name,value,ok:=strings.Cut(entry,"=")
+      if !ok||os.Setenv(name,value)!=nil{t.Fatal("cannot apply exact retained stock qualification environment",name)}
+     }
+    }
+    defer apply(original)
+    apply(goEnv)
+    checked,err:=loadTypedIR(input,".","omit")
+    if err!=nil||checked==nil||checked.Compiler==nil{t.Fatal("actual retained stock fmt source graph",err)}
+    checked.Compiler.typedIRReadableLocals=crate==readable
+    checked.Compiler.typedIRReadableModules=crate==readable
+    planner,stock,err:=typedIRErrorsJoinPrepareOrdinary(checked)
+    if err!=nil||planner==nil||stock==nil||!stock.matches(checked,planner)||stock.iterStartup==nil{t.Fatal("actual retained stock fmt prepared startup",err)}
+    if err=emitTypedIR(checked,planner);err!=nil{t.Fatal("actual retained stock fmt canonical asset emission",err)}
+    return checked.Compiler.files
+   }()
+   // The actual checked formatter's stock private iter initializer
+   // is selected; this source has no separate no-work import edge
+   // receipt. Its independently prepared absence and the physical
+   // census must agree, never silently admit an optional extra.
+   const absentNoop="go2rust-stock-noop-init.json"
+   if _,exists:=assets[absentNoop];exists{t.Fatal("unexpected independently prepared stock no-work receipt")}
+   if _,exists:=before[absentNoop];exists{t.Fatal("unexpected actual stock no-work receipt")}
+   for _,asset:=range []string{"src/go_iter_startup.rs","go2rust-stock-iter-init.json"}{
+    addExpected(asset)
+    want,got:=assets[asset],readFile(crate,asset)
+    if len(want)==0||!bytes.Equal(got,want){
+     // Diagnostic only: retain strict complete-byte equality and
+     // identify the first actual JSON field/byte difference, rather
+     // than normalize or silently admit a distinct stock receipt.
+     field:="raw"
+     x,y:=want,got
+     var expectedFields,actualFields map[string]json.RawMessage
+     if json.Unmarshal(want,&expectedFields)==nil&&json.Unmarshal(got,&actualFields)==nil{
+      for _,key:=range []string{"schema","go_version","goos","goarch","effective_goflags","packages","direct_import_edges"}{
+       if !bytes.Equal(expectedFields[key],actualFields[key]){field,x,y=key,expectedFields[key],actualFields[key];break}
+      }
+     }
+     at:=0;for at<len(x)&&at<len(y)&&x[at]==y[at]{at++}
+     left:=at-48;if left<0{left=0}
+     endX,endY:=at+96,at+96;if endX>len(x){endX=len(x)};if endY>len(y){endY=len(y)}
+     t.Fatalf("different actual retained canonical stock startup asset %s field=%s byte=%d expected_len=%d actual_len=%d expected=%q actual=%q",asset,field,at,len(x),len(y),x[left:endX],y[left:endY])
+    }
+   }
+   rootBytes:=readFile(crate,"src/main.rs")
+   if bytes.Count(rootBytes,[]byte("mod go_iter_startup;\n"))!=1||bytes.Count(rootBytes,[]byte("crate::go_iter_startup::initialize();\n"))!=1{
+    t.Fatal("different actual retained canonical stock startup module/call")
+   }
   }
   for _,row:=range manifest.Files{addExpected(row.Rust)}
   wrappers:=legacyWrappers
@@ -494,9 +603,33 @@ func typedIRReadableNamingCurrentCLIParity(t *testing.T,fixture typedIRReadableN
     ok,err:=typedIRBitsDepInfoHasMain(dep,crate,binary,filepath.Join(crate,filepath.FromSlash(path)))
     if err!=nil||!ok{t.Fatalf("missing exact linked generated prerequisite %s: %v",path,err)}
    }
+   if fixture.retainedNative!=nil{
+    dependencies,err:=typedIRBitsDepInfoSelectedPrerequisites(dep,crate,binary)
+    if err!=nil{t.Fatal("different retained generated command dep-info",err)}
+    exact:=map[string]bool{}
+    for path:=range expected{
+     if strings.HasPrefix(path,"src/")&&strings.HasSuffix(path,".rs"){
+      exact[filepath.Join(crate,filepath.FromSlash(path))]=true
+     }
+    }
+    for _,path:=range dependencies{
+     if !exact[path]{t.Fatal("unexpected or duplicate retained generated command prerequisite",path)}
+     if info,err:=os.Lstat(path);err!=nil||!info.Mode().IsRegular(){t.Fatal("nonphysical retained generated command source",path)}
+     if actual,err:=filepath.EvalSymlinks(path);err!=nil||actual!=path{t.Fatal("different retained generated source owner",path)}
+     delete(exact,path)
+    }
+    if len(exact)!=0{t.Fatal("omitted exact retained generated source dependencies",exact)}
+    runtimeAsset:="src/go_channel.rs"
+    if fixture.retainedNative.canonicalStockFmt{runtimeAsset="src/go_iter_startup.rs"}
+    t.Logf("retained native continuation fresh layout=%s profile=%s exact physical generated Rust prerequisite count=%d; canonical runtime %s SHA256=%x; counterpart SHA256=%x",filepath.Base(crate),profile,len(dependencies),runtimeAsset,sha256.Sum256(readFile(crate,runtimeAsset)),sha256.Sum256(readFile(crate,"src/go/"+strings.TrimSuffix(fixture.retainedNative.sourcePath,".go")+".rs")))
+   }
    if entries,err:=os.ReadDir(empty);err!=nil||len(entries)!=0{t.Fatal("Rust run cwd not empty")}
-   stdout,stderr:=run("actual generated command "+profile,empty,runEnv,0,10*time.Second,binary)
+   stdout,stderr:=run("actual generated command "+profile,empty,runEnv,fixture.expectedExit,10*time.Second,binary)
    if !bytes.Equal(stdout,nativeOut)||!bytes.Equal(stderr,nativeErr){t.Fatalf("different current native/generated stream %s: %q %q",profile,stdout,stderr)}
+   if fixture.retainedNative!=nil{
+    if _,err:=os.Lstat(native);!os.IsNotExist(err){t.Fatal("unexpected native executable in retained continuation")}
+    t.Logf("actual fresh Go-free Rust layout=%s profile=%s status=0 stdout=%q stderr=%q matched retained native outcome; no native replay",filepath.Base(crate),profile,stdout,stderr)
+   }
    recheckGenerated()
    checkInput()
   }
