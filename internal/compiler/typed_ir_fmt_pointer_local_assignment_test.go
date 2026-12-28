@@ -2,6 +2,7 @@ package compiler
 
 import (
     "go/ast"
+    "go/constant"
     "go/types"
     "strings"
     "testing"
@@ -169,6 +170,8 @@ func main(){
  other:=&Duo[string,int]{First:spare,Last:9}
  _=other
  first="reassigned"
+ latest:="latest"
+ first=latest
  p:=&Duo[string,int]{First:first,Last:7}
  fmt.Println(p)
 }
@@ -273,6 +276,23 @@ func main(){
         }
     }
     if selectedBlock==nil||lastStoreRow<0||fieldRow<=lastStoreRow{t.Fatal("missing actual reassignment before pointer literal")}
+    // Retarget the actual final assignment to an earlier sampled
+    // same-typed local, keeping Store source span/order and target
+    // slot unchanged. Ordinary SSA permits the copy; source RHS
+    // identity and its exact producer must independently refuse it.
+    lastStore:=&selectedBlock.Instrs[lastStoreRow]
+    stored:=lastStore.Inputs[0]
+    reject("same-type alternate prior reassignment RHS",func(){lastStore.Inputs[0]=spareValue},func(){lastStore.Inputs[0]=stored})
+    var rhsConstant *IRInstr
+    for j:=range selectedBlock.Instrs{
+        op:=&selectedBlock.Instrs[j]
+        if op.Op==IRConst&&op.Constant!=nil&&op.Constant.Kind()==constant.String&&constant.StringVal(op.Constant)=="reassigned"{
+            if rhsConstant!=nil{t.Fatal("duplicate exact checked literal assignment")};rhsConstant=op
+        }
+    }
+    if rhsConstant==nil{t.Fatal("missing actual literal assignment producer")}
+    originalConstant:=rhsConstant.Constant
+    reject("same-type checked reassignment literal changed",func(){rhsConstant.Constant=constant.MakeString("substituted")},func(){rhsConstant.Constant=originalConstant})
     originalRows:=append([]IRInstr(nil),selectedBlock.Instrs...)
     moved:=append([]IRInstr(nil),originalRows...)
     copy(moved[lastStoreRow+1:fieldRow+1],moved[lastStoreRow:fieldRow])
@@ -281,7 +301,7 @@ func main(){
     if e=emitTypedIR(p,q);e!=nil{t.Fatal("actual generic nonempty local pointer source emission",e)}
     typedIRNumericProductionParityExactSourceFirst(t,"example.test/nonempty-generic-local-pointer",func(*testing.T)string{return source},"duo\n","spare\n")
     for _,adjacent:=range []string{
-        strings.Replace(source," first=\"reassigned\""," alias:=&first; *alias=\"reassigned\"",1),
+        strings.Replace(source," first=latest"," alias:=&first; *alias=latest",1),
         strings.Replace(strings.Replace(source,"func main(){","var first string\nfunc main(){",1)," first,spare:=\"first\",\"spare\""," first=\"first\"; spare:=\"spare\"",1),
     }{
         fresh:=readableStraightActualSource(t,adjacent)

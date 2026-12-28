@@ -169,7 +169,18 @@ func(d *typedIRFmtDomain) checkedPointerLocalAssignment(value IRValueID,slot IRS
     // observes. Rejoin each source assignment and its precise relative
     // position in the same actual block. No address/capture/global
     // authority (including calls that could mutate such storage).
+    // The assignment census also authenticates each direct checked
+    // scalar RHS. A same-type earlier sample cannot replace a later
+    // source assignment. The mutually recursive proof is finite,
+    // refuses cycles and gives no new computed-expression authority.
+    var checkedField func(IRValueID,sourceField,point,int)(int,bool)
+    activeVariables:=map[*types.Var]bool{}
+    remainingVariableChecks:=256
     checkedVariableChronology:=func(variable *types.Var,actualSlot IRSymbolID,sample point,sampleSpan IRSpan)bool{
+        if activeVariables[variable]||len(activeVariables)>=16||remainingVariableChecks<=0{return false}
+        remainingVariableChecks--
+        activeVariables[variable]=true
+        defer delete(activeVariables,variable)
         if variable==nil||variable.Pkg()!=owner.Type||variable.Parent()==owner.Type.Scope()||
             !d.locals[actualSlot]||d.escaped[actualSlot]||f.Receiver==actualSlot{return false}
         locals:=0
@@ -183,7 +194,7 @@ func(d *typedIRFmtDomain) checkedPointerLocalAssignment(value IRValueID,slot IRS
             }
         }
         if locals!=1{return false}
-        type write struct{stmt,lhs IRSpan;define bool}
+        type write struct{stmt,lhs IRSpan;define bool;rhs ast.Expr}
         var writes []write
         ids:=map[IRSpan]bool{}
         bad:=false;definitions:=0
@@ -209,7 +220,7 @@ func(d *typedIRFmtDomain) checkedPointerLocalAssignment(value IRValueID,slot IRS
             case *ast.ValueSpec:
                 for _,id:=range x.Names{if info.Defs[id]==variable{bad=true;return false}}
             case *ast.AssignStmt:
-                for _,left:=range x.Lhs{
+                for position,left:=range x.Lhs{
                     id:=identOf(left);if id==nil{continue}
                     if len(x.Lhs)!=len(x.Rhs)||x.Tok!=token.DEFINE&&x.Tok!=token.ASSIGN{bad=true;return false}
                     define:=info.Defs[id]==variable
@@ -222,7 +233,23 @@ func(d *typedIRFmtDomain) checkedPointerLocalAssignment(value IRValueID,slot IRS
                         lhs.Start<stmt.Start||lhs.End>stmt.End||lhs.End<=lhs.Start||
                         (len(writes)>0&&writes[len(writes)-1].stmt.End>stmt.Start){bad=true;return false}
                     if !(stmt.End<=sampleSpan.Start||stmt.Start>=sampleSpan.End){bad=true;return false}
-                    writes=append(writes,write{stmt,lhs,define})
+                    rhs:=x.Rhs[position]
+                    tv,ok:=info.Types[ast.Unparen(rhs)]
+                    if !ok||tv.Type==nil||!scalar(variable.Type())||
+                        (!types.Identical(tv.Type,variable.Type())&&(tv.Value==nil||!types.AssignableTo(tv.Type,variable.Type()))){bad=true;return false}
+                    switch expr:=ast.Unparen(rhs).(type){
+                    case *ast.BasicLit:
+                        if tv.Value==nil{bad=true;return false}
+                    case *ast.Ident:
+                        if tv.Value!=nil{
+                            if _,ok:=info.Uses[expr].(*types.Const);!ok{bad=true;return false}
+                        }else{
+                            sourceVar,ok:=info.Uses[expr].(*types.Var)
+                            if !ok||sourceVar==variable||!types.Identical(sourceVar.Type(),variable.Type()){bad=true;return false}
+                        }
+                    default:bad=true;return false
+                    }
+                    writes=append(writes,write{stmt,lhs,define,rhs})
                 }
             }
             return true
@@ -269,6 +296,7 @@ func(d *typedIRFmtDomain) checkedPointerLocalAssignment(value IRValueID,slot IRS
                         f.Values[op.Inputs[0]].Type!=sym.Type||
                         j<=lastWrite||declaration<0||j<=declaration||
                         (j<sample.row)!=(writes[i-1].stmt.End<=sampleSpan.Start){return false}
+                    if _,ok:=checkedField(op.Inputs[0],sourceField{expr:writes[i-1].rhs,typ:variable.Type()},point{block.ID,j},lastWrite);!ok{return false}
                     seen[i-1]=true;previousSource=i;lastWrite=j
                 default:return false
                 }
@@ -278,7 +306,7 @@ func(d *typedIRFmtDomain) checkedPointerLocalAssignment(value IRValueID,slot IRS
         for _,yes:=range seen{if !yes{return false}}
         return true
     }
-    checkedField:=func(id IRValueID,w sourceField,before point,last int)(int,bool){
+    checkedField=func(id IRValueID,w sourceField,before point,last int)(int,bool){
         fail:=func()(int,bool){return 0,false}
         if id==0||int(id)>=len(f.Values)||d.uses[id]!=1{return fail()}
         pt:=actualDefs[id]
