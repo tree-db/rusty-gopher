@@ -246,6 +246,7 @@ type typedIRStringIndexProvider struct{
     source *typedIRStringIndexSource
     owners map[*types.Package]bool
     sites []*typedIRCheckedExternalFunctionSite
+    references []*typedIRCheckedExternalFunctionReferenceSite
     unrooted map[*ast.Ident]*ast.CallExpr
     checkedUses map[*ast.Ident]bool
     preparedFunctions,preparedInstances int
@@ -305,6 +306,19 @@ func(s *typedIRStringIndexProvider) checkedSite(f *IRFunction,block IRBlockID,in
         }
     }
     return site,nil
+}
+
+// A function value is a distinct checked physical/source occurrence.
+// The initial callable provider admits only the canonical Index leaf;
+// Cut and SplitN still require their exact direct invocation receipts.
+func(s *typedIRStringIndexProvider) checkedReference(f *IRFunction,block IRBlockID,index int)(*typedIRCheckedExternalFunctionReferenceSite,error){
+    if s==nil||f==nil||block==0||int(block)>=len(f.Blocks)||index<0||index>=len(f.Blocks[block].Instrs){return nil,fmt.Errorf("missing actual strings reference site")}
+    physical:=f.Blocks[block].Instrs[index]
+    origin,_:=s.symbol(physical.Symbol).(*types.Func)
+    if !s.indexActive||origin!=s.origin||!typedIRStringIndexSignature(origin){
+        return nil,irUnsupported(physical.Span,"unproved actual selected strings function reference")
+    }
+    return typedIRCheckedDirectDependencyFunctionReference(s.bindings,f,block,index,origin)
 }
 
 // A checked use outside the expanded instance graph is not a generated
@@ -465,6 +479,28 @@ func(s *typedIRStringIndexProvider) sealSourceUses()error{
         if use==nil||actual.source.Info.Uses[use]!=actual.origin||!s.allowedOrigin(actual.origin){return fmt.Errorf("different actual final strings.Index/Cut source use")}
         actualUses[use]=true
     }
+    type refKey struct{caller *IRFunction;block IRBlockID;index int}
+    refRoster:=map[refKey]bool{}
+    for _,site:=range s.references{
+        if site==nil||site.caller==nil{return fmt.Errorf("missing final strings.Index function reference")}
+        key:=refKey{site.caller,site.block,site.index}
+        if refRoster[key]{return fmt.Errorf("duplicate final strings.Index function reference")}
+        actual,err:=s.checkedReference(site.caller,site.block,site.index)
+        if err!=nil{return err}
+        if !site.same(actual)||actual.source.Info.Uses[actual.use]!=s.origin{return fmt.Errorf("changed actual final strings.Index function reference")}
+        actualUses[actual.use]=true
+        refRoster[key]=true
+    }
+    for _,f:=range s.program.Functions{
+        if f==nil{return fmt.Errorf("missing final strings reference frame")}
+        for _,block:=range f.Blocks[1:]{for j,op:=range block.Instrs{
+            if op.Op!=IRFuncRef{continue}
+            obj:=s.symbol(op.Symbol)
+            if obj!=nil&&obj.Pkg()==s.origin.Pkg()&&!refRoster[refKey{f,block.ID,j}]{
+                return fmt.Errorf("unproved additional actual strings function reference")
+            }
+        }}
+    }
     if !reflect.DeepEqual(s.checkedUses,actualUses){return fmt.Errorf("different complete actual final strings.Index physical use census")}
     if err:=s.checkSourceUses(actualUses,s.unrooted,nil);err!=nil{return err}
     if !reflect.DeepEqual(s.unrooted,s.unrootedDirectUses()){return fmt.Errorf("changed actual unrooted strings.Index source use")}
@@ -476,7 +512,7 @@ func prepareTypedIRStringIndexProvider(q *typedIRInterfacePlanner,b *typedIRInst
     p:=q.program
     var indexOrigin,cutOrigin,splitNOrigin *types.Func
     // Do not change the existing Reader-only provider or empty import
-    // treatment. Activate only on actual physical canonical Index or Cut.
+    // treatment. Activate only on actual physical canonical operations (including Index value references).
     for _,f:=range p.Functions{for _,block:=range f.Blocks[1:]{for _,op:=range block.Instrs{
         if op.Symbol==0||int(op.Symbol)>=len(p.Symbols){continue}
         fn,_:=p.Symbols[op.Symbol].Object.(*types.Func)
@@ -520,6 +556,17 @@ func prepareTypedIRStringIndexProvider(q *typedIRInterfacePlanner,b *typedIRInst
             if obj==nil||obj.Pkg()!=actual{continue}
             fn,_:=obj.(*types.Func)
             if !s.allowedOrigin(fn){return nil,irUnsupported(op.Span,"unproved mixed strings stock operation")}
+            if op.Op==IRFuncRef{
+                site,err:=s.checkedReference(f,block.ID,j)
+                if err!=nil{return nil,err}
+                if site.use==nil||site.source.Info.Uses[site.use]!=s.origin||site.origin!=fn{
+                    return nil,irUnsupported(op.Span,"different actual strings.Index checked function value use")
+                }
+                checkedUses[site.use]=true
+                s.references=append(s.references,site)
+                s.owners[site.source.Type]=true
+                continue
+            }
             site,err:=s.checkedSite(f,block.ID,j)
             if err!=nil{return nil,err}
             var use *ast.Ident
@@ -572,7 +619,7 @@ func prepareTypedIRStringIndexProvider(q *typedIRInterfacePlanner,b *typedIRInst
     // materialized and passed the ordinary physical tuple/operand proof.
     if err:=s.checkSourceUsesFor(checkedUses,s.unrooted,deferred,pendingCut);err!=nil{return nil,err}
     if !discovery{if err:=s.sealSourceUses();err!=nil{return nil,err}}
-    if len(s.sites)==0{return nil,fmt.Errorf("no actual direct strings.Index sites")}
+    if len(s.sites)+len(s.references)==0{return nil,fmt.Errorf("no actual selected strings operation sites")}
     return s,nil
 }
 
@@ -592,9 +639,49 @@ func(s *typedIRStringIndexProvider) revalidate()error{
     return nil
 }
 
+func typedIRStringIndexExpression(hay,needle string)string{
+    return fmt.Sprintf("{ let __rg_hay = &(%s); let __rg_needle = &(%s); %s }",hay,needle,typedIRStringIndexRawScan)
+}
+
+func(s *typedIRStringIndexProvider) referenceInstruction(e irRustEmitter,i IRInstr)(string,bool,error){
+    var found *typedIRCheckedExternalFunctionReferenceSite
+    for _,site:=range s.references{
+        if site==nil{return "",true,fmt.Errorf("missing actual strings.Index function reference")}
+        if site.caller==e.fn&&reflect.DeepEqual(site.instruction,i){
+            if found!=nil{return "",true,fmt.Errorf("duplicate actual strings.Index function reference site")}
+            found=site
+        }
+    }
+    if found==nil||!s.owns(found.source.Type,s.origin.Pkg()){
+        return "",true,irUnsupported(i.Span,"missing prepared strings.Index function reference")
+    }
+    actual,err:=s.checkedReference(found.caller,found.block,found.index)
+    if err!=nil{return "",true,err}
+    if !found.same(actual){return "",true,irUnsupported(i.Span,"changed actual strings.Index function reference")}
+    t,ok,err:=e.callableSignature(found.typ)
+    if err!=nil{return "",true,err}
+    if !ok||len(t.Params)!=2||len(t.Results)!=1||t.Variadic{return "",true,irUnsupported(i.Span,"different actual strings.Index callable ABI")}
+    for _,id:=range t.Params{
+        raw,err:=e.rustType(id);if err!=nil{return "",true,err}
+        if raw!="Vec<u8>"{return "",true,irUnsupported(i.Span,"different raw Go string callable carrier")}
+    }
+    raw,err:=e.rustType(t.Results[0]);if err!=nil{return "",true,err}
+    if raw!="i64"{return "",true,irUnsupported(i.Span,"different Go int callable result carrier")}
+    args,pattern,err:=e.callableClosureArgs(t)
+    if err!=nil{return "",true,err}
+    if len(args)!=2{return "",true,irUnsupported(i.Span,"different strings.Index callable argument roster")}
+    // No captured value, receiver, manual body, or provider-specific
+    // invocation ABI. The ordinary callable receives both raw Go
+    // strings at invocation and uses the same checked Index scan.
+    expr:=typedIRStringIndexExpression(args[0],args[1])
+    out,err:=e.callableAssign(i,"crate::go_callable::Func::direct(|"+pattern+"| "+expr+")")
+    return out,true,err
+}
+
 func(s *typedIRStringIndexProvider) instruction(e irRustEmitter,i IRInstr)(string,bool,error){
     if !s.matchesSymbol(i.Symbol){return "",false,nil}
     if s.program!=e.p||e.fn==nil{return "",true,fmt.Errorf("different actual strings.Index provider graph")}
+    if i.Op==IRFuncRef{return s.referenceInstruction(e,i)}
     var found *typedIRCheckedExternalFunctionSite
     for _,site:=range s.sites{
         if site.caller==e.fn&&reflect.DeepEqual(site.instruction,i){if found!=nil{return "",true,fmt.Errorf("duplicate actual strings.Index site")};found=site}
@@ -618,7 +705,7 @@ func(s *typedIRStringIndexProvider) instruction(e irRustEmitter,i IRInstr)(strin
     // Values were already evaluated by Go lowering. Borrow immutable
     // byte strings, guard lengths before subtraction and search left
     // to right. No UTF-8, allocation, locale, or private CPU behavior.
-    expr:=fmt.Sprintf("{ let __rg_hay = &(%s); let __rg_needle = &(%s); %s }",e.value(i.Inputs[0]),e.value(i.Inputs[1]),typedIRStringIndexRawScan)
+    expr:=typedIRStringIndexExpression(e.value(i.Inputs[0]),e.value(i.Inputs[1]))
     if len(i.Results)==0{return "let _ = "+expr+";\n",true,nil}
     return e.value(i.Results[0])+" = "+expr+";\n",true,nil
 }

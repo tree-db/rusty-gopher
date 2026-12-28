@@ -417,7 +417,10 @@ func typedIRRecoverIndexSitesWithInit(p *IRProgram,q *typedIRInterfacePlanner,co
   }
  }
  if !imported{return nil,provider==nil}
- if provider==nil||len(provider.sites)==0{return nil,false}
+ // Retained Index callables use the separate ordinary callable
+ // descriptor. The existing Index-only recovery roster owns only
+ // actual direct invocations, not stock references or indirect effects.
+ if provider==nil||len(provider.sites)==0||len(provider.references)!=0{return nil,false}
  roster:=map[typedIRRecoverSite]*typedIRCheckedExternalFunctionSite{}
  for _,site:=range provider.sites{
   // This recovery transaction owns the canonical Index contract only.
