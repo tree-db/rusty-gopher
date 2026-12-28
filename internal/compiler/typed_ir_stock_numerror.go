@@ -97,7 +97,7 @@ type typedIRNumErrorOwner struct {
     fields [3]*types.Var
     parse,errorMethod,unwrapMethod *types.Func
     itoa *types.Func // exact ordinary direct decimal operation only
-    atoi,parseInt *types.Func // exact ordinary signed parse operations only
+    atoi,parseInt,parseBool *types.Func // exact ordinary scalar parse operations only
     signedParseFiles *typedIRRecursiveMethodFileIndex
     signedParseFrames map[*IRFunction]*typedIRSignedParseFrame
     formatInt,formatUint *types.Func // exact ordinary direct radix formatting only
@@ -693,7 +693,7 @@ func(e irRustEmitter) numErrorInstruction(i IRInstr)(string,bool,error){
     boxed,err:=e.interfaceBoxExpression(o.box,"native_num_error");if err!=nil{return "",true,err}
     f:=func(i int)string{return irInterfaceField(i,o.fields[i])}
     key:=irStdMethod(o.errorKey)
-    // The pure numeric kernel returns the actual numeric result even on an error.
+    // The pure scalar kernel returns the actual scalar result even on an error.
     // Every category below creates the real fresh exported pointer
     // and ordinary dynamic error box; no fake bool/text error.
     parseName,parseExpr:="",""
@@ -704,6 +704,9 @@ func(e irRustEmitter) numErrorInstruction(i IRInstr)(string,bool,error){
     case typedIRSignedParseInt:
         parseName="ParseInt"
         parseExpr=fmt.Sprintf("crate::go_parse_uint_core::parse_int(&input,%s,%s)",e.value(i.Inputs[1]),e.value(i.Inputs[2]))
+    case typedIRStockScalarParseBool:
+        parseName="ParseBool"
+        parseExpr="crate::go_parse_uint_core::parse_bool(&input)"
     default:
         parseName="ParseUint"
         parseExpr=fmt.Sprintf("crate::go_parse_uint_core::parse_uint(&input,%s,%s)",e.value(i.Inputs[1]),e.value(i.Inputs[2]))
