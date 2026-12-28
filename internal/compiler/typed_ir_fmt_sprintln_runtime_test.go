@@ -775,3 +775,168 @@ func main(){
     if err=emitTypedIR(p,q);err!=nil{t.Fatal("actual descendant/live aggregate source emission",err)}
     typedIRNumericProductionParityExactSourceFirst(t,"example.test/direct-sprintln-descendant-live-effects",func(*testing.T)string{return source},"","field true\nmap true\npointer true\nnested true\nescaped true\nlhs true\n")
 }
+
+func TestTypedIRDirectSprintlnStorageResetAndAllDestinations(t *testing.T){
+    typedIRErrorsJoinRequireOrdinaryProfile(t,false)
+    const source = `package main
+import "fmt"
+func main(){
+    reset:=4
+    a:=fmt.Sprintln(reset)
+    x,y:=1,1
+    x,y=2,3
+    b:=fmt.Sprintln(y)
+    println("reset",a=="4\n")
+    println("multi",b=="3\n"&&x==2)
+}
+`
+    p:=readableStraightActualSource(t,source)
+    q,stock,err:=typedIRErrorsJoinPrepareOrdinary(p)
+    if err!=nil||q==nil||stock==nil||!stock.matches(p,q)||verifyTypedIR(p)!=nil{t.Fatal("actual reset/all-destination formatter source",err)}
+    f:=readableStraightActualFunction(t,p,"main")
+    type observation struct{block *IRBlock;call IRInstr;sample int;slot IRSymbolID}
+    obs:=map[string]observation{}
+    for bi:=range f.Blocks[1:]{
+        b:=&f.Blocks[bi+1]
+        def:=func(id IRValueID)int{for j,op:=range b.Instrs{for _,v:=range op.Results{if v==id{return j}}};return -1}
+        for _,op:=range b.Instrs{
+            if op.Op!=IRCall{continue}
+            plan,e:=q.standardInterfaceCall(op.Symbol);if e!=nil{t.Fatal(e)}
+            if plan==nil||plan.kind!=typedIRStdSprintln{continue}
+            if len(op.Inputs)!=1{t.Fatal("different actual reset private pack")}
+            pr:=def(op.Inputs[0]);if pr<0||len(b.Instrs[pr].Inputs)!=1{t.Fatal("different actual reset pack")}
+            br:=def(b.Instrs[pr].Inputs[0]);if br<0||len(b.Instrs[br].Inputs)!=1{t.Fatal("different actual reset box")}
+            sr:=def(b.Instrs[br].Inputs[0]);if sr<0||b.Instrs[sr].Op!=IRLoad||len(b.Instrs[sr].Places)!=1{t.Fatal("different actual reset sample")}
+            place:=f.Places[b.Instrs[sr].Places[0]]
+            if place.Kind!=IRPlaceSymbol||place.Symbol==0{t.Fatal("different canonical reset sample slot")}
+            name:=p.Symbols[place.Symbol].Name
+            if (name!="reset"&&name!="y")||obs[name].block!=nil{t.Fatal("different sampled reset/assignment roster",name)}
+            obs[name]=observation{b,op,sr,place.Symbol}
+        }
+    }
+    if len(obs)!=2{t.Fatal("missing exact reset and multi-destination samples")}
+    check:=func(row observation)error{plan,e:=q.standardInterfaceCall(row.call.Symbol);if e!=nil{return e};return q.proveNativeFmtDomain(f,row.call,plan)}
+    refuse:=func(label string,row observation,copied []IRInstr){
+        t.Helper();original:=row.block.Instrs
+        if check(row)!=nil{t.Fatal("actual reset/assignment receipt refused",label)}
+        row.block.Instrs=copied;ordinary,e:=verifyTypedIR(p),check(row)
+        row.block.Instrs=original
+        if ordinary!=nil||e==nil||verifyTypedIR(p)!=nil||check(row)!=nil{t.Fatal(label,ordinary,e)}
+    }
+    reset:=obs["reset"];original:=reset.block.Instrs
+    declaration,initial:=-1,-1
+    for j,op:=range original[:reset.sample]{
+        if op.Op==IRDeclare&&op.Symbol==reset.slot{
+            if declaration>=0{t.Fatal("duplicate exact actual reset declaration")};declaration=j
+        }
+        if op.Op==IRStore&&len(op.Places)==1&&f.Places[op.Places[0]].Symbol==reset.slot{
+            if initial>=0{t.Fatal("duplicate exact actual reset initializer")};initial=j
+        }
+    }
+    if declaration<0||initial<=declaration||original[declaration].Span!=original[initial].Span{t.Fatal("different exact checked declaration/reset initializer chronology")}
+    // Each moved reset remains an ordinary verifier-valid storage write.
+    // The IRZero forms exercise emitter-supported symbol and place
+    // storage resets, not the separate value-only SSA Zero.
+    for _,mode:=range []string{"declare","symbol-zero","place-zero"}{
+        copied:=append([]IRInstr(nil),original...)
+        moved:=copied[declaration]
+        if mode!="declare"{moved.Op=IRZero}
+        if mode=="place-zero"{moved.Symbol=0;moved.Places=append([]IRPlaceID(nil),original[initial].Places...)}
+        copy(copied[declaration:initial],copied[declaration+1:initial+1]);copied[initial]=moved
+        refuse("ordinary-valid copied storage reset after same-span initializer "+mode,reset,copied)
+    }
+    multi:=obs["y"];original=multi.block.Instrs
+    second:=-1
+    for j,op:=range original[:multi.sample]{
+        if op.Op==IRStore&&len(op.Places)==1&&f.Places[op.Places[0]].Symbol==multi.slot{second=j}
+    }
+    if second<=0{t.Fatal("missing exact latest ordinary multi-assignment second store")}
+    first:=second-1;next:=original[second];prior:=original[first]
+    if prior.Op!=IRStore||len(prior.Places)!=1||next.Span!=prior.Span||
+        f.Places[prior.Places[0]].Symbol==0||p.Symbols[f.Places[prior.Places[0]].Symbol].Name!="x"{t.Fatal("different ordinary adjacent first destination store")}
+    combined:=original[first]
+    combined.Places=append(append([]IRPlaceID(nil),combined.Places...),next.Places...)
+    combined.Inputs=append(append([]IRValueID(nil),combined.Inputs...),next.Inputs...)
+    grouped:=append([]IRInstr(nil),original[:first]...)
+    grouped=append(grouped,combined);grouped=append(grouped,original[second+1:]...)
+    if len(grouped)!=len(original)-1{t.Fatal("different exact grouped store physical roster")}
+    multi.block.Instrs=grouped;ordinary,e:=verifyTypedIR(p),check(multi);multi.block.Instrs=original
+    if ordinary!=nil||e!=nil||verifyTypedIR(p)!=nil||check(multi)!=nil{t.Fatal("unchanged-order ordinary-valid grouped Store control",ordinary,e)}
+    copied:=append([]IRInstr(nil),grouped...)
+    sample:=multi.sample-1
+    copy(copied[first:sample],copied[first+1:sample+1]);copied[sample]=combined
+    refuse("ordinary-valid copied grouped Store after sampled second destination",multi,copied)
+    if err=emitTypedIR(p,q);err!=nil{t.Fatal("actual reset/all-destination formatter emission",err)}
+    typedIRNumericProductionParityExactSourceFirst(t,"example.test/direct-sprintln-storage-reset-and-all-destinations",func(*testing.T)string{return source},"","reset true\nmulti true\n")
+}
+
+func TestTypedIRDirectSprintlnRecognizedCommunicationAndRangeEffects(t *testing.T){
+    typedIRErrorsJoinRequireOrdinaryProfile(t,false)
+    for _,row:=range []struct{name,source,expected string;effect IROp}{
+        {"channel",`package main
+import "fmt"
+var touched int
+func next()int{touched++;return touched}
+func main(){
+    ch:=make(chan int,1)
+    ch<-7
+    <-ch
+    text:=fmt.Sprintln(next())
+    println("channel",text=="1\n"&&touched==1)
+}
+`,"channel true\n",IRChanRecv},
+        {"range",`package main
+import "fmt"
+var state int
+func seq(yield func(int)bool){state=9;yield(1)}
+func main(){
+    state=2
+    for range seq{}
+    text:=fmt.Sprintln(state)
+    println("range",text=="9\n"&&state==9)
+}
+`,"range true\n",IRRangeFuncCall},
+    }{
+        t.Run(row.name,func(t *testing.T){
+            p:=readableStraightActualSource(t,row.source)
+            q,stock,err:=typedIRErrorsJoinPrepareOrdinary(p)
+            if err!=nil||q==nil||stock==nil||!stock.matches(p,q)||verifyTypedIR(p)!=nil{t.Fatal("actual communication/range formatter source",err)}
+            f:=readableStraightActualFunction(t,p,"main")
+            var block *IRBlock;var call IRInstr;sample,effect:=-1,-1
+            for bi:=range f.Blocks[1:]{
+                b:=&f.Blocks[bi+1]
+                def:=func(id IRValueID)int{for j,op:=range b.Instrs{for _,v:=range op.Results{if v==id{return j}}};return -1}
+                for _,op:=range b.Instrs{
+                    if op.Op!=IRCall{continue}
+                    plan,e:=q.standardInterfaceCall(op.Symbol);if e!=nil{t.Fatal(e)}
+                    if plan==nil||plan.kind!=typedIRStdSprintln{continue}
+                    if block!=nil||len(op.Inputs)!=1{t.Fatal("different single communication/range formatter pack")}
+                    pr:=def(op.Inputs[0]);if pr<0||len(b.Instrs[pr].Inputs)!=1{t.Fatal("different actual pack")}
+                    br:=def(b.Instrs[pr].Inputs[0]);if br<0||len(b.Instrs[br].Inputs)!=1{t.Fatal("different actual box")}
+                    sr:=def(b.Instrs[br].Inputs[0]);if sr<0{t.Fatal("missing actual communication/range argument sample")}
+                    sampled:=b.Instrs[sr]
+                    if row.effect==IRChanRecv{
+                        if sampled.Op!=IRCall||sampled.Symbol==0||p.Symbols[sampled.Symbol].Name!="next"||len(sampled.Inputs)!=0{t.Fatal("different independent nested sampled call")}
+                    }else{
+                        if sampled.Op!=IRLoad||len(sampled.Places)!=1{t.Fatal("different global range sample")}
+                        pl:=f.Places[sampled.Places[0]]
+                        if pl.Symbol==0||!p.Symbols[pl.Symbol].Global||p.Symbols[pl.Symbol].Name!="state"{t.Fatal("different actual global sample slot")}
+                    }
+                    block,call,sample=b,op,sr
+                    for k,other:=range b.Instrs{
+                        if other.Op==row.effect{if effect>=0{t.Fatal("duplicate actual independent effect")};effect=k}
+                    }
+                }
+            }
+            if block==nil||effect<0||sample<=effect{t.Fatal("missing exact disjoint same-block effect and sample")}
+            check:=func()error{plan,e:=q.standardInterfaceCall(call.Symbol);if e!=nil{return e};return q.proveNativeFmtDomain(f,call,plan)}
+            if e:=check();e!=nil{t.Fatal("actual communication/range formatter receipt",e)}
+            original:=block.Instrs;copied:=append([]IRInstr(nil),original...)
+            copy(copied[effect+1:sample+1],copied[effect:sample]);copied[effect]=original[sample]
+            block.Instrs=copied;ordinary,e:=verifyTypedIR(p),check();block.Instrs=original
+            if ordinary!=nil||e==nil||verifyTypedIR(p)!=nil||check()!=nil{t.Fatal("ordinary-valid copied sample moved before independent effect",ordinary,e)}
+            if err=emitTypedIR(p,q);err!=nil{t.Fatal("actual communication/range formatter emission",err)}
+            typedIRNumericProductionParityExactSourceFirst(t,"example.test/direct-sprintln-"+row.name+"-effect",func(*testing.T)string{return row.source},"",row.expected)
+        })
+    }
+}

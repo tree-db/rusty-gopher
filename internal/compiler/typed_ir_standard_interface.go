@@ -751,18 +751,45 @@ func(d *typedIRFmtDomain) directSprintlnPack(call IRInstr,source *ast.CallExpr)e
     // ordinary CFG/IR verifier remains responsible for those cases.
     sourceEffects:=map[IRSpan]bool{}
     sourceAssignments:=map[IRSpan]*ast.AssignStmt{}
+    sourceDeclarations:=map[IRSpan]bool{}
+    sourceSends:=map[IRSpan]bool{}
+    sourceReceives:=map[IRSpan]bool{}
+    sourceSelects:=map[IRSpan]bool{}
+    sourceSelectCases:=map[IRSpan]bool{}
+    sourceRanges:=map[IRSpan]bool{}
     if f.Body!=nil{ast.Inspect(f.Body,func(n ast.Node)bool{
         if n==nil{return false}
         if _,nested:=n.(*ast.FuncLit);nested{return false}
         switch n.(type){
-        case *ast.CallExpr,*ast.AssignStmt,*ast.ValueSpec,*ast.IncDecStmt,*ast.DeferStmt,*ast.GoStmt:
-            span:=p.SpanNode(n)
-            if span.File==f.File&&span.End>span.Start{
-                sourceEffects[span]=true
-                if assign,ok:=n.(*ast.AssignStmt);ok&&(assign.Tok==token.ASSIGN||assign.Tok==token.DEFINE){
-                    sourceAssignments[span]=assign
-                }
+        case *ast.CallExpr,*ast.IncDecStmt,*ast.DeferStmt,*ast.GoStmt,*ast.AssignStmt,*ast.ValueSpec,
+            *ast.SendStmt,*ast.UnaryExpr,*ast.SelectStmt,*ast.CommClause,*ast.RangeStmt:
+        default:return true
+        }
+        span:=p.SpanNode(n)
+        if span.File!=f.File||span.End<=span.Start{return true}
+        switch x:=n.(type){
+        case *ast.CallExpr,*ast.IncDecStmt,*ast.DeferStmt,*ast.GoStmt:
+            sourceEffects[span]=true
+        case *ast.AssignStmt:
+            sourceEffects[span]=true
+            if x.Tok==token.ASSIGN||x.Tok==token.DEFINE{sourceAssignments[span]=x}
+            if x.Tok==token.DEFINE{sourceDeclarations[span]=true}
+        case *ast.ValueSpec:
+            sourceEffects[span]=true;sourceDeclarations[span]=true
+        case *ast.SendStmt:
+            sourceEffects[span]=true;sourceSends[span]=true
+        case *ast.UnaryExpr:
+            if x.Op==token.ARROW{sourceEffects[span]=true;sourceReceives[span]=true}
+        case *ast.SelectStmt:
+            sourceEffects[span]=true;sourceSelects[span]=true
+        case *ast.CommClause:
+            if x.Comm!=nil{
+                sourceEffects[span]=true;sourceSelectCases[span]=true
+                if _,send:=x.Comm.(*ast.SendStmt);send{sourceSends[span]=true}
             }
+        case *ast.RangeStmt:
+            sourceEffects[span]=true;sourceRanges[span]=true
+            if x.Tok==token.DEFINE{sourceDeclarations[span]=true}
         }
         return true
     })}
@@ -814,6 +841,14 @@ func(d *typedIRFmtDomain) directSprintlnPack(call IRInstr,source *ast.CallExpr)e
         case IRCall,IRCallInterface,IRStore,IRDelete,IRClear,IRCopy,IRAppend,IRDefer,
             IRGo,IRGoMethod,IRGoClosure,IRGoIndirect:
             return true
+        case IRDeclare,IRZero:
+            // Value-only zero is an SSA producer, not a write.
+            return other.Symbol!=0||len(other.Places)!=0
+        case IRChanSend:return sourceSends[other.Span]
+        case IRChanRecv:return sourceReceives[other.Span]||sourceRanges[other.Span]
+        case IRSelectReady:return sourceSelectCases[other.Span]
+        case IRSelectCommit,IRSelectChoose,IRSelectDeadlock:return sourceSelects[other.Span]
+        case IRRangeFuncCall:return sourceRanges[other.Span]
         }
         return false
     }
@@ -863,15 +898,41 @@ func(d *typedIRFmtDomain) directSprintlnPack(call IRInstr,source *ast.CallExpr)e
             }
         }
     }
+    // The ordinary emitter writes every IRStore destination and
+    // resets storage for symbol/place-targeted Declare or Zero. A
+    // value-only Zero never writes the sampled slot.
+    writesSlot:=func(op IRInstr,slot IRSymbolID)bool{
+        switch op.Op{
+        case IRStore:
+            for _,place:=range op.Places{if valueSlotRoot(place)==slot{return true}}
+        case IRDeclare,IRZero:
+            if len(op.Places)!=0{
+                for _,place:=range op.Places{if valueSlotRoot(place)==slot{return true}}
+            }else if op.Symbol==slot{return true}
+        }
+        return false
+    }
     slotLoadOrder:=func(id IRValueID,op IRInstr)bool{
         if len(op.Places)!=1||op.Places[0]==0||int(op.Places[0])>=len(f.Places){return false}
         slot:=f.Places[op.Places[0]].Symbol
         if slot==0||int(slot)>=len(p.Symbols){return false}
+        at:=defs[id]
+        if at.block==0||int(at.block)>=len(f.Blocks){return false}
+        // The declaration reset and its initializer can have the
+        // identical checked assignment/value-spec/range span. Verify
+        // their internal order independently of source-disjoint spans.
+        instructions:=f.Blocks[at.block].Instrs
+        for j,reset:=range instructions{
+            if j>=at.row||!sourceDeclarations[reset.Span]||
+                (reset.Op!=IRDeclare&&reset.Op!=IRZero)||!writesSlot(reset,slot){continue}
+            for _,prior:=range instructions[:j]{
+                if prior.Op==IRStore&&prior.Span==reset.Span&&writesSlot(prior,slot){return false}
+            }
+        }
         shared:=p.Symbols[slot].Global||d.escaped[slot]||orderEscaped[slot]
-        return sourceOrder(defs[id],op.Span,func(other IRInstr)bool{
+        return sourceOrder(at,op.Span,func(other IRInstr)bool{
             if shared&&sourceEffectBarrier(other){return true}
-            if other.Op!=IRStore||len(other.Places)!=1||other.Places[0]==0||int(other.Places[0])>=len(f.Places){return false}
-            return valueSlotRoot(other.Places[0])==slot
+            return writesSlot(other,slot)
         })
     }
     nestedCallOrder:=func(at point,op IRInstr)bool{
