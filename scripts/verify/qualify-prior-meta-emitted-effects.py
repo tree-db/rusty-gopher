@@ -187,7 +187,7 @@ def verify_metadata_emitted_effects(ir,rows,fragment,source_leaf):
     # expected direct producer must precede the exact direct return,
     # both in its own checked arm; no alternative overwrite or sample.
     for value,(b,sample,text) in samples.items():
-        assignment=re.compile(r"\bt_%d\s*(?:<<|>>|[+\-*/%&|^])?=(?!=)"%value)
+        assignment=re.compile(r"\bt_"+str(value)+r"\s*(?:<<|>>|[+\-*/%&|^])?=(?!=)")
         selected=[]
         for block,lines in arms.items():
             for line,direct in lines:
@@ -207,11 +207,85 @@ def verify_metadata_emitted_effects(ir,rows,fragment,source_leaf):
     return {"cache_stores":len(rows),"ordinary_cut_calls":len(ir["calls"]),"bound_method_captures":sum(bool(x.get("method_value")) for x in ir["calls"]),
             "independent_error_reads":len(ir["error_reads"]),"nonreturn_cfg_authority":False}
 
+def unique_metadata_rows(ir):
+    # Check before any keyed lookup in either retained report.
+    specs=(("instruction_rows",lambda r:(r["block"],r["index"])),
+           ("place_rows",lambda r:r["id"]),("value_rows",lambda r:r["id"]),("fields",lambda r:r["place"]))
+    for table,key in specs:
+        entries=ir[table];seen=set()
+        for row in entries:
+            ident=key(row)
+            need(ident not in seen,"duplicate retained "+table+" identity")
+            seen.add(ident)
+    return True
+
+def verify_metadata_row_controls(ir):
+    unique_metadata_rows(ir)
+    for table,field,value in (("instruction_rows","op","different-copied-op"),
+                               ("place_rows","kind","different-copied-place"),
+                               ("value_rows","type","different-copied-value"),
+                               ("fields","name","different-copied-field")):
+        copied=copy.deepcopy(ir);row=copy.deepcopy(copied[table][0]);need(row[field]!=value,"missing conflicting copied row")
+        row[field]=value;copied[table].insert(0,row)
+        try:unique_metadata_rows(copied)
+        except ValueError as e:need(str(e)=="duplicate retained "+table+" identity","copied duplicate declined at unrelated boundary")
+        else:raise ValueError("copied duplicate retained "+table+" authority")
+    return True
+
+def checked_structural_receipt(archive,roster):
+    # Same immutable structural artifact and exact qualification as the
+    # pinned earlier helper, with a unique-row census before its maps.
+    data=old.read_archive(archive,old.STRUCTURAL_ARTIFACT)
+    result=json.loads(data["RESULT.json"]);diag=json.loads(data["diagnostics.json"])
+    need(sha(data["RESULT.json"])==old.STRUCTURAL_RESULT_SHA and sha(data["diagnostics.json"])==old.STRUCTURAL_DIAGNOSTICS_SHA and
+        result["diagnostics_sha256"]==old.STRUCTURAL_DIAGNOSTICS_SHA and
+        result["outcome"]=="original_node_prefix_meta_private_root_ir_checked" and result["local_status"]=="local_ir_checked" and
+        result["native_original_executed"] is False and result["rust_application_built_or_executed"] is False,
+        "different previously qualified structural metadata witness")
+    old.checked_report_streams(data,result,"structural")
+    ir=diag["archive_source_admission"]["diagnostic_checked_source"]["focused_source_calls"]["root_cut_local_ir"]
+    need(ir["root"]==old.ROOT and ir["status"]=="local_ir_checked" and not ir.get("fragment"),"different actual structural-only original root")
+    verify_metadata_row_controls(ir)
+    rows=old.verify_cache_store_receipt(ir,roster);old.verify_copied_cache_controls(ir,roster,rows)
+    return rows
+
+def verify_exact_fragment_writes(ir,rows,fragment):
+    unique_metadata_rows(ir)
+    ops={(o["block"],o["index"]):o for o in ir["instruction_rows"]}
+    fields={f["place"]:f for f in ir["fields"]}
+    expected={(r["block"],r["instruction"]):r for r in rows}
+    need(len(expected)==len(rows)==len(fragment["writes"])==16,"different exact fragment write roster")
+    seen=set()
+    for write in fragment["writes"]:
+        key=(write["block"],write["instruction"])
+        need(key in expected and key not in seen,"different unique exact fragment write coordinate")
+        seen.add(key);row=expected[key];op=ops[key];f=write["field"]
+        need(f==fields[row["place"]] and f["place"]==row["place"] and f["name"]==row["field"] and f["ordinal"]==row["ordinal"] and
+             write["value"]==row["value"] and write["source_span"]==op["span"] and
+             [write["source_span"]["go_start"],write["source_span"]["go_end"]]==row["assignment"] and
+             op["op"]=="store" and op["places"]==[row["place"]] and op["inputs"]==[row["value"]],
+             "different exact fragment write source and physical field/value")
+    need(seen==set(expected),"different complete exact fragment write coordinate coverage")
+    return True
+
+def verify_copied_fragment_writes(ir,rows,fragment):
+    need(verify_exact_fragment_writes(ir,rows,fragment),"different actual fragment write authority")
+    duplicated=copy.deepcopy(fragment);duplicated["writes"][1]=copy.deepcopy(duplicated["writes"][0])
+    omitted=copy.deepcopy(fragment);omitted["writes"].pop()
+    changed=copy.deepcopy(fragment);changed["writes"][0]["value"]+=1
+    for candidate,reason in ((duplicated,"different unique exact fragment write coordinate"),
+                             (omitted,"different exact fragment write roster"),
+                             (changed,"different exact fragment write source and physical field/value")):
+        try:verify_exact_fragment_writes(ir,rows,candidate)
+        except ValueError as e:need(str(e)==reason,"copied write declined at unrelated boundary")
+        else:raise ValueError("copied write receipt retained authority")
+    need(verify_exact_fragment_writes(ir,rows,fragment),"different restored exact fragment writes")
+
 def verify_retained(archive,structural,source_paths):
     source={k:Path(p).read_bytes() for k,p in source_paths.items()}
     need(set(source)==set(EXPECTED_FILES) and all(tuple(pin(v))==EXPECTED_FILES[k] for k,v in source.items()),"different exact public original source bytes")
     roster=old.source_assignment_roster(Path(source_paths["internal/node/leaf.go"]))
-    prior,structural_rows=old.structural_receipt(structural,roster)
+    structural_rows=checked_structural_receipt(structural,roster)
     data=old.read_archive(archive,old.ARTIFACT);result=json.loads(data["RESULT.json"])
     need(sha(data["RESULT.json"])==old.RESULT_SHA and sha(data["diagnostics.json"])==old.DIAGNOSTICS_SHA and
         result["outcome"]=="probe_integrity_or_operation_failure" and result["first_reason"]=="different exact original Node projected record roster" and
@@ -230,7 +304,9 @@ def verify_retained(archive,structural,source_paths):
     for key,digest in (("rust_fragment","rust_sha256"),("rust_types","rust_types_sha256"),("cut_trait_rust","cut_trait_sha256")):
         need(0<len(fragment[key].encode())<=128<<10 and sha(fragment[key].encode())==fragment[digest],"different exact retained emitted source digest")
     records=verify_complete_records(fragment,source)
+    verify_metadata_row_controls(ir)
     rows=old.verify_cache_store_receipt(ir,roster);old.verify_copied_cache_controls(ir,roster,rows)
+    verify_copied_fragment_writes(ir,rows,fragment)
     need(rows==structural_rows,"different exact structural and emitted physical cache store custody")
     # Exact checked original immediate cut declarations and caller hand
     # primitive boundary. These are public source bytes, not native output.
@@ -288,7 +364,7 @@ def verify_retained(archive,structural,source_paths):
         else:raise ValueError("copied return control retained emitted authority")
     need(verify_metadata_emitted_effects(ir,rows,fragment,source["internal/node/leaf.go"])==effects,"different restored actual emitted effects")
     print("RG_META_RETAINED_EFFECT_QUALIFICATION "+json.dumps({"source_files":{k:pin(v) for k,v in source.items()},
-       "records":records,"artifact":old.ARTIFACT,"effects":effects,"copied_recomputed_effect_controls":4,"copied_recomputed_return_controls":4,
+       "records":records,"artifact":old.ARTIFACT,"effects":effects,"copied_recomputed_effect_controls":4,"copied_recomputed_return_controls":4,"exact_fragment_writes":16,"copied_duplicate_rows_refused_each_report":4,"copied_fragment_write_controls":3,
        "rust_symbol":fragment["rust_symbol"],"rust_pin":pin(original.encode()),"types_pin":pin(fragment["rust_types"].encode()),
        "trait_pin":pin(fragment["cut_trait_rust"].encode()),"runtime_assets":fragment["runtime_assets"],"cuts":fragment["cuts"],
        "error_read_cuts":fragment["error_read_cuts"],"old_nonreturn_cfg_not_serialized":True,"compiler_native_rust_executed":False},sort_keys=True))
