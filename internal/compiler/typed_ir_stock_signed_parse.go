@@ -85,10 +85,10 @@ func(o *typedIRNumErrorOwner) signedParseFrame(f *IRFunction)*typedIRSignedParse
 // values, actual types and producer chronology. For a dynamic scalar,
 // additionally bind the checked source storage slot or direct generated
 // call identity; a same-type copied load/call cannot retain authority.
-func(o *typedIRNumErrorOwner) signedParseDynamicArgument(f *IRFunction,frame *typedIRSignedParseFrame,at typedIRFormatFloatPoint,expr ast.Expr,v IRValueID,want types.Type,depth int,budget *int)bool{
+func(o *typedIRNumErrorOwner) signedParseDynamicArgument(f *IRFunction,frame *typedIRSignedParseFrame,at,sample typedIRFormatFloatPoint,expr ast.Expr,v IRValueID,want types.Type,depth int,budget,last *int)bool{
     // Each recursive proof must consume bounded source/physical nodes,
     // and each producer is strictly earlier in the same checked block.
-    if budget==nil||*budget<=0||depth>32||want==nil{return false}
+    if budget==nil||last==nil||*budget<=0||depth>32||want==nil{return false}
     // Nested producers remain an ordinary scalar argument profile;
     // no aggregate, interface or address-bearing operand is admitted here.
     scalar,ok:=types.Unalias(want).Underlying().(*types.Basic)
@@ -100,9 +100,20 @@ func(o *typedIRNumErrorOwner) signedParseDynamicArgument(f *IRFunction,frame *ty
     expr=ast.Unparen(expr)
     tv,ok:=source.Info.Types[expr]
     if !ok||tv.Type==nil{return false}
-    if tv.Value!=nil{return true} // independently checked exact by formatFloatArgument
     op,point,ok:=frame.arguments.producer(f,v,at)
-    if !ok||len(op.Results)!=1||op.Results[0]!=v||op.Span!=p.SpanNode(expr){return false}
+    if !ok||len(op.Results)!=1||op.Results[0]!=v||sample.block!=point.block||sample.row>point.row{return false}
+    // The same cursor crosses every outer and nested source sibling
+    // subtree. The stock lowerer may emit a checked pure contextual
+    // conversion of an untyped constant after sampling other siblings.
+    // Its type, source, producer order and enclosing consumer were
+    // rejoined above; evaluation chronology uses the original sample.
+    commit:=func(first,final int)bool{
+        if first<=*last||final<first{return false}
+        *last=final
+        return true
+    }
+    if tv.Value!=nil{return commit(sample.row,sample.row)} // pure contextual conversion may be delayed
+    if sample!=point||op.Span!=p.SpanNode(expr){return false}
     switch x:=expr.(type){
     case *ast.Ident:
         obj,ok:=source.Info.Uses[x].(*types.Var)
@@ -121,7 +132,7 @@ func(o *typedIRNumErrorOwner) signedParseDynamicArgument(f *IRFunction,frame *ty
         if id==0||int(id)>=len(f.Places){return false}
         place:=f.Places[id]
         return place.ID==id&&place.Kind==IRPlaceSymbol&&place.Symbol==slot&&place.Type==symbol.Type&&
-            place.Parent==0&&place.Base==0&&place.Index==0&&len(place.Field)==0&&place.Span==p.SpanNode(x)
+            place.Parent==0&&place.Base==0&&place.Index==0&&len(place.Field)==0&&place.Span==p.SpanNode(x)&&commit(point.row,point.row)
     case *ast.CallExpr:
         if x.Ellipsis.IsValid()||op.Op!=IRCall||op.Symbol==0||op.Instance==0||
             op.Callee!=0||op.Closure!=0||op.Receiver!=IRReceiverNone||op.DeclaringReceiver!=0||
@@ -141,15 +152,15 @@ func(o *typedIRNumErrorOwner) signedParseDynamicArgument(f *IRFunction,frame *ty
         // Bind every nested input to its exact checked source argument.
         // This recurses only into proven constants, scalar identifier
         // loads and generated direct calls, never into arbitrary IR.
-        previous:=-1
         for j,input:=range op.Inputs{
             param:=sig.Params().At(j).Type()
-            _,sample,ok:=o.formatFloatArgument(f,frame.arguments,op,point,x.Args[j],input,param,false)
-            if !ok||sample.row<=previous||
-                !o.signedParseDynamicArgument(f,frame,point,x.Args[j],input,param,depth+1,budget){return false}
-            previous=sample.row
+            _,child,ok:=o.formatFloatArgument(f,frame.arguments,op,point,x.Args[j],input,param,false)
+            if !ok||
+                !o.signedParseDynamicArgument(f,frame,point,child,x.Args[j],input,param,depth+1,budget,last){return false}
         }
-        return true
+        // A direct call is evaluated only after every source argument.
+        // Its physical row precedes the next sibling's first descendant.
+        return commit(point.row,point.row)
     }
     return false // no unrelated dynamic expression grant
 }
@@ -222,14 +233,13 @@ func(o *typedIRNumErrorOwner) checkSignedParse(f *IRFunction,i IRInstr)error{
     if !ok||!reflect.DeepEqual(physical,i){return irUnsupported(i.Span,"different actual signed parse physical call")}
     argTypes:=[]types.Type{types.Typ[types.String]}
     if kind==typedIRSignedParseInt{argTypes=append(argTypes,types.Typ[types.Int],types.Typ[types.Int])}
-    previous:=-1
+    last:=-1
     budget:=256
     for j,v:=range i.Inputs{
         _,point,ok:=o.formatFloatArgument(f,frame.arguments,i,at,call.Args[j],v,argTypes[j],false)
-        if !ok||point.row<=previous||!o.signedParseDynamicArgument(f,frame,at,call.Args[j],v,argTypes[j],0,&budget){
+        if !ok||!o.signedParseDynamicArgument(f,frame,at,point,call.Args[j],v,argTypes[j],0,&budget,&last){
             return irUnsupported(i.Span,"different checked signed parse sampled argument source/order")
         }
-        previous=point.row
     }
     return nil
 }

@@ -18,6 +18,10 @@ func second()string{return "8"}
 func sampled()(int,error){return strconv.Atoi(first())}
 func pick(a,b string)string{return a}
 func nested(a,b string)(int,error){return strconv.Atoi(pick(a,b))}
+func wrap(s string)string{return s}
+func ordered()(int,error){return strconv.Atoi(pick(wrap(first()),wrap(second())))}
+func radix()int{return 10}
+func mixed()(int64,error){return strconv.ParseInt("7",radix(),8)}
 func main(){
     a,e:=decimal("-17")
     println(a,e==nil)
@@ -27,6 +31,10 @@ func main(){
     println(a,e==nil,second())
     a,e=nested("7","8")
     println(a,e==nil)
+    a,e=ordered()
+    println(a,e==nil)
+    b,e=mixed()
+    println(b,e==nil)
     strconv.Atoi("discarded")
     strconv.ParseInt("discarded",10,64)
 }
@@ -43,7 +51,7 @@ func main(){
         t.Fatal("different canonical signed parse and dynamic error owner")
     }
     counts:=map[typedIRSignedParseKind]int{}
-    discarded,swappedControls,retargetedLoads,retargetedCalls,swappedNested:=0,0,0,0,0
+    discarded,swappedControls,retargetedLoads,retargetedCalls,swappedNested,reorderedDescendants:=0,0,0,0,0,0
     for _,f:=range p.Functions{for _,block:=range f.Blocks[1:]{for row,op:=range block.Instrs{
         fn,_:=o.symbol(op.Symbol).(*types.Func)
         kind:=o.signedParseKind(fn)
@@ -71,7 +79,7 @@ func main(){
         if ordinary!=nil||rejected==nil||verifyTypedIR(p)!=nil||o.checkSignedParse(f,op)!=nil{
             t.Fatal("different independent actual signed parse source custody",ordinary,rejected)
         }
-        if kind==typedIRSignedParseInt{
+        if kind==typedIRSignedParseInt&&f.Decl!=nil&&f.Decl.Name.Name=="signed"{
             // A same-type base/width swap remains ordinary-verifier-valid,
             // but is not the original checked sampled argument order.
             switched:=op
@@ -144,9 +152,43 @@ func main(){
             }
             swappedNested++
         }
+        if f.Decl!=nil&&f.Decl.Name.Name=="ordered"{
+            frame:=o.signedParseFrame(f)
+            at:=frame.calls[op.Span]
+            firstFn:=readableStraightActualFunction(t,p,"first")
+            secondFn:=readableStraightActualFunction(t,p,"second")
+            block:=&f.Blocks[at.block]
+            firstRow,secondRow:=-1,-1
+            for index,site:=range block.Instrs{
+                if site.Op==IRCall&&site.Symbol==firstFn.Symbol{firstRow=index}
+                if site.Op==IRCall&&site.Symbol==secondFn.Symbol{secondRow=index}
+            }
+            if firstRow<0||secondRow<=firstRow||secondRow>=at.row{
+                t.Fatal("different actual cross-subtree descendant calls")
+            }
+            oldRows:=block.Instrs
+            moved:=append([]IRInstr(nil),oldRows...)
+            later:=moved[secondRow]
+            copy(moved[firstRow+1:secondRow+1],moved[firstRow:secondRow])
+            moved[firstRow]=later
+            block.Instrs=moved
+            // Rebuild both metadata maps on the copied verifier-valid
+            // physical frame so a stale position alone cannot refuse.
+            delete(o.formatFloatFrames,f)
+            delete(o.signedParseFrames,f)
+            ordinary=verifyTypedIR(p)
+            rejected=o.checkSignedParse(f,op)
+            block.Instrs=oldRows
+            delete(o.formatFloatFrames,f)
+            delete(o.signedParseFrames,f)
+            if ordinary!=nil||rejected==nil||verifyTypedIR(p)!=nil||o.checkSignedParse(f,op)!=nil{
+                t.Fatal("different cross-subtree signed parse source evaluation order",ordinary,rejected)
+            }
+            reorderedDescendants++
+        }
     }}}
-    if counts[typedIRSignedParseAtoi]!=4||counts[typedIRSignedParseInt]!=2||discarded!=2||swappedControls!=1||retargetedLoads!=1||retargetedCalls!=1||swappedNested!=1{
-        t.Fatal("different actual direct signed parse call roster",counts,discarded,swappedControls,retargetedLoads,retargetedCalls,swappedNested)
+    if counts[typedIRSignedParseAtoi]!=5||counts[typedIRSignedParseInt]!=3||discarded!=2||swappedControls!=1||retargetedLoads!=1||retargetedCalls!=1||swappedNested!=1||reorderedDescendants!=1{
+        t.Fatal("different actual direct signed parse call roster",counts,discarded,swappedControls,retargetedLoads,retargetedCalls,swappedNested,reorderedDescendants)
     }
     if err=emitTypedIR(p,q);err!=nil{t.Fatal("actual canonical signed parse source emission",err)}
     decimal:=readableStraightFunctionText(t,p,readableStraightActualFunction(t,p,"decimal"))
