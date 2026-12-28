@@ -1,0 +1,52 @@
+package node
+
+// Distinct original Count calls on authenticated page data and private
+// receiver/copy controls only. The raw observations never leave the runner.
+func rgCountEqual(a,b []byte)bool{
+    if len(a)!=len(b){return false}
+    for i:=range a{if a[i]!=b[i]{return false}}
+    return true
+}
+func rgCountCaught(n *Node)(caught bool){
+    defer func(){caught=recover()!=nil}()
+    _=n.Count()
+    return false
+}
+func RustyGopherOriginalNodeCountWitness(data []byte)[]byte{
+    if len(data)!=4096{panic("different actual selected first leaf")}
+    before:=append([]byte(nil),data...)
+    scratch:=append([]byte(nil),data...)
+    initial:=NewNodeView(scratch)
+    a:=&initial
+    alias:=a
+    copied:=*a
+    b:=&copied
+    out:=make([]byte,0,14*3)
+    check:=func(n *Node,want uint16){
+        wasNil,length,capacity:=n.data==nil,len(n.data),cap(n.data)
+        visible:=append([]byte(nil),n.data...);oldCount,oldType:=n.count,n.ptype
+        got:=n.Count()
+        if got!=want||oldCount!=n.count||oldType!=n.ptype||(n.data==nil)!=wasNil||len(n.data)!=length||cap(n.data)!=capacity||!rgCountEqual(n.data,visible)||!rgCountEqual(data,before){panic("different actual cached Count or original page")}
+        out=append(out,0,byte(got),byte(got>>8))
+    }
+    check(a,160);check(alias,160);check(b,160)
+    if a!=alias||a==b{panic("different actual receiver identity")}
+    // Mutation only in a privately allocated scratch page, not the DB.
+    scratch[14]=0x34;scratch[15]=0x12
+    check(a,160);check(b,160)
+    newHeader:=NewNodeView(scratch)
+    check(&newHeader,0x1234)
+    a.count=7
+    check(a,7);check(alias,7);check(b,160)
+    a.count=65535
+    check(a,65535)
+    a.count=0
+    check(a,0)
+    short:=NewNodeView(scratch[:1]);check(&short,0)
+    zero:=NewNodeView(nil);check(&zero,0)
+    empty:=NewNodeView(make([]byte,0));check(&empty,0)
+    expected:=append([]byte(nil),before...);expected[14]=0x34;expected[15]=0x12
+    if !rgCountCaught(nil)||!rgCountEqual(data,before)||!rgCountEqual(scratch,expected)||len(out)!=14*3{panic("different original nil catch or fixture custody")}
+    out=append(out,1,0,0)
+    return out
+}
