@@ -415,6 +415,7 @@ func main(){
     for _,row:=range []struct{name,source,extra string}{
         {"plain",baseSource,""},
         {"negated",strings.Replace(baseSource,"if rounds<2{goto again}","if !(rounds>=2){goto again}",1),""},
+        {"short-circuit",strings.Replace(baseSource,"if rounds<2{goto again}","if rounds>0 && (rounds<2 || rounds<0){goto again}",1),""},
         {"else",strings.Replace(baseSource,"if rounds<2{goto again}","if rounds<2{goto again}else{fmt.Printf(\"finished:%d\\n\",rounds)}",1),"finished:2\n"},
     }{t.Run(row.name,func(t *testing.T){
     source:=row.source
@@ -437,12 +438,15 @@ func main(){
     if outer==nil||label==nil||branch==nil||restart==nil||branch.Tok!=token.GOTO||
         outer.Body==nil||len(outer.Body.List)!=1{t.Fatal("different original lexical counted restart geometry")}
     loop,ok:=outer.Body.List[0].(*ast.RangeStmt);if !ok{t.Fatal("missing actual inner range")}
-    var header,outerDone,outerEntry,innerStep,post,gotoBlock IRBlockID
+    var header,outerDone,outerEntry,innerStep,post,gotoBlock,gate IRBlockID
     var field IRValueID
     for _,b:=range f.Blocks[1:]{
         if b.Term.Kind==IRBranch&&b.Term.Span==p.SpanNode(outer){
             if header!=0||len(b.Term.Targets)!=2{t.Fatal("different actual counted outer condition")}
             header,outerDone=b.ID,b.Term.Targets[1]
+        }
+        if b.Term.Kind==IRBranch&&b.Term.Span==p.SpanNode(restart){
+            if gate!=0||len(b.Term.Targets)!=2{t.Fatal("different actual checked If terminator")};gate=b.ID
         }
         if b.Term.Kind==IRJump&&b.Term.Span==p.SpanNode(branch){
             if gotoBlock!=0||len(b.Term.Targets)!=1{t.Fatal("different actual goto jump")}
@@ -460,10 +464,11 @@ func main(){
             }
         }
     }
-    if header==0||outerDone==0||outerEntry==0||gotoBlock==0||innerStep==0||field==0||
-        len(f.Blocks[innerStep].Term.Targets)!=2||len(f.Blocks[outerDone].Term.Targets)!=2||
-        f.Blocks[outerDone].Term.Targets[0]!=gotoBlock||
-        f.Blocks[outerDone].Term.Span!=p.SpanNode(restart){t.Fatal("different actual checked counted restart roles")}
+    if header==0||outerDone==0||outerEntry==0||gotoBlock==0||innerStep==0||field==0||gate==0||
+        len(f.Blocks[innerStep].Term.Targets)!=2||len(f.Blocks[gate].Term.Targets)!=2||
+        f.Blocks[gate].Term.Targets[0]!=gotoBlock||
+        f.Blocks[gate].Term.Span!=p.SpanNode(restart)||
+        (row.name=="short-circuit")!=(gate!=outerDone){t.Fatal("different actual checked counted restart roles")}
     innerDone:=f.Blocks[innerStep].Term.Targets[1]
     if len(f.Blocks[innerDone].Term.Targets)!=1{t.Fatal("different actual inner completion")}
     post=f.Blocks[innerDone].Term.Targets[0]
@@ -490,17 +495,17 @@ func main(){
     reject("goto entering outer post",gotoBlock,wrongTarget)
     wrongSpan:=actualGoto;wrongSpan.Span=p.SpanNode(label)
     reject("copied non-goto source span",gotoBlock,wrongSpan)
-    actualIf:=f.Blocks[outerDone].Term
+    actualIf:=f.Blocks[gate].Term
     flipped:=actualIf;flipped.Targets=[]IRBlockID{actualIf.Targets[1],actualIf.Targets[0]}
-    reject("copied restart branch polarity",outerDone,flipped)
+    reject("copied restart branch polarity",gate,flipped)
     if len(f.Blocks[header].Term.Inputs)!=1||len(actualIf.Inputs)!=1{t.Fatal("different actual predicate control values")}
     oldPred,otherPred:=actualIf.Inputs[0],f.Blocks[header].Term.Inputs[0]
     if oldPred==otherPred{t.Fatal("different sampled predicates needed")}
     wrongValue:=actualIf;wrongValue.Inputs=[]IRValueID{otherPred}
-    reject("copied earlier Boolean predicate",outerDone,wrongValue)
+    reject("copied earlier Boolean predicate",gate,wrongValue)
     var producer *IRInstr
-    for j:=range f.Blocks[outerDone].Instrs{
-        op:=&f.Blocks[outerDone].Instrs[j]
+    for j:=range f.Blocks[gate].Instrs{
+        op:=&f.Blocks[gate].Instrs[j]
         if len(op.Results)==1&&op.Results[0]==oldPred{if producer!=nil{t.Fatal("duplicate actual restart predicate")};producer=op}
     }
     if producer==nil||producer.Span!=p.SpanNode(ast.Unparen(restart.Cond)){t.Fatal("different exact actual restart predicate")}
@@ -516,6 +521,23 @@ func main(){
     if other.Kind!=IRJump||len(other.Inputs)!=0||len(other.Targets)!=1{t.Fatal("different actual false continuation")}
     other.Targets=[]IRBlockID{outerEntry}
     reject("additional unproved initializer edge",falseBlock,other)
+    if gate!=outerDone{
+        // Copy an additional reachable predecessor directly from the
+        // live counted loop into the post-exit predicate join. The
+        // original outer false edge, checked If, and goto are untouched.
+        // Ordinary typed IR validates the control operands, but restart
+        // authority must fail the independent edge-domination proof.
+        old:=f.Blocks[innerDone].Term
+        copied:=old;copied.Kind=IRBranch;copied.Inputs=[]IRValueID{otherPred};copied.Targets=[]IRBlockID{post,gate}
+        f.Blocks[innerDone].Term=copied
+        ordinary:=verifyTypedIR(p)
+        got:=typedIRFmtRangeCheckedPostExitRestart(p,f,info,outer,outerEntry,header,outerDone,post,all)
+        f.Blocks[innerDone].Term=old
+        if ordinary!=nil||got!=0||verifyTypedIR(p)!=nil||
+            typedIRFmtRangeCheckedPostExitRestart(p,f,info,outer,outerEntry,header,outerDone,post,all)!=gotoBlock||check()!=nil{
+            t.Fatalf("different copied live-loop predicate join predecessor: ordinary=%v restart=%d",ordinary,got)
+        }
+    }
     const once="0:31|\"birch\"\n1:-8|\"maple\"\n"
     typedIRNumericProductionParityExactStreams(t,"example.test/range-checked-post-exit-goto/"+row.name,source,once+once+once+once+row.extra,"")
     })}

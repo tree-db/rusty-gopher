@@ -479,11 +479,19 @@ func typedIRFmtRangeCheckedPostExitRestart(p *IRProgram,f *IRFunction,info *type
     condition:=ast.Unparen(restart.Cond)
     conditionType:=info.TypeOf(condition)
     if conditionType==nil||!types.Identical(conditionType,types.Typ[types.Bool])&&!types.Identical(conditionType,types.Typ[types.UntypedBool]){return 0}
-    term:=f.Blocks[outerDone].Term
-    if term.Kind!=IRBranch||term.Span!=p.SpanNode(restart)||len(term.Inputs)!=1||len(term.Targets)!=2||
-        term.UseResultSlots||!valid(term.Targets[0])||!valid(term.Targets[1])||term.Targets[0]==term.Targets[1]{return 0}
+    // A short-circuit condition may finish in a separate join block.
+    // Find the unique actual checked If terminator, not a syntax-shaped
+    // evaluation path. Its final sampled value must still be local to it.
+    var gate IRBlockID
+    for _,b:=range f.Blocks[1:]{if all[b.ID]&&b.Term.Span==p.SpanNode(restart)&&b.Term.Kind==IRBranch{
+        if gate!=0{return 0};gate=b.ID
+    }}
+    if !valid(gate)||gate==entry||gate==header||gate==post{return 0}
+    term:=f.Blocks[gate].Term
+    if len(term.Inputs)!=1||len(term.Targets)!=2||term.UseResultSlots||
+        !valid(term.Targets[0])||!valid(term.Targets[1])||term.Targets[0]==term.Targets[1]{return 0}
     to:=term.Targets[0]
-    if to==entry||to==post||to==header||to==outerDone{return 0}
+    if to==entry||to==post||to==header||to==outerDone||to==gate{return 0}
     jump:=f.Blocks[to].Term
     if jump.Kind!=IRJump||jump.Span!=p.SpanNode(branch)||len(jump.Inputs)!=0||len(jump.Targets)!=1||
         jump.Targets[0]!=entry||jump.UseResultSlots||len(f.Blocks[to].Instrs)!=0{return 0}
@@ -493,14 +501,17 @@ func typedIRFmtRangeCheckedPostExitRestart(p *IRProgram,f *IRFunction,info *type
     c:=defs[pred];value:=f.Values[pred]
     if value.ID!=pred||value.Type==0||int(value.Type)>=len(p.Types)||p.Types[value.Type].Go==nil||
         !types.Identical(p.Types[value.Type].Go,conditionType)||value.Span!=span||
-        c.block!=outerDone||c.op.Span!=span||len(c.op.Results)!=1||c.op.Results[0]!=pred{return 0}
+        c.block!=gate||c.op.Span!=span||len(c.op.Results)!=1||c.op.Results[0]!=pred{return 0}
     // Complete incoming edges: the initial label jump and the sole
-    // checked goto enter the initializer. The goto's true arm has the
-    // actual outer false completion as its only predecessor, which
-    // itself can only be reached on the counted header false edge.
-    initial,exits,restarts:=0,0,0
+    // checked goto enter the initializer. The goto arm has only the
+    // actual final checked If true edge. Collect every reachable
+    // predecessor for the post-exit condition region, including joins.
+    initial,exits,restarts,gateTrue:=0,0,0,0
+    predecessors:=map[IRBlockID][]IRBlockID{}
     for _,b:=range f.Blocks[1:]{if all[b.ID]{
         for j,target:=range b.Term.Targets{
+            if !valid(target){return 0}
+            predecessors[target]=append(predecessors[target],b.ID)
             switch target{
             case entry:
                 if b.ID==to&&j==0{restarts++;continue}
@@ -509,11 +520,28 @@ func typedIRFmtRangeCheckedPostExitRestart(p *IRProgram,f *IRFunction,info *type
                     j!=0||x.UseResultSlots{return 0}
                 initial++
             case outerDone:if b.ID!=header||j!=1{return 0};exits++
-            case to:if b.ID!=outerDone||j!=0{return 0}
+            case to:if b.ID!=gate||j!=0{return 0};gateTrue++
             }
         }
     }}
-    if initial!=1||exits!=1||restarts!=1{return 0}
+    if initial!=1||exits!=1||restarts!=1||gateTrue!=1{return 0}
+    // Reverse predecessor closure from the checked gate to the unique
+    // outerDone boundary proves edge domination: every reachable route
+    // to the gate passes through the counted header's false edge. Stop
+    // only at that boundary, not at a guessed condition syntax node.
+    // Neither a copied interior edge from the live loop nor an entry
+    // directly into a short-circuit join can borrow restart authority.
+    region:=map[IRBlockID]bool{}
+    pending:=[]IRBlockID{gate}
+    for len(pending)>0{
+        id:=pending[len(pending)-1];pending=pending[:len(pending)-1]
+        if !valid(id)||id==f.Entry||id==entry||id==header||id==post||id==to{return 0}
+        if region[id]{continue};region[id]=true
+        if id==outerDone{continue}
+        if len(predecessors[id])==0{return 0}
+        pending=append(pending,predecessors[id]...)
+    }
+    if !region[outerDone]{return 0}
     return to
 }
 
