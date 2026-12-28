@@ -37,6 +37,7 @@ type irRustEmitter struct {
 	complexScalars bool // checked ordinary scalar/finite complex profile
 	complexFmtBoxes typedIRComplexFmtBoxes // exact direct ordinary complex fmt boxes only
 	frozenArrays *typedIRFrozenArrayPlan // exact same-command by-value worker snapshots
+	sharedScalarArrays *typedIRSharedScalarArrayPlan // exact checked per-element handoff ownership
 	recursiveSlices *typedIRRecursiveSlicePlan // exact checked nominal recursive slice SCC
 	panicDeferContext *typedIRPanicDeferContextTransaction // immutable graph proof, one emission only
 	negativeShift *typedIRNegativeShiftPlan // exact active-defer signed-shift language marker scope only
@@ -1029,9 +1030,11 @@ func emitTypedIRWithInitializedLibrary(p *IRProgram,interfaces *typedIRInterface
 	if err!=nil{return err}
 	sharedPointers,err:=prepareTypedIRSharedPointers(p,interfaces);if err!=nil{return err}
 	frozenArrays:=prepareTypedIRFrozenArrays(p,interfaces,sharedPointers)
+	sharedScalarArrays:=prepareTypedIRSharedScalarArrays(p,interfaces,sharedPointers,frozenArrays)
 	var complexFmtBoxes typedIRComplexFmtBoxes
 	complexScalars,err:=prepareTypedIRComplexScalarsWithFmtBoxes(p,sharedPointers,frozenArrays,interfaces,&complexFmtBoxes);if err!=nil{return err}
 	recursiveSlices,err:=prepareTypedIRRecursiveSlicesWithInterfaces(p,sharedPointers,interfaces,interfaces.familyBindings);if err!=nil{return err}
+	if sharedScalarArrays!=nil&&(complexScalars||recursiveSlices!=nil){return fmt.Errorf("conflicting shared scalar array ownership")}
 	panicContext:=&typedIRPanicDeferContextTransaction{program:p,bindings:interfaces.familyBindings,planner:interfaces}
 	var negativeShift *typedIRNegativeShiftPlan
 	var recoverPlan *typedIRRecoverPlan
@@ -1043,7 +1046,7 @@ func emitTypedIRWithInitializedLibrary(p *IRProgram,interfaces *typedIRInterface
 	if p.Compiler.typedIRReadableLocals{
 		readableStatics,err=prepareTypedIRReadableStaticNames(p);if err!=nil{return err}
 	}
-	e:=irRustEmitter{p:p,interfaces:interfaces,sprintPhase:newTypedIRDirectSprintPhase(interfaces),readableLocals:p.Compiler.typedIRReadableLocals,readableStatics:readableStatics,privateAppend:privateAppend,privateAppendPhases:privateAppendPhases,sharedPointers:sharedPointers,complexScalars:complexScalars,complexFmtBoxes:complexFmtBoxes,frozenArrays:frozenArrays,recursiveSlices:recursiveSlices,panicDeferContext:panicContext,negativeShift:negativeShift,recoverPlan:recoverPlan,defaultGlobalAppend:&typedIRDefaultGlobalAppendTransaction{program:p}}
+	e:=irRustEmitter{p:p,interfaces:interfaces,sprintPhase:newTypedIRDirectSprintPhase(interfaces),readableLocals:p.Compiler.typedIRReadableLocals,readableStatics:readableStatics,privateAppend:privateAppend,privateAppendPhases:privateAppendPhases,sharedPointers:sharedPointers,complexScalars:complexScalars,complexFmtBoxes:complexFmtBoxes,frozenArrays:frozenArrays,sharedScalarArrays:sharedScalarArrays,recursiveSlices:recursiveSlices,panicDeferContext:panicContext,negativeShift:negativeShift,recoverPlan:recoverPlan,defaultGlobalAppend:&typedIRDefaultGlobalAppendTransaction{program:p}}
 	ordinaryResource,err:=newTypedIRManualOrdinaryResourceEmission(e)
 	if err!=nil{return err}
 	e.ordinaryResource=ordinaryResource
@@ -1142,7 +1145,9 @@ func emitTypedIRWithInitializedLibrary(p *IRProgram,interfaces *typedIRInterface
                 rt,err:=globalEmitter.rustType(s.Type);if err!=nil{return irUnsupported(s.Span,"%s",err)}
 				z,err:=globalEmitter.zero(s.Type);if err!=nil{return irUnsupported(s.Span,"%s",err)}
 				rootStart:=code.Len()
-				if _,shared:=typedIRProveSharedChannelGlobal(p,id);shared{
+				if sharedScalarArrays.root(id){
+					fmt.Fprintf(&code,"pub static %s: [std::sync::atomic::AtomicI64; %d] = [const { std::sync::atomic::AtomicI64::new(0) }; %d];\n",e.unqualified(id),sharedScalarArrays.globals[id],sharedScalarArrays.globals[id])
+				}else if _,shared:=typedIRProveSharedChannelGlobal(p,id);shared{
 					fmt.Fprintf(&code,"pub static %s: std::sync::OnceLock<%s> = std::sync::OnceLock::new();\n",e.unqualified(id),rt)
 				}else{
                     carrier:="crate::go_memory::Place"
