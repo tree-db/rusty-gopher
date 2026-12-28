@@ -23,6 +23,7 @@ type typedIRArchiveRootCutCallbackSource struct{
     conditionExpr *ast.BinaryExpr
     ret *ast.ReturnStmt
     next ast.Stmt
+    loop ast.Stmt // direct lexical loop-tail guard only
 }
 
 func typedIRArchiveRootCutCallbackSignature(t types.Type)*types.Signature{
@@ -116,7 +117,9 @@ func typedIRArchiveRootCutCallbackSources(decl *ast.FuncDecl,info *types.Info,ro
             rid,ok:=ret.Results[0].(*ast.Ident)
             if !ok||info.Uses[rid]!=local||errorUses[local]!=nil{problem="exact callback returned guarded error identity";return false}
             row.guard,row.assign,row.local,row.def,row.condition,row.returned,row.conditionExpr,row.ret=guard,par,local,def,lhs,rid,cond,ret
-            if block,ok:=parents[guard].(*ast.BlockStmt);ok{for i,stmt:=range block.List{if stmt==guard&&i+1<len(block.List){row.next=block.List[i+1]}}}
+            if block,ok:=parents[guard].(*ast.BlockStmt);ok{for i,stmt:=range block.List{if stmt==guard{
+                if i+1<len(block.List){row.next=block.List[i+1]}else{switch parent:=parents[block].(type){case *ast.RangeStmt:if parent.Body==block{row.loop=parent};case *ast.ForStmt:if parent.Body==block{row.loop=parent}}}
+            }}}
             errorUses[local]=map[*ast.Ident]bool{lhs:true,rid:true}
         default:problem="callback error result must be directly returned or exactly nil-guarded";return false
         }
@@ -197,7 +200,7 @@ func typedIRArchiveRootCutCallbackValueUses(f *IRFunction)map[IRValueID]int{
     return uses
 }
 func typedIRArchiveRootCutCallbackPhysical(p *IRProgram,b *typedIRInstanceBindings,f *IRFunction,info *types.Info,s *typedIRArchiveRootCutCallbackSource,
-    block IRBlockID,index int,op IRInstr,points map[IRValueID]typedIRArchiveRootCutProducer,fields map[IRPlaceID]typedIRArchiveRootCutField)(typedIRArchiveRootCutCallbackRow,error){
+    block IRBlockID,index int,op IRInstr,points map[IRValueID]typedIRArchiveRootCutProducer,fields map[IRPlaceID]typedIRArchiveRootCutField,loops ...*typedIRArchiveRootCutLoopPhysical)(typedIRArchiveRootCutCallbackRow,error){
     fail:=func(why string)(typedIRArchiveRootCutCallbackRow,error){return typedIRArchiveRootCutCallbackRow{},fmt.Errorf("unproved physical caller callback: %s",why)}
     same:=func(id IRTypeID,t types.Type)bool{return id!=0&&int(id)<len(p.Types)&&p.Types[id].ID==id&&types.Identical(p.Types[id].Go,t)}
     value:=func(id IRValueID,t types.Type,source IRSpan)bool{return id!=0&&int(id)<len(f.Values)&&f.Values[id].ID==id&&f.Values[id].Span==source&&same(f.Values[id].Type,t)}
@@ -232,7 +235,12 @@ func typedIRArchiveRootCutCallbackPhysical(p *IRProgram,b *typedIRInstanceBindin
             term.Span!=p.SpanNode(s.ret){return fail("exact directly returned callback error")}
         row.ResultUse="direct_error_return";return row,nil
     }
-    if s.next==nil{return fail("unproved callback guard lexical continuation")}
+    var loop typedIRArchiveRootCutLoopRow
+    if s.next==nil{
+        if s.loop==nil||len(loops)!=1||loops[0]==nil{return fail("unproved callback guard lexical continuation")}
+        loop=loops[0].bySource[s.loop]
+        if loop.NaturalTail==0{return fail("unproved callback loop-tail continuation")}
+    }
     local,ok:=typedIRArchiveRootCutCallbackOwnedSlot(p,b,f,s.local,f.Locals)
     if !ok||index+5!=len(f.Blocks[block].Instrs){return fail("exact callback guarded local error slot/setup")}
     ops:=f.Blocks[block].Instrs
@@ -264,15 +272,22 @@ func typedIRArchiveRootCutCallbackPhysical(p *IRProgram,b *typedIRInstanceBindin
     uniquePred:=func(target,from IRBlockID)bool{
         hits:=0;for _,b:=range f.Blocks[1:]{for _,t:=range b.Term.Targets{if t==target{if b.ID!=from{return false};hits++}}};return hits==1
     }
-    nextSpan:=p.SpanNode(s.next);j:=f.Blocks[join];first:=j.Term.Span
-    if len(j.Instrs)>0{first=j.Instrs[0].Span}
-    if first.File!=nextSpan.File||first.File==0||first.Start<nextSpan.Start||first.End>nextSpan.End||!uniquePred(yes,block)||!uniquePred(no,block)||!uniquePred(join,no){
+    j:=f.Blocks[join]
+    continuation:=false
+    if s.next!=nil{
+        nextSpan:=p.SpanNode(s.next);first:=j.Term.Span
+        if len(j.Instrs)>0{first=j.Instrs[0].Span}
+        continuation=first.File==nextSpan.File&&first.File!=0&&first.Start>=nextSpan.Start&&first.End<=nextSpan.End
+    }else{
+        continuation=join==loop.NaturalTail&&len(j.Instrs)==0&&j.Term.Kind==IRJump&&!j.Term.UseResultSlots&&j.Term.Span==p.SpanNode(s.loop)&&len(j.Term.Inputs)==0&&len(j.Term.Targets)==1&&j.Term.Targets[0]==loop.Latch
+    }
+    if !continuation||!uniquePred(yes,block)||!uniquePred(no,block)||!uniquePred(join,no){
         return fail("exact callback false lexical continuation/CFG predecessors")}
     row.ResultUse="guarded_error_return";row.ErrorSlot=local;row.ErrorStorePlace=store.Places[0];row.GuardPlace=load.Places[0];row.GuardValue=load.Results[0];row.ReturnPlace=rl.Places[0];row.TrueBlock=yes;row.FalseBlock=no;row.JoinBlock=join
     return row,nil
 }
 
-func typedIRArchiveRootCutCallbackStorage(p *IRProgram,f *IRFunction,rows []typedIRArchiveRootCutCallbackRow)error{
+func typedIRArchiveRootCutCallbackStorage(p *IRProgram,f *IRFunction,rows []typedIRArchiveRootCutCallbackRow,loops ...*typedIRArchiveRootCutLoopPhysical)error{
     fail:=func()error{return fmt.Errorf("unproved physical caller callback storage census")}
     if p==nil||f==nil||len(rows)==0{return fail()}
     formal,errors:=map[IRSymbolID]bool{},map[IRSymbolID]bool{}
@@ -293,9 +308,12 @@ func typedIRArchiveRootCutCallbackStorage(p *IRProgram,f *IRFunction,rows []type
         if formal[pl.Symbol]||errors[pl.Symbol]{if pl.Kind!=IRPlaceSymbol||places[pl.ID]!=pl.Symbol{return fail()}}
     }
     declared:=map[IRSymbolID]int{}
-    for _,block:=range f.Blocks[1:]{for _,op:=range block.Instrs{
+    for _,block:=range f.Blocks[1:]{for i,op:=range block.Instrs{
         if len(op.SelectCases)!=0||op.SelectDefault{return fail()}
-        switch op.Op{case IRChanSend,IRChanRecv,IRSelectReady,IRSelectChoose,IRSelectDeadlock,IRSelectCommit,IRRangeInit,IRRangeNext,IRRangeFuncCall,IRGo,IRGoMethod,IRGoClosure,IRGoIndirect,IRDefer,IRMakeClosure,IRCallInterface,IRFuncRef:return fail()}
+        switch op.Op{
+        case IRRangeInit,IRRangeNext:
+            if len(loops)!=1||loops[0]==nil||!loops[0].rangeOps[typedIRRootCutLoopPoint{block.ID,i}]{return fail()}
+        case IRChanSend,IRChanRecv,IRSelectReady,IRSelectChoose,IRSelectDeadlock,IRSelectCommit,IRRangeFuncCall,IRGo,IRGoMethod,IRGoClosure,IRGoIndirect,IRDefer,IRMakeClosure,IRCallInterface,IRFuncRef:return fail()}
         targets,e:=typedIRArchiveRootCutStorageTargets(f,op);if e!=nil{return e}
         for _,target:=range targets{
             if formal[target.Symbol]{return fail()}

@@ -44,6 +44,7 @@ type typedIRArchiveFocusRootCutPlan struct{
     descriptor *typedIRArchiveRootDescriptorSource // explicit operation-checked no-cut descriptor only
     metadata *typedIRArchiveRootMetadataSource // explicit caller-owned opaque metadata, source/IR only
     callbacks map[*ast.CallExpr]*typedIRArchiveRootCutCallbackSource // exact caller-owned function formal, local IR only
+    loops map[ast.Stmt]*typedIRArchiveRootCutLoopSource // checked loop-control source/IR only
 }
 
 // Bound the actual represented checked Go type graph before the
@@ -165,6 +166,17 @@ func typedIRArchiveFocusRootCutSource(l *typedIRLoader,entries map[string]*typed
         sites[key]=edge
     }
     if seenCallbacks!=len(callbackSpans){return fail("incomplete exact caller callback source site census")}
+    loops,e:=typedIRArchiveRootCutLoopSources(root.decl,root.owner.Info)
+    if e!=nil{return fail("unproved root source control or callback: "+e.Error())}
+    if len(loops)!=0{
+        tails:=map[ast.Stmt]bool{}
+        for _,cb:=range plan.callbacks{if cb.loop!=nil{
+            if loops[cb.loop]==nil||tails[cb.loop]||cb.next!=nil{return fail("exact caller callback loop-tail source")}
+            tails[cb.loop]=true
+        }}
+        if len(tails)!=len(loops){return fail("each checked source loop requires exact caller callback tail")}
+        plan.loops=loops
+    }
     info:=root.owner.Info
     locals:=map[*types.Var]bool{sig.Recv():true}
     for _,tuple:=range []*types.Tuple{sig.Params(),sig.Results()}{for i:=0;i<tuple.Len();i++{locals[tuple.At(i)]=true}}
@@ -184,7 +196,11 @@ func typedIRArchiveFocusRootCutSource(l *typedIRLoader,entries map[string]*typed
         if n==nil||problem!=""{return problem==""}
         if x,ok:=n.(ast.Expr);ok{if tv,exists:=info.Types[x];exists&&tv.Type!=nil{typesToCheck=append(typesToCheck,tv.Type)}}
         switch x:=n.(type){
-        case *ast.FuncLit,*ast.GoStmt,*ast.DeferStmt,*ast.SendStmt,*ast.SelectStmt,*ast.RangeStmt,*ast.ForStmt,*ast.TypeSwitchStmt,*ast.SwitchStmt:
+        case *ast.RangeStmt:
+            if plan.loops[x]==nil{problem="unproved root source control or callback";return false}
+        case *ast.ForStmt:
+            if plan.loops[x]==nil{problem="unproved root source control or callback";return false}
+        case *ast.FuncLit,*ast.GoStmt,*ast.DeferStmt,*ast.SendStmt,*ast.SelectStmt,*ast.TypeSwitchStmt,*ast.SwitchStmt:
             problem="unproved root source control or callback";return false
         case *ast.Ident:
             if v,ok:=info.Defs[x].(*types.Var);ok&&v!=nil&&x.Name!="_"{
@@ -605,6 +621,7 @@ type typedIRArchiveRootCutIRReport struct{
     ReceiverDescriptor *typedIRArchiveRootDescriptorReport `json:"receiver_descriptor,omitempty"`
     Metadata *typedIRArchiveRootMetadataReceipt `json:"readonly_metadata,omitempty"`
     CallbackCalls []typedIRArchiveRootCutCallbackRow `json:"caller_callback_calls,omitempty"`
+    Loops []typedIRArchiveRootCutLoopRow `json:"checked_root_loops,omitempty"`
     ScalarReads []typedIRRootCutImportedScalarReceipt `json:"scalar_global_reads,omitempty"`
     SliceArgumentViews int `json:"slice_argument_views,omitempty"`
     Entry IRBlockID `json:"entry,omitempty"`
@@ -639,7 +656,9 @@ func(s *typedIRArchiveFocusRootCutPlan) verifiedIR(p *IRProgram,b *typedIRInstan
         if sp.File!=f.File||sp.Start<s.root.row.Start||sp.End<sp.Start||sp.End>s.root.row.End{return typedIRArchiveLocalIRSpan{},fmt.Errorf("different actual root-cut IR source span")}
         return typedIRArchiveLocalIRSpan{Known:true,Start:sp.Start,End:sp.End},nil
     }
+    var loopProof *typedIRArchiveRootCutLoopPhysical
     typeName:=func(id IRTypeID)(string,error){
+        if loopProof!=nil&&loopProof.stateTypes[id]!=""{return loopProof.stateTypes[id],nil}
         if id==0||int(id)>=len(p.Types)||p.Types[id].ID!=id||goType(id)==nil{return "",fmt.Errorf("different checked root-cut IR Go type")}
         return budget.typeText(goType(id))
     }
@@ -655,6 +674,11 @@ func(s *typedIRArchiveFocusRootCutPlan) verifiedIR(p *IRProgram,b *typedIRInstan
             producer[id]=op;points[id]=typedIRArchiveRootCutProducer{op:op,block:block.ID,index:at}
         }
     }}
+    if len(s.loops)!=0{
+        var loopErr error
+        loopProof,loopErr=typedIRArchiveRootCutLoopsPhysical(p,b,f,s.root.owner.Info,s.loops,points,budget)
+        if loopErr!=nil{return fail(loopErr.Error())};out.Loops=loopProof.rows
+    }
     allowedScalars,scalarRows,e:=typedIRArchiveRootCutScalarReadPhysical(p,f,s.root.owner.Info,s.scalarReads,points,budget)
     if e!=nil{return fail(e.Error())};out.ScalarReads=scalarRows
     fields:=map[IRSpan]typedIRArchiveRootCutField{}
@@ -771,7 +795,7 @@ func(s *typedIRArchiveFocusRootCutPlan) verifiedIR(p *IRProgram,b *typedIRInstan
         if !ok{return fail("unproved physical root call")}
         if callback:=s.callbacks[row.call];callback!=nil{
             if usedCalls[row.call]{return fail("duplicate actual caller callback call")}
-            proof,e:=typedIRArchiveRootCutCallbackPhysical(p,b,f,s.root.owner.Info,callback,block.ID,i,op,points,verifiedFields);if e!=nil{return fail(e.Error())}
+            proof,e:=typedIRArchiveRootCutCallbackPhysical(p,b,f,s.root.owner.Info,callback,block.ID,i,op,points,verifiedFields,loopProof);if e!=nil{return fail(e.Error())}
             display,e:=budget.typeText(callback.signature);if e!=nil{return fail(e.Error())}
             proof.Site=row.site.Site;proof.Signature=display
             if e=budget.spendReceipt(18,display,proof.Site.SHA256,proof.ResultUse);e!=nil{return fail(e.Error())}
@@ -854,7 +878,7 @@ func(s *typedIRArchiveFocusRootCutPlan) verifiedIR(p *IRProgram,b *typedIRInstan
     }}
     for call,row:=range s.calls{if (row.target!=nil||s.metadata!=nil&&call==s.metadata.call||s.callbacks[call]!=nil)&&!usedCalls[call]{return fail("missing physical checked cut or caller callback call")}}
     if len(out.CallbackCalls)!=len(s.callbacks){return fail("different complete caller callback call roster")}
-    if len(s.callbacks)!=0{if e:=typedIRArchiveRootCutCallbackStorage(p,f,out.CallbackCalls);e!=nil{return fail(e.Error())}}
+    if len(s.callbacks)!=0{if e:=typedIRArchiveRootCutCallbackStorage(p,f,out.CallbackCalls,loopProof);e!=nil{return fail(e.Error())}}
     if len(out.Calls)==0&&s.descriptor==nil||len(out.Calls)!=0&&s.descriptor!=nil{return fail("different physical checked cut roster")}
     out.SliceArgumentViews=typedIRArchiveRootCutSliceArgumentCount(s)
     out.Entry=f.Entry
@@ -959,7 +983,7 @@ func(s *typedIRArchiveFocusRootCutPlan) verifiedIR(p *IRProgram,b *typedIRInstan
     for _,block:=range f.Blocks[1:]{
         for i,op:=range block.Instrs{
             out.Instructions++;kind:=typedIRArchiveLocalOpName(op.Op)
-            switch op.Op{case IRAddress:kind="address";case IRMethodRef:kind="method_ref";case IRComposite:kind="composite";case IRMake:if s.descriptor!=nil{kind="make"}}
+            switch op.Op{case IRAddress:kind="address";case IRMethodRef:kind="method_ref";case IRComposite:kind="composite";case IRRangeInit:kind="range_init";case IRRangeNext:kind="range_next";case IRMake:if s.descriptor!=nil{kind="make"}}
             out.Operations[kind]++
             display,name:="","";var e error
             if op.Type!=0{display,e=typeName(op.Type);if e!=nil{return fail(e.Error())}}
