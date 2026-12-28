@@ -1,0 +1,61 @@
+package node
+
+// Immutable selected page stays untouched. Only private scratch
+// copies, cached ptype/count, and descriptors are changed.
+func rgLeafRevEqual(a,b []byte)bool{
+    if len(a)!=len(b){return false}
+    for i:=range a{if a[i]!=b[i]{return false}}
+    return true
+}
+func rgLeafRevCaught(n *Node)(caught bool){
+    defer func(){caught=recover()!=nil}()
+    _=n.leafEntryRevisions()
+    return false
+}
+func RustyGopherOriginalNodeLeafRevisionsWitness(data []byte)[]byte{
+    if len(data)!=4096{panic("different actual selected first leaf")}
+    before:=append([]byte(nil),data...)
+    scratch:=append([]byte(nil),data...)
+    separate:=append([]byte(nil),data...)
+    initial:=NewNodeView(scratch);a:=&initial;alias:=a;copied:=*a;b:=&copied
+    independent:=NewNodeView(separate)
+    if a.ptype!=4||a!=alias||a==b||a==&independent{panic("different actual original receiver identity or cached leaf type")}
+    raw:=func(data []byte)bool{return (uint16(data[12])|uint16(data[13])<<8)&0x0040!=0}
+    initialRevision:=raw(before)
+    out:=make([]byte,0,48)
+    check:=func(n *Node,want,trap bool){
+        caught,got:=false,false
+        if n==nil{caught=rgLeafRevCaught(n)}else{
+            wasNil,length,capacity:=n.data==nil,len(n.data),cap(n.data)
+            visible:=append([]byte(nil),n.data...);count,ptype:=n.count,n.ptype
+            if trap{caught=rgLeafRevCaught(n)}else{got=n.leafEntryRevisions()}
+            if count!=n.count||ptype!=n.ptype||(n.data==nil)!=wasNil||len(n.data)!=length||cap(n.data)!=capacity||!rgLeafRevEqual(n.data,visible){
+                panic("different leaf revisions getter descriptor or cached state")}
+        }
+        if caught!=trap||got!=want||!rgLeafRevEqual(data,before){panic("different actual guarded leaf revisions or original page")}
+        var c,v byte;if caught{c=1};if got{v=1};out=append(out,c,v)
+    }
+    check(a,initialRevision,false);check(alias,initialRevision,false);check(b,initialRevision,false);check(&independent,initialRevision,false)
+    a.count=65535;check(a,initialRevision,false)
+    a.ptype=0;check(a,false,false)
+    scratch[12]=0x44;scratch[13]=0
+    check(a,false,false);check(alias,false,false);check(b,true,false)
+    scratch[12]=0x40;a.ptype=4
+    check(a,true,false);check(alias,true,false);check(b,true,false);check(&independent,initialRevision,false)
+    scratch[12]=0x04;check(a,false,false)
+    scratch[12]=0x84;check(a,false,false)
+    view:=NewNodeView(separate[7:23:40]);view.ptype=4
+    check(&view,raw(separate[7:23:40]),false)
+    scratch[12]=0x44
+    short:=NewNodeView(scratch[:13]);if short.ptype!=0{panic("different short ctor cache")}
+    check(&short,false,false);short.ptype=4;check(&short,false,true)
+    exact:=NewNodeView(scratch[:14]);if exact.ptype!=0{panic("different exact short ctor cache")}
+    exact.ptype=4;check(&exact,true,false)
+    nilData:=NewNodeView(nil);check(&nilData,false,false);nilData.ptype=4;check(&nilData,false,true)
+    empty:=NewNodeView(make([]byte,0));check(&empty,false,false);empty.ptype=4;check(&empty,false,true)
+    check(nil,false,true)
+    final:=append([]byte(nil),before...);final[12]=0x44;final[13]=0
+    if !rgLeafRevEqual(data,before)||!rgLeafRevEqual(separate,before)||!rgLeafRevEqual(scratch,final)||len(out)!=48{
+        panic("different final private descriptor/visible bytes or row custody")}
+    return out
+}
