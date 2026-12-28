@@ -125,6 +125,7 @@ func TestTypedIRPrettybenchActualPointerLocalGeometry(t *testing.T){
         MethodIndex int `json:"method_index"`
         MethodSpan IRSpan `json:"method_span"`
         MethodText string `json:"method_text"`
+        MethodCandidates []map[string]any `json:"actual_method_candidates,omitempty"`
         StoredProducer map[string]any `json:"stored_producer,omitempty"`
     }
     opName:=func(op IROp)string{
@@ -134,6 +135,7 @@ func TestTypedIRPrettybenchActualPointerLocalGeometry(t *testing.T){
     geometry:=[]row{}
     methodSpanMismatches:=0
     allLoadSpanMismatches:=0
+    receiptCheckFailures:=0
     for _,bb:=range f.Blocks[1:]{for j,op:=range bb.Instrs{
         var place IRPlaceID
         for _,pid:=range op.Places{
@@ -156,15 +158,67 @@ func TestTypedIRPrettybenchActualPointerLocalGeometry(t *testing.T){
                 allLoadSpanMismatches++
                 if len(op.Results)!=1{t.Fatal("different actual pointer receiver sample result")}
                 for mj,method:=range bb.Instrs{
-                    if method.Op!=IRMethodRef||len(method.Inputs)!=1||method.Inputs[0]!=op.Results[0]||
-                        method.Span!=op.Span||method.Receiver!=IRReceiverPointer||len(method.FieldPath)!=0||
-                        len(method.Results)!=1||mj<=j{continue}
+                    if method.Op!=IRMethodRef{continue}
+                    usesValue:=false
+                    for _,input:=range method.Inputs{if input==op.Results[0]{usesValue=true}}
+                    if !usesValue{continue}
+                    // Retain the actual raw candidate and individual
+                    // existing join predicates even when any gate fails.
+                    // This is measurement only, not a relaxed join.
+                    exactInput:=len(method.Inputs)==1&&method.Inputs[0]==op.Results[0]
+                    spanMatches:=method.Span==op.Span
+                    pointerMode:=method.Receiver==IRReceiverPointer
+                    noFieldPath:=len(method.FieldPath)==0
+                    oneResult:=len(method.Results)==1
+                    afterLoad:=mj>j
+                    candidate:=map[string]any{
+                        "block":bb.ID,"index":mj,"raw":method,"span_text":spanText(method.Span),
+                        "expected_pointer_mode":IRReceiverPointer,"ordinary_copy_mode":IRReceiverCopy,
+                        "exact_input":exactInput,"span_matches":spanMatches,"pointer_mode_matches":pointerMode,
+                        "no_field_path":noFieldPath,"one_result":oneResult,"after_load":afterLoad,
+                    }
                     receipt,e:=b.checkedBoundMethodSite(f,method)
-                    if e!=nil||receipt==nil||receipt.block!=bb.ID||receipt.instructionIndex!=mj||receipt.selector==nil||
-                        receipt.ref.ReceiverBase==nil||!types.Identical(receipt.ref.ReceiverType,receipt.ref.DeclaredReceiver)||
-                        len(receipt.ref.ReceiverPath)!=0{continue}
-                    receiver,ok:=ast.Unparen(receipt.ref.ReceiverBase).(*ast.Ident)
-                    if !ok||info.Uses[receiver]!=object||p.SpanNode(receiver)!=pl.Span||p.SpanNode(receipt.selector)!=op.Span{continue}
+                    candidate["receipt_present"]=receipt!=nil
+                    candidate["receipt_error"]=""
+                    if e!=nil{candidate["receipt_error"]=e.Error()}
+                    rawShape:=exactInput&&spanMatches&&noFieldPath&&oneResult&&afterLoad
+                    receiptCheckFailed:=rawShape&&(e!=nil||receipt==nil)
+                    candidate["receipt_check_failed"]=receiptCheckFailed
+                    if receiptCheckFailed{receiptCheckFailures++}
+                    validReceipt:=false;receiverJoin:=false
+                    if receipt!=nil{
+                        sameBlock:=receipt.block==bb.ID
+                        sameIndex:=receipt.instructionIndex==mj
+                        hasSelector:=receipt.selector!=nil
+                        hasBase:=receipt.ref.ReceiverBase!=nil
+                        unchangedType:=receipt.ref.ReceiverType!=nil&&receipt.ref.DeclaredReceiver!=nil&&
+                            types.Identical(receipt.ref.ReceiverType,receipt.ref.DeclaredReceiver)
+                        noReceiverPath:=len(receipt.ref.ReceiverPath)==0
+                        candidate["receipt_block"]=receipt.block;candidate["receipt_index"]=receipt.instructionIndex
+                        candidate["receipt_block_matches"]=sameBlock;candidate["receipt_index_matches"]=sameIndex
+                        candidate["receipt_selector_present"]=hasSelector;candidate["receipt_base_present"]=hasBase
+                        candidate["receipt_mode"]=receipt.ref.ReceiverMode
+                        candidate["unchanged_receiver_type"]=unchangedType;candidate["no_receiver_path"]=noReceiverPath
+                        if receipt.ref.ReceiverType!=nil{candidate["receiver_type"]=types.TypeString(receipt.ref.ReceiverType,nil)}
+                        if receipt.ref.DeclaredReceiver!=nil{candidate["declaring_type"]=types.TypeString(receipt.ref.DeclaredReceiver,nil)}
+                        if receipt.ref.Origin!=nil{candidate["method_origin"]=receipt.ref.Origin.FullName()}
+                        if hasSelector{candidate["selector_span"]=p.SpanNode(receipt.selector)}
+                        if hasBase{
+                            candidate["base_span"]=p.SpanNode(receipt.ref.ReceiverBase)
+                            receiver,ok:=ast.Unparen(receipt.ref.ReceiverBase).(*ast.Ident)
+                            candidate["receiver_ident"]=ok
+                            objectMatches:=ok&&info.Uses[receiver]==object
+                            placeMatches:=ok&&p.SpanNode(receiver)==pl.Span
+                            selectorMatches:=hasSelector&&p.SpanNode(receipt.selector)==op.Span
+                            candidate["receiver_object_matches"]=objectMatches
+                            candidate["receiver_place_span_matches"]=placeMatches
+                            candidate["selector_load_span_matches"]=selectorMatches
+                            receiverJoin=objectMatches&&placeMatches&&selectorMatches
+                        }
+                        validReceipt=e==nil&&sameBlock&&sameIndex&&hasSelector&&hasBase&&unchangedType&&noReceiverPath
+                    }
+                    r.MethodCandidates=append(r.MethodCandidates,candidate)
+                    if !exactInput||!spanMatches||!pointerMode||!noFieldPath||!oneResult||!afterLoad||!validReceipt||!receiverJoin{continue}
                     if r.MethodJoin{t.Fatal("different unique actual bound method receiver receipt")}
                     r.MethodJoin=true;r.MethodIndex=mj;r.MethodSpan=method.Span;r.MethodText=spanText(method.Span)
                 }
@@ -184,6 +238,7 @@ func TestTypedIRPrettybenchActualPointerLocalGeometry(t *testing.T){
         "frame_body_exact":f.Body==f.Decl.Body,"frame_captures":len(f.Captures),"frame_cells":len(f.CapturedCells),
         "all_store_values":d.writes[slot],"source_identifiers":sourceIDs,"physical_slot_rows":geometry,
         "strict_span_mismatches":allLoadSpanMismatches,"exact_bound_receiver_span_mismatches":methodSpanMismatches,
+        "bound_receiver_receipt_check_failures":receiptCheckFailures,
         "pointer_non_nil":d.pointerNonNil(value,map[IRValueID]bool{}),
         "checked_local_assignment":d.checkedPointerLocalAssignment(value,slot),
         "ordinary_function_verified":true,"source_only":true,"emitted":false,"native":false,"rust":false,
@@ -191,4 +246,7 @@ func TestTypedIRPrettybenchActualPointerLocalGeometry(t *testing.T){
     if len(sourceIDs)==0||len(geometry)==0||len(sourceIDs)>32||len(geometry)>64{t.Fatal("different bounded actual pointer geometry")}
     raw,e:=json.Marshal(result);if e!=nil{t.Fatal(e)}
     fmt.Printf("PRETTYBENCH_POINTER_GEOMETRY %s\n",raw)
+    if receiptCheckFailures!=0{
+        t.Fatalf("actual bound-receiver receipt check failed at %d measured candidate(s); see exact raw geometry above",receiptCheckFailures)
+    }
 }

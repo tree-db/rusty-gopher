@@ -43,7 +43,7 @@ jobs:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
         with:
           ref: ${{ github.event.pull_request.head.sha }}
-          fetch-depth: 2
+          fetch-depth: 3
           persist-credentials: false
       - name: Exact frozen compiler checkout and source witness identity
         shell: bash
@@ -52,11 +52,13 @@ jobs:
         run: |
           set -euo pipefail
           test "$(git rev-parse HEAD)" = "$HEAD_SHA"
-          test "$(git rev-parse HEAD^)" = 'c24f20649b0083bbd30e24f04fa19badd3a6a8f3'
+          test "$(git rev-parse HEAD^)" = 'f337ed161820e176259e30c894d2fd570c69c260'
+          test "$(git rev-parse HEAD^^)" = 'c24f20649b0083bbd30e24f04fa19badd3a6a8f3'
           test "$(git rev-list --parents -n1 HEAD | wc -w)" = 2
-          test "$(git diff-tree --no-commit-id --name-status -r HEAD | sort)" = "$(printf 'A\t.github/workflows/prettybench-pointer-geometry.yml\nA\tinternal/compiler/typed_ir_prettybench_pointer_geometry_test.go\nA\tscripts/verify/qualify-unchanged-prettybench-pointer-geometry.py')"
+          test "$(git diff-tree --no-commit-id --name-status -r HEAD | sort)" = "$(printf 'M\t.github/workflows/prettybench-pointer-geometry.yml\nM\tinternal/compiler/typed_ir_prettybench_pointer_geometry_test.go')"
+          test "$(git diff --name-status HEAD^^ HEAD | sort)" = "$(printf 'A\t.github/workflows/prettybench-pointer-geometry.yml\nA\tinternal/compiler/typed_ir_prettybench_pointer_geometry_test.go\nA\tscripts/verify/qualify-unchanged-prettybench-pointer-geometry.py')"
           test "$(git hash-object scripts/verify/qualify-unchanged-prettybench-pointer-geometry.py)" = 'be112ad5999c14978f50971467eb26ac8fdfb583'
-          test "$(git hash-object internal/compiler/typed_ir_prettybench_pointer_geometry_test.go)" = '35f86ebe8fa4a14219929199ac2208a52c6b8337'
+          test "$(git hash-object internal/compiler/typed_ir_prettybench_pointer_geometry_test.go)" = 'bd8ca94f2e0b39a5fcbdcc5c2c5f65d07a1c7d92'
           test "$(git hash-object scripts/verify/qualify-unchanged-prettybench-pointer-source.py)" = '52aca53d90dd42547a61e5b2408520cc30158319'
           test -z "$(git status --porcelain)"
           root="$(realpath "$RUNNER_TEMP")/prettybench-pointer-geometry"
