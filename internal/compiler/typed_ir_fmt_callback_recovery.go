@@ -182,7 +182,7 @@ func(s *typedIRFmtRecoveryPlan) sealBody(f *IRFunction,c typedIRFmtRecoveryCandi
         colors[id]=2;return true
     }
     if !visit(f.Entry){return false}
-    count:=0
+    count,reachableTraps:=0,0
     for _,b:=range f.Blocks[1:]{
         for j,i:=range b.Instrs{
             count++;if count>512{return false}
@@ -199,7 +199,7 @@ func(s *typedIRFmtRecoveryPlan) sealBody(f *IRFunction,c typedIRFmtRecoveryCandi
                 if !typedIRFmtRecoverySafeBinary(i.Token){return false}
                 if i.Token==token.QUO||i.Token==token.REM{
                     if !typedIRRecoverIntegerDivision(p,k,i){return false}
-                    s.traps[k]=typedIRRecoverCopiedInstruction(i)
+                    s.traps[k]=typedIRRecoverCopiedInstruction(i);if colors[b.ID]==2{reachableTraps++}
                 }
             case IRConvert:
                 if len(i.Inputs)!=1||len(i.Results)!=1||valueType(i.Inputs[0])==nil||valueType(i.Results[0])==nil{return false}
@@ -211,7 +211,7 @@ func(s *typedIRFmtRecoveryPlan) sealBody(f *IRFunction,c typedIRFmtRecoveryCandi
                 if arg==nil||src==nil||len(src.Args)!=1||
                     !types.Identical(arg,types.Typ[types.String])&&!types.Identical(arg,types.Typ[types.UntypedString])||
                     !typedIRRecoverSampledScalars(p,f,k,i,src.Args,[]types.Type{arg}){return false}
-                s.traps[k]=typedIRRecoverCopiedInstruction(i)
+                s.traps[k]=typedIRRecoverCopiedInstruction(i);if colors[b.ID]==2{reachableTraps++}
             default:return false
             }
         }
@@ -223,7 +223,9 @@ func(s *typedIRFmtRecoveryPlan) sealBody(f *IRFunction,c typedIRFmtRecoveryCandi
         default:return false
         }
     }
-    return true
+    // The first-stage catcher is not a broader total-method proof.
+    // Each sealed callback must contribute a reachable verified marker.
+    return reachableTraps>0
 }
 func prepareTypedIRFmtRecovery(p *IRProgram,q *typedIRInterfacePlanner)(*typedIRFmtRecoveryPlan,error){
     if q==nil||len(q.fmtRecoveryCandidates)==0{return nil,nil}

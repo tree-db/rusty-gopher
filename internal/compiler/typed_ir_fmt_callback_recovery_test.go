@@ -87,6 +87,33 @@ func TestTypedIRFmtImplicitMarkerRecoveryExactSourceAndPhysical(t *testing.T){
     if _,err=prepareTypedIRFmtRecovery(p,q);err==nil||!strings.Contains(err.Error(),"closed ordinary scalar method and call-use proof"){
         t.Fatalf("direct call borrowed implicit fmt marker authority: %v",err)
     }
+    // A different otherwise safe scalar method with a branching return
+    // must not borrow the marker authority of the other actual callbacks.
+    // It provisionally enters the exact source census, but its own
+    // final effect proof has no verified reachable trap.
+    trapFree:=strings.Replace(typedIRFmtRecoveryFreshSource,"func main(){",`type Plain int
+func (v Plain) String()string { if v==0{return "zero"};return "one" }
+func main(){ fmt.Println(Plain(0));`,1)
+    p=readableStraightActualSource(t,trapFree)
+    q,stock,err=typedIRErrorsJoinPrepareOrdinary(p)
+    if err!=nil||q==nil||stock==nil||!stock.matches(p,q)||verifyTypedIR(p)!=nil||len(q.fmtRecoveryCandidates)!=4{
+        t.Fatal("different actual trap-free adjacent checked candidate",err)
+    }
+    free,positive:=0,0
+    for _,candidate:=range q.fmtRecoveryCandidates{
+        body:=p.Function(q.methodSymbols[candidate.method.Selection])
+        copied:=&typedIRFmtRecoveryPlan{program:p,planner:q,traps:map[typedIRRecoverSite]IRInstr{}}
+        proved:=copied.sealBody(body,candidate)
+        if strings.HasSuffix(candidate.dynamic.Go.String(),".Plain"){
+            if proved||len(copied.traps)!=0{t.Fatal("trap-free method borrowed another callback marker authority")};free++
+        }else{
+            if !proved||len(copied.traps)==0{t.Fatal("actual trap-positive method lost independent marker authority")};positive++
+        }
+    }
+    if free!=1||positive!=3{t.Fatal("different independent trap-free and trap-positive method roster")}
+    if _,err=prepareTypedIRFmtRecovery(p,q);err==nil||!strings.Contains(err.Error(),"closed ordinary scalar method and call-use proof"){
+        t.Fatalf("trap-free method obtained bounded catcher authority: %v",err)
+    }
     // Typed nil is not an empty receiver and must not obtain the new
     // catcher until the compiler proves that dynamic receiver semantics.
     nilSource:=`package main
