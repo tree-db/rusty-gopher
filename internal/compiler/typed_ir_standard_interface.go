@@ -277,6 +277,11 @@ func (q *typedIRInterfacePlanner) ownsStandardImport(source,dep *types.Package)b
     if q.stock!=nil&&q.stock.noopStartup.registered(dep.Path()){
         return q.stock.matches(q.program,q)&&q.stock.noopStartup.owns(q.program,q,source,dep)
     }
+    // The checked static WaitGroup lifecycle and exact stock startup
+    // projection have no other ordinary sync import authority.
+    if dep.Path()=="sync"&&q.stock!=nil&&q.stock.waitGroup!=nil{
+        return q.stock.matches(q.program,q)&&q.standardUses[source][dep]&&q.stock.waitGroup.owns(source,dep)
+    }
     // A real private stock initializer is not an ordinary operation
     // receipt or a no-work waiver. A direct canonical iter import must
     // have its own checked actual startup edge.
