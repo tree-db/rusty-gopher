@@ -282,12 +282,12 @@ func typedIREmitFocusedRootDescriptorFragment(l *typedIRLoader,entries map[strin
     if len(raw)==0||len(raw)>128<<10||externalSHA([]byte(raw))!=rawSHA||count<=0||len(expected)!=count||len(expectedOutside)==0{return fail()}
     dispatch,outside,err:=typedIRFocusedRootCutDispatchLines(raw,count,entry);if err!=nil{return fail()}
     actualOutside:=[]string{}
-    for _,row:=range outside{if row.code!=""{actualOutside=append(actualOutside,row.raw)}}
+    for _,row:=range outside{actualOutside=append(actualOutside,row.raw)}
     if !reflect.DeepEqual(actualOutside,expectedOutside){return fail()}
     for id,want:=range expected{
         lines,ok:=dispatch[id];if !ok||len(lines)==0||len(want)==0{return fail()}
         got:=[]string{}
-        for _,row:=range lines{if row.code!=""{if !row.direct{return fail()};got=append(got,row.raw)}}
+        for _,row:=range lines{if !row.direct{return fail()};got=append(got,row.raw)}
         if !reflect.DeepEqual(got,want){return fail()}
     }
     return nil

@@ -704,15 +704,9 @@ func typedIREmitFocusedRootCutFragment(l *typedIRLoader,entries map[string]*type
     errorCuts:=[]typedIRFocusedRootCutErrorReadABI{}
     for _,id:=range errorIDs{row:=distinctReads[id];fmt.Fprintf(&trait,"    fn %s() -> %s;\n",row.RustName,row.Result.RustType);errorCuts=append(errorCuts,row)}
     trait.WriteString("}\n")
-    raw,err:=e.function(f);if err!=nil{return nil,err}
-    if len(raw)==0||len(raw)>128<<10||!strings.HasPrefix(raw,"pub fn "+e.unqualified(f.Symbol)+"<Cut: crate::go_root_cut_abi::RootCuts>(")||
-        len(r.rendered)!=len(r.cutCalls)+len(r.methodRefs)+len(r.panicSites)+len(r.errorNilSites)+len(r.errorReadSites){return fail("exact complete private root control and typed cut rendering")}
-    if namedErrorResult!=nil{
-        slots:=make([]string,len(f.Results));for j,id:=range f.Results{slots[j]=e.local(id)}
-        initial:=f.Blocks[namedErrorResult.InitialBlock].Instrs[namedErrorResult.InitialStore].Inputs[0]
-        if err:=typedIRFocusedRootCutRenderedErrorReturns(raw,externalSHA([]byte(raw)),namedErrorResult,slots,initial,len(f.Blocks)-1);err!=nil{return nil,err}
-        if err:=typedIRFocusedRootCutRenderedWholeDispatch(raw,externalSHA([]byte(raw)),e,f);err!=nil{return nil,err}
-    }
+    rendered,err:=typedIRFocusedRootCutRenderChecked(e,f,namedErrorResult,func()(string,error){return e.function(f)})
+    if err!=nil{return nil,err}
+    raw:=rendered.Rust
     if err:=typedIRFocusedRootCutFinalDeclaration(l,plan.root,budget);err!=nil{return nil,err}
     // Explicitly bind only the ordinary runtime modules actually
     // referenced by generated body, projected types and trait.
@@ -734,10 +728,39 @@ func typedIREmitFocusedRootCutFragment(l *typedIRLoader,entries map[string]*type
     if needed["go_callable"]{assets=append(assets,typedIRFocusedMethodFragmentAsset{Path:"go_callable.rs",SHA256:externalSHA(typedIRCallableRuntime())})}
     if needed["typed_ir_runtime"]{assets=append(assets,typedIRFocusedMethodFragmentAsset{Path:"typed_ir_runtime.rs",SHA256:externalSHA([]byte(typedIRRustRuntime))})}
     if err=budget.spendReceipt(len(cuts)+len(records)+len(writes),raw,typesRust,trait.String());err!=nil{return nil,err}
-    return &typedIRFocusedRootCutFragmentReceipt{Schema:"go2rust-focused-root-cut-rust-fragment/v1",Status:"fragment_rendered",Root:plan.root.row.ID,
-        RustSymbol:e.unqualified(f.Symbol),Rust:raw,RustSHA256:externalSHA([]byte(raw)),TypesRust:typesRust,TypesRustSHA256:externalSHA([]byte(typesRust)),
-        CutTraitRust:trait.String(),CutTraitSHA256:externalSHA([]byte(trait.String())),Receiver:receiverABI,Params:params,Results:results,
-        Records:records,Cuts:cuts,ErrorReadCuts:errorCuts,NamedErrorResult:namedErrorResult,Writes:writes,RuntimeAssets:assets,ExplicitUnsupportedPanicEdges:len(r.panicSites),ErrorNilnessOnly:len(r.errors)>0,FullRootControl:true},nil
+    rendered.Schema="go2rust-focused-root-cut-rust-fragment/v1"
+    rendered.Status="fragment_rendered";rendered.Root=plan.root.row.ID;rendered.RustSymbol=e.unqualified(f.Symbol)
+    rendered.TypesRust=typesRust;rendered.TypesRustSHA256=externalSHA([]byte(typesRust))
+    rendered.CutTraitRust=trait.String();rendered.CutTraitSHA256=externalSHA([]byte(trait.String()))
+    rendered.Receiver=receiverABI;rendered.Params=params;rendered.Results=results;rendered.Records=records
+    rendered.Cuts=cuts;rendered.ErrorReadCuts=errorCuts;rendered.Writes=writes;rendered.RuntimeAssets=assets
+    rendered.ExplicitUnsupportedPanicEdges=len(r.panicSites);rendered.ErrorNilnessOnly=len(r.errors)>0;rendered.FullRootControl=true
+    return rendered,nil
+}
+
+// The private rendering boundary constructs no source receipt until the
+// actual sealed frame's emitted body passes all production postconditions.
+// The internal renderer callback is explicit, not configurable by CLI or
+// external input; tests may transform an actual rendered candidate here.
+func typedIRFocusedRootCutRenderChecked(e irRustEmitter,f *IRFunction,named *typedIRFocusedRootCutNamedErrorResult,
+    render func()(string,error))(*typedIRFocusedRootCutFragmentReceipt,error){
+    fail:=func()(*typedIRFocusedRootCutFragmentReceipt,error){return nil,fmt.Errorf("unproved private root-cut Rust fragment: exact complete private root control and typed cut rendering")}
+    r:=e.focusedRootCutFragment
+    if r==nil||f==nil||e.fn!=f||!r.matches(e)||render==nil{return fail()}
+    raw,err:=render();if err!=nil{return nil,err}
+    if len(raw)==0||len(raw)>128<<10||!strings.HasPrefix(raw,"pub fn "+e.unqualified(f.Symbol)+"<Cut: crate::go_root_cut_abi::RootCuts>(")||
+        len(r.rendered)!=len(r.cutCalls)+len(r.methodRefs)+len(r.panicSites)+len(r.errorNilSites)+len(r.errorReadSites){return fail()}
+    digest:=externalSHA([]byte(raw))
+    if named!=nil{
+        if named.InitialBlock==0||int(named.InitialBlock)>=len(f.Blocks)||named.InitialStore<0||
+            named.InitialStore>=len(f.Blocks[named.InitialBlock].Instrs){return fail()}
+        init:=f.Blocks[named.InitialBlock].Instrs[named.InitialStore]
+        if init.Op!=IRStore||len(init.Inputs)!=1{return fail()}
+        slots:=make([]string,len(f.Results));for j,id:=range f.Results{slots[j]=e.local(id)}
+        if err:=typedIRFocusedRootCutRenderedErrorReturns(raw,digest,named,slots,init.Inputs[0],len(f.Blocks)-1);err!=nil{return nil,err}
+        if err:=typedIRFocusedRootCutRenderedWholeDispatch(raw,digest,e,f);err!=nil{return nil,err}
+    }
+    return &typedIRFocusedRootCutFragmentReceipt{Rust:raw,RustSHA256:digest,NamedErrorResult:named},nil
 }
 
 func typedIRObserveFocusedRootCutFragment(l *typedIRLoader,entries map[string]*typedIRArchiveDiagnosticSourcePackage,

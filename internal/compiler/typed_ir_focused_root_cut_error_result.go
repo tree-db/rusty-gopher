@@ -246,9 +246,9 @@ func typedIRFocusedRootCutNamedErrorReturnProof(p *IRProgram,f *IRFunction,plan 
             entrySeen=true
         }
         if entrySeen&&!dispatchSeen&&lex!=""&&lex!=entryLine&&lex!="loop {"&&lex!="match pc {"{return fail()}
-        if entrySeen&&!dispatchSeen&&lex=="loop {"&&previousCode!=entryLine{return fail()}
+        if entrySeen&&!dispatchSeen&&lex=="loop {"&&(previousCode!=entryLine||line!="loop {"){return fail()}
         if lex=="match pc {"{
-            if !entrySeen||dispatchSeen||block!=0||before!=2||depth!=before+1||previousCode!="loop {"{return fail()}
+            if line!="match pc {"||!entrySeen||dispatchSeen||block!=0||before!=2||depth!=before+1||previousCode!="loop {"{return fail()}
             dispatchSeen=true;dispatch=depth;previousCode=lex;continue
         }
         if block==0&&strings.HasPrefix(lex,"pc = "){return fail()}
@@ -259,17 +259,17 @@ func typedIRFocusedRootCutNamedErrorReturnProof(p *IRProgram,f *IRFunction,plan 
         }else if dispatch>=0&&before==dispatch&&strings.HasSuffix(lex," => {"){
             leading:=strings.TrimSuffix(lex," => {")
             n,err:=strconv.Atoi(leading)
-            if err!=nil||wildcardSeen||n!=len(blocks)+1||n>blockCount||block!=0||blocks[IRBlockID(n)]!=nil||depth!=before+1{return fail()}
+            if err!=nil||line!=fmt.Sprintf("%d => {",n)||wildcardSeen||n!=len(blocks)+1||n>blockCount||block!=0||blocks[IRBlockID(n)]!=nil||depth!=before+1{return fail()}
             block=IRBlockID(n);armDepth=depth;blocks[block]=[]typedIRFocusedRootCutDispatchLine{};continue
         }else if dispatch>=0&&before==dispatch&&block==0&&lex!=""&&lex!="}"{return fail()}
         if block!=0&&depth<armDepth{
-            if depth!=dispatch||lex!="}"{return fail()};block=0;armDepth=-1;continue
+            if depth!=dispatch||lex!="}"||line!="}"{return fail()};block=0;armDepth=-1;continue
         }
         if line!=""{
             x:=typedIRFocusedRootCutDispatchLine{raw:line,code:lex,direct:before==armDepth&&depth==before}
             if block!=0{blocks[block]=append(blocks[block],x)}else{outside=append(outside,x)}
         }
-        if dispatch>=0&&depth<dispatch{if block!=0||!wildcardSeen||depth!=dispatch-1||lex!="}"{return fail()};dispatch=-1}
+        if dispatch>=0&&depth<dispatch{if block!=0||!wildcardSeen||depth!=dispatch-1||lex!="}"||line!="}"{return fail()};dispatch=-1}
     }
     if !entrySeen||!dispatchSeen||!wildcardSeen||dispatch!=-1||block!=0||depth!=0||len(blocks)!=blockCount||blocks[entry]==nil{return fail()}
     return blocks,outside,nil

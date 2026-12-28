@@ -3,6 +3,7 @@ package compiler
 import (
     "encoding/json"
     "fmt"
+    "go/types"
     "os"
     "path/filepath"
     "runtime"
@@ -117,6 +118,7 @@ func Value(){var c Cursor; _,_=c.Probe(0)}
             if badEntry==frag.Rust||typedIRFocusedRootCutRenderedErrorReturns(badEntry,externalSHA([]byte(badEntry)),result,ordered,initial,ir.Blocks)==nil{
                 t.Fatal("changed initial dispatch arm retained named error return authority")
             }
+            for _,changed:=range typedIRRootCutMalformedDelimiters(t,frag.Rust){if typedIRFocusedRootCutRenderedErrorReturns(changed,externalSHA([]byte(changed)),result,ordered,initial,ir.Blocks)==nil{t.Fatal("malformed raw dispatch delimiter retained named return authority")}}
             movedWildcard:=typedIRRootCutMoveWildcardFirst(t,frag.Rust)
             if typedIRFocusedRootCutRenderedErrorReturns(movedWildcard,externalSHA([]byte(movedWildcard)),result,ordered,initial,ir.Blocks)==nil{t.Fatal("wildcard before numbered arms retained named return authority")}
             actual,outer,e:=typedIRFocusedRootCutDispatchLines(frag.Rust,ir.Blocks,result.InitialBlock);if e!=nil{t.Fatal(e)}
@@ -167,4 +169,77 @@ func typedIRRootCutMoveWildcardFirst(t *testing.T,raw string)string{
     if strings.Count(raw,wildcard)!=1||strings.Count(raw,first)!=1{t.Fatal("missing unique actual dispatch wildcard/first numbered arm")}
     changed:=strings.Replace(raw,wildcard,"",1)
     return strings.Replace(changed,first,"\n"+wildcard+"1 => {\n",1)
+}
+
+func typedIRRootCutMalformedDelimiters(t *testing.T,raw string)[]string{
+    t.Helper()
+    changes:=[][2]string{
+        {"\nmatch pc {\n","\nmatch pc { \"extra\"\n"},
+        {"\nloop {\n","\nloop { \"extra\"\n"},
+        {"\n1 => {\n","\n+1 => {\n"},
+        {"\n}\n2 => {\n","\n} \"extra\"\n2 => {\n"},
+    }
+    out:=[]string{}
+    for _,pair:=range changes{if strings.Count(raw,pair[0])!=1{t.Fatal("missing unique exact raw dispatch delimiter")};out=append(out,strings.Replace(raw,pair[0],pair[1],1))}
+    return out
+}
+
+// Actual checked source/IR named-return frame, isolated to the one
+// private rendering body. This tests the production post-render
+// boundary, not imported-error source admission (the source test above
+// measures that separately). No CLI flag or mutable global injection.
+func TestTypedIRFocusedRootCutNamedErrorRenderBoundary(t *testing.T){
+    const source=`package main
+type Cursor struct{}
+func(c *Cursor) Probe(i int)(v int,err error){
+    if i<0{return 0,nil}
+    return i,nil
+}
+func main(){var c Cursor;_,_=c.Probe(1)}
+`
+    p:=diagnosticCheckedCommand(t,source)
+    binding,e:=prepareTypedIRReachableFunctions(p);if e!=nil{t.Fatal(e)}
+    if e=lowerTypedIRInstances(p,binding);e!=nil{t.Fatal(e)}
+    if e=verifyTypedIR(p);e!=nil{t.Fatal(e)}
+    var f *IRFunction
+    for _,frame:=range p.Functions{if p.Symbols[frame.Symbol].Name=="Probe"{if f!=nil{t.Fatal("duplicate actual checked named frame")};f=frame}}
+    if f==nil||f.Receiver==0||len(f.Results)!=2||f.Entry==0{t.Fatal("missing actual checked named receiver frame")}
+    errSymbol:=f.Results[1];errorType:=p.Symbols[errSymbol].Type
+    if !types.Identical(p.Types[errorType].Go,types.Universe.Lookup("error").Type()){t.Fatal("different actual named result type")}
+    shell:=*p;shell.Entry=0;shell.InitPackages=nil;shell.Functions=[]*IRFunction{f}
+    shell.Packages=append([]IRPackage(nil),p.Packages...)
+    for j:=range shell.Packages{shell.Packages[j].InitFunction=0;shell.Packages[j].InitFuncs=nil}
+    if e=verifyTypedIRFunction(&shell,f);e!=nil{t.Fatal("actual isolated checked frame",e)}
+    proof:=&typedIRFocusedRootCutNamedErrorResult{ResultIndex:1,Symbol:errSymbol,Type:errorType,InitialStore:-1}
+    points:=map[IRValueID]IRInstr{}
+    for _,b:=range f.Blocks[1:]{for _,op:=range b.Instrs{for _,v:=range op.Results{points[v]=op}}}
+    for _,b:=range f.Blocks[1:]{for at,op:=range b.Instrs{
+        if op.Op!=IRStore||len(op.Places)!=1||len(op.Inputs)!=1{continue}
+        pl:=f.Places[op.Places[0]];if pl.Kind!=IRPlaceSymbol||pl.Symbol!=errSymbol{continue}
+        v:=op.Inputs[0];zero,ok:=points[v]
+        if !ok||zero.Op!=IRZero||f.Values[v].Type!=errorType{t.Fatal("different actual canonical named nil sample")}
+        if b.Term.Kind==IRReturn&&op.Span==b.Term.Span{
+            source:=typedIRArchiveLocalIRSpan{Known:true,Start:op.Span.Start,End:op.Span.End}
+            expr:=typedIRArchiveLocalIRSpan{Known:true,Start:zero.Span.Start,End:zero.Span.End}
+            proof.Returns=append(proof.Returns,typedIRFocusedRootCutErrorReturn{Source:source,ErrorSource:expr,Kind:"canonical_nil",
+                Block:b.ID,Instruction:at,ResultSymbol:errSymbol,Place:pl.ID,Value:v})
+        }else{
+            if b.ID!=f.Entry||proof.InitialStore!=-1{t.Fatal("different actual named initialization")}
+            proof.InitialBlock=b.ID;proof.InitialStore=at
+        }
+    }}
+    if proof.InitialBlock!=f.Entry||proof.InitialStore<0||len(proof.Returns)!=2{t.Fatal("different actual checked named return roster")}
+    r:=&typedIRFocusedRootCutFragment{p:&shell,f:f,errors:map[IRTypeID]bool{errorType:true},rendered:map[typedIRFocusedRootCutSite]bool{}}
+    emitter:=irRustEmitter{p:&shell,fn:f,focusedRootCutFragment:r}
+    calls:=0
+    good,e:=typedIRFocusedRootCutRenderChecked(emitter,f,proof,func()(string,error){calls++;return emitter.function(f)})
+    if e!=nil||good==nil||good.Rust==""||good.NamedErrorResult!=proof||calls!=1{t.Fatal("actual checked frame render refused",e)}
+    sample:=fmt.Sprintf("t_%d = crate::go_root_cut_abi::RootCutError::Nil;",proof.Returns[0].Value)
+    if strings.Count(good.Rust,sample)!=1{t.Fatal("missing unique actual named sampled assignment")}
+    refused,e:=typedIRFocusedRootCutRenderChecked(emitter,f,proof,func()(string,error){
+        calls++;raw,e:=emitter.function(f);if e!=nil{return "",e}
+        if raw!=good.Rust{t.Fatal("different actual fresh private render baseline")}
+        return strings.Replace(raw,sample,"continue;\n"+sample,1),nil
+    })
+    if e==nil||refused!=nil||calls!=2{t.Fatal("production named render boundary published bypassed source/result receipt",e,refused)}
 }

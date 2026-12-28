@@ -138,6 +138,8 @@ func New() *Cursor { return &Cursor{} }
             }
             nilValue:=func(line string)string{lhs,_,ok:=strings.Cut(line," = ");if !ok{t.Fatal("different actual descriptor assignment syntax")};return lhs+" = <crate::go_memory::Slice<u8>>::default();"}
             altered:=[]string{
+                replace(branch,"\"extra\"\n"+branch),
+                replace(branch,"// extra\n"+branch),
                 typedIRRootCutMoveWildcardFirst(t,frag.Rust),
                 replace(branch,head+" { "+no+" } else { "+yes+" };"),
                 replace(store,"if false {\n"+store+"\n}"),
@@ -149,6 +151,7 @@ func New() *Cursor { return &Cursor{} }
                 replace(viewValue,nilValue(viewValue)),
                 replace(constant,"/*\n"+constant+"\n*/"),
             }
+            altered=append(altered,typedIRRootCutMalformedDelimiters(t,frag.Rust)...)
             if emptyValue!=""{altered=append(altered,replace(emptyValue,nilValue(emptyValue)))}
             for _,line:=range expectedOutside{
                 if strings.HasPrefix(line,"let mut v_")&&strings.Contains(line," = crate::go_memory::Place::new(v_"){
