@@ -348,7 +348,38 @@ def observe_compare(diagnostics,reject,selection,receipt,report,source):
     # compiler boundary or retained actual source; any new stock
     # admission must be qualified before runtime or authority claims.
     calls=local["calls"];opaque=[r["site"] for r in focus["sites"] if r.get("boundary")=="opaque_package"]
-    need(len(calls)==len(opaque)==17 and all(row["site"]==site and row.get("instance",0)>0 and not row.get("type_args") for row,site in zip(calls,opaque)),
+    physical_calls=local["scalar_stock"]["calls"]
+    need(len(calls)<=64 and len(physical_calls)<=64,"different bounded actual scalar call diagnostic roster")
+    # Local call rows follow the verified block/instruction traversal,
+    # whereas the independent focus rows follow source AST order.
+    # Keep both actual order and exact source identity, not a positional
+    # lexical zip and not an order-free comparison of physical rows.
+    def source_key(site):
+        return site["go_start"],site["go_end"]
+    def physical_key(row):
+        return source_key(row["source"])
+    report["local_ir"]["actual_call_order"]=[{"source":list(source_key(row["site"])),
+        "name":row["site"]["target_name"],"instance":row.get("instance",0),
+        "type_arg_count":len(row.get("type_args",[]))} for row in calls]
+    report["local_ir"]["actual_physical_call_order"]=[{"source":list(physical_key(row)),
+        "instance":row.get("instance",0),"block":row["block"],"instruction":row["instruction"]} for row in physical_calls]
+    # A bounded source/physical receipt may be retained as observed
+    # metadata if a subsequent independent source join refuses. No raw
+    # generated source is exported on a witness failure.
+    observed=local["scalar_stock"]
+    need(len(observed.get("affine",{}).get("views",[]))<=64 and len(observed.get("counted",{}).get("reads",[]))<=32,
+         "different bounded actual affine/counted diagnostic roster")
+    report["local_ir"]["observed_affine"]=observed.get("affine")
+    report["local_ir"]["observed_counted"]=observed.get("counted")
+    source_by_key={source_key(site):site for site in opaque}
+    actual_by_key={source_key(row["site"]):row for row in calls}
+    physical_by_key={physical_key(row):row for row in physical_calls}
+    orders=[(r["block"],r["instruction"]) for r in physical_calls]
+    need(len(calls)==len(opaque)==len(physical_calls)==len(source_by_key)==len(actual_by_key)==len(physical_by_key)==17 and
+         set(source_by_key)==set(actual_by_key)==set(physical_by_key) and len(set(orders))==17 and orders==sorted(orders) and
+         [source_key(row["site"]) for row in calls]==[physical_key(row) for row in physical_calls] and
+         all(row["site"]==source_by_key[key] and type(row.get("instance")) is int and row["instance"]>0 and
+             row["instance"]==physical_by_key[key]["instance"] and not row.get("type_args") for key,row in actual_by_key.items()),
          "different independently retained stock physical call site roster")
     for row in calls:
         inputs=row["input_types"];results=row["result_types"]
