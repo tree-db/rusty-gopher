@@ -460,6 +460,7 @@ func typedIRArchiveCheckedSourceRegistryWithCensus(root string,profile typedIRGo
                     fragmentProfile=typedIRFocusedLocalFragmentProfile(profile,rows)
                 }
             }
+            if len(route)==1&&route[0].ClosureFragmentProfile!=""{route[0].closureProfile=&profile}
             result.FocusedSourceCalls=typedIRArchiveDiagnosticFocusCalls(l,rows,entries,physical,cachedFileSHA,main,focus,localBody,fragment,fragmentProfile,route...)
         }
         return result,nil
