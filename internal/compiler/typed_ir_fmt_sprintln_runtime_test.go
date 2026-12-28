@@ -595,3 +595,183 @@ func main(){
     if err=emitTypedIR(p,q);err!=nil{t.Fatal("actual direct field and remaining bounded effects emission",err)}
     typedIRNumericProductionParityExactSourceFirst(t,"example.test/direct-sprintln-field-and-remaining-effects",func(*testing.T)string{return source},"","field true\nrecord-field true\nother true\nbefore-div\ndiv true\nrecord true\nslice true\n")
 }
+
+func TestTypedIRDirectSprintlnDescendantAndLiveAggregateEffects(t *testing.T){
+    typedIRErrorsJoinRequireOrdinaryProfile(t,false)
+    const source=`package main
+import "fmt"
+type Plain struct{N int}
+type Record struct{Inner Plain}
+type Nested struct{S []int}
+func set(p *int){*p=9}
+func main(){
+    r:=Record{Inner:Plain{1}}
+    r.Inner.N=2
+    rt:=fmt.Sprintln(r)
+    println("field",rt=="{{2}}\n")
+    m:=map[int]int{1:10,2:20}
+    delete(m,1)
+    mt:=fmt.Sprintln(m)
+    println("map",mt=="map[2:20]\n")
+    p:=new(Plain)
+    p.N=4
+    pt:=fmt.Sprintln(p)
+    println("pointer",pt=="&{4}\n")
+    backing:=[]int{1}
+    n:=Nested{S:backing}
+    backing[0]=8
+    nt:=fmt.Sprintln(n)
+    println("nested",nt=="{[8]}\n")
+    escaped:=Plain{1}
+    addr:=&escaped.N
+    set(addr)
+    et:=fmt.Sprintln(escaped)
+    println("escaped",et=="{9}\n")
+    x:=1
+    next:=20
+    a:=[]int{0,0,0,0}
+    x,a[len(fmt.Sprintln(x))]=next,7
+    println("lhs",x==20&&a[2]==7&&a[3]==0)
+}
+`
+    p:=readableStraightActualSource(t,source)
+    q,stock,err:=typedIRErrorsJoinPrepareOrdinary(p)
+    if err!=nil||q==nil||stock==nil||!stock.matches(p,q)||verifyTypedIR(p)!=nil{t.Fatal("actual descendant/live aggregate formatter source",err)}
+    f:=readableStraightActualFunction(t,p,"main")
+    spans:=map[string]IRSpan{}
+    var rootName func(ast.Expr)string
+    rootName=func(e ast.Expr)string{
+        switch x:=ast.Unparen(e).(type){
+        case *ast.Ident:return x.Name
+        case *ast.SelectorExpr:return rootName(x.X)
+        case *ast.IndexExpr:return rootName(x.X)
+        }
+        return ""
+    }
+    save:=func(key string,n ast.Node){
+        if spans[key].File!=0{t.Fatal("duplicate exact source effect",key)}
+        spans[key]=p.SpanNode(n)
+    }
+    ast.Inspect(f.Body,func(n ast.Node)bool{
+        switch x:=n.(type){
+        case *ast.AssignStmt:
+            if x.Tok!=token.ASSIGN{break}
+            if len(x.Lhs)==2&&rootName(x.Lhs[0])=="x"&&rootName(x.Lhs[1])=="a"{save("x",x);break}
+            if len(x.Lhs)!=1{break}
+            switch rootName(x.Lhs[0]){
+            case "r":save("r",x)
+            case "p":save("p",x)
+            case "backing":save("n",x)
+            }
+        case *ast.CallExpr:
+            if id,ok:=ast.Unparen(x.Fun).(*ast.Ident);ok{
+                switch id.Name{
+                case "delete":save("m",x)
+                case "set":save("escaped",x)
+                }
+            }
+        }
+        return true
+    })
+    if len(spans)!=6{t.Fatal("missing exact checked source effect roster",spans)}
+    type observation struct{block *IRBlock;call IRInstr;sample,other,callRow int}
+    sites:=map[string]observation{}
+    for bi:=range f.Blocks[1:]{
+        block:=&f.Blocks[bi+1]
+        def:=func(id IRValueID)int{
+            for j,op:=range block.Instrs{for _,v:=range op.Results{if v==id{return j}}}
+            return -1
+        }
+        for j,op:=range block.Instrs{
+            if op.Op!=IRCall{continue}
+            plan,e:=q.standardInterfaceCall(op.Symbol);if e!=nil{t.Fatal(e)}
+            if plan==nil||plan.kind!=typedIRStdSprintln{continue}
+            if len(op.Inputs)!=1{t.Fatal("different actual descendant private pack")}
+            pr:=def(op.Inputs[0]);if pr<0||len(block.Instrs[pr].Inputs)!=1{t.Fatal("different actual descendant single pack")}
+            br:=def(block.Instrs[pr].Inputs[0]);if br<0||len(block.Instrs[br].Inputs)!=1{t.Fatal("different actual descendant box")}
+            sr:=def(block.Instrs[br].Inputs[0]);if sr<0{t.Fatal("missing actual descendant sample")}
+            sampled:=block.Instrs[sr]
+            if sampled.Op!=IRLoad||len(sampled.Places)!=1{t.Fatal("different actual descendant identifier load")}
+            place:=f.Places[sampled.Places[0]]
+            if place.Kind!=IRPlaceSymbol||place.Symbol==0{t.Fatal("different actual descendant canonical slot")}
+            name:=p.Symbols[place.Symbol].Name
+            span,ok:=spans[name]
+            if !ok||sites[name].block!=nil{t.Fatal("different exact descendant sample roster",name)}
+            row:=observation{block:block,call:op,sample:sr,other:-1,callRow:j}
+            for k,other:=range block.Instrs{
+                if other.Span!=span{continue}
+                match:=false
+                switch name{
+                case "r","p","n":
+                    match=other.Op==IRStore&&len(other.Places)==1
+                    if match{
+                        target:=f.Places[other.Places[0]]
+                        if name=="n"{match=target.Kind==IRPlaceIndex&&target.Base!=0&&target.Parent==0
+                        }else{match=target.Kind==IRPlaceField&&target.Parent!=0}
+                    }
+                case "m":match=other.Op==IRDelete
+                case "escaped":match=other.Op==IRCall&&other.Symbol!=0&&p.Symbols[other.Symbol].Name=="set"
+                case "x":
+                    match=other.Op==IRStore&&len(other.Places)==1&&f.Places[other.Places[0]].Kind==IRPlaceSymbol&&
+                        f.Places[other.Places[0]].Symbol==place.Symbol
+                }
+                if match{
+                    if row.other>=0{t.Fatal("duplicate exact physical descendant effect",name)};row.other=k
+                }
+            }
+            if row.other<0{t.Fatal("missing exact physical descendant effect",name)}
+            sites[name]=row
+        }
+    }
+    if len(sites)!=6{t.Fatal("different actual descendant formatter roster")}
+    check:=func(call IRInstr)error{plan,e:=q.standardInterfaceCall(call.Symbol);if e!=nil{return e};return q.proveNativeFmtDomain(f,call,plan)}
+    for _,row:=range sites{if e:=check(row.call);e!=nil{t.Fatal("actual descendant source receipt",e)}}
+    refuse:=func(label string,row observation,copied []IRInstr){
+        t.Helper()
+        original:=row.block.Instrs
+        row.block.Instrs=copied;ordinary,e:=verifyTypedIR(p),check(row.call)
+        row.block.Instrs=original
+        if ordinary!=nil||e==nil||verifyTypedIR(p)!=nil||check(row.call)!=nil{t.Fatal(label,ordinary,e)}
+    }
+    move:=func(label string,row observation,from,to int){
+        t.Helper()
+        original:=row.block.Instrs
+        if from<0||to<0||from>=len(original)||to>=len(original)||from==to{t.Fatal("invalid copied descendant effect order",label)}
+        copied:=append([]IRInstr(nil),original...)
+        if from<to{copy(copied[from:to],copied[from+1:to+1])}else{copy(copied[to+1:from+1],copied[to:from])}
+        copied[to]=original[from]
+        refuse(label,row,copied)
+    }
+    r:=sites["r"];target:=f.Places[r.block.Instrs[r.other].Places[0]]
+    if r.other>=r.sample||target.Parent==0||f.Places[target.Parent].Kind!=IRPlaceField{t.Fatal("different actual nested inline field parent")}
+    move("ordinary-valid copied nested field store after whole-record sample",r,r.other,r.sample)
+    for _,name:=range []string{"m","p","n"}{
+        row:=sites[name];if row.other>=row.callRow{t.Fatal("different actual live backing/pointee chronology",name)}
+        move("ordinary-valid copied live aggregate mutation after fmt.Sprintln: "+name,row,row.other,row.callRow)
+    }
+    escaped:=sites["escaped"]
+    if escaped.other>=escaped.sample{t.Fatal("different actual addressed field setter chronology")}
+    move("ordinary-valid copied escaped record load before field-address setter",escaped,escaped.sample,escaped.other)
+    lhs:=sites["x"]
+    if lhs.sample>=lhs.callRow||lhs.callRow>=lhs.other{t.Fatal("different actual evaluated LHS sample before assignment stores")}
+    original:=lhs.block.Instrs;store:=original[lhs.other]
+    if len(store.Inputs)!=1{t.Fatal("different actual enclosing assignment input")}
+    rhs:=-1
+    for j,op:=range original{
+        if len(op.Results)==1&&op.Results[0]==store.Inputs[0]{
+            if rhs>=0{t.Fatal("duplicate actual enclosing assignment RHS sample")};rhs=j
+        }
+    }
+    if rhs<=lhs.callRow||rhs>=lhs.other||original[rhs].Op!=IRLoad||len(original[rhs].Places)!=1||
+        p.Symbols[f.Places[original[rhs].Places[0]].Symbol].Name!="next"{t.Fatal("different actual independent typed RHS sample")}
+    copied:=make([]IRInstr,0,len(original))
+    for j,op:=range original{
+        if j==lhs.sample{copied=append(copied,original[rhs],store)}
+        if j==rhs||j==lhs.other{continue}
+        copied=append(copied,op)
+    }
+    if len(copied)!=len(original){t.Fatal("different complete copied assignment physical roster")}
+    refuse("ordinary-valid copied assignment RHS and independent Store before evaluated LHS sample",lhs,copied)
+    if err=emitTypedIR(p,q);err!=nil{t.Fatal("actual descendant/live aggregate source emission",err)}
+    typedIRNumericProductionParityExactSourceFirst(t,"example.test/direct-sprintln-descendant-live-effects",func(*testing.T)string{return source},"","field true\nmap true\npointer true\nnested true\nescaped true\nlhs true\n")
+}
