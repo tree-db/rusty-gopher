@@ -101,7 +101,21 @@ def main():
         else:raise RuntimeError("copied prior emission/IR scope accepted")
     root=physical(a.root);tree=physical(a.tree);parser=physical(a.parser);go=physical(a.go)
     need(sha(root.read_bytes())==ROOT_SHA and sha(tree.read_bytes())==TREE_SHA,"different pinned original source")
-    acheck=diag["archive_admission"]["diagnostic_checked_source"]
+    reject=json.loads(files["translate.stderr"])
+    def raw_checked_source(row):
+        # Raw compiler diagnostics and the historical transformed
+        # result summary have distinct authenticated key names.
+        need(isinstance(reject,dict) and reject.get("code")=="typed-ir-source" and row.get("schema")=="go2rust-typed-ir-diagnostics/v1" and row.get("status")=="failed" and row.get("scope")=="selected" and row.get("stage")=="source" and row.get("normal_failure")==reject and row.get("archived_source_input") is None and row.get("emission") is None and row.get("graph_state")=="not_built" and row.get("functions")==[] and row.get("override_candidates")==[] and "archive_admission" not in row and isinstance(row.get("archive_source_admission"),dict),"different exact raw selected source diagnosis/schema")
+        admission=row["archive_source_admission"]
+        need(admission.get("diagnostic_census_only") is True and admission.get("diagnostic_focus_cuts_only") is True and admission.get("diagnostic_focus_closure")=="36061" and admission.get("diagnostic_focus_cut_local_ir",False) is False and admission.get("diagnostic_focus_cut_fragment",False) is False and admission.get("typecheck_started") is False and isinstance(admission.get("diagnostic_checked_source"),dict),"different exact raw selected source-only admission")
+        checked=admission["diagnostic_checked_source"]
+        need(checked.get("diagnostic_roster_complete") is True and checked.get("typechecked_packages")==94 and checked.get("checked_declarations")==16540 and isinstance(checked.get("focused_source_calls"),dict),"different exact raw selected checked source census")
+        return checked
+    acheck=raw_checked_source(diag)
+    bad=dict(diag);bad["archive_admission"]=bad.pop("archive_source_admission")
+    try:raw_checked_source(bad)
+    except RuntimeError as e:need(str(e)=="different exact raw selected source diagnosis/schema","different copied raw transformed-key refusal")
+    else:raise RuntimeError("copied transformed summary key accepted as raw compiler schema")
     focus=acheck["focused_source_calls"]
     need(focus.get("complete_selected_literal_cut_census") is True and focus.get("root_cut_local_ir_requested",False) is False and focus.get("root_cut_fragment_requested",False) is False and focus.get("root_cut_local_ir") is None and focus.get("selected_literal_local_ir") is None,"different prior original source-only authority")
     actual=focus["selected_literal"]
@@ -128,7 +142,7 @@ def main():
     try:compare(bad,expected)
     except RuntimeError as e:need(str(e)=="different independent complete original capture-use roster","different copied one-use refusal")
     else:raise RuntimeError("copied single redundant original use accepted")
-    result={"schema":"rg-retained-original-process-range-independent-capture-uses/v1","actual_prior_source_result_sha256":OLD_RESULT_SHA,"prior_diagnostic_sha256":OLD_DIAG_SHA,"prior_lexical_sha256":OLD_LEX_SHA,"prior_exact_zip_sha256":OLD_ZIP_SHA,"original_root_source_sha256":ROOT_SHA,"original_tree_type_source_sha256":TREE_SHA,"independent_source_parser_sha256":sha(parser.read_bytes()),"independent_parser_output_sha256":sha(run.stdout),"proof":proof,"copied_one_redundant_use_refused":True,"prior_top_emission_key_present":top_emission_key_present,"copied_prior_source_scope_controls":scope_controls,"original_compiler_reexecuted":False,"original_native_reexecuted":False,"rust_built_or_executed":False,"database_opened_or_written":False}
+    result={"schema":"rg-retained-original-process-range-independent-capture-uses/v1","actual_prior_source_result_sha256":OLD_RESULT_SHA,"prior_diagnostic_sha256":OLD_DIAG_SHA,"prior_lexical_sha256":OLD_LEX_SHA,"prior_exact_zip_sha256":OLD_ZIP_SHA,"original_root_source_sha256":ROOT_SHA,"original_tree_type_source_sha256":TREE_SHA,"independent_source_parser_sha256":sha(parser.read_bytes()),"independent_parser_output_sha256":sha(run.stdout),"proof":proof,"copied_one_redundant_use_refused":True,"prior_top_emission_key_present":top_emission_key_present,"copied_prior_source_scope_controls":scope_controls,"copied_raw_transformed_key_refused":True,"original_compiler_reexecuted":False,"original_native_reexecuted":False,"rust_built_or_executed":False,"database_opened_or_written":False}
     raw=json.dumps(result,sort_keys=True,indent=2).encode()+b"\n"
     temp=out.with_name(out.name+".new")
     with temp.open("xb") as f:f.write(raw)
