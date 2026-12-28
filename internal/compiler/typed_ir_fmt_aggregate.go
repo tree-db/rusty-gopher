@@ -51,6 +51,37 @@ func typedIRFmtChildMethods(t types.Type)bool{
 func typedIRFmtOrdinaryAggregateSpec(spec *typedIRFmtSpec)bool{
     return spec==nil||(spec.verb=='v'&&spec.flags&^irFmtPlus==0&&spec.width == -1&&spec.precision == -1)
 }
+// The top-level ordinary pointer case is not the nested aggregate
+// predicate: Go fmt dereferences only a nonnil pointer to an aggregate
+// at the top level (and prefixes '&'). This first profile covers the
+// exact unnamed pointer to a struct or array with the existing static
+// ordinary children, never pointer addresses or a callback.
+func typedIRFmtPlainPointerAggregate(t types.Type)(types.Type,bool){
+    if t==nil{return nil,false}
+    pointer,ok:=types.Unalias(t).(*types.Pointer)
+    if !ok||typedIRFmtChildMethods(t){return nil,false}
+    elem:=pointer.Elem()
+    switch elem.Underlying().(type){case *types.Struct,*types.Array:default:return nil,false}
+    if typedIRFmtChildMethods(elem)||!typedIRFmtOrdinaryAggregateSupported(elem){return nil,false}
+    return elem,true
+}
+func typedIRFmtPlainPointerSpec(spec *typedIRFmtSpec)bool{
+    return spec==nil||(spec.verb=='v'&&spec.flags==0&&spec.width==-1&&spec.precision==-1)
+}
+func typedIRFmtPlainPointerProgram(p *IRProgram)bool{
+    if !typedIRChannelOrdinaryOwnership(p)||p.Entry==0||p.Function(p.Entry)==nil||
+        len(p.TestRoots)!=0||p.TestingPackage!=nil||p.TestingType!=nil{return false}
+    // The ordinary Rc pointer representation is the only carrier
+    // authorized by this first receipt. Any actual worker formation
+    // keeps the old unsupported formatting path.
+    for _,f:=range p.Functions{
+        if f==nil||len(f.Blocks)==0{return false}
+        for _,b:=range f.Blocks{for _,op:=range b.Instrs{
+            if op.Op==IRGo||op.Op==IRGoClosure{return false}
+        }}
+    }
+    return true
+}
 func typedIRFmtOrdinaryAggregateSupported(t types.Type)bool{
     if t==nil{return false}
     switch t.Underlying().(type){case *types.Struct,*types.Array,*types.Slice,*types.Map:default:return false}

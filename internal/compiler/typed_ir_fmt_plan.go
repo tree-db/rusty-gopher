@@ -269,6 +269,9 @@ func (d *typedIRFmtDomain) concreteFormattedWithPointerOrigin(t types.Type,origi
             if strings.ContainsRune("vfFeEgG",rune(verb)){return nil}
         }
     }
+    if typedIRFmtPlainPointerSpec(d.spec){
+        if _,ok:=typedIRFmtPlainPointerAggregate(actual.Go);ok&&typedIRFmtPlainPointerProgram(d.q.program){return nil}
+    }
     if typedIRFmtOrdinaryAggregateSpec(d.spec){
         if typedIRFmtOrdinaryAggregateSupported(actual.Go){return nil}
         if typedIRFmtIsAggregate(actual.Go){return d.proveNestedOrdinaryAggregate(actual)}
