@@ -14,7 +14,7 @@ func observe(label string,n int64,e error){
         println(label,n,"ok",record==nil,!ok)
         return
     }
-    if !ok||record==nil{panic("different NumError")}
+    if !ok||record==nil{println("different NumError",label);return}
     println(label,n,record.Func,"["+record.Num+"]",record.Err==strconv.ErrSyntax,record.Err==strconv.ErrRange,record.Unwrap()==record.Err,record.Error())
 }
 func decimal(label,s string){n,e:=strconv.Atoi(s);observe(label,int64(n),e)}
