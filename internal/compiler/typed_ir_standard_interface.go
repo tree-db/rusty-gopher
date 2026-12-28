@@ -843,15 +843,22 @@ func (d *typedIRFmtDomain) pointerNonNil(v IRValueID,seen map[IRValueID]bool)boo
     case IRConvert:
         return len(op.Inputs)==1&&d.pointerNonNil(op.Inputs[0],seen)
     case IRLoad:
-        if len(op.Places)!=1||!d.definite[v]{return false}
+        if len(op.Places)!=1{return false}
         id:=op.Places[0];if id==0||int(id)>=len(d.fn.Places){return false}
         place:=d.fn.Places[id]
         if place.Kind!=IRPlaceSymbol||place.Symbol==0||int(place.Symbol)>=len(d.q.program.Symbols)||
             !d.locals[place.Symbol]||d.escaped[place.Symbol]||d.q.program.Symbols[place.Symbol].Global{return false}
         writes:=d.writes[place.Symbol]
         if len(writes)==0{return false}
-        for _,from:=range writes{if !d.pointerNonNil(from,seen){return false}}
-        return true
+        if d.definite[v]{
+            good:=true
+            for _,from:=range writes{if !d.pointerNonNil(from,seen){good=false;break}}
+            if good{return true}
+        }
+        // A separately checked source local may be assigned across
+        // blocks. This route never relaxes the existing all-store,
+        // escape, or callback proof and admits only exact allocations.
+        return d.checkedPointerLocalAssignment(v,place.Symbol)
     }
     return false
 }
