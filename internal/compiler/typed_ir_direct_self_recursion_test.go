@@ -25,13 +25,14 @@ func plus(n int) int {
  return plus(n-1)+3
 }
 func link(p *Cell) *Cell { x:=new(Cell); *x=p; return x }
+func prev(p *Cell) *Cell {return *p}
 func seek(p *Cell,n int) *Cell {
  if n==0 {return p}
- return seek(*p,n-1)
+ return seek(prev(p),n-1)
 }
 func count(p *Cell) int {
  if p==nil {return 0}
- return count(*p)+1
+ return count(prev(p))+1
 }
 func main(){
  println(sampled(2,0,0),ticks)
@@ -47,7 +48,12 @@ func main(){
  for _,row:=range []struct{name string;post bool}{{"sampled",false},{"tail",false},{"plus",true},{"seek",false},{"count",true}}{
   f:=readableStraightActualFunction(t,p,row.name)
   plan:=prepareTypedIRSelfRecursion(p,q.familyBindings,f)
-  if plan==nil||plan.post!=row.post{t.Fatalf("different actual checked direct self-return receipt %s",row.name)}
+  if plan==nil||plan.post!=row.post{
+   for _,block:=range f.Blocks[1:]{for index,op:=range block.Instrs{if op.Symbol==f.Symbol&&op.Op==IRCall{
+    start:=index-8;if start<0{start=0};t.Logf("actual direct self block=%d index=%d sampled preceding rows=%+v term=%+v",block.ID,index,block.Instrs[start:],block.Term)
+   }}}
+   t.Fatalf("different actual checked direct self-return receipt %s",row.name)
+  }
   b:=&f.Blocks[plan.block]
   i:=&b.Instrs[plan.index]
   if row.name=="sampled"{
@@ -80,6 +86,11 @@ func main(){
 
  // Legal but not within the deliberately bounded stack receipt.
  for _,row:=range []struct{name,source string}{
+  {"named-context-conversion",`package main
+ type Cell *Cell
+ func f(p *Cell,n int) *Cell {if n==0{return p};return f(*p,n-1)}
+ func main(){println(f(nil,0)==nil)}
+ `},
   {"post-effect",`package main
 func mark(n int) int {println(n);return n}
 func f(n int) int {if n==0{return 0};return f(n-1)+mark(n)}
