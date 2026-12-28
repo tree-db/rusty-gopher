@@ -60,3 +60,35 @@ func RustyGopherOriginalNodeLeafRevisionsWitness(data []byte)[]byte{
         panic("different final private descriptor/visible bytes or row custody")}
     return out
 }
+
+// Distinct synthetic guard/copy controls: no authentic database page
+// or prior observation is acquired, reconstructed or replayed.
+func RustyGopherOriginalNodeLeafRevisionsTargetedWitness()[]byte{
+    scratch:=make([]byte,16);scratch[12]=0x44
+    initial:=NewNodeView(scratch);a:=&initial;copied:=*a;b:=&copied
+    if a==b||a.ptype!=4||b.ptype!=4{panic("different synthetic checked copied receiver")}
+    out:=make([]byte,0,24)
+    check:=func(n *Node,want,trap bool){
+        caught,got:=false,false
+        if n==nil{caught=rgLeafRevCaught(n)}else{
+            wasNil,length,capacity:=n.data==nil,len(n.data),cap(n.data)
+            visible:=append([]byte(nil),n.data...);count,ptype:=n.count,n.ptype
+            if trap{caught=rgLeafRevCaught(n)}else{got=n.leafEntryRevisions()}
+            if count!=n.count||ptype!=n.ptype||(n.data==nil)!=wasNil||len(n.data)!=length||cap(n.data)!=capacity||!rgLeafRevEqual(n.data,visible){
+                panic("different synthetic observed descriptor or cache values")}
+        }
+        if caught!=trap||got!=want{panic("different synthetic guarded copied receiver observation")}
+        var c,v byte;if caught{c=1};if got{v=1};out=append(out,c,v)
+    }
+    check(a,true,false);check(b,true,false)
+    scratch[12]=0x04
+    check(a,false,false);check(b,false,false)
+    scratch[12]=0x44;a.ptype=0
+    check(a,false,false)
+    short:=NewNodeView(scratch[:13]);check(&short,false,false);short.ptype=4;check(&short,false,true)
+    nilData:=NewNodeView(nil);check(&nilData,false,false);nilData.ptype=4;check(&nilData,false,true)
+    empty:=NewNodeView(make([]byte,0));check(&empty,false,false);empty.ptype=4;check(&empty,false,true)
+    check(nil,false,true)
+    if len(out)!=24||scratch[12]!=0x44{panic("different synthetic target row or scratch custody")}
+    return out
+}

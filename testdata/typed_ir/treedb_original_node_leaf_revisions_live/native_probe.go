@@ -15,6 +15,9 @@ func exclusive(path string,raw []byte){
     if n!=len(raw)||e!=nil||closeErr!=nil{die("cannot retain exact private fixture bytes")}
 }
 func main(){
+    if len(os.Args)==3&&os.Args[1]=="--targeted"{
+        exclusive(os.Args[2],node.RustyGopherOriginalNodeLeafRevisionsTargetedWitness());return
+    }
     if len(os.Args)!=4{die("expected frozen DB and two private fixture outputs")}
     db,e:=readonly.Open(readonly.Options{Dir:os.Args[1],VerifyChecksums:true})
     if e!=nil||db==nil{die("different actual readonly owner")}

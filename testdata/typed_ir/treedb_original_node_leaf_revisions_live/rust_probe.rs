@@ -43,6 +43,8 @@ fn node_view(data:Slice<u8>)->Node{
 fn raw(data:&[u8])->bool{u16::from_le_bytes([data[12],data[13]])&0x0040!=0}
 fn set_ptype(n:&Ptr<Node>,ptype:u16){let mut v=n.deref_place().load();v.f_2_g_ptype=ptype;n.deref_place().store(v);}
 fn check(out:&mut Vec<u8>,n:Ptr<Node>,want:bool,trap:bool){
+    let expected_cut=if n.is_nil(){0}else if n.deref_place().load().f_2_g_ptype==4{1}else{0};
+    let before_flags=FLAGS_CALLS.with(|c|c.get());let before_get16=GET16_CALLS.with(|c|c.get());
     let previous=if n.is_nil(){None}else{let v=n.deref_place().load();
         Some((v.f_1_g_count,v.f_2_g_ptype,v.f_0_g_data.is_nil(),v.f_0_g_data.len(),v.f_0_g_data.cap(),v.f_0_g_data.to_vec()))};
     let (caught,got)=if trap{
@@ -50,14 +52,36 @@ fn check(out:&mut Vec<u8>,n:Ptr<Node>,want:bool,trap:bool){
             Ok(v)=>(false,v),Err(_)=>(true,false)}
     }else{(false,root::s_1_g_leafEntryRevisions::<Cuts>(n.clone()))};
     assert_eq!((caught,got),(trap,want));
+    assert_eq!(FLAGS_CALLS.with(|c|c.get())-before_flags,expected_cut);
+    assert_eq!(GET16_CALLS.with(|c|c.get())-before_get16,expected_cut);
     if let Some(saved)=previous{
         let v=n.deref_place().load();
         assert_eq!(saved,(v.f_1_g_count,v.f_2_g_ptype,v.f_0_g_data.is_nil(),v.f_0_g_data.len(),v.f_0_g_data.cap(),v.f_0_g_data.to_vec()));
     }
     out.extend_from_slice(&[u8::from(caught),u8::from(got)]);
 }
+fn targeted(path:&std::ffi::OsStr){
+    std::panic::set_hook(Box::new(|_|{}));
+    let scratch=Slice::literal(vec![0u8;16]);scratch.set(12,0x44);
+    let a=Ptr::new(node_view(scratch.clone()));let b=Ptr::new(a.deref_place().load());
+    assert!(!a.same(&b));assert_eq!(a.deref_place().load().f_2_g_ptype,4);assert_eq!(b.deref_place().load().f_2_g_ptype,4);
+    let mut out=Vec::with_capacity(24);
+    check(&mut out,a.clone(),true,false);check(&mut out,b.clone(),true,false);
+    scratch.set(12,0x04);check(&mut out,a.clone(),false,false);check(&mut out,b.clone(),false,false);
+    scratch.set(12,0x44);set_ptype(&a,0);check(&mut out,a,false,false);
+    let short=Ptr::new(node_view(scratch.view(Some(0),Some(13),None)));
+    check(&mut out,short.clone(),false,false);set_ptype(&short,4);check(&mut out,short,false,true);
+    let nil_data=Ptr::new(node_view(Slice::default()));check(&mut out,nil_data.clone(),false,false);set_ptype(&nil_data,4);check(&mut out,nil_data,false,true);
+    let empty=Ptr::new(node_view(Slice::make(0,0)));check(&mut out,empty.clone(),false,false);set_ptype(&empty,4);check(&mut out,empty,false,true);
+    check(&mut out,Ptr::default(),false,true);
+    FLAGS_CALLS.with(|count|assert_eq!(count.get(),7));GET16_CALLS.with(|count|assert_eq!(count.get(),7));
+    assert_eq!(scratch.get(12),0x44);assert_eq!(out.len(),24);
+    let mut file=std::fs::OpenOptions::new().write(true).create_new(true).open(path).unwrap();
+    file.write_all(&out).unwrap();file.sync_all().unwrap();
+}
 fn main(){
     let args:Vec<_>=std::env::args_os().collect();assert_eq!(args.len(),3);
+    if args[1].as_os_str()==std::ffi::OsStr::new("--targeted"){targeted(args[2].as_os_str());return;}
     let page=std::fs::read(&args[1]).unwrap();assert_eq!(page.len(),4096);
     let scratch=Slice::literal(page.clone());let separate=Slice::literal(page.clone());
     let a=Ptr::new(node_view(scratch.clone()));let alias=a.clone();let b=Ptr::new(a.deref_place().load());

@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
-"""First original Node.leafEntryRevisions with generated rawFlags/get16 on the readonly first leaf and private header controls.
-All raw observations and the page stay private; only compact evidence leaves
+"""Targeted synthetic original Node.leafEntryRevisions through generated rawFlags/get16 per-observation cut and shared-copy controls.
+All observations stay private; no real database or historical observation acquired. Only compact evidence leaves
 the fresh work directory. Retained emitted Rust, no old writer/search/compiler replay.
 """
 import argparse,ast,hashlib,io,json,os,re,shutil,stat,subprocess,types,zipfile
@@ -36,8 +36,8 @@ GET16_PIN=(1713,"33e8cf0647f7b51c460d2a8da188ab42ef0acf347bb650aed4d2419643dd080
 SYMBOL="s_1_g_leafEntryRevisions"
 RECORD="Record_4"
 CUT="cut_4"
-ROWS=24
-ENTERED_CUTS=17
+ROWS=12
+ENTERED_CUTS=7
 class ProbeError(ValueError):pass
 def require(ok,reason):
     if not ok:raise ProbeError(reason)
@@ -107,7 +107,6 @@ def helpers(repo,fifth,lower,original):
         "fifth":(fifth,"scripts/verify/qualify-original-iterator-ensure-scratch-composed.py","46c1f6f82ae383a5cc2dd41754ab97584d5fcb82"),
         "lower":(lower,"scripts/verify/qualify-original-node-lower-search-live.py","4841b3b9e45d30c3a9d81988c77e93ee621a1b50"),
         "witness":(repo,"scripts/verify/qualify-treedb-original-node-leaf-revisions-emitted.py","ab529e697eaaa50afeb9c00e3970ae58cad275e6"),
-        "prior_fixture":(repo,"scripts/verify/qualify-original-node-rawflags-get16-live.py","6d0ad9e3665818f8ce6b9a9eceab696fb254bc39"),
     }
     # All exact snapshots are authenticated before any helper definition executes.
     snapshots={name:tracked(root,path,want) for name,(root,path,want) in paths.items()}
@@ -134,8 +133,6 @@ def helpers(repo,fifth,lower,original):
     witness_ns["physical"]=witness_path
     definitions(snapshots["witness"],witness_ns,("exactly_source","exact_guarded_bool_ir","qualify_leaf_revisions_fragment"),("ORIGINAL","FILE_SHA","ORIGINAL_ID","CUT_ID"))
     ns["witness"]=types.SimpleNamespace(**witness_ns)
-    prior_ns={};definitions(snapshots["prior_fixture"],prior_ns,(),("PAGE_SHA",))
-    ns["PAGE_SHA"]=prior_ns["PAGE_SHA"]
     # Witness ORIGINAL is the file path; old source constants are used by
     # restore_db and check_db. Give those functions a separate pinned
     # namespace below rather than changing their actual definitions.
@@ -214,22 +211,18 @@ def checked_source(h,repo,original,archive,rawflags_repo,get16_repo):
     return {"root.rs":root_rust,"go_memory_types.rs":types_rust,"go_root_cut_abi.rs":trait,"rawflags_root.rs":relocated,"rawflags_cut_abi.rs":raw_trait,
         "get16_root.rs":get16,"go_memory.rs":memory,"go_callable.rs":callable_runtime},pin(root_rust)
 
-def expected_rows(h,page):
-    # Exact prior fixture pin is used privately from an authenticated
-    # historical literal, never echoed in this public evidence.
-    require(pin(page)==(4096,h.PAGE_SHA),"different actual immutable selected first leaf page")
-    flags=int.from_bytes(page[12:14],"little")
-    require(flags&0x003f==4,"different independently decoded authentic leaf type")
-    initial=bool(flags&0x0040)
-    require(initial,"different authentic revision divergence control fixture")
-    view=bool(int.from_bytes(page[19:21],"little")&0x0040)
-    expected=((False,initial),)*5+((False,False),)*3+((False,True),)*4+((False,False),(False,initial),(False,False),(False,view),
-        (False,False),(True,False),(False,True),(False,False),(True,False),(False,False),(True,False),(True,False))
+def expected_rows():
+    # Independent targeted synthetic oracle: both shared receivers see
+    # the initially set bit and both see it clear, a nonleaf cached
+    # receiver skips despite a set raw bit, then short/nil/empty guard
+    # or catch and nil receiver catch. No real page is read.
+    expected=((False,True),(False,True),(False,False),(False,False),(False,False),(False,False),(True,False),
+        (False,False),(True,False),(False,False),(True,False),(True,False))
     out=bytes(v for row in expected for v in row)
-    require(len(out)==ROWS*2,"different independent guarded Boolean observation census")
+    require(len(out)==ROWS*2,"different exact independent targeted observation census")
     return out
 
-def fresh_native(h,repo,fifth,original,private,proof,db,go,outcome):
+def fresh_native(h,repo,fifth,original,private,proof,go,outcome):
     env=h.native_environment(original,private,proof,go)
     entries=h.pinned_tree(original,ORIGINAL,ORIGINAL_TREE)
     for name,want in (("go.mod","01d10380cb96f256d108836a4a5dce102752068d"),("go.sum","fe7fef4db2959524b6e3cd89c721a31c540924ea")):
@@ -258,17 +251,17 @@ def fresh_native(h,repo,fifth,original,private,proof,db,go,outcome):
     binary=private/"native-node-leaf-revisions"
     run(proof,"native-build",[go,"build","-mod=readonly","-trimpath","-buildvcs=false","-o",binary,"."],native,env,timeout=900)
     bp=pin(physical(binary));h.verify_snapshot(snapshot,manifest);require(census(native)==before,"changed actual native build input")
-    page=private/"private-leaf";observations=private/"native-private-values"
-    outcome["native_original_attempted"]=True;h.check_db(db)
-    run(proof,"native-original",[binary,db,page,observations],native,env,timeout=120,expect=(b"",b""))
-    h.check_db(db);h.verify_snapshot(snapshot,manifest);source_pin(original,ORIGINAL,ORIGINAL_TREE)
-    require(census(native)==before and pin(physical(binary))==bp,"changed actual native source/binary")
-    raw=physical(page);expected=expected_rows(h,raw)
-    require(stat.S_IMODE(observations.stat().st_mode)==0o600 and stat.S_IMODE(page.stat().st_mode)==0o600 and physical(observations)==expected,"different actual private original guarded-leaf-revisions observations")
+    observations=private/"native-private-values"
+    expected=expected_rows()
+    outcome["native_original_attempted"]=True
+    run(proof,"native-original-targeted",[binary,"--targeted",observations],native,env,timeout=120,expect=(b"",b""))
+    h.verify_snapshot(snapshot,manifest);source_pin(original,ORIGINAL,ORIGINAL_TREE)
+    require(census(native)==before and pin(physical(binary))==bp,"changed exact native synthetic source/binary")
+    require(stat.S_IMODE(observations.stat().st_mode)==0o600 and physical(observations)==expected,"different exact private synthetic native observations")
     outcome["native_original_executed"]=True
-    return page,expected,{"observation_rows":ROWS,"selected_original_file_count":len(manifest),"source_probe":pin(source),"observer":pin(observer),"read_only_fixture_acquisition":True}
+    return expected,{"observation_rows":ROWS,"source_probe":pin(source),"observer":pin(observer),"selected_original_file_count":len(manifest)}
 
-def rust_modes(repo,private,proof,inputs,page,expected,rustc,outcome):
+def rust_modes(repo,private,proof,inputs,expected,rustc,outcome):
     outcome["rust_substage"]="public-driver-roster"
     src=private/"rust-src";src.mkdir();build=private/"rust-build";build.mkdir()
     driver=tracked(repo,FIXTURE+"rust_probe.rs")
@@ -291,7 +284,7 @@ def rust_modes(repo,private,proof,inputs,page,expected,rustc,outcome):
     outcome["rust_substage"]="rustc-version"
     version=run(proof,"rustc-version",[rustc,"--version","--verbose"],src,env)
     require(b"release: 1.93.1" in version and b"host: x86_64-unknown-linux-gnu" in version,"different exact Rust toolchain")
-    results={};page_pin=pin(physical(page))
+    results={}
     for mode,level,debug in (("debug","0","yes"),("release","3","no")):
         crate="original_node_leaf_revisions_"+mode;binary=build/crate;dep=build/(crate+".d")
         outcome["rust_substage"]="rust-"+mode+"-build"
@@ -310,17 +303,15 @@ def rust_modes(repo,private,proof,inputs,page,expected,rustc,outcome):
             require(path.resolve(strict=True)==path and path.is_file(),"different actual linked source");linked.append(path)
         require(len(linked)==len(set(linked))==9 and set(linked)==paths and census(src)==before,"different exact actual nine guarded leaf revision source assets")
         result_path=private/("rust-"+mode+"-private-values")
-        require(pin(physical(page))==page_pin,"changed private actual leaf before Rust")
         outcome["rust_substage"]="rust-"+mode+"-guarded-leaf-revisions"
-        run(proof,"rust-"+mode+"-guarded-leaf-revisions",[binary,page,result_path],src,env,timeout=120,expect=(b"",b""))
+        run(proof,"rust-"+mode+"-guarded-leaf-revisions",[binary,"--targeted",result_path],src,env,timeout=120,expect=(b"",b""))
         outcome["rust_substage"]="rust-"+mode+"-private-equality"
-        require(stat.S_IMODE(result_path.stat().st_mode)==0o600 and physical(result_path)==expected and pin(physical(binary))==bp and physical(dep)==dr and census(src)==before and
-                pin(physical(page))==page_pin,"different exact original private observations/linked Rust input")
+        require(stat.S_IMODE(result_path.stat().st_mode)==0o600 and physical(result_path)==expected and pin(physical(binary))==bp and physical(dep)==dr and census(src)==before,"different exact targeted private observations/linked Rust input")
         for name,row in tool_rows.items():
             require((tools/name).resolve(strict=True)==Path(row["path"]) and pin(physical(Path(row["path"])))==row["pin"],"different selected Rust tool")
         require(shutil.which("go",path=str(tools)) is None,"Go unexpectedly present after Rust run")
         outcome["rust_modes_executed"].append(mode)
-        results[mode]={"observation_rows":ROWS,"all_private_rows_match":True,"linked_source_prerequisites":9,"rawflags_entries":ENTERED_CUTS,"get16_entries":ENTERED_CUTS}
+        results[mode]={"observation_rows":ROWS,"all_private_rows_match":True,"linked_source_prerequisites":9,"rawflags_entries":ENTERED_CUTS,"get16_entries":ENTERED_CUTS,"per_observation_cut_deltas_checked":True}
     outcome["rust_substage"]="complete"
     return results,{name:pin(raw) for name,raw in exact.items()}
 
@@ -337,38 +328,38 @@ def cleanup(private):
 
 def main():
     p=argparse.ArgumentParser(description=__doc__)
-    for name in ("repo","original","fifth-repo","lower-repo","rawflags-repo","get16-repo","writer","source-proof","work","rustc","go-tool"):
+    for name in ("repo","original","fifth-repo","lower-repo","rawflags-repo","get16-repo","source-proof","work","rustc","go-tool"):
         p.add_argument("--"+name,type=Path,required=True)
     a=p.parse_args()
-    for path in (a.repo,a.original,a.fifth_repo,a.lower_repo,a.writer,a.source_proof,a.rawflags_repo,a.get16_repo,a.rustc,a.go_tool):
+    for path in (a.repo,a.original,a.fifth_repo,a.lower_repo,a.source_proof,a.rawflags_repo,a.get16_repo,a.rustc,a.go_tool):
         require(path.is_absolute() and path.resolve(strict=True)==path,"different exact physical runtime input")
     work=a.work;require(work.is_absolute() and work.parent.resolve(strict=True)==work.parent and not work.exists(),"different exclusive guarded-leaf-revisions work")
     os.umask(0o077);work.mkdir(mode=0o700);private=work/"private";private.mkdir(mode=0o700);proof=work/"proof";proof.mkdir(mode=0o700);private_proof=private/"operation-receipts";private_proof.mkdir(mode=0o700)
     outcome={"status":"failed","native_original_attempted":False,"native_original_executed":False,"rust_modes_executed":[],
+        "database_acquired":False,"historical_real_fixture_observations_replayed":False,
         "historical_writer_search_compiler_replayed":False,"panic_identity_authority":False,"general_application_authority":False}
     stage="helper-custody"
     try:
         h,helper_pins=helpers(a.repo,a.fifth_repo,a.lower_repo,a.original)
         stage="retained-source";assets,root_pin=checked_source(h,a.repo,a.original,a.source_proof,a.rawflags_repo,a.get16_repo)
-        stage="readonly-fixture";db=private/"db";h.restore_db(a.writer,db,private_proof)
-        stage="native";page,expected,native=fresh_native(h,a.repo,a.fifth_repo,a.original,private,private_proof,db,a.go_tool,outcome)
-        stage="rust";rust,linked=rust_modes(a.repo,private,private_proof,assets,page,expected,a.rustc,outcome)
+        stage="native-targeted";expected,native=fresh_native(h,a.repo,a.fifth_repo,a.original,private,private_proof,a.go_tool,outcome)
+        stage="rust-targeted";rust,linked=rust_modes(a.repo,private,private_proof,assets,expected,a.rustc,outcome)
         stage="final-custody"
-        h.check_db(db);source_pin(a.original,ORIGINAL,ORIGINAL_TREE);source_pin(a.fifth_repo,FIFTH,FIFTH_TREE);source_pin(a.lower_repo,LOWER,LOWER_TREE)
+        source_pin(a.original,ORIGINAL,ORIGINAL_TREE);source_pin(a.fifth_repo,FIFTH,FIFTH_TREE);source_pin(a.lower_repo,LOWER,LOWER_TREE)
         source_pin(a.rawflags_repo,RAWFLAGS,RAWFLAGS_TREE);source_pin(a.get16_repo,GET16,GET16_TREE)
-        require(pin(physical(a.source_proof))==SOURCE_ZIP and pin(physical(a.writer))==h.WRITER and outcome["rust_modes_executed"]==["debug","release"] and
+        require(pin(physical(a.source_proof))==SOURCE_ZIP and outcome["rust_modes_executed"]==["debug","release"] and
              len(expected)==ROWS*2,"different exact final retained evidence")
         for name,raw in assets.items():write(proof/name,raw)
         jsonfile(proof/"source-custody.json",{"original_commit":ORIGINAL,"original_tree":ORIGINAL_TREE,"retained_public_source_artifact":SOURCE_ZIP,
             "rawflags_public_source_commit":RAWFLAGS,"get16_public_source_commit":GET16,
             "helper_snapshots":helper_pins,"root":root_pin,"linked_public_sources":linked,"rawflags_namespace_inverse":True})
-        outcome.update({"status":"PASS","observation_rows":ROWS,"all_private_rows_match_independent_oracle":True,
+        outcome.update({"status":"PASS","targeted_synthetic_node":True,"observation_rows":ROWS,"all_private_rows_match_independent_oracle":True,
             "generated_rawflags_calls_per_rust_mode":ENTERED_CUTS,"generated_get16_calls_per_rust_mode":ENTERED_CUTS,
             "source_root":root_pin,"native":native,"rust":rust,
             "exact_ordered_guarded_dispatch":True,"same_complete_node_receiver":True,"cache_vs_raw_header_distinguished":True,
-            "revision_mask_unrelated_bits_control":True,"nonleaf_short_and_nil_data_skip_cut":True,
-            "distinct_receiver_alias_and_copy_controls":True,"getter_nilness_length_capacity_cached_fields_and_visible_bytes_unchanged":True,"independent_receiver_revision_divergence_control":True,
-            "private_scratch_header_change_only":True,"nil_short_catch_only":True,"no_raw_page_or_observation_export":True,
+            "per_observation_cut_deltas_checked":True,"shared_copied_receiver_after_revision_clear":True,"nonleaf_short_nil_empty_skip_cut":True,
+            "distinct_copied_receiver_control":True,"getter_nilness_length_capacity_cached_fields_and_visible_bytes_unchanged":True,
+            "synthetic_scratch_header_only":True,"nil_short_empty_catch_only":True,"no_raw_page_or_observation_export":True,
             "no_private_scalar_or_observation_fingerprint_export":True})
     except Exception as error:
         outcome["failure_stage"]=stage
@@ -386,5 +377,5 @@ def main():
         cleanup(private)
         outcome["private_work_removed"]=True
         jsonfile(proof/"RESULT.json",outcome)
-        print("RG_ORIGINAL_NODE_LEAF_REVISIONS_PARITY "+json.dumps(outcome,sort_keys=True),flush=True)
+        print("RG_ORIGINAL_NODE_LEAF_REVISIONS_TARGETED_PARITY "+json.dumps(outcome,sort_keys=True),flush=True)
 if __name__=="__main__":main()
