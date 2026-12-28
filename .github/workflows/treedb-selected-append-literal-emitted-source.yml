@@ -1,0 +1,176 @@
+name: Fresh original selected appendSummaryPtr emitted leaf source
+on:
+  pull_request:
+    paths:
+      - '.github/workflows/treedb-selected-append-literal-emitted-source.yml'
+      - 'internal/compiler/typed_ir_focused_root_cut_ordinary_dispatch.go'
+      - 'internal/compiler/typed_ir_focused_root_cut_ordinary_dispatch_capture_test.go'
+      - 'internal/compiler/typed_ir_focused_selected_literal_fragment.go'
+      - 'internal/compiler/typed_ir_focused_selected_literal_fragment_runtime_test.go'
+      - 'scripts/verify/qualify-treedb-selected-append-literal-emitted-source.py'
+      - 'scripts/verify/retained-selected-append-literal-fragment-source-matcher.py'
+permissions:
+  contents: read
+concurrency:
+  group: selected-append-literal-emitted-source-${{ github.event.pull_request.number }}
+  cancel-in-progress: false
+jobs:
+  original-selected-append-literal-emitted-source:
+    name: Optional / actual original selected leaf emitted source only (no native/Rust execution)
+    if: ${{ github.head_ref == 'generic/treedb-selected-append-literal-emitted-source' && github.base_ref == 'generic/frozen-selected-append-literal-emitted-source-base-825df1ad' && github.event.pull_request.head.repo.full_name == github.repository }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          persist-credentials: false
+          fetch-depth: 2
+      - name: Authenticate exact qualified selected neutral parent and common dispatcher donor
+        shell: bash
+        env:
+          EVENT_HEAD: ${{ github.event.pull_request.head.sha }}
+        run: |
+          set -euo pipefail
+          export GIT_NO_REPLACE_OBJECTS=1
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          test "$(git rev-parse HEAD^1)" = '825df1add81469dad3826c86ec025be0cbc161a6'
+          test "$(git rev-parse HEAD^1^{tree})" = '1541f22dd34a85cc7c35bcf9acbc78a0a3ba6175'
+          test "$(git rev-parse HEAD^2)" = "$EVENT_HEAD"
+          test "$(git rev-parse HEAD^{tree})" = "$(git rev-parse "$EVENT_HEAD^{tree}")"
+          test "$(git diff --name-only --no-renames HEAD^1 HEAD | LC_ALL=C sort)" = "$(printf '%s\n' 'internal/compiler/typed_ir_focused_root_cut_ordinary_dispatch.go' 'internal/compiler/typed_ir_focused_root_cut_ordinary_dispatch_capture_test.go' 'internal/compiler/typed_ir_focused_selected_literal_fragment.go' 'internal/compiler/typed_ir_focused_selected_literal_fragment_runtime_test.go' 'scripts/verify/qualify-treedb-selected-append-literal-emitted-source.py' 'scripts/verify/retained-selected-append-literal-fragment-source-matcher.py' '.github/workflows/treedb-selected-append-literal-emitted-source.yml' | LC_ALL=C sort)"
+          test "$(git hash-object 'internal/compiler/typed_ir_focused_root_cut_ordinary_dispatch.go')" = '77ca07d8fc7b55d5f877cbbc0901a90b215de589'
+          test "$(git hash-object 'internal/compiler/typed_ir_focused_root_cut_ordinary_dispatch_capture_test.go')" = '5f2bcd4f4f8132c09f6ceda7fe97142afc73a193'
+          test "$(git hash-object 'internal/compiler/typed_ir_focused_selected_literal_fragment.go')" = '53f474ad9cdfa1abeba9654e5c9df49ab0bbd135'
+          test "$(git hash-object 'internal/compiler/typed_ir_focused_selected_literal_fragment_runtime_test.go')" = 'd29a2c9a420af13dc7d3763983e93eaef333a729'
+          test "$(git hash-object 'scripts/verify/qualify-treedb-selected-append-literal-emitted-source.py')" = 'e10a8a27c8f52dadb1c39c3ba45dbe445c1fa1bb'
+          test "$(git hash-object 'scripts/verify/retained-selected-append-literal-fragment-source-matcher.py')" = '1472f266d6fdd4ae13d0c8b62380c17f978ff258'
+          test "$(git hash-object scripts/verify/qualify-treedb-selected-append-literal-local-ir.py)" = '69fd9a8e40b3278002a9ab38cae94dc3b8895e1c'
+          test "$(git hash-object scripts/verify/qualify-treedb-sparse-selected-process-range-literal-source.py)" = 'd0662ae5a52de5d9b8658df7144451a1ae0325a2'
+          test -z "$(git status --porcelain=v1 --untracked-files=all)"
+      - uses: actions/setup-go@924ae3a1cded613372ab5595356fb5720e22ba16
+        with:
+          go-version: '1.26.3'
+          check-latest: false
+          cache: false
+      - name: Build only exact bounded diagnostic compiler
+        shell: bash
+        env:
+          GOENV: 'off'
+          GOWORK: 'off'
+          GOFLAGS: ''
+          GOEXPERIMENT: ''
+          GOOS: linux
+          GOARCH: amd64
+          GOAMD64: v1
+          GOTOOLCHAIN: local
+          GOTELEMETRY: 'off'
+          CGO_ENABLED: '0'
+          GOPROXY: 'off'
+          GONOPROXY: none
+          GOSUMDB: 'off'
+          GOVCS: '*:off'
+        run: |
+          set -euo pipefail
+          test "$(go env GOVERSION)" = 'go1.26.3'
+          test ! -e "$RUNNER_TEMP/selected-append-literal-emitted-source-compiler"
+          go build -trimpath -buildvcs=false -o "$RUNNER_TEMP/selected-append-literal-emitted-source-compiler" .
+          test -z "$(git status --porcelain=v1 --untracked-files=all)"
+      - name: Check out authenticated preceding verifier definitions
+        uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          repository: tree-db/rusty-gopher
+          ref: 'eac6834c9358c08c2886d4e8f13318d2c7e769e2'
+          persist-credentials: false
+          fetch-depth: 1
+          path: previous-source-definitions
+      - name: Check out authenticated prior lexical parser and verifier definitions
+        uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          repository: tree-db/rusty-gopher
+          ref: '97850427b4c0191a9b676ed2f78c9c350f6909cc'
+          persist-credentials: false
+          fetch-depth: 1
+          path: previous-closure-definitions
+      - name: Build only exact independent authored lexical parser
+        shell: bash
+        env:
+          GOENV: 'off'
+          GOWORK: 'off'
+          GOFLAGS: ''
+          GOEXPERIMENT: ''
+          GOOS: linux
+          GOARCH: amd64
+          GOAMD64: v1
+          GOTOOLCHAIN: local
+          GOTELEMETRY: 'off'
+          CGO_ENABLED: '0'
+          GOPROXY: 'off'
+          GONOPROXY: none
+          GOSUMDB: 'off'
+          GOVCS: '*:off'
+        run: |
+          set -euo pipefail
+          test "$(go env GOVERSION)" = 'go1.26.3'
+          test "$(git -C previous-closure-definitions rev-parse HEAD)" = '97850427b4c0191a9b676ed2f78c9c350f6909cc'
+          test -z "$(git -C previous-closure-definitions status --porcelain=v1 --untracked-files=all)"
+          test "$(git -C previous-closure-definitions hash-object 'testdata/typed_ir/treedb_maintenance_reachability_closure_lexical_parser.go.txt')" = '332ef623e07dddea981a9f2734248299c1cb6515'
+          test ! -e "$RUNNER_TEMP/selected-literal-lexical-parser.go"
+          cp "previous-closure-definitions/testdata/typed_ir/treedb_maintenance_reachability_closure_lexical_parser.go.txt" "$RUNNER_TEMP/selected-literal-lexical-parser.go"
+          cmp "previous-closure-definitions/testdata/typed_ir/treedb_maintenance_reachability_closure_lexical_parser.go.txt" "$RUNNER_TEMP/selected-literal-lexical-parser.go"
+          go build -trimpath -buildvcs=false -o "$RUNNER_TEMP/selected-literal-lexical-parser" "$RUNNER_TEMP/selected-literal-lexical-parser.go"
+      - name: Check out only exact pinned original source
+        uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          repository: tree-db/treedb
+          ref: '2981ed978647a4c197912596e2581eec663cd9fd'
+          persist-credentials: false
+          fetch-depth: 1
+          submodules: false
+          lfs: false
+          path: original-selected-process-range-source
+      - name: Observe exact original selected appendSummaryPtr emitted leaf source only
+        id: proof
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$(git -C previous-source-definitions rev-parse HEAD)" = 'eac6834c9358c08c2886d4e8f13318d2c7e769e2'
+          test -z "$(git -C previous-source-definitions status --porcelain=v1 --untracked-files=all)"
+          proof="$RUNNER_TEMP/selected-append-literal-emitted-source-proof"
+          test ! -e "$proof"
+          python3 -IB 'scripts/verify/qualify-treedb-selected-append-literal-emitted-source.py' \
+            --source "$(realpath original-selected-process-range-source)" \
+            --compiler "$(realpath "$RUNNER_TEMP/selected-append-literal-emitted-source-compiler")" \
+            --go "$(realpath "$(command -v go)")" --out "$proof" \
+            --parser "$(realpath "$RUNNER_TEMP/selected-literal-lexical-parser")" \
+            --base "$(realpath previous-source-definitions/scripts/verify/qualify-treedb-valuelog-summary-decoder-root-cut-source.py)" \
+            --prior "$(realpath previous-closure-definitions/scripts/verify/qualify-treedb-maintenance-reachability-closure-source.py)" \
+            --sparse-prior "$(realpath scripts/verify/qualify-treedb-sparse-selected-process-range-literal-source.py)" \
+            --compiler-parent '825df1add81469dad3826c86ec025be0cbc161a6'
+          test -f "$proof/RESULT.json"
+          test -f "$proof/LEXICAL-CLOSURES.json"
+      - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f
+        if: always()
+        with:
+          name: original-selected-append-literal-emitted-source-diagnostics
+          retention-days: 14
+          if-no-files-found: warn
+          path: |
+            ${{ runner.temp }}/selected-append-literal-emitted-source-proof/RESULT.json
+            ${{ runner.temp }}/selected-append-literal-emitted-source-proof/LEXICAL-CLOSURES.json
+            ${{ runner.temp }}/selected-append-literal-emitted-source-proof/profile.stdout
+            ${{ runner.temp }}/selected-append-literal-emitted-source-proof/profile.stderr
+            ${{ runner.temp }}/selected-append-literal-emitted-source-proof/cache.stdout
+            ${{ runner.temp }}/selected-append-literal-emitted-source-proof/cache.stderr
+            ${{ runner.temp }}/selected-append-literal-emitted-source-proof/go-list.stdout
+            ${{ runner.temp }}/selected-append-literal-emitted-source-proof/go-list.stderr
+            ${{ runner.temp }}/selected-append-literal-emitted-source-proof/translate.stdout
+            ${{ runner.temp }}/selected-append-literal-emitted-source-proof/translate.stderr
+            ${{ runner.temp }}/selected-append-literal-emitted-source-proof/diagnostics.json
+
+      - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f
+        if: success()
+        with:
+          name: original-selected-append-literal-emitted-public-sources
+          retention-days: 14
+          if-no-files-found: error
+          path: ${{ runner.temp }}/selected-append-literal-emitted-source-proof/fragment-assets

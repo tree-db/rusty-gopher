@@ -119,7 +119,7 @@ func TestTypedIRSelectedLexicalLeafFragmentNativeRuntime(t *testing.T){
     if f==nil||!f.CompleteSelectedLiteralCutCensus||!f.SelectedLiteralFragmentRequested||f.SelectedLiteralLocalIR==nil||f.SelectedLiteralLocalIR.Status!="selected_literal_local_ir_checked"||
         f.SelectedLiteralLocalIR.Fragment==nil||f.SelectedLiteralLocalIR.Fragment.Status!="fragment_rendered"{t.Fatalf("different actual selected leaf fragment: %+v",f)}
     local:=f.SelectedLiteralLocalIR;r:=local.Fragment
-    if r.StartupAuthority||r.ApplicationAuthority||r.CutImplementationAuthority||r.ExecutionAuthority||r.ParentStorageMaterialized||r.AncestorBodiesLowered!=0||r.AncestorCallGraphExpanded||
+    if !r.DispatchSourceVerified||r.StartupAuthority||r.ApplicationAuthority||r.CutImplementationAuthority||r.ExecutionAuthority||r.ParentStorageMaterialized||r.AncestorBodiesLowered!=0||r.AncestorCallGraphExpanded||
         r.RustSHA256!=externalSHA([]byte(r.Rust))||r.TypesRustSHA256!=externalSHA([]byte(r.TypesRust))||r.TraitRustSHA256!=externalSHA([]byte(r.TraitRust))||
         r.HeapProfile!=heapMode||r.HeapSHA256!=externalSHA([]byte(r.HeapReceipt))||len(r.Captures)!=2||len(r.Formals)!=2||len(r.Cuts)!=1||len(r.Records)!=5||
         local.Frame.SelectedClosure==0||local.Frame.StorageMaterialized||local.Frame.AncestorBodiesLowered!=0{t.Fatal("different exact selected fragment/runtime authority")}

@@ -35,6 +35,7 @@ type typedIRSelectedLiteralFragmentReceipt struct{
     RustSymbol string `json:"rust_symbol,omitempty"`
     Rust string `json:"rust_fragment,omitempty"`
     RustSHA256 string `json:"rust_sha256,omitempty"`
+    DispatchSourceVerified bool `json:"dispatch_source_verified"`
     TypesRust string `json:"rust_types,omitempty"`
     TypesRustSHA256 string `json:"rust_types_sha256,omitempty"`
     TraitRust string `json:"cut_trait_rust,omitempty"`
@@ -299,6 +300,11 @@ func typedIREmitSelectedLiteralFragment(ctx *typedIRSelectedLiteralFragmentConte
     rust,err:=e.function(f);if err!=nil{return nil,err}
     if symbol==""||len(rust)==0||len(rust)>256<<10||!strings.HasPrefix(rust,"pub fn "+symbol+"<Cut: crate::go_root_cut_abi::RootCuts>(")||
         len(cap.rendered)!=len(sites)||len(p.Types)!=typeCount||len(p.Symbols)!=symbolCount{return fail("different complete ordinary selected closure fragment")}
+    // Exact shared non-map source dispatch checker: re-render the
+    // complete sealed ordinary frame, including caller capture Place
+    // parameters, entry and every terminator. No runtime authority.
+    if cap.selectedMap!=nil{return fail("different private selected non-map dispatch")}
+    if err=typedIRFocusedRootCutRenderedOrdinaryDispatch(rust,externalSHA([]byte(rust)),e,f,len(sites));err!=nil{return nil,err}
     // Code-only scan avoids admitting module/cut marker spellings from
     // a checked string literal or comment. Physical source is unchanged.
     code,err:=typedIRRustCodeOnly(rust+"\n"+typesRust+"\n"+trait.String());if err!=nil{return nil,err}
@@ -326,7 +332,7 @@ func typedIREmitSelectedLiteralFragment(ctx *typedIRSelectedLiteralFragmentConte
     if finalTypes!=typesRust||!reflect.DeepEqual(finalRecords,records)||len(p.Types)!=typeCount||len(p.Symbols)!=symbolCount{return fail("different final selected lexical nominal record source proof")}
     if err=budget.spendReceipt(0,rust,typesRust,trait.String(),string(heap),symbol);err!=nil{return nil,err}
     return &typedIRSelectedLiteralFragmentReceipt{Schema:"go2rust-selected-literal-fragment/v1",Status:"fragment_rendered",Root:proof.Root,SelectedLiteral:proof.SelectedLiteral,
-        RustSymbol:symbol,Rust:rust,RustSHA256:externalSHA([]byte(rust)),TypesRust:typesRust,TypesRustSHA256:externalSHA([]byte(typesRust)),
+        RustSymbol:symbol,Rust:rust,RustSHA256:externalSHA([]byte(rust)),DispatchSourceVerified:true,TypesRust:typesRust,TypesRustSHA256:externalSHA([]byte(typesRust)),
         TraitRust:trait.String(),TraitRustSHA256:externalSHA([]byte(trait.String())),Captures:captureABI,Formals:formals,Cuts:cuts,Records:records,
         HeapProfile:ctx.mode,HeapReceipt:string(heap),HeapSHA256:externalSHA(heap),RuntimeSources:runtime},nil
 }
