@@ -2,6 +2,7 @@
 """Render actual unchanged Node traversal using the qualified ordinary private iteration renderer.
 Never execute the original native or Rust body; publish only independently checked generated assets.
 """
+import ast
 import copy
 import hashlib
 import json
@@ -587,6 +588,45 @@ def controls(ir,frag,source):
     return checks
 
 
+# Fixed verifier stage/status vocabulary; no raw diagnostics, private
+# source or arbitrary exception messages escape the failure path.
+VERIFY_STAGE={"stage":"before_actual_focused_receipt"}
+VERIFIER_REASON_LITERALS=set()
+KNOWN_JSON_FIELDS=set()
+def collect_reason_literals(authenticated_raw):
+    parsed=ast.parse(authenticated_raw)
+    for n in ast.walk(parsed):
+        if isinstance(n,ast.Subscript) and isinstance(n.slice,ast.Constant) and isinstance(n.slice.value,str) and re.fullmatch(r"[a-z_]{1,64}",n.slice.value):
+            KNOWN_JSON_FIELDS.add(n.slice.value)
+        if not isinstance(n,ast.Call) or not isinstance(n.func,ast.Name):continue
+        name=n.func.id
+        if name not in ("require","need","ProbeError","RuntimeError"):continue
+        at=1 if name in ("require","need") else 0
+        if len(n.args)<=at or not isinstance(n.args[at],ast.Constant) or not isinstance(n.args[at].value,str):continue
+        val=n.args[at].value
+        if 0<len(val)<=240 and all(32<=ord(x)<=126 for x in val):
+            VERIFIER_REASON_LITERALS.add(val)
+def checked_status(value,allowed):
+    return value if isinstance(value,str) and value in allowed else None
+def safe_integrity_reason(value,kind):
+    if not isinstance(value,str):return None
+    if kind=="KeyError":
+        for field in KNOWN_JSON_FIELDS:
+            if value==repr(field):return {"missing_known_field":field}
+    if value in VERIFIER_REASON_LITERALS:return value
+    return public_reason(value)
+def classify_failure(report,raw):
+    result={"schema":"rg-original-node-foreach-leaf-value-ptr-classified-failure/v1","stage":dict(VERIFY_STAGE),
+            "raw_private_result":pin(raw),"outcome":"unverified_original_emission_observation","generated_assets_published":False,"native_executed":False,"rust_executed":False}
+    result["failure_kind"]=checked_status(report.get("failure_kind"),{"ProbeError","RuntimeError","OSError","ValueError","KeyError","TimeoutExpired","BadZipFile"})
+    result["reason"]=safe_integrity_reason(report.get("first_reason"),result["failure_kind"])
+    result["compiler_stage"]=checked_status(report.get("compiler_stage"),{"source","lower","verify","emit","build"})
+    for field in ("diagnostics_bytes","diagnostics_max_bytes"):
+        if type(report.get(field)) is int and 0<=report[field]<=128<<20:result[field]=report[field]
+    sha256=report.get("diagnostics_sha256")
+    if isinstance(sha256,str) and re.fullmatch(r"[a-f0-9]{64}",sha256):result["diagnostics_sha256"]=sha256
+    return result
+
 def public_summary(report,out):
     # The base always stores its raw private result first. Publish only
     # a bounded independently reauthenticated receipt and actual generated
@@ -616,7 +656,10 @@ def public_summary(report,out):
     if summary["outcome"]=="unverified_original_emission_observation":
         # Do not print arbitrary source diagnostics. Only local private
         # raw receipt digest and fixed outcome are public on failure.
-        print(json.dumps({"outcome":summary["outcome"],"raw_private_result":summary["raw_private_result"]},sort_keys=True),flush=True)
+        result=classify_failure(report,raw)
+        encoded=canonical(result)+b"\n"
+        with (out/"CLASSIFIED_FAILURE.json").open("xb") as handle:handle.write(encoded)
+        print(json.dumps(result,sort_keys=True),flush=True)
         return
     data=canonical(summary)+b"\n"
     with (out/"PUBLIC_RESULT.json").open("xb") as handle:handle.write(data)
@@ -628,6 +671,19 @@ def main():
     raw=path.read_bytes()
     tracked=subprocess.run(["git","--no-replace-objects","-C",str(HERE.parents[1]),"rev-parse","HEAD:scripts/verify/"+PREVIOUS],stdin=subprocess.DEVNULL,stdout=subprocess.PIPE,stderr=subprocess.PIPE,check=False)
     require(blob(raw)==PREVIOUS_BLOB and tracked.returncode==0 and not tracked.stderr and tracked.stdout.strip().decode()==PREVIOUS_BLOB,"different exact prior source witness bytes")
+    collect_reason_literals(raw)
+    # Both prior source verifiers are independently pinned; inspect only
+    # their fixed literal exception reasons, never a dynamic raw value.
+    base=HERE/"qualify-treedb-valuelog-summary-decoder-root-cut-source.py"
+    require(base.resolve(strict=True)==base and base.is_file() and not base.is_symlink(),"different physical prior base classifier source")
+    base_raw=base.read_bytes()
+    require(blob(base_raw)=="dcffcdf72ff1ffd09c18cbfa6bb14ff7d26cba01","different exact prior base classifier source")
+    collect_reason_literals(base_raw)
+    current=Path(__file__).resolve(strict=True)
+    current_raw=current.read_bytes()
+    current_pin=subprocess.run(["git","--no-replace-objects","-C",str(HERE.parents[1]),"rev-parse","HEAD:scripts/verify/"+current.name],stdin=subprocess.DEVNULL,stdout=subprocess.PIPE,stderr=subprocess.PIPE,check=False)
+    require(current_pin.returncode==0 and not current_pin.stderr and current_pin.stdout.strip().decode()==blob(current_raw),"different exact current classifier source")
+    collect_reason_literals(current_raw)
     text=raw.decode()
     def replace(old,new):
         nonlocal text
@@ -643,6 +699,8 @@ def main():
     end=text.index('\\n\\n\\nif __name__ == "__main__":',start)
     require(text.count('        selection = report.get("selection") or {}')==1 and text.count('\\n\\n\\nif __name__ == "__main__":')==1,"different exact prior private publication seam")
     text=text[:start]+"        public_summary(report,out)\\n"+text[end:]
+    require(text.count('report["first_reason"] = str(error)')==1,"different exact base failure classification seam")
+    text=text.replace('report["first_reason"] = str(error)','report["first_reason"] = str(error)\\n        report["failure_kind"] = type(error).__name__',1)
     scope={"__file__":str(path),"__name__":"retained_source_diagnostic_definitions","public_summary":public_summary}
     exec(compile(text,str(path),"exec"),scope,scope)'''
     replace(old,new)
@@ -651,20 +709,33 @@ def main():
     d["PARENT"]=PARENT
     old_matcher=d["matcher"]
     def matcher(ns,checked,receipt,source,pins):
+        VERIFY_STAGE["stage"]="actual_focus_request"
         focus=checked.get("focused_source_calls")
         require(isinstance(focus,dict) and focus.get("root_cut_fragment_requested") is True and focus.get("root_cut_local_ir_requested") is True,
                 "different actual explicit original local IR and fragment request")
+        VERIFY_STAGE["stage"]="actual_local_and_fragment_status"
         actual_ir=focus.get("root_cut_local_ir")
+        if isinstance(actual_ir,dict):
+            projected=dict(actual_ir);fr=projected.pop("fragment",None)
+            VERIFY_STAGE["local_status"]=checked_status(actual_ir.get("status"),{"local_ir_checked","refused"})
+            VERIFY_STAGE["local_digest"]=pin(canonical(projected))
+            if isinstance(fr,dict):
+                VERIFY_STAGE["fragment_status"]=checked_status(fr.get("status"),{"fragment_rendered","refused"})
+                VERIFY_STAGE["fragment_digest"]=pin(canonical(fr))
+                if fr.get("status")=="refused":VERIFY_STAGE["fragment_boundary"]=public_reason(fr.get("failure"))
+            if actual_ir.get("status")=="refused":VERIFY_STAGE["local_boundary"]=public_reason(actual_ir.get("failure"))
         require(isinstance(actual_ir,dict) and actual_ir.get("status")=="local_ir_checked" and isinstance(actual_ir.get("fragment"),dict),
                 "different actual original local and fragment result")
         # Project only the new mode flag and fragment receipt before
         # running the exact authenticated historic source verifier.
         prior=copy.deepcopy(checked);pf=prior["focused_source_calls"]
         pf.pop("root_cut_fragment_requested",None);prior_ir=pf["root_cut_local_ir"];frag=prior_ir.pop("fragment")
+        VERIFY_STAGE["stage"]="historic_source_and_local_rejoin"
         actual=old_matcher(ns,prior,receipt,source,pins)
         require(actual.get("complete") is True and actual.get("method_local_ir_status")=="local_ir_checked" and
                 pin(canonical({k:actual[k] for k in ("source_root","direct_cuts","source_calls")}))=={"bytes":23126,"sha256":"87417f926ecde2139b6e22be30d841e8b1e9b22cc2d75ddb58b34d0caa5cb034"} and
                 pin(canonical(prior_ir))==PRIOR_LOCAL,"different exact prior actual selected source and physical local IR")
+        VERIFY_STAGE["stage"]="copied_prior_source_selection"
         changed=copy.deepcopy(actual);changed["source_calls"][0]["site"]["selection"]=[100000]
         def exact_prior_source(x):
             require(pin(canonical({k:x[k] for k in ("source_root","direct_cuts","source_calls")}))=={"bytes":23126,"sha256":"87417f926ecde2139b6e22be30d841e8b1e9b22cc2d75ddb58b34d0caa5cb034"},"different exact prior actual selected source receipt")
@@ -674,17 +745,21 @@ def main():
         else:raise RuntimeError("accepted copied prior source selection")
         actual["receipt_controls"]["strict_prior_source_selection"]=True
         actual["local_ir_digest"]=PRIOR_LOCAL;actual["local_ir_digest_rejoined"]=True;actual["local_ir_independently_verified"]=False
+        VERIFY_STAGE["stage"]="actual_fragment_status"
         if frag.get("status")=="refused":
             require(frag.get("schema")=="go2rust-focused-root-cut-rust-fragment/v1" and frag.get("root")==ROOT and isinstance(frag.get("failure"),str) and 0<len(frag["failure"])<=4096 and
                     not any(frag.get(k) for k in ("rust_fragment","rust_types","cut_trait_rust","records","cuts","checked_iteration","caller_runtime_sources","runtime_assets","full_root_control","application_authority")),
                     "different closed private original fragment refusal")
             actual["fragment_verified"]=False;actual["fragment_boundary"]=frag["failure"]
             return actual
+        VERIFY_STAGE["stage"]="actual_iteration_and_generated_assets_rejoin"
         assets=checked_iteration(prior_ir,frag,source)
+        VERIFY_STAGE["stage"]="copied_iteration_and_generated_assets_controls"
         c=controls(prior_ir,frag,source)
         compact={k:v for k,v in frag.items() if k not in ("rust_fragment","rust_types","cut_trait_rust","caller_runtime_sources")}
         actual["iteration_receipt_independently_rejoined"]=True;actual["fragment_verified"]=True;actual["fragment_controls"]=c;actual["method_fragment"]=compact
         actual["verified_public_assets"]={k:v.decode() for k,v in assets.items()}
+        VERIFY_STAGE["stage"]="verified_actual_fragment"
         return actual
     d["matcher"]=matcher
     return d["main"]()

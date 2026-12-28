@@ -31,16 +31,16 @@ jobs:
           test "$(git rev-parse HEAD^1)" = '304aa37a41ac1f0443fca2cfc2c463280644eb29'
           test "$(git rev-parse HEAD^1^{tree})" = '20d6f5807a50463511bad53772751ad5d7899036'
           test "$(git rev-parse HEAD^2)" = "$EVENT_HEAD"
-          test "$(git rev-parse HEAD^2^1)" = 'ab4d4e5db1dc66ea8b690cff79157cf21c37965e'
-          test "$(git rev-parse HEAD^2^1^{tree})" = '0946cafd7840eb4251422704be154acde1c08810'
-          test "$(git rev-parse HEAD^2^1^1)" = 'f6ae9fac977331719f569b95d740abd66927575d'
-          test "$(git rev-parse HEAD^2^1^1^1)" = '997e4aef3948ea9b2054dbb481fd1ab10422cfbe'
-          test "$(git show HEAD^2^1^1^1:scripts/verify/qualify-treedb-node-foreach-leaf-value-ptr-loop-retry.py | git hash-object --stdin)" = 'd060ad01f710a837fe495984443fc2c4c5f64938'
-          test "$(git show HEAD^2^1^1^1:.github/workflows/treedb-node-foreach-leaf-value-ptr-loop-retry.yml | git hash-object --stdin)" = '36b90cb364cb71640f6b3811d409c1bd255beb24'
+          test "$(git rev-parse HEAD^2^1)" = '0a005cb78579035d29cee4c667b39b0bbe681e6f'
+          test "$(git rev-parse HEAD^2^1^{tree})" = 'f51bae50b16358d54fd112f296b8a9f6de296f3e'
+          test "$(git rev-parse HEAD^2^1^1)" = 'ab4d4e5db1dc66ea8b690cff79157cf21c37965e'
+          test "$(git rev-parse HEAD^2^1^1^{tree})" = '0946cafd7840eb4251422704be154acde1c08810'
+          test "$(git show HEAD^2^1:scripts/verify/qualify-treedb-node-foreach-leaf-value-ptr-loop-retry.py | git hash-object --stdin)" = '8780a91594ae3ce77651a4bf5c8bf8152eae9d9e'
+          test "$(git show HEAD^2^1:.github/workflows/treedb-node-foreach-leaf-value-ptr-loop-retry.yml | git hash-object --stdin)" = '1031e5ba6258ba801566ccd1d1377cc14ef11317'
           test "$(git rev-parse HEAD^{tree})" = "$(git rev-parse "$EVENT_HEAD^{tree}")"
           test "$(git diff --name-only --no-renames HEAD^2^1 HEAD^2 | LC_ALL=C sort)" = "$(printf '%s\n' '.github/workflows/treedb-node-foreach-leaf-value-ptr-loop-retry.yml' 'scripts/verify/qualify-treedb-node-foreach-leaf-value-ptr-loop-retry.py' | LC_ALL=C sort)"
           test "$(git diff --name-only --no-renames HEAD^1 HEAD | LC_ALL=C sort)" = "$(printf '%s\n' '.github/workflows/treedb-node-foreach-leaf-value-ptr-loop-retry.yml' 'internal/compiler/typed_ir_diagnostic_archive_root_cut_bytes_equal.go' 'internal/compiler/typed_ir_diagnostic_archive_root_cut_bytes_equal_test.go' 'internal/compiler/typed_ir_diagnostic_archive_root_cut_callbacks.go' 'internal/compiler/typed_ir_diagnostic_archive_root_cut_ir.go' 'internal/compiler/typed_ir_diagnostic_archive_root_cut_loops.go' 'internal/compiler/typed_ir_diagnostic_archive_root_cut_loops_test.go' 'internal/compiler/typed_ir_diagnostic_archive_root_cut_reads.go' 'internal/compiler/typed_ir_diagnostic_archive_root_cut_same_owner_error_test.go' 'internal/compiler/typed_ir_diagnostic_archive_root_metadata_test.go' 'internal/compiler/typed_ir_focused_root_cut_fragment.go' 'internal/compiler/typed_ir_focused_root_cut_iteration.go' 'internal/compiler/typed_ir_focused_root_cut_iteration_test.go' 'internal/compiler/typed_ir_focused_root_cut_whole_dispatch.go' 'internal/compiler/typed_ir_rust.go' 'scripts/verify/qualify-treedb-node-foreach-leaf-value-ptr-loop-retry.py' | LC_ALL=C sort)"
-          test "$(git hash-object scripts/verify/qualify-treedb-node-foreach-leaf-value-ptr-loop-retry.py)" = '8780a91594ae3ce77651a4bf5c8bf8152eae9d9e'
+          test "$(git hash-object scripts/verify/qualify-treedb-node-foreach-leaf-value-ptr-loop-retry.py)" = 'ad7baba1acfef426015599c6c25307e37e0269f1'
           test "$(git hash-object scripts/verify/qualify-treedb-node-foreach-leaf-value-ptr-callback-retry.py)" = 'e881df22fb4f036e7ae6122080c4332dd8765c45'
           test "$(git hash-object scripts/verify/qualify-treedb-node-foreach-leaf-value-ptr-source.py)" = '5ad657d8d49f1315dc6d7fcd786e529c72b5ca7a'
           test "$(git hash-object scripts/verify/qualify-treedb-valuelog-summary-decoder-root-cut-source.py)" = 'dcffcdf72ff1ffd09c18cbfa6bb14ff7d26cba01'
@@ -141,6 +141,14 @@ jobs:
                       result["reported_outcome"]=value
               except Exception:
                   pass
+          classified=src.parent/"CLASSIFIED_FAILURE.json"
+          if classified.is_file() and not classified.is_symlink() and classified.stat().st_size<=16384:
+              c=json.loads(classified.read_bytes())
+              if c.get("schema")!="rg-original-node-foreach-leaf-value-ptr-classified-failure/v1" or c.get("outcome")!="unverified_original_emission_observation" or any(c.get(k) is not False for k in ("generated_assets_published","native_executed","rust_executed")):
+                  raise SystemExit("different actual bounded classified failure")
+              if c.get("raw_private_result")!={"bytes":result.get("unpublished_result_bytes"),"sha256":result.get("unpublished_result_sha256")}:
+                  raise SystemExit("different raw private result digest in classified failure")
+              result["classification"]=c
           with dst.open("x") as f:json.dump(result,f,sort_keys=True)
           PY
       - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f
