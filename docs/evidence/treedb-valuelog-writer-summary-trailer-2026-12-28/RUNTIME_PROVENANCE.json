@@ -1,0 +1,791 @@
+{
+  "schema": "treedb-actual-writer-summary-trailer-runtime-provenance/v1",
+  "scope": {
+    "description": "Original Writer.prepareLeafSummaryTrailer and encodeLeafValuePtrSummaryTo in-memory method/body parity against unchanged retained generated Rust Writer and encoder/closure on four authenticated retained expanded pages, plus distinct synthetic control cases.",
+    "actual_original_method_body": true,
+    "actual_original_encoder_body": true,
+    "exact_pure_recordSizeExceedsMax_and_limits_declaration": true,
+    "explicit_hand_cuts": [
+      "caller-owned boolean allowsCompactLeafLogPayload (not full writer file eligibility)",
+      "bounded expanded page Node view/type/ForEachLeafValuePtr using packed pointer traversal, page classification, CRC and template marker adapters",
+      "nil-only cipher; sealSummaryAt and compact leaf payload decode fail closed",
+      "Rust size helper independently matched pure original Go recordSizeExceedsMax; caller scalar MaxRecordSize stable per case"
+    ],
+    "native_references": 1,
+    "rust_profiles": [
+      "debug",
+      "release"
+    ],
+    "database_opened_or_written": false,
+    "whole_writer_startup": false,
+    "prior_writer_or_page_reconstruction_replayed": false,
+    "source_compiler_replayed": false,
+    "crypto_exercised": false,
+    "compact_decode_exercised": false,
+    "raw_database_transcript_archive_or_binary_preserved": false
+  },
+  "original_source": {
+    "repo": "tree-db/treedb",
+    "commit": "2981ed978647a4c197912596e2581eec663cd9fd",
+    "writer": {
+      "file": "internal/valuelog/writer.go",
+      "start": 10616,
+      "end": 11500,
+      "declaration_sha256": "62beecf573aec20155683a77b93681f4f24bc86976f067cbf5b87b76fb1db79e"
+    },
+    "encoder": {
+      "file": "internal/valuelog/vptr_summary.go",
+      "start": 5501,
+      "end": 8316,
+      "declaration_sha256": "862f44a403f29e7d925bccf46056e1cba68bbf575f7f412d3cefa25a32e2b9c2"
+    }
+  },
+  "generated_source": {
+    "writer": {
+      "commit": "ddeb8a6a9cd5b7c48b61ad3f1759479981ef406b",
+      "pr": 2103,
+      "path": "docs/evidence/treedb-valuelog-writer-summary-trailer-2026-12-28",
+      "files": {
+        "go_memory_types.rs": {
+          "bytes": 465,
+          "sha256": "168118ec67b1f354885f60a3e4b32bb14f59772a46e49f958ab340c67a65e705"
+        },
+        "go_root_cut_abi.rs": {
+          "bytes": 546,
+          "sha256": "7118eee254808f20c3e87b10d8609099de4abeacb311d822ecaa3803973d3022"
+        },
+        "writer-fragment.json": {
+          "bytes": 34463,
+          "sha256": "84731e6f9192fd38c4d8755c43fb5c4a70197f7d728d28817400697afc92a78e"
+        },
+        "writer.rs": {
+          "bytes": 13789,
+          "sha256": "a1cd366f2f2d1485bd1ab77bbe2da3844ab596dba4ae825f8a9110694bf8b659"
+        }
+      },
+      "canonical_public_bundle": {
+        "bytes": 280959,
+        "sha256": "59aad315b35c168de2d47465709493118983413c2008369bd33d140e3c238757",
+        "reconstructed_from_exact_durable_git_assets": true,
+        "serialization": "sorted compact JSON {files:{name:base64}} followed by LF",
+        "scope": "independent corroboration; historical #2103 verifier did not recompute this full serialization"
+      }
+    },
+    "encoder": {
+      "commit": "88a0df424ca0d4322767e0f00c505d7674c87cb5",
+      "pr": 1978,
+      "path": "docs/evidence/treedb-valuelog-summary-encoder-2026-12-28",
+      "files": {
+        "closure.rs": {
+          "bytes": 3193,
+          "sha256": "7dbe4036e4821507ec0526acebaca81a2a02dac190e3eef8dd7f6fda6028e400"
+        },
+        "encoder-fragment.json": {
+          "bytes": 295890,
+          "sha256": "64f1c995a3844f533631902f057746bb9543b9e7852e7fa6c3fb380769d07142"
+        },
+        "go_memory_types.rs": {
+          "bytes": 4624,
+          "sha256": "e99d615b6bde3ee6474c4d78d94e33fb33065c6057604a40989eb24db4c30188"
+        },
+        "go_root_observation_abi.rs": {
+          "bytes": 1075,
+          "sha256": "7fd59b0feee8367a6a66d5979beaaa671f065502042da540823da372d61be9cb"
+        },
+        "root.rs": {
+          "bytes": 42787,
+          "sha256": "e89f7ca647a077f8c334fae5d1df145b624c6e971f20f73fecd2e30e67b3b370"
+        }
+      }
+    },
+    "record_abi": {
+      "go_type": "treedb.dev/internal/valuelog.Record",
+      "writer": "Record_3",
+      "encoder": "Record_5",
+      "fields": [
+        [
+          "RID",
+          0,
+          "uint64",
+          "u64"
+        ],
+        [
+          "Value",
+          1,
+          "[]byte",
+          "crate::go_memory::Slice<u8>"
+        ]
+      ],
+      "bridge": "one common runtime, unchanged two generated nominal type source files, explicit complete checked Record alias; no copy/unsafe/layout cast",
+      "writer_projected_fields": [
+        [
+          "cipher",
+          86,
+          "nil-only opaque pointer"
+        ],
+        [
+          "summaryScratch",
+          88,
+          "byte slice descriptor"
+        ]
+      ],
+      "original_declaration": {
+        "file": "internal/valuelog/valuelog.go",
+        "start": 1017,
+        "end": 1062,
+        "type_spec_sha256": "1547df28a7ecc75ec1d58794e485573d5f062b83211e795a4c29c6c1c9242ca8",
+        "authenticated_prefix": "type "
+      }
+    },
+    "writer_trait": [
+      "cut_9: caller-owned allow",
+      "cut_12: actual retained generated encoder",
+      "cut_13: fail-closed, unexercised",
+      "cut_21: pure record size helper",
+      "read_scalar_19: live caller limit"
+    ],
+    "common_runtime": {
+      "go_memory.rs": {
+        "bytes": 29410,
+        "sha256": "5257aadd85c53147559d9b7577afa280a0b8da36c96d17300e4ae3cd87154523"
+      },
+      "go_callable.rs": {
+        "bytes": 4908,
+        "sha256": "c762a4579af4355b5392d1b4ba2e1aa5988bc5bfdd454cc69955a17d41544a90"
+      },
+      "go_interface.rs": {
+        "bytes": 21738,
+        "sha256": "eff8c93f03585f9ab54bbb17414e7659bb4145c8df1ea8c3514c06166db5639a"
+      },
+      "go_interface_std.rs": {
+        "bytes": 27581,
+        "sha256": "8539d18acc30ee3c24755a7226fb1a6b1487a903f87783f80df5ec790c75e3e5"
+      },
+      "go_fmt_scalar.rs": {
+        "bytes": 77657,
+        "sha256": "4062d482d4a9953328e8ea13237871a3b87ceb3bddfc32afe29a3c3a258a897c"
+      }
+    },
+    "license_notice": {
+      "original_path": "licenses/go-1.26.3/LICENSE",
+      "git_blob": "2a7cf70da6e498df9c11ab6a5eaa2ddd7af34da4",
+      "bytes": 1453,
+      "sha256": "911f8f5782931320f5b8d1160a76365b83aea6447ee6c04fa6d5591467db9dad",
+      "durable_copies": [
+        "docs/evidence/treedb-valuelog-writer-summary-trailer-2026-12-28/LICENSE-Go",
+        "docs/evidence/treedb-valuelog-summary-encoder-2026-12-28/LICENSE-Go"
+      ],
+      "historical_bundles_unchanged": true
+    }
+  },
+  "runtime_recipe": {
+    "commit": "2c85b0331705cbb76233366e7da629dc5bd42341",
+    "tree": "caca808c47a739108e217d87fbe8c8452bf75897",
+    "pr": 2109,
+    "script": {
+      "path": "scripts/verify/qualify-treedb-valuelog-writer-trailer-original-runtime.py",
+      "git_blob": "c2de9c4d8d6ef97ff98d1db6da9da8fabb08425e"
+    },
+    "workflow": {
+      "path": ".github/workflows/treedb-valuelog-writer-trailer-original-runtime.yml",
+      "git_blob": "e115cfe82b9298fcbf936b0426c3b2b6d385d8a9"
+    },
+    "prior_failed_attempt": {
+      "commit": "91e202175031c6044cc9ebc3adf349fc346654bf",
+      "job": 161520361514,
+      "status": "native oracle staging syntax refusal: omitted TypeSpec declaration prefix; both Rust builds reached, no native/Rust runtime executed",
+      "failure_artifact_id": 18024003641,
+      "artifact_sha256": "747dc41b507a3f5eec59f3db736e63738ebaa793acf8dc235d5ae4501832b403",
+      "native_build_stderr_sha256": "c470ffd37b40642e2dc657379694e4dcd990f41b40049ddff33749ebfc56b04b",
+      "correction": "authenticate original preceding type keyword and preserve unchanged TypeSpec/body; repin recipe"
+    }
+  },
+  "retained_input": {
+    "writer": {
+      "artifact_id": 17790590179,
+      "zip_bytes": 23347868,
+      "zip_sha256": "90b15a64a47f676f4ae3be940fef336cb9b2964acbdbce39c5e725b89998a9c6"
+    },
+    "expanded_pages": {
+      "artifact_id": 17851545456,
+      "zip_bytes": 219607,
+      "zip_sha256": "63621216c3124c04dc7be236c19da230637e836d4bb4dd1af83790075ceb8334"
+    },
+    "authentic_page_offsets": [
+      0,
+      3590,
+      6668,
+      9727
+    ],
+    "authentic_base_body_bytes": [
+      2445,
+      1919,
+      1914,
+      1443
+    ],
+    "authentic_ptr_count": [
+      79,
+      80,
+      79,
+      60
+    ],
+    "actual_four_stored_trailers": [
+      {
+        "bytes": 1121,
+        "sha256": "323cbf634dd2a18a046ed28fb21f293c2651ab15152cd7653d4590f15ac7830c"
+      },
+      {
+        "bytes": 1135,
+        "sha256": "403cf4cb6f8a0691f50f3c7fddaeccf87275ba74d77f25cf8ab83be275d35d48"
+      },
+      {
+        "bytes": 1121,
+        "sha256": "f8efb20c8b387aa4033861ebe15a103501c24d59fb9afc1c5f5e0bfddf30f9ca"
+      },
+      {
+        "bytes": 855,
+        "sha256": "b8c9095145b3469a5ec536a8b13884295ece7bb8492b72db351ae4629cfb1329"
+      }
+    ]
+  },
+  "actual_dedicated": {
+    "run": 52233479804,
+    "job": 161526375818,
+    "status": "PASS",
+    "observed_at": "2026-12-28T05:41:44.9621631Z",
+    "result": {
+      "bytes": 21312,
+      "sha256": "00f8a09e18873934b5c5cae7dcfdd1985dc71c38c91dfb955e115acc19a83d70"
+    },
+    "artifact": {
+      "id": 18025860751,
+      "bytes": 22400,
+      "sha256": "120127813b180a9d466492aa48bdb1a9b105b955b305cb4ceb19a78ac1b560d6",
+      "retention_expires": "2027-01-11T05:41:45Z",
+      "raw_archive_preserved_in_git": false
+    },
+    "actual_native_run": {
+      "status": 0,
+      "stderr": {
+        "bytes": 0,
+        "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+      },
+      "stdout": {
+        "bytes": 227387,
+        "sha256": "8a46f426a8f8fd41413152fd068a297ca79f7a184da46d8399ba879e2179fed6"
+      }
+    },
+    "actual_rust_debug_run": {
+      "status": 0,
+      "stderr": {
+        "bytes": 0,
+        "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+      },
+      "stdout": {
+        "bytes": 227387,
+        "sha256": "8a46f426a8f8fd41413152fd068a297ca79f7a184da46d8399ba879e2179fed6"
+      }
+    },
+    "actual_rust_release_run": {
+      "status": 0,
+      "stderr": {
+        "bytes": 0,
+        "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+      },
+      "stdout": {
+        "bytes": 227387,
+        "sha256": "8a46f426a8f8fd41413152fd068a297ca79f7a184da46d8399ba879e2179fed6"
+      }
+    },
+    "exact_expected_output": {
+      "bytes": 227387,
+      "sha256": "8a46f426a8f8fd41413152fd068a297ca79f7a184da46d8399ba879e2179fed6"
+    },
+    "plan_digest": {
+      "bytes": 51090,
+      "sha256": "9c6cce9da77ab74439fa6421f79f6f80512d09333fab7b19500a052697568a9b"
+    },
+    "actual_go_free": true,
+    "cases": 24,
+    "success": 13,
+    "refusal": 11,
+    "actual_cases": [
+      [
+        "authentic_0_fresh",
+        true,
+        0,
+        1121,
+        false,
+        1,
+        1,
+        79,
+        1,
+        1,
+        1121,
+        "323cbf634dd2a18a046ed28fb21f293c2651ab15152cd7653d4590f15ac7830c"
+      ],
+      [
+        "authentic_0_reuse",
+        true,
+        0,
+        1137,
+        true,
+        1,
+        1,
+        79,
+        2,
+        1,
+        1121,
+        "323cbf634dd2a18a046ed28fb21f293c2651ab15152cd7653d4590f15ac7830c"
+      ],
+      [
+        "authentic_1_fresh",
+        true,
+        0,
+        1135,
+        false,
+        1,
+        1,
+        80,
+        1,
+        1,
+        1135,
+        "403cf4cb6f8a0691f50f3c7fddaeccf87275ba74d77f25cf8ab83be275d35d48"
+      ],
+      [
+        "authentic_1_reuse",
+        true,
+        0,
+        1151,
+        true,
+        1,
+        1,
+        80,
+        2,
+        1,
+        1135,
+        "403cf4cb6f8a0691f50f3c7fddaeccf87275ba74d77f25cf8ab83be275d35d48"
+      ],
+      [
+        "authentic_2_fresh",
+        true,
+        0,
+        1121,
+        false,
+        1,
+        1,
+        79,
+        1,
+        1,
+        1121,
+        "f8efb20c8b387aa4033861ebe15a103501c24d59fb9afc1c5f5e0bfddf30f9ca"
+      ],
+      [
+        "authentic_2_reuse",
+        true,
+        0,
+        1137,
+        true,
+        1,
+        1,
+        79,
+        2,
+        1,
+        1121,
+        "f8efb20c8b387aa4033861ebe15a103501c24d59fb9afc1c5f5e0bfddf30f9ca"
+      ],
+      [
+        "authentic_3_fresh",
+        true,
+        0,
+        855,
+        false,
+        1,
+        1,
+        60,
+        1,
+        1,
+        855,
+        "b8c9095145b3469a5ec536a8b13884295ece7bb8492b72db351ae4629cfb1329"
+      ],
+      [
+        "authentic_3_reuse",
+        true,
+        0,
+        871,
+        true,
+        1,
+        1,
+        60,
+        2,
+        1,
+        855,
+        "b8c9095145b3469a5ec536a8b13884295ece7bb8492b72db351ae4629cfb1329"
+      ],
+      [
+        "exact_capacity",
+        true,
+        0,
+        1121,
+        true,
+        1,
+        1,
+        79,
+        1,
+        1,
+        1121,
+        "323cbf634dd2a18a046ed28fb21f293c2651ab15152cd7653d4590f15ac7830c"
+      ],
+      [
+        "growth",
+        true,
+        0,
+        1121,
+        false,
+        1,
+        1,
+        79,
+        1,
+        1,
+        1121,
+        "323cbf634dd2a18a046ed28fb21f293c2651ab15152cd7653d4590f15ac7830c"
+      ],
+      [
+        "nil_records",
+        false,
+        5,
+        13,
+        false,
+        1,
+        0,
+        0,
+        0,
+        0,
+        null,
+        null
+      ],
+      [
+        "empty_records",
+        false,
+        5,
+        13,
+        false,
+        1,
+        0,
+        0,
+        0,
+        0,
+        null,
+        null
+      ],
+      [
+        "inline_only",
+        false,
+        5,
+        13,
+        false,
+        1,
+        1,
+        0,
+        0,
+        0,
+        null,
+        null
+      ],
+      [
+        "late_short",
+        false,
+        5,
+        13,
+        false,
+        1,
+        1,
+        79,
+        0,
+        0,
+        null,
+        null
+      ],
+      [
+        "full_template_marker",
+        false,
+        5,
+        13,
+        false,
+        1,
+        0,
+        0,
+        0,
+        0,
+        null,
+        null
+      ],
+      [
+        "over_max_k_pointer_bearing",
+        false,
+        5,
+        13,
+        false,
+        1,
+        0,
+        0,
+        0,
+        0,
+        null,
+        null
+      ],
+      [
+        "disabled",
+        false,
+        5,
+        13,
+        false,
+        0,
+        0,
+        0,
+        0,
+        0,
+        null,
+        null
+      ],
+      [
+        "grouped_two",
+        true,
+        0,
+        2493,
+        true,
+        1,
+        2,
+        139,
+        1,
+        1,
+        1964,
+        "7e2ba5a26411cb9e3bc8f7c077410b995e685143d3bcd7a03c4aa234ccbd941c"
+      ],
+      [
+        "negative_base",
+        false,
+        0,
+        1137,
+        true,
+        1,
+        1,
+        79,
+        0,
+        0,
+        null,
+        null
+      ],
+      [
+        "max_body_exact",
+        true,
+        0,
+        1121,
+        false,
+        1,
+        1,
+        79,
+        1,
+        1,
+        1121,
+        "323cbf634dd2a18a046ed28fb21f293c2651ab15152cd7653d4590f15ac7830c"
+      ],
+      [
+        "body_overflow",
+        false,
+        0,
+        1137,
+        true,
+        1,
+        1,
+        79,
+        0,
+        0,
+        null,
+        null
+      ],
+      [
+        "huge_base",
+        false,
+        0,
+        1137,
+        true,
+        1,
+        1,
+        79,
+        0,
+        0,
+        null,
+        null
+      ],
+      [
+        "record_limit_below",
+        false,
+        0,
+        1137,
+        true,
+        1,
+        1,
+        79,
+        2,
+        0,
+        null,
+        null
+      ],
+      [
+        "record_limit_above",
+        true,
+        0,
+        1121,
+        false,
+        1,
+        1,
+        79,
+        2,
+        1,
+        1121,
+        "323cbf634dd2a18a046ed28fb21f293c2651ab15152cd7653d4590f15ac7830c"
+      ]
+    ],
+    "native_sources": {
+      "engine/page/page.go": {
+        "bytes": 187,
+        "sha256": "3d735ba5e8f8be721a0a736c463b49f5559eb6bf46100e7c04f85c262d717c64"
+      },
+      "go.mod": {
+        "bytes": 28,
+        "sha256": "cd48d6b8d7b4661dffd9a046430e295d070c3ac12897cc0996c2134bf7ac5e98"
+      },
+      "internal/crc/crc.go": {
+        "bytes": 92,
+        "sha256": "c8d5704984ecb0fa02d881b01ba2aed2cfca79d5d1d76dfbde310cbefa5d517d"
+      },
+      "internal/limits/record.go": {
+        "bytes": 155,
+        "sha256": "6e6a3b0c1e4b2885a148ec532bd1337bfe635e5e95a325ec274b36fc65103dcd"
+      },
+      "internal/node/node.go": {
+        "bytes": 1603,
+        "sha256": "3a846d76368061ce8cb713358df776efb1ed6b60b5ddc293d4f92200a8ad2599"
+      },
+      "internal/template/template.go": {
+        "bytes": 113,
+        "sha256": "895a7b61ff308ff1ea983d7ffaaca73f4c519c28c92257cd07d15d950d8a4382"
+      },
+      "internal/valuelog/roots.go": {
+        "bytes": 5322,
+        "sha256": "ec7e42b14c9dddcf387ad56ae46439424083486b3334e5a408a98b7c179f4737"
+      },
+      "main.go": {
+        "bytes": 1802,
+        "sha256": "645164ccc3dbca2fe2732b5d4f8d180c99a012e8604c267a8f39f62cb504731b"
+      }
+    },
+    "rust_staged_sources": {
+      "closure.rs": {
+        "bytes": 3193,
+        "sha256": "7dbe4036e4821507ec0526acebaca81a2a02dac190e3eef8dd7f6fda6028e400"
+      },
+      "encoder-types.rs": {
+        "bytes": 4624,
+        "sha256": "e99d615b6bde3ee6474c4d78d94e33fb33065c6057604a40989eb24db4c30188"
+      },
+      "go_callable.rs": {
+        "bytes": 4908,
+        "sha256": "c762a4579af4355b5392d1b4ba2e1aa5988bc5bfdd454cc69955a17d41544a90"
+      },
+      "go_fmt_scalar.rs": {
+        "bytes": 77657,
+        "sha256": "4062d482d4a9953328e8ea13237871a3b87ceb3bddfc32afe29a3c3a258a897c"
+      },
+      "go_interface.rs": {
+        "bytes": 21738,
+        "sha256": "eff8c93f03585f9ab54bbb17414e7659bb4145c8df1ea8c3514c06166db5639a"
+      },
+      "go_interface_std.rs": {
+        "bytes": 27581,
+        "sha256": "8539d18acc30ee3c24755a7226fb1a6b1487a903f87783f80df5ec790c75e3e5"
+      },
+      "go_memory.rs": {
+        "bytes": 29410,
+        "sha256": "5257aadd85c53147559d9b7577afa280a0b8da36c96d17300e4ae3cd87154523"
+      },
+      "go_root_cut_abi.rs": {
+        "bytes": 546,
+        "sha256": "7118eee254808f20c3e87b10d8609099de4abeacb311d822ecaa3803973d3022"
+      },
+      "go_root_observation_abi.rs": {
+        "bytes": 1075,
+        "sha256": "7fd59b0feee8367a6a66d5979beaaa671f065502042da540823da372d61be9cb"
+      },
+      "leaf_read.rs": {
+        "bytes": 8148,
+        "sha256": "9f8456d00e5cf54c23610f31387c527fe74d52ca78f79136b71cb53c50271120"
+      },
+      "main.rs": {
+        "bytes": 6469,
+        "sha256": "dd55b5b631654d47f95d5f0f1c2b171f65af4b7ca2a60adbafdebee196f04b95"
+      },
+      "root.rs": {
+        "bytes": 42787,
+        "sha256": "e89f7ca647a077f8c334fae5d1df145b624c6e971f20f73fecd2e30e67b3b370"
+      },
+      "writer-types.rs": {
+        "bytes": 465,
+        "sha256": "168118ec67b1f354885f60a3e4b32bb14f59772a46e49f958ab340c67a65e705"
+      },
+      "writer.rs": {
+        "bytes": 13789,
+        "sha256": "a1cd366f2f2d1485bd1ab77bbe2da3844ab596dba4ae825f8a9110694bf8b659"
+      }
+    },
+    "rust_profiles": {
+      "debug": {
+        "dep_info": {
+          "bytes": 4114,
+          "sha256": "179421dca8d659da8302a9b501c654db78c905494fdfceb34aba557ff215af24"
+        },
+        "actual_source_count": 14
+      },
+      "release": {
+        "dep_info": {
+          "bytes": 4118,
+          "sha256": "c2274c784f403617cce6e3c0a9e3b63cac9badf2b9e4ae66e00370fe89793b1f"
+        },
+        "actual_source_count": 14
+      }
+    },
+    "rust_dispatch_counters": {
+      "encoder_cut_calls": 23,
+      "leaf_traversals": 20,
+      "pointer_visits": 1446,
+      "caller_scalar_reads": 20,
+      "record_size_cut_calls": 13
+    },
+    "case_columns": [
+      "label",
+      "ok",
+      "scratch_len",
+      "scratch_cap",
+      "raw_encoder_reused_original_scratch",
+      "rust_encoder_cut_calls",
+      "leaf_traversals_rust_and_native",
+      "pointer_visits_rust_and_native",
+      "rust_caller_scalar_reads",
+      "rust_record_size_cut_calls",
+      "returned_bytes",
+      "returned_sha256"
+    ]
+  },
+  "normal_qualification": {
+    "run": 52233479694,
+    "shard_a_job": 161526376105,
+    "shard_b_job": 161526375879,
+    "shard_c_job": 161526375600,
+    "aggregate_job": 161531777026,
+    "status": "all 5 applicable checks success; 7 skipped; zero signed reviews and inline threads at independent final check",
+    "go_test_roots_passed": 1139,
+    "go_test_roots_skipped": 0,
+    "raw_first_party_observed_at": "2026-12-28T05:48:56.614Z"
+  }
+}
