@@ -3,6 +3,10 @@ package compiler
 import(
     "encoding/json"
     "fmt"
+    "go/ast"
+    "go/parser"
+    "go/token"
+    "go/types"
     "os"
     "path/filepath"
     "runtime"
@@ -84,4 +88,59 @@ func TestTypedIRArchiveSparseDeclarationProbeBudgetAndDuplicate(t *testing.T){
     s.work.DeclarationProbes=typedIRArchiveFocusMaxIndexRows
     if _,e:=s.row(o,a.ID);e==nil||e.Error()!="selected literal sparse checked declaration probe budget exceeded"{t.Fatalf("exhausted checked target row probes admitted: %v",e)}
     if s.work.DeclarationProbes!=typedIRArchiveFocusMaxIndexRows{t.Fatal("exhausted sparse work exceeded existing cap")}
+}
+
+func TestTypedIRArchiveSparseRootFileProbeBoundary(t *testing.T){
+    // Build actual parsed and checked package sources at the exact
+    // existing budget, one above it, and a contradictory copied roster.
+    for _,n:=range []int{typedIRArchiveFocusMaxFiles,typedIRArchiveFocusMaxFiles+1}{
+        t.Run(fmt.Sprintf("files=%d",n),func(t *testing.T){
+            fs:=token.NewFileSet()
+            const path="example.test/base"
+            files:=[]*ast.File{}
+            sources:=[]typedIRArchiveDiagnosticSourceFile{}
+            physical:=map[*ast.File]typedIRArchiveDiagnosticPhysicalFile{}
+            cached:=map[*ast.File]string{}
+            var root *ast.FuncDecl
+            for i:=0;i<n;i++{
+                name:=fmt.Sprintf("f%04d.go",i)
+                fn:=fmt.Sprintf("Unused%04d",i)
+                if i==n-1{fn="Focus"}
+                raw:=[]byte(fmt.Sprintf("package base\nfunc %s(){}\n",fn))
+                f,e:=parser.ParseFile(fs,name,raw,parser.AllErrors);if e!=nil{t.Fatal(e)}
+                files=append(files,f)
+                if i==n-1{root=f.Decls[0].(*ast.FuncDecl)}
+                sha:=externalSHA(raw)
+                cached[f]=sha
+                physical[f]=typedIRArchiveDiagnosticPhysicalFile{logical:name,raw:raw}
+                sources=append(sources,typedIRArchiveDiagnosticSourceFile{GoFile:name,SHA256:sha,Bytes:len(raw)})
+            }
+            info:=&types.Info{Defs:map[*ast.Ident]types.Object{}}
+            conf:=types.Config{}
+            checked,e:=conf.Check(path,fs,files,info);if e!=nil{t.Fatal(e)}
+            if root==nil||!checked.Complete()||checked.Scope().Lookup("Focus")!=info.Defs[root.Name]{t.Fatal("different actual checked root source")}
+            p:=&Package{GoPackage:GoPackage{ImportPath:path},Files:files,Type:checked,Info:info,State:2}
+            source:=&typedIRArchiveDiagnosticSourcePackage{Package:path,Status:"source_typechecked",Sources:sources}
+            decl:=typedIRArchiveDiagnosticSourceDeclaration{GoFile:sources[n-1].GoFile}
+            owner:=&typedIRArchiveSparseFocusOwner{p,source}
+            fresh:=func()*typedIRArchiveSparseFocusIndex{
+                return newTypedIRArchiveSparseFocusIndex(&typedIRLoader{c:&Compiler{fs:fs}},map[string]*typedIRArchiveDiagnosticSourcePackage{path:source},map[string]map[*ast.File]typedIRArchiveDiagnosticPhysicalFile{path:physical},cached,path,&typedIRArchiveDiagnosticFocusedCalls{})
+            }
+            index:=fresh()
+            got,err:=index.rootFile(owner,decl)
+            if n>typedIRArchiveFocusMaxFiles{
+                if got!=nil||err==nil||err.Error()!="selected literal sparse source file probe budget exceeded"||index.work.FileProbes!=typedIRArchiveFocusMaxFiles{t.Fatalf("over-budget root file roster admitted %v %v",got,err)}
+                return
+            }
+            if err!=nil||got==nil||got.owner!=owner||got.file!=files[n-1]||got.token!=fs.File(root.Pos())||got.sha!=sources[n-1].SHA256||index.work.FileProbes!=n{t.Fatalf("different exactly-budgeted checked root file %v %v",got,err)}
+            if _,err=index.fileProbe(owner,0);err==nil||err.Error()!="selected literal sparse source file probe budget exceeded"{t.Fatal("additional file probe must still refuse",err)}
+            // A copied duplicate source row must not become acceptable
+            // merely because a previously inspected match is validated.
+            copyRows:=append([]typedIRArchiveDiagnosticSourceFile(nil),sources...)
+            copyRows[0]=copyRows[n-1]
+            duplicate:=*source;duplicate.Sources=copyRows
+            index=fresh()
+            if got,err=index.rootFile(&typedIRArchiveSparseFocusOwner{p,&duplicate},decl);got!=nil||err==nil||err.Error()!="ambiguous sparse checked root file"{t.Fatalf("duplicate checked root file admitted %v %v",got,err)}
+        })
+    }
 }

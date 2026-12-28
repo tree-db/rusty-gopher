@@ -89,6 +89,11 @@ func(s *typedIRArchiveSparseFocusIndex)row(o *typedIRArchiveSparseFocusOwner,id 
 }
 func(s *typedIRArchiveSparseFocusIndex)fileProbe(o *typedIRArchiveSparseFocusOwner,i int)(*typedIRArchiveSparseFocusFile,error){
     if e:=s.probe(&s.work.FileProbes,typedIRArchiveFocusMaxFiles,"source file");e!=nil{return nil,e}
+    return s.validateFile(o,i)
+}
+// Physical validation is separate from accounting. The root uniqueness
+// scan has already charged its exact matching source coordinate once.
+func(s *typedIRArchiveSparseFocusIndex)validateFile(o *typedIRArchiveSparseFocusOwner,i int)(*typedIRArchiveSparseFocusFile,error){
     if i<0||i>=len(o.p.Files)||i>=len(o.row.Sources){return nil,fmt.Errorf("different sparse checked source file coordinate")}
     f:=o.p.Files[i]
     if f==nil{return nil,fmt.Errorf("different sparse checked source file node")}
@@ -115,7 +120,7 @@ func(s *typedIRArchiveSparseFocusIndex)rootFile(o *typedIRArchiveSparseFocusOwne
         if r.GoFile==row.GoFile{if found>=0{return nil,fmt.Errorf("ambiguous sparse checked root file")};found=i}
     }
     if found<0{return nil,fmt.Errorf("missing exact sparse checked root file")}
-    return s.fileProbe(o,found)
+    return s.validateFile(o,found)
 }
 // Parsed files retain the actual source selection order; token file bases
 // increase in parse order. Find the original checked object's token.File,
