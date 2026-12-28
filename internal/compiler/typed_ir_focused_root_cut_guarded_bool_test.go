@@ -27,6 +27,7 @@ type Sample struct{Kind,Other Kind; FlagsValue uint16}
 func(s *Sample) Flags()uint16{Calls++;return s.FlagsValue}
 func(s *Sample) Check()bool{if s.Kind!=Good{return false};return s.Flags()&Mask!=0}
 func(s *Sample) CheckOther()bool{if s.Other!=OtherGood{return false};return s.Flags()&OtherMask!=0}
+func(s *Sample) CheckParen()bool{if s.Kind!=Good{return false};return (s.Flags)()&Mask!=0}
 func(s *Sample) Wrong()bool{if s.Kind==Good{return false};return s.Flags()&Mask!=0}
 func(s *Sample) Extra()bool{if s.Kind!=Good{return false};return s.Flags()&s.Flags()!=0}
 func New()*Sample{return &Sample{Kind:Good,Other:OtherGood,FlagsValue:Mask}}
@@ -63,7 +64,7 @@ func New()*Sample{return &Sample{Kind:Good,Other:OtherGood,FlagsValue:Mask}}
         if checked==nil||!checked.Complete||!checked.CensusOnly||checked.FocusedSourceCalls==nil{t.Fatal("missing actual checked scalar cut source")}
         return checked.FocusedSourceCalls.RootCutLocalIR
     }
-    for _,row:=range []struct{method,field,compared,mask string;ordinal int}{{"Check","Kind","4","64",0},{"CheckOther","Other","7","2",1}}{
+    for _,row:=range []struct{method,field,compared,mask string;ordinal int}{{"Check","Kind","4","64",0},{"CheckOther","Other","7","2",1},{"CheckParen","Kind","4","64",0}}{
         ir:=run(row.method)
         if ir==nil||ir.Status!="local_ir_checked"||ir.StartupExpanded||ir.EmissionAuthority||ir.ProviderAuthority||len(ir.Calls)!=1||
             ir.Blocks!=4||ir.Instructions!=12||ir.Values!=12||ir.Places!=4||ir.Fragment==nil||ir.Fragment.Status!="fragment_rendered"||ir.Fragment.GuardedBoolResult==nil{
@@ -200,9 +201,8 @@ func main(){println((&Sample{good,0,mask}).Probe())}
 }
 
 func TestTypedIRFocusedRootCutGuardedParenthesizedCalleeSourceGeometry(t *testing.T){
-    // Measure the adjacent source spelling without changing any
-    // eligibility, physical proof, or renderer. The checked ordinary
-    // lowering is the authority for sampled callee geometry.
+    // The checked ordinary lowering is the authority for the full
+    // sampled callee geometry, independent of the identifier Place.
     const template=`package main
 type Kind uint16
 const good Kind=4
@@ -244,9 +244,21 @@ func main(){println((&Sample{good,0,mask}).Probe())}
             place:=f.Places[receiver.Places[0]]
             if place.Kind!=IRPlaceSymbol||place.Symbol!=f.Receiver||place.Span!=ident||b.locals[f.Instance][sig.Recv()]!=place.Symbol{t.Fatal("different exact checked receiver identifier place")}
             proof,err:=typedIRFocusedRootCutGuardedPhysical(p,b,f,info,plan)
+            if proof==nil||err!=nil{t.Fatalf("actual complete guarded physical control refused: %+v %v",proof,err)}
             if row.parenthesized{
-                if proof!=nil||err==nil||!strings.Contains(err.Error(),"exact separate same live receiver sample for method"){t.Fatalf("different conservative neighboring physical boundary: %+v %v",proof,err)}
-            }else if proof==nil||err!=nil{t.Fatalf("ordinary physical control refused: %+v %v",proof,err)}
+                // The ordinary verifier permits same-typed span metadata
+                // copies. The former inner-only sample must still refuse.
+                oldMethod,oldReceiver:=method.Span,receiver.Span
+                methodValue,receiverValue:=method.Results[0],receiver.Results[0]
+                oldMethodValue,oldReceiverValue:=f.Values[methodValue].Span,f.Values[receiverValue].Span
+                method.Span=selector;receiver.Span=selector
+                f.Values[methodValue].Span=selector;f.Values[receiverValue].Span=selector
+                verr:=verifyTypedIR(p);bad,proofErr:=typedIRFocusedRootCutGuardedPhysical(p,b,f,info,plan)
+                method.Span=oldMethod;receiver.Span=oldReceiver
+                f.Values[methodValue].Span=oldMethodValue;f.Values[receiverValue].Span=oldReceiverValue
+                restored,restoreErr:=typedIRFocusedRootCutGuardedPhysical(p,b,f,info,plan)
+                if verr!=nil||bad!=nil||proofErr==nil||restored==nil||restoreErr!=nil||verifyTypedIR(p)!=nil{t.Fatal("verifier-valid copied inner-only callee samples not refused and restored",verr)}
+            }
         })
     }
 }

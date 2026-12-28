@@ -222,7 +222,7 @@ func typedIRFocusedRootCutGuardedPhysical(p *IRProgram,b *typedIRInstanceBinding
     if !ok||entry.Term.Inputs[0]!=gv{return fail("exact actual branch condition value and true/false order")}
     early,ok:=constantValue(yes.Instrs[0],source.falseValue,types.Typ[types.Bool])
     if !ok||yes.Term.Inputs[0]!=early{return fail("exact checked early false return value")}
-    mrSpan,methodSpan:=p.SpanNode(source.methodRecv),p.SpanNode(source.method)
+    mrSpan,methodSpan:=p.SpanNode(source.methodRecv),p.SpanNode(source.call.Fun)
     mrv,mrp,ok:=load(body.Instrs[0],methodSpan,mrSpan,recType)
     if !ok||!recv(mrp)||mrp==rp||mrp==fp||mrp==field.Parent{return fail("exact separate same live receiver sample for method")}
     method:=body.Instrs[1];ref,resolved:=b.Graph.Resolve(f.Instance,source.call.Fun)
