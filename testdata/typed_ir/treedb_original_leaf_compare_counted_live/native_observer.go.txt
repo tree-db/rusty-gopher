@@ -1,0 +1,76 @@
+package node
+
+import (
+    "bytes"
+    "crypto/sha256"
+    "encoding/binary"
+    "fmt"
+)
+
+// @EXACT_DECODER@
+
+type rgLeafCompareDesc struct{isNil bool; raw []byte; low,high int}
+func rgLeafComparePlain(v []byte)rgLeafCompareDesc{return rgLeafCompareDesc{raw:v,high:len(v)}}
+func rgLeafCompareOwned(d rgLeafCompareDesc)([]byte,[]byte){
+    if d.isNil{
+        if len(d.raw)!=0||d.low!=0||d.high!=0{panic("different nil input descriptor")}
+        return nil,nil
+    }
+    raw:=make([]byte,len(d.raw));copy(raw,d.raw)
+    return raw[d.low:d.high],raw
+}
+func rgLeafCompareUnchanged(d rgLeafCompareDesc,v,whole []byte)bool{
+    return (v==nil)==d.isNil&&len(v)==d.high-d.low&&cap(v)==len(d.raw)-d.low&&
+        bytes.Equal(v,d.raw[d.low:d.high])&&bytes.Equal(whole,d.raw)
+}
+
+func RustyGopherOriginalLeafCompareWitness(data []byte,emit func(string))[]byte{
+    page:=append([]byte(nil),data...)
+    before:=sha256.Sum256(page)
+    if len(page)!=4096||fmt.Sprintf("%x",before)!="6eca34cf9bea342f3a1dff5c30fb96e4c90a164be8a7b493236b6816f7d21e86"{panic("different exact selected real leaf")}
+    keys:=rgLowerDiagnosticKeys(page)
+    var roster bytes.Buffer
+    for _,key:=range keys{fmt.Fprintf(&roster,"%d:",len(key));roster.Write(key)}
+    if len(keys)!=160||fmt.Sprintf("%x",sha256.Sum256(roster.Bytes()))!="c362607d46f17014b064840862465e1e67ff7fea42ca5a88002f2f8fa7892bfb"{panic("different exact decoded actual real key roster")}
+    var matrix bytes.Buffer
+    rows:=0
+    check:=func(label string,a,b rgLeafCompareDesc){
+        av,aw:=rgLeafCompareOwned(a);bv,bw:=rgLeafCompareOwned(b)
+        want:=bytes.Compare(av,bv)
+        fmt.Fprintf(&matrix,"%s\t%t\t%d\t%d\t%x\t%t\t%d\t%d\t%x\t%d\n",label,a.isNil,a.low,a.high,a.raw,b.isNil,b.low,b.high,b.raw,want)
+        actual:=compareLeafKey(av,bv)
+        unchanged:=rgLeafCompareUnchanged(a,av,aw)&&rgLeafCompareUnchanged(b,bv,bw)
+        emit(fmt.Sprintf("%s|%d|%d|%t\n",label,want,actual,unchanged))
+        if actual!=want||!unchanged{panic("different actual original comparator: "+label)}
+        rows++
+    }
+    for i,key:=range keys{check(fmt.Sprintf("real-self-%03d",i),rgLeafComparePlain(key),rgLeafComparePlain(key))}
+    for i:=0;i+1<len(keys);i++{
+        check(fmt.Sprintf("real-forward-%03d",i),rgLeafComparePlain(keys[i]),rgLeafComparePlain(keys[i+1]))
+        check(fmt.Sprintf("real-reverse-%03d",i),rgLeafComparePlain(keys[i+1]),rgLeafComparePlain(keys[i]))
+    }
+    seed:=keys[79]
+    for _,n:=range []int{0,1,2,3,4,5,7,8,9,15,16,17,23,24,25,31,32,33,64}{
+        a:=make([]byte,n);for i:=range a{a[i]=seed[i%len(seed)]}
+        check(fmt.Sprintf("derived-equal-%02d",n),rgLeafComparePlain(a),rgLeafComparePlain(a))
+        if n>0{
+            last:=-1
+            for _,pos:=range []int{0,n/2,n-1}{
+                if pos==last{continue};last=pos
+                b:=append([]byte(nil),a...);b[pos]^=0x80
+                check(fmt.Sprintf("derived-diff-%02d-%02d",n,pos),rgLeafComparePlain(a),rgLeafComparePlain(b))
+            }
+        }
+        b:=append(append([]byte(nil),a...),255)
+        check(fmt.Sprintf("derived-prefix-%02d",n),rgLeafComparePlain(a),rgLeafComparePlain(b))
+    }
+    nilDesc:=rgLeafCompareDesc{isNil:true};empty:=rgLeafComparePlain([]byte{})
+    check("derived-nil-empty",nilDesc,empty);check("derived-empty-nil",empty,nilDesc)
+    check("derived-nil-real",nilDesc,rgLeafComparePlain(keys[0]))
+    backing:=append([]byte{0xa5,0x5a,0x11},keys[79]...);backing=append(backing,0xff,0x22,0x33,0x44)
+    offset:=rgLeafCompareDesc{raw:backing,low:3,high:3+len(keys[79])}
+    check("derived-offset-equal",offset,rgLeafComparePlain(keys[79]))
+    check("derived-offset-other",offset,rgLeafComparePlain(keys[80]))
+    if rows!=572||sha256.Sum256(page)!=before||!bytes.Equal(page,data){panic("different original comparator input custody")}
+    return matrix.Bytes()
+}
