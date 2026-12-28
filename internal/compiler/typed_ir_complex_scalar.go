@@ -357,6 +357,11 @@ func prepareTypedIRComplexScalarsWithFmtBoxes(p *IRProgram,shared *typedIRShared
     if !typedIRComplexOrdinaryStockImports(p,interfaces,threaded){return false,bad()}
     var fmtBoxes typedIRComplexFmtBoxes
     if !threaded{fmtBoxes=typedIRComplexDirectFmtBoxes(p,interfaces)}
+    // The additional stock-import composition does not inherit the
+    // import-free scalar interface boxing/assertion profile. Only the
+    // separately authenticated direct fmt input boxes may coexist.
+    stockComposed:=false
+    for j,pkg:=range p.Packages{if j!=0&&len(pkg.Source.Type.Imports())!=0{stockComposed=true}}
     typ:=func(id IRTypeID)types.Type{
         if id==0||int(id)>=len(p.Types){return nil}
         return p.Types[id].Go
@@ -526,6 +531,7 @@ func prepareTypedIRComplexScalarsWithFmtBoxes(p *IRProgram,shared *typedIRShared
                 switch i.Op{
                 case IRBox,IRTypeAssert:
                     formatBox:=i.Op==IRBox&&len(i.Results)==1&&fmtBoxes[f][i.Results[0]]
+                    if stockComposed&&!formatBox{return false,bad()}
                     if threaded||shared!=nil||!typedIRComplexOrdinaryInterfaceSite(p,interfaces,f,i,formatBox){return false,bad()}
                 case IRConst,IRDeclare,IRZero,IRLoad,IRStore,IRUnary,IRBinary,IRConvert,IRTuple,IRExtract,
                     IRSliceView,IRLen,IRCap,IRMake,IRNew,IRComposite,IRCopy,IRClear,IRIsNil:
