@@ -490,7 +490,10 @@ func typedIREmitFocusedRootCutFragment(l *typedIRLoader,entries map[string]*type
             receiver,err:=abi(val(row.ReceiverValue));if err!=nil{return nil,err};cut.Receiver=&receiver
             receiverShape,ok:=e.memoryShape(val(row.ReceiverValue));if !ok||receiverShape.Kind!=IRTypePointer{return fail("bounded checked pointer cut receiver")}
             q.opaqueAllowed[receiverShape.Elem]=true
-            if typedIRFocusedRootCutSmallData(typ(receiverShape.Elem)){q.full[receiverShape.Elem]=true}
+            // A selected-map root only forwards this receiver identity; its cut
+            // must not confer data-layout authority. Independent root/parameter
+            // observations retain any projection already required by them.
+            if !mapMode&&typedIRFocusedRootCutSmallData(typ(receiverShape.Elem)){q.full[receiverShape.Elem]=true}
             point,ok:=points[row.MethodValue]
             if !ok||point.op.Op!=IRMethodRef||point.op.Symbol!=row.Symbol||point.op.Instance!=row.Instance||len(point.op.Inputs)!=1||
                 point.op.Inputs[0]!=row.ReceiverValue||op.Callee!=row.MethodValue{return fail("exact actual sampled cut callable")}

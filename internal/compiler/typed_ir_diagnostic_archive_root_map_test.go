@@ -56,6 +56,9 @@ func(d *Directory) Find(key string,verify bool)(bool,error){
 }
 func New()*Directory{return &Directory{}}
 `
+    // Same checked scalar-key operations, but the unobserved cut receiver
+    // consists entirely of otherwise supported small-data fields.
+    scalarData:=strings.Replace(scalar,"type Endpoint struct { unobserved chan int }","type Endpoint struct { unobserved int; other bool }",1)
     for _,tc:=range []struct{name,source,middle string;positive,fragment bool}{
         {"checked_formal_field",sample,`package middle
 import "example.test/base"
@@ -66,6 +69,10 @@ import "example.test/base"
 func Value(){base.New().Find(base.Request{},true,&base.Destination{})}
 `,true,true},
         {"direct_scalar_key_fragment",scalar,`package middle
+import "example.test/base"
+func Value(){base.New().Find("k",true)}
+`,true,true},
+        {"scalar_only_opaque_cut_receiver_fragment",scalarData,`package middle
 import "example.test/base"
 func Value(){base.New().Find("k",true)}
 `,true,true},
@@ -127,14 +134,15 @@ func Value(){base.New().Find(base.Request{},true,&base.Destination{})}
             len(m.NilTargets)!=2||len(m.AbsentTargets)!=2||len(m.ErrorKeys)!=2||len(m.ErrorInputs)!=2||m.GlobalErrorFile==""||m.GlobalErrorDeclarationSHA==""{
             t.Fatalf("different complete actual selected map/typed error receipt: %+v",m)
         }
-        want:=[][]int{{0},{1}};if tc.source==scalar{want=[][]int{{1},{0}}}
+        scalarKey:=tc.source==scalar||tc.source==scalarData
+        want:=[][]int{{0},{1}};if scalarKey{want=[][]int{{1},{0}}}
         for i,k:=range want{if len(m.ErrorKeys[i])!=1||m.ErrorKeys[i][0]!=k[0]{t.Fatal("different actual ordered checked error fields")}}
         call:=r.Calls[0]
         if call.Declaration!=focus.CutDeclarations[0]||call.ReceiverValue==0||call.MethodValue==0||call.Symbol==0||call.Instance==0||call.Block!=m.CutReturn||len(call.Results)!=2{
             t.Fatalf("different actual opaque receiver cut ABI: %+v",call)
         }
         if tc.fragment{
-            typedIRQualifyNeutralSelectedMapFragment(t,work,tc.source,tc.source==scalar,r)
+            typedIRQualifyNeutralSelectedMapFragment(t,work,tc.source,scalarKey,tc.source==scalarData,r)
         }else if r.Fragment!=nil{t.Fatal("unrequested fragment")}
     })}
 }
