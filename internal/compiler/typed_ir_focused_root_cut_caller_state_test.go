@@ -47,9 +47,10 @@ func(s *State) Prepare(records []Record,start int64,body int64)(trailer []byte,o
   trailer,err=s.Seal(raw,uint64(start))
   if err!=nil{return nil,false,err}
  }
+ extra:=len(trailer)
  if base.Limit>0{
   s.Bump(start)
-  if body>base.Limit{return nil,false,nil}
+  if body+int64(extra)>base.Limit{return nil,false,nil}
  }
  return trailer,true,nil
 }
@@ -60,7 +61,7 @@ import("fmt";"example.test/base";"example.test/middle")
 func dump(s []byte)string{return fmt.Sprintf("%t/%d/%d/%x",s==nil,len(s),cap(s),s)}
 func main(){
  for _,c:=range []struct{label string;capacity int;cipher bool;start,body int64;has bool}{
- {"nil-grow",-1,false,0,8,true},{"reuse",4,false,0,8,true},{"cut-stop",4,true,1,8,true},{"cut-other",4,true,2,8,true},{"live-reject",4,false,3,8,true},{"live-accept",4,true,0,50,true},{"skip-live",4,false,3,8,true},{"typed-nil",4,true,4,8,true},{"empty",4,false,0,8,false},
+ {"nil-grow",-1,false,0,8,true},{"reuse",4,false,0,8,true},{"cut-stop",4,true,1,8,true},{"cut-other",4,true,2,8,true},{"live-reject",4,false,3,8,true},{"live-accept",4,true,0,50,true},{"len-limit",4,false,0,99,true},{"skip-live",4,false,3,8,true},{"typed-nil",4,true,4,8,true},{"empty",4,false,0,8,false},
  }{
   var arena []byte
   if c.capacity>=0{arena=make([]byte,c.capacity);for i:=range arena{arena[i]=0xaa}}
@@ -82,6 +83,7 @@ cut-stop|false|stop|true/0/0/|false/4/4/1234aaaa|true/0/0/|true/0/0/|false/4/4/6
 cut-other|false|other|true/0/0/|false/4/4/1234aaaa|true/0/0/|true/0/0/|false/4/4/6634aaaa|false/0/4/|false/4/4/6634aaaa|10
 live-reject|false|nil|true/0/0/|false/4/4/1234aaaa|true/0/0/|true/0/0/|false/4/4/6634aaaa|false/0/4/|false/4/4/6634aaaa|2
 live-accept|true|nil|false/2/4/1234|false/4/4/1234aaaa|false/2/4/5534|false/2/4/6677|false/4/4/6677aaaa|false/0/4/|false/4/4/6677aaaa|100
+len-limit|false|nil|true/0/0/|false/4/4/1234aaaa|true/0/0/|true/0/0/|false/4/4/6634aaaa|false/0/4/|false/4/4/6634aaaa|100
 skip-live|true|nil|false/2/4/1234|false/4/4/1234aaaa|false/2/4/5534|false/2/4/6677|false/4/4/6677aaaa|false/0/4/|false/4/4/6677aaaa|0
 typed-nil|false|typed-nil|true/0/0/|false/4/4/1234aaaa|true/0/0/|true/0/0/|false/4/4/6634aaaa|false/0/4/|false/4/4/6634aaaa|10
 empty|false|nil|true/0/0/|false/4/4/aaaaaaaa|true/0/0/|true/0/0/|false/4/4/66aaaaaa|false/1/4/66|false/4/4/66aaaaaa|10
@@ -135,7 +137,7 @@ fn dump(s:&Slice<u8>)->String{
 fn main(){
  for(label,capacity,cipher,start,body,has) in [
  ("nil-grow",-1,false,0,8,true),("reuse",4,false,0,8,true),("cut-stop",4,true,1,8,true),("cut-other",4,true,2,8,true),
- ("live-reject",4,false,3,8,true),("live-accept",4,true,0,50,true),("skip-live",4,false,3,8,true),("typed-nil",4,true,4,8,true),("empty",4,false,0,8,false)]{
+ ("live-reject",4,false,3,8,true),("live-accept",4,true,0,50,true),("len-limit",4,false,0,99,true),("skip-live",4,false,3,8,true),("typed-nil",4,true,4,8,true),("empty",4,false,0,8,false)]{
  let arena=if capacity<0{Slice::default()}else{Slice::literal(vec![0xaau8;capacity as usize])};
  let state=Ptr::new(State{@SCRATCH@:if arena.is_nil(){Slice::default()}else{arena.view(None,Some(1),None)},@CIPHER@:if cipher{Ptr::new(Opaque::default())}else{Ptr::default()}});
  let records=if has{Slice::literal(vec![Record{@RID@:0x12,@VALUE@:Slice::literal(vec![0x34u8])}])}else{Slice::default()};
@@ -149,11 +151,11 @@ fn main(){
  }
 }
 `
-func TestTypedIRPrivateCallerStateMethodNative(t *testing.T){
- if runtime.Version()!="go1.26.3"||runtime.GOOS!="linux"||runtime.GOARCH!="amd64"{t.Skip("requires pinned Linux checked source")}
+const typedIRCallerStateRoot="go.method/v1:example.test/middle#State.Prepare"
+func typedIRPrivateCallerStateArchive(t *testing.T,source string)(string,*typedIRArchiveRootCutIRReport){
+ t.Helper()
  archiveTestProfile(t)
- const rootID="go.method/v1:example.test/middle#State.Prepare"
- app:=archiveTestMakeFixture(t,archiveTestVariation{base:typedIRCallerStateScalarPackage,middle:typedIRCallerStateMethod,main:`package main
+ app:=archiveTestMakeFixture(t,archiveTestVariation{base:typedIRCallerStateScalarPackage,middle:source,main:`package main
 import "example.test/middle"
 func main(){middle.New().Prepare(nil,0,0)}
 `})
@@ -161,7 +163,7 @@ func main(){middle.New().Prepare(nil,0,0)}
  out,diagnostics:=filepath.Join(work,"generated"),filepath.Join(work,"proof.json")
  args:=[]string{"go2rust","translate","--backend","typed-ir","--source",app,"--package",".","--tests","omit","--postprocess","none","--out",out,
  "--diagnostics",diagnostics,"--diagnostic-scope","selected","--archive-source-module-limit","24","--archive-admission-census-only",
- "--archive-admission-focus",rootID,"--archive-admission-focus-cut-local-ir","--archive-admission-focus-cut-fragment"}
+ "--archive-admission-focus",typedIRCallerStateRoot,"--archive-admission-focus-cut-local-ir","--archive-admission-focus-cut-fragment"}
  oldArgs:=os.Args;defer func(){os.Args=oldArgs}();os.Args=args
  log,e:=os.Create(filepath.Join(work,"stderr"));if e!=nil{t.Fatal(e)}
  oldStderr:=os.Stderr;got:=0;func(){os.Stderr=log;defer func(){os.Stderr=oldStderr}();got=Run()}();if e=log.Close();e!=nil{t.Fatal(e)}
@@ -174,10 +176,36 @@ func main(){middle.New().Prepare(nil,0,0)}
  a:=report.ArchiveAdmission
  if a==nil||a.TypecheckStarted||a.DiagnosticCheckedSource==nil||a.DiagnosticCheckedSource.FocusedSourceCalls==nil||report.Stage!="source"||report.GraphState!="not_built"{t.Fatal("different exact actual private route")}
  ir:=a.DiagnosticCheckedSource.FocusedSourceCalls.RootCutLocalIR
- if ir==nil||ir.Status!="local_ir_checked"||ir.Root!=rootID||ir.Fragment==nil||ir.Fragment.Status!="fragment_rendered"{t.Fatalf("private caller state source not admitted: %+v",ir)}
+ return work,ir
+}
+func TestTypedIRPrivateCallerStateNamedLengthAdjacent(t *testing.T){
+ if runtime.Version()!="go1.26.3"||runtime.GOOS!="linux"||runtime.GOARCH!="amd64"{t.Skip("requires pinned Linux checked source")}
+ // Actual valid adjacent named result cap is a different builtin.
+ // It must retain source/local IR custody but not acquire this len
+ // observation's rendering authority.
+ source:=strings.Replace(typedIRCallerStateMethod,"extra:=len(trailer)","extra:=cap(trailer)",1)
+ if source==typedIRCallerStateMethod{t.Fatal("different neutral adjacent source replacement")}
+ _,ir:=typedIRPrivateCallerStateArchive(t,source)
+ if ir==nil||ir.Status!="local_ir_checked"||ir.Root!=typedIRCallerStateRoot||ir.Fragment==nil||ir.Fragment.Status!="refused"||
+    !strings.Contains(ir.Fragment.Failure,"named result source load outside checked guard/return")||ir.Fragment.Rust!=""||ir.Fragment.TypesRust!=""||ir.Fragment.CutTraitRust!=""{t.Fatalf("adjacent named cap acquired len authority: %+v",ir)}
+}
+func TestTypedIRPrivateCallerStateMethodNative(t *testing.T){
+ if runtime.Version()!="go1.26.3"||runtime.GOOS!="linux"||runtime.GOARCH!="amd64"{t.Skip("requires pinned Linux checked source")}
+ work,ir:=typedIRPrivateCallerStateArchive(t,typedIRCallerStateMethod)
+ if ir==nil||ir.Status!="local_ir_checked"||ir.Root!=typedIRCallerStateRoot||ir.Fragment==nil||ir.Fragment.Status!="fragment_rendered"{t.Fatalf("private caller state source not admitted: %+v",ir)}
  r:=ir.Fragment
- if r.CallerState==nil||r.CallerState.Error==nil||len(r.CallerState.ScalarSites)!=2||len(r.CallerState.Scalars)!=1||r.CallerState.Scalars[0].Calls!=2||r.CallerState.SliceWrites!=1||len(r.CallerState.OpaquePointers)!=1||r.ErrorNilnessOnly||r.FullGoLayout||r.ApplicationAuthority||r.CutImplementationAuthority||
+ if r.CallerState==nil||r.CallerState.Error==nil||len(r.CallerState.ScalarSites)!=2||len(r.CallerState.Scalars)!=1||r.CallerState.Scalars[0].Calls!=2||r.CallerState.SliceWrites!=1||len(r.CallerState.NamedLengthReads)!=1||len(r.CallerState.OpaquePointers)!=1||r.ErrorNilnessOnly||r.FullGoLayout||r.ApplicationAuthority||r.CutImplementationAuthority||
  r.RustSHA256!=externalSHA([]byte(r.Rust))||r.TypesRustSHA256!=externalSHA([]byte(r.TypesRust))||r.CutTraitSHA256!=externalSHA([]byte(r.CutTraitRust)){t.Fatal("different exact caller-state fragment receipt",r)}
+ length:=r.CallerState.NamedLengthReads[0]
+ sourceAt:=strings.Index(typedIRCallerStateMethod,"len(trailer)")
+ if sourceAt<0||!length.Source.Known||length.Source.Start!=sourceAt||length.Source.End!=sourceAt+len("len(trailer)")||
+    !length.Operand.Known||length.Operand.Start!=sourceAt+4||length.Operand.End!=sourceAt+11||length.LengthInstruction!=length.Load+1{t.Fatal("different actual named length source receipt",length)}
+ loads,calls:=0,0
+ for _,op:=range ir.InstructionRows{if op.Block==length.Block{
+    if op.Index==length.Load&&op.Op=="load"&&len(op.Places)==1&&op.Places[0]==length.Place&&len(op.Results)==1&&op.Results[0]==length.Value{loads++}
+    if op.Index==length.LengthInstruction&&op.Op=="len"&&len(op.Inputs)==1&&op.Inputs[0]==length.Value&&len(op.Results)==1&&op.Results[0]==length.Result{calls++}
+ }}
+ if loads!=1||calls!=1{t.Fatal("different actual named length physical receipt",length)}
  byName:=map[string]typedIRFocusedRootCutRecord{}
  for _,row:=range r.Records{if strings.HasPrefix(row.GoType,"example.test/middle."){byName[strings.TrimPrefix(row.GoType,"example.test/middle.")]=row}}
  if len(byName)!=3{t.Fatal("exact named caller records",byName)}
@@ -277,4 +305,67 @@ func TestTypedIRPrivateCallerErrorPhysicalCopies(t *testing.T){
     ordinary=verifyTypedIR(p);bad,e=typedIRFocusedRootCutCallerSourceBinding(p,f,plan,local);*term=old
     if ordinary!=nil||bad!=nil||e==nil{t.Fatal("different ordinary-valid copied caller error branch",ordinary,bad,e)}
     if verifyTypedIR(p)!=nil{t.Fatal("restored checked ordinary caller")}
+    // Independently rejoin the actual ordinary checked named byte-slice
+    // result and the only canonical direct len call at its source site.
+    var lenCall *ast.CallExpr;var named *ast.Ident
+    ast.Inspect(f.Body,func(n ast.Node)bool{
+        c,ok:=n.(*ast.CallExpr);if !ok{return true};fun,ok:=ast.Unparen(c.Fun).(*ast.Ident)
+        if !ok||pkg.Info.Uses[fun]!=types.Universe.Lookup("len"){return true}
+        if lenCall!=nil||len(c.Args)!=1{t.Fatal("different actual canonical named len")}
+        lenCall=c;named,_=c.Args[0].(*ast.Ident);return true
+    })
+    if lenCall==nil||named==nil||len(f.Results)!=3||!typedIRFocusedRootCutNamedLengthSource(pkg.Info,named,lenCall,p.Symbols[f.Results[0]].Object){t.Fatal("different actual source named-result length")}
+    // Source-only adjacent refusal for a different builtin of the same
+    // byte-slice operand; no general named result read or cap grant.
+    oldFun:=lenCall.Fun;fakeFun:=ast.NewIdent("cap")
+    pkg.Info.Uses[fakeFun]=types.Universe.Lookup("cap");lenCall.Fun=fakeFun
+    if typedIRFocusedRootCutNamedLengthSource(pkg.Info,named,lenCall,p.Symbols[f.Results[0]].Object){t.Fatal("different canonical builtin acquired len authority")}
+    lenCall.Fun=oldFun;delete(pkg.Info.Uses,fakeFun)
+    var block IRBlockID;position:=-1
+    for _,b:=range f.Blocks[1:]{for j,op:=range b.Instrs{if op.Op==IRLen&&op.Span==p.SpanNode(lenCall){if block!=0{t.Fatal("duplicate actual named len")};block=b.ID;position=j-1}}}
+    if block==0||position<0{t.Fatal("different actual length instruction")}
+    prove:=func()(typedIRFocusedRootCutNamedLengthRead,error){return typedIRFocusedRootCutNamedLengthSample(p,f,pkg.Info,named,lenCall,f.Results[0],block,position,typedIRArchiveRootCutValueUses(f))}
+    length,e:=prove();if e!=nil{t.Fatal("actual checked named length sample",e)}
+    if e=typedIRFocusedRootCutNamedLengthPlacement(p,f,pkg.Info,lenCall,length,proof);e!=nil{t.Fatal("actual named length after conditional caller state",e)}
+    // Move the exact adjacent source-bearing load/len pair to the
+    // earlier enclosing-guard block before the original unconditional
+    // trailer store. Its result still dominates the original use, but
+    // samples the wrong descriptor state. Restore the actual ordinary
+    // physical frame after both independent refusals.
+    if proof.outerBlock==0||proof.outerBlock==length.Block{t.Fatal("different actual outer/continuation blocks")}
+    earlier:=&f.Blocks[proof.outerBlock];later:=&f.Blocks[length.Block]
+    beforeStore:=-1
+    for at,op:=range earlier.Instrs{if op.Op==IRStore&&len(op.Places)==1&&typedIRFocusedRootCutWholeSymbol(p,f,op.Places[0],length.Symbol){if beforeStore>=0{t.Fatal("duplicate original named slot store")};beforeStore=at}}
+    if beforeStore<0{t.Fatal("missing actual preceding named slot write")}
+    oldEarlier,oldLater:=earlier.Instrs,later.Instrs
+    pair:=append([]IRInstr{},oldLater[length.Load:length.LengthInstruction+1]...)
+    earlier.Instrs=append(append(append([]IRInstr{},oldEarlier[:beforeStore]...),pair...),oldEarlier[beforeStore:]...)
+    later.Instrs=append(append([]IRInstr{},oldLater[:length.Load]...),oldLater[length.LengthInstruction+1:]...)
+    ordinary=verifyTypedIR(p);moved:=length;moved.Block=proof.outerBlock;moved.Load=beforeStore;moved.LengthInstruction=beforeStore+1
+    _,badFloor:=typedIRFocusedRootCutNamedLengthSample(p,f,pkg.Info,named,lenCall,f.Results[0],moved.Block,moved.Load,typedIRArchiveRootCutValueUses(f))
+    badPlacement:=typedIRFocusedRootCutNamedLengthPlacement(p,f,pkg.Info,lenCall,moved,proof)
+    earlier.Instrs,later.Instrs=oldEarlier,oldLater
+    if ordinary!=nil||badFloor==nil||badPlacement==nil{t.Fatal("different ordinary-verifier-valid early named length pair",ordinary,badFloor,badPlacement)}
+    if verifyTypedIR(p)!=nil{t.Fatal("restored actual continuation")}
+    if _,e=prove();e!=nil{t.Fatal("restored actual named length",e)}
+    var other IRValueID
+    for _,op:=range f.Blocks[f.Entry].Instrs{if op.Op==IRZero&&len(op.Results)==1&&f.Values[op.Results[0]].Type==p.Symbols[length.Symbol].Type{other=op.Results[0]}}
+    if other==0||other==length.Value{t.Fatal("missing earlier same-typed descriptor for copied len input")}
+    lenOp:=&f.Blocks[block].Instrs[length.LengthInstruction];originalLen:=*lenOp
+    copyLen:=typedIRRecoverCopiedInstruction(originalLen);copyLen.Inputs[0]=other;*lenOp=copyLen
+    ordinary=verifyTypedIR(p);_,e=prove();*lenOp=originalLen
+    if ordinary!=nil||e==nil{t.Fatal("different ordinary-verifier-valid earlier descriptor length sample",ordinary,e)}
+    if _,e=prove();e!=nil{t.Fatal("restored actual named length",e)}
+    var rawSlot IRSymbolID
+    for _,id:=range f.Locals{if o,ok:=p.Symbols[id].Object.(*types.Var);ok&&o.Name()=="raw"&&p.Symbols[id].Type==p.Symbols[length.Symbol].Type{rawSlot=id}}
+    if rawSlot==0||rawSlot==length.Symbol{t.Fatal("missing actual same-typed local raw slot")}
+    place:=&f.Places[length.Place];oldPlace:=*place;place.Symbol=rawSlot
+    ordinary=verifyTypedIR(p);_,e=prove();*place=oldPlace
+    if ordinary!=nil||e==nil{t.Fatal("different ordinary-verifier-valid same-typed result slot substitution",ordinary,e)}
+    if _,e=prove();e!=nil{t.Fatal("restored actual named slot length",e)}
+    lenOp.Type=p.Symbols[f.Params[1]].Type
+    ordinary=verifyTypedIR(p);_,e=prove();*lenOp=originalLen
+    if e==nil{t.Fatal("different instruction length result type acquired proof",ordinary)}
+    if verifyTypedIR(p)!=nil{t.Fatal("restored actual checked ordinary named result length")}
+    if _,e=prove();e!=nil{t.Fatal("restored actual length producer",e)}
 }
