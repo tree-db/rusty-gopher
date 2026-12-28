@@ -3,6 +3,7 @@ package compiler
 import (
     "encoding/json"
     "go/ast"
+    "go/constant"
     "go/token"
     "go/types"
     "os"
@@ -22,6 +23,8 @@ import "unsafe"
 func PrimitiveReadUnenteredUnsafe(p *byte) unsafe.Pointer{return unsafe.Pointer(p)}
 func ReadWord(b []byte,off int) uint16 { _=b[off+1]; return uint16(b[off]) | uint16(b[off+1])<<8 }
 func ReadMask(x []uint16,pos int) uint32 { _=x[pos+2]; return uint32(x[pos]) ^ (uint32(x[pos+2])<<16) }
+func ReadMasked(b []byte,off int) byte { _=b[off+1]; return b[off&7] }
+func ReadFolded(b []byte,off int) byte { _=b[off+1]; return b[off] | (1 << 4) }
 func Dynamic(b []byte,off,shift int) uint16 { _=b[off+1]; return uint16(b[off])<<shift }
 func Store(b []byte,off int) uint16 { _=b[off+1]; b[off]=1; return uint16(b[off]) }
 func Local(b []byte,off int) uint16 { _=b[off+1]; x:=b[off]; return uint16(x) }
@@ -82,6 +85,16 @@ func Call(b []byte,off int) uint16 { _=b[off+1]; return primitiveReadPrivateNeut
             if op.Op=="const"{if op.ScalarConstant==""{t.Fatal("missing actual scoped integer constant")};constants++}
         }
         if binary==0||constants==0{t.Fatal("missing actual scoped scalar receipt")}
+    }
+    for _,method:=range []string{"ReadMasked","ReadFolded"}{
+        local:=run(method,method,true)
+        if local==nil||local.Status!="local_ir_checked"||local.Fragment==nil||local.Fragment.Status!="fragment_rendered"||
+            local.Fragment.PrimitiveReadReceipt==nil||local.StartupExpanded||local.EmissionAuthority||len(local.Calls)!=0{t.Fatal("different actual neighboring checked primitive source fragment",method)}
+        frag:=local.Fragment.PrimitiveReadReceipt
+        if len(frag.Proof.Rows)!=2||frag.Proof.DiscardedReadCount!=1||!frag.Proof.Rows[0].Discarded||frag.Proof.Rows[1].Discarded||
+            frag.ApplicationAuthority||frag.StartupAuthority||frag.PanicIdentityAuthority||frag.RustSHA256!=externalSHA([]byte(frag.Rust))||
+            frag.RuntimeMemorySHA256!=externalSHA([]byte(genericMemoryRuntime)){t.Fatal("different exact neighboring primitive receipt")}
+        typedIRNeutralPrimitiveNeighborRuntime(t,work,source,method,frag)
     }
     plain:=run("plain","ReadWord",false)
     if plain==nil||plain.Status!="local_ir_checked"||plain.Fragment!=nil{t.Fatal("changed default source-only route")}
@@ -207,11 +220,56 @@ func main(){println(read([]byte{1,2,3,4,5,6,7,8},0))}
                     !types.Identical(p.Types[f.Values[id].Type].Go,tv.Type){t.Fatal("different actual folded shift physical constant")}
             }
             proof,err:=typedIRFocusedPrimitiveReadPhysical(p,b,f,info,plan)
-            if row.refusal==""{
-                if err!=nil||proof==nil||len(proof.Rows)!=2||proof.DiscardedReadCount!=1{t.Fatalf("ordinary physical control refused: %+v %v",proof,err)}
-            }else if proof!=nil||err==nil||!strings.Contains(err.Error(),row.refusal){
-                t.Fatalf("different conservative neighboring physical boundary: %+v %v",proof,err)
+            if err!=nil||proof==nil||len(proof.Rows)!=2||proof.DiscardedReadCount!=1{t.Fatalf("checked neighboring physical control refused: %+v %v",proof,err)}
+            if row.label!="ordinary"{
+                var altered *IRInstr
+                for j:=range f.Blocks[1].Instrs{
+                    op:=&f.Blocks[1].Instrs[j]
+                    if (row.label=="masked_index"&&op.Op==IRBinary&&op.Token==token.AND)||(row.label=="folded_shift"&&op.Op==IRConst&&op.Constant!=nil&&op.Constant.ExactString()=="16"){
+                        if altered!=nil{t.Fatal("duplicate actual neighboring producer")};altered=op
+                    }
+                }
+                if altered==nil{t.Fatal("missing exact actual neighboring producer")}
+                original:=*altered
+                if row.label=="masked_index"{altered.Token=token.OR}else{altered.Constant=constant.MakeInt64(32)}
+                verr:=verifyTypedIR(p);bad,proofErr:=typedIRFocusedPrimitiveReadPhysical(p,b,f,info,plan)
+                *altered=original
+                restored,restoreErr:=typedIRFocusedPrimitiveReadPhysical(p,b,f,info,plan)
+                if verr!=nil||bad!=nil||proofErr==nil||restored==nil||restoreErr!=nil||verifyTypedIR(p)!=nil{t.Fatal("verifier-valid copied neighboring producer not refused and restored",verr)}
             }
         })
     }
+}
+
+func typedIRNeutralPrimitiveNeighborRuntime(t *testing.T,work,module,method string,frag *typedIRFocusedLocalPrimitiveReadReceipt){
+    t.Helper()
+    q:=typedIRPrepareNeutralFragmentRuntime(t,work,"primitive-neighbor-"+method)
+    if q==nil{return}
+    if len(frag.Params)!=2||frag.Params[0].RustType!="crate::go_memory::Slice<u8>"||frag.Params[1].RustType!="i64"||
+        len(frag.Results)!=1||frag.Results[0].RustType!="u8"{t.Fatal("different actual neutral primitive ABI")}
+    const native=`package main
+import("fmt";"example.test/base")
+func main(){
+ b:=[]byte{1,2,4,8,16,32,64,128,3,6}
+ v:=b[1:9:10]
+ fmt.Printf("%d|%d|%d|%d|%d\n",base.@METHOD@(b,0),base.@METHOD@(b,3),base.@METHOD@(b,8),base.@METHOD@(v,1),base.@METHOD@(v,5))
+}
+`
+    expected:="1|8|1|4|64\n"
+    if method=="ReadFolded"{expected="17|24|19|20|80\n"}
+    label:="primitive-"+method
+    q.prepareNative(t,map[string][]byte{"go.mod":[]byte("module example.test/base\n\ngo 1.26.3\n"),"sample.go":[]byte(module),
+        "cmd/neutral/main.go":[]byte(strings.ReplaceAll(native,"@METHOD@",method))},nil,[]string{label},map[string]string{label:expected})
+    const driver=`#![allow(non_snake_case,non_camel_case_types,unused_mut,unused_variables,unused_assignments,dead_code,unused_imports)]
+mod go_memory;
+mod root;
+fn main(){
+ let b=go_memory::Slice::literal(vec![1u8,2,4,8,16,32,64,128,3,6]);
+ let v=b.view(Some(1),Some(9),Some(10));
+ println!("{}|{}|{}|{}|{}",root::@SYMBOL@(b.clone(),0),root::@SYMBOL@(b.clone(),3),root::@SYMBOL@(b.clone(),8),root::@SYMBOL@(v.clone(),1),root::@SYMBOL@(v.clone(),5));
+ assert_eq!(b.to_vec(),vec![1u8,2,4,8,16,32,64,128,3,6]);
+}
+`
+    q.runFragment(t,label,map[string][]byte{"root.rs":[]byte(frag.Rust),"go_memory.rs":[]byte(genericMemoryRuntime),
+        "main.rs":[]byte(strings.ReplaceAll(driver,"@SYMBOL@",frag.RustSymbol))})
 }
