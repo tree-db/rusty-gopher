@@ -39,7 +39,7 @@ func typedIRFmtRecoveryScalar(t types.Type)bool{
 func typedIRFmtRecoveryKind(plan *typedIRStdCallPlan)bool{
     if plan==nil{return false}
     switch plan.kind{
-    case typedIRStdPrint,typedIRStdPrintln,typedIRStdPrintf,typedIRStdSprint,typedIRStdSprintf:return true
+    case typedIRStdPrint,typedIRStdPrintln,typedIRStdPrintf,typedIRStdSprint,typedIRStdSprintf,typedIRStdSprintln:return true
     }
     return false
 }
