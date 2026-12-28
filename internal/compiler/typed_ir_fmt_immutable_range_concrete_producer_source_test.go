@@ -295,3 +295,67 @@ func main(){
     const expected="0:9|\"fir\"\n1:-4|\"ash\"\n0:9|\"fir\"\n1:-4|\"ash\"\n"
     typedIRNumericProductionParityExactStreams(t,"example.test/recursive-range-counted-break",source,expected,"")
 }
+
+// A distinct checked dead break is a source identity, not an executable
+// exit. Its retained disconnected jump must not change the reachable
+// range exit roster or its outer-loop reinitialization permission.
+func TestTypedIRFmtRangeNestedDisconnectedBreakActual(t *testing.T){
+    typedIRErrorsJoinRequireOrdinaryProfile(t,false)
+    const source=`package main
+import "fmt"
+type Row struct{ A,B any }
+var catalog=[]Row{{31,"pine"},{-8,"birch"},{77,"skip"}}
+func main(){
+ for pass:=0;pass<2;pass++{
+  for index,row:=range catalog{
+   fmt.Printf("%d:%v|%q\n",index,row.A,row.B)
+   if index==1{break;break}
+  }
+ }
+}
+`
+    p:=readableStraightActualSource(t,source)
+    q,stock,e:=typedIRErrorsJoinPrepareOrdinary(p)
+    if e!=nil||q==nil||stock==nil||!stock.matches(p,q)||verifyTypedIR(p)!=nil{t.Fatal("actual checked disconnected source break",e)}
+    if e=emitTypedIR(p,q);e!=nil{t.Fatal("actual disconnected source break emission",e)}
+    f:=readableStraightActualFunction(t,p,"main")
+    var loop *ast.RangeStmt
+    var breaks []*ast.BranchStmt
+    ast.Inspect(f.Body,func(n ast.Node)bool{
+        switch x:=n.(type){
+        case *ast.RangeStmt:if loop!=nil{t.Fatal("duplicate actual source range")};loop=x
+        case *ast.BranchStmt:if x.Tok!=token.BREAK||x.Label!=nil{t.Fatal("different original source break")};breaks=append(breaks,x)
+        };return true
+    })
+    if loop==nil||len(breaks)!=2{t.Fatal("different exact original disconnected source exit")}
+    var step,done IRBlockID
+    var brBlocks [2]IRBlockID
+    for _,b:=range f.Blocks[1:]{
+        for _,op:=range b.Instrs{if op.Op==IRRangeNext&&op.Span==p.SpanNode(loop){
+            if step!=0||b.Term.Kind!=IRBranch||len(b.Term.Targets)!=2{t.Fatal("different actual range step")};step,done=b.ID,b.Term.Targets[1]
+        }}
+        for j,br:=range breaks{if b.Term.Span==p.SpanNode(br){
+            if brBlocks[j]!=0||b.Term.Kind!=IRJump||len(b.Term.Targets)!=1||len(b.Term.Inputs)!=0{t.Fatal("different exact source break jump")};brBlocks[j]=b.ID
+        }}
+    }
+    if step==0||done==0||brBlocks[0]==0||brBlocks[1]==0||brBlocks[0]==brBlocks[1]||
+        f.Blocks[brBlocks[0]].Term.Targets[0]!=done||f.Blocks[brBlocks[1]].Term.Targets[0]!=done{t.Fatal("different actual source break destination")}
+    all:=map[IRBlockID]bool{};pending:=[]IRBlockID{f.Entry}
+    for len(pending)>0{id:=pending[len(pending)-1];pending=pending[:len(pending)-1];if all[id]{continue};all[id]=true;pending=append(pending,f.Blocks[id].Term.Targets...)}
+    if !all[brBlocks[0]]||all[brBlocks[1]]{t.Fatal("different actual reachable and disconnected break geometry")}
+    exits,ok:=typedIRFmtRangeExitEdges(p,f,loop,step,done,all)
+    if !ok||len(exits)!=2||!exits[step]||!exits[brBlocks[0]]||exits[brBlocks[1]]{t.Fatal("disconnected break acquired executable exit authority")}
+    dead:=&f.Blocks[brBlocks[1]].Term
+    original:=dead.Span
+    for _,span:=range []IRSpan{p.SpanNode(breaks[0]),p.SpanNode(loop)}{
+        dead.Span=span
+        ordinary:=verifyTypedIR(p);_,ok:=typedIRFmtRangeExitEdges(p,f,loop,step,done,all)
+        dead.Span=original
+        if ordinary!=nil||ok{t.Fatalf("copied disconnected break source contradiction passed: ordinary=%v private=%v",ordinary,ok)}
+    }
+    if e=verifyTypedIR(p);e!=nil{t.Fatal("restored actual disconnected break IR",e)}
+    exits,ok=typedIRFmtRangeExitEdges(p,f,loop,step,done,all)
+    if !ok||len(exits)!=2||exits[brBlocks[1]]{t.Fatal("restored actual disconnected break proof")}
+    const expected="0:31|\"pine\"\n1:-8|\"birch\"\n0:31|\"pine\"\n1:-8|\"birch\"\n"
+    typedIRNumericProductionParityExactStreams(t,"example.test/recursive-range-counted-dead-break",source,expected,"")
+}

@@ -415,19 +415,26 @@ func typedIRFmtRangeExitEdges(p *IRProgram,f *IRFunction,loop *ast.RangeStmt,ste
     if bad{return nil,false}
     exits:=map[IRBlockID]bool{step:true}
     seen:=map[IRSpan]bool{}
-    for _,b:=range f.Blocks[1:]{if all[b.ID]{
+    for _,b:=range f.Blocks[1:]{
         x:=b.Term
         for j,to:=range x.Targets{
             if to!=done{continue}
             if b.ID==step{
-                if j!=1{return nil,false};continue
+                if j!=1||!all[b.ID]{return nil,false};continue
             }
-            if x.Kind!=IRJump||len(x.Targets)!=1||len(x.Inputs)!=0||!sourceBreaks[x.Span]||
-                seen[x.Span]||exits[b.ID]{return nil,false}
-            seen[x.Span]=true;exits[b.ID]=true
+            // The ordinary lowerer retains a disconnected jump for an
+            // original break after an unconditional break. Its source
+            // identity, jump shape and uniqueness still matter, but it
+            // is not a reachable exit authority and cannot exempt an
+            // executable continuation from the reinitialization proof.
+            if x.Kind!=IRJump||len(x.Targets)!=1||len(x.Inputs)!=0||x.UseResultSlots||
+                !sourceBreaks[x.Span]||seen[x.Span]||exits[b.ID]{return nil,false}
+            seen[x.Span]=true
+            if all[b.ID]{exits[b.ID]=true}
         }
-    }}
-    // Each actual selected-range break has one exact physical exit.
+    }
+    // Each original selected-range break has one exact physical exit.
+    // Only entry-reachable blocks participate in the returned roster.
     if len(seen)!=len(sourceBreaks){return nil,false}
     return exits,true
 }
