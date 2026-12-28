@@ -2,6 +2,7 @@ package compiler
 
 import (
     "encoding/json"
+    "go/ast"
     "go/token"
     "go/types"
     "os"
@@ -151,5 +152,66 @@ func main(){println(read([]byte{1,2},0))}
     restored,restoreErr:=prove()
     if verifyErr!=nil||err==nil||proof!=nil||restoreErr!=nil||restored==nil||verifyTypedIR(p)!=nil{
         t.Fatal("verifier-valid alternate same-object global formal sample not refused/restored",verifyErr)
+    }
+}
+
+func TestTypedIRFocusedPrimitiveReadNeighboringSourceGeometry(t *testing.T){
+    const template=`package main
+func read(b []byte,off int) byte{_=b[off+1];return @EXPR@}
+func main(){println(read([]byte{1,2,3,4,5,6,7,8},0))}
+`
+    for _,row:=range []struct{label,expr,refusal string}{
+        {"ordinary","b[off]",""},
+        {"masked_index","b[off&7]","different checked source root-cut argument producer or order"},
+        {"folded_shift","b[off] | (1 << 4)","different checked primitive read sampled source operand/order"},
+    }{
+        t.Run(row.label,func(t *testing.T){
+            p:=diagnosticCheckedCommand(t,strings.ReplaceAll(template,"@EXPR@",row.expr))
+            b,e:=prepareTypedIRReachableFunctions(p);if e!=nil{t.Fatal(e)}
+            if e=lowerTypedIRInstances(p,b);e!=nil{t.Fatal(e)}
+            if e=verifyTypedIR(p);e!=nil{t.Fatal(e)}
+            var f *IRFunction
+            for _,candidate:=range p.Functions{if p.Symbols[candidate.Symbol].Name=="read"{if f!=nil{t.Fatal("duplicate actual read")};f=candidate}}
+            if f==nil||f.Decl==nil||f.Body==nil||len(f.Blocks)!=2{t.Fatal("missing actual checked straight-line read")}
+            info:=p.SourcePackage(f.Package).Info;fn:=info.Defs[f.Decl.Name].(*types.Func)
+            plan:=typedIRFocusedPrimitiveReadAST(info,fn.Type().(*types.Signature),f.Body)
+            if plan==nil||len(plan.discarded)!=1{t.Fatal("different actual selected primitive source grammar")}
+            points:=map[IRValueID]typedIRArchiveRootCutProducer{}
+            for j,op:=range f.Blocks[1].Instrs{for _,id:=range op.Results{if id==0||points[id].block!=0{t.Fatal("different actual sole result producer")};points[id]=typedIRArchiveRootCutProducer{op:op,block:1,index:j}}}
+            ret:=f.Blocks[1].Term
+            if ret.Kind!=IRReturn||len(ret.Inputs)!=1{t.Fatal("different actual direct return")}
+            switch row.label{
+            case "masked_index":
+                x,ok:=ast.Unparen(plan.returned.Results[0]).(*ast.IndexExpr);if !ok{t.Fatal("missing checked index")}
+                masked,ok:=ast.Unparen(x.Index).(*ast.BinaryExpr);if !ok||masked.Op!=token.AND{t.Fatal("missing checked mask")}
+                load:=points[ret.Inputs[0]]
+                if load.op.Op!=IRLoad||len(load.op.Places)!=1{t.Fatal("different actual indexed load")}
+                place:=f.Places[load.op.Places[0]]
+                index:=points[place.Index]
+                if place.Kind!=IRPlaceIndex||place.Parent!=0||place.Symbol!=0||place.Span!=p.SpanNode(x)||index.op.Op!=IRBinary||
+                    index.op.Token!=token.AND||index.op.Span!=p.SpanNode(masked)||f.Values[place.Index].Span!=index.op.Span||
+                    len(index.op.Inputs)!=2||index.index>=load.index||!types.Identical(p.Types[f.Values[place.Index].Type].Go,info.TypeOf(masked)){
+                    t.Fatal("different actual masked index source/physical producer")}
+                if err:=typedIRArchiveRootCutReadIndexPhysical(p,f,info,x,place,load.op,1,load.index,points,nil);err==nil||
+                    !strings.Contains(err.Error(),row.refusal){t.Fatalf("different shared index argument boundary: %v",err)}
+            case "folded_shift":
+                x,ok:=ast.Unparen(plan.returned.Results[0]).(*ast.BinaryExpr);if !ok||x.Op!=token.OR{t.Fatal("missing checked OR")}
+                folded,ok:=ast.Unparen(x.Y).(*ast.BinaryExpr);if !ok||folded.Op!=token.SHL{t.Fatal("missing checked folded source shift")}
+                tv:=info.Types[folded]
+                if tv.Value==nil||tv.Value.ExactString()!="16"{t.Fatal("different actual checker constant")}
+                or:=points[ret.Inputs[0]]
+                if or.op.Op!=IRBinary||or.op.Token!=token.OR||len(or.op.Inputs)!=2{t.Fatal("different actual returned OR")}
+                id:=or.op.Inputs[1];constant:=points[id]
+                if constant.op.Op!=IRConst||constant.op.Constant==nil||constant.op.Constant.ExactString()!="16"||
+                    constant.op.Span!=p.SpanNode(folded)||f.Values[id].Span!=constant.op.Span||constant.index>=or.index||
+                    !types.Identical(p.Types[f.Values[id].Type].Go,tv.Type){t.Fatal("different actual folded shift physical constant")}
+            }
+            proof,err:=typedIRFocusedPrimitiveReadPhysical(p,b,f,info,plan)
+            if row.refusal==""{
+                if err!=nil||proof==nil||len(proof.Rows)!=2||proof.DiscardedReadCount!=1{t.Fatalf("ordinary physical control refused: %+v %v",proof,err)}
+            }else if proof!=nil||err==nil||!strings.Contains(err.Error(),row.refusal){
+                t.Fatalf("different conservative neighboring physical boundary: %+v %v",proof,err)
+            }
+        })
     }
 }
