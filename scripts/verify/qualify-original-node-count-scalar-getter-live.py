@@ -108,7 +108,16 @@ def helpers(repo,fifth,lower,original):
     definitions(snapshots["fifth"],ns,("native_environment",))
     definitions(snapshots["lower"],ns,("local_selection",))
     ns["common"]=types.SimpleNamespace(git_blob=blob);ns["need"]=require
-    definitions(snapshots["witness"],ns,("independent_root","verified_count_ir","qualify_getter"),("ORIGINAL","FILE_SHA","ORIGINAL_ID","START","END","DECL_SHA","BODY_SHA","NODE_START","NODE_END","NODE_SHA"))
+    # The actual authenticated witness declares its exact source extents
+    # as two literal tuple assignments, not as four independent names.
+    witness=ast.parse(snapshots["witness"])
+    for names,expected in ((("START","END"),(12255,12304)),(("NODE_START","NODE_END"),(3441,4190))):
+        rows=[row for row in witness.body if isinstance(row,ast.Assign) and len(row.targets)==1 and
+            isinstance(row.targets[0],ast.Tuple) and all(isinstance(n,ast.Name) for n in row.targets[0].elts) and
+            tuple(n.id for n in row.targets[0].elts)==names]
+        require(len(rows)==1 and ast.literal_eval(rows[0].value)==expected,"different exact authenticated witness source extent tuple")
+        ns.update(zip(names,expected))
+    definitions(snapshots["witness"],ns,("independent_root","verified_count_ir","qualify_getter"),("ORIGINAL","FILE_SHA","ORIGINAL_ID","DECL_SHA","BODY_SHA","NODE_SHA"))
     # Witness ORIGINAL is the file path; old source constants are used by
     # restore_db and check_db. Give those functions a separate pinned
     # namespace below rather than changing their actual definitions.
@@ -127,6 +136,29 @@ def read_zip(path,expected,count):
                 ".." not in PurePosixPath(r.filename).parts and PurePosixPath(r.filename).as_posix()==r.filename and "\\" not in r.filename for r in rows) and
             sum(r.file_size for r in rows)<=16<<20,"different exact bounded source archive roster")
         return {r.filename:z.read(r) for r in rows}
+
+def exact_count_dispatch(raw,digest,physical_rows,pins):
+    require(sha(raw)==digest,"different exact original Count dispatch digest")
+    rec=physical_rows["receiver_symbol"];rv=physical_rows["receiver_value"];fv=physical_rows["field_value"]
+    require((rec,rv,fv)==(2,1,2) and physical_rows["field_ordinal"]==1 and physical_rows["return_value"]==fv and
+        pins["receiver"]["rust_type"]=="crate::go_memory::Ptr<crate::go_memory_types::Record_4>" and pins["rust_symbol"]=="s_1_g_Count",
+        "different actual exact private Count dispatch ABI")
+    receiver="v_"+str(rec)+"_g_n";r="t_"+str(rv);value="t_"+str(fv);typ=pins["receiver"]["rust_type"]
+    expected=[
+        "pub fn "+pins["rust_symbol"]+"(mut "+receiver+": "+typ+") -> u16 {",
+        "let mut "+receiver+" = crate::go_memory::Place::new("+receiver+");",
+        "let mut v_3_g_: crate::go_memory::Place<u16> = crate::go_memory::Place::new(0);",
+        "let mut "+r+": "+typ+" = <"+typ+">::default();",
+        "let mut "+value+": u16 = 0;",
+        "let mut pc: u32 = 1;","loop {","match pc {","1 => {",
+        r+" = ("+receiver+").load();",
+        value+" = ((("+r+").deref_place()).field(1, |v| &v.f_1_g_count, |v| &mut v.f_1_g_count)).load();",
+        "return "+value+".clone();","}",'_ => unreachable!("invalid Go IR program counter"),',"}","}","}"]
+    # Entire ordinary dispatcher source, independently reconstructed from
+    # the actual selected getter's physical rows and ABI. No shared
+    # production renderer used in this second source custody check.
+    require([line.strip() for line in raw.decode().splitlines() if line.strip()]==expected,
+        "different exact ordered original Count dispatch source")
 
 def checked_source(h,repo,original,archive):
     files=read_zip(archive,SOURCE_ZIP,7)
@@ -155,6 +187,12 @@ def checked_source(h,repo,original,archive):
         sha(files["root.rs"])==ROOT_SHA and sha(files["go_memory_types.rs"])==TYPES_SHA and
         sha(files["fragment-pins.json"])==PINS_SHA and root_rust==files["root.rs"] and types_rust==files["go_memory_types.rs"],
         "different actual positive-only scalar getter source/ABI")
+    exact_count_dispatch(root_rust,ROOT_SHA,physical_rows,pins)
+    copied=root_rust.replace(b"return t_2.clone();",b"t_2 = 0;\nreturn t_2.clone();",1)
+    require(copied!=root_rust,"different copied overwrite control")
+    try:exact_count_dispatch(copied,sha(copied),physical_rows,pins)
+    except ProbeError:pass
+    else:raise ProbeError("accepted copied rehashed Count return overwrite")
     memory=tracked(repo,"internal/compiler/runtime/go_memory.rs")
     require(sha(memory)==MEMORY_SHA,"different actual selected ordinary memory runtime")
     return {"root.rs":files["root.rs"],"go_memory_types.rs":files["go_memory_types.rs"],"go_memory.rs":memory},pin(files["root.rs"])
@@ -299,7 +337,7 @@ def main():
             "helper_snapshots":helper_pins,"root":root_pin,"linked_sources":linked})
         outcome.update({"status":"PASS","count_observations":ROWS,"authentic_initial_count":160,"cached_field_distinct_from_raw_header":True,
             "native_rust_observations":pin(expected),"source_root":root_pin,"actual_page_sha256":PAGE_SHA,"native":native,"rust":rust,
-            "independent_cached_count_oracle":True,"distinct_receiver_alias_and_copy_controls":True,"getter_descriptor_and_backing_unchanged":True,"private_scratch_header_change_only":True,"nil_catch_only":True,"no_raw_page_or_observation_export":True})
+            "independent_cached_count_oracle":True,"exact_ordered_count_dispatch":True,"copied_rehashed_overwrite_refused":True,"distinct_receiver_alias_and_copy_controls":True,"getter_descriptor_values_and_visible_bytes_unchanged":True,"private_scratch_header_change_only":True,"nil_catch_only":True,"no_raw_page_or_observation_export":True})
     except Exception as error:
         outcome["failure_stage"]=stage;outcome["failure_type"]=type(error).__name__
         message=str(error).encode(errors="replace");outcome["failure_message_pin"]=pin(message)
