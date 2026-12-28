@@ -690,6 +690,7 @@ func(e irRustEmitter) functionWithEmissions(fn *IRFunction,capture *typedIRManua
 func(e irRustEmitter) functionWithCapsuleEmissions(fn *IRFunction,capture *typedIRManualInitEmission,external *typedIRExternalCallEmission,capsule *typedIRDependencyCapsuleCallEmission)(string,error){
 	if e.recoverInterfaceEmission!=nil{return "",fmt.Errorf("different nested finite interface recovery emission")}
 	e.fn=fn
+	if e.recoverPlan!=nil&&!e.recoverPlan.synchronous.current(e.p,e.interfaces){return "",fmt.Errorf("different prepared synchronous recovery source/physical snapshot")}
 	var err error
 	e.recoverInterfaceEmission,err=beginTypedIRRecoverInterfaceEmission(e.p,e.interfaces,e.recoverPlan,fn,e.recoverInterfaceBuilds)
 	if err!=nil{return "",err}
@@ -932,6 +933,7 @@ func(e irRustEmitter) functionWithCapsuleEmissions(fn *IRFunction,capture *typed
 		raw,err=e.localTemplate.finish(e.p,fn,raw);if err!=nil{return raw,err}
 	}
 	if !e.recoverInterfaceEmission.finish(e.p,e.interfaces,e.recoverPlan,fn){return "",fmt.Errorf("different completed finite interface recovery emission snapshot")}
+	if e.recoverPlan!=nil&&!e.recoverPlan.synchronous.current(e.p,e.interfaces){return "",fmt.Errorf("different completed synchronous recovery source/physical snapshot")}
 	return raw,nil
 }
 
