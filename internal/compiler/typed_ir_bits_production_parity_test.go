@@ -131,9 +131,42 @@ func typedIRNumericProductionParityCheckedSource(t *testing.T,module,source stri
     t.Helper()
     typedIRNumericProductionParityCheckedSourceMode(t,module,source,loadSource,rows,expectedStdout,exactStderr,false,fatalOptions...)
 }
+// Explicit existing heap-profile qualification, not a different provider
+// or an unverified capacity policy. All ordinary source-first callers
+// retain the default empty append-profile argument.
+func typedIRNumericProductionParityExactHeapSourceFirst(t *testing.T,module string,loadSource func(*testing.T)string,expectedStdout,expectedStderr string){
+    t.Helper()
+    if loadSource==nil{t.Fatal("missing exact heap-profile source loader")}
+    typedIRNumericProductionParityCheckedSourceProfileMode(t,module,"",loadSource,strings.Count(expectedStderr,"\n"),expectedStdout,&expectedStderr,true,heapMode)
+}
 func typedIRNumericProductionParityCheckedSourceMode(t *testing.T,module,source string,loadSource func(*testing.T)string,rows int,expectedStdout string,exactStderr *string,sourceFirst bool,fatalOptions ...typedIRNumericFatalObservation){
     t.Helper()
+    typedIRNumericProductionParityCheckedFixtureMode(t,module,source,loadSource,rows,expectedStdout,exactStderr,sourceFirst,nil,fatalOptions...)
+}
+
+// The archive fixture is test-only and uses the same source-first native /
+// Cargo path. Existing ordinary callers supply nil, with their original
+// source creation, generated main file and source snapshot checks.
+type typedIRNumericParityArchiveFixture struct{
+    root string
+    inputs map[string][]byte
+    mainRust string
+    linkedRust []string
+    verifyEmission func(*testing.T,string)
+}
+func typedIRNumericProductionParityCheckedFixtureMode(t *testing.T,module,source string,loadSource func(*testing.T)string,rows int,expectedStdout string,exactStderr *string,sourceFirst bool,archiveFactory func(*testing.T)typedIRNumericParityArchiveFixture,fatalOptions ...typedIRNumericFatalObservation){
+    t.Helper()
+    typedIRNumericProductionParityCheckedFixtureProfileMode(t,module,source,loadSource,rows,expectedStdout,exactStderr,sourceFirst,archiveFactory,"",fatalOptions...)
+}
+func typedIRNumericProductionParityCheckedSourceProfileMode(t *testing.T,module,source string,loadSource func(*testing.T)string,rows int,expectedStdout string,exactStderr *string,sourceFirst bool,appendProfile string,fatalOptions ...typedIRNumericFatalObservation){
+    t.Helper()
+    typedIRNumericProductionParityCheckedFixtureProfileMode(t,module,source,loadSource,rows,expectedStdout,exactStderr,sourceFirst,nil,appendProfile,fatalOptions...)
+}
+func typedIRNumericProductionParityCheckedFixtureProfileMode(t *testing.T,module,source string,loadSource func(*testing.T)string,rows int,expectedStdout string,exactStderr *string,sourceFirst bool,archiveFactory func(*testing.T)typedIRNumericParityArchiveFixture,appendProfile string,fatalOptions ...typedIRNumericFatalObservation){
+    t.Helper()
     fatal:=len(fatalOptions)==1
+    if archiveFactory!=nil&&(!sourceFirst||fatal||module!=""||source!=""||loadSource!=nil||exactStderr==nil||appendProfile!=""){t.Fatal("different exact archive parity fixture contract")}
+    if appendProfile!=""&&(appendProfile!=heapMode||!sourceFirst||fatal||exactStderr==nil){t.Fatal("different exact heap-profile parity contract")}
     if len(fatalOptions)>1||fatal&&(exactStderr==nil||len(fatalOptions[0].markers)==0||fatalOptions[0].workerLaunches<0){t.Fatal("different exact fatal observation contract")}
     expectedStatus:=0
     if fatal{expectedStatus=2}
@@ -219,8 +252,20 @@ func typedIRNumericProductionParityCheckedSourceMode(t *testing.T,module,source 
     // Build from fresh inputs with no expectations supplied to either program.
     mod:=[]byte("module "+module+"\n\ngo 1.23\n")
     mainSource:=[]byte(source)
-    for name,data:=range map[string][]byte{"go.mod":mod,"main.go":mainSource}{
-        if err:=os.WriteFile(filepath.Join(fixture,name),data,0600);err!=nil{t.Fatal(err)}
+    var archive typedIRNumericParityArchiveFixture
+    if archiveFactory==nil{
+        for name,data:=range map[string][]byte{"go.mod":mod,"main.go":mainSource}{
+            if err:=os.WriteFile(filepath.Join(fixture,name),data,0600);err!=nil{t.Fatal(err)}
+        }
+    }else{
+        archive=archiveFactory(t)
+        if !filepath.IsAbs(archive.root)||archive.mainRust==""||len(archive.inputs)==0||len(archive.linkedRust)==0||archive.verifyEmission==nil{
+            t.Fatal("incomplete exact archive parity fixture")
+        }
+        fixture=archive.root
+        for path,want:=range archive.inputs{
+            got,err:=os.ReadFile(path);if err!=nil||!bytes.Equal(got,want){t.Fatal("different exact archive input",path,err)}
+        }
     }
     // For the explicitly scoped fatal command, prove actual ordinary
     // translation and the selected emitted source before any application
@@ -242,9 +287,17 @@ func typedIRNumericProductionParityCheckedSourceMode(t *testing.T,module,source 
                 }
             }()
         }
-        if status:=runTypedIR(fixture,".",generated,"none","","omit");status!=0{t.Fatalf("actual production typed-ir route returned %d",status)}
+        if status:=runTypedIR(fixture,".",generated,"none",appendProfile,"omit");status!=0{t.Fatalf("actual production typed-ir route returned %d",status)}
     }
     if fatal||sourceFirst{translate()}
+    if archiveFactory!=nil{archive.verifyEmission(t,generated)}
+    if appendProfile!=""{
+        classes,want,flag,_:=loadHeapProfile(fixture,heapMode)
+        actual,err:=os.ReadFile(filepath.Join(generated,"go2rust-append-profile.json"))
+        if err!=nil||classes==""||flag!=heapBuildFlag||!bytes.Equal(actual,want){
+            t.Fatal("different actual authenticated heap profile receipt",err)
+        }
+    }
     if fatal{
         raw,err:=os.ReadFile(filepath.Join(generated,"src","go","main.rs"))
         if err!=nil{t.Fatal("actual fresh fatal source counterpart",err)}
@@ -257,7 +310,10 @@ func typedIRNumericProductionParityCheckedSourceMode(t *testing.T,module,source 
         for _,marker:=range fatalOptions[0].markers{if !bytes.Contains(raw,[]byte(marker)){t.Fatal("missing actual fresh fatal source marker",marker)}}
     }
     native:=filepath.Join(root,"native")
-    goBuild:=exec.Command(goTool,"build","-p=2","-mod=readonly","-trimpath","-buildvcs=false","-o",native,".")
+    goArgs:=[]string{"build","-p=2","-mod=readonly","-trimpath","-buildvcs=false"}
+    if appendProfile!=""{goArgs=append(goArgs,heapBuildFlag)}
+    goArgs=append(goArgs,"-o",native,".")
+    goBuild:=exec.Command(goTool,goArgs...)
     goBuild.Dir=fixture
     if out,err:=goBuild.CombinedOutput();err!=nil{t.Fatalf("actual fresh native build: %v: %s",err,out)}
     run:=func(binary string)([]byte,[]byte){
@@ -288,6 +344,7 @@ func typedIRNumericProductionParityCheckedSourceMode(t *testing.T,module,source 
     if !fatal&&!sourceFirst{translate()}
     manifest:=filepath.Join(generated,"Cargo.toml")
     generatedMain:=filepath.Join(generated,"src","go","main.rs")
+    if archiveFactory!=nil{generatedMain=filepath.Join(generated,archive.mainRust)}
     for _,file:=range []string{manifest,filepath.Join(generated,"Cargo.lock"),generatedMain}{
         if info,err:=os.Lstat(file);err!=nil||!info.Mode().IsRegular(){t.Fatal("missing generated regular file",file,err)}
     }
@@ -346,14 +403,32 @@ func typedIRNumericProductionParityCheckedSourceMode(t *testing.T,module,source 
             data,err:=os.ReadFile(dep);if err!=nil{t.Fatal(err)}
             hasMain,err:=typedIRBitsDepInfoHasMain(data,generated,binary,generatedMain)
             if err!=nil||!hasMain{t.Fatal("actual Cargo binary dep-info lacks exact emitted Go counterpart",dep,err)}
+            if archiveFactory!=nil{
+                selected,err:=typedIRBitsDepInfoSelectedPrerequisites(data,generated,binary)
+                if err!=nil{t.Fatal("actual archive selected binary dep-info",err)}
+                for _,rel:=range archive.linkedRust{
+                    want:=filepath.Join(generated,rel)
+                    count:=0
+                    for _,actual:=range selected{if actual==want{count++}}
+                    if count!=1{t.Fatalf("actual %s Cargo binary lacks unique archived counterpart %s: %d",mode,rel,count)}
+                    if info,err:=os.Lstat(want);err!=nil||!info.Mode().IsRegular(){t.Fatal("missing regular archived counterpart",want,err)}
+                }
+            }
             out,errStream:=run(binary)
             if !bytes.Equal(out,nativeOut)||!bytes.Equal(errStream,nativeErr){
                 t.Fatalf("actual %s Rust differs from Go; stdout %q vs %q; stderr %q vs %q",mode,out,nativeOut,errStream,nativeErr)
             }
         }
     }
-    for name,want:=range map[string][]byte{"go.mod":mod,"main.go":mainSource}{
-        got,err:=os.ReadFile(filepath.Join(fixture,name));if err!=nil||!bytes.Equal(got,want){t.Fatal("fresh fixture changed",name,err)}
+    if archiveFactory==nil{
+        for name,want:=range map[string][]byte{"go.mod":mod,"main.go":mainSource}{
+            got,err:=os.ReadFile(filepath.Join(fixture,name));if err!=nil||!bytes.Equal(got,want){t.Fatal("fresh fixture changed",name,err)}
+        }
+    }else{
+        for path,want:=range archive.inputs{
+            got,err:=os.ReadFile(path);if err!=nil||!bytes.Equal(got,want){t.Fatal("fresh archive fixture changed",path,err)}
+        }
+        archive.verifyEmission(t,generated)
     }
     t.Logf("actual production CLI native/debug/release exit %d and %d matching fresh rows; Go-free isolated Cargo/runtime paths and exact generated counterpart linkage",expectedStatus,rows)
 }
