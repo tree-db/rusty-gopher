@@ -65,7 +65,13 @@ func(d *typedIRFmtDomain) checkedPointerLocalAssignment(value IRValueID,slot IRS
                 if selector,ok:=call.Fun.(*ast.SelectorExpr);ok{
                     if id,ok:=selector.X.(*ast.Ident);ok&&info.Uses[id]==obj{
                         sel:=info.Selections[selector]
-                        if sel==nil||sel.Kind()!=types.MethodVal||directMethods[p.SpanNode(id)]!=nil{
+                        if sel==nil{bad=true;return false}
+                        // A function-valued field call is an ordinary
+                        // checked field selection; its receiver load
+                        // retains the identifier span, not MethodVal
+                        // formation authority.
+                        if sel.Kind()==types.FieldVal{return true}
+                        if sel.Kind()!=types.MethodVal||directMethods[p.SpanNode(id)]!=nil{
                             bad=true;return false
                         }
                         directMethods[p.SpanNode(id)]=call

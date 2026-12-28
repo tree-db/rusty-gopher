@@ -29,11 +29,13 @@ func main(){
     other.Other(1)
     p.Touch(7)
     fmt.Println(p)
+    println(p.N,other.N)
     for turn:=0;turn<2;turn++{
         p=new(Note)
         if turn==1{p=&Note{}}
         p.Touch(turn+1)
         fmt.Println(p)
+        println(p.N,other.N)
     }
 }
 `
@@ -162,7 +164,7 @@ func main(){
     reject("reachable uninitialized bypass",func(){f.Blocks[returnBlock].Term=changed},func(){f.Blocks[returnBlock].Term=original})
     // Native and Go-free Rust debug/release only after the real checked
     // original neutral source and emitter succeeded, never the old app.
-    typedIRNumericProductionParityExactStreams(t,"example.test/pointer-local-control",source,"note\nnote\nnote\n","-1\n7\n1\n2\n")
+    typedIRNumericProductionParityExactStreams(t,"example.test/pointer-local-control",source,"note\nnote\nnote\n","-1\n7\n7 -1\n1\n1 -1\n2\n2 -1\n")
 }
 
 func TestTypedIRFmtCheckedPointerLocalAdjacentRefusals(t *testing.T){
@@ -185,4 +187,77 @@ func(p *Note) String()string{return "note"}
             t.Fatal("different exact ordinary pointer boundary",err)
         }
     })}
+}
+
+
+// FieldVal remains an ordinary identifier-span receiver load even when
+// its selected field has a function signature. This is an actual
+// checked-source/verified-IR pointer classification test only; no
+// provider, callable-field emission or runtime authority is inferred.
+func TestTypedIRFmtCheckedPointerLocalFunctionFieldOrdinarySource(t *testing.T){
+    typedIRErrorsJoinRequireOrdinaryProfile(t,false)
+    const source=`package main
+type Note struct{ N int; Callback func() }
+func ping(){println(9)}
+func main(){
+ p:=&Note{}
+ choose:=true
+ if choose{p=&Note{}}else{p=new(Note)}
+ p.Callback=ping
+ p.Callback()
+ println(p.N)
+}
+`
+    p:=readableStraightActualSource(t,source)
+    binding,e:=prepareTypedIRReachableFunctions(p);if e!=nil{t.Fatal("actual concrete source",e)}
+    if e=lowerTypedIRInstances(p,binding);e!=nil{t.Fatal("actual ordinary function field lowering",e)}
+    if e=verifyTypedIR(p);e!=nil{t.Fatal("actual ordinary function field IR",e)}
+    f:=readableStraightActualFunction(t,p,"main")
+    info:=p.SourcePackage(f.Package).Info
+    var callback,target *ast.Ident
+    var callbackSelector *ast.SelectorExpr
+    ast.Inspect(f.Body,func(n ast.Node)bool{
+        switch x:=n.(type){
+        case *ast.CallExpr:
+            if selected,ok:=x.Fun.(*ast.SelectorExpr);ok&&selected.Sel.Name=="Callback"{
+                if callback!=nil||info.Selections[selected]==nil||info.Selections[selected].Kind()!=types.FieldVal{t.Fatal("different actual checked function-valued field")}
+                callback,_=selected.X.(*ast.Ident);callbackSelector=selected
+            }
+        case *ast.SelectorExpr:
+            if x.Sel.Name=="N"{if target!=nil{t.Fatal("duplicate actual direct field read")};target,_=x.X.(*ast.Ident)}
+        }
+        return true
+    })
+    if callback==nil||target==nil||callbackSelector==nil||info.Uses[callback]!=info.Uses[target]{t.Fatal("different checked local field receiver")}
+    obj,ok:=info.Uses[target].(*types.Var);if !ok{t.Fatal("different checked local receiver object")}
+    slot:=binding.locals[f.Instance][obj]
+    if slot==0{t.Fatal("missing actual canonical local slot")}
+    var sample,callLoad *IRInstr
+    for _,block:=range f.Blocks[1:]{for j:=range block.Instrs{
+        op:=&block.Instrs[j]
+        if op.Op!=IRLoad||len(op.Places)!=1||len(op.Results)!=1||f.Places[op.Places[0]].Symbol!=slot{continue}
+        switch op.Span{
+        case p.SpanNode(callback):
+            if callLoad!=nil{t.Fatal("duplicate ordinary callback receiver read")};callLoad=op
+        case p.SpanNode(target):
+            if sample!=nil{t.Fatal("duplicate ordinary target receiver read")};sample=op
+        }
+    }}
+    if sample==nil||callLoad==nil||f.Places[callLoad.Places[0]].Span!=p.SpanNode(callback)||
+        f.Values[callLoad.Results[0]].Span!=p.SpanNode(callback){t.Fatal("different actual ordinary identifier-span field receiver")}
+    // Census is invoked specifically for source/IR classification. No
+    // complete provider planner or emitter is constructed here.
+    planner:=&typedIRInterfacePlanner{program:p,familyBindings:binding}
+    check:=func()bool{
+        d,e:=planner.nativeFmtDomainCensus(f);if e!=nil{t.Fatal(e)}
+        return d.checkedPointerLocalAssignment(sample.Results[0],slot)
+    }
+    if !check(){t.Fatal("ordinary checked function field read wrongly invalidates local allocation proof")}
+    original:=callLoad.Span;value:=callLoad.Results[0];originalValue:=f.Values[value].Span
+    callLoad.Span=p.SpanNode(callbackSelector);f.Values[value].Span=callLoad.Span
+    ordinary:=verifyTypedIR(p);accepted:=check()
+    callLoad.Span=original;f.Values[value].Span=originalValue
+    if ordinary!=nil||accepted||!check()||verifyTypedIR(p)!=nil{
+        t.Fatal("field receiver borrowed a copied MethodVal span or failed restoration",ordinary,accepted)
+    }
 }
