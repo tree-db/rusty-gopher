@@ -1,0 +1,64 @@
+name: Durable exact original six-body iterator source and compact proof extraction
+on:
+  pull_request:
+    paths:
+      - 'scripts/verify/extract-qualified-sixth-iterator-source.py'
+      - '.github/workflows/treedb-sixth-durable-source-extraction.yml'
+permissions:
+  contents: read
+  actions: read
+jobs:
+  source_extract:
+    name: Exact immutable comparator and sixth source/observation proof extraction only
+    if: ${{ github.head_ref == 'coverage/m-sixth-durable-source-extraction' && github.base_ref == 'frozen/m-sixth-durable-source-extraction-5a053b0b' && github.event.pull_request.head.repo.full_name == github.repository }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          persist-credentials: false
+          fetch-depth: 2
+      - name: Authenticate exact source-only extraction candidate
+        shell: bash
+        env:
+          EVENT_HEAD: ${{ github.event.pull_request.head.sha }}
+          EVENT_BASE: ${{ github.event.pull_request.base.sha }}
+        run: |
+          set -euo pipefail
+          test "$EVENT_BASE" = 5a053b0bd3c2a36a3a462c26a6568a0d032ac115
+          test "$(git --no-replace-objects rev-parse HEAD)" = "$GITHUB_SHA"
+          test "$(git --no-replace-objects rev-parse HEAD^1)" = "$EVENT_BASE"
+          test "$(git --no-replace-objects rev-parse HEAD^2)" = "$EVENT_HEAD"
+          test "$(git --no-replace-objects rev-parse "$EVENT_BASE^{tree}")" = dd1f90b3132bceda07cf4607e94c2d60c82c519d
+          test "$(git --no-replace-objects rev-parse 'HEAD^{tree}')" = "$(git --no-replace-objects rev-parse "$EVENT_HEAD^{tree}")"
+          expected="$(printf '%s\n' 'scripts/verify/extract-qualified-sixth-iterator-source.py' '.github/workflows/treedb-sixth-durable-source-extraction.yml' | LC_ALL=C sort)"
+          test "$(git diff --name-only --no-renames "$EVENT_BASE" "$EVENT_HEAD" | LC_ALL=C sort)" = "$expected"
+          test -z "$(git status --porcelain --untracked-files=all)"
+          printf '%s\n' "$expected" | while IFS= read -r path; do
+            test "$(git hash-object -- "$path")" = "$(git --no-replace-objects rev-parse "$EVENT_HEAD:$path")"
+          done
+      - name: Acquire exact qualified comparator and sixth proof ZIPs only
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          acquire() {
+            local id="$1" bytes="$2" hash="$3" archive="$4"
+            test ! -e "$archive"
+            curl --fail --location --silent --show-error --proto '=https' --proto-redir '=https' \
+              -H "Authorization: Bearer $GH_TOKEN" \
+              "https://api.github.com/repos/tree-db/rusty-gopher/actions/artifacts/$id/zip" -o "$archive"
+            test "$(wc -c < "$archive")" = "$bytes"
+            printf '%s  %s\n' "$hash" "$archive" | sha256sum --check --strict
+          }
+          acquire 18007434385 706173 a8f22e6849180153d89f4106ded78ae74f6c5c7026ed198a8e1aab74c6de3b56 "$RUNNER_TEMP/qualified-compare-source.zip"
+          acquire 18010270458 557517 340416a6c6da7c243c479eb8cb55d9389182c34d30c8ae372a131ef243672001 "$RUNNER_TEMP/qualified-sixth-source.zip"
+      - name: Extract public source and compact exact native/Rust observation proof without execution
+        shell: bash
+        run: |
+          set -euo pipefail
+          python3 -IB scripts/verify/extract-qualified-sixth-iterator-source.py \
+            --compare "$RUNNER_TEMP/qualified-compare-source.zip" \
+            --sixth "$RUNNER_TEMP/qualified-sixth-source.zip"
+          test -z "$(git status --porcelain --untracked-files=all)"
