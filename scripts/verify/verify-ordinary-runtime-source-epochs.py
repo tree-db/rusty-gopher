@@ -4,9 +4,11 @@ Reads two exact retained archives and actual current templates in memory.
 Does not extract files, execute old binaries, compile Go/Rust, or replay a workload.
 """
 import argparse
+import bisect
 import hashlib
 import io
 import json
+import re
 from pathlib import Path
 import types
 import zipfile
@@ -16,6 +18,16 @@ ORDINARY = (30637759, "c1d56ac65a4c1a0c57dfd218e135611c11877c2041ef88b081c4dcb70
 ABI = (3764450, "462a5ca0c08f8433e19a72aa35a610a50a4fbff498c44abc94eabe1fefc552e4")
 ABI_RESULT = (73363, "d96618658661548dd3e0f8c12404ce5bcb426e5b8a8489bc55f554c99cde41e6")
 PREFIX = "ordinary-local-resources-proof/"
+# Independently pinned actual SDK IsPrint source/tables and current
+# checked shortest-float embed. Do not trust a supplied generated tail.
+SDK_SOURCE = {
+    "src/strconv/quote.go": "6602960ec8777de9926c1d02fbf5cb0828d4aefa38083865f4af17b6892c09a2",
+    "src/strconv/isprint.go": "24114557c2b3cad7b80c8e71683831bfbe1c72eb99e8fd28a3a48eaf77705fb4",
+    "src/internal/strconv/pow10tab.go": "1c4356efc589a293b12b6af86f0fca7a88d139d01876ba98306cc1aae2e19ab4",
+}
+SHORTEST = (9715, "b1944cc6f5d7b21b9d6c3fe0386660858cfc84cef349df4190730aa65810f378")
+EXPECTED_TAIL = (56475, "0584929f7b8f7c9f480731e2d59a6a2a6f41d570bed5e9fe01667c0624355b1f")
+EXPECTED_CURRENT_FORMATTER = (80254, "ff5af83c130f127d44bc348f03d29c74a2677662ff78444f4beff6f8b9330a3d")
 
 def require(ok, why):
     if not ok:
@@ -41,6 +53,74 @@ class ReadOnly:
                 "different actual compiler source path")
         return path.read_bytes()
 
+def expected_formatter_tail(repo, goroot):
+    require(goroot.is_absolute() and goroot.resolve(strict=True) == goroot and goroot.is_dir(),
+            "different canonical independently selected SDK root")
+    sdk = {}
+    for name, digest in SDK_SOURCE.items():
+        raw = ReadOnly.raw(goroot / name)
+        require(hashlib.sha256(raw).hexdigest() == digest, "different exact SDK formatter source " + name)
+        sdk[name] = raw
+    short = ReadOnly.raw(repo / "internal/compiler/runtime/go_shortest_float.rs")
+    require(pin(short) == SHORTEST, "different exact current shortest-float embed")
+    table = sdk["src/internal/strconv/pow10tab.go"]
+    rows = re.findall(rb'(?m)^\s+\{(0x[0-9a-f]{16}), (0x[0-9a-f]{16})\}, // 1e-?[0-9]+ \* 2\*\*-?[0-9]+$', table)
+    require(len(rows) == 696, "different exact SDK Dragonbox table")
+    # Parse the independently pinned SDK printable-range arrays, not
+    # any generated Rust. Implement the exact quote.go Latin-1,
+    # even/odd range boundary and exclusion semantics in this verifier.
+    source = sdk["src/strconv/isprint.go"]
+    tables = {}
+    for name, count in (("isPrint16",424),("isNotPrint16",133),("isPrint32",508),("isNotPrint32",112)):
+        pattern = rb'var ' + name.encode() + rb' = \[\]uint(?:16|32)\{([^}]+)\}'
+        rows_of_table = re.findall(pattern, source)
+        require(len(rows_of_table) == 1, "different exact SDK IsPrint table " + name)
+        numbers = re.sub(rb'//[^\n]*', b'', rows_of_table[0])
+        values = [int(x,16) for x in re.findall(rb'0x[0-9a-f]+', numbers)]
+        require(len(values) == count and values == sorted(values), "different exact SDK IsPrint entries " + name)
+        if name.startswith("isPrint"):
+            require(len(values)%2==0 and all(values[i]<=values[i+1] and
+                    (i==0 or values[i]>values[i-1]) for i in range(0,len(values),2)),
+                    "different exact SDK IsPrint disjoint ranges " + name)
+        else:
+            require(len(set(values))==len(values),"different exact SDK IsPrint exclusions " + name)
+        tables[name] = values
+    def printable(r):
+        if r <= 0xff:
+            return 0x20 <= r <= 0x7e or 0xa1 <= r <= 0xff and r != 0xad
+        width = 16 if r < 0x10000 else 32
+        values = tables["isPrint" + str(width)]
+        i = bisect.bisect_left(values, r)
+        if i >= len(values) or not values[i & ~1] <= r <= values[i | 1]:
+            return False
+        if width == 32 and r >= 0x20000:
+            return True
+        excluded = tables["isNotPrint" + str(width)]
+        x = r if width == 16 else r - 0x10000
+        i = bisect.bisect_left(excluded,x)
+        return i >= len(excluded) or excluded[i] != x
+    out = [b"\n", short, b"\nconst GO_SHORTEST_FLOAT_DBOX_TABLE: [(u64,u64);696] = [\n"]
+    out.extend(b"    ("+a+b","+b+b"),\n" for a,b in rows)
+    out.extend((b"];\n", b"\nconst GO_FMT_PRINT_RANGES: &[(u32,u32)] = &[\n"))
+    begin = -1
+    ranges = 0
+    for r in range(0x110001):
+        yes = r <= 0x10ffff and printable(r)
+        if yes and begin < 0:
+            begin = r
+        if not yes and begin >= 0:
+            out.append(f"    (0x{begin:x},0x{r-1:x}),\n".encode())
+            begin = -1
+            ranges += 1
+    out.append(b"];\n")
+    tail = b"".join(out)
+    require(ranges == 711 and pin(tail) == EXPECTED_TAIL, "different independently reconstructed SDK formatter tail")
+    return tail
+
+def verify_current_formatter(live, generated, tail):
+    require(generated == live + tail and pin(generated) == EXPECTED_CURRENT_FORMATTER,
+            "different complete independently reconstructed current formatter source")
+
 def refuses(fn, reason):
     try:
         fn()
@@ -54,6 +134,7 @@ def main():
     ap.add_argument("--ordinary", type=Path, required=True)
     ap.add_argument("--abi", type=Path, required=True)
     ap.add_argument("--fresh-generated", type=Path, required=True)
+    ap.add_argument("--goroot", type=Path, required=True)
     args = ap.parse_args()
     repo = Path(__file__).resolve(strict=True).parents[2]
     core_path = repo / "scripts/verify/neutral-dual-local-resource-readonly-abi-process.py"
@@ -104,12 +185,19 @@ def main():
                 "different actual fresh generated source root")
         for path in ("Cargo.toml", "go2rust-manifest.json", "src/main.rs"):
             require(bool(ReadOnly.raw(fresh / path)), "missing actual fresh generated source manifest")
-        for name in ("go_interface.rs", "go_interface_std.rs"):
+        for name in core.HISTORICAL_RUNTIME:
             live = ReadOnly.raw(repo / "internal/compiler/runtime" / name)
             emitted = ReadOnly.raw(fresh / "src" / name)
             require(core.source_epoch_runtime(name, emitted, live, False) == core.runtime_pin(live),
                     "different actual fresh current runtime source")
         fresh_formatter = ReadOnly.raw(fresh / core.FORMATTER_ASSET)
+        tail = expected_formatter_tail(repo,args.goroot)
+        current_template = ReadOnly.raw(repo/core.FORMATTER_SOURCE)
+        verify_current_formatter(current_template,fresh_formatter,tail)
+        for copied in (current_template+b"\n", fresh_formatter[:-1], fresh_formatter[:-1]+b"x"):
+            refuses(lambda: verify_current_formatter(current_template,copied,tail),
+                    "different complete independently reconstructed current formatter source")
+            copied_controls += 1
         fresh_receipt, fresh_corrected = core.formatter_test_correction(repo, ReadOnly, fresh_formatter, None)
         require(not fresh_receipt["correction_applied"] and fresh_corrected == fresh_formatter,
                 "different actual fresh current formatter source")
@@ -135,6 +223,8 @@ def main():
             "historical_ordinary": ORDINARY, "historical_abi": ABI,
             "historical_result": ABI_RESULT, "historic_correction_exact": True,
             "current_generated_formatter": core.runtime_pin(fresh_formatter),
+            "independent_current_formatter_tail": EXPECTED_TAIL,
+            "current_memory_runtime_verified": True,
             "current_actual_generated_source_verified": True,
             "current_synthetic_prefix_control_only": True, "copied_refusals": copied_controls,
             "old_compiler_native_rust_executed": False}, sort_keys=True), flush=True)
