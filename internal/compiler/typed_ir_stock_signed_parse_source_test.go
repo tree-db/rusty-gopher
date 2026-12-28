@@ -202,7 +202,7 @@ func main(){
     for _,row:=range []struct{name,body string}{
         {"retained-atoi",`var f func(string)(int,error)=strconv.Atoi; a,e:=f("1");println(a,e==nil)`},
         {"retained-parse-int",`var f func(string,int,int)(int64,error)=strconv.ParseInt;a,e:=f("1",10,64);println(a,e==nil)`},
-        {"unowned-other-operation",`println(strconv.FormatInt(4,10))`},
+        {"unowned-other-operation",`println(strconv.FormatBool(true))`},
     }{
         t.Run(row.name,func(t *testing.T){
             p:=readableStraightActualSource(t,"package main\nimport \"strconv\"\nfunc main(){"+row.body+"}\n")
