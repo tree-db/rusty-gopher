@@ -1,0 +1,30 @@
+package main
+
+import "treedb.dev/engine/page"
+
+func main(){
+    subs:=[10]uint8{0,15,16,31,32,63,64,127,128,255}
+    hints:=[2]uint32{0,0xffffffff}
+    ids:=[5]uint32{0,1,0x7fffffff,0x80000000,0xffffffff}
+    for i,sub:=range subs{
+        for j,hint:=range hints{
+            stale:=sub^0xa5
+            fileID:=ids[(i+j)%5]
+            offset:=uint64(0x0fedcba987654321)+uint64(sub)*256+uint64(j)
+            raw:=page.ValuePtrMarkGrouped(hint,sub)
+            p:=page.ValuePtr{Offset:offset,Length:raw,FileID:fileID}
+            ref:=page.LeafLogPtr{FileID:fileID,Offset:offset,RecordLengthHint:page.ValuePtrMarkGrouped(hint,stale),SubIndex:uint16(sub)|0x0200}
+            known:=ref.WithKnownNoValuePtrs(true)
+            cleared:=known.WithKnownNoValuePtrs(false)
+            a,b,c:=ref.ValuePtr(),known.ValuePtr(),cleared.ValuePtr()
+            length:=page.ValuePtrRecordLength(p)
+            println("gk",i,j,sub,hint,raw,stale,fileID,ref.RecordLengthHint,
+                ref.SubIndex,ref.HasKnownNoValuePtrs(),known.SubIndex,known.HasKnownNoValuePtrs(),cleared.SubIndex,cleared.HasKnownNoValuePtrs(),
+                ref.RecordLength(),known.RecordLength(),cleared.RecordLength(),ref.IsGrouped(),known.IsGrouped(),cleared.IsGrouped(),
+                ref.GroupedSubIndex(),known.GroupedSubIndex(),cleared.GroupedSubIndex(),ref.ValueLogFileID(),known.ValueLogFileID(),cleared.ValueLogFileID(),
+                length,page.ValuePtrSubIndex(p),page.ValuePtrIsGrouped(p),page.ValuePtrIsCompressed(p),page.ValuePtrRecordLengthHintMatches(p,length),
+                page.ValuePtrRecordLengthHintMatches(p,length+1),page.ValuePtrMarkCompressed(raw),page.IsValueLogFileID(fileID),page.ValueLogFileID(fileID),page.ValueLogSegmentID(fileID),
+                a.Offset,a.Length,a.FileID,b.Offset,b.Length,b.FileID,c.Offset,c.Length,c.FileID)
+        }
+    }
+}
