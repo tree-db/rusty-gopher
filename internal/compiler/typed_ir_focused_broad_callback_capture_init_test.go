@@ -108,3 +108,90 @@ func main(){_ = gather(nil);_ = pair(Walker{},Walker{})}
  if ordinary!=nil||accepted{t.Fatalf("different actual verifier-valid receiver source substitution: ordinary=%v private=%v",ordinary,accepted)}
  if verifyTypedIR(p)!=nil||!proof().receiver(calls[1],row,second.op.Inputs[0],second.index){t.Fatal("restored actual checked receiver refused")}
 }
+
+func TestTypedIRPrivateCallbackIterationGateAndOuterHeaderWrites(t *testing.T){
+ const src=`package main
+type Value struct{ID uint32}
+type Walker struct{Values []Value}
+func(w *Walker)Each(fn func(Value)error)error{for _,v:=range w.Values{if e:=fn(v);e!=nil{return e}};return nil}
+func gatherValue(batches []Walker,flag bool)int{
+ var outer []uint32
+ total:=0;if flag{total=1}
+ for _,w:=range batches{
+  var per []uint32
+  _=w.Each(func(v Value)error{per=append(per,v.ID);outer=append(outer,v.ID);return nil})
+  total+=len(per)
+ };return total+len(outer)
+}
+func gatherIndex(batches []Walker,flag bool)int{
+ var outer []uint32
+ total:=0;if flag{total=1}
+ for i:=range batches{
+  w:=batches[i]
+  var per []uint32
+  _=w.Each(func(v Value)error{per=append(per,v.ID);outer=append(outer,v.ID);return nil})
+  total+=len(per)
+ };return total+len(outer)
+}
+func main(){_ = gatherValue(nil,false);_ = gatherIndex(nil,false)}
+`
+ p,_,_:=typedIRCheckedParentDynamicRegionCommand(t,src)
+ if p==nil||verifyTypedIR(p)!=nil{t.Fatal("missing actual ordinary checked range frames")}
+ for _,name:=range []string{"gatherValue","gatherIndex"}{t.Run(name,func(t *testing.T){
+  var f *IRFunction
+  for _,candidate:=range p.Functions{if candidate.Decl!=nil&&candidate.Decl.Name.Name==name{f=candidate}}
+  if f==nil||len(f.Params)!=2{t.Fatal("different actual checked neutral root")}
+  info:=p.SourcePackage(f.Package).Info
+  var literal *ast.FuncLit;defs:=map[string]*ast.Ident{}
+  ast.Inspect(f.Body,func(n ast.Node)bool{
+   if x,ok:=n.(*ast.FuncLit);ok{if literal!=nil{t.Fatal("different exact one literal")};literal=x}
+   if x,ok:=n.(*ast.Ident);ok&&(x.Name=="outer"||x.Name=="per")&&info.Defs[x]!=nil{defs[x.Name]=x}
+   return true
+  })
+  slots:=map[string]IRSymbolID{}
+  for _,id:=range f.CapturedCells{for name,node:=range defs{if p.Symbols[id].Object==info.Defs[node]{slots[name]=id}}}
+  if literal==nil||len(slots)!=2{t.Fatal("different actual two captured source slots")}
+  ctor:=func()typedIRArchiveRootCutProducer{
+   var out typedIRArchiveRootCutProducer
+   for _,b:=range f.Blocks[1:]{for j,op:=range b.Instrs{if op.Op==IRMakeClosure{if out.block!=0{t.Fatal("duplicate constructor")};out=typedIRArchiveRootCutProducer{op:op,block:b.ID,index:j}}}}
+   if out.block==0{t.Fatal("missing actual closure constructor")};return out
+  }
+  a,e:=typedIRPrivateCallbackCaptureInitialization(p,f,defs["outer"],literal,slots["outer"],false,ctor())
+  if e!=nil{t.Fatal("actual outer source gate",e)}
+  b,e:=typedIRPrivateCallbackCaptureInitialization(p,f,defs["per"],literal,slots["per"],true,ctor())
+  if e!=nil{t.Fatal("actual per-iteration source gate",e)}
+  if b.LoopHeader!=a.LoopHeader||b.LoopHeader==0{t.Fatal("different shared actual iteration gate")}
+  header:=f.Blocks[b.LoopHeader];term:=header.Term
+  if len(term.Inputs)!=1{t.Fatal("different actual range condition")}
+  gate:=term.Inputs[0];kind:=IROp(0)
+  for _,op:=range header.Instrs{for _,id:=range op.Results{if id==gate{kind=op.Op}}}
+  if name=="gatherValue"&&kind!=IRRangeNext||name=="gatherIndex"&&kind!=IRBinary{t.Fatal("different actual source range lowering",kind)}
+  flag:=IRValueID(0)
+  for _,block:=range f.Blocks[1:]{for j,op:=range block.Instrs{
+   if op.Op==IRLoad&&len(op.Places)==1&&len(op.Results)==1&&f.Places[op.Places[0]].Symbol==f.Params[1]&&
+      typedIRRootObservationProducerDominates(f,typedIRArchiveRootCutProducer{op:op,block:block.ID,index:j},b.LoopHeader,len(header.Instrs)){flag=op.Results[0]}
+  }}
+  if flag==0||flag==gate||f.Values[flag].Type!=f.Values[gate].Type{t.Fatal("different actual earlier unrelated dominating bool")}
+  changed:=term;changed.Inputs=[]IRValueID{flag};f.Blocks[b.LoopHeader].Term=changed
+  ordinary:=verifyTypedIR(p)
+  _,bad:=typedIRPrivateCallbackCaptureInitialization(p,f,defs["per"],literal,slots["per"],true,ctor())
+  f.Blocks[b.LoopHeader].Term=term
+  if ordinary!=nil||bad==nil||bad.Error()!="private callback captured initialization: different actual checked iteration branch operand"{t.Fatal("different verifier-valid unrelated iteration bool consumer",ordinary,bad)}
+  // Independent, otherwise verifier-valid new whole-slot zero store
+  // in the actual loop header. It uses its own SSA zero value, so
+  // original outer initialization still has exactly one consumer.
+  oldValues:=f.Values;oldHeader:=header.Instrs
+  freshID:=IRValueID(len(oldValues));v:=oldValues[a.ZeroValue];v.ID=freshID
+  z:=typedIRRecoverCopiedInstruction(f.Blocks[a.DeclarationBlock].Instrs[a.ZeroIndex]);z.Results=[]IRValueID{freshID}
+  store:=typedIRRecoverCopiedInstruction(f.Blocks[a.DeclarationBlock].Instrs[a.StoreIndex]);store.Inputs=[]IRValueID{freshID}
+  f.Values=append(append([]IRValue{},oldValues...),v)
+  f.Blocks[b.LoopHeader].Instrs=append(append([]IRInstr{},oldHeader...),z,store)
+  ordinary=verifyTypedIR(p)
+  _,bad=typedIRPrivateCallbackCaptureInitialization(p,f,defs["outer"],literal,slots["outer"],false,ctor())
+  f.Values=oldValues;f.Blocks[b.LoopHeader].Instrs=oldHeader
+  if ordinary!=nil||bad==nil||bad.Error()!="private callback captured initialization: unregistered captured destination writer or alias formation"{t.Fatal("different verifier-valid header outer-capture store",ordinary,bad)}
+  if verifyTypedIR(p)!=nil{t.Fatal("restored exact ordinary verified root")}
+  if _,e:=typedIRPrivateCallbackCaptureInitialization(p,f,defs["outer"],literal,slots["outer"],false,ctor());e!=nil{t.Fatal("restored outer region gate",e)}
+  if _,e:=typedIRPrivateCallbackCaptureInitialization(p,f,defs["per"],literal,slots["per"],true,ctor());e!=nil{t.Fatal("restored iteration source gate",e)}
+ })}
+}
