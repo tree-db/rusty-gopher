@@ -15,8 +15,8 @@ func observed(s string){
 }
 `
 const typedIRRecoverDefiniteViewPositive=`var data=make([]int,4)
-func upper(){defer observed("slice");println(data[1:5])}
-func reversed(){defer observed("slice");var lo=3;var hi=2;println(data[lo:hi])}
+func upper(){defer observed("[:5] with capacity 4");println(data[1:5])}
+func reversed(){defer observed("[3:2]");var lo=3;var hi=2;println(data[lo:hi])}
 func main(){upper();println("after upper");reversed();println("after reversed")}
 `
 func TestTypedIRRecoverDefinitelyFaultingViewPrintSource(t *testing.T){
