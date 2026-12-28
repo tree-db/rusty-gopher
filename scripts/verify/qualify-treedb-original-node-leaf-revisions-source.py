@@ -104,8 +104,11 @@ def exact_guarded_bool_ir(local,site,cut):
         return row,ident
     def same_block_before(first,last):
         need(first["block"]==last["block"] and first["index"]<last["index"],"different actual ordered same-block producer/consumer")
-    def receiver(begin,end):
-        row,ident=at("load",begin,end,formal["type"],formal["type"])
+    def receiver(begin,end,sampled_end=None):
+        # Ordinary bound method lowering samples the receiver at the
+        # full checked selector, while its place is still the exact
+        # receiver identifier. Direct field sampling retains ident span.
+        row,ident=at("load",begin,end if sampled_end is None else sampled_end,formal["type"],formal["type"])
         need(not row["inputs"] and len(row["places"])==1 and exact_id(row["places"][0],local["places"]),"different checked sampled receiver load")
         slot=places[row["places"][0]]
         need(slot["kind"]=="symbol" and slot["symbol"]==formal["symbol"] and type(slot["symbol"]) is int and slot["type"]==formal["type"] and slot["span"]==span(begin,end) and
@@ -131,7 +134,7 @@ def exact_guarded_bool_ir(local,site,cut):
     same_block_before(r1,field);same_block_before(field,leaf);same_block_before(leaf,guard)
     false,falsev=at("const",8303,8308,"bool","bool")
     need(false["scalar_constant"]=="false" and not false["inputs"] and not false["places"],"different actual early false producer")
-    r2,rv2=receiver(8320,8321)
+    r2,rv2=receiver(8320,8321,8330)
     receipt=local["calls"][0]
     need(receipt["site"]==site and receipt["declaration"]==cut and type(receipt["symbol"]) is int and receipt["symbol"]>0 and
         type(receipt["instance"]) is int and receipt["instance"]>0 and receipt["receiver_value"]==rv2 and not receipt["inputs"] and len(receipt["results"])==1 and
@@ -241,11 +244,15 @@ def observe_leaf_revisions(diagnostics,reject,selection,receipt,report,source):
     report["local_ir"]={k:local[k] for k in ("type_rows","blocks","instructions","values","places","operations")}
     report["observed_physical_rows"]={k:local[k] for k in ("formal_rows","instruction_rows","value_rows","place_rows","calls","fields","returns")}
     report["physical_guarded_bool"]=exact_guarded_bool_ir(local,site,cut)
-    for change in ("field","mask","operator"):
+    for change in ("field","mask","operator","receiver_sample_extent"):
         copied=json.loads(json.dumps(local))
         if change=="field":copied["fields"][0]["ordinal"]=1
         elif change=="mask":next(row for row in copied["instruction_rows"] if row["op"]=="const" and row["span"]["go_start"]==8333)["scalar_constant"]="128"
-        else:next(row for row in copied["instruction_rows"] if row["op"]=="binary" and row["span"]["go_end"]==8354)["token"]="|"
+        elif change=="operator":next(row for row in copied["instruction_rows"] if row["op"]=="binary" and row["span"]["go_end"]==8354)["token"]="|"
+        else:
+            row=next(row for row in copied["instruction_rows"] if row["op"]=="load" and row["span"]["go_start"]==8320)
+            row["span"]["go_end"]=8321
+            next(value for value in copied["value_rows"] if value["id"]==row["results"][0])["span"]["go_end"]=8321
         try:exact_guarded_bool_ir(copied,site,cut)
         except (ProbeError,KeyError,IndexError):pass
         else:raise ProbeError("accepted copied guarded scalar root receipt "+change)
@@ -253,7 +260,7 @@ def observe_leaf_revisions(diagnostics,reject,selection,receipt,report,source):
     need(isinstance(fragment,dict) and fragment["root"]==ORIGINAL_ID and fragment["status"]=="refused" and
         isinstance(fragment.get("failure"),str) and fragment["failure"] and not fragment.get("rust_fragment") and not fragment.get("rust_types") and
         not fragment.get("cut_trait_rust"),"unexpected original guarded bool fragment; no independent scalar method emission grant")
-    report["fragment"]={"status":"refused","failure":fragment["failure"],"copied_controls":3}
+    report["fragment"]={"status":"refused","failure":fragment["failure"],"copied_controls":4}
     return "original_node_leaf_revisions_private_root_fragment_refused"
 
 def main():
