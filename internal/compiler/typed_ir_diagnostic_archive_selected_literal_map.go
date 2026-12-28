@@ -56,14 +56,41 @@ func typedIRSelectedLiteralMapSources(p *IRProgram,f *IRFunction,root *typedIRAr
         if n==nil{if len(stack)==0{bad="different selected map source ancestry";return false};stack=stack[:len(stack)-1];return true}
         if bad!=""{return false}
         nodes++;if nodes>typedIRArchiveFocusMaxNodes{bad="bounded selected map source nodes";return false}
+        // Ordinary expression lowering returns a checked constant
+        // before evaluating operands (for example len of an array-valued
+        // map index). Its literal/source descendants aren't runtime reads.
+        // Do not push an unevaluated subtree onto the Inspect stack.
+        if expr,ok:=n.(ast.Expr);ok{if tv,known:=info.Types[expr];known&&tv.Value!=nil{return false}}
         var parent ast.Node;if len(stack)>0{parent=stack[len(stack)-1]}
         stack=append(stack,n)
         if id,ok:=n.(*ast.Ident);ok{identifiers[id]=parent}
         x,ok:=n.(*ast.IndexExpr);if !ok{return true}
         actual:=info.TypeOf(x.X);if actual==nil{return true}
         mt,ok:=actual.Underlying().(*types.Map);if !ok{return true}
-        stmt,ok:=parent.(*ast.AssignStmt)
-        if !ok||stmt.Tok!=token.DEFINE||len(stmt.Lhs)!=2||len(stmt.Rhs)!=1||ast.Unparen(stmt.Rhs[0])!=x{bad="requires actual comma-ok short declaration";return false}
+        // Parentheses retain the exact inner checked index. Rejoin only
+        // its own complete expression to an actual assignment operand;
+        // indices nested in the destination map/key are still visited.
+        var operand ast.Expr=x
+        at:=len(stack)-2
+        for at>=0{
+            paren,yes:=stack[at].(*ast.ParenExpr)
+            if !yes{break}
+            if paren.X!=operand{bad="different exact parenthesized map index ancestry";return false}
+            operand=paren;at--
+        }
+        ownerNode:=ast.Node(nil);if at>=0{ownerNode=stack[at]}
+        switch stmt:=ownerNode.(type){
+        case *ast.AssignStmt:
+            if stmt.Tok==token.ASSIGN{
+                for _,lhs:=range stmt.Lhs{if lhs==operand&&ast.Unparen(lhs)==x{return true}}
+            }
+        case *ast.RangeStmt:
+            // Assignment-form range writes through either direct place;
+            // do not confuse a map expression inside the place with it.
+            if stmt.Tok==token.ASSIGN&&(stmt.Key==operand||stmt.Value==operand)&&ast.Unparen(operand)==x{return true}
+        }
+        stmt,ok:=ownerNode.(*ast.AssignStmt)
+        if !ok||stmt.Tok!=token.DEFINE||len(stmt.Lhs)!=2||len(stmt.Rhs)!=1||stmt.Rhs[0]!=operand||ast.Unparen(stmt.Rhs[0])!=x{bad="requires actual comma-ok short declaration";return false}
         first,eok:=ast.Unparen(stmt.Lhs[0]).(*ast.Ident)
         second,sok:=ast.Unparen(stmt.Lhs[1]).(*ast.Ident)
         if !eok||!sok||first.Name=="_"||second.Name=="_"{bad="requires two actual new map result locals";return false}
