@@ -145,6 +145,11 @@ func typedIRGoWorkerGraphWithFrozenArrays(p *IRProgram,root *IRFunction,valueRec
     return typedIRGoWorkerGraphWithSharedScalarArrays(p,root,valueReceiver,closureRoot,bindings,shared,complexChannel,frozen,nil,schedulers...)
 }
 func typedIRGoWorkerGraphWithSharedScalarArrays(p *IRProgram,root *IRFunction,valueReceiver,closureRoot bool,bindings *typedIRInstanceBindings,shared *typedIRSharedPointerPlan,complexChannel bool,frozen *typedIRFrozenArrayPlan,scalarArrays *typedIRSharedScalarArrayPlan,schedulers ...*typedIRRuntimeTargetProvider)error{
+    return typedIRGoWorkerGraphWithWaitGroup(p,root,valueReceiver,closureRoot,bindings,shared,complexChannel,frozen,scalarArrays,nil,schedulers...)
+}
+
+func typedIRGoWorkerGraphWithWaitGroup(p *IRProgram,root *IRFunction,valueReceiver,closureRoot bool,bindings *typedIRInstanceBindings,shared *typedIRSharedPointerPlan,complexChannel bool,frozen *typedIRFrozenArrayPlan,scalarArrays *typedIRSharedScalarArrayPlan,waitGroup *typedIRWaitGroupProvider,schedulers ...*typedIRRuntimeTargetProvider)error{
+    if waitGroup!=nil&&(waitGroup.transaction.program!=p||!waitGroup.workers[root]||valueReceiver||closureRoot||shared!=nil||frozen!=nil||scalarArrays!=nil||complexChannel){return fmt.Errorf("different checked global WaitGroup worker ownership")}
     if scalarArrays!=nil&&(scalarArrays.program!=p||scalarArrays.worker!=root||shared!=nil||frozen!=nil||complexChannel||valueReceiver||closureRoot){return fmt.Errorf("different checked shared scalar array worker")}
     if frozen!=nil&&(frozen.program!=p||!frozen.worker(root)||valueReceiver||closureRoot||shared!=nil){return fmt.Errorf("different actual frozen-array worker authority")}
     if complexChannel&&(shared!=nil||valueReceiver||closureRoot){return fmt.Errorf("different or unsupported direct complex-channel worker authority")}
@@ -206,7 +211,7 @@ func typedIRGoWorkerGraphWithSharedScalarArrays(p *IRProgram,root *IRFunction,va
                     if frozen!=nil{
                         if !frozen.root(fn,id){return fmt.Errorf("go worker accesses an unproved frozen source global")};return nil
                     }
-                    if scalarArrays.workerRoot(fn,id){return nil}
+                    if scalarArrays.workerRoot(fn,id)||waitGroup.workerRoot(fn,id){return nil}
                     if _,shared:=typedIRProveSharedChannelGlobal(p,id);!shared||complexChannel{return fmt.Errorf("go worker accesses shared source global storage")}
                 }
                 return nil
@@ -217,8 +222,9 @@ func typedIRGoWorkerGraphWithSharedScalarArrays(p *IRProgram,root *IRFunction,va
                 case IRJump,IRBranch,IRReturn,IRUnreachable:
                 default:return fmt.Errorf("go worker has an unproved terminator")
                 }
-                for _,i:=range block.Instrs{
+                for index,i:=range block.Instrs{
                     if err:=checkSymbol(i.Symbol);err!=nil{return err}
+                    if waitGroup.ownsInstruction(fn,block.ID,index,i){continue}
                     switch i.Op{
                     case IRConst,IRDeclare,IRZero,IRLoad,IRStore,IRUnary,IRBinary,IRConvert,IRTuple,IRExtract,
                         IRAddress,IRSliceView,IRAppend,IRCopy,IRLen,IRCap,IRMake,IRNew,
@@ -353,7 +359,9 @@ func(e irRustEmitter) memoryGoThread(i IRInstr)(string,bool,error){
             if !e.sharedScalarArrays.dynamic.matchesSpawn(e,i){return "",true,fmt.Errorf("different checked dynamic shared array spawn")}
         }else if e.fn!=e.sharedScalarArrays.entry||!reflect.DeepEqual(e.sharedScalarArrays.spawn,i){return "",true,fmt.Errorf("different shared scalar array spawn")}
     }
-    if err:=typedIRGoWorkerGraphWithSharedScalarArrays(p,target,valueReceiver,closureRoot,bindings,e.sharedPointers,complexChannel,e.frozenArrays,e.sharedScalarArrays,e.concurrencyRuntimeLeaf());err!=nil{return "",true,err}
+    waitGroup:=e.waitGroupOwner()
+    if waitGroup!=nil&&!waitGroup.spawn(e,i){return "",true,fmt.Errorf("different exact checked WaitGroup launch")}
+    if err:=typedIRGoWorkerGraphWithWaitGroup(p,target,valueReceiver,closureRoot,bindings,e.sharedPointers,complexChannel,e.frozenArrays,e.sharedScalarArrays,waitGroup,e.concurrencyRuntimeLeaf());err!=nil{return "",true,err}
     snapshotPlan:=e.frozenArrays
     if e.sharedPointers!=nil&&e.sharedPointers.workerGlobals!=nil{
         if snapshotPlan!=nil{return "",true,fmt.Errorf("conflicting frozen global ownership")}

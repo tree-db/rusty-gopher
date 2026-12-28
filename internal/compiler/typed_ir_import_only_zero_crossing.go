@@ -126,6 +126,9 @@ func typedIRImportOnlyKnownProviders(p *IRProgram,q *typedIRInterfacePlanner) ([
     // The canonical strings.Index provider belongs only to ordinary
     // direct commands. An inactive descriptor has no capsule role.
     if s.stringIndex!=nil{return nil,fmt.Errorf("actual strings.Index provider is outside dependency capsule scope")}
+    // Global WaitGroup is ordinary worker ownership only. The new
+    // registry field must be absent for every dependency capsule.
+    if s.waitGroup!=nil{return nil,fmt.Errorf("actual sync.WaitGroup provider is outside dependency capsule scope")}
     // Direct process termination belongs only to the ordinary command
     // provider; this fixed capsule cannot observe or authorize it.
     if s.processExit!=nil{return nil,fmt.Errorf("actual os.Exit provider is outside dependency capsule scope")}
@@ -168,7 +171,7 @@ func typedIRImportOnlyKnownProviders(p *IRProgram,q *typedIRInterfacePlanner) ([
     knownStock:=map[string]bool{"program":true,"owner":true,"bindings":true,"profile":true,
         "ioStartup":true,"runtimeTarget":true,"errorWrapping":true,"noopStartup":true,"iterStartup":true,
         "pushIter":true,"sorts":true,"order":true,"bits":true,"mathPure":true,"bytesProvider":true,"stringIndex":true,"varints":true,
-        "slices":true,"endianUsed":true,"randUsed":true,"atomics":true,"utf8":true,"processExit":true}
+        "slices":true,"endianUsed":true,"randUsed":true,"atomics":true,"utf8":true,"processExit":true,"waitGroup":true}
     stockType:=reflect.TypeOf(*s)
     if stockType.NumField()!=len(knownStock){return nil,fmt.Errorf("unclassified prepared stock provider component")}
     for j:=0;j<stockType.NumField();j++{if !knownStock[stockType.Field(j).Name]{return nil,fmt.Errorf("unclassified prepared stock provider field")}}

@@ -81,6 +81,7 @@ type preparedTypedIRStock struct {
     endianUsed bool
     randUsed bool
     atomics *typedIRAtomicUint64Provider
+    waitGroup *typedIRWaitGroupProvider
 }
 
 // The registry supplies actual prepared stock actions in dependency
@@ -198,6 +199,7 @@ func prepareTypedIRStockWithStringIndexDiscovery(q *typedIRInterfacePlanner,b *t
         if err!=nil{return nil,err}
     }
     s.atomics,err=prepareTypedIRAtomicUint64Provider(p,profile,b);if err!=nil{return nil,err}
+    s.waitGroup,err=prepareTypedIRWaitGroup(s);if err!=nil{return nil,err}
     s.bits,err=prepareTypedIRBitsProvider(p,bitsProfile);if err!=nil{return nil,err}
     s.mathPure,err=prepareTypedIRMathPureProvider(p,profile);if err!=nil{return nil,err}
     if directBytes{
@@ -220,6 +222,13 @@ func prepareTypedIRStockWithStringIndexDiscovery(q *typedIRInterfacePlanner,b *t
                     if err=s.runtimeTarget.checkSchedulerCall(f,i);err!=nil{return nil,err}
                     if err=s.checkExternalInstance(i);err!=nil{return nil,err}
                     if err=q.recordStandardUse(f.Package,i.Symbol);err!=nil{return nil,err}
+                }
+                if s.waitGroup!=nil&&i.Op==IRMethodRef{
+                    site,ok:=s.waitGroup.sites[typedIRRecoverSite{owner:f,block:block.ID,index:index}]
+                    if ok&&(site.kind=="Add"||site.kind=="Done"||site.kind=="Wait"){
+                        if err=s.checkExternalInstance(i);err!=nil{return nil,err}
+                        if err=q.recordStandardUse(f.Package,i.Symbol);err!=nil{return nil,err}
+                    }
                 }
                 if s.atomics!=nil&&s.atomics.usedBy[f][i.Symbol]{
                     obj:=s.atomics.symbol(i.Symbol)
@@ -361,6 +370,9 @@ func(e irRustEmitter) stockInstruction(i IRInstr)(string,bool,error){
         if s.iterStartup==nil{return "",true,fmt.Errorf("missing prepared SortFunc startup action")}
         if code,handled,err:=s.sorts.instruction(e,i);handled||err!=nil{return code,handled,err}
     }
+    if s.waitGroup!=nil{
+        if code,handled,err:=s.waitGroup.instruction(e,i);handled||err!=nil{return code,handled,err}
+    }
     if s.atomics!=nil{
         if code,handled,err:=s.atomics.instruction(e,i);handled||err!=nil{return code,handled,err}
     }
@@ -412,6 +424,7 @@ func(s *preparedTypedIRStock) appendAssets(p *IRProgram,q *typedIRInterfacePlann
     if err:=q.nativeReturned.revalidate(s);err!=nil{return err}
     if s.runtimeTarget==nil{return fmt.Errorf("missing actual runtime target constant receipt")}
     if err:=s.runtimeTarget.revalidate(p,s.profile);err!=nil{return err}
+    if err:=s.waitGroup.revalidate(s);err!=nil{return err}
     if s.errorWrapping==nil{return fmt.Errorf("missing actual error wrapping receipt")}
     if err:=s.errorWrapping.revalidate(s);err!=nil{return err}
     if s.processExit!=nil{
