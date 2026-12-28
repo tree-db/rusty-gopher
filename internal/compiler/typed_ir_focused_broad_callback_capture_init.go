@@ -305,7 +305,7 @@ func typedIRPrivateCallbackRangeBindings(p *IRProgram,f *IRFunction,info *types.
  if p==nil||f==nil||info==nil||source==nil||entry==0||int(entry)>=len(f.Blocks)||!region[entry]||
   len(values)!=irRangeArity(source)||len(values)>2||source.Tok!=token.DEFINE&&source.Tok!=token.ASSIGN{return false}
  fresh:=false
- if source.Tok==token.DEFINE{var e error;fresh,e=typedIRLoopFresh(p,source);if e!=nil{return false}}
+ if source.Tok==token.DEFINE{owner:=p.SourcePackage(f.Package);if owner==nil||owner.Info!=info{return false};var e error;fresh,e=typedIRLoopFresh(owner,source);if e!=nil{return false}}
  span:=p.SpanNode(source)
  owned:=map[IRSymbolID]bool{}
  for _,group:=range [][]IRSymbolID{f.Params,f.Results,f.Locals,f.Captures,f.CapturedCells}{for _,id:=range group{owned[id]=true}}
