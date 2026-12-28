@@ -466,7 +466,7 @@ func typedIRFmtRangeCheckedPostExitRestart(p *IRProgram,f *IRFunction,info *type
     var restart *ast.IfStmt
     for j,stmt:=range f.Body.List{
         if stmt==label{labelAt=j};if stmt==outer{outerAt=j}
-        if x,ok:=stmt.(*ast.IfStmt);ok&&x.Init==nil&&x.Else==nil&&x.Body!=nil&&
+        if x,ok:=stmt.(*ast.IfStmt);ok&&x.Init==nil&&x.Body!=nil&&
             len(x.Body.List)==1&&x.Body.List[0]==branch{
             if restart!=nil{return 0};restart,ifAt=x,j
         }

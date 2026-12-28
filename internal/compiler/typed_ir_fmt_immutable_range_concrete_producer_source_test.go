@@ -397,7 +397,7 @@ func main(){
 // The only newly admitted reset is its original post-exit goto.
 func TestTypedIRFmtRangeCheckedPostExitGotoActual(t *testing.T){
     typedIRErrorsJoinRequireOrdinaryProfile(t,false)
-    const source=`package main
+    const baseSource=`package main
 import "fmt"
 type Row struct{ A,B any }
 var catalog=[]Row{{31,"birch"},{-8,"maple"}}
@@ -412,6 +412,11 @@ func main(){
  if rounds<2{goto again}
 }
 `
+    for _,row:=range []struct{name,source,extra string}{
+        {"plain",baseSource,""},
+        {"else",strings.Replace(baseSource,"if rounds<2{goto again}","if rounds<2{goto again}else{fmt.Printf(\"finished:%d\\n\",rounds)}",1),"finished:2\n"},
+    }{t.Run(row.name,func(t *testing.T){
+    source:=row.source
     p:=readableStraightActualSource(t,source)
     q,stock,e:=typedIRErrorsJoinPrepareOrdinary(p)
     if e!=nil||q==nil||stock==nil||!stock.matches(p,q)||verifyTypedIR(p)!=nil{t.Fatal("actual checked counted source goto restart",e)}
@@ -493,5 +498,6 @@ func main(){
     other.Targets=[]IRBlockID{outerEntry}
     reject("additional unproved initializer edge",falseBlock,other)
     const once="0:31|\"birch\"\n1:-8|\"maple\"\n"
-    typedIRNumericProductionParityExactStreams(t,"example.test/range-checked-post-exit-goto",source,once+once+once+once,"")
+    typedIRNumericProductionParityExactStreams(t,"example.test/range-checked-post-exit-goto/"+row.name,source,once+once+once+once+row.extra,"")
+    })}
 }
