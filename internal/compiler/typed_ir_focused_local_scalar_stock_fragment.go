@@ -50,7 +50,7 @@ func(c *typedIRFocusedLocalScalarStock) instruction(e irRustEmitter,i IRInstr)(s
             !reflect.DeepEqual(i,view)||!reflect.DeepEqual(e.fn.Blocks[key.block].Instrs[key.index],view){return fail("different exact checked affine view")}
         // The proof only authenticates its original safe source
         // bounds. The actual rendering is the ordinary slice view.
-        raw,handled,err:=e.memorySliceView(i)
+        raw,handled,err:=e.memoryInstruction(i)
         if err!=nil{return "",true,err}
         if !handled||raw==""{return fail("ordinary slice view did not render checked site")}
         c.rendered[key]=true;return raw,true,nil
