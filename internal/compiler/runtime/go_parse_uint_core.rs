@@ -133,3 +133,38 @@ pub(crate) fn parse_uint(
     }
     (number, None)
 }
+
+// Exact Go 1.26.3 internal/strconv.ParseInt for the pinned 64-bit
+// target. The unsigned delegate owns base/prefix/digit/underscore
+// validation and the first error. Only ErrRange reaches the signed
+// cutoff checks; preserve that ordering even for bitSize=1.
+pub(crate) fn parse_int(
+    original: &[u8],
+    base_arg: i64,
+    bit_size_arg: i64,
+) -> (i64, Option<ParseUintFault>) {
+    if original.is_empty() {
+        return (0, Some(ParseUintFault::Syntax));
+    }
+    let (negative, digits) = match original[0] {
+        b'+' => (false, &original[1..]),
+        b'-' => (true, &original[1..]),
+        _ => (false, original),
+    };
+    let (unsigned, fault) = parse_uint(digits, base_arg, bit_size_arg);
+    match fault {
+        Some(error) if error != ParseUintFault::Range => return (0, Some(error)),
+        _ => {}
+    }
+    // Reaching here proves width is either 0 or 1..=64.
+    let width = if bit_size_arg == 0 { 64 } else { bit_size_arg as u32 };
+    let cutoff = 1u64 << (width - 1);
+    if !negative && unsigned >= cutoff {
+        return ((cutoff - 1) as i64, Some(ParseUintFault::Range));
+    }
+    if negative && unsigned > cutoff {
+        return ((cutoff as i64).wrapping_neg(), Some(ParseUintFault::Range));
+    }
+    let number = unsigned as i64;
+    (if negative { number.wrapping_neg() } else { number }, None)
+}
