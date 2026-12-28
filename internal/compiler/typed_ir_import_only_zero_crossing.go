@@ -128,6 +128,7 @@ func typedIRImportOnlyKnownProviders(p *IRProgram,q *typedIRInterfacePlanner) ([
     if s.stringIndex!=nil{return nil,fmt.Errorf("actual strings.Index provider is outside dependency capsule scope")}
     // Global WaitGroup is ordinary worker ownership only. The new
     // registry field must be absent for every dependency capsule.
+    if s.atomics!=nil&&s.atomics.int32Plan!=nil{return nil,fmt.Errorf("actual direct int32 atomic provider is outside dependency capsule scope")}
     if s.waitGroup!=nil{return nil,fmt.Errorf("actual sync.WaitGroup provider is outside dependency capsule scope")}
     // Direct process termination belongs only to the ordinary command
     // provider; this fixed capsule cannot observe or authorize it.

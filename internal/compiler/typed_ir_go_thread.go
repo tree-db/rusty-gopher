@@ -149,7 +149,9 @@ func typedIRGoWorkerGraphWithSharedScalarArrays(p *IRProgram,root *IRFunction,va
 }
 
 func typedIRGoWorkerGraphWithWaitGroup(p *IRProgram,root *IRFunction,valueReceiver,closureRoot bool,bindings *typedIRInstanceBindings,shared *typedIRSharedPointerPlan,complexChannel bool,frozen *typedIRFrozenArrayPlan,scalarArrays *typedIRSharedScalarArrayPlan,waitGroup *typedIRWaitGroupProvider,schedulers ...*typedIRRuntimeTargetProvider)error{
-    if waitGroup!=nil&&(waitGroup.transaction.program!=p||!waitGroup.workers[root]||valueReceiver||closureRoot||shared!=nil||frozen!=nil||scalarArrays!=nil||complexChannel){return fmt.Errorf("different checked global WaitGroup worker ownership")}
+    if waitGroup!=nil&&(waitGroup.transaction.program!=p||!waitGroup.workers[root]||root==nil||(root.Receiver!=0)!=valueReceiver||closureRoot||shared!=nil||frozen!=nil||scalarArrays!=nil||complexChannel){return fmt.Errorf("different checked global WaitGroup worker ownership")}
+    var atomic32 *typedIRAtomicInt32Plan
+    if waitGroup!=nil&&waitGroup.transaction.atomics!=nil{atomic32=waitGroup.transaction.atomics.int32Plan}
     if scalarArrays!=nil&&(scalarArrays.program!=p||scalarArrays.worker!=root||shared!=nil||frozen!=nil||complexChannel||valueReceiver||closureRoot){return fmt.Errorf("different checked shared scalar array worker")}
     if frozen!=nil&&(frozen.program!=p||!frozen.worker(root)||valueReceiver||closureRoot||shared!=nil){return fmt.Errorf("different actual frozen-array worker authority")}
     if complexChannel&&(shared!=nil||valueReceiver||closureRoot){return fmt.Errorf("different or unsupported direct complex-channel worker authority")}
@@ -211,7 +213,7 @@ func typedIRGoWorkerGraphWithWaitGroup(p *IRProgram,root *IRFunction,valueReceiv
                     if frozen!=nil{
                         if !frozen.root(fn,id){return fmt.Errorf("go worker accesses an unproved frozen source global")};return nil
                     }
-                    if scalarArrays.workerRoot(fn,id)||waitGroup.workerRoot(fn,id){return nil}
+                    if scalarArrays.workerRoot(fn,id)||waitGroup.workerRoot(fn,id)||atomic32.workerRoot(fn,id){return nil}
                     if _,shared:=typedIRProveSharedChannelGlobal(p,id);!shared||complexChannel{return fmt.Errorf("go worker accesses shared source global storage")}
                 }
                 return nil
@@ -224,7 +226,7 @@ func typedIRGoWorkerGraphWithWaitGroup(p *IRProgram,root *IRFunction,valueReceiv
                 }
                 for index,i:=range block.Instrs{
                     if err:=checkSymbol(i.Symbol);err!=nil{return err}
-                    if waitGroup.ownsInstruction(fn,block.ID,index,i){continue}
+                    if waitGroup.ownsInstruction(fn,block.ID,index,i)||atomic32.ownsInstruction(fn,block.ID,index,i){continue}
                     switch i.Op{
                     case IRConst,IRDeclare,IRZero,IRLoad,IRStore,IRUnary,IRBinary,IRConvert,IRTuple,IRExtract,
                         IRAddress,IRSliceView,IRAppend,IRCopy,IRLen,IRCap,IRMake,IRNew,

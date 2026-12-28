@@ -127,7 +127,7 @@ func TestTypedIRCheckedGlobalWaitGroupSourceAndPhysical(t *testing.T){
         spawns+=bytes.Count(raw,[]byte("std::thread::spawn(move ||"))
     }
     if static!=1||addresses!=4||waiters!=1||done!=2||spawns!=2{t.Fatal("different exact checked WaitGroup Rust site roster",static,addresses,waiters,done,spawns)}
-    typedIRWaitGroupBlockingBodies(t,p.Compiler.files)
+    t.Run("blocking",func(t *testing.T){typedIRWaitGroupBlockingBodies(t,p.Compiler.files)})
     for _,row:=range []struct{name,old,replacement string}{
         {"count","group.Add(2)","group.Add(3)"},
         {"double-done","out<-n;group.Done()","out<-n;group.Done();group.Done()"},
@@ -217,8 +217,18 @@ fn main() {
     println!("wait entered with one outstanding; final Done released it");
 }
 `
-    rustup,err:=exec.LookPath("rustc")
-    if err!=nil{t.Fatal("required ordinary rustc",err)}
+    t.Setenv("RUSTUP_TOOLCHAIN","1.93.1")
+    need:=func(name string)string{
+        t.Helper()
+        path,err:=exec.LookPath(name)
+        if err!=nil{
+            if os.Getenv("CI")=="true"||os.Getenv("GITHUB_ACTIONS")=="true"{t.Fatalf("required pinned CI tool %s: %v",name,err)}
+            t.Skipf("optional local tool %s unavailable: %v",name,err)
+        }
+        abs,err:=filepath.Abs(path);if err!=nil{t.Fatal(err)}
+        return abs
+    }
+    rustup:=need("rustup")
     run:=func(label,cwd string,env []string,bin string,args ...string)([]byte,[]byte){
         t.Helper()
         ctx,cancel:=context.WithTimeout(context.Background(),60*time.Second);defer cancel()
@@ -228,14 +238,26 @@ fn main() {
         return stdout.Bytes(),stderr.Bytes()
     }
     work:=t.TempDir()
-    sysroot,_:=run("resolve selected Rust compiler",work,os.Environ(),rustup,"--print","sysroot")
-    rustc,err:=filepath.EvalSymlinks(filepath.Join(strings.TrimSpace(string(sysroot)),"bin","rustc"))
+    // Same installed-toolchain prerequisite and explicit pinned lookup
+    // as the sibling production parity harness. A different local
+    // default is not a reason to fail or skip an installed pinned tool.
+    installed,_:=run("list installed Rust toolchains",work,os.Environ(),rustup,"toolchain","list")
+    pinned:=false
+    for _,line:=range strings.Split(string(installed),"\n"){
+        fields:=strings.Fields(line)
+        if len(fields)!=0&&fields[0]=="1.93.1-x86_64-unknown-linux-gnu"{pinned=true}
+    }
+    if !pinned{
+        if os.Getenv("CI")=="true"||os.Getenv("GITHUB_ACTIONS")=="true"{t.Fatal("required pinned Rust 1.93.1 Linux/amd64 toolchain is absent")}
+        t.Skip("optional local pinned Rust 1.93.1 Linux/amd64 toolchain is absent")
+    }
+    selected,_:=run("resolve pinned Rust compiler",work,os.Environ(),rustup,"which","rustc")
+    rustc,err:=filepath.EvalSymlinks(strings.TrimSpace(string(selected)))
     if err!=nil||!filepath.IsAbs(rustc){t.Fatal("missing selected Rust compiler",err)}
     tools,home,empty:=filepath.Join(work,"tools"),filepath.Join(work,"home"),filepath.Join(work,"empty")
     for _,dir:=range []string{tools,home,empty}{if err=os.Mkdir(dir,0700);err!=nil{t.Fatal(err)}}
     for _,name:=range []string{"cc","gcc","ld","as","ar"}{
-        path,err:=exec.LookPath(name);if err!=nil{t.Fatal(err)}
-        path,err=filepath.EvalSymlinks(path);if err!=nil||!filepath.IsAbs(path){t.Fatal("missing selected linker tool",name,err)}
+        path,err:=filepath.EvalSymlinks(need(name));if err!=nil||!filepath.IsAbs(path){t.Fatal("missing selected linker tool",name,err)}
         if err=os.Symlink(path,filepath.Join(tools,name));err!=nil{t.Fatal(err)}
     }
     env:=[]string{"PATH="+tools,"HOME="+home,"LC_ALL=C"}
@@ -249,4 +271,42 @@ fn main() {
         stdout,stderr:=run("observed outstanding Done / final release",empty,[]string{"PATH=","HOME="+empty,"LC_ALL=C"},binary)
         if string(stdout)!="wait entered with one outstanding; final Done released it\n"||len(stderr)!=0{t.Fatalf("different synchronized actual-body observation %q %q",stdout,stderr)}
     }
+}
+
+ // The lifetime proof is independent of the atomic source profile:
+ // actual receiverless helper launches and a worker loop retain the
+ // original shared group, with each completing path crossing Done.
+func TestTypedIRGlobalWaitGroupHelperLifetimeSource(t *testing.T){
+    typedIRErrorsJoinRequireOrdinaryProfile(t,false)
+    const source=`package main
+import "sync"
+var group sync.WaitGroup
+func worker(out chan int,n int){for n<3{n++};out<-n;group.Done()}
+func dispatch(out chan int,n int){if n<0{n++};go worker(out,n)}
+func main(){out:=make(chan int,1);group.Add(1);dispatch(out,1);group.Wait();println(<-out)}
+`
+    p:=readableStraightActualSource(t,source)
+    q,stock,err:=typedIRErrorsJoinPrepareOrdinary(p)
+    if err!=nil||q==nil||stock==nil||!stock.matches(p,q)||verifyTypedIR(p)!=nil{t.Fatal("actual helper lifecycle source",err)}
+    plan:=stock.waitGroup
+    if plan==nil||len(plan.workers)!=1||len(plan.spawns)!=1||plan.revalidate(stock)!=nil{t.Fatal("different actual WaitGroup helper lifetime")}
+    tested:=0
+    checkFrame:=func(f *IRFunction){
+        for _,block:=range f.Blocks[1:]{
+            if block.Term.Kind!=IRBranch{continue}
+            prior:=f.Blocks[block.ID].Term
+            copied:=prior;copied.Kind=IRReturn;copied.Targets=nil;copied.Inputs=nil;copied.UseResultSlots=false
+            f.Blocks[block.ID].Term=copied
+            ordinary:=verifyTypedIR(p);refusal:=plan.revalidate(stock);f.Blocks[block.ID].Term=prior
+            if ordinary!=nil||refusal==nil||verifyTypedIR(p)!=nil||plan.revalidate(stock)!=nil{
+                t.Fatal("copied ordinary-valid early completion bypass not refused/restored",ordinary,refusal)
+            }
+            tested++;return
+        }
+        t.Fatal("actual CFG lacks branch for completion bypass")
+    }
+    for worker:=range plan.workers{checkFrame(worker)}
+    for site:=range plan.spawns{if site.owner==plan.entry{t.Fatal("helper launch absent")};checkFrame(site.owner)}
+    if tested!=2{t.Fatal("different copied helper/Done lifetime census",tested)}
+    if err=emitTypedIR(p,q);err!=nil{t.Fatal("actual checked helper lifecycle source emission",err)}
 }
