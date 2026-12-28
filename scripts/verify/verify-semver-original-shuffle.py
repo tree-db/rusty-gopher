@@ -12,6 +12,9 @@ import shutil
 import sys
 import tempfile
 
+# This read-only token is never inherited by a compiler, Git, or original workload.
+PR_CUSTODY_TOKEN = os.environ.pop("RG_PR_CUSTODY_TOKEN", None)
+
 if sys.flags.optimize:
     raise SystemExit("SemVer qualification requires assertions")
 
@@ -100,14 +103,22 @@ def checkout(repo, env):
     commit, tree = git(repo, env, "show", "-s", "--format=%H%n%T", "HEAD").decode("ascii").splitlines()
     raw = git(repo, env, "cat-file", "commit", commit).split(b"\n\n", 1)[0]
     parents = re.findall(rb"(?m)^parent ([0-9a-f]{40})$", raw)
+    custody = None
     if os.environ.get("GITHUB_ACTIONS") == "true":
         assert commit == os.environ["GITHUB_SHA"]
         if os.environ["GITHUB_EVENT_NAME"] == "pull_request":
             event = json.loads(Path(os.environ["GITHUB_EVENT_PATH"]).read_bytes())
             pr = event["pull_request"]
             assert pr["head"]["repo"]["full_name"] == os.environ["GITHUB_REPOSITORY"]
-            assert parents == [pr[k]["sha"].encode() for k in ("base", "head")]
-    return commit, tree, [p.decode() for p in parents]
+            expected = [pr[k]["sha"].encode() for k in ("base", "head")]
+            if parents != expected:
+                helper = runpy.run_path(str(repo / "tooling/ci/verify_pr_checkout.py"))
+                custody = helper["verify_stale_checkout"](
+                    repo, env, pr["base"]["sha"], pr["head"]["sha"], pr["head"]["ref"], PR_CUSTODY_TOKEN)
+                assert custody["actual_commit"] == commit and custody["actual_tree"] == tree
+                expected = [custody["effective_base"].encode(), custody["event_head"].encode()]
+            assert parents == expected
+    return commit, tree, [p.decode() for p in parents], custody
 
 
 def committed(repo, env, pathname, *, blob=None, digest):
@@ -328,15 +339,18 @@ def main():
                             GOPROXY="off", GOSUMDB="off", GOTELEMETRY="off", GOMAXPROCS="2", LC_ALL="C")
     for k in ("GODEBUG", "GOCOMPILEDEBUG", "GOCACHEPROG", "GOROOT"):
         env.pop(k, None)
-    commit, tree, parents = checkout(repo, env)
+    commit, tree, parents, custody = checkout(repo, env)
     build = run(["go", "version", "-m", compiler], repo, env, proof=evidence / "compiler-build-info")[1]
     assert build.splitlines()[0].endswith(b": go1.26.3")
     assert b"\tbuild\tvcs.revision=" + commit.encode() + b"\n" in build and b"\tbuild\tvcs.modified=false\n" in build
-    record(evidence, "provenance.json", {"checkout": commit, "tree": tree, "parents": parents,
+    provenance = {"checkout": commit, "tree": tree, "parents": parents,
            "compiler_sha256": sha(compiler.read_bytes()), "profile": PROFILE, "donor_commit": GO_COMMIT,
            "run_id": os.environ.get("GITHUB_RUN_ID"), "run_attempt": os.environ.get("GITHUB_RUN_ATTEMPT"),
            "donor_tree": GO_TREE, "authored_witness_sha256": WIT_SHA, "original_files": PINS,
-           "original_unit_roots": sorted(ROOTS), "excluded_benchmark": BENCH, "fixed_cohort_credit": False})
+           "original_unit_roots": sorted(ROOTS), "excluded_benchmark": BENCH, "fixed_cohort_credit": False}
+    if custody is not None:
+        provenance["pr_checkout_custody"] = custody
+    record(evidence, "provenance.json", provenance)
     assert run(["go", "version"], repo, env, proof=evidence / "go-version")[1].strip() == b"go version go1.26.3 linux/amd64"
     sysroot = Path(os.fsdecode(run(["rustc", "--print", "sysroot"], repo, env)[1].strip())) / "bin"
     rustc = sysroot / "rustc"
