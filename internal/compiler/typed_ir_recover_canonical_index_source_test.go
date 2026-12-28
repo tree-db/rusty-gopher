@@ -2,6 +2,7 @@ package compiler
 
 import(
  "strings"
+ "go/types"
  "testing"
 )
 
@@ -84,5 +85,70 @@ func main(){normal();crash();println(strings.Index("a\xffb","\xffb"))}
  if !vs.stringIndex.owns(variable.Packages[1].Source.Type,vs.stringIndex.origin.Pkg())||
     prepareTypedIRRecover(variable,vq)!=nil{
   t.Fatal("checked package-variable initialization acquired imported recovery authority")
+ }
+}
+
+ // Separate canonical Cut ordinary source must not become part of the
+ // existing Index-only recovery contract, regardless of used results.
+func TestTypedIRRecoverCanonicalIndexRejectsCut(t *testing.T){
+ const prefix=`package main
+import "strings"
+func observe(){println(recover()!=nil)}
+func crash(){defer observe();panic("stop")}
+func main(){crash();println(strings.Index("a:b",":"))
+`
+ for _,row:=range []struct{name,cut,index string; results int}{
+  {"discarded",`strings.Cut("x:y",":")`,`strings.Index("x:y",":")`,0},
+  {"live",`a,b,ok:=strings.Cut("x:y",":");println(a,b,ok)`,`println(strings.Index("x:y",":"))`,3},
+ }{
+  t.Run(row.name,func(t *testing.T){
+   // Actual independently valid ordinary mixed-source provider first.
+   p:=typedIRStringIndexTestProgram(t,prefix+row.cut+"}\n")
+   q,stock,err:=typedIRErrorsJoinPrepareOrdinary(p)
+   if err!=nil||q==nil||stock==nil||stock.stringIndex==nil{
+    t.Fatal("missing actual ordinary canonical Index/Cut source",err)
+   }
+   provider:=stock.stringIndex
+   if !provider.sealed||!provider.indexActive||provider.cut==nil||len(provider.sites)!=2{
+    t.Fatal("different actual mixed ordinary source roster")
+   }
+   cuts:=0
+   for _,site:=range provider.sites{
+    if site.origin==provider.cut{
+     cuts++
+     if len(site.instruction.Results)!=row.results{t.Fatal("different actual Cut result arity",len(site.instruction.Results))}
+    }
+   }
+   if cuts!=1{t.Fatal("missing independently checked Cut site")}
+   if sites,ok:=typedIRRecoverIndexSitesWithInit(p,q,nil);ok||sites!=nil||prepareTypedIRRecover(p,q)!=nil{
+    t.Fatal("canonical Cut acquired Index-only recovery authority")
+   }
+
+   // A real same-arity Index source still prepares recovery. A copied
+   // site origin cannot substitute canonical Cut, even if all values
+   // are ignored. The ordinary physical graph remains verifier-valid.
+   original:=typedIRStringIndexTestProgram(t,prefix+row.index+"}\n")
+   iq,is,e:=typedIRErrorsJoinPrepareOrdinary(original)
+   if e!=nil||iq==nil||is==nil||is.stringIndex==nil||prepareTypedIRRecover(original,iq)==nil{
+    t.Fatal("different actual adjacent canonical Index recovery source",e)
+   }
+   ip:=is.stringIndex
+   canonicalCut,_:=ip.origin.Pkg().Scope().Lookup("Cut").(*types.Func)
+   if !typedIRStringCutSignature(canonicalCut)||len(ip.sites)!=2{t.Fatal("missing actual canonical adjacent source objects")}
+   var copied *typedIRCheckedExternalFunctionSite
+   for _,site:=range ip.sites{
+    if site.origin==ip.origin&&len(site.instruction.Results)==min(row.results,1){
+     copied=site
+    }
+   }
+   if copied==nil{t.Fatal("missing actual Index same-use result site")}
+   copied.origin=canonicalCut
+   ordinary:=verifyTypedIR(original)
+   roster,accepted:=typedIRRecoverIndexSitesWithInit(original,iq,nil)
+   copied.origin=ip.origin
+   if ordinary!=nil||accepted||roster!=nil||verifyTypedIR(original)!=nil||prepareTypedIRRecover(original,iq)==nil{
+    t.Fatal("different canonical recovery operation custody",ordinary)
+   }
+  })
  }
 }
