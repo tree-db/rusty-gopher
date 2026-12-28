@@ -75,7 +75,7 @@ type typedIRFocusedRootCutFragmentReceipt struct{
     ErrorReadCuts []typedIRFocusedRootCutErrorReadABI `json:"error_read_cuts,omitempty"`
     NamedErrorResult *typedIRFocusedRootCutNamedErrorResult `json:"named_error_result,omitempty"`
     CallerState *typedIRFocusedRootCutCallerStateProof `json:"caller_state,omitempty"`
-    CallerRuntimeSources []typedIRFocusedClosureRuntimeSource `json:"caller_runtime_sources,omitempty"`
+    CallerRuntimeSources []typedIRFocusedRootObservationRuntimeSource `json:"caller_runtime_sources,omitempty"`
     Writes []typedIRFocusedRootCutWrite `json:"writes,omitempty"`
     RuntimeAssets []typedIRFocusedMethodFragmentAsset `json:"runtime_assets,omitempty"`
     ExplicitUnsupportedPanicEdges int `json:"explicit_unsupported_panic_edges"`
@@ -783,13 +783,13 @@ func typedIREmitFocusedRootCutFragment(l *typedIRLoader,entries map[string]*type
     if needed["go_memory"]{assets=append(assets,typedIRFocusedMethodFragmentAsset{Path:"go_memory.rs",SHA256:externalSHA([]byte(genericMemoryRuntime))})}
     if needed["go_callable"]{assets=append(assets,typedIRFocusedMethodFragmentAsset{Path:"go_callable.rs",SHA256:externalSHA(typedIRCallableRuntime())})}
     if needed["typed_ir_runtime"]{assets=append(assets,typedIRFocusedMethodFragmentAsset{Path:"typed_ir_runtime.rs",SHA256:externalSHA([]byte(typedIRRustRuntime))})}
-    var callerRuntime []typedIRFocusedClosureRuntimeSource
+    var callerRuntime []typedIRFocusedRootObservationRuntimeSource
     if callerState!=nil{
         if !needed["go_interface"]||!needed["go_memory"]||!needed["go_callable"]{return fail("missing canonical caller runtime")}
         formatter,e:=typedIRFmtRuntimeAssets(l.c);if e!=nil{return nil,e}
         runtime:=map[string][]byte{"go_memory.rs":[]byte(genericMemoryRuntime),"go_callable.rs":typedIRCallableRuntime(),"typed_ir_runtime.rs":[]byte(typedIRRustRuntime),"go_interface.rs":typedIRInterfaceRuntime,"go_interface_std.rs":typedIRInterfaceStdRuntime,"go_fmt_scalar.rs":formatter}
         for _,path:=range []string{"go_interface.rs","go_interface_std.rs","go_fmt_scalar.rs"}{assets=append(assets,typedIRFocusedMethodFragmentAsset{Path:path,SHA256:externalSHA(runtime[path])})}
-        for _,item:=range assets{data:=runtime[item.Path];if len(data)==0||len(data)>512<<10||externalSHA(data)!=item.SHA256{return fail("different actual caller runtime")};if e:=budget.spendReceipt(0,string(data));e!=nil{return nil,e};callerRuntime=append(callerRuntime,typedIRFocusedClosureRuntimeSource{Path:item.Path,SHA256:item.SHA256,Source:string(data)})}
+        for _,item:=range assets{data:=runtime[item.Path];if len(data)==0||len(data)>512<<10||externalSHA(data)!=item.SHA256{return fail("different actual caller runtime")};if e:=budget.spendReceipt(0,string(data));e!=nil{return nil,e};callerRuntime=append(callerRuntime,typedIRFocusedRootObservationRuntimeSource{Path:item.Path,SHA256:item.SHA256,Source:string(data)})}
     }
     if err=budget.spendReceipt(len(cuts)+len(records)+len(writes),raw,typesRust,trait.String());err!=nil{return nil,err}
     rendered.Schema="go2rust-focused-root-cut-rust-fragment/v1"
