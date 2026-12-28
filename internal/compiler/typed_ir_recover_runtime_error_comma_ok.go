@@ -51,7 +51,122 @@ type typedIRRecoverRuntimeErrorCommaOK struct{
  success,failure IRBlockID
  binding *ast.AssignStmt
  condition *ast.IfStmt
+ nilGuard *typedIRRecoverRuntimeErrorNilGuard
 }
+
+// An optional nil observation guard has its own original ordered
+// branch and exiting source-arm receipt. Merely proving that a
+// destination cannot reach the assertion would also admit a different
+// later exit. The original physical edge and complete represented
+// direct arm sequence are independent of the succeeding assertion
+// success guard.
+type typedIRRecoverRuntimeErrorNilGuard struct{
+ condition *ast.IfStmt
+ exiting,continuing *ast.BlockStmt
+ returned *ast.ReturnStmt
+ branch,exit,continuation typedIRRecoverSite
+ nilEdge,nonNilEdge,join IRBlockID
+ term,exitTerm,continuationTerm IRTerminator
+ effectRows []IRInstr
+}
+
+func typedIRRecoverRuntimeErrorNilGuardSource(p *IRProgram,f *IRFunction,guard *ast.IfStmt,assertBinding *ast.AssignStmt,
+ test,assertLoad typedIRRecoverSite,term IRTerminator,kind token.Token)(*typedIRRecoverRuntimeErrorNilGuard,bool){
+ bad:=func()(*typedIRRecoverRuntimeErrorNilGuard,bool){return nil,false}
+ if p==nil||f==nil||guard==nil||guard.Body==nil||assertBinding==nil||f.Body==nil||
+    test.owner!=f||assertLoad.owner!=f||len(term.Targets)!=2||term.Kind!=IRBranch||
+    term.Span!=p.SpanNode(guard)||kind!=token.EQL&&kind!=token.NEQ{return bad()}
+ get:=func(id IRBlockID)(IRBlock,bool){
+  if id==0||int(id)>=len(f.Blocks)||f.Blocks[id].ID!=id{return IRBlock{},false}
+  return f.Blocks[id],true
+ }
+ onlyIncoming:=func(id,from IRBlockID)bool{
+  n:=0
+  for _,b:=range f.Blocks[1:]{for _,to:=range b.Term.Targets{
+   if to==id{if b.ID!=from{return false};n++}
+  }}
+  return n==1
+ }
+ copyTerm:=func(x IRTerminator)IRTerminator{
+  x.Inputs=append([]IRValueID(nil),x.Inputs...)
+  x.Targets=append([]IRBlockID(nil),x.Targets...)
+  return x
+ }
+ yes,no:=term.Targets[0],term.Targets[1]
+ var alternative *ast.BlockStmt
+ if guard.Else!=nil{
+  var ok bool
+  alternative,ok=guard.Else.(*ast.BlockStmt)
+  if !ok{return bad()}
+ }
+ exiting,continuing:=guard.Body,alternative
+ nilEdge,nonnull:=yes,no
+ if kind==token.NEQ{exiting,continuing=alternative,guard.Body;nilEdge,nonnull=no,yes}
+ if exiting==nil||len(exiting.List)==0||nilEdge==nonnull||!onlyIncoming(nilEdge,test.block)||!onlyIncoming(nonnull,test.block){return bad()}
+ exit,ok:=get(nilEdge);next,yesOK:=get(nonnull)
+ if !ok||!yesOK{return bad()}
+ returned,ok:=exiting.List[len(exiting.List)-1].(*ast.ReturnStmt)
+ if !ok||len(returned.Results)!=0||exit.Term.Kind!=IRReturn||exit.Term.UseResultSlots||
+    len(exit.Term.Inputs)!=0||len(exit.Term.Targets)!=0||exit.Term.Span!=p.SpanNode(returned){return bad()}
+ // The represented nil arm is a direct ordered sequence of ordinary
+ // source calls followed by its exact return. The first profile does
+ // not infer paths through another nested conditional or indirect
+ // exit. Every physical row must belong to one original statement,
+ // whose actual terminal call is independently source-joined. The
+ // enclosing recovery planner still checks all ordinary operations.
+ at:=0
+ for _,statement:=range exiting.List[:len(exiting.List)-1]{
+  if _,empty:=statement.(*ast.EmptyStmt);empty{continue}
+  stmt,ok:=statement.(*ast.ExprStmt)
+  if !ok{return bad()}
+  call,ok:=ast.Unparen(stmt.X).(*ast.CallExpr)
+  if !ok{return bad()}
+  span:=p.SpanNode(call);begin:=at
+  if span.File==0||span.End<=span.Start{return bad()}
+  for at<len(exit.Instrs){
+   row:=exit.Instrs[at]
+   if row.Span.File!=span.File||row.Span.Start<span.Start||row.Span.End>span.End||row.Span.End<=row.Span.Start{break}
+   at++
+  }
+  if at==begin{return bad()}
+  last:=exit.Instrs[at-1]
+  if last.Op!=IRCall||last.Span!=span||typedIRRecoverSourceCall(p,f,last,false)!=call||len(last.Results)!=0{return bad()}
+ }
+ if at!=len(exit.Instrs){return bad()}
+ // When the other source arm is empty, its exact ordinary lowerer
+ // jump must enter the original following assertion statement, not
+ // another exit or an arbitrary later producer. An explicit other
+ // block has the same independent first source assertion anchor.
+ join:=nonnull
+ if continuing==nil{
+  if len(next.Instrs)!=0||next.Term.Kind!=IRJump||next.Term.UseResultSlots||len(next.Term.Inputs)!=0||
+     len(next.Term.Targets)!=1||next.Term.Span!=p.SpanNode(guard){return bad()}
+  count:=0
+  ast.Inspect(f.Body,func(n ast.Node)bool{
+   if _,nested:=n.(*ast.FuncLit);nested{return false}
+   if b,ok:=n.(*ast.BlockStmt);ok{
+    for j,stmt:=range b.List{if stmt==guard&&j+1<len(b.List)&&b.List[j+1]==assertBinding{count++}}
+   }
+   return true
+  })
+  if count!=1{return bad()}
+  join=next.Term.Targets[0]
+  if join==nilEdge||join==nonnull||!onlyIncoming(join,nonnull){return bad()}
+ }else if len(continuing.List)==0||continuing.List[0]!=assertBinding{return bad()}
+ if assertLoad.block!=join||assertLoad.index!=0{return bad()}
+ body,ok:=get(join)
+ if !ok||len(body.Instrs)==0{return bad()}
+ // Retain private copies, not mutable slice aliases into the live
+ // frame. Current marker validation reconstructs and rejoins all of
+ // this exact receipt as well as the existing full projection.
+ rows:=make([]IRInstr,len(exit.Instrs))
+ for j,row:=range exit.Instrs{rows[j]=typedIRRecoverCopiedInstruction(row)}
+ return &typedIRRecoverRuntimeErrorNilGuard{condition:guard,exiting:exiting,continuing:continuing,returned:returned,
+   branch:test,exit:typedIRRecoverSite{f,nilEdge,-1},continuation:typedIRRecoverSite{f,join,0},
+   nilEdge:nilEdge,nonNilEdge:nonnull,join:join,term:copyTerm(term),exitTerm:copyTerm(exit.Term),
+   continuationTerm:copyTerm(next.Term),effectRows:rows},true
+}
+
 
 func(x *typedIRRecoverErrorProjection) runtimeErrorLocal(id IRSymbolID,t types.Type)bool{
  return x!=nil&&x.comma!=nil&&x.comma.errorSlot==id&&t==x.comma.typ
@@ -345,6 +460,7 @@ func typedIRRecoverRuntimeErrorCommaOKCandidate(p *IRProgram,q *typedIRInterface
  stage="exact optional checked observation nil use"
  knownObservation:=map[IRValueID]bool{r.Results[0]:true,a.Inputs[0]:true}
  var nilLoad,nilTest typedIRRecoverSite
+ var nilReceipt *typedIRRecoverRuntimeErrorNilGuard
  if nilGuard!=nil{
   nilTest=nils[0];i,_:=opAt(nilTest)
   if len(i.Inputs)!=1||len(i.Results)!=1||i.Token!=token.EQL&&i.Token!=token.NEQ{return fail()}
@@ -359,6 +475,8 @@ func typedIRRecoverRuntimeErrorCommaOKCandidate(p *IRProgram,q *typedIRInterface
      term.Span!=p.SpanNode(nilGuard){return fail()}
   nilEdge,nonnull:=term.Targets[0],term.Targets[1]
   if i.Token==token.NEQ{nilEdge,nonnull=nonnull,nilEdge}
+  nilReceipt,ok=typedIRRecoverRuntimeErrorNilGuardSource(p,f,nilGuard,assertBinding,nilTest,assertLoad,term,i.Token)
+  if !ok||nilReceipt==nil||nilReceipt.nilEdge!=nilEdge||nilReceipt.nonNilEdge!=nonnull{return fail()}
   // If the optional original nil guard is present in this first
   // profile, it is an independently exiting guard. Without such a
   // guard the comma-ok observation itself handles absent recovery.
@@ -406,7 +524,7 @@ func typedIRRecoverRuntimeErrorCommaOKCandidate(p *IRProgram,q *typedIRInterface
   if t==nil||typedIRRecoveryObservationType(t)&&!knownObservation[v.ID]||t==rt&&(!knownError[v.ID]||!provider.runtimeErrorTypeMetadata(v.Type))||same(t,errType){return fail()}
  }
  comma:=&typedIRRecoverRuntimeErrorCommaOK{typ:rt,errorSlot:value.id,okSlot:flag.id,receiver:eLoad.Results[0],ok:a.Results[1],
-    errorValues:knownError,guard:guardSite,success:success,failure:failure,binding:assertBinding,condition:guard}
+    errorValues:knownError,guard:guardSite,success:success,failure:failure,binding:assertBinding,condition:guard,nilGuard:nilReceipt}
  return &typedIRRecoverErrorProjection{owner:f,recovery:recovery,declaration:observe.decl,store:observe.store,
     nilLoad:nilLoad,nilTest:nilTest,assertLoad:assertLoad,assertion:assertion,errorCall:errorCall,
     assertionOp:typedIRRecoverCopiedInstruction(a),errorCallOp:typedIRRecoverCopiedInstruction(c),slot:observe.id,
