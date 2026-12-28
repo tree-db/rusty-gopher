@@ -1,0 +1,66 @@
+name: Extract exact first generated lower Node and metadata public source evidence
+on:
+  pull_request:
+    paths:
+      - 'scripts/verify/extract-original-lower-durable-source.py'
+      - '.github/workflows/treedb-original-lower-durable-source.yml'
+permissions:
+  contents: read
+  actions: read
+jobs:
+  public_source:
+    name: Exact linked lower and metadata source ABI plus compact provenance only
+    if: ${{ github.head_ref == 'coverage/m-original-lower-durable-source' && github.base_ref == 'frozen/m-original-lower-durable-source-1ad26b85' && github.event.pull_request.head.repo.full_name == github.repository }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          persist-credentials: false
+          fetch-depth: 2
+      - name: Authenticate exact frozen source-only extraction candidate
+        shell: bash
+        env:
+          EVENT_HEAD: ${{ github.event.pull_request.head.sha }}
+          EVENT_BASE: ${{ github.event.pull_request.base.sha }}
+        run: |
+          set -euo pipefail
+          test "$EVENT_BASE" = 1ad26b859737c90b58f2a090293f5f10331e87cb
+          test "$(git --no-replace-objects rev-parse HEAD)" = "$GITHUB_SHA"
+          test "$(git --no-replace-objects rev-parse HEAD^1)" = "$EVENT_BASE"
+          test "$(git --no-replace-objects rev-parse HEAD^2)" = "$EVENT_HEAD"
+          test "$(git --no-replace-objects rev-parse "$EVENT_BASE^{tree}")" = 6a3122dbad9e9ec1cb6f9dce563abd2c9bac643e
+          test "$(git --no-replace-objects rev-parse 'HEAD^{tree}')" = "$(git --no-replace-objects rev-parse "$EVENT_HEAD^{tree}")"
+          expected="$(printf '%s\n' 'scripts/verify/extract-original-lower-durable-source.py' '.github/workflows/treedb-original-lower-durable-source.yml' | LC_ALL=C sort)"
+          test "$(git diff --name-only --no-renames "$EVENT_BASE" "$EVENT_HEAD" | LC_ALL=C sort)" = "$expected"
+          test -z "$(git status --porcelain --untracked-files=all)"
+          printf '%s\n' "$expected" | while IFS= read -r path; do
+            test "$(git hash-object -- "$path")" = "$(git --no-replace-objects rev-parse "$EVENT_HEAD:$path")"
+          done
+      - name: Authenticate actual linked lower source and two original emitted source archives
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          acquire() {
+            local id="$1" bytes="$2" hash="$3" archive="$4"
+            test ! -e "$archive"
+            curl --fail --location --silent --show-error --max-time 120 --max-redirs 4 --max-filesize "$bytes" --proto '=https' --proto-redir '=https' \
+              -H "Authorization: Bearer $GH_TOKEN" \
+              "https://api.github.com/repos/tree-db/rusty-gopher/actions/artifacts/$id/zip" -o "$archive"
+            test "$(wc -c < "$archive")" = "$bytes"
+            printf '%s  %s\n' "$hash" "$archive" | sha256sum --check --strict
+          }
+          acquire 18022541667 152614 20393c4cbd369c1130bedcd677a3ceaf3d70c773cd6daf64e9b70eca711e6fc8 "$RUNNER_TEMP/actual-lower-runtime.zip"
+          acquire 18015171318 311328 0757558e5926af50dcb5b1bf2bc6623f4e76ea3ee2055483d94d865980f9f6f8 "$RUNNER_TEMP/original-lower-source.zip"
+          acquire 18011524938 297801 e04cbdcf22ef2a7d37ced31a4e783633d8d583c05d8b3c32753da4fd9a6153f5 "$RUNNER_TEMP/original-meta-source.zip"
+      - name: Extract only six exact public generated and hand-cut source files with manifest
+        shell: bash
+        run: |
+          set -euo pipefail
+          python3 -IB scripts/verify/extract-original-lower-durable-source.py \
+            --actual "$RUNNER_TEMP/actual-lower-runtime.zip" --lower "$RUNNER_TEMP/original-lower-source.zip" \
+            --metadata "$RUNNER_TEMP/original-meta-source.zip" \
+            --adapter "$(realpath testdata/typed_ir/treedb_original_node_lower_retained_native_rust/rust_lower_adapter.template.rs)"
+          test -z "$(git status --porcelain --untracked-files=all)"
