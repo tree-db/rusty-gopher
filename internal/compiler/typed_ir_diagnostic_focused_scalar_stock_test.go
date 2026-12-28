@@ -110,9 +110,31 @@ import("bytes";"encoding/binary")
                 // Both endian calls must select the same verified outer
                 // edge, because the nearest compound guard depends on a
                 // scalar local and is outside the verified guard grammar.
-                guards:=map[IRBlockID]bool{}
-                for _,site:=range frag.Physical.Calls{if site.Width!=0{if site.GuardBranch==0||site.GuardTrue==0{t.Fatal("missing independently verified enclosing edge")};guards[site.GuardBranch]=true}}
-                if len(guards)!=1{t.Fatal("different shared enclosing guard proof")}
+                module:=header+row.source
+                const outerStartText="if len(a)>=2&&len(b)>=2{"
+                const outerEndText="\n    }\n    return bytes.Compare(a,b)"
+                outerStart:=strings.Index(module,outerStartText)
+                outerEndAt:=strings.Index(module,outerEndText)
+                if outerStart<0||outerEndAt<=outerStart||strings.Count(module,outerStartText)!=1||strings.Count(module,outerEndText)!=1{
+                    t.Fatal("missing exact original outer guard source extent")
+                }
+                outerEnd:=outerEndAt+len("\n    }")
+                var outer *typedIRArchiveLocalIRBranch
+                for index:=range ir.Branches{
+                    candidate:=&ir.Branches[index]
+                    if candidate.Span.Known&&candidate.Span.Start==outerStart&&candidate.Span.End==outerEnd{
+                        if outer!=nil{t.Fatal("duplicate exact outer source branch")};outer=candidate
+                    }
+                }
+                if outer==nil||outer.Block==0||len(outer.Targets)!=2||outer.Targets[0]==0||outer.Targets[0]==outer.Targets[1]{
+                    t.Fatal("missing exact physical outer branch and ordered successors")
+                }
+                endian:=0
+                for _,site:=range frag.Physical.Calls{if site.Width!=0{
+                    if site.GuardBranch!=outer.Block||site.GuardTrue!=outer.Targets[0]{t.Fatal("different actual independently proved enclosing outer true edge")}
+                    endian++
+                }}
+                if endian!=2{t.Fatal("different exact two guarded endian calls")}
                 typedIRNeutralScalarStockRuntime(t,work,header+row.source,frag)
             }
         })
