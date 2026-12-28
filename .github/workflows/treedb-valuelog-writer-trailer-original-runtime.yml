@@ -34,7 +34,7 @@ jobs:
           test "$(git rev-parse HEAD^2)" = "$EVENT_HEAD"
           test "$(git rev-parse HEAD^{tree})" = "$(git rev-parse "$EVENT_HEAD^{tree}")"
           test "$(git diff --name-only --no-renames HEAD^1 HEAD | LC_ALL=C sort)" = "$(printf '%s\n' '.github/workflows/treedb-valuelog-writer-trailer-original-runtime.yml' 'scripts/verify/qualify-treedb-valuelog-writer-trailer-original-runtime.py' | LC_ALL=C sort)"
-          test "$(git hash-object 'scripts/verify/qualify-treedb-valuelog-writer-trailer-original-runtime.py')" = 'dc6d1ec067a0cfdec411e20e3477094145d08df8'
+          test "$(git hash-object 'scripts/verify/qualify-treedb-valuelog-writer-trailer-original-runtime.py')" = 'c2de9c4d8d6ef97ff98d1db6da9da8fabb08425e'
           test "$(git hash-object 'docs/evidence/treedb-valuelog-summary-encoder-2026-12-28/closure.rs')" = '2f5e20091ef8d9e00fa871043c6d9e96d150b80e'
           test "$(git hash-object 'docs/evidence/treedb-valuelog-summary-encoder-2026-12-28/encoder-fragment.json')" = 'ea1d27d9c5707979c6fc2c74b3ce4596d4e91871'
           test "$(git hash-object 'docs/evidence/treedb-valuelog-summary-encoder-2026-12-28/go_callable.rs')" = 'eb70fa53d8757686ca6398009ed34cc52bdaedf8'

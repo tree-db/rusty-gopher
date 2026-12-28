@@ -152,6 +152,7 @@ def native(ns,stage,private,original,go,plan,expected,w,e):
     encoder=source(e["root"]);writer=source(root);record_size=source(w["cuts"][3]["declaration"])
     rec=source(w["records"][0]);raw=git(original,"show","HEAD:internal/valuelog/vptr_summary.go")
     vlog=git(original,"show","HEAD:internal/valuelog/valuelog.go")
+    record_start=w["records"][0]["go_start"];prefix=vlog[record_start-5:record_start];need(prefix==b"type ","different original Record declaration prefix")
     lines=[v.strip() for v in vlog.splitlines() if v.strip().startswith((b"HeaderSize =",b"MaxFrameK "))]
     need(lines==[b"HeaderSize = 4 + 1 + 1 + 2 + 8 + 4",b"MaxFrameK       = 255"],"different exact outer frame constants")
     outer_constants=b"\n".join(b"const "+line for line in lines)+b"\n"
@@ -166,7 +167,7 @@ def native(ns,stage,private,original,go,plan,expected,w,e):
     "internal/crc/crc.go":b"package crc\nimport \"hash/crc32\"\nfunc Checksum(p []byte)uint32{return crc32.ChecksumIEEE(p)}\n",
     "internal/template/template.go":b"package template\nfunc IsEncodedPayload(p []byte)bool{return len(p)>=4&&p[0]=='T'&&p[1]=='M'&&p[2]==1&&p[3]&1!=0}\n",
     "internal/limits/record.go":limit,
-    "internal/valuelog/roots.go":GO_WRITER.encode()+outer_constants+constants+rec+b"\n"+encoder+b"\n"+writer+b"\n"+record_size+b"\n",
+    "internal/valuelog/roots.go":GO_WRITER.encode()+outer_constants+constants+prefix+rec+b"\n"+encoder+b"\n"+writer+b"\n"+record_size+b"\n",
     }
     for n,b in files.items():p=src/n;p.parent.mkdir(parents=True,exist_ok=True);put(p,b)
     for n in ("home","gopath","gocache","gomodcache","tmp"):(private/n).mkdir()
