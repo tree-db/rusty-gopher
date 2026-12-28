@@ -66,6 +66,7 @@ type typedIRArchiveRootObservationIRReport struct{
     RootCallbackBroad *typedIRArchiveRootCallbackBroadReceipt `json:"root_callback_broad,omitempty"`
     ReadOnlyTuple *typedIRArchiveReadOnlyTupleReceipt `json:"read_only_tuple,omitempty"`
     ReadOnlyScalar *typedIRArchiveReadOnlyScalarReceipt `json:"read_only_scalar,omitempty"`
+    ReadOnlyLexical *typedIRArchiveReadOnlyLexicalReceipt `json:"read_only_lexical,omitempty"`
     TypeRows int `json:"type_rows"`
     Blocks int `json:"blocks"`
     Instructions int `json:"instructions"`
@@ -154,9 +155,10 @@ func(s *typedIRArchiveFocusRootObservationPlan) verifiedIR(p *IRProgram,b *typed
         if e=budget.spendReceipt(0,row.Name,display);e!=nil{return fail(e.Error())}
         out.FormalRows=append(out.FormalRows,typedIRArchiveLocalIRFormal{Index:j,Symbol:id,Name:row.Name,Type:display,Span:span})
     }
-    if out.MutableFormal==0&&s.readOnlyTuple==nil&&s.readOnlyScalar==nil{return fail("missing actual mutable formal symbol")}
+    if out.MutableFormal==0&&s.readOnlyTuple==nil&&s.readOnlyScalar==nil&&s.readOnlyLexical==nil{return fail("missing actual mutable formal symbol")}
     if out.MutableFormal!=0&&s.readOnlyTuple!=nil{return fail("read-only tuple unexpectedly has mutable formal authority")}
     if out.MutableFormal!=0&&s.readOnlyScalar!=nil{return fail("read-only scalar unexpectedly has mutable formal authority")}
+    if out.MutableFormal!=0&&s.readOnlyLexical!=nil{return fail("read-only lexical unexpectedly has mutable formal authority")}
     for _,g:=range s.globals{
         display,e:=budget.typeText(g.object.Type());if e!=nil{return fail(e.Error())}
         if e=budget.spendReceipt(0,g.object.Name(),g.kind,display,g.logical,g.hash);e!=nil{return fail(e.Error())}
@@ -301,6 +303,10 @@ func(s *typedIRArchiveFocusRootObservationPlan) verifiedIR(p *IRProgram,b *typed
         scalar,err:=typedIRArchiveVerifiedReadOnlyScalarIR(p,f,s.readOnlyScalar,s.root.owner.Info,points,scalarPlaces,scalarReads);if err!=nil{return fail(err.Error())}
         if err=budget.spendReceipt(len(scalar.LocalSymbols)+len(scalar.GuardBlocks)+len(scalar.ReturnBlocks));err!=nil{return fail(err.Error())}
         out.ReadOnlyScalar=scalar
+    }else if s.readOnlyLexical!=nil{
+        lexical,err:=typedIRArchiveVerifiedReadOnlyLexicalIR(p,f,s.readOnlyLexical,s.root.owner.Info,points);if err!=nil{return fail(err.Error())}
+        if err=budget.spendReceipt(len(lexical.LocalSymbols)+len(lexical.LogicalTemps)+len(lexical.GuardBlocks)+len(lexical.ShortCircuit)+len(lexical.StringIndexes)+len(lexical.StringViews)+len(lexical.ReturnBlocks));err!=nil{return fail(err.Error())}
+        out.ReadOnlyLexical=lexical
     }else if s.readOnlyTuple!=nil{
         tuple,err:=verifiedReadOnlyTupleIR(p,f,s.readOnlyTuple,out);if err!=nil{return fail(err.Error())}
         if err=budget.spendReceipt(len(tuple.InvalidValues)+len(tuple.ReturnedValues)+len(tuple.ResultSlots));err!=nil{return fail(err.Error())}
