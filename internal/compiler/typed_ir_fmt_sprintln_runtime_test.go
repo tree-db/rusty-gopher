@@ -259,3 +259,90 @@ func main(){v:=[]any{"x",1};println(fmt.Sprintln(v...))}
     if e==nil&&fq!=nil{e=emitTypedIR(fresh,fq)}
     if e==nil{t.Fatal("unproved adjacent Sprintln spread acquired direct authority")}
 }
+
+func TestTypedIRDirectSprintlnSourceDisjointEffectOrder(t *testing.T){
+    typedIRErrorsJoinRequireOrdinaryProfile(t,false)
+    const source=`package main
+import "fmt"
+func sample()int{println("inside");return 7}
+func main(){
+    x:=1
+    x=2
+    println(fmt.Sprintln(x))
+    println("before")
+    println(fmt.Sprintln(sample()))
+}
+`
+    p:=readableStraightActualSource(t,source)
+    q,stock,err:=typedIRErrorsJoinPrepareOrdinary(p)
+    if err!=nil||q==nil||stock==nil||!stock.matches(p,q)||verifyTypedIR(p)!=nil{t.Fatal("actual source-disjoint Sprintln preparation",err)}
+    f:=readableStraightActualFunction(t,p,"main")
+    var printSpan IRSpan
+    ast.Inspect(f.Body,func(n ast.Node)bool{
+        call,ok:=n.(*ast.CallExpr);if !ok||len(call.Args)!=1{return true}
+        name,ok:=ast.Unparen(call.Fun).(*ast.Ident);if !ok||name.Name!="println"{return true}
+        lit,ok:=ast.Unparen(call.Args[0]).(*ast.BasicLit)
+        if ok&&lit.Kind==token.STRING&&lit.Value=="\"before\""{printSpan=p.SpanNode(call)}
+        return true
+    })
+    if printSpan.File==0{t.Fatal("missing exact source println statement")}
+    var selected *IRBlock
+    var variableCall,nestedCall IRInstr
+    lastStore,loadRow,priorPrint,nestedRow:=-1,-1,-1,-1
+    for bi:=range f.Blocks[1:]{
+        block:=&f.Blocks[bi+1]
+        def:=func(id IRValueID)int{for j,op:=range block.Instrs{for _,v:=range op.Results{if v==id{return j}}};return -1}
+        for _,op:=range block.Instrs{
+            if op.Op!=IRCall{continue}
+            plan,e:=q.standardInterfaceCall(op.Symbol);if e!=nil{t.Fatal(e)}
+            if plan==nil||plan.kind!=typedIRStdSprintln{continue}
+            if len(op.Inputs)!=1{t.Fatal("different actual private source pack")}
+            pr:=def(op.Inputs[0]);if pr<0||len(block.Instrs[pr].Inputs)!=1{t.Fatal("different actual single source pack")}
+            br:=def(block.Instrs[pr].Inputs[0]);if br<0||len(block.Instrs[br].Inputs)!=1{t.Fatal("different actual source box")}
+            sr:=def(block.Instrs[br].Inputs[0]);if sr<0{t.Fatal("missing actual scalar source sample")}
+            if selected!=nil&&selected!=block{t.Fatal("different actual straight-line source block")}
+            selected=block
+            switch sample:=block.Instrs[sr];sample.Op{
+            case IRLoad:
+                if loadRow>=0||len(sample.Places)!=1{t.Fatal("different actual scalar variable sample")}
+                variableCall=op;loadRow=sr
+                slot:=f.Places[sample.Places[0]].Symbol
+                stores:=0
+                for k,other:=range block.Instrs[:sr]{
+                    if other.Op==IRStore&&len(other.Places)==1&&f.Places[other.Places[0]].Symbol==slot{lastStore=k;stores++}
+                }
+                if stores!=2{t.Fatal("different actual source variable write roster")}
+            case IRCall:
+                if nestedRow>=0||len(sample.Inputs)!=0||sample.Symbol==0||p.Symbols[sample.Symbol].Name!="sample"{t.Fatal("different actual nested source call")}
+                nestedCall=op;nestedRow=sr
+                for k,other:=range block.Instrs[:sr]{
+                    if other.Op==IRCall&&other.Symbol!=0&&p.Symbols[other.Symbol].Name=="println"&&len(other.Inputs)==1&&other.Span==printSpan{priorPrint=k}
+                }
+            default:t.Fatal("different actual scalar source producer",sample.Op)
+            }
+        }
+    }
+    if selected==nil||lastStore<0||loadRow<=lastStore||priorPrint<0||nestedRow<=priorPrint{t.Fatal("missing actual source-disjoint chronology rows")}
+    check:=func(call IRInstr)error{plan,e:=q.standardInterfaceCall(call.Symbol);if e!=nil{return e};return q.proveNativeFmtDomain(f,call,plan)}
+    if check(variableCall)!=nil||check(nestedCall)!=nil{t.Fatal("actual source-disjoint formatter proof refused")}
+    original:=append([]IRInstr(nil),selected.Instrs...)
+    refuse:=func(label string,rows []IRInstr,call IRInstr){
+        t.Helper();selected.Instrs=rows
+        ordinary,e:=verifyTypedIR(p),check(call)
+        selected.Instrs=original
+        if ordinary!=nil||e==nil||verifyTypedIR(p)!=nil||check(call)!=nil{t.Fatal(label,ordinary,e)}
+    }
+    // The second source Store can move past the exact checked Load
+    // without violating ordinary SSA. The receipt must still refuse.
+    moved:=append([]IRInstr(nil),original...)
+    copy(moved[lastStore:loadRow],moved[lastStore+1:loadRow+1]);moved[loadRow]=original[lastStore]
+    refuse("ordinary-valid copied source Store moved past its scalar Load",moved,variableCall)
+    // A zero-argument call can move before the previous independent
+    // println while preserving every argument and box use. This
+    // changes observable behavior yet stays within ordinary SSA.
+    moved=append([]IRInstr(nil),original...)
+    copy(moved[priorPrint+1:nestedRow+1],moved[priorPrint:nestedRow]);moved[priorPrint]=original[nestedRow]
+    refuse("ordinary-valid copied nested call moved before previous println",moved,nestedCall)
+    if err=emitTypedIR(p,q);err!=nil{t.Fatal("actual source-disjoint ordinary fmt emission",err)}
+    typedIRNumericProductionParityExactSourceFirst(t,"example.test/direct-sprintln-effect-order",func(*testing.T)string{return source},"","2\n\nbefore\ninside\n7\n\n")
+}

@@ -733,6 +733,44 @@ func(d *typedIRFmtDomain) directSprintlnPack(call IRInstr,source *ast.CallExpr)e
         return ok&&basic.Info()&(types.IsBoolean|types.IsInteger|types.IsFloat|types.IsComplex|types.IsString)!=0
     }
     commit:=func(row int)bool{if row<=lastSource{return false};lastSource=row;return true}
+    // Source-disjoint effects in one actual physical block preserve
+    // their original relative order. This is deliberately not a
+    // cross-block reaching-definition or general effect proof: the
+    // ordinary CFG/IR verifier remains responsible for those cases.
+    sourceEffects:=map[IRSpan]bool{}
+    if f.Body!=nil{ast.Inspect(f.Body,func(n ast.Node)bool{
+        if n==nil{return false}
+        if _,nested:=n.(*ast.FuncLit);nested{return false}
+        switch n.(type){
+        case *ast.CallExpr,*ast.AssignStmt,*ast.ValueSpec,*ast.IncDecStmt,*ast.DeferStmt,*ast.GoStmt:
+            span:=p.SpanNode(n)
+            if span.File==f.File&&span.End>span.Start{sourceEffects[span]=true}
+        }
+        return true
+    })}
+    sourceOrder:=func(at point,span IRSpan,selectEffect func(IRInstr)bool)bool{
+        if at.block==0||int(at.block)>=len(f.Blocks)||f.Blocks[at.block].ID!=at.block||
+            at.row<0||at.row>=len(f.Blocks[at.block].Instrs)||span.File!=f.File||span.End<=span.Start{return false}
+        for j,other:=range f.Blocks[at.block].Instrs{
+            if j==at.row||other.Span.File!=span.File||!sourceEffects[other.Span]||!selectEffect(other){continue}
+            if other.Span.End<=span.Start&&j>at.row||span.End<=other.Span.Start&&j<at.row{return false}
+        }
+        return true
+    }
+    scalarLoadOrder:=func(id IRValueID,op IRInstr)bool{
+        if len(op.Places)!=1||op.Places[0]==0||int(op.Places[0])>=len(f.Places){return false}
+        slot:=f.Places[op.Places[0]].Symbol
+        return slot!=0&&sourceOrder(defs[id],op.Span,func(other IRInstr)bool{
+            if other.Op!=IRStore||len(other.Places)!=1||other.Places[0]==0||int(other.Places[0])>=len(f.Places){return false}
+            target:=f.Places[other.Places[0]]
+            return target.Kind==IRPlaceSymbol&&target.Symbol==slot&&target.Parent==0&&target.Base==0&&target.Index==0&&len(target.Field)==0
+        })
+    }
+    nestedCallOrder:=func(at point,op IRInstr)bool{
+        return sourceOrder(at,op.Span,func(other IRInstr)bool{
+            return other.Op==IRCall||other.Op==IRStore||other.Op==IRDefer||other.Op==IRGo
+        })
+    }
     variableSource:=func(ident *ast.Ident,id IRValueID,op IRInstr)bool{
         variable,ok:=pkg.Info.Uses[ident].(*types.Var)
         if !ok||variable.Pkg()!=pkg.Type||op.Op!=IRLoad||len(op.Inputs)!=0||len(op.Places)!=1||op.Symbol!=0||
@@ -790,7 +828,7 @@ func(d *typedIRFmtDomain) directSprintlnPack(call IRInstr,source *ast.CallExpr)e
         if op.Span!=span||!types.Identical(tv.Type,physical){return false}
         switch x:=expr.(type){
         case *ast.Ident:
-            return variableSource(x,id,op)&&commit(at.row)
+            return variableSource(x,id,op)&&scalarLoadOrder(id,op)&&commit(at.row)
         case *ast.UnaryExpr:
             if x.Op==token.AND||x.Op==token.ARROW||!plainScalar(op,id,IRUnary,x.Op,1){return false}
             return proveScalar(x.X,op.Inputs[0],at,op,depth+1)&&commit(at.row)
@@ -839,7 +877,7 @@ func(d *typedIRFmtDomain) directSprintlnPack(call IRInstr,source *ast.CallExpr)e
                 if e!=nil||!types.Identical(actual,ref.Signature.Params().At(j).Type())||
                     !proveScalar(child,op.Inputs[j],at,op,depth+1){return false}
             }
-            return commit(at.row)
+            return nestedCallOrder(at,op)&&commit(at.row)
         }
         return false
     }
