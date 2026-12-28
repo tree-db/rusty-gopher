@@ -25,6 +25,17 @@ import("bytes";"encoding/binary")
     return bytes.Compare(a,b)
 }
 `
+    const nested=`func Probe(a,b []byte)int{
+    if len(a)>=2&&len(b)>=2{
+        ok:=len(a)==2
+        if len(a)>=2&&len(b)>=2&&ok{
+            x:=binary.LittleEndian.Uint16(a);y:=binary.LittleEndian.Uint16(b)
+            if x<y{return -1};if x>y{return 1};return 0
+        }
+    }
+    return bytes.Compare(a,b)
+}
+`
     const two=`func Probe(a,b []byte)int{
     if len(a)>=4&&len(b)>=8{
         x:=binary.BigEndian.Uint32(a);y:=binary.BigEndian.Uint64(b)
@@ -35,6 +46,8 @@ import("bytes";"encoding/binary")
 `
     for _,row:=range []struct{name,source string;pass bool;calls int;order string}{
         {"little-width2",one,true,3,"from_le_bytes"},
+        {"nested-width2",nested,true,3,"from_le_bytes"},
+        {"nested-no-verified-outer",strings.Replace(nested,"len(a)>=2&&len(b)>=2{","len(a)>=1&&len(b)>=1{",1),false,0,""},
         {"mixed-width4-8",two,true,3,"from_be_bytes"},
         {"insufficient-guard",strings.Replace(one,"len(a)==2","len(a)==1",1),false,0,""},
         {"missing-one-guard",strings.Replace(one,"len(a)==2&&len(b)==2","len(a)==2",1),false,0,""},
@@ -93,6 +106,15 @@ import("bytes";"encoding/binary")
                 frag.TypesRustSHA256!=externalSHA([]byte(frag.TypesRust))||len(frag.Params)!=2||len(frag.Results)!=1||
                 frag.Results[0].RustType!="i64"||strings.Count(frag.Rust,row.order)!=2||!strings.Contains(frag.Rust,"__rg_ord")||
                 len(frag.Physical.Calls)!=row.calls{t.Fatal("different actual mixed stock scalar source/ABI")}
+            if row.name=="nested-width2"{
+                // Both endian calls must select the same verified outer
+                // edge, because the nearest compound guard depends on a
+                // scalar local and is outside the verified guard grammar.
+                guards:=map[IRBlockID]bool{}
+                for _,site:=range frag.Physical.Calls{if site.Width!=0{if site.GuardBranch==0||site.GuardTrue==0{t.Fatal("missing independently verified enclosing edge")};guards[site.GuardBranch]=true}}
+                if len(guards)!=1{t.Fatal("different shared enclosing guard proof")}
+                typedIRNeutralScalarStockRuntime(t,work,header+row.source,frag)
+            }
         })
     }
 }
@@ -180,4 +202,69 @@ func main(){a:=[]byte{1,2};println(bytes.Compare(a,a),binary.LittleEndian.Uint16
         restored:=typedIRFocusedLocalFragmentProfile(env,rows)
         if _,e:=authenticateTypedIRBytesSource(restored);e!=nil{t.Fatal("restored exact selected metadata refused",name,e)}
     }
+}
+
+func typedIRNeutralScalarStockRuntime(t *testing.T,work,module string,frag *typedIRFocusedLocalScalarStockFragmentReceipt){
+    t.Helper()
+    if frag==nil||len(frag.Params)!=2||frag.Params[0].RustType!="crate::go_memory::Slice<u8>"||
+        frag.Params[1].RustType!=frag.Params[0].RustType||len(frag.Results)!=1||frag.Results[0].RustType!="i64"{
+        t.Fatal("different exact neutral scalar stock ABI")
+    }
+    q:=typedIRPrepareNeutralFragmentRuntime(t,work,"scalar-stock-runtime")
+    if q==nil{return}
+    // The first pair distinguishes little-endian ordering from bytes.Compare.
+    // The second pair is shorter than the width and takes the lexical fallback.
+    const native=`package main
+import("fmt";"example.test/base")
+func main(){
+ for _,r:=range []struct{label string;a,b []byte;want int}{
+  {"little",[]byte{1,0},[]byte{0,1},-1},
+  {"short",[]byte{1},[]byte{0,1},1},
+  {"equal",[]byte{3,2},[]byte{3,2},0},
+  {"local-guard-false",[]byte{1,0,9},[]byte{0,1},1},
+ }{got:=base.Probe(r.a,r.b);if got!=r.want{panic(r.label)};fmt.Printf("%s|%d\n",r.label,got)}
+}
+`
+    expected:="little|-1\nshort|1\nequal|0\nlocal-guard-false|1\n"
+    q.prepareNative(t,map[string][]byte{
+        "go.mod":[]byte("module example.test/base\n\ngo 1.26.3\n"),
+        "scalar.go":[]byte(module),"cmd/neutral/main.go":[]byte(native),
+    },nil,[]string{"little-endian-guard"},map[string]string{"little-endian-guard":expected})
+    const driver=`#![allow(non_snake_case,non_camel_case_types,unused_mut,unused_variables,unused_assignments,dead_code,unused_imports)]
+mod go_memory;
+mod go_memory_types;
+mod go_callable;
+@EXTRA@
+mod scalar;
+use go_memory::Slice;
+fn main(){
+ for (label,a,b,want) in [
+  ("little",vec![1u8,0],vec![0u8,1],-1i64),
+  ("short",vec![1u8],vec![0u8,1],1i64),
+  ("equal",vec![3u8,2],vec![3u8,2],0i64),
+  ("local-guard-false",vec![1u8,0,9],vec![0u8,1],1i64),
+ ] {
+  let got=scalar::@SYMBOL@(Slice::literal(a),Slice::literal(b));
+  assert_eq!(got,want);
+  println!("{}|{}",label,got);
+ }
+}
+`
+    files:=map[string][]byte{"scalar.rs":[]byte(frag.Rust),"go_memory_types.rs":[]byte(frag.TypesRust)}
+    expectedAssets:=map[string][]byte{"go_memory.rs":[]byte(genericMemoryRuntime),"go_callable.rs":typedIRCallableRuntime()}
+    extra:=""
+    if strings.Contains(frag.Rust,"crate::typed_ir_runtime::"){expectedAssets["typed_ir_runtime.rs"]=[]byte(typedIRRustRuntime);extra="mod typed_ir_runtime;"}
+    if len(frag.RuntimeAssets)!=len(expectedAssets)||len(frag.RuntimeSources)!=len(expectedAssets){t.Fatal("different exact neutral scalar runtime roster")}
+    for _,row:=range frag.RuntimeSources{
+        raw,ok:=expectedAssets[row.Path]
+        if !ok||files[row.Path]!=nil||string(raw)!=row.Source||externalSHA(raw)!=row.SHA256{t.Fatal("different actual neutral scalar runtime source")}
+        files[row.Path]=raw
+    }
+    seen:=map[string]bool{}
+    for _,row:=range frag.RuntimeAssets{
+        raw,ok:=expectedAssets[row.Path]
+        if !ok||seen[row.Path]||externalSHA(raw)!=row.SHA256{t.Fatal("different actual neutral scalar runtime pin")};seen[row.Path]=true
+    }
+    files["main.rs"]=[]byte(strings.NewReplacer("@EXTRA@",extra,"@SYMBOL@",frag.RustSymbol).Replace(driver))
+    q.runFragment(t,"little-endian-guard",files)
 }

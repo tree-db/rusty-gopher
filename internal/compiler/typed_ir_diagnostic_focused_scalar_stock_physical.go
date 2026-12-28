@@ -117,8 +117,14 @@ func(s *typedIRArchiveFocusScalarStockSource) checkedIR(p *IRProgram,b *typedIRI
                 !p.Symbols[place.Symbol].Global||!p.Symbols[place.Symbol].External||out.globals[place.ID]{return fail("different canonical checked endian storage")}
             checked,e=typedIREndianPlanSite(p,b,f,recv.op)
             if e!=nil||checked==nil||checked.global==nil||checked.global.variable!=source.variable{return fail("different canonical checked endian value")}
-            guard,yes,e:=typedIRScalarStockGuardPhysical(p,f,info,source.guard,block.ID,points)
-            if e!=nil{return nil,e};row.GuardBranch,row.GuardTrue=guard,yes
+            // A source lower bound is not itself a physical grant: select
+            // the nearest independently proved true edge, not merely
+            // the nearest syntactically eligible condition.
+            for _,candidate:=range source.guards{
+                guard,yes,err:=typedIRScalarStockGuardPhysical(p,f,info,candidate,block.ID,points)
+                if err==nil{row.GuardBranch,row.GuardTrue=guard,yes;break}
+            }
+            if row.GuardBranch==0||row.GuardTrue==0{return fail("different actual checked scalar stock width guard or true-edge dominance")}
             row.Symbol,row.Instance,row.ReceiverPlace,row.ReceiverValue,row.Callable=ref.op.Symbol,ref.op.Instance,place.ID,id,op.Callee
             out.globals[place.ID]=true
             out.endian[typedIRFocusedScalarStockSite{recv.block,recv.index}]=typedIRScalarStockCopyOpExact(recv.op)

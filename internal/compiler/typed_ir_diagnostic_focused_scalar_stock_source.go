@@ -17,7 +17,7 @@ type typedIRArchiveScalarStockCall struct {
     signature *types.Signature
     site [2]int
     width int
-    guard *ast.IfStmt // one exact enclosing true-edge lower bound for this formal
+    guards []*ast.IfStmt // nearest-first exact enclosing source lower bounds
 }
 type typedIRArchiveFocusScalarStockSource struct{
     root *typedIRArchiveFocusDecl
@@ -138,10 +138,10 @@ func typedIRArchiveFocusScalarStockSourceFor(l *typedIRLoader,root *typedIRArchi
             for node:=ast.Node(call);node!=nil;node=parents[node]{
                 if enclosing,ok:=parents[node].(*ast.IfStmt);ok&&enclosing.Body==node{
                     one:=map[*types.Var]int{};bounds(enclosing.Cond,one)
-                    if one[v]>=row.width{row.guard=enclosing;break}
+                    if one[v]>=row.width{row.guards=append(row.guards,enclosing)}
                 }
             }
-            if row.guard==nil{return false}
+            if len(row.guards)==0||len(row.guards)>32{return false}
             row.methodSelector,row.receiver,row.selection,row.variable=selector,receiver,sel,variable
             out.methodSelectors[selector]=true;out.methods[fn]=true;out.receivers[receiver.Sel]=variable
         case "bytes":
