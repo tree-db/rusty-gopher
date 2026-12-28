@@ -44,7 +44,10 @@ func typedIRRecoverUniqueMissingMethod(dynamic,asserted types.Type)(*types.Func,
 // uses ordinary package-scope interface literals, not aliases or
 // embedded/type-set method inheritance.
 func typedIRRecoverMissingMethodSignatureList(info *types.Info,fields *ast.FieldList,tuple *types.Tuple,variadic bool)bool{
- if info==nil||tuple==nil{return false}
+ // go/types represents a valid empty parameter/result tuple by
+ // nil *Tuple; Len is defined as zero. The exact original field
+ // list and checked tuple arity still have to match below.
+ if info==nil{return false}
  if fields==nil{return tuple.Len()==0&&!variadic}
  at:=0;seenVariadic:=false
  for j,field:=range fields.List{

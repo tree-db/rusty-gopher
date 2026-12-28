@@ -18,6 +18,7 @@ func typedIRRecoverMissingMethodSourceControls(t *testing.T){
 type Sample int
 func (Sample) Present(){}
 type Need interface{ Present(); Missing() }
+type WithArgument interface{ Present(); MissingArg(int) bool }
 type Multiple interface{ Missing(); Other() }
 type Wrong interface{ Present(int) }
 type Satisfied interface{ Present() }
@@ -38,9 +39,32 @@ func main(){}
  if !ok||missing==nil||missing.Name()!="Missing"||iface.NumMethods()!=2{
   t.Fatal("different actual checked unique absent method",missing)
  }
+ // The actual pinned checker represents both zero-parameter and
+ // zero-result signatures by nil *Tuple. This is checked source
+ // metadata, not an invented empty tuple.
+ for j:=0;j<iface.NumMethods();j++{
+  sig,ok:=iface.Method(j).Type().(*types.Signature)
+  if !ok||sig.Params()!=nil||sig.Results()!=nil||sig.Params().Len()!=0||sig.Results().Len()!=0{
+   t.Fatal("different actual pinned empty checked method tuple",iface.Method(j))
+  }
+ }
  decl,roots,ok:=typedIRRecoverMissingMethodSource(p,source,target,missing)
  if !ok||decl==nil||decl.Name.Name!="Need"||len(roots)!=1||
     !typedIRLoweredReceiverRootSnapshotsMatch(p,[]ast.Node{decl},roots){t.Fatal("different actual named interface source declaration")}
+ // A separate actual one-missing interface with nonempty checked
+ // parameter/result tuples must still rejoin their exact source
+ // types and arity, rather than inherit the empty tuple treatment.
+ targetWithArg:=named("WithArgument")
+ m,ok:=typedIRRecoverUniqueMissingMethod(dynamic,targetWithArg)
+ if !ok||m==nil||m.Name()!="MissingArg"{t.Fatal("different actual unique absent method with signature",m)}
+ sig,ok:=m.Type().(*types.Signature)
+ if !ok||sig.Params()==nil||sig.Results()==nil||sig.Params().Len()!=1||sig.Results().Len()!=1||
+    !types.Identical(sig.Params().At(0).Type(),types.Typ[types.Int])||!types.Identical(sig.Results().At(0).Type(),types.Typ[types.Bool]){
+  t.Fatal("different actual checked nonempty method tuple")
+ }
+ decl,roots,ok=typedIRRecoverMissingMethodSource(p,source,targetWithArg,m)
+ if !ok||decl==nil||decl.Name.Name!="WithArgument"||len(roots)!=1||
+    !typedIRLoweredReceiverRootSnapshotsMatch(p,[]ast.Node{decl},roots){t.Fatal("different actual nonempty interface method source declaration")}
  for _,name:=range []string{"Multiple","Wrong","Satisfied"}{
   if m,ok:=typedIRRecoverUniqueMissingMethod(dynamic,named(name));ok||m!=nil{
    t.Fatal("non-unique/wrong/satisfied method assertion obtained trap authority",name,m)
