@@ -74,6 +74,8 @@ type typedIRFocusedRootCutFragmentReceipt struct{
     Cuts []typedIRFocusedRootCutABI `json:"cuts,omitempty"`
     Writes []typedIRFocusedRootCutWrite `json:"writes,omitempty"`
     RuntimeAssets []typedIRFocusedMethodFragmentAsset `json:"runtime_assets,omitempty"`
+    SelectedMapErrorABI *typedIRFocusedRootMapErrorABI `json:"selected_map_error_abi,omitempty"`
+    SelectedMapRuntimeSources []typedIRFocusedClosureRuntimeSource `json:"selected_map_runtime_sources,omitempty"`
     ExplicitUnsupportedPanicEdges int `json:"explicit_unsupported_panic_edges"`
     ErrorNilnessOnly bool `json:"error_nilness_only"`
     FullRootControl bool `json:"full_root_control"`
@@ -97,6 +99,7 @@ type typedIRFocusedRootCutFragment struct{
     errorNilSites map[typedIRFocusedRootCutSite]bool
     errors map[IRTypeID]bool
     rendered map[typedIRFocusedRootCutSite]bool
+    selectedMap *typedIRFocusedRootMapRenderScope
 }
 
 func (r *typedIRFocusedRootCutFragment) matches(e irRustEmitter)bool{
@@ -112,9 +115,11 @@ func (r *typedIRFocusedRootCutFragment) instruction(e irRustEmitter,i IRInstr)(s
     site:=typedIRFocusedRootCutSite{e.block,e.instructionIndex}
     call,isCall:=r.cutCalls[site];method,isMethod:=r.methodRefs[site]
     panicEdge,isErrorNil:=r.panicSites[site],r.errorNilSites[site]
-    if !isCall&&!isMethod&&!panicEdge&&!isErrorNil{return "",false,nil}
+    isMapError:=r.selectedMap.isSite(site)
+    if !isCall&&!isMethod&&!panicEdge&&!isErrorNil&&!isMapError{return "",false,nil}
     if r.rendered[site]||!reflect.DeepEqual(i,r.original[site]){return "",true,fmt.Errorf("different actual sealed private root-cut instruction")}
     r.rendered[site]=true
+    if isMapError{raw,err:=r.selectedMap.instruction(e,site,i);return raw,true,err}
     if panicEdge{
         // This is an explicit unsupported exceptional edge. The valid
         // private in-leaf scope supplies no Go unwind or error identity.
@@ -274,6 +279,9 @@ func(q *typedIRFocusedRootCutTypeProjection) demand(id IRTypeID,whole bool)error
         // A source pointer retains an actual location for the private
         // projected value; no Go object layout or external pointer grant.
         return q.demand(shape.Elem,false)
+    case IRTypeMap:
+        if q.e.focusedRootCutFragment.selectedMap==nil{return fail()}
+        return q.e.focusedRootCutFragment.selectedMap.mapDemand(q,id,shape)
     case IRTypeSlice:
         return q.demand(shape.Elem,whole)
     case IRTypeArray:
@@ -401,11 +409,12 @@ func typedIREmitFocusedRootCutFragment(l *typedIRLoader,entries map[string]*type
     physical map[string]map[*ast.File]typedIRArchiveDiagnosticPhysicalFile,p *IRProgram,b *typedIRInstanceBindings,
     f *IRFunction,plan *typedIRArchiveFocusRootCutPlan,local *typedIRArchiveRootCutIRReport,budget *typedIRArchiveFocusBudget)(*typedIRFocusedRootCutFragmentReceipt,error){
     fail:=func(reason string)(*typedIRFocusedRootCutFragmentReceipt,error){return nil,fmt.Errorf("unproved private root-cut Rust fragment: %s",reason)}
+    mapMode:=plan!=nil&&plan.mapPlan!=nil
     if l==nil||p==nil||l.c!=p.Compiler||p.IntBits!=64||b==nil||b.Program!=p||f==nil||plan==nil||local==nil||budget==nil||
         !plan.matchesGraph(b.Graph,plan.root)||local.Status!="local_ir_checked"||local.Declaration==nil||*local.Declaration!=plan.root.row||
         local.StartupExpanded||local.EmissionAuthority||local.ProviderAuthority||len(p.Functions)!=1||p.Functions[0]!=f||
         p.Entry!=0||len(p.InitPackages)!=0||p.manualPlan!=nil||p.externalPlan!=nil||p.archiveSource!=nil||
-        p.StockProfile!=nil||len(p.StockPaths)!=0||f.Receiver==0||len(f.Results)!=0||len(f.Captures)!=0||len(f.CapturedCells)!=0||
+        p.StockProfile!=nil||len(p.StockPaths)!=0||f.Receiver==0||(!mapMode&&len(f.Results)!=0)||(mapMode&&len(f.Results)!=2)||len(f.Captures)!=0||len(f.CapturedCells)!=0||
         local.Instructions<=0||local.Blocks!=len(f.Blocks)-1||local.Places!=len(f.Places)-1||local.Values!=len(f.Values)-1{return fail("exact actual verified non-startup root")}
     if err:=verifyTypedIRFunction(p,f);err!=nil{return nil,err}
     writes,err:=typedIRFocusedRootCutWrites(p,f,plan,local);if err!=nil{return nil,err}
@@ -413,6 +422,9 @@ func typedIREmitFocusedRootCutFragment(l *typedIRLoader,entries map[string]*type
         methodRefs:map[typedIRFocusedRootCutSite]typedIRFocusedRootCutBinding{},original:map[typedIRFocusedRootCutSite]IRInstr{},
         panicSites:map[typedIRFocusedRootCutSite]bool{},errorNilSites:map[typedIRFocusedRootCutSite]bool{},errors:map[IRTypeID]bool{},
         rendered:map[typedIRFocusedRootCutSite]bool{}}
+    if mapMode{
+        r.selectedMap,err=typedIRNewFocusedRootMapRenderScope(p,b,f,plan,local,budget);if err!=nil{return nil,err}
+    }else if local.MapLookup!=nil{return fail("unproved selected map fragment profile")}
     e:=irRustEmitter{p:p,fn:f,focusedRootCutFragment:r}
     typ:=func(id IRTypeID)types.Type{if id==0||int(id)>=len(p.Types){return nil};return p.Types[id].Go}
     val:=func(id IRValueID)IRTypeID{if id==0||int(id)>=len(f.Values){return 0};return f.Values[id].Type}
@@ -469,6 +481,7 @@ func typedIREmitFocusedRootCutFragment(l *typedIRLoader,entries map[string]*type
         sig:=target.Type().(*types.Signature)
         cut:=typedIRFocusedRootCutABI{Declaration:row.Declaration,Instance:row.Instance,Symbol:row.Symbol,RustName:fmt.Sprintf("cut_%d",row.Symbol),
             Params:[]typedIRFocusedMethodFragmentABI{},Results:[]typedIRFocusedMethodFragmentABI{},NeedsIndependentImplementation:true}
+        if mapMode{cut.RustName="cut_selected_"+externalSHA([]byte(row.Declaration.ID))[:16]}
         site:=typedIRFocusedRootCutSite{row.Block,row.Instruction}
         op:=f.Blocks[site.block].Instrs[site.index]
         if op.Op!=IRCall||!slices.Equal(op.Inputs,row.Inputs)||!slices.Equal(op.Results,row.Results){return fail("same actual cut physical invocation")}
@@ -509,11 +522,18 @@ func typedIREmitFocusedRootCutFragment(l *typedIRLoader,entries map[string]*type
         }else{cut.Calls=1}
         distinct[row.Symbol]=cut
     }
+    if r.selectedMap!=nil{
+        if len(r.cutCalls)!=1||len(r.methodRefs)!=1{return fail("one actual selected map pointer method cut")}
+        for _,site:=range []typedIRFocusedRootCutSite{r.selectedMap.readSite,r.selectedMap.boxSite}{
+            if _,exists:=r.original[site];exists||site.block==0||int(site.block)>=len(f.Blocks)||site.index<0||site.index>=len(f.Blocks[site.block].Instrs){return fail("distinct sealed selected map error site")}
+            r.original[site]=copyOpExact(f.Blocks[site.block].Instrs[site.index])
+        }
+    }
     if len(distinct)!=len(plan.targets)||len(r.cutCalls)!=len(local.Calls){return fail("complete actual unexpanded cut ABI roster")}
-    // Only nilness of canonical error can cross this private type
-    // boundary. No general error identity, boxing, method dispatch,
-    // nonnil formatting, or source error implementation is supplied.
-    for _,block:=range f.Blocks[1:]{
+    // Ordinary root cuts retain the existing nilness-only carrier.
+    // The selected map alternative independently rejoined all three
+    // canonical error producers and their exact returned tuples.
+    if !mapMode{for _,block:=range f.Blocks[1:]{
         for _,v:=range block.Term.Inputs{if r.errors[val(v)]{return fail("canonical error escaped the private frame")}}
         for j,i:=range block.Instrs{
             site:=typedIRFocusedRootCutSite{block.ID,j}
@@ -538,6 +558,21 @@ func typedIREmitFocusedRootCutFragment(l *typedIRLoader,entries map[string]*type
             }}
         }
     }
+    }
+    if mapMode{
+        shape,ok:=e.memoryShape(r.selectedMap.recordPointer)
+        if !ok||shape.Kind!=IRTypePointer||!typedIRFocusedRootCutSmallData(typ(shape.Elem)){return fail("complete selected map concrete error data record")}
+        q.full[shape.Elem]=true
+        // A forwarded checked pointer formal may carry a complete small
+        // data record; other opaque formal shapes are not granted here.
+        for _,id:=range f.Params{
+            shape,ok:=e.memoryShape(p.Symbols[id].Type);if !ok{return fail("actual selected map formal shape")}
+            if shape.Kind==IRTypePointer{
+                if !typedIRFocusedRootCutSmallData(typ(shape.Elem)){return fail("unproved selected map pointer formal data")}
+                q.full[shape.Elem]=true
+            }
+        }
+    }
     // Only demanded types/actual projected fields are rendered. The
     // full checker/IR type graph remains unchanged and is not claimed
     // to be a compilable or ABI-compatible Go memory image.
@@ -559,11 +594,17 @@ func typedIREmitFocusedRootCutFragment(l *typedIRLoader,entries map[string]*type
     for _,id:=range f.Params{item,e:=abi(p.Symbols[id].Type);if e!=nil{return nil,e};params=append(params,item)}
     for _,id:=range f.Results{item,e:=abi(p.Symbols[id].Type);if e!=nil{return nil,e};results=append(results,item)}
     var trait strings.Builder
+    var mapABI *typedIRFocusedRootMapErrorABI
+    if mapMode{mapABI,err=r.selectedMap.receipt(abi);if err!=nil{return nil,err}}
     // This is an explicit nilness-only private carrier, not a Go error
     // object or dynamic interface implementation. A later cut must
     // independently qualify any actual source-error behavior.
-    trait.WriteString("#[derive(Clone, Copy, Default)]\npub enum RootCutError { #[default] Nil, NonNil }\nimpl RootCutError { pub fn is_nil(self) -> bool { matches!(self, Self::Nil) } }\n")
+    if !mapMode{trait.WriteString("#[derive(Clone, Copy, Default)]\npub enum RootCutError { #[default] Nil, NonNil }\nimpl RootCutError { pub fn is_nil(self) -> bool { matches!(self, Self::Nil) } }\n")}
     trait.WriteString("pub trait RootCuts: 'static {\n")
+    if mapMode{
+        fmt.Fprintf(&trait,"    fn %s() -> %s;\n",mapABI.CallerReadName,mapABI.CallerError.RustType)
+        fmt.Fprintf(&trait,"    fn %s(record: %s) -> %s;\n",mapABI.BoxRecordName,mapABI.ConcreteRecord.RustType,mapABI.CallerError.RustType)
+    }
     ids:=[]IRSymbolID{};for id:=range distinct{ids=append(ids,id)}
     sort.Slice(ids,func(i,j int)bool{return ids[i]<ids[j]})
     cuts:=[]typedIRFocusedRootCutABI{}
@@ -578,12 +619,18 @@ func typedIREmitFocusedRootCutFragment(l *typedIRLoader,entries map[string]*type
     }
     trait.WriteString("}\n")
     raw,err:=e.function(f);if err!=nil{return nil,err}
+    mapSites:=0;if mapMode{mapSites=2}
     if len(raw)==0||len(raw)>128<<10||!strings.HasPrefix(raw,"pub fn "+e.unqualified(f.Symbol)+"<Cut: crate::go_root_cut_abi::RootCuts>(")||
-        len(r.rendered)!=len(r.cutCalls)+len(r.methodRefs)+len(r.panicSites)+len(r.errorNilSites){return fail("exact complete private root control and typed cut rendering")}
+        len(r.rendered)!=len(r.cutCalls)+len(r.methodRefs)+len(r.panicSites)+len(r.errorNilSites)+mapSites{return fail("exact complete private root control and typed cut rendering")}
+    if mapMode{
+        checked,e:=typedIRArchiveRootMapIRProof(plan,p,b,f,budget);if e!=nil{return nil,e}
+        if !reflect.DeepEqual(checked,local){return fail("different actual selected map proof after rendering")}
+    }
     if err:=typedIRFocusedRootCutFinalDeclaration(l,plan.root,budget);err!=nil{return nil,err}
     // Explicitly bind only the ordinary runtime modules actually
     // referenced by generated body, projected types and trait.
     combined:=raw+typesRust+trait.String()
+    if mapMode{combined,err=typedIRRustCodeOnly(combined);if err!=nil{return nil,err}}
     assets:=[]typedIRFocusedMethodFragmentAsset{}
     needed:=map[string]bool{}
     for at:=0;;{
@@ -593,6 +640,7 @@ func typedIREmitFocusedRootCutFragment(l *typedIRLoader,entries map[string]*type
         switch module{
         case "go_memory_types","go_root_cut_abi":
         case "go_memory","go_callable","typed_ir_runtime":needed[module]=true
+        case "go_map","go_interface":if !mapMode{return fail("unproved private generated module "+module)};needed[module]=true
         default:return fail("unproved private generated module "+module)
         }
         at+=end+2
@@ -600,11 +648,29 @@ func typedIREmitFocusedRootCutFragment(l *typedIRLoader,entries map[string]*type
     if needed["go_memory"]{assets=append(assets,typedIRFocusedMethodFragmentAsset{Path:"go_memory.rs",SHA256:externalSHA([]byte(genericMemoryRuntime))})}
     if needed["go_callable"]{assets=append(assets,typedIRFocusedMethodFragmentAsset{Path:"go_callable.rs",SHA256:externalSHA(typedIRCallableRuntime())})}
     if needed["typed_ir_runtime"]{assets=append(assets,typedIRFocusedMethodFragmentAsset{Path:"typed_ir_runtime.rs",SHA256:externalSHA([]byte(typedIRRustRuntime))})}
+    var mapRuntimeSources []typedIRFocusedClosureRuntimeSource
+    if mapMode{
+        if !needed["go_map"]||!needed["go_interface"]||!needed["go_memory"]||!needed["go_callable"]{return fail("missing actual selected map/canonical interface runtime module")}
+        formatter,e:=typedIRFmtRuntimeAssets(l.c);if e!=nil{return nil,e}
+        runtime:=map[string][]byte{"go_memory.rs":[]byte(genericMemoryRuntime),"go_callable.rs":typedIRCallableRuntime(),
+            "typed_ir_runtime.rs":[]byte(typedIRRustRuntime),"go_map.rs":[]byte(genericMapRuntime),"go_interface.rs":typedIRInterfaceRuntime,
+            "go_interface_std.rs":typedIRInterfaceStdRuntime,"go_fmt_scalar.rs":formatter}
+        for _,path:=range []string{"go_map.rs","go_interface.rs","go_interface_std.rs","go_fmt_scalar.rs"}{
+            assets=append(assets,typedIRFocusedMethodFragmentAsset{Path:path,SHA256:externalSHA(runtime[path])})
+        }
+        seen:=map[string]bool{}
+        for _,item:=range assets{
+            data,ok:=runtime[item.Path];if !ok||seen[item.Path]||len(data)==0||len(data)>512<<10||externalSHA(data)!=item.SHA256{return fail("different bounded selected map runtime asset")}
+            seen[item.Path]=true;if e=budget.spendReceipt(0,string(data));e!=nil{return nil,e}
+            mapRuntimeSources=append(mapRuntimeSources,typedIRFocusedClosureRuntimeSource{Path:item.Path,SHA256:item.SHA256,Source:string(data)})
+        }
+    }
     if err=budget.spendReceipt(len(cuts)+len(records)+len(writes),raw,typesRust,trait.String());err!=nil{return nil,err}
     return &typedIRFocusedRootCutFragmentReceipt{Schema:"go2rust-focused-root-cut-rust-fragment/v1",Status:"fragment_rendered",Root:plan.root.row.ID,
         RustSymbol:e.unqualified(f.Symbol),Rust:raw,RustSHA256:externalSHA([]byte(raw)),TypesRust:typesRust,TypesRustSHA256:externalSHA([]byte(typesRust)),
         CutTraitRust:trait.String(),CutTraitSHA256:externalSHA([]byte(trait.String())),Receiver:receiverABI,Params:params,Results:results,
-        Records:records,Cuts:cuts,Writes:writes,RuntimeAssets:assets,ExplicitUnsupportedPanicEdges:len(r.panicSites),ErrorNilnessOnly:len(r.errors)>0,FullRootControl:true},nil
+        Records:records,Cuts:cuts,Writes:writes,RuntimeAssets:assets,SelectedMapErrorABI:mapABI,SelectedMapRuntimeSources:mapRuntimeSources,
+        ExplicitUnsupportedPanicEdges:len(r.panicSites),ErrorNilnessOnly:!mapMode&&len(r.errors)>0,FullRootControl:true},nil
 }
 
 func typedIRObserveFocusedRootCutFragment(l *typedIRLoader,entries map[string]*typedIRArchiveDiagnosticSourcePackage,
