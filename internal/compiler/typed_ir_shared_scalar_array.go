@@ -20,6 +20,7 @@ type typedIRSharedScalarArrayPlan struct {
  spawn IRInstr
  globals map[IRSymbolID]int64
  places map[*IRFunction]map[IRPlaceID]typedIRSharedScalarArrayAccess
+ dynamic *typedIRSharedScalarArrayDynamicReceipt
 }
 type typedIRSharedScalarArrayAccess struct {
  root IRSymbolID
@@ -157,7 +158,8 @@ func typedIRSharedScalarArrayStartupOnce(p *IRProgram,entry *IRFunction,channels
 
 func prepareTypedIRSharedScalarArrays(p *IRProgram,q *typedIRInterfacePlanner,shared *typedIRSharedPointerPlan,frozen *typedIRFrozenArrayPlan)*typedIRSharedScalarArrayPlan {
  plan,_:=prepareTypedIRSharedScalarArraysChecked(p,q,shared,frozen)
- return plan
+ if plan!=nil{return plan}
+ return prepareTypedIRSharedDynamicScalarArrays(p,q,shared,frozen)
 }
 func prepareTypedIRSharedScalarArraysChecked(p *IRProgram,q *typedIRInterfacePlanner,shared *typedIRSharedPointerPlan,frozen *typedIRFrozenArrayPlan)(*typedIRSharedScalarArrayPlan,error){
  bad:=func(s string)(*typedIRSharedScalarArrayPlan,error){return nil,fmt.Errorf("shared scalar array: %s",s)}
@@ -439,6 +441,7 @@ func prepareTypedIRSharedScalarArraysChecked(p *IRProgram,q *typedIRInterfacePla
 }
 
 func (p *typedIRSharedScalarArrayPlan) rustAccess(e irRustEmitter,id IRPlaceID,write bool,value string)(string,bool,error){
+ if p!=nil&&p.dynamic!=nil{return p.dynamic.rustAccess(e,id,write,value)}
  a,handled,err:=p.access(e.fn,id,write)
  if err!=nil||!handled{return "",handled,err}
  if e.p!=p.program||e.block!=a.block||e.instructionIndex!=a.at||a.block==0||int(a.block)>=len(e.fn.Blocks){return "",true,fmt.Errorf("different shared scalar array access owner")}

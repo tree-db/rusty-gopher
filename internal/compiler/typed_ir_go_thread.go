@@ -153,7 +153,10 @@ func typedIRGoWorkerGraphWithSharedScalarArrays(p *IRProgram,root *IRFunction,va
     if len(schedulers)>1{return fmt.Errorf("multiple runtime scheduler authorities")}
     var scheduler *typedIRRuntimeTargetProvider
     if len(schedulers)==1{scheduler=schedulers[0]}
-    if scalarArrays!=nil&&scheduler!=nil{return fmt.Errorf("conflicting shared scalar array scheduler ownership")}
+    if scalarArrays!=nil{
+        if scalarArrays.dynamic==nil&&scheduler!=nil{return fmt.Errorf("conflicting shared scalar array scheduler ownership")}
+        if scalarArrays.dynamic!=nil&&(scalarArrays.dynamic.program!=p||scalarArrays.dynamic.scheduler!=scheduler){return fmt.Errorf("different checked dynamic shared array scheduler ownership")}
+    }
     if scheduler!=nil&&(scheduler.program!=p||scheduler.scheduler==nil||complexChannel||frozen!=nil){return fmt.Errorf("different prepared Go worker scheduler authority")}
     // Only the complete ordinary generated source closure can prove
     // local callable origins. In particular no unsafe, foreign/native,
@@ -345,7 +348,11 @@ func(e irRustEmitter) memoryGoThread(i IRInstr)(string,bool,error){
         if !ok{return "",true,fmt.Errorf("go invocation missing actual argument representation")}
         if _,err:=e.rustType(id);err!=nil{return "",true,err}
     }
-    if e.sharedScalarArrays!=nil&&(e.fn!=e.sharedScalarArrays.entry||!reflect.DeepEqual(e.sharedScalarArrays.spawn,i)){return "",true,fmt.Errorf("different shared scalar array spawn")}
+    if e.sharedScalarArrays!=nil{
+        if e.sharedScalarArrays.dynamic!=nil{
+            if !e.sharedScalarArrays.dynamic.matchesSpawn(e,i){return "",true,fmt.Errorf("different checked dynamic shared array spawn")}
+        }else if e.fn!=e.sharedScalarArrays.entry||!reflect.DeepEqual(e.sharedScalarArrays.spawn,i){return "",true,fmt.Errorf("different shared scalar array spawn")}
+    }
     if err:=typedIRGoWorkerGraphWithSharedScalarArrays(p,target,valueReceiver,closureRoot,bindings,e.sharedPointers,complexChannel,e.frozenArrays,e.sharedScalarArrays,e.concurrencyRuntimeLeaf());err!=nil{return "",true,err}
     snapshotPlan:=e.frozenArrays
     if e.sharedPointers!=nil&&e.sharedPointers.workerGlobals!=nil{
