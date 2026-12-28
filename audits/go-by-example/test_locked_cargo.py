@@ -8,6 +8,7 @@ from pathlib import Path
 import runpy
 import shutil
 import tempfile
+import tarfile
 import tomllib
 from unittest.mock import patch
 
@@ -90,7 +91,30 @@ def copied_linkage(work, approved_project):
     refused(lambda:check(artifacts))
 
 
+def omission_controls():
+    shipped={".gitignore":"a",".gitattributes":"b","sub/.gitignore":"c",
+             ".git":"d",".cargo-ok":"e","src/lib.rs":"f"}
+    retained={key:value for key,value in shipped.items() if key not in (".gitignore",".gitattributes")}
+    check=A["checked_vendor_projection"]
+    require(check(shipped,retained)=={".gitignore":"a",".gitattributes":"b"},"different exact root-only metadata filter")
+    for key in ("sub/.gitignore",".git",".cargo-ok","src/lib.rs"):
+        missing=dict(retained);del missing[key]
+        refused(lambda missing=missing:check(shipped,missing))
+    addition=dict(retained);addition[".gitignore"]="a"
+    refused(lambda:check(shipped,addition))
+    changed=dict(retained);changed["src/lib.rs"]="other"
+    refused(lambda:check(shipped,changed))
+
+
+def exact_omission_receipt(receipt):
+    require(receipt=={"pinned_cargo_vendor_filter_source":A["VENDOR_FILTER_SOURCE"],
+                      "archive_files":350,"vendor_files":345,
+                      "omissions":A["MEASURED_VENDOR_OMISSIONS"]},
+            "different measured actual approved Cargo root omission receipt")
+
+
 def pure_tests():
+    omission_controls()
     manifest,lock=A["approved_pair"](ROOT)
     actual_route=route_functions()
     with tempfile.TemporaryDirectory(prefix="approved-cargo-tests-") as temp:
@@ -131,7 +155,9 @@ def pure_tests():
 
 def cache_tests(cache):
     cache=cache.resolve(strict=True)
-    require(A["validate_cache"](cache)==GRAPH,"different actual approved pre-staged cache")
+    actual_receipt={}
+    require(A["validate_cache"](cache,actual_receipt)==GRAPH,"different actual approved pre-staged cache")
+    exact_omission_receipt(actual_receipt)
     manifest,lock=A["approved_pair"](ROOT)
     with tempfile.TemporaryDirectory(prefix="approved-cargo-cache-tests-",dir=cache.parent) as temp:
         work=Path(temp).resolve()
@@ -163,7 +189,34 @@ def cache_tests(cache):
         refused(lambda:A["validate_cache"](copied))
         source.write_bytes(data)
         checksums.write_bytes(old)
-        require(A["validate_cache"](copied)==GRAPH,"copied cache did not restore")
+        # A missing retained file with a self-consistent physical
+        # checksum roster is still a different actual archived graph.
+        row=json.loads(old)
+        source.unlink();del row["files"][member]
+        checksums.write_text(json.dumps(row))
+        refused(lambda:A["validate_cache"](copied))
+        source.write_bytes(data);checksums.write_bytes(old)
+        # Even adding back the exact omitted public archive bytes
+        # changes the pinned Cargo vendor projection and must fail.
+        cfg=copied/"vendor"/"cfg-if-1.0.4"
+        metadata=cfg/".gitignore"
+        require(not metadata.exists(),"different actual observed root metadata omission")
+        with tarfile.open(copied/"archives"/"cfg-if-1.0.4.crate","r:gz") as tar:
+            stream=tar.extractfile("cfg-if-1.0.4/.gitignore")
+            require(stream is not None,"missing exact observed public archive metadata")
+            with stream:
+                original=stream.read()
+        cfg_checksums=cfg/".cargo-checksum.json"
+        cfg_old=cfg_checksums.read_bytes()
+        cfg_row=json.loads(cfg_old)
+        metadata.write_bytes(original)
+        cfg_row["files"][".gitignore"]=A["sha"](original)
+        cfg_checksums.write_text(json.dumps(cfg_row))
+        refused(lambda:A["validate_cache"](copied))
+        metadata.unlink();cfg_checksums.write_bytes(cfg_old)
+        restored={}
+        require(A["validate_cache"](copied,restored)==GRAPH,"copied cache did not restore")
+        exact_omission_receipt(restored)
         symlink=work/"symlink"
         symlink.symlink_to(cache)
         refused(lambda:A["validate_cache"](symlink))
@@ -194,6 +247,7 @@ def actual_report(report):
     receipt=row["cargo_profiles"]["debug"]
     require(receipt["profile"]=="debug" and receipt["active_packages"]==sorted(set(A["CRATES"])-{"libc"}) and
             len(receipt["dep_info_sha256"])==64,"different actual approved Cargo linked-source receipt")
+    exact_omission_receipt(receipt["vendor_omission_receipt"])
     require(all(other.get("cargo_graph")==GRAPH and set(other.get("cargo_profiles",{}))=={"debug"}
                 for other in rows if "cargo_graph" in other), "different actual approved Cargo build profile")
     print("actual unchanged SHA256 tutorial: both-language build only; no new safe-run or denominator")

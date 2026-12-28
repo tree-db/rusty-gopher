@@ -34,6 +34,20 @@ CRATES = {
 }
 REGISTRY = "registry+https://github.com/rust-lang/crates.io-index"
 GRAPH = "rustcrypto-sha256-locked-v1"
+# Actual pinned Cargo 1.93.1 vendor diagnostic (run 161915874715)
+# observed exactly these two package-root metadata names omitted.
+# No nested basename or other upstream filter gains permission here.
+VENDOR_FILTER_SOURCE = "083ac5135f967fd9dc906ab057a2315861c7a80d"
+VENDOR_ROOT_OMISSIONS = frozenset((".gitignore", ".gitattributes"))
+MEASURED_VENDOR_OMISSIONS = {
+    "cfg-if-1.0.4":{".gitignore":"f9b1ca6ae27d1c18215265024629a8960c31379f206d9ed20f64e0b2dcf79805"},
+    "libc-0.2.172":{".gitignore":"7150ee9391a955b2ef7e0762fc61c0c1aab167620ca36d88d78062d93b8334ba"},
+    "typenum-1.19.0":{
+        ".gitattributes":"8e894eddd812173b4c4d7254a80d6403e87c51187b45c76da0996d4451134df4",
+        ".gitignore":"65e81e6e23e687ca48278db919585d232c7d7f3c453d240c5c2bc655e86593a8",
+    },
+    "version_check-0.9.5":{".gitignore":"f9b1ca6ae27d1c18215265024629a8960c31379f206d9ed20f64e0b2dcf79805"},
+}
 CACHE_ENV = "RG_GBE_APPROVED_CARGO_CACHE"
 MODULE_ENV = "RG_GBE_APPROVED_CARGO_MODULE"
 
@@ -183,12 +197,24 @@ def archive_files(path, package):
     return files
 
 
-def validate_vendor(vendor, archives):
+def checked_vendor_projection(shipped, physical):
+    # Actual Cargo vendor_this compares exact paths relative to the
+    # package root. This scope uses only the two observed exclusions,
+    # never a basename test or an arbitrary prefix omission.
+    omitted = {path: digest for path, digest in shipped.items() if path in VENDOR_ROOT_OMISSIONS}
+    expected = {path: digest for path,digest in shipped.items() if path not in VENDOR_ROOT_OMISSIONS}
+    require(physical == expected, "vendor retained files differ from pinned archive")
+    return omitted
+
+
+def validate_vendor(vendor, archives, receipt=None):
     vendor, archives = actual_directory(vendor), actual_directory(archives)
     names = {f"{name}-{version}" for name, (version, _) in CRATES.items()}
     require({p.name for p in vendor.iterdir()} == names, "different approved Cargo vendor roster")
     require({p.name for p in archives.iterdir()} == {name+".crate" for name in names},
             "different approved Cargo archive roster")
+    omissions = {}
+    shipped_count, retained_count = 0, 0
     for name, (version, checksum) in CRATES.items():
         package = name+"-"+version
         directory = actual_directory(vendor / package)
@@ -201,14 +227,27 @@ def validate_vendor(vendor, archives):
         del files[".cargo-checksum.json"]
         require(files == row["files"], f"different physical vendor files: {package}")
         shipped = archive_files(archive, package)
-        require(files == shipped, f"vendor files differ from pinned archive: {package}")
+        try:
+            omitted = checked_vendor_projection(shipped, files)
+        except CargoGraphError as exc:
+            raise CargoGraphError(f"{exc}: {package}") from exc
+        if omitted:
+            omissions[package] = omitted
+        shipped_count += len(shipped)
+        retained_count += len(files)
+    require(omissions==MEASURED_VENDOR_OMISSIONS and shipped_count==350 and retained_count==345,
+            "different measured approved vendor omission roster")
+    if receipt is not None:
+        receipt.update({"pinned_cargo_vendor_filter_source":VENDOR_FILTER_SOURCE,
+                        "archive_files":shipped_count,"vendor_files":retained_count,
+                        "omissions":omissions})
     return GRAPH
 
 
-def validate_cache(cache):
+def validate_cache(cache, receipt=None):
     cache = actual_directory(Path(cache))
     require({p.name for p in cache.iterdir()} == {"vendor", "archives"}, "different approved cache contents")
-    return validate_vendor(cache / "vendor", cache / "archives")
+    return validate_vendor(cache / "vendor", cache / "archives", receipt)
 
 
 def vendor_config(vendor):
@@ -272,7 +311,9 @@ def prepare_cache(repo, destination):
         require(exact_bytes(project/"Cargo.toml")==manifest and exact_bytes(project/"Cargo.lock")==lock,
                 "approved acquisition mutated Cargo pair")
         copy_archives(cargo_home, destination/"archives")
-        validate_cache(destination)
+        receipt = {}
+        validate_cache(destination, receipt)
+        print(json.dumps({"approved_vendor_omissions":receipt},sort_keys=True),flush=True)
 
 
 def generated_snapshot(project):
@@ -351,7 +392,8 @@ def cargo_build(project, scratch, cargo, rustc, env, invoke, profile):
     require(profile in ("debug","release"), "different Cargo profile")
     cache = Path(os.environ.get(CACHE_ENV, ""))
     require(cache.is_absolute(), "approved Cargo cache is not explicitly configured")
-    validate_cache(cache)
+    cache_receipt = {}
+    validate_cache(cache, cache_receipt)
     snapshot = generated_snapshot(project)
     for parent in (project,*project.parents):
         for filename in ("config","config.toml"):
@@ -369,10 +411,13 @@ def cargo_build(project, scratch, cargo, rustc, env, invoke, profile):
             args.append("--release")
         rc,o,e,seconds = invoke(args,build_env,project,timeout=120)
         require(generated_snapshot(project)==snapshot, "approved Cargo build mutated generated source")
-        validate_cache(cache)
+        after_cache = {}
+        validate_cache(cache, after_cache)
+        require(cache_receipt==after_cache, "approved Cargo build mutated vendor omission receipt")
         if rc:
             return rc,o,e,seconds,None,None
         binary,receipt=linked_cargo(o,target,profile,project,snapshot,cache/"vendor")
+        receipt["vendor_omission_receipt"]=cache_receipt
         return rc,o,e,seconds,binary,receipt
 
 
