@@ -1,0 +1,54 @@
+package node
+
+// Distinct actual original primitive calls. The raw result bytes remain
+// private to the runner and must never be logged or uploaded.
+func rgNode16Equal(a,b []byte)bool{
+    if len(a)!=len(b){return false}
+    for i:=range a{if a[i]!=b[i]{return false}}
+    return true
+}
+func rgNode16Caught(v []byte,off int)(caught bool){
+    defer func(){caught=recover()!=nil}()
+    _=getUint16At(v,off)
+    return false
+}
+func RustyGopherOriginalNodeGet16Witness(data []byte)[]byte{
+    if len(data)!=4096{panic("different actual selected leaf size")}
+    page:=make([]byte,len(data));copy(page,data)
+    before:=make([]byte,len(page));copy(before,page)
+    out:=make([]byte,0,(4095+4+12)*21)
+    check:=func(v []byte,off int,trap bool){
+        wasNil,n,c:=v==nil,len(v),cap(v)
+        visible:=make([]byte,len(v));copy(visible,v)
+        var value uint16
+        caught:=false
+        if trap{caught=rgNode16Caught(v,off)}else{value=getUint16At(v,off)}
+        unchanged:=(v==nil)==wasNil&&len(v)==n&&cap(v)==c&&rgNode16Equal(v,visible)&&
+            rgNode16Equal(page,before)&&rgNode16Equal(data,before)
+        if caught!=trap||!unchanged{panic("different actual original primitive trap or immutable descriptor")}
+        flag:=byte(0);if caught{flag=1}
+        out=append(out,flag,byte(value),byte(value>>8),1)
+        for shift:=uint(0);shift<64;shift+=8{out=append(out,byte(uint64(int64(off))>>shift))}
+        for _,size:=range []int{n,c}{for shift:=uint(0);shift<32;shift+=8{out=append(out,byte(uint32(size)>>shift))}}
+        nilFlag:=byte(0);if wasNil{nilFlag=1};out=append(out,nilFlag)
+    }
+    for i:=0;i<len(page)-1;i++{check(page,i,false)}
+    check(page[17:33],0,false)
+    check(page[17:33],14,false)
+    check(page[17:33:64],6,false)
+    check(page[4094:],0,false)
+    check(page,-1,true)
+    check(page,4095,true)
+    check(page,4096,true)
+    check(page,int(9223372036854775807),true)
+    check(page,int(-9223372036854775807-1),true)
+    check(page[17:33],15,true)
+    check(page[17:33],16,true)
+    check(page[17:33],-1,true)
+    check(page[17:33:64],15,true)
+    check(nil,0,true)
+    check(page[:0],0,true)
+    check(page[:1],0,true)
+    if len(out)!=(4095+4+12)*21||!rgNode16Equal(page,data){panic("different actual primitive result census")}
+    return out
+}
