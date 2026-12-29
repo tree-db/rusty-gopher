@@ -321,6 +321,9 @@ func (q *typedIRInterfacePlanner) ownsStandardImport(source,dep *types.Package)b
     // The ordinary raw-string Index projection must retain its own
     // exact selected source and direct-call owner. Reader-only and
     // all other preexisting package paths remain unchanged.
+    if dep.Path()=="sort"{
+        return q.standardUses[source][dep]&&q.stock!=nil&&q.stock.matches(q.program,q)&&q.stock.sortInts.owns(source,dep)
+    }
     if dep.Path()=="strings"&&q.stock!=nil&&q.stock.stringIndex!=nil{
         return q.standardUses[source][dep]&&q.stock.matches(q.program,q)&&q.stock.stringIndex.owns(source,dep)
     }

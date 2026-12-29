@@ -94,8 +94,13 @@ name. Run from this checkout with a built translator and fresh output paths.
     python3 -IB scripts/verify/verify-library-cargo.py ./go2rust
 
 The verifier creates a separate Cargo caller, runs the original tests and
-compares both libraries to a native Go client in debug and release. For a
-short import such as `varint`, use the package name from `out/varint/Cargo.toml`
+compares both libraries to a native Go client in debug and release.
+To also check both generic stack specializations, add `--heap-stack` to
+the verifier command. This requires the complete Go 1.26.3 SDK and its
+pinned sources on Linux amd64 v1, with empty GOEXPERIMENT and GOFLAGS.
+An unavailable heap profile fails that explicit check.
+
+For a short import such as `varint`, use the package name from `out/varint/Cargo.toml`
 in the caller’s manifest. For example, choosing `--crate-name my-varint`
 instead of `auto` lets a sibling project declare the following dependency.
 
@@ -116,3 +121,27 @@ This option applies to a selected legacy library or an ordinary
 [typed IR library with explicit function exports](docs/ordinary-initialized-library.md).
 Commands, resource factories and provider-owned manifests are refused.
 Without the option the package remains `go2rust-output`.
+
+Named legacy libraries expose the selected package at `go_package`. For
+example, the varint dependency above can be called without knowing any module
+hashes.
+
+```rust
+fn main() {
+    assert_eq!(varint::go_package::g_UvarintSize(128), 2);
+}
+```
+
+This path includes exported Go declarations that have public Rust bindings
+in production. A generic type or constructor with several public bindings
+retains each emitted name, such as `__rg_ctor_g_New_int`. Exported methods
+on exported types that become free functions keep their emitted names
+and take the receiver as their first argument. For example, import
+`go_package::_g_scalar_436f756e74_416464 as add` for `Count.Add` on a
+named scalar type. Private helpers,
+test declarations and internal-only specializations are omitted. Existing
+generated module paths remain available. Generated
+parameter types stay the same, so for a Go byte slice such as the input to
+`strictjson::go_package::g_Valid` use that dependency’s own
+`strictjson::go_slice::Slice::literal(vec![...])`. A changed Go signature can
+still require a caller update.

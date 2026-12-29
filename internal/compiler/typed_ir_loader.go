@@ -384,7 +384,7 @@ func loadTypedIRWithOwnedArchiveIntentAndLibraryDiagnosticProfile(src,selector,t
 	fixedExternalProfile:=externalPlan!=nil||capsulePlan!=nil
 	fixedSourceProfile:=fixedExternalProfile||maintenanceProfile||selectedSourceProfile||ordinaryProfile||owned!=nil||ownedArchive
 	if !fixedSourceProfile && !allowArchives {
-		envArgs = append(envArgs, "GOCACHE", "GOCACHEPROG")
+		envArgs = append(envArgs, "GOCACHE", "GOCACHEPROG", "GOENV", "CGO_ENABLED")
 	}
 	if fixedSourceProfile||allowArchives{
 		envArgs=append(envArgs,"CGO_ENABLED","GOENV","GOPATH","GOMODCACHE","GOCACHE","GO111MODULE","GOFIPS140","GOCACHEPROG")
@@ -751,7 +751,12 @@ func loadTypedIRWithOwnedArchiveIntentAndLibraryDiagnosticProfile(src,selector,t
 		if _,err=prepareTypedIRTestRoots(p,selection,testing);err!=nil{return nil,err}
 	}
 	if len(startupRows) != 0 && p.needsExecutableStartup() {
-		if err := p.bindOrdinaryStartup(startupRows, selection, environment, probe); err != nil {
+		if environment.GOCACHEPROG != "" {
+			err = p.bindLocalStartupExports(probe, environment, envArgs, listArgs, raw, selection)
+		} else {
+			err = p.bindOrdinaryStartup(startupRows, selection, environment, probe)
+		}
+		if err != nil {
 			return nil, err
 		}
 	}
