@@ -59,21 +59,57 @@ def invoke(cmd,env,cwd,timeout=35):
 def dependency_free_cargo_shape(project):
     # Keep the legacy raw-rustc path for an actual dependency-free
     # manifest/lock shape, not merely the presence of Cargo.toml.
+    def require(ok,detail):
+        if not ok: raise ValueError(detail)
     def read(name):
         path=project/name
         if not os.path.lexists(path):
             return {}
-        if not path.is_file() or path.resolve(strict=True)!=path:
-            raise ValueError("nonregular generated Cargo asset")
-        return tomllib.loads(path.read_text())
+        limit=64*1024*1024 # same existing approved exact_bytes bound
+        if not path.is_file() or path.resolve(strict=True)!=path or path.stat().st_size>limit:
+            raise ValueError("nonregular or overlarge generated Cargo asset")
+        with path.open("rb") as stream:
+            raw=stream.read(limit+1)
+        require(len(raw)<=limit, "overlarge generated Cargo asset")
+        try:
+            return tomllib.loads(raw.decode("utf-8"))
+        except RecursionError as exc:
+            raise ValueError("overdeep generated Cargo TOML metadata") from exc
+    # Keep this standalone raw route independent of the optional
+    # checkout module; use the same strict root/target and lock shape.
     def declares(doc):
-        if any(doc.get(k) for k in ("dependencies","dev-dependencies","build-dependencies","dev_dependencies","build_dependencies","workspace","patch","replace")):
-            return True
-        return any(declares(row) for row in doc.get("target",{}).values())
+        declared=False
+        pending=[doc]
+        while pending:
+            table=pending.pop()
+            require(isinstance(table,dict), "malformed Cargo target table")
+            for key in ("dependencies","dev-dependencies","build-dependencies","dev_dependencies","build_dependencies","workspace","patch","replace"):
+                if key in table:
+                    value=table[key]
+                    require(isinstance(value,dict), f"malformed Cargo {key} table")
+                    declared=declared or bool(value)
+            if "target" in table:
+                targets=table["target"]
+                require(isinstance(targets,dict), "malformed Cargo target table")
+                pending.extend(targets.values())
+        return declared
     manifest,lock=read("Cargo.toml"),read("Cargo.lock")
+    declared=declares(manifest)
     rows=lock.get("package",[])
-    return not declares(manifest) and len(rows)<=1 and not any(
-        row.get("source") or row.get("checksum") or row.get("dependencies") for row in rows)
+    require(isinstance(rows,list) and all(isinstance(row,dict) for row in rows),
+            "malformed Cargo lock package array")
+    external=len(rows)>1
+    for row in rows:
+        for field in ("source","checksum"):
+            if field in row:
+                require(isinstance(row[field],str) and bool(row[field]),
+                        f"malformed Cargo lock package {field}")
+                external=True
+        dependencies=row.get("dependencies",[])
+        require(isinstance(dependencies,list) and all(isinstance(item,str) for item in dependencies),
+                "malformed Cargo lock package dependencies")
+        external=external or bool(dependencies)
+    return not declared and not external
 
 
 def approved_cargo_module(project):
@@ -114,6 +150,15 @@ def approved_cargo_build(approved,project,work,profile,info):
 def cargo_failure(info,stage,exc):
     return dict(info,status="native-rust-build-failed",stage=stage,
                 diagnostic={"detail":str(exc)},exit=2)
+
+
+def cargo_route(project,info):
+    # Both census and isolated batch use the same actual row failure
+    # boundary. Malformed metadata never reaches native compilation.
+    try:
+        return approved_cargo_module(project),None
+    except (OSError,ValueError,KeyError,TypeError,AttributeError,SyntaxError) as exc:
+        return None,cargo_failure(info,"cargo-graph",exc)
 
 
 def sanitize(b):
@@ -254,13 +299,18 @@ def verify_batch_command(info, gp, out, gbin, rbin, rlib, assets):
     def outcome(r):
         return {'exit':r[0], 'stdout_sha256':fingerprint(r[1]), 'stderr_sha256':fingerprint(r[2])}
     info['outcomes']={'go':outcome(raw)}
-    generated={f.relative_to(out).as_posix():fingerprint(f.read_bytes())
+    approved,failure=cargo_route(out,info)
+    if failure is not None:
+        return failure
+    # Do not read metadata for the generated receipt before its bounded
+    # classification. Stream the same SHA-256 so later reads cannot
+    # allocate the complete generated asset in memory.
+    def generated_hash(path):
+        with path.open("rb") as stream:
+            return hashlib.file_digest(stream,"sha256").hexdigest()
+    generated={f.relative_to(out).as_posix():generated_hash(f)
                for f in sorted(out.rglob('*')) if f.is_file()}
     info['generated_sha256']=generated
-    try:
-        approved=approved_cargo_module(out)
-    except (OSError,ValueError,KeyError,TypeError,AttributeError,SyntaxError) as exc:
-        return cargo_failure(info,"cargo-graph",exc)
     if approved is not None:
         return approved_cargo_batch(approved,out,info,raw,outcome)
     else:
@@ -367,10 +417,9 @@ with report.open('w') as records:
                 append(records,verify_batch_command(info,gp,out,gbin,rbin,rlib,assets))
                 continue
             rust_executable=rbin
-            try:
-                approved=approved_cargo_module(out)
-            except (OSError,ValueError,KeyError,TypeError,AttributeError,SyntaxError) as exc:
-                append(records,cargo_failure(info,"cargo-graph",exc));continue
+            approved,failure=cargo_route(out,info)
+            if failure is not None:
+                append(records,failure);continue
             if approved is not None:
                 # All-85 remains one Go build and one Rust build per
                 # admitted row. The reviewed batch still measures D/R

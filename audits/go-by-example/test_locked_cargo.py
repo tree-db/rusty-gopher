@@ -41,7 +41,7 @@ def refused(callback):
 def route_functions():
     # Read only the pure actual audit dispatch functions. Do not
     # execute the audit argument parser or launch any program.
-    wanted = {"dependency_free_cargo_shape", "approved_cargo_module"}
+    wanted = {"dependency_free_cargo_shape", "approved_cargo_module", "cargo_failure", "cargo_route"}
     tree = ast.parse((ROOT/"audits/go-by-example/audit.py").read_text())
     selected = [node for node in tree.body if isinstance(node, ast.FunctionDef) and node.name in wanted]
     require({node.name for node in selected}==wanted, "different actual audit routing function roster")
@@ -304,6 +304,68 @@ def replay_environment_controls():
     refused(lambda:route({"RG_GBE_APPROVED_CARGO_MODULE":"/ambient/approved_cargo_graphs.py"}))
 
 
+def metadata_controls(work,actual_route,raw):
+    # Exercise both actual classifiers and the row boundary used by
+    # the all-85 census and isolated batch. Every malformed asset must
+    # fail a row and leave the next valid raw lesson available without
+    # importing a graph or invoking a native process.
+    malformed=[
+        ("root-boolean",b"dependencies=false\n",None),
+        ("root-list",b"dev-dependencies=[]\n",None),
+        ("root-legacy",b"build_dependencies=false\n",None),
+        ("root-workspace",b"workspace=false\n",None),
+        ("target-scalar",b"target=false\n",None),
+        ("target-row",b'target."cfg(unix)"=false\n',None),
+        ("target-dependency",b'target."cfg(unix)".dependencies=false\n',None),
+        ("target-legacy",b'target."cfg(unix)".dev_dependencies=[]\n',None),
+        ("lock-empty-string",None,b'package=""\n'),
+        ("lock-scalar-row",None,b"package=[false]\n"),
+        ("lock-dependencies",None,b"[[package]]\ndependencies=false\n"),
+        ("lock-source",None,b"[[package]]\nsource=false\n"),
+    ]
+    # The parser's nested arrays can exceed Python's recursion bound.
+    # The exact parser error is not part of the public row schema.
+    deep=b"nested="+b"["*2000+b"0"+b"]"*2000+b"\n"
+    malformed.extend((("deep-manifest",deep,None),("deep-lock",None,deep)))
+    bad=[project(work/("metadata-"+name),manifest,lock) for name,manifest,lock in malformed]
+    for name in ("Cargo.toml","Cargo.lock"):
+        oversized=project(work/("oversize-"+name),None,None)
+        with (oversized/name).open("wb") as stream:
+            stream.truncate(A["MAX_CARGO_INPUT_BYTES"]+1)
+        bad.append(oversized)
+    invoked=[]
+    def forbidden(*args,**kwargs):
+        invoked.append(args)
+        raise AssertionError("malformed Cargo metadata reached an external route")
+    route=actual_route.__globals__["cargo_route"]
+    collected=[]
+    with patch.object(runpy,"run_path",forbidden),patch.object(subprocess,"run",forbidden),patch.object(subprocess,"Popen",forbidden):
+        for asset in bad:
+            refused(lambda asset=asset:actual_route(asset))
+            refused(lambda asset=asset:A["project_graph"](asset))
+            info={"id":asset.name}
+            approved,failure=route(asset,info)
+            require(approved is None and failure is not None and failure["id"]==info["id"] and
+                    failure["status"]=="native-rust-build-failed" and failure["stage"]=="cargo-graph" and failure["exit"]==2,
+                    "malformed metadata did not record its own Cargo failure row")
+            collected.append(failure)
+            approved,failure=route(raw,{"id":"next-valid"})
+            require(approved is None and failure is None,"valid next raw row did not continue")
+    require(len(collected)==len(bad) and not invoked,"malformed metadata escaped row boundary")
+    valid_empty=project(work/"metadata-empty",b'[dependencies]\n[target."cfg(unix)".dev_dependencies]\n',
+                        b"package=[]\n")
+    require(actual_route(valid_empty) is None and A["project_graph"](valid_empty) is None,
+            "valid empty dependency/lock tables changed raw route")
+    # A real canonical path with a non-BMP scalar and DEL must survive
+    # TOML decoding exactly, not become forbidden surrogate escapes.
+    unicode_vendor=work/"vendor-\U0001f642-\x7f"
+    unicode_vendor.mkdir()
+    config=A["vendor_config"](unicode_vendor)
+    parsed=tomllib.loads(config.decode("utf-8"))
+    require(parsed["source"]["private-vendor"]["directory"]==str(unicode_vendor),
+            "canonical Unicode vendor path did not round trip through Cargo TOML")
+
+
 def pure_tests():
     replay_environment_controls()
     diagnostic_controls()
@@ -316,6 +378,7 @@ def pure_tests():
         raw=project(work/"raw",b'[package]\nname="go2rust-output"\nversion="0.0.0"\n',
                     b'version = 4\n[[package]]\nname = "go2rust-output"\nversion = "0.0.0"\n')
         absent=project(work/"absent",None,None)
+        metadata_controls(work,actual_route,raw)
         exact=project(work/"arbitrary-name",manifest,lock)
         changed=project(work/"changed",manifest,lock.replace(b"3078c762",b"4078c762",1))
         path=project(work/"path",manifest.replace(b'sha2 = "=0.10.9"',b'sha2 = { path = "../sha2" }'),lock)

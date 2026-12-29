@@ -50,6 +50,7 @@ MEASURED_VENDOR_OMISSIONS = {
 }
 CACHE_ENV = "RG_GBE_APPROVED_CARGO_CACHE"
 MODULE_ENV = "RG_GBE_APPROVED_CARGO_MODULE"
+MAX_CARGO_INPUT_BYTES = 64*1024*1024
 
 
 class CargoGraphError(ValueError):
@@ -78,9 +79,21 @@ def resolved_path(path):
 def exact_bytes(path):
     path = Path(path)
     require(path.is_absolute() and resolved_path(path) == path and
-            stat.S_ISREG(path.lstat().st_mode) and path.stat().st_size <= 64*1024*1024,
+            stat.S_ISREG(path.lstat().st_mode) and path.stat().st_size <= MAX_CARGO_INPUT_BYTES,
             f"noncanonical or overlarge regular Cargo input: {path}")
-    return path.read_bytes()
+    with path.open("rb") as stream:
+        raw = stream.read(MAX_CARGO_INPUT_BYTES+1)
+    require(len(raw)<=MAX_CARGO_INPUT_BYTES, f"overlarge regular Cargo input: {path}")
+    return raw
+
+
+def parse_metadata(raw):
+    if raw is None:
+        return {}
+    try:
+        return tomllib.loads(raw.decode("utf-8"))
+    except RecursionError as exc:
+        raise CargoGraphError("overdeep generated Cargo TOML metadata") from exc
 
 
 def actual_directory(path):
@@ -156,13 +169,42 @@ def approved_pair(repo):
 
 
 def dependency_manifest(doc):
-    for key, value in doc.items():
-        if key in ("dependencies", "dev-dependencies", "build-dependencies", "dev_dependencies", "build_dependencies", "workspace", "patch", "replace") and value:
-            return True
-        if key == "target" and isinstance(value, dict):
-            if any(dependency_manifest(row) for row in value.values() if isinstance(row, dict)):
-                return True
-    return False
+    # Check the complete root/target dependency declaration shape before
+    # choosing a raw or approved route. A false/empty scalar is not an
+    # empty table. Iterate the selected tables rather than recurse.
+    declared=False
+    pending=[doc]
+    while pending:
+        table=pending.pop()
+        require(isinstance(table,dict), "malformed Cargo target table")
+        for key in ("dependencies", "dev-dependencies", "build-dependencies", "dev_dependencies", "build_dependencies", "workspace", "patch", "replace"):
+            if key in table:
+                value=table[key]
+                require(isinstance(value,dict), f"malformed Cargo {key} table")
+                declared=declared or bool(value)
+        if "target" in table:
+            targets=table["target"]
+            require(isinstance(targets,dict), "malformed Cargo target table")
+            pending.extend(targets.values())
+    return declared
+
+
+def locked_dependencies(doc):
+    rows=doc.get("package",[])
+    require(isinstance(rows,list) and all(isinstance(row,dict) for row in rows),
+            "malformed Cargo lock package array")
+    external=len(rows)>1
+    for row in rows:
+        for field in ("source","checksum"):
+            if field in row:
+                require(isinstance(row[field],str) and bool(row[field]),
+                        f"malformed Cargo lock package {field}")
+                external=True
+        dependencies=row.get("dependencies",[])
+        require(isinstance(dependencies,list) and all(isinstance(item,str) for item in dependencies),
+                "malformed Cargo lock package dependencies")
+        external=external or bool(dependencies)
+    return external
 
 
 def project_graph(project):
@@ -173,10 +215,11 @@ def project_graph(project):
     # actual locked external package, including an absent Cargo pair.
     manifest = exact_bytes(manifest_path) if os.path.lexists(manifest_path) else None
     lock = exact_bytes(lock_path) if os.path.lexists(lock_path) else None
-    doc = tomllib.loads(manifest.decode()) if manifest is not None else {}
-    rows = tomllib.loads(lock.decode()).get("package", []) if lock is not None else []
-    if not dependency_manifest(doc) and len(rows) <= 1 and not any(
-            row.get("source") or row.get("checksum") or row.get("dependencies") for row in rows):
+    doc = parse_metadata(manifest)
+    locked = parse_metadata(lock)
+    declared=dependency_manifest(doc)
+    external=locked_dependencies(locked)
+    if not declared and not external:
         return None
     require(manifest is not None and lock is not None, "dependency project is missing a locked Cargo pair")
     return validate_pair(manifest, lock)
@@ -285,8 +328,15 @@ def validate_cache(cache, receipt=None):
 
 def vendor_config(vendor):
     vendor = actual_directory(vendor)
-    return ('[source.crates-io]\nreplace-with = "private-vendor"\n\n'
-            '[source.private-vendor]\ndirectory = ' + json.dumps(str(vendor)) + '\n').encode()
+    # JSON basic-string escaping is TOML-compatible for Unicode scalar
+    # values when emitted directly, except raw DEL also needs escaping.
+    # A filesystem surrogate is not a valid TOML Unicode scalar.
+    try:
+        quoted=json.dumps(str(vendor),ensure_ascii=False).replace("\x7f","\\u007f")
+        return ('[source.crates-io]\nreplace-with = "private-vendor"\n\n'
+                '[source.private-vendor]\ndirectory = ' + quoted + '\n').encode("utf-8")
+    except UnicodeEncodeError as exc:
+        raise CargoGraphError("Cargo vendor path is not Unicode scalar text") from exc
 
 
 def copy_archives(cargo_home, archives):
