@@ -213,7 +213,10 @@ func (c *Compiler) checkDynamicByteCapacity() {
 		feature = "an escaped projected test byte fixture"
 	case c.usesExternalBenchmarks:
 		feature = "an external benchmark workload"
-	case len(c.testByteCapFacts) != 0:
+	// The opt-in mode checks the whole selection. Ordinary facts
+	// certify individual sites only. Let independent feature guards
+	// and the explicit cap flow check handle the remaining conversions.
+	case len(c.testByteCapFacts) != 0 && !c.ordinaryTestByteCapacity:
 		feature = "checked native test byte conversions"
 	case c.stringScans&stringUnicodeIsSpace != 0:
 		feature = "unicode.IsSpace"

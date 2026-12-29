@@ -4,6 +4,9 @@ import "testing"
 
 func TestDynamicCopies(t *testing.T) {
 	s := "abc"
+	if ByteLen(s) != 3 || ByteLen("é") != 2 {
+		t.Fatal("unexpected byte length")
+	}
 	length, capacity, pad := localCapacity(s)
 	a, b := escapingCopy(s), escapingCopy(s)
 	escapeCapacity := cap(a)
