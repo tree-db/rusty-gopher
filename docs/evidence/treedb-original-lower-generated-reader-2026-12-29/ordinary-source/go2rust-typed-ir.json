@@ -1,0 +1,15 @@
+{
+  "schema": "go2rust-typed-ir/v1",
+  "backend": "typed-ir",
+  "packages": 1,
+  "files": 1,
+  "functions": 2,
+  "blocks": 19,
+  "operations": 69,
+  "declared_functions": 2,
+  "concrete_instances": 2,
+  "closure_bodies": 0,
+  "package_initializers": 0,
+  "original_test_roots": 0,
+  "legacy_fallback": false
+}

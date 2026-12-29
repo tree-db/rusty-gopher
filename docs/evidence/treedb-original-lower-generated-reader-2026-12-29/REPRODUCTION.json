@@ -1,0 +1,787 @@
+{
+  "schema": "rg-original-lower-generated-selected-reader-compact-evidence/v1",
+  "scope": {
+    "read_only_evidence": true,
+    "ordinary_product_changes": false,
+    "no_workflow_import": true,
+    "fixture_is_one_retained_selected_leaf_path_not_whole_db": true,
+    "hand_storage_and_initialization_remain": true,
+    "canonical_live_error_unentered_in_real14": true,
+    "prior_private_inputs_not_regenerated": true,
+    "private_raw_data_published": false,
+    "prior_branch_retention_required": true
+  },
+  "actual_final": {
+    "head": "3f725bfef1dee2a862cce7ed220496645ec1b48a",
+    "tree": "087479ee3f3f083bb183e1b725fed910a7c41401",
+    "repository": "tree-db/rusty-gopher",
+    "historical_pr": 2295,
+    "frozen_base": "4de44150e2a5d420ae915880fa49f7f2998bfd12",
+    "dedicated_run": 52443497953,
+    "dedicated_job": 162232125321,
+    "actual_pass_time": "2026-12-29T03:47:32.4458432Z",
+    "normal_qualification": {
+      "checks_terminal": 25,
+      "success": 6,
+      "skipped": 19,
+      "failures": 0,
+      "core_run": 52443497732,
+      "core_a_job": 162232054096,
+      "core_a_roots_passed": 1274,
+      "core_a_roots_skipped": 0,
+      "core_a_raw_time": "2026-12-29T03:58:39.5334252Z",
+      "aggregate_job": 162240546181
+    },
+    "public_artifact": {
+      "id": 18112321338,
+      "bytes": 15795,
+      "sha256": "7e148b3d8c882bf9631439d0ebd509487741686ccc007c5eb59d896ddcb1ce41",
+      "created_at": "2026-12-29T03:47:33Z",
+      "expires_at": "2027-01-12T03:47:32Z",
+      "fresh_archive_reproduction_claimed": false,
+      "compact_public_members_copied_exact": true
+    },
+    "result_scope": {
+      "actual_generated_BlockGeneric_answers": true,
+      "all_five_actual_generated_sharedPrefixLen_calls_match_independent_per_call_byte_oracle_and_descriptor_snapshots": true,
+      "all_private_rows_match_retained_native_oracle": true,
+      "authenticated_exact_Cargo_lock_staged_before_vendoring": true,
+      "existing_alias_and_counter_assertions_retained": true,
+      "general_application_authority": false,
+      "generated_cut_totals_each_mode": {
+        "BlockWithMeta": 14,
+        "be64": 12,
+        "compare": 14,
+        "compose": 73,
+        "compose_be16": 7,
+        "compose_be32": 0,
+        "compose_be64": 0,
+        "fallback": 3,
+        "generated_BlockGeneric": 3,
+        "generated_sharedPrefixLen": 5,
+        "generic_get16": 88,
+        "generic_live_error": 0,
+        "get16": 186,
+        "live_error": 0
+      },
+      "generic_error_boundary_in_prior_synthetic19_only": true,
+      "hand_storage_and_initialization_remain": true,
+      "handwritten_BlockGeneric_remains": false,
+      "historical_compiler_native_writer_replayed": false,
+      "historical_native_reference_decoded_mismatches": 0,
+      "historical_native_reference_prior_guess_mismatches": 2,
+      "independent_raw_sorted_key_oracle_and_per_row_generated_cut_ledger": true,
+      "inlined_Equal_runtime_count_claimed": false,
+      "linked_minlz_sources_each_mode": 50,
+      "linked_sources_each_mode": 38,
+      "native_reference_rows": 14,
+      "new_native_executed": false,
+      "new_ordinary_compiler_source_extraction_replayed": false,
+      "outer_error_nilness_only_and_unentered": true,
+      "prior_ordinary_69_native_rows_replayed": 0,
+      "prior_public_archives_downloaded": 0,
+      "prior_real14_aggregate_cut_ledger_unchanged": true,
+      "prior_synthetic_rows_replayed": 0,
+      "private_historical_inputs_reused_not_regenerated": true,
+      "private_raw_observations_or_fingerprints_exported": false,
+      "private_work_removed": true,
+      "rust_modes_executed": [
+        "debug",
+        "release"
+      ],
+      "same_live_complete_Node": true,
+      "sharedPrefixLen_handwritten_bounded_cut_remains": false,
+      "status": "PASS"
+    }
+  },
+  "retained_public_files": {
+    "RESULT.json": [
+      1976,
+      "ab780a4aa9b25b5c4cc17b6783bd29a45131d5c840e648a9d1ac1326d1d534d0"
+    ],
+    "composition-source-custody.json": [
+      10436,
+      "05531394aa49732902c82fd93eed02ec552fbf961302b4cba5895b8c8f83d8a5"
+    ],
+    "lower_adapter.rs": [
+      24189,
+      "00fba4a8bc35b37fc5b76c0a7b7d360137c528d3d2998c17dbe04b9e08445af5"
+    ],
+    "shared_prefix_root.rs": [
+      6201,
+      "34f85cbeaae84aa8d95154ce7a154229944bec8c824d271e75bb35d1a2ca31b2"
+    ],
+    "shared_prefix_types.rs": [
+      82,
+      "d55f942bc32dc99a9f8659001dbfbe5ef20050f4fadeb5ba48d2bd36ab56f2e1"
+    ],
+    "Cargo.lock": [
+      7158,
+      "f2f6e094121c56f367500824b035afee295d2299b44a4297beac4f5c99e6c09a"
+    ],
+    "ordinary-source/counterpart.rs": [
+      7165,
+      "594df13b6418d396b76ac58eed29b99abfa28d55bfc68f7608a26ef9bc9d4a94"
+    ],
+    "ordinary-source/go_memory_types.rs": [
+      82,
+      "d55f942bc32dc99a9f8659001dbfbe5ef20050f4fadeb5ba48d2bd36ab56f2e1"
+    ],
+    "ordinary-source/go2rust-manifest.json": [
+      344,
+      "23d644af7a8b0d3fbd0e1ccf25ebf107df3327f508e835864ee2b37fbd54d663"
+    ],
+    "ordinary-source/go2rust-typed-ir.json": [
+      310,
+      "90b01b057e58b4e57ea55f3b95631ecb0ef09548769b10045965d694762ddc66"
+    ],
+    "ordinary-source/PROVENANCE.json": [
+      5098,
+      "36b1132cf254e9eb8afc0fea1c82574455ea2c64a4f4650ab3ab3eacb4b8f771"
+    ]
+  },
+  "linked_public_source_roster": {
+    "be16.rs": {
+      "pin": [
+        1715,
+        "7f50485d208cb8203e4d6868f95ddd89206394f35f84ba189669f01b7be2752f"
+      ],
+      "origin": {
+        "kind": "exact_immutable_git_source",
+        "repository": "tree-db/rusty-gopher",
+        "commit": "3f725bfef1dee2a862cce7ed220496645ec1b48a",
+        "path": "evidence/treedb-original-node-compose-executable-2026-12-28/be16.rs"
+      }
+    },
+    "be32.rs": {
+      "pin": [
+        3017,
+        "36e151a5e7f52a05afccdc455dba27a9d49485588e86a48a55eaabad569d4adb"
+      ],
+      "origin": {
+        "kind": "exact_immutable_git_source",
+        "repository": "tree-db/rusty-gopher",
+        "commit": "3f725bfef1dee2a862cce7ed220496645ec1b48a",
+        "path": "evidence/treedb-original-node-compose-executable-2026-12-28/be32.rs"
+      }
+    },
+    "be64.rs": {
+      "pin": [
+        5621,
+        "c8612c049db62fb912dcdf3d731406c489cdd797de21ad4455e72b7d0cfc52af"
+      ],
+      "origin": {
+        "kind": "exact_immutable_git_source",
+        "repository": "tree-db/rusty-gopher",
+        "commit": "3f725bfef1dee2a862cce7ed220496645ec1b48a",
+        "path": "evidence/treedb-original-node-compose-executable-2026-12-28/be64.rs"
+      }
+    },
+    "block_generic_cut_abi.rs": {
+      "pin": [
+        259,
+        "7f639c96cf1f1f6dc8d9ba59150359cffcf096706883aa974eaa8feefab5694d"
+      ],
+      "origin": {
+        "kind": "exact_immutable_git_source",
+        "repository": "tree-db/rusty-gopher",
+        "commit": "3f725bfef1dee2a862cce7ed220496645ec1b48a",
+        "path": "evidence/treedb-original-node-block-generic-executable-2026-12-29/go_root_cut_abi.rs"
+      }
+    },
+    "block_generic_root.rs": {
+      "pin": [
+        17622,
+        "e8af35408b774b86ab1f3fbc9f773ab1d034198d83a3400f8354a1ec44f701df"
+      ],
+      "origin": {
+        "kind": "exact_immutable_git_source",
+        "repository": "tree-db/rusty-gopher",
+        "commit": "3f725bfef1dee2a862cce7ed220496645ec1b48a",
+        "path": "evidence/treedb-original-node-block-generic-executable-2026-12-29/root.rs",
+        "relocation": {
+          "exact_occurrences": [
+            [
+              "crate::go_memory_types::Record_10",
+              "crate::go_memory_types::Record_9",
+              1
+            ],
+            [
+              "crate::go_root_cut_abi::",
+              "crate::block_generic_cut_abi::",
+              1
+            ]
+          ],
+          "exact_inverse_required": true
+        }
+      }
+    },
+    "block_meta_cut_abi.rs": {
+      "pin": [
+        749,
+        "8cb16f45d1fe299a34178fa9a777708b502f0e25f617b1e2306baf221023942f"
+      ],
+      "origin": {
+        "kind": "exact_immutable_git_source",
+        "repository": "tree-db/rusty-gopher",
+        "commit": "3f725bfef1dee2a862cce7ed220496645ec1b48a",
+        "path": "evidence/treedb-original-node-block-with-meta-executable-2026-12-29/go_root_cut_abi.rs",
+        "relocation": {
+          "exact_occurrences": [
+            [
+              "crate::go_memory_types::Record_10",
+              "crate::go_memory_types::Record_9",
+              1
+            ]
+          ],
+          "exact_inverse_required": true
+        }
+      }
+    },
+    "block_meta_root.rs": {
+      "pin": [
+        29939,
+        "e5b87c3f21927c232bfc8b98ea731ac3e91be811802dab268c4a5b1cd5b8460d"
+      ],
+      "origin": {
+        "kind": "exact_immutable_git_source",
+        "repository": "tree-db/rusty-gopher",
+        "commit": "3f725bfef1dee2a862cce7ed220496645ec1b48a",
+        "path": "evidence/treedb-original-node-block-with-meta-executable-2026-12-29/root.rs",
+        "relocation": {
+          "exact_occurrences": [
+            [
+              "crate::go_memory_types::Record_10",
+              "crate::go_memory_types::Record_9",
+              3
+            ],
+            [
+              "crate::go_root_cut_abi::",
+              "crate::block_meta_cut_abi::",
+              1
+            ]
+          ],
+          "exact_inverse_required": true
+        }
+      }
+    },
+    "codec.rs": {
+      "pin": [
+        4903,
+        "15a2277e8537a34915a109bec97e27c6ab3991b9bd92aa014e2f771cf1c1c527"
+      ],
+      "origin": {
+        "kind": "exact_immutable_git_source",
+        "repository": "tree-db/rusty-gopher",
+        "commit": "2665430029b0bdb6e25b94d60fe57fb61512b2f2",
+        "path": "testdata/typed_ir/treedb_readonly_codec_dict0/codec.rs",
+        "git_blob": "418a8df96469e234db2bfe23b37543a5f3fda1fc"
+      }
+    },
+    "compose_root.rs": {
+      "pin": [
+        9306,
+        "03930c607006e6f6379f9a4a7d8f650b62716268a757434dfe94fbb9a117cf80"
+      ],
+      "origin": {
+        "kind": "exact_immutable_git_source",
+        "repository": "tree-db/rusty-gopher",
+        "commit": "3f725bfef1dee2a862cce7ed220496645ec1b48a",
+        "path": "evidence/treedb-original-node-compose-executable-2026-12-28/root.rs"
+      }
+    },
+    "go_callable.rs": {
+      "pin": [
+        4908,
+        "c762a4579af4355b5392d1b4ba2e1aa5988bc5bfdd454cc69955a17d41544a90"
+      ],
+      "origin": {
+        "kind": "exact_immutable_git_source",
+        "repository": "tree-db/rusty-gopher",
+        "commit": "51f957d4f9f9985808e77c7fa9de7800c532632e",
+        "path": "docs/evidence/treedb-valuelog-writer-summary-trailer-2026-12-28/go_callable.rs"
+      }
+    },
+    "go_fmt_scalar.rs": {
+      "pin": [
+        77657,
+        "4062d482d4a9953328e8ea13237871a3b87ceb3bddfc32afe29a3c3a258a897c"
+      ],
+      "origin": {
+        "kind": "exact_immutable_git_source",
+        "repository": "tree-db/rusty-gopher",
+        "commit": "51f957d4f9f9985808e77c7fa9de7800c532632e",
+        "path": "docs/evidence/treedb-valuelog-writer-summary-trailer-2026-12-28/go_fmt_scalar.rs"
+      }
+    },
+    "go_interface.rs": {
+      "pin": [
+        21738,
+        "eff8c93f03585f9ab54bbb17414e7659bb4145c8df1ea8c3514c06166db5639a"
+      ],
+      "origin": {
+        "kind": "exact_immutable_git_source",
+        "repository": "tree-db/rusty-gopher",
+        "commit": "51f957d4f9f9985808e77c7fa9de7800c532632e",
+        "path": "docs/evidence/treedb-valuelog-writer-summary-trailer-2026-12-28/go_interface.rs"
+      }
+    },
+    "go_interface_std.rs": {
+      "pin": [
+        27581,
+        "8539d18acc30ee3c24755a7226fb1a6b1487a903f87783f80df5ec790c75e3e5"
+      ],
+      "origin": {
+        "kind": "exact_immutable_git_source",
+        "repository": "tree-db/rusty-gopher",
+        "commit": "51f957d4f9f9985808e77c7fa9de7800c532632e",
+        "path": "docs/evidence/treedb-valuelog-writer-summary-trailer-2026-12-28/go_interface_std.rs"
+      }
+    },
+    "go_memory.rs": {
+      "pin": [
+        29410,
+        "5257aadd85c53147559d9b7577afa280a0b8da36c96d17300e4ae3cd87154523"
+      ],
+      "origin": {
+        "kind": "exact_immutable_git_source",
+        "repository": "tree-db/rusty-gopher",
+        "commit": "51f957d4f9f9985808e77c7fa9de7800c532632e",
+        "path": "docs/evidence/treedb-valuelog-writer-summary-trailer-2026-12-28/go_memory.rs"
+      }
+    },
+    "go_memory_types.rs": {
+      "pin": [
+        1717,
+        "0c8f326754568eff741a602bd0741645a597afa5799da2df7c86758edefb9ba9"
+      ],
+      "origin": {
+        "kind": "exact_immutable_git_source",
+        "repository": "tree-db/rusty-gopher",
+        "commit": "25fbe3b8c8c320cc9812f0297e6510e6c9308751",
+        "path": "evidence/treedb-original-lower-leaf-search-composed/go_memory_types.rs"
+      }
+    },
+    "go_native_local_inventory.rs": {
+      "pin": [
+        22545,
+        "ddce459b8edfb6ee41828bed2c9c48b370a6cc86524d46bb90f6891d4156c40f"
+      ],
+      "origin": {
+        "kind": "exact_immutable_git_source",
+        "repository": "tree-db/rusty-gopher",
+        "commit": "2665430029b0bdb6e25b94d60fe57fb61512b2f2",
+        "path": "internal/compiler/runtime/go_native_local_inventory.rs",
+        "git_blob": "20cb02ab5f11d27518f82e910011be854871c818",
+        "append_exact": {
+          "path": "internal/compiler/runtime/go_native_local_inventory_read.rs",
+          "git_blob": "b0c552acf3d445263cd81dc90884a6593b436673"
+        },
+        "operation": "literal byte concatenation"
+      }
+    },
+    "go_root_cut_abi.rs": {
+      "pin": [
+        898,
+        "3f229cf1f5dfa2a0aa128b077dfaedf0e4214369a99ce7cfce92e26a2e3ec0d5"
+      ],
+      "origin": {
+        "kind": "exact_immutable_git_source",
+        "repository": "tree-db/rusty-gopher",
+        "commit": "25fbe3b8c8c320cc9812f0297e6510e6c9308751",
+        "path": "evidence/treedb-original-lower-leaf-search-composed/go_root_cut_abi.rs"
+      }
+    },
+    "go_root_observation_abi.rs": {
+      "pin": [
+        326,
+        "57bbf6a6a78b91cb0d90a83af76995a13afb885874b4ad93a86977e8db7850a2"
+      ],
+      "origin": {
+        "kind": "exact_immutable_git_source",
+        "repository": "tree-db/rusty-gopher",
+        "commit": "3f725bfef1dee2a862cce7ed220496645ec1b48a",
+        "path": "evidence/treedb-original-node-compose-executable-2026-12-28/go_root_observation_abi.rs"
+      }
+    },
+    "leaf_compare_root.rs": {
+      "pin": [
+        36028,
+        "ba46129af92c64b0ce4837a2cbb118677a81922a58bb9b3e5573763ffda610a1"
+      ],
+      "origin": {
+        "kind": "exact_immutable_git_source",
+        "repository": "tree-db/rusty-gopher",
+        "commit": "25fbe3b8c8c320cc9812f0297e6510e6c9308751",
+        "path": "evidence/treedb-original-lower-leaf-search-composed/leaf_compare_root.rs"
+      }
+    },
+    "leaf_compare_types.rs": {
+      "pin": [
+        82,
+        "58a6544b8fe85733bf83a2e4f411eb59bc356ebf6443a0623b84217061c0025d"
+      ],
+      "origin": {
+        "kind": "exact_immutable_git_source",
+        "repository": "tree-db/rusty-gopher",
+        "commit": "25fbe3b8c8c320cc9812f0297e6510e6c9308751",
+        "path": "evidence/treedb-original-lower-leaf-search-composed/leaf_compare_types.rs"
+      }
+    },
+    "leaf_read.rs": {
+      "pin": [
+        8148,
+        "9f8456d00e5cf54c23610f31387c527fe74d52ca78f79136b71cb53c50271120"
+      ],
+      "origin": {
+        "kind": "exact_immutable_git_source",
+        "repository": "tree-db/rusty-gopher",
+        "commit": "2665430029b0bdb6e25b94d60fe57fb61512b2f2",
+        "path": "testdata/typed_ir/treedb_readonly_stored_leaf_read/leaf_read.rs",
+        "git_blob": "89c48e4ba49a15585b28dcea38e7dc54ab3d59ca"
+      }
+    },
+    "leaf_revisions_cut_abi.rs": {
+      "pin": [
+        281,
+        "f62c1ac63ee45f420ccd844104f8138ac0690aca40655104fb889f9ecbc600df"
+      ],
+      "origin": {
+        "kind": "exact_immutable_git_source",
+        "repository": "tree-db/rusty-gopher",
+        "commit": "3f725bfef1dee2a862cce7ed220496645ec1b48a",
+        "path": "evidence/treedb-original-lower-generated-block-with-meta-2026-12-29/leaf_revisions_cut_abi.rs"
+      }
+    },
+    "lower_adapter.rs": {
+      "pin": [
+        24189,
+        "00fba4a8bc35b37fc5b76c0a7b7d360137c528d3d2998c17dbe04b9e08445af5"
+      ],
+      "origin": {
+        "kind": "retained_final_actual_linked_module",
+        "local_file": "lower_adapter.rs"
+      }
+    },
+    "main.rs": {
+      "pin": [
+        1078,
+        "65c91787903d7edc4895a0c5e26b6fa556d5cdf19d239e86bfd7cff11a842a45"
+      ],
+      "origin": {
+        "kind": "deterministic_exact_build_helper_module_roster",
+        "operation": "Build the exact allow prelude, sorted module declarations for the other 37 file stems, and original bounded Reader main entrypoint; verify final actual source pin.",
+        "source_helper_commit": "1ad26b859737c90b58f2a090293f5f10331e87cb",
+        "source_helper_path": "scripts/verify/qualify-original-node-lower-search-live.py",
+        "source_helper_git_blob": "4841b3b9e45d30c3a9d81988c77e93ee621a1b50"
+      }
+    },
+    "metadata_cut_abi.rs": {
+      "pin": [
+        391,
+        "3255279627e42e3ef3a74f1c9dd2d48bf70e143a99bcc74facca11a9349bfe4a"
+      ],
+      "origin": {
+        "kind": "exact_immutable_git_source",
+        "repository": "tree-db/rusty-gopher",
+        "commit": "25fbe3b8c8c320cc9812f0297e6510e6c9308751",
+        "path": "evidence/treedb-original-lower-leaf-search-composed/metadata_cut_abi.rs"
+      }
+    },
+    "metadata_root.rs": {
+      "pin": [
+        15059,
+        "c0b7d5a7a1d47f60e0f5bb8aa1b4f7dd23386018e8ee8aebc86a6c8bba6d3be0"
+      ],
+      "origin": {
+        "kind": "exact_immutable_git_source",
+        "repository": "tree-db/rusty-gopher",
+        "commit": "25fbe3b8c8c320cc9812f0297e6510e6c9308751",
+        "path": "evidence/treedb-original-lower-leaf-search-composed/metadata_root.rs"
+      }
+    },
+    "node_count_root.rs": {
+      "pin": [
+        641,
+        "8dd9bf0c444fc4fc1ddf0d895d760c41b847c4622785620df63925bf8e52b610"
+      ],
+      "origin": {
+        "kind": "exact_immutable_git_source",
+        "repository": "tree-db/rusty-gopher",
+        "commit": "de1d8cb55c1f69203715112651b74086de0c0665",
+        "path": "evidence/treedb-original-lower-leaf-search-composed-count/node_count_root.rs"
+      }
+    },
+    "node_get16_root.rs": {
+      "pin": [
+        1713,
+        "33e8cf0647f7b51c460d2a8da188ab42ef0acf347bb650aed4d2419643dd080f"
+      ],
+      "origin": {
+        "kind": "exact_immutable_git_source",
+        "repository": "tree-db/rusty-gopher",
+        "commit": "2cbb08b1af47f1b7b563450771b6f93d9f9568db",
+        "path": "evidence/treedb-original-lower-leaf-search-composed-get16/node_get16_root.rs"
+      }
+    },
+    "node_leaf_revisions_root.rs": {
+      "pin": [
+        1562,
+        "403fab688d42841952dc86a772d7a694f527f976f03e64c3c6737788ddfe3862"
+      ],
+      "origin": {
+        "kind": "exact_immutable_git_source",
+        "repository": "tree-db/rusty-gopher",
+        "commit": "3f725bfef1dee2a862cce7ed220496645ec1b48a",
+        "path": "evidence/treedb-original-lower-generated-block-with-meta-2026-12-29/node_leaf_revisions_root.rs"
+      }
+    },
+    "node_rawflags_root.rs": {
+      "pin": [
+        849,
+        "7e8e60f2a848c580de95a9fa810013a673d2d0d80fc782212e96871918d32188"
+      ],
+      "origin": {
+        "kind": "exact_immutable_git_source",
+        "repository": "tree-db/rusty-gopher",
+        "commit": "3f725bfef1dee2a862cce7ed220496645ec1b48a",
+        "path": "evidence/treedb-original-lower-generated-block-with-meta-2026-12-29/node_rawflags_root.rs"
+      }
+    },
+    "rawflags_cut_abi.rs": {
+      "pin": [
+        262,
+        "435421778bb08f17a42497574dd24292bdd9489e28c1418ea0240d01fa99c1ee"
+      ],
+      "origin": {
+        "kind": "exact_immutable_git_source",
+        "repository": "tree-db/rusty-gopher",
+        "commit": "3f725bfef1dee2a862cce7ed220496645ec1b48a",
+        "path": "evidence/treedb-original-lower-generated-block-with-meta-2026-12-29/rawflags_cut_abi.rs"
+      }
+    },
+    "reader.rs": {
+      "pin": [
+        39444,
+        "431be556ae918a5c2158f086ff83945c93bb7bc5da804f5b82249d7bf2b72c51"
+      ],
+      "origin": {
+        "kind": "exact_immutable_git_source",
+        "repository": "tree-db/rusty-gopher",
+        "commit": "2665430029b0bdb6e25b94d60fe57fb61512b2f2",
+        "path": "testdata/typed_ir/treedb_readonly_original_projected_get/reader.rs",
+        "git_blob": "fdf53771ca5a69c3f7d2ac75a0ef184e368fe842",
+        "extension_exact": {
+          "path": "testdata/typed_ir/treedb_original_iterator_next_component/reader_next_storage.rs",
+          "git_blob": "903eb7bb6dac04ca1066129b2f1a9abdc946c600"
+        },
+        "operation": "exact guard insertion and storage extension inverse in authenticated build_and_run"
+      }
+    },
+    "root.rs": {
+      "pin": [
+        23289,
+        "3dac51c53128a5604ab63ac6b9a2fd8432834cf3b137aa53187ca81eaf0e67f9"
+      ],
+      "origin": {
+        "kind": "exact_immutable_git_source",
+        "repository": "tree-db/rusty-gopher",
+        "commit": "25fbe3b8c8c320cc9812f0297e6510e6c9308751",
+        "path": "evidence/treedb-original-lower-leaf-search-composed/root.rs"
+      }
+    },
+    "root_read.rs": {
+      "pin": [
+        7974,
+        "4c0e22db5c70b71a33d25033cf083a1cf36ae6091ca14d84382f440f4ef3fc9e"
+      ],
+      "origin": {
+        "kind": "exact_immutable_git_source",
+        "repository": "tree-db/rusty-gopher",
+        "commit": "2665430029b0bdb6e25b94d60fe57fb61512b2f2",
+        "path": "testdata/typed_ir/treedb_readonly_selected_root/root_read.rs",
+        "git_blob": "045823a3a3d3f9a0b22b8dda33c185ac2210a46d"
+      }
+    },
+    "root_v1.rs": {
+      "pin": [
+        10265,
+        "874f0d340a9a60aa23e560934755a3cdd720866f644f0cf8fbb864e3184633c1"
+      ],
+      "origin": {
+        "kind": "exact_immutable_git_source",
+        "repository": "tree-db/rusty-gopher",
+        "commit": "2665430029b0bdb6e25b94d60fe57fb61512b2f2",
+        "path": "testdata/typed_ir/treedb_readonly_public_bounded/root_v1.rs",
+        "git_blob": "ae30bc74665d1173b7837215332e0405edca80d4"
+      }
+    },
+    "shared_prefix_root.rs": {
+      "pin": [
+        6201,
+        "34f85cbeaae84aa8d95154ce7a154229944bec8c824d271e75bb35d1a2ca31b2"
+      ],
+      "origin": {
+        "kind": "retained_final_actual_linked_module",
+        "local_file": "shared_prefix_root.rs",
+        "ordinary_source": "ordinary-source/counterpart.rs",
+        "root_offset": 988,
+        "raw_root_bytes": 6177,
+        "raw_root_sha256": "48622f8c64fd160a269246100d5fa0477a5c467ed103bf237369208eaa9710a9",
+        "relocation": {
+          "exact_occurrences": [
+            [
+              "crate::go_memory_types::Record_11",
+              "crate::shared_prefix_types::Record_11",
+              6
+            ]
+          ],
+          "exact_inverse_required": true
+        }
+      }
+    },
+    "shared_prefix_types.rs": {
+      "pin": [
+        82,
+        "d55f942bc32dc99a9f8659001dbfbe5ef20050f4fadeb5ba48d2bd36ab56f2e1"
+      ],
+      "origin": {
+        "kind": "retained_final_actual_linked_module",
+        "local_file": "shared_prefix_types.rs",
+        "identical_original_asset": "ordinary-source/go_memory_types.rs"
+      }
+    },
+    "vlog_read.rs": {
+      "pin": [
+        22181,
+        "05fd498359d174cd3f2d2fba3f45d5d6dceb1bf20288f6d0f3b3898157340a9b"
+      ],
+      "origin": {
+        "kind": "exact_immutable_git_source",
+        "repository": "tree-db/rusty-gopher",
+        "commit": "2665430029b0bdb6e25b94d60fe57fb61512b2f2",
+        "path": "testdata/typed_ir/treedb_readonly_original_projected_get/vlog_read.rs",
+        "git_blob": "a82e47e99b2bcd911486d1127670474aa315b22e"
+      }
+    }
+  },
+  "immutable_source_refs": {
+    "lower_and_metadata": {
+      "commit": "25fbe3b8c8c320cc9812f0297e6510e6c9308751",
+      "tree": "f41b16c3d468610ee49e0436993f564e5c69e150"
+    },
+    "get16": {
+      "commit": "2cbb08b1af47f1b7b563450771b6f93d9f9568db",
+      "tree": "2e533fd0688d78b54ab2cbd0b7d06beb44fafcf0"
+    },
+    "count": {
+      "commit": "de1d8cb55c1f69203715112651b74086de0c0665",
+      "tree": "729e50aa98975c7d4a3636194c6e4a72aeca1575"
+    },
+    "runtime": {
+      "commit": "51f957d4f9f9985808e77c7fa9de7800c532632e",
+      "tree": "9cd6e8f800d94c1d50ffb70ab81353b59c636905"
+    },
+    "fifth": {
+      "commit": "2665430029b0bdb6e25b94d60fe57fb61512b2f2",
+      "tree": "6327f05b42f24346b4259d484b9b0639a1324cf3",
+      "asset_roster_source": "scripts/verify/qualify-original-iterator-ensure-scratch-composed.py",
+      "asset_roster_blob": "46c1f6f82ae383a5cc2dd41754ab97584d5fcb82"
+    },
+    "lower_helper": {
+      "commit": "1ad26b859737c90b58f2a090293f5f10331e87cb",
+      "tree": "6a3122dbad9e9ec1cb6f9dce563abd2c9bac643e",
+      "source": "scripts/verify/qualify-original-node-lower-search-live.py",
+      "git_blob": "4841b3b9e45d30c3a9d81988c77e93ee621a1b50"
+    },
+    "original": {
+      "repository": "tree-db/treedb",
+      "commit": "2981ed978647a4c197912596e2581eec663cd9fd",
+      "tree": "71db458e2a0bdf346cfcc62423a7fa4d40a7d608"
+    },
+    "minlz": {
+      "repository": "minio/minlz-rs",
+      "commit": "46b55a4e86b79c6a11a69af23345277524996004",
+      "tree": "b6980d45264f6c9950c6780bcb576e6d26f6fa07",
+      "linked_sources_each_mode": 50
+    },
+    "final_historical": {
+      "commit": "3f725bfef1dee2a862cce7ed220496645ec1b48a",
+      "tree": "087479ee3f3f083bb183e1b725fed910a7c41401",
+      "retained_branch": "coverage/m-original-node-leaf-revisions-live"
+    }
+  },
+  "historical_exact_driver_and_workflow": {
+    "head": "3f725bfef1dee2a862cce7ed220496645ec1b48a",
+    "driver": "scripts/verify/qualify-original-node-lower-generated-shared-prefix.py",
+    "driver_git_blob": "bdb6adafe5552877cf2b5a552a9211e09e4f67f4",
+    "workflow": ".github/workflows/treedb-original-node-lower-generated-shared-prefix.yml",
+    "workflow_git_blob": "bc932c98e9bdb15f63472001025e9550d74086be",
+    "previous_generated_fallback_driver": "scripts/verify/qualify-original-node-lower-generated-block-generic.py",
+    "previous_driver_git_blob": "0bed47f50ac4ca28d6c373d3be5ef0d052924aa6",
+    "previous_public_reproduction_manifest": "evidence/treedb-original-lower-generated-block-with-meta-2026-12-29/PROVENANCE.json",
+    "previous_public_reproduction_manifest_pin": [
+      12446,
+      "a463436e4eb9860953818ac1f625513bc81dbd0b5eb235f54c91cbae474aeeb7"
+    ],
+    "immutable_retained_source_branch_required": true
+  },
+  "private_historical_inputs": {
+    "writer": {
+      "id": 17790590179,
+      "bytes": 23347868,
+      "sha256": "90b15a64a47f676f4ae3be940fef336cb9b2964acbdbce39c5e725b89998a9c6",
+      "expires_at": "2027-01-07T17:56:53Z",
+      "producer_head": "a9671885f2d126352400d892c27db78e18793104",
+      "producer_run": 51638777680,
+      "producer_job": 159615971810
+    },
+    "native_reference": {
+      "id": 18020046861,
+      "bytes": 110537,
+      "sha256": "24bb21f20f23c4b50a349277d8017a5bb556442fdfd6120ff1b2480613005db8",
+      "expires_at": "2027-01-11T03:56:57Z",
+      "producer_head": "284dbb353dc60f36037135dc9f814daef0856535",
+      "producer_run": 52220452305,
+      "producer_job": 161484882711
+    },
+    "raw_files_not_retained_here": true,
+    "old_archive_reproduction_not_claimed": true,
+    "old_public_artifacts_not_required": true
+  },
+  "future_reproduction": {
+    "public_source_steps": [
+      "Use all listed immutable Git refs and exact actual source pins; verify each retained local public file length and SHA-256.",
+      "Reconstitute all38 Rust source files by the exact source-origin map. Use only the recorded byte namespace relocations with inverse, original checked reader extension and guard, literal inventory concatenation, and deterministic main module roster; verify every actual linked source pin before build.",
+      "Use exact recorded prior authenticated helper and Cargo.lock staged before vendoring, plus pinned MinLZ sources. The historical driver demonstrates exact offline Rust debug/release build/source-dependency checks. Never invoke historical native or compiler work merely to reconstruct public source."
+    ],
+    "fresh_private_recipe": {
+      "not_executed": true,
+      "requires_new_scoped_input_authentication": true,
+      "as_written_historical_driver_requires_exact_historical_archive_ids_and_digests": true,
+      "writer_source": {
+        "head": "a9671885f2d126352400d892c27db78e18793104",
+        "workflow": ".github/workflows/treedb-original-597-native-writer.yml",
+        "capture": "scripts/verify/capture-treedb-original-597-native-writer.py",
+        "capture_git_blob": "76ed16046b54566177470865f867296276391efe"
+      },
+      "native_source": {
+        "head": "284dbb353dc60f36037135dc9f814daef0856535",
+        "workflow": ".github/workflows/treedb-original-node-lower-native-diagnostic.yml",
+        "capture": "scripts/verify/measure-original-node-lower-native-diagnostic.py",
+        "capture_git_blob": "11db2ce7d00c0b91ba698af93eeea1d5f96b2edb",
+        "observer": "testdata/typed_ir/treedb_original_node_lower_native_diagnostic/native_observer.go.txt",
+        "observer_git_blob": "ceee33c95832f9c98733a671f5341eabce02c47d",
+        "probe": "testdata/typed_ir/treedb_original_node_lower_native_diagnostic/native_probe.go",
+        "probe_git_blob": "d974624d8777704aefca7c75bd29052d01f42c2a"
+      },
+      "steps": [
+        "Authenticate distinct clean pinned source and exact writer capture/reference helpers and Go toolchain. Acquire original dependency module bytes privately against pinned go.sum; never rely on unverified old module-cache archives.",
+        "Run the original extracted writer once in a fresh owner-only isolated location and verify expected key/cardinality and native source custody. Freeze the newly produced database with its own private receipt.",
+        "Acquire the selected leaf through original read-only native oracle; independently raw-decode the actual data and derive fresh expected queries. Compare fresh Go-free Rust D/R and authenticated generated source/cut ledger; do not claim old raw archive or previously retained native transcript byte equality.",
+        "Keep all database files, raw page/query/transcript and private hashes owner-only. Publish only compact counts, review scope, public emitted source/ABI, authenticated lock and source pins. Remove private execution workspace according to explicit scope.",
+        "When either historical private archive expires, do not weaken the old digest gate or claim a regenerated historical ZIP. Scope a new independent private fixture/reference witness, pin its newly measured source/data custody separately, and compare its actual native and generated results. Do not publish raw pages, query values, transcripts or private observation fingerprints."
+      ]
+    }
+  }
+}

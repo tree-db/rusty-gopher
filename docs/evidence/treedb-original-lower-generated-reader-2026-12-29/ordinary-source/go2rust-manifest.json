@@ -1,0 +1,14 @@
+{
+  "schema": "go2rust-manifest/v1",
+  "backend": "typed-ir",
+  "files": [
+    {
+      "go": "main.go",
+      "rust": "src/go/main.rs",
+      "package": "example.invalid/original-shared-prefix-len",
+      "role": "production",
+      "sha256": "e83c589d0d0ff3b5ae3d5bbc0c5f3fac14ca6fcfdfc1c11c852a24930c7fd5fd"
+    }
+  ],
+  "not_selected": []
+}
