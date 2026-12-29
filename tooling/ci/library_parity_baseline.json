@@ -1,0 +1,116 @@
+{
+  "schema": "rusty-gopher-library-parity-baseline/v1",
+  "reviewed_compiler_source": "64e2dc9e967bdc2f823d505ff5c5d68a50d30781",
+  "rows": {
+    "go-varint": {
+      "path": "upstream/go-varint",
+      "package": "github.com/multiformats/go-varint",
+      "origin": "multiformats/go-varint@a3ded45ab16ca9f2f2a516e68053ffa7ebd9bb0e (v0.0.6)",
+      "source_sha256": "ca5a988aa42dd496cd486077429e9dcc3cadbbc8afb22d99436345b180498f9c",
+      "roots": {
+        "varint_test.go": [
+          "TestVarintSize",
+          "TestOverflow",
+          "TestNotMinimal",
+          "TestNotMinimalRead",
+          "TestUnderflow",
+          "TestEOF",
+          "TestUnexpectedEOF"
+        ]
+      },
+      "expect": {
+        "legacy": null,
+        "typed-ir": {
+          "stage": "translate",
+          "code": "typed-ir-unsupported",
+          "source_path": null,
+          "reason": "native bytes comparison does not own stock named storage type"
+        }
+      }
+    },
+    "go-wordwrap": {
+      "path": "upstream/go-wordwrap",
+      "package": "github.com/mitchellh/go-wordwrap",
+      "origin": "mitchellh/go-wordwrap@ecf0936a077a4bd73a1cc2ac5c370f2b55618d62",
+      "source_sha256": "2b4fafa2b22d7e96a686f8f1adc9b0d4c30211388e4bf54d42c4f2bea5cf69a0",
+      "roots": {
+        "wordwrap_test.go": [
+          "TestWrapString"
+        ]
+      },
+      "expect": {
+        "legacy": null,
+        "typed-ir": {
+          "stage": "translate",
+          "code": "typed-ir-unsupported",
+          "source_path": null,
+          "reason": "native bytes comparison does not own stock named storage type"
+        }
+      }
+    },
+    "go-circbuf": {
+      "path": "upstream/go-circbuf",
+      "package": "github.com/armon/circbuf",
+      "origin": "armon/circbuf@5111143e8da2e98b4ea6a8f32b9065ea1821c191 (staged go.mod)",
+      "source_sha256": "5c93235b930bf01f19c7c4d136ce7fa61f2661f4e9d43841b8ea21bef0c8144e",
+      "roots": {
+        "circbuf_test.go": [
+          "TestBuffer_Impl",
+          "TestBuffer_ShortWrite",
+          "TestBuffer_FullWrite",
+          "TestBuffer_LongWrite",
+          "TestBuffer_HugeWrite",
+          "TestBuffer_ManySmall",
+          "TestBuffer_MultiPart",
+          "TestBuffer_Reset"
+        ]
+      },
+      "expect": {
+        "legacy": null,
+        "typed-ir": {
+          "stage": "translate",
+          "code": "typed-ir-unsupported",
+          "source_path": null,
+          "reason": "typed fmt possibly nil local argument is not yet proved"
+        }
+      }
+    },
+    "strictjson": {
+      "path": "upstream/strictjson",
+      "package": "treedb.dev/internal/strictjson",
+      "origin": "tree-db/rusty-gopher@bbcd5ba5d1727556efc957ec7a9593756d214d02 (staged TreeDB original)",
+      "source_sha256": "d20dae0846458677bf1a417e4c18be60b3e611d85eeaf278a57ccbfa05f7f0c0",
+      "roots": {
+        "valid_test.go": [
+          "TestValidUnicode"
+        ]
+      },
+      "expect": {
+        "legacy": null,
+        "typed-ir": {
+          "stage": "translate",
+          "code": "typed-ir-unsupported",
+          "source_path": "valid.go",
+          "reason": "byte search requires an ordinary checked stock command"
+        }
+      }
+    },
+    "test_variants": {
+      "path": "testdata/typed_ir/test_variants",
+      "package": "example.test/generic-test-harness",
+      "origin": "tree-db/rusty-gopher@64e2dc9e967bdc2f823d505ff5c5d68a50d30781",
+      "source_sha256": "9729e0a0540be9dfd79093d94efec6614771fe5ea17ef41c942e160170a44a3c",
+      "roots": {
+        "counter_test.go": [
+          "TestOriginalStorage"
+        ],
+        "outer_test.go": [
+          "TestExternalStorage"
+        ]
+      },
+      "expect": {
+        "typed-ir": null
+      }
+    }
+  }
+}
