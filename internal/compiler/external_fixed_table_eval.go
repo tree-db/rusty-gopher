@@ -204,6 +204,15 @@ func (q *externalFixedProgram) guard(x ast.Expr) func([]uint64) (bool, bool) {
 	if n == nil || n.Op != token.EQL && n.Op != token.NEQ && n.Op != token.LSS {
 		return nil
 	}
+	// Constant comparisons use Go's exact values, including untyped
+	// integers that cannot be represented by the machine's slots.
+	if folded := q.p.Info.Types[n].Value; folded != nil {
+		if folded.Kind() != constant.Bool {
+			return nil
+		}
+		more := constant.BoolVal(folded)
+		return func([]uint64) (bool, bool) { return more, true }
+	}
 	kind, ok := externalFixedIntType(q.p.Info.TypeOf(n.X))
 	left, right := q.value(n.X, 0), q.value(n.Y, 0)
 	if !ok || left == nil || right == nil {

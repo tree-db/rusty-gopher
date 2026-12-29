@@ -43,9 +43,11 @@ func TestExternalFixedTableInit(t *testing.T) {
 		name, source, reason string
 	}{
 		{"all rows", externalFixedTableSource, ""},
+		{"large false constant guard", strings.Replace(externalFixedTableSource, "count := 0", "count := 0; for 1<<63 < 0 { count++ }", 1), ""},
 		{"pre-init helper read", externalFixedTableSource + "var early = leadingAt(3)\n", "pre-init fixture"},
 		{"pre-init direct read", externalFixedTableSource + "var early = readings[3].leading\n", "after init"},
 		{"divergent shift", strings.Replace(externalFixedTableSource, "bits <<= 1", "bits <<= 0", 1), "terminate"},
+		{"large true constant guard", strings.Replace(externalFixedTableSource, "count := 0", "count := 0; for 0 < 1<<63 { count++ }", 1), "terminate"},
 		{"negative shift", strings.Replace(externalFixedTableSource, "value >>= 80", "count = -1; value >>= count", 1), "negative shift"},
 		{"out of range", strings.Replace(externalFixedTableSource, "readings[row].leading", "readings[row+12].leading", 1), "current row"},
 		{"shadowed counter", strings.Replace(externalFixedTableSource, "bits <<= 1", "bits := bits; bits <<= 1; _ = bits", 1), "local"},

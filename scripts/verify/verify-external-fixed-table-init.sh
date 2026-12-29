@@ -134,7 +134,7 @@ for mode in debug release; do
  grep -F '::g_TestSeededTable ... ok' "$w/results/seeded-$mode"
 done
 
-for mode in pre-init-current pre-init-helper writes address array-escape wrong-row shadow divergent effect budget; do
+for mode in pre-init-current pre-init-helper writes address array-escape wrong-row shadow divergent constant-divergent effect budget; do
  probe="$w/seeded-$mode-source"
  cp -R "$w/seeded" "$probe"
  file="$probe/sample/seeded_test.go"
@@ -161,6 +161,10 @@ for mode in pre-init-current pre-init-helper writes address array-escape wrong-r
    sed -i 's/source >>= 1/source >>= 0/' "$file"
    detail='inner loop did not terminate within its bound'
    ;;
+  constant-divergent)
+   sed -i 's/width := uint16(0)/width := uint16(0); for 0 < 1<<63 { width += 1 }/' "$file"
+   detail='inner loop did not terminate within its bound'
+   ;;
   effect)
    sed -i 's/width += 2/width += 2; println(source)/' "$file"
    detail='only update its own locals and current row fields'
@@ -173,4 +177,4 @@ for mode in pre-init-current pre-init-helper writes address array-escape wrong-r
  (cd "$probe"; go test -p 1 -c -buildvcs=false -o "$w/seeded-$mode-go-test" ./sample)
  refuse "$c" "seeded-negative-$mode" "$probe" "$detail"
 done
-echo 'PASS: seeded fixed table with all 51 fields compared by the original unit in Go and Go-free Rust debug/release, 10 Go-valid atomic negatives'
+echo 'PASS: seeded fixed table with all 51 fields compared by the original unit in Go and Go-free Rust debug/release, 11 Go-valid atomic negatives'
