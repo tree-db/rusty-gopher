@@ -770,8 +770,8 @@ def qualify_block_fragment(local,cuts,decls,source,baseline_types,report):
         params,rets,n=want_cuts[name];method=name.endswith("BlockGeneric")
         if method:need(abi([r["receiver"]])==[("*treedb.dev/internal/node.Node",ptr)],"different actual canonical fallback receiver ABI")
         else:need(not r.get("receiver"),"different receiverless cut ABI")
-        physical=[x for x in local["calls"] if x["site"]["target"]==key]
-        need(len(physical)==n==r["calls"] and all((x["symbol"],x["instance"])==(symbol,r["instance"]) for x in physical) and
+        physical_calls=[x for x in local["calls"] if x["site"]["target"]==key]
+        need(len(physical_calls)==n==r["calls"] and all((x["symbol"],x["instance"])==(symbol,r["instance"]) for x in physical_calls) and
              abi(r["params"])==params and abi(r["results"])==rets,"different exact checked direct cut ABI")
         args=(["receiver: "+ptr] if method else [])+["arg_"+str(j)+": "+x[1] for j,x in enumerate(params)]
         ret=rets[0][1] if len(rets)==1 else "("+", ".join(x[1] for x in rets)+")"
@@ -780,8 +780,8 @@ def qualify_block_fragment(local,cuts,decls,source,baseline_types,report):
     need(set(got)==set(want_cuts) and len(frag["cuts"])==5,"different exact five distinct direct cut declarations")
     errors=frag["error_read_cuts"];need(len(errors)==1,"different exact canonical live error seam")
     error=errors[0];sym=error["symbol"];name=error["rust_name"]
-    physical=local["same_owner_error_reads"]
-    need(len(physical)==error["calls"]==5 and all(x["symbol"]==sym and x["declaration"]==error["declaration"] for x in physical) and
+    physical_errors=local["same_owner_error_reads"]
+    need(len(physical_errors)==error["calls"]==5 and all(x["symbol"]==sym and x["declaration"]==error["declaration"] for x in physical_errors) and
          name=="read_error_"+str(sym) and abi([error["result"]])==[("error",e)] and error["needs_independent_implementation"] is True,
          "different exact five canonical same-owner live error read call ABI")
     expected_trait+="    fn "+name+"() -> "+e+";\n}\n"

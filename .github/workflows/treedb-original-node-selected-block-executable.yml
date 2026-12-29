@@ -17,7 +17,7 @@ jobs:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
         with:
           persist-credentials: false
-          fetch-depth: 3
+          fetch-depth: 4
       - name: Authenticate exact frozen logical feature and nine-path source delta
         shell: bash
         env:
@@ -29,7 +29,9 @@ jobs:
           test "$(git --no-replace-objects rev-parse HEAD)" = "$GITHUB_SHA"
           test "$(git --no-replace-objects rev-parse HEAD^1)" = "$EVENT_BASE"
           test "$(git --no-replace-objects rev-parse HEAD^2)" = "$EVENT_HEAD"
-          test "$(git --no-replace-objects rev-parse "$EVENT_HEAD^")" = 3d2d38ba06e41aa9db380d571809d9d3d1b1c1d0
+          test "$(git --no-replace-objects rev-parse "$EVENT_HEAD^")" = 5e41c22b08a0d312907a40d037fd3183f74c31d4
+          test "$(git --no-replace-objects rev-parse "$EVENT_HEAD~2")" = 3d2d38ba06e41aa9db380d571809d9d3d1b1c1d0
+          test "$(git --no-replace-objects rev-parse "5e41c22b08a0d312907a40d037fd3183f74c31d4^{tree}")" = b6dc847dedf5ab3e6cf80228dbc2368c8a54a2bf
           test "$(git --no-replace-objects rev-parse 3d2d38ba06e41aa9db380d571809d9d3d1b1c1d0^{tree})" = 01fde3666bca953065e54e458d93167ea62ad934
           test "$(git --no-replace-objects rev-parse "$EVENT_BASE^{tree}")" = eab141928f3a0c0385285d3ef681c051e940635b
           test "$(git --no-replace-objects rev-parse 'HEAD^{tree}')" = "$(git --no-replace-objects rev-parse "$EVENT_HEAD^{tree}")"
