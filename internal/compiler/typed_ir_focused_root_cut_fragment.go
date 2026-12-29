@@ -998,11 +998,14 @@ func typedIREmitFocusedRootCutFragment(l *typedIRLoader,entries map[string]*type
     if needed["typed_ir_runtime"]{assets=append(assets,typedIRFocusedMethodFragmentAsset{Path:"typed_ir_runtime.rs",SHA256:externalSHA([]byte(typedIRRustRuntime))})}
     var callerRuntime []typedIRFocusedRootObservationRuntimeSource
     if r.realErrorCarrier(){
-        if !needed["go_interface"]||!needed["go_memory"]||!needed["go_callable"]{return fail("missing canonical caller runtime")}
+        // Receiverless direct cuts do not necessarily sample a callable.
+        // Interface transport needs the interface/memory carrier, while
+        // callable is selected by the same actual generated lexical census.
+        if !needed["go_interface"]||!needed["go_memory"]||!needed["go_callable"]&&(structured==nil||!plan.structuredContinue){return fail("missing canonical caller runtime")}
         formatter,e:=typedIRFmtRuntimeAssets(l.c);if e!=nil{return nil,e}
         runtime:=map[string][]byte{"go_memory.rs":[]byte(genericMemoryRuntime),"go_callable.rs":typedIRCallableRuntime(),"typed_ir_runtime.rs":[]byte(typedIRRustRuntime),"go_interface.rs":typedIRInterfaceRuntime,"go_interface_std.rs":typedIRInterfaceStdRuntime,"go_fmt_scalar.rs":formatter}
         for _,path:=range []string{"go_interface.rs","go_interface_std.rs","go_fmt_scalar.rs"}{assets=append(assets,typedIRFocusedMethodFragmentAsset{Path:path,SHA256:externalSHA(runtime[path])})}
-        for _,item:=range assets{data:=runtime[item.Path];if len(data)==0||len(data)>512<<10||externalSHA(data)!=item.SHA256{return fail("different actual caller runtime")};if e:=budget.spendReceipt(0,string(data));e!=nil{return nil,e};callerRuntime=append(callerRuntime,typedIRFocusedRootObservationRuntimeSource{Path:item.Path,SHA256:item.SHA256,Source:string(data)})}
+        for _,item:=range assets{data:=runtime[item.Path];if len(data)==0||len(data)>512<<10||externalSHA(data)!=item.SHA256{return fail("different actual caller runtime")};if !needed["go_callable"]&&strings.Contains(string(data),"go_callable"){return fail("unproved omitted canonical callable runtime dependency")};if e:=budget.spendReceipt(0,string(data));e!=nil{return nil,e};callerRuntime=append(callerRuntime,typedIRFocusedRootObservationRuntimeSource{Path:item.Path,SHA256:item.SHA256,Source:string(data)})}
     }
     var metadataRuntime []typedIRFocusedRootObservationRuntimeSource
     if metadataMode{metadataRuntime,err=typedIRFocusedRootCutMetadataRuntime(assets,budget);if err!=nil{return nil,err}}

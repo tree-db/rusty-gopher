@@ -78,7 +78,6 @@ distinct-receiver|2|true|nil|1:0:0,2:1:2
 const typedIRUnusedReceiverNeutralRust=`#![allow(non_snake_case,non_camel_case_types,unused_mut,unused_variables,unused_assignments,dead_code,unused_imports)]
 mod go_memory;
 mod go_memory_types;
-mod go_callable;
 mod go_interface;
 mod go_interface_std;
 mod go_fmt_scalar;
@@ -176,7 +175,18 @@ func TestTypedIRPrivateRootCutUnusedReceiverNative(t *testing.T){
  read:=r.ErrorReadCuts[0];if read.Calls!=1||read.Result.RustType!=errType||!read.NeedsIndependentImplementation||read.Declaration.Name!="Bad"{t.Fatal("exact live Error ABI",read)};subs=append(subs,"@BAD@",read.RustName)
  files:=map[string][]byte{"root.rs":[]byte(r.Rust),"go_memory_types.rs":[]byte(r.TypesRust),"go_root_cut_abi.rs":[]byte(r.CutTraitRust)}
  rt:="";for _,asset:=range r.CallerRuntimeSources{if files[asset.Path]!=nil||asset.SHA256!=externalSHA([]byte(asset.Source)){t.Fatal("different actual runtime asset",asset.Path)};files[asset.Path]=[]byte(asset.Source);if asset.Path=="typed_ir_runtime.rs"{rt="mod typed_ir_runtime;"}}
- for _,required:=range []string{"go_memory.rs","go_callable.rs","go_interface.rs","go_interface_std.rs","go_fmt_scalar.rs"}{if len(files[required])==0{t.Fatal("missing actual runtime",required)}}
+ for _,required:=range []string{"go_memory.rs","go_interface.rs","go_interface_std.rs","go_fmt_scalar.rs"}{if len(files[required])==0{t.Fatal("missing actual runtime",required)}}
+ // A receiverless traced cut does not manufacture a callable asset.
+ // The existing receiverful structured fixture independently retains
+ // its mandatory actual callable module and native/D/R proof.
+ lexical,e:=typedIRRustCodeOnly(r.Rust+r.TypesRust+r.CutTraitRust);if e!=nil||strings.Contains(lexical,"go_callable")||files["go_callable.rs"]!=nil{t.Fatal("unexpected actual callable authority in receiverless root",e)}
+ seenAssets:=map[string]bool{}
+ for _,asset:=range r.RuntimeAssets{
+  data:=files[asset.Path];if data==nil||seenAssets[asset.Path]||asset.SHA256!=externalSHA(data)||strings.Contains(string(data),"go_callable"){t.Fatal("different exact receiverless caller runtime asset",asset.Path)}
+  seenAssets[asset.Path]=true
+ }
+ if len(seenAssets)!=len(r.CallerRuntimeSources){t.Fatal("different caller runtime source/asset roster")}
+ for _,asset:=range r.CallerRuntimeSources{if !seenAssets[asset.Path]{t.Fatal("unjoined caller runtime source",asset.Path)}}
  subs=append(subs,"@RUNTIME@",rt)
  driver:=strings.NewReplacer(subs...).Replace(typedIRUnusedReceiverNeutralRust)
  if strings.Contains(driver,"@"){t.Fatal("unresolved exact structured-continue-tuple driver ABI")}
