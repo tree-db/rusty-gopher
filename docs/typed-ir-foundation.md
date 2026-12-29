@@ -396,11 +396,14 @@ summed across selected instructions. The limit counts call sites once,
 regardless of runtime loop iterations. Rust repeats the original bytes
 at runtime, including NUL and invalid UTF-8.
 
-Ordinary commands can also use the checked `strings.Index` operation.
-Original unit tests can use repetition with the selected testing profile
-and the original roots. This extension gives no other strings operations
-unit startup authority. Indirect calls, dynamic operands, larger requests,
-negative counts and sibling source packages are outside this path.
+Ordinary commands and original unit tests can use `strings.Index` on
+runtime strings. It returns a byte offset, including for NUL and invalid
+UTF-8. Units can combine it with bounded repetition. Each operation
+requires its own selected source and checked call. The compiler rechecks
+the original test declarations, target and SDK before publishing.
+The unit path covers one source package. Sibling packages still require
+a startup ordering proof. Other string operations are outside this
+extension. The constant and direct-call limits apply to repetition.
 
 ## Explicit local manually owned bodies (opt-in)
 

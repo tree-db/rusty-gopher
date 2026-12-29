@@ -63,14 +63,24 @@ func authenticateTypedIRStringOperationsAndCaseSource(p *IRProgram,actual *types
     return authenticateTypedIRStringSource(p,actual,cut,splitN,equalFold,toLower,nil,false)
 }
 func authenticateTypedIRStringSource(p *IRProgram,actual *types.Package,cut,splitN,equalFold,toLower bool,repeat *types.Func,index bool)(*typedIRStringIndexSource,error){
-    bad:=func(reason string)(*typedIRStringIndexSource,error){return nil,fmt.Errorf("stock strings.Index source: %s",reason)}
+    operation:="Index"
+    if p!=nil&&len(p.TestRoots)>0&&!index{
+        switch{
+        case cut:operation="Cut"
+        case splitN:operation="SplitN"
+        case equalFold:operation="EqualFold"
+        case toLower:operation="ToLower"
+        case repeat!=nil:operation="Repeat"
+        }
+    }
+    bad:=func(reason string)(*typedIRStringIndexSource,error){return nil,fmt.Errorf("stock strings.%s source: %s",operation,reason)}
     if p==nil||p.StockProfile==nil||p.Compiler==nil||p.Compiler.ext==nil||p.GoSizes==nil||
         actual==nil||actual.Path()!="strings"||actual.Name()!="strings"||!actual.Complete()||
         p.packageIDs[actual]!=0||!p.StockPaths["strings"]||p.IntBits!=64||
         p.GoSizes.Sizeof(types.Typ[types.Int])!=8||p.GoSizes.Sizeof(types.Typ[types.Uint8])!=1{return bad("different actual ordinary stock owner or integer width")}
     profile:=p.StockProfile
-    repeatUnit:=repeat!=nil&&!index&&!cut&&!splitN&&!equalFold&&!toLower&&typedIRRepeatUnitProfile(p)
-    if (!typedIRMathPureOrdinaryCommand(p,profile)&&!repeatUnit)||profile.GoVersion!="go1.26.3"||profile.GoOS!="linux"||profile.GoArch!="amd64"||
+    unit:=(index||repeat!=nil)&&!cut&&!splitN&&!equalFold&&!toLower&&typedIRStringUnitProfile(p)
+    if (!typedIRMathPureOrdinaryCommand(p,profile)&&!unit)||profile.GoVersion!="go1.26.3"||profile.GoOS!="linux"||profile.GoArch!="amd64"||
         profile.GoAMD64!="v1"||profile.GoFlags!=""||profile.GoExperiment!=""||os.Getenv("GOCOMPILEDEBUG")!=""||os.Getenv("GOEXPERIMENT")!=""{
         return bad("different actual selected ordinary stock profile")
     }
@@ -263,6 +273,7 @@ type typedIRStringIndexProvider struct{
     bindings *typedIRInstanceBindings
     origin *types.Func // exact canonical Index, even if Cut-only provider
     repeat *types.Func
+    unitRoots []IRTestRoot
     indexActive bool
     cut *types.Func // exact physically selected Cut, nil if absent
     splitN *types.Func // exact physically selected SplitN, nil if absent
@@ -591,6 +602,7 @@ func prepareTypedIRStringIndexProvider(q *typedIRInterfacePlanner,b *typedIRInst
     source,err:=authenticateTypedIRStringSource(p,actual,cutOrigin!=nil,splitNOrigin!=nil,equalFoldOrigin!=nil,toLowerOrigin!=nil,repeatOrigin,indexOrigin!=nil)
     if err!=nil{return nil,err}
     s:=&typedIRStringIndexProvider{program:p,bindings:b,origin:origin,repeat:repeatOrigin,indexActive:indexOrigin!=nil,cut:cutOrigin,splitN:splitNOrigin,equalFold:equalFoldOrigin,toLower:toLowerOrigin,source:source,owners:map[*types.Package]bool{}}
+    s.unitRoots=append([]IRTestRoot(nil),p.TestRoots...)
     // No arbitrary mixed strings authority in this first route.
     // Existing Reader-only remains untouched above. Every physical
     // use and original checked source object must be one exact physically selected operation.
@@ -678,6 +690,14 @@ func prepareTypedIRStringIndexProvider(q *typedIRInterfacePlanner,b *typedIRInst
 func(s *typedIRStringIndexProvider) revalidate()error{
     if s==nil{return nil}
     if !s.sealed{return fmt.Errorf("pending actual strings.Index source census")}
+    if len(s.unitRoots)!=len(s.program.TestRoots){return fmt.Errorf("changed original strings test selection")}
+    for j,want:=range s.unitRoots{
+        got:=s.program.TestRoots[j]
+        // Binding fills the concrete symbol after stock discovery.
+        if got.Object!=want.Object||got.Name!=want.Name||got.Package!=want.Package||got.File!=want.File{
+            return fmt.Errorf("changed original strings test root")
+        }
+    }
     if err:=s.sealSourceUses();err!=nil{return err}
     current,err:=authenticateTypedIRStringSource(s.program,s.source.stock,s.cut!=nil,s.splitN!=nil,s.equalFold!=nil,s.toLower!=nil,s.repeat,s.indexActive)
     if err!=nil{return err}

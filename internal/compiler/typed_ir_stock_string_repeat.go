@@ -24,7 +24,7 @@ func typedIRStringRepeatSignature(fn *types.Func) bool {
 
 // Only the ordinary, single source-package test path can substitute
 // original Test roots for main. No alternate loader inherits the proof.
-func typedIRRepeatUnitProfile(p *IRProgram) bool {
+func typedIRStringUnitProfile(p *IRProgram) bool {
 	if p.Entry != 0 || len(p.TestRoots) == 0 || p.TestingPackage == nil || p.TestingType == nil ||
 		p.TestingPackage.Path() != "testing" || !p.StockPaths["testing"] || len(p.TestingProfile) == 0 ||
 		p.TestingGoRoot != p.StockProfile.GoRoot || p.TestingGoVersion != p.StockProfile.GoVersion ||
@@ -36,8 +36,19 @@ func typedIRRepeatUnitProfile(p *IRProgram) bool {
 	for _, root := range p.TestRoots {
 		// Stock discovery precedes bindTypedIRTestRoots, which verifies the final symbol and body.
 		pkg := p.SourcePackage(root.Package)
-		if pkg == nil || pkg.Type == nil || root.Object == nil || root.Object.Pkg() != pkg.Type ||
-			pkg.Type.Scope().Lookup(root.Name) != root.Object || root.File == 0 || p.Files[root.File].Package != root.Package {
+		if pkg == nil || pkg.Type == nil || pkg.Info == nil || root.Object == nil || root.Object.Pkg() != pkg.Type ||
+			pkg.Type.Scope().Lookup(root.Name) != root.Object || root.File == 0 || int(root.File) >= len(p.Files) ||
+			p.Files[root.File].Package != root.Package || p.Files[root.File].AST == nil {
+			return false
+		}
+		found := false
+		for _, decl := range p.Files[root.File].AST.Decls {
+			if fn, ok := decl.(*ast.FuncDecl); ok && pkg.Info.Defs[fn.Name] == root.Object {
+				found = true
+				break
+			}
+		}
+		if !found {
 			return false
 		}
 	}
