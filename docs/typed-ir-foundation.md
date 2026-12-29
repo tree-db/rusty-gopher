@@ -335,7 +335,12 @@ When two source initializers can run in either order, the ordinary loader
 reads the selected Go exports with the pinned SDK's `go tool nm`. It uses
 the linker's task names, stock dependencies and separate runtime root to
 determine which initializer runs first. This includes packages that only
-forward a dependency. The compiler then checks the order against the
+forward a dependency. With a cache program, the loader reacquires the
+exports in the driver's disk cache and checks the effective profile,
+selected sources, dependencies, build IDs and generated test launcher.
+For commands that import only local source, pinned compiler and linker
+rules can prove task priorities directly from the source graph.
+The compiler then checks the order against the
 original source owners before writing Rust. A single dependency chain
 already fixes the relative order and needs no export inspection. Packages
 with only checked scalar constant assignments stay in the import order
