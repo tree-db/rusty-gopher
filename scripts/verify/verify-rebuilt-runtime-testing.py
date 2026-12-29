@@ -44,6 +44,18 @@ def go_proxy():
         row["Export"] = plain["Export"]
         if control.startswith("pair-"):
             row["BuildID"] = plain["BuildID"]
+    elif control == "changed-definition":
+        row = next(row for row in rows if row["ImportPath"] == "runtime" + SUFFIX)
+        # Leave the real SDK cache untouched. Preserve both the listing
+        # and embedded build ID, but change the exported data in our copy.
+        copy = Path(sys.argv[0]).parent / "changed.a"
+        archive = bytearray(Path(row["Export"]).read_bytes())
+        assert archive[8:24].rstrip() == b"__.PKGDEF"
+        size = int(archive[56:66])
+        assert size > 256 and row["BuildID"].encode() in archive[68:68+size]
+        archive[68 + size - 1] ^= 1
+        copy.write_bytes(archive)
+        row["Export"] = str(copy)
     elif control in ("missing-build-id", "missing-export"):
         row = next(row for row in rows if row["ImportPath"] == "runtime" + SUFFIX)
         del row["BuildID" if control == "missing-build-id" else "Export"]
@@ -102,6 +114,7 @@ def main():
             "pair-runtime": "missing or mismatched Go build ID for rebuilt export: runtime" + SUFFIX,
             "pair-testing": "missing or mismatched Go build ID for rebuilt export: testing" + SUFFIX,
             "missing-build-id": "missing or mismatched Go build ID for rebuilt export: runtime" + SUFFIX,
+            "changed-definition": "missing or mismatched Go build ID for rebuilt export: runtime" + SUFFIX,
             "missing-export": "missing or mismatched Go build ID for rebuilt export: runtime" + SUFFIX,
             "ordinary-testing-edge": "runtime/testing variant changes active dependency edges: testing" + SUFFIX,
         }
