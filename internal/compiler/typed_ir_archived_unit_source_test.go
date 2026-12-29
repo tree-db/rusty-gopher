@@ -58,16 +58,37 @@ func TestDonorIsExcluded(t *testing.T) { t.Fatal("donor tests are not selected")
 
 func runArchiveUnitHarness(t *testing.T, out string) string {
 	t.Helper()
-	return runArchiveUnitOwners(t, out, true)
+	return runArchiveUnitProfile(t, out, false)
 }
 
-func runArchiveUnitOwners(t *testing.T, out string, internal bool) string {
+func runArchiveUnitProfile(t *testing.T, out string, release bool) string {
+	t.Helper()
+	return runArchiveUnitOwners(t, out, true, release)
+}
+
+func runArchiveUnitOwners(t *testing.T, out string, internal, release bool, internalLogs ...string) string {
 	t.Helper()
 	work := t.TempDir()
 	receipt := filepath.Join(work, "original-go.json")
 	cmd := exec.Command("cargo", "test", "--locked", "--offline", "--test", "original_go")
+	if release {
+		cmd.Args = append(cmd.Args, "--release")
+	}
+	tools := t.TempDir()
+	for _, name := range []string{"cargo", "rustc", "rustdoc", "cc", "gcc", "as", "ld", "ar"} {
+		path, err := exec.LookPath(name)
+		if err != nil {
+			if name == "gcc" {
+				continue
+			}
+			t.Fatal(err)
+		}
+		if err := os.Symlink(path, filepath.Join(tools, name)); err != nil {
+			t.Fatal(err)
+		}
+	}
 	cmd.Dir = out
-	cmd.Env = append(os.Environ(), "GO2RUST_TEST_RECEIPT="+receipt, "CARGO_TARGET_DIR="+filepath.Join(work, "target"))
+	cmd.Env = append(os.Environ(), "PATH="+tools, "GO2RUST_TEST_RECEIPT="+receipt, "CARGO_TARGET_DIR="+filepath.Join(work, "target"))
 	var stderr bytes.Buffer
 	cmd.Stderr = &stderr
 	stdout, err := cmd.Output()
@@ -87,6 +108,9 @@ func runArchiveUnitOwners(t *testing.T, out string, internal bool) string {
 			Report  struct {
 				Name                      string `json:"name_hex"`
 				Finished, Failed, Skipped bool
+				Logs                      []struct {
+					Text string `json:"text_hex"`
+				}
 			}
 		}
 	}
@@ -95,21 +119,35 @@ func runArchiveUnitOwners(t *testing.T, out string, internal bool) string {
 	}
 	encode := func(s string) string { return hex.EncodeToString([]byte(s)) }
 	name := encode("TestState")
-	want := map[[3]string]bool{
-		{encode("example.test/command_test"), encode("external_test.go"), name}: true,
-	}
+	var want [][3]string
 	if internal {
-		want[[3]string{encode("example.test/command"), encode("same_test.go"), name}] = true
+		want = append(want, [3]string{encode("example.test/command"), encode("same_test.go"), name})
 	}
-	for _, root := range result.Roots {
+	want = append(want, [3]string{encode("example.test/command_test"), encode("external_test.go"), name})
+	if len(result.Roots) != len(want) {
+		t.Fatalf("incorrect archived original unit completions: %s", data)
+	}
+	for i, root := range result.Roots {
 		id := [3]string{root.Package, root.Source, root.Name}
-		if !want[id] || root.Report.Name != name || !root.Report.Finished || root.Report.Failed || root.Report.Skipped {
+		if id != want[i] || root.Report.Name != name || !root.Report.Finished || root.Report.Failed || root.Report.Skipped {
 			t.Fatalf("unexpected archive unit root or completion: %+v\n%s", root, data)
 		}
-		delete(want, id)
+		var expected []string
+		if root.Package == encode("example.test/command") {
+			for _, message := range internalLogs {
+				expected = append(expected, encode(message))
+			}
+		}
+		var actual []string
+		for _, entry := range root.Report.Logs {
+			actual = append(actual, entry.Text)
+		}
+		if !slices.Equal(actual, expected) {
+			t.Fatalf("archive unit logs for %v: got %v, want %v", id, actual, expected)
+		}
 	}
-	if len(want) != 0 {
-		t.Fatalf("missing archived original unit completion: %s", data)
+	if len(internalLogs) != 0 {
+		t.Logf("archived original unit receipt (release=%t): %s", release, data)
 	}
 	return string(stdout)
 }
@@ -216,7 +254,7 @@ func TestState(t *testing.T) {
 	if code := runTypedIR(app, ".", out, "none", "", "unit"); code != 0 {
 		t.Fatalf("archive external-only emission failed: %d", code)
 	}
-	if rust := runArchiveUnitOwners(t, out, false); rust != startup {
+	if rust := runArchiveUnitOwners(t, out, false, false); rust != startup {
 		t.Fatalf("different external-only startup:\nGo:\n%sRust:\n%s", startup, rust)
 	}
 }

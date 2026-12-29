@@ -386,9 +386,6 @@ func prepareTypedIROrdinaryArchivedSourceWithPolicies(root,dir string,probe *exe
 	s.compatibility,err=prepareTypedIRArchivedCompatibility(s.env,s.graph)
 	if err!=nil{return nil,nil,err}
     if owned&&s.compatibility!=nil{return nil,nil,fmt.Errorf("explicit archived owned source requires current runtime defaults")}
-	if s.unit != nil && s.compatibility != nil {
-		return nil, nil, fmt.Errorf("archived original unit source requires current runtime defaults")
-	}
 	if _,err=s.startupOrder();err!=nil{
 		return nil,nil,err
 	}

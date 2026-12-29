@@ -206,6 +206,9 @@ func (s *typedIROrdinaryArchivedSource) compatibilityReceipt(p *IRProgram)(*type
 	}
 	proof:=&typedIRArchivedCompatibilityReceipt{Schema:"go2rust-ordinary-archive-compatibility/v1",Language:c.Language,
 		EffectiveDefaults:c.EffectiveDefaults,TableSHA:c.TableSHA}
+	if s.unit != nil {
+		if err := s.checkHistoricalUnit(p); err != nil { return nil, err }
+	}
 	selected:=map[string]bool{}
 	for _,row:=range s.rows{selected[row.ImportPath]=true}
 	opaque:=map[string]bool{}
@@ -219,6 +222,7 @@ func (s *typedIROrdinaryArchivedSource) compatibilityReceipt(p *IRProgram)(*type
 	proof.OpaqueImports=typedIRArchivedMapKeys(opaque)
 	sort.Strings(proof.OpaqueImports)
 	for _,name:=range proof.OpaqueImports{
+		if name == "testing" && s.unit != nil { continue }
 		if name!="fmt"{
 			return nil,fmt.Errorf("historical GODEBUG runtime compatibility not proved for direct stock import: %s",name)
 		}
@@ -293,6 +297,15 @@ func (s *typedIROrdinaryArchivedSource) compatibilityReceipt(p *IRProgram)(*type
 				effect.Reason="no-timer-capable-direct-stock-use"
 			case "os/winreadlinkvolume","os/winsymlink":
 				effect.Reason="linux-only-selected-source"
+			case "crypto/cryptocustomrand", "math/rand/randseednop":
+				// These packages are present behind the synthetic driver.
+				// The serial test harness has no driver flags or random
+				// providers. The complete client check above admits only
+				// basic reporting, pure computation and scalar console I/O.
+				if s.unit == nil {
+					return nil,fmt.Errorf("historical GODEBUG %s compatibility not proved for selected package %s",setting.Name,setting.Package)
+				}
+				effect.Reason = "serial-unit-no-random-reader-or-seed-operation"
 			default:
 				return nil,fmt.Errorf("historical GODEBUG %s compatibility not proved for selected package %s",setting.Name,setting.Package)
 			}
