@@ -2,7 +2,11 @@ package compiler
 
 import (
 	"bytes"
+	"crypto/sha256"
 	"fmt"
+	"io"
+	"maps"
+	"os"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -143,9 +147,63 @@ func recheckLibrarySelection(p *IRProgram, selector, mode string) error {
 	return nil
 }
 
+// Go decides which files belong in each graph. Bracket those decisions
+// with the directory inputs, including files whose build constraints
+// could change after enumeration. Ignore test files for production alone.
+func libraryCandidates(p, unit *IRProgram) (map[string][sha256.Size]byte, error) {
+	dirs := make(map[string]bool)
+	for _, graph := range []*IRProgram{p, unit} {
+		if graph != nil {
+			for _, file := range graph.Files[1:] {
+				dirs[filepath.Dir(file.Physical)] = true
+			}
+		}
+	}
+	files := make(map[string][sha256.Size]byte)
+	for _, dir := range slices.Sorted(maps.Keys(dirs)) {
+		entries, err := os.ReadDir(dir)
+		if err != nil {
+			return nil, err
+		}
+		for _, entry := range entries {
+			name := entry.Name()
+			if entry.IsDir() || name[0] == '_' || name[0] == '.' || !strings.HasSuffix(name, ".go") ||
+				unit == nil && strings.HasSuffix(name, "_test.go") {
+				continue
+			}
+			path := filepath.Join(dir, name)
+			info, err := entry.Info()
+			if err != nil {
+				return nil, err
+			}
+			if !info.Mode().IsRegular() {
+				return nil, fmt.Errorf("irregular initialized library source: %s", path)
+			}
+			f, err := os.Open(path)
+			if err != nil {
+				return nil, err
+			}
+			h := sha256.New()
+			_, err = io.Copy(h, f)
+			if closeErr := f.Close(); err == nil {
+				err = closeErr
+			}
+			if err != nil {
+				return nil, err
+			}
+			files[path] = [sha256.Size]byte(h.Sum(nil))
+		}
+	}
+	return files, nil
+}
+
 func (plan *typedIRInitializedLibraryPlan) checkLibrarySources(modules *typedIRMaintenanceModuleSnapshot, unit *IRProgram, selector string) error {
 	p := plan.program
 	if err := typedIRRecheckMaintenanceModules(p.Compiler.root, modules); err != nil {
+		return err
+	}
+	before, err := libraryCandidates(p, unit)
+	if err != nil {
 		return err
 	}
 	if err := recheckLibrarySelection(p, selector, "omit"); err != nil {
@@ -162,5 +220,15 @@ func (plan *typedIRInitializedLibraryPlan) checkLibrarySources(modules *typedIRM
 	if err := p.checkSourceSnapshot(); err != nil {
 		return err
 	}
-	return typedIRRecheckMaintenanceModules(p.Compiler.root, modules)
+	if err := typedIRRecheckMaintenanceModules(p.Compiler.root, modules); err != nil {
+		return err
+	}
+	after, err := libraryCandidates(p, unit)
+	if err != nil {
+		return err
+	}
+	if !maps.Equal(before, after) {
+		return fmt.Errorf("changed initialized library source candidates during package selection")
+	}
+	return nil
 }

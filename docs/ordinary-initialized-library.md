@@ -12,6 +12,13 @@ uses the task names in its own Go exports to order ready packages.
 For example, the final path segment `a.b` sorts before `a-b` after Go
 encodes the dot. A dependency with no task cannot delay its importer.
 
+Before publishing a crate, the compiler repeats package selection and
+checks the selected paths, source bytes, module files and startup order.
+It also compares Go file names and content in the participating directories
+before and after selection, including test files in unit mode. Keep the
+input tree stable until the command exits. These checks cannot lock out
+an editor writing after the last check.
+
 For a local package with the ordinary function exports listed below, use
 `--tests unit` to include its original tests. To use two libraries in one
 Cargo project, supply `--crate-name auto` for distinct Go import paths or
