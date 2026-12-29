@@ -585,6 +585,7 @@ type Compiler struct {
 	readerAtRecords      map[*types.Named]bool
 	usesSubtests         bool
 	allocationTests      *allocationTests
+	legacyTestControls   map[*ast.FuncDecl]*legacyTestControlRoot
 	traceSubtestCompletions bool
 	observeExamplePretrim bool
 	usesTestPackets      bool
@@ -2157,6 +2158,7 @@ type Emitter struct {
 	recordArrayReads map[*ast.IndexExpr]*types.Var
 	closures         map[*types.Var]*ast.FuncLit
 	allocationObserver *allocationWorkerObserver
+	legacyTestControl  *legacyTestControlRoot
 	allocationSites  map[*ast.CallExpr]*types.Func
 	closedLocalCallableSlots *closedLocalCallableSlots
 	liveStoredClosureInputs map[*types.Var][]*types.Var
@@ -3785,6 +3787,9 @@ func (e Emitter) evalAt(x ast.Expr, want types.Type, style rustConditionStyle) s
 		}
 		e.reject(n, "unsupported binary "+n.Op.String())
 	case *ast.CallExpr:
+		if q := e.legacyTestControl; q != nil && q.shorts[n] {
+			return "crate::go_legacy_test_control::short()"
+		}
 		if p := e.c.workerAllocationTests(); p != nil && p.queries[n] {
 			return "crate::go_allocs_per_run::worker_limit()"
 		}
@@ -4843,6 +4848,8 @@ func (e Emitter) evalAt(x ast.Expr, want types.Type, style rustConditionStyle) s
 							e.reject(n, "Helper requires no arguments")
 						}
 						return "()"
+					case "Skip":
+						return e.emitLegacyTestSkip(n)
 					case "Logf":
 						return e.testLogf(n)
 					case "Log":
@@ -6958,7 +6965,10 @@ func (e Emitter) fun(f *ast.FuncDecl) (string, bool) {
 	e.closures = e.findClosures(f)
 	e.useTestCell = isTest && (e.rootUsesHelper(f) || e.c.branchGenericOrder)
 	if isTest {
-		e.readableTestRoot = e.planReadableTestRoot(f)
+		e.legacyTestControl = e.c.legacyTestControls[f]
+		if e.legacyTestControl == nil {
+			e.readableTestRoot = e.planReadableTestRoot(f)
+		}
 	}
 	var args []string
 	receiverSlot := ""
@@ -7245,7 +7255,12 @@ func (e Emitter) fun(f *ast.FuncDecl) (string, bool) {
 			e.c.typedPanicTests = true
 			run = "crate::go_typed_panic::run_test(|| {\n" + code + "});"
 		}
-		code = state + "\n" + run + "\nassert!(!" + failed + ", \"Go test reported one or more errors\");\n"
+		if q := e.legacyTestControl; q != nil {
+			code = q.wrap(state, run, failed)
+		} else {
+			code = state + "\n" + run + "\n"
+		}
+		code += "assert!(!" + failed + ", \"Go test reported one or more errors\");\n"
 	}
 	if isHarness {
 		if !hasExample {
@@ -7263,6 +7278,9 @@ func (e Emitter) fun(f *ast.FuncDecl) (string, bool) {
 			enter = "enter_worker_root"
 		}
 		code = "let _rg_serial_root = crate::go_allocs_per_run::" + enter + "();\n" + code
+	}
+	if q := e.legacyTestControl; q != nil && len(q.shorts) != 0 {
+		code = "crate::go_legacy_test_control::short();\n" + code
 	}
 	body := prefix + emittedName + "(" + strings.Join(args, ", ") + ")" + result + " {\n" + code + "}\n"
 	if receiverType != "" {
@@ -8606,6 +8624,10 @@ func (c *Compiler) emit() {
 	if c.usesTestPackets {
 		top.WriteString("#[cfg(test)] mod go_test_packet;\n")
 		c.files["src/go_test_packet.rs"] = []byte(testPacketRuntimeFor(c.usesErrorValues()))
+	}
+	if len(c.legacyTestControls) != 0 {
+		top.WriteString("#[cfg(test)] mod go_legacy_test_control;\n")
+		c.files["src/go_legacy_test_control.rs"] = legacyTestControlRuntime
 	}
 	if c.serialAllocationTestRoots() {
 		top.WriteString("#[cfg(test)] mod go_allocs_per_run;\n")

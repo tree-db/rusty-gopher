@@ -38,3 +38,31 @@ compares the actual Go and Rust rendered lines over 13 raw quote cases,
 mixing %#q and %02x in the same diagnostic as a regression for both
 formatters. Set PATH_UNITS_OUTPUT to archive complete generated Rust and
 the executed receipts.
+
+## Unfiltered test controls
+
+The default backend's `unit-examples` runner reads `RG_TEST_SHORT` for an
+original selected unit that directly calls standard `testing.Short`.
+An unset setting and `0` select normal mode. `1` selects short mode. Other
+values fail before the unit body runs. A direct `Skip` on a selected
+unit's own standard `*testing.T` logs the reason and ends the unit body. A prior test
+failure still fails the unit. Deferred execution, forwarded test handles,
+and nested skip calls require Goexit semantics outside this admission.
+
+Cargo reports the Rust wrapper's result. Set `GO2RUST_LEGACY_TEST_RECEIPT`
+to a fresh file path to also capture the actual Go unit status for
+these roots. Each tab-delimited `go2rust-legacy-test/v1` record contains
+hex-encoded package, source path and original test name, followed by
+`PASS`, `SKIP` or `FAIL` and the reason bytes in hex. The reason omits the
+final log newline, and `-` indicates no skip reason. The structured
+record distinguishes a Go skip from a log that happens to look like one.
+
+Run `python3 -IB scripts/verify/verify-legacy-test-control.py [candidate]
+--evidence [new-directory]` with the pinned tools. The independent unit
+compares the one-worker branch, two-worker early return, repeated worker
+queries and true short skip in native Go and in Go-free Rust debug and
+release. Unfiltered stock `path` passes all 17 original roots natively.
+The same input translates past `testing.Short` and `T.Skip` and stops
+at `path/path_test.go:89:13`, where the `AllocsPerRun` callback calling
+`Clean(test.result)` lacks an allocation proof. The unfiltered command
+produces no Rust product or original Rust allocation measurement.

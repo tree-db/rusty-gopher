@@ -310,6 +310,7 @@ func (c *Compiler) selectTestRoots(primary, external *Package, mode string, exam
 	}
 	if mode == unitExamplesMode {
 		c.planAllocationTests(packages, listed)
+		c.planLegacyTestControl(packages, roots, listed["testing"])
 	}
 	sort.Slice(roots, func(i, j int) bool {
 		a, b := roots[i], roots[j]
