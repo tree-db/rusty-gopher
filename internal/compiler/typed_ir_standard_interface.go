@@ -1286,7 +1286,7 @@ func(q *typedIRInterfacePlanner) proveNativeFmtDomainWithSprintPhase(fn *IRFunct
     if !formatted{
         if sprint{if !i.Ellipsis{if err:=proof.directSprintPack(i);err!=nil{return err}}}else if sprintln{
             if err:=proof.directSprintlnPack(i,directLine);err!=nil{return err}
-        }else if err:=proof.packed(i.Inputs[0]);err!=nil{return err}
+        }else if err:=proof.packed(i);err!=nil{return err}
         if q.fmtPieces==nil{q.fmtPieces=make(map[typedIRFmtSite][]typedIRFmtPiece)}
         // Presence is an actual admitted plain formatting site even
         // though there are no directive pieces. Native testing uses
@@ -1322,7 +1322,7 @@ func(q *typedIRInterfacePlanner) proveNativeFmtDomainWithSprintPhase(fn *IRFunct
                 }
             }
             if !guardedResource{
-                if err:=proof.wrapErrorOperand(args[piece.index],map[IRValueID]bool{});err!=nil{return err}
+                if err:=proof.wrapErrorOperand(args[piece.index],map[IRValueID]bool{});err!=nil{return proof.locateOperandRefusal(i,args,piece.index,err)}
             }
             wrapped=piece.index
             piece.spec.verb='v'
@@ -1334,7 +1334,7 @@ func(q *typedIRInterfacePlanner) proveNativeFmtDomainWithSprintPhase(fn *IRFunct
             // Final resource use/static/native roots rejoin separately.
             if err:=proof.nativeErrorFmt();err!=nil{return err}
         } else if err := proof.value(args[piece.index]); err != nil {
-            return proof.locateOperandRefusal(i.Span, args[piece.index], err)
+            return proof.locateOperandRefusal(i, args, piece.index, err)
         }
     }
     proof.spec=nil
@@ -1348,9 +1348,9 @@ func(q *typedIRInterfacePlanner) proveNativeFmtDomainWithSprintPhase(fn *IRFunct
     return nil
 }
 
-func (d *typedIRFmtDomain) packed(v IRValueID)error{
-    values,err:=d.packedValues(v);if err!=nil{return err}
-    for _,value:=range values{if err:=d.value(value);err!=nil{return err}}
+func (d *typedIRFmtDomain) packed(i IRInstr)error{
+    values,err:=d.packedValues(i.Inputs[0]);if err!=nil{return err}
+    for j,value:=range values{if err:=d.value(value);err!=nil{return d.locateOperandRefusal(i,values,j,err)}}
     return nil
 }
 func (d *typedIRFmtDomain) packedValues(v IRValueID)([]IRValueID,error){

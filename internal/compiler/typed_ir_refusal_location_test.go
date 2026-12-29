@@ -70,6 +70,31 @@ func main(){
 	})
 }
 
+func TestTypedIRRefusalLocationCallForms(t *testing.T) {
+	for _, test := range []struct {
+		name, src, detail string
+		line, column      int
+	}{
+		{"go", "import \"bytes\"\nfunc main(){ go bytes.NewReader(nil) }", typedIRRefusalLocationBytes, 3, 17},
+		{"defer", "import \"bytes\"\nfunc main(){ defer bytes.NewReader(nil) }", typedIRRefusalLocationBytes, 3, 20},
+		{"interface", "import \"bytes\"\ntype I interface { Get() *bytes.Reader }\nfunc use(x I){x.Get()}\nfunc main(){use(nil)}", typedIRRefusalLocationBytes, 4, 15},
+		{"wrapped", "import \"fmt\"\nfunc main(){ fmt.Errorf(\"%d %w\", 1, nil) }", "typed fmt.Errorf %w requires a proved nonnil dynamic error operand", 3, 37},
+		{"deferredFmt", "import \"fmt\"\nfunc main(){ defer fmt.Printf(\"%d\", nil) }", "typed fmt nil directive is not yet implemented", 3, 37},
+		{"formatOnly", "import \"fmt\"\nfunc main(){ fmt.Errorf(\"%+w\", nil) }", "typed fmt.Errorf requires at most one ordinary %w directive", 0, 0},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			path := "site.go"
+			if test.line == 0 {
+				path = ""
+			}
+			checkTypedIRRefusalLocation(t, []refusalLocationFile{
+				{"go.mod", "module example.test/case\n\ngo 1.23\n"},
+				{"site.go", "package main\n" + test.src + "\n"},
+			}, "omit", Reject{Code: "typed-ir-unsupported", Path: path, Line: test.line, Column: test.column, Detail: test.detail})
+		})
+	}
+}
+
 func TestTypedIRRefusalLocationBytesAnnotation(t *testing.T) {
 	checkTypedIRRefusalLocation(t, []refusalLocationFile{
 		{"go.mod", "module example.test/annotation\n\ngo 1.23\n"},

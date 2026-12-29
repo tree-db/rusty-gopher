@@ -55,11 +55,17 @@ func (q *typedIRBytesProvider) stockStorageUse() IRSpan {
 		for _, place := range fn.Places {
 			observe(place.Span, place.Type)
 		}
-		// An expression statement discards all results without allocating
-		// value IDs. Keep its lowered signature only if a result is blocked.
+		// Calls used as statements (including go and defer) discard
+		// results without allocating value IDs. A signature on a
+		// non-invocation instruction is not evidence of a call.
 		for _, block := range fn.Blocks {
 			for _, call := range block.Instrs {
-				if call.Op != IRCall || len(call.Results) != 0 || call.Type == 0 || !blocked[call.Type] {
+				switch call.Op {
+				case IRCall, IRCallInterface, IRGo, IRGoMethod, IRGoClosure, IRGoIndirect, IRDefer:
+				default:
+					continue
+				}
+				if call.Span.File != fn.File || len(call.Results) != 0 || call.Type == 0 || !blocked[call.Type] {
 					continue
 				}
 				sig := p.Types[call.Type]
@@ -170,7 +176,8 @@ func (q *typedIRBytesProvider) stockStorageUse() IRSpan {
 				}
 				span := p.Span(file.ID, node)
 				if call, ok := node.(*ast.CallExpr); ok && slices.ContainsFunc(discarded[span], func(sig types.Type) bool {
-					return types.Identical(info.TypeOf(call.Fun), sig)
+					got := info.TypeOf(call.Fun)
+					return got != nil && types.Identical(got.Underlying(), sig)
 				}) {
 					record(span)
 				}
@@ -186,19 +193,46 @@ func (q *typedIRBytesProvider) stockStorageUse() IRSpan {
 	return first
 }
 
-// The variadic pack supplies the rejected argument's value ID. An
-// implicit box can be located at the whole call; its sampled input
-// still has the checked operand's physical span.
-func (d *typedIRFmtDomain) locateOperandRefusal(call IRSpan, v IRValueID, err error) error {
+// packedValues proved that the pack is fresh and sequential. Rejoin
+// its rejected element to the original argument ordinal, skipping the
+// fixed format operand. Receiver values are not source arguments.
+func (d *typedIRFmtDomain) locateOperandRefusal(i IRInstr, args []IRValueID, index int, err error) error {
+	switch err.(type) {
+	case *irRustError, irLowerFailure:
+		return err
+	}
+	call := i.Span
+	p := d.q.program
+	if i.Ellipsis || call.File == 0 || call.File != d.fn.File || int(call.File) >= len(p.Files) || index < 0 || index >= len(args) {
+		return err
+	}
+	file := p.Files[call.File]
+	owner := p.SourcePackage(file.Package)
+	if file.AST == nil || owner == nil || owner.Info == nil || file.Package != d.fn.Package {
+		return err
+	}
+	var operand IRSpan
+	ast.Inspect(file.AST, func(node ast.Node) bool {
+		expr, ok := node.(*ast.CallExpr)
+		if !ok || p.Span(file.ID, expr) != call {
+			return true
+		}
+		fixed := len(i.Inputs) - 1
+		if fixed >= 0 && !expr.Ellipsis.IsValid() && len(expr.Args) == fixed+len(args) && owner.Info.TypeOf(expr.Fun) != nil {
+			operand = p.Span(file.ID, expr.Args[fixed+index])
+		}
+		return false
+	})
+	if operand.File == 0 || operand == call || !typedIRCheckedSourceSpanContains(call, operand) {
+		return err
+	}
+	// Implicit boxing may use the whole call's span. Require its
+	// sampled value to agree with the actual operand before locating it.
+	v := args[index]
 	for remaining := len(d.fn.Values); remaining > 0 && v != 0 && int(v) < len(d.fn.Values); remaining-- {
 		span := d.fn.Values[v].Span
-		if span != call && typedIRCheckedSourceSpanContains(call, span) {
-			switch err.(type) {
-			case *irRustError, irLowerFailure:
-				return err
-			default:
-				return irUnsupported(span, "%s", err)
-			}
+		if span == operand || typedIRCheckedSourceSpanContains(operand, span) {
+			return irUnsupported(span, "%s", err)
 		}
 		op := d.defs[v]
 		if (op.Op != IRBox && op.Op != IRConvert) || len(op.Inputs) != 1 {
