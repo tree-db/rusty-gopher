@@ -14,10 +14,22 @@ import(
 // refusal. Native execution and Rust parity are not claimed until the
 // complete original source is actually admitted.
 func TestTypedIRUntouchedOfficialTypeparamSlicesCurrentSourceRefusal(t *testing.T){
-    const module="example.test/official_typeparam_slices"
+    const module=typedIRReadableOfficialTypeparamSlicesModule
     typedIRReadableNamingCurrentCLIParity(t,typedIRReadableNamingParityFixture{
         layout:"readable",
-        sourceLoader:func(t *testing.T)map[string]string{
+        sourceLoader:typedIRReadableOfficialTypeparamSlicesSource,
+        aliases:map[string]string{module:"official_typeparam_slices"},
+        packages:map[string]string{"slices.go":module},
+        expectedSourceRefusal:&typedIRReadableNamingSourceRefusal{
+            Code:"typed-ir-unsupported",Path:"slices.go",Line:167,Column:7,
+            Detail:"typed memory: append needs the authenticated Go target heap-growth profile",
+        },
+    })
+}
+
+const typedIRReadableOfficialTypeparamSlicesModule="example.test/official_typeparam_slices"
+
+func typedIRReadableOfficialTypeparamSlicesSource(t *testing.T)map[string]string{
             t.Helper()
             raw:=typedIRReadablePinnedOfficialSource(t,"typeparam/slices.go","b24817deb0375b217465ba8ad68710e49732f4c5")
             if len(raw)!=7981{t.Fatal("different exact complete original generic slices command")}
@@ -42,13 +54,15 @@ func TestTypedIRUntouchedOfficialTypeparamSlicesCurrentSourceRefusal(t *testing.
                 !reflect.DeepEqual(calls,[]string{"TestEqual","TestEqualFn","TestMap","TestReduce","TestFilter","TestMax","TestMin","TestAppend","TestCopy"}){
                 t.Fatal("different actual original generic slices import/test roster",imports,calls)
             }
-            return map[string]string{"go.mod":"module "+module+"\n\ngo 1.26.0\n","slices.go":string(raw)}
-        },
-        aliases:map[string]string{module:"official_typeparam_slices"},
-        packages:map[string]string{"slices.go":module},
-        expectedSourceRefusal:&typedIRReadableNamingSourceRefusal{
-            Code:"typed-ir-unsupported",Path:"slices.go",Line:161,Column:3,
-            Detail:"builtin panic with opaque imported package fmt requires the unwind owner",
-        },
-    })
+            return map[string]string{"go.mod":"module "+typedIRReadableOfficialTypeparamSlicesModule+"\n\ngo 1.26.0\n","slices.go":string(raw)}
+}
+
+// Independently choose the existing authenticated heap-growth profile.
+// The shared default-only source-first harness uses a fresh main.go/go1.23
+// envelope, preserving the complete original source bytes. Native and Go-free
+// Rust runs are authorized only after actual default source admission.
+func TestTypedIRUntouchedOfficialTypeparamSlicesExactHeapSourceFirst(t *testing.T){
+    typedIRNumericProductionParityExactHeapSourceFirst(t,typedIRReadableOfficialTypeparamSlicesModule,func(t *testing.T)string{
+        return typedIRReadableOfficialTypeparamSlicesSource(t)["slices.go"]
+    },"","")
 }
