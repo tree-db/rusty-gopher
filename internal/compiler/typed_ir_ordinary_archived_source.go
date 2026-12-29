@@ -564,7 +564,7 @@ func (s *typedIROrdinaryArchivedSource) appendReceipt(p *IRProgram) error {
 	if s.unit != nil {
 		sdkPins = maps.Clone(sdkPins)
 		sdkPins[typedIRArchivedUnitDriver] = typedIRArchivedUnitDriverSHA
-		maps.Copy(sdkPins, typedIRArchivedUnitInitPins)
+		maps.Copy(sdkPins, typedIRExecutableInitPins)
 	}
 	roots,err:=json.MarshalIndent(struct{
 		Schema string
