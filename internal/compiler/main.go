@@ -196,6 +196,7 @@ type Compiler struct {
 	plainStringRecover *plainStringRecoverPlan
 	externalRuntimeStringPanic bool
 	externalUnitCandidates map[string][]byte
+	externalUnitSelection *externalUnitSelection
 	externalUnitDecls map[types.Object]ast.Node
 	externalUnitInputs map[string][]byte
 	externalUnitSDK *rebuiltTestSources
@@ -1984,6 +1985,14 @@ func (c *Compiler) parseGoFile(path string) (*ast.File, error) {
 		return parser.ParseFile(c.fs, path, raw, parser.ParseComments|parser.SkipObjectResolution)
 	}
 	if c.parsedByteCapInputs == nil {
+		if sel := c.externalUnitSelection; sel != nil && sel.fallback[path] {
+			raw, err := os.ReadFile(path)
+			if err != nil {
+				return nil, err
+			}
+			sel.parsed[path] = sha256.Sum256(raw)
+			return parser.ParseFile(c.fs, path, raw, parser.ParseComments|parser.SkipObjectResolution)
+		}
 		return parser.ParseFile(c.fs, path, nil, parser.ParseComments|parser.SkipObjectResolution)
 	}
 	raw, err := os.ReadFile(path)
@@ -8313,14 +8322,10 @@ func (c *Compiler) emit() {
 			if !captured && c.requiresStrictOriginalInput(abs) {
 				fail("original-source", "missing captured Go input: "+abs)
 			}
-			if !captured {
-				var err error
-				raw, err = os.ReadFile(abs)
-				if err != nil {
-					fail("source", err.Error())
-				}
+			sum, err := c.manifestSourceDigest(abs, raw, captured)
+			if err != nil {
+				fail("source", err.Error())
 			}
-			sum := sha256.Sum256(raw)
 			c.manifest = append(c.manifest, Entry{rel, dst, k, role, hex.EncodeToString(sum[:])})
 		}
 		c.files["src/"+groupPath] = []byte(group.String())
@@ -8959,7 +8964,7 @@ func (c *Compiler) publish(out, mode string) error {
 	if err := c.carryPinnedOrdinaryZyedidiaNotice(); err != nil {
 		return err
 	}
-	if len(c.externalUnitInputs) != 0 {
+	if c.externalUnitSDK != nil || len(c.externalUnitInputs) != 0 {
 		return c.publishFilesChecked(out, mode, c.checkExternalUnitInputs)
 	}
 	return c.publishFiles(out,mode)

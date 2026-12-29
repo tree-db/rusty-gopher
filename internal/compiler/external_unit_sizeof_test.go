@@ -265,6 +265,54 @@ esac
 	}
 }
 
+// A declaration in a formerly unrelated sibling can change the meaning of
+// uint without modifying any file in the original type dependency chain.
+func TestExternalUnitSizeofSiblingPublication(t *testing.T) {
+	t.Setenv("GO111MODULE", "off")
+	for _, phase := range []string{"unchanged", "before-stage", "before-rename"} {
+		t.Run(phase, func(t *testing.T) {
+			root := filepath.Join(t.TempDir(), "src")
+			dir := filepath.Join(root, "math", "bits")
+			if err := os.MkdirAll(dir, 0700); err != nil {
+				t.Fatal(err)
+			}
+			production := filepath.Join(dir, "bits.go")
+			raw := []byte("package bits\n")
+			if err := os.WriteFile(production, raw, 0600); err != nil {
+				t.Fatal(err)
+			}
+			sibling := filepath.Join(dir, "other_test.go")
+			width := filepath.Join(dir, "width_test.go")
+			fs := token.NewFileSet()
+			p := checkedExternalUnitProofPackage(t, fs, map[string]string{
+				sibling: "package bits_test\n",
+				width: `package bits_test
+import ("testing"; "unsafe")
+func TestWidth(t *testing.T) {
+	var operand uint
+	const size uintptr = unsafe.Sizeof(operand)
+	t.Log(size)
+}
+`,
+			})
+			owner := &Package{Type: types.NewPackage("math/bits", "bits"), GoPackage: GoPackage{
+				Name: "bits", ImportPath: "math/bits", Goroot: true, Standard: true, Dir: dir,
+				GoFiles: []string{"bits.go"}, XTestGoFiles: []string{"other_test.go", "width_test.go"},
+			}}
+			p.externalOwner = owner
+			c := &Compiler{root: root, fs: fs, heapProfileName: heapMode, stockArithmetic: &stockArithmeticPlan{
+				pkg: owner, packageSource: map[string][]byte{production: raw},
+			}}
+			c.captureExternalUnitInputs(owner)
+			c.planExternalUnitSizeof(p, c.externalUnitSizeofUses(p))
+			if len(p.externalUnitSizeofImports) != 1 || c.externalUnitInputs[width] == nil || c.externalUnitInputs[sibling] != nil {
+				t.Fatal("expected an admitted layout and an initially unrelated sibling")
+			}
+			checkExternalUnitProofPublication(t, c, sibling, "package bits_test\ntype uint = uint32\n", phase)
+		})
+	}
+}
+
 func TestExternalUnitSizeofDeclarationPublication(t *testing.T) {
 	for _, phase := range []string{"before-stage", "before-rename", "unchanged", "required-uncaptured"} {
 		t.Run(phase, func(t *testing.T) {
