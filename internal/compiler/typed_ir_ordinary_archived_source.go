@@ -323,7 +323,7 @@ func prepareTypedIROrdinaryArchivedSourceWithPolicies(root,dir string,probe *exe
 		if resource || owned || limit != 0 || len(diagnostics) != 0 && diagnostics[0] != nil {
 			return nil, nil, fmt.Errorf("archived original unit source requires the ordinary checked unit profile")
 		}
-		s.unit, selected, err = prepareTypedIRArchivedUnitSource(s.rows, dir)
+		s.unit, selected, err = prepareTypedIRArchivedUnitSource(s.rows, dir, s.env, s.probe)
 		if err != nil {
 			return nil, nil, err
 		}
@@ -407,7 +407,7 @@ func (s *typedIROrdinaryArchivedSource) verify(p *IRProgram) error {
 	}
 	var unit *typedIRArchivedUnitSource
 	if s.unit != nil {
-		unit, rows, err = prepareTypedIRArchivedUnitSource(rows, s.graph.checker.c.pkgs[s.unit.base].Dir)
+		unit, rows, err = prepareTypedIRArchivedUnitSource(rows, s.graph.checker.c.pkgs[s.unit.base].Dir, s.env, s.probe)
 		if err != nil {
 			return err
 		}
@@ -564,6 +564,7 @@ func (s *typedIROrdinaryArchivedSource) appendReceipt(p *IRProgram) error {
 	if s.unit != nil {
 		sdkPins = maps.Clone(sdkPins)
 		sdkPins[typedIRArchivedUnitDriver] = typedIRArchivedUnitDriverSHA
+		maps.Copy(sdkPins, typedIRArchivedUnitInitPins)
 	}
 	roots,err:=json.MarshalIndent(struct{
 		Schema string

@@ -1,8 +1,11 @@
 package compiler
 
 import (
+	"bytes"
+	"encoding/hex"
 	"encoding/json"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -35,7 +38,11 @@ func TestState(t *testing.T) {
 func archiveUnitFixture(t *testing.T) string {
 	t.Helper()
 	archiveTestProfile(t)
-	return archiveTestMakeFixture(t, archiveTestVariation{
+	return archiveTestMakeFixture(t, archiveUnitVariation())
+}
+
+func archiveUnitVariation() archiveTestVariation {
+	return archiveTestVariation{
 		base: archiveTestBase,
 		main: archiveUnitMain,
 		baseMembers: []archiveTestMember{{"donor_test.go", `package base
@@ -46,7 +53,58 @@ func TestDonorIsExcluded(t *testing.T) { t.Fatal("donor tests are not selected")
 			{"same_test.go", archiveUnitInternal},
 			{"external_test.go", archiveUnitExternal},
 		},
-	})
+	}
+}
+
+func runArchiveUnitHarness(t *testing.T, out string) string {
+	t.Helper()
+	work := t.TempDir()
+	receipt := filepath.Join(work, "original-go.json")
+	cmd := exec.Command("cargo", "test", "--locked", "--offline", "--test", "original_go")
+	cmd.Dir = out
+	cmd.Env = append(os.Environ(), "GO2RUST_TEST_RECEIPT="+receipt, "CARGO_TARGET_DIR="+filepath.Join(work, "target"))
+	var stderr bytes.Buffer
+	cmd.Stderr = &stderr
+	stdout, err := cmd.Output()
+	if err != nil {
+		t.Fatalf("generated archived unit harness: %v\n%s\n%s", err, stdout, &stderr)
+	}
+	data, err := os.ReadFile(receipt)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var result struct {
+		Schema string
+		Roots  []struct {
+			Package string `json:"package_hex"`
+			Source  string `json:"source_hex"`
+			Name    string `json:"declared_name_hex"`
+			Report  struct {
+				Name                      string `json:"name_hex"`
+				Finished, Failed, Skipped bool
+			}
+		}
+	}
+	if err = json.Unmarshal(data, &result); err != nil || result.Schema != "go2rust-generic-tests/v1" {
+		t.Fatalf("invalid archived unit completion receipt: %v\n%s", err, data)
+	}
+	encode := func(s string) string { return hex.EncodeToString([]byte(s)) }
+	name := encode("TestState")
+	want := map[[3]string]bool{
+		{encode("example.test/command"), encode("same_test.go"), name}:          true,
+		{encode("example.test/command_test"), encode("external_test.go"), name}: true,
+	}
+	for _, root := range result.Roots {
+		id := [3]string{root.Package, root.Source, root.Name}
+		if !want[id] || root.Report.Name != name || !root.Report.Finished || root.Report.Failed || root.Report.Skipped {
+			t.Fatalf("unexpected archive unit root or completion: %+v\n%s", root, data)
+		}
+		delete(want, id)
+	}
+	if len(want) != 0 {
+		t.Fatalf("missing archived original unit completion: %s", data)
+	}
+	return string(stdout)
 }
 
 func loadArchiveUnit(app string) (*IRProgram, error) {
@@ -114,6 +172,7 @@ func TestTypedIRArchiveUnitSelectedSources(t *testing.T) {
 	if receipt.Root != "src/go_test_main.rs" || !slices.Equal(emitted, order) {
 		t.Fatalf("unexpected physical unit startup: %s %v", receipt.Root, emitted)
 	}
+	runArchiveUnitHarness(t, out)
 
 	if err := os.WriteFile(filepath.Join(app, "external_test.go"), []byte(archiveUnitExternal+"\n// changed after selection\n"), 0600); err != nil {
 		t.Fatal(err)
@@ -121,6 +180,74 @@ func TestTypedIRArchiveUnitSelectedSources(t *testing.T) {
 	if err := p.checkSourceSnapshot(); err == nil || !strings.Contains(err.Error(), "changed") || len(p.Compiler.files) != 0 {
 		t.Fatalf("edited test sources entered publication: %v", err)
 	}
+}
+
+func TestTypedIRArchiveUnitNativeInitOrder(t *testing.T) {
+	archiveTestProfile(t)
+	v := archiveUnitVariation()
+	v.main = strings.Replace(v.main, `import "example.test/base"`, `import (
+	"fmt"
+	"example.test/base"
+	_ "example.test/base/a"
+	_ "example.test/base/a-b"
+	_ "example.test/base/a.b"
+	_ "example.test/base/b"
+	"example.test/base/trace"
+	_ "example.test/base/x"
+)`, 1)
+	v.main = strings.Replace(v.main, `base.Report("local init", State)`, `base.Report("local init", State); fmt.Print(trace.Order)`, 1)
+	// Record before the launcher prints, so the tied packages do not
+	// depend on fmt. The artificial /z edge would then delay /a beyond /x,
+	// whereas removing /zrelay's actual forwarding task would advance /b.
+	v.baseMembers = append(v.baseMembers,
+		archiveTestMember{"a/startup.go", `package a
+import ("example.test/base/trace"; "example.test/base/z")
+func init() { if z.Value == 1 { trace.Record("a") } }
+`},
+		archiveTestMember{"a-b/startup.go", `package a
+import "example.test/base/trace"
+func init() { trace.Record("a-b") }
+`},
+		archiveTestMember{"a.b/startup.go", `package a
+import "example.test/base/trace"
+func init() { trace.Record("a.b") }
+`},
+		archiveTestMember{"b/startup.go", `package b
+import ("example.test/base/trace"; _ "example.test/base/zrelay")
+func init() { trace.Record("b") }
+`},
+		archiveTestMember{"trace/trace.go", `package trace
+var Order string
+func Record(name string) { Order += name + "\n" }
+`},
+		archiveTestMember{"x/startup.go", `package x
+import "example.test/base/trace"
+func init() { trace.Record("x") }
+`},
+		archiveTestMember{"z/z.go", `package z
+const Value = 1
+`},
+		archiveTestMember{"zrelay/relay.go", `package zrelay
+import _ "example.test/base/a-b"
+`},
+	)
+	app := archiveTestMakeFixture(t, v)
+	native, err := typedIRGoOutput(app, "test", "-p", "1", "-count=1", "-v", ".")
+	if err != nil {
+		t.Fatal(err)
+	}
+	startup, _, ok := strings.Cut(string(native), "=== RUN")
+	if want := "base var 3\nbase init 6\nmiddle var 7\nmiddle init 14\nlocal init 14\na.b\na-b\na\nx\nb\n"; !ok || startup != want {
+		t.Fatalf("different native Go init order: %q", native)
+	}
+	out := filepath.Join(t.TempDir(), "rust")
+	if code := runTypedIR(app, ".", out, "none", "", "unit"); code != 0 {
+		t.Fatalf("archive unit emission failed: %d", code)
+	}
+	if rust := runArchiveUnitHarness(t, out); rust != startup {
+		t.Fatalf("different native Go and Rust startup:\nGo:\n%sRust:\n%s", startup, rust)
+	}
+	t.Logf("native Go and generated Rust startup:\n%s", startup)
 }
 
 func TestTypedIRArchiveUnitSourceRefusals(t *testing.T) {
