@@ -331,10 +331,11 @@ and fuzzing are not silently treated as ordinary unit tests.
 Commands and original unit tests check the same dependency-first package
 order before emitting initialization. Each source package initializes once
 per binary, including the augmented same-package and external test variants.
-When a command's only use of the stock `fmt` package is inside `main`, the
-test build keeps that body for the ordinary checked call and argument
-analysis. The harness still starts at the tests. It never invokes the
-command as its entry point. A blank import or an unused helper alone cannot
+Direct calls to checked stock `fmt` declarations used only in a command's
+`main` can establish its import without making the command a test root.
+For a direct command-only `os.Exit`, the same importer must already own
+the pinned `fmt` dependency on `os`. Calls reachable from tests still face
+the ordinary restrictions. A blank import or an unused helper alone cannot
 authorize startup. Unproved dynamic calls and foreign initialization still
 stop translation before publication.
 
