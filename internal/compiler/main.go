@@ -68,6 +68,8 @@ type Package struct {
 }
 type Compiler struct {
 	selectedLibrary *Package
+	libraryExports  map[string]*token.File
+	libraryBindings map[types.Object][]string
 
 	markerSource *markerModuleSource
 	markerExample *markerMapExample
@@ -195,6 +197,7 @@ type Compiler struct {
 	externalUnitCandidates map[string][]byte
 	externalUnitDecls map[types.Object]ast.Node
 	externalUnitInputs map[string][]byte
+	externalUnitSDK *rebuiltTestSources
 	usesStringSplitSeq bool
 	stringSplitSeqSites map[*ast.RangeStmt]*ast.CallExpr
 	boundedChannelCode map[*ast.FuncDecl]string
@@ -1396,6 +1399,10 @@ func Run() (exit int) {
 			c.planEagerScalarPointerAliases()
 		}
 	}
+	if len(crateNames) != 0 {
+		c.libraryExports = make(map[string]*token.File)
+		c.libraryBindings = make(map[types.Object][]string)
+	}
 	c.emit()
 	c.checkWrappedErrorGraph()
 	c.checkClosedRecordErrorGraph()
@@ -1951,12 +1958,7 @@ func (c *Compiler) parseGoFile(path string) (*ast.File, error) {
 	if raw := c.stockStringliteSource(path); raw != nil {
 		return parser.ParseFile(c.fs, path, raw, parser.ParseComments|parser.SkipObjectResolution)
 	}
-	if c.stockArithmetic != nil {
-		if raw, ok := c.stockArithmetic.packageSource[path]; ok {
-			return parser.ParseFile(c.fs, path, raw, parser.ParseComments|parser.SkipObjectResolution)
-		}
-	}
-	if raw, ok := c.externalUnitCandidates[path]; ok {
+	if raw, ok := c.arithmeticParserSource(path); ok {
 		return parser.ParseFile(c.fs, path, raw, parser.ParseComments|parser.SkipObjectResolution)
 	}
 	if c.requiresStrictOriginalInput(path) {
@@ -2714,18 +2716,18 @@ func (e Emitter) structDecl(a *ast.TypeSpec) string {
 	fmt.Fprintf(&b, "#[derive(%s)]\n%s struct %s {\n", de, vis, name(a.Name.Name))
 	for _, f := range node.Fields.List {
 		if e.liveLogicalLineField(f) {
-			fmt.Fprintf(&b, "pub %s: crate::go_ptr::Ptr<i64>,\n", name(f.Names[0].Name))
+			fmt.Fprintf(&b, "%s %s: crate::go_ptr::Ptr<i64>,\n", e.c.libraryMemberVisibility(f.Names[0].Name), name(f.Names[0].Name))
 			continue
 		}
 		if e.jsonV1OwnedPullField(f) {
-			fmt.Fprintf(&b, "pub %s: %s,\n", name(f.Names[0].Name), jsonV1AnyErrorPullRust)
+			fmt.Fprintf(&b, "%s %s: %s,\n", e.c.libraryMemberVisibility(f.Names[0].Name), name(f.Names[0].Name), jsonV1AnyErrorPullRust)
 			continue
 		}
 		if len(f.Names) == 0 && f.Tag == nil && e.c.closedValueIfaceOrder && e.production() &&
 			e.genericName == "" && e.closedValueRecord(record) != nil {
 			if id, ok := f.Type.(*ast.Ident); ok {
 				if n := e.closedValueRecord(e.p.Info.TypeOf(id)); n != nil && id.Name == n.Obj().Name() {
-					fmt.Fprintf(&b, "pub %s: %s,\n", name(id.Name), e.valueType(n, f))
+					fmt.Fprintf(&b, "%s %s: %s,\n", e.c.libraryMemberVisibility(id.Name), name(id.Name), e.valueType(n, f))
 					continue
 				}
 			}
@@ -2733,7 +2735,7 @@ func (e Emitter) structDecl(a *ast.TypeSpec) string {
 		if len(f.Names) == 0 && f.Tag == nil {
 			if id, ok := f.Type.(*ast.Ident); ok {
 				if builtin := types.Universe.Lookup(id.Name); builtin != nil && e.p.Info.Uses[id] == builtin && genericScalar(types.Unalias(builtin.Type())) {
-					fmt.Fprintf(&b, "pub %s: %s,\n", name(id.Name), e.valueType(builtin.Type(), f))
+					fmt.Fprintf(&b, "%s %s: %s,\n", e.c.libraryMemberVisibility(id.Name), name(id.Name), e.valueType(builtin.Type(), f))
 					continue
 				}
 			}
@@ -2792,7 +2794,7 @@ func (e Emitter) structDecl(a *ast.TypeSpec) string {
 				}
 				continue
 			}
-			fmt.Fprintf(&b, "pub %s: %s,\n", name(id.Name), t)
+			fmt.Fprintf(&b, "%s %s: %s,\n", e.c.libraryMemberVisibility(id.Name), name(id.Name), t)
 		}
 	}
 	b.WriteString("}\n")
@@ -7114,6 +7116,9 @@ func (e Emitter) fun(f *ast.FuncDecl) (string, bool) {
 		}
 	}
 	prefix := "pub fn "
+	if receiverType != "" {
+		prefix = e.c.libraryMemberVisibility(f.Name.Name) + " fn "
+	}
 	if e.mutableRecordEmission && !f.Name.IsExported() || !e.mutableRecordEmission && (e.genericName != "" || helper != nil || e.c.privateRecordSignature(sig)) {
 		prefix = "pub(crate) fn "
 	}
@@ -7843,6 +7848,7 @@ func (c *Compiler) emit() {
 								source, export := e.mutableFunctionRust(d, gd.mutable, types.Typ[kind])
 								body.WriteString(source)
 								names = append(names, export)
+								c.recordLibraryBinding(p, test, d.Name, export)
 								specLedger = append(specLedger, &genericSpec{Package: p.ImportPath, Function: d.Name.Name, TypeArgs: []string{types.Typ[kind].Name()}, Symbol: export})
 							}
 							continue
@@ -7884,6 +7890,7 @@ func (c *Compiler) emit() {
 						if recv := e.p.Info.Defs[d.Name].Type().(*types.Signature).Recv(); recv != nil {
 							if v := e.flatReceiver(recv.Type()); v != nil {
 								symbol = flatMethodName(v, d.Name.Name)
+								c.recordLibraryBinding(p, test, d.Name, symbol)
 							}
 						}
 						if c.rustLayout != nil && !d.Name.IsExported() && !(p.Name == "main" && d.Name.Name == "main") {
@@ -8060,6 +8067,7 @@ func (c *Compiler) emit() {
 									decl, spec := e.mutableRecordRust(m, types.Typ[kind])
 									body.WriteString(decl)
 									names = append(names, spec.Symbol)
+									c.recordLibraryBinding(p, test, a.Name, spec.Symbol)
 									recordLedger = append(recordLedger, spec)
 								}
 								continue
@@ -8226,6 +8234,9 @@ func (c *Compiler) emit() {
 			}
 			fmt.Fprintf(&group, "%s#[path=%s] mod %s;\n", attr, quote(leafPrefix+strings.TrimPrefix(dst, "src/")), leaf)
 			if len(names) > 0 {
+				if c.libraryExports != nil && p == c.selectedLibrary && !test {
+					c.recordLibraryExports(physical, names)
+				}
 				fmt.Fprintf(&group, "%spub use %s::{%s};\n", attr, leaf, strings.Join(names, ","))
 			}
 			if len(internalNames) > 0 {
@@ -8274,11 +8285,8 @@ func (c *Compiler) emit() {
 					c.bad(f.Pos(), stockExternalUnitMode, "selected strings output lacks its original frozen source")
 				}
 			}
-			if !captured && c.stockArithmetic != nil {
-				raw, captured = c.stockArithmetic.packageSource[abs]
-			}
 			if !captured {
-				raw, captured = c.externalUnitInputs[abs]
+				raw, captured = c.arithmeticParserSource(abs)
 			}
 			if !captured && c.markerSource != nil {
 				raw, captured = c.markerSource.logical[abs]

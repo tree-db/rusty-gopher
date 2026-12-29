@@ -34,6 +34,18 @@ func (c *Compiler) captureExternalUnitInputs(owner *Package) {
 	}
 }
 
+// Parsing and the manifest share this snapshot. Recovery separately retains
+// just the subset whose identity it must recheck before publication.
+func (c *Compiler) arithmeticParserSource(path string) ([]byte, bool) {
+	if c.stockArithmetic != nil {
+		if raw, ok := c.stockArithmetic.packageSource[path]; ok {
+			return raw, true
+		}
+	}
+	raw, ok := c.externalUnitCandidates[path]
+	return raw, ok
+}
+
 func (c *Compiler) checkExternalUnitInputs() error {
 	paths := make([]string, 0, len(c.externalUnitInputs))
 	for path := range c.externalUnitInputs {
@@ -45,6 +57,14 @@ func (c *Compiler) checkExternalUnitInputs() error {
 		if err != nil || !bytes.Equal(raw, c.externalUnitInputs[path]) {
 			rel, _ := filepath.Rel(c.root, path)
 			return fmt.Errorf("external unit input changed after capture: %s", filepath.ToSlash(rel))
+		}
+	}
+	if sdk := c.externalUnitSDK; sdk != nil {
+		if !matchesRebuiltStockFile(sdk.exportFile, sdk.exportDigest) {
+			return fmt.Errorf("rebuilt test source changed after capture: %s", filepath.Base(sdk.exportFile))
+		}
+		if digest, ok := fmtStockInputsDigest(c.root, sdk.ordinary); !ok || digest != sdk.digest {
+			return fmt.Errorf("rebuilt test source changed after capture: runtime/testing dependency closure")
 		}
 	}
 	return nil

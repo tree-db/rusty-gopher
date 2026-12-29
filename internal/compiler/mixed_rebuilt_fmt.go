@@ -32,6 +32,21 @@ type rebuiltFmtEdge struct {
 // The external run reuses those same inputs; the only permitted augmentation,
 // export_test.go, is pinned separately.
 const rebuiltFmtStockInputDigest = "745f09fb2849f2a2eabafa811fc9cda86de6d4b6bb7278edccadf8a4e736cea1"
+const rebuiltTestExportDigest = "40e377c07dd9c975b201cc99c6873abe75fb3b286127db8a84725d911b19c2f7"
+
+func matchesRebuiltStockFile(path, expected string) bool {
+	resolved, err := filepath.EvalSymlinks(path)
+	if err != nil || resolved != path {
+		return false
+	}
+	st, err := os.Lstat(path)
+	if err != nil || !st.Mode().IsRegular() {
+		return false
+	}
+	body, err := os.ReadFile(path)
+	sum := sha256.Sum256(body)
+	return err == nil && hex.EncodeToString(sum[:]) == expected
+}
 
 func (c *Compiler) certifyRebuiltFmt(p *Package, x GoPackage, listed map[string]GoPackage) *rebuiltFmtEdge {
 	const target = "math/bits"
@@ -71,15 +86,9 @@ func (c *Compiler) certifyRebuiltFmt(p *Package, x GoPackage, listed map[string]
 	if value, ok := v.Values[0].(*ast.Ident); !ok || value.Name != "deBruijn64" {
 		reject("expected the original private constant alias")
 	}
-	pin := func(file, expected string) {
-		resolved, pathErr := filepath.EvalSymlinks(file)
-		body, err := os.ReadFile(file)
-		sum := sha256.Sum256(body)
-		if pathErr != nil || resolved != file || err != nil || hex.EncodeToString(sum[:]) != expected {
-			reject("unexpected stock source identity: " + filepath.Base(file))
-		}
+	if !matchesRebuiltStockFile(filepath.Join(p.Dir, "export_test.go"), rebuiltTestExportDigest) {
+		reject("unexpected stock source identity: export_test.go")
 	}
-	pin(filepath.Join(p.Dir, "export_test.go"), "40e377c07dd9c975b201cc99c6873abe75fb3b286127db8a84725d911b19c2f7")
 	fmtRow, ok := listed[id]
 	if !ok || fmtRow.Export == "" || fmtRow.ForTest != target {
 		reject("missing exact rebuilt fmt export archive")

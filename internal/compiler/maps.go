@@ -157,6 +157,13 @@ func (e Emitter) constantMapRow(x ast.Expr, want *types.Map) bool {
 	return ok && types.Identical(e.p.Info.TypeOf(lit), want)
 }
 func (e Emitter) checkMapOrder(root ast.Node) {
+	externalFixedTableOrder := false
+	for _, plan := range e.p.externalTables {
+		if plan.fixed != nil {
+			externalFixedTableOrder = true
+			break
+		}
+	}
 	type flags struct {
 		lookup, call       bool
 		bytePlanCall       bool            // uses the newly admitted read-only byte pipeline
@@ -597,8 +604,8 @@ func (e Emitter) checkMapOrder(root ast.Node) {
 				e.checkSiblingTrapOrder(group, "named byte error graph mixes calls with potentially trapping operands")
 			case len(e.c.liveRecordTables) != 0:
 				e.checkSiblingTrapOrder(group, "live record table graph mixes calls with potentially trapping operands")
-			case len(e.c.fixedRecordTables) != 0:
-				// An ordinary helper may read a constant table, with
+			case len(e.c.fixedRecordTables) != 0 || externalFixedTableOrder:
+				// An ordinary helper may read a fixed table, with
 				// calls or traps in its body invisible in its signature.
 				e.checkSiblingTrapOrder(group, "fixed record table graph mixes calls with potentially trapping operands")
 			case len(e.c.indexedByteReads) != 0:
