@@ -111,8 +111,11 @@ func TestTypedIRNamedLibraryUnit(t *testing.T) {
 		}
 	}
 	write("go.mod", "module example.org/numbers\n\ngo 1.26.3\n")
-	write("dep/dep.go", "package dep\nvar Start = 10\nfunc init(){Start++}\n")
-	write("testdep/dep.go", "package testdep\nconst State = 112\n")
+	write("dep/mid/leaf/leaf.go", "package leaf\nconst Start = 10\n")
+	write("dep/dep.go", "package dep\nimport \"example.org/numbers/dep/mid/leaf\"\nvar Start = leaf.Start\nfunc init(){Start++}\n")
+	write("testdep/mid/leaf/leaf.go", "package leaf\nconst State = 112\n")
+	write("testdep/dep.go", "package testdep\nimport \"example.org/numbers/testdep/mid/leaf\"\nconst State = leaf.State\n")
+	write("unrelated/leaf/ignored.txt", "unselected\n")
 	const lib = `package numbers
 import "example.org/numbers/dep"
 var state = dep.Start
@@ -279,7 +282,7 @@ func TestSecond(t *testing.T){if n.Read()!=testdep.State || n.Count([]byte("ab")
 				t.Fatalf("missed added production initializer: %v", err)
 			}
 		})
-		checkLate := func(t *testing.T, mode, name, body string, tests *IRProgram, reject bool) {
+		checkLate := func(t *testing.T, mode, name, body string, tests *IRProgram, refusal string) {
 			t.Helper()
 			driver, err := exec.LookPath("go")
 			if err != nil {
@@ -318,26 +321,27 @@ fi
 				t.Fatalf("file not installed after list: %v", readErr)
 			}
 			_, statErr := os.Lstat(dst)
-			if reject && (err == nil || !strings.Contains(err.Error(), "source candidates") || !os.IsNotExist(statErr)) {
+			if refusal != "" && (err == nil || !strings.Contains(err.Error(), refusal) || !os.IsNotExist(statErr)) {
 				t.Fatalf("expected %s candidate-change refusal without publication: %v, stat %v", mode, err, statErr)
 			}
-			if !reject && (err != nil || statErr != nil) {
+			assertNoLibraryStage(t, dst)
+			if refusal == "" && (err != nil || statErr != nil) {
 				t.Fatalf("did not publish unchanged %s graph: %v, stat %v", mode, err, statErr)
 			}
 		}
 		t.Run("late production", func(t *testing.T) {
-			checkLate(t, "omit", "after.go", "package numbers\nfunc init(){state++}\n", nil, true)
+			checkLate(t, "omit", "after.go", "package numbers\nfunc init(){state++}\n", nil, "source candidates")
 		})
 		t.Run("late dependency", func(t *testing.T) {
-			checkLate(t, "omit", "dep/after.go", "package dep\nfunc init(){Start++}\n", nil, true)
+			checkLate(t, "omit", "dep/after.go", "package dep\nfunc init(){Start++}\n", nil, "source candidates")
 		})
 		t.Run("late assembly in production", func(t *testing.T) {
-			checkLate(t, "omit", "after.s", "// newly selected Go assembly\n", nil, true)
+			checkLate(t, "omit", "after.s", "// newly selected Go assembly\n", nil, "source candidates")
 		})
 		t.Run("late ignored candidates", func(t *testing.T) {
 			for _, name := range []string{"after_test.go", "_after.s", ".after.go"} {
 				t.Run(name, func(t *testing.T) {
-					checkLate(t, "omit", name, "ignored by the Go loader\n", nil, false)
+					checkLate(t, "omit", name, "ignored by the Go loader\n", nil, "")
 				})
 			}
 		})
@@ -345,15 +349,24 @@ fi
 			t.Fatal(err)
 		}
 		t.Run("late tests", func(t *testing.T) {
-			checkLate(t, "unit", "after_test.go", "package numbers\nimport \"testing\"\nfunc TestLater(t *testing.T){}\n", unit, true)
+			checkLate(t, "unit", "after_test.go", "package numbers\nimport \"testing\"\nfunc TestLater(t *testing.T){}\n", unit, "source candidates")
 		})
 		t.Run("late assembly in test dependency", func(t *testing.T) {
-			checkLate(t, "unit", "testdep/after.s", "// newly selected Go assembly\n", unit, true)
+			checkLate(t, "unit", "testdep/after.s", "// newly selected Go assembly\n", unit, "source candidates")
 		})
 		t.Run("late constraint behind identical link", func(t *testing.T) {
 			write("constraint.txt", "//go:build ignoredlate\n\npackage testdep\nconst Extra = 1\n")
 			link(t, "testdep/constraint.go", "../constraint.txt")
-			checkLate(t, "unit", "constraint.txt", "package testdep\nconst Extra = 1\n", unit, true)
+			checkLate(t, "unit", "constraint.txt", "package testdep\nconst Extra = 1\n", unit, "source candidates")
+		})
+		t.Run("late production module boundary", func(t *testing.T) {
+			checkLate(t, "omit", "dep/mid/go.mod", "module elsewhere.example/production\n\ngo 1.26.3\n", nil, "module boundary")
+		})
+		t.Run("late test-only module boundary", func(t *testing.T) {
+			checkLate(t, "unit", "testdep/mid/go.mod", "module elsewhere.example/testonly\n\ngo 1.26.3\n", unit, "module boundary")
+		})
+		t.Run("late unrelated module boundary", func(t *testing.T) {
+			checkLate(t, "unit", "unrelated/go.mod", "module elsewhere.example/unrelated\n\ngo 1.26.3\n", unit, "")
 		})
 		if err := plan.checkLibrarySources(modules, unit, "."); err != nil {
 			t.Fatal(err)
@@ -395,4 +408,120 @@ fi
 	})
 	write("foreign.go", "package numbers\nimport _ \"os\"\n")
 	translate(t, "foreign", "unit", "named", false, flag, "Read")
+}
+
+func assertNoLibraryStage(t *testing.T, dst string) {
+	t.Helper()
+	stages, err := filepath.Glob(filepath.Join(filepath.Dir(dst), ".go2rust-stage-*"))
+	if err != nil || len(stages) != 0 {
+		t.Fatalf("publication left staging paths: %v, %v", stages, err)
+	}
+}
+
+func TestTypedIRNamedLibraryUnitDirectoryAlias(t *testing.T) {
+	typedIRMathPureTestProfile(t)
+	for _, mode := range []string{"omit", "unit"} {
+		t.Run(mode, func(t *testing.T) {
+			root := t.TempDir()
+			alias := filepath.Join(root, "aliased")
+			outputs := t.TempDir()
+			owner := "library.go"
+			if mode == "unit" {
+				owner = "library_test.go"
+			}
+			for name, source := range map[string]string{
+				"go.mod":          "module example.org/aliases\n\ngo 1.26.3\n",
+				"library.go":      "package aliases\nimport \"example.org/aliases/first\"\nfunc Read() int { return first.Value }\n",
+				"library_test.go": "package aliases\nimport \"testing\"\nfunc TestRead(t *testing.T) { if Read()!=3 { t.Fatal(\"value\") } }\n",
+				"first/first.go":  "package first\nvar Value int\nfunc init() { Value=3 }\n",
+				"old/second.go":   "package second\nvar Value int\nfunc init() { Value=4 }\n",
+				"new/second.go":   "package second\nvar Value int\nfunc init() { Value=4 }\n",
+			} {
+				if name == owner {
+					source = strings.Replace(source, "\nimport ", "\nimport _ \"example.org/aliases/aliased\"\nimport ", 1)
+				}
+				path := filepath.Join(root, name)
+				if err := os.MkdirAll(filepath.Dir(path), 0755); err != nil {
+					t.Fatal(err)
+				}
+				if err := os.WriteFile(path, []byte(source), 0600); err != nil {
+					t.Fatal(err)
+				}
+			}
+			if err := os.Symlink("old", alias); err != nil {
+				t.Fatal(err)
+			}
+			modules := &typedIRMaintenanceModuleSnapshot{}
+			p, err := loadOrdinaryLibrarySources(root, ".", modules)
+			if err != nil {
+				t.Fatal(err)
+			}
+			plan, err := prepareTypedIRInitializedLibrary(p, []string{"Read"})
+			if err != nil {
+				t.Fatal(err)
+			}
+			if err := emitTypedIRInitializedLibrary(p, plan.planner, plan); err != nil {
+				t.Fatal(err)
+			}
+			var unit *IRProgram
+			if mode == "unit" {
+				if runTypedIRProduct(&unit, root, ".", filepath.Join(outputs, "prepare"), "none", "", "unit", "", "", "", typedIRMaintenanceOptions{}, typedIRDiagnosticOptions{}, false, "", "", false, false) != 0 {
+					t.Fatal("missing original unit graph")
+				}
+				if err := plan.attachOriginalTests(unit); err != nil {
+					t.Fatal(err)
+				}
+			}
+			check := func() error { return plan.checkLibrarySources(modules, unit, ".") }
+			stable := filepath.Join(outputs, "stable")
+			if err := p.Compiler.publishFilesChecked(stable, "none", check); err != nil {
+				t.Fatalf("unchanged in-module alias did not publish: %v", err)
+			}
+			assertNoLibraryStage(t, stable)
+
+			driver, err := exec.LookPath("go")
+			if err != nil {
+				t.Fatal(err)
+			}
+			bin := t.TempDir()
+			t.Setenv("LIBRARY_GO", driver)
+			t.Setenv("LIBRARY_ALIAS", alias)
+			t.Setenv("LIBRARY_ALIAS_MODE", mode)
+			t.Setenv("LIBRARY_FIRST_LIST", filepath.Join(bin, "first-list"))
+			// The independent initializers require a startup export replay.
+			// The first list supplies the paths used for parsing. Retarget
+			// only after the second list has consumed them and written JSON.
+			shim := `#!/bin/sh
+"$LIBRARY_GO" "$@" || exit $?
+if [ "$1" = list ]; then
+    mode=omit
+    for arg in "$@"; do
+        if [ "$arg" = -test ]; then mode=unit; fi
+    done
+    if [ "$mode" = "$LIBRARY_ALIAS_MODE" ]; then
+        if [ -e "$LIBRARY_FIRST_LIST" ]; then
+            ln -s new "$LIBRARY_ALIAS.replacement" &&
+                mv -fT "$LIBRARY_ALIAS.replacement" "$LIBRARY_ALIAS" || exit 1
+        else
+            touch "$LIBRARY_FIRST_LIST" || exit 1
+        fi
+    fi
+fi
+`
+			if err := os.WriteFile(filepath.Join(bin, "go"), []byte(shim), 0700); err != nil {
+				t.Fatal(err)
+			}
+			t.Setenv("PATH", bin+string(os.PathListSeparator)+os.Getenv("PATH"))
+			dst := filepath.Join(outputs, "changed")
+			err = p.Compiler.publishFilesChecked(dst, "none", check)
+			if now, readErr := os.Readlink(alias); readErr != nil || now != "new" {
+				t.Fatalf("alias not retargeted after startup export replay: %q, %v (publication: %v)", now, readErr, err)
+			}
+			_, statErr := os.Lstat(dst)
+			if err == nil || !strings.Contains(err.Error(), "package directory") || !os.IsNotExist(statErr) {
+				t.Fatalf("expected late %s directory-change refusal without publication: %v, stat %v", mode, err, statErr)
+			}
+			assertNoLibraryStage(t, dst)
+		})
+	}
 }
