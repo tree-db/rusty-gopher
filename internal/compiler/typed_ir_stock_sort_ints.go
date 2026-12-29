@@ -240,7 +240,37 @@ func typedIRStockSortIntsSample(p *IRProgram,f *IRFunction,site *typedIRCheckedE
     if literal,ok:=expr.(*ast.Ident);ok&&site.source.Info.Uses[literal]==types.Universe.Lookup("nil"){
         return reflect.DeepEqual(op,IRInstr{Op:IRZero,Type:site.params[0],Span:p.SpanNode(raw),Results:[]IRValueID{id}})
     }
-    if types.Identical(actual,target){return f.Values[id].Span==p.SpanNode(expr)}
+    // Identifier arguments are physical reads of checked source variables,
+    // not merely values with a matching span. In the named assignment
+    // conversion case the original read, rather than the conversion
+    // result, has this source-variable identity.
+    checkedIdentifier:=func(v IRValueID,load IRInstr)bool{
+        ident,isIdent:=expr.(*ast.Ident)
+        if !isIdent{return true}
+        if site.source==nil||site.source.Info==nil||site.bindings==nil||site.bindings.Graph==nil{return false}
+        variable,ok:=site.source.Info.Uses[ident].(*types.Var)
+        if !ok||variable.Pkg()==nil{return false}
+        concrete,err:=site.bindings.Graph.ActualType(f.Instance,variable.Type())
+        if err!=nil||concrete==nil||!types.Identical(concrete,actual){return false}
+        if v==0||int(v)>=len(f.Values)||len(load.Places)!=1{return false}
+        typ:=f.Values[v].Type
+        physical,err:=irInterfaceValueType(p,f,v)
+        if err!=nil||physical==nil||!types.Identical(physical,concrete){return false}
+        pid:=load.Places[0]
+        if !reflect.DeepEqual(load,IRInstr{Op:IRLoad,Type:typ,Span:p.SpanNode(ident),Results:[]IRValueID{v},Places:[]IRPlaceID{pid}})||
+            pid==0||int(pid)>=len(f.Places){return false}
+        global:=variable.Parent()==variable.Pkg().Scope()
+        slot:=site.bindings.locals[f.Instance][variable]
+        owner:=f.Package
+        if global{slot=p.symbolIDs[variable];owner=p.packageIDs[variable.Pkg()]}else if variable.Pkg()!=site.source.Type{return false}
+        if slot==0||int(slot)>=len(p.Symbols)||owner==0{return false}
+        symbol,place:=p.Symbols[slot],f.Places[pid]
+        return symbol.ID==slot&&symbol.Object==variable&&symbol.Kind==IRSymbolVar&&symbol.Package==owner&&
+            !symbol.External&&symbol.Global==global&&symbol.Type==typ&&place.ID==pid&&
+            place.Kind==IRPlaceSymbol&&place.Symbol==slot&&place.Type==typ&&place.Parent==0&&
+            place.Base==0&&place.Index==0&&len(place.Field)==0&&place.Span==p.SpanNode(ident)
+    }
+    if types.Identical(actual,target){return f.Values[id].Span==p.SpanNode(expr)&&checkedIdentifier(id,op)}
     // A named slice can be assigned to the unnamed parameter only when
     // their underlying slice types are identical. No unrelated
     // conversion, interface box or generic conversion rule is granted.
@@ -252,7 +282,7 @@ func typedIRStockSortIntsSample(p *IRProgram,f *IRFunction,site *typedIRCheckedE
     input,inputAt,ok:=producer(src)
     if !ok||input.Span!=p.SpanNode(expr)||!typedIRStaticCallableDominates(f,inputAt,at){return false}
     sourceType,err:=irInterfaceValueType(p,f,src)
-    return err==nil&&types.Identical(sourceType,actual)
+    return err==nil&&types.Identical(sourceType,actual)&&checkedIdentifier(src,input)
 }
 
 func prepareTypedIRStockSortInts(s *preparedTypedIRStock)(*typedIRStockSortIntsProvider,error){
