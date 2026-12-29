@@ -350,10 +350,11 @@ func (c *Compiler) checkDynamicByteCapacity() {
 		planned = c.plannedFrontendFeatureFor(plannedByteCapacity, nil)
 		if planned == nil {
 			c.checkExplicitByteCapacity()
-			if !c.ordinaryTestByteCapacity || len(c.testByteCapFacts) == 0 {
+			if !c.ordinaryTestByteCapacity {
 				return
 			}
-			// A reslice can expose capacity without ever calling cap.
+			// A reslice can expose capacity even if no conversion in the
+			// selected graph supplied a native fact through an explicit cap.
 			// Exempt only locals proved to flow exclusively to len.
 			feature = "checked native test byte conversions"
 			ordinaryLengthOnly = true

@@ -414,6 +414,47 @@ def verify_capacity_sites(proof, source, sites):
     require(proof["sites"] == expected, proof)
 
 
+def verify_isolated_extent(replay):
+    # Build the entire selected package here. Copying the explicit-cap fixture
+    # would make an unrelated conversion supply a native capacity fact.
+    for name, body, want in [
+            ("isolated-length", "return len(b)", 1),
+            ("isolated-extent", "b[0]++; return int(b[:2][1])", 0)]:
+        source = replay.scratch / (name + "-source")
+        source.mkdir()
+        (source / "go.mod").write_text("module example.test/extent\n\ngo 1.26.3\n")
+        (source / "probe.go").write_text("""package extent
+
+//go:noinline
+func probe(s string) int {
+    b := []byte(s)
+    """ + body + """
+}
+""")
+        (source / "probe_test.go").write_text("""package extent
+import "testing"
+func TestProbe(t *testing.T) {
+    if probe("a") != """ + str(want) + """ { t.Fatal("unexpected byte view") }
+}
+""")
+        expected = Counter(["TestProbe"])
+        native = replay.run(name + "-go", [replay.go, "test", "-p", "1", "-count=1", "-v",
+                                           HEAP_FLAGS, "."], source, replay.native)
+        require(native_roots(native.stdout) == expected, native.stdout)
+        if name == "isolated-extent":
+            result = replay.translate(name, source, expected=2)
+            require(result["code"] == "unsupported" and result["path"] == "probe.go" and
+                    result["line"] == 5 and result["column"] == 10 and
+                    "may expose unmodeled slice capacity" in result["detail"], result)
+            require(not (replay.scratch / name).is_symlink(), name)
+            continue
+        output = replay.translate(name, source)
+        require(not (output / "go2rust-test-byte-capacity.json").exists(), name)
+        for profile in NATIVE_STOCK_PROFILES:
+            rust = replay.rust_tests(name, output, profile)
+            require(rust_roots(rust.stdout) == expected, rust.stdout)
+
+
 def verify_byte_capacity(replay):
     source = ROOT / "oracle/allocs-capacity"
     expected = Counter(["TestDynamicCopies", "TestDynamicCopyBoundaries"])
@@ -558,6 +599,7 @@ def main():
         verify_controls(replay)
         verify_refusals(replay)
         verify_panic(replay)
+        verify_isolated_extent(replay)
         verify_byte_capacity(replay)
     print("PASS: full original UTF-8, selected allocation and capacity controls, and atomic refusals")
 
