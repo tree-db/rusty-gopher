@@ -83,8 +83,9 @@ effective `GOFLAGS` so source overlays cannot change those inputs.
     python3 -IB scripts/verify/verify-rebuilt-runtime-testing.py "$compiler"
 
 The verifier uses the unmodified stock files, then checks refusal for
-ordinary or missing exports, a missing build ID, and an altered active
-dependency edge. The independent `verify-rebuilt-fmt.sh` continues to
+ordinary or missing exports, a missing build ID, an altered active
+dependency edge and a comment added to testing.go in a private SDK copy.
+The independent `verify-rebuilt-fmt.sh` continues to
 check its 28 original Examples and formatter refusal cases.
 
 ## Seeded fixed tables reach Rust import checking
