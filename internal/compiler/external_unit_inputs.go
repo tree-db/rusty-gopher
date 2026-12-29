@@ -71,7 +71,13 @@ func (c *Compiler) checkExternalUnitInputs() error {
 			return fmt.Errorf("external unit input changed after capture: %s", filepath.ToSlash(rel))
 		}
 	}
-	return c.recheckExternalUnitSelection()
+	if err := c.recheckExternalUnitSelection(); err != nil {
+		return err
+	}
+	if c.externalStringsFolded {
+		return c.recheckExternalStrings()
+	}
+	return nil
 }
 
 // Recovery replaces a checked defer, including constant comparisons and
@@ -82,6 +88,12 @@ func (c *Compiler) externalObserverSources(p *Package, root *ast.FuncDecl, input
 	if p == nil || p.Type == nil || p.Info == nil || root == nil {
 		return false
 	}
+	return c.externalUnitBodySources(p, p.Info.Uses, inputs, root)
+}
+
+// Index the original declarations once, before test selection can prune
+// syntax or use facts. The layout proof continues to use type syntax only.
+func (c *Compiler) indexExternalUnitDecls(p *Package) {
 	if c.externalUnitDecls == nil {
 		c.externalUnitDecls = map[types.Object]ast.Node{}
 		for _, file := range p.Files {
@@ -109,8 +121,13 @@ func (c *Compiler) externalObserverSources(p *Package, root *ast.FuncDecl, input
 			}
 		}
 	}
-	work := []ast.Node{root}
-	seen := map[ast.Node]bool{root: true}
+}
+
+// Both recovery and callable proofs consume values, including helper
+// bodies and initializers. Visit each checked declaration once per proof.
+func (c *Compiler) externalUnitBodySources(p *Package, uses map[*ast.Ident]types.Object, inputs map[string][]byte, work ...ast.Node) bool {
+	c.indexExternalUnitDecls(p)
+	seen := map[ast.Node]bool{}
 	for len(work) > 0 {
 		node := work[len(work)-1]
 		work = work[:len(work)-1]
@@ -126,8 +143,13 @@ func (c *Compiler) externalObserverSources(p *Package, root *ast.FuncDecl, input
 			if !valid || !ok {
 				return valid
 			}
-			obj := p.Info.Uses[id]
-			if obj == nil || obj.Pkg() != p.Type || obj.Parent() != p.Type.Scope() {
+			obj := uses[id]
+			if obj == nil || obj.Pkg() != p.Type {
+				return true
+			}
+			if fn, ok := obj.(*types.Func); ok {
+				obj = fn.Origin()
+			} else if obj.Parent() != p.Type.Scope() {
 				return true
 			}
 			decl := c.externalUnitDecls[obj]
@@ -139,6 +161,21 @@ func (c *Compiler) externalObserverSources(p *Package, root *ast.FuncDecl, input
 				seen[decl] = true
 				work = append(work, decl)
 			}
+			// The variable declaration supplies only the zero value.
+			// Include the initializer proved for this exact variable,
+			// and follow its own checked uses, including seed constants.
+			if v, ok := obj.(*types.Var); ok {
+				if fn, folded := p.externalUnitInitializer(v); folded {
+					if fn == nil || !p.externalInitDecls[fn] {
+						valid = false
+						return false
+					}
+					if !seen[fn] {
+						seen[fn] = true
+						work = append(work, fn)
+					}
+				}
+			}
 			return true
 		})
 		if !valid {
@@ -146,6 +183,14 @@ func (c *Compiler) externalObserverSources(p *Package, root *ast.FuncDecl, input
 		}
 	}
 	return true
+}
+
+func (p *Package) externalUnitInitializer(v *types.Var) (*ast.FuncDecl, bool) {
+	if table := p.externalTables[v]; table != nil {
+		return table.decl, true
+	}
+	plan, ok := p.externalStringInits[v]
+	return plan.decl, ok
 }
 
 func (c *Compiler) retainExternalUnitInputs(inputs map[string][]byte) {

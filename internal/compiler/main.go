@@ -57,7 +57,7 @@ type Package struct {
 	rebuiltFmt        *rebuiltFmtEdge
 	externalOwner     *Package
 	externalTables    map[*types.Var]*externalTableInit
-	externalStringInits map[*types.Var][]byte
+	externalStringInits map[*types.Var]externalStringInit
 	externalInitDecls map[*ast.FuncDecl]bool
 
 	rebuiltRuntimeTesting map[string]rebuiltTestExport
@@ -65,6 +65,7 @@ type Package struct {
 	runtimeErrorRoots     map[*ast.FuncDecl]*externalRuntimeErrorPlan
 	externalUnitSizeofImports map[*ast.ImportSpec]bool
 	externalUnitSizeofAliases map[*ast.TypeSpec]bool
+	externalUnitCallables     *externalUnitCallablePlan
 }
 type Compiler struct {
 	selectedLibrary *Package
@@ -235,6 +236,7 @@ type Compiler struct {
 	openScalarAPI map[*types.Func]*openScalarGeneric
 	openLiveSliceOrder bool
 	externalStringInitRows []GoPackage
+	externalStringsFolded bool
 	dormantSamePackageRepeats map[*types.Var][]byte
 	pushSequences *pushSeqPlan
 	pushSeqListedPackages map[string][]GoPackage
@@ -762,6 +764,7 @@ type Compiler struct {
 	usesEndian                      bool
 	heapClasses                     string
 	heapGoRoot                      string
+	heapCGOEnabled                  bool
 	testFixtureDir                  string
 	testFixtures                    []testFixture
 	usedPathBase                    bool
@@ -1556,7 +1559,7 @@ func load(src, appendProfile, selector, namedEntry, tests string, stockStdlib bo
 	if appendProfile != "" {
 		var receipt []byte
 		var goFlag string
-		c.heapClasses, receipt, goFlag, c.heapGoRoot = loadHeapProfile(root, appendProfile)
+		c.heapClasses, receipt, goFlag, c.heapGoRoot, c.heapCGOEnabled = loadHeapProfileSelection(root, appendProfile)
 		c.heapNoInline = appendProfile == heapNoInlineMode
 		c.heapProfileName = appendProfile
 		c.files["go2rust-append-profile.json"] = receipt
@@ -1935,7 +1938,7 @@ func load(src, appendProfile, selector, namedEntry, tests string, stockStdlib bo
 		c.checkRebuiltFmtCalls(external)
 		if tests == unitExamplesMode {
 			c.planExternalRuntimeErrors(external)
-			c.planExternalUnitSizeof(external, originalLayoutUses)
+			c.planExternalUnitProofs(external, originalLayoutUses)
 		}
 	}
 	if external != nil || rootSelectionMode(tests) || tests == closedSharedValueUnitLoadMode || externalBenchmarks && primary != nil && primary.Name == "main" && len(primary.GoFiles) == 0 {
@@ -2246,6 +2249,9 @@ func scalarMethodName(v *types.Named, s string) string {
 }
 func (e Emitter) basic(t types.Type, n ast.Node) string {
 	t = e.wallStockInteger(e.actualType(t))
+	if canonical := e.unitCallableAlias(t); canonical != nil {
+		t = canonical
+	}
 	// The joined ordinary binary32 payload accepts exact aliases, not
 	// defined numeric types. Keep native reads on its existing f32 path.
 	if alias, ok := t.(*types.Alias); ok && e.c != nil && e.p != nil && e.ordinaryAnyCollections() &&
@@ -2679,6 +2685,9 @@ func (e Emitter) structDecl(a *ast.TypeSpec) string {
 		e.reject(a, "type alias or generic type")
 	}
 	if a.Assign.IsValid() {
+		if t := e.unitCallableAlias(e.p.Info.Defs[a.Name].Type()); t != nil {
+			return "#[allow(non_camel_case_types)]\npub type " + name(a.Name.Name) + " = " + e.unitCallableType(t, a) + ";\n"
+		}
 		if e.stringBuilderAlias(e.p.Info.Defs[a.Name].Type()) {
 			return e.stringBuilderAliasDecl(a)
 		}
@@ -4152,6 +4161,9 @@ func (e Emitter) evalAt(x ast.Expr, want types.Type, style rustConditionStyle) s
 					return e.emitFormatReporter(n, p)
 				}
 			}
+			if code := e.unitCallableCall(n); code != "" {
+				return code
+			}
 			if v, ok := info.ObjectOf(id).(*types.Var); ok && e.closures[v] != nil {
 				sig := v.Type().(*types.Signature)
 				if sig.Params().Len() != len(n.Args) || n.Ellipsis.IsValid() {
@@ -4164,6 +4176,10 @@ func (e Emitter) evalAt(x ast.Expr, want types.Type, style rustConditionStyle) s
 						if !e.testHandle(a) {
 							e.reject(a, "test helper requires the current testing.T handle")
 						}
+						continue
+					}
+					if code := e.unitCallableArgument(n, i); code != "" {
+						args = append(args, code)
 						continue
 					}
 					args = append(args, e.eval(a, p.Type()))
@@ -8950,7 +8966,7 @@ func (c *Compiler) publish(out, mode string) error {
 	if err := c.carryPinnedOrdinaryZyedidiaNotice(); err != nil {
 		return err
 	}
-	if c.externalUnitSDK != nil || len(c.externalUnitInputs) != 0 {
+	if c.externalUnitSDK != nil || len(c.externalUnitInputs) != 0 || c.externalStringsFolded {
 		return c.publishFilesChecked(out, mode, c.checkExternalUnitInputs)
 	}
 	return c.publishFiles(out,mode)

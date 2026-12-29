@@ -1,0 +1,76 @@
+package bits_test
+
+import (
+	"fmt"
+	. "math/bits"
+	"testing"
+)
+
+func observedArg(marker string, x uint) uint {
+	println(marker)
+	return x
+}
+
+func observedAdd(x, y, c uint) (z, cout uint) {
+	println("invoke")
+	return Add(x, y, c)
+}
+
+func TestWordCallable(t *testing.T) {
+	verify := func(msg string, f func(uint, uint, uint) (z, cout uint), x, y, c, want, carry uint) {
+		got, high := f(x, y, c)
+		if got != want || high != carry {
+			t.Errorf("%s: got %d %d; want %d %d", msg, got, high, want, carry)
+		}
+	}
+	max := ^uint(0)
+	verify("ordered add", observedAdd, observedArg("first", max), observedArg("second", 0), observedArg("third", 1), 0, 1)
+	verify("ordinary borrow", Sub, 0, 1, 0, max, 1)
+	verify("swapped inputs", func(x, y, c uint) (uint, uint) { return Sub(y, x, c) }, 0, 1, 0, 1, 0)
+	{
+		verify := func(msg string, f func(x, y, c uint) (uint, uint), x, y, c, want, carry uint) {
+			got, high := f(x, y, c)
+			if got != want || high != carry {
+				t.Errorf("%s: got %d %d; want %d %d", msg, got, high, want, carry)
+			}
+		}
+		verify("shadowed add", Add, max, max, 1, max, 1)
+	}
+	verify("resumed borrow", Sub, 7, 3, 0, 4, 0)
+	observe := func(f func(uint, uint, uint) (uint, uint)) {
+		low, high := f(1, 2, 0)
+		if low != 3 || high != 0 {
+			panic("unexpected sum")
+		}
+	}
+	observe(Add)
+}
+
+func TestUint32Callable(t *testing.T) {
+	verify := func(f func(uint32, uint32, uint32) (uint32, uint32), x, y, c, want, carry uint32) {
+		got, high := f(x, y, c)
+		if got != want || high != carry {
+			t.Errorf("32-bit result: got %d %d; want %d %d", got, high, want, carry)
+		}
+	}
+	max := ^uint32(0)
+	verify(Add32, max, 1, 0, 0, 1)
+	verify(func(x, y, c uint32) (z, cout uint32) { return Sub32(x, y, c) }, 0, 0, 1, max, 1)
+}
+
+func TestUint64Callable(t *testing.T) {
+	verify := func(f func(uint64, uint64, uint64) (uint64, uint64), x, y, c, want, carry uint64) {
+		got, high := f(x, y, c)
+		if got != want || high != carry {
+			t.Errorf("64-bit result: got %d %d; want %d %d", got, high, want, carry)
+		}
+	}
+	max := ^uint64(0)
+	verify(Add64, max, 0, 1, 0, 1)
+	verify(func(x, y, c uint64) (uint64, uint64) { return Sub64(y, x, c) }, 0, max, 1, max-1, 0)
+}
+
+func Example() {
+	fmt.Println("checked uint callables")
+	// Output: checked uint callables
+}

@@ -348,6 +348,10 @@ func (e Emitter) closureDecl(v *types.Var, fn *ast.FuncLit) string {
 			child.testHandles[p] = true
 			continue
 		}
+		if code := e.unitCallableParameter(fn, p); code != "" {
+			params = append(params, e.object(p, p.Name())+": "+code)
+			continue
+		}
 		params = append(params, "mut "+name(p.Name())+": "+e.valueType(p.Type(), fn))
 	}
 	for _, input := range e.liveStoredClosureInputs[v] {

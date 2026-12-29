@@ -214,6 +214,11 @@ func checkedExternalUnitProofPackage(t *testing.T, fs *token.FileSet, sources ma
 
 func checkExternalUnitProofPublication(t *testing.T, c *Compiler, path, revised, phase string) {
 	t.Helper()
+	checkExternalPublication(t, c, path, revised, phase, "external unit input changed after capture: "+filepath.Base(path))
+}
+
+func checkExternalPublication(t *testing.T, c *Compiler, path, revised, phase, want string) {
+	t.Helper()
 	out := filepath.Join(c.root, "published")
 	mode := "none"
 	if phase == "before-stage" {
@@ -260,7 +265,6 @@ esac
 	}
 	_, outputErr := os.Lstat(out)
 	stages, globErr := filepath.Glob(filepath.Join(c.root, ".go2rust-stage-*"))
-	want := "external unit input changed after capture: " + filepath.Base(path)
 	if err == nil || err.Error() != want || !os.IsNotExist(outputErr) || len(stages) != 0 || globErr != nil {
 		t.Fatalf("wanted %q, no stage and no output, got publish %v, output %v, stages %v (%v)", want, err, outputErr, stages, globErr)
 	}

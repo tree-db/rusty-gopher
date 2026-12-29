@@ -15,6 +15,13 @@ import (
 
 const externalStringInitMax = 256 << 10
 
+// Keep the accepted source with the folded bytes. The initializer can
+// depend on constants outside the global's declaration file.
+type externalStringInit struct {
+	decl    *ast.FuncDecl
+	payload []byte
+}
+
 // Certify the active package from the same export graph that supplied
 // Builder's methods, not just from hashes of selected physical files.
 func (c *Compiler) externalStringInitStock() bool {
@@ -41,7 +48,7 @@ func (c *Compiler) externalStringInitStock() bool {
 		if !seen[n] {
 			return false
 		}
-		raw, err := os.ReadFile(filepath.Join(dir, n))
+		raw, err := readParsedOriginalSource(dir, filepath.Join(dir, n))
 		if err != nil {
 			return false
 		}
@@ -50,6 +57,24 @@ func (c *Compiler) externalStringInitStock() bool {
 		h.Write(sum[:])
 	}
 	return fmt.Sprintf("%x", h.Sum(nil)) == "93feca5640ac16562b836ac0f0dd8a12f2ed29c3bbf85276b9df64a23325c54c"
+}
+
+// A fold can depend on strings without a rebuilt runtime/testing graph.
+// Reselect with the original heap profile, then verify the same pinned
+// file names and content digest that authorized the fold.
+func (c *Compiler) recheckExternalStrings() error {
+	list := externalUnitList(c.heapGoRoot, "strings")
+	if c.heapCGOEnabled {
+		list.Env = append(list.Env, "CGO_ENABLED=1")
+	}
+	rows, err := readOrdinaryRebuiltInputs(list, "strings")
+	p := rows["strings"]
+	if err != nil || len(c.externalStringInitRows) != 1 || !p.Standard || !p.Goroot ||
+		p.Name != "strings" || p.Module != nil || p.ForTest != "" || p.Dir != c.externalStringInitRows[0].Dir ||
+		!sameRebuiltActiveInputFiles(p, c.externalStringInitRows[0]) || !c.externalStringInitStock() {
+		return fmt.Errorf("external unit input changed after capture: strings")
+	}
+	return nil
 }
 
 func externalStringBuilderCall(p *Package, x ast.Expr, owner *types.Var, name string, arity int) *ast.CallExpr {
@@ -295,7 +320,11 @@ func (e Emitter) constantExternalRepeat(v *types.Var, s *ast.ValueSpec) ([]byte,
 	if !e.test || e.p.externalOwner == nil || v.Exported() || !types.Identical(v.Type(), types.Typ[types.String]) || len(s.Values) != 1 {
 		return nil, false
 	}
-	return e.pinnedConstantStringRepeat(s)
+	data, ok := e.pinnedConstantStringRepeat(s)
+	if ok {
+		e.c.externalStringsFolded = true
+	}
+	return data, ok
 }
 
 func (e Emitter) pinnedConstantStringRepeat(s *ast.ValueSpec) ([]byte, bool) {
