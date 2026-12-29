@@ -163,6 +163,15 @@ func (b byteDecoderViewBounds) write(id *ast.Ident) ast.Node {
 		}
 	case *ast.IncDecStmt:
 		return n
+	case *ast.SelectorExpr:
+		// Selecting a pointer method on a value implicitly takes &x.
+		// A method value retains that address even before it is called.
+		if sel := b.info.Selections[n]; n.X == x && sel != nil && sel.Kind() == types.MethodVal {
+			sig := sel.Obj().Type().(*types.Signature)
+			if _, pointer := types.Unalias(sig.Recv().Type()).(*types.Pointer); pointer {
+				return n
+			}
+		}
 	case *ast.UnaryExpr:
 		if n.Op == token.AND {
 			return n
@@ -237,7 +246,8 @@ func (b byteDecoderViewBounds) reverse(loop *ast.ForStmt, call *ast.CallExpr, hi
 	}
 	var length *ast.CallExpr
 	for i, x := range init.Lhs {
-		if id, ok := x.(*ast.Ident); ok && b.info.ObjectOf(id) == cursor {
+		// Assignment stores run left to right, including repeated targets.
+		if id, ok := ast.Unparen(x).(*ast.Ident); ok && b.info.ObjectOf(id) == cursor {
 			length, _ = ast.Unparen(init.Rhs[i]).(*ast.CallExpr)
 		}
 	}
@@ -270,7 +280,11 @@ func (b byteDecoderViewBounds) reverse(loop *ast.ForStmt, call *ast.CallExpr, hi
 	for _, write := range b.writes[cursor] {
 		// Taking its address or rebinding it through a closure can
 		// change the cursor from within the loop at another AST site.
-		if _, takesAddress := write.(*ast.UnaryExpr); takesAddress || b.inClosure(write) {
+		switch write.(type) {
+		case *ast.UnaryExpr, *ast.SelectorExpr:
+			return false
+		}
+		if b.inClosure(write) {
 			return false
 		}
 		if !b.inside(write, loop.Body) {
