@@ -2,6 +2,8 @@ package compiler
 
 import (
  "go/types"
+ "os"
+ "path/filepath"
  "strings"
  "testing"
 )
@@ -79,13 +81,47 @@ func main(){
 func TestTypedIRFmtFloatMapNestedCallbackParity(t *testing.T){
  const source=`package main
 import "fmt"
+type Tag string
+func(t Tag)String()string{return string(t)}
+func main(){
+ fmt.Printf("%v\n",map[float64]Tag{2:"two",-1:"minus"})
+}
+`
+ typedIRNumericProductionParityExactSourceFirst(t,"example.test/ordinary-fmt-float-map-named-string-callback",func(*testing.T)string{return source},"map[-1:minus 2:two]\n","")
+}
+
+// The adjacent struct-value method has not proved the fmt recovery boundary.
+// Retain its original exact source and module; do not run either application.
+func TestTypedIRFmtFloatMapNestedStructCallbackSourceRefusal(t *testing.T){
+ typedIRErrorsJoinRequireOrdinaryProfile(t,os.Getenv("CI")=="true"||os.Getenv("GITHUB_ACTIONS")=="true")
+ const source=`package main
+import "fmt"
 type Tag struct{Text string}
 func(t Tag)String()string{return t.Text}
 func main(){
  fmt.Printf("%v\n",map[float64]Tag{2:{Text:"two"},-1:{Text:"minus"}})
 }
 `
- typedIRNumericProductionParityExactSourceFirst(t,"example.test/ordinary-fmt-float-map-nested-callback",func(*testing.T)string{return source},"map[-1:minus 2:two]\n","")
+ root:=t.TempDir()
+ fixture:=filepath.Join(root,"source")
+ if err:=os.Mkdir(fixture,0700);err!=nil{t.Fatal(err)}
+ inputs:=map[string]string{"go.mod":"module example.test/ordinary-fmt-float-map-nested-callback\n\ngo 1.23\n","main.go":source}
+ for name,data:=range inputs{
+  if err:=os.WriteFile(filepath.Join(fixture,name),[]byte(data),0600);err!=nil{t.Fatal(err)}
+ }
+ generated:=filepath.Join(root,"generated")
+ want:=Reject{Code:"typed-ir-unsupported",Detail:"typed-ir native fmt implicit callback (example.test/ordinary-fmt-float-map-nested-callback.Tag).String may need the unimplemented Go fmt recovery boundary"}
+ var got any
+ func(){
+  defer func(){got=recover()}()
+  if status:=runTypedIR(fixture,".",generated,"none","","omit");status!=0{t.Fatalf("unexpected ordinary source status %d",status)}
+ }()
+ if diagnostic,ok:=got.(Reject);!ok||diagnostic!=want{t.Fatalf("different actual source refusal: %#v",got)}
+ if _,err:=os.Stat(generated);!os.IsNotExist(err){t.Fatalf("source refusal generated output: %v",err)}
+ for name,want:=range inputs{
+  got,err:=os.ReadFile(filepath.Join(fixture,name))
+  if err!=nil||string(got)!=want{t.Fatalf("different source input %s: %v",name,err)}
+ }
 }
 
 func TestTypedIRFmtFloatMapComparatorDomain(t *testing.T){
