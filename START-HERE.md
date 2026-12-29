@@ -94,8 +94,13 @@ name. Run from this checkout with a built translator and fresh output paths.
     python3 -IB scripts/verify/verify-library-cargo.py ./go2rust
 
 The verifier creates a separate Cargo caller, runs the original tests and
-compares both libraries to a native Go client in debug and release. For a
-short import such as `varint`, use the package name from `out/varint/Cargo.toml`
+compares both libraries to a native Go client in debug and release.
+To also check both generic stack specializations, add `--heap-stack` to
+the verifier command. This requires the complete Go 1.26.3 SDK and its
+pinned sources on Linux amd64 v1, with empty GOEXPERIMENT and GOFLAGS.
+An unavailable heap profile fails that explicit check.
+
+For a short import such as `varint`, use the package name from `out/varint/Cargo.toml`
 in the caller’s manifest. For example, choosing `--crate-name my-varint`
 instead of `auto` lets a sibling project declare the following dependency.
 

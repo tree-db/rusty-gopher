@@ -164,7 +164,7 @@ fn main() {
         print(f"{profile}: generic int and string clients matched Go")
 
 
-def verify(cli, work):
+def verify(cli, work, *, heap_stack=False):
     env = dict(os.environ, GOWORK="off", GOTOOLCHAIN="local", GOENV="off",
                CGO_ENABLED="0", GOFLAGS="", GOPROXY="off", GOSUMDB="off")
     rust = rust_environment(work, env)
@@ -228,12 +228,15 @@ fn main() {{
         require(lock == (consumer / "Cargo.lock").read_bytes(), "consumer lock changed")
         print(f"{profile}: 8 original tests, 16 matching results from two dependencies")
     check_regeneration(cli, work, env, rust, profiles)
-    check_specializations(cli, work, env, rust, profiles)
+    if heap_stack:
+        check_specializations(cli, work, env, rust, profiles)
 
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("compiler", type=Path)
+    parser.add_argument("--heap-stack", action="store_true",
+                        help="also require the Go 1.26.3 linux/amd64 v1 heap profile and stack clients")
     args = parser.parse_args()
     with tempfile.TemporaryDirectory(prefix="library-cargo-") as temp:
-        verify(args.compiler.resolve(strict=True), Path(temp))
+        verify(args.compiler.resolve(strict=True), Path(temp), heap_stack=args.heap_stack)
