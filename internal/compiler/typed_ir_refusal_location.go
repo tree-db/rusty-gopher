@@ -42,7 +42,7 @@ func (q *typedIRBytesProvider) stockStorageUse() IRSpan {
 	}
 
 	uses := make(map[IRSpan][]types.Type)
-	discarded := make(map[IRSpan][]types.Type)
+	calls := make(map[IRSpan][]types.Type)
 	observe := func(span IRSpan, id IRTypeID) {
 		if span.File != 0 && span.Start < span.End && blocked[id] {
 			uses[span] = append(uses[span], p.Types[id].Go)
@@ -55,23 +55,31 @@ func (q *typedIRBytesProvider) stockStorageUse() IRSpan {
 		for _, place := range fn.Places {
 			observe(place.Span, place.Type)
 		}
-		// Calls used as statements (including go and defer) discard
-		// results without allocating value IDs. A signature on a
-		// non-invocation instruction is not evidence of a call.
+		// The checker gives a multi-result call a tuple type. Lowering
+		// retains one value per result, or none for a discarded call.
+		// Match the selected invocation and the exact checked signature.
 		for _, block := range fn.Blocks {
+		instructions:
 			for _, call := range block.Instrs {
 				switch call.Op {
 				case IRCall, IRCallInterface, IRGo, IRGoMethod, IRGoClosure, IRGoIndirect, IRDefer:
 				default:
 					continue
 				}
-				if call.Span.File != fn.File || len(call.Results) != 0 || call.Type == 0 || !blocked[call.Type] {
+				if call.Span.File != fn.File || call.Type == 0 || !blocked[call.Type] {
 					continue
 				}
 				sig := p.Types[call.Type]
-				if slices.ContainsFunc(sig.Results, func(id IRTypeID) bool { return blocked[id] }) {
-					discarded[call.Span] = append(discarded[call.Span], sig.Go)
+				if !slices.ContainsFunc(sig.Results, func(id IRTypeID) bool { return blocked[id] }) ||
+					(len(call.Results) != 0 && len(call.Results) != len(sig.Results)) {
+					continue
 				}
+				for i, id := range call.Results {
+					if id == 0 || int(id) >= len(fn.Values) || fn.Values[id].Type != sig.Results[i] {
+						continue instructions
+					}
+				}
+				calls[call.Span] = append(calls[call.Span], sig.Go)
 			}
 		}
 	}
@@ -175,7 +183,7 @@ func (q *typedIRBytesProvider) stockStorageUse() IRSpan {
 					break
 				}
 				span := p.Span(file.ID, node)
-				if call, ok := node.(*ast.CallExpr); ok && slices.ContainsFunc(discarded[span], func(sig types.Type) bool {
+				if call, ok := node.(*ast.CallExpr); ok && slices.ContainsFunc(calls[span], func(sig types.Type) bool {
 					got := info.TypeOf(call.Fun)
 					return got != nil && types.Identical(got.Underlying(), sig)
 				}) {
