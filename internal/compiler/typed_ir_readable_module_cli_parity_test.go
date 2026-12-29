@@ -50,8 +50,17 @@ type typedIRReadableNamingParityFixture struct{
  packages map[string]string
  expectedStderr string
  expectedExit int // ordinary success (zero default) or canonical fatal (2)
+ expectedSourceRefusal *typedIRReadableNamingSourceRefusal // exact source-only regression, never native/Rust
  retainedNative *typedIRReadableRetainedNativeObservation
  verifySources func(*testing.T,func(string,string)[]byte,string,string)
+}
+
+// A known actual source-first compiler boundary. Exact checked source and
+// both public layouts must retain this diagnostic; no successful runtime
+// capability or generated-file roster is claimed by this fixture.
+type typedIRReadableNamingSourceRefusal struct{
+ Code,Path,Detail string
+ Line,Column int
 }
 
 // An independently reviewed, exact earlier native outcome. The original
@@ -205,7 +214,12 @@ func sequence(yield func(int)bool){
 func typedIRReadableNamingCurrentCLIParity(t *testing.T,fixture typedIRReadableNamingParityFixture){
  t.Helper()
  if fixture.expectedExit!=0&&fixture.expectedExit!=2{t.Fatal("different ordinary runtime exit contract")}
- if (fixture.layout!="readable-modules"&&fixture.layout!="readable")||fixture.verifySources==nil||len(fixture.aliases)==0||
+ if refusal:=fixture.expectedSourceRefusal;refusal!=nil{
+  if fixture.expectedExit!=0||fixture.expectedStderr!=""||fixture.retainedNative!=nil||fixture.verifySources!=nil||refusal.Code==""||refusal.Path==""||refusal.Detail==""||refusal.Line<=0||refusal.Column<=0{
+   t.Fatal("different exact source-only refusal contract")
+  }
+ }
+ if (fixture.layout!="readable-modules"&&fixture.layout!="readable")||(fixture.expectedSourceRefusal==nil&&fixture.verifySources==nil)||len(fixture.aliases)==0||
   (fixture.sourceLoader==nil&&(len(fixture.source)<2||len(fixture.packages)!=len(fixture.source)-1))||
   (fixture.sourceLoader!=nil&&(fixture.source!=nil||len(fixture.packages)==0)){
   t.Fatal("different ordinary readable fixture qualification contract")
@@ -297,6 +311,25 @@ func typedIRReadableNamingCurrentCLIParity(t *testing.T,fixture typedIRReadableN
  checkInput()
  args:=[]string{"translate","--source",input,"--package",".","--backend","typed-ir","--tests","omit","--postprocess","none"}
  plain,readable,rejected:=filepath.Join(work,"plain crate"),filepath.Join(work,"readable crate"),filepath.Join(work,"rejected")
+ if want:=fixture.expectedSourceRefusal;want!=nil{
+  for _,row:=range []struct{name,path string;layout []string}{
+   {"default",plain,nil},{"readable",readable,[]string{"--rust-layout",fixture.layout}},
+  }{
+   command:=append(append([]string(nil),args...),"--out",row.path)
+   command=append(command,row.layout...)
+   stdout,stderr:=run("actual "+row.name+" production source refusal",input,goEnv,2,60*time.Second,compiler,command...)
+   var got typedIRReadableNamingSourceRefusal
+   var fields map[string]json.RawMessage
+   if len(stdout)!=0||json.Unmarshal(stderr,&got)!=nil||json.Unmarshal(stderr,&fields)!=nil||len(fields)!=5||got!=*want{
+    t.Fatalf("different exact %s source refusal: stdout=%q stderr=%q",row.name,stdout,stderr)
+   }
+   for _,key:=range []string{"code","path","line","column","detail"}{if _,ok:=fields[key];!ok{t.Fatal("missing exact source refusal field",key)}}
+   if _,err=os.Lstat(row.path);!os.IsNotExist(err){t.Fatal("refused source generated output",row.path,err)}
+   t.Logf("actual %s source-only refusal %s:%d:%d %s; native and Rust not run",row.name,got.Path,got.Line,got.Column,got.Detail)
+  }
+  checkInput()
+  return
+ }
  run("actual default production CLI",input,goEnv,0,60*time.Second,compiler,append(append([]string(nil),args...),"--out",plain)...)
  run("actual readable naming production CLI",input,goEnv,0,60*time.Second,compiler,append(append([]string(nil),args...),"--out",readable,"--rust-layout",fixture.layout)...)
  _,refusal:=run("actual readable naming source-map exclusion",input,goEnv,2,60*time.Second,compiler,append(append([]string(nil),args...),"--out",rejected,"--rust-layout",fixture.layout,"--rust-source-map")...)

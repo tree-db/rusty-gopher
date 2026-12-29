@@ -504,6 +504,10 @@ func(s *preparedTypedIRStock) appendAssets(p *IRProgram,q *typedIRInterfacePlann
     }
     if s.stringIndex!=nil{
         if err:=s.stringIndex.revalidate();err!=nil{return err}
+        if s.stringIndex.equalFold!=nil||s.stringIndex.toLower!=nil{
+            body,err:=s.stringIndex.caseAsset();if err!=nil{return err}
+            if err:=add("go_native_string_case",body);err!=nil{return err}
+        }
     }
     if s.varints!=nil&&len(s.varints.owners)!=0{
         current,err:=authenticateTypedIRVarintSource(s.profile)
