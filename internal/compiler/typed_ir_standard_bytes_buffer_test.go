@@ -212,3 +212,30 @@ func main(){
         t.Fatalf("ordinary-valid retained constructor seed: %v / %v",ordinary,rejected)
     }
 }
+
+func TestTypedIRImportOnlyOwnedBytesBufferMustBeInactive(t *testing.T){
+    p:=&IRProgram{}
+    q:=&typedIRInterfacePlanner{program:p}
+    stock:=&preparedTypedIRStock{program:p,owner:q}
+    q.stock=stock
+    rows,err:=typedIRImportOnlyKnownProviders(p,q)
+    if err!=nil||len(rows)!=2||rows[0].role!="interface"||rows[0].owner!=q||
+        rows[1].role!="stock"||rows[1].owner!=stock{
+        t.Fatalf("different fixed capsule inactive Buffer provider census: %v %v",rows,err)
+    }
+    stock.bytesBuffer=&typedIRBytesBufferProvider{}
+    if rows,err=typedIRImportOnlyKnownProviders(p,q);err==nil||rows!=nil||
+        !strings.Contains(err.Error(),"owned bytes.Buffer provider is outside dependency capsule scope"){
+        t.Fatalf("active ordinary Buffer provider was not refused: %v %v",rows,err)
+    }
+    stock.bytesBuffer=nil
+    // An inconsistent copied nested descriptor is not an inert
+    // registry, even when the top-level provider has been cleared.
+    stock.bytesProvider=&typedIRBytesProvider{ownedBuffer:&typedIRBytesBufferProvider{}}
+    if rows,err=typedIRImportOnlyKnownProviders(p,q);err==nil||rows!=nil||
+        !strings.Contains(err.Error(),"owned bytes.Buffer provider is outside dependency capsule scope"){
+        t.Fatalf("stale nested ordinary Buffer provider was not refused: %v %v",rows,err)
+    }
+    stock.bytesProvider=nil
+    if rows,err=typedIRImportOnlyKnownProviders(p,q);err!=nil||len(rows)!=2{t.Fatalf("different restored inert capsule census: %v %v",rows,err)}
+}
