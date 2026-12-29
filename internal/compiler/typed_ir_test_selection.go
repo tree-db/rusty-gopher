@@ -181,8 +181,11 @@ func (q *typedIRInterfacePlanner) ownsDormantCommandImport(source, dep *types.Pa
 			return false
 		}
 		if call, ok := n.(*ast.CallExpr); ok {
-			if sel, ok := ast.Unparen(call.Fun).(*ast.SelectorExpr); ok {
-				direct[sel.Sel] = true
+			switch callee := ast.Unparen(call.Fun).(type) {
+			case *ast.Ident:
+				direct[callee] = true
+			case *ast.SelectorExpr:
+				direct[callee.Sel] = true
 			}
 		}
 		return true
