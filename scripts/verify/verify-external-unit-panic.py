@@ -258,6 +258,40 @@ def capture_controls():
         yield name, source, line, column
 
 
+def check_unwind_identity(output, rust_env, rust_file, original, direct_panic, name):
+    # Catch outside the generated observer. A panic hook or a marker printed
+    # before the unwind cannot tell us what the observer actually propagated.
+    payload = ('ForeignPanic("foreign Rust unwind")' if name == "foreign" else '"Go test Fatalf"')
+    kind = "ForeignPanic" if name == "foreign" else "&'static str"
+    probe = """{
+        let marker = Box::new(EXPECTED);
+        ADDRESS.store((&*marker as *const Payload) as usize, std::sync::atomic::Ordering::Relaxed);
+        std::panic::resume_unwind(marker)
+    }"""
+    harness = """
+#[derive(Debug, PartialEq)]
+struct ForeignPanic(&'static str);
+type Payload = KIND;
+const EXPECTED: Payload = VALUE;
+static ADDRESS: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
+
+#[test]
+fn original_unwind_escapes() {
+    let caught = std::panic::catch_unwind(g_TestPrivateDirect).unwrap_err();
+    let marker = caught.downcast::<Payload>().ok().expect("changed panic type");
+    assert_eq!(*marker, EXPECTED);
+    assert_eq!((&*marker as *const Payload) as usize, ADDRESS.load(std::sync::atomic::Ordering::Relaxed));
+}
+"""
+    edited = replace(original, direct_panic, probe)
+    rust_file.write_text(edited + harness.replace("KIND", kind).replace("VALUE", payload))
+    for profile in ([], ["--release"]):
+        result = run(["cargo", "test", "--lib", "--offline", "--locked", *profile,
+                      "original_unwind_escapes"], rust_env, cwd=output)
+        assert re.search(r"original_unwind_escapes \.\.\. ok", result.stdout), result
+        print("PASS: original unwind type, value and allocation", name, profile)
+
+
 def qualify(compiler, private, work, fixture, go, native_env, rust_env):
     translate(compiler, private / "src", work / "good", native_env)
     translate(compiler, private / "src", work / "repeat", native_env)
@@ -282,10 +316,12 @@ def qualify(compiler, private, work, fixture, go, native_env, rust_env):
             "crate::go_typed_panic::panic_builtin_str("
             f"crate::go_string::Str::new(&[{original_payload},]))"
         )
-        edited = replace(rust_file.read_text(), direct_panic,
+        original = rust_file.read_text()
+        edited = replace(original, direct_panic,
                          '{ eprintln!("' + note + '"); ' + payload + ' }')
         rust_file.write_text(edited)
         compare_rust(output, rust_env, detail=note)
+        check_unwind_identity(output, rust_env, rust_file, original, direct_panic, name)
 
     for name, source, line, column in capture_controls():
         fixture.write_text(source)
