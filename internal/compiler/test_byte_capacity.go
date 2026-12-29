@@ -110,19 +110,25 @@ func (c *Compiler) testRangeByteCapacitySites(primary *Package, directArgument b
 					continue
 				}
 				ranges := testByteCapacityRangeValues(p, fn.Body)
-				var parents map[ast.Node]ast.Node
-				if directArgument {
-					parents = parentNodes(fn.Body)
-				}
+				parents := []ast.Node{f, fn}
 				ast.Inspect(fn.Body, func(n ast.Node) bool {
-					switch x := n.(type) {
-					case *ast.FuncLit:
+					if n == nil {
+						parents = parents[:len(parents)-1]
+						return true
+					}
+					if _, nested := n.(*ast.FuncLit); nested {
 						return false
+					}
+					ancestors := parents
+					parents = append(parents, n)
+					switch x := n.(type) {
 					case *ast.CallExpr:
 						if !dynamicStringBytes(p.Info, x) || !goBytes(p.Info.TypeOf(x)) || !testByteCapacityOperand(p, x.Args[0], ranges) {
 							return true
 						}
-						if directArgument && !directLocalTestByteArgument(p, x, parents) {
+						// The native oracle is unnecessary if checked uses
+						// already hide capacity, even for an escaping slice.
+						if directArgument && (!directLocalTestByteArgument(p, x, ancestors) || c.byteCapacityHidden(p, x, ancestors)) {
 							return true
 						}
 						at := c.fs.PositionFor(x.Pos(), false)
@@ -144,10 +150,18 @@ func (c *Compiler) testRangeByteCapacitySites(primary *Package, directArgument b
 	return sites
 }
 
-func directLocalTestByteArgument(p *Package, value *ast.CallExpr, parents map[ast.Node]ast.Node) bool {
-	arg := outerRuneRowExpr(value, parents)
-	call, ok := parents[arg].(*ast.CallExpr)
-	if !ok || call.Ellipsis.IsValid() || len(call.Args) != 1 || call.Args[0] != arg {
+func directLocalTestByteArgument(p *Package, value *ast.CallExpr, parents []ast.Node) bool {
+	for len(parents) > 0 {
+		if _, ok := parents[len(parents)-1].(*ast.ParenExpr); !ok {
+			break
+		}
+		parents = parents[:len(parents)-1]
+	}
+	if len(parents) == 0 {
+		return false
+	}
+	call, ok := parents[len(parents)-1].(*ast.CallExpr)
+	if !ok || call.Ellipsis.IsValid() || len(call.Args) != 1 || ast.Unparen(call.Args[0]) != value {
 		return false
 	}
 	id, _ := ast.Unparen(call.Fun).(*ast.Ident)
@@ -609,11 +623,10 @@ func (c *Compiler) collectOrdinaryTestByteCapacity(selector string) {
 		fail("test-byte-capacity", "ordinary capacity facts require pure Go inputs")
 	}
 	physical := map[testByteCapPosition]int{}
-	for _, key := range c.keys() {
-		q := c.pkgs[key]
-		for _, f := range q.Files {
-			c.countTestByteCapacityPositions(q, f, physical)
-		}
+	// The diagnostic flag below is scoped to p.ImportPath. No external
+	// test package can contribute a fact for this ordinary selection.
+	for _, f := range p.Files {
+		c.countTestByteCapacityPositions(p, f, physical)
 	}
 	c.checkTestByteCapacityPositions(sites, physical)
 	c.checkOrdinaryByteCapacityEnvironment()

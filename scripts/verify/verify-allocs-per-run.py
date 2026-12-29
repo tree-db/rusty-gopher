@@ -456,36 +456,80 @@ func TestProbe(t *testing.T) {
 
 
 def verify_range_argument(replay):
-    source = replay.scratch / "range-argument-source"
-    source.mkdir()
-    (source / "go.mod").write_text("module example.test/rangebytes\n\ngo 1.26.3\n")
-    (source / "probe.go").write_text("""package rangebytes
+    peek = """package rangebytes
 //go:noinline
 func peek(b []byte) byte {
     b[0]++
     return b[:2][1]
 }
-""")
-    (source / "probe_test.go").write_text("""package rangebytes
+"""
+    keep = """package rangebytes
+func keep(b []byte) []byte {
+    b = b[:len(b):len(b)]
+    var retained [][]byte
+    retained = append(retained, b)
+    return retained[0]
+}
+"""
+    test = """package rangebytes
 import "testing"
 func TestView(t *testing.T) {
     for _, raw := range []string{"a", "x"} {
-        if peek([]byte(raw)) != 0 || raw[0] == 'b' || raw[0] == 'y' {
+        if CONDITION || raw[0] == 'b' || raw[0] == 'y' {
             t.Fatal("unexpected view")
         }
     }
 }
-""")
-    expected = Counter(["TestView"])
-    native = replay.run("range-argument-go", [replay.go, "test", "-p", "1", "-count=1", "-v",
-                                             HEAP_FLAGS, "."], source, replay.native)
-    require(native_roots(native.stdout) == expected, native.stdout)
-    output = replay.translate("range-argument", source)
-    verify_capacity_sites(capacity_report(replay, "range-argument", output), source,
-                          [("probe_test.go", 5, 17, "nonescaping-temp32-or-heap")])
-    for profile in NATIVE_STOCK_PROFILES:
-        rust = replay.rust_tests("range-argument", output, profile)
-        require(rust_roots(rust.stdout) == expected, rust.stdout)
+"""
+    directive = "//line fake.go:100\n"
+    original = "peek([]byte(raw)) != 0"
+    clamped = "len(keep([]byte(raw))) != len(raw)"
+
+    def check(name, helper, condition, *, external=False, suffix="", oracle=False, refusal=None):
+        source = replay.scratch / (name + "-source")
+        source.mkdir()
+        (source / "go.mod").write_text("module example.test/rangebytes\n\ngo 1.26.3\n")
+        (source / "probe.go").write_text(helper)
+        (source / "probe_test.go").write_text(test.replace("CONDITION", condition) + suffix)
+        expected = Counter(["TestView"])
+        if external:
+            (source / "external_test.go").write_text(
+                'package rangebytes_test\nimport "testing"\nfunc TestExternal(t *testing.T) {}\n' +
+                directive)
+            expected["TestExternal"] += 1
+        native = replay.run(name + "-go", [replay.go, "test", "-p", "1", "-count=1", "-v",
+                                          HEAP_FLAGS, "."], source, replay.native)
+        require(native_roots(native.stdout) == expected, native.stdout)
+        if refusal:
+            line, column, detail = refusal
+            result = replay.translate(name, source, expected=2)
+            require(result == {"code": "test-byte-capacity", "path": "probe_test.go",
+                               "line": line, "column": column, "detail": detail}, result)
+            require(not (replay.scratch / name).is_symlink(), name)
+            return
+        output = replay.translate(name, source)
+        if oracle:
+            verify_capacity_sites(capacity_report(replay, name, output), source,
+                                  [("probe_test.go", 5, 17, "nonescaping-temp32-or-heap")])
+        else:
+            require(not os.path.lexists(output / "go2rust-test-byte-capacity.json"), name)
+        for profile in NATIVE_STOCK_PROFILES:
+            rust = replay.rust_tests(name, output, profile)
+            require(rust_roots(rust.stdout) == expected, rust.stdout)
+
+    check("range-argument", peek, original, oracle=True)
+    check("range-external", peek, original, external=True, oracle=True)
+    check("range-internal", peek, original, suffix=directive,
+          refusal=(10, 1, "source position directives cannot certify compiler capacity facts"))
+    check("range-clamped", keep, clamped)
+    check("range-hidden", keep + directive, clamped)
+    check("range-visible", keep.replace("b = b[:len(b):len(b)]", ""),
+          "cap(keep([]byte(raw))) != 8",
+          refusal=(5, 21, "requires one unambiguous nonescaping test argument conversion"))
+    check("range-length", "package rangebytes\nfunc byteLen(b []byte) int { return len(b) }\n",
+          "byteLen([]byte(raw)) != len([]byte(raw))")
+    check("range-clash", peek, original + " || len([]byte(raw)) != 1",
+          refusal=(5, 17, "multiple conversions on one physical source line cannot share capacity facts"))
 
 
 def verify_byte_capacity(replay):
