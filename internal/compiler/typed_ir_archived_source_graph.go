@@ -16,6 +16,7 @@ import (
 	"go/version"
 	"io"
 	"os"
+	"os/exec"
 	"path"
 	"path/filepath"
 	"slices"
@@ -45,6 +46,7 @@ type typedIRArchivedGraph struct {
 	// would reject it. This is not a license to normalize GODEBUG.
 	defaultGODEBUG string
 	runtimeRoots *typedIRArchivedRuntimeRoots
+	commandTasks map[string]string
 	resourceForeign *typedIRArchivedResourceForeign // explicit resource v2 only
     ownedSource *typedIRArchivedOwnedSource // explicit owned archive source-only custody
     moduleLimit typedIRArchiveModuleLimit // exact ordinary admission profile, zero default
@@ -285,11 +287,11 @@ func checkTypedIRArchivedSourceGraphWithPolicies(root string,profile typedIRGoEn
 }
 func checkTypedIRArchivedSourceGraphWithModuleLimit(root string,profile typedIRGoEnvironment,input []typedIRSelectedListPackage,
     pin typedIRArchivedGraphPin,resource,owned bool,limit typedIRArchiveModuleLimit,reports ...*typedIRArchiveAdmissionReport)(*typedIRArchivedGraph,error){
-	return checkTypedIRArchivedSourceGraphSelection(root, profile, input, pin, resource, owned, limit, nil, reports...)
+	return checkTypedIRArchivedSourceGraphSelection(root, profile, input, pin, resource, owned, limit, nil, nil, reports...)
 }
 
 func checkTypedIRArchivedSourceGraphSelection(root string, profile typedIRGoEnvironment, input []typedIRSelectedListPackage,
-	pin typedIRArchivedGraphPin, resource, owned bool, limit typedIRArchiveModuleLimit, unit *typedIRArchivedUnitSource, reports ...*typedIRArchiveAdmissionReport) (out *typedIRArchivedGraph, failure error) {
+	pin typedIRArchivedGraphPin, resource, owned bool, limit typedIRArchiveModuleLimit, unit *typedIRArchivedUnitSource, probe *exec.Cmd, reports ...*typedIRArchiveAdmissionReport) (out *typedIRArchivedGraph, failure error) {
     if resource&&owned||limit!=0&&(resource||owned)||unit!=nil&&(resource||owned||limit!=0||len(reports)!=0&&reports[0]!=nil){return nil,fmt.Errorf("different explicit archive source policies")}
 	if len(reports)>1{return nil,fmt.Errorf("different archive source admission diagnostic transaction")}
 	var admission *typedIRArchiveAdmissionReport
@@ -379,12 +381,26 @@ func checkTypedIRArchivedSourceGraphSelection(root string, profile typedIRGoEnvi
 		}
 	}
 	var runtimeRoots *typedIRArchivedRuntimeRoots
+	var commandTasks map[string]string
 	var err error
 	defaultGODEBUG := rows[main].DefaultGODEBUG
 	if unit == nil {
 		runtimeRoots, err = typedIRArchivedRuntimeRootPlan(rows, direct, main)
 		if err != nil {
 			return nil, err
+		}
+		if probe != nil && !resource && !owned && limit == 0 && typedIRArchivedSourceSiblings(runtimeRoots.EffectiveOrder, rows, direct) {
+			if profile.GOCACHEPROG != "" {
+				return nil, fmt.Errorf("archived executable requires the pinned Go task graph")
+			}
+			commandTasks, err = typedIRExecutableInitTasks(rows, direct, main, func(id string) string { return id }, profile, probe)
+			if err != nil {
+				return nil, err
+			}
+			runtimeRoots, err = typedIRArchivedRuntimeRootPlanWithPriorities(rows, direct, main, commandTasks)
+			if err != nil {
+				return nil, err
+			}
 		}
 	} else {
 		driver, err := externalSourceReadCache(profile.GOROOT, typedIRArchivedUnitDriver, 512<<10)
@@ -397,6 +413,7 @@ func checkTypedIRArchivedSourceGraphSelection(root string, profile typedIRGoEnvi
 	c := &Compiler{root: root, fs: token.NewFileSet(), pkgs: map[string]*Package{}, files: map[string][]byte{}, workspaceOff: true}
 	l := &typedIRLoader{c: c, sizes: types.SizesFor("gc", "amd64"), captured: map[*ast.File][]byte{}, archivedImplicitLanguage: map[*Package]string{}}
 	result := &typedIRArchivedGraph{checker: l, main: main, capturedModules: map[string]*typedIRArchivedModuleSnapshot{}, defaultGODEBUG: defaultGODEBUG,runtimeRoots:runtimeRoots,moduleLimit:limit}
+	result.commandTasks = commandTasks
 	if resource{
         if admission!=nil{return nil,fmt.Errorf("explicit archived resource transaction does not grant diagnostic authority")}
         result.resourceForeign,err=newTypedIRArchivedResourceForeign(c,profile)

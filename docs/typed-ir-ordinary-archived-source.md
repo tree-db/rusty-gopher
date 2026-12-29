@@ -117,9 +117,13 @@ The pinned executable driver adds a distinct implicit `runtime` linker root,
 not a source import. The selected graph must be exactly the union of the main
 explicit import closure and the canonical stock runtime closure; actual Go-list
 `Deps` rows bind both the linker-inclusive main graph and runtime's own closure.
-The native linker independently orders both root lists by lexically first
-currently-ready package, including silent packages, then runtime executes first
-and the main list skips completed shared tasks. The effective runtime-first
+The native linker orders each ready queue by encoded Go task name. A
+forwarding task can delay its importer even when the package has no
+initializer body. A dependency without a task cannot. Ordinary archived
+commands with independent source packages inspect their own Go exports
+just as original unit tests inspect the exports selected by their launcher.
+A single chain of source imports already fixes its projected order.
+The runtime executes first and the main list skips completed shared tasks. The effective runtime-first
 order and original source projection retain those independent ready queues,
 with exact SDK source pins in a separate runtime-root receipt. Source custody alone grants no opaque startup authority. The
 final prepared ordinary stock provider transaction must own every directly

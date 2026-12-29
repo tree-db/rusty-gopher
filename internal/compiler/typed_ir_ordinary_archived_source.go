@@ -198,11 +198,31 @@ func (s *typedIROrdinaryArchivedSource) pins(rows []typedIRSelectedListPackage, 
 	return ret, nil
 }
 
-// Schedule all checked packages before projecting generated owners. A silent
-// package can unblock a lexically earlier initialized package, even if no
-// runtime task survives for that silent package. Opaque dependencies must
-// remain in the ordering graph, independently of their effect eligibility.
+// A chain of source imports has a fixed projection. If two consecutive
+// source owners are independent, inspect the exported Go tasks as for the
+// unit launcher, including forwarding tasks on otherwise silent imports.
+func typedIRArchivedSourceSiblings(order []string, rows map[string]typedIRSelectedListPackage, edges map[string][]string) bool {
+	previous := ""
+	for _, id := range order {
+		if rows[id].Standard && rows[id].Goroot {
+			continue
+		}
+		if previous != "" {
+			reachable, err := typedIRArchivedReachable(id, edges)
+			if err != nil || !reachable[previous] {
+				return true
+			}
+		}
+		previous = id
+	}
+	return false
+}
+
 func typedIRArchivedStartupSchedule(input []typedIRSelectedListPackage) ([]string, error) {
+	return typedIRArchivedStartupScheduleWithTasks(input, nil)
+}
+
+func typedIRArchivedStartupScheduleWithTasks(input []typedIRSelectedListPackage, tasks map[string]string) ([]string, error) {
 	rows := make(map[string]typedIRSelectedListPackage, len(input))
 	for _, row := range input {
 		name := row.ImportPath
@@ -228,7 +248,7 @@ func typedIRArchivedStartupSchedule(input []typedIRSelectedListPackage) ([]strin
 		}
 	}
 	if rows["runtime"].ImportPath!=""{
-		roots,err:=typedIRArchivedRuntimeRootPlan(rows,edges,main)
+		roots,err:=typedIRArchivedRuntimeRootPlanWithPriorities(rows,edges,main,tasks)
 		if err!=nil{return nil,err}
 		return roots.EffectiveOrder,nil
 	}
@@ -241,7 +261,7 @@ func (s *typedIROrdinaryArchivedSource) startupOrder() ([]string, error) {
 	if s.unit != nil {
 		return s.unit.runtimeRoots.EffectiveOrder, nil
 	}
-	return typedIRArchivedStartupSchedule(s.rows)
+	return typedIRArchivedStartupScheduleWithTasks(s.rows, s.graph.commandTasks)
 }
 
 func (s *typedIROrdinaryArchivedSource) projectedStartupOrder(p *IRProgram) ([]IRPackageID, error) {
@@ -339,7 +359,7 @@ func prepareTypedIROrdinaryArchivedSourceWithPolicies(root,dir string,probe *exe
 		admission=&typedIRArchiveAdmissionReport{DiagnosticCensusOnly:d.opts.ArchiveCensusOnly,DiagnosticFocus:d.opts.ArchiveFocus,DiagnosticLocalBody:d.opts.ArchiveLocalBody,DiagnosticLocalFragment:d.opts.ArchiveLocalFragment,DiagnosticLocalFragmentAppendProfile:d.opts.ArchiveLocalFragmentAppendProfile,DiagnosticFocusCutsOnly:d.opts.ArchiveFocusCutsOnly,DiagnosticFocusClosure:d.opts.ArchiveFocusClosure,DiagnosticFocusClosureLocalIR:d.opts.ArchiveFocusClosureLocalIR,DiagnosticFocusClosureFragmentProfile:d.opts.ArchiveFocusClosureFragmentProfile,DiagnosticFocusCutLocalIR:d.opts.ArchiveFocusCutLocalIR,DiagnosticFocusCutFragment:d.opts.ArchiveFocusCutFragment}
 		d.archiveAdmission=admission
 	}
-	s.graph, err = checkTypedIRArchivedSourceGraphSelection(root, s.env, selected, s.pin, resource, owned, s.moduleLimit, s.unit, admission)
+	s.graph, err = checkTypedIRArchivedSourceGraphSelection(root, s.env, selected, s.pin, resource, owned, s.moduleLimit, s.unit, s.probe, admission)
 	if err != nil {
 		return nil, nil, err
 	}
@@ -424,11 +444,12 @@ func (s *typedIROrdinaryArchivedSource) verify(p *IRProgram) error {
 	}
 	// Shared archive checker reopens archives and extracted complete
 	// package inventories, and authenticates the exact bytes again.
-	graph, err := checkTypedIRArchivedSourceGraphSelection(s.root, s.env, rows, pin, s.graph.resourceForeign != nil, s.graph.ownedSource != nil, s.moduleLimit, unit)
+	graph, err := checkTypedIRArchivedSourceGraphSelection(s.root, s.env, rows, pin, s.graph.resourceForeign != nil, s.graph.ownedSource != nil, s.moduleLimit, unit, s.probe)
 	if err != nil {
 		return err
 	}
 	if graph.moduleLimit!=s.moduleLimit || graph.main != s.graph.main || !slices.Equal(graph.opaque, s.graph.opaque)||!reflect.DeepEqual(graph.runtimeRoots,s.graph.runtimeRoots)||
+		!reflect.DeepEqual(graph.commandTasks, s.graph.commandTasks) ||
         !slices.Equal(graph.pointerIdentity.sourceSites(),s.graph.pointerIdentity.sourceSites())||
         !typedIRSameArchivedResourceForeign(graph.resourceForeign,s.graph.resourceForeign)||!typedIRSameArchivedOwnedSource(graph.ownedSource,s.graph.ownedSource) {
 		return fmt.Errorf("archived ordinary dependency graph changed")

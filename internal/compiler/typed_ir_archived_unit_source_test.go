@@ -248,6 +248,34 @@ import _ "example.test/base/a-b"
 		t.Fatalf("different native Go and Rust startup:\nGo:\n%sRust:\n%s", startup, rust)
 	}
 	t.Logf("native Go and generated Rust startup:\n%s", startup)
+	// Production omits the test-only import but must schedule the same
+	// sibling side effects as Go before entering main.
+	commandGo, err := typedIRGoOutput(app, "run", "-p", "1", "-buildvcs=false", ".")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(string(commandGo), "a.b\na-b\na\nx\nb\nproduction 14\n") {
+		t.Fatalf("different Go command startup: %q", commandGo)
+	}
+	commandOut := filepath.Join(t.TempDir(), "production")
+	if code := runTypedIR(app, ".", commandOut, "none", "", "omit"); code != 0 {
+		t.Fatalf("archive command emission failed: %d", code)
+	}
+	for _, mode := range []string{"debug", "release"} {
+		args := []string{"run", "--locked", "--offline"}
+		if mode == "release" {
+			args = append(args, "--release")
+		}
+		cmd := exec.Command("cargo", args...)
+		cmd.Dir = commandOut
+		cmd.Env = append(os.Environ(), "CARGO_TARGET_DIR="+filepath.Join(commandOut, "target"))
+		var stderr bytes.Buffer
+		cmd.Stderr = &stderr
+		rust, err := cmd.Output()
+		if err != nil || !bytes.Equal(commandGo, rust) {
+			t.Fatalf("different %s command startup: %v\nGo:\n%sRust:\n%s\n%s", mode, err, commandGo, rust, &stderr)
+		}
+	}
 }
 
 func TestTypedIRArchiveUnitSourceRefusals(t *testing.T) {
