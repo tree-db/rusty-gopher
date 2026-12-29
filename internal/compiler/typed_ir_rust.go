@@ -1255,7 +1255,10 @@ func emitTypedIRWithInitializedLibrary(p *IRProgram,interfaces *typedIRInterface
 	rootPath:="src/lib.rs"
 	var archivedStartup *typedIRArchivedStartupCapture
 	if testMode{
-		if err:=e.writeOriginalTestMain(&root);err!=nil{return err}
+		if p.archiveSource!=nil{
+			archivedStartup=&typedIRArchivedStartupCapture{}
+			if err:=e.writeOriginalTestMain(&root,archivedStartup);err!=nil{return err}
+		}else if err:=e.writeOriginalTestMain(&root);err!=nil{return err}
 		rootPath="src/go_test_main.rs"
 	}else if p.Entry!=0{
 		fn:=p.Function(p.Entry);if fn==nil||len(fn.Params)!=0||len(fn.Results)!=0||fn.Receiver!=0{return fmt.Errorf("invalid command entry signature")}

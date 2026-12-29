@@ -2,7 +2,7 @@
 
 A fresh ordinary typed-IR command can generate its selected dependencies as
 Go source, without a manual adapter or a native dependency capsule. This first
-profile requires `--tests omit --postprocess none`, Go 1.26.3 SDK for
+production profile requires `--tests omit --postprocess none`, Go 1.26.3 SDK for
 Linux/amd64/v1, `CGO_ENABLED=0`, `GOENV=off`, and no alternate source metadata,
 Go flags, experiments, persistent configuration, or cache helper. Use a
 canonical existing module cache; the translator does not fetch dependencies.
@@ -117,9 +117,13 @@ The pinned executable driver adds a distinct implicit `runtime` linker root,
 not a source import. The selected graph must be exactly the union of the main
 explicit import closure and the canonical stock runtime closure; actual Go-list
 `Deps` rows bind both the linker-inclusive main graph and runtime's own closure.
-The native linker independently orders both root lists by lexically first
-currently-ready package, including silent packages, then runtime executes first
-and the main list skips completed shared tasks. The effective runtime-first
+The native linker orders each ready queue by encoded Go task name. A
+forwarding task can delay its importer even when the package has no
+initializer body. A dependency without a task cannot. Ordinary archived
+commands with independent source packages inspect their own Go exports
+just as original unit tests inspect the exports selected by their launcher.
+A single chain of source imports already fixes its projected order.
+The runtime executes first and the main list skips completed shared tasks. The effective runtime-first
 order and original source projection retain those independent ready queues,
 with exact SDK source pins in a separate runtime-root receipt. Source custody alone grants no opaque startup authority. The
 final prepared ordinary stock provider transaction must own every directly
@@ -134,6 +138,37 @@ stock-action receipt. No provider is admitted merely because an action exists.
 This does not infer arbitrary opaque initialization effects or qualify an
 unchanged third-party application.
 It does not change what the ordinary loader does for ineligible profiles.
+
+## Original unit tests with archived dependencies
+
+Use `--backend typed-ir --tests unit --postprocess none` with the same pinned
+SDK, cache-only profile, canonical module cache and a fresh output directory.
+The actual Go test variants select the augmented local package and any local
+external test package. A dependency used only in an original test is included
+in that unit closure. Production mode selects its own closure, so a dependency
+required only by a test need not be present in the production cache.
+
+Every selected dependency contributes its original production sources. The
+archive also authenticates donor test files as archive members. Those tests
+are outside the selected original suite and have no generated counterparts.
+Only the actual external variant's Go-driver mapping to the augmented local
+package can change an import's metadata identity. It retains the canonical
+package path and checked type identity. Other import remaps and module
+replacements remain outside the archive profile.
+
+The pinned Go test launcher supplies the native startup graph and defaults.
+The compiler checks that graph against the actual selected source closure and
+projects its dependency-first initialization order into the Rust unit harness.
+The generated Go launcher is outside source custody. Rust runs the selected
+local original test roots with the existing checked testing profile and stock
+providers. The source receipt includes the local production and test file
+hashes alongside the authenticated dependency origins. Source, module pins,
+variant metadata and archive inventory are rechecked before publication.
+
+Archived unit translation requires current runtime defaults and the ordinary
+original-test layout. Explicit manual adapters, alternate source profiles and
+readable layouts require separate admission. Run the generated unit suite with
+`cargo test --locked --offline --test original_go`.
 
 ## Explicit archived function replacement
 

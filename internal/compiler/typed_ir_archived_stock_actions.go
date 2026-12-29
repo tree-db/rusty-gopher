@@ -76,7 +76,7 @@ func(s *typedIROrdinaryArchivedSource) preparedStockActionProjection(p *IRProgra
 	if len(actions)!=len(expectedActions){return nil,nil,fmt.Errorf("different prepared archived stock action set")}
 	// Recompute from the same authenticated selected rows. Neither the
 	// provider's due list nor an arbitrary source path determines order.
-	order,err:=typedIRArchivedStartupSchedule(s.rows)
+	order,err:=s.startupOrder()
 	if err!=nil||!slices.Equal(order,s.graph.runtimeRoots.EffectiveOrder){return nil,nil,fmt.Errorf("different actual native archived stock action order")}
 	sources:=map[string]IRPackageID{}
 	for _,pkg:=range p.Packages[1:]{
@@ -98,7 +98,7 @@ func(s *typedIROrdinaryArchivedSource) preparedStockActionProjection(p *IRProgra
 		}
 		owner,err:=action.startupOwner(p,q)
 		if err!=nil{return nil,nil,err}
-		if owner==nil||!owner.Complete()||p.packageIDs[owner]!=0||!p.StockPaths[owner.Path()]{
+		if owner==nil||!owner.Complete()||p.packageIDs[owner]!=0||!p.StockPaths[owner.Path()]||!typedIRArchivedStockActionOwner(owner.Path()){
 			return nil,nil,fmt.Errorf("missing actual canonical archived stock action owner")
 		}
 		row:=selected[owner.Path()]
@@ -136,9 +136,16 @@ type typedIRArchivedStartupCapture struct{
 	rows []typedIRArchivedStartupTraceRow
 }
 
+func (s *typedIROrdinaryArchivedSource) matchesEntry(p *IRProgram) bool {
+	if s.unit != nil {
+		return p.Entry == 0 && len(p.TestRoots) != 0
+	}
+	return p.Entry != 0 && len(p.TestRoots) == 0
+}
+
 func(e irRustEmitter) writeArchivedStockActionInitializers(root *strings.Builder,actions []typedIRStockStartupAction,capture *typedIRArchivedStartupCapture)error{
 	if e.p==nil||e.p.archiveSource==nil||root==nil||capture==nil||capture.program!=nil||
-		e.p.Entry==0||len(e.p.TestRoots)!=0{
+		!e.p.archiveSource.matchesEntry(e.p){
 		return fmt.Errorf("different actual archived stock action emission capture")
 	}
 	order,steps,err:=e.p.archiveSource.preparedStockActionProjection(e.p,e.interfaces,actions)
@@ -166,8 +173,10 @@ func(e irRustEmitter) writeArchivedStockActionInitializers(root *strings.Builder
 }
 
 func(c *typedIRArchivedStartupCapture) appendReceipt(e irRustEmitter,rootPath string,out map[string][]byte)error{
-	if c==nil||c.program!=e.p||c.planner!=e.interfaces||rootPath!="src/main.rs"||
-		e.p.archiveSource==nil||out==nil{
+	if c==nil||c.program!=e.p||c.planner!=e.interfaces||e.p.archiveSource==nil||out==nil||
+		!e.p.archiveSource.matchesEntry(e.p)||
+		(e.p.archiveSource.unit==nil && rootPath!="src/main.rs")||
+		(e.p.archiveSource.unit!=nil && rootPath!="src/go_test_main.rs"){
 		return fmt.Errorf("different actual archived startup physical receipt")
 	}
 	order,steps,err:=e.p.archiveSource.preparedStockActionProjection(e.p,e.interfaces,e.interfaces.stock.initializationActions())

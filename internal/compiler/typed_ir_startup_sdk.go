@@ -12,7 +12,7 @@ const typedIRStartupSDKSourceLimit = 512 << 10
 // Read a fixed source pin from the SDK selected by the Go driver. The caller
 // authenticates the bytes before using the corresponding startup rule.
 func readTypedIRStartupSDKSource(root, name string) ([]byte, error) {
-	if typedIRArchivedRuntimeRootPins[name] == "" && typedIRExecutableInitPins[name] == "" {
+	if typedIRArchivedRuntimeRootPins[name] == "" && typedIRExecutableInitPins[name] == "" && name != typedIRArchivedUnitDriver {
 		return nil, fmt.Errorf("unknown ordinary startup SDK source")
 	}
 	if !filepath.IsAbs(root) || filepath.Clean(root) != root {
@@ -84,6 +84,9 @@ func (s typedIRStartupSDK) check(root string) error {
 
 func (s typedIRStartupSDK) matches(name string) bool {
 	digest := typedIRExecutableInitPins[name]
+	if name == typedIRArchivedUnitDriver {
+		digest = typedIRArchivedUnitDriverSHA
+	}
 	if digest == "" {
 		digest = typedIRArchivedRuntimeRootPins[name]
 	}
@@ -121,9 +124,14 @@ func (s typedIRStartupSDK) checkTaskPins() error {
 	return nil
 }
 
-// Startup-free profiles never consume this receipt. Check the exact
-// source set used by the selected path again after staging the crate.
+// Recheck the source set used by the selected path after staging the crate.
+// Archives retain runtime roots even when no command tasks were needed.
 func (p *IRProgram) checkStartupSDK() error {
+	if p.archiveSource != nil {
+		if err := p.archiveSource.checkStartupSDK(); err != nil {
+			return err
+		}
+	}
 	s := p.ordinaryStartup
 	if s == nil {
 		return nil
