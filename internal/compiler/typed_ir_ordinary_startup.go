@@ -95,23 +95,32 @@ func typedIRRaceGoFlags(flags string) (bool, error) {
 	return race, err
 }
 
+// Checked local commands can establish every task without reading an
+// archive. Try this before consulting any cache helper for a second list.
+func (p *IRProgram) bindSourceStartup(selection *typedIRTestSelection, profile typedIRGoEnvironment) bool {
+	plainRace := profile.GOFLAGS == "-race" && profile.CGO_ENABLED == "1" && profile.GOOS == "linux" && profile.GOARCH == "amd64"
+	if selection != nil || p.ordinaryStartup != nil || p.archiveSource != nil || profile.GOFLAGS != "" && !plainRace {
+		return false
+	}
+	order, ok := p.localCommandStartup()
+	if !ok {
+		return false
+	}
+	p.ordinaryStartup, p.InitPackages = &typedIROrdinaryStartup{localOnly: true}, order
+	return true
+}
+
 func (p *IRProgram) bindOrdinaryStartup(input []typedIRSelectedListPackage, selection *typedIRTestSelection, profile typedIRGoEnvironment, probe *exec.Cmd) error {
 	race, err := typedIRRaceGoFlags(profile.GOFLAGS)
 	if err != nil {
 		return err
 	}
 	race = race && profile.CGO_ENABLED == "1" && profile.GOOS == "linux" && profile.GOARCH == "amd64"
-	if selection == nil && p.ordinaryStartup == nil && p.archiveSource == nil && (profile.GOFLAGS == "" || race && profile.GOFLAGS == "-race") {
-		if order, ok := p.localCommandStartup(); ok {
-			p.ordinaryStartup, p.InitPackages = &typedIROrdinaryStartup{localOnly: true}, order
-			return nil
-		}
-	}
 	if profile.GOCACHEPROG != "" || p.ordinaryStartup != nil || p.archiveSource != nil || profile.GOVERSION != "go1.26.3" {
 		return fmt.Errorf("ordinary executable requires the pinned Go task graph")
 	}
 	for name, digest := range typedIRArchivedRuntimeRootPins {
-		raw, err := externalSourceReadCache(profile.GOROOT, name, 512<<10)
+		raw, err := readTypedIRStartupSDKSource(profile.GOROOT, name)
 		if err != nil || externalSHA(raw) != digest {
 			return fmt.Errorf("different pinned Go executable startup source: %s", name)
 		}
@@ -271,7 +280,7 @@ func (p *IRProgram) localCommandStartup() ([]IRPackageID, bool) {
 		if digest == "" {
 			digest = typedIRArchivedRuntimeRootPins[name]
 		}
-		raw, err := externalSourceReadCache(p.StockProfile.GoRoot, name, 512<<10)
+		raw, err := readTypedIRStartupSDKSource(p.StockProfile.GoRoot, name)
 		if err != nil || externalSHA(raw) != digest {
 			return nil, false
 		}
