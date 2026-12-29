@@ -54,6 +54,18 @@ samples only its visible first four bytes, never its capacity or full backing
 storage; nil and nonnil empty slices both return width zero. The existing stock source and static-initializer proof remains
 required; this does not authorize the rest of the UTF-8 package.
 
+Direct calls to `unicode.IsSpace(rune)` use the Latin-1 switch and the
+selected range table from Go 1.26.3 on Linux amd64 v1. The provider checks
+all five production files, the checked function and its startup dependencies.
+It shares the Unicode table decoder with `strings.TrimSpace`. The latter
+also checks its ASCII table. The generated predicate compares signed runes
+against the derived ranges and requires no host Unicode library.
+
+This projection only admits clients whose checked Unicode references are
+limited to the direct predicate. Access to mutable package tables, including
+aliases through `unicode.Properties`, prevents admission. The range test
+compares every input from −1 through 0x110000 using native Go as the oracle.
+
 Reachable concrete generic instances and closures are discovered from
 typed Go objects and actual type arguments. A single callable ABI
 represents direct declarations, method values, function expressions

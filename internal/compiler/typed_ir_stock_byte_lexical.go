@@ -536,26 +536,53 @@ func typedIRByteLexicalSlowDecoder(source *typedIRCheckedStockStartupSource,d *a
 // call an ambient host Unicode implementation or infer a newer table.
 func typedIRByteLexicalWhitespace(unicodeSource,stringsSource *typedIRCheckedStockStartupSource,
     isSpace *ast.FuncDecl,tableNode,aliasNode,asciiNode ast.Node)([][2]uint32,error){
+    ranges,err:=typedIRUnicodeWhitespace(unicodeSource,isSpace,tableNode,aliasNode)
+    if err!=nil{return nil,err}
     fail:=func()([][2]uint32,error){return nil,fmt.Errorf("different actual selected Go whitespace property source")}
-    if unicodeSource==nil||stringsSource==nil||isSpace==nil||isSpace.Body==nil||
+    asciiSpec:=typedIRByteLexicalValueSpec(asciiNode)
+    if stringsSource==nil||asciiSpec==nil||len(asciiSpec.Names)!=1||len(asciiSpec.Values)!=1{return fail()}
+    asciiObj,_:=stringsSource.info.Defs[asciiSpec.Names[0]].(*types.Var)
+    if asciiObj==nil||stringsSource.checked.Scope().Lookup("asciiSpace")!=asciiObj||
+        !typedIRByteLexicalNoRootWrites(stringsSource,asciiObj){return fail()}
+    good:=map[uint32]bool{}
+    for _,r:=range ranges{for n:=r[0];n<=r[1]&&n<128;n++{good[n]=true}}
+    // Confirm ASCII fast-path table keys are exactly the ASCII subset
+    // of the same Latin-1 switch, with actual one-byte membership.
+    arr,_:=asciiObj.Type().Underlying().(*types.Array)
+    asc,_:=ast.Unparen(asciiSpec.Values[0]).(*ast.CompositeLit)
+    if arr==nil||arr.Len()!=256||!types.Identical(arr.Elem(),types.Typ[types.Uint8])||asc==nil||
+        !types.Identical(stringsSource.info.TypeOf(asc),asciiObj.Type()){return fail()}
+    ascii:=map[uint32]bool{}
+    for _,elm:=range asc.Elts{
+        kv,_:=elm.(*ast.KeyValueExpr);if kv==nil||!typedIRByteLexicalUint(stringsSource,kv.Value,1){return fail()}
+        v:=stringsSource.info.Types[kv.Key].Value;if v==nil{return fail()}
+        n,ok:=constant.Uint64Val(v);if !ok||n>=128||ascii[uint32(n)]||!good[uint32(n)]{return fail()}
+        ascii[uint32(n)]=true
+    }
+    for n:=range good{if n<128&&!ascii[n]{return fail()}}
+    return ranges,nil
+}
+
+// Direct unicode.IsSpace and the Unicode portion of strings.TrimSpace
+// share one checked table decoder. Only TrimSpace needs strings.asciiSpace.
+func typedIRUnicodeWhitespace(unicodeSource *typedIRCheckedStockStartupSource,
+    isSpace *ast.FuncDecl,tableNode,aliasNode ast.Node)([][2]uint32,error){
+    fail:=func()([][2]uint32,error){return nil,fmt.Errorf("different actual selected Go whitespace property source")}
+    if unicodeSource==nil||isSpace==nil||isSpace.Body==nil||
         !typedIRByteLexicalConst(unicodeSource,"MaxLatin1",255){return fail()}
-    tableSpec,aliasSpec,asciiSpec:=typedIRByteLexicalValueSpec(tableNode),
-        typedIRByteLexicalValueSpec(aliasNode),typedIRByteLexicalValueSpec(asciiNode)
-    if tableSpec==nil||aliasSpec==nil||asciiSpec==nil||
-        len(tableSpec.Names)!=1||len(tableSpec.Values)!=1||len(aliasSpec.Names)!=1||len(aliasSpec.Values)!=1||
-        len(asciiSpec.Names)!=1||len(asciiSpec.Values)!=1{return fail()}
+    tableSpec,aliasSpec:=typedIRByteLexicalValueSpec(tableNode),
+        typedIRByteLexicalValueSpec(aliasNode)
+    if tableSpec==nil||aliasSpec==nil||
+        len(tableSpec.Names)!=1||len(tableSpec.Values)!=1||len(aliasSpec.Names)!=1||len(aliasSpec.Values)!=1{return fail()}
     tableObj,_:=unicodeSource.info.Defs[tableSpec.Names[0]].(*types.Var)
     aliasObj,_:=unicodeSource.info.Defs[aliasSpec.Names[0]].(*types.Var)
-    asciiObj,_:=stringsSource.info.Defs[asciiSpec.Names[0]].(*types.Var)
-    if tableObj==nil||aliasObj==nil||asciiObj==nil||
+    if tableObj==nil||aliasObj==nil||
         unicodeSource.checked.Scope().Lookup("_White_Space")!=tableObj||
         unicodeSource.checked.Scope().Lookup("White_Space")!=aliasObj||
-        stringsSource.checked.Scope().Lookup("asciiSpace")!=asciiObj||
         typedIRStockRootExprObject(aliasSpec.Values[0],unicodeSource.info)!=tableObj||
         !types.Identical(tableObj.Type(),aliasObj.Type())||
         !typedIRByteLexicalUses(unicodeSource,isSpace.Body,aliasObj)||
-        !typedIRByteLexicalNoRootWrites(unicodeSource,tableObj,aliasObj)||
-        !typedIRByteLexicalNoRootWrites(stringsSource,asciiObj){return fail()}
+        !typedIRByteLexicalNoRootWrites(unicodeSource,tableObj,aliasObj){return fail()}
     pointer,_:=tableObj.Type().Underlying().(*types.Pointer)
     if pointer==nil{return fail()}
     named,_:=types.Unalias(pointer.Elem()).(*types.Named)
@@ -618,20 +645,6 @@ func typedIRByteLexicalWhitespace(unicodeSource,stringsSource *typedIRCheckedSto
         n,ok:=constant.Uint64Val(v);if !ok||n>255||good[uint32(n)]{return fail()}
         good[uint32(n)]=true
     }
-    // Confirm ASCII fast-path table keys are exactly the ASCII subset
-    // of the same Latin-1 switch, with actual one-byte membership.
-    arr,_:=asciiObj.Type().Underlying().(*types.Array)
-    asc,_:=ast.Unparen(asciiSpec.Values[0]).(*ast.CompositeLit)
-    if arr==nil||arr.Len()!=256||!types.Identical(arr.Elem(),types.Typ[types.Uint8])||asc==nil||
-        !types.Identical(stringsSource.info.TypeOf(asc),asciiObj.Type()){return fail()}
-    ascii:=map[uint32]bool{}
-    for _,elm:=range asc.Elts{
-        kv,_:=elm.(*ast.KeyValueExpr);if kv==nil||!typedIRByteLexicalUint(stringsSource,kv.Value,1){return fail()}
-        v:=stringsSource.info.Types[kv.Key].Value;if v==nil{return fail()}
-        n,ok:=constant.Uint64Val(v);if !ok||n>=128||ascii[uint32(n)]||!good[uint32(n)]{return fail()}
-        ascii[uint32(n)]=true
-    }
-    for n:=range good{if n<128&&!ascii[n]{return fail()}}
     var previous uint64
     for j,raw:=range rows.Elts{
         row,_:=raw.(*ast.CompositeLit)
