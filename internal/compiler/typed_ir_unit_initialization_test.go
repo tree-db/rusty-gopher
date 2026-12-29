@@ -258,6 +258,26 @@ func main(){println(state.N)}
 			}
 		}
 		runHarness(t, translate(t, dir, true))
+		for _, name := range []string{"a/a.go", "b/b.go"} {
+			path := filepath.Join(dir, name)
+			raw, err := os.ReadFile(path)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if err := os.WriteFile(path, append(raw, "func init() {}\n"...), 0600); err != nil {
+				t.Fatal(err)
+			}
+		}
+		for _, mode := range []string{"omit", "unit"} {
+			p, err := loadTypedIR(dir, ".", mode)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if p.ordinaryStartup != nil || p.needsExecutableStartup() || len(p.InitPackages) != 3 {
+				t.Fatalf("%s: empty init bodies required an executable replay", mode)
+			}
+		}
+		runHarness(t, translate(t, dir, true))
 	})
 	t.Run("stock task delays sibling", func(t *testing.T) {
 		files := map[string]string{
