@@ -783,6 +783,9 @@ type Compiler struct {
 	addressedArrayMethods map[*types.Func]bool
 	testByteCapFacts      map[*ast.CallExpr]testByteCapMode
 	parsedByteCapInputs   map[string][]byte
+
+	ordinaryTestByteCapacity bool
+
 	parsedOriginalInputs  map[string][]byte
 	// In ordinary known-donor root selection, only canonical producer
 	// seeds require strict capture. Other files retain ordinary read
@@ -1344,9 +1347,15 @@ func Run() (exit int) {
 	c.wallCalendarUTCProfile = *wallCalendarUTC
 	if *testByteCap {
 		if stockCapacity {
-			c.collectStockTestByteCapacity(*selector)
+			c.collectStockTestByteCapacity(*selector, true)
 		} else {
 			c.collectTestByteCapacity(*selector)
+		}
+	} else if c.ordinaryTestByteCapacity && *layout == "legacy" {
+		if *stockStdlib {
+			c.collectStockTestByteCapacity(*selector, false)
+		} else {
+			c.collectOrdinaryTestByteCapacity(*selector)
 		}
 	}
 	if *stdlibCalls {
@@ -1505,7 +1514,10 @@ func load(src, appendProfile, selector, namedEntry, tests string, stockStdlib bo
 	if c.markerSource != nil {
 		c.parsedOriginalInputs = map[string][]byte{}
 	}
-	if pinTestByteInputs {
+	c.ordinaryTestByteCapacity = !pinTestByteInputs && tests == unitExamplesMode &&
+		appendProfile == heapMode && selector != "" && entry == nil && len(omittedExamples) == 0 &&
+		(!stockStdlib || len(stockDependencies) == 0 && stockTestByteCapacitySources[strings.TrimPrefix(selector, "./")] != nil)
+	if pinTestByteInputs || c.ordinaryTestByteCapacity {
 		c.parsedByteCapInputs = map[string][]byte{}
 		for _, name := range []string{"go.mod", "go.sum"} {
 			path := filepath.Join(root, name)
@@ -1621,6 +1633,12 @@ func load(src, appendProfile, selector, namedEntry, tests string, stockStdlib bo
 			c.externalStringInitRows = append(c.externalStringInitRows, p)
 		}
 		inside := p.Dir != "" && in(root, p.Dir)
+		if c.ordinaryTestByteCapacity && !stockStdlib && !p.Goroot &&
+			(p.Dir != selectedDir || p.Module == nil || !p.Module.Main || p.Module.Dir != root) {
+			// The ordinary local proof stages one physical package and
+			// relies only on standard-library dependencies.
+			c.ordinaryTestByteCapacity = false
+		}
 		matchesEntry := entry != nil && entry.matches(p)
 		if entry != nil && !matchesEntry && (!p.DepOnly || !p.Standard || !p.Goroot || inside) {
 			fail("entry-file", "only one selected main file and standard-library dependencies are supported: "+p.ImportPath)
@@ -1950,12 +1968,15 @@ func (c *Compiler) parseGoFile(path string) (*ast.File, error) {
 		}
 		return parser.ParseFile(c.fs, path, raw, parser.ParseComments|parser.SkipObjectResolution)
 	}
-	if c.wantsOrdinaryOriginalCapture(path) && c.parsedByteCapInputs == nil {
+	if c.wantsOrdinaryOriginalCapture(path) && (c.parsedByteCapInputs == nil || c.ordinaryTestByteCapacity) {
 		raw, err := os.ReadFile(path)
 		if err != nil {
 			return nil, err
 		}
 		c.parsedOrdinaryOriginalInputs[path] = raw
+		if err := c.recordParsedByteCapInput(path, raw); err != nil {
+			return nil, err
+		}
 		return parser.ParseFile(c.fs, path, raw, parser.ParseComments|parser.SkipObjectResolution)
 	}
 	if c.parsedByteCapInputs == nil {
@@ -8811,7 +8832,11 @@ func (c *Compiler) emit() {
 			ts += arrayPointerRuntime
 		}
 		if c.usesTestByteCapTmp {
-			ts += testByteCapacityRuntime
+			if c.ordinaryTestByteCapacity {
+				ts += byteCapacityTempRuntime
+			} else {
+				ts += testByteCapacityRuntime
+			}
 		}
 		if c.usesReadAll {
 			ts += readAllSliceRuntime

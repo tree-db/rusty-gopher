@@ -107,7 +107,37 @@ func directStockByteCapUse(p *Package, fn *ast.FuncDecl, call *ast.CallExpr) boo
 	return used && !rebound
 }
 
-func (c *Compiler) collectStockTestByteCapacity(selector string) {
+func (c *Compiler) stockTestByteCapacitySites(primary *Package) []testByteCapSite {
+	byCall := map[*ast.CallExpr]testByteCapSite{}
+	for _, site := range c.testByteCapacitySites(primary) {
+		byCall[site.call] = site
+	}
+	var sites []testByteCapSite
+	for _, key := range c.keys() {
+		p := c.pkgs[key]
+		if p.Dir != primary.Dir || p != primary && p.ForTest != primary.ImportPath {
+			continue
+		}
+		for _, f := range p.Files {
+			for _, d := range f.Decls {
+				fn, ok := d.(*ast.FuncDecl)
+				if !ok || fn.Body == nil {
+					continue
+				}
+				ast.Inspect(fn.Body, func(n ast.Node) bool {
+					call, ok := n.(*ast.CallExpr)
+					if site, admitted := byCall[call]; ok && admitted && directStockByteCapUse(p, fn, call) {
+						sites = append(sites, site)
+					}
+					return true
+				})
+			}
+		}
+	}
+	return sites
+}
+
+func (c *Compiler) collectStockTestByteCapacity(selector string, explicit bool) {
 	importPath := strings.TrimPrefix(selector, "./")
 	want := stockTestByteCapacitySources[importPath]
 	primary := c.pkgs[importPath]
@@ -115,6 +145,14 @@ func (c *Compiler) collectStockTestByteCapacity(selector string) {
 		primary.ForTest != "" || primary.Dir != filepath.Join(c.root, filepath.FromSlash(importPath)) ||
 		c.heapProfileName != heapMode || len(c.heapClasses) == 0 {
 		fail("test-byte-capacity", "stock capacity facts require a sealed original package and the exact stock heap profile")
+	}
+	var sites []testByteCapSite
+	if !explicit {
+		sites = c.stockTestByteCapacitySites(primary)
+		if len(sites) == 0 {
+			return
+		}
+		c.checkOrdinaryByteCapacityEnvironment()
 	}
 	for rel, sum := range testByteCapSources {
 		asset := filepath.Join(c.root, filepath.FromSlash(rel))
@@ -145,34 +183,11 @@ func (c *Compiler) collectStockTestByteCapacity(selector string) {
 		return names
 	}
 	inputs := verify()
-	byCall := map[*ast.CallExpr]testByteCapSite{}
-	for _, site := range c.testByteCapacitySites(primary) {
-		byCall[site.call] = site
-	}
-	var sites []testByteCapSite
-	for _, key := range c.keys() {
-		p := c.pkgs[key]
-		if p.Dir != primary.Dir || p != primary && p.ForTest != primary.ImportPath {
-			continue
+	if explicit {
+		sites = c.stockTestByteCapacitySites(primary)
+		if len(sites) == 0 {
+			fail("test-byte-capacity", "no current typed stock capacity-observing conversion")
 		}
-		for _, f := range p.Files {
-			for _, d := range f.Decls {
-				fn, ok := d.(*ast.FuncDecl)
-				if !ok || fn.Body == nil {
-					continue
-				}
-				ast.Inspect(fn.Body, func(n ast.Node) bool {
-					call, ok := n.(*ast.CallExpr)
-					if site, admitted := byCall[call]; ok && admitted && directStockByteCapUse(p, fn, call) {
-						sites = append(sites, site)
-					}
-					return true
-				})
-			}
-		}
-	}
-	if len(sites) == 0 {
-		fail("test-byte-capacity", "no current typed stock capacity-observing conversion")
 	}
 
 	dir, err := os.MkdirTemp("", "go2rust-stock-byte-capacity-")
@@ -204,8 +219,12 @@ func (c *Compiler) collectStockTestByteCapacity(selector string) {
 	cmd.Dir = c.root
 	cmd.Env = append(os.Environ(), "GOENV=off", "GOWORK=off", "GOTOOLCHAIN=local", "GOROOT="+c.heapGoRoot,
 		"GOOS=linux", "GOARCH=amd64", "GOAMD64=v1", "CGO_ENABLED=0", "GOEXPERIMENT=", "GOCOMPILEDEBUG=",
-		"GOFLAGS=", "GOPROXY=off", "GOSUMDB=off", "GOMODCACHE="+filepath.Join(dir, "module-cache"),
-		"GOCACHE="+filepath.Join(dir, "build-cache"), "GOCACHEPROG=")
+		"GOFLAGS=", "GOPROXY=off", "GOSUMDB=off", "GOMODCACHE="+filepath.Join(dir, "module-cache"), "GOCACHEPROG=")
+	if explicit {
+		cmd.Env = append(cmd.Env, "GOCACHE="+filepath.Join(dir, "build-cache"))
+	} else {
+		cmd.Path = filepath.Join(c.heapGoRoot, "bin", "go")
+	}
 	raw, err := cmd.CombinedOutput()
 	if err != nil {
 		fail("test-byte-capacity", "could not compile sealed full stock test input: "+err.Error())

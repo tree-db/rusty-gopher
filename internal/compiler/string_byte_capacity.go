@@ -15,6 +15,7 @@ import (
 func (c *Compiler) checkDynamicByteCapacity() {
 	var feature string
 	var planned *plannedFrontendFeature
+	var ordinaryLengthOnly bool
 	switch {
 	case c.localSwitchClock != nil:
 		feature = localSwitchClockFeature
@@ -213,7 +214,9 @@ func (c *Compiler) checkDynamicByteCapacity() {
 		feature = "an escaped projected test byte fixture"
 	case c.usesExternalBenchmarks:
 		feature = "an external benchmark workload"
-	case len(c.testByteCapFacts) != 0:
+	// Keep opt-in mode strict. Ordinary facts are handled below after
+	// independent feature guards and explicit cap diagnostics.
+	case len(c.testByteCapFacts) != 0 && !c.ordinaryTestByteCapacity:
 		feature = "checked native test byte conversions"
 	case c.stringScans&stringUnicodeIsSpace != 0:
 		feature = "unicode.IsSpace"
@@ -347,11 +350,18 @@ func (c *Compiler) checkDynamicByteCapacity() {
 		planned = c.plannedFrontendFeatureFor(plannedByteCapacity, nil)
 		if planned == nil {
 			c.checkExplicitByteCapacity()
-			return
+			if !c.ordinaryTestByteCapacity || len(c.testByteCapFacts) == 0 {
+				return
+			}
+			// A reslice can expose capacity without ever calling cap.
+			// Exempt only locals proved to flow exclusively to len.
+			feature = "checked native test byte conversions"
+			ordinaryLengthOnly = true
+		} else {
+			feature = planned.diagnostic(plannedByteCapacity)
 		}
-		feature = planned.diagnostic(plannedByteCapacity)
 	}
-	lengthOnlyProof := c.callbackLiteralRangeOrder || planned != nil && planned.allowLocalByteLengthOnly
+	lengthOnlyProof := ordinaryLengthOnly || c.callbackLiteralRangeOrder || planned != nil && planned.allowLocalByteLengthOnly
 	for _, path := range c.keys() {
 		p := c.pkgs[path]
 		for _, f := range p.Files {
@@ -412,7 +422,8 @@ func (c *Compiler) byteCapacityHidden(p *Package, conversion *ast.CallExpr, pare
 		c.byteContentsOnly(p, conversion, parents, make(map[*types.Var]bool), true) ||
 		c.byteCapacityReadOnlyConversion(p, conversion, parents) ||
 		c.byteCapacityClampedAtEntry(p, conversion, parents) ||
-		c.namedUnitHiddenByteCapacity(p, conversion, parents)
+		c.namedUnitHiddenByteCapacity(p, conversion, parents) ||
+		c.byteCapacityDecoderViews(p, conversion, parents)
 }
 
 // Follow one value along the exact operand that consumes it. In local

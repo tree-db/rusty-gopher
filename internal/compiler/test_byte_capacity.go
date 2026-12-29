@@ -79,23 +79,7 @@ func (c *Compiler) testByteCapacitySites(primary *Package) []testByteCapSite {
 		}
 		for _, f := range p.Files {
 			file := c.fs.PositionFor(f.Pos(), false).Filename
-			for _, g := range f.Comments {
-				for _, text := range g.List {
-					if strings.HasPrefix(text.Text, "//line ") || strings.HasPrefix(text.Text, "/*line ") {
-						c.bad(text.Pos(), "test-byte-capacity", "source position directives cannot certify compiler capacity facts")
-					}
-				}
-			}
-			ast.Inspect(f, func(n ast.Node) bool {
-				if x, ok := n.(*ast.CallExpr); ok && dynamicStringBytes(p.Info, x) {
-					at := c.fs.PositionFor(x.Pos(), false)
-					end := c.fs.PositionFor(x.End(), false)
-					for line := at.Line; line <= end.Line; line++ {
-						all[testByteCapPosition{file, line}]++
-					}
-				}
-				return true
-			})
+			c.countTestByteCapacityPositions(p, f, all)
 			if !strings.HasSuffix(file, "_test.go") {
 				continue
 			}
@@ -136,12 +120,36 @@ func (c *Compiler) testByteCapacitySites(primary *Package) []testByteCapSite {
 			}
 		}
 	}
+	c.checkTestByteCapacityPositions(sites, all)
+	return sites
+}
+
+func (c *Compiler) countTestByteCapacityPositions(p *Package, f *ast.File, counts map[testByteCapPosition]int) {
+	for _, group := range f.Comments {
+		for _, comment := range group.List {
+			if strings.HasPrefix(comment.Text, "//line ") || strings.HasPrefix(comment.Text, "/*line ") {
+				c.bad(comment.Pos(), "test-byte-capacity", "source position directives cannot certify compiler capacity facts")
+			}
+		}
+	}
+	ast.Inspect(f, func(n ast.Node) bool {
+		if call, ok := n.(*ast.CallExpr); ok && dynamicStringBytes(p.Info, call) {
+			at := c.fs.PositionFor(call.Pos(), false)
+			end := c.fs.PositionFor(call.End(), false)
+			for line := at.Line; line <= end.Line; line++ {
+				counts[testByteCapPosition{at.Filename, line}]++
+			}
+		}
+		return true
+	})
+}
+
+func (c *Compiler) checkTestByteCapacityPositions(sites []testByteCapSite, counts map[testByteCapPosition]int) {
 	for _, site := range sites {
-		if all[testByteCapPosition{site.file, site.line}] != 1 {
+		if counts[testByteCapPosition{site.file, site.line}] != 1 {
 			c.bad(site.call.Pos(), "test-byte-capacity", "multiple conversions on one physical source line cannot share capacity facts")
 		}
 	}
-	return sites
 }
 
 // The nonescaping walk rule below is for the ordinary dynamic conversion,
@@ -356,6 +364,24 @@ func (c *Compiler) testByteCapNativeSites(dir string, sites []testByteCapSite) [
 	return native
 }
 
+func checkNativeByteCapacitySources(goRoot string) {
+	for _, path := range []string{"runtime/string.go", "cmd/compile/internal/walk/convert.go", "cmd/compile/internal/escape/escape.go"} {
+		data, err := os.ReadFile(filepath.Join(goRoot, "src", path))
+		if err != nil || fmt.Sprintf("%x", sha256.Sum256(data)) != testByteCapSources[path] {
+			fail("test-byte-capacity", "toolchain capacity source differs: "+path)
+		}
+	}
+}
+
+func (c *Compiler) checkOrdinaryByteCapacityEnvironment() {
+	cmd := exec.Command(filepath.Join(c.heapGoRoot, "bin", "go"), "env", "CGO_ENABLED")
+	cmd.Dir = c.root
+	raw, err := cmd.Output()
+	if err != nil || strings.TrimSpace(string(raw)) != "0" || os.Getenv("GOCOMPILEDEBUG") != "" {
+		fail("test-byte-capacity", "ordinary capacity facts require CGO_ENABLED=0 and an unmodified compiler environment")
+	}
+}
+
 func (c *Compiler) collectTestByteCapacity(selector string) {
 	if c.heapClasses == "" {
 		fail("test-byte-capacity", "requires the pinned heap profile")
@@ -392,12 +418,7 @@ func (c *Compiler) collectTestByteCapacity(selector string) {
 	if json.Unmarshal(out, &env) != nil || env["CGO_ENABLED"] != "0" {
 		fail("test-byte-capacity", "requires CGO_ENABLED=0 for the selected Go graph")
 	}
-	for _, path := range []string{"runtime/string.go", "cmd/compile/internal/walk/convert.go", "cmd/compile/internal/escape/escape.go"} {
-		data, err := os.ReadFile(filepath.Join(env["GOROOT"], "src", path))
-		if err != nil || fmt.Sprintf("%x", sha256.Sum256(data)) != testByteCapSources[path] {
-			fail("test-byte-capacity", "toolchain capacity source differs: "+path)
-		}
-	}
+	checkNativeByteCapacitySources(env["GOROOT"])
 	dir, err := os.MkdirTemp("", "go2rust-byte-capacity-")
 	if err != nil {
 		fail("test-byte-capacity", err.Error())
@@ -430,6 +451,10 @@ func (c *Compiler) collectTestByteCapacity(selector string) {
 		rel, _ := filepath.Rel(c.root, site.file)
 		report = append(report, testByteCapReport{filepath.ToSlash(rel), site.line, site.first, fmt.Sprintf("%x", sha256.Sum256(c.parsedByteCapInputs[site.file])), mode})
 	}
+	c.reportLocalTestByteCapacity(gcflag, report)
+}
+
+func (c *Compiler) reportLocalTestByteCapacity(gcflag string, report []testByteCapReport) {
 	ledger, err := json.MarshalIndent(struct {
 		Profile      string              `json:"profile"`
 		CompilerFlag string              `json:"diagnostic_flag"`
@@ -442,8 +467,160 @@ func (c *Compiler) collectTestByteCapacity(selector string) {
 	c.files["go2rust-test-byte-capacity.json"] = append(ledger, '\n')
 }
 
-const testByteCapacityRuntime = `
-#[cfg(test)]
+// Admit only separately compiled helpers taking a direct string parameter.
+// Inline clones can acquire a different escape result at their call site.
+// A nonescaping temporary is for a fresh local, and the supported escaping
+// path is a direct returned copy. No inference from an unbound use of cap.
+func (c *Compiler) ordinaryTestByteCapacitySites(p *Package) ([]testByteCapSite, map[*ast.CallExpr]testByteCapMode) {
+	var sites []testByteCapSite
+	modes := map[*ast.CallExpr]testByteCapMode{}
+	for _, f := range p.Files {
+		file := c.fs.PositionFor(f.Pos(), false).Filename
+		if strings.HasSuffix(file, "_test.go") || c.parsedByteCapInputs[file] == nil {
+			continue
+		}
+		for _, decl := range f.Decls {
+			fn, ok := decl.(*ast.FuncDecl)
+			if !ok || fn.Body == nil || fn.Doc == nil || fn.Recv != nil || fn.Type.TypeParams != nil {
+				continue
+			}
+			separate := false
+			for _, comment := range fn.Doc.List {
+				separate = separate || comment.Text == "//go:noinline"
+			}
+			if !separate {
+				continue
+			}
+			obj, ok := p.Info.Defs[fn.Name].(*types.Func)
+			if !ok {
+				continue
+			}
+			sig := obj.Type().(*types.Signature)
+			for _, stmt := range fn.Body.List {
+				var value ast.Expr
+				var mode testByteCapMode
+				switch s := stmt.(type) {
+				case *ast.AssignStmt:
+					if s.Tok == token.DEFINE && len(s.Lhs) == 1 && len(s.Rhs) == 1 {
+						value, mode = s.Rhs[0], testByteStackTemp
+					}
+				case *ast.ReturnStmt:
+					if len(fn.Body.List) == 1 && len(s.Results) == 1 {
+						value, mode = s.Results[0], testByteHeapCopy
+					}
+				}
+				call, ok := ast.Unparen(value).(*ast.CallExpr)
+				if !ok || !dynamicStringBytes(p.Info, call) || !goBytes(p.Info.TypeOf(call)) {
+					continue
+				}
+				input, ok := ast.Unparen(call.Args[0]).(*ast.Ident)
+				if !ok || !types.Identical(p.Info.TypeOf(input), types.Typ[types.String]) {
+					continue
+				}
+				param := p.Info.Uses[input]
+				directParam := false
+				for i := 0; i < sig.Params().Len(); i++ {
+					directParam = directParam || sig.Params().At(i) == param
+				}
+				if !directParam {
+					continue
+				}
+				uses := 0
+				ast.Inspect(fn.Body, func(n ast.Node) bool {
+					if id, ok := n.(*ast.Ident); ok && p.Info.Uses[id] == param {
+						uses++
+					}
+					return true
+				})
+				at := c.fs.PositionFor(call.Pos(), false)
+				end := c.fs.PositionFor(call.End(), false)
+				if uses == 1 && at.Line == end.Line {
+					sites = append(sites, testByteCapSite{call, file, at.Line, at.Column, end.Column})
+					modes[call] = mode
+				}
+			}
+		}
+	}
+	if len(sites) == 0 {
+		return nil, nil
+	}
+	reachable, _ := c.explicitByteCapacityReachability()
+	selected := sites[:0]
+	for _, site := range sites {
+		if reachable[site.call] {
+			selected = append(selected, site)
+		}
+	}
+	return selected, modes
+}
+
+func (c *Compiler) collectOrdinaryTestByteCapacity(selector string) {
+	p := c.selectedLibrary
+	if p == nil {
+		return
+	}
+	sites, modes := c.ordinaryTestByteCapacitySites(p)
+	if len(sites) == 0 {
+		return
+	}
+	for _, file := range []string{filepath.Join(c.root, "vendor", "modules.txt"), filepath.Join(p.Dir, "default.pgo")} {
+		if _, err := os.Stat(file); !os.IsNotExist(err) {
+			fail("test-byte-capacity", "ordinary capacity facts require a module without vendor metadata or a default PGO profile")
+		}
+	}
+	if len(p.EmbedFiles)+len(p.SysoFiles) != 0 {
+		fail("test-byte-capacity", "ordinary capacity facts require pure Go inputs")
+	}
+	physical := map[testByteCapPosition]int{}
+	for _, key := range c.keys() {
+		q := c.pkgs[key]
+		for _, f := range q.Files {
+			c.countTestByteCapacityPositions(q, f, physical)
+		}
+	}
+	c.checkTestByteCapacityPositions(sites, physical)
+	c.checkOrdinaryByteCapacityEnvironment()
+	checkNativeByteCapacitySources(c.heapGoRoot)
+	c.checkTestCapSourceSnapshot()
+	dir, err := os.MkdirTemp("", "go2rust-byte-capacity-")
+	if err != nil {
+		fail("test-byte-capacity", err.Error())
+	}
+	defer os.RemoveAll(dir)
+	gcflag := "-gcflags=" + p.ImportPath + "=-d=variablemakethreshold=0 -m=1"
+	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Minute)
+	defer cancel()
+	cmd, err := c.prepareTestByteCapCommand(ctx, dir, selector, gcflag)
+	if err != nil {
+		fail("test-byte-capacity", "could not stage parsed Go sources: "+err.Error())
+	}
+	cmd.Path = filepath.Join(c.heapGoRoot, "bin", "go")
+	cmd.Env = append(cmd.Env, "GOENV=off", "GOROOT="+c.heapGoRoot, "GOOS=linux", "GOARCH=amd64",
+		"GOAMD64=v1", "GOEXPERIMENT=", "GOCOMPILEDEBUG=", "GOSUMDB=off", "GOCACHEPROG=")
+	raw, err := cmd.CombinedOutput()
+	if err != nil {
+		fail("test-byte-capacity", "could not compile pinned ordinary native facts: "+err.Error())
+	}
+	c.checkTestCapSourceSnapshot()
+	facts := parseTestByteCapacityFacts(cmd.Dir, raw, c.testByteCapNativeSites(cmd.Dir, sites))
+	c.testByteCapFacts = map[*ast.CallExpr]testByteCapMode{}
+	report := make([]testByteCapReport, 0, len(sites))
+	for _, site := range sites {
+		mode := modes[site.call]
+		fact := facts[site.call]
+		if mode != fact.capMode() && mode != stockTestByteHeapMode(fact) {
+			c.bad(site.call.Pos(), "test-byte-capacity", "requires one unambiguous native temporary or direct escaping copy, without a zero-copy fact")
+		}
+		c.testByteCapFacts[site.call] = mode
+		rel, _ := filepath.Rel(c.root, site.file)
+		report = append(report, testByteCapReport{filepath.ToSlash(rel), site.line, site.first, fmt.Sprintf("%x", sha256.Sum256(c.parsedByteCapInputs[site.file])), mode})
+	}
+	c.reportLocalTestByteCapacity(gcflag, report)
+}
+
+const testByteCapacityRuntime = "\n#[cfg(test)]" + byteCapacityTempRuntime
+
+const byteCapacityTempRuntime = `
 impl Slice<u8> {
     pub(crate) fn from_go_test_tmp32(s: &crate::go_string::Str) -> Self {
         let raw=s.bytes();
