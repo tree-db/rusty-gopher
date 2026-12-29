@@ -99,9 +99,24 @@ def bind_go_path(env, go):
 
 
 def source_inventory(source):
+    require(source.resolve(strict=True) == source and source.is_dir(),
+            "invalid-source-inventory", f"expected a physical directory at {source}")
     files = TYPED["physical_source_manifest"](source)
     # Include provenance and module files alongside the Go sources.
     return files, hashlib.sha256(json.dumps(files, sort_keys=True).encode()).hexdigest()
+
+
+def verify_tree(path, expected, kind):
+    try:
+        files, _ = source_inventory(path)
+    except (OSError, RuntimeError, ValueError) as exc:
+        raise Failure(kind, f"cannot recheck {path}: {exc}") from exc
+    require(files == expected, kind, f"qualification inputs changed at {path}")
+
+
+def check_generated(directory, result):
+    for name in result["input_copies"]:
+        verify_tree(directory / name, result["generated_files"], "generated-mutated")
 
 
 def run(argv, cwd, env, logs, label, steps):
@@ -356,27 +371,29 @@ def qualify_product(cli, source, files, native, metadata, events, env, rust_env,
     expectation = result["expect_refusal"]
     directory.mkdir()
     crate, target = directory / "crate", directory / "target"
+    verify_tree(source, files, "source-mutated")
     variant = ["--backend", "typed-ir", "--tests", "unit"] if backend == "typed-ir" else ["--tests", "include"]
     result["stage"] = "translate"
     step, _, stderr = run([cli, "translate", "--source", source, "--package", ".",
                            "--postprocess", "none", *variant, "--out", crate],
                           source, env, directory, "translate", histories)
+    verify_tree(source, files, "source-mutated")
     if refusal := translation_refusal(step, stderr, crate, source, backend):
         result.update(status="refused", refusal=refusal, baseline_match=refusal == expectation)
         return
     result["stage"] = "emission"
+    result["generated_files"], result["generated_sha256"] = source_inventory(crate)
+    result["input_copies"] = ["crate"]
     mapped = read_manifest(crate, files, metadata, backend)
     require((crate / "Cargo.lock").is_file() and not (crate / "Cargo.lock").is_symlink(),
             "invalid-output", "translation did not emit its physical Cargo lockfile")
     manifest = crate / "Cargo.toml"
     require(manifest.is_file() and not manifest.is_symlink(),
             "invalid-output", "missing physical generated manifest")
-    generated = {file: sha(file) for file in (manifest, crate / "Cargo.lock")}
     result["emitted"] = True
 
     if backend == "typed-ir":
         declarations = typed_roots(crate, mapped, events, native, metadata)
-        harness = TYPED["original_test_harness"](crate)
         cargo_target = ["--test", "original_go"]
     else:
         declarations = legacy_roots(crate, mapped, native, metadata["package"])
@@ -384,6 +401,12 @@ def qualify_product(cli, source, files, native, metadata, events, env, rust_env,
 
     result["stage"] = "profiles"
     for mode, flags in PROFILES.items():
+        check_generated(directory, result)
+        crate = directory / f"{mode}-crate"
+        shutil.copytree(directory / "crate", crate)
+        result["input_copies"].append(crate.name)
+        check_generated(directory, result)
+        manifest = crate / "Cargo.toml"
         stage = result["profiles"][mode]
         stage["stage"] = "build"
         try:
@@ -393,13 +416,14 @@ def qualify_product(cli, source, files, native, metadata, events, env, rust_env,
             workspace = successful([rust_env["CARGO"], "metadata", *pinned, "--format-version", "1", "--no-deps"],
                                    crate, rust_env, directory, f"{mode}-metadata", histories)
             check_workspace(crate, decode(workspace))
+            check_generated(directory, result)
             raw = successful([rust_env["CARGO"], "test", "--no-run", *pinned, *flags,
                               *cargo_target, "--message-format=json", "--target-dir", target],
                              crate, rust_env, directory, f"{mode}-build", histories)
             tools.verify()
-            require(all(not file.is_symlink() and sha(file) == digest for file, digest in generated.items()),
-                    "invalid-output", "generated manifest or lock changed during qualification")
+            check_generated(directory, result)
             if backend == "typed-ir":
+                harness = TYPED["original_test_harness"](crate)
                 executable = TYPED["test_executable"](raw, target, mode, harness)
             else:
                 executable = legacy_executable(raw, crate, target, mode)
@@ -428,6 +452,8 @@ def qualify_product(cli, source, files, native, metadata, events, env, rust_env,
             stage.update(full_suite=True, roots=record(outcomes), status="passed")
         except (OSError, ValueError, KeyError, TypeError, RuntimeError) as exc:
             stage.update(status="failed", error=failure(exc))
+        # A changed profile input invalidates both profiles, even on a failed run.
+        check_generated(directory, result)
     result["status"] = "passed" if all(p["full_suite"] for p in result["profiles"].values()) else "failed"
     result["baseline_match"] = result["status"] == "passed" and expectation is None
     if target.is_dir():
@@ -534,14 +560,38 @@ def native_tools(out, env, steps, go, identities):
     return rust_env
 
 
+def fail_row(row, exc):
+    row["error"] = failure(exc)
+    row["native"]["status"] = "failed"
+    for product in row["products"].values():
+        revoke_product(product)
+
+
+def recheck_inputs(out, rows):
+    """A later consumer may have changed an earlier row's staging area."""
+    for name, row in rows.items():
+        if "error" in row:
+            continue
+        directory = out / name
+        try:
+            verify_tree(directory / "source", row["source"]["files"], "source-mutated")
+        except Failure as exc:
+            fail_row(row, exc)
+            continue
+        for backend, result in row["products"].items():
+            if "input_copies" in result and "error" not in result:
+                try:
+                    check_generated(directory / backend, result)
+                except Failure as exc:
+                    revoke_product(result)
+                    result["error"] = failure(exc)
+
+
 def collect_row(row, *args):
     try:
         qualify_row(*args, row)
     except (OSError, ValueError, KeyError, TypeError, RuntimeError) as exc:
-        row["error"] = failure(exc)
-        row["native"]["status"] = "failed"
-        for product in row["products"].values():
-            revoke_product(product)
+        fail_row(row, exc)
 
 
 def qualify_row(cli, entry, env, rust_env, tools, directory, go, row):
@@ -561,18 +611,19 @@ def qualify_row(cli, entry, env, rust_env, tools, directory, go, row):
     listed = successful([go, "list", "-test", "-json", "-mod=readonly", "."],
                         source, env, logs, "list", commands)
     metadata = TYPED["native_test_package"](listed, source, source)
+    verify_tree(source, files, "source-mutated")
     require(metadata["package"] == entry["package"], "invalid-source-inventory",
             "native package does not match the original module pin")
     raw = successful([go, "test", "-json", "-buildvcs=false", "-mod=readonly",
                       "-count=1", "-parallel=1", "-timeout=2m", "."],
                      source, env, logs, "test", commands)
+    verify_tree(source, files, "source-mutated")
     events, native = collect_native(raw, source, entry, metadata)
     row["native"].update(status="passed", roots=record(native), events=events)
     for backend, result in row["products"].items():
         collect_product(result, cli, source, files, native, metadata, events, env,
                         rust_env, tools, directory / backend)
-    require(source_inventory(source) == (files, digest), "source-mutated",
-            "a qualification command changed the copied Go sources")
+    verify_tree(source, files, "source-mutated")
 
 
 def report_counts(rows):
@@ -661,6 +712,7 @@ def main():
                                         "full_suite": False, "roots": []} for mode in PROFILES},
                 }
             collect_row(row, cli, entry, env, rust_env, tools, out / name, go)
+        recheck_inputs(out, rows)
         tools.verify()
     except (OSError, ValueError, KeyError, TypeError, RuntimeError) as exc:
         report["error"] = failure(exc)

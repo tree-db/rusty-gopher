@@ -32,6 +32,45 @@ class NegativeChecks(unittest.TestCase):
 
 
 class BuildEvidence(NegativeChecks):
+    def test_changes_between_profiles_and_rows(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            out = Path(tmp).resolve()
+            directory = out / "first"
+            generated = directory / "legacy"
+            source = directory / "source"
+            source.mkdir(parents=True)
+            (source / "a.go").write_text("package a")
+            copies = ["crate", "debug-crate", "release-crate"]
+            for name in copies:
+                crate = generated / name
+                crate.mkdir(parents=True)
+                (crate / "lib.rs").write_text("fn main() {}")
+            product = {"status": "passed", "baseline_match": True, "input_copies": copies,
+                       "generated_files": m["source_inventory"](generated / "crate")[0],
+                       "profiles": {mode: {"full_suite": True, "executed": True}
+                                    for mode in m["PROFILES"]}}
+            row = {"native": {"status": "passed"},
+                   "source": {"files": m["source_inventory"](source)[0]},
+                   "products": {"legacy": product, "typed-ir": {"baseline_match": True}}}
+            rows = {"first": row}
+            m["recheck_inputs"](out, rows)
+            self.assertTrue(product["baseline_match"])
+            (generated / "debug-crate/lib.rs").write_text("fn main() { panic!() }")
+            self.failure("generated-mutated", m["check_generated"], generated, product)
+            m["recheck_inputs"](out, rows)
+            self.assertEqual(product["error"]["kind"], "generated-mutated")
+            self.assertFalse(product["baseline_match"])
+            self.assertTrue(row["products"]["typed-ir"]["baseline_match"])
+            for stage in product["profiles"].values():
+                self.assertTrue(stage["executed"])
+                self.assertFalse(stage["full_suite"])
+            (source / "a.go").unlink()
+            m["recheck_inputs"](out, rows)
+            self.assertEqual(row["error"]["kind"], "source-mutated")
+            self.assertFalse(row["products"]["typed-ir"]["baseline_match"])
+            source.rmdir()
+            self.failure("source-mutated", m["verify_tree"], source, {}, "source-mutated")
+
     def test_source_change_revokes_all_suite_credit(self):
         product = {"backend": "legacy", "status": "passed", "baseline_match": True, "emitted": True,
                    "profiles": {mode: {"status": "passed", "full_suite": True, "built": True,
