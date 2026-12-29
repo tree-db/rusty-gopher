@@ -25,7 +25,7 @@ func TestTypedIRPlainPanicValueSprintfBothLayouts(t *testing.T){
  }{
   t.Run(test.name,func(t *testing.T){
    typedIRReadableNamingCurrentCLIParity(t,typedIRReadableNamingParityFixture{
-    layout:"readable",source:map[string]string{"go.mod":"module "+module+"\n\ngo 1.23\n","main.go":test.source},
+    layout:"readable",canonicalStockFmt:true,source:map[string]string{"go.mod":"module "+module+"\n\ngo 1.23\n","main.go":test.source},
     aliases:map[string]string{module:"plain_panic_value_sprintf"},packages:map[string]string{"main.go":module},
     expectedStderr:test.stderr,expectedExit:test.status,
     verifySources:func(t *testing.T,readFile func(string,string)[]byte,plain,readable string){
@@ -144,7 +144,7 @@ func TestTypedIRUntouchedOfficialGenericSprintfPanicCommands(t *testing.T){
   t.Run(row.name,func(t *testing.T){
    module:="example.invalid/official-typeparam-"+row.name
    typedIRReadableNamingCurrentCLIParity(t,typedIRReadableNamingParityFixture{
-    layout:"readable",
+    layout:"readable",canonicalStockFmt:true,
     sourceLoader:func(t *testing.T)map[string]string{
      t.Helper()
      raw:=typedIRReadablePinnedOfficialSource(t,row.path,row.blob)

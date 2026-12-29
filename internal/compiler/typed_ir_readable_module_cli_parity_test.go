@@ -50,6 +50,7 @@ type typedIRReadableNamingParityFixture struct{
  packages map[string]string
  expectedStderr string
  expectedExit int // ordinary success (zero default) or canonical fatal (2)
+ canonicalStockFmt bool // fresh command with independently authenticated stock iter startup
  expectedSourceRefusal *typedIRReadableNamingSourceRefusal // exact source-only regression, never native/Rust
  retainedNative *typedIRReadableRetainedNativeObservation
  verifySources func(*testing.T,func(string,string)[]byte,string,string)
@@ -229,6 +230,7 @@ func sequence(yield func(int)bool){
 func typedIRReadableNamingCurrentCLIParity(t *testing.T,fixture typedIRReadableNamingParityFixture){
  t.Helper()
  if fixture.expectedExit!=0&&fixture.expectedExit!=2{t.Fatal("different ordinary runtime exit contract")}
+ if fixture.canonicalStockFmt&&(fixture.retainedNative!=nil||fixture.expectedSourceRefusal!=nil){t.Fatal("different fresh stock formatter qualification contract")}
  if refusal:=fixture.expectedSourceRefusal;refusal!=nil{
   if fixture.expectedExit!=0||fixture.expectedStderr!=""||fixture.retainedNative!=nil||fixture.verifySources!=nil||refusal.Code==""||refusal.Detail==""||!refusal.exactLocation(){
    t.Fatal("different exact source-only refusal contract")
@@ -506,7 +508,7 @@ func typedIRReadableNamingCurrentCLIParity(t *testing.T,fixture typedIRReadableN
     t.Fatal("different actual canonical emitted channel runtime")
    }
   }
-  if retained:=fixture.retainedNative;retained!=nil&&retained.canonicalStockFmt{
+  if fixture.canonicalStockFmt||(fixture.retainedNative!=nil&&fixture.retainedNative.canonicalStockFmt){
    // This exact stock formatter command adds the independently
    // selected iter private startup and no-work receipts, never
    // arbitrary generated extras. Compare canonical checked asset
@@ -626,6 +628,7 @@ func typedIRReadableNamingCurrentCLIParity(t *testing.T,fixture typedIRReadableN
    t.Fatal("different actual executable target, dependency or build script")
   }
   required:=[]string{"src/main.rs"}
+  if fixture.canonicalStockFmt{required=append(required,"src/go_iter_startup.rs")}
   for _,row:=range manifest.Files{required=append(required,row.Rust)}
   required=append(required,wrappers...)
   for _,profile:=range []string{"debug","release"}{
