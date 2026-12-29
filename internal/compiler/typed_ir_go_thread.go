@@ -149,7 +149,30 @@ func typedIRGoWorkerGraphWithSharedScalarArrays(p *IRProgram,root *IRFunction,va
 }
 
 func typedIRGoWorkerGraphWithWaitGroup(p *IRProgram,root *IRFunction,valueReceiver,closureRoot bool,bindings *typedIRInstanceBindings,shared *typedIRSharedPointerPlan,complexChannel bool,frozen *typedIRFrozenArrayPlan,scalarArrays *typedIRSharedScalarArrayPlan,waitGroup *typedIRWaitGroupProvider,schedulers ...*typedIRRuntimeTargetProvider)error{
-    if waitGroup!=nil&&(waitGroup.transaction.program!=p||!waitGroup.workers[root]||valueReceiver||closureRoot||shared!=nil||frozen!=nil||scalarArrays!=nil||complexChannel){return fmt.Errorf("different checked global WaitGroup worker ownership")}
+    var atomics *preparedTypedIRStock
+    if waitGroup!=nil&&waitGroup.transaction!=nil&&waitGroup.transaction.atomics!=nil&&waitGroup.transaction.atomics.int32Plan!=nil{atomics=waitGroup.transaction}
+    return typedIRGoWorkerGraphWithAtomicInt32(p,root,valueReceiver,closureRoot,bindings,shared,complexChannel,frozen,scalarArrays,waitGroup,atomics,schedulers...)
+}
+
+// Direct int32 atomic ownership is already a complete ordinary checked
+// source/physical plan. It does not require a WaitGroup to authenticate
+// a global AtomicI32 location, or a private sampled scalar field.
+// Only the exact finalized stock transaction may supply that plan.
+func typedIRGoWorkerGraphWithAtomicInt32(p *IRProgram,root *IRFunction,valueReceiver,closureRoot bool,bindings *typedIRInstanceBindings,shared *typedIRSharedPointerPlan,complexChannel bool,frozen *typedIRFrozenArrayPlan,scalarArrays *typedIRSharedScalarArrayPlan,waitGroup *typedIRWaitGroupProvider,atomicStock *preparedTypedIRStock,schedulers ...*typedIRRuntimeTargetProvider)error{
+    if waitGroup!=nil&&(waitGroup.transaction==nil||waitGroup.transaction.program!=p||!waitGroup.workers[root]||root==nil||(root.Receiver!=0)!=valueReceiver||closureRoot||shared!=nil||frozen!=nil||scalarArrays!=nil||complexChannel){return fmt.Errorf("different checked global WaitGroup worker ownership")}
+    var atomic32 *typedIRAtomicInt32Plan
+    if atomicStock!=nil{
+        if !atomicStock.matches(p,atomicStock.owner)||atomicStock.bindings!=bindings||atomicStock.atomics==nil||
+            atomicStock.atomics.program!=p||atomicStock.atomics.profile!=p.StockProfile||atomicStock.atomics.bindings!=bindings||atomicStock.atomics.int32Plan==nil||
+            root==nil||closureRoot||shared!=nil||frozen!=nil||scalarArrays!=nil||complexChannel||
+            waitGroup!=nil&&waitGroup.transaction!=atomicStock{return fmt.Errorf("different checked direct int32 atomic worker ownership")}
+        atomic32=atomicStock.atomics.int32Plan
+        if atomic32.program!=p||atomic32.bindings!=bindings||atomic32.stock==nil||atomic32.stock.Path()!="sync/atomic"||!atomic32.stock.Complete()||atomic32.stock!=atomicStock.atomics.stock||
+            bindings==nil||bindings.Program!=p||bindings.Graph==nil{return fmt.Errorf("different checked direct int32 atomic worker plan")}
+    }
+    if waitGroup!=nil&&waitGroup.transaction.atomics!=nil&&waitGroup.transaction.atomics.int32Plan!=atomic32{
+        return fmt.Errorf("different combined WaitGroup and int32 atomic worker ownership")
+    }
     if scalarArrays!=nil&&(scalarArrays.program!=p||scalarArrays.worker!=root||shared!=nil||frozen!=nil||complexChannel||valueReceiver||closureRoot){return fmt.Errorf("different checked shared scalar array worker")}
     if frozen!=nil&&(frozen.program!=p||!frozen.worker(root)||valueReceiver||closureRoot||shared!=nil){return fmt.Errorf("different actual frozen-array worker authority")}
     if complexChannel&&(shared!=nil||valueReceiver||closureRoot){return fmt.Errorf("different or unsupported direct complex-channel worker authority")}
@@ -158,6 +181,7 @@ func typedIRGoWorkerGraphWithWaitGroup(p *IRProgram,root *IRFunction,valueReceiv
     if len(schedulers)>1{return fmt.Errorf("multiple runtime scheduler authorities")}
     var scheduler *typedIRRuntimeTargetProvider
     if len(schedulers)==1{scheduler=schedulers[0]}
+    if atomic32!=nil&&scheduler!=nil{return fmt.Errorf("different direct int32 atomic worker scheduler ownership")}
     if scalarArrays!=nil{
         if scalarArrays.dynamic==nil&&scheduler!=nil{return fmt.Errorf("conflicting shared scalar array scheduler ownership")}
         if scalarArrays.dynamic!=nil&&(scalarArrays.dynamic.program!=p||scalarArrays.dynamic.scheduler!=scheduler){return fmt.Errorf("different checked dynamic shared array scheduler ownership")}
@@ -211,7 +235,7 @@ func typedIRGoWorkerGraphWithWaitGroup(p *IRProgram,root *IRFunction,valueReceiv
                     if frozen!=nil{
                         if !frozen.root(fn,id){return fmt.Errorf("go worker accesses an unproved frozen source global")};return nil
                     }
-                    if scalarArrays.workerRoot(fn,id)||waitGroup.workerRoot(fn,id){return nil}
+                    if scalarArrays.workerRoot(fn,id)||waitGroup.workerRoot(fn,id)||atomic32.workerRoot(fn,id){return nil}
                     if _,shared:=typedIRProveSharedChannelGlobal(p,id);!shared||complexChannel{return fmt.Errorf("go worker accesses shared source global storage")}
                 }
                 return nil
@@ -225,6 +249,17 @@ func typedIRGoWorkerGraphWithWaitGroup(p *IRProgram,root *IRFunction,valueReceiv
                 for index,i:=range block.Instrs{
                     if err:=checkSymbol(i.Symbol);err!=nil{return err}
                     if waitGroup.ownsInstruction(fn,block.ID,index,i){continue}
+                    if atomic32!=nil{
+                        site:=typedIRRecoverSite{owner:fn,block:block.ID,index:index}
+                        receipt,known:=atomic32.calls[site]
+                        if !known{receipt,known=atomic32.addresses[site]}
+                        if known{
+                            if !atomic32.ownsInstruction(fn,block.ID,index,i)||!atomic32.currentPlaces(irRustEmitter{p:p,fn:fn},receipt){
+                                return fmt.Errorf("different actual checked direct int32 atomic worker site")
+                            }
+                            continue
+                        }
+                    }
                     switch i.Op{
                     case IRConst,IRDeclare,IRZero,IRLoad,IRStore,IRUnary,IRBinary,IRConvert,IRTuple,IRExtract,
                         IRAddress,IRSliceView,IRAppend,IRCopy,IRLen,IRCap,IRMake,IRNew,
@@ -348,7 +383,12 @@ func(e irRustEmitter) memoryGoThread(i IRInstr)(string,bool,error){
     // separately certified shared worker. Only the exclusive direct
     // complex-channel profile authorizes complex transport.
     complexChannel:=e.complexScalars&&e.sharedPointers==nil
-    if !typedIRGoArgumentsSendWithProfiles(p,e.fn,i,e.sharedPointers,complexChannel){return "",true,fmt.Errorf("go invocation argument is not a Send-compatible generated value")}
+    waitGroup:=e.waitGroupOwner()
+    if !typedIRGoArgumentsSendWithProfiles(p,e.fn,i,e.sharedPointers,complexChannel){
+        if e.sharedPointers!=nil||complexChannel||!typedIRLocalWaitGroupSpawnSend(p,e.fn,e.block,e.instructionIndex,i,waitGroup){
+            return "",true,fmt.Errorf("go invocation argument is not a Send-compatible generated value")
+        }
+    }
     for _,v:=range i.Inputs{
         id,ok:=e.memoryValueType(v)
         if !ok{return "",true,fmt.Errorf("go invocation missing actual argument representation")}
@@ -359,9 +399,10 @@ func(e irRustEmitter) memoryGoThread(i IRInstr)(string,bool,error){
             if !e.sharedScalarArrays.dynamic.matchesSpawn(e,i){return "",true,fmt.Errorf("different checked dynamic shared array spawn")}
         }else if e.fn!=e.sharedScalarArrays.entry||!reflect.DeepEqual(e.sharedScalarArrays.spawn,i){return "",true,fmt.Errorf("different shared scalar array spawn")}
     }
-    waitGroup:=e.waitGroupOwner()
     if waitGroup!=nil&&!waitGroup.spawn(e,i){return "",true,fmt.Errorf("different exact checked WaitGroup launch")}
-    if err:=typedIRGoWorkerGraphWithWaitGroup(p,target,valueReceiver,closureRoot,bindings,e.sharedPointers,complexChannel,e.frozenArrays,e.sharedScalarArrays,waitGroup,e.concurrencyRuntimeLeaf());err!=nil{return "",true,err}
+    var atomicStock *preparedTypedIRStock
+    if e.atomicInt32Owner()!=nil{atomicStock=e.interfaces.stock}
+    if err:=typedIRGoWorkerGraphWithAtomicInt32(p,target,valueReceiver,closureRoot,bindings,e.sharedPointers,complexChannel,e.frozenArrays,e.sharedScalarArrays,waitGroup,atomicStock,e.concurrencyRuntimeLeaf());err!=nil{return "",true,err}
     snapshotPlan:=e.frozenArrays
     if e.sharedPointers!=nil&&e.sharedPointers.workerGlobals!=nil{
         if snapshotPlan!=nil{return "",true,fmt.Errorf("conflicting frozen global ownership")}

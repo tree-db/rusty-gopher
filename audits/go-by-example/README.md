@@ -57,6 +57,25 @@ workloads were not executed. Compare a replay's admission and native
 JSONL files against the checked-in results.jsonl; compiler and source
 provenance are in provenance.json. Timing is not part of this audit.
 
+The replay runner automatically selects the checkout-owned approved Cargo
+graph helper. Dependency-free Rust projects still use the same direct
+Rust compiler route without a Cargo cache. For a generated project using
+the already approved locked SHA256 dependency graph, explicitly supply a
+freshly verified offline cache. Prepare that one pinned cache separately
+from replay, with the pinned toolchain and the exact repository checkout:
+
+    scratch=$(mktemp -d)
+    python3 -IB tooling/ci/approved_cargo_graphs.py "$PWD" "$scratch/approved-cargo"
+    RG_GBE_APPROVED_CARGO_CACHE="$scratch/approved-cargo" \
+      python3 -I audits/go-by-example/replay.py \
+      /path/to/gobyexample /path/to/go2rust "$scratch/out"
+
+The separate cache preparation can acquire only the approved pinned
+registry graph. Replay itself never downloads dependencies; it verifies
+the explicitly supplied cache and invokes Cargo offline and locked when
+that graph is admitted. Unknown graphs or missing/invalid caches remain
+explicit native-build failures, not raw Rust compiler fallbacks.
+
 ## Batch replay for reviewed pure commands
 
 Use the same local upstream commit and one already-built, qualified compiler.

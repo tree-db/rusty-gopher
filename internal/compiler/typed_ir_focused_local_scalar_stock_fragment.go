@@ -45,7 +45,26 @@ func(c *typedIRFocusedLocalScalarStock) instruction(e irRustEmitter,i IRInstr)(s
     key:=typedIRFocusedScalarStockSite{e.block,e.instructionIndex}
     known,endian:=c.physical.endian[key]
     if !endian{known,_=c.physical.lexical[key]}
+    if indexed,ok:=c.physical.indexes[key];ok{
+        if endian||known.Op!=IRInvalid||c.rendered[key]||i.Op!=IRLoad||
+            !reflect.DeepEqual(i,indexed)||!reflect.DeepEqual(e.fn.Blocks[key.block].Instrs[key.index],indexed){return fail("different exact checked counted index read")}
+        raw,handled,err:=e.memoryInstruction(i)
+        if err!=nil{return "",true,err}
+        if !handled||raw==""{return fail("ordinary memory instruction did not render checked read")}
+        c.rendered[key]=true;return raw,true,nil
+    }
+    if view,ok:=c.physical.views[key];ok{
+        if endian||known.Op!=IRInvalid||c.rendered[key]||i.Op!=IRSliceView||
+            !reflect.DeepEqual(i,view)||!reflect.DeepEqual(e.fn.Blocks[key.block].Instrs[key.index],view){return fail("different exact checked affine view")}
+        // The proof only authenticates its original safe source
+        // bounds. The actual rendering is the ordinary slice view.
+        raw,handled,err:=e.memoryInstruction(i)
+        if err!=nil{return "",true,err}
+        if !handled||raw==""{return fail("ordinary slice view did not render checked site")}
+        c.rendered[key]=true;return raw,true,nil
+    }
     if !endian&&known.Op==IRInvalid{
+        if i.Op==IRSliceView{return fail("unproved affine byte view")}
         if i.Op==IRMethodRef{return fail("unproved sampled method")}
         if i.Op==IRLoad{for _,id:=range i.Places{
             if id==0||int(id)>=len(e.fn.Places){return fail("different actual load place")}
@@ -146,7 +165,7 @@ func typedIREmitFocusedLocalScalarStockFragment(l *typedIRLoader,p *IRProgram,b 
     typeCount:=len(p.Types);raw,e:=emitter.function(f);if e!=nil{return nil,e}
     symbol:=emitter.unqualified(f.Symbol)
     if len(raw)==0||len(raw)>128<<10||len(typesRust.String())>16<<10||len(p.Types)!=typeCount||
-        len(capability.rendered)!=len(exact.endian)+len(exact.lexical)||!strings.HasPrefix(raw,"pub fn "+symbol+"("){return fail("different complete emitted scalar stock body")}
+        len(capability.rendered)!=len(exact.endian)+len(exact.lexical)+len(exact.views)+len(exact.indexes)||!strings.HasPrefix(raw,"pub fn "+symbol+"("){return fail("different complete emitted scalar stock body")}
     // The selector source and actual SDK hashes are rechecked after
     // emission. No ordinary startup or import grant is retained.
     again,specAgain,e:=typedIRFocusedEndianAppendInventory(profile);if e!=nil{return nil,e}

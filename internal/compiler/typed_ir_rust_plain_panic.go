@@ -223,6 +223,64 @@ func typedIRPlainPanicSchedulerLeaf(p *IRProgram,q *typedIRInterfacePlanner,sour
     return active&&worker
 }
 
+// The checked private global WaitGroup batch and direct int32 atomic
+// plan execute no imported Go callback: their exact direct native
+// operations, startup closure, and source/physical sites are already
+// independently owned. Rejoin those actual receipts without granting
+// any other sync/atomic operation, or any Go unwind/defer authority.
+func typedIRPlainPanicWaitGroupAtomicLeaves(p *IRProgram,q *typedIRInterfacePlanner,source *types.Package)(*types.Package,*types.Package,bool){
+    fail:=func()(*types.Package,*types.Package,bool){return nil,nil,false}
+    if p==nil||q==nil||source==nil||q.stock==nil||!q.stock.matches(p,q)||!typedIRChannelOrdinaryOwnership(p){return fail()}
+    s:=q.stock
+    group,atomics:=s.waitGroup,s.atomics
+    if group==nil||group.transaction!=s||atomics==nil||atomics.program!=p||atomics.profile!=p.StockProfile||
+        atomics.bindings!=s.bindings||atomics.int32Plan==nil{return fail()}
+    plan:=atomics.int32Plan
+    if plan.program!=p||plan.bindings!=s.bindings||plan.stock!=atomics.stock||len(plan.calls)==0{return fail()}
+    syncOwner,atomicOwner:=group.stock,atomics.stock
+    if syncOwner==nil||atomicOwner==nil||syncOwner.Path()!="sync"||syncOwner.Name()!="sync"||!syncOwner.Complete()||
+        atomicOwner.Path()!="sync/atomic"||atomicOwner.Name()!="atomic"||!atomicOwner.Complete()||
+        !group.owns(source,syncOwner)||!atomics.ownsStandardImport(source,atomicOwner)||
+        !q.ownsStandardImport(source,syncOwner)||!q.ownsStandardImport(source,atomicOwner){return fail()}
+    actual,e:=q.actualStockPackage("sync")
+    if e!=nil||actual!=syncOwner{return fail()}
+    actual,e=q.actualStockPackage("sync/atomic")
+    if e!=nil||actual!=atomicOwner{return fail()}
+    syncImports,atomicImports:=0,0
+    for _,dep:=range source.Imports(){
+        switch dep{case syncOwner:syncImports++;case atomicOwner:atomicImports++;default:return fail()}
+    }
+    if syncImports!=1||atomicImports!=1||group.revalidate(s)!=nil||atomics.revalidateInt32Plan()!=nil||atomics.recheckSource()!=nil{return fail()}
+    // No other entered source or native callable can borrow these
+    // leaves. In particular a copied defer/recover edge is not covered
+    // by the existing ordinary no-active-defer extension.
+    if len(p.Packages)!=2||p.Packages[1].Source==nil||p.Packages[1].Source.Type!=source{return fail()}
+    groupMethods,atomicCalls:=0,0
+    for _,f:=range p.Functions{
+        if f==nil||f.RangeDeferOwner!=0||f.ManualAdapter!=0||f.localResource!=nil{return fail()}
+        for _,b:=range f.Blocks[1:]{for j,op:=range b.Instrs{
+            if op.Op==IRDefer{return fail()}
+            if op.Symbol==0{continue}
+            if int(op.Symbol)>=len(p.Symbols){return fail()}
+            obj:=p.Symbols[op.Symbol].Object
+            if obj==types.Universe.Lookup("recover"){return fail()}
+            if obj==nil{continue}
+            switch obj.Pkg(){
+            case syncOwner:
+                site,ok:=group.sites[typedIRRecoverSite{owner:f,block:b.ID,index:j}]
+                if !ok||op.Op!=IRMethodRef||(site.kind!="Add"&&site.kind!="Done"&&site.kind!="Wait")||
+                    !typedIRRecoverExactInstruction(p,typedIRRecoverSite{owner:f,block:b.ID,index:j},op)||s.checkExternalInstance(op)!=nil{return fail()}
+                groupMethods++
+            case atomicOwner:
+                if plan.name(obj)==""||op.Op!=IRCall||!plan.ownsInstruction(f,b.ID,j,op)||s.checkExternalInstance(op)!=nil{return fail()}
+                atomicCalls++
+            }
+        }}
+    }
+    if groupMethods<3||groupMethods*3!=len(group.sites)||atomicCalls!=len(plan.calls){return fail()}
+    return syncOwner,atomicOwner,true
+}
+
 func typedIRPlainStringPanicScope(p *IRProgram, q *typedIRInterfacePlanner, panicOwners ...*IRFunction) error {
     return typedIRPlainStringPanicScopeWithTransaction(p,q,nil,panicOwners...)
 }
@@ -256,6 +314,7 @@ func typedIRPlainStringPanicScopeWithTransaction(p *IRProgram,q *typedIRInterfac
 		owners[owner.Source.Type] = true
 	}
 	for _, owner := range p.Packages[1:] {
+        waitGroupOwner,atomicOwner,waitGroupAtomic:=typedIRPlainPanicWaitGroupAtomicLeaves(p,q,owner.Source.Type)
 		for _, imported := range owner.Source.Type.Imports() {
 			if imported == nil {
 				return fmt.Errorf("builtin panic requires the complete checked source package graph")
@@ -264,6 +323,10 @@ func typedIRPlainStringPanicScopeWithTransaction(p *IRProgram,q *typedIRInterfac
 				!typedIRPlainPanicFmtLeaf(p, q, owner.Source.Type, imported) &&
                 !typedIRPlainPanicComplexFmtLeaf(p,q,owner.Source.Type,imported) &&
                 !typedIRPlainPanicSchedulerLeaf(p,q,owner.Source.Type,imported) &&
+                !typedIRPlainPanicSimpleSprintfLeaf(p,q,owner.Source.Type,imported) &&
+                !typedIRPlainPanicCaseStringLeaf(p,q,owner.Source.Type,imported) &&
+                !typedIRPlainPanicNaNLeaf(p,q,owner.Source.Type,imported) &&
+                !(waitGroupAtomic&&(imported==waitGroupOwner||imported==atomicOwner)) &&
                 !typedIRPlainPanicContextFmtImport(p,q,transaction,owner.Source.Type,imported) {
 				return fmt.Errorf("builtin panic with opaque imported package %s requires the unwind owner", imported.Path())
 			}

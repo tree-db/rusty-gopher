@@ -424,6 +424,7 @@ func(s *preparedTypedIRStock) appendAssets(p *IRProgram,q *typedIRInterfacePlann
     if err:=q.nativeReturned.revalidate(s);err!=nil{return err}
     if s.runtimeTarget==nil{return fmt.Errorf("missing actual runtime target constant receipt")}
     if err:=s.runtimeTarget.revalidate(p,s.profile);err!=nil{return err}
+    if err:=s.atomics.revalidateInt32Plan();err!=nil{return err}
     if err:=s.waitGroup.revalidate(s);err!=nil{return err}
     if s.errorWrapping==nil{return fmt.Errorf("missing actual error wrapping receipt")}
     if err:=s.errorWrapping.revalidate(s);err!=nil{return err}
@@ -503,6 +504,10 @@ func(s *preparedTypedIRStock) appendAssets(p *IRProgram,q *typedIRInterfacePlann
     }
     if s.stringIndex!=nil{
         if err:=s.stringIndex.revalidate();err!=nil{return err}
+        if s.stringIndex.equalFold!=nil||s.stringIndex.toLower!=nil{
+            body,err:=s.stringIndex.caseAsset();if err!=nil{return err}
+            if err:=add("go_native_string_case",body);err!=nil{return err}
+        }
     }
     if s.varints!=nil&&len(s.varints.owners)!=0{
         current,err:=authenticateTypedIRVarintSource(s.profile)

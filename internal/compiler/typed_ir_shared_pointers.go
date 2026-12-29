@@ -97,7 +97,12 @@ func prepareTypedIRSharedPointers(p *IRProgram, q *typedIRInterfacePlanner) (*ty
             for j:=range block.Instrs {
                 i:=&block.Instrs[j]
                 if i.Op!=IRGo&&i.Op!=IRGoClosure { continue }
-                for _,v:=range i.Inputs {
+                for n,v:=range i.Inputs {
+                    // Only the complete finalized local WaitGroup
+                    // receipt owns this exact sampled Arc launch input.
+                    // Every other pointer still activates the ordinary
+                    // shared-pointer proof with its opaque-import fence.
+                    if q!=nil&&q.stock!=nil&&q.stock.matches(p,q)&&q.stock.waitGroup.localSpawnInput(p,f,block.ID,j,n,*i){continue}
                     if v==0 || int(v)>=len(f.Values) { continue }
                     id:=f.Values[v].Type
                     if id==0||int(id)>=len(p.Types){continue}
