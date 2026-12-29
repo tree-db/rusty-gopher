@@ -169,7 +169,9 @@ Archived units use the ordinary original-test layout. With historical
 runtime defaults the compiler also checks the selected test launcher's
 effective defaults against the pinned Go table. In this profile tests can
 use the standard `*testing.T` handle and direct serial `Fatal`, `Error`,
-`Log`, `Fail` and `FailNow` calls with basic scalar arguments. The ordinary
+`Log`, `Fail` and `FailNow` calls with basic scalar arguments. Local helpers
+can forward an original handle directly to a concrete `*testing.T` parameter.
+Nil arguments and indirect calls through helper values are excluded. The ordinary
 historical source restrictions still apply, including to uncalled functions.
 Parallel tests, method values, panic and recovery stay outside the proof.
 Explicit manual adapters, alternate source profiles and

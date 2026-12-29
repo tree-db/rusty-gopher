@@ -38,16 +38,42 @@ func (s *typedIROrdinaryArchivedSource) checkHistoricalUnit(p *IRProgram) error 
 		// directly to the same concrete parameter of a local function.
 		// A local interface owns its methods even when dispatch targets T.
 		handles := map[*ast.Ident]bool{}
+		parameters := map[*types.Var]bool{}
+		discarded := map[*ast.FuncLit]bool{}
+		// The launcher supplies the only external handles. Check every
+		// incoming call, including calls to roots, and reject helper values
+		// that could introduce unchecked calls through another signature.
+		useParameter := func(expr ast.Expr) bool {
+			id, _ := ast.Unparen(expr).(*ast.Ident)
+			param, _ := pkg.Info.Uses[id].(*types.Var)
+			if !parameters[param] {
+				return false
+			}
+			handles[id] = true
+			return true
+		}
 		escaped := false
 		for _, file := range pkg.Files {
 			for node := range ast.Preorder(file) {
 				switch decl := node.(type) {
 				case *ast.FuncDecl:
-					if decl.Body != nil {
-						historicalTestingParameters(p, pkg.Info, decl.Type, handles)
+					if decl.Body != nil && decl.Recv == nil {
+						historicalTestingParameters(p, pkg.Info, decl.Type, handles, parameters)
+					}
+				case *ast.AssignStmt:
+					// A discarded literal has no call sites. Its body still
+					// needs the same ownership and capture checks.
+					if len(decl.Lhs) == 1 && len(decl.Rhs) == 1 {
+						id, _ := decl.Lhs[0].(*ast.Ident)
+						lit, _ := ast.Unparen(decl.Rhs[0]).(*ast.FuncLit)
+						if id != nil && id.Name == "_" && lit != nil {
+							discarded[lit] = true
+						}
 					}
 				case *ast.FuncLit:
-					historicalTestingParameters(p, pkg.Info, decl.Type, handles)
+					if discarded[decl] {
+						historicalTestingParameters(p, pkg.Info, decl.Type, handles, parameters)
+					}
 					if capturesHistoricalTestingHandle(p, pkg.Info, decl) {
 						escaped = true
 					}
@@ -57,11 +83,11 @@ func (s *typedIROrdinaryArchivedSource) checkHistoricalUnit(p *IRProgram) error 
 					continue
 				}
 				if sig := historicalTestingCallee(pkg, call.Fun); sig != nil {
-					for j, arg := range call.Args {
-						if j < sig.Params().Len() && testingActualHandle(p, sig.Params().At(j).Type()) {
-							if id, ok := ast.Unparen(arg).(*ast.Ident); ok {
-								handles[id] = true
-							}
+					allowed[genericCallee(call.Fun)] = true
+					for j := 0; j < sig.Params().Len(); j++ {
+						if testingActualHandle(p, sig.Params().At(j).Type()) &&
+							(j >= len(call.Args) || !useParameter(call.Args[j])) {
+							escaped = true
 						}
 					}
 				}
@@ -96,8 +122,8 @@ func (s *typedIROrdinaryArchivedSource) checkHistoricalUnit(p *IRProgram) error 
 						}
 					}
 					allowed[sel.Sel] = true
-					if recv, ok := ast.Unparen(sel.X).(*ast.Ident); ok {
-						handles[recv] = true
+					if !useParameter(sel.X) {
+						escaped = true
 					}
 				}
 			}
@@ -114,6 +140,14 @@ func (s *typedIROrdinaryArchivedSource) checkHistoricalUnit(p *IRProgram) error 
 				}
 				if obj.Pkg() == p.TestingPackage && obj != owner.Obj() {
 					return fmt.Errorf("historical unit runtime compatibility not proved for testing.%s", obj.Name())
+				}
+				if fn, ok := obj.(*types.Func); ok {
+					params := fn.Signature().Params()
+					for i := 0; i < params.Len(); i++ {
+						if testingActualHandle(p, params.At(i).Type()) {
+							escaped = true
+						}
+					}
 				}
 				if !handles[id] && (obj == owner.Obj() || testingActualHandle(p, obj.Type()) || testingActualValue(p, obj.Type())) {
 					escaped = true
@@ -171,11 +205,16 @@ func capturesHistoricalTestingHandle(p *IRProgram, info *types.Info, fn *ast.Fun
 	return captured
 }
 
-func historicalTestingParameters(p *IRProgram, info *types.Info, fn *ast.FuncType, allowed map[*ast.Ident]bool) {
+func historicalTestingParameters(p *IRProgram, info *types.Info, fn *ast.FuncType, allowed map[*ast.Ident]bool, parameters map[*types.Var]bool) {
 	for _, param := range fn.Params.List {
 		ptr, ok := ast.Unparen(param.Type).(*ast.StarExpr)
 		if !ok || !testingActualHandle(p, info.TypeOf(ptr)) {
 			continue
+		}
+		for _, name := range param.Names {
+			if v, ok := info.Defs[name].(*types.Var); ok {
+				parameters[v] = true
+			}
 		}
 		switch typ := ast.Unparen(ptr.X).(type) {
 		case *ast.SelectorExpr:

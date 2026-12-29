@@ -169,6 +169,7 @@ func TestTypedIRArchiveUnitHistoricalGenericRefusals(t *testing.T) {
 		{"instantiated_parameter", "unchecked(nil, t)", `func unchecked[A any](_ *testing.T, _ A) {}`},
 		{"explicit_instantiated_parameter", "unchecked[int](nil, 1, t)", `func unchecked[A, B any](_ *testing.T, _ A, _ B) {}`},
 		{"indexed_value", "values := singleton(note[int]); values[0](t, 1)", `func singleton[A any](x A) [1]A { return [1]A{x} }`},
+		{"explicit_nil_value", "f := note[int]; f(nil, 1)", ""},
 		{"captured_handle", "saved = func() { note[int](t, 1) }", `var saved func()`},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
@@ -214,6 +215,10 @@ func TestTypedIRArchiveUnitHistoricalRefusals(t *testing.T) {
 		{"escaped method", "report := t.Error; report(1)", "testing.Error"},
 		{"captured receiver", `saved = func() { t.Log("late") }`, "testing handle"},
 		{"captured argument", "saved = func() { note(t) }", "testing handle"},
+		{"nil handle", "note(nil)", "testing handle"},
+		{"nil indirect", "f := note; f(nil)", "testing handle"},
+		{"nil literal", "func(h *testing.T) { h.Fail() }(nil)", "testing handle"},
+		{"reassigned", "t = nil; note(t)", "testing handle"},
 		{"nested capture", "saved = func() { saved = func() { note(t) } }", "testing handle"},
 		{"nonbasic", "t.Error([]int{1})", "basic operands"},
 		{"mixed tuple", "t.Log((mixed()))", "basic operands"},
@@ -229,6 +234,8 @@ func TestTypedIRArchiveUnitHistoricalRefusals(t *testing.T) {
 			v.localMembers[0].body += "\nvar saved func()\nfunc note(t *testing.T) { t.Log(\"note\") }\n"
 			v.localMembers[0].body += "\nfunc dormant(t *testing.T) { " + tc.body + " }\n"
 			switch tc.name {
+			case "nil handle", "nil indirect", "nil literal", "reassigned":
+				v.localMembers[0].body = strings.Replace(v.localMembers[0].body, "if State", "dormant(t)\n\tif State", 1)
 			case "mixed tuple", "spread", "captured tuple receiver":
 				v.localMembers[0].body = strings.Replace(v.localMembers[0].body, "if State", "dormant(t)\n\tif State", 1)
 				v.localMembers[0].body += `
