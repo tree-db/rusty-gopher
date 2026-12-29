@@ -16,13 +16,13 @@ func(q *typedIRWaitGroupProvider) localRecordType(p *IRProgram,id IRTypeID)bool{
  return q!=nil&&q.local&&q.transaction!=nil&&q.transaction.program==p&&id!=0&&int(id)<len(p.Types)&&p.Types[id].Go!=nil&&types.Identical(p.Types[id].Go,q.record)
 }
 func(q *typedIRWaitGroupProvider) localSpawnInput(p *IRProgram,f *IRFunction,block IRBlockID,index,arg int,i IRInstr)bool{
- if q==nil||!q.local||q.transaction==nil||q.transaction.program!=p||f!=q.entry||i.Op!=IRGo||arg<0||arg>=len(i.Inputs){return false}
+ if q==nil||!q.local||q.transaction==nil||q.transaction.program!=p||f!=q.entry||(!q.literal&&i.Op!=IRGo||q.literal&&i.Op!=IRGoClosure)||arg<0||arg>=len(i.Inputs){return false}
  site:=typedIRRecoverSite{owner:f,block:block,index:index}
  n,ok:=q.localSpawnArgs[site];expected,exists:=q.spawns[site]
  if !ok||!exists||arg!=n||!reflect.DeepEqual(expected,i)||!typedIRRecoverExactInstruction(p,site,i){return false}
  id:=i.Inputs[arg]
  for at,row:=range q.sites{
-  if at.owner==f&&at.block==block&&at.index<index&&row.kind=="address"&&row.rootPlace.Symbol==q.root&&len(row.op.Results)==1&&row.op.Results[0]==id&&
+  if at.owner==f&&at.block==block&&at.index<index&&(!q.literal&&row.kind=="address"||q.literal&&row.kind=="capture")&&row.rootPlace.Symbol==q.root&&len(row.op.Results)==1&&row.op.Results[0]==id&&
       typedIRRecoverExactInstruction(p,at,row.op)&&row.rootPlace.ID!=0&&int(row.rootPlace.ID)<len(f.Places)&&
       reflect.DeepEqual(f.Places[row.rootPlace.ID],row.rootPlace){return true}
  }
@@ -34,7 +34,7 @@ func typedIRLocalWaitGroupSpawnSend(p *IRProgram,f *IRFunction,block IRBlockID,i
   if v==0||int(v)>=len(f.Values){return false}
   id:=f.Values[v].Type
   if id==0||int(id)>=len(p.Types){return false}
-  if typedIRThreadValue(p.Types[id].Go,map[types.Type]bool{}){continue}
+  if typedIRLiteralWaitGroupType(p.Types[id].Go)==nil&&typedIRThreadValue(p.Types[id].Go,map[types.Type]bool{}){continue}
   if !q.localSpawnInput(p,f,block,index,n,i){return false}
  }
  return true
@@ -56,6 +56,7 @@ func prepareTypedIRLocalWaitGroup(s *preparedTypedIRStock,stock *types.Package,t
   if root!=0{return bad()};root=sym.ID
  }
  if root==0{return nil,nil}
+ literalMode:=typedIRLiteralWaitGroupMode(p)
  shape,ok:=record.Underlying().(*types.Struct)
  if !ok||shape.NumFields()!=3||shape.Field(0).Name()!="noCopy"||shape.Field(1).Name()!="state"||shape.Field(2).Name()!="sema"||
   shape.Field(0).Pkg()!=stock||shape.Field(1).Pkg()!=stock||shape.Field(2).Pkg()!=stock||!types.Identical(shape.Field(2).Type(),types.Typ[types.Uint32]){return bad()}
@@ -65,7 +66,7 @@ func prepareTypedIRLocalWaitGroup(s *preparedTypedIRStock,stock *types.Package,t
  if !typedIRChannelOrdinaryOwnership(p)||p.archiveSource!=nil||p.Entry==0||len(p.Packages)!=2||len(p.TestRoots)!=0||p.TestingPackage!=nil||p.TestingType!=nil||
   p.IntBits!=64||b==nil||b.Program!=p||b.Graph==nil||!stock.Complete()||stock.Path()!="sync"||stock.Name()!="sync"||
   typeName.Pkg()!=stock||typeName.Parent()!=stock.Scope()||record.Obj()!=typeName||record.TypeParams().Len()!=0||
-  !typedIRWaitGroupFrame(p.Function(p.Entry))||len(p.Packages[1].InitFuncs)!=0{return bad()}
+  (!literalMode&&!typedIRWaitGroupFrame(p.Function(p.Entry))||literalMode&&!typedIRLiteralWaitGroupFrame(p.Function(p.Entry),true,root))||len(p.Packages[1].InitFuncs)!=0{return bad()}
  entry:=p.Function(p.Entry)
  if entry.Symbol!=p.Entry||int(p.Entry)>=len(p.Symbols)||entry.Instance==0||entry.Receiver!=0||len(entry.Results)!=0{return bad()}
  sym:=p.Symbols[root];source:=p.SourcePackage(sym.Package)
@@ -77,17 +78,28 @@ func prepareTypedIRLocalWaitGroup(s *preparedTypedIRStock,stock *types.Package,t
  if entryObject==nil||entryObject.Name()!="main"||entryObject.Pkg()!=source.Type||entryObject.Parent()!=source.Type.Scope()||
   source.Type.Scope().Lookup("main")!=entryObject||source.Info.Defs[entry.Decl.Name]!=entryObject{return bad()}
  q:=&typedIRWaitGroupProvider{transaction:s,stock:stock,source:source.Type,root:root,record:record,pointer:types.NewPointer(record),entry:entry,
-  local:true,localFormals:map[*IRFunction]IRSymbolID{},localSpawnArgs:map[typedIRRecoverSite]int{},localInit:map[typedIRRecoverSite]IRInstr{},
+  local:true,literal:literalMode,localFormals:map[*IRFunction]IRSymbolID{},localSpawnArgs:map[typedIRRecoverSite]int{},localInit:map[typedIRRecoverSite]IRInstr{},
   workers:map[*IRFunction]bool{},sites:map[typedIRRecoverSite]typedIRWaitGroupSite{},spawns:map[typedIRRecoverSite]IRInstr{}}
  // All checked source uses are independently enumerated. A zero
  // declaration must be the actual sole entry local ValueSpec.
  var decl *ast.ValueSpec
  frames:=map[*IRFunction]*typedIRSharedDynamicFrame{}
  byDecl:=map[*ast.FuncDecl]*IRFunction{}
+ byLiteral:=map[*ast.FuncLit]*IRFunction{}
  for _,f:=range p.Functions{
   if f==nil{return bad()}
-  if f.Decl==nil{continue}
-  if !typedIRWaitGroupFrame(f)||byDecl[f.Decl]!=nil{return bad()}
+  if f.Decl==nil{
+   if literalMode&&f.Closure!=0{
+    cl:=b.Graph.Closure(f.Closure)
+    if cl==nil||cl.Literal==nil||cl.Package!=source||cl.Literal.Body!=f.Body||byLiteral[cl.Literal]!=nil||!typedIRLiteralWaitGroupFrame(f,false,root){return bad()}
+    byLiteral[cl.Literal]=f;frames[f]=typedIRSharedDynamicFrameFor(f)
+   }
+   continue
+  }
+  if literalMode{
+   if f!=entry||!typedIRLiteralWaitGroupFrame(f,true,root)||!typedIRWorkerLocalCells(b,f){return bad()}
+  }else if !typedIRWaitGroupFrame(f){return bad()}
+  if byDecl[f.Decl]!=nil{return bad()}
   byDecl[f.Decl]=f;frames[f]=typedIRSharedDynamicFrameFor(f)
  }
  for _,stmt:=range entry.Body.List{
@@ -121,8 +133,18 @@ func prepareTypedIRLocalWaitGroup(s *preparedTypedIRStock,stock *types.Package,t
  ast.Inspect(entry.Body,func(n ast.Node)bool{
   if n==nil||!clean{return false}
   switch x:=n.(type){
-  case *ast.FuncLit:clean=false;return false
+  case *ast.FuncLit:
+   if literalMode&&byLiteral[x]!=nil&&q.workers[byLiteral[x]]{return true}
+   clean=false;return false
   case *ast.GoStmt:
+   if literalMode{
+    target,narg,ok:=typedIRLiteralWaitGroupLaunch(b,p,entry,source,x,root,obj)
+    lit,_:=ast.Unparen(x.Call.Fun).(*ast.FuncLit)
+    if !ok||lit==nil||byLiteral[lit]!=target||q.workers[target]||expected[p.SpanNode(x.Call)]!=nil{clean=false;return false}
+    q.workers[target]=true
+    expected[p.SpanNode(x.Call)]=x;launchArg[x]=narg;launchTarget[x]=target
+    return true
+   }
    c:=x.Call;id,ok:=ast.Unparen(c.Fun).(*ast.Ident)
    if !ok||c.Ellipsis.IsValid(){clean=false;return false}
    fn,_:=source.Info.Uses[id].(*types.Func)
@@ -156,11 +178,11 @@ func prepareTypedIRLocalWaitGroup(s *preparedTypedIRStock,stock *types.Package,t
   }
   return true
  })
- if !clean||len(expected)==0||len(expected)>64{return bad()}
+ if !clean||len(expected)==0||len(expected)>64||literalMode&&len(byLiteral)!=len(q.workers){return bad()}
  uses:=map[IRSpan]*typedIRWaitGroupUse{}
  imports:=0
  workerObjects:=map[types.Object]bool{}
- for worker:=range q.workers{workerObjects[p.Symbols[worker.Symbol].Object]=true}
+ for worker:=range q.workers{if !literalMode{workerObjects[p.Symbols[worker.Symbol].Object]=true}}
  // Every source occurrence of the root or its sole worker formal is
  // a direct immediate method or the already selected &root launch.
  for _,file:=range source.Files{
@@ -174,8 +196,9 @@ func prepareTypedIRLocalWaitGroup(s *preparedTypedIRStock,stock *types.Package,t
    if bound!=obj&&formalObjects[bound]==nil{continue}
    if bound==obj&&rootUses[id]{continue}
    owner:=byDecl[typedIRFrozenArraySourceOwner(parents,id)]
+   if literalMode{if lit,ok:=typedIRNearestOwner(parents,id).(*ast.FuncLit);ok{owner=byLiteral[lit]}}
    receiverType:=types.Type(record)
-   if bound==obj{if owner!=entry{return bad()}}else{
+   if bound==obj{if owner!=entry&&(!literalMode||!q.workers[owner]){return bad()}}else{
     if owner!=formalObjects[bound]{return bad()};receiverType=q.pointer
    }
    sel,ok:=parents[id].(*ast.SelectorExpr);if !ok||sel.X!=id{return bad()}
@@ -236,11 +259,24 @@ func prepareTypedIRLocalWaitGroup(s *preparedTypedIRStock,stock *types.Package,t
   }
   for _,pl:=range f.Places[1:]{if pl.Parent!=0{placeUses[pl.Parent]++};if pl.Base!=0{valueUses[pl.Base]++};if pl.Index!=0{valueUses[pl.Index]++}}
   for _,block:=range f.Blocks[1:]{for j,op:=range block.Instrs{
-   if op.Symbol==p.Entry||op.Instance==entry.Instance{return bad()}
+   if op.Symbol==p.Entry||op.Instance==entry.Instance&&(!literalMode||op.Op!=IRGoClosure){return bad()}
    if op.Symbol!=0&&int(op.Symbol)<len(p.Symbols)&&(q.localRecordType(p,p.Symbols[op.Symbol].Type)||q.pointerType(p,p.Symbols[op.Symbol].Type)){
     if f!=entry||op.Symbol!=root||op.Op!=IRDeclare||!reflect.DeepEqual(q.localInit[typedIRRecoverSite{owner:f,block:block.ID,index:j}],op){return bad()}
    }
-   if op.Op==IRGoClosure||op.Op==IRGoIndirect||op.Op==IRGoMethod||op.Op==IRDefer{return bad()}
+   if (!literalMode&&op.Op==IRGoClosure)||(literalMode&&op.Op==IRGo)||op.Op==IRGoIndirect||op.Op==IRGoMethod||op.Op==IRDefer{return bad()}
+   if literalMode&&op.Op==IRGoClosure{
+    stmt:=expected[op.Span]
+    if f!=entry||stmt==nil||launchTarget[stmt]!=p.Function(op.Symbol)||op.Instance!=entry.Instance{return bad()}
+    n:=launchArg[stmt]
+    site,row,ok:=q.literalSample(f,block.ID,j,n,op,stmt,ep,valueUses,placeUses)
+    if !ok{return bad()};if _,dup:=q.sites[site];dup{return bad()};q.sites[site]=row
+    point:=typedIRSharedDynamicPoint{block:block.ID,at:j}
+    if !typedIRWaitGroupOnce(ep,point){return bad()}
+    key:=typedIRRecoverSite{owner:f,block:block.ID,index:j}
+    q.spawns[key]=typedIRRecoverCopiedInstruction(op);q.localSpawnArgs[key]=n
+    if !typedIRLocalWaitGroupSpawnSend(p,f,block.ID,j,op,q){return bad()}
+    launches++;launchPoints=append(launchPoints,point);delete(expected,op.Span)
+   }
    if op.Op==IRGo{
     stmt:=expected[op.Span]
     if f!=entry||stmt==nil||launchTarget[stmt]!=p.Function(op.Symbol)||verifyTypedIRGoInstruction(p,f,op)!=nil{return bad()}
@@ -277,7 +313,7 @@ func prepareTypedIRLocalWaitGroup(s *preparedTypedIRStock,stock *types.Package,t
     case "Done":if !q.workers[f]||done[f]||!typedIRWaitGroupOnce(frames[f],typedIRSharedDynamicPoint{block:block.ID,at:call}){return bad()};done[f]=true
     }
    }
-   if op.Symbol!=0&&q.workers[p.Function(op.Symbol)]&&op.Op!=IRGo{return bad()}
+   if op.Symbol!=0&&q.workers[p.Function(op.Symbol)]&&op.Op!=IRGo&&(!literalMode||op.Op!=IRGoClosure){return bad()}
   }}
   // Complete related symbol, place and value census. The sole unused
   // identifier placeholder comes from the actual zero declaration.
@@ -288,26 +324,26 @@ func prepareTypedIRLocalWaitGroup(s *preparedTypedIRStock,stock *types.Package,t
     if unusedPlace!=0{return bad()};unusedPlace=pl.ID;continue
    }
    found:=false
-   for site,row:=range q.sites{if site.owner==f&&(row.kind=="address"||row.kind=="receiverLoad")&&len(row.op.Places)==1&&row.op.Places[0]==pl.ID{found=true}}
+   for site,row:=range q.sites{if site.owner==f&&(row.kind=="address"||row.kind=="receiverLoad"||literalMode&&row.kind=="capture")&&len(row.op.Places)==1&&row.op.Places[0]==pl.ID{found=true}}
    if !found{return bad()}
   }
   for _,v:=range f.Values[1:]{
    if !q.localRecordType(p,v.Type)&&!q.pointerType(p,v.Type){continue}
    if f==entry&&v.ID==initValue{continue}
    found:=false
-   for site,row:=range q.sites{if site.owner==f&&(row.kind=="address"||row.kind=="receiverLoad")&&len(row.op.Results)==1&&row.op.Results[0]==v.ID{found=true}}
+   for site,row:=range q.sites{if site.owner==f&&(row.kind=="address"||row.kind=="receiverLoad"||literalMode&&row.kind=="capture")&&len(row.op.Results)==1&&row.op.Results[0]==v.ID{found=true}}
    if !found{return bad()}
   }
   for group,ids:=range [][]IRSymbolID{f.Params,f.Locals,f.Results,[]IRSymbolID{f.Receiver},f.Captures,f.CapturedCells}{for _,id:=range ids{
    if id==0{continue}
    if int(id)>=len(p.Symbols){return bad()}
    if !q.localRecordType(p,p.Symbols[id].Type)&&!q.pointerType(p,p.Symbols[id].Type){continue}
-   if group==1&&f==entry&&id==root||group==0&&q.localFormals[f]==id{continue};return bad()
+   if group==1&&f==entry&&id==root||group==0&&q.localFormals[f]==id||literalMode&&id==root&&(group==5&&f==entry||group==4&&q.workers[f]){continue};return bad()
   }}
  }
  if launches==0||len(expected)!=0||unusedPlace==0||len(seenUses)!=len(uses)||len(done)!=len(q.workers)||count!=launches||
   !typedIRWaitGroupOnce(ep,add)||!typedIRWaitGroupOnce(ep,wait)||!ep.pointBefore(initialize,add)||!ep.pointBefore(add,wait){return bad()}
- for site,row:=range q.sites{if site.owner==entry&&row.kind=="address"&&!ep.pointBefore(initialize,typedIRSharedDynamicPoint{block:site.block,at:site.index}){return bad()}}
+ for site,row:=range q.sites{if site.owner==entry&&(row.kind=="address"||literalMode&&row.kind=="capture")&&!ep.pointBefore(initialize,typedIRSharedDynamicPoint{block:site.block,at:site.index}){return bad()}}
  for _,point:=range launchPoints{if !ep.pointBefore(add,point)||!ep.pointBefore(point,wait){return bad()}}
  if err:=typedIRWaitGroupSourceProfile(s.profile,source.Type.Path());err!=nil{return nil,err}
  return q,nil
