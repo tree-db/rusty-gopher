@@ -71,7 +71,13 @@ func (c *Compiler) checkExternalUnitInputs() error {
 			return fmt.Errorf("external unit input changed after capture: %s", filepath.ToSlash(rel))
 		}
 	}
-	return c.recheckExternalUnitSelection()
+	if err := c.recheckExternalUnitSelection(); err != nil {
+		return err
+	}
+	if c.externalStringsFolded {
+		return c.recheckExternalStrings()
+	}
+	return nil
 }
 
 // Recovery replaces a checked defer, including constant comparisons and

@@ -26,6 +26,11 @@ var heapSources = map[string]string{
 }
 
 func loadHeapProfile(root, mode string) (string, []byte, string, string) {
+	classes, receipt, flag, sdk, _ := loadHeapProfileSelection(root, mode)
+	return classes, receipt, flag, sdk
+}
+
+func loadHeapProfileSelection(root, mode string) (string, []byte, string, string, bool) {
 	command := exec.Command("go", "env", "-json", "GOVERSION", "GOOS", "GOARCH", "GOAMD64", "GOEXPERIMENT", "GOFLAGS", "GOROOT", "CGO_ENABLED")
 	command.Dir = root
 	raw, e := command.Output()
@@ -38,7 +43,7 @@ func loadHeapProfile(root, mode string) (string, []byte, string, string) {
 	}
 	classes,receipt,goFlag,goRoot,e:=verifiedHeapProfileFromEnvironment(mode,env)
 	if e!=nil{fail("append-profile",e.Error())}
-	return classes,receipt,goFlag,goRoot
+	return classes, receipt, goFlag, goRoot, env["CGO_ENABLED"] == "1"
 }
 
 // The ordinary loader and exact report-only fragment both join the same
