@@ -2,6 +2,7 @@ package compiler
 
 import (
 	"fmt"
+	"slices"
 	"strings"
 )
 
@@ -36,6 +37,15 @@ func(e irRustEmitter) writePackageInitializers(root *strings.Builder,captures ..
 		return nil
 	}
 	if len(captures)!=0{return fmt.Errorf("archive capture on ordinary startup")}
+	if e.p.Entry != 0 || len(e.p.TestRoots) != 0 {
+		order, err := e.p.ordinaryInitOrder()
+		if err != nil {
+			return err
+		}
+		if !slices.Equal(order, e.p.InitPackages) {
+			return fmt.Errorf("stale typed package initialization order")
+		}
+	}
 	for _,id:=range e.p.InitPackages{
 		if id==0||int(id)>=len(e.p.Packages)||e.p.Packages[id].ID!=id{
 			return fmt.Errorf("invalid typed initialization package")

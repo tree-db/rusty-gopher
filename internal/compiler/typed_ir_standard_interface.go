@@ -145,6 +145,12 @@ func (q *typedIRInterfacePlanner) standardInterfaceCall(id IRSymbolID)(*typedIRS
     if id==0||int(id)>=len(q.program.Symbols){return nil,nil}
     s:=q.program.Symbols[id]
     fn,_:=s.Object.(*types.Func)
+    return q.standardInterfaceDeclaration(fn)
+}
+
+// Check the same canonical declarations for executable calls and for
+// command-only dependencies of an original test binary.
+func (q *typedIRInterfacePlanner) standardInterfaceDeclaration(fn *types.Func)(*typedIRStdCallPlan,error){
     if fn==nil||fn.Pkg()==nil||fn.Pkg().Scope().Lookup(fn.Name())!=fn{return nil,nil}
     pkg:=fn.Pkg()
     if q.program.packageIDs[pkg]!=0||!q.program.StockPaths[pkg.Path()]{return nil,nil} // an actual translated package owns its original body
@@ -318,7 +324,7 @@ func (q *typedIRInterfacePlanner) ownsStandardImport(source,dep *types.Package)b
     if dep.Path()=="strings"&&q.stock!=nil&&q.stock.stringIndex!=nil{
         return q.standardUses[source][dep]&&q.stock.matches(q.program,q)&&q.stock.stringIndex.owns(source,dep)
     }
-    if !q.standardUses[source][dep]{return false}
+    if !q.standardUses[source][dep]{return q.ownsDormantCommandImport(source,dep)}
     if dep.Path()=="io"&&(q.stock==nil||!q.stock.matches(q.program,q)||!q.stock.ioStartup.owns(q.program,dep)){
         return false
     }
