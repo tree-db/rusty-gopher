@@ -78,3 +78,19 @@ Each pinned generated crate has one test or library target and no Cargo dependen
 The runner copies the selected compiler into the fresh evidence directory before hashing and executing it. It resolves one SDK executable before changing directories and uses only its bin directory for nested Go calls. The report records the resolved executable identities, modes and digests of the staged compiler, Go, Cargo and rustc. The runner rechecks these around builds and before accepting the report. An observed replacement invalidates all suite passes. This assumes trusted, stable SDK installations. Before each profile build, locked offline Cargo metadata must identify the generated crate as the root and sole member of its workspace. The runner carries forward absolute home and cache locations, Rust toolchain selection and the CPU limit. It pins the Go profile, including `GOFIPS140=off`, and checks the effective GOROOT and caches before running any suite. A changed source copy invalidates the entire row, including any previously observed suite passes. The raw observations remain available for diagnosis.
 
 For a baseline refresh, run the changed compiler into a fresh directory and review the new report and raw logs against the pinned originals. Update `tooling/ci/library_parity_baseline.json` in the same change, record the tested compiler source commit in `reviewed_compiler_source`, and rerun the check. Replace a refusal with `null` after both Rust profiles have passed the unchanged Go roots, and retain that requirement on later runs. For a reviewed change in refusal, record the observed normalized diagnostic and its evidence. Update source pins and the root inventory only with a deliberate reviewed change to the staged originals.
+
+## Original md2man command and suites
+
+Use Linux amd64, the full Go 1.26.3 SDK and Rust 1.93.1. The acquisition step needs GitHub and the Go module proxy. It verifies the original Git commit and tree, go.sum and the dependency archive before running with the proxy disabled. Give each invocation a fresh absolute evidence directory.
+
+```sh
+python3 -IB scripts/verify/test_original_md2man_suites.py
+python3 -IB scripts/verify/verify-typed-ir-original-md2man.py "$tmp/go2rust" "$tmp/command"
+python3 -IB scripts/verify/verify-typed-ir-original-md2man.py "$tmp/go2rust" "$tmp/required" --require-suites
+```
+
+The first verifier invocation measures the original command. Its exit can be zero after an explicit translation refusal. Inspect `result.json` for `stage`, `translation_refusal` and `application_parity`. Only an actual match of the original stdin and file jobs in both profiles grants command parity.
+
+The second invocation also collects the original suites, even when the command refuses translation. It requires both suites to pass for exit zero. It leaves the command verdict separate. In `result.json`, `suites` matches `suites/result.json` with schema `rg-original-md2man-suites/v1`. The report binds compiler and tool identities, input digests, package selection, native events and per-backend steps. Inspect `rows.renderer` and `rows.blackfriday` and the corresponding raw logs below `suites/`. The testless main package is recorded without a passing root. Neither the ordinary backend control nor the staged library report can satisfy this gate.
+
+The unchanged renderer has 17 roots and 88 children. Blackfriday has 65 roots and no children. Its raw log retains the 64 pause and continuation pairs. The comparison checks each pair, each terminal result and discovery order, allowing worker completion order to vary. This measures outcomes only and makes no claim about parallel scheduling equivalence. Changed declarations or children, skipped outcomes and unsupported runnable Examples fail the gate. Typed acceptance requires physical source ownership, matching executed root and child receipts and distinct debug and release Cargo runs with Go absent from PATH.

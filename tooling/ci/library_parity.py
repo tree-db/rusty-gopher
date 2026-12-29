@@ -396,8 +396,10 @@ def read_manifest(crate, files, metadata, backend):
                     ("go", "rust", "sha256", "role", "package")),
                 "invalid-evidence", "invalid source counterpart fields")
         go_file, rust_file = row["go"], crate / row["rust"]
+        production = metadata.get("production_packages")
+        owner = (production.get(go_file) if production is not None else metadata["package"])
         require(row["role"] == "test" or
-                (row["role"] == "production" and package_owner(row["package"], metadata["package"]) == metadata["package"]),
+                (row["role"] == "production" and package_owner(row["package"], metadata["package"]) == owner),
                 "invalid-source-map", f"invalid role or package for {go_file}")
         require(go_file not in mapped and rust_file not in rust_paths and go_file in files and
                 go_file.endswith(".go") and row["rust"] == prefix + go_file[:-3] + ".rs" and
@@ -638,7 +640,7 @@ def qualify_product(cli, source, files, native, metadata, events, env, rust_env,
     variant = ["--backend", "typed-ir", "--tests", "unit"] if backend == "typed-ir" else ["--tests", "include"]
     result["stage"] = "translate"
     with checkpoint(directory.parent, rows, result):
-        step, _, stderr = run([cli, "translate", "--source", source, "--package", ".",
+        step, _, stderr = run([cli, "translate", "--source", source, "--package", metadata.get("pattern", "."),
                                "--postprocess", "none", *variant, "--out", crate],
                               source, env, directory, "translate", histories)
     if refusal := translation_refusal(step, stderr, crate, source, backend):
@@ -647,7 +649,7 @@ def qualify_product(cli, source, files, native, metadata, events, env, rust_env,
     result["stage"] = "emission"
     result["generated_files"], result["generated_sha256"] = generated_inventory(crate)
     result["input_copies"] = ["crate"]
-    mapped = read_manifest(crate, files, metadata, backend)
+    mapped = read_manifest(crate, metadata.get("selected_files", files), metadata, backend)
     require((crate / "Cargo.lock").is_file() and not (crate / "Cargo.lock").is_symlink(),
             "invalid-output", "translation did not emit its physical Cargo lockfile")
     manifest = crate / "Cargo.toml"

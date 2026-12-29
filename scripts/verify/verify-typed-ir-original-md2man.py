@@ -6,11 +6,13 @@ refusal is a baseline observation, never a passing application. The original
 Go 1.12 module, dependency and source are not rewritten.
 """
 from __future__ import annotations
+from contextlib import ExitStack
 import hashlib
 import io
 import json
 import os
 from pathlib import Path
+from runpy import run_path
 import shutil
 import stat
 import subprocess
@@ -73,19 +75,20 @@ def read_regular(path, owner):
     return path.read_bytes()
 
 def main():
-    need(len(sys.argv) == 3, "usage: verify ... <compiler> <fresh-evidence>")
+    required = sys.argv[3:] == ["--require-suites"]
+    need(len(sys.argv) == 3 or required, "usage: verify ... <compiler> <fresh-evidence> [--require-suites]")
     compiler = Path(sys.argv[1]).resolve(strict=True)
     evidence = Path(sys.argv[2])
     need(evidence.is_absolute() and not evidence.exists(), "fresh absolute evidence path required")
     evidence.mkdir()
+    evidence = evidence.resolve(strict=True)
     need(sha(STDIN) == "5682eef26860a99bb0f2ea98a7c1d32b1dfdf1de71b9545f56cf3e5a70d96783" and
          sha(FILE) == "69d907f5ce2e4981654af87134d3651ee05d039bad1ee14cd9894fcb69dd6927",
          "different frozen CLI inputs")
     state = {"schema": "rg-original-md2man-baseline/v1", "upstream_commit": COMMIT,
-             "upstream_tree": TREE, "compiler_sha256": sha(compiler.read_bytes()),
+             "upstream_tree": TREE,
              "inputs": {"stdin_sha256": sha(STDIN), "file_sha256": sha(FILE)},
              "stage": "setup", "processes": {}}
-    save_json(evidence / "result.json", state)
     def stage(name):
         state["stage"] = name
         save_json(evidence / "result.json", state)
@@ -110,8 +113,14 @@ def main():
         if wanted is not None:
             need(p.returncode == wanted, f"{label} returned {p.returncode}, expected {wanted}")
         return p
-    with tempfile.TemporaryDirectory(prefix="rg-md2man-") as tmp:
+    with tempfile.TemporaryDirectory(prefix="rg-md2man-") as tmp, ExitStack() as checks:
         root = Path(tmp).resolve()
+        suites = run_path(str(Path(__file__).with_name("original_md2man_suites.py")))
+        lib = suites["LIB"]
+        cli = lib["stage_compiler"](compiler, root)
+        identity = {"compiler": lib["tool_identity"](cli)}
+        state["compiler_sha256"] = identity["compiler"]["sha256"]
+        save_json(evidence / "result.json", state)
         upstream, cache, home, empty = (root / n for n in ("upstream", "modcache", "home", "empty"))
         for p in (upstream, cache, home, empty):
             p.mkdir()
@@ -264,11 +273,41 @@ def main():
             return stdin.stdout, stdin.stderr, file.stdout, file.stderr, raw
         oracle = jobs("native", native)
         need(not oracle[1] and not oracle[2] and not oracle[3], "native normal jobs unexpectedly wrote diagnostics/stdout")
+        if required:
+            stage("original-suites")
+            state["suites"] = suites["qualify"](
+                cli, state["compiler_sha256"], evidence / "suites", upstream, file_rows,
+                dep_root, archive, cache, selected, go, parse_stream)
+            # Run before the temporary compiler and dependency tree disappear,
+            # including when the command times out or fails a parity assertion.
+            def finalize_suites(exc_type, error, traceback):
+                report = state["suites"]
+                try:
+                    suites["recheck"](report, evidence / "suites", dep_root, archive)
+                    save_json(evidence / "suites/result.json", report)
+                    save_json(evidence / "result.json", state)
+                except Exception as failure:
+                    if error is None:
+                        raise
+                    error.add_note(f"Suite revalidation failed: {failure}")
+
+            checks.push(finalize_suites)
+            save_json(evidence / "result.json", state)
+        def finish(measurement):
+            checks.close()
+            if required:
+                report = state["suites"]
+                print("ORIGINAL_SUITES", report["status"])
+            stage(measurement)
+            return int(required and state["suites"]["status"] != "passed")
+
         stage("actual-translation")
         crate = root / "rust-crate"
-        tr = run("translate", [compiler, "translate", "--backend", "typed-ir", "--source", upstream,
+        lib["verify_tools"](identity)
+        tr = run("translate", [cli, "translate", "--backend", "typed-ir", "--source", upstream,
                                "--package", ".", "--tests", "omit", "--postprocess", "none", "--out", crate],
                  root, go_env, limit=180)
+        lib["verify_tools"](identity)
         need(g("git-clean-after", "status", "--porcelain", "--untracked-files=all") == b"", "original source changed")
         if tr.returncode != 0:
             need(tr.returncode == 2 and not tr.stdout and not crate.exists(), "unexpected or non-atomic compiler failure")
@@ -277,9 +316,8 @@ def main():
                  "no explicit compiler diagnostic")
             state["translation_refusal"] = refusal
             state["application_parity"] = False
-            stage("measured-explicit-translation-refusal")
             print("MEASURED_TRANSLATION_REFUSAL", json.dumps(refusal, sort_keys=True))
-            return
+            return finish("measured-explicit-translation-refusal")
         need(crate.is_dir() and not tr.stderr, "unexpected successful translator output")
         source_manifest = read_regular(crate / "go2rust-manifest.json", crate)
         (evidence / "generated-manifest.json").write_bytes(source_manifest)
@@ -335,6 +373,7 @@ def main():
         native.unlink()
         upstream.rename(root / "detached-source")
         cache.rename(root / "detached-cache")
+        dep_root = root / "detached-cache" / dep_root.relative_to(cache)
         rustbin = Path(run("rustc-path", [rustup, "which", "rustc"], root, go_env, 0).stdout.decode().strip()).parent
         tools, cargo_home = root / "rust-tools", root / "cargo-home"
         tools.mkdir()
@@ -357,8 +396,7 @@ def main():
             rust = run(profile + "-cargo", args, crate, rust_env, limit=180)
             if rust.returncode != 0:
                 state["application_parity"] = False
-                stage("measured-rust-compile-failure")
-                return
+                return finish("measured-rust-compile-failure")
             msgs = [json.loads(line) for line in rust.stdout.splitlines()]
             exes = [Path(m["executable"]) for m in msgs if m.get("reason") == "compiler-artifact" and m.get("executable")]
             need(len(exes) == 1 and exes[0].parent == target / profile, "unexpected actual Rust executable")
@@ -376,8 +414,8 @@ def main():
                 actual_leaves.append(p.relative_to(crate).as_posix() if p.is_absolute() else n)
             need(sorted(actual_leaves) == rust_leaves, "different linked original counterpart inventory")
         state["application_parity"] = True
-        stage("measured-native-rust-parity")
         print("MEASURED_NATIVE_RUST_PARITY")
+        return finish("measured-native-rust-parity")
 
 if __name__ == "__main__":
-    main()
+    sys.exit(main())
