@@ -39,7 +39,7 @@ func TestTypedIRUntouchedOfficialTypeparamAbsDiff2CurrentSourceRefusal(t *testin
   aliases:map[string]string{module:"official_typeparam_absdiff2"},
   packages:map[string]string{"absdiff2.go":module},
   expectedSourceRefusal:&typedIRReadableNamingSourceRefusal{
-   Code:"typed-ir-unsupported",Detail:"typed-ir native fmt directive for dynamic complex128 is not yet implemented",
+   Code:"typed-ir-unsupported",Detail:"typed complex values require the checked ordinary finite-storage and scalar-map ownership profile",
   },
  })
 }
