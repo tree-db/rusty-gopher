@@ -34,6 +34,7 @@ func TestWord(t *testing.T) {
 		selected, admitted bool
 	}{
 		{"checked", source, "amd64", true, true},
+		{"separate-alias", source, "amd64", true, true},
 		{"explicit-field", selector("type wrapper struct{ Word uint }", "operand.Word"), "amd64", true, true},
 		{"embedded-field", selector("type word struct{ Word uint }; type wrapper struct{ word }", "operand.Word"), "amd64", true, true},
 		{"embedded-pointer-field", selector("type word struct{ Word uint }; type wrapper struct{ *word }", "operand.Word"), "amd64", true, false},
@@ -53,6 +54,15 @@ func TestWord(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			fs := token.NewFileSet()
 			const path = "sample_test.go"
+			const aliasPath = "alias_test.go"
+			const alias = "type machineWord = uint"
+			const aliasSource = "package sample_test\n" + alias
+			split := tc.name == "separate-alias"
+			if split {
+				tc.source = strings.Replace(tc.source, alias, "", 1)
+				tc.source = strings.Replace(tc.source, "var operand machineWord", "var operand uint", 1)
+				tc.source = strings.Replace(tc.source, "((operand))", "(machineWord(operand))", 1)
+			}
 			file, err := parser.ParseFile(fs, path, tc.source, parser.SkipObjectResolution)
 			if err != nil {
 				t.Fatal(err)
@@ -65,20 +75,40 @@ func TestWord(t *testing.T) {
 				Selections: map[*ast.SelectorExpr]*types.Selection{},
 			}
 			cfg := types.Config{Importer: importer.Default(), Sizes: types.SizesFor("gc", tc.arch)}
-			pkg, err := cfg.Check("sample_test", fs, []*ast.File{file}, info)
+			files := []*ast.File{file}
+			inputs := map[string][]byte{path: []byte(tc.source)}
+			if split {
+				decl, err := parser.ParseFile(fs, aliasPath, aliasSource, parser.SkipObjectResolution)
+				if err != nil {
+					t.Fatal(err)
+				}
+				files = append(files, decl)
+				inputs[aliasPath] = []byte(aliasSource)
+			}
+			pkg, err := cfg.Check("sample_test", fs, files, info)
 			if err != nil {
 				t.Fatal(err)
 			}
 			owner := &Package{Type: types.NewPackage("sample", "sample")}
-			p := &Package{Type: pkg, Info: info, Files: []*ast.File{file}, externalOwner: owner}
-			c := &Compiler{fs: fs, stockArithmetic: &stockArithmeticPlan{pkg: owner}, externalUnitSizeofInputs: map[string][]byte{path: []byte(tc.source)}}
+			p := &Package{Type: pkg, Info: info, Files: files, externalOwner: owner}
+			c := &Compiler{fs: fs, stockArithmetic: &stockArithmeticPlan{pkg: owner}, externalUnitSizeofInputs: inputs}
 			originalUses := c.externalUnitSizeofUses(p)
+			c.externalUnitSizeofInputs["unused_test.go"] = []byte("package sample_test")
 			if !tc.selected {
 				end := len(file.Decls) - 1
 				dropTestRootFacts(info, file.Decls[end])
 				file.Decls = file.Decls[:end]
 			}
 			c.planExternalUnitSizeof(p, originalUses)
+			if split && (len(p.externalUnitSizeofAliases) != 1 || string(c.externalUnitSizeofInputs[aliasPath]) != aliasSource) {
+				t.Fatal("separate alias declaration lost its checked bytes")
+			}
+			if _, kept := c.externalUnitSizeofInputs["unused_test.go"]; kept {
+				t.Fatal("unrelated file retained as a layout proof")
+			}
+			if _, kept := c.externalUnitSizeofInputs[path]; kept != tc.admitted {
+				t.Fatalf("layout proof retained %t, want %t", kept, tc.admitted)
+			}
 			if got := len(p.externalUnitSizeofImports) == 1; got != tc.admitted {
 				t.Fatalf("admitted %t, want %t", got, tc.admitted)
 			}
