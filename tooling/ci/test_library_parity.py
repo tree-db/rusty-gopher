@@ -94,6 +94,47 @@ class BuildEvidence(NegativeChecks):
                                  b"selected\n")
                 self.assertEqual(m["successful"]([cli], cwd, env, cwd, "nested", {}),
                                  b"original\nselected\n")
+            m["bind_go_path"](env, go)
+            self.assertEqual(env["PATH"], str(sdk))
+            sdk_go = sdk / "go"
+            pinned = {"go": m["tool_identity"](sdk_go)}
+            sdk_go.chmod(0o600)
+            self.failure("tool-mutated", m["verify_tools"], pinned)
+            self.failure("child-failed", m["successful"], [cli], fixture, env, fixture, "missing", {})
+
+    def test_executable_replacement(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp).resolve()
+            tool = root / "rustc"
+            tool.write_bytes(b"pinned")
+            tool.chmod(0o700)
+            link = root / "link"
+            link.symlink_to(tool)
+            pinned = {"rustc": m["tool_identity"](link)}
+            m["verify_tools"](pinned)
+            replacement = root / "next"
+            replacement.write_bytes(b"pinned")
+            replacement.chmod(0o700)
+            replacement.replace(tool)
+            self.failure("tool-mutated", m["verify_tools"], pinned)
+            pinned = {"rustc": m["tool_identity"](link)}
+            tool.write_bytes(b"drift!")
+            self.failure("tool-mutated", m["verify_tools"], pinned)
+
+    def test_crate_owns_its_workspace(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            crate = Path(tmp).resolve() / "crate"
+            crate.mkdir()
+            manifest = crate / "Cargo.toml"
+            manifest.touch()
+            metadata = {"workspace_root": str(crate), "workspace_members": ["local"],
+                        "packages": [{"id": "local", "manifest_path": str(manifest)}]}
+            m["check_workspace"](crate, metadata)
+            for change in ({"workspace_root": str(crate.parent)},
+                           {"workspace_members": ["local", "other"]},
+                           {"packages": [{"id": "local", "manifest_path": str(crate.parent / "Cargo.toml")}]},
+                           {"workspace_members": ["other"]}):
+                self.failure("cargo-workspace", m["check_workspace"], crate, {**metadata, **change})
 
     def test_effective_profile_mismatch(self):
         with tempfile.TemporaryDirectory() as tmp:
@@ -132,6 +173,10 @@ class BuildEvidence(NegativeChecks):
     def test_verified_sysroot_tools(self):
         with tempfile.TemporaryDirectory() as tmp:
             out = Path(tmp).resolve()
+            (out / "bin").mkdir()
+            for name in ("rustc", "cargo"):
+                tool = out / "bin" / name
+                tool.touch(mode=0o700)
             calls = []
 
             def probe(cmd, cwd, env, *_):
@@ -143,10 +188,13 @@ class BuildEvidence(NegativeChecks):
                 return (Path(cmd[0]).name + " 1.93.1 (test)").encode()
 
             with mock.patch.dict(m["native_tools"].__globals__, successful=probe):
-                rust = m["native_tools"](out, {"PATH": "", "TMPDIR": tmp}, {}, "/sdk/bin/go")
+                tools = {}
+                rust = m["native_tools"](out, {"PATH": "", "TMPDIR": tmp}, {}, "/sdk/bin/go", tools)
+            m["verify_tools"](tools)
+            self.assertEqual(set(tools), {"rustc", "cargo"})
             self.assertEqual(len(calls), 4)
             for (cmd, env), name in zip(calls[-2:], ("cargo", "rustc")):
-                self.assertEqual(cmd, [str(out / "rust-tools" / name), "--version"])
+                self.assertEqual(cmd, [str(out / "bin" / name), "--version"])
                 self.assertEqual(env, rust)
 
     def test_cleanup_failure_revokes_success(self):
