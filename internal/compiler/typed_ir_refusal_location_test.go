@@ -432,16 +432,27 @@ func main() {
 
 func TestTypedIRRefusalLocationTupleOrdinal(t *testing.T) {
 	typedIRErrorsJoinRequireOrdinaryProfile(t, false)
-	p := readableStraightActualSource(t, `package main
+	checkRefusalTupleOrdinal(t, "main", "pair()", `package main
 import "fmt"
 func pair() (int, int) { return 3, 4 }
 func main() { fmt.Println(pair()) }
 `)
+	checkRefusalTupleOrdinal(t, "show", "pair[T]()", `package main
+import "fmt"
+func pair[T any]() (T, T) { var v T; return v, v }
+func show[T any]() { fmt.Println(pair[T]()) }
+func main() { show[int]() }
+`)
+}
+
+func checkRefusalTupleOrdinal(t *testing.T, name, expected, source string) {
+	t.Helper()
+	p := readableStraightActualSource(t, source)
 	q, _, err := typedIRErrorsJoinPrepareOrdinary(p)
 	if err != nil {
 		t.Fatal(err)
 	}
-	f := readableStraightActualFunction(t, p, "main")
+	f := readableStraightActualFunction(t, p, name)
 	d, err := q.nativeFmtDomainCensus(f)
 	if err != nil {
 		t.Fatal(err)
@@ -458,7 +469,7 @@ func main() { fmt.Println(pair()) }
 			refusal := fmt.Errorf("unlocated second value")
 			located, ok := d.locateOperandRefusal(i, args, 1, refusal).(*irRustError)
 			if !ok || located.span == i.Span || located.span.File != i.Span.File ||
-				string(p.Files[located.span.File].Source[located.span.Start:located.span.End]) != "pair()" {
+				string(p.Files[located.span.File].Source[located.span.Start:located.span.End]) != expected {
 				t.Fatal("lost inner call span")
 			}
 			if d.locateOperandRefusal(i, []IRValueID{args[1], args[0]}, 1, refusal) != refusal {

@@ -421,6 +421,7 @@ func (d *typedIRFmtDomain) locateOperandRefusal(i IRInstr, args []IRValueID, ind
 	}
 	var operand IRSpan
 	var tuple *types.Tuple
+	var producer *ast.CallExpr
 	var ordinal int
 	ast.Inspect(file.AST, func(node ast.Node) bool {
 		expr, ok := node.(*ast.CallExpr)
@@ -441,6 +442,7 @@ func (d *typedIRFmtDomain) locateOperandRefusal(i IRInstr, args []IRValueID, ind
 			}
 			tuple, _ = owner.Info.TypeOf(inner).(*types.Tuple)
 			if tuple != nil && tuple.Len() == fixed+len(args) {
+				producer = inner
 				operand = p.Span(file.ID, inner)
 			}
 		}
@@ -460,9 +462,24 @@ func (d *typedIRFmtDomain) locateOperandRefusal(i IRInstr, args []IRValueID, ind
 			// implicit outer adaptations to the exact inner result slot.
 			if op.Op == IRCall || op.Op == IRCallInterface {
 				id := d.fn.Values[v].Type
+				slot := tuple.At(ordinal).Type()
+				if b := d.q.familyBindings; b != nil && d.fn.Instance != 0 {
+					if b.Program != p || b.Graph == nil {
+						return err
+					}
+					source, caller := typedIRMethodSiteSourceOwner(b, d.fn, producer)
+					if source != owner || caller == nil || caller.ID != d.fn.Instance {
+						return err
+					}
+					actual, e := b.Graph.ActualType(caller.ID, slot)
+					if e != nil || actual == nil {
+						return err
+					}
+					slot = actual
+				}
 				if span == operand && op.Span == operand && len(op.Results) == tuple.Len() &&
 					op.Results[ordinal] == v && id != 0 && int(id) < len(p.Types) &&
-					types.Identical(p.Types[id].Go, tuple.At(ordinal).Type()) {
+					types.Identical(p.Types[id].Go, slot) {
 					return irUnsupported(operand, "%s", err)
 				}
 				return err
