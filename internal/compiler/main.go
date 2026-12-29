@@ -190,6 +190,9 @@ type Compiler struct {
 	stockSync, stockAtomic bool
 	plainStringRecover *plainStringRecoverPlan
 	externalRuntimeStringPanic bool
+	externalUnitCandidates map[string][]byte
+	externalUnitDecls map[types.Object]ast.Node
+	externalUnitInputs map[string][]byte
 	usesStringSplitSeq bool
 	stringSplitSeqSites map[*ast.RangeStmt]*ast.CallExpr
 	boundedChannelCode map[*ast.FuncDecl]string
@@ -1857,6 +1860,9 @@ func load(src, appendProfile, selector, namedEntry, tests string, stockStdlib bo
 	if primary != nil && primary.Name != "main" && len(primary.GoFiles) > 0 && standard == nil && entry == nil {
 		c.selectedLibrary = primary
 	}
+	if tests == unitExamplesMode {
+		c.captureExternalUnitInputs(primary)
+	}
 	external := c.addExternalTests(primary, variants, ordinary, listed, standard != nil)
 	if c.markerSource != nil && (c.markerSource.owned == nil || external == nil) {
 		fail("closed-marker-map-source", "expected one authentic ordinary dependency and external Example package")
@@ -1945,6 +1951,9 @@ func (c *Compiler) parseGoFile(path string) (*ast.File, error) {
 		if raw, ok := c.stockArithmetic.packageSource[path]; ok {
 			return parser.ParseFile(c.fs, path, raw, parser.ParseComments|parser.SkipObjectResolution)
 		}
+	}
+	if raw, ok := c.externalUnitCandidates[path]; ok {
+		return parser.ParseFile(c.fs, path, raw, parser.ParseComments|parser.SkipObjectResolution)
 	}
 	if c.requiresStrictOriginalInput(path) {
 		raw, err := c.captureParsedOriginalSource(path)
@@ -8258,6 +8267,9 @@ func (c *Compiler) emit() {
 			if !captured && c.stockArithmetic != nil {
 				raw, captured = c.stockArithmetic.packageSource[abs]
 			}
+			if !captured {
+				raw, captured = c.externalUnitInputs[abs]
+			}
 			if !captured && c.markerSource != nil {
 				raw, captured = c.markerSource.logical[abs]
 			}
@@ -8881,6 +8893,9 @@ func (c *Compiler) publish(out, mode string) error {
 	if err := c.checkParsedOriginalSources(); err != nil {
 		return err
 	}
+	if err := c.checkExternalUnitInputs(); err != nil {
+		return err
+	}
 	if q := c.recursiveIntExample; q != nil {
 		owner := q.impl
 		if q.outer != nil {
@@ -8911,6 +8926,9 @@ func (c *Compiler) publish(out, mode string) error {
 	}
 	if err := c.carryPinnedOrdinaryZyedidiaNotice(); err != nil {
 		return err
+	}
+	if len(c.externalUnitInputs) != 0 {
+		return c.publishFilesChecked(out, mode, c.checkExternalUnitInputs)
 	}
 	return c.publishFiles(out,mode)
 }

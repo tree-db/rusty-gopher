@@ -70,7 +70,7 @@ func TestCompute(t *testing.T) {
 				// CLI. Here isolate the AST and object-identity checks.
 				p.rebuiltRuntimeTesting = map[string]rebuiltTestExport{"runtime": {id: "fixture"}}
 			}
-			c := &Compiler{fs: fs, stockArithmetic: &stockArithmeticPlan{pkg: owner}}
+			c := &Compiler{fs: fs, externalUnitCandidates: map[string][]byte{"sample_test.go": []byte(tc.source)}, stockArithmetic: &stockArithmeticPlan{pkg: owner}}
 			c.planExternalRuntimeErrors(p)
 			if (len(p.runtimeErrorImports) == 1 && len(p.runtimeErrorRoots) == 1) != tc.admitted {
 				t.Fatalf("admitted imports %d and roots %d; expected admission %t",
@@ -113,6 +113,7 @@ func TestRecovery(t *testing.T) {
 			owner := &Package{Type: types.NewPackage("sample", "sample")}
 			p := &Package{Type: pkg, Info: info, Files: []*ast.File{file}, externalOwner: owner, rebuiltRuntimeTesting: map[string]rebuiltTestExport{"runtime": {id: "fixture"}}}
 			c := &Compiler{fs: fs, root: root, stockArithmetic: &stockArithmeticPlan{pkg: owner}, files: map[string][]byte{"Cargo.toml": []byte("[workspace]\n")}}
+			c.externalUnitCandidates = map[string][]byte{name: []byte(source)}
 			c.planExternalRuntimeErrors(p)
 			if len(p.runtimeErrorRoots) != 1 {
 				t.Fatal("no checked recovery plan")
