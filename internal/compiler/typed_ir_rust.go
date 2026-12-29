@@ -975,7 +975,7 @@ func emitTypedIRWithInitializedLibrary(p *IRProgram,interfaces *typedIRInterface
 	if p.Compiler.typedIRReadableLocals && (diagnostics!=nil||library!=nil||len(maps)!=0||!readableEntry||p.archiveSource!=nil||
 		p.manualPlan!=nil||p.manualOrdinaryResources!=nil||p.ownedV7!=nil||p.externalPlan!=nil||p.dependencyCapsuleInput!=nil||
 		p.selectedSourceDispositions!=nil||p.privateBoundedValueAppend!=nil||p.privateBoundedValueAppendPhases!=nil||p.boundedSpreadAppend!=nil||p.Compiler.heapClasses!=""){
-		return fmt.Errorf("readable-locals requires an ordinary command or combined original unit graph")
+		return fmt.Errorf("readable-locals cannot own a manual, archived, library, separate test, append or diagnostic emission")
 	}
 	if p.readableModulePlan!=nil{return fmt.Errorf("unexpected active readable module emission")}
 	var readableModules *typedIRReadableModuleEmission
@@ -983,7 +983,7 @@ func emitTypedIRWithInitializedLibrary(p *IRProgram,interfaces *typedIRInterface
 		if diagnostics!=nil||library!=nil||len(maps)!=0||!readableEntry||p.archiveSource!=nil||
 			p.manualPlan!=nil||p.manualOrdinaryResources!=nil||p.ownedV7!=nil||p.externalPlan!=nil||p.dependencyCapsuleInput!=nil||
 			p.selectedSourceDispositions!=nil||p.privateBoundedValueAppend!=nil||p.privateBoundedValueAppendPhases!=nil||p.boundedSpreadAppend!=nil||p.Compiler.heapClasses!=""{
-			return fmt.Errorf("readable-modules requires an ordinary command or combined original unit graph")
+			return fmt.Errorf("readable-modules cannot own a manual, archived, library, separate test, append or diagnostic emission")
 		}
 		if interfaces==nil||interfaces.familyBindings==nil{return fmt.Errorf("missing actual bound readable module instance graph")}
 		var err error
