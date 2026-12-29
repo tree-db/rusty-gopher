@@ -311,10 +311,11 @@ func (c *Compiler) checkedByteViewDecoder(p *Package, call *ast.CallExpr) utf8Ru
 	}
 	// A selected stock suite can call the translated decoder directly
 	// through a dot import or from the same package. Bind the checked
-	// function from the exact stock parser input in either case.
+	// function from the sole, exact stock parser input so another file
+	// cannot change the declarations available in the decoder body.
 	const pkg = "unicode/utf8"
 	stock := c.pkgs[pkg]
-	if stock == nil || !stock.Standard || !stock.Goroot ||
+	if stock == nil || !stock.Standard || !stock.Goroot || len(stock.Files) != 1 ||
 		(p != stock && p.externalOwner != stock) || call.Ellipsis.IsValid() {
 		return 0
 	}
