@@ -110,7 +110,7 @@ func main(){
   if err:=os.WriteFile(filepath.Join(fixture,name),[]byte(data),0600);err!=nil{t.Fatal(err)}
  }
  generated:=filepath.Join(root,"generated")
- want:=Reject{Code:"typed-ir-unsupported",Detail:"typed-ir native fmt implicit callback (example.test/ordinary-fmt-float-map-nested-callback.Tag).String may need the unimplemented Go fmt recovery boundary"}
+ want:=Reject{Code:"typed-ir-unsupported",Path:"main.go",Line:6,Column:20,Detail:"typed-ir native fmt implicit callback (example.test/ordinary-fmt-float-map-nested-callback.Tag).String may need the unimplemented Go fmt recovery boundary"}
  var got any
  func(){
   defer func(){got=recover()}()

@@ -1,6 +1,6 @@
 {
   "schema": "rusty-gopher-library-parity-baseline/v1",
-  "reviewed_compiler_source": "64e2dc9e967bdc2f823d505ff5c5d68a50d30781",
+  "reviewed_compiler_source": "0733cb936e42cf073ee25eff41d58595f4c77ee8",
   "rows": {
     "go-varint": {
       "path": "upstream/go-varint",
@@ -23,7 +23,7 @@
         "typed-ir": {
           "stage": "translate",
           "code": "typed-ir-unsupported",
-          "source_path": null,
+          "source_path": "varint_test.go",
           "reason": "native bytes comparison does not own stock named storage type"
         }
       }
@@ -43,7 +43,7 @@
         "typed-ir": {
           "stage": "translate",
           "code": "typed-ir-unsupported",
-          "source_path": null,
+          "source_path": "wordwrap.go",
           "reason": "native bytes comparison does not own stock named storage type"
         }
       }
@@ -70,7 +70,7 @@
         "typed-ir": {
           "stage": "translate",
           "code": "typed-ir-unsupported",
-          "source_path": null,
+          "source_path": "circbuf_test.go",
           "reason": "typed fmt possibly nil local argument is not yet proved"
         }
       }

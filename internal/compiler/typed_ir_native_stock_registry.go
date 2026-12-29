@@ -208,7 +208,7 @@ func prepareTypedIRStockWithStringIndexDiscovery(q *typedIRInterfacePlanner,b *t
     if directBytes{
         bytesProfile,err=authenticateTypedIRBytesSource(profile);if err!=nil{return nil,err}
     }
-    s.bytesProvider,err=prepareTypedIRBytesProvider(p,bytesProfile);if err!=nil{return nil,err}
+    s.bytesProvider,err=prepareTypedIRBytesProviderWithBindings(p,bytesProfile,b);if err!=nil{return nil,err}
     // The two actual binary varint free functions have their own
     // direct-site proof. Endian methods retain their existing owner.
     s.varints,err=prepareTypedIRVarintProvider(p,profile);if err!=nil{return nil,err}
