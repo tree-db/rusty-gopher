@@ -79,7 +79,7 @@ func authenticateTypedIRStringSource(p *IRProgram,actual *types.Package,cut,spli
         p.packageIDs[actual]!=0||!p.StockPaths["strings"]||p.IntBits!=64||
         p.GoSizes.Sizeof(types.Typ[types.Int])!=8||p.GoSizes.Sizeof(types.Typ[types.Uint8])!=1{return bad("different actual ordinary stock owner or integer width")}
     profile:=p.StockProfile
-    unit:=(index||repeat!=nil)&&!cut&&!splitN&&!equalFold&&!toLower&&typedIRStringUnitProfile(p)
+    unit:=(index||repeat!=nil||toLower)&&!cut&&!splitN&&!equalFold&&typedIRStringUnitProfile(p)
     if (!typedIRMathPureOrdinaryCommand(p,profile)&&!unit)||profile.GoVersion!="go1.26.3"||profile.GoOS!="linux"||profile.GoArch!="amd64"||
         profile.GoAMD64!="v1"||profile.GoFlags!=""||profile.GoExperiment!=""||os.Getenv("GOCOMPILEDEBUG")!=""||os.Getenv("GOEXPERIMENT")!=""{
         return bad("different actual selected ordinary stock profile")

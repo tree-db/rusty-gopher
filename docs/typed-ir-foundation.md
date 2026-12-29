@@ -398,7 +398,9 @@ at runtime, including NUL and invalid UTF-8.
 
 Ordinary commands and original unit tests can use `strings.Index` on
 runtime strings. It returns a byte offset, including for NUL and invalid
-UTF-8. Units can combine it with bounded repetition. Each operation
+UTF-8. Units can combine it with bounded repetition and
+`strings.ToLower`. Lowercasing uses the selected Go Unicode tables,
+including replacements for invalid UTF-8. Each operation
 requires its own selected source and checked call. The compiler rechecks
 the original test declarations, target and SDK before publishing.
 The unit path covers one source package. Sibling packages still require

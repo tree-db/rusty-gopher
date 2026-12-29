@@ -11,12 +11,6 @@ import (
 )
 
 func TestTypedIRUnitStringIndex(t *testing.T) {
-	typedIRMathPureTestProfile(t)
-	tool, err := os.Executable()
-	if err != nil {
-		t.Fatal(err)
-	}
-	const mod = "example.org/unitindex"
 	const unit = "package offset\n"
 	const production = unit + "import s \"strings\"\nfunc Offset(x,y string) int {return s.Index(x,y)}\n"
 	const cases = unit + `import "testing"
@@ -36,19 +30,28 @@ func TestMixed(t *testing.T) {
 import ("testing"; o "example.org/unitindex"; _ "example.org/unitindex/a"; _ "example.org/unitindex/b")
 func TestExternal(t *testing.T){ if o.Offset("ab","b")!=1 { t.Fatal("index") }}
 `
-	for _, row := range []struct{ name, body, test, refusal string }{
+	checkTypedIRStringUnits(t, false, []stringUnitCase{
 		{"search", production, cases, ""},
 		{"mixed", production, mixed, ""},
-		{"lower", unit, `package offset
-import ("testing"; "strings")
-func TestCase(t *testing.T){ if strings.ToLower("BÄ") != "bä" { t.Fatal("case") } }
-`, "stock strings.ToLower source: different actual selected ordinary stock profile"},
 		{"other", unit, `package offset
 import ("testing";"strings")
 func TestCut(t *testing.T){ strings.Index("a","b"); strings.Cut("ab","a") }
 `, "different actual selected ordinary stock profile"},
 		{"external", production, sibling, "multiple local source packages require stock initialization order proof"},
-	} {
+	})
+}
+
+type stringUnitCase struct{ name, body, test, refusal string }
+
+func checkTypedIRStringUnits(t *testing.T, lower bool, cases []stringUnitCase) {
+	t.Helper()
+	typedIRMathPureTestProfile(t)
+	tool, err := os.Executable()
+	if err != nil {
+		t.Fatal(err)
+	}
+	const mod = "example.org/unitindex"
+	for _, row := range cases {
 		t.Run(row.name, func(t *testing.T) {
 			src := t.TempDir()
 			out := filepath.Join(t.TempDir(), "crate")
@@ -101,7 +104,7 @@ func TestCut(t *testing.T){ strings.Index("a","b"); strings.Cut("ab","a") }
 				run(out, "cargo", "test", "--offline", "--locked", "--test", "original_go")
 				run(out, "cargo", "test", "--release", "--offline", "--locked", "--test", "original_go")
 			})
-			if row.name != "search" {
+			if row.name != "search" && row.name != "lower" {
 				return
 			}
 			p, err := loadTypedIR(src, ".", "unit")
@@ -115,7 +118,7 @@ func TestCut(t *testing.T){ strings.Index("a","b"); strings.Cut("ab","a") }
 				}
 				check := func(good bool) {
 					t.Helper()
-					_, err := authenticateTypedIRStringSource(p, pkg, false, false, false, false, nil, true)
+					_, err := authenticateTypedIRStringSource(p, pkg, false, false, false, lower, nil, !lower)
 					if (err == nil) != good {
 						t.Fatalf("admitted=%t: %v", good, err)
 					}
