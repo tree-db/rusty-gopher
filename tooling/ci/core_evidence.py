@@ -61,24 +61,29 @@ def read_evidence(root, relative, limit):
             return data
 
 
-def collect(source, output):
+def collect(source, output, replay_exit):
     if output.resolve().is_relative_to(source.resolve()):
         raise ValueError("Core upload directory must be outside parity scratch")
     output.mkdir(mode=0o700)
     root = os.open(source, DIRECTORY)
     errors = []
+    required = {Path("parity.log")}
+    if replay_exit == 0:
+        required.update((Path("report/scorecard.json"), Path("report/scorecard.md")))
     remaining = TOTAL_BYTES
     try:
         for name in evidence_paths():
             try:
                 data = read_evidence(root, name, min(remaining, FILE_BYTES))
             except FileNotFoundError:
-                if name == Path("parity.log"):
-                    errors.append("parity.log: missing Core replay log")
+                if name in required:
+                    errors.append(f"{name}: missing required Core evidence")
                 continue  # A refused or interrupted run may leave only partial reports.
             except (OSError, ValueError) as exc:
                 errors.append(f"{name}: {exc}")
                 continue
+            if name in required and not data:
+                errors.append(f"{name}: empty required Core evidence")
             dest = output / name
             dest.parent.mkdir(exist_ok=True, parents=True)
             dest.write_bytes(data)
@@ -93,8 +98,9 @@ if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("source", type=Path)
     parser.add_argument("output", type=Path)
+    parser.add_argument("--replay-exit", type=int, required=True)
     args = parser.parse_args()
     try:
-        collect(args.source, args.output)
+        collect(args.source, args.output, args.replay_exit)
     except (OSError, ValueError) as exc:
         raise SystemExit(str(exc)) from None

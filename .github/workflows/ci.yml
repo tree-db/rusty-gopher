@@ -72,7 +72,7 @@ jobs:
           parity_rc=0
           python3 -IB tooling/ci/check.py parity "$RUNNER_TEMP/go2rust" --scorecard-out "$scratch/report" 2>&1 | tee "$scratch/parity.log" || parity_rc=$?
           export_rc=0
-          python3 -IB tooling/ci/core_evidence.py "$scratch" "$evidence" || export_rc=$?
+          python3 -IB tooling/ci/core_evidence.py "$scratch" "$evidence" --replay-exit "$parity_rc" || export_rc=$?
           if (( parity_rc != 0 )); then exit "$parity_rc"; fi
           exit "$export_rc"
       - name: Archive Core scorecard and parity logs

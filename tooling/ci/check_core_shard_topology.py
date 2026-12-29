@@ -31,7 +31,7 @@ INSTALLED_WORKFLOW = ".github/workflows/ci.yml"
 # and unconditional (success and failure) archive in adjacent Core A steps.
 PARITY_LEGACY = "d118b7c574e4061d1971abbf8b7ff976207267b266e9586135430467a98a88aa"
 SCORECARD_STEPS = (
-    "34455d2069b6be1cb9833a04f7221a770be26032ac3993f350ea5a2cb39b3db2",
+    "78708e76a3779b2e5edcfbe6e9e6f04b267e6ddc815eade3534a4efadaa49ef1",
     "159ff32220bfdd1473cd0e8fbf8a8d7832f5d10424608d1961aee3ed81928b74",
 )
 # Reviewed source-custody-only change for legacy paired-row steps 146 and 147.

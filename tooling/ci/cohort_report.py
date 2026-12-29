@@ -1,12 +1,14 @@
 """Count the expected rows, distinguish refusals from failures, preserve previous wins."""
 import argparse
 import csv
+import hashlib
 import json
 import os
 import re
 import runpy
 import shutil
 import subprocess
+import tempfile
 from collections import Counter
 from pathlib import Path
 
@@ -102,16 +104,35 @@ def native_coverage(passed, native, paired):
                                            "unreviewed_emitted_suites")}
 
 
+FIXED_MODES = ("omit", "unit-examples")
+FIXED_PROFILES = {"default": "heap", "purego": "heap-purego"}
+
+
+def fixed_key(row):
+    return row["cohort"], row["package"], row["mode"]
+
+
+def fixed_admission(out, replay):
+    expected = {(tier, name, mode): (role, profile)
+                for tier, packages in replay["load_cohorts"]().items()
+                for name, role, profile in packages for mode in FIXED_MODES}
+    rows = tsv(out / "admission.tsv")
+    actual = {fixed_key(row): row for row in rows}
+    require(len(rows) == len(actual) == len(expected), "missing fixed package/mode results")
+    require(actual.keys() == expected.keys(), "changed fixed cohort")
+    for key, row in actual.items():
+        require((row["role"], row["profile"]) == expected[key] and row["profile"] in FIXED_PROFILES,
+                f"{key}: changed fixed role or profile")
+    return actual
+
+
 def fixed(out):
     old = ROOT/"audits/fixed-27/coverage-48c836e"
-    def key(row):
-        return row["cohort"], row["package"], row["mode"]
-    a, old_a = tsv(out/"admission.tsv"), tsv(old/"admission.tsv")
-    require(len(a) == 54 and len({key(x) for x in a}) == 54, "missing fixed package/mode results")
-    require({key(x) for x in a} == {key(x) for x in old_a}, "changed fixed cohort")
+    a = fixed_admission(out, load_fixed_stock_replay()).values()
+    old_a = tsv(old / "admission.tsv")
     require(all(x["admission"] in {"emitted","compiler-refusal"} for x in a), "infrastructure/contract failures")
-    passed = {key(x) for x in a if x["admission"] == "emitted"}
-    prev = {key(x) for x in old_a if x["admission"] == "emitted"}
+    passed = {fixed_key(x) for x in a if x["admission"] == "emitted"}
+    prev = {fixed_key(x) for x in old_a if x["admission"] == "emitted"}
     require(not prev - passed, f"lost previously emitted fixed packages: {sorted(prev-passed)}")
     paired = paired_roots(out)
     missing = paired_roots(old) - paired
@@ -134,7 +155,26 @@ def paired_roots(path):
 
 
 def fixed_score_rows(out, identity):
+    replay = load_fixed_stock_replay()
+    manifests = {f"{tier}.tsv": pin[1] for tier, pin in replay["PIN"].items()}
+    manifests["stock-files.tsv"] = replay["STOCK_FILES_SHA"]
+    for name, expected in manifests.items():
+        data = (out / name).read_bytes()
+        require(hashlib.sha256(data).hexdigest() == expected, f"stale fixed-27 replay {name}")
+        if name == "stock-files.tsv":
+            stock_files = len(data.splitlines()) - 1
     metadata = SCORE["read_json"](out / "metadata.json")
+    pins = {
+        "treedb_source_pin": replay["SOURCE_PIN"],
+        "stock_manifest_sha256": manifests["stock.tsv"],
+        "treedb_manifest_sha256": manifests["treedb.tsv"],
+        "stock_files_sha256": manifests["stock-files.tsv"],
+        "stock_original_distribution_sha256": replay["STOCK_ARCHIVE_SHA"],
+        "stock_files_verified": stock_files,
+        "modes": list(FIXED_MODES),
+    }
+    require(type(metadata.get("stock_files_verified")) is int
+            and all(metadata.get(k) == value for k, value in pins.items()), "stale fixed-27 replay inputs")
     require(metadata["compiler_ref_supplied"] == identity["source"]["commit"]
             and metadata["compiler_sha256"] == identity["compiler_sha256"]
             and metadata["stock_go"] == identity["toolchains"]["go"]
@@ -144,18 +184,17 @@ def fixed_score_rows(out, identity):
     counts = Counter((cohort, pkg) for cohort, pkg, _ in paired_roots(out))
     entry = SCORE["entry_row"]
     rows = []
-    def key(item):
-        return item["cohort"], item["package"], item["mode"]
-    admission = {key(item): item for item in tsv(out / "admission.tsv")}
-    profiles = {k: ("heap-purego" if item["profile"] == "purego" else "heap") + "/" + item["mode"]
+    admission = fixed_admission(out, replay)
+    profiles = {k: FIXED_PROFILES[item["profile"]] + "/" + item["mode"]
                 for k, item in admission.items()}
     for k, item in sorted(admission.items()):
         subject = f"{item['cohort']}/{item['package']}"
         if item["admission"] == "compiler-refusal":
             rows.append(entry("fixed-27", subject, "legacy", profiles[k], "refused", detail=item["code"]))
-    for item in sorted(tsv(out / "native.tsv"), key=lambda r: (key(r), r["rust_profile"])):
+    for item in sorted(tsv(out / "native.tsv"), key=lambda r: (fixed_key(r), r["rust_profile"])):
         subject = f"{item['cohort']}/{item['package']}"
-        profile = profiles[key(item)] + "/" + item["rust_profile"]
+        require(item["role"] == admission[fixed_key(item)]["role"], "changed fixed native role")
+        profile = profiles[fixed_key(item)] + "/" + item["rust_profile"]
         status = item["status"]
         status_text = {"build-pass": "built", "original-roots-pass": "full suite passed",
                        "new-suite-awaiting-source-inspection": "unrun"}[status]
@@ -245,22 +284,29 @@ def extended_identity(out, compiler):
 
 
 def publish_extended(lane, out, compiler):
-    identity = extended_identity(out, compiler)
-    receipt = out / "compiler-build.json"
-    require(receipt.is_file() and SCORE["read_json"](receipt) == {"lane": lane, "identity": identity},
-            "missing or stale extended build receipt")
     files = ("compiler-commit", "compiler-tree", "compiler-sha256", "compiler-build.json", "counts.json")
     if lane == "fixed-27":
-        files += ("admission.tsv", "native.tsv", "original-roots.tsv", "metadata.json")
+        files += ("admission.tsv", "native.tsv", "original-roots.tsv", "metadata.json",
+                  "stock.tsv", "treedb.tsv", "stock-files.tsv")
         score_rows = fixed_score_rows
     else:
         files += ("admission.jsonl", "native.jsonl", "census.json", "default/summary.json", "default/results.jsonl",
                   "heap/summary.json", "heap/results.jsonl")
         score_rows = tutorial_score_rows
-    evidence = SCORE["stamp"](out, files, identity)
-    counts = (fixed if lane == "fixed-27" else tutorial)(out)
-    require(counts == SCORE["read_json"](out / "counts.json"), "stale or incorrect extended coverage counts")
-    rows = score_rows(out, identity)
+    # Count, score and hash one private snapshot. Recheck the upload against it before publication.
+    with tempfile.TemporaryDirectory() as tmp:
+        snapshot = Path(tmp)
+        for name in files:
+            dest = snapshot / name
+            dest.parent.mkdir(exist_ok=True, parents=True)
+            shutil.copyfile(out / name, dest)
+        identity = extended_identity(snapshot, compiler)
+        require(SCORE["read_json"](snapshot / "compiler-build.json") == {"lane": lane, "identity": identity},
+                "missing or stale extended build receipt")
+        evidence = SCORE["stamp"](snapshot, files, identity)
+        counts = (fixed if lane == "fixed-27" else tutorial)(snapshot)
+        require(counts == SCORE["read_json"](snapshot / "counts.json"), "stale or incorrect extended coverage counts")
+        rows = score_rows(snapshot, identity)
     verify_tracked = runpy.run_path(str(Path(__file__).with_name("compiler_tree_inputs.py")))["verify_tracked_tree"]
     verify_tracked(ROOT, identity["source"]["commit"])
     SCORE["verify_stamp"](out, evidence, files, extended_identity(out, compiler))

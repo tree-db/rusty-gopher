@@ -145,6 +145,20 @@ def warm_engine_db_test_exports(source, env, out):
             "seconds": round(time.monotonic()-started, 3), "stderr_truncated": len(stderr)>16384}
 
 
+def load_cohorts():
+    cohorts = {}
+    for tier, (size, expected) in PIN.items():
+        manifest = COHORTS / f"{tier}.tsv"
+        data = manifest.read_bytes()
+        if hashlib.sha256(data).hexdigest() != expected:
+            raise ValueError(f"historical manifest hash mismatch at {manifest}")
+        raw = [line.split("\t") for line in data.decode().splitlines()]
+        if len(raw) != size or len({line[0] for line in raw}) != size:
+            raise ValueError(f"historical manifest row mismatch at {manifest}")
+        cohorts[tier] = [(line[0], line[1], line[2] if len(line) == 3 else "default") for line in raw]
+    return cohorts
+
+
 def main():
     p = argparse.ArgumentParser(description=__doc__)
     p.add_argument("--compiler", type=Path, required=True)
@@ -187,15 +201,10 @@ def main():
     if checked(["git","-C",str(tree),"status","--porcelain","--untracked-files=all"],env=env):
         p.error("TreeDB source has local changes")
 
-    cohorts = {}
-    for tier, (size, expected) in PIN.items():
-        manifest = COHORTS / f"{tier}.tsv"
-        if sha(manifest) != expected:
-            p.error(f"historical manifest hash mismatch at {manifest}")
-        raw = [line.split("\t") for line in manifest.read_text().splitlines()]
-        if len(raw) != size or len({line[0] for line in raw}) != size:
-            p.error(f"historical manifest row mismatch at {manifest}")
-        cohorts[tier] = [(line[0],line[1],line[2] if len(line)==3 else "default") for line in raw]
+    try:
+        cohorts = load_cohorts()
+    except ValueError as exc:
+        p.error(str(exc))
     stock_packages = [name for name, _, _ in cohorts["stock"]]
     stock_files = verify_stock(stock, stock_packages)
     out = args.out.absolute()

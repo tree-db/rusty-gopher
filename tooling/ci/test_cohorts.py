@@ -36,7 +36,8 @@ class Reports(unittest.TestCase):
             compiler.write_bytes(b"original compiler")
             reports = root / "reports"
             reports.mkdir()
-            for name in ("admission.tsv", "native.tsv", "original-roots.tsv", "metadata.json", "counts.json"):
+            for name in ("admission.tsv", "native.tsv", "original-roots.tsv", "metadata.json", "counts.json",
+                         "stock.tsv", "treedb.tsv", "stock-files.tsv"):
                 (reports / name).write_text("{}")
             env = {"GITHUB_ACTIONS": "true", "GITHUB_SHA": source["commit"], "GITHUB_RUN_ID": "42",
                    "GITHUB_RUN_ATTEMPT": "1", "GITHUB_REPOSITORY": "tree-db/rusty-gopher"}
@@ -56,6 +57,17 @@ class Reports(unittest.TestCase):
                 m.publish_extended("fixed-27", reports, compiler)
                 m.SCORE["publish"].assert_called_once()
                 m.SCORE["publish"].reset_mock()
+
+                def replace_admission(snapshot, identity):
+                    (reports / "admission.tsv").write_text("changed")
+                    self.assertEqual((snapshot / "admission.tsv").read_text(), "{}")
+                    return []
+
+                with mock.patch.object(m, "fixed_score_rows", side_effect=replace_admission):
+                    with self.assertRaisesRegex(ValueError, "stale qualification artifact"):
+                        m.publish_extended("fixed-27", reports, compiler)
+                (reports / "admission.tsv").write_text("{}")
+                m.SCORE["publish"].assert_not_called()
                 # Git metadata, raw reports and the compiler build receipt all remain valid.
                 git("update-index", "--assume-unchanged", "fixture.go")
                 tracked.write_text("package changed\n")
@@ -217,6 +229,58 @@ tree=4444444444444444444444444444444444444444
         with self.assertRaisesRegex(ValueError, "unexpected active Go module"):
             verify(root, goroot, "/mock/other/go.mod", env, [stock, dep, main],
                    tracked, files.__getitem__, files.__contains__)
+
+    def test_fixed_profile_and_replay_identity(self):
+        replay = m.load_fixed_stock_replay()
+        frozen = replay["COHORTS"]
+        identity = {"source": {"commit": "a" * 40}, "compiler_sha256": "b" * 64,
+                    "toolchains": {"go": "test-go", "rustc": "test-rustc"}}
+        manifests = ("stock.tsv", "treedb.tsv", "stock-files.tsv")
+        pins = {
+            "stock_manifest_sha256": replay["PIN"]["stock"][1],
+            "treedb_manifest_sha256": replay["PIN"]["treedb"][1],
+            "treedb_source_pin": replay["SOURCE_PIN"],
+            "stock_files_sha256": replay["STOCK_FILES_SHA"],
+            "stock_original_distribution_sha256": replay["STOCK_ARCHIVE_SHA"],
+            "stock_files_verified": len((frozen / "stock-files.tsv").read_bytes().splitlines()) - 1,
+            "modes": ["omit", "unit-examples"],
+        }
+        metadata = {**pins, "compiler_ref_supplied": "a" * 40, "compiler_sha256": "b" * 64,
+                    "stock_go": "test-go", "rustc": "test-rustc", "native_requested": True}
+        with tempfile.TemporaryDirectory() as tmp:
+            out = Path(tmp)
+            for name in manifests:
+                shutil.copyfile(frozen / name, out / name)
+            for name in ("admission.tsv", "original-roots.tsv", "native.tsv"):
+                shutil.copyfile(frozen / "coverage-48c836e" / name, out / name)
+            receipt = out / "metadata.json"
+            receipt.write_text(json.dumps(metadata))
+            rows = m.fixed_score_rows(out, identity)
+            self.assertTrue(any(row["profile"].startswith("heap-purego/") for row in rows))
+            for key in pins:
+                with self.subTest(key=key):
+                    receipt.write_text(json.dumps({**metadata, key: None}))
+                    with self.assertRaisesRegex(ValueError, "fixed-27 replay"):
+                        m.fixed_score_rows(out, identity)
+            receipt.write_text(json.dumps(metadata))
+            for name in manifests:
+                with self.subTest(manifest=name):
+                    path = out / name
+                    original = path.read_bytes()
+                    path.write_bytes(original + b"\n")
+                    with self.assertRaisesRegex(ValueError, "fixed-27 replay"):
+                        m.fixed_score_rows(out, identity)
+                    path.write_bytes(original)
+            admission = out / "admission.tsv"
+            good = admission.read_text()
+            for mode in pins["modes"]:
+                for wrong in ("default", "unknown"):
+                    changed = good.replace(f"\tpurego\t{mode}\t", f"\t{wrong}\t{mode}\t", 1)
+                    self.assertNotEqual(changed, good)
+                    admission.write_text(changed)
+                    for validate in (m.fixed, lambda path: m.fixed_score_rows(path, identity)):
+                        with self.subTest(mode=mode, wrong=wrong), self.assertRaisesRegex(ValueError, "profile"):
+                            validate(out)
 
     def test_fixed_frozen_rows_and_missing_root(self):
         base = m.ROOT/"audits/fixed-27/coverage-48c836e"

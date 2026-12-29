@@ -140,6 +140,8 @@ out = Path(sys.argv[sys.argv.index('--scorecard-out') + 1])
 library = out / 'library'
 library.mkdir(parents=True)
 (library / 'report.json').write_text('{}')
+for suffix in os.environ['CARDS'].split():
+    (out / ('scorecard.' + suffix)).write_text('verified')
 for name in ('report.json.pending', 'compiler', 'sources.go', 'generated.rs'):
     (library / name).write_text('must stay in scratch')
 tree = library / 'go-varint/legacy/debug-crate/src'
@@ -151,8 +153,10 @@ if os.environ.get('ALTERED_EVIDENCE') == '1':
 print('observed replay log')
 raise SystemExit(int(os.environ['REPLAY_STATUS']))
 """
-        for replay, altered, status in ((0, 0, 0), (23, 0, 23), (0, 1, 1), (23, 1, 23)):
-            with self.subTest(replay=replay, altered=altered), tempfile.TemporaryDirectory() as temp:
+        for replay, altered, cards, status in (
+                (0, 0, "json md", 0), (0, 0, "json", 1), (0, 0, "md", 1), (0, 0, "", 1),
+                (23, 0, "", 23), (23, 0, "json", 23), (0, 1, "json md", 1), (23, 1, "", 23)):
+            with self.subTest(replay=replay, altered=altered, cards=cards), tempfile.TemporaryDirectory() as temp:
                 root = Path(temp)
                 tooling = root / "tooling/ci"
                 tooling.mkdir(parents=True)
@@ -163,12 +167,14 @@ raise SystemExit(int(os.environ['REPLAY_STATUS']))
                 tools.mkdir()
                 (tools / "python3").symlink_to(sys.executable)
                 env = {**os.environ, "PATH": f"{tools}{os.pathsep}{os.environ['PATH']}",
-                       "RUNNER_TEMP": str(root), "REPLAY_STATUS": str(replay), "ALTERED_EVIDENCE": str(altered)}
+                       "RUNNER_TEMP": str(root), "REPLAY_STATUS": str(replay), "ALTERED_EVIDENCE": str(altered),
+                       "CARDS": cards}
                 result = subprocess.run(["bash", "-c", shell], cwd=root, env=env, capture_output=True)
                 self.assertEqual(result.returncode, status, result.stderr)
                 artifact = root / "core-parity"
                 self.assertEqual({str(f.relative_to(artifact)) for f in artifact.rglob("*") if f.is_file()},
-                                 {"parity.log", "report/library/report.json", "report/library/rustc-version.stdout"})
+                                 {"parity.log", "report/library/report.json", "report/library/rustc-version.stdout"}
+                                 | {"report/scorecard." + suffix for suffix in cards.split()})
                 self.assertEqual((artifact / "parity.log").read_text(), "observed replay log\n")
                 self.assertEqual((artifact / "report/library/rustc-version.stdout").read_bytes(), b"raw\x00\xff")
                 self.assertEqual(list(root.glob("core-parity-work.*")), [])
@@ -202,7 +208,7 @@ main()
         self.assertIn('check.py parity "$RUNNER_TEMP/go2rust"', parity)
         self.assertIn('--scorecard-out "$scratch/report"', parity)
         self.assertIn('tee "$scratch/parity.log"', parity)
-        self.assertIn('core_evidence.py "$scratch" "$evidence"', parity)
+        self.assertIn('core_evidence.py "$scratch" "$evidence" --replay-exit "$parity_rc"', parity)
         self.assertIn("if: always() && (steps.core_parity.outcome", archive)
         for before, after in (
             (archive, ""),
@@ -297,7 +303,7 @@ class Scorecard(unittest.TestCase):
         return self.score["library_rows"](self.report, self.identity, self.library)
 
     def test_core_publication_rechecks_same_snapshot_after_consumer(self):
-        for mutate in (False, True):
+        for mutate in ("", "compiler", "library"):
             with self.subTest(mutate=mutate), tempfile.TemporaryDirectory() as temp:
                 root = Path(temp).resolve()
                 cli = root / "caller"
@@ -321,7 +327,7 @@ class Scorecard(unittest.TestCase):
                 def client(compiler, work, **kwargs):
                     self.assertEqual(compiler, snapshot)
                     self.assertEqual(compiler.read_bytes(), b"original compiler")
-                    if mutate:
+                    if mutate == "compiler":
                         snapshot.chmod(0o700)
                         snapshot.write_bytes(b"tampered private copy")
                     return {"finished": True}
@@ -331,14 +337,26 @@ class Scorecard(unittest.TestCase):
                         return {"PROFILES": {}, "source_inventory": None}
                     return {"verify": client}
 
+                read = Path.read_bytes
+
+                def read_and_replace(path):
+                    raw = read(path)
+                    if mutate == "library" and path == directory / "library/report.json":
+                        replacement = root / "other-report"
+                        replacement.write_text('{"different":true}')
+                        replacement.replace(path)
+                    return raw
+
                 support = self.score["run_core"].__globals__
                 with mock.patch.dict(os.environ, {"GITHUB_ACTIONS": "false", "GITHUB_STEP_SUMMARY": ""}), \
+                        mock.patch.object(Path, "read_bytes", read_and_replace), \
                         mock.patch.dict(support, {"toolchains": lambda _: {}, "run_path": load,
                                                   "library_rows": lambda *_: [], "consumer_rows": lambda *_: []}):
                     snapshot, observed = self.score["snapshot_core"](cli, os.environ, root, directory)
                     args = (snapshot, os.environ, {"PATH": "", "RUSTC": "rustc"}, directory, consumer, library, observed)
                     if mutate:
-                        with self.assertRaisesRegex(ValueError, "private Core compiler snapshot changed"):
+                        error = "stale qualification artifact" if mutate == "library" else "private Core compiler snapshot changed"
+                        with self.assertRaisesRegex(ValueError, error):
                             self.score["run_core"](*args)
                     else:
                         self.score["run_core"](*args)
@@ -360,7 +378,7 @@ class Scorecard(unittest.TestCase):
             dest = root / "export"
             with mock.patch.dict(export.__globals__, {"FILE_BYTES": 8, "TOTAL_BYTES": 8}):
                 with self.assertRaisesRegex(ValueError, "incomplete Core evidence export") as raised:
-                    export(source, dest)
+                    export(source, dest, replay_exit=23)
             for invalid in ("go-env.stdout", "go-version.stdout", "cargo-version.stdout", "go-varint/go/list.stdout"):
                 self.assertIn(invalid, str(raised.exception))
             self.assertEqual(list(dest.iterdir()), [dest / "parity.log"])

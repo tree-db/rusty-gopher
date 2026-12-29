@@ -40,8 +40,10 @@ def read_json(path):
 
 
 def write_json(path, value):
-    with path.open("x") as stream:
-        stream.write(json.dumps(value, indent=2, sort_keys=True) + "\n")
+    raw = (json.dumps(value, indent=2, sort_keys=True) + "\n").encode()
+    with path.open("xb") as stream:
+        stream.write(raw)
+    return hashlib.sha256(raw).hexdigest()
 
 
 def checkout():
@@ -300,9 +302,9 @@ def run_core(compiler, env, rust, directory, consumer, run, observed):
     b = run_path(str(CI / "library_parity.py"))
     run(sys.executable, "-IB", CI / "library_parity.py", "--compiler", compiler,
         "--out", directory / "library", "--compiler-ref", observed["source"]["commit"], env=env)
-    report_path = directory / "library/report.json"
-    report = read_json(report_path)
-    library_evidence = stamp(directory, ("library/report.json",), observed)
+    report_raw = (directory / "library/report.json").read_bytes()
+    report = json.loads(report_raw, object_pairs_hook=unique_fields)
+    files = {"library/report.json": hashlib.sha256(report_raw).hexdigest()}
     rows = library_rows(report, observed, b)
     verify_core_snapshot(compiler, observed)
     scripts = run_path(str(ROOT / "scripts/verify/verify-library-cargo.py"))
@@ -317,16 +319,16 @@ def run_core(compiler, env, rust, directory, consumer, run, observed):
     # Reached only after the existing manual smoke completed in check.py parity.
     rows.append(entry_row("manual smoke", "imported library regeneration", "typed-ir", "debug+release",
                           "manual", detail="mixed-source runtime comparison passed"))
-    write_json(directory / "consumer.json", {"identity": observed, "result": receipt})
+    files["consumer.json"] = write_json(directory / "consumer.json", {"identity": observed, "result": receipt})
     current = {**observed, "source": checkout(), "toolchains": toolchains(env), "run": run_identity()}
     verify_core_snapshot(compiler, observed)
-    verify_stamp(directory, library_evidence, ("library/report.json",), current)
-    filenames = ("library/report.json", "consumer.json")
     if observed["compiler_source"] == "core-build":
         build = {key: value for key, value in observed.items() if key != "compiler_source"}
-        require(read_json(directory / "compiler-build.json") == build, "stale archived Core build receipt")
-        filenames += ("compiler-build.json",)
-    evidence = stamp(directory, filenames, observed)
+        raw = (directory / "compiler-build.json").read_bytes()
+        require(json.loads(raw, object_pairs_hook=unique_fields) == build, "stale archived Core build receipt")
+        files["compiler-build.json"] = hashlib.sha256(raw).hexdigest()
+    evidence = {"identity": observed, "files": files}
+    verify_stamp(directory, evidence, files, current)
     publish(directory, {"schema": "rusty-gopher-scorecard/v1", "lane": "core",
                         "evidence": evidence, "rows": rows})
     print(f"Library parity and stable consumer scorecard: {time.monotonic() - started:.3f}s; {directory}",
