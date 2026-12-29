@@ -229,9 +229,9 @@ func (c *Compiler) checkExternalTests(q *Package, benchmarkReplay, allowNoRoots 
 					if !c.externalStringInitStock() {
 						c.bad(fn.Pos(), "external-test-root", "closed external string init requires the pinned heap profile and stock strings implementation")
 					}
-					if q.externalStringInits == nil { q.externalStringInits = map[*types.Var][]byte{} }
+					if q.externalStringInits == nil { q.externalStringInits = map[*types.Var]externalStringInit{} }
 					for v, payload := range data {
-						q.externalStringInits[v] = payload
+						q.externalStringInits[v] = externalStringInit{decl: fn, payload: payload}
 					}
 					q.externalInitDecls[fn] = true
 					continue

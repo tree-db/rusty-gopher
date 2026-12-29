@@ -151,6 +151,21 @@ func (c *Compiler) externalUnitBodySources(p *Package, uses map[*ast.Ident]types
 				seen[decl] = true
 				work = append(work, decl)
 			}
+			// The variable declaration supplies only the zero value.
+			// Include the initializer proved for this exact variable,
+			// and follow its own checked uses, including seed constants.
+			if v, ok := obj.(*types.Var); ok {
+				if fn, folded := p.externalUnitInitializer(v); folded {
+					if fn == nil || !p.externalInitDecls[fn] {
+						valid = false
+						return false
+					}
+					if !seen[fn] {
+						seen[fn] = true
+						work = append(work, fn)
+					}
+				}
+			}
 			return true
 		})
 		if !valid {
@@ -158,6 +173,14 @@ func (c *Compiler) externalUnitBodySources(p *Package, uses map[*ast.Ident]types
 		}
 	}
 	return true
+}
+
+func (p *Package) externalUnitInitializer(v *types.Var) (*ast.FuncDecl, bool) {
+	if table := p.externalTables[v]; table != nil {
+		return table.decl, true
+	}
+	plan, ok := p.externalStringInits[v]
+	return plan.decl, ok
 }
 
 func (c *Compiler) retainExternalUnitInputs(inputs map[string][]byte) {

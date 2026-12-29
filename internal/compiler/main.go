@@ -57,7 +57,7 @@ type Package struct {
 	rebuiltFmt        *rebuiltFmtEdge
 	externalOwner     *Package
 	externalTables    map[*types.Var]*externalTableInit
-	externalStringInits map[*types.Var][]byte
+	externalStringInits map[*types.Var]externalStringInit
 	externalInitDecls map[*ast.FuncDecl]bool
 
 	rebuiltRuntimeTesting map[string]rebuiltTestExport

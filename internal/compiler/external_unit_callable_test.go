@@ -191,6 +191,10 @@ func TestExternalUnitCallableDeclarationPublication(t *testing.T) {
 		{"local initializer before staging", "seed_test.go", "before-stage"},
 		{"local initializer before rename", "seed_test.go", "before-rename"},
 		{"local update before rename", "update_test.go", "before-rename"},
+		{"table initializer before stage", "table_seed_test.go", "before-stage"},
+		{"table initializer before rename", "table_seed_test.go", "before-rename"},
+		{"uncaptured table initializer", "table_seed_test.go", "required-uncaptured"},
+		{"uncaptured transitive table initializer", "base_test.go", "required-uncaptured"},
 		{"uncaptured local initializer", "seed_test.go", "required-uncaptured"},
 		{"uncaptured local update", "update_test.go", "required-uncaptured"},
 		{"uncaptured body", "addition_test.go", "required-uncaptured"},
@@ -218,9 +222,21 @@ func TestPilot(t *testing.T) {
 	x := seed()
 	y := x
 	y = update(y)
-	verify(func(x uint64, y WrapperWord, c uint64) (uint64, WrapperWord) { return static(x, y, c) }, y, 2, argument())
+	verify(func(x uint64, y WrapperWord, c uint64) (uint64, WrapperWord) { return static(x, y, c) }, y, table[0].word, argument())
 }
 `,
+				"table_test.go": `package pilot_test
+type row = struct { word uint64 }
+var table [2]row
+func init() {
+	table[0] = row{tableSeed}
+	for i := 1; i < len(table); i++ {
+		table[i].word = uint64(i)
+	}
+}
+`,
+				"table_seed_test.go":    "package pilot_test\nconst tableSeed uint64 = base\n",
+				"base_test.go":          "package pilot_test\nconst base = 2\n",
 				"target_test.go":        "package pilot_test\nfunc static(x, y, c uint64) (TargetWord, uint64) { return x + y + c + addition(), 0 }\n",
 				"addition_test.go":      "package pilot_test\nfunc addition() uint64 { return delta() }\n",
 				"delta_test.go":         "package pilot_test\nfunc delta() uint64 { return offset }\nconst offset uint64 = initial\n",
@@ -247,6 +263,10 @@ func TestPilot(t *testing.T) {
 			owner := &Package{Type: types.NewPackage("pilot", "pilot")}
 			p.externalOwner = owner
 			c := &Compiler{root: root, fs: fs, stockArithmetic: &stockArithmeticPlan{pkg: owner}, heapProfileName: heapMode, externalUnitCandidates: captured}
+			c.checkExternalTests(p, false, false)
+			if len(p.externalTables) != 1 {
+				t.Fatal("missing fixed table initializer")
+			}
 			c.planExternalUnitProofs(p, c.externalUnitSizeofUses(p))
 			if tc.phase == "required-uncaptured" {
 				if p.externalUnitCallables != nil {
@@ -257,8 +277,16 @@ func TestPilot(t *testing.T) {
 			if p.externalUnitCallables == nil || c.externalUnitInputs[filepath.Join(root, "spare_test.go")] != nil {
 				t.Fatal("expected callable proof independent of the unreferenced file")
 			}
+			for _, name := range []string{"table_test.go", "table_seed_test.go", "base_test.go"} {
+				if c.externalUnitInputs[filepath.Join(root, name)] == nil {
+					t.Fatalf("callable proof omitted %s", name)
+				}
+			}
 			path := filepath.Join(root, tc.path)
 			changed := sources[path] + "// changed after parsing\n"
+			if tc.path == "table_seed_test.go" {
+				changed = "package pilot_test\nconst tableSeed uint64 = 3\n"
+			}
 			if strings.Contains(sources[path], "type ") {
 				changed = sources[path][:strings.LastIndex(sources[path], "=")] + "= uint32\n"
 			}
