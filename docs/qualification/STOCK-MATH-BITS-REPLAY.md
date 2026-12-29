@@ -172,8 +172,8 @@ local `TestAddSubUint` helper at `math/bits/bits_test.go:716:10`.
 
 ## External arithmetic tests can call checked local function parameters
 
-A synchronous local test helper can take a function with three inputs
-and two results of one built-in unsigned type (`uint`, `uint32`, or
+A synchronous local test helper can take a function with two or three
+inputs and two results of one built-in unsigned type (`uint`, `uint32`, or
 `uint64`). The checked source must show one immediate call through
 the parameter as the helper's first tuple assignment. Each argument
 at a helper call must be an authenticated direct function or a
@@ -191,11 +191,13 @@ limit can stay outside the proof.
 
     python3 -IB scripts/verify/verify-external-unit-callable.py "$compiler"
 
-The verifier runs four independent roots against the stock production
-in native Go and Go-free debug and release Rust. It compares carry,
-borrow, swapped inputs, and the visible order of argument evaluation
-and the one indirect invocation. An incorrect expected carry fails
-through the ordinary test reporter in all three runs.
+The verifier runs independent roots in native Go and Go-free debug and
+release Rust. Three-input cases compare stock carry and borrow. Two-input
+cases cover stock `Mul64` and asymmetric pairs at each supported width.
+They check direct calls, reversed arguments, noncapturing forwarding
+literals, left-to-right evaluation, a single invocation, and both result
+positions. Incorrect expected tuples and injected argument swaps fail
+through the ordinary test reporter.
 
 ## External overflow tests can observe a panic in a synchronous callback
 
@@ -218,17 +220,16 @@ nil recover value, which would require a separate Goexit proof.
 
 The independent fixture checks callback and argument order, normal row
 values, both Go panic families, a missing panic, and unrecognized Rust
-unwinds. The original stock sources select and pass 59 of the 62 roots in
-Go-free debug and release Rust when the command explicitly omits
-`TestMulDiv`, `TestMulDiv32`, and `TestMulDiv64`. That selection includes
-both overflow tests and their normal paths. Go passes all 62 roots on the
-same unchanged files.
-
-The full original selection exits 2 before emitting Rust at
-`math/bits/bits_test.go:934:13` in `TestMulDiv` with
+unwinds. Before two-input callbacks, the unfiltered stock selection
+refused at `math/bits/bits_test.go:934:13` in `TestMulDiv` with
 `non-scalar or named type: func(x uint, y uint) (hi uint, lo uint)`.
-The local helper there takes a two-input, two-result function. With
-`--tests include`, explicit benchmark replay for `BenchmarkLeadingZeros`
-remains the first refusal. The 28 separately verified examples and five
-reviewed fixed cohort suites retain their existing evidence. The 62-root
-mixed Rust parity gate stays open.
+
+    python3 -IB scripts/verify/verify-rebuilt-runtime-testing.py "$compiler"
+
+The original stock selection now passes all 62 roots in native Go and in
+Go-free debug and release Rust. The verifier compares every root's name
+and pass status for 26 units and 36 examples, including `TestMulDiv`,
+`TestMulDiv32`, and `TestMulDiv64`. Each runtime checks the examples' output
+against their original Go `Output` comments. With `--tests include`,
+explicit benchmark replay for `BenchmarkLeadingZeros` remains the first
+refusal. Fixed-27 eligibility is tracked separately in #2322.

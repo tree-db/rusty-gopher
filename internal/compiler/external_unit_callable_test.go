@@ -118,6 +118,106 @@ func TestExternalUnitCallableProof(t *testing.T) {
 	}
 }
 
+const unitCallablePairTestSource = `package pilot_test
+import "testing"
+` + unitCallablePairTestBody
+
+const unitCallablePairTestBody = `func pair(x, y uint) (uint, uint) { return x - y, y }
+func TestPair(t *testing.T) {
+	check := func(f func(uint, uint) (hi, lo uint), x, y uint) {
+		hi, lo := f(x, y)
+		if hi != 13 || lo != 4 { t.Errorf("got %d %d", hi, lo) }
+	}
+	check(pair, 17, 4)
+	check(func(x, y uint) (uint, uint) { return pair(y, x) }, 4, 17)
+}
+`
+
+func TestExternalUnitCallablePairProof(t *testing.T) {
+	const call = "hi, lo := f(x, y)"
+	const invoke = "check(pair, 17, 4)"
+	const forward = "return pair(y, x)"
+	for _, tc := range []struct {
+		name string
+		old  string
+		new  string
+		want bool
+	}{
+		{name: "direct and reversed", want: true},
+		{name: "unauthorized target", old: invoke, new: "check(unowned, 17, 4)", want: false},
+		{name: "shadowed target", old: invoke, new: "{ pair := unowned; " + invoke + " }", want: false},
+		{name: "receiver method", old: invoke, new: "check(word(0).pair, 17, 4)", want: false},
+		{name: "mutated callback", old: call, new: call + "; f = pair", want: false},
+		{name: "captured operand", old: forward, new: "return pair(outside, x)", want: false},
+		{name: "escaping helper", old: invoke, new: "escape := check; escape(pair, 17, 4)", want: false},
+		{name: "deferred helper", old: invoke, new: "defer " + invoke, want: false},
+		{name: "named callback", old: "func(uint, uint) (hi, lo uint)", new: "pairFunction", want: false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			source := strings.Replace(unitCallablePairTestSource, tc.old, tc.new, 1)
+			if tc.name == "captured operand" {
+				source = strings.Replace(source, invoke, "outside := uint(5); "+invoke, 1)
+			}
+			source += `
+type pairFunction func(uint, uint) (uint, uint)
+func unowned(x, y uint) (uint, uint) { return y, x }
+type word uint
+func (word) pair(x, y uint) (uint, uint) { return y, x }
+`
+			fs := token.NewFileSet()
+			file, info, pkg := checkedUnitCallableTest(t, fs, "pilot_test.go", source)
+			root := file.Decls[2].(*ast.FuncDecl)
+			plan := &externalUnitCallablePlan{
+				formals: map[*types.Var]*ast.FuncLit{}, calls: map[*ast.CallExpr]*types.Var{},
+				arguments: map[*ast.CallExpr]externalUnitCallableArgument{},
+			}
+			target := pkg.Scope().Lookup("pair").(*types.Func)
+			plan.addRoot(info, root, map[*types.Func]bool{target: true}, indexExternalUnitCallableUses(info),
+				func(*ast.FuncDecl, *ast.FuncLit, map[*ast.CallExpr]externalUnitCallableArgument) bool { return true })
+			if !tc.want {
+				if len(plan.formals)+len(plan.calls)+len(plan.arguments) != 0 {
+					t.Fatal("unsupported helper gained callable authority")
+				}
+				return
+			}
+			if len(plan.formals) != 1 || len(plan.calls) != 1 || len(plan.arguments) != 2 {
+				t.Fatalf("plan sizes = %d/%d/%d, want 1/1/2", len(plan.formals), len(plan.calls), len(plan.arguments))
+			}
+			for call, arg := range plan.arguments {
+				if arg.target != target || arg.ordinal != 0 {
+					t.Fatalf("incorrect arguments in plan: %+v", arg)
+				}
+				if _, wrapper := call.Args[0].(*ast.FuncLit); wrapper {
+					if len(arg.inputs) != 2 || arg.inputs[0] != 1 || arg.inputs[1] != 0 {
+						t.Fatalf("forwarded arguments = %v, want [1 0]", arg.inputs)
+					}
+				} else if len(arg.inputs) != 0 {
+					t.Fatalf("direct target unexpectedly permutes inputs: %v", arg.inputs)
+				}
+			}
+		})
+	}
+}
+
+func TestExternalUnitCallablePairSignatureBoundaries(t *testing.T) {
+	const source = `package pilot
+type Word uint
+func One(x uint) (uint, uint) { return x, x }
+func Four(w, x, y, z uint) (uint, uint) { return w, z }
+func Variadic(x uint, y ...uint) (uint, uint) { return x, x }
+func Named(x, y Word) (Word, Word) { return x, y }
+func MixedInput(x uint, y uint64) (uint, uint) { return x, x }
+func MixedResult(x, y uint) (uint, uint64) { return x, uint64(y) }
+func SingleResult(x, y uint) uint { return x }
+`
+	_, _, pkg := checkedUnitCallableTest(t, token.NewFileSet(), "pilot.go", source)
+	for _, name := range pkg.Scope().Names() {
+		if sig := externalUnitCallableSignature(pkg.Scope().Lookup(name).Type()); sig != nil {
+			t.Errorf("unsupported signature %s admitted: %s", name, sig)
+		}
+	}
+}
+
 func TestExternalUnitCallableLocalAliases(t *testing.T) {
 	const declarations = `type (
 		Word = uint
@@ -178,26 +278,27 @@ func TestExternalUnitCallablePublicationSource(t *testing.T) {
 	testPath := filepath.Join(root, "pilot_test.go")
 	prodPath := filepath.Join(root, "pilot.go")
 	const prodSource = "package pilot\nfunc Other(x, y, c uint) (uint, uint) { return x + y + c, 0 }\n"
-	for path, src := range map[string]string{testPath: unitCallableTestSource, prodPath: prodSource} {
+	const testSource = unitCallableTestSource + unitCallablePairTestBody
+	for path, src := range map[string]string{testPath: testSource, prodPath: prodSource} {
 		if err := os.WriteFile(path, []byte(src), 0o600); err != nil {
 			t.Fatal(err)
 		}
 	}
 	fs := token.NewFileSet()
 	prodFile, prodInfo, prodType := checkedUnitCallableTest(t, fs, prodPath, prodSource)
-	testFile, testInfo, testType := checkedUnitCallableTest(t, fs, testPath, unitCallableTestSource)
+	testFile, testInfo, testType := checkedUnitCallableTest(t, fs, testPath, testSource)
 	prod := &Package{Type: prodType, Info: prodInfo, Files: []*ast.File{prodFile}}
 	tests := &Package{Type: testType, Info: testInfo, Files: []*ast.File{testFile}, externalOwner: prod}
 	c := &Compiler{
 		root: root, fs: fs,
 		stockArithmetic: &stockArithmeticPlan{pkg: prod, packageSource: map[string][]byte{prodPath: []byte(prodSource)}},
-		heapProfileName: heapMode, externalUnitCandidates: map[string][]byte{testPath: []byte(unitCallableTestSource)},
+		heapProfileName: heapMode, externalUnitCandidates: map[string][]byte{testPath: []byte(testSource)},
 	}
 	unused := filepath.Join(root, "unused_test.go")
 	c.externalUnitCandidates[unused] = []byte("package pilot_test")
 	c.planExternalUnitProofs(tests, c.externalUnitSizeofUses(tests))
-	if tests.externalUnitCallables == nil {
-		t.Fatal("checked source did not produce a publication plan")
+	if tests.externalUnitCallables == nil || len(tests.externalUnitCallables.formals) != 2 {
+		t.Fatal("both checked arities must attach to the publication plan")
 	}
 	if _, retained := c.externalUnitInputs[unused]; retained {
 		t.Fatal("unrelated external test retained for callable publication")

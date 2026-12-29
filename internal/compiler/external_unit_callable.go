@@ -51,7 +51,11 @@ type externalUnitCallableArgument struct {
 func externalUnitCallableSignature(t types.Type) *types.Signature {
 	sig, ok := types.Unalias(t).(*types.Signature)
 	if !ok || sig.Recv() != nil || sig.TypeParams().Len() != 0 || sig.Variadic() ||
-		sig.Params().Len() != 3 || sig.Results().Len() != 2 {
+		sig.Results().Len() != 2 {
+		return nil
+	}
+	arity := sig.Params().Len()
+	if arity != 2 && arity != 3 {
 		return nil
 	}
 	word := types.Unalias(sig.Params().At(0).Type())
@@ -86,6 +90,7 @@ func (c *Compiler) planExternalUnitCallables(p *Package, captured map[string][]b
 	// Parsing and publication share the frozen external files already
 	// captured for this stock heap selection.
 	targets := map[*types.Func]bool{}
+	panicTargets := map[*types.Func]bool{}
 	for _, inputs := range []struct {
 		owner *Package
 		files map[string][]byte
@@ -100,9 +105,18 @@ func (c *Compiler) planExternalUnitCallables(p *Package, captured map[string][]b
 					continue
 				}
 				fn, _ := inputs.owner.Info.Defs[f.Name].(*types.Func)
-				if fn != nil && fn.Pkg() == inputs.owner.Type && fn.Parent() == inputs.owner.Type.Scope() &&
-					externalUnitCallableSignature(fn.Type()) != nil {
-					targets[fn] = true
+				if fn == nil || fn.Pkg() != inputs.owner.Type || fn.Parent() != inputs.owner.Type.Scope() {
+					continue
+				}
+				sig := externalUnitCallableSignature(fn.Type())
+				if sig == nil {
+					continue
+				}
+				targets[fn] = true
+				// Stock arithmetic calls in the panic observer have their
+				// own, three-input authority.
+				if inputs.owner == p.externalOwner && sig.Params().Len() == 3 {
+					panicTargets[fn] = true
 				}
 			}
 		}
@@ -163,7 +177,7 @@ func (c *Compiler) planExternalUnitCallables(p *Package, captured map[string][]b
 		for _, root := range c.testFileRoots(p, file) {
 			if root.Kind == "unit" && goTestSyntax(root.decl, "T") {
 				plan.addRoot(p.Info, root.decl, targets, uses, accept)
-				plan.addPanicRoot(p.Info, file, root.decl, p.externalOwner.Type, targets)
+				plan.addPanicRoot(p.Info, file, root.decl, p.externalOwner.Type, panicTargets)
 				if plan.panicRoots[root.decl] != nil {
 					// A folded divisor or diagnostic can depend on the value of a
 					// constant in another file, including through a typed alias.
@@ -263,14 +277,15 @@ func proveExternalUnitCallableHelper(info *types.Info, bind *ast.AssignStmt, han
 		return nil
 	}
 	var param *types.Var
+	var callable *types.Signature
 	var ordinal int
 	for i := 0; i < sig.Params().Len(); i++ {
 		v := sig.Params().At(i)
-		if externalUnitCallableSignature(v.Type()) != nil {
+		if checked := externalUnitCallableSignature(v.Type()); checked != nil {
 			if param != nil {
 				return nil
 			}
-			param, ordinal = v, i
+			param, callable, ordinal = v, checked, i
 		} else if t := types.Unalias(v.Type()); t != types.Typ[types.String] && t != types.Typ[types.Uint] &&
 			t != types.Typ[types.Uint32] && t != types.Typ[types.Uint64] {
 			return nil
@@ -286,7 +301,7 @@ func proveExternalUnitCallableHelper(info *types.Info, bind *ast.AssignStmt, han
 		return nil
 	}
 	call, ok := ast.Unparen(a.Rhs[0]).(*ast.CallExpr)
-	if !ok || len(call.Args) != 3 || call.Ellipsis.IsValid() {
+	if !ok || len(call.Args) != callable.Params().Len() || call.Ellipsis.IsValid() {
 		return nil
 	}
 	formal, ok := ast.Unparen(call.Fun).(*ast.Ident)
@@ -294,7 +309,7 @@ func proveExternalUnitCallableHelper(info *types.Info, bind *ast.AssignStmt, han
 		return nil
 	}
 	results, _ := info.TypeOf(call).(*types.Tuple)
-	if results == nil || !types.Identical(results, externalUnitCallableSignature(param.Type()).Results()) {
+	if results == nil || !types.Identical(results, callable.Results()) {
 		return nil
 	}
 	if refs := uses[param]; len(refs) != 1 || refs[0] != formal {
@@ -393,7 +408,7 @@ func (e Emitter) unitCallableType(t types.Type, site ast.Node) string {
 		return e.basic(types.Unalias(t), site)
 	}
 	word := e.valueType(types.Unalias(sig.Params().At(0).Type()), site)
-	return fmt.Sprintf("fn(%s, %s, %s) -> (%s, %s)", word, word, word, word, word)
+	return "fn(" + strings.Repeat(word+", ", sig.Params().Len()-1) + word + ") -> (" + word + ", " + word + ")"
 }
 
 func (e Emitter) unitCallableArgument(call *ast.CallExpr, i int) string {
@@ -410,11 +425,15 @@ func (e Emitter) unitCallableArgument(call *ast.CallExpr, i int) string {
 	if arg.wrapper == nil {
 		return item
 	}
+	params := make([]string, len(arg.inputs))
+	for i := range params {
+		params[i] = fmt.Sprintf("_g_callable_%d", i)
+	}
 	inputs := make([]string, len(arg.inputs))
 	for i, index := range arg.inputs {
-		inputs[i] = fmt.Sprintf("_g_callable_%d", index)
+		inputs[i] = params[index]
 	}
-	return "|_g_callable_0, _g_callable_1, _g_callable_2| " + item + "(" + strings.Join(inputs, ", ") + ")"
+	return "|" + strings.Join(params, ", ") + "| " + item + "(" + strings.Join(inputs, ", ") + ")"
 }
 
 func (e Emitter) unitCallableCall(call *ast.CallExpr) string {
@@ -425,7 +444,7 @@ func (e Emitter) unitCallableCall(call *ast.CallExpr) string {
 	v := p.calls[call]
 	sig := externalUnitCallableSignature(v.Type())
 	e.checkSiblingTrapOrder(call.Args, "test callback arguments mix calls with potentially trapping operands")
-	args := make([]string, len(call.Args))
+	args := make([]string, sig.Params().Len())
 	for i, x := range call.Args {
 		args[i] = e.eval(x, types.Unalias(sig.Params().At(i).Type()))
 	}
