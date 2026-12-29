@@ -324,6 +324,9 @@ func prepareTypedIRComplexScalarsWithFmtBoxes(p *IRProgram,shared *typedIRShared
             if frozen==nil{return false}
         }
         if typedIRComplexStorageType(t,p.GoSizes,map[types.Type]bool{},map[types.Type]bool{}){return true}
+        // Only a concrete finite by-value record in the existing ordinary
+        // profile; all existing pointer/container/threaded checks remain.
+        if !threaded&&typedIRProvedInstantiatedValueRecord(t,p.GoSizes){return true}
         _,ok:=mapType(t);return ok
     }
     tuple:=func(t *types.Tuple)bool{
@@ -374,10 +377,29 @@ func prepareTypedIRComplexScalarsWithFmtBoxes(p *IRProgram,shared *typedIRShared
         if !ok||s.External||owner==nil||owner.Type==nil||v.Pkg()!=owner.Type||v.Parent()!=owner.Type.Scope()||!types.Identical(v.Type(),typ(s.Type))||!storage(typ(s.Type)){return false,bad()}
     }
     for _,f:=range p.Functions{
-        if f==nil||f.ManualAdapter!=0||f.localResource!=nil||f.Receiver!=0||
+        if f==nil||f.ManualAdapter!=0||f.localResource!=nil||
             (threaded&&(f.Symbol==0||p.Function(f.Symbol)!=f||f.RangeDeferOwner!=0))||
             f.Closure!=0||len(f.Captures)!=0||len(f.CapturedCells)!=0||
-            (!f.InitOwner&&(f.Decl==nil||f.Decl.Recv!=nil||f.Decl.Type==nil||f.Decl.Type.TypeParams!=nil&&f.Decl.Type.TypeParams.NumFields()!=0||f.Body==nil)){return false,bad()}
+            (!f.InitOwner&&(f.Decl==nil||f.Decl.Type==nil||f.Body==nil)){return false,bad()}
+        var binding *typedIRInstanceBindings
+        if !threaded&&interfaces!=nil{binding=interfaces.familyBindings}
+        if f.Receiver!=0||!f.InitOwner&&(f.Decl.Recv!=nil||f.Decl.Type.TypeParams!=nil&&f.Decl.Type.TypeParams.NumFields()!=0){
+            if !typedIRProvedConcreteValueFrame(binding,f){return false,bad()}
+        }
+        methodRows,ok:=typedIRProvedValueRecordMethodRows(binding,f)
+        if !ok{return false,bad()}
+        // The exact proved sole-consumer MethodRef SSA is a callable
+        // transient, not admitted general callable storage. Preserve the
+        // existing finite value and tuple census for every other SSA.
+        methodValues:=map[IRValueID]bool{}
+        for at:=range methodRows{
+            if at.block==0||int(at.block)>=len(f.Blocks)||at.index<0||at.index>=len(f.Blocks[at.block].Instrs){return false,bad()}
+            op:=f.Blocks[at.block].Instrs[at.index]
+            if op.Op==IRMethodRef{
+                if len(op.Results)!=1||methodValues[op.Results[0]]{return false,bad()}
+                methodValues[op.Results[0]]=true
+            }else if op.Op!=IRCall{return false,bad()}
+        }
         worker:=frozen.worker(f)
         storageForFrame:=func(t types.Type)bool{
             if !worker{return storage(t)}
@@ -396,6 +418,10 @@ func prepareTypedIRComplexScalarsWithFmtBoxes(p *IRProgram,shared *typedIRShared
             t:=typ(v.Type)
             if worker&&has(t){workerComplex=true}
             if !has(t)||storageForFrame(t){continue}
+            if methodValues[v.ID]{
+                if threaded||p.Types[v.Type].Kind!=IRTypeSignature{return false,bad()}
+                continue
+            }
             if x,ok:=types.Unalias(t).Underlying().(*types.Tuple);!ok||!tupleForFrame(x){return false,bad()}
         }
         for _,group:=range [][]IRSymbolID{f.Params,f.Results,f.Locals}{
@@ -476,7 +502,12 @@ func prepareTypedIRComplexScalarsWithFmtBoxes(p *IRProgram,shared *typedIRShared
             for _,v:=range block.Term.Inputs{
                 if !valueOK(v)||valueHas(v)&&block.Term.Kind!=IRReturn{return false,bad()}
             }
-            for _,i:=range block.Instrs{
+            for row,i:=range block.Instrs{
+                provedMethod:=methodRows[typedIRStaticCallablePosition{block.ID,row}]
+                if binding!=nil&&i.Op==IRCall&&i.Callee==0&&i.Symbol!=0{
+                    target:=p.Function(i.Symbol)
+                    if target!=nil&&typedIRProvedConcreteValueFrame(binding,target)&&!typedIRProvedConcreteValueDirectCall(binding,f,i){return false,bad()}
+                }
                 switch i.Op{
                 case IRGoClosure,IRGoMethod,IRGoIndirect,IRDefer:return false,bad()
                 case IRGo:
@@ -573,7 +604,10 @@ func prepareTypedIRComplexScalarsWithFmtBoxes(p *IRProgram,shared *typedIRShared
                         p.Symbols[i.Symbol].Object!=types.Universe.Lookup("delete"){return false,bad()}
                     m,ok:=mapType(typ(f.Values[i.Inputs[0]].Type))
                     if !ok||!types.Identical(m.Key(),typ(f.Values[i.Inputs[1]].Type)){return false,bad()}
+                case IRMethodRef:
+                    if !provedMethod{return false,bad()}
                 case IRCall:
+                    if provedMethod{break}
                     if i.Callee!=0||i.Closure!=0||i.Receiver!=IRReceiverNone||i.Symbol==0||int(i.Symbol)>=len(p.Symbols){return false,bad()}
                     s:=p.Symbols[i.Symbol]
                     if s.Kind==IRSymbolBuiltin{

@@ -1,0 +1,180 @@
+package compiler
+
+import(
+ "os"
+ "path/filepath"
+ "strings"
+ "testing"
+)
+
+const typedIRConcreteValueRecordOnlySource=`package main
+type Cell[T ~complex64|~complex128] struct{ V T }
+func main(){
+ a:=Cell[complex64]{V:2-3i}
+ b:=a
+ b.V=3-1i
+ println(a.V==2-3i,b.V==3-1i)
+ c:=Cell[complex128]{V:5+2i}
+ d:=c
+ d.V=c.V+3-4i
+ println(c.V==5+2i,d.V==8-2i)
+}
+`
+const typedIRConcreteValueMethodSource=`package main
+type Complex interface{ ~complex64 | ~complex128 }
+type Cell[T Complex] struct{ V T }
+type C64 complex64
+type C128 complex128
+func (x Cell[T]) Add(v T) Cell[T] { return Cell[T]{V:x.V+v} }
+func pair[T Complex](a,b Cell[T]) (Cell[T],Cell[T]) { return a.Add(b.V),a }
+func main(){
+ a:=Cell[C64]{V:C64(2-3i)}
+ b:=a
+ b.V+=C64(1+2i)
+ println(a.V==C64(2-3i),b.V==C64(3-1i))
+ x,y:=pair(Cell[C128]{V:C128(5+2i)},Cell[C128]{V:C128(-2-4i)})
+ println(x.V==C128(3-2i),y.V==C128(5+2i))
+ z:=Cell[complex128]{V:1+2i}
+ z=z.Add(2+4i)
+ println(z.V==3+6i)
+}
+`
+const typedIRConcreteValueArrayMethodSource=`package main
+type Number interface{ ~complex64 | ~complex128 }
+type Packet[T Number] struct{
+ Coeff [2]T
+ Code int
+}
+func(p Packet[T]) First() T { return p.Coeff[0] }
+func(p Packet[T]) Change(v T) Packet[T] { p.Coeff[0]=v; p.Code++; return p }
+type Readable[T Number] interface{ First() T }
+func sum[T Number,U Readable[T]](a,b U) T { return a.First()+b.First() }
+func main(){
+ p:=Packet[complex64]{Coeff:[2]complex64{2+3i,-4+2i},Code:7}
+ q:=p.Change(6-1i)
+ println(p.Coeff[0]==2+3i,p.Coeff[1]==-4+2i,p.Code==7,q.Coeff[0]==6-1i,q.Coeff[1]==-4+2i,q.Code==8)
+ a:=Packet[complex128]{Coeff:[2]complex128{1+2i,9-6i},Code:3}
+ b:=Packet[complex128]{Coeff:[2]complex128{-3+5i,-8+4i},Code:11}
+ println(sum[complex128](a,b)==-2+7i,a.Coeff[1]==9-6i,b.Coeff[1]==-8+4i)
+}
+`
+
+// Distinct ordinary source roots: instantiated storage alone, concrete
+// free/value methods across named scalar widths, and an independent
+// fixed-array record with mutable value-copy receiver plus method-only
+// constraint dispatch. No fixture name grants a representation.
+func TestTypedIRConcreteValueRecordOrdinaryProductionParity(t *testing.T){
+ for _,row:=range []struct{name,source,stderr string}{
+  {"record",typedIRConcreteValueRecordOnlySource,"true true\ntrue true\n"},
+  {"method",typedIRConcreteValueMethodSource,"true true\ntrue true\ntrue\n"},
+  {"array-method",typedIRConcreteValueArrayMethodSource,"true true true true true true\ntrue true true\n"},
+ }{
+  t.Run(row.name,func(t *testing.T){
+   typedIRNumericProductionParityExactSourceFirst(t,"example.test/concrete-value-"+row.name,func(*testing.T)string{return row.source},"",row.stderr)
+  })
+ }
+}
+
+func TestTypedIRConcreteValueRecordBoundMethodSourceAndCopiedReceipt(t *testing.T){
+ p:=readableStraightActualSource(t,typedIRConcreteValueArrayMethodSource)
+ q,stock,err:=typedIRErrorsJoinPrepareOrdinary(p)
+ if err!=nil||q==nil||stock==nil||verifyTypedIR(p)!=nil{t.Fatal("different actual ordinary concrete record",err)}
+ b:=stock.bindings
+ if b==nil||b.Graph==nil{t.Fatal("missing actual concrete instance graph")}
+ selected,err:=prepareTypedIRComplexScalarsWithFmtBoxes(p,nil,nil,q,nil)
+ if err!=nil||!selected{t.Fatal("actual concrete record finite storage profile",err)}
+ var frame *IRFunction
+ for _,f:=range p.Functions{
+  if f.Decl!=nil&&f.Decl.Name.Name=="sum"{
+   if frame!=nil{t.Fatal("different actual concrete constraint-call frame census")}
+   frame=f
+  }
+ }
+ if frame==nil||!typedIRProvedConcreteValueFrame(b,frame){t.Fatal("missing actual checked concrete generic frame")}
+ type site struct{block IRBlockID;index int;ctor typedIRStaticCallablePosition}
+ var calls []site
+ ix:=newTypedIRStaticCallableIndex(b,frame,newTypedIRRecursiveMethodFileIndex(p))
+ for _,block:=range frame.Blocks[1:]{
+  for j,op:=range block.Instrs{
+   if op.Op!=IRCall||op.Callee==0{continue}
+   edge,ok:=typedIRProvedImmediateValueRecordMethod(b,frame,op,ix)
+   if !ok{t.Fatal("different actual original immediate method-value/receiver proof")}
+   calls=append(calls,site{block.ID,j,typedIRStaticCallablePosition{edge.constructorBlock,edge.constructorIndex}})
+  }
+ }
+ if len(calls)!=2||calls[0].block!=calls[1].block{t.Fatal("different distinct bound receiver source calls")}
+ first,second:=calls[0],calls[1]
+ firstCall:=frame.Blocks[first.block].Instrs[first.index]
+ secondRow:=&frame.Blocks[second.block].Instrs[second.index]
+ firstCtor:=frame.Blocks[first.ctor.block].Instrs[first.ctor.index]
+ secondCtor:=&frame.Blocks[second.ctor.block].Instrs[second.ctor.index]
+ if len(firstCtor.Inputs)!=1||len(secondCtor.Inputs)!=1||firstCall.Callee==secondRow.Callee||
+     firstCtor.Inputs[0]==secondCtor.Inputs[0]{t.Fatal("missing distinct actual by-value receiver samples")}
+ // Same concrete callable type and earlier dominating SSA, but not the
+ // original second call's constructor. The first source method now has
+ // two consumers. The generic verifier still owns ordinary typed SSA.
+ oldCall:=*secondRow
+ copyCall:=typedIRMethodSiteCloneInstruction(oldCall);copyCall.Callee=firstCall.Callee
+ *secondRow=copyCall
+ ordinary:=verifyTypedIR(p)
+ _,admitted:=typedIRProvedValueRecordMethodRows(b,frame)
+ *secondRow=oldCall
+ if ordinary!=nil||admitted{t.Fatal("copied prior same-signature method value was not an isolated refused control",ordinary,admitted)}
+ // Retarget just the second original bound method's sampled receiver
+ // to the earlier same-type receiver SSA. Receiver source/chronology
+ // receipt, not the display type, must reject this copy.
+ oldCtor:=*secondCtor
+ copyCtor:=typedIRMethodSiteCloneInstruction(oldCtor);copyCtor.Inputs[0]=firstCtor.Inputs[0]
+ *secondCtor=copyCtor
+ ordinary=verifyTypedIR(p)
+ _,admitted=typedIRProvedValueRecordMethodRows(b,frame)
+ *secondCtor=oldCtor
+ if ordinary!=nil||admitted{t.Fatal("copied earlier same-type receiver was not an isolated refused control",ordinary,admitted)}
+ if err=verifyTypedIR(p);err!=nil{t.Fatal("restored actual concrete record",err)}
+ selected,err=prepareTypedIRComplexScalarsWithFmtBoxes(p,nil,nil,q,nil)
+ if err!=nil||!selected{t.Fatal("restored original concrete value method profile",err)}
+}
+
+func TestTypedIRConcreteValueRecordAdjacentRefusals(t *testing.T){
+ typedIRErrorsJoinRequireOrdinaryProfile(t,false)
+ cases:=[]struct{name,source string}{
+  {"retained",`package main
+type Box[T ~complex64] struct{ X T }
+func(b Box[T]) Read() T{return b.X}
+func main(){b:=Box[complex64]{3+2i}; f:=b.Read; println(f()==3+2i)}
+`},
+  {"pointer-method",`package main
+type Box[T ~complex64] struct{ X T }
+func(b *Box[T]) Write(v T){b.X=v}
+func main(){b:=Box[complex64]{3+2i};b.Write(1+2i);println(b.X==1+2i)}
+`},
+  {"generic-slice",`package main
+type Row[T ~complex64] []T
+func main(){r:=Row[complex64]{1+2i}; println(r[0]==1+2i)}
+`},
+  {"generic-map",`package main
+type Row[T ~complex64] map[int]T
+func main(){r:=Row[complex64]{0:1+2i};println(r[0]==1+2i)}
+`},
+  {"generic-pointer-field",`package main
+type Box[T ~complex64] struct{ X *T }
+func main(){x:=complex64(1+2i);b:=Box[complex64]{&x};println(*b.X==x)}
+`},
+  {"worker",`package main
+type Box[T ~complex64] struct{ X T }
+func(b Box[T]) Read() T{return b.X}
+func main(){b:=Box[complex64]{3+2i};go func(){println(b.Read()==3+2i)}()}
+`},
+ }
+ for _,row:=range cases{t.Run(row.name,func(t *testing.T){
+  dir:=typedIRScalarBinarySearchFixture(t,row.source)
+  out:=filepath.Join(t.TempDir(),"generated")
+  var got any
+  func(){defer func(){got=recover()}();_ = runTypedIR(dir,".",out,"none","","omit")}()
+  reject,ok:=got.(Reject)
+  if !ok||reject.Code!="typed-ir-unsupported"||strings.TrimSpace(reject.Detail)==""{
+   t.Fatalf("different adjacent source refusal: %#v",got)
+  }
+  if _,err:=os.Stat(out);!os.IsNotExist(err){t.Fatal("adjacent refused source emitted output",err)}
+ })}
+}
