@@ -14,8 +14,9 @@ import (
 const typedIRRefusalLocationBytes = "native bytes comparison does not own stock named storage type"
 
 func TestTypedIRRefusalLocationBytes(t *testing.T) {
-	const source = "package a\nimport \"bytes\"\nfunc Size() int {\n\tbuffer := bytes.NewBuffer(nil)\n\treturn buffer.Len()\n}\n"
-	const other = "package z\nimport \"bytes\"\nfunc Size() int { return bytes.NewReader(nil).Len() }\n"
+	// Keep the earliest witness on Reader as checked Buffer cases are admitted.
+	const source = "package a\nimport \"bytes\"\nfunc Size() int {\n\treader := bytes.NewReader(nil)\n\treturn reader.Len()\n}\n"
+	const other = "package z\nimport \"bytes\"\nfunc Size() int { return bytes.NewBuffer(nil).Len() }\n"
 	for _, redirect := range []bool{false, true} {
 		t.Run(fmt.Sprintf("reverse=%t", redirect), func(t *testing.T) {
 			module := "example.test/storage"
@@ -59,8 +60,8 @@ func TestTypedIRRefusalLocationBytesAnnotation(t *testing.T) {
 		{"binding.go", `package main
 import "bytes"
 func main() {
-	var buffer bytes.Buffer
-	println(buffer.Len())
+	var reader bytes.Reader
+	println(reader.Len())
 }
 `},
 	}, "omit", Reject{
