@@ -60,6 +60,7 @@ type Package struct {
 }
 type Compiler struct {
 	selectedLibrary *Package
+	libraryExports  map[string]*token.File
 
 	markerSource *markerModuleSource
 	markerExample *markerMapExample
@@ -1383,6 +1384,9 @@ func Run() (exit int) {
 			c.planClosedProjectedMethods()
 			c.planEagerScalarPointerAliases()
 		}
+	}
+	if len(crateNames) != 0 {
+		c.libraryExports = make(map[string]*token.File)
 	}
 	c.emit()
 	c.checkWrappedErrorGraph()
@@ -8183,6 +8187,9 @@ func (c *Compiler) emit() {
 			}
 			fmt.Fprintf(&group, "%s#[path=%s] mod %s;\n", attr, quote(leafPrefix+strings.TrimPrefix(dst, "src/")), leaf)
 			if len(names) > 0 {
+				if c.libraryExports != nil && p == c.selectedLibrary && !test {
+					c.recordLibraryExports(physical, names)
+				}
 				fmt.Fprintf(&group, "%spub use %s::{%s};\n", attr, leaf, strings.Join(names, ","))
 			}
 			if len(internalNames) > 0 {

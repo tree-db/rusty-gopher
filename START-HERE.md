@@ -115,3 +115,21 @@ and reserved Cargo or built-in crate names are unavailable.
 This option applies to one selected legacy library with an ordinary
 dependency-free manifest. Commands, typed IR and provider-owned manifests
 are refused. Without the option the package remains `go2rust-output`.
+
+Named legacy libraries expose the selected package at `go_package`. For
+example, the varint dependency above can be called without knowing any module
+hashes.
+
+```rust
+fn main() {
+    assert_eq!(varint::go_package::g_UvarintSize(128), 2);
+}
+```
+
+This path includes exported Go declarations that have public Rust bindings
+in production. It omits private helpers, test declarations and internal-only
+specializations. Existing generated module paths remain available. Generated
+parameter types stay the same, so for a Go byte slice such as the input to
+`strictjson::go_package::g_Valid` use that dependency’s own
+`strictjson::go_slice::Slice::literal(vec![...])`. A changed Go signature can
+still require a caller update.
