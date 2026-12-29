@@ -324,8 +324,8 @@ func loadTypedIRWithOwnedArchiveIntentAndLibraryDiagnosticProfile(src,selector,t
 		return nil,fmt.Errorf("v7 owned resources require separate ordinary checked source")
 	}
 	if len(archiveDiagnostics)>1{return nil,fmt.Errorf("different archive diagnostic transaction")}
-	if allowArchives&&(tests!="omit"||externalManifest!=""||capsuleManifest!=""||nativeManifest!=""||localV3Pending||sourceManifest!=""){
-		return nil,fmt.Errorf("archived ordinary source requires a distinct ordinary checked command")
+	if allowArchives&&(tests!="omit"&&tests!="unit"||externalManifest!=""||capsuleManifest!=""||nativeManifest!=""||localV3Pending||sourceManifest!=""){
+		return nil,fmt.Errorf("archived ordinary source requires a distinct ordinary checked command or original unit suite")
 	}
 
 	maintenanceProfile:=maintenanceModules!=nil
@@ -930,7 +930,7 @@ func runTypedIRWithOrdinaryResourcesLayout(src,selector,out,mode,appendProfile,t
 	if maintenance.Enabled{maintenanceModules=&typedIRMaintenanceModuleSnapshot{}}
 	resourceArchive,_,resourceErr:=typedIRManualOrdinaryArchiveIntent(src,ordinaryManifest)
     if resourceErr!=nil{fail("typed-ir-source",resourceErr.Error())}
-	allowArchives:=!readableLocals&&!readableModules&&(owned==nil||owned.archiveSourceIntent())&&mode=="none"&&tests=="omit"&&appendProfile==""&&sourceManifest==""&&(ordinaryManifest==""||resourceArchive)&&
+	allowArchives:=!readableLocals&&!readableModules&&(owned==nil||owned.archiveSourceIntent())&&mode=="none"&&(tests=="omit"||tests=="unit")&&appendProfile==""&&sourceManifest==""&&(ordinaryManifest==""||resourceArchive)&&
 		externalManifest==""&&capsuleManifest==""&&nativeManifest==""&&len(manualOptions)<=1
 	program,err:=loadTypedIRWithOwnedV7Intent(src,selector,tests,externalManifest,capsuleManifest,nativeManifest,localV3Pending,maintenanceModules,sourceManifest,ordinaryManifest,allowArchives,owned,diagnosticTxn)
 	if err!=nil{fail("typed-ir-source",err.Error())}

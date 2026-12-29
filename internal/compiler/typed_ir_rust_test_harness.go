@@ -82,11 +82,11 @@ func(e irRustEmitter) writeSourcePackageInitializer(root *strings.Builder,id IRP
 	return nil
 }
 
-func(e irRustEmitter) writeOriginalTestMain(root *strings.Builder)error{
+func(e irRustEmitter) writeOriginalTestMain(root *strings.Builder,captures ...*typedIRArchivedStartupCapture)error{
 	p:=e.p
 	if len(p.TestRoots)==0||p.TestingType==nil||p.TestingPackage==nil||p.Entry!=0{return fmt.Errorf("missing actual original test harness roots")}
 	root.WriteString("fn main() {\n")
-	if err:=e.writePackageInitializers(root);err!=nil{return err}
+	if err:=e.writePackageInitializers(root,captures...);err!=nil{return err}
 	root.WriteString("    let suite = crate::go_testing::Suite::default();\n    let mut results = Vec::new();\n    let mut failed = false;\n")
 	for _,t:=range p.TestRoots{
 		f:=p.Function(t.Symbol)

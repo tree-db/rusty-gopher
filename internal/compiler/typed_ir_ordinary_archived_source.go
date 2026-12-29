@@ -11,6 +11,7 @@ import (
 	"fmt"
 	"go/ast"
 	"io"
+	"maps"
 	"os/exec"
 	"path"
 	"path/filepath"
@@ -41,6 +42,7 @@ type typedIROrdinaryArchivedSource struct {
 	envArgs, listArgs []string
 	env               typedIRGoEnvironment
 	rows              []typedIRSelectedListPackage
+	unit              *typedIRArchivedUnitSource
 	pin               typedIRArchivedGraphPin
 	graph             *typedIRArchivedGraph
 	compatibility     *typedIRArchivedCompatibility
@@ -125,7 +127,7 @@ func (s *typedIROrdinaryArchivedSource) pins(rows []typedIRSelectedListPackage, 
 			continue
 		}
 		if mainPath != "" || row.Module == nil || !row.Module.Main || row.Module.Replace != nil ||
-			row.Name != "main" || !typedIRArchivedLanguageValid(row.Module.GoVersion) {
+			s.unit == nil && row.Name != "main" || !typedIRArchivedLanguageValid(row.Module.GoVersion) {
 			return ret, fmt.Errorf("unsupported archived ordinary command module or declared language: %s", row.ImportPath)
 		}
 		mainPath, mainLanguage = row.Module.Path, row.Module.GoVersion
@@ -149,8 +151,12 @@ func (s *typedIROrdinaryArchivedSource) pins(rows []typedIRSelectedListPackage, 
 				return ret, fmt.Errorf("different archived ordinary local owner: %s", row.ImportPath)
 			}
 			rel, err := filepath.Rel(s.root, row.Dir)
+			expected := path.Join(mainPath, filepath.ToSlash(rel))
+			if s.unit != nil && row.ImportPath == s.unit.external && expected == s.unit.base {
+				expected = s.unit.external
+			}
 			if err != nil || m.Path != mainPath || m.GoVersion != mainLanguage ||
-				row.ImportPath != path.Join(mainPath, filepath.ToSlash(rel)) || m.Version != "" || m.Sum != "" || m.GoModSum != "" {
+				row.ImportPath != expected || m.Version != "" || m.Sum != "" || m.GoModSum != "" {
 				return ret, fmt.Errorf("different actual archived ordinary main-module package identity: %s", row.ImportPath)
 			}
 			for _, name := range row.GoFiles {
@@ -231,12 +237,19 @@ func typedIRArchivedStartupSchedule(input []typedIRSelectedListPackage) ([]strin
 	return typedIRArchivedLexicalOrder(all,edges)
 }
 
+func (s *typedIROrdinaryArchivedSource) startupOrder() ([]string, error) {
+	if s.unit != nil {
+		return s.unit.runtimeRoots.EffectiveOrder, nil
+	}
+	return typedIRArchivedStartupSchedule(s.rows)
+}
+
 func (s *typedIROrdinaryArchivedSource) projectedStartupOrder(p *IRProgram) ([]IRPackageID, error) {
 	if s == nil || p == nil || p.archiveSource != s || s.graph == nil ||
 		s.graph.checker == nil || s.graph.checker.c != p.Compiler {
 		return nil, fmt.Errorf("different actual archived startup owner")
 	}
-	complete, err := typedIRArchivedStartupSchedule(s.rows)
+	complete, err := s.startupOrder()
 	if err != nil {
 		return nil, err
 	}
@@ -305,7 +318,17 @@ func prepareTypedIROrdinaryArchivedSourceWithPolicies(root,dir string,probe *exe
 	if err != nil {
 		return nil, nil, err
 	}
-	s.pin, err = s.pins(s.rows, mod, sum)
+	selected := s.rows
+	if slices.Contains(listArgs, "-test") {
+		if resource || owned || limit != 0 || len(diagnostics) != 0 && diagnostics[0] != nil {
+			return nil, nil, fmt.Errorf("archived original unit source requires the ordinary checked unit profile")
+		}
+		s.unit, selected, err = prepareTypedIRArchivedUnitSource(s.rows, dir)
+		if err != nil {
+			return nil, nil, err
+		}
+	}
+	s.pin, err = s.pins(selected, mod, sum)
 	if err != nil {
 		return nil, nil, err
 	}
@@ -316,22 +339,25 @@ func prepareTypedIROrdinaryArchivedSourceWithPolicies(root,dir string,probe *exe
 		admission=&typedIRArchiveAdmissionReport{DiagnosticCensusOnly:d.opts.ArchiveCensusOnly,DiagnosticFocus:d.opts.ArchiveFocus,DiagnosticLocalBody:d.opts.ArchiveLocalBody,DiagnosticLocalFragment:d.opts.ArchiveLocalFragment,DiagnosticLocalFragmentAppendProfile:d.opts.ArchiveLocalFragmentAppendProfile,DiagnosticFocusCutsOnly:d.opts.ArchiveFocusCutsOnly,DiagnosticFocusClosure:d.opts.ArchiveFocusClosure,DiagnosticFocusClosureLocalIR:d.opts.ArchiveFocusClosureLocalIR,DiagnosticFocusClosureFragmentProfile:d.opts.ArchiveFocusClosureFragmentProfile,DiagnosticFocusCutLocalIR:d.opts.ArchiveFocusCutLocalIR,DiagnosticFocusCutFragment:d.opts.ArchiveFocusCutFragment}
 		d.archiveAdmission=admission
 	}
-	s.graph, err = checkTypedIRArchivedSourceGraphWithModuleLimit(root,s.env,s.rows,s.pin,resource,owned,s.moduleLimit,admission)
+	s.graph, err = checkTypedIRArchivedSourceGraphSelection(root, s.env, selected, s.pin, resource, owned, s.moduleLimit, s.unit, admission)
 	if err != nil {
 		return nil, nil, err
 	}
-	for _, row := range s.rows {
+	for _, row := range selected {
 		if s.graph.checker.c.pkgs[row.ImportPath] == nil && (!row.Standard || !row.Goroot) {
 			return nil, nil, fmt.Errorf("unrepresented archived ordinary dependency initialization: %s", row.ImportPath)
 		}
 	}
 	if p := s.graph.checker.c.pkgs[s.graph.main]; p == nil || p.Dir != dir {
-		return nil, nil, fmt.Errorf("different actual archived ordinary selected command directory")
+		return nil, nil, fmt.Errorf("different actual archived ordinary selected package directory")
 	}
 	s.compatibility,err=prepareTypedIRArchivedCompatibility(s.env,s.graph)
 	if err!=nil{return nil,nil,err}
     if owned&&s.compatibility!=nil{return nil,nil,fmt.Errorf("explicit archived owned source requires current runtime defaults")}
-	if _,err=typedIRArchivedStartupSchedule(s.rows);err!=nil{
+	if s.unit != nil && s.compatibility != nil {
+		return nil, nil, fmt.Errorf("archived original unit source requires current runtime defaults")
+	}
+	if _,err=s.startupOrder();err!=nil{
 		return nil,nil,err
 	}
 	s.origins = map[*ast.File]typedIROrdinaryArchivedOrigin{}
@@ -379,6 +405,16 @@ func (s *typedIROrdinaryArchivedSource) verify(p *IRProgram) error {
 	if !reflect.DeepEqual(s.rows, rows) {
 		return fmt.Errorf("archived ordinary selected package metadata changed")
 	}
+	var unit *typedIRArchivedUnitSource
+	if s.unit != nil {
+		unit, rows, err = prepareTypedIRArchivedUnitSource(rows, s.graph.checker.c.pkgs[s.unit.base].Dir)
+		if err != nil {
+			return err
+		}
+		if !reflect.DeepEqual(unit, s.unit) {
+			return fmt.Errorf("archived original unit selection changed")
+		}
+	}
 	pin, err := s.pins(rows, mod, sum)
 	if err != nil {
 		return err
@@ -388,7 +424,7 @@ func (s *typedIROrdinaryArchivedSource) verify(p *IRProgram) error {
 	}
 	// Shared archive checker reopens archives and extracted complete
 	// package inventories, and authenticates the exact bytes again.
-	graph, err := checkTypedIRArchivedSourceGraphWithModuleLimit(s.root,s.env,rows,pin,s.graph.resourceForeign!=nil,s.graph.ownedSource!=nil,s.moduleLimit)
+	graph, err := checkTypedIRArchivedSourceGraphSelection(s.root, s.env, rows, pin, s.graph.resourceForeign != nil, s.graph.ownedSource != nil, s.moduleLimit, unit)
 	if err != nil {
 		return err
 	}
@@ -445,7 +481,7 @@ func(s *typedIROrdinaryArchivedSource) verifyPreparedStartupScope(p *IRProgram,q
 	for _,owner:=range p.Packages[1:]{
 		if owner.Source==nil||owner.Source.Type==nil{return fmt.Errorf("missing final archived source startup owner")}
 		for _,dep:=range owner.Source.Type.Imports(){
-			if p.packageIDs[dep]==0&&!s.ownsArchivedPointerImport(owner.Source,dep)&&!q.ownsStandardImport(owner.Source.Type,dep){
+			if p.packageIDs[dep]==0&&!s.ownsArchivedPointerImport(owner.Source,dep)&&!q.ownsStandardImport(owner.Source.Type,dep)&&!(s.unit != nil && p.testingOwnsStandardImport(owner.Source.Type, dep)){
 				return fmt.Errorf("typed-ir external package initialization not yet lowered: %s",dep.Path())
 			}
 		}
@@ -524,11 +560,16 @@ func (s *typedIROrdinaryArchivedSource) appendReceipt(p *IRProgram) error {
 	compatibility,err:=s.compatibilityReceipt(p)
 	if err!=nil{return err}
 	if s.graph==nil||s.graph.runtimeRoots==nil{return fmt.Errorf("missing actual archived executable runtime-root receipt")}
+	sdkPins := typedIRArchivedRuntimeRootPins
+	if s.unit != nil {
+		sdkPins = maps.Clone(sdkPins)
+		sdkPins[typedIRArchivedUnitDriver] = typedIRArchivedUnitDriverSHA
+	}
 	roots,err:=json.MarshalIndent(struct{
 		Schema string
 		*typedIRArchivedRuntimeRoots
 		SDKSourceSHA256 map[string]string
-	}{typedIRArchivedRuntimeRootSchema,s.graph.runtimeRoots,typedIRArchivedRuntimeRootPins},"","  ")
+	}{typedIRArchivedRuntimeRootSchema,s.graph.runtimeRoots,sdkPins},"","  ")
 	if err!=nil{return err}
 	p.Compiler.files["go2rust-ordinary-archive-runtime-roots.json"]=append(roots,'\n')
 	implicit,err:=s.graph.implicitLanguageRows()
@@ -568,12 +609,17 @@ func (s *typedIROrdinaryArchivedSource) sourceReceipt(p *IRProgram)([]byte,error
 		}
 	}
 	if len(src)!=len(s.origins)||len(src)==0{return nil,fmt.Errorf("incomplete actual archived ordinary source receipt")}
+	var localSHA map[string]string
+	if s.unit != nil {
+		localSHA = s.pin.LocalSourceSHA
+	}
 	body, err := json.MarshalIndent(struct {
 		Schema, GoModSHA, GoSumSHA string
 		Modules                    []typedIRArchivedModulePin
 		Sources                    []source
 		ArchiveSourceModuleLimit int `json:"ArchiveSourceModuleLimit,omitempty"`
-	}{"go2rust-ordinary-archive-source/v1", s.pin.GoModSHA, s.pin.GoSumSHA, s.pin.Modules, src,int(s.moduleLimit)}, "", "  ")
+		LocalSourceSHA256 map[string]string `json:"LocalSourceSHA256,omitempty"`
+	}{"go2rust-ordinary-archive-source/v1", s.pin.GoModSHA, s.pin.GoSumSHA, s.pin.Modules, src,int(s.moduleLimit), localSHA}, "", "  ")
 	if err != nil {return nil,err}
 	return append(body,'\n'),nil
 }
