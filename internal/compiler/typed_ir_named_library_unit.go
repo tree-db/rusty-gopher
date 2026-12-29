@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"fmt"
 	"path/filepath"
+	"slices"
 	"strings"
 )
 
@@ -120,6 +121,9 @@ func recheckLibrarySelection(p *IRProgram, selector, mode string) error {
 	}
 	if !sameLibraryToolchain(p, fresh) {
 		return fmt.Errorf("changed initialized library %s toolchain", mode)
+	}
+	if !slices.Equal(p.InitPackages, fresh.InitPackages) {
+		return fmt.Errorf("changed initialized library %s startup order", mode)
 	}
 	if len(fresh.Packages) != len(p.Packages) || len(fresh.Files) != len(p.Files) {
 		return fmt.Errorf("changed initialized library %s source selection", mode)

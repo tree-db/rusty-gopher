@@ -24,9 +24,23 @@ def write_module(source, label, initial):
 var Start = {initial}
 func init() {{ Start++ }}
 """)
+    # Encoded task names sort a.b before a-b. A taskless dependency
+    # sorting last must not delay the first initializer either.
+    for name in ("a.b", "a-b", "shared", "z"):
+        (source / name).mkdir()
+    (source / "shared/state.go").write_text("package shared\nvar Order int\n")
+    (source / "z/z.go").write_text("package z\nconst One = 1\n")
+    (source / "a.b/init.go").write_text(f'''package first
+import ("{module}/shared"; "{module}/z")
+func init() {{ shared.Order = 10*shared.Order + z.One }}
+''')
+    (source / "a-b/init.go").write_text(f'''package second
+import "{module}/shared"
+func init() {{ shared.Order = 10*shared.Order + 2 }}
+''')
     (source / "lib.go").write_text(f'''package numbers
-import "{module}/dep"
-var state = dep.Start
+import ("{module}/dep"; "{module}/shared"; _ "{module}/a.b"; _ "{module}/a-b")
+var state = dep.Start + shared.Order - 12
 func init() {{ state++ }}
 func Read() int {{ return state }}
 func local() int {{ return state }}

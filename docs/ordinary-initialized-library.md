@@ -6,6 +6,12 @@ Use the supported Go 1.26.3, Linux amd64 and Rust 1.93.1 profile. The compiler c
 
 ## Run the original tests with the library
 
+Production and original tests use separate Go package graphs. When
+independent packages can observe each other's initializers, each graph
+uses the task names in its own Go exports to order ready packages.
+For example, the final path segment `a.b` sorts before `a-b` after Go
+encodes the dot. A dependency with no task cannot delay its importer.
+
 For a local package with the ordinary function exports listed below, use
 `--tests unit` to include its original tests. To use two libraries in one
 Cargo project, supply `--crate-name auto` for distinct Go import paths or

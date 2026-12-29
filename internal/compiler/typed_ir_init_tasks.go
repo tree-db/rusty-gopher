@@ -24,6 +24,16 @@ var typedIRExecutableInitPins = map[string]string{
 // the suffix, even for a forwarding task with no init functions.
 func typedIRExecutableInitTasks(rows map[string]typedIRSelectedListPackage, edges map[string][]string, launcher string,
 	canonical func(string) string, profile typedIRGoEnvironment, probe *exec.Cmd) (map[string]string, error) {
+	if launcher == "" {
+		return nil, fmt.Errorf("missing executable launcher")
+	}
+	return typedIRSelectedInitTasks(rows, edges, launcher, canonical, profile, probe)
+}
+
+// A production library has no launcher. Its selected root keeps its own
+// package symbol, and only its actual import closure belongs to the graph.
+func typedIRSelectedInitTasks(rows map[string]typedIRSelectedListPackage, edges map[string][]string, launcher string,
+	canonical func(string) string, profile typedIRGoEnvironment, probe *exec.Cmd) (map[string]string, error) {
 	for name, digest := range typedIRExecutableInitPins {
 		raw, err := externalSourceReadCache(profile.GOROOT, name, 512<<10)
 		if err != nil || externalSHA(raw) != digest {
@@ -80,7 +90,7 @@ func typedIRExecutableInitTasks(rows map[string]typedIRSelectedListPackage, edge
 	if wait != nil {
 		return nil, fmt.Errorf("inspect executable init tasks: %w", wait)
 	}
-	if tasks["runtime"] == "" || tasks[launcher] == "" {
+	if launcher != "" && (tasks["runtime"] == "" || tasks[launcher] == "") {
 		return nil, fmt.Errorf("missing actual executable runtime or launcher init task")
 	}
 	// Taskless packages form a closed dependency set. Keep every source

@@ -14,6 +14,7 @@ type typedIROrdinaryStartup struct {
 	rows       map[string]typedIRSelectedListPackage
 	edges      map[string][]string
 	launcher   string
+	library    string
 	logical    map[string]string
 	priorities map[string]string
 }
@@ -97,15 +98,22 @@ func (p *IRProgram) bindOrdinaryStartup(input []typedIRSelectedListPackage, sele
 					s.logical[id] = selection.logical[id]
 				}
 			} else {
-				if row.Name == "main" && !row.DepOnly {
-					s.launcher = id
+				if !row.DepOnly {
+					if s.launcher != "" || s.library != "" {
+						return fmt.Errorf("multiple selected ordinary startup roots")
+					}
+					if row.Name == "main" {
+						s.launcher = id
+					} else {
+						s.library = id
+					}
 				}
 				s.logical[id] = id
 			}
 		}
 		s.rows[id] = row
 	}
-	if s.launcher == "" || s.rows[s.launcher].ImportPath != s.launcher {
+	if s.library == "" && (s.launcher == "" || s.rows[s.launcher].ImportPath != s.launcher) {
 		return fmt.Errorf("missing ordinary executable launcher")
 	}
 	for _, row := range input {
@@ -125,7 +133,7 @@ func (p *IRProgram) bindOrdinaryStartup(input []typedIRSelectedListPackage, sele
 		}
 		return id
 	}
-	tasks, err := typedIRExecutableInitTasks(s.rows, s.edges, s.launcher, canonical, profile, probe)
+	tasks, err := typedIRSelectedInitTasks(s.rows, s.edges, s.launcher, canonical, profile, probe)
 	if err != nil {
 		return err
 	}
@@ -138,8 +146,27 @@ func (p *IRProgram) bindOrdinaryStartup(input []typedIRSelectedListPackage, sele
 	return nil
 }
 
-func (s *typedIROrdinaryStartup) project(p *IRProgram) ([]IRPackageID, error) {
+func (s *typedIROrdinaryStartup) orderedPackages() ([]string, error) {
+	if s.library != "" {
+		root := s.rows[s.library]
+		if s.launcher != "" || root.ImportPath != s.library || root.Name == "main" || root.DepOnly || root.Standard || root.ForTest != "" {
+			return nil, fmt.Errorf("different selected ordinary library startup root")
+		}
+		closure, err := typedIRArchivedReachable(s.library, s.edges)
+		if err != nil || len(closure) != len(s.rows) || !typedIRArchivedExactDeps(root, closure) {
+			return nil, fmt.Errorf("different ordinary library startup dependencies")
+		}
+		return typedIRArchivedStartupOrder(closure, s.edges, s.priorities)
+	}
 	roots, err := typedIRArchivedRuntimeRootPlanWithPriorities(s.rows, s.edges, s.launcher, s.priorities)
+	if err != nil {
+		return nil, err
+	}
+	return roots.EffectiveOrder, nil
+}
+
+func (s *typedIROrdinaryStartup) project(p *IRProgram) ([]IRPackageID, error) {
+	orderIDs, err := s.orderedPackages()
 	if err != nil {
 		return nil, err
 	}
@@ -153,7 +180,7 @@ func (s *typedIROrdinaryStartup) project(p *IRProgram) ([]IRPackageID, error) {
 	}
 	var order []IRPackageID
 	seen := make(map[IRPackageID]bool)
-	for _, actual := range roots.EffectiveOrder {
+	for _, actual := range orderIDs {
 		name, ok := s.logical[actual]
 		if !ok {
 			continue

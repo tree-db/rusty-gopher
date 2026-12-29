@@ -8,6 +8,52 @@ import (
 	"testing"
 )
 
+func TestTypedIRNamedLibraryUnitStartup(t *testing.T) {
+	typedIRMathPureTestProfile(t)
+	dir := t.TempDir()
+	for name, body := range map[string]string{
+		"go.mod":     "module example.org/order\n\ngo 1.26.3\n",
+		"a.b/a.go":   "package a\nimport (\"example.org/order/state\"; _ \"example.org/order/z\")\nfunc init(){state.X = state.X*10+1}\n",
+		"a-b/b.go":   "package b\nimport \"example.org/order/state\"\nfunc init(){state.X = state.X*10+2}\n",
+		"z/z.go":     "package z\nconst N = 1\n",
+		"state/s.go": "package state\nvar X int\n",
+		"order.go":   "package order\nimport (_ \"example.org/order/a.b\"; _ \"example.org/order/a-b\"; \"example.org/order/state\")\nfunc Read() int{return state.X}\n",
+	} {
+		path := filepath.Join(dir, name)
+		if err := os.MkdirAll(filepath.Dir(path), 0755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(path, []byte(body), 0600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	p, err := loadTypedIR(dir, ".", "omit")
+	if err != nil {
+		t.Fatal(err)
+	}
+	s := p.ordinaryStartup
+	if s == nil || s.library != "example.org/order" || s.launcher != "" || s.priorities["example.org/order/z"] != "" {
+		t.Fatal("incorrect production startup graph")
+	}
+	var observed []string
+	for _, id := range p.InitPackages {
+		if len(p.Packages[id].InitFuncs) != 0 {
+			observed = append(observed, p.Packages[id].Path)
+		}
+	}
+	if strings.Join(observed, " ") != "example.org/order/a.b example.org/order/a-b" {
+		t.Fatalf("unexpected sibling order: %v", observed)
+	}
+	p.InitPackages[0], p.InitPackages[1] = p.InitPackages[1], p.InitPackages[0]
+	if err := recheckLibrarySelection(p, ".", "omit"); err == nil || !strings.Contains(err.Error(), "startup order") {
+		t.Fatalf("stale production order: %v", err)
+	}
+	delete(s.edges, "example.org/order/a.b")
+	if _, err := s.project(p); err == nil {
+		t.Fatal("accepted incomplete production graph")
+	}
+}
+
 func TestTypedIRNamedLibraryUnit(t *testing.T) {
 	typedIRMathPureTestProfile(t)
 	original := os.Args
