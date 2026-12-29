@@ -18,6 +18,11 @@ ROOTS = {"p_package::f_file::g_TestOne": ("example.test/lib", "lib_test.go", "Te
          "p_package::f_file::g_TestTwo": ("example.test/lib", "lib_test.go", "TestTwo")}
 
 
+def retained_profile(directory, mode):
+    (directory / f"{mode}-sources.d").write_bytes(b"source")
+    return dict(full_suite=True, executed=True, sources_sha256=hashlib.sha256(b"source").hexdigest())
+
+
 def libtest(names):
     return (f"\nrunning {len(names)} tests\n" +
             "".join(f"test {name} ... ok\n" for name in names) +
@@ -202,9 +207,9 @@ class BuildEvidence(NegativeChecks):
                 crate = generated / name
                 crate.mkdir(parents=True)
                 (crate / "lib.rs").write_text("fn main() {}")
-            product = {"status": "passed", "baseline_match": True, "input_copies": copies,
+            product = {"backend": "legacy", "status": "passed", "baseline_match": True, "input_copies": copies,
                        "generated_files": m["source_inventory"](generated / "crate")[0],
-                       "profiles": {mode: {"full_suite": True, "executed": True}
+                       "profiles": {mode: retained_profile(generated, mode)
                                     for mode in m["PROFILES"]}}
             row = {"native": {"status": "passed"},
                    "source": {"files": m["source_inventory"](source)[0]},
@@ -239,9 +244,9 @@ class BuildEvidence(NegativeChecks):
                 crate = out / name / "legacy/crate"
                 crate.mkdir(parents=True)
                 (crate / "lib.rs").write_text("fn f() {}")
-                product = dict(status="passed", baseline_match=True, input_copies=["crate"],
+                product = dict(backend="legacy", status="passed", baseline_match=True, input_copies=["crate"],
                                generated_files=m["generated_inventory"](crate)[0],
-                               profiles={mode: dict(full_suite=True, executed=True) for mode in m["PROFILES"]})
+                               profiles={mode: retained_profile(crate.parent, mode) for mode in m["PROFILES"]})
                 rows[name] = dict(native={"status": "passed"}, products={"legacy": product},
                                   source={"files": m["source_inventory"](source)[0]})
             current = rows["current"]["products"]["legacy"]
@@ -302,6 +307,7 @@ class BuildEvidence(NegativeChecks):
 
             def emit(*args):
                 crate = directory / "crate"
+                debug.update(retained_profile(directory, "debug"))
                 crate.mkdir()
                 (crate / "Cargo.toml").write_text("[package]")
                 (crate / "Cargo.lock").touch()
@@ -353,8 +359,54 @@ class BuildEvidence(NegativeChecks):
                     record(*args)
                 self.assertFalse(evidence.exists())
             dep.write_text(f"{exe}: src/lib.rs\n")
-            record(*args)
+            with self.subTest("occupied dependency file"):
+                evidence.write_bytes(b"existing")
+                with self.assertRaises(FileExistsError):
+                    record(*args)
+                self.assertEqual(evidence.read_bytes(), b"existing")
+            evidence.unlink()
+            digest = record(*args)
             self.assertEqual(evidence.read_bytes(), dep.read_bytes())
+            self.assertEqual(digest, hashlib.sha256(dep.read_bytes()).hexdigest())
+
+    def test_retained_sources_required_for_each_backend(self):
+        for backend in ("legacy", "typed-ir"):
+            for change in ("missing", "different", "fifo", "symlink", "during-run"):
+                with self.subTest(backend=backend, change=change), tempfile.TemporaryDirectory() as tmp:
+                    out = Path(tmp).resolve()
+                    src = out / "earlier/source"
+                    src.mkdir(parents=True)
+                    (src / "a.go").write_text("package a")
+                    directory = src.parent / backend
+                    directory.mkdir()
+                    path = directory / "release-sources.d"
+                    (directory / "release-original-tests.json").write_bytes(b"receipt")
+                    stage = dict(retained_profile(directory, "release"), built=True, roots=["done"],
+                                 receipt_sha256=hashlib.sha256(b"receipt").hexdigest())
+                    if change == "during-run":
+                        stage["full_suite"] = False
+                    product = dict(backend=backend, status="passed", baseline_match=True,
+                                   input_copies=[], profiles={"release": stage})
+                    rows = {"earlier": dict(source={"files": m["source_inventory"](src)[0]},
+                                            products={backend: product})}
+                    m["recheck_inputs"](out, rows)
+                    self.assertTrue(product["baseline_match"])
+                    with m["checkpoint"](src.parent, rows):
+                        path.unlink()
+                        if change == "fifo":
+                            os.mkfifo(path)
+                        elif change in ("different", "during-run"):
+                            path.write_bytes(b"mutate")
+                        elif change == "symlink":
+                            (out / "copy").write_bytes(b"source")
+                            path.symlink_to(out / "copy")
+                    path.unlink(missing_ok=True)
+                    path.write_bytes(b"source")
+                    m["recheck_inputs"](out, rows)
+                    self.assertFalse(product["baseline_match"])
+                    self.assertEqual(product["error"]["kind"], "stale-depfile")
+                    self.assertFalse(stage["full_suite"])
+                    self.assertTrue(stage["built"] and stage["executed"])
 
     def test_first_go_command_is_private_and_mandatory(self):
         with tempfile.TemporaryDirectory() as tmp:
@@ -564,10 +616,25 @@ class BuildEvidence(NegativeChecks):
                     self.assertFalse(steps[name]["timed_out"])
                     self.assertEqual((logs / f"{name}.{name}").read_bytes(), b"x" * limit)
 
+    def test_occupied_command_logs_prevent_launch(self):
+        for stream in ("stdout", "stderr"):
+            with self.subTest(stream=stream), tempfile.TemporaryDirectory() as tmp:
+                logs, steps = Path(tmp), {}
+                path = logs / f"run.{stream}"
+                os.mkfifo(path)
+                # Hold a reader so a regression fails immediately instead of hanging the test.
+                with os.fdopen(os.open(path, os.O_RDONLY | os.O_NONBLOCK), "rb"), \
+                        mock.patch("subprocess.Popen", side_effect=AssertionError("launched child")), \
+                        self.assertRaises(FileExistsError):
+                    m["run"](["cmd"], logs, os.environ, logs, "run", steps)
+                self.assertIsNone(steps["run"]["exit"])
+                self.assertFalse(steps["run"]["completed"])
+
     def test_profile_capture_error_retains_completion(self):
         with tempfile.TemporaryDirectory() as tmp:
-            logs = Path(tmp)
             for code in (0, 2, None):
+                logs = Path(tmp) / str(code)
+                logs.mkdir()
                 def fail_capture(child, streams, deadline):
                     if code is not None:
                         child.wait(timeout=4)
@@ -594,7 +661,6 @@ class BuildEvidence(NegativeChecks):
 
     def test_profile_timeout_after_leader_exit(self):
         with tempfile.TemporaryDirectory() as tmp:
-            logs = Path(tmp)
             script = ("import subprocess,sys; "
                       "subprocess.Popen([sys.executable,'-c','import time;time.sleep(5)']); "
                       "sys.exit(2)")
@@ -605,6 +671,8 @@ class BuildEvidence(NegativeChecks):
 
             stage = dict(built=True, executed=False, full_suite=False)
             for code in (0, 2):
+                logs = Path(tmp) / str(code)
+                logs.mkdir()
                 with mock.patch.dict(m["run"].__globals__, TIMEOUT=0.4, capture=finished):
                     cmd = [sys.executable, "-IB", "-c", script.replace("exit(2)", f"exit({code})")]
                     step, _, _ = m["run_profile"](stage, cmd, logs, os.environ, logs, "debug-run", {})
@@ -625,6 +693,8 @@ class BuildEvidence(NegativeChecks):
 
             for code in (0, 2, None):
                 with self.subTest(exit=code):
+                    logs = Path(tmp) / str(code)
+                    logs.mkdir()
                     steps = {}
                     stage = dict(built=True, executed=False, full_suite=False)
                     end = "time.sleep(20)" if code is None else f"os._exit({code})"
@@ -646,6 +716,7 @@ class BuildEvidence(NegativeChecks):
             out = Path(tmp) / "report"
 
             def probe(directory, env, steps, go, pinned):
+                (directory / "report.json.pending").write_bytes(b"occupied")
                 script = "import os,time;os.write(2,b'z'*65536);time.sleep(20)"
                 m["successful"]([sys.executable, "-IB", "-c", script], directory, os.environ,
                                 directory, "probe", steps)
@@ -658,6 +729,8 @@ class BuildEvidence(NegativeChecks):
             report = json.loads((out / "report.json").read_bytes())
             self.assertFalse(report["baseline_match"])
             self.assertEqual(report["error"]["kind"], "output-limit")
+            self.assertEqual((out / "report.json.pending").read_bytes(), b"occupied")
+            self.assertEqual(list(out.glob(".report-*.tmp")), [])
             step = report["steps"]["probe"]
             self.assertEqual(step["output_limit"], "stderr")
             self.assertEqual(step["exit"], -9)
@@ -738,7 +811,9 @@ class BuildEvidence(NegativeChecks):
             with mock.patch.dict(m["native_tools"].__globals__, successful=probe):
                 tools = {}
                 isolated = {**m["go_environment"](out), "PATH": ""}
-                rust = m["native_tools"](out, isolated, {}, "/sdk/bin/go", tools)
+                rust, versions = m["native_tools"](out, isolated, {}, "/sdk/bin/go", tools)
+                self.assertEqual(versions, {"go": "go version go1.26.3 linux/amd64",
+                                            "cargo": "cargo 1.93.1 (test)", "rustc": "rustc 1.93.1 (test)"})
             m["verify_tools"](tools)
             self.assertEqual(set(tools), {"rustc", "cargo"})
             guard = m["RunTools"](tools)
@@ -829,7 +904,7 @@ class TypedReceipt(NegativeChecks):
                 (crate / "lib.rs").write_text("fn main() {}")
                 path = crate.parent / "debug-original-tests.json"
                 path.write_bytes(b"original")
-                stage = dict(full_suite=True, built=True, executed=True, roots=["done"],
+                stage = dict(retained_profile(crate.parent, "debug"), built=True, roots=["done"],
                              receipt_sha256=hashlib.sha256(b"original").hexdigest())
                 product = dict(backend="typed-ir", status="passed", baseline_match=True,
                                input_copies=["crate"], generated_files=m["generated_inventory"](crate)[0],
