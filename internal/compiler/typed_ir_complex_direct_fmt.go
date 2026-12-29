@@ -15,7 +15,7 @@ type typedIRComplexFmtBoxes map[*IRFunction]map[IRValueID]bool
 
 func typedIRPlainComplexFmtSpec(spec *typedIRFmtSpec)bool{
  return spec!=nil&&spec.flags==0&&spec.width==-1&&spec.precision==-1&&
-  strings.ContainsRune("fFeEgG",rune(spec.verb))
+  strings.ContainsRune("vfFeEgG",rune(spec.verb))
 }
 func typedIRPredeclaredComplex(t types.Type)bool{
  if t==nil{return false}
