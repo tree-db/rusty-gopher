@@ -195,6 +195,7 @@ type Compiler struct {
 	externalUnitCandidates map[string][]byte
 	externalUnitDecls map[types.Object]ast.Node
 	externalUnitInputs map[string][]byte
+	externalUnitSDK *rebuiltTestSources
 	usesStringSplitSeq bool
 	stringSplitSeqSites map[*ast.RangeStmt]*ast.CallExpr
 	boundedChannelCode map[*ast.FuncDecl]string
@@ -1953,12 +1954,7 @@ func (c *Compiler) parseGoFile(path string) (*ast.File, error) {
 	if raw := c.stockStringliteSource(path); raw != nil {
 		return parser.ParseFile(c.fs, path, raw, parser.ParseComments|parser.SkipObjectResolution)
 	}
-	if c.stockArithmetic != nil {
-		if raw, ok := c.stockArithmetic.packageSource[path]; ok {
-			return parser.ParseFile(c.fs, path, raw, parser.ParseComments|parser.SkipObjectResolution)
-		}
-	}
-	if raw, ok := c.externalUnitCandidates[path]; ok {
+	if raw, ok := c.arithmeticParserSource(path); ok {
 		return parser.ParseFile(c.fs, path, raw, parser.ParseComments|parser.SkipObjectResolution)
 	}
 	if c.requiresStrictOriginalInput(path) {
@@ -8279,11 +8275,8 @@ func (c *Compiler) emit() {
 					c.bad(f.Pos(), stockExternalUnitMode, "selected strings output lacks its original frozen source")
 				}
 			}
-			if !captured && c.stockArithmetic != nil {
-				raw, captured = c.stockArithmetic.packageSource[abs]
-			}
 			if !captured {
-				raw, captured = c.externalUnitInputs[abs]
+				raw, captured = c.arithmeticParserSource(abs)
 			}
 			if !captured && c.markerSource != nil {
 				raw, captured = c.markerSource.logical[abs]
