@@ -186,13 +186,22 @@ func TestTypedIRStartupCacheProgram(t *testing.T) {
 func TestTypedIRStartupChangedAfterList(t *testing.T) {
 	typedIRMathPureTestProfile(t)
 	t.Setenv("GOCACHEPROG", "")
-	dir := module(t, map[string]string{
+	dir := t.TempDir()
+	for name, src := range map[string]string{
 		"go.mod":         "module example.org/replace\n\ngo 1.26.3\n",
 		"state/state.go": "package state\nvar N int\n",
 		"a/a.go":         "package a\nimport (\"fmt\"; \"example.org/replace/state\")\nfunc init(){fmt.Println(17);state.N=state.N*10+1}\n",
 		"b/b.go":         "package b\nimport \"example.org/replace/state\"\nfunc init(){state.N=state.N*10+2}\n",
 		"main.go":        "package main\nimport (_ \"example.org/replace/a\";_ \"example.org/replace/b\";\"example.org/replace/state\")\nfunc main(){println(state.N)}\n",
-	})
+	} {
+		path := filepath.Join(dir, name)
+		if err := os.MkdirAll(filepath.Dir(path), 0700); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(path, []byte(src), 0600); err != nil {
+			t.Fatal(err)
+		}
+	}
 	driver, err := exec.LookPath("go")
 	if err != nil {
 		t.Fatal(err)
