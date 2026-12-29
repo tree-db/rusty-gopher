@@ -12,9 +12,10 @@ import (
 	"strings"
 )
 
-// Cache helpers own the locations and lifetimes of their export files.
-// Reacquire the selected archives in the driver's own disk cache before
-// asking nm for task symbols. Keep the caller's original GOENV intact.
+// The first list precedes parsing. Even a disk cache can have a valid
+// archive for older source at the same path. Re-list the parsed snapshot
+// and compare build IDs before using any task symbols. Cache helpers own
+// their files' lifetimes, so use the driver's disk cache for this replay.
 func (p *IRProgram) bindLocalStartupExports(probe *exec.Cmd, profile typedIRGoEnvironment, envArgs, listArgs []string, selected []byte, tests *typedIRTestSelection) error {
 	file, cleanup, err := typedIRFreezeGoEnvironmentFile(probe, profile)
 	if err != nil {
@@ -63,8 +64,14 @@ func (p *IRProgram) bindLocalStartupExports(probe *exec.Cmd, profile typedIRGoEn
 	if observed != profile {
 		return fmt.Errorf("different effective startup selection profile")
 	}
+	if err := p.checkSourceSnapshot(); err != nil {
+		return err
+	}
 	fresh, err := typedIRGoCommandOutput(typedIRFrozenGoCommand(probe, env, listArgs...), "list")
 	if err != nil {
+		return err
+	}
+	if err := p.checkSourceSnapshot(); err != nil {
 		return err
 	}
 	rows, err := typedIRMatchStartupExports(selected, fresh, tests)

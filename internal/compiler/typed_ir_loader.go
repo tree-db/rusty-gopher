@@ -764,12 +764,7 @@ func loadTypedIRWithOwnedArchiveIntentAndLibraryDiagnosticProfile(src,selector,t
 	}
 	if len(startupRows) != 0 && (selection != nil || p.Entry != 0) && p.needsExecutableStartup() &&
 		!p.bindSourceStartup(selection, environment) {
-		if environment.GOCACHEPROG != "" {
-			err = p.bindLocalStartupExports(probe, environment, envArgs, listArgs, raw, selection)
-		} else {
-			err = p.bindOrdinaryStartup(startupRows, selection, environment, probe)
-		}
-		if err != nil {
+		if err := p.bindLocalStartupExports(probe, environment, envArgs, listArgs, raw, selection); err != nil {
 			return nil, err
 		}
 	}
