@@ -250,6 +250,8 @@ func TestTypedIROriginalTreeDBWriterCompressionDecisionParity(t *testing.T){
   addDecision(fmt.Sprintf("tiny-avg-%d-low-first",avg),87,87*avg,low,high)
   addDecision(fmt.Sprintf("tiny-avg-%d-high-first",avg),87,87*avg,high,low)
  }
+ // 87*96-1 is above the tiny raw gate but has floor average 95, not 96.
+ addDecision("tiny-avg-floor-below-cut-low-first",87,8351,low,high)
  for _,raw:=range []int{131071,131072,131073}{
   addDecision(fmt.Sprintf("large-raw-%d-high-first",raw),16,raw,high,low)
   addDecision(fmt.Sprintf("large-raw-%d-low-first",raw),16,raw,low,high)
@@ -257,6 +259,8 @@ func TestTypedIROriginalTreeDBWriterCompressionDecisionParity(t *testing.T){
  for _,avg:=range []int{8191,8192,8193}{
   addDecision(fmt.Sprintf("large-avg-%d-high-first",avg),17,17*avg,high,low)
  }
+ // 17*8192-1 has floor average 8191, so high entropy cannot bypass.
+ addDecision("large-avg-floor-below-cut-high-first",17,139263,high,low)
  for _,avg:=range []int{4095,4096,4097}{
   addDecision(fmt.Sprintf("ultra-avg-%d-low-first",avg),33,33*avg,low,high)
   addDecision(fmt.Sprintf("ultra-avg-%d-high-first",avg),33,33*avg,high,low)
@@ -272,7 +276,7 @@ func TestTypedIROriginalTreeDBWriterCompressionDecisionParity(t *testing.T){
   n:=row.k;if n<0{n=0}
   fmt.Fprintf(&expected,"%s %t %d %d %t true\n",row.label,typedIRWriterCompressionDecisionOracle(row.k,row.raw,typedIRWriterCompressionSlice(row.backing,a)),n,n,row.k<0)
  }
- if len(entropy)!=23||len(rows)!=37{t.Fatalf("different independent observation roster entropy=%d decision=%d",len(entropy),len(rows))}
+ if len(entropy)!=23||len(rows)!=39{t.Fatalf("different independent observation roster entropy=%d decision=%d",len(entropy),len(rows))}
  source.WriteString("}\n")
  typedIRNumericProductionParityExactSourceFirst(t,"example.test/ordinary-original-writer-compression",func(*testing.T)string{return source.String()},"",expected.String())
 }
