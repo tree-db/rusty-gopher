@@ -33,6 +33,7 @@ type typedIRStockInventoryReceipt struct {
     profile *typedIRStockProfile
     path,root,dir string
     goOrder,compiledOrder,ignoredOrder string
+    commentAssemblyOrder,commentAssemblyPins string
 }
 
 func typedIRStockInventoryName(name string)bool{
@@ -71,7 +72,76 @@ func typedIRStockInventorySameSet(a,b []string)bool{
     return len(seen)==0
 }
 
+// This opt-in inventory class covers only selected physical assembly
+// members whose entire authenticated bytes are blank lines or ordinary
+// line comments. It is not assembly/linkage, a bodyless function
+// implementation, or any callable authority. Other stock callers remain
+// strictly Go-only; unsupported comment syntax also fails closed.
+func typedIRStockCommentOnlyAssembly(raw []byte)bool{
+    if len(raw)==0||len(raw)>64*1024{return false}
+    for _,b:=range raw{if (b<0x20||b>0x7e)&&b!='\n'&&b!='\r'&&b!='\t'{return false}}
+    for _,line:=range strings.Split(string(raw),"\n"){
+        line=strings.TrimSuffix(line,"\r")
+        if strings.ContainsRune(line,'\r'){return false}
+        line=strings.TrimSpace(line)
+        if line==""{continue}
+        if !strings.HasPrefix(line,"//"){return false}
+        text:=strings.TrimSpace(line[2:])
+        for _,prefix:=range []string{"go:","+build","line ","line\t","#"}{
+            if strings.HasPrefix(text,prefix){return false}
+        }
+    }
+    return true
+}
+
+func typedIRStockCommentAssemblyInventory(dir string,selected []string,pins map[string]string)(string,string,error){
+    if len(pins)==0{
+        if len(selected)!=0{return "","",fmt.Errorf("stock startup inventory does not cover selected assembly")}
+        return "","",nil
+    }
+    expected:=make([]string,0,len(pins))
+    for name,sum:=range pins{
+        if name==""||name!=filepath.Base(name)||filepath.IsAbs(name)||!strings.HasSuffix(name,".s")||
+            strings.ContainsAny(name,"/\\\r\n\x00")||len(sum)!=64{
+            return "","",fmt.Errorf("invalid pinned comment-only stock assembly source")
+        }
+        expected=append(expected,name)
+    }
+    sort.Strings(expected)
+    if !typedIRStockInventorySameSet(selected,expected){return "","",fmt.Errorf("different actual selected stock comment-only assembly roster")}
+    // A provider opting into this narrow physical class supplies all
+    // assembly siblings. No ignored assembly alternative or other
+    // foreign-source member receives authority from the comment pins.
+    entries,err:=os.ReadDir(dir);if err!=nil{return "","",err}
+    seen:=map[string]bool{}
+    for _,entry:=range entries{
+        name:=entry.Name()
+        switch strings.ToLower(filepath.Ext(name)){
+        case ".s":
+            sum,ok:=pins[name]
+            if !ok||!entry.Type().IsRegular(){return "","",fmt.Errorf("unexpected physical stock assembly source: %s",name)}
+            file:=filepath.Join(dir,name)
+            actual,err:=filepath.EvalSymlinks(file);if err!=nil||actual!=file{return "","",fmt.Errorf("noncanonical pinned stock assembly: %s",name)}
+            mode,err:=os.Lstat(file);if err!=nil||!mode.Mode().IsRegular()||mode.Size()>64*1024{return "","",fmt.Errorf("invalid physical pinned stock assembly: %s",name)}
+            raw,err:=os.ReadFile(file);if err!=nil{return "","",err}
+            if fmt.Sprintf("%x",sha256.Sum256(raw))!=sum||!typedIRStockCommentOnlyAssembly(raw){
+                return "","",fmt.Errorf("different pinned comment-only stock assembly: %s",name)
+            }
+            seen[name]=true
+        case ".c",".cc",".cpp",".cxx",".m",".h",".hh",".hpp",".f",".f90",".for",".swig",".swigcxx",".syso":
+            return "","",fmt.Errorf("unexpected physical foreign source beside stock comment-only assembly")
+        }
+    }
+    if len(seen)!=len(pins){return "","",fmt.Errorf("incomplete physical pinned stock comment-only assembly roster")}
+    digest:=make([]string,0,len(expected))
+    for _,name:=range expected{digest=append(digest,name+":"+pins[name])}
+    return strings.Join(selected,"\x00"),strings.Join(digest,"\x00"),nil
+}
+
 func authenticateTypedIRStockInventory(profile *typedIRStockProfile,spec typedIRStockInventorySpec)(*typedIRStockInventoryReceipt,error){
+    return authenticateTypedIRStockInventoryWithCommentAssembly(profile,spec,nil)
+}
+func authenticateTypedIRStockInventoryWithCommentAssembly(profile *typedIRStockProfile,spec typedIRStockInventorySpec,pins map[string]string)(*typedIRStockInventoryReceipt,error){
     if profile==nil||profile.GoVersion!="go1.26.3"||profile.GoOS!="linux"||profile.GoArch!="amd64"||
         !filepath.IsAbs(profile.GoRoot){
         return nil,fmt.Errorf("stock startup inventory requires the selected Go 1.26.3 linux/amd64 profile")
@@ -95,11 +165,13 @@ func authenticateTypedIRStockInventory(profile *typedIRStockProfile,spec typedIR
     canonical,err:=filepath.EvalSymlinks(dir);if err!=nil{return nil,err}
     if actual!=dir||canonical!=dir{return nil,fmt.Errorf("different canonical stock package directory: %s",spec.path)}
     info,err:=os.Stat(dir);if err!=nil||!info.IsDir(){return nil,fmt.Errorf("missing canonical stock package directory: %s",spec.path)}
-    if len(pkg.CgoFiles)+len(pkg.SFiles)+len(pkg.CFiles)+len(pkg.CXXFiles)+len(pkg.MFiles)+
+    if len(pins)==0&&len(pkg.SFiles)!=0||len(pkg.CgoFiles)+len(pkg.CFiles)+len(pkg.CXXFiles)+len(pkg.MFiles)+
         len(pkg.HFiles)+len(pkg.FFiles)+len(pkg.SwigFiles)+len(pkg.SwigCXXFiles)+len(pkg.SysoFiles)+
         len(pkg.EmbedFiles)+len(pkg.EmbedPatterns)!=0{
         return nil,fmt.Errorf("stock startup inventory does not cover foreign/generated/embedded selected sources: %s",spec.path)
     }
+    if len(pins)!=0&&len(pkg.IgnoredOtherFiles)!=0{return nil,fmt.Errorf("stock comment-only assembly receipt does not cover ignored foreign metadata: %s",spec.path)}
+    assemblyOrder,assemblyPins,err:=typedIRStockCommentAssemblyInventory(dir,pkg.SFiles,pins);if err!=nil{return nil,err}
     if len(spec.sources)==0||len(spec.selected)==0{return nil,fmt.Errorf("missing pinned stock source inventory: %s",spec.path)}
     remaining:=make(map[string]bool,len(spec.sources))
     for name,sum:=range spec.sources{
@@ -147,11 +219,13 @@ func authenticateTypedIRStockInventory(profile *typedIRStockProfile,spec typedIR
     // Keep actual declared/compiled order as part of the receipt.
     // Membership alone is not a substitute for the selected lists.
     return &typedIRStockInventoryReceipt{profile:profile,path:spec.path,root:root,dir:dir,
-        goOrder:strings.Join(goFiles,"\x00"),compiledOrder:strings.Join(compiled,"\x00"),ignoredOrder:strings.Join(ignored,"\x00")},nil
+        goOrder:strings.Join(goFiles,"\x00"),compiledOrder:strings.Join(compiled,"\x00"),ignoredOrder:strings.Join(ignored,"\x00"),
+        commentAssemblyOrder:assemblyOrder,commentAssemblyPins:assemblyPins},nil
 }
 func(a *typedIRStockInventoryReceipt) same(b *typedIRStockInventoryReceipt)bool{
     return a!=nil&&b!=nil&&a.profile==b.profile&&a.path==b.path&&a.root==b.root&&a.dir==b.dir&&
-        a.goOrder==b.goOrder&&a.compiledOrder==b.compiledOrder&&a.ignoredOrder==b.ignoredOrder
+        a.goOrder==b.goOrder&&a.compiledOrder==b.compiledOrder&&a.ignoredOrder==b.ignoredOrder&&
+        a.commentAssemblyOrder==b.commentAssemblyOrder&&a.commentAssemblyPins==b.commentAssemblyPins
 }
 
 // Pinned public io package, not its io/fs or io/ioutil subpackages.
