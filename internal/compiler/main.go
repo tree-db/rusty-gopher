@@ -61,6 +61,8 @@ type Package struct {
 	externalInitDecls map[*ast.FuncDecl]bool
 
 	rebuiltRuntimeTesting map[string]rebuiltTestExport
+	runtimeErrorImports   map[*ast.ImportSpec]bool
+	runtimeErrorRoots     map[*ast.FuncDecl]*externalRuntimeErrorPlan
 }
 type Compiler struct {
 	selectedLibrary *Package
@@ -187,6 +189,7 @@ type Compiler struct {
 	boundedAtomicImports map[*ast.ImportSpec]bool
 	stockSync, stockAtomic bool
 	plainStringRecover *plainStringRecoverPlan
+	externalRuntimeStringPanic bool
 	usesStringSplitSeq bool
 	stringSplitSeqSites map[*ast.RangeStmt]*ast.CallExpr
 	boundedChannelCode map[*ast.FuncDecl]string
@@ -1913,6 +1916,9 @@ func load(src, appendProfile, selector, namedEntry, tests string, stockStdlib bo
 	if external != nil {
 		c.checkExternalTests(external, externalBenchmarks, rootSelectionMode(tests))
 		c.checkRebuiltFmtCalls(external)
+		if tests == unitExamplesMode {
+			c.planExternalRuntimeErrors(external)
+		}
 	}
 	if external != nil || rootSelectionMode(tests) || tests == closedSharedValueUnitLoadMode || externalBenchmarks && primary != nil && primary.Name == "main" && len(primary.GoFiles) == 0 {
 		if (tests == unitExamplesMode || externalBenchmarks) && external == nil && primary != nil && primary.Name == "main" &&
@@ -2119,6 +2125,7 @@ type Emitter struct {
 	externalFixtureEmpty map[ast.Expr]bool
 
 	typedRecover     *typedRecoverPlan
+	externalRuntimeError *externalRuntimeErrorPlan
 	staticDefers     bool
 	exampleStreamClosePlan *exampleStreamClosePlan
 	benchmark        *types.Var
@@ -3827,6 +3834,9 @@ func (e Emitter) evalAt(x ast.Expr, want types.Type, style rustConditionStyle) s
 			return code
 		}
 		if code := e.emitBorrowedRuneCount(n); code != "" {
+			return code
+		}
+		if code := e.emitExternalRuntimeErrorCall(n); code != "" {
 			return code
 		}
 		if p := e.c.plainStringRecover; p != nil && p.panics[n] {
@@ -6871,6 +6881,7 @@ func (e Emitter) fun(f *ast.FuncDecl) (string, bool) {
 		}
 		e.testHandles = map[*types.Var]bool{sig.Params().At(0): true}
 	}
+	e.externalRuntimeError = e.p.runtimeErrorRoots[f]
 	e.formatReporters = e.findFormatReporters(f)
 	e.scopedHashes = e.planScopedHashes(f)
 	e.ownedBuffers, e.ownedBufferCalls = e.planOwnedBuffers(f)
@@ -6891,7 +6902,7 @@ func (e Emitter) fun(f *ast.FuncDecl) (string, bool) {
 		}
 	}
 	liveReceiverDefer := e.liveReceiverDeferPlan(f)
-	if namedResultDefer == nil && e.namedErrorDefer == nil && liveReceiverDefer == nil && e.exampleStreamClosePlan == nil && (e.c.plainStringRecover == nil || e.c.plainStringRecover.main != f) {
+	if e.externalRuntimeError == nil && namedResultDefer == nil && e.namedErrorDefer == nil && liveReceiverDefer == nil && e.exampleStreamClosePlan == nil && (e.c.plainStringRecover == nil || e.c.plainStringRecover.main != f) {
 		e.staticDefers = e.planStaticDefers(f, sig)
 		if !e.staticDefers {
 			e.typedRecover = e.planTypedRecover(f, sig)
@@ -7123,7 +7134,10 @@ func (e Emitter) fun(f *ast.FuncDecl) (string, bool) {
 	e.checkDefaultIntPackageOperands(f.Body)
 	e.pathDotReturn, e.pathDotParam = e.planPathDotReturn(f, fn, sig)
 	var code string
-	if namedResultDefer != nil {
+	if p := e.externalRuntimeError; p != nil {
+		e.useTestCell = true
+		code = e.emitExternalRuntimeErrorBody(f, p)
+	} else if namedResultDefer != nil {
 		code = e.emitNamedResultDefer(namedResultDefer)
 	} else if e.namedErrorDefer != nil {
 		code = e.emitNamedErrorDefer(f, e.namedErrorDefer, rt)
@@ -7924,6 +7938,9 @@ func (c *Compiler) emit() {
 							if p := c.stockTestShuffle; p != nil && p.imports[im] {
 								continue
 							}
+							if test && p.runtimeErrorImports[im] {
+								continue
+							}
 							if c.stockArithmetic.aliasImport(f, im) {
 								continue
 							}
@@ -8442,7 +8459,7 @@ func (c *Compiler) emit() {
 		}
 		top.WriteString("pub mod go_typed_panic;\n")
 		runtime := typedPanicRuntime
-		if c.plainStringRecover != nil || c.recursiveIntExample != nil && c.recursiveIntExample.outer != nil || c.closedSharedValueUnit != nil && c.closedSharedValueUnit.panicsText {
+		if c.plainStringRecover != nil || c.externalRuntimeStringPanic || c.recursiveIntExample != nil && c.recursiveIntExample.outer != nil || c.closedSharedValueUnit != nil && c.closedSharedValueUnit.panicsText {
 			runtime += plainStringRecoverRuntime
 		}
 		if c.typedPanicTests {

@@ -89,7 +89,7 @@ def main():
         argv = [args.compiler, "translate", "--source", stock, "--stock-stdlib", "--package", f"./{OWNER}",
                 "--tests", "unit-examples", "--append-profile", PROFILE, "--postprocess", "none", "--out"]
         refuse([*argv, work / "original"], env, "unsupported",
-               "unsupported import runtime", "math/bits/bits_test.go", 9, 2)
+               "unsupported import unsafe", "math/bits/bits_test.go", 11, 2)
 
         proxy = work / "go"
         proxy.write_bytes(Path(__file__).read_bytes())

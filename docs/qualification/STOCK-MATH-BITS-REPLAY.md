@@ -109,13 +109,33 @@ Rust, including narrow integer overflow and wide signed right shifts.
 
     bash scripts/verify/verify-external-fixed-table-init.sh "$compiler"
 
-The untouched original mixed selection now refuses with
+The fixed-table change moved the first refusal to
 `unsupported import runtime` at `math/bits/bits_test.go:9:2`.
-The six arithmetic recovery tests assert `runtime.Error`. The rebuilt
-export supplies that type for Go checking, and Rust emission still
-requires a checked recovery and payload-lowering path. With
-`--tests include`, explicit benchmark replay for
-`BenchmarkLeadingZeros` is the first refusal. Both stop before Rust
-output. The separate 28 examples and five reviewed fixed-cohort suites
-keep their existing evidence. The 62-root mixed Rust parity gate stays
-open.
+
+## External arithmetic tests can recover and assert runtime.Error
+
+The checked external `unit-examples` path plans the six original
+arithmetic tests' first-statement defer, direct `recover`, nil check,
+and comma-ok assertion of the rebuilt runtime's named `Error`.
+It checks every use of that runtime import and uses the original
+comparison and diagnostics. The two stock arithmetic payloads
+carry their exact Go messages. An ordinary string panic with identical
+text reaches the assertion with `ok == false`. Calling `Error` on
+the resulting nil interface fails, and a foreign native unwind
+escapes with its original payload.
+
+    python3 -IB scripts/verify/verify-external-runtime-error.py "$compiler"
+
+This verifier runs an independent external fixture using actual stock
+zero and overflow operations, successful division, a string panic,
+and an import alias. Its five roots match native Go in both Go-free
+Rust profiles. It also checks the observable failure diagnostics,
+payload identity and atomic refusal of mixed or unproved uses.
+
+The unchanged full selection now reaches `unsupported import unsafe`
+at `math/bits/bits_test.go:11:2` and stops before emitting Rust.
+`TestUintSize` uses `unsafe.Sizeof` at line 16. With `--tests include`,
+explicit benchmark replay for `BenchmarkLeadingZeros` remains the first
+refusal. The 28 separately verified examples and five reviewed fixed
+cohort suites retain their existing evidence. The 62-root mixed Rust
+parity gate stays open.
