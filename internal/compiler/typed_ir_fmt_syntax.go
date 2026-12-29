@@ -158,6 +158,14 @@ func typedIRFmtQuotedStringSliceSpec(spec *typedIRFmtSpec,t types.Type)bool{
     return spec!=nil&&spec.verb=='q'&&spec.flags==0&&spec.width==-1&&spec.precision==-1&&typedIRFmtQuotedStringSlice(t)
 }
 
+// Bare %s on exactly the same checked unnamed []string descriptor as
+// the earlier %q mode formats each visible string as raw text. Aliases
+// remain identical; named/nested element and slice types and modified
+// directives obtain no new static formatter authority.
+func typedIRFmtRawStringSliceSpec(spec *typedIRFmtSpec,t types.Type)bool{
+    return spec!=nil&&spec.verb=='s'&&spec.flags==0&&spec.width==-1&&spec.precision==-1&&typedIRFmtQuotedStringSlice(t)
+}
+
 // Attach only the actual static capabilities of this typed value. The
 // existing ordinary default renderer and its strict no-nested-method
 // predicate remain unchanged. New syntax/text/decimal modes cannot be
@@ -189,7 +197,12 @@ func(e *irRustEmitter) staticAggregateFmtBranches(t types.Type,ref string)([]str
     if typedIRFmtQuotedStringSlice(t){
         // Iterate the live visible Slice header, not the backing extent
         // or a prior snapshot. Nil and empty both have zero elements.
-        parts=append(parts,"if spec.quoted_string_slice() { let mut out = vec![b'[']; for at in 0..("+ref+").len() { if at != 0 { out.push(b' '); } let item = ("+ref+").get(at); out.extend(crate::go_fmt_scalar::aggregate_quoted_string(&item, spec)?); } out.push(b']'); return Ok(out); }")
+        for _,mode:=range []struct{predicate,leaf string}{
+            {"quoted_string_slice","aggregate_quoted_string"},
+            {"raw_string_slice","aggregate_raw_string"},
+        }{
+            parts=append(parts,"if spec."+mode.predicate+"() { let mut out = vec![b'[']; for at in 0..("+ref+").len() { if at != 0 { out.push(b' '); } let item = ("+ref+").get(at); out.extend(crate::go_fmt_scalar::"+mode.leaf+"(&item, spec)?); } out.push(b']'); return Ok(out); }")
+        }
     }
     if typedIRFmtByteElement(t)!=nil{
         expression,err:=e.byteFmtExpression(t,ref);if err!=nil{return nil,err}
