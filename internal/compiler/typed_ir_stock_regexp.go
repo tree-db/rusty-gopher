@@ -1254,6 +1254,42 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "d6f6ff9a378485b298a5286656da665ba74413d36db0979633275d2e708145d4"
 `
 
+type typedIRRegexpAssetDescriptor struct{RawSHA256,NormalizedSHA256 string;Captures int}
+type typedIRRegexpAssetSite struct{File IRFileID;Start,End int;Symbol IRSymbolID;Operation string;Descriptors []typedIRRegexpAssetDescriptor}
+type typedIRRegexpAssetReceipt struct{
+    Schema,GoVersion,UnicodeVersion,RuntimeSHA256,CargoManifestSHA256,CargoLockSHA256 string
+    ReplacementRanges int
+    Sites []typedIRRegexpAssetSite
+}
+
+// Rebind only the published runtime digest after the existing staged
+// formatter/check/fix inventory validation. The input map is the raw
+// checked emitter output, not tool-controlled staged metadata. Require
+// the exact canonical raw receipt and locked Cargo/runtime asset pair;
+// no other source or receipt field is changed.
+func typedIRRegexpPublishedReceipt(files map[string][]byte,finalRuntime []byte)([]byte,error){
+    raw,hasReceipt:=files["go2rust-stock-regexp.json"]
+    runtime,hasRuntime:=files["src/go_regexp.rs"]
+    if !hasReceipt&&!hasRuntime{return nil,nil}
+    if !hasReceipt||!hasRuntime||len(raw)==0||len(runtime)==0||len(finalRuntime)==0{return nil,fmt.Errorf("missing paired prepared regexp publication asset")}
+    var receipt typedIRRegexpAssetReceipt
+    if err:=json.Unmarshal(raw,&receipt);err!=nil{return nil,fmt.Errorf("invalid raw prepared regexp publication receipt: %w",err)}
+    canonical,err:=json.MarshalIndent(receipt,"","  ")
+    if err!=nil{return nil,err}
+    if string(append(canonical,'\n'))!=string(raw){return nil,fmt.Errorf("noncanonical raw prepared regexp publication receipt")}
+    sum:=func(data []byte)string{return fmt.Sprintf("%x",sha256.Sum256(data))}
+    if receipt.Schema!="go2rust-stock-regexp/v1"||receipt.GoVersion!="go1.26.3"||receipt.UnicodeVersion!="15.0.0"||
+        receipt.ReplacementRanges!=706||len(receipt.Sites)==0||receipt.RuntimeSHA256!=sum(runtime)||
+        string(files["Cargo.toml"])!=typedIRRegexpCargoManifest||string(files["Cargo.lock"])!=typedIRRegexpCargoLock||
+        receipt.CargoManifestSHA256!=sum(files["Cargo.toml"])||receipt.CargoLockSHA256!=sum(files["Cargo.lock"]){
+        return nil,fmt.Errorf("different raw prepared regexp publication custody")
+    }
+    receipt.RuntimeSHA256=sum(finalRuntime)
+    refreshed,err:=json.MarshalIndent(receipt,"","  ")
+    if err!=nil{return nil,err}
+    return append(refreshed,'\n'),nil
+}
+
 func(q *typedIRRegexpProvider) appendAssets(root *strings.Builder,out map[string][]byte)error{
     if err:=q.revalidate();err!=nil{return err}
     if root==nil||out==nil||out["src/go_regexp.rs"]!=nil||out["go2rust-stock-regexp.json"]!=nil{return fmt.Errorf("different actual regexp asset owner")}
@@ -1274,21 +1310,15 @@ func(q *typedIRRegexpProvider) appendAssets(root *strings.Builder,out map[string
     data:=append(append([]byte(nil),typedIRRegexpRust...),[]byte(ranges.String())...)
     root.WriteString("mod go_regexp;\n")
     out["src/go_regexp.rs"]=data
-    type descriptorRow struct{RawSHA256,NormalizedSHA256 string;Captures int}
-    type siteRow struct{File IRFileID;Start,End int;Symbol IRSymbolID;Operation string;Descriptors []descriptorRow}
-    var sites []siteRow
+    var sites []typedIRRegexpAssetSite
     for f,rows:=range q.calls{for sp,site:=range rows{
-        row:=siteRow{File:sp.File,Start:sp.Start,End:sp.End,Symbol:f.Symbol,Operation:site.operation}
-        for _,d:=range site.descriptors{row.Descriptors=append(row.Descriptors,descriptorRow{
+        row:=typedIRRegexpAssetSite{File:sp.File,Start:sp.Start,End:sp.End,Symbol:f.Symbol,Operation:site.operation}
+        for _,d:=range site.descriptors{row.Descriptors=append(row.Descriptors,typedIRRegexpAssetDescriptor{
             fmt.Sprintf("%x",sha256.Sum256([]byte(d.raw))),fmt.Sprintf("%x",sha256.Sum256([]byte(d.pattern))),len(d.names)-1})}
         sites=append(sites,row)
     }}
     sort.Slice(sites,func(i,j int)bool{a,b:=sites[i],sites[j];if a.File!=b.File{return a.File<b.File};if a.Start!=b.Start{return a.Start<b.Start};return a.Symbol<b.Symbol})
-    receipt,err:=json.MarshalIndent(struct{
-        Schema,GoVersion,UnicodeVersion,RuntimeSHA256,CargoManifestSHA256,CargoLockSHA256 string
-        ReplacementRanges int
-        Sites []siteRow
-    }{"go2rust-stock-regexp/v1","go1.26.3","15.0.0",fmt.Sprintf("%x",sha256.Sum256(data)),
+    receipt,err:=json.MarshalIndent(typedIRRegexpAssetReceipt{"go2rust-stock-regexp/v1","go1.26.3","15.0.0",fmt.Sprintf("%x",sha256.Sum256(data)),
         fmt.Sprintf("%x",sha256.Sum256([]byte(typedIRRegexpCargoManifest))),fmt.Sprintf("%x",sha256.Sum256([]byte(typedIRRegexpCargoLock))),
         count,sites},"","  ")
     if err!=nil{return err}

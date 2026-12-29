@@ -1,6 +1,9 @@
 package compiler
 
 import (
+    "crypto/sha256"
+    "encoding/json"
+    "fmt"
     "go/constant"
     "os"
     "path/filepath"
@@ -407,4 +410,54 @@ func TestTypedIRImportOnlyRegexpProviderMustBeAbsent(t *testing.T){
     q.stock.regexpProvider=nil
     restored,err:=typedIRImportOnlyKnownProviders(p,q)
     if err!=nil||!reflect.DeepEqual(restored,original){t.Fatal("different restored inert capsule provider roster",err)}
+}
+
+func TestTypedIRRegexpPublishedReceiptIntegrity(t *testing.T){
+    sum:=func(raw []byte)string{return fmt.Sprintf("%x",sha256.Sum256(raw))}
+    rawRuntime:=[]byte("pub(crate) fn value()->bool{true}\n")
+    finalRuntime:=[]byte("pub(crate) fn value() -> bool {\n    true\n}\n")
+    original:=typedIRRegexpAssetReceipt{
+        Schema:"go2rust-stock-regexp/v1",GoVersion:"go1.26.3",UnicodeVersion:"15.0.0",
+        RuntimeSHA256:sum(rawRuntime),CargoManifestSHA256:sum([]byte(typedIRRegexpCargoManifest)),
+        CargoLockSHA256:sum([]byte(typedIRRegexpCargoLock)),ReplacementRanges:706,
+        Sites:[]typedIRRegexpAssetSite{{File:1,Start:15,End:30,Symbol:2,Operation:"must_compile",
+            Descriptors:[]typedIRRegexpAssetDescriptor{{sum([]byte("x")),sum([]byte("x")),0}}}},
+    }
+    encode:=func(r typedIRRegexpAssetReceipt)[]byte{
+        t.Helper();raw,err:=json.MarshalIndent(r,"","  ");if err!=nil{t.Fatal(err)};return append(raw,'\n')
+    }
+    rawReceipt:=encode(original)
+    files:=map[string][]byte{
+        "src/go_regexp.rs":rawRuntime,"go2rust-stock-regexp.json":rawReceipt,
+        "Cargo.toml":[]byte(typedIRRegexpCargoManifest),"Cargo.lock":[]byte(typedIRRegexpCargoLock),
+    }
+    if got,err:=typedIRRegexpPublishedReceipt(nil,nil);err!=nil||got!=nil{t.Fatal("inert absent regexp assets",err)}
+    if got,err:=typedIRRegexpPublishedReceipt(files,rawRuntime);err!=nil||string(got)!=string(rawReceipt){t.Fatal("unchanged raw runtime receipt",err)}
+    want:=original;want.RuntimeSHA256=sum(finalRuntime)
+    if got,err:=typedIRRegexpPublishedReceipt(files,finalRuntime);err!=nil||string(got)!=string(encode(want)){
+        t.Fatal("final digest-only regexp publication receipt",err)
+    }
+    if string(files["go2rust-stock-regexp.json"])!=string(rawReceipt)||string(files["src/go_regexp.rs"])!=string(rawRuntime){
+        t.Fatal("staged refresh changed raw emitted asset custody")
+    }
+    rows:=[]struct{name string;copy func(map[string][]byte);final []byte}{
+        {"missing paired receipt",func(m map[string][]byte){delete(m,"go2rust-stock-regexp.json")},finalRuntime},
+        {"missing paired runtime",func(m map[string][]byte){delete(m,"src/go_regexp.rs")},finalRuntime},
+        {"copied raw runtime",func(m map[string][]byte){m["src/go_regexp.rs"]=finalRuntime},finalRuntime},
+        {"copied raw digest",func(m map[string][]byte){r:=original;r.RuntimeSHA256=sum(finalRuntime);m["go2rust-stock-regexp.json"]=encode(r)},finalRuntime},
+        {"copied schema",func(m map[string][]byte){r:=original;r.Schema="different";m["go2rust-stock-regexp.json"]=encode(r)},finalRuntime},
+        {"copied replacement census",func(m map[string][]byte){r:=original;r.ReplacementRanges++;m["go2rust-stock-regexp.json"]=encode(r)},finalRuntime},
+        {"copied Cargo receipt digest",func(m map[string][]byte){r:=original;r.CargoLockSHA256=sum(finalRuntime);m["go2rust-stock-regexp.json"]=encode(r)},finalRuntime},
+        {"copied Cargo input",func(m map[string][]byte){m["Cargo.lock"]=finalRuntime},finalRuntime},
+        {"unknown raw receipt field",func(m map[string][]byte){
+            r:=strings.TrimSuffix(string(rawReceipt),"\n}\n")
+            m["go2rust-stock-regexp.json"]=[]byte(r+",\n  \"Unexpected\": true\n}\n")
+        },finalRuntime},
+        {"empty final stage runtime",func(m map[string][]byte){},nil},
+    }
+    for _,row:=range rows{t.Run(row.name,func(t *testing.T){
+        copied:=map[string][]byte{};for k,v:=range files{copied[k]=v};row.copy(copied)
+        if got,err:=typedIRRegexpPublishedReceipt(copied,row.final);err==nil||got!=nil{t.Fatal("copied regexp receipt/asset contradiction admitted",err)}
+    })}
+    if got,err:=typedIRRegexpPublishedReceipt(files,finalRuntime);err!=nil||string(got)!=string(encode(want)){t.Fatal("restored exact publication receipt",err)}
 }

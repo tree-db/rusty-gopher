@@ -218,6 +218,28 @@ func (c *Compiler) postprocess(stage, mode string) error {
 	if seen != len(c.files) {
 		return fmt.Errorf("postprocess: generated output missing")
 	}
+	// The prepared regexp receipt contains a digest of the actual
+	// published runtime. Only refresh after all tool output and protected
+	// file checks have succeeded, from the regular staged Rust member;
+	// tool-controlled metadata cannot supply the starting receipt.
+	_, hasRegexpReceipt := c.files["go2rust-stock-regexp.json"]
+	_, hasRegexpRuntime := c.files["src/go_regexp.rs"]
+	if hasRegexpReceipt || hasRegexpRuntime {
+		if !hasRegexpReceipt || !hasRegexpRuntime {
+			return fmt.Errorf("postprocess: missing paired regexp publication asset")
+		}
+		finalRuntime, err := os.ReadFile(filepath.Join(stage, "src/go_regexp.rs"))
+		if err != nil {
+			return err
+		}
+		updated, err := typedIRRegexpPublishedReceipt(c.files, finalRuntime)
+		if err != nil {
+			return err
+		}
+		if err = os.WriteFile(filepath.Join(stage, "go2rust-stock-regexp.json"), updated, 0644); err != nil {
+			return err
+		}
+	}
 	data, e := json.MarshalIndent(receipt, "", "  ")
 	if e != nil {
 		return e

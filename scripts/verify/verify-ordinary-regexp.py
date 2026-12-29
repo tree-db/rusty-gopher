@@ -261,6 +261,45 @@ def qualify(name,source,want,rows,patterns,compiler,cache,root,go_env):
             "actual_source_roster":snapshot,"actual_provider_receipt":receipt}
 
 
+def verify_postprocessed_receipt(source,prior,compiler,cache,root,go_env):
+    # Re-emit the exact first fixture with actual normal cargo fmt
+    # publication. No native/Rust program build or execution is repeated.
+    directory=root/"published-fmt";directory.mkdir(mode=0o700)
+    src=directory/"source";src.mkdir(mode=0o700)
+    package="example.invalid/ordinary-regexp-first"
+    raw=source.encode()
+    (src/"go.mod").write_text("module "+package+"\n\ngo 1.23\n")
+    (src/"main.go").write_bytes(raw)
+    original=graph.common.physical_files(src)
+    home=directory/"cargo-home";home.mkdir(mode=0o700)
+    (home/"config.toml").write_bytes(graph.common.vendor_config(cache/"vendor"))
+    cache_before=graph.validate_cache(cache)
+    generated=directory/"generated"
+    source_env={**go_env,"CARGO_HOME":str(home),"CARGO_NET_OFFLINE":"true"}
+    source_env.pop("GOROOT")
+    translated,seconds=checked([compiler,"translate","--source",src,"--package",".","--postprocess","fmt","--backend","typed-ir","--tests","omit","--out",generated],
+                              source_env,src,timeout=120)
+    require(not translated.stderr and graph.common.physical_files(src)==original,"actual postprocessed regexp changed original or emitted diagnostic")
+    snapshot,receipt=verify_emitted(generated,raw,package,prior["patterns"])
+    old=prior["actual_source_roster"]
+    require(set(snapshot)==set(old)|{"go2rust-postprocess.json","rustfmt.toml"},"different formatted regexp publication roster")
+    for rel,digest in old.items():
+        if not rel.endswith(".rs") and rel!="go2rust-stock-regexp.json":
+            require(snapshot[rel]==digest,"different protected published regexp asset: "+rel)
+    require(snapshot["src/go_regexp.rs"]!=old["src/go_regexp.rs"],"actual regexp runtime was not reformatted")
+    expect={**prior["actual_provider_receipt"],"RuntimeSHA256":snapshot["src/go_regexp.rs"]}
+    require(receipt==expect,"formatted runtime refresh changed other regexp receipt fields")
+    post=json.loads(graph.exact_bytes(generated/"go2rust-postprocess.json"))
+    require(post["schema"]=="go2rust-postprocess/v1" and post["mode"]=="fmt" and post["fixed_files"]==[] and post["warnings"]==[],
+            "different actual fmt publication receipt")
+    require(graph.exact_bytes(generated/"rustfmt.toml")==b'edition = "2021"\nstyle_edition = "2021"\n',
+            "different actual fmt config")
+    require(graph.validate_cache(cache)==cache_before,"actual fmt publication changed pinned cache custody")
+    return {"source_sha256":sha(raw),"source_first_seconds":seconds,"before_runtime_sha256":old["src/go_regexp.rs"],
+            "published_runtime_sha256":snapshot["src/go_regexp.rs"],"published_asset_roster":snapshot,
+            "published_provider_receipt":receipt,"postprocess_receipt":post}
+
+
 def main():
     parser=argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--compiler",type=Path,required=True)
@@ -298,9 +337,10 @@ def main():
     # by the Go compiler source/physical proof as well.
     reports=[qualify("first",first,want,count,pattern_count,compiler,cache,root,go_env),
              qualify("second",second,want2,count2,7,compiler,cache,root,go_env)]
+    formatted=verify_postprocessed_receipt(first,reports[0],compiler,cache,root,go_env)
     require(graph.validate_cache(cache)==original,"different final exact regexp cache")
     print(json.dumps({"schema":"ordinary-regexp-native-parity/v1","compiler_sha256":sha(graph.exact_bytes(compiler)),
-                      "approved_graph":graph.GRAPH,"registry_archives":original,"cases":reports},sort_keys=True))
+                      "approved_graph":graph.GRAPH,"registry_archives":original,"cases":reports,"postprocess":formatted},sort_keys=True))
 
 
 if __name__=="__main__":main()
