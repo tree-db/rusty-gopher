@@ -272,6 +272,22 @@ def legacy_executable(raw, crate, target, mode):
     return path
 
 
+def check_cargo_config(crate, env):
+    home = Path(env["CARGO_HOME"])
+    for base in [home, *(parent / ".cargo" for parent in (crate, *crate.parents))]:
+        for name in ("config", "config.toml"):
+            path = base / name
+            require(not path.exists() and not path.is_symlink(),
+                    "cargo-config", f"unexpected Cargo configuration at {path}")
+
+
+def collect_product(result, *args):
+    try:
+        qualify_product(*args, result)
+    except (OSError, ValueError, KeyError, TypeError, RuntimeError) as exc:
+        result.update(status="failed", baseline_match=False, error=failure(exc))
+
+
 def qualify_product(cli, source, files, native, metadata, events, env, rust_env, directory, result):
     backend, histories = result["backend"], result["steps"]
     expectation = result["expect_refusal"]
@@ -304,7 +320,8 @@ def qualify_product(cli, source, files, native, metadata, events, env, rust_env,
         stage = result["profiles"][mode]
         stage["stage"] = "build"
         try:
-            raw = successful(["cargo", "test", "--no-run", "--locked", "--offline", *flags,
+            check_cargo_config(crate, rust_env)
+            raw = successful([rust_env["CARGO"], "test", "--no-run", "--locked", "--offline", *flags,
                               *cargo_target, "--message-format=json", "--target-dir", target],
                              crate, rust_env, directory, f"{mode}-build", histories)
             if backend == "typed-ir":
@@ -366,12 +383,8 @@ def load_baseline():
 
 
 def native_tools(out, env, steps):
-    for label, want in (("go", "go version go1.26.3 linux/amd64"),
-                        ("cargo", "cargo 1.93.1 "), ("rustc", "rustc 1.93.1 ")):
-        version = successful([label, "version" if label == "go" else "--version"],
-                             out, env, out, f"{label}-version", steps).decode().strip()
-        require(version == want if label == "go" else version.startswith(want),
-                "wrong-toolchain", f"version mismatch: {version}")
+    version = successful(["go", "version"], out, env, out, "go-version", steps).decode().strip()
+    require(version == "go version go1.26.3 linux/amd64", "wrong-toolchain", f"version mismatch: {version}")
     rust = Path(successful(["rustc", "--print", "sysroot"], out, env, out,
                            "rust-sysroot", steps).decode().strip())
     tools, home = out / "rust-tools", out / "rust-home"
@@ -383,10 +396,15 @@ def native_tools(out, env, steps):
         if path := shutil.which(name, path=env["PATH"]):
             (tools / name).symlink_to(path)
     require(not shutil.which("go", path=str(tools)), "invalid-environment", "Go visible in Rust PATH")
-    return {"PATH": str(tools), "HOME": str(home), "CARGO_HOME": str(home),
-            "TMPDIR": env["TMPDIR"], "RUSTC": str(tools / "rustc"),
-            "RUSTDOC": str(tools / "rustdoc"), "LANG": "C",
-            **{name: value for name, value in PROFILE.items() if name.startswith("CARGO_")}}
+    rust_env = {"PATH": str(tools), "HOME": str(home), "CARGO_HOME": str(home),
+                "TMPDIR": env["TMPDIR"], "RUSTC": str(tools / "rustc"),
+                "CARGO": str(tools / "cargo"), "RUSTDOC": str(tools / "rustdoc"), "LANG": "C",
+                **{name: value for name, value in PROFILE.items() if name.startswith("CARGO_")}}
+    for name in ("cargo", "rustc"):
+        version = successful([rust_env[name.upper()], "--version"], out, rust_env, out,
+                             f"{name}-version", steps).decode().strip()
+        require(version.startswith(f"{name} 1.93.1 "), "wrong-toolchain", f"version mismatch: {version}")
+    return rust_env
 
 
 def qualify_row(cli, entry, env, rust_env, directory, row):
@@ -412,11 +430,8 @@ def qualify_row(cli, entry, env, rust_env, directory, row):
     events, native = collect_native(raw, source, entry, metadata)
     row["native"].update(status="passed", roots=record(native), events=events)
     for backend, result in row["products"].items():
-        try:
-            qualify_product(cli, source, files, native, metadata, events, env,
-                            rust_env, directory / backend, result)
-        except (OSError, ValueError, KeyError, TypeError, RuntimeError) as exc:
-            result.update(status="failed", error=failure(exc))
+        collect_product(result, cli, source, files, native, metadata, events, env,
+                        rust_env, directory / backend)
     require(source_inventory(source) == (files, digest), "source-mutated",
             "a qualification command changed the copied Go sources")
 
@@ -501,7 +516,8 @@ def main():
     report["control_counts"] = report_counts(row for name, row in rows.items() if name == CONTROL)
     report["baseline_match"] = ("error" not in report and rows.keys() == baseline["rows"].keys() and
                                 all("error" not in row and row["native"]["status"] == "passed" and
-                                    all(item["baseline_match"] for item in row["products"].values())
+                                    all(item["baseline_match"] and item["status"] in ("passed", "refused")
+                                        for item in row["products"].values())
                                     for row in rows.values()))
     report["seconds"] = round(time.monotonic() - started, 3)
     pending = out / "report.json.pending"

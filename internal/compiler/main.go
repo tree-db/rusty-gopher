@@ -59,6 +59,8 @@ type Package struct {
 	externalInitDecls map[*ast.FuncDecl]bool
 }
 type Compiler struct {
+	selectedLibrary *Package
+
 	markerSource *markerModuleSource
 	markerExample *markerMapExample
 	closedEncoderWriterEmission *closedEncoderWriterEmission
@@ -903,13 +905,18 @@ func Run() (exit int) {
 	}()
 	if len(os.Args)>1&&os.Args[1]=="diagnose-rust"{return runTypedIRDiagnoseRust(os.Args[2:])}
 	if len(os.Args) < 2 || os.Args[1] != "translate" {
-		fmt.Fprintln(os.Stderr, "usage: go2rust translate --source GO_MODULE --out NEW_DIRECTORY [--backend legacy|typed-ir] [--package ./relative/package | --entry-file ./relative/command.go] [--tests include|omit|unit|named-unit|unit-examples|examples|stock-external-unit] [--test-file NAME_test.go] [--example-root ExampleName] [--stock-external-root TestName] [--omit-unit-root TestName] [--omit-example-root ExampleName] [--test-fixtures DIR] [--bench-replay N] [--stdlib-calls] [--manual-adapters MANIFEST] [--manual-maintain [--manual-previous DIR] [--manual-previous-ledger-sha256 SHA] [--manual-candidate ID] [--manual-dependency-review]] [--diagnostics NEW_JSON [--diagnostic-scope reachable|selected] [--archive-source-module-limit 24|32 [--archive-admission-census-only [--archive-admission-focus DECLARATION_ID [--archive-admission-local-body [--archive-admission-local-fragment [--archive-admission-local-fragment-append-profile go1.26.3-linux-amd64-v1-heap]] | --archive-admission-focus-cuts-only [--archive-admission-focus-closure BYTE_OFFSET [--archive-admission-focus-closure-local-ir [--archive-admission-focus-closure-fragment-profile go1.26.3-linux-amd64-v1-heap]]] | --archive-admission-focus-cut-local-ir [--archive-admission-focus-cut-fragment]]]]]] [--rust-source-map] [--source-dispositions MANIFEST] [--manual-local-resources MANIFEST] [--external-manual-adapters MANIFEST] [--manual-dependency-capsules MANIFEST --native-init-evidence RECEIPT] [--initialized-library-export NAME | --initialized-library-byte-snapshot-export NAME | --initialized-library-byte-input-export NAME | --initialized-library-byte-error-export NAME (repeat; typed-ir ordinary library) | --initialized-library-resource-factory NAME --initialized-library-resource-method NAME | --initialized-library-resource-byte-input-method NAME | --initialized-library-resource-byte-error-method NAME (repeat method selections)] [--postprocess fix|check|fmt|none]")
+		fmt.Fprintln(os.Stderr, "usage: go2rust translate --source GO_MODULE --out NEW_DIRECTORY [--backend legacy|typed-ir] [--crate-name auto|NAME] [--package ./relative/package | --entry-file ./relative/command.go] [--tests include|omit|unit|named-unit|unit-examples|examples|stock-external-unit] [--test-file NAME_test.go] [--example-root ExampleName] [--stock-external-root TestName] [--omit-unit-root TestName] [--omit-example-root ExampleName] [--test-fixtures DIR] [--bench-replay N] [--stdlib-calls] [--manual-adapters MANIFEST] [--manual-maintain [--manual-previous DIR] [--manual-previous-ledger-sha256 SHA] [--manual-candidate ID] [--manual-dependency-review]] [--diagnostics NEW_JSON [--diagnostic-scope reachable|selected] [--archive-source-module-limit 24|32 [--archive-admission-census-only [--archive-admission-focus DECLARATION_ID [--archive-admission-local-body [--archive-admission-local-fragment [--archive-admission-local-fragment-append-profile go1.26.3-linux-amd64-v1-heap]] | --archive-admission-focus-cuts-only [--archive-admission-focus-closure BYTE_OFFSET [--archive-admission-focus-closure-local-ir [--archive-admission-focus-closure-fragment-profile go1.26.3-linux-amd64-v1-heap]]] | --archive-admission-focus-cut-local-ir [--archive-admission-focus-cut-fragment]]]]]] [--rust-source-map] [--source-dispositions MANIFEST] [--manual-local-resources MANIFEST] [--external-manual-adapters MANIFEST] [--manual-dependency-capsules MANIFEST --native-init-evidence RECEIPT] [--initialized-library-export NAME | --initialized-library-byte-snapshot-export NAME | --initialized-library-byte-input-export NAME | --initialized-library-byte-error-export NAME (repeat; typed-ir ordinary library) | --initialized-library-resource-factory NAME --initialized-library-resource-method NAME | --initialized-library-resource-byte-input-method NAME | --initialized-library-resource-byte-error-method NAME (repeat method selections)] [--postprocess fix|check|fmt|none]")
 		fmt.Fprintln(os.Stderr,"       go2rust diagnose-rust --generated PROJECT --report NEW_JSON [--expected-source-map-sha256 SHA256]")
 		return 2
 	}
 	f := flag.NewFlagSet("translate", flag.ContinueOnError)
 	src := f.String("source", ".", "Go module root")
 	backend := f.String("backend", "legacy", "legacy compiler or experimental generic typed-ir compiler")
+	var crateNames []string
+	f.Func("crate-name", "auto or one explicit Cargo package name for a selected legacy library", func(name string) error {
+		crateNames = append(crateNames, name)
+		return nil
+	})
 	markerPackagePin := f.String("closed-marker-map-source", "", "authenticate one cached external marker-map package for a selected original Example and optional closed unit")
 	tests := f.String("tests", "include", "include all selected tests (default), omit, explicitly select unit test files, named-unit, unit-examples, examples, or one stock external unit")
 	stockExternalRoot := f.String("stock-external-root", "", "one original external test root under --tests stock-external-unit")
@@ -1391,6 +1398,9 @@ func Run() (exit int) {
 	if c.entryFile != nil {
 		c.entryFile.checkUnchanged()
 	}
+	if len(crateNames) != 0 {
+		c.nameLibraryCrate(crateNames)
+	}
 	if e := c.publish(*out, *mode); e != nil {
 		fmt.Fprintln(os.Stderr, e)
 		return 2
@@ -1836,6 +1846,9 @@ func load(src, appendProfile, selector, namedEntry, tests string, stockStdlib bo
 			return c.loadStockExternalBufioUnit(primary, listed, exampleNames[0], externalCache, opaqueExternalInput)
 		}
 		return c.loadStockExternalIOUnit(primary, listed, exampleNames[0], externalCache)
+	}
+	if primary != nil && primary.Name != "main" && len(primary.GoFiles) > 0 && standard == nil && entry == nil {
+		c.selectedLibrary = primary
 	}
 	external := c.addExternalTests(primary, variants, ordinary, listed, standard != nil)
 	if c.markerSource != nil && (c.markerSource.owned == nil || external == nil) {
@@ -8792,8 +8805,7 @@ func (c *Compiler) emit() {
 		c.files["src/go_records.rs"] = []byte(c.emitAnonRecords())
 	}
 	c.files[file] = []byte(top.String())
-	c.files["Cargo.toml"] = []byte("[package]\nname = \"go2rust-output\"\nversion = \"0.0.0\"\nedition = \"2021\"\npublish = false\n")
-	c.files["Cargo.lock"] = []byte("# Generated by go2rust.\nversion = 4\n\n[[package]]\nname = \"go2rust-output\"\nversion = \"0.0.0\"\n")
+	c.files["Cargo.toml"], c.files["Cargo.lock"] = ordinaryCargoPair("go2rust-output")
 	if c.http1Static != nil {
 		c.files["Cargo.toml"],c.files["Cargo.lock"]=http1StaticCargo,http1StaticLock
 	}

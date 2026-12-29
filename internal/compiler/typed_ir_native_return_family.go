@@ -177,7 +177,10 @@ func(p *typedIRNativeReturnProof) revalidate(s *preparedTypedIRStock)error{
         }}
         if matched!=1{return fmt.Errorf("missing or duplicate actual native return producer")}
     }
-    return nil
+    // Ordinary Sprintln can independently admit dynamic formatter
+    // arguments. Rejoin the complete closed-effects proof after the
+    // native return transaction is finalized, not just its producer.
+    return typedIRNativeReturnedClosedEffects(p.q)
 }
 
 // The provider's nonnil result is only safe to format implicitly
@@ -261,6 +264,31 @@ func typedIRNativeReturnedClosedEffects(q *typedIRInterfacePlanner)error{
                         }
                         proof,e:=sprintPhase.domain(q,f,plan)
                         if e!=nil||proof.directSprintPack(op)!=nil{
+                            return irUnsupported(op.Span,unsupported+": unproved opaque interface operation")
+                        }
+                    case typedIRStdSprintln:
+                        // Unlike the general ordinary Sprintln domain,
+                        // this closed-effects receipt cannot admit a
+                        // dynamic callback or returned native interface.
+                        // The early proof grants no fmtPieces/stock use.
+                        source:=q.directStringPrintSite(f,op,nil,"Sprintln",false)
+                        if source==nil{return irUnsupported(op.Span,unsupported+": unproved opaque interface operation")}
+                        proof,e:=q.nativeFmtDomainCensus(f)
+                        if e!=nil||proof==nil{return irUnsupported(op.Span,unsupported+": unproved opaque interface operation")}
+                        proof.plan=plan
+                        values,boxes,e:=proof.directStringPrintBoxes(op,"fmt.Sprintln")
+                        if e!=nil||len(values)==0||len(values)!=len(boxes){
+                            return irUnsupported(op.Span,unsupported+": unproved opaque interface operation")
+                        }
+                        for _,box:=range boxes{
+                            if box.Op!=IRBox||len(box.Inputs)!=1{return irUnsupported(op.Span,unsupported+": unproved opaque interface operation")}
+                            typ,e:=irInterfaceValueType(p,f,box.Inputs[0])
+                            if e!=nil||typ==nil||
+                                !types.Identical(typ,types.Typ[types.String])&&!types.Identical(typ,types.Typ[types.Int]){
+                                return irUnsupported(op.Span,unsupported+": unproved opaque interface operation")
+                            }
+                        }
+                        if proof.directSprintlnPack(op,source)!=nil{
                             return irUnsupported(op.Span,unsupported+": unproved opaque interface operation")
                         }
                     default:
