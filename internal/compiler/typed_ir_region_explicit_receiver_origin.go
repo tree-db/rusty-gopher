@@ -40,6 +40,10 @@ func(x *typedIRExplicitReceiverStorage) literalField(literal *ast.CompositeLit,k
  // exactly as the concrete lowering type. Recover its original
  // field layout before matching the checked key after substitution.
  if pointer,ok:=types.Unalias(original).Underlying().(*types.Pointer);ok{original=pointer.Elem()}
+ if parameter,ok:=types.Unalias(original).(*types.TypeParam);ok{
+  if x.b==nil||x.f==nil{return 0,false}
+  return typedIRConstraintCompositeFieldIndex(x.b.Graph,x.f.Instance,parameter,id,object,record)
+ }
  template,ok:=types.Unalias(original).Underlying().(*types.Struct)
  if !ok||template.NumFields()!=record.NumFields(){return 0,false}
  for j:=0;j<template.NumFields();j++{
