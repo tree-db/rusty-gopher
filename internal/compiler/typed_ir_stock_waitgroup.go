@@ -37,6 +37,7 @@ type typedIRWaitGroupProvider struct{
     // A local receipt owns exactly one lexical root and one checked
     // formal per direct worker. The original global profile has nil maps.
     local bool
+    literal bool // exclusive local literal capture batch, not direct pointer workers
     localFormals map[*IRFunction]IRSymbolID
     localSpawnArgs map[typedIRRecoverSite]int
     localInit map[typedIRRecoverSite]IRInstr
@@ -199,14 +200,14 @@ func typedIRWaitGroupOnce(frame *typedIRSharedDynamicFrame,pt typedIRSharedDynam
 func(q *typedIRWaitGroupProvider) checkedUse(f *IRFunction,u *typedIRWaitGroupUse,block IRBlockID,index int,
     uses map[IRValueID]int,placeUses map[IRPlaceID]int)(int,int,bool){
     p,b:=q.transaction.program,q.transaction.bindings
-    if !typedIRWaitGroupFrame(f)||u==nil||u.owner!=f||block==0||int(block)>=len(f.Blocks)||index<1||index>=len(f.Blocks[block].Instrs){return 0,0,false}
+    if (!typedIRWaitGroupFrame(f)&&!q.literalFrame(f))||u==nil||u.owner!=f||block==0||int(block)>=len(f.Blocks)||index<1||index>=len(f.Blocks[block].Instrs){return 0,0,false}
     rows:=f.Blocks[block].Instrs
     address,method:=rows[index-1],rows[index]
     kind,sig,ok:=q.method(u.method)
     if !ok{return 0,0,false}
     ptrSpan:=p.SpanNode(u.selector)
     receiverType,receiverSlot,receiverOp,receiverKind:=types.Type(q.record),q.root,IRAddress,"address"
-    if q.local&&q.workers[f]{
+    if q.local&&!q.literal&&q.workers[f]{
         receiverType,receiverSlot,receiverOp,receiverKind=q.pointer,q.localFormals[f],IRLoad,"receiverLoad"
     }
     if receiverSlot==0||int(receiverSlot)>=len(p.Symbols){return 0,0,false}
@@ -588,7 +589,7 @@ func(q *typedIRWaitGroupProvider) instruction(e irRustEmitter,i IRInstr)(string,
         }
         return e.value(i.Results[0])+" = Some(&"+e.symbol(q.root)+");\n",true,nil
     }
-    if row.kind=="receiverLoad"{return "",false,nil}
+    if row.kind=="receiverLoad"||row.kind=="capture"{return "",false,nil}
     if row.kind=="call"{return "",false,nil} // ordinary immediate checked callable invocation
     _,sig,ok:=q.method(row.use.method)
     if !ok{return bad()}
