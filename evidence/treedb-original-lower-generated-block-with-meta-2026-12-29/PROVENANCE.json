@@ -1,0 +1,350 @@
+{
+  "schema": "rg-original-real14-public-source-custody/v1",
+  "historical_actual": {
+    "head": "27323cae864f5548169551c235bf01c7360f0d6c",
+    "tree": "b6f4f5fa4df54c58dcc9af87856e9563269fbd4f",
+    "run": 52427207098,
+    "job": 162177559478,
+    "artifact": {
+      "id": 18106180141,
+      "bytes": 65102,
+      "sha256": "dbd9b2c7fbf9f42a275fd74b84c6118ae4d1b471a51bb7076cafa958c6c3e68e",
+      "retention_expires_at": "2027-01-12T01:43:57Z"
+    },
+    "normal_qualification": {
+      "run": 52427206888,
+      "core_a_job": 162177560675,
+      "first_party_tests": 1274,
+      "failures": 0,
+      "checks_terminal": 19,
+      "success": 5,
+      "intentionally_skipped": 14,
+      "core_a_actual_source_test_summary_at": "2026-12-29T01:52:44.3415177Z",
+      "independent_review_verified": true
+    },
+    "native_reference_rows": 14,
+    "rust_modes": [
+      "debug",
+      "release"
+    ],
+    "generated_cut_totals_each_mode": {
+      "BlockWithMeta": 14,
+      "be64": 12,
+      "compare": 14,
+      "compose": 73,
+      "compose_be16": 7,
+      "compose_be32": 0,
+      "compose_be64": 0,
+      "fallback": 3,
+      "get16": 186,
+      "live_error": 0
+    },
+    "all_private_rows_match_retained_native_oracle": true,
+    "private_work_removed": true
+  },
+  "retained_public_files": {
+    "lower_adapter.rs": [
+      22033,
+      "fe697fd8b197302c6a352c08f86aa65894dab485af410a7a968bef9cb5934503"
+    ],
+    "node_leaf_revisions_root.rs": [
+      1562,
+      "403fab688d42841952dc86a772d7a694f527f976f03e64c3c6737788ddfe3862"
+    ],
+    "leaf_revisions_cut_abi.rs": [
+      281,
+      "f62c1ac63ee45f420ccd844104f8138ac0690aca40655104fb889f9ecbc600df"
+    ],
+    "node_rawflags_root.rs": [
+      849,
+      "7e8e60f2a848c580de95a9fa810013a673d2d0d80fc782212e96871918d32188"
+    ],
+    "rawflags_cut_abi.rs": [
+      262,
+      "435421778bb08f17a42497574dd24292bdd9489e28c1418ea0240d01fa99c1ee"
+    ],
+    "RESULT.json": [
+      1718,
+      "888d356d62caa754b0c5d905e9c798a36be7588868f9f1162f8aa4e1c8989ea6"
+    ],
+    "composition-source-custody.json": [
+      7964,
+      "23ea6c359b579dd08cbd41edb232bafe47aa5147a703898d99bee076b58fa24a"
+    ]
+  },
+  "linked_public_source_pins": {
+    "be16.rs": [
+      1715,
+      "7f50485d208cb8203e4d6868f95ddd89206394f35f84ba189669f01b7be2752f"
+    ],
+    "be32.rs": [
+      3017,
+      "36e151a5e7f52a05afccdc455dba27a9d49485588e86a48a55eaabad569d4adb"
+    ],
+    "be64.rs": [
+      5621,
+      "c8612c049db62fb912dcdf3d731406c489cdd797de21ad4455e72b7d0cfc52af"
+    ],
+    "block_meta_cut_abi.rs": [
+      749,
+      "8cb16f45d1fe299a34178fa9a777708b502f0e25f617b1e2306baf221023942f"
+    ],
+    "block_meta_root.rs": [
+      29939,
+      "e5b87c3f21927c232bfc8b98ea731ac3e91be811802dab268c4a5b1cd5b8460d"
+    ],
+    "codec.rs": [
+      4903,
+      "15a2277e8537a34915a109bec97e27c6ab3991b9bd92aa014e2f771cf1c1c527"
+    ],
+    "compose_root.rs": [
+      9306,
+      "03930c607006e6f6379f9a4a7d8f650b62716268a757434dfe94fbb9a117cf80"
+    ],
+    "go_callable.rs": [
+      4908,
+      "c762a4579af4355b5392d1b4ba2e1aa5988bc5bfdd454cc69955a17d41544a90"
+    ],
+    "go_fmt_scalar.rs": [
+      77657,
+      "4062d482d4a9953328e8ea13237871a3b87ceb3bddfc32afe29a3c3a258a897c"
+    ],
+    "go_interface.rs": [
+      21738,
+      "eff8c93f03585f9ab54bbb17414e7659bb4145c8df1ea8c3514c06166db5639a"
+    ],
+    "go_interface_std.rs": [
+      27581,
+      "8539d18acc30ee3c24755a7226fb1a6b1487a903f87783f80df5ec790c75e3e5"
+    ],
+    "go_memory.rs": [
+      29410,
+      "5257aadd85c53147559d9b7577afa280a0b8da36c96d17300e4ae3cd87154523"
+    ],
+    "go_memory_types.rs": [
+      1717,
+      "0c8f326754568eff741a602bd0741645a597afa5799da2df7c86758edefb9ba9"
+    ],
+    "go_native_local_inventory.rs": [
+      22545,
+      "ddce459b8edfb6ee41828bed2c9c48b370a6cc86524d46bb90f6891d4156c40f"
+    ],
+    "go_root_cut_abi.rs": [
+      898,
+      "3f229cf1f5dfa2a0aa128b077dfaedf0e4214369a99ce7cfce92e26a2e3ec0d5"
+    ],
+    "go_root_observation_abi.rs": [
+      326,
+      "57bbf6a6a78b91cb0d90a83af76995a13afb885874b4ad93a86977e8db7850a2"
+    ],
+    "leaf_compare_root.rs": [
+      36028,
+      "ba46129af92c64b0ce4837a2cbb118677a81922a58bb9b3e5573763ffda610a1"
+    ],
+    "leaf_compare_types.rs": [
+      82,
+      "58a6544b8fe85733bf83a2e4f411eb59bc356ebf6443a0623b84217061c0025d"
+    ],
+    "leaf_read.rs": [
+      8148,
+      "9f8456d00e5cf54c23610f31387c527fe74d52ca78f79136b71cb53c50271120"
+    ],
+    "leaf_revisions_cut_abi.rs": [
+      281,
+      "f62c1ac63ee45f420ccd844104f8138ac0690aca40655104fb889f9ecbc600df"
+    ],
+    "lower_adapter.rs": [
+      22033,
+      "fe697fd8b197302c6a352c08f86aa65894dab485af410a7a968bef9cb5934503"
+    ],
+    "main.rs": [
+      978,
+      "05b5b221d109019747df401788d259295af7ea2abb26aacf0887855e38aa794a"
+    ],
+    "metadata_cut_abi.rs": [
+      391,
+      "3255279627e42e3ef3a74f1c9dd2d48bf70e143a99bcc74facca11a9349bfe4a"
+    ],
+    "metadata_root.rs": [
+      15059,
+      "c0b7d5a7a1d47f60e0f5bb8aa1b4f7dd23386018e8ee8aebc86a6c8bba6d3be0"
+    ],
+    "node_count_root.rs": [
+      641,
+      "8dd9bf0c444fc4fc1ddf0d895d760c41b847c4622785620df63925bf8e52b610"
+    ],
+    "node_get16_root.rs": [
+      1713,
+      "33e8cf0647f7b51c460d2a8da188ab42ef0acf347bb650aed4d2419643dd080f"
+    ],
+    "node_leaf_revisions_root.rs": [
+      1562,
+      "403fab688d42841952dc86a772d7a694f527f976f03e64c3c6737788ddfe3862"
+    ],
+    "node_rawflags_root.rs": [
+      849,
+      "7e8e60f2a848c580de95a9fa810013a673d2d0d80fc782212e96871918d32188"
+    ],
+    "rawflags_cut_abi.rs": [
+      262,
+      "435421778bb08f17a42497574dd24292bdd9489e28c1418ea0240d01fa99c1ee"
+    ],
+    "reader.rs": [
+      39444,
+      "431be556ae918a5c2158f086ff83945c93bb7bc5da804f5b82249d7bf2b72c51"
+    ],
+    "root.rs": [
+      23289,
+      "3dac51c53128a5604ab63ac6b9a2fd8432834cf3b137aa53187ca81eaf0e67f9"
+    ],
+    "root_read.rs": [
+      7974,
+      "4c0e22db5c70b71a33d25033cf083a1cf36ae6091ca14d84382f440f4ef3fc9e"
+    ],
+    "root_v1.rs": [
+      10265,
+      "874f0d340a9a60aa23e560934755a3cdd720866f644f0cf8fbb864e3184633c1"
+    ],
+    "vlog_read.rs": [
+      22181,
+      "05fd498359d174cd3f2d2fba3f45d5d6dceb1bf20288f6d0f3b3898157340a9b"
+    ]
+  },
+  "lock": {
+    "commit": "de1d8cb55c1f69203715112651b74086de0c0665",
+    "path": "evidence/treedb-original-lower-leaf-search-composed-count/Cargo.lock",
+    "pin": [
+      7158,
+      "f2f6e094121c56f367500824b035afee295d2299b44a4297beac4f5c99e6c09a"
+    ],
+    "staged_before_vendoring": true
+  },
+  "immutable_public_source_references": {
+    "lower_and_metadata": {
+      "commit": "25fbe3b8c8c320cc9812f0297e6510e6c9308751",
+      "tree": "f41b16c3d468610ee49e0436993f564e5c69e150",
+      "path": "evidence/treedb-original-lower-leaf-search-composed/",
+      "files": [
+        "root.rs",
+        "metadata_root.rs",
+        "go_memory_types.rs",
+        "go_root_cut_abi.rs",
+        "metadata_cut_abi.rs",
+        "leaf_compare_root.rs",
+        "leaf_compare_types.rs"
+      ]
+    },
+    "get16": {
+      "commit": "2cbb08b1af47f1b7b563450771b6f93d9f9568db",
+      "tree": "2e533fd0688d78b54ab2cbd0b7d06beb44fafcf0",
+      "path": "evidence/treedb-original-lower-leaf-search-composed-get16/node_get16_root.rs"
+    },
+    "count": {
+      "commit": "de1d8cb55c1f69203715112651b74086de0c0665",
+      "tree": "729e50aa98975c7d4a3636194c6e4a72aeca1575",
+      "path": "evidence/treedb-original-lower-leaf-search-composed-count/node_count_root.rs"
+    },
+    "compose": {
+      "commit": "27323cae864f5548169551c235bf01c7360f0d6c",
+      "path": "evidence/treedb-original-node-compose-executable-2026-12-28/",
+      "files": [
+        "root.rs (linked as compose_root.rs)",
+        "go_root_observation_abi.rs",
+        "be16.rs",
+        "be32.rs",
+        "be64.rs",
+        "PROVENANCE.json"
+      ]
+    },
+    "block_meta": {
+      "commit": "27323cae864f5548169551c235bf01c7360f0d6c",
+      "path": "evidence/treedb-original-node-block-with-meta-executable-2026-12-29/",
+      "files": [
+        "root.rs",
+        "go_root_cut_abi.rs",
+        "go_memory_types.rs",
+        "PUBLIC_RESULT.json"
+      ],
+      "relocation": "Exact original Record_10→Record_9, Record_13→Record_12, Record_17 unchanged in complete types; in root three and in ABI one fully-qualified Record_10→Record_9, root trait namespace crate::go_root_cut_abi::→crate::block_meta_cut_abi:: once. Verify exact inverse and actual linked pins; no generated source rerun."
+    },
+    "runtime": {
+      "commit": "51f957d4f9f9985808e77c7fa9de7800c532632e",
+      "tree": "9cd6e8f800d94c1d50ffb70ab81353b59c636905",
+      "path": "docs/evidence/treedb-valuelog-writer-summary-trailer-2026-12-28/",
+      "files": [
+        "go_memory.rs",
+        "go_callable.rs",
+        "go_interface.rs",
+        "go_interface_std.rs",
+        "go_fmt_scalar.rs"
+      ]
+    },
+    "hand_storage_and_main": {
+      "fifth_commit": "2665430029b0bdb6e25b94d60fe57fb61512b2f2",
+      "fifth_tree": "6327f05b42f24346b4259d484b9b0639a1324cf3",
+      "lower_commit": "1ad26b859737c90b58f2a090293f5f10331e87cb",
+      "lower_tree": "6a3122dbad9e9ec1cb6f9dce563abd2c9bac643e",
+      "exact_build_helper": "scripts/verify/qualify-original-node-lower-search-live.py",
+      "helper_git_blob": "4841b3b9e45d30c3a9d81988c77e93ee621a1b50",
+      "regeneration": "Authenticate ASSETS and reader extension from pinned fifth helper; exact old build_and_run deterministic inventory concatenation, reader guard/extension inverse, sorted module main generation. Check every actual linked public source pin before future build."
+    },
+    "minlz": {
+      "commit": "46b55a4e86b79c6a11a69af23345277524996004",
+      "tree": "b6980d45264f6c9950c6780bcb576e6d26f6fa07",
+      "linked_sources_each_mode": 50
+    }
+  },
+  "private_historical_inputs": {
+    "writer": {
+      "id": 17790590179,
+      "expires_at": "2027-01-07T17:56:53Z",
+      "producer_head": "a9671885f2d126352400d892c27db78e18793104",
+      "producer_run": 51638777680,
+      "producer_job": 159615971810
+    },
+    "count_public_archive": {
+      "id": 18056319900,
+      "expires_at": "2027-01-11T14:27:47Z"
+    },
+    "leaf24_public_archive": {
+      "id": 18079691961,
+      "expires_at": "2027-01-11T19:13:14Z"
+    },
+    "lower_native_reference": {
+      "id": 18020046861,
+      "expires_at": "2027-01-11T03:56:57Z"
+    },
+    "whole_prior_public_archive": {
+      "id": 18080508413,
+      "retention": "finite historical Actions artifact"
+    },
+    "old_leaf_source_public_archive": {
+      "id": 18075265133,
+      "expires_at": "2027-01-11T17:57:43Z"
+    },
+    "raw_private_data_committed": false,
+    "old_archive_regenerated": false,
+    "old_archive_replay_after_expiry_claimed": false
+  },
+  "future_fresh_private_recipe": {
+    "original": "2981ed978647a4c197912596e2581eec663cd9fd",
+    "original_tree": "71db458e2a0bdf346cfcc62423a7fa4d40a7d608",
+    "writer_producer": "a9671885f2d126352400d892c27db78e18793104",
+    "writer_workflow": ".github/workflows/treedb-original-597-native-writer.yml",
+    "writer_capture": "scripts/verify/capture-treedb-original-597-native-writer.py",
+    "steps": [
+      "Authenticate distinct clean pinned source and exact writer capture/reference helpers and Go toolchain. Acquire original dependency module bytes privately against pinned go.sum; never rely on unverified old module-cache archives.",
+      "Run the original extracted writer once in a fresh owner-only isolated location and verify expected key/cardinality and native source custody. Freeze the newly produced database with its own private receipt.",
+      "Acquire the selected leaf through original read-only native oracle; independently raw-decode the actual data and derive fresh expected queries. Compare fresh Go-free Rust D/R and authenticated generated source/cut ledger; do not claim old raw archive or previously retained native transcript byte equality.",
+      "Keep all database files, raw page/query/transcript and private hashes owner-only. Publish only compact counts, review scope, public emitted source/ABI, authenticated lock and source pins. Remove private execution workspace according to explicit scope."
+    ],
+    "recipe_not_executed": true
+  },
+  "scope": {
+    "historical_real14_native_replay": false,
+    "prior_synthetic_rows_replayed": 0,
+    "full_db_or_Node_authority": false,
+    "handwritten_BlockGeneric_fallback_remains": true,
+    "public_source_only": true
+  }
+}
