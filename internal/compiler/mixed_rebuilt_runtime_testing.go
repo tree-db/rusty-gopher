@@ -2,6 +2,7 @@ package compiler
 
 import (
 	"bytes"
+	"encoding/json"
 	"go/types"
 	"io"
 	"maps"
@@ -43,11 +44,16 @@ func (c *Compiler) certifyRebuiltRuntimeTesting(p *Package, x GoPackage, listed 
 	reject := func(detail string) { fail(rebuiltRuntimeTestingFeature, detail) }
 	// An effective -overlay could otherwise supply different bytes than
 	// those present under the active Go list filenames.
-	env := exec.Command("go", "env", "GOFLAGS")
+	env := exec.Command("go", "env", "-json", "GOFLAGS", "GOROOT")
 	env.Dir = c.root
 	env.Env = append(os.Environ(), "GOWORK=off")
-	if flags, err := env.Output(); err != nil || len(bytes.TrimSpace(flags)) != 0 {
+	var selected struct{ GOFLAGS, GOROOT string }
+	if raw, err := env.Output(); err != nil || json.Unmarshal(raw, &selected) != nil || selected.GOFLAGS != "" {
 		reject("the pinned runtime/testing source graph requires empty GOFLAGS")
+	}
+	if !filepath.IsAbs(selected.GOROOT) || filepath.Join(selected.GOROOT, "src") != c.root ||
+		(c.heapGoRoot != "" && c.heapGoRoot != selected.GOROOT) {
+		reject("the rebuilt export graph requires the selected stock SDK")
 	}
 	ordinary := listOrdinaryRebuiltInputs(c.root, rebuiltRuntimeTestingFeature, "runtime", "testing")
 	if digest, ok := fmtStockInputsDigest(c.root, ordinary); !ok || digest != rebuiltRuntimeTestingInputDigest {
@@ -96,13 +102,20 @@ func (c *Compiler) certifyRebuiltRuntimeTesting(p *Package, x GoPackage, listed 
 		resolved[path] = id
 		return id
 	}
-	edges := make(map[string]rebuiltTestExport, len(imports))
 	for _, path := range imports {
 		id := visit(path)
 		if id != path+suffix || x.ImportMap[path] != id {
 			reject("expected exact external import of rebuilt " + path)
 		}
+	}
+	confirmed := c.confirmRebuiltTestExports(selected.GOROOT, p.ImportPath)
+	edges := make(map[string]rebuiltTestExport, len(imports))
+	for _, path := range imports {
+		id := resolved[path]
 		row := listed[id]
+		if want, ok := confirmed[id]; !ok || want.BuildID != row.BuildID || want.Export != row.Export {
+			reject("missing or mismatched Go build ID for rebuilt export: " + id)
+		}
 		archive, ok := readRebuiltPackageDefinition(row)
 		if !ok {
 			reject("missing or mismatched Go build ID for rebuilt export: " + id)
@@ -110,6 +123,45 @@ func (c *Compiler) certifyRebuiltRuntimeTesting(p *Package, x GoPackage, listed 
 		edges[path] = rebuiltTestExport{id: id, archive: archive}
 	}
 	return edges
+}
+
+// Re-run the selected build through that SDK's driver. Never derive the
+// expected build ID from the listing that supplied the candidate archive.
+// Go reuses its build cache. Retain only rebuilt exports for this owner.
+func (c *Compiler) confirmRebuiltTestExports(sdk, owner string) map[string]GoPackage {
+	args := []string{"list", "-buildvcs=false", "-deps", "-test", "-export", "-json=ImportPath,ForTest,Export,BuildID"}
+	if c.heapProfileName != "" {
+		flag := heapBuildFlag
+		if c.heapNoInline {
+			flag += " -l"
+		}
+		args = append(args, flag)
+	}
+	cmd := exec.Command(filepath.Join(sdk, "bin", "go"), append(args, owner)...)
+	cmd.Dir = c.root
+	cmd.Env = append(os.Environ(), "GOWORK=off", "GOTOOLCHAIN=local", "GOROOT="+sdk)
+	raw, err := cmd.Output()
+	if err != nil {
+		return nil
+	}
+	confirmed := map[string]GoPackage{}
+	dec := json.NewDecoder(bytes.NewReader(raw))
+	for {
+		var row GoPackage
+		err := dec.Decode(&row)
+		if err == io.EOF {
+			return confirmed
+		}
+		if err != nil {
+			return nil
+		}
+		if row.ForTest == owner {
+			if _, dup := confirmed[row.ImportPath]; dup || row.Export == "" || row.BuildID == "" {
+				return nil
+			}
+			confirmed[row.ImportPath] = row
+		}
+	}
 }
 
 // Go's type importer reads the archive's first __.PKGDEF member. Freeze

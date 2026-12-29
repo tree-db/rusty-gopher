@@ -35,13 +35,15 @@ def go_proxy():
         rest = rest[end:].lstrip()
 
     control = os.environ["RG_REBUILT_CONTROL"]
-    if control in ("ordinary-runtime", "ordinary-testing"):
-        path = control.removeprefix("ordinary-")
+    if control in ("ordinary-runtime", "ordinary-testing", "pair-runtime", "pair-testing"):
+        path = control.split("-", 1)[1]
         row = next(row for row in rows if row["ImportPath"] == path + SUFFIX)
         flags = [flag for flag in args if flag.startswith("-gcflags=")]
         plain = json.loads(subprocess.check_output([go, "list", "-export", "-json", *flags, path]))
         assert plain["BuildID"] != row["BuildID"] and plain["Export"] != row["Export"]
         row["Export"] = plain["Export"]
+        if control.startswith("pair-"):
+            row["BuildID"] = plain["BuildID"]
     elif control in ("missing-build-id", "missing-export"):
         row = next(row for row in rows if row["ImportPath"] == "runtime" + SUFFIX)
         del row["BuildID" if control == "missing-build-id" else "Export"]
@@ -97,6 +99,8 @@ def main():
         controls = {
             "ordinary-runtime": "missing or mismatched Go build ID for rebuilt export: runtime" + SUFFIX,
             "ordinary-testing": "missing or mismatched Go build ID for rebuilt export: testing" + SUFFIX,
+            "pair-runtime": "missing or mismatched Go build ID for rebuilt export: runtime" + SUFFIX,
+            "pair-testing": "missing or mismatched Go build ID for rebuilt export: testing" + SUFFIX,
             "missing-build-id": "missing or mismatched Go build ID for rebuilt export: runtime" + SUFFIX,
             "missing-export": "missing or mismatched Go build ID for rebuilt export: runtime" + SUFFIX,
             "ordinary-testing-edge": "runtime/testing variant changes active dependency edges: testing" + SUFFIX,
