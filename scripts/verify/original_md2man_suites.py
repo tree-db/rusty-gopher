@@ -1,11 +1,14 @@
 """Original go-md2man and Blackfriday packages, separate from the staged libraries."""
 from collections import Counter
+from contextlib import contextmanager
 import hashlib
 import json
+import os
 from pathlib import Path
 import re
 from runpy import run_path
 import shutil
+import stat
 
 LIB = run_path(str(Path(__file__).resolve().parents[2] / "tooling/ci/library_parity.py"))
 TYPED = LIB["TYPED"]
@@ -25,6 +28,15 @@ PINS = {
 
 def digest(records):
     return hashlib.sha256(json.dumps(records).encode()).hexdigest()
+
+
+@contextmanager
+def open_evidence(path):
+    # Check the opened descriptor before reading, even if the path was replaced.
+    with open(path, "rb", opener=lambda name, flags: os.open(name, flags | os.O_NOFOLLOW | os.O_NONBLOCK)) as stream:
+        require(stat.S_ISREG(os.fstat(stream.fileno()).st_mode) and path.resolve(strict=True) == path,
+                "invalid-evidence", f"nonregular or noncanonical evidence: {path}")
+        yield stream
 
 
 def original_roots(source, metadata):
@@ -171,7 +183,29 @@ def run_suite(row, rows, folder, source_dir, verified, selected, dependency, pac
         LIB["collect_product"](product, cli, source, files, expected, metadata, events, env,
                                rust_env, tools, folder / backend, rows)
         if product["steps"].get("translate", {}).get("exit") == 2:
-            product["diagnostic"] = LIB["decode"]((folder / backend / "translate.stderr").read_bytes())
+            record_diagnostic(product, folder / backend / "translate.stderr")
+
+
+def record_diagnostic(product, path):
+    try:
+        with open_evidence(path) as stream:
+            raw = stream.read()
+    except (OSError, RuntimeError) as exc:
+        product["diagnostic_error"] = LIB["failure"](exc)
+        return
+    try:
+        product["diagnostic"] = LIB["decode"](raw)
+    except (ValueError, RecursionError, LIB["Failure"]):
+        product["diagnostic"] = raw.decode("utf-8", errors="replace")
+
+
+def check_receipt(path, expected, detail):
+    try:
+        with open_evidence(path) as stream:
+            actual = hashlib.file_digest(stream, "sha256").hexdigest()
+    except (OSError, RuntimeError) as exc:
+        raise LIB["Failure"]("stale-receipt", f"{detail}: {exc}") from exc
+    require(actual == expected, "stale-receipt", detail)
 
 
 def recheck_receipts(out, rows):
@@ -179,15 +213,12 @@ def recheck_receipts(out, rows):
         if "error" in row:
             continue
         directory = out / key
-        require(LIB["sha"](directory / "original.stdout") == row["native"]["raw_sha256"],
-                "stale-receipt", "native original events changed")
+        check_receipt(directory / "original.stdout", row["native"]["raw_sha256"], "native original events changed")
         typed = row["products"]["typed-ir"]
         for mode, profile in typed["profiles"].items():
             if profile["full_suite"]:
                 receipt = directory / "typed-ir" / f"{mode}-original-tests.json"
-                require(receipt.resolve(strict=True) == receipt
-                        and LIB["sha"](receipt) == profile["receipt_sha256"],
-                        "stale-receipt", "typed execution receipt changed")
+                check_receipt(receipt, profile["receipt_sha256"], "typed execution receipt changed")
 
 
 def accepted(rows):
@@ -214,7 +245,7 @@ def accepted(rows):
     return True
 
 
-def qualify(compiler, compiler_sha, out, upstream, tracked, dep_root, archive, cache, selected, go, parse_stream):
+def qualify(cli, compiler_sha, out, upstream, tracked, dep_root, archive, cache, selected, go, parse_stream):
     out.mkdir(mode=0o700)
     tmp = out / "tmp"
     tmp.mkdir()
@@ -224,13 +255,11 @@ def qualify(compiler, compiler_sha, out, upstream, tracked, dep_root, archive, c
     try:
         env = LIB["go_environment"](tmp)
         env.update(GOMODCACHE=str(cache), GOMAXPROCS="2")
-        cli = LIB["stage_compiler"](compiler, out)
         require(LIB["select_go"](env) == str(Path(go).resolve()), "wrong-toolchain", "suite SDK differs")
         go = str(Path(go).resolve())
-        pinned = {"original": LIB["tool_identity"](compiler), "compiler": LIB["tool_identity"](cli),
-                  "go": LIB["tool_identity"](go)}
-        require(pinned["original"]["sha256"] == pinned["compiler"]["sha256"] == compiler_sha,
-                "tool-mutated", "compiler changed since the command probe")
+        pinned = {"compiler": LIB["tool_identity"](cli), "go": LIB["tool_identity"](go)}
+        require(pinned["compiler"]["sha256"] == compiler_sha,
+                "tool-mutated", "staged compiler changed before suite qualification")
         report["tools"] = pinned
         rust_env = LIB["native_tools"](out, env, steps, go, pinned)
         LIB["bind_go_path"](env, go)

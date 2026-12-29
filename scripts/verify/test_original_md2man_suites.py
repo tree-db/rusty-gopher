@@ -1,13 +1,20 @@
 """Fail-closed controls for the original command's two independent suites."""
 import copy
+import io
 import json
+import os
 from pathlib import Path
 from runpy import run_path
+import signal
+import subprocess
+import sys
 import tempfile
 import unittest
 from unittest.mock import patch
+import zipfile
 
 m = run_path(str(Path(__file__).with_name("original_md2man_suites.py")))
+probe = run_path(str(Path(__file__).with_name("verify-typed-ir-original-md2man.py")))
 lib = m["LIB"]
 render, dep, command = m["RENDERER"], m["DEP"], m["MODULE"]
 
@@ -150,6 +157,93 @@ class OriginalSuites(unittest.TestCase):
             with self.assertRaisesRegex(RuntimeError, "receipt changed"):
                 m["recheck_receipts"](out, rows)
 
+    def test_recheck_refuses_nonregular_native_and_typed_receipts(self):
+        def blocked(signum, frame):
+            raise AssertionError("receipt check blocked opening a FIFO")
+
+        for relative in ("original.stdout", "typed-ir/debug-original-tests.json"):
+            for kind in ("symlink", "fifo"):
+                with self.subTest(relative=relative, kind=kind), tempfile.TemporaryDirectory() as folder:
+                    out = Path(folder).resolve()
+                    rows = complete()
+                    for key, row in rows.items():
+                        td = out / key / "typed-ir"
+                        td.mkdir(parents=True)
+                        native = td.parent / "original.stdout"
+                        native.write_bytes(b"original events")
+                        row["native"]["raw_sha256"] = lib["sha"](native)
+                        for mode, profile in row["products"]["typed-ir"]["profiles"].items():
+                            receipt = td / f"{mode}-original-tests.json"
+                            receipt.write_text(mode)
+                            profile["receipt_sha256"] = lib["sha"](receipt)
+                    target = out / "renderer" / relative
+                    unchanged = target.with_suffix(".saved")
+                    target.rename(unchanged)
+                    if kind == "symlink":
+                        target.symlink_to(unchanged)
+                    else:
+                        os.mkfifo(target)
+                    old = signal.signal(signal.SIGALRM, blocked)
+                    try:
+                        signal.setitimer(signal.ITIMER_REAL, 0.25)
+                        with self.assertRaisesRegex(RuntimeError, "receipt|events"):
+                            m["recheck_receipts"](out, rows)
+                    finally:
+                        signal.setitimer(signal.ITIMER_REAL, 0)
+                        signal.signal(signal.SIGALRM, old)
+
+    def test_legacy_diagnostic_failure_stays_local(self):
+        for diagnostic in (b"publish failed\n", b'{"code":"publish","detail":"failed"}\n', None):
+            with self.subTest(diagnostic=diagnostic), tempfile.TemporaryDirectory() as folder:
+                root = Path(folder).resolve()
+                source = root / "source"
+                source.mkdir()
+                (source / "a_test.go").write_text("package p\nfunc TestOne(t *testing.T) {}\n")
+                files, _ = lib["source_inventory"](source)
+                events = [event("start", package=command),
+                          dict(event("output", package=command), Output="[no test files]"),
+                          event("skip", package=command), event("start"), event("run", "TestOne"),
+                          event("pass", "TestOne"), event("pass")]
+                metadata = {"package": render, "files": {"a_test.go": {"package": render, "role": "TestGoFiles"}}}
+                pin = (1, 0, m["digest"]([("a_test.go", "TestOne")]), m["digest"](["TestOne"]))
+                row = {"native": {"status": "failed", "steps": {}, "roots": []}, "products": {}}
+
+                def native_run(argv, cwd, env, logs, label, steps):
+                    if label != "original":
+                        return b""
+                    (logs / "original.stdout").write_bytes(raw(events))
+                    return raw(events)
+
+                def product_run(cli, source, files, expected, metadata, events, env, rust_env, tools,
+                                directory, rows, product):
+                    directory.mkdir()
+                    if product["backend"] == "typed-ir":
+                        product.update(complete()["renderer"]["products"]["typed-ir"])
+                        return
+                    step = {"exit": 2, "timed_out": False}
+                    product["steps"]["translate"] = step
+                    if diagnostic is not None:
+                        (directory / "translate.stderr").write_bytes(diagnostic)
+                    lib["translation_refusal"](step, diagnostic or b"", directory / "crate", source, "legacy")
+
+                with (patch.dict(m["PINS"], {render: pin}),
+                      patch.dict(m["run_suite"].__globals__, {"selected_inputs": lambda *args: None}),
+                      patch.dict(lib, {"successful": native_run}),
+                      patch.dict(m["TYPED"], {"native_test_package": lambda *args: metadata}),
+                      patch.dict(lib["collect_product"].__globals__, {"qualify_product": product_run})):
+                    m["run_suite"](row, {"renderer": row}, root / "renderer", source, files,
+                                   {}, {}, render, lambda raw: [], "compiler", "go", {}, {}, lib["RunTools"]({}))
+                self.assertEqual(row["native"]["status"], "passed")
+                self.assertEqual(row["products"]["typed-ir"]["status"], "passed")
+                legacy = row["products"]["legacy"]
+                self.assertEqual(legacy["error"]["kind"], "child-failed")
+                if diagnostic is None:
+                    self.assertIn("translate.stderr", legacy["diagnostic_error"]["reason"])
+                elif diagnostic.startswith(b"{"):
+                    self.assertEqual(legacy["diagnostic"], json.loads(diagnostic))
+                else:
+                    self.assertEqual(legacy["diagnostic"], diagnostic.decode())
+
     def test_archived_dependency_ownership_and_digest(self):
         with tempfile.TemporaryDirectory() as folder:
             crate = Path(folder).resolve()
@@ -174,6 +268,173 @@ class OriginalSuites(unittest.TestCase):
             row.update(package=dep, sha256="b" * 64)
             with self.assertRaises(RuntimeError):
                 check()
+
+    def run_command_probe(self, *, required=True, replace=False, aliased=False, cargo_failure=False,
+                          suites_pass=True):
+        """Run the real verifier entrypoint against deterministic process replies."""
+        with tempfile.TemporaryDirectory() as folder:
+            root = Path(folder).resolve()
+            compiler = root / "original-compiler"
+            compiler.write_bytes(b"initial compiler")
+            compiler.chmod(0o700)
+            actual = root / "physical"
+            actual.mkdir()
+            alias = root / "alias"
+            alias.symlink_to(actual, target_is_directory=True)
+            evidence = (alias if aliased else actual) / "evidence"
+            rustbin = root / "sdk"
+            rustbin.mkdir()
+            for name in ("cargo", "rustc", "rustdoc", "cc", "gcc", "as", "ar", "ld"):
+                (rustbin / name).touch()
+            initial_sum = (f"{dep} {probe['VERSION']} {probe['SUM']}\n"
+                           f"{dep} {probe['VERSION']}/go.mod {probe['MODSUM']}\n").encode()
+            git_hash = probe["git_hash"]
+            originals = {"md2man.go": b"package main\n", "roff.go": b"package md2man\n", "go.sum": initial_sum}
+            tree = b"synthetic tree"
+            tree_id = git_hash("tree", tree)
+            commit = f"tree {tree_id}\n".encode()
+            commit_id = git_hash("commit", commit)
+            inventory = b"".join(f"100644 blob {git_hash('blob', body)}\t{name}\0".encode()
+                                 for name, body in originals.items())
+            dep_files = {"go.mod": f"module {dep}\n".encode(), "html.go": b"package blackfriday\n"}
+            command_inputs = {command: "md2man.go", render: "roff.go", dep: "html.go"}
+            observed = {}
+
+            def acquire(cwd, args):
+                if args[0] == "checkout":
+                    for name, body in originals.items():
+                        (cwd / name).write_bytes(body)
+                if args[0] == "rev-parse":
+                    return (commit_id if args[1] == "HEAD" else tree_id).encode()
+                if args[0] == "cat-file":
+                    return commit if args[1] == "commit" else tree
+                return inventory if args[0] == "ls-tree" else b""
+
+            def generated(crate):
+                crate.mkdir()
+                (crate / "src/go").mkdir(parents=True)
+                (crate / "src/main.rs").touch()
+                (crate / "Cargo.toml").write_text('[package]\nname = "go2rust-output"\nversion = "0.0.0"\n'
+                                                 'edition = "2021"\npublish = false\n')
+                (crate / "Cargo.lock").write_text('# Generated by go2rust.\nversion = 4\n\n[[package]]\n'
+                                                 'name = "go2rust-output"\nversion = "0.0.0"\n')
+                files = []
+                for owner, name in command_inputs.items():
+                    if owner == dep:
+                        logical = f"@modules/{dep}@{probe['VERSION']}/{name}"
+                        body = dep_files[name]
+                    else:
+                        logical, body = name, originals[name]
+                    rust = "src/go/" + logical.removesuffix(".go") + ".rs"
+                    (crate / rust).parent.mkdir(parents=True, exist_ok=True)
+                    (crate / rust).touch()
+                    files.append(dict(go=logical, rust=rust, package=owner, sha256=probe["sha"](body),
+                                      role="production"))
+                (crate / "go2rust-manifest.json").write_bytes(json.dumps({"files": files}).encode())
+
+            def run(argv, *, cwd, env, input, **kwargs):
+                exe = Path(argv[0])
+                args = argv[1:]
+                status, stdout, stderr = 0, b"", b""
+                if exe.name == "git":
+                    stdout = acquire(cwd, args[3:])
+                elif exe.name == "go":
+                    if args[0] == "version":
+                        stdout = b"go version go1.26.3 linux/amd64\n"
+                    if args[:2] == ["mod", "download"]:
+                        archive = io.BytesIO()
+                        dependency = Path(env["GOMODCACHE"]) / "dependency"
+                        dependency.mkdir()
+                        with zipfile.ZipFile(archive, "w") as z:
+                            for name, data in dep_files.items():
+                                (dependency / name).write_bytes(data)
+                                z.writestr(f"{dep}@{probe['VERSION']}/{name}", data)
+                        blob = dependency / "source.zip"
+                        blob.write_bytes(archive.getvalue())
+                        stdout = json.dumps(dict(Path=dep, Version=probe["VERSION"], Sum=probe["SUM"],
+                                                 GoModSum=probe["MODSUM"], Dir=str(dependency), Zip=str(blob),
+                                                 GoMod=str(dependency / "go.mod"))).encode()
+                    if args[0] == "list":
+                        dependency = Path(env["GOMODCACHE"]) / "dependency"
+                        stdout = raw([
+                            dict(ImportPath=owner, Dir=str(dependency if owner == dep else cwd), GoFiles=[name],
+                                 Module={"Path": dep, "Version": probe["VERSION"], "Dir": str(dependency)}
+                                 if owner == dep else {"Main": True, "Path": command})
+                            for owner, name in command_inputs.items()
+                        ])
+                    if args[0] == "build":
+                        Path(args[args.index("-o") + 1]).touch()
+                elif exe.name == "native-md2man":
+                    if args:
+                        Path(args[-1]).write_bytes(b"file output")
+                    else:
+                        stdout = b"stdin output"
+                elif args[:1] == ["translate"]:
+                    observed["command"] = (exe, exe.read_bytes())
+                    if cargo_failure:
+                        generated(Path(args[-1]))
+                    else:
+                        status, stderr = 2, b'{"code":"typed-ir-unsupported","detail":"synthetic refusal"}\n'
+                elif exe.name == "rustup":
+                    stdout = str(rustbin / "rustc").encode()
+                elif exe.name == "rustc":
+                    stdout = b"release: 1.93.1\nhost: x86_64-unknown-linux-gnu\n"
+                elif exe.name == "cargo":
+                    status, stderr = 101, b"synthetic Cargo failure\n"
+                else:
+                    self.fail(f"unexpected process {argv}")
+                return subprocess.CompletedProcess(argv, status, stdout, stderr)
+
+            def qualify(cli, digest, out, *args):
+                observed["suite"] = (cli, cli.read_bytes())
+                self.assertEqual(digest, probe["sha"](cli.read_bytes()))
+                out.mkdir()
+                canonical = out.resolve() == out
+                observed["canonical"] = canonical
+                result = {"status": "passed" if canonical and suites_pass else "failed"}
+                (out / "result.json").write_text(json.dumps(result))
+                if replace:
+                    replacement = compiler.with_suffix(".next")
+                    replacement.write_bytes(b"parallel rebuild")
+                    replacement.chmod(0o700)
+                    replacement.replace(compiler)
+                return result
+
+            argv = ["verify-typed-ir-original-md2man.py", str(compiler), str(evidence)]
+            if required:
+                argv.append("--require-suites")
+            main = probe["main"]
+            with (patch.object(sys, "argv", argv), patch("subprocess.run", side_effect=run),
+                  patch("shutil.which", side_effect=lambda name: str(rustbin / name)),
+                  patch.dict(main.__globals__, COMMIT=commit_id, TREE=tree_id, PINNED={},
+                             run_path=lambda path: dict(m, qualify=qualify))):
+                status = main() or 0
+            return status, json.loads((evidence / "result.json").read_text()), observed
+
+    def test_suite_and_command_use_one_compiler_after_rebuild(self):
+        status, report, observed = self.run_command_probe(replace=True)
+        self.assertEqual(status, 0)
+        self.assertEqual(observed["suite"], observed["command"])
+        self.assertEqual(observed["command"][1], b"initial compiler")
+        self.assertEqual(report["compiler_sha256"], probe["sha"](observed["command"][1]))
+        self.assertFalse(report["application_parity"])
+
+    def test_fresh_evidence_under_symlink_parent(self):
+        status, report, observed = self.run_command_probe(aliased=True)
+        self.assertTrue(observed["canonical"])
+        self.assertEqual(report["suites"]["status"], "passed")
+        self.assertEqual(status, 0)
+
+    def test_cargo_failure_preserves_required_status(self):
+        for required, suites_pass, expected in ((True, False, 1), (True, True, 0), (False, False, 0)):
+            with self.subTest(required=required, suites_pass=suites_pass):
+                status, report, observed = self.run_command_probe(
+                    required=required, suites_pass=suites_pass, cargo_failure=True)
+                self.assertEqual(report["stage"], "measured-rust-compile-failure")
+                self.assertEqual(report["processes"]["debug-cargo"]["status"], 101)
+                self.assertFalse(report["application_parity"])
+                self.assertEqual("suite" in observed, required)
+                self.assertEqual(status, expected)
 
 
 if __name__ == "__main__":
