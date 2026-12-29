@@ -337,16 +337,22 @@ def exact_test_roots(raw, files, count, native, native_meta):
     return roots
 
 
+TEST_RECEIPT_LIMIT = 16 * 1024 * 1024
+
+
 def rust_test_events(path, roots):
     # The native harness is sequential. Receipts are actual root invocation
     # reports, not stdout-like sentinel text. Refuse missing/extra roots,
     # incomplete children and malformed fields before comparing outcomes.
-    limit = 16 * 1024 * 1024
     if path.is_symlink() or path.resolve(strict=True) != path or not path.is_file():
         raise RuntimeError("missing physical original Rust Test receipt")
     with path.open("rb") as fp:
-        raw = fp.read(limit + 1)
-    if len(raw) > limit:
+        raw = fp.read(TEST_RECEIPT_LIMIT + 1)
+    return rust_test_events_bytes(raw, roots)
+
+
+def rust_test_events_bytes(raw, roots):
+    if len(raw) > TEST_RECEIPT_LIMIT:
         raise RuntimeError("original Test receipt exceeds fixed proof bound")
     def unique_object(pairs):
         result = {}

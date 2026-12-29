@@ -253,7 +253,7 @@ func (c *Compiler) emitScalarInterfaces(top *strings.Builder) {
 				ret = " -> " + e.basic(typed.Results().At(0).Type(), f)
 			}
 			r.Methods = append(r.Methods, method.Name()+strings.TrimPrefix(types.TypeString(typed, nil), "func"))
-			fmt.Fprintf(&out, "    pub fn %s(&self%s)%s {\n        match self {\n            Self::Nil => panic!(\"nil Go scalar interface\"),\n", name(method.Name()), joinArgs(params), ret)
+			fmt.Fprintf(&out, "    %s fn %s(&self%s)%s {\n        match self {\n            Self::Nil => panic!(\"nil Go scalar interface\"),\n", c.libraryMemberVisibility(method.Name()), name(method.Name()), joinArgs(params), ret)
 			for _, v := range vendors {
 				fmt.Fprintf(&out, "            Self::%s(p) => %s::%s(p.clone()%s),\n", p.variants[v], e.object(v.Obj(), v.Obj().Name()), name(method.Name()), joinArgs(args))
 			}

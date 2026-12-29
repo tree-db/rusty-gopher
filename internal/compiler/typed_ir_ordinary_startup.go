@@ -27,8 +27,14 @@ type typedIROrdinaryStartup struct {
 // A checked constant stored in its own scalar package variable cannot
 // observe sibling startup. Keep the package in the import graph and in
 // emitted code. Only the need for executable ordering can be elided.
-func (pkg *IRPackage) needsStartupOrder() bool {
-	return len(pkg.InitFuncs) != 0 || !pkg.constantInitializers()
+func (pkg *IRPackage) needsStartupOrder(p *IRProgram) bool {
+	for _, id := range pkg.InitFuncs {
+		fn := p.Function(id)
+		if fn == nil || fn.Package != pkg.ID || fn.Body == nil || len(fn.Body.List) != 0 {
+			return true
+		}
+	}
+	return !pkg.constantInitializers()
 }
 
 func (pkg *IRPackage) constantInitializers() bool {
@@ -50,7 +56,7 @@ func (p *IRProgram) needsExecutableStartup() bool {
 	var previous IRPackageID
 	for _, id := range p.InitPackages {
 		pkg := &p.Packages[id]
-		if !pkg.needsStartupOrder() {
+		if !pkg.needsStartupOrder(p) {
 			continue
 		}
 		if previous != 0 {
