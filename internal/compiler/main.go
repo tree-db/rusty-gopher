@@ -1926,8 +1926,7 @@ func load(src, appendProfile, selector, namedEntry, tests string, stockStdlib bo
 		c.checkRebuiltFmtCalls(external)
 		if tests == unitExamplesMode {
 			c.planExternalRuntimeErrors(external)
-			c.planExternalUnitSizeof(external, originalLayoutUses)
-			c.planExternalUnitCallables(external)
+			c.planExternalUnitProofs(external, originalLayoutUses)
 		}
 	}
 	if external != nil || rootSelectionMode(tests) || tests == closedSharedValueUnitLoadMode || externalBenchmarks && primary != nil && primary.Name == "main" && len(primary.GoFiles) == 0 {

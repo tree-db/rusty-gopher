@@ -65,8 +65,16 @@ func externalUnitCallableSignature(t types.Type) *types.Signature {
 	return sig
 }
 
-func (c *Compiler) planExternalUnitCallables(p *Package) {
-	if len(c.externalUnitSizeofInputs) == 0 || c.stockArithmetic == nil || p == nil ||
+// Both proofs start with the parser's original candidates. Each adds
+// only the source bytes it actually needs to the final publication check.
+func (c *Compiler) planExternalUnitProofs(p *Package, originalUses map[*ast.Ident]types.Object) {
+	captured := c.externalUnitSizeofInputs
+	c.planExternalUnitSizeof(p, originalUses)
+	c.planExternalUnitCallables(p, captured)
+}
+
+func (c *Compiler) planExternalUnitCallables(p *Package, captured map[string][]byte) {
+	if len(captured) == 0 || c.stockArithmetic == nil || p == nil ||
 		p.externalOwner != c.stockArithmetic.pkg {
 		return
 	}
@@ -76,7 +84,7 @@ func (c *Compiler) planExternalUnitCallables(p *Package) {
 	for _, inputs := range []struct {
 		owner *Package
 		files map[string][]byte
-	}{{p, c.externalUnitSizeofInputs}, {p.externalOwner, c.stockArithmetic.packageSource}} {
+	}{{p, captured}, {p.externalOwner, c.stockArithmetic.packageSource}} {
 		for _, file := range inputs.owner.Files {
 			if inputs.files[c.fs.File(file.Pos()).Name()] == nil {
 				continue
@@ -103,7 +111,7 @@ func (c *Compiler) planExternalUnitCallables(p *Package) {
 		arguments: map[*ast.CallExpr]externalUnitCallableArgument{},
 	}
 	for _, file := range p.Files {
-		if c.externalUnitSizeofInputs[c.fs.File(file.Pos()).Name()] == nil {
+		if captured[c.fs.File(file.Pos()).Name()] == nil {
 			continue
 		}
 		for _, root := range c.testFileRoots(p, file) {
@@ -114,6 +122,19 @@ func (c *Compiler) planExternalUnitCallables(p *Package) {
 	}
 	if len(plan.formals) == 0 {
 		return
+	}
+	if c.externalUnitSizeofInputs == nil {
+		c.externalUnitSizeofInputs = map[string][]byte{}
+	}
+	// The helper is local to the call's test, but the external target
+	// can live in a different selected file.
+	for call, arg := range plan.arguments {
+		path := c.fs.File(call.Pos()).Name()
+		c.externalUnitSizeofInputs[path] = captured[path]
+		if arg.target.Pkg() == p.Type {
+			path = c.fs.File(arg.target.Pos()).Name()
+			c.externalUnitSizeofInputs[path] = captured[path]
+		}
 	}
 	// Recheck the frozen production target sources with the external
 	// test sources before publishing. The ordinary strict-input mode

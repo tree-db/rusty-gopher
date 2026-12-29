@@ -131,6 +131,22 @@ def main():
         rust_env = rust_environment(work, env)
         runs_rust(work / "good", rust_env)
 
+        # No Sizeof expression is needed to authenticate either external
+        # file. Split the target from its consumer and keep an unrelated
+        # test file outside the strict proof limit.
+        start = original.index("func observedAdd(")
+        end = original.index("func TestWordCallable(", start)
+        other = pkg / "target_test.go"
+        other.write_text('package bits_test\nimport . "math/bits"\n' + original[start:end])
+        test.write_text(original[:start] + original[end:])
+        spare = pkg / "spare_test.go"
+        spare.write_text("package bits_test\n//" + "x" * (1 << 20))
+        runs_native(go, native_env)
+        translate(args.compiler, private / "src", work / "split", native_env)
+        runs_rust(work / "split", rust_env)
+        other.unlink()
+        spare.unlink()
+
         test.write_text(replace(original, CALL, CALL[:-2] + "0)"))
         runs_native(go, native_env, fail=True)
         translate(args.compiler, private / "src", work / "wrong", native_env)
