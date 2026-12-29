@@ -120,7 +120,7 @@ func (p *IRProgram) bindOrdinaryStartup(input []typedIRSelectedListPackage, sele
 		return fmt.Errorf("ordinary executable requires the pinned Go task graph")
 	}
 	for name, digest := range typedIRArchivedRuntimeRootPins {
-		raw, err := externalSourceReadCache(profile.GOROOT, name, 512<<10)
+		raw, err := readTypedIRStartupSDKSource(profile.GOROOT, name)
 		if err != nil || externalSHA(raw) != digest {
 			return fmt.Errorf("different pinned Go executable startup source: %s", name)
 		}
@@ -280,7 +280,7 @@ func (p *IRProgram) localCommandStartup() ([]IRPackageID, bool) {
 		if digest == "" {
 			digest = typedIRArchivedRuntimeRootPins[name]
 		}
-		raw, err := externalSourceReadCache(p.StockProfile.GoRoot, name, 512<<10)
+		raw, err := readTypedIRStartupSDKSource(p.StockProfile.GoRoot, name)
 		if err != nil || externalSHA(raw) != digest {
 			return nil, false
 		}

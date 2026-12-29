@@ -1,0 +1,163 @@
+package compiler
+
+import (
+	"bytes"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"runtime"
+	"slices"
+	"strings"
+	"testing"
+)
+
+func TestTypedIRStartupSDKSource(t *testing.T) {
+	const pin = "src/cmd/link/internal/ld/inittask.go"
+	const unpinned = "src/cmd/link/internal/ld/unpinned.go"
+	root := resolvedStartupSDKTestRoot(t)
+	path := filepath.Join(root, filepath.FromSlash(pin))
+	writeSource := func(name string, data []byte) {
+		t.Helper()
+		if err := os.MkdirAll(filepath.Dir(name), 0700); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(name, data, 0600); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	data := bytes.Repeat([]byte("a"), typedIRStartupSDKSourceLimit)
+	writeSource(path, data)
+	got, err := readTypedIRStartupSDKSource(root, pin)
+	if err != nil || !bytes.Equal(got, data) {
+		t.Fatalf("read pinned path: %d bytes, %v", len(got), err)
+	}
+
+	writeSource(filepath.Join(root, filepath.FromSlash(unpinned)), []byte("package ld"))
+	if _, err := readTypedIRStartupSDKSource(root, unpinned); err == nil {
+		t.Fatal("read unpinned source")
+	}
+	writeSource(path, append(data, 'b'))
+	if _, err := readTypedIRStartupSDKSource(root, pin); err == nil {
+		t.Fatal("read oversized source")
+	}
+	if err := os.Remove(path); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := readTypedIRStartupSDKSource(root, pin); err == nil {
+		t.Fatal("read missing source")
+	}
+	if err := os.Mkdir(path, 0700); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := readTypedIRStartupSDKSource(root, pin); err == nil {
+		t.Fatal("read directory as source")
+	}
+}
+
+func TestTypedIRStartupSDKSourceRefusesLinks(t *testing.T) {
+	const pin = "src/cmd/link/internal/ld/inittask.go"
+	root := resolvedStartupSDKTestRoot(t)
+	outside := t.TempDir()
+	original := filepath.Join(outside, "inittask.go")
+	if err := os.WriteFile(original, []byte("package ld"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	path := filepath.Join(root, filepath.FromSlash(pin))
+	dir := filepath.Dir(path)
+	if err := os.MkdirAll(dir, 0700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink(original, path); err != nil {
+		t.Skipf("symlinks unavailable: %v", err)
+	}
+	if _, err := readTypedIRStartupSDKSource(root, pin); err == nil {
+		t.Fatal("read symlinked source")
+	}
+	if err := os.Remove(path); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Remove(dir); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink(outside, dir); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := readTypedIRStartupSDKSource(root, pin); err == nil {
+		t.Fatal("read source through symlinked SDK directory")
+	}
+}
+
+func resolvedStartupSDKTestRoot(t *testing.T) string {
+	t.Helper()
+	root, err := filepath.EvalSymlinks(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	return root
+}
+
+// The loader's selected Go and the Go that built the test binary are
+// deliberately independent. The stock pseudo-package requires archive
+// startup without making the test depend on a newer export-data decoder.
+func TestTypedIRStartupSDKSelection(t *testing.T) {
+	if runtime.GOOS != "linux" || runtime.GOARCH != "amd64" {
+		t.Skip("requires the pinned Linux/amd64 startup profile")
+	}
+	for key, value := range map[string]string{
+		"GOENV": "off", "GOWORK": "off", "GOTOOLCHAIN": "local", "GOFLAGS": "",
+		"GOOS": "linux", "GOARCH": "amd64", "GOAMD64": "v1", "CGO_ENABLED": "0",
+		"GOEXPERIMENT": "", "GOCACHEPROG": "",
+	} {
+		t.Setenv(key, value)
+	}
+	raw, err := exec.Command("go", "env", "GOVERSION").Output()
+	if err != nil || strings.TrimSpace(string(raw)) != "go1.26.3" {
+		t.Skipf("requires the Go 1.26.3 driver: %q (%v)", raw, err)
+	}
+	t.Logf("loader built by %s, selected %s", runtime.Version(), strings.TrimSpace(string(raw)))
+
+	const module = "example.org/startup"
+	for _, tc := range []struct {
+		name       string
+		importLine string
+		localOnly  bool
+	}{
+		{name: "source", localOnly: true},
+		{name: "selected archives", importLine: "import _ \"unsafe\"\n"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			dir := t.TempDir()
+			for name, contents := range map[string]string{
+				"go.mod":         "module " + module + "\n\ngo 1.23\n",
+				"state/state.go": "package state\nvar N int\n",
+				"a/a.go":         "package a\nimport \"" + module + "/state\"\nfunc init() { state.N = state.N*10 + 1 }\n",
+				"b/b.go":         "package b\nimport \"" + module + "/state\"\nfunc init() { state.N = state.N*10 + 2 }\n",
+				"main.go": "package main\n" + tc.importLine + "import (_ \"" + module + "/a\"; _ \"" + module +
+					"/b\"; \"" + module + "/state\")\nfunc main() { println(state.N) }\n",
+			} {
+				path := filepath.Join(dir, name)
+				if err := os.MkdirAll(filepath.Dir(path), 0700); err != nil {
+					t.Fatal(err)
+				}
+				if err := os.WriteFile(path, []byte(contents), 0600); err != nil {
+					t.Fatal(err)
+				}
+			}
+			p, err := loadTypedIR(dir, ".", "omit")
+			if err != nil {
+				t.Fatal(err)
+			}
+			if p.ordinaryStartup == nil || p.ordinaryStartup.localOnly != tc.localOnly {
+				t.Fatalf("missing expected startup proof (localOnly=%t)", tc.localOnly)
+			}
+			var order []string
+			for _, id := range p.InitPackages {
+				order = append(order, p.Packages[id].Path)
+			}
+			if want := []string{module + "/state", module + "/a", module + "/b", module}; !slices.Equal(order, want) {
+				t.Fatalf("startup order %v, want %v", order, want)
+			}
+		})
+	}
+}
