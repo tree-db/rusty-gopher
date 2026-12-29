@@ -67,6 +67,7 @@ func TestTypedIRKnownNonemptyInterfaceAssertionSuccessNeutral(t *testing.T){
 }
 
 func TestTypedIRRecoverKnownMissingMethodCopiedReceipts(t *testing.T){
+ typedIRErrorsJoinRequireOrdinaryProfile(t,false)
  p:=readableStraightActualSource(t,typedIRRecoverNonemptyAssertionNeutral)
  q,stock,e:=typedIRErrorsJoinPrepareOrdinary(p)
  if e!=nil||q==nil||stock==nil||!stock.matches(p,q)||verifyTypedIR(p)!=nil{t.Fatal("actual checked nonempty assertion source",e)}
@@ -126,6 +127,7 @@ func TestTypedIRRecoverKnownMissingMethodCopiedReceipts(t *testing.T){
 // method's body. Exercise the separate ordinary materialized receiver
 // leaf on the independently successful interface source instead.
 func TestTypedIRRecoverOrdinaryMaterializedConstantReceiverCopiedLeaf(t *testing.T){
+ typedIRErrorsJoinRequireOrdinaryProfile(t,false)
  p:=readableStraightActualSource(t,typedIRNonemptyAssertionSuccessNeutral)
  q,stock,e:=typedIRErrorsJoinPrepareOrdinary(p)
  if e!=nil||q==nil||stock==nil||!stock.matches(p,q)||verifyTypedIR(p)!=nil{t.Fatal("actual successful ordinary method source",e)}
