@@ -5,6 +5,7 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
+	"fmt"
 	"go/ast"
 	"go/constant"
 	"go/importer"
@@ -156,10 +157,17 @@ func listOrdinaryRebuiltInputs(root, feature string, paths ...string) map[string
 	cmd := exec.Command("go", args...)
 	cmd.Dir = root
 	cmd.Env = append(os.Environ(), "GOWORK=off")
-	data, err := cmd.Output()
-	label := strings.Join(paths, "/")
+	ordinary, err := readOrdinaryRebuiltInputs(cmd, strings.Join(paths, "/"))
 	if err != nil {
-		fail(feature, "could not establish ordinary "+label+" dependency metadata")
+		fail(feature, err.Error())
+	}
+	return ordinary
+}
+
+func readOrdinaryRebuiltInputs(cmd *exec.Cmd, label string) (map[string]GoPackage, error) {
+	data, err := cmd.Output()
+	if err != nil {
+		return nil, fmt.Errorf("could not establish ordinary %s dependency metadata", label)
 	}
 	ordinary := map[string]GoPackage{}
 	dec := json.NewDecoder(bytes.NewReader(data))
@@ -167,10 +175,10 @@ func listOrdinaryRebuiltInputs(root, feature string, paths ...string) map[string
 		var row GoPackage
 		err := dec.Decode(&row)
 		if err == io.EOF {
-			return ordinary
+			return ordinary, nil
 		}
 		if err != nil || row.ImportPath == "" || ordinary[row.ImportPath].ImportPath != "" {
-			fail(feature, "malformed ordinary "+label+" dependency listing")
+			return nil, fmt.Errorf("malformed ordinary %s dependency listing", label)
 		}
 		ordinary[row.ImportPath] = row
 	}

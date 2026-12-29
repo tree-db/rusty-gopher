@@ -20,6 +20,7 @@ func (c *Compiler) captureExternalUnitInputs(owner *Package) {
 		return
 	}
 	c.externalUnitCandidates = make(map[string][]byte, len(owner.XTestGoFiles))
+	c.externalUnitSelection = newExternalUnitSelection(c.root, owner.GoPackage)
 	for _, name := range owner.XTestGoFiles {
 		// The external loader owns the diagnostic for invalid file lists.
 		if filepath.Base(name) != name || strings.ContainsAny(name, "/\\") || !strings.HasSuffix(name, "_test.go") {
@@ -28,6 +29,7 @@ func (c *Compiler) captureExternalUnitInputs(owner *Package) {
 		path := filepath.Join(owner.Dir, name)
 		raw, err := readParsedOriginalSource(c.root, path)
 		if err != nil {
+			c.externalUnitSelection.fallback[path] = true
 			continue
 		}
 		c.externalUnitCandidates[path] = raw
@@ -59,15 +61,7 @@ func (c *Compiler) checkExternalUnitInputs() error {
 			return fmt.Errorf("external unit input changed after capture: %s", filepath.ToSlash(rel))
 		}
 	}
-	if sdk := c.externalUnitSDK; sdk != nil {
-		if !matchesRebuiltStockFile(sdk.exportFile, sdk.exportDigest) {
-			return fmt.Errorf("rebuilt test source changed after capture: %s", filepath.Base(sdk.exportFile))
-		}
-		if digest, ok := fmtStockInputsDigest(c.root, sdk.ordinary); !ok || digest != sdk.digest {
-			return fmt.Errorf("rebuilt test source changed after capture: runtime/testing dependency closure")
-		}
-	}
-	return nil
+	return c.recheckExternalUnitSelection()
 }
 
 // Recovery replaces a checked defer, including constant comparisons and
