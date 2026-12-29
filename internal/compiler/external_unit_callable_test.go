@@ -55,6 +55,19 @@ func TestExternalUnitCallableProof(t *testing.T) {
 		want int
 	}{
 		{"typed target", func(s string) string { return s }, 1},
+		{"no captures", func(s string) string {
+			return strings.Replace(s, `t.Errorf("got %d %d", got, high)`, "_, _ = got, high", 1)
+		}, 1},
+		{"other capture", func(s string) string {
+			s = strings.Replace(s, "verify :=", "want := uint(3); verify :=", 1)
+			return strings.Replace(s, "got != 3", "got != want", 1)
+		}, 0},
+		{"nested use", func(s string) string {
+			return strings.Replace(s, invoke, invoke+"; _ = func() { "+invoke+" }", 1)
+		}, 0},
+		{"deferred use", func(s string) string {
+			return strings.Replace(s, invoke, invoke+"; defer "+invoke, 1)
+		}, 0},
 		{"direct wrapper", func(s string) string { return strings.Replace(s, invoke, "verify("+wrapper+", 1, 2, 0)", 1) }, 1},
 		{"async helper", func(s string) string { return strings.Replace(s, invoke, "go "+invoke, 1) }, 0},
 		{"deferred helper", func(s string) string { return strings.Replace(s, invoke, "defer "+invoke, 1) }, 0},
@@ -84,7 +97,7 @@ func TestExternalUnitCallableProof(t *testing.T) {
 					formals: map[*types.Var]*ast.FuncLit{}, calls: map[*ast.CallExpr]*types.Var{},
 					arguments: map[*ast.CallExpr]externalUnitCallableArgument{},
 				}
-				plan.addRoot(info, root, map[*types.Func]bool{target: found})
+				plan.addRoot(info, root, map[*types.Func]bool{target: found}, indexExternalUnitCallableUses(info))
 				want := 0
 				if found {
 					want = tc.want

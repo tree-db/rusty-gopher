@@ -37,6 +37,13 @@ func TestWordCallable(t *testing.T) {
 		verify("shadowed add", Add, max, max, 1, max, 1)
 	}
 	verify("resumed borrow", Sub, 7, 3, 0, 4, 0)
+	observe := func(f func(uint, uint, uint) (uint, uint)) {
+		low, high := f(1, 2, 0)
+		if low != 3 || high != 0 {
+			panic("unexpected sum")
+		}
+	}
+	observe(Add)
 }
 
 func TestUint32Callable(t *testing.T) {
