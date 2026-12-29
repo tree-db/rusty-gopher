@@ -16,7 +16,8 @@ import time
 
 ROOT = Path(__file__).resolve().parents[2]
 BASELINE = Path(__file__).with_name("library_parity_baseline.json")
-PROFILE = run_path(str(Path(__file__).with_name("check.py")))["PROFILE"]
+PROFILE = {**run_path(str(Path(__file__).with_name("check.py")))["PROFILE"],
+           "GO111MODULE": "on", "GONOPROXY": "none", "GOVCS": "*:off", "GOFIPS140": "off"}
 TYPED = run_path(str(ROOT / "scripts/verify/verify-typed-ir.py"))
 LIBRARIES = {"go-varint": 7, "go-wordwrap": 1, "go-circbuf": 8, "strictjson": 1}
 CONTROL = "test_variants"
@@ -392,16 +393,56 @@ def load_baseline():
 
 
 def go_environment(tmp):
-    env = {**os.environ, **PROFILE, "TMPDIR": str(tmp), "GOTMPDIR": str(tmp),
-           "GO111MODULE": "on", "GONOPROXY": "none", "GOVCS": "*:off"}
-    for name in ("GO2RUST_TEST_RECEIPT", "GODEBUG", "GOCOMPILEDEBUG", "GOAUTH",
-                 "GOROOT", "GOCACHEPROG", "GO_EXTLINK_ENABLED"):
-        env.pop(name, None)
+    # Keep tool and cache locations, not arbitrary build settings. Resolve PATH
+    # entries here, before subprocesses change into different source directories.
+    env = {**PROFILE, "TMPDIR": str(tmp), "GOTMPDIR": str(tmp), "LANG": "C"}
+    for name in ("HOME", "XDG_CACHE_HOME", "GOCACHE", "GOMODCACHE", "RUSTUP_HOME", "CARGO_HOME"):
+        if value := os.environ.get(name):
+            require(Path(value).is_absolute(), "invalid-environment", f"{name} must be absolute")
+            env[name] = value
+    for name in ("RUSTUP_TOOLCHAIN", "GOMAXPROCS"):
+        if value := os.environ.get(name):
+            env[name] = value
+    env["PATH"] = os.pathsep.join(str(Path(p).absolute()) for p in os.get_exec_path() if p)
     return env
 
 
-def native_tools(out, env, steps):
-    version = successful(["go", "version"], out, env, out, "go-version", steps).decode().strip()
+def select_go(env):
+    path = shutil.which("go", path=env["PATH"])
+    require(path, "wrong-toolchain", "go not found on the tool path")
+    go = Path(path).resolve(strict=True)
+    require(go.name == "go" and go.parent.name == "bin",
+            "wrong-toolchain", "expected a Go SDK bin/go executable")
+    env["PATH"] = str(go.parent) + os.pathsep + env["PATH"]
+    return str(go)
+
+
+def stage_compiler(original, out):
+    # A parallel rebuild may replace the path passed to --compiler.
+    cli = out / "compiler"
+    with original.open("rb") as source, cli.open("xb") as dest:
+        shutil.copyfileobj(source, dest)
+    cli.chmod(0o500)
+    return cli
+
+
+def check_go_profile(effective, env, go):
+    # Go reports an empty GOENV path for "off" and reports its stored
+    # telemetry mode separately from the build inputs.
+    require(effective["GOVERSION"] == "go1.26.3" and effective["GOROOT"] and
+            Path(effective["GOROOT"]).resolve() == Path(go).parent.parent and
+            not effective["GOCACHEPROG"] and not effective["GOENV"] and
+            all(effective[k] == v for k, v in PROFILE.items()
+                if (k.startswith("GO") or k == "CGO_ENABLED") and k not in ("GOENV", "GOTELEMETRY")),
+            "invalid-environment", "effective Go environment differs from the pinned profile")
+    for key in ("GOCACHE", "GOMODCACHE"):
+        require(Path(effective[key]).is_absolute() and env.get(key, effective[key]) == effective[key],
+                "invalid-environment", f"unexpected effective {key}")
+        env[key] = effective[key]
+
+
+def native_tools(out, env, steps, go):
+    version = successful([go, "version"], out, env, out, "go-version", steps).decode().strip()
     require(version == "go version go1.26.3 linux/amd64", "wrong-toolchain", f"version mismatch: {version}")
     rust = Path(successful(["rustc", "--print", "sysroot"], out, env, out,
                            "rust-sysroot", steps).decode().strip())
@@ -435,7 +476,7 @@ def collect_row(row, *args):
             revoke_product(product)
 
 
-def qualify_row(cli, entry, env, rust_env, directory, row):
+def qualify_row(cli, entry, env, rust_env, directory, go, row):
     directory.mkdir()
     source = directory / "source"
     original = ROOT / entry["path"]
@@ -449,12 +490,12 @@ def qualify_row(cli, entry, env, rust_env, directory, row):
     logs = directory / "go"
     logs.mkdir()
     commands = row["native"]["steps"]
-    listed = successful(["go", "list", "-test", "-json", "-mod=readonly", "."],
+    listed = successful([go, "list", "-test", "-json", "-mod=readonly", "."],
                         source, env, logs, "list", commands)
     metadata = TYPED["native_test_package"](listed, source, source)
     require(metadata["package"] == entry["package"], "invalid-source-inventory",
             "native package does not match the original module pin")
-    raw = successful(["go", "test", "-json", "-buildvcs=false", "-mod=readonly",
+    raw = successful([go, "test", "-json", "-buildvcs=false", "-mod=readonly",
                       "-count=1", "-parallel=1", "-timeout=2m", "."],
                      source, env, logs, "test", commands)
     events, native = collect_native(raw, source, entry, metadata)
@@ -509,29 +550,28 @@ def main():
         parser.error(f"--out must be a new directory with an existing parent: {exc}")
     tmp = out / "tmp"
     tmp.mkdir()
-    env = go_environment(tmp)
     started = time.monotonic()
     rows = {}
     steps = {}
     report = {"schema": "rusty-gopher-library-parity/v1", "compiler": str(cli),
-              "compiler_sha256": sha(cli), "compiler_ref_supplied": args.compiler_ref,
+              "compiler_ref_supplied": args.compiler_ref,
               "baseline_sha256": sha(BASELINE), "reviewed_compiler_source": baseline["reviewed_compiler_source"],
               "steps": steps, "rows": rows, "scope": "default", "environment": PROFILE}
     try:
-        rust_env = native_tools(out, env, steps)
+        env = go_environment(tmp)
+        cli = stage_compiler(cli, out)
+        report.update(executed_compiler=str(cli), compiler_sha256=sha(cli))
+        go = select_go(env)
+        report.update(go_executable=go, go_sha256=sha(Path(go)))
+        rust_env = native_tools(out, env, steps, go)
+        # Direct probes and nested invocations by the translator use one SDK.
+        env["PATH"] = str(Path(go).parent) + os.pathsep + os.defpath
         go_keys = [k for k in PROFILE if k.startswith("GO") or k == "CGO_ENABLED"]
-        go_keys.extend(["GO111MODULE", "GONOPROXY", "GOVCS", "GOROOT", "GOVERSION",
-                        "GOCACHE", "GOCACHEPROG", "GOMODCACHE"])
-        effective = decode(successful(["go", "env", "-json", *go_keys], out, env, out,
+        go_keys.extend(["GOROOT", "GOVERSION", "GOCACHE", "GOCACHEPROG", "GOMODCACHE"])
+        effective = decode(successful([go, "env", "-json", *go_keys], out, env, out,
                                       "go-env", steps))
         report["go_environment"] = effective
-        # Go reports an empty GOENV path for "off" and reports its stored
-        # telemetry mode separately from the build inputs.
-        require(effective["GOVERSION"] == "go1.26.3" and effective["GOROOT"] and
-                not effective["GOCACHEPROG"] and not effective["GOENV"] and
-                all(effective[k] == env[k] for k in go_keys
-                    if k in env and k not in ("GOENV", "GOTELEMETRY", "GOCACHE", "GOMODCACHE", "GOVERSION")),
-                "invalid-environment", "effective Go environment differs from the pinned profile")
+        check_go_profile(effective, env, go)
         report["toolchains"] = {tool: (out / f"{tool}-version.stdout").read_text().strip()
                                 for tool in ("go", "cargo", "rustc")}
         report["toolchains"]["python"] = platform.python_version()
@@ -546,9 +586,14 @@ def main():
                     "profiles": {mode: {"status": "unrun", "built": False, "executed": False,
                                         "full_suite": False, "roots": []} for mode in PROFILES},
                 }
-            collect_row(row, cli, entry, env, rust_env, out / name)
+            collect_row(row, cli, entry, env, rust_env, out / name, go)
+        require(sha(cli) == report["compiler_sha256"] and sha(Path(go)) == report["go_sha256"],
+                "tool-mutated", "a qualification executable changed during the run")
     except (OSError, ValueError, KeyError, TypeError, RuntimeError) as exc:
         report["error"] = failure(exc)
+        for row in rows.values():
+            for product in row["products"].values():
+                revoke_product(product)
     report["counts"] = report_counts(row for name, row in rows.items() if name in LIBRARIES)
     report["control_counts"] = report_counts(row for name, row in rows.items() if name == CONTROL)
     report["baseline_match"] = ("error" not in report and rows.keys() == baseline["rows"].keys() and
