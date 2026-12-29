@@ -70,16 +70,26 @@ type testByteCapReport struct {
 // conversion, not merely a string in its neighborhood. Keep the test body
 // directly executed with no competing source positions or inline clones.
 func (c *Compiler) testByteCapacitySites(primary *Package) []testByteCapSite {
+	return c.testRangeByteCapacitySites(primary, false)
+}
+
+// Ordinary mode observes only direct arguments to a local function where
+// reslicing inside the callee can reveal spare capacity without cap.
+func (c *Compiler) testRangeByteCapacitySites(primary *Package, directArgument bool) []testByteCapSite {
 	var sites []testByteCapSite
 	all := map[testByteCapPosition]int{}
 	for _, key := range c.keys() {
 		p := c.pkgs[key]
-		if p.Dir != primary.Dir || p != primary && p.ForTest != primary.ImportPath {
+		if p.Dir != primary.Dir || p != primary && (directArgument || p.ForTest != primary.ImportPath) {
 			continue
 		}
 		for _, f := range p.Files {
 			file := c.fs.PositionFor(f.Pos(), false).Filename
-			c.countTestByteCapacityPositions(p, f, all)
+			if !directArgument {
+				c.countTestByteCapacityPositions(p, f, all)
+			} else if c.parsedByteCapInputs[file] == nil {
+				continue
+			}
 			if !strings.HasSuffix(file, "_test.go") {
 				continue
 			}
@@ -100,12 +110,19 @@ func (c *Compiler) testByteCapacitySites(primary *Package) []testByteCapSite {
 					continue
 				}
 				ranges := testByteCapacityRangeValues(p, fn.Body)
+				var parents map[ast.Node]ast.Node
+				if directArgument {
+					parents = parentNodes(fn.Body)
+				}
 				ast.Inspect(fn.Body, func(n ast.Node) bool {
 					switch x := n.(type) {
 					case *ast.FuncLit:
 						return false
 					case *ast.CallExpr:
 						if !dynamicStringBytes(p.Info, x) || !goBytes(p.Info.TypeOf(x)) || !testByteCapacityOperand(p, x.Args[0], ranges) {
+							return true
+						}
+						if directArgument && !directLocalTestByteArgument(p, x, parents) {
 							return true
 						}
 						at := c.fs.PositionFor(x.Pos(), false)
@@ -120,8 +137,27 @@ func (c *Compiler) testByteCapacitySites(primary *Package) []testByteCapSite {
 			}
 		}
 	}
-	c.checkTestByteCapacityPositions(sites, all)
+	// Ordinary mode checks positions alongside the separate helper sites.
+	if !directArgument {
+		c.checkTestByteCapacityPositions(sites, all)
+	}
 	return sites
+}
+
+func directLocalTestByteArgument(p *Package, value *ast.CallExpr, parents map[ast.Node]ast.Node) bool {
+	arg := outerRuneRowExpr(value, parents)
+	call, ok := parents[arg].(*ast.CallExpr)
+	if !ok || call.Ellipsis.IsValid() || len(call.Args) != 1 || call.Args[0] != arg {
+		return false
+	}
+	id, _ := ast.Unparen(call.Fun).(*ast.Ident)
+	fn, _ := p.Info.Uses[id].(*types.Func)
+	if fn == nil || fn.Pkg() != p.Type {
+		return false
+	}
+	sig := fn.Signature()
+	return sig.Recv() == nil && !sig.Variadic() && sig.TypeParams().Len() == 0 &&
+		sig.Params().Len() == 1 && types.Identical(sig.Params().At(0).Type(), p.Info.TypeOf(value))
 }
 
 func (c *Compiler) countTestByteCapacityPositions(p *Package, f *ast.File, counts map[testByteCapPosition]int) {
@@ -560,6 +596,7 @@ func (c *Compiler) collectOrdinaryTestByteCapacity(selector string) {
 		return
 	}
 	sites, modes := c.ordinaryTestByteCapacitySites(p)
+	sites = append(sites, c.testRangeByteCapacitySites(p, true)...)
 	if len(sites) == 0 {
 		return
 	}
@@ -608,7 +645,14 @@ func (c *Compiler) collectOrdinaryTestByteCapacity(selector string) {
 	for _, site := range sites {
 		mode := modes[site.call]
 		fact := facts[site.call]
-		if mode != fact.capMode() && mode != stockTestByteHeapMode(fact) {
+		if mode == "" {
+			// Only the Test-root arguments appended above have no helper
+			// mode. Require an exact unambiguous nonescaping native fact.
+			mode = fact.capMode()
+			if mode == "" {
+				c.bad(site.call.Pos(), "test-byte-capacity", "requires one unambiguous nonescaping test argument conversion")
+			}
+		} else if mode != fact.capMode() && mode != stockTestByteHeapMode(fact) {
 			c.bad(site.call.Pos(), "test-byte-capacity", "requires one unambiguous native temporary or direct escaping copy, without a zero-copy fact")
 		}
 		c.testByteCapFacts[site.call] = mode
