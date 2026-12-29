@@ -164,7 +164,9 @@ func(l *irASTLower) goClosureStmt(x *ast.GoStmt,ref typedIRCallableRef){
     var places []IRPlaceID
     var values []IRValueID
     for k,capture:=range closure.Captures{
-        if _,ok:=typedIRGoImmutableCapture(l.p,capture);!ok{l.bad(x,typedIRGoClosureCaptureRefusal)}
+        if typedIRLiteralWaitGroupType(capture.Type)!=nil{
+            if !typedIRLiteralWaitGroupCapture(l.p,capture){l.bad(x,typedIRGoClosureCaptureRefusal)}
+        }else if _,ok:=typedIRGoImmutableCapture(l.p,capture);!ok{l.bad(x,typedIRGoClosureCaptureRefusal)}
         slot:=slots[k]
         if slot==0||int(slot)>=len(l.program.Symbols){l.bad(x,reject)}
         s:=l.program.Symbols[slot]
@@ -416,6 +418,16 @@ func verifyTypedIRGoClosureBinding(b *typedIRInstanceBindings,owner *IRFunction,
     for k,capture:=range closure.Captures{
         slot:=slots[k]
         s:=p.Symbols[slot]
+        if typedIRLiteralWaitGroupType(capture.Type)!=nil{
+            // Provisional source and ordered sample proof alone does not
+            // authorize emission. The exact stock batch revalidates all
+            // group-related physical rows and lifetime before worker launch.
+            if !typedIRLiteralWaitGroupCapture(source,capture)||s.Object!=capture.Var||!types.Identical(p.Types[s.Type].Go,capture.Type)||
+                final&&(!typedIRLiteralWaitGroupFrame(owner,true,slot)||!typedIRLiteralWaitGroupFrame(target,false,slot)||!typedIRWorkerLocalCells(b,owner)){
+                return fmt.Errorf("%s",typedIRGoClosureCaptureRefusal)
+            }
+            continue
+        }
         proof,ok:=typedIRGoImmutableCapture(source,capture)
         if !ok||s.Object!=capture.Var||!types.Identical(p.Types[s.Type].Go,capture.Type)||
             (final&&!typedIRGoCaptureIRCensus(b,p,capture,slot,proof)){

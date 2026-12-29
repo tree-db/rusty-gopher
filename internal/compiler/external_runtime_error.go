@@ -295,3 +295,14 @@ func (e Emitter) emitExternalRuntimeErrorCall(n *ast.CallExpr) string {
 	}
 	return ""
 }
+
+// Only payloads originating from the checked Go arithmetic and string
+// panic families can satisfy a source recover witness. Propagate the
+// original box for Rust failures and all other unwind payloads.
+func externalUnitPanicUnwindArms(stringPanic bool) string {
+	arms := "Err(_g_payload) if _g_payload.is::<crate::go_arithmetic::ArithmeticPanic>() => {},\n"
+	if stringPanic {
+		arms += "Err(_g_payload) if _g_payload.is::<crate::go_typed_panic::BuiltinStringPanic>() => {},\n"
+	}
+	return arms + "Err(_g_payload) => std::panic::resume_unwind(_g_payload),\n"
+}

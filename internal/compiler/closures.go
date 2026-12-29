@@ -92,17 +92,26 @@ func (e Emitter) possibleRecursiveOverlap(f *ast.FuncDecl, found map[*types.Var]
 
 func (e *Emitter) findClosures(f *ast.FuncDecl) map[*types.Var]*ast.FuncLit {
 	e.liveStoredClosureInputs = nil
+	// Specialized observers own their literals. The original body still
+	// determines how ordinary closures are called and what they capture.
+	discovery := f.Body
+	if p := e.externalUnitPanic; p != nil {
+		discovery = p.closureScan(f).Body
+	}
 	info := e.p.Info
 	found := map[*types.Var]*ast.FuncLit{}
 	owners := map[*ast.FuncLit]*types.Var{}
 	direct := map[*ast.Ident]bool{}
+	recordCall := func(call *ast.CallExpr) {
+		if id, ok := ast.Unparen(call.Fun).(*ast.Ident); ok {
+			direct[id] = true
+		}
+	}
 	var order []*ast.FuncLit
-	ast.Inspect(f.Body, func(n ast.Node) bool {
+	ast.Inspect(discovery, func(n ast.Node) bool {
 		switch x := n.(type) {
 		case *ast.CallExpr:
-			if id, ok := ast.Unparen(x.Fun).(*ast.Ident); ok {
-				direct[id] = true
-			}
+			recordCall(x)
 		case *ast.AssignStmt:
 			if e.stockASCIIRuneMapDeclaration(f, x) {
 				return false
@@ -143,6 +152,16 @@ func (e *Emitter) findClosures(f *ast.FuncDecl) map[*types.Var]*ast.FuncLit {
 	})
 	if len(found) == 0 {
 		return found
+	}
+	if discovery != f.Body {
+		// The panic plan removes statements only from discovery. Its
+		// emitter still lowers their original ordinary call sites.
+		ast.Inspect(f.Body, func(n ast.Node) bool {
+			if call, ok := n.(*ast.CallExpr); ok {
+				recordCall(call)
+			}
+			return true
+		})
 	}
 	var sortBorrowed map[*types.Var]bool
 	ast.Inspect(f.Body, func(n ast.Node) bool {

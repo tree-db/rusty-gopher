@@ -2153,6 +2153,7 @@ type Emitter struct {
 
 	typedRecover     *typedRecoverPlan
 	externalRuntimeError *externalRuntimeErrorPlan
+	externalUnitPanic *externalUnitPanicPlan
 	staticDefers     bool
 	exampleStreamClosePlan *exampleStreamClosePlan
 	benchmark        *types.Var
@@ -3868,6 +3869,11 @@ func (e Emitter) evalAt(x ast.Expr, want types.Type, style rustConditionStyle) s
 		}
 		if code := e.emitBorrowedRuneCount(n); code != "" {
 			return code
+		}
+		if e.externalUnitPanic != nil {
+			if code := e.externalUnitPanicCall(n); code != "" {
+				return code
+			}
 		}
 		if code := e.emitExternalRuntimeErrorCall(n); code != "" {
 			return code
@@ -5835,6 +5841,11 @@ func (e Emitter) rangeStmt(n *ast.RangeStmt, ret types.Type, binding *types.Labe
 }
 
 func (e Emitter) stmt(s ast.Stmt, ret types.Type) string {
+	if e.externalUnitPanic != nil {
+		if code := e.externalUnitPanicStatement(s, ret); code != "" {
+			return code
+		}
+	}
 	if n, ok := s.(*ast.SelectStmt); ok {
 		if code := e.c.nativeCommandContext.emitSelect(e, n, ret); code != "" { return code }
 	}
@@ -6922,6 +6933,9 @@ func (e Emitter) fun(f *ast.FuncDecl) (string, bool) {
 		e.testHandles = map[*types.Var]bool{sig.Params().At(0): true}
 	}
 	e.externalRuntimeError = e.p.runtimeErrorRoots[f]
+	if p := e.p.externalUnitCallables; isTest && p != nil {
+		e.externalUnitPanic = p.panicRoots[f]
+	}
 	e.formatReporters = e.findFormatReporters(f)
 	e.scopedHashes = e.planScopedHashes(f)
 	e.ownedBuffers, e.ownedBufferCalls = e.planOwnedBuffers(f)
@@ -6942,7 +6956,7 @@ func (e Emitter) fun(f *ast.FuncDecl) (string, bool) {
 		}
 	}
 	liveReceiverDefer := e.liveReceiverDeferPlan(f)
-	if e.externalRuntimeError == nil && namedResultDefer == nil && e.namedErrorDefer == nil && liveReceiverDefer == nil && e.exampleStreamClosePlan == nil && (e.c.plainStringRecover == nil || e.c.plainStringRecover.main != f) {
+	if e.externalRuntimeError == nil && e.externalUnitPanic == nil && namedResultDefer == nil && e.namedErrorDefer == nil && liveReceiverDefer == nil && e.exampleStreamClosePlan == nil && (e.c.plainStringRecover == nil || e.c.plainStringRecover.main != f) {
 		e.staticDefers = e.planStaticDefers(f, sig)
 		if !e.staticDefers {
 			e.typedRecover = e.planTypedRecover(f, sig)
@@ -6968,7 +6982,7 @@ func (e Emitter) fun(f *ast.FuncDecl) (string, bool) {
 		e.closedLocalCallableSlots = e.planClosedLocalCallableSlots(f)
 	}
 	e.closures = e.findClosures(f)
-	e.useTestCell = isTest && (e.rootUsesHelper(f) || e.c.branchGenericOrder)
+	e.useTestCell = isTest && (e.externalUnitPanic != nil || e.rootUsesHelper(f) || e.c.branchGenericOrder)
 	if isTest {
 		e.readableTestRoot = e.planReadableTestRoot(f)
 	}

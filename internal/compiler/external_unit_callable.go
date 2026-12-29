@@ -10,10 +10,11 @@ import (
 )
 
 type externalUnitCallablePlan struct {
-	formals   map[*types.Var]*ast.FuncLit
-	calls     map[*ast.CallExpr]*types.Var
-	arguments map[*ast.CallExpr]externalUnitCallableArgument
-	aliases   map[*types.TypeName]types.Type
+	panicRoots map[*ast.FuncDecl]*externalUnitPanicPlan
+	formals    map[*types.Var]*ast.FuncLit
+	calls      map[*ast.CallExpr]*types.Var
+	arguments  map[*ast.CallExpr]externalUnitCallableArgument
+	aliases    map[*types.TypeName]types.Type
 }
 
 type externalUnitCallableHelper struct {
@@ -162,10 +163,21 @@ func (c *Compiler) planExternalUnitCallables(p *Package, captured map[string][]b
 		for _, root := range c.testFileRoots(p, file) {
 			if root.Kind == "unit" && goTestSyntax(root.decl, "T") {
 				plan.addRoot(p.Info, root.decl, targets, uses, accept)
+				plan.addPanicRoot(p.Info, file, root.decl, p.externalOwner.Type, targets)
+				if plan.panicRoots[root.decl] != nil {
+					// A folded divisor or diagnostic can depend on the value of a
+					// constant in another file, including through a typed alias.
+					inputs := map[string][]byte{}
+					if c.externalObserverSources(p, root.decl, inputs) {
+						maps.Copy(admitted, inputs)
+					} else {
+						delete(plan.panicRoots, root.decl)
+					}
+				}
 			}
 		}
 	}
-	if len(plan.formals) == 0 {
+	if len(plan.formals) == 0 && len(plan.panicRoots) == 0 {
 		return
 	}
 	c.retainExternalUnitInputs(admitted)

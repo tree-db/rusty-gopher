@@ -197,12 +197,38 @@ borrow, swapped inputs, and the visible order of argument evaluation
 and the one indirect invocation. An incorrect expected carry fails
 through the ordinary test reporter in all three runs.
 
-The full original selection now stops in `TestAdd64OverflowPanic`
-at `math/bits/bits_test.go:851:4` with
-`defer/recover requires one leading typed string-error recovery into a named result`.
-This defer checks for a panic inside a separate local helper. The
-stock translation exits 2 before emitting Rust. With `--tests include`,
-explicit benchmark replay for `BenchmarkLeadingZeros` remains the first
-refusal. The 28 separately verified examples and five reviewed fixed
-cohort suites retain their existing evidence. The 62-root mixed Rust
-parity gate stays open.
+## External overflow tests can observe a panic in a synchronous callback
+
+The two original overflow units each iterate over an immutable local table
+of noncapturing unsigned function literals. Their helper takes a `func()`
+and calls it once after directly deferring a `recover() == nil` check. The
+compiler ties the helper, table, and current operation to the original
+checked bindings. Each callback runs in the current iteration and uses the
+ordinary emitter for argument evaluation and for the selected test's
+failure report.
+
+The catch recognizes the Go builtin-string and stock arithmetic payload
+types. On normal return the original deferred guard reports the missing
+panic. Other unwinds resume with the original payload. The checked callback
+boundary excludes test termination, escaped or mutated callable bindings,
+and unrelated defer. In Go, test termination runs deferred functions with a
+nil recover value, which would require a separate Goexit proof.
+
+    python3 -IB scripts/verify/verify-external-unit-panic.py "$compiler"
+
+The independent fixture checks callback and argument order, normal row
+values, both Go panic families, a missing panic, and unrecognized Rust
+unwinds. The original stock sources select and pass 59 of the 62 roots in
+Go-free debug and release Rust when the command explicitly omits
+`TestMulDiv`, `TestMulDiv32`, and `TestMulDiv64`. That selection includes
+both overflow tests and their normal paths. Go passes all 62 roots on the
+same unchanged files.
+
+The full original selection exits 2 before emitting Rust at
+`math/bits/bits_test.go:934:13` in `TestMulDiv` with
+`non-scalar or named type: func(x uint, y uint) (hi uint, lo uint)`.
+The local helper there takes a two-input, two-result function. With
+`--tests include`, explicit benchmark replay for `BenchmarkLeadingZeros`
+remains the first refusal. The 28 separately verified examples and five
+reviewed fixed cohort suites retain their existing evidence. The 62-root
+mixed Rust parity gate stays open.
