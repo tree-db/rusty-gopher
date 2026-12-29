@@ -165,7 +165,8 @@ func (p *IRProgram) bindOrdinaryStartup(input []typedIRSelectedListPackage, sele
 		}
 		s.edges[id] = direct
 	}
-	if race {
+	// Libraries have no executable launcher or linker-only race roots.
+	if race && s.launcher != "" {
 		if err := s.projectRaceDependencies(); err != nil {
 			return err
 		}

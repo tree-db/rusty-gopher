@@ -44,6 +44,29 @@ func TestTypedIRNamedLibraryUnitStartup(t *testing.T) {
 	if strings.Join(observed, " ") != "example.org/order/a.b example.org/order/a-b" {
 		t.Fatalf("unexpected sibling order: %v", observed)
 	}
+	for _, flags := range []string{"-race", "-race -trimpath"} {
+		t.Run(flags, func(t *testing.T) {
+			t.Setenv("CGO_ENABLED", "1")
+			t.Setenv("GOFLAGS", flags)
+			raced, err := loadTypedIR(dir, ".", "omit")
+			if err != nil {
+				t.Fatal(err)
+			}
+			graph := raced.ordinaryStartup
+			if graph == nil || graph.launcher != "" || graph.library != s.library {
+				t.Fatal("race instrumented library needs its own startup graph")
+			}
+			var roots []string
+			for _, id := range raced.InitPackages {
+				if len(raced.Packages[id].InitFuncs) != 0 {
+					roots = append(roots, raced.Packages[id].Path)
+				}
+			}
+			if strings.Join(roots, " ") != strings.Join(observed, " ") {
+				t.Fatalf("race changed sibling order: %v", roots)
+			}
+		})
+	}
 	t.Run("production with cache helper", func(t *testing.T) {
 		helper, err := os.Executable()
 		if err != nil {
