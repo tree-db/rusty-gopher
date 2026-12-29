@@ -30,6 +30,16 @@ func typedIRLiteralWaitGroupGo(parents map[ast.Node]ast.Node,lit *ast.FuncLit,ow
  spawn,ok:=parents[call].(*ast.GoStmt)
  return ok&&spawn.Call==call&&typedIRNearestOwner(parents,spawn)==owner
 }
+// A provisional occurrence is either an immediate expression or the
+// actual enclosing defer statement. The whole stock transaction below
+// still binds the original physical registration and completion path.
+func typedIRLiteralWaitGroupCallParent(parents map[ast.Node]ast.Node,call *ast.CallExpr)(*ast.DeferStmt,bool){
+ switch stmt:=parents[call].(type){
+ case *ast.ExprStmt:return nil,stmt.X==call
+ case *ast.DeferStmt:return stmt,stmt.Call==call
+ default:return nil,false
+ }
+}
 func typedIRLiteralWaitGroupCapture(pkg *Package,capture typedIRCapture)bool{
  if pkg==nil||pkg.Info==nil||pkg.Type==nil||capture.Var==nil||capture.Var.Pkg()!=pkg.Type||
   capture.Var.IsField()||capture.Var.Parent()==pkg.Type.Scope()||!capture.SharedCell||
@@ -53,6 +63,7 @@ func typedIRLiteralWaitGroupCapture(pkg *Package,capture typedIRCapture)bool{
  ds,ok:=parents[gen].(*ast.DeclStmt)
  if !ok||ds.Decl!=gen||parents[ds]!=owner.Body{return false}
  defs,add,wait:=0,0,0
+ immediate,deferred:=0,0
  workers:=map[*ast.FuncLit]int{}
  for n,obj:=range pkg.Info.Defs{if obj==capture.Var{if n!=id{return false};defs++}}
  for n,obj:=range pkg.Info.Uses{
@@ -68,18 +79,19 @@ func typedIRLiteralWaitGroupCapture(pkg *Package,capture typedIRCapture)bool{
   exact:=types.NewMethodSet(types.NewPointer(record)).Lookup(fn.Pkg(),fn.Name())
   if exact==nil||exact.Obj()!=fn{return false}
   call,ok:=parents[sel].(*ast.CallExpr);if !ok||call.Fun!=sel||call.Ellipsis.IsValid(){return false}
-  stmt,ok:=parents[call].(*ast.ExprStmt);if !ok||stmt.X!=call{return false}
+  deferStmt,ok:=typedIRLiteralWaitGroupCallParent(parents,call);if !ok{return false}
   switch actual:=typedIRNearestOwner(parents,n).(type){
   case *ast.FuncDecl:
-   if actual!=owner{return false}
+   if actual!=owner||deferStmt!=nil{return false}
    switch fn.Name(){case "Add":if len(call.Args)!=1{return false};add++;case "Wait":if len(call.Args)!=0{return false};wait++;default:return false}
   case *ast.FuncLit:
    if fn.Name()!="Done"||len(call.Args)!=0||!typedIRLiteralWaitGroupGo(parents,actual,owner){return false}
+   if deferStmt!=nil{deferred++}else{immediate++}
    workers[actual]++
   default:return false
   }
  }
- if defs!=1||add!=1||wait!=1||len(workers)==0||len(workers)>64{return false}
+ if defs!=1||add!=1||wait!=1||len(workers)==0||len(workers)>64||immediate!=0&&deferred!=0{return false}
  for _,n:=range workers{if n!=1{return false}}
  return true
 }

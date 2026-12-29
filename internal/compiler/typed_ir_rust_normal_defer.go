@@ -37,7 +37,13 @@ func(e irRustEmitter) namedResultExpression()string{
 
 func(e irRustEmitter) normalDeferredCall(i IRInstr)(string,error){
 	if e.fn==nil||len(i.Results)!=0||len(i.Places)!=0{return "",irUnsupported(i.Span,"malformed captured deferred call")}
-	if e.recoverPlan!=nil{return e.recoverDeferredCall(i)}
+	if e.recoverPlan!=nil{
+        if owner:=e.waitGroupOwner();owner!=nil{
+            site:=typedIRRecoverSite{owner:e.fn,block:e.block,index:e.instructionIndex}
+            if owner.sites[site].kind=="defer"{return "",irUnsupported(i.Span,"literal deferred WaitGroup is a normal-completion profile")}
+        }
+        return e.recoverDeferredCall(i)
+    }
 	// Ordinary local direct declarations and already constructed Func
 	// values share the exact common call ABI. External providers and
 	// interface receiver bindings require their own actual defer receipt.
@@ -82,7 +88,12 @@ func(e irRustEmitter) normalDeferredCall(i IRInstr)(string,error){
 			}
 		}
 	}
-	code,err:=e.instruction(call)
+	// A stock WaitGroup's deferred bound callable is authorized only by
+    // the exact original registration receipt. The resulting ordinary
+    // callable invocation is staged inside this existing LIFO closure;
+    // the general stock dispatcher never accepts a normalized copy.
+    code,handled,err:=e.waitGroupOwner().deferredInvocation(e,i,call)
+    if !handled&&err==nil{code,err=e.instruction(call)}
 	if err!=nil{return "",err}
 	var b strings.Builder
 	b.WriteString("{\n")
