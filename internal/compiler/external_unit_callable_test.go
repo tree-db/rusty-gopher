@@ -165,7 +165,7 @@ func (word) pair(x, y uint) (uint, uint) { return y, x }
 				arguments: map[*ast.CallExpr]externalUnitCallableArgument{},
 			}
 			target := pkg.Scope().Lookup("pair").(*types.Func)
-			plan.addRoot(info, root, map[*types.Func]bool{target: true})
+			plan.addRoot(info, root, map[*types.Func]bool{target: true}, indexExternalUnitCallableUses(info))
 			if !tc.want {
 				if len(plan.formals)+len(plan.calls)+len(plan.arguments) != 0 {
 					t.Fatal("unsupported helper gained callable authority")
