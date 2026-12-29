@@ -4,6 +4,8 @@ import (
 	"bytes"
 	"encoding/hex"
 	"encoding/json"
+	"go/ast"
+	"go/types"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -193,7 +195,11 @@ func TestRefused(t *testing.T) { var f func(int) string = strconv.Itoa; if f(3)!
 		{"other strconv operation", "package decimal\n", `package decimal
 import ("strconv"; "testing")
 func TestRefused(t *testing.T) { strconv.AppendInt(nil, 5, 10) }
-`, "unit", "stock strconv"},
+`, "unit", "expected actual sampled NumError pointer method"},
+		{"second local package", stockItoaUnitProduction, `package decimal_test
+import (decimal "example.invalid/stock-itoa-unit"; "testing")
+func TestExternal(t *testing.T) { if decimal.Render(5)!="5" { t.Fatal("decimal") } }
+`, "unit", "different actual canonical ordinary stock Itoa call"},
 	} {
 		t.Run(row.name, func(t *testing.T) {
 			src := stockItoaUnitFixture(t, row.source, row.tests)
@@ -208,5 +214,116 @@ func TestRefused(t *testing.T) { strconv.AppendInt(nil, 5, 10) }
 				t.Fatalf("refused unit translation left output: %v", err)
 			}
 		})
+	}
+}
+
+func TestTypedIRStockItoaUnitCheckedEvidence(t *testing.T) {
+	typedIRMathPureTestProfile(t)
+	p, err := loadTypedIR(stockItoaUnitFixture(t, stockItoaUnitProduction, stockItoaUnitTests), ".", "unit")
+	if err != nil {
+		t.Fatal(err)
+	}
+	planner, _, err := typedIRErrorsJoinPrepareOrdinaryObserved(p, func(_ *typedIRInterfacePlanner, stock *preparedTypedIRStock) error {
+		return bindTypedIRTestRoots(p, stock.bindings)
+	})
+	if err != nil || planner == nil || planner.nativeNumError == nil {
+		t.Fatalf("checked unit graph: %v", err)
+	}
+	owner := planner.nativeNumError
+	if len(owner.itoaUnitRoots) != 2 {
+		t.Fatalf("checked Itoa roots: %v", owner.itoaUnitRoots)
+	}
+	if err := owner.revalidate(); err != nil {
+		t.Fatal(err)
+	}
+	roots, receipt, testingPackage := p.TestRoots, p.TestingProfile, p.TestingPackage
+	for _, row := range []struct {
+		name   string
+		change func()
+		clear  func()
+	}{
+		{"missing roots", func() { p.TestRoots = nil }, func() { p.TestRoots = roots }},
+		{"forged root occurrence", func() { p.TestRoots[0].File = p.TestRoots[0].File + 1 }, func() { p.TestRoots[0].File-- }},
+		{"missing testing receipt", func() { p.TestingProfile = nil }, func() { p.TestingProfile = receipt }},
+		{"forged testing owner", func() { p.TestingPackage = types.NewPackage("testing", "testing") }, func() { p.TestingPackage = testingPackage }},
+		{"unsupported profile", func() { p.StockProfile.GoAMD64 = "v2" }, func() { p.StockProfile.GoAMD64 = "v1" }},
+		{"archive ownership", func() { p.archiveSource = &typedIROrdinaryArchivedSource{} }, func() { p.archiveSource = nil }},
+		{"manual ownership", func() { p.manualPlan = &typedIRManualPlan{} }, func() { p.manualPlan = nil }},
+		{"selected-source ownership", func() { p.selectedSourceDispositions = &typedIRSelectedSourceDispositions{} }, func() { p.selectedSourceDispositions = nil }},
+		{"capsule ownership", func() { p.dependencyCapsuleInput = &typedIRDependencyCapsuleInput{} }, func() { p.dependencyCapsuleInput = nil }},
+	} {
+		t.Run(row.name, func(t *testing.T) {
+			row.change()
+			defer row.clear()
+			if owner.validItoaUnitProfile() || owner.revalidate() == nil {
+				t.Fatal("invalid unit evidence acquired stock Itoa authority")
+			}
+		})
+	}
+	t.Run("different prepared original root", func(t *testing.T) {
+		saved := roots[0]
+		defer func() { roots[0] = saved }()
+		roots[0] = roots[1]
+		if err := owner.revalidate(); err == nil || !strings.Contains(err.Error(), "changed final stock Itoa original test root") {
+			t.Fatalf("revalidation with changed original root: %v", err)
+		}
+	})
+	t.Run("changed prepared testing receipt", func(t *testing.T) {
+		receipt[0] ^= 1
+		defer func() { receipt[0] ^= 1 }()
+		if err := owner.revalidate(); err == nil || !strings.Contains(err.Error(), "changed final stock Itoa unit profile") {
+			t.Fatalf("revalidation with changed receipt: %v", err)
+		}
+	})
+
+	var fn *IRFunction
+	var call IRInstr
+	for _, f := range p.Functions {
+		if f.Decl == nil || f.Decl.Name.Name != "TestEvaluation" {
+			continue
+		}
+		for _, block := range f.Blocks[1:] {
+			for _, op := range block.Instrs {
+				if owner.symbol(op.Symbol) == owner.itoa {
+					fn, call = f, op
+				}
+			}
+		}
+	}
+	if fn == nil || owner.checkItoa(fn, call) != nil {
+		t.Fatal("missing checked direct test call")
+	}
+	wrongInstance := call
+	wrongInstance.Instance = fn.Instance
+	if err := owner.checkItoa(fn, wrongInstance); err == nil {
+		t.Fatal("local function instance acquired stock call authority")
+	}
+	wrongSpan := call
+	wrongSpan.Span.Start = wrongSpan.Span.End
+	if err := owner.checkItoa(fn, wrongSpan); err == nil {
+		t.Fatal("moved call occurrence acquired stock call authority")
+	}
+	local := p.SourcePackage(fn.Package)
+	var checked []*ast.Ident
+	ast.Inspect(fn.Body, func(n ast.Node) bool {
+		if id, ok := n.(*ast.Ident); ok && local.Info.Uses[id] == owner.itoa {
+			checked = append(checked, id)
+		}
+		return true
+	})
+	if len(checked) != 3 {
+		t.Fatalf("expected three actual test references, got %d", len(checked))
+	}
+	for _, id := range checked {
+		local.Info.Uses[id] = local.Type.Scope().Lookup("Itoa")
+	}
+	if err := owner.checkItoa(fn, call); err == nil || !strings.Contains(err.Error(), "different actual checked stock Itoa source occurrence") {
+		t.Fatalf("substituted call object: %v", err)
+	}
+	for _, id := range checked {
+		local.Info.Uses[id] = owner.itoa
+	}
+	if err := owner.checkItoa(fn, call); err != nil {
+		t.Fatal(err)
 	}
 }

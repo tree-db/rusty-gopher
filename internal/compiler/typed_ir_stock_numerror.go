@@ -8,6 +8,7 @@ package compiler
 // sentinel or use unowned strconv operations is rejected before emission.
 
 import (
+    "bytes"
     _ "embed"
     "fmt"
     "go/ast"
@@ -105,6 +106,8 @@ type typedIRNumErrorOwner struct {
     radixFrames map[*IRFunction]*typedIRSignedParseFrame
     radixUsed bool
     itoaFiles *typedIRRecursiveMethodFileIndex // actual source occurrence index, only on selected uses
+    itoaUnitRoots []IRTestRoot // checked unit declarations before concrete symbol binding
+    itoaTestingReceipt []byte
     formatFloat *types.Func
     formatFloatFiles *typedIRRecursiveMethodFileIndex
     formatFloatFrames map[*IRFunction]*typedIRFormatFloatFrame
@@ -252,6 +255,29 @@ func(o *typedIRNumErrorOwner) checkCall(f *IRFunction,i IRInstr)error{
     }
     return nil
 }
+// The unit alternative is local to direct Itoa. Keep the census in the
+// prepared owner so each call does not scan all original roots.
+func (o *typedIRNumErrorOwner) validItoaUnitProfile() bool {
+	p := o.q.program
+	profile := o.profile
+	if profile == nil || profile != p.StockProfile ||
+		profile.GoVersion != "go1.26.3" || profile.GoOS != "linux" || profile.GoArch != "amd64" ||
+		profile.GoAMD64 != "v1" || profile.GoFlags != "" || profile.GoExperiment != "" ||
+		len(p.Packages) != 2 || !typedIRChannelOrdinaryOwnership(p) || !typedIRStringUnitProfile(p) {
+		return false
+	}
+	actual, err := o.q.actualStockPackage("testing")
+	if err != nil || actual != p.TestingPackage || p.TestingType.Obj() != actual.Scope().Lookup("T") {
+		return false
+	}
+	for _, root := range p.TestRoots {
+		if !strings.HasSuffix(p.Files[root.File].Path, "_test.go") {
+			return false
+		}
+	}
+	return true
+}
+
 // The already authenticated public strconv.Number wrapper and internal
 // strconv.Itoa implement signed decimal for the pinned 64-bit int. Own
 // only this direct ordinary source call: no retained function, method,
@@ -262,7 +288,8 @@ func(o *typedIRNumErrorOwner) checkItoa(f *IRFunction,i IRInstr)error{
         return irUnsupported(i.Span,"missing actual ordinary stock Itoa owner")
     }
     p:=o.q.program
-    if !typedIRChannelOrdinaryOwnership(p)||!typedIRMathPureOrdinaryCommand(p,o.profile)||p.IntBits!=64||
+    unit:=o.profile==p.StockProfile&&p.Entry==0&&len(o.itoaUnitRoots)!=0&&len(p.TestRoots)==len(o.itoaUnitRoots)
+    if !typedIRChannelOrdinaryOwnership(p)||(!typedIRMathPureOrdinaryCommand(p,o.profile)&&!unit)||p.IntBits!=64||
         o.symbol(i.Symbol)!=o.itoa||i.Op!=IRCall||i.Instance==0||i.Callee!=0||
         i.Receiver!=IRReceiverNone||i.Closure!=0||i.DeclaringReceiver!=0||i.Spread||i.Ellipsis||
         len(i.Places)!=0||len(i.FieldPath)!=0||len(i.Inputs)!=1||len(i.Results)>1||
@@ -530,6 +557,10 @@ func(s *preparedTypedIRStock) prepareNumErrors()(*typedIRNumErrorOwner,error){
                 if _,err=o.checkFormatFloat(f,i);err!=nil{return nil,err}
             }else if fn==o.itoa{
                 if !imported[src.Type]{return nil,irUnsupported(i.Span,"missing actual stock Itoa callable import")}
+                if o.itoaUnitRoots==nil&&o.validItoaUnitProfile(){
+                    o.itoaUnitRoots=append([]IRTestRoot(nil),p.TestRoots...)
+                    o.itoaTestingReceipt=bytes.Clone(p.TestingProfile)
+                }
                 if err=o.checkItoa(f,i);err!=nil{return nil,err}
             }else if o.radixFormatKind(fn)!=0{
                 if !imported[src.Type]{return nil,irUnsupported(i.Span,"missing actual stock radix formatting import")}
@@ -580,6 +611,20 @@ func(o *typedIRNumErrorOwner) owns(p *IRProgram,source,dep *types.Package)bool{
 func(o *typedIRNumErrorOwner) revalidate()error{
     if o==nil{return nil}
     if o.q==nil||o.q.program.StockProfile!=o.profile{return fmt.Errorf("different final NumError provider source owner")}
+    if len(o.itoaUnitRoots)!=0{
+        roots:=o.q.program.TestRoots
+        if len(roots)!=len(o.itoaUnitRoots)||!o.validItoaUnitProfile()||
+            !bytes.Equal(o.q.program.TestingProfile,o.itoaTestingReceipt){
+            return fmt.Errorf("changed final stock Itoa unit profile")
+        }
+        for j,want:=range o.itoaUnitRoots{
+            got:=roots[j]
+            // Binding fills the concrete symbol after stock discovery.
+            if got.Object!=want.Object||got.Package!=want.Package||got.File!=want.File||got.Name!=want.Name{
+                return fmt.Errorf("changed final stock Itoa original test root")
+            }
+        }
+    }
     now,err:=authenticateTypedIRNumErrorSource(o.profile);if err!=nil{return err}
     if !o.source.same(now){return fmt.Errorf("different final strconv/error source inventory")}
     for _,auth:=range o.factoryMethods{
