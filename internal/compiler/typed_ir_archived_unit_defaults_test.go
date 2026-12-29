@@ -1,0 +1,115 @@
+package compiler
+
+import (
+	"encoding/json"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"strings"
+	"testing"
+)
+
+func TestTypedIRArchiveUnitHistoricalDefaults(t *testing.T) {
+	archiveTestProfile(t)
+	v := archiveUnitVariation()
+	v.language = "1.12"
+	app := archiveTestMakeFixture(t, v)
+	native := exec.Command("go", "test", "-p", "1", "-mod=readonly", "-count=1", "-v", ".")
+	native.Dir = app
+	raw, err := native.CombinedOutput()
+	if err != nil || strings.Count(string(raw), "--- PASS: TestState") != 2 {
+		t.Fatalf("native variants: %v\n%s", err, raw)
+	}
+	defaults, err := typedIRGoOutput(app, "list", "-mod=readonly", "-test", "-f", "{{if eq .ImportPath \"example.test/command.test\"}}{{.DefaultGODEBUG}}{{end}}", ".")
+	if err != nil || !strings.Contains(string(defaults), "panicnil=1") {
+		t.Fatalf("missing historic launcher profile: %v %s", err, defaults)
+	}
+	t.Logf("launcher defaults: %s", defaults)
+	p, err := loadArchiveUnit(app)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if p.archiveSource == nil || p.archiveSource.compatibility == nil || p.archiveSource.unit == nil || p.Entry != 0 || len(p.TestRoots) != 2 {
+		t.Fatal("archive unit launcher or selected variants missing")
+	}
+	if _, err := p.archiveSource.compatibilityReceipt(p); err != nil {
+		t.Fatal(err)
+	}
+	out := filepath.Join(t.TempDir(), "rust")
+	if status := runTypedIR(app, ".", out, "none", "", "unit"); status != 0 {
+		t.Fatalf("unit CLI exit %d", status)
+	}
+	data, err := os.ReadFile(filepath.Join(out, "go2rust-ordinary-archive-compatibility.json"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	var receipt typedIRArchivedCompatibilityReceipt
+	if err = json.Unmarshal(data, &receipt); err != nil || receipt.Language != "1.12" || receipt.EffectiveDefaults != strings.TrimSpace(string(defaults)) || receipt.TableSHA != typedIRArchivedGodebugTableSHA {
+		t.Fatalf("wrong launcher receipt: %v %s", err, data)
+	}
+	if debug, release := runArchiveUnitProfile(t, out, false), runArchiveUnitProfile(t, out, true); debug != release {
+		t.Fatal("different startup between archived unit profiles")
+	}
+
+	s := p.archiveSource
+	requireRefusal := func(name string) {
+		t.Helper()
+		if proof, err := s.compatibilityReceipt(p); err == nil || proof != nil {
+			t.Fatal("accepted " + name)
+		}
+	}
+	s.unit.defaultGODEBUG += "x"
+	requireRefusal("changed launcher")
+	s.unit.defaultGODEBUG = s.graph.defaultGODEBUG
+	s.unit.runtimeRoots = nil
+	requireRefusal("missing launcher roots")
+	s.unit.runtimeRoots = s.graph.runtimeRoots
+	s.env.GOAMD64 = "v2"
+	requireRefusal("changed profile")
+	s.env.GOAMD64 = "v1"
+	roots := p.TestRoots
+	p.TestRoots = nil
+	requireRefusal("missing test roots")
+	p.TestRoots = roots
+	if _, err := s.compatibilityReceipt(p); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestTypedIRArchiveUnitHistoricalRefusals(t *testing.T) {
+	for _, tc := range []struct{ name, body, want string }{
+		{"parallel", "t.Parallel()", "testing.Parallel"},
+		{"escaped method", "report := t.Error; report(1)", "testing.Error"},
+		{"nonbasic", "t.Error([]int{1})", "basic operands"},
+		{"recover", "_ = recover()", "panicnil"},
+		{"channel", "_ = make(chan int)", "scheduler"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			archiveTestProfile(t)
+			v := archiveUnitVariation()
+			v.language = "1.12"
+			v.localMembers[0].body += "\nfunc dormant(t *testing.T) { " + tc.body + " }\n"
+			app := archiveTestMakeFixture(t, v)
+			p, err := loadArchiveUnit(app)
+			if err == nil {
+				_, err = p.archiveSource.compatibilityReceipt(p)
+			}
+			if err == nil || !strings.Contains(err.Error(), tc.want) {
+				t.Fatalf("expected %s refusal, got %v", tc.want, err)
+			}
+			out := filepath.Join(t.TempDir(), "rust")
+			func() {
+				defer func() {
+					r := recover()
+					if reject, ok := r.(Reject); !ok || reject.Code != "typed-ir-source" || !strings.Contains(reject.Detail, tc.want) {
+						t.Fatalf("expected historical source refusal for %s, got %v", tc.want, r)
+					}
+				}()
+				runTypedIR(app, ".", out, "none", "", "unit")
+			}()
+			if _, err := os.Stat(out); !os.IsNotExist(err) {
+				t.Fatalf("published refused historical unit: %v", err)
+			}
+		})
+	}
+}

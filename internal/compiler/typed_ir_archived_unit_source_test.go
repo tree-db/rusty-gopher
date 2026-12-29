@@ -58,11 +58,32 @@ func TestDonorIsExcluded(t *testing.T) { t.Fatal("donor tests are not selected")
 
 func runArchiveUnitHarness(t *testing.T, out string) string {
 	t.Helper()
+	return runArchiveUnitProfile(t, out, false)
+}
+
+func runArchiveUnitProfile(t *testing.T, out string, release bool) string {
+	t.Helper()
 	work := t.TempDir()
 	receipt := filepath.Join(work, "original-go.json")
 	cmd := exec.Command("cargo", "test", "--locked", "--offline", "--test", "original_go")
+	if release {
+		cmd.Args = append(cmd.Args, "--release")
+	}
+	tools := t.TempDir()
+	for _, name := range []string{"cargo", "rustc", "rustdoc", "cc", "gcc", "as", "ld", "ar"} {
+		path, err := exec.LookPath(name)
+		if err != nil {
+			if name == "gcc" {
+				continue
+			}
+			t.Fatal(err)
+		}
+		if err := os.Symlink(path, filepath.Join(tools, name)); err != nil {
+			t.Fatal(err)
+		}
+	}
 	cmd.Dir = out
-	cmd.Env = append(os.Environ(), "GO2RUST_TEST_RECEIPT="+receipt, "CARGO_TARGET_DIR="+filepath.Join(work, "target"))
+	cmd.Env = append(os.Environ(), "PATH="+tools, "GO2RUST_TEST_RECEIPT="+receipt, "CARGO_TARGET_DIR="+filepath.Join(work, "target"))
 	var stderr bytes.Buffer
 	cmd.Stderr = &stderr
 	stdout, err := cmd.Output()

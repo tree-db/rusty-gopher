@@ -165,8 +165,14 @@ providers. The source receipt includes the local production and test file
 hashes alongside the authenticated dependency origins. Source, module pins,
 variant metadata and archive inventory are rechecked before publication.
 
-Archived unit translation requires current runtime defaults and the ordinary
-original-test layout. Explicit manual adapters, alternate source profiles and
+Archived units use the ordinary original-test layout. With historical
+runtime defaults the compiler also checks the selected test launcher's
+effective defaults against the pinned Go table. In this profile tests can
+use the standard `*testing.T` handle and direct serial `Fatal`, `Error`,
+`Log`, `Fail` and `FailNow` calls with basic scalar arguments. The ordinary
+historical source restrictions still apply, including to uncalled functions.
+Parallel tests, method values, panic and recovery stay outside the proof.
+Explicit manual adapters, alternate source profiles and
 readable layouts require separate admission. Run the generated unit suite with
 `cargo test --locked --offline --test original_go`.
 
