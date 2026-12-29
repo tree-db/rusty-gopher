@@ -26,6 +26,7 @@ type typedIRStringIndexSource struct {
     splitUTF8 typedIRUTF8SDKSnapshot
     splitUTF8Inventory typedIRStockInventoryReceipt
     caseSource typedIRStringCaseSource
+    replacement typedIRStringReplaceSource
 }
 
 func typedIRStringIndexPins()map[string]string{
@@ -63,6 +64,9 @@ func authenticateTypedIRStringOperationsAndCaseSource(p *IRProgram,actual *types
     return authenticateTypedIRStringSource(p,actual,cut,splitN,equalFold,toLower,nil,false)
 }
 func authenticateTypedIRStringSource(p *IRProgram,actual *types.Package,cut,splitN,equalFold,toLower bool,repeat *types.Func,index bool)(*typedIRStringIndexSource,error){
+    return authenticateTypedIRStringSourceWithReplacement(p,actual,cut,splitN,equalFold,toLower,repeat,index,typedIRStringReplaceOrigins{})
+}
+func authenticateTypedIRStringSourceWithReplacement(p *IRProgram,actual *types.Package,cut,splitN,equalFold,toLower bool,repeat *types.Func,index bool,replacement typedIRStringReplaceOrigins)(*typedIRStringIndexSource,error){
     operation:="Index"
     if p!=nil&&len(p.TestRoots)>0&&!index{
         switch{
@@ -71,6 +75,8 @@ func authenticateTypedIRStringSource(p *IRProgram,actual *types.Package,cut,spli
         case equalFold:operation="EqualFold"
         case toLower:operation="ToLower"
         case repeat!=nil:operation="Repeat"
+        case replacement.replace!=nil:operation="Replace"
+        case replacement.replaceAll!=nil:operation="ReplaceAll"
         }
     }
     bad:=func(reason string)(*typedIRStringIndexSource,error){return nil,fmt.Errorf("stock strings.%s source: %s",operation,reason)}
@@ -79,7 +85,7 @@ func authenticateTypedIRStringSource(p *IRProgram,actual *types.Package,cut,spli
         p.packageIDs[actual]!=0||!p.StockPaths["strings"]||p.IntBits!=64||
         p.GoSizes.Sizeof(types.Typ[types.Int])!=8||p.GoSizes.Sizeof(types.Typ[types.Uint8])!=1{return bad("different actual ordinary stock owner or integer width")}
     profile:=p.StockProfile
-    unit:=(index||repeat!=nil||toLower)&&!cut&&!splitN&&!equalFold&&typedIRStringUnitProfile(p)
+    unit:=(index||repeat!=nil||toLower||replacement.active())&&!cut&&!splitN&&!equalFold&&typedIRStringUnitProfile(p)
     if (!typedIRMathPureOrdinaryCommand(p,profile)&&!unit)||profile.GoVersion!="go1.26.3"||profile.GoOS!="linux"||profile.GoArch!="amd64"||
         profile.GoAMD64!="v1"||profile.GoFlags!=""||profile.GoExperiment!=""||os.Getenv("GOCOMPILEDEBUG")!=""||os.Getenv("GOEXPERIMENT")!=""{
         return bad("different actual selected ordinary stock profile")
@@ -265,6 +271,11 @@ func authenticateTypedIRStringSource(p *IRProgram,actual *types.Package,cut,spli
         if err!=nil{return nil,err}
         result.caseSource=caseSource
     }
+    if replacement.active(){
+        source,err:=authenticateTypedIRStringReplaceSource(profile,actual,stockSource,alg,exports["unicode/utf8"],selected["strings"],si,root,replacement)
+        if err!=nil{return nil,err}
+        result.replacement=source
+    }
     return result,nil
 }
 
@@ -278,6 +289,7 @@ type typedIRStringIndexProvider struct{
     cut *types.Func // exact physically selected Cut, nil if absent
     splitN *types.Func // exact physically selected SplitN, nil if absent
     equalFold,toLower *types.Func // exact physically selected Unicode case operations
+    replacement typedIRStringReplaceOrigins
     source *typedIRStringIndexSource
     owners map[*types.Package]bool
     sites []*typedIRCheckedExternalFunctionSite
@@ -293,7 +305,7 @@ func(s *typedIRStringIndexProvider) symbol(id IRSymbolID)types.Object{
     return s.program.Symbols[id].Object
 }
 func(s *typedIRStringIndexProvider) allowedOrigin(fn *types.Func)bool{
-    return s!=nil&&fn!=nil&&(s.indexActive&&fn==s.origin||fn==s.repeat||s.cut!=nil&&fn==s.cut||s.splitN!=nil&&fn==s.splitN||s.equalFold!=nil&&fn==s.equalFold||s.toLower!=nil&&fn==s.toLower)
+    return s!=nil&&fn!=nil&&(s.indexActive&&fn==s.origin||fn==s.repeat||s.cut!=nil&&fn==s.cut||s.splitN!=nil&&fn==s.splitN||s.equalFold!=nil&&fn==s.equalFold||s.toLower!=nil&&fn==s.toLower||s.replacement.owns(fn))
 }
 func(s *typedIRStringIndexProvider) matchesSymbol(id IRSymbolID)bool{
     fn,_:=s.symbol(id).(*types.Func)
@@ -302,6 +314,9 @@ func(s *typedIRStringIndexProvider) matchesSymbol(id IRSymbolID)bool{
 func(s *typedIRStringIndexProvider) owns(source,dep *types.Package)bool{
     if s==nil||!s.sealed||s.source==nil||s.source.program!=s.program||s.source.profile!=s.program.StockProfile||
         s.origin==nil||dep!=s.origin.Pkg()||s.source.stock!=dep||s.source.repeat!=(s.repeat!=nil)||s.source.cut!=(s.cut!=nil)||s.source.splitN!=(s.splitN!=nil)||s.source.caseSource.equalFold!=(s.equalFold!=nil)||s.source.caseSource.toLower!=(s.toLower!=nil)||!s.owners[source]{return false}
+    if s.replacement.active()&&(s.source.replacement.origins!=s.replacement||
+        s.source.replacement.inventory.profile!=s.program.StockProfile||
+        s.source.replacement.inventory.root!=s.source.selections[0].root){return false}
     if s.splitN!=nil&&(s.source.splitUTF8==(typedIRUTF8SDKSnapshot{})||
         s.source.splitUTF8Inventory.profile!=s.program.StockProfile||
         s.source.splitUTF8Inventory.root!=s.source.selections[0].root){return false}
@@ -319,6 +334,10 @@ func(s *typedIRStringIndexProvider) checkedSite(f *IRFunction,block IRBlockID,in
     if !s.allowedOrigin(origin){return nil,irUnsupported(physical.Span,"unproved actual selected strings operation")}
     site,err:=typedIRCheckedDirectDependencyFunctionCall(s.bindings,f,block,index,origin)
     if err!=nil{return nil,err}
+    if s.replacement.owns(origin){
+        if err:=s.checkReplaceArguments(site);err!=nil{return nil,err}
+        return site,nil
+    }
     if origin==s.repeat{
         if _,err:=s.repeatBytes(site);err!=nil{return nil,err}
         return site,nil
@@ -440,12 +459,17 @@ func(s *typedIRStringIndexProvider) directDeclUsesFor(decl typedIRDeclaration,pe
         if origin==s.cut||origin==pendingCut{result=origin.Type().(*types.Signature).Results()}
         arity:=2
         if origin==s.splitN{result=types.NewSlice(types.Typ[types.String]);arity=3}
+        if s.replacement.owns(origin){
+            sig:=typedIRStringReplaceSignature(origin)
+            if sig==nil{valid=false;return false}
+            result,arity=sig.Results().At(0).Type(),sig.Params().Len()
+        }
         if call.Ellipsis.IsValid()||len(call.Args)!=arity||!types.Identical(info.TypeOf(call.Fun),origin.Type())||
             !types.Identical(info.TypeOf(call),result){valid=false;return false}
         for j,arg:=range call.Args{
             t:=info.TypeOf(ast.Unparen(arg))
             want,untyped:=types.Typ[types.String],types.Typ[types.UntypedString]
-            if j==2{want,untyped=types.Typ[types.Int],types.Typ[types.UntypedInt]}
+            if (origin==s.splitN&&j==2)||j==3{want,untyped=types.Typ[types.Int],types.Typ[types.UntypedInt]}
             if t==nil||!types.Identical(t,want)&&!types.Identical(t,untyped){valid=false;return false}
         }
         sites[use]=call
@@ -562,6 +586,7 @@ func(s *typedIRStringIndexProvider) sealSourceUses()error{
 func prepareTypedIRStringIndexProvider(q *typedIRInterfacePlanner,b *typedIRInstanceBindings,discovery bool)(*typedIRStringIndexProvider,error){
     p:=q.program
     var repeatOrigin,indexOrigin,cutOrigin,splitNOrigin,equalFoldOrigin,toLowerOrigin *types.Func
+    var replacement typedIRStringReplaceOrigins
     // Do not change the existing Reader-only provider or empty import
     // treatment. Activate only on actual physical canonical operations (including Index value references).
     for _,f:=range p.Functions{for _,block:=range f.Blocks[1:]{for _,op:=range block.Instrs{
@@ -587,9 +612,15 @@ func prepareTypedIRStringIndexProvider(q *typedIRInterfacePlanner,b *typedIRInst
         case "ToLower":
             if toLowerOrigin!=nil&&toLowerOrigin!=fn{return nil,fmt.Errorf("different actual stock ToLower origin")}
             toLowerOrigin=fn
+        case "Replace":
+            if replacement.replace!=nil&&replacement.replace!=fn{return nil,irUnsupported(op.Span,"different actual stock strings.Replace origin")}
+            replacement.replace=fn
+        case "ReplaceAll":
+            if replacement.replaceAll!=nil&&replacement.replaceAll!=fn{return nil,irUnsupported(op.Span,"different actual stock strings.ReplaceAll origin")}
+            replacement.replaceAll=fn
         }
     }}}
-    if repeatOrigin==nil&&indexOrigin==nil&&cutOrigin==nil&&splitNOrigin==nil&&equalFoldOrigin==nil&&toLowerOrigin==nil{return nil,nil}
+    if repeatOrigin==nil&&indexOrigin==nil&&cutOrigin==nil&&splitNOrigin==nil&&equalFoldOrigin==nil&&toLowerOrigin==nil&&!replacement.active(){return nil,nil}
     actual,err:=q.actualStockPackage("strings")
     if err!=nil{return nil,err}
     origin,_:=actual.Scope().Lookup("Index").(*types.Func)
@@ -599,9 +630,9 @@ func prepareTypedIRStringIndexProvider(q *typedIRInterfacePlanner,b *typedIRInst
     for _,fn:=range []*types.Func{equalFoldOrigin,toLowerOrigin}{
         if fn!=nil&&(!typedIRStringCaseSignature(fn)||fn.Pkg()!=actual){return nil,fmt.Errorf("different canonical stock strings case operation")}
     }
-    source,err:=authenticateTypedIRStringSource(p,actual,cutOrigin!=nil,splitNOrigin!=nil,equalFoldOrigin!=nil,toLowerOrigin!=nil,repeatOrigin,indexOrigin!=nil)
+    source,err:=authenticateTypedIRStringSourceWithReplacement(p,actual,cutOrigin!=nil,splitNOrigin!=nil,equalFoldOrigin!=nil,toLowerOrigin!=nil,repeatOrigin,indexOrigin!=nil,replacement)
     if err!=nil{return nil,err}
-    s:=&typedIRStringIndexProvider{program:p,bindings:b,origin:origin,repeat:repeatOrigin,indexActive:indexOrigin!=nil,cut:cutOrigin,splitN:splitNOrigin,equalFold:equalFoldOrigin,toLower:toLowerOrigin,source:source,owners:map[*types.Package]bool{}}
+    s:=&typedIRStringIndexProvider{program:p,bindings:b,origin:origin,repeat:repeatOrigin,indexActive:indexOrigin!=nil,cut:cutOrigin,splitN:splitNOrigin,equalFold:equalFoldOrigin,toLower:toLowerOrigin,replacement:replacement,source:source,owners:map[*types.Package]bool{}}
     s.unitRoots=append([]IRTestRoot(nil),p.TestRoots...)
     // No arbitrary mixed strings authority in this first route.
     // Existing Reader-only remains untouched above. Every physical
@@ -667,7 +698,7 @@ func prepareTypedIRStringIndexProvider(q *typedIRInterfacePlanner,b *typedIRInst
                 if needed{break}
             }
             if needed{
-                pendingSource,err:=authenticateTypedIRStringOperationsAndCaseSource(p,actual,true,s.splitN!=nil,s.equalFold!=nil,s.toLower!=nil)
+                pendingSource,err:=authenticateTypedIRStringSourceWithReplacement(p,actual,true,s.splitN!=nil,s.equalFold!=nil,s.toLower!=nil,nil,false,s.replacement)
                 if err!=nil{return nil,err}
                 if pendingSource==nil||!pendingSource.cut{return nil,fmt.Errorf("different provisional canonical strings.Cut source")}
                 // Rejoin every already authenticated active source
@@ -699,7 +730,7 @@ func(s *typedIRStringIndexProvider) revalidate()error{
         }
     }
     if err:=s.sealSourceUses();err!=nil{return err}
-    current,err:=authenticateTypedIRStringSource(s.program,s.source.stock,s.cut!=nil,s.splitN!=nil,s.equalFold!=nil,s.toLower!=nil,s.repeat,s.indexActive)
+    current,err:=authenticateTypedIRStringSourceWithReplacement(s.program,s.source.stock,s.cut!=nil,s.splitN!=nil,s.equalFold!=nil,s.toLower!=nil,s.repeat,s.indexActive,s.replacement)
     if err!=nil{return err}
     if *current!=*s.source{return fmt.Errorf("changed actual prepared strings.Index source")}
     for _,site:=range s.sites{
@@ -763,6 +794,7 @@ func(s *typedIRStringIndexProvider) instruction(e irRustEmitter,i IRInstr)(strin
     actual,err:=s.checkedSite(found.caller,found.block,found.index)
     if err!=nil{return "",true,err}
     if !found.same(actual){return "",true,irUnsupported(i.Span,"changed actual strings.Index site")}
+    if s.replacement.owns(found.origin){return typedIRStringReplaceInstruction(e,i,found.origin)}
     if found.origin==s.repeat{return typedIRStringRepeatInstruction(e,i)}
     if found.origin==s.splitN{return typedIRStringSplitNInstruction(e,i)}
     if s.caseOrigin(found.origin){return typedIRStringCaseInstruction(e,i,found.origin)}

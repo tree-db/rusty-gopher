@@ -424,6 +424,25 @@ The unit path covers one source package. Sibling packages still require
 a startup ordering proof. Other string operations are outside this
 extension. The constant and direct-call limits apply to repetition.
 
+### Checked string replacement
+
+An ordinary Linux amd64 command or original unit suite in one source
+package can use direct canonical `strings.Replace` and `strings.ReplaceAll`.
+The compiler checks the pinned Go 1.26.3 source, including the selected
+UTF-8 dependencies and the wrapper's exact delegation. It rechecks the
+complete source-use census, the concrete target and operands in evaluation
+order, and the replacement runtime asset before publishing. Function
+values and other string operations still require their own authority.
+
+Replacement matches literal byte sequences left to right without overlap.
+Zero skips replacement, every negative count means unlimited, and an
+empty pattern matches at the start and after each Go-decoded rune.
+Malformed UTF-8 advances one byte and remains in the output. The Rust
+runtime checks the result size before allocating the exact output buffer.
+It uses the existing owned byte-string carrier, so returning an unchanged
+result copies those bytes. Graphs without replacement emit no replacement
+runtime module.
+
 ## Explicit local manually owned bodies (opt-in)
 
 For an ordinary local command, an explicit manifest can name selected
