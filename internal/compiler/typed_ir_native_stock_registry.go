@@ -69,6 +69,7 @@ type preparedTypedIRStock struct {
     iterStartup *typedIRIterStartup
     pushIter *preparedTypedIRPushIter
     sorts *preparedTypedIRSlicesSort
+    sortInts *typedIRStockSortIntsProvider
     order *preparedTypedIRStockOrder
     bits *typedIRBitsProvider
     mathPure *typedIRMathPureProvider
@@ -161,6 +162,8 @@ func prepareTypedIRStockWithStringIndexDiscovery(q *typedIRInterfacePlanner,b *t
     // selected physical dependency edges from their own actual sites.
     s.iterStartup,startupErr=prepareTypedIRIterStartup(s,deps)
     if startupErr!=nil{return nil,startupErr}
+    s.sortInts,startupErr=prepareTypedIRStockSortInts(s)
+    if startupErr!=nil{return nil,startupErr}
     if s.pushIter.used()||s.sorts.used(){
         if s.iterStartup==nil{return nil,fmt.Errorf("missing actual stock iterator startup action")}
         uses:=append(s.pushIter.directUses(),s.sorts.directUses()...)
@@ -218,6 +221,10 @@ func prepareTypedIRStockWithStringIndexDiscovery(q *typedIRInterfacePlanner,b *t
         for _,block:=range f.Blocks[1:]{
             for index,i:=range block.Instrs{
                 if err=s.bindDeferredFmt(f,i);err!=nil{return nil,err}
+                if s.sortInts.origin!=nil&&s.sortInts.symbol(i.Symbol)==s.sortInts.origin{
+                    if _,err=s.sortInts.checkSite(f,block.ID,index);err!=nil{return nil,err}
+                    if err=q.recordStandardUse(f.Package,i.Symbol);err!=nil{return nil,err}
+                }
                 if s.runtimeTarget!=nil&&s.runtimeTarget.schedulerSymbol(i.Symbol){
                     if err=s.runtimeTarget.checkSchedulerCall(f,i);err!=nil{return nil,err}
                     if err=s.checkExternalInstance(i);err!=nil{return nil,err}
@@ -370,6 +377,9 @@ func(e irRustEmitter) stockInstruction(i IRInstr)(string,bool,error){
         if s.iterStartup==nil{return "",true,fmt.Errorf("missing prepared SortFunc startup action")}
         if code,handled,err:=s.sorts.instruction(e,i);handled||err!=nil{return code,handled,err}
     }
+    if s.sortInts!=nil{
+        if code,handled,err:=s.sortInts.instruction(e,i);handled||err!=nil{return code,handled,err}
+    }
     if s.waitGroup!=nil{
         if code,handled,err:=s.waitGroup.instruction(e,i);handled||err!=nil{return code,handled,err}
     }
@@ -441,6 +451,7 @@ func(s *preparedTypedIRStock) appendAssets(p *IRProgram,q *typedIRInterfacePlann
         out[path]=noopReceipt
     }
     if s.order!=nil{if err:=s.order.recheck();err!=nil{return err}}
+    if err:=s.sortInts.revalidate(s);err!=nil{return err}
     if s.iterStartup!=nil{
         if err:=s.iterStartup.revalidate();err!=nil{return err}
         if err:=s.iterStartup.appendAssets(irRustEmitter{p:p,interfaces:q},root,out);err!=nil{return err}

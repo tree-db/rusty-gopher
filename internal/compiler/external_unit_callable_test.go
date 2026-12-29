@@ -131,9 +131,14 @@ func TestExternalUnitCallablePublicationSource(t *testing.T) {
 		stockArithmetic:          &stockArithmeticPlan{pkg: prod, packageSource: map[string][]byte{prodPath: []byte(prodSource)}},
 		externalUnitSizeofInputs: map[string][]byte{testPath: []byte(unitCallableTestSource)},
 	}
-	c.planExternalUnitCallables(tests)
+	unused := filepath.Join(root, "unused_test.go")
+	c.externalUnitSizeofInputs[unused] = []byte("package pilot_test")
+	c.planExternalUnitProofs(tests, c.externalUnitSizeofUses(tests))
 	if tests.externalUnitCallables == nil {
 		t.Fatal("checked source did not produce a publication plan")
+	}
+	if _, retained := c.externalUnitSizeofInputs[unused]; retained {
+		t.Fatal("unrelated external test retained for callable publication")
 	}
 	for _, path := range []string{prodPath, testPath} {
 		original, err := os.ReadFile(path)
