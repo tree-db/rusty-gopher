@@ -916,7 +916,10 @@ func prepareTypedIRRecoverObserved(p *IRProgram,q *typedIRInterfacePlanner,note 
           if trap==nil||trap.kind!=typedIRRecoverInterfaceMissingMethod||trap.missing==nil||s.interfaceTrapSites[site]!=trap{return nil}
           method:=false
           for _,leaf:=range s.constantReceivers{if leaf.origin==trap.missing.concreteMethod{method=true}}
-          // The wrong-signature concrete method does not need a body\n          // when its method key is not actually demanded. A materialized\n          // ordinary method remains separately sealed; no new demand.\n          if q.demanded[trap.missing.sourceKey]&&!method{return nil}
+          // The wrong-signature concrete method does not need a body
+          // when its method key is not actually demanded. A materialized
+          // ordinary method remains separately sealed; no new demand.
+          if q.demanded[trap.missing.sourceKey]&&!method{return nil}
        }
     }
     if len(s.interfaceTrapSites)!=len(s.interfaceFrames)||len(s.constantReceivers)!=0&&len(s.interfaceFrames)==0{return nil}
