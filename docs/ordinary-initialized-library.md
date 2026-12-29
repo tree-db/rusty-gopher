@@ -4,6 +4,36 @@ Rusty Gopher's ordinary typed-IR backend can emit a **Rust library crate**, not 
 
 Use the supported Go 1.26.3, Linux amd64 and Rust 1.93.1 profile. The compiler checks the selected package, reachable local dependencies and package initialization before emitting the Rust crate. Unsupported shapes or effects are refused instead of exposing a guessed public API.
 
+## Run the original tests with the library
+
+For a local package with the ordinary function exports listed below, use
+`--tests unit` to include its original tests. To use two libraries in one
+Cargo project, supply `--crate-name auto` for distinct Go import paths or
+give each library a [distinct explicit name](../START-HERE.md#use-two-translated-libraries-in-one-cargo-project).
+For example, a library with a supported exported `Read() int` can use
+
+```sh
+./go2rust translate --source "$module" --package . --backend typed-ir \
+  --initialized-library-export Read --tests unit --postprocess none \
+  --crate-name auto --out "$fresh"
+(cd "$fresh" && cargo test --test original_go --locked --offline &&
+  cargo test --test original_go --locked --offline --release)
+```
+
+The production session, manifest and IR are the same as for the corresponding
+`--tests omit` translation. The separate `unit/` tree contains the augmented
+package, external tests, source manifest and original root receipt. Cargo
+compiles it only for the explicit test target. Its initializers run once in
+the test process and cannot change the session in an external client.
+Both graphs must translate from the same production sources before the
+compiler publishes the crate. Test-only declarations cannot be selected as
+exports. Resource handles and selected failure reports retain their separate
+production-only invocations.
+
+Run `python3 -IB scripts/verify/verify-typed-library-tests.py ./go2rust`
+to check two same-basename dependencies, original test linkage, copied
+input, session isolation and poisoning against the pinned profile.
+
 ## Choose the public API
 
 Use `translate --backend typed-ir --package ./path --tests omit --postprocess none`, pick explicit exported names below, and choose a new output directory. `--tests omit` does not claim that original Go tests passed in Rust. `--postprocess none` emits the checked crate without running Cargo.

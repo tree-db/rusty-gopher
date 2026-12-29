@@ -831,6 +831,12 @@ func runTypedIRWithOrdinaryResources(src,selector,out,mode,appendProfile,tests,e
 }
 
 func runTypedIRWithOrdinaryResourcesLayout(src,selector,out,mode,appendProfile,tests,externalManifest,capsuleManifest,nativeManifest string,maintenance typedIRMaintenanceOptions,diagnostics typedIRDiagnosticOptions,rustSourceMap bool,sourceManifest,ordinaryManifest string,readableLocals,readableModules bool,manualOptions ...string)int{
+	return runTypedIRProduct(nil, src, selector, out, mode, appendProfile, tests, externalManifest, capsuleManifest, nativeManifest, maintenance, diagnostics, rustSourceMap, sourceManifest, ordinaryManifest, readableLocals, readableModules, manualOptions...)
+}
+
+// A selected library captures the completed unit graph for one common
+// publication. It still takes the ordinary test path through every check.
+func runTypedIRProduct(unit **IRProgram, src, selector, out, mode, appendProfile, tests, externalManifest, capsuleManifest, nativeManifest string, maintenance typedIRMaintenanceOptions, diagnostics typedIRDiagnosticOptions, rustSourceMap bool, sourceManifest, ordinaryManifest string, readableLocals, readableModules bool, manualOptions ...string) int {
     if _,err:=diagnostics.ArchiveModuleLimit.effective();err!=nil{fail("typed-ir-source",err.Error())}
     if diagnostics.ArchiveModuleLimit!=0&&(selector==""||mode!="none"||tests!="omit"||appendProfile!=""||externalManifest!=""||capsuleManifest!=""||nativeManifest!=""||sourceManifest!=""||ordinaryManifest!=""||maintenance.Enabled||maintenance.Previous!=""||maintenance.Candidate!=""||maintenance.PreviousLedgerSHA256!=""||maintenance.DependencyReview||diagnostics.Path==""||diagnostics.Scope!="selected"||readableLocals||readableModules||len(manualOptions)>1||len(manualOptions)==1&&manualOptions[0]!=""){
         fail("typed-ir-source","expanded archive source requires an ordinary selected diagnostic command without another source, manual, resource, append or layout profile")
@@ -1239,6 +1245,14 @@ func runTypedIRWithOrdinaryResourcesLayout(src,selector,out,mode,appendProfile,t
 		}
 	}else if deferredArchiveMap!=nil{fail("typed-ir-rust-source-map","missing actual deferred archive source-map custody")}
 	progress.phase("output.publish")
+	if unit != nil {
+		if tests != "unit" || mode != "none" || len(program.TestRoots) == 0 || *unit != nil {
+			fail("typed-ir-initialized-library", "missing original unit test graph")
+		}
+		*unit = program
+		progress.finish()
+		return 0
+	}
 	if err=program.Compiler.publishFiles(out,mode);err!=nil{fail("typed-ir-publication",err.Error())}
 	progress.finish()
 	fmt.Printf("typed-ir: generated %d Go source counterparts\n",len(program.Files)-1)

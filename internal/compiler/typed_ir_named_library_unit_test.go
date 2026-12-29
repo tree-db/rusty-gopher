@@ -1,0 +1,148 @@
+package compiler
+
+import (
+	"bytes"
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+)
+
+func TestTypedIRNamedLibraryUnit(t *testing.T) {
+	typedIRMathPureTestProfile(t)
+	original := os.Args
+	t.Cleanup(func() { os.Args = original })
+	root := t.TempDir()
+	mod := filepath.Join(root, "in")
+	write := func(name, body string) {
+		t.Helper()
+		p := filepath.Join(mod, name)
+		if err := os.MkdirAll(filepath.Dir(p), 0755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(p, []byte(body), 0600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	write("go.mod", "module example.org/numbers\n\ngo 1.26.3\n")
+	write("dep/dep.go", "package dep\nvar Start = 10\nfunc init(){Start++}\n")
+	const lib = `package numbers
+import "example.org/numbers/dep"
+var state = dep.Start
+func init(){state++}
+func Read() int {return state}
+func private() int {return 0}
+func Count(b []byte) int {return len(b)}
+`
+	write("lib.go", lib)
+	const same = `package numbers
+import "testing"
+func init(){state += 100}
+func TestFirst(t *testing.T){if Read()!=112{t.Fatal("state")}}
+func ExtraForTests() int {return 0}
+`
+	write("lib_test.go", same)
+	write("external_test.go", `package numbers_test
+import ("testing"; n "example.org/numbers")
+func TestSecond(t *testing.T){if n.Read()!=112 || n.Count([]byte("ab"))!=2 {t.Fatal("state")}}
+`)
+	translate := func(tag, mode, name string, want bool, flags ...string) string {
+		t.Helper()
+		out := filepath.Join(root, tag)
+		os.Args = []string{"go2rust", "translate", "--source", mod, "--backend", "typed-ir", "--package", ".", "--out", out, "--postprocess", "none", "--tests", mode, "--crate-name", name}
+		os.Args = append(os.Args, flags...)
+		status := Run()
+		_, err := os.Lstat(out)
+		if !want {
+			if status != 2 || !os.IsNotExist(err) {
+				t.Fatalf("expected %s refusal without publication, status %d, stat %v", tag, status, err)
+			}
+		} else if status != 0 || err != nil {
+			t.Fatalf("expected %s translation, status %d, stat %v", tag, status, err)
+		}
+		return out
+	}
+	read := func(root, name string) []byte {
+		t.Helper()
+		data, err := os.ReadFile(filepath.Join(root, name))
+		if err != nil {
+			t.Fatal(err)
+		}
+		return data
+	}
+	const flag = "--initialized-library-export"
+	exports := []string{flag, "Read", "--initialized-library-byte-input-export", "Count"}
+	both := translate("unit", "unit", "auto", true, exports...)
+	prod := translate("omit", "omit", "auto", true, exports...)
+	for _, rel := range []string{"Cargo.lock", "go2rust-manifest.json", "go2rust-typed-ir.json", "src/lib.rs", "src/go/lib.rs"} {
+		if !bytes.Equal(read(prod, rel), read(both, rel)) {
+			t.Fatalf("tests changed production artifact %s", rel)
+		}
+	}
+	cargo := string(read(both, "Cargo.toml"))
+	if !strings.Contains(cargo, automaticCrateName("example.org/numbers")) || !strings.Contains(cargo, "unit/src/go_test_main.rs") || strings.Contains(string(read(prod, "Cargo.toml")), "[[test]]") {
+		t.Fatal("wrong Cargo identities or test targets")
+	}
+	if data := string(read(both, "unit/go2rust-original-test-roots.json")); !strings.Contains(data, "TestFirst") || !strings.Contains(data, "TestSecond") {
+		t.Fatal(data)
+	}
+	translate("byte", "unit", "named_bytes", true, exports[2:]...)
+	translate("private", "unit", "named", false, flag, "private")
+	translate("test_export", "unit", "named", false, flag, "ExtraForTests")
+	translate("duplicate", "unit", "named", false, flag, "Read", "--crate-name", "two")
+	translate("bad", "unit", "mod", false, flag, "Read")
+	translate("resource", "unit", "named", false, "--initialized-library-resource-factory", "Read")
+	translate("diagnostic", "unit", "named", false, flag, "Read", "--diagnostics", filepath.Join(root, "report"))
+	t.Run("stale", func(t *testing.T) {
+		modules := &typedIRMaintenanceModuleSnapshot{}
+		p, err := loadTypedIRWithMaintenanceIntent(mod, ".", "omit", "", "", "", false, modules)
+		if err != nil {
+			t.Fatal(err)
+		}
+		plan, err := prepareTypedIRInitializedLibrary(p, []string{"Read"})
+		if err != nil {
+			t.Fatal(err)
+		}
+		// Emission consumes stock ownership. Check the binding while the
+		// planner is prepared, before writing either graph.
+		old := plan.roots[0]
+		plan.roots[0].Name = "ExtraForTests"
+		if plan.recheck(p, plan.planner) == nil {
+			t.Fatal("accepted stale export")
+		}
+		plan.roots[0] = old
+		if err := emitTypedIRInitializedLibrary(p, plan.planner, plan); err != nil {
+			t.Fatal(err)
+		}
+		var unit *IRProgram
+		out := filepath.Join(root, "stale")
+		if runTypedIRProduct(&unit, p.Compiler.root, ".", out, "none", "", "unit", "", "", "", typedIRMaintenanceOptions{}, typedIRDiagnosticOptions{}, false, "", "", false, false) != 0 {
+			t.Fatal("missing original unit graph")
+		}
+		if err := plan.attachOriginalTests(unit); err != nil {
+			t.Fatal(err)
+		}
+		if err := plan.checkLibrarySources(modules, unit); err != nil {
+			t.Fatal(err)
+		}
+		write("lib_test.go", same+"// changed\n")
+		if plan.checkLibrarySources(modules, unit) == nil {
+			t.Fatal("accepted changed test source")
+		}
+		write("lib_test.go", same)
+		module := string(read(mod, "go.mod"))
+		write("go.mod", module+"// changed\n")
+		if plan.checkLibrarySources(modules, unit) == nil {
+			t.Fatal("accepted changed module")
+		}
+		write("go.mod", module)
+		if _, err := os.Lstat(out); !os.IsNotExist(err) {
+			t.Fatalf("unit preparation published output: %v", err)
+		}
+	})
+	write("lib_test.go", same+"func TestMain(m *testing.M){}\n")
+	translate("test_failure", "unit", "named", false, flag, "Read")
+	write("lib_test.go", same)
+	write("foreign.go", "package numbers\nimport _ \"os\"\n")
+	translate("foreign", "unit", "named", false, flag, "Read")
+}

@@ -913,7 +913,7 @@ func Run() (exit int) {
 	src := f.String("source", ".", "Go module root")
 	backend := f.String("backend", "legacy", "legacy compiler or experimental generic typed-ir compiler")
 	var crateNames []string
-	f.Func("crate-name", "auto or one explicit Cargo package name for a selected legacy library", func(name string) error {
+	f.Func("crate-name", "auto or one explicit Cargo package name for a selected library", func(name string) error {
 		crateNames = append(crateNames, name)
 		return nil
 	})
@@ -1057,26 +1057,30 @@ func Run() (exit int) {
 		return runTypedIRInitializedLibraryResource(*src,*selector,*out,initializedLibraryResourceFactory,initializedLibraryResourceMethods,initializedLibraryResourceByteInputs,initializedLibraryResourceByteErrors)
 	}
 	if len(initializedLibraryExports)+len(initializedLibraryByteSnapshots)+len(initializedLibraryByteInputs)+len(initializedLibraryByteErrors)!=0{
-		if *backend!="typed-ir"||*tests!="omit"||*mode!="none"||*selector==""{
-			fail("typed-ir-initialized-library","explicit library exports require typed-ir, --package, --tests omit and --postprocess none")
+		if *backend != "typed-ir" || (*tests != "omit" && *tests != "unit") || *mode != "none" || *selector == "" {
+			fail("typed-ir-initialized-library", "explicit library exports require typed-ir, --package, --tests omit or unit and --postprocess none")
 		}
 		libraryDiagnostic,libraryDiagnosticScope:=false,false
 		f.Visit(func(option *flag.Flag){
 			switch option.Name{
 			case "source","out","backend","package","tests","postprocess","initialized-library-export","initialized-library-byte-snapshot-export","initialized-library-byte-input-export","initialized-library-byte-error-export":
+			case "crate-name":
 			case "diagnostics":libraryDiagnostic=true
 			case "diagnostic-scope":libraryDiagnosticScope=true
 			default: fail("typed-ir-initialized-library","incompatible explicit option --"+option.Name)
 			}
 		})
 		if libraryDiagnostic||libraryDiagnosticScope{
+			if *tests != "omit" || len(crateNames) != 0 {
+				fail("typed-ir-initialized-library", "selected diagnostics require a separate unnamed production translation")
+			}
 			if !libraryDiagnostic||*diagnosticReport==""||libraryDiagnosticScope&&*diagnosticScope!="selected"||
 				len(initializedLibraryExports)==0||len(initializedLibraryByteSnapshots)+len(initializedLibraryByteInputs)+len(initializedLibraryByteErrors)!=0{
 				fail("typed-ir-initialized-library","diagnostics require explicit receiverless scalar initialized-library exports, a fresh JSON report and selected scope")
 			}
 			return runTypedIRInitializedLibraryDiagnostics(*src,*selector,*out,*diagnosticReport,initializedLibraryExports)
 		}
-		return runTypedIRInitializedLibrary(*src,*selector,*out,initializedLibraryExports,initializedLibraryByteSnapshots,initializedLibraryByteInputs,initializedLibraryByteErrors)
+		return runTypedIRLibraryProduct(*src, *selector, *out, nil, crateNames, *tests == "unit", initializedLibraryExports, initializedLibraryByteSnapshots, initializedLibraryByteInputs, initializedLibraryByteErrors)
 	}
 	manualSpecified,externalManualSpecified := false,false
 	maintenanceSpecified,previousSpecified,previousLedgerSpecified,candidateSpecified := false,false,false,false

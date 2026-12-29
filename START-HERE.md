@@ -112,6 +112,7 @@ versions of the same Go path. Use 1–64 lowercase ASCII letters, digits,
 hyphens or underscores, starting with a letter. Rust keywords, device names
 and reserved Cargo or built-in crate names are unavailable.
 
-This option applies to one selected legacy library with an ordinary
-dependency-free manifest. Commands, typed IR and provider-owned manifests
-are refused. Without the option the package remains `go2rust-output`.
+This option applies to a selected legacy library or an ordinary
+[typed IR library with explicit function exports](docs/ordinary-initialized-library.md).
+Commands, resource factories and provider-owned manifests are refused.
+Without the option the package remains `go2rust-output`.

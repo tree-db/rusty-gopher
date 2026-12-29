@@ -491,10 +491,18 @@ func runTypedIRInitializedLibrary(src,selector,out string,names []string,byteExp
     return runTypedIRInitializedLibraryWithFailureDiagnostics(src,selector,out,nil,names,byteExports...)
 }
 func runTypedIRInitializedLibraryWithFailureDiagnostics(src,selector,out string,diag *typedIRInitializedLibraryDiagnosticTxn,names []string,byteExports ...[]string)int{
+    return runTypedIRLibraryProduct(src, selector, out, diag, nil, false, names, byteExports...)
+}
+
+func runTypedIRLibraryProduct(src, selector, out string, diag *typedIRInitializedLibraryDiagnosticTxn, crateNames []string, tests bool, names []string, byteExports ...[]string) int {
     if diag!=nil{defer diag.finishFailure()}
     var p *IRProgram
     var err error
-    if diag!=nil{p,err=loadTypedIRForLibraryDiagnostic(src,selector,&diag.profile)}else{p,err=loadTypedIR(src,selector,"omit")}
+    var modules *typedIRMaintenanceModuleSnapshot
+    if tests || len(crateNames) != 0 {
+        modules = &typedIRMaintenanceModuleSnapshot{}
+    }
+    if diag!=nil{p,err=loadTypedIRForLibraryDiagnostic(src,selector,&diag.profile)}else{p,err=loadTypedIRWithMaintenanceIntent(src, selector, "omit", "", "", "", false, modules)}
     if diag!=nil{diag.stage="source";if err==nil{diag.program=p}}
     if err!=nil{fail("typed-ir-initialized-library",err.Error())}
     if diag!=nil{diag.stage="output"}
@@ -505,12 +513,29 @@ func runTypedIRInitializedLibraryWithFailureDiagnostics(src,selector,out string,
     if err!=nil{typedIRReport(p,err)}
     if diag!=nil{diag.stage="emit"}
     if err=emitTypedIRInitializedLibrary(p,plan.planner,plan);err!=nil{typedIRReport(p,err)}
+    var unit *IRProgram
+    if len(crateNames) != 0 {
+        p.Compiler.selectedLibrary = plan.owner
+        p.Compiler.nameLibraryCrate(crateNames)
+    }
+    if tests {
+        if status := runTypedIRProduct(&unit, p.Compiler.root, selector, fresh, "none", "", "unit", "", "", "", typedIRMaintenanceOptions{}, typedIRDiagnosticOptions{}, false, "", "", false, false); status != 0 {
+            return status
+        }
+        if err = plan.attachOriginalTests(unit); err != nil {
+            fail("typed-ir-initialized-library", err.Error())
+        }
+    }
     if diag!=nil{diag.stage="source_recheck"}
     if err=p.checkSourceSnapshot();err!=nil{fail("typed-ir-initialized-library",err.Error())}
     same,err:=typedIRSelectedSourceOutput(p.Compiler.root,fresh)
     if err!=nil||same!=fresh{fail("typed-ir-initialized-library","changed exact fresh initialized library output")}
     if diag!=nil{diag.stage="publish";if err=diag.paths.ensureOutput();err!=nil{fail("typed-ir-initialized-library",err.Error())}}
-    if err=p.Compiler.publishFiles(fresh,"none");err!=nil{fail("typed-ir-initialized-library",err.Error())}
+    var check func() error
+    if modules != nil {
+        check = func() error { return plan.checkLibrarySources(modules, unit) }
+    }
+    if err=p.Compiler.publishFilesChecked(fresh,"none",check);err!=nil{fail("typed-ir-initialized-library",err.Error())}
     fmt.Printf("typed-ir: generated initialized ordinary library with %d selected scalar exports\n",len(plan.roots))
     return 0
 }
