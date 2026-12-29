@@ -3,7 +3,6 @@ package compiler
 import (
     "fmt"
     "go/ast"
-    "go/constant"
     "go/types"
     "strings"
 )
@@ -18,9 +17,9 @@ func typedIRStringSplitNSignature(fn *types.Func)bool{
         irStdSignature(sig,false,[]types.Type{types.Typ[types.String],types.Typ[types.String],types.Typ[types.Int]},[]types.Type{types.NewSlice(types.Typ[types.String])})
 }
 
-func typedIRStringSplitNSourceBodies(pkg *types.Package,info *types.Info,public,gen,explode,count,index *types.Func,
-    declarations [4]*ast.FuncDecl,utf8,bytealg *types.Package)bool{
-    if pkg==nil||info==nil||!typedIRStringSplitNSignature(public)||!typedIRStringIndexSignature(index)||
+func typedIRStringSplitDependencies(pkg *types.Package,info *types.Info,gen,explode,count,index *types.Func,
+    declarations [3]*ast.FuncDecl,utf8,bytealg *types.Package)bool{
+    if pkg==nil||info==nil||!typedIRStringIndexSignature(index)||index.Pkg()!=pkg||
         utf8==nil||utf8.Path()!="unicode/utf8"||bytealg==nil||bytealg.Path()!="internal/bytealg"{return false}
     str,num:=types.Typ[types.String],types.Typ[types.Int]
     slice:=types.NewSlice(str)
@@ -34,22 +33,9 @@ func typedIRStringSplitNSourceBodies(pkg *types.Package,info *types.Info,public,
         if !ok||sig.Recv()!=nil||typedIRParamLen(sig.TypeParams())!=0||typedIRParamLen(sig.RecvTypeParams())!=0||
             !irStdSignature(sig,false,row.params,row.results){return false}
     }
-    if public.Pkg()!=pkg||index.Pkg()!=pkg{return false}
-    for j,fn:=range []*types.Func{public,gen,explode,count}{
+    for j,fn:=range []*types.Func{gen,explode,count}{
         if declarations[j]==nil||declarations[j].Body==nil||info.Defs[declarations[j].Name]!=fn{return false}
     }
-    wrapper:=declarations[0]
-    if len(wrapper.Body.List)!=1{return false}
-    ret,ok:=wrapper.Body.List[0].(*ast.ReturnStmt)
-    if !ok||len(ret.Results)!=1{return false}
-    call,ok:=ast.Unparen(ret.Results[0]).(*ast.CallExpr)
-    if !ok||call.Ellipsis.IsValid()||len(call.Args)!=4{return false}
-    exactID:=func(x ast.Expr,obj types.Object)bool{id,ok:=ast.Unparen(x).(*ast.Ident);return ok&&info.Uses[id]==obj}
-    sig:=public.Type().(*types.Signature)
-    if !exactID(call.Fun,gen)||!exactID(call.Args[0],sig.Params().At(0))||!exactID(call.Args[1],sig.Params().At(1))||
-        !exactID(call.Args[3],sig.Params().At(2))||!types.Identical(info.TypeOf(call),slice){return false}
-    z:=info.Types[ast.Unparen(call.Args[2])].Value
-    if z==nil||z.Kind()!=constant.Int||constant.Sign(z)!=0{return false}
     runeCount,_:=utf8.Scope().Lookup("RuneCountInString").(*types.Func)
     runeDecode,_:=utf8.Scope().Lookup("DecodeRuneInString").(*types.Func)
     countByte,_:=bytealg.Scope().Lookup("CountString").(*types.Func)
@@ -66,9 +52,9 @@ func typedIRStringSplitNSourceBodies(pkg *types.Package,info *types.Info,public,
     // occurrence count; no extra package-state or callback is admitted.
     length,makeSlice:=types.Universe.Lookup("len"),types.Universe.Lookup("make")
     for _,row:=range []struct{decl *ast.FuncDecl;statements int;calls map[types.Object]int}{
-        {declarations[1],10,map[types.Object]int{explode:1,count:1,length:3,makeSlice:1,index:1}},
-        {declarations[2],6,map[types.Object]int{runeCount:1,runeDecode:1,makeSlice:1}},
-        {declarations[3],4,map[types.Object]int{length:3,runeCount:1,countByte:1,index:1}},
+        {declarations[0],10,map[types.Object]int{explode:1,count:1,length:3,makeSlice:1,index:1}},
+        {declarations[1],6,map[types.Object]int{runeCount:1,runeDecode:1,makeSlice:1}},
+        {declarations[2],4,map[types.Object]int{length:3,runeCount:1,countByte:1,index:1}},
     }{
         if len(row.decl.Body.List)!=row.statements{return false}
         seen:=map[types.Object]int{}
@@ -97,23 +83,30 @@ func typedIRStringSplitNSourceBodies(pkg *types.Package,info *types.Info,public,
     return true
 }
 
-func(s *typedIRStringIndexProvider) checkSplitNArguments(site *typedIRCheckedExternalFunctionSite)error{
+func(s *typedIRStringIndexProvider) checkSplitArguments(site *typedIRCheckedExternalFunctionSite)error{
     i:=site.instruction
-    want:=[]types.Type{types.Typ[types.String],types.Typ[types.String],types.Typ[types.Int]}
-    if !typedIRStringSplitNSignature(site.origin)||site.origin!=s.splitN||len(site.expression.Args)!=3||
-        len(i.Inputs)!=3||len(i.Results)>1||
+    want:=[]types.Type{types.Typ[types.String],types.Typ[types.String]}
+    operation:="Split"
+    canonical:=site.origin==s.split&&typedIRStringSplitSignature(site.origin)
+    if site.origin==s.splitN{
+        operation="SplitN"
+        canonical=typedIRStringSplitNSignature(site.origin)
+        want=append(want,types.Typ[types.Int])
+    }
+    if !canonical||len(site.expression.Args)!=len(want)||
+        len(i.Inputs)!=len(want)||len(i.Results)>1||
         !types.Identical(site.source.Info.TypeOf(site.expression),types.NewSlice(types.Typ[types.String])){
-        return irUnsupported(i.Span,"different canonical ordinary strings.SplitN slice")
+        return irUnsupported(i.Span,"different canonical ordinary strings."+operation+" slice")
     }
     frame:=typedIRStockScalarProducerFrame(s.program,site.caller,nil)
-    if frame==nil{return irUnsupported(i.Span,"missing checked strings.SplitN sampled producer census")}
+    if frame==nil{return irUnsupported(i.Span,"missing checked strings."+operation+" sampled producer census")}
     at:=typedIRFormatFloatPoint{block:site.block,row:site.index}
     budget,last:=256,-1
     for j,v:=range i.Inputs{
         expr:=site.expression.Args[j]
         _,sample,ok:=typedIRStockSampledScalarArgument(s.program,site.caller,frame,i,at,expr,v,want[j],false)
         if !ok||!typedIRStockSampledScalarDynamicArgument(s.program,s.bindings,site.caller,frame,at,sample,expr,v,want[j],0,&budget,&last){
-            return irUnsupported(i.Span,"different checked strings.SplitN sampled argument source/order")
+            return irUnsupported(i.Span,"different checked strings."+operation+" sampled argument source/order")
         }
     }
     return nil
@@ -170,22 +163,25 @@ const typedIRStringSplitNBody = `if __rg_n == 0i64 {
     __rg_out.view(None, Some((__rg_i+1) as i64), None)
 }`
 
-func typedIRStringSplitNInstruction(e irRustEmitter,i IRInstr)(string,bool,error){
-    if len(i.Inputs)!=3||len(i.Results)>1{return "",true,irUnsupported(i.Span,"different actual strings.SplitN arity")}
+func typedIRStringSplitInstruction(e irRustEmitter,i IRInstr,bounded bool)(string,bool,error){
+    operation,count,arity:="Split","-1i64",2
+    if bounded{operation,arity="SplitN",3}
+    if len(i.Inputs)!=arity||len(i.Results)>1{return "",true,irUnsupported(i.Span,"different actual strings."+operation+" arity")}
+    if bounded{count=e.value(i.Inputs[2])}
     for j,v:=range i.Inputs{
         t,err:=e.valueType(v);if err!=nil{return "",true,err}
         rust,err:=e.rustType(t);if err!=nil{return "",true,err}
         want:="Vec<u8>";if j==2{want="i64"}
-        if rust!=want{return "",true,irUnsupported(i.Span,"different actual strings.SplitN argument carrier")}
+        if rust!=want{return "",true,irUnsupported(i.Span,"different actual strings."+operation+" argument carrier")}
     }
     if len(i.Results)==1{
         t,err:=e.valueType(i.Results[0]);if err!=nil{return "",true,err}
         rust,err:=e.rustType(t);if err!=nil{return "",true,err}
-        if rust!="crate::go_memory::Slice<Vec<u8>>"{return "",true,irUnsupported(i.Span,"different actual strings.SplitN slice carrier")}
+        if rust!="crate::go_memory::Slice<Vec<u8>>"{return "",true,irUnsupported(i.Span,"different actual strings."+operation+" slice carrier")}
     }
     // All operand effects were already sampled by the ordinary SSA
     // producers. The pure expression uses each evaluated value once.
-    expr:=fmt.Sprintf("{ let __rg_input = &(%s); let __rg_sep = &(%s); let __rg_n = %s; %s }",e.value(i.Inputs[0]),e.value(i.Inputs[1]),e.value(i.Inputs[2]),strings.Replace(typedIRStringSplitNBody,"RAW_SCAN",typedIRStringIndexRawScan,1))
+    expr:=fmt.Sprintf("{ let __rg_input = &(%s); let __rg_sep = &(%s); let __rg_n = %s; %s }",e.value(i.Inputs[0]),e.value(i.Inputs[1]),count,strings.Replace(typedIRStringSplitNBody,"RAW_SCAN",typedIRStringIndexRawScan,1))
     if len(i.Results)==0{return "let _ = "+expr+";\n",true,nil}
     return e.value(i.Results[0])+" = "+expr+";\n",true,nil
 }

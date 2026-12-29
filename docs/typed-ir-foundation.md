@@ -463,6 +463,26 @@ and any later string value copies retain their existing costs. This module
 is emitted only for an active, checked `TrimSpace` call. Retained function
 values and caller-supplied trim predicates require independent authority.
 
+### Checked string splitting
+
+Ordinary Linux amd64 commands and original unit suites in one source package
+can call the canonical `strings.Split` directly. The compiler verifies the
+selected Go 1.26.3 strings closure, the wrapper's exact `genSplit` delegation,
+and the UTF-8 dependency. It binds the concrete `[]string` result and both
+sampled operands to the original call. The final source and IR census is
+rechecked before publication. The same unit graph can include direct
+`strings.SplitN` calls when it has an active checked `Split` site and both
+wrappers pass these checks.
+
+Splitting uses the existing checked byte and rune paths. Nonempty separators
+match exact bytes without overlap. An empty separator splits by Go-decoded
+rune, preserving each byte of malformed UTF-8. The result uses ordinary Go
+slice backing with exactly the resulting length and capacity, including a
+nonnil empty slice when both inputs are empty. The Rust string carrier copies
+each nonempty output field. Assignment of the slice still shares its backing.
+Function values, `strings.SplitAfter`, and alternate loaders require independent
+authority.
+
 ## Explicit local manually owned bodies (opt-in)
 
 For an ordinary local command, an explicit manifest can name selected

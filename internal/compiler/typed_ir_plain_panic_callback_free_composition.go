@@ -111,7 +111,7 @@ func typedIRPlainPanicCaseStringLeaf(p *IRProgram,q *typedIRInterfacePlanner,sou
     if !typedIRPlainPanicCallbackFreeComposition(p,q)||source==nil||imported==nil||imported.Path()!="strings"{return false}
     s:=q.stock.stringIndex
     if s==nil||s.program!=p||!s.sealed||s.source==nil||s.source.stock!=imported||
-        s.indexActive||s.cut!=nil||s.splitN!=nil||s.equalFold==nil&&s.toLower==nil||
+        s.indexActive||s.cut!=nil||s.split!=nil||s.splitN!=nil||s.equalFold==nil&&s.toLower==nil||
         !s.owns(source,imported)||s.revalidate()!=nil{return false}
     return len(s.sites)+len(s.references)>0
 }
