@@ -120,7 +120,7 @@ func TestExternalUnitPanicPublicationSource(t *testing.T) {
 	tests := &Package{Type: testType, Info: testInfo, Files: []*ast.File{testFile}, externalOwner: prod}
 	c := &Compiler{
 		root: dir, fs: fs,
-		stockArithmetic:          &stockArithmeticPlan{pkg: prod, packageSource: map[string][]byte{prodPath: []byte(prodSource)}},
+		stockArithmetic: &stockArithmeticPlan{pkg: prod, packageSource: map[string][]byte{prodPath: []byte(prodSource)}},
 		heapProfileName: heapMode, externalUnitCandidates: map[string][]byte{testPath: []byte(externalUnitPanicTestSource)},
 	}
 	c.planExternalUnitProofs(tests, c.externalUnitSizeofUses(tests))

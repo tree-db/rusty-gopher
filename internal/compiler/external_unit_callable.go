@@ -11,9 +11,9 @@ import (
 
 type externalUnitCallablePlan struct {
 	panicRoots map[*ast.FuncDecl]*externalUnitPanicPlan
-	formals   map[*types.Var]*ast.FuncLit
-	calls     map[*ast.CallExpr]*types.Var
-	arguments map[*ast.CallExpr]externalUnitCallableArgument
+	formals    map[*types.Var]*ast.FuncLit
+	calls      map[*ast.CallExpr]*types.Var
+	arguments  map[*ast.CallExpr]externalUnitCallableArgument
 }
 
 type externalUnitCallableHelper struct {
