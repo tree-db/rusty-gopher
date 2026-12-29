@@ -348,10 +348,11 @@ fn render_text(bytes:&[u8],spec:Spec)->Result<Vec<u8>,ScalarFormatFault>{
 }
 // Stock Go fmtComplex formats each component using the exact float
 // width and forces a sign on the imaginary part. No modifier or
-// aggregate/default/syntax complex formatter is admitted here.
+// aggregate or syntax complex formatter is admitted here. Bare %v
+// is exactly the existing shortest %g component representation.
 fn complex_floating(real:f64,imag:f64,size:u8,spec:Spec)->Result<Vec<u8>,ScalarFormatFault>{
     if spec.flags!=0||spec.width.is_some()||spec.precision.is_some()||
-        !matches!(spec.verb,b'f'|b'F'|b'e'|b'E'|b'g'|b'G'){return Err(ScalarFormatFault::Unsupported);}
+        !matches!(spec.verb,b'v'|b'f'|b'F'|b'e'|b'E'|b'g'|b'G'){return Err(ScalarFormatFault::Unsupported);}
     let re=floating(real,size,spec)?;
     let im=floating(imag,size,Spec{flags:PLUS,..spec})?;
     let mut out=Vec::with_capacity(re.len()+im.len()+3);
