@@ -58,6 +58,11 @@ func TestDonorIsExcluded(t *testing.T) { t.Fatal("donor tests are not selected")
 
 func runArchiveUnitHarness(t *testing.T, out string) string {
 	t.Helper()
+	return runArchiveUnitOwners(t, out, true)
+}
+
+func runArchiveUnitOwners(t *testing.T, out string, internal bool) string {
+	t.Helper()
 	work := t.TempDir()
 	receipt := filepath.Join(work, "original-go.json")
 	cmd := exec.Command("cargo", "test", "--locked", "--offline", "--test", "original_go")
@@ -91,8 +96,10 @@ func runArchiveUnitHarness(t *testing.T, out string) string {
 	encode := func(s string) string { return hex.EncodeToString([]byte(s)) }
 	name := encode("TestState")
 	want := map[[3]string]bool{
-		{encode("example.test/command"), encode("same_test.go"), name}:          true,
 		{encode("example.test/command_test"), encode("external_test.go"), name}: true,
+	}
+	if internal {
+		want[[3]string{encode("example.test/command"), encode("same_test.go"), name}] = true
 	}
 	for _, root := range result.Roots {
 		id := [3]string{root.Package, root.Source, root.Name}
@@ -179,6 +186,57 @@ func TestTypedIRArchiveUnitSelectedSources(t *testing.T) {
 	}
 	if err := p.checkSourceSnapshot(); err == nil || !strings.Contains(err.Error(), "changed") || len(p.Compiler.files) != 0 {
 		t.Fatalf("edited test sources entered publication: %v", err)
+	}
+}
+
+func TestTypedIRArchiveUnitOrdinaryLauncher(t *testing.T) {
+	archiveTestProfile(t)
+	v := archiveUnitVariation()
+	// No internal tests and no explicit import of the local package.
+	// The pinned driver still imports it for side effects in _testmain.
+	v.localMembers = []archiveTestMember{{"external_test.go", `package main_test
+import (
+	"example.test/middle"
+	"testing"
+)
+func TestState(t *testing.T) {
+	if middle.Value.N != 14 { t.Fatal("incorrect dependency state") }
+}
+`}}
+	app := archiveTestMakeFixture(t, v)
+	native, err := typedIRGoOutput(app, "test", "-p", "1", "-count=1", "-v", ".")
+	if err != nil {
+		t.Fatal(err)
+	}
+	startup, _, ok := strings.Cut(string(native), "=== RUN")
+	if !ok || strings.Count(startup, "local init 14\n") != 1 {
+		t.Fatalf("missing ordinary package side effect in Go: %q", native)
+	}
+	out := filepath.Join(t.TempDir(), "rust")
+	if code := runTypedIR(app, ".", out, "none", "", "unit"); code != 0 {
+		t.Fatalf("archive external-only emission failed: %d", code)
+	}
+	if rust := runArchiveUnitOwners(t, out, false); rust != startup {
+		t.Fatalf("different external-only startup:\nGo:\n%sRust:\n%s", startup, rust)
+	}
+}
+
+func TestTypedIRArchiveUnitStockSibling(t *testing.T) {
+	rows := map[string]typedIRSelectedListPackage{}
+	for _, id := range []string{"iter", "unsafe"} {
+		var row typedIRSelectedListPackage
+		row.Standard, row.Goroot = true, true
+		rows[id] = row
+	}
+	order := []string{"unsafe", "dep", "iter", "main"}
+	edges := map[string][]string{"unsafe": nil, "dep": nil, "iter": nil, "main": {"dep", "iter", "unsafe"}}
+	if !typedIRArchivedSourceSiblings(order, rows, edges) {
+		t.Fatal("a source chain alone cannot order an independent stock action")
+	}
+	order[1], order[2] = order[2], order[1]
+	edges["dep"] = []string{"iter"}
+	if typedIRArchivedSourceSiblings(order, rows, edges) {
+		t.Fatal("a fixed action chain should not need an exported task probe")
 	}
 }
 
