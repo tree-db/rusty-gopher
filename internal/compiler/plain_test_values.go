@@ -69,7 +69,12 @@ func (e Emitter) localTestRecords(g *ast.GenDecl) string {
 	var out strings.Builder
 	for _, raw := range g.Specs {
 		d := raw.(*ast.TypeSpec)
-		t, r := e.localTestRecord(e.p.Info.Defs[d.Name].Type())
+		checked := e.p.Info.Defs[d.Name].Type()
+		if d.Assign.IsValid() && e.unitCallableAlias(checked) != nil {
+			// The checked callable plan emits the canonical type at its uses.
+			continue
+		}
+		t, r := e.localTestRecord(checked)
 		_, direct := d.Type.(*ast.StructType)
 		if t == nil || !direct || d.Assign.IsValid() || d.TypeParams != nil {
 			e.reject(d, "local test types require a method-free flat scalar struct")
