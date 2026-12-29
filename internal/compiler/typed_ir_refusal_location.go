@@ -17,6 +17,165 @@ func (p *IRProgram) ownsRefusalSpan(fn *IRFunction, span IRSpan) bool {
 		span.Start >= 0 && span.Start < span.End && span.End <= len(file.Source)
 }
 
+// A nil entry represents a substituted slot that is not a bare type
+// parameter. Its invocation can be located, but no single type argument
+// is an exact witness for the entire slot.
+func (p *IRProgram) refusalDeclarationSlots(fn *IRFunction, blocked []bool, record func(IRSpan)) []*types.TypeParam {
+	if fn.Decl == nil || fn.Symbol == 0 || int(fn.Symbol) >= len(p.Symbols) ||
+		fn.Signature == 0 || !blocked[fn.Signature] {
+		return nil
+	}
+	owner := p.SourcePackage(fn.Package)
+	if owner == nil || owner.Info == nil || !p.ownsRefusalSpan(fn, p.SpanNode(fn.Decl)) {
+		return nil
+	}
+	info := owner.Info
+	origin, _ := info.Defs[fn.Decl.Name].(*types.Func)
+	if origin == nil || origin.Pkg() != owner.Type || origin != p.Symbols[fn.Symbol].Object {
+		return nil
+	}
+	raw, _ := origin.Type().(*types.Signature)
+	row := p.Types[fn.Signature]
+	concrete, _ := row.Go.(*types.Signature)
+	if raw == nil || concrete == nil || raw.Variadic() != concrete.Variadic() {
+		return nil
+	}
+	var substituted []*types.TypeParam
+	slots := func(fields *ast.FieldList, checked, selected *types.Tuple, ids []IRTypeID, variadic bool) {
+		if fields == nil || fields.NumFields() != checked.Len() || checked.Len() != selected.Len() || len(ids) != selected.Len() {
+			return
+		}
+		ordinal := 0
+		for _, field := range fields.List {
+			start := ordinal
+			ordinal += max(1, len(field.Names))
+			expr := field.Type
+			if ellipsis, ok := expr.(*ast.Ellipsis); ok {
+				if !variadic || start != len(ids)-1 {
+					continue
+				}
+				expr = ellipsis.Elt
+			}
+			tv := info.Types[expr]
+			for i := start; i < ordinal; i++ {
+				if !blocked[ids[i]] || !types.Identical(selected.At(i).Type(), p.Types[ids[i]].Go) {
+					continue
+				}
+				source, lowered := checked.At(i).Type(), selected.At(i).Type()
+				if variadic && i == len(ids)-1 {
+					if _, ok := field.Type.(*ast.Ellipsis); !ok {
+						continue
+					}
+					source = source.(*types.Slice).Elem()
+					lowered = lowered.(*types.Slice).Elem()
+				}
+				if !tv.IsType() || !types.Identical(tv.Type, source) {
+					continue
+				}
+				if types.Identical(source, lowered) {
+					if len(field.Names) == 0 {
+						record(p.Span(fn.File, field.Type))
+					}
+				} else if raw.TypeParams().Len() != 0 {
+					param, _ := types.Unalias(source).(*types.TypeParam)
+					substituted = append(substituted, param)
+				}
+			}
+		}
+	}
+	slots(fn.Decl.Type.Params, raw.Params(), concrete.Params(), row.Params, raw.Variadic())
+	slots(fn.Decl.Type.Results, raw.Results(), concrete.Results(), row.Results, false)
+	return substituted
+}
+
+// Only the selected, lowered invocation can locate a substituted slot.
+// Even two identical concrete signatures can have different origins or
+// explicit arguments, so the signature alone cannot locate either one.
+func (p *IRProgram) refusalInstanceUse(info *types.Info, call *ast.CallExpr, ir IRInstr, id *ast.Ident, args []ast.Expr, slots []*types.TypeParam) IRSpan {
+	target := p.Function(ir.Symbol)
+	if target == nil || target.Symbol != ir.Symbol || target.Instance == 0 || target.Instance != ir.Instance ||
+		target.Signature != ir.Type || p.Symbols[ir.Symbol].Type != ir.Type || ir.Callee != 0 ||
+		p.SpanNode(call) != ir.Span {
+		return IRSpan{}
+	}
+	origin, raw := refusalGenericOrigin(info.Uses[id])
+	if origin == nil || origin != p.Symbols[ir.Symbol].Object {
+		return IRSpan{}
+	}
+	inst, ok := info.Instances[id]
+	concrete := p.Types[ir.Type].Go
+	funType := info.TypeOf(call.Fun)
+	if !ok || inst.TypeArgs.Len() != raw.TypeParams().Len() ||
+		len(args) > inst.TypeArgs.Len() || inst.Type == nil || funType == nil ||
+		!types.Identical(inst.Type, concrete) || !types.Identical(funType, concrete) {
+		return IRSpan{}
+	}
+	typeArgs := typedIRCopyTypeArgs(inst.TypeArgs)
+	for i, arg := range typeArgs {
+		if arg == nil {
+			return IRSpan{}
+		}
+		if i < len(args) {
+			tv := info.Types[args[i]]
+			if !tv.IsType() || !types.Identical(tv.Type, arg) {
+				return IRSpan{}
+			}
+		}
+	}
+	checked, err := types.Instantiate(nil, raw, typeArgs, true)
+	if err != nil || !types.Identical(checked, concrete) {
+		return IRSpan{}
+	}
+	var explicit IRSpan
+	for _, slot := range slots {
+		if slot != nil && slot.Index() < len(args) && raw.TypeParams().At(slot.Index()) == slot {
+			span := p.Span(ir.Span.File, args[slot.Index()])
+			if typedIRCheckedSourceSpanContains(ir.Span, span) && p.earlierRefusalLocation(span, explicit) {
+				explicit = span
+			}
+		}
+	}
+	if explicit.File != 0 {
+		return explicit
+	}
+	return ir.Span
+}
+
+func refusalGenericOrigin(object types.Object) (*types.Func, *types.Signature) {
+	if fn, ok := object.(*types.Func); ok {
+		origin := fn.Origin()
+		if sig, ok := origin.Type().(*types.Signature); ok && sig.TypeParams().Len() != 0 {
+			return origin, sig
+		}
+	}
+	return nil, nil
+}
+
+func refusalInstanceSyntax(info *types.Info, fun ast.Expr) (*ast.Ident, []ast.Expr, bool) {
+	if info.Types[fun].IsType() {
+		return nil, nil, false
+	}
+	id := typedIRGenericIdent(fun)
+	var args []ast.Expr
+	switch e := ast.Unparen(fun).(type) {
+	case *ast.IndexExpr:
+		args = []ast.Expr{e.Index}
+	case *ast.IndexListExpr:
+		args = e.Indices
+	}
+	if origin, _ := refusalGenericOrigin(info.Uses[id]); origin != nil {
+		return id, args, true
+	}
+	if checked, ok := info.Instances[id]; ok {
+		if _, ok := checked.Type.(*types.Signature); ok {
+			return id, args, true
+		}
+	}
+	return id, args, len(args) != 0 && !slices.ContainsFunc(args, func(arg ast.Expr) bool {
+		return !info.Types[arg].IsType()
+	})
+}
+
 // The bytes admission check works on interned types, which have no
 // location. Find selected lowered uses of those same types (including
 // containing storage), then recover their original checked syntax.
@@ -52,8 +211,20 @@ func (q *typedIRBytesProvider) stockStorageUse() IRSpan {
 		}
 	}
 
+	var first IRSpan
+	record := func(span IRSpan) {
+		if p.earlierRefusalLocation(span, first) {
+			first = span
+		}
+	}
+	substituted := make(map[IRSymbolID][]*types.TypeParam)
+	for _, fn := range p.Functions {
+		if slots := p.refusalDeclarationSlots(fn, blocked, record); len(slots) != 0 {
+			substituted[fn.Symbol] = slots
+		}
+	}
 	uses := make(map[IRSpan][]types.Type)
-	calls := make(map[IRSpan][]types.Type)
+	calls := make(map[IRSpan][]IRInstr)
 	for _, fn := range p.Functions {
 		observe := func(span IRSpan, id IRTypeID) {
 			if blocked[id] && p.ownsRefusalSpan(fn, span) {
@@ -81,7 +252,7 @@ func (q *typedIRBytesProvider) stockStorageUse() IRSpan {
 					continue
 				}
 				sig := p.Types[call.Type]
-				if !slices.ContainsFunc(sig.Results, func(id IRTypeID) bool { return blocked[id] }) ||
+				if (len(substituted[call.Symbol]) == 0 && !slices.ContainsFunc(sig.Results, func(id IRTypeID) bool { return blocked[id] })) ||
 					(len(call.Results) != 0 && len(call.Results) != len(sig.Results)) {
 					continue
 				}
@@ -90,7 +261,7 @@ func (q *typedIRBytesProvider) stockStorageUse() IRSpan {
 						continue instructions
 					}
 				}
-				calls[call.Span] = append(calls[call.Span], sig.Go)
+				calls[call.Span] = append(calls[call.Span], call)
 			}
 		}
 	}
@@ -116,48 +287,12 @@ func (q *typedIRBytesProvider) stockStorageUse() IRSpan {
 			}
 		}
 	}
-	// Unnamed parameters and results have no identifier in Info.Defs.
-	// Join the selected declaration to its signature, by ordinal. A dead
-	// function with an identical signature is not a source witness.
-	var first IRSpan
-	for _, fn := range p.Functions {
-		if fn.Decl == nil || fn.File == 0 || fn.Signature == 0 || !blocked[fn.Signature] {
-			continue
-		}
-		sig, ok := p.Types[fn.Signature].Go.(*types.Signature)
-		if !ok {
-			continue
-		}
-		unnamed := func(fields *ast.FieldList, tuple *types.Tuple, ids []IRTypeID) {
-			if fields == nil || fields.NumFields() != tuple.Len() || len(ids) != tuple.Len() {
-				return
-			}
-			i := 0
-			for _, field := range fields.List {
-				if len(field.Names) == 0 && blocked[ids[i]] && types.Identical(tuple.At(i).Type(), p.Types[ids[i]].Go) {
-					span := p.Span(fn.File, field.Type)
-					if p.earlierRefusalLocation(span, first) {
-						first = span
-					}
-				}
-				i += max(1, len(field.Names))
-			}
-		}
-		typ := p.Types[fn.Signature]
-		unnamed(fn.Decl.Type.Params, sig.Params(), typ.Params)
-		unnamed(fn.Decl.Type.Results, sig.Results(), typ.Results)
-	}
 	for _, file := range p.Files[1:] {
 		owner := p.SourcePackage(file.Package)
 		if file.AST == nil || file.Source == nil || owner == nil || owner.Info == nil {
 			continue
 		}
 		info := owner.Info
-		record := func(span IRSpan) {
-			if p.earlierRefusalLocation(span, first) {
-				first = span
-			}
-		}
 		declaredType := func(names []*ast.Ident, expr ast.Expr, typeDefinition bool) {
 			if expr == nil {
 				return
@@ -194,11 +329,26 @@ func (q *typedIRBytesProvider) stockStorageUse() IRSpan {
 					break
 				}
 				span := p.Span(file.ID, node)
-				if call, ok := node.(*ast.CallExpr); ok && slices.ContainsFunc(calls[span], func(sig types.Type) bool {
-					got := info.TypeOf(call.Fun)
-					return got != nil && types.Identical(got.Underlying(), sig)
-				}) {
-					record(span)
+				if call, ok := node.(*ast.CallExpr); ok {
+					loweredCalls := calls[span]
+					if len(loweredCalls) == 0 && len(uses[span]) == 0 {
+						break
+					}
+					id, args, generic := refusalInstanceSyntax(info, call.Fun)
+					if generic || slices.ContainsFunc(loweredCalls, func(lowered IRInstr) bool {
+						origin, _ := refusalGenericOrigin(q.symbol(lowered.Symbol))
+						return origin != nil
+					}) {
+						for _, lowered := range loweredCalls {
+							record(p.refusalInstanceUse(info, call, lowered, id, args, substituted[lowered.Symbol]))
+						}
+						break
+					}
+					if got := info.TypeOf(call.Fun); got != nil && slices.ContainsFunc(loweredCalls, func(lowered IRInstr) bool {
+						return types.Identical(got.Underlying(), p.Types[lowered.Type].Go)
+					}) {
+						record(span)
+					}
 				}
 				if got := info.TypeOf(node); got != nil && slices.ContainsFunc(uses[span], func(want types.Type) bool {
 					return types.Identical(got, want)

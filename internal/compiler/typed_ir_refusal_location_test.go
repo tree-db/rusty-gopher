@@ -4,6 +4,8 @@ import (
 	"bytes"
 	"encoding/json"
 	"fmt"
+	"go/ast"
+	"go/types"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -193,6 +195,116 @@ func main(){observe()}
 		Code: "typed-ir-unsupported", Path: "binding.go", Line: 4, Column: 14,
 		Detail: typedIRRefusalLocationBytes,
 	})
+}
+
+func TestTypedIRRefusalLocationGenericStorage(t *testing.T) {
+	for _, tc := range []struct {
+		name, declaration, body string
+		line, column            int
+	}{
+		{"parameter", "func consume[T any](T) {}", "consume[*bytes.Reader](nil)", 5, 21},
+		{"empty variadic", "func consume[T any](...T) {}", "consume[*bytes.Reader]()", 5, 21},
+		{"discarded result", "func produce[T any]() T { var value T; return value }", "_ = produce[*bytes.Reader]()", 5, 25},
+		{"inferred", "func consume[T any](T) {}", "consume((*bytes.Reader)(nil))", 5, 13},
+		{"explicit decoy ordinal", "func consume[A, B any](B) {}", "consume[int, *bytes.Reader](nil)", 5, 26},
+		{"repeated concrete argument", "func consume[A, B any](B) {}", "consume[*bytes.Reader, *bytes.Reader](nil)", 5, 36},
+		{"partial explicit inference", "func consume[A, B any](B) {}", "consume[*bytes.Reader]((*bytes.Reader)(nil))", 5, 13},
+		{"composite slot", "func consume[T any](*T) {}", "consume[bytes.Reader](nil)", 5, 13},
+		{"concrete declaration", "func consume[T any](*bytes.Reader) {}", "consume[int](nil)", 4, 21},
+		{"ordinary variadic", "func consume(...bytes.Reader) {}", "consume()", 4, 14},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			checkTypedIRRefusalLocation(t, []refusalLocationFile{
+				{"go.mod", "module example.test/generic\n\ngo 1.23\n"},
+				{"ahead.go", "package main\nimport \"bytes\"\nfunc decoy[T any](T) {}\nfunc unused() { decoy[*bytes.Reader](nil) }\n"},
+				{"binding.go", "package main\nimport \"bytes\"\n\n" + tc.declaration + "\nfunc main(){" + tc.body + "}\n"},
+			}, "omit", Reject{
+				Code: "typed-ir-unsupported", Path: "binding.go", Line: tc.line, Column: tc.column,
+				Detail: typedIRRefusalLocationBytes,
+			})
+		})
+	}
+}
+
+func TestTypedIRRefusalLocationGenericEvidence(t *testing.T) {
+	typedIRErrorsJoinRequireOrdinaryProfile(t, false)
+	p := readableStraightActualSource(t, `package main
+import "bytes"
+func produce[T any]() T { var value T; return value }
+func decoy[T any]() T { var value T; return value }
+func unused() { decoy[int]() }
+func main() { produce[*bytes.Reader]() }
+`)
+	bindings, err := prepareTypedIRReachableFunctions(p)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := lowerTypedIRInstances(p, bindings); err != nil {
+		t.Fatal(err)
+	}
+	main := readableStraightActualFunction(t, p, "main")
+	owner := p.SourcePackage(main.Package)
+	info := owner.Info
+	source := main.Decl.Body.List[0].(*ast.ExprStmt).X.(*ast.CallExpr)
+	index := source.Fun.(*ast.IndexExpr)
+	id := index.X.(*ast.Ident)
+	var instruction *IRInstr
+	for _, block := range main.Blocks {
+		for i := range block.Instrs {
+			if block.Instrs[i].Op == IRCall && block.Instrs[i].Span == p.SpanNode(source) {
+				instruction = &block.Instrs[i]
+			}
+		}
+	}
+	if instruction == nil || instruction.Instance == 0 || len(instruction.Results) != 0 {
+		t.Fatal("missing actual discarded generic call")
+	}
+	stock := owner.Type.Imports()[0]
+	if stock.Path() != "bytes" {
+		t.Fatal("missing canonical stock package")
+	}
+	q := &typedIRBytesProvider{program: p, stock: stock}
+	if got, want := q.stockStorageUse(), p.SpanNode(index.Index); got != want {
+		t.Fatalf("original location = %+v, want %+v", got, want)
+	}
+	original := *instruction
+	checked := info.Instances[id]
+	origin := info.Uses[id]
+	var differentArgs *types.TypeList
+	for key, instance := range info.Instances {
+		if key.Name == "decoy" {
+			differentArgs = instance.TypeArgs
+		}
+	}
+	if differentArgs == nil {
+		t.Fatal("missing independent checked argument list")
+	}
+	for _, tc := range []struct {
+		name   string
+		change func()
+	}{
+		{"different lowered instance", func() { instruction.Instance = main.Instance }},
+		{"foreign source span", func() { instruction.Span.File++ }},
+		{"different physical offset", func() { instruction.Span.Start++ }},
+		{"same signature different origin", func() { info.Uses[id] = owner.Type.Scope().Lookup("decoy") }},
+		{"missing instance", func() { delete(info.Instances, id) }},
+		{"different checked instance signature", func() {
+			info.Instances[id] = types.Instance{TypeArgs: checked.TypeArgs, Type: p.Types[main.Signature].Go}
+		}},
+		{"checked type argument differs", func() { info.Instances[id] = types.Instance{TypeArgs: differentArgs, Type: checked.Type} }},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Cleanup(func() {
+				*instruction = original
+				info.Instances[id] = checked
+				info.Uses[id] = origin
+			})
+			tc.change()
+			if got := q.stockStorageUse(); got != (IRSpan{}) {
+				t.Fatalf("inconsistent evidence acquired location %+v", got)
+			}
+		})
+	}
 }
 
 func TestTypedIRRefusalLocationTupleOrdinal(t *testing.T) {
