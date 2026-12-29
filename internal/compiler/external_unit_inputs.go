@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"go/ast"
 	"go/types"
+	"maps"
 	"path/filepath"
 	"sort"
 	"strings"
@@ -20,6 +21,7 @@ func (c *Compiler) captureExternalUnitInputs(owner *Package) {
 		return
 	}
 	c.externalUnitCandidates = make(map[string][]byte, len(owner.XTestGoFiles))
+	c.externalUnitSelection = newExternalUnitSelection(c.root, owner.GoPackage)
 	for _, name := range owner.XTestGoFiles {
 		// The external loader owns the diagnostic for invalid file lists.
 		if filepath.Base(name) != name || strings.ContainsAny(name, "/\\") || !strings.HasSuffix(name, "_test.go") {
@@ -28,6 +30,7 @@ func (c *Compiler) captureExternalUnitInputs(owner *Package) {
 		path := filepath.Join(owner.Dir, name)
 		raw, err := readParsedOriginalSource(c.root, path)
 		if err != nil {
+			c.externalUnitSelection.fallback[path] = true
 			continue
 		}
 		c.externalUnitCandidates[path] = raw
@@ -59,15 +62,7 @@ func (c *Compiler) checkExternalUnitInputs() error {
 			return fmt.Errorf("external unit input changed after capture: %s", filepath.ToSlash(rel))
 		}
 	}
-	if sdk := c.externalUnitSDK; sdk != nil {
-		if !matchesRebuiltStockFile(sdk.exportFile, sdk.exportDigest) {
-			return fmt.Errorf("rebuilt test source changed after capture: %s", filepath.Base(sdk.exportFile))
-		}
-		if digest, ok := fmtStockInputsDigest(c.root, sdk.ordinary); !ok || digest != sdk.digest {
-			return fmt.Errorf("rebuilt test source changed after capture: runtime/testing dependency closure")
-		}
-	}
-	return nil
+	return c.recheckExternalUnitSelection()
 }
 
 // Recovery replaces a checked defer, including constant comparisons and
@@ -151,6 +146,21 @@ func (c *Compiler) externalUnitBodySources(p *Package, uses map[*ast.Ident]types
 				seen[decl] = true
 				work = append(work, decl)
 			}
+			// The variable declaration supplies only the zero value.
+			// Include the initializer proved for this exact variable,
+			// and follow its own checked uses, including seed constants.
+			if v, ok := obj.(*types.Var); ok {
+				if fn, folded := p.externalUnitInitializer(v); folded {
+					if fn == nil || !p.externalInitDecls[fn] {
+						valid = false
+						return false
+					}
+					if !seen[fn] {
+						seen[fn] = true
+						work = append(work, fn)
+					}
+				}
+			}
 			return true
 		})
 		if !valid {
@@ -160,14 +170,21 @@ func (c *Compiler) externalUnitBodySources(p *Package, uses map[*ast.Ident]types
 	return true
 }
 
+func (p *Package) externalUnitInitializer(v *types.Var) (*ast.FuncDecl, bool) {
+	if table := p.externalTables[v]; table != nil {
+		return table.decl, true
+	}
+	plan, ok := p.externalStringInits[v]
+	return plan.decl, ok
+}
+
 func (c *Compiler) retainExternalUnitInputs(inputs map[string][]byte) {
 	if c.externalUnitInputs == nil {
 		c.externalUnitInputs = map[string][]byte{}
 	}
-	for path, raw := range inputs {
-		c.externalUnitInputs[path] = raw
-	}
-	for path, raw := range c.stockArithmetic.packageSource {
-		c.externalUnitInputs[path] = raw
-	}
+	maps.Copy(c.externalUnitInputs, inputs)
+	maps.Copy(c.externalUnitInputs, c.stockArithmetic.packageSource)
+	// External-only suites can use the same arithmetic panic semantics
+	// without a rebuilt runtime/testing SDK receipt.
+	maps.Copy(c.externalUnitInputs, c.stockArithmetic.runtimeSource)
 }

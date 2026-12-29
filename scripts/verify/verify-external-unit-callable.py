@@ -319,6 +319,53 @@ type Operation = func(Word, Word, Word) (Word, Word)
         other.unlink()
         spare.unlink()
 
+        # The variable declarations alone do not explain the values folded
+        # into callback arguments. Each initializer uses a separate source.
+        ordinary = 'verify("ordinary borrow", Sub, 0, 1, 0, max, 1)'
+        test.write_text(replace(original, ordinary, ordinary.replace("Sub, 0,", "Sub, table[0].word,")))
+        other.write_text("""package bits_test
+type row = struct{ word uint }
+var table [2]row
+func init() {
+    table[0] = row{tableSeed}
+    for i:=1;i<len(table);i++ { table[i].word = uint(i) }
+}
+""")
+
+        def folded(name, seed):
+            spare.write_text(seed)
+            runs_native(go, native_env)
+            translate(args.compiler, private / "src", work / name, native_env)
+            runs_rust(work / name, rust_env)
+            spare.write_text(seed + "//" + "x" * (1 << 20))
+            runs_native(go, native_env)
+            translate(args.compiler, private / "src", work / (name + "-missing"), native_env, PILOT_RED)
+
+        folded("table", "package bits_test\nconst tableSeed uint = 0\n")
+        # The rebuilt variant does not admit this strings import. Exercise
+        # the external-only variant in the private SDK.
+        export = pkg / "export_test.go"
+        export.rename(work / export.name)
+        test.write_text(replace(original, '"ordinary borrow"', "repeated"))
+        other.write_text("""package bits_test
+import s "strings"
+var many string
+var repeated string
+func init() {
+    const special = repeatText
+    var b s.Builder
+    for i := 0; b.Len() < 8; i++ {
+        if i%3 == 0 { b.WriteString(special) } else { b.WriteString("abc") }
+    }
+    many = b.String()
+    repeated = s.Repeat(special,8/len(special))
+}
+""")
+        folded("strings", 'package bits_test\nconst repeatText = "s"\n')
+        (work / export.name).rename(export)
+        other.unlink()
+        spare.unlink()
+
         test.write_text(replace(original, CALL, CALL[:-2] + "0)"))
         failure = ("TestWordCallable", BAD_EXPECTATION)
         runs_native(go, native_env, failure=failure)

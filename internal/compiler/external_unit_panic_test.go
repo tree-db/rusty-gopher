@@ -103,12 +103,20 @@ func TestExternalUnitPanicProof(t *testing.T) {
 	}
 }
 
-func TestExternalUnitPanicPublicationSource(t *testing.T) {
+func plannedExternalUnitPanic(t *testing.T) (*Compiler, map[string]string) {
+	t.Helper()
 	dir := t.TempDir()
 	testPath := filepath.Join(dir, "pilot_test.go")
 	prodPath := filepath.Join(dir, "pilot.go")
 	const prodSource = "package pilot\nfunc Other(x, y, c uint64) (uint64, uint64) { return x + y + c, 0 }\n"
-	for path, src := range map[string]string{testPath: externalUnitPanicTestSource, prodPath: prodSource} {
+	inputs := map[string]string{testPath: externalUnitPanicTestSource, prodPath: prodSource}
+	runtime := map[string][]byte{}
+	for _, name := range []string{"error.go", "panic.go"} {
+		path := filepath.Join(dir, name)
+		inputs[path] = "package runtime\n// " + name + "\n"
+		runtime[path] = []byte(inputs[path])
+	}
+	for path, src := range inputs {
 		if err := os.WriteFile(path, []byte(src), 0o600); err != nil {
 			t.Fatal(err)
 		}
@@ -120,27 +128,30 @@ func TestExternalUnitPanicPublicationSource(t *testing.T) {
 	tests := &Package{Type: testType, Info: testInfo, Files: []*ast.File{testFile}, externalOwner: prod}
 	c := &Compiler{
 		root: dir, fs: fs,
-		stockArithmetic: &stockArithmeticPlan{pkg: prod, packageSource: map[string][]byte{prodPath: []byte(prodSource)}},
+		stockArithmetic: &stockArithmeticPlan{pkg: prod, packageSource: map[string][]byte{prodPath: []byte(prodSource)}, runtimeSource: runtime},
 		heapProfileName: heapMode, externalUnitCandidates: map[string][]byte{testPath: []byte(externalUnitPanicTestSource)},
 	}
 	c.planExternalUnitProofs(tests, c.externalUnitSizeofUses(tests))
 	plan := tests.externalUnitCallables
-	if plan == nil || len(plan.panicRoots) != 1 || len(plan.formals) != 0 {
+	if plan == nil || len(plan.panicRoots) != 1 || len(plan.formals) != 0 || c.externalUnitSDK != nil {
 		t.Fatal("the unit panic proof did not register its own publication sources")
 	}
-	for path, original := range map[string]string{testPath: externalUnitPanicTestSource, prodPath: prodSource} {
-		if err := os.WriteFile(path, []byte(original+"\n"), 0o600); err != nil {
-			t.Fatal(err)
-		}
-		out := filepath.Join(dir, "generated")
-		if err := c.publish(out, "none"); err == nil || !strings.Contains(err.Error(), filepath.Base(path)) {
-			t.Fatalf("stale checked panic source %s was not diagnosed: %v", path, err)
-		}
-		if _, err := os.Stat(out); !os.IsNotExist(err) {
-			t.Fatalf("output from stale source %s: %v", path, err)
-		}
-		if err := os.WriteFile(path, []byte(original), 0o600); err != nil {
-			t.Fatal(err)
+	return c, inputs
+}
+
+func TestExternalUnitPanicPublicationSource(t *testing.T) {
+	for _, name := range []string{"pilot_test.go", "pilot.go", "error.go", "panic.go"} {
+		for _, phase := range []string{"before-stage", "before-rename", "unchanged"} {
+			t.Run(name+"/"+phase, func(t *testing.T) {
+				c, inputs := plannedExternalUnitPanic(t)
+				path := filepath.Join(c.root, name)
+				if _, ok := c.stockArithmetic.runtimeSource[path]; ok {
+					if _, parsed := c.arithmeticParserSource(path); parsed {
+						t.Fatal("runtime evidence leaked into translated source inputs")
+					}
+				}
+				checkExternalUnitProofPublication(t, c, path, inputs[path]+"\n", phase)
+			})
 		}
 	}
 }

@@ -29,6 +29,7 @@ var stockArithmeticSources = map[string]string{
 
 type stockArithmeticPlan struct {
 	packageSource map[string][]byte
+	runtimeSource map[string][]byte
 	pkg           *Package
 	aliasFile     *ast.File
 	aliases       map[*types.Var]string
@@ -50,7 +51,8 @@ func (s *stockSelection) arithmetic() *stockArithmeticPlan {
 		fail("stock-arithmetic", "requires pinned Go 1.26.3 linux/amd64 v1 with empty GOFLAGS and GOEXPERIMENT")
 	}
 	p := &stockArithmeticPlan{
-		packageSource: map[string][]byte{}, aliases: map[*types.Var]string{}, declarations: map[*ast.ValueSpec]bool{},
+		packageSource: map[string][]byte{}, runtimeSource: map[string][]byte{},
+		aliases: map[*types.Var]string{}, declarations: map[*ast.ValueSpec]bool{},
 	}
 	for _, rel := range []string{"math/bits/bits.go", "math/bits/bits_errors.go", "math/bits/bits_tables.go", "runtime/error.go", "runtime/panic.go"} {
 		path := filepath.Join(s.root, filepath.FromSlash(rel))
@@ -65,6 +67,10 @@ func (s *stockSelection) arithmetic() *stockArithmeticPlan {
 		}
 		if filepath.Dir(path) == filepath.Join(s.root, "math", "bits") {
 			p.packageSource[path] = data
+		} else {
+			// Runtime establishes the panic values and error type. These
+			// files are evidence, never math/bits parser or manifest inputs.
+			p.runtimeSource[path] = data
 		}
 	}
 	return p

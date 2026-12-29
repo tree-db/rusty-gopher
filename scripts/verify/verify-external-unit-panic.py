@@ -211,11 +211,55 @@ def main():
         if args.baseline_only:
             return
         rust_env = rust_environment(work, env)
+        external_only_inputs(args.compiler, private, work, go, native_env, rust_env)
         qualify(args.compiler, private, work, fixture, go, native_env, rust_env)
         fixture.unlink()
         assert hashes(pkg) == retained
         replay_original(args.compiler, sdk / "src", work / "stock-full", go, env, rust_env)
     assert hashes(baseline_stock) == input_hashes
+
+
+def external_only_inputs(compiler, private, work, go, native_env, rust_env):
+    # No internal test files means no rebuilt runtime/testing SDK receipt.
+    src = private / "src"
+    export = src / OWNER / "export_test.go"
+    export.rename(work / export.name)
+    compare_native(go, native_env)
+    translate(compiler, src, work / "external", native_env)
+    compare_rust(work / "external", rust_env)
+    tools = work / "edit-tools"
+    tools.mkdir()
+    for name in ("cargo", "rustfmt"):
+        tool = tools / name
+        tool.write_text("""#!/bin/sh
+set -eu
+case "$1" in
+  fmt) test -f "$4"; printf '\\n' >> "$CHANGED" ;;
+  --version) echo test-tool ;;
+  *) exit 1 ;;
+esac
+""")
+        tool.chmod(0o755)
+    for name in ("error.go", "panic.go"):
+        path = src / "runtime" / name
+        assert path.resolve(strict=True) == path
+        saved = path.read_bytes()
+        mode = path.stat().st_mode
+        path.chmod(mode | 0o200)
+        dest = work / ("stale-" + name)
+        edit = dict(native_env, CHANGED=str(path), PATH=str(tools) + os.pathsep + native_env["PATH"])
+        result = run([compiler, "translate", "--source", src, "--stock-stdlib", "--package", "./math/bits",
+                      "--tests", "unit-examples", "--append-profile", PROFILE,
+                      "--postprocess", "fmt", "--out", dest], edit, status=2)
+        # Formatting may invoke the tool more than once. Every invocation
+        # appends exactly one newline to the private copy.
+        changed = path.read_bytes()
+        assert changed.startswith(saved) and re.fullmatch(b"\n+", changed[len(saved):]), result
+        assert result.stderr == f"external unit input changed after capture: runtime/{name}\n", result
+        assert not result.stdout and not os.path.lexists(dest) and not list(work.glob(".go2rust-stage-*"))
+        path.write_bytes(saved)
+        path.chmod(mode)
+    (work / export.name).rename(export)
 
 
 def capture_controls():
