@@ -1756,11 +1756,13 @@ func(l *irASTLower) compositeFieldIndex(literal *ast.CompositeLit,key *ast.Ident
     }
     original:=l.p.Info.TypeOf(literal)
     if original==nil{l.bad(key,"struct literal has no checked source type")}
-    if _,parameter:=types.Unalias(original).(*types.TypeParam);parameter{
-        if index,ok:=l.constraintCompositeFieldIndex(literal,key,field,actual);ok{return index}
+    if pointer,ok:=types.Unalias(original).Underlying().(*types.Pointer);ok{original=pointer.Elem()}
+    if parameter,ok:=types.Unalias(original).(*types.TypeParam);ok{
+        if l.binding!=nil{
+            if index,proved:=typedIRConstraintCompositeFieldIndex(l.binding.Graph,l.fn.Instance,parameter,key,field,actual);proved{return index}
+        }
         l.bad(key,"struct literal lost its checked type-parameter structural field layout")
     }
-    if pointer,ok:=original.Underlying().(*types.Pointer);ok{original=pointer.Elem()}
     template,_:=original.Underlying().(*types.Struct)
     if template==nil||template.NumFields()!=actual.NumFields(){l.bad(key,"struct literal lost its original field layout")}
     for i:=0;i<template.NumFields();i++{

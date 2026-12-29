@@ -6,14 +6,13 @@ import (
 )
 
 // Bounded type-parameter keyed literal source proof.
-// Invoke only from compositeFieldIndex after normal concrete-origin
-// matching fails and the original checked literal type is a TypeParam.
+// Both the ordinary lowerer and region source revalidation invoke it
+// after normal concrete-origin matching fails and the original checked
+// literal (after pointer normalization) has a TypeParam.
 // No runtime adapter or new aggregate emitter.
-func(l *irASTLower) constraintCompositeFieldIndex(literal *ast.CompositeLit,key *ast.Ident,field *types.Var,actual *types.Struct)(int,bool){
-    original:=l.p.Info.TypeOf(literal)
-    if original==nil{return -1,false}
-    parameter,ok:=types.Unalias(original).(*types.TypeParam)
-    if !ok||field==nil||!field.IsField()||field.Name()!=key.Name{return -1,false}
+func typedIRConstraintCompositeFieldIndex(graph *typedIRInstanceGraph,instance IRInstanceID,parameter *types.TypeParam,key *ast.Ident,field *types.Var,actual *types.Struct)(int,bool){
+    if graph==nil||instance==0||parameter==nil||key==nil||field==nil||!field.IsField()||field.Name()!=key.Name||actual==nil{return -1,false}
+    instantiate:=func(t types.Type)types.Type{v,err:=graph.ActualType(instance,t);if err!=nil{return nil};return v}
     checked:=parameter.Constraint()
     iface,ok:=types.Unalias(checked).Underlying().(*types.Interface)
     if !ok{return -1,false}
@@ -23,6 +22,7 @@ func(l *irASTLower) constraintCompositeFieldIndex(literal *ast.CompositeLit,key 
     // it is not a wholesale reimplementation of private commonUnder.
     var template *types.Struct
     active:=map[types.Type]bool{}
+    visited:=map[types.Type]bool{}
     budget:=128
     var visit func(types.Type,int)bool
     visit=func(input types.Type,depth int)bool{
@@ -30,12 +30,14 @@ func(l *irASTLower) constraintCompositeFieldIndex(literal *ast.CompositeLit,key 
         budget--
         t:=types.Unalias(input)
         if active[t]{return false}
+        if visited[t]{return true}
         active[t]=true
         defer delete(active,t)
         if embedded,ok:=t.Underlying().(*types.Interface);ok{
             for j:=0;j<embedded.NumEmbeddeds();j++{
                 if !visit(embedded.EmbeddedType(j),depth+1){return false}
             }
+            visited[t]=true
             return true
         }
         if union,ok:=t.(*types.Union);ok{
@@ -43,29 +45,31 @@ func(l *irASTLower) constraintCompositeFieldIndex(literal *ast.CompositeLit,key 
             record,ok:=types.Unalias(union.Term(0).Type()).Underlying().(*types.Struct)
             if !ok||template!=nil{return false}
             template=record
+            visited[t]=true
             return true
         }
         return false
     }
     if !visit(iface,0)||template==nil||template.NumFields()!=actual.NumFields(){return -1,false}
-    concrete:=l.actual(parameter,literal)
+    concrete:=instantiate(parameter)
     if concrete==nil{return -1,false}
     concreteStruct,ok:=types.Unalias(concrete).Underlying().(*types.Struct)
     if !ok||!types.Identical(concreteStruct,actual){return -1,false}
-    instantiatedConstraint:=l.actual(checked,literal)
+    instantiatedConstraint:=instantiate(checked)
     if instantiatedConstraint==nil{return -1,false}
     concreteConstraint,ok:=types.Unalias(instantiatedConstraint).Underlying().(*types.Interface)
     if !ok||!types.Satisfies(concrete,concreteConstraint.Complete()){return -1,false}
-    instantiatedTemplate:=l.actual(template,key)
+    instantiatedTemplate:=instantiate(template)
     if instantiatedTemplate==nil||!types.Identical(instantiatedTemplate,actual){return -1,false}
     index:=-1
     for j:=0;j<template.NumFields();j++{
         source:=template.Field(j)
         if source!=field&&source.Origin()!=field.Origin(){continue}
         selected:=actual.Field(j)
-        if index>=0||types.Id(source.Pkg(),source.Name())!=types.Id(selected.Pkg(),selected.Name())||
+        actualFieldType:=instantiate(source.Type())
+        if index>=0||actualFieldType==nil||types.Id(source.Pkg(),source.Name())!=types.Id(selected.Pkg(),selected.Name())||
             source.Embedded()!=selected.Embedded()||template.Tag(j)!=actual.Tag(j)||
-            !types.Identical(l.actual(source.Type(),key),selected.Type()){return -1,false}
+            !types.Identical(actualFieldType,selected.Type()){return -1,false}
         index=j
     }
     return index,index>=0
