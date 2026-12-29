@@ -61,7 +61,7 @@ type Package struct {
 type Compiler struct {
 	selectedLibrary *Package
 	libraryExports  map[string]*token.File
-	librarySpecializations map[types.Object][]string
+	libraryBindings map[types.Object][]string
 
 	markerSource *markerModuleSource
 	markerExample *markerMapExample
@@ -1388,7 +1388,7 @@ func Run() (exit int) {
 	}
 	if len(crateNames) != 0 {
 		c.libraryExports = make(map[string]*token.File)
-		c.librarySpecializations = make(map[types.Object][]string)
+		c.libraryBindings = make(map[types.Object][]string)
 	}
 	c.emit()
 	c.checkWrappedErrorGraph()
@@ -7815,7 +7815,7 @@ func (c *Compiler) emit() {
 								source, export := e.mutableFunctionRust(d, gd.mutable, types.Typ[kind])
 								body.WriteString(source)
 								names = append(names, export)
-								c.recordLibrarySpecialization(p, test, d.Name, export)
+								c.recordLibraryBinding(p, test, d.Name, export)
 								specLedger = append(specLedger, &genericSpec{Package: p.ImportPath, Function: d.Name.Name, TypeArgs: []string{types.Typ[kind].Name()}, Symbol: export})
 							}
 							continue
@@ -7857,6 +7857,7 @@ func (c *Compiler) emit() {
 						if recv := e.p.Info.Defs[d.Name].Type().(*types.Signature).Recv(); recv != nil {
 							if v := e.flatReceiver(recv.Type()); v != nil {
 								symbol = flatMethodName(v, d.Name.Name)
+								c.recordLibraryBinding(p, test, d.Name, symbol)
 							}
 						}
 						if c.rustLayout != nil && !d.Name.IsExported() && !(p.Name == "main" && d.Name.Name == "main") {
@@ -8024,7 +8025,7 @@ func (c *Compiler) emit() {
 									decl, spec := e.mutableRecordRust(m, types.Typ[kind])
 									body.WriteString(decl)
 									names = append(names, spec.Symbol)
-									c.recordLibrarySpecialization(p, test, a.Name, spec.Symbol)
+									c.recordLibraryBinding(p, test, a.Name, spec.Symbol)
 									recordLedger = append(recordLedger, spec)
 								}
 								continue

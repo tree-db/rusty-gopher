@@ -46,6 +46,28 @@ func TestLibraryCargoFacadeSpecializations(t *testing.T) {
 	}
 }
 
+func TestLibraryCargoFacadeFlatMethods(t *testing.T) {
+	original := os.Args
+	t.Cleanup(func() { os.Args = original })
+	source := filepath.Join("..", "..", "upstream", "leveldb-bloom")
+	out := filepath.Join(t.TempDir(), "lib")
+	os.Args = []string{"go2rust", "translate", "--source", source, "--out", out,
+		"--postprocess", "none", "--package", "./bloom", "--tests", "omit", "--crate-name", "auto"}
+	if Run() != 0 {
+		t.Fatal("bloom translation failed")
+	}
+	data, err := os.ReadFile(filepath.Join(out, "src", "lib.rs"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, facade, ok := strings.Cut(string(data), "pub mod go_package")
+	for _, method := range []string{"_g_slice_46696c746572_4d6179436f6e7461696e", "_g_scalar_46696c746572506f6c696379_4d6179436f6e7461696e"} {
+		if !ok || strings.Count(facade, "::"+method+";") != 1 {
+			t.Fatalf("missing or duplicate MayContain method in %q", facade)
+		}
+	}
+}
+
 func TestLibraryCargoFacade(t *testing.T) {
 	original := os.Args
 	t.Cleanup(func() { os.Args = original })

@@ -133,7 +133,11 @@ fn main() {
 
 This path includes exported Go declarations that have public Rust bindings
 in production. A generic type or constructor with several public bindings
-retains each emitted name, such as `__rg_ctor_g_New_int`. Private helpers,
+retains each emitted name, such as `__rg_ctor_g_New_int`. Exported methods
+on exported types that become free functions keep their emitted names
+and take the receiver as their first argument. For example, import
+`go_package::_g_scalar_436f756e74_416464 as add` for `Count.Add` on a
+named scalar type. Private helpers,
 test declarations and internal-only specializations are omitted. Existing
 generated module paths remain available. Generated
 parameter types stay the same, so for a Go byte slice such as the input to
