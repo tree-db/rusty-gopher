@@ -325,6 +325,7 @@ type IRProgram struct {
 	privateBoundedValueAppend *typedIRPrivateBoundedValueAppendProof // explicit ordinary unobserved-capacity profile only
 	privateBoundedValueAppendPhases *typedIRPrivateBoundedValueAppendPhasesProof // separate grouped bounded growth/prefix profile only
 	InitPackages []IRPackageID // dependency-first source initialization order
+	ordinaryStartup *typedIROrdinaryStartup
 	StockPaths map[string]bool // authoritative go list Standard/Goroot export identities
 	StockProfile *typedIRStockProfile // same frozen loader environment and stock metadata
 	TestingPackage *types.Package // actual selected canonical stock testing package, tests route only
@@ -701,8 +702,8 @@ func newTypedIRProgramWithOwnedLifecycle(c *Compiler,d *typedIRDependencyCapsule
 	return p,nil
 }
 
-// ordinaryInitOrder uses Go's first ready package in import-path order.
-// Commands and test binaries rejoin this same checked graph at emission.
+// Compute the dependency order at source selection. Once executable
+// metadata is available, rejoin the concrete task graph for siblings.
 func (p *IRProgram) ordinaryInitOrder() ([]IRPackageID, error) {
 	var order, result []IRPackageID
 	for i := 1; i < len(p.Packages); i++ {
@@ -711,6 +712,9 @@ func (p *IRProgram) ordinaryInitOrder() ([]IRPackageID, error) {
 			return nil, fmt.Errorf("invalid typed initialization package")
 		}
 		order = append(order, pkg.ID)
+	}
+	if p.ordinaryStartup != nil {
+		return p.ordinaryStartup.project(p)
 	}
 	sort.Slice(order, func(i, j int) bool { return p.Packages[order[i]].Path < p.Packages[order[j]].Path })
 	seen := make([]bool, len(p.Packages))
