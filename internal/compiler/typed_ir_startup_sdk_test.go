@@ -127,6 +127,7 @@ func TestTypedIRStartupSDKSelection(t *testing.T) {
 		t.Fatal(err)
 	}
 	t.Run("publication", func(t *testing.T) { testTypedIRStartupSDKPublication(t, root) })
+	t.Run("archive publication", func(t *testing.T) { testArchivedSDKPublication(t, root) })
 	const module = "example.org/startup"
 	for _, tc := range []struct {
 		name       string
@@ -268,6 +269,82 @@ func testTypedIRStartupSDKPublication(t *testing.T, real string) {
 			check(err)
 			if len(left) != 0 {
 				t.Fatalf("left staged or published files: %v", left)
+			}
+		})
+	}
+}
+
+func testArchivedSDKPublication(t *testing.T, real string) {
+	const task = "src/cmd/link/internal/ld/inittask.go"
+	var runtimePin string
+	for name := range typedIRArchivedRuntimeRootPins {
+		if runtimePin == "" || name < runtimePin {
+			runtimePin = name
+		}
+	}
+	for _, tc := range []struct{ profile, change string }{
+		{"plain", ""}, {"plain", runtimePin},
+		{"command", ""}, {"command", runtimePin}, {"command", task},
+		{"unit", ""}, {"unit", runtimePin}, {"unit", task}, {"unit", typedIRArchivedUnitDriver},
+	} {
+		t.Run(tc.profile+"-"+filepath.Base(tc.change), func(t *testing.T) {
+			root := resolvedStartupSDKTestRoot(t)
+			check := func(err error) {
+				t.Helper()
+				if err != nil {
+					t.Fatal(err)
+				}
+			}
+			copyPin := func(name string) {
+				t.Helper()
+				raw, err := os.ReadFile(filepath.Join(real, name))
+				check(err)
+				path := filepath.Join(root, name)
+				check(os.MkdirAll(filepath.Dir(path), 0700))
+				check(os.WriteFile(path, raw, 0600))
+			}
+			s := &typedIROrdinaryArchivedSource{sdk: captureTypedIRStartupSDK(root), graph: &typedIRArchivedGraph{}}
+			s.env.GOROOT = root
+			for name := range typedIRArchivedRuntimeRootPins {
+				copyPin(name)
+			}
+			if tc.profile != "plain" {
+				for name := range typedIRExecutableInitPins {
+					copyPin(name)
+				}
+				if tc.profile == "unit" {
+					s.unit = &typedIRArchivedUnitSource{}
+					copyPin(typedIRArchivedUnitDriver)
+				} else {
+					s.graph.commandTasks = map[string]string{}
+				}
+			}
+			p := &IRProgram{archiveSource: s}
+			check(p.checkStartupSDK())
+			c := Compiler{files: map[string][]byte{"lib.rs": []byte("pub fn f() {}")}}
+			parent := t.TempDir()
+			out := filepath.Join(parent, "out")
+			seen := false
+			err := c.publishFilesChecked(out, "none", func() error {
+				seen = true
+				if tc.change != "" {
+					check(os.WriteFile(filepath.Join(root, tc.change), []byte("changed"), 0600))
+				}
+				return p.checkStartupSDK()
+			})
+			if !seen {
+				t.Fatalf("missed pre-rename check: %v", err)
+			}
+			if tc.change == "" {
+				check(err)
+				_, err = os.Stat(filepath.Join(out, "lib.rs"))
+				check(err)
+				return
+			}
+			left, readErr := os.ReadDir(parent)
+			check(readErr)
+			if err == nil || len(left) != 0 {
+				t.Fatalf("archive survived change to %s: %v, entries %v", tc.change, err, left)
 			}
 		})
 	}

@@ -417,13 +417,24 @@ func prepareTypedIROrdinaryArchivedSourceWithPolicies(root,dir string,probe *exe
 }
 
 func (s *typedIROrdinaryArchivedSource) checkStartupSDK() error {
-	if s.unit == nil && (s.graph == nil || s.graph.commandTasks == nil) {
+	if s.unit == nil && s.graph == nil {
 		return nil
 	}
 	if err := s.sdk.check(s.env.GOROOT); err != nil {
 		return err
 	}
-	return s.sdk.checkTaskPins()
+	if err := s.sdk.checkRuntimePins(); err != nil {
+		return err
+	}
+	if s.unit != nil || s.graph.commandTasks != nil {
+		if err := s.sdk.checkTaskPins(); err != nil {
+			return err
+		}
+	}
+	if s.unit != nil && !s.sdk.matches(typedIRArchivedUnitDriver) {
+		return fmt.Errorf("different pinned Go original unit driver")
+	}
+	return nil
 }
 
 func (s *typedIROrdinaryArchivedSource) verify(p *IRProgram) error {
