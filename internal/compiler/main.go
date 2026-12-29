@@ -236,6 +236,7 @@ type Compiler struct {
 	openScalarAPI map[*types.Func]*openScalarGeneric
 	openLiveSliceOrder bool
 	externalStringInitRows []GoPackage
+	externalStringsFolded bool
 	dormantSamePackageRepeats map[*types.Var][]byte
 	pushSequences *pushSeqPlan
 	pushSeqListedPackages map[string][]GoPackage
@@ -763,6 +764,7 @@ type Compiler struct {
 	usesEndian                      bool
 	heapClasses                     string
 	heapGoRoot                      string
+	heapCGOEnabled                  bool
 	testFixtureDir                  string
 	testFixtures                    []testFixture
 	usedPathBase                    bool
@@ -1557,7 +1559,7 @@ func load(src, appendProfile, selector, namedEntry, tests string, stockStdlib bo
 	if appendProfile != "" {
 		var receipt []byte
 		var goFlag string
-		c.heapClasses, receipt, goFlag, c.heapGoRoot = loadHeapProfile(root, appendProfile)
+		c.heapClasses, receipt, goFlag, c.heapGoRoot, c.heapCGOEnabled = loadHeapProfileSelection(root, appendProfile)
 		c.heapNoInline = appendProfile == heapNoInlineMode
 		c.heapProfileName = appendProfile
 		c.files["go2rust-append-profile.json"] = receipt
@@ -8978,7 +8980,7 @@ func (c *Compiler) publish(out, mode string) error {
 	if err := c.carryPinnedOrdinaryZyedidiaNotice(); err != nil {
 		return err
 	}
-	if c.externalUnitSDK != nil || len(c.externalUnitInputs) != 0 {
+	if c.externalUnitSDK != nil || len(c.externalUnitInputs) != 0 || c.externalStringsFolded {
 		return c.publishFilesChecked(out, mode, c.checkExternalUnitInputs)
 	}
 	return c.publishFiles(out,mode)

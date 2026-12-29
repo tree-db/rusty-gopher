@@ -180,6 +180,7 @@ func prepareTypedIRLocalWaitGroup(s *preparedTypedIRStock,stock *types.Package,t
  })
  if !clean||len(expected)==0||len(expected)>64||literalMode&&len(byLiteral)!=len(q.workers){return bad()}
  uses:=map[IRSpan]*typedIRWaitGroupUse{}
+ deferredUses:=map[*ast.DeferStmt]*typedIRWaitGroupUse{}
  imports:=0
  workerObjects:=map[types.Object]bool{}
  for worker:=range q.workers{if !literalMode{workerObjects[p.Symbols[worker.Symbol].Object]=true}}
@@ -208,14 +209,49 @@ func prepareTypedIRLocalWaitGroup(s *preparedTypedIRStock,stock *types.Package,t
    method,_:=selection.Obj().(*types.Func);kind,_,ok:=q.method(method)
    if !ok||owner==entry&&kind=="Done"||owner!=entry&&kind!="Done"{return bad()}
    call,ok:=parents[sel].(*ast.CallExpr);if !ok||call.Fun!=sel||call.Ellipsis.IsValid(){return bad()}
-   stmt,ok:=parents[call].(*ast.ExprStmt);if !ok||stmt.X!=call||uses[p.SpanNode(sel)]!=nil{return bad()}
-   uses[p.SpanNode(sel)]=&typedIRWaitGroupUse{source:call,selector:sel,receiver:id,method:method,owner:owner};allowed[sel.Sel]=true
+   deferred,ok:=typedIRLiteralWaitGroupCallParent(parents,call)
+   if !ok||uses[p.SpanNode(sel)]!=nil{return bad()}
+   use:=&typedIRWaitGroupUse{source:call,deferred:deferred,selector:sel,receiver:id,method:method,owner:owner}
+   if deferred!=nil{
+    if !literalMode||!q.workers[owner]||kind!="Done"||deferredUses[deferred]!=nil{return bad()}
+    deferredUses[deferred]=use
+   }
+   uses[p.SpanNode(sel)]=use;allowed[sel.Sel]=true
   }
   for _,g:=range file.Comments{for _,comment:=range g.List{
    if comment==nil||len(comment.Text)>=5&&comment.Text[:5]=="//go:"{return bad()}
   }}
  }
  if imports!=1||len(uses)!=2+len(q.workers){return bad()}
+ q.deferredLiteral=len(deferredUses)!=0
+ if q.deferredLiteral{
+  if !literalMode||len(deferredUses)!=len(q.workers){return bad()}
+  // Deferred Done is a normal-completion profile, not arbitrary
+  // unwinding or an owner for unrelated deferred/unknown invocations.
+  // Reject other actual worker call expressions and all source close,
+  // panic or recover uses (including unreachable source). The sole
+  // captured channel can block, but no selected path closes it.
+  deferredCalls:=map[*ast.CallExpr]bool{}
+  for stmt,use:=range deferredUses{if stmt.Call!=use.source||!q.workers[use.owner]||deferredCalls[use.source]{return bad()};deferredCalls[use.source]=true}
+  for _,file:=range source.Files{
+   parents:=parentNodes(file)
+   clean:=true
+   ast.Inspect(file,func(n ast.Node)bool{
+    if n==nil||!clean{return false}
+    switch x:=n.(type){
+    case *ast.DeferStmt:if deferredUses[x]==nil{clean=false}
+    case *ast.CallExpr:
+     lit,ok:=typedIRNearestOwner(parents,x).(*ast.FuncLit)
+     if ok&&q.workers[byLiteral[lit]]&&!deferredCalls[x]{clean=false}
+    case *ast.Ident:
+     obj:=source.Info.Uses[x]
+     if obj==types.Universe.Lookup("close")||obj==types.Universe.Lookup("panic")||obj==types.Universe.Lookup("recover"){clean=false}
+    }
+    return clean
+   })
+   if !clean{return bad()}
+  }
+ }
  for id,bound:=range source.Info.Uses{
   pn,_:=bound.(*types.PkgName)
   if (pn!=nil&&pn.Imported()==stock||bound!=nil&&bound.Pkg()==stock)&&!allowed[id]{return bad()}
@@ -263,7 +299,14 @@ func prepareTypedIRLocalWaitGroup(s *preparedTypedIRStock,stock *types.Package,t
    if op.Symbol!=0&&int(op.Symbol)<len(p.Symbols)&&(q.localRecordType(p,p.Symbols[op.Symbol].Type)||q.pointerType(p,p.Symbols[op.Symbol].Type)){
     if f!=entry||op.Symbol!=root||op.Op!=IRDeclare||!reflect.DeepEqual(q.localInit[typedIRRecoverSite{owner:f,block:block.ID,index:j}],op){return bad()}
    }
-   if (!literalMode&&op.Op==IRGoClosure)||(literalMode&&op.Op==IRGo)||op.Op==IRGoIndirect||op.Op==IRGoMethod||op.Op==IRDefer{return bad()}
+   if (!literalMode&&op.Op==IRGoClosure)||(literalMode&&op.Op==IRGo)||op.Op==IRGoIndirect||op.Op==IRGoMethod{return bad()}
+   if op.Op==IRDefer{
+    // The immediately preceding method proof must already have sealed
+    // this exact original registration; no other defer is admitted.
+    site:=typedIRRecoverSite{owner:f,block:block.ID,index:j}
+    row,known:=q.sites[site]
+    if !q.deferredLiteral||!q.workers[f]||!known||row.kind!="defer"||!reflect.DeepEqual(row.op,op){return bad()}
+   }
    if literalMode&&op.Op==IRGoClosure{
     stmt:=expected[op.Span]
     if f!=entry||stmt==nil||launchTarget[stmt]!=p.Function(op.Symbol)||op.Instance!=entry.Instance{return bad()}
@@ -340,6 +383,28 @@ func prepareTypedIRLocalWaitGroup(s *preparedTypedIRStock,stock *types.Package,t
    if !q.localRecordType(p,p.Symbols[id].Type)&&!q.pointerType(p,p.Symbols[id].Type){continue}
    if group==1&&f==entry&&id==root||group==0&&q.localFormals[f]==id||literalMode&&id==root&&(group==5&&f==entry||group==4&&q.workers[f]){continue};return bad()
   }}
+ }
+ if q.deferredLiteral{
+  // Complete physical worker effect census. The independently checked
+  // WG method production and registration are the sole opaque effects;
+  // ordinary symbol-local scalar/branch/channel operations need no
+  // new trap, indirect invocation, pointer or worker lifetime grant.
+  for f:=range q.workers{for _,block:=range f.Blocks[1:]{for j,op:=range block.Instrs{
+   if q.ownsInstruction(f,block.ID,j,op){continue}
+   switch op.Op{
+   case IRConst,IRDeclare,IRZero,IRTuple,IRExtract,IRChanSend,IRChanRecv,IRIsNil:
+   case IRLoad,IRStore:
+    if len(op.Places)!=1||op.Places[0]==0||int(op.Places[0])>=len(f.Places)||f.Places[op.Places[0]].Kind!=IRPlaceSymbol{return bad()}
+   case IRUnary:
+    switch op.Token{case token.ADD,token.SUB,token.NOT,token.XOR:default:return bad()}
+   case IRBinary:
+    switch op.Token{
+    case token.ADD,token.SUB,token.MUL,token.AND,token.OR,token.XOR,token.AND_NOT,token.EQL,token.NEQ,token.LSS,token.LEQ,token.GTR,token.GEQ,token.LAND,token.LOR:
+    default:return bad()
+    }
+   default:return bad()
+   }
+  }}}
  }
  if launches==0||len(expected)!=0||unusedPlace==0||len(seenUses)!=len(uses)||len(done)!=len(q.workers)||count!=launches||
   !typedIRWaitGroupOnce(ep,add)||!typedIRWaitGroupOnce(ep,wait)||!ep.pointBefore(initialize,add)||!ep.pointBefore(add,wait){return bad()}
