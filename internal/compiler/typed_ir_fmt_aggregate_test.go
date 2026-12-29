@@ -15,7 +15,7 @@ type Recursive []Recursive
     if !typedIRFmtOrdinaryAggregateSupported(p.Scope().Lookup("Row").Type()){t.Fatal("ordinary recursively typed record/array/slice/map refused")}
     if typedIRFmtOrdinaryAggregateSupported(p.Scope().Lookup("Nested").Type()){t.Fatal("unimplemented nested Stringer admitted")}
     if typedIRFmtOrdinaryAggregateSupported(p.Scope().Lookup("Recursive").Type()){t.Fatal("recursive aggregate admitted")}
-    if typedIRFmtOrdinaryAggregateSupported(types.NewMap(types.Typ[types.Float64],types.Typ[types.Int])){t.Fatal("unimplemented float map ordering admitted")}
+    if !typedIRFmtOrdinaryAggregateSupported(types.NewMap(types.Typ[types.Float64],types.Typ[types.Int])){t.Fatal("proved float map ordering refused")}
     if typedIRFmtOrdinaryAggregateSupported(types.NewSlice(types.Universe.Lookup("any").Type())){t.Fatal("unimplemented dynamic child domain admitted")}
     if !typedIRFmtOrdinaryAggregateSpec(nil)||!typedIRFmtOrdinaryAggregateSpec(&typedIRFmtSpec{verb:'v',width:-1,precision:-1})||
         !typedIRFmtOrdinaryAggregateSpec(&typedIRFmtSpec{verb:'v',flags:irFmtPlus,width:-1,precision:-1}){t.Fatal("ordinary aggregate default field-mode refused")}
