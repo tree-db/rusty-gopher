@@ -9,6 +9,7 @@ from unittest import mock
 from pathlib import Path
 import runpy
 import shutil
+import subprocess
 import tempfile
 import unittest
 
@@ -33,7 +34,7 @@ class ReplayControls(unittest.TestCase):
     def test_engine_db_prewarm_does_not_excuse_unhealthy_rows_or_intermediate_errors(self):
         main = runner["main"]
         with tempfile.TemporaryDirectory() as temp:
-            w = Path(temp)
+            w = Path(temp).resolve()
             compiler = w/"go2rust"
             compiler.write_bytes(b"stand-in for the tested compiler; never executed\n")
             compiler.chmod(0o700)
@@ -41,11 +42,21 @@ class ReplayControls(unittest.TestCase):
             cached_go, source = w/"cache", w/"treedb"
             cached_go.mkdir()
             source.mkdir()
-            # Both pinned lists remain real. Fake only subprocesses and the
-            # existing source-inventory verifier; no Go/Rust compiler runs.
+            # Exercise the real Git inventory at both ends of the replay.
+            # Only the toolchain, stock inventory and translation are simulated.
+            git = ["git", "-C", str(source)]
+            subprocess.run([*git, "init", "-q"], check=True)
+            (source/"source.go").write_text("package source\n")
+            subprocess.run([*git, "add", "-f", "source.go"], check=True)
+            subprocess.run([*git, "-c", "user.name=Replay Test", "-c", "user.email=test@example.invalid",
+                            "commit", "-qm", "fixture", "--no-gpg-sign"], check=True)
+            pin = subprocess.check_output([*git, "rev-parse", "HEAD"], text=True).strip()
+            real_checked = main.__globals__["checked"]
+            real_process = main.__globals__["process"]
+
             def checked(argv, *, env):
                 if argv[0] == "git":
-                    return runner["SOURCE_PIN"] if "rev-parse" in argv else ""
+                    return real_checked(argv, env=env)
                 answers = {
                     ("go", "version"): "go version go1.26.3 linux/amd64",
                     ("rustc", "--version"): "rustc 1.93.1 test",
@@ -67,7 +78,9 @@ class ReplayControls(unittest.TestCase):
                         self.assertEqual(Path(env["GOCACHE"]), cached_go)
                         seen.append(("warm",))
                         return {"exit": warm_exit, "seconds": 7, "timeout_seconds": 300}
-                    def process(argv, *, env, timeout):
+                    def process(argv, *, env, timeout=None):
+                        if argv[0] == "git":
+                            return real_process(argv, env=env, timeout=timeout)
                         pkg = argv[argv.index("--package") + 1]
                         mode = argv[argv.index("--tests") + 1]
                         seen.append((pkg, mode))
@@ -83,11 +96,12 @@ class ReplayControls(unittest.TestCase):
                     with mock.patch.object(sys, "argv", argv), mock.patch.dict(
                         os.environ, {"GOMODCACHE": str(cached_go)}
                     ), mock.patch.dict(main.__globals__, {
-                        "checked": checked, "verify_stock": lambda *_: 135, "process": process,
+                        "SOURCE_PIN": pin, "checked": checked, "verify_stock": lambda *_: 135, "process": process,
                         "warm_engine_db_test_exports": warmed,
                     }):
                         self.assertEqual(main(), expected_result)
                     self.assertEqual(len(seen), 55)
+                    self.assertEqual((out/"completion.json").exists(), expected_result == 0)
                     self.assertEqual(seen[-2:], [("warm",), ("./engine/db", "unit-examples")])
                     with (out/"admission.tsv").open() as f:
                         rows = list(csv.DictReader(f, delimiter="\t"))
