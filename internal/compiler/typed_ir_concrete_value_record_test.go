@@ -432,3 +432,106 @@ func TestTypedIRConcreteValueMethodMultiFileInitPhysicalSourceOwner(t *testing.T
  rows,ok=typedIRProvedValueRecordMethodRows(b,f)
  if !ok||len(rows)!=4{t.Fatal("restored complete initializer ownership",ok,len(rows))}
 }
+
+const typedIRConcreteValueMethodTupleArgumentSource=`package main
+type Packet[T any] struct { First, Second T; Mark int }
+func (p Packet[T]) Replace(a,b T) Packet[T] { println(p.Mark);p.First=a;p.Second=b;return p }
+func pair() (complex64,complex64) {println(19);return 3+4i,-5+6i}
+func main(){
+ p:=Packet[complex64]{First:9+2i,Second:7-3i,Mark:27}
+ q:=p.Replace(pair())
+ println(int(real(q.First)),int(imag(q.First)),int(real(q.Second)),int(imag(q.Second)))
+ println(int(real(p.First)),int(imag(p.First)),int(real(p.Second)),int(imag(p.Second)))
+}
+`
+
+func TestTypedIRConcreteValueMethodTupleArgumentProductionParity(t *testing.T){
+ typedIRNumericProductionParityExactSourceFirst(t,"example.test/concrete-value-tuple-argument",func(*testing.T)string{return typedIRConcreteValueMethodTupleArgumentSource},"","19\n27\n3 4 -5 6\n9 2 7 -3\n")
+}
+func TestTypedIRConcreteValueMethodTupleArgumentPhysicalReceipt(t *testing.T){
+ typedIRErrorsJoinRequireOrdinaryProfile(t,false)
+ p:=readableStraightActualSource(t,typedIRConcreteValueMethodTupleArgumentSource)
+ q,stock,err:=typedIRErrorsJoinPrepareOrdinary(p)
+ if err!=nil||q==nil||stock==nil||stock.bindings==nil||verifyTypedIR(p)!=nil{t.Fatal("different actual tuple argument graph",err)}
+ b:=stock.bindings
+ f:=readableStraightActualFunction(t,p,"main")
+ files:=newTypedIRRecursiveMethodFileIndex(p)
+ index:=newTypedIRStaticCallableIndex(b,f,files)
+ if index==nil{t.Fatal("missing actual tuple argument source frame")}
+ var invoke *IRInstr
+ var edge *typedIRStaticCallableEdge
+ for _,block:=range f.Blocks[1:]{for j:=range block.Instrs{
+  i:=&block.Instrs[j]
+  if i.Op!=IRCall||i.Callee==0{continue}
+  if invoke!=nil{t.Fatal("different actual immediate tuple argument census")}
+  var ok bool
+  edge,ok=typedIRProvedImmediateValueRecordMethod(b,f,*i,index)
+  if !ok||edge==nil||len(edge.sourceCall.Args)!=1||len(i.Inputs)!=2{t.Fatal("missing proved actual sole tuple argument")}
+  invoke=i
+ }}
+ if invoke==nil||edge==nil{t.Fatal("missing actual tuple method call")}
+ producer,ok:=index.producer(invoke.Inputs[0])
+ if !ok||producer.Op!=IRCall||producer.Callee!=0||len(producer.Results)!=2||producer.Results[0]!=invoke.Inputs[0]||producer.Results[1]!=invoke.Inputs[1]{
+  t.Fatal("missing exact physical ordered tuple result vector")
+ }
+ formation:=typedIRStaticCallablePosition{edge.constructorBlock,edge.constructorIndex}
+ invocation:=typedIRStaticCallablePosition{edge.callBlock,edge.callIndex}
+ selected,err:=prepareTypedIRComplexScalarsWithFmtBoxes(p,nil,nil,q,nil)
+ if !selected||err!=nil{t.Fatal("actual checked tuple argument profile",err)}
+ old:=*invoke
+ copied:=typedIRMethodSiteCloneInstruction(old)
+ copied.Inputs[0],copied.Inputs[1]=copied.Inputs[1],copied.Inputs[0]
+ *invoke=copied
+ ordinary:=verifyTypedIR(p)
+ copiedIndex:=newTypedIRStaticCallableIndex(b,f,files)
+ tupleAccepted:=typedIRProvedValueRecordTupleArgument(b,f,copied,copiedIndex,edge,formation,invocation)
+ _,wholeAccepted:=typedIRProvedValueRecordMethodRows(b,f)
+ *invoke=old
+ if ordinary!=nil||tupleAccepted||wholeAccepted{t.Fatal("same-type reordered tuple components not isolated and refused",ordinary,tupleAccepted,wholeAccepted)}
+ if err=verifyTypedIR(p);err!=nil{t.Fatal("restored actual tuple method source",err)}
+ rows,ok:=typedIRProvedValueRecordMethodRows(b,f)
+ if !ok||len(rows)!=2{t.Fatal("restored actual ordered tuple method ownership",ok,len(rows))}
+}
+
+func TestTypedIRConcreteValueMethodTupleArgumentAdjacentRefusals(t *testing.T){
+ typedIRErrorsJoinRequireOrdinaryProfile(t,false)
+ cases:=[]struct{name,source string}{
+  {"producer-arguments",`package main
+type Packet[T any] struct { First,Second T }
+func(p Packet[T]) Replace(a,b T) Packet[T]{p.First=a;p.Second=b;return p}
+func pair(x complex64)(complex64,complex64){return x,7-2i}
+func main(){p:=Packet[complex64]{1+2i,3+4i};q:=p.Replace(pair(5+6i));println(q.First==5+6i,q.Second==7-2i)}
+`},
+  {"implicit-result-assignment",`package main
+type Datum struct { Value complex64 }
+type Packet[T any] struct { First,Second T }
+func(p Packet[T]) Replace(a,b T) Packet[T]{p.First=a;p.Second=b;return p}
+func pair()(struct{Value complex64},struct{Value complex64}){
+ return struct{Value complex64}{3+4i},struct{Value complex64}{5-2i}
+}
+func main(){p:=Packet[Datum]{Datum{1+2i},Datum{7+8i}};q:=p.Replace(pair());println(q.First.Value==3+4i,q.Second.Value==5-2i)}
+`},
+  {"bound-producer",`package main
+type Maker[T any] struct{ First,Second T }
+func(m Maker[T]) Pair()(T,T){return m.First,m.Second}
+type Packet[T any] struct{ First,Second T }
+func(p Packet[T]) Replace(a,b T) Packet[T]{p.First=a;p.Second=b;return p}
+func main(){m:=Maker[complex64]{3+4i,5-2i};p:=Packet[complex64]{1+2i,8-9i};q:=p.Replace(m.Pair());println(q.First==3+4i,q.Second==5-2i)}
+`},
+  {"asynchronous-method",`package main
+type Packet[T comparable] struct{ First,Second T }
+func(p Packet[T]) Replace(a,b T){println(a==p.First,b==p.Second)}
+func pair()(complex64,complex64){return 3+4i,5-2i}
+func main(){p:=Packet[complex64]{3+4i,5-2i};go p.Replace(pair())}
+`},
+ }
+ for _,row:=range cases{t.Run(row.name,func(t *testing.T){
+  dir:=typedIRScalarBinarySearchFixture(t,row.source)
+  out:=filepath.Join(t.TempDir(),"generated")
+  var got any
+  func(){defer func(){got=recover()}();_ = runTypedIR(dir,".",out,"none","","omit")}()
+  reject,ok:=got.(Reject)
+  if !ok||reject.Code!="typed-ir-unsupported"||strings.TrimSpace(reject.Detail)==""{t.Fatalf("different adjacent unsupported tuple source boundary: %#v",got)}
+  if _,err:=os.Stat(out);!os.IsNotExist(err){t.Fatal("adjacent tuple refusal emitted output",err)}
+ })}
+}

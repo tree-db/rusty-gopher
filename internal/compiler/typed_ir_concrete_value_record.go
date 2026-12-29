@@ -134,6 +134,69 @@ func typedIRProvedConcreteValueFrame(b *typedIRInstanceBindings,f *IRFunction)bo
     return true
 }
 
+// A sole multi-result expression is one evaluation, not an independent
+// expression per method input. Initially own only a checked ordinary
+// direct zero-argument local producer, no contextual conversions or
+// startup/retained/interface/callback producer. The old one-expression
+// per-argument proof remains unchanged.
+func typedIRProvedValueRecordTupleArgument(b *typedIRInstanceBindings,f *IRFunction,call IRInstr,index *typedIRStaticCallableIndex,edge *typedIRStaticCallableEdge,formation,invocation typedIRStaticCallablePosition)bool{
+    if b==nil||b.Program==nil||b.Graph==nil||f==nil||f.InitOwner||index==nil||!index.matches(b,f)||
+        edge==nil||edge.sourceCall==nil||edge.ref.Signature==nil||edge.ref.Signature.Variadic()||
+        len(edge.sourceCall.Args)!=1||len(call.Inputs)<2||len(call.Inputs)!=edge.ref.Signature.Params().Len()||
+        formation.block!=invocation.block{return false}
+    inner,ok:=edge.sourceCall.Args[0].(*ast.CallExpr)
+    if !ok||inner.Ellipsis.IsValid()||len(inner.Args)!=0{return false}
+    p:=b.Program
+    source:=index.base.source
+    if source==nil||source.Info==nil{return false}
+    checked:=source.Info.TypeOf(inner)
+    if checked==nil{return false}
+    actual,err:=b.Graph.ActualType(f.Instance,checked)
+    tuple,ok:=actual.(*types.Tuple)
+    if err!=nil||!ok||tuple.Len()!=len(call.Inputs){return false}
+    producer,ok:=index.producer(call.Inputs[0]);at:=index.positions[call.Inputs[0]]
+    if !ok||producer.Op!=IRCall||producer.Callee!=0||producer.Symbol==0||producer.Instance==0||
+        producer.Ellipsis||len(producer.Inputs)!=0||len(producer.Results)!=tuple.Len()||
+        producer.Span!=p.SpanNode(inner)||at.block!=formation.block||
+        !index.dominates(formation,at)||!index.dominates(at,invocation){return false}
+    expr,owner,parent,ok:=index.base.sourceLookup(producer.Span,func(e ast.Expr)bool{return e==inner})
+    actualOwner,actualParent:=typedIRMethodSiteSourceOwner(b,f,inner)
+    if !ok||expr!=inner||owner!=source||parent!=index.base.parent||actualOwner!=owner||actualParent!=parent{return false}
+    target,ok:=typedIRRegionDirectTarget(b,f,producer)
+    if !ok||target==nil||target.Receiver!=0||target.Closure!=0||target.InitOwner{return false}
+    checkedTarget:=b.Graph.Instance(target.Instance)
+    if checkedTarget==nil||checkedTarget.Signature==nil||checkedTarget.Signature.Recv()!=nil||
+        checkedTarget.Signature.Variadic()||checkedTarget.Signature.Params().Len()!=0||
+        !types.Identical(checkedTarget.Signature.Results(),tuple){return false}
+    counts:=map[IRValueID]int{}
+    for j,id:=range call.Inputs{
+        want:=edge.ref.Signature.Params().At(j).Type()
+        if id==0||producer.Results[j]!=id||index.definitions[id]!=1||index.positions[id]!=at||
+            !types.Identical(tuple.At(j).Type(),want)||
+            !typedIRMethodSiteIdentical(typedIRMethodSiteValueType(p,f,id),want){return false}
+        if _,seen:=counts[id];seen{return false}
+        counts[id]=0
+    }
+    // Every sampled component has just the actual outer input as its
+    // whole-frame physical consumer, including physically dead rows.
+    use:=func(id IRValueID){if _,seen:=counts[id];seen{counts[id]++}}
+    for _,place:=range f.Places{use(place.Base);use(place.Index)}
+    for _,block:=range f.Blocks{
+        for _,v:=range block.Term.Inputs{use(v)}
+        for _,op:=range block.Instrs{
+            use(op.Callee)
+            for _,v:=range op.Inputs{use(v)}
+            for _,choice:=range op.SelectCases{use(choice.Channel);use(choice.Send)}
+        }
+    }
+    for _,count:=range counts{if count!=1{return false}}
+    // One already authenticated result proves the complete physical
+    // producer graph and checked original source effect once. Exact
+    // ordered result identity above covers all other components.
+    return typedIRExplicitSameBlockArgumentEvents(index,inner,call.Inputs[0],formation,invocation)&&
+        typedIRExplicitSameBlockArgumentTail(index,at,invocation,nil)
+}
+
 // Only an actual syntactic bound value method immediately invoked by
 // its sole consumer may join this new value-record frame profile.
 // Reuse the existing concrete checked static edge and receiver storage
@@ -147,12 +210,15 @@ func typedIRProvedImmediateValueRecordMethod(b *typedIRInstanceBindings,f *IRFun
         !typedIRMethodSiteIdentical(edge.ref.ReceiverType,edge.ref.DeclaredReceiver)||
         !typedIRProvedInstantiatedValueRecord(edge.ref.DeclaredReceiver,b.Program.GoSizes)||
         !typedIRProvedConcreteValueFrame(b,edge.target)||
-        edge.constructorBlock!=edge.callBlock||edge.ref.Signature==nil||edge.ref.Signature.Variadic()||
-        len(edge.sourceCall.Args)!=len(call.Inputs){return nil,false}
+        edge.constructorBlock!=edge.callBlock||edge.ref.Signature==nil||edge.ref.Signature.Variadic(){return nil,false}
     formation:=typedIRStaticCallablePosition{edge.constructorBlock,edge.constructorIndex}
     invocation:=typedIRStaticCallablePosition{edge.callBlock,edge.callIndex}
     constructor:=f.Blocks[formation.block].Instrs[formation.index]
     if constructor.Op!=IRMethodRef||constructor.Receiver!=IRReceiverCopy{return nil,false}
+    if len(edge.sourceCall.Args)!=len(call.Inputs){
+        if !typedIRProvedValueRecordTupleArgument(b,f,call,index,edge,formation,invocation){return nil,false}
+        return edge,true
+    }
     // The static edge above already rejoined the concrete local source
     // receiver and its complete sampled storage window. The separate
     // checkedBoundMethodSite API is for external native targets only.
