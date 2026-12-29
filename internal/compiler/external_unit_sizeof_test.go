@@ -60,6 +60,8 @@ func TestWord(t *testing.T) {
 			split := tc.name == "separate-alias"
 			if split {
 				tc.source = strings.Replace(tc.source, alias, "", 1)
+				tc.source = strings.Replace(tc.source, "var operand machineWord", "var operand uint", 1)
+				tc.source = strings.Replace(tc.source, "((operand))", "(machineWord(operand))", 1)
 			}
 			file, err := parser.ParseFile(fs, path, tc.source, parser.SkipObjectResolution)
 			if err != nil {
