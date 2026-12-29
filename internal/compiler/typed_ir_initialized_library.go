@@ -539,7 +539,7 @@ func runTypedIRLibraryProduct(src, selector, out string, diag *typedIRInitialize
     if modules != nil {
         check = func() error { return plan.checkLibrarySources(modules, unit, selector) }
     }
-    if err=p.Compiler.publishFilesChecked(fresh,"none",check);err!=nil{fail("typed-ir-initialized-library",err.Error())}
+    if err=p.publishInitializedLibrary(fresh,check);err!=nil{fail("typed-ir-initialized-library",err.Error())}
     fmt.Printf("typed-ir: generated initialized ordinary library with %d selected scalar exports\n",len(plan.roots))
     return 0
 }

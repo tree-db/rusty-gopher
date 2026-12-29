@@ -118,6 +118,52 @@ func TestTypedIRNamedLibraryUnitStartup(t *testing.T) {
 	if strings.Join(observed, " ") != "example.org/order/a.b example.org/order/a-b" {
 		t.Fatalf("unexpected sibling order: %v", observed)
 	}
+	t.Run("SDK replacement after staging", func(t *testing.T) {
+		root := t.TempDir()
+		selected := filepath.Join(root, "selected")
+		replacement := filepath.Join(root, "replacement")
+		for _, path := range []string{selected, replacement} {
+			if err := os.Symlink(p.StockProfile.GoRoot, path); err != nil {
+				t.Fatal(err)
+			}
+		}
+		t.Setenv("GOROOT", selected)
+		lib, err := loadTypedIR(dir, ".", "omit")
+		if err != nil {
+			t.Fatal(err)
+		}
+		if lib.ordinaryStartup == nil || lib.StockProfile.GoRoot != selected {
+			t.Fatal("missing selected startup SDK")
+		}
+		plan, err := prepareTypedIRInitializedLibrary(lib, []string{"Read"})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := emitTypedIRInitializedLibrary(lib, plan.planner, plan); err != nil {
+			t.Fatal(err)
+		}
+		if err := lib.checkSourceSnapshot(); err != nil {
+			t.Fatal(err)
+		}
+		parent := t.TempDir()
+		dst := filepath.Join(parent, "crate")
+		seen := false
+		err = lib.publishInitializedLibrary(dst, func() error {
+			files, err := filepath.Glob(filepath.Join(parent, ".go2rust-stage-*", "src", "lib.rs"))
+			if err != nil || len(files) != 1 {
+				t.Fatalf("missing staged library: %v %v", files, err)
+			}
+			seen = true
+			return os.Rename(replacement, selected)
+		})
+		if !seen || err == nil || !strings.Contains(err.Error(), "startup SDK directory") {
+			t.Fatalf("expected refusal after replacing SDK entry: %v", err)
+		}
+		if _, err := os.Lstat(dst); !os.IsNotExist(err) {
+			t.Fatalf("published stale crate: %v", err)
+		}
+		assertNoLibraryStage(t, dst)
+	})
 	for _, flags := range []string{"-race", "-race -trimpath"} {
 		t.Run(flags, func(t *testing.T) {
 			t.Setenv("CGO_ENABLED", "1")
@@ -551,7 +597,7 @@ func TestTypedIRNamedLibraryUnitDirectoryAlias(t *testing.T) {
 			}
 			check := func() error { return plan.checkLibrarySources(modules, unit, ".") }
 			stable := filepath.Join(outputs, "stable")
-			if err := p.Compiler.publishFilesChecked(stable, "none", check); err != nil {
+			if err := p.publishInitializedLibrary(stable, check); err != nil {
 				t.Fatalf("unchanged in-module alias did not publish: %v", err)
 			}
 			assertNoLibraryStage(t, stable)
@@ -572,7 +618,7 @@ func TestTypedIRNamedLibraryUnitDirectoryAlias(t *testing.T) {
 						}
 					}
 					dst := filepath.Join(outputs, change)
-					err := p.Compiler.publishFilesChecked(dst, "none", check)
+					err := p.publishInitializedLibrary(dst, check)
 					if _, statErr := os.Lstat(dst); err == nil || !strings.Contains(err.Error(), "source root") || !os.IsNotExist(statErr) {
 						t.Fatalf("expected source root refusal before publication, got %v, stat %v", err, statErr)
 					}
@@ -614,7 +660,7 @@ fi
 			}
 			t.Setenv("PATH", bin+string(os.PathListSeparator)+os.Getenv("PATH"))
 			dst := filepath.Join(outputs, "changed")
-			err = p.Compiler.publishFilesChecked(dst, "none", check)
+			err = p.publishInitializedLibrary(dst, check)
 			if now, readErr := os.Readlink(alias); readErr != nil || now != "new" {
 				t.Fatalf("alias not retargeted after startup export replay: %q, %v (publication: %v)", now, readErr, err)
 			}

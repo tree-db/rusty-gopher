@@ -255,14 +255,23 @@ func testTypedIRStartupSDKPublication(t *testing.T, real string) {
 			if !seen {
 				t.Fatalf("did not reach publication check: %v", err)
 			}
+			// The caller's earlier snapshot passed before the mutation.
+			// Exercise the ordinary library publisher with that same receipt,
+			// including the default route used by resource handles.
+			program.Compiler = &c
+			library := filepath.Join(parent, "library")
+			publishErr := program.publishInitializedLibrary(library, nil)
 			if tc == "stable" {
+				check(err)
+				check(publishErr)
+				_, err = os.Stat(filepath.Join(library, "lib.rs"))
 				check(err)
 				_, err := os.Stat(filepath.Join(out, "lib.rs"))
 				check(err)
 				return
 			}
-			if err == nil {
-				t.Fatal("published after SDK drift")
+			if err == nil || publishErr == nil {
+				t.Fatalf("published after SDK drift: transaction %v, initialized library %v", err, publishErr)
 			}
 			left, err := os.ReadDir(parent)
 			check(err)

@@ -296,6 +296,19 @@ func snapshotLibraryCandidate(path string, info os.FileInfo) (libraryCandidate, 
 	return candidate, nil
 }
 
+func (p *IRProgram) publishInitializedLibrary(out string, check func() error) error {
+	return p.Compiler.publishFilesChecked(out, "none", func() error {
+		if check != nil {
+			if err := check(); err != nil {
+				return err
+			}
+		}
+		// Unnamed and resource libraries can also depend on Go's startup
+		// ordering. Validate that receipt after staging on every route.
+		return p.checkStartupSDK()
+	})
+}
+
 func (plan *typedIRInitializedLibraryPlan) checkLibrarySources(modules *typedIRMaintenanceModuleSnapshot, unit *IRProgram, selector string) error {
 	p := plan.program
 	if err := typedIRRecheckMaintenanceModules(p.Compiler.root, modules); err != nil {

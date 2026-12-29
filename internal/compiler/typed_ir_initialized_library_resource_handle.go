@@ -414,7 +414,7 @@ func runTypedIRInitializedLibraryResource(src,selector,out,factory string,method
     if err=p.checkSourceSnapshot();err!=nil{fail("typed-ir-initialized-library",err.Error())}
     same,err:=typedIRSelectedSourceOutput(p.Compiler.root,fresh)
     if err!=nil||same!=fresh{fail("typed-ir-initialized-library","changed exact fresh initialized resource output")}
-    if err=p.Compiler.publishFiles(fresh,"none");err!=nil{fail("typed-ir-initialized-library",err.Error())}
+    if err=p.publishInitializedLibrary(fresh,nil);err!=nil{fail("typed-ir-initialized-library",err.Error())}
     fmt.Printf("typed-ir: generated initialized ordinary library with one local pointer factory and %d selected receiver methods\n",len(plan.resource.methods))
     return 0
 }
