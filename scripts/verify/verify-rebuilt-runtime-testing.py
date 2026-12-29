@@ -106,8 +106,22 @@ def main():
             proxy_env = dict(env, PATH=f"{work}{os.pathsep}{env['PATH']}",
                              RG_REBUILT_REAL_GO=go, RG_REBUILT_CONTROL=control)
             refuse([*argv, work / control], proxy_env, FEATURE, detail)
+
+        # Keep the selected files and import edges. A comment changes only
+        # the bytes pinned by the stock source proof. Never edit the SDK.
+        private = work / "private-go"
+        shutil.copytree(stock.parent, private, symlinks=True)
+        testing = private / "src" / "testing" / "testing.go"
+        if testing.resolve(strict=True) != testing.absolute():
+            raise AssertionError("expected a physical testing source in the private Go tree")
+        testing.chmod(0o600)
+        with testing.open("ab") as handle:
+            handle.write(b"\n// source drift control\n")
+        changed = [private / "src" if arg == stock else arg for arg in argv]
+        refuse([*changed, work / "changed-source"], dict(env, GOROOT=str(private)), FEATURE,
+               "active runtime/testing dependency sources differ from the pinned stock closure")
     assert original_sources(stock) == before
-    print("PASS: unchanged originals reached source checking; wrong or missing exports and changed dependency refused")
+    print("PASS: unchanged originals reached source checking; export, edge and source drift refused")
 
 
 if __name__ == "__main__":

@@ -60,7 +60,7 @@ if "$compiler" translate --source "$gr/src" --package ./math/bits --stock-stdlib
 else test "$?" = 2
 fi
 test ! -e "$w/full-original"
-grep -Fq 'unsupported rebuilt Go test dependency: runtime [math/bits.test]' "$w/full-original.log"
+grep -Fxq '{"code":"external-test-root","path":"math/bits/bits_test.go","line":5,"column":1,"detail":"external benchmark requires explicit --bench-replay: BenchmarkLeadingZeros"}' "$w/full-original.log"
 if "$compiler" translate --source "$gr/src" --package ./math/bits --stock-stdlib --tests unit --test-file export_test.go \
    --postprocess none --out "$w/unit-original" >"$w/unit-original.log" 2>&1; then
  echo 'Stock mixed unit selection changed; replace this check with the appropriate explicit native test replay' >&2
@@ -164,4 +164,4 @@ if [[ -n ${STOCK_BITS_ARCHIVE:-} ]]; then
  cp "$w"/{official-go.log,mixed-go-list.json,mixed-graph.txt,full-original.log,unit-original.log,lookalike.log,profile-v2.log,profile-bootstrap.log,altered.log,counts.json,tape,expected,go-result,go-stderr,tests-debug.log,tests-release.log,rust-debug-result,rust-release-result,rust-debug-stderr,rust-release-stderr,mutant.log,abort.log} "$STOCK_BITS_ARCHIVE/receipts/"
  cp "$w/rust/src/bin/probe.rs" "$w/rust/tests/public_callers.rs" "$STOCK_BITS_ARCHIVE/native-caller-tests/"
 fi
-echo 'PASS: untouched stock math/bits production (49 functions), all 52,173 oracle rows and typed/order-sensitive panic cases in both Go-free Rust profiles; 62 original roots in Go, mixed Rust test graph still rejected'
+echo 'PASS: untouched stock math/bits production (49 functions), all 52,173 oracle rows and typed/order-sensitive panic cases in both Go-free Rust profiles; 62 original roots in Go, full mixed selection requires explicit benchmark replay'
