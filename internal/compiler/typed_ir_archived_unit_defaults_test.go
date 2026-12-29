@@ -17,6 +17,7 @@ func TestTypedIRArchiveUnitHistoricalDefaults(t *testing.T) {
 	v.localMembers[0].body += `
 func note(t *testing.T) { (t).Log("ok") }
 func forward(t *testing.T) { note((t)) }
+func shadow(t *testing.T) { _ = func(t *testing.T) { note(t) } }
 type Local struct{}
 func (Local) Parallel() {}
 func ordinary() { var x interface{ Parallel() } = Local{}; x.Parallel() }
@@ -96,6 +97,7 @@ func TestTypedIRArchiveUnitHistoricalRefusals(t *testing.T) {
 		{"escaped method", "report := t.Error; report(1)", "testing.Error"},
 		{"captured receiver", `saved = func() { t.Log("late") }`, "testing handle"},
 		{"captured argument", "saved = func() { note(t) }", "testing handle"},
+		{"nested capture", "saved = func() { saved = func() { note(t) } }", "testing handle"},
 		{"nonbasic", "t.Error([]int{1})", "basic operands"},
 		{"recover", "_ = recover()", "panicnil"},
 		{"channel", "_ = make(chan int)", "scheduler"},

@@ -38,6 +38,7 @@ func (s *typedIROrdinaryArchivedSource) checkHistoricalUnit(p *IRProgram) error 
 		// directly to the same concrete parameter of a local function.
 		// A local interface owns its methods even when dispatch targets T.
 		handles := map[*ast.Ident]bool{}
+		escaped := false
 		for _, file := range pkg.Files {
 			for node := range ast.Preorder(file) {
 				switch decl := node.(type) {
@@ -47,6 +48,9 @@ func (s *typedIROrdinaryArchivedSource) checkHistoricalUnit(p *IRProgram) error 
 					}
 				case *ast.FuncLit:
 					historicalTestingParameters(p, pkg.Info, decl.Type, handles)
+					if capturesHistoricalTestingHandle(p, pkg.Info, decl) {
+						escaped = true
+					}
 				}
 				call, ok := node.(*ast.CallExpr)
 				if !ok || call.Ellipsis.IsValid() {
@@ -93,7 +97,6 @@ func (s *typedIROrdinaryArchivedSource) checkHistoricalUnit(p *IRProgram) error 
 				}
 			}
 		}
-		escaped := false
 		for _, file := range pkg.Files {
 			for node := range ast.Preorder(file) {
 				id, ok := node.(*ast.Ident)
@@ -117,6 +120,26 @@ func (s *typedIROrdinaryArchivedSource) checkHistoricalUnit(p *IRProgram) error 
 		}
 	}
 	return nil
+}
+
+// A direct call in a closure can run after the enclosing test returns.
+// Admit only the literal's own concrete parameters. Inspect each nested
+// literal separately, even when its handle shadows one in an outer scope.
+func capturesHistoricalTestingHandle(p *IRProgram, info *types.Info, fn *ast.FuncLit) bool {
+	captured := false
+	ast.Inspect(fn.Body, func(node ast.Node) bool {
+		switch n := node.(type) {
+		case *ast.FuncLit:
+			return false
+		case *ast.Ident:
+			v, ok := info.Uses[n].(*types.Var)
+			if ok && testingActualHandle(p, v.Type()) && (v.Parent() == nil || v.Parent() != info.Scopes[fn.Type]) {
+				captured = true
+			}
+		}
+		return !captured
+	})
+	return captured
 }
 
 func historicalTestingParameters(p *IRProgram, info *types.Info, fn *ast.FuncType, allowed map[*ast.Ident]bool) {
