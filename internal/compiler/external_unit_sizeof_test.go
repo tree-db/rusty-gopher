@@ -147,8 +147,8 @@ func TestExternalUnitSizeofRechecksAtRename(t *testing.T) {
 		t.Fatal(err)
 	}
 	c := &Compiler{
-		root:                     root,
-		files:                    map[string][]byte{"Cargo.toml": []byte("[workspace]\n")},
+		root:               root,
+		files:              map[string][]byte{"Cargo.toml": []byte("[workspace]\n")},
 		externalUnitInputs: map[string][]byte{input: raw},
 	}
 	// Make the edit synchronously during formatting, after writes to the stage.
