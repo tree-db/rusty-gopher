@@ -74,6 +74,7 @@ type preparedTypedIRStock struct {
     bits *typedIRBitsProvider
     mathPure *typedIRMathPureProvider
     bytesProvider *typedIRBytesProvider
+    regexpProvider *typedIRRegexpProvider
     stringIndex *typedIRStringIndexProvider
     varints *typedIRVarintProvider
     utf8 *typedIRUTF8Provider
@@ -98,8 +99,13 @@ type typedIRStockStartupAction interface {
     revalidate()error
 }
 func(s *preparedTypedIRStock) initializationActions()[]typedIRStockStartupAction{
-    if s==nil||s.iterStartup==nil{return nil}
-    return []typedIRStockStartupAction{s.iterStartup}
+    if s==nil{return nil}
+    var out []typedIRStockStartupAction
+    if s.iterStartup!=nil{out=append(out,s.iterStartup)}
+    // Actual regexp source imports slices, whose selected iter
+    // initializer must precede the distinct regexp private action.
+    if s.regexpProvider!=nil{out=append(out,s.regexpProvider)}
+    return out
 }
 
 // Several actual native providers can use the same selected stock
@@ -214,6 +220,7 @@ func prepareTypedIRStockWithStringIndexDiscovery(q *typedIRInterfacePlanner,b *t
     s.varints,err=prepareTypedIRVarintProvider(p,profile);if err!=nil{return nil,err}
     s.slices,err=q.prepareStandardSlices(profile.GoRoot,profile.GoVersion);if err!=nil{return nil,err}
     s.utf8,err=prepareTypedIRUTF8Provider(s);if err!=nil{return nil,err}
+    s.regexpProvider,err=prepareTypedIRRegexpProvider(s);if err!=nil{return nil,err}
     // Bind every claimed native function or method use to the very same
     // checked external instance. The providers still own their precise
     // operation-specific receiver/signature/operand checks.
@@ -221,6 +228,13 @@ func prepareTypedIRStockWithStringIndexDiscovery(q *typedIRInterfacePlanner,b *t
         for _,block:=range f.Blocks[1:]{
             for index,i:=range block.Instrs{
                 if err=s.bindDeferredFmt(f,i);err!=nil{return nil,err}
+                if s.regexpProvider!=nil{
+                    if site:=s.regexpProvider.site(f,i.Span);site!=nil&&i.Op==IRCall{
+                        if !site.sameInstruction(i)||site.block!=block.ID||site.index!=index{return nil,irUnsupported(i.Span,"different prepared regexp call")}
+                        if err=s.checkExternalInstance(i);err!=nil{return nil,err}
+                        if err=q.recordStandardUse(f.Package,i.Symbol);err!=nil{return nil,err}
+                    }
+                }
                 if s.sortInts.origin!=nil&&s.sortInts.symbol(i.Symbol)==s.sortInts.origin{
                     if _,err=s.sortInts.checkSite(f,block.ID,index);err!=nil{return nil,err}
                     if err=q.recordStandardUse(f.Package,i.Symbol);err!=nil{return nil,err}
@@ -369,6 +383,7 @@ func(e irRustEmitter) stockInstruction(i IRInstr)(string,bool,error){
         if code,handled,err:=s.runtimeTarget.schedulerInstruction(e,i);handled||err!=nil{return code,handled,err}
     }
     if s.order!=nil{if code,handled,err:=s.order.instruction(e,i);handled||err!=nil{return code,handled,err}}
+    if s.regexpProvider!=nil{if code,handled,err:=s.regexpProvider.instruction(e,i);handled||err!=nil{return code,handled,err}}
     if s.pushIter!=nil&&s.pushIter.used(){
         if s.iterStartup==nil{return "",true,fmt.Errorf("missing prepared push iterator startup action")}
         if code,handled,err:=s.pushIter.instruction(e,i);handled||err!=nil{return code,handled,err}
@@ -456,6 +471,7 @@ func(s *preparedTypedIRStock) appendAssets(p *IRProgram,q *typedIRInterfacePlann
         if err:=s.iterStartup.revalidate();err!=nil{return err}
         if err:=s.iterStartup.appendAssets(irRustEmitter{p:p,interfaces:q},root,out);err!=nil{return err}
     }
+    if s.regexpProvider!=nil{if err:=s.regexpProvider.appendAssets(root,out);err!=nil{return err}}
     ioNow,err:=prepareTypedIRStockIOStartup(q,s.profile)
     if err!=nil{return err}
     if !s.ioStartup.same(ioNow){return fmt.Errorf("different final prepared io startup inventory")}

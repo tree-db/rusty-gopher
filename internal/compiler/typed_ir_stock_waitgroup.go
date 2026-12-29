@@ -49,6 +49,15 @@ type typedIRWaitGroupProvider struct{
 }
 
 func typedIRWaitGroupSourceProfile(profile *typedIRStockProfile,sourcePath string)error{
+    // The WaitGroup caller retains its original sole selected observer.
+    return typedIRSyncPrivateStartupSourceFacts(profile,map[string]bool{sourcePath:true})
+}
+
+// Source/effect facts only. The caller must independently prove every
+// allowed observer's source and that no additional Go sync effect can
+// be entered by the admitted runtime replacement. This helper grants
+// no import, call or initialization authority by itself.
+func typedIRSyncPrivateStartupSourceFacts(profile *typedIRStockProfile,allowedObservers map[string]bool)error{
     if profile==nil||profile.GoVersion!="go1.26.3"||profile.GoOS!="linux"||profile.GoArch!="amd64"||
         profile.GoAMD64!="v1"||profile.GoFlags!=""||profile.GoExperiment!=""||os.Getenv("GOCOMPILEDEBUG")!=""{
         return fmt.Errorf("sync.WaitGroup requires actual ordinary pinned Linux/amd64 Go1.26.3 source")
@@ -56,16 +65,16 @@ func typedIRWaitGroupSourceProfile(profile *typedIRStockProfile,sourcePath strin
     for _,name:=range []string{"testing","runtime/race","runtime/cgo","runtime/asan","runtime/msan","internal/coverage/cfile"}{
         if _,ok:=profile.packages[name];ok{return fmt.Errorf("sync.WaitGroup cannot omit actual selected instrumentation")}
     }
-    // A sync pool registration is inert in this sole checked source
-    // owner: no other selected package can import sync and every
-    // original use of its package is independently restricted below.
+    // A sync pool registration is inert only under the caller's
+    // separately proved observer/no-entry restriction. Check the
+    // complete actual selected observer set for unexpected observers.
     // The only stock sync init actions are the pinned notifyList size
     // consistency check and registering empty-pool cleanup. The pinned
     // default target shapes in sync/runtime2.go and runtime/sema.go
     // agree; runtime/mgc.go only records/invokes the empty-pool hook.
     for path,meta:=range profile.packages{
         for _,dep:=range meta.Imports{
-            if dep=="sync"&&path!=sourcePath{return fmt.Errorf("unproved selected sync startup observer: %s",path)}
+            if dep=="sync"&&!allowedObservers[path]{return fmt.Errorf("unproved selected sync startup observer: %s",path)}
         }
     }
     pins:=map[string]string{

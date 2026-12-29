@@ -795,6 +795,16 @@ jobs:
           path: ${{ steps.verify-sqdone-cascade.outputs.evidence-directory }}
           retention-days: 14
           if-no-files-found: error
+      - name: Verify checked ordinary regexp source and Go-free Rust parity
+        timeout-minutes: 4
+        shell: bash
+        run: |
+          set -euo pipefail
+          scratch="$(mktemp -d "$RUNNER_TEMP/rusty-regexp.XXXXXXXX")"
+          trap 'rm -rf -- "$scratch"' EXIT
+          python3 -IB tooling/ci/test_approved_regexp_cargo.py
+          python3 -IB tooling/ci/approved_regexp_cargo.py --cache "$scratch/cache" --acquire-pinned
+          python3 -IB scripts/verify/verify-ordinary-regexp.py --compiler "$RUNNER_TEMP/go2rust" --cache "$scratch/cache" --out "$scratch/out"
       - name: Verify Core source and compiler did not change during replay
         shell: bash
         env:
