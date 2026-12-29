@@ -112,7 +112,8 @@ def entry_row(group, name, backend, profile, status, roots=None, detail=""):
 
 
 def library_rows(report, expected_id, b):
-    baseline = b["load_baseline"]()
+    raw = b["BASELINE"].read_bytes()
+    baseline = b["load_baseline"](raw)
     require(report.get("schema") == "rusty-gopher-library-parity/v1", "unknown library parity receipt")
     require(hex_digest(report.get("compiler_sha256"), 64)
             and report["compiler_sha256"] == expected_id["compiler_sha256"],
@@ -120,7 +121,7 @@ def library_rows(report, expected_id, b):
     require(report.get("compiler_ref_supplied") == expected_id["source"]["commit"]
             and report.get("toolchains") == expected_id["toolchains"],
             "library receipt source or toolchain differs from active compiler")
-    require(report.get("baseline_sha256") == digest(b["BASELINE"])
+    require(report.get("baseline_sha256") == hashlib.sha256(raw).hexdigest()
             and report.get("reviewed_compiler_source") == baseline["reviewed_compiler_source"],
             "library parity receipt uses a stale expectation")
     require(report["rows"].keys() == baseline["rows"].keys(), "missing staged library or control")
@@ -266,7 +267,7 @@ def run_core(compiler, env, rust, directory, consumer, run):
     isolated = {"PATH": rust["PATH"], "RUSTC": rust["RUSTC"],
                 "HOME": str(rust_home), "CARGO_HOME": str(rust_home), "TMPDIR": str(consumer),
                 **{name: value for name, value in rust.items() if name.startswith("CARGO_")}}
-    receipt = scripts["verify"](compiler, consumer, env=env, rust=isolated)
+    receipt = scripts["verify"](compiler, consumer, env=env, rust=isolated, heap_stack=True)
     rows += consumer_rows(receipt, report, b["PROFILES"])
     # Reached only after the existing manual smoke completed in check.py parity.
     rows.append(entry_row("manual smoke", "imported library regeneration", "typed-ir", "debug+release",
