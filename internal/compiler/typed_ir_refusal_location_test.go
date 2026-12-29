@@ -290,6 +290,7 @@ type refusalLocationFile struct {
 
 func checkTypedIRRefusalLocation(t *testing.T, files []refusalLocationFile, mode string, want Reject) {
 	t.Helper()
+	typedIRErrorsJoinRequireOrdinaryProfile(t, false)
 	root := t.TempDir()
 	source, output := filepath.Join(root, "source"), filepath.Join(root, "output")
 	for _, file := range files {
