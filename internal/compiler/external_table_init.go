@@ -463,13 +463,19 @@ func (c *Compiler) proveExternalInitUses(p *Package, table *types.Var, plan *ext
 				}
 			}
 			if ordinary && plan.fixed != nil {
-				ast.PreorderStack(d, nil, func(n ast.Node, ancestors []ast.Node) bool {
+				var ancestors []ast.Node
+				ast.Inspect(d, func(n ast.Node) bool {
+					if n == nil {
+						ancestors = ancestors[:len(ancestors)-1]
+						return true
+					}
 					if s, ok := n.(*ast.SelectorExpr); ok {
 						if ix := externalFixedTableScalarRead(p, table, s); ix != nil && externalFixedFieldValue(s, ancestors) {
 							addRead(ix.X)
 							plan.fixed.reads[s] = ix
 						}
 					}
+					ancestors = append(ancestors, n)
 					return true
 				})
 			}
