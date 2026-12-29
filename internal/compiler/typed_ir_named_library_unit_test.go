@@ -46,7 +46,8 @@ func ExtraForTests() int {return 0}
 import ("testing"; n "example.org/numbers")
 func TestSecond(t *testing.T){if n.Read()!=112 || n.Count([]byte("ab"))!=2 {t.Fatal("state")}}
 `)
-	translate := func(tag, mode, name string, want bool, flags ...string) string {
+	translate := func(t *testing.T, tag, mode, name string, want bool, flags ...string) string {
+		t.Helper()
 		t.Helper()
 		out := filepath.Join(root, tag)
 		os.Args = []string{"go2rust", "translate", "--source", mod, "--backend", "typed-ir", "--package", ".", "--out", out, "--postprocess", "none", "--tests", mode, "--crate-name", name}
@@ -72,8 +73,8 @@ func TestSecond(t *testing.T){if n.Read()!=112 || n.Count([]byte("ab"))!=2 {t.Fa
 	}
 	const flag = "--initialized-library-export"
 	exports := []string{flag, "Read", "--initialized-library-byte-input-export", "Count"}
-	both := translate("unit", "unit", "auto", true, exports...)
-	prod := translate("omit", "omit", "auto", true, exports...)
+	both := translate(t, "unit", "unit", "auto", true, exports...)
+	prod := translate(t, "omit", "omit", "auto", true, exports...)
 	for _, rel := range []string{"Cargo.lock", "go2rust-manifest.json", "go2rust-typed-ir.json", "src/lib.rs", "src/go/lib.rs"} {
 		if !bytes.Equal(read(prod, rel), read(both, rel)) {
 			t.Fatalf("tests changed production artifact %s", rel)
@@ -86,16 +87,23 @@ func TestSecond(t *testing.T){if n.Read()!=112 || n.Count([]byte("ab"))!=2 {t.Fa
 	if data := string(read(both, "unit/go2rust-original-test-roots.json")); !strings.Contains(data, "TestFirst") || !strings.Contains(data, "TestSecond") {
 		t.Fatal(data)
 	}
-	translate("byte", "unit", "named_bytes", true, exports[2:]...)
-	translate("private", "unit", "named", false, flag, "private")
-	translate("test_export", "unit", "named", false, flag, "ExtraForTests")
-	translate("duplicate", "unit", "named", false, flag, "Read", "--crate-name", "two")
-	translate("bad", "unit", "mod", false, flag, "Read")
-	translate("resource", "unit", "named", false, "--initialized-library-resource-factory", "Read")
-	translate("diagnostic", "unit", "named", false, flag, "Read", "--diagnostics", filepath.Join(root, "report"))
+	t.Run("ordinary flags", func(t *testing.T) {
+		t.Setenv("GOFLAGS", "-tags=feature")
+		write("feature.go", "//go:build feature\n\npackage numbers\nfunc Feature() int { return 99 }\n")
+		defer os.Remove(filepath.Join(mod, "feature.go"))
+		translate(t, "feature", "omit", "auto", true, flag, "Feature")
+		translate(t, "feature_unit", "unit", "auto", true, flag, "Feature")
+	})
+	translate(t, "byte", "unit", "named_bytes", true, exports[2:]...)
+	translate(t, "private", "unit", "named", false, flag, "private")
+	translate(t, "test_export", "unit", "named", false, flag, "ExtraForTests")
+	translate(t, "duplicate", "unit", "named", false, flag, "Read", "--crate-name", "two")
+	translate(t, "bad", "unit", "mod", false, flag, "Read")
+	translate(t, "resource", "unit", "named", false, "--initialized-library-resource-factory", "Read")
+	translate(t, "diagnostic", "unit", "named", false, flag, "Read", "--diagnostics", filepath.Join(root, "report"))
 	t.Run("stale", func(t *testing.T) {
 		modules := &typedIRMaintenanceModuleSnapshot{}
-		p, err := loadTypedIRWithMaintenanceIntent(mod, ".", "omit", "", "", "", false, modules)
+		p, err := loadOrdinaryLibrarySources(mod, ".", modules)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -119,20 +127,42 @@ func TestSecond(t *testing.T){if n.Read()!=112 || n.Count([]byte("ab"))!=2 {t.Fa
 		if runTypedIRProduct(&unit, p.Compiler.root, ".", out, "none", "", "unit", "", "", "", typedIRMaintenanceOptions{}, typedIRDiagnosticOptions{}, false, "", "", false, false) != 0 {
 			t.Fatal("missing original unit graph")
 		}
+		t.Run("added production file", func(t *testing.T) {
+			write("late.go", "package numbers\nfunc init(){state++}\n")
+			defer os.Remove(filepath.Join(mod, "late.go"))
+			var changed *IRProgram
+			if runTypedIRProduct(&changed, p.Compiler.root, ".", out, "none", "", "unit", "", "", "", typedIRMaintenanceOptions{}, typedIRDiagnosticOptions{}, false, "", "", false, false) != 0 {
+				t.Fatal("missing augmented graph")
+			}
+			if err := plan.attachOriginalTests(changed); err == nil || !strings.Contains(err.Error(), "late.go") {
+				t.Fatalf("missed added production initializer: %v", err)
+			}
+		})
 		if err := plan.attachOriginalTests(unit); err != nil {
 			t.Fatal(err)
 		}
-		if err := plan.checkLibrarySources(modules, unit); err != nil {
+		if err := plan.checkLibrarySources(modules, unit, "."); err != nil {
+			t.Fatal(err)
+		}
+		write("late_test.go", "//go:build ignoredlate\n\npackage numbers\n")
+		if err := plan.checkLibrarySources(modules, unit, "."); err != nil {
+			t.Fatalf("ignored test changed selection: %v", err)
+		}
+		write("late_test.go", "package numbers\nimport \"testing\"\nfunc TestLater(t *testing.T){}\n")
+		if plan.checkLibrarySources(modules, unit, ".") == nil {
+			t.Fatal("accepted new original test")
+		}
+		if err := os.Remove(filepath.Join(mod, "late_test.go")); err != nil {
 			t.Fatal(err)
 		}
 		write("lib_test.go", same+"// changed\n")
-		if plan.checkLibrarySources(modules, unit) == nil {
+		if plan.checkLibrarySources(modules, unit, ".") == nil {
 			t.Fatal("accepted changed test source")
 		}
 		write("lib_test.go", same)
 		module := string(read(mod, "go.mod"))
 		write("go.mod", module+"// changed\n")
-		if plan.checkLibrarySources(modules, unit) == nil {
+		if plan.checkLibrarySources(modules, unit, ".") == nil {
 			t.Fatal("accepted changed module")
 		}
 		write("go.mod", module)
@@ -141,8 +171,8 @@ func TestSecond(t *testing.T){if n.Read()!=112 || n.Count([]byte("ab"))!=2 {t.Fa
 		}
 	})
 	write("lib_test.go", same+"func TestMain(m *testing.M){}\n")
-	translate("test_failure", "unit", "named", false, flag, "Read")
+	translate(t, "test_failure", "unit", "named", false, flag, "Read")
 	write("lib_test.go", same)
 	write("foreign.go", "package numbers\nimport _ \"os\"\n")
-	translate("foreign", "unit", "named", false, flag, "Read")
+	translate(t, "foreign", "unit", "named", false, flag, "Read")
 }

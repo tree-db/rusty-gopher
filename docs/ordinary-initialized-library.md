@@ -25,8 +25,10 @@ The production session, manifest and IR are the same as for the corresponding
 package, external tests, source manifest and original root receipt. Cargo
 compiles it only for the explicit test target. Its initializers run once in
 the test process and cannot change the session in an external client.
-Both graphs must translate from the same production sources before the
-compiler publishes the crate. Test-only declarations cannot be selected as
+Both graphs must agree on all production files in shared packages. Naming
+a crate preserves ordinary build flags. The compiler repeats Go file selection
+before publishing a named or tested library, including any external tests
+selected in unit mode. Test-only declarations cannot be selected as
 exports. Resource handles and selected failure reports retain their separate
 production-only invocations.
 

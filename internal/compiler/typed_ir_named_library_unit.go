@@ -3,6 +3,7 @@ package compiler
 import (
 	"bytes"
 	"fmt"
+	"path/filepath"
 	"strings"
 )
 
@@ -46,10 +47,18 @@ func (plan *typedIRInitializedLibraryPlan) attachOriginalTests(unit *IRProgram) 
 		}
 		byPath[row.Go] = row
 	}
+	production := make(map[string]bool)
 	for _, row := range p.Compiler.manifest {
+		production[row.Package] = true
 		if other, ok := byPath[row.Go]; !ok || other.Role != "production" ||
 			other.Package != row.Package || other.SHA256 != row.SHA256 {
 			return fmt.Errorf("different library source in original unit graph: %s", row.Go)
+		}
+		delete(byPath, row.Go)
+	}
+	for _, row := range unit.Compiler.manifest {
+		if _, extra := byPath[row.Go]; extra && row.Role == "production" && production[row.Package] {
+			return fmt.Errorf("additional library source in original unit graph: %s", row.Go)
 		}
 	}
 	for name := range files {
@@ -66,16 +75,72 @@ func (plan *typedIRInitializedLibraryPlan) attachOriginalTests(unit *IRProgram) 
 	return nil
 }
 
-func (plan *typedIRInitializedLibraryPlan) checkLibrarySources(modules *typedIRMaintenanceModuleSnapshot, unit *IRProgram) error {
+// Module custody is independent of the maintenance launch policy. Use the
+// ordinary loader and its effective build flags for both library graphs.
+func loadOrdinaryLibrarySources(src, selector string, modules *typedIRMaintenanceModuleSnapshot) (*IRProgram, error) {
+	root, err := filepath.Abs(src)
+	if err != nil {
+		return nil, err
+	}
+	root, err = filepath.EvalSymlinks(root)
+	if err != nil {
+		return nil, err
+	}
+	*modules, err = typedIRCaptureMaintenanceModules(root)
+	if err != nil {
+		return nil, err
+	}
+	p, err := loadTypedIR(root, selector, "omit")
+	if err != nil {
+		return nil, err
+	}
+	return p, typedIRRecheckMaintenanceModules(root, modules)
+}
+
+// A byte recheck alone misses newly selected files. Use the same Go tool
+// selection (including build constraints and external test variants) and
+// compare the complete ordered package and file identities before rename.
+func recheckLibrarySelection(p *IRProgram, selector, mode string) error {
+	fresh, err := loadTypedIR(p.Compiler.root, selector, mode)
+	if err != nil {
+		return err
+	}
+	if len(fresh.Packages) != len(p.Packages) || len(fresh.Files) != len(p.Files) {
+		return fmt.Errorf("changed initialized library %s source selection", mode)
+	}
+	for i, pkg := range p.Packages[1:] {
+		other := fresh.Packages[i+1]
+		if pkg.Path != other.Path || pkg.Name != other.Name || len(pkg.Files) != len(other.Files) {
+			return fmt.Errorf("changed initialized library package: %s", pkg.Path)
+		}
+		for j, id := range pkg.Files {
+			file, now := p.Files[id], fresh.Files[other.Files[j]]
+			if file.Path != now.Path || file.Physical != now.Physical || !bytes.Equal(file.Source, now.Source) {
+				return fmt.Errorf("changed initialized library source: %s", file.Path)
+			}
+		}
+	}
+	return nil
+}
+
+func (plan *typedIRInitializedLibraryPlan) checkLibrarySources(modules *typedIRMaintenanceModuleSnapshot, unit *IRProgram, selector string) error {
 	p := plan.program
 	if err := typedIRRecheckMaintenanceModules(p.Compiler.root, modules); err != nil {
 		return err
 	}
-	if err := p.checkSourceSnapshot(); err != nil {
+	if err := recheckLibrarySelection(p, selector, "omit"); err != nil {
 		return err
 	}
 	if unit != nil {
-		return unit.checkSourceSnapshot()
+		if err := recheckLibrarySelection(unit, selector, "unit"); err != nil {
+			return err
+		}
+		if err := unit.checkSourceSnapshot(); err != nil {
+			return err
+		}
 	}
-	return nil
+	if err := p.checkSourceSnapshot(); err != nil {
+		return err
+	}
+	return typedIRRecheckMaintenanceModules(p.Compiler.root, modules)
 }
