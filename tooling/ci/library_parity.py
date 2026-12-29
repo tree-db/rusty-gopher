@@ -187,7 +187,7 @@ def capture(child, outputs, deadline):
 def run(argv, cwd, env, logs, label, steps):
     argv = [str(x) for x in argv]
     started = time.monotonic()
-    timed_out = False
+    timed_out = completed = False
     overflow = status = None
     stdout, stderr = bytearray(), bytearray()
     with (logs / f"{label}.stdout").open("wb") as out, (logs / f"{label}.stderr").open("wb") as err:
@@ -201,15 +201,16 @@ def run(argv, cwd, env, logs, label, steps):
         else:
             # Popen.__exit__ waits without a deadline. Kill the group even
             # if its leader exited while a descendant still holds the pipes.
-            completed = False
             try:
                 overflow = capture(child, {"stdout": (stdout, out), "stderr": (stderr, err)},
                                    started + TIMEOUT)
-                completed = overflow is None
+                # Buffered output can cross the cap after the process
+                # finished. Sample before cleanup can supply a kill status.
+                completed = overflow is None or child.poll() is not None
             except subprocess.TimeoutExpired:
                 timed_out = True
             finally:
-                if not completed:
+                if not completed or overflow:
                     try:
                         os.killpg(child.pid, signal.SIGKILL)
                     except ProcessLookupError:
@@ -225,13 +226,22 @@ def run(argv, cwd, env, logs, label, steps):
                     status = child.wait(timeout=REAP_GRACE)
                 except subprocess.TimeoutExpired:
                     timed_out = True
-    step = {"argv": argv, "cwd": str(cwd), "exit": status, "timed_out": timed_out,
+    step = {"argv": argv, "cwd": str(cwd), "exit": status, "timed_out": timed_out, "completed": completed,
             "seconds": round(time.monotonic() - started, 3)}
     steps[label] = step
     if overflow:
         step["output_limit"] = overflow
         raise Failure("output-limit", f"{label} {overflow} exceeded {STREAM_BYTES} bytes")
     return step, bytes(stdout), bytes(stderr)
+
+
+def run_profile(stage, command, crate, env, directory, label, steps):
+    try:
+        return run(command, crate, env, directory, label, steps)
+    finally:
+        # Keep observed execution even when capture or a later input
+        # checkpoint fails. Only successful comparisons earn suite credit.
+        stage["executed"] = steps.get(label, {}).get("completed", False)
 
 
 def require_success(step):
@@ -468,12 +478,22 @@ def record_dependencies(executable, crate, mapped, harness, evidence):
     evidence.write_bytes(raw)
 
 
-def check_default_profiles(manifest):
+def check_default_profiles(manifest, backend="legacy"):
     # Cargo's artifact profile omits settings such as strip. Neither emitter
     # needs custom profiles for this comparison of ordinary Cargo defaults.
     with manifest.open("rb") as stream:
-        require("profile" not in tomllib.load(stream), "invalid-test-executable",
-                "generated manifest overrides ordinary Cargo profiles")
+        config = tomllib.load(stream)
+    require("profile" not in config, "invalid-test-executable",
+            "generated manifest overrides ordinary Cargo profiles")
+    if backend == "legacy":
+        # Cargo can mark a custom main as a test artifact too. Only the
+        # standard libtest harness is evidence for the named wrappers.
+        lib = config.get("lib", {})
+        require(isinstance(lib, dict) and lib.get("harness", True) is True and lib.get("test", True) is True,
+                "invalid-test-executable", "expected the standard library test harness")
+    else:
+        require(TYPED["original_test_harness"](manifest.parent) == manifest.parent / "src/go_test_main.rs",
+                "invalid-test-executable", "expected the sequential original Go test harness")
 
 
 def check_cargo_config(crate, env):
@@ -557,7 +577,7 @@ def qualify_product(cli, source, files, native, metadata, events, env, rust_env,
     require(manifest.is_file() and not manifest.is_symlink(),
             "invalid-output", "missing physical generated manifest")
     result["emitted"] = True
-    check_default_profiles(manifest)
+    check_default_profiles(manifest, backend)
 
     if backend == "typed-ir":
         declarations = typed_roots(crate, mapped, events, native, metadata)
@@ -578,7 +598,8 @@ def qualify_product(cli, source, files, native, metadata, events, env, rust_env,
         stage["stage"] = "build"
         try:
             pinned = ["--manifest-path", manifest, "--locked", "--offline"]
-            entry = crate / ("src/go_test_main.rs" if backend == "typed-ir" else "src/lib.rs")
+            harness = TYPED["original_test_harness"](crate) if backend == "typed-ir" else None
+            entry = harness or crate / "src/lib.rs"
             package_id = None
             for label, extra in (("metadata", ["--no-deps"]), ("resolution", [])):
                 tools.verify()
@@ -599,7 +620,6 @@ def qualify_product(cli, source, files, native, metadata, events, env, rust_env,
             tools.verify()
             check_cargo_config(crate, rust_env)
             check_generated(directory, result)
-            harness = TYPED["original_test_harness"](crate) if backend == "typed-ir" else None
             executable = test_executable(raw, crate, target, mode, package_id, harness)
             record_dependencies(executable, crate, mapped, harness, directory / f"{mode}-sources.d")
             stage.update(built=True, executable_sha256=sha(executable), stage="run")
@@ -611,8 +631,7 @@ def qualify_product(cli, source, files, native, metadata, events, env, rust_env,
             else:
                 command, child_env = [executable, "--test-threads=1"], rust_env
             with checkpoint(directory.parent, rows, result):
-                step, stdout, _ = run(command, crate, child_env, directory, f"{mode}-run", histories)
-                stage["executed"] = step["exit"] is not None and not step["timed_out"]
+                step, stdout, _ = run_profile(stage, command, crate, child_env, directory, f"{mode}-run", histories)
             require_success(step)
             if backend == "typed-ir":
                 outcomes = collect_typed(receipt, declarations, events)
