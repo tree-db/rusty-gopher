@@ -117,3 +117,62 @@ func main(){run(alpha)}`,
     }
  }
 }
+
+func TestTypedIRRecoverFormalCheckedScalarAndConditionalTransfers(t *testing.T){
+ typedIRErrorsJoinRequireOrdinaryProfile(t,false)
+ const source=`package main
+func observe(task func(), enabled, other bool){
+ defer func(){if recover()==nil{println("normal")}else{println("caught")}}()
+ if enabled{task()}
+ println(other)
+}
+func alpha(){panic("alpha")}
+func forward(flag bool){
+ if flag{observe(alpha,true,false)}else{observe(alpha,false,true)}
+}
+func main(){forward(true);forward(false);println("done")}
+`
+ typedIRNumericProductionParityExactSourceFirst(t,"example.test/recover-formal-checked-conditional",func(*testing.T)string{return source},"","caught\ntrue\nnormal\ndone\n")
+ p:=readableStraightActualSource(t,source)
+ q,stock,e:=typedIRErrorsJoinPrepareOrdinary(p)
+ if e!=nil||q==nil||stock==nil||!stock.matches(p,q)||verifyTypedIR(p)!=nil{t.Fatal("actual conditional formal source",e)}
+ receipt,ok:=prepareTypedIRRecoverFormal(p,q)
+ if !ok||receipt==nil||!receipt.current(p,q)||prepareTypedIRRecover(p,q)==nil||
+    len(receipt.incoming)!=2||len(receipt.calls)!=1||len(receipt.cfg)!=2{t.Fatal("different actual conditional/scalar transfer roster")}
+ f:=readableStraightActualFunction(t,p,"forward")
+ owner:=readableStraightActualFunction(t,p,"observe")
+ check:=func(label string,restore func()){
+  t.Helper()
+  ordinary:=verifyTypedIR(p)
+  copied,admitted:=prepareTypedIRRecoverFormal(p,q)
+  current:=receipt.current(p,q)
+  recovered:=prepareTypedIRRecover(p,q)
+  restore()
+  if ordinary!=nil||admitted||copied!=nil||current||recovered!=nil||
+     verifyTypedIR(p)!=nil||!receipt.current(p,q)||prepareTypedIRRecover(p,q)==nil{
+   t.Fatal(label,ordinary,admitted,current)
+  }
+ }
+ for _,row:=range []*IRFunction{f,owner}{
+  var branch *IRBlock
+  for j:=range row.Blocks[1:]{b:=&row.Blocks[j+1];if b.Term.Kind==IRBranch{
+   if branch!=nil{t.Fatal("different actual single conditional branch",row.Symbol)}
+   branch=b
+  }}
+  if branch==nil||len(branch.Term.Targets)!=2||branch.Term.Targets[0]==branch.Term.Targets[1]{t.Fatal("missing actual conditional transfer branch")}
+  previous:=append([]IRBlockID(nil),branch.Term.Targets...)
+  branch.Term.Targets=[]IRBlockID{previous[1],previous[0]}
+  check("ordinary-valid copied true/false successor swap changes exact conditional transfer",func(){branch.Term.Targets=previous})
+ }
+ var call typedIRRecoverSite
+ for site:=range receipt.incoming{if site.owner==f&&(call.owner==nil||site.block<call.block){call=site}}
+ if call.owner==nil{t.Fatal("missing actual conditional incoming call")}
+ actual:=f.Blocks[call.block].Instrs[call.index]
+ formal:=receipt.owners[owner]
+ if formal.ordinal!=0||len(actual.Inputs)!=3||actual.Inputs[1]==actual.Inputs[2]||
+    !typedIRRecoverSame(p,f.Values[actual.Inputs[1]].Type,f.Values[actual.Inputs[2]].Type){t.Fatal("different actual distinct same-type scalar input roster")}
+ copied:=typedIRRecoverCopiedInstruction(actual)
+ copied.Inputs[1],copied.Inputs[2]=copied.Inputs[2],copied.Inputs[1]
+ f.Blocks[call.block].Instrs[call.index]=copied
+ check("ordinary-valid copied same-type scalar source operand swap",func(){f.Blocks[call.block].Instrs[call.index]=actual})
+}

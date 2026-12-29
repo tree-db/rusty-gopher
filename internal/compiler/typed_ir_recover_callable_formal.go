@@ -3,6 +3,8 @@ package compiler
 import (
  "go/ast"
  "go/types"
+ "go/constant"
+ "go/token"
  "reflect"
 )
 
@@ -16,13 +18,22 @@ type typedIRRecoverFormalOwner struct{
  variable *types.Var
  ordinal int
 }
+type typedIRRecoverFormalCFG struct{
+ entry IRBlockID
+ terms []IRTerminator
+}
+type typedIRRecoverFormalGuard struct{
+ source *ast.IfStmt
+ truth bool
+}
 type typedIRRecoverFormalPlan struct{
  program *IRProgram
  bindings *typedIRInstanceBindings
  owners map[*IRFunction]typedIRRecoverFormalOwner
- calls,formations,incoming,loads map[typedIRRecoverSite]IRInstr
+ calls,formations,incoming,loads,samples map[typedIRRecoverSite]IRInstr
  targets map[*IRFunction][]*IRFunction
  places map[typedIRRecoverSite]IRPlace
+ cfg map[*IRFunction]typedIRRecoverFormalCFG
 }
 
 func typedIRRecoverFormalType(p *IRProgram,id IRTypeID)types.Type{
@@ -43,8 +54,8 @@ func typedIRRecoverFormalFrame(f *IRFunction)bool{
 }
 func(s *typedIRRecoverFormalPlan) site(k typedIRRecoverSite)bool{
  if s==nil{return false}
- _,a:=s.calls[k];_,b:=s.formations[k];_,c:=s.incoming[k];_,d:=s.loads[k]
- return a||b||c||d
+ _,a:=s.calls[k];_,b:=s.formations[k];_,c:=s.incoming[k];_,d:=s.loads[k];_,e:=s.samples[k]
+ return a||b||c||d||e
 }
 func typedIRRecoverFormalStandalone(f *IRFunction,call *ast.CallExpr)bool{
  if f==nil||f.Body==nil||call==nil{return false}
@@ -91,6 +102,201 @@ func typedIRRecoverFormalSoleUse(f *IRFunction,id IRValueID,consumer typedIRReco
  return count==1
 }
 
+// The first conditional transfer profile admits a checked statement in
+// an ordinary lexical block or If arm, not a loop, goto-dependent source,
+// select, range or nested literal. It proves the actual controlling
+// relation, rather than treating a copied terminator snapshot as source.
+func typedIRRecoverFormalGuards(f *IRFunction,call *ast.CallExpr)([]typedIRRecoverFormalGuard,bool){
+ var found []typedIRRecoverFormalGuard
+ count:=0
+ var visit func(ast.Stmt,[]typedIRRecoverFormalGuard)
+ visit=func(stmt ast.Stmt,guards []typedIRRecoverFormalGuard){
+  switch x:=stmt.(type){
+  case *ast.BlockStmt:
+   if x!=nil{for _,child:=range x.List{visit(child,guards)}}
+  case *ast.IfStmt:
+   if x==nil{return}
+   visit(x.Body,append(append([]typedIRRecoverFormalGuard(nil),guards...),typedIRRecoverFormalGuard{x,true}))
+   if x.Else!=nil{visit(x.Else,append(append([]typedIRRecoverFormalGuard(nil),guards...),typedIRRecoverFormalGuard{x,false}))}
+  case *ast.ExprStmt:
+   if ast.Unparen(x.X)==call{count++;found=append([]typedIRRecoverFormalGuard(nil),guards...)}
+  }
+ }
+ if f==nil||f.Body==nil||call==nil{return nil,false}
+ visit(f.Body,nil)
+ return found,count==1
+}
+func typedIRRecoverFormalReach(f *IRFunction,start,cut,want IRBlockID)bool{
+ if f==nil||start==0||want==0||int(start)>=len(f.Blocks)||int(want)>=len(f.Blocks){return false}
+ seen:=map[IRBlockID]bool{}
+ stack:=[]IRBlockID{start}
+ for len(stack)>0{
+  at:=stack[len(stack)-1];stack=stack[:len(stack)-1]
+  if at==cut||at==0||int(at)>=len(f.Blocks)||seen[at]{continue}
+  if at==want{return true};seen[at]=true
+  stack=append(stack,f.Blocks[at].Term.Targets...)
+ }
+ return false
+}
+func typedIRRecoverFormalSnapshot(f *IRFunction)typedIRRecoverFormalCFG{
+ out:=typedIRRecoverFormalCFG{entry:f.Entry,terms:make([]IRTerminator,len(f.Blocks))}
+ for j,b:=range f.Blocks{
+  row:=b.Term
+  row.Inputs=append([]IRValueID(nil),row.Inputs...)
+  row.Targets=append([]IRBlockID(nil),row.Targets...)
+  out.terms[j]=row
+ }
+ return out
+}
+// A controlling boolean condition is an actual constant or an immutable
+// checked ordinary bool formal. The latter has no storage write/address
+// authority, and every checked source occurrence is its own actual Load.
+func(s *typedIRRecoverFormalPlan) condition(p *IRProgram,pkg *Package,f *IRFunction,block IRBlockID,guard *ast.IfStmt)bool{
+ term:=f.Blocks[block].Term
+ if term.Kind!=IRBranch||len(term.Inputs)!=1||len(term.Targets)!=2||term.Span!=p.SpanNode(guard){return false}
+ expr:=ast.Unparen(guard.Cond)
+ tv,ok:=pkg.Info.Types[expr]
+ id:=term.Inputs[0]
+ actual:=typedIRRecoverFormalValue(p,f,id)
+ if !ok||tv.Type==nil||actual==nil||!types.Identical(tv.Type,actual)||!types.AssignableTo(actual,types.Typ[types.Bool]){return false}
+ def,ok:=typedIRRecoverFormalUniqueDef(f,id)
+ if !ok||def.block!=block||def.index!=len(f.Blocks[block].Instrs)-1{return false}
+ op:=typedIRRecoverFormalAt(f,def)
+ if op.Span!=p.SpanNode(expr)||op.Type!=f.Values[id].Type||f.Values[id].Span!=op.Span||
+    len(op.Results)!=1||op.Results[0]!=id||len(op.Inputs)!=0||op.Symbol!=0||op.Callee!=0{return false}
+ termUses:=0
+ for _,b:=range f.Blocks[1:]{
+  for _,v:=range b.Term.Inputs{if v==id{if b.ID!=block{return false};termUses++}}
+  for _,i:=range b.Instrs{
+   if i.Callee==id{return false}
+   for _,v:=range i.Inputs{if v==id{return false}}
+  }
+ }
+ for _,pl:=range f.Places[1:]{if pl.Base==id||pl.Index==id{return false}}
+ if termUses!=1{return false}
+ if tv.Value!=nil{
+  if tv.Value.Kind()!=constant.Bool||op.Op!=IRConst||len(op.Places)!=0||op.Constant==nil||
+     op.Constant.Kind()!=constant.Bool||constant.BoolVal(op.Constant)!=constant.BoolVal(tv.Value){return false}
+ }else{
+  name,ok:=expr.(*ast.Ident)
+  if !ok||op.Op!=IRLoad||len(op.Places)!=1{return false}
+  obj,ok:=pkg.Info.Uses[name].(*types.Var)
+  if !ok||obj==nil||obj.Pkg()!=pkg.Type||!types.Identical(obj.Type(),types.Typ[types.Bool]){return false}
+  slot:=s.bindings.locals[f.Instance][obj]
+  if slot==0||int(slot)>=len(p.Symbols){return false}
+  found:=false
+  for _,candidate:=range f.Params{if candidate==slot{found=true}}
+  if !found{return false}
+  symbol:=p.Symbols[slot]
+  if symbol.ID!=slot||symbol.Object!=obj||symbol.Kind!=IRSymbolVar||symbol.External||symbol.Global||symbol.Package!=f.Package||
+     !types.Identical(typedIRRecoverFormalType(p,symbol.Type),obj.Type()){return false}
+  immutable:=true
+  ast.Inspect(f.Body,func(n ast.Node)bool{
+   if !immutable{return false}
+   var destinations []ast.Expr
+   switch x:=n.(type){
+   case *ast.AssignStmt:destinations=x.Lhs
+   case *ast.IncDecStmt:destinations=[]ast.Expr{x.X}
+   case *ast.UnaryExpr:if x.Op==token.AND{destinations=[]ast.Expr{x.X}}
+   }
+   for _,dest:=range destinations{
+    if ident,ok:=ast.Unparen(dest).(*ast.Ident);ok&&pkg.Info.Uses[ident]==obj{immutable=false;return false}
+   }
+   return true
+  })
+  if !immutable{return false}
+  uses:=map[IRSpan]bool{}
+  for ident,object:=range pkg.Info.Uses{if object==obj{
+   span:=p.SpanNode(ident);if span.File==0||uses[span]{return false};uses[span]=true
+  }}
+  knownPlaces:=map[IRPlaceID]bool{}
+  for _,b:=range f.Blocks[1:]{for j,other:=range b.Instrs{
+   if other.Symbol==slot{return false}
+   for _,place:=range other.Places{
+    if place==0||int(place)>=len(f.Places){return false}
+    pl:=f.Places[place]
+    if pl.Symbol!=slot{continue}
+    if knownPlaces[place]||other.Op!=IRLoad||len(other.Places)!=1||len(other.Inputs)!=0||len(other.Results)!=1||
+       other.Symbol!=0||other.Type!=symbol.Type||pl.ID!=place||pl.Kind!=IRPlaceSymbol||
+       pl.Parent!=0||pl.Base!=0||pl.Index!=0||len(pl.Field)!=0||pl.Type!=symbol.Type||
+       !uses[other.Span]||pl.Span!=other.Span{return false}
+    knownPlaces[place]=true;delete(uses,other.Span)
+    site:=typedIRRecoverSite{f,b.ID,j}
+    s.samples[site]=typedIRRecoverCopiedInstruction(other);s.places[site]=pl
+   }
+  }}
+  if len(uses)!=0||!knownPlaces[op.Places[0]]{return false}
+  for _,pl:=range f.Places[1:]{if pl.Symbol==slot&&!knownPlaces[pl.ID]{return false}}
+ }
+ s.samples[def]=typedIRRecoverCopiedInstruction(op)
+ return true
+}
+func(s *typedIRRecoverFormalPlan) path(p *IRProgram,pkg *Package,f *IRFunction,site typedIRRecoverSite,call *ast.CallExpr)bool{
+ guards,ok:=typedIRRecoverFormalGuards(f,call)
+ if !ok||site.owner!=f||!typedIRRecoverFormalReach(f,f.Entry,0,site.block)||typedIRRecoverBlockReentered(f,site.block){return false}
+ expected:=map[IRSpan]typedIRRecoverFormalGuard{}
+ for _,g:=range guards{
+  span:=p.SpanNode(g.source)
+  if span.File==0||expected[span].source!=nil{return false};expected[span]=g
+ }
+ for _,block:=range f.Blocks[1:]{
+  if block.Term.Kind!=IRBranch||!typedIRRecoverFormalReach(f,f.Entry,0,block.ID){continue}
+  if len(block.Term.Targets)!=2||block.Term.Targets[0]==block.Term.Targets[1]{return false}
+  a,b:=block.Term.Targets[0],block.Term.Targets[1]
+  yes:=typedIRRecoverFormalReach(f,a,block.ID,site.block)
+  no:=typedIRRecoverFormalReach(f,b,block.ID,site.block)
+  g,wanted:=expected[block.Term.Span]
+  if !wanted{
+   // A branch that reconverges before the transfer is not a controlling
+   // path. A checked top-level transfer cannot be moved into one arm.
+   if yes!=no{return false}
+   continue
+  }
+  if yes==no||yes!=g.truth||typedIRRecoverFormalReach(f,f.Entry,block.ID,site.block)||
+     !s.condition(p,pkg,f,block.ID,g.source){return false}
+  delete(expected,block.Term.Span)
+ }
+ if len(expected)!=0{return false}
+ snapshot:=typedIRRecoverFormalSnapshot(f)
+ if prior,ok:=s.cfg[f];ok&&!reflect.DeepEqual(prior,snapshot){return false}
+ s.cfg[f]=snapshot
+ return true
+}
+// Bind every evaluated argument in the original lexical order. The
+// independently checked FuncRef occupies its own row between any
+// ordinary scalar constant/identifier samples; no arbitrary computed
+// argument authority is added to this finite recovery profile.
+func(s *typedIRRecoverFormalPlan) scalarArgs(p *IRProgram,f,target *IRFunction,k typedIRRecoverSite,i IRInstr,call *ast.CallExpr,formal typedIRRecoverFormalOwner,formation typedIRRecoverSite)bool{
+ if len(i.Inputs)!=len(call.Args)||len(i.Inputs)!=len(target.Params)||k.index<len(i.Inputs){return false}
+ for j,v:=range i.Inputs{
+  def,ok:=typedIRRecoverFormalUniqueDef(f,v)
+  if !ok||def.block!=k.block||def.index!=k.index-len(i.Inputs)+j||!typedIRRecoverFormalSoleUse(f,v,k){return false}
+  if j==formal.ordinal{if def!=formation{return false};continue}
+  slot:=target.Params[j]
+  if slot==0||int(slot)>=len(p.Symbols){return false}
+  want:=typedIRRecoverFormalType(p,p.Symbols[slot].Type)
+  after:=typedIRRecoverSite{f,k.block,def.index+1}
+  if !typedIRRecoverSampledScalarValues(p,f,after,[]IRValueID{v},[]ast.Expr{call.Args[j]},[]types.Type{want}){return false}
+  op:=typedIRRecoverFormalAt(f,def)
+  s.samples[def]=typedIRRecoverCopiedInstruction(op)
+  if op.Op==IRLoad{
+   pkg:=p.SourcePackage(f.Package)
+   ident,ok:=ast.Unparen(call.Args[j]).(*ast.Ident)
+   if !ok||pkg==nil||pkg.Info==nil||pkg.Type==nil||len(op.Places)!=1{return false}
+   obj,ok:=pkg.Info.Uses[ident].(*types.Var)
+   if !ok||obj==nil||obj.Pkg()!=pkg.Type{return false}
+   slot:=s.bindings.locals[f.Instance][obj]
+   if slot==0||int(slot)>=len(p.Symbols)||op.Places[0]==0||int(op.Places[0])>=len(f.Places){return false}
+   row:=p.Symbols[slot];pl:=f.Places[op.Places[0]]
+   if row.ID!=slot||row.Object!=obj||row.Kind!=IRSymbolVar||row.Global||row.External||row.Package!=f.Package||
+      !types.Identical(typedIRRecoverFormalType(p,row.Type),obj.Type())||
+      pl.Symbol!=slot||pl.ID!=op.Places[0]||pl.Kind!=IRPlaceSymbol||pl.Parent!=0||pl.Base!=0||pl.Index!=0||len(pl.Field)!=0||pl.Type!=row.Type{return false}
+   s.places[def]=pl
+  }
+ }
+ return true
+}
+
 // Discover only actual selected ordinary source formals. If the caller
 // has none, return inert without inspecting unrelated package domains.
 // The opt-in profile is intentionally import-free and non-captured.
@@ -99,7 +305,7 @@ func prepareTypedIRRecoverFormal(p *IRProgram,q *typedIRInterfacePlanner)(*typed
  b:=q.familyBindings
  s:=&typedIRRecoverFormalPlan{program:p,bindings:b,owners:map[*IRFunction]typedIRRecoverFormalOwner{},
     calls:map[typedIRRecoverSite]IRInstr{},formations:map[typedIRRecoverSite]IRInstr{},incoming:map[typedIRRecoverSite]IRInstr{},
-    loads:map[typedIRRecoverSite]IRInstr{},targets:map[*IRFunction][]*IRFunction{},places:map[typedIRRecoverSite]IRPlace{}}
+    loads:map[typedIRRecoverSite]IRInstr{},samples:map[typedIRRecoverSite]IRInstr{},targets:map[*IRFunction][]*IRFunction{},places:map[typedIRRecoverSite]IRPlace{},cfg:map[*IRFunction]typedIRRecoverFormalCFG{}}
  for _,f:=range p.Functions{
     if f==nil{continue}
     for n,id:=range f.Params{
@@ -168,7 +374,7 @@ func prepareTypedIRRecoverFormal(p *IRProgram,q *typedIRInterfacePlanner)(*typed
                 actual.Symbol!=b.functions[ref.Instance]||sig==nil||!types.Identical(sig,ref.Signature)||
                 op.Span!=p.SpanNode(arg)||len(op.Results)!=1||op.Results[0]!=v||f.Values[v].Span!=op.Span||
                 !typedIRRecoverCallable(typedIRRecoverFormalValue(p,f,v))||len(actual.Params)!=0||len(actual.Results)!=0{return nil,false}
-             if _,dup:=s.formations[def];dup{return nil,false}
+             if _,dup:=s.formations[def];dup||!s.scalarArgs(p,f,target,k,i,call,targetFormal,def)||!s.path(p,pkg,f,k,call){return nil,false}
              seenOwner[name]=true
              s.formations[def]=typedIRRecoverCopiedInstruction(op);s.incoming[k]=typedIRRecoverCopiedInstruction(i)
              s.targets[target]=append(s.targets[target],actual)
@@ -179,7 +385,7 @@ func prepareTypedIRRecoverFormal(p *IRProgram,q *typedIRInterfacePlanner)(*typed
        if source==nil{continue}
        name,ok:=ast.Unparen(source.Fun).(*ast.Ident)
        if !ok||pkg.Info.Uses[name]!=formal.variable{continue}
-       if seenFormal[name]||!typedIRRecoverOrdinaryIndirectSource(p,q,f,i)||!typedIRRecoverFormalOrder(k,i)||len(s.calls)+len(s.incoming)>=128{return nil,false}
+       if seenFormal[name]||!typedIRRecoverOrdinaryIndirectSource(p,q,f,i)||!typedIRRecoverFormalOrder(k,i)||len(s.calls)+len(s.incoming)>=128||!s.path(p,pkg,f,k,source){return nil,false}
        v:=i.Callee;if !typedIRRecoverCallable(typedIRRecoverFormalValue(p,f,v)){return nil,false}
        def,ok:=typedIRRecoverFormalUniqueDef(f,v)
        if !ok||def.block!=k.block||def.index>=n||!typedIRRecoverFormalSoleUse(f,v,k){return nil,false}
@@ -224,5 +430,5 @@ func(s *typedIRRecoverFormalPlan) current(p *IRProgram,q *typedIRInterfacePlanne
  actual,ok:=prepareTypedIRRecoverFormal(p,q)
  return ok&&actual!=nil&&reflect.DeepEqual(s.owners,actual.owners)&&reflect.DeepEqual(s.calls,actual.calls)&&
     reflect.DeepEqual(s.formations,actual.formations)&&reflect.DeepEqual(s.incoming,actual.incoming)&&
-    reflect.DeepEqual(s.loads,actual.loads)&&reflect.DeepEqual(s.targets,actual.targets)&&reflect.DeepEqual(s.places,actual.places)
+    reflect.DeepEqual(s.loads,actual.loads)&&reflect.DeepEqual(s.samples,actual.samples)&&reflect.DeepEqual(s.targets,actual.targets)&&reflect.DeepEqual(s.places,actual.places)&&reflect.DeepEqual(s.cfg,actual.cfg)
 }
