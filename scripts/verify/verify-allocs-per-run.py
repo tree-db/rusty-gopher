@@ -413,13 +413,24 @@ func TestView(t *testing.T) {
     original = "peek([]byte(raw)) != 0"
     clamped = "len(keep([]byte(raw))) != len(raw)"
 
-    def check(name, helper, condition, *, external=False, suffix="", oracle=False, refusal=None, cgo=False):
+    def check(name, helper, condition, *, external=False, suffix="", oracle=False, refusal=None, cgo=False,
+              dependency=False, omit=False, unsafe=False):
         source = replay.scratch / (name + "-source")
         source.mkdir()
         (source / "go.mod").write_text("module example.test/rangebytes\n\ngo 1.26.3\n")
+        if dependency:
+            (source / "dep").mkdir()
+            (source / "dep/dep.go").write_text("package dep\nconst Index = 0\n")
+            helper = helper.replace("package rangebytes\n", 'package rangebytes\nimport "example.test/rangebytes/dep"\nconst _ = dep.Index\n')
+        extra = ()
+        if omit:
+            suffix += "func ExampleOmitted() {\n// Output:\n}\n"
+            extra = ("--omit-example-root", "ExampleOmitted")
         (source / "probe.go").write_text(helper)
         (source / "probe_test.go").write_text(test.replace("CONDITION", condition) + suffix)
         expected = Counter(["TestView"])
+        if omit:
+            expected["ExampleOmitted"] += 1
         if external:
             (source / "external_test.go").write_text(
                 'package rangebytes_test\nimport "testing"\nfunc TestExternal(t *testing.T) {}\n' +
@@ -429,6 +440,13 @@ func TestView(t *testing.T) {
         native = replay.run(name + "-go", [replay.go, "test", "-p", "1", "-count=1", "-v",
                                           HEAP_FLAGS, "."], source, env)
         require(native_roots(native.stdout) == expected, native.stdout)
+        if omit:
+            del expected["ExampleOmitted"]
+        if unsafe:
+            result = replay.translate(name, source, extra=extra, expected=2)
+            require(result["code"] == "unsupported" and result["path"] == "probe_test.go" and
+                    "may expose unmodeled slice capacity" in result["detail"], result)
+            return
         if refusal:
             line, column, detail = refusal
             result = replay.translate(name, source, expected=2)
@@ -436,7 +454,7 @@ func TestView(t *testing.T) {
                                "line": line, "column": column, "detail": detail}, result)
             require(not (replay.scratch / name).is_symlink(), name)
             return
-        output = replay.translate(name, source, env=env)
+        output = replay.translate(name, source, env=env, extra=extra)
         if oracle:
             verify_capacity_sites(capacity_report(replay, name, output), source,
                                   [("probe_test.go", 5, 17, "nonescaping-temp32-or-heap")])
@@ -448,6 +466,17 @@ func TestView(t *testing.T) {
 
     check("range-poke", "package rangebytes\nfunc poke(b []byte) byte { (b)[0]++; return b[0] }\n",
           "poke(([]byte(raw))) != raw[0]+1", cgo=True)
+    for mode, options in [("plain", {}), ("dep", {"dependency": True}), ("omit", {"omit": True})]:
+        if options:
+            check("range-peek-" + mode, peek, original, unsafe=True, **options)
+        for slot, params, args in [("first", "b []byte, i int", "[]byte(raw), 0"),
+                                   ("last", "i int, b []byte", "0, ([]byte(raw))")]:
+            name = "range-" + mode + "-" + slot
+            helper = "package rangebytes\nfunc poke(" + params + ") byte { b[i]++; return b[i] }\n"
+            call = "poke(" + args + ")"
+            check(name, helper, call + " != raw[0]+1", **options)
+            check(name + "-reslice", helper.replace("return b[i]", "return b[:2][1]"),
+                  call + " != 0", unsafe=True, **options)
     check("range-argument", peek, original, oracle=True)
     check("range-external", peek, original, external=True, oracle=True)
     check("range-internal", peek, original, suffix=directive,

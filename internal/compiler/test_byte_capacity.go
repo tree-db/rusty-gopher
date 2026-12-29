@@ -128,8 +128,11 @@ func (c *Compiler) testRangeByteCapacitySites(primary *Package, directArgument b
 						}
 						// The native oracle is unnecessary if checked uses
 						// already hide capacity, even for an escaping slice.
-						if directArgument && (directLocalTestByteArgument(p, x, ancestors) == nil || c.byteCapacityHidden(p, x, ancestors)) {
-							return true
+						if directArgument {
+							fn, _ := directLocalTestByteArgument(p, x, ancestors)
+							if fn == nil || fn.Signature().Params().Len() != 1 || c.byteCapacityHidden(p, x, ancestors) {
+								return true
+							}
 						}
 						at := c.fs.PositionFor(x.Pos(), false)
 						end := c.fs.PositionFor(x.End(), false)
@@ -153,11 +156,11 @@ func (c *Compiler) testRangeByteCapacitySites(primary *Package, directArgument b
 // Use the same capacity proof before native fact collection and after
 // emission. The callee may edit this copy without exposing spare capacity.
 func (c *Compiler) ordinaryIndexedByteArgument(p *Package, value *ast.CallExpr, parents []ast.Node) bool {
-	fn := directLocalTestByteArgument(p, value, parents)
-	return fn != nil && c.indexedByteFormal(p, fn, 0, true)
+	fn, pos := directLocalTestByteArgument(p, value, parents)
+	return fn != nil && c.indexedByteFormal(p, fn, pos, true)
 }
 
-func directLocalTestByteArgument(p *Package, value *ast.CallExpr, parents []ast.Node) *types.Func {
+func directLocalTestByteArgument(p *Package, value *ast.CallExpr, parents []ast.Node) (*types.Func, int) {
 	for len(parents) > 0 {
 		if _, ok := parents[len(parents)-1].(*ast.ParenExpr); !ok {
 			break
@@ -165,23 +168,27 @@ func directLocalTestByteArgument(p *Package, value *ast.CallExpr, parents []ast.
 		parents = parents[:len(parents)-1]
 	}
 	if len(parents) == 0 {
-		return nil
+		return nil, -1
 	}
 	call, ok := parents[len(parents)-1].(*ast.CallExpr)
-	if !ok || call.Ellipsis.IsValid() || len(call.Args) != 1 || ast.Unparen(call.Args[0]) != value {
-		return nil
+	if !ok || call.Ellipsis.IsValid() {
+		return nil, -1
 	}
 	id, _ := ast.Unparen(call.Fun).(*ast.Ident)
 	fn, _ := p.Info.Uses[id].(*types.Func)
 	if fn == nil || fn.Pkg() != p.Type {
-		return nil
+		return nil, -1
 	}
 	sig := fn.Signature()
-	if sig.Recv() != nil || sig.Variadic() || sig.TypeParams().Len() != 0 ||
-		sig.Params().Len() != 1 || !types.Identical(sig.Params().At(0).Type(), p.Info.TypeOf(value)) {
-		return nil
+	if sig.Recv() != nil || sig.Variadic() || sig.TypeParams().Len() != 0 || sig.Params().Len() != len(call.Args) {
+		return nil, -1
 	}
-	return fn
+	for pos, arg := range call.Args {
+		if ast.Unparen(arg) == value && types.Identical(sig.Params().At(pos).Type(), p.Info.TypeOf(value)) {
+			return fn, pos
+		}
+	}
+	return nil, -1
 }
 
 func (c *Compiler) countTestByteCapacityPositions(p *Package, f *ast.File, counts map[testByteCapPosition]int) {
