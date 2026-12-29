@@ -115,6 +115,84 @@ func main() { fmt.Println(a.Value(), b.Value(), a.Count(3).Add(a.Value())) }
     print("moved and revised same-basename libraries matched both profiles, private imports refused")
 
 
+def check_members(cli, work, env, rust, profiles):
+    """An exported type must not expose unexported fields or inherent methods."""
+    root = work / "members"
+    caller = root / "caller"
+    (caller / "src").mkdir(parents=True)
+    box = root / "box"
+    box.mkdir()
+    (box / "go.mod").write_text("module example.org/box\n\ngo 1.23\n")
+    (box / "value.go").write_text("""package box
+type Box struct { Visible, size int }
+func New(n int) Box { return Box{Visible:n+1, size:n} }
+func (b Box) hidden() int { return b.size }
+""")
+    (box / "method.go").write_text("package box\nfunc (b Box) Read() int { return b.hidden() }\n")
+    circle = root / "circle"
+    shutil.copytree(ROOT / "upstream/go-circbuf", circle)
+    for src in (box, circle):
+        run([cli, "translate", "--source", src, "--package", ".", "--postprocess", "none",
+             "--crate-name", src.name + "_lib", "--out", root / (src.name + "_lib")], root, env)
+    (caller / "go.mod").write_text("""module example.org/client
+
+go 1.23
+require example.org/box v0.0.0
+require github.com/armon/circbuf v0.0.0
+replace example.org/box => ../box
+replace github.com/armon/circbuf => ../circle
+""")
+    (caller / "main.go").write_text("""package main
+import ("fmt"; "example.org/box"; "github.com/armon/circbuf")
+func main() {
+    b := box.New(7)
+    b.Visible++
+    c, err := circbuf.NewBuffer(7)
+    if err != nil { panic(err) }
+    fmt.Println(b.Visible, b.Read(), c.Size())
+}
+""")
+    want = run(["go", "run", "-trimpath", "-buildvcs=false", "."], caller, env)
+    require(want == b"9 7 7\n", want)
+    (caller / "Cargo.toml").write_text("""[package]
+name = "member-client"
+version = "0.1.0"
+edition = "2021"
+[dependencies]
+box_lib = {path = "../box_lib"}
+circle_lib = {path = "../circle_lib"}
+""")
+    main = caller / "src/main.rs"
+    main.write_text("""fn main() {
+    let mut b = box_lib::go_package::g_New(7);
+    b.g_Visible += 1;
+    let (c, err) = circle_lib::go_package::g_NewBuffer(7);
+    assert!(err.is_none());
+    println!("{} {} {}", b.g_Visible, box_lib::go_package::g_Box::g_Read(b.clone()),
+             circle_lib::go_package::g_Buffer::g_Size(c));
+}
+""")
+    run(["cargo", "generate-lockfile", "--offline"], caller, rust)
+    for profile, flags in profiles:
+        got = run(["cargo", "run", "--locked", "--offline", *flags], caller, rust)
+        require(got == want, f"{profile} public record members: {got!r}")
+    for code, member, body in (
+        ("E0616", "g_size", "box_lib::go_package::g_New(7).g_size = 0;"),
+        ("E0624", "g_hidden", "box_lib::go_package::g_Box::g_hidden(box_lib::go_package::g_New(7));"),
+        ("E0616", "g_size", "circle_lib::go_package::g_NewBuffer(7).0.with_mut(|b| b.g_size = 0);"),
+    ):
+        main.write_text("fn main() { " + body + " }\n")
+        p = subprocess.run(["cargo", "check", "--locked", "--offline", "--message-format=json"],
+                           env=rust, cwd=caller, capture_output=True, timeout=120)
+        errors = [r for r in map(json.loads, p.stdout.splitlines())
+                  if r["reason"] == "compiler-message" and r["message"]["level"] == "error"]
+        require(p.returncode != 0 and len(errors) == 1 and
+                errors[0]["target"]["name"] == "member-client" and
+                (errors[0]["message"].get("code") or {}).get("code") == code and
+                member in errors[0]["message"]["message"], (code, member, errors))
+    print("public record members matched Go, three private member accesses refused")
+
+
 def check_specializations(cli, work, env, rust, profiles):
     """Use both public constructor and record variants from a separate crate."""
     source = work / "generic"
@@ -235,6 +313,7 @@ fn main() {{
         require(lock == (consumer / "Cargo.lock").read_bytes(), "consumer lock changed")
         print(f"{profile}: 8 original tests, 16 matching results from two dependencies")
     check_regeneration(cli, work, env, rust, profiles)
+    check_members(cli, work, env, rust, profiles)
     if heap_stack:
         check_specializations(cli, work, env, rust, profiles)
 
