@@ -1,6 +1,7 @@
 package compiler
 
 import(
+ "go/token"
  "os"
  "path/filepath"
  "strings"
@@ -133,6 +134,112 @@ func TestTypedIRConcreteValueRecordBoundMethodSourceAndCopiedReceipt(t *testing.
  if err=verifyTypedIR(p);err!=nil{t.Fatal("restored actual concrete record",err)}
  selected,err=prepareTypedIRComplexScalarsWithFmtBoxes(p,nil,nil,q,nil)
  if err!=nil||!selected{t.Fatal("restored original concrete value method profile",err)}
+}
+
+
+// Independent ordinary value-method argument and ignored-result source
+// witnesses. Keep the two actual source shapes distinct so one failed
+// predicate cannot masquerade as the other.
+const typedIRConcreteValueMethodComputedComplexSource=`package main
+type Carrier[T any] struct { Value T; Mark int }
+func (c Carrier[T]) Change(next T) T { c.Value=next; println(c.Mark); return c.Value }
+func main(){
+ p:=Carrier[complex64]{Value:9+2i,Mark:17}
+ z,w:=complex64(8+4i),complex64(2+1i)
+ got:=p.Change(z-w)
+ println(int(real(got)),int(imag(got)),int(real(p.Value)),int(imag(p.Value)))
+}
+`
+const typedIRConcreteValueMethodDiscardedResultSource=`package main
+type Parcel[T any] struct { Data T; Serial int }
+func (p Parcel[T]) Replace(next T) T { println(p.Serial); p.Data=next; return p.Data }
+func main(){
+ p:=Parcel[complex128]{Data:9-3i,Serial:27}
+ p.Replace(complex128(6-1i))
+ println(int(real(p.Data)),int(imag(p.Data)))
+ x:=p.Replace(complex128(5+2i))
+ println(int(real(x)),int(imag(x)),int(real(p.Data)),int(imag(p.Data)))
+}
+`
+
+func TestTypedIRConcreteValueRecordComputedAndDiscardedProductionParity(t *testing.T){
+ for _,row:=range []struct{name,source,stderr string}{
+  {"computed-complex",typedIRConcreteValueMethodComputedComplexSource,"17\n6 3 9 2\n"},
+  {"discarded-result",typedIRConcreteValueMethodDiscardedResultSource,"27\n9 -3\n27\n5 2 9 -3\n"},
+ }{t.Run(row.name,func(t *testing.T){
+  typedIRNumericProductionParityExactSourceFirst(t,"example.test/concrete-value-"+row.name,func(*testing.T)string{return row.source},"",row.stderr)
+ })}
+}
+
+func TestTypedIRConcreteValueRecordComputedAndDiscardedPhysicalControls(t *testing.T){
+ for _,row:=range []struct{name,source string}{
+  {"computed-complex",typedIRConcreteValueMethodComputedComplexSource},
+  {"discarded-result",typedIRConcreteValueMethodDiscardedResultSource},
+ }{t.Run(row.name,func(t *testing.T){
+  p:=readableStraightActualSource(t,row.source)
+  q,stock,err:=typedIRErrorsJoinPrepareOrdinary(p)
+  if err!=nil||q==nil||stock==nil||verifyTypedIR(p)!=nil{t.Fatal("different actual ordinary concrete record method",err)}
+  b:=stock.bindings
+  if b==nil||b.Graph==nil{t.Fatal("missing actual concrete instance graph")}
+  selected,err:=prepareTypedIRComplexScalarsWithFmtBoxes(p,nil,nil,q,nil)
+  if err!=nil||!selected{t.Fatal("actual concrete record method profile",err)}
+  f:=readableStraightActualFunction(t,p,"main")
+  ix:=newTypedIRStaticCallableIndex(b,f,newTypedIRRecursiveMethodFileIndex(p))
+  if ix==nil{t.Fatal("missing checked method caller index")}
+  var computed,discarded,materialized *IRInstr
+  calls:=0
+  for _,block:=range f.Blocks[1:]{for j:=range block.Instrs{
+   i:=&block.Instrs[j]
+   if i.Op!=IRCall||i.Callee==0{continue}
+   edge,ok:=typedIRProvedImmediateValueRecordMethod(b,f,*i,ix)
+   if !ok||edge==nil{t.Fatal("missing actual immediate value-record method")}
+   calls++
+   if row.name=="computed-complex"{
+    if edge.discardedResults||len(i.Inputs)!=1||len(i.Results)!=1{t.Fatal("different computed method ABI")}
+    if _,e:=typedIRCheckedStaticCallableEdgeWithIndex(b,f,*i,ix);e!=nil{t.Fatal("existing materialized static callable edge changed",e)}
+    producer,ok:=ix.producer(i.Inputs[0])
+    at:=ix.positions[i.Inputs[0]]
+    if !ok||producer.Op!=IRBinary||producer.Token!=token.SUB||len(producer.Inputs)!=2{t.Fatal("missing exact sampled noncommutative complex argument")}
+    computed=&f.Blocks[at.block].Instrs[at.index]
+   }else if len(i.Results)==0{
+    if !edge.discardedResults||discarded!=nil{t.Fatal("different actual source statement discard")}
+    if _,e:=typedIRCheckedStaticCallableEdgeWithIndex(b,f,*i,ix);e==nil{t.Fatal("old ordinary static edge acquired discard permission")}
+    discarded=i
+   }else{
+    if edge.discardedResults||materialized!=nil||len(i.Results)!=1{t.Fatal("different actual materialized method")}
+    if _,e:=typedIRCheckedStaticCallableEdgeWithIndex(b,f,*i,ix);e!=nil{t.Fatal("existing materialized static edge changed",e)}
+    materialized=i
+   }
+  }}
+  if row.name=="computed-complex"{
+   if calls!=1||computed==nil{t.Fatal("different actual computed method census")}
+   old:=*computed
+   copied:=typedIRMethodSiteCloneInstruction(old)
+   copied.Inputs[0],copied.Inputs[1]=copied.Inputs[1],copied.Inputs[0]
+   *computed=copied
+   ordinary:=verifyTypedIR(p)
+   _,admitted:=typedIRProvedValueRecordMethodRows(b,f)
+   *computed=old
+   if ordinary!=nil||admitted{t.Fatal("same-type swapped complex source operands not isolated and refused",ordinary,admitted)}
+  }else{
+   if calls!=2||discarded==nil||materialized==nil{t.Fatal("different actual independent discard/materialized census")}
+   oldValues,oldCall:=f.Values,*discarded
+   fresh:=IRValueID(len(f.Values))
+   typ:=f.Values[materialized.Results[0]].Type
+   f.Values=append(append([]IRValue(nil),f.Values...),IRValue{ID:fresh,Type:typ,Span:oldCall.Span})
+   copied:=typedIRMethodSiteCloneInstruction(oldCall)
+   copied.Results=[]IRValueID{fresh}
+   *discarded=copied
+   ordinary:=verifyTypedIR(p)
+   _,admitted:=typedIRProvedValueRecordMethodRows(b,f)
+   *discarded=oldCall
+   f.Values=oldValues
+   if ordinary!=nil||admitted{t.Fatal("fabricated unused result for source-discard statement not isolated and refused",ordinary,admitted)}
+  }
+  if err=verifyTypedIR(p);err!=nil{t.Fatal("restored actual concrete value method",err)}
+  selected,err=prepareTypedIRComplexScalarsWithFmtBoxes(p,nil,nil,q,nil)
+  if err!=nil||!selected{t.Fatal("restored actual computed/discarded method profile",err)}
+ })}
 }
 
 func TestTypedIRConcreteValueRecordAdjacentRefusals(t *testing.T){

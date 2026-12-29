@@ -139,8 +139,8 @@ func typedIRProvedConcreteValueFrame(b *typedIRInstanceBindings,f *IRFunction)bo
 // and chronology proof. There is no arbitrary retained callable grant.
 func typedIRProvedImmediateValueRecordMethod(b *typedIRInstanceBindings,f *IRFunction,call IRInstr,index *typedIRStaticCallableIndex)(*typedIRStaticCallableEdge,bool){
     if b==nil||index==nil||f==nil||call.Op!=IRCall||call.Callee==0||call.Ellipsis{return nil,false}
-    edge,err:=typedIRCheckedStaticCallableEdgeWithIndex(b,f,call,index)
-    if err!=nil||edge==nil||edge.sourceCall==nil||edge.target==nil||edge.discardedResults||
+    edge,err:=typedIRCheckedStaticConcreteValueMethodEdgeWithIndex(b,f,call,index)
+    if err!=nil||edge==nil||edge.sourceCall==nil||edge.target==nil||
         edge.ref.Kind!=typedIRBoundMethod||edge.ref.ReceiverMode!=typedIRCopyReceiver||
         edge.ref.DynamicInterface||edge.ref.Indirect||len(edge.ref.ReceiverPath)!=0||
         !typedIRMethodSiteIdentical(edge.ref.ReceiverType,edge.ref.DeclaredReceiver)||
@@ -157,7 +157,7 @@ func typedIRProvedImmediateValueRecordMethod(b *typedIRInstanceBindings,f *IRFun
     // checkedBoundMethodSite API is for external native targets only.
     source:=b.Program.SourcePackage(f.Package)
     proof:=&typedIRExplicitReceiverStorage{b:b,p:b.Program,f:f,index:index,source:source,
-        activeValues:map[IRValueID]bool{},activePlaces:map[IRPlaceID]bool{},operandBlock:invocation.block}
+        activeValues:map[IRValueID]bool{},activePlaces:map[IRPlaceID]bool{},operandBlock:invocation.block,complexRecordArguments:true}
     previous:=formation
     var conversions []IRValueID
     for j,arg:=range edge.sourceCall.Args{
