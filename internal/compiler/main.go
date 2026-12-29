@@ -2238,6 +2238,9 @@ func scalarMethodName(v *types.Named, s string) string {
 }
 func (e Emitter) basic(t types.Type, n ast.Node) string {
 	t = e.wallStockInteger(e.actualType(t))
+	if canonical := e.unitCallableAlias(t); canonical != nil {
+		t = canonical
+	}
 	// The joined ordinary binary32 payload accepts exact aliases, not
 	// defined numeric types. Keep native reads on its existing f32 path.
 	if alias, ok := t.(*types.Alias); ok && e.c != nil && e.p != nil && e.ordinaryAnyCollections() &&
@@ -2671,6 +2674,9 @@ func (e Emitter) structDecl(a *ast.TypeSpec) string {
 		e.reject(a, "type alias or generic type")
 	}
 	if a.Assign.IsValid() {
+		if t := e.unitCallableAlias(e.p.Info.Defs[a.Name].Type()); t != nil {
+			return "#[allow(non_camel_case_types)]\npub type " + name(a.Name.Name) + " = " + e.unitCallableType(t, a) + ";\n"
+		}
 		if e.stringBuilderAlias(e.p.Info.Defs[a.Name].Type()) {
 			return e.stringBuilderAliasDecl(a)
 		}

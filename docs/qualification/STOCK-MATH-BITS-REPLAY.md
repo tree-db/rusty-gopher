@@ -181,8 +181,13 @@ noncapturing literal that forwards its typed parameters to one such
 function. The helper may capture its root's testing handle, including
 for ordinary error reporting. The compiler rejects other captures,
 escaping or mutated bindings, asynchronous helper calls, and
-unproved function arguments. It rechecks both participating sources
-before publishing.
+unproved function arguments. A true Go alias in a proved signature
+uses the same representation as its target. A defined word type remains
+outside this rule. The compiler retains parser bytes for the helper,
+arguments, target, signature aliases and referenced package declarations,
+including called bodies and typed initializers. It checks these files
+again before publication. An unrelated file that exceeds the capture
+limit can stay outside the proof.
 
     python3 -IB scripts/verify/verify-external-unit-callable.py "$compiler"
 
