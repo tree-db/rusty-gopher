@@ -34,7 +34,7 @@ func TestTypedIRStartupArchiveIdentity(t *testing.T) {
 		"main":    compile("main", "original-id", "2"),
 	}
 	inspect := func() error {
-		_, err := typedIRExecutableInitTasks(rows, nil, "main", func(id string) string { return id }, profile, typedIRGoCommand(cache, "env"))
+		_, err := typedIRExecutableInitTasks(rows, nil, "main", func(id string) string { return id }, profile, typedIRGoCommand(cache, "env"), captureTypedIRStartupSDK(profile.GOROOT))
 		return err
 	}
 	if err := inspect(); err != nil {

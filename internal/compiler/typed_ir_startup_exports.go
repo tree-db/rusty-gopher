@@ -15,6 +15,7 @@ import (
 // Capture before the first list so replacement around selection is visible
 // on release. Only require this evidence for programs that use disk replay.
 type typedIRStartupReplay struct {
+	sdk     typedIRStartupSDK
 	list    *exec.Cmd
 	file    string
 	release func() error
@@ -22,7 +23,7 @@ type typedIRStartupReplay struct {
 }
 
 func captureTypedIRStartupReplay(probe *exec.Cmd, profile typedIRGoEnvironment, list *exec.Cmd) *typedIRStartupReplay {
-	s := &typedIRStartupReplay{list: list}
+	s := &typedIRStartupReplay{list: list, sdk: captureTypedIRStartupSDK(profile.GOROOT)}
 	s.file, s.release, s.err = typedIRInitializedLibraryDiagnosticFreezeGOENV(probe, profile)
 	return s
 }
@@ -51,6 +52,9 @@ func (s *typedIRStartupReplay) diskEnvironment(original []string) []string {
 // and compare build IDs before using any task symbols. Cache helpers own
 // their files' lifetimes, so use the driver's disk cache for this replay.
 func (p *IRProgram) bindLocalStartupExports(probe *exec.Cmd, profile typedIRGoEnvironment, envArgs []string, startup *typedIRStartupReplay, selected []byte, tests *typedIRTestSelection) error {
+	if err := startup.sdk.check(profile.GOROOT); err != nil {
+		return err
+	}
 	if startup.err != nil {
 		return startup.err
 	}
@@ -93,6 +97,9 @@ func (p *IRProgram) bindLocalStartupExports(probe *exec.Cmd, profile typedIRGoEn
 	if err := p.checkSourceSnapshot(); err != nil {
 		return err
 	}
+	if err := startup.sdk.check(observed.GOROOT); err != nil {
+		return err
+	}
 	list := startup.list
 	fresh, err := typedIRGoCommandOutput(typedIRFrozenGoCommand(list, startup.diskEnvironment(list.Env), list.Args[1:]...), "list")
 	if err != nil {
@@ -105,7 +112,7 @@ func (p *IRProgram) bindLocalStartupExports(probe *exec.Cmd, profile typedIRGoEn
 	if err != nil {
 		return err
 	}
-	if err := p.bindOrdinaryStartup(rows, tests, observed, local); err != nil {
+	if err := p.bindOrdinaryStartup(rows, tests, observed, local, startup.sdk); err != nil {
 		return err
 	}
 	return startup.close()

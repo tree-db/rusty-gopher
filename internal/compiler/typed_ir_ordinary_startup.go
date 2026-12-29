@@ -14,6 +14,7 @@ import (
 // root. Reuse that calculation without admitting an archive or treating
 // a synthetic test launcher as source.
 type typedIROrdinaryStartup struct {
+	sdk        typedIRStartupSDK
 	localOnly  bool
 	rows       map[string]typedIRSelectedListPackage
 	edges      map[string][]string
@@ -97,20 +98,20 @@ func typedIRRaceGoFlags(flags string) (bool, error) {
 
 // Checked local commands can establish every task without reading an
 // archive. Try this before consulting any cache helper for a second list.
-func (p *IRProgram) bindSourceStartup(selection *typedIRTestSelection, profile typedIRGoEnvironment) bool {
+func (p *IRProgram) bindSourceStartup(selection *typedIRTestSelection, profile typedIRGoEnvironment, sdk typedIRStartupSDK) bool {
 	plainRace := profile.GOFLAGS == "-race" && profile.CGO_ENABLED == "1" && profile.GOOS == "linux" && profile.GOARCH == "amd64"
 	if selection != nil || p.ordinaryStartup != nil || p.archiveSource != nil || profile.GOFLAGS != "" && !plainRace {
 		return false
 	}
-	order, ok := p.localCommandStartup()
+	order, ok := p.localCommandStartup(sdk)
 	if !ok {
 		return false
 	}
-	p.ordinaryStartup, p.InitPackages = &typedIROrdinaryStartup{localOnly: true}, order
+	p.ordinaryStartup, p.InitPackages = &typedIROrdinaryStartup{localOnly: true, sdk: sdk}, order
 	return true
 }
 
-func (p *IRProgram) bindOrdinaryStartup(input []typedIRSelectedListPackage, selection *typedIRTestSelection, profile typedIRGoEnvironment, probe *exec.Cmd) error {
+func (p *IRProgram) bindOrdinaryStartup(input []typedIRSelectedListPackage, selection *typedIRTestSelection, profile typedIRGoEnvironment, probe *exec.Cmd, sdk typedIRStartupSDK) error {
 	race, err := typedIRRaceGoFlags(profile.GOFLAGS)
 	if err != nil {
 		return err
@@ -119,13 +120,13 @@ func (p *IRProgram) bindOrdinaryStartup(input []typedIRSelectedListPackage, sele
 	if profile.GOCACHEPROG != "" || p.ordinaryStartup != nil || p.archiveSource != nil || profile.GOVERSION != "go1.26.3" {
 		return fmt.Errorf("ordinary executable requires the pinned Go task graph")
 	}
-	for name, digest := range typedIRArchivedRuntimeRootPins {
-		raw, err := readTypedIRStartupSDKSource(profile.GOROOT, name)
-		if err != nil || externalSHA(raw) != digest {
-			return fmt.Errorf("different pinned Go executable startup source: %s", name)
-		}
+	if err := sdk.check(profile.GOROOT); err != nil {
+		return err
 	}
-	s := &typedIROrdinaryStartup{rows: make(map[string]typedIRSelectedListPackage), edges: make(map[string][]string), logical: make(map[string]string)}
+	if err := sdk.checkRuntimePins(); err != nil {
+		return err
+	}
+	s := &typedIROrdinaryStartup{sdk: sdk, rows: make(map[string]typedIRSelectedListPackage), edges: make(map[string][]string), logical: make(map[string]string)}
 	if selection != nil {
 		s.launcher = selection.base + ".test"
 	}
@@ -177,7 +178,7 @@ func (p *IRProgram) bindOrdinaryStartup(input []typedIRSelectedListPackage, sele
 		}
 		return id
 	}
-	tasks, err := typedIRExecutableInitTasks(s.rows, s.edges, s.launcher, canonical, profile, probe)
+	tasks, err := typedIRExecutableInitTasks(s.rows, s.edges, s.launcher, canonical, profile, probe, sdk)
 	if err != nil {
 		return err
 	}
@@ -192,7 +193,7 @@ func (p *IRProgram) bindOrdinaryStartup(input []typedIRSelectedListPackage, sele
 
 func (s *typedIROrdinaryStartup) project(p *IRProgram) ([]IRPackageID, error) {
 	if s.localOnly {
-		if order, ok := p.localCommandStartup(); ok {
+		if order, ok := p.localCommandStartup(s.sdk); ok {
 			return order, nil
 		}
 		return nil, fmt.Errorf("different ordinary source-only startup graph")
@@ -246,7 +247,7 @@ func (s *typedIROrdinaryStartup) project(p *IRProgram) ([]IRPackageID, error) {
 // A source-only command has no stock task that can postpone a sibling.
 // Propagate the compiler's forwarding tasks in dependency order, then
 // apply encoded linker priorities. Never infer an uncertain initializer.
-func (p *IRProgram) localCommandStartup() ([]IRPackageID, bool) {
+func (p *IRProgram) localCommandStartup(sdk typedIRStartupSDK) ([]IRPackageID, bool) {
 	if p.Entry == 0 || int(p.Entry) >= len(p.Symbols) || len(p.TestRoots) != 0 || p.StockProfile == nil {
 		return nil, false
 	}
@@ -275,15 +276,8 @@ func (p *IRProgram) localCommandStartup() ([]IRPackageID, bool) {
 	if err != nil || len(members) != len(ids) {
 		return nil, false
 	}
-	for _, name := range []string{"src/cmd/link/internal/ld/inittask.go", "src/cmd/compile/internal/pkginit/init.go", "src/cmd/internal/objabi/path.go"} {
-		digest := typedIRExecutableInitPins[name]
-		if digest == "" {
-			digest = typedIRArchivedRuntimeRootPins[name]
-		}
-		raw, err := readTypedIRStartupSDKSource(p.StockProfile.GoRoot, name)
-		if err != nil || externalSHA(raw) != digest {
-			return nil, false
-		}
+	if sdk.check(p.StockProfile.GoRoot) != nil || sdk.checkLocalPins() != nil {
+		return nil, false
 	}
 	initial, err := typedIRArchivedLexicalOrder(members, edges)
 	if err != nil {

@@ -71,12 +71,12 @@ func snapshotTypedIRInitArchive(row typedIRSelectedListPackage, id, dest string,
 // init task. Its linker compares the entire encoded task name, including
 // the suffix, even for a forwarding task with no init functions.
 func typedIRExecutableInitTasks(rows map[string]typedIRSelectedListPackage, edges map[string][]string, launcher string,
-	canonical func(string) string, profile typedIRGoEnvironment, probe *exec.Cmd) (map[string]string, error) {
-	for name, digest := range typedIRExecutableInitPins {
-		raw, err := readTypedIRStartupSDKSource(profile.GOROOT, name)
-		if err != nil || externalSHA(raw) != digest {
-			return nil, fmt.Errorf("different pinned Go executable init-task source: %s", name)
-		}
+	canonical func(string) string, profile typedIRGoEnvironment, probe *exec.Cmd, sdk typedIRStartupSDK) (map[string]string, error) {
+	if err := sdk.check(profile.GOROOT); err != nil {
+		return nil, err
+	}
+	if err := sdk.checkTaskPins(); err != nil {
+		return nil, err
 	}
 	ids := typedIRArchivedMapKeys(rows)
 	slices.Sort(ids)
@@ -119,6 +119,9 @@ func typedIRExecutableInitTasks(rows map[string]typedIRSelectedListPackage, edge
 	if len(owners) < 2 {
 		return nil, fmt.Errorf("missing executable init-task exports")
 	}
+	if err := sdk.check(profile.GOROOT); err != nil {
+		return nil, err
+	}
 	cmd := typedIRFrozenGoCommand(probe, probe.Env, args...)
 	stdout, err := cmd.StdoutPipe()
 	if err != nil {
@@ -137,6 +140,9 @@ func typedIRExecutableInitTasks(rows map[string]typedIRSelectedListPackage, edge
 	}
 	if wait != nil {
 		return nil, fmt.Errorf("inspect executable init tasks: %w", wait)
+	}
+	if err := sdk.check(profile.GOROOT); err != nil {
+		return nil, err
 	}
 	if tasks["runtime"] == "" || tasks[launcher] == "" {
 		return nil, fmt.Errorf("missing actual executable runtime or launcher init task")
