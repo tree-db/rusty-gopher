@@ -75,7 +75,12 @@ The checked stock augmentation now also admits the external owner's
 actual `runtime` and `testing` exports for type checking. It verifies
 the active source closure, requires each dependency that reaches the
 augmented library to use its rebuilt variant, and checks the Go build ID
-in each imported archive's package definition. The owner sees the
+in each imported archive's package definition. A second listing uses
+the selected SDK directly, a fresh private build cache and no external
+cache helper. Both package definitions must match that build byte for
+byte. The importer retains only the privately built definitions, then
+the compiler removes the temporary cache. This costs one cold build
+for a selection that needs the verified rebuilt exports. The owner sees the
 named `runtime.Error` interface from that rebuilt export. The boundary
 requires the pinned Linux amd64 v1 stock inputs, CGO off, and empty
 effective `GOFLAGS` so source overlays cannot change those inputs.
