@@ -335,9 +335,21 @@ When two source initializers can run in either order, the ordinary loader
 reads the selected Go exports with the pinned SDK's `go tool nm`. It uses
 the linker's task names, stock dependencies and separate runtime root to
 determine which initializer runs first. This includes packages that only
-forward a dependency. With a cache program, the loader reacquires the
-exports in the driver's disk cache and checks the effective profile,
-selected sources, dependencies, build IDs and generated test launcher.
+forward a dependency. The loader reacquires the exports in the driver's
+disk cache and checks the effective profile, selected sources, dependencies
+and build IDs. It validates each embedded build ID on the private copy
+inspected by nm, with limits of 128 MiB per archive and 1 GiB per replay.
+The ordinary environment snapshot accepts a stable symlink and checks
+the link and target again before accepting the replay.
+
+A cache program may discard the generated test launcher when list exits.
+In that case the loader checks the launcher role, file-list shape, imports,
+remaps, dependencies and test variant identities, then uses the disk
+launcher's build ID. The original package sources determine test roots.
+The type importer still needs access to the original package exports.
+Without a cache program, the two generated launchers must also match
+byte for byte.
+
 For commands that import only local source, pinned compiler and linker
 rules can prove task priorities directly from the source graph.
 The compiler then checks the order against the
