@@ -1061,6 +1061,14 @@ func runTypedIRWithOrdinaryResourcesLayout(src,selector,out,mode,appendProfile,t
 		if err!=nil{typedIRReport(program,err)}
 		if diagnosticTxn!=nil{diagnosticTxn.stage="stock"}
 		progress.phase("graph.stock_providers")
+		// Reachability reconstructs the physical symbol table, including
+		// ordinary non-generic Test roots. Stock source/effect discovery
+		// must observe their actual current concrete bodies, not the
+		// pre-reconstruction source-registry symbol ordinals. The final
+		// rejoin after fixed-point convergence remains mandatory.
+		if len(program.TestRoots)!=0{
+			if err=bindTypedIRTestRoots(program,bindings);err!=nil{typedIRReport(program,err)}
+		}
 		if _,err=prepareTypedIRStockWithStringIndexDiscovery(interfaces,bindings,true);err!=nil{typedIRReport(program,err)}
 		if len(program.TestRoots)!=0{
 			// The actual opaque testing provider shares D's typed scalar
