@@ -47,3 +47,98 @@ func readTypedIRStartupSDKSource(root, name string) ([]byte, error) {
 	}
 	return raw, nil
 }
+
+// The driver's GOROOT may itself be a link. Resolve only that prefix,
+// once before selection. Remember both the reported directory entry
+// and physical directory, even when a replacement has identical pins.
+type typedIRStartupSDK struct {
+	reported string
+	resolved string
+	entry    os.FileInfo
+	target   os.FileInfo
+}
+
+func captureTypedIRStartupSDK(root string) typedIRStartupSDK {
+	s := typedIRStartupSDK{reported: root}
+	if !filepath.IsAbs(root) || filepath.Clean(root) != root {
+		return s
+	}
+	s.entry, _ = os.Lstat(root)
+	if resolved, err := filepath.EvalSymlinks(root); err == nil {
+		s.resolved = resolved
+		s.target, _ = os.Lstat(resolved)
+	}
+	return s
+}
+
+func (s typedIRStartupSDK) check(root string) error {
+	if s.reported == root && s.entry != nil && s.target != nil && s.target.IsDir() {
+		now := captureTypedIRStartupSDK(root)
+		if now.resolved == s.resolved && now.entry != nil && now.target != nil &&
+			os.SameFile(s.entry, now.entry) && os.SameFile(s.target, now.target) {
+			return nil
+		}
+	}
+	return fmt.Errorf("different ordinary startup SDK directory")
+}
+
+func (s typedIRStartupSDK) matches(name string) bool {
+	digest := typedIRExecutableInitPins[name]
+	if digest == "" {
+		digest = typedIRArchivedRuntimeRootPins[name]
+	}
+	if digest == "" || s.check(s.reported) != nil {
+		return false
+	}
+	raw, err := readTypedIRStartupSDKSource(s.resolved, name)
+	return err == nil && externalSHA(raw) == digest && s.check(s.reported) == nil
+}
+
+func (s typedIRStartupSDK) checkLocalPins() error {
+	for _, name := range []string{"src/cmd/link/internal/ld/inittask.go", "src/cmd/compile/internal/pkginit/init.go", "src/cmd/internal/objabi/path.go"} {
+		if !s.matches(name) {
+			return fmt.Errorf("different pinned Go local startup source: %s", name)
+		}
+	}
+	return nil
+}
+
+func (s typedIRStartupSDK) checkRuntimePins() error {
+	for name := range typedIRArchivedRuntimeRootPins {
+		if !s.matches(name) {
+			return fmt.Errorf("different pinned Go executable startup source: %s", name)
+		}
+	}
+	return nil
+}
+
+func (s typedIRStartupSDK) checkTaskPins() error {
+	for name := range typedIRExecutableInitPins {
+		if !s.matches(name) {
+			return fmt.Errorf("different pinned Go executable init-task source: %s", name)
+		}
+	}
+	return nil
+}
+
+// Startup-free profiles never consume this receipt. Check the exact
+// source set used by the selected path again after staging the crate.
+func (p *IRProgram) checkStartupSDK() error {
+	s := p.ordinaryStartup
+	if s == nil {
+		return nil
+	}
+	if p.StockProfile == nil {
+		return fmt.Errorf("missing ordinary startup SDK profile")
+	}
+	if err := s.sdk.check(p.StockProfile.GoRoot); err != nil {
+		return err
+	}
+	if s.localOnly {
+		return s.sdk.checkLocalPins()
+	}
+	if err := s.sdk.checkRuntimePins(); err != nil {
+		return err
+	}
+	return s.sdk.checkTaskPins()
+}

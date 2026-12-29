@@ -772,7 +772,7 @@ func loadTypedIRWithOwnedArchiveIntentAndLibraryDiagnosticProfile(src,selector,t
 		if _,err=prepareTypedIRTestRoots(p,selection,testing);err!=nil{return nil,err}
 	}
 	if len(startupRows) != 0 && (selection != nil || p.Entry != 0) && p.needsExecutableStartup() &&
-		!p.bindSourceStartup(selection, environment) {
+		!p.bindSourceStartup(selection, environment, startup.sdk) {
 		if err := p.bindLocalStartupExports(probe, environment, envArgs, startup, raw, selection); err != nil {
 			return nil, err
 		}
@@ -782,6 +782,7 @@ func loadTypedIRWithOwnedArchiveIntentAndLibraryDiagnosticProfile(src,selector,t
 
 func(p *IRProgram) checkSourceSnapshot()error{
 	if p==nil{return fmt.Errorf("missing source snapshot")}
+	if err:=p.checkStartupSDK();err!=nil{return err}
 	if p.ownedV7!=nil{
 		if p.ownedV7.program!=p||p.ownedV7.modules==nil{return fmt.Errorf("missing exact v7 source module snapshot")}
 		if err:=typedIRRecheckMaintenanceModules(p.Compiler.root,p.ownedV7.modules);err!=nil{return err}
@@ -1273,7 +1274,7 @@ func runTypedIRWithOrdinaryResourcesLayout(src,selector,out,mode,appendProfile,t
 		}
 	}else if deferredArchiveMap!=nil{fail("typed-ir-rust-source-map","missing actual deferred archive source-map custody")}
 	progress.phase("output.publish")
-	if err=program.Compiler.publishFiles(out,mode);err!=nil{fail("typed-ir-publication",err.Error())}
+	if err=program.Compiler.publishFilesChecked(out,mode,program.checkStartupSDK);err!=nil{fail("typed-ir-publication",err.Error())}
 	progress.finish()
 	fmt.Printf("typed-ir: generated %d Go source counterparts\n",len(program.Files)-1)
 	typedIRPrintManualMaintenance(maintenanceReport,changes)
