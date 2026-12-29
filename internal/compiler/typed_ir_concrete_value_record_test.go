@@ -285,3 +285,72 @@ func main(){b:=Box[complex64]{3+2i};go func(){println(b.Read()==3+2i)}()}
   if _,err:=os.Stat(out);!os.IsNotExist(err){t.Fatal("adjacent refused source emitted output",err)}
  })}
 }
+
+const typedIRConcreteValueMethodIncomingDynamicSource=`package main
+type Cell[T any] struct { Value T; Mark int }
+func (c Cell[T]) Read() T { println(c.Mark); return c.Value }
+type Reader interface { Read() int }
+func main(){
+  z:=complex64(3+4i)
+  c:=Cell[int]{Value:8,Mark:17}
+  var r Reader=c
+  println(r.Read(),int(real(z)),int(imag(z)))
+}
+`
+const typedIRConcreteValueMethodIncomingDirectControlSource=`package main
+type Cell[T any] struct { Value T; Mark int }
+func (c Cell[T]) Read() T { println(c.Mark); return c.Value }
+func main(){
+  z:=complex64(3+4i)
+  c:=Cell[int]{Value:8,Mark:17}
+  println(c.Read(),int(real(z)),int(imag(z)))
+}
+`
+const typedIRConcreteValueMethodIncomingNonComplexControlSource=`package main
+type Cell[T any] struct { Value T; Mark int }
+func (c Cell[T]) Read() T { println(c.Mark); return c.Value }
+type Reader interface { Read() int }
+func main(){
+  c:=Cell[int]{Value:8,Mark:17}
+  var r Reader=c
+  println(r.Read())
+}
+`
+
+func TestTypedIRConcreteValueMethodIncomingDynamicOwnership(t *testing.T){
+ typedIRErrorsJoinRequireOrdinaryProfile(t,false)
+ p:=readableStraightActualSource(t,typedIRConcreteValueMethodIncomingDynamicSource)
+ q,stock,err:=typedIRErrorsJoinPrepareOrdinary(p)
+ if err!=nil||q==nil||stock==nil||stock.bindings==nil||verifyTypedIR(p)!=nil{t.Fatal("different actual mixed dynamic value-method program",err)}
+ if len(q.methodSymbols)!=1{t.Fatal("missing exact actual incoming dynamic method census")}
+ for _,sym:=range q.methodSymbols{
+  f:=p.Function(sym)
+  if f==nil||f.Receiver==0||!typedIRProvedConcreteValueFrame(stock.bindings,f){t.Fatal("missing actually bound new concrete generic value-method frame")}
+ }
+ selected,err:=prepareTypedIRComplexScalarsWithFmtBoxes(p,nil,nil,q,nil)
+ if selected||err==nil||err.Error()!="typed complex values require the checked ordinary finite-storage and scalar-map ownership profile"{
+  t.Fatal("unproved incoming dynamic value-method frame acquired ordinary complex ownership",selected,err)
+ }
+ // The actual profile is selected elsewhere in this source, not by a
+ // complex interface operand. Preserve the public source refusal.
+ dir:=typedIRScalarBinarySearchFixture(t,typedIRConcreteValueMethodIncomingDynamicSource)
+ out:=filepath.Join(t.TempDir(),"generated")
+ var got any
+ func(){defer func(){got=recover()}();_ = runTypedIR(dir,".",out,"none","","omit")}()
+ reject,ok:=got.(Reject)
+ if !ok||reject.Code!="typed-ir-unsupported"||reject.Detail!="typed complex values require the checked ordinary finite-storage and scalar-map ownership profile"{
+  t.Fatalf("different incoming dynamic source refusal: %#v",got)
+ }
+ if _,err:=os.Stat(out);!os.IsNotExist(err){t.Fatal("refused incoming dynamic source emitted output",err)}
+}
+
+// Exact direct complex-profile contrast and independently admitted
+// noncomplex dynamic-interface path remain ordinary native/Rust parity.
+func TestTypedIRConcreteValueMethodIncomingDynamicControlsParity(t *testing.T){
+ for _,row:=range []struct{name,source,stderr string}{
+  {"direct-complex-control",typedIRConcreteValueMethodIncomingDirectControlSource,"17\n8 3 4\n"},
+  {"noncomplex-dynamic-control",typedIRConcreteValueMethodIncomingNonComplexControlSource,"17\n8\n"},
+ }{t.Run(row.name,func(t *testing.T){
+  typedIRNumericProductionParityExactSourceFirst(t,"example.test/concrete-value-"+row.name,func(*testing.T)string{return row.source},"",row.stderr)
+ })}
+}

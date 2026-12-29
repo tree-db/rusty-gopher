@@ -383,6 +383,20 @@ func prepareTypedIRComplexScalarsWithFmtBoxes(p *IRProgram,shared *typedIRShared
         owner:=p.SourcePackage(s.Package)
         if !ok||s.External||owner==nil||owner.Type==nil||v.Pkg()!=owner.Type||v.Parent()!=owner.Type.Scope()||!types.Identical(v.Type(),typ(s.Type))||!storage(typ(s.Type)){return false,bad()}
     }
+    // Newly admitted concrete generic value-method frames are owned by
+    // exact immediate source calls, not by merely having a valid body.
+    // Dynamic concrete method roots are bound independently of MethodRef
+    // rows; include their actual incoming edges in this same census even
+    // when their receiver and individual interface op contain no complex.
+    // Keep the original interface planner and unrelated profiles unchanged.
+    if !threaded&&interfaces!=nil{
+        for _,sym:=range interfaces.methodSymbols{
+            target:=p.Function(sym)
+            if target!=nil&&target.Receiver!=0&&typedIRProvedConcreteValueFrame(interfaces.familyBindings,target){
+                return false,bad()
+            }
+        }
+    }
     for _,f:=range p.Functions{
         if f==nil||f.ManualAdapter!=0||f.localResource!=nil||
             (threaded&&(f.Symbol==0||p.Function(f.Symbol)!=f||f.RangeDeferOwner!=0))||
