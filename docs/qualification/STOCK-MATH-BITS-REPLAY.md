@@ -129,6 +129,13 @@ text reaches the assertion with `ok == false`. Calling `Error` on
 the resulting nil interface fails, and a foreign native unwind
 escapes with its original payload.
 
+Each emitted arithmetic test hashes the bytes used by the parser, including
+examples outside the recovery proof. Immediately before publication, the
+compiler rechecks the recovery observers, their referenced declarations,
+the arithmetic implementation, the certified runtime and testing source
+roster (including assembly headers), and the separate test export. This
+reuses the selected source list and leaves the frozen export archives alone.
+
     python3 -IB scripts/verify/verify-external-runtime-error.py "$compiler"
 
 This verifier runs an independent external fixture using actual stock
