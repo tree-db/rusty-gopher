@@ -25,11 +25,21 @@ func TestWord(t *testing.T) {
 	t.Log(width)
 }
 `
+	selector := func(decls, value string) string {
+		body := strings.Replace(source, "var operand machineWord", "var operand wrapper", 1)
+		return strings.Replace(body, "((operand))", "("+value+")", 1) + "\n" + decls
+	}
 	for _, tc := range []struct {
 		name, source, arch string
 		selected, admitted bool
 	}{
 		{"checked", source, "amd64", true, true},
+		{"explicit-field", selector("type wrapper struct{ Word uint }", "operand.Word"), "amd64", true, true},
+		{"embedded-field", selector("type word struct{ Word uint }; type wrapper struct{ word }", "operand.Word"), "amd64", true, true},
+		{"embedded-pointer-field", selector("type word struct{ Word uint }; type wrapper struct{ *word }", "operand.Word"), "amd64", true, false},
+		{"value-receiver", selector("type wrapper struct{}; func(wrapper) Value() uint{return 0}", "operand.Value()"), "amd64", true, true},
+		{"implicit-address", selector("type wrapper struct{}; func(*wrapper) Value() uint{return 0}", "operand.Value()"), "amd64", true, false},
+		{"embedded-pointer-method", selector("type word struct{}; func(word) Value() uint{return 0}; type wrapper struct{ *word }", "operand.Value()"), "amd64", true, false},
 		{"wrong-checked-width", source, "386", true, false},
 		{"no-selected-root", source, "amd64", false, false},
 		{"mixed-builtin", source + "\nvar _ = layout.Alignof(uint(0))", "amd64", true, false},
@@ -48,10 +58,11 @@ func TestWord(t *testing.T) {
 				t.Fatal(err)
 			}
 			info := &types.Info{
-				Types:     map[ast.Expr]types.TypeAndValue{},
-				Defs:      map[*ast.Ident]types.Object{},
-				Uses:      map[*ast.Ident]types.Object{},
-				Implicits: map[ast.Node]types.Object{},
+				Types:      map[ast.Expr]types.TypeAndValue{},
+				Defs:       map[*ast.Ident]types.Object{},
+				Uses:       map[*ast.Ident]types.Object{},
+				Implicits:  map[ast.Node]types.Object{},
+				Selections: map[*ast.SelectorExpr]*types.Selection{},
 			}
 			cfg := types.Config{Importer: importer.Default(), Sizes: types.SizesFor("gc", tc.arch)}
 			pkg, err := cfg.Check("sample_test", fs, []*ast.File{file}, info)
@@ -95,5 +106,48 @@ func TestExternalUnitSizeofRefusesStaleCapturedSource(t *testing.T) {
 	}
 	if _, err := os.Stat(out); !os.IsNotExist(err) {
 		t.Fatalf("output from stale proof: %v", err)
+	}
+}
+
+func TestExternalUnitSizeofRechecksAtRename(t *testing.T) {
+	root := t.TempDir()
+	input := filepath.Join(root, "layout_test.go")
+	raw := []byte("package layout_test\n")
+	if err := os.WriteFile(input, raw, 0600); err != nil {
+		t.Fatal(err)
+	}
+	c := &Compiler{
+		root:                     root,
+		files:                    map[string][]byte{"Cargo.toml": []byte("[workspace]\n")},
+		externalUnitSizeofInputs: map[string][]byte{input: raw},
+	}
+	// Make the edit synchronously during formatting, after writes to the stage.
+	tool := `#!/bin/sh
+set -eu
+if [ "$1" = fmt ]; then
+  test -f "$4"
+  echo 'package revised_test' > "$LAYOUT_INPUT"
+else
+  test "$1" = --version
+  echo test-tool
+fi
+`
+	for _, name := range []string{"cargo", "rustfmt"} {
+		if err := os.WriteFile(filepath.Join(root, name), []byte(tool), 0700); err != nil {
+			t.Fatal(err)
+		}
+	}
+	t.Setenv("PATH", root)
+	t.Setenv("LAYOUT_INPUT", input)
+	out := filepath.Join(root, "rust")
+	err := c.publish(out, "fmt")
+	if edited, readErr := os.ReadFile(input); readErr != nil || string(edited) != "package revised_test\n" {
+		t.Fatalf("postprocess edit did not occur: %s, %v, publish %v", edited, readErr, err)
+	}
+	if err == nil || err.Error() != "external unit layout input changed after capture: layout_test.go" {
+		t.Fatalf("missing publication refusal: %v", err)
+	}
+	if _, err := os.Lstat(out); !os.IsNotExist(err) {
+		t.Fatalf("published stale output: %v", err)
 	}
 }

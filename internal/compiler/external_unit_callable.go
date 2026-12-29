@@ -23,6 +23,22 @@ type externalUnitCallableHelper struct {
 	call    *ast.CallExpr
 }
 
+// Keep the package-wide census, including references outside the synchronous
+// walk (e.g. a second call inside a closure). Index it once per checked package.
+type externalUnitCallableUses map[*types.Var][]*ast.Ident
+
+func indexExternalUnitCallableUses(info *types.Info) externalUnitCallableUses {
+	uses := make(externalUnitCallableUses)
+	for id, obj := range info.Uses {
+		if v, ok := obj.(*types.Var); ok && !v.IsField() {
+			if _, ok := v.Type().(*types.Signature); ok {
+				uses[v] = append(uses[v], id)
+			}
+		}
+	}
+	return uses
+}
+
 type externalUnitCallableArgument struct {
 	ordinal int
 	target  *types.Func
@@ -82,6 +98,7 @@ func (c *Compiler) planExternalUnitCallables(p *Package) {
 	if len(targets) == 0 {
 		return
 	}
+	uses := indexExternalUnitCallableUses(p.Info)
 	plan := &externalUnitCallablePlan{
 		formals: map[*types.Var]*ast.FuncLit{}, calls: map[*ast.CallExpr]*types.Var{},
 		arguments: map[*ast.CallExpr]externalUnitCallableArgument{},
@@ -92,7 +109,7 @@ func (c *Compiler) planExternalUnitCallables(p *Package) {
 		}
 		for _, root := range c.testFileRoots(p, file) {
 			if root.Kind == "unit" && goTestSyntax(root.decl, "T") {
-				plan.addRoot(p.Info, root.decl, targets)
+				plan.addRoot(p.Info, root.decl, targets, uses)
 				plan.addPanicRoot(p.Info, file, root.decl, p.externalOwner.Type, targets)
 			}
 		}
@@ -109,7 +126,7 @@ func (c *Compiler) planExternalUnitCallables(p *Package) {
 	p.externalUnitCallables = plan
 }
 
-func (p *externalUnitCallablePlan) addRoot(info *types.Info, root *ast.FuncDecl, targets map[*types.Func]bool) {
+func (p *externalUnitCallablePlan) addRoot(info *types.Info, root *ast.FuncDecl, targets map[*types.Func]bool, uses externalUnitCallableUses) {
 	if root.Body == nil {
 		return
 	}
@@ -129,7 +146,7 @@ func (p *externalUnitCallablePlan) addRoot(info *types.Info, root *ast.FuncDecl,
 		case *ast.FuncLit, *ast.GoStmt, *ast.DeferStmt:
 			return false
 		case *ast.AssignStmt:
-			if helper := proveExternalUnitCallableHelper(info, n, handle); helper != nil {
+			if helper := proveExternalUnitCallableHelper(info, n, handle, uses); helper != nil {
 				helpers = append(helpers, helper)
 			}
 		case *ast.CallExpr:
@@ -147,10 +164,7 @@ func (p *externalUnitCallablePlan) addRoot(info *types.Info, root *ast.FuncDecl,
 		sig := helper.param.Type().(*types.Signature)
 		arity := helper.binding.Type().(*types.Signature).Params().Len()
 		args := map[*ast.CallExpr]externalUnitCallableArgument{}
-		for id, obj := range info.Uses {
-			if obj != helper.binding {
-				continue
-			}
+		for _, id := range uses[helper.binding] {
 			use := directCalls[id]
 			if use == nil || use.Ellipsis.IsValid() || len(use.Args) != arity {
 				args = nil
@@ -175,7 +189,7 @@ func (p *externalUnitCallablePlan) addRoot(info *types.Info, root *ast.FuncDecl,
 	}
 }
 
-func proveExternalUnitCallableHelper(info *types.Info, bind *ast.AssignStmt, handle *types.Var) *externalUnitCallableHelper {
+func proveExternalUnitCallableHelper(info *types.Info, bind *ast.AssignStmt, handle *types.Var, uses externalUnitCallableUses) *externalUnitCallableHelper {
 	if bind.Tok != token.DEFINE || len(bind.Lhs) != 1 || len(bind.Rhs) != 1 {
 		return nil
 	}
@@ -224,12 +238,10 @@ func proveExternalUnitCallableHelper(info *types.Info, bind *ast.AssignStmt, han
 	if results == nil || !types.Identical(results, param.Type().(*types.Signature).Results()) {
 		return nil
 	}
-	for id, obj := range info.Uses {
-		if obj == param && id != formal {
-			return nil
-		}
+	if refs := uses[param]; len(refs) != 1 || refs[0] != formal {
+		return nil
 	}
-	safe, capturesHandle := true, false
+	safe := true
 	ast.Inspect(lit.Body, func(n ast.Node) bool {
 		if !safe {
 			return false
@@ -239,15 +251,13 @@ func proveExternalUnitCallableHelper(info *types.Info, bind *ast.AssignStmt, han
 			safe = false
 		case *ast.Ident:
 			v, _ := info.Uses[n].(*types.Var)
-			if v == handle {
-				capturesHandle = true
-			} else if v != nil && !v.IsField() && (v.Pos() < lit.Pos() || v.Pos() >= lit.End()) {
+			if v != nil && v != handle && !v.IsField() && (v.Pos() < lit.Pos() || v.Pos() >= lit.End()) {
 				safe = false
 			}
 		}
 		return safe
 	})
-	if !safe || !capturesHandle {
+	if !safe {
 		return nil
 	}
 	return &externalUnitCallableHelper{helper, lit, param, ordinal, call}
