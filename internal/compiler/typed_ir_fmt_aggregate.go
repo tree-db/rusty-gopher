@@ -21,17 +21,25 @@ func typedIRFmtDefaultScalar(t types.Type)bool{
     return false
 }
 
-// Go fmt sorts map keys, not by generic Go range order. Admit only
-// scalar keys with exact total ordering in the existing Rust value
-// representation. Float NaNs, pointers and compound key comparison
-// require their own actual fmtsort provider.
-func typedIRFmtSortedKey(t types.Type)bool{
-    b,ok:=t.Underlying().(*types.Basic);if !ok{return false}
+// Go fmt sorts map keys with internal/fmtsort's typed comparison,
+// not by generic Go range order. Keep each checked scalar key's actual
+// underlying ordering. For floats, Go cmp.Compare puts every NaN before
+// non-NaNs and compares all NaNs equal; +/-0 are equal. Stable Rust
+// sort_by preserves the sampled map-range order for comparison ties,
+// which Go also leaves unspecified. No compound/pointer/interface keys.
+func typedIRFmtKeyComparator(t types.Type)(string,bool){
+    if t==nil{return "",false}
+    b,ok:=types.Unalias(t).Underlying().(*types.Basic);if !ok{return "",false}
     switch b.Kind(){
     case types.Bool,types.String,types.Int,types.Int8,types.Int16,types.Int32,types.Int64,types.Uint,types.Uint8,types.Uint16,types.Uint32,types.Uint64,types.Uintptr:
-        return true
+        return "a.0.cmp(&b.0)",true
+    case types.Float32,types.Float64:
+        return "if a.0.is_nan() { if b.0.is_nan() { std::cmp::Ordering::Equal } else { std::cmp::Ordering::Less } } else if b.0.is_nan() { std::cmp::Ordering::Greater } else if a.0 < b.0 { std::cmp::Ordering::Less } else if a.0 > b.0 { std::cmp::Ordering::Greater } else { std::cmp::Ordering::Equal }",true
     }
-    return false
+    return "",false
+}
+func typedIRFmtSortedKey(t types.Type)bool{
+    _,ok:=typedIRFmtKeyComparator(t);return ok
 }
 func typedIRFmtChildMethods(t types.Type)bool{
     // Detect a possible child method before considering its ordinary
@@ -230,15 +238,15 @@ func (e *irRustEmitter) aggregateFmtExpressionMode(t types.Type,ref string,depth
         child,err:=e.aggregateFmtExpressionMode(element,"&"+item,depth+1,active,nested,visible);if err!=nil{return "",err}
         return fmt.Sprintf("{ let mut %s = vec![b'[']; for %s in 0..(%s).len() { if %s != 0 { %s.push(b' '); } let %s = (%s).get(%s); %s.extend((%s)?); } %s.push(b']'); %s }",out,index,ref,index,out,item,ref,index,out,child,out,good(out)),nil
     case *types.Map:
-        if !typedIRFmtSortedKey(k.Key()){return "",fmt.Errorf("typed map fmt key order is not implemented for %s",k.Key())}
+        comparator,ok:=typedIRFmtKeyComparator(k.Key());if !ok{return "",fmt.Errorf("typed map fmt key order is not implemented for %s",k.Key())}
         key,value:=fmt.Sprintf("fmt_key_%d",depth),fmt.Sprintf("fmt_value_%d",depth)
         a,err:=e.aggregateFmtExpressionMode(k.Key(),"&"+key,depth+1,active,nested,visible);if err!=nil{return "",err}
         b,err:=e.aggregateFmtExpressionMode(k.Elem(),"&"+value,depth+1,active,nested,visible);if err!=nil{return "",err}
         pairs:=fmt.Sprintf("fmt_pairs_%d",depth)
-        // Real Go fmt snapshot sorting, independent of arbitrary Go
-        // range order. All admitted scalar keys have a total exact
-        // comparator, so distinct keys have no ambiguous ties.
-        return fmt.Sprintf("{ let mut %s: Vec<_> = (%s).range().collect(); %s.sort_by(|a,b| a.0.cmp(&b.0)); let mut %s=b\"map[\".to_vec(); for (%s,(%s,%s)) in %s.into_iter().enumerate() { if %s != 0 { %s.push(b' '); } %s.extend((%s)?); %s.push(b':'); %s.extend((%s)?); } %s.push(b']'); %s }",pairs,ref,pairs,out,index,key,value,pairs,index,out,out,a,out,out,b,out,good(out)),nil
+        // Real Go fmt snapshot sorting, independent of arbitrary range
+        // order except lawful comparison ties (e.g. distinct NaN keys).
+        // sort_by is stable, matching the sampled permitted Go range.
+        return fmt.Sprintf("{ let mut %s: Vec<_> = (%s).range().collect(); %s.sort_by(|a,b| %s); let mut %s=b\"map[\".to_vec(); for (%s,(%s,%s)) in %s.into_iter().enumerate() { if %s != 0 { %s.push(b' '); } %s.extend((%s)?); %s.push(b':'); %s.extend((%s)?); } %s.push(b']'); %s }",pairs,ref,pairs,comparator,out,index,key,value,pairs,index,out,out,a,out,out,b,out,good(out)),nil
     }
     return "",fmt.Errorf("typed aggregate fmt for %s is not implemented",t)
 }

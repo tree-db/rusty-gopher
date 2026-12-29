@@ -149,7 +149,11 @@ func (c *Compiler) confirmRebuiltTestExports(sdk, owner string) map[string]confi
 	}
 	cmd := exec.Command(filepath.Join(sdk, "bin", "go"), append(args, owner)...)
 	cmd.Dir = c.root
+	// The stock arithmetic and fmt gates require this exact target. It
+	// may have come entirely from the caller's GOENV file. Preserve the
+	// target explicitly while isolating tool and cache configuration.
 	cmd.Env = append(os.Environ(), "GOWORK=off", "GOTOOLCHAIN=local", "GOROOT="+sdk,
+		"GOOS=linux", "GOARCH=amd64", "GOAMD64=v1", "CGO_ENABLED=0", "GOEXPERIMENT=",
 		"GOENV=off", "GOFLAGS=", "GOCACHE="+cache, "GOCACHEPROG=")
 	raw, err := cmd.Output()
 	if err != nil {

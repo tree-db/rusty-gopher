@@ -50,3 +50,32 @@ func TestRebuiltRuntimeTestingConfirmationCache(t *testing.T) {
 		t.Fatalf("private cache not released: %v", err)
 	}
 }
+
+func TestRebuiltRuntimeTestingTargetFromGoEnv(t *testing.T) {
+	sdk := t.TempDir()
+	if err := os.Mkdir(filepath.Join(sdk, "bin"), 0700); err != nil {
+		t.Fatal(err)
+	}
+	config := filepath.Join(sdk, "target.env")
+	const target = "GOOS=linux\nGOARCH=amd64\nGOAMD64=v1\nCGO_ENABLED=0\n"
+	if err := os.WriteFile(config, []byte(target), 0600); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("GOENV", config)
+	for _, key := range []string{"GOOS", "GOARCH", "GOAMD64", "CGO_ENABLED"} {
+		t.Setenv(key, "")
+	}
+	// Report what the private driver receives. Falling back to the Linux
+	// host defaults would otherwise hide a cross-target regression.
+	driver := `#!/bin/sh
+printf '%s\n' "GOOS=$GOOS" "GOARCH=$GOARCH" "GOAMD64=$GOAMD64" "CGO_ENABLED=$CGO_ENABLED" "GOENV=$GOENV" > target.txt
+`
+	if err := os.WriteFile(filepath.Join(sdk, "bin", "go"), []byte(driver), 0700); err != nil {
+		t.Fatal(err)
+	}
+	c := &Compiler{root: sdk}
+	c.confirmRebuiltTestExports(sdk, "example")
+	if got, err := os.ReadFile(filepath.Join(sdk, "target.txt")); err != nil || string(got) != target+"GOENV=off\n" {
+		t.Fatalf("private SDK target: %q %v", got, err)
+	}
+}
