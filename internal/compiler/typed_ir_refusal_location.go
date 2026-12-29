@@ -231,14 +231,29 @@ func (d *typedIRFmtDomain) locateOperandRefusal(i IRInstr, args []IRValueID, ind
 		return err
 	}
 	var operand IRSpan
+	var tuple *types.Tuple
+	var ordinal int
 	ast.Inspect(file.AST, func(node ast.Node) bool {
 		expr, ok := node.(*ast.CallExpr)
 		if !ok || p.Span(file.ID, expr) != call {
 			return true
 		}
 		fixed := len(i.Inputs) - 1
-		if fixed >= 0 && !expr.Ellipsis.IsValid() && len(expr.Args) == fixed+len(args) && owner.Info.TypeOf(expr.Fun) != nil {
-			operand = p.Span(file.ID, expr.Args[fixed+index])
+		if fixed < 0 || expr.Ellipsis.IsValid() || owner.Info.TypeOf(expr.Fun) == nil {
+			return false
+		}
+		ordinal = fixed + index
+		if len(expr.Args) == fixed+len(args) {
+			operand = p.Span(file.ID, expr.Args[ordinal])
+		} else if len(expr.Args) == 1 {
+			inner, ok := ast.Unparen(expr.Args[0]).(*ast.CallExpr)
+			if !ok {
+				return false
+			}
+			tuple, _ = owner.Info.TypeOf(inner).(*types.Tuple)
+			if tuple != nil && tuple.Len() == fixed+len(args) {
+				operand = p.Span(file.ID, inner)
+			}
 		}
 		return false
 	})
@@ -250,10 +265,25 @@ func (d *typedIRFmtDomain) locateOperandRefusal(i IRInstr, args []IRValueID, ind
 	v := args[index]
 	for remaining := len(d.fn.Values); remaining > 0 && v != 0 && int(v) < len(d.fn.Values); remaining-- {
 		span := d.fn.Values[v].Span
-		if span == operand || typedIRCheckedSourceSpanContains(operand, span) {
+		op := d.defs[v]
+		if tuple != nil {
+			// Every result shares the same source span. Follow only the
+			// implicit outer adaptations to the exact inner result slot.
+			if op.Op == IRCall || op.Op == IRCallInterface {
+				id := d.fn.Values[v].Type
+				if span == operand && op.Span == operand && len(op.Results) == tuple.Len() &&
+					op.Results[ordinal] == v && id != 0 && int(id) < len(p.Types) &&
+					types.Identical(p.Types[id].Go, tuple.At(ordinal).Type()) {
+					return irUnsupported(operand, "%s", err)
+				}
+				return err
+			}
+			if span != call || op.Span != call || len(op.Results) != 1 || op.Results[0] != v {
+				return err
+			}
+		} else if span == operand || typedIRCheckedSourceSpanContains(operand, span) {
 			return irUnsupported(span, "%s", err)
 		}
-		op := d.defs[v]
 		if (op.Op != IRBox && op.Op != IRConvert) || len(op.Inputs) != 1 {
 			break
 		}

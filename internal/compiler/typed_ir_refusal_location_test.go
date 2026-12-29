@@ -146,6 +146,7 @@ func TestTypedIRRefusalLocationCallForms(t *testing.T) {
 		{"multiple", "import \"bytes\"\ntype I interface { Get() (*bytes.Reader, int) }\nfunc use(x I){_, n := x.Get(); _ = n}\nfunc main(){use(nil)}", typedIRRefusalLocationBytes, 4, 23},
 		{"multiple second", "import \"bytes\"\ntype I interface { Get() (int, *bytes.Reader) }\nfunc unused(x I){x.Get()}\nfunc use(x I){n, _ := x.Get(); _ = n}\nfunc main(){use(nil)}", typedIRRefusalLocationBytes, 5, 23},
 		{"named variadic", "import \"bytes\"\nfunc observe(xs ...bytes.Reader){}\nfunc main(){observe()}", typedIRRefusalLocationBytes, 3, 17},
+		{"tuple operand", "import \"fmt\"\nfunc pair() (int, *int) { return 1, nil }\nfunc main(){ fmt.Println(pair()) }", "typed-ir native fmt directive for dynamic *int is not yet implemented", 4, 26},
 		{"wrapped", "import \"fmt\"\nfunc main(){ fmt.Errorf(\"%d %w\", 1, nil) }", "typed fmt.Errorf %w requires a proved nonnil dynamic error operand", 3, 37},
 		{"deferredFmt", "import \"fmt\"\nfunc main(){ defer fmt.Printf(\"%d\", nil) }", "typed fmt nil directive is not yet implemented", 3, 37},
 		{"formatOnly", "import \"fmt\"\nfunc main(){ fmt.Errorf(\"%+w\", nil) }", "typed fmt.Errorf requires at most one ordinary %w directive", 0, 0},
@@ -192,6 +193,46 @@ func main(){observe()}
 		Code: "typed-ir-unsupported", Path: "binding.go", Line: 4, Column: 14,
 		Detail: typedIRRefusalLocationBytes,
 	})
+}
+
+func TestTypedIRRefusalLocationTupleOrdinal(t *testing.T) {
+	typedIRErrorsJoinRequireOrdinaryProfile(t, false)
+	p := readableStraightActualSource(t, `package main
+import "fmt"
+func pair() (int, int) { return 3, 4 }
+func main() { fmt.Println(pair()) }
+`)
+	q, _, err := typedIRErrorsJoinPrepareOrdinary(p)
+	if err != nil {
+		t.Fatal(err)
+	}
+	f := readableStraightActualFunction(t, p, "main")
+	d, err := q.nativeFmtDomainCensus(f)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, block := range f.Blocks[1:] {
+		for _, i := range block.Instrs {
+			if i.Op != IRCall || len(i.Inputs) != 1 {
+				continue
+			}
+			args, err := d.packedValues(i.Inputs[0])
+			if err != nil || len(args) != 2 {
+				t.Fatal("missing checked pair", err)
+			}
+			refusal := fmt.Errorf("unlocated second value")
+			located, ok := d.locateOperandRefusal(i, args, 1, refusal).(*irRustError)
+			if !ok || located.span == i.Span || located.span.File != i.Span.File ||
+				string(p.Files[located.span.File].Source[located.span.Start:located.span.End]) != "pair()" {
+				t.Fatal("lost inner call span")
+			}
+			if d.locateOperandRefusal(i, []IRValueID{args[1], args[0]}, 1, refusal) != refusal {
+				t.Fatal("accepted same-type sibling with the same producer and span")
+			}
+			return
+		}
+	}
+	t.Fatal("missing packed call")
 }
 
 func TestTypedIRRefusalLocationFmt(t *testing.T) {
