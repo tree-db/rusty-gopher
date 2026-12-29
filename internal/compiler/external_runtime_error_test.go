@@ -10,6 +10,7 @@ import (
 	"go/types"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
 )
@@ -30,51 +31,197 @@ func TestExternalRuntimeErrorManifestSnapshot(t *testing.T) {
 	}
 }
 
+func TestExternalRuntimeErrorOrdinaryManifestSnapshot(t *testing.T) {
+	dir := t.TempDir()
+	path := filepath.Join(dir, "example_test.go")
+	original := "package bits_test\nfunc Example() {}\n//" + strings.Repeat("x", 1<<20)
+	owner := &Package{GoPackage: GoPackage{Dir: dir, Goroot: true, Standard: true, XTestGoFiles: []string{"example_test.go"}}}
+	for _, mode := range []string{"plain", "ordinary", "capacity", "strict"} {
+		t.Run(mode, func(t *testing.T) {
+			if err := os.WriteFile(path, []byte(original), 0600); err != nil {
+				t.Fatal(err)
+			}
+			c := &Compiler{root: dir, fs: token.NewFileSet(), stockArithmetic: &stockArithmeticPlan{pkg: owner, packageSource: map[string][]byte{filepath.Join(dir, "bits.go"): []byte("package bits\n")}}}
+			switch mode {
+			case "strict":
+				c.parsedOriginalInputs = map[string][]byte{}
+			case "ordinary":
+				c.parsedOrdinaryOriginalInputs = map[string][]byte{}
+			case "capacity":
+				c.parsedByteCapInputs = map[string][]byte{}
+			}
+			c.captureExternalUnitInputs(owner)
+			file, err := c.parseGoFile(path)
+			if mode == "strict" {
+				if err == nil || file != nil {
+					t.Fatal("bypassed strict reader")
+				}
+				return
+			}
+			if err != nil || file.Name.Name != "bits_test" {
+				t.Fatalf("ordinary parser: %v", err)
+			}
+			if err := os.WriteFile(path, []byte("package changed_test\n"), 0600); err != nil {
+				t.Fatal(err)
+			}
+			raw, ok := c.arithmeticParserSource(path)
+			if mode == "ordinary" {
+				raw, ok = c.capturedOriginalSource(path)
+			}
+			if mode == "capacity" {
+				raw, ok = c.parsedByteCapInputs[path]
+			}
+			digest, err := c.manifestSourceDigest(path, raw, ok)
+			if err != nil || digest != sha256.Sum256([]byte(original)) {
+				t.Fatal("manifest lost the bytes of the large example")
+			}
+			if _, ok := c.externalUnitCandidates[path]; ok || len(c.externalUnitInputs) != 0 {
+				t.Fatal("gave ordinary bytes strict proof authority")
+			}
+		})
+	}
+}
+
+// Exercise Go's actual file selection. A digest of the first list alone
+// cannot see a new file or a changed build constraint in an ignored file.
 func TestExternalRuntimeErrorSDKPublication(t *testing.T) {
-	for _, edit := range []string{"", "runtime/error.go", "runtime/panic.go", "math/bits/export_test.go", "runtime/cgo/abi_amd64.h", "../pkg/include/asm.h"} {
-		t.Run(edit, func(t *testing.T) {
+	t.Setenv("GO111MODULE", "off")
+	for _, tc := range []struct {
+		name, edit, replacement, want string
+		stage, observer               bool
+	}{
+		{name: "unchanged", observer: true},
+		{name: "runtime implementation", edit: "runtime/error.go", want: "rebuilt test source changed", observer: true},
+		{name: "runtime panic", edit: "runtime/panic.go", want: "rebuilt test source changed", observer: true},
+		{name: "test export", edit: "math/bits/export_test.go", want: "rebuilt test source changed", observer: true},
+		{name: "cgo header", edit: "runtime/cgo/abi_amd64.h", want: "rebuilt test source changed", observer: true},
+		{name: "header", edit: "../pkg/include/asm.h", want: "rebuilt test source changed", observer: true},
+		{name: "SDK only", stage: true},
+		{name: "staged implementation", stage: true, edit: "runtime/error.go", want: "rebuilt test source changed"},
+		{name: "staged export", stage: true, edit: "math/bits/export_test.go", want: "rebuilt test source changed"},
+		{name: "new active SDK file", stage: true, edit: "testing/new.go", replacement: "package testing\nfunc init(){}\n", want: "runtime/testing dependency closure"},
+		{name: "activated SDK file", stage: true, edit: "testing/other.go", replacement: "package testing\nfunc init(){}\n", want: "runtime/testing dependency closure"},
+		{name: "new ignored SDK file", stage: true, edit: "testing/new_windows.go", replacement: "package testing\n"},
+		{name: "new sibling", stage: true, edit: "math/bits/extra_test.go", replacement: "package bits_test\ntype uint = uint32\n", want: "external unit selection changed"},
+		{name: "ordinary sibling shadows uint", stage: true, edit: "math/bits/big_test.go", replacement: "package bits_test\ntype uint = uint32\n", want: "external unit input changed"},
+		{name: "strict sibling shadows uint", stage: true, edit: "math/bits/small_test.go", replacement: "package bits_test\ntype uint = uint32\n", want: "external unit input changed"},
+		{name: "before stage sibling", edit: "math/bits/small_test.go", replacement: "package bits_test\ntype uint = uint32\n", want: "external unit input changed", observer: true},
+		{name: "noncandidate", stage: true, edit: "math/bits/README.md"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
 			root := filepath.Join(t.TempDir(), "src")
-			const original = "original\n"
-			for _, rel := range []string{"runtime/error.go", "runtime/panic.go", "math/bits/export_test.go", "runtime/cgo/abi_amd64.h", "../pkg/include/asm.h", "x_test.go"} {
-				path := filepath.Join(root, rel)
-				if err := os.MkdirAll(filepath.Dir(path), 0700); err != nil {
+			files := map[string]string{
+				"runtime/error.go": "package runtime\n", "runtime/panic.go": "package runtime\n",
+				"runtime/cgo/abi_amd64.h": "original\n", "../pkg/include/asm.h": "original\n",
+				"testing/testing.go": "package testing\nimport _ \"math/bits\"\n",
+				"testing/other.go":   "//go:build windows\n\npackage testing\n",
+				"math/bits/bits.go":  "package bits\n", "math/bits/export_test.go": "package bits\n",
+				"math/bits/big_test.go":   "package bits_test\n//" + strings.Repeat("x", 1<<20),
+				"math/bits/small_test.go": "package bits_test\n",
+			}
+			for name, body := range files {
+				file := filepath.Join(root, name)
+				if err := os.MkdirAll(filepath.Dir(file), 0700); err != nil {
 					t.Fatal(err)
 				}
-				if err := os.WriteFile(path, []byte(original), 0600); err != nil {
+				if err := os.WriteFile(file, []byte(body), 0600); err != nil {
 					t.Fatal(err)
 				}
 			}
-			ordinary := map[string]GoPackage{"runtime": {Goroot: true, Standard: true, Dir: filepath.Join(root, "runtime"), GoFiles: []string{"error.go", "panic.go"}}}
-			digest, ok := fmtStockInputsDigest(root, ordinary)
+			rows, err := readOrdinaryRebuiltInputs(externalUnitList(root, "runtime", "testing"), "synthetic SDK")
+			if err != nil {
+				t.Fatal(err)
+			}
+			digest, ok := fmtStockInputsDigest(root, rows)
 			if !ok {
 				t.Fatal("invalid synthetic SDK")
 			}
-			c := &Compiler{root: root, files: map[string][]byte{"Cargo.toml": []byte("[workspace]\n")},
-				externalUnitInputs: map[string][]byte{filepath.Join(root, "x_test.go"): []byte(original)},
-				externalUnitSDK: &rebuiltTestSources{ordinary: ordinary, digest: digest,
-					exportFile: filepath.Join(root, "math/bits/export_test.go"), exportDigest: fmt.Sprintf("%x", sha256.Sum256([]byte(original)))},
+			owner := rows["math/bits"]
+			if len(owner.XTestGoFiles) != 2 {
+				t.Fatalf("unexpected source selection: %v", owner.XTestGoFiles)
 			}
-			if edit != "" {
-				if err := os.WriteFile(filepath.Join(root, edit), []byte("changed\n"), 0600); err != nil {
+			exportFile := "math/bits/export_test.go"
+			production := filepath.Join(owner.Dir, "bits.go")
+			c := &Compiler{root: root, fs: token.NewFileSet(), files: map[string][]byte{"Cargo.toml": []byte("[workspace]\n")},
+				stockArithmetic: &stockArithmeticPlan{packageSource: map[string][]byte{production: []byte(files["math/bits/bits.go"])}},
+				externalUnitSDK: &rebuiltTestSources{list: externalUnitList(root, "runtime", "testing"), digest: digest,
+					exportFile: filepath.Join(root, exportFile), exportDigest: fmt.Sprintf("%x", sha256.Sum256([]byte(files[exportFile])))},
+			}
+			c.captureExternalUnitInputs(&Package{GoPackage: owner})
+			for _, name := range owner.XTestGoFiles {
+				if _, err := c.parseGoFile(filepath.Join(owner.Dir, name)); err != nil {
+					t.Fatal(err)
+				}
+			}
+			if tc.observer {
+				c.retainExternalUnitInputs(nil)
+			}
+			mode := "none"
+			path := ""
+			if tc.edit != "" {
+				path = filepath.Join(root, tc.edit)
+			}
+			replacement := tc.replacement
+			if replacement == "" {
+				replacement = "changed\n"
+			}
+			if tc.stage {
+				stageExternalUnitEdit(t, path, replacement)
+				mode = "fmt"
+			} else if path != "" {
+				if err := os.WriteFile(path, []byte(replacement), 0600); err != nil {
 					t.Fatal(err)
 				}
 			}
 			out := filepath.Join(root, "output")
-			err := c.publish(out, "none")
-			if edit == "" {
+			err = c.publish(out, mode)
+			if path != "" {
+				if current, readErr := os.ReadFile(path); readErr != nil || string(current) != replacement {
+					t.Fatalf("edit did not occur: %v (%v)", readErr, err)
+				}
+			}
+			if tc.want == "" {
 				if err != nil {
 					t.Fatal(err)
 				}
-				return
+				if _, err := os.Stat(filepath.Join(out, "Cargo.toml")); err != nil {
+					t.Fatal(err)
+				}
+			} else {
+				if err == nil || !strings.Contains(err.Error(), tc.want) {
+					t.Fatalf("want %q, got %v", tc.want, err)
+				}
+				if _, err := os.Lstat(out); !os.IsNotExist(err) {
+					t.Fatal("published stale recovery")
+				}
 			}
-			if err == nil || !strings.Contains(err.Error(), "rebuilt test source changed") {
-				t.Fatalf("missed %s change: %v", edit, err)
-			}
-			if _, err := os.Lstat(out); !os.IsNotExist(err) {
-				t.Fatalf("published stale recovery: %v", err)
+			if stages, err := filepath.Glob(filepath.Join(root, ".go2rust-stage-*")); err != nil || len(stages) != 0 {
+				t.Fatal("left staged output")
 			}
 		})
 	}
+}
+
+func stageExternalUnitEdit(t *testing.T, path, replacement string) {
+	t.Helper()
+	if runtime.GOOS == "windows" {
+		t.Skip("uses a shell postprocessor")
+	}
+	bin := t.TempDir()
+	script := `#!/bin/sh
+if [ "$1" = fmt ] && [ -n "$LATE_EDIT" ]; then
+  printf '%s' "$LATE_BODY" > "$LATE_EDIT" || exit 7
+fi
+exit 0
+`
+	for _, name := range []string{"cargo", "rustfmt"} {
+		if err := os.WriteFile(filepath.Join(bin, name), []byte(script), 0700); err != nil {
+			t.Fatal(err)
+		}
+	}
+	t.Setenv("PATH", bin)
+	t.Setenv("LATE_EDIT", path)
+	t.Setenv("LATE_BODY", replacement)
 }
 
 func TestExternalRuntimeErrorImportAndRootProof(t *testing.T) {
