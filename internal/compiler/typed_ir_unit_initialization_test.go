@@ -8,6 +8,20 @@ import (
 	"testing"
 )
 
+// Call only in a generated runtime subtest, after checking the Go
+// translation. Qualification must always exercise the Rust side.
+func requireTypedIRUnitRust(t *testing.T) {
+	t.Helper()
+	for _, name := range []string{"cargo", "rustc"} {
+		if err := exec.Command(name, "--version").Run(); err != nil {
+			if os.Getenv("CI") == "true" || os.Getenv("GITHUB_ACTIONS") == "true" {
+				t.Fatalf("required Rust tool %s unavailable: %v", name, err)
+			}
+			t.Skipf("local Rust tool %s unavailable: %v", name, err)
+		}
+	}
+}
+
 func TestTypedIRUnitInitialization(t *testing.T) {
 	typedIRMathPureTestProfile(t)
 	original := os.Args
@@ -30,11 +44,14 @@ func TestTypedIRUnitInitialization(t *testing.T) {
 	}
 	runHarness := func(t *testing.T, out string) {
 		t.Helper()
-		cmd := exec.Command("cargo", "test", "--locked", "--offline", "--test", "original_go")
-		cmd.Dir = out
-		if data, err := cmd.CombinedOutput(); err != nil || strings.Contains(string(data), "usage from main") {
-			t.Fatalf("generated unit harness: %v\n%s", err, data)
-		}
+		t.Run("runtime", func(t *testing.T) {
+			requireTypedIRUnitRust(t)
+			cmd := exec.Command("cargo", "test", "--locked", "--offline", "--test", "original_go")
+			cmd.Dir = out
+			if data, err := cmd.CombinedOutput(); err != nil || strings.Contains(string(data), "usage from main") {
+				t.Fatalf("generated unit harness: %v\n%s", err, data)
+			}
+		})
 	}
 	module := func(t *testing.T, files map[string]string) string {
 		t.Helper()
