@@ -68,6 +68,8 @@ python3 -IB tooling/ci/test_library_parity.py
 python3 -IB tooling/ci/library_parity.py --compiler "$tmp/go2rust" --out "$tmp/library-parity"
 ```
 
+The first Go command disables telemetry in the run's private configuration directory. The runner checks the effective mode before starting any suite. It reads only physical regular Rust dependency files and retains them after verifying the linked sources. Once the runner detects a changed Go input, it revokes the whole row's suite credit. A changed generated input revokes both profiles for that backend. Restoring the file does not restore credit. Build and execution observations remain in the report.
+
 The runner checks the staged source hashes and copies them into the report directory. It runs the original Go tests and translates each library through the default backend with `--tests include` and through `--backend typed-ir --tests unit`. Both paths use `--postprocess none`. Rust builds use locked, offline Cargo in debug and release, with a Go-free tool path for both the build and the separately invoked test executable. This check covers the ordinary profiles. Any explicit heap-profile measurements belong in separate rows with their own Go oracle flags.
 
 The four staged libraries contain 17 original test roots. Legacy results must link the mapped original test files and match the named libtest outcomes. Typed results must also bind a fresh `GO2RUST_TEST_RECEIPT` from each profile to the original package, file and declaration and match the native root and child events. The independent `test_variants` typed control must pass two original roots, including the external-package root and its child. Its counts are reported separately.

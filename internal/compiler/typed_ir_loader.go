@@ -133,6 +133,18 @@ func typedIRGoCommandOutput(cmd *exec.Cmd,operation string)([]byte,error){
 // source-overlay or alternate-manifest flag even when its argument is
 // quoted. Reject rather than parse bytes selected by different metadata.
 func typedIRHasAlternateSourceMetadata(flags string)(bool,error){
+	return typedIRVisitGoFlags(flags, func(word string) (bool, error) {
+		name, _, _ := strings.Cut(word, "=")
+		switch name {
+		case "-overlay", "--overlay", "-modfile", "--modfile":
+			return true, nil
+		}
+		return false, nil
+	})
+}
+
+// Stop when visit finds a match or reports an invalid value.
+func typedIRVisitGoFlags(flags string, visit func(string) (bool, error)) (bool, error) {
 	// Same word boundaries as Go's cmd/internal/quoted.Split:
 	// ASCII whitespace, a quoted whole word only at its start, no
 	// backslash interpretation. This is a flag-name check, not a
@@ -152,9 +164,9 @@ func typedIRHasAlternateSourceMetadata(flags string)(bool,error){
 			for i<len(flags)&&!space(flags[i]){i++}
 			word=flags[start:i]
 		}
-		name:=word
-		if eq:=strings.IndexByte(name,'=');eq>=0{name=name[:eq]}
-		switch name{case "-overlay","--overlay","-modfile","--modfile":return true,nil}
+		if stop, err := visit(word); stop || err != nil {
+			return stop, err
+		}
 	}
 	return false,nil
 }

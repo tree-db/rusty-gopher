@@ -6,6 +6,8 @@ import (
 	"go/types"
 	"os/exec"
 	"slices"
+	"strconv"
+	"strings"
 )
 
 // The archived executable scheduler handles the independent runtime
@@ -75,9 +77,32 @@ func (p *IRProgram) needsExecutableStartup() bool {
 	return false
 }
 
+// Like cmd/go, process boolean assignments in order, including repeats.
+func typedIRRaceGoFlags(flags string) (bool, error) {
+	var race bool
+	_, err := typedIRVisitGoFlags(flags, func(word string) (bool, error) {
+		name, value, explicit := strings.Cut(word, "=")
+		if name != "-race" && name != "--race" {
+			return false, nil
+		}
+		if !explicit {
+			race = true
+			return false, nil
+		}
+		var err error
+		race, err = strconv.ParseBool(value)
+		return false, err
+	})
+	return race, err
+}
+
 func (p *IRProgram) bindOrdinaryStartup(input []typedIRSelectedListPackage, selection *typedIRTestSelection, profile typedIRGoEnvironment, probe *exec.Cmd) error {
-	race := profile.GOFLAGS == "-race" && profile.CGO_ENABLED == "1" && profile.GOOS == "linux" && profile.GOARCH == "amd64"
-	if selection == nil && p.ordinaryStartup == nil && p.archiveSource == nil && (profile.GOFLAGS == "" || race) {
+	race, err := typedIRRaceGoFlags(profile.GOFLAGS)
+	if err != nil {
+		return err
+	}
+	race = race && profile.CGO_ENABLED == "1" && profile.GOOS == "linux" && profile.GOARCH == "amd64"
+	if selection == nil && p.ordinaryStartup == nil && p.archiveSource == nil && (profile.GOFLAGS == "" || race && profile.GOFLAGS == "-race") {
 		if order, ok := p.localCommandStartup(); ok {
 			p.ordinaryStartup, p.InitPackages = &typedIROrdinaryStartup{localOnly: true}, order
 			return nil

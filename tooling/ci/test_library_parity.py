@@ -151,8 +151,11 @@ class BuildEvidence(NegativeChecks):
                    "profiles": {mode: {"status": "unrun", "full_suite": False, "built": False,
                                        "executed": False, "roots": []} for mode in m["PROFILES"]}}
         row = {"native": {"status": "passed"}, "products": {"legacy": product, "typed-ir": refusal}}
-        with mock.patch.dict(m["collect_row"].__globals__,
-                             qualify_row=mock.Mock(side_effect=Failure("source-mutated", "changed"))):
+        # A transient failure inside the second translation crosses the
+        # backend boundary, even if later checks would see clean inputs.
+        failure = mock.Mock(side_effect=Failure("source-mutated", "changed"))
+        with mock.patch.dict(m["collect_row"].__globals__, qualify_product=failure,
+                             qualify_row=lambda row: m["collect_product"](row["products"]["typed-ir"])):
             m["collect_row"](row)
         self.assertEqual(row["error"]["kind"], "source-mutated")
         self.assertEqual(row["native"]["status"], "failed")
@@ -162,6 +165,91 @@ class BuildEvidence(NegativeChecks):
         for mode in m["PROFILES"]:
             self.assertEqual(counts["profiles"][mode], {"built": 1, "executed": 1, "full_suite": 0})
             self.assertEqual(product["profiles"][mode]["roots"], ["observed"])
+
+    def test_observed_generated_change_survives_restoration(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            out = Path(tmp).resolve()
+            source = out / "source"
+            source.mkdir()
+            (source / "a.go").write_text("package a")
+            files, _ = m["source_inventory"](source)
+            directory = out / "legacy"
+            debug = dict(full_suite=True, built=True, executed=True, roots=["observed"])
+            release = dict(full_suite=False)
+            product = dict(backend="legacy", steps={}, expect_refusal=None,
+                           profiles=dict(debug=debug, release=release))
+
+            def emit(*args):
+                crate = directory / "crate"
+                crate.mkdir()
+                (crate / "Cargo.toml").write_text("original")
+                (crate / "Cargo.lock").touch()
+                return {}, b"", b""
+
+            def metadata(*args):
+                file = directory / "release-crate/Cargo.toml"
+                try:
+                    file.write_text("changed")
+                    m["check_generated"](directory, product)
+                finally:
+                    file.write_text("original")
+
+            collect = m["collect_product"]
+            with mock.patch.dict(collect.__globals__, PROFILES={"release": []}, run=emit,
+                                 translation_refusal=lambda *a: None, read_manifest=mock.Mock(),
+                                 legacy_roots=mock.Mock(), check_cargo_config=mock.Mock(),
+                                 successful=metadata):
+                collect(product, "cli", source, files, {}, {"package": "a"}, [], {},
+                        {"CARGO": "cargo"}, mock.Mock(), directory)
+            m["check_generated"](directory, product)
+            self.assertEqual(product["error"]["kind"], "generated-mutated")
+            self.assertEqual(release["error"]["kind"], "generated-mutated")
+            self.assertFalse(debug["full_suite"])
+            self.assertTrue(debug["built"] and debug["executed"])
+            self.assertEqual(debug["roots"], ["observed"])
+
+    def test_physical_dependencies_before_evidence(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            work = Path(tmp).resolve()
+            crate, exe, dep = work / "crate", work / "lib", work / "lib.d"
+            evidence = work / "sources.d"
+            (crate / "src").mkdir(parents=True)
+            (crate / "src/lib.rs").touch()
+            exe.touch()
+            args = (exe, crate, {}, None, evidence)
+            record = m["record_dependencies"]
+            for create in (lambda: dep.symlink_to(exe), lambda: os.mkfifo(dep)):
+                create()
+                with mock.patch("os.open", side_effect=AssertionError("opened nonregular file")):
+                    self.failure("invalid-depfile", record, *args)
+                dep.unlink()
+                self.assertFalse(evidence.exists())
+            (crate / "other.rs").touch()
+            for body in ("invalid", f"{exe}: other.rs\n"):
+                dep.write_text(body)
+                with self.assertRaises(RuntimeError):
+                    record(*args)
+                self.assertFalse(evidence.exists())
+            dep.write_text(f"{exe}: src/lib.rs\n")
+            record(*args)
+            self.assertEqual(evidence.read_bytes(), dep.read_bytes())
+
+    def test_first_go_command_is_private_and_mandatory(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp).resolve()
+            ambient = root / "original"
+            mode = ambient / "go/telemetry/mode"
+            mode.parent.mkdir(parents=True)
+            mode.write_text("on")
+            with mock.patch.dict(os.environ, XDG_CONFIG_HOME=str(ambient)):
+                env = m["go_environment"](root)
+            self.assertEqual(env["XDG_CONFIG_HOME"], str(root / "go-config"))
+            call = mock.Mock(side_effect=Failure("setup", "mode not changed"))
+            native = m["native_tools"]
+            with mock.patch.dict(native.__globals__, successful=call):
+                self.failure("setup", native, root, env, {}, "go", {})
+            call.assert_called_once_with(["go", "telemetry", "off"], root, env, root, "go-telemetry", {})
+            self.assertEqual(mode.read_text(), "on")
 
     def test_isolated_go_profile(self):
         inherited = {"GOROOT": "/bad/root", "GOCACHEPROG": "unexpected",
@@ -362,7 +450,8 @@ class BuildEvidence(NegativeChecks):
                         "GOMODCACHE": str(root / "mod")}
             env.update(GOCACHE=reported["GOCACHE"], GOMODCACHE=reported["GOMODCACHE"])
             m["check_go_profile"](reported, env, str(go))
-            for key, bad in (("GOFIPS140", "latest"), ("GOCACHE", "/other"),
+            for key, bad in (("GOTELEMETRY", "local"), ("GOTELEMETRY", "on"),
+                             ("GOFIPS140", "latest"), ("GOCACHE", "/other"),
                              ("GOROOT", str(root / "other")), ("GOFLAGS", "-tags=other")):
                 self.failure("invalid-environment", m["check_go_profile"],
                              {**reported, key: bad}, env, str(go))
@@ -405,10 +494,12 @@ class BuildEvidence(NegativeChecks):
 
             with mock.patch.dict(m["native_tools"].__globals__, successful=probe):
                 tools = {}
-                rust = m["native_tools"](out, {"PATH": "", "TMPDIR": tmp}, {}, "/sdk/bin/go", tools)
+                isolated = {**m["go_environment"](out), "PATH": ""}
+                rust = m["native_tools"](out, isolated, {}, "/sdk/bin/go", tools)
             m["verify_tools"](tools)
             self.assertEqual(set(tools), {"rustc", "cargo"})
-            self.assertEqual(len(calls), 4)
+            self.assertEqual(len(calls), 5)
+            self.assertEqual(calls[0], (["/sdk/bin/go", "telemetry", "off"], isolated))
             for (cmd, env), name in zip(calls[-2:], ("cargo", "rustc")):
                 self.assertEqual(cmd, [str(out / "bin" / name), "--version"])
                 self.assertEqual(env, rust)

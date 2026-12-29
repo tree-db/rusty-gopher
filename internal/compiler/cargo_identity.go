@@ -104,6 +104,15 @@ func (c *Compiler) recordLibraryBinding(p *Package, test bool, id *ast.Ident, bi
 	}
 }
 
+// A re-export carries a record's inherent methods and fields with it.
+// Keep unexported members usable across generated modules in the crate.
+func (c *Compiler) libraryMemberVisibility(spelling string) string {
+	if c.libraryExports != nil && !token.IsExported(spelling) {
+		return "pub(crate)"
+	}
+	return "pub"
+}
+
 // Some compatibility modules expose helpers which are private in Go.
 // Intersect the checked package scope with real production re-exports,
 // retaining the original Go spelling even in a readable Rust layout.
