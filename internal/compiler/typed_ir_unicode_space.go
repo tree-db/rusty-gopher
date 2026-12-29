@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"go/ast"
 	"go/types"
+	"slices"
 	"strings"
 )
 
@@ -11,10 +12,13 @@ import (
 // exported, mutable tables. The pure projection is valid only while the
 // checked client graph cannot access them, including through Properties.
 type typedIRUnicodeSpaceProvider struct {
-	stock  *preparedTypedIRStock
-	graph  *typedIRStockDependencyGraph
-	fn     *types.Func
-	ranges [][2]uint32
+	stock         *preparedTypedIRStock
+	graph         *typedIRStockDependencyGraph
+	fn            *types.Func
+	ranges        [][2]uint32
+	checkedRanges [][2]uint32
+	ops           unicodeRuneOperation
+	sites         []typedIRUnicodeSite
 }
 
 func unicodeSpaceInventory() typedIRStockInventorySpec {
@@ -25,19 +29,6 @@ func unicodeSpaceInventory() typedIRStockInventorySpec {
 		spec.selected = append(spec.selected, name)
 	}
 	return spec
-}
-
-func (u *typedIRUnicodeSpaceProvider) checkClients() error {
-	for _, pkg := range u.stock.program.Packages[1:] {
-		// Check all references, including initializers and non-root functions.
-		// No other package variable, alias or library routine can join this proof.
-		for _, obj := range pkg.Source.Info.Uses {
-			if obj.Pkg() == u.fn.Pkg() && obj != u.fn && obj.Parent() == u.fn.Pkg().Scope() {
-				return fmt.Errorf("typed unicode.IsSpace requires isolated use of the immutable stock whitespace property")
-			}
-		}
-	}
-	return nil
 }
 
 func prepareTypedIRUnicodeSpace(s *preparedTypedIRStock) (*typedIRUnicodeSpaceProvider, error) {
@@ -61,27 +52,15 @@ func prepareTypedIRUnicodeSpace(s *preparedTypedIRStock) (*typedIRUnicodeSpacePr
 		return nil, fmt.Errorf("different actual unicode.IsSpace owner")
 	}
 	u := &typedIRUnicodeSpaceProvider{stock: s, fn: fn}
-	active := false
-	for _, f := range p.Functions {
-		for _, block := range f.Blocks[1:] {
-			for _, i := range block.Instrs {
-				if !u.matches(i) {
-					continue
-				}
-				if err := u.checkCall(f, i); err != nil {
-					return nil, err
-				}
-				if err := s.owner.recordStandardUse(f.Package, i.Symbol); err != nil {
-					return nil, err
-				}
-				active = true
-			}
-		}
+	var err error
+	u.sites, u.ops, err = u.census(true)
+	if err != nil {
+		return nil, err
 	}
-	if !active {
+	if u.ops == 0 {
 		return nil, nil
 	}
-	if err := u.checkClients(); err != nil {
+	if err := typedIRUnicodeClients(p, owner); err != nil {
 		return nil, err
 	}
 	if s.profile.GoVersion != runeUnicodeGo || s.profile.GoFlags != "" || s.profile.GoExperiment != "" || s.profile.GoAMD64 != "v1" || p.IntBits != 64 {
@@ -107,6 +86,27 @@ func prepareTypedIRUnicodeSpace(s *preparedTypedIRStock) (*typedIRUnicodeSpacePr
 	if err != nil {
 		return nil, err
 	}
+	u.graph = g
+	for _, name := range []string{"IsLetter", "IsNumber", "ToLower"} {
+		target, _ := owner.Scope().Lookup(name).(*types.Func)
+		if target == nil {
+			return nil, fmt.Errorf("missing Unicode declaration: %s", name)
+		}
+		op := typedIRRuneOp(owner, target)
+		if u.ops&op == 0 {
+			continue
+		}
+		_, checked, err := typedIRByteLexicalFunc(source, name, []types.Type{types.Typ[types.Int32]}, []types.Type{typedIRUnicodeResult(op)})
+		if err != nil {
+			return nil, err
+		}
+		if !types.Identical(checked.Type(), target.Type()) {
+			return nil, fmt.Errorf("different Unicode declaration: %s", name)
+		}
+	}
+	if u.ops&typedIRRuneSpace == 0 {
+		return u, nil
+	}
 	members := map[string]ast.Node{}
 	for _, pin := range typedIRByteLexicalKnownPins() {
 		if pin.pkg != "unicode" {
@@ -129,29 +129,38 @@ func prepareTypedIRUnicodeSpace(s *preparedTypedIRStock) (*typedIRUnicodeSpacePr
 		!typedIRByteLexicalUses(source, d.Body, source.checked.Scope().Lookup("isExcludingLatin")) {
 		return nil, fmt.Errorf("different checked unicode.IsSpace declaration")
 	}
-	u.graph = g
 	u.ranges, err = typedIRUnicodeWhitespace(source, d, members["_White_Space"], members["White_Space"])
 	if err != nil {
 		return nil, err
 	}
+	u.checkedRanges = slices.Clone(u.ranges)
 	return u, nil
 }
 
-func (u *typedIRUnicodeSpaceProvider) matches(i IRInstr) bool {
+func (u *typedIRUnicodeSpaceProvider) operation(i IRInstr) unicodeRuneOperation {
+	if u.fn == nil {
+		return 0
+	}
 	symbols := u.stock.program.Symbols
-	return i.Symbol != 0 && int(i.Symbol) < len(symbols) && symbols[i.Symbol].Object == u.fn
+	if i.Symbol == 0 || int(i.Symbol) >= len(symbols) {
+		return 0
+	}
+	return typedIRRuneOp(u.fn.Pkg(), symbols[i.Symbol].Object)
 }
 
 func (u *typedIRUnicodeSpaceProvider) checkCall(f *IRFunction, i IRInstr) error {
 	p := u.stock.program
-	fail := func() error { return irUnsupported(i.Span, "unicode.IsSpace requires a direct checked rune call") }
+	fn := p.Symbols[i.Symbol].Object.(*types.Func)
+	fail := func() error {
+		return irUnsupported(i.Span, "unicode."+fn.Name()+" requires a direct checked rune call")
+	}
 	if !p.Symbols[i.Symbol].External || i.Op != IRCall || i.Callee != 0 || i.Closure != 0 || i.Receiver != IRReceiverNone ||
 		i.Spread || i.Ellipsis || len(i.Inputs) != 1 || len(i.Results) > 1 || len(i.Places) != 0 || len(i.FieldPath) != 0 ||
 		i.Type == 0 || int(i.Type) >= len(p.Types) {
 		return fail()
 	}
-	decl, callable := typedIRStockFunctionSignatures(u.fn, p.Types[i.Type].Go)
-	in, out := types.Typ[types.Int32], types.Typ[types.Bool]
+	decl, callable := typedIRStockFunctionSignatures(fn, p.Types[i.Type].Go)
+	in, out := types.Typ[types.Int32], typedIRUnicodeResult(u.operation(i))
 	if !irStdSignature(decl, false, []types.Type{in}, []types.Type{out}) || !types.Identical(decl, callable) || typedIRParamLen(decl.TypeParams()) != 0 {
 		return fail()
 	}
@@ -167,16 +176,30 @@ func (u *typedIRUnicodeSpaceProvider) checkCall(f *IRFunction, i IRInstr) error 
 }
 
 func (u *typedIRUnicodeSpaceProvider) instruction(e irRustEmitter, i IRInstr) (string, bool, error) {
-	if !u.matches(i) {
+	op := u.operation(i)
+	if op == 0 {
 		return "", false, nil
 	}
-	if !u.stock.matches(e.p, e.interfaces) || e.interfaces.stock != u.stock {
+	if u.ops&op == 0 || !u.stock.matches(e.p, e.interfaces) || e.interfaces.stock != u.stock || u.stock.unicodeSpace != u {
 		return "", true, fmt.Errorf("different unicode.IsSpace transaction")
 	}
 	if err := u.checkCall(e.fn, i); err != nil {
 		return "", true, err
 	}
-	call := "crate::go_native_unicode_space::is_space(" + e.value(i.Inputs[0]) + ");\n"
+	var name string
+	switch op {
+	case typedIRRuneSpace:
+		name = "is_space"
+	case unicodeRuneIsLetter:
+		name = "is_letter"
+	case unicodeRuneIsNumber:
+		name = "is_number"
+	case unicodeRuneToLower:
+		name = "to_lower"
+	default:
+		return "", true, fmt.Errorf("missing Unicode call")
+	}
+	call := "crate::go_native_unicode_space::" + name + "(" + e.value(i.Inputs[0]) + ");\n"
 	if len(i.Results) == 1 {
 		call = e.value(i.Results[0]) + " = " + call
 	}
@@ -184,14 +207,32 @@ func (u *typedIRUnicodeSpaceProvider) instruction(e irRustEmitter, i IRInstr) (s
 }
 
 func (u *typedIRUnicodeSpaceProvider) asset() ([]byte, error) {
-	if u.stock.owner.stock != u.stock || u.stock.unicodeSpace != u {
+	if u == nil || u.stock == nil || u.stock.owner == nil || u.stock.owner.stock != u.stock ||
+		u.stock.unicodeSpace != u || u.stock.preparedUnicodeSpace != u || u.graph == nil ||
+		u.graph.planner != u.stock.owner || u.graph.program != u.stock.program ||
+		u.graph.profile != u.stock.profile || u.fn == nil ||
+		typedIRRuneOp(u.graph.owners["unicode"], u.fn) != typedIRRuneSpace ||
+		!slices.Equal(u.ranges, u.checkedRanges) {
 		return nil, fmt.Errorf("different final unicode.IsSpace owner")
 	}
 	if err := u.graph.revalidateSource(); err != nil {
 		return nil, err
 	}
-	if err := u.checkClients(); err != nil {
+	if err := typedIRUnicodeClients(u.stock.program, u.fn.Pkg()); err != nil {
 		return nil, err
+	}
+	if err := u.validateSites(); err != nil {
+		return nil, err
+	}
+	data, err := typedIRUnicodeRuneData(u.ops)
+	if err != nil {
+		return nil, err
+	}
+	if u.ops&typedIRRuneSpace == 0 {
+		return []byte(data), nil
+	}
+	if len(u.ranges) == 0 {
+		return nil, fmt.Errorf("missing whitespace ranges")
 	}
 	var predicates []string
 	for _, r := range u.ranges {
@@ -201,5 +242,5 @@ func (u *typedIRUnicodeSpaceProvider) asset() ([]byte, error) {
 		}
 		predicates = append(predicates, term)
 	}
-	return []byte("// Selected Go unicode.IsSpace ranges, including the Latin-1 switch.\npub(crate) fn is_space(r: i32) -> bool {\n    matches!(r, " + strings.Join(predicates, " | ") + ")\n}\n"), nil
+	return []byte(data + "// Selected Go unicode.IsSpace ranges, including the Latin-1 switch.\npub(crate) fn is_space(r: i32) -> bool {\n    matches!(r, " + strings.Join(predicates, " | ") + ")\n}\n"), nil
 }

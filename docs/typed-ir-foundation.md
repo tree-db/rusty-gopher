@@ -61,10 +61,15 @@ It shares the Unicode table decoder with `strings.TrimSpace`. The latter
 also checks its ASCII table. The generated predicate compares signed runes
 against the derived ranges and requires no host Unicode library.
 
-This projection only admits clients whose checked Unicode references are
-limited to the direct predicate. Access to mutable package tables, including
-aliases through `unicode.Properties`, prevents admission. The range test
-compares every input from −1 through 0x110000 using native Go as the oracle.
+The same provider supports direct `unicode.IsLetter`, `unicode.IsNumber`
+and `unicode.ToLower` calls in ordinary commands and unit tests. It emits
+only the selected predicates and mappings from the pinned Go tables.
+All four operations can coexist with `strings.ToLower`. The checked client
+graph must use Unicode names only in these direct calls. Access to mutable
+tables, including aliases through `unicode.Properties` in dormant functions
+and tests, prevents admission. At publication the compiler rechecks the
+source, call sites and selected tables. Native Go and both Rust profiles
+compare membership transitions and case mappings from −1 through 0x110000.
 
 Reachable concrete generic instances and closures are discovered from
 typed Go objects and actual type arguments. A single callable ABI

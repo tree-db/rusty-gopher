@@ -76,6 +76,7 @@ type preparedTypedIRStock struct {
     stringIndex *typedIRStringIndexProvider
     varints *typedIRVarintProvider
     unicodeSpace *typedIRUnicodeSpaceProvider
+    preparedUnicodeSpace *typedIRUnicodeSpaceProvider
     utf8 *typedIRUTF8Provider
     processExit *typedIRProcessExitProvider
     slices *preparedTypedIRSlicesEqual
@@ -212,6 +213,7 @@ func prepareTypedIRStockWithStringIndexDiscovery(q *typedIRInterfacePlanner,b *t
     s.varints,err=prepareTypedIRVarintProvider(p,profile);if err!=nil{return nil,err}
     s.slices,err=q.prepareStandardSlices(profile.GoRoot,profile.GoVersion);if err!=nil{return nil,err}
     s.unicodeSpace,err=prepareTypedIRUnicodeSpace(s);if err!=nil{return nil,err}
+    s.preparedUnicodeSpace=s.unicodeSpace
     s.utf8,err=prepareTypedIRUTF8Provider(s);if err!=nil{return nil,err}
     // Bind every claimed native function or method use to the very same
     // checked external instance. The providers still own their precise
@@ -460,6 +462,7 @@ func(s *preparedTypedIRStock) appendAssets(p *IRProgram,q *typedIRInterfacePlann
         fmt.Fprintf(root,"mod %s;\n",module);out[path]=body
         return nil
     }
+    if s.unicodeSpace!=s.preparedUnicodeSpace{return fmt.Errorf("changed final Unicode asset owner")}
     if s.unicodeSpace!=nil{
         body,err:=s.unicodeSpace.asset();if err!=nil{return err}
         if err=add("go_native_unicode_space",body);err!=nil{return err}

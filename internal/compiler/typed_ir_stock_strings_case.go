@@ -62,17 +62,9 @@ func authenticateTypedIRStringCaseSource(p *IRProgram,actual,checked *types.Pack
     if p==nil||p.StockProfile==nil||actual==nil||checked==nil||info==nil||unicodePkg==nil||utf8Pkg==nil||
         unicodePkg.Path()!="unicode"||utf8Pkg.Path()!="unicode/utf8"||!equalFold&&!toLower||
         runtime.Version()!=runeUnicodeGo||unicode.Version!=runeUnicodeVersion{return fail("different checked Go Unicode source or compiler tables")}
-    // Unicode's exported ranges are mutable. The admitted program
-    // may not directly import their owner or introduce a linker alias.
-    // This is not permission to lower arbitrary unicode package use.
-    for _,pkg:=range p.Packages[1:]{
-        if pkg.Source==nil||pkg.Source.Type==nil{return fail("missing checked caller source")}
-        for _,dep:=range pkg.Source.Type.Imports(){if dep.Path()=="unicode"{return fail("direct Unicode package use is outside case projection")}}
-        for _,file:=range pkg.Source.Files{for _,group:=range file.Comments{for _,comment:=range group.List{
-            text:=strings.Fields(comment.Text)
-            if len(text)>0&&text[0]=="//go:linkname"{return fail("linker alias outside case projection")}
-        }}}
-    }
+    // Keep the tables isolated across the entire program even when a
+    // separate provider proves direct rune calls in the same client.
+    if err:=typedIRUnicodeClients(p,nil);err!=nil{return fail(err.Error())}
     spec:=typedIRStockInventorySpec{path:"unicode",name:"unicode",sources:map[string]string{}}
     for _,pin:=range runeUnicodeSources{
         name:=filepath.Base(pin.path)

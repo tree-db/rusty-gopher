@@ -324,6 +324,51 @@ func runeMembershipTable(name string, set *unicode.RangeTable) (string, int) {
 	return b.String(), len(set.R16) + len(set.R32)
 }
 
+type runeUnicodeTable struct {
+	op         unicodeRuneOperation
+	name, hash string
+	data       func() (string, int)
+	code       string
+}
+
+// Both emitters consume the same table generators and pinned digest list.
+func runeUnicodeTables() []runeUnicodeTable {
+	return []runeUnicodeTable{
+		{unicodeRuneIsLetter, "unicode.IsLetter", "eb8164aa4600cdedb2a5d4dcc78d96b5eee3e6c7a8bd2b8471c8971f373b599f",
+			func() (string, int) { return runeMembershipTable("GO_LETTER_RANGES", unicode.Letter) },
+			unicodeIsLetterRuntime},
+		{unicodeRuneIsNumber, "unicode.IsNumber", "e38f21eb6da4a9ec3704271527fd25c43ad1dd5d53090a5f3cc3d41dc9095461",
+			func() (string, int) { return runeMembershipTable("GO_NUMBER_RANGES", unicode.Number) },
+			unicodeIsNumberRuntime},
+		{unicodeRuneIsLower, "unicode.IsLower", "e859c66bd513e695d170ced6e09cb7909f1732893856d6315e9d284dcf94b8a7",
+			func() (string, int) { return runeMembershipTable("GO_LOWER_RANGES", unicode.Lower) },
+			unicodeIsLowerRuntime},
+		{unicodeRuneIsUpper, "unicode.IsUpper", "b4485c216b90e5ed8019ffa15808da1c3a90069d86781b8bf05c9107f695f769",
+			func() (string, int) { return runeMembershipTable("GO_UPPER_RANGES", unicode.Upper) },
+			unicodeIsUpperRuntime},
+		{unicodeRuneIsDigit, "unicode.IsDigit", "07a1543c8033be20634b4ba2a044e0eb28f4596b2f425d81f2c65949e405b423",
+			func() (string, int) { return runeMembershipTable("GO_DIGIT_RANGES", unicode.Digit) },
+			unicodeIsDigitRuntime},
+		{unicodeRuneIsPunct, "unicode.IsPunct", "466b743b58447bd3205094f6bceebe8e5079d8b255096b7f735189240dbd4e99",
+			func() (string, int) { return runeMembershipTable("GO_PUNCT_RANGES", unicode.Punct) },
+			unicodeIsPunctRuntime},
+		{unicodeRuneIsSymbol, "unicode.IsSymbol", "ae932f5ff707fa4fbf987e442afded2508bb8653e453a904843db551a29e6711",
+			func() (string, int) { return runeMembershipTable("GO_SYMBOL_RANGES", unicode.Symbol) },
+			unicodeIsSymbolRuntime},
+		{unicodeRuneIsHan, "unicode.Is(unicode.Han)", "0f3ea24e23d1f35f71f0813218bd6a991f8c5242c7548771c866ba7c1dc24c61",
+			func() (string, int) { return runeMembershipTable("GO_HAN_RANGES", unicode.Han) },
+			unicodeIsHanRuntime},
+		{unicodeRuneIsHiragana, "unicode.Is(unicode.Hiragana)", "2a16177e145b9f027d16fa03ce472425f3fd3708516dba690b2029e3cf6f6dbc",
+			func() (string, int) { return runeMembershipTable("GO_HIRAGANA_RANGES", unicode.Hiragana) },
+			unicodeIsHiraganaRuntime},
+		{unicodeRuneIsKatakana, "unicode.Is(unicode.Katakana)", "f1ac1cc494e5a6417a66646b5cf6ead843719336c711674f20342f9b8e6a3f80",
+			func() (string, int) { return runeMembershipTable("GO_KATAKANA_RANGES", unicode.Katakana) },
+			unicodeIsKatakanaRuntime},
+		{unicodeRuneToLower, "unicode.ToLower", "5ba30fc08480548bb3dd42925e82702dc62bc0a215ef949d7054687ddb57026c",
+			goSimpleLowerTable, simpleGoLowerRuntime + unicodeToLowerRuntime},
+	}
+}
+
 func (c *Compiler) emitRuneUnicode(top *strings.Builder) {
 	if c.runeUnicodeOps == 0 {
 		return
@@ -359,45 +404,7 @@ func (c *Compiler) emitRuneUnicode(top *strings.Builder) {
 	if c.runeUnicodeOps&(unicodeRuneIsLetter|unicodeRuneIsNumber|unicodeRuneIsLower|unicodeRuneIsUpper|unicodeRuneIsDigit|unicodeRuneIsPunct|unicodeRuneIsSymbol|unicodeRuneScriptOps) != 0 {
 		b.WriteString(unicodeMembershipRuntime)
 	}
-	for _, item := range []struct {
-		op         unicodeRuneOperation
-		name, hash string
-		data       func() (string, int)
-		code       string
-	}{
-		{unicodeRuneIsLetter, "unicode.IsLetter", "eb8164aa4600cdedb2a5d4dcc78d96b5eee3e6c7a8bd2b8471c8971f373b599f",
-			func() (string, int) { return runeMembershipTable("GO_LETTER_RANGES", unicode.Letter) },
-			unicodeIsLetterRuntime},
-		{unicodeRuneIsNumber, "unicode.IsNumber", "e38f21eb6da4a9ec3704271527fd25c43ad1dd5d53090a5f3cc3d41dc9095461",
-			func() (string, int) { return runeMembershipTable("GO_NUMBER_RANGES", unicode.Number) },
-			unicodeIsNumberRuntime},
-		{unicodeRuneIsLower, "unicode.IsLower", "e859c66bd513e695d170ced6e09cb7909f1732893856d6315e9d284dcf94b8a7",
-			func() (string, int) { return runeMembershipTable("GO_LOWER_RANGES", unicode.Lower) },
-			unicodeIsLowerRuntime},
-		{unicodeRuneIsUpper, "unicode.IsUpper", "b4485c216b90e5ed8019ffa15808da1c3a90069d86781b8bf05c9107f695f769",
-			func() (string, int) { return runeMembershipTable("GO_UPPER_RANGES", unicode.Upper) },
-			unicodeIsUpperRuntime},
-		{unicodeRuneIsDigit, "unicode.IsDigit", "07a1543c8033be20634b4ba2a044e0eb28f4596b2f425d81f2c65949e405b423",
-			func() (string, int) { return runeMembershipTable("GO_DIGIT_RANGES", unicode.Digit) },
-			unicodeIsDigitRuntime},
-		{unicodeRuneIsPunct, "unicode.IsPunct", "466b743b58447bd3205094f6bceebe8e5079d8b255096b7f735189240dbd4e99",
-			func() (string, int) { return runeMembershipTable("GO_PUNCT_RANGES", unicode.Punct) },
-			unicodeIsPunctRuntime},
-		{unicodeRuneIsSymbol, "unicode.IsSymbol", "ae932f5ff707fa4fbf987e442afded2508bb8653e453a904843db551a29e6711",
-			func() (string, int) { return runeMembershipTable("GO_SYMBOL_RANGES", unicode.Symbol) },
-			unicodeIsSymbolRuntime},
-		{unicodeRuneIsHan, "unicode.Is(unicode.Han)", "0f3ea24e23d1f35f71f0813218bd6a991f8c5242c7548771c866ba7c1dc24c61",
-			func() (string, int) { return runeMembershipTable("GO_HAN_RANGES", unicode.Han) },
-			unicodeIsHanRuntime},
-		{unicodeRuneIsHiragana, "unicode.Is(unicode.Hiragana)", "2a16177e145b9f027d16fa03ce472425f3fd3708516dba690b2029e3cf6f6dbc",
-			func() (string, int) { return runeMembershipTable("GO_HIRAGANA_RANGES", unicode.Hiragana) },
-			unicodeIsHiraganaRuntime},
-		{unicodeRuneIsKatakana, "unicode.Is(unicode.Katakana)", "f1ac1cc494e5a6417a66646b5cf6ead843719336c711674f20342f9b8e6a3f80",
-			func() (string, int) { return runeMembershipTable("GO_KATAKANA_RANGES", unicode.Katakana) },
-			unicodeIsKatakanaRuntime},
-		{unicodeRuneToLower, "unicode.ToLower", "5ba30fc08480548bb3dd42925e82702dc62bc0a215ef949d7054687ddb57026c",
-			goSimpleLowerTable, simpleGoLowerRuntime + unicodeToLowerRuntime},
-	} {
+	for _, item := range runeUnicodeTables() {
 		if c.runeUnicodeOps&item.op == 0 {
 			continue
 		}
