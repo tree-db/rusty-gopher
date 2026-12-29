@@ -41,6 +41,7 @@ type typedIROrdinaryArchivedSource struct {
 	probe             *exec.Cmd
 	envArgs, listArgs []string
 	env               typedIRGoEnvironment
+	sdk               typedIRStartupSDK
 	rows              []typedIRSelectedListPackage
 	unit              *typedIRArchivedUnitSource
 	pin               typedIRArchivedGraphPin
@@ -340,6 +341,7 @@ func prepareTypedIROrdinaryArchivedSourceWithPolicies(root,dir string,probe *exe
 	if err != nil {
 		return nil, nil, err
 	}
+	s.sdk = captureTypedIRStartupSDK(env.GOROOT)
 	raw, rows, err := s.selectRows()
 	s.rows = rows
 	if err != nil {
@@ -378,6 +380,9 @@ func prepareTypedIROrdinaryArchivedSourceWithPolicies(root,dir string,probe *exe
 	if p := s.graph.checker.c.pkgs[s.graph.main]; p == nil || p.Dir != dir {
 		return nil, nil, fmt.Errorf("different actual archived ordinary selected package directory")
 	}
+	if err := s.checkStartupSDK(); err != nil {
+		return nil, nil, err
+	}
 	s.compatibility,err=prepareTypedIRArchivedCompatibility(s.env,s.graph)
 	if err!=nil{return nil,nil,err}
     if owned&&s.compatibility!=nil{return nil,nil,fmt.Errorf("explicit archived owned source requires current runtime defaults")}
@@ -411,9 +416,22 @@ func prepareTypedIROrdinaryArchivedSourceWithPolicies(root,dir string,probe *exe
 	return raw, s, nil
 }
 
+func (s *typedIROrdinaryArchivedSource) checkStartupSDK() error {
+	if s.unit == nil && (s.graph == nil || s.graph.commandTasks == nil) {
+		return nil
+	}
+	if err := s.sdk.check(s.env.GOROOT); err != nil {
+		return err
+	}
+	return s.sdk.checkTaskPins()
+}
+
 func (s *typedIROrdinaryArchivedSource) verify(p *IRProgram) error {
 	if p == nil || s.graph == nil || s.graph.moduleLimit!=s.moduleLimit || s.graph.checker.c != p.Compiler || p.archiveSource != s {
 		return fmt.Errorf("different archived ordinary source custody owner")
+	}
+	if err := s.checkStartupSDK(); err != nil {
+		return err
 	}
 	mod, sum, err := s.captureInputs()
 	if err != nil {
@@ -484,7 +502,7 @@ func (s *typedIROrdinaryArchivedSource) verify(p *IRProgram) error {
 	if n != len(s.origins) {
 		return fmt.Errorf("incomplete archived ordinary file custody")
 	}
-	return nil
+	return s.checkStartupSDK()
 }
 
 // Source custody proves graph order, not native stock behavior. Only the

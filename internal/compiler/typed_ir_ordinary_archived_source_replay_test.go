@@ -501,7 +501,7 @@ func TestTypedIROrdinaryArchivedSourceReplay(t *testing.T) {
 				}
 				probe := exec.Command(goTool, "version")
 				probe.Dir, probe.Env = app, native
-				tasks, err := typedIRExecutableInitTasks(rows, edges, "example.test/command", func(id string) string { return id }, profile, probe)
+				tasks, err := typedIRExecutableInitTasks(rows, edges, "example.test/command", func(id string) string { return id }, profile, probe, captureTypedIRStartupSDK(profile.GOROOT))
 				if err != nil {
 					t.Fatal(err)
 				}

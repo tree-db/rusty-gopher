@@ -117,16 +117,32 @@ func TestTypedIRStartupSDKSelection(t *testing.T) {
 	}
 	t.Logf("loader built by %s, selected %s", runtime.Version(), strings.TrimSpace(string(raw)))
 
+	selected, err := exec.Command("go", "env", "GOROOT").Output()
+	if err != nil {
+		t.Fatal(err)
+	}
+	root := strings.TrimSpace(string(selected))
+	link := filepath.Join(t.TempDir(), "selected")
+	if err := os.Symlink(root, link); err != nil {
+		t.Fatal(err)
+	}
+	t.Run("publication", func(t *testing.T) { testTypedIRStartupSDKPublication(t, root) })
 	const module = "example.org/startup"
 	for _, tc := range []struct {
 		name       string
 		importLine string
 		localOnly  bool
+		linked     bool
 	}{
 		{name: "source", localOnly: true},
+		{name: "linked source", localOnly: true, linked: true},
+		{name: "linked archives", linked: true, importLine: "import _ \"unsafe\"\n"},
 		{name: "selected archives", importLine: "import _ \"unsafe\"\n"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
+			if tc.linked {
+				t.Setenv("GOROOT", link)
+			}
 			dir := t.TempDir()
 			for name, contents := range map[string]string{
 				"go.mod":         "module " + module + "\n\ngo 1.23\n",
@@ -151,6 +167,12 @@ func TestTypedIRStartupSDKSelection(t *testing.T) {
 			if p.ordinaryStartup == nil || p.ordinaryStartup.localOnly != tc.localOnly {
 				t.Fatalf("missing expected startup proof (localOnly=%t)", tc.localOnly)
 			}
+			if tc.linked && p.ordinaryStartup.sdk.reported != link {
+				t.Fatalf("lost selected GOROOT: %s", p.ordinaryStartup.sdk.reported)
+			}
+			if err := p.checkStartupSDK(); err != nil {
+				t.Fatal(err)
+			}
 			var order []string
 			for _, id := range p.InitPackages {
 				order = append(order, p.Packages[id].Path)
@@ -159,5 +181,114 @@ func TestTypedIRStartupSDKSelection(t *testing.T) {
 				t.Fatalf("startup order %v, want %v", order, want)
 			}
 		})
+	}
+}
+
+// The selection is the driver-reported path plus its resolved directory.
+// Retargeting the link to an exact copy is still a different selection.
+func testTypedIRStartupSDKPublication(t *testing.T, real string) {
+	t.Helper()
+	const pin = "src/cmd/link/internal/ld/inittask.go"
+	for _, tc := range []string{"stable", "retarget", "replaced", "broken", "changed pin", "interior link"} {
+		t.Run(tc, func(t *testing.T) {
+			root := resolvedStartupSDKTestRoot(t)
+			a, b, link := filepath.Join(root, "a"), filepath.Join(root, "b"), filepath.Join(root, "selected")
+			copyPin := func(name string) {
+				t.Helper()
+				raw, err := os.ReadFile(filepath.Join(real, filepath.FromSlash(name)))
+				if err != nil {
+					t.Fatal(err)
+				}
+				for _, dir := range []string{a, b} {
+					path := filepath.Join(dir, filepath.FromSlash(name))
+					if err := os.MkdirAll(filepath.Dir(path), 0700); err != nil {
+						t.Fatal(err)
+					}
+					if err := os.WriteFile(path, raw, 0600); err != nil {
+						t.Fatal(err)
+					}
+				}
+			}
+			for name := range typedIRExecutableInitPins {
+				copyPin(name)
+			}
+			for name := range typedIRArchivedRuntimeRootPins {
+				copyPin(name)
+			}
+			check := func(err error) {
+				t.Helper()
+				if err != nil {
+					t.Fatal(err)
+				}
+			}
+			check(os.Symlink(a, link))
+			program := &IRProgram{
+				StockProfile:    &typedIRStockProfile{GoRoot: link},
+				ordinaryStartup: &typedIROrdinaryStartup{sdk: captureTypedIRStartupSDK(link)},
+			}
+			check(program.checkStartupSDK())
+			c := Compiler{files: map[string][]byte{"lib.rs": []byte("pub fn f() {}")}}
+			parent := t.TempDir()
+			out := filepath.Join(parent, "out")
+			seen := false
+			err := c.publishFilesChecked(out, "none", func() error {
+				seen = true
+				switch tc {
+				case "retarget":
+					check(os.Remove(link))
+					check(os.Symlink(b, link))
+					check(captureTypedIRStartupSDK(link).checkRuntimePins())
+				case "replaced":
+					check(os.Rename(a, a+".old"))
+					check(os.Rename(b, a))
+					check(captureTypedIRStartupSDK(link).checkRuntimePins())
+				case "broken":
+					check(os.Rename(a, a+".old"))
+				case "changed pin":
+					check(os.WriteFile(filepath.Join(a, pin), []byte("package ld"), 0600))
+				case "interior link":
+					check(os.Rename(filepath.Join(a, "src"), filepath.Join(a, "old")))
+					check(os.Symlink(filepath.Join(b, "src"), filepath.Join(a, "src")))
+				}
+				return program.checkStartupSDK()
+			})
+			if !seen {
+				t.Fatalf("did not reach publication check: %v", err)
+			}
+			if tc == "stable" {
+				check(err)
+				_, err := os.Stat(filepath.Join(out, "lib.rs"))
+				check(err)
+				return
+			}
+			if err == nil {
+				t.Fatal("published after SDK drift")
+			}
+			left, err := os.ReadDir(parent)
+			check(err)
+			if len(left) != 0 {
+				t.Fatalf("left staged or published files: %v", left)
+			}
+		})
+	}
+}
+
+func TestTypedIRStartupSDKArchivePublication(t *testing.T) {
+	root := resolvedStartupSDKTestRoot(t)
+	s := &typedIROrdinaryArchivedSource{sdk: captureTypedIRStartupSDK(root)}
+	s.env.GOROOT = root
+	p := &IRProgram{archiveSource: s}
+	if err := p.checkStartupSDK(); err != nil {
+		t.Fatalf("startup-free archive: %v", err)
+	}
+	s.graph = &typedIRArchivedGraph{commandTasks: map[string]string{}}
+	if err := p.checkStartupSDK(); err == nil || !strings.Contains(err.Error(), "pinned Go executable") {
+		t.Fatalf("missing command pins: %v", err)
+	}
+	s.graph.commandTasks = nil
+	s.unit = &typedIRArchivedUnitSource{}
+	s.env.GOROOT = resolvedStartupSDKTestRoot(t)
+	if err := p.checkStartupSDK(); err == nil || !strings.Contains(err.Error(), "SDK directory") {
+		t.Fatalf("changed unit SDK: %v", err)
 	}
 }

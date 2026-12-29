@@ -393,7 +393,7 @@ func checkTypedIRArchivedSourceGraphSelection(root string, profile typedIRGoEnvi
 			if profile.GOCACHEPROG != "" {
 				return nil, fmt.Errorf("archived executable requires the pinned Go task graph")
 			}
-			commandTasks, err = typedIRExecutableInitTasks(rows, direct, main, func(id string) string { return id }, profile, probe)
+			commandTasks, err = typedIRExecutableInitTasks(rows, direct, main, func(id string) string { return id }, profile, probe, captureTypedIRStartupSDK(profile.GOROOT))
 			if err != nil {
 				return nil, err
 			}

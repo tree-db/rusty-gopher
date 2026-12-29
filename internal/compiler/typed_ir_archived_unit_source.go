@@ -101,7 +101,7 @@ func prepareTypedIRArchivedUnitSource(input []typedIRSelectedListPackage, dir st
 		}
 		return id
 	}
-	unit.initTasks, err = typedIRExecutableInitTasks(all, edges, launcher.ImportPath, canonical, profile, probe)
+	unit.initTasks, err = typedIRExecutableInitTasks(all, edges, launcher.ImportPath, canonical, profile, probe, captureTypedIRStartupSDK(profile.GOROOT))
 	if err != nil {
 		return nil, nil, err
 	}

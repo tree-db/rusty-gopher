@@ -210,7 +210,7 @@ func main(){println(state.N)}
 			{GOVERSION: "go1.26.3", GOFLAGS: "-race", CGO_ENABLED: "1", GOOS: "linux", GOARCH: "amd64"},
 		} {
 			p.ordinaryStartup = nil
-			if !p.bindSourceStartup(nil, profile) || !p.ordinaryStartup.localOnly {
+			if !p.bindSourceStartup(nil, profile, captureTypedIRStartupSDK(p.StockProfile.GoRoot)) || !p.ordinaryStartup.localOnly {
 				t.Fatalf("source startup with %q", profile.GOFLAGS)
 			}
 		}
@@ -255,6 +255,26 @@ func main(){println(state.N)}
 			}
 			if p.ordinaryStartup != nil || p.needsExecutableStartup() || len(p.InitPackages) != 3 {
 				t.Fatalf("%s: inspected executable for independent constant assignments", mode)
+			}
+		}
+		runHarness(t, translate(t, dir, true))
+		for _, name := range []string{"a/a.go", "b/b.go"} {
+			path := filepath.Join(dir, name)
+			raw, err := os.ReadFile(path)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if err := os.WriteFile(path, append(raw, "func init() {}\n"...), 0600); err != nil {
+				t.Fatal(err)
+			}
+		}
+		for _, mode := range []string{"omit", "unit"} {
+			p, err := loadTypedIR(dir, ".", mode)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if p.ordinaryStartup != nil || p.needsExecutableStartup() || len(p.InitPackages) != 3 {
+				t.Fatalf("%s: empty init bodies required an executable replay", mode)
 			}
 		}
 		runHarness(t, translate(t, dir, true))
