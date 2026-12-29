@@ -70,6 +70,24 @@ func main(){
 	})
 }
 
+func TestTypedIRRefusalLocationInitializer(t *testing.T) {
+	checkTypedIRRefusalLocation(t, []refusalLocationFile{
+		{"go.mod", "module example.test/initializers\n\ngo 1.23\n"},
+		{"first.go", `package main
+func seed() int { return 1 }
+var first = seed()
+func main(){ println(second) }
+`},
+		{"second.go", `package main
+import "fmt"
+var second = fmt.Sprintf("%d %d", first, nil)
+`},
+	}, "omit", Reject{
+		Code: "typed-ir-unsupported", Path: "second.go", Line: 3, Column: 42,
+		Detail: "typed fmt nil directive is not yet implemented",
+	})
+}
+
 func TestTypedIRRefusalLocationCallForms(t *testing.T) {
 	for _, test := range []struct {
 		name, src, detail string

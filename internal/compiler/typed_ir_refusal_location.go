@@ -211,7 +211,9 @@ func (d *typedIRFmtDomain) locateOperandRefusal(i IRInstr, args []IRValueID, ind
 	}
 	call := i.Span
 	p := d.q.program
-	if i.Ellipsis || call.File == 0 || call.File != d.fn.File || int(call.File) >= len(p.Files) || index < 0 || index >= len(args) {
+	// A synthetic package initializer can collect expressions from
+	// several files. Its first file only identifies the owner.
+	if i.Ellipsis || call.File == 0 || (call.File != d.fn.File && !d.fn.InitOwner) || int(call.File) >= len(p.Files) || index < 0 || index >= len(args) {
 		return err
 	}
 	file := p.Files[call.File]
