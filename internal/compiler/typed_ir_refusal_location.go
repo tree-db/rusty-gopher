@@ -6,6 +6,17 @@ import (
 	"slices"
 )
 
+// A synthetic initializer can collect expressions from multiple files.
+// Its first file identifies the owner, not necessarily the expression.
+func (p *IRProgram) ownsRefusalSpan(fn *IRFunction, span IRSpan) bool {
+	if span.File == 0 || int(span.File) >= len(p.Files) || (!fn.InitOwner && span.File != fn.File) {
+		return false
+	}
+	file := &p.Files[span.File]
+	return file.Package == fn.Package && file.ID == span.File &&
+		span.Start >= 0 && span.Start < span.End && span.End <= len(file.Source)
+}
+
 // The bytes admission check works on interned types, which have no
 // location. Find selected lowered uses of those same types (including
 // containing storage), then recover their original checked syntax.
@@ -43,12 +54,12 @@ func (q *typedIRBytesProvider) stockStorageUse() IRSpan {
 
 	uses := make(map[IRSpan][]types.Type)
 	calls := make(map[IRSpan][]types.Type)
-	observe := func(span IRSpan, id IRTypeID) {
-		if span.File != 0 && span.Start < span.End && blocked[id] {
-			uses[span] = append(uses[span], p.Types[id].Go)
-		}
-	}
 	for _, fn := range p.Functions {
+		observe := func(span IRSpan, id IRTypeID) {
+			if blocked[id] && p.ownsRefusalSpan(fn, span) {
+				uses[span] = append(uses[span], p.Types[id].Go)
+			}
+		}
 		for _, value := range fn.Values {
 			observe(value.Span, value.Type)
 		}
@@ -66,7 +77,7 @@ func (q *typedIRBytesProvider) stockStorageUse() IRSpan {
 				default:
 					continue
 				}
-				if call.Span.File != fn.File || call.Type == 0 || !blocked[call.Type] {
+				if call.Type == 0 || !blocked[call.Type] || !p.ownsRefusalSpan(fn, call.Span) {
 					continue
 				}
 				sig := p.Types[call.Type]
@@ -211,14 +222,12 @@ func (d *typedIRFmtDomain) locateOperandRefusal(i IRInstr, args []IRValueID, ind
 	}
 	call := i.Span
 	p := d.q.program
-	// A synthetic package initializer can collect expressions from
-	// several files. Its first file only identifies the owner.
-	if i.Ellipsis || call.File == 0 || (call.File != d.fn.File && !d.fn.InitOwner) || int(call.File) >= len(p.Files) || index < 0 || index >= len(args) {
+	if i.Ellipsis || !p.ownsRefusalSpan(d.fn, call) || index < 0 || index >= len(args) {
 		return err
 	}
 	file := p.Files[call.File]
 	owner := p.SourcePackage(file.Package)
-	if file.AST == nil || owner == nil || owner.Info == nil || file.Package != d.fn.Package {
+	if file.AST == nil || owner == nil || owner.Info == nil {
 		return err
 	}
 	var operand IRSpan

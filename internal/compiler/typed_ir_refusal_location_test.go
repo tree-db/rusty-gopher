@@ -88,6 +88,53 @@ var second = fmt.Sprintf("%d %d", first, nil)
 	})
 }
 
+func TestTypedIRRefusalLocationFileOwnership(t *testing.T) {
+	p := &IRProgram{Files: []IRFile{
+		{},
+		{ID: 1, Package: 1, Source: []byte("pair()")},
+		{ID: 2, Package: 1, Source: []byte("pair()")},
+		{ID: 3, Package: 2, Source: []byte("pair()")},
+	}}
+	fn := &IRFunction{File: 1, Package: 1}
+	for _, synthetic := range []bool{false, true} {
+		fn.InitOwner = synthetic
+		for _, id := range []IRFileID{0, 1, 2, 3, 4} {
+			span := IRSpan{File: id, End: 6}
+			if p.ownsRefusalSpan(fn, span) != (id == 1 || synthetic && id == 2) {
+				t.Errorf("unexpected ownership for synthetic=%t file=%d", synthetic, id)
+			}
+		}
+	}
+}
+
+func TestTypedIRRefusalLocationBytesInitializer(t *testing.T) {
+	for _, tc := range []struct {
+		name, init, helper string
+		column             int
+	}{
+		{"discard first", "_, second = pair()", "func pair() (*bytes.Reader, int) { return nil, first }", 17},
+		{"discard last", "second, _ = pair()", "func pair() (int, *bytes.Reader) { return first, nil }", 17},
+		{"single", "second = bytes.NewReader(nil)", "", 14},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			checkTypedIRRefusalLocation(t, []refusalLocationFile{
+				{"go.mod", "module example.test/initializers\n\ngo 1.23\n"},
+				{"first.go", `package main
+import "bytes"
+func seed() int { return 1 }
+var first = seed()
+func unused(){ bytes.NewReader(nil) }
+`},
+				{"second.go", "package main\nimport \"bytes\"\nvar " + tc.init + "\n" + tc.helper + "\n"},
+				{"third.go", "package main\nfunc main(){ _ = second }\n"},
+			}, "omit", Reject{
+				Code: "typed-ir-unsupported", Path: "second.go", Line: 3, Column: tc.column,
+				Detail: typedIRRefusalLocationBytes,
+			})
+		})
+	}
+}
+
 func TestTypedIRRefusalLocationCallForms(t *testing.T) {
 	for _, test := range []struct {
 		name, src, detail string
