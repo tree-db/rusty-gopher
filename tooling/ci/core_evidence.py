@@ -1,6 +1,7 @@
 """Export only the Core parity reports and streams owned by this workflow."""
 import argparse
 from contextlib import ExitStack
+import hashlib
 import json
 import os
 from pathlib import Path
@@ -11,6 +12,8 @@ BASELINE = Path(__file__).with_name("library_parity_baseline.json")
 FILE_BYTES = 8 * 1024 * 1024
 TOTAL_BYTES = 32 * 1024 * 1024
 DIRECTORY = os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW
+BACKING = ("library/report.json", "consumer.json")
+BUILD_RECEIPT = "compiler-build.json"
 
 
 def evidence_paths():
@@ -61,6 +64,43 @@ def read_evidence(root, relative, limit):
             return data
 
 
+def unique_fields(pairs):
+    fields = dict(pairs)
+    if len(fields) != len(pairs):
+        raise ValueError("duplicate Core scorecard field")
+    return fields
+
+
+def verify_backing(scorecard, exported):
+    card = json.loads(scorecard, object_pairs_hook=unique_fields)
+    if (not isinstance(card, dict) or card.get("schema") != "rusty-gopher-scorecard/v1"
+            or card.get("lane") != "core" or not isinstance(card.get("evidence"), dict)):
+        raise ValueError("invalid Core scorecard")
+    evidence = card["evidence"]
+    files, identity = evidence.get("files"), evidence.get("identity")
+    if not isinstance(files, dict) or not isinstance(identity, dict):
+        raise ValueError("invalid Core scorecard backing receipts")
+    source = identity.get("compiler_source")
+    run = identity.get("run")
+    if not isinstance(run, dict) or run.get("kind") not in ("actions", "local"):
+        raise ValueError("invalid Core scorecard run identity")
+    if (source not in ("caller-supplied checkout", "core-build")
+            or (run["kind"] == "actions" and source != "core-build")):
+        raise ValueError("invalid Core scorecard compiler source")
+    expected = (*BACKING, BUILD_RECEIPT) if source == "core-build" else BACKING
+    unexpected = files.keys() - set(expected)
+    if unexpected:
+        raise ValueError(f"unexpected Core scorecard receipts: {sorted(unexpected)}")
+    for name in expected:
+        digest = files.get(name)
+        if not isinstance(digest, str) or re.fullmatch("[0-9a-f]{64}", digest) is None:
+            raise ValueError(f"{name}: missing or invalid Core scorecard digest")
+        if name not in exported:
+            raise ValueError(f"{name}: missing required Core scorecard receipt")
+        if exported[name] != digest:
+            raise ValueError(f"{name}: exported bytes differ from Core scorecard digest")
+
+
 def collect(source, output, replay_exit):
     if output.resolve().is_relative_to(source.resolve()):
         raise ValueError("Core upload directory must be outside parity scratch")
@@ -70,6 +110,8 @@ def collect(source, output, replay_exit):
     required = {Path("parity.log")}
     if replay_exit == 0:
         required.update((Path("report/scorecard.json"), Path("report/scorecard.md")))
+    scorecard = None
+    exported = {}
     remaining = TOTAL_BYTES
     try:
         for name in evidence_paths():
@@ -87,9 +129,20 @@ def collect(source, output, replay_exit):
             dest = output / name
             dest.parent.mkdir(exist_ok=True, parents=True)
             dest.write_bytes(data)
+            if replay_exit == 0 and name.is_relative_to("report"):
+                relative = name.relative_to("report").as_posix()
+                if relative == "scorecard.json" and data:
+                    scorecard = data
+                elif relative in (*BACKING, BUILD_RECEIPT) and data:
+                    exported[relative] = hashlib.sha256(data).hexdigest()
             remaining -= len(data)
     finally:
         os.close(root)
+    if scorecard is not None:
+        try:
+            verify_backing(scorecard, exported)
+        except ValueError as exc:
+            errors.append(f"report/scorecard.json: {exc}")
     if errors:
         raise ValueError("incomplete Core evidence export:\n" + "\n".join(errors))
 

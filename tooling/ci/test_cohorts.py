@@ -1,5 +1,7 @@
 """Validate real source cohorts and negative controls without executing the weekly workloads."""
 import csv
+import copy
+import hashlib
 import runpy
 import importlib.util
 import json
@@ -7,6 +9,7 @@ import os
 from pathlib import Path
 import shutil
 import subprocess
+import sys
 import tempfile
 import unittest
 from unittest import mock
@@ -18,6 +21,133 @@ s.loader.exec_module(m)
 
 
 class Reports(unittest.TestCase):
+    def test_fixed_replay_rejects_hidden_treedb_edits_before_and_after(self):
+        replay = m.load_fixed_stock_replay()
+        main = replay["main"]
+        checked = replay["checked"]
+        for mutation in ("clean", "tracked before", "ignored before", "tracked during"):
+            with self.subTest(mutation=mutation), tempfile.TemporaryDirectory() as temp:
+                root = Path(temp).resolve()
+                tree = root / "upstream"
+                tree.mkdir()
+
+                def git(*args):
+                    return subprocess.check_output(["git", *args], cwd=tree, text=True).strip()
+
+                git("init", "-q")
+                source = tree / "package.go"
+                source.write_text("package original\n")
+                (tree / ".gitignore").write_text("extra.go\n")
+                git("add", "package.go", ".gitignore")
+                git("-c", "user.email=fixture@example.test", "-c", "user.name=Fixture",
+                    "-c", "commit.gpgsign=false", "commit", "-qm", "Fixture")
+                commit = git("rev-parse", "HEAD")
+                git("update-index", "--assume-unchanged", "package.go")
+
+                def mutate():
+                    if mutation == "ignored before":
+                        (tree / "extra.go").write_text("package original\nconst Changed = 1\n")
+                    else:
+                        source.write_text("package changed!\n")
+                    self.assertEqual(git("status", "--porcelain", "--untracked-files=all"), "")
+
+                if mutation.endswith("before"):
+                    mutate()
+                compiler = root / "compiler"
+                compiler.touch(mode=0o700)
+                out = root / "out"
+
+                def check_tool(args, *, env):
+                    versions = {("go", "env", "GOROOT"): str(root),
+                                ("go", "version"): "go version go1.26.3 linux/amd64",
+                                ("rustc", "--version"): "rustc 1.93.1 (fixture)"}
+                    return versions[tuple(args)] if tuple(args) in versions else checked(args, env=env)
+
+                stock_checks = []
+
+                def verify_stock(*_):
+                    if mutation == "tracked during" and not stock_checks:
+                        mutate()
+                    stock_checks.append(True)
+                    return 0
+
+                argv = ["replay.py", "--compiler", str(compiler), "--expected-compiler-sha",
+                        m.SCORE["digest"](compiler), "--compiler-ref", commit,
+                        "--treedb", str(tree), "--out", str(out), "--go-cache", str(root)]
+                with mock.patch.object(sys, "argv", argv), mock.patch.dict(os.environ, {"GOMODCACHE": str(root)}), \
+                        mock.patch.dict(main.__globals__, {"SOURCE_PIN": commit, "checked": check_tool,
+                                                          "verify_stock": verify_stock, "load_cohorts": lambda: {"stock": []}}):
+                    if mutation == "clean":
+                        self.assertEqual(main(), 0)
+                    else:
+                        with self.assertRaisesRegex(ValueError, r"TreeDB.*(package\.go|extra\.go)"):
+                            main()
+                if mutation == "clean":
+                    self.assertEqual(json.loads((out / "completion.json").read_bytes()), {
+                        "schema": "rusty-gopher-fixed-27-completion-v1",
+                        "metadata_sha256": m.SCORE["digest"](out / "metadata.json"),
+                        "ledgers": {name: m.SCORE["digest"](out / name)
+                                    for name in ("admission.tsv", "native.tsv", "original-roots.tsv")},
+                    })
+                    continue
+                self.assertEqual(out.exists(), mutation.endswith("during"))
+                self.assertFalse((out / "completion.json").exists())
+
+    def test_tutorial_batch_requires_agreed_runtime_outcomes(self):
+        profile = "heap"
+        pins = m.SCORE["read_json"](m.ROOT / "audits/go-by-example/provenance.json")["input"]
+        identity = {"compiler_sha256": "a" * 64, "source": {"commit": "b" * 40, "tree": "c" * 40},
+                    "toolchains": {"go": "test-go", "rustc": "test-rustc"}}
+        receipts = {"compiler_sha256": identity["compiler_sha256"], "profile": profile,
+                    "compiler_commit": "b" * 40, "compiler_tree": "c" * 40}
+        lesson = {"id": "fixture", "profile": profile, "go_path": "fixture.go",
+                  "go_sha256": "b" * 64, "git_blob": "a" * 40}
+        row = {**receipts, "id": lesson["id"], "status": "verified",
+               "admission": {**lesson, "status": "admitted", "exit": 0},
+               "native": {**lesson, "status": "verified", "stage": "runtime",
+                          "outcomes": {name: {"exit": 0, "stdout_sha256": "1" * 64, "stderr_sha256": "2" * 64}
+                                       for name in ("go", "debug", "release")}}}
+        summary = {**receipts, "schema": "rusty-gopher-gbe-pure-batch-v1", "compiler_unchanged": True,
+                   "upstream_commit": pins["commit"], "upstream_tree": pins["tree"],
+                   "go": "test-go", "rust": "test-rustc", "selected": [lesson["id"]], "counts": {"verified": 1}}
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp)
+            audit = root / "audits/go-by-example"
+            audit.mkdir(parents=True)
+            (audit / "provenance.json").write_text(json.dumps({"input": pins}))
+            (audit / "batch-safe-run.txt").write_text(f"{profile} {lesson['id']}\n")
+            batch = root / profile
+            batch.mkdir()
+
+            def write(result):
+                raw = (json.dumps(result) + "\n").encode()
+                (batch / "results.jsonl").write_bytes(raw)
+                (batch / "summary.json").write_text(json.dumps(
+                    {**summary, "results_sha256": hashlib.sha256(raw).hexdigest()}))
+
+            with mock.patch.object(m, "ROOT", root):
+                write(row)
+                self.assertEqual([result["status"] for result in m.tutorial_batch_rows(root, profile, identity)],
+                                 ["executed"])
+                for field, value in (
+                        (("admission", "status"), "refused"), (("admission", "exit"), True),
+                        (("native", "id"), "different"), (("native", "status"), "runtime-difference"),
+                        (("native", "outcomes"), None),
+                        (("native", "outcomes", "benchmark"), row["native"]["outcomes"]["debug"]),
+                        (("native", "outcomes", "release"), None),
+                        (("native", "outcomes", "debug", "exit"), False),
+                        (("native", "outcomes", "go", "exit"), 1),
+                        (("native", "outcomes", "release", "stdout_sha256"), "3" * 64),
+                        (("native", "outcomes", "go", "stderr_sha256"), "not-a-digest")):
+                    changed = copy.deepcopy(row)
+                    target = changed
+                    for key in field[:-1]:
+                        target = target[key]
+                    target[field[-1]] = value
+                    write(changed)
+                    with self.subTest(field=field, value=value), self.assertRaisesRegex(ValueError, "fixture"):
+                        m.tutorial_batch_rows(root, profile, identity)
+
     def test_direct_publication_refuses_changed_tracked_checkout(self):
         with tempfile.TemporaryDirectory() as temp:
             root = Path(temp).resolve()
@@ -36,7 +166,7 @@ class Reports(unittest.TestCase):
             compiler.write_bytes(b"original compiler")
             reports = root / "reports"
             reports.mkdir()
-            for name in ("admission.tsv", "native.tsv", "original-roots.tsv", "metadata.json", "counts.json",
+            for name in ("admission.tsv", "native.tsv", "original-roots.tsv", "metadata.json", "completion.json", "counts.json",
                          "stock.tsv", "treedb.tsv", "stock-files.tsv"):
                 (reports / name).write_text("{}")
             env = {"GITHUB_ACTIONS": "true", "GITHUB_SHA": source["commit"], "GITHUB_RUN_ID": "42",
@@ -255,6 +385,12 @@ tree=4444444444444444444444444444444444444444
                 shutil.copyfile(frozen / "coverage-48c836e" / name, out / name)
             receipt = out / "metadata.json"
             receipt.write_text(json.dumps(metadata))
+            ledgers = ("admission.tsv", "native.tsv", "original-roots.tsv")
+            completion = out / "completion.json"
+            proof = {"schema": "rusty-gopher-fixed-27-completion-v1",
+                     "metadata_sha256": m.SCORE["digest"](receipt),
+                     "ledgers": {name: m.SCORE["digest"](out / name) for name in ledgers}}
+            completion.write_text(json.dumps(proof))
             rows = m.fixed_score_rows(out, identity)
             self.assertTrue(any(row["profile"].startswith("heap-purego/") for row in rows))
             for key in pins:
@@ -263,6 +399,17 @@ tree=4444444444444444444444444444444444444444
                     with self.assertRaisesRegex(ValueError, "fixed-27 replay"):
                         m.fixed_score_rows(out, identity)
             receipt.write_text(json.dumps(metadata))
+            for name in ("metadata.json", *ledgers, "completion.json"):
+                with self.subTest(receipt_file=name):
+                    path = out / name
+                    original = path.read_bytes()
+                    if name == "completion.json":
+                        path.unlink()
+                    else:
+                        path.write_bytes(original.replace(b"\n", b"\r\n") + (b"\n" if b"\n" not in original else b""))
+                    with self.assertRaisesRegex(ValueError, "fixed-27 replay completion"):
+                        m.fixed_score_rows(out, identity)
+                    path.write_bytes(original)
             for name in manifests:
                 with self.subTest(manifest=name):
                     path = out / name
@@ -278,6 +425,8 @@ tree=4444444444444444444444444444444444444444
                     changed = good.replace(f"\tpurego\t{mode}\t", f"\t{wrong}\t{mode}\t", 1)
                     self.assertNotEqual(changed, good)
                     admission.write_text(changed)
+                    proof["ledgers"]["admission.tsv"] = m.SCORE["digest"](admission)
+                    completion.write_text(json.dumps(proof))
                     for validate in (m.fixed, lambda path: m.fixed_score_rows(path, identity)):
                         with self.subTest(mode=mode, wrong=wrong), self.assertRaisesRegex(ValueError, "profile"):
                             validate(out)

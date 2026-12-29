@@ -135,13 +135,23 @@ class Harness(unittest.TestCase):
         shell = "\n".join(line[10:] for line in step.split("run: |\n")[1].splitlines())
         fake_replay = """
 from pathlib import Path
+import hashlib, json
 import os, sys
 out = Path(sys.argv[sys.argv.index('--scorecard-out') + 1])
 library = out / 'library'
 library.mkdir(parents=True)
 (library / 'report.json').write_text('{}')
+(out / 'consumer.json').write_text('{}')
 for suffix in os.environ['CARDS'].split():
-    (out / ('scorecard.' + suffix)).write_text('verified')
+    if suffix == 'json':
+        card = {'schema': 'rusty-gopher-scorecard/v1', 'lane': 'core',
+                'evidence': {'identity': {'compiler_source': 'caller-supplied checkout', 'run': {'kind': 'local'}},
+                             'files': {name: hashlib.sha256((out / name).read_bytes()).hexdigest()
+                                       for name in ('library/report.json', 'consumer.json')}},
+                'rows': []}
+        (out / 'scorecard.json').write_text(json.dumps(card))
+    else:
+        (out / 'scorecard.md').write_text('verified')
 for name in ('report.json.pending', 'compiler', 'sources.go', 'generated.rs'):
     (library / name).write_text('must stay in scratch')
 tree = library / 'go-varint/legacy/debug-crate/src'
@@ -173,7 +183,8 @@ raise SystemExit(int(os.environ['REPLAY_STATUS']))
                 self.assertEqual(result.returncode, status, result.stderr)
                 artifact = root / "core-parity"
                 self.assertEqual({str(f.relative_to(artifact)) for f in artifact.rglob("*") if f.is_file()},
-                                 {"parity.log", "report/library/report.json", "report/library/rustc-version.stdout"}
+                                 {"parity.log", "report/consumer.json", "report/library/report.json",
+                                  "report/library/rustc-version.stdout"}
                                  | {"report/scorecard." + suffix for suffix in cards.split()})
                 self.assertEqual((artifact / "parity.log").read_text(), "observed replay log\n")
                 self.assertEqual((artifact / "report/library/rustc-version.stdout").read_bytes(), b"raw\x00\xff")
@@ -382,6 +393,41 @@ class Scorecard(unittest.TestCase):
             for invalid in ("go-env.stdout", "go-version.stdout", "cargo-version.stdout", "go-varint/go/list.stdout"):
                 self.assertIn(invalid, str(raised.exception))
             self.assertEqual(list(dest.iterdir()), [dest / "parity.log"])
+
+    def test_core_export_requires_the_backing_bytes_on_success(self):
+        export = run_path(str(p.with_name("core_evidence.py")))["collect"]
+        files = {"library/report.json": b"library\n", "consumer.json": b"consumer\n",
+                 "compiler-build.json": b"compiler\n"}
+        digests = {name: hashlib.sha256(raw).hexdigest() for name, raw in files.items()}
+        cases = [(name, change) for name in files for change in ("missing", "altered", "omitted digest")]
+        for name, change in [(None, None), *cases]:
+            with self.subTest(name=name, change=change), tempfile.TemporaryDirectory() as temp:
+                root = Path(temp)
+                source = root / "scratch"
+                report = source / "report"
+                (report / "library").mkdir(parents=True)
+                (source / "parity.log").write_bytes(b"logs")
+                (report / "scorecard.md").write_text("coverage\n")
+                backing = digests.copy()
+                if change == "omitted digest":
+                    del backing[name]
+                (report / "scorecard.json").write_text(json.dumps({
+                    "schema": "rusty-gopher-scorecard/v1", "lane": "core",
+                    "evidence": {"identity": {"compiler_source": "core-build", "run": {"kind": "actions"}},
+                                 "files": backing}, "rows": [],
+                }))
+                for relative, raw in files.items():
+                    if relative != name or change != "missing":
+                        (report / relative).write_bytes(raw + (b"changed" if relative == name and change == "altered" else b""))
+                if name is None:
+                    export(source, root / "success", replay_exit=0)
+                    for relative, raw in files.items():
+                        self.assertEqual((root / "success/report" / relative).read_bytes(), raw)
+                else:
+                    with self.assertRaisesRegex(ValueError, str(name)):
+                        export(source, root / "refused", replay_exit=0)
+                    export(source, root / "failed", replay_exit=23)
+                    self.assertEqual((root / "failed/parity.log").read_bytes(), b"logs")
 
     def test_extended_tracks_shared_scorecard_inputs(self):
         path = p.resolve().parents[2] / ".github/workflows/qualification.yml"

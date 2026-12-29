@@ -163,7 +163,8 @@ def fixed_score_rows(out, identity):
         require(hashlib.sha256(data).hexdigest() == expected, f"stale fixed-27 replay {name}")
         if name == "stock-files.tsv":
             stock_files = len(data.splitlines()) - 1
-    metadata = SCORE["read_json"](out / "metadata.json")
+    metadata_bytes = (out / "metadata.json").read_bytes()
+    metadata = json.loads(metadata_bytes, object_pairs_hook=SCORE["unique_fields"])
     pins = {
         "treedb_source_pin": replay["SOURCE_PIN"],
         "stock_manifest_sha256": manifests["stock.tsv"],
@@ -181,6 +182,12 @@ def fixed_score_rows(out, identity):
             and metadata["rustc"] == identity["toolchains"]["rustc"]
             and metadata["native_requested"] is True,
             "stale fixed-27 replay compiler, source or toolchain")
+    try:
+        completion = SCORE["read_json"](out / "completion.json")
+        expected = replay["completion_receipt"](out, hashlib.sha256(metadata_bytes).hexdigest())
+    except (OSError, ValueError) as exc:
+        raise ValueError(f"invalid fixed-27 replay completion: {exc}") from exc
+    require(completion == expected, "stale fixed-27 replay completion or result ledgers")
     counts = Counter((cohort, pkg) for cohort, pkg, _ in paired_roots(out))
     entry = SCORE["entry_row"]
     rows = []
@@ -218,9 +225,9 @@ def tutorial_batch_rows(out, profile, identity):
             and summary["rust"].splitlines()[0] == identity["toolchains"]["rustc"]
             and all(summary.get(key) == value for key, value in expected.items()),
             f"{profile}: stale tutorial batch identity")
-    ledger = batch / "results.jsonl"
-    require(summary["results_sha256"] == SCORE["digest"](ledger), f"{profile}: stale tutorial batch ledger")
-    rows = jsonl(ledger)
+    ledger = (batch / "results.jsonl").read_bytes()
+    require(summary["results_sha256"] == hashlib.sha256(ledger).hexdigest(), f"{profile}: stale tutorial batch ledger")
+    rows = [json.loads(line, object_pairs_hook=SCORE["unique_fields"]) for line in ledger.splitlines()]
     selected = [line.split()[1] for line in (ROOT / "audits/go-by-example/batch-safe-run.txt").read_text().splitlines()
                 if line.split() and line.split()[0] == profile]
     require(len(rows) == len(selected) == len(set(selected))
@@ -232,9 +239,33 @@ def tutorial_batch_rows(out, profile, identity):
     for row in sorted(rows, key=lambda r: r["id"]):
         require(row["status"] == "verified" and all(row.get(key) == value for key, value in expected.items()),
                 f"{profile}: stale or unverified tutorial runtime row {row['id']}")
+        verify_tutorial_batch_outcomes(row, profile)
         results.append(entry("tutorial safe commands", row["id"], "legacy", profile + "/debug+release",
                              "executed", detail="matched Go exit and streams"))
     return results
+
+
+def verify_tutorial_batch_outcomes(row, profile):
+    name = row["id"]
+    admission, native = row.get("admission"), row.get("native")
+    require(all(isinstance(part, dict) and part.get("id") == name and part.get("profile") == profile
+                for part in (admission, native))
+            and admission.get("status") == "admitted"
+            and type(admission.get("exit")) is int and admission["exit"] == 0
+            and native.get("stage") == "runtime" and native.get("status") == "verified",
+            f"{profile}/{name}: missing or mismatched tutorial admission and runtime evidence")
+    outcomes = native.get("outcomes")
+    require(isinstance(outcomes, dict) and outcomes.keys() == {"go", "debug", "release"},
+            f"{profile}/{name}: expected Go, debug and release outcomes")
+    streams = set()
+    for mode, result in outcomes.items():
+        require(isinstance(result, dict) and type(result.get("exit")) is int and result["exit"] == 0,
+                f"{profile}/{name}/{mode}: expected successful integer exit")
+        pair = (result.get("stdout_sha256"), result.get("stderr_sha256"))
+        require(all(SCORE["hex_digest"](digest, 64) for digest in pair),
+                f"{profile}/{name}/{mode}: invalid stdout or stderr digest")
+        streams.add(pair)
+    require(len(streams) == 1, f"{profile}/{name}: different stdout or stderr across outcomes")
 
 
 def verify_census(out, identity):
@@ -286,7 +317,7 @@ def extended_identity(out, compiler):
 def publish_extended(lane, out, compiler):
     files = ("compiler-commit", "compiler-tree", "compiler-sha256", "compiler-build.json", "counts.json")
     if lane == "fixed-27":
-        files += ("admission.tsv", "native.tsv", "original-roots.tsv", "metadata.json",
+        files += ("admission.tsv", "native.tsv", "original-roots.tsv", "metadata.json", "completion.json",
                   "stock.tsv", "treedb.tsv", "stock-files.tsv")
         score_rows = fixed_score_rows
     else:

@@ -120,7 +120,7 @@ case "$lane" in
     python3 -IB audits/fixed-27/replay.py --compiler "$work/go2rust" --compiler-ref "$sha" \
       --expected-compiler-sha "$digest" --treedb "$upstream" --go-cache "$(go env GOCACHE)" \
       --native --warm-engine-db-test-exports --translate-timeout 140 --native-timeout 180 --out "$work/fixed" || fixed_rc=$?
-    for report in "$work/fixed"/{*.tsv,metadata.json,engine-db-timings.json,engine-db-go-export.stderr}; do
+    for report in "$work/fixed"/{*.tsv,metadata.json,completion.json,engine-db-timings.json,engine-db-go-export.stderr}; do
       [[ ! -f "$report" ]] || cp -- "$report" "$work/reports/"
     done
     (( fixed_rc == 0 )) || exit "$fixed_rc"
