@@ -11,10 +11,15 @@ import (
 	"slices"
 )
 
+// A capacity traversal owns these facts for its current file. Build them
+// lazily for conversions that reach the decoder proof. A later traversal
+// builds fresh facts from the checked AST.
+type byteDecoderViewPass map[ast.Node]*byteDecoderViewBounds
+
 // Prove that copying exactly len(s) bytes preserves all observations of a
 // local conversion. Use the current checked tree, without a source-line cache,
 // and leave the existing conversion, slice bounds checks and decoders intact.
-func (c *Compiler) byteCapacityDecoderViews(p *Package, conversion *ast.CallExpr, parents []ast.Node) bool {
+func (c *Compiler) byteCapacityDecoderViews(p *Package, conversion *ast.CallExpr, parents []ast.Node, pass *byteDecoderViewPass) bool {
 	stock := c.pkgs["unicode/utf8"]
 	if (!c.hasStandardAuditUTF8 && stock == nil) || len(conversion.Args) != 1 || !goBytes(p.Info.TypeOf(conversion)) {
 		return false
@@ -37,45 +42,62 @@ func (c *Compiler) byteCapacityDecoderViews(p *Package, conversion *ast.CallExpr
 	for i := len(parents) - 1; i >= 0; i-- {
 		switch fn := parents[i].(type) {
 		case *ast.FuncDecl:
-			return c.proveByteDecoderViews(p, fn, fn.Body, source, header)
+			return pass.prove(c, p, fn, fn.Body, source, header)
 		case *ast.FuncLit:
-			return c.proveByteDecoderViews(p, fn, fn.Body, source, header)
+			return pass.prove(c, p, fn, fn.Body, source, header)
 		}
 	}
 	return false
 }
 
 type byteDecoderViewBounds struct {
-	function ast.Node
-	info     *types.Info
-	parent   map[ast.Node]ast.Node
-	copies   map[*types.Var]*ast.AssignStmt
-	writes   map[*types.Var][]ast.Node
+	function     ast.Node
+	info         *types.Info
+	parent       map[ast.Node]ast.Node
+	copies       map[*types.Var]*ast.AssignStmt
+	writes       map[*types.Var][]ast.Node
+	origins      map[*types.Var]*types.Var
+	usesByOrigin map[*types.Var][]*ast.Ident
+	valid        bool
 }
 
-func (c *Compiler) proveByteDecoderViews(p *Package, function ast.Node, body *ast.BlockStmt, source, header *types.Var) bool {
-	bounds := byteDecoderViewBounds{
-		function: function,
-		info:     p.Info, parent: parentNodes(body),
-		copies: map[*types.Var]*ast.AssignStmt{}, writes: map[*types.Var][]ast.Node{},
-	}
-	if !bounds.local(source) {
+func (pass *byteDecoderViewPass) prove(c *Compiler, p *Package, function ast.Node, body *ast.BlockStmt, source, header *types.Var) bool {
+	if !decoderViewLocal(function, source) {
 		return false
 	}
+	bounds := (*pass)[function]
+	if bounds == nil {
+		bounds = collectByteDecoderViewBounds(p.Info, function, body)
+		if *pass == nil {
+			*pass = make(byteDecoderViewPass)
+		}
+		(*pass)[function] = bounds
+	}
+	return bounds.proves(c, p, source, header)
+}
+
+func collectByteDecoderViewBounds(info *types.Info, function ast.Node, body *ast.BlockStmt) *byteDecoderViewBounds {
+	bounds := &byteDecoderViewBounds{
+		function: function,
+		info:     info,
+		parent:   parentNodes(body),
+		copies:   make(map[*types.Var]*ast.AssignStmt),
+		writes:   make(map[*types.Var][]ast.Node),
+		valid:    true,
+	}
 	var uses []*ast.Ident
-	noGoto := true
 	ast.Inspect(body, func(n ast.Node) bool {
 		switch n := n.(type) {
 		case *ast.BranchStmt:
-			noGoto = noGoto && n.Tok != token.GOTO
+			bounds.valid = bounds.valid && n.Tok != token.GOTO
 		case *ast.AssignStmt:
-			if len(n.Rhs) == 1 && decoderViewVar(p.Info, n.Rhs[0]) != nil {
-				if dst := decoderViewDefinition(p.Info, n, ast.Unparen(n.Rhs[0])); dst != nil {
+			if len(n.Rhs) == 1 && decoderViewVar(info, n.Rhs[0]) != nil {
+				if dst := decoderViewDefinition(info, n, ast.Unparen(n.Rhs[0])); dst != nil {
 					bounds.copies[dst] = n
 				}
 			}
 		case *ast.Ident:
-			if v, ok := p.Info.Uses[n].(*types.Var); ok {
+			if v, ok := info.Uses[n].(*types.Var); ok {
 				if write := bounds.write(n); write != nil {
 					bounds.writes[v] = append(bounds.writes[v], write)
 				}
@@ -86,15 +108,33 @@ func (c *Compiler) proveByteDecoderViews(p *Package, function ast.Node, body *as
 		}
 		return true
 	})
-	if !noGoto || len(bounds.writes[source]) != 0 {
+	if !bounds.valid {
+		return bounds
+	}
+
+	// A write anywhere in the function can cut an alias edge. Resolve
+	// copies only after that scan, including the scalar bound copies.
+	bounds.origins = make(map[*types.Var]*types.Var, len(bounds.copies))
+	for v := range bounds.copies {
+		if bounds.resolveOrigin(v) == nil {
+			bounds.valid = false
+			return bounds
+		}
+	}
+	bounds.usesByOrigin = make(map[*types.Var][]*ast.Ident)
+	for _, id := range uses {
+		root := bounds.origin(id)
+		bounds.usesByOrigin[root] = append(bounds.usesByOrigin[root], id)
+	}
+	return bounds
+}
+
+func (bounds byteDecoderViewBounds) proves(c *Compiler, p *Package, source, header *types.Var) bool {
+	if !bounds.valid || len(bounds.writes[source]) != 0 {
 		return false
 	}
 	sawDecoder := false
-	for _, id := range uses {
-		root := bounds.origin(id)
-		if root != header {
-			continue
-		}
+	for _, id := range bounds.usesByOrigin[header] {
 		if bounds.inClosure(id) {
 			return false
 		}
@@ -182,10 +222,26 @@ func (b byteDecoderViewBounds) write(id *ast.Ident) ast.Node {
 
 func (b byteDecoderViewBounds) origin(x ast.Expr) *types.Var {
 	v := decoderViewVar(b.info, x)
-	for b.copies[v] != nil && len(b.writes[v]) == 0 {
-		v = decoderViewVar(b.info, b.copies[v].Rhs[0])
+	if root, ok := b.origins[v]; ok {
+		return root
 	}
 	return v
+}
+
+func (b byteDecoderViewBounds) resolveOrigin(v *types.Var) *types.Var {
+	if root, ok := b.origins[v]; ok {
+		return root
+	}
+	copy := b.copies[v]
+	if copy == nil || len(b.writes[v]) != 0 {
+		return v
+	}
+	// A checked short declaration can only read an earlier binding. A
+	// cycle in a changed tree invalidates these facts.
+	b.origins[v] = nil
+	root := b.resolveOrigin(decoderViewVar(b.info, copy.Rhs[0]))
+	b.origins[v] = root
+	return root
 }
 
 func (b byteDecoderViewBounds) view(c *Compiler, p *Package, view *ast.SliceExpr, source *types.Var) bool {
@@ -223,8 +279,8 @@ func (b byteDecoderViewBounds) view(c *Compiler, p *Package, view *ast.SliceExpr
 
 // Writes outside this function are not in the checked body. In
 // particular a captured or package variable is not a local bound.
-func (b byteDecoderViewBounds) local(v *types.Var) bool {
-	return v != nil && v.Pos() >= b.function.Pos() && v.Pos() < b.function.End()
+func decoderViewLocal(function ast.Node, v *types.Var) bool {
+	return v != nil && v.Pos() >= function.Pos() && v.Pos() < function.End()
 }
 
 func (b byteDecoderViewBounds) zero(x ast.Expr) bool {
@@ -239,7 +295,7 @@ func (b byteDecoderViewBounds) reverse(loop *ast.ForStmt, call *ast.CallExpr, hi
 	cursor := b.origin(high)
 	test, _ := ast.Unparen(loop.Cond).(*ast.BinaryExpr)
 	init, _ := loop.Init.(*ast.AssignStmt)
-	if !b.local(cursor) || loop.Post != nil || test == nil || test.Op != token.GTR ||
+	if !decoderViewLocal(b.function, cursor) || loop.Post != nil || test == nil || test.Op != token.GTR ||
 		decoderViewVar(b.info, test.X) != cursor || !b.zero(test.Y) ||
 		init == nil || (init.Tok != token.DEFINE && init.Tok != token.ASSIGN) || len(init.Lhs) != len(init.Rhs) {
 		return false

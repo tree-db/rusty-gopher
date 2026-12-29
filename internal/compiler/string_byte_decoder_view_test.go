@@ -73,7 +73,8 @@ func TestStringByteDecoderViewBounds(t *testing.T) {
 				source = strings.Replace(source, tc.old, tc.new, 1)
 			}
 			c, p, conversion, parents := stringByteDecoderViewFixture(t, source)
-			if got := c.byteCapacityDecoderViews(p, conversion, parents); got != tc.want {
+			var pass byteDecoderViewPass
+			if got := c.byteCapacityDecoderViews(p, conversion, parents, &pass); got != tc.want {
 				t.Fatalf("admission %t, want %t", got, tc.want)
 			}
 		})
@@ -100,7 +101,8 @@ func scan(s text, other string, n int)`, 1)
 		t.Run(tc.name, func(t *testing.T) {
 			source := strings.Replace(source, "b := []byte(s)", "b := []byte(s)\n\t"+tc.use, 1)
 			c, p, conversion, parents := stringByteDecoderViewFixture(t, source)
-			if got := c.byteCapacityDecoderViews(p, conversion, parents); got != tc.want {
+			var pass byteDecoderViewPass
+			if got := c.byteCapacityDecoderViews(p, conversion, parents, &pass); got != tc.want {
 				t.Fatalf("admission %t, want %t", got, tc.want)
 			}
 		})
@@ -154,14 +156,16 @@ func TestStringByteDecoderViewRejectsPackageCursor(t *testing.T) {
 	source := strings.Replace(stringByteDecoderViewSource, "func scan", "var end int\nfunc scan", 1)
 	source = strings.Replace(source, "for end :=", "for end =", 1)
 	c, p, conversion, parents := stringByteDecoderViewFixture(t, source)
-	if c.byteCapacityDecoderViews(p, conversion, parents) {
+	var pass byteDecoderViewPass
+	if c.byteCapacityDecoderViews(p, conversion, parents, &pass) {
 		t.Fatal("a package variable was used to prove the upper bound")
 	}
 }
 
 func TestStringByteDecoderViewChecksCurrentAST(t *testing.T) {
 	c, p, conversion, parents := stringByteDecoderViewFixture(t, stringByteDecoderViewSource)
-	if !c.byteCapacityDecoderViews(p, conversion, parents) {
+	var first, second byteDecoderViewPass
+	if !c.byteCapacityDecoderViews(p, conversion, parents, &first) {
 		t.Fatal("unmodified view was not proved")
 	}
 	ast.Inspect(p.Files[0], func(n ast.Node) bool {
@@ -173,8 +177,61 @@ func TestStringByteDecoderViewChecksCurrentAST(t *testing.T) {
 		}
 		return true
 	})
-	if c.byteCapacityDecoderViews(p, conversion, parents) {
+	if c.byteCapacityDecoderViews(p, conversion, parents, &second) {
 		t.Fatal("stale checked operand authorized a changed view")
+	}
+}
+
+func TestStringByteDecoderViewSharesFunctionFacts(t *testing.T) {
+	c, p, _, parents := stringByteDecoderViewFixture(t, `package example
+import codec "unicode/utf8"
+func scan(s, other string) {
+	checked := []byte(s)
+	exposed := []byte(s)
+	unbounded := []byte(other)
+	checkedCopy := checked
+	exposedCopy := exposed
+	for i := range s {
+		_, _ = codec.DecodeRune(checkedCopy[i:])
+		_, _ = codec.DecodeRune(exposedCopy[i:])
+		_, _ = codec.DecodeRune(unbounded[i:])
+	}
+	_ = cap(exposedCopy)
+}
+`)
+	file := p.Files[0]
+	fn := parents[1].(*ast.FuncDecl)
+	check := func(pass *byteDecoderViewPass, want []bool) *byteDecoderViewBounds {
+		t.Helper()
+		var facts *byteDecoderViewBounds
+		for i, expected := range want {
+			binding := fn.Body.List[i].(*ast.AssignStmt)
+			conversion := binding.Rhs[0].(*ast.CallExpr)
+			parents := []ast.Node{file, fn, fn.Body, binding}
+			if got := c.byteCapacityDecoderViews(p, conversion, parents, pass); got != expected {
+				t.Errorf("conversion %d admission %t, want %t", i, got, expected)
+			}
+			current := (*pass)[fn]
+			if current == nil || len(*pass) != 1 {
+				t.Fatal("expected one function's shared facts")
+			}
+			if facts != nil && current != facts {
+				t.Fatal("facts were rebuilt for another conversion in the same function")
+			}
+			facts = current
+		}
+		return facts
+	}
+	var before, after byteDecoderViewPass
+	first := check(&before, []bool{true, false, false})
+
+	// Change which conversion feeds cap through a checked alias. Both
+	// operands retain their checked object identities at the new use.
+	checked := fn.Body.List[3].(*ast.AssignStmt)
+	exposed := fn.Body.List[4].(*ast.AssignStmt)
+	checked.Rhs[0], exposed.Rhs[0] = exposed.Rhs[0], checked.Rhs[0]
+	if second := check(&after, []bool{false, true, false}); second == first {
+		t.Fatal("a later traversal reused stale function facts")
 	}
 }
 

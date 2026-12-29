@@ -524,6 +524,7 @@ func (c *Compiler) checkExplicitByteCapacity() {
 	for _, k := range c.keys() {
 		p := c.pkgs[k]
 		for _, f := range p.Files {
+			var decoderViews byteDecoderViewPass
 			var parents []ast.Node
 			ast.Inspect(f, func(n ast.Node) bool {
 				if n == nil {
@@ -531,7 +532,7 @@ func (c *Compiler) checkExplicitByteCapacity() {
 					return true
 				}
 				if call, ok := n.(*ast.CallExpr); ok && (found[call] || unknown) &&
-					c.unmodeledStringByteCapacity(p, call) && !c.byteCapacityHidden(p, call, parents) {
+					c.unmodeledStringByteCapacity(p, call) && !c.byteCapacityHidden(p, call, parents, &decoderViews) {
 					if found[call] {
 						c.bad(call.Pos(), "unsupported", "dynamic string-to-byte conversion reaches explicit cap with unmodeled slice capacity; use make([]byte, len(s)) and copy(dst, []byte(s)) for explicit capacity")
 					}
